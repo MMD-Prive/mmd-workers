@@ -57,6 +57,7 @@ import {
   handlePublicModelApplicationReviewRequest,
   isPublicModelApplicationReviewRequest,
 } from "./public-model-application-review.js";
+import { handleModelOnboardingControl, isModelOnboardingControlRequest } from "./model-onboarding-phase-a-control.js";
 import { createCredentialBoundAdminSession, getCredentialBoundAdminLoginCredential, readCredentialBoundAdminActor, readCredentialBoundAdminLoginReason } from "./credential-bound-admin-session.js";
 import { activateMmsPartner, authenticateMmsPartner, recoverMmsPartner } from "./mms-partner-auth-store.js";
 import { PAYMENT_ISSUER_DIAGNOSTIC_PATH, handlePaymentIssuerDiagnostic } from "./payment-issuer-diagnostic.js";
@@ -140,6 +141,7 @@ const ALLOWED_NEXT_PATHS = [
   "/internal/admin/membership-access",
   "/internal/admin/model-applications",
   "/internal/admin/model-link",
+  "/internal/admin/model-onboarding-control",
   "/internal/admin/mmd-review",
   "/internal/admin/booking-models",
   MMS_PARTNER_PAGE_PATH,
@@ -357,6 +359,10 @@ export default {
 
     if (isPublicModelApplicationReviewRequest(path)) {
       return handlePublicModelApplicationReviewRequest(request, env, strictGate.actor);
+    }
+
+    if (isModelOnboardingControlRequest(path, method)) {
+      return handleModelOnboardingControl(request, env, strictGate.actor);
     }
 
     if (paymentReviewRequest) {

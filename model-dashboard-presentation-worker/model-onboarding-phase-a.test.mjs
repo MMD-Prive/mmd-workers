@@ -47,11 +47,19 @@ test("explicit apply entry stays within the registered Mini App and has no media
 
 test("onboarding markup offers separate self description, Public gender and conditional Private gender", () => {
   const html = modelOnboardingPhaseAHtml("published");
-  for (const id of ["selfDescription", "publicGender", "privateOpt", "privateGender", "privateGenderBox"]) assert.match(html, new RegExp(`id="${id}"`));
+  for (const id of ["selfDescription", "selfDescriptionCustom", "publicGender", "privateOpt", "privateGender", "privateGenderBox"]) assert.match(html, new RegExp(`id="${id}"`));
   assert.match(html, /if\(!privateOn\)\$\("privateGender"\)\.value=""/);
   assert.match(html, /nextBangkokReviewTime/);
   assert.match(html, /data-mmd-app-digital="v1"/);
   assert.match(html, /DIGITAL MODEL WORKSPACE/);
   assert.match(html, /--mmd-bg:#080907/);
   assert.doesNotMatch(html, /mw2-hero|background-image:url/i);
+  assert.match(html, /ผู้ชาย[\s\S]*เกย์[\s\S]*ไบฯ[\s\S]*ระบุเอง[\s\S]*ยังไม่ระบุ/);
+  assert.equal((html.match(/<option value="all">ทั้งคู่<\/option>/g) || []).length, 2);
+  assert.match(html, /\$\("boundary"\)\.showModal\(\)/);
+  assert.match(html, /6aa586601bf3d46fb15c5699_05-tiny-mark-512px\.webp/);
+  assert.match(html, /family=Manrope/);
+  assert.match(html, /Noto\+Sans\+Thai/);
+  assert.match(html, /applications_paused/);
+  assert.doesNotMatch(html, /overflow-x:\s*auto|touch-action:\s*pan-x/);
 });

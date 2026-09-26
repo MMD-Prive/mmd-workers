@@ -53,9 +53,11 @@ test("dashboard augmentation adds a bounded owner-review task without displacing
   assert.equal(result.counts.model_line_links_conflict, 1);
   assert.equal(result.status.model_line_links, "พร้อม");
   assert.equal(result.model_line_link.href, MODEL_LINK_HREF);
-  assert.equal(result.todos.length, 2);
+  assert.equal(result.todos.length, 3);
   assert.equal(result.todos[0].href, "/internal/admin/payments");
-  assert.equal(result.todos[1].href, MODEL_LINK_HREF);
+  assert.equal(result.todos[1].href, "/internal/admin/model-onboarding-control");
+  assert.equal(result.todos[2].href, MODEL_LINK_HREF);
+  assert.equal(result.model_onboarding_control.section, "โมเดล & สตูดิโอ");
   assert.equal(result.focus.href, MODEL_LINK_HREF);
 });
 
@@ -74,4 +76,5 @@ test("dashboard augmentation never exceeds four existing todos", () => {
   });
   assert.equal(result.todos.length, 4);
   assert.equal(result.todos.some((item) => item.href === MODEL_LINK_HREF), false);
+  assert.equal(result.todos.some((item) => item.href === "/internal/admin/model-onboarding-control"), false);
 });
