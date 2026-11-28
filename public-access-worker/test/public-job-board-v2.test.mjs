@@ -102,6 +102,23 @@ function visibleText(html) {
   return String(html).replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 }
 
+test("public recruitment short link opens a labelled intake without automatic Model login", async () => {
+  const testEnv = env();
+  const created = await ownerCreate(testEnv, { world: "public", listing_kind: "recruitment", brief: "เปิดรับโมเดลใหม่สำหรับงานอีเวนต์", confidentiality: false });
+  const landing = await worker.fetch(new Request(created.job.broadcast_url), testEnv);
+  const markup = await landing.text();
+  assert.match(markup, /รอเปอร์ตรวจและจับคู่งาน/);
+  assert.match(markup, /if \(true\) return/);
+  assert.match(markup, /href="https:\/\/sigil.mmdbkk.com\/public\/api\/jobs\/JOB-20261001-DEMO01"/);
+  const board = await call(testEnv, "/public/api/jobs");
+  assert.match(await board.text(), /เปิดรับโมเดลใหม่ · รอจับคู่งาน/);
+  const detail = await call(testEnv, "/public/api/jobs/JOB-20261001-DEMO01");
+  const cookie = detail.headers.get("set-cookie").split(";", 1)[0];
+  const form = await call(testEnv, "/public/api/jobs/JOB-20261001-DEMO01/apply", { headers: { cookie } });
+  assert.equal(form.status, 200);
+  assert.match(await form.text(), /name="available_at"/);
+});
+
 test("validated exact-job model handoff writes a durable privacy-safe receipt", async () => {
   const testEnv = env();
   await ownerCreate(testEnv, { id: "JOB-20261001-HANDOFF1", world: "public", confidentiality: false });
@@ -322,7 +339,7 @@ test("Model interest opens the compact form while existing fast-lane API remains
   assert.match(applyHtml, /ชื่อเล่น/);
   assert.match(applyHtml, /LINE หรือเบอร์โทรอย่างใดอย่างหนึ่ง/);
   assert.equal((applyHtml.match(/data-slot="\d+"/g) || []).length, 10);
-  assert.doesNotMatch(applyHtml, /เพศสภาพ|รับงานกับลูกค้า|apply\/public-model|name="age"/);
+  assert.doesNotMatch(applyHtml, /เพศสภาพ|รับงานกับลูกค้า|apply\/public-model/);
   assert.doesNotMatch(applyHtml, /Verify|ยืนยันตัวตน|Identity review|สมัครสมาชิก/i);
 
   const interested = await call(testEnv, "/public/api/jobs/JOB-20261001-DEMO01/interest", {
@@ -351,7 +368,7 @@ test("Public and Private share one feed while Private teaser leaks no sensitive 
   assert.match(page, /งานที่เปิดรับ · PUBLIC \+ PRIVATE/);
   assert.match(page, /PUBLIC JOB/);
   assert.match(page, /PRIVATE JOB · 🔒/);
-  assert.match(page, /เลือกงานนี้/);
+  assert.match(page, /ดูรายละเอียดงาน/);
   assert.match(page, /ดูงาน Private · 10,000 ถึงตัว/);
   assert.doesNotMatch(page, /BUDGET · 10,000|ลูกค้า · ชาย|ลูกค้าเกย์ผู้ใหญ่/);
 
@@ -714,7 +731,7 @@ test("anonymous Private teaser and interest require canonical Model login, not o
     const response = await call(testEnv, appPath + "/upload-grant", { method: "POST", headers, body });
     assert.ok(response.status >= 400);
   }
-  const sent = await send({ nickname: "Test", phone: "0800000000" });
+  const sent = await send({ nickname: "Test", phone: "0800000000", age: 24, height_cm: 182, weight_kg: 75, area: "สุขุมวิท", available_at: "2026-11-29T20:30+07:00", work_scope: "งานอีเวนต์", referral: "Partner", share_profile_consent: true });
   assert.equal(sent.status, 200, await sent.clone().text());
   const retry = await send({ nickname: "Changed", line_id: "changed" });
   assert.equal(retry.status, 200);
@@ -722,6 +739,9 @@ test("anonymous Private teaser and interest require canonical Model login, not o
   const record = JSON.parse(new TextDecoder().decode(testEnv.PUBLIC_ACCESS_EVIDENCE.rows.get(key).bytes));
   assert.equal(record.job_id, "JOB-20261001-DEMO01");
   assert.equal(record.applicant.nickname, "Test");
+  assert.equal(record.applicant.available_at, "2026-11-29T20:30+07:00");
+  assert.equal(record.applicant.area, "สุขุมวิท");
+  assert.equal(record.applicant.share_profile_consent, true);
   assert.equal(record.applicant.line_id, "");
   assert.equal(record.uploads.length, 10);
   assert.equal(record.uploads[8].kind, "clip");
@@ -769,3 +789,4 @@ test("unlinked visitor can submit a short Public job interest without Model bind
   assert.equal((await call(e, "/public/api/jobs/JOB-PRIVATE-TEST/apply", { headers })).status, 302);
   assert.equal((await call(e, base + "/interest", { method: "POST", headers, body: { fast_lane: true } })).status, 401);
 });
+

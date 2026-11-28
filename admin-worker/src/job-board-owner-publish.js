@@ -42,6 +42,7 @@ export function normalizePublishInput(body = {}) {
   return {
     id: clean(body.job_id || body.id, 128) || undefined,
     status: "published",
+    listing_kind: body.listing_kind === "recruitment" ? "recruitment" : "job",
     brief: boardText,
     listing_description: boardText,
     title: clean(body.title, 160) || undefined,
@@ -138,3 +139,4 @@ export async function handleAdminJobBoardPublish(request, env, actor) {
   catch (error) { return json({ ok: false, error: clean(error?.message, 120) || "job_board_publish_invalid", outcome: "rejected" }, error?.status || 400); }
   return bridge(request, env, actor, "publish", input);
 }
+

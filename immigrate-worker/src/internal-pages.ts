@@ -284,6 +284,7 @@ const jobBoardScript = `(() => {
       title: text(data.get("title")) || "กระดานข่าวงาน",
       category: "owner_broadcast",
       board_text: boardText,
+      listing_kind: text(data.get("listing_kind")) === "recruitment" ? "recruitment" : "job",
       customer_gender: text(data.get("customer_gender")) || "unspecified",
       customer_count: Math.max(1, Number(data.get("customer_count")) || 1),
       budget_disclosure_approved: world === "private" && data.get("budget_disclosure_approved") === "on",
@@ -364,7 +365,8 @@ export function renderJobBoardPage(): Response {
     </section>
 
     <form class="card" id="job-board-form" style="margin-top:12px">
-      <span class="label">Owner Composer</span><h2>สร้างประกาศงาน</h2>
+      <span class="label">Owner Composer</span><h2>สร้างประกาศ</h2>
+      <label class="field"><span>ประเภทประกาศ</span><select name="listing_kind"><option value="job">มีคำขอจากลูกค้า · กำลังเลือกคน</option><option value="recruitment">เปิดรับโมเดลใหม่ · รอจับคู่งาน</option></select></label>
       <div class="form">
         <label class="field jb-world"><span>Public / Private</span><select name="world"><option value="public">Public · MMD</option><option value="private">Private · SIGIL</option></select></label>
         <label class="field jb-media-count"><span>จำนวนรูปที่ต้องส่ง</span><input class="input" name="media_count" type="number" min="1" max="12" value="8"></label>
@@ -456,3 +458,4 @@ export function renderCreateJobPage(): Response {
     </section>
   </main><script>${createJobScript}</script></section>`);
 }
+
