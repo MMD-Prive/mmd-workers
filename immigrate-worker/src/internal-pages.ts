@@ -284,6 +284,7 @@ const jobBoardScript = `(() => {
       title: text(data.get("title")) || "กระดานข่าวงาน",
       category: "owner_broadcast",
       board_text: boardText,
+      listing_kind: text(data.get("listing_kind")) === "recruitment" ? "recruitment" : "job",
       customer_gender: text(data.get("customer_gender")) || "unspecified",
       customer_count: Math.max(1, Number(data.get("customer_count")) || 1),
       budget_disclosure_approved: world === "private" && data.get("budget_disclosure_approved") === "on",
@@ -298,11 +299,16 @@ const jobBoardScript = `(() => {
       owner_note: text(data.get("owner_note")) || undefined
     };
     try {
+      const payloadText = JSON.stringify(payload);
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(payloadText));
+      const storageKey = "mmd-job-board-publish:" + Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+      let publishKey = sessionStorage.getItem(storageKey);
+      if (!publishKey) { publishKey = crypto.randomUUID(); sessionStorage.setItem(storageKey, publishKey); }
       const res = await fetch("/v1/admin/job-board/publish", {
         method: "POST",
         credentials: "include",
-        headers: { "content-type": "application/json", accept: "application/json" },
-        body: JSON.stringify(payload)
+        headers: { "content-type": "application/json", accept: "application/json", "idempotency-key": publishKey },
+        body: payloadText
       });
       const out = await res.json().catch(function() { return {}; });
       if (!res.ok || out.ok !== true || !out.broadcast_url) throw new Error(out.error || out.message || "job_board_publish_failed");
@@ -364,7 +370,8 @@ export function renderJobBoardPage(): Response {
     </section>
 
     <form class="card" id="job-board-form" style="margin-top:12px">
-      <span class="label">Owner Composer</span><h2>สร้างประกาศงาน</h2>
+      <span class="label">Owner Composer</span><h2>สร้างประกาศ</h2>
+      <label class="field"><span>ประเภทประกาศ</span><select name="listing_kind"><option value="job">มีคำขอจากลูกค้า · กำลังเลือกคน</option><option value="recruitment">เปิดรับโมเดลใหม่ · รอจับคู่งาน</option></select></label>
       <div class="form">
         <label class="field jb-world"><span>Public / Private</span><select name="world"><option value="public">Public · MMD</option><option value="private">Private · SIGIL</option></select></label>
         <label class="field jb-media-count"><span>จำนวนรูปที่ต้องส่ง</span><input class="input" name="media_count" type="number" min="1" max="12" value="8"></label>
@@ -456,3 +463,4 @@ export function renderCreateJobPage(): Response {
     </section>
   </main><script>${createJobScript}</script></section>`);
 }
+

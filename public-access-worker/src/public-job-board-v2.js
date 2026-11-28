@@ -175,6 +175,7 @@ export function createJobRecord(input = {}, now = new Date()) {
     created_at: now.toISOString(),
     updated_at: now.toISOString(),
     public: {
+      listing_kind: input.listing_kind === "recruitment" ? "recruitment" : "job",
       title: clean(input.title || parsed.title, 160),
       listing_description: sanitizePublicText(input.listing_description || input.brief || parsed.deeper_interest_detail, 1000),
       category: token(input.category || parsed.category || "other"),
@@ -261,7 +262,7 @@ async function renderJobDetail(request, env, jobId) {
     return html(pageShell("งานลับ", `<main><a class="back" href="${PREFIX}">← งานทั้งหมด</a><article class="detail private-detail"><p class="eyebrow">PRIVATE JOB · 🔒</p><h1>งาน Private</h1><p>รายละเอียดของงานนี้จะยังไม่แสดงบนหน้ารวมครับ</p><p>แตะต่อเมื่อคุณต้องการเปิดดูรายละเอียดของงานนี้</p><form method="post" action="${PREFIX}/${encodeURIComponent(job.id)}/reveal"><button class="primary" type="submit">เปิดรายละเอียดงานนี้</button></form></article></main>`), 200, setCookie ? { "Set-Cookie": setCookie } : {});
   }
   await recordViewerEvent(env, anon, { type: "brief_open", job_id: job.id, world: view.world });
-  return html(pageShell(view.title, `<main><a class="back" href="${PREFIX}">← งานทั้งหมด</a><article class="detail${view.world === "private" ? " private-detail" : ""}"><p class="eyebrow">${esc(view.world === "private" ? "งานลับ 🔐" : categoryLabel(view.category))}</p><h1>${esc(view.title)}</h1><p>งานนี้กำลังเปิดรับคนที่สนใจครับ</p><p>อ่านรายละเอียดให้ครบก่อนนะ ถ้าตรงกับคุณ กดส่งความสนใจได้เลย</p>${view.listing_description ? `<p>${esc(view.listing_description)}</p>` : ""}${detailRows(view)}<p>${esc(view.safe_customer_description)}</p><p>${esc(view.required_appearance_profile)}</p><a class="primary" data-interest-cta href="${PREFIX}/${encodeURIComponent(job.id)}/apply">สนใจงานนี้</a></article></main>${viewerSignalScript(job.id)}`), 200, setCookie ? { "Set-Cookie": setCookie } : {});
+  return html(pageShell(view.title, `<main><a class="back" href="${PREFIX}">← งานทั้งหมด</a><article class="detail${view.world === "private" ? " private-detail" : ""}"><p class="eyebrow">${esc(view.world === "private" ? "งานลับ 🔐" : categoryLabel(view.category))}</p><h1>${esc(view.title)}</h1><p>${view.listing_kind === "recruitment" ? "เปิดรับโมเดลใหม่ ฝากโปรไฟล์และเวลาที่พร้อมให้เปอร์พิจารณาครับ" : "งานนี้กำลังเปิดรับคนที่สนใจครับ"}</p><p>อ่านรายละเอียดให้ครบก่อนนะ ถ้าตรงกับคุณ กดส่งความสนใจได้เลย</p>${view.listing_description ? `<p>${esc(view.listing_description)}</p>` : ""}${detailRows(view)}<p>${esc(view.safe_customer_description)}</p><p>${esc(view.required_appearance_profile)}</p><a class="primary" data-interest-cta href="${PREFIX}/${encodeURIComponent(job.id)}/apply">${view.listing_kind === "recruitment" ? "ส่งโปรไฟล์ · แจ้งเวลาที่พร้อม" : "สนใจงานนี้"}</a></article></main>${viewerSignalScript(job.id)}`), 200, setCookie ? { "Set-Cookie": setCookie } : {});
 }
 
 async function revealPrivateJob(request, env, jobId) {
@@ -630,7 +631,7 @@ function jobCard(job) {
     const budget = job.budget_disclosure_approved === true ? String(job.compensation || "").trim() : "";
     return `<article class="job private-card" data-job-id="${esc(job.id)}" data-job-status="${esc(job.status)}"><p class="eyebrow">PRIVATE JOB · 🔒</p><h2>งาน Private</h2><p>รายละเอียดจะเปิดหลังจากคุณแตะเข้าดูงานนี้</p><a href="${PREFIX}/${encodeURIComponent(job.id)}">${budget ? `ดูงาน Private · ${esc(budget)}` : "แตะเพื่อดูรายละเอียด"}</a></article>`;
   }
-  return `<article class="job" data-job-id="${esc(job.id)}" data-job-status="${esc(job.status)}"><p class="eyebrow">PUBLIC JOB</p><h2>${esc(job.title)}</h2><p>${esc(meta)}</p><p>${esc(job.required_appearance_profile)}</p><a href="${PREFIX}/${encodeURIComponent(job.id)}">เลือกงานนี้</a></article>`;
+  return `<article class="job" data-job-id="${esc(job.id)}" data-job-status="${esc(job.status)}"><p class="eyebrow">${job.listing_kind === "recruitment" ? "เปิดรับโมเดลใหม่ · รอจับคู่งาน" : "PUBLIC JOB"}</p><h2>${esc(job.title)}</h2><p>${esc(meta)}</p><p>${esc(job.required_appearance_profile)}</p><a href="${PREFIX}/${encodeURIComponent(job.id)}">${job.listing_kind === "recruitment" ? "ฝากโปรไฟล์กับเปอร์" : "ดูรายละเอียดงาน"}</a></article>`;
 }
 
 async function persistNewJob(env, job) {
@@ -690,10 +691,9 @@ async function handleJobShortLink(request, env, path) {
   }
 
   const job = await requireJob(env, alias.job_id, { publicOnly: true });
-  const location = buildModelJobBoardMiniAppLink({
-    source: "line_model_group",
-    job_id: job.id,
-  });
+  const location = job.public.listing_kind === "recruitment" && job.public.world === "public"
+    ? `https://sigil.mmdbkk.com${PREFIX}/${encodeURIComponent(job.id)}`
+    : buildModelJobBoardMiniAppLink({ source: "line_model_group", job_id: job.id });
   const body = shortJobLandingHtml(job, location);
   const headers = {
     "content-type": "text/html; charset=utf-8",
@@ -723,7 +723,8 @@ function shortJobLandingHtml(job, loginUrl) {
     : ([meta, compensation].filter(Boolean).join(" · ") || "เปิดดูรายละเอียดงานกับพี่เปอร์");
   const ogImage = privateJob ? PRIVATE_JOB_OG_IMAGE : PUBLIC_JOB_OG_IMAGE;
   const ogImageAlt = privateJob ? "HYPE · Private Job" : "HYPE · New Job";
-  const button = "ส่งรูปและข้อมูลเพิ่มเติมให้พี่เปอร์ดูหน่อยน้า";
+  const recruitment = view.listing_kind === "recruitment" && !privateJob;
+  const button = recruitment ? "ฝากโปรไฟล์ · แจ้งเวลาที่พร้อม" : "ส่งรูปและข้อมูลเพิ่มเติมให้พี่เปอร์ดูหน่อยน้า";
 
   return `<!doctype html>
 <html lang="th">
@@ -767,7 +768,7 @@ small{display:block;margin-top:12px;color:#a39a8e;text-align:center;line-height:
     <h1>${esc(title)}</h1>
     ${meta ? `<p class="meta">${esc(meta)}</p>` : ""}
     ${compensation ? `<p class="money">${esc(compensation)}</p>` : ""}
-    <p class="note">ที่นี่พี่เปอร์ดูแลงานให้ครับ · งานที่คุณกดมาถูกเก็บไว้แล้ว</p>
+    <p class="note">${recruitment ? "เปิดรับโมเดลใหม่ รอเปอร์ตรวจและจับคู่งานที่เหมาะกับคุณ" : "ที่นี่พี่เปอร์ดูแลงานให้ครับ · งานที่คุณกดมาถูกเก็บไว้แล้ว"}</p>
     <a href="${esc(loginUrl)}">${esc(button)} →</a>
     <small>ยังไม่สะดวกส่งรูปตอนนี้ ฝาก LINE หรือเบอร์โทรไว้ก่อนได้</small>
     <small>สำหรับคนที่ต้องการความเป็นส่วนตัวเป็นพิเศษ / Confidential · ติดต่อพี่เปอร์โดยตรงที่ <a class="text-link" href="https://t.me/per_mmd" rel="noreferrer">t.me/per_mmd</a></small>
@@ -775,6 +776,7 @@ small{display:block;margin-top:12px;color:#a39a8e;text-align:center;line-height:
 </main>
 <script data-mmd-job-miniapp-handoff="v1">
 (function(){
+  if (${JSON.stringify(recruitment)}) return;
   var target=${JSON.stringify(loginUrl)};
   window.setTimeout(function(){
     window.location.replace(target);
@@ -1292,3 +1294,4 @@ export const PUBLIC_JOB_BOARD_V2_INTERNALS = {
   parsePublicJobBriefV2,
   publicJobView,
 };
+
