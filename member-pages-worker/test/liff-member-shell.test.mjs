@@ -1469,13 +1469,32 @@ test('profile reads pass the dedicated Worker brand authority to rendering', asy
   assert.equal(resolveVerifiedCustomerBrand(received[0],received[2]),'private');
 });
 
-test('assistant dock activates Home before opening and scrolling to Personal Main',async()=>{
- const html=await(await shell('/member/liff')).text();
- const start=html.indexOf('for (const button of document.querySelectorAll("[data-view]"))');
- const end=html.indexOf('\n\n  function show(text)',start);
- let click;const calls=[];
- runInNewContext(html.slice(start,end),{document:{querySelectorAll:()=>[{addEventListener:(_,handler)=>{click=handler;},hasAttribute:()=>true,getAttribute:()=> 'home'}]},showView:(...args)=>calls.push(args),personalMainUI:{open:()=>calls.push('open')}});
- click();assert.deepEqual(calls,[['home',false],'open']);
+test('assistant dock and sourcing actions open their own view and controller', async () => {
+ const html = await (await shell('/member/liff')).text();
+ const start = html.indexOf('for (const button of document.querySelectorAll("[data-view]"))');
+ const end = html.indexOf('\n\n  function show(text)', start);
+ const cases = [
+  { view: 'home', attribute: 'data-pm-dock', expected: [['home', false], 'assistant'] },
+  { view: 'my-requests', attribute: 'data-new-model-request', expected: [['my-requests', true], 'sourcing'] },
+  { view: 'home', attribute: '', expected: [['home', true]] },
+ ];
+ for (const scenario of cases) {
+  let click;
+  const calls = [];
+  const button = {
+   addEventListener: (_, handler) => { click = handler; },
+   hasAttribute: name => name === scenario.attribute,
+   getAttribute: name => name === 'data-view' ? scenario.view : null,
+  };
+  runInNewContext(html.slice(start, end), {
+   document: { querySelectorAll: () => [button] },
+   showView: (...args) => calls.push(args),
+   personalMainUI: { open: () => calls.push('assistant') },
+   sourcingUI: { open: () => calls.push('sourcing') },
+  });
+  click();
+  assert.deepEqual(calls, scenario.expected);
+ }
 });
 
 
