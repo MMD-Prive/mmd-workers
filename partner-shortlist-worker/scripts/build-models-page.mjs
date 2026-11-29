@@ -1,7 +1,13 @@
 import fs from 'node:fs/promises';
+import { MMD_2027_LOGO, MMD_2027_TOUCH_ICON } from '../../shared/mmd-2027-brand-assets.mjs';
 
 // Reuse the existing job-scoped search, media, expiry and submission client.
 let html = await fs.readFile(new URL('../../webflow/partner/model-selection/index.html', import.meta.url), 'utf8');
+const originalLogo = 'https://s3.amazonaws.com/webflow-prod-assets/68f879d546d2f4e2ab186e90/6aa585f59071f36b97cc2803_02-horizontal-lockup-512px.webp';
+if (!html.includes(originalLogo)) throw new Error('Partner Models logo is missing');
+html = html.replace(originalLogo, MMD_2027_LOGO).replace('</head>',
+  `<link rel="icon" type="image/svg+xml" sizes="any" href="${MMD_2027_LOGO}">\n` +
+  `<link rel="apple-touch-icon" sizes="180x180" href="${MMD_2027_TOUCH_ICON}">\n</head>`);
 const partnerTheme = await fs.readFile(new URL('../../webflow/partner/shared/partner-route-theme-v1.css', import.meta.url), 'utf8');
 const fontFaces = partnerTheme.match(/@font-face\s*\{[^}]+\}/g);
 const fontTokens = partnerTheme.match(/--partner-font-(?:th|en|secondary):[^;]+;/g);
