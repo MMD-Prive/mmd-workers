@@ -121,6 +121,9 @@ export async function handleAdminBroadcastRead(request, env, actor) {
   const url = new URL(request.url);
   const suffix = url.pathname.slice(ADMIN_BROADCAST_READ_PREFIX.length);
   if (suffix === "" || suffix === "/") return bridge(request, env, actor, `jobs${url.search}`);
+  if (/^\/[A-Za-z0-9][A-Za-z0-9_-]{2,99}\/candidates$/.test(suffix) && url.searchParams.has("page")) {
+    return bridge(request, env, actor, `jobs${suffix}${url.search}`);
+  }
   if (/^\/[A-Za-z0-9][A-Za-z0-9_-]{2,99}\/candidates(?:\/[A-Za-z0-9][A-Za-z0-9_-]{2,99}\/media\/(?:[1-9]|10))?$/.test(suffix)) return bridge(request, env, actor, `jobs${suffix}`);
   if (suffix === "/status") return bridge(request, env, actor, `status${url.search}`);
   if (/^\/[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/.test(suffix)) return bridge(request, env, actor, `jobs${suffix}`);
