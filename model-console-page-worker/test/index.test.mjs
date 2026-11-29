@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import test from "node:test";
+import { MMD_2027_LOGO } from "../../shared/mmd-2027-brand-assets.mjs";
 
 // Load HTML the same way as Wrangler's Text module rule.
 const hooks = registerHooks({
@@ -22,7 +23,7 @@ const { default: worker } = await import("../src/index.js");
 hooks.deregister();
 
 const expected = {
-  candidate: "df237c0b74a631bdfb9d176cc4297a1d9ecf3099705aaefe5c14ae761a9f985e",
+  candidate: "115fd0024829a53fa9a4344c36922dbca41b5fdebab1afd5d17d0f0fb353b928",
   rollback: "7dd6e42b4a4dcb292fb4830c8abd134b94ca356a8a9a3d4b5dba51128eae8965",
 };
 const hosts = ["mmdbkk.com", "www.mmdbkk.com"];
@@ -109,7 +110,10 @@ test("TarT additions preserve baseline Console JavaScript and same-origin sessio
     .replace(/\n\/\/ TarT reads the active view[\s\S]*?(?=function T\(\)\{)/, "")
     .replace('if(t!=="work")clearTartCurrentJob();', "")
     .replace(';renderTartCurrentJob(a[2])', ""));
-  assert.deepEqual(withoutTart, scripts(read("rollback")));
+  assert.equal(candidate.split(MMD_2027_LOGO).length, 2);
+  const baselineScripts = withoutTart.map((script) => script.replace(MMD_2027_LOGO,
+    "https://s3.amazonaws.com/webflow-prod-assets/68f879d546d2f4e2ab186e90/6a8ea257c27c93043f03e65c_04-mmd-prive-compact-m-symbol-gold.webp"));
+  assert.deepEqual(baselineScripts, scripts(read("rollback")));
   assert.match(candidate, /<details data-console-tart hidden/);
   assert.match(candidate, /k\("\[data-tart-summary\]",/);
   assert.match(candidate, /data-current-endpoint="\/v1\/model\/session\/current"/);
