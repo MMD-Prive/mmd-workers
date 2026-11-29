@@ -1,3 +1,4 @@
+import {canonicalMemberLiffRedirect} from './liff-canonical-entry.js';
 import live from '../live-baseline/member-pages-worker.js';
 import {withReferenceWorker} from './liff-request-reference.js';
 import {handleDoubleMomentCheckout,isDoubleMomentCheckoutRequest} from './double-moment-checkout.js';
@@ -18,6 +19,8 @@ export {CustomerRequestQuotaCoordinator} from './customer-request-quota-durable-
 export default {
   ...live,
   async fetch(request,env,ctx) {
+    const canonicalEntry=canonicalMemberLiffRedirect(request);
+    if(canonicalEntry)return canonicalEntry;
     // Keep catalog and purchase on the same maintained policy, not the frozen baseline.
     if(isPublicMembershipPaymentPath(request.url))return handlePublicMembershipPayment(request,env);
     if(isMemberAttentionRequest(request))return handleMemberAttention(request,env);
