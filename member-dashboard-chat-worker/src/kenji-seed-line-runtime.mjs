@@ -562,6 +562,21 @@ async function sendReply(env = {}, replyToken = "", replyText = "", replyButton 
     'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview',
     'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&view=package',
   ].includes(replyButton?.uri);
+  const careBackStatusCard = careBackStatusButton ? {
+    type: 'flex',
+    altText: 'MY MMD · เช็กสิทธิ์และต่ออายุ',
+    contents: {
+      type: 'bubble',
+      body: { type: 'box', layout: 'vertical', spacing: 'md', contents: [
+        { type: 'text', text: 'MY MMD', weight: 'bold', size: 'xl', color: '#6B1C2B' },
+        { type: 'text', text: 'ตรวจสิทธิ์ของบัญชีคุณก่อนสมัครหรือต่ออายุครับ', wrap: true, size: 'md', color: '#333333' },
+      ] },
+      footer: { type: 'box', layout: 'vertical', contents: [
+        { type: 'button', style: 'primary', color: '#6B1C2B',
+          action: { type: 'uri', label: replyButton.label, uri: replyButton.uri, altUri: { desktop: replyButton.uri } } },
+      ] },
+    },
+  } : null;
   try {
     const response = await fetch(LINE_REPLY_URL, {
       method: "POST",
@@ -570,8 +585,8 @@ async function sendReply(env = {}, replyToken = "", replyText = "", replyButton 
         "content-type": "application/json",
       },
       body: JSON.stringify({ replyToken: reply, messages: [{ type: "text", text: answer,
-        ...((membershipButton || careBackStatusButton) ? {quickReply:{items:[{type:'action',action:{type:'uri',label:replyButton.label,uri:replyButton.uri}}]}} : {}),
-        ...([EMS_ALBUMS_URL, GWS_ALBUMS_URL].includes(replyButton?.uri) ? { quickReply: { items: [{ type: "action", action: { type: "uri", label: replyButton.uri === GWS_ALBUMS_URL ? "ดูอัลบั้ม GWs" : "ดูอัลบั้ม EMs", uri: replyButton.uri } }] } } : {}) }] }),
+        ...(membershipButton ? {quickReply:{items:[{type:'action',action:{type:'uri',label:replyButton.label,uri:replyButton.uri}}]}} : {}),
+        ...([EMS_ALBUMS_URL, GWS_ALBUMS_URL].includes(replyButton?.uri) ? { quickReply: { items: [{ type: "action", action: { type: "uri", label: replyButton.uri === GWS_ALBUMS_URL ? "ดูอัลบั้ม GWs" : "ดูอัลบั้ม EMs", uri: replyButton.uri } }] } } : {}) }, ...(careBackStatusCard ? [careBackStatusCard] : [])] }),
     });
     return response.ok
       ? { ok: true, status: response.status }
