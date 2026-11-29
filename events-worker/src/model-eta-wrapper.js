@@ -1,7 +1,6 @@
 import baseWorker from "./index.js";
 import {drainAftercareOwner} from './owner-aftercare-notification.js';
 import { runModelReconfirmSweep, sendModelNewJobNotification } from "../../admin-worker/src/model-reconfirm-runtime.js";
-import { runCompcardDailyScheduled } from "./compcard-daily.js";
 import {normalizeWrongLocation} from '../../shared/model-meeting-details.mjs';
 import {agreedMeetingLocation, assertTravelModel, readTravelSession, travelBinding} from '../../shared/model-travel-store.mjs';
 import {
@@ -131,8 +130,9 @@ export default {
     const legacyJob = typeof baseWorker.scheduled === "function"
       ? baseWorker.scheduled(controller, env, ctx)
       : Promise.resolve();
-    const compcardJob = runCompcardDailyScheduled(env, controller);
-    const job = Promise.allSettled([reconfirmJob, legacyJob, compcardJob,drainAftercareOwner(env,scheduledAt)]);
+    // The legacy automatic compcard rotation is retired. Keep the shared
+    // clock for reconfirmation, legacy events and aftercare.
+    const job = Promise.allSettled([reconfirmJob, legacyJob, drainAftercareOwner(env, scheduledAt)]);
     if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(job);
     else await job;
   },
