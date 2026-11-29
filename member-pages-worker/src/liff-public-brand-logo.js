@@ -5,7 +5,7 @@ const memberShellPaths = new Set(['/member/liff', '/my-mmd']);
 export function applyLiffPublicBrandLogo(request, response) {
   const path = new URL(request.url).pathname.replace(/\/+$/, '');
   if (request.method !== 'GET' || !memberShellPaths.has(path) || !response.ok ||
-      !response.headers.get('content-type')?.includes('text/html')) {
+      !response.headers.get('content-type')?.includes('text/html') || typeof HTMLRewriter !== 'function') {
     return response;
   }
 
