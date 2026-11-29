@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import vm from "node:vm";
 
 import worker from "../src/index.js";
 
@@ -182,4 +183,25 @@ test("www backup login keeps the registered standby path and opaque callback bef
   assert.equal(response.status, 200);
   assert.match(await response.text(), new RegExp(BACKUP_ID));
   assert.equal(calls, 1);
+});
+
+test("the initial points view and the points button render the local panel", async () => {
+  const source = `function showView(view) {
+    if (view === "points") {
+      window.location.assign(CANONICAL_POINTS_PATH);
+      return;
+    }
+    return document.getElementById(view);
+  }`;
+  const html = shellHtml.replace("</body>", '<section id="points"></section><script>' + source + '</script></body>');
+  const env = runtime(async () => new Response(html, { headers: { "content-type": "text/html" } }));
+  const response = await worker.fetch(new Request("https://mmdbkk.com/member/liff-backup?intent=status&view=points"), env);
+  const body = await response.text();
+  const script = body.match(/<script>(function showView[\s\S]*?)<\/script>/)[1];
+  const pointPanel = {};
+  const doc = { getElementById: id => id === "points" ? pointPanel : null };
+  const context = vm.createContext({ document: doc });
+  vm.runInContext(script, context);
+  assert.equal(context.showView("points"), pointPanel);
+  assert.match(body, /id="points"/);
 });
