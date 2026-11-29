@@ -22,13 +22,13 @@ function runtime(handler, overrides = {}) {
 
 test("backup shell uses a second LIFF id, backup APIs, and all membership lanes", async () => {
   const calls = [];
-  const response = await worker.fetch(new Request("https://www.mmdbkk.com/member/liff-backup?intent=status&lang=th"), runtime(async (request) => {
+  const response = await worker.fetch(new Request("https://mmdbkk.com/member/liff-backup?intent=status&lang=th"), runtime(async (request) => {
     calls.push(request.url);
     return new Response(shellHtml, { headers: { "content-type": "text/html; charset=utf-8" } });
   }));
   const html = await response.text();
 
-  assert.deepEqual(calls, ["https://www.mmdbkk.com/member/liff?intent=status&lang=th"]);
+  assert.deepEqual(calls, ["https://mmdbkk.com/member/liff?intent=status&lang=th"]);
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("x-mmd-route-owner"), "my-mmd-standby-worker");
   assert.equal(response.headers.get("x-mmd-upstream-service"), "member-pages-worker");
@@ -149,10 +149,37 @@ test("backup shell routes member app reads through the backup prefix", async () 
   const html = `<!doctype html><html><body><main><div id="actions" class="actions" aria-label="ตัวเลือก"></div>
 <script>const CONFIG={"liffId":"${PRIMARY_ID}","historyEndpoint":"/api/member/app/history"};
 fetch("/api/member/app/membership"); fetch("/api/member/app/history/preview");</script></main></body></html>`;
-  const response = await worker.fetch(new Request("https://www.mmdbkk.com/member/liff-backup?intent=status"), runtime(async () =>
+  const response = await worker.fetch(new Request("https://mmdbkk.com/member/liff-backup?intent=status"), runtime(async () =>
     new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } })));
   const body = await response.text();
   assert.doesNotMatch(body, /\/api\/member\/app\//);
   assert.match(body, /\/api\/member-backup\/app\/membership/);
   assert.match(body, /\/api\/member-backup\/app\/history\/preview/);
+});
+
+test("www backup login keeps the registered standby path and opaque callback before forwarding", async () => {
+  let calls = 0;
+  const env = runtime(async (request) => {
+    calls++;
+    assert.equal(new URL(request.url).hostname, "mmdbkk.com");
+    return new Response(shellHtml, { headers: { "content-type": "text/html" } });
+  });
+  const query = "?intent=status&view=points&liff.state=%3Fworld%3Dpublic%26a%3Db&state=a%2Bb%2Fc";
+  for (const method of ["GET", "HEAD"]) {
+    for (const path of ["/member/liff-backup", "/member/liff-backup/"]) {
+      const response = await worker.fetch(new Request("https://www.mmdbkk.com" + path + query, { method }), env);
+      assert.equal(response.status, 302);
+      assert.equal(response.headers.get("location"), "https://mmdbkk.com/member/liff-backup" + query);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+    }
+  }
+  assert.equal(calls, 0);
+  const points = await worker.fetch(new Request("https://www.mmdbkk.com/my-mmd-backup/points"), env);
+  const redirect = await worker.fetch(new Request(points.headers.get("location")), env);
+  const final = new URL(redirect.headers.get("location"));
+  assert.equal(final.href, "https://mmdbkk.com/member/liff-backup?intent=status&view=points");
+  const response = await worker.fetch(new Request(final), env);
+  assert.equal(response.status, 200);
+  assert.match(await response.text(), new RegExp(BACKUP_ID));
+  assert.equal(calls, 1);
 });
