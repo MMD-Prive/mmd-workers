@@ -41,6 +41,7 @@ export function castingPage({ cta, content = "", inlineForm = false }) {
   <a class="casting-home" href="https://www.mmdbkk.com/">MMD PRIVÉ <span>กลับหน้าแรก</span></a>
   ${castingHero(cta, inlineForm)}
   ${content}
+  <footer class="casting-contact">มีคำถามก่อนสมัคร? <a href="https://t.me/per_mmd" rel="noreferrer">คุยกับเปอร์ทาง Telegram</a></footer>
 </main></body></html>`;
 }
 
@@ -54,6 +55,8 @@ body{margin:0}
 .casting-main{width:min(1040px,100% - 28px);margin:auto;padding:0 0 max(36px,env(safe-area-inset-bottom))}
 .casting-home{display:flex;justify-content:space-between;align-items:center;min-height:50px;color:#651e2a;text-decoration:none;font-weight:700;letter-spacing:.1em}
 .casting-home span{font-size:13px;font-weight:400;letter-spacing:0}
+.casting-contact{text-align:center;font-size:14px;color:#5d4e49;margin:16px 0 0}
+.casting-contact a{display:inline-flex;align-items:center;min-height:44px;color:#651e2a;text-underline-offset:3px}
 .casting-hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:stretch;overflow:hidden;border-radius:22px;background:#651e2a;color:#fffaf2}
 .casting-portrait{width:100%;height:100%;min-width:0;min-height:0;object-fit:cover;object-position:65% center}
 .casting-intro{align-self:center;padding:clamp(22px,4.5vw,54px)}
