@@ -25,7 +25,7 @@ function targets(name,pin) {
 export function validateManifest(value) {
   assert.equal(value.pr,3285);
   assert.match(value.source_sha,/^[a-f0-9]{40}$/);
-  assert.deepEqual(Object.keys(value.workers).sort(),['member-dashboard-chat-worker','member-pages-worker']);
+  assert.deepEqual(Object.keys(value.workers).sort(),['member-dashboard-chat-worker']);
   for(const [name,p] of Object.entries(value.workers)){
     assert.match(p.id,/^[a-f0-9]{32}$/);
     for(const v of [p.version,p.dep])assert.match(v,uuid);
@@ -66,6 +66,7 @@ export function transport(name,pin,token,fetcher=fetch) {
   };
 }
 export async function runUpload({name,p,approve,call,save,syntax}) {
+  assert.equal(name,'member-dashboard-chat-worker');
   const t=targets(name,p), receipt={worker:name,source_sha:manifest.source_sha,baseline_version:p.version,candidate_sha256:p.candidate};
   const stage=phase=>{receipt.phase=phase;save({...receipt});};
   const active=async()=>{
