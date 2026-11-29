@@ -4,6 +4,8 @@ on:
     paths:
       - 'member-pages-worker/**'
       - 'payments-worker/*renewal*'
+      - 'payments-worker/private-liff-signup-price.test.mjs'
+      - 'shared/private-liff-signup-payment.mjs'
       - 'payments-worker/reviewed-*'
       - 'shared/membership-promotion-policy*'
       - 'scripts/payments-confirmation-release-guard*'
@@ -26,6 +28,7 @@ jobs:
         with:
           node-version: '22'
       - run: node --test scripts/renewal-recheck-artifact.test.mjs
+      - run: node --test payments-worker/private-liff-signup-price.test.mjs member-pages-worker/test/liff-gateway-airtable.test.mjs
       - run: node --test member-pages-worker/test/liff-renewal-*.test.mjs member-pages-worker/test/renewal-offer.test.mjs member-pages-worker/test/liff-payment-binding.test.mjs payments-worker/renewal-payment-intent.test.mjs payments-worker/canonical-web-renewal-settlement.test.mjs payments-worker/reviewed-membership-write-through.test.mjs payments-worker/reviewed-proof-line-recovery.test.mjs shared/membership-promotion-policy.test.mjs scripts/payments-confirmation-release-guard.test.mjs scripts/member-pages-renewal-activation.test.mjs payments-worker/renewal-pending-readback.test.mjs webflow/pay/checkout/footer.test.mjs webflow/pay/checkout/renewal-finish.test.mjs workers/member-renewal-checkout-presentation/renewal-checkout-response.test.mjs
       - run: npm ci --prefix member-pages-worker/test-runtime --ignore-scripts --no-audit --no-fund
       - run: npm run check --prefix member-pages-worker/test-runtime

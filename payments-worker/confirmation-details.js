@@ -1,3 +1,4 @@
+import { hasLegacyLiffSignupRenewalAmount, isLiffSignupSessionId, isPrivateLiffSignupPayment } from "../shared/private-liff-signup-payment.mjs";
 import { verifyConfirmToken } from "./index.js";
 import { stablePaymentRef } from "./unified-payment-proof.js";
 import { confirmationRevision } from "../shared/confirmation-revision.mjs";
@@ -84,6 +85,27 @@ export async function handleConfirmationDetails(request, env = {}) {
 
   try {
     const claims = await verifyConfirmToken(env, token, { expectedRole });
+    if (expectedRole === "customer" && claims.payment_type === "membership" && isLiffSignupSessionId(claims.session_id)) {
+      const order = await findPayment(env, claims.payment_ref, claims.session_id);
+      const fields = order?.fields || {};
+      const packageCode = text(fields.fldfyHYVrzbGPvMJR, 80).toLowerCase();
+      if (text(fields[PAYMENT_FIELDS.paymentStatus], 80).toLowerCase() === "pending"
+        && isPrivateLiffSignupPayment({
+          sessionId: claims.session_id,
+          stage: text(fields[PAYMENT_FIELDS.paymentStage], 80).toLowerCase(),
+          packageCode,
+          notes: fields.fldjsZIKoJPawlb2u,
+        })
+        && hasLegacyLiffSignupRenewalAmount(packageCode, numberOrNull(fields[PAYMENT_FIELDS.amountThb]))) {
+        // Payment instructions use this exact read path. Return no amount,
+        // bank data, or QR for an old, underpriced signup reference.
+        return withCors(request, env, json({
+          ok: false,
+          error: "liff_signup_legacy_amount_requires_review",
+          authority: "payments-worker",
+        }, 409));
+      }
+    }
     const session = await findSession(env, claims.session_id);
     if (!session?.id) return withCors(request, env, json({ ok: false, error: "session_not_found" }, 404));
 

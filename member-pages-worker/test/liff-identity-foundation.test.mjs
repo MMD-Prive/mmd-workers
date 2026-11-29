@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
+import { registerHooks } from "node:module";
+import { getLiffGatewayStore } from "../src/liff-gateway-airtable.js";
 import { afterEach, describe, it } from "node:test";
 
 import worker, { createHallRouteToken, verifyHallRouteToken } from "../src/liff-identity-foundation.js";
@@ -239,12 +241,12 @@ function lineVerify({ sub = "U123", aud = "2000000000", exp = Math.floor(Date.no
   };
 }
 
-async function request(path, { method = "POST", body, cookie, origin = "https://mmdbkk.com", contentType = "application/json" } = {}, runtime = env()) {
+async function request(path, { method = "POST", body, cookie, origin = "https://mmdbkk.com", contentType = "application/json" } = {}, runtime = env(), target = worker) {
   const headers = {};
   if (origin) headers.origin = origin;
   if (body !== undefined && contentType) headers["content-type"] = contentType;
   if (cookie) headers.cookie = cookie;
-  const response = await worker.fetch(new Request(`https://mmdbkk.com${path}`, {
+  const response = await target.fetch(new Request(`https://mmdbkk.com${path}`, {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -2372,4 +2374,44 @@ it('world schema migration preserves an existing blocked status even if the refr
  runtime.MEMBER_STATUS_RESOLVER=resolver({member_exists:true,mmd_member_id:'MMD-DUAL-02',profile:{customer_360:{member:{display_name:'Member',tier:'Premium',membership_status:'active'},membership_worlds:{schema:'member_worlds_v1',public:{state:'none',tier:null,expiresAt:null},sigil:{state:'active',tier:'Premium',expiresAt:'2027-01-01'}}}}});
  const dashboard=await request('/api/member/dashboard',{method:'GET',cookie:cookiePair(findCookie(started.response,'__Host-mmd_liff_session'))},runtime);
  assert.equal(dashboard.payload.data.member.membership_status.value,'blocked');assert.equal(dashboard.payload.data.member.worlds.sigil.state,'restricted');
+});
+
+it("serving MY MMD binding selects and revalidates catalog signup prices for both tiers", async () => {
+  const hooks = registerHooks({ resolve(specifier, context, next) {
+    if (specifier === "cloudflare:workers") return { url: "data:text/javascript,export class DurableObject {}; export class WorkerEntrypoint {}", shortCircuit: true };
+    return next(specifier, context);
+  } });
+  let live;
+  try { ({ default: live } = await import("../src/model-console-live-entrypoint.js")); }
+  finally { hooks.deregister(); }
+  for (const [code, price, renew_price, duration_days] of [["standard",1199,1000,365],["premium",2999,2500,730]]) {
+    lineVerify();
+    const mockLine = globalThis.fetch;
+    globalThis.fetch = async (url, init) => new URL(url).hostname === "api.airtable.com"
+      ? Response.json({ records: [{ fields: { code, tier: code, price, renew_price, duration_days, is_active: true } }] })
+      : mockLine(url, init);
+    const rt = env();
+    const catalog = getLiffGatewayStore({ AIRTABLE_BASE_ID: "test-base", AIRTABLE_API_KEY: "test" });
+    const priceModes = [];
+    rt.LIFF_GATEWAY_STORE.resolvePackage = (name, mode) => { priceModes.push(mode); return catalog.resolvePackage(name, mode); };
+    let forwarded;
+    rt.PAYMENTS_WORKER = { async fetch(input) {
+      forwarded = await input.json();
+      return Response.json({ ok: true, amount: forwarded.amount, session_id: forwarded.session_id,
+        payment_ref: "pay_unit_signup", unified_payment_flow: "v1", customer_payment_url: "https://mmdbkk.com/sigil/pay?t=mock_token" });
+    } };
+    const begun = await request("/member/api/liff/start", { body: { id_token: "fixture", liff_intent: "signup" } }, rt, live);
+    assert.equal(begun.response.status, 200, JSON.stringify(begun.payload));
+    const chosen = await request("/member/api/liff/package", { cookie: cookiePair(findCookie(begun.response, "__Host-mmd_liff_session")),
+      body: { requested_package_code: code } }, rt, live);
+    assert.equal(chosen.response.status, 200, JSON.stringify(chosen.payload));
+    assert.equal(chosen.payload.data.payment_summary.amount_thb, price);
+    const paid = await request("/member/api/liff/payment-intent", { cookie: cookiePair(findCookie(chosen.response, "__Host-mmd_liff_session")),
+      body: { package_code: code, payment_stage: "membership" } }, rt, live);
+    assert.equal(paid.response.status, 200, JSON.stringify(paid.payload));
+    assert.equal(forwarded.amount, price);
+    assert.equal(paid.payload.data.payment_summary.amount_thb, price);
+    assert.equal(paid.payload.data.grants.membership, false);
+    assert.deepEqual(priceModes, ["signup", "signup"]);
+  }
 });

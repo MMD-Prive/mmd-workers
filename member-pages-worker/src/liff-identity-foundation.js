@@ -735,7 +735,7 @@ export async function handlePackage(request, env = {}) {
   }
   let packageRule;
   try {
-    packageRule = await gatewayStore.resolvePackage(requestedPackage);
+    packageRule = await gatewayStore.resolvePackage(requestedPackage, isPrivateSignupPackage(auth.session, requestedPackage) ? "signup" : "renew");
   } catch (error) {
     return gatewayStorageFailure(error);
   }
@@ -789,7 +789,7 @@ export async function handlePaymentIntent(request, env = {}) {
     return saveRotatedError(env, auth, "PAYMENT_INTENT_NOT_READY", "Select an eligible package first.", 409);
   }
   try {
-    const currentPackage = await gatewayStore.resolvePackage(selected.package_code);
+    const currentPackage = await gatewayStore.resolvePackage(selected.package_code, isPrivateSignupPackage(auth.session, selected.package_code) ? "signup" : "renew");
     if (!currentPackage || !isPackageAllowedForSession(currentPackage, auth.session) || !isSelectedPackageCurrent(selected, currentPackage, auth.session)) {
       return saveRotatedError(env, auth, "PAYMENT_INTENT_STALE_PACKAGE", "Select an eligible package first.", 409);
     }
