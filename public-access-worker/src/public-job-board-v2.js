@@ -310,8 +310,12 @@ async function renderApplication(request, env, jobId) {
 
 function renderCastingApplication(job, gate, setCookie) {
   const view = publicJobView(job, { detail: true });
-  const details = view.listing_description || view.area
-    ? `<details class="casting-details"><summary>รายละเอียดการรับสมัคร</summary>${view.listing_description ? `<p>${esc(view.listing_description)}</p>` : ""}${view.area ? `<p>พื้นที่ · ${esc(view.area)}</p>` : ""}</details>`
+  const detailCopy = [view.listing_description, view.required_appearance_profile, view.area && `พื้นที่ · ${view.area}`]
+    .filter(Boolean)
+    .map(value => `<p>${esc(value)}</p>`)
+    .join("");
+  const details = detailCopy
+    ? `<details class="casting-details"><summary>รายละเอียดการรับสมัคร</summary>${detailCopy}</details>`
     : "";
   const form = shortFormMarkup(job.id, view.title, esc, { casting: true, castingDetails: details });
   const photoLink = gate
