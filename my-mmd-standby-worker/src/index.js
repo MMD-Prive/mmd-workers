@@ -153,6 +153,8 @@ function rewriteShell(html, liffId) {
   if (!output.includes("</body>") || !output.includes('id="actions"')) return "";
 
   output = output
+    // Standby already has a Points panel. Sending it to the browser handoff loops back here.
+    .replace(/if \(view === "points"\) \{\s*window\.location\.assign\(CANONICAL_POINTS_PATH\);\s*return;\s*\}/, "")
     .replaceAll(PRIMARY_LIFF_ID, liffId)
     .replace(/"liffId":"[^"]*"/, `"liffId":${JSON.stringify(liffId)}`)
     .replaceAll(CANONICAL_LIFF_API_PREFIX, BACKUP_LIFF_API_PREFIX)
