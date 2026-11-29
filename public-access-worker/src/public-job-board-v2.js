@@ -1,4 +1,5 @@
 import { SHORT_FORM_VERSION, SHORT_MEDIA_LIMIT, shortMediaSlot, shortProfile, shortFormMarkup, shortFormScript } from "./job-interest-short-form.js";
+import { provinceDistrictsResponse } from "./casting-location.js";
 import { castingPage, isTarTCasting } from "./casting-recruitment.js";
 import { handleBroadcastOwnerBridge } from "./broadcast-owner-store.js";
 import { buildModelJobBoardBroadcastLink, buildModelJobBoardMiniAppLink, resolveModelJobBoardNext } from "../../shared/model-job-board-links.mjs";
@@ -55,6 +56,8 @@ export async function handlePublicJobBoardV2Request(request, env = {}) {
   }
 
   if (path !== PREFIX && !path.startsWith(`${PREFIX}/`)) return null;
+  const locationRoute = /^\/public\/api\/jobs\/locations\/(\d{2})$/.exec(path);
+  if (request.method === "GET" && locationRoute) return provinceDistrictsResponse(locationRoute[1]);
 
   try {
     requireStore(env);
@@ -1322,4 +1325,3 @@ export const PUBLIC_JOB_BOARD_V2_INTERNALS = {
   parsePublicJobBriefV2,
   publicJobView,
 };
-

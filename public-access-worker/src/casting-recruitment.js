@@ -72,7 +72,7 @@ body{margin:0}
 .casting-form fieldset{min-width:0;margin:17px 0 0;padding:12px 0 4px;border:0;border-top:1px solid #e8dbd0}
 .casting-form legend{padding:0 9px 0 0;font-weight:700;font-size:17px;color:#651e2a}
 .casting-form label{display:grid;min-width:0;gap:5px;margin:5px 0 10px;font-size:15px;font-weight:700}
-.casting-form input:not([type=checkbox]){box-sizing:border-box;display:block;width:100%;min-width:0;min-height:46px;border:1px solid #c6b5a7;border-radius:8px;padding:9px 10px;background:#fff;color:#291b1c;font:inherit;font-size:16px}
+.casting-form input:not([type=checkbox]),.casting-form select{box-sizing:border-box;display:block;width:100%;min-width:0;min-height:46px;border:1px solid #c6b5a7;border-radius:8px;padding:9px 10px;background:#fff;color:#291b1c;font:inherit;font-size:16px}
 .casting-form :is(.jd-contact,.jd-support){display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
 .casting-form .jd-photos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
 .casting-form :is(.jd-slot,.jd-bulk){position:relative;overflow:hidden;border:1px solid;border-radius:8px}

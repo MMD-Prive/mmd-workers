@@ -1,4 +1,6 @@
 import { jobInterestReassurance } from './job-interest-reassurance.js';
+import { castingLocationFields, formatWorkLocation, resolveWorkLocation } from "./casting-location.js";
+
 export const SHORT_FORM_VERSION = "job-interest-short-v1";
 export const SHORT_MEDIA_LIMIT = 25 * 1024 * 1024;
 const PHOTO_TYPES = new Map([["image/jpeg", "jpg"], ["image/png", "png"], ["image/webp", "webp"], ["image/heic", "heic"], ["image/heif", "heif"]]);
@@ -31,6 +33,12 @@ export function shortProfile(input) {
     const text = value(key, limit);
     if (text) profile[key] = text;
   }
+  if (Object.hasOwn(input, "work_location_code")) {
+    const location = resolveWorkLocation(input.work_location_code);
+    if (!location) return { error: "work_location_invalid" };
+    profile.work_location = location;
+    profile.area = formatWorkLocation(location);
+  }
   if (input.share_profile_consent !== undefined) {
     if (input.share_profile_consent !== true) return { error: "profile_consent_required" };
     profile.share_profile_consent = true;
@@ -49,10 +57,11 @@ export function shortFormMarkup(jobId, title, escape, { publicJob = true, castin
   <label>ชื่อเล่น<input name="nickname" autocomplete="nickname" required maxlength="80"></label>
   <div class="jd-contact"><label>LINE<input name="line_id" maxlength="120"></label><label>เบอร์โทร<input name="phone" type="tel" autocomplete="tel" maxlength="40"></label></div>
   <p>ฝาก LINE หรือเบอร์โทรอย่างใดอย่างหนึ่งครับ</p>${endGroup}
-  ${group("โปรไฟล์และเวลาที่พร้อม")}<div class="jd-contact"><label>อายุ<input name="age" type="number" min="18" max="100" required></label><label>ส่วนสูง (ซม.)<input name="height_cm" type="number" min="120" max="230" required></label><label>น้ำหนัก (กก.)<input name="weight_kg" type="number" min="35" max="250" required></label><label>ย่านที่พร้อมออกงาน<input name="area" maxlength="120" required></label></div>
+  ${group("โปรไฟล์และเวลาที่พร้อม")}<div class="jd-contact"><label>อายุ<input name="age" type="number" min="18" max="100" required></label><label>ส่วนสูง (ซม.)<input name="height_cm" type="number" min="120" max="230" required></label><label>น้ำหนัก (กก.)<input name="weight_kg" type="number" min="35" max="250" required></label>${casting ? "" : '<label>ย่านที่พร้อมออกงาน<input name="area" maxlength="120" required></label>'}</div>
   <label>พร้อมออกงานเมื่อไหร่ (เวลาไทย)<input name="available_at" type="datetime-local" step="1800" required></label>
   <label>งานที่รับได้ / ขอบเขตที่อยากแจ้ง<input name="work_scope" maxlength="500" required></label>
   <label>ใครแนะนำมา (ถ้ามี)<input name="referral" maxlength="120"></label>${endGroup}
+  ${casting ? castingLocationFields() : ""}
   ${publicJob ? '<p><button class="jd-reassurance-trigger" type="button" data-reassurance-open>ยังไม่มั่นใจ? อ่านข้อความจากเปอร์ก่อนได้ครับ</button></p>' : ''}
   <fieldset><legend>รูปปัจจุบัน</legend>${casting ? "<p>แนบอย่างน้อย 1 รูปที่เห็นหน้าชัดเจนครับ</p>" : ""}<div class="jd-photos">${Array.from({ length: 8 }, (_, i) => `<label class="jd-slot"><span>รูป ${i + 1}</span><img hidden alt="พรีวิวรูป ${i + 1}"><input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" data-slot="${i + 1}" aria-label="เลือกรูป ${i + 1}"></label>`).join("")}</div>
   <label class="jd-bulk">เลือกรูปพร้อมกัน<input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple data-bulk></label>
@@ -105,6 +114,8 @@ export function mountShortInterest(jobId, version, maxBytes) {
     const data = new FormData(form);
     const profile = { nickname: String(data.get("nickname") || "").trim(), line_id: String(data.get("line_id") || "").trim(), phone: String(data.get("phone") || "").trim() };
     for (const key of ["age", "height_cm", "weight_kg", "area", "work_scope", "referral"]) profile[key] = String(data.get(key) || "").trim();
+    const workLocation = data.get("work_location_code");
+    if (workLocation != null) profile.work_location_code = workLocation;
     const availableAt = String(data.get("available_at") || "").trim();
     profile.available_at = availableAt ? availableAt + "+07:00" : "";
     profile.share_profile_consent = data.get("share_profile_consent") === "on";
@@ -112,7 +123,7 @@ export function mountShortInterest(jobId, version, maxBytes) {
     if (!profile.line_id && !profile.phone) return say("ฝาก LINE หรือเบอร์โทรอย่างใดอย่างหนึ่งครับ");
     if (![...files.keys()].some(slot => slot <= 8)) return say("เพิ่มรูปปัจจุบันที่เห็นหน้าชัดเจนก่อนครับ");
     busy = true; submit.disabled = true;
-    for (const input of form.querySelectorAll("input")) input.disabled = true;
+    for (const input of form.querySelectorAll("input, select")) input.disabled = true;
     try {
       say("กำลังส่งข้อมูล…");
       if (!applicationRef) applicationRef = (await jsonRequest(base + "/interest", { form_version: version })).application_ref;
@@ -124,11 +135,10 @@ export function mountShortInterest(jobId, version, maxBytes) {
       await jsonRequest(base + "/applications/" + encodeURIComponent(applicationRef) + "/submit", { ...profile, form_version: version });
       finished = true; say("ได้รับโปรไฟล์และเวลาที่พร้อมแล้วครับ รอเปอร์ตรวจและติดต่อกลับ"); submit.textContent = "ส่งข้อมูลแล้ว";
     } catch (error) { say(error.message === "job_interest_already_exists" ? "คุณมีข้อมูลความสนใจงานนี้อยู่แล้วครับ" : "ยังยืนยันการส่งไม่สำเร็จ ข้อมูลยังอยู่ กดลองอีกครั้งได้ครับ"); }
-    finally { busy = false; submit.disabled = finished; for (const input of form.querySelectorAll("input")) input.disabled = finished; }
+    finally { busy = false; submit.disabled = finished; for (const input of form.querySelectorAll("input, select")) input.disabled = finished; }
   });
 }
 
 export function shortFormScript(jobId) {
   return `<script>(()=>{const __name=(value)=>value;(${mountShortInterest.toString()})(${JSON.stringify(jobId)},${JSON.stringify(SHORT_FORM_VERSION)},${SHORT_MEDIA_LIMIT});})();</script>`;
 }
-
