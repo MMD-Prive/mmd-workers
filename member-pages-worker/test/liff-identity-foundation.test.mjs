@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
-import { registerHooks } from "node:module";
+import { register } from "node:module";
 import { getLiffGatewayStore } from "../src/liff-gateway-airtable.js";
 import { afterEach, describe, it } from "node:test";
 
@@ -2377,13 +2377,16 @@ it('world schema migration preserves an existing blocked status even if the refr
 });
 
 it("serving MY MMD binding selects and revalidates catalog signup prices for both tiers", async () => {
-  const hooks = registerHooks({ resolve(specifier, context, next) {
-    if (specifier === "cloudflare:workers") return { url: "data:text/javascript,export class DurableObject {}; export class WorkerEntrypoint {}", shortCircuit: true };
-    return next(specifier, context);
-  } });
-  let live;
-  try { ({ default: live } = await import("../src/model-console-live-entrypoint.js")); }
-  finally { hooks.deregister(); }
+  // Node 20's async loader API is also available in the repository-wide CI.
+  const fixture = "data:text/javascript," + encodeURIComponent("export class DurableObject {}; export class WorkerEntrypoint {}");
+  register("data:text/javascript," + encodeURIComponent(`
+    export function resolve(specifier, context, nextResolve) {
+      return specifier === "cloudflare:workers"
+        ? { url: ${JSON.stringify(fixture)}, shortCircuit: true }
+        : nextResolve(specifier, context);
+    }
+  `));
+  const { default: live } = await import("../src/model-console-live-entrypoint.js");
   for (const [code, price, renew_price, duration_days] of [["standard",1199,1000,365],["premium",2999,2500,730]]) {
     lineVerify();
     const mockLine = globalThis.fetch;
