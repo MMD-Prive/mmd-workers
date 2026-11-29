@@ -11,8 +11,14 @@ test('new model request preserves existing named requests and carries actionable
   nodes['requested-model-name'].value = 'Requested name';
   nodes['requested-model-reason'].value = 'Event';
   assert.deepEqual(ui.details(), { model_name: 'Requested name', reason: 'Event' });
+  nodes['requested-model-mode'].value = 'named';
   ui.open();
   assert.equal(panel.open, true);
+  assert.equal(nodes['requested-model-mode'].value, 'named');
+  assert.equal(nodes['model-sourcing-fields'].disabled, true);
+  nodes['requested-model-mode'].value = 'new';
+  nodes['requested-model-mode'].change();
+  assert.match(nodes['sourcing-date'].value, /^\d{4}-\d{2}-\d{2}$/);
   assert.equal(nodes['requested-model-name'].required, false);
   assert.equal(nodes['model-sourcing-fields'].disabled, false);
   nodes['sourcing-spec'].value = 'สูง 180 ซม.';
@@ -36,7 +42,7 @@ test('normal MY MMD entry renders the new request and compiles its embedded cont
   const response = handleLiffMemberShell(new Request('https://www.mmdbkk.com/member/liff'));
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(html, /data-view="my-requests" data-new-model-request/);
+  assert.match(html, /data-view="my-requests" data-by-your-request><i[^>]*>＋<\/i>By Your Request/);
   assert.match(html, /sourcingUI.details\(\)/);
   assert.match(html, /request_type:"your_request"/);
   for (const script of html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)) new Function(script[1]);

@@ -20,6 +20,7 @@ export function createModelSourcingUI(form) {
   const date = get('sourcing-date');
   function refresh() {
     const sourcing = mode.value === 'new';
+    if (sourcing && !date.value) date.value = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
     fields.hidden = !sourcing;
     fields.disabled = !sourcing;
     name.required = !sourcing;
@@ -29,11 +30,8 @@ export function createModelSourcingUI(form) {
     reason.maxLength = sourcing ? 500 : 1800;
   }
   function open() {
-    mode.value = 'new';
-    date.value = new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
-    refresh();
     form.closest('details').open = true;
-    get('sourcing-spec').focus();
+    mode.focus();
   }
   mode.addEventListener('change', refresh);
   refresh();

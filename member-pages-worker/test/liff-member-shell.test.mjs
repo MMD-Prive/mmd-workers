@@ -1475,7 +1475,7 @@ test('assistant dock and sourcing actions open their own view and controller', a
  const end = html.indexOf('\n\n  function show(text)', start);
  const cases = [
   { view: 'home', attribute: 'data-pm-dock', expected: [['home', false], 'assistant'] },
-  { view: 'my-requests', attribute: 'data-new-model-request', expected: [['my-requests', true], 'sourcing'] },
+  { view: 'my-requests', attribute: 'data-by-your-request', expected: [['my-requests', true], 'sourcing'] },
   { view: 'home', attribute: '', expected: [['home', true]] },
  ];
  for (const scenario of cases) {
