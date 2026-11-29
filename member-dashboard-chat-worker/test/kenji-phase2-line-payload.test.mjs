@@ -21,22 +21,31 @@ function fixture(){
   });
   return {send,posts};
 }
-for(const text of ['CARE BACK','โปรเดือนนี้','โปรสมาชิก'])test(text+' serializes exact LINE quick reply',async()=>{
+for(const text of ['CARE BACK','โปรเดือนนี้','โปรสมาชิก'])test(text+' serializes a persistent LINE card with mobile and desktop actions',async()=>{
   const {send,posts}=fixture();
   const d=phase2MyStatusReply({type:'message',message:{type:'text',text},source:{type:'user'}},env,now);
   const r=await send(withCategoryReplyGrant(env,'fixture',d),'fixture',d.text,membershipUriButton(d));
   assert.equal(r.ok,true);
-  assert.equal(posts.length,1);assert.equal(posts[0].messages.length,1);
+  assert.equal(posts.length,1);assert.equal(posts[0].messages.length,2);
   const m=posts[0].messages[0];
   assert.equal(m.text.split('\n').at(-1),url);
-  assert.deepEqual(m.quickReply.items,[{type:'action',action:{type:'uri',label,uri:url}}]);
+  assert.equal(m.quickReply,undefined);
+  const card=posts[0].messages[1];
+  assert.equal(card.type,'flex');
+  assert.equal(card.altText,'MY MMD · เช็กสิทธิ์และต่ออายุ');
+  assert.equal(card.contents.type,'bubble');
+  const button=card.contents.footer.contents[0];
+  assert.equal(button.type,'button');
+  assert.deepEqual(button.action,{type:'uri',label,uri:url,altUri:{desktop:url}});
+  assert.ok(button.action.label.length<=40);
+  assert.equal(card.contents.body.contents[1].wrap,true);
   assert.doesNotMatch(m.text,/\+90|\+180/);
 });
 test('forged button or altered text does not send',async()=>{
   const {send,posts}=fixture();
   const d=phase2MyStatusReply({type:'message',message:{type:'text',text:'CARE BACK'},source:{type:'user'}},env,now);
   const granted=withCategoryReplyGrant(env,'fixture',d);
-  for(const [text,button] of [[d.text,{label,uri:'https://example.com'}],[d.text+'\nextra',membershipUriButton(d)]]){
+  for(const [text,button] of [[d.text,{label,uri:'https://example.com'}],[d.text+'\nextra',membershipUriButton(d)],[d.text,{label:'ปลอม',uri:url}]]){
     const res=await send(granted,'fixture',text,button);
     assert.equal(res.suppressed,true);
   }
@@ -53,4 +62,12 @@ test('existing My MMD and album buttons stay unchanged; new pair is restricted',
   }
   await send({LINE_CHANNEL_ACCESS_TOKEN:'fixture-only'},'fixture',url,{label,uri:url});
   assert.equal(posts.at(-1).messages[0].quickReply,undefined);
+  assert.equal(posts.at(-1).messages.length,1);
+});
+
+test('campaign disabled, group and expired events cannot produce a card decision',()=>{
+  const event={type:'message',message:{type:'text',text:'CARE BACK'},source:{type:'user'}};
+  assert.equal(phase2MyStatusReply(event,{...env,KENJI_LINE_APPROVED_PROMO_ENABLED:'false'},now),null);
+  assert.equal(phase2MyStatusReply({...event,source:{type:'group'}},env,now),null);
+  assert.equal(phase2MyStatusReply(event,env,Date.parse('2026-12-01T00:00:00+07:00')),null);
 });
