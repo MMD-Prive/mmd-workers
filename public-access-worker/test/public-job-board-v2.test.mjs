@@ -808,7 +808,7 @@ test("TarT casting keeps the intake on the campaign page with the original submi
   const page = await detail.text();
   assert.match(page, /tart-public-cafe-hero-desktop/);
   assert.match(page, /href="#casting-form"/);
-  for (const field of ["nickname","line_id","phone","age","height_cm","weight_kg","area","available_at","work_scope","referral","share_profile_consent"]) {
+  for (const field of ["nickname","line_id","phone","age","height_cm","weight_kg","work_province","work_district","work_location_code","available_at","work_scope","referral","share_profile_consent"]) {
     assert.match(page, new RegExp('name="' + field + '"'));
   }
   assert.equal([...page.matchAll(/data-slot="\d+"/g)].length, 10);
@@ -819,4 +819,33 @@ test("TarT casting keeps the intake on the campaign page with the original submi
     method: "POST", headers: { cookie }, body: { form_version: "job-interest-short-v1" },
   });
   assert.equal(interest.status, 201);
+  const { application_ref } = await interest.json();
+  const applicationPath = path + "/applications/" + application_ref;
+  const headers = { cookie };
+  const photo = new Blob([new Uint8Array([1, 2, 3])], { type: "image/png" });
+  const grant = await call(testEnv, applicationPath + "/upload-grant", {
+    method: "POST", headers, body: { slot: 1, content_type: photo.type, size: photo.size },
+  });
+  assert.equal(grant.status, 200);
+  const { upload } = await grant.json();
+  assert.equal((await call(testEnv, upload.url, {
+    method: "PUT", headers: { ...headers, "content-type": photo.type }, body: photo,
+  })).status, 200);
+  const done = await call(testEnv, applicationPath + "/submit", {
+    method: "POST", headers, body: {
+      form_version: "job-interest-short-v1", nickname: "Casting QA", line_id: "qa",
+      share_profile_consent: true, work_location_code: "500108",
+    },
+  });
+  assert.equal(done.status, 200);
+  const list = await call(testEnv, "/public/api/jobs/internal/jobs/" + id + "/candidates", {
+    headers: { "x-internal-token": "owner-test-token" },
+  });
+  const { candidates } = await list.json();
+  assert.equal(candidates.length, 1);
+  assert.equal(candidates[0].workflow_status, "candidate_pending_owner");
+  assert.equal(candidates[0].applicant.area, "ตำบลสุเทพ อำเภอเมืองเชียงใหม่ จังหวัดเชียงใหม่");
+  assert.deepEqual(candidates[0].applicant.work_location, {
+    code: "500108", province: "เชียงใหม่", district: "เมืองเชียงใหม่", subdistrict: "สุเทพ",
+  });
 });
