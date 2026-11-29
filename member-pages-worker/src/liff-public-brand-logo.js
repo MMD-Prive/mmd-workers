@@ -1,6 +1,6 @@
 import { MMD_2027_LOGO } from '../../shared/mmd-2027-brand-assets.mjs';
 
-const memberShellPaths = new Set(['/member/liff', '/my-mmd']);
+const memberShellPaths = new Set(['/member/liff', '/my-mmd', '/member/my-mmd']);
 
 export function applyLiffPublicBrandLogo(request, response) {
   const path = new URL(request.url).pathname.replace(/\/+$/, '');

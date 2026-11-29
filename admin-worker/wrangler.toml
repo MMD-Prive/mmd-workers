@@ -16,6 +16,22 @@ workers_dev = true
 # Rebuilt owner Console. The handler matches only the exact normalized pathname;
 # the wildcard keeps query filters and the slash alias on the same Worker.
 [[routes]]
+pattern = "mmdbkk.com/internal/admin/my-mmd/your-request*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "mmdbkk.com/v1/admin/my-mmd/your-request*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/internal/admin/my-mmd/your-request*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/v1/admin/my-mmd/your-request*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
 pattern = "mmdbkk.com/internal/admin/console*"
 zone_name = "mmdbkk.com"
 
