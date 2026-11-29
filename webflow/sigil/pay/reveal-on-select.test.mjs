@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 
 // Payment destinations (QR URL, PromptPay number, bank name / account name / account number)
 // must be written into the page only after the customer picks a method.
@@ -77,4 +78,60 @@ test("customer tracker: final-payment methods are chosen before QR / bank detail
   assert.doesNotMatch(beforeClick, /pay-qr/);
   assert.doesNotMatch(beforeClick, /account_number\)\}/);
   assert.doesNotMatch(beforeClick, /display_ref/);
+});
+
+async function runV21Checkout(replies) {
+  const keys = ["retry", "loading", "content", "error", "error-title", "error-message", "qr",
+    "bank-name", "account-name", "account-number", "tabs", "proof-form", "proof-state"];
+  const nodes = Object.fromEntries(keys.map((key) => [key, {
+    hidden: true, addEventListener() {}, removeAttribute() {},
+  }]));
+  const root = { dataset: {}, setAttribute() {}, removeAttribute() {}, querySelectorAll: () => [],
+    querySelector: (s) => nodes[s.slice("[data-sp21-".length, -1)] ?? null };
+  const requests = [];
+  runInNewContext(v21, {
+    document: { getElementById: (id) => id === "sigil-pay-v21" ? root : null },
+    window: { addEventListener() {} }, location: { search: "?t=synthetic" },
+    URL, URLSearchParams, AbortController, setTimeout, clearTimeout,
+    fetch: async (url) => {
+      requests.push(new URL(url).pathname);
+      if (!replies.length) throw new Error("Unexpected request");
+      return replies.shift();
+    },
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  return { nodes, requests };
+}
+
+const reviewReply = () => Response.json({
+  ok: false, error: "liff_signup_legacy_amount_requires_review", authority: "payments-worker",
+}, { status: 409 });
+
+test("v21: an old signup link shows review and never offers a retry or payment instructions", async () => {
+  const { nodes, requests } = await runV21Checkout([reviewReply()]);
+  assert.deepEqual(requests, ["/v1/confirm/details"]);
+  assert.equal(nodes.error.hidden, false);
+  assert.equal(nodes.content.hidden, true);
+  assert.equal(nodes.retry.hidden, true);
+  assert.match(nodes["error-message"].textContent, /รายการเดิม.*ไม่ต้องโอนซ้ำหรือสมัครใหม่/);
+  assert.doesNotMatch(nodes["error-message"].textContent, /ลองลิงก์ล่าสุด/);
+});
+
+test("v21: a review state reached during instructions also hides the checkout view", async () => {
+  const details = Response.json({ ok: true, authority: "payments-worker", schema: "confirmation_details_v1",
+    role: "customer", payment: { stage: "membership", amount_thb: 1199 } });
+  const { nodes, requests } = await runV21Checkout([details, reviewReply()]);
+  assert.deepEqual(requests, ["/v1/confirm/details", "/v1/confirm/payment-instructions"]);
+  assert.equal(nodes.content.hidden, true);
+  assert.equal(nodes.retry.hidden, true);
+  assert.equal(nodes.error.hidden, false);
+});
+
+test("v21: ordinary expired links still show the existing expired copy and retry", async () => {
+  const { nodes } = await runV21Checkout([Response.json({
+    ok: false, error: "confirmation_token_expired",
+  }, { status: 410 })]);
+  assert.equal(nodes.error.hidden, false);
+  assert.equal(nodes.retry.hidden, false);
+  assert.match(nodes["error-message"].textContent, /ลิงก์นี้หมดอายุแล้ว/);
 });

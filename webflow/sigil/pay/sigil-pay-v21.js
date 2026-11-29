@@ -127,13 +127,24 @@
     }
   }
 
-  function showError(title,message){
+  function showError(title,message,requiresReview){
+    setHidden("[data-sp21-retry]",!!requiresReview);
     text("[data-sp21-error-title]",title);
     text("[data-sp21-error-message]",message);
     setHidden("[data-sp21-loading]",true);
     setHidden("[data-sp21-content]",true);
     setHidden("[data-sp21-error]",false);
     root.removeAttribute("aria-busy");
+  }
+
+  function showSignupReview(error){
+    if(clean(error&&error.message)!=="liff_signup_legacy_amount_requires_review")return false;
+    showError(
+      "รายการสมัครนี้ต้องตรวจสอบก่อนครับ",
+      "กรุณาติดต่อ MMD เพื่อตรวจสอบรายการเดิม หากโอนแล้วให้เก็บสลิปไว้ ไม่ต้องโอนซ้ำหรือสมัครใหม่ครับ",
+      true
+    );
+    return true;
   }
 
   function syncProofLock(meta){
@@ -493,7 +504,7 @@
 
       renderInstructions(data);
     }catch(e){
-      methodUnavailable("โหลดช่องทางชำระเงินไม่สำเร็จครับ กรุณาทัก MMD เพื่อเช็กก่อนชำระ");
+      if(!showSignupReview(e))methodUnavailable("โหลดช่องทางชำระเงินไม่สำเร็จครับ กรุณาทัก MMD เพื่อเช็กก่อนชำระ");
     }
   }
 
@@ -528,6 +539,7 @@
       renderDetails(data);
       loadInstructions();
     }catch(e){
+      if(showSignupReview(e))return;
       var code=clean(e&&e.message);
       var msg=
         code==="confirmation_token_expired"?"ลิงก์นี้หมดอายุแล้วครับ ทัก MMD เพื่อรับลิงก์ล่าสุดได้เลย":
