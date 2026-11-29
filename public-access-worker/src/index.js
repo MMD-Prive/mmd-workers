@@ -260,7 +260,10 @@ async function connectWorkerSurface(response) {
   const headers = new Headers(response.headers);
   headers.set("content-type", "text/html; charset=utf-8");
   headers.delete("content-length");
-  return new Response(transformWorkerSurfaceHtml(source), { status: response.status, headers });
+  const page = source.startsWith('<!doctype html>\n<html lang="th" data-mmd-casting>')
+    ? source
+    : transformWorkerSurfaceHtml(source);
+  return new Response(page, { status: response.status, headers });
 }
 
 function transformWorkerSurfaceHtml(source) {

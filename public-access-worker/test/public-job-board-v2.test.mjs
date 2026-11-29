@@ -790,3 +790,33 @@ test("unlinked visitor can submit a short Public job interest without Model bind
   assert.equal((await call(e, base + "/interest", { method: "POST", headers, body: { fast_lane: true } })).status, 401);
 });
 
+
+test("TarT casting keeps the intake on the campaign page with the original submission contract", async () => {
+  const testEnv = env();
+  const id = "JOB-20261128-DB176888EFA5";
+  const created = await ownerCreate(testEnv, {
+    id, world: "public", listing_kind: "recruitment",
+    brief: "เปิดรับโมเดลใหม่สำหรับงานอีเวนต์", confidentiality: false,
+  });
+  const path = "/public/api/jobs/" + id;
+  const landing = await worker.fetch(new Request(created.job.broadcast_url), testEnv);
+  assert.equal(landing.status, 200);
+  assert.match(await landing.text(), /href="https:\/\/sigil\.mmdbkk\.com\/public\/api\/jobs\/JOB-20261128-DB176888EFA5"/);
+  const detail = await call(testEnv, path);
+  assert.equal(detail.status, 200);
+  const cookie = detail.headers.get("set-cookie").split(";", 1)[0];
+  const page = await detail.text();
+  assert.match(page, /tart-public-cafe-hero-desktop/);
+  assert.match(page, /href="#casting-form"/);
+  for (const field of ["nickname","line_id","phone","age","height_cm","weight_kg","area","available_at","work_scope","referral","share_profile_consent"]) {
+    assert.match(page, new RegExp('name="' + field + '"'));
+  }
+  assert.equal([...page.matchAll(/data-slot="\d+"/g)].length, 10);
+  const apply = await call(testEnv, path + "/apply", { headers: { cookie } });
+  assert.equal(apply.status, 200);
+  assert.match(await apply.text(), /สมัครร่วมงานกับ MMD/);
+  const interest = await call(testEnv, path + "/interest", {
+    method: "POST", headers: { cookie }, body: { form_version: "job-interest-short-v1" },
+  });
+  assert.equal(interest.status, 201);
+});

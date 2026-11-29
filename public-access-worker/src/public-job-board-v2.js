@@ -1,4 +1,5 @@
 import { SHORT_FORM_VERSION, SHORT_MEDIA_LIMIT, shortMediaSlot, shortProfile, shortFormMarkup, shortFormScript } from "./job-interest-short-form.js";
+import { castingPage, isTarTCasting } from "./casting-recruitment.js";
 import { handleBroadcastOwnerBridge } from "./broadcast-owner-store.js";
 import { buildModelJobBoardBroadcastLink, buildModelJobBoardMiniAppLink, resolveModelJobBoardNext } from "../../shared/model-job-board-links.mjs";
 
@@ -262,6 +263,10 @@ async function renderJobDetail(request, env, jobId) {
     return html(pageShell("งานลับ", `<main><a class="back" href="${PREFIX}">← งานทั้งหมด</a><article class="detail private-detail"><p class="eyebrow">PRIVATE JOB · 🔒</p><h1>งาน Private</h1><p>รายละเอียดของงานนี้จะยังไม่แสดงบนหน้ารวมครับ</p><p>แตะต่อเมื่อคุณต้องการเปิดดูรายละเอียดของงานนี้</p><form method="post" action="${PREFIX}/${encodeURIComponent(job.id)}/reveal"><button class="primary" type="submit">เปิดรายละเอียดงานนี้</button></form></article></main>`), 200, setCookie ? { "Set-Cookie": setCookie } : {});
   }
   await recordViewerEvent(env, anon, { type: "brief_open", job_id: job.id, world: view.world });
+  if (isTarTCasting(job)) {
+    const gate = await modelBoardGateFromCookie(request, env);
+    return renderCastingApplication(job, gate, setCookie);
+  }
   return html(pageShell(view.title, `<main><a class="back" href="${PREFIX}">← งานทั้งหมด</a><article class="detail${view.world === "private" ? " private-detail" : ""}"><p class="eyebrow">${esc(view.world === "private" ? "งานลับ 🔐" : categoryLabel(view.category))}</p><h1>${esc(view.title)}</h1><p>${view.listing_kind === "recruitment" ? "เปิดรับโมเดลใหม่ ฝากโปรไฟล์และเวลาที่พร้อมให้เปอร์พิจารณาครับ" : "งานนี้กำลังเปิดรับคนที่สนใจครับ"}</p><p>อ่านรายละเอียดให้ครบก่อนนะ ถ้าตรงกับคุณ กดส่งความสนใจได้เลย</p>${view.listing_description ? `<p>${esc(view.listing_description)}</p>` : ""}${detailRows(view)}<p>${esc(view.safe_customer_description)}</p><p>${esc(view.required_appearance_profile)}</p><a class="primary" data-interest-cta href="${PREFIX}/${encodeURIComponent(job.id)}/apply">${view.listing_kind === "recruitment" ? "ส่งโปรไฟล์ · แจ้งเวลาที่พร้อม" : "สนใจงานนี้"}</a></article></main>${viewerSignalScript(job.id)}`), 200, setCookie ? { "Set-Cookie": setCookie } : {});
 }
 
@@ -297,9 +302,30 @@ async function renderApplication(request, env, jobId) {
   if (!gate && job.public.world !== "public") throw httpError(401, "model_login_required");
   await enforceViewerAccess(env, anon.id, job);
   if (job.public.world === "private" && !(await hasPrivateReveal(request, env, job.id, anon.id))) throw httpError(403, "job_brief_not_opened");
+  if (isTarTCasting(job)) return renderCastingApplication(job, gate);
   const form = shortFormMarkup(job.id, job.public.title, esc, { publicJob: job.public.world === "public" });
   const content = gate ? form.replace('</form>', `</form><a class="back" href="https://www.mmdbkk.com/sigil/model/dashboard/photos?source=job_board&job_id=${encodeURIComponent(job.id)}">อัปเดตรูปปัจจุบัน →</a>`) : form;
   return html(pageShell(`สนใจงานนี้ · ${job.public.title}`, content + shortFormScript(job.id)));
+}
+
+function renderCastingApplication(job, gate, setCookie) {
+  const view = publicJobView(job, { detail: true });
+  const detailCopy = [view.listing_description, view.required_appearance_profile, view.area && `พื้นที่ · ${view.area}`]
+    .filter(Boolean)
+    .map(value => `<p>${esc(value)}</p>`)
+    .join("");
+  const details = detailCopy
+    ? `<details class="casting-details"><summary>รายละเอียดการรับสมัคร</summary>${detailCopy}</details>`
+    : "";
+  const form = shortFormMarkup(job.id, view.title, esc, { casting: true, castingDetails: details });
+  const photoLink = gate
+    ? `<a class="back" href="https://www.mmdbkk.com/sigil/model/dashboard/photos?source=job_board&amp;job_id=${encodeURIComponent(job.id)}">อัปเดตรูปปัจจุบัน →</a>`
+    : "";
+  return html(castingPage({
+    cta: "#casting-form",
+    inlineForm: true,
+    content: form + photoLink + shortFormScript(job.id) + viewerSignalScript(job.id),
+  }), 200, setCookie ? { "Set-Cookie": setCookie } : {});
 }
 
 async function createInterest(request, env, jobId) {
@@ -694,7 +720,9 @@ async function handleJobShortLink(request, env, path) {
   const location = job.public.listing_kind === "recruitment" && job.public.world === "public"
     ? `https://sigil.mmdbkk.com${PREFIX}/${encodeURIComponent(job.id)}`
     : buildModelJobBoardMiniAppLink({ source: "line_model_group", job_id: job.id });
-  const body = shortJobLandingHtml(job, location);
+  const body = isTarTCasting(job)
+    ? castingPage({ cta: location })
+    : shortJobLandingHtml(job, location);
   const headers = {
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-store",
