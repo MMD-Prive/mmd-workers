@@ -7,7 +7,7 @@ const PRODUCTION_HOSTS = new Set(["mmdbkk.com", "www.mmdbkk.com"]);
 const RELEASES = new Map([
   ["candidate", {
     html: candidateHtml,
-    sha256: "df237c0b74a631bdfb9d176cc4297a1d9ecf3099705aaefe5c14ae761a9f985e",
+    sha256: "115fd0024829a53fa9a4344c36922dbca41b5fdebab1afd5d17d0f0fb353b928",
   }],
   ["rollback", {
     html: rollbackHtml,
