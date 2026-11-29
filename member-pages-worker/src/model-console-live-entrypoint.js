@@ -7,6 +7,7 @@ import {handleMemberAppSessionApi} from './member-app-session.js';
 import {readMemberAppSession} from './member-app-api.js';
 import {handleLiffPromotionPurchase,isLiffPromotionPurchasePath} from './liff-promotion-purchase.js';
 import {applyConsolePresentation} from './model-console-live-presentation.js';
+import {applyLiffPublicBrandLogo} from './liff-public-brand-logo.js';
 import {handlePublicMembershipPayment,isPublicMembershipPaymentPath} from './public-membership-payment.js';
 import {isMemberAttentionRequest,handleMemberAttention} from './member-attention.js';
 
@@ -31,7 +32,9 @@ export default {
     if(path==='/api/member/app/session/travel'||path==='/api/member/app/session/travel/photo') {
       return handleMemberAppSessionApi(request,env,readMemberAppSession);
     }
-    return withReferenceWorker(request,env,ctx,async scopedEnv =>
-      applyConsolePresentation(request,await live.fetch(request,scopedEnv,ctx)));
+    return withReferenceWorker(request,env,ctx,async scopedEnv => {
+      const response = await applyConsolePresentation(request,await live.fetch(request,scopedEnv,ctx));
+      return applyLiffPublicBrandLogo(request,response);
+    });
   },
 };
