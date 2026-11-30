@@ -22,7 +22,7 @@ test('two qualifying payments never result in two increments; already recorded i
   assert.equal(preview({ grantState:'unknown' }).status,'review');
 });
 test('Bangkok last millisecond passes, cutoff and pre-October fail', () => {
-  for (const [at,status] of [['2026-09-30T16:59:59.999Z','skip'],['2026-09-30T17:00:00.000Z','preview'],['2026-11-30T16:59:59.999Z','preview'],['2026-11-30T17:00:00.000Z','skip']]) {
+  for (const [at,status] of [['2026-09-30T16:59:59.999Z','skip'],['2026-09-30T17:00:00.000Z','preview'],['2026-11-30T16:59:59.999Z','preview'],['2026-11-30T17:00:00.000Z','preview'],['2026-12-03T16:59:59.999Z','preview'],['2026-12-03T17:00:00.000Z','skip']]) {
     assert.equal(preview({ evidence:[{ ...row, earliestProvenConfirmedAt:at }] }).status,status);
   }
 });
