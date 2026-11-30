@@ -36,11 +36,11 @@ test('Premium signup is 2,999 THB for its normal two-year term, not a one-year f
   assert.match(html,/ไม่บวกโบนัสต่ออายุให้เป็น 3 ปีโดยอัตโนมัติ/);
 });
 
-test('approved November announcement stops exactly at December 4 Bangkok without changing monetary eligibility',()=>{
+test('approved November announcement stops exactly at December 1 Bangkok without changing monetary eligibility',()=>{
   assert.equal(isPrivateCareBackAnnouncementVisible('2026-10-31T23:59:59.999+07:00','november'),true);
   assert.equal(isPrivateCareBackAnnouncementVisible('2026-11-01T00:00:00+07:00','november'),true);
   assert.equal(isPrivateCareBackAnnouncementVisible('2026-11-30T23:59:59.999+07:00','november'),true);
-  assert.equal(isPrivateCareBackAnnouncementVisible('2026-12-04T00:00:00+07:00','november'),false);
+  assert.equal(isPrivateCareBackAnnouncementVisible('2026-12-01T00:00:00+07:00','november'),false);
   assert.equal(isPrivateCareBackAnnouncementVisible('2026-12-31T23:59:59.999+07:00','november'),false);
   assert.equal(isPrivateCareBackAnnouncementVisible('2026-07-31T23:59:59.999+07:00','november'),false);
   assert.equal(isPrivateCareBackAnnouncementVisible('invalid','november'),false);
@@ -87,11 +87,11 @@ test('customer markup preserves October history and uses the approved November w
   assert.doesNotMatch(html,/31 ธ.ค.|สิ้นปี|2027-01-01|honored_before|5 วันสุดท้าย/);
   const november=renewalViewHtml(new Date('2026-11-01T00:00:00+07:00'));
   assert.match(november,/<aside class="rn-campaign"/);
-  assert.match(november,/3 ธ.ค. 2569/); assert.match(november,/รับอายุสมาชิกเพิ่ม 6 เดือน/);
+  assert.match(november,/30 พ.ย. 2569/); assert.match(november,/รับอายุสมาชิกเพิ่ม 6 เดือน/);
   assert.doesNotMatch(november,/31 ต.ค.|Premium เพิ่ม 1 ปี|Standard เพิ่ม 180 วัน|31 ธ.ค.|สิ้นปี|honored_before/);
   assert.match(november,/สมัครใหม่ 2,999 บาท \/ 2 ปี/);
   const reconfirmed=renewalViewHtml(new Date('2026-11-04T16:00:00+07:00'));
-  assert.doesNotMatch(reconfirmed,/<aside class="rn-campaign"|รับอายุสมาชิกเพิ่ม 6 เดือน|3 ธ.ค. 2569|31 ธ.ค./);
+  assert.doesNotMatch(reconfirmed,/<aside class="rn-campaign"|รับอายุสมาชิกเพิ่ม 6 เดือน|30 พ.ย. 2569|31 ธ.ค./);
 });
 
 test('wish coupon entry goes to existing Care view, never applies a membership discount',()=>{
