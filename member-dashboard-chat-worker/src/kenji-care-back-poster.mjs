@@ -17,8 +17,8 @@ export function careBackPosterMessages(text, extraMessages, approvedReply, poste
   if (now >= end) {
     // The October artwork remains retired. The approved November wave is
     // text plus its existing URI button, with no substitute or stale image.
-    if (now >= Date.parse('2026-11-25T00:00:00+07:00') && now < Date.parse('2026-12-01T00:00:00+07:00') &&
-        approvedReply.text === '6 YEARS CARE BACK · PHASE 2\nตรวจสอบข้อเสนอและสิทธิ์ตามสถานะสมาชิกได้ถึง 30 พ.ย. 2569 ครับ\nโปรดตรวจจากบัญชี LINE เดิมก่อนชำระ' &&
+    if (now >= Date.parse('2026-11-25T00:00:00+07:00') && now < Date.parse('2026-12-04T00:00:00+07:00') &&
+        approvedReply.text === '6 YEARS CARE BACK · PHASE 2\nตรวจสอบข้อเสนอและสิทธิ์ตามสถานะสมาชิกได้ถึง 3 ธ.ค. 2569 ครับ\nโปรดตรวจจากบัญชี LINE เดิมก่อนชำระ' &&
         approvedReply.route === 'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview' &&
         approvedReply.label === 'ตรวจข้อเสนอล่าสุด') {
       return { text: approvedReply.text, extra_messages: [ctaMessage] };
