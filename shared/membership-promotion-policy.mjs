@@ -13,7 +13,9 @@ const NOVEMBER_START_MS = Date.parse(NOVEMBER_START_AT);
 // and already-materialized entitlements retain their original terms.
 export const RENEWAL_BONUS_RECONFIRMED_AT = "2026-11-04T16:00:00+07:00";
 const RENEWAL_BONUS_RECONFIRMED_MS = Date.parse(RENEWAL_BONUS_RECONFIRMED_AT);
-const PROMO_PUBLIC_ENDS_BEFORE = "2026-12-04T00:00:00+07:00";
+// Historical paid-time policy metadata remains pinned to the original wave.
+const PROMO_PUBLIC_ENDS_BEFORE = "2026-12-01T00:00:00+07:00";
+const PHASE2_PUBLIC_ENDS_BEFORE = "2026-12-04T00:00:00+07:00";
 const PROMO_HONORED_BEFORE = "2027-01-01T00:00:00+07:00";
 const PROMO_HONORED_BEFORE_MS = Date.parse(PROMO_HONORED_BEFORE);
 
@@ -44,7 +46,7 @@ const NOVEMBER_RETURNING_CARE_BACK = Object.freeze({
 // Existing October-only callers retain their cutoff; neither window gates settlement.
 export function isPrivateCareBackAnnouncementVisible(at = new Date(), wave = "october") {
   const time = at instanceof Date ? at.getTime() : Date.parse(String(at || ""));
-  const endsBefore = wave === "november" ? PROMO_PUBLIC_ENDS_BEFORE : OCTOBER_PUBLIC_ENDS_BEFORE;
+  const endsBefore = wave === "november" ? PHASE2_PUBLIC_ENDS_BEFORE : OCTOBER_PUBLIC_ENDS_BEFORE;
   return Number.isFinite(time) && time >= CARE_BACK_START_MS
     && time < Date.parse(endsBefore);
 }
