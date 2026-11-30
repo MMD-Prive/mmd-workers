@@ -51,7 +51,7 @@ function routeForDecision(env = {}, decision = {}) {
       event: "payment_identity_review_required",
       flow: "payment_proof",
       thread_id: Number(env.TELEGRAM_PAYMENT_THREAD_ID || env.TG_THREAD_PAYMENTS_CONFIRM || env.TG_THREAD_PAYMENT || 22) || 22,
-      action: "Find the LINE reference in Payment Inbox and verify the canonical Client before linking any evidence.",
+      action: "Check the LINE OA conversation and Payment Inbox for matching evidence. Verify the canonical Client before linking it.",
     };
   }
   if (source === "lv5_operational_live" && decision?.operational?.fan_in_sources?.identity === "live" &&
