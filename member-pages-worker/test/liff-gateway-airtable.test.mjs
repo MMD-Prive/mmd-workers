@@ -34,6 +34,18 @@ function mockAirtable(handler) {
 }
 
 describe("LIFF gateway Airtable adapter", () => {
+  it("reads live-shaped signup and renewal amounts separately for each Private tier", async () => {
+    for (const [code, price, renew_price, duration_days] of [["standard", 1199, 1000, 365], ["premium", 2999, 2500, 730]]) {
+      mockAirtable(async () => Response.json({ records: [{ fields: {
+        code, tier: code, price, renew_price, duration_days, is_active: true,
+      } }] }));
+      const store = getLiffGatewayStore(env());
+      assert.equal((await store.resolvePackage(code, "signup")).amount_thb, price);
+      assert.equal((await store.resolvePackage(code, "renew")).amount_thb, renew_price);
+      assert.equal((await store.resolvePackage(code)).amount_thb, renew_price);
+    }
+  });
+
   it("persists backend-selected package and amount with the canonical payment binding", async () => {
     const calls = mockAirtable(async () => Response.json({ id: "recLiffPayment" }));
     await getLiffGatewayStore(env()).upsertSession({ session_id: "liff1", payment_intent_session_id: "payment-session", requested_package: "premium", renewal_amount_thb: 2500 }, "recLiffPayment");

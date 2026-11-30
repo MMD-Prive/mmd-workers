@@ -1,3 +1,4 @@
+import { hasLegacyLiffSignupRenewalAmount, isPrivateLiffSignupPayment } from "../shared/private-liff-signup-payment.mjs";
 import {doubleMomentTestDeadline} from './double-moment-test-access.js';
 import { validateExistingPublicMembershipOrder } from './reviewed-proof.js';
 import { requestSessionPaidProjection } from './session-paid-projection.js';
@@ -547,6 +548,18 @@ export function reviewedMembershipSchemaTypecast(payload = {}, options = {}) {
   return CANONICAL_MEMBERSHIP_PACKAGES.has(toStr(payload.package_code).toLowerCase());
 }
 
+function readMatchingLiffSignupIntentAmount(env, record, expected) {
+  const f = record.fields || {};
+  const amount = toNum(f[toStr(env.AT_PAYMENTS__AMOUNT || "Amount")]);
+  if (toStr(f[toStr(env.AT_PAYMENTS__SESSION_ID || "session_id")]) !== expected.session_id
+    || toStr(f[toStr(env.AT_PAYMENTS__PAYMENT_STAGE || "payment_stage")]) !== expected.payment_stage
+    || toStr(f[toStr(env.AT_PAYMENTS__PACKAGE_CODE || "Package Code")]) !== expected.package_code
+    || amount !== expected.amount) {
+    throw new Error("liff_signup_payment_identity_conflict");
+  }
+  return amount;
+}
+
 async function createOrUpdatePaymentIntent(env, payload, options = {}) {
   const table = getPaymentsTable(env);
   const existing = await findPaymentByPaymentRef(env, payload.payment_ref);
@@ -597,6 +610,10 @@ async function createOrUpdatePaymentIntent(env, payload, options = {}) {
   });
 
   if (existing?.id) {
+    if (options.protect_liff_signup_intent) {
+      const amount = readMatchingLiffSignupIntentAmount(env, existing, payload);
+      return { ok: true, mode: "reuse", record_id: existing.id, amount };
+    }
     if (payload.payment_stage === "membership" && /^liffrenew_(standard|premium)_[a-f0-9]{24}$/.test(toStr(payload.session_id))) {
       for (const key of ["SESSION_ID", "PACKAGE_CODE", "AMOUNT", "PAYMENT_STAGE"]) {
         const fallback={SESSION_ID:"session_id",PACKAGE_CODE:"Package Code",AMOUNT:"Amount",PAYMENT_STAGE:"payment_stage"}[key];
@@ -722,9 +739,16 @@ async function handleVerify(req, env) {
     const paid_at = toStr(body.paid_at || nowIso());
     const payment_ref = toStr(body.payment_ref || body.transaction_ref || makePaymentRef("pay"));
     const verify_strict = truthy(env.VERIFY_STRICT);
+    const signupIntent = isPrivateLiffSignupPayment({ sessionId: session_id, stage: payment_stage, packageCode: package_code, notes });
+    if (signupIntent && hasLegacyLiffSignupRenewalAmount(package_code, amount)) {
+      throw new Error("liff_signup_legacy_renewal_amount");
+    }
 
     const duplicateByRef = await findPaymentByPaymentRef(env, payment_ref);
     if (duplicateByRef?.id) {
+      const signupAmount = signupIntent
+        ? readMatchingLiffSignupIntentAmount(env, duplicateByRef, { session_id, payment_stage, package_code, amount })
+        : undefined;
       if (/^liffrenew_(standard|premium)_[a-f0-9]{24}$/.test(session_id)) {
         const f = duplicateByRef.fields || {};
         if (toStr(f[toStr(env.AT_PAYMENTS__SESSION_ID || "session_id")]) !== session_id
@@ -742,6 +766,7 @@ async function handleVerify(req, env) {
           duplicated: true,
           idempotent: true,
           reason: "payment_ref_already_exists",
+          ...(signupIntent ? { amount: signupAmount, payment_stage, package_code } : {}),
           payment_ref,
           session_id,
           existing_record_id: duplicateByRef.id,
@@ -751,6 +776,7 @@ async function handleVerify(req, env) {
 
     const duplicateByStage = await findSuccessfulPaymentBySessionAndType(env, session_id, payment_stage);
     if (duplicateByStage?.id && verify_strict) {
+      if (signupIntent) throw new Error("liff_signup_already_verified");
       return withCors(
         req,
         env,
@@ -781,7 +807,7 @@ async function handleVerify(req, env) {
       verification_status: "pending",
       intent_status: receipt_url ? "manual_slip_submitted" : "manual_review",
       created_at: nowIso(),
-    });
+    }, { protect_liff_signup_intent: signupIntent });
 
     try {
       await telegramSend(
@@ -818,7 +844,7 @@ async function handleVerify(req, env) {
     return withCors(
       req,
       env,
-      jsonResponse({ ok: false, error: String(err?.message || err) }, 400)
+      jsonResponse({ ok: false, error: String(err?.message || err) }, /^liff_signup_/.test(String(err?.message)) ? 409 : 400)
     );
   }
 }

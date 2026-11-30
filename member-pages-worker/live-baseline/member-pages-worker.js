@@ -856,7 +856,7 @@ var AirtableLiffGatewayStore = class {
     });
     return sanitizeScreenRecord(records[0]?.fields, screenKey);
   }
-  async resolvePackage(packageCode) {
+  async resolvePackage(packageCode, intent = "renew") {
     const normalized2 = normalizePackageCode(packageCode);
     if (!normalized2) return null;
     if (CORE_PACKAGE_CODES.has(normalized2)) {
@@ -865,7 +865,7 @@ var AirtableLiffGatewayStore = class {
         maxRecords: 2
       });
       if (records2.length !== 1) return null;
-      return sanitizeCorePackageRecord(records2[0]?.fields, normalized2);
+      return sanitizeCorePackageRecord(records2[0]?.fields, normalized2, intent);
     }
     const records = await this.list(tableName(this.env, "NON_GAY_PACKAGE_RULES"), {
       filterByFormula: `{package_rule_code}=${formulaString2(normalized2)}`,
@@ -1018,7 +1018,7 @@ function sanitizeScreenRecord(fields, screenKey) {
   return null;
 }
 __name(sanitizeScreenRecord, "sanitizeScreenRecord");
-function sanitizeCorePackageRecord(fields, requestedCode) {
+function sanitizeCorePackageRecord(fields, requestedCode, intent) {
   if (!fields || typeof fields !== "object") return null;
   if (!CORE_PACKAGE_CODES.has(requestedCode) || normalizePackageCode(fields.code) !== requestedCode) return null;
   const pricingLane = CORE_PACKAGE_PRICING_LANES[requestedCode];
@@ -1036,7 +1036,7 @@ function sanitizeCorePackageRecord(fields, requestedCode) {
   return {
     package_code: requestedCode,
     pricing_lane: pricingLane,
-    amount_thb: renewPriceThb,
+    amount_thb: intent === "signup" ? priceThb : renewPriceThb,
     duration_days: durationDays,
     points_after_verification: 0,
     requires_manual_review: approvalValue === true
@@ -6289,7 +6289,7 @@ async function handlePackage(request, env = {}) {
   }
   let packageRule;
   try {
-    packageRule = await gatewayStore.resolvePackage(requestedPackage);
+    packageRule = await gatewayStore.resolvePackage(requestedPackage, isPrivateSignupPackage(auth.session, requestedPackage) ? "signup" : "renew");
   } catch (error2) {
     return gatewayStorageFailure(error2);
   }
@@ -6342,7 +6342,7 @@ async function handlePaymentIntent(request, env = {}) {
     return saveRotatedError(env, auth, "PAYMENT_INTENT_NOT_READY", "Select an eligible package first.", 409);
   }
   try {
-    const currentPackage = await gatewayStore.resolvePackage(selected.package_code);
+    const currentPackage = await gatewayStore.resolvePackage(selected.package_code, isPrivateSignupPackage(auth.session, selected.package_code) ? "signup" : "renew");
     if (!currentPackage || !isPackageAllowedForSession(currentPackage, auth.session) || !isSelectedPackageCurrent(selected, currentPackage, auth.session)) {
       return saveRotatedError(env, auth, "PAYMENT_INTENT_STALE_PACKAGE", "Select an eligible package first.", 409);
     }
@@ -11770,6 +11770,9 @@ async function completeValidatedLiffPaymentIntent(request, guardedResponse, env 
     return failClosed(guardedResponse, upstream.code, "Payment setup is temporarily unavailable.", upstream.status);
   }
   const payment = validateCanonicalPayment(upstream.payload, session.session_id);
+  if (session.liff_intent === "signup" && upstream.payload?.amount !== amountThb) {
+    return failClosed(guardedResponse, "LIFF_SIGNUP_PAYMENT_AMOUNT_MISMATCH", "Payment setup could not be verified safely.", 409);
+  }
   if (!payment.ok) {
     return failClosed(guardedResponse, "PAYMENTS_WORKER_CONTRACT_INVALID", "Payment setup is temporarily unavailable.", 502);
   }
@@ -30562,7 +30565,7 @@ var IdentityPatch = (() => {
       });
       return sanitizeScreenRecord(records[0]?.fields, screenKey);
     }
-    async resolvePackage(packageCode) {
+    async resolvePackage(packageCode, intent = "renew") {
       const normalized = normalizePackageCode(packageCode);
       if (!normalized) return null;
       if (CORE_PACKAGE_CODES.has(normalized)) {
@@ -30571,7 +30574,7 @@ var IdentityPatch = (() => {
           maxRecords: 2
         });
         if (records2.length !== 1) return null;
-        return sanitizeCorePackageRecord(records2[0]?.fields, normalized);
+        return sanitizeCorePackageRecord(records2[0]?.fields, normalized, intent);
       }
       const records = await this.list(tableName(this.env, "NON_GAY_PACKAGE_RULES"), {
         filterByFormula: `{package_rule_code}=${formulaString(normalized)}`,
@@ -30709,7 +30712,7 @@ var IdentityPatch = (() => {
     if (status && status !== "active") return null;
     return null;
   }
-  function sanitizeCorePackageRecord(fields, requestedCode) {
+  function sanitizeCorePackageRecord(fields, requestedCode, intent) {
     if (!fields || typeof fields !== "object") return null;
     if (!CORE_PACKAGE_CODES.has(requestedCode) || normalizePackageCode(fields.code) !== requestedCode) return null;
     const pricingLane = CORE_PACKAGE_PRICING_LANES[requestedCode];
@@ -30727,7 +30730,7 @@ var IdentityPatch = (() => {
     return {
       package_code: requestedCode,
       pricing_lane: pricingLane,
-      amount_thb: renewPriceThb,
+      amount_thb: intent === "signup" ? priceThb : renewPriceThb,
       duration_days: durationDays,
       points_after_verification: 0,
       requires_manual_review: approvalValue === true
@@ -34590,7 +34593,7 @@ ${fields.status || payload.status || ""}`;
     }
     let packageRule;
     try {
-      packageRule = await gatewayStore.resolvePackage(requestedPackage);
+      packageRule = await gatewayStore.resolvePackage(requestedPackage, isPrivateSignupPackage(auth.session, requestedPackage) ? "signup" : "renew");
     } catch (error) {
       return gatewayStorageFailure(error);
     }
@@ -34642,7 +34645,7 @@ ${fields.status || payload.status || ""}`;
       return saveRotatedError(env, auth, "PAYMENT_INTENT_NOT_READY", "Select an eligible package first.", 409);
     }
     try {
-      const currentPackage = await gatewayStore.resolvePackage(selected.package_code);
+      const currentPackage = await gatewayStore.resolvePackage(selected.package_code, isPrivateSignupPackage(auth.session, selected.package_code) ? "signup" : "renew");
       if (!currentPackage || !isPackageAllowedForSession(currentPackage, auth.session) || !isSelectedPackageCurrent(selected, currentPackage, auth.session)) {
         return saveRotatedError(env, auth, "PAYMENT_INTENT_STALE_PACKAGE", "Select an eligible package first.", 409);
       }

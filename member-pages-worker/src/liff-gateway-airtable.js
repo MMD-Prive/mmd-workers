@@ -238,7 +238,7 @@ class AirtableLiffGatewayStore {
     return sanitizeScreenRecord(records[0]?.fields, screenKey);
   }
 
-  async resolvePackage(packageCode) {
+  async resolvePackage(packageCode, intent = "renew") {
     const normalized = normalizePackageCode(packageCode);
     if (!normalized) return null;
 
@@ -248,7 +248,7 @@ class AirtableLiffGatewayStore {
         maxRecords: 2,
       });
       if (records.length !== 1) return null;
-      return sanitizeCorePackageRecord(records[0]?.fields, normalized);
+      return sanitizeCorePackageRecord(records[0]?.fields, normalized, intent);
     }
 
     const records = await this.list(tableName(this.env, "NON_GAY_PACKAGE_RULES"), {
@@ -427,7 +427,7 @@ function sanitizeScreenRecord(fields, screenKey) {
   return null;
 }
 
-function sanitizeCorePackageRecord(fields, requestedCode) {
+function sanitizeCorePackageRecord(fields, requestedCode, intent) {
   if (!fields || typeof fields !== "object") return null;
   if (!CORE_PACKAGE_CODES.has(requestedCode) || normalizePackageCode(fields.code) !== requestedCode) return null;
 
@@ -445,13 +445,12 @@ function sanitizeCorePackageRecord(fields, requestedCode) {
   if (!Number.isInteger(renewPriceThb) || renewPriceThb < 0 || renewPriceThb > 250000) return null;
   if (!Number.isInteger(durationDays) || durationDays < 1 || durationDays > 3660) return null;
 
-  // Standard/Premium are only eligible in the current LIFF renewal and
-  // continue-payment branches. Use the canonical renewal amount while keeping
-  // the base price validated in Airtable for catalog consistency.
+  // Only the verified private signup flow selects the catalog base price.
+  // Renewal and other existing consumers keep their established pricing.
   return {
     package_code: requestedCode,
     pricing_lane: pricingLane,
-    amount_thb: renewPriceThb,
+    amount_thb: intent === "signup" ? priceThb : renewPriceThb,
     duration_days: durationDays,
     points_after_verification: 0,
     requires_manual_review: approvalValue === true,

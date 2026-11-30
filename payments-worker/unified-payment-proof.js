@@ -1,3 +1,4 @@
+import { hasLegacyLiffSignupRenewalAmount, isPrivateLiffSignupPayment } from "../shared/private-liff-signup-payment.mjs";
 import {doubleMomentTestDeadline} from './double-moment-test-access.js';
 import { resolvePersistedShopBrand, SHOP_BRANDS, shopPaymentThreads } from "../shared/shop-brand-context.mjs";
 import { classifyPaymentOpsRoute, membershipInferenceLabel, paymentPresentationLane } from "../shared/payment-intelligence.mjs";
@@ -947,6 +948,19 @@ export async function enrichUnifiedConfirmVerify(request, env, downstream) {
     if (!payment) return response;
     const snapshot = paymentSnapshot(payment);
     const status = unifiedStatus(payment, proof);
+    const notes = firstValue(paymentFields(payment), ["Notes", "notes", "fldjsZIKoJPawlb2u"]);
+    if (status !== "paid"
+      && snapshot.session_id === clean(claims.session_id, 220)
+      && isPrivateLiffSignupPayment({
+        sessionId: snapshot.session_id, stage: snapshot.payment_stage, packageCode: snapshot.package_code, notes,
+      })
+      && hasLegacyLiffSignupRenewalAmount(snapshot.package_code, snapshot.amount_thb)) {
+      // Keep the immutable reference and any proof available to reconciliation;
+      // do not display transfer instructions for the superseded amount.
+      const headers = new Headers(response.headers);
+      headers.delete("content-length");
+      return json({ ok: false, error: "liff_signup_legacy_amount_requires_review", authority: "payments-worker" }, 409, Object.fromEntries(headers));
+    }
     const verificationStatus = status === "paid" ? "verified" : status;
     return rebuildJson(response, {
       ...data,
