@@ -6,8 +6,8 @@ import { careBackPosterMessages } from '../src/kenji-care-back-poster.mjs';
 
 const NOVEMBER_START = Date.parse('2026-11-01T00:00:00+07:00');
 const PHASE_2_START = Date.parse('2026-11-25T00:00:00+07:00');
-const PHASE_2_TEXT = '6 YEARS CARE BACK · PHASE 2\nตรวจสอบข้อเสนอและสิทธิ์ตามสถานะสมาชิกได้ถึง 3 ธ.ค. 2569 ครับ\nโปรดตรวจจากบัญชี LINE เดิมก่อนชำระ';
-const NOVEMBER_END = Date.parse('2026-12-04T00:00:00+07:00');
+const PHASE_2_TEXT = '6 YEARS CARE BACK · PHASE 2\nตรวจสอบข้อเสนอและสิทธิ์ตามสถานะสมาชิกได้ถึง 30 พ.ย. 2569 ครับ\nโปรดตรวจจากบัญชี LINE เดิมก่อนชำระ';
+const NOVEMBER_END = Date.parse('2026-12-01T00:00:00+07:00');
 const OCTOBER = NOVEMBER_START - 1;
 const SIGNUP = 'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup&world=private';
 const STATUS = 'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview';
@@ -33,7 +33,7 @@ test('November announcement begins at Bangkok midnight and preserves the histori
 test('December public navigation never implies that underlying eligibility has ended', () => {
   for (const now of [NOVEMBER_END, Date.parse('2026-12-31T23:59:59.999+07:00')]) {
     assert.deepEqual(reply(now), { text: NEUTRAL, route: STATUS, label: 'ตรวจข้อเสนอล่าสุด' });
-    assert.doesNotMatch(reply(now).text, /สิ้นสุด|หมดสิทธิ์|31 ธ.ค.|สิ้นปี|30 พ.ย.|3 ธ.ค./);
+    assert.doesNotMatch(reply(now).text, /สิ้นสุด|หมดสิทธิ์|31 ธ.ค.|สิ้นปี|30 พ.ย./);
   }
 });
 
@@ -98,7 +98,7 @@ test('stale October art and the November announcement cannot leak past their own
 test('November exact-copy and URI guards reject stale or modified campaigns and preserve existing extra messages', () => {
   const answer = reply(NOVEMBER_START);
   for (const invalid of [
-    { ...answer, text: answer.text.replace(/30 พ\.ย\.|3 ธ\.ค\./, '31 ธ.ค.') },
+    { ...answer, text: answer.text.replace('30 พ.ย.', '31 ธ.ค.') },
     { ...answer, text: answer.text.replaceAll('6 เดือน', '1 ปี') },
     { ...answer, route: 'https://other.example/' },
     { ...answer, label: 'จ่ายเลย' },
