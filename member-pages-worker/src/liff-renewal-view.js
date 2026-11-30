@@ -27,7 +27,7 @@ export function renewalViewHtml(now = new Date()) {
   const campaign = novemberWave ? {
     campaignTitle: "สมาชิกเดิม รับอายุสมาชิกเพิ่ม 6 เดือน",
     campaignTerms: "ต่ออายุล่วงหน้า หรือกลับมาสมัครหลังหมดอายุไม่เกิน 6 เดือนหรือเกิน 6 เดือน รับเพิ่ม 6 เดือน เมื่อผ่านเงื่อนไข",
-    campaignAnnouncement: "รอบประชาสัมพันธ์ถึง 30 พ.ย. 2569",
+    campaignAnnouncement: "รอบประชาสัมพันธ์ถึง 3 ธ.ค. 2569",
   } : RENEWAL_COPY;
   return `<div id="renewal-card" class="mmd-renewal" data-renewal-version="${RENEWAL_VIEW_VERSION}" aria-labelledby="renewal-title">
   <header class="rn-brand"><span class="rn-logo"><span id="rn-logo-fallback" class="rn-wordmark" aria-label="MMD Privé">MMD<small>PRIVÉ</small></span><img id="rn-logo-image" hidden src="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6aa585ecbbff208b541228df_02-horizontal-lockup-256px.webp" alt="MMD Privé" width="84" height="32"></span><button type="button" data-view="home" class="rn-home">${RENEWAL_COPY.home} <span aria-hidden="true">↗</span></button></header>
