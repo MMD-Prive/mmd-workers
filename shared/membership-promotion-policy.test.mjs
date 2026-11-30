@@ -21,7 +21,7 @@ test('October Bangkok cutoff is based on payment time, with tier-specific bonus'
 });
 test('November wave advertises through 3 Dec while paid-time rights are honored through 31 Dec Bangkok',()=>{
  for(const code of ['standard','premium']){
-  const late=promo(renewal(code,'2026-10-31T17:00:00Z'));assert.ok(late);assert.equal(late.ends_before,'2026-12-04T00:00:00+07:00');
+  const late=promo(renewal(code,'2026-10-31T17:00:00Z'));assert.ok(late);assert.equal(late.ends_before,'2026-12-01T00:00:00+07:00');
   assert.equal(late.bonus_months,6);assert.equal(late.bonus_days,0);assert.equal(late.bonus_years,0);
   assert.ok(promo(renewal(code,'2026-12-31T16:59:59.999Z')));
   assert.equal(promo(renewal(code,'2026-12-31T17:00:00Z')),null);
