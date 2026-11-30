@@ -131,6 +131,7 @@ test("P3 uses the canonical identity without Memory and preserves the cause when
   let clientStatus = 200;
   let linkedClient = clientId;
   let expectedLiveCalls = 0;
+  let liveHttpStatus = 200;
   const requests = [];
   const env = {
     AIRTABLE_API_KEY: "test", AIRTABLE_BASE_ID: "appTest", INTERNAL_TOKEN: "test",
@@ -143,6 +144,7 @@ test("P3 uses the canonical identity without Memory and preserves the cause when
       expectedLiveCalls--;
       const payload = await request.json();
       assert.deepEqual(payload.client, { canonical_client_id: clientId, line_user_id: USER_ID });
+      if (liveHttpStatus !== 200) return Response.json({ ok: false, error: "canonical_client_lookup_unavailable" }, { status: liveHttpStatus });
       return Response.json({ ok: true, readiness: "ready", live_truth_complete: true, fan_in: { identity_resolution: "canonical" } });
     } },
   };
@@ -190,6 +192,14 @@ test("P3 uses the canonical identity without Memory and preserves the cause when
   assert.equal(unavailable.handoff_reason, "lv5_identity:airtable_read_failed");
   assert.equal(unavailable.operational.identity_http_status, 503);
   assert.equal(KENJI_LV5_HYPE_INTERNALS.routeForDecision({}, unavailable).event, "auth_system_degraded");
+
+  clientStatus = 200;
+  linkedClient = clientId;
+  liveHttpStatus = 429;
+  expectedLiveCalls = 1;
+  const fanInUnavailable = await decide();
+  assert.equal(fanInUnavailable.operational.fan_in_http_status, 429);
+  assert.equal(KENJI_LV5_HYPE_INTERNALS.routeForDecision({}, fanInUnavailable).event, "auth_system_degraded");
 });
 
 test("partial deposit draft is captured once per revision before guided intake continues", () => {

@@ -12,6 +12,14 @@ function routeForDecision(env = {}, decision = {}) {
   const source = text(decision?.reply_source, 120);
   const reason = text(decision?.handoff_reason, 500);
 
+  if (source === "lv5_live_fanin_degraded") {
+    return {
+      event: "auth_system_degraded",
+      flow: "alert",
+      thread_id: Number(env.TELEGRAM_ALERTS_THREAD_ID || env.TG_THREAD_ALERTS || 9) || 9,
+      action: "Inspect the Admin Worker live context binding or response and retry after recovery.",
+    };
+  }
   if (primary === "dry_run_owner_receipt" && /model_photo_reveal/i.test(reason)) {
     return {
       event: "svip_photo_reveal_dry_run",
@@ -82,7 +90,7 @@ function routeForDecision(env = {}, decision = {}) {
       action: "Review membership/model entitlement; do not widen visibility from Telegram.",
     };
   }
-  if (source === "lv5_live_fanin_degraded" || /unavailable|degraded/i.test(reason)) {
+  if (/unavailable|degraded/i.test(reason)) {
     return {
       event: "auth_system_degraded",
       flow: "alert",
@@ -115,6 +123,8 @@ export async function notifyKenjiLv5Hype(env = {}, event = {}, decision = {}) {
       ref ? `Reference: ${ref}` : "",
       `Reason: ${reason}`,
       Number.isInteger(decision?.operational?.identity_http_status) ? `Identity lookup HTTP: ${decision.operational.identity_http_status}` : "",
+      Number.isInteger(decision?.operational?.fan_in_http_status) ? `Live context HTTP: ${decision.operational.fan_in_http_status}` : "",
+      decision?.operational?.fan_in_sources?.client_360 === "skipped" ? "Skipped: Client 360, entitlement, calendar/job/payment." : "",
       `Action: ${route.action}`,
       "Authority: notification_only · Per/canonical backend remains final authority.",
     ].filter(Boolean).join("\n"),

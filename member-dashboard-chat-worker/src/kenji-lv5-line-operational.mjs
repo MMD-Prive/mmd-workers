@@ -317,7 +317,12 @@ async function callLiveContext(env = {}, payload = {}) {
     body: JSON.stringify(payload),
   }));
   const data = await response.json().catch(() => null);
-  if (!response.ok || !data?.ok) return { ok: false, status: "unavailable", reason: text(data?.error || `live_context_${response.status}`, 120), data };
+  if (!response.ok || !data?.ok) return {
+    ok: false,
+    status: "unavailable",
+    reason: text(data?.error || `live_context_${response.status}`, 120),
+    http_status: response.status,
+  };
   return { ok: true, status: "live", data };
 }
 
@@ -447,6 +452,7 @@ function lineIdentityHandoff(intent, identity = {}) {
       readiness: "blocked",
       primary_action: "resolve_identity",
       identity_resolution_status: status,
+      fan_in_sources: { client_360: "skipped", entitlement: "skipped", calendar_job_payment: "skipped" },
       ...(Number.isInteger(identity.http_status) ? { identity_http_status: identity.http_status } : {}),
     },
   };
@@ -490,7 +496,11 @@ export async function resolveKenjiLv5LineOperationalDecision({ env = {}, event =
       reply_source: "lv5_live_fanin_degraded",
       handoff_required: true,
       handoff_reason: live.reason || "lv5_live_context_unavailable",
-      operational: { schema: KENJI_LV5_LINE_SCHEMA, status: "degraded" },
+      operational: {
+        schema: KENJI_LV5_LINE_SCHEMA,
+        status: "degraded",
+        ...(Number.isInteger(live.http_status) ? { fan_in_http_status: live.http_status } : {}),
+      },
     };
   }
 
