@@ -35,9 +35,10 @@ test('November announcement cutoff is Bangkok midnight and does not gate Decembe
  assert.equal(visible('2026-10-31T16:59:59.999Z','november'),true);
  assert.equal(visible('2026-10-31T17:00:00Z','november'),true);
  assert.equal(visible('2026-11-30T16:59:59.999Z','november'),true);
- assert.equal(visible('2026-11-30T17:00:00Z','november'),true);
- assert.equal(visible('2026-12-03T16:59:59.999Z','november'),true);
- assert.equal(visible('2026-12-03T17:00:00Z','november'),false);
+ assert.equal(visible('2026-11-30T17:00:00Z','november'),false);
+ assert.equal(visible('2026-11-30T17:00:00Z','phase2'),true);
+ assert.equal(visible('2026-12-03T16:59:59.999Z','phase2'),true);
+ assert.equal(visible('2026-12-03T17:00:00Z','phase2'),false);
  assert.equal(visible('invalid','november'),false);
  assert.equal(visible('2026-10-31T16:59:59.999Z'),true);
  assert.equal(visible('2026-10-31T17:00:00Z'),false,'October-only callers cannot advertise stale terms in November');
