@@ -316,6 +316,29 @@ ${MY_MMD_VERIFICATION_CSS}
 ${MY_MMD_SIGIL_PRIVATE_CSS}
   ${MY_MMD_LIFF_LV15_CSS}
 ${MEMBER_BOOKING_CSS}
+
+/* Public signup presentation */
+body.signup-mode.world-public { background:#f7f1ea; color:#35262a; }
+body.signup-mode.world-public main { background:#f7f1ea; color:#35262a; }
+body.signup-mode.world-public .mark { color:#7a273c; }
+body.signup-mode.world-public .title { color:#512234; }
+body.signup-mode.world-public .sub { color:#675458; }
+body.signup-mode.world-public .signup-hero { background:#fffaf5; border-color:#dfc9c3; box-shadow:0 12px 32px rgba(91,37,53,.08); }
+body.signup-mode.world-public .signup-hero::before, body.signup-mode.world-public .signup-hero::after { border-color:#e8d6d2; }
+body.signup-mode.world-public .signup-crest { border-color:#c8a8a1; color:#702b3f; box-shadow:none; }
+body.signup-mode.world-public .signup-hero-copy span, body.signup-mode.world-public .signup-hero-copy strong { color:#64273a; }
+body.signup-mode.world-public .signup-hero-copy p, body.signup-mode.world-public .signup-note, body.signup-mode.world-public .signup-period { color:#675458; }
+body.signup-mode.world-public .signup-steps li { background:#fffaf5; border-color:#e6d6d0; color:#675458; }
+body.signup-mode.world-public .signup-steps b, body.signup-mode.world-public .signup-section-heading h2 { color:#702b3f; }
+body.signup-mode.world-public .signup-section-heading span { color:#675458; }
+body.signup-mode.world-public .signup-package, body.signup-mode.world-public .signup-private { background:#fffaf5 !important; border-color:#e1d0c9; box-shadow:0 8px 24px rgba(91,37,53,.06); }
+body.signup-mode.world-public .signup-package::before { background:#812f46; }
+body.signup-mode.world-public .signup-package-top strong, body.signup-mode.world-public .signup-price .value, body.signup-mode.world-public .signup-private strong { color:#552337; }
+body.signup-mode.world-public .signup-package-top span, body.signup-mode.world-public .signup-price small { color:#72565a; border-color:#dfc9c3; }
+body.signup-mode.world-public .signup-package button, body.signup-mode.world-public .signup-line-entry { background:#70263b; color:#fff; box-shadow:none; }
+body.signup-mode.world-public .signup-loading { color:#675458; border-color:#d9c2ba; }
+body.signup-mode.world-public .signup-footer { color:#675458; border-color:#dfc9c3; }
+body.signup-mode.world-public :focus-visible { outline:3px solid #a0495f; outline-offset:3px; }
 </style>
 </head>
 <body class="${config.intent === "signup" ? "signup-mode app-entered " : "context-resolving "}world-${config.world}" data-world="${config.world}" data-mmd-liff-digital="v3" data-mmd-liff-compact="v4" data-mmd-graphics="v6" data-brand-audience="unresolved" data-mmd-liff-level="15">
