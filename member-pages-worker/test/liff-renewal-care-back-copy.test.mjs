@@ -54,7 +54,7 @@ for(const code of ['premium','standard']) {
       assert.ok(promo);
       if (time.startsWith('2026-11-01')) {
         assert.equal(promo.bonus_months,6);
-        assert.equal(promo.ends_before,'2026-12-04T00:00:00+07:00');
+        assert.equal(promo.ends_before,'2026-12-01T00:00:00+07:00');
       } else {
         assert.equal(promo[code==='premium'?'bonus_years':'bonus_days'],code==='premium'?1:180);
         assert.equal(promo.ends_before,'2026-11-01T00:00:00+07:00');
