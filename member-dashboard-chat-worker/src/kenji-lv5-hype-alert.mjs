@@ -36,13 +36,31 @@ function routeForDecision(env = {}, decision = {}) {
       action: "Review Payment Inbox; do not change money/access from LINE reply.",
     };
   }
-  if (decision?.operational?.action_status === "canonical_client_recheck_failed"
-    && decision?.operational?.identity_resolution_status === "unavailable") {
+  const identityStatus = text(decision?.operational?.identity_resolution_status, 40);
+  if (identityStatus === "unavailable") {
     return {
       event: "auth_system_degraded",
       flow: "alert",
       thread_id: Number(env.TELEGRAM_ALERTS_THREAD_ID || env.TG_THREAD_ALERTS || 9) || 9,
       action: "Inspect canonical identity lookup availability/configuration; retry after recovery. Do not rename or relink Clients based on this transport failure.",
+    };
+  }
+  if (primary === "resolve_identity" && identityStatus &&
+    (decision.intent === "payment_slip" || decision.operational?.operational_intent === "payment_slip")) {
+    return {
+      event: "payment_identity_review_required",
+      flow: "payment_proof",
+      thread_id: Number(env.TELEGRAM_PAYMENT_THREAD_ID || env.TG_THREAD_PAYMENTS_CONFIRM || env.TG_THREAD_PAYMENT || 22) || 22,
+      action: "Find the LINE reference in Payment Inbox and verify the canonical Client before linking any evidence.",
+    };
+  }
+  if (source === "lv5_operational_live" && decision?.operational?.fan_in_sources?.identity === "live" &&
+    /^lv5:/.test(reason) && /(?:client_360|entitlement_truth|calendar_job_payment_projection)_unavailable/.test(reason)) {
+    return {
+      event: "auth_system_degraded",
+      flow: "alert",
+      thread_id: Number(env.TELEGRAM_ALERTS_THREAD_ID || env.TG_THREAD_ALERTS || 9) || 9,
+      action: "Inspect the listed LV5 data sources and retry after recovery.",
     };
   }
   if (primary === "resolve_identity" || /canonical_client|client_360|identity/i.test(reason)) {

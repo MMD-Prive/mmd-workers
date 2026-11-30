@@ -13,7 +13,9 @@ import {
 import { computeFixedCustomerDeposit } from "../../payments-worker/canonical-confirm-link.js";
 import { renderKenjiLv5ModelGateReply } from "../src/kenji-lv5-line-model-gate.mjs";
 import { KENJI_LV5_HYPE_INTERNALS } from "../src/kenji-lv5-hype-alert.mjs";
-import { KENJI_LV5_LINE_REQUEST_INTERNALS } from "../src/kenji-lv5-line-operational-request.mjs";
+import { KENJI_LV5_LINE_REQUEST_INTERNALS, tryHandleKenjiLv5LineOperationalRequest } from "../src/kenji-lv5-line-operational-request.mjs";
+import { mergeKenjiBookingDraftV1, parseKenjiBookingFragment } from "../src/kenji-line-booking-accumulator.mjs";
+import { createHmac } from "node:crypto";
 
 const NOW = new Date("2026-09-16T12:00:00+07:00");
 const USER_ID = "U0123456789abcdef0123456789abcdef";
@@ -111,6 +113,83 @@ test("Payment Center navigation is not consumed as payment-status truth", () => 
 test("strong booking request is operational even when legacy intent is mmd_companion", () => {
   assert.equal(isKenjiLv5LineOperationalCandidate(event("จอง Rossi พรุ่งนี้ 20:00 ที่สุขุมวิท"), "mmd_companion"), true);
   assert.equal(isKenjiLv5LineOperationalCandidate(event("อยากรู้ว่ามีบริการอะไรบ้าง"), "service_guidance"), false);
+});
+
+test("an acknowledgment cannot advance an active booking, but a new booking field still can", () => {
+  const prior = { draft_id: "kbd1_test", status: "collecting", model_name: "Rossi", updated_at: NOW.toISOString() };
+  for (const [raw, accepted] of [["รับทราบครับ", false], ["พรุ่งนี้", true]]) {
+    const fragment = parseKenjiBookingFragment(event(raw), "note_only", { now: NOW, priorActive: true });
+    const result = mergeKenjiBookingDraftV1({ prior, fragment, now: NOW });
+    assert.equal(result.accepted, accepted);
+    if (!accepted) assert.deepEqual(result.draft, prior);
+    else assert.equal(result.draft.date, "2026-09-17");
+  }
+});
+
+test("P3 uses the canonical identity without Memory and preserves the cause when it cannot proceed", async (t) => {
+  const clientId = "recClient123";
+  let clientStatus = 200;
+  let linkedClient = clientId;
+  let expectedLiveCalls = 0;
+  const requests = [];
+  const env = {
+    AIRTABLE_API_KEY: "test", AIRTABLE_BASE_ID: "appTest", INTERNAL_TOKEN: "test",
+    LINE_KENJI_AI_ENABLED: "true", LINE_CHANNEL_SECRET: "test-line-secret",
+    ADMIN_WORKER: { async fetch(request) {
+      if (new URL(request.url).pathname.endsWith("/runtime/status")) {
+        return Response.json({ ok: true, controls: {} });
+      }
+      assert.ok(expectedLiveCalls > 0, "an unresolved identity must not be passed to the admin fallback");
+      expectedLiveCalls--;
+      const payload = await request.json();
+      assert.deepEqual(payload.client, { canonical_client_id: clientId, line_user_id: USER_ID });
+      return Response.json({ ok: true, readiness: "ready", live_truth_complete: true, fan_in: { identity_resolution: "canonical" } });
+    } },
+  };
+  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+    requests.push(String(url));
+    assert.equal(init.method || "GET", "GET");
+    if (String(url).includes("tblVv58TCbwh5j1fS")) {
+      return Response.json({ records: [{ id: clientId }] }, { status: clientStatus });
+    }
+    if (String(url).includes("Client%20Import%20Staging")) {
+      return Response.json({ records: [{ fields: { "LINE User ID": USER_ID, "Current LINE Rename": "คุณโจ้", "Canonical Client": [linkedClient] } }] });
+    }
+    return Response.json({ records: [] }, { status: 503 });
+  });
+  const decide = () => resolveKenjiLv5LineOperationalDecision({ env, event: event("ส่งสลิป"), currentIntent: "payment_slip", now: NOW });
+
+  expectedLiveCalls = 1;
+  assert.equal((await decide()).truth_status, "verified_live");
+  assert.equal(expectedLiveCalls, 0);
+  assert.equal(requests.length, 2, "only Clients and Per Rename are queried by the LINE worker");
+
+  requests.length = 0;
+  expectedLiveCalls = 1;
+  const body = JSON.stringify({ events: [event("ส่งสลิป")] });
+  const signature = createHmac("sha256", env.LINE_CHANNEL_SECRET).update(body).digest("base64");
+  const webhook = await tryHandleKenjiLv5LineOperationalRequest(new Request("https://example.test/line/webhook", {
+    method: "POST", headers: { "x-line-signature": signature }, body,
+  }), env);
+  assert.equal(webhook?.decision.intent, "payment_slip");
+  assert.equal(webhook?.decision.operational.operational_intent, "payment_slip");
+  assert.equal(webhook?.attempted, false);
+  assert.equal(expectedLiveCalls, 0);
+  assert.equal(requests.length, 2, "a payment-slip turn must not read or update a booking draft");
+
+  linkedClient = "recOther";
+  const conflict = await decide();
+  assert.equal(conflict.handoff_reason, "lv5_identity:per_rename_client_conflict");
+  assert.equal(conflict.live_truth_used, false);
+  const review = KENJI_LV5_HYPE_INTERNALS.routeForDecision({ TELEGRAM_PAYMENT_THREAD_ID: "22" }, conflict);
+  assert.equal(review.event, "payment_identity_review_required");
+  assert.equal(review.thread_id, 22);
+
+  clientStatus = 503;
+  const unavailable = await decide();
+  assert.equal(unavailable.handoff_reason, "lv5_identity:airtable_read_failed");
+  assert.equal(unavailable.operational.identity_http_status, 503);
+  assert.equal(KENJI_LV5_HYPE_INTERNALS.routeForDecision({}, unavailable).event, "auth_system_degraded");
 });
 
 test("partial deposit draft is captured once per revision before guided intake continues", () => {
@@ -354,5 +433,11 @@ test("HYPE exception routing keeps payment, membership and identity in canonical
   assert.equal(membership.event, "membership_review_required");
   assert.equal(identity.thread_id, 9);
   assert.equal(identity.event, "identity_client_verification_failed");
+  const unavailable = KENJI_LV5_HYPE_INTERNALS.routeForDecision(env, {
+    reply_source: "lv5_operational_live",
+    handoff_reason: "lv5:client_360_unavailable,calendar_job_payment_projection_unavailable",
+    operational: { fan_in_sources: { identity: "live" } },
+  });
+  assert.equal(unavailable.event, "auth_system_degraded");
   assert.equal(silent, null);
 });
