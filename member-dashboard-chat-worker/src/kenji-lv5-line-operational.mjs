@@ -1,4 +1,4 @@
-import { resolveCanonicalKenjiLineClient } from "./kenji-line-canonical-client-resolution.mjs";
+import { resolveCanonicalKenjiLineIdentity } from "./kenji-line-canonical-client-resolution.mjs";
 
 export const KENJI_LV5_LINE_SCHEMA = "mmd.kenji_line_operational_concierge.v1";
 export const KENJI_LV5_LIVE_RPC_PATH = "/v1/internal/kenji/operational-context/live";
@@ -317,7 +317,12 @@ async function callLiveContext(env = {}, payload = {}) {
     body: JSON.stringify(payload),
   }));
   const data = await response.json().catch(() => null);
-  if (!response.ok || !data?.ok) return { ok: false, status: "unavailable", reason: text(data?.error || `live_context_${response.status}`, 120), data };
+  if (!response.ok || !data?.ok) return {
+    ok: false,
+    status: "unavailable",
+    reason: text(data?.error || `live_context_${response.status}`, 120),
+    http_status: response.status,
+  };
   return { ok: true, status: "live", data };
 }
 
@@ -424,6 +429,35 @@ export function renderKenjiLv5LineReply(context = {}, parsedIntent = {}) {
   return "";
 }
 
+function lineIdentityHandoff(intent, identity = {}) {
+  const status = text(identity.status, 40) || "unavailable";
+  const reason = text(identity.reason, 80) || "canonical_client_resolution_failed";
+  const unavailable = status === "unavailable";
+  return {
+    text: unavailable
+      ? "ตอนนี้ระบบตรวจสอบบัญชี LINE ขัดข้องครับ จึงยังยืนยันสถานะรายการไม่ได้"
+      : intent === "payment_slip"
+        ? "รายการชำระเงินนี้ต้องตรวจสอบการเชื่อมบัญชี LINE เพิ่มครับ จึงยังยืนยันยอดไม่ได้"
+        : "ตอนนี้ยังยืนยันการเชื่อมบัญชี LINE นี้ไม่ได้ครับ ตรวจสอบได้ที่ MY MMD https://mmdbkk.com/my-mmd",
+    intent,
+    reply_source: "lv5_operational_identity_gate",
+    handoff_required: true,
+    handoff_reason: `lv5_identity:${reason}`,
+    truth_status: unavailable ? "unavailable" : "review_required",
+    live_truth_used: false,
+    live_truth_verified: false,
+    operational: {
+      schema: KENJI_LV5_LINE_SCHEMA,
+      phase: "P3_line_identity_gate",
+      readiness: "blocked",
+      primary_action: "resolve_identity",
+      identity_resolution_status: status,
+      fan_in_sources: { client_360: "skipped", entitlement: "skipped", calendar_job_payment: "skipped" },
+      ...(Number.isInteger(identity.http_status) ? { identity_http_status: identity.http_status } : {}),
+    },
+  };
+}
+
 export async function resolveKenjiLv5LineOperationalDecision({ env = {}, event = {}, currentIntent = "", continuity = {}, parsedIntent: suppliedParsedIntent = null, now = new Date() } = {}) {
   if (!suppliedParsedIntent && !isKenjiLv5LineOperationalCandidate(event, currentIntent)) return null;
   const parsedIntent = suppliedParsedIntent && typeof suppliedParsedIntent === "object"
@@ -444,18 +478,17 @@ export async function resolveKenjiLv5LineOperationalDecision({ env = {}, event =
     };
   }
 
-  const canonical = await resolveCanonicalKenjiLineClient({ env, event }).catch(() => ({ resolved: false, status: "unavailable" }));
-  const userId = lineUserId(event);
+  const canonical = await resolveCanonicalKenjiLineIdentity({ env, event }).catch(() => ({ status: "unavailable" }));
+  if (canonical.resolved !== true) return lineIdentityHandoff(parsedIntent.type, canonical);
+
   const payload = {
     client: {
-      canonical_client_id: canonical?.resolved === true ? text(canonical.client_record_id, 120) : "",
-      line_user_id: userId,
-      display_name: text(canonical?.safe_context?.display_name_for_kenji, 120),
-      relationship_context: text(canonical?.relationship_context, 120),
+      canonical_client_id: canonical.client_record_id,
+      line_user_id: lineUserId(event),
     },
     intent: parsedIntent,
   };
-  const live = await callLiveContext(env, payload);
+  const live = await callLiveContext(env, payload).catch(() => ({ ok: false, reason: "lv5_live_context_unavailable" }));
   if (!live.ok || !live.data) {
     return {
       text: "ผมรับรายละเอียดไว้แล้วครับ แต่ตอนนี้ข้อมูลสดสำหรับตรวจงานยังตอบกลับมาไม่ครบ จึงยังไม่ยืนยันคิว ยอด หรือสิทธิ์ให้ก่อนครับ",
@@ -463,8 +496,21 @@ export async function resolveKenjiLv5LineOperationalDecision({ env = {}, event =
       reply_source: "lv5_live_fanin_degraded",
       handoff_required: true,
       handoff_reason: live.reason || "lv5_live_context_unavailable",
-      operational: { schema: KENJI_LV5_LINE_SCHEMA, status: "degraded" },
+      operational: {
+        schema: KENJI_LV5_LINE_SCHEMA,
+        status: "degraded",
+        ...(Number.isInteger(live.http_status) ? { fan_in_http_status: live.http_status } : {}),
+      },
     };
+  }
+
+  // The admin worker re-reads the Client; downstream sources are skipped if
+  // the record disappeared or that read failed since the LINE identity check.
+  if (live.data.fan_in?.identity_resolution === "unresolved") {
+    const reason = live.data.fan_in.blockers?.[0];
+    return lineIdentityHandoff(parsedIntent.type, reason === "canonical_client_not_found"
+      ? { status: "not_found", reason }
+      : { status: "unavailable", reason: "canonical_client_revalidation_unavailable" });
   }
 
   const reply = renderKenjiLv5LineReply(live.data, parsedIntent);
