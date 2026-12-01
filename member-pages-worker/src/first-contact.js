@@ -6,7 +6,7 @@ import {
 } from "../../shared/first-contact.mjs";
 
 const BUDGETS = {
-  public: ["5000", "7000", "10000", "12000", "15000", "20000", "30000", "50000"],
+  public: ["3500", "5000", "7000", "10000", "12000", "15000", "20000", "30000", "50000"],
   private: ["15000", "20000", "30000", "50000", "100000_plus"],
 };
 const HOSTS = new Set(["mmdbkk.com", "www.mmdbkk.com"]);
@@ -41,7 +41,7 @@ export async function handleFirstContact(request, env) {
       headers: {
         ...HEADERS,
         "content-type": "text/html; charset=utf-8",
-        "content-security-policy": `default-src 'self'; script-src 'self' 'nonce-${nonce}' https://static.line-scdn.net; connect-src 'self' https://api.line.me https://access.line.me; style-src 'nonce-${nonce}'; img-src 'self' https://cdn.jsdelivr.net; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
+        "content-security-policy": `default-src 'self'; script-src 'self' 'nonce-${nonce}' https://static.line-scdn.net; connect-src 'self' https://api.line.me https://access.line.me; style-src 'nonce-${nonce}' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' https://cdn.jsdelivr.net; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
       },
     });
   }
@@ -63,9 +63,11 @@ export async function handleFirstContact(request, env) {
   try {
     if (body.stage === "contact") {
       const handoff = body.handoff ? await resolvePreviewHandoff(body.handoff, env) : null;
-      if (body.handoff && !handoff) return reply(409, "PREVIEW_LINK_EXPIRED");
+      // An expired or unreadable Telegram link must not lose what the visitor typed.
+      // Save the contact; only the self-reported gender is dropped.
       const previous = handoff ? null : await readContact(env, contactId, uid);
-      const source = handoff || contactSource(previous) || { entry_source: "line" };
+      const source = handoff || contactSource(previous)
+        || (body.handoff ? { entry_source: "telegram_preview", handoff_status: "expired" } : { entry_source: "line" });
       await upsertInbox(env, {
         inbox_id: contactId,
         source: "line",

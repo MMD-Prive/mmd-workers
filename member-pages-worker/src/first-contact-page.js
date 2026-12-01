@@ -10,12 +10,15 @@ export function renderFirstContact({ nonce, liffId, handoff, budgets }) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>เริ่มต้นกับ MMD Privé</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link nonce="${nonce}" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&display=swap">
 <style nonce="${nonce}">
-  :root{color-scheme:light;font:16px/1.55 "LINE Seed Sans TH","Noto Sans Thai",system-ui,sans-serif;background:#f7f2ea;color:#292322}
+  :root{color-scheme:light;font:16px/1.55 "Inter","Noto Sans Thai",system-ui,sans-serif;background:#f7f2ea;color:#292322}
   *{box-sizing:border-box}[hidden]{display:none!important}body{margin:0;padding:clamp(18px,5vw,54px) 14px 36px}
   main{max-width:540px;margin:auto;background:#fffdf8;border:1px solid #ded5c6;border-radius:19px;padding:clamp(19px,5vw,36px)}
   header{display:flex;align-items:center;gap:12px;padding-bottom:17px;margin-bottom:19px;border-bottom:1px solid #ded5c6;font-weight:650}
-  header img{width:52px;height:28px;object-fit:contain;object-position:left center}
+  header img{width:52px;height:28px;object-fit:contain;object-position:left center;filter:brightness(0) opacity(.86)}
   h1,h2,p{margin:0}h1{font-size:clamp(1.55rem,6vw,2rem);line-height:1.3;margin:4px 0 7px}h2{font-size:1.35rem;margin-bottom:7px}
   p{color:#5c514e}.step{color:#702737;font-size:.88rem;font-weight:700}.notice{font-size:.9rem}
   form{display:grid;gap:15px;margin-top:20px}label,legend{font-weight:650}label:not(.choice){display:grid;gap:5px}

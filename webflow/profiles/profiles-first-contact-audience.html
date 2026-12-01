@@ -1,13 +1,18 @@
 <script>
   (() => {
+    if (location.pathname.replace(/\/$/, '') !== '/profiles'
+        || location.hash !== '#profiles-audience-female') return;
+    // Profiles can render its audience buttons after load; keep looking briefly.
     const selectAudience = () => {
-      if (location.pathname.replace(/\/$/, '') !== '/profiles'
-          || location.hash !== '#profiles-audience-female') return;
       const button = document.querySelector('#mmdProfilesTravelDraft [data-customer-gender="female"]')
         || document.querySelector('#mmdProfilesV8 [data-gender-value="female"]');
-      if (button && button.getAttribute('aria-pressed') !== 'true') button.click();
+      if (!button) return false;
+      if (button.getAttribute('aria-pressed') !== 'true') button.click();
+      return true;
     };
-    if (document.readyState === 'complete') selectAudience();
-    else window.addEventListener('load', selectAudience, { once: true });
+    if (selectAudience()) return;
+    const observer = new MutationObserver(() => { if (selectAudience()) observer.disconnect(); });
+    observer.observe(document.documentElement, { childList: true, subtree: true });
+    setTimeout(() => observer.disconnect(), 10000);
   })();
 </script>
