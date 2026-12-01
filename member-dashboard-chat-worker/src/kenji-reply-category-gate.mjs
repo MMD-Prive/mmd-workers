@@ -1,3 +1,4 @@
+import { isKenjiPerVoiceDecision } from './kenji-line-per-voice-cases.mjs';
 import {entryTopicCommand} from './kenji-entry-topics.mjs';
 // Explicit opt-in; this module cannot change runtime controls or perform I/O.
 export function restrictedReplyCategories(env = {}) {
@@ -59,7 +60,8 @@ export function categoryReplyTransportAllowed(env, token, text, button = null, e
 }
 export function withCategoryReplyGrant(env, token, decision) {
   if (env?.KENJI_LINE_REPLY_CATEGORY_MODE !== 'approved_qa_promo') return env;
-  if (!decision?.text || !(decision.intent === 'approved_promotion' ||
+  if (!decision?.text || !(isKenjiPerVoiceDecision(decision) ||
+      decision.intent === 'approved_promotion' ||
       (decision.intent === 'approved_command' && /^category_(checkpts|my_status|package|regis|apply|membership_intro|models|jobs|profile_link|model_request_clarify|model_request_external|model_request_booking)$/.test(decision.reply_source)))) return env;
   const button = membershipUriButton(decision);
   return {...env, [CATEGORY_REPLY_GRANT]: Object.freeze({token, text:decision.text, button:button ? Object.freeze(button) : null})};

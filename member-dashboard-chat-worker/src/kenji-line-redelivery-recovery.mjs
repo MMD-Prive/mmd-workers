@@ -1,3 +1,4 @@
+import { isKenjiAdultReviewEvent } from "./kenji-line-per-voice-cases.mjs";
 import { isRetiredCheckptsCommand } from "./checkpts-command.mjs";
 import { kenjiIntakeEventKey } from "./kenji-line-intake-receipt.mjs";
 import { createLineSignature, extractKenjiModelLookupQuery, findConfirmedOperationalIntake, inferLineIntent, LINE_CARD_ORDINARY_SUBJECTS, requestKenjiRuntimeStatus, resolveLineCardCampaignTrigger, verifyLineSignature } from "./index.js";
@@ -332,6 +333,7 @@ export async function handleKenjiSeedLineRequestWithRedeliveryRecovery(
     ["my_status", "models"].includes(entryTopicCommand(singleEvent || {}));
   const canTryOperational = redeliveryIndexes.length === 0 && membershipStatusIndexes.length === 0 &&
     !hasCardCampaignAction && !hasPendingCardCampaign && !publicCategory && !exactEntry &&
+    !(perCasesEnabled(env) && isKenjiAdultReviewEvent(singleEvent || {})) &&
     !(perTurn && (perTurn.ok !== true || perTurn.accepted !== true || perTurn.taken === true));
   // An active booking draft must not consume a proven correction as a fresh
   // booking action. Preserve all protected/payment routes and explicit commands.

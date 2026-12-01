@@ -1030,14 +1030,17 @@ export async function hasPendingDirectUserPaymentCandidate(env = {}, event = {},
 }
 
 function recordContextText(record = {}) { const f = record?.fields || {}; return [f.admin_note, f.intent, f.member_name, f.payload_json].map(asString).filter(Boolean).join("\n"); }
-async function recentDirectPaymentContext(env = {}, event = {}) {
+async function recentDirectPaymentContext(env = {}, event = {}, { strict = false } = {}) {
   const userId = asString(event?.source?.userId); if (!userId || sourceType(event) !== "user") return { found: false, text: "" };
   const params = new URLSearchParams(); params.set("maxRecords", "12"); params.set("filterByFormula", `AND({line_user_id}='${formulaValue(userId)}',IS_AFTER({created_at},DATEADD(NOW(),-${paymentContextLookbackHours(env)},'hours')))`); params.set("sort[0][field]", "created_at"); params.set("sort[0][direction]", "desc");
   const payload = await airtableRequest(env, `${encodeURIComponent(consoleInboxTable(env))}?${params.toString()}`);
+  if (strict && !Array.isArray(payload.records)) throw new Error("payment_context_unavailable");
   for (const record of Array.isArray(payload.records) ? payload.records : []) { const text = recordContextText(record); if (hasPaymentContext(text)) return { found: true, text }; }
   return { found: false, text: "" };
 }
-async function hasRecentDirectPaymentContext(env = {}, event = {}) { return (await recentDirectPaymentContext(env, event)).found; }
+export async function hasRecentDirectPaymentContext(env = {}, event = {}) {
+  return (await recentDirectPaymentContext(env, event, { strict: true })).found;
+}
 
 async function captureDirectUserImageEvidence(env = {}, event = {}, options = {}) {
   if (event?.type !== "message" || messageType(event) !== "image" || sourceType(event) !== "user") return { skipped: true, reason: "not_direct_user_image" };
