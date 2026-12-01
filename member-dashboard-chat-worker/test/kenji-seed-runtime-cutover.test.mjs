@@ -64,6 +64,60 @@ function airtableKnowledgeResponse(fields) {
   });
 }
 
+for (const [label, input, blocked, expectedKind] of [
+  ["blocked before decision", "  ｍｙ ＳＴＡＴＵＳ ", true, "my_status"],
+  ["LINE accepts reply", "MY STATUS", false, "my_status"],
+  ["non-exact command is not tagged", "MY STATUS extra", true, undefined],
+]) test(`signed command telemetry: ${label}`, async () => {
+  const { trackKenjiLineIntake } = await import("../src/kenji-line-intake-receipt.mjs");
+  const e = event(input, {timestamp: Date.now(), message: {id: "command-fixture", type: "text", text: input}});
+  const raw = JSON.stringify({events:[e]});
+  const env = {...BASE_ENV, KENJI_LINE_REPLY_CATEGORY_MODE:"approved_qa_promo",
+    ...(blocked ? {ADMIN_WORKER:{fetch:async()=>new Response(null,{status:503})}} : {})};
+  const signature = await createLineSignature(raw, env.LINE_CHANNEL_SECRET);
+  const legacy = {fetch: async (req, shadowEnv) => {
+    const [incoming] = (await req.json()).events;
+    for (const [messageId,inbox] of [["different-message","line_wrong"],[incoming.message.id,"line_confirmed-xyz"]]) {
+      trackKenjiLineIntake(shadowEnv, {...incoming,message:{...incoming.message,id:messageId}},
+        Promise.resolve({id:"rec-fixture",inbox_id:inbox}));
+    }
+    return Response.json({saved:[{}]});
+  }};
+  const sent=[], receipts=[];
+  await withFetch(async (url, init={}) => {
+    const u=new URL(url);
+    if(u.href==="https://api.line.me/v2/bot/message/reply" && init.method==="POST"){
+      sent.push(JSON.parse(init.body)); return Response.json({});
+    }
+    if(u.hostname==="api.airtable.com"){
+      if(init.method==="POST" && u.pathname.endsWith("/tbljCYfYqfm8gBTPq")) receipts.push(JSON.parse(init.body).fields);
+      return Response.json(init.method==="POST" ? {id:"rec-mock"} : {records:[]});
+    }
+    throw Error("Unmocked fetch");
+  }, async()=>{
+    const r=await handleKenjiSeedLineRequest(new Request("https://fixture.invalid/webhooks/line",
+      {method:"POST",headers:{"x-line-signature":signature},body:raw}),env,null,legacy);
+    assert.equal(r.status,200);
+  });
+  assert.equal(receipts.length,1);
+  const row=receipts[0], p=JSON.parse(row.payload_json);
+  assert.equal(row.event_id,"kai_line_command-fixture");
+  assert.equal(row.linked_console_inbox_id,"line_confirmed-xyz");
+  assert.equal(p.command_kind,expectedKind);
+  assert.equal(sent.length,blocked?0:1);
+  assert.equal(p.line_delivery_attempted,!blocked);
+  assert.equal(p.line_delivery_succeeded,!blocked);
+  assert.equal(p.line_delivery_status,blocked?null:200);
+  assert.equal(p.guard_reason,blocked?"category_initial_runtime_unavailable":"");
+  if(!blocked){
+    assert.equal(sent[0].replyToken,e.replyToken);
+    assert.equal(sent[0].messages[0].text,row.generated_reply);
+    assert.equal(p.reply_source,"category_my_status");
+  }
+  for(const k of ["line_user_id","user_message","replyToken"]) assert.ok(!(k in row) && !(k in p));
+  for(const sensitive of [e.source.userId,e.replyToken]) assert.ok(!JSON.stringify(row).includes(sensitive));
+});
+
 async function withFetch(mock, fn) {
   const original = globalThis.fetch;
   globalThis.fetch = mock;
