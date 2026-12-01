@@ -1947,7 +1947,7 @@ async function claimPricingHandoff(env, event) {
   }
 }
 
-async function claimKenjiModelEvent(env = {}, event = {}) {
+export async function claimKenjiModelEvent(env = {}, event = {}, {currentIntake} = {}) {
   if (event?.deliveryContext?.isRedelivery === true) return { eligible: false, deduped: true, reason: "line_redelivery" };
   const eventId = getStableLineMessageId(event);
   if (!eventId) return { eligible: false, deduped: false, reason: "stable_message_id_missing" };
@@ -1968,7 +1968,14 @@ async function claimKenjiModelEvent(env = {}, event = {}) {
       signal: inboxController.signal,
       throwOnUnavailable: true,
     });
-    if (existing?.id) return { eligible: false, deduped: true, reason: "message_id_processed", canary_eligible: true, rate_limited: false };
+    if (currentIntake) {
+      // Seed records intake before choosing a reply. Only this request's newly
+      // persisted row may proceed to the existing atomic model claim.
+      if (currentIntake.deduped !== false || currentIntake.skipped ||
+          currentIntake.inbox_id !== `line_${eventId}` || !existing?.id || existing.id !== currentIntake.id) {
+        return { eligible: false, deduped: false, reason: "model_intake_not_confirmed" };
+      }
+    } else if (existing?.id) return { eligible: false, deduped: true, reason: "message_id_processed", canary_eligible: true, rate_limited: false };
   } catch (_) {
     return { eligible: false, deduped: false, reason: "line_inbox_dedupe_unavailable", canary_eligible: true, rate_limited: false };
   } finally {
