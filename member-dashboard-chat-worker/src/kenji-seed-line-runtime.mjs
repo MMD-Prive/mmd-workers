@@ -469,7 +469,7 @@ async function findAiEvent(env = {}, telemetryEventId = "") {
   }
 }
 
-export async function writeKenjiAiMessageEvent({ env = {}, event = {}, decision = {}, delivered = false, attempted = false, deliveryStatus = null, intakeReceipts = new Map() } = {}) {
+export async function writeKenjiAiMessageEvent({ env = {}, event = {}, decision = {}, commandKind, delivered = false, attempted = false, deliveryStatus = null, intakeReceipts = new Map() } = {}) {
   const apiKey = text(env.AIRTABLE_API_KEY);
   const baseId = text(env.AIRTABLE_BASE_ID);
   const table = aiEventsTable(env);
@@ -504,6 +504,7 @@ export async function writeKenjiAiMessageEvent({ env = {}, event = {}, decision 
     ...(inboxId ? { linked_console_inbox_id: inboxId } : {}),
     payload_json: JSON.stringify({
       telemetry_version: "kenji_seed_runtime_v1",
+      ...(commandKind === "my_status" ? { command_kind: "my_status" } : {}),
       reply_pack_version: text(decision.reply_pack_version),
       exact_intent: intent,
       inferred_intent: text(decision.inferred_intent),
@@ -692,6 +693,8 @@ export async function handleKenjiSeedLineRequest(request, env = {}, ctx = null, 
   const saved = [];
 
   for (const [index, event] of events.entries()) {
+    const entryTopic = entryTopicCommand(event ?? {});
+    const commandKind = entryTopic === "my_status" ? entryTopic : undefined;
     const rawCardAction = event?.type === "message" && event?.message?.type === "text" &&
       resolveLineCardCampaignTrigger(event.message.text);
     const intakeReceipt = legacyOutcome.saved[index];
@@ -719,7 +722,7 @@ export async function handleKenjiSeedLineRequest(request, env = {}, ctx = null, 
         if (typeof ctx?.waitUntil === "function") ctx.waitUntil(alert);
         else await alert;
       }
-      const telemetry = writeKenjiAiMessageEvent({env,event,...turn,intakeReceipts}).catch(()=>null);
+      const telemetry = writeKenjiAiMessageEvent({env,event,...turn,commandKind,intakeReceipts}).catch(()=>null);
       if (typeof ctx?.waitUntil === "function") ctx.waitUntil(telemetry);
       else await telemetry;
       if (turn.delivered) await recordDeliveredKenjiLineReply({env,event,replyText:turn.decision.text}).catch(()=>null);
@@ -736,7 +739,6 @@ export async function handleKenjiSeedLineRequest(request, env = {}, ctx = null, 
     const support = isRichMenuSupport(event);
     const navigation = richMenuNavigation(event);
     const supportButtonTap = navigation?.button === 5 && ["guest", "public"].includes(navigation.menu);
-    const entryTopic = entryTopicCommand(event);
     const myStatus = entryTopic === "my_status";
     const retiredCheckpts = isRetiredCheckptsCommand(event);
     const checkptsShortcut = !retiredCheckpts && isCheckptsShortcut(event);
@@ -985,6 +987,7 @@ export async function handleKenjiSeedLineRequest(request, env = {}, ctx = null, 
         delivered,
         attempted: shouldReply,
         deliveryStatus: replyResult?.status ?? null,
+        commandKind,
         intakeReceipts,
       }).catch(() => ({ skipped: true, reason: "telemetry_runtime_error" }));
       // The transcript records a reply only after LINE confirms delivery. It
