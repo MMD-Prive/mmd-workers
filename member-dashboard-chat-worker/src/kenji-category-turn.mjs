@@ -5,6 +5,40 @@ import {resolveKenjiLineLiveTruth} from './kenji-line-live-truth.mjs';
 import {resolveMembershipStatusReply} from './kenji-membership-status-reply.mjs';
 import {entryTopicCommand, entryTopicReply, entryPromotionReply} from './kenji-entry-topics.mjs';
 import {isProtectedAlbumQuestion, publicAlbumDiscoveryReply, resolveProfileLinkReply} from './kenji-profile-link.mjs';
+import {generateKenjiModelReply, guardKenjiModelOutput} from './kenji-model-policy.js';
+import {decideKenjiCapability, KENJI_CAPABILITIES} from './kenji-capability-policy.js';
+
+// Deliberately positive, whole-message allowlist. Do not send arbitrary
+// customer text, identifiers, prior turns, or member data to the provider.
+const publicConversation = new Map([
+  ['ชวนคุยเรื่องทั่วไปหน่อย', 'ชวนคุยเรื่องทั่วไปแบบสุภาพหนึ่งคำถาม'],
+  ['ชวนคุยเรื่องงานอดิเรกหน่อย', 'ชวนคุยเรื่องงานอดิเรกแบบสุภาพหนึ่งคำถาม'],
+  ['ชวนคุยเรื่องวันหยุดหน่อย', 'ชวนคุยเรื่องวันหยุดแบบสุภาพหนึ่งคำถาม'],
+]);
+const modelOn = env => /^(true|1|yes|on)$/i.test(String(env.LINE_KENJI_MODEL_ENABLED));
+const publicControlsClear = runtime => runtime?.ok === true &&
+  ['all_kenji_mutations','line_oa_auto_reply','model_keyword_auto_reply'].every(k=>runtime.controls?.[k] === false);
+
+async function publicModelDecision(env, initialRuntime, io, rawCommand, silent) {
+  const input = publicConversation.get(rawCommand);
+  if (env.KENJI_LINE_REPLY_CATEGORY_MODE !== 'approved_qa_promo' || !modelOn(env) || !input ||
+      !publicControlsClear(initialRuntime) || typeof io.claimPublicModel !== 'function') return silent;
+  const policy = decideKenjiCapability({text:input,intent:'note_only'});
+  if (policy.capability !== KENJI_CAPABILITIES.SAFE_CONVERSATION || policy.requires_truth) return silent;
+  const continuity = await io.continuity();
+  const [runtime,owner] = await Promise.all([io.runtime(),io.owner(continuity)]);
+  if (!publicControlsClear(runtime) || continuity?.available !== true ||
+      continuity.matrix?.handoff_required === true || owner?.ok !== true || owner.active !== false) return silent;
+  if ((await io.claimPublicModel())?.eligible !== true) return silent;
+  const model = await generateKenjiModelReply({text:input,capability:policy.capability,env,
+    ...(io.modelFetch ? {fetchImpl:io.modelFetch} : {})});
+  const checked = guardKenjiModelOutput(model.text);
+  // This is conversation only: no links, handles, claims of rights or CTAs.
+  if (!model.success || !checked.ok || !/^[\p{L}\p{M} ]{1,180}\?$/u.test(checked.text) ||
+      /สิทธิ์|สมาชิก|จอง|ราคา|โปรโม|ส่วนตัว|private|https?|www/i.test(checked.text))
+    return {...silent,model_attempted:model.attempted === true,guard_reason:model.guard_reason || 'category_public_output_rejected'};
+  return {text:checked.text,intent:'safe_conversation',reply_source:'category_public_model',model_attempted:true,model_success:true};
+}
 
 export async function runApprovedCategoryTurn(env, event, initialRuntime, io) {
   const now = io.now ?? Date.now();
@@ -65,6 +99,8 @@ export async function runApprovedCategoryTurn(env, event, initialRuntime, io) {
           : (isProtectedAlbumQuestion(event) && publicAlbumDiscoveryReply()) || entryTopicReply(topic) ||
           approvedCategoryReply(event,env,{careBackOctoberReply,now}) ||
           (controls.model_keyword_auto_reply !== true && await resolveProfileLinkReply(env,event,{now,readAnchor:io.readProfileAnchor})) || silent);
+        if (decision === silent && !topic && !event.postback)
+          decision = await publicModelDecision(env,initialRuntime,io,rawCommand,silent);
       }
     } catch { decision = {...silent, guard_reason:'category_resolution_exception'}; }
     if (decision.text || decision.handoff_required) {
@@ -74,6 +110,8 @@ export async function runApprovedCategoryTurn(env, event, initialRuntime, io) {
         const [runtime, owner] = await Promise.all([io.runtime(),io.owner(continuity)]);
         if (runtime?.ok === true && runtime.controls?.all_kenji_mutations !== true && runtime.controls?.line_oa_auto_reply !== true &&
             (decision.reply_source !== 'category_profile_link' || runtime.controls?.model_keyword_auto_reply !== true) &&
+            (decision.reply_source !== 'category_public_model' ||
+              (publicControlsClear(runtime) && owner?.active === false && continuity?.matrix?.handoff_required !== true)) &&
             continuity?.available === true && owner?.ok === true && owner.active !== true) {
           // A handoff-only decision goes to the existing Per case queue, never the LINE sender.
           if (!decision.text) return {decision,attempted:false,delivered:false,deliveryStatus:null};

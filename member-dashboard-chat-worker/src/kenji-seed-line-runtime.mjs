@@ -8,13 +8,14 @@ import { EMS_ALBUMS_URL } from './my-mmd-ems-albums.mjs';
 import { richMenuNavigation, resolveRichMenuNavigation } from "./rich-menu-navigation-reply.mjs";
 import { isCheckptsShortcut, resolveCheckptsShortcut, richMenuConversationStart, resolveRichMenuConversation } from "./rich-menu-conversation.mjs";
 import { CHECKPTS_INTAKE, isRetiredCheckptsCommand } from "./checkpts-command.mjs";
-import { KENJI_LINE_INTAKE_RECEIPTS, confirmedKenjiInboxId } from "./kenji-line-intake-receipt.mjs";
+import { KENJI_LINE_INTAKE_RECEIPTS, confirmedKenjiInboxId, kenjiIntakeEventKey } from "./kenji-line-intake-receipt.mjs";
 import { APPLY_PROFILE_IMAGES, isApplyProfileImage, markApplyProfileImage, lineIntakeCommand, lineIntakeTopic, readLineIntakeCatalog, resolveLineIntakeReply } from "./kenji-line-intake-commands.mjs";
 import { resolveKenjiLiveMemberContext } from "./kenji-live-member-truth-adapter.mjs";
 import { handleLineRightsCheck } from "./kenji-line-rights-check.mjs";
 import { isRichMenuSupport, resolveRichMenuSupport } from "./rich-menu-membership-response.mjs";
 import {
   inferLineIntent,
+  claimKenjiModelEvent,
   requestKenjiRuntimeStatus,
   getLineOwnerTakeoverState,
   resolveKenjiLineReply,
@@ -759,6 +760,12 @@ export async function handleKenjiSeedLineRequest(request, env = {}, ctx = null, 
         continuity:()=>resolveKenjiLineContinuity({env,event,currentIntent:'approved_qa'}),
         runtime:()=>requestKenjiRuntimeStatus(env),
         owner:continuity=>getLineOwnerTakeoverState(env,event.source.userId,continuity),
+        claimPublicModel: async () => {
+          const currentIntake = await intakeReceipts.get(kenjiIntakeEventKey(event));
+          if (!currentIntake?.id || currentIntake.deduped !== false || intakeReceipt?.replied === true)
+            return {eligible:false};
+          return claimKenjiModelEvent(env,event,{currentIntake});
+        },
         send:async (...args) => await kenjiPerMayReply(env, perTurn, event) ? sendReply(...args) : { ok: false, suppressed: true },
       });
       if (perTurn) {
