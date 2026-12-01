@@ -1,0 +1,38 @@
+{
+  "worker": "member-dashboard-chat-worker",
+  "pull_request": 3318,
+  "source_merge_sha": "97c9fa8909418fcb60420a8cf268c72ae1652961",
+  "source_blobs_git_sha1": {
+    "member-dashboard-chat-worker/src/kenji-seed-line-runtime.mjs": "7aa7d28022b69ed9cc5739b5f71fe6d28529c516",
+    "member-dashboard-chat-worker/test/kenji-seed-runtime-cutover.test.mjs": "2fabd4f1151e8d61a943f192293e11fade2094b3"
+  },
+  "baseline": {
+    "deployment_id": "4b9ce46f-e860-4ee3-8235-e9e419b1a71c",
+    "version_id": "f2564c73-1ab2-44db-ad00-1be2631d3773",
+    "traffic_percent": 100,
+    "entry_sha256": "78c1d82cbc6e87bcac077483a0a734cfa27a69babaf80d1323afca070ae5ad83"
+  },
+  "candidate": {
+    "entry": "guide-notification-entry.js",
+    "entry_sha256": "7c8cb9af6da14c4888017ac79bb720b4d6c29ede1e57612ab97472362713cbb4",
+    "manifest_sha256": "022dfac95a5901e0b50ef07ddcc5de4dfae8a148ee7b276256ee7fc4cbce0928"
+  },
+  "baseline_config": {
+    "settings_projection_sha256": "b2af1fb40d33e181a8fd88e7c8e224f77c6b2b5d4fe5acd41ecb9459adf2435d",
+    "canonicalization": "Sort binding array by name via localeCompare, project secret_text to name/type, recursively sort object keys, JSON.stringify then UTF-8 SHA-256",
+    "settings_keys": ["bindings", "compatibility_date", "compatibility_flags", "usage_model", "placement", "observability", "logpush", "tail_consumers"],
+    "binding_count": 111,
+    "compatibility_date": "2026-07-02",
+    "compatibility_flags": [],
+    "line_kenji_model_enabled": false,
+    "kenji_owner_line_rules_enabled": true,
+    "kenji_owner_line_faq_enabled": false
+  },
+  "release_guard": {
+    "local_only": true,
+    "code_only": true,
+    "requires_fresh_owner_overlay_and_kill_switch_readback": true,
+    "requires_fresh_full_module_and_config_parity": true,
+    "requires_existing_owner_approval": true
+  }
+}

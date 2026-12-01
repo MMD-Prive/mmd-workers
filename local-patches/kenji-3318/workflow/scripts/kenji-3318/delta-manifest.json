@@ -1,0 +1,83 @@
+{
+  "worker": "member-dashboard-chat-worker",
+  "pull_request": 3318,
+  "source_merge_sha": "97c9fa8909418fcb60420a8cf268c72ae1652961",
+  "source_pr_head_sha": "6e2533714a429176213575e0f41430d7dc103c10",
+  "baseline_version": "f2564c73-1ab2-44db-ad00-1be2631d3773",
+  "baseline_deployment": "4b9ce46f-e860-4ee3-8235-e9e419b1a71c",
+  "baseline_percent": 100,
+  "module": "guide-notification-entry.js",
+  "baseline_sha256": "78c1d82cbc6e87bcac077483a0a734cfa27a69babaf80d1323afca070ae5ad83",
+  "candidate_sha256": "7c8cb9af6da14c4888017ac79bb720b4d6c29ede1e57612ab97472362713cbb4",
+  "unchanged_local_companion_sha256": {
+    "curated-releases.mjs": "4cfc86eb103ce18161f9df0cd4fa9126143c3d9eeaef1382f7be1e0456ce897a",
+    "home-art.mjs": "6a9c3a19f0b02ab68a8b2fff88991ce7dcc66ef13b627b2115cc9c673aaf652d",
+    "kenji-discovery.mjs": "206bbf7007ebb1a3c18ce7b8c5587856ccfdea84b243ce5e634d83913ee3eb3c",
+    "kenji-home-link.mjs": "b14a77dd17fa4630a7160650237a112584621cd9bb277b380714e83d468a9574",
+    "kenji-live-skin.mjs": "82f5aef6c874daeca7a4942d50a7682859449288360b01cd77cdf8a63cb60fe7",
+    "kenji-live.mjs": "2d30d52f56733cd098bd4c8059c5ba6712fa7d98fdd8e29cade2626afde70267",
+    "kenji-lock-assets.mjs": "844b30a4c923951510bbc5cf2797893ea60f3ebb52d849f0a88d5571e337d82b",
+    "kenji-sourcing-return.mjs": "a4dc3a4f08a58f90f9c21df361294c21c21da7022fe2764e16324f06d23e645f",
+    "member-home.mjs": "13b1d430cacdec80aab433684f2f95f50321de9082877283734085ddad6cd322"
+  },
+  "release_policy": {
+    "local_only": true,
+    "code_only": true,
+    "owner_approval_required": true,
+    "model_enabled": false,
+    "preserve_live_owner_overlay": true,
+    "preserve_live_kill_switch": true,
+    "preserve_live_config": true,
+    "release_readback_required": true
+  },
+  "patches": [
+    {
+      "id": "writer-argument",
+      "offset": 7665466,
+      "before": "async function writeKenjiAiMessageEvent({ env = {}, event = {}, decision = {}, delivered",
+      "after": "async function writeKenjiAiMessageEvent({ env = {}, event = {}, decision = {}, commandKind, delivered",
+      "before_sha256": "4a093580ee34d48642b1b8306d3c214c9e1f8ddcfec35286b0282380e25ef914",
+      "after_sha256": "2a64dc4793e25851dab528bdbac090bbab86c18afa6f900daee31a255e1b18db"
+    },
+    {
+      "id": "writer-marker",
+      "offset": 7667301,
+      "before": "      telemetry_version: \"kenji_seed_runtime_v1\",\n",
+      "after": "      telemetry_version: \"kenji_seed_runtime_v1\",\n      ...commandKind === \"my_status\" ? { command_kind: \"my_status\" } : {},\n",
+      "before_sha256": "92a249d1de0f624b8ec10dda5b30100ff9b72163fe3d04ac8ecb903184670c1b",
+      "after_sha256": "2b62e4aab8c370564be9131c94b951a7fb879296f782f8acdcd58a3e3c57293e"
+    },
+    {
+      "id": "classify-once",
+      "offset": 7677103,
+      "before": "  for (const [index, event] of events.entries()) {\n    const rawCardAction",
+      "after": "  for (const [index, event] of events.entries()) {\n    const entryTopic = entryTopicCommand(event ?? {});\n    const commandKind = entryTopic === \"my_status\" ? entryTopic : void 0;\n    const rawCardAction",
+      "before_sha256": "a671e1c4c4b844f918b6f43f891367793d7c90f2f53764469f8ade50435a7c77",
+      "after_sha256": "9f90a77f8f3a86f8cf0d4693c619a42a7e806b16dc9fa19aff2efddd0004d972"
+    },
+    {
+      "id": "category-writer",
+      "offset": 7679024,
+      "before": "writeKenjiAiMessageEvent({ env, event, ...turn, intakeReceipts })",
+      "after": "writeKenjiAiMessageEvent({ env, event, ...turn, commandKind, intakeReceipts })",
+      "before_sha256": "36cbb4ed7daf63ed4d349757fc13314badeb418934cd6dc4a852ce26319f0e4a",
+      "after_sha256": "b5f67e99d9e31b277bf68a3e82a8d9027d085c9d8c3ba3cef6814f3cab50539b"
+    },
+    {
+      "id": "use-entry-topic",
+      "offset": 7680080,
+      "before": "    const entryTopic = entryTopicCommand(event);\n    const myStatus = entryTopic === \"my_status\";",
+      "after": "    const myStatus = entryTopic === \"my_status\";",
+      "before_sha256": "e714ba723a34094dbe47f4816a174620f1d40e48c58875660fe71d59a11749d2",
+      "after_sha256": "857f41b128009e5b1980b6ee2e5b7d83081239be4ff834e12ee1ce235265b05b"
+    },
+    {
+      "id": "fallback-writer",
+      "offset": 7696163,
+      "before": "        deliveryStatus: replyResult?.status ?? null,\n        intakeReceipts\n      }).catch(() => ({ skipped: true, reason: \"telemetry_runtime_error\" }));",
+      "after": "        deliveryStatus: replyResult?.status ?? null,\n        commandKind,\n        intakeReceipts\n      }).catch(() => ({ skipped: true, reason: \"telemetry_runtime_error\" }));",
+      "before_sha256": "b493f48ec35103b0703c5fab6a147cdb89049e860e4033b99567ef6dfc85d137",
+      "after_sha256": "491e459b2ea7dc54c553401caede9383e94128531d749bc5cabbbe4dfd760a72"
+    }
+  ]
+}
