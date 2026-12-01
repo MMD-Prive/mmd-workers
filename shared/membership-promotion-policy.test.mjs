@@ -19,7 +19,7 @@ test('October Bangkok cutoff is based on payment time, with tier-specific bonus'
  for(const code of ['standard','premium']) {assert.equal(promo(renewal(code,'2026-07-31T16:59:59Z')),null);}
  assert.equal(promo({...renewal('premium'),paid_at:'',verified_at:'2026-10-01'}),null);
 });
-test('November wave advertises through 30 Nov while paid-time rights are honored through 31 Dec Bangkok',()=>{
+test('November wave advertises through 3 Dec while paid-time rights are honored through 31 Dec Bangkok',()=>{
  for(const code of ['standard','premium']){
   const late=promo(renewal(code,'2026-10-31T17:00:00Z'));assert.ok(late);assert.equal(late.ends_before,'2026-12-01T00:00:00+07:00');
   assert.equal(late.bonus_months,6);assert.equal(late.bonus_days,0);assert.equal(late.bonus_years,0);
@@ -36,6 +36,9 @@ test('November announcement cutoff is Bangkok midnight and does not gate Decembe
  assert.equal(visible('2026-10-31T17:00:00Z','november'),true);
  assert.equal(visible('2026-11-30T16:59:59.999Z','november'),true);
  assert.equal(visible('2026-11-30T17:00:00Z','november'),false);
+ assert.equal(visible('2026-11-30T17:00:00Z','phase2'),true);
+ assert.equal(visible('2026-12-03T16:59:59.999Z','phase2'),true);
+ assert.equal(visible('2026-12-03T17:00:00Z','phase2'),false);
  assert.equal(visible('invalid','november'),false);
  assert.equal(visible('2026-10-31T16:59:59.999Z'),true);
  assert.equal(visible('2026-10-31T17:00:00Z'),false,'October-only callers cannot advertise stale terms in November');

@@ -3,10 +3,10 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { resolveMemberEntitlements } from '../auth-worker/src/member-entitlement-resolver.js';
-import { previewPremium90 } from './care-back-phase2-premium-preview.mjs';
+import { previewPremium90, PHASE2_CONFIRMED_BEFORE_MS } from './care-back-phase2-premium-preview.mjs';
 
 const START = Date.parse('2026-09-30T17:00:00Z');
-const END = Date.parse('2026-11-30T17:00:00Z');
+const END = PHASE2_CONFIRMED_BEFORE_MS;
 const review = reason => ({ status: 'review', reason });
 function iso(s) {
   if (typeof s !== 'string') return NaN;

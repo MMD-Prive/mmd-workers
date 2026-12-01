@@ -2,7 +2,7 @@
 // member, entitlement and existing campaign-grant records, never from client input.
 export const CAMPAIGN = 'care_back_phase2_premium_90_2026';
 const START = Date.parse('2026-10-01T00:00:00+07:00');
-const END = Date.parse('2026-12-01T00:00:00+07:00');
+export const PHASE2_CONFIRMED_BEFORE_MS = Date.parse('2026-12-04T00:00:00+07:00');
 const DAYS = 90;
 const DAY_MS = 86_400_000;
 const KEY = /^[A-Za-z0-9_-]{1,128}$/;
@@ -45,7 +45,7 @@ export function previewPremium90(snapshot) {
       incomplete = true;
       continue;
     }
-    if (confirmed >= START && confirmed < END) qualified.add(paymentRef);
+    if (confirmed >= START && confirmed < PHASE2_CONFIRMED_BEFORE_MS) qualified.add(paymentRef);
   }
   if (!qualified.size) return incomplete ? review('original_confirmation_unproven') : skip('no_qualifying_premium_renewal');
   if (!entitlement || typeof entitlement.id !== 'string' || !KEY.test(entitlement.id) ||

@@ -2,7 +2,7 @@ const CARE_BACK_START_AT = "2026-08-01T00:00:00+07:00";
 const CARE_BACK_START_MS = Date.parse(CARE_BACK_START_AT);
 // Announced deadline (customer-facing copy, `ends_before`) vs. the date payments are actually honored through.
 // Historical payments keep the October rules. Owner decision 2026-11-01:
-// the new public wave runs through 30 Nov; existing-member bonuses are six
+// the new public wave was extended through 3 Dec by the owner on Nov 30; existing-member bonuses are six
 // calendar months, including both groups of expired members. Prices and base
 // membership terms remain the responsibility of the calling payment policy.
 const OCTOBER_PUBLIC_ENDS_BEFORE = "2026-11-01T00:00:00+07:00";
@@ -13,7 +13,9 @@ const NOVEMBER_START_MS = Date.parse(NOVEMBER_START_AT);
 // and already-materialized entitlements retain their original terms.
 export const RENEWAL_BONUS_RECONFIRMED_AT = "2026-11-04T16:00:00+07:00";
 const RENEWAL_BONUS_RECONFIRMED_MS = Date.parse(RENEWAL_BONUS_RECONFIRMED_AT);
+// Historical paid-time policy metadata remains pinned to the original wave.
 const PROMO_PUBLIC_ENDS_BEFORE = "2026-12-01T00:00:00+07:00";
+const PHASE2_PUBLIC_ENDS_BEFORE = "2026-12-04T00:00:00+07:00";
 const PROMO_HONORED_BEFORE = "2027-01-01T00:00:00+07:00";
 const PROMO_HONORED_BEFORE_MS = Date.parse(PROMO_HONORED_BEFORE);
 
@@ -40,11 +42,12 @@ const NOVEMBER_RETURNING_CARE_BACK = Object.freeze({
 });
 
 // Read-only presentation window, separate from paid-time eligibility below.
-// Callers opt into the November wave only after updating their customer copy.
+// Callers must opt into Phase 2 only after updating their customer copy.
 // Existing October-only callers retain their cutoff; neither window gates settlement.
 export function isPrivateCareBackAnnouncementVisible(at = new Date(), wave = "october") {
   const time = at instanceof Date ? at.getTime() : Date.parse(String(at || ""));
-  const endsBefore = wave === "november" ? PROMO_PUBLIC_ENDS_BEFORE : OCTOBER_PUBLIC_ENDS_BEFORE;
+  const endsBefore = wave === "phase2" ? PHASE2_PUBLIC_ENDS_BEFORE
+    : wave === "november" ? PROMO_PUBLIC_ENDS_BEFORE : OCTOBER_PUBLIC_ENDS_BEFORE;
   return Number.isFinite(time) && time >= CARE_BACK_START_MS
     && time < Date.parse(endsBefore);
 }
