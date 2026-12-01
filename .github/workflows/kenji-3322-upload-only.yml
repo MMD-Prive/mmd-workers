@@ -65,6 +65,7 @@ jobs:
           APPROVAL_REF: ${{ inputs.approval_ref }}
           APPROVED_SHA: ${{ inputs.approved_sha }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          AIRTABLE_API_KEY: ${{ secrets.AIRTABLE_API_KEY }}
         run: node scripts/kenji-3322-upload.mjs
       - uses: actions/upload-artifact@v4
         if: always()

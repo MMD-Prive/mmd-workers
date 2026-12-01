@@ -130,8 +130,12 @@
     "runtime_path": "/v1/internal/kenji/control/runtime/status",
     "flags_not_proof_of_overlay": true
   },
-  "release_blockers": [
-    "live_authenticated_kill_switch_readback_not_provisioned",
-    "source_map_alignment_not_reviewed"
-  ]
+  "candidate_source_map": {
+    "mode": "unchanged-lines-to-pinned-baseline-generated-entry",
+    "sha256": "9e981a2913f0db17a977f5257e9315c1b87b25fd982502ed59fc68ba22306dff"
+  },
+  "kill_switch_readback": {
+    "mode": "authenticated-get-canonical-runtime-row",
+    "admin_version": "507324cd-57a1-44df-b092-7e16b0a2d51b"
+  }
 }
