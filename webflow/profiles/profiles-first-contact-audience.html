@@ -1,0 +1,13 @@
+<script>
+  (() => {
+    const selectAudience = () => {
+      if (location.pathname.replace(/\/$/, '') !== '/profiles'
+          || location.hash !== '#profiles-audience-female') return;
+      const button = document.querySelector('#mmdProfilesTravelDraft [data-customer-gender="female"]')
+        || document.querySelector('#mmdProfilesV8 [data-gender-value="female"]');
+      if (button && button.getAttribute('aria-pressed') !== 'true') button.click();
+    };
+    if (document.readyState === 'complete') selectAudience();
+    else window.addEventListener('load', selectAudience, { once: true });
+  })();
+</script>
