@@ -1,4 +1,6 @@
-import { restrictedReplyCategories, categoryReplyTransportAllowed } from './kenji-reply-category-gate.mjs';
+import { isKenjiPerVoiceEvent, kenjiPerVoiceCaseDecision } from "./kenji-line-per-voice-cases.mjs";
+import { hasRecentDirectPaymentContext } from "./line-group-ingress-front-gate.js";
+import { restrictedReplyCategories, categoryReplyTransportAllowed, withCategoryReplyGrant } from './kenji-reply-category-gate.mjs';
 import { runApprovedCategoryTurn } from './kenji-category-turn.mjs';
 import { isProtectedAlbumQuestion, publicAlbumDiscoveryReply } from './kenji-profile-link.mjs';
 import { GWS_ALBUMS_URL } from './my-mmd-gws-albums.mjs';
@@ -702,11 +704,54 @@ export async function handleKenjiSeedLineRequest(request, env = {}, ctx = null, 
       saved.push({ ok: true, type: text(event?.type), campaign_handled: true, replied: intakeReceipt?.replied === true });
       continue;
     }
+    if (isRetiredCheckptsCommand(event)) {
+      saved.push({ ok: true, type: event.type, replied: false, reply_source: "retired_command" });
+      continue;
+    }
     const perTurn = perCasesEnabled(env) && !runtimeLineKill
       ? (events.length === 1 && registeredPerTurn !== undefined ? registeredPerTurn : await beginKenjiPerTurn(env, event))
       : null;
     if (perTurn && (perTurn.ok !== true || perTurn.accepted !== true || perTurn.taken === true)) {
       saved.push({ ok: true, type: event.type, replied: false, reply_source: "per_case_guard" });
+      continue;
+    }
+    const urgentCase = perTurn && kenjiPerVoiceCaseDecision(event);
+    const imageContinuity = supportReplyEnabled && event.message?.type === "image" && isKenjiPerVoiceEvent(event)
+      ? await resolveKenjiLineContinuity({ env, event, currentIntent: "model_application" }).catch(() => null) : null;
+    const generalImage = imageContinuity?.available === true &&
+      !isApplyProfileImage(event, imageContinuity) &&
+      !await hasRecentDirectPaymentContext(env, event).catch(() => true);
+    const perVoiceCase = urgentCase || (generalImage && kenjiPerVoiceCaseDecision(event, { generalImage }));
+    if (perVoiceCase) {
+      if (perVoiceCase.handoff_required) {
+        const alert = queueKenjiPerCase(env, event, perTurn, perVoiceCase)
+          .catch(() => console.warn("kenji_per_case_unavailable"));
+        if (typeof ctx?.waitUntil === "function") ctx.waitUntil(alert);
+        else await alert;
+      }
+      const continuity = imageContinuity || await resolveKenjiLineContinuity({
+        env, event, currentIntent: "human_handoff",
+      }).catch(() => ({}));
+      const [owner, freshRuntime] = await Promise.all([
+        getLineOwnerTakeoverState(env, event.source.userId, continuity, {
+          signal: AbortSignal.timeout(1500),
+        }).catch(() => ({ ok: false })),
+        requestKenjiRuntimeStatus(env),
+      ]);
+      const replyToken = replyTokenOf(event);
+      const mayReply = freshRuntime.ok === true && freshRuntime.controls?.all_kenji_mutations !== true &&
+        freshRuntime.controls?.line_oa_auto_reply !== true && owner.ok === true && owner.active !== true &&
+        await kenjiPerMayReply(env, perTurn, event);
+      const result = mayReply
+        ? await sendReply(withCategoryReplyGrant(env, replyToken, perVoiceCase), replyToken, perVoiceCase.text) : null;
+      const delivered = result?.ok === true;
+      const telemetry = writeKenjiAiMessageEvent({
+        env, event, decision: perVoiceCase, delivered, attempted: mayReply, deliveryStatus: result?.status, intakeReceipts,
+      }).catch(() => null);
+      if (typeof ctx?.waitUntil === "function") ctx.waitUntil(telemetry);
+      else await telemetry;
+      if (delivered) await recordDeliveredKenjiLineReply({ env, event, replyText: perVoiceCase.text }).catch(() => null);
+      saved.push({ ok: true, type: event.type, replied: delivered, reply_source: perVoiceCase.reply_source });
       continue;
     }
     if (restrictedReplyCategories(env)) {
@@ -740,8 +785,7 @@ export async function handleKenjiSeedLineRequest(request, env = {}, ctx = null, 
     const navigation = richMenuNavigation(event);
     const supportButtonTap = navigation?.button === 5 && ["guest", "public"].includes(navigation.menu);
     const myStatus = entryTopic === "my_status";
-    const retiredCheckpts = isRetiredCheckptsCommand(event);
-    const checkptsShortcut = !retiredCheckpts && isCheckptsShortcut(event);
+    const checkptsShortcut = isCheckptsShortcut(event);
     const emsAlbumQuestion = isProtectedAlbumQuestion(event);
     // General replies stay paused. Rich Menu postbacks use fixed menu replies;
     // only Guest/Public SUPPORT taps may enter the bounded Per AI lane.
@@ -772,7 +816,7 @@ export async function handleKenjiSeedLineRequest(request, env = {}, ctx = null, 
     const supportConversation = supportReplyEnabled &&
       continuity.matrix?.payload_json?.rich_menu_v1?.entry === "per_support_button" &&
       continuity.matrix?.payload_json?.rich_menu_v1?.topic === "support";
-    const intakeTopic = !myStatus && !retiredCheckpts && !emsAlbumQuestion && !checkptsShortcut && !navigation && !support
+    const intakeTopic = !myStatus && !emsAlbumQuestion && !checkptsShortcut && !navigation && !support
       ? lineIntakeTopic(event, replyContinuity) : "";
     const intakeRequested = Boolean(intakeTopic);
     const intakeAge = Date.now() - Number(event.timestamp);
@@ -783,9 +827,9 @@ export async function handleKenjiSeedLineRequest(request, env = {}, ctx = null, 
       /^U[a-f0-9]{32}$/i.test(text(event.source?.userId)) && eventMode !== "standby" && !redelivered && replyToken &&
       Number.isFinite(intakeAge) && intakeAge >= -60000 && intakeAge <= 300000;
     const contextualDecision = eligibleText && supportReplyEnabled && (autoReplyEnabled || supportConversation) &&
-      !emsAlbumQuestion && !intakeRequested && !myStatus && !retiredCheckpts && !checkptsShortcut && !navigation && !support && !entryTopic
+      !emsAlbumQuestion && !intakeRequested && !myStatus && !checkptsShortcut && !navigation && !support && !entryTopic
       ? resolveKenjiContextFollowup(rawText, currentIntent, replyContinuity) : null;
-    const menuConversation = !contextualDecision && !topicChange && !myStatus && !retiredCheckpts && !emsAlbumQuestion && !intakeRequested && !checkptsShortcut && !navigation && !support && (eventAutoReplyEnabled || supportConversation) &&
+    const menuConversation = !contextualDecision && !topicChange && !myStatus && !emsAlbumQuestion && !intakeRequested && !checkptsShortcut && !navigation && !support && (eventAutoReplyEnabled || supportConversation) &&
       enabled(env.LINE_KENJI_AI_ENABLED) && enabled(env.LINE_KENJI_DETERMINISTIC_CONVERSATION_ENABLED) &&
       directUser && eventMode !== "standby" && !redelivered && replyToken
       ? resolveRichMenuConversation(event, continuity) : null;
@@ -798,7 +842,7 @@ export async function handleKenjiSeedLineRequest(request, env = {}, ctx = null, 
       eventMode !== "standby" && !redelivered && replyToken);
     // Exact Points aliases always use the same shortcut, even during SUPPORT.
     // Other rights sentences retain their existing bounded command behavior.
-    const rightsOutcome = myStatus || retiredCheckpts || emsAlbumQuestion || checkptsShortcut || contextualDecision || (supportConversation && menuConversation)
+    const rightsOutcome = myStatus || emsAlbumQuestion || checkptsShortcut || contextualDecision || (supportConversation && menuConversation)
       ? null : await handleLineRightsCheck({ env, event, runtime });
     if (rightsOutcome) {
       if (perTurn) {
@@ -874,10 +918,10 @@ export async function handleKenjiSeedLineRequest(request, env = {}, ctx = null, 
         currentRuntime.controls?.all_kenji_mutations !== true && currentRuntime.controls?.line_oa_auto_reply !== true &&
         owner.ok === true && owner.active !== true;
     }
-    const liveTruth = !retiredCheckpts && !myStatus && !contextualDecision && !emsAlbumQuestion && !intakeRequested && !support && !navigation && !menuConversation && !checkptsShortcut && directUser && eventAutoReplyEnabled && eventMode !== "standby" && !redelivered && replyToken
+    const liveTruth = !myStatus && !contextualDecision && !emsAlbumQuestion && !intakeRequested && !support && !navigation && !menuConversation && !checkptsShortcut && directUser && eventAutoReplyEnabled && eventMode !== "standby" && !redelivered && replyToken
       ? await resolveKenjiLineLiveTruth({ env, event, intent: effectiveIntent })
       : { ok: false, status: "not_attempted", authority: "my_mmd_entitlement_resolver_v1" };
-    const liveAvailability = !retiredCheckpts && !myStatus && !contextualDecision && !intakeRequested && !support && !navigation && !menuConversation && !checkptsShortcut && directUser && eventAutoReplyEnabled && eventMode !== "standby" && !redelivered && replyToken &&
+    const liveAvailability = !myStatus && !contextualDecision && !intakeRequested && !support && !navigation && !menuConversation && !checkptsShortcut && directUser && eventAutoReplyEnabled && eventMode !== "standby" && !redelivered && replyToken &&
       effectiveIntent === "availability_request"
       ? await resolveKenjiLineAvailability({ env, continuity })
       : { ok: false, status: "not_attempted", authority: "sigil_availability_snapshot_v1" };
@@ -901,7 +945,7 @@ export async function handleKenjiSeedLineRequest(request, env = {}, ctx = null, 
     } : null);
     const baseDecision = scopedDecision
       ? withDecisionMetadata({}, { ...scopedDecision, ...(menuConversation?.rich_menu_state ? { rich_menu_state: menuConversation.rich_menu_state } : {}) })
-      : myStatus || retiredCheckpts || (positiveClause !== null && !menuConversation)
+      : myStatus || (positiveClause !== null && !menuConversation)
       ? withDecisionMetadata({}, { text: "", reply_source: "silent", guard_blocked: true,
           handoff_required: positiveClause !== null, guard_reason: "command_not_eligible" })
       : intakeRequested
@@ -938,14 +982,14 @@ export async function handleKenjiSeedLineRequest(request, env = {}, ctx = null, 
     // Broad Seed cards intentionally cover only reviewed intents. For a direct
     // customer message with no safe Seed answer, retain First Contact so its
     // advertised intake (for example “แนะนำหน่อย”) cannot disappear.
-    const firstContactFallback = !scopedDecision && !myStatus && !retiredCheckpts && !intakeRequested && autoReplyEnabled && enabled(env.LINE_FIRST_CONTACT_ENABLED) && directUser && !support && !navigation && !menuConversation &&
+    const firstContactFallback = !scopedDecision && !myStatus && !intakeRequested && autoReplyEnabled && enabled(env.LINE_FIRST_CONTACT_ENABLED) && directUser && !support && !navigation && !menuConversation &&
       eventMode !== "standby" && !redelivered && replyToken && !text(baseDecision.text) &&
       baseDecision.handoff_required !== true && baseDecision.guard_blocked !== true
       ? withDecisionMetadata({}, await decideKenjiFirstContactMembership(event, currentIntent, continuity, env))
       : baseDecision;
     const decision = firstContactEnabled && !autoReplyEnabled
       ? firstContactFallback
-      : scopedDecision || myStatus || retiredCheckpts || emsAlbumQuestion || intakeRequested || navigation || support || menuConversation || checkptsShortcut || firstContactFallback.reply_pack_version ? firstContactFallback : applyKenjiNextAction(firstContactFallback, {
+      : scopedDecision || myStatus || emsAlbumQuestion || intakeRequested || navigation || support || menuConversation || checkptsShortcut || firstContactFallback.reply_pack_version ? firstContactFallback : applyKenjiNextAction(firstContactFallback, {
       intent: text(firstContactFallback.intent || effectiveIntent),
       continuity,
     });
@@ -963,7 +1007,7 @@ export async function handleKenjiSeedLineRequest(request, env = {}, ctx = null, 
         owner.ok === true && owner.active !== true;
     }
     if (perTurn) {
-      const unanswered = !retiredCheckpts && !decision.text &&
+      const unanswered = !decision.text &&
         /(?:[?？]|ได้ไหม|ได้มั้ย|หรือเปล่า|ยังไง|เท่าไหร่|เท่าไร|เมื่อไหร่|ที่ไหน)[\s?？!]*(?:ครับ|ค่ะ|คะ)?$/i.test(text(rawText));
       const alert = queueKenjiPerCase(env, event, perTurn, {
         ...decision, handoff_required: decision.handoff_required === true || unanswered,
@@ -995,7 +1039,7 @@ export async function handleKenjiSeedLineRequest(request, env = {}, ctx = null, 
       const outboundTurn = delivered
         ? await recordDeliveredKenjiLineReply({ env, event, replyText: decision.text }).catch(() => ({ skipped: true, reason: "outbound_turn_runtime_error" }))
         : { skipped: true, reason: "reply_not_delivered" };
-      const matrix = continuityEnabled && directUser && !retiredCheckpts &&
+      const matrix = continuityEnabled && directUser &&
         ((!intakeRequested && !support && !navigation && !menuConversation && !checkptsShortcut) || (delivered && decision.rich_menu_state) ||
           (intakeEnabled && decision.profile_image_received)) && eventMode !== "standby" && !redelivered
         ? await writeKenjiLineMatrixTurn({
