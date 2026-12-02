@@ -18,6 +18,7 @@ const MODEL_MEDIA_FIELDS = Object.freeze({
 const PUBLIC_PROMO_CONSENT_VERSION = "mmd-public-promo-consent-v1-20260922";
 const PUBLIC_PROMO_CONSENT_SOURCES = new Set(["/apply/public-model", "mmd_model", "mmd_model_authenticated"]);
 const APPLICATION_FIELDS = Object.freeze({
+  canonicalModel: "fldBPLNmVfbfjsNeN",
   workingName: "fldY8Jf7H70Tn1S93",
   nickname: "fldUIqNSM6Z9dK8Tj",
   customerScope: "fldEkwim5KmCjA4rg",
@@ -175,7 +176,7 @@ export function buildPublicCatalog(objects, { prefixes = [DEFAULT_CATALOG_PREFIX
   }).filter(Boolean).sort((a, b) => a.display_name.localeCompare(b.display_name, "en"));
 }
 
-async function loadApprovedEligibility(env) {
+export async function loadApprovedEligibility(env, { byModelId = false } = {}) {
   const index = new Map();
   if (!clean(env.AIRTABLE_API_KEY) || !clean(env.AIRTABLE_BASE_ID)) return index;
   try {
@@ -188,7 +189,9 @@ async function loadApprovedEligibility(env) {
       url.searchParams.set("filterByFormula", "{application_type}='public_model'");
       url.searchParams.set("sort[0][field]", "submitted_at");
       url.searchParams.set("sort[0][direction]", "desc");
-      Object.values(APPLICATION_FIELDS).forEach((field) => url.searchParams.append("fields[]", field));
+      Object.entries(APPLICATION_FIELDS).forEach(([name, field]) => {
+        if (byModelId || name !== "canonicalModel") url.searchParams.append("fields[]", field);
+      });
       if (offset) url.searchParams.set("offset", offset);
       const response = await fetch(url, { headers: { Authorization: `Bearer ${env.AIRTABLE_API_KEY}` } });
       if (!response.ok) throw new Error(`airtable_${response.status}`);
@@ -201,8 +204,11 @@ async function loadApprovedEligibility(env) {
         const intakeStatus = choiceName(fields[APPLICATION_FIELDS.intakeStatus]).toLowerCase();
         if (reviewStatus !== "accepted" || intakeStatus !== "approved") continue;
         const name = clean(fields[APPLICATION_FIELDS.workingName] || fields[APPLICATION_FIELDS.nickname]);
-        const slug = slugify(name);
-        if (!slug || index.has(slug)) continue;
+        const links = fields[APPLICATION_FIELDS.canonicalModel];
+        const key = byModelId
+          ? (Array.isArray(links) && links.length === 1 && /^rec[a-zA-Z0-9]+$/.test(links[0]) ? links[0] : "")
+          : slugify(name);
+        if (!key || index.has(key)) continue;
 
         const payload = jsonObject(fields[APPLICATION_FIELDS.payloadJson]);
         const payloadConsent = payload.mmd_nonmember_profile_image_consent === true;
@@ -226,7 +232,7 @@ async function loadApprovedEligibility(env) {
           ? storedStatus === "granted" && checkboxTrue(fields[APPLICATION_FIELDS.nonMemberImageConsent])
           : payloadConsent;
 
-        index.set(slug, {
+        index.set(key, {
           genders: customerGendersFromScope(fields[APPLICATION_FIELDS.customerScope]),
           roles: choiceNames(fields[APPLICATION_FIELDS.approvedRoles]),
           promo_roles: promoRoles,
@@ -245,7 +251,9 @@ async function loadApprovedEligibility(env) {
       }
       offset = clean(data.offset);
     } while (offset && seen < 500);
+    if (byModelId && offset) return new Map();
   } catch (error) {
+    if (byModelId) return new Map();
     console.warn(JSON.stringify({ worker: "sigil-booking-worker", route: PUBLIC_CATALOG_PATH, warning: "public_eligibility_unavailable", error: String(error?.message || error) }));
   }
   return index;
@@ -339,6 +347,16 @@ function hasCompletePublicServiceMatrix(value = {}) {
   if (!normalizeCustomerGenders(value.genders).length) return false;
   if (!normalizeRoleKeys(value.roles).length || !normalizeRoleKeys(value.promo_roles).length) return false;
   return ["direct", "curated", "brief_only"].includes(clean(value.booking_mode).toLowerCase());
+}
+
+export function allowsWomenTravelPublication(eligibility, key) {
+  return Boolean(eligibility
+    && normalizeCustomerGenders(eligibility.genders).includes("female")
+    && hasCompletePublicServiceMatrix(eligibility)
+    && validPublicPromoConsent(eligibility)
+    && eligibility.roles.includes("everyday_companion")
+    && eligibility.promo_roles.includes("everyday_companion")
+    && eligibility.public_asset_keys.includes(clean(key)));
 }
 
 function validPublicPromoConsent(value = {}) {

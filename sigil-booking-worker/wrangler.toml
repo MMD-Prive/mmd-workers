@@ -72,6 +72,10 @@ service = "member-pages-worker"
 binding = "MMD_MODEL_ASSETS"
 bucket_name = "mmd-models"
 
+[[r2_buckets]]
+binding = "MMD_WMD_TRAVEL_MODELS"
+bucket_name = "mmd-wmd-travel-models"
+
 # ---- Secrets ----
 # AIRTABLE_API_KEY
 # INTERNAL_TOKEN optional for telegram-worker auth and trusted booking confirmation
