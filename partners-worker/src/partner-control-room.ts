@@ -193,7 +193,7 @@ export const PARTNER_CONTROL_ROOM_JS = String.raw`
   }
 
   function bindDynamic() {
-    $$('[data-edit-model]', root).forEach(function (button) { button.onclick = function () { openModelEditor(button.closest('[data-model]').dataset.model); setLvEditorMode(button.dataset.editModel === "photo" ? "media" : button.dataset.editModel === "visibility" ? "sales" : "profile"); var form = $("[data-model-form]",root); if (button.dataset.editModel === "photo") form.elements.model_file.focus(); if (button.dataset.editModel === "visibility") form.elements.sales_visibility.focus(); }; });
+    $$('[data-edit-model]', root).forEach(function (button) { button.onclick = function () { openModelEditor(button.closest('[data-model]').dataset.model); setLvEditorMode(button.dataset.editModel === "photo" ? "media" : button.dataset.editModel === "visibility" ? "sales" : button.dataset.editModel === "selling" ? "selling" : "profile"); var form = $("[data-model-form]",root); if (button.dataset.editModel === "photo") form.elements.model_file.focus(); if (button.dataset.editModel === "visibility") form.elements.sales_visibility.focus(); }; });
     $$('[data-job-action]', root).forEach(function (button) { button.onclick = function () { submitJobAction(button); }; });
     $$('[data-model-link]', root).forEach(function (button) { button.onclick = function () { issueModelLink(button); }; });
     bindLvActions();
@@ -273,6 +273,7 @@ export const PARTNER_CONTROL_ROOM_JS = String.raw`
     form.elements.private_note.disabled = !state.vault;
     openOperationsModel(model, form);
     setLvEditorMode("profile");
+    loadModelSalesSettings(form,model);
     dialog.showModal();
   }
 
@@ -282,6 +283,7 @@ export const PARTNER_CONTROL_ROOM_JS = String.raw`
 
   function submitProfile(event) {
     event.preventDefault(); var form = event.currentTarget;
+    if (form.dataset.editorMode === "selling") return;
     if (!form.elements.share_with_mmd.checked) return setFlash("ยืนยัน Share with MMD เพื่อดำเนินการกับข้อมูลโปรไฟล์ชุดนี้","error");
     var button = form.querySelector('[data-save-profile]'); if(button.disabled)return; button.disabled = true;
     api("/v1/partner/models/change", { method:"POST", headers:{"content-type":"application/json","Idempotency-Key":uid("profile_")}, body:JSON.stringify(profilePayload(form,"update_profile")) }).then(function () {

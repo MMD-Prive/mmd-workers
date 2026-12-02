@@ -227,3 +227,58 @@ test('retry keeps its request key only until a confirmed successful submission',
  for(let i=0;i<3;i++){q('[data-save-sales]').click();await settle(()=>!q('[data-save-sales]').disabled);}
  assert.equal(keys[0],keys[1]);assert.notEqual(keys[1],keys[2]);assert.deepEqual(errors,[]);
 });
+
+test('Partner model selling settings enforce bounds and save Other only in the encrypted Vault', async t => {
+  const {q,w,f,errors} = await ui(t);
+  const open = () => q('[data-edit-model="selling"]').click();
+  const close = () => q('[data-model-dialog]').close();
+  const unlock = async () => {
+    q('[data-vault-pin]').value = 'fixture-password';
+    q('[data-unlock-vault]').click();
+    await settle(() => !q('[data-vault-open]').hidden);
+  };
+
+  open();
+  assert.equal(q('[data-selling-fields]').hidden,true);
+  q('[data-selling-unlock]').click();
+  assert.equal(q('[data-model-dialog]').open,false);
+  assert.equal(q('[data-view-panel="privacy"]').hidden,false);
+  await unlock();
+  open();
+  const fields = q('[data-model-form]').elements;
+  fields.selling_tier.value = 'PRIVATE TIER QA';
+  fields.selling_budget_min.value = '5000';
+  fields.selling_budget_max.value = '900000';
+  fields.selling_points_min.value = '499';
+  fields.selling_points_max.value = '900000';
+  fields.selling_channel.value = 'my_mmd';
+  fields.selling_standard.value = '9000';
+  fields.selling_minimum.value = '7000';
+  fields.selling_option_Other.checked = true;
+  fields.selling_option_Other.dispatchEvent(new w.Event('change'));
+  fields.selling_other_name.value = 'PRIVATE OPTION QA';
+  q('[data-selling-save]').click();
+  assert.match(q('[data-dialog-feedback]')?.textContent || '',/Points ขั้นต่ำ/,JSON.stringify({flash:q('[data-flash]').textContent,open:q('[data-model-dialog]').open,mode:q('[data-model-form]').dataset.editorMode,disabled:q('[data-selling-fields]').disabled,errors:errors.map(String)}));
+  fields.selling_points_min.value = '500';
+  q('[data-selling-save]').click();
+  assert.match(q('[data-dialog-feedback]').textContent,/ชื่อและเรทของ Other/);
+  assert.equal(f.objects.size,0);
+
+  fields.selling_rate_Other.value = '2500';
+  q('[data-selling-save]').click();
+  await settle(() => q('[data-dialog-feedback]').textContent.includes('บันทึกการตั้งค่าขาย'));
+  assert.equal(f.objects.size,1);
+  assert.doesNotMatch(JSON.stringify([...f.objects.values()]),/PRIVATE (TIER|OPTION) QA/);
+  assert.equal(f.db.Changes.length,0);
+  assert.equal(f.messages.length,0);
+  close();
+  q('[data-lock-vault]').click();
+  assert.equal(fields.selling_other_name.value,'');
+  await unlock();
+  open();
+  assert.equal(fields.selling_points_max.value,'900000');
+  assert.equal(fields.selling_channel.value,'my_mmd');
+  assert.equal(fields.selling_other_name.value,'PRIVATE OPTION QA');
+  assert.equal(fields.selling_rate_Other.value,'2500');
+  assert.deepEqual(errors,[]);
+});

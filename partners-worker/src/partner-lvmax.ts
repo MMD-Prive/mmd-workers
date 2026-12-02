@@ -47,7 +47,7 @@ export const PARTNER_LVMAX_JS = String.raw`
       (laneRates?'<div class="lv-rates">'+laneRates+'</div><small>เรทถึงตัวตามประเภทงาน · ใช้ตามกลุ่มลูกค้าและตารางที่อนุมัติ</small>':'')+
       (proposal&&/^(review|pending_review)$/i.test(proposal.status)?'<p class="lv-pending">มีข้อเสนอเรท / การมองเห็นรอตรวจ</p>':'')+
       '<button type="button" class="lv-visibility '+(visible?'is-on':'')+'" data-edit-model="visibility" aria-label="ขอเปลี่ยนการมองเห็น '+esc(m.display_name)+'"><span aria-hidden="true" class="lv-toggle"></span><span>'+(!approved?'รอตรวจ':visible?'ON ตามเงื่อนไข':'OFF')+' · ขอเปลี่ยน</span></button></div>'+
-      '<div class="lv-model-actions"><div class="pcr-quick-actions"><button type="button" data-edit-model>แก้โปรไฟล์ / เรท</button><button type="button" class="ghost" data-edit-model="photo">อัปโหลดรูปใหม่</button></div>'+
+      '<div class="lv-model-actions"><div class="pcr-quick-actions"><button type="button" data-edit-model>แก้โปรไฟล์ / เรท</button><button type="button" class="ghost" data-edit-model="photo">อัปโหลดรูปใหม่</button>'+(active?'<button type="button" class="ghost" data-edit-model="selling">ตั้งค่าขาย</button>':'')+'</div>'+
       (lvSortMode&&active?'<div class="lv-order-controls"><button type="button" data-order-move="top" '+(rank===0||lvOrderBusy||!lvOrderReady?'disabled':'')+'>วางบนสุด</button><button type="button" data-order-move="up" aria-label="เลื่อน '+esc(m.display_name)+' ขึ้น" '+(rank===0||lvOrderBusy||!lvOrderReady?'disabled':'')+'>↑</button><button type="button" data-order-move="down" aria-label="เลื่อน '+esc(m.display_name)+' ลง" '+(rank===activeModels.length-1||lvOrderBusy||!lvOrderReady?'disabled':'')+'>↓</button></div>':'')+'</div></div></article>';
   }
   function renderLvModels(data){
@@ -119,16 +119,144 @@ export const PARTNER_LVMAX_JS = String.raw`
     var el=$('[data-lv-attention]',root);if(!el)return;el.hidden=!(changed||response);
     el.textContent=[changed?'รายละเอียดเปลี่ยน '+changed+' งาน':'',response?'รอคำตอบ '+response+' งาน':''].filter(Boolean).join(' · ');
   }
+  var modelSalesOptionNames = ["MK", "BURN", "LIVE", "GROUP", "GG", "PK", "Other"];
+  function mountModelSalesSettings(grid) {
+    var panel = document.createElement("fieldset");
+    panel.className = "wide lv-model-selling";
+    panel.dataset.editorGroup = "selling";
+    var options = modelSalesOptionNames.map(function(name) {
+      return '<div class="lv-selling-option"><label><input type="checkbox" name="selling_option_'+name+'"><span>'+name+'</span></label>'+
+        (name === "Other" ? '<label><span>ชื่อ Other</span><input name="selling_other_name" maxlength="80"></label>' : '')+
+        '<label><span>เรท '+name+' (บาท)</span><input name="selling_rate_'+name+'" type="number" min="0" step="1" inputmode="numeric"></label></div>';
+    }).join("");
+    panel.innerHTML = '<legend>ตั้งค่าขายสำหรับนายแบบคนนี้</legend><p>เก็บใน Private Vault ของ Partner</p>'+
+      '<p data-selling-locked><button type="button" class="ghost" data-selling-unlock>ไปปลดล็อก Private Vault</button></p>'+
+      '<fieldset data-selling-fields><legend>กำลังจ่าย Points ลูกค้า และเรท</legend><div class="pcr-form-grid">'+
+      '<label><span>Tier กำลังจ่าย</span><input name="selling_tier" maxlength="60"></label>'+
+      '<label><span>งบขั้นต่ำ (บาท)</span><input name="selling_budget_min" type="number" min="0" step="1" inputmode="numeric"></label>'+
+      '<label><span>งบสูงสุด (บาท)</span><input name="selling_budget_max" type="number" min="0" step="1" inputmode="numeric"></label>'+
+      '<label><span>Points ขั้นต่ำ</span><input name="selling_points_min" type="number" min="500" max="900000" step="1" inputmode="numeric"></label>'+
+      '<label><span>Points สูงสุด</span><input name="selling_points_max" type="number" min="500" max="900000" step="1" inputmode="numeric"></label>'+
+      '<label><span>ช่องทางส่งรูปที่เลือก</span><select name="selling_channel"><option value="">ยังไม่เลือก</option><option value="line_single">ส่งรูปทีละรูปทาง LINE ลูกค้าเท่านั้น</option><option value="my_mmd">ส่งรูปผ่าน MY MMD เท่านั้น</option></select></label>'+
+      '<label><span>Standard Rate (บาท)</span><input name="selling_standard" type="number" min="0" step="1" inputmode="numeric"></label>'+
+      '<label><span>Minimum Rate (บาท)</span><input name="selling_minimum" type="number" min="0" step="1" inputmode="numeric"></label></div>'+
+      '<p>เลือกช่องทางไว้สำหรับใช้ตอนขายงาน การบันทึกนี้ไม่ได้ส่งรูปให้ลูกค้า</p>'+
+      '<fieldset><legend>Options และเรท</legend>'+options+'</fieldset>'+
+      '<button type="button" data-selling-save>บันทึกการตั้งค่าขาย</button></fieldset>';
+    grid.append(panel);
+    $('[data-selling-unlock]',panel).onclick = function() {
+      panel.closest("dialog").close();
+      ensurePrivate();
+      $('[data-vault-pin]',root).focus();
+    };
+    $('[data-selling-save]',panel).onclick = saveModelSalesSettings;
+    modelSalesOptionNames.forEach(function(name) {
+      $('[name="selling_option_'+name+'"]',panel).onchange = function() { syncModelSalesOption(panel,name); };
+    });
+  }
+
+  function syncModelSalesOption(panel,name) {
+    var selected = $('[name="selling_option_'+name+'"]',panel).checked;
+    $('[name="selling_rate_'+name+'"]',panel).disabled = !selected;
+    if (name === "Other") $('[name="selling_other_name"]',panel).disabled = !selected;
+  }
+
+  function loadModelSalesSettings(form,model) {
+    var panel = $(".lv-model-selling",form);
+    var modelNotes = state.vault && state.vault.models;
+    var settings = modelNotes && modelNotes[model.model_record_id] && modelNotes[model.model_record_id].selling || {};
+    $('[data-selling-locked]',panel).hidden = Boolean(state.vault) || model.roster_active === false;
+    updateModelSalesAccess(form,model);
+    ["tier","budget_min","budget_max","points_min","points_max","channel","standard","minimum"].forEach(function(key) {
+      form.elements["selling_"+key].value = settings[key] == null ? "" : settings[key];
+    });
+    modelSalesOptionNames.forEach(function(name) {
+      var option = settings.options && settings.options[name];
+      form.elements["selling_option_"+name].checked = Boolean(option);
+      form.elements["selling_rate_"+name].value = option && option.rate != null ? option.rate : "";
+      if (name === "Other") form.elements.selling_other_name.value = option && option.name || "";
+      syncModelSalesOption(panel,name);
+    });
+  }
+
+  function updateModelSalesAccess(form,model) {
+    var fields = $('[data-selling-fields]',form);
+    fields.hidden = !state.vault || !model || model.roster_active === false;
+    fields.disabled = fields.hidden || form.dataset.editorMode !== "selling";
+  }
+
+  function readModelSalesSettings(form) {
+    function field(key) { return form.elements["selling_"+key]; }
+    function number(key) {
+      var input = field(key);
+      var value = input.valueAsNumber;
+      if (input.validity.badInput || (input.value !== "" && (!Number.isSafeInteger(value) || value < Number(input.min) || (input.max !== "" && value > Number(input.max))))) {
+        input.focus();
+        throw new Error(input.labels[0].textContent.trim()+" ต้องเป็นจำนวนเต็มในช่วงที่ระบุ");
+      }
+      return input.value === "" ? null : value;
+    }
+    var settings = {
+      tier:field("tier").value.trim(), channel:field("channel").value,
+      budget_min:number("budget_min"), budget_max:number("budget_max"),
+      points_min:number("points_min"), points_max:number("points_max"),
+      standard:number("standard"), minimum:number("minimum"), options:{}
+    };
+    if (settings.budget_min !== null && settings.budget_max !== null && settings.budget_min > settings.budget_max) throw new Error("งบสูงสุดต้องไม่ต่ำกว่างบขั้นต่ำ");
+    if (settings.points_min !== null && settings.points_max !== null && settings.points_min > settings.points_max) throw new Error("Points สูงสุดต้องไม่ต่ำกว่า Points ขั้นต่ำ");
+    if (settings.standard !== null && settings.minimum !== null && settings.minimum > settings.standard) throw new Error("Minimum Rate ต้องไม่สูงกว่า Standard Rate");
+    modelSalesOptionNames.forEach(function(name) {
+      if (!field("option_"+name).checked) return;
+      var option = {rate:number("rate_"+name)};
+      if (name === "Other") {
+        option.name = field("other_name").value.trim();
+        if (!option.name || option.rate === null) throw new Error("ระบุชื่อและเรทของ Other");
+      }
+      settings.options[name] = option;
+    });
+    return settings;
+  }
+
+  async function saveModelSalesSettings(event) {
+    var button = event.currentTarget;
+    if (button.disabled || !state.vault || !state.model || state.stale || state.model.roster_active === false) return;
+    var form = button.closest("form");
+    var settings;
+    try { settings = readModelSalesSettings(form); }
+    catch (error) { return setFlash(error.message,"error"); }
+    var modelId = state.model.model_record_id;
+    var vault = state.vault;
+    vault.models = vault.models || {};
+    var previous = vault.models[modelId];
+    var updated = Object.assign({},previous,{selling:settings});
+    vault.models[modelId] = updated;
+    button.disabled = true;
+    try {
+      await saveVault();
+      setFlash("บันทึกการตั้งค่าขายใน Private Vault แล้ว","success");
+    } catch (error) {
+      if (vault.models[modelId] === updated) {
+        if (previous) vault.models[modelId] = previous;
+        else delete vault.models[modelId];
+      }
+      setFlash(error.message,"error");
+    } finally {
+      button.disabled = false;
+    }
+  }
+
   function setLvEditorMode(mode){
     var dialog=$('[data-model-dialog]',root),form=$('[data-model-form]',dialog),grid=$('.pcr-form-grid',form);
     if(!$('[data-editor-tabs]',dialog)){
       var tabs=document.createElement('div');tabs.className='lv-editor-tabs';tabs.dataset.editorTabs='';tabs.setAttribute('role','group');tabs.setAttribute('aria-label','ส่วนแก้ไขนายแบบ');
-      tabs.innerHTML=[['profile','โปรไฟล์'],['sales','เรท / การมองเห็น'],['media','รูปภาพ'],['more','เพิ่มเติม']].map(function(t){return '<button type="button" data-editor-tab="'+t[0]+'">'+t[1]+'</button>';}).join('');$('.pcr-dialog-head',dialog).after(tabs);
+      tabs.innerHTML=[['profile','โปรไฟล์'],['sales','เรท / การมองเห็น'],['selling','ตั้งค่าขาย'],['media','รูปภาพ'],['more','เพิ่มเติม']].map(function(t){return '<button type="button" data-editor-tab="'+t[0]+'">'+t[1]+'</button>';}).join('');$('.pcr-dialog-head',dialog).after(tabs);
       $$('[data-editor-tab]',tabs).forEach(function(b){b.onclick=function(){setLvEditorMode(b.dataset.editorTab);};});
       Array.from(grid.children).forEach(function(el){var group='profile';if(el.matches('.pcr-consent'))group='all';else if(el.matches('.pcr-private-field')||el.querySelector('[name=working_system],[data-model-history]'))group='more';else if(el.querySelector('[name=partner_source_rate_thb],[name=schedule_type]'))group='sales';else if(el.querySelector('[name=model_file],[data-model-assets]'))group='media';el.dataset.editorGroup=group;});
-      var note=document.createElement('p');note.className='lv-editor-note';note.dataset.editorGroup='sales';note.textContent='การเปลี่ยนเรทและการมองเห็นเป็นคำขอให้ตรวจ สถานะเดิมยังมีผลจนระบบยืนยัน';grid.prepend(note);
+      var note=document.createElement('p');note.className='lv-editor-note';note.dataset.editorGroup='sales';note.textContent='การเปลี่ยนเรทและการมองเห็นเป็นคำขอให้ตรวจ สถานะเดิมยังมีผลจนระบบยืนยัน';grid.prepend(note);mountModelSalesSettings(grid);
     }
-    $$('[data-editor-group]',form).forEach(function(el){el.hidden=el.dataset.editorGroup!=='all'&&el.dataset.editorGroup!==mode;});
+    form.dataset.editorMode = mode;
+    updateModelSalesAccess(form,state.model);
+    $$('[data-editor-group]',form).forEach(function(el){el.hidden=el.dataset.editorGroup!==mode&&(el.dataset.editorGroup!=='all'||mode==='selling');});
     $$('[data-editor-tab]',dialog).forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.editorTab===mode));});
     $('[data-save-profile]',form).hidden=mode!=='profile';$('[data-remove-model]',form).hidden=mode!=='more';
     var feedback=$('[data-dialog-feedback]',dialog);if(feedback){feedback.textContent='';feedback.hidden=true;}
@@ -275,6 +403,19 @@ body[data-mmd-partner-page="partner-dashboard"] :is(.pcr-telegram,.pcr-privacy){
 body[data-mmd-partner-page="partner-dashboard"] .pcr-privacy :is(b,p),body[data-mmd-partner-page="partner-dashboard"] .pcr-telegram :is(b,small){color:#493521}
 body[data-mmd-partner-page="partner-dashboard"] .pcr-empty{padding:24px 14px;text-align:left;color:#685a4c;font-size:14px}
 body[data-mmd-partner-page="partner-dashboard"] .lv-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+body[data-mmd-partner-page="partner-dashboard"] .lv-model-selling{min-width:0}
+body[data-mmd-partner-page="partner-dashboard"] .lv-model-selling [data-selling-fields]{min-width:0;margin-top:10px}
+body[data-mmd-partner-page="partner-dashboard"] .lv-model-selling :is(button,input,select){min-height:44px}
+body[data-mmd-partner-page="partner-dashboard"] .lv-selling-option{display:grid;grid-template-columns:minmax(70px,1fr) repeat(2,minmax(0,1fr));gap:8px;align-items:center;margin-bottom:8px}
+body[data-mmd-partner-page="partner-dashboard"] .lv-selling-option>label:first-child{display:flex;align-items:center;gap:8px;min-height:44px}
+body[data-mmd-partner-page="partner-dashboard"] .lv-selling-option input[type="checkbox"]{width:18px;min-height:0;height:18px}
+body[data-mmd-partner-page="partner-dashboard"] .lv-selling-option>label:last-child{grid-column:2 / -1}
+body[data-mmd-partner-page="partner-dashboard"] .lv-selling-option:has([name="selling_other_name"])>label:last-child{grid-column:3}
+@media(max-width:540px){
+ body[data-mmd-partner-page="partner-dashboard"] .lv-selling-option:has([name="selling_other_name"]){grid-template-columns:repeat(2,minmax(0,1fr))}
+ body[data-mmd-partner-page="partner-dashboard"] .lv-selling-option:has([name="selling_other_name"])>label:first-child{grid-column:1 / -1}
+ body[data-mmd-partner-page="partner-dashboard"] .lv-selling-option:has([name="selling_other_name"])>label:last-child{grid-column:2}
+}
 body[data-mmd-partner-page="partner-dashboard"] .lv-editor-tabs{display:flex;flex-wrap:wrap;gap:6px;padding:14px 20px 0}
 body[data-mmd-partner-page="partner-dashboard"] [data-partner-control-room] .lv-editor-tabs button{background:transparent;color:#493521;border-color:#ded1bf}
 body[data-mmd-partner-page="partner-dashboard"] [data-partner-control-room] .lv-editor-tabs button[aria-pressed=true]{background:#493521;color:#fffdf8;border-color:#493521}
