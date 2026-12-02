@@ -12,6 +12,7 @@ import {
 import {
   MODEL_LINE_LINK_MATERIALIZE_MODE,
   listUnifiedModelLineCandidates,
+  readModelLinkDrivePreview,
   materializeDriveAndBindVerifiedModelLineClaim,
 } from "./unified-model-drive-link.js";
 import {
@@ -45,6 +46,12 @@ export default {
       const response = renderModelLineLinkPageWithAvatar();
       if (request.method.toUpperCase() !== "HEAD") return allowAdminConsoleFrame(request, response);
       return new Response(null, { status: response.status, headers: response.headers });
+    }
+
+    if (path === "/internal/admin/model-link/photos" && request.method === "GET") {
+      const auth = await requireOwner(request, env);
+      if (auth.response) return auth.response;
+      return readModelLinkDrivePreview(env, url);
     }
 
     if (path === "/internal/admin/model-link/dismiss" && request.method === "POST") {

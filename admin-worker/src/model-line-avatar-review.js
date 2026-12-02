@@ -177,6 +177,10 @@ function render(items){queue.setAttribute('aria-busy','false');if(!items.length)
 function laneBadges(m){const lanes=Array.isArray(m.lanes)?m.lanes:[];return lanes.map(l=>'<span class="mini '+esc(l)+'">'+esc(l.toUpperCase())+'</span>').join('')}
 function candidatePhotoPreview(candidate) {
   const photos = Array.isArray(candidate.preview_photos) ? candidate.preview_photos.slice(0, 5) : [];
+  if (!photos.length && candidate.drive_folder_id) {
+    return '<div class="drive-photo-preview"><button class="secondary" type="button" data-action="preview-drive-photos" data-folder-id="' +
+      esc(candidate.drive_folder_id) + '">ดูรูปจาก Drive</button><div data-preview-result aria-live="polite"></div></div>';
+  }
   if (!photos.length) return '<p class="meta">ยังไม่มีรูปโปรไฟล์ให้ดู</p>';
   const images = photos.map((url, index) =>
     '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' +
@@ -213,7 +217,23 @@ async function dismissClaim(button) {
     button.disabled = false;
   }
 }
-root.addEventListener('click',event=>{const btn=event.target.closest('[data-action]');if(!btn||!root.contains(btn))return;const action=btn.dataset.action;if(action==='reload-claims')load();if(action==='dismiss-claim')dismissClaim(btn);if(action==='set-lane')setLane(btn);if(action==='set-category')setCategory(btn);if(action==='set-folder')setFolder(btn);if(action==='search-model')searchModel(btn);if(action==='bind-model')bindModel(btn);if(action==='materialize-model')materializeModel(btn)});
+async function previewDrivePhotos(button) {
+  const result = button.parentElement.querySelector('[data-preview-result]');
+  button.disabled = true;
+  result.textContent = 'กำลังโหลดรูปจาก Drive…';
+  try {
+    const response = await api('/internal/admin/model-link/photos?' + new URLSearchParams({folder:button.dataset.folderId}));
+    result.innerHTML = candidatePhotoPreview({preview_photos:response.photos});
+    result.querySelectorAll('img').forEach(img => img.addEventListener('error', () => {
+      img.closest('a').textContent = 'เปิดรูปนี้ไม่ได้';
+    }, {once:true}));
+  } catch {
+    result.textContent = 'เปิดรูปจาก Drive ไม่ได้ กรุณาลองใหม่';
+  } finally {
+    button.disabled = false;
+  }
+}
+root.addEventListener('click',event=>{const btn=event.target.closest('[data-action]');if(!btn||!root.contains(btn))return;const action=btn.dataset.action;if(action==='reload-claims')load();if(action==='dismiss-claim')dismissClaim(btn);if(action==='preview-drive-photos')previewDrivePhotos(btn);if(action==='set-lane')setLane(btn);if(action==='set-category')setCategory(btn);if(action==='set-folder')setFolder(btn);if(action==='search-model')searchModel(btn);if(action==='bind-model')bindModel(btn);if(action==='materialize-model')materializeModel(btn)});
 root.addEventListener('keydown',event=>{if(event.key==='Enter'&&event.target.matches('.search input')){event.preventDefault();const btn=event.target.closest('.card')?.querySelector('[data-action="search-model"]');if(btn)searchModel(btn)}});
 load();
 })();
