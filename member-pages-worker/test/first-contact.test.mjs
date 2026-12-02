@@ -116,7 +116,11 @@ test("public writes ignore client-asserted identity and gender, and reject the w
   assert.equal((await f.issue("female", ORIGIN + "/__internal/first-contact/telegram-preview")).status, 404);
   const { handoff } = await (await f.issue("prefer_not_to_say")).json();
   const tampered = (handoff.startsWith("0") ? "1" : "0") + handoff.slice(1);
-  assert.equal((await f.submit({ ...CONTACT, handoff: tampered })).status, 409);
+  assert.equal((await f.submit({ ...CONTACT, handoff: tampered })).status, 200);
+  const expired = JSON.parse([...f.saved.values()][0].fields.payload_json);
+  assert.equal(expired.entry_source, "telegram_preview");
+  assert.equal(expired.handoff_status, "expired");
+  assert.equal(expired.gender, undefined);
   assert.equal((await f.submit({ ...CONTACT, handoff, gender: "female", line_user_id: "forged" })).status, 200);
   const fields = [...f.saved.values()][0].fields;
   assert.equal(fields.line_user_id, UID);
@@ -124,4 +128,6 @@ test("public writes ignore client-asserted identity and gender, and reject the w
   assert.equal((await f.submit({ ...PREFERENCES, world: "public" })).status, 400);
   const done = await f.submit({ ...PREFERENCES, world: "public", budget: "7000" });
   assert.equal((await done.json()).show_public_links, false);
+  assert.equal((await f.submit({ ...PREFERENCES, world: "public", budget: "3500" })).status, 200);
+  assert.equal((await f.submit({ ...PREFERENCES, world: "private", budget: "3500" })).status, 400);
 });
