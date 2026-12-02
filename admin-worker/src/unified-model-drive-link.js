@@ -199,6 +199,13 @@ async function searchCanonicalModels(env, q, lane) {
   return { ok: true, items };
 }
 
+function candidatePreviewPhotos(fields) {
+  const attachments = Array.isArray(fields.profile_photo) ? fields.profile_photo : [];
+  const urls = attachments.map(photo => safeHttpsUrl(photo?.thumbnails?.large?.url || photo?.url));
+  urls.push(safeHttpsUrl(fields["Public Image URL"]));
+  return [...new Set(urls.filter(Boolean))].slice(0, 5);
+}
+
 function safeCanonicalModel(record) {
   const fields = record?.fields || {};
   const lanes = inferModelLanes(fields);
@@ -206,6 +213,7 @@ function safeCanonicalModel(record) {
   return {
     source: "airtable",
     materialized: true,
+    preview_photos: candidatePreviewPhotos(fields),
     model_record_id: clean(record?.id, 40),
     working_name: firstText(fields, ["working_name", "display_name", "Display Name", "nickname", "Nickname", "name", "Name"]),
     model_lookup_key: firstText(fields, ["model_lookup_key", "model_code", "Model Code", "unique_key"]),
