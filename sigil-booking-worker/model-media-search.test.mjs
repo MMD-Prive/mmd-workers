@@ -1064,3 +1064,52 @@ test("privacy settings reject cross-origin writes and unauthenticated Model acce
   assert.equal(denied.status, 403);
   assert.equal((await handleModelDiscoverySettings(new Request(endpoint), {})).status, 401);
 });
+
+test("women Travel catalog starts empty and reads only approved, consented WMD covers", async (t) => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  const key = `models/${modelId}/travel.webp`;
+  const row = { fields: {
+    media_id: mediaId, Model: [modelId], media_type: "profile_photo", asset_role: "profile_main",
+    r2_bucket: "mmd-wmd-travel-models", private_original_key: key, public_safe: true,
+    review_status: "approved", media_visibility: "public", file_type: "image/webp", file_size_bytes: 3,
+  } };
+  let available = false;
+  let revoked = false;
+  let storageReads = 0;
+  const object = { size: 3, httpMetadata: { contentType: "image/webp" },
+    customMetadata: { media_id: mediaId, model_record_id: modelId, sha256: "a".repeat(64) }, body: "abc" };
+  globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    if (url.pathname.endsWith("/tblrpQXhHnbTU9RhW")) return Response.json({ records: available ? [row] : [] });
+    if (url.pathname.endsWith("/tblwUa8ySWln8OfaJ")) return Response.json({ records: [{ fields: {
+      fldBPLNmVfbfjsNeN: [modelId],
+      fldbI0gUNjwtIUXd2: "mmd-public-promo-consent-v1-20260922",
+      fldHk2h9Rf6g5UlZw: "approved", fldEkwim5KmCjA4rg: "female",
+      fldInXMklAz53CiCq: "accepted",
+      fldJ9ldETtMF2Qbqf: JSON.stringify({ public_asset_keys: [key] }),
+      fldz20JiFUK9ubk1c: ["everyday_companion"], fldQgqdiVPTMRfawj: ["everyday_companion"],
+      fldjo1NpDcB0JXk91: "curated", fldcnCF3KrdAd4cfa: true, fldFm1ouEn5TlyLUo: true,
+      fldUMJEUVK3GNmomA: true, fldsD2K6T1UGyggvp: "granted",
+      fld8M8tXWQsDpsouB: "2026-10-01T00:00:00Z", fldB5TqIGAOvF01uj: "/apply/public-model",
+      fld1A7uvWaJIhwjOg: revoked ? "2026-10-02T00:00:00Z" : "",
+    } }] });
+    if (url.pathname.endsWith("/" + modelId)) return Response.json({ id: modelId, fields: { working_name: "Travel Sample", can_work_public: true } });
+    throw new Error("unexpected Airtable lookup " + url.pathname);
+  };
+  const env = { AIRTABLE_API_KEY: "test", AIRTABLE_BASE_ID: "test",
+    MMD_WMD_TRAVEL_MODELS: { head: async () => { storageReads++; return object; }, get: async () => { storageReads++; return object; } },
+  };
+  const request = (suffix) => runtimeWorker.fetch(new Request("https://sigil.mmdbkk.com/sigil/api/models/" + suffix), env, {});
+  assert.deepEqual(await (await request("search/wmd-travel")).json(), { ok: true, items: [] });
+  assert.equal(storageReads, 0);
+  available = true;
+  assert.deepEqual(await (await request("search/wmd-travel")).json(), { ok: true, items: [{ display_name: "Travel Sample", media_id: mediaId }] });
+  assert.equal(await (await request("media/" + mediaId)).text(), "abc");
+  assert.equal((await fetchPublicModelMedia(env, [{ model_id: modelId, scope: "public" }])).get(modelId).primary, null);
+  revoked = true;
+  const beforeRevocationCheck = storageReads;
+  assert.deepEqual(await (await request("search/wmd-travel")).json(), { ok: true, items: [] });
+  assert.equal((await request("media/" + mediaId)).status, 404);
+  assert.equal(storageReads, beforeRevocationCheck);
+});

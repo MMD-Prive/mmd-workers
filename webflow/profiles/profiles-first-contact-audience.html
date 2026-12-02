@@ -1,18 +1,106 @@
 <script>
-  (() => {
-    if (location.pathname.replace(/\/$/, '') !== '/profiles'
-        || location.hash !== '#profiles-audience-female') return;
-    // Profiles can render its audience buttons after load; keep looking briefly.
-    const selectAudience = () => {
-      const button = document.querySelector('#mmdProfilesTravelDraft [data-customer-gender="female"]')
-        || document.querySelector('#mmdProfilesV8 [data-gender-value="female"]');
+(() => {
+  if (location.pathname.replace(/\/$/, "") !== "/profiles") return;
+
+  const femaleButtons = '#mmdProfilesTravelDraft [data-customer-gender="female"], #mmdProfilesV8 [data-gender-value="female"]';
+  const marker = "#profiles-audience-female";
+  const api = "https://sigil.mmdbkk.com/sigil/api/models";
+  let closeTravel = null;
+
+  function element(tag, content) {
+    const node = document.createElement(tag);
+    if (content) node.textContent = content;
+    return node;
+  }
+
+  function openTravel(button) {
+    if (closeTravel) return;
+    const directory = button.closest("section");
+    if (!directory) return;
+    const panel = element("section");
+    panel.id = "wmd-travel-profiles";
+    panel.setAttribute("aria-labelledby", "wmd-travel-heading");
+    panel.style.cssText = "max-width:1120px;margin:0 auto;padding:40px 20px";
+    const heading = element("h2", "Travel · เพื่อนกิน เพื่อนเที่ยว");
+    heading.id = "wmd-travel-heading";
+    heading.tabIndex = -1;
+    const back = element("button", "เปลี่ยนกลุ่มลูกค้า");
+    back.type = "button";
+    const status = element("p", "กำลังโหลดโปรไฟล์");
+    status.setAttribute("role", "status");
+    const grid = element("div");
+    grid.style.cssText = "display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:20px";
+    const booking = element("a", "ส่งคำขอเช็กคิว");
+    booking.href = "/booking";
+    panel.append(heading, back, status, grid, booking);
+    directory.after(panel);
+    const wasHidden = directory.hidden;
+    directory.hidden = true;
+    const pending = new AbortController();
+    closeTravel = () => {
+      pending.abort();
+      panel.remove();
+      directory.hidden = wasHidden;
+      closeTravel = null;
+    };
+    back.addEventListener("click", () => {
+      if (location.hash === marker) history.replaceState(history.state, "", location.pathname + location.search);
+      closeTravel();
+      button.focus();
+    });
+    heading.focus();
+    fetch(api + "/search/wmd-travel", { credentials: "include", signal: pending.signal })
+      .then((response) => {
+        if (!response.ok) throw new Error("catalog unavailable");
+        return response.json();
+      })
+      .then(({ items }) => {
+        if (!Array.isArray(items)) throw new Error("invalid catalog");
+        for (const item of items) {
+          if (typeof item?.display_name !== "string" || !/^media_[a-f0-9-]+$/i.test(item?.media_id || "")) continue;
+          const card = element("article");
+          const photo = element("img");
+          photo.src = api + "/media/" + encodeURIComponent(item.media_id);
+          photo.alt = item.display_name;
+          photo.loading = "lazy";
+          photo.style.cssText = "width:100%;aspect-ratio:4/5;object-fit:cover";
+          card.append(photo, element("h3", item.display_name));
+          grid.append(card);
+        }
+        status.textContent = grid.childElementCount ? "" : "ยังไม่มีโปรไฟล์ Travel ให้ดูในตอนนี้";
+      })
+      .catch(() => {
+        if (!pending.signal.aborted) status.textContent = "โหลดโปรไฟล์ Travel ไม่สำเร็จ กรุณาลองอีกครั้ง";
+      });
+  }
+
+  document.addEventListener("click", (event) => {
+    const button = event.target.closest?.(femaleButtons);
+    if (!button || !button.closest("section")) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    openTravel(button);
+  }, true);
+
+  function openFromLink() {
+    if (location.hash !== marker) return;
+    const select = () => {
+      const buttons = [...document.querySelectorAll(femaleButtons)];
+      const button = buttons.find((item) => item.getClientRects().length && item.closest("section"));
       if (!button) return false;
-      if (button.getAttribute('aria-pressed') !== 'true') button.click();
+      openTravel(button);
       return true;
     };
-    if (selectAudience()) return;
-    const observer = new MutationObserver(() => { if (selectAudience()) observer.disconnect(); });
-    observer.observe(document.documentElement, { childList: true, subtree: true });
+    if (select()) return;
+    const observer = new MutationObserver(() => { if (select()) observer.disconnect(); });
+    observer.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "style", "class"] });
     setTimeout(() => observer.disconnect(), 10000);
-  })();
+  }
+
+  window.addEventListener("hashchange", () => {
+    if (location.hash === marker) openFromLink();
+    else closeTravel?.();
+  });
+  openFromLink();
+})();
 </script>
