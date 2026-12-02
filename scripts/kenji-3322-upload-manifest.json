@@ -3,18 +3,18 @@
   "worker": "member-dashboard-chat-worker",
   "source_merge_sha": "3efee640a936244b689e013f10b5c101ff251eae",
   "source_pr_head_sha": "3416e7eb6632b1bc39abbe018ab2960135138019",
-  "baseline_deployment": "c265b3d1-0212-4368-ab2e-34fe1d18b6ef",
-  "baseline_version": "2ff4e6e4-b2d6-4544-b783-d9b49f8c4d49",
+  "baseline_deployment": "cae34e50-c25a-4a52-adb8-1dbeba19ab99",
+  "baseline_version": "f3d59942-0444-41c4-9b23-7325dfa6a340",
   "baseline_percent": 100,
-  "baseline_sha256": "894fb43a3b1ee54b631f93ef16aea76ce12f53c2a8f1104ff55c2f97ec03b46b",
-  "candidate_sha256": "ba1fffdb4a36816ceb1b22101dc8a5449cd9aec8a50e9c52a145d10b8e1e3b78",
+  "baseline_sha256": "5945bd63c28495894d1b62e06947d2d84b617da4e1afae31af031f1e726c673f",
+  "candidate_sha256": "da6ca78ba91b6cf327afc4728b23d5cc79822651c86ffda4666f007649dfd53d",
   "module": "guide-notification-entry.js",
   "baseline_module_sha256": {
     "care-back-poster.mjs": "26bcd1f94e69da6b34b44ecdf7fc226b3de0d47defa02b149b54989a8421fad4",
     "cast-portraits.mjs": "a436c11f0fe69f1c29346599513341a439ef6014e5d6be8ce57379606cd1488b",
     "curated-releases.mjs": "10ffd21793eb3841cef552508d1bd17f398c33b1d78059c137188e774c880cd1",
     "entry-brand.mjs": "d4038a051b73ef55b2b9d150f2a869c5621a9fc53f936c35657d386546a4d438",
-    "guide-notification-entry.js": "894fb43a3b1ee54b631f93ef16aea76ce12f53c2a8f1104ff55c2f97ec03b46b",
+    "guide-notification-entry.js": "5945bd63c28495894d1b62e06947d2d84b617da4e1afae31af031f1e726c673f",
     "home-art.mjs": "6a9c3a19f0b02ab68a8b2fff88991ce7dcc66ef13b627b2115cc9c673aaf652d",
     "kenji-discovery.mjs": "206bbf7007ebb1a3c18ce7b8c5587856ccfdea84b243ce5e634d83913ee3eb3c",
     "kenji-home-link.mjs": "b14a77dd17fa4630a7160650237a112584621cd9bb277b380714e83d468a9574",
@@ -25,7 +25,7 @@
     "liff-home-return-shell.mjs": "2a0c40203c3e350f12dff8b2804f8e28444b8bf0b73e3b0084e8d6a2ac6154b5",
     "locale-art.mjs": "6326f767568c9efb470522ba0240c0c078a41f91c6de51f7bf4c2868cc80ce74",
     "locale-fonts.mjs": "7faceb555f1763138450af416b965aa91582012e8d54d2a7fae745056200c780",
-    "member-home.mjs": "c1babf804a0d0af50f5c59640e1314ab0d0ed43ca64b825a7a350e6f09fab3f7",
+    "member-home.mjs": "80163fb3b52acbb3111b15b1bcd289316aa085f6b8317229326def11d0169b97",
     "member-locale.mjs": "ab8eb6b2dfcb127cef353f1aa57cd3195f4491c14e0d98c5d409d94e2ba67a8b",
     "my-mmd-home-return.mjs": "05bda032c60ad61b4979fa935cb60eecd8e1c8caad74abd08030e5ecfc4aeb32",
     "payment-center-locale.mjs": "96710e8766915d815f7ca993427ece6830defedfd39c2b5c9da54e7d84f7d507",
@@ -68,7 +68,7 @@
       "id": "public-conversation-helper",
       "before": "async function runApprovedCategoryTurn(env, event, initialRuntime, io) {",
       "after": "// Deliberately positive, whole-message allowlist. Do not send arbitrary\n// customer text, identifiers, prior turns, or member data to the provider.\nconst publicConversation = new Map([\n  ['ชวนคุยเรื่องทั่วไปหน่อย', 'ชวนคุยเรื่องทั่วไปแบบสุภาพหนึ่งคำถาม'],\n  ['ชวนคุยเรื่องงานอดิเรกหน่อย', 'ชวนคุยเรื่องงานอดิเรกแบบสุภาพหนึ่งคำถาม'],\n  ['ชวนคุยเรื่องวันหยุดหน่อย', 'ชวนคุยเรื่องวันหยุดแบบสุภาพหนึ่งคำถาม'],\n]);\nconst modelOn = env => /^(true|1|yes|on)$/i.test(String(env.LINE_KENJI_MODEL_ENABLED));\nconst publicControlsClear = runtime => runtime?.ok === true &&\n  ['all_kenji_mutations','line_oa_auto_reply','model_keyword_auto_reply'].every(k=>runtime.controls?.[k] === false);\n\nasync function publicModelDecision(env, initialRuntime, io, rawCommand, silent) {\n  const input = publicConversation.get(rawCommand);\n  if (env.KENJI_LINE_REPLY_CATEGORY_MODE !== 'approved_qa_promo' || !modelOn(env) || !input ||\n      !publicControlsClear(initialRuntime) || typeof io.claimPublicModel !== 'function') return silent;\n  const policy = decideKenjiCapability({text:input,intent:'note_only'});\n  if (policy.capability !== KENJI_CAPABILITIES.SAFE_CONVERSATION || policy.requires_truth) return silent;\n  const continuity = await io.continuity();\n  const [runtime,owner] = await Promise.all([io.runtime(),io.owner(continuity)]);\n  if (!publicControlsClear(runtime) || continuity?.available !== true ||\n      continuity.matrix?.handoff_required === true || owner?.ok !== true || owner.active !== false) return silent;\n  if ((await io.claimPublicModel())?.eligible !== true) return silent;\n  const model = await generateKenjiModelReply({text:input,capability:policy.capability,env,\n    ...(io.modelFetch ? {fetchImpl:io.modelFetch} : {})});\n  const checked = guardKenjiModelOutput(model.text);\n  // This is conversation only: no links, handles, claims of rights or CTAs.\n  if (!model.success || !checked.ok || !/^[\\p{L}\\p{M} ]{1,180}\\?$/u.test(checked.text) ||\n      /สิทธิ์|สมาชิก|จอง|ราคา|โปรโม|ส่วนตัว|private|https?|www/i.test(checked.text))\n    return {...silent,model_attempted:model.attempted === true,guard_reason:model.guard_reason || 'category_public_output_rejected'};\n  return {text:checked.text,intent:'safe_conversation',reply_source:'category_public_model',model_attempted:true,model_success:true};\n}\n\nasync function runApprovedCategoryTurn(env, event, initialRuntime, io) {",
-      "offset": 7477732,
+      "offset": 7477913,
       "before_sha256": "8e01f5d58c6b55dd2463f2f14dc04b44e51d79d8fc3985d404ffd75f6b325724",
       "after_sha256": "d94d4bd05f3da3ac30a386b7239afd8bae34c0b11b77a333a1bcb6846bbce66b"
     },
@@ -76,7 +76,7 @@
       "id": "existing-rules-first",
       "before": "        decision = phase2 || ([\"promotion\", \"member_promotion\"].includes(topic) ? entryPromotionReply(promotion, topic === \"member_promotion\") || ([true, \"true\"].includes(env.KENJI_LINE_APPROVED_PROMO_ENABLED) ? { ...silent, handoff_required: true, handoff_reason: \"promotion_unverified:per_review\" } : silent) : (isProtectedAlbumQuestion(event) && publicAlbumDiscoveryReply()) || entryTopicReply(topic) || approvedCategoryReply(event, env, { careBackOctoberReply, now }) || controls.model_keyword_auto_reply !== true && await resolveProfileLinkReply(env, event, { now, readAnchor: io.readProfileAnchor }) || silent);",
       "after": "        decision = phase2 || ([\"promotion\", \"member_promotion\"].includes(topic) ? entryPromotionReply(promotion, topic === \"member_promotion\") || ([true, \"true\"].includes(env.KENJI_LINE_APPROVED_PROMO_ENABLED) ? { ...silent, handoff_required: true, handoff_reason: \"promotion_unverified:per_review\" } : silent) : (isProtectedAlbumQuestion(event) && publicAlbumDiscoveryReply()) || entryTopicReply(topic) || approvedCategoryReply(event, env, { careBackOctoberReply, now }) || controls.model_keyword_auto_reply !== true && await resolveProfileLinkReply(env, event, { now, readAnchor: io.readProfileAnchor }) || silent);\n        if (decision === silent && !topic && !event.postback)\n          decision = await publicModelDecision(env,initialRuntime,io,rawCommand,silent);",
-      "offset": 7484270,
+      "offset": 7484451,
       "before_sha256": "c47d32611c4e5a1a767220b68d555d41852d1a1782a5c6ada341bef34071e2cb",
       "after_sha256": "565f16b83fb4c8763e62c1ef462764fc84bcde603541c69a8de6149aea8859dc"
     },
@@ -84,7 +84,7 @@
       "id": "fresh-model-send-guard",
       "before": "        if (runtime?.ok === true && runtime.controls?.all_kenji_mutations !== true && runtime.controls?.line_oa_auto_reply !== true && (decision.reply_source !== \"category_profile_link\" || runtime.controls?.model_keyword_auto_reply !== true) && continuity?.available === true && owner?.ok === true && owner.active !== true) {",
       "after": "        if (runtime?.ok === true && runtime.controls?.all_kenji_mutations !== true && runtime.controls?.line_oa_auto_reply !== true && (decision.reply_source !== \"category_profile_link\" || runtime.controls?.model_keyword_auto_reply !== true) && (decision.reply_source !== 'category_public_model' || (publicControlsClear(runtime) && owner?.active === false && continuity?.matrix?.handoff_required !== true)) && continuity?.available === true && owner?.ok === true && owner.active !== true) {",
-      "offset": 7485352,
+      "offset": 7485533,
       "before_sha256": "ddbd299ae62278cb49862ae9346534d00128d0af6c84cb66e6e0b4c9f22bd2dd",
       "after_sha256": "8a014db459ef13c7ee4a3ac0b1e044df5e417dc917e3c5652d64b0f5a08388bf"
     },
@@ -100,15 +100,15 @@
       "id": "seed-intake-backed-claim",
       "before": "        owner: /* @__PURE__ */ __name((continuity2) => getLineOwnerTakeoverState(env, event.source.userId, continuity2), \"owner\"),",
       "after": "        owner: /* @__PURE__ */ __name((continuity2) => getLineOwnerTakeoverState(env, event.source.userId, continuity2), \"owner\"),\n        claimPublicModel: async () => {\n          const currentIntake = await intakeReceipts.get(kenjiIntakeEventKey(event));\n          if (!currentIntake?.id || currentIntake.deduped !== false || intakeReceipt?.replied === true)\n            return {eligible:false};\n          return claimKenjiModelEvent(env,event,{currentIntake});\n        },",
-      "offset": 7681728,
+      "offset": 7681909,
       "before_sha256": "b01651e7e3ec5ab40d322c7a94ca171bb3737727cd623fc946484d90d4d19a09",
       "after_sha256": "8c32c16ebe87df00371077b81b5d640f270919f32704ffbe143aa658487b4d92"
     }
   ],
   "line_parity": {
     "scope": "LINE approved_qa_promo existing deterministic rules and owner-control read paths",
-    "baseline_entry_sha256": "894fb43a3b1ee54b631f93ef16aea76ce12f53c2a8f1104ff55c2f97ec03b46b",
-    "candidate_entry_sha256": "ba1fffdb4a36816ceb1b22101dc8a5449cd9aec8a50e9c52a145d10b8e1e3b78",
+    "baseline_entry_sha256": "5945bd63c28495894d1b62e06947d2d84b617da4e1afae31af031f1e726c673f",
+    "candidate_entry_sha256": "da6ca78ba91b6cf327afc4728b23d5cc79822651c86ffda4666f007649dfd53d",
     "unchanged_companion_count": 19,
     "byte_identical_functions": [
       "restrictedReplyCategories",
@@ -132,7 +132,7 @@
   },
   "candidate_source_map": {
     "mode": "unchanged-lines-to-pinned-baseline-generated-entry",
-    "sha256": "9e981a2913f0db17a977f5257e9315c1b87b25fd982502ed59fc68ba22306dff"
+    "sha256": "c357237195d1b90efbffcf6cfe509d07640b44ebecb1ae0b338215b541b341c5"
   },
   "kill_switch_readback": {
     "mode": "authenticated-get-canonical-runtime-row",
