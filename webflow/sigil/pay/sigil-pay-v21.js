@@ -270,8 +270,10 @@
       text(".sp21__brand-copy small","ชำระเงิน");
       text(".sp21__verify-banner small","MMD PRIVÉ");
       text(".sp21__eyebrow","สรุปรายการชำระเงิน");
-      $(".sp21__private").hidden=true;
-      $(".sp21__verify-banner").hidden=true;
+      for(const selector of [".sp21__private",".sp21__verify-banner",".atelier-sigil-logo",".atelier-hero"]){
+        const decoration=$(selector);
+        if(decoration)decoration.hidden=true;
+      }
       text("footer strong","MMD Privé");
     }
     var meta=statusMeta(data);
