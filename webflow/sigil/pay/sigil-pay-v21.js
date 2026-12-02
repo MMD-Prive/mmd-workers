@@ -315,6 +315,27 @@
     }
 
     var fullRow=$("[data-sp21-full-row]");
+    if(fullRow){
+      root.querySelectorAll("[data-sp21-service-line]").forEach(line=>line.remove());
+      var billing=data.billing;
+      if(billing?.schema==="customer_billing_breakdown_v1"&&Array.isArray(billing.service_items)){
+        for(const item of billing.service_items){
+          const amount=num(item?.amount_thb);
+          const label=clean(item?.label);
+          if(!label||amount==null||amount<0)continue;
+          const line=document.createElement("div");
+          line.className="sp21__price";
+          line.setAttribute("data-sp21-service-line","");
+          const name=document.createElement("span");
+          name.textContent=label;
+          const value=document.createElement("strong");
+          value.textContent=money(amount);
+          line.append(name,value);
+          fullRow.before(line);
+        }
+      }
+    }
+
     var discountRow=$("[data-sp21-discount-row]");
     var hasDiscount=full!=null&&net!=null&&full>net;
     if(fullRow){
