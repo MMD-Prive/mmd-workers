@@ -286,7 +286,7 @@ function modelJobType(jobType, note, servicePricing) {
   return parts.join(":");
 }
 function serviceOptions(note, servicePricing) {
-  const allowed = new Set(["mk", "burn", "kiss", "live", "group"]);
+  const allowed = new Set(["mk", "burn", "kiss", "live", "group", "gg", "pk", "other"]);
   const fromSnapshot = Array.isArray(servicePricing?.addons) ? servicePricing.addons.map((item) => String(item?.option || "").toLowerCase()) : [];
   const optionLine = String(note || "").match(/(?:^|[|\n])\s*options\s+([a-z, _-]+)/i)?.[1] || "";
   return [...new Set([...fromSnapshot, ...optionLine.split(/[,_\s]+/).map((item) => item.toLowerCase())])].filter((item) => allowed.has(item));
@@ -302,6 +302,7 @@ function modelPayoutBreakdown(servicePricing, modelPayout, jobType) {
   });
   const additions = servicePricing.addons.map((item) => ({
     option: String(item?.option || "").toLowerCase(),
+    label: item?.option === "other" ? text(item.label, 40) : String(item?.option || "").toUpperCase(),
     ...modelPayoutLine(item?.model_payout_thb, item?.model_standard_rate_thb, item?.model_job_adjustment_thb),
     ...(item?.model_adjustment_type ? {adjustment_type: item.model_adjustment_type,
       adjustment_value: numberOrNull(item.model_adjustment_value),
@@ -310,14 +311,14 @@ function modelPayoutBreakdown(servicePricing, modelPayout, jobType) {
   const total = numberOrNull(servicePricing.model_total_payout_thb);
   const promotionShare = numberOrNull(servicePricing.discount?.model_share_thb) || 0;
   const modelTravel = numberOrNull(servicePricing.model_travel_fee_thb) || 0;
-  const allowed = new Set(["mk", "burn", "kiss", "live", "group"]);
-  if (baseLine === null || base <= 0 || additions.some((item) => !allowed.has(item.option) || !Number.isFinite(item.amount_thb) || item.amount_thb < 0)
+  const allowed = new Set(["mk", "burn", "kiss", "live", "group", "gg", "pk", "other"]);
+  if (baseLine === null || base <= 0 || additions.some((item) => !allowed.has(item.option) || !item.label || !Number.isFinite(item.amount_thb) || item.amount_thb < 0)
     || !Number.isFinite(total) || Math.abs(base + additions.reduce((sum, item) => sum + item.amount_thb, 0) - promotionShare + modelTravel - total) > 0.01
     || Math.abs(total - modelPayout) > 0.01) return null;
   const parts = text(jobType, 240).split(/[:+,|]/).map((part) => part.trim()).filter(Boolean);
-  const baseLabel = parts.find((part) => ["pn", "vip"].includes(part.toLowerCase())) || parts.at(-1) || "งานหลัก";
+  const baseLabel = parts.find((part) => ["pn", "vip"].includes(part.toLowerCase())) || parts.filter((part) => !allowed.has(part.toLowerCase())).at(-1) || "งานหลัก";
   const lines = [{ label: text(baseLabel, 40).toUpperCase(), ...baseLine },
-    ...additions.filter((item) => item.amount_thb > 0).map(({ option, ...line }) => ({ label: option.toUpperCase(), ...line }))];
+    ...additions.filter((item) => item.amount_thb > 0).map(({ option, ...line }) => line)];
   let remainingShare = promotionShare;
   for (const line of lines) {
     const share = Math.min(line.amount_thb, remainingShare);

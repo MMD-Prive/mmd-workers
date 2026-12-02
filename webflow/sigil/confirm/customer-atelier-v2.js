@@ -343,6 +343,8 @@
         gay: "Gay",
         pn: "PN",
         mk: "MK",
+        gg: "GG",
+        pk: "PK",
         burn: "Burn",
         kiss: "Kiss",
         live: "Live",

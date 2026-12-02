@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { handleCreateJobWorkerPage } from '../src/create-job-worker-page.js';
+import { validateJobServicePricing } from '../src/job-service-pricing.js';
 import { run } from './fixtures/create-job-form-runtime.mjs';
 const CLIENT = 'recCLIENT00000001', MODEL = 'recMODEL000000001';
 const settle = async () => { for (let i=0;i<8;i++) await new Promise(resolve=>setImmediate(resolve)); };
@@ -28,16 +29,20 @@ async function page({ create, preflight, privateBackend=false }={}) {
   const w=dom.window,d=w.document,$=id=>d.getElementById(id);
   const fill=(id,v)=>{$(id).value=v;$(id).dispatchEvent(new w.Event('input',{bubbles:true}));$(id).dispatchEvent(new w.Event('change',{bubbles:true}));};
   const click=async id=>{if(!$(id).disabled)await $(id).onclick.call($(id),new w.MouseEvent('click'));await settle();};
-  async function completeNewForm({visibility='public'}={}){
+  async function completeNewForm({visibility='public', addons=[]}={}){
     assert.equal($('date').value,'');assert.equal($('amount').value,'');
     fill('cq','Synthetic');await click('cs');d.querySelector('#clients .result').click();await click('next1');
     const radio=d.querySelector('input[name="visibility"][value="'+visibility+'"]');radio.click();
     if(visibility==='public'){fill('publicFormat','event');fill('publicFolder','travel');}
     else{fill('ptype','pn');fill('folder','standard');fill('orientation','gay');}
+    for (const key of addons) d.querySelector('[data-addon][value="'+key+'"]').click();
+    if (addons.includes('other')) fill('otherName','บริการทดสอบ');
     await click('next2');fill('mq','Synthetic');await click('ms');d.querySelector('#models .result').click();await click('next3');
     fill('date','2026-11-20');fill('time','19:00');fill('duration','120');fill('location','Synthetic fixture location');
     if(visibility==='public'){fill('duties','Synthetic event hosting');fill('customerCount','2');}
-    await click('next4');fill('amount','10000');fill('payout','7000');await click('next5');fill('brief','Synthetic model brief');fill('note','Synthetic internal note');await click('next6');
+    await click('next4');fill('amount','10000');fill('payout','7000');
+    for (const key of addons) { fill('client_'+key,'500'); fill('model_'+key,'200'); }
+    await click('next5');fill('brief','Synthetic model brief');fill('note','Synthetic internal note');await click('next6');
     assert.deepEqual(errors,[]);
     assert.equal(d.querySelector('.step:not(.hide)').dataset.step,'7');
   }
@@ -112,4 +117,35 @@ test('HTTP-200 failure and malformed successful response are never presented as 
   for(const response of [Response.json({ok:false,error:'invalid_input'}),new Response('not JSON',{status:200})]){
     const h=await page({create:()=>response});t.after(()=>h.dom.window.close());await h.completeNewForm();await h.click('create');assert.doesNotMatch(h.$('notice').textContent,/สร้างงานสำเร็จ/);assert.equal(h.d.querySelector('.payment-url'),null);
   }
+});
+
+
+for (const visibility of ['public','private']) {
+  test(visibility + ' supports GG and PK as agreed add-ons', async t => {
+    let payload;
+    const h = await page({create: async body => {
+      payload = body;
+      return Response.json({ok:true, session_id:'fixture'});
+    }});
+    t.after(() => h.dom.window.close());
+    await h.completeNewForm({visibility, addons:['gg','pk']});
+    await h.click('create');
+    assert.deepEqual(payload.work.service_options, ['gg','pk']);
+    const quote = validateJobServicePricing(payload);
+    assert.equal(quote.client_total_amount_thb, 11000);
+    assert.equal(quote.model_total_payout_thb, 7400);
+  });
+}
+
+test('private Other retains the agreed name and rates and is rejected on public jobs', async t => {
+  let payload;
+  const h = await page({create: body => { payload = body; return Response.json({ok:true, session_id:'fixture'}); }});
+  t.after(() => h.dom.window.close());
+  await h.completeNewForm({visibility:'private', addons:['other']});
+  assert.match(h.$('review').textContent, /บริการทดสอบ/);
+  await h.click('create');
+  const quote = validateJobServicePricing(payload);
+  assert.deepEqual(quote.addons[0], {option:'other', label:'บริการทดสอบ', client_amount_thb:500, model_payout_thb:200});
+  payload.work.job_visibility = payload.job_visibility = 'public';
+  assert.throws(() => validateJobServicePricing(payload));
 });

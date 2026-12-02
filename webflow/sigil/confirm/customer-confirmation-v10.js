@@ -42,6 +42,9 @@
   }
 
   const BASE_CSS = `
+.mmd-atelier .mjc16__pricing [data-c-service-items]:not([hidden]){display:block;padding:0}
+.mmd-atelier [data-c-service-items]>div{display:flex;justify-content:space-between;gap:12px;padding:8px 0}
+
 .mmd-atelier {
   --bg:#101214; --bg-deep:#0c0e10; --panel:rgba(26,29,31,.94); --panel-soft:rgba(255,248,238,.035);
   --heading:#fff8ee; --text:#eee2d4; --body:#eee2d4; --muted:#bdae9f; --champagne:#e3bd7c;
@@ -180,6 +183,7 @@
         <div class="mjc16__section-kicker">SUMMARY</div>
         <h2>สรุปยอด</h2>
         <div class="mjc16__rows mjc16__pricing">
+          <div data-c-service-items hidden></div>
           <div><span>ราคาก่อนลด</span><b data-c-full>—</b></div>
           <div><span>ส่วนลด</span><b data-c-discount>—</b></div>
           <p class="mjc16__bill-note" data-c-discount-note hidden></p>
@@ -237,7 +241,7 @@
     root.id = CUSTOMER_ROOT;
     root.setAttribute("data-mmd-confirm-role", "customer");
     root.classList.add("mmd-atelier");
-    if (root.getAttribute("data-mmd-layout") !== "atelier-v1") root.innerHTML = ROOT_MARKUP;
+    if (root.getAttribute("data-mmd-layout") !== "atelier-v1" || !root.querySelector("[data-c-service-items]")) root.innerHTML = ROOT_MARKUP;
     root.setAttribute("data-mmd-layout", "atelier-v1");
     return root;
   }
@@ -324,6 +328,8 @@
         gay: "Gay",
         pn: "PN",
         mk: "MK",
+        gg: "GG",
+        pk: "PK",
         burn: "Burn",
         kiss: "Kiss",
         live: "Live",
@@ -489,6 +495,22 @@
         E.map.href = d.google_map_url;
         E.map.hidden = false;
       } else E.map.hidden = true;
+      const serviceItems = q("[data-c-service-items]");
+      serviceItems.replaceChildren();
+      const billing = d.billing;
+      if (billing?.schema === "customer_billing_breakdown_v1" && Array.isArray(billing.service_items)) {
+        for (const item of billing.service_items) {
+          if (!item || typeof item.label !== "string" || !Number.isFinite(item.amount_thb)) continue;
+          const row = document.createElement("div");
+          const label = document.createElement("span");
+          const value = document.createElement("b");
+          label.textContent = item.label;
+          value.textContent = money(item.amount_thb);
+          row.append(label, value);
+          serviceItems.appendChild(row);
+        }
+      }
+      serviceItems.hidden = !serviceItems.childElementCount;
       E.full.textContent = money(p.full_price_thb);
       E.discount.textContent = discountText(p);
       const discountLabel = E.discount?.closest("div")?.querySelector("span");
