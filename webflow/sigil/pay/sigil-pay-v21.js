@@ -402,20 +402,42 @@
     return "data:image/svg+xml;charset=utf-8,"+encodeURIComponent(code.createSvgTag({cellSize:5,margin:20,scalable:true}));
   }
 
+  var qrPanel=$('[data-sp21-panel="promptpay"]');
+  var qr=$("[data-sp21-qr]");
+  var qrFallback=$("[data-sp21-qr-fallback]");
+  var qrRecipient=null;
+  if(qrPanel&&qr){
+    qrPanel.querySelectorAll(".sp21__panel-head,.sp21__qr-ref,.sp21__hint").forEach(function(node){node.remove();});
+    if(qrFallback)qrFallback.textContent="โหลด QR ไม่สำเร็จ กรุณาลองใหม่หรือเลือกโอนธนาคาร";
+    qrRecipient=document.createElement("strong");
+    qrRecipient.hidden=true;
+    qr.after(qrRecipient);
+  }
+
   function renderQr(){
+    if(!qr)return;
     var pp=(instructions&&instructions.promptpay)||{};
-    var on=pp.enabled===true&&!!safeHttps(pp.qr_url)&&selectedMethod==="promptpay";
-    var qr=$("[data-sp21-qr]");
-    var qrFallback=$("[data-sp21-qr-fallback]");
-    var qrUrl=on?safeHttps(pp.qr_url):"";
-    if(qr){
-      qr.hidden=!qrUrl;
-      if(qrUrl){try{qr.src=privatePaymentQr(qrUrl);}catch(e){qr.hidden=true;if(qrFallback)qrFallback.hidden=false;}}else qr.removeAttribute("src");
-      qr.onerror=function(){qr.hidden=true;if(qrFallback)qrFallback.hidden=false;};
+    var qrUrl=pp.enabled===true&&selectedMethod==="promptpay"?safeHttps(pp.qr_url):"";
+    qr.hidden=true;
+    if(qrRecipient)qrRecipient.hidden=true;
+    if(qrFallback)qrFallback.hidden=true;
+    qr.onload=null;
+    qr.onerror=null;
+    qr.removeAttribute("src");
+    if(!qrUrl)return;
+
+    function showQrError(){
+      qr.hidden=true;
+      if(qrRecipient)qrRecipient.hidden=true;
+      if(qrFallback)qrFallback.hidden=false;
     }
-    if(qrFallback)qrFallback.hidden=!!qrUrl||!on;
 
-
+    qr.onload=function(){
+      qr.hidden=false;
+      if(qrRecipient)qrRecipient.hidden=!qrRecipient.textContent;
+    };
+    qr.onerror=showQrError;
+    try{qr.src=privatePaymentQr(qrUrl);}catch(e){showQrError();}
   }
 
   function renderBank(){
@@ -465,6 +487,11 @@
     var pp=instructions.promptpay||{};
     var bank=instructions.bank_transfer||{};
     var card=instructions.paypal_card||{};
+    if(qrRecipient){
+      var jobProfile=data.instruction_profile==="mmd_job_v1"||data.instruction_profile==="mmd_payment_primary_v1";
+      var name=clean(bank.account_name_en);
+      qrRecipient.textContent=jobProfile&&/^tatcha\s+p(?:[.\s]|$)/i.test(name)?"Tatcha P.":"";
+    }
 
     var ppOn=pp.enabled===true&&!!safeHttps(pp.qr_url);
     var bankOn=bank.enabled===true&&clean(bank.account_number)!=="";
