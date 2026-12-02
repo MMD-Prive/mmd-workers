@@ -28,6 +28,13 @@
   const brand = root.querySelector(".mpc-brand");
   brand?.after(selector);
   root.querySelector(".atelier-caption")?.remove();
+  const card = root.querySelector(".mpc-card");
+  if (card && !card.querySelector("h1")) {
+    const heading = document.createElement("h1");
+    const lead = document.createElement("p");
+    lead.className = "mpc-lead";
+    card.prepend(heading, lead);
+  }
   let progress = root.querySelector(".mpc-progress");
   if (!progress) {progress = document.createElement("ol");progress.className = "mpc-progress";root.querySelector(".mpc-lead")?.after(progress);}
   const isPrivate = root.dataset.atelierWorld === "private";
@@ -40,6 +47,21 @@
     const hero = root.querySelector(".atelier-hero");
     if (hero) hero.hidden = true;
   }
+  const layoutStyle = document.createElement("style");
+  layoutStyle.textContent = `
+    #mmd-payment-confirmation .mpc-card {max-width: 580px; margin-inline: auto}
+    #mmd-payment-confirmation .mpc-price-breakdown {margin: 22px 0; display: grid; gap: 8px}
+    #mmd-payment-confirmation .mpc-price-breakdown[hidden] {display: none}
+    #mmd-payment-confirmation .mpc-price-breakdown .mpc-summary-item {padding: 12px 14px; min-height: 48px; border: 1px solid var(--at-line, rgba(150,130,110,.25)); border-radius: 12px}
+    #mmd-payment-confirmation .mpc-actions {display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 20px}
+    #mmd-payment-confirmation .mpc-actions a {display: flex; align-items: center; justify-content: center; min-height: 52px; padding: 12px 18px; border-radius: 12px; text-align: center; text-decoration: none}
+    #mmd-payment-confirmation .mpc-actions a:focus-visible {outline: 3px solid #c18c47; outline-offset: 3px}
+    @media (max-width: 600px) {
+      #mmd-payment-confirmation .mpc-price-breakdown .mpc-summary-item {gap: 12px}
+      #mmd-payment-confirmation .mpc-price-breakdown .mpc-summary-item strong {text-align: right; overflow-wrap: anywhere}
+    }
+  `;
+  document.head.append(layoutStyle);
   let details = null;
   let priceError = false;
   const prices = document.createElement("section");
@@ -66,6 +88,15 @@
       const amount = document.createElement("strong");amount.textContent = textValue ? value : money(Number(value));
       line.append(name,amount);prices.append(line);
     };
+    const billing = details.billing;
+    if (billing?.schema === "customer_billing_breakdown_v1" && Array.isArray(billing.service_items)) {
+      for (const item of billing.service_items) {
+        const label = typeof item?.label === "string" ? item.label.trim() : "";
+        if (label && Number.isFinite(item.amount_thb) && item.amount_thb >= 0) {
+          row(label, item.amount_thb);
+        }
+      }
+    }
     row(labels.full, pricing.full_price_thb);
     if (pricing.discount_thb > 0) {
       const kind = labels[pricing.discount_kind] || labels.discount;

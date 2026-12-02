@@ -22,7 +22,7 @@ const EXPECT = {
   "7ba09b7d9763e44a72a34e7c18ac73e6f6d538d3fba3f4922a77961dfebe68b2"
  ],
  "pc_js": [
-  "c57159861cadc4f5d812fae6ad91730c248eb0031e5e6c01d7ddb175611cd917"
+  "fa1b631a9423a90f35f07e3f4c07125ecdfe9cffab79d1b9780b6bdc52f8f0b6"
  ]
 };
 
