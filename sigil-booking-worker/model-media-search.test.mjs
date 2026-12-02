@@ -1086,7 +1086,7 @@ test("women Travel catalog starts empty and reads only approved, consented WMD c
       fldBPLNmVfbfjsNeN: [modelId],
       fldbI0gUNjwtIUXd2: "mmd-public-promo-consent-v1-20260922",
       fldHk2h9Rf6g5UlZw: "approved", fldEkwim5KmCjA4rg: "female",
-      fldQiEnIJj5LjGy52: "accepted",
+      fldInXMklAz53CiCq: "accepted",
       fldJ9ldETtMF2Qbqf: JSON.stringify({ public_asset_keys: [key] }),
       fldz20JiFUK9ubk1c: ["everyday_companion"], fldQgqdiVPTMRfawj: ["everyday_companion"],
       fldjo1NpDcB0JXk91: "curated", fldcnCF3KrdAd4cfa: true, fldFm1ouEn5TlyLUo: true,
