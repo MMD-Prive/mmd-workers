@@ -10,16 +10,14 @@ import { MEMBERSHIP_WELCOME_COPY, classifyMembershipWelcomeIntent } from "../../
 import { readMmsCustomerHistory } from "./mms-customer-history.js";
 import { fulfillmentStateFromOrder, publicMmdShopFulfillment, readMmdShopFulfillment } from "../../shared/mmd-shop-fulfillment.mjs";
 import { publicMmdShopReservation, readMmdShopReservation } from "../../shared/mmd-shop-stock-reservation.mjs";
-import { approvedLineChannelIds } from "./line-channel-audiences.js";
+import { verifyLineIdToken } from "./line-id-token-verification.js";
 import { createStartDiagnostics } from "./liff-start-diagnostics.js";
 import { withRequestReference } from "./liff-request-reference.js";
 
 const WORKER = "member-pages-worker";
 const VERSION = "20260828-care-back-benefits-wallet";
-const LINE_VERIFY_URL = "https://api.line.me/oauth2/v2.1/verify";
 const SESSION_TTL_SECONDS = 30 * 60;
 const HALL_TOKEN_TTL_SECONDS = 5 * 60;
-const VERIFY_TIMEOUT_MS = 5000;
 const MEMBER_RESOLVER_TIMEOUT_MS = 12000;
 const SESSION_COOKIE = "__Host-mmd_liff_session";
 const REMEMBERED_LOGIN_COOKIE = "__Host-mmd_liff_remember";
@@ -1426,41 +1424,6 @@ export async function handleHallToken(request, env = {}) {
     });
   } catch (error) {
     return gatewayStorageFailure(error);
-  }
-}
-
-async function verifyLineIdToken(idToken, env) {
-  const channelIds = approvedLineChannelIds(env);
-  if (!channelIds.length) return { ok: false, status: 503, code: "LINE_CHANNEL_NOT_CONFIGURED", message: "LINE verification is not configured." };
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), Number(env.LIFF_VERIFY_TIMEOUT_MS || VERIFY_TIMEOUT_MS));
-  try {
-    const verifyUrl = env.LINE_ID_TOKEN_VERIFY_URL || LINE_VERIFY_URL;
-    // Audience selection is server-owned. The browser supplies only the opaque
-    // ID token; it cannot name, add, or reorder verification audiences.
-    for (const channelId of channelIds) {
-      const verifyInit = {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ id_token: idToken, client_id: channelId }),
-        signal: controller.signal,
-      };
-      const response = env.LINE_ID_TOKEN_VERIFIER?.fetch
-        ? await env.LINE_ID_TOKEN_VERIFIER.fetch(new Request(verifyUrl, verifyInit))
-        : await fetch(verifyUrl, verifyInit);
-      const payload = await response.json().catch(() => null);
-      if (!response.ok || !payload || typeof payload !== "object") continue;
-      const sub = String(payload.sub || "").trim();
-      const aud = String(payload.aud || "").trim();
-      const exp = Number(payload.exp || 0);
-      if (sub && aud === channelId && Number.isFinite(exp) && exp * 1000 > Date.now()) return { ok: true, sub };
-    }
-    return { ok: false, status: 401, code: "LINE_ID_TOKEN_INVALID", message: "LINE identity verification failed." };
-  } catch (error) {
-    if (error?.name === "AbortError") return { ok: false, status: 504, code: "LINE_VERIFY_TIMEOUT", message: "LINE identity verification timed out." };
-    return { ok: false, status: 502, code: "LINE_VERIFY_FAILED", message: "LINE identity verification failed." };
-  } finally {
-    clearTimeout(timeout);
   }
 }
 

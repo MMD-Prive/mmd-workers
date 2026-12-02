@@ -83,6 +83,10 @@ AIRTABLE_TABLE_POINTS_LEDGER = "points_ledger"
 binding = "TELEGRAM_BIND_AUTHORITY"
 service = "admin-worker"
 
+[[services]]
+binding = "MEMBER_FIRST_CONTACT"
+service = "member-pages-worker"
+
 # Read-only customer status fan-in for HYPE Telegram Operating Concierge.
 # The admin-worker endpoint is service-binding-only and exposes a bounded
 # customer-safe projection; HYPE never becomes business-truth authority.

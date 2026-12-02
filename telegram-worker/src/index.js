@@ -16,6 +16,7 @@ import {
 import { detectHypeTransactionStart, extractHypeTransactionFields, transactionMissingQuestion, transactionModeLabel } from "./hype-transaction-assistant.js";
 import { buildTelegramRouterHealth, HYPE_TELEGRAM_ROUTER_HEALTH_SCHEMA } from "./hype-telegram-router-health.js";
 import { COMPCARD_PHOTO_PATH, COMPCARD_TEXT_PATH, COMPCARD_DESTINATIONS_PATH, handleCompcardPhoto, handleCompcardText, handleCompcardDestinations } from "./compcard-photo.js";
+import { FIRST_CONTACT_LINE_URL, FIRST_CONTACT_PREVIEW_ISSUER, PREVIEW_GENDERS } from "../../shared/first-contact.mjs";
 
 const LOCK = "telegram-preview-hype-v20260621a-v1-alias";
 const PREVIEW_START = "preview";
@@ -714,6 +715,7 @@ async function handleKenjiPerCaseCallback(callback, env) {
 
 async function handleTelegramWebhook(update, env) {
   const callback = update.callback_query || null;
+  if (callback && /^fcg\|/.test(clean(callback.data))) return handlePreviewGenderCallback(callback, env);
   if (callback && /^kpc\|/.test(clean(callback.data))) return handleKenjiPerCaseCallback(callback, env);
   if (callback && /^pjc\|/i.test(clean(callback.data))) {
     return handlePartnerJobConfirmCallback(callback, env);
@@ -783,7 +785,17 @@ async function handleTelegramWebhook(update, env) {
 
   const startArg = parseStartArg(text);
   if (update.message && chatType === "private" && message.from?.is_bot !== true
-    && (startArg.toLowerCase() === PREVIEW_LEAD_ROUTING_START || /^\/start(?:@\w+)?$/i.test(text))) {
+    && startArg.toLowerCase() === PREVIEW_LEAD_ROUTING_START) {
+    const telegram = await sendTelegramMessage({
+      chat_id: chatId,
+      text: hypePreviewLeadRoutingText(true),
+      disable_web_page_preview: true,
+      reply_markup: hypePreviewGenderButtons(env),
+    }, env);
+    return { handled: true, flow: "hype_preview_lead_routing", telegram };
+  }
+  if (update.message && chatType === "private" && message.from?.is_bot !== true
+    && /^\/start(?:@\w+)?$/i.test(text)) {
     const telegram = await sendTelegramMessage({
       chat_id: chatId,
       text: hypePreviewLeadRoutingText(),
@@ -5131,13 +5143,15 @@ function hypeMembershipPromotionLines() {
   ];
 }
 
-function hypePreviewLeadRoutingText() {
+function hypePreviewLeadRoutingText(fromPreview = false) {
   return [
     "สวัสดีครับ ผม HYPE จาก MMD Privé 👋",
     "",
     ...hypeMembershipPromotionLines(),
     "เลือกสมัครใหม่หรือต่ออายุด้านล่างได้เลยครับ",
-    "สนใจดูหนุ่ม ๆ หรือสอบถามบริการ คุยต่อทาง LINE Official ของ MMD ได้ครับ",
+    fromPreview
+      ? "ถ้าต้องการดูนายแบบหรือสอบถามบริการ เลือกเพศของคุณเพื่อไปต่อทาง LINE ได้เลยครับ หรือเลือกไม่ระบุ"
+      : "สนใจดูหนุ่ม ๆ หรือสอบถามบริการ คุยต่อทาง LINE Official ของ MMD ได้ครับ",
   ].join("\n");
 }
 
@@ -5151,6 +5165,50 @@ function hypePreviewLeadRoutingButtons(env) {
       [{ text: "กลับไป Telegram Preview", url: previewChannelUrl(env) }],
     ],
   };
+}
+
+function hypePreviewGenderButtons(env) {
+  const labels = ["ผู้หญิง", "ผู้ชาย", "นอนไบนารี", "อื่น ๆ", "ไม่ระบุ"];
+  const choices = PREVIEW_GENDERS.map((gender, index) => ({ text: labels[index], callback_data: `fcg|${gender}` }));
+  const menu = hypePreviewLeadRoutingButtons(env).inline_keyboard;
+  return { inline_keyboard: [choices.slice(0, 2), choices.slice(2), ...menu.filter((_, index) => index !== 2)] };
+}
+
+async function handlePreviewGenderCallback(callback, env) {
+  const gender = clean(callback.data).slice(4);
+  const chatId = clean(callback.message?.chat?.id);
+  const senderId = clean(callback.from?.id);
+  if (!clean(env.TELEGRAM_WEBHOOK_SECRET_TOKEN) || !PREVIEW_GENDERS.includes(gender)
+    || callback.message?.chat?.type !== "private" || callback.from?.is_bot === true
+    || !/^\d+$/.test(chatId) || chatId !== senderId || !clean(callback.id)) {
+    return { handled: false, flow: "hype_preview_gender_ignored" };
+  }
+  let handoff;
+  try {
+    const response = await env.MEMBER_FIRST_CONTACT?.fetch(new Request(FIRST_CONTACT_PREVIEW_ISSUER, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-mmd-service-binding": "telegram-worker" },
+      body: JSON.stringify({ gender }),
+      signal: AbortSignal.timeout(3000),
+    }));
+    const result = await response?.json();
+    if (response?.ok && result?.ok && /^[a-f0-9]{56,260}$/.test(result.handoff || "")) handoff = result.handoff;
+  } catch {}
+  await callTelegramApiForPreviewIntro("answerCallbackQuery", {
+    callback_query_id: clean(callback.id),
+    ...(handoff ? {} : { text: "เปิดลิงก์ต่อไม่สำเร็จ ลองเลือกอีกครั้งครับ", show_alert: true }),
+  }, env).catch(() => null);
+  if (!handoff) return { handled: true, flow: "hype_preview_handoff_unavailable" };
+
+  const url = new URL(FIRST_CONTACT_LINE_URL);
+  url.searchParams.set("handoff", handoff);
+  const telegram = await sendTelegramMessage({
+    chat_id: chatId,
+    text: "ฝากข้อมูลติดต่อกับ MMD เพื่อดูนายแบบหรือสอบถามบริการต่อได้เลยครับ",
+    disable_web_page_preview: true,
+    reply_markup: { inline_keyboard: [[{ text: "เริ่มต้นกับ MMD", url: url.href }]] },
+  }, env);
+  return { handled: true, flow: "hype_preview_first_contact", delivered: telegram?.ok === true };
 }
 
 function publicUrl(env, path) {
