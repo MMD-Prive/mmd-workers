@@ -1,0 +1,136 @@
+import {digests,localFiles} from './next-lv-assets.mjs';
+import {localizedHome, localizeAd} from './locale-home-qa.mjs';
+import {verifiedPrivateHome} from "./private-verified-home.mjs";
+import {discoveryHome,curatedPublishedHome} from './discovery-home.mjs';
+import {bookingReturn} from './booking-flow.mjs';
+import {stageAccess} from './staging-access.mjs';import {connectLatestQaLinks} from "./latest-qa-links.mjs";
+import {pr23Page} from "./pr23-pages.mjs";
+import {readPointsSummary} from "./points.mjs";
+import {fixture} from './cases.mjs';
+import {verifiedHomeAccount} from './kenji-cta-qa.mjs';
+import {curatedHome} from "./curated-03e3931b.mjs";
+import {privateHome,ad} from './hardlock-art.mjs';
+
+const root='/qa/my-mmd-home';
+const origin='https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev';
+const headers={'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex','Content-Type':'text/html; charset=utf-8'};
+const page=(body,status=200)=>new Response(body,{status,headers});
+const esc=value=>String(value).replace(/[<>&"']/g,c=>'&#'+c.charCodeAt(0)+';');
+
+const skinOrigin='https://my-mmd-skin-qa-20261117.malemodel-bkk.workers.dev';
+async function nextAsset(path, method) {
+ const key=path.slice('/my-mmd-next-lv/'.length);
+ if (Object.hasOwn(localFiles,key)) {
+   const type=key.endsWith('.js')?'text/javascript':'text/html; charset=utf-8';
+   return new Response(method==='HEAD'?null:localFiles[key],{headers:{'Content-Type':type,'Cache-Control':'no-cache'}});
+ }
+ if (!Object.hasOwn(digests,key)) return new Response(null,{status:404});
+ try {
+   const asset=await fetch(skinOrigin+path,{redirect:'error',credentials:'omit',signal:AbortSignal.timeout(10000)});
+   if (!asset.ok) return new Response(null,{status:502});
+   const bytes=await asset.arrayBuffer();
+   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+   if (hash!==digests[key]) return new Response(null,{status:502});
+   return new Response(method==='HEAD'?null:bytes,{headers:{'Content-Type':asset.headers.get('Content-Type')||'application/octet-stream','Cache-Control':'private, max-age=0, must-revalidate'}});
+ } catch {return new Response(null,{status:502});}
+}
+
+export async function skin(request,env,ctx,base){
+ const url=new URL(request.url);
+ const verifiedEntry=['/my-mmd/','/my-mmd/entry','/my-mmd/home'].includes(url.pathname);const prefix=root+'/pr23/';
+ const preview=url.pathname.startsWith(prefix)?url.pathname.slice(prefix.length):'';
+ if (url.origin === origin && env.QA_ENABLED === 'true' && url.pathname.startsWith('/my-mmd-next-lv/')) {
+   if (request.method !== 'GET' && request.method !== 'HEAD') return page('Method not allowed',405);
+   return nextAsset(url.pathname, request.method);
+ }
+ if (url.origin === origin && env.QA_ENABLED === 'true' && url.pathname === '/qa/next-lv/home-access') {
+   if (request.method !== 'GET') return page('Method not allowed',405);
+   const access = await stageAccess(request, env);
+   return Response.json(access.status === 200 ? {audience: access.privateMember ? 'sigil' : 'public'} : {error:'home_access_unavailable'},
+     {status:access.status, headers:{'Cache-Control':'private, no-store'}});
+ }
+ if(url.origin!==origin || (!verifiedEntry && !preview && ![root,root+'/home'].includes(url.pathname)))return null;
+ if(env.QA_ENABLED!=='true')return page('QA disabled',404);
+ if(request.method!=='GET')return page('Method not allowed',405);
+ const read=path=>base.fetch(new Request(origin+path,{headers:{cookie:request.headers.get('cookie')||''}}),env,ctx);
+ try {
+  let privateMember,label;
+  if(verifiedEntry) {
+   const access=await stageAccess(request,env);
+   if(access.status===401){
+    const target=bookingReturn(url.pathname+url.search)||'/my-mmd/';
+    return Response.redirect(origin+'/member/liff?next='+encodeURIComponent(target),303);
+   }
+   if(url.pathname==='/my-mmd/entry' && access.status!==200){
+    return page('<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><main><h1>กำลังตรวจสอบสมาชิก</h1><p>ยืนยัน LINE แล้ว แต่ยังยืนยันสิทธิ์สมาชิกสำหรับเปิด MY MMD ไม่ได้</p><a href="/my-mmd/entry">ตรวจสอบอีกครั้ง</a></main></html>',access.status);
+   }
+   if(access.status!==200)return page(({session:'ยังอ่านเซสชันไม่ได้','account-link':'ยังยืนยันการผูกบัญชีไม่ได้','member-denied':'พบสมาชิก แต่ยังไม่มีสิทธิ์ที่ใช้งานได้','member-read':'บริการอ่านระเบียนสมาชิกยังไม่พร้อม','member-response':'ยังอ่านผลการค้นหาสมาชิกไม่ได้','owner-absent':'ยืนยัน LINE แล้ว ไม่พบรหัสบัญชีนี้ใน Members และ Clients ของ Owner','client-only':'พบ LINE ใน Clients ของ Owner แต่ยังไม่พบใน Members','client-ambiguous':'ไม่พบใน Members และยังจับคู่ Clients ไม่ได้อย่างเจาะจง','no-unique-member':'ผูก LINE แล้ว แต่ยังไม่พบระเบียนสมาชิกที่ตรงเพียงหนึ่งรายการ','entitlements-missing':'พบระเบียนสมาชิกแล้ว แต่ยังไม่มีผลยืนยันสิทธิ์ Curated หรือ Private'})[access.step]||'ยังยืนยันสิทธิ์สมาชิกไม่ได้',access.status);
+   privateMember=access.privateMember;label=access.label;
+   if(url.pathname==='/my-mmd/entry')return page(localizeAd(ad.replace("location.replace('/qa/my-mmd-home/home')","location.replace('/my-mmd/home')"),privateMember));
+   if(url.pathname==='/my-mmd/' && !privateMember)return page(localizeAd(ad.replace("location.replace('/qa/my-mmd-home/home')","location.replace('/my-mmd/home')"),false));
+   if(url.pathname==='/my-mmd/')return page(ad.replace("location.replace('/qa/my-mmd-home/home')",(url.searchParams.get("sample")==="undated"?"location.replace('/my-mmd/home?sample=undated')":"location.replace('/my-mmd/home')")));
+  } else {
+  const member=await read('/qa/member');
+  if(member.status===401)return Response.redirect(origin+'/member/liff?next='+encodeURIComponent(root),303);
+  if(!member.ok)return page('อ่านสถานะสมาชิกไม่ได้',503);
+  const proof=await member.json();
+  if(proof.fixture!==true||proof.member!=='MMD-STAGING-CURRENT-01')return page('ยืนยันสมาชิกไม่ได้',403);
+  const account=await verifiedHomeAccount(request,env);
+  if(!account?.subject)return page('ยังไม่ได้ผูกบัญชี LINE QA',403);
+  if(url.pathname===root)return page(ad);
+  // The QA membership resolver accepts only its configured test identity.
+  const resolution=await base.fetch(new Request('https://line-status-qa.internal/resolve',{method:'POST',body:JSON.stringify({line_user_id:account.subject})}),env,ctx);
+  if(!resolution.ok)return page('ยังอ่านสิทธิ์ของบัญชีนี้ไม่ได้',resolution.status===403?403:503);
+  const record=fixture((await resolution.json()).scenario);
+  if(!record)return page('อ่านสถานะสมาชิกไม่ได้',503);
+  privateMember=record.membership?.level==='private_standard' && record.membership.lifecycle==='active';
+  label=privateMember?'Standard · สมาชิกปัจจุบัน':record.membership?.lifecycle==='expired'?'Standard · หมดอายุ':record.customer_status==='prospect'?'ผู้สนใจสมัครสมาชิก':null;
+  }
+  if(preview){
+   if ((preview==='about-sigil'||preview==='sigil-lift') && !privateMember)return page('ต้องใช้สิทธิ์ Private QA',403);
+   const story=pr23Page(preview);
+   return story?page(story):page('ไม่พบหน้า QA',404);
+  }
+  if(!label)return page('ยังระบุสถานะสมาชิกไม่ได้',503);
+
+  const discovery = verifiedEntry && (url.searchParams.get('view')==='discovery' ||
+    url.searchParams.get('action')==='kenji' || url.searchParams.has('model') || url.searchParams.get('sample')==='undated');
+  if (verifiedEntry && !discovery) {
+   const asset = await nextAsset('/my-mmd-next-lv/index.live.html','GET');
+   if (asset.status !== 200 || !asset.headers.get('content-type')?.includes('text/html')) return page('Next LV staging assets unavailable',503);
+   return page(await asset.text());
+  }
+  const summary=await readPointsSummary(read);
+  if(discovery){
+   const discoveryPage=body=>page(body
+     .replaceAll('href="/my-mmd/home#','href="/my-mmd/home?view=discovery#')
+     .replace(/(<details\b[^>]*\bdata-fold="work"[^>]*>)([\s\S]*?)(<\/div>\s*<\/details>)/,
+       (section,heading,content,close)=>content.includes('/qa/kenji-cta/resume/member/payments')?section:
+         heading+content+'<a class="row" href="'+url.origin+'/qa/kenji-cta/resume/member/payments">Payment Center</a>'+close));
+   const render=(body,status)=>status?page(body,status):discoveryPage(body);
+   return privateMember ? discoveryHome(url,true,esc(summary),render) :
+     curatedPublishedHome(url,env.QA_STORAGE,esc(summary),render);
+  }
+  const language=!verifiedEntry && url.searchParams.get('lang')==='en'?'en':'th';
+  const home=privateMember
+    ? (verifiedEntry ? verifiedPrivateHome : privateHome).replace('<li>เรื่องราว</li>', '<li><a href="'+prefix+'about-sigil" style="display:block;color:inherit;text-decoration:inherit">About SĪGIL</a></li>')
+    : curatedHome(language).replace(
+        /<button([^>]*\bdata-go="about"[^>]*)>([\s\S]*?)<\/button>/g,
+        '<a href="'+prefix+'about-curated" style="text-decoration:none;color:inherit"$1>$2</a>');
+  const paymentCenter = '/qa/kenji-cta/resume/member/payments';
+  const withNavigation = !verifiedEntry ? home : privateMember
+    ? home.replace('<li>ค้นหาและจอง</li>','<li><a href="/my-mmd/home?view=discovery" style="display:block;color:inherit;text-decoration:inherit">ค้นหาและจอง</a></li>')
+      .replace('<li>Points & Wallet</li>', '<li>Points & Wallet</li><li><a style="color:inherit" href="'+paymentCenter+'">Payment Center</a></li>')
+    : home.replace('</html>', `<script>for(const button of document.querySelectorAll('button[data-go="booking"]'))button.addEventListener("click",()=>location.assign("/my-mmd/home?view=discovery"));</script></html>`)
+      .replace(/(<details[^>]*data-fold="work"[^>]*>[\s\S]*?)(<\/div><\/details>)/,
+        '$1<a class="row" style="color:inherit;text-decoration:none" href="'+paymentCenter+'">Payment Center</a>$2');
+  const lockedPage=async()=>{
+    const result=connectLatestQaLinks(withNavigation,{origin:url.origin,audience:privateMember?'private':'public',language});
+    const body=verifiedEntry?await localizedHome(result,privateMember,env.QA_STORAGE):result;
+    return page(body.replace('%%MEMBER%%',esc(label)).replace('%%POINTS%%',esc(summary)));
+  };
+  if(verifiedEntry && !privateMember && url.searchParams.get('after')==='ad')
+   return curatedPublishedHome(url,env.QA_STORAGE,esc(summary),page,lockedPage);
+  return lockedPage();
+ } catch {return page('อ่านข้อมูล QA ไม่สำเร็จ',503);}
+}
