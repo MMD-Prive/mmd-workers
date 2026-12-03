@@ -587,3 +587,34 @@ test("Replaying a historical Red Card payment does not rewrite its entitlement",
   assert.equal(result.membership_write_through.expire_at, "2027-09-13T04:30:00.000Z");
   assert.equal(h.writes.length, 0);
 });
+
+test("December first Standard receipt matches stored term, including on retry", async () => {
+  const h = harness();
+  const paid = { paid_at: "2026-12-02T17:00:00.000Z" };
+  const submit = async () => (await reconcileReviewedMembershipEntitlement(
+    reviewedRequest({ amount: 1199, packageCode: "standard" }), reviewedResponse(paid), h.env,
+  )).json();
+  const first = await submit();
+  assert.equal(first.entitlement_materialized, true);
+  assert.equal(first.membership_term, "1_year_plus_180_days");
+  assert.equal(first.membership_expire_at, "2028-05-30T17:00:00.000Z");
+  const rows = structuredClone(createdEntitlements(h));
+  assert.equal(rows[0].fields.expire_at, first.membership_expire_at);
+  const second = await submit();
+  assert.equal(second.membership_write_through.duplicate, true);
+  assert.equal(second.membership_term, first.membership_term);
+  assert.equal(second.membership_expire_at, first.membership_expire_at);
+  assert.deepEqual(createdEntitlements(h), rows);
+});
+
+test("December first Standard bonus excludes prior Premium and pre-wave payment", async () => {
+  for (const [h, paidAt] of [
+    [harness({entitlements:[entitlement({packageCode:"premium", capability:"private_premium"})]}), "2026-12-03T03:00:00Z"],
+    [harness(), "2026-12-02T16:59:59.999Z"],
+  ]) {
+    const plan = await resolveWriteThroughPlan(h.env, {
+      payment_ref: "PAY-DEC-STANDARD", amount_thb: 1199, member_email: EMAIL, package_code: "standard",
+    }, { paid_at: paidAt });
+    assert.equal(plan.promotion, null);
+  }
+});
