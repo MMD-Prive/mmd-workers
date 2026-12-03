@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import test from "node:test";
-import { privateMediaFixture } from "../shared/private-media-fixture.mjs";
+import { privateAudienceFixture, privateMediaFixture } from "../shared/private-media-fixture.mjs";
 
 import {
   MODEL_SCHEMA_PATCH_V1_ROUTES,
@@ -314,5 +314,35 @@ test("legacy profile media cannot enter the private teaser review lane", async (
     const req = normalizeMockRequest(input, init);
     assert.equal(req.method, "GET");
     return jsonResponse(f.asset);
+  });
+});
+
+test("scoped flash grant requires exact verified booking even with manual unlock", async () => {
+  const f = privateMediaFixture(), audience = privateAudienceFixture();
+  f.asset.fields.audience_policy_json = JSON.stringify({mode:"deposit_or_purchase"});
+  let grants = 0;
+  await withMockedFetch(async () => {
+    const env = {...baseTestEnv(), ...f.env, PRIVATE_MEDIA_AUDIENCE_ENABLED:"true",
+      AIRTABLE_HTTP:{fetch:request => audience.read(request) || f.env.AIRTABLE_HTTP.fetch(request)}};
+    const issue = () => worker.fetch(privateFlashRequest({manual_unlock:true}),env);
+    assert.equal((await issue()).status,200);
+    for (const [field,value] of [["Client",[]],["Client",["recOther"]],["Canonical Model",[]],["Canonical Model",["recOther"]]]) {
+      const old = audience.state.session.fields[field];
+      audience.state.session.fields[field] = value;
+      assert.equal((await issue()).status,403);
+      audience.state.session.fields[field] = old;
+    }
+    audience.state.payments = [];
+    assert.equal((await issue()).status,403);
+    assert.equal(grants,1);
+  }, async (input,init) => {
+    const req = normalizeMockRequest(input,init);
+    if (req.method === "GET" && req.url.endsWith("/recClient")) return jsonResponse({id:"recClient",fields:{line_user_id:f.lineUserId}});
+    if (req.method === "POST") {
+      grants++;
+      const body = await req.json();
+      return jsonResponse({records:[{id:"recGrant",fields:body.records[0].fields}]});
+    }
+    throw Error("unexpected request");
   });
 });

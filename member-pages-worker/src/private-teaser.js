@@ -1,3 +1,4 @@
+import {hasMediaAudience} from "../../shared/private-media-audience.mjs";
 import { readMemberAppSession } from "./member-app-api.js";
 import { readEntitlementSnapshot } from "../../auth-worker/src/my-mmd-runtime-index.js";
 import { resolveModelSalesOffer } from "../../shared/model-sales-control-v1.mjs";
@@ -112,7 +113,7 @@ async function eligibleAssets(env, modelId, requestedKind = "") {
   const output = [];
   for (const record of records) {
     const f = record?.fields || {};
-    if (f.review_status !== "approved" || f.teaser_safe !== true || !["flash_preview", "private_gallery"].includes(f.media_type)) continue;
+    if (hasMediaAudience(record) || f.review_status !== "approved" || f.teaser_safe !== true || !["flash_preview", "private_gallery"].includes(f.media_type)) continue;
     const kind = f.file_type === "video/mp4" ? "private_clip" : /^image\/(?:jpeg|png|webp)$/.test(String(f.file_type || "")) ? "private_pic" : "";
     if (!kind || (requestedKind && requestedKind !== kind)) continue;
     if (output.filter((entry) => entry.kind === kind).length >= MAX_TEASER_ASSETS_PER_KIND) continue;

@@ -53,3 +53,20 @@ export function privateMediaFixture() {
   };
   return fixture;
 }
+
+export function privateAudienceFixture(modelId = "recModel", clientId = "recClient") {
+  const model = {id:modelId,fields:{model_tier:"ems"}};
+  const payment = {id:"recPayment",fields:{session_id:"sess_fixture", Client:[clientId],
+    payment_stage:"deposit", "Verification Status":"verified", "Payment Status":"Deposit"}};
+  const session = {id:"recSession",fields:{session_id:"sess_fixture",Client:[clientId],"Canonical Model":[modelId]}};
+  const state = {model,payments:[payment],sessions:[session],payment,session};
+  function read(request) {
+    const url = new URL(request.url);
+    const [, , , table, id] = url.pathname.split("/");
+    if (request.method !== "GET") return;
+    if (table === "tblI4B0bI446vp9GX" && id === modelId) return Response.json(state.model);
+    if (table === "tblWGGJJOx5eBvBZJ") return Response.json({records:state.payments});
+    if (table === "tblC98mKWbzmPuNzX") return Response.json({records:state.sessions});
+  }
+  return {state,read};
+}

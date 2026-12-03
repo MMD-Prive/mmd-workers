@@ -1,3 +1,6 @@
+import {mediaError, mediaRequest} from "./private-media-registry.mjs";
+export {mediaError, mediaRequest} from "./private-media-registry.mjs";
+import {AUDIENCE_FIELD, audienceEnabled, hasMediaAudience, loadPrivateModelTier, normalizePrivateAudience} from "./private-media-audience.mjs";
 // Private originals never share the public model bucket or a browser authority.
 import { claimModelMediaSlot, commitModelMediaSlot, releaseModelMediaSlot } from "./model-media-slot-coordinator.mjs";
 
@@ -8,7 +11,6 @@ export const PRIVATE_MEDIA_PURPOSES = new Set(["sigil_private_profile", "private
 export const PRIVATE_MEDIA_MAX_PHOTOS = 2;
 export const PRIVATE_MEDIA_MAX_CLIPS = 1;
 const MIME = new Map([["image/jpeg", ["jpg", 25 * 1024 ** 2]], ["image/png", ["png", 25 * 1024 ** 2]], ["image/webp", ["webp", 25 * 1024 ** 2]], ["video/mp4", ["mp4", 25 * 1024 ** 2]]]);
-export function mediaError(code, status = 409) { return Object.assign(new Error(code), { code, status }); }
 export function mediaTable(env) { return env.AIRTABLE_TABLE_MODEL_MEDIA_ASSETS || env.AIRTABLE_TABLE_MODEL_MEDIA || "tblrpQXhHnbTU9RhW"; }
 export function privateBucket(env) {
   if (!env.PRIVATE_MODEL_MEDIA?.head || !env.PRIVATE_MODEL_MEDIA?.get) throw mediaError("private_media_storage_unavailable", 503);
@@ -26,14 +28,6 @@ export function privateKey(fields) {
   const key = `private-model-media/${model}/${id}.${ext}`;
   if (fields.r2_bucket !== PRIVATE_MEDIA_BUCKET || fields.private_original_key !== key) throw mediaError("private_media_storage_mismatch");
   return key;
-}
-export async function mediaRequest(env, table, suffix = "", init = {}) {
-  if (!env.AIRTABLE_API_KEY || !env.AIRTABLE_BASE_ID) throw mediaError("media_registry_unavailable", 503);
-  const response = await (env.AIRTABLE_HTTP?.fetch?.bind(env.AIRTABLE_HTTP) || fetch)(new Request(`https://api.airtable.com/v0/${encodeURIComponent(env.AIRTABLE_BASE_ID)}/${encodeURIComponent(table)}${suffix}`, {
-    ...init, headers: { authorization: `Bearer ${env.AIRTABLE_API_KEY}`, "content-type": "application/json" },
-  }));
-  if (!response.ok) throw mediaError("media_registry_unavailable", 503);
-  return response.json();
 }
 export async function readMedia(env, assetId) {
   if (!/^media_[a-zA-Z0-9-]+$/.test(assetId || "")) throw mediaError("media_id_invalid", 400);
@@ -62,7 +56,6 @@ async function listOwnedPrivateMedia(env, modelId) {
   let offset = "";
   do {
     const query = new URLSearchParams({ pageSize: "100" });
-    for (const field of ["media_id", "Model", "media_type", "review_status", "private_safe", "file_type", "file_size_bytes", "file_name", "uploaded_at", "r2_bucket", "private_original_key"]) query.append("fields[]", field);
     if (offset) query.set("offset", offset);
     const body = await mediaRequest(env, mediaTable(env), `?${query}`);
     if (!Array.isArray(body.records)) throw mediaError("media_registry_unavailable", 503);
@@ -86,7 +79,7 @@ export async function listApprovedPrivatePhotos(env, modelId) {
   const approved = records
     .filter((record) => {
       const fields = record.fields || {};
-      return fields.media_type === "private_gallery"
+      return !hasMediaAudience(record) && fields.media_type === "private_gallery"
         && fields.review_status === "approved"
         && fields.private_safe === true
         && mediaKind(fields.file_type) === "private_pic";
@@ -133,6 +126,14 @@ export async function planPrivateUpload(env, modelId, input) {
   if (consentVersion !== PRIVATE_MEDIA_CONSENT_VERSION) throw mediaError("private_media_consent_required", 400);
   if (suppliedUploadRef && !/^media_[a-f0-9]{32}$/.test(id)) throw mediaError("private_media_upload_ref_invalid", 400);
   const fileName = String(input.file_name || `private.${spec[0]}`).replace(/[\x00-\x1f/\\]/g, "_").slice(0, 160);
+  let visibility;
+  if (input.visibility !== undefined) {
+    if (!audienceEnabled(env)) throw mediaError("media_audience_disabled", 403);
+    visibility = normalizePrivateAudience(input.visibility, await loadPrivateModelTier(env, modelId));
+    if (!visibility) throw mediaError("visibility_denied", 403);
+  }
+  const audienceFields = visibility ? {[AUDIENCE_FIELD]: JSON.stringify(visibility)} : {};
+  const audienceResponse = visibility ? {visibility} : {};
   const expectedMediaType = purpose === "sigil_private_profile" ? "private_gallery" : "flash_preview";
   const existing = await readMedia(env, id).catch((error) => {
     if (error?.code === "private_media_not_found") return null;
@@ -140,7 +141,9 @@ export async function planPrivateUpload(env, modelId, input) {
   });
   if (existing) {
     const f = existing.fields || {};
-    if (!ownedBy(f, modelId)) throw mediaError("private_media_upload_ref_conflict", 409);
+    if (!ownedBy(f, modelId) ||
+        (f[AUDIENCE_FIELD] || undefined) !== audienceFields[AUDIENCE_FIELD])
+      throw mediaError("private_media_upload_ref_conflict", 409);
     if (f.file_type !== mime || f.file_size_bytes !== size || f.file_name !== fileName || f.media_type !== expectedMediaType) throw mediaError("private_media_upload_ref_conflict", 409);
     const slotInput = { model_record_id: modelId, lane: "private", kind: mediaKind(mime) === "private_clip" ? "clip" : "photo", upload_ref: id, authoritative_refs: [id] };
     const claimed = await claimModelMediaSlot(env, slotInput);
@@ -149,12 +152,12 @@ export async function planPrivateUpload(env, modelId, input) {
       await assertPrivateObject(env, existing);
       const committed = await commitModelMediaSlot(env, slotInput);
       if (!committed.ok) throw mediaError(committed.error || "media_slot_commit_failed", committed.status || 503);
-      return { ok: true, asset_id: id, upload_ref: id, kind: mediaKind(mime), status: "pending_review", duplicate: true, upload_complete: true, review_required: true };
+      return { ...audienceResponse, ok: true, asset_id: id, upload_ref: id, kind: mediaKind(mime), status: "pending_review", duplicate: true, upload_complete: true, review_required: true };
     }
     if (f.review_status !== "pending_upload") throw mediaError("private_media_upload_ref_conflict", 409);
     const plannedAt = Date.parse(f.uploaded_at);
     if (!Number.isFinite(plannedAt) || plannedAt + PRIVATE_UPLOAD_TTL_MS <= Date.now()) throw mediaError("upload_plan_expired", 410);
-    return { ok: true, asset_id: id, upload_ref: id, kind: mediaKind(mime), status: "pending_upload", duplicate: true, expires_at: new Date(plannedAt + PRIVATE_UPLOAD_TTL_MS).toISOString(), upload_endpoint: `/v1/model/media/private-upload?asset_id=${encodeURIComponent(id)}`, review_required: true };
+    return { ...audienceResponse, ok: true, asset_id: id, upload_ref: id, kind: mediaKind(mime), status: "pending_upload", duplicate: true, expires_at: new Date(plannedAt + PRIVATE_UPLOAD_TTL_MS).toISOString(), upload_endpoint: `/v1/model/media/private-upload?asset_id=${encodeURIComponent(id)}`, review_required: true };
   }
   const kind = mediaKind(mime);
   const capacity = await privateMediaCapacity(env, modelId, kind);
@@ -165,6 +168,7 @@ export async function planPrivateUpload(env, modelId, input) {
   const now = new Date().toISOString();
   const profileMedia = purpose === "sigil_private_profile";
   const fields = {
+    ...audienceFields,
     media_id: id, Model: [modelId], media_type: profileMedia ? "private_gallery" : "flash_preview", media_visibility: "private_candidate", asset_role: profileMedia ? (kind === "private_clip" ? "private_intro_video_candidate" : "private_gallery_candidate") : "flash_preview",
     review_status: "pending_upload", public_safe: false, private_safe: false, flash_safe: false, teaser_safe: false,
     file_name: fileName,
@@ -179,7 +183,7 @@ export async function planPrivateUpload(env, modelId, input) {
     await releaseModelMediaSlot(env, slotInput).catch(() => {});
     throw error;
   }
-  return { ok: true, asset_id: id, upload_ref: id, kind, status: "pending_upload", expires_at: new Date(Date.parse(now) + PRIVATE_UPLOAD_TTL_MS).toISOString(), upload_endpoint: `/v1/model/media/private-upload?asset_id=${encodeURIComponent(id)}`, review_required: true };
+  return { ...audienceResponse, ok: true, asset_id: id, upload_ref: id, kind, status: "pending_upload", expires_at: new Date(Date.parse(now) + PRIVATE_UPLOAD_TTL_MS).toISOString(), upload_endpoint: `/v1/model/media/private-upload?asset_id=${encodeURIComponent(id)}`, review_required: true };
 }
 export async function completePrivateMetadata(env, record, modelId, { requestedBy, purpose = "sigil_private_profile", consentVersion = PRIVATE_MEDIA_CONSENT_VERSION } = {}) {
   const f = record.fields || {};
@@ -206,6 +210,13 @@ export async function completePrivateMetadata(env, record, modelId, { requestedB
 export async function uploadPrivateMedia(request, env, modelId, assetId, options = {}) {
   const record = await readMedia(env, assetId), f = record.fields || {};
   if (!ownedBy(f, modelId)) throw mediaError("media_owner_mismatch", 403);
+  if (hasMediaAudience(record)) {
+    if (!audienceEnabled(env)) throw mediaError("media_audience_disabled",403);
+    const tier = await loadPrivateModelTier(env, modelId);
+    let policy;
+    try { policy = JSON.parse(f[AUDIENCE_FIELD]); } catch {}
+    if (!normalizePrivateAudience(policy, tier)) throw mediaError("visibility_denied",403);
+  }
   if (f.review_status === "pending_review") {
     await assertPrivateObject(env, record);
     const slotInput = { model_record_id: modelId, lane: "private", kind: mediaKind(f.file_type) === "private_clip" ? "clip" : "photo", upload_ref: f.media_id, authoritative_refs: [f.media_id] };
