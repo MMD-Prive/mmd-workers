@@ -19,6 +19,8 @@ const PHASE2_PUBLIC_ENDS_BEFORE = "2026-12-04T00:00:00+07:00";
 const PROMO_HONORED_BEFORE = "2027-01-01T00:00:00+07:00";
 const PROMO_HONORED_BEFORE_MS = Date.parse(PROMO_HONORED_BEFORE);
 
+const DECEMBER_PHASE2_START_AT = "2026-12-03T00:00:00+07:00";
+
 const PRIVATE_CARE_BACK = Object.freeze({
   standard: Object.freeze({
     code: "care_back_private_standard_2026",
@@ -89,6 +91,9 @@ export function currentPrivateMembershipPromotion({ package_code = "", paid_at =
   const paidMs = Date.parse(String(paid_at || ""));
   if (!Number.isFinite(paidMs) || paidMs < CARE_BACK_START_MS || paidMs >= PROMO_HONORED_BEFORE_MS) return null;
   if (token(action) === "signup" && existing_member === false) {
+    if (packageCode === "standard" && paidMs >= Date.parse(DECEMBER_PHASE2_START_AT)) {
+      return { ...PRIVATE_CARE_BACK.standard, code: "care_back_first_standard_december_2026", starts_at: DECEMBER_PHASE2_START_AT };
+    }
     return packageCode === "premium" ? { code:"private_premium_signup_total_two_years_2026", total_years:2, bonus_days:0, bonus_years:0, label:"Premium signup total 2 years", starts_at:CARE_BACK_START_AT } : null;
   }
   if (existing_member !== true) return null;
