@@ -218,7 +218,13 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
   const baseYears = policy.private_catalog && action === "renewal" ? privateRenewalBaseYears(packageCode) : policy.years;
   if (!baseYears) return review("membership_package_term_review_required", { package_code: packageCode });
   const baseExpireAt = (policy.private_catalog ? addBangkokCalendarYears(new Date(startAt),baseYears) : addCalendarYears(startAt, baseYears))?.toISOString() || "";
-  const promotion = currentPrivateMembershipPromotion({ package_code: packageCode, paid_at: paidAt, action, existing_member:hasExactHistory, prior_expire_at:futureExpiry || latestHistoricalExpiry(exactPackageRows) });
+  // A prior private tier can exist without a row for this exact package.
+  const hasPriorPrivateMembership = priorRows.some(({fields}) =>
+    [fields?.package_code, fields?.entitlement_level, fields?.capability].some(value =>
+      ["standard", "standard_basic", "premium", "private_standard", "private_premium"].includes(code(value))
+    )
+  ) || ["standard", "standard_basic", "premium", "private_standard", "private_premium"].includes(code(member.fields?.["Membership Tier"] || member.fields?.tier));
+  const promotion = currentPrivateMembershipPromotion({ package_code: packageCode, paid_at: paidAt, action, existing_member:hasExactHistory || (packageCode === "standard" && hasPriorPrivateMembership), prior_expire_at:futureExpiry || latestHistoricalExpiry(exactPackageRows) });
   const promotedExpireAt = applyMembershipPromotion(baseExpireAt, promotion, {start_at:startAt});
   const expireAt = (promotedExpireAt || (baseExpireAt ? new Date(baseExpireAt) : null))?.toISOString() || "";
   if (!expireAt) return review("membership_term_invalid", { package_code: packageCode, capability: policy.capability, action, confidence: inference.confidence });
