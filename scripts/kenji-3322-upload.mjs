@@ -109,6 +109,7 @@ export async function runUpload({approve,call,save,syntax,ownerReadback}) {
     assert.equal(d.id,pins.baseline_deployment);assert.deepEqual(d.versions,[{version_id:versionId,percentage:100}]);
   };
   await approve();await active();
+  assert.equal(pins.release_ready,true,'manifest release_ready must be true');
   const v=await call(paths.version(versionId));
   assert.equal(v.id,versionId);config(await call(paths.settings),v);
   const artifact=await call(paths.artifact(versionId));

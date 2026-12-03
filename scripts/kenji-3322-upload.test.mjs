@@ -2,9 +2,37 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-import {pins,applyExact,build,paths,transport,readOwnerControl} from './kenji-3322-upload.mjs';
+import {pins,applyExact,build,paths,transport,readOwnerControl,runUpload} from './kenji-3322-upload.mjs';
 import {alignedSourceMap,createKillSwitchReadback} from './kenji-3322-upload-evidence.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex');
+test('release readiness stops before upload; true still requires remaining preflight',async()=>{
+ const fixtureStop=new Error('fixture stops at version read');
+ const original=pins.release_ready;
+ try {
+   for(const ready of [false,undefined,'true',true]){
+     pins.release_ready=ready;
+     const calls=[], phases=[];
+     await assert.rejects(runUpload({
+       approve:async()=>{},
+       save:receipt=>phases.push(receipt.phase),
+       call:async(path,method='GET')=>{
+         calls.push([method,path]);
+         assert.equal(method,'GET');
+         if(path===paths.deployment)return {deployments:[{
+           id:pins.baseline_deployment,versions:[{version_id:pins.baseline_version,percentage:100}]
+         }]};
+         assert.equal(path,paths.version(pins.baseline_version));
+         throw fixtureStop;
+       }
+     }),ready===true?err=>err===fixtureStop:/manifest release_ready must be true/);
+     assert.deepEqual(calls,[
+       ['GET',paths.deployment],
+       ...(ready===true?[['GET',paths.version(pins.baseline_version)]]:[])
+     ]);
+     assert.deepEqual(phases,['preflight']);
+   }
+ } finally { pins.release_ready=original; }
+});
 test('candidate exact anchors and reverse work on UTF-16 fixture',()=>{
  const base=pins.patches.map(h=>h.before).join('\n// 🔎\n');
  let code=base;
