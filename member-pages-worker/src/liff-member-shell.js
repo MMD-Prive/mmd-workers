@@ -1,3 +1,4 @@
+import { serializeLiffBrowserFunction } from './liff-browser-function.js';
 import { renderModelSourcingFields, createModelSourcingUI } from './liff-model-sourcing.js';
 import { renderMemberBooking, createMemberBookingUI, MEMBER_BOOKING_CSS } from './liff-member-booking.js';
 import { renderApprovedEntry, renderApprovedLoader, createHypeLoaderMotion, createEntryPercentMotion, installApprovedEntryLoading } from "./liff-approved-entry.js";
@@ -509,12 +510,12 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
   // Bundled functions can use a second name helper when symbols collide.
   const __name2 = __name;
   const CONFIG = ${safeConfig};
-  const entryLoading = (${installApprovedEntryLoading.toString()})(${createHypeLoaderMotion.toString()}, ${createEntryPercentMotion.toString()});
-  const renderLoadingProgress = ${renderCustomerProgress.toString()};
-  const flowDiagnostic = (${createFlowDiagnosticSender.toString()})(window.fetch.bind(window));
-  const referenceFetch = (${createReferenceFetch.toString()})(window.fetch.bind(window));
+  const entryLoading = (${serializeLiffBrowserFunction(installApprovedEntryLoading)})(${serializeLiffBrowserFunction(createHypeLoaderMotion)}, ${serializeLiffBrowserFunction(createEntryPercentMotion)});
+  const renderLoadingProgress = ${serializeLiffBrowserFunction(renderCustomerProgress)};
+  const flowDiagnostic = (${serializeLiffBrowserFunction(createFlowDiagnosticSender)})(window.fetch.bind(window));
+  const referenceFetch = (${serializeLiffBrowserFunction(createReferenceFetch)})(window.fetch.bind(window));
   const loaderVisibility = new Map();
-  const customerLoading = (${createCustomerProgress.toString()})({ diagnostic:flowDiagnostic, render: (panel, state) => {
+  const customerLoading = (${serializeLiffBrowserFunction(createCustomerProgress)})({ diagnostic:flowDiagnostic, render: (panel, state) => {
     renderLoadingProgress(panel, state); entryLoading.update(state);
     const kind = panel === 'history-panel' ? 'history' : panel === 'digital-news-progress' ? 'updates' : null;
     const node = kind && document.getElementById('customer-progress-' + panel);
@@ -525,20 +526,20 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
     }
   }, request: window.fetch.bind(window) });
   const fetch = customerLoading.fetch;
-  const loadDoubleMomentCard = ${loadDoubleMomentCard.toString()};
+  const loadDoubleMomentCard = ${serializeLiffBrowserFunction(loadDoubleMomentCard)};
   const CANONICAL_POINTS_PATH = "/my-mmd/points";
   const appStatus = document.getElementById("app-status");
   const introContinue = document.getElementById("intro-continue");
-  const resolveVerifiedCustomerBrand = ${resolveVerifiedCustomerBrand.toString()};
-  const customerBrand = (${createCustomerBrand.toString()})(document.getElementById("customer-brand-v6"));
+  const resolveVerifiedCustomerBrand = ${serializeLiffBrowserFunction(resolveVerifiedCustomerBrand)};
+  const customerBrand = (${serializeLiffBrowserFunction(createCustomerBrand)})(document.getElementById("customer-brand-v6"));
   function setNowHeading(audience) {
     const title = document.getElementById("digital-news-title");
     if (title) title.innerHTML = audience === "private" ? "<small>SĪGIL UPDATE</small>SĪGIL NOW" : "<small>MMD UPDATE</small>MMD NOW";
   }
   const resetCustomerBrand = () => { setNowHeading("unresolved"); customerBrand.reset(); };
-  const accountUI = (${createAccountView.toString()})(document.getElementById("digital-account"), memberApiFetch, () => currentMemberRef, () => clearMemberProfile());
-  const memberBookingUI = (${createMemberBookingUI.toString()})(document.getElementById("member-booking"), memberApiFetch, () => profileReady ? currentMemberRef : "", CONFIG.bookingModel, CONFIG.bookingScope);
-  const personalMainUI = (${createPersonalMainUI.toString()})(document.getElementById("personal-main"), memberApiFetch);
+  const accountUI = (${serializeLiffBrowserFunction(createAccountView)})(document.getElementById("digital-account"), memberApiFetch, () => currentMemberRef, () => clearMemberProfile());
+  const memberBookingUI = (${serializeLiffBrowserFunction(createMemberBookingUI)})(document.getElementById("member-booking"), memberApiFetch, () => profileReady ? currentMemberRef : "", CONFIG.bookingModel, CONFIG.bookingScope);
+  const personalMainUI = (${serializeLiffBrowserFunction(createPersonalMainUI)})(document.getElementById("personal-main"), memberApiFetch);
   const logoutButton = document.getElementById("member-logout");
   const actions = document.getElementById("actions");
   const signupLineEntry = document.getElementById("signup-line-entry");
@@ -553,7 +554,7 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
   const customerProfileForm = document.getElementById("customer-profile-form");
   const yourRequestForm = document.getElementById("your-request-form");
   const yourRequestStatus = document.getElementById("your-request-status");
-  const sourcingUI = (${createModelSourcingUI.toString()})(yourRequestForm);
+  const sourcingUI = (${serializeLiffBrowserFunction(createModelSourcingUI)})(yourRequestForm);
   const locale = CONFIG.language || "th";
   const copy = {
     th: { mark:"MMD Privé · MY MMD", title:"My MMD", subtitle:"พื้นที่สมาชิกแบบดิจิทัลใน LINE ของ MMD", navProfile:"ภาพรวม", navHome:"👤 HOME", navPoints:"⭐ POINTS", navCredits:"💳 CREDIT", navPackage:"📦 PACKAGE", navJobs:"💼 JOBS", navHistory:"🧾 HISTORY", navCare:"🎁 CARE", memberLabel:"สมาชิก", contactLabel:"ข้อมูลติดต่อ", emailLabel:"อีเมล", phoneLabel:"เบอร์โทร", tierLabel:"ระดับสมาชิก", pointsLabel:"คะแนนที่ใช้งานได้", expiryLabel:"สมาชิกใช้ได้ถึง", paymentLabel:"สถานะการชำระ", historyLabel:"History · Last 1 Year", pointsTitle:"⭐ Points", pointsHistoryLabel:"รายการคะแนน", creditWalletLabel:"MY MMD CREDIT", creditWalletTitle:"💳 เครดิตบริการของฉัน", creditChecking:"กำลังตรวจสอบเครดิตบริการของคุณครับ", creditAvailableLabel:"ใช้ได้", creditReservedLabel:"จองไว้", creditUsedLabel:"ใช้แล้ว", creditRecentLabel:"รายการล่าสุด", creditEmpty:"ยังไม่มีเครดิตบริการที่ยืนยันแล้วสำหรับบัญชีนี้ครับ", creditVerified:"แสดงเฉพาะเครดิตที่ยืนยันแล้ว", creditExpiry:"ใช้ได้ถึง", packageTitle:"📦 Package", packageHistoryLabel:"ประวัติแพ็กเกจ", jobsTitle:"💼 Jobs", requestsLabel:"คำขอล่าสุด", mmsLabel:"MMS prebookings", historyTitle:"🧾 History", paymentHistoryLabel:"ประวัติการชำระ", careLabel:"6 Years · Care Back", careTitle:"Personal Care-Back Privilege", careIntro:"ผมจะช่วยตรวจสอบสิทธิ์ CARE BACK ให้ก่อนครับ คูปองส่วนตัวจะเปิดหลังส่งคำอวยพรถึง MMD สำเร็จ", careButton:"ตรวจสิทธิ์ CARE BACK", wishPlaceholder:"ฝากคำอวยพรวันเกิดให้ MMD ได้ที่นี่ครับ", wishSubmit:"ส่งคำอวยพรให้ MMD", ready:"ผมเตรียมข้อมูลที่ยืนยันได้ของคุณไว้แล้วครับ", checking:"ผมกำลังตรวจสอบข้อมูลของคุณครับ", checkingPoints:"กำลังตรวจสอบคะแนนของคุณครับ", pointsRate:"ทุก 100 บาท = 1 คะแนน", expiring:"คะแนนใกล้หมดอายุ", empty:"ยังไม่มีรายการที่ยืนยันได้ในช่วงนี้ครับ", careLoading:"กำลังตรวจสอบสิทธิ์", careRetry:"ลองตรวจสอบอีกครั้ง", wishEmpty:"กรุณาเขียนคำอวยพรก่อนส่งครับ", wishSaving:"กำลังเก็บคำอวยพร", wishError:"ตอนนี้ยังเก็บคำอวยพรไม่ได้ครับ กรุณาลองใหม่อีกครั้ง", wishRetry:"ลองส่งอีกครั้ง", careChecked:"สิทธิ์ CARE BACK ของคุณถูกตรวจแล้ว ส่งคำอวยพรถึง MMD สำเร็จเพื่อเปิดคูปองส่วนตัว 10% ครับ", wishDone:"MMD ได้รับคำอวยพรของคุณแล้วครับ", wishPending:"ระบบกำลังยืนยันการบันทึกคำอวยพรเดิมอย่างปลอดภัย กรุณากลับมาตรวจสอบอีกครั้งครับ", wishReview:"ข้อมูลนี้ยังต้องตรวจสอบก่อนครับ ผมจะเก็บเส้นทางของคุณไว้อย่างปลอดภัย", couponReady:"ส่งคำอวยพรเพื่อเปิดคูปอง", claimMessage:"ผมจะอัปเดตสิทธิ์ตามสถานะสมาชิกและการยืนยันที่เกี่ยวข้องครับ", careCheckedButton:"ตรวจสิทธิ์ CARE BACK แล้ว", careResumedButton:"อัปเดตสิทธิ์ CARE BACK แล้ว", promoLoading:"กำลังตรวจสอบสิทธิ์ CARE BACK อย่างปลอดภัยครับ" },
@@ -580,7 +581,7 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
   const secondaryReads = new Map();
 
   document.documentElement.lang = locale === "zh" ? "zh-CN" : locale;
-  const resolveTrustedWelcomeWorldInBrowser = (${resolveTrustedWelcomeWorld.toString()});
+  const resolveTrustedWelcomeWorldInBrowser = (${serializeLiffBrowserFunction(resolveTrustedWelcomeWorld)});
   function detectWorld(data, authority) {
     return resolveTrustedWelcomeWorldInBrowser(data, authority);
   }
