@@ -35,6 +35,31 @@ async function nextAsset(path, method) {
  } catch {return new Response(null,{status:502});}
 }
 
+async function nextLvPoints(request,env,ctx,base) {
+ if (request.method !== 'GET') return Response.json({error:'method_not_allowed'},{status:405,headers:{'Cache-Control':'private, no-store','Allow':'GET'}});
+ const options={headers:{'Cache-Control':'private, no-store'}};
+ try {
+   // Use the existing session-scoped QA wallet reader and its verified balance.
+   const wallet=new Request(origin+'/qa/kenji-cta/active/api/api/member/app/dashboard',{
+     headers:{cookie:request.headers.get('cookie')||''},
+   });
+   const response=await base.fetch(wallet,env,ctx);
+   if (response.status===401 || response.status===403) {
+     return Response.json({error:'qa_identity_required'},{...options,status:response.status});
+   }
+   if (response.ok) {
+     const {points}=await response.json();
+     if (points?.state==='empty' && points.confirmedBalance===null) {
+       return Response.json({resolution:'resolved',summary:{confirmedBalance:null}},options);
+     }
+     if (points?.state==='recorded' && Number.isSafeInteger(points.confirmedBalance)) {
+       return Response.json({resolution:'resolved',summary:{confirmedBalance:points.confirmedBalance}},options);
+     }
+   }
+ } catch {}
+ return Response.json({error:'qa_points_unavailable'},{...options,status:503});
+}
+
 export async function skin(request,env,ctx,base){
  const url=new URL(request.url);
  const verifiedEntry=['/my-mmd/','/my-mmd/entry','/my-mmd/home'].includes(url.pathname);const prefix=root+'/pr23/';
@@ -42,6 +67,9 @@ export async function skin(request,env,ctx,base){
  if (url.origin === origin && env.QA_ENABLED === 'true' && url.pathname.startsWith('/my-mmd-next-lv/')) {
    if (request.method !== 'GET' && request.method !== 'HEAD') return page('Method not allowed',405);
    return nextAsset(url.pathname, request.method);
+ }
+ if (url.origin === origin && env.QA_ENABLED === 'true' && url.pathname === '/api/member/app/points') {
+   return nextLvPoints(request,env,ctx,base);
  }
  if (url.origin === origin && env.QA_ENABLED === 'true' && url.pathname === '/qa/next-lv/home-access') {
    if (request.method !== 'GET') return page('Method not allowed',405);
