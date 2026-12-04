@@ -3065,13 +3065,19 @@ async function handleModelSessionAction(req, env) {
     let upstream;
     try {upstream=await env.EVENTS_WORKER.fetch(new Request('https://events-worker.internal/__internal/model/session/eta',{
       method:'POST',headers:{'content-type':'application/json','X-Internal-Token':serviceToken},
-      body:JSON.stringify({session_id:currentSession.session_id,model_record_id:modelId,eta_minutes:locationReport.eta_minutes,location_report:locationReport,agreed_location:currentSession.location_name}),signal:AbortSignal.timeout(10000),
+      body:JSON.stringify({session_id:currentSession.session_id,model_record_id:modelId,eta_minutes:locationReport.eta_minutes,location_report:locationReport,agreed_location:currentSession.location_name,expected_eta_updated_at:body.expected_eta_updated_at??null}),signal:AbortSignal.timeout(10000),
     }));locationEta=await upstream.json();} catch {return modelSessionJson({ok:false,error:'location_report_unconfirmed'},503);}
     if (!upstream.ok || locationEta?.ok!==true) return modelSessionJson({ok:false,error:locationEta?.error || 'location_report_unconfirmed'},upstream.status>=400?upstream.status:503);
     const fresh=await resolveModelSessionContext(req,env,body);
     if (!fresh.ok) return modelSessionJson({ok:false,error:fresh.error},fresh.status);
     const freshState=modelSessionStateFromRecord(fresh.tables,fresh.session),freshView=modelSessionResponseSession(fresh.tables,fresh.session);
-    if (fresh.session.id!==reread.session.id || freshView.location_name!==currentSession.location_name || !resolveModelSessionTransition(action,freshState.state).ok) return modelSessionJson({ok:false,error:'location_report_session_changed'},409);
+    if (fresh.session.id!==reread.session.id || freshView.location_name!==currentSession.location_name || await meetingBinding(env,fresh.session)!==body.context_binding || !resolveModelSessionTransition(action,freshState.state).ok) return modelSessionJson({ok:false,error:'location_report_session_changed'},409);
+    // A Jobs receipt proves the ETA, not that an earlier Admin transition completed.
+    // Never rewind a newer lifecycle state on a replay or an intervening transition.
+    if (normalizeSessionState(freshState.state)!==transition.to &&
+        (locationEta.idempotent!==false || normalizeSessionState(freshState.state)!==normalizeSessionState(stateInfo.state))) {
+      return modelSessionJson({ok:false,error:'location_report_state_review_required'},409);
+    }
     reread=fresh;stateInfo=freshState;
   }
   if (action === "start_travel" && !isBangkokJobDay(currentSession.job_date)) {
@@ -3092,7 +3098,7 @@ async function handleModelSessionAction(req, env) {
     patch[reasonField] = decline.reason;
   }
 
-  const updated = locationEta?.idempotent && normalizeSessionState(stateInfo.state)==='en_route'
+  const updated = locationReport && normalizeSessionState(stateInfo.state)===transition.to
     ? {ok:true,id:reread.session.id,fields:reread.session.fields}
     : await airtablePatchById(env, reread.tables.sessions.table, reread.session.id, patch);
   if (!updated.ok) return modelSessionJson({ ok: false, error: "schema_not_ready" }, 503);
