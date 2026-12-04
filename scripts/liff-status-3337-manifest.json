@@ -1,0 +1,88 @@
+{
+  "schema": "my_mmd_home_artifact_delta_v1",
+  "source_sha": "af6f1829a0651663a6ccf052d4717a538221ff0c",
+  "worker": "member-pages-worker",
+  "baseline_version": "7601dc6e-259b-458b-837d-091c4e2a931e",
+  "baseline_deployment": "1a82fcac-7a0a-4c4f-85d4-e55485fa12c8",
+  "main_module": "model-console-live-entrypoint.js",
+  "modules": [
+    {
+      "name": "model-console-live-entrypoint.js",
+      "type": "esm",
+      "before_sha256": "e5f5230c58e15b609c5b2c7fbc4360127ef952962c0c18b14269287e39b263be",
+      "after_sha256": "a17b49e572cbf1a7170dcbc75eef6e1b0928e67f79f2cf6b22dbc84a84c37482",
+      "patches": [
+        {
+          "id": "bootstrap-1",
+          "before": "  const CONFIG = ${safeConfig};\n  const entryLoading = (${installApprovedEntryLoading.toString()})(${createHypeLoaderMotion.toString()}, ${createEntryPercentMotion.toString()});\n  const renderLoadingProgress = ${renderCustomerProgress.toString()};\n  const customerLoading = (${createCustomerProgress.toString()})({ render: (panel, state) => { renderLoadingProgress(panel, state); entryLoading.update(state); }, request: window.fetch.bind(window) });\n  const fetch = customerLoading.fetch;\n  const loadDoubleMomentCard = ${loadDoubleMomentCard.toString()};\n  const CANONICAL_POINTS_PATH = \"/my-mmd/points\";\n",
+          "after": "  const CONFIG = ${safeConfig};\n  const entryLoading = (${serializeLiffBrowserFunction(installApprovedEntryLoading)})(${serializeLiffBrowserFunction(createHypeLoaderMotion)}, ${serializeLiffBrowserFunction(createEntryPercentMotion)});\n  const renderLoadingProgress = ${serializeLiffBrowserFunction(renderCustomerProgress)};\n  const customerLoading = (${serializeLiffBrowserFunction(createCustomerProgress)})({ render: (panel, state) => { renderLoadingProgress(panel, state); entryLoading.update(state); }, request: window.fetch.bind(window) });\n  const fetch = customerLoading.fetch;\n  const loadDoubleMomentCard = ${serializeLiffBrowserFunction(loadDoubleMomentCard)};\n  const CANONICAL_POINTS_PATH = \"/my-mmd/points\";\n",
+          "before_sha256": "8657e45dd7f6f7da51e2cf1d45f2e709d99495473cec431d266f24c15ce6ce03",
+          "after_sha256": "53d8633669584c282c95a0bd4ee5abbe05fa9bc56e7b4bc1f62d8908217b3434"
+        },
+        {
+          "id": "bootstrap-2",
+          "before": "  const introContinue = document.getElementById(\"intro-continue\");\n  const resolveVerifiedCustomerBrand = ${resolveVerifiedCustomerBrand.toString()};\n  const customerBrand = (${createCustomerBrand.toString()})(document.getElementById(\"customer-brand-v6\"));\n  const resetCustomerBrand = () => customerBrand.reset();\n  const accountUI = (${createAccountView.toString()})(document.getElementById(\"digital-account\"), memberApiFetch, () => currentMemberRef, () => clearMemberProfile());\n  const personalMainUI = (${createPersonalMainUI.toString()})(document.getElementById(\"personal-main\"), memberApiFetch);\n  const logoutButton = document.getElementById(\"member-logout\");\n",
+          "after": "  const introContinue = document.getElementById(\"intro-continue\");\n  const resolveVerifiedCustomerBrand = ${serializeLiffBrowserFunction(resolveVerifiedCustomerBrand)};\n  const customerBrand = (${serializeLiffBrowserFunction(createCustomerBrand)})(document.getElementById(\"customer-brand-v6\"));\n  const resetCustomerBrand = () => customerBrand.reset();\n  const accountUI = (${serializeLiffBrowserFunction(createAccountView)})(document.getElementById(\"digital-account\"), memberApiFetch, () => currentMemberRef, () => clearMemberProfile());\n  const personalMainUI = (${serializeLiffBrowserFunction(createPersonalMainUI)})(document.getElementById(\"personal-main\"), memberApiFetch);\n  const logoutButton = document.getElementById(\"member-logout\");\n",
+          "before_sha256": "7a920207b9f68a9337052f80a8c8adacf3c52d7d914e0abfabeec9d8d086edf7",
+          "after_sha256": "b260c9f251777604394a094987520502904f8c1a083c2777f90e5c32f41e7cdf"
+        },
+        {
+          "id": "bootstrap-3",
+          "before": "  document.documentElement.lang = locale === \"zh\" ? \"zh-CN\" : locale;\n  const resolveTrustedWelcomeWorldInBrowser = (${resolveTrustedWelcomeWorld.toString()});\n  function detectWorld(data, authority) {\n",
+          "after": "  document.documentElement.lang = locale === \"zh\" ? \"zh-CN\" : locale;\n  const resolveTrustedWelcomeWorldInBrowser = (${serializeLiffBrowserFunction(resolveTrustedWelcomeWorld)});\n  function detectWorld(data, authority) {\n",
+          "before_sha256": "159bbecd5fd46aadadabdc00e8175bf282b0ab6eebaab7a316035220ac192778",
+          "after_sha256": "77453555ead314fd782b42a779e1151a3aff388a0b8a388fe4e8c69b21c3e8c0"
+        },
+        {
+          "id": "bootstrap-4",
+          "before": "  const CONFIG = ${safeConfig};\n  const entryLoading = (${installApprovedEntryLoading2.toString()})(${createHypeLoaderMotion2.toString()}, ${createEntryPercentMotion2.toString()});\n  const renderLoadingProgress = ${renderCustomerProgress2.toString()};\n  const flowDiagnostic = (${createFlowDiagnosticSender.toString()})(window.fetch.bind(window));\n  const referenceFetch = (${createReferenceFetch.toString()})(window.fetch.bind(window));\n  const loaderVisibility = new Map();\n  const customerLoading = (${createCustomerProgress2.toString()})({ diagnostic:flowDiagnostic, render: (panel, state) => {\n    renderLoadingProgress(panel, state); entryLoading.update(state);\n",
+          "after": "  const CONFIG = ${safeConfig};\n  const entryLoading = (${serializeLiffBrowserFunction(installApprovedEntryLoading2)})(${serializeLiffBrowserFunction(createHypeLoaderMotion2)}, ${serializeLiffBrowserFunction(createEntryPercentMotion2)});\n  const renderLoadingProgress = ${serializeLiffBrowserFunction(renderCustomerProgress2)};\n  const flowDiagnostic = (${serializeLiffBrowserFunction(createFlowDiagnosticSender)})(window.fetch.bind(window));\n  const referenceFetch = (${serializeLiffBrowserFunction(createReferenceFetch)})(window.fetch.bind(window));\n  const loaderVisibility = new Map();\n  const customerLoading = (${serializeLiffBrowserFunction(createCustomerProgress2)})({ diagnostic:flowDiagnostic, render: (panel, state) => {\n    renderLoadingProgress(panel, state); entryLoading.update(state);\n",
+          "before_sha256": "bce711fa94afaafa8f1dfbd9c2576ad6a0267c2deb65b6e33278783d2bd970e7",
+          "after_sha256": "73d5a0e85862535210037fb983252e67ef68166e94925bdaa877b74accbe1557"
+        },
+        {
+          "id": "bootstrap-5",
+          "before": "  const fetch = customerLoading.fetch;\n  const loadDoubleMomentCard = ${loadDoubleMomentCard2.toString()};\n  const CANONICAL_POINTS_PATH = \"/my-mmd/points\";\n",
+          "after": "  const fetch = customerLoading.fetch;\n  const loadDoubleMomentCard = ${serializeLiffBrowserFunction(loadDoubleMomentCard2)};\n  const CANONICAL_POINTS_PATH = \"/my-mmd/points\";\n",
+          "before_sha256": "4b030fecb3bed88e7e65c2a75bdb92007fdc8446bf7df84b1ea691c0260c4b84",
+          "after_sha256": "e413ef0bc5e120d8565da2e9c66f91eae75208ea319f4c945b337d2c50f91d76"
+        },
+        {
+          "id": "bootstrap-6",
+          "before": "  const introContinue = document.getElementById(\"intro-continue\");\n  const resolveVerifiedCustomerBrand = ${resolveVerifiedCustomerBrand2.toString()};\n  const customerBrand = (${createCustomerBrand2.toString()})(document.getElementById(\"customer-brand-v6\"));\n  function setNowHeading(audience) {\n",
+          "after": "  const introContinue = document.getElementById(\"intro-continue\");\n  const resolveVerifiedCustomerBrand = ${serializeLiffBrowserFunction(resolveVerifiedCustomerBrand2)};\n  const customerBrand = (${serializeLiffBrowserFunction(createCustomerBrand2)})(document.getElementById(\"customer-brand-v6\"));\n  function setNowHeading(audience) {\n",
+          "before_sha256": "dfe6eda9c9af36bdbc09d14cc31e726633a79121762b84137d28a30108d45a68",
+          "after_sha256": "fb5ee20f646f3e4fca1f13eb158c9bba8e6d0588acf4d16b2a86fc3c424d7121"
+        },
+        {
+          "id": "bootstrap-7",
+          "before": "  const resetCustomerBrand = () => { setNowHeading(\"unresolved\"); customerBrand.reset(); };\n  const accountUI = (${createAccountView2.toString()})(document.getElementById(\"digital-account\"), memberApiFetch, () => currentMemberRef, () => clearMemberProfile());\n  const memberBookingUI = (${createMemberBookingUI.toString()})(document.getElementById(\"member-booking\"), memberApiFetch, () => profileReady ? currentMemberRef : \"\", CONFIG.bookingModel, CONFIG.bookingScope);\n  const personalMainUI = (${createPersonalMainUI2.toString()})(document.getElementById(\"personal-main\"), memberApiFetch);\n  const logoutButton = document.getElementById(\"member-logout\");\n",
+          "after": "  const resetCustomerBrand = () => { setNowHeading(\"unresolved\"); customerBrand.reset(); };\n  const accountUI = (${serializeLiffBrowserFunction(createAccountView2)})(document.getElementById(\"digital-account\"), memberApiFetch, () => currentMemberRef, () => clearMemberProfile());\n  const memberBookingUI = (${serializeLiffBrowserFunction(createMemberBookingUI)})(document.getElementById(\"member-booking\"), memberApiFetch, () => profileReady ? currentMemberRef : \"\", CONFIG.bookingModel, CONFIG.bookingScope);\n  const personalMainUI = (${serializeLiffBrowserFunction(createPersonalMainUI2)})(document.getElementById(\"personal-main\"), memberApiFetch);\n  const logoutButton = document.getElementById(\"member-logout\");\n",
+          "before_sha256": "e0220fae8f5346b66b35260de50e0158b10999a9d06383aad2f038cc61a58bdb",
+          "after_sha256": "de536c952d7b26d7378ca191d3365e2772b8c578de919c8cf02ee3ff897f642e"
+        },
+        {
+          "id": "bootstrap-8",
+          "before": "  const yourRequestStatus = document.getElementById(\"your-request-status\");\n  const sourcingUI = (${createModelSourcingUI.toString()})(yourRequestForm);\n  const locale = CONFIG.language || \"th\";\n",
+          "after": "  const yourRequestStatus = document.getElementById(\"your-request-status\");\n  const sourcingUI = (${serializeLiffBrowserFunction(createModelSourcingUI)})(yourRequestForm);\n  const locale = CONFIG.language || \"th\";\n",
+          "before_sha256": "d3460703bcbfa2ef7cafe3e13d862edb67f3d30d6aca72c9e55e8a04b4d5befc",
+          "after_sha256": "9a5a01195c27515eb54ab7c2a4c3b14eeb361e763a21ff9d230be5018381d7f7"
+        },
+        {
+          "id": "bootstrap-9",
+          "before": "  document.documentElement.lang = locale === \"zh\" ? \"zh-CN\" : locale;\n  const resolveTrustedWelcomeWorldInBrowser = (${resolveTrustedWelcomeWorld2.toString()});\n  function detectWorld(data, authority) {\n",
+          "after": "  document.documentElement.lang = locale === \"zh\" ? \"zh-CN\" : locale;\n  const resolveTrustedWelcomeWorldInBrowser = (${serializeLiffBrowserFunction(resolveTrustedWelcomeWorld2)});\n  function detectWorld(data, authority) {\n",
+          "before_sha256": "bf62853953226cc4ef1a1a64b7c46e780424aead0577cb4138b8ef32ddabc0bc",
+          "after_sha256": "193c797d9d5defc5616b34595c4a7b1b451ca8030bfb05c5bd5aa905d411bef6"
+        },
+        {
+          "id": "bootstrap-10",
+          "before": "//# sourceMappingURL=model-console-live-entrypoint.js.map\n",
+          "after": "//# sourceMappingURL=model-console-live-entrypoint.js.map\n\nfunction serializeLiffBrowserFunction(fn) {\n  return fn.toString().replace(/\\b__name\\d+(?=\\s*\\()/g, '__name');\n}\n",
+          "before_sha256": "7a4cf596e09a5fdcd72edd1fa2cddc30e606dd0a0db21b60988fea28f31c27df",
+          "after_sha256": "dc37d95f915102f17a6256ab3d39d053e330fb6a148c49793aa0e2ca89c8c96b"
+        }
+      ]
+    }
+  ]
+}
