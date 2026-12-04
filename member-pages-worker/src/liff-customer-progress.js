@@ -45,7 +45,8 @@ export function createCustomerProgress({ render, request, diagnostic = () => {},
     const updates = method === 'GET' && ['/api/v1/member/updates/list', '/api/member/app/updates'].includes(path);
     const diagnosticKind = method === 'POST' && path === '/member/api/liff/start' ? 'start'
       : history ? 'history' : updates ? 'updates' : null;
-    const panel = updates ? 'digital-news-progress' : /history/.test(path) ? 'history-panel' : /credit/.test(path) ? 'credits'
+    const personalMain = path === '/api/member/app/personal-main';
+    const panel = personalMain ? 'personal-main' : updates ? 'digital-news-progress' : /history/.test(path) ? 'history-panel' : /credit/.test(path) ? 'credits'
       : /coupon|care-back\/wallet/.test(path) ? 'coupons' : /care|wish/.test(path) ? 'care'
       : /customer.request|evidence/.test(path) ? 'my-requests'
       : /renewal/.test(path) ? 'package' : /catalog|purchase/.test(path) ? 'signup'
@@ -62,7 +63,7 @@ export function createCustomerProgress({ render, request, diagnostic = () => {},
       const elapsed = Date.now() - startedAt;
       try { diagnostic({ event:`loader.${diagnosticKind}.${phase}`, durationMs:Math.min(300000, Math.max(0, Number.isFinite(elapsed) ? elapsed : 0)), pending:Math.min(1000, Math.max(0, tasks.size)) }); } catch { /* diagnostics must never affect the request */ }
     };
-    const task = { panel, stage:0, optional:preview || updates, scope:bootstrap ? 'bootstrap' : 'member', key:method + ':' + String(url), diagnostic:emit };
+    const task = { panel, stage:0, optional:personalMain || preview || updates, scope:bootstrap ? 'bootstrap' : 'member', key:method + ':' + String(url), diagnostic:emit };
     tasks.set(id, task); publish(panel);
     emit('requested');
     const controller = new AbortController();
@@ -75,8 +76,8 @@ export function createCustomerProgress({ render, request, diagnostic = () => {},
     try {
       const response = await request(url, { ...init, signal:controller.signal });
       emit('headers');
-      // Authentication failures are critical even on an optional read.
-      if (current() && [401, 403].includes(response.status)) tasks.get(id).optional = false;
+      // Personal Main handles access failures inside its own section.
+      if (current() && !personalMain && [401, 403].includes(response.status)) tasks.get(id).optional = false;
       if (current() && preview && response.status === 404) tasks.get(id).optional = false;
       if (current()) { tasks.get(id).stage = 1; publish(panel); }
       // Keep the bar and existing serialized session lane until the body is read.
@@ -156,6 +157,7 @@ export function renderCustomerProgress(panel, state) {
       if (!bootRetry.dataset.bound) { bootRetry.dataset.bound = 'true'; bootRetry.addEventListener('click', () => window.location.reload()); }
     }
   }
+  if (panel === 'personal-main') return; // The section owns its progress, message and retry.
   const profile = document.getElementById('profile');
   const host = document.getElementById(panel === 'home' && profile?.classList.contains('hidden') ? 'customer-entry-progress' : panel);
   if (!host || !document.createElement || !host.prepend) return;
