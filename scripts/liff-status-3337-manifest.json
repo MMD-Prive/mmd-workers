@@ -1,6 +1,6 @@
 {
   "schema": "my_mmd_home_artifact_delta_v1",
-  "source_sha": "af6f1829a0651663a6ccf052d4717a538221ff0c",
+  "source_sha": "ec3f135438bf6f9490e7d879a734f837317ea890",
   "worker": "member-pages-worker",
   "baseline_version": "7601dc6e-259b-458b-837d-091c4e2a931e",
   "baseline_deployment": "1a82fcac-7a0a-4c4f-85d4-e55485fa12c8",

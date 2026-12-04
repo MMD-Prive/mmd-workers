@@ -530,7 +530,7 @@ jobs:
         run: node --test scripts/my-status-3337-release.test.mjs scripts/care-back-november-policy-release.test.mjs scripts/member-pages-owner-approval.test.mjs
       - name: Upload the pinned My Status bootstrap delta
         env:
-          APPROVED_SOURCE_SHA: af6f1829a0651663a6ccf052d4717a538221ff0c
+          APPROVED_SOURCE_SHA: ec3f135438bf6f9490e7d879a734f837317ea890
           GH_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: b176eda1172b741fd2e58904cc9d77c5
@@ -539,7 +539,7 @@ jobs:
           APPROVAL_REF: ${{ inputs.approval_ref }}
           APPROVED_SHA: ${{ inputs.approved_sha }}
           PATCH_MANIFEST: scripts/liff-status-3337-manifest.json
-          EXPECTED_MANIFEST_SHA256: 7ac86a7cf2178fb51d34b344ac90e860a9f26401648e878acadaf44890953c33
+          EXPECTED_MANIFEST_SHA256: 42e7a04f4ff6a7051d404a6e6cf318b4a6d61728a5c053e27a1d19aeb30e2dc4
           EXPECTED_MODULE_SHA256: e5f5230c58e15b609c5b2c7fbc4360127ef952962c0c18b14269287e39b263be
           EXPECTED_VERSION: 7601dc6e-259b-458b-837d-091c4e2a931e
           EXPECTED_DEPLOYMENT: 1a82fcac-7a0a-4c4f-85d4-e55485fa12c8
