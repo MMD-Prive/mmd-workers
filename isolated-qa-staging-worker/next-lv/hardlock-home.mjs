@@ -21,7 +21,7 @@ const skinOrigin='https://my-mmd-skin-qa-20261117.malemodel-bkk.workers.dev';
 async function nextAsset(path, method) {
  const key=path.slice('/my-mmd-next-lv/'.length);
  if (Object.hasOwn(localFiles,key)) {
-   const type=key.endsWith('.js')?'text/javascript':'text/html; charset=utf-8';
+   const type=key.endsWith('.js')?'text/javascript':key.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8';
    return new Response(method==='HEAD'?null:localFiles[key],{headers:{'Content-Type':type,'Cache-Control':'no-cache'}});
  }
  if (!Object.hasOwn(digests,key)) return new Response(null,{status:404});
