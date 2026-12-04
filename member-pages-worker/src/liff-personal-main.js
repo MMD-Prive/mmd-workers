@@ -28,7 +28,15 @@ export function createPersonalMainUI(root,request){
     try{
       const response=await request('/api/member/app/personal-main',{method:id?'PUT':'GET',credentials:'same-origin',cache:'no-store',headers:{'content-type':'application/json',accept:'application/json'},...(id?{body:JSON.stringify({id})}:{})});
       const data=await response.json();if(turn!==generation)return;
-      if(response.status===401){reset();return;}
+      if(response.status===401){
+        reset();
+        root.hidden=false;
+        showChoice(false);
+        get('[data-pm-title]').textContent='ผู้ช่วยของคุณ';
+        message('ยังยืนยันสิทธิ์ Personal Main สำหรับบัญชีนี้ไม่ได้ครับ');
+        get('[data-pm-retry]').hidden=false;
+        return;
+      }
       if(!response.ok||data.ok!==true||data.authority!=='member-pages-worker'||(data.selected && !known(data.selected.id)) || (id && data.selected?.id!==id))throw Error('unavailable');
       apply(data.selected);message(selected?'เลือกแล้วครับ เปลี่ยนได้ทุกเมื่อ':'เลือกคนที่คุณอยากให้ช่วยดูแลในแอปครับ');
     }catch{if(turn===generation){apply(null);showChoice(false);message('ยังตรวจสอบผู้ช่วยไม่ได้ครับ ข้อมูลสมาชิกส่วนอื่นยังเปิดดูได้');get('[data-pm-retry]').hidden=false;}}
@@ -53,5 +61,5 @@ export function createPersonalMainUI(root,request){
     }catch{if(turn===generation)message('ยังตอบไม่ได้ครับ ข้อความยังอยู่ในช่องพิมพ์ ไม่มีการส่งซ้ำอัตโนมัติ');}
     finally{if(turn===generation)loading(false);}
   });
-  return {load:()=>preference(),reset,setAudience,open(){if(root.hidden)return;if(selected)get('[data-pm-chat]').hidden=false;else showChoice(true);root.scrollIntoView?.({block:'center',behavior:'auto'});}};
+  return {load:()=>preference(),reset,setAudience,open(){if(root.hidden)return;if(selected)get('[data-pm-chat]').hidden=false;else if(!busy && get('[data-pm-retry]').hidden)showChoice(true);root.scrollIntoView?.({block:'center',behavior:'auto'});}};
 }
