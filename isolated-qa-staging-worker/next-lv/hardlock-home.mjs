@@ -1,3 +1,4 @@
+import {personalMainAccess} from './personal-main-access-qa.mjs';
 import {digests,localFiles} from './next-lv-assets.mjs';
 import {localizedHome, localizeAd} from './locale-home-qa.mjs';
 import {verifiedPrivateHome} from "./private-verified-home.mjs";
@@ -76,6 +77,7 @@ async function nextLvPoints(request,env,ctx,base) {
 
 export async function skin(request,env,ctx,base){
  const url=new URL(request.url);
+ if (url.pathname === '/qa/personal-main/access') return personalMainAccess(request, env, verifiedHomeAccount);
  const verifiedEntry=['/my-mmd/','/my-mmd/entry','/my-mmd/home'].includes(url.pathname);const prefix=root+'/pr23/';
  const preview=url.pathname.startsWith(prefix)?url.pathname.slice(prefix.length):'';
  if (url.origin === origin && env.QA_ENABLED === 'true' && url.pathname.startsWith('/my-mmd-next-lv/')) {

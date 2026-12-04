@@ -1,10 +1,9 @@
+import {personalMainDenial} from '../../shared/personal-main-access.mjs';
 import {personalMain, PERSONAL_MAINS} from '../../shared/personal-main-catalog.mjs';
 const PATH='/api/member/app/personal-main';
 const headers={'cache-control':'private, no-store',vary:'Cookie','x-content-type-options':'nosniff'};
 export const isPersonalMainRequest=request=>new URL(request.url).pathname.replace(/\/$/,'')===PATH;
-const verified=session=>session?.memberExists===true && /^[A-Za-z0-9_-]{3,160}$/.test(session.memberId||'') && !!session.lineUserId
-  && (!session.memberProfile?.member_id || session.memberProfile.member_id===session.memberId)
-  && ['active','grace','expired'].includes(session.memberProfile?.membership_status);
+const verified = session => personalMainDenial(session) === null;
 async function preferenceKey(session){
   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([session.memberId,session.lineUserId])));
   return 'personal-main:v1:'+Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
