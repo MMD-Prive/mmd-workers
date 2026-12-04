@@ -242,13 +242,11 @@ export class EtaIntentCoordinator {
       if (!events) return unavailable();
     } catch { return unavailable(); }
 
-    const [, , etaMinutes, expected, report, agreedLocation] = intent;
+    const [, , etaMinutes, , report, agreedLocation] = intent;
     const matches = events.filter(e => e.intent_key === pending);
     if (!matches.length) {
-      // A different ETA watermark cannot prove absence (e.g. another writer changed history).
-      if (latestEtaTimestamp(events) !== expected) return uncertain();
-      await storage.delete(['pending',key]);
-      return;
+      // Airtable can still commit an in-flight PATCH after this read.
+      return uncertain();
     }
     const [event] = matches;
     if (matches.length !== 1 || event.event !== 'eta_update' || event.eta_minutes !== etaMinutes || !Number.isFinite(Date.parse(event.ts)))

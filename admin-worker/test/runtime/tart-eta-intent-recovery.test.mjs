@@ -53,6 +53,12 @@ async function fixture(){
         if(stats.reject){
           const failure=stats.reject;stats.reject=null;
           if(failure==='timeout'){
+            // The upstream write can survive cancellation of the HTTP request.
+            stats.commitLate=()=>{
+              delete stats.commitLate;
+              Object.assign(jobs.find(j=>j.id===id).fields,patch);
+              stats.writes.push(id);
+            };
             await delay(5500);
             return Response.json({error:'synthetic_timeout_without_commit'},{status:504});
           }
@@ -145,7 +151,9 @@ test('local configured Admin -> Events pair',async t=>{
   }finally{await f.runtime.dispose();}
 });
 
-for(const failure of [422,429,'timeout'])test('ETA can advance after upstream '+failure,async()=>{
+for(const failure of [422,429,'timeout'])test(failure==='timeout'
+  ? 'a late PATCH blocks newer ETA until its commit is visible and cannot overwrite it'
+  : 'ETA can advance after upstream '+failure,async()=>{
   const f=await fixture();
   try{
     const s=f.sessions[0],job=f.jobs[0],post=b=>f.action(sessionCookie(s),b);
@@ -162,7 +170,19 @@ for(const failure of [422,429,'timeout'])test('ETA can advance after upstream '+
       job.fields.events_json='{invalid';
       assert.equal(check(await post(after),503).error,'eta_reconcile_unavailable');
       job.fields.events_json='[]';
+      for(const r of await eight(()=>post(after)))assert.equal(check(r,409).error,'eta_write_uncertain');
+      assert.equal(check(await post(before),409).error,'eta_write_uncertain');
       assert.equal(f.stats.attempts.length,1);
+      f.stats.commitLate();
+      const [saved]=JSON.parse(job.fields.events_json);
+      const newer={...after,expected_eta_updated_at:saved.ts};
+      for(const r of await eight(()=>post(newer)))check(r,200);
+      for(const r of await eight(()=>post(before)))assert.equal(check(r,200).eta.updated_at,saved.ts);
+      assert.deepEqual(f.stats.attempts,[job.id,job.id]);
+      assert.deepEqual(f.stats.writes,[job.id,job.id]);
+      assert.deepEqual(JSON.parse(job.fields.events_json).map(e=>e.intent_key),[before.intent_key,after.intent_key]);
+      assert.deepEqual(f.stats.unexpected,[]);
+      return;
     }
     const receipts=(await eight(()=>post(after))).map(r=>check(r,200).eta.updated_at);
     assert.equal(new Set(receipts).size,1);
