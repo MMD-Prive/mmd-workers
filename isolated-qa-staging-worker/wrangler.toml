@@ -11,3 +11,7 @@ service = "mmd-auth-worker-staging"
 [[r2_buckets]]
 binding = "QA_STORAGE"
 bucket_name = "mmd-isolated-qa-staging"
+
+[[services]]
+binding = "NEXT_LV_SKIN_QA"
+service = "my-mmd-skin-qa-20261117"

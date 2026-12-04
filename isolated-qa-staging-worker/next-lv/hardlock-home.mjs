@@ -18,21 +18,36 @@ const page=(body,status=200)=>new Response(body,{status,headers});
 const esc=value=>String(value).replace(/[<>&"']/g,c=>'&#'+c.charCodeAt(0)+';');
 
 const skinOrigin='https://my-mmd-skin-qa-20261117.malemodel-bkk.workers.dev';
-async function nextAsset(path, method) {
+function assetFailure(reason, upstreamStatus) {
+ const diagnosticHeaders={'Cache-Control':'private, no-store','X-MMD-QA-Asset-Error':reason};
+ if (upstreamStatus !== undefined) diagnosticHeaders['X-MMD-QA-Asset-Upstream-Status']=String(upstreamStatus);
+ return new Response(null,{status:502,headers:diagnosticHeaders});
+}
+
+async function nextAsset(path, method, skinService) {
  const key=path.slice('/my-mmd-next-lv/'.length);
  if (Object.hasOwn(localFiles,key)) {
    const type=key.endsWith('.js')?'text/javascript':key.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8';
    return new Response(method==='HEAD'?null:localFiles[key],{headers:{'Content-Type':type,'Cache-Control':'no-cache'}});
  }
  if (!Object.hasOwn(digests,key)) return new Response(null,{status:404});
+ if (!skinService) return assetFailure('missing-skin-binding');
+ let asset;
  try {
-   const asset=await fetch(skinOrigin+path,{redirect:'error',credentials:'omit',signal:AbortSignal.timeout(10000)});
-   if (!asset.ok) return new Response(null,{status:502});
-   const bytes=await asset.arrayBuffer();
-   const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
-   if (hash!==digests[key]) return new Response(null,{status:502});
-   return new Response(method==='HEAD'?null:bytes,{headers:{'Content-Type':asset.headers.get('Content-Type')||'application/octet-stream','Cache-Control':'private, max-age=0, must-revalidate'}});
- } catch {return new Response(null,{status:502});}
+   asset=await skinService.fetch(new Request(skinOrigin+path,{redirect:'manual',signal:AbortSignal.timeout(10000)}));
+ } catch {
+   return assetFailure('fetch-error');
+ }
+ if (!asset.ok) return assetFailure('upstream-status', asset.status);
+ let bytes;
+ try {
+   bytes=await asset.arrayBuffer();
+ } catch {
+   return assetFailure('body-read-error');
+ }
+ const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+ if (hash!==digests[key]) return assetFailure('hash-mismatch');
+ return new Response(method==='HEAD'?null:bytes,{headers:{'Content-Type':asset.headers.get('Content-Type')||'application/octet-stream','Cache-Control':'private, max-age=0, must-revalidate'}});
 }
 
 async function nextLvPoints(request,env,ctx,base) {
@@ -66,7 +81,7 @@ export async function skin(request,env,ctx,base){
  const preview=url.pathname.startsWith(prefix)?url.pathname.slice(prefix.length):'';
  if (url.origin === origin && env.QA_ENABLED === 'true' && url.pathname.startsWith('/my-mmd-next-lv/')) {
    if (request.method !== 'GET' && request.method !== 'HEAD') return page('Method not allowed',405);
-   return nextAsset(url.pathname, request.method);
+   return nextAsset(url.pathname, request.method, env.NEXT_LV_SKIN_QA);
  }
  if (url.origin === origin && env.QA_ENABLED === 'true' && url.pathname === '/api/member/app/points') {
    return nextLvPoints(request,env,ctx,base);
