@@ -3,13 +3,12 @@ import {personalMain, PERSONAL_MAINS} from '../../shared/personal-main-catalog.m
 const PATH='/api/member/app/personal-main';
 const headers={'cache-control':'private, no-store',vary:'Cookie','x-content-type-options':'nosniff'};
 export const isPersonalMainRequest=request=>new URL(request.url).pathname.replace(/\/$/,'')===PATH;
-const verified = session => personalMainDenial(session) === null;
 async function preferenceKey(session){
   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([session.memberId,session.lineUserId])));
   return 'personal-main:v1:'+Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
 }
 export async function readPersonalMain(env,session){
-  if(!verified(session))return null;
+  if(personalMainDenial(session))return null;
   if(!env.LIFF_IDENTITY_KV?.get)throw Error('preference_unavailable');
   const value=await env.LIFF_IDENTITY_KV.get(await preferenceKey(session),'json');
   return value?.schema===1 ? personalMain(value.id) : null;
@@ -22,7 +21,11 @@ export async function handlePersonalMain(request,env,readSession){
   if(request.method==='PUT' && (!['https://mmdbkk.com','https://www.mmdbkk.com'].includes(url.origin) || request.headers.get('origin')!==url.origin))return respond({ok:false,error:'origin_not_allowed'},403);
   try {
     const session=await readSession(request,env);
-    if(!verified(session))return respond({ok:false,error:'member_session_required'},401);
+    const denial = personalMainDenial(session);
+    if (denial) {
+      if (request.method === 'GET') console.warn(denial);
+      return respond({ok:false,error:'member_session_required'},401);
+    }
     if(request.method==='PUT' && session.readGraceOnly===true)return respond({ok:false,error:'member_session_superseded'},401);
     if(request.method==='GET')return respond({ok:true,selected:await readPersonalMain(env,session),choices:PERSONAL_MAINS,authority:'member-pages-worker'});
     if(!request.headers.get('content-type')?.startsWith('application/json'))return respond({ok:false,error:'json_required'},415);
