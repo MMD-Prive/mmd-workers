@@ -1,0 +1,80 @@
+const assert = require('node:assert/strict');
+const {localFiles} = require('./next-lv/next-lv-assets.mjs');
+const {JSDOM, ResourceLoader, VirtualConsole} = require('jsdom');
+const cases = ['home','sigil-home','news','article','story','services','menu','membership','red','points','wallet','history','profile','care','coupon','coupon-terms','access','access-pending','about','hiei-y4','network-error','session-expired','booking-denied','booking-error','concierge'];
+function fixture(world) {
+  return 'window.MMDBridge = ' + `{
+    provider: {
+      getDashboard: async () => ({}),
+      getMembership: async () => ({brandAudience: ${JSON.stringify(world)}, access: 'granted'}),
+      getProfile: async () => ({}),
+      getPoints: async () => ({}),
+      getCredits: async () => ({}),
+      getCoupons: async () => ({items:[]}),
+      getHistory: async () => ({items:[]})
+    },
+    isMembershipResolved: () => true,
+    isSessionRequiredError: () => false,
+    isPointsResolved: () => false,
+    fetchCredits: async () => ({}),
+    selectWallet: () => ({resolved:false}),
+    isHistoryResolved: () => false,
+    isCouponsResolved: () => false,
+    pointsBalanceForDisplay: () => null,
+    memberFailureKind: () => 'fixture',
+    formatMemberDate: () => null
+  }`;
+}
+class Source extends ResourceLoader {
+  constructor(world){super();this.world=world}
+  fetch(url) {
+    const name = new URL(url).pathname.replace('/my-mmd-next-lv/','');
+    if (name === 'bridge.js') return Promise.resolve(Buffer.from(fixture(this.world)));
+    if (name.endsWith('.js') || name.endsWith('.css')) return Promise.resolve(Buffer.from(localFiles[name]));
+    return null;
+  }
+}
+async function load(world, view, lang = 'th') {
+  const errors=[];
+  const console = new VirtualConsole();
+  console.on('jsdomError', error => { if(!error.message.includes('Could not parse CSS')) errors.push(error); });
+  const dom = new JSDOM(localFiles['index.live.html'], {
+    url: 'https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/my-mmd/home?view='+view+'&world='+world+'&lang='+lang,
+    pretendToBeVisual:true, runScripts:'dangerously', resources:new Source(world), virtualConsole:console,
+    beforeParse(window){window.matchMedia=()=>({matches:true,addEventListener(){},removeEventListener(){}});window.scrollTo=()=>{};window.fetch=async(url)=>url==='/qa/next-lv/home-access'?({ok:true,status:200,json:async()=>({audience:world})}):({ok:false,status:404,json:async()=>({})});}
+  });
+  await new Promise(resolve => dom.window.addEventListener('load',resolve,{once:true}));
+  await new Promise(resolve => setImmediate(resolve));
+  const doc = dom.window.document;
+  assert.equal(doc.documentElement.dataset.mmdApp,'2027',view);
+  assert.ok(doc.querySelector('#app main')?.textContent.trim(),view);
+  assert.deepEqual(errors.map(e=>e.message),[],view);
+  return dom;
+}
+(async()=>{
+  let checked=0;
+  for(const world of ['public','sigil']){
+    for(const view of cases.filter(v=>v!==(world==='sigil'?'home':'sigil-home'))){
+      const dom=await load(world,view);
+      await new Promise(resolve => setImmediate(resolve)); dom.window.close();checked++;
+    }
+    for(const lang of ['th','en','zh']){
+      const dom=await load(world,'concierge',lang);
+      const doc=dom.window.document;
+      assert.match(doc.querySelector('#kenji-title')?.textContent || doc.querySelector('main').textContent.slice(0,300),/วันนี้|How can|今天/);
+      assert.equal(doc.documentElement.lang,lang==='zh'?'zh-CN':lang);
+      assert.deepEqual([...doc.querySelectorAll('.kenji-actions > button')].map(x=>x.dataset.go),['booking','history','membership','care']);
+      const bookingUrl=dom.window.eval('RT.bookingUrl(world)');
+      assert.equal(bookingUrl,world==='sigil'?'/my-mmd/sigil/booking':'/my-mmd/home?view=discovery');
+      const portrait=doc.querySelector('.kenji-portrait img').getAttribute('src');
+      assert.equal(portrait,world==='sigil'?'kenji-booking/private-concierge.webp':'assets/kenji-mmd-prive-suit-v2.webp');
+      for(const view of ['history','membership','care']){
+        doc.querySelector('.kenji-actions [data-go="'+view+'"]').click();
+        assert.equal(new URL(dom.window.location.href).searchParams.get('view'),view);
+        dom.window.eval("go('concierge', world)");
+      }
+      await new Promise(resolve => setImmediate(resolve)); dom.window.close();checked++;
+    }
+  }
+  console.log(checked+' view and locale cases passed with local member fixtures');
+})().catch(err=>{console.error(err);process.exitCode=1});
