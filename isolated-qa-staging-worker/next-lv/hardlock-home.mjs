@@ -79,6 +79,28 @@ async function nextLvPoints(request,env,ctx,base) {
 
 export async function skin(request,env,ctx,base){
  const url=new URL(request.url);
+ if (url.origin === origin && url.pathname === '/qa/next-lv/membership') {
+   const fail = status => Response.json({error:'membership_unavailable'}, {status, headers:{'Cache-Control':'private, no-store'}});
+   if (env.QA_ENABLED !== 'true') return fail(404);
+   if (request.method !== 'GET') return fail(405);
+   if (url.search) return fail(400);
+   try {
+     const access = await stageAccess(request, env);
+     if (access.status !== 200) return fail(access.status);
+     if (!access.privateMember) return fail(403);
+     const account = await verifiedHomeAccount(request, env);
+     if (!account?.subject) return fail(401);
+     const secret = env.QA_AUTH_RESOLVER_SECRET;
+     if (!env.QA_MEMBER_PAGES?.fetch || typeof secret !== 'string' || secret.length < 32) return fail(503);
+     const result = await env.QA_MEMBER_PAGES.fetch(new Request('https://member-pages-line-qa.internal/home/membership', {
+       method:'POST', redirect:'error', signal:AbortSignal.timeout(7000),
+       headers:{'Content-Type':'application/json','x-mmd-member-resolver-secret':secret},
+       body:JSON.stringify({lineSubject:account.subject}),
+     }));
+     if (!result.ok) return fail(result.status === 403 ? 403 : 503);
+     return Response.json(await result.json(), {headers:{'Cache-Control':'private, no-store','Vary':'Cookie'}});
+   } catch { return fail(503); }
+ }
  if (url.pathname === '/qa/personal-main/access') return personalMainAccess(request, env, verifiedHomeAccount);
  const verifiedEntry=['/my-mmd/','/my-mmd/entry','/my-mmd/home'].includes(url.pathname);const prefix=root+'/pr23/';
  const preview=url.pathname.startsWith(prefix)?url.pathname.slice(prefix.length):'';
