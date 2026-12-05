@@ -46,7 +46,7 @@
     "enabled": false,
     "version": 5
   },
-  "release_ready": false,
+  "release_ready": true,
   "patches": [
     {
       "id": "same-event-claim-input",
