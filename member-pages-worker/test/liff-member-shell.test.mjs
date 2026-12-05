@@ -1649,3 +1649,9 @@ test("unresolved Status Verify submits evidence with its session binding", async
   assert.equal(form.removed, true);
   assert.equal(notices.at(-1), "ส่งข้อมูลให้เปอร์ตรวจแล้วครับ · เลขคำขอ " + requestId);
 });
+
+test("normal member profile exposes an explicit Telegram connect action independently of account hydration", async () => {
+  const html = await (await shell("/member/liff?intent=status&world=public")).text();
+  assert.match(html, /id="account"[\s\S]*?id="member-connect-telegram"/);
+  assert.match(html, /fetch\("\/member\/api\/liff\/telegram-bind"/);
+});
