@@ -1,4 +1,5 @@
 import { CAPABILITIES } from "./member-entitlement-resolver.js";
+import { protectedRoomPolicy } from "./protected-telegram-room-policy.js";
 
 const PRIVATE_DRIVE = new Set([
   CAPABILITIES.PRIVATE_STANDARD,
@@ -15,12 +16,6 @@ const PREMIUM_DRIVE = new Set([
   CAPABILITIES.BLACK_CARD,
 ]);
 
-const TELEGRAM_ROOM_BY_CAPABILITY = Object.freeze({
-  [CAPABILITIES.VIP]: "vip",
-  [CAPABILITIES.SVIP]: "svip",
-  [CAPABILITIES.BLACK_CARD]: "black",
-});
-
 export function planDownstreamAccess(snapshot, current = {}) {
   const currentDrive = unique(current.drive_layers);
   const currentTelegram = unique(current.telegram_rooms);
@@ -29,49 +24,37 @@ export function planDownstreamAccess(snapshot, current = {}) {
   const active = new Set(snapshot?.capability_state?.active || []);
   const grace = new Set(snapshot?.capability_state?.grace || []);
   const access = snapshot?.access || {};
+  const telegram = protectedRoomPolicy(snapshot, currentTelegram);
 
-  if (blocked) return plan([], [], currentDrive, currentTelegram, "fail_closed");
+  if (blocked) return plan([], currentDrive, telegram, "fail_closed");
 
   const activeDrive = [];
   if ([...active].some((cap) => PRIVATE_DRIVE.has(cap))) activeDrive.push("standard");
   if ([...active].some((cap) => PREMIUM_DRIVE.has(cap))) activeDrive.push("premium");
 
-  const activeTelegram = [];
-  for (const cap of active) {
-    const room = TELEGRAM_ROOM_BY_CAPABILITY[cap];
-    if (room) activeTelegram.push(room);
-  }
-
   const graceDrive = [];
   if ([...grace].some((cap) => PRIVATE_DRIVE.has(cap))) graceDrive.push("standard");
   if ([...grace].some((cap) => PREMIUM_DRIVE.has(cap))) graceDrive.push("premium");
 
-  const graceTelegram = [];
-  for (const cap of grace) {
-    const room = TELEGRAM_ROOM_BY_CAPABILITY[cap];
-    if (room) graceTelegram.push(room);
-  }
-
   const targetDrive = access.new_drive_grants_allowed === true
     ? unique(activeDrive)
     : currentDrive.filter((layer) => graceDrive.includes(layer));
-  const targetTelegram = access.new_telegram_grants_allowed === true && access.new_protected_grants_allowed === true
-    ? unique(activeTelegram)
-    : currentTelegram.filter((room) => graceTelegram.includes(room));
-
-  return plan(targetDrive, targetTelegram, currentDrive, currentTelegram, grace.size ? "grace_no_new_grants" : "resolver_authoritative");
+  return plan(targetDrive, currentDrive, telegram, grace.size ? "grace_no_new_grants" : "resolver_authoritative");
 }
 
-function plan(targetDrive, targetTelegram, currentDrive, currentTelegram, reason) {
+function plan(targetDrive, currentDrive, decisions, reason) {
+  const rooms = Object.entries(decisions);
+  const grant = rooms.filter(([, result]) => result.state === "invite").map(([room]) => room);
+  const retain = rooms.filter(([, result]) => result.state === "retain").map(([room]) => room);
   return {
     schema_version: "my_mmd_downstream_reconciliation_v1",
     authority: "my_mmd_entitlement_resolver_v1",
     desired: {
       drive_layers: [...targetDrive],
-      telegram_rooms: [...targetTelegram],
+      telegram_rooms: [...grant, ...retain],
     },
     drive: diff(targetDrive, currentDrive),
-    telegram: diff(targetTelegram, currentTelegram),
+    telegram: { grant, retain, revoke: [], review: decisions },
     reason,
   };
 }

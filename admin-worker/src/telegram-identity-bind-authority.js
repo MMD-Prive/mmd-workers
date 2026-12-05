@@ -1,3 +1,6 @@
+import { resolveMemberEntitlements } from "../../auth-worker/src/member-entitlement-resolver.js";
+import { protectedRoomPolicy } from "../../auth-worker/src/protected-telegram-room-policy.js";
+
 const AIRTABLE_API = "https://api.airtable.com/v0";
 export const TELEGRAM_BIND_INTERNAL_PATH = "/__internal/telegram-identity-bind";
 const BINDS_TABLE_DEFAULT = "tblnoEmhS3EpdtV6E";
@@ -26,6 +29,10 @@ export async function handleTelegramBindAuthorityRpc(request, env = {}) {
   if (body.operation === "issue_partner" && caller === "partners-worker") {
     const result = await issuePartnerTelegramBind(env, { partner_record_id: body.partner_record_id });
     return json(result, result.ok ? 200 : result.status || 400);
+  }
+  if (body.operation === "protected_room_access" && caller === "telegram-worker") {
+    const result = await readProtectedRoomAccess(env, body.telegram_user_id).catch(() => null);
+    return result ? json(result) : json({ ok: false, state: "authority_unavailable" }, 503);
   }
   if (body.operation === "consume" && caller === "telegram-worker") {
     const result = await consumeTelegramBind(env, {
@@ -207,6 +214,59 @@ async function syncMemberEntitlementsTelegram(env, lineUserIdValue, telegramUser
     }, true).catch(() => null);
   }
   return { ok:true, updated:list.records.length };
+}
+
+export async function readProtectedRoomAccess(env, value) {
+  const userId = clean(value, 40);
+  if (!/^\d{5,20}$/.test(userId)) return { ok: false, state: "identity_invalid" };
+  const lookup = await airtableList(env, clientsTable(env), `{telegram_user_id}="${userId}"`, 2);
+  if (!lookup.ok) return null;
+  const client = lookup.records[0];
+  if (lookup.records.length !== 1 || !telegramConnectedFromFields(client?.fields)) {
+    return { ok: false, state: "verified_identity_required" };
+  }
+  const lineId = clean(client.fields.line_user_id, 80);
+  if (!/^U[0-9a-f]{32}$/i.test(lineId)) return { ok: false, state: "canonical_line_identity_required" };
+
+  const [clients, binds, entitlements] = await Promise.all([
+    airtableList(env, clientsTable(env), `{line_user_id}="${lineId}"`, 2),
+    airtableList(env, bindsTable(env), `AND({telegram_user_id}="${userId}",{role}="client",{status}="consumed")`, 100),
+    airtableList(env, entitlementsTable(env), `{line_user_id}="${lineId}"`, 100),
+  ]);
+  if (![clients, binds, entitlements].every(result => result.ok)
+    || binds.records.length >= 100 || entitlements.records.length >= 100) return null;
+  if (clients.records.length !== 1 || clients.records[0].id !== client.id || !binds.records.length
+    || binds.records.some(record => {
+      const linked = linkedIds(record.fields?.Client);
+      return linked.length !== 1 || linked[0] !== client.id;
+    })) return { ok: false, state: "identity_conflict" };
+
+  const fields = client.fields;
+  const blocked = ["blocked", "suspended", "revoked", "ban", "banned"].includes(normalizeStatus(fields.Status))
+    || [fields.line_display_name, fields.mmd_client_name, fields["Client Name"], fields.notes_raw, fields["Internal Notes"]]
+      .some(text => /#ban(?![a-z0-9_])/i.test(String(text || "")));
+  const lineRecords = entitlements.records;
+  const memberIds = new Set(lineRecords.map(record => clean(record.fields?.member_id, 100)).filter(Boolean));
+  if (memberIds.size !== 1) return { ok: false, state: "canonical_member_identity_required" };
+  const [memberId] = memberIds;
+  const byMember = await airtableList(env, entitlementsTable(env),
+    `{member_id}="${escapeFormula(memberId)}"`, 100);
+  if (!byMember.ok || byMember.records.length >= 100) return null;
+  const records = [...new Map([...lineRecords, ...byMember.records].map(row => [row.id, row])).values()];
+  if (records.some(record => {
+    const linked = linkedIds(record.fields?.client);
+    const rowLine = clean(record.fields?.line_user_id, 80);
+    return linked.length > 1 || (linked.length === 1 && linked[0] !== client.id)
+      || (rowLine && rowLine !== lineId);
+  })) return { ok: false, state: "identity_conflict" };
+  if (blocked || records.some(record => /#ban(?![a-z0-9_])/i.test(String(record.fields?.notes || "")))) {
+    return { ok: false, state: "membership_blocked" };
+  }
+  if (records.some(record => record.fields?.pre_release_review_required === true)) {
+    return { ok: false, state: "pending_owner_review" };
+  }
+  const snapshot = resolveMemberEntitlements(records);
+  return { ok: true, state: "verified", rooms: protectedRoomPolicy(snapshot) };
 }
 
 export function telegramConnectedFromFields(fields = {}) {

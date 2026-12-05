@@ -1,7 +1,11 @@
 import worker from "./index.js";
 
+import { callProtectedRoomBot, isProtectedTelegramMember, protectedRoomId, queueProtectedRoomCheck } from "./protected-room-lifecycle.js";
+
+export { HypeProtectedRoomState } from "./protected-room-lifecycle.js";
+
 const PATH = "/telegram/internal/access/reconcile";
-const KNOWN_ROOMS = ["black", "svip", "vip"];
+const KNOWN_ROOMS = ["black", "svip"];
 
 export default {
   async fetch(request, env, ctx) {
@@ -23,68 +27,31 @@ async function handleReconcile(request, env) {
     const telegramRooms = [];
     const observations = [];
     for (const room of KNOWN_ROOMS) {
-      const chatId = roomId(env, room);
+      const chatId = protectedRoomId(env, room);
       if (!chatId) {
-        observations.push({ room, configured: false, active: false, reason: room === "vip" ? "vip_room_unresolved" : "room_not_configured" });
+        observations.push({ room, configured: false, active: false, reason: "room_not_configured" });
         continue;
       }
-      const response = await telegram(env, "getChatMember", { chat_id: chatId, user_id: userId });
-      const status = String(response?.result?.status || "");
-      const active = response.ok === true && !["left", "kicked"].includes(status);
+      const response = await callProtectedRoomBot(env, "getChatMember", { chat_id: chatId, user_id: userId });
+      const status = response?.result?.status;
+      const known = response.ok === true && ["member", "creator", "administrator", "restricted", "left", "kicked"].includes(status);
+      if (!known) return json({ ok: false, error: "telegram_presence_unavailable", room }, 503);
+      const active = isProtectedTelegramMember(response.result);
       if (active) telegramRooms.push(room);
-      observations.push({ room, configured: true, active, status: status || "unknown" });
+      observations.push({ room, configured: true, active, status });
     }
     return json({ ok: true, authority: "downstream_observation_only", telegram_rooms: telegramRooms, observations });
   }
 
-  const actions = body?.actions && typeof body.actions === "object" ? body.actions : {};
-  const rooms = unique([...(actions.grant || []), ...(actions.retain || []), ...(actions.revoke || [])]);
-  const results = [];
-  for (const room of rooms) results.push(await reconcileRoom(env, room, userId, actionFor(actions, room)));
-  const ok = results.every((item) => item.ok);
-  return json({ ok, authority: "my_mmd_entitlement_resolver_v1", results }, ok ? 200 : 409);
+  // Auth may request a fresh check; the bot independently verifies the
+  // exact bound subject and entitlement before any invitation. Removal is
+  // documented as an owner review outcome and has no automated dispatcher.
+  const actions = body?.actions || {};
+  const knownGrant = Array.isArray(actions.grant) && actions.grant.some(room => KNOWN_ROOMS.includes(room));
+  const result = body?.mode === "schedule" || knownGrant ? await queueProtectedRoomCheck(env, userId) : { state: "review_only" };
+  return json({ ok: true, authority: "my_mmd_entitlement_resolver_v1", state: result.state });
 }
 
-async function reconcileRoom(env, room, userId, action) {
-  const chatId = roomId(env, room);
-  if (!chatId) return { ok: false, room, action, reason: room === "vip" ? "vip_room_unresolved" : "room_not_configured" };
-  if (action === "retain") {
-    const response = await telegram(env, "getChatMember", { chat_id: chatId, user_id: userId });
-    const status = String(response?.result?.status || "");
-    return { ok: response.ok === true && !["left", "kicked"].includes(status), room, action, status: status || "unknown" };
-  }
-  if (action === "revoke") {
-    const response = await telegram(env, "banChatMember", { chat_id: chatId, user_id: userId, revoke_messages: false });
-    return { ok: response.ok === true || String(response.description || "").toLowerCase().includes("participant_id_invalid"), room, action };
-  }
-  if (action === "grant") {
-    const unban = await telegram(env, "unbanChatMember", { chat_id: chatId, user_id: userId, only_if_banned: true });
-    if (unban.ok !== true && !String(unban.description || "").toLowerCase().includes("user not found")) return { ok: false, room, action, reason: "unban_failed" };
-    const invite = await telegram(env, "createChatInviteLink", { chat_id: chatId, member_limit: 1, expire_date: Math.floor(Date.now() / 1000) + 3600, name: `mmd-reconcile-${room}`.slice(0, 32) });
-    if (invite.ok !== true || !invite?.result?.invite_link) return { ok: false, room, action, reason: "invite_create_failed" };
-    return { ok: true, room, action, invite_link: invite.result.invite_link, invite_expires_in_sec: 3600 };
-  }
-  return { ok: false, room, action, reason: "unsupported_action" };
-}
-
-function roomId(env, room) {
-  if (room === "black") return String(env.TELEGRAM_BLACK_ROOM_ID || "").trim();
-  if (room === "svip") return String(env.TELEGRAM_SVIP_ROOM_ID || "").trim();
-  if (room === "vip") return String(env.TELEGRAM_VIP_ROOM_ID || "").trim();
-  return "";
-}
-async function telegram(env, method, payload) {
-  const response = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
-  const data = await response.json().catch(() => ({}));
-  return { ...data, http_status: response.status };
-}
-function actionFor(actions, room) {
-  if (Array.isArray(actions.grant) && actions.grant.includes(room)) return "grant";
-  if (Array.isArray(actions.retain) && actions.retain.includes(room)) return "retain";
-  if (Array.isArray(actions.revoke) && actions.revoke.includes(room)) return "revoke";
-  return "none";
-}
-function unique(values) { return [...new Set(values.map((v) => String(v || "").trim().toLowerCase()).filter(Boolean))]; }
 function authorized(request, env) {
   const expected = String(env.AUTH_SERVICE_AUTH_TO_TELEGRAM || "").trim();
   const actual = String(request.headers.get("x-mmd-auth-reconcile-secret") || "").trim();

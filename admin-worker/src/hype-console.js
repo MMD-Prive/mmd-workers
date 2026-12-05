@@ -1,3 +1,8 @@
+import { CAPABILITIES, resolveMemberEntitlements } from "../../auth-worker/src/member-entitlement-resolver.js";
+import { protectedRoomPolicy } from "../../auth-worker/src/protected-telegram-room-policy.js";
+import { groupByMember } from "./premium-group-cleanup/audit.js";
+import { makeTelegramLookup, readEntitlements } from "./premium-group-cleanup/sources.js";
+import { readProtectedRoomAccess } from "./telegram-identity-bind-authority.js";
 import { readCredentialBoundAdminActor } from "./credential-bound-admin-session.js";
 import { isOwnerActor } from "./owner-my-mmd-recovery-diagnostic.js";
 import { renderHypeConsole } from "./hype-console-page.js";
@@ -55,6 +60,14 @@ export async function handleHypeConsole(request, env = {}) {
       headers: { ...HEADERS, "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" },
     });
   }
+  if (path === `${HYPE_CONSOLE_API}/protected-rooms`) {
+    if (request.method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405, { allow: "GET" });
+    try {
+      return json(await protectedRoomsScan(env));
+    } catch {
+      return json({ ok: false, error: "source_unavailable" }, 503);
+    }
+  }
   if (![`${HYPE_CONSOLE_API}/search`, `${HYPE_CONSOLE_API}/draft`].includes(path)) return json({ ok: false, error: "not_found" }, 404);
   if (request.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405, { allow: "POST" });
   if (request.headers.get("origin") !== url.origin || request.headers.get("sec-fetch-site") === "cross-site") return json({ ok: false, error: "origin_not_allowed" }, 403);
@@ -81,6 +94,35 @@ export async function handleHypeConsole(request, env = {}) {
     const status = error?.status || 503;
     return json({ ok: false, error: status === 404 ? "record_not_found" : status === 400 ? "invalid_json" : status === 413 ? "body_too_large" : "source_unavailable" }, status);
   }
+}
+
+async function protectedRoomsScan(env) {
+  const { records, truncated } = await readEntitlements(env);
+  const lookup = makeTelegramLookup(env);
+  const counts = { active_black_card: 0, active_svip: 0, active_vip: 0, eligible_black: 0, eligible_inner: 0, verified: 0, identity_review: 0, policy_review: 0 };
+  let identityChecks = 0;
+  let identityTruncated = false;
+  for (const group of groupByMember(records)) {
+    const snapshot = resolveMemberEntitlements(group.rows);
+    const capabilities = snapshot.access.protected_capabilities_active;
+    const historicalProtected = snapshot.entitlements.some(row => [CAPABILITIES.VIP, CAPABILITIES.BLACK_CARD, CAPABILITIES.SVIP].includes(row.capability));
+    if (!historicalProtected) continue;
+    const policy = protectedRoomPolicy(snapshot);
+    if (capabilities.includes(CAPABILITIES.BLACK_CARD)) counts.active_black_card++;
+    if (capabilities.includes(CAPABILITIES.SVIP)) counts.active_svip++;
+    if (capabilities.includes(CAPABILITIES.VIP)) counts.active_vip++;
+    if (policy.black.state === "invite") counts.eligible_black++;
+    if (policy.svip.state === "invite") counts.eligible_inner++;
+    if (Object.values(policy).some(room => room.state === "review")) counts.policy_review++;
+    if (!group.line_user_id) { counts.identity_review++; continue; }
+    if (identityChecks >= 12) { identityTruncated = true; continue; }
+    identityChecks++;
+    const match = await lookup(group.line_user_id);
+    const authority = match.state === "linked" ? await readProtectedRoomAccess(env, match.telegram_user_id).catch(() => null) : null;
+    if (authority?.ok) counts.verified++;
+    else counts.identity_review++;
+  }
+  return { ok: true, read_only: true, checked_at: new Date().toISOString(), counts, partial: truncated || identityTruncated };
 }
 
 async function readSource(env, source, { formula, recordId }) {
