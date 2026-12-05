@@ -232,16 +232,14 @@ test('explicit model requests route to the right authenticated MY MMD view', asy
 });
 
 test('My Status asks an unverified account to verify without revealing personal information', async () => {
- const x = io();
- const r = await runApprovedCategoryTurn(env, event('My Status'), runtime, x);
+ const sent = [];
+ const x = io({send:async(g,t,text,button)=>{assert(categoryReplyTransportAllowed(g,t,text,button));sent.push({text,button});return {ok:true,status:200};}});
+ const mockEnv = {...env,MEMBER_PAGES_WORKER:{fetch:async()=>Response.json({ok:false,status:'identity_unresolved',authority:'my_mmd_entitlement_resolver_v1'})}};
+ const r = await runApprovedCategoryTurn(mockEnv, event('My Status'), runtime, x);
  assert.equal(r.delivered, true);
  assert.equal(r.decision.reply_source, 'category_my_status');
- assert.match(r.decision.text, /สถานะลูกค้า: ยังยืนยันบัญชีไม่ได้/);
- assert.match(r.decision.text, /กรุณายืนยันบัญชี LINE ใน MY MMD/);
  const url = 'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview';
- assert.equal(x.sent.length, 1);
- assert.equal(x.sent[0].split('\n').at(-1), `ยืนยันตัวตนใน MY MMD → ${url}`);
- assert.deepEqual(x.sent[0].match(/https?:\/\/\S+/g), [url]);
+ assert.deepEqual(sent,[{text:'ยังยืนยันบัญชีไม่ได้ครับ กดปุ่มด้านล่างเพื่อยืนยันตัวตนครับ',button:{label:'ยืนยันตัวตนใน MY MMD',uri:url}}]);
  assert.equal(r.decision.cta_route, url);
  assert.doesNotMatch(r.decision.text, /Points:|ประวัติการใช้บริการ:|ลูกค้าที่สนใจ|intent=renew/i);
  assert.equal((await runApprovedCategoryTurn(env, event('Checkpts'), runtime, io())).delivered, false);

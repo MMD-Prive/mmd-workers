@@ -45,6 +45,10 @@ export function membershipUriButton(decision) {
     'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview',
     'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&view=package',
   ];
+  if (decision?.reply_source === 'category_my_status' && decision.intent === 'approved_command' &&
+      decision.cta_type === 'identity_verification' && decision.cta_route === routes[0]) {
+    return {label:'ยืนยันตัวตนใน MY MMD',uri:routes[0]};
+  }
   return decision?.reply_source === 'category_checkpts' && decision.intent === 'approved_command' &&
     routes.includes(decision.cta_route) && decision.text?.endsWith(`เปิด My MMD → ${decision.cta_route}`)
     ? {label:'เปิด My MMD',uri:decision.cta_route} : null;
