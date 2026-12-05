@@ -1,3 +1,4 @@
+import {discoveryNextVer} from './discovery-next-ver.mjs';
 import {personalMainAccess} from './personal-main-access-qa.mjs';
 import {digests,localFiles} from './next-lv-assets.mjs';
 import {localizedHome, localizeAd} from './locale-home-qa.mjs';
@@ -147,11 +148,14 @@ export async function skin(request,env,ctx,base){
   }
   const summary=await readPointsSummary(read);
   if(discovery){
-   const discoveryPage=body=>page(body
+   const discoveryPage=body=>{
+    const linked=body
      .replaceAll('href="/my-mmd/home#','href="/my-mmd/home?view=discovery#')
      .replace(/(<details\b[^>]*\bdata-fold="work"[^>]*>)([\s\S]*?)(<\/div>\s*<\/details>)/,
        (section,heading,content,close)=>content.includes('/qa/kenji-cta/resume/member/payments')?section:
-         heading+content+'<a class="row" href="'+url.origin+'/qa/kenji-cta/resume/member/payments">Payment Center</a>'+close));
+         heading+content+'<a class="row" href="'+url.origin+'/qa/kenji-cta/resume/member/payments">Payment Center</a>'+close);
+    return page(url.searchParams.get('view')==='discovery' ? discoveryNextVer(linked,url,privateMember) : linked);
+   };
    const render=(body,status)=>status?page(body,status):discoveryPage(body);
    const renderPrivate=(body,status)=>render(
      url.searchParams.get('view')==='discovery'
