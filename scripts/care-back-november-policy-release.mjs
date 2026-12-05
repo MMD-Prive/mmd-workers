@@ -214,9 +214,16 @@ export async function verifyPolicyCheckout(env, manifestPath, request = fetch, g
   return { release_sha: env.APPROVED_SHA, manifest_sha256: env.EXPECTED_MANIFEST_SHA256 };
 }
 
-export function createPolicyTransport(token, worker, { allowWrites = false, promoteOnly = false, request = fetch } = {}) {
+export function createPolicyTransport(token, worker, options) {
+  return createArtifactTransport(token, workerName(worker), options);
+}
+
+export function createKenjiArtifactTransport(token, options) {
+  return createArtifactTransport(token, 'member-dashboard-chat-worker', options);
+}
+
+function createArtifactTransport(token, worker, { allowWrites = false, promoteOnly = false, request = fetch } = {}) {
   assert.ok(token, 'Cloudflare credential required');
-  workerName(worker);
   const root = scriptRoot(worker);
   const versions = versionRoot(worker);
   const id = '[a-f0-9-]{36}';
