@@ -1229,6 +1229,8 @@ async function handleSendEta(request, env, ctx, body) {
     body: JSON.stringify({
       session_id: sessionId,
       eta_minutes: etaMinutes,
+      intent_key:body.intent_key,
+      expected_eta_updated_at:body.expected_eta_updated_at??null,
       model_record_id: auth.payload.model_record_id,
       source: "model_liff",
     }),
