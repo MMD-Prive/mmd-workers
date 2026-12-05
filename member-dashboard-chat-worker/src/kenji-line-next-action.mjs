@@ -4,8 +4,8 @@ const ROUTES = Object.freeze({
   dashboard: "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview",
   membership: "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup",
   membershipSignup: "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup",
-  privateMembership: "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup",
-  privateMembershipSignup: "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup",
+  privateMembership: "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup&world=private",
+  privateMembershipSignup: "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup&world=private",
   membershipRenewal: "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&view=package",
   points: "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=points",
   payments: "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=continue_payment",
@@ -258,7 +258,11 @@ export function applyKenjiNextAction(decision = {}, options = {}) {
     decision,
     continuity: options.continuity || {},
   });
-  const baseText = text(decision.text);
+  let baseText = text(decision.text);
+  if (action.route === ROUTES.privateMembershipSignup) {
+    // Correct an older generic signup link in the reply before testing for a CTA.
+    baseText = baseText.replace(/https?:\/\/\S+/g, url => url === ROUTES.membershipSignup ? action.route : url);
+  }
   const mayAppend = action.type !== "none" && text(action.customer_text) && !existingActionCue(baseText, action);
   const shapedText = mayAppend
     ? `${baseText}\n\n${text(action.customer_text)}`.slice(0, 1600)

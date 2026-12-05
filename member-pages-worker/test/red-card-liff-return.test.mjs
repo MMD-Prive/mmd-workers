@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { applyRedCardLiffReturn, isRedCardLiffReturn } from '../src/red-card-liff-return.js';
+import { applyLiffEntryHint, isRedCardLiffReturn } from '../src/red-card-liff-return.js';
 
 const destination='/pay/membership?package=red_card';
 const query = new URLSearchParams({intent:'status',return_to:destination}).toString();
@@ -30,7 +30,7 @@ test('live profile render marker re-enters only when linked, and never starts a 
   for(const anchor of ['profileReady = true;','currentMemberRef = /^[a-f0-9]{64}$/']) assert.equal(baseline.split(anchor).length,2);
   const script='let currentMemberRef = /^[a-f0-9]{64}$/.test(binding) ? binding : ""; let profileReady = false; function render(){ profileReady = true; } render();';
   const response=() => new Response(script,{headers:{'content-type':'text/html','etag':'before'}});
-  const changed=await applyRedCardLiffReturn(good,response());
+  const changed=await applyLiffEntryHint(good,response());
   const source=await changed.text();
   assert.equal(changed.headers.get('etag'),null);
   for (const [binding,expected] of [['',[]],['x'.repeat(64),[]],['a'.repeat(64),[destination]]]){
@@ -38,8 +38,8 @@ test('live profile render marker re-enters only when linked, and never starts a 
     vm.runInNewContext(source,{binding,window:{location:{replace:value=>moves.push(value)}}});
     assert.deepEqual(moves,expected);
   }
-  assert.equal(await (await applyRedCardLiffReturn(url('/member/liff?intent=status&return_to=albums_ems'),response())).text(),script);
-  assert.equal((await applyRedCardLiffReturn(good,new Response('failure',{status:503}))).status,503);
+  assert.equal(await (await applyLiffEntryHint(url('/member/liff?intent=status&return_to=albums_ems'),response())).text(),script);
+  assert.equal((await applyLiffEntryHint(good,new Response('failure',{status:503}))).status,503);
 });
 
 test('configured Member Pages entrypoint renders gated navigation for exact Red Card return', async () => {

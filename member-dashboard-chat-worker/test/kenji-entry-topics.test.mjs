@@ -209,7 +209,7 @@ for (const [command, existingCommand] of [
 }
 
 test('explicit model requests route to the right authenticated MY MMD view', async () => {
- const booking = /miniapp\.line\.me\/2010862595-yT4DCEMc\/\?intent=status&view=jobs/;
+ const booking = /miniapp\.line\.me\/2010862595-yT4DCEMc\/\?intent=status&return_to=%2Fbooking/;
  const request = /miniapp\.line\.me\/2010862595-yT4DCEMc\/\?intent=status&view=my-requests/;
  for (const [message, source, routes] of [
   ['คนในรูปคือใครครับ', 'category_model_request_clarify', [booking, request]],
