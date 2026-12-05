@@ -1,3 +1,4 @@
+import { enrichPaymentCustomerDisplay, paymentCustomerEvidence } from "./payment-review-customer-display.js";
 import { AIRTABLE_RECORD, RED_CARD_CHECKOUT_MARKER, RED_CARD_SESSION } from "../../shared/red-card-purchase-contract.mjs";
 import { previewProofSessionBinding, bindProofSession, bindingNote } from "./payment-proof-session-binding.js";
 import { paymentSessionProofs } from "./payment-session-proofs.js";
@@ -175,12 +176,22 @@ async function listReviewQueue(request, env, actor) {
     .slice(0, sessionId ? records.length : limit);
 
   if (url.searchParams.get("include_context") === "1") {
+    const customerEvidence = new Map();
     items = await enrichPaymentReviewContext(items, records, {
+      collectCustomerEvidence(item, proof, payment) {
+        customerEvidence.set(item.proof_record_id, paymentCustomerEvidence(item, proof, payment));
+      },
       list: (table, params) => airtableList(env, table, params),
       paymentsTable: paymentsTable(env),
       sessionsTable: clean(env.AIRTABLE_TABLE_SESSIONS_ID || env.AIRTABLE_TABLE_SESSIONS || "tblC98mKWbzmPuNzX"),
     });
     items = await enrichDiscoveryNames(items, discovery);
+    items = await enrichPaymentCustomerDisplay(items, customerEvidence, {
+      list: discovery.list,
+      clientsTable: clientsTable(env),
+      membersTable: membersTable(env),
+      indexTable: discovery.tables.index,
+    });
   }
 
   if (sessionId) items = items.map(item => ({ ...item, session_id: sessionId }));
