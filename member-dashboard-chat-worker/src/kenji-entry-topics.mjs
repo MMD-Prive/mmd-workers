@@ -29,7 +29,7 @@ export function entryTopicCommand(event = {}) {
 const status='https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview';
 const signup='https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup&world=private';
 const profiles='https://mmdbkk.com/profiles';
-const booking='https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=jobs';
+const booking='https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&return_to=%2Fbooking';
 const yourRequest='https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=my-requests';
 export function entryTopicReply(command) {
   const text={
