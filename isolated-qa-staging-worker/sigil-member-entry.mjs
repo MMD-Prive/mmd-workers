@@ -18,7 +18,9 @@ function entryRequested(url) {
   if (!["/member/liff", "/member/liff/"].includes(url.pathname)) return false;
   const state = url.searchParams.get("liff.state") || url.searchParams.get("liff_state") || "";
   const nested = new URLSearchParams(state.includes("?") ? state.slice(state.indexOf("?") + 1) : state);
-  return (url.searchParams.get("intent") ?? nested.get("intent")) === "status" &&
+  const intent = url.searchParams.get("intent") ?? nested.get("intent");
+  if (intent === "continue_payment") return "resume";
+  return intent === "status" &&
     (url.searchParams.get("world") ?? nested.get("world")) === "private";
 }
 
@@ -139,6 +141,11 @@ export async function handleSigilMemberEntry(request, env, {verify, readSmallBod
   if (!isEntry && pathname !== exchange && pathname !== script && !isRead && !assets.has(pathname)) return null;
   if (env.MY_MMD_QA_MEMBER_SESSION !== "true" || env.QA_LIFF_ID !== LIFF_ID ||
       env.QA_LINE_CHANNEL_ID !== CHANNEL || !env.QA_MEMBER_PAGES?.fetch || !env.QA_LIFF_PAYMENT_UI?.fetch) return fail(503);
+
+  if (isEntry === "resume") {
+    if (request.method !== "GET") return fail(405);
+    return Response.redirect(QA_MEMBER_ORIGIN + "/qa/kenji-cta/resume/member/payments", 303);
+  }
 
   if (pathname === exchange) {
     if (request.method !== "POST") return fail(405);
