@@ -122,3 +122,38 @@ for (const [tier, signup, renewal] of [["standard", 1199, 1000], ["premium", 299
     assert.equal(lookups, 2);
   });
 }
+
+for (const [tier, amount, sessionId] of [
+  ["standard", 1199, sid], ["premium", 2999, sid],
+  ["mmd_member", 690, "publicmem_mmd_member_" + "a".repeat(24)],
+]) {
+  test(tier + ": signed checkout reads its payment without a booking session", async () => {
+    const ref = await stablePaymentRef(sessionId, "membership");
+    const tokens = new Map();
+    const fields = {
+      fldOO6SY49iDw8VBZ: ref, fld2wdhBvc8xrV6y5: sessionId, fldrr9g8ZZjqAbdKQ: "membership",
+      fldfyHYVrzbGPvMJR: tier, fldvCSwrUW8OMAooS: amount, fldEJ1hmm7KwWuI6q: "Pending",
+      fld04fr3bRJTohO6y: "Pending Confirmation", fldJ7a0Ube9F0bmRy: "pending_review",
+      fldjsZIKoJPawlb2u: tier === "mmd_member" ? "source=public_membership;official_verify_required=true" : notes,
+    };
+    const env = {
+      AIRTABLE_API_KEY: "fixture", AIRTABLE_BASE_ID: "fixture", PAYMENT_CONFIRMATION_SIGNING_SECRET: "fixture-test-signup-secret",
+      ALLOWED_ORIGINS: "https://mmdbkk.com",
+      PAY_SESSIONS_KV: {async put(k,v){tokens.set(k,v)},async get(k){return tokens.get(k)}},
+      AIRTABLE_HTTP: {async fetch(request) {
+        const orders = new URL(request.url).pathname.endsWith("/tblWGGJJOx5eBvBZJ");
+        return Response.json({records: orders ? [{id: "recFixtureOrder", fields}] : []});
+      }},
+    };
+    const iat = Math.floor(Date.now()/1000);
+    const claims = {kind:"customer_confirm", role:"customer", session_id:sessionId, payment_ref:ref, payment_type:"membership", iat, exp:iat+3600};
+    const token = await signConfirmToken(claims, env.PAYMENT_CONFIRMATION_SIGNING_SECRET);
+    await createConfirmTokenRecord(env, token, claims);
+    const details = async () => (await worker.fetch(post("/v1/confirm/details", {t:token,expected_role:"customer"}), env, {})).json();
+    const open = await details();
+    assert.equal(open.payment?.accepting_payment, true, JSON.stringify(open));
+    assert.equal(open.payment.amount_due_thb, amount);
+    fields.fld04fr3bRJTohO6y = "Evidence Received";
+    assert.equal((await details()).payment.accepting_payment, false);
+  });
+}
