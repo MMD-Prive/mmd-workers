@@ -28,7 +28,7 @@ function fixture(world) {
     isCouponsResolved: () => false,
     pointsBalanceForDisplay: () => null,
     memberFailureKind: () => 'fixture',
-    formatMemberDate: () => null
+    formatMemberDate: value => value ? String(value).slice(0,10) : null
   }`;
 }
 class Source extends ResourceLoader {
@@ -40,14 +40,14 @@ class Source extends ResourceLoader {
     return null;
   }
 }
-async function load(world, view, lang = 'th', origin = qaOrigin) {
+async function load(world, view, lang = 'th', origin = qaOrigin, membershipStatus = 200) {
   const errors=[];
   const console = new VirtualConsole();
   console.on('jsdomError', error => { if(!error.message.includes('Could not parse CSS')) errors.push(error); });
   const dom = new JSDOM(localFiles['index.live.html'], {
     url: origin+'/my-mmd/home?view='+view+'&world='+world+'&lang='+lang,
     pretendToBeVisual:true, runScripts:'dangerously', resources:new Source(world), virtualConsole:console,
-    beforeParse(window){window.matchMedia=()=>({matches:true,addEventListener(){},removeEventListener(){}});window.scrollTo=()=>{};window.fetch=async(url)=>url==='/qa/next-lv/home-access'?({ok:true,status:200,json:async()=>({audience:world})}):({ok:false,status:404,json:async()=>({})});}
+    beforeParse(window){window.matchMedia=()=>({matches:true,addEventListener(){},removeEventListener(){}});window.scrollTo=()=>{};window.fetch=async(url)=>url==='/qa/next-lv/home-access'?({ok:true,status:200,json:async()=>({audience:world})}):url==='/qa/next-lv/membership'?({ok:membershipStatus===200,status:membershipStatus,json:async()=>({member:{tier:'Premium',state:'active',expiresAt:'2027-01-31'},offer:{amount:2500,expiresAt:'2029-01-31'}})}):({ok:false,status:404,json:async()=>({})});}
   });
   await new Promise(resolve => dom.window.addEventListener('load',resolve,{once:true}));
   await new Promise(resolve => setImmediate(resolve));
@@ -83,6 +83,19 @@ async function load(world, view, lang = 'th', origin = qaOrigin) {
       }
       await new Promise(resolve => setImmediate(resolve)); dom.window.close();checked++;
     }
+  }
+  for (const status of [200, 401, 403, 503]) {
+    const dom = await load('sigil','membership','th',qaOrigin,status);
+    const main = dom.window.document.querySelector('main');
+    if (status === 200) {
+      for (const value of ['Premium','สมาชิกปัจจุบัน','2027-01-31','2,500 บาท','2029-01-31']) assert.ok(main.textContent.includes(value), value);
+    } else {
+      assert.doesNotMatch(main.textContent,/2,500|Premium/);
+      if (status === 401) assert.match(main.innerHTML,/2012247942-w3oDpgpB/);
+      else assert.ok(main.querySelector('[data-rt="reload"]'));
+    }
+    dom.window.close();
+    checked++;
   }
   for (const [origin, expected] of [
     [qaOrigin, 'https://liff.line.me/2012247942-w3oDpgpB?intent=status'],
