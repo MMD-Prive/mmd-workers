@@ -1,0 +1,16 @@
+name = "mmd-hype-protected-staging"
+main = "staging/protected-rooms.js"
+compatibility_date = "2026-01-20"
+workers_dev = true
+
+[vars]
+HYPE_BLACK_ROOM_ENABLED = "false"
+HYPE_INNER_ROOM_ENABLED = "false"
+
+[[durable_objects.bindings]]
+name = "HYPE_PROTECTED_ROOM_STATE"
+class_name = "HypeProtectedRoomState"
+
+[[migrations]]
+tag = "protected-staging-v1"
+new_sqlite_classes = ["HypeProtectedRoomState"]

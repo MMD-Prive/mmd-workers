@@ -417,7 +417,7 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
       <div id="points-card"></div><strong id="home-package">—</strong><p id="home-package-note"></p><div id="next-job"></div><div id="history"></div>
     </div>
     </section>
-    <section id="account" class="panel digital-view" aria-label="Profile"><div class="card"><h2>โปรไฟล์ของคุณ</h2><div id="digital-account" aria-live="polite"></div></div><button type="button" data-view="home">กลับ MMD NOW</button></section>
+    <section id="account" class="panel digital-view" aria-label="Profile"><div class="card"><h2>โปรไฟล์ของคุณ</h2><div id="digital-account" aria-live="polite"></div></div><div class="card"><h2>Telegram</h2><button type="button" id="member-connect-telegram">Connect Telegram</button><p id="member-connect-telegram-status" role="status"></p></div><button type="button" data-view="home">กลับ MMD NOW</button></section>
     <section id="points" class="panel digital-view" aria-label="Points">
       <div class="card" id="history-preview-card"><h2>ประวัติและคะแนนประมาณการ</h2><p>ข้อมูลยังแสดงไม่ครบ</p><p id="history-preview-notice" class="sub">ยอดประวัติเบื้องต้น อยู่ระหว่างตรวจสอบ</p><strong id="history-preview-points" class="value">—</strong><p id="history-preview-amount" class="sub"></p><p class="sub">ประมาณการจากประวัติงานที่บันทึก · ทุก 100 บาท = 1 คะแนน · ก่อนหักหรือหมดอายุ · ยังใช้แลกหรือยืนยันสิทธิ์ไม่ได้</p></div>
       <div class="card">${customerGraphic("points-ledger")}<h2 data-copy="pointsTitle">⭐ Points</h2><strong id="points-total" class="value points">—</strong><p id="points-rate" class="sub"></p><p id="points-expiry" class="sub"></p></div>
@@ -719,6 +719,29 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
     }
     void boot({ existingProfileChecked: true });
   }
+  const telegramConnect = document.getElementById("member-connect-telegram");
+  telegramConnect?.addEventListener("click", async () => {
+    if (telegramConnect.disabled) return;
+    const status = document.getElementById("member-connect-telegram-status");
+    telegramConnect.disabled = true;
+    status.textContent = "กำลังตรวจการเชื่อมบัญชี…";
+    try {
+      const response = await fetch("/member/api/liff/telegram-bind", {
+        method: "POST", credentials: "same-origin", headers: { accept: "application/json", "content-type": "application/json" },
+        body: "{}", signal: AbortSignal.timeout(12000)
+      });
+      const result = await response.json();
+      if (response.status === 401) { status.textContent = "กรุณายืนยัน LINE ใน MY MMD แล้วลองอีกครั้ง"; return; }
+      if (response.status === 409) { status.textContent = "พบข้อมูลบัญชีที่ต้องตรวจสอบ กรุณาติดต่อ MMD"; return; }
+      if (!response.ok || result.ok !== true) throw new Error("bind_unavailable");
+      if (result.telegram_connected === true) { status.textContent = "เชื่อมบัญชี Telegram แล้ว"; return; }
+      const url = new URL(result.connect_url);
+      if (url.origin !== "https://t.me" || !/^bind_[A-Za-z0-9_-]{20,60}$/.test(url.searchParams.get("start") || "")) throw new Error("invalid_bind_link");
+      status.textContent = "กด Start ใน Telegram เพื่อยืนยันบัญชี";
+      window.location.assign(url.href);
+    } catch { status.textContent = "เปิด Telegram ไม่สำเร็จ กรุณาลองอีกครั้ง"; }
+    finally { telegramConnect.disabled = false; }
+  });
   introContinue?.addEventListener("click", enterApp);\n  logoutButton?.addEventListener("click", async () => {
     if (logoutButton.disabled) return;
     logoutButton.disabled = true;
