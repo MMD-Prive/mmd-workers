@@ -1,3 +1,4 @@
+import { notifyProtectedRoomChange } from "../shared/hype-protected-room-change.mjs";
 import { resolveMemberEntitlements } from "../auth-worker/src/member-entitlement-resolver.js";
 import { inferMembershipPayment } from "../shared/payment-intelligence.mjs";
 import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMembershipPromotion, isProtectedPrivateMembership, privateRenewalBaseYears, privateRenewalTiming } from "../shared/membership-promotion-policy.mjs";
@@ -70,6 +71,7 @@ export async function reconcileReviewedMembershipEntitlement(request, response, 
       plan.proposed_expire_at = existingExpiry;
       plan.membership_expiry_rule = text(row.fields?.membership_expiry_rule, 180) || plan.membership_expiry_rule;
 
+      await notifyProtectedRoomChange(env, "payments", plan.line_user_id);
       return withReceipt(response, payload, successReceipt(plan, row.id, true));
     }
 
@@ -94,6 +96,7 @@ export async function reconcileReviewedMembershipEntitlement(request, response, 
       return withReceipt(response, payload, failedReceipt("post_write_resolver_verification_failed", plan));
     }
 
+    await notifyProtectedRoomChange(env, "payments", plan.line_user_id);
     return withReceipt(response, payload, successReceipt(plan, created.id, false));
   } catch (error) {
     return withReceipt(response, payload, {
