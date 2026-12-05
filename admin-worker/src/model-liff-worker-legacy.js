@@ -1,3 +1,4 @@
+import {audienceEnabled, loadPrivateModelTier} from "../../shared/private-media-audience.mjs";
 import { readCanonicalCurrentSession } from "./model-current-session.js";
 import dashboardWorker from "./dashboard-worker.js";
 import { planPrivateUpload, uploadPrivateMedia } from "../../shared/private-media.mjs";
@@ -74,9 +75,15 @@ export default {
       if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status, request, env);
       if (method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405, request, env);
       try {
-        const result = path.endsWith("-plan")
-          ? await planPrivateUpload(env, auth.payload.model_record_id, await request.json())
-          : await uploadPrivateMedia(request, env, auth.payload.model_record_id, url.searchParams.get("asset_id"));
+        const modelId = auth.payload.model_record_id;
+        if (!path.endsWith("-plan")) {
+          return json(await uploadPrivateMedia(request, env, modelId, url.searchParams.get("asset_id")), 200, request, env);
+        }
+        const input = await request.json();
+        if (audienceEnabled(env) && input?.purpose === "sigil_private_profile" && !input.visibility) {
+          return json({ok:false,error:"visibility_required"},403,request,env);
+        }
+        const result = await planPrivateUpload(env, modelId, input);
         return json(result, 200, request, env);
       } catch (error) {
         return json({ ok: false, error: error.code || "private_media_unavailable" }, error.status || 503, request, env);
@@ -797,7 +804,8 @@ async function handleMediaList(request, env) {
     .slice()
     .sort((a, b) => Date.parse(clean(b?.fields?.uploaded_at)) - Date.parse(clean(a?.fields?.uploaded_at)))
     .map((record) => safeMediaRecord(record));
-  return json({ ok: true, media }, 200, request, env);
+  const tier = audienceEnabled(env) ? await loadPrivateModelTier(env, auth.payload.model_record_id).catch(() => "") : "";
+  return json({ ok: true, media, ...(tier ? {private_media_model_tier:tier} : {}) }, 200, request, env);
 }
 
 export async function modelMediaCapacity(env, modelRecordId, kind) {

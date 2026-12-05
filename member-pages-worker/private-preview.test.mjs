@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { isPrivatePreviewRequest, PrivatePreviewGate, handlePrivatePreview } from "./src/private-preview.js";
 import { SVIP_PHOTO_REVEAL_MODE_HEADER, SVIP_PHOTO_REVEAL_POLICY } from "../shared/svip-photo-reveal-rollout.mjs";
-import { privateMediaFixture } from "../shared/private-media-fixture.mjs";
+import { privateAudienceFixture, privateMediaFixture } from "../shared/private-media-fixture.mjs";
 import vm from "node:vm";
 
 test("private preview routes are narrowly matched", () => {
@@ -467,4 +467,24 @@ test("expired resume bearer is removed from DO storage", async () => {
   f.storage.set("active_resume", { ...active, expiresAt: Date.now() - 1 });
   await f.previewGate.alarm();
   assert.equal(f.storage.has("active_resume"), false);
+});
+
+test("scoped viewer rechecks the original deposit and denies before consumption", async () => {
+  const f = setup(), audience = privateAudienceFixture();
+  const original = f.env.AIRTABLE_HTTP.fetch;
+  f.env.AIRTABLE_HTTP.fetch = request => audience.read(request) || original(request);
+  f.asset.fields.audience_policy_json = JSON.stringify({mode:"deposit_or_purchase"});
+  const read = path => handlePrivatePreview(req(path),f.env);
+  assert.equal((await read("status")).status,403,"audience switch defaults off");
+  f.env.PRIVATE_MEDIA_AUDIENCE_ENABLED = "true";
+  assert.equal((await read("status")).status,200);
+  audience.state.session.fields["Canonical Model"] = ["recOther"];
+  assert.equal((await read("consume")).status,403);
+  audience.state.session.fields["Canonical Model"] = ["recModel"];
+  audience.state.payment.fields["Payment Status"] = "Refunded";
+  assert.equal((await read("consume")).status,403);
+  assert.equal(f.audits.length,0);
+  audience.state.payment.fields["Payment Status"] = "Deposit";
+  assert.equal((await read("consume")).status,200);
+  assert.equal((await read("consume")).status,410);
 });

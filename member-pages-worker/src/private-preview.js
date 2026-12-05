@@ -1,3 +1,4 @@
+import {privateAudienceAuthorizer} from "../../shared/private-media-audience.mjs";
 import {
   isSvipPhotoRevealGrantPayload,
   svipPhotoRevealCanServe,
@@ -33,6 +34,7 @@ export async function handlePrivatePreview(request, env = {}) {
   try {
     const clientId = await resolveClient(env, identity.lineUserId);
     if (!clientId) return json({ ok:false, error:{ code:"CLIENT_IDENTITY_UNRESOLVED" } }, 403);
+    const canView = privateAudienceAuthorizer(env,{clientId,lineUserId:identity.lineUserId});
 
     if (path.endsWith("/resume")) {
       const grantId = clean(new URL(request.url).searchParams.get("g"), 160);
@@ -42,6 +44,8 @@ export async function handlePrivatePreview(request, env = {}) {
       if (grant.svipPhotoReveal && !svipPhotoRevealCanServe(request.headers.get(SVIP_PHOTO_REVEAL_MODE_HEADER))) {
         return json({ ok:false, error:{ code:"PREVIEW_DISABLED" } }, 423);
       }
+      const record = await readAssetRecord(env, grant.mediaRecordId);
+      if (!await canView(record,grant.modelId)) return json({ok:false,error:{code:"VISIBILITY_DENIED"}},403);
       // The gate owns the entire resume rotation: mint -> Airtable hash write
       // -> active-token commit. Concurrent callers await the same in-flight
       // promise, so no caller can receive a bearer that another caller kills.
@@ -82,9 +86,11 @@ export async function handlePrivatePreview(request, env = {}) {
       return json({ ok:false, error:{ code:"PREVIEW_DISABLED" } }, 423);
     }
     // Record ID, rather than a mutable display identifier, is the one-use key.
-    const gate = gateStub(env, grant.recordId);
-    const asset = await readAsset(env, grant.mediaRecordId, grant.kind, grant.modelId, grant.accessLane);
+    const record = await readAssetRecord(env,grant.mediaRecordId);
+    if (!await canView(record,grant.modelId)) return json({ok:false,error:{code:"VISIBILITY_DENIED"}},403);
+    const asset = await readAsset(env, record, grant.kind, grant.modelId, grant.accessLane);
 
+    const gate = gateStub(env, grant.recordId);
     if (path.endsWith("/status")) {
       const gateState = await gate.fetch("https://private-preview.internal/status");
       if (gateState.status === 410) return json({ ok:false, error:{ code:"PREVIEW_CONSUMED" } }, 410);
@@ -361,8 +367,10 @@ async function rotatePreviewToken(env, recordId, rawToken) {
     clearTimeout(timer);
   }
 }
-async function readAsset(env, id, kind, modelId, accessLane = "private_preview") {
-  const record = await get(env, env.AIRTABLE_TABLE_MODEL_MEDIA_ASSETS || env.AIRTABLE_TABLE_MODEL_MEDIA || DEFAULT_MEDIA, id);
+function readAssetRecord(env,id) {
+  return get(env, env.AIRTABLE_TABLE_MODEL_MEDIA_ASSETS || env.AIRTABLE_TABLE_MODEL_MEDIA || DEFAULT_MEDIA, id);
+}
+async function readAsset(env, record, kind, modelId, accessLane = "private_preview") {
   const f = record?.fields || {};
   if (links(f.Model).length !== 1 || f.Model[0] !== modelId) throw new Error("media_model_mismatch");
   if (accessLane === "private_teaser") {

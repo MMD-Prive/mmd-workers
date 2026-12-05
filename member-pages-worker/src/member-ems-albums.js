@@ -1,3 +1,4 @@
+import {privateAudienceAuthorizer} from "../../shared/private-media-audience.mjs";
 import { projectKenjiSafeModel, privateCampaignInternalGroup } from '../../admin-worker/src/kenji-model-access-rpc.js';
 import { assertPrivateObject, privateBucket } from '../../shared/private-media.mjs';
 import { customerDiscoveryAllowed } from '../../sigil-booking-worker/src/customer-discovery-policy.js';
@@ -112,13 +113,15 @@ export async function handleEmsAlbums(request,env,{readSession,readEntitlement})
     const visible=models.filter(row=>models.filter(other=>other.model_code===row.model_code).length===1).sort((a,b)=>a.model_code.localeCompare(b.model_code,undefined,{numeric:true}));
     const selected=match?visible.find(row=>row.model_code===match[1]):null;
     if(match&&!selected)return failure('ALBUM_UNAVAILABLE',404);
-    const media=visible.length?await list(env,env.AIRTABLE_TABLE_MODEL_MEDIA_ASSETS||env.AIRTABLE_TABLE_MODEL_MEDIA||'tblrpQXhHnbTU9RhW',"AND({media_type}='private_gallery',{review_status}='approved')",2000,['media_id','Model','media_type','review_status','private_safe','file_type','file_size_bytes','r2_bucket','private_original_key','slot_number']):[];
+    const media=visible.length?await list(env,env.AIRTABLE_TABLE_MODEL_MEDIA_ASSETS||env.AIRTABLE_TABLE_MODEL_MEDIA||'tblrpQXhHnbTU9RhW',"AND({media_type}='private_gallery',{review_status}='approved')",2000,[]):[];
     const photos=model=>media.filter(row=>mediaOwned(row,model.id)).filter(row=>media.filter(other=>other.fields?.media_id===row.fields.media_id).length===1).sort((a,b)=>(Number(a.fields.slot_number)||0)-(Number(b.fields.slot_number)||0));
+    const canView=privateAudienceAuthorizer(env,{clientId:client.id,lineUserId:session.lineUserId});
     const photoUrl=(model,row)=>`${EMS_ALBUM_API}/${model.model_code}/photos/${row.fields.media_id}`;
     let response;
     if(match?.[2]){
       const photo=photos(selected).find(row=>row.fields.media_id===match[2]);
       if(!photo)return failure('ALBUM_UNAVAILABLE',404);
+      if(!await canView(photo,selected.id))return failure('VISIBILITY_DENIED',403);
       const verified=await assertPrivateObject(env,photo,true,'private_pic');
       const object=await privateBucket(env).get(verified.key);
       if(!object?.body || object.customMetadata?.sha256!==verified.sha256 || object.size!==verified.size || object.httpMetadata?.contentType!==verified.contentType)return failure('ALBUM_UNAVAILABLE',404);
@@ -126,11 +129,11 @@ export async function handleEmsAlbums(request,env,{readSession,readEntitlement})
     }
     if(selected){
       const images=[];
-      for(const photo of photos(selected)){await assertPrivateObject(env,photo,true,'private_pic');images.push({url:photoUrl(selected,photo),alt:selected.working_name});}
+      for(const photo of photos(selected)){if(!await canView(photo,selected.id))continue;await assertPrivateObject(env,photo,true,'private_pic');images.push({url:photoUrl(selected,photo),alt:selected.working_name});}
       response=json({ok:true,authority:EMS_ALBUM_AUTHORITY,account_scope:accountScope,access:'allowed',model_code:selected.model_code,working_name:selected.working_name,images});
     }else{
       const items=[];
-      for(const model of visible){const cover=photos(model)[0];if(!cover)continue;await assertPrivateObject(env,cover,true,'private_pic');items.push({model_code:model.model_code,working_name:model.working_name,access:'allowed',cover_url:photoUrl(model,cover)});}
+      for(const model of visible){let cover;for(const photo of photos(model)){if(await canView(photo,model.id)){cover=photo;break;}}if(!cover)continue;await assertPrivateObject(env,cover,true,'private_pic');items.push({model_code:model.model_code,working_name:model.working_name,access:'allowed',cover_url:photoUrl(model,cover)});}
       response=json({ok:true,authority:EMS_ALBUM_AUTHORITY,account_scope:accountScope,items});
     }
     return request.method==='HEAD'?new Response(null,{headers:response.headers}):response;
