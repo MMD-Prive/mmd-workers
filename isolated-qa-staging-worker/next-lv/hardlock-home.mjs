@@ -25,16 +25,17 @@ function assetFailure(reason, upstreamStatus) {
  return new Response(null,{status:502,headers:diagnosticHeaders});
 }
 
-async function nextAsset(path, method) {
+async function nextAsset(path, method, skinService) {
  const key=path.slice('/my-mmd-next-lv/'.length);
  if (Object.hasOwn(localFiles,key)) {
    const type=key.endsWith('.js')?'text/javascript':key.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8';
    return new Response(method==='HEAD'?null:localFiles[key],{headers:{'Content-Type':type,'Cache-Control':'no-cache'}});
  }
  if (!Object.hasOwn(digests,key)) return new Response(null,{status:404});
+ if (!skinService) return assetFailure('missing-skin-binding');
  let asset;
  try {
-   asset=await fetch(skinOrigin+path,{redirect:'error',credentials:'omit',signal:AbortSignal.timeout(10000)});
+   asset=await skinService.fetch(new Request(skinOrigin+path,{redirect:'manual',signal:AbortSignal.timeout(10000)}));
  } catch {
    return assetFailure('fetch-error');
  }
@@ -82,7 +83,7 @@ export async function skin(request,env,ctx,base){
  const preview=url.pathname.startsWith(prefix)?url.pathname.slice(prefix.length):'';
  if (url.origin === origin && env.QA_ENABLED === 'true' && url.pathname.startsWith('/my-mmd-next-lv/')) {
    if (request.method !== 'GET' && request.method !== 'HEAD') return page('Method not allowed',405);
-   return nextAsset(url.pathname, request.method);
+   return nextAsset(url.pathname, request.method, env.NEXT_LV_SKIN_QA);
  }
  if (url.origin === origin && env.QA_ENABLED === 'true' && url.pathname === '/api/member/app/points') {
    return nextLvPoints(request,env,ctx,base);
@@ -140,7 +141,7 @@ export async function skin(request,env,ctx,base){
   const discovery = verifiedEntry && (url.searchParams.get('view')==='discovery' ||
     url.searchParams.get('action')==='kenji' || url.searchParams.has('model') || url.searchParams.get('sample')==='undated');
   if (verifiedEntry && !discovery) {
-   const asset = await nextAsset('/my-mmd-next-lv/index.live.html','GET');
+   const asset = await nextAsset('/my-mmd-next-lv/index.live.html','GET',env.NEXT_LV_SKIN_QA);
    if (asset.status !== 200 || !asset.headers.get('content-type')?.includes('text/html')) return page('Next LV staging assets unavailable',503);
    return page(await asset.text());
   }
