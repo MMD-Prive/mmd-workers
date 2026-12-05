@@ -17,7 +17,7 @@ async function run({text=prompt,on=true,initial=clear,fresh=[clear,clear],owner=
   const calls={model:0,send:0,claim:0,runtime:0,owner:0};
   const env={LINE_AUTO_REPLY_ENABLED:'true',LINE_KENJI_AI_ENABLED:'true',KENJI_LINE_REPLY_CATEGORY_MODE:mode,
     LINE_KENJI_MODEL_ENABLED:String(on),OPENAI_API_KEY:'fixture-key',
-    ...(membership?{MEMBER_PAGES_WORKER:{fetch:async()=>Response.json({ok:false,status:'identity_unresolved'})}}:{})};
+    ...(membership?{MEMBER_PAGES_WORKER:{fetch:async()=>Response.json(membership)}}:{})};
   const e={type:'message',mode:'active',timestamp:Date.now(),replyToken:'fixture-token',
     source:{type:'user',userId:'U'+'a'.repeat(32)},message:{id:'fixture-event',type:'text',text},
     deliveryContext:{isRedelivery:redelivery},postback};
@@ -36,6 +36,7 @@ async function run({text=prompt,on=true,initial=clear,fresh=[clear,clear],owner=
     },
     send:async (grant,token,text,button)=>{
       calls.send++;
+      calls.payload={text,button};
       assert.equal(categoryReplyTransportAllowed(grant,token,text,button,[]),true);
       assert.equal(categoryReplyTransportAllowed(grant,token,text+'!',button,[]),false);
       return {ok:true,status:200};
@@ -65,7 +66,19 @@ test('known commands keep precedence: MY STATUS, public profiles, Per review, an
     assert.equal(r.calls.claim,0);
     assert.equal(r.calls.model,0);
     assert.equal(r.decision.reply_source,source);
-    if(text==='MY STATUS') assert.match(r.decision.text,/2010862595-yT4DCEMc/);
+  }
+});
+test('MY STATUS distinguishes authoritative identity failure from invalid contract at the sender',async()=>{
+  const malformed={ok:false,status:'identity_unresolved'};
+  for(const [membership,payload] of [
+    [{...malformed,authority:'my_mmd_entitlement_resolver_v1',failure_class:'identity_unresolved'},
+      {text:'ยังยืนยันบัญชีไม่ได้ครับ กดปุ่มด้านล่างเพื่อยืนยันตัวตนครับ',button:{label:'ยืนยันตัวตนใน MY MMD',uri:'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview'}}],
+    [malformed,{text:'ตอนนี้ยังตรวจสอบข้อมูลสมาชิกไม่ได้ครับ ฝากให้เปอร์ตรวจต่อในแชตนี้ได้เลยครับ',button:null}],
+  ]){
+    const r=await run({text:'MY STATUS',on:false,membership});
+    assert.deepEqual([r.calls.send,r.calls.model,r.delivered],[1,0,true]);
+    assert.deepEqual(r.calls.payload,payload);
+    assert.equal(r.decision.handoff_required,!payload.button);
   }
 });
 test('kill, unavailable/partial controls, Owner takeover, redelivery and denied atomic claim fail closed',async()=>{

@@ -25,7 +25,7 @@ function summaryLines(truth) {
 }
 
 // Only MY STATUS opts in to the same-account verified Points and service summary.
-export function resolveMembershipStatusReply(truth = {}, { inChatOnly = false, includeSummary = false } = {}) {
+export function resolveMembershipStatusReply(truth = {}, { inChatOnly = false, includeSummary = false, verificationButton = false } = {}) {
   const m = truth.membership || {};
   const resolved = truth.ok === true && truth.authority === AUTHORITY && truth.identity_status === 'resolved';
   const prospect = includeSummary && resolved && truth.customer_status === 'prospect';
@@ -35,7 +35,7 @@ export function resolveMembershipStatusReply(truth = {}, { inChatOnly = false, i
   let text = 'ตอนนี้ยังตรวจยืนยันสถานะสมาชิกจากระบบไม่ได้ครับ ข้อความนี้ไม่ได้หมายความว่าสมาชิกหมดอายุ ไม่ต้องยืนยัน LINE หรือส่งหลักฐานเดิมซ้ำ ฝากข้อความให้เปอร์ตรวจต่อในแชตนี้ได้ครับ';
   let handoff = true;
   if (inChatOnly) text = 'สถานะสมาชิก: ยังตรวจสอบไม่ได้ครับ\nวันหมดอายุ: ยังตรวจสอบไม่ได้ครับ\nเดี๋ยวเปอร์ขอตรวจให้ก่อนนะครับ';
-  if (includeSummary) text = 'สถานะลูกค้า: ยังยืนยันบัญชีไม่ได้ครับ\nกรุณายืนยันบัญชี LINE ใน MY MMD เพื่อดู Points และประวัติการใช้บริการครับ';
+  if (includeSummary) text = 'ตอนนี้ยังตรวจสอบข้อมูลสมาชิกไม่ได้ครับ ฝากให้เปอร์ตรวจต่อในแชตนี้ได้เลยครับ';
   if (prospect) {
     text = 'สถานะลูกค้า: ลูกค้าที่สนใจ';
     handoff = false;
@@ -65,12 +65,17 @@ export function resolveMembershipStatusReply(truth = {}, { inChatOnly = false, i
     }
   }
   if (verifiedSummary) text += '\n' + summaryLines(truth);
-  const needsAccountVerification = includeSummary && !resolved;
-  if (needsAccountVerification) route = STATUS_ENTRY;
-  const ctaLabel = needsAccountVerification ? 'ยืนยันตัวตนใน MY MMD' : 'เปิด My MMD';
-  return {text:route ? `${text}\n${ctaLabel} → ${route}` : text,intent:'membership_status',inferred_intent:'membership_status',
+  const needsAccountVerification = inChatOnly && includeSummary && truth.ok === false &&
+    truth.authority === AUTHORITY && truth.failure_class === 'identity_unresolved';
+  if (needsAccountVerification) {
+    route = STATUS_ENTRY;
+    text = verificationButton ? 'ยังยืนยันบัญชีไม่ได้ครับ กดปุ่มด้านล่างเพื่อยืนยันตัวตนครับ' : 'ยังยืนยันบัญชีไม่ได้ครับ';
+    handoff = false;
+  }
+  const linkLabel = needsAccountVerification ? 'ยืนยันตัวตนใน MY MMD' : 'เปิด My MMD';
+  return {text:route && !(needsAccountVerification && verificationButton) ? `${text}\n${linkLabel} → ${route}` : text,intent:'membership_status',inferred_intent:'membership_status',
     truth_authority:AUTHORITY,truth_status:(verified || prospect)?'verified':'unavailable',
     live_truth_used:verified || prospect,live_truth_verified:verified || prospect,model_attempted:false,
     handoff_required:handoff,handoff_reason:handoff?'membership_status:per_review':'',
-    cta_appended:Boolean(route),cta_type:!route?'':route.includes('intent=renew')?'membership_renewal':'membership_status',cta_route:route};
+    cta_appended:Boolean(route),cta_type:needsAccountVerification?'identity_verification':!route?'':route.includes('intent=renew')?'membership_renewal':'membership_status',cta_route:route};
 }

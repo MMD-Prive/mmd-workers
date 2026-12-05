@@ -98,7 +98,8 @@ for (const [state, status, balance] of [
 
 test("LINE MY STATUS distinguishes unknown identity and retains verified history when Points are pending",async()=>{
   const unknown = await lineMyStatus(statusFixture("prospect",{prospectConfirmed:false}));
-  assert.match(unknown.sent[0],/ยังยืนยันบัญชีไม่ได้/);
+  assert.match(unknown.sent[0],/ฝากให้เปอร์ตรวจต่อ/);
+  assert.doesNotMatch(unknown.sent[0],/ยืนยันตัวตน|https?:/);
   assert.doesNotMatch(unknown.sent[0],/ลูกค้าที่สนใจ|2025-08-12/);
   const pending = await lineMyStatus(statusFixture("active",{recovery:"review_required"}));
   assert.match(pending.sent[0],/Points: รอตรวจสอบ/);

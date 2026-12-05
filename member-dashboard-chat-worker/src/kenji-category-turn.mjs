@@ -82,7 +82,7 @@ export async function runApprovedCategoryTurn(env, event, initialRuntime, io) {
         if (command === 'my_status' || topic === 'checkpts') {
           const inChatOnly = command === 'my_status';
           const truth = await resolveKenjiLineLiveTruth({env,event,intent:inChatOnly?'my_status':'membership_status'});
-          decision = {...resolveMembershipStatusReply(truth,{inChatOnly, includeSummary:inChatOnly}),intent:'approved_command',
+          decision = {...resolveMembershipStatusReply(truth,{inChatOnly, includeSummary:inChatOnly, verificationButton:inChatOnly}),intent:'approved_command',
             reply_source:inChatOnly?'category_my_status':'category_checkpts'};
         } else {
           const catalog = intake === 'apply' ? null : await readLineIntakeCatalog(env,event);
