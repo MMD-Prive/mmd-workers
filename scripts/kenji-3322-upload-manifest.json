@@ -1,20 +1,20 @@
 {
-  "pull_request": 3322,
+  "pull_request": 3373,
   "worker": "member-dashboard-chat-worker",
-  "source_merge_sha": "3efee640a936244b689e013f10b5c101ff251eae",
-  "source_pr_head_sha": "3416e7eb6632b1bc39abbe018ab2960135138019",
-  "baseline_deployment": "cae34e50-c25a-4a52-adb8-1dbeba19ab99",
-  "baseline_version": "f3d59942-0444-41c4-9b23-7325dfa6a340",
+  "source_merge_sha": "d1aa963f20fe686e91f228ccf2bce56f75305202",
+  "source_pr_head_sha": "15264bcc0b61ba96e297fd26a1d6411e474c64eb",
+  "baseline_deployment": "e20c4ec3-6777-484a-b17f-753fdff56982",
+  "baseline_version": "8b9249bb-d916-47e7-b6ae-10841eba7570",
   "baseline_percent": 100,
-  "baseline_sha256": "5945bd63c28495894d1b62e06947d2d84b617da4e1afae31af031f1e726c673f",
-  "candidate_sha256": "da6ca78ba91b6cf327afc4728b23d5cc79822651c86ffda4666f007649dfd53d",
+  "baseline_sha256": "868881c738059cc91ecdebe085b9fca672590083cce30810e8c62d7d1a01a92b",
+  "candidate_sha256": "79eafd5f4f57fdd355fa6b779862087576d715c1b28e7ad060495f7a27e23609",
   "module": "guide-notification-entry.js",
   "baseline_module_sha256": {
     "care-back-poster.mjs": "26bcd1f94e69da6b34b44ecdf7fc226b3de0d47defa02b149b54989a8421fad4",
     "cast-portraits.mjs": "a436c11f0fe69f1c29346599513341a439ef6014e5d6be8ce57379606cd1488b",
     "curated-releases.mjs": "10ffd21793eb3841cef552508d1bd17f398c33b1d78059c137188e774c880cd1",
     "entry-brand.mjs": "d4038a051b73ef55b2b9d150f2a869c5621a9fc53f936c35657d386546a4d438",
-    "guide-notification-entry.js": "5945bd63c28495894d1b62e06947d2d84b617da4e1afae31af031f1e726c673f",
+    "guide-notification-entry.js": "868881c738059cc91ecdebe085b9fca672590083cce30810e8c62d7d1a01a92b",
     "home-art.mjs": "6a9c3a19f0b02ab68a8b2fff88991ce7dcc66ef13b627b2115cc9c673aaf652d",
     "kenji-discovery.mjs": "206bbf7007ebb1a3c18ce7b8c5587856ccfdea84b243ce5e634d83913ee3eb3c",
     "kenji-home-link.mjs": "b14a77dd17fa4630a7160650237a112584621cd9bb277b380714e83d468a9574",
@@ -46,7 +46,7 @@
     "enabled": false,
     "version": 5
   },
-  "release_ready": true,
+  "release_ready": false,
   "patches": [
     {
       "id": "same-event-claim-input",
@@ -100,16 +100,40 @@
       "id": "seed-intake-backed-claim",
       "before": "        owner: /* @__PURE__ */ __name((continuity2) => getLineOwnerTakeoverState(env, event.source.userId, continuity2), \"owner\"),",
       "after": "        owner: /* @__PURE__ */ __name((continuity2) => getLineOwnerTakeoverState(env, event.source.userId, continuity2), \"owner\"),\n        claimPublicModel: async () => {\n          const currentIntake = await intakeReceipts.get(kenjiIntakeEventKey(event));\n          if (!currentIntake?.id || currentIntake.deduped !== false || intakeReceipt?.replied === true)\n            return {eligible:false};\n          return claimKenjiModelEvent(env,event,{currentIntake});\n        },",
-      "offset": 7681909,
+      "offset": 7684256,
       "before_sha256": "b01651e7e3ec5ab40d322c7a94ca171bb3737727cd623fc946484d90d4d19a09",
       "after_sha256": "8c32c16ebe87df00371077b81b5d640f270919f32704ffbe143aa658487b4d92"
+    },
+    {
+      "id": "3373-status-formatter",
+      "before": "function resolveMembershipStatusReply(truth = {}, { inChatOnly = false, includeSummary = false } = {}) {\n  const m = truth.membership || {};\n  const resolved = truth.ok === true && truth.authority === AUTHORITY2 && truth.identity_status === \"resolved\";\n  const prospect = includeSummary && resolved && truth.customer_status === \"prospect\";\n  const verified2 = resolved && Object.hasOwn(LABELS, m.level) && Object.hasOwn(STATES, m.lifecycle);\n  const verifiedSummary = includeSummary && (verified2 || prospect);\n  let route = inChatOnly ? \"\" : `${ENTRY2}?intent=status&view=overview`;\n  let text43 = \"\\u0E15\\u0E2D\\u0E19\\u0E19\\u0E35\\u0E49\\u0E22\\u0E31\\u0E07\\u0E15\\u0E23\\u0E27\\u0E08\\u0E22\\u0E37\\u0E19\\u0E22\\u0E31\\u0E19\\u0E2A\\u0E16\\u0E32\\u0E19\\u0E30\\u0E2A\\u0E21\\u0E32\\u0E0A\\u0E34\\u0E01\\u0E08\\u0E32\\u0E01\\u0E23\\u0E30\\u0E1A\\u0E1A\\u0E44\\u0E21\\u0E48\\u0E44\\u0E14\\u0E49\\u0E04\\u0E23\\u0E31\\u0E1A \\u0E02\\u0E49\\u0E2D\\u0E04\\u0E27\\u0E32\\u0E21\\u0E19\\u0E35\\u0E49\\u0E44\\u0E21\\u0E48\\u0E44\\u0E14\\u0E49\\u0E2B\\u0E21\\u0E32\\u0E22\\u0E04\\u0E27\\u0E32\\u0E21\\u0E27\\u0E48\\u0E32\\u0E2A\\u0E21\\u0E32\\u0E0A\\u0E34\\u0E01\\u0E2B\\u0E21\\u0E14\\u0E2D\\u0E32\\u0E22\\u0E38 \\u0E44\\u0E21\\u0E48\\u0E15\\u0E49\\u0E2D\\u0E07\\u0E22\\u0E37\\u0E19\\u0E22\\u0E31\\u0E19 LINE \\u0E2B\\u0E23\\u0E37\\u0E2D\\u0E2A\\u0E48\\u0E07\\u0E2B\\u0E25\\u0E31\\u0E01\\u0E10\\u0E32\\u0E19\\u0E40\\u0E14\\u0E34\\u0E21\\u0E0B\\u0E49\\u0E33 \\u0E1D\\u0E32\\u0E01\\u0E02\\u0E49\\u0E2D\\u0E04\\u0E27\\u0E32\\u0E21\\u0E43\\u0E2B\\u0E49\\u0E40\\u0E1B\\u0E2D\\u0E23\\u0E4C\\u0E15\\u0E23\\u0E27\\u0E08\\u0E15\\u0E48\\u0E2D\\u0E43\\u0E19\\u0E41\\u0E0A\\u0E15\\u0E19\\u0E35\\u0E49\\u0E44\\u0E14\\u0E49\\u0E04\\u0E23\\u0E31\\u0E1A\";\n  let handoff = true;\n  if (inChatOnly) text43 = \"\\u0E2A\\u0E16\\u0E32\\u0E19\\u0E30\\u0E2A\\u0E21\\u0E32\\u0E0A\\u0E34\\u0E01: \\u0E22\\u0E31\\u0E07\\u0E15\\u0E23\\u0E27\\u0E08\\u0E2A\\u0E2D\\u0E1A\\u0E44\\u0E21\\u0E48\\u0E44\\u0E14\\u0E49\\u0E04\\u0E23\\u0E31\\u0E1A\\n\\u0E27\\u0E31\\u0E19\\u0E2B\\u0E21\\u0E14\\u0E2D\\u0E32\\u0E22\\u0E38: \\u0E22\\u0E31\\u0E07\\u0E15\\u0E23\\u0E27\\u0E08\\u0E2A\\u0E2D\\u0E1A\\u0E44\\u0E21\\u0E48\\u0E44\\u0E14\\u0E49\\u0E04\\u0E23\\u0E31\\u0E1A\\n\\u0E40\\u0E14\\u0E35\\u0E4B\\u0E22\\u0E27\\u0E40\\u0E1B\\u0E2D\\u0E23\\u0E4C\\u0E02\\u0E2D\\u0E15\\u0E23\\u0E27\\u0E08\\u0E43\\u0E2B\\u0E49\\u0E01\\u0E48\\u0E2D\\u0E19\\u0E19\\u0E30\\u0E04\\u0E23\\u0E31\\u0E1A\";\n  if (includeSummary) text43 = \"\\u0E2A\\u0E16\\u0E32\\u0E19\\u0E30\\u0E25\\u0E39\\u0E01\\u0E04\\u0E49\\u0E32: \\u0E22\\u0E31\\u0E07\\u0E22\\u0E37\\u0E19\\u0E22\\u0E31\\u0E19\\u0E1A\\u0E31\\u0E0D\\u0E0A\\u0E35\\u0E44\\u0E21\\u0E48\\u0E44\\u0E14\\u0E49\\u0E04\\u0E23\\u0E31\\u0E1A\\n\\u0E01\\u0E23\\u0E38\\u0E13\\u0E32\\u0E22\\u0E37\\u0E19\\u0E22\\u0E31\\u0E19\\u0E1A\\u0E31\\u0E0D\\u0E0A\\u0E35 LINE \\u0E43\\u0E19 MY MMD \\u0E40\\u0E1E\\u0E37\\u0E48\\u0E2D\\u0E14\\u0E39 Points \\u0E41\\u0E25\\u0E30\\u0E1B\\u0E23\\u0E30\\u0E27\\u0E31\\u0E15\\u0E34\\u0E01\\u0E32\\u0E23\\u0E43\\u0E0A\\u0E49\\u0E1A\\u0E23\\u0E34\\u0E01\\u0E32\\u0E23\\u0E04\\u0E23\\u0E31\\u0E1A\";\n  if (prospect) {\n    text43 = \"\\u0E2A\\u0E16\\u0E32\\u0E19\\u0E30\\u0E25\\u0E39\\u0E01\\u0E04\\u0E49\\u0E32: \\u0E25\\u0E39\\u0E01\\u0E04\\u0E49\\u0E32\\u0E17\\u0E35\\u0E48\\u0E2A\\u0E19\\u0E43\\u0E08\";\n    handoff = false;\n  }\n  if (verified2) {\n    const lifecycle = m.member_blocked === true ? \"blocked\" : m.lifecycle;\n    const expiry = verifiedDate(m.expire_at);\n    const expiryText2 = expiry || \"\\u0E22\\u0E31\\u0E07\\u0E44\\u0E21\\u0E48\\u0E21\\u0E35\\u0E27\\u0E31\\u0E19\\u0E17\\u0E35\\u0E48\\u0E22\\u0E37\\u0E19\\u0E22\\u0E31\\u0E19\\u0E08\\u0E32\\u0E01\\u0E23\\u0E30\\u0E1A\\u0E1A\\u0E04\\u0E23\\u0E31\\u0E1A\";\n    text43 = inChatOnly ? `\\u0E2A\\u0E16\\u0E32\\u0E19\\u0E30\\u0E2A\\u0E21\\u0E32\\u0E0A\\u0E34\\u0E01: ${LABELS[m.level]} \\xB7 ${STATES[lifecycle]}\n\\u0E27\\u0E31\\u0E19\\u0E2B\\u0E21\\u0E14\\u0E2D\\u0E32\\u0E22\\u0E38: ${expiryText2}` : `\\u0E1B\\u0E23\\u0E30\\u0E40\\u0E20\\u0E17\\u0E2A\\u0E21\\u0E32\\u0E0A\\u0E34\\u0E01: ${LABELS[m.level]}\n\\u0E2A\\u0E16\\u0E32\\u0E19\\u0E30\\u0E2A\\u0E21\\u0E32\\u0E0A\\u0E34\\u0E01: ${STATES[lifecycle]}\n\\u0E27\\u0E31\\u0E19\\u0E2B\\u0E21\\u0E14\\u0E2D\\u0E32\\u0E22\\u0E38: ${expiryText2}`;\n    if (includeSummary) {\n      const status2 = [\"active\", \"expiring_soon\"].includes(lifecycle) ? \"\\u0E2A\\u0E21\\u0E32\\u0E0A\\u0E34\\u0E01\\u0E1B\\u0E31\\u0E08\\u0E08\\u0E38\\u0E1A\\u0E31\\u0E19\" : STATES[lifecycle];\n      const dateLine = lifecycle === \"expired\" && expiry ? `\\u0E2B\\u0E21\\u0E14\\u0E2D\\u0E32\\u0E22\\u0E38\\u0E15\\u0E31\\u0E49\\u0E07\\u0E41\\u0E15\\u0E48\\u0E27\\u0E31\\u0E19\\u0E17\\u0E35\\u0E48 ${expiry}` : expiry ? `\\u0E2B\\u0E21\\u0E14\\u0E2D\\u0E32\\u0E22\\u0E38\\u0E27\\u0E31\\u0E19\\u0E17\\u0E35\\u0E48 ${expiry}` : \"\\u0E27\\u0E31\\u0E19\\u0E2B\\u0E21\\u0E14\\u0E2D\\u0E32\\u0E22\\u0E38: \\u0E23\\u0E2D\\u0E15\\u0E23\\u0E27\\u0E08\\u0E2A\\u0E2D\\u0E1A\";\n      text43 = `\\u0E2A\\u0E16\\u0E32\\u0E19\\u0E30\\u0E25\\u0E39\\u0E01\\u0E04\\u0E49\\u0E32: ${LABELS[m.level]} \\xB7 ${status2}\n${dateLine}`;\n    }\n    const protectedLevel = [\"vip\", \"svip\", \"black_card\", \"red_card\"].includes(m.level);\n    handoff = !expiry || protectedLevel || [\"blocked\", \"revoked\", \"pending\", \"inactive\"].includes(lifecycle);\n    if (inChatOnly && !expiry) text43 += \"\\n\\u0E1D\\u0E32\\u0E01\\u0E43\\u0E2B\\u0E49\\u0E40\\u0E1B\\u0E2D\\u0E23\\u0E4C\\u0E15\\u0E23\\u0E27\\u0E08\\u0E27\\u0E31\\u0E19\\u0E2B\\u0E21\\u0E14\\u0E2D\\u0E32\\u0E22\\u0E38\\u0E43\\u0E19\\u0E41\\u0E0A\\u0E15\\u0E19\\u0E35\\u0E49\\u0E44\\u0E14\\u0E49\\u0E04\\u0E23\\u0E31\\u0E1A \\u0E22\\u0E31\\u0E07\\u0E44\\u0E21\\u0E48\\u0E15\\u0E49\\u0E2D\\u0E07\\u0E2A\\u0E21\\u0E31\\u0E04\\u0E23\\u0E2B\\u0E23\\u0E37\\u0E2D\\u0E0A\\u0E33\\u0E23\\u0E30\\u0E0B\\u0E49\\u0E33\";\n    if (!inChatOnly && !handoff && [\"expired\", \"grace\"].includes(lifecycle) && [\"private_standard\", \"private_premium\"].includes(m.level)) {\n      route = `${ENTRY2}?intent=renew&view=package`;\n      text43 += \"\\n\\u0E15\\u0E23\\u0E27\\u0E08\\u0E15\\u0E31\\u0E27\\u0E40\\u0E25\\u0E37\\u0E2D\\u0E01\\u0E15\\u0E48\\u0E2D\\u0E2D\\u0E32\\u0E22\\u0E38\\u0E44\\u0E14\\u0E49\\u0E43\\u0E19 My MMD \\u0E01\\u0E32\\u0E23\\u0E01\\u0E14\\u0E25\\u0E34\\u0E07\\u0E01\\u0E4C\\u0E22\\u0E31\\u0E07\\u0E44\\u0E21\\u0E48\\u0E22\\u0E37\\u0E19\\u0E22\\u0E31\\u0E19\\u0E01\\u0E32\\u0E23\\u0E0A\\u0E33\\u0E23\\u0E30\\u0E40\\u0E07\\u0E34\\u0E19 \\u0E15\\u0E48\\u0E2D\\u0E2D\\u0E32\\u0E22\\u0E38 \\u0E2B\\u0E23\\u0E37\\u0E2D\\u0E40\\u0E1B\\u0E34\\u0E14\\u0E2A\\u0E34\\u0E17\\u0E18\\u0E34\\u0E4C\\u0E04\\u0E23\\u0E31\\u0E1A\";\n    } else if (!inChatOnly && handoff) {\n      text43 += \"\\n\\u0E2A\\u0E16\\u0E32\\u0E19\\u0E30\\u0E2B\\u0E23\\u0E37\\u0E2D\\u0E2A\\u0E34\\u0E17\\u0E18\\u0E34\\u0E4C\\u0E23\\u0E30\\u0E14\\u0E31\\u0E1A\\u0E19\\u0E35\\u0E49\\u0E43\\u0E2B\\u0E49\\u0E40\\u0E1B\\u0E2D\\u0E23\\u0E4C\\u0E15\\u0E23\\u0E27\\u0E08\\u0E41\\u0E25\\u0E30\\u0E14\\u0E39\\u0E41\\u0E25\\u0E15\\u0E48\\u0E2D\\u0E40\\u0E1B\\u0E47\\u0E19\\u0E23\\u0E32\\u0E22\\u0E1A\\u0E38\\u0E04\\u0E04\\u0E25\\u0E43\\u0E19\\u0E41\\u0E0A\\u0E15\\u0E19\\u0E35\\u0E49\\u0E04\\u0E23\\u0E31\\u0E1A\";\n    }\n  }\n  if (verifiedSummary) text43 += \"\\n\" + summaryLines(truth);\n  return {\n    text: route ? `${text43}\n\\u0E40\\u0E1B\\u0E34\\u0E14 My MMD \\u2192 ${route}` : text43,\n    intent: \"membership_status\",\n    inferred_intent: \"membership_status\",\n    truth_authority: AUTHORITY2,\n    truth_status: verified2 || prospect ? \"verified\" : \"unavailable\",\n    live_truth_used: verified2 || prospect,\n    live_truth_verified: verified2 || prospect,\n    model_attempted: false,\n    handoff_required: handoff,\n    handoff_reason: handoff ? \"membership_status:per_review\" : \"\",\n    cta_appended: Boolean(route),\n    cta_type: !route ? \"\" : route.includes(\"intent=renew\") ? \"membership_renewal\" : \"membership_status\",\n    cta_route: route\n  };\n}",
+      "after": "function resolveMembershipStatusReply(truth = {}, { inChatOnly = false, includeSummary = false, verificationButton = false } = {}) {\n  const m = truth.membership || {};\n  const resolved = truth.ok === true && truth.authority === AUTHORITY2 && truth.identity_status === 'resolved';\n  const prospect = includeSummary && resolved && truth.customer_status === 'prospect';\n  const verified = resolved && Object.hasOwn(LABELS,m.level) && Object.hasOwn(STATES,m.lifecycle);\n  const verifiedSummary = includeSummary && (verified || prospect);\n  let route = inChatOnly ? '' : (`${ENTRY2}?intent=status&view=overview`);\n  let text = 'ตอนนี้ยังตรวจยืนยันสถานะสมาชิกจากระบบไม่ได้ครับ ข้อความนี้ไม่ได้หมายความว่าสมาชิกหมดอายุ ไม่ต้องยืนยัน LINE หรือส่งหลักฐานเดิมซ้ำ ฝากข้อความให้เปอร์ตรวจต่อในแชตนี้ได้ครับ';\n  let handoff = true;\n  if (inChatOnly) text = 'สถานะสมาชิก: ยังตรวจสอบไม่ได้ครับ\\nวันหมดอายุ: ยังตรวจสอบไม่ได้ครับ\\nเดี๋ยวเปอร์ขอตรวจให้ก่อนนะครับ';\n  if (includeSummary) text = 'ตอนนี้ยังตรวจสอบข้อมูลสมาชิกไม่ได้ครับ ฝากให้เปอร์ตรวจต่อในแชตนี้ได้เลยครับ';\n  if (prospect) {\n    text = 'สถานะลูกค้า: ลูกค้าที่สนใจ';\n    handoff = false;\n  }\n  if (verified) {\n    const lifecycle = m.member_blocked === true ? 'blocked' : m.lifecycle;\n    const expiry = verifiedDate(m.expire_at);\n    const expiryText = expiry || 'ยังไม่มีวันที่ยืนยันจากระบบครับ';\n    text = inChatOnly\n      ? `สถานะสมาชิก: ${LABELS[m.level]} · ${STATES[lifecycle]}\\nวันหมดอายุ: ${expiryText}`\n      : `ประเภทสมาชิก: ${LABELS[m.level]}\\nสถานะสมาชิก: ${STATES[lifecycle]}\\nวันหมดอายุ: ${expiryText}`;\n    if (includeSummary) {\n      const status = ['active', 'expiring_soon'].includes(lifecycle) ? 'สมาชิกปัจจุบัน' : STATES[lifecycle];\n      const dateLine = lifecycle === 'expired' && expiry\n        ? `หมดอายุตั้งแต่วันที่ ${expiry}`\n        : expiry ? `หมดอายุวันที่ ${expiry}` : 'วันหมดอายุ: รอตรวจสอบ';\n      text = `สถานะลูกค้า: ${LABELS[m.level]} · ${status}\\n${dateLine}`;\n    }\n    const protectedLevel = ['vip','svip','black_card','red_card'].includes(m.level);\n    handoff = !expiry || protectedLevel || ['blocked','revoked','pending','inactive'].includes(lifecycle);\n    if (inChatOnly && !expiry) text += '\\nฝากให้เปอร์ตรวจวันหมดอายุในแชตนี้ได้ครับ ยังไม่ต้องสมัครหรือชำระซ้ำ';\n    if (!inChatOnly && !handoff && ['expired','grace'].includes(lifecycle) && ['private_standard','private_premium'].includes(m.level)) {\n      route = `${ENTRY2}?intent=renew&view=package`;\n      text += '\\nตรวจตัวเลือกต่ออายุได้ใน My MMD การกดลิงก์ยังไม่ยืนยันการชำระเงิน ต่ออายุ หรือเปิดสิทธิ์ครับ';\n    } else if (!inChatOnly && handoff) {\n      text += '\\nสถานะหรือสิทธิ์ระดับนี้ให้เปอร์ตรวจและดูแลต่อเป็นรายบุคคลในแชตนี้ครับ';\n    }\n  }\n  if (verifiedSummary) text += '\\n' + summaryLines(truth);\n  const needsAccountVerification = inChatOnly && includeSummary && truth.ok === false &&\n    truth.authority === AUTHORITY2 && truth.failure_class === 'identity_unresolved';\n  if (needsAccountVerification) {\n    route = (`${ENTRY2}?intent=status&view=overview`);\n    text = verificationButton ? 'ยังยืนยันบัญชีไม่ได้ครับ กดปุ่มด้านล่างเพื่อยืนยันตัวตนครับ' : 'ยังยืนยันบัญชีไม่ได้ครับ';\n    handoff = false;\n  }\n  const linkLabel = needsAccountVerification ? 'ยืนยันตัวตนใน MY MMD' : 'เปิด My MMD';\n  return {text:route && !(needsAccountVerification && verificationButton) ? `${text}\\n${linkLabel} → ${route}` : text,intent:'membership_status',inferred_intent:'membership_status',\n    truth_authority:AUTHORITY2,truth_status:(verified || prospect)?'verified':'unavailable',\n    live_truth_used:verified || prospect,live_truth_verified:verified || prospect,model_attempted:false,\n    handoff_required:handoff,handoff_reason:handoff?'membership_status:per_review':'',\n    cta_appended:Boolean(route),cta_type:needsAccountVerification?'identity_verification':!route?'':route.includes('intent=renew')?'membership_renewal':'membership_status',cta_route:route};\n}",
+      "offset": 7465526,
+      "before_sha256": "1eb91d397b06660e1d660dd299eae8228aa0c4ae1a2a811c543a9cd977791ad1",
+      "after_sha256": "db4de3289bb4aba88acee14c7beff65aba15d1014ceb5102d1a4d67470db125e"
+    },
+    {
+      "id": "3373-status-call",
+      "before": "            ...resolveMembershipStatusReply(truth, { inChatOnly, includeSummary: inChatOnly }),",
+      "after": "            ...resolveMembershipStatusReply(truth, { inChatOnly, includeSummary: inChatOnly, verificationButton: inChatOnly }),",
+      "offset": 7480588,
+      "before_sha256": "f68d692e3143e2f5cdbbc3f480cd668338d5daebaec6d31cc28e61188a290812",
+      "after_sha256": "c4f3e4b09bd213f5f7c472eeba2041dd014a67d5e19612df2e568c8857e4e124"
+    },
+    {
+      "id": "3373-status-button",
+      "before": "  return decision?.reply_source === \"category_checkpts\" && decision.intent === \"approved_command\" && routes.includes(decision.cta_route) && decision.text?.endsWith(`\\u0E40\\u0E1B\\u0E34\\u0E14 My MMD \\u2192 ${decision.cta_route}`) ? { label: \"\\u0E40\\u0E1B\\u0E34\\u0E14 My MMD\", uri: decision.cta_route } : null;",
+      "after": "  if (decision?.reply_source === 'category_my_status' && decision.intent === 'approved_command' && decision.cta_type === 'identity_verification' && decision.cta_route === routes[0]) return {label:'ยืนยันตัวตนใน MY MMD',uri:routes[0]};\n  return decision?.reply_source === \"category_checkpts\" && decision.intent === \"approved_command\" && routes.includes(decision.cta_route) && decision.text?.endsWith(`\\u0E40\\u0E1B\\u0E34\\u0E14 My MMD \\u2192 ${decision.cta_route}`) ? { label: \"\\u0E40\\u0E1B\\u0E34\\u0E14 My MMD\", uri: decision.cta_route } : null;",
+      "offset": 18091,
+      "before_sha256": "919728c57a6423856a86749576a5942f607924aa4d881358c7daa4107d3a1972",
+      "after_sha256": "5903672981a900c332ebfa1fa1677a71444625a0bc1fe675acef01b003bd3755"
     }
   ],
   "line_parity": {
     "scope": "LINE approved_qa_promo existing deterministic rules and owner-control read paths",
-    "baseline_entry_sha256": "5945bd63c28495894d1b62e06947d2d84b617da4e1afae31af031f1e726c673f",
-    "candidate_entry_sha256": "da6ca78ba91b6cf327afc4728b23d5cc79822651c86ffda4666f007649dfd53d",
-    "unchanged_companion_count": 19,
+    "baseline_entry_sha256": "868881c738059cc91ecdebe085b9fca672590083cce30810e8c62d7d1a01a92b",
+    "candidate_entry_sha256": "79eafd5f4f57fdd355fa6b779862087576d715c1b28e7ad060495f7a27e23609",
+    "unchanged_companion_count": 18,
     "byte_identical_functions": [
       "restrictedReplyCategories",
       "approvedCategoryReply",
@@ -132,10 +156,14 @@
   },
   "candidate_source_map": {
     "mode": "unchanged-lines-to-pinned-baseline-generated-entry",
-    "sha256": "c357237195d1b90efbffcf6cfe509d07640b44ebecb1ae0b338215b541b341c5"
+    "sha256": "cfb7b9a308da7f9103ed2eb3e42c827717b7f1f40342d3a26a705de64770dce0"
   },
   "kill_switch_readback": {
     "mode": "authenticated-get-canonical-runtime-row",
     "admin_version": "507324cd-57a1-44df-b092-7e16b0a2d51b"
+  },
+  "source_merge_shas": {
+    "3322": "3efee640a936244b689e013f10b5c101ff251eae",
+    "3373": "d1aa963f20fe686e91f228ccf2bce56f75305202"
   }
 }
