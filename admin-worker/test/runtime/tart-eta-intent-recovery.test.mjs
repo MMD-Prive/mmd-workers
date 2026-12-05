@@ -208,6 +208,24 @@ test('pre-PATCH validation rejects a mismatched location ETA without blocking th
   }finally{await f.runtime.dispose();}
 });
 
+test('repeated absence after a gateway timeout is not proof the PATCH cannot commit',async()=>{
+  const f=await fixture();
+  try{
+    const s=f.sessions[0],job=f.jobs[0],post=b=>f.action(sessionCookie(s),b),before=make(s);
+    const after={...before,intent_key:'local-unresolved-next-01',eta_minutes:32};
+    f.stats.reject=504;
+    check(await post(before),503);
+    for(let round=0;round<2;round++){
+      for(const r of await eight(i=>post(i%2?before:after)))
+        assert.equal(check(r,409).error,'eta_write_uncertain');
+    }
+    assert.deepEqual(f.stats.attempts,[job.id]);
+    assert.deepEqual(f.stats.writes,[]);
+    assert.deepEqual(JSON.parse(job.fields.events_json),[]);
+    assert.deepEqual(f.stats.unexpected,[]);
+  }finally{await f.runtime.dispose();}
+});
+
 test('a new ETA reconciles a committed pending intent without waiting for the old client',async()=>{
   const f=await fixture();
   try{
