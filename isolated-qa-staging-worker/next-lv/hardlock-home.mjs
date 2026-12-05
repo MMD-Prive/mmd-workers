@@ -153,7 +153,12 @@ export async function skin(request,env,ctx,base){
        (section,heading,content,close)=>content.includes('/qa/kenji-cta/resume/member/payments')?section:
          heading+content+'<a class="row" href="'+url.origin+'/qa/kenji-cta/resume/member/payments">Payment Center</a>'+close));
    const render=(body,status)=>status?page(body,status):discoveryPage(body);
-   return privateMember ? discoveryHome(url,true,esc(summary),render) :
+   const renderPrivate=(body,status)=>render(
+     url.searchParams.get('view')==='discovery'
+       ? body.replace('<title>MY MMD · Private Preview</title>','<title>SĪGIL PRIVATE</title>')
+       : body,
+     status);
+   return privateMember ? discoveryHome(url,true,esc(summary),renderPrivate) :
      curatedPublishedHome(url,env.QA_STORAGE,esc(summary),render);
   }
   const language=!verifiedEntry && url.searchParams.get('lang')==='en'?'en':'th';
