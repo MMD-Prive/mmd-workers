@@ -1,4 +1,4 @@
-// Isolated QA bootstrap and CTA patch based on 82a290d8. next-lv.css is pinned to b9e2596b.
+// Isolated QA bootstrap and CTA patch based on 82a290d8. next-lv.css is pinned to my-mmd-member-profile #61 (V Final).
 export const digests={
   "app.js": "dd87626bb79042a63fd60a6acacc6fa67cf57c80423a31a02b9baa6477a0014c",
   "approved-ae-20261119/A01-Desktop-Four-Friends-16x9.webp": "455d0655e64a18be9bbca5da153b2ee7268d7f564326a2e399855fbfc958d2dc",
@@ -111,7 +111,7 @@ export const digests={
   "lv15-system.css": "36f92f18024d9400ca0eb5ec1dcae61afc9bc0ebaf41da20b43adba4f688eb5d",
   "lv15-system.js": "fbc420e7c7ec22584fddb6ece4dcfc81a0429670f7fe1e26282de0c7ba1d1a3f",
   "next-intro.js": "31cca9bb8abbfa74365038d27d1a9df45989c79c421583e62405993c3e7c8a90",
-  "next-lv.css": "a7fa1be55ba5a05068c137b2e13b730f778e9dea3a893f940b2e24f5180da94b",
+  "next-lv.css": "768e7499ef023f88e1fbd0e3c44f3db3eaabc9415237b477797cfa1dae125371",
   "next-runtime.css": "3a99d6a757c41b85eff034355f836c3f531e0ff943bb561d82493ffdae2a5b30",
   "qa-booking.js": "df9d28010614639d2ca57a4379552f94ee1bb02d146b6c33a8a685600dcd927c",
   "screenshots/mymmd-next-curated-home-390.png": "fe83f1f361fb455a52ce66f33ceae7c083cff06b5931b2961dc169efa8bdd36c",
