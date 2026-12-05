@@ -177,3 +177,23 @@ test("two concurrent account sessions keep separate records and disclose only th
   assert.equal(b.worlds.sigil.tier, "Standard");
   assert.equal(b.worlds.sigil.state, "expired");
 });
+
+test("V Final Home reads only its approved private record and its computed offer via the QA binding", async t => {
+  const h = harness(t);
+  const url = "https://member-pages-line-qa.internal/home/membership";
+  const read = (lineSubject, secret = h.env.QA_AUTH_RESOLVER_SECRET) => worker.fetch(new Request(url, {
+    method: "POST", headers: {"content-type":"application/json", "x-mmd-member-resolver-secret":secret},
+    body: JSON.stringify({lineSubject}),
+  }), h.env);
+  assert.equal((await read(h.current.lineSubject, "")).status, 403);
+  assert.equal((await read(lineSubject())).status, 403);
+  assert.equal(h.tables.length, 0);
+  const result = await (await read(h.current.lineSubject)).json();
+  assert.deepEqual(result.member, {state:"active", tier:"Premium", expiresAt:"2027-01-31"});
+  assert.equal(result.offer.amount, 2500);
+  assert.ok(Date.parse(result.offer.expiresAt) > Date.parse(result.member.expiresAt));
+  const expired = await (await read(h.returning.lineSubject)).json();
+  assert.equal(expired.member.tier, "Standard");
+  assert.equal(expired.offer, null);
+  assert.equal((await h.send("/home/membership", h.post())).status, 404);
+});
