@@ -165,6 +165,7 @@ test("QA preview choices simulate slip and tracking without network writes, and 
       assert.deepEqual(nodes.get("#slip").handlers, {});
       continue;
     }
+    assert.equal(nodes.get("#payment-center").hidden, false);
     assert.equal(nodes.get("#payment-preview").hidden, false);
     const method = nodes.get("#method");
     method.value = "PromptPay";
@@ -195,5 +196,16 @@ test("LIFF client restores the private status link and opens payment UI only aft
       } });
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(actions, signedIn ? (accepted ? [exchange, page] : [exchange]) : [origin + entry]);
+  }
+});
+
+test("payment CTA resumes only the fixed QA Payment Center from direct or nested LINE state", async () => {
+  const { send } = harness();
+  for (const query of ["intent=continue_payment&next=https://example.invalid",
+    "liff.state=" + encodeURIComponent("/?intent=continue_payment&amount=1"),
+    "liff_state=" + encodeURIComponent("/?intent=continue_payment")]) {
+    const response = await send("/member/liff?" + query);
+    assert.equal(response.status, 303);
+    assert.equal(response.headers.get("location"), origin + "/qa/kenji-cta/resume/member/payments");
   }
 });
