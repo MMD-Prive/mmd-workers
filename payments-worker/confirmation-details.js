@@ -1,3 +1,4 @@
+import { getPublicMembershipPackage } from "../shared/payment-intelligence.mjs";
 import { hasLegacyLiffSignupRenewalAmount, isLiffSignupSessionId, isPrivateLiffSignupPayment } from "../shared/private-liff-signup-payment.mjs";
 import { verifyConfirmToken } from "./index.js";
 import { stablePaymentRef } from "./unified-payment-proof.js";
@@ -107,6 +108,10 @@ export async function handleConfirmationDetails(request, env = {}) {
       }
     }
     const session = await findSession(env, claims.session_id);
+    if (!session?.id && expectedRole === "customer" && claims.payment_type === "membership") {
+      const details = await membershipOrderDetails(env, claims);
+      if (details) return withCors(request, env, json(details));
+    }
     if (!session?.id) return withCors(request, env, json({ ok: false, error: "session_not_found" }, 404));
 
     const fields = session.fields || {};
@@ -395,6 +400,40 @@ export async function readConfirmationPaymentEvidence(env, claims) {
     verified: false,
     proof_received: Boolean(proofMatches && isProofEvidenceRecord(proof)),
   };
+}
+
+async function membershipOrderDetails(env, claims) {
+  const sid = claims.session_id;
+  const publicOrder = /^publicmem_(mmd_member|elite)_[a-f0-9]{24}$/.exec(sid);
+  if (!publicOrder && !isLiffSignupSessionId(sid)) return null;
+  if (claims.payment_ref !== await stablePaymentRef(sid, "membership")) return null;
+  const order = await findPayment(env, claims.payment_ref, sid);
+  if (!order) return null;
+  const fields = order.fields;
+  const packageCode = text(fields.fldfyHYVrzbGPvMJR, 80).toLowerCase();
+  const stage = text(fields[PAYMENT_FIELDS.paymentStage], 80);
+  const notes = text(fields.fldjsZIKoJPawlb2u, 2000);
+  if (stage !== "membership") return null;
+  let expected;
+  if (publicOrder) {
+    if (publicOrder[1] !== packageCode || notes !== "source=public_membership;official_verify_required=true") return null;
+    expected = getPublicMembershipPackage(packageCode)?.amount_thb;
+  } else {
+    if (!isPrivateLiffSignupPayment({sessionId: sid, stage, packageCode, notes})) return null;
+    expected = packageCode === "standard" ? 1199 : 2999;
+  }
+  const amount = numberOrNull(fields[PAYMENT_FIELDS.amountThb]);
+  if (!expected || amount !== expected) throw httpError(409, "membership_order_amount_requires_review");
+  const proof = await findProofEvidence(env, claims.payment_ref);
+  const payment = customerPaymentDisplay({paymentRecord: order, proofRecord: proof,
+    customerAmountDue: amount, claimedPaymentType: stage, paymentRef: claims.payment_ref});
+  payment.accepting_payment = text(fields[PAYMENT_FIELDS.paymentStatus], 80).toLowerCase() === "pending"
+    && text(fields[PAYMENT_FIELDS.intentStatus], 80).toLowerCase() === "pending confirmation"
+    && text(fields[PAYMENT_FIELDS.verificationStatus], 80).toLowerCase() === "pending_review"
+    && !proof && !payment.proof_received && !payment.verified;
+  return {ok: true, authority: "payments-worker", schema: "confirmation_details_v1", role: "customer",
+    session_id: sid, payment_ref: claims.payment_ref, package_code: packageCode, payment_type: stage,
+    amount_thb: amount, payment};
 }
 
 function customerPaymentDisplay({ paymentRecord, proofRecord, pricing, customerAmountDue, claimedPaymentType, sessionPaymentStatus, paymentRef }) {
