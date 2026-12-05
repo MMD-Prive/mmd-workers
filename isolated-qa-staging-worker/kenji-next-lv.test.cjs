@@ -1,6 +1,9 @@
 const assert = require('node:assert/strict');
 const {localFiles} = require('./next-lv/next-lv-assets.mjs');
 const {JSDOM, ResourceLoader, VirtualConsole} = require('jsdom');
+// Paths the hardlock-home skin serves as the verified MY MMD entry (anything else on /my-mmd/ is qa_route_not_found).
+const servedPaths = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname,'next-lv','hardlock-home.mjs'),'utf8')
+  .match(/const verifiedEntry=(\[[^\]]+\])/)[1].replace(/'/g,'"'));
 const cases = ['home','sigil-home','news','article','story','services','menu','membership','red','points','wallet','history','profile','care','coupon','coupon-terms','access','access-pending','about','hiei-y4','network-error','session-expired','booking-denied','booking-error','concierge'];
 function fixture(world) {
   return 'window.MMDBridge = ' + `{
@@ -65,7 +68,9 @@ async function load(world, view, lang = 'th') {
       assert.equal(doc.documentElement.lang,lang==='zh'?'zh-CN':lang);
       assert.deepEqual([...doc.querySelectorAll('.kenji-actions > button')].map(x=>x.dataset.go),['booking','history','membership','care']);
       const bookingUrl=dom.window.eval('RT.bookingUrl(world)');
-      assert.equal(bookingUrl,world==='sigil'?'/my-mmd/sigil/booking':'/my-mmd/home?view=discovery');
+      // Both worlds use the one booking surface isolated QA serves; the server chooses Curated or SĪGIL PRIVATE.
+      assert.equal(bookingUrl,'/my-mmd/home?view=discovery');
+      assert.ok(servedPaths.includes(new URL(bookingUrl,'https://qa.invalid').pathname),'booking target must be a route the QA worker serves: '+bookingUrl);
       const portrait=doc.querySelector('.kenji-portrait img').getAttribute('src');
       assert.equal(portrait,world==='sigil'?'kenji-booking/private-concierge.webp':'assets/kenji-mmd-prive-suit-v2.webp');
       for(const view of ['history','membership','care']){
