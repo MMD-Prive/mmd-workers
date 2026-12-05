@@ -15,6 +15,7 @@ const cookieName = "__Host-mmd_liff_session";
 const storageURL = "https://qa-session.invalid/";
 const subject = /^U[a-f0-9]{32}$/;
 const qaRecord = /^MMD-STAGING-[A-Z0-9_-]+$/;
+const resolverHeader = "x-mmd-member-resolver-secret";
 
 function json(data, status = 200, headers = {}) {
   return Response.json(data, { status, headers: { "Cache-Control": "private, no-store", ...headers } });
@@ -42,13 +43,13 @@ function approvedLinks(secret) {
   }
 }
 
-async function memberProfile(env, link) {
+async function memberProfile(env, link, resolverSecret = env.QA_AUTH_RESOLVER_SECRET) {
   const response = await env.QA_AUTH.fetch(new Request("https://qa-auth.invalid/__internal/member-profile/read", {
     method: "POST", redirect: "manual", signal: AbortSignal.timeout(5000),
-    headers: { "Content-Type": "application/json", "x-mmd-member-resolver-secret": env.QA_AUTH_RESOLVER_SECRET },
+    headers: { "Content-Type": "application/json", [resolverHeader]: resolverSecret },
     body: JSON.stringify({ purpose: "liff_member_profile_read", line_user_id: link.recordSubject }),
   }));
-  if (response.status === 409) return { error: 403 };
+  if (response.status === 404 || response.status === 409) return { error: 403 };
   if (!response.ok) return { error: 503 };
   const { ok, data } = await response.json();
   if (ok !== true || typeof data?.member_exists !== "boolean") return { error: 503 };
@@ -108,21 +109,21 @@ function renewalOffer(world, link) {
   });
 }
 
-// The gateway derives the subject from the active Home session. This internal
-// origin is accepted only on the service binding, with the shared QA credential.
+// The gateway sends the subject from the active Home session over a service
+// binding. Forward its credential to QA Auth, which authenticates the profile
+// request before reading any records.
 async function homeMembership(request, env) {
   if (request.method !== "POST") return fail(405);
-  const secret = env.QA_AUTH_RESOLVER_SECRET;
-  if (!env.QA_AUTH?.fetch || typeof secret !== "string" || secret.length < 32 ||
-      env.LINE_LOGIN_CHANNEL_ID !== channel) return fail(503);
-  if (request.headers.get("x-mmd-member-resolver-secret") !== secret) return fail(403);
+  if (!env.QA_AUTH?.fetch || env.LINE_LOGIN_CHANNEL_ID !== channel) return fail(503);
+  const secret = request.headers.get(resolverHeader);
+  if (!secret || secret.length < 32) return fail(403);
   const links = approvedLinks(env.QA_APPROVED_MEMBER_LINKS);
   if (!links) return fail(503);
   const body = await readBoundedJsonObject(request, 256);
   if (!body.ok || Object.keys(body.value).length !== 1 || !subject.test(body.value.lineSubject || "")) return fail(400);
   const link = links.find(row => row.lineSubject === body.value.lineSubject);
   if (!link) return fail(403);
-  const member = await memberProfile(env, link);
+  const member = await memberProfile(env, link, secret);
   if (member.error) return fail(member.error);
   const quote = await renewalOffer(member.world, link);
   if (!quote.ok) return fail(503);
