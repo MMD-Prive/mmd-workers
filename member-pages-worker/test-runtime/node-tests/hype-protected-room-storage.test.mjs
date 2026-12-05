@@ -18,9 +18,16 @@ test("HYPE Owner can review a durable exception once and read its history", asyn
   const userId = "81000001";
   const runtime = new Miniflare({
     workers: [{
-      name: "hype-room-test", modules: true, script: bundle.outputFiles[0].text, compatibilityDate: "2026-01-20",
-      durableObjects: { HYPE_PROTECTED_ROOM_STATE: { className: "HypeProtectedRoomState", useSQLite: true } },
-      bindings: { HYPE_ROOM_OWNER_SECRET: "test-secret", HYPE_PROTECTED_ROOM_TEST_USERS: userId },
+      config: {
+        type: "worker", name: "hype-room-test", compatibilityDate: "2026-01-20",
+        manifest: { mainModule: "index.mjs", modules: { "index.mjs": { type: "esm", contents: bundle.outputFiles[0].text } } },
+        env: {
+          HYPE_PROTECTED_ROOM_STATE: { type: "durable-object", workerName: "hype-room-test", exportName: "HypeProtectedRoomState" },
+          HYPE_ROOM_OWNER_SECRET: { type: "text", value: "test-secret" },
+          HYPE_PROTECTED_ROOM_TEST_USERS: { type: "text", value: userId },
+        },
+        exports: { HypeProtectedRoomState: { type: "durable-object", storage: "sqlite" } },
+      },
     }],
   });
   async function control(body) {
