@@ -2189,8 +2189,12 @@ function rejectUnapprovedOrigin(request, env) {
 function isApprovedOrigin(request, env) {
   const origin = request.headers.get("origin") || "";
   if (APPROVED_ORIGINS.has(origin)) return true;
-  if (String(env?.CARE_BACK_STAGING_MODE || "") !== "synthetic") return false;
   const url = new URL(request.url);
+  if (env?.MY_MMD_QA_MEMBER_SESSION === "true" && env.LINE_LOGIN_CHANNEL_ID === "2012247942"
+      && !env.LINE_ID_TOKEN_VERIFIER && env.CARE_BACK_STAGING_MODE !== "synthetic"
+      && request.method === "POST" && url.pathname === "/member/api/liff/start"
+      && origin === "https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev" && url.origin === origin) return true;
+  if (String(env?.CARE_BACK_STAGING_MODE || "") !== "synthetic") return false;
   return url.hostname.endsWith(".workers.dev") && origin === url.origin;
 }
 

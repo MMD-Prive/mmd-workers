@@ -1,3 +1,4 @@
+import { handleSigilMemberEntry } from "./sigil-member-entry.mjs";
 import { page, client } from "./ui.mjs";
 
 export const origin = "https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev";
@@ -93,6 +94,8 @@ export function createGateway(verify = verifyLine) {
         }
         const { method } = request;
         if (method === "POST" && request.headers.get("Origin") !== origin) return json(403, { error: "qa_origin_required" });
+        const sigil = await handleSigilMemberEntry(request, env, { verify, readSmallBody });
+        if (sigil) return sigil;
         if (method === "GET" && pathname === "/member/liff") {
           return new Response(page(liffId), { headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } });
         }
