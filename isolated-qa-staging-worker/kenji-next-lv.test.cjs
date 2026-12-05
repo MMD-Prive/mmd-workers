@@ -4,9 +4,12 @@ const {JSDOM, ResourceLoader, VirtualConsole} = require('jsdom');
 // Paths the hardlock-home skin serves as the verified MY MMD entry (anything else on /my-mmd/ is qa_route_not_found).
 const servedPaths = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname,'next-lv','hardlock-home.mjs'),'utf8')
   .match(/const verifiedEntry=(\[[^\]]+\])/)[1].replace(/'/g,'"'));
+const qaOrigin = 'https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev';
+const productionLineUrl = 'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status';
 const cases = ['home','sigil-home','news','article','story','services','menu','membership','red','points','wallet','history','profile','care','coupon','coupon-terms','access','access-pending','about','hiei-y4','network-error','session-expired','booking-denied','booking-error','concierge'];
 function fixture(world) {
   return 'window.MMDBridge = ' + `{
+    LIFF_SESSION_URL: ${JSON.stringify(productionLineUrl)},
     provider: {
       getDashboard: async () => ({}),
       getMembership: async () => ({brandAudience: ${JSON.stringify(world)}, access: 'granted'}),
@@ -37,12 +40,12 @@ class Source extends ResourceLoader {
     return null;
   }
 }
-async function load(world, view, lang = 'th') {
+async function load(world, view, lang = 'th', origin = qaOrigin) {
   const errors=[];
   const console = new VirtualConsole();
   console.on('jsdomError', error => { if(!error.message.includes('Could not parse CSS')) errors.push(error); });
   const dom = new JSDOM(localFiles['index.live.html'], {
-    url: 'https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/my-mmd/home?view='+view+'&world='+world+'&lang='+lang,
+    url: origin+'/my-mmd/home?view='+view+'&world='+world+'&lang='+lang,
     pretendToBeVisual:true, runScripts:'dangerously', resources:new Source(world), virtualConsole:console,
     beforeParse(window){window.matchMedia=()=>({matches:true,addEventListener(){},removeEventListener(){}});window.scrollTo=()=>{};window.fetch=async(url)=>url==='/qa/next-lv/home-access'?({ok:true,status:200,json:async()=>({audience:world})}):({ok:false,status:404,json:async()=>({})});}
   });
@@ -79,6 +82,21 @@ async function load(world, view, lang = 'th') {
         dom.window.eval("go('concierge', world)");
       }
       await new Promise(resolve => setImmediate(resolve)); dom.window.close();checked++;
+    }
+  }
+  for (const [origin, expected] of [
+    [qaOrigin, 'https://liff.line.me/2012247942-w3oDpgpB?intent=status'],
+    ['https://mmdbkk.com', productionLineUrl],
+  ]) {
+    for (const world of ['public', 'sigil']) {
+      for (const screen of ['session-expired', 'network-error']) {
+        const dom = await load(world, screen, 'th', origin);
+        const {document} = dom.window;
+        const link = [...document.querySelectorAll('main a')].find(el => el.textContent.includes('ยืนยันผ่าน LINE'));
+        assert.equal(link?.href, expected, origin + ' ' + world + ' ' + screen);
+        dom.window.close();
+        checked++;
+      }
     }
   }
   console.log(checked+' view and locale cases passed with local member fixtures');
