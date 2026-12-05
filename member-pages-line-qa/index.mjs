@@ -100,10 +100,45 @@ async function readSession(request, env, links) {
   return link ? { link } : { error: 403 };
 }
 
+function renewalOffer(world, link) {
+  return handleLiffRenewalCard(new Request(origin + renewal), {
+    LIFF_RENEWAL_CARD_ENABLED: "true",
+    [RENEWAL_VERIFIED_SESSION]: { memberExists: true, memberId: link.memberId, lineUserId: link.lineSubject,
+      memberProfile: { tier: world.tier, membership_status: world.state, membership_expires_at: world.expiresAt } },
+  });
+}
+
+// The gateway derives the subject from the active Home session. This internal
+// origin is accepted only on the service binding, with the shared QA credential.
+async function homeMembership(request, env) {
+  if (request.method !== "POST") return fail(405);
+  const secret = env.QA_AUTH_RESOLVER_SECRET;
+  if (!env.QA_AUTH?.fetch || typeof secret !== "string" || secret.length < 32 ||
+      env.LINE_LOGIN_CHANNEL_ID !== channel) return fail(503);
+  if (request.headers.get("x-mmd-member-resolver-secret") !== secret) return fail(403);
+  const links = approvedLinks(env.QA_APPROVED_MEMBER_LINKS);
+  if (!links) return fail(503);
+  const body = await readBoundedJsonObject(request, 256);
+  if (!body.ok || Object.keys(body.value).length !== 1 || !subject.test(body.value.lineSubject || "")) return fail(400);
+  const link = links.find(row => row.lineSubject === body.value.lineSubject);
+  if (!link) return fail(403);
+  const member = await memberProfile(env, link);
+  if (member.error) return fail(member.error);
+  const quote = await renewalOffer(member.world, link);
+  if (!quote.ok) return fail(503);
+  const data = await quote.json();
+  const offer = data.status === "ready" && data.payment_available === true;
+  if (offer && (!["standard", "premium"].includes(data.package_code) ||
+      data.package_code !== member.world.tier.toLowerCase() || !Number.isSafeInteger(data.amount_thb) ||
+      data.amount_thb <= 0 || !Number.isFinite(Date.parse(data.new_expires_at)))) return fail(503);
+  return json({member: member.world, offer: offer ? {amount: data.amount_thb, expiresAt: data.new_expires_at} : null});
+}
+
 export default {
   async fetch(request, env) {
     try {
       const url = new URL(request.url);
+      if (url.href === "https://member-pages-line-qa.internal/home/membership") return await homeMembership(request, env);
       if (url.origin !== origin || ![start, membership, renewal].includes(url.pathname)) return fail(404);
       if (url.search) return fail(400);
       const isStart = url.pathname === start;
@@ -124,11 +159,7 @@ export default {
       }
       // Use the existing GET-only quote calculation with the private package
       // from this read, even if a newer public package exists on the account.
-      return await handleLiffRenewalCard(request, {
-        LIFF_RENEWAL_CARD_ENABLED: "true",
-        [RENEWAL_VERIFIED_SESSION]: { memberExists: true, memberId: session.link.memberId, lineUserId: session.link.lineSubject,
-          memberProfile: { tier: world.tier, membership_status: world.state, membership_expires_at: world.expiresAt } },
-      });
+      return await renewalOffer(world, session.link);
     } catch {
       return fail(503);
     }
