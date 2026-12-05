@@ -20,12 +20,25 @@ Owner decision (Per, 3 Dec 2026), recorded in
 5. Before reporting a preview, check the page root has `data-mmd-app="2027"`.
    No such attribute → it is the old version → do not send it as the preview.
 
+## CTA จากแชต → MY MMD V Final + LIFF QA เท่านั้น (Owner, 5 Dec 2026 15:40)
+
+ไม่ว่า CTA จะมาจากแชตไหน (Kenji / LINE OA / Rich Menu / แชตทดสอบของ ChatGPT, Codex, Claude)
+ต้องพากลับมาที่ **MY MMD V Final** เท่านั้น ผ่าน **LIFF QA ID `2012247942-w3oDpgpB`** เท่านั้น
+
+- V Final = Next LV + โลโก้ 2027 + SĪGIL Home hero เป็น Kenji + โลโก้ SĪGIL แสดงครบ
+  (`my-mmd-member-profile` main `ead5574`, `mmd-workers` main `58ed3e4ac`, runtime บน `mmd-isolated-qa-staging`)
+- ห้ามให้ CTA จากแชตไปที่ Digital Home เดิม (`liff-member-shell.js`) หรือ LIFF ID อื่น
+- หน้ายืนยัน LINE แรกและ AD เดิมยังคงอยู่ในเส้นทางนี้ตามล็อก
+- การเปลี่ยนลิงก์ลูกค้าบน Production (`2010862595-yT4DCEMc`) มาใช้กติกานี้ เป็นส่วนหนึ่งของ Production release
+  และยังต้องได้รับอนุมัติจาก Per แยก เพราะ LIFF QA อยู่หลัง Cloudflare Access และรับเฉพาะบัญชี LINE QA ที่อนุญาต
+  ลูกค้าทั่วไปจะเข้าไม่ได้จนกว่าจะ release
+
 ## LIFF IDs — never mix them
 
 | App | LIFF ID | Use |
 |---|---|---|
-| MY MMD (Production) | `2010862595-yT4DCEMc` | customer links only |
-| MY MMD QA | `2012247942-w3oDpgpB` | QA only, never in customer links |
+| MY MMD (Production, legacy until release) | `2010862595-yT4DCEMc` | existing customer links until the approved Production release |
+| MY MMD QA (V Final) | `2012247942-w3oDpgpB` | **the only LIFF for CTAs from chats** → MY MMD V Final |
 | MY MODEL Published / Review / Developing | `2010864854-N34SgCqq` / `2010864853-7SqCQVxy` / `2010864852-MuzunIKU` | model app, not MY MMD |
 
 ## Working rules
