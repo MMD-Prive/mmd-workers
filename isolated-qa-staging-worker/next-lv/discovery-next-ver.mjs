@@ -108,7 +108,7 @@ html[data-mmd-app="2027"]:lang(zh) :is(body,h1,h2,h3,button,input,select,textare
 .discovery-languages a[aria-current]{background:#e8d3ac;color:#18120c}
 .discovery-hero{position:relative;isolation:isolate;min-height:clamp(300px,86vw,390px);display:grid;align-items:end;background:#17120e;color:#fff8eb;overflow:hidden}
 .discovery-hero img,.discovery-hero::after{position:absolute;inset:0;width:100%;height:100%}
-.discovery-hero img{object-fit:cover;object-position:center 30%;z-index:-2}
+.discovery-hero img{object-fit:cover;object-position:center top;z-index:-2}
 [data-mmd-world="sigil"] .discovery-hero img{object-position:62% center}
 .discovery-hero::after{content:"";background:linear-gradient(0deg,rgba(11,8,6,.98),rgba(11,8,6,.85) 20%,rgba(11,8,6,.48) 46%,transparent 76%);z-index:-1}
 .discovery-hero-copy{padding:32px 22px 25px;max-width:390px}
