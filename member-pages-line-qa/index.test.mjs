@@ -181,11 +181,14 @@ test("two concurrent account sessions keep separate records and disclose only th
 test("V Final Home reads only its approved private record and its computed offer via the QA binding", async t => {
   const h = harness(t);
   const url = "https://member-pages-line-qa.internal/home/membership";
-  const read = (lineSubject, secret = h.env.QA_AUTH_RESOLVER_SECRET) => worker.fetch(new Request(url, {
+  const gatewaySecret = h.env.QA_AUTH_RESOLVER_SECRET;
+  delete h.env.QA_AUTH_RESOLVER_SECRET;
+  const read = (lineSubject, secret = gatewaySecret) => worker.fetch(new Request(url, {
     method: "POST", headers: {"content-type":"application/json", "x-mmd-member-resolver-secret":secret},
     body: JSON.stringify({lineSubject}),
   }), h.env);
   assert.equal((await read(h.current.lineSubject, "")).status, 403);
+  assert.equal((await read(h.current.lineSubject, randomBytes(32).toString("hex"))).status, 403);
   assert.equal((await read(lineSubject())).status, 403);
   assert.equal(h.tables.length, 0);
   const result = await (await read(h.current.lineSubject)).json();
