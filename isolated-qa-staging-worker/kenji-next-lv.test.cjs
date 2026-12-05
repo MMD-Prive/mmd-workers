@@ -72,7 +72,12 @@ async function load(world, view, lang = 'th', origin = qaOrigin, membershipStatu
       assert.deepEqual([...doc.querySelectorAll('.kenji-actions > button')].map(x=>x.dataset.go),['booking','history','membership','care']);
       const bookingUrl=dom.window.eval('RT.bookingUrl(world)');
       // Both worlds use the one booking surface isolated QA serves; the server chooses Curated or SĪGIL PRIVATE.
-      assert.equal(bookingUrl,'/my-mmd/home?view=discovery');
+      const expectedLanguage = world === 'sigil' && lang !== 'th' ? lang : null;
+      const destination = new URL(bookingUrl, dom.window.location.href);
+      assert.equal(destination.origin, dom.window.location.origin);
+      assert.equal(destination.pathname, '/my-mmd/home');
+      assert.equal(destination.searchParams.get('view'), 'discovery');
+      assert.equal(destination.searchParams.get('lang'), expectedLanguage);
       assert.ok(servedPaths.includes(new URL(bookingUrl,'https://qa.invalid').pathname),'booking target must be a route the QA worker serves: '+bookingUrl);
       const portrait=doc.querySelector('.kenji-portrait img').getAttribute('src');
       assert.equal(portrait,world==='sigil'?'kenji-booking/private-concierge.webp':'assets/kenji-mmd-prive-suit-v2.webp');
