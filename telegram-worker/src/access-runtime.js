@@ -1,3 +1,4 @@
+import { airtableProtectedRoomChange, CONTROL_PATH, protectedRoomControl } from "./protected-room-control.js";
 import worker from "./index.js";
 
 import { callProtectedRoomBot, isProtectedTelegramMember, protectedRoomId, queueProtectedRoomCheck } from "./protected-room-lifecycle.js";
@@ -11,6 +12,8 @@ export default {
   async fetch(request, env, ctx) {
     let url;
     try { url = new URL(request.url); } catch { return worker.fetch(request, env, ctx); }
+    if (url.pathname === "/hype/entitlement-changed") return airtableProtectedRoomChange(request, env);
+    if (url.pathname === CONTROL_PATH) return protectedRoomControl(request, env);
     if (request.method !== "POST" || url.pathname !== PATH) return worker.fetch(request, env, ctx);
     return handleReconcile(request, env);
   },

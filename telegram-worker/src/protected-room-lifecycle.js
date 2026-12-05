@@ -18,7 +18,7 @@ export function protectedRoomId(env, room) {
 function enabled(env, room, userId) {
   const config = ROOM_CONFIG[room];
   // Staging uses distinct chat IDs and a controlled allowlist.
-  return Boolean(config && env[config[2]] === "true" && env[config[0]]
+  return Boolean(config && env[config[2]] === "true" && env[config[0]] && protectedRoomId(env, room)
     && !PRODUCTION_ROOMS.has(protectedRoomId(env, room))
     && protectedRoomId(env, "black") !== protectedRoomId(env, "svip")
     && String(env.HYPE_PROTECTED_ROOM_TEST_USERS || "").split(",").map(value => value.trim()).includes(userId));
@@ -65,7 +65,7 @@ export async function handleProtectedRoomJoin(join, env) {
   return { handled: true, flow: "hype_protected_room_join_request", room, join_request_state: outcome.state };
 }
 
-async function callState(env, userId, body) {
+export async function callState(env, userId, body) {
   try {
     const namespace = env.HYPE_PROTECTED_ROOM_STATE;
     const stub = namespace.get(namespace.idFromName(userId));
@@ -111,6 +111,10 @@ export class HypeProtectedRoomState {
       return Response.json({ state: "invalid_request" }, { status: 400 });
     }
     return this.serialize(async () => {
+      if (body.operation === "audit") {
+        return Response.json({ history: await this.storage.get("history") || [], cases: await this.storage.get("cases") || {} });
+      }
+      if (body.operation === "review") return this.review(body);
       if (body.operation === "enqueue") {
         await this.storage.put("user", body.userId);
         await this.storage.setAlarm(Date.now() + 1_000);
@@ -119,7 +123,9 @@ export class HypeProtectedRoomState {
       if (body.operation !== "join" || !Object.hasOwn(ROOM_CONFIG, body.room)) {
         return Response.json({ state: "invalid_request" }, { status: 400 });
       }
-      return Response.json({ state: await this.join(body) });
+      const state = await this.join(body);
+      await this.record(body.room, state);
+      return Response.json({ state });
     });
   }
 
@@ -135,9 +141,41 @@ export class HypeProtectedRoomState {
         const outcome = state?.state === "invite"
           ? await this.invite(room, userId)
           : state?.reason || authority?.state || "authority_unavailable";
-        await this.storage.put(`audit:${room}`, { outcome, at: new Date().toISOString() });
+        await this.record(room, outcome);
       }
     });
+  }
+
+  async record(room, outcome) {
+    const history = await this.storage.get("history") || [];
+    const cases = await this.storage.get("cases") || {};
+    const last = history.find(event => event.room === room);
+    if (last?.outcome === outcome) return;
+    const event = { id: String(Number(history[0]?.id || 0) + 1), room, outcome, at: new Date().toISOString() };
+    const normal = ["approved", "already_present", "invitation_sent", "invitation_in_flight", "no_entitlement", "existing_entitlement"];
+    if (!normal.includes(outcome)) cases[room] = event;
+    else delete cases[room];
+    await this.storage.put({ history: [event, ...history].slice(0, 100), cases, [`audit:${room}`]: event });
+  }
+
+  async review({ room, userId, eventId, decision }) {
+    const cases = await this.storage.get("cases") || {};
+    if (!Object.hasOwn(ROOM_CONFIG, room) || cases[room]?.id !== eventId
+      || !["acknowledge", "recheck"].includes(decision)) return Response.json({ state: "case_changed" }, { status: 409 });
+    if (decision === "recheck") {
+      if (!enabled(this.env, room, userId)) return Response.json({ state: "disabled" }, { status: 409 });
+      const key = `invite:${room}`;
+      const prior = await this.storage.get(key);
+      // Recover only expired offers. The alarm re-reads binding and entitlement before issuing a link.
+      if (prior && prior.expiresAt <= Date.now()) await this.storage.delete(key);
+      await this.storage.put("user", userId);
+      await this.storage.setAlarm(Date.now() + 1000);
+    }
+    delete cases[room];
+    const history = await this.storage.get("history") || [];
+    const event = { id: String(Number(history[0]?.id || 0) + 1), room, outcome: "owner_" + decision, at: new Date().toISOString() };
+    await this.storage.put({ history: [event, ...history].slice(0, 100), cases });
+    return Response.json({ state: event.outcome });
   }
 
   async invite(room, userId) {
@@ -188,7 +226,6 @@ export class HypeProtectedRoomState {
       if (!approved.ok) return "pending_owner_review";
     }
     await this.storage.put(key, { ...prior, state: "approved" });
-    await this.storage.put(`audit:${room}`, { outcome: "approved", at: new Date().toISOString() });
     return "approved";
   }
 }

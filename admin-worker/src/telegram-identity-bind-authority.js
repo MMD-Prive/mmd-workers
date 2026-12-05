@@ -30,6 +30,21 @@ export async function handleTelegramBindAuthorityRpc(request, env = {}) {
     const result = await issuePartnerTelegramBind(env, { partner_record_id: body.partner_record_id });
     return json(result, result.ok ? 200 : result.status || 400);
   }
+  if (body.operation === "protected_room_subject" && caller === "telegram-worker") {
+    let lineId = clean(body.line_user_id, 80);
+    if (body.record_id) {
+      if (!/^rec[A-Za-z0-9]{14}$/.test(body.record_id)) return json({ state: "invalid_record" }, 400);
+      const result = await airtableGet(env, entitlementsTable(env), body.record_id);
+      if (!result.ok) return json({ state: "authority_unavailable" }, 503);
+      lineId = clean(result.record.fields?.line_user_id, 80);
+    }
+    if (!/^U[0-9a-f]{32}$/i.test(lineId)) return json({ state: "identity_required" }, 400);
+    const rows = await airtableList(env, clientsTable(env), `{line_user_id}="${lineId}"`, 2);
+    if (!rows.ok) return json({ state: "authority_unavailable" }, 503);
+    const fields = rows.records[0]?.fields;
+    if (rows.records.length !== 1 || !telegramConnectedFromFields(fields)) return json({ state: "identity_review" });
+    return json({ telegram_user_id: clean(fields.telegram_user_id, 40) });
+  }
   if (body.operation === "protected_room_access" && caller === "telegram-worker") {
     const result = await readProtectedRoomAccess(env, body.telegram_user_id).catch(() => null);
     return result ? json(result) : json({ ok: false, state: "authority_unavailable" }, 503);
