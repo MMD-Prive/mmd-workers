@@ -629,6 +629,7 @@ function safeMiniAppUrlForBootstrap(request) {
     if (jobBoard.model_alias) params.set("model_alias", jobBoard.model_alias);
     if (jobBoard.model_record_id) params.set("model_record_id", jobBoard.model_record_id);
   } else {
+    if (boundedParam(source, "source") === "model_login") params.set("source", "model_login");
     const selectedSession = selectedJobSessionId(request);
     const returnTo = selectedJobReturnTo(request);
     if (selectedSession) {
@@ -651,6 +652,7 @@ export function liffPrimaryBootstrapHtml(request) {
     returnTo: jobBoard ? "" : selectedJobReturnTo(request) || modelConsoleReturnTo(request),
     selectedSessionId: jobBoard ? "" : selectedJobSessionId(request),
     jobBoard,
+    entrySource: !jobBoard && boundedParam(new URL(request.url), "source") === "model_login" ? "model_login" : "",
     environment,
     mode: "primary",
   });
@@ -672,6 +674,7 @@ export function liffPwaBootstrapHtml(request) {
     returnTo: jobBoard ? "" : safeModelConfirmationReturnTo(request),
     selectedSessionId: jobBoard ? "" : selectedJobSessionId(request),
     jobBoard,
+    entrySource: !jobBoard && boundedParam(new URL(request.url), "source") === "model_login" ? "model_login" : "",
     environment,
     mode: "pwa",
   });

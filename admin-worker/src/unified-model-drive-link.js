@@ -199,6 +199,13 @@ async function searchCanonicalModels(env, q, lane) {
   return { ok: true, items };
 }
 
+function candidatePreviewPhotos(fields) {
+  const attachments = Array.isArray(fields.profile_photo) ? fields.profile_photo : [];
+  const urls = attachments.map(photo => safeHttpsUrl(photo?.thumbnails?.large?.url || photo?.url));
+  urls.push(safeHttpsUrl(fields["Public Image URL"]));
+  return [...new Set(urls.filter(Boolean))].slice(0, 5);
+}
+
 function safeCanonicalModel(record) {
   const fields = record?.fields || {};
   const lanes = inferModelLanes(fields);
@@ -206,6 +213,7 @@ function safeCanonicalModel(record) {
   return {
     source: "airtable",
     materialized: true,
+    preview_photos: candidatePreviewPhotos(fields),
     model_record_id: clean(record?.id, 40),
     working_name: firstText(fields, ["working_name", "display_name", "Display Name", "nickname", "Nickname", "name", "Name"]),
     model_lookup_key: firstText(fields, ["model_lookup_key", "model_code", "Model Code", "unique_key"]),
@@ -321,6 +329,42 @@ function safeDriveCandidate(item) {
     drive_priority: item.drive_priority === 'primary' ? 'primary' : item.drive_priority === 'fallback' ? 'fallback' : '',
     match_kind: item.match_kind === 'exact' ? 'exact' : 'similar',
   };
+}
+
+export async function readModelLinkDrivePreview(env, url) {
+  const folderId = url.searchParams.get("folder") || "";
+  const fileId = url.searchParams.get("file");
+  const validId = /^[A-Za-z0-9_-]{10,160}$/;
+  if (!validId.test(folderId) || (fileId !== null && !validId.test(fileId))) {
+    return json({ ok: false, error: "invalid_drive_preview" }, 400);
+  }
+  const path = fileId ? "admin-media-file" : "admin-media-list";
+  const upstream = await driveDirectoryFetch(env, new URL("/__internal/model-drive/" + path, "https://model-drive-directory.internal"), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ drive_folder_id: folderId, ...(fileId ? { file_id: fileId } : {}) }),
+  }).catch(() => null);
+  if (!upstream?.ok) {
+    return json({ ok: false, error: "drive_preview_unavailable" }, upstream?.status === 404 ? 404 : 503);
+  }
+  if (fileId) {
+    const mime = upstream.headers.get("content-type")?.split(";")[0];
+    if (!["image/jpeg", "image/png", "image/webp", "image/avif"].includes(mime)) {
+      await upstream.body?.cancel();
+      return json({ ok: false, error: "drive_preview_image_unavailable" }, 415);
+    }
+    return new Response(upstream.body, { headers: {
+      "content-type": mime, "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin",
+      "referrer-policy": "no-referrer",
+    } });
+  }
+  const data = await upstream.json().catch(() => null);
+  if (!data?.ok || !Array.isArray(data.items)) return json({ ok: false, error: "drive_preview_unavailable" }, 503);
+  const ids = [...new Set(data.items.filter(item => item?.kind === "photo" && item.preview_available && validId.test(item.file_id)).map(item => item.file_id))];
+  return json({ ok: true, photos: ids.slice(0, 5).map(id =>
+    "/internal/admin/model-link/photos?" + new URLSearchParams({ folder: folderId, file: id })
+  ) }, 200);
 }
 
 async function driveDirectoryFetch(env, internalUrl, init = {}) {
