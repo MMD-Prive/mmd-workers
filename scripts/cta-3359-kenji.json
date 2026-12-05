@@ -1,0 +1,160 @@
+{
+  "worker": "member-dashboard-chat-worker",
+  "source_sha": "ac9c7abc83f53ae5829a86c05ca25f2245c1e63f",
+  "baseline_version": "0ad21487-2cea-4396-adc3-2f3bd693bb55",
+  "baseline_deployment": "ee6fa863-39c5-4a5d-9149-ac4905f129c3",
+  "main_module": "guide-notification-entry.js",
+  "source_map_sha256": "826f6f7dd308a91e0afdba9ce58d9820ccc5532b8c9f509a68cdf1a05235475a",
+  "modules": [
+    {
+      "name": "care-back-poster.mjs",
+      "before_sha256": "26bcd1f94e69da6b34b44ecdf7fc226b3de0d47defa02b149b54989a8421fad4",
+      "after_sha256": "26bcd1f94e69da6b34b44ecdf7fc226b3de0d47defa02b149b54989a8421fad4",
+      "patches": []
+    },
+    {
+      "name": "cast-portraits.mjs",
+      "before_sha256": "a436c11f0fe69f1c29346599513341a439ef6014e5d6be8ce57379606cd1488b",
+      "after_sha256": "a436c11f0fe69f1c29346599513341a439ef6014e5d6be8ce57379606cd1488b",
+      "patches": []
+    },
+    {
+      "name": "curated-releases.mjs",
+      "before_sha256": "10ffd21793eb3841cef552508d1bd17f398c33b1d78059c137188e774c880cd1",
+      "after_sha256": "10ffd21793eb3841cef552508d1bd17f398c33b1d78059c137188e774c880cd1",
+      "patches": []
+    },
+    {
+      "name": "entry-brand.mjs",
+      "before_sha256": "d4038a051b73ef55b2b9d150f2a869c5621a9fc53f936c35657d386546a4d438",
+      "after_sha256": "d4038a051b73ef55b2b9d150f2a869c5621a9fc53f936c35657d386546a4d438",
+      "patches": []
+    },
+    {
+      "name": "guide-notification-entry.js",
+      "before_sha256": "35cd2b90f06980300c8893de97b7b9c5c2e15923c56b3a5d08c5c3b7d12d75ef",
+      "after_sha256": "616f1f2b1da3293e7beb254daf4e0c79bf363da78f0b4ba2b7df97cb17216cdf",
+      "patches": [
+        {
+          "id": "privateMembership",
+          "before": "privateMembership: \"https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup\",",
+          "after": "privateMembership: \"https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup&world=private\",",
+          "before_sha256": "edade68d99c7ee48aef1b36d77265346120762b91fc7860b412ac1288024c3cc",
+          "after_sha256": "e4fb7f4a1f6fa8e087dfb28c265234c2264c629e8b3e4821a5c8e014aedaec23"
+        },
+        {
+          "id": "privateMembershipSignup",
+          "before": "privateMembershipSignup: \"https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup\",",
+          "after": "privateMembershipSignup: \"https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup&world=private\",",
+          "before_sha256": "c98a6e7b1d452558f0fa89c638b97a147bf67c0853da8d06aaa067374fa715b3",
+          "after_sha256": "de98cf2a33b4a9a43ea43006643fc4e2fb65f14b67a215c854f2c698f47df52e"
+        },
+        {
+          "id": "privateSignup",
+          "before": "privateSignup: \"https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup\",",
+          "after": "privateSignup: \"https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup&world=private\",",
+          "before_sha256": "36daa618447d43ef85e8741b0f4f3e872930520c8c65caacd81aaf1131f1dd93",
+          "after_sha256": "14dc4be711c525831ba75b7b813e943291791b7af60513463c90e503f52ac9f6"
+        },
+        {
+          "id": "booking",
+          "before": "booking = \"https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=jobs\";",
+          "after": "booking = \"https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&return_to=%2Fbooking\";",
+          "before_sha256": "9478cac61d683203c80ee3115705e5d1d2a1eb80a47ddc014b660aab58f4ba6c",
+          "after_sha256": "6f5b90fb0033d454ab21005764967a9cf1d37f1cc0569f3ff870347c5bf5d66e"
+        },
+        {
+          "id": "legacyPrivateLink",
+          "before": "  const baseText = text27(decision.text);",
+          "after": "  let baseText = text27(decision.text);\n  if (action.route === ROUTES2.privateMembershipSignup) {\n    // Correct an older generic signup link in the reply before testing for a CTA.\n    baseText = baseText.replace(/https?:\\/\\/\\S+/g, url => url === ROUTES2.membershipSignup ? action.route : url);\n  }",
+          "before_sha256": "9c700af74c0d925767f99d69274f2a746bab08bde75f24e9f89535f05386cd0d",
+          "after_sha256": "1b6a634d67345274a4fb5b76b8d4587a39e48c3134e2478fed70b320e53276d8"
+        }
+      ]
+    },
+    {
+      "name": "home-art.mjs",
+      "before_sha256": "6a9c3a19f0b02ab68a8b2fff88991ce7dcc66ef13b627b2115cc9c673aaf652d",
+      "after_sha256": "6a9c3a19f0b02ab68a8b2fff88991ce7dcc66ef13b627b2115cc9c673aaf652d",
+      "patches": []
+    },
+    {
+      "name": "kenji-discovery.mjs",
+      "before_sha256": "206bbf7007ebb1a3c18ce7b8c5587856ccfdea84b243ce5e634d83913ee3eb3c",
+      "after_sha256": "206bbf7007ebb1a3c18ce7b8c5587856ccfdea84b243ce5e634d83913ee3eb3c",
+      "patches": []
+    },
+    {
+      "name": "kenji-home-link.mjs",
+      "before_sha256": "b14a77dd17fa4630a7160650237a112584621cd9bb277b380714e83d468a9574",
+      "after_sha256": "b14a77dd17fa4630a7160650237a112584621cd9bb277b380714e83d468a9574",
+      "patches": []
+    },
+    {
+      "name": "kenji-live-skin.mjs",
+      "before_sha256": "bed53c5d2838184fa85a054c4c799f8ce26d61c5ad4dc47c9478c5df47f7a801",
+      "after_sha256": "bed53c5d2838184fa85a054c4c799f8ce26d61c5ad4dc47c9478c5df47f7a801",
+      "patches": []
+    },
+    {
+      "name": "kenji-live.mjs",
+      "before_sha256": "349c3e1db2da5002a574b86f331e140f86d9fb79561c249a8ba25fe8eb476928",
+      "after_sha256": "349c3e1db2da5002a574b86f331e140f86d9fb79561c249a8ba25fe8eb476928",
+      "patches": []
+    },
+    {
+      "name": "kenji-lock-assets.mjs",
+      "before_sha256": "844b30a4c923951510bbc5cf2797893ea60f3ebb52d849f0a88d5571e337d82b",
+      "after_sha256": "844b30a4c923951510bbc5cf2797893ea60f3ebb52d849f0a88d5571e337d82b",
+      "patches": []
+    },
+    {
+      "name": "kenji-sourcing-return.mjs",
+      "before_sha256": "a4dc3a4f08a58f90f9c21df361294c21c21da7022fe2764e16324f06d23e645f",
+      "after_sha256": "a4dc3a4f08a58f90f9c21df361294c21c21da7022fe2764e16324f06d23e645f",
+      "patches": []
+    },
+    {
+      "name": "liff-home-return-shell.mjs",
+      "before_sha256": "2a0c40203c3e350f12dff8b2804f8e28444b8bf0b73e3b0084e8d6a2ac6154b5",
+      "after_sha256": "2a0c40203c3e350f12dff8b2804f8e28444b8bf0b73e3b0084e8d6a2ac6154b5",
+      "patches": []
+    },
+    {
+      "name": "locale-art.mjs",
+      "before_sha256": "6326f767568c9efb470522ba0240c0c078a41f91c6de51f7bf4c2868cc80ce74",
+      "after_sha256": "6326f767568c9efb470522ba0240c0c078a41f91c6de51f7bf4c2868cc80ce74",
+      "patches": []
+    },
+    {
+      "name": "locale-fonts.mjs",
+      "before_sha256": "7faceb555f1763138450af416b965aa91582012e8d54d2a7fae745056200c780",
+      "after_sha256": "7faceb555f1763138450af416b965aa91582012e8d54d2a7fae745056200c780",
+      "patches": []
+    },
+    {
+      "name": "member-home.mjs",
+      "before_sha256": "80163fb3b52acbb3111b15b1bcd289316aa085f6b8317229326def11d0169b97",
+      "after_sha256": "80163fb3b52acbb3111b15b1bcd289316aa085f6b8317229326def11d0169b97",
+      "patches": []
+    },
+    {
+      "name": "member-locale.mjs",
+      "before_sha256": "ab8eb6b2dfcb127cef353f1aa57cd3195f4491c14e0d98c5d409d94e2ba67a8b",
+      "after_sha256": "ab8eb6b2dfcb127cef353f1aa57cd3195f4491c14e0d98c5d409d94e2ba67a8b",
+      "patches": []
+    },
+    {
+      "name": "my-mmd-home-return.mjs",
+      "before_sha256": "05bda032c60ad61b4979fa935cb60eecd8e1c8caad74abd08030e5ecfc4aeb32",
+      "after_sha256": "05bda032c60ad61b4979fa935cb60eecd8e1c8caad74abd08030e5ecfc4aeb32",
+      "patches": []
+    },
+    {
+      "name": "payment-center-locale.mjs",
+      "before_sha256": "96710e8766915d815f7ca993427ece6830defedfd39c2b5c9da54e7d84f7d507",
+      "after_sha256": "96710e8766915d815f7ca993427ece6830defedfd39c2b5c9da54e7d84f7d507",
+      "patches": []
+    }
+  ]
+}
