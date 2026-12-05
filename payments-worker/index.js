@@ -812,7 +812,13 @@ async function handleVerify(req, env) {
     try {
       await telegramSend(
         env,
-        [
+        payment_stage === "membership" ? [
+          "🧾 <b>เปิดรายการชำระค่าสมาชิกแล้ว</b>",
+          `แพ็กเกจ ${esc(package_code || "รอตรวจสอบ")} · <b>${Number(amount).toLocaleString("th-TH")} บาท</b>`,
+          receipt_url ? "มีหลักฐานแนบ · รอตรวจยอดรับเงินจริง" : "รอหลักฐานการชำระ · ยังไม่ยืนยันยอดรับเงิน",
+          "หากลูกค้าเปิด QR ไม่ได้ ให้ตรวจรายการตามเลขอ้างอิงนี้ก่อนส่งลิงก์เฉพาะรายการในแชตส่วนตัว",
+          `เลขอ้างอิง <code>${esc(payment_ref)}</code>`,
+        ].join("\n") : [
           "🧾 <b>PAYMENT INTENT CREATED</b>",
           `Session: <code>${esc(session_id)}</code>`,
           `Stage: <b>${esc(payment_stage)}</b>`,
