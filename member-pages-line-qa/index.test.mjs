@@ -1,0 +1,179 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomBytes, randomUUID } from "node:crypto";
+import worker, { QaMemberSession } from "./index.mjs";
+import { SESSION_SECONDS } from "./session.mjs";
+import auth from "../auth-worker/src/index.js";
+import records from "../auth-staging-airtable-fixtures-worker/src/index.mjs";
+import { createGateway } from "../isolated-qa-staging-worker/gateway.mjs";
+
+const origin = "https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev";
+const start = "/member/api/liff/start";
+const membership = "/api/member/app/membership";
+const renewal = "/member/api/liff/renewal/offer";
+const channel = "2012247942";
+const lineSubject = () => "U" + randomBytes(16).toString("hex");
+
+function sessionNamespace() {
+  const objects = new Map();
+  return {
+    newUniqueId: () => randomBytes(32).toString("hex"),
+    idFromString: value => value,
+    get(id) {
+      if (!objects.has(id)) {
+        const rows = new Map();
+        const storage = {
+          get: key => rows.get(key), delete: key => rows.delete(key),
+          transaction: cb => cb({ put: (key, value) => rows.set(key, value), setAlarm: () => {} }),
+        };
+        objects.set(id, new QaMemberSession({ storage }));
+      }
+      return { fetch: (url, init) => objects.get(id).fetch(new Request(url, init)) };
+    },
+  };
+}
+
+function harness(t) {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-05T05:00:00Z") });
+  const proof = randomUUID();
+  const current = { lineSubject: lineSubject(), recordSubject: "U" + "1".padStart(32, "0"), memberId: "MMD-STAGING-CURRENT-01" };
+  const returning = { lineSubject: lineSubject(), recordSubject: "U" + "2".padStart(32, "0"), memberId: "MMD-STAGING-RETURNING-01" };
+  const line = { sub: current.lineSubject, aud: channel, exp: Date.now() / 1000 + 3600 };
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.equal(url, "https://api.line.me/oauth2/v2.1/verify");
+    assert.equal(init.method, "POST");
+    assert.equal(init.body.get("client_id"), channel);
+    assert.equal(init.body.get("id_token"), proof);
+    return Response.json(line);
+  });
+  const secret = randomBytes(32).toString("hex");
+  const tables = [];
+  const authEnv = { MEMBER_STATUS_RESOLVER_SECRET: secret, AIRTABLE_API_KEY: randomUUID(), AIRTABLE_BASE_ID: "app_auth_staging_fixture",
+    AIRTABLE_MEMBERS_LINE_USER_ID_FIELD: "line_id", AIRTABLE_TABLE_MEMBERS: "Members", AIRTABLE_TABLE_MEMBER_PACKAGES: "member_packages",
+    AIRTABLE_HTTP: { fetch(req) {
+      assert.equal(req.method, "GET");
+      tables.push(new URL(req.url).pathname);
+      return records.fetch(req);
+    } } };
+  const env = { LINE_LOGIN_CHANNEL_ID: channel, QA_AUTH_RESOLVER_SECRET: secret, QA_MEMBER_SESSIONS: sessionNamespace(),
+    QA_APPROVED_MEMBER_LINKS: JSON.stringify([current, returning]),
+    QA_AUTH: { fetch(req) {
+      assert.equal(req.url, "https://qa-auth.invalid/__internal/member-profile/read");
+      return auth.fetch(req, authEnv);
+    } } };
+  const send = (path, options = {}, host = origin) => worker.fetch(new Request(host + path, options), env);
+  const post = (extra = {}) => ({ method: "POST", headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ id_token: proof, liff_intent: "status", ...extra }) });
+  const login = () => send(start, post());
+  const headers = response => ({ Cookie: response.headers.get("set-cookie").split(";")[0] });
+  return { current, returning, line, env, tables, send, post, login, headers, proof };
+}
+
+test("approved LINE QA member reads existing Premium expiry and canonical quote through the #3353 gateway", async t => {
+  const h = harness(t);
+  const gateway = createGateway(async token => token === h.proof ? h.current.lineSubject : null);
+  const gatewayEnv = { QA_ENABLED: "true", QA_LIFF_ID: "2012247942-w3oDpgpB", QA_LINE_CHANNEL_ID: channel,
+    MY_MMD_QA_MEMBER_SESSION: "true", QA_LINE_SUBJECT: h.current.lineSubject, QA_AUTH_RESOLVER_SECRET: randomUUID(),
+    QA_STORAGE: {}, QA_AUTH: h.env.QA_AUTH, QA_LIFF_PAYMENT_UI: { fetch() { throw new Error("unexpected asset fetch"); } },
+    QA_MEMBER_PAGES: { fetch: req => worker.fetch(req, h.env) } };
+  const send = (path, opts) => gateway.fetch(new Request(origin + path, opts), gatewayEnv);
+  const res = await send("/qa/sigil-member/session", h.post());
+  assert.equal(res.status, 204);
+  const headers = h.headers(res);
+  const status = await send("/qa/sigil-member/membership", { headers });
+  assert.equal(status.status, 200);
+  assert.deepEqual(await status.json(), { state: "active", tier: "Premium", expiresAt: "2027-01-31" });
+  const quote = await send("/qa/sigil-member/renewal-offer", { headers });
+  assert.equal(quote.status, 200);
+  const data = await quote.json();
+  assert.equal(data.available, true);
+  assert.equal(data.package, "Premium");
+  assert.equal(data.amount, 2500);
+  assert.ok(Date.parse(data.expiresAt) > Date.parse("2027-01-31"));
+  assert.ok(h.tables.some(path => path.endsWith("/member_packages")));
+});
+
+test("returning QA record reads its own Standard expiry and receives no actionable offer", async t => {
+  const h = harness(t);
+  h.line.sub = h.returning.lineSubject;
+  const login = await h.login();
+  assert.equal(login.status, 200);
+  const headers = h.headers(login);
+  const member = await (await h.send(membership, { headers })).json();
+  assert.deepEqual(member.worlds.sigil, { state: "expired", tier: "Standard", expiresAt: "2026-01-31" });
+  const quote = await (await h.send(renewal, { headers })).json();
+  assert.equal(quote.payment_available, false);
+  assert.equal(quote.amount_thb, undefined);
+});
+
+test("wrong channel, expired LINE proof, and unapproved subject cannot mint a session", async t => {
+  const h = harness(t);
+  for (const [changes, status] of [[{ aud: "other" }, 401], [{ aud: channel, exp: 1 }, 401],
+    [{ exp: Date.now() / 1000 + 60, sub: lineSubject() }, 403]]) {
+    Object.assign(h.line, changes);
+    const res = await h.login();
+    assert.equal(res.status, status);
+    assert.equal(res.headers.get("set-cookie"), null);
+  }
+  assert.equal(h.tables.length, 0);
+});
+
+test("missing, ambiguous, or mismatched Owner links fail closed", async t => {
+  const h = harness(t);
+  for (const [links, status] of [[null, 503], [[h.current, h.current], 503], [[{ ...h.current, memberId: h.returning.memberId }], 403],
+    [[{ ...h.current, recordSubject: lineSubject() }], 403]]) {
+    h.env.QA_APPROVED_MEMBER_LINKS = JSON.stringify(links);
+    const res = await h.login();
+    assert.equal(res.status, status);
+    assert.equal(res.headers.get("set-cookie"), null);
+  }
+});
+
+test("rechecks the link, resolver identity, and private membership on every read", async t => {
+  const h = harness(t);
+  const headers = h.headers(await h.login());
+  const links = h.env.QA_APPROVED_MEMBER_LINKS;
+  h.env.QA_APPROVED_MEMBER_LINKS = JSON.stringify([h.returning]);
+  assert.equal((await h.send(renewal, { headers })).status, 403);
+  h.env.QA_APPROVED_MEMBER_LINKS = links;
+  const read = h.env.QA_AUTH.fetch;
+  for (const mutate of [
+    d => { d.member_id = h.returning.memberId; },
+    d => { d.profile.member_id = h.returning.memberId; },
+    d => { d.profile.membership_status = "blocked"; },
+    d => { d.profile.customer_360.membership_worlds.sigil = { state: "none", tier: null, expiresAt: null }; },
+  ]) {
+    h.env.QA_AUTH.fetch = async req => { const data = await (await read(req)).json(); mutate(data.data); return Response.json(data); };
+    assert.equal((await h.send(renewal, { headers })).status, 403);
+  }
+  h.env.QA_AUTH.fetch = async () => new Response(null, { status: 503 });
+  assert.equal((await h.send(renewal, { headers })).status, 503);
+});
+
+test("only live sessions and exact QA routes are accepted; purchase and slip endpoints stay closed", async t => {
+  const h = harness(t);
+  assert.equal((await h.send(start, h.post(), "https://mmdbkk.com")).status, 404);
+  assert.equal((await h.send(start, { ...h.post(), headers: { Origin: "https://mmdbkk.com" } })).status, 403);
+  assert.equal((await h.send(start, h.post({ member_id: h.current.memberId }))).status, 400);
+  assert.equal((await h.send(start + "?world=private", h.post())).status, 400);
+  assert.equal((await h.send(membership)).status, 401);
+  assert.equal((await h.send(renewal, h.post())).status, 405);
+  for (const path of ["/member/api/liff/renewal/purchase", "/qa/payment", "/slip"]) assert.equal((await h.send(path, h.post())).status, 404);
+  const headers = h.headers(await h.login());
+  assert.equal((await h.send(membership, { headers: { Cookie: headers.Cookie + "; " + headers.Cookie } })).status, 401);
+  t.mock.timers.tick(SESSION_SECONDS * 1000);
+  assert.equal((await h.send(membership, { headers })).status, 401);
+});
+
+test("two concurrent account sessions keep separate records and disclose only the private membership view", async t => {
+  const h = harness(t);
+  const first = h.headers(await h.login());
+  h.line.sub = h.returning.lineSubject;
+  const second = h.headers(await h.login());
+  assert.notEqual(first.Cookie, second.Cookie);
+  const [a, b] = await Promise.all([first, second].map(async headers => (await h.send(membership, { headers })).json()));
+  assert.deepEqual(a, { worlds: { schema: "member_worlds_v1", sigil: { state: "active", tier: "Premium", expiresAt: "2027-01-31" } },
+    status: "active", displayOnly: false });
+  assert.equal(b.worlds.sigil.tier, "Standard");
+  assert.equal(b.worlds.sigil.state, "expired");
+});

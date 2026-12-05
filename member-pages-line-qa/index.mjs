@@ -1,0 +1,136 @@
+import { readBoundedJsonObject } from "../member-pages-worker/src/bounded-json.js";
+import { verifyLineIdToken } from "../member-pages-worker/src/line-id-token-verification.js";
+import { handleLiffRenewalCard } from "../member-pages-worker/src/liff-renewal-card.js";
+import { RENEWAL_VERIFIED_SESSION } from "../member-pages-worker/src/renewal-session-context.js";
+import { serializeMemberWorlds } from "../shared/member-worlds.mjs";
+import { SESSION_SECONDS } from "./session.mjs";
+export { QaMemberSession } from "./session.mjs";
+
+const origin = "https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev";
+const channel = "2012247942";
+const start = "/member/api/liff/start";
+const membership = "/api/member/app/membership";
+const renewal = "/member/api/liff/renewal/offer";
+const cookieName = "__Host-mmd_liff_session";
+const storageURL = "https://qa-session.invalid/";
+const subject = /^U[a-f0-9]{32}$/;
+const qaRecord = /^MMD-STAGING-[A-Z0-9_-]+$/;
+
+function json(data, status = 200, headers = {}) {
+  return Response.json(data, { status, headers: { "Cache-Control": "private, no-store", ...headers } });
+}
+
+function fail(status) {
+  return json({ ok: false }, status);
+}
+
+// An explicitly provisioned QA-only association. No lookup by name, Home
+// audience or browser claims, and no reuse of a Personal Main approval.
+function approvedLinks(secret) {
+  try {
+    const links = JSON.parse(secret);
+    if (!Array.isArray(links) || !links.length || links.some(link =>
+      typeof link?.lineSubject !== "string" || !subject.test(link.lineSubject) ||
+      typeof link.recordSubject !== "string" || !subject.test(link.recordSubject) ||
+      typeof link.memberId !== "string" || !qaRecord.test(link.memberId))) return null;
+    for (const key of ["lineSubject", "recordSubject", "memberId"]) {
+      if (new Set(links.map(link => link[key])).size !== links.length) return null;
+    }
+    return links;
+  } catch {
+    return null;
+  }
+}
+
+async function memberProfile(env, link) {
+  const response = await env.QA_AUTH.fetch(new Request("https://qa-auth.invalid/__internal/member-profile/read", {
+    method: "POST", redirect: "manual", signal: AbortSignal.timeout(5000),
+    headers: { "Content-Type": "application/json", "x-mmd-member-resolver-secret": env.QA_AUTH_RESOLVER_SECRET },
+    body: JSON.stringify({ purpose: "liff_member_profile_read", line_user_id: link.recordSubject }),
+  }));
+  if (response.status === 409) return { error: 403 };
+  if (!response.ok) return { error: 503 };
+  const { ok, data } = await response.json();
+  if (ok !== true || typeof data?.member_exists !== "boolean") return { error: 503 };
+  if (!data.member_exists || data.member_id !== link.memberId || data.profile?.member_id !== link.memberId) return { error: 403 };
+  const profile = data.profile;
+  const worlds = serializeMemberWorlds(profile.customer_360?.membership_worlds);
+  const world = worlds.sigil;
+  if (world.state === "checking") return { error: 503 };
+  if (!["active", "grace", "expired"].includes(world.state) || !world.tier ||
+      !["active", "grace", "expired"].includes(profile.membership_status)) return { error: 403 };
+  return { world };
+}
+
+async function createSession(request, env, links) {
+  const body = await readBoundedJsonObject(request, 8192);
+  if (!body.ok) return fail(body.status);
+  if (Object.keys(body.value).some(k => !["id_token", "liff_intent"].includes(k)) ||
+      body.value.liff_intent !== "status" || typeof body.value.id_token !== "string" || !body.value.id_token.trim()) return fail(400);
+  // Pass only this audience. The shared verifier uses LINE's fixed HTTPS
+  // endpoint; production, backup audiences and synthetic verifiers are excluded.
+  const verified = await verifyLineIdToken(body.value.id_token, { LINE_LOGIN_CHANNEL_ID: channel });
+  if (!verified.ok) return fail(verified.status);
+  const link = links.find(item => item.lineSubject === verified.sub);
+  if (!link) return fail(403);
+  const member = await memberProfile(env, link);
+  if (member.error) return fail(member.error);
+
+  const id = env.QA_MEMBER_SESSIONS.newUniqueId();
+  const saved = await env.QA_MEMBER_SESSIONS.get(id).fetch(storageURL, { method: "POST",
+    body: JSON.stringify({ lineSubject: link.lineSubject, recordSubject: link.recordSubject, memberId: link.memberId }) });
+  if (saved.status !== 204) return fail(503);
+  return json({ ok: true, data: { identity_state: "existing_member", member_resolved: true } }, 200, {
+    "Set-Cookie": cookieName + "=" + id.toString() + "; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=" + SESSION_SECONDS,
+  });
+}
+
+async function readSession(request, env, links) {
+  const cookies = (request.headers.get("Cookie") || "").split(";").map(part => part.trim())
+    .filter(part => part.startsWith(cookieName + "="));
+  const value = cookies.length === 1 ? cookies[0].slice(cookieName.length + 1) : "";
+  if (!/^[a-f0-9]{64}$/.test(value)) return { error: 401 };
+  let id;
+  try { id = env.QA_MEMBER_SESSIONS.idFromString(value); } catch { return { error: 401 }; }
+  const stored = await env.QA_MEMBER_SESSIONS.get(id).fetch(storageURL);
+  if (!stored.ok) return { error: stored.status === 401 ? 401 : 503 };
+  const session = await stored.json();
+  const link = links.find(item => item.lineSubject === session.lineSubject &&
+    item.recordSubject === session.recordSubject && item.memberId === session.memberId);
+  return link ? { link } : { error: 403 };
+}
+
+export default {
+  async fetch(request, env) {
+    try {
+      const url = new URL(request.url);
+      if (url.origin !== origin || ![start, membership, renewal].includes(url.pathname)) return fail(404);
+      if (url.search) return fail(400);
+      const isStart = url.pathname === start;
+      if (request.method !== (isStart ? "POST" : "GET")) return fail(405);
+      const caller = request.headers.get("Origin");
+      if ((isStart || caller !== null) && caller !== origin) return fail(403);
+      const links = approvedLinks(env.QA_APPROVED_MEMBER_LINKS);
+      if (!links || env.LINE_LOGIN_CHANNEL_ID !== channel || !env.QA_AUTH?.fetch || !env.QA_MEMBER_SESSIONS ||
+          typeof env.QA_AUTH_RESOLVER_SECRET !== "string" || env.QA_AUTH_RESOLVER_SECRET.length < 32) return fail(503);
+      if (isStart) return await createSession(request, env, links);
+      const session = await readSession(request, env, links);
+      if (session.error) return fail(session.error);
+      const member = await memberProfile(env, session.link);
+      if (member.error) return fail(member.error);
+      const { world } = member;
+      if (url.pathname === membership) {
+        return json({ worlds: { schema: "member_worlds_v1", sigil: world }, status: world.state, displayOnly: false });
+      }
+      // Use the existing GET-only quote calculation with the private package
+      // from this read, even if a newer public package exists on the account.
+      return await handleLiffRenewalCard(request, {
+        LIFF_RENEWAL_CARD_ENABLED: "true",
+        [RENEWAL_VERIFIED_SESSION]: { memberExists: true, memberId: session.link.memberId, lineUserId: session.link.lineSubject,
+          memberProfile: { tier: world.tier, membership_status: world.state, membership_expires_at: world.expiresAt } },
+      });
+    } catch {
+      return fail(503);
+    }
+  },
+};
