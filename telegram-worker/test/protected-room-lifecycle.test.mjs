@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { HypeProtectedRoomState, handleProtectedRoomJoin, queueProtectedRoomCheck } from "../src/protected-room-lifecycle.js";
+
+const userId = "81000001";
+const otherId = "81000002";
+const chatId = "-1008000000001";
+const inviteLink = "https://t.me/+test-link";
+const room = "black";
+const join = (id = userId, chat = chatId) => ({ chat: { id: chat }, from: { id }, invite_link: { invite_link: inviteLink } });
+
+function sandbox(t) {
+  const botCalls = [];
+  const objects = new Map();
+  let authority = { rooms: { black: { state: "invite" } } };
+  let memberStatus = "left";
+  const env = {
+    TELEGRAM_BLACK_ROOM_ID: chatId,
+    TELEGRAM_PRESENCE_BLACK_ROOM_ID: "-1003348473234",
+    TELEGRAM_PRESENCE_INNER_ROOM_ID: "-1003578473671",
+    HYPE_BLACK_ROOM_ENABLED: "true",
+    HYPE_PROTECTED_ROOM_TEST_USERS: `${userId},${otherId}`,
+    TELEGRAM_BOT_TOKEN: "test-token",
+    TELEGRAM_BIND_AUTHORITY: { fetch: async () => Response.json(authority) },
+    HYPE_PROTECTED_ROOM_STATE: {
+      idFromName: name => name,
+      get(name) {
+        if (!objects.has(name)) {
+          const data = new Map();
+          const storage = { get: async key => data.get(key), put: async (key, value) => data.set(key, value), setAlarm: async at => data.set("alarm", at) };
+          objects.set(name, new HypeProtectedRoomState({ storage }, env));
+        }
+        const object = objects.get(name);
+        return { fetch: (url, init) => object.fetch(new Request(url, init)) };
+      },
+    },
+  };
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    const method = new URL(url).pathname.split("/").at(-1);
+    const payload = JSON.parse(init.body);
+    botCalls.push({ method, payload });
+    if (method === "getChatMember") return Response.json({ ok: true, result: { status: memberStatus } });
+    if (method === "createChatInviteLink") return Response.json({ ok: true, result: { invite_link: inviteLink } });
+    return Response.json({ ok: true, result: true });
+  });
+  return {
+    env, botCalls, objects,
+    deny: () => { authority = { ok: false, state: "verified_identity_required" }; },
+    unavailable: () => { env.TELEGRAM_BIND_AUTHORITY.fetch = async () => { throw new Error("offline"); }; },
+    privilege: status => { memberStatus = status; },
+  };
+}
+
+test("A controlled verified account is invited once and approved once, even after replay", async t => {
+  const { env, botCalls, objects } = sandbox(t);
+  assert.equal((await queueProtectedRoomCheck(env, userId)).state, "queued");
+  await Promise.all([objects.get(userId).alarm(), objects.get(userId).alarm()]);
+  const creations = botCalls.filter(call => call.method === "createChatInviteLink");
+  assert.equal(creations.length, 1);
+  assert.equal(creations[0].payload.creates_join_request, true);
+  assert.equal(botCalls.filter(call => call.method === "sendMessage").length, 1);
+
+  assert.equal((await handleProtectedRoomJoin(join(otherId), env)).join_request_state, "pending_owner_review");
+  assert.equal((await handleProtectedRoomJoin(join(), env)).join_request_state, "approved");
+  assert.equal((await handleProtectedRoomJoin(join(), env)).join_request_state, "approved");
+  assert.deepEqual(botCalls.filter(call => call.method === "approveChatJoinRequest"), [{
+    method: "approveChatJoinRequest", payload: { chat_id: chatId, user_id: userId },
+  }]);
+});
+
+test("Unverified identities and provider failures do not mutate Telegram", async t => {
+  const state = sandbox(t);
+  await queueProtectedRoomCheck(state.env, userId);
+  state.deny();
+  await state.objects.get(userId).alarm();
+  assert.deepEqual(state.botCalls, []);
+  state.unavailable();
+  await state.objects.get(userId).alarm();
+  assert.deepEqual(state.botCalls, []);
+});
+
+test("Eligibility must still be verified when the customer submits a join request", async t => {
+  const state = sandbox(t);
+  await queueProtectedRoomCheck(state.env, userId);
+  await state.objects.get(userId).alarm();
+  state.deny();
+  assert.equal((await handleProtectedRoomJoin(join(), state.env)).join_request_state, "pending_owner_review");
+  assert.equal(state.botCalls.some(call => /approve|ban|decline/i.test(call.method)), false);
+});
+
+test("Administrators, room creators, and Telegram-blocked users receive no action", async t => {
+  const state = sandbox(t);
+  await queueProtectedRoomCheck(state.env, userId);
+  for (const status of ["administrator", "creator", "kicked"]) {
+    state.privilege(status);
+    await state.objects.get(userId).alarm();
+  }
+  assert.ok(state.botCalls.every(call => call.method === "getChatMember"));
+});
+
+test("Kill switches, test-account allowlists and production room IDs gate every mutation", async t => {
+  const { env, botCalls } = sandbox(t);
+  env.HYPE_BLACK_ROOM_ENABLED = "false";
+  assert.equal((await queueProtectedRoomCheck(env, userId)).state, "disabled");
+  env.HYPE_BLACK_ROOM_ENABLED = "true";
+  assert.equal((await queueProtectedRoomCheck(env, "81000009")).state, "disabled");
+  env.TELEGRAM_BLACK_ROOM_ID = "-1003348473234";
+  assert.equal((await queueProtectedRoomCheck(env, userId)).state, "disabled");
+  assert.equal((await handleProtectedRoomJoin(join(userId, env.TELEGRAM_BLACK_ROOM_ID), env)).join_request_state, "pending_owner_review");
+  assert.deepEqual(botCalls, []);
+});

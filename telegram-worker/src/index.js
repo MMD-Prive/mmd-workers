@@ -1,3 +1,4 @@
+import { handleProtectedRoomJoin, queueProtectedRoomCheck } from "./protected-room-lifecycle.js";
 import { json, safeJson, HttpError } from "../lib/http.js";
 import { requireInternalToken } from "../lib/guard.js";
 import { sendTelegramMessage, telegramNotify, telegramTopics } from "../lib/telegram.js";
@@ -729,6 +730,8 @@ async function handleTelegramWebhook(update, env) {
 
   const joinRequest = update.chat_join_request || null;
   if (joinRequest) {
+    const protectedJoin = await handleProtectedRoomJoin(joinRequest, env);
+    if (protectedJoin) return protectedJoin;
     // Standard is an owner-review intake only. Do not approve, decline or message anyone.
     const standardId = clean(env.TELEGRAM_STANDARD_GROUP_ID);
     if (standardId && clean(joinRequest.chat?.id) === standardId) {
@@ -2164,6 +2167,9 @@ async function handleTelegramIdentityBindStart({ message, chatId, startArg }, en
   }
 
   const connected = status >= 200 && status < 300 && result?.ok === true && result?.telegram_connected === true;
+  if (connected && result.role === "client" && message.chat?.type === "private" && String(chatId) === telegramUserId) {
+    await queueProtectedRoomCheck(env, telegramUserId);
+  }
   const role = result?.role === "model" ? "Model" : "Member";
   const text = connected
     ? `เชื่อม Telegram กับ MMD เรียบร้อยแล้วครับ\n\nสถานะ: ${role} · Telegram Connected ✅\nLINE ยังคงเป็นตัวตนหลักของบัญชีนี้`
