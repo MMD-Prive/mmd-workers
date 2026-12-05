@@ -1,0 +1,23 @@
+name: Member Pages LINE QA
+
+on:
+  pull_request:
+    paths:
+      - "member-pages-line-qa/**"
+      - "isolated-qa-staging-worker/sigil-member-entry.mjs"
+      - "auth-staging-airtable-fixtures-worker/src/**"
+      - ".github/workflows/member-pages-line-qa.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  qa-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: node --test member-pages-line-qa/index.test.mjs isolated-qa-staging-worker/sigil-member-entry.test.mjs isolated-qa-staging-worker/gateway.test.mjs
