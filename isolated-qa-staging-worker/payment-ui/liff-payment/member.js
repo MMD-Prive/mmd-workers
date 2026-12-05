@@ -2,6 +2,7 @@
 
 const status = document.querySelector("#status");
 const membership = document.querySelector("#membership");
+const paymentCenter = document.querySelector("#payment-center");
 const offer = document.querySelector("#offer");
 const retry = document.querySelector("#retry");
 const signIn = document.querySelector("#sign-in");
@@ -46,6 +47,7 @@ function formatDate(value) {
 async function load() {
   status.textContent = "กำลังตรวจสอบบัญชีสมาชิกครับ";
   retry.hidden = signIn.hidden = membership.hidden = offer.hidden = true;
+  paymentCenter.hidden = true;
   preview.hidden = true;
   preview.open = false;
   method.value = "";
@@ -58,7 +60,7 @@ async function load() {
     row(membership, "ประเภทสมาชิก", data.tier);
     row(membership, "สถานะ", states[data.state]);
     row(membership, "ใช้ได้ถึง", formatDate(data.expiresAt) ?? "ยังไม่มีวันที่ยืนยัน");
-    membership.hidden = false;
+    membership.hidden = paymentCenter.hidden = false;
     status.textContent = "ยืนยันเซสชันสมาชิกแล้วครับ";
     const renewal = await get("/qa/sigil-member/renewal-offer");
     if (renewal.available) {
@@ -71,11 +73,11 @@ async function load() {
     }
   } catch (error) {
     if (error.status === 401) {
-      membership.hidden = offer.hidden = true;
+      paymentCenter.hidden = membership.hidden = offer.hidden = true;
       status.textContent = "กรุณายืนยันบัญชีผ่าน LINE อีกครั้งครับ";
       signIn.hidden = false;
     } else if (error.status === 403) {
-      membership.hidden = offer.hidden = true;
+      paymentCenter.hidden = membership.hidden = offer.hidden = true;
       status.textContent = "ระบบยังไม่ยืนยันสิทธิ์ SĪGIL สำหรับบัญชีนี้ครับ";
     } else {
       status.textContent = membership.hidden
