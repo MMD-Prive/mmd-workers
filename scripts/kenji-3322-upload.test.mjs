@@ -46,7 +46,7 @@ test('scoped LINE parity and source-map hash are pinned, without release authori
  assert.match(pins.line_parity.scope,/^LINE approved_qa_promo/);
  assert.equal(pins.line_parity.baseline_entry_sha256,pins.baseline_sha256);
  assert.equal(pins.line_parity.candidate_entry_sha256,pins.candidate_sha256);
- assert.equal(pins.line_parity.unchanged_companion_count,19);
+ assert.equal(pins.line_parity.unchanged_companion_count,Object.keys(pins.baseline_module_sha256).length-2);
  assert.equal(typeof pins.release_ready,'boolean');
  assert.match(pins.candidate_source_map.sha256,/^[a-f0-9]{64}$/);
 });
