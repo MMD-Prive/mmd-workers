@@ -17,9 +17,11 @@ test("HYPE Owner can review a durable exception once and read its history", asyn
   });
   const userId = "81000001";
   const runtime = new Miniflare({
-    modules: true, script: bundle.outputFiles[0].text, compatibilityDate: "2026-01-20",
-    durableObjects: { HYPE_PROTECTED_ROOM_STATE: { className: "HypeProtectedRoomState", useSQLite: true } },
-    bindings: { HYPE_ROOM_OWNER_SECRET: "test-secret", HYPE_PROTECTED_ROOM_TEST_USERS: userId },
+    workers: [{
+      name: "hype-room-test", modules: true, script: bundle.outputFiles[0].text, compatibilityDate: "2026-01-20",
+      durableObjects: { HYPE_PROTECTED_ROOM_STATE: { className: "HypeProtectedRoomState", useSQLite: true } },
+      bindings: { HYPE_ROOM_OWNER_SECRET: "test-secret", HYPE_PROTECTED_ROOM_TEST_USERS: userId },
+    }],
   });
   async function control(body) {
     return runtime.dispatchFetch("https://telegram-worker.internal/__internal/hype/protected-rooms", {
@@ -27,7 +29,7 @@ test("HYPE Owner can review a durable exception once and read its history", asyn
     });
   }
   try {
-    const namespace = await runtime.getDurableObjectNamespace("HYPE_PROTECTED_ROOM_STATE");
+    const namespace = await runtime.getDurableObjectNamespace("HYPE_PROTECTED_ROOM_STATE", "hype-room-test");
     const subject = namespace.get(namespace.idFromName(userId));
     const join = await subject.fetch("https://protected-telegram.internal/", {
       method: "POST", body: JSON.stringify({ operation: "join", room: "black", userId, inviteLink: "fixture" }),
