@@ -117,7 +117,7 @@ export const digests = {
   "qa-booking.js": "df9d28010614639d2ca57a4379552f94ee1bb02d146b6c33a8a685600dcd927c",
   "screenshots/mymmd-next-curated-home-390.png": "fe83f1f361fb455a52ce66f33ceae7c083cff06b5931b2961dc169efa8bdd36c",
   "screenshots/mymmd-next-sigil-sigil-home-390.png": "f0c28064b0a4a5c7b7b94381aaecbb543dd67d85b59d325ccd7a0b3712c96eb9",
-  "sigil-lv15-hero.css": "76823d5995333b5b1c2c0177ce69496eaf36c11d103d8faf7ba244170026eb6c",
+  "sigil-lv15-hero.css": "40bb6b14dace029111df342b1488061199602cc39629a00ffd55942865cfac98",
   "sigil-lv15-hero.js": "18ab53fc5b71722e4c88a64016d88e8f0c9fe5c6e098379c87cf3e8cf010363c",
   "skin-refresh.css": "8bd7941a7d6c002bde6da5c0f827a50d9a3bb52daade877e34147b6695966f20",
   "skin-v1.css": "12df5eeee93add8b8d08bb9bf6b3f943a324521150c625a9f5bd4d68e0aa8385",
