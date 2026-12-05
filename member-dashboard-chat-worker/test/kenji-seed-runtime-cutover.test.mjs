@@ -64,16 +64,21 @@ function airtableKnowledgeResponse(fields) {
   });
 }
 
-for (const [label, input, blocked, expectedKind] of [
-  ["blocked before decision", "  ｍｙ ＳＴＡＴＵＳ ", true, "my_status"],
-  ["LINE accepts reply", "MY STATUS", false, "my_status"],
-  ["non-exact command is not tagged", "MY STATUS extra", true, undefined],
-]) test(`signed command telemetry: ${label}`, async () => {
+for (const [label, input, guard, expectedKind] of [
+  ["runtime unavailable", "  ｍｙ ＳＴＡＴＵＳ ", "category_initial_runtime_unavailable", "my_status"],
+  ["continuity unavailable", "MY STATUS", "category_continuity_unavailable", "my_status"],
+  ["owner takeover before category routing", "MY STATUS", "category_owner_takeover", "my_status"],
+  ["LINE accepts reply", "MY STATUS", null, "my_status"],
+  ["non-exact command is not tagged", "MY STATUS extra", "category_initial_runtime_unavailable", undefined],
+]) test(`signed command telemetry: ${label}`, async (t) => {
   const { trackKenjiLineIntake } = await import("../src/kenji-line-intake-receipt.mjs");
   const e = event(input, {timestamp: Date.now(), message: {id: "command-fixture", type: "text", text: input}});
   const raw = JSON.stringify({events:[e]});
+  const ownerTakeover = guard === "category_owner_takeover";
+  const diagnostic = t.mock.method(console, "info", () => {});
   const env = {...BASE_ENV, KENJI_LINE_REPLY_CATEGORY_MODE:"approved_qa_promo",
-    ...(blocked ? {ADMIN_WORKER:{fetch:async()=>new Response(null,{status:503})}} : {})};
+    ...(guard === "category_initial_runtime_unavailable" ? {ADMIN_WORKER:{fetch:async()=>new Response(null,{status:503})}} : {}),
+    ...(ownerTakeover ? {KENJI_LINE_PER_HANDOFF_ENABLED:"true"} : {})};
   const signature = await createLineSignature(raw, env.LINE_CHANNEL_SECRET);
   const legacy = {fetch: async (req, shadowEnv) => {
     const [incoming] = (await req.json()).events;
@@ -90,26 +95,49 @@ for (const [label, input, blocked, expectedKind] of [
       sent.push(JSON.parse(init.body)); return Response.json({});
     }
     if(u.hostname==="api.airtable.com"){
+      if (guard === "category_continuity_unavailable" && u.pathname.endsWith("/tblS6iRgPjYLBqZJh"))
+        return new Response(null, {status: 503});
       if(init.method==="POST" && u.pathname.endsWith("/tbljCYfYqfm8gBTPq")) receipts.push(JSON.parse(init.body).fields);
       return Response.json(init.method==="POST" ? {id:"rec-mock"} : {records:[]});
     }
     throw Error("Unmocked fetch");
   }, async()=>{
     const r=await handleKenjiSeedLineRequest(new Request("https://fixture.invalid/webhooks/line",
-      {method:"POST",headers:{"x-line-signature":signature},body:raw}),env,null,legacy);
+      {method:"POST",headers:{"x-line-signature":signature},body:raw}),env,null,legacy,ownerTakeover ? {ok:true, accepted:true, taken:true} : undefined);
     assert.equal(r.status,200);
   });
+  const logs = diagnostic.mock.calls.map(({ arguments: [value] }) => JSON.parse(value))
+    .filter(entry => entry.event === "kenji_line_command_delivery");
+  assert.equal(logs.length, expectedKind ? 1 : 0);
+  if (expectedKind) {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(e.message.id));
+    assert.deepEqual(logs[0], {
+      event: "kenji_line_command_delivery",
+      command_kind: "my_status",
+      event_hash: Buffer.from(digest).toString("hex").slice(0, 24),
+      guard_reason: guard,
+      truth_status: guard ? null : "unavailable",
+      reply_attempted: !guard,
+      reply_sent: !guard,
+      reply_http_status: guard ? null : 200,
+    });
+  }
+  if (ownerTakeover) {
+    assert.equal(sent.length, 0);
+    assert.equal(receipts.length, 0);
+    return;
+  }
   assert.equal(receipts.length,1);
   const row=receipts[0], p=JSON.parse(row.payload_json);
   assert.equal(row.event_id,"kai_line_command-fixture");
   assert.equal(row.linked_console_inbox_id,"line_confirmed-xyz");
   assert.equal(p.command_kind,expectedKind);
-  assert.equal(sent.length,blocked?0:1);
-  assert.equal(p.line_delivery_attempted,!blocked);
-  assert.equal(p.line_delivery_succeeded,!blocked);
-  assert.equal(p.line_delivery_status,blocked?null:200);
-  assert.equal(p.guard_reason,blocked?"category_initial_runtime_unavailable":"");
-  if(!blocked){
+  assert.equal(sent.length,guard?0:1);
+  assert.equal(p.line_delivery_attempted,!guard);
+  assert.equal(p.line_delivery_succeeded,!guard);
+  assert.equal(p.line_delivery_status,guard?null:200);
+  assert.equal(p.guard_reason,guard??"");
+  if(!guard){
     assert.equal(sent[0].replyToken,e.replyToken);
     assert.equal(sent[0].messages[0].text,row.generated_reply);
     assert.equal(p.reply_source,"category_my_status");

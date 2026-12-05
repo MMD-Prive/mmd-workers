@@ -472,7 +472,41 @@ async function findAiEvent(env = {}, telemetryEventId = "") {
   }
 }
 
+const MY_STATUS_GUARD_REASONS = new Set([
+  "per_case_guard", "category_no_approved_reply", "category_initial_runtime_unavailable",
+  "category_initial_kill_switch", "category_initial_disabled", "category_event_ineligible",
+  "category_continuity_unavailable", "category_fresh_runtime_unavailable", "category_fresh_kill_switch",
+  "category_owner_takeover", "category_owner_unavailable", "category_resolution_exception",
+  "category_gate_exception", "category_transport_exception", "category_transport_suppressed",
+  "category_transport_unconfigured", "category_transport_request_failed", "category_transport_failed",
+  "line_redelivery", "runtime_line_kill", "reply_not_eligible",
+]);
+
+async function logMyStatusDelivery({ event, decision, attempted = false, delivered = false, deliveryStatus = null }) {
+  // Correlate the same LINE event across diagnostic records without logging a raw identifier.
+  const eventId = text(event.webhookEventId || event.message?.id);
+  const digest = eventId ? await crypto.subtle.digest("SHA-256", new TextEncoder().encode(eventId)) : null;
+  const eventHash = digest
+    ? Array.from(new Uint8Array(digest).subarray(0, 12), byte => byte.toString(16).padStart(2, "0")).join("")
+    : null;
+  const reason = text(decision.guard_reason);
+  console.info(JSON.stringify({
+    event: "kenji_line_command_delivery",
+    command_kind: "my_status",
+    event_hash: eventHash,
+    guard_reason: MY_STATUS_GUARD_REASONS.has(reason) ? reason : reason ? "other" : null,
+    truth_status: ["verified", "unavailable"].includes(decision.truth_status) ? decision.truth_status : null,
+    reply_attempted: attempted === true,
+    reply_sent: delivered === true,
+    reply_http_status: Number.isInteger(deliveryStatus) && deliveryStatus >= 100 && deliveryStatus <= 599
+      ? deliveryStatus : null,
+  }));
+}
+
 export async function writeKenjiAiMessageEvent({ env = {}, event = {}, decision = {}, commandKind, delivered = false, attempted = false, deliveryStatus = null, intakeReceipts = new Map() } = {}) {
+  if (commandKind === "my_status") {
+    await logMyStatusDelivery({ event, decision, attempted, delivered, deliveryStatus }).catch(() => {});
+  }
   const apiKey = text(env.AIRTABLE_API_KEY);
   const baseId = text(env.AIRTABLE_BASE_ID);
   const table = aiEventsTable(env);
@@ -713,6 +747,13 @@ export async function handleKenjiSeedLineRequest(request, env = {}, ctx = null, 
       ? (events.length === 1 && registeredPerTurn !== undefined ? registeredPerTurn : await beginKenjiPerTurn(env, event))
       : null;
     if (perTurn && (perTurn.ok !== true || perTurn.accepted !== true || perTurn.taken === true)) {
+      if (commandKind === "my_status") {
+        const evidence = logMyStatusDelivery({ event, decision: {
+          guard_reason: perTurn.taken === true ? "category_owner_takeover" : "per_case_guard",
+        } }).catch(() => {});
+        if (typeof ctx?.waitUntil === "function") ctx.waitUntil(evidence);
+        else await evidence;
+      }
       saved.push({ ok: true, type: event.type, replied: false, reply_source: "per_case_guard" });
       continue;
     }
