@@ -163,3 +163,20 @@ test("Wrong caller credentials cannot enqueue a payment or approve a room", asyn
   assert.equal((await (await protectedRoomControl(request("payment-fixture"), env)).json()).state, "queued");
   assert.ok(objects.has(userId));
 });
+
+test("Production canary requires the exact room, independent account list and room switch", async t => {
+  const { env, botCalls } = sandbox(t);
+  env.HYPE_ROOM_RELEASE_MODE = "production_canary";
+  env.TELEGRAM_BLACK_ROOM_ID = "-1003348473234";
+  assert.equal((await queueProtectedRoomCheck(env, userId)).state, "disabled");
+  env.HYPE_PROTECTED_ROOM_CANARY_USERS = userId;
+  env.TELEGRAM_BLACK_ROOM_ID = "-1003578473671";
+  assert.equal((await queueProtectedRoomCheck(env, userId)).state, "disabled");
+  env.TELEGRAM_BLACK_ROOM_ID = "-1003348473234";
+  env.HYPE_BLACK_ROOM_ENABLED = "false";
+  assert.equal((await queueProtectedRoomCheck(env, userId)).state, "disabled");
+  env.HYPE_BLACK_ROOM_ENABLED = "true";
+  assert.equal((await queueProtectedRoomCheck(env, otherId)).state, "disabled");
+  assert.equal((await queueProtectedRoomCheck(env, userId)).state, "queued");
+  assert.deepEqual(botCalls, []);
+});

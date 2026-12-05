@@ -1,4 +1,4 @@
-import { callState, queueProtectedRoomCheck } from "./protected-room-lifecycle.js";
+import { controlledUsers, callState, queueProtectedRoomCheck } from "./protected-room-lifecycle.js";
 
 export const CONTROL_PATH = "/__internal/hype/protected-rooms";
 const PRIVATE_HOST = "telegram-worker.internal";
@@ -44,7 +44,7 @@ export async function protectedRoomControl(request, env) {
   if (!env.HYPE_ROOM_OWNER_SECRET || provided !== env.HYPE_ROOM_OWNER_SECRET) return reply({ error: "owner_service_required" }, 403);
   const namespace = env.HYPE_PROTECTED_ROOM_STATE;
   if (!namespace) return reply({ error: "storage_unavailable" }, 503);
-  const ids = [...new Set(String(env.HYPE_PROTECTED_ROOM_TEST_USERS || "").split(",").map(id => id.trim()).filter(id => /^\d{5,20}$/.test(id)))];
+  const ids = controlledUsers(env);
   const subjects = ids.map(id => ({ id, ref: namespace.idFromName(id).toString() }));
   if (body.operation === "audit") {
     const page = Number(body.page ?? 0);

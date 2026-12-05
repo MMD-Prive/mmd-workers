@@ -3,7 +3,7 @@
 const AUTHORITY = "https://admin-worker.internal/__internal/telegram-identity-bind";
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
-const PRODUCTION_ROOMS = new Set(["-1003348473234", "-1003578473671"]);
+const PRODUCTION_ROOMS = { black: "-1003348473234", svip: "-1003578473671" };
 const ROOM_CONFIG = {
   black: ["TELEGRAM_BLACK_ROOM_ID", "TELEGRAM_PRESENCE_BLACK_ROOM_ID", "HYPE_BLACK_ROOM_ENABLED"],
   svip: ["TELEGRAM_SVIP_ROOM_ID", "TELEGRAM_PRESENCE_INNER_ROOM_ID", "HYPE_INNER_ROOM_ENABLED"],
@@ -15,13 +15,21 @@ export function protectedRoomId(env, room) {
   return /^-100\d+$/.test(id) ? id : "";
 }
 
+export function controlledUsers(env) {
+  const users = env.HYPE_ROOM_RELEASE_MODE === "production_canary"
+    ? env.HYPE_PROTECTED_ROOM_CANARY_USERS : env.HYPE_PROTECTED_ROOM_TEST_USERS;
+  return [...new Set(String(users || "").split(",").map(value => value.trim()).filter(value => /^\d{5,20}$/.test(value)))];
+}
+
 function enabled(env, room, userId) {
   const config = ROOM_CONFIG[room];
-  // Staging uses distinct chat IDs and a controlled allowlist.
-  return Boolean(config && env[config[2]] === "true" && env[config[0]] && protectedRoomId(env, room)
-    && !PRODUCTION_ROOMS.has(protectedRoomId(env, room))
-    && protectedRoomId(env, "black") !== protectedRoomId(env, "svip")
-    && String(env.HYPE_PROTECTED_ROOM_TEST_USERS || "").split(",").map(value => value.trim()).includes(userId));
+  if (!config || env[config[2]] !== "true" || !env[config[0]] || !controlledUsers(env).includes(userId)) return false;
+  const chatId = protectedRoomId(env, room);
+  if (!chatId || protectedRoomId(env, "black") === protectedRoomId(env, "svip")) return false;
+  if (env.HYPE_ROOM_RELEASE_MODE === "production_canary") {
+    return chatId === PRODUCTION_ROOMS[room] && env[config[1]] === chatId;
+  }
+  return !Object.values(PRODUCTION_ROOMS).includes(chatId);
 }
 
 export function isProtectedTelegramMember(member) {
