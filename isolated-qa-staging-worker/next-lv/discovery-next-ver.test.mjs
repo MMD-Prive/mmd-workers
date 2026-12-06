@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
 import {discoveryNextVer} from './discovery-next-ver.mjs';
 
 // Same shape as the live Discovery templates (discovery-home.mjs) after hardlock-home links them.
@@ -38,6 +39,39 @@ test('Discovery has an on-page Back that returns to the opener, else Next LV Hom
   assert.match(sigil, /location\.replace\(link\.href\)/, 'language switch must not add history entries');
   assert.equal(sigil.match(/data-discovery-back/g).length, 2, 'one control + one script hook');
   assert.match(sigil, /body:has\(#surface \.subview:not\(\[hidden\]\)\) \.discovery-back\{visibility:hidden\}/);
+});
+
+// Runs the page's Back script against a stub window: staging sends Referrer-Policy: no-referrer.
+function pressBack({entries, index = 0, referrer = '', historyLength = 3}) {
+  const code = render('en').match(/<script>(\(function\(\)\{\s*var back=[\s\S]*?\}\)\(\);)<\/script>/)[1];
+  let onClick, backs = 0, prevented = false;
+  const control = {addEventListener: (type, handler) => { onClick = handler; }};
+  const page = {
+    URL,
+    location: {origin: 'https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev', replace() {}},
+    history: {length: historyLength, back() { backs += 1; }},
+    document: {referrer, querySelector: selector => selector === '[data-discovery-back]' ? control : null, querySelectorAll: () => []}
+  };
+  page.window = page;
+  if (entries) page.navigation = {currentEntry: {index}, entries: () => entries.map(entry => typeof entry === 'string' ? {url: entry, sameDocument: false} : entry)};
+  vm.runInNewContext(code, page);
+  onClick({preventDefault() { prevented = true; }});
+  return {historyBack: backs === 1 && prevented, followsLink: backs === 0 && !prevented};
+}
+
+test('Back goes to the Next LV opener even with no referrer, else follows the Home link', () => {
+  const origin = 'https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev';
+  const discovery = `${origin}/my-mmd/home?view=discovery&lang=en`;
+  assert.deepEqual(pressBack({entries: [`${origin}/my-mmd/home?view=concierge`, discovery], index: 1}), {historyBack: true, followsLink: false});
+  assert.deepEqual(pressBack({entries: [`${origin}/my-mmd/home?view=sigil-home&lang=zh`, discovery], index: 1}), {historyBack: true, followsLink: false});
+  assert.deepEqual(pressBack({entries: [`${origin}/my-mmd/home?view=discovery&lang=th`, discovery], index: 1}).followsLink, true);
+  assert.deepEqual(pressBack({entries: [`${origin}/member/liff?next=%2Fmy-mmd%2F`, discovery], index: 1}).followsLink, true);
+  // Staging: Referrer-Policy no-referrer hides entry URLs (null) but entries() is still same-origin only.
+  assert.deepEqual(pressBack({entries: [{url: null, sameDocument: false}, {url: null, sameDocument: true}], index: 1}).historyBack, true, 'no-referrer opener');
+  assert.deepEqual(pressBack({entries: [{url: null, sameDocument: true}, {url: null, sameDocument: true}], index: 1}).followsLink, true, 'previous is a Discovery hash view');
+  assert.deepEqual(pressBack({entries: [discovery], index: 0}).followsLink, true, 'opened directly');
+  assert.deepEqual(pressBack({}).followsLink, true, 'no Navigation API and no referrer');
+  assert.deepEqual(pressBack({referrer: `${origin}/my-mmd/home?view=concierge`}).historyBack, true, 'older WebView with a referrer');
 });
 
 test('header uses the Next LV lockup crop and world tag', () => {
