@@ -2,9 +2,27 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-import {pins,applyExact,build,paths,transport,readOwnerControl,runUpload} from './kenji-3322-upload.mjs';
+import {pins,applyExact,build,paths,transport,readOwnerControl,runUpload,readbackModuleHashes,verifyReadbackHashes} from './kenji-3322-upload.mjs';
 import {alignedSourceMap,createKillSwitchReadback} from './kenji-3322-upload-evidence.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex');
+test('only source map serialization may differ; preserve both raw digests',()=>{
+ const name=pins.module,sidecar=name+'.map';
+ const map={version:3,file:name,sources:['baseline.js'],sourcesContent:['ไทย "key": "\\x"'],names:[],mappings:'AAAA'};
+ const raw=JSON.stringify(map),reordered=JSON.stringify(Object.fromEntries(Object.entries(map).reverse()),null,2).replace('ไทย','\\u0e44\\u0e17\\u0e22');
+ const fixture=(text,entry='export default 1;')=>readbackModuleHashes(new Map([[name,Buffer.from(entry)],[sidecar,Buffer.from(text)]]));
+ const expected=fixture(raw),read=fixture(reordered);
+ const evidence=verifyReadbackHashes(expected,read,sidecar);
+ assert.deepEqual(evidence,{expected_raw_sha256:sha(raw),readback_raw_sha256:sha(reordered),
+   expected_canonical_sha256:sha(raw),readback_canonical_sha256:sha(raw),raw_match:false,canonical_match:true});
+ assert.throws(()=>verifyReadbackHashes(expected,fixture(reordered,'export default 1;\n'),sidecar),new RegExp(name));
+ assert.throws(()=>verifyReadbackHashes(expected,{...read,'extra.js':read[name]},sidecar),/module set drift/);
+ for(const changed of [JSON.stringify({...map,mappings:'AAAC'}),JSON.stringify({...map,sourcesContent:['different']}),raw.replace('"version":3','"version":2,"version":3'),'{invalid']){
+   let recorded;
+   assert.throws(()=>verifyReadbackHashes(expected,fixture(changed),sidecar,m=>recorded=m),/canonical JSON drift/);
+   assert.equal(recorded.readback_raw_sha256,sha(changed));
+   assert.equal(recorded.canonical_match,false);
+ }
+});
 test('release readiness stops before upload; true still requires remaining preflight',async()=>{
  const fixtureStop=new Error('fixture stops at version read');
  const original=pins.release_ready;
