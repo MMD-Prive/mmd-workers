@@ -192,29 +192,21 @@ const tabLabels = {
 };
 const worldTag = {sigil: ['PRIVATE', 'PRIVATE', '私人'], public: ['CURATED', 'CURATED', '精选']};
 
-// Back returns to the page that opened Discovery (Kenji, Home) when it is ours; otherwise Next LV Home.
-// Language switches replace the history entry so Back never lands on the same page in another language.
+// Back always opens a fixed Next LV page in the language shown on Discovery: Kenji for SĪGIL, Home for Curated.
+// It does not use history: the entry before Discovery can be the Next LV `view=booking` entry (bottom-bar Book),
+// which reloads (pages are no-store) and redirects straight back to Discovery; history also restores the language
+// of the page the member left, not the one chosen here. location.replace keeps Discovery out of the back stack.
+// Language switches replace the history entry too, so the device Back never lands on Discovery in another language.
 const discoveryScript = `<script>(function(){
+  function plain(event){return !(event.defaultPrevented||event.button||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)}
   var back=document.querySelector('[data-discovery-back]');
   if(back)back.addEventListener('click',function(event){
-    // The worker sends Referrer-Policy: no-referrer, so document.referrer is empty and Navigation API entry URLs
-    // read as null. navigation.entries() (Chrome 102+, iOS/Safari 26.2+) still lists only same-origin entries, and
-    // the LINE verify shell hands off with location.replace, so a previous entry from another document is an app
-    // page the member just saw (Kenji, Home). When the URL is readable, also require a Next LV view.
-    var opener=false,nav=window.navigation;
-    try{
-      if(nav&&nav.currentEntry&&nav.currentEntry.index>0){
-        var prev=nav.entries()[nav.currentEntry.index-1],url=prev.url?new URL(prev.url):null;
-        opener=!prev.sameDocument&&(!url||(url.origin===location.origin&&url.pathname==='/my-mmd/home'&&url.searchParams.get('view')!=='discovery'));
-      }else if(document.referrer){
-        opener=new URL(document.referrer).origin===location.origin&&history.length>1;
-      }
-    }catch(e){opener=false}
-    if(opener){event.preventDefault();history.back()}
+    if(!plain(event))return;
+    event.preventDefault();location.replace(back.href);
   });
   document.querySelectorAll('.discovery-languages a').forEach(function(link){
     link.addEventListener('click',function(event){
-      if(event.defaultPrevented||event.button||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+      if(!plain(event))return;
       event.preventDefault();location.replace(link.href);
     });
   });
@@ -230,6 +222,8 @@ export function discoveryNextVer(html, url, privateMember) {
   const world = privateMember ? 'sigil' : 'public';
   const nextLv = view => `${home}?view=${view}&amp;lang=${locale}`;
   const homeView = privateMember ? 'sigil-home' : 'home';
+  // SĪGIL books through Kenji, so Discovery's Back returns to him; Curated has no Kenji page and returns Home.
+  const backView = privateMember ? 'concierge' : homeView;
   const masthead = `<header class="mmd-mast">
   <a class="next-brand ${privateMember ? 'is-sigil' : 'is-mmd'}" href="${nextLv(homeView)}" aria-label="${tabLabels.home[index]}"><img src="${assets + logo}" alt="${privateMember ? 'SĪGIL System 2027' : 'MMD Privé 2027'}"></a>
   <div class="mmd-mast-right"><span>${worldTag[world][index]}</span><a class="burger" href="${nextLv('menu')}" aria-label="${tabLabels.menu[index]}">${icon('menu')}</a></div>
@@ -267,7 +261,7 @@ export function discoveryNextVer(html, url, privateMember) {
     .join('')
     .replace('<html lang="th">', `<html lang="${language}" data-mmd-app="2027" data-mmd-world="${privateMember?'sigil':'public'}">`)
     .replace(/<header class="mmd-mast">[\s\S]*?<\/header>/, () => masthead +
-      `<div class="discovery-bar"><a class="discovery-back" href="${nextLv(homeView)}" data-discovery-back>${icon('back')}<span>${label('ย้อนกลับ',index)}</span></a>` +
+      `<div class="discovery-bar"><a class="discovery-back" href="${nextLv(backView)}" data-discovery-back>${icon('back')}<span>${label('ย้อนกลับ',index)}</span></a>` +
       `<nav class="discovery-languages" aria-label="${label('ภาษา',index)}">${switcher}</nav></div>`)
     .replace(/<div class="banner"><img[^>]*><div><span>[^<]*<\/span><\/div><\/div>/, heroMarkup)
     .replace(/<nav class="discovery-foot"[\s\S]*?<\/nav>/, () => bottomBar)
