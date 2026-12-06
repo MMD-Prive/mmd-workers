@@ -197,8 +197,20 @@ const worldTag = {sigil: ['PRIVATE', 'PRIVATE', '私人'], public: ['CURATED', '
 const discoveryScript = `<script>(function(){
   var back=document.querySelector('[data-discovery-back]');
   if(back)back.addEventListener('click',function(event){
-    var same=false;try{same=!!document.referrer&&new URL(document.referrer).origin===location.origin}catch(e){}
-    if(same&&history.length>1){event.preventDefault();history.back()}
+    // The worker sends Referrer-Policy: no-referrer, so document.referrer is empty and Navigation API entry URLs
+    // read as null. navigation.entries() (Chrome 102+, iOS/Safari 26.2+) still lists only same-origin entries, and
+    // the LINE verify shell hands off with location.replace, so a previous entry from another document is an app
+    // page the member just saw (Kenji, Home). When the URL is readable, also require a Next LV view.
+    var opener=false,nav=window.navigation;
+    try{
+      if(nav&&nav.currentEntry&&nav.currentEntry.index>0){
+        var prev=nav.entries()[nav.currentEntry.index-1],url=prev.url?new URL(prev.url):null;
+        opener=!prev.sameDocument&&(!url||(url.origin===location.origin&&url.pathname==='/my-mmd/home'&&url.searchParams.get('view')!=='discovery'));
+      }else if(document.referrer){
+        opener=new URL(document.referrer).origin===location.origin&&history.length>1;
+      }
+    }catch(e){opener=false}
+    if(opener){event.preventDefault();history.back()}
   });
   document.querySelectorAll('.discovery-languages a').forEach(function(link){
     link.addEventListener('click',function(event){
