@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
+import {readFileSync,existsSync} from 'node:fs';
+import {mkdtemp,mkdir,writeFile,readFile,readdir,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {randomBytes,createHmac} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -24,7 +27,7 @@ const sessionCookie=(row,exp=Math.floor(Date.now()/1000)+3600)=>{
   const payload=Buffer.from(JSON.stringify({kind:'model_session',role:'model',session_id:row.fields.session_id,model_record_id:row.fields.model_record_id,exp})).toString('base64url');
   return 'mmd_model_session_v1='+payload+'.'+createHmac('sha256',secret).update(payload).digest('hex');
 };
-async function fixture(){
+async function fixture(history,durableObjectsPersist,protocol='immutable-v1',flags={admin:!!history,events:!!history}){
   const sessions=['public_model','private_model'].map((lane,i)=>({
     id:'recSession'+i,fields:{session_id:'session-test-'+i,'Canonical Model':['recModel'+i],model_record_id:'recModel'+i,
       model_work_lane:lane,model_session_state:'en_route',state:'en_route',member_id:'recCustomer'+i,
@@ -71,15 +74,16 @@ async function fixture(){
     }
     stats.unexpected.push([req.method,url.hostname,table]);return Response.json({error:'external_io_blocked'},{status:503});
   };
+  const flag=on=>on?{ETA_LOCAL_AUTHORITY:'prototype'}:{};
   const common={AIRTABLE_BASE_ID:base,AIRTABLE_API_KEY:'fixture-only',AIRTABLE_TABLE_SESSIONS:'sessions',AIRTABLE_TABLE_JOBS:'Jobs',
     AUTH_SERVICE_ADMIN_TO_EVENTS:service,MODEL_RECONFIRM_ENABLED:'false',ALLOWED_ORIGINS:origin};
   const worker=(role,options)=>({name:names[role],script:scripts[role],modules:true,compatibilityDate:'2026-06-20',
     compatibilityFlags:['nodejs_compat'],outboundService:outbound,...options});
-  const runtime=new Miniflare({host:'127.0.0.1',log:new Log(LogLevel.ERROR),workers:[
-    worker('admin',{bindings:{...common,MODEL_SESSION_SIGNING_SECRET:secret,AT_SESSIONS__MODEL_RECORD_ID:'model_record_id',AT_SESSIONS__STATE:'model_session_state',AIRTABLE_TABLE_MODELS:'models'},
+  const runtime=new Miniflare({durableObjectsPersist,host:'127.0.0.1',log:new Log(LogLevel.ERROR),workers:[
+    worker('admin',{bindings:{...common,...flag(flags.admin),MODEL_SESSION_SIGNING_SECRET:secret,AT_SESSIONS__MODEL_RECORD_ID:'model_record_id',AT_SESSIONS__STATE:'model_session_state',AIRTABLE_TABLE_MODELS:'models'},
       r2Buckets:['PRIVATE_MODEL_MEDIA'],serviceBindings:{EVENTS_WORKER:names.events}}),
     // A string binding must never grant entry to the coordinated write path.
-    worker('events',{bindings:{...common,ETA_COORDINATED:'true'},durableObjects:{ETA_INTENTS:{className:'EtaIntentCoordinator',useSQLite:true}}})
+    worker('events',{...(history?{serviceBindings:{LOCAL_ETA_HISTORY:history}}:{}),bindings:{...common,...flag(flags.events),LOCAL_HISTORY_PROTOCOL:protocol,ETA_COORDINATED:'true'},durableObjects:{ETA_INTENTS:{className:'EtaIntentCoordinator',useSQLite:true}}})
   ]});
   try{
     const a={fetch:runtime.dispatchFetch.bind(runtime)}, e=await runtime.getWorker(names.events);
@@ -95,6 +99,290 @@ async function fixture(){
 function check(r,...codes){assert.ok(codes.includes(r.status),JSON.stringify(r));return r.body;}
 const make=(s,key='local-pair-intent-0001')=>({action:'send_eta',session_id:s.fields.session_id,intent_key:key,eta_minutes:15,expected_eta_updated_at:null});
 const eight=f=>Promise.all(Array.from({length:8},f));
+// LOCAL ONLY: needs the Console preview embeds from a sibling folder that is not in this repository.
+// CI and a fresh checkout report this test as skipped with the reason below; API-level tests do not depend on it.
+const previewAssets=process.env.ETA_PREVIEW_ASSETS?new URL('file://'+process.env.ETA_PREVIEW_ASSETS.replace(/\/?$/,'/')):new URL('../tart-restored-20261121/',source);
+const playwrightEntry=new URL('tools/browser/node_modules/playwright/index.mjs',source);
+const browserManifest=new URL('tools/browser/package.json',source);
+const browserSkip=!process.env.ETA_BROWSER_TEST?'local-only Chrome 390 px check: set ETA_BROWSER_TEST=1'
+  :!existsSync(previewAssets)?'local-only Chrome 390 px check: preview embeds not found at '+previewAssets.pathname+' (set ETA_PREVIEW_ASSETS)'
+  :!existsSync(browserManifest)?'local-only Chrome 390 px check: include tools/browser in the checkout (git sparse-checkout add tools/browser)'
+  :!existsSync(playwrightEntry)?'local-only Chrome 390 px check: run npm ci --prefix tools/browser first':false;
+test('local Chrome Console survives history correction and full browser/runtime restart',{skip:browserSkip},async()=>{
+  const {chromium}=await import(playwrightEntry.href);
+  const root=await mkdtemp(join(tmpdir(),'eta-console-ui-')),disk=join(root,'do');
+  const read=(dir,name)=>readFileSync(new URL(name,dir),'utf8');
+  const assets=previewAssets;
+  const html=read(source,'scripts/fixtures/model-lv15/console-shell.html').replace('</body>',()=>
+    ['model-console-decline-options','model-console-atelier-v3','model-console-lv15-skin'].map(n=>read(assets,n+'.embed.html')).join('\n')+'</body>');
+  const rows=[],pending=[],methods=[],old=[],profiles=[];
+  const sink=async req=>{
+    methods.push(req.method);
+    const [,sid,key]=new URL(req.url).pathname.slice(1).split('/');
+    if(req.method==='GET')return Response.json({records:rows.filter(r=>r.fields.session_id===sid&&r.fields.intent_key===key)});
+    assert.equal(req.method,'PATCH');const row=await req.json();
+    if(JSON.parse(row.fields.event_json).eta_minutes===15){pending.push(row);return new Response(null,{status:504});}
+    rows.push(row);return Response.json({records:[row]});
+  };
+  let f,ctx;
+  const revealEta=async p=>{
+    const form=p.locator('[data-travel-eta]');
+    await form.waitFor({state:'attached'});
+    for(const d of await form.locator('xpath=ancestor::details').all())
+      if(!await d.evaluate(el=>el.open))await d.locator(':scope>summary').click();
+    return form;
+  };
+  const enter=async(i,first)=>{
+    const s=f.sessions[i],sid=s.fields.session_id;
+    ctx=await chromium.launchPersistentContext(profiles[i],{channel:process.env.MMD_BROWSER_CHANNEL||'chrome',headless:true,viewport:{width:390,height:844},serviceWorkers:'block'});
+    if(first)await ctx.addCookies([{name:'mmd_model_session_v1',value:sessionCookie(s).split('=')[1],url:origin,httpOnly:true,expires:Math.floor(Date.now()/1000)+3600}]);
+    const p=ctx.pages()[0];p.setDefaultTimeout(6500);
+    await ctx.route('**/*',async route=>{
+      const req=route.request(),u=new URL(req.url());
+      if(u.origin!==origin)return route.abort();
+      if(u.pathname==='/sigil/model/console')return route.fulfill({contentType:'text/html; charset=utf-8',body:html});
+      if(!u.pathname.startsWith('/v1/model/'))return route.abort();
+      const resp=await f.runtime.dispatchFetch(req.url(),{method:req.method(),headers:await req.allHeaders(),body:req.postData()??undefined});
+      return route.fulfill({status:resp.status,contentType:'application/json',body:await resp.text()});
+    });
+    await p.goto(origin+'/sigil/model/console?session_id='+sid);
+    return {p,form:await revealEta(p)};
+  };
+  const replay=(p,body,n)=>p.evaluate(async({body,n})=>Promise.all(Array.from({length:n},async()=>{
+    const r=await fetch('/v1/model/session/action',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+    return r.status;
+  })),{body,n});
+  try{
+    f=await fixture(sink,disk,'observe-v1');
+    for(const i of [0,1]){
+      profiles[i]=join(root,'profile-'+i);
+      const {p,form}=await enter(i,true);
+      for(const value of [15,29]){
+        await form.locator('input').fill(String(value));
+        const result=p.waitForResponse(r=>r.url()===origin+'/v1/model/session/action'&&r.request().postDataJSON()?.action==='send_eta');
+        await form.locator('button').click();
+        const response=await result;assert.equal(response.status(),200,await response.text());
+        if(value===15)old[i]=response.request().postDataJSON();
+        await p.getByText(new RegExp(value+'\\s*นาที')).first().waitFor();
+      }
+      rows.push(pending.shift());const before=methods.length;
+      assert.deepEqual(await replay(p,old[i],1),[200]);assert.deepEqual(methods.slice(before),['GET']);
+      await ctx.close();ctx=null;
+    }
+    await f.runtime.dispose();f=null;f=await fixture(sink,disk,'observe-v1');
+    for(const i of [0,1]){
+      const before=methods.length,{p}=await enter(i,false);
+      await p.getByText(/29\s*นาที/).first().waitFor();
+      assert.deepEqual(await replay(p,old[i],8),Array(8).fill(200));
+      await p.reload();await revealEta(p);await p.getByText(/29\s*นาที/).first().waitFor();
+      assert.equal(methods.length,before);
+      assert.deepEqual(rows.filter(r=>r.fields.session_id===old[i].session_id).map(r=>JSON.parse(r.fields.event_json).eta_minutes),[29,15]);
+      await ctx.close();ctx=null;
+    }
+  }finally{await ctx?.close();await f?.runtime.dispose();await rm(root,{recursive:true,force:true});}
+});
+test('local authority keeps newest Console ETA when old history PATCH commits late',async()=>{
+  const attempts=[],rows=[],late=[];
+  const f=await fixture(async req=>{
+    if(req.method==='GET'){
+      const [,sid,key]=new URL(req.url).pathname.slice(1).split('/');
+      const found=rows.find(r=>r.fields.session_id===sid && r.fields.intent_key===key);
+      return found?Response.json(found):new Response(null,{status:404});
+    }
+    assert.equal(req.method,'PUT');assert.equal(req.headers.get('if-none-match'),'*');
+    const row=await req.json();
+    attempts.push(row);
+    if(JSON.parse(row.fields.event_json).eta_minutes===15){
+      late.push(()=>rows.push(row));
+      return new Response(null,{status:504});
+    }
+    rows.push(row);return Response.json(row,{status:201});
+  });
+  try{
+    for(const s of f.sessions){
+      const cookie=sessionCookie(s),post=b=>f.action(cookie,b),old=make(s);
+      const first=check(await post(old),200).eta;
+      const next={...old,eta_minutes:29,intent_key:'local-authority-new-02',expected_eta_updated_at:first.updated_at};
+      const receipts=(await eight(()=>post(next))).map(r=>check(r,200).eta.updated_at);
+      assert.equal(new Set(receipts).size,1);
+      const read=async()=>check(await f.get(cookie,'/v1/model/session/travel?session_id='+s.fields.session_id),200).eta;
+      assert.equal((await read()).updated_at,receipts[0]);
+      late.shift()();
+      // Apply the snapshot a legacy Jobs PATCH could have captured before the second intent.
+      const stale=JSON.parse(rows.at(-1).fields.event_json);
+      Object.assign(f.jobs.find(j=>j.fields.session_id===s.fields.session_id).fields,
+        {events_json:JSON.stringify([stale]),last_update_at:stale.ts});
+      for(const r of await eight(()=>post(old)))assert.equal(check(r,200).eta.updated_at,first.updated_at);
+      const eta=await read();assert.equal(eta.updated_at,receipts[0]);assert.equal(eta.arrival_at,new Date(Date.parse(receipts[0])+29*60000).toISOString());
+      const mine=rows.filter(r=>r.fields.session_id===s.fields.session_id);
+      assert.deepEqual(mine.map(r=>JSON.parse(r.fields.event_json).eta_minutes),[29,15]);
+      assert.equal(new Set(mine.map(r=>r.fields.intent_key)).size,2);
+    }
+    assert.equal(attempts.length,4);assert.equal(f.stats.attempts.length,0);assert.deepEqual(f.stats.unexpected,[]);
+  }finally{await f.runtime.dispose();}
+});
+for(const mode of ['without restart','after disk restart','after history correction'])test('non-deduplicating history: eight retries only read '+mode,async t=>{
+  const restart=mode!=='without restart',corrected=mode==='after history correction';
+  const rows=[],calls=[],pending=new Map(),receipts=[];
+  let readsUntilCommit=0,readFault=null;
+  const adapter=async req=>{
+    const [,sid,key]=new URL(req.url).pathname.slice(1).split('/');
+    calls.push([req.method,sid,key]);
+    if(req.method==='GET'){
+      if(readFault){
+        const row=pending.get(sid);
+        assert.equal(row.fields.intent_key,key);
+        if(readFault==='unavailable')return new Response(null,{status:503});
+        if(readFault==='duplicates')return Response.json({records:[{...row,id:'recA'},{...row,id:'recB'}]});
+        assert.equal(readFault,'mismatch');
+        const event={...JSON.parse(row.fields.event_json),eta_minutes:17};
+        return Response.json({records:[{fields:{...row.fields,event_json:JSON.stringify(event)}}]});
+      }
+      if(readsUntilCommit && --readsUntilCommit===0){
+        assert.ok(pending.has(sid));rows.push(pending.get(sid));pending.delete(sid);
+      }
+      return Response.json({records:rows.filter(r=>r.fields.session_id===sid && r.fields.intent_key===key)});
+    }
+    assert.equal(req.method,'PATCH');
+    const row=await req.json();
+    assert.equal(row.fields.session_id,sid);assert.equal(row.fields.intent_key,key);
+    if(JSON.parse(row.fields.event_json).eta_minutes===15){
+      pending.set(sid,row);
+      return new Response(null,{status:504});
+    }
+    rows.push(row);return Response.json({records:[row]});
+  };
+  const disk=restart?await mkdtemp(join(tmpdir(),'eta-observe-restart-')):undefined;
+  let f;
+  try{
+    f=await fixture(adapter,disk,'observe-v1');
+    for(const s of f.sessions){
+      const cookie=sessionCookie(s),sid=s.fields.session_id,old=make(s),post=b=>f.action(cookie,b);
+      const first=check(await post(old),200).eta;
+      const latest=check(await post({...old,intent_key:'local-observe-new-02',eta_minutes:29,expected_eta_updated_at:first.updated_at}),200).eta;
+      receipts.push({first,latest});
+    }
+    assert.equal(pending.size,2);assert.equal(rows.length,2);
+    if(restart){
+      await f.runtime.dispose();f=null;
+      f=await fixture(adapter,disk,'observe-v1');
+    }
+    for(const [i,s] of f.sessions.entries()){
+      const {first,latest}=receipts[i];
+      const cookie=sessionCookie(s),sid=s.fields.session_id,old=make(s),post=b=>f.action(cookie,b);
+      const minutes=()=>rows.filter(r=>r.fields.session_id===sid).map(r=>JSON.parse(r.fields.event_json).eta_minutes);
+      const verify=async()=>{
+        const {eta}=check(await f.get(cookie,'/v1/model/session/travel?session_id='+sid),200);
+        assert.equal(eta.updated_at,latest.updated_at);
+        assert.equal(eta.arrival_at,new Date(Date.parse(latest.updated_at)+29*60000).toISOString());
+      };
+      await verify();assert.deepEqual(minutes(),[29]);
+      if(restart)for(const fault of ['unavailable','duplicates','mismatch']){
+        await t.test(s.fields.model_work_lane+': '+fault,async()=>{
+          readFault=fault;
+          try{
+            const before=calls.length;
+            for(const r of await eight(()=>post(old)))assert.equal(check(r,200).eta.updated_at,first.updated_at);
+            assert.deepEqual(calls.slice(before),Array.from({length:8},()=>['GET',sid,old.intent_key]));
+            // A further replay must still consult history: no accepted marker was cached by the eighth retry.
+            assert.equal(check(await post(old),200).eta.updated_at,first.updated_at);
+            assert.deepEqual(calls.slice(before+8),[['GET',sid,old.intent_key]]);
+            await verify();
+          }finally{readFault=null;}
+        });
+      }
+      const start=calls.length;
+      if(corrected){
+        rows.push(pending.get(sid));pending.delete(sid);
+        assert.equal(rows.filter(r=>r.fields.session_id===sid && r.fields.intent_key===old.intent_key).length,1);
+        for(const r of await eight(()=>post(old)))assert.equal(check(r,200).eta.updated_at,first.updated_at);
+        assert.deepEqual(calls.slice(start),[['GET',sid,old.intent_key]]);
+        assert.deepEqual(minutes(),[29,15]);await verify();
+        continue;
+      }
+      for(const r of await eight(()=>post(old)))assert.equal(check(r,200).eta.updated_at,first.updated_at);
+      assert.deepEqual(calls.slice(start),Array.from({length:8},()=>['GET',sid,old.intent_key]));
+      assert.deepEqual(minutes(),[29]);await verify();
+      readsUntilCommit=3;
+      for(const r of await eight(()=>post(old)))assert.equal(check(r,200).eta.updated_at,first.updated_at);
+      assert.deepEqual(calls.slice(start+8),Array.from({length:3},()=>['GET',sid,old.intent_key]));
+      await verify();
+      assert.deepEqual(minutes(),[29,15]);
+    }
+    if(corrected){
+      await f.runtime.dispose();f=null;
+      f=await fixture(adapter,disk,'observe-v1');
+      const before=calls.length;
+      for(const [i,s] of f.sessions.entries()){
+        const cookie=sessionCookie(s),{first,latest}=receipts[i];
+        for(const r of await eight(()=>f.action(cookie,make(s))))assert.equal(check(r,200).eta.updated_at,first.updated_at);
+        const {eta}=check(await f.get(cookie,'/v1/model/session/travel?session_id='+s.fields.session_id),200);
+        assert.equal(eta.updated_at,latest.updated_at);
+        assert.equal(eta.arrival_at,new Date(Date.parse(latest.updated_at)+29*60000).toISOString());
+      }
+      assert.equal(calls.length,before);
+    }
+    assert.equal(calls.filter(([method])=>method==='PATCH').length,4);
+    assert.equal(pending.size,0);assert.equal(rows.length,4);
+    assert.equal(f.stats.attempts.length,0);assert.deepEqual(f.stats.unexpected,[]);
+  }finally{try{if(f)await f.runtime.dispose();}finally{if(disk)await rm(disk,{recursive:true,force:true});}}
+});
+test('disk restart recovers each missing event once under eight retries without regressing Console',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'eta-restart-')),history=join(root,'rows');
+  await mkdir(history);
+  const attempts=[],writes=[],receipts=[];
+  const adapter=(drop,unreadable=false)=>async req=>{
+    const [,sid,key]=new URL(req.url).pathname.slice(1).split('/');
+    const path=join(history,encodeURIComponent(sid+'_'+key));
+    if(req.method==='GET'){
+      if(unreadable)return new Response(null,{status:503});
+      try{return Response.json(JSON.parse(await readFile(path,'utf8')));}
+      catch(e){if(e.code!=='ENOENT')throw e;return new Response(null,{status:404});}
+    }
+    assert.equal(req.method,'PUT');assert.equal(req.headers.get('if-none-match'),'*');
+    const row=await req.json();assert.equal(row.fields.session_id,sid);assert.equal(row.fields.intent_key,key);
+    attempts.push(sid+':'+key);
+    if(drop && JSON.parse(row.fields.event_json).eta_minutes===15)return new Response(null,{status:504});
+    try{await writeFile(path,JSON.stringify(row),{flag:'wx'});}
+    catch(e){if(e.code!=='EEXIST')throw e;return new Response(null,{status:412});}
+    writes.push(sid+':'+key);
+    // The first recovery really wrote, but the receipt never came back.
+    if(!drop)return new Response(null,{status:504});
+    return Response.json(row,{status:201});
+  };
+  let f;
+  try{
+    const disk=join(root,'coordinator');
+    f=await fixture(adapter(true),disk);
+    for(const s of f.sessions){
+      const post=b=>f.action(sessionCookie(s),b),old=make(s);
+      const first=check(await post(old),200).eta;
+      const newest=check(await post({...old,intent_key:'local-restart-new-002',eta_minutes:29,expected_eta_updated_at:first.updated_at}),200).eta;
+      receipts.push({first,newest});
+    }
+    assert.equal((await readdir(history)).length,2);assert.equal(attempts.length,4);
+    await f.runtime.dispose();f=null;
+    let blocked=true;
+    f=await fixture(req=>adapter(false,blocked)(req),disk);
+    for(const [i,s] of f.sessions.entries()){
+      const {first,newest}=receipts[i],old=make(s),cookie=sessionCookie(s);
+      const read=async()=>check(await f.get(cookie,'/v1/model/session/travel?session_id='+s.fields.session_id),200).eta;
+      const verify=async()=>{const eta=await read();assert.equal(eta.updated_at,newest.updated_at);
+        assert.equal(eta.arrival_at,new Date(Date.parse(newest.updated_at)+29*60000).toISOString());};
+      await verify();
+      blocked=true;const before=attempts.length;
+      check(await f.action(cookie,old),200);assert.equal(attempts.length,before);
+      blocked=false;
+      for(const r of await eight(()=>f.action(cookie,old)))assert.equal(check(r,200).eta.updated_at,first.updated_at);
+      await verify();assert.equal(attempts.length,before+1);
+      const row=JSON.parse(await readFile(join(history,s.fields.session_id+'_'+old.intent_key),'utf8'));
+      assert.equal(JSON.parse(row.fields.event_json).ts,first.updated_at);
+    }
+    assert.equal((await readdir(history)).length,4);assert.equal(writes.length,4);
+    assert.equal(new Set(writes).size,4);assert.equal(attempts.length,6);
+    assert.equal(f.stats.attempts.length,0);assert.deepEqual(f.stats.unexpected,[]);
+  }finally{if(f)await f.runtime.dispose();await rm(root,{recursive:true,force:true});}
+});
 test('local configured Admin -> Events pair',async t=>{
   const f=await fixture();
   try{
@@ -240,5 +528,30 @@ test('a new ETA reconciles a committed pending intent without waiting for the ol
     assert.deepEqual(f.stats.attempts,[job.id,job.id]);assert.deepEqual(f.stats.writes,[job.id,job.id]);
     assert.deepEqual(JSON.parse(job.fields.events_json).map(e=>e.intent_key),[before.intent_key,after.intent_key]);
     assert.deepEqual(f.stats.unexpected,[]);
+  }finally{await f.runtime.dispose();}
+});
+
+// Admin and Events read the same flag name in separate Workers. Any half configuration must refuse
+// before a write and must not fall back to Airtable for the Console read.
+for(const [name,history,flags,status,error] of [
+  ['only Admin declares the prototype store',false,{admin:true,events:false},409,'eta_authority_mismatch'],
+  ['only Events enables the prototype store',true,{admin:false,events:true},409,'eta_authority_mismatch'],
+  ['Events has the flag but no test history binding',false,{admin:true,events:true},503,'eta_authority_misconfigured'],
+  ['Events has the test history binding but no flag',true,{admin:true,events:false},503,'eta_authority_misconfigured'],
+])test('half ETA authority configuration refuses before any write: '+name,async()=>{
+  const sink=[];
+  const f=await fixture(history?async req=>{sink.push(req.method);return new Response(null,{status:500});}:null,undefined,'immutable-v1',flags);
+  try{
+    for(const s of f.sessions){
+      const cookie=sessionCookie(s),job=f.jobs.find(j=>j.fields.session_id===s.fields.session_id);
+      const before=job.fields.events_json;
+      const r=await f.action(cookie,make(s,'half-config-intent-'+s.id.slice(-1).padStart(4,'0')));
+      assert.equal(r.status,status,JSON.stringify(r));assert.equal(r.body.error,error);
+      const travel=check(await f.get(cookie,'/v1/model/session/travel?session_id='+s.fields.session_id),200);
+      if(flags.admin)assert.equal(travel.eta.status,'unavailable');
+      assert.equal(job.fields.events_json,before);
+    }
+    assert.deepEqual(f.stats.attempts,[]);assert.deepEqual(f.stats.writes,[]);
+    assert.deepEqual(sink,[]);assert.deepEqual(f.stats.unexpected,[]);
   }finally{await f.runtime.dispose();}
 });

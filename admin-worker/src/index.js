@@ -5,7 +5,7 @@ import {readModelCustomerPayment} from './model-customer-payment-read.js';
 import { normalizeModelDecline } from "../../shared/model-decline-options.mjs";
 import {normalizeWrongLocation} from "../../shared/model-meeting-details.mjs";
 import {notifyOwnerWrongLocation} from './model-travel-owner.js';
-import {meetingBinding} from '../../shared/model-travel-store.mjs';
+import {meetingBinding,ETA_AUTHORITY_HEADER,declaredEtaAuthority} from '../../shared/model-travel-store.mjs';
 import { notifyTravelEvent } from "./model-travel-notification.js";
 import { requestMemberReplyRefresh } from "../../shared/member-reply-refresh.mjs";
 import { validateJobCustomerDiscount, validateJobModelRate, validateJobServicePricing, withJobServicePricingNote, DISCOUNT_KINDS, jobTotalWithTravel } from "./job-service-pricing.js";
@@ -3064,7 +3064,7 @@ async function handleModelSessionAction(req, env) {
     if (!serviceToken || !env.EVENTS_WORKER?.fetch) return modelSessionJson({ok:false,error:'eta_service_not_ready'},503);
     let upstream;
     try {upstream=await env.EVENTS_WORKER.fetch(new Request('https://events-worker.internal/__internal/model/session/eta',{
-      method:'POST',headers:{'content-type':'application/json','X-Internal-Token':serviceToken},
+      method:'POST',headers:{'content-type':'application/json','X-Internal-Token':serviceToken,[ETA_AUTHORITY_HEADER]:declaredEtaAuthority(env)},
       body:JSON.stringify({session_id:currentSession.session_id,model_record_id:modelId,eta_minutes:locationReport.eta_minutes,location_report:locationReport,agreed_location:currentSession.location_name,expected_eta_updated_at:body.expected_eta_updated_at??null}),signal:AbortSignal.timeout(10000),
     }));locationEta=await upstream.json();} catch {return modelSessionJson({ok:false,error:'location_report_unconfirmed'},503);}
     if (!upstream.ok || locationEta?.ok!==true) return modelSessionJson({ok:false,error:locationEta?.error || 'location_report_unconfirmed'},upstream.status>=400?upstream.status:503);

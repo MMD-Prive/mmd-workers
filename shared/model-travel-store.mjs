@@ -82,6 +82,11 @@ export async function saveTravelTransport(env,record,modelId,input) {
   return {ok:true};
 }
 
+// Admin only declares which ETA store it expects; Events decides and refuses any mismatch.
+// The prototype store is test-only: Events also requires the LOCAL_ETA_HISTORY service binding.
+export const ETA_AUTHORITY_HEADER = 'x-eta-authority';
+export function declaredEtaAuthority(env) { return env?.ETA_LOCAL_AUTHORITY === 'prototype' ? 'prototype' : 'airtable'; }
+
 // Shared by the legacy current/context projection and the private travel API.
 // Requires an already-authorized Session; performs no writes or ledger access.
 export async function resolveTravelEta(env, record, now = Date.now()) {
@@ -89,6 +94,18 @@ export async function resolveTravelEta(env, record, now = Date.now()) {
   if (!ACTIVE.has(travelState(record))) return inactive;
   try {
     const sessionId=record.fields.session_id;
+    if(declaredEtaAuthority(env)==='prototype'){
+      // No Airtable fallback: a refused or misconfigured Events reply leaves the ETA unavailable.
+      const r=await env.EVENTS_WORKER.fetch('https://events.invalid/__internal/model/session/eta/current',{method:'POST',
+        headers:{'content-type':'application/json','x-internal-token':env.AUTH_SERVICE_ADMIN_TO_EVENTS,[ETA_AUTHORITY_HEADER]:'prototype'},
+        body:JSON.stringify({session_id:sessionId,model_record_id:record.fields['Canonical Model']?.[0]})});
+      if(!r.ok)throw travelError('travel_eta_unavailable');
+      const {authority,events}=await r.json();
+      if(authority!=='prototype'||!Array.isArray(events))throw travelError('travel_eta_unavailable');
+      const eta=travelEtaFromEvents(events,now,await travelBinding(record));
+      if(eta.location_report?.agreed_location!==agreedMeetingLocation(env,record))delete eta.location_report;
+      return eta;
+    }
     const jobs=await travelRecords(env,env.AIRTABLE_TABLE_JOBS||'Jobs',sessionId);
     if(jobs.length!==1||jobs[0].fields?.session_id!==sessionId)throw travelError('travel_job_unavailable');
     let binding='';try {binding=await travelBinding(record);}catch {}

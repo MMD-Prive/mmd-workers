@@ -2,7 +2,7 @@ import baseWorker from "./index.js";
 import {drainAftercareOwner} from './owner-aftercare-notification.js';
 import { runModelReconfirmSweep, sendModelNewJobNotification } from "../../admin-worker/src/model-reconfirm-runtime.js";
 import {normalizeWrongLocation} from '../../shared/model-meeting-details.mjs';
-import {agreedMeetingLocation, assertTravelModel, readTravelSession, travelBinding, travelState} from '../../shared/model-travel-store.mjs';
+import {agreedMeetingLocation, assertTravelModel, readTravelSession, travelBinding, travelState, ETA_AUTHORITY_HEADER} from '../../shared/model-travel-store.mjs';
 import {getAllowedModelSessionActions} from '../../admin-worker/src/modelSessionContractV1.js';
 import {
   handleCustomerAftercare,
@@ -20,6 +20,12 @@ const AIRTABLE_API = "https://api.airtable.com/v0";
 const ETA_PATCH_TIMEOUT_MS = 5000;
 
 const coordinated = Symbol('eta-intent-coordinator');
+// The prototype store needs the env flag and the LOCAL_ETA_HISTORY service binding that only the test harness provides.
+// One without the other is a half configuration: refuse instead of choosing a store.
+export function etaAuthority(env) {
+  const flag = env?.ETA_LOCAL_AUTHORITY === 'prototype', bound = typeof env?.LOCAL_ETA_HISTORY?.fetch === 'function';
+  return flag && bound ? 'prototype' : !flag && !bound ? 'airtable' : 'misconfigured';
+}
 const worker = {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -46,11 +52,17 @@ const worker = {
       return handleModelNewJobNotification(request, env);
     }
 
-    if (path !== ETA_PATH) return baseWorker.fetch(request, env, ctx);
+    const authorityRead = path === ETA_PATH+'/current';
+    if (path !== ETA_PATH && !authorityRead) return baseWorker.fetch(request, env, ctx);
     if (method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
 
     const auth = requireAdminServiceAuth(request, env);
     if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status);
+
+    const authority = etaAuthority(env);
+    if (authority === 'misconfigured') return json({ ok: false, error: 'eta_authority_misconfigured' }, 503);
+    if ((request.headers.get(ETA_AUTHORITY_HEADER) || 'airtable') !== authority) return json({ ok: false, error: 'eta_authority_mismatch' }, 409);
+    if (authorityRead && authority !== 'prototype') return json({ ok: false, error: 'eta_authority_mismatch' }, 409);
 
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== "object") return json({ ok: false, error: "invalid_json" }, 400);
@@ -58,6 +70,7 @@ const worker = {
     const sessionId = clean(body.session_id);
     const etaMinutes = normalizeEtaMinutes(body.eta_minutes);
     if (!sessionId) return json({ ok: false, error: "session_id_required" }, 400);
+    if (authorityRead) return env.ETA_INTENTS.get(env.ETA_INTENTS.idFromName(sessionId)).fetch(new Request(request.url,{method:'POST',body:JSON.stringify(body)}));
     if (!etaMinutes) return json({ ok: false, error: "eta_minutes_invalid", min: 1, max: 240 }, 400);
     const attempt = env[coordinated];
     if(!attempt){
@@ -115,6 +128,7 @@ const worker = {
       ...(locationReport?{location_issue:{...locationReport,binding:locationBinding,agreed_location:body.agreed_location}}:{}),
     };
     const nextEvents = appendEtaEvent(existingEvents, event);
+    if (attempt.commitEvent) return attempt.commitEvent(event);
 
     const patched = replay?{ok:true,record:job}:await patchJob(env, job.id, {
       events_json: JSON.stringify(nextEvents),
@@ -163,6 +177,11 @@ export class EtaIntentCoordinator {
       const body=await request.clone().json(),key='intent:'+body.intent_key;
       try {
         const session=await readTravelSession(this.env,body.session_id);
+        if(etaAuthority(this.env)==='prototype' && new URL(request.url).pathname===ETA_PATH+'/current'){
+          assertTravelModel(session,body.model_record_id);
+          const latest=await this.state.storage.get('prototype:latest');
+          return json({authority:'prototype',events:latest && latest.binding===await travelBinding(session)?[latest.event]:[]});
+        }
         assertTravelModel(session,body.model_record_id,true);
         const action=body.location_report?'report_wrong_location':'send_eta';
         if(!getAllowedModelSessionActions(travelState(session)).includes(action))
@@ -170,6 +189,9 @@ export class EtaIntentCoordinator {
       }catch(error){return json({ok:false,error:error.code||'eta_session_unavailable'},error.status||503);}
       const storage = this.state.storage;
       const fingerprint = JSON.stringify([body.session_id,body.model_record_id,body.eta_minutes,body.expected_eta_updated_at??null,body.location_report??null,body.agreed_location??null]);
+      if(etaAuthority(this.env)==='prototype'){
+        return this.localAuthority(request,body,key,fingerprint);
+      }
       let prior = await storage.get(key);
       if (prior && prior.fingerprint !== fingerprint) return json({ok:false,error:'eta_intent_conflict'},409);
       if (prior?.result) return this.replay(prior, body);
@@ -210,6 +232,64 @@ export class EtaIntentCoordinator {
 
   replay(prior, body) {
     return json(body.location_report ? {...prior.result,idempotent:true} : prior.result, prior.status);
+  }
+
+  async localAuthority(request,body,key,fingerprint) {
+    const storage=this.state.storage;
+    const binding=await travelBinding(await readTravelSession(this.env,body.session_id));
+    const receiptKey='prototype:'+key;
+    const prior=await storage.get(receiptKey);
+    if(prior){
+      if(prior.binding!==binding || prior.fingerprint!==fingerprint)return json({ok:false,error:'eta_intent_conflict'},409);
+      if(['immutable-v1','observe-v1'].includes(prior.historyProtocol) && await storage.get(receiptKey+':projection')!=='accepted')
+        await this.projectLocalHistory(receiptKey,prior.fields,true,prior.historyProtocol);
+      return this.replay(prior,body);
+    }
+    const job=await findJobBySessionId(this.env,body.session_id);
+    if(!job.ok)return json({ok:false,error:job.error},job.status);
+    const latest=await storage.get('prototype:latest');
+    const events=latest?.binding===binding?[latest.event]:[];
+    if((body.expected_eta_updated_at??null)!==latestEtaTimestamp(events))return json({ok:false,error:'eta_context_changed'},409);
+    const commitEvent=async event=>{
+      const result={ok:true,owner:'events-worker',session_id:body.session_id,job_id:job.record.fields.job_id,
+        eta_minutes:event.eta_minutes,eta_updated_at:event.ts,server_now:event.ts,
+        eta_arrival_at:new Date(Date.parse(event.ts)+event.eta_minutes*60000).toISOString()};
+      const fields={session_id:body.session_id,job_id:result.job_id,intent_key:body.intent_key,event_json:JSON.stringify(event)};
+      const historyProtocol=this.env.LOCAL_HISTORY_PROTOCOL==='immutable-v1'?'immutable-v1':'observe-v1';
+      await storage.put({[receiptKey]:{binding,fingerprint,result,status:200,fields,historyProtocol},'prototype:latest':{binding,event}});
+      await this.projectLocalHistory(receiptKey,fields,false,historyProtocol);
+      return json(result);
+    };
+    return worker.fetch(request,{...this.env,[coordinated]:{job:job.record,events,commitEvent}},{});
+  }
+
+  async projectLocalHistory(receiptKey,fields,recovery,protocol){
+    const sink=this.env.LOCAL_ETA_HISTORY;
+    if(!sink)return;
+    const url='https://history.invalid/EtaEvents/'+[fields.session_id,fields.intent_key].map(encodeURIComponent).join('/');
+    const matches=row=>Object.keys(fields).every(k=>row?.fields?.[k]===fields[k]);
+    let accepted=false;
+    try{
+      if(protocol==='observe-v1'){
+        // An empty read does not cancel an earlier PATCH. Recovery never writes to this sink.
+        const response=recovery?await sink.fetch(url):await sink.fetch(url,{method:'PATCH',
+          headers:{'content-type':'application/json'},body:JSON.stringify({fields})});
+        if(!response.ok)return;
+        const data=await response.json();
+        accepted=!data.offset && Array.isArray(data.records) && data.records.length===1 && matches(data.records[0]);
+      }else if(this.env.LOCAL_HISTORY_PROTOCOL==='immutable-v1'){
+        if(recovery){
+          const read=await sink.fetch(url);
+          if(read.status===200)accepted=matches(await read.json());
+          if(read.status!==404 && !accepted)return;
+        }
+        if(!accepted){
+          const saved=await sink.fetch(url,{method:'PUT',headers:{'if-none-match':'*','content-type':'application/json'},body:JSON.stringify({fields})});
+          accepted=saved.status===201 && matches(await saved.json());
+        }
+      }
+    }catch{return;}
+    if(accepted)await this.state.storage.put(receiptKey+':projection','accepted');
   }
 
   async saveReceipt(key, fingerprint, result, status) {
