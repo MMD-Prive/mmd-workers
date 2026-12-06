@@ -89,6 +89,29 @@ async function load(world, view, lang = 'th', origin = qaOrigin, membershipStatu
       await new Promise(resolve => setImmediate(resolve)); dom.window.close();checked++;
     }
   }
+  for (const [audience, home, first, second] of [
+    ['public','home','HITO','HIMA'], ['sigil','sigil-home','HIRO','HIEI'],
+  ]) {
+    const dom = await load(audience,home);
+    const doc = dom.window.document;
+    const choose = name => {
+      doc.querySelector('.companion-card [data-go="companions"]').click();
+      doc.querySelector('[data-companion="'+name+'"]').click();
+      doc.querySelector('[data-ui="save-companion"]').click();
+    };
+    choose(first);
+    assert.equal(new URL(dom.window.location.href).searchParams.get('view'),'companion-saved');
+    dom.window.eval("go(uiHome(),world)");
+    assert.equal(doc.querySelector('.companion-card strong').textContent,first);
+    dom.window.Storage.prototype.setItem = () => { throw new Error('Cannot persist'); };
+    choose(second);
+    assert.equal(new URL(dom.window.location.href).searchParams.get('view'),'companions');
+    assert.match(doc.querySelector('#toast').textContent,/เก็บการเลือกไว้หลังรีเฟรชไม่ได้/);
+    dom.window.eval("go(uiHome(),world)");
+    assert.equal(doc.querySelector('.companion-card strong').textContent,first);
+    dom.window.close();
+    checked++;
+  }
   for (const status of [200, 401, 403, 503]) {
     const dom = await load('sigil','membership','th',qaOrigin,status);
     const main = dom.window.document.querySelector('main');
