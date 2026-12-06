@@ -27,51 +27,44 @@ test('points strip is translated in EN and ZH for every wallet state', () => {
   }
 });
 
-test('Discovery has an on-page Back that returns to the opener, else Next LV Home', () => {
-  const sigil = render('en');
-  const back = part(sigil, /<a class="discovery-back"[^>]*>[\s\S]*?<\/a>/);
-  assert.match(back, /href="\/my-mmd\/home\?view=sigil-home&amp;lang=en"/);
-  assert.match(back, /data-discovery-back/);
-  assert.match(back, /<span>Back<\/span>/);
-  assert.match(part(render('zh'), /<a class="discovery-back"[\s\S]*?<\/a>/), /<span>返回<\/span>/);
-  assert.match(part(render('th', false), /<a class="discovery-back"[^>]*>/), /view=home&amp;lang=th/);
-  assert.match(sigil, /history\.back\(\)/);
-  assert.match(sigil, /location\.replace\(link\.href\)/, 'language switch must not add history entries');
+test('Back opens Kenji (SĪGIL) or Home (Curated) in the language shown on Discovery', () => {
+  const back = (lang, privateMember = true) => part(render(lang, privateMember), /<a class="discovery-back"[^>]*>[\s\S]*?<\/a>/);
+  assert.match(back('zh'), /href="\/my-mmd\/home\?view=concierge&amp;lang=zh"/);
+  assert.match(back('zh'), /<span>返回<\/span>/);
+  assert.match(back('en'), /href="\/my-mmd\/home\?view=concierge&amp;lang=en"[\s\S]*<span>Back<\/span>/);
+  assert.match(back('th'), /href="\/my-mmd\/home\?view=concierge&amp;lang=th"[\s\S]*<span>ย้อนกลับ<\/span>/);
+  assert.match(back(null), /view=concierge&amp;lang=th/, 'no lang parameter means TH');
+  assert.match(back('en', false), /href="\/my-mmd\/home\?view=home&amp;lang=en"/);
+  const sigil = render('zh');
   assert.equal(sigil.match(/data-discovery-back/g).length, 2, 'one control + one script hook');
+  assert.doesNotMatch(sigil, /history\.back\(|navigation\.entries|document\.referrer/, 'Back must not depend on history');
   assert.match(sigil, /body:has\(#surface \.subview:not\(\[hidden\]\)\) \.discovery-back\{visibility:hidden\}/);
 });
 
-// Runs the page's Back script against a stub window: staging sends Referrer-Policy: no-referrer.
-function pressBack({entries, index = 0, referrer = '', historyLength = 3}) {
-  const code = render('en').match(/<script>(\(function\(\)\{\s*var back=[\s\S]*?\}\)\(\);)<\/script>/)[1];
-  let onClick, backs = 0, prevented = false;
-  const control = {addEventListener: (type, handler) => { onClick = handler; }};
+// Runs the page script against a stub window and presses the controls.
+function press(selector, event = {}) {
+  const code = render('zh').match(/<script>(\(function\(\)\{\s*function plain[\s\S]*?\}\)\(\);)<\/script>/)[1];
+  const handlers = new Map(), replaced = [];
+  const control = (href, key) => ({href, addEventListener: (type, handler) => handlers.set(key, handler)});
+  const backLink = control('https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/my-mmd/home?view=concierge&lang=zh', 'back');
+  const languages = ['th', 'en', 'zh'].map(lang => control(`https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/my-mmd/home?view=discovery&lang=${lang}`, lang));
   const page = {
-    URL,
-    location: {origin: 'https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev', replace() {}},
-    history: {length: historyLength, back() { backs += 1; }},
-    document: {referrer, querySelector: selector => selector === '[data-discovery-back]' ? control : null, querySelectorAll: () => []}
+    location: {replace: href => replaced.push(href)},
+    history: {back() { throw new Error('history.back must not be used'); }},
+    document: {querySelector: s => s === '[data-discovery-back]' ? backLink : null, querySelectorAll: s => s === '.discovery-languages a' ? languages : []}
   };
   page.window = page;
-  if (entries) page.navigation = {currentEntry: {index}, entries: () => entries.map(entry => typeof entry === 'string' ? {url: entry, sameDocument: false} : entry)};
   vm.runInNewContext(code, page);
-  onClick({preventDefault() { prevented = true; }});
-  return {historyBack: backs === 1 && prevented, followsLink: backs === 0 && !prevented};
+  let prevented = false;
+  handlers.get(selector)({button: 0, ...event, preventDefault() { prevented = true; }});
+  return {prevented, replaced};
 }
 
-test('Back goes to the Next LV opener even with no referrer, else follows the Home link', () => {
-  const origin = 'https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev';
-  const discovery = `${origin}/my-mmd/home?view=discovery&lang=en`;
-  assert.deepEqual(pressBack({entries: [`${origin}/my-mmd/home?view=concierge`, discovery], index: 1}), {historyBack: true, followsLink: false});
-  assert.deepEqual(pressBack({entries: [`${origin}/my-mmd/home?view=sigil-home&lang=zh`, discovery], index: 1}), {historyBack: true, followsLink: false});
-  assert.deepEqual(pressBack({entries: [`${origin}/my-mmd/home?view=discovery&lang=th`, discovery], index: 1}).followsLink, true);
-  assert.deepEqual(pressBack({entries: [`${origin}/member/liff?next=%2Fmy-mmd%2F`, discovery], index: 1}).followsLink, true);
-  // Staging: Referrer-Policy no-referrer hides entry URLs (null) but entries() is still same-origin only.
-  assert.deepEqual(pressBack({entries: [{url: null, sameDocument: false}, {url: null, sameDocument: true}], index: 1}).historyBack, true, 'no-referrer opener');
-  assert.deepEqual(pressBack({entries: [{url: null, sameDocument: true}, {url: null, sameDocument: true}], index: 1}).followsLink, true, 'previous is a Discovery hash view');
-  assert.deepEqual(pressBack({entries: [discovery], index: 0}).followsLink, true, 'opened directly');
-  assert.deepEqual(pressBack({}).followsLink, true, 'no Navigation API and no referrer');
-  assert.deepEqual(pressBack({referrer: `${origin}/my-mmd/home?view=concierge`}).historyBack, true, 'older WebView with a referrer');
+test('Back and language links replace the Discovery entry; modified clicks are left to the browser', () => {
+  assert.deepEqual(press('back'), {prevented: true, replaced: ['https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/my-mmd/home?view=concierge&lang=zh']});
+  assert.deepEqual(press('en'), {prevented: true, replaced: ['https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/my-mmd/home?view=discovery&lang=en']});
+  assert.deepEqual(press('back', {metaKey: true}), {prevented: false, replaced: []});
+  assert.deepEqual(press('back', {defaultPrevented: true}), {prevented: false, replaced: []});
 });
 
 test('header uses the Next LV lockup crop and world tag', () => {
