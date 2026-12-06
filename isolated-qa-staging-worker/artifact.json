@@ -89,8 +89,8 @@
   {
    "name": "discovery-next-ver.mjs",
    "source": "next-lv/discovery-next-ver.mjs",
-   "sha256": "c212a239a6a17a0d3ec3e6735b2219c18c68e477b77680e248ed7e54ea3beb26",
-   "bytes": 23887
+   "sha256": "1315cf4721bb1e5ae8ff7c60bb928bd7189550a51dadb4f48d675c559cc8679c",
+   "bytes": 24231
   },
   {
    "name": "entry-brand.mjs",
@@ -239,14 +239,14 @@
   {
    "name": "next-lv-assets.mjs",
    "source": "next-lv/next-lv-assets.mjs",
-   "sha256": "ab91ab0fa69358a43b0b0dbc9de3afbdf89ffe0dc56ddf47a2f34ed53397ff98",
-   "bytes": 103558
+   "sha256": "9f633eb21801b3b22c20c876257a6160b93e8e789ae5806e992a7210385df287",
+   "bytes": 103552
   },
   {
    "name": "next-lv-bootstrap.mjs",
    "source": "next-lv/next-lv-bootstrap.mjs",
-   "sha256": "44ef7a32e09ee34e36664f377afeb7054ccc2c52c9eee9c0a83ed1cc5471b17e",
-   "bytes": 341074
+   "sha256": "d5c02fc8be25c8ab2754195b1433977ac71c318e75b158043177aacaa9b6ee0f",
+   "bytes": 340951
   },
   {
    "name": "owner-access.mjs",

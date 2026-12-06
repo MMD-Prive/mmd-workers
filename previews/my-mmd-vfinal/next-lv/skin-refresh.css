@@ -1,0 +1,309 @@
+/* MY MMD all-page visual skin refresh. Presentation only; no behavior or copy changes. */
+:root {
+  color-scheme: light;
+  font-family: "Noto Sans Thai", "Noto Thai", Inter, Manrope, system-ui, sans-serif;
+  background: #efede8;
+  color: #242522;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+body {
+  background:
+    radial-gradient(ellipse at 6% 4%, rgba(158, 29, 52, .055), transparent 34rem),
+    radial-gradient(ellipse at 94% 36%, rgba(157, 139, 112, .075), transparent 38rem),
+    #efede8;
+}
+
+#app {
+  --bg: #f8f7f3;
+  --panel: #fffefa;
+  --ink: #242522;
+  --muted: #686963;
+  --line: #d8d5ce;
+  --accent: #9d1f36;
+  --soft: #f1e9e7;
+  --gold: #9a8058;
+  --on: #fffaf6;
+  max-width: 480px;
+  min-height: 100dvh;
+  background:
+    radial-gradient(ellipse at 100% 8%, rgba(157, 31, 54, .045), transparent 21rem),
+    var(--bg);
+  box-shadow: 0 18px 70px rgba(42, 35, 29, .08);
+  overflow: clip;
+}
+
+#app.dark {
+  --bg: #111315;
+  --panel: #191b1e;
+  --ink: #f2eee6;
+  --muted: #b3b0a9;
+  --line: #393a3b;
+  --accent: #c4a874;
+  --soft: #202124;
+  --gold: #cfb783;
+  --on: #171718;
+  background:
+    radial-gradient(ellipse at 100% 0%, rgba(167, 37, 55, .10), transparent 27rem),
+    var(--bg);
+}
+
+#app.model {
+  --bg: #f4f1eb;
+  --panel: #fffdfa;
+  --ink: #262723;
+  --muted: #6d6a62;
+  --line: #d9d3c8;
+  --accent: #9d1f36;
+  --soft: #eee7df;
+  --gold: #9a8058;
+  --on: #fffaf6;
+}
+
+button, input, select, textarea { font-family: inherit; }
+button, a { touch-action: manipulation; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 52%, white);
+  outline-offset: 3px;
+}
+
+.mast {
+  height: 74px;
+  padding-inline: 22px;
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 82%, transparent);
+  backdrop-filter: blur(14px);
+}
+.mast .wordmark, .booking-mast .wordmark {
+  color: var(--ink);
+  font-family: Canela, "Playfair Display", Georgia, "Times New Roman", serif;
+  font-size: 24px;
+  font-weight: 600;
+  letter-spacing: .13em;
+}
+.mast .brand-sub { font-size: 10px; letter-spacing: .18em; }
+.mini-logo { width: 70px; }
+.preview-note { padding-top: 9px; opacity: .75; }
+
+main { padding: 24px 23px calc(116px + env(safe-area-inset-bottom)); }
+.eyebrow {
+  font-family: Outfit, Manrope, sans-serif;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .17em;
+}
+.page-head { margin: 10px 0 27px; }
+.page-head h1 {
+  font-family: "Noto Sans Thai", "Noto Thai", Inter, Manrope, system-ui, sans-serif;
+  font-size: clamp(29px, 7.5vw, 36px);
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: -.045em;
+  margin: 8px 0 7px;
+}
+.page-head p, .muted { font-size: 16px; line-height: 1.78; }
+.section-title { margin: 30px 0 14px; }
+.section-title h2, .panel h2, .quiet-panel h2 { font-size: 21px; font-weight: 650; letter-spacing: -.025em; }
+.kicker-line { height: 2px; width: 38px; background: var(--accent); }
+
+/* Editorial surfaces: rounded asymmetrically and separated by open space. */
+.panel {
+  padding: 21px;
+  border: 1px solid color-mix(in srgb, var(--line) 78%, transparent);
+  border-radius: 22px 22px 8px 22px;
+  box-shadow: 0 10px 28px rgba(37, 33, 29, .045);
+  margin: 20px 0;
+}
+.quiet-panel { border-block: 1px solid var(--line); padding: 20px 3px; margin: 22px 0; }
+.hero-card {
+  border: 0;
+  border-radius: 20px 20px 7px 20px;
+  background: transparent;
+  margin: 10px 0 24px;
+  overflow: hidden;
+}
+.hero-photo { height: clamp(205px, 61vw, 285px); }
+.hero-photo img { object-position: center 34%; }
+.hero-copy { padding: 17px 3px 4px; }
+.hero-copy h2 { font-size: 24px; font-weight: 650; line-height: 1.45; letter-spacing: -.03em; }
+.hero-copy p { font-size: 15px; line-height: 1.75; }
+.hero-card .photo-caption { border-radius: 999px; padding: 6px 11px; letter-spacing: .11em; }
+
+.quick-grid { gap: 8px 20px; }
+.quick {
+  min-height: 112px;
+  padding: 15px 4px 13px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  font-size: 16px;
+  font-weight: 650;
+}
+.quick .icon {
+  width: 39px; height: 39px;
+  padding: 9px;
+  margin: 0 0 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
+  border-radius: 50%;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--soft) 76%, var(--bg));
+}
+.quick.highlight { color: var(--accent); background: transparent; border-color: var(--accent); }
+.quick.highlight .icon { color: var(--on); background: var(--accent); border-color: var(--accent); }
+.row {
+  min-height: 68px;
+  padding: 15px 2px;
+  border-bottom-color: color-mix(in srgb, var(--line) 84%, transparent);
+  font-size: 16px;
+}
+.row .icon { color: var(--accent); }
+.row small { font-size: 14px; line-height: 1.6; }
+.quiet-meta { border-block-color: var(--line); padding: 17px 2px; }
+.badge { padding: 6px 11px; border-radius: 999px; }
+
+/* Clear, confident controls with an editorial arrow medallion. */
+.primary, .secondary {
+  min-height: 58px;
+  padding: 13px 17px 13px 21px;
+  border-radius: 16px 16px 5px 16px;
+  font-size: 17px;
+  font-weight: 700;
+  box-shadow: 0 7px 16px rgba(86, 20, 37, .10);
+}
+.primary { background: var(--accent); border-color: var(--accent); color: var(--on); }
+.primary .icon, .secondary .icon {
+  width: 30px; height: 30px; padding: 5px;
+  border: 1px solid currentColor; border-radius: 50%;
+}
+.secondary { background: transparent; color: var(--ink); border-color: var(--line); box-shadow: none; }
+.button-row { gap: 12px; }
+.text-button { color: var(--accent); font-size: 14px; font-weight: 650; }
+
+.bottom-nav {
+  width: min(calc(100% - 22px), 458px);
+  height: 82px;
+  left: 50%; bottom: max(10px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  padding: 8px 9px;
+  gap: 4px;
+  border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--bg) 94%, transparent);
+  box-shadow: 0 10px 34px rgba(25, 23, 21, .13);
+  backdrop-filter: blur(18px);
+}
+.bottom-nav button { min-height: 62px; border-radius: 15px 15px 5px 15px; font-family: Outfit, Manrope, sans-serif; font-size: 12px; font-weight: 600; }
+.bottom-nav button.active { color: var(--accent); background: var(--soft); }
+.bottom-nav .icon { width: 22px; height: 22px; }
+
+/* The first-run promotion area stays a true 4:5 reserved slot. */
+.opening { padding-bottom: max(28px, env(safe-area-inset-bottom)); }
+.opening-header { height: 91px; padding: 17px 23px 12px; gap: 14px; }
+.opening-logo { width: 103px; height: 68px; }
+.opening-brand { border-left-color: color-mix(in srgb, var(--gold) 50%, var(--line)); padding-left: 14px; }
+.opening-brand h1 { font-family: Canela, "Playfair Display", Georgia, "Times New Roman", serif; font-size: 30px; font-weight: 600; letter-spacing: .11em; }
+.opening-brand p { color: var(--muted); font-size: 11px; }
+.opening-art { height: calc(min(100vw, 480px) * .57); }
+.opening-art.approved img { top: calc(min(100vw, 480px) * -.245); }
+.ad-space {
+  width: min(78%, 350px);
+  aspect-ratio: 4 / 5;
+  margin: 18px auto 0;
+  border: 1px solid color-mix(in srgb, var(--gold) 46%, var(--line));
+  border-radius: 4px 23px 4px 23px;
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--soft) 58%, transparent), transparent 45%),
+    repeating-linear-gradient(135deg, transparent 0 21px, color-mix(in srgb, var(--line) 18%, transparent) 22px 23px),
+    color-mix(in srgb, var(--panel) 58%, transparent);
+}
+.ad-space:before {
+  content: "MMD PRIVÉ  ·  4:5";
+  position: absolute;
+  left: 15px; top: 14px;
+  color: var(--muted);
+  font-size: 9px;
+  letter-spacing: .19em;
+}
+.ad-space:after {
+  content: "PROMOTION";
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  color: color-mix(in srgb, var(--muted) 70%, transparent);
+  font-family: Canela, "Playfair Display", Georgia, "Times New Roman", serif;
+  font-size: 19px;
+  letter-spacing: .2em;
+}
+.ad-space i { width: 17px; height: 17px; border-color: var(--accent); opacity: .58; }
+.ad-caption { font-size: 11px; letter-spacing: .1em; }
+.opening-cta { margin: 20px 23px 0; }
+.opening-cta .primary { margin: 0; }
+
+/* Search, membership and service controls. */
+input:not([type=checkbox]):not([type=radio]), select, textarea {
+  min-height: 54px;
+  border-radius: 12px 12px 4px 12px;
+  border-color: var(--line);
+  background: var(--panel);
+  font-size: 16px;
+}
+textarea { min-height: 138px; }
+.search button { width: 54px; height: 54px; border-radius: 14px 14px 4px 14px; background: var(--soft); color: var(--accent); }
+.models { gap: 12px; }
+.model-card { border-radius: 15px 15px 5px 15px; border-color: var(--line); box-shadow: 0 6px 18px rgba(33, 30, 25, .05); }
+.model-card.selected { outline: 2px solid var(--accent); }
+.model-art { background: linear-gradient(145deg, #3a3432, #19191a); }
+.steps li { font-size: 11px; }
+.steps li.current { color: var(--accent); border-bottom-color: var(--accent); }
+.steps li.done span { color: var(--accent); }
+.tabs button.on { border-color: var(--accent); color: var(--accent); }
+.hint { border-block-color: var(--line); font-size: 14px; line-height: 1.75; }
+.summary div { padding: 15px 0; }
+.summary dt { font-size: 14px; }
+.summary dd { font-size: 16px; }
+.receipt { border-radius: 19px 19px 5px 19px; box-shadow: 0 10px 25px rgba(37, 33, 29, .05); }
+.member-card { border-radius: 18px 18px 5px 18px; background: linear-gradient(125deg, #a92a40, #75172d); }
+.coupon-ticket { border-radius: 18px 18px 5px 18px; }
+.message { border-radius: 18px 18px 18px 4px; }
+.message.mine { border-radius: 18px 18px 4px 18px; }
+.profile-head { margin-block: 18px 30px; }
+.avatar { width: 68px; height: 68px; border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line)); }
+
+/* Keep the booking action reachable above the floating member navigation. */
+.kenji-booking main { padding: 20px 22px calc(150px + env(safe-area-inset-bottom)); }
+.kenji-booking .booking-actions {
+  width: min(calc(100% - 22px), 458px);
+  bottom: max(10px, env(safe-area-inset-bottom));
+  border: 1px solid var(--line);
+  border-radius: 19px;
+  box-shadow: 0 10px 34px rgba(25, 23, 21, .15);
+  padding: 9px 12px max(9px, env(safe-area-inset-bottom));
+  backdrop-filter: blur(15px);
+}
+.kenji-booking .booking-actions .primary { margin: 0; }
+.kenji-booking .booking-mast { padding-inline: 20px; }
+.kenji-booking .booking-welcome { gap: 16px; border-color: var(--line); }
+.kenji-booking .booking-kenji-photo { border-radius: 13px 13px 4px 13px; }
+.kenji-booking .event-details { border-radius: 16px 16px 5px 16px; }
+
+@media (min-width: 700px) {
+  body { padding: 24px 0; }
+  #app { min-height: calc(100dvh - 48px); border-radius: 28px; }
+  .bottom-nav { bottom: 24px; }
+}
+@media (max-width: 359px) {
+  .opening-header { padding-inline: 17px; }
+  .opening-logo { width: 86px; }
+  .opening-brand h1 { font-size: 26px; }
+  main { padding-inline: 18px; }
+  .bottom-nav { width: calc(100% - 16px); }
+  .bottom-nav button { font-size: 11px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .primary, .secondary, .quick, .row { transition: transform .18s ease, background-color .18s ease, box-shadow .18s ease; }
+  .primary:active, .secondary:active, .quick:active, .row:active { transform: translateY(1px); }
+}
