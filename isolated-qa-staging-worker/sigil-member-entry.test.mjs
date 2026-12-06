@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes, randomUUID, createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
-import { createGateway, origin } from "./gateway.mjs";
+import { createStagingEntry, origin } from "./staging-entry-test-harness.mjs";
 import { handleStart } from "../member-pages-worker/src/liff-identity-foundation.js";
 
 const entry = "/member/liff?intent=status&world=private";
@@ -52,7 +52,7 @@ function harness({ world = active, quote = offer, admitted = true, displayOnly =
       const filename = new URL(request.url).pathname.split("/").pop();
       return new Response(await readFile(new URL(filename, dir)), { headers: { "Content-Type": "text/html" } });
     } } };
-  const app = createGateway(async (value, channel) => value === proof && channel === env.QA_LINE_CHANNEL_ID ? subject : null);
+  const app = createStagingEntry(async (value, channel) => value === proof && channel === env.QA_LINE_CHANNEL_ID ? subject : null);
   const send = (path, init, override = {}, host = origin) => app.fetch(new Request(host + path, init), { ...env, ...override });
   const login = (value = proof) => send(exchange, { method: "POST", headers: { Origin: origin }, body: JSON.stringify({ id_token: value }) });
   const cookie = res => res.headers.getSetCookie()[0].split(";")[0];
@@ -69,7 +69,7 @@ test("private status, including LINE callback state, opens only on the enabled Q
     assert.equal((await send(path, {}, {}, "https://mmdbkk.com")).status, 421);
     assert.equal((await send(path, {}, { MY_MMD_QA_MEMBER_SESSION: undefined })).status, 503);
   }
-  for (const flags of [{ QA_MEMBER_PAGES: null }, { QA_LIFF_PAYMENT_UI: null }, { QA_LIFF_ID: "other" }]) {
+  for (const flags of [{ QA_ENABLED: "" }, { QA_MEMBER_PAGES: null }, { QA_LIFF_PAYMENT_UI: null }, { QA_LIFF_ID: "other" }]) {
     assert.equal((await send(entry, {}, flags)).status, 503);
   }
 });

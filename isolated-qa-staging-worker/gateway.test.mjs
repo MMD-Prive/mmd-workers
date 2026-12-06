@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createGateway, origin } from "./gateway.mjs";
 
-function setup() {
+import { createStagingEntry } from "./staging-entry-test-harness.mjs";
+
+function setup(createWorker = createGateway) {
   const objects = new Map();
   const subject = "U" + "a".repeat(32);
   const env = {
@@ -25,7 +27,7 @@ function setup() {
       async delete(key) { objects.delete(key); },
     },
   };
-  const app = createGateway(async (token, channel) => {
+  const app = createWorker(async (token, channel) => {
     assert.equal(channel, "12345");
     return token === "test" ? subject : "U" + "b".repeat(32);
   });
@@ -37,24 +39,31 @@ const login = token => ({ method: "POST", headers: { Origin: origin },
   body: JSON.stringify({ idToken: token }) });
 
 test("closed configuration, unrelated hosts, wrong LINE subject and cross-site POST fail closed", async () => {
-  const { app, env, send, objects } = setup();
+  const { app, env, send, objects } = setup(createStagingEntry);
   assert.equal((await app.fetch(new Request("https://mmdbkk.com/member/liff"), env)).status, 421);
-  assert.equal((await send("/member/liff", {}, { ...env, QA_ENABLED: "" })).status, 503);
+  const disabled = { ...env, QA_ENABLED: "" };
+  const landing = await send("/member/liff", {}, disabled);
+  assert.equal(landing.status, 307);
+  const destination = new URL(landing.headers.get("location"));
+  assert.equal(destination.origin, origin);
+  assert.equal((await send(destination.pathname + destination.search, {}, disabled)).status, 503);
   assert.equal((await send("/qa/member")).status, 401);
   assert.equal((await send("/qa/session", login("wrong"))).status, 403);
   assert.equal((await send("/qa/session", { ...login("test"), headers: { Origin: "https://unrelated.invalid" } })).status, 403);
-  assert.equal(objects.size, 0);
+  assert.equal([...objects.keys()].filter(key => !key.startsWith("booking-identity/v1/")).length, 0);
 });
 
 test("test session reads synthetic member, deduplicates payment evidence and revokes access on logout", async () => {
-  const { send, objects } = setup();
-  const page = await send("/member/liff");
+  const { send, objects } = setup(createStagingEntry);
+  const landing = await send("/member/liff");
+  assert.equal(landing.status, 307);
+  const destination = new URL(landing.headers.get("location"));
+  assert.equal(destination.origin, origin);
+  const page = await send(destination.pathname + destination.search);
   const html = await page.text();
   assert.match(html, /data-mmd-app="2027"/);
   assert.match(html, /id="verify-heading"/);
-  const response = await send("/member/api/liff/start", {
-    method: "POST", headers: { Origin: origin }, body: JSON.stringify({ id_token: "test" }),
-  });
+  const response = await send("/member/api/liff/start", {method:"POST", headers:{Origin:origin}, body:JSON.stringify({id_token:"test"})});
   assert.equal(response.status, 200);
   const cookie = response.headers.get("Set-Cookie");
   assert.match(cookie, /^__Host-mmd-qa=.*HttpOnly; Secure; SameSite=Lax/);

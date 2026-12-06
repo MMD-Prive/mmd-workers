@@ -101,8 +101,8 @@
   {
    "name": "entry3250.mjs",
    "source": "entry3250.mjs",
-   "sha256": "835328c784d78bad1c2824ac74b8dc1f59e251fbc5510cc831d9db46734808b1",
-   "bytes": 1879
+   "sha256": "1b5b17729ac42f355ea8bec2504937829f51748461b75d3d25d59e0fe28c91ed",
+   "bytes": 1744
   },
   {
    "name": "entrypoints.mjs",
@@ -372,8 +372,8 @@
   {
    "name": "isolated-qa-staging-worker/sigil-member-entry.mjs",
    "source": "sigil-member-entry.mjs",
-   "bytes": 9797,
-   "sha256": "705fe7c3e69f9b9354f620d8b5a5d647a9d36788105e5e9999e31a6bfb5690f4"
+   "bytes": 9826,
+   "sha256": "b0bd629036473c3766b40a1875a19655dfe883b00320f79a15bc51a7a843b7da"
   },
   {
    "name": "shared/member-worlds.mjs",

@@ -5,7 +5,7 @@ import worker, { QaMemberSession } from "./index.mjs";
 import { SESSION_SECONDS } from "./session.mjs";
 import auth from "../auth-worker/src/index.js";
 import records from "../auth-staging-airtable-fixtures-worker/src/index.mjs";
-import { createGateway } from "../isolated-qa-staging-worker/gateway.mjs";
+import { createStagingEntry } from "../isolated-qa-staging-worker/staging-entry-test-harness.mjs";
 
 const origin = "https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev";
 const start = "/member/api/liff/start";
@@ -71,7 +71,7 @@ function harness(t) {
 
 test("approved LINE QA member reads existing Premium expiry and canonical quote through the #3353 gateway", async t => {
   const h = harness(t);
-  const gateway = createGateway(async token => token === h.proof ? h.current.lineSubject : null);
+  const gateway = createStagingEntry(async token => token === h.proof ? h.current.lineSubject : null);
   const gatewayEnv = { QA_ENABLED: "true", QA_LIFF_ID: "2012247942-w3oDpgpB", QA_LINE_CHANNEL_ID: channel,
     MY_MMD_QA_MEMBER_SESSION: "true", QA_LINE_SUBJECT: h.current.lineSubject, QA_AUTH_RESOLVER_SECRET: randomUUID(),
     QA_STORAGE: {}, QA_AUTH: h.env.QA_AUTH, QA_LIFF_PAYMENT_UI: { fetch() { throw new Error("unexpected asset fetch"); } },

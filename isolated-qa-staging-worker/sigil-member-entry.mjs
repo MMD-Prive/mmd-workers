@@ -139,7 +139,7 @@ export async function handleSigilMemberEntry(request, env, {verify, readSmallBod
   const isEntry = entryRequested(url);
   const isRead = pathname === membership || pathname === renewal;
   if (!isEntry && pathname !== exchange && pathname !== script && !isRead && !assets.has(pathname)) return null;
-  if (env.MY_MMD_QA_MEMBER_SESSION !== "true" || env.QA_LIFF_ID !== LIFF_ID ||
+  if (env.QA_ENABLED !== "true" || env.MY_MMD_QA_MEMBER_SESSION !== "true" || env.QA_LIFF_ID !== LIFF_ID ||
       env.QA_LINE_CHANNEL_ID !== CHANNEL || !env.QA_MEMBER_PAGES?.fetch || !env.QA_LIFF_PAYMENT_UI?.fetch) return fail(503);
 
   if (isEntry === "resume") {

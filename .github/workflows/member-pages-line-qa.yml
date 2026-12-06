@@ -4,7 +4,7 @@ on:
   pull_request:
     paths:
       - "member-pages-line-qa/**"
-      - "isolated-qa-staging-worker/sigil-member-entry.mjs"
+      - "isolated-qa-staging-worker/**"
       - "auth-staging-airtable-fixtures-worker/src/**"
       - ".github/workflows/member-pages-line-qa.yml"
 
@@ -20,4 +20,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
+      - run: node isolated-qa-staging-worker/scripts/build-artifact.mjs --modules-only
       - run: node --test member-pages-line-qa/index.test.mjs isolated-qa-staging-worker/sigil-member-entry.test.mjs isolated-qa-staging-worker/gateway.test.mjs
