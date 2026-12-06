@@ -1,0 +1,13 @@
+import {recentQa} from './recent-qa.mjs';import {skin} from './hardlock-home.mjs';import base from './account.mjs';import {bookingFixture} from './fixture3250.mjs';export default {async fetch(r,e,c){const uRecent=new URL(r.url);if(r.method==="GET" && uRecent.origin==="https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev" && ["/qa/kenji-chat/public","/qa/kenji-chat/private"].includes(uRecent.pathname) && uRecent.searchParams.get("recent")==="1")return recentQa(r,e,c,base,uRecent.pathname.split("/").pop(),uRecent.searchParams.get("sample")==="undated");const result=await skin(r,e,c,base);if(result)return result;const u = new URL(r.url);
+ if (r.method === "GET" && u.origin === "https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev") {
+   if (!u.search && u.pathname === "/member/liff") {
+     return Response.redirect(u.origin + "/member/liff?next=%2Fmy-mmd%2F", 307);
+   }
+   if (u.pathname === "/my-mmd" ||
+       (u.pathname === "/qa/kenji-cta/active" && u.search !== "?fixture=1")) {
+     return Response.redirect(u.origin + "/my-mmd/", 303);
+   }
+ }
+ return new URL(r.url).pathname==='/qa/3250/fixture'?bookingFixture(r,e):base.fetch(r,e,c)}}
+export {BookingQa, CreateJobQa, ModelJobQa} from './entrypoints.mjs';
+export {PrivateBookingOwnerQa, PrivateBookingModelQa} from './private-handoff/private-binding.mjs';

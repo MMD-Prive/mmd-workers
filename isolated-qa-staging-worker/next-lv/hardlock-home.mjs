@@ -164,7 +164,7 @@ export async function skin(request,env,ctx,base){
   const discovery = verifiedEntry && (url.searchParams.get('view')==='discovery' ||
     url.searchParams.get('action')==='kenji' || url.searchParams.has('model') || url.searchParams.get('sample')==='undated');
   if (verifiedEntry && !discovery) {
-   const asset = await nextAsset('/my-mmd-next-lv/index.live.html','GET',env.NEXT_LV_SKIN_QA);
+   const asset = await nextAsset('/my-mmd-next-lv/index.live.html','GET');
    if (asset.status !== 200 || !asset.headers.get('content-type')?.includes('text/html')) return page('Next LV staging assets unavailable',503);
    return page(await asset.text());
   }

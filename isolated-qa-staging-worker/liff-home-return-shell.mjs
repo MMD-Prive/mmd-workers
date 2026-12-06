@@ -1,0 +1,280 @@
+import {fonts} from './locale-fonts.mjs';
+import {localeCss, localeScript} from './member-locale.mjs';
+import {
+  LIFF_HOME_PRESENTATION,
+  MY_MMD_ENTRY_PATH,
+  needsFreshHomeIdentity,
+} from "./my-mmd-home-return.mjs";
+import { publicLiffId } from "./liff-public-config.mjs";
+import { verifyHero, verifyLogo } from "./liff-verify-art.mjs";
+
+const LIFF_SDK_URL = "https://static.line-scdn.net/liff/edge/2/sdk.js";
+const verifyFonts = fonts.match(/@font-face\{font-family:(?:"Noto Sans Thai"|"Inter"|Canela);[^}]+\}/g).join("\n");
+const START_DEADLINE_MS = 30_000;
+const PROFILE_DEADLINE_MS = 10_000;
+
+
+const client = String.raw`
+  const status = document.getElementById("app-status");
+  const heading = document.getElementById("verify-heading");
+  const lineState = document.getElementById("line-state");
+  const memberState = document.getElementById("member-state");
+  const retry = document.getElementById("mmd-home-line-retry");
+  const miniApp = document.getElementById("mmd-home-mini-app");
+  let checking = false;
+  let navigating = false;
+  let expiredToken = false;
+  const recoveryKey = "mmd-qa-line-recover:" + config.entryPath;
+  const destination = new URL("/member/liff?intent=status", window.location.origin);
+  destination.searchParams.set("return_to", config.entryPath);
+
+  function tokenIsExpired(token) {
+    try {
+      const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+      const expiresAt = JSON.parse(atob(payload)).exp;
+      return Number.isFinite(expiresAt) && expiresAt * 1000 <= Date.now();
+    } catch {
+      return false;
+    }
+  }
+
+  function pendingFreshLogin() {
+    try { return window.sessionStorage.getItem(recoveryKey) === "1"; }
+    catch { return false; }
+  }
+  let traceId;
+  let traceStage = "verify_begin";
+  function trace(stage, status) {
+    traceStage = stage;
+    console.info("MY MMD LINE QA", { traceId, stage, status });
+  }
+  const callbackUrl = new URL(window.location.href);
+  const callbackState = callbackUrl.searchParams.has("state");
+  const returnedFromLogin = callbackState && callbackUrl.searchParams.has("code");
+  let cancelledLogin = callbackState && callbackUrl.searchParams.has("error");
+
+  async function readMember(path, deadline, init = {}) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), deadline);
+    try {
+      const response = await fetch(path, {
+        ...init,
+        signal: controller.signal,
+        cache: "no-store",
+        credentials: "same-origin",
+        redirect: "error",
+        headers: {
+          accept: "application/json",
+          ...(path === "/member/api/liff/start" ? { "X-QA-Login-Request": traceId } : {}),
+          ...(init.body ? { "content-type": "application/json" } : {}),
+        },
+      });
+      if (path === "/member/api/liff/start") trace("start_response", response.status);
+      const payload = await response.json();
+      if (path === "/member/api/liff/start" && response.status === 403 && payload?.reason === "token_expired") {
+        expiredToken = true;
+      }
+      return response.ok && payload?.ok === true;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function openVerifiedHome() {
+    if (navigating) return;
+    navigating = true;
+    lineState.textContent = "ยืนยันแล้ว";
+    memberState.textContent = "กำลังตรวจสอบ";
+    window.location.replace(config.entryPath);
+  }
+
+  function offerRetry(message, { login = false } = {}) {
+    heading.textContent = login ? "ยืนยันบัญชี MY MMD" : "ยังยืนยันบัญชีไม่ได้";
+    status.textContent = message;
+    lineState.textContent = "รอยืนยัน";
+    memberState.textContent = "รอตรวจสอบ";
+    retry.textContent = login ? "ยืนยันผ่าน LINE" : "ลองยืนยันอีกครั้ง";
+    retry.hidden = false;
+    miniApp.hidden = false;
+  }
+
+  async function verify({ retryRequested = false } = {}) {
+    if (checking || navigating) return;
+    checking = true;
+    traceId = crypto.randomUUID();
+    trace("verify_begin");
+    retry.hidden = true;
+    miniApp.hidden = true;
+    heading.textContent = "ยืนยันบัญชี MY MMD";
+    status.textContent = "กำลังยืนยันผ่าน LINE…";
+    lineState.textContent = "กำลังยืนยัน";
+    memberState.textContent = "รอตรวจสอบ";
+    try {
+      // An OAuth response belongs to the LINE attempt in this tab.
+      // Let the SDK finish it before considering any prior browser session.
+      if (!retryRequested && !pendingFreshLogin() && !config.freshIdentity && !returnedFromLogin && !cancelledLogin &&
+          await readMember("/member/api/liff/profile", config.profileDeadline).catch(() => false)) {
+        openVerifiedHome();
+        return;
+      }
+      if (cancelledLogin && !retryRequested) {
+        offerRetry("การยืนยันผ่าน LINE ถูกยกเลิก กรุณาลองอีกครั้ง");
+        return;
+      }
+      if (cancelledLogin) {
+        for (const key of ["error", "error_description", "state"]) callbackUrl.searchParams.delete(key);
+        window.history.replaceState(null, "", callbackUrl);
+        cancelledLogin = false;
+      }
+      if (!config.liffId || !window.liff) {
+        offerRetry("ช่องทางนี้ยังไม่พร้อมใช้งานครับ กรุณากลับมาเปิดผ่าน LINE ของ MMD อีกครั้ง");
+        return;
+      }
+      trace("sdk_init_begin");
+      await window.liff.init({ liffId: config.liffId });
+      trace("sdk_init_complete");
+      const inLiff = window.liff.isInClient();
+      if (retryRequested && expiredToken) {
+        trace("fresh_login_requested");
+        if (inLiff) {
+          window.liff.openWindow({ url: destination.href, external: true });
+          offerRetry("เปิดเบราว์เซอร์ภายนอกเพื่อยืนยัน LINE ใหม่และกลับมายังรายการเดิม");
+          return;
+        }
+        window.sessionStorage.setItem(recoveryKey, "1");
+        window.liff.logout();
+        // Initialize a fresh SDK instance on a URL without the previous OAuth response.
+        window.location.replace(destination.href);
+        return;
+      }
+      if (pendingFreshLogin()) {
+        window.sessionStorage.removeItem(recoveryKey);
+        if (!inLiff) {
+          if (window.liff.isLoggedIn()) window.liff.logout();
+          trace("fresh_login_redirect");
+          window.liff.login({ redirectUri: destination.href });
+          return;
+        }
+      }
+      if (!window.liff.isLoggedIn()) {
+        if (retryRequested && !inLiff) {
+          window.liff.login({ redirectUri: destination.href });
+        } else {
+          offerRetry("ยืนยันผ่าน LINE เพื่อเปิด MY MMD", { login: true });
+        }
+        return;
+      }
+      trace("sdk_read_token");
+      const idToken = window.liff.getIDToken();
+      if (!idToken) {
+        trace("sdk_token_missing");
+        offerRetry("ไม่สามารถยืนยัน LINE ได้ในตอนนี้ครับ กรุณาเปิดใหม่ผ่าน LINE ของ MMD");
+        return;
+      }
+      // This is an early rejection only. The Worker still verifies accepted tokens.
+      if (tokenIsExpired(idToken)) {
+        expiredToken = true;
+        trace("sdk_token_expired");
+        offerRetry("เซสชัน LINE หมดอายุ กรุณายืนยัน LINE ใหม่เพื่อกลับมายังรายการเดิม");
+        return;
+      }
+      memberState.textContent = "กำลังตรวจสอบ";
+      trace("start_send");
+      const confirmed = await readMember("/member/api/liff/start", config.startDeadline, {
+        method: "POST",
+        body: JSON.stringify({ id_token: idToken, liff_intent: "status" }),
+      });
+      if (expiredToken) {
+        offerRetry("เซสชัน LINE หมดอายุ กรุณายืนยัน LINE ใหม่เพื่อกลับมายังรายการเดิม");
+        return;
+      }
+      if (!confirmed) throw new Error("LINE verification failed");
+      openVerifiedHome();
+    } catch {
+      console.info("MY MMD LINE QA failure", { traceId, stage: traceStage });
+      offerRetry("รับข้อมูลไม่สำเร็จครับ เปิดหน้าใหม่เพื่อตรวจสอบอีกครั้ง โดยไม่ส่งรายการเดิมซ้ำอัตโนมัติ");
+    } finally {
+      checking = false;
+    }
+  }
+
+  retry.addEventListener("click", () => void verify({ retryRequested: true }));
+  window.addEventListener("DOMContentLoaded", () => void verify(), { once: true });
+`;
+
+export function renderLiffHomeReturnShell(request, env = {}, commerceReturn = null) {
+  const nonce = crypto.randomUUID().replace(/-/g, "");
+  const liffId = publicLiffId(env);
+  const config = JSON.stringify({
+    liffId,
+    entryPath: commerceReturn || MY_MMD_ENTRY_PATH,
+    freshIdentity: Boolean(commerceReturn) || needsFreshHomeIdentity(request),
+    startDeadline: START_DEADLINE_MS,
+    profileDeadline: PROFILE_DEADLINE_MS,
+  });
+  const html = `<!doctype html>
+<html lang="th" data-mmd-app="2027" data-mmd-world="public">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>MY MMD</title>
+  <style>
+    ${verifyFonts}
+    :root{--mmd-font-th:"Noto Sans Thai","Inter",system-ui,sans-serif;--mmd-font-th-heading:var(--mmd-font-th);--mmd-font-en:"Inter",system-ui,sans-serif;--mmd-public-display:Canela,"Times New Roman",serif;color-scheme:light;font:15px/1.5 var(--mmd-font-th);background:#f6f0e8;color:#271d1d}
+    html:lang(en) body{font-family:var(--mmd-font-en)}
+    html:lang(en) h1{font-weight:400;font-synthesis:none}
+    *{box-sizing:border-box}body{margin:0}.brand{display:flex;justify-content:center;align-items:center;height:72px;overflow:hidden}
+    .brand img{width:96px;height:96px;object-fit:contain;flex:none}
+    main{width:min(100%,480px);margin:0 auto;padding:0 16px 32px}
+    .identity-hero{position:relative;isolation:isolate;overflow:hidden;min-height:216px;border-radius:19px;background:#542432;color:#fff5ea}
+    .identity-hero img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center 36%;z-index:-2}
+    .identity-hero::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,#311321dd,#401a2677 55%,transparent)}
+    .identity-hero p{max-width:12ch;margin:0;padding:124px 18px 16px;font:400 30px/1.06 var(--mmd-public-display);font-synthesis:none}
+    .verification{margin-top:16px;padding:18px;border:1px solid #e5d8cb;border-radius:18px;background:#fffaf4}
+    h1{margin:0;color:#44212a;font-size:23px;line-height:1.25}
+    #app-status{margin:9px 0 14px;color:#66524d}
+    dl{margin:0;padding:0}.status-row{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:11px 0;border-top:1px solid #ebdfd3}
+    dt{font-weight:650}dd{margin:0;color:#6b4d46}
+    button,a{font:inherit;color:inherit}button{display:block;width:100%;min-height:44px;margin-top:12px;padding:11px 14px;color:#fffaf4;background:#6b283b;border:0;border-radius:12px;cursor:pointer}
+    a{display:block;margin-top:8px;padding:8px 0;text-align:center;color:#6b283b;text-underline-offset:.2em}
+    [hidden]{display:none!important}
+  </style>
+  <script defer src="${LIFF_SDK_URL}"></script>
+</head>
+<body>
+  <header class="brand"><img src="${verifyLogo}" alt="MMD Privé"></header>
+  <main>
+    <div class="identity-hero">
+      <img src="${verifyHero}" alt="">
+      <p lang="en">Verify your account</p>
+    </div>
+    <section class="verification" aria-labelledby="verify-heading">
+      <h1 id="verify-heading">ยืนยันบัญชี MY MMD</h1>
+      <p id="app-status" role="status">กำลังยืนยันผ่าน LINE…</p>
+      <dl>
+        <div class="status-row"><dt>LINE</dt><dd id="line-state">กำลังยืนยัน</dd></div>
+        <div class="status-row"><dt>MY MMD</dt><dd id="member-state">รอตรวจสอบ</dd></div>
+      </dl>
+      <button id="mmd-home-line-retry" type="button" hidden>ลองยืนยันอีกครั้ง</button>
+      <a id="mmd-home-mini-app" href="https://liff.line.me/${liffId}/?intent=status${commerceReturn ? "&amp;return_to=" + encodeURIComponent(commerceReturn) : ""}" rel="noreferrer" hidden>เปิด MY MMD ใน LINE</a>
+    </section>
+  </main>
+  <style>${localeCss}</style>
+  <script nonce="${nonce}">${localeScript('verify','public')}</script>
+  <script nonce="${nonce}">const config = ${config};${client}</script>
+</body>
+</html>`;
+  return new Response(request.method === "HEAD" ? null : html, {
+    headers: {
+      "cache-control": "private, no-store",
+      "content-type": "text/html; charset=utf-8",
+      "content-security-policy": `default-src 'none'; script-src https://static.line-scdn.net 'nonce-${nonce}'; connect-src 'self' https://api.line.me https://liff.line.me https://access.line.me https://liffsdk.line-scdn.net; style-src 'unsafe-inline'; font-src data:; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
+      "permissions-policy": "camera=(), microphone=(), geolocation=()",
+      "referrer-policy": "no-referrer",
+      "x-content-type-options": "nosniff",
+      "x-robots-tag": "noindex, nofollow, noarchive",
+      "x-mmd-liff-ui-mode": LIFF_HOME_PRESENTATION,
+      "x-mmd-liff-return-target": commerceReturn || MY_MMD_ENTRY_PATH,
+    },
+  });
+}
