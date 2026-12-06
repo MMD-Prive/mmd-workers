@@ -32,4 +32,6 @@ test('deploy guard: wrangler.toml must declare every service, R2 and KV binding 
   assert.match(toml, /^main = "dist\/entry3250\.mjs"$/m);
   assert.match(toml, /^no_bundle = true$/m);
   assert.match(toml, /^workers_dev = true$/m, 'staging is served on workers.dev');
+  assert.deepEqual(checkBindings(toml), {missing: [], keepVars: true, ok: true}, 'wrangler.toml carries every required binding');
+  assert.deepEqual(Object.keys(manifest.bindings.optional).filter(key => !key.startsWith('$')), ['PRIVATE_BOOKING_QA', 'LIFF_IDENTITY_KV']);
 });

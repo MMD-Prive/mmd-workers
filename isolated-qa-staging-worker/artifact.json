@@ -379,15 +379,12 @@
    "QA_MEMBER_PAGES",
    "KENJI_QA_BFF",
    "BOOKING_SKIN",
-   "BLACKCARD_QA",
-   "PRIVATE_BOOKING_QA"
+   "BLACKCARD_QA"
   ],
   "r2": [
    "QA_STORAGE"
   ],
-  "kv": [
-   "LIFF_IDENTITY_KV"
-  ],
+  "kv": [],
   "vars": [
    "QA_ENABLED",
    "PRIVATE_HANDOFF_QA",
@@ -408,6 +405,11 @@
    "QA_AUTH_RESOLVER_SECRET",
    "LIFF_SESSION_SECRET",
    "AUTH_SERVICE_SIGIL_BOOKING_TO_MEMBER_PAGES"
-  ]
+  ],
+  "optional": {
+   "$comment": "Read only after checking they exist; absent on c2e48dcd, so those features stay off. Not required for deploy.",
+   "PRIVATE_BOOKING_QA": "service (RPC) — private-handoff/served-adapter.mjs returns null / disabled when missing",
+   "LIFF_IDENTITY_KV": "kv — qa-home-wallet-readers.mjs returns null when missing"
+  }
  }
 }

@@ -55,4 +55,4 @@ service = "mmd-blackcard-read-qa-staging"
 entrypoint = "BlackCardQA"
 
 # Artifact c2e48dcd has no PRIVATE_BOOKING_QA, LIFF_IDENTITY_KV or QA_LIFF_PAYMENT_UI binding.
-# The deploy guard still reports the missing code dependencies.
+# The code checks for the first two before using them (artifact.json → bindings.optional), so those features stay off.
