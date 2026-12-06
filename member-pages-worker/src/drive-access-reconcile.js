@@ -22,7 +22,8 @@ export async function handleDriveReconcile(request, env = {}) {
     for (const layer of ["standard", "premium"]) {
       const folderId = layer === "standard" ? source.standard_folder_id : source.premium_folder_id;
       if (!folderId) continue;
-      const permissions = await listPermissions(token, folderId).catch(() => []);
+      const permissions = await listPermissions(token, folderId).catch(() => null);
+      if (!permissions) return json({ ok: false, error: "drive_permissions_read_failed" }, 503);
       const active = permissions.some((p) => p.deleted !== true && normalizeEmail(p.emailAddress) === email && String(p.type || "").toLowerCase() === "user" && ACTIVE_ROLES.has(String(p.role || "")));
       if (active) driveLayers.push(layer);
     }
@@ -37,10 +38,16 @@ export async function handleDriveReconcile(request, env = {}) {
       continue;
     }
     const desired = actionForLayer(actions, layer);
-    results.push({ layer, ...(await reconcileFolder(token, folderId, email, desired)) });
+    try {
+      results.push({ layer, ...(await reconcileFolder(token, folderId, email, desired)) });
+    } catch {
+      results.push({ layer, ok: false, action: desired, reason: "drive_request_failed" });
+    }
   }
   const ok = results.every((item) => item.ok || item.action === "none");
-  return json({ ok, authority: "my_mmd_entitlement_resolver_v1", results }, ok ? 200 : 409);
+  const failure = results.find((item) => !item.ok && item.action !== "none");
+  const error = failure ? `drive_${failure.layer}_${failure.action}_${failure.reason || "permission_missing"}` : undefined;
+  return json({ ok, error, authority: "my_mmd_entitlement_resolver_v1", results }, ok ? 200 : 409);
 }
 
 function actionForLayer(actions, layer) {
@@ -62,26 +69,43 @@ async function reconcileFolder(token, folderId, email, action) {
       method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
       body: JSON.stringify({ type: "user", role: "reader", emailAddress: email }),
     });
-    return { ok: response.ok, action, folder_id: folderId, http_status: response.status };
+    return permissionResult(response, action, folderId);
   }
   if (action === "revoke") {
     if (!permission?.id) return { ok: true, action, already_absent: true, folder_id: folderId };
     const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(folderId)}/permissions/${encodeURIComponent(permission.id)}?supportsAllDrives=true`, {
       method: "DELETE", headers: { authorization: `Bearer ${token}` },
     });
-    return { ok: response.ok || response.status === 404, action, folder_id: folderId, http_status: response.status };
+    if (response.status === 404) return { ok: true, action, already_absent: true, folder_id: folderId };
+    return permissionResult(response, action, folderId);
   }
   return { ok: false, action, reason: "unsupported_action", folder_id: folderId };
 }
 
+async function permissionResult(response, action, folderId) {
+  const result = { ok: response.ok, action, folder_id: folderId, http_status: response.status };
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    const reason = body?.error?.errors?.[0]?.reason;
+    result.reason = /^[a-zA-Z]{1,64}$/.test(reason || "") ? reason : `http_${response.status}`;
+  }
+  return result;
+}
+
 async function listPermissions(token, folderId) {
   const url = new URL(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(folderId)}/permissions`);
-  url.searchParams.set("fields", "permissions(id,type,emailAddress,role,deleted)");
+  url.searchParams.set("fields", "nextPageToken,permissions(id,type,emailAddress,role,deleted)");
+  url.searchParams.set("pageSize", "100");
   url.searchParams.set("supportsAllDrives", "true");
-  const response = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok || !Array.isArray(payload.permissions)) throw new Error("drive_permissions_failed");
-  return payload.permissions;
+  const permissions = [];
+  do {
+    const response = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
+    const payload = await response.json().catch(() => null);
+    if (!response.ok || !Array.isArray(payload?.permissions)) throw new Error("drive_permissions_failed");
+    permissions.push(...payload.permissions);
+    if (!payload.nextPageToken) return permissions;
+    url.searchParams.set("pageToken", payload.nextPageToken);
+  } while (true);
 }
 function primarySource(env) {
   const source = { client_id: String(env.GOOGLE_DRIVE_CLIENT_ID || "").trim(), client_secret: String(env.GOOGLE_DRIVE_CLIENT_SECRET || "").trim(), refresh_token: String(env.GOOGLE_DRIVE_REFRESH_TOKEN || "").trim(), standard_folder_id: String(env.DRIVE_STANDARD_PACKAGE_FOLDER_ID || "").trim(), premium_folder_id: String(env.DRIVE_PREMIUM_PACKAGE_FOLDER_ID || "").trim() };
