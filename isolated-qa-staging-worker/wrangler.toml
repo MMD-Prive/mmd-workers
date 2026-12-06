@@ -56,3 +56,12 @@ entrypoint = "BlackCardQA"
 
 # Artifact c2e48dcd has no PRIVATE_BOOKING_QA, LIFF_IDENTITY_KV or QA_LIFF_PAYMENT_UI binding.
 # The code checks for the first two before using them (artifact.json → bindings.optional), so those features stay off.
+
+# Private Payment UI assets. Always run the staging Worker first so the handler
+# can enforce the QA gate and the session check on index.html.
+[assets]
+directory = "./payment-ui"
+binding = "QA_LIFF_PAYMENT_UI"
+run_worker_first = true
+html_handling = "none"
+not_found_handling = "none"

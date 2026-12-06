@@ -1,4 +1,12 @@
-import {recentQa} from './recent-qa.mjs';import {skin} from './hardlock-home.mjs';import base from './account.mjs';import {bookingFixture} from './fixture3250.mjs';export default {async fetch(r,e,c){const uRecent=new URL(r.url);if(r.method==="GET" && uRecent.origin==="https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev" && ["/qa/kenji-chat/public","/qa/kenji-chat/private"].includes(uRecent.pathname) && uRecent.searchParams.get("recent")==="1")return recentQa(r,e,c,base,uRecent.pathname.split("/").pop(),uRecent.searchParams.get("sample")==="undated");const result=await skin(r,e,c,base);if(result)return result;const u = new URL(r.url);
+import {handleSigilMemberEntry, QA_MEMBER_ORIGIN} from './isolated-qa-staging-worker/sigil-member-entry.mjs';
+import {readSmallBody} from './gateway.mjs';
+import {verifyLineToken} from './identity-verification.mjs';
+
+import {recentQa} from './recent-qa.mjs';import {skin} from './hardlock-home.mjs';import base from './account.mjs';import {bookingFixture} from './fixture3250.mjs';export default {async fetch(r,e,c){const uRecent=new URL(r.url);if (uRecent.origin === QA_MEMBER_ORIGIN) {
+  const memberResponse = await handleSigilMemberEntry(r, e, {verify: verifyLineToken, readSmallBody});
+  if (memberResponse) return memberResponse;
+}
+if(r.method==="GET" && uRecent.origin==="https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev" && ["/qa/kenji-chat/public","/qa/kenji-chat/private"].includes(uRecent.pathname) && uRecent.searchParams.get("recent")==="1")return recentQa(r,e,c,base,uRecent.pathname.split("/").pop(),uRecent.searchParams.get("sample")==="undated");const result=await skin(r,e,c,base);if(result)return result;const u = new URL(r.url);
  if (r.method === "GET" && u.origin === "https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev") {
    if (!u.search && u.pathname === "/member/liff") {
      return Response.redirect(u.origin + "/member/liff?next=%2Fmy-mmd%2F", 307);
