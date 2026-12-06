@@ -82,6 +82,9 @@ const copy = new Map([
   ['ยังอ่านรายชื่อนายแบบใหม่ไม่ได้', 'New profiles are temporarily unavailable.', '暂时无法读取新模特资料。'],
   ['ยังไม่มีวันที่ยืนยันการเปิดโปรไฟล์', 'Profile release date unconfirmed', '资料发布日期尚未确认'],
   ['อ่านคะแนนไม่ได้', 'Points unavailable', '暂时无法读取积分'],
+  ['ยังไม่มีรายการคะแนนของบัญชีทดสอบนี้', 'No points on this test account yet', '此测试账户暂无积分记录'],
+  ['ย้อนกลับ', 'Back', '返回'],
+  ['จอง', 'Book', '预约'],
   ['เพิ่ม', 'Added', '加入于'],
   ['เปิดโปรไฟล์', 'Profile published', '资料发布于']
 ].map(([th, en, zh]) => [th, [th, en, zh]]));
@@ -101,9 +104,31 @@ html[data-mmd-app="2027"]:lang(en) :is(h1,h2,h3){font-family:"Playfair Display",
 html[data-mmd-app="2027"][data-mmd-world="sigil"]:lang(en) body{font-family:Inter,system-ui,sans-serif}
 html[data-mmd-app="2027"][data-mmd-world="sigil"]:lang(en) :is(button,summary,nav,[data-mmd-role="eyebrow"]){font-family:Outfit,system-ui,sans-serif}
 html[data-mmd-app="2027"]:lang(zh) :is(body,h1,h2,h3,button,input,select,textarea,summary,nav){font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;line-height:1.5}
-#surface{overflow-wrap:anywhere}
-.mmd-mast .home-brand img{display:block;width:108px;height:38px;object-fit:contain;object-position:left center}
-.discovery-languages{display:flex;justify-content:flex-end;gap:4px;padding:6px 16px;background:var(--base);color:var(--ink)}
+#surface{overflow-wrap:anywhere;padding-bottom:calc(92px + env(safe-area-inset-bottom,0px))}
+/* Header and bottom bar follow the Next LV (Kenji) page: same lockup crop, mast and four tabs. */
+.mmd-mast{height:54px;box-sizing:border-box;padding:8px 24px;display:flex;align-items:center;justify-content:space-between;gap:12px;background:#0d1111;border-bottom:1px solid #4d4736;color:#f6f0df}
+.mmd-mast .next-brand{position:relative;display:block;flex-shrink:0;overflow:hidden;width:66px;height:26px;margin:0}
+.mmd-mast .next-brand img{position:absolute;display:block;object-fit:contain;max-width:none!important;height:auto!important;width:70px;left:-2px;top:-10px}
+.mmd-mast .next-brand.is-sigil{width:56px;height:34px}
+.mmd-mast .next-brand.is-sigil img{width:112px;left:-30px;top:-11px}
+.mmd-mast-right{display:flex;align-items:center;gap:13px}
+.mmd-mast-right>span{font:9px/1.2 Outfit,system-ui,sans-serif;letter-spacing:.14em;color:#d1c9b4}
+.mmd-mast .burger{display:grid;place-items:center;min-width:44px;min-height:44px;margin-right:-4px;color:inherit}
+.discovery-icon{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.45;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0}
+.discovery-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 16px;background:var(--base);color:var(--ink)}
+.discovery-back{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding-right:10px;color:inherit;text-decoration:none;font:500 13px/1 Outfit,"Noto Sans Thai",system-ui,sans-serif}
+.discovery-back .discovery-icon{width:18px;height:18px}
+body:has(#surface .subview:not([hidden])) .discovery-back{visibility:hidden}
+.discovery-nav{--nav-bg:#f9f6ef;--nav-line:#d2c8b8;--nav-muted:#746a5f;--nav-accent:#762638;position:fixed;left:50%;bottom:0;transform:translateX(-50%);z-index:8;box-sizing:border-box;width:min(calc(100% - 24px),446px);min-height:78px;display:flex;align-items:center;gap:4px;padding:7px 12px max(8px,env(safe-area-inset-bottom,0px));background:var(--nav-bg);border:1px solid var(--nav-line);border-bottom:0}
+[data-mmd-world="sigil"] .discovery-nav{--nav-bg:#131718;--nav-line:#343631;--nav-muted:#b3af9d;--nav-accent:#cfbb8e}
+.discovery-nav a{position:relative;flex:1;min-width:0;min-height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;color:var(--nav-muted);text-decoration:none;font:500 10px/1.2 Outfit,"Noto Sans Thai",system-ui,sans-serif}
+.discovery-nav a[aria-current]{color:var(--nav-accent)}
+.discovery-nav a[aria-current]::before{content:"";position:absolute;top:-8px;width:22px;height:2px;background:currentColor}
+.mmd-mast a:focus-visible,.discovery-back:focus-visible,.discovery-nav a:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.discovery-languages{display:flex;justify-content:flex-end;gap:4px;color:var(--ink)}
+/* The member strip keeps one line at 360–390px; a long balance grows the strip instead of overlapping the hero. */
+.membership{height:auto;min-height:40px;gap:12px}.membership strong{white-space:nowrap}.membership a{min-width:0;text-align:right}
+html[data-mmd-app="2027"]:lang(zh) :is(.discovery-nav a,.discovery-back){font-family:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif}
 .discovery-languages a{display:grid;place-items:center;min-width:44px;min-height:44px;border-radius:99px;color:inherit;text-decoration:none;font:500 13px/1 Outfit,system-ui,sans-serif}
 .discovery-languages a[aria-current]{background:#e8d3ac;color:#18120c}
 .discovery-hero{position:relative;isolation:isolate;min-height:clamp(300px,86vw,390px);display:grid;align-items:end;background:#17120e;color:#fff8eb;overflow:hidden}
@@ -123,7 +148,17 @@ function label(value, index) {
     .replace('เปอร์จะตรวจคนใหม่และความพร้อม แล้วส่งตัวเลือกให้คุณพิจารณาครับ', 'ผมจะตรวจสอบความพร้อม แล้วส่งตัวเลือกให้คุณพิจารณาครับ')
     .replace('ทำไมอยากให้ MMD ตามหา', 'ทำไมถึงสนใจคนนี้');
   if (index === 0) return normalized;
+  // The member strip renders "<points summary> ›" as one text node.
+  const arrow = normalized.match(/^(.*\S)\s+›$/s);
+  if (arrow) return label(arrow[1], index) + ' ›';
   if (copy.has(normalized)) return copy.get(normalized)[index];
+  // Recorded QA points summary from the wallet reader (points.mjs → dashboard summary).
+  const points = normalized.match(/^ใช้ได้ (\S+) · รอยืนยัน (\S+) · หมดอายุ (\S+) คะแนน$/);
+  if (points) {
+    const [, available, pending, expired] = points;
+    return index === 1 ? `${available} pts · ${pending} pending · ${expired} expired`
+      : `可用 ${available} · 待确认 ${pending} · 已过期 ${expired} 积分`;
+  }
   for (const [thai, roman] of names) {
     if (normalized === thai || normalized === roman + ' · ' + thai) return roman;
     if (normalized === 'เปิดโปรไฟล์' + thai) return index === 1 ? 'Open ' + roman + '’s profile' : '查看 ' + roman + ' 的资料';
@@ -139,6 +174,40 @@ function label(value, index) {
   return copy.get(prefix)[index] + ' ' + formatter.format(new Date(Date.UTC(year, month, Number(day))));
 }
 
+// Next LV icon paths (app.js `paths`), drawn with the same stroke as the Kenji page.
+const iconPaths = {
+  home: 'M3 10 12 3l9 7v11h-6v-7H9v7H3z',
+  calendar: 'M4 5h16v16H4zM8 3v4M16 3v4M4 10h16',
+  card: 'M3 4h18v16H3zM3 9h18M6 15h4',
+  menu: 'M4 6h16M4 12h16M4 18h16',
+  back: 'M20 12H4m6-6-6 6 6 6'
+};
+const icon = name => `<svg class="discovery-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="${iconPaths[name]}"></path></svg>`;
+// Bottom-bar labels as the Next LV runtime shows them (next-runtime.js three-language copy).
+const tabLabels = {
+  home: ['หน้าหลัก', 'Home', '首页'],
+  booking: ['จอง', 'Book', '预约'],
+  membership: ['สมาชิก', 'Member', '会员'],
+  menu: ['เมนู', 'Menu', '菜单']
+};
+const worldTag = {sigil: ['PRIVATE', 'PRIVATE', '私人'], public: ['CURATED', 'CURATED', '精选']};
+
+// Back returns to the page that opened Discovery (Kenji, Home) when it is ours; otherwise Next LV Home.
+// Language switches replace the history entry so Back never lands on the same page in another language.
+const discoveryScript = `<script>(function(){
+  var back=document.querySelector('[data-discovery-back]');
+  if(back)back.addEventListener('click',function(event){
+    var same=false;try{same=!!document.referrer&&new URL(document.referrer).origin===location.origin}catch(e){}
+    if(same&&history.length>1){event.preventDefault();history.back()}
+  });
+  document.querySelectorAll('.discovery-languages a').forEach(function(link){
+    link.addEventListener('click',function(event){
+      if(event.defaultPrevented||event.button||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+      event.preventDefault();location.replace(link.href);
+    });
+  });
+})();</script>`;
+
 export function discoveryNextVer(html, url, privateMember) {
   if (!html.includes('<section data-page="home">')) return html;
   const selected = url.searchParams.get('lang');
@@ -146,6 +215,21 @@ export function discoveryNextVer(html, url, privateMember) {
   const [locale, language] = locales[index];
   const brand = privateMember ? 'SĪGIL PRIVATE' : 'MMD CURATED';
   const logo = privateMember ? 'brand/sigil-2027.webp' : 'brand/mmd-2027.webp';
+  const world = privateMember ? 'sigil' : 'public';
+  const nextLv = view => `${home}?view=${view}&amp;lang=${locale}`;
+  const homeView = privateMember ? 'sigil-home' : 'home';
+  const masthead = `<header class="mmd-mast">
+  <a class="next-brand ${privateMember ? 'is-sigil' : 'is-mmd'}" href="${nextLv(homeView)}" aria-label="${tabLabels.home[index]}"><img src="${assets + logo}" alt="${privateMember ? 'SĪGIL System 2027' : 'MMD Privé 2027'}"></a>
+  <div class="mmd-mast-right"><span>${worldTag[world][index]}</span><a class="burger" href="${nextLv('menu')}" aria-label="${tabLabels.menu[index]}">${icon('menu')}</a></div>
+</header>`;
+  const tabs = [
+    ['home', nextLv(homeView), 'home', false],
+    ['booking', `${home}?view=discovery&amp;lang=${locale}`, 'calendar', true],
+    ['membership', nextLv('membership'), 'card', false],
+    ['menu', nextLv('menu'), 'menu', false]
+  ].map(([tab, href, glyph, current]) =>
+    `<a href="${href}"${current ? ' aria-current="page"' : ''}>${icon(glyph)}${tabLabels[tab][index]}</a>`).join('');
+  const bottomBar = `<nav class="discovery-nav" aria-label="${label('เมนูหลัก', index)}">${tabs}</nav>`;
   const hero = privateMember ? 'lv15/sigil/kenji-sigil-home-desktop-v1.webp'
     : 'approved-ae-20261119/A02-Mobile-Four-Friends-4x5.webp';
   const localize = value => value.replace(/^(\s*)(.*?)(\s*)$/s, (_, start, content, end) => start + label(content, index) + end);
@@ -170,9 +254,12 @@ export function discoveryNextVer(html, url, privateMember) {
       .replace(/((?:aria-label|alt|placeholder)=")([^"]*)"/g, (_,attribute,value) => attribute + localize(value) + '"'))
     .join('')
     .replace('<html lang="th">', `<html lang="${language}" data-mmd-app="2027" data-mmd-world="${privateMember?'sigil':'public'}">`)
-    .replace(/(<a class="home-brand"[^>]*><img src=")[^"]+/, '$1' + assets + logo)
+    .replace(/<header class="mmd-mast">[\s\S]*?<\/header>/, () => masthead +
+      `<div class="discovery-bar"><a class="discovery-back" href="${nextLv(homeView)}" data-discovery-back>${icon('back')}<span>${label('ย้อนกลับ',index)}</span></a>` +
+      `<nav class="discovery-languages" aria-label="${label('ภาษา',index)}">${switcher}</nav></div>`)
     .replace(/<div class="banner"><img[^>]*><div><span>[^<]*<\/span><\/div><\/div>/, heroMarkup)
-    .replace('</header>', `</header><nav class="discovery-languages" aria-label="${label('ภาษา',index)}">${switcher}</nav>`)
+    .replace(/<nav class="discovery-foot"[\s\S]*?<\/nav>/, () => bottomBar)
+    .replace('</body>', () => discoveryScript + '</body>')
     .replaceAll('href="/my-mmd/home?action=kenji"', `href="${home}?view=discovery&amp;lang=${locale}&amp;action=kenji"`)
     .replace(/href="\?model=([a-z0-9-]+)"/g, `href="?view=discovery&amp;lang=${locale}&amp;model=$1"`)
     .replace(/href="\/my-mmd\/home\?view=discovery#/g,`href="${home}?view=discovery&amp;lang=${locale}#`)
