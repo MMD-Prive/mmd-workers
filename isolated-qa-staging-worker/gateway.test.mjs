@@ -49,8 +49,12 @@ test("closed configuration, unrelated hosts, wrong LINE subject and cross-site P
 test("test session reads synthetic member, deduplicates payment evidence and revokes access on logout", async () => {
   const { send, objects } = setup();
   const page = await send("/member/liff");
-  assert.match(await page.text(), /MY MMD · QA Staging/);
-  const response = await send("/qa/session", login("test"));
+  const html = await page.text();
+  assert.match(html, /data-mmd-app="2027"/);
+  assert.match(html, /id="verify-heading"/);
+  const response = await send("/member/api/liff/start", {
+    method: "POST", headers: { Origin: origin }, body: JSON.stringify({ id_token: "test" }),
+  });
   assert.equal(response.status, 200);
   const cookie = response.headers.get("Set-Cookie");
   assert.match(cookie, /^__Host-mmd-qa=.*HttpOnly; Secure; SameSite=Lax/);

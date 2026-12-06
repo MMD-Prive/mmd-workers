@@ -1,8 +1,29 @@
 name = "mmd-isolated-qa-staging"
-main = "gateway.mjs"
+
+# The Worker is the 60 modules listed in artifact.json, uploaded as-is (no bundling).
+# [build] copies them to dist/ and stops if any module no longer matches its recorded hash,
+# or if this file is missing a binding the code uses (see artifact.json "bindings").
+main = "dist/entry3250.mjs"
+base_dir = "dist"
+no_bundle = true
+find_additional_modules = true
+rules = [
+  { type = "ESModule", globs = ["**/*.mjs", "**/*.js"], fallthrough = false },
+]
+
+# Confirm against the live Worker settings before the first wrangler deploy from git.
 compatibility_date = "2026-11-09"
-workers_dev = false
+
+# Staging is served on mmd-isolated-qa-staging.malemodel-bkk.workers.dev behind Cloudflare Access;
+# workers_dev = false would take that address down on deploy.
+workers_dev = true
 preview_urls = false
+
+# Plain vars (QA_ENABLED, LIFF IDs, QA client maps, …) live in the Worker settings, not in git.
+keep_vars = true
+
+[build]
+command = "node scripts/build-artifact.mjs"
 
 [[services]]
 binding = "QA_AUTH"
@@ -16,9 +37,22 @@ bucket_name = "mmd-isolated-qa-staging"
 binding = "NEXT_LV_SKIN_QA"
 service = "my-mmd-skin-qa-20261117"
 
-[assets]
-directory = "./payment-ui"
-binding = "QA_LIFF_PAYMENT_UI"
-run_worker_first = true
-html_handling = "none"
-not_found_handling = "none"
+[[services]]
+binding = "QA_MEMBER_PAGES"
+service = "member-pages-line-qa"
+
+[[services]]
+binding = "KENJI_QA_BFF"
+service = "mmd-kenji-qa-bff-staging"
+
+[[services]]
+binding = "BOOKING_SKIN"
+service = "my-mmd-next-lv-staging"
+
+[[services]]
+binding = "BLACKCARD_QA"
+service = "mmd-blackcard-read-qa-staging"
+entrypoint = "BlackCardQA"
+
+# Artifact c2e48dcd has no PRIVATE_BOOKING_QA, LIFF_IDENTITY_KV or QA_LIFF_PAYMENT_UI binding.
+# The code checks for the first two before using them (artifact.json → bindings.optional), so those features stay off.

@@ -1,6 +1,15 @@
 # Isolated QA staging for Auth, Payment, Kenji and LINE LIFF
 
-Review only. The proposed URL is `https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/member/liff`. This change creates no remote resource or deployment. Both public Worker hostnames are disabled in the config, and the application stays closed unless `QA_ENABLED=true` is separately configured.
+Served at `https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev` behind Cloudflare Access. The application stays closed unless `QA_ENABLED=true` is set in the Worker settings.
+
+## What the Worker is
+
+The deployed Worker is the 60 ES modules listed in `artifact.json`, uploaded unbundled with **`entry3250.mjs` as the main module** (not `gateway.mjs`; `entry3250.mjs` wraps the gateway, routes `/my-mmd/*` through `next-lv/hardlock-home.mjs` and exports the five Worker entrypoints). Module names are flat, as Cloudflare stores them; their sources are the files in this folder, `next-lv/` and `private-handoff/`.
+
+- `node isolated-qa-staging-worker/scripts/build-artifact.mjs --modules-only` copies every module to `dist/` and stops if a source no longer matches the sha256 in `artifact.json`, or if an import does not resolve inside the set. Add `--compare <dir>` to compare `dist/` with a dump of the live Worker.
+- Without `--modules-only` it also checks `wrangler.toml`. wrangler runs it as `[build]`, so `wrangler deploy` stops while the file is missing a service, R2 or KV binding the code uses (`artifact.json` → `bindings`), because a deploy would drop it.
+- Changing a module means updating its hash in `artifact.json` in the same PR. `personal-main-access-qa.mjs` is the esbuild bundle of `next-lv/personal-main-access-qa.mjs` and must be regenerated from it.
+- Secrets stay in Cloudflare secrets and plain vars in the Worker settings (`keep_vars = true`). Neither belongs in git.
 
 ## Bindings for review
 
