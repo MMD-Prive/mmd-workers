@@ -40,14 +40,21 @@ class Source extends ResourceLoader {
     return null;
   }
 }
-async function load(world, view, lang = 'th', origin = qaOrigin, membershipStatus = 200) {
+async function load(world, view, lang = 'th', origin = qaOrigin, membershipStatus = 200, storage = null) {
   const errors=[];
   const console = new VirtualConsole();
   console.on('jsdomError', error => { if(!error.message.includes('Could not parse CSS')) errors.push(error); });
   const dom = new JSDOM(localFiles['index.live.html'], {
     url: origin+'/my-mmd/home?view='+view+'&world='+world+'&lang='+lang,
     pretendToBeVisual:true, runScripts:'dangerously', resources:new Source(world), virtualConsole:console,
-    beforeParse(window){window.matchMedia=()=>({matches:true,addEventListener(){},removeEventListener(){}});window.scrollTo=()=>{};window.fetch=async(url)=>url==='/qa/next-lv/home-access'?({ok:true,status:200,json:async()=>({audience:world})}):url==='/qa/next-lv/membership'?({ok:membershipStatus===200,status:membershipStatus,json:async()=>({member:{tier:'Premium',state:'active',expiresAt:'2027-01-31'},offer:{amount:2500,expiresAt:'2029-01-31'}})}):({ok:false,status:404,json:async()=>({})});}
+    beforeParse(window){
+      if (storage) {
+        Object.defineProperty(window, 'localStorage', { value: {
+          getItem: key => storage.get(key) ?? null,
+          setItem: (key, value) => storage.set(key, value),
+        } });
+      }
+      window.matchMedia=()=>({matches:true,addEventListener(){},removeEventListener(){}});window.scrollTo=()=>{};window.fetch=async(url)=>url==='/qa/next-lv/home-access'?({ok:true,status:200,json:async()=>({audience:world})}):url==='/qa/next-lv/membership'?({ok:membershipStatus===200,status:membershipStatus,json:async()=>({member:{tier:'Premium',state:'active',expiresAt:'2027-01-31'},offer:{amount:2500,expiresAt:'2029-01-31'}})}):({ok:false,status:404,json:async()=>({})});}
   });
   await new Promise(resolve => dom.window.addEventListener('load',resolve,{once:true}));
   await new Promise(resolve => setImmediate(resolve));
@@ -88,6 +95,34 @@ async function load(world, view, lang = 'th', origin = qaOrigin, membershipStatu
       }
       await new Promise(resolve => setImmediate(resolve)); dom.window.close();checked++;
     }
+  }
+  const companionPreferences = new Map();
+  for (const [audience, view, companion] of [
+    ['public', 'home', 'HITO'], ['sigil', 'sigil-home', 'HIRO'],
+  ]) {
+    const dom = await load(audience, view, 'th', qaOrigin, 200, companionPreferences);
+    const document = dom.window.document;
+    const fold = document.querySelector('.next-fold');
+    assert.ok(fold);
+    assert.equal(fold.open, false);
+    fold.querySelector('summary').click();
+    assert.equal(fold.open, true);
+    fold.querySelector('summary').click();
+    assert.equal(fold.open, false);
+    document.querySelector('.companion-card button[data-go="companions"]').click();
+    assert.equal(new URL(dom.window.location.href).searchParams.get('view'), 'companions');
+    document.querySelector('[data-companion="' + companion + '"]').click();
+    document.querySelector('[data-ui="save-companion"]').click();
+    assert.equal(new URL(dom.window.location.href).searchParams.get('view'), 'companion-saved');
+    dom.window.close();
+  }
+  for (const [audience, view, companion] of [
+    ['public', 'home', 'HITO'], ['sigil', 'sigil-home', 'HIRO'],
+  ]) {
+    const dom = await load(audience, view, 'th', qaOrigin, 200, companionPreferences);
+    assert.equal(dom.window.document.querySelector('.companion-card strong')?.textContent, companion);
+    dom.window.close();
+    checked++;
   }
   for (const status of [200, 401, 403, 503]) {
     const dom = await load('sigil','membership','th',qaOrigin,status);
