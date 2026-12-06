@@ -89,8 +89,8 @@
   {
    "name": "discovery-next-ver.mjs",
    "source": "next-lv/discovery-next-ver.mjs",
-   "sha256": "1315cf4721bb1e5ae8ff7c60bb928bd7189550a51dadb4f48d675c559cc8679c",
-   "bytes": 24231
+   "sha256": "c212a239a6a17a0d3ec3e6735b2219c18c68e477b77680e248ed7e54ea3beb26",
+   "bytes": 23887
   },
   {
    "name": "entry-brand.mjs",
