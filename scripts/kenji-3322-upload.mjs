@@ -77,6 +77,52 @@ export function transport(token,fetcher=fetch,writeAllowed=false) {
   };
 }
 const sidecarName=pins.module+'.map';
+// Only the generated v3 sidecar may vary in JSON representation on readback.
+// Preserve the generator's key order so the canonical digest uses its existing pin.
+export function canonicalSourceMap(bytes){
+  const raw=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
+  const m=JSON.parse(raw);
+  const keys=['version','file','sources','sourcesContent','names','mappings'];
+  if(!m||Array.isArray(m)||Object.keys(m).length!==keys.length||
+    !keys.every(k=>Object.hasOwn(m,k))||m.version!==3||
+    typeof m.file!=='string'||typeof m.mappings!=='string'||
+    ![m.sources,m.sourcesContent,m.names].every(a=>Array.isArray(a)&&a.every(x=>typeof x==='string'))||
+    m.sources.length!==m.sourcesContent.length)throw Error('unexpected source-map schema');
+  // The supported schema has no nested objects. Count property tokens to reject
+  // duplicate keys that JSON.parse would otherwise silently overwrite.
+  let properties=0;
+  for(let i=0;i<raw.length;i++){
+    if(raw[i]!=='"')continue;
+    for(i++;i<raw.length&&raw[i]!=='"';i++)if(raw[i]==='\\')i++;
+    let end=i+1;
+    while(end<raw.length&&/[ \t\r\n]/.test(raw[end]))end++;
+    if(raw[end]===':')properties++;
+  }
+  if(properties!==keys.length)throw Error('duplicate source-map key');
+  return JSON.stringify(Object.fromEntries(keys.map(k=>[k,m[k]])));
+}
+export const readbackModuleHashes=modules=>Object.fromEntries([...modules].map(([name,bytes])=>{
+  const hash={raw_sha256:sha(bytes)};
+  if(name===sidecarName){
+    try{hash.canonical_sha256=sha(canonicalSourceMap(bytes));}
+    catch{hash.canonical_sha256=null;}
+  }
+  return [name,hash];
+}));
+export function verifyReadbackHashes(expected,read,sidecar,onMap=()=>{}){
+  assert.deepEqual(Object.keys(read).sort(),Object.keys(expected).sort(),'readback module set drift');
+  const want=expected[sidecar],got=read[sidecar];
+  assert.ok(want&&got,'source map evidence missing');
+  const map={expected_raw_sha256:want.raw_sha256,readback_raw_sha256:got.raw_sha256,
+    expected_canonical_sha256:want.canonical_sha256,readback_canonical_sha256:got.canonical_sha256,
+    raw_match:got.raw_sha256===want.raw_sha256,
+    canonical_match:Boolean(want.canonical_sha256&&got.canonical_sha256===want.canonical_sha256)};
+  onMap(map);
+  for(const [name,hash] of Object.entries(read))if(name!==sidecar)
+    assert.equal(hash.raw_sha256,expected[name].raw_sha256,name);
+  assert.ok(map.canonical_match,'source-map canonical JSON drift');
+  return map;
+}
 export async function readOwnerControl(call,ownerReadback){
   const {admin_version}=pins.kill_switch_readback;
   const d=(await call(paths.adminDeployment)).deployments[0];
@@ -139,11 +185,14 @@ export async function runUpload({approve,call,save,syntax,ownerReadback}) {
   assert.equal(read.annotations?.['workers/message'],metadata.annotations['workers/message']);
   const readBundle=await call(paths.artifact(result.id));assert.equal(readBundle.id,result.id);
   const readModules=toModules(readBundle);
-  assert.deepEqual([...readModules.keys()].sort(),[...candidate.keys()].sort());
-  for(const [name,bytes] of readModules)assert.equal(sha(bytes),sha(candidate.get(name)),name);
+  const sourceMap=verifyReadbackHashes(readbackModuleHashes(candidate),readbackModuleHashes(readModules),sidecarName,evidence=>{
+    receipt.source_map_readback=evidence;save({...receipt});
+  });
   await active();config(await call(paths.settings),v);
   receipt.kill_switch_after=await readOwnerControl(call,ownerReadback);
-  receipt.exact_candidate_hash_verified=true;stage('upload-readback-complete');return receipt;
+  receipt.exact_code_hash_verified=true;
+  receipt.exact_candidate_hash_verified=sourceMap.raw_match;
+  stage('upload-readback-complete');return receipt;
 }
 async function main(){
   const e={...process.env,PRODUCTION_ENVIRONMENT_NAME:environmentName};
