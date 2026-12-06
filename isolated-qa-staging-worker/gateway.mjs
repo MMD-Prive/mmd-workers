@@ -43,7 +43,7 @@ async function memberFixture(env, markFixtureCheck, diagnosticHeaders) {
   return json(200, { member: "MMD-STAGING-CURRENT-01", fixture: true }, diagnosticHeaders());
 }
 
-async function readSmallBody(request, limit) {
+export async function readSmallBody(request, limit) {
   if (!request.body) return null;
   const reader = request.body.getReader();
   const decoder = new TextDecoder("utf-8", { fatal: true });

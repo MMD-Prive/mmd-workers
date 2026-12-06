@@ -101,8 +101,8 @@
   {
    "name": "entry3250.mjs",
    "source": "entry3250.mjs",
-   "sha256": "88b8e548761fcbf6d59c6152cbaecb730b1b78c344276960078e95d5a7707066",
-   "bytes": 1334
+   "sha256": "835328c784d78bad1c2824ac74b8dc1f59e251fbc5510cc831d9db46734808b1",
+   "bytes": 1879
   },
   {
    "name": "entrypoints.mjs",
@@ -119,8 +119,8 @@
   {
    "name": "gateway.mjs",
    "source": "gateway.mjs",
-   "sha256": "dbad5c6f300f8d61aecf28921c8902fd4ee7d5fd3cbb99475bf0b10a127c54e2",
-   "bytes": 19230
+   "sha256": "e2255ed85b1000d7443e5032808ed05de923806b889608ab0b5298998066783d",
+   "bytes": 19237
   },
   {
    "name": "hardlock-art.mjs",
@@ -368,6 +368,18 @@
    "source": "ui.mjs",
    "sha256": "120938ea2d461ca70e065f7611073281db960f4a89fae9cae52992d30e739090",
    "bytes": 7222
+  },
+  {
+   "name": "isolated-qa-staging-worker/sigil-member-entry.mjs",
+   "source": "sigil-member-entry.mjs",
+   "bytes": 9797,
+   "sha256": "705fe7c3e69f9b9354f620d8b5a5d647a9d36788105e5e9999e31a6bfb5690f4"
+  },
+  {
+   "name": "shared/member-worlds.mjs",
+   "source": "../shared/member-worlds.mjs",
+   "bytes": 3408,
+   "sha256": "b1716f69f45dec5c3b521b292d61c20897fb3aaa05398d2ebd9348f1a762f425"
   }
  ],
  "bindings": {
