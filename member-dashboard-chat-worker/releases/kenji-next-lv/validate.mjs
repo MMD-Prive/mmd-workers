@@ -5,16 +5,16 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const releaseFile = name => readFileSync(new URL(name, import.meta.url));
-const pins = JSON.parse(releaseFile('./live-baseline.json'));
+export const pins = JSON.parse(releaseFile('./live-baseline.json'));
 const skin = 'kenji-live-skin.mjs';
 const entry = 'kenji-live.mjs';
 const changes = new Set([skin, entry]);
-const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+export const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const stable = x => Array.isArray(x) ? x.map(stable) : x && typeof x === 'object'
   ? Object.fromEntries(Object.keys(x).sort().map(key => [key, stable(x[key])]))
   : x;
-const fingerprint = x => sha(JSON.stringify(stable(x)));
-const bindings = entries => entries.map(x => x.type === 'secret_text' || x.type === 'secret_key'
+export const fingerprint = x => sha(JSON.stringify(stable(x)));
+export const bindings = entries => entries.map(x => x.type === 'secret_text' || x.type === 'secret_key'
   ? { name: x.name, type: x.type } : x).sort((a, b) => a.name.localeCompare(b.name));
 
 const oldRender = "  return reply(kenjiPage(scope.lane,scope.thread),'text/html; charset=utf-8');";
@@ -35,12 +35,11 @@ export function verifyEntry(base, next) {
   assert.equal(next.toString('utf8'), source.replace(oldRender, newRender), 'Non-presentation Kenji code changed');
 }
 
-export function verifyArtifact(artifact) {
+export function buildReviewedModules(artifact) {
   assert.equal(artifact.id, pins.id, 'Artifact version differs from the approved baseline');
   assert.equal(artifact.main_module, pins.main, 'Worker entrypoint changed');
   assert.deepEqual(artifact.modules.map(m => m.name).sort(), Object.keys(pins.modules).sort(), 'Module list changed');
-  const reviewed = new Map();
-  for (const module of artifact.modules) {
+  return artifact.modules.map(module => {
     const original = Buffer.from(module.content_base64, 'base64');
     const baseline = pins.modules[module.name];
     assert.equal(module.content_type, baseline.type, module.name);
@@ -51,9 +50,27 @@ export function verifyArtifact(artifact) {
       assert.notEqual(sha(next), baseline.sha256, module.name + ' did not change');
       execFileSync(process.execPath, ['--input-type=module', '--check'], { input: next });
     }
-    reviewed.set(module.name, sha(next));
-  }
-  return Object.fromEntries([...reviewed].sort(([a], [b]) => a.localeCompare(b)));
+    return changes.has(module.name) ? { ...module, content_base64: next.toString('base64') } : module;
+  });
+}
+
+export function verifyArtifact(artifact) {
+  return Object.fromEntries(buildReviewedModules(artifact)
+    .map(module => [module.name, sha(Buffer.from(module.content_base64, 'base64'))])
+    .sort(([a], [b]) => a.localeCompare(b)));
+}
+
+export function checkTraffic(value) {
+  assert.equal(value.deployments[0].id, pins.deployment);
+  assert.deepEqual(value.deployments[0].versions, [{ version_id: pins.id, percentage: 100 }]);
+}
+
+export function checkSettings(service, resource) {
+  const liveBindings = bindings(service.bindings);
+  const deployedBindings = bindings(resource.bindings);
+  assert.equal(fingerprint(liveBindings), fingerprint(deployedBindings), 'Binding parity failed');
+  assert.equal(fingerprint({ ...service, bindings: liveBindings }), pins.settingsFingerprint, 'Worker settings drift');
+  assert.equal(fingerprint({ ...resource, script: undefined, bindings: deployedBindings }), pins.versionFingerprint, 'Version settings drift');
 }
 
 async function dryRun() {
@@ -76,18 +93,6 @@ async function dryRun() {
     const result = await response.json();
     assert.equal(result.success, true);
     return result.result;
-  };
-
-  const checkTraffic = value => {
-    assert.equal(value.deployments[0].id, pins.deployment);
-    assert.deepEqual(value.deployments[0].versions, [{ version_id: pins.id, percentage: 100 }]);
-  };
-  const checkSettings = (service, resource) => {
-    const liveBindings = bindings(service.bindings);
-    const deployedBindings = bindings(resource.bindings);
-    assert.equal(fingerprint(liveBindings), fingerprint(deployedBindings), 'Binding parity failed');
-    assert.equal(fingerprint({ ...service, bindings: liveBindings }), pins.settingsFingerprint, 'Worker settings drift');
-    assert.equal(fingerprint({ ...resource, script: undefined, bindings: deployedBindings }), pins.versionFingerprint, 'Version settings drift');
   };
 
   checkTraffic(await get(deployments));
