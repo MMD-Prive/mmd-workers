@@ -68,7 +68,7 @@ export function withCategoryReplyGrant(env, token, decision) {
       decision.intent === 'approved_promotion' ||
       (decision.intent === 'safe_conversation' && decision.reply_source === 'category_public_model' &&
         decision.model_success === true && /^(true|1|yes|on)$/i.test(String(env.LINE_KENJI_MODEL_ENABLED))) ||
-      (decision.intent === 'approved_command' && /^category_(checkpts|my_status|package|regis|apply|membership_intro|models|jobs|profile_link|model_request_clarify|model_request_external|model_request_booking)$/.test(decision.reply_source)))) return env;
+      (decision.intent === 'approved_command' && /^category_(private_navigation|public_navigation|checkpts|my_status|package|regis|apply|membership_intro|models|jobs|profile_link|model_request_clarify|model_request_external|model_request_booking)$/.test(decision.reply_source)))) return env;
   const button = membershipUriButton(decision);
   return {...env, [CATEGORY_REPLY_GRANT]: Object.freeze({token, text:decision.text, button:button ? Object.freeze(button) : null})};
 }
