@@ -200,3 +200,48 @@ test("V Final Home reads only its approved private record and its computed offer
   assert.equal(expired.offer, null);
   assert.equal((await h.send("/home/membership", h.post())).status, 404);
 });
+
+test("Pay uses the scoped QA reader and rejects an ambiguous fresh read", async t => {
+  const h = harness(t);
+  const reader = (await import("../auth-worker/src/qa-real-member-reader.mjs")).default;
+  const secret = randomUUID();
+  const memberId = "synthetic-only";
+  let duplicate = false;
+  const readerEnv = {
+    QA_REAL_MEMBER_LINK: JSON.stringify({qaSubject:h.current.lineSubject,recordSubject:h.current.recordSubject,memberId}),
+    QA_REAL_MEMBER_READER_SECRET:secret, QA_SIGIL_PACKAGE_READ_ENABLED:"true",
+    AIRTABLE_MEMBER_PACKAGES_MEMBER_ID_FIELD:"member_id", AIRTABLE_TABLE_MEMBER_PACKAGES:"member_packages",
+    AIRTABLE_BASE_ID:"app_test", AIRTABLE_API_KEY:"test-only", AIRTABLE_TABLE_MEMBERS:"Members",
+    AIRTABLE_HTTP:{fetch(req) {
+      assert.equal(req.method,"GET");
+      const url = new URL(req.url);
+      if (url.pathname.endsWith("/Members")) {
+        const row = {fields:{member_id:memberId}};
+        return Response.json({records:duplicate ? [row,row] : [row]});
+      }
+      assert.ok(url.pathname.endsWith("/member_packages"));
+      assert.ok(url.searchParams.get("filterByFormula").includes(memberId));
+      return Response.json({records:[{fields:{package_code:"premium",status:"active",end_date:"2027-01-31"}}]});
+    }}
+  };
+  Object.assign(h.env,{QA_PAY_REAL_PROFILE:"true", QA_REAL_MEMBER_READER_SECRET:secret,
+    QA_REAL_MEMBER_READER:{fetch:req=>reader.fetch(req,readerEnv)}});
+  const readerBinding = h.env.QA_REAL_MEMBER_READER;
+  delete h.env.QA_REAL_MEMBER_READER;
+  assert.equal((await h.login()).status,503);
+  h.env.QA_REAL_MEMBER_READER = readerBinding;
+  delete h.env.QA_AUTH;
+  delete h.env.QA_APPROVED_MEMBER_LINKS;
+  delete h.env.QA_AUTH_RESOLVER_SECRET;
+  const res = await h.login();
+  assert.equal(res.status,200);
+  const headers = h.headers(res);
+  const profile = await h.send(membership,{headers});
+  assert.deepEqual((await profile.json()).worlds.sigil,{state:"active",tier:"Premium",expiresAt:"2027-01-31"});
+  const offer = await h.send(renewal,{headers});
+  assert.equal(offer.status,200);
+  assert.equal((await offer.json()).package_code,"premium");
+  duplicate = true;
+  assert.equal((await h.send(membership,{headers})).status,403);
+  assert.equal((await h.send(renewal,{headers})).status,403);
+});

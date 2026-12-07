@@ -43,6 +43,23 @@ function approvedLinks(secret) {
   }
 }
 
+async function realPayProfile(env, lineSubject) {
+  const secret = env.QA_REAL_MEMBER_READER_SECRET;
+  if (!subject.test(lineSubject) || !env.QA_REAL_MEMBER_READER?.fetch ||
+      typeof secret !== "string" || secret.length < 32 || secret === env.QA_AUTH_RESOLVER_SECRET) return {error:503};
+  const response = await env.QA_REAL_MEMBER_READER.fetch(new Request("https://auth.internal/__internal/qa-sigil-profile", {
+    method:"POST", redirect:"error", signal:AbortSignal.timeout(5000),
+    headers:{"Content-Type":"application/json","x-mmd-qa-reader-secret":secret},
+    body:JSON.stringify({lineSubject}),
+  }));
+  if (!response.ok) return {error:[403,409].includes(response.status) ? 403 : 503};
+  const data = await response.json();
+  const {sigil:world} = serializeMemberWorlds({schema:"member_worlds_v1",sigil:data.world});
+  if (!["active","grace","expired"].includes(world.state) || typeof data.memberId !== "string" ||
+      !data.memberId.trim() || qaRecord.test(data.memberId)) return {error:503};
+  return {world,memberId:data.memberId};
+}
+
 async function memberProfile(env, link, resolverSecret = env.QA_AUTH_RESOLVER_SECRET) {
   const response = await env.QA_AUTH.fetch(new Request("https://qa-auth.invalid/__internal/member-profile/read", {
     method: "POST", redirect: "manual", signal: AbortSignal.timeout(5000),
@@ -72,14 +89,17 @@ async function createSession(request, env, links) {
   // endpoint; production, backup audiences and synthetic verifiers are excluded.
   const verified = await verifyLineIdToken(body.value.id_token, { LINE_LOGIN_CHANNEL_ID: channel });
   if (!verified.ok) return fail(verified.status);
-  const link = links.find(item => item.lineSubject === verified.sub);
+  const real = env.QA_PAY_REAL_PROFILE === "true" ? await realPayProfile(env, verified.sub) : null;
+  if (real?.error) return fail(real.error);
+  const link = real ? {lineSubject:verified.sub, memberId:real.memberId, real:true} :
+    links.find(item => item.lineSubject === verified.sub);
   if (!link) return fail(403);
-  const member = await memberProfile(env, link);
+  const member = real || await memberProfile(env, link);
   if (member.error) return fail(member.error);
 
   const id = env.QA_MEMBER_SESSIONS.newUniqueId();
   const saved = await env.QA_MEMBER_SESSIONS.get(id).fetch(storageURL, { method: "POST",
-    body: JSON.stringify({ lineSubject: link.lineSubject, recordSubject: link.recordSubject, memberId: link.memberId }) });
+    body: JSON.stringify(link) });
   if (saved.status !== 204) return fail(503);
   return json({ ok: true, data: { identity_state: "existing_member", member_resolved: true } }, 200, {
     "Set-Cookie": cookieName + "=" + id.toString() + "; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=" + SESSION_SECONDS,
@@ -96,6 +116,7 @@ async function readSession(request, env, links) {
   const stored = await env.QA_MEMBER_SESSIONS.get(id).fetch(storageURL);
   if (!stored.ok) return { error: stored.status === 401 ? 401 : 503 };
   const session = await stored.json();
+  if (env.QA_PAY_REAL_PROFILE === "true") return session.real === true ? {link:session} : {error:401};
   const link = links.find(item => item.lineSubject === session.lineSubject &&
     item.recordSubject === session.recordSubject && item.memberId === session.memberId);
   return link ? { link } : { error: 403 };
@@ -146,13 +167,17 @@ export default {
       if (request.method !== (isStart ? "POST" : "GET")) return fail(405);
       const caller = request.headers.get("Origin");
       if ((isStart || caller !== null) && caller !== origin) return fail(403);
-      const links = approvedLinks(env.QA_APPROVED_MEMBER_LINKS);
-      if (!links || env.LINE_LOGIN_CHANNEL_ID !== channel || !env.QA_AUTH?.fetch || !env.QA_MEMBER_SESSIONS ||
-          typeof env.QA_AUTH_RESOLVER_SECRET !== "string" || env.QA_AUTH_RESOLVER_SECRET.length < 32) return fail(503);
+      if (env.LINE_LOGIN_CHANNEL_ID !== channel || !env.QA_MEMBER_SESSIONS) return fail(503);
+      const realProfileEnabled = env.QA_PAY_REAL_PROFILE === "true";
+      const links = realProfileEnabled ? null : approvedLinks(env.QA_APPROVED_MEMBER_LINKS);
+      if (!realProfileEnabled && (!links || !env.QA_AUTH?.fetch ||
+          typeof env.QA_AUTH_RESOLVER_SECRET !== "string" || env.QA_AUTH_RESOLVER_SECRET.length < 32)) return fail(503);
       if (isStart) return await createSession(request, env, links);
       const session = await readSession(request, env, links);
       if (session.error) return fail(session.error);
-      const member = await memberProfile(env, session.link);
+      const member = realProfileEnabled
+        ? await realPayProfile(env, session.link.lineSubject) : await memberProfile(env, session.link);
+      if (session.link.real && !member.error && member.memberId !== session.link.memberId) return fail(403);
       if (member.error) return fail(member.error);
       const { world } = member;
       if (url.pathname === membership) {
