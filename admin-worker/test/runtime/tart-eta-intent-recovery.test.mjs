@@ -35,14 +35,17 @@ async function fixture(history,durableObjectsPersist,protocol='immutable-v1',fla
   }));
   const jobs=sessions.map((s,i)=>({id:'recJob'+i,fields:{session_id:s.fields.session_id,job_id:'job-test-'+i,events_json:'[]'}}));
   const models=sessions.map(s=>({id:s.fields.model_record_id,fields:{status:'active',working_name:'Test',model_work_lane:s.fields.model_work_lane}}));
-  const stats={attempts:[],writes:[],unexpected:[],lost:false,reject:null,failJobRead:false};
+  const stats={attempts:[],writes:[],unexpected:[],lost:false,reject:null,failJobRead:false,failNextReadAfterLostWrite:false};
   const outbound=async req=>{
     const url=new URL(req.url);
     const [,version,baseId,table,id]=url.pathname.split('/').map(decodeURIComponent);
     if(url.hostname==='api.airtable.com'&&version==='v0'&&baseId===base){
       const rows=({sessions,Jobs:jobs,models})[table];
       if(req.method==='GET'){
-        if(table==='Jobs'&&stats.failJobRead)return Response.json({error:'synthetic_read_unavailable'},{status:503});
+        if(table==='Jobs'&&stats.failJobRead){
+          if(stats.failJobRead==='once')stats.failJobRead=false;
+          return Response.json({error:'synthetic_read_unavailable'},{status:503});
+        }
         if(!rows)return Response.json({error:'not_configured'},{status:404});
         if(id){const row=rows.find(r=>r.id===id);return row?Response.json(row):Response.json({error:'not_found'},{status:404});}
         const formula=url.searchParams.get('filterByFormula')||'';
@@ -68,7 +71,11 @@ async function fixture(history,durableObjectsPersist,protocol='immutable-v1',fla
           return Response.json({error:'synthetic_rejection'},{status:failure});
         }
         Object.assign(jobs.find(j=>j.id===id).fields,patch);stats.writes.push(id);
-        if(stats.lost){stats.lost=false;return Response.json({error:'synthetic_response_lost_after_commit'},{status:504});}
+        if(stats.lost){
+          stats.lost=false;
+          if(stats.failNextReadAfterLostWrite)stats.failJobRead='once';
+          return Response.json({error:'synthetic_response_lost_after_commit'},{status:504});
+        }
         return Response.json(jobs.find(j=>j.id===id));
       }
     }
@@ -410,9 +417,12 @@ test('local configured Admin -> Events pair',async t=>{
       check(await post({...body,eta_minutes:30}),409);
       check(await post({...body,intent_key:'local-stale-intent-0003'}),409);
       const next={...body,eta_minutes:27,intent_key:'local-lost-intent-0002',expected_eta_updated_at:receipts[0].updated_at};
-      f.stats.lost=true;check(await post(next),503);assert.equal(count(),2);
+      f.stats.lost=true;
+      const firstRecovery=check(await post(next),200).eta;
+      assert.equal(firstRecovery.eta_minutes,27);
+      assert.equal(count(),2);
       const recovered=(await eight(()=>post(next))).map(r=>check(r,200).eta);
-      assert.equal(new Set(recovered.map(x=>x.updated_at)).size,1);
+      assert.ok(recovered.every(eta=>eta.updated_at===firstRecovery.updated_at));
       for(const r of await eight(()=>post(body)))assert.equal(check(r,200).eta.updated_at,receipts[0].updated_at);
       assert.equal(count(),2);assert.deepEqual(entries().map(x=>x.eta_minutes),[15,27]);
       const travel=check(await f.get(cookie,'/v1/model/session/travel?session_id='+s.fields.session_id),200);
@@ -514,12 +524,15 @@ test('repeated absence after a gateway timeout is not proof the PATCH cannot com
   }finally{await f.runtime.dispose();}
 });
 
-test('a new ETA reconciles a committed pending intent without waiting for the old client',async()=>{
+test('a new ETA reconciles a committed pending intent after the first readback fails',async()=>{
   const f=await fixture();
   try{
     const s=f.sessions[1],job=f.jobs[1],post=b=>f.action(sessionCookie(s),b),before=make(s);
     f.stats.lost=true;
+    f.stats.failNextReadAfterLostWrite=true;
     check(await post(before),503);
+    assert.equal(f.stats.failJobRead,false,'the first request tried the readback');
+    assert.deepEqual(f.stats.attempts,[job.id]);
     const [saved]=JSON.parse(job.fields.events_json);
     assert.equal(saved.intent_key,before.intent_key);
     const after={...before,intent_key:'local-next-intent-0002',eta_minutes:31,expected_eta_updated_at:saved.ts};

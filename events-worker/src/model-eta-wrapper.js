@@ -18,6 +18,7 @@ const LINE_PROFILE_BASE_URL = "https://api.line.me/v2/bot/profile";
 const LINE_PUSH_URL = "https://api.line.me/v2/bot/message/push";
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const ETA_PATCH_TIMEOUT_MS = 5000;
+const ETA_READBACK_TIMEOUT_MS = 3000;
 
 const coordinated = Symbol('eta-intent-coordinator');
 // The prototype store needs the env flag and the LOCAL_ETA_HISTORY service binding that only the test harness provides.
@@ -214,18 +215,32 @@ export class EtaIntentCoordinator {
 
       await storage.put({[key]:{fingerprint,jobId:job.record.id},pending:body.intent_key});
       const attempt = { job:job.record, events, started:false, rejected:false };
+      let response;
       try {
-        const response = await worker.fetch(request,{...this.env,[coordinated]:attempt},{});
-        if (!response.ok) return response;
-        const result = await response.clone().json();
-        await this.saveReceipt(key, fingerprint, result, response.status);
-        return response;
+        response = await worker.fetch(request,{...this.env,[coordinated]:attempt},{});
+        if (response.ok) {
+          const result = await response.clone().json();
+          await this.saveReceipt(key, fingerprint, result, response.status);
+          return response;
+        }
       } catch {
-        return json({ok:false,error:'eta_write_uncertain'},503);
-      } finally {
-        // Only failures known not to have written can discard the intent without a readback.
-        if ((!attempt.started || attempt.rejected) && (await storage.get('pending')) === body.intent_key)
-          await storage.delete(['pending', key]);
+        response = json({ok:false,error:'eta_write_uncertain'},503);
+      }
+
+      if (!attempt.started || attempt.rejected) {
+        await storage.delete(['pending', key]);
+        return response;
+      }
+
+      // A timed-out PATCH may already have committed. Read back the original
+      // intent once, with no retry of the write or release on an empty read.
+      try {
+        const hold = await this.reconcile(body.session_id, body.intent_key);
+        if (hold) return response;
+        const receipt = await storage.get(key);
+        return receipt?.result ? this.replay(receipt, body) : response;
+      } catch {
+        return response;
       }
     });
   }
@@ -314,7 +329,7 @@ export class EtaIntentCoordinator {
     try {
       intent = JSON.parse(prior.fingerprint);
       if (!Array.isArray(intent) || intent[0] !== sessionId) return uncertain();
-      const lookup = await findJobBySessionId(this.env, sessionId);
+      const lookup = await findJobBySessionId(this.env, sessionId, AbortSignal.timeout(ETA_READBACK_TIMEOUT_MS));
       if (!lookup.ok) return unavailable();
       job = lookup.record;
       if (prior.jobId && job.id !== prior.jobId) return uncertain();
@@ -678,7 +693,7 @@ async function handleModelAvailabilityReminder(request, env = {}) {
   }, 200);
 }
 
-async function findJobBySessionId(env, sessionId) {
+async function findJobBySessionId(env, sessionId, signal) {
   const baseId = clean(env.AIRTABLE_BASE_ID);
   const table = clean(env.AIRTABLE_TABLE_JOBS || "jobs");
   const apiKey = clean(env.AIRTABLE_API_KEY);
@@ -689,6 +704,7 @@ async function findJobBySessionId(env, sessionId) {
   params.set("filterByFormula", `{session_id}="${escapeFormula(sessionId)}"`);
   const response = await fetch(`${AIRTABLE_API}/${encodeURIComponent(baseId)}/${encodeURIComponent(table)}?${params}`, {
     headers: { authorization: `Bearer ${apiKey}` },
+    signal,
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) return { ok: false, status: 503, error: "eta_storage_lookup_failed" };
