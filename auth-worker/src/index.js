@@ -1,3 +1,4 @@
+import { readQaSigilWorld } from "./customer-360-resolver.js";
 import { currentPrivateAccess } from "../../sigil-booking-worker/src/current-private-access.js";
 // MMD / SIGIL Access Core
 // First-party passwordless auth for Webflow + Cloudflare Workers + Airtable.
@@ -351,6 +352,40 @@ async function handleInternalMemberStatusDiagnostic(request, env) {
 // member-pages-worker and is sent only over the authenticated service binding.
 // The response intentionally excludes email, phone, payment data, notes, risk,
 // raw LINE identity, Airtable record IDs, and history older than one year.
+export async function handleQaMemberMatch(request, env) {
+  const respond = (status) => json(request, env, status, { confirmed: status === 200 });
+  const expected = env.QA_REAL_MEMBER_READER_SECRET;
+  const received = request.headers.get("x-mmd-qa-reader-secret") || "";
+  if (typeof expected !== "string" || expected.length < 32 ||
+      expected === env.MEMBER_STATUS_RESOLVER_SECRET ||
+      received.length !== expected.length || !safeEqual(expected, received)) return respond(404);
+
+  try {
+    const link = JSON.parse(env.QA_REAL_MEMBER_LINK);
+    if (!isCanonicalLineUserId(link?.qaSubject) || !isCanonicalLineUserId(link?.recordSubject) ||
+        typeof link.memberId !== "string" || !link.memberId.trim() ||
+        /^MMD-STAGING-/i.test(link.memberId)) return respond(503);
+
+    const body = await readStrictJsonObject(request);
+    if (!body || Object.keys(body).length !== 1 || body.lineSubject !== link.qaSubject) return respond(403);
+    const matches = await withMemberStatusAirtableDeadline(request, env, (signal) =>
+      findMemberRecordsByLineUserId(env, link.recordSubject, { signal, requireRecordsArray: true }));
+    if (matches.length > 1) return respond(409);
+    const member = matches[0];
+    if (!member || normalizeMemberRecord(member).member_id !== link.memberId) return respond(403);
+    if (new URL(request.url).pathname !== "/__internal/qa-sigil-profile") return respond(200);
+    if (env.QA_SIGIL_PACKAGE_READ_ENABLED !== "true") return respond(503);
+    const world = await withMemberStatusAirtableDeadline(request, env, signal =>
+      readQaSigilWorld(env, normalizeMemberRecord(member), (key, params) =>
+        airtableList(env, table(env, key), { ...params, signal, requireRecordsArray: true })));
+    if (!world || world.state === "checking") return respond(503);
+    if (!["active", "grace", "expired"].includes(world.state) || !world.tier) return respond(403);
+    return Response.json({ world, memberId: link.memberId }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch {
+    return respond(503);
+  }
+}
+
 async function handleInternalMemberProfileRead(request, env) {
   if (!isInternalMemberStatusResolverRequest(request, env)) {
     return json(request, env, 404, { ok: false, error: { code: "NOT_FOUND", message: "Route not found" } });
