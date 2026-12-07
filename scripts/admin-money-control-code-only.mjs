@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { overlay } from './admin-money-control-overlay.mjs';
 import { pathToFileURL } from 'node:url';
 import { releaseCurrentSession, createTransport, validateSourceState, createBuildEvidence, ROOT } from './admin-current-session-code-only.mjs';
@@ -26,16 +26,18 @@ async function readActiveModule(token) {
   assert.match(response.headers.get('content-type') || '', /multipart\/form-data/);
   const form = await response.formData();
   const files = [...form.entries()];
-  assert.ok(files.every(([name, value]) => typeof value !== 'string' &&
+  assert.ok(files.every(([name]) =>
     ['admin-login-hero-worker.js', 'admin-login-hero-worker.js.map'].includes(name)), 'unreviewed module part');
   assert.equal(files.filter(([name]) => name.endsWith('.js')).length, 1);
   assert.ok(files.length <= 2);
   const main = form.get('admin-login-hero-worker.js');
-  assert.ok(main && main.size <= 20 * 1024 * 1024, 'active module too large');
+  assert.ok(main, 'active module missing');
+  const code = typeof main === 'string' ? main : await main.text();
+  assert.ok(Buffer.byteLength(code) <= 20 * 1024 * 1024, 'active module too large');
   const map = form.get('admin-login-hero-worker.js.map');
   // Do not attach stale source mappings to changed code. This is a debug-only
   // omission, not a runtime/config mutation; its original digest is receipted.
-  return { code: await main.text(), omitted_debug_map: map ? { name: map.name, sha256: digest(new Uint8Array(await map.arrayBuffer())) } : null };
+  return { code, omitted_debug_map: map ? digest(typeof map === 'string' ? map : new Uint8Array(await map.arrayBuffer())) : null };
 }
 
 const sha = process.env.GITHUB_SHA;
