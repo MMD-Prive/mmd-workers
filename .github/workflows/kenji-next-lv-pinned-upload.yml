@@ -1,0 +1,92 @@
+name: Kenji NEXT LV pinned version upload
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/kenji-next-lv-pinned-upload.yml'
+      - 'member-dashboard-chat-worker/releases/kenji-next-lv/**'
+  workflow_dispatch:
+    inputs:
+      approved_workflow_sha:
+        description: Exact reviewed current main SHA
+        required: true
+        type: string
+      upload_approved:
+        description: Approve creation of one inactive Worker version
+        type: boolean
+        required: true
+        default: false
+      approval_ref:
+        description: Owner approval record for inactive version creation
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.event_name == 'workflow_dispatch' && 'deploy-member-dashboard-chat-worker-production' || format('kenji-next-lv-pinned-upload-{0}', github.ref) }}
+  cancel-in-progress: false
+
+jobs:
+  contracts:
+    if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && inputs.approved_workflow_sha == github.sha)
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: member-dashboard-chat-worker/releases/kenji-next-lv
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: node --test contracts.test.mjs upload-only.test.mjs
+
+  owner-approval:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'mmdprive' && github.run_attempt == 1 && inputs.upload_approved && inputs.approval_ref != '' && inputs.approved_workflow_sha == github.sha
+    needs: contracts
+    uses: ./.github/workflows/admin-production-approval.yml
+    with:
+      approval_ref: ${{ inputs.approval_ref }}
+      approved_sha: ${{ inputs.approved_workflow_sha }}
+
+  review-or-upload:
+    if: >-
+      always() && needs.contracts.result == 'success' &&
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' &&
+      inputs.approved_workflow_sha == github.sha &&
+      (!inputs.upload_approved || (needs.owner-approval.result == 'success' &&
+      github.actor == 'mmdprive' && github.run_attempt == 1))
+    needs: [contracts, owner-approval]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: mmd-production-mutation
+    defaults:
+      run:
+        working-directory: member-dashboard-chat-worker/releases/kenji-next-lv
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Check the reviewed source and run the selected operation
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          KENJI_UPLOAD_APPROVED: ${{ inputs.upload_approved }}
+          APPROVED_WORKFLOW_SHA: ${{ inputs.approved_workflow_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$APPROVED_WORKFLOW_SHA"
+          test -z "$(git status --porcelain)"
+          if [[ "$KENJI_UPLOAD_APPROVED" == true ]]; then
+            node upload-only.mjs --upload
+          else
+            node upload-only.mjs
+          fi
