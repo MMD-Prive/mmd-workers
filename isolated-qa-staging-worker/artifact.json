@@ -153,10 +153,16 @@
    "bytes": 1619498
   },
   {
+   "name": "kenji-concierge-art.mjs",
+   "source": "kenji-concierge-art.mjs",
+   "sha256": "033f86102849f221d5ae0671b03e4ca60ad607accff6748dab32c84b6fa0ba0d",
+   "bytes": 168506
+  },
+  {
    "name": "kenji-skin.mjs",
    "source": "kenji-skin.mjs",
-   "sha256": "00f0c533ce0433810cb6074bd4004f56810c7dc83191df899a9ac8c81c083aaf",
-   "bytes": 3795
+   "sha256": "f208573fef89b6f7bc9ffa20eed0006a9f756e4dddef1af9c645535fd7d67c36",
+   "bytes": 3877
   },
   {
    "name": "kenji41-entry.mjs",
