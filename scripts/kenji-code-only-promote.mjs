@@ -3,8 +3,11 @@
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
 import { versionConfiguration } from './admin-current-session-code-only.mjs';
+import { config, paths as readbackPaths, pins, readbackModuleHashes, readOwnerControl, verifyReadbackHashes } from './kenji-3322-upload.mjs';
+import { createKillSwitchReadback } from './kenji-3322-upload-evidence.mjs';
 
 export const ROOT = '/accounts/b176eda1172b741fd2e58904cc9d77c5/workers/scripts/member-dashboard-chat-worker';
+export const combinedCandidateId = '747a4e20-e2c0-4774-bb6b-4d88eab9b28a';
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const canonical = value => JSON.stringify(value, (_, item) => item && !Array.isArray(item) && typeof item === 'object'
   ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item);
@@ -51,8 +54,12 @@ export function validateCandidate(baseline, candidate, sourceSha, snapshotActiva
 
 export function createTransport(token, request = fetch) {
   assert.ok(token, 'Missing existing deploy credential');
+  const exactReads = [
+    readbackPaths.settings, readbackPaths.adminDeployment, readbackPaths.adminVersion,
+    readbackPaths.artifact(combinedCandidateId),
+  ];
   return async (path, method = 'GET', body) => {
-    assert.ok((method === 'GET' && (path === ROOT + '/deployments' || new RegExp('^' + ROOT + '/versions/[a-f0-9-]{36}$').test(path)))
+    assert.ok((method === 'GET' && (exactReads.includes(path) || path === ROOT + '/deployments' || new RegExp('^' + ROOT + '/versions/[a-f0-9-]{36}$').test(path)))
       || (method === 'POST' && path === ROOT + '/deployments'), 'Outside Kenji promotion scope');
     const response = await request('https://api.cloudflare.com/client/v4' + path, {
       method, redirect: 'error', signal: AbortSignal.timeout(30000),
@@ -65,9 +72,35 @@ export function createTransport(token, request = fetch) {
   };
 }
 
-export async function promote({ call, baselineId, candidateId, sourceSha, snapshotActivation = false, autoReplyActivation = false }) {
+async function verifyCombinedArtifact(call, baseline, candidate) {
+  assert.equal(candidate.annotations?.['workers/commit_sha'], pins.source_merge_sha, 'Combined candidate source annotation drift');
+  assert.equal(candidate.annotations?.['workers/message'], 'Kenji #3322 upload-only ' + pins.candidate_sha256, 'Combined candidate upload annotation drift');
+  assert.equal(baseline.id, pins.baseline_version);
+  assert.equal(candidate.id, combinedCandidateId);
+  config(await call(readbackPaths.settings), baseline);
+  const artifact = await call(readbackPaths.artifact(combinedCandidateId));
+  assert.equal(artifact.id, combinedCandidateId, 'Combined artifact version drift');
+  assert.equal(artifact.main_module, pins.module, 'Combined artifact entry drift');
+  const modules = new Map(artifact.modules.map(m => [m.name, Buffer.from(m.content_base64, 'base64')]));
+  assert.equal(modules.size, artifact.modules.length, 'Duplicate readback module');
+  const sidecar = pins.module + '.map';
+  const expected = Object.fromEntries(Object.entries(pins.baseline_module_sha256).map(([name, raw_sha256]) => [name, { raw_sha256 }]));
+  expected[pins.module] = { raw_sha256: pins.candidate_sha256 };
+  expected[sidecar] = { raw_sha256: pins.candidate_source_map.sha256, canonical_sha256: pins.candidate_source_map.sha256 };
+  return verifyReadbackHashes(expected, readbackModuleHashes(modules), sidecar);
+}
+
+export async function promote({ call, baselineId, candidateId, sourceSha, snapshotActivation = false, autoReplyActivation = false, ownerReadback }) {
   for (const id of [baselineId, candidateId]) assert.match(id || '', uuid);
   assert.notEqual(baselineId, candidateId);
+  const combined = candidateId === combinedCandidateId;
+  if (combined) {
+    assert.equal(pins.release_ready, true, 'Combined candidate is not release-ready');
+    assert.equal(baselineId, pins.baseline_version, 'Combined candidate baseline is not pinned');
+    assert.equal(sourceSha, pins.source_merge_sha, 'Combined candidate source is not pinned');
+    assert.ok(!snapshotActivation && !autoReplyActivation, 'Combined candidate allows no activation flags');
+    assert.equal(typeof ownerReadback, 'function', 'Missing authenticated kill-switch reader');
+  }
   const active = async () => {
     const deployment = (await call(ROOT + '/deployments')).deployments[0];
     assert.equal(deployment.versions.length, 1, 'Split traffic requires separate review');
@@ -76,10 +109,15 @@ export async function promote({ call, baselineId, candidateId, sourceSha, snapsh
   };
   const before = await active();
   assert.equal(before.versions[0].version_id, baselineId, 'Active baseline drift');
+  if (combined) assert.equal(before.id, pins.baseline_deployment, 'Combined baseline deployment drift');
   const baseline = await call(ROOT + '/versions/' + baselineId);
   const candidate = await call(ROOT + '/versions/' + candidateId);
   validateCandidate(baseline, candidate, sourceSha, snapshotActivation, autoReplyActivation);
-  assert.equal((await active()).id, before.id, 'Deployment drift before promotion');
+  const map = combined ? await verifyCombinedArtifact(call, baseline, candidate) : null;
+  const killSwitch = combined ? await readOwnerControl(call, ownerReadback) : null;
+  const recheck = await active();
+  assert.equal(recheck.id, before.id, 'Deployment drift before promotion');
+  if (combined) assert.equal(recheck.versions[0].version_id, baselineId, 'Active baseline drift before promotion');
   // One write, no retries even when outcome is unknown.
   const written = await call(ROOT + '/deployments', 'POST', {
     strategy: 'percentage', versions: [{ version_id: candidateId, percentage: 100 }],
@@ -90,6 +128,7 @@ export async function promote({ call, baselineId, candidateId, sourceSha, snapsh
   validateCandidate(baseline, await call(ROOT + '/versions/' + candidateId), sourceSha, snapshotActivation, autoReplyActivation);
   return { worker: 'member-dashboard-chat-worker', deployment: after.id, version: candidateId,
     auto_reply: candidate.resources.bindings.find(item => item.name === 'LINE_AUTO_REPLY_ENABLED')?.text === 'true' ? 'ON' : 'OFF', model: 'OFF', config_unchanged: !(snapshotActivation || autoReplyActivation),
+    ...(combined ? { exact_code_hash_verified: true, source_map_readback: map, kill_switch_before_promotion: killSwitch } : {}),
     snapshot_enabled: snapshotActivation, route_writes: 0, secret_writes: 0 };
 }
 
@@ -97,6 +136,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const result = await promote({ call: createTransport(process.env.CLOUDFLARE_API_TOKEN),
     baselineId: process.env.BASELINE_VERSION, candidateId: process.env.CANDIDATE_VERSION,
     sourceSha: process.env.SOURCE_SHA, snapshotActivation: process.env.MEMBER_REPLY_SNAPSHOT_ACTIVATION === 'true',
-    autoReplyActivation: process.env.KENJI_AUTO_REPLY_ACTIVATION === 'true' });
+    autoReplyActivation: process.env.KENJI_AUTO_REPLY_ACTIVATION === 'true',
+    ownerReadback: process.env.CANDIDATE_VERSION === combinedCandidateId
+      ? createKillSwitchReadback(process.env.AIRTABLE_API_KEY) : undefined });
   console.log(JSON.stringify(result));
 }
