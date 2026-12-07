@@ -81,9 +81,24 @@
   ],
   "routes": [],
   "production_bindings": [],
-  "hosted_access": "pending review and verification",
-  "hosted_e2e": "pending",
-  "deployment_version_ids": [],
+  "hosted_access": "Owner-only Cloudflare Access on the adapter's workers.dev hostname. The checked-in Wrangler configuration defaults to private; deployed subdomain state is recorded separately.",
+  "hosted_e2e": "All six fixture details verified in an existing authenticated Owner browser session; clean-session Access and a fresh Owner sign-in remain to be verified.",
+  "deployment_version_ids": [
+    {
+      "worker": "mmd-money-control-3372-staging",
+      "version_id": "dc5ff9de-05b6-4672-86f7-16001d3612e9",
+      "traffic_percent": 100,
+      "workers_dev": true,
+      "preview_urls": false
+    },
+    {
+      "worker": "mmd-money-control-3372-fixtures",
+      "version_id": "9a142a85-d0f7-4f54-88a7-4619f5207230",
+      "traffic_percent": 100,
+      "workers_dev": false,
+      "preview_urls": false
+    }
+  ],
   "local_preflight": {
     "passed": 24,
     "failed": 0,
