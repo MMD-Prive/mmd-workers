@@ -65,3 +65,11 @@ bucket_name = "mmd-hype-compcard-state"
 binding = "TELEGRAM_ROUTER"
 service = "telegram-worker"
 
+[[durable_objects.bindings]]
+name = "ETA_INTENTS"
+class_name = "EtaIntentCoordinator"
+
+[[migrations]]
+tag = "eta-intents-v1"
+new_sqlite_classes = ["EtaIntentCoordinator"]
+

@@ -3072,10 +3072,9 @@ async function handleModelSessionAction(req, env) {
     if (!fresh.ok) return modelSessionJson({ok:false,error:fresh.error},fresh.status);
     const freshState=modelSessionStateFromRecord(fresh.tables,fresh.session),freshView=modelSessionResponseSession(fresh.tables,fresh.session);
     if (fresh.session.id!==reread.session.id || freshView.location_name!==currentSession.location_name || await meetingBinding(env,fresh.session)!==body.context_binding || !resolveModelSessionTransition(action,freshState.state).ok) return modelSessionJson({ok:false,error:'location_report_session_changed'},409);
-    // A Jobs receipt proves the ETA, not that an earlier Admin transition completed.
-    // Never rewind a newer lifecycle state on a replay or an intervening transition.
-    if (normalizeSessionState(freshState.state)!==transition.to &&
-        (locationEta.idempotent!==false || normalizeSessionState(freshState.state)!==normalizeSessionState(stateInfo.state))) {
+    // The ETA receipt proves a Jobs write. Airtable offers no conditional
+    // Sessions PATCH to prevent rewinding a concurrent lifecycle transition.
+    if (normalizeSessionState(freshState.state)!==transition.to) {
       return modelSessionJson({ok:false,error:'location_report_state_review_required'},409);
     }
     reread=fresh;stateInfo=freshState;
@@ -3098,7 +3097,7 @@ async function handleModelSessionAction(req, env) {
     patch[reasonField] = decline.reason;
   }
 
-  const updated = locationReport && normalizeSessionState(stateInfo.state)===transition.to
+  const updated = locationReport
     ? {ok:true,id:reread.session.id,fields:reread.session.fields}
     : await airtablePatchById(env, reread.tables.sessions.table, reread.session.id, patch);
   if (!updated.ok) return modelSessionJson({ ok: false, error: "schema_not_ready" }, 503);

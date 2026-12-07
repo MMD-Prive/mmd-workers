@@ -1,0 +1,13 @@
+--- a/events-worker/src/model-eta-wrapper.js
++++ b/events-worker/src/model-eta-wrapper.js
+@@ -231,6 +231,10 @@
+         await storage.delete(['pending', key]);
+         return response;
+       }
++
++      // Post-migration fallback: let the next request reconcile a standalone
++      // ETA. A location report still reads back the Jobs receipt immediately.
++      if (!body.location_report) return response;
+
+       // A timed-out PATCH may already have committed. Read back the original
+       // intent once, with no retry of the write or release on an empty read.
