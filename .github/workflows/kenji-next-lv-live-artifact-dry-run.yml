@@ -1,0 +1,55 @@
+name: Kenji NEXT LV live artifact dry run
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/kenji-next-lv-live-artifact-dry-run.yml'
+      - 'member-dashboard-chat-worker/releases/kenji-next-lv/**'
+  workflow_dispatch:
+    inputs:
+      approved_workflow_sha:
+        description: Exact reviewed current main SHA
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    if: github.event_name == 'pull_request' || (github.ref == 'refs/heads/main' && inputs.approved_workflow_sha == github.sha)
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: member-dashboard-chat-worker/releases/kenji-next-lv
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: node --test contracts.test.mjs
+
+  dry-run:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.approved_workflow_sha == github.sha
+    needs: contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: mmd-production-mutation
+    defaults:
+      run:
+        working-directory: member-dashboard-chat-worker/releases/kenji-next-lv
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Compare active version, bindings, and every original module
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node validate.mjs
