@@ -1,3 +1,5 @@
+import {richMenuNavigation, resolveRichMenuNavigation} from './rich-menu-navigation-reply.mjs';
+import {resolveKenjiLiveMemberContext} from './kenji-live-member-truth-adapter.mjs';
 import {approvedCategoryReply, withCategoryReplyGrant, membershipUriButton, phase2MyStatusReply} from './kenji-reply-category-gate.mjs';
 import {careBackOctoberReply} from './kenji-care-back-october.mjs';
 import {lineIntakeCommand, readLineIntakeCatalog, resolveLineIntakeReply} from './kenji-line-intake-commands.mjs';
@@ -69,7 +71,13 @@ export async function runApprovedCategoryTurn(env, event, initialRuntime, io) {
     const routedEvent = ['package','regis','apply'].includes(topic) ? {...event,message:{...event.message,text:topic}} : event;
     const intake = lineIntakeCommand(routedEvent);
     try {
-      if (topic === 'per_review') {
+      const navigation = richMenuNavigation(event);
+      if (navigation?.menu === 'private' && navigation.button >= 1 && navigation.button <= 5) {
+        const reply = await resolveRichMenuNavigation(event, {
+          getContext: () => resolveKenjiLiveMemberContext(env, event.source.userId, 'support'),
+        });
+        decision = {...reply, intent:'approved_command', reply_source:'category_private_navigation'};
+      } else if (topic === 'per_review') {
         decision = {...silent, handoff_required:true, handoff_reason:'explicit:per_review'};
       } else if (command === 'my_status' || topic === 'checkpts' || intake) {
         const continuity = await io.continuity();

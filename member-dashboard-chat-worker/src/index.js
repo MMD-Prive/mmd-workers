@@ -1,3 +1,4 @@
+import { richMenuNavigation } from "./rich-menu-navigation-reply.mjs";
 import { hasKenjiProfilePriceText } from "../../shared/kenji-profile-price-text.mjs";
 import { restrictedReplyCategories } from './kenji-reply-category-gate.mjs';
 import { careBackOctoberReply } from './kenji-care-back-october.mjs';
@@ -464,6 +465,8 @@ function isPerContinuityRequest(text = "") {
 }
 
 export function inferLineIntent(text = "", event = {}) {
+  const navigation = richMenuNavigation(event);
+  if (navigation?.menu === "private" && navigation.button > 0) return "rich_menu_navigation";
   const normalized = normalizeLookup(text);
   if (!normalized) {
     if (event?.type === "follow") return "new_follow";
