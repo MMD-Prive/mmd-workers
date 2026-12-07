@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createLineSignature, inferLineIntent } from "../src/index.js";
 import { handleKenjiSeedLineRequest } from "../src/kenji-seed-line-runtime.mjs";
-import { getMmdRichMenuActionMap, getMmdRichMenuDestinationMap } from "../src/mmd-rich-menu-scheduled-runtime.mjs";
+import { CAPABILITIES, resolveMemberEntitlements } from "../../auth-worker/src/member-entitlement-resolver.js";
+import { classifyMmdUsers, getMmdRichMenuActionMap, getMmdRichMenuDestinationMap } from "../src/mmd-rich-menu-scheduled-runtime.mjs";
 
 async function run(data, { category = false, kill = false, globalKill = false, takeover = false, auto = true, deterministic = false, firstContact = false, mode = "active", redelivery = false, intake = true, signatureValid = true, message = "", matrixState = null, rightsCommand = false, memberTruth = null, memberTruthByIntent = null } = {}) {
   const replies = [], reads = [], memberTruthCalls = [];
@@ -233,4 +234,59 @@ test("private navigation retains category controls", async () => {
     assert.equal((await run(data, {category:true, ...options})).replies.length, 0);
   }
   assert.equal((await run(data + "&button=2", {category:true})).replies.length, 0);
+});
+
+const expectedMenus = {
+  unverified: "guest",
+  public_member: "public", elite: "public", red_card: "public", guest_pass: "public",
+  private_standard: "private", private_premium: "private", vip: "private", svip: "private", black_card: "private",
+  expired: "public", grace: "public", blocked: "public",
+};
+for (const tier of ["unverified", ...Object.values(CAPABILITIES), "expired", "grace", "blocked"]) {
+  const now = new Date("2026-12-07T12:00:00Z");
+  const id = "U" + "1".repeat(32);
+  const verified = tier !== "unverified";
+  const inactive = ["expired", "grace", "blocked"].includes(tier);
+  const membershipState = inactive ? tier : "active";
+  const rows = verified ? [{ fields: {
+    line_user_id: id, capability: inactive ? "private_premium" : tier,
+    member_lifecycle_status: membershipState,
+    expire_at: { expired: "2026-08-01", grace: "2026-12-06" }[tier] || "2027-03-01",
+  } }] : [];
+  const groups = classifyMmdUsers([{ fields: { line_user_id: id, "Verification Status": verified ? "verified" : "pending" } }], rows, now);
+  const menu = expectedMenus[tier];
+  const envelope = resolveMemberEntitlements(rows, { now: now.toISOString() }).access.private_visibility_envelope;
+  const memberTruth = { ok: true, authority: "my_mmd_entitlement_resolver_v1", identity_status: verified ? "resolved" : "unresolved",
+    membership: { level: inactive ? "private_premium" : tier, lifecycle: membershipState, private_visibility_envelope: envelope } };
+  for (const [button, action] of getMmdRichMenuActionMap()[menu].entries()) {
+    test(`Tier QA ${tier} · ${action.label}`, async () => {
+      assert.deepEqual(groups[menu], [id]);
+      const destination = getMmdRichMenuDestinationMap()[menu][button];
+      if (action.type === "uri") {
+        assert.equal(action.uri, "https://www.mmdbkk.com/concierge/kenji?source=line&entry_route=rich_menu_private_kenji");
+        return;
+      }
+      const result = await run(action.data, { category: true, memberTruth });
+      assert.equal(result.status, 200);
+      assert.equal(result.replies.length, 1);
+      const text = result.replies[0].messages[0].text;
+      if (destination.uri) assert.ok(text.endsWith(destination.uri));
+      else assert.match(text, /เปอร์|Kenji|ฮิโตะ/);
+    });
+  }
+}
+
+test("category mode falls back to verification when a Private model or booking entitlement is unavailable", async () => {
+  const map = getMmdRichMenuDestinationMap();
+  for (const button of [1, 2]) {
+    for (const memberTruthByIntent of [
+      { "": { body: { ok: false }, httpStatus: 503 } },
+      { "": { body: { ok: true, authority: "my_mmd_entitlement_resolver_v1", identity_status: "resolved",
+        membership: { level: "public_member", lifecycle: "active", private_visibility_envelope: "none" } } } },
+    ]) {
+      const result = await run(`mmd_action=rich_menu&menu=private&button=${button}`, { category: true, memberTruthByIntent });
+      assert.equal(result.replies.length, 1);
+      assert.ok(result.replies[0].messages[0].text.endsWith(map.public[4].uri));
+    }
+  }
 });

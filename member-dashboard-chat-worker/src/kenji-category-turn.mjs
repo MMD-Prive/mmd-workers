@@ -72,11 +72,11 @@ export async function runApprovedCategoryTurn(env, event, initialRuntime, io) {
     const intake = lineIntakeCommand(routedEvent);
     try {
       const navigation = richMenuNavigation(event);
-      if (navigation?.menu === 'private' && navigation.button >= 1 && navigation.button <= 5) {
+      if (navigation && (navigation.menu !== 'private' || navigation.button > 0)) {
         const reply = await resolveRichMenuNavigation(event, {
           getContext: () => resolveKenjiLiveMemberContext(env, event.source.userId, 'support'),
         });
-        decision = {...reply, intent:'approved_command', reply_source:'category_private_navigation'};
+        decision = {...reply, intent:'approved_command', reply_source: navigation.menu === 'private' ? 'category_private_navigation' : 'category_public_navigation'};
       } else if (topic === 'per_review') {
         decision = {...silent, handoff_required:true, handoff_reason:'explicit:per_review'};
       } else if (command === 'my_status' || topic === 'checkpts' || intake) {

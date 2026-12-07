@@ -466,7 +466,7 @@ function isPerContinuityRequest(text = "") {
 
 export function inferLineIntent(text = "", event = {}) {
   const navigation = richMenuNavigation(event);
-  if (navigation?.menu === "private" && navigation.button > 0) return "rich_menu_navigation";
+  if (navigation && (navigation.menu !== "private" || navigation.button > 0)) return "rich_menu_navigation";
   const normalized = normalizeLookup(text);
   if (!normalized) {
     if (event?.type === "follow") return "new_follow";
