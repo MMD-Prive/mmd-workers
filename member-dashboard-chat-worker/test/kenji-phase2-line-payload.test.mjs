@@ -11,7 +11,7 @@ const source=readFileSync(new URL('../src/kenji-seed-line-runtime.mjs',import.me
 const start=source.indexOf('async function sendReply('), end=source.indexOf('\nasync function runLegacyShadow(',start);
 assert.ok(start>=0 && end>start);
 const env={KENJI_LINE_REPLY_CATEGORY_MODE:'approved_qa_promo',KENJI_LINE_APPROVED_PROMO_ENABLED:'true',LINE_CHANNEL_ACCESS_TOKEN:'fixture-only'};
-const now=Date.parse('2026-11-30T23:59:59.999+07:00');
+const now=Date.parse('2026-12-10T23:59:59.999+07:00');
 function fixture(){
   const posts=[];
   const send=runInNewContext('('+source.slice(start,end).trim()+')',{
@@ -21,7 +21,7 @@ function fixture(){
   });
   return {send,posts};
 }
-for(const text of ['CARE BACK','โปรเดือนนี้','โปรสมาชิก'])test(text+' serializes a persistent LINE card with mobile and desktop actions',async()=>{
+for(const text of ['CARE BACK','Promotion','โปรเดือนนี้','โปรสมาชิก'])test(text+' serializes a persistent LINE card with mobile and desktop actions',async()=>{
   const {send,posts}=fixture();
   const d=phase2MyStatusReply({type:'message',message:{type:'text',text},source:{type:'user'}},env,now);
   const r=await send(withCategoryReplyGrant(env,'fixture',d),'fixture',d.text,membershipUriButton(d));
@@ -69,5 +69,5 @@ test('campaign disabled, group and expired events cannot produce a card decision
   const event={type:'message',message:{type:'text',text:'CARE BACK'},source:{type:'user'}};
   assert.equal(phase2MyStatusReply(event,{...env,KENJI_LINE_APPROVED_PROMO_ENABLED:'false'},now),null);
   assert.equal(phase2MyStatusReply({...event,source:{type:'group'}},env,now),null);
-  assert.equal(phase2MyStatusReply(event,env,Date.parse('2026-12-01T00:00:00+07:00')),null);
+  assert.equal(phase2MyStatusReply(event,env,Date.parse('2026-12-11T00:00:00+07:00')),null);
 });

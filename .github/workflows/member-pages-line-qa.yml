@@ -21,4 +21,4 @@ jobs:
         with:
           node-version: "24"
       - run: node isolated-qa-staging-worker/scripts/build-artifact.mjs --modules-only
-      - run: node --test member-pages-line-qa/index.test.mjs isolated-qa-staging-worker/sigil-member-entry.test.mjs isolated-qa-staging-worker/gateway.test.mjs
+      - run: node --test member-pages-line-qa/index.test.mjs isolated-qa-staging-worker/sigil-member-entry.test.mjs isolated-qa-staging-worker/gateway.test.mjs isolated-qa-staging-worker/membership-binding-redirect.test.mjs

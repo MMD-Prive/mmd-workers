@@ -73,7 +73,8 @@ test("approved LINE QA member reads existing Premium expiry and canonical quote 
   const h = harness(t);
   const gateway = createStagingEntry(async token => token === h.proof ? h.current.lineSubject : null);
   const gatewayEnv = { QA_ENABLED: "true", QA_LIFF_ID: "2012247942-w3oDpgpB", QA_LINE_CHANNEL_ID: channel,
-    MY_MMD_QA_MEMBER_SESSION: "true", QA_LINE_SUBJECT: h.current.lineSubject, QA_AUTH_RESOLVER_SECRET: randomUUID(),
+    MY_MMD_QA_MEMBER_SESSION: "true", QA_LINE_SUBJECT: h.current.lineSubject, QA_SIGIL_APPROVED_MEMBER_SUBJECT: h.current.lineSubject,
+    QA_AUTH_RESOLVER_SECRET: randomUUID(),
     QA_STORAGE: {}, QA_AUTH: h.env.QA_AUTH, QA_LIFF_PAYMENT_UI: { fetch() { throw new Error("unexpected asset fetch"); } },
     QA_MEMBER_PAGES: { fetch: req => worker.fetch(req, h.env) } };
   const send = (path, opts) => gateway.fetch(new Request(origin + path, opts), gatewayEnv);
@@ -244,4 +245,91 @@ test("Pay uses the scoped QA reader and rejects an ambiguous fresh read", async 
   duplicate = true;
   assert.equal((await h.send(membership,{headers})).status,403);
   assert.equal((await h.send(renewal,{headers})).status,403);
+});
+
+function realReader(h, packages) {
+  const memberId = "synthetic-only";
+  const secret = randomUUID();
+  const readerEnv = {
+    QA_REAL_MEMBER_LINK: JSON.stringify({qaSubject:h.current.lineSubject,recordSubject:h.current.recordSubject,memberId}),
+    QA_REAL_MEMBER_READER_SECRET:secret, QA_SIGIL_PACKAGE_READ_ENABLED:"true",
+    AIRTABLE_MEMBER_PACKAGES_MEMBER_ID_FIELD:"member_id", AIRTABLE_TABLE_MEMBER_PACKAGES:"member_packages",
+    AIRTABLE_BASE_ID:"app_test", AIRTABLE_API_KEY:"test-only", AIRTABLE_TABLE_MEMBERS:"Members",
+    AIRTABLE_HTTP:{fetch(req) {
+      const url = new URL(req.url);
+      if (url.pathname.endsWith("/Members")) return Response.json({records:[{fields:{member_id:memberId}}]});
+      return Response.json({records:packages()});
+    }}
+  };
+  return {memberId, secret, readerEnv};
+}
+
+test("with the real reader on, Pay and Home agree when the member has no SĪGIL package", async t => {
+  const h = harness(t);
+  const reader = (await import("../auth-worker/src/qa-real-member-reader.mjs")).default;
+  let packages = [];
+  const {secret, readerEnv} = realReader(h, () => packages);
+  const homeSecret = h.env.QA_AUTH_RESOLVER_SECRET;
+  Object.assign(h.env, {QA_PAY_REAL_PROFILE:"true", QA_REAL_MEMBER_READER_SECRET:secret,
+    QA_REAL_MEMBER_READER:{fetch:req=>reader.fetch(req,readerEnv)}});
+  delete h.env.QA_AUTH;
+  delete h.env.QA_APPROVED_MEMBER_LINKS;
+  const headers = h.headers(await h.login());
+  const pay = await (await h.send(membership,{headers})).json();
+  assert.deepEqual(pay.worlds.sigil, {state:"none",tier:null,expiresAt:null});
+  assert.deepEqual(await (await h.send(renewal,{headers})).json(),
+    {ok:true, schema:"mmd_liff_renewal_offer_v1", status:"unavailable", payment_available:false});
+  const home = (subject, key = homeSecret) => worker.fetch(new Request("https://member-pages-line-qa.internal/home/membership", {
+    method:"POST", headers:{"content-type":"application/json","x-mmd-member-resolver-secret":key},
+    body:JSON.stringify({lineSubject:subject}),
+  }), h.env);
+  assert.equal((await home(h.current.lineSubject, randomBytes(32).toString("hex"))).status, 403);
+  assert.equal((await home(lineSubject())).status, 403);
+  const none = await home(h.current.lineSubject);
+  assert.equal(none.status, 200);
+  assert.deepEqual(await none.json(), {member:{state:"none",tier:null,expiresAt:null}, offer:null});
+  packages = [{fields:{package_code:"premium",status:"active",end_date:"2027-01-31"}}];
+  const active = await (await home(h.current.lineSubject)).json();
+  assert.deepEqual(active.member, {state:"active",tier:"Premium",expiresAt:"2027-01-31"});
+  assert.equal(active.offer.amount, 2500);
+});
+
+test("the real reader is called with redirect manual: 200 is read, a redirect is refused without following it", async t => {
+  const h = harness(t);
+  const secret = randomUUID();
+  let reply;
+  const seen = [];
+  Object.assign(h.env, {QA_PAY_REAL_PROFILE:"true", QA_REAL_MEMBER_READER_SECRET:secret,
+    QA_REAL_MEMBER_READER:{async fetch(req) { seen.push(req.redirect); return reply(); }}});
+  const home = () => worker.fetch(new Request("https://member-pages-line-qa.internal/home/membership", {
+    method:"POST", headers:{"content-type":"application/json","x-mmd-member-resolver-secret":h.env.QA_AUTH_RESOLVER_SECRET},
+    body:JSON.stringify({lineSubject:h.current.lineSubject}),
+  }), h.env);
+  reply = () => Response.json({world:{state:"none",tier:null,expiresAt:null}, memberId:"synthetic-only"});
+  assert.equal((await home()).status, 200);
+  reply = () => new Response(null, {status:302, headers:{Location:"https://example.invalid/"}});
+  assert.equal((await home()).status, 503);
+  reply = () => { throw new TypeError("network"); };
+  assert.equal((await home()).status, 503);
+  reply = () => new Response("not json", {status:200});
+  assert.equal((await home()).status, 503);
+  assert.deepEqual([...new Set(seen)], ["manual"]);
+});
+
+test("real-member-match answers only confirmed/not confirmed and needs both secrets", async t => {
+  const h = harness(t);
+  const reader = (await import("../auth-worker/src/qa-real-member-reader.mjs")).default;
+  const {secret, readerEnv} = realReader(h, () => []);
+  Object.assign(h.env, {QA_REAL_MEMBER_READER_SECRET:secret, QA_REAL_MEMBER_READER:{fetch:req=>reader.fetch(req,readerEnv)}});
+  const match = (subject, key = h.env.QA_AUTH_RESOLVER_SECRET) => worker.fetch(new Request(
+    "https://member-pages-line-qa.internal/home/real-member-match", {method:"POST",
+      headers:{"content-type":"application/json","x-mmd-member-resolver-secret":key}, body:JSON.stringify({lineSubject:subject})}), h.env);
+  const ok = await match(h.current.lineSubject);
+  assert.equal(ok.status, 200);
+  assert.deepEqual(await ok.json(), {confirmed:true});
+  assert.equal((await match(lineSubject())).status, 403);
+  assert.equal((await match(h.current.lineSubject, randomBytes(32).toString("hex"))).status, 403);
+  assert.equal((await match("not-a-subject")).status, 403);
+  delete h.env.QA_REAL_MEMBER_READER;
+  assert.deepEqual(await (await match(h.current.lineSubject)).json(), {confirmed:false});
 });

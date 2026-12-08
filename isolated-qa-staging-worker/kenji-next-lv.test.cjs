@@ -40,6 +40,8 @@ class Source extends ResourceLoader {
     return null;
   }
 }
+const premiumBody = {member:{tier:'Premium',state:'active',expiresAt:'2027-01-31'},offer:{amount:2500,expiresAt:'2029-01-31'}};
+let membershipBody = premiumBody;
 async function load(world, view, lang = 'th', origin = qaOrigin, membershipStatus = 200) {
   const errors=[];
   const console = new VirtualConsole();
@@ -47,7 +49,7 @@ async function load(world, view, lang = 'th', origin = qaOrigin, membershipStatu
   const dom = new JSDOM(localFiles['index.live.html'], {
     url: origin+'/my-mmd/home?view='+view+'&world='+world+'&lang='+lang,
     pretendToBeVisual:true, runScripts:'dangerously', resources:new Source(world), virtualConsole:console,
-    beforeParse(window){window.matchMedia=()=>({matches:true,addEventListener(){},removeEventListener(){}});window.scrollTo=()=>{};window.fetch=async(url)=>url==='/qa/next-lv/home-access'?({ok:true,status:200,json:async()=>({audience:world})}):url==='/qa/next-lv/membership'?({ok:membershipStatus===200,status:membershipStatus,json:async()=>({member:{tier:'Premium',state:'active',expiresAt:'2027-01-31'},offer:{amount:2500,expiresAt:'2029-01-31'}})}):({ok:false,status:404,json:async()=>({})});}
+    beforeParse(window){window.matchMedia=()=>({matches:true,addEventListener(){},removeEventListener(){}});window.scrollTo=()=>{};window.fetch=async(url)=>url==='/qa/next-lv/home-access'?({ok:true,status:200,json:async()=>({audience:world})}):url==='/qa/next-lv/membership'?({ok:membershipStatus===200,status:membershipStatus,json:async()=>membershipBody}):({ok:false,status:404,json:async()=>({})});}
   });
   await new Promise(resolve => dom.window.addEventListener('load',resolve,{once:true}));
   await new Promise(resolve => setImmediate(resolve));
@@ -72,13 +74,11 @@ async function load(world, view, lang = 'th', origin = qaOrigin, membershipStatu
       assert.deepEqual([...doc.querySelectorAll('.kenji-actions > button')].map(x=>x.dataset.go),['booking','history','membership','care']);
       const bookingUrl=dom.window.eval('RT.bookingUrl(world)');
       // Both worlds use the one booking surface isolated QA serves; the server chooses Curated or SĪGIL PRIVATE.
-      const expectedLanguage = world === 'sigil' && lang !== 'th' ? lang : null;
       const destination = new URL(bookingUrl, dom.window.location.href);
       assert.equal(destination.origin, dom.window.location.origin);
-      assert.equal(destination.pathname, '/my-mmd/home');
-      assert.equal(destination.searchParams.get('view'), 'discovery');
-      assert.equal(destination.searchParams.get('lang'), expectedLanguage);
-      assert.ok(servedPaths.includes(new URL(bookingUrl,'https://qa.invalid').pathname),'booking target must be a route the QA worker serves: '+bookingUrl);
+      // Both worlds start Booking in the QA wizard; Discovery stays reachable from its own links.
+      assert.equal(destination.pathname, '/booking-test/server-index.html');
+      assert.deepEqual(Object.fromEntries(destination.searchParams), {server:'1', demo:'1', view:'booking', world:world === 'sigil' ? 'sigil' : 'curated'});
       const portrait=doc.querySelector('.kenji-portrait img').getAttribute('src');
       assert.equal(portrait,world==='sigil'?'kenji-booking/private-concierge.webp':'assets/kenji-mmd-prive-suit-v2.webp');
       for(const view of ['history','membership','care']){
@@ -112,6 +112,23 @@ async function load(world, view, lang = 'th', origin = qaOrigin, membershipStatu
     dom.window.close();
     checked++;
   }
+  for (const origin of ['https://mmdbkk.com', 'https://www.mmdbkk.com']) {
+    for (const world of ['public', 'sigil']) {
+      for (const lang of ['th', 'en', 'zh']) {
+        const dom = await load(world, 'concierge', lang, origin);
+        const doc = dom.window.document;
+        assert.equal(dom.window.eval('RT.bookingUrl(world)'), world === 'sigil' ? '/sigil/booking' : '/booking');
+        const chat = doc.querySelector('main a[href="/member/kenji"]');
+        assert.equal(chat?.textContent, {th: 'พิมพ์ถาม Kenji', en: 'Ask Kenji', zh: '询问 Kenji'}[lang]);
+        assert.equal(doc.querySelector('[data-kenji-sample]'), null);
+        dom.window.eval("go('menu', world)");
+        assert.equal(doc.querySelector('main a[href="/member/payments"]')?.href, origin + '/member/payments');
+        assert.equal(doc.querySelector('[data-go="qa-payments"]'), null);
+        dom.window.close();
+        checked++;
+      }
+    }
+  }
   for (const status of [200, 401, 403, 503]) {
     const dom = await load('sigil','membership','th',qaOrigin,status);
     const main = dom.window.document.querySelector('main');
@@ -125,6 +142,18 @@ async function load(world, view, lang = 'th', origin = qaOrigin, membershipStatu
     dom.window.close();
     checked++;
   }
+  // The QA reader confirmed the account but it has no SĪGIL package: say so, with no retry button.
+  membershipBody = {member:{state:'none',tier:null,expiresAt:null},offer:null};
+  {
+    const dom = await load('sigil','membership');
+    const main = dom.window.document.querySelector('main');
+    assert.match(main.textContent,/ยังไม่มีแพ็กเกจ SĪGIL/);
+    assert.doesNotMatch(main.textContent,/ยังอ่านข้อมูลสมาชิกไม่ได้|Premium/);
+    assert.equal(main.querySelector('[data-rt="reload"]'), null);
+    dom.window.close();
+    checked++;
+  }
+  membershipBody = premiumBody;
   for (const [origin, expected] of [
     [qaOrigin, 'https://liff.line.me/2012247942-w3oDpgpB?intent=status'],
     ['https://mmdbkk.com', productionLineUrl],

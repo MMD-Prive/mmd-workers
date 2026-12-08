@@ -134,11 +134,12 @@ html[data-mmd-app="2027"]:lang(zh) :is(.discovery-nav a,.discovery-back){font-fa
 .discovery-hero{position:relative;isolation:isolate;min-height:clamp(300px,86vw,390px);display:grid;align-items:end;background:#17120e;color:#fff8eb;overflow:hidden}
 .discovery-hero img,.discovery-hero::after{position:absolute;inset:0;width:100%;height:100%}
 .discovery-hero img{object-fit:cover;object-position:center top;z-index:-2}
-[data-mmd-world="sigil"] .discovery-hero img{object-position:62% center}
+[data-mmd-world="sigil"] .discovery-hero img{object-position:62% 20%}
 .discovery-hero::after{content:"";background:linear-gradient(0deg,rgba(11,8,6,.98),rgba(11,8,6,.85) 20%,rgba(11,8,6,.48) 46%,transparent 76%);z-index:-1}
 .discovery-hero-copy{padding:32px 22px 25px;max-width:390px}
 .discovery-hero-copy span{display:block;color:#ead1a2;font-size:11px;letter-spacing:.18em}
 .discovery-hero-copy h2{color:inherit;font-size:clamp(25px,6.8vw,35px);line-height:1.13;margin:8px 0}
+.discovery-hero-copy .hero-subheadline{font-weight:650;margin-bottom:4px}
 .discovery-hero-copy p{font-size:14px;line-height:1.55;margin:0;color:#fff3e2}
 .discovery-languages a:focus-visible,.discovery-hero a:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 </style>`;
@@ -236,7 +237,7 @@ export function discoveryNextVer(html, url, privateMember) {
   ].map(([tab, href, glyph, current]) =>
     `<a href="${href}"${current ? ' aria-current="page"' : ''}>${icon(glyph)}${tabLabels[tab][index]}</a>`).join('');
   const bottomBar = `<nav class="discovery-nav" aria-label="${label('เมนูหลัก', index)}">${tabs}</nav>`;
-  const hero = privateMember ? 'lv15/sigil/kenji-sigil-home-desktop-v1.webp'
+  const hero = privateMember ? 'hero-review/03-Booking-cover.webp'
     : 'approved-ae-20261119/A02-Mobile-Four-Friends-4x5.webp';
   const localize = value => value.replace(/^(\s*)(.*?)(\s*)$/s, (_, start, content, end) => start + label(content, index) + end);
   const switcher = locales.map(([id, lang, name, short]) => {
@@ -250,6 +251,7 @@ export function discoveryNextVer(html, url, privateMember) {
   <div class="discovery-hero-copy">
     <span data-mmd-role="eyebrow">${brand}</span>
     <h2 data-i18n="my_mmd_2027.discovery.hero_title">${label('ค้นพบคนที่คุณอยากพบ',index)}</h2>
+    <p class="hero-subheadline">${['โปรไฟล์และการจอง', 'Profiles and booking', '资料与预约'][index]}</p>
     <p data-i18n="my_mmd_2027.discovery.hero_description">${label('เลือกดูโปรไฟล์ หรือให้ Kenji ช่วยค้นหา',index)}</p>
   </div>
 </div>`;

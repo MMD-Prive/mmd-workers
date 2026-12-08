@@ -37,7 +37,11 @@ const RT = (() => {
   const brandName = () => (sig() ? 'ทาง SĪGIL' : 'MMD');
 
   const isIsolatedQa = location.hostname === '127.0.0.1';
+  // The canonical host also serves QA paths. Only the customer app can hand off to live services.
+  const isCustomerApp = ['https://mmdbkk.com', 'https://www.mmdbkk.com'].includes(location.origin)
+    && (location.pathname === '/my-mmd' || location.pathname.startsWith('/my-mmd/'));
   function bookingUrl(w) {
+    if (isCustomerApp) return w === 'sigil' ? '/sigil/booking' : '/booking';
     if (isIsolatedQa && w === 'curated') return '/my-mmd/home?view=discovery';
     return w === 'sigil' ? '/my-mmd/sigil/booking' : '/my-mmd/booking';
   }
@@ -238,7 +242,7 @@ const RT = (() => {
       && (qaPath === '/my-mmd-next-test' || qaPath.startsWith('/my-mmd-next-test/'));
     const chatEntry = onQa
       ? `<a class="primary" href="https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/qa/kenji-chat/${sig() ? 'private' : 'public'}">พิมพ์ถาม Kenji · ${sig() ? 'Private' : 'Public'}</a><button type="button" data-kenji-sample="${sig() ? 'member_area' : 'concierge'}">${sig() ? 'ถาม Kenji · SĪGIL คืออะไร' : 'ถาม Kenji · Kenji ช่วยอะไรได้บ้าง'}</button><p data-kenji-result role="status" aria-live="polite"></p>`
-      : note(`แชตกับ Kenji ใน ${sig() ? 'SĪGIL' : 'MY MMD'} จะเปิดเร็ว ๆ นี้ · ตอนนี้คุยกับผมได้ทาง LINE ครับ`);
+      : isCustomerApp ? `<a class="primary" href="/member/kenji">${({th:'พิมพ์ถาม Kenji',en:'Ask Kenji',zh:'询问 Kenji'})[rtLang()]}</a>` : note(`แชตกับ Kenji ใน ${sig() ? 'SĪGIL' : 'MY MMD'} จะเปิดเร็ว ๆ นี้ · ตอนนี้คุยกับผมได้ทาง LINE ครับ`);
     return `${head('KENJI · MEMBER CONCIERGE','วันนี้ให้ช่วยอะไร','เลือกเรื่องที่คุณอยากให้ผมดูแล')} ${photo('kenji')}<div class="message">ผมช่วยพาคุณไปยังขั้นตอนที่ต้องการได้ครับ เริ่มจอง ดูคำขอ หรือดูเรื่องสมาชิก</div><div class="quick-grid">${quick('calendar','เริ่มจอง','booking',true)}${quick('clock','งานของฉัน','history')}</div>${row('สมาชิก / ต่ออายุ','ไปยังข้อมูลสมาชิก','membership')}${row('Care Back / คูปอง','ดูสิทธิ์ของคุณ','care')}${chatEntry}`;
   }
   function networkError() {
@@ -255,7 +259,7 @@ const RT = (() => {
     'network-error': networkError, 'session-expired': sessionNeeded, 'booking-denied': access, 'booking-error': networkError,
     'coupon-terms': couponTerms, red };
 
-  return { rt, isIsolatedQa, LIVE, BOOKING, PAGES, boot, memberInfo, pointsInfo, bookingUrl, comingSoon, num, load };
+  return { rt, isIsolatedQa, isCustomerApp, LIVE, BOOKING, PAGES, boot, memberInfo, pointsInfo, bookingUrl, comingSoon, num, load };
 })();
 
 // ---------- hooks into the skin renderer ----------

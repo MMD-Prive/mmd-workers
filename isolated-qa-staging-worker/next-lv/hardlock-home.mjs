@@ -1,7 +1,7 @@
 import {discoveryNextVer} from './discovery-next-ver.mjs';
 import {personalMainAccess} from './personal-main-access-qa.mjs';
-import {digests,localFiles} from './next-lv-assets.mjs';
-import {bookingImages} from '../kenji-booking-art.mjs';
+import {digests,localFiles,reviewHeroAssets} from './next-lv-assets.mjs';
+import {bookingImages} from './kenji-booking-art.mjs';
 import {localizedHome, localizeAd} from './locale-home-qa.mjs';
 import {verifiedPrivateHome} from "./private-verified-home.mjs";
 import {discoveryHome,curatedPublishedHome} from './discovery-home.mjs';
@@ -29,6 +29,12 @@ function assetFailure(reason, upstreamStatus) {
 
 async function nextAsset(path, method, skinService) {
  const key=path.slice('/my-mmd-next-lv/'.length);
+ const reviewHero = key.startsWith('hero-review/') ? key.slice(12) : '';
+ if (Object.hasOwn(reviewHeroAssets, reviewHero)) {
+   const bytes = method === 'HEAD' ? null : Uint8Array.from(atob(reviewHeroAssets[reviewHero]), byte => byte.charCodeAt(0));
+   return new Response(bytes,{headers:{'Content-Type':'image/webp','Cache-Control':'private, no-store'}});
+ }
+
  if (Object.hasOwn(bookingImages,key)) {
    const bytes=Uint8Array.from(atob(bookingImages[key]),c=>c.charCodeAt(0));
    return new Response(method==='HEAD'?null:bytes,{headers:{'Content-Type':'image/webp','Cache-Control':'private, no-store'}});
@@ -98,7 +104,7 @@ export async function skin(request,env,ctx,base){
      const secret = env.QA_AUTH_RESOLVER_SECRET;
      if (!env.QA_MEMBER_PAGES?.fetch || typeof secret !== 'string' || secret.length < 32) return fail(503);
      const result = await env.QA_MEMBER_PAGES.fetch(new Request('https://member-pages-line-qa.internal/home/membership', {
-       method:'POST', redirect:'error', signal:AbortSignal.timeout(7000),
+       method:'POST', redirect:'manual', signal:AbortSignal.timeout(7000),
        headers:{'Content-Type':'application/json','x-mmd-member-resolver-secret':secret},
        body:JSON.stringify({lineSubject:account.subject}),
      }));

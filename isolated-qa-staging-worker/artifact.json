@@ -2,9 +2,9 @@
  "$comment": "The exact module set the staging Worker serves. scripts/build-artifact.mjs copies each source to dist/<name> and refuses to build if any hash differs, so a change to a module must update its hash here in the same PR.",
  "worker": "mmd-isolated-qa-staging",
  "recordedFrom": {
-  "version": "c2e48dcd",
-  "recordedAt": "2026-12-06T04:35Z",
-  "how": "Cloudflare workers_get_worker_code, 60 modules, byte-compared"
+  "version": "0a85b522",
+  "recordedAt": "2026-12-08T09:30Z",
+  "how": "Cloudflare workers_get_worker_code, 65 modules, byte-compared. The live upload used gateway.mjs as its entry point; this record keeps entry3250.mjs as main."
  },
  "main": "entry3250.mjs",
  "modules": [
@@ -35,8 +35,8 @@
   {
    "name": "booking-qa-gateway.mjs",
    "source": "booking-qa-gateway.mjs",
-   "sha256": "69537b1edcd4c4ab278844968a53b085c4dd860bd6d79cc821da6b054319e700",
-   "bytes": 5891
+   "sha256": "c9794a6641e7234594320eb4ba5f8f8ecabf82e7ad2fc02e57cd3d495465c4fc",
+   "bytes": 10629
   },
   {
    "name": "booking-test-api.mjs",
@@ -89,8 +89,8 @@
   {
    "name": "discovery-next-ver.mjs",
    "source": "next-lv/discovery-next-ver.mjs",
-   "sha256": "c212a239a6a17a0d3ec3e6735b2219c18c68e477b77680e248ed7e54ea3beb26",
-   "bytes": 23887
+   "sha256": "73de6fab298955fa6f3a1bac1c6e4adf2b0b7340e2eac32a5019b2992e587472",
+   "bytes": 24296
   },
   {
    "name": "entry-brand.mjs",
@@ -99,10 +99,16 @@
    "bytes": 2142
   },
   {
+   "name": "curated-payment-history.mjs",
+   "source": "curated-payment-history.mjs",
+   "bytes": 2117,
+   "sha256": "89b3ba05316faf10f3c1e5dc3e2df4f8f51aa3a47eb0c11a483f506c30164a0e"
+  },
+  {
    "name": "entry3250.mjs",
    "source": "entry3250.mjs",
-   "sha256": "1b5b17729ac42f355ea8bec2504937829f51748461b75d3d25d59e0fe28c91ed",
-   "bytes": 1744
+   "sha256": "19ef8d4c5f113545d95b9901e072c07b60e63c0043863cb1943bdc190c7d6a79",
+   "bytes": 1929
   },
   {
    "name": "entrypoints.mjs",
@@ -119,8 +125,8 @@
   {
    "name": "gateway.mjs",
    "source": "gateway.mjs",
-   "sha256": "e2255ed85b1000d7443e5032808ed05de923806b889608ab0b5298998066783d",
-   "bytes": 19237
+   "sha256": "c56a7b0d9cc10ee8d94e6a66b6035e5fa7a4b6c7c50a204ce838ac184e9b5078",
+   "bytes": 19795
   },
   {
    "name": "hardlock-art.mjs",
@@ -131,8 +137,8 @@
   {
    "name": "hardlock-home.mjs",
    "source": "next-lv/hardlock-home.mjs",
-   "sha256": "5f70e5d0fcf443ba68e44c6dd9b8bc8bfd06fb5ca22470ba5d56238f69bdfb87",
-   "bytes": 16035
+   "sha256": "3b04283fc4e49f66a84b92e98f0e491fe5fc21ff6de927740b47e00ec63f3863",
+   "bytes": 16413
   },
   {
    "name": "home-session-audit.mjs",
@@ -143,13 +149,13 @@
   {
    "name": "identity-verification.mjs",
    "source": "identity-verification.mjs",
-   "sha256": "04dbbf55fa9c42606b3ae46d78a485e180f708a6a5db7f82bdba03c40d849cb6",
-   "bytes": 2602
+   "sha256": "f986bc78913fa28d56b8f04ad21dc1e4f15bb532e3ddeecb9787dba525855635",
+   "bytes": 2700
   },
   {
    "name": "kenji-cta-qa.mjs",
    "source": "kenji-cta-qa.mjs",
-   "sha256": "1a7396b1d4a72dd4d93192c94c78252886e92f62119b8f038b24fec18d105037",
+   "sha256": "349fd44e4dedfe31f1bec362084dda81f2be7a2c93aa4fcd2c25542db137460b",
    "bytes": 1619498
   },
   {
@@ -167,7 +173,7 @@
   {
    "name": "kenji-skin.mjs",
    "source": "kenji-skin.mjs",
-   "sha256": "f208573fef89b6f7bc9ffa20eed0006a9f756e4dddef1af9c645535fd7d67c36",
+   "sha256": "b696f519f667b6ab4f1c94f0c61c58515135dc52dc7fbfe1dec6951ad7d7d7a1",
    "bytes": 3877
   },
   {
@@ -251,14 +257,14 @@
   {
    "name": "next-lv-assets.mjs",
    "source": "next-lv/next-lv-assets.mjs",
-   "sha256": "1255d1704a2d95684c183a181973fdc2121f634f368f1afb26244c12d645c660",
-   "bytes": 103427
+   "sha256": "2ea1be9c1e24f45a9a78f2c1a6c0f4b44e0a16b11c59ffd7d5b91fcea3230992",
+   "bytes": 4947536
   },
   {
    "name": "next-lv-bootstrap.mjs",
    "source": "next-lv/next-lv-bootstrap.mjs",
-   "sha256": "a7e352bb9c60d322d691fc3e3067199514c642f18ea66160b2568b711c629d0b",
-   "bytes": 702442
+   "sha256": "939069799a5cec89501f26ceac4b0d255d31571082bdeb987295f5fae88fe68b",
+   "bytes": 702973
   },
   {
    "name": "owner-access.mjs",
@@ -382,10 +388,16 @@
    "bytes": 7222
   },
   {
+   "name": "isolated-qa-staging-worker/real-member-link-capture.mjs",
+   "source": "real-member-link-capture.mjs",
+   "bytes": 1340,
+   "sha256": "8fec0111eb84e231a6fc98a88ffd549736f6ecdec71c09dbb05025cf3d24c466"
+  },
+  {
    "name": "isolated-qa-staging-worker/sigil-member-entry.mjs",
    "source": "sigil-member-entry.mjs",
-   "bytes": 9826,
-   "sha256": "b0bd629036473c3766b40a1875a19655dfe883b00320f79a15bc51a7a843b7da"
+   "bytes": 17262,
+   "sha256": "76549ccfd0fce6ba6995342a398b7c541d63df08e936f3ead088747db59f7301"
   },
   {
    "name": "shared/member-worlds.mjs",

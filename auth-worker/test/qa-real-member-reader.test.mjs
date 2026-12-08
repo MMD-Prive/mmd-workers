@@ -35,3 +35,35 @@ test("existing QA caller receives only the unique approved match", async t => {
   assert.equal((await worker.fetch(new Request("https://auth.internal/v1/admin/access/grant",{method:"POST"}),env)).status,404);
   assert.equal(reads,4);
 });
+
+test("SĪGIL profile read passes a member with no SĪGIL package through as state none", async t => {
+  const qaSubject = "U" + "c".repeat(32);
+  const recordSubject = "U" + "d".repeat(32);
+  const memberId = "synthetic-member";
+  const readerSecret = "s".repeat(32);
+  const env = {QA_REAL_MEMBER_READER_SECRET: readerSecret, QA_SIGIL_PACKAGE_READ_ENABLED: "true",
+    QA_REAL_MEMBER_LINK: JSON.stringify({qaSubject, recordSubject, memberId}),
+    AIRTABLE_API_KEY: "test-only", AIRTABLE_BASE_ID: "app_test", AIRTABLE_TABLE_MEMBERS: "Members",
+    AIRTABLE_MEMBERS_LINE_USER_ID_FIELD: "line_id", AIRTABLE_TABLE_MEMBER_PACKAGES: "member_packages",
+    AIRTABLE_MEMBER_PACKAGES_MEMBER_ID_FIELD: "member_id"};
+  let packages;
+  t.mock.method(globalThis, "fetch", async input => {
+    const url = new URL(input);
+    if (url.pathname.endsWith("/Members")) return Response.json({records:[{fields:{member_id:memberId}}]});
+    assert.ok(url.pathname.endsWith("/member_packages"));
+    return Response.json({records:packages});
+  });
+  const read = () => worker.fetch(new Request("https://auth.internal/__internal/qa-sigil-profile", {method:"POST",
+    headers:{"content-type":"application/json","x-mmd-qa-reader-secret":readerSecret},
+    body:JSON.stringify({lineSubject:qaSubject})}), env);
+  packages = [];
+  let response = await read();
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {world:{state:"none",tier:null,expiresAt:null}, memberId});
+  packages = [{fields:{package_code:"premium",status:"active",end_date:"2099-01-31"}}];
+  response = await read();
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).world, {state:"active",tier:"Premium",expiresAt:"2099-01-31"});
+  packages = [{fields:{package_code:"premium",status:"cancelled",end_date:"2099-01-31"}}];
+  assert.equal((await read()).status, 403);
+});

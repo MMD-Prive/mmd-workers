@@ -1,3 +1,5 @@
+import {assets as brandAssets} from './pr23-art.mjs';
+import {curatedHeaderCss, reviewHeroAssets} from './next-lv-assets.mjs';
 import {kenjiCtaQa} from './kenji-cta-qa.mjs';
 import {privateEntry} from './private-entry-qa.mjs';
 import {bookingScreen} from './screens.mjs';
@@ -11,6 +13,81 @@ import {bookingReturn,flowEvent,handoffClient,lineEntryEvent} from './booking-fl
 import {createBookingTestApi} from './booking-test-api.mjs';
 const origin='https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev';
 const prefix='/booking-test/';
+const bookingArt = new Map([
+  [prefix+'kenji-booking/curated-hero.webp', '01-Curated-Concierge.webp'],
+  [prefix+'kenji-booking/curated-review-bright.webp', 'Curated-Booking-Review-Bright.webp'],
+  // The deployed Booking QA skin uses these legacy URLs for schedule and review.
+  [prefix+'kenji-booking/private-concierge.webp', '04-Booking-schedule.webp'],
+  [prefix+'booking-art/request-received.webp', '05-Booking-review.webp'],
+  [prefix+'kenji-booking/schedule-vfinal.webp', '04-Booking-schedule.webp'],
+  [prefix+'kenji-booking/review-vfinal.webp', '05-Booking-review.webp'],
+]);
+// The booking skin comes from a separate QA service. Decorate only the
+// Curated schedule/review headings after that service has rendered them.
+const curatedBookingHero = `(() => {
+  const app = document.getElementById('app');
+  if (!app) return;
+  function decorate() {
+    if (document.body.dataset.world !== 'curated' ||
+        !['schedule', 'review'].includes(app.dataset.view)) return;
+    const head = app.querySelector('main .page-head');
+    if (!head?.querySelector('h1') || head.classList.contains('curated-booking-hero')) return;
+    const image = new Image();
+    image.alt = '';
+    const review = app.dataset.view === 'review';
+    image.src = review ? '/booking-test/kenji-booking/curated-review-bright.webp' : '/booking-test/kenji-booking/curated-hero.webp';
+    image.addEventListener('load', () => {
+      if (!head.isConnected || head.classList.contains('curated-booking-hero')) return;
+      head.classList.add('curated-booking-hero');
+      head.classList.toggle('curated-booking-hero--review', review);
+      image.className = 'curated-booking-hero-art';
+      head.prepend(image);
+    }, {once:true});
+  }
+  decorate();
+  new MutationObserver(decorate).observe(app, {childList:true, subtree:true, attributes:true, attributeFilter:['data-view']});
+  // In Curated Booking QA, "home" means the V Final Home. /my-mmd/home picks the world from the same session.
+  document.addEventListener('click', event => {
+    if (document.body.dataset.world !== 'curated') return;
+    const home = event.target instanceof Element && event.target.closest('[data-go="home"]');
+    if (!home || !app.contains(home)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    location.assign('/my-mmd/home');
+  }, true);
+})();`;
+const curatedBookingCss = `${curatedHeaderCss}
+main .page-head.curated-booking-hero {
+  position: relative; isolation: isolate; display: grid; align-content: end;
+  min-height: 340px; padding: 20px; overflow: hidden; color: #fffaf1;
+  background: #251c18;
+}
+.curated-booking-hero-art, .curated-booking-hero::before {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+}
+.curated-booking-hero-art { z-index: -2; object-fit: cover; object-position: center top; }
+.curated-booking-hero::before {
+  content: ''; z-index: -1;
+  background: linear-gradient(0deg,#160f0cf5,#160f0cb0 32%,transparent 72%);
+}
+main .page-head.curated-booking-hero--review {
+  aspect-ratio: 4 / 5; min-height: 0; box-sizing: border-box;
+  width: min(100%, 480px); margin-inline: auto;
+}
+.curated-booking-hero--review > .curated-booking-hero-art { object-position: center top; }
+.curated-booking-hero--review::before {
+  background: linear-gradient(0deg,#160f0cf7 0%,#160f0c99 22%,transparent 45%);
+}
+/* Booking loads its #app.next-lv typography after this stylesheet. */
+#app.next-lv .page-head.curated-booking-hero--review > :is(h1, p, .eyebrow) {
+  opacity: 1;
+  color: inherit;
+  -webkit-text-fill-color: currentColor;
+}
+main .curated-booking-hero :is(h1, p, .eyebrow) {
+  color: #fffaf1; -webkit-text-fill-color: currentColor;
+}
+`;
 const json=(status,data)=>Response.json(data,{status,headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'}});
 async function identity(request,env){
  const authRequest=new Request(origin+'/qa/member',{headers:{Cookie:request.headers.get('Cookie')||''}});
@@ -51,9 +128,32 @@ export default {async fetch(request,env,ctx){
    }
    if(url.pathname===prefix+'api/requests'||url.pathname===prefix+'api/audit'){const r=await createBookingTestApi({authorize:r=>identity(r,env),store:storage(env.QA_STORAGE)})(request);if(request.method==='GET')await flowEvent(request,env,'jobs_read',r.status);return r;}
    if(!['GET','HEAD'].includes(request.method))return json(405,{error:'method_not_allowed'});
+   const presentation = {
+    [prefix+'curated-booking-hero.js']: [curatedBookingHero, 'text/javascript; charset=utf-8'],
+    [prefix+'curated-booking-hero.css']: [curatedBookingCss, 'text/css; charset=utf-8'],
+   }[url.pathname];
+   if (presentation) return new Response(request.method === 'HEAD' ? null : presentation[0], {
+    headers:{'Content-Type':presentation[1], 'Cache-Control':'private, no-store'},
+   });
+   if (url.pathname === prefix+'brand/mmd-2027.webp') {
+    const logo = brandAssets['brand/mmd-2027.webp'];
+    const bytes = request.method === 'HEAD' ? null : Uint8Array.from(atob(logo.split(',')[1]), ch => ch.charCodeAt(0));
+    return new Response(bytes, {headers:{'Content-Type':'image/webp','Cache-Control':'private, no-store'}});
+   }
+   const art = bookingArt.get(url.pathname);
+   if (art && Object.hasOwn(reviewHeroAssets, art)) {
+    const bytes = request.method === 'HEAD' ? null : Uint8Array.from(atob(reviewHeroAssets[art]), ch => ch.charCodeAt(0));
+    return new Response(bytes, {headers:{'Content-Type':'image/webp','Cache-Control':'private, no-store'}});
+   }
    if(!env.BOOKING_SKIN)return json(503,{error:'qa_skin_unavailable'});
    const target=new URL(request.url);target.hostname='my-mmd-next-lv-staging.malemodel-bkk.workers.dev';target.pathname=target.pathname.slice(prefix.length-1)||'/server-index.html';
-   const r=await env.BOOKING_SKIN.fetch(new Request(target,request));if(request.method==='GET'&&url.pathname===prefix+'server-index.html')await flowEvent(request,env,'page_open',r.status);return r;
+   const r=await env.BOOKING_SKIN.fetch(new Request(target,request));
+   if(request.method!=='GET'||url.pathname!==prefix+'server-index.html')return r;
+   await flowEvent(request,env,'page_open',r.status);
+   if(!r.ok || !r.headers.get('Content-Type')?.includes('text/html'))return r;
+   return new HTMLRewriter().on('head',{
+    element(head){head.append('<link rel="stylesheet" href="/booking-test/curated-booking-hero.css"><script defer src="/booking-test/curated-booking-hero.js"></script>',{html:true});},
+   }).transform(r);
   }catch{await flowEvent(request,env,'qa_error',503);return json(503,{error:'booking_qa_unavailable'});}
  }
  const response=await original.fetch(request,env,ctx);

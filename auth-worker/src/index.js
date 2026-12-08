@@ -379,7 +379,8 @@ export async function handleQaMemberMatch(request, env) {
       readQaSigilWorld(env, normalizeMemberRecord(member), (key, params) =>
         airtableList(env, table(env, key), { ...params, signal, requireRecordsArray: true })));
     if (!world || world.state === "checking") return respond(503);
-    if (!["active", "grace", "expired"].includes(world.state) || !world.tier) return respond(403);
+    // "none" (no SĪGIL package on this member) is a confirmed answer, passed through as-is.
+    if (world.state !== "none" && (!["active", "grace", "expired"].includes(world.state) || !world.tier)) return respond(403);
     return Response.json({ world, memberId: link.memberId }, { headers: { "Cache-Control": "private, no-store" } });
   } catch {
     return respond(503);
