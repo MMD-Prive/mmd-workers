@@ -21,6 +21,13 @@ const bundles = await Promise.all(Object.keys(names).map(async role => {
   return [role,result.outputFiles[0].text];
 }));
 const scripts = Object.fromEntries(bundles);
+test('Events Wrangler config provisions ETA_INTENTS as the SQLite coordinator',()=>{
+  const config=toml.parse(readFileSync(new URL('events-worker/wrangler.toml',source),'utf8'));
+  const bindings=config.durable_objects.bindings.filter(binding=>binding.name==='ETA_INTENTS');
+  assert.deepEqual(bindings,[{name:'ETA_INTENTS',class_name:'EtaIntentCoordinator'}]);
+  const migrations=config.migrations.filter(migration=>migration.new_sqlite_classes?.includes('EtaIntentCoordinator'));
+  assert.deepEqual(migrations,[{tag:'eta-intents-v1',new_sqlite_classes:['EtaIntentCoordinator']}]);
+});
 const origin='https://local.invalid',base='appLocalSimulation',internal='/__internal/model/session/eta';
 const secret=randomBytes(32).toString('hex'),service=randomBytes(32).toString('hex');
 const sessionCookie=(row,exp=Math.floor(Date.now()/1000)+3600)=>{
@@ -35,7 +42,7 @@ async function fixture(history,durableObjectsPersist,protocol='immutable-v1',fla
   }));
   const jobs=sessions.map((s,i)=>({id:'recJob'+i,fields:{session_id:s.fields.session_id,job_id:'job-test-'+i,events_json:'[]'}}));
   const models=sessions.map(s=>({id:s.fields.model_record_id,fields:{status:'active',working_name:'Test',model_work_lane:s.fields.model_work_lane}}));
-  const stats={attempts:[],writes:[],unexpected:[],lost:false,reject:null,failJobRead:false,failNextReadAfterLostWrite:false};
+  const stats={attempts:[],writes:[],sessionWrites:[],unexpected:[],lost:false,reject:null,failJobRead:false,failNextReadAfterLostWrite:false};
   const outbound=async req=>{
     const url=new URL(req.url);
     const [,version,baseId,table,id]=url.pathname.split('/').map(decodeURIComponent);
@@ -50,7 +57,22 @@ async function fixture(history,durableObjectsPersist,protocol='immutable-v1',fla
         if(id){const row=rows.find(r=>r.id===id);return row?Response.json(row):Response.json({error:'not_found'},{status:404});}
         const formula=url.searchParams.get('filterByFormula')||'';
         const session=formula.match(/session-test-\d+/)?.[0],model=formula.match(/recModel\d+/)?.[0];
-        return Response.json({records:rows.filter(r=>(!session||r.fields.session_id===session)&&(!model||r.id===model||r.fields['Canonical Model']?.includes(model)))});
+        const records=rows.filter(r=>(!session||r.fields.session_id===session)&&(!model||r.id===model||r.fields['Canonical Model']?.includes(model)));
+        const response=Response.json({records});
+        if(table==='sessions'&&stats.afterSessionRead){
+          const afterSessionRead=stats.afterSessionRead;
+          delete stats.afterSessionRead;
+          afterSessionRead(records[0]);
+        }
+        return response;
+      }
+      if(req.method==='PATCH'&&table==='sessions'&&sessions.some(s=>s.id===id)){
+        const {fields}=await req.json();
+        assert.deepEqual(Object.keys(fields),['model_session_state']);
+        const session=sessions.find(s=>s.id===id);
+        Object.assign(session.fields,fields);
+        stats.sessionWrites.push({id,fields});
+        return Response.json(session);
       }
       if(req.method==='PATCH'&&table==='Jobs'&&jobs.some(j=>j.id===id)){
         const patch=(await req.json()).fields;
@@ -71,6 +93,7 @@ async function fixture(history,durableObjectsPersist,protocol='immutable-v1',fla
           return Response.json({error:'synthetic_rejection'},{status:failure});
         }
         Object.assign(jobs.find(j=>j.id===id).fields,patch);stats.writes.push(id);
+        stats.afterJobWrite?.();
         if(stats.lost){
           stats.lost=false;
           if(stats.failNextReadAfterLostWrite)stats.failJobRead='once';
@@ -505,6 +528,47 @@ test('pre-PATCH validation rejects a mismatched location ETA without blocking th
     assert.deepEqual(f.stats.unexpected,[]);
   }finally{await f.runtime.dispose();}
 });
+
+for(const [laneIndex,from,lost] of [[0,'nearby',true],[0,'nearby',false],[1,'arrived',true],[1,'arrived',false],[1,'en_route',true]]) {
+  test(`wrong-location report from ${from} with ${lost?'lost':'successful'} Jobs response never patches Sessions`,async()=>{
+    const f=await fixture();
+    try{
+      const session=f.sessions[laneIndex],job=f.jobs[laneIndex],cookie=sessionCookie(session);
+      const setState=value=>{session.fields.state=session.fields.model_session_state=value;};
+      setState(from);
+      const travel=check(await f.get(cookie,'/v1/model/session/travel?session_id='+session.fields.session_id),200);
+      const body={action:'report_wrong_location',session_id:session.fields.session_id,context_binding:travel.context_binding,
+        expected_eta_updated_at:travel.eta.updated_at??null,report:{report_id:'location-readback-test-01',
+          current_place:'Other fixture lobby',eta_minutes:31,transport_mode:'grab_taxi'}};
+      let lastReadState;
+      f.stats.lost=lost;
+      if(from==='nearby')f.stats.afterJobWrite=()=>{
+        f.stats.afterSessionRead=snapshot=>{
+          // Response.json has already serialized the last GET as nearby.
+          lastReadState=snapshot.fields.model_session_state;
+          setState('arrived');
+        };
+      };
+      const response=await f.action(cookie,body);
+      const replay=await f.action(cookie,body);
+      if(from==='en_route'){
+        assert.equal(check(response,200).eta.idempotent,true);
+        assert.equal(check(replay,200).eta.idempotent,true);
+        assert.equal(session.fields.model_session_state,'en_route');
+      }else{
+        assert.equal(check(response,409).error,'location_report_state_review_required');
+        assert.equal(check(replay,409).error,'location_report_state_review_required');
+        if(from==='nearby')assert.equal(lastReadState,'nearby');
+        assert.equal(session.fields.model_session_state,'arrived');
+      }
+      assert.deepEqual(f.stats.sessionWrites,[]);
+      assert.deepEqual(f.stats.attempts,[job.id]);
+      assert.deepEqual(f.stats.writes,[job.id]);
+      assert.deepEqual(JSON.parse(job.fields.events_json).map(event=>event.location_issue?.report_id),[body.report.report_id]);
+      assert.deepEqual(f.stats.unexpected,[]);
+    }finally{await f.runtime.dispose();}
+  });
+}
 
 test('repeated absence after a gateway timeout is not proof the PATCH cannot commit',async()=>{
   const f=await fixture();
