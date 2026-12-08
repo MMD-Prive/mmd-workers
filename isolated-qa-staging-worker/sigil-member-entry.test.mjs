@@ -16,7 +16,7 @@ const active = { state: "active", tier: "Premium", expiresAt: "2031-03-05" };
 const offer = { ok: true, schema: "mmd_liff_renewal_offer_v1", status: "ready", payment_available: true,
   package_code: "premium", amount_thb: 1234, new_expires_at: "2032-03-05" };
 
-function harness({ world = active, quote = offer, admitted = true, displayOnly = false, upstreamStatus = 200 } = {}) {
+function harness({ world = active, quote = offer, admitted = true, displayOnly = false, upstreamStatus = 200, simulated = false } = {}) {
   const subject = "U" + randomBytes(16).toString("hex");
   const proof = randomUUID();
   let current;
@@ -43,7 +43,7 @@ function harness({ world = active, quote = offer, admitted = true, displayOnly =
       }
       if (request.headers.get("cookie") !== "__Host-mmd_liff_session=" + current) return new Response(null, { status: 401 });
       if (upstreamStatus !== 200) return new Response(null, { status: upstreamStatus });
-      if (url.pathname === "/api/member/app/membership") return rotated({ worlds: { schema: "member_worlds_v1", sigil: world }, displayOnly });
+      if (url.pathname === "/api/member/app/membership") return rotated({ worlds: { schema: "member_worlds_v1", sigil: world }, displayOnly, ...(simulated ? { simulated: true } : {}) });
       assert.equal(url.pathname, "/member/api/liff/renewal/offer");
       return rotated(quote);
     } }, QA_LIFF_PAYMENT_UI: { async fetch(request) {
@@ -120,6 +120,17 @@ test("private URL, public-only or display-only data cannot produce a private off
     assert.equal((await send(renewal + "?world=private", { headers: { Cookie: cookie(await login()) } })).status, 403);
     assert.equal(calls.length, 2);
   }
+});
+
+test("SĪGIL Pay retains the simulated marker and serves the matching label script", async () => {
+  const { login, send, cookie } = harness({ simulated: true });
+  const response = await send(membership, { headers: { Cookie: cookie(await login()) } });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ...active, simulated: true });
+  const ui = await (await send("/liff-payment/member.js")).text();
+  assert.match(ui, /if \(data\.simulated === true\) row\(membership, "ข้อมูล QA", "แพ็กเกจทดสอบ"\)/);
+  assert.match(ui, /data\.state === "none"[\s\S]*?ยังไม่มีแพ็กเกจ SĪGIL/);
+  assert.equal(ui, await readFile(new URL("./payment-ui/liff-payment/member.js", import.meta.url), "utf8"));
 });
 
 test("unavailable quotes and upstream failures remain unavailable", async () => {

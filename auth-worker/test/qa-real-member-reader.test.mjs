@@ -53,17 +53,24 @@ test("SĪGIL profile read passes a member with no SĪGIL package through as stat
     assert.ok(url.pathname.endsWith("/member_packages"));
     return Response.json({records:packages});
   });
-  const read = () => worker.fetch(new Request("https://auth.internal/__internal/qa-sigil-profile", {method:"POST",
+  const read = (subject = qaSubject) => worker.fetch(new Request("https://auth.internal/__internal/qa-sigil-profile", {method:"POST",
     headers:{"content-type":"application/json","x-mmd-qa-reader-secret":readerSecret},
-    body:JSON.stringify({lineSubject:qaSubject})}), env);
+    body:JSON.stringify({lineSubject:subject})}), env);
   packages = [];
   let response = await read();
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {world:{state:"none",tier:null,expiresAt:null}, memberId});
+  const fixtureEnd = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+  env.QA_SIGIL_TEST_PACKAGE_EXPIRES_ON = fixtureEnd;
+  assert.deepEqual(await (await read()).json(), {world:{state:"active",tier:"Premium",expiresAt:fixtureEnd}, memberId, simulated:true});
+  assert.equal((await read(recordSubject)).status, 403);
+  env.QA_SIGIL_TEST_PACKAGE_EXPIRES_ON = "2000-01-01";
+  assert.equal((await (await read()).json()).world.state, "none");
+  env.QA_SIGIL_TEST_PACKAGE_EXPIRES_ON = fixtureEnd;
   packages = [{fields:{package_code:"premium",status:"active",end_date:"2099-01-31"}}];
   response = await read();
   assert.equal(response.status, 200);
-  assert.deepEqual((await response.json()).world, {state:"active",tier:"Premium",expiresAt:"2099-01-31"});
+  assert.deepEqual(await response.json(), {world:{state:"active",tier:"Premium",expiresAt:"2099-01-31"}, memberId});
   packages = [{fields:{package_code:"premium",status:"cancelled",end_date:"2099-01-31"}}];
   assert.equal((await read()).status, 403);
 });
