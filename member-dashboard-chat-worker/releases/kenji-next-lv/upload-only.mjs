@@ -102,7 +102,7 @@ function checkPreviews(subdomain) {
   assert.equal(subdomain.previews_enabled, false, 'Worker Version URLs are enabled');
 }
 
-const checkSameResources = (before, candidate) => {
+export const checkSameResources = (before, candidate) => {
   assert.equal(bindingFingerprint(candidate.bindings), bindingFingerprint(before.bindings), 'Uploaded binding metadata differs');
   const { migration_tag: _deployedOnly, ...activeRuntime } = before.script_runtime;
   const { migration_tag: candidateMigration, ...candidateRuntime } = candidate.script_runtime;
