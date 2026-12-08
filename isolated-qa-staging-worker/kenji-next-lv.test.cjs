@@ -134,11 +134,24 @@ async function load(world, view, lang = 'th', origin = qaOrigin, membershipStatu
     const main = dom.window.document.querySelector('main');
     if (status === 200) {
       for (const value of ['Premium','สมาชิกปัจจุบัน','2027-01-31','2,500 บาท','2029-01-31']) assert.ok(main.textContent.includes(value), value);
+      assert.match(main.querySelector('.member-card > small').textContent,/SĪGIL SYSTEM · MEMBER/);
+      assert.doesNotMatch(main.textContent,/แพ็กเกจทดสอบ/);
     } else {
       assert.doesNotMatch(main.textContent,/2,500|Premium/);
       if (status === 401) assert.match(main.innerHTML,/2012247942-w3oDpgpB/);
       else assert.ok(main.querySelector('[data-rt="reload"]'));
     }
+    dom.window.close();
+    checked++;
+  }
+  membershipBody = {...premiumBody, simulated:true};
+  {
+    const dom = await load('sigil','membership');
+    const main = dom.window.document.querySelector('main');
+    const card = main.querySelector('.member-card');
+    assert.match(card.querySelector('small').textContent,/SĪGIL SYSTEM · แพ็กเกจทดสอบ/);
+    assert.equal(card.querySelector('h2').textContent,'Premium');
+    assert.equal(main.textContent.split('แพ็กเกจทดสอบ').length,2);
     dom.window.close();
     checked++;
   }
