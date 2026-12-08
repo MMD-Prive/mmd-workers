@@ -3,9 +3,8 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { resolveMemberEntitlements } from '../auth-worker/src/member-entitlement-resolver.js';
-import { previewPremium90, PHASE2_CONFIRMED_BEFORE_MS } from './care-back-phase2-premium-preview.mjs';
+import { previewPremium90, premium90Window, PHASE2_CONFIRMED_BEFORE_MS } from './care-back-phase2-premium-preview.mjs';
 
-const START = Date.parse('2026-09-30T17:00:00Z');
 const END = PHASE2_CONFIRMED_BEFORE_MS;
 const review = reason => ({ status: 'review', reason });
 function iso(s) {
@@ -38,6 +37,9 @@ function parse(s) {
   try { const x = JSON.parse(s); return x && typeof x === 'object' && !Array.isArray(x) ? x : {}; } catch { return {}; }
 }
 function linkExactly(ids, id) { return Array.isArray(ids) && ids.length === 1 && ids[0] === id; }
+// Signup and renewal both persist their server-verified LIFF intent in this table.
+const sessionAction = f => ({ renew:'renewal', signup:'signup' })[norm(f.liff_intent)];
+const sessionRefs = f => [f.renewal_session_id, f.payment_intent_session_id].filter(Boolean);
 const provided = value => value != null && !(typeof value === 'string' && !value.trim());
 function amountSatang(value) {
   if (!['number','string'].includes(typeof value)) return NaN;
@@ -57,16 +59,21 @@ function evidenceFor(payment, snapshot, member, asOf) {
   const session = p.session_id || p['Session ID'];
   const m = fields(member);
   if (!key || !session || !m.member_id || !member.id) return review('payment_identity_incomplete');
-  const renew = one(snapshot.renewals, f => [f.renewal_session_id, f.payment_intent_session_id].includes(session));
+  const renew = one(snapshot.renewals, f => sessionRefs(f).includes(session));
   if (!renew) return review('renewal_session_not_unique');
   const rf = fields(renew);
-  if (norm(rf.liff_intent) !== 'renew' || norm(rf.requested_package || rf.package_code) !== 'premium' ||
+  const action = sessionAction(rf);
+  if (!action || norm(rf.requested_package || rf.package_code) !== 'premium' ||
       rf.line_user_id !== (m.line_id || m.line_user_id) ||
-      !rf.line_user_id || !rf.renewal_session_id || !renew.id ||
+      !rf.line_user_id || !renew.id ||
       ['rejected','cancelled','canceled','blocked','suspended','revoked'].includes(norm(rf.renewal_flow_status))) {
-    return review('renewal_member_or_package_mismatch');
+    return review('liff_member_or_package_mismatch');
   }
   const proof = one(snapshot.proofs,f => ref(f) === key && norm(f.status) === 'verified');
+  if (snapshot.proofs.some(r => ref(fields(r)) === key &&
+      ['reversed','refunded','chargeback'].includes(norm(fields(r).status)))) {
+    return { status:'conflict', reason:'premium_payment_reversal_in_review' };
+  }
   if (!proof || !proof.id || !linkExactly(fields(proof)['MMD — LIFF Renewal Sessions'],renew.id) ||
       !linkExactly(fields(proof).member,member.id)) return review('verified_proof_link_not_unique');
   const pf = fields(proof);
@@ -96,19 +103,29 @@ function evidenceFor(payment, snapshot, member, asOf) {
         before.proof_record_id !== proof.id || before.payment_ref !== key || after.payment_ref !== key ||
         before.payment_stage !== 'membership' || after.payment_stage !== 'membership' ||
         after.authority !== 'payments-worker' || after.money_truth_changed !== true ||
-        (before.renewal_session_id && before.renewal_session_id !== rf.renewal_session_id) ||
-        ![rf.renewal_session_id,rf.payment_intent_session_id].filter(Boolean).includes(after.session_id) ||
+        (before.renewal_session_id && !sessionRefs(rf).includes(before.renewal_session_id)) ||
+        !sessionRefs(rf).includes(after.session_id) ||
         !Number.isFinite(at) || at < paidAt || at > asOf) return [];
-    return [at];
+    return [{ at, receipt:after.membership_write_through }];
   });
   if (events.length === 0) return paidAt >= END
     ? { status:'skip', reason:'payment_after_campaign' }
     : review('original_confirmation_not_proven_by_cutoff');
-  const upperBound = Math.min(...events);
-  return { status:'verified_term', qualifies:paidAt >= START && upperBound < END,
-    timingUncertain:paidAt < END && upperBound >= START && (paidAt < START || upperBound >= END),
-    paidTermLinks:rf['Member Entitlement'], evidence:{ memberId:m.member_id, paymentRef:key, action:'renewal', tier:'premium',
-    disposition:'confirmed', authoritative:true, earliestProvenConfirmedAt:new Date(upperBound).toISOString() } };
+  const upperBound = Math.min(...events.map(e => e.at));
+  // Standard write-through need not project the reciprocal LIFF term link.
+  // Only a matching, durable materialization receipt for this audited signup
+  // or renewal may replace an absent projection; never override a bad link.
+  const receipts = events.flatMap(({receipt}) => {
+    if (receipt?.status !== 'materialized' || receipt?.action !== action || receipt?.package_code !== 'premium' ||
+        receipt?.capability !== 'private_premium' || receipt?.manual_reconciliation_required === true ||
+        !Number.isFinite(iso(receipt.start_at)) || !Number.isFinite(iso(receipt.expire_at))) return [];
+    return [JSON.stringify([iso(receipt.start_at),iso(receipt.expire_at)])];
+  });
+  const window = premium90Window({ action, paidLowerBoundMs:paidAt, confirmedUpperBoundMs:upperBound });
+  return { status:'verified_term', qualifies:window === 'qualified', timingUncertain:window === 'review',
+    paidTermLinks:rf['Member Entitlement'], canonicalTermReceipts:[...new Set(receipts)], evidence:{ memberId:m.member_id, paymentRef:key, action, tier:'premium',
+    disposition:'confirmed', authoritative:true, provenPaidLowerBoundAt:new Date(paidAt).toISOString(),
+    earliestProvenConfirmedAt:new Date(upperBound).toISOString() } };
 }
 
 // grantState is deliberately a separate repository-owned input. Absence or applied
@@ -128,8 +145,8 @@ export function previewCanonicalPremium90(snapshot, { memberId, asOf, grantState
   if (resolved.member_blocked || ['blocked','suspended','revoked'].includes(norm(mf['Membership Status'] || mf.status))) return { status:'skip', reason:'membership_not_adjustable' };
   if (['vip','svip','blackcard','black_card'].includes(norm(mf['Membership Tier'] || mf.tier)) ||
       resolved.access.protected_allowlist_required) return { status:'skip', reason:'membership_not_adjustable' };
-  const ownRenewalSessions = new Set(matches(snapshot.renewals,f => f.line_user_id === line && norm(f.liff_intent) === 'renew').flatMap(r => [fields(r).renewal_session_id,fields(r).payment_intent_session_id].filter(Boolean)));
-  const candidates = matches(snapshot.payments,p => ownRenewalSessions.has(p.session_id || p['Session ID']) &&
+  const ownSessions = new Set(matches(snapshot.renewals,f => f.line_user_id === line && sessionAction(f)).flatMap(r => sessionRefs(fields(r))));
+  const candidates = matches(snapshot.payments,p => ownSessions.has(p.session_id || p['Session ID']) &&
     norm(p['Payment Status']) === 'paid' && norm(p['Verification Status']) === 'verified' &&
     norm(p.payment_stage || p.payment_type || p.stage) === 'membership' &&
     norm(p.package_code || p['Package Code'] || p.package) === 'premium');
@@ -143,24 +160,33 @@ export function previewCanonicalPremium90(snapshot, { memberId, asOf, grantState
     if (outcome.status === 'verified_term') {
       if (outcome.qualifies) evidence.push(outcome.evidence);
       else if (outcome.timingUncertain) needsReview = true;
-      paidTermEvidence.set(outcome.evidence.paymentRef, outcome.paidTermLinks);
+      paidTermEvidence.set(outcome.evidence.paymentRef, outcome);
     }
     else if (outcome.status === 'review') needsReview = true;
   }
   if (!evidence.length) return needsReview
     ? review('original_confirmation_not_proven_by_cutoff')
-    : { status:'skip', reason:'no_qualifying_premium_renewal' };
+    : { status:'skip', reason:'no_qualifying_premium_payment' };
   const current = ['active','expiring_soon'];
   const premium = resolved.entitlements
     .filter(e => e.capability === 'private_premium' &&
       [...current,'pending','grace','expired'].includes(e.lifecycle))
     .sort((a,b) => Date.parse(a.start_at) - Date.parse(b.start_at));
   const canonicalRow = e => one(rows,f => f.entitlement_id === e.entitlement_id);
-  const paidLink = (r, paidRef) => Boolean(r?.id && paidRef &&
-    linkExactly(fields(r).member,member.id) &&
-    linkExactly(paidTermEvidence.get(paidRef), r.id) &&
-    one(snapshot.entitlements, (_, candidate) => candidate.id === r.id) &&
-    one(snapshot.entitlements, f => ref(f) === paidRef)?.id === r.id);
+  const paidLink = (r, paidRef) => {
+    const proven = paidTermEvidence.get(paidRef);
+    const f = fields(r);
+    if (!proven || !r?.id || !paidRef || !linkExactly(f.member,member.id) ||
+        !one(snapshot.entitlements, (_, candidate) => candidate.id === r.id) ||
+        one(snapshot.entitlements, v => ref(v) === paidRef)?.id !== r.id) return false;
+    if (provided(proven.paidTermLinks) &&
+        (!Array.isArray(proven.paidTermLinks) || proven.paidTermLinks.length)) {
+      return linkExactly(proven.paidTermLinks,r.id);
+    }
+    return f.source_ref === 'payment:' + paidRef && f.line_user_id === line &&
+      proven.canonicalTermReceipts.length === 1 &&
+      proven.canonicalTermReceipts[0] === JSON.stringify([iso(f.start_at),iso(f.expire_at)]);
+  };
   const liveStart = premium.findIndex(e => current.includes(e.lifecycle));
   if (liveStart < 0) return review('canonical_expiry_not_unique');
 
