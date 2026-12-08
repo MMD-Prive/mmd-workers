@@ -379,7 +379,7 @@ function applyPresentationAssetCache(headers, pathname = "") {
   return headers;
 }
 
-async function proxyLovablePage(request) {
+export async function proxyLovablePage(request) {
   if (!new Set(["GET", "HEAD"]).has(request.method)) {
     return new Response("Method Not Allowed", {
       status: 405,
@@ -425,7 +425,7 @@ async function proxyLovablePage(request) {
   return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers });
 }
 
-async function proxyLovableAsset(request) {
+export async function proxyLovableAsset(request) {
   if (!new Set(["GET", "HEAD"]).has(request.method)) {
     return new Response("Method Not Allowed", { status: 405, headers: { allow: "GET, HEAD" } });
   }

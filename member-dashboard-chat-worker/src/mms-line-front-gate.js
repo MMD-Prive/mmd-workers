@@ -1,5 +1,8 @@
 import canonicalMemberWorker from "./my-mmd-bounded-status-front-gate.js";
 import runtimeWorker from "./mms-line-front-gate-runtime.js";
+import { proxyLovablePage, proxyLovableAsset } from "./my-mmd-lovable-app-front-gate.js";
+import { attachProductionNextLvReturn, nextLvLiffTarget, routeProductionNextLv } from "./my-mmd-production-next-lv.js";
+import { applyMyMmdRenewalPageResponse } from "../../member-pages-worker/src/liff-renewal-page-response.js";
 export * from "./mms-line-front-gate-runtime.js";
 
 const SESSION_COOKIE = "__Host-mmd_liff_session";
@@ -244,20 +247,30 @@ export function injectCareBackWishBridge(html, request) {
   return output;
 }
 
-async function rewriteLiffHtml(request, response) {
+async function rewriteLiffHtml(request, response, env) {
   if (!(response instanceof Response) || !response.ok || request.method === "HEAD") return response;
   let url;
   try { url = new URL(request.url); } catch { return response; }
   if (!LIFF_SHELL_PATHS.has(url.pathname.toLowerCase())) return response;
   if (!String(response.headers.get("content-type") || "").toLowerCase().includes("text/html")) return response;
+  // The upstream renderer can report its intermediate shell as incompatible.
+  // Retry once against the final shell; the decorator still checks every anchor
+  // and leaves genuinely incompatible or already-enhanced HTML alone.
+  if (response.headers.get("x-mmd-renewal-ui") === "shell-contract-mismatch") {
+    response = await applyMyMmdRenewalPageResponse(request, response);
+  }
   let html = await response.text();
-  html = stabilizeStatusShell(html, request);
+  const nextTarget = nextLvLiffTarget(request, env, liffStateSearchParams(url));
+  const nextHtml = attachProductionNextLvReturn(html, nextTarget);
+  const nextAttached = nextHtml !== html;
+  html = nextAttached ? nextHtml : stabilizeStatusShell(html, request);
   html = injectCareBackWishBridge(html, request);
   const headers = new Headers(response.headers);
   for (const name of ["content-length", "content-encoding", "etag", "last-modified", "content-md5"]) headers.delete(name);
   headers.set("cache-control", "no-store, no-cache, must-revalidate, max-age=0");
   headers.set("x-mmd-liff-stability", "real-line-v1");
-  if (isStatusLiffShellRequest(request)) {
+  if (nextAttached) headers.set("x-mmd-liff-return-target", nextTarget);
+  else if (isStatusLiffShellRequest(request)) {
     const target = statusReturnTarget(request);
     if (target && target !== DEFAULT_STATUS_RETURN_TARGET) headers.set("x-mmd-liff-return-target", target);
     else if (target === DEFAULT_STATUS_RETURN_TARGET) headers.delete("x-mmd-liff-return-target");
@@ -267,6 +280,7 @@ async function rewriteLiffHtml(request, response) {
 
 export const MMD_LIFF_STABILITY_INTERNALS = Object.freeze({
   validWishToken,
+  rewriteLiffHtml,
   stabilizeStatusShell,
   injectCareBackWishBridge,
   guardAnonymousSessionClear,
@@ -278,9 +292,11 @@ export const MMD_LIFF_STABILITY_INTERNALS = Object.freeze({
 export default {
   ...runtimeWorker,
   async fetch(request, env = {}, ctx) {
+    const nextPage = routeProductionNextLv(request, env, proxyLovablePage, proxyLovableAsset);
+    if (nextPage) return nextPage;
     const owner = isCanonicalLiffRequest(request) ? canonicalMemberWorker : runtimeWorker;
     let response = await owner.fetch(request, env, ctx);
     response = guardAnonymousSessionClear(request, response);
-    return rewriteLiffHtml(request, response);
+    return rewriteLiffHtml(request, response, env);
   },
 };
