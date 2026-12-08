@@ -134,7 +134,9 @@ async function load(world, view, lang = 'th', origin = qaOrigin, membershipStatu
     const main = dom.window.document.querySelector('main');
     if (status === 200) {
       for (const value of ['Premium','สมาชิกปัจจุบัน','2027-01-31','2,500 บาท','2029-01-31']) assert.ok(main.textContent.includes(value), value);
-      assert.match(main.querySelector('.member-card > small').textContent,/SĪGIL SYSTEM · MEMBER/);
+      // Premium has retouched card art; no test-package flag without simulated.
+      assert.equal(main.querySelector('figure.member-card-art img')?.getAttribute('src'),'member-card/premium.webp');
+      assert.equal(main.querySelector('.member-card-flag'),null);
       assert.doesNotMatch(main.textContent,/แพ็กเกจทดสอบ/);
     } else {
       assert.doesNotMatch(main.textContent,/2,500|Premium/);
@@ -148,12 +150,30 @@ async function load(world, view, lang = 'th', origin = qaOrigin, membershipStatu
   {
     const dom = await load('sigil','membership');
     const main = dom.window.document.querySelector('main');
-    const card = main.querySelector('.member-card');
-    assert.match(card.querySelector('small').textContent,/SĪGIL SYSTEM · แพ็กเกจทดสอบ/);
-    assert.equal(card.querySelector('h2').textContent,'Premium');
+    // The flag sits on the card art, so it is seen on the first screen.
+    const card = main.querySelector('figure.member-card-art');
+    assert.equal(card.querySelector('img').getAttribute('src'),'member-card/premium.webp');
+    assert.equal(card.querySelector('.member-card-flag').textContent,'แพ็กเกจทดสอบ');
+    assert.equal(card.querySelector('figcaption strong').textContent,'Premium');
     assert.equal(main.textContent.split('แพ็กเกจทดสอบ').length,2);
     dom.window.close();
     checked++;
+  }
+  // Each SĪGIL tier picks its own card; a Curated tier never gets SĪGIL art, and a tier without art keeps the plain card.
+  for (const [world, tier, art] of [['sigil','Standard','standard'],['sigil','VIP','vip'],['sigil','Black Card','black-card'],['sigil','Red Card',null],['sigil','Guest Pass',null]]) {
+    membershipBody = {member:{tier,state:'active',expiresAt:'2027-01-31'},offer:null,simulated:true};
+    const dom = await load(world,'membership');
+    const main = dom.window.document.querySelector('main');
+    const img = main.querySelector('figure.member-card-art img');
+    assert.equal(img?.getAttribute('src') ?? null, art ? `member-card/${art}.webp` : null, tier);
+    if (!art) assert.match(main.querySelector('.member-card > small').textContent,/SĪGIL SYSTEM · แพ็กเกจทดสอบ/);
+    dom.window.close();
+    checked++;
+  }
+  {
+    const {memberCardAssets} = require('./next-lv/next-lv-assets.mjs');
+    assert.deepEqual(Object.keys(memberCardAssets).sort(), ['black-card','elite','member','premium','red-card','standard','svip','vip'].map(n => n + '.webp').sort());
+    for (const [name, data] of Object.entries(memberCardAssets)) assert.match(Buffer.from(data, 'base64').subarray(0, 12).toString('latin1'), /^RIFF....WEBP$/s, name);
   }
   // The QA reader confirmed the account but it has no SĪGIL package: say so, with no retry button.
   membershipBody = {member:{state:'none',tier:null,expiresAt:null},offer:null};
