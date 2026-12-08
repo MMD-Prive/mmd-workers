@@ -9,7 +9,7 @@ const skin = "/liff-payment/index.html";
 const exchange = "/qa/sigil-member/session";
 const script = "/qa/sigil-member/liff.js";
 const assets = new Set([skin, "/liff-payment/member.css", "/liff-payment/member.js",
-  "/liff-payment/mmd-2027-official-gold.webp", "/liff-payment/sigil-hero.webp"]);
+  "/liff-payment/sigil.svg", "/liff-payment/sigil-hero.webp"]);
 const membership = "/qa/sigil-member/membership";
 const renewal = "/qa/sigil-member/renewal-offer";
 const qaSessionName = "__Host-sigil_qa_liff";

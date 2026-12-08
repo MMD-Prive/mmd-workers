@@ -4,6 +4,7 @@ import { handleLiffRenewalCard } from "../member-pages-worker/src/liff-renewal-c
 import { RENEWAL_VERIFIED_SESSION } from "../member-pages-worker/src/renewal-session-context.js";
 import { serializeMemberWorlds } from "../shared/member-worlds.mjs";
 import { SESSION_SECONDS } from "./session.mjs";
+import { realMemberMatch, realMemberMatchURL } from "./real-member-match.mjs";
 export { QaMemberSession } from "./session.mjs";
 
 const origin = "https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev";
@@ -47,15 +48,24 @@ async function realPayProfile(env, lineSubject) {
   const secret = env.QA_REAL_MEMBER_READER_SECRET;
   if (!subject.test(lineSubject) || !env.QA_REAL_MEMBER_READER?.fetch ||
       typeof secret !== "string" || secret.length < 32 || secret === env.QA_AUTH_RESOLVER_SECRET) return {error:503};
-  const response = await env.QA_REAL_MEMBER_READER.fetch(new Request("https://auth.internal/__internal/qa-sigil-profile", {
-    method:"POST", redirect:"error", signal:AbortSignal.timeout(5000),
-    headers:{"Content-Type":"application/json","x-mmd-qa-reader-secret":secret},
-    body:JSON.stringify({lineSubject}),
-  }));
+  // "manual", not "error": a redirect from the reader is refused (it is not ok)
+  // without following it, and a plain 200 is read normally.
+  let response;
+  try {
+    response = await env.QA_REAL_MEMBER_READER.fetch(new Request("https://auth.internal/__internal/qa-sigil-profile", {
+      method:"POST", redirect:"manual", signal:AbortSignal.timeout(22000),
+      headers:{"Content-Type":"application/json","x-mmd-qa-reader-secret":secret},
+      body:JSON.stringify({lineSubject}),
+    }));
+  } catch {
+    return {error:503};
+  }
   if (!response.ok) return {error:[403,409].includes(response.status) ? 403 : 503};
-  const data = await response.json();
+  const data = await response.json().catch(() => null);
+  if (!data) return {error:503};
   const {sigil:world} = serializeMemberWorlds({schema:"member_worlds_v1",sigil:data.world});
-  if (!["active","grace","expired"].includes(world.state) || typeof data.memberId !== "string" ||
+  // "none" is a confirmed answer (this member has no SĪGIL package), not a failure.
+  if (!["none","active","grace","expired"].includes(world.state) || typeof data.memberId !== "string" ||
       !data.memberId.trim() || qaRecord.test(data.memberId)) return {error:503};
   return {world,memberId:data.memberId};
 }
@@ -135,6 +145,7 @@ function renewalOffer(world, link) {
 // request before reading any records.
 async function homeMembership(request, env) {
   if (request.method !== "POST") return fail(405);
+  if (env.QA_PAY_REAL_PROFILE === "true") return await realHomeMembership(request, env);
   if (!env.QA_AUTH?.fetch || env.LINE_LOGIN_CHANNEL_ID !== channel) return fail(503);
   const secret = request.headers.get(resolverHeader);
   if (!secret || secret.length < 32) return fail(403);
@@ -156,10 +167,34 @@ async function homeMembership(request, env) {
   return json({member: member.world, offer: offer ? {amount: data.amount_thb, expiresAt: data.new_expires_at} : null});
 }
 
+// With the real profile reader on, SĪGIL Pay reads the member from it; Home
+// reads the same source so both pages agree. No approved-link list is needed
+// here: the reader itself answers 403/409 for a LINE account it does not match.
+async function realHomeMembership(request, env) {
+  const secret = env.QA_AUTH_RESOLVER_SECRET;
+  if (env.LINE_LOGIN_CHANNEL_ID !== channel || typeof secret !== "string" || secret.length < 32) return fail(503);
+  if (request.headers.get(resolverHeader) !== secret) return fail(403);
+  const body = await readBoundedJsonObject(request, 256);
+  if (!body.ok || Object.keys(body.value).length !== 1 || !subject.test(body.value.lineSubject || "")) return fail(400);
+  const member = await realPayProfile(env, body.value.lineSubject);
+  if (member.error) return fail(member.error);
+  if (member.world.state === "none") return json({member: member.world, offer: null});
+  const link = {lineSubject: body.value.lineSubject, memberId: member.memberId};
+  const quote = await renewalOffer(member.world, link);
+  if (!quote.ok) return fail(503);
+  const data = await quote.json();
+  const offer = data.status === "ready" && data.payment_available === true;
+  if (offer && (!["standard", "premium"].includes(data.package_code) ||
+      data.package_code !== member.world.tier.toLowerCase() || !Number.isSafeInteger(data.amount_thb) ||
+      data.amount_thb <= 0 || !Number.isFinite(Date.parse(data.new_expires_at)))) return fail(503);
+  return json({member: member.world, offer: offer ? {amount: data.amount_thb, expiresAt: data.new_expires_at} : null});
+}
+
 export default {
   async fetch(request, env) {
     try {
       const url = new URL(request.url);
+      if (url.href === realMemberMatchURL) return await realMemberMatch(request, env);
       if (url.href === "https://member-pages-line-qa.internal/home/membership") return await homeMembership(request, env);
       if (url.origin !== origin || ![start, membership, renewal].includes(url.pathname)) return fail(404);
       if (url.search) return fail(400);
@@ -182,6 +217,10 @@ export default {
       const { world } = member;
       if (url.pathname === membership) {
         return json({ worlds: { schema: "member_worlds_v1", sigil: world }, status: world.state, displayOnly: false });
+      }
+      // No SĪGIL package: there is nothing to renew.
+      if (world.state === "none") {
+        return json({ ok: true, schema: "mmd_liff_renewal_offer_v1", status: "unavailable", payment_available: false });
       }
       // Use the existing GET-only quote calculation with the private package
       // from this read, even if a newer public package exists on the account.

@@ -93,7 +93,9 @@ test("session requires same-origin, configured QA identity, resolved member and 
 test("real routes read the same QA session through rotation, drop ambient headers/query and project just member/quote fields", async () => {
   const { login, send, cookie, calls } = harness();
   const first = cookie(await login());
-  assert.match(await (await send(page + "?world=other", { headers: { Cookie: first } })).text(), /mmd-2027-official-gold.webp/);
+  const skinHtml = await (await send(page + "?world=other", { headers: { Cookie: first } })).text();
+  assert.match(skinHtml, /<img src="\.\/sigil\.svg" alt="SĪGIL">/);
+  assert.doesNotMatch(skinHtml, /MMD|mmd-2027/);
   const member = await send(membership + "?world=private", { headers: { Cookie: first + "; extra=" + randomUUID() } });
   assert.deepEqual(await member.json(), active);
   const q = await send(renewal, { headers: { Cookie: cookie(member) } });
@@ -144,10 +146,11 @@ test("shared session start admits the exact QA origin only on its QA destination
   }
 });
 
-test("packaged image is byte-identical to the official PR #59 Git blob", async () => {
-  const logo = await readFile(new URL("mmd-2027-official-gold.webp", dir));
-  const hash = createHash("sha1").update("blob " + logo.length + "\0").update(logo).digest("hex");
-  assert.equal(hash, "4216510f03061b66522873c2aeec52f743886dce");
+test("SĪGIL Pay header uses the same SĪGIL mark as the Kenji pages, and no MMD logo is packaged", async () => {
+  const logo = await readFile(new URL("sigil.svg", dir));
+  const kenji = await readFile(new URL("../previews/my-mmd-vfinal/next-lv/assets/sigil-logo.svg", import.meta.url));
+  assert.equal(createHash("sha256").update(logo).digest("hex"), createHash("sha256").update(kenji).digest("hex"));
+  await assert.rejects(readFile(new URL("mmd-2027-official-gold.webp", dir)), { code: "ENOENT" });
   assert.match((await readFile(new URL("sigil-hero.webp", dir))).subarray(0, 12).toString("ascii"), /^RIFF....WEBP$/s);
 });
 
