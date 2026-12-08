@@ -17,6 +17,7 @@ const storageURL = "https://qa-session.invalid/";
 const subject = /^U[a-f0-9]{32}$/;
 const qaRecord = /^MMD-STAGING-[A-Z0-9_-]+$/;
 const resolverHeader = "x-mmd-member-resolver-secret";
+const homeMembershipHeader = "x-mmd-qa-home-membership-secret";
 
 function json(data, status = 200, headers = {}) {
   return Response.json(data, { status, headers: { "Cache-Control": "private, no-store", ...headers } });
@@ -70,10 +71,10 @@ async function realPayProfile(env, lineSubject) {
   return {world,memberId:data.memberId};
 }
 
-async function memberProfile(env, link, resolverSecret = env.QA_AUTH_RESOLVER_SECRET) {
+async function memberProfile(env, link) {
   const response = await env.QA_AUTH.fetch(new Request("https://qa-auth.invalid/__internal/member-profile/read", {
     method: "POST", redirect: "manual", signal: AbortSignal.timeout(5000),
-    headers: { "Content-Type": "application/json", [resolverHeader]: resolverSecret },
+    headers: { "Content-Type": "application/json", [resolverHeader]: env.QA_AUTH_RESOLVER_SECRET },
     body: JSON.stringify({ purpose: "liff_member_profile_read", line_user_id: link.recordSubject }),
   }));
   if (response.status === 404 || response.status === 409) return { error: 403 };
@@ -140,22 +141,24 @@ function renewalOffer(world, link) {
   });
 }
 
-// The gateway sends the subject from the active Home session over a service
-// binding. Forward its credential to QA Auth, which authenticates the profile
-// request before reading any records.
+// Home accepts only the dedicated Gateway credential. Auth staging and the
+// real member reader each use their own upstream credentials.
 async function homeMembership(request, env) {
   if (request.method !== "POST") return fail(405);
+  if (env.LINE_LOGIN_CHANNEL_ID !== channel) return fail(503);
+  const secret = env.QA_HOME_MEMBERSHIP_SECRET;
+  if (typeof secret !== "string" || secret.length < 32 ||
+      request.headers.get(homeMembershipHeader) !== secret) return fail(403);
   if (env.QA_PAY_REAL_PROFILE === "true") return await realHomeMembership(request, env);
-  if (!env.QA_AUTH?.fetch || env.LINE_LOGIN_CHANNEL_ID !== channel) return fail(503);
-  const secret = request.headers.get(resolverHeader);
-  if (!secret || secret.length < 32) return fail(403);
+  if (!env.QA_AUTH?.fetch || typeof env.QA_AUTH_RESOLVER_SECRET !== "string" ||
+      env.QA_AUTH_RESOLVER_SECRET.length < 32) return fail(503);
   const links = approvedLinks(env.QA_APPROVED_MEMBER_LINKS);
   if (!links) return fail(503);
   const body = await readBoundedJsonObject(request, 256);
   if (!body.ok || Object.keys(body.value).length !== 1 || !subject.test(body.value.lineSubject || "")) return fail(400);
   const link = links.find(row => row.lineSubject === body.value.lineSubject);
   if (!link) return fail(403);
-  const member = await memberProfile(env, link, secret);
+  const member = await memberProfile(env, link);
   if (member.error) return fail(member.error);
   const quote = await renewalOffer(member.world, link);
   if (!quote.ok) return fail(503);
@@ -171,9 +174,6 @@ async function homeMembership(request, env) {
 // reads the same source so both pages agree. No approved-link list is needed
 // here: the reader itself answers 403/409 for a LINE account it does not match.
 async function realHomeMembership(request, env) {
-  const secret = env.QA_AUTH_RESOLVER_SECRET;
-  if (env.LINE_LOGIN_CHANNEL_ID !== channel || typeof secret !== "string" || secret.length < 32) return fail(503);
-  if (request.headers.get(resolverHeader) !== secret) return fail(403);
   const body = await readBoundedJsonObject(request, 256);
   if (!body.ok || Object.keys(body.value).length !== 1 || !subject.test(body.value.lineSubject || "")) return fail(400);
   const member = await realPayProfile(env, body.value.lineSubject);

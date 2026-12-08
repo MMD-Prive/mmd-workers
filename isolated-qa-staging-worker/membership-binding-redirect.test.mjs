@@ -10,5 +10,9 @@ test("Home membership calls member-pages-line-qa with redirect manual", async ()
   const call = source.match(/env\.QA_MEMBER_PAGES\.fetch\(new Request\('https:\/\/member-pages-line-qa\.internal\/home\/membership', \{\s*method:'POST', redirect:'(\w+)'/);
   assert.ok(call, "membership binding call not found");
   assert.equal(call[1], "manual");
+  const homeCall = source.slice(source.indexOf("const secret =", call.index - 350), call.index + 500);
+  assert.match(homeCall, /const secret = env\.QA_HOME_MEMBERSHIP_SECRET/);
+  assert.match(homeCall, /'x-mmd-qa-home-membership-secret':secret/);
+  assert.doesNotMatch(homeCall, /QA_AUTH_RESOLVER_SECRET|x-mmd-member-resolver-secret/);
   assert.doesNotMatch(source, /redirect:\s*['"]error['"]/);
 });

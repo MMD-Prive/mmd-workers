@@ -6,8 +6,9 @@ preview_urls = false
 
 # Inject at runtime from the approved QA secret store:
 # QA_REAL_MEMBER_READER_SECRET: use the same QA entry as the Reader Worker.
-# QA_AUTH_RESOLVER_SECRET: existing, separate QA resolver credential for Home.
+# QA_AUTH_RESOLVER_SECRET: existing credential for Auth staging.
 
+# QA_HOME_MEMBERSHIP_SECRET: share only with the isolated QA Gateway.
 [vars]
 QA_PAY_REAL_PROFILE = "true"
 LINE_LOGIN_CHANNEL_ID = "2012247942"

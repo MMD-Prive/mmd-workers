@@ -182,10 +182,10 @@ test("two concurrent account sessions keep separate records and disclose only th
 test("V Final Home reads only its approved private record and its computed offer via the QA binding", async t => {
   const h = harness(t);
   const url = "https://member-pages-line-qa.internal/home/membership";
-  const gatewaySecret = h.env.QA_AUTH_RESOLVER_SECRET;
-  delete h.env.QA_AUTH_RESOLVER_SECRET;
+  const gatewaySecret = randomBytes(32).toString("hex");
+  h.env.QA_HOME_MEMBERSHIP_SECRET = gatewaySecret;
   const read = (lineSubject, secret = gatewaySecret) => worker.fetch(new Request(url, {
-    method: "POST", headers: {"content-type":"application/json", "x-mmd-member-resolver-secret":secret},
+    method: "POST", headers: {"content-type":"application/json", "x-mmd-qa-home-membership-secret":secret},
     body: JSON.stringify({lineSubject}),
   }), h.env);
   assert.equal((await read(h.current.lineSubject, "")).status, 403);
@@ -269,9 +269,12 @@ test("with the real reader on, Pay and Home agree when the member has no SĪGIL 
   const reader = (await import("../auth-worker/src/qa-real-member-reader.mjs")).default;
   let packages = [];
   const {secret, readerEnv} = realReader(h, () => packages);
-  const homeSecret = h.env.QA_AUTH_RESOLVER_SECRET;
+  const homeSecret = randomBytes(32).toString("hex");
+  const oldResolverSecret = h.env.QA_AUTH_RESOLVER_SECRET;
+  let readerCalls = 0;
   Object.assign(h.env, {QA_PAY_REAL_PROFILE:"true", QA_REAL_MEMBER_READER_SECRET:secret,
-    QA_REAL_MEMBER_READER:{fetch:req=>reader.fetch(req,readerEnv)}});
+    QA_HOME_MEMBERSHIP_SECRET:homeSecret,
+    QA_REAL_MEMBER_READER:{fetch(req) { readerCalls++; return reader.fetch(req,readerEnv); }}});
   delete h.env.QA_AUTH;
   delete h.env.QA_APPROVED_MEMBER_LINKS;
   const headers = h.headers(await h.login());
@@ -280,13 +283,21 @@ test("with the real reader on, Pay and Home agree when the member has no SĪGIL 
   assert.deepEqual(await (await h.send(renewal,{headers})).json(),
     {ok:true, schema:"mmd_liff_renewal_offer_v1", status:"unavailable", payment_available:false});
   const home = (subject, key = homeSecret) => worker.fetch(new Request("https://member-pages-line-qa.internal/home/membership", {
-    method:"POST", headers:{"content-type":"application/json","x-mmd-member-resolver-secret":key},
+    method:"POST", headers:{"content-type":"application/json",...(key === null ? {} : {"x-mmd-qa-home-membership-secret":key})},
     body:JSON.stringify({lineSubject:subject}),
   }), h.env);
+  const beforeDenied = readerCalls;
   assert.equal((await home(h.current.lineSubject, randomBytes(32).toString("hex"))).status, 403);
+  assert.equal((await home(h.current.lineSubject, oldResolverSecret)).status, 403);
+  assert.equal((await home(h.current.lineSubject, null)).status, 403);
+  delete h.env.QA_HOME_MEMBERSHIP_SECRET;
+  assert.equal((await home(h.current.lineSubject)).status, 403);
+  assert.equal(readerCalls, beforeDenied);
+  h.env.QA_HOME_MEMBERSHIP_SECRET = homeSecret;
   assert.equal((await home(lineSubject())).status, 403);
   const none = await home(h.current.lineSubject);
   assert.equal(none.status, 200);
+  assert.equal(readerCalls, beforeDenied + 2);
   assert.deepEqual(await none.json(), {member:{state:"none",tier:null,expiresAt:null}, offer:null});
   packages = [{fields:{package_code:"premium",status:"active",end_date:"2027-01-31"}}];
   const active = await (await home(h.current.lineSubject)).json();
@@ -301,8 +312,9 @@ test("the real reader is called with redirect manual: 200 is read, a redirect is
   const seen = [];
   Object.assign(h.env, {QA_PAY_REAL_PROFILE:"true", QA_REAL_MEMBER_READER_SECRET:secret,
     QA_REAL_MEMBER_READER:{async fetch(req) { seen.push(req.redirect); return reply(); }}});
+  h.env.QA_HOME_MEMBERSHIP_SECRET = randomBytes(32).toString("hex");
   const home = () => worker.fetch(new Request("https://member-pages-line-qa.internal/home/membership", {
-    method:"POST", headers:{"content-type":"application/json","x-mmd-member-resolver-secret":h.env.QA_AUTH_RESOLVER_SECRET},
+    method:"POST", headers:{"content-type":"application/json","x-mmd-qa-home-membership-secret":h.env.QA_HOME_MEMBERSHIP_SECRET},
     body:JSON.stringify({lineSubject:h.current.lineSubject}),
   }), h.env);
   reply = () => Response.json({world:{state:"none",tier:null,expiresAt:null}, memberId:"synthetic-only"});
