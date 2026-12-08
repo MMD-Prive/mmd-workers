@@ -15,6 +15,7 @@ const origin='https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev';
 const prefix='/booking-test/';
 const bookingArt = new Map([
   [prefix+'kenji-booking/curated-hero.webp', '01-Curated-Concierge.webp'],
+  [prefix+'kenji-booking/curated-review-bright.webp', 'Curated-Booking-Review-Bright.webp'],
   // The deployed Booking QA skin uses these legacy URLs for schedule and review.
   [prefix+'kenji-booking/private-concierge.webp', '04-Booking-schedule.webp'],
   [prefix+'booking-art/request-received.webp', '05-Booking-review.webp'],
@@ -33,10 +34,12 @@ const curatedBookingHero = `(() => {
     if (!head?.querySelector('h1') || head.classList.contains('curated-booking-hero')) return;
     const image = new Image();
     image.alt = '';
-    image.src = '/booking-test/kenji-booking/curated-hero.webp';
+    const review = app.dataset.view === 'review';
+    image.src = review ? '/booking-test/kenji-booking/curated-review-bright.webp' : '/booking-test/kenji-booking/curated-hero.webp';
     image.addEventListener('load', () => {
       if (!head.isConnected || head.classList.contains('curated-booking-hero')) return;
       head.classList.add('curated-booking-hero');
+      head.classList.toggle('curated-booking-hero--review', review);
       image.className = 'curated-booking-hero-art';
       head.prepend(image);
     }, {once:true});
@@ -58,6 +61,15 @@ main .page-head.curated-booking-hero {
   content: ''; z-index: -1;
   background: linear-gradient(0deg,#160f0cf5,#160f0cb0 32%,transparent 72%);
 }
+main .page-head.curated-booking-hero--review {
+  aspect-ratio: 4 / 5; min-height: 0; box-sizing: border-box;
+  width: min(100%, 480px); margin-inline: auto;
+}
+.curated-booking-hero--review > .curated-booking-hero-art { object-position: center top; }
+.curated-booking-hero--review::before {
+  background: linear-gradient(0deg,#160f0cf7 0%,#160f0c99 22%,transparent 45%);
+}
+main .curated-booking-hero--review :is(h1, p, .eyebrow) { opacity: 1; }
 main .curated-booking-hero :is(h1, p, .eyebrow) {
   color: #fffaf1; -webkit-text-fill-color: currentColor;
 }
