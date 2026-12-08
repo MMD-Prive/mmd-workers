@@ -153,9 +153,16 @@ export default {async fetch(request,env,ctx){
    if(request.method!=='GET'||url.pathname!==prefix+'server-index.html')return r;
    await flowEvent(request,env,'page_open',r.status);
    if(!r.ok || !r.headers.get('Content-Type')?.includes('text/html'))return r;
-   return new HTMLRewriter().on('head',{
+   const connectedSigil = url.searchParams.get('server') === '1' && url.searchParams.get('world') === 'sigil';
+   const rewriter = new HTMLRewriter().on('head',{
     element(head){head.append('<link rel="stylesheet" href="/booking-test/curated-booking-hero.css"><script defer src="/booking-test/curated-booking-hero.js"></script>',{html:true});},
-   }).transform(r);
+   });
+   if (connectedSigil) {
+    // The demo renders before LINE QA resolves. The QA runtime reveals #app
+    // after it renders the verified form or the access screen.
+    rewriter.on('#app', {element(app){app.setAttribute('style', 'visibility: hidden');}});
+   }
+   return rewriter.transform(r);
   }catch{await flowEvent(request,env,'qa_error',503);return json(503,{error:'booking_qa_unavailable'});}
  }
  const response=await original.fetch(request,env,ctx);

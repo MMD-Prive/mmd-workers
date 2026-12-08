@@ -76,9 +76,8 @@ async function load(world, view, lang = 'th', origin = qaOrigin, membershipStatu
       // Both worlds use the one booking surface isolated QA serves; the server chooses Curated or SĪGIL PRIVATE.
       const destination = new URL(bookingUrl, dom.window.location.href);
       assert.equal(destination.origin, dom.window.location.origin);
-      // Both worlds start Booking in the QA wizard; Discovery stays reachable from its own links.
-      assert.equal(destination.pathname, '/booking-test/server-index.html');
-      assert.deepEqual(Object.fromEntries(destination.searchParams), {server:'1', demo:'1', view:'booking', world:world === 'sigil' ? 'sigil' : 'curated'});
+      assert.equal(destination.pathname, world === 'sigil' ? '/sigil/booking' : '/booking');
+      assert.equal(destination.search, '');
       const portrait=doc.querySelector('.kenji-portrait img').getAttribute('src');
       assert.equal(portrait,world==='sigil'?'kenji-booking/private-concierge.webp':'assets/kenji-mmd-prive-suit-v2.webp');
       for(const view of ['history','membership','care']){
