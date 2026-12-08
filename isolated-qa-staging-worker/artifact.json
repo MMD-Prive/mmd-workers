@@ -257,8 +257,8 @@
   {
    "name": "next-lv-assets.mjs",
    "source": "next-lv/next-lv-assets.mjs",
-   "sha256": "c695dacb303a6e5b5e3d8a24ea05f9d5842c6ac9c4ba41d5e701e20af2f03a9a",
-   "bytes": 4946729
+   "sha256": "ba9cb9e3d108fb95841382926b4584d07696991e94863ff336828450f2b04826",
+   "bytes": 4947180
   },
   {
    "name": "next-lv-bootstrap.mjs",
@@ -396,8 +396,8 @@
   {
    "name": "isolated-qa-staging-worker/sigil-member-entry.mjs",
    "source": "sigil-member-entry.mjs",
-   "bytes": 17280,
-   "sha256": "4f0909311f196d3357ae4cd02d5851248b2344debb6d112d2a2086baa258c118"
+   "bytes": 17262,
+   "sha256": "76549ccfd0fce6ba6995342a398b7c541d63df08e936f3ead088747db59f7301"
   },
   {
    "name": "shared/member-worlds.mjs",
