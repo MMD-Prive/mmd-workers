@@ -27,6 +27,23 @@ const bookingArt = new Map([
 const curatedBookingHero = `(() => {
   const app = document.getElementById('app');
   if (!app) return;
+  if (app.hasAttribute('data-booking-auth-pending')) {
+    // The connected QA runtime sets inline visibility after rendering its
+    // authorization result. Until then, prevent click and keyboard input
+    // even if the preview styles make descendants visible.
+    const readiness = new MutationObserver(release);
+    function release() {
+      if (app.style.visibility !== 'visible') return;
+      app.style.removeProperty('display');
+      app.removeAttribute('hidden');
+      app.removeAttribute('inert');
+      app.removeAttribute('data-booking-auth-pending');
+      document.getElementById('booking-auth-loading')?.remove();
+      readiness.disconnect();
+    }
+    readiness.observe(app, {attributes: true, attributeFilter: ['style']});
+    release();
+  }
   function decorate() {
     if (document.body.dataset.world !== 'curated' ||
         !['schedule', 'review'].includes(app.dataset.view)) return;
@@ -59,6 +76,7 @@ const curatedBookingHero = `(() => {
   }, true);
 })();`;
 const curatedBookingCss = `${curatedHeaderCss}
+html body #app[data-booking-auth-pending][hidden] { display: none !important; }
 main .page-head.curated-booking-hero {
   position: relative; isolation: isolate; display: grid; align-content: end;
   min-height: 340px; padding: 20px; overflow: hidden; color: #fffaf1;
@@ -150,6 +168,31 @@ export default {async fetch(request,env,ctx){
    if(!env.BOOKING_SKIN)return json(503,{error:'qa_skin_unavailable'});
    const target=new URL(request.url);target.hostname='my-mmd-next-lv-staging.malemodel-bkk.workers.dev';target.pathname=target.pathname.slice(prefix.length-1)||'/server-index.html';
    const r=await env.BOOKING_SKIN.fetch(new Request(target,request));
+   if (request.method === 'GET' && url.pathname === prefix+'qa-booking.js' && r.ok) {
+    const source = await r.text();
+    const initialCheck = " try{const s=await api('session');if(s.auditVersion";
+    const recheckStart = "if(checking||sending)return;checking=true;";
+    const recheckEnd = "finally{checking=false;render();}";
+    const initialRender = " render();\n})();";
+    if (![initialCheck,recheckStart,recheckEnd,initialRender].every(marker => source.split(marker).length === 2)) {
+     return new Response(source, r);
+    }
+    // Serialize startup with visibility rechecks. A successful recheck
+    // must not replace an active form while its next button is being pressed.
+    const script = source
+     .replace(initialCheck, " checking=true;\n" + initialCheck)
+     .replace(initialRender, " checking=false;\n" + initialRender)
+     .replace(recheckStart, recheckStart + "const priorAccess=[verified,privateAllowed,accessBlocked];")
+     .replace(recheckEnd, `finally{
+       checking=false;
+       if(world==='sigil' && sigilBookingViews.includes(current) &&
+          verified && privateAllowed && !accessBlocked &&
+          priorAccess[0]===verified && priorAccess[1]===privateAllowed &&
+          priorAccess[2]===accessBlocked) statusPanel();
+       else render();
+     }`);
+    return new Response(script,{headers:{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'private, no-store'}});
+   }
    if(request.method!=='GET'||url.pathname!==prefix+'server-index.html')return r;
    await flowEvent(request,env,'page_open',r.status);
    if(!r.ok || !r.headers.get('Content-Type')?.includes('text/html'))return r;
@@ -160,7 +203,13 @@ export default {async fetch(request,env,ctx){
    if (connectedSigil) {
     // The demo renders before LINE QA resolves. The QA runtime reveals #app
     // after it renders the verified form or the access screen.
-    rewriter.on('#app', {element(app){app.setAttribute('style', 'visibility: hidden');}});
+    rewriter.on('#app', {element(app){
+     app.setAttribute('style', 'display: none !important; visibility: hidden');
+     app.setAttribute('hidden', '');
+     app.setAttribute('inert', '');
+     app.before('<p id="booking-auth-loading" role="status">กำลังตรวจสิทธิ์การจอง…</p>', {html:true});
+     app.setAttribute('data-booking-auth-pending', '');
+    }});
    }
    return rewriter.transform(r);
   }catch{await flowEvent(request,env,'qa_error',503);return json(503,{error:'booking_qa_unavailable'});}
