@@ -57,6 +57,11 @@ async function load() {
   offer.replaceChildren();
   try {
     const data = await get("/qa/sigil-member/membership");
+    if (data.state === "none") {
+      status.textContent = "ยังไม่มีแพ็กเกจ SĪGIL";
+      return;
+    }
+    if (data.simulated === true) row(membership, "ข้อมูล QA", "แพ็กเกจทดสอบ");
     row(membership, "ประเภทสมาชิก", data.tier);
     row(membership, "สถานะ", states[data.state]);
     row(membership, "ใช้ได้ถึง", formatDate(data.expiresAt) ?? "ยังไม่มีวันที่ยืนยัน");

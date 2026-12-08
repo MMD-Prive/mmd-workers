@@ -68,7 +68,7 @@ async function realPayProfile(env, lineSubject) {
   // "none" is a confirmed answer (this member has no SĪGIL package), not a failure.
   if (!["none","active","grace","expired"].includes(world.state) || typeof data.memberId !== "string" ||
       !data.memberId.trim() || qaRecord.test(data.memberId)) return {error:503};
-  return {world,memberId:data.memberId};
+  return {world,memberId:data.memberId,simulated:data.simulated === true};
 }
 
 async function memberProfile(env, link) {
@@ -187,7 +187,7 @@ async function realHomeMembership(request, env) {
   if (offer && (!["standard", "premium"].includes(data.package_code) ||
       data.package_code !== member.world.tier.toLowerCase() || !Number.isSafeInteger(data.amount_thb) ||
       data.amount_thb <= 0 || !Number.isFinite(Date.parse(data.new_expires_at)))) return fail(503);
-  return json({member: member.world, offer: offer ? {amount: data.amount_thb, expiresAt: data.new_expires_at} : null});
+  return json({member: member.world, ...(member.simulated ? {simulated:true} : {}), offer: offer ? {amount: data.amount_thb, expiresAt: data.new_expires_at} : null});
 }
 
 export default {
@@ -216,7 +216,7 @@ export default {
       if (member.error) return fail(member.error);
       const { world } = member;
       if (url.pathname === membership) {
-        return json({ worlds: { schema: "member_worlds_v1", sigil: world }, status: world.state, displayOnly: false });
+        return json({ worlds: { schema: "member_worlds_v1", sigil: world }, status: world.state, displayOnly: false, ...(member.simulated ? {simulated:true} : {}) });
       }
       // No SĪGIL package: there is nothing to renew.
       if (world.state === "none") {

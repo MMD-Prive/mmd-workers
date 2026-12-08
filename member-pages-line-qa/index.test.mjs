@@ -299,10 +299,34 @@ test("with the real reader on, Pay and Home agree when the member has no SĪGIL 
   assert.equal(none.status, 200);
   assert.equal(readerCalls, beforeDenied + 2);
   assert.deepEqual(await none.json(), {member:{state:"none",tier:null,expiresAt:null}, offer:null});
+  const fixtureEnd = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+  readerEnv.QA_SIGIL_TEST_PACKAGE_EXPIRES_ON = fixtureEnd;
+  const [testHome, testPay, testQuote] = await Promise.all([
+    home(h.current.lineSubject).then(response => response.json()),
+    h.send(membership, { headers }).then(response => response.json()),
+    h.send(renewal, { headers }).then(response => response.json()),
+  ]);
+  assert.deepEqual(testHome.member, {state:"active",tier:"Premium",expiresAt:fixtureEnd});
+  assert.deepEqual(testHome.member, testPay.worlds.sigil);
+  assert.equal(testHome.simulated, true);
+  assert.equal(testPay.simulated, true);
+  assert.equal(testQuote.payment_available, true);
+  assert.equal(testHome.offer.amount, testQuote.amount_thb);
+  assert.equal(testHome.offer.expiresAt, testQuote.new_expires_at);
+  readerEnv.QA_SIGIL_TEST_PACKAGE_EXPIRES_ON = "2000-01-01";
+  assert.deepEqual(await (await home(h.current.lineSubject)).json(), {
+    member:{state:"none",tier:null,expiresAt:null}, offer:null,
+  });
+  const expiredFixturePay = await (await h.send(membership,{headers})).json();
+  assert.deepEqual(expiredFixturePay.worlds.sigil, {state:"none",tier:null,expiresAt:null});
+  assert.equal(Object.hasOwn(expiredFixturePay, "simulated"), false);
+  assert.equal((await (await h.send(renewal,{headers})).json()).payment_available, false);
+  readerEnv.QA_SIGIL_TEST_PACKAGE_EXPIRES_ON = fixtureEnd;
   packages = [{fields:{package_code:"premium",status:"active",end_date:"2027-01-31"}}];
   const active = await (await home(h.current.lineSubject)).json();
   assert.deepEqual(active.member, {state:"active",tier:"Premium",expiresAt:"2027-01-31"});
   assert.equal(active.offer.amount, 2500);
+  assert.equal(Object.hasOwn(active, "simulated"), false);
 });
 
 test("the real reader is called with redirect manual: 200 is read, a redirect is refused without following it", async t => {
