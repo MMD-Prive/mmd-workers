@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { previewPremium90 } from './care-back-phase2-premium-preview.mjs';
 const id = 'member_fixture';
-const row = { memberId:id, action:'renewal', tier:'premium', paymentRef:'payment_fixture', disposition:'confirmed', authoritative:true, earliestProvenConfirmedAt:'2026-10-29T12:00:00+07:00' };
+const row = { memberId:id, action:'renewal', tier:'premium', paymentRef:'payment_fixture', disposition:'confirmed', authoritative:true, provenPaidLowerBoundAt:'2026-10-29T10:00:00+07:00', earliestProvenConfirmedAt:'2026-10-29T12:00:00+07:00' };
 const entitlement = { id:'term_fixture', memberId:id, tier:'premium', uniqueCurrentTerm:true, revision:'r1', expireAt:'2029-06-30T20:00:00+07:00' };
 const input = { memberId:id, memberState:'premium', grantState:'absent', evidence:[row], entitlement };
 function preview(changes) { return previewPremium90({ ...input, ...changes }); }
@@ -21,18 +21,30 @@ test('two qualifying payments never result in two increments; already recorded i
   assert.equal(preview({ grantState:'applied' }).reason,'already_applied');
   assert.equal(preview({ grantState:'unknown' }).status,'review');
 });
-test('Bangkok last millisecond passes, cutoff and pre-October fail', () => {
-  for (const [at,status] of [['2026-09-30T16:59:59.999Z','skip'],['2026-09-30T17:00:00.000Z','preview'],['2026-11-30T16:59:59.999Z','preview'],['2026-11-30T17:00:00.000Z','preview'],['2026-12-03T16:59:59.999Z','preview'],['2026-12-03T17:00:00.000Z','skip']]) {
-    assert.equal(preview({ evidence:[{ ...row, earliestProvenConfirmedAt:at }] }).status,status);
+test('Final Call signup and renewal obey precise Bangkok timestamp bounds', () => {
+  for (const action of ['signup','renewal']) {
+    const start='2026-11-26T17:00:00.000Z';
+    const last='2026-12-10T16:59:59.999Z';
+    const end='2026-12-10T17:00:00.000Z';
+    for (const [paid,confirmed,status] of [[start,start,'preview'],[start,last,'preview'],[start,end,'review'],[end,end,'skip'],[last,start,'review']]) {
+      const p=preview({ evidence:[{ ...row, action, provenPaidLowerBoundAt:paid, earliestProvenConfirmedAt:confirmed }] });
+      assert.equal(p.status,status);
+      if (status==='preview') assert.equal(p.days,90);
+    }
+  }
+});
+test('old renewal coverage is preserved, but old signups never qualify', () => {
+  for (const [action,at,status] of [['renewal','2026-09-30T16:59:59.999Z','skip'],['renewal','2026-09-30T17:00:00.000Z','preview'],['signup','2026-11-26T16:59:59.999Z','skip']]) {
+    assert.equal(preview({ evidence:[{ ...row, action, provenPaidLowerBoundAt:at, earliestProvenConfirmedAt:at }] }).status,status);
   }
 });
 test('insufficient or conflicting payment evidence remains in review', () => {
-  for (const change of [{ authoritative:false },{ earliestProvenConfirmedAt:'2026-11-30' },{ earliestProvenConfirmedAt:'2026-11-31T00:00:00Z' },{ memberId:'other_fixture' },{ disposition:'unverified' }]) {
+  for (const change of [{ provenPaidLowerBoundAt:undefined },{ authoritative:false },{ earliestProvenConfirmedAt:'2026-11-30' },{ earliestProvenConfirmedAt:'2026-11-31T00:00:00Z' },{ memberId:'other_fixture' },{ disposition:'unverified' }]) {
     assert.equal(preview({ evidence:[{ ...row, ...change }] }).status,'review');
   }
   assert.equal(preview({ evidence:[row,{ ...row, disposition:'reversed' }] }).status,'review');
 });
-test('first-time, Standard and reversed payments do not get the Premium renewal bonus', () => {
+test('historical signup, Standard and reversed payments do not get the bonus', () => {
   for (const change of [{ action:'signup' },{ tier:'standard' },{ disposition:'reversed' }]) assert.equal(preview({ evidence:[{ ...row, ...change }] }).status,'skip');
 });
 test('does not mutate input, guess a term, or bypass blocked and protected membership', () => {

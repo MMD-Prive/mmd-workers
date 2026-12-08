@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { previewCanonicalPremium90 as preview } from './care-back-phase2-premium-evidence.mjs';
 const row = (id, fields) => ({ id, fields });
-const asOf = '2026-12-04T04:10:00Z';
+const asOf = '2026-12-11T04:10:00Z';
 const memberId = 'member_1';
 function fixture(paidAt='2026-10-29T10:00:00+07:00', confirmed='2026-10-29T12:00:00+07:00') {
   return { complete:true,
@@ -29,8 +29,8 @@ test('binds distinct historical or fresh verified renewals to the same bonus key
   assert.equal(old.after,'2029-09-28T13:00:00.000Z');
 });
 test('original on-time audit wins over late mutable session/proof timestamps or a later retry', () => {
-  const s=fixture('2026-12-03T16:59:00.000Z','2026-12-03T16:59:59.999Z');
-  const retry=structuredClone(s.audits[0]); retry.id='recA2'; retry.fields['Created At (ISO)']='2026-12-03T17:02:00Z';
+  const s=fixture('2026-12-10T16:59:00.000Z','2026-12-10T16:59:59.999Z');
+  const retry=structuredClone(s.audits[0]); retry.id='recA2'; retry.fields['Created At (ISO)']='2026-12-10T17:02:00Z';
   s.audits.push(retry);
   assert.equal(run(s).status,'preview');
   s.audits.shift();
@@ -38,10 +38,10 @@ test('original on-time audit wins over late mutable session/proof timestamps or 
 });
 test('cutoff, date-only values, premature evidence and unverifiable kind fail closed', () => {
   for(const [paid,confirmed] of [
-    ['2026-12-03T16:59:00.000Z','2026-12-03T17:00:00Z'],
-    ['2026-12-03T16:59:00.000Z','2026-12-03'],
-    ['2026-12-03','2026-12-03T16:59:59Z'],
-    ['2026-12-03T16:59:00.000Z','2026-12-03T16:58:59Z'],
+    ['2026-12-10T16:59:00.000Z','2026-12-10T17:00:00Z'],
+    ['2026-12-10T16:59:00.000Z','2026-12-10'],
+    ['2026-12-10','2026-12-10T16:59:59Z'],
+    ['2026-12-10T16:59:00.000Z','2026-12-10T16:58:59Z'],
     ['2026-09-30T16:59:00.000Z','2026-09-30T17:01:00Z']
   ]) assert.equal(run(fixture(paid,confirmed)).status,'review');
   const s=fixture(); s.renewals[0].fields.liff_intent='signup'; assert.equal(run(s).status,'skip');
@@ -76,14 +76,14 @@ test('CLI emits only aggregate review and never a candidate or identifier', asyn
 });
 
 test('real date-only schema requires matching proof day and precise on-time audit', () => {
-  const s=fixture('2026-12-03','2026-12-03T16:59:59.999Z');
-  s.proofs[0].fields.paid_at='2026-12-03';
+  const s=fixture('2026-12-10','2026-12-10T16:59:59.999Z');
+  s.proofs[0].fields.paid_at='2026-12-10';
   s.payments[0].fields['Payment Status']={ name:'Paid' };
   s.audits[0].fields.Result={ name:'success' };
   assert.equal(run(s).status,'preview');
-  s.audits[0].fields['Created At (ISO)']='2026-12-03T17:00:00Z';
+  s.audits[0].fields['Created At (ISO)']='2026-12-10T17:00:00Z';
   assert.equal(run(s).status,'review');
-  s.audits[0].fields['Created At (ISO)']='2026-12-03T16:59:59.999Z';
+  s.audits[0].fields['Created At (ISO)']='2026-12-10T16:59:59.999Z';
   s.proofs[0].fields.paid_at='2026-12-02';
   assert.equal(run(s).status,'review');
 });
@@ -109,7 +109,7 @@ test('advance renewal targets the proven paid terminal term before, at and after
   assert.equal(run(broken).reason,'paid_term_chain_not_contiguous');
 });
 
-test('an independently verified December successor changes the target but does not earn a second grant', () => {
+test('a qualifying December successor changes the target but does not earn a second grant', () => {
   const s=fixture();
   const join='2029-06-30T20:00:00+07:00';
   const later=fixture('2026-12-05T10:00:00+07:00','2026-12-05T12:00:00+07:00');
@@ -129,7 +129,7 @@ test('an independently verified December successor changes the target but does n
   const options={memberId,asOf:'2026-12-06T00:00:00Z',grantState:'absent'};
   const p=preview(s,options);
   assert.equal(p.entitlementId,'dec_term_2');
-  assert.equal(p.qualifiedPayments,1);
+  assert.equal(p.qualifiedPayments,2);
   assert.equal(p.after,'2031-09-28T13:00:00.000Z');
   for (const laterAsOf of ['2029-07-01T00:00:00Z','2029-07-20T00:00:00Z']) {
     assert.equal(preview(s,{...options,asOf:laterAsOf}).entitlementId,'dec_term_2');
@@ -139,7 +139,7 @@ test('an independently verified December successor changes the target but does n
   assert.equal(preview(unsupported,options).reason,'paid_successor_not_proven');
   const decemberOnly=structuredClone(s);
   for(const [table] of spec) decemberOnly[table].shift();
-  assert.equal(preview(decemberOnly,options).reason,'no_qualifying_premium_renewal');
+  assert.equal(preview(decemberOnly,options).status,'preview');
 });
 
 test('verified payment with missing, dangling, unrelated or duplicate earned term stays in review', () => {
@@ -196,4 +196,41 @@ test('a Premium renewal confirmed during the extension is still eligible once', 
   const s = fixture('2026-12-01T10:00:00+07:00', '2026-12-02T12:00:00+07:00');
   assert.equal(run(s).status, 'preview');
   assert.equal(run(s, 'applied').reason, 'already_applied');
+});
+
+test('December Premium signup uses the same single account key as a renewal', () => {
+  const a=fixture('2026-12-05T10:00:00+07:00','2026-12-05T12:00:00+07:00');
+  const renewal=run(a);
+  a.renewals[0].fields.liff_intent='signup';
+  const signup=run(a);
+  assert.equal(signup.status,'preview');
+  assert.equal(signup.grantKey,renewal.grantKey);
+  assert.equal(signup.after,renewal.after);
+  assert.equal(run(a,'applied').reason,'already_applied');
+});
+test('signup with no session projection requires the exact audited paid-term materialization', () => {
+  const s=fixture('2026-12-05T10:00:00+07:00','2026-12-05T12:00:00+07:00');
+  const f=s.entitlements[0].fields, a=s.audits[0].fields;
+  s.renewals[0].fields.liff_intent='signup';
+  delete s.renewals[0].fields['Member Entitlement'];
+  f.line_user_id='U_test';
+  f.source_ref='payment:pay_1';
+  const after=JSON.parse(a['After JSON']);
+  after.membership_write_through={status:'materialized',action:'signup',package_code:'premium',capability:'private_premium',
+    start_at:f.start_at,expire_at:f.expire_at};
+  a['After JSON']=JSON.stringify(after);
+  assert.equal(run(s).status,'preview');
+  for (const mutate of [
+    t=>t.entitlements[0].fields.source_ref='payment:different',
+    t=>t.entitlements[0].fields.expire_at='2029-06-30T21:00:00+07:00',
+    t=>t.renewals[0].fields['Member Entitlement']=['recWrong'],
+    t=>{const j=JSON.parse(t.audits[0].fields['After JSON']);j.membership_write_through.action='renewal';t.audits[0].fields['After JSON']=JSON.stringify(j);}
+  ]) {
+    const x=structuredClone(s);mutate(x);assert.equal(run(x).reason,'qualifying_earned_term_not_proven');
+  }
+});
+test('a reversal marker is held for review rather than granting against stale verified proof', () => {
+  const s=fixture('2026-12-05T10:00:00+07:00','2026-12-05T12:00:00+07:00');
+  s.proofs.push(row('rec_reversal',{payment_ref:'pay_1',status:'refunded'}));
+  assert.equal(run(s).reason,'premium_payment_reversal_in_review');
 });

@@ -1,4 +1,4 @@
-# CARE BACK Phase 2: Premium renewal +90 days
+# CARE BACK Phase 2: Premium +90 days
 
 Draft only. This PR adds an offline planner and synthetic contracts. It does not read
 production records, activate a route, add a privileged workflow, update any expiry,
@@ -15,14 +15,14 @@ adjustment. No historical grant receipt was confirmed.
 
 ## Launch gates for the next patch
 
-1. Use the same server-owned grant path after successful verified Premium
-   renewal and for historical reconciliation. Require the canonical linked
-   member, payment, proof and renewal/session; use independently attributable
-   original verification, not a bare paid date, a customer clock, projected
-   timestamp or retry time. Treat the October-November interval as Bangkok local
-   dates; Dec 1 midnight is exclusive. Keep the separate ordinary renewal policy
-   and its internal cutoff unchanged. Unknowns remain in review. No first-time
-   signup, Standard, reversed, blocked or protected members in this scoped pass.
+1. Use the same server-owned grant path after verified Premium signup or
+   renewal and for historical reconciliation. Final Call covers payments
+   starting 27 Nov 2026 00:00 and confirmed before 11 Dec 2026 00:00, Bangkok
+   time. Treat payment and confirmation as different evidence; a submission
+   date or a new retry timestamp alone cannot qualify. Preserve previously
+   earned grants and the earlier renewal-only rules. Keep Premium base terms,
+   Standard +180, the separate 1+1 offer and Wish coupons unchanged. Leave
+   unknown, reversed, blocked or protected cases out of automatic adjustment.
 2. Use one grant per canonical member and campaign, not per payment. Apply
    a revision-guarded effective-expiry update with atomic grant ownership or a
    proven durable retry protocol. Prove no partial write can create a lost or
@@ -42,3 +42,17 @@ adjustment. No historical grant receipt was confirmed.
    approval; keep historical application opt-in by separate guarded operation.
 
 Run: node --test scripts/care-back-phase2-premium-preview.test.mjs
+
+## Final Call implementation boundary
+
+The revised offline cohort planner and evidence adapter are safe to run on a
+complete restricted export; they do not apply a bonus. Do not deploy a
+paid-date-only change in the shared ordinary promotion policy. The reviewed
+proof writer, legacy Premium term adapter and canonical web renewal path can
+all interact with term rows. The production gate is no-go until an
+authoritative, account-wide grant and expiry update is atomic (or all writers
+use a proven equivalent), including retries following an uncertain response.
+Airtable Update Record does not offer conditional writes or a timeout commit
+lookup; a negative readback is not permission to retry an ambiguous write.
+Require separate controlled QA and owner approval before applying historical
+changes.
