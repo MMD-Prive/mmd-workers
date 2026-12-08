@@ -13,6 +13,9 @@ import {createBookingTestApi} from './booking-test-api.mjs';
 const origin='https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev';
 const prefix='/booking-test/';
 const bookingArt = new Map([
+  // The deployed Booking QA skin uses these legacy URLs for schedule and review.
+  [prefix+'kenji-booking/private-concierge.webp', '04-Booking-schedule.webp'],
+  [prefix+'booking-art/request-received.webp', '05-Booking-review.webp'],
   [prefix+'kenji-booking/schedule-vfinal.webp', '04-Booking-schedule.webp'],
   [prefix+'kenji-booking/review-vfinal.webp', '05-Booking-review.webp'],
 ]);
