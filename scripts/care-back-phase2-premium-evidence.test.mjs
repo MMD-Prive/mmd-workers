@@ -1,4 +1,8 @@
 import test from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
+import { createPremium90Authority } from '../payments-worker/care-back-premium90-authority.mjs';
+import { reconcileCanonicalPremium90 } from './care-back-phase2-premium-reconcile.mjs';
+import { resolveMemberEntitlements } from '../auth-worker/src/member-entitlement-resolver.js';
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -233,4 +237,71 @@ test('a reversal marker is held for review rather than granting against stale ve
   const s=fixture('2026-12-05T10:00:00+07:00','2026-12-05T12:00:00+07:00');
   s.proofs.push(row('rec_reversal',{payment_ref:'pay_1',status:'refunded'}));
   assert.equal(run(s).reason,'premium_payment_reversal_in_review');
+});
+
+test('verified signup and renewal evidence flows through the bonus authority to the existing status resolver', t => {
+  for (const action of ['signup', 'renew']) {
+    const snapshot = fixture('2026-11-27T10:00:00+07:00', '2026-12-10T23:59:59+07:00');
+    snapshot.renewals[0].fields.liff_intent = action;
+    const plan = run(snapshot);
+    assert.equal(plan.status, 'preview', action);
+    const db = new DatabaseSync(':memory:');
+    t.after(() => db.close());
+    const authority = createPremium90Authority({
+      sql: { exec(query, ...params) {
+        const statement = db.prepare(query);
+        const rows = statement.columns().length ? statement.all(...params) : [];
+        if (!statement.columns().length) statement.run(...params);
+        return { toArray: () => rows };
+      }},
+      transactionSync(operation) {
+        db.exec('BEGIN IMMEDIATE');
+        try {
+          const result = operation();
+          db.exec('COMMIT');
+          return result;
+        } catch (error) {
+          db.exec('ROLLBACK');
+          throw error;
+        }
+      },
+    });
+    const initialized = authority.initializeReconciledPremium({
+      member: memberId, entitlementId: plan.entitlementId,
+      sourceFingerprint: plan.expectedRevision, expiry: plan.before,
+      grantHistory: { state: 'absent' },
+    });
+    assert.equal(initialized.status, 'initialized');
+    const input = { memberId, asOf, expectedRevision: initialized.effectiveRevision, grantState: 'absent' };
+    assert.equal(reconcileCanonicalPremium90(authority, snapshot, { ...input, grantState: 'unknown' }).status, 'review');
+    assert.equal(reconcileCanonicalPremium90(authority, snapshot, { ...input, expectedRevision: 2 }).reason, 'stale_premium_term');
+    const grant = reconcileCanonicalPremium90(authority, snapshot, input);
+    assert.equal(grant.status, 'applied');
+    assert.equal(reconcileCanonicalPremium90(authority, snapshot, input).status, 'already_applied');
+    const effective = snapshot.entitlements.map(record => record.fields.entitlement_id === grant.effectiveEntitlementId
+      ? { ...record, fields: { ...record.fields, expire_at: grant.effectiveExpiry } }
+      : record);
+    const status = resolveMemberEntitlements(effective, { now: Date.parse(asOf) });
+    assert.equal(status.entitlements.find(term => term.entitlement_id === plan.entitlementId)?.expire_at,
+      '2029-09-28T13:00:00.000Z');
+
+    const successor = {
+      member: memberId, expectedRevision: grant.effectiveRevision,
+      entitlementId: 'paid_successor', sourceFingerprint: 'c'.repeat(64),
+      start: grant.effectiveExpiry, expiry: '2031-09-28T13:00:00.000Z',
+    };
+    assert.equal(authority.advancePaidTerm({ ...successor, start: plan.before }).reason, 'stale_premium_term');
+    const renewed = authority.advancePaidTerm(successor);
+    assert.equal(renewed.status, 'advanced');
+    effective.push(row('recSuccessor', {
+      ...effective[0].fields, entitlement_id: successor.entitlementId, payment_ref: 'pay_successor',
+      start_at: successor.start, expire_at: renewed.effectiveExpiry,
+    }));
+    const afterRenewal = resolveMemberEntitlements(effective, { now: Date.parse(successor.start) + 1000 });
+    assert.equal(afterRenewal.entitlements.find(term => term.entitlement_id === successor.entitlementId)?.expire_at,
+      '2031-09-28T13:00:00.000Z');
+    const replayAfterRenewal = reconcileCanonicalPremium90(authority, snapshot, input);
+    assert.equal(replayAfterRenewal.status, 'already_applied');
+    assert.equal(replayAfterRenewal.effectiveExpiry, renewed.effectiveExpiry);
+  }
 });
