@@ -22,6 +22,8 @@ preview_urls = false
 # Plain vars (QA_ENABLED, LIFF IDs, QA client maps, …) live in the Worker settings, not in git.
 keep_vars = true
 
+# QA_HOME_MEMBERSHIP_SECRET is shared only with member-pages-line-qa.
+
 [build]
 command = "node scripts/build-artifact.mjs"
 

@@ -101,11 +101,11 @@ export async function skin(request,env,ctx,base){
      if (!access.privateMember) return fail(403);
      const account = await verifiedHomeAccount(request, env);
      if (!account?.subject) return fail(401);
-     const secret = env.QA_AUTH_RESOLVER_SECRET;
+     const secret = env.QA_HOME_MEMBERSHIP_SECRET;
      if (!env.QA_MEMBER_PAGES?.fetch || typeof secret !== 'string' || secret.length < 32) return fail(503);
      const result = await env.QA_MEMBER_PAGES.fetch(new Request('https://member-pages-line-qa.internal/home/membership', {
        method:'POST', redirect:'manual', signal:AbortSignal.timeout(7000),
-       headers:{'Content-Type':'application/json','x-mmd-member-resolver-secret':secret},
+       headers:{'Content-Type':'application/json','x-mmd-qa-home-membership-secret':secret},
        body:JSON.stringify({lineSubject:account.subject}),
      }));
      if (!result.ok) return fail(result.status === 403 ? 403 : 503);

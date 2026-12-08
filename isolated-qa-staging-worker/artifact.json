@@ -137,8 +137,8 @@
   {
    "name": "hardlock-home.mjs",
    "source": "next-lv/hardlock-home.mjs",
-   "sha256": "3b04283fc4e49f66a84b92e98f0e491fe5fc21ff6de927740b47e00ec63f3863",
-   "bytes": 16413
+   "sha256": "f3ac7d1c53d9b0047a044a0e378d7d0b1316077dd35304b31dbeeb298478b6c1",
+   "bytes": 16418
   },
   {
    "name": "home-session-audit.mjs",
@@ -438,6 +438,7 @@
   ],
   "secrets": [
    "AIRTABLE_API_KEY",
+   "QA_HOME_MEMBERSHIP_SECRET",
    "QA_AUTH_RESOLVER_SECRET",
    "LIFF_SESSION_SECRET",
    "AUTH_SERVICE_SIGIL_BOOKING_TO_MEMBER_PAGES"
