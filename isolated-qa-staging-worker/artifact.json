@@ -257,8 +257,8 @@
   {
    "name": "next-lv-bootstrap.mjs",
    "source": "next-lv/next-lv-bootstrap.mjs",
-   "sha256": "0967ae628f6400c4b01d5cbd277c854635b58b15f7e1cb45f0bfe944e77fed6f",
-   "bytes": 701913
+   "sha256": "be802cda76d69ca7a2d068f7f7472a53bcb689ef08d45110d881cb8621681926",
+   "bytes": 701975
   },
   {
    "name": "owner-access.mjs",
