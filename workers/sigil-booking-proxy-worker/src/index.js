@@ -169,7 +169,10 @@ async function fetchBookingFromWebflow(request, url, env) {
     });
   }
 
-  const html = injectPageMarkers(await upstreamResponse.text(), source);
+  // Keep navigation outside the booking app root so it survives step changes.
+  const homeNav = '<nav aria-label="MY MMD"><a href="https://www.mmdbkk.com/my-mmd/home" style="display:inline-block;padding:12px 16px">← กลับหน้าหลัก MY MMD</a></nav>';
+  const html = injectPageMarkers(await upstreamResponse.text(), source)
+    .replace(/<body\b[^>]*>/i, opening => opening + homeNav);
 
   return new Response(request.method.toUpperCase() === "HEAD" ? null : html, {
     status: 200,
