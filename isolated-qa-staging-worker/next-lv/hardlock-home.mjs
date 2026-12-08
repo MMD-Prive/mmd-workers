@@ -1,7 +1,7 @@
 import {discoveryNextVer} from './discovery-next-ver.mjs';
 import {personalMainAccess} from './personal-main-access-qa.mjs';
-import {digests,localFiles} from './next-lv-assets.mjs';
-import {bookingImages} from '../kenji-booking-art.mjs';
+import {digests,localFiles,reviewHeroAssets} from './next-lv-assets.mjs';
+import {bookingImages} from './kenji-booking-art.mjs';
 import {localizedHome, localizeAd} from './locale-home-qa.mjs';
 import {verifiedPrivateHome} from "./private-verified-home.mjs";
 import {discoveryHome,curatedPublishedHome} from './discovery-home.mjs';
@@ -29,6 +29,12 @@ function assetFailure(reason, upstreamStatus) {
 
 async function nextAsset(path, method, skinService) {
  const key=path.slice('/my-mmd-next-lv/'.length);
+ const reviewHero = key.startsWith('hero-review/') ? key.slice(12) : '';
+ if (Object.hasOwn(reviewHeroAssets, reviewHero)) {
+   const bytes = method === 'HEAD' ? null : Uint8Array.from(atob(reviewHeroAssets[reviewHero]), byte => byte.charCodeAt(0));
+   return new Response(bytes,{headers:{'Content-Type':'image/webp','Cache-Control':'private, no-store'}});
+ }
+
  if (Object.hasOwn(bookingImages,key)) {
    const bytes=Uint8Array.from(atob(bookingImages[key]),c=>c.charCodeAt(0));
    return new Response(method==='HEAD'?null:bytes,{headers:{'Content-Type':'image/webp','Cache-Control':'private, no-store'}});

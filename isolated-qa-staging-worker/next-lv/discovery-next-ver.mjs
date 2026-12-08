@@ -134,6 +134,11 @@ html[data-mmd-app="2027"]:lang(zh) :is(.discovery-nav a,.discovery-back){font-fa
 .discovery-hero{position:relative;isolation:isolate;min-height:clamp(300px,86vw,390px);display:grid;align-items:end;background:#17120e;color:#fff8eb;overflow:hidden}
 .discovery-hero img,.discovery-hero::after{position:absolute;inset:0;width:100%;height:100%}
 .discovery-hero img{object-fit:cover;object-position:center top;z-index:-2}
+[data-mmd-world="sigil"] .discovery-hero{min-height:clamp(175px,40vw,310px);background:#17120e}
+[data-mmd-world="sigil"] .discovery-hero img{left:auto;width:49%;object-fit:contain;object-position:center right}
+[data-mmd-world="sigil"] .discovery-hero::after{display:none}
+[data-mmd-world="sigil"] .discovery-hero-copy{width:51%;max-width:none;padding:clamp(12px,4vw,28px);box-sizing:border-box;overflow-wrap:anywhere}
+
 [data-mmd-world="sigil"] .discovery-hero img{object-position:62% center}
 .discovery-hero::after{content:"";background:linear-gradient(0deg,rgba(11,8,6,.98),rgba(11,8,6,.85) 20%,rgba(11,8,6,.48) 46%,transparent 76%);z-index:-1}
 .discovery-hero-copy{padding:32px 22px 25px;max-width:390px}
@@ -236,7 +241,7 @@ export function discoveryNextVer(html, url, privateMember) {
   ].map(([tab, href, glyph, current]) =>
     `<a href="${href}"${current ? ' aria-current="page"' : ''}>${icon(glyph)}${tabLabels[tab][index]}</a>`).join('');
   const bottomBar = `<nav class="discovery-nav" aria-label="${label('เมนูหลัก', index)}">${tabs}</nav>`;
-  const hero = privateMember ? 'lv15/sigil/kenji-sigil-home-desktop-v1.webp'
+  const hero = privateMember ? 'hero-review/03-Booking-cover.webp'
     : 'approved-ae-20261119/A02-Mobile-Four-Friends-4x5.webp';
   const localize = value => value.replace(/^(\s*)(.*?)(\s*)$/s, (_, start, content, end) => start + label(content, index) + end);
   const switcher = locales.map(([id, lang, name, short]) => {

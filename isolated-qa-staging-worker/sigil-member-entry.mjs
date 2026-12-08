@@ -1,3 +1,4 @@
+import { captureVerifiedQaSubject } from "./real-member-link-capture.mjs";
 import { serializeMemberWorlds } from "../shared/member-worlds.mjs";
 
 export const QA_MEMBER_ORIGIN = "https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev";
@@ -32,23 +33,31 @@ function fail(status, headers = { "Cache-Control": "no-store" }) {
 
 const client = `
 const message = document.querySelector("[role=status]");
+let phase = "LINE_INIT";
 async function signIn() {
   await liff.init({liffId: ${JSON.stringify(LIFF_ID)}});
   if (!liff.isLoggedIn()) {
     liff.login({redirectUri: location.origin + ${JSON.stringify(entry)}});
     return;
   }
+  phase = "LINE_TOKEN";
   const token = liff.getIDToken();
   if (!token) throw new Error();
+  phase = "QA_REQUEST";
   const response = await fetch(${JSON.stringify(exchange)}, {
     method: "POST", credentials: "same-origin",
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify({id_token: token}),
   });
-  if (!response.ok) throw new Error();
+  if (!response.ok || response.redirected) {
+    let diagnostic;
+    try { diagnostic = (await response.json())?.error?.stage; } catch {}
+    phase = /^QA_(MEMBER_(CONFIG|VERIFY)|READER_(BINDING|CALL(?:_TIMEOUT|_FETCH|_JSON)?|PROFILE|HTTP_[1-5][0-9]{2})|SESSION_WRITE)$/.test(diagnostic || "") || ["QA_LINE_CHANNEL","QA_LINE_TOKEN","QA_LINE_ACCOUNT","QA_LINE_EXPIRED","QA_LINE_INVALID","QA_LINE_ISSUER","QA_LINE_CLAIMS","QA_MEMBER_START","QA_MEMBER_COOKIE"].includes(diagnostic) ? diagnostic : "QA_HTTP_" + response.status;
+    throw new Error();
+  }
   location.replace(${JSON.stringify(skin)});
 }
-signIn().catch(() => { message.textContent = "เปิดเซสชันสมาชิกไม่ได้ครับ กรุณากลับไปเปิดลิงก์นี้จาก LINE อีกครั้ง"; });
+signIn().catch(() => { message.textContent = "เปิดเซสชันสมาชิกไม่ได้ครับ รหัส QA " + phase; });
 `;
 
 function memberCookie(request) {
@@ -91,6 +100,9 @@ async function readPrivate(request, env, path) {
   if (!result.ok) return upstreamFailure(result, headers);
   const member = await result.json();
   const world = serializeMemberWorlds(member.worlds).sigil;
+  if (member.displayOnly !== true && member.access !== "restricted" && world.state === "none") {
+    return Response.json(path === membership ? world : { available: false }, { headers });
+  }
   if (member.displayOnly === true || !world.tier || !["active", "grace", "expired"].includes(world.state)
       || (member.access === "restricted" && member.status !== "expired")) return fail(403, headers);
   if (path === membership) return Response.json(world, { headers });
@@ -109,6 +121,10 @@ async function readPrivate(request, env, path) {
     expiresAt: data.new_expires_at }, { headers });
 }
 
+function qaStage(status, stage) {
+  return Response.json({ok:false,error:{code:"SIGIL_MEMBER_ENTRY_UNAVAILABLE",stage}}, {status,headers:{"Cache-Control":"no-store"}});
+}
+
 async function startSession(request, env, verify, readSmallBody) {
   let token;
   try { token = JSON.parse(await readSmallBody(request, 8192))?.id_token; }
@@ -116,19 +132,26 @@ async function startSession(request, env, verify, readSmallBody) {
   if (typeof token !== "string" || !token) return fail(400);
   const verified = await verify(token, CHANNEL);
   const subject = typeof verified === "string" ? verified : verified?.subject;
-  if (!subject || subject !== env.QA_LINE_SUBJECT) return fail(403);
+  if (!subject) return qaStage(403, ({ token_audience_mismatch: "QA_LINE_CHANNEL", token_expired: "QA_LINE_EXPIRED", token_invalid: "QA_LINE_INVALID", token_issuer_invalid: "QA_LINE_ISSUER", token_claims_invalid: "QA_LINE_CLAIMS" }[verified?.reason] ?? "QA_LINE_TOKEN"));
+  if (subject !== env.QA_SIGIL_APPROVED_MEMBER_SUBJECT) return qaStage(403, "QA_LINE_ACCOUNT");
+  try { await captureVerifiedQaSubject({ QA_STORAGE: env.QA_STORAGE, QA_REAL_MEMBER_LINK_CAPTURE: env.QA_REAL_MEMBER_LINK_CAPTURE, QA_LINE_SUBJECT: env.QA_SIGIL_APPROVED_MEMBER_SUBJECT }, subject); } catch { /* optional QA provisioning */ }
 
   const response = await env.QA_MEMBER_PAGES.fetch(new Request(QA_MEMBER_ORIGIN + "/member/api/liff/start", {
     method: "POST", redirect: "manual",
     headers: {Origin: QA_MEMBER_ORIGIN, "Content-Type": "application/json", Accept: "application/json"},
     body: JSON.stringify({id_token: token, liff_intent: "status"}),
   }));
-  if (!response.ok) return fail(response.status === 401 || response.status === 403 ? 403 : 503);
+  if (!response.ok) {
+    let stage;
+    try { stage = (await response.json())?.stage; } catch {}
+    const allowed = /^QA_(MEMBER_(CONFIG|VERIFY)|READER_(BINDING|CALL(?:_TIMEOUT|_FETCH|_JSON)?|PROFILE|HTTP_[1-5][0-9]{2})|SESSION_WRITE)$/.test(stage || "");
+    return qaStage(response.status === 401 || response.status === 403 ? 403 : 503, allowed ? stage : "QA_MEMBER_START");
+  }
   const result = await response.json();
   if (result?.ok !== true || result.data?.identity_state !== "existing_member" ||
-      result.data?.member_resolved !== true) return fail(403);
+      result.data?.member_resolved !== true) return qaStage(403, "QA_MEMBER_START");
   const headers = new Headers({ "Cache-Control": "no-store" });
-  if (!readSessionUpdate(response, headers)) return fail(503);
+  if (!readSessionUpdate(response, headers)) return qaStage(503, "QA_MEMBER_COOKIE");
   return new Response(null, { status: 204, headers });
 }
 
@@ -174,6 +197,7 @@ export async function handleSigilMemberEntry(request, env, {verify, readSmallBod
 
   if (isRead) return readPrivate(request, env, pathname);
   if (pathname === skin && !memberCookie(request)) return fail(401);
+  if (pathname === "/liff-payment/member.js") return new Response("\"use strict\";\n\nconst status = document.querySelector(\"#status\");\nconst membership = document.querySelector(\"#membership\");\nconst paymentCenter = document.querySelector(\"#payment-center\");\nconst offer = document.querySelector(\"#offer\");\nconst retry = document.querySelector(\"#retry\");\nconst signIn = document.querySelector(\"#sign-in\");\nconst preview = document.querySelector(\"#payment-preview\");\nconst method = document.querySelector(\"#method\");\nconst slip = document.querySelector(\"#slip\");\nconst track = document.querySelector(\"#track\");\nconst previewStatus = document.querySelector(\"#preview-status\");\nconst states = { active: \"ใช้งานอยู่\", grace: \"อยู่ในระยะผ่อนผัน\", expired: \"หมดอายุ\", restricted: \"จำกัดการเข้าถึง\" };\n\nasync function get(path) {\n  const response = await fetch(path, {\n    credentials: \"same-origin\", cache: \"no-store\", redirect: \"error\",\n    headers: { Accept: \"application/json\" },\n  });\n  if (!response.ok) throw Object.assign(new Error(\"Member read failed\"), { status: response.status });\n  const result = await response.json();\n  if (!result || typeof result !== \"object\" || result.ok === false) throw new Error(\"Invalid member response\");\n  return result;\n}\n\nfunction row(target, label, value) {\n  if (!value) return;\n  const item = document.createElement(\"div\");\n  item.className = \"receipt-line\";\n  const key = document.createElement(\"span\");\n  const text = document.createElement(\"strong\");\n  key.textContent = label;\n  text.textContent = value;\n  item.append(key, text);\n  target.append(item);\n}\n\nfunction formatDate(value) {\n  if (typeof value !== \"string\") return null;\n  const date = new Date(value);\n  return Number.isFinite(date.getTime())\n    ? new Intl.DateTimeFormat(\"th-TH\", { dateStyle: \"medium\", timeZone: \"Asia/Bangkok\" }).format(date)\n    : null;\n}\n\nasync function load() {\n  status.textContent = \"กำลังตรวจสอบบัญชีสมาชิกครับ\";\n  retry.hidden = signIn.hidden = membership.hidden = offer.hidden = true;\n  paymentCenter.hidden = true;\n  preview.hidden = true;\n  preview.open = false;\n  method.value = \"\";\n  slip.disabled = track.disabled = true;\n  previewStatus.textContent = \"\";\n  membership.replaceChildren();\n  offer.replaceChildren();\n  try {\n    const data = await get(\"/qa/sigil-member/membership\");\n    if (data.state === \"none\") {\n      status.textContent = \"ยังไม่มีแพ็กเกจ SĪGIL\";\n      return;\n    }\n    row(membership, \"ประเภทสมาชิก\", data.tier);\n    row(membership, \"สถานะ\", states[data.state]);\n    row(membership, \"ใช้ได้ถึง\", formatDate(data.expiresAt) ?? \"ยังไม่มีวันที่ยืนยัน\");\n    membership.hidden = paymentCenter.hidden = false;\n    status.textContent = \"ยืนยันเซสชันสมาชิกแล้วครับ\";\n    const renewal = await get(\"/qa/sigil-member/renewal-offer\");\n    if (renewal.available) {\n      row(offer, \"ข้อเสนอต่ออายุ\", renewal.package);\n      row(offer, \"ยอดจากระบบ\", new Intl.NumberFormat(\"th-TH\", { style: \"currency\", currency: \"THB\" }).format(renewal.amount));\n      row(offer, \"ใช้ได้ถึงหลังต่ออายุ\", formatDate(renewal.expiresAt));\n      offer.hidden = preview.hidden = false;\n    } else {\n      status.textContent = \"ยืนยันสมาชิกแล้วครับ หากต้องการต่ออายุ ให้เปอร์ช่วยตรวจรายการใน LINE\";\n    }\n  } catch (error) {\n    if (error.status === 401) {\n      paymentCenter.hidden = membership.hidden = offer.hidden = true;\n      status.textContent = \"กรุณายืนยันบัญชีผ่าน LINE อีกครั้งครับ\";\n      signIn.hidden = false;\n    } else if (error.status === 403) {\n      paymentCenter.hidden = membership.hidden = offer.hidden = true;\n      status.textContent = \"ระบบยังไม่ยืนยันสิทธิ์ SĪGIL สำหรับบัญชีนี้ครับ\";\n    } else {\n      status.textContent = membership.hidden\n        ? \"ยังตรวจสอบสถานะสมาชิกไม่ได้ครับ\"\n        : \"ยืนยันสมาชิกแล้วครับ แต่ยังอ่านข้อเสนอต่ออายุไม่ได้\";\n      retry.hidden = false;\n    }\n  }\n}\n\nif (location.origin === \"https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev\") {\n  method.addEventListener(\"change\", () => {\n    slip.disabled = !method.value;\n    track.disabled = true;\n    previewStatus.textContent = \"\";\n  });\n  slip.addEventListener(\"click\", () => {\n    slip.disabled = true;\n    track.disabled = false;\n    previewStatus.textContent = \"รับสลิปตัวอย่างแล้ว\";\n  });\n  track.addEventListener(\"click\", () => { previewStatus.textContent = \"สถานะตัวอย่าง · รอตรวจสลิป\"; });\n  retry.addEventListener(\"click\", load);\n  load();\n}\n", {headers:{"Cache-Control":"no-store","Content-Type":"text/javascript; charset=utf-8"}});
   const asset = await env.QA_LIFF_PAYMENT_UI.fetch(new Request(url.origin + pathname, { redirect: "manual" }));
   if (!asset.ok) return fail(asset.status === 404 ? 404 : 503);
   const headers = new Headers({
