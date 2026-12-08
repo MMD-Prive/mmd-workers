@@ -1,3 +1,4 @@
+import {privateAudienceFixture} from "../../shared/private-media-fixture.mjs";
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { handleEmsAlbums, EMS_ALBUM_API } from '../src/member-ems-albums.js';
@@ -18,12 +19,12 @@ function harness(){
  const tables={'tblVv58TCbwh5j1fS':'clients','tblrwsAdzFhtmknlF':'decisions','tblI4B0bI446vp9GX':'models','tblrpQXhHnbTU9RhW':'media'};
  const env={AIRTABLE_API_KEY:'fixture',AIRTABLE_BASE_ID:'appFixture',AIRTABLE_HTTP:{async fetch(request){
   assert.equal(request.method,'GET');const u=new URL(request.url),table=u.pathname.split('/').at(-1);calls.push(table);
-  assert.ok(tables[table],table);if(table!=='tblrwsAdzFhtmknlF')assert.ok(u.searchParams.getAll('fields[]').length>0);
+  assert.ok(tables[table],table);if(!['tblrwsAdzFhtmknlF','tblrpQXhHnbTU9RhW'].includes(table))assert.ok(u.searchParams.getAll('fields[]').length>0);
   if(state.failTable===tables[table])return Response.json({error:'fixture'},{status:503});
   return Response.json({records:state[tables[table]],...(state.incomplete?{offset:'more'}:{})});
  }},PRIVATE_MODEL_MEDIA:{async head(key){calls.push('head');assert.equal(key,'private-model-media/recModelA/media_album-a.webp');return state.object;},async get(key){calls.push('get');return {...state.object,body:new Uint8Array([1,2,3,4])};}}};
  const deps={readSession:async()=>state.session,readEntitlement:async()=>state.snapshot};
- return {state,calls,run:(suffix='',init={})=>handleEmsAlbums(new Request('https://mmdbkk.com'+EMS_ALBUM_API+suffix,init),env,deps)};
+ return {state,calls,env,run:(suffix='',init={})=>handleEmsAlbums(new Request('https://mmdbkk.com'+EMS_ALBUM_API+suffix,init),env,deps)};
 }
 
 test('approved list/detail and bytes use canonical permissions without exposing internal identifiers or URLs',async()=>{
@@ -102,4 +103,20 @@ test('source LIFF shell accepts the legacy list/detail view only after verified 
   const html=await r.text();assert.ok(html.includes('"returnTo":"/my-mmd/ems'+(detail?'/'+slug:'')+'"'));
   assert.ok(html.indexOf('profileReady = true;')<html.indexOf('window.location.replace(CONFIG.returnTo)'));
  }
+});
+
+test("scoped EMs Album omits denied photos and blocks direct byte reads", async () => {
+  const h = harness(), audience = privateAudienceFixture("recModelA","recClientA");
+  h.env.PRIVATE_MEDIA_AUDIENCE_ENABLED = "true";
+  const original = h.env.AIRTABLE_HTTP.fetch;
+  h.env.AIRTABLE_HTTP.fetch = request => audience.read(request) || original(request);
+  h.state.media[0].fields.audience_policy_json = JSON.stringify({mode:"deposit_or_purchase"});
+  const photo = "/EMs04/photos/media_album-a";
+  assert.equal((await h.run(photo)).status,200);
+  audience.state.session.fields.Client = [];
+  h.calls.length = 0;
+  assert.equal((await h.run(photo)).status,403);
+  assert.deepEqual((await (await h.run("/EMs04")).json()).images,[]);
+  assert.deepEqual((await (await h.run()).json()).items,[]);
+  assert.equal(h.calls.includes("get"),false);
 });

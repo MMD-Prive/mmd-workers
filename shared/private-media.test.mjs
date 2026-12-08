@@ -115,3 +115,27 @@ test('active entrypoint binds upload ownership to signed Model session and rejec
     assert.equal(response.status,401,await response.clone().text());
   }
 });
+
+test("audience upload uses registry model_tier, pins the policy and preserves rejection",async()=>{
+  const f=fixture();
+  const original=f.env.AIRTABLE_HTTP.fetch;
+  let tier="premium";
+  f.env.AIRTABLE_HTTP.fetch=async request=>{
+    if(request.url.endsWith("/tblI4B0bI446vp9GX/recModel"))
+      return Response.json({id:"recModel",fields:{model_tier:tier}});
+    return original(request);
+  };
+  const input={...planInput,model_tier:"ems",visibility:{mode:"deposit_or_purchase"}};
+  await assert.rejects(planPrivateUpload(f.env,"recModel",input),/media_audience_disabled/);
+  f.env.PRIVATE_MEDIA_AUDIENCE_ENABLED="true";
+  await assert.rejects(planPrivateUpload(f.env,"recModel",input),/visibility_denied/);
+  tier="ems";
+  const plan=await planPrivateUpload(f.env,"recModel",input);
+  assert.deepEqual(plan.visibility,input.visibility);
+  assert.deepEqual(JSON.parse(f.records.get("recMedia").fields.audience_policy_json),input.visibility);
+  await assert.rejects(planPrivateUpload(f.env,"recModel",{...input,visibility:{mode:"svip"}}),/upload_ref_conflict/);
+  await uploadPrivateMedia(uploadRequest(),f.env,"recModel",plan.asset_id);
+  f.records.get("recMedia").fields.review_status="rejected";
+  await assert.rejects(planPrivateUpload(f.env,"recModel",input),error=>error.status===409);
+  await assert.rejects(uploadPrivateMedia(uploadRequest(),f.env,"recModel",plan.asset_id),error=>error.status===409);
+});

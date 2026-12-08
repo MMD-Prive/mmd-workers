@@ -1,3 +1,4 @@
+import {audienceEnabled, hasMediaAudience, privateAudienceAuthorizer} from "../../shared/private-media-audience.mjs";
 import { resolveChosenJobPartner } from './create-job-drive-discovery.js';
 import { readCanonicalCurrentSession, canonicalModelIds } from "./model-current-session.js";
 import {readModelPayout} from './model-payout-read.js';
@@ -2126,7 +2127,7 @@ export function classifyModelSchemaPatchV1AirtableError(result) {
   return { code: "airtable_request_failed", status: 500, message: "Airtable request failed." };
 }
 
-export function validateModelSchemaPatchV1Payload(route, body = {}) {
+export function validateModelSchemaPatchV1Payload(route, body = {}, {allowAudienceGrant = false} = {}) {
   const errors = [];
   const input = readObject(body);
   const modelId = str(input.model_id || input.model_record_id);
@@ -2155,8 +2156,8 @@ export function validateModelSchemaPatchV1Payload(route, body = {}) {
   if (route === MODEL_SCHEMA_PATCH_V1_ROUTES.privateFlashAuthorize) {
     if (!modelId) errors.push("model_id");
     if (!str(input.client_id || input.client_record_id)) errors.push("client_id");
-    const manualUnlock = input.manual_unlock === true;
-    if (!manualUnlock && !str(input.payment_ref || input.payment_record_id)) errors.push("payment_ref");
+    if (!allowAudienceGrant && input.manual_unlock !== true && !str(input.payment_ref || input.payment_record_id)) errors.push("payment_ref");
+
   }
   if ([MODEL_SCHEMA_PATCH_V1_ROUTES.mediaReviewDecision, MODEL_SCHEMA_PATCH_V1_ROUTES.mediaReviewFile].includes(route) && !str(input.media_asset_id)) errors.push("media_asset_id");
   if (route === MODEL_SCHEMA_PATCH_V1_ROUTES.mediaReviewDecision && !["approve", "reject", "revoke"].includes(input.decision)) errors.push("decision");
@@ -2178,7 +2179,7 @@ async function handleModelSchemaPatchV1Route(req, env, path) {
   const serviceAuthed = Boolean(serviceBearer && ((env.ADMIN_BEARER && serviceBearer === env.ADMIN_BEARER) || (env.INTERNAL_TOKEN && serviceBearer === env.INTERNAL_TOKEN))) || isConfirmKeyAuthed(req, env);
   if (!serviceAuthed && req.headers.get("origin") !== new URL(req.url).origin) return modelSchemaPatchJson({ok:false,error:"origin_not_allowed"},403);
 
-  const validation = validateModelSchemaPatchV1Payload(path, body || {});
+  const validation = validateModelSchemaPatchV1Payload(path, body || {}, {allowAudienceGrant:audienceEnabled(env)});
   if (!validation.ok) {
     return modelSchemaPatchJson({
       ok: false,
@@ -3423,7 +3424,7 @@ async function handleModelPrivateFlashAuthorize(env, body, context) {
   const tables = modelSchemaPatchV1Tables(env);
   const modelId = resolveSchemaPatchModelId(body);
   const clientId = str(body.client_id || body.client_record_id);
-  const basis = await assertFlashAuthorizationBasis(env, body, tables);
+  const legacyBasis = audienceEnabled(env) ? null : await assertFlashAuthorizationBasis(env, body, tables);
   const policy = resolvePrivatePreviewPolicy(body);
   const media = await readMediaByRecord(env, str(body.media_asset_id || body.media_record_id));
   if (!ownedBy(media.fields || {}, modelId)) throw schemaPatchError("media_owner_mismatch",403,"Media must belong to the selected Model.");
@@ -3431,6 +3432,11 @@ async function handleModelPrivateFlashAuthorize(env, body, context) {
   const client = await modelSchemaPatchGetById(env,{table:str(env.AIRTABLE_TABLE_CLIENTS || "tblVv58TCbwh5j1fS")},clientId);
   const cf = client?.fields || {};
   if (!/^U[a-f0-9]{32}$/i.test(str(cf.line_user_id)) || cf.blocked === true || [cf.status,cf.client_status,cf.member_status].some(value => /^(blocked|suspended|revoked)$/i.test(str(value)))) throw schemaPatchError("verified_customer_required",403,"A verified linked customer is required.");
+  const scoped = hasMediaAudience(media);
+  if (scoped && !await privateAudienceAuthorizer(env,{clientId,lineUserId:str(cf.line_user_id)})(media,modelId)) {
+    throw schemaPatchError("visibility_denied",403,"Customer does not meet the media audience policy.");
+  }
+  const basis = scoped ? "asset_audience" : legacyBasis || await assertFlashAuthorizationBasis(env, body, tables);
   const rawT = base64UrlEncodeString(`${crypto.randomUUID()}:${Date.now()}`);
   const tokenHash = await sha256Hex(rawT);
   const grantId = `flash_grant_${crypto.randomUUID()}`;
