@@ -36,7 +36,7 @@
    "name": "booking-qa-gateway.mjs",
    "source": "booking-qa-gateway.mjs",
    "sha256": "c9794a6641e7234594320eb4ba5f8f8ecabf82e7ad2fc02e57cd3d495465c4fc",
-   "bytes": 11102
+   "bytes": 10629
   },
   {
    "name": "booking-test-api.mjs",
@@ -149,7 +149,7 @@
   {
    "name": "kenji-cta-qa.mjs",
    "source": "kenji-cta-qa.mjs",
-   "sha256": "1a7396b1d4a72dd4d93192c94c78252886e92f62119b8f038b24fec18d105037",
+   "sha256": "349fd44e4dedfe31f1bec362084dda81f2be7a2c93aa4fcd2c25542db137460b",
    "bytes": 1619498
   },
   {
@@ -251,8 +251,8 @@
   {
    "name": "next-lv-assets.mjs",
    "source": "next-lv/next-lv-assets.mjs",
-   "sha256": "87ccabd4f0eb4713f2999a0d2dc0658993cea0596299678a77e01f70b660a06e",
-   "bytes": 4945942
+   "sha256": "c695dacb303a6e5b5e3d8a24ea05f9d5842c6ac9c4ba41d5e701e20af2f03a9a",
+   "bytes": 4946729
   },
   {
    "name": "next-lv-bootstrap.mjs",

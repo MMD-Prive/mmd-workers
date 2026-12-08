@@ -110,6 +110,23 @@ async function load(world, view, lang = 'th', origin = qaOrigin, membershipStatu
     dom.window.close();
     checked++;
   }
+  for (const origin of ['https://mmdbkk.com', 'https://www.mmdbkk.com']) {
+    for (const world of ['public', 'sigil']) {
+      for (const lang of ['th', 'en', 'zh']) {
+        const dom = await load(world, 'concierge', lang, origin);
+        const doc = dom.window.document;
+        assert.equal(dom.window.eval('RT.bookingUrl(world)'), world === 'sigil' ? '/sigil/booking' : '/booking');
+        const chat = doc.querySelector('main a[href="/member/kenji"]');
+        assert.equal(chat?.textContent, {th: 'พิมพ์ถาม Kenji', en: 'Ask Kenji', zh: '询问 Kenji'}[lang]);
+        assert.equal(doc.querySelector('[data-kenji-sample]'), null);
+        dom.window.eval("go('menu', world)");
+        assert.equal(doc.querySelector('main a[href="/member/payments"]')?.href, origin + '/member/payments');
+        assert.equal(doc.querySelector('[data-go="qa-payments"]'), null);
+        dom.window.close();
+        checked++;
+      }
+    }
+  }
   for (const status of [200, 401, 403, 503]) {
     const dom = await load('sigil','membership','th',qaOrigin,status);
     const main = dom.window.document.querySelector('main');

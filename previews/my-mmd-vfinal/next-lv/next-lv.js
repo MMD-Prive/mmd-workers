@@ -38,6 +38,8 @@
     ['work', 'งานและการชำระเงิน', [
       row('ค้นหาและจอง', 'เริ่มจากคนที่คุณสนใจ', 'booking', 'search'),
       row('คำขอและประวัติ', 'วัน เวลา และสถานะงาน', 'history', 'calendar'),
+      ...(typeof RT !== 'undefined' && RT.isCustomerApp && RT.rt.session === 'ok'
+        ? [`<a class="row" href="/member/payments"><span>ศูนย์การชำระเงิน</span>${icon('card')}</a>`] : []),
       ...(typeof RT !== 'undefined' && RT.isIsolatedQa && RT.rt.session === 'ok' ? [
         row('ศูนย์การชำระเงิน', '', 'qa-payments', 'card'),
         privateMode ? '' : row('แคตตาล็อกนายแบบ', '', 'qa-public-models', 'search')

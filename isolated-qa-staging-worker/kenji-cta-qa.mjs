@@ -5367,7 +5367,7 @@ function lv15Page(title, body, headers, { active, status = 200, verified = true,
 <body>
 <header class="masthead"><div class="masthead-inner"><a class="brand" href="${root}" aria-label="\u0E01\u0E25\u0E31\u0E1A\u0E2B\u0E19\u0E49\u0E32 Kenji"><img src="${assetPath("sigil.svg")}" alt="S\u012AGIL" width="91" height="30"><span>MY MMD</span></a><span class="preview">${verified ? "LINE QA session \xB7 HTTP 200" : "LINE QA"}</span></div></header>
 <main>${body}</main>
-${verified ? `<nav class="navigation" aria-label="\u0E40\u0E21\u0E19\u0E39 Kenji">${navLink("home", root, "\u0E2B\u0E19\u0E49\u0E32\u0E2B\u0E25\u0E31\u0E01")}${navLink("card", root + "/packages", "\u0E2A\u0E21\u0E32\u0E0A\u0E34\u0E01")}${navLink("history", paymentHistory, "\u0E1B\u0E23\u0E30\u0E27\u0E31\u0E15\u0E34")}</nav>` : ""}
+${verified ? `<nav class="navigation" aria-label="\u0E40\u0E21\u0E19\u0E39 Kenji">${navLink("home", active === "history" ? "/my-mmd/home" : root, "\u0E2B\u0E19\u0E49\u0E32\u0E2B\u0E25\u0E31\u0E01")}${navLink("card", root + "/packages", "\u0E2A\u0E21\u0E32\u0E0A\u0E34\u0E01")}${navLink("history", paymentHistory, "\u0E1B\u0E23\u0E30\u0E27\u0E31\u0E15\u0E34")}</nav>` : ""}
 </body></html>`, {
     status,
     headers: {
