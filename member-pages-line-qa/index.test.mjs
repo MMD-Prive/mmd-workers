@@ -73,7 +73,8 @@ test("approved LINE QA member reads existing Premium expiry and canonical quote 
   const h = harness(t);
   const gateway = createStagingEntry(async token => token === h.proof ? h.current.lineSubject : null);
   const gatewayEnv = { QA_ENABLED: "true", QA_LIFF_ID: "2012247942-w3oDpgpB", QA_LINE_CHANNEL_ID: channel,
-    MY_MMD_QA_MEMBER_SESSION: "true", QA_LINE_SUBJECT: h.current.lineSubject, QA_AUTH_RESOLVER_SECRET: randomUUID(),
+    MY_MMD_QA_MEMBER_SESSION: "true", QA_LINE_SUBJECT: h.current.lineSubject, QA_SIGIL_APPROVED_MEMBER_SUBJECT: h.current.lineSubject,
+    QA_AUTH_RESOLVER_SECRET: randomUUID(),
     QA_STORAGE: {}, QA_AUTH: h.env.QA_AUTH, QA_LIFF_PAYMENT_UI: { fetch() { throw new Error("unexpected asset fetch"); } },
     QA_MEMBER_PAGES: { fetch: req => worker.fetch(req, h.env) } };
   const send = (path, opts) => gateway.fetch(new Request(origin + path, opts), gatewayEnv);
