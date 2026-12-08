@@ -48,8 +48,10 @@ const curatedBookingHero = `(() => {
   new MutationObserver(decorate).observe(app, {childList:true, subtree:true, attributes:true, attributeFilter:['data-view']});
   // V Final Home resolves Curated or Private from the same LINE QA session.
   document.addEventListener('click', event => {
-    if (!['curated', 'sigil'].includes(document.body.dataset.world)) return;
-    const home = event.target instanceof Element && event.target.closest('[data-go="home"]');
+    const world = document.body.dataset.world;
+    if (!['curated', 'sigil'].includes(world)) return;
+    const homeView = world === 'sigil' ? 'sigil-home' : 'home';
+    const home = event.target instanceof Element && event.target.closest(\`[data-go="\${homeView}"]\`);
     if (!home || !app.contains(home)) return;
     event.preventDefault();
     event.stopImmediatePropagation();

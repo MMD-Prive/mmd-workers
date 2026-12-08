@@ -35,8 +35,8 @@
   {
    "name": "booking-qa-gateway.mjs",
    "source": "booking-qa-gateway.mjs",
-   "sha256": "02561dca26360b062656835e5a40abd9cf742e8b7232a548b6a00f9b1bed4e9a",
-   "bytes": 11086
+   "sha256": "601c73cd44c4931b07eff9d3337fd6978c7976a5c4c2a7c4ec90b587a5196ee5",
+   "bytes": 11185
   },
   {
    "name": "booking-test-api.mjs",
