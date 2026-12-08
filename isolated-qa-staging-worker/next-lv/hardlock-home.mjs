@@ -1,6 +1,7 @@
 import {discoveryNextVer} from './discovery-next-ver.mjs';
 import {personalMainAccess} from './personal-main-access-qa.mjs';
 import {digests,localFiles} from './next-lv-assets.mjs';
+import {bookingImages} from '../kenji-booking-art.mjs';
 import {localizedHome, localizeAd} from './locale-home-qa.mjs';
 import {verifiedPrivateHome} from "./private-verified-home.mjs";
 import {discoveryHome,curatedPublishedHome} from './discovery-home.mjs';
@@ -28,6 +29,10 @@ function assetFailure(reason, upstreamStatus) {
 
 async function nextAsset(path, method, skinService) {
  const key=path.slice('/my-mmd-next-lv/'.length);
+ if (Object.hasOwn(bookingImages,key)) {
+   const bytes=Uint8Array.from(atob(bookingImages[key]),c=>c.charCodeAt(0));
+   return new Response(method==='HEAD'?null:bytes,{headers:{'Content-Type':'image/webp','Cache-Control':'private, no-store'}});
+ }
  if (Object.hasOwn(localFiles,key)) {
    const type=key.endsWith('.js')?'text/javascript':key.endsWith('.css')?'text/css; charset=utf-8':'text/html; charset=utf-8';
    return new Response(method==='HEAD'?null:localFiles[key],{headers:{'Content-Type':type,'Cache-Control':'no-cache'}});

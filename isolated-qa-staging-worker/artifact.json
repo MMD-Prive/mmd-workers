@@ -131,8 +131,8 @@
   {
    "name": "hardlock-home.mjs",
    "source": "next-lv/hardlock-home.mjs",
-   "sha256": "f41defcf0e85b9409e4c1e7b5a775ad73555a677c647cb3360959c05cbf0ea7c",
-   "bytes": 15730
+   "sha256": "5f70e5d0fcf443ba68e44c6dd9b8bc8bfd06fb5ca22470ba5d56238f69bdfb87",
+   "bytes": 16035
   },
   {
    "name": "home-session-audit.mjs",
@@ -157,6 +157,12 @@
    "source": "kenji-concierge-art.mjs",
    "sha256": "d3f633b9dfeb720c1128413e861681661abb904255f39b904bda2031596ebaa4",
    "bytes": 140302
+  },
+  {
+   "name": "kenji-booking-art.mjs",
+   "source": "kenji-booking-art.mjs",
+   "sha256": "1ca6cf9008b358326ec1ccb2ef77fd4b2f10611f5e4e3cad6ed69e04e1684de0",
+   "bytes": 184124
   },
   {
    "name": "kenji-skin.mjs",
@@ -245,8 +251,8 @@
   {
    "name": "next-lv-assets.mjs",
    "source": "next-lv/next-lv-assets.mjs",
-   "sha256": "1c9849c52d771e36a0c45aeb1302ded167177430e137ae8ea08c0deb106721dc",
-   "bytes": 103074
+   "sha256": "042df5dae2b5c2077fc0e13deff1cdf050e4a13900ece7bbb833b0513ed25d29",
+   "bytes": 103071
   },
   {
    "name": "next-lv-bootstrap.mjs",
