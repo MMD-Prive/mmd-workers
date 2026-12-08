@@ -137,8 +137,8 @@
   {
    "name": "hardlock-home.mjs",
    "source": "next-lv/hardlock-home.mjs",
-   "sha256": "5e3afdd9a022c77ecc65ca68ff42aa80e9549404294a5bc7a52c8af90d64bc2f",
-   "bytes": 16412
+   "sha256": "3b04283fc4e49f66a84b92e98f0e491fe5fc21ff6de927740b47e00ec63f3863",
+   "bytes": 16413
   },
   {
    "name": "home-session-audit.mjs",
