@@ -46,6 +46,15 @@ const curatedBookingHero = `(() => {
   }
   decorate();
   new MutationObserver(decorate).observe(app, {childList:true, subtree:true, attributes:true, attributeFilter:['data-view']});
+  // In Curated Booking QA, "home" means the V Final Home. /my-mmd/home picks the world from the same session.
+  document.addEventListener('click', event => {
+    if (document.body.dataset.world !== 'curated') return;
+    const home = event.target instanceof Element && event.target.closest('[data-go="home"]');
+    if (!home || !app.contains(home)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    location.assign('/my-mmd/home');
+  }, true);
 })();`;
 const curatedBookingCss = `${curatedHeaderCss}
 main .page-head.curated-booking-hero {
