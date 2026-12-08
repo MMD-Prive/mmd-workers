@@ -104,7 +104,7 @@ export async function skin(request,env,ctx,base){
      const secret = env.QA_AUTH_RESOLVER_SECRET;
      if (!env.QA_MEMBER_PAGES?.fetch || typeof secret !== 'string' || secret.length < 32) return fail(503);
      const result = await env.QA_MEMBER_PAGES.fetch(new Request('https://member-pages-line-qa.internal/home/membership', {
-       method:'POST', redirect:'error', signal:AbortSignal.timeout(7000),
+       method:'POST', redirect:'manual', signal:AbortSignal.timeout(7000),
        headers:{'Content-Type':'application/json','x-mmd-member-resolver-secret':secret},
        body:JSON.stringify({lineSubject:account.subject}),
      }));
