@@ -56,3 +56,29 @@ Airtable Update Record does not offer conditional writes or a timeout commit
 lookup; a negative readback is not permission to retry an ambiguous write.
 Require separate controlled QA and owner approval before applying historical
 changes.
+
+## Isolated transactional implementation (no production binding)
+
+`payments-worker/care-back-premium90-authority.mjs` is an internal SQLite
+authority core using Cloudflare's storage `transactionSync` contract. It
+stores one immutable campaign/account receipt with the effective expiry in a
+single transaction and uses a term revision plus evidence fingerprint. Failed
+expiry writes roll the receipt back. A lost response can be retried against
+the same authority without applying again. A verified ordinary successor
+must start at the current effective expiry and cannot overwrite a committed
+bonus with a stale quote. Unknown grant history is not presumed absent.
+
+This is exercised with isolated data only. Before binding it for real:
+
+- Inventory and move all Premium term-advancing paths and the MY MMD, Drive
+  and Telegram effective-expiry readers to the same authority, or prove
+  equivalent coordination. Do not add a second writable expiry authority and
+  do not use a best-effort Airtable PATCH as the commit.
+- Bootstrap already-earned terms and any old grants from authoritative
+  records, mark unknown or ambiguous accounts as unresolved, and compare
+  before/after and counts in a restricted rehearsal. The test fixture seed
+  is not a migration or authorization to initialize real accounts.
+- Verify the exact staged service end to end using a controlled signed-in
+  account before explicit production release or historical application.
+
+Official transaction contract: https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#transactions

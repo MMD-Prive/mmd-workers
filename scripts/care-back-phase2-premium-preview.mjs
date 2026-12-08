@@ -1,6 +1,7 @@
 // Offline planner only. Inputs must be normalized from authoritative settlement,
 // member, entitlement and existing campaign-grant records, never from client input.
-export const CAMPAIGN = 'care_back_phase2_premium_90_2026';
+export { PREMIUM90_CAMPAIGN as CAMPAIGN } from '../payments-worker/care-back-premium90-authority.mjs';
+import { PREMIUM90_CAMPAIGN as CAMPAIGN } from '../payments-worker/care-back-premium90-authority.mjs';
 const LEGACY_START = Date.parse('2026-10-01T00:00:00+07:00');
 const LEGACY_CONFIRMED_BEFORE_MS = Date.parse('2026-12-04T00:00:00+07:00');
 export const FINAL_CALL_START_MS = Date.parse('2026-11-27T00:00:00+07:00');
