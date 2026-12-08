@@ -15,10 +15,12 @@ export const CATEGORY_REPLY_GRANT = Symbol('kenji-approved-reply');
 const phase2StatusUrl = 'https://www.mmdbkk.com/member/liff?intent=status&world=public';
 const phase2Label = 'เช็กสิทธิ์และต่ออายุ';
 const phase2Start = Date.parse('2026-11-27T00:00:00+07:00');
-const phase2End = Date.parse('2026-12-01T00:00:00+07:00');
+const phase2End = Date.parse('2026-12-11T00:00:00+07:00');
+const phase2Overview = 'CARE BACK Phase 2 เปิดตรวจสิทธิ์โปร 1+1 ถึง 10 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย สำหรับสมาชิกที่สมัครก่อน 30 ก.ย. 2569 และยังไม่เคยได้รับสิทธิ์ 1+1 ครับ\n\nสมัครใหม่หรือต่ออายุ Premium ตั้งแต่ 27 พ.ย. 2569 และยอดยืนยันภายในกำหนด รับโบนัสเพิ่ม 90 วัน ครั้งเดียวต่อบัญชี ดูสิทธิ์ของบัญชีได้ที่ My Status ครับ';
 const phase2Replies = new Map([
-  ['care back', 'CARE BACK Phase 2 เปิดวันที่ 27–30 พฤศจิกายน 2569 ครับ กดปุ่มด้านล่างเพื่อเปิด MY MMD แล้วดูสิทธิ์ของบัญชีคุณก่อนสมัครหรือต่ออายุ'],
-  ['โปรเดือนนี้', 'โปรเดือนนี้คือ CARE BACK Phase 2 วันที่ 27–30 พฤศจิกายน 2569 ครับ ข้อเสนอขึ้นอยู่กับสถานะสมาชิก กดปุ่มด้านล่างเพื่อเช็กสิทธิ์ของคุณใน MY MMD'],
+  ['care back', phase2Overview],
+  ['promotion', phase2Overview],
+  ['โปรเดือนนี้', phase2Overview],
   ['โปรสมาชิก', 'สมาชิกปัจจุบันเช็กสิทธิ์ต่ออายุล่วงหน้าได้ครับ ถ้าเคยเป็นสมาชิกแต่ตรวจไม่พบข้อมูล ยังไม่ต้องสมัครหรือชำระซ้ำ กดปุ่มด้านล่างเพื่อตรวจสถานะใน MY MMD ก่อนครับ'],
 ]);
 
