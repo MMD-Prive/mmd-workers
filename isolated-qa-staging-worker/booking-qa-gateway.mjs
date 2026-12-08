@@ -46,9 +46,9 @@ const curatedBookingHero = `(() => {
   }
   decorate();
   new MutationObserver(decorate).observe(app, {childList:true, subtree:true, attributes:true, attributeFilter:['data-view']});
-  // In Curated Booking QA, "home" means the V Final Home. /my-mmd/home picks the world from the same session.
+  // V Final Home resolves Curated or Private from the same LINE QA session.
   document.addEventListener('click', event => {
-    if (document.body.dataset.world !== 'curated') return;
+    if (!['curated', 'sigil'].includes(document.body.dataset.world)) return;
     const home = event.target instanceof Element && event.target.closest('[data-go="home"]');
     if (!home || !app.contains(home)) return;
     event.preventDefault();
