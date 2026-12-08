@@ -1,6 +1,6 @@
 import {discoveryNextVer} from './discovery-next-ver.mjs';
 import {personalMainAccess} from './personal-main-access-qa.mjs';
-import {digests,localFiles,reviewHeroAssets} from './next-lv-assets.mjs';
+import {digests,localFiles,reviewHeroAssets,memberCardAssets} from './next-lv-assets.mjs';
 import {bookingImages} from './kenji-booking-art.mjs';
 import {localizedHome, localizeAd} from './locale-home-qa.mjs';
 import {verifiedPrivateHome} from "./private-verified-home.mjs";
@@ -32,6 +32,12 @@ async function nextAsset(path, method, skinService) {
  const reviewHero = key.startsWith('hero-review/') ? key.slice(12) : '';
  if (Object.hasOwn(reviewHeroAssets, reviewHero)) {
    const bytes = method === 'HEAD' ? null : Uint8Array.from(atob(reviewHeroAssets[reviewHero]), byte => byte.charCodeAt(0));
+   return new Response(bytes,{headers:{'Content-Type':'image/webp','Cache-Control':'private, no-store'}});
+ }
+
+ const memberCard = key.startsWith('member-card/') ? key.slice(12) : '';
+ if (Object.hasOwn(memberCardAssets, memberCard)) {
+   const bytes = method === 'HEAD' ? null : Uint8Array.from(atob(memberCardAssets[memberCard]), byte => byte.charCodeAt(0));
    return new Response(bytes,{headers:{'Content-Type':'image/webp','Cache-Control':'private, no-store'}});
  }
 
