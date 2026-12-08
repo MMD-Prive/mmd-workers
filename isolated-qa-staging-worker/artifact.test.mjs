@@ -5,11 +5,11 @@ import {build, checkBindings, checkImports} from './scripts/build-artifact.mjs';
 
 const manifest = JSON.parse(readFileSync(new URL('./artifact.json', import.meta.url), 'utf8'));
 
-test('git builds the recorded 62-module staging Worker with entry3250.mjs as main', () => {
+test('git builds the recorded 65-module staging Worker with entry3250.mjs as main', () => {
   const {modules, main} = build();
-  assert.equal(modules, 62);
+  assert.equal(modules, 65);
   assert.equal(main, 'entry3250.mjs');
-  assert.equal(new Set(manifest.modules.map(module => module.name)).size, 62);
+  assert.equal(new Set(manifest.modules.map(module => module.name)).size, 65);
   const entry = readFileSync(new URL('./dist/entry3250.mjs', import.meta.url), 'utf8');
   assert.match(entry, /export default \{async fetch\(/);
   assert.match(entry, /export \{BookingQa, CreateJobQa, ModelJobQa\} from '\.\/entrypoints\.mjs'/);

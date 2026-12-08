@@ -2,9 +2,9 @@
  "$comment": "The exact module set the staging Worker serves. scripts/build-artifact.mjs copies each source to dist/<name> and refuses to build if any hash differs, so a change to a module must update its hash here in the same PR.",
  "worker": "mmd-isolated-qa-staging",
  "recordedFrom": {
-  "version": "c2e48dcd",
-  "recordedAt": "2026-12-06T04:35Z",
-  "how": "Cloudflare workers_get_worker_code, 60 modules, byte-compared"
+  "version": "0a85b522",
+  "recordedAt": "2026-12-08T09:30Z",
+  "how": "Cloudflare workers_get_worker_code, 65 modules, byte-compared. The live upload used gateway.mjs as its entry point; this record keeps entry3250.mjs as main."
  },
  "main": "entry3250.mjs",
  "modules": [
@@ -89,8 +89,8 @@
   {
    "name": "discovery-next-ver.mjs",
    "source": "next-lv/discovery-next-ver.mjs",
-   "sha256": "c212a239a6a17a0d3ec3e6735b2219c18c68e477b77680e248ed7e54ea3beb26",
-   "bytes": 23887
+   "sha256": "ed912449d6d1df65c455b45305b6799d14c1de5076780eb4efb66683af4d9b4a",
+   "bytes": 24296
   },
   {
    "name": "entry-brand.mjs",
@@ -119,8 +119,8 @@
   {
    "name": "gateway.mjs",
    "source": "gateway.mjs",
-   "sha256": "e2255ed85b1000d7443e5032808ed05de923806b889608ab0b5298998066783d",
-   "bytes": 19237
+   "sha256": "c56a7b0d9cc10ee8d94e6a66b6035e5fa7a4b6c7c50a204ce838ac184e9b5078",
+   "bytes": 19795
   },
   {
    "name": "hardlock-art.mjs",
@@ -131,8 +131,8 @@
   {
    "name": "hardlock-home.mjs",
    "source": "next-lv/hardlock-home.mjs",
-   "sha256": "5f70e5d0fcf443ba68e44c6dd9b8bc8bfd06fb5ca22470ba5d56238f69bdfb87",
-   "bytes": 16035
+   "sha256": "5e3afdd9a022c77ecc65ca68ff42aa80e9549404294a5bc7a52c8af90d64bc2f",
+   "bytes": 16412
   },
   {
    "name": "home-session-audit.mjs",
@@ -143,8 +143,8 @@
   {
    "name": "identity-verification.mjs",
    "source": "identity-verification.mjs",
-   "sha256": "04dbbf55fa9c42606b3ae46d78a485e180f708a6a5db7f82bdba03c40d849cb6",
-   "bytes": 2602
+   "sha256": "f986bc78913fa28d56b8f04ad21dc1e4f15bb532e3ddeecb9787dba525855635",
+   "bytes": 2700
   },
   {
    "name": "kenji-cta-qa.mjs",
@@ -251,8 +251,8 @@
   {
    "name": "next-lv-assets.mjs",
    "source": "next-lv/next-lv-assets.mjs",
-   "sha256": "042df5dae2b5c2077fc0e13deff1cdf050e4a13900ece7bbb833b0513ed25d29",
-   "bytes": 103071
+   "sha256": "6882cebf00ed3de9ea979f357247e126db15aa14907adeb2c562ab17afbdf699",
+   "bytes": 4775502
   },
   {
    "name": "next-lv-bootstrap.mjs",
@@ -382,10 +382,16 @@
    "bytes": 7222
   },
   {
+   "name": "isolated-qa-staging-worker/real-member-link-capture.mjs",
+   "source": "real-member-link-capture.mjs",
+   "bytes": 1340,
+   "sha256": "8fec0111eb84e231a6fc98a88ffd549736f6ecdec71c09dbb05025cf3d24c466"
+  },
+  {
    "name": "isolated-qa-staging-worker/sigil-member-entry.mjs",
    "source": "sigil-member-entry.mjs",
-   "bytes": 9826,
-   "sha256": "b0bd629036473c3766b40a1875a19655dfe883b00320f79a15bc51a7a843b7da"
+   "bytes": 17280,
+   "sha256": "4f0909311f196d3357ae4cd02d5851248b2344debb6d112d2a2086baa258c118"
   },
   {
    "name": "shared/member-worlds.mjs",

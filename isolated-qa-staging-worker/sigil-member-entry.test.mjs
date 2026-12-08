@@ -29,7 +29,7 @@ function harness({ world = active, quote = offer, admitted = true, displayOnly =
     return response;
   };
   const env = { MY_MMD_QA_MEMBER_SESSION: "true", QA_ENABLED: "true", QA_LIFF_ID: "2012247942-w3oDpgpB",
-    QA_LINE_CHANNEL_ID: "2012247942", QA_LINE_SUBJECT: subject, QA_AUTH_RESOLVER_SECRET: randomBytes(32).toString("hex"),
+    QA_LINE_CHANNEL_ID: "2012247942", QA_LINE_SUBJECT: subject, QA_SIGIL_APPROVED_MEMBER_SUBJECT: subject, QA_AUTH_RESOLVER_SECRET: randomBytes(32).toString("hex"),
     QA_AUTH: {}, QA_STORAGE: {}, QA_MEMBER_PAGES: { async fetch(request) {
       const url = new URL(request.url);
       assert.equal(url.origin, origin);
@@ -105,7 +105,15 @@ test("real routes read the same QA session through rotation, drop ambient header
 });
 
 test("private URL, public-only or display-only data cannot produce a private offer", async () => {
-  for (const options of [{ world: { state: "none", tier: null } }, { displayOnly: true }, { world: { ...active, state: "restricted" } }]) {
+  // As served by 0a85b522: a member with no SĪGIL world gets an explicit "no offer" instead of a 403.
+  {
+    const { login, send, cookie, calls } = harness({ world: { state: "none", tier: null } });
+    const response = await send(renewal + "?world=private", { headers: { Cookie: cookie(await login()) } });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { available: false });
+    assert.equal(calls.length, 2);
+  }
+  for (const options of [{ displayOnly: true }, { world: { ...active, state: "restricted" } }]) {
     const { login, send, cookie, calls } = harness(options);
     assert.equal((await send(renewal + "?world=private", { headers: { Cookie: cookie(await login()) } })).status, 403);
     assert.equal(calls.length, 2);
