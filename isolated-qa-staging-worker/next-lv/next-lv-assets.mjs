@@ -325,7 +325,21 @@ localFiles['hero-slots.js'] = `
   new MutationObserver(apply).observe(root, {childList:true, subtree:true});
 })();
 `;
-localFiles['hero-slots.css'] = `
+export const curatedHeaderCss = `
+body[data-world="curated"] .next-mast {
+  background: var(--bg, #f0ece3);
+  color: var(--ink, #302924);
+  border-bottom-color: var(--line, #d8d1c5);
+}
+body[data-world="curated"] .next-mast :is(.next-section-tag, .next-location, .next-mast-right > span) {
+  color: var(--ink, #302924);
+}
+body[data-world="curated"] .next-mast .next-brand.is-mmd img {
+  filter: brightness(0);
+}
+`;
+
+localFiles['hero-slots.css'] = `${curatedHeaderCss}
 .review-page-hero {
   position: relative;
   display: grid;
