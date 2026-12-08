@@ -89,7 +89,7 @@
   {
    "name": "discovery-next-ver.mjs",
    "source": "next-lv/discovery-next-ver.mjs",
-   "sha256": "ed912449d6d1df65c455b45305b6799d14c1de5076780eb4efb66683af4d9b4a",
+   "sha256": "73de6fab298955fa6f3a1bac1c6e4adf2b0b7340e2eac32a5019b2992e587472",
    "bytes": 24296
   },
   {
@@ -167,7 +167,7 @@
   {
    "name": "kenji-skin.mjs",
    "source": "kenji-skin.mjs",
-   "sha256": "f208573fef89b6f7bc9ffa20eed0006a9f756e4dddef1af9c645535fd7d67c36",
+   "sha256": "b696f519f667b6ab4f1c94f0c61c58515135dc52dc7fbfe1dec6951ad7d7d7a1",
    "bytes": 3877
   },
   {
@@ -251,13 +251,13 @@
   {
    "name": "next-lv-assets.mjs",
    "source": "next-lv/next-lv-assets.mjs",
-   "sha256": "6882cebf00ed3de9ea979f357247e126db15aa14907adeb2c562ab17afbdf699",
+   "sha256": "78026a8c65a7aae3780b15ea4b0c7858bc91bedb820c6c50231a75e58ae57a00",
    "bytes": 4775502
   },
   {
    "name": "next-lv-bootstrap.mjs",
    "source": "next-lv/next-lv-bootstrap.mjs",
-   "sha256": "be802cda76d69ca7a2d068f7f7472a53bcb689ef08d45110d881cb8621681926",
+   "sha256": "394d4497b84eabb74b5c91134fbccacad33a8a662d108a5250e1b8d4ae9e6a0f",
    "bytes": 701975
   },
   {
