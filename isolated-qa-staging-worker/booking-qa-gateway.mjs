@@ -1,5 +1,5 @@
 import {assets as brandAssets} from './pr23-art.mjs';
-import {reviewHeroAssets} from './next-lv-assets.mjs';
+import {curatedHeaderCss, reviewHeroAssets} from './next-lv-assets.mjs';
 import {kenjiCtaQa} from './kenji-cta-qa.mjs';
 import {privateEntry} from './private-entry-qa.mjs';
 import {bookingScreen} from './screens.mjs';
@@ -47,7 +47,7 @@ const curatedBookingHero = `(() => {
   decorate();
   new MutationObserver(decorate).observe(app, {childList:true, subtree:true, attributes:true, attributeFilter:['data-view']});
 })();`;
-const curatedBookingCss = `
+const curatedBookingCss = `${curatedHeaderCss}
 main .page-head.curated-booking-hero {
   position: relative; isolation: isolate; display: grid; align-content: end;
   min-height: 340px; padding: 20px; overflow: hidden; color: #fffaf1;
@@ -69,7 +69,12 @@ main .page-head.curated-booking-hero--review {
 .curated-booking-hero--review::before {
   background: linear-gradient(0deg,#160f0cf7 0%,#160f0c99 22%,transparent 45%);
 }
-main .curated-booking-hero--review :is(h1, p, .eyebrow) { opacity: 1; }
+/* Booking loads its #app.next-lv typography after this stylesheet. */
+#app.next-lv .page-head.curated-booking-hero--review > :is(h1, p, .eyebrow) {
+  opacity: 1;
+  color: inherit;
+  -webkit-text-fill-color: currentColor;
+}
 main .curated-booking-hero :is(h1, p, .eyebrow) {
   color: #fffaf1; -webkit-text-fill-color: currentColor;
 }
