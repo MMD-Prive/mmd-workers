@@ -1,4 +1,5 @@
 import {assets} from './pr23-art.mjs';
+import {curatedKenjiHero, privateKenjiHero} from './kenji-concierge-art.mjs';
 
 export function kenjiPage(world) {
   const privateLane = world === 'private';
@@ -6,7 +7,7 @@ export function kenjiPage(world) {
   const logo = assets[privateLane ? 'brand/sigil-2027.webp' : 'brand/mmd-2027.webp'];
   return `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ถาม Kenji · ${lane}</title><link rel="stylesheet" href="/qa/kenji-chat/skin.css"></head>
 <body class="${world}"><main><header><img src="${logo}" alt="${privateLane?'SĪGIL':'MMD Privé'}"><a href="/qa/my-mmd-home/home">กลับ Home ↗</a></header>
-<div class="intro"><div><small>${lane.toUpperCase()} · CONCIERGE</small><h1>ถาม Kenji</h1></div><img src="${assets['assets/kenji-mmd-prive-suit-v2.webp']}" alt="Kenji"></div>
+<div class="intro"><div><small>${lane.toUpperCase()} · CONCIERGE</small><h1>ถาม Kenji</h1></div><img src="${privateLane ? privateKenjiHero : curatedKenjiHero}" alt="Kenji"></div>
 <section aria-label="บทสนทนา" role="log" aria-live="polite"></section>
 <form><label for="question">คำถามของคุณ</label><input id="question" name="question" placeholder="พิมพ์คำถามถึง Kenji" required maxlength="800" autocomplete="off"><button>ส่งคำถาม</button></form>
 <p role="status"></p><a data-login href="/member/liff" target="_blank" rel="noopener" hidden>ยืนยัน LINE QA แล้วกลับมาถามอีกครั้ง</a>

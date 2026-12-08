@@ -153,10 +153,16 @@
    "bytes": 1619498
   },
   {
+   "name": "kenji-concierge-art.mjs",
+   "source": "kenji-concierge-art.mjs",
+   "sha256": "d3f633b9dfeb720c1128413e861681661abb904255f39b904bda2031596ebaa4",
+   "bytes": 140302
+  },
+  {
    "name": "kenji-skin.mjs",
    "source": "kenji-skin.mjs",
-   "sha256": "00f0c533ce0433810cb6074bd4004f56810c7dc83191df899a9ac8c81c083aaf",
-   "bytes": 3795
+   "sha256": "f208573fef89b6f7bc9ffa20eed0006a9f756e4dddef1af9c645535fd7d67c36",
+   "bytes": 3877
   },
   {
    "name": "kenji41-entry.mjs",
@@ -239,14 +245,14 @@
   {
    "name": "next-lv-assets.mjs",
    "source": "next-lv/next-lv-assets.mjs",
-   "sha256": "9f633eb21801b3b22c20c876257a6160b93e8e789ae5806e992a7210385df287",
-   "bytes": 103552
+   "sha256": "1c9849c52d771e36a0c45aeb1302ded167177430e137ae8ea08c0deb106721dc",
+   "bytes": 103074
   },
   {
    "name": "next-lv-bootstrap.mjs",
    "source": "next-lv/next-lv-bootstrap.mjs",
-   "sha256": "d5c02fc8be25c8ab2754195b1433977ac71c318e75b158043177aacaa9b6ee0f",
-   "bytes": 340951
+   "sha256": "0967ae628f6400c4b01d5cbd277c854635b58b15f7e1cb45f0bfe944e77fed6f",
+   "bytes": 701913
   },
   {
    "name": "owner-access.mjs",
