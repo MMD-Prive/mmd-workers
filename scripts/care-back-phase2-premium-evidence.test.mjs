@@ -284,5 +284,24 @@ test('verified signup and renewal evidence flows through the bonus authority to 
     const status = resolveMemberEntitlements(effective, { now: Date.parse(asOf) });
     assert.equal(status.entitlements.find(term => term.entitlement_id === plan.entitlementId)?.expire_at,
       '2029-09-28T13:00:00.000Z');
+
+    const successor = {
+      member: memberId, expectedRevision: grant.effectiveRevision,
+      entitlementId: 'paid_successor', sourceFingerprint: 'c'.repeat(64),
+      start: grant.effectiveExpiry, expiry: '2031-09-28T13:00:00.000Z',
+    };
+    assert.equal(authority.advancePaidTerm({ ...successor, start: plan.before }).reason, 'stale_premium_term');
+    const renewed = authority.advancePaidTerm(successor);
+    assert.equal(renewed.status, 'advanced');
+    effective.push(row('recSuccessor', {
+      ...effective[0].fields, entitlement_id: successor.entitlementId, payment_ref: 'pay_successor',
+      start_at: successor.start, expire_at: renewed.effectiveExpiry,
+    }));
+    const afterRenewal = resolveMemberEntitlements(effective, { now: Date.parse(successor.start) + 1000 });
+    assert.equal(afterRenewal.entitlements.find(term => term.entitlement_id === successor.entitlementId)?.expire_at,
+      '2031-09-28T13:00:00.000Z');
+    const replayAfterRenewal = reconcileCanonicalPremium90(authority, snapshot, input);
+    assert.equal(replayAfterRenewal.status, 'already_applied');
+    assert.equal(replayAfterRenewal.effectiveExpiry, renewed.effectiveExpiry);
   }
 });
