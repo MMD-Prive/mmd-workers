@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {pins,applyExact,locate,build,paths,transport,readOwnerControl,runUpload,careBackSourceMap,readbackModuleHashes,verifyReadbackHashes,
-  candidateBindings,uploadBodyInScope,baselineConfig,verifyCandidateConfig,latestSettings,bindingsFingerprint,settingsFingerprint} from './kenji-care-back-upload.mjs';
+  candidateBindings,uploadBodyInScope,baselineConfig,verifyCandidateConfig,latestSettings,latestVersion,preparePins,bindingsFingerprint} from './kenji-care-back-upload.mjs';
 import {report} from './care-back-settings-fingerprint.mjs';
 import {createKillSwitchReadback} from './kenji-3322-upload-evidence.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex');
@@ -68,7 +68,7 @@ test('scoped LINE parity and source-map hash are pinned, without release authori
  assert.equal(pins.line_parity.candidate_entry_sha256,pins.candidate_sha256);
  assert.equal(pins.line_parity.unchanged_companion_count,Object.keys(pins.baseline_module_sha256).length-2);
  assert.equal(pins.release_ready,true);
- assert.equal(pins.source_merge_sha,pins.source_merge_shas['3463']);
+ assert.equal(pins.source_merge_sha,pins.source_merge_shas['3464']);
  assert.match(pins.candidate_sha256,/^[a-f0-9]{64}$/);
  assert.match(pins.candidate_source_map.sha256,/^[a-f0-9]{64}$/);
  assert.match(pins.candidate_source_map.canonical_sha256,/^[a-f0-9]{64}$/);
@@ -144,64 +144,84 @@ test('owner guard rejects Admin drift, active switch and non-v5 before upload au
  await assert.rejects(readOwnerControl(async()=>({deployments:[{versions:[]}]}),async()=>assert.fail()),/version drift/);
 });
 
-const B=pins.baseline_version,G=pins.next_lv_guard.name;
-const baselineV=(extra=[])=>({id:B,resources:{script:{},script_runtime:{compatibility_date:'2026-01-01'},bindings:[
+const B=pins.baseline_version,G=pins.next_lv_flag.name,OLD='b4ea9d5a-dfc4-4769-951f-bc1ca3f0c20c';
+const baselineV=(flag='true')=>({id:B,resources:{script:{},script_runtime:{compatibility_date:'2026-01-01'},bindings:[
   ...Object.entries(pins.expected_flags).map(([name,text])=>({name,type:'plain_text',text})),
   {name:'LINE_AUTO_REPLY_ENABLED',type:'plain_text',text:'true'},
   {name:'MY_MMD_NEXT_LV_ORIGIN',type:'service',service:'my-mmd-next-lv-prod'},
   {name:'TOKEN',type:'secret_text'},
-  ...Array.from({length:pins.latest_settings.baseline_binding_count-Object.keys(pins.expected_flags).length-3},(_,i)=>({name:'FILL_'+i,type:'plain_text',text:String(i)})),
-  ...extra]}});
+  ...(flag===null?[]:[{name:G,type:'plain_text',text:flag}]),
+  ...Array.from({length:pins.latest_settings.baseline_binding_count-Object.keys(pins.expected_flags).length-4},(_,i)=>({name:'FILL_'+i,type:'plain_text',text:String(i)}))]}});
 function okBody(){return {main_module:pins.module,modules:[],bindings:candidateBindings(baselineV())};}
-test('candidate inherits every binding from b4ea9d5a and writes only the Next LV guard "false"',()=>{
+test('candidate inherits every binding from 69b204e3 and writes only the Next LV flag "true"',()=>{
  const v=baselineV(),b=candidateBindings(v);
  assert.equal(b.length,pins.latest_settings.binding_count);
- assert.ok(b.filter(x=>x.type==='inherit').every(x=>x.version_id===B));
- assert.deepEqual(b.filter(x=>x.type!=='inherit'),[{name:G,type:'plain_text',text:'false'}]);
- assert.ok(B.startsWith('b4ea9d5a')&&!B.startsWith(pins.latest_settings.version_prefix));
+ assert.ok(b.filter(x=>x.type==='inherit').every(x=>x.version_id===B&&x.name!==G));
+ assert.deepEqual(b.filter(x=>x.type!=='inherit'),[{name:G,type:'plain_text',text:'true'}]);
+ assert.ok(B.startsWith('69b204e3'));
  assert.ok(uploadBodyInScope(okBody()));
  const mut=f=>{const x=structuredClone(okBody());f(x);return uploadBodyInScope(x);};
- assert.equal(mut(x=>x.bindings.at(-1).text='true'),false,'flag on');
+ assert.equal(mut(x=>x.bindings.at(-1).text='false'),false,'flag off would put the old Home back');
  assert.equal(mut(x=>x.bindings[0].version_id='latest'),false,'inherit latest');
  assert.equal(mut(x=>delete x.bindings[0].version_id),false,'implicit latest');
- assert.equal(mut(x=>x.bindings[0].version_id=pins.latest_settings.version_prefix),false,'inherit 417e0c78');
+ assert.equal(mut(x=>x.bindings[0].version_id=OLD),false,'inherit b4ea9d5a');
+ assert.equal(mut(x=>x.bindings.push({name:G,type:'inherit',version_id:B})),false,'flag both inherited and written');
  assert.equal(mut(x=>x.bindings.push({name:'LINE_AUTO_REPLY_ENABLED',type:'plain_text',text:'false'})),false,'second write');
- assert.equal(mut(x=>x.bindings.pop()),false,'guard missing');
+ assert.equal(mut(x=>x.bindings.pop()),false,'flag missing');
  assert.equal(mut(x=>x.deploy=true),false,'deploy');
  assert.match(paths.upload,/\/versions\?deploy=false$/);assert.doesNotMatch(paths.upload,/bindings_inherit/);
 });
-test('baseline must be b4ea9d5a-shaped: 113 bindings, no Next LV flag, pinned LINE/Kenji flags',()=>{
+test('baseline must be 69b204e3-shaped: 114 bindings, Next LV flag "true", pinned LINE/Kenji flags',()=>{
  baselineConfig(baselineV());
- assert.throws(()=>baselineConfig(baselineV([{name:G,type:'plain_text',text:'true'}])),/count drift|already carries/);
+ assert.throws(()=>baselineConfig(baselineV(null)),/count drift|binding/);
+ assert.throws(()=>baselineConfig(baselineV('false')),/Next LV flag/);
  const v=baselineV();v.resources.bindings[0].text='drift';assert.throws(()=>baselineConfig(v));
  const w=baselineV();w.resources.bindings=w.resources.bindings.filter(b=>b.name!=='LINE_AUTO_REPLY_ENABLED');assert.throws(()=>baselineConfig(w));
 });
-test('readback equals baseline plus guard; LINE_AUTO_REPLY_ENABLED and every other binding unchanged',()=>{
- const v=baselineV(),read=x=>({id:'c',resources:{...structuredClone(v.resources),bindings:[...structuredClone(v.resources.bindings),{name:G,type:'plain_text',text:x}]}});
- verifyCandidateConfig(read('false'),v);
- assert.throws(()=>verifyCandidateConfig(read('true'),v),/Next LV guard/);
- const r=read('false');r.resources.bindings.find(b=>b.name==='LINE_AUTO_REPLY_ENABLED').text='false';
- assert.throws(()=>verifyCandidateConfig(r,v),/beyond the Next LV guard/);
- const q=read('false');q.resources.bindings=q.resources.bindings.filter(b=>b.name!=='MY_MMD_NEXT_LV_ORIGIN');
+test('readback equals baseline; the flag stays "true"; LINE_AUTO_REPLY_ENABLED and every other binding unchanged',()=>{
+ const v=baselineV(),read=x=>({id:'c',resources:{...structuredClone(v.resources),bindings:structuredClone(v.resources.bindings).map(b=>b.name===G?{...b,text:x}:b)}});
+ verifyCandidateConfig(read('true'),v);
+ assert.throws(()=>verifyCandidateConfig(read('false'),v),/Next LV flag readback/);
+ const r=read('true');r.resources.bindings.find(b=>b.name==='LINE_AUTO_REPLY_ENABLED').text='false';
+ assert.throws(()=>verifyCandidateConfig(r,v),/beyond the Next LV flag/);
+ const q=read('true');q.resources.bindings=q.resources.bindings.filter(b=>b.name!=='MY_MMD_NEXT_LV_ORIGIN');
  assert.throws(()=>verifyCandidateConfig(q,v));
 });
-test('latest settings (417e0c78) are drift-checked by fingerprint and must still show the flag on',()=>{
- const s={compatibility_date:'2026-01-01',usage_model:'standard',bindings:[...baselineV().resources.bindings,{name:G,type:'plain_text',text:'true'}]};
- const saved=pins.latest_settings.sha256;
- try{
-   pins.latest_settings.sha256=bindingsFingerprint(s.bindings);assert.throws(()=>latestSettings(s),/fingerprint drift/,'bindings-only formula is not accepted');
-   pins.latest_settings.sha256=settingsFingerprint(s);latestSettings(s);
-   const t=structuredClone(s);t.bindings.at(-1).text='false';assert.throws(()=>latestSettings(t),/fingerprint drift/);
-   pins.latest_settings.sha256=saved;assert.throws(()=>latestSettings(s),/fingerprint drift/);
- }finally{pins.latest_settings.sha256=saved;}
- assert.equal(saved,'982b225a0bde9f6701f646462a94b73873ecd65684ebf9aed6634f4dcd1bc1c5');
+test('latest upload must be 69b204e3 itself; its Settings keep the flag on',()=>{
+ latestVersion({items:[{id:B},{id:OLD}]});
+ assert.throws(()=>latestVersion({items:[{id:'417e0c78-0000-0000-0000-000000000000'},{id:B}]}),/latest version drift/);
+ assert.throws(()=>latestVersion({items:[]}),/latest version drift/);
+ const s={bindings:baselineV().resources.bindings};
+ latestSettings(s);
+ assert.throws(()=>latestSettings({bindings:baselineV('false').resources.bindings}),/Next LV flag/);
+ assert.throws(()=>latestSettings({bindings:s.bindings.slice(1)}),/count drift/);
 });
-test('candidate modules are b4ea9d5a, never the 849 / 417e0c78 Next LV member-home patch',()=>{
+test('candidate modules are the live 69b204e3 set: b4ea9d5a plus the Next LV member-home 53bcdb22',()=>{
  const nextLv=JSON.parse(readFileSync(new URL('../member-dashboard-chat-worker/releases/next-lv-flag/baseline.json',import.meta.url)));
- assert.equal(nextLv.baseline,B);
- assert.deepEqual(pins.baseline_module_sha256,nextLv.modules);
- assert.notEqual(pins.baseline_module_sha256['member-home.mjs'],nextLv.patches['member-home.mjs'].sha256);
+ assert.equal(nextLv.baseline,OLD);
+ assert.deepEqual(pins.baseline_module_sha256,{...nextLv.modules,'member-home.mjs':nextLv.patches['member-home.mjs'].sha256});
  assert.equal(pins.baseline_sha256,pins.baseline_module_sha256[pins.module]);
+ assert.equal(pins.baseline_sha256,nextLv.modules[pins.module],'entry is unchanged from b4ea9d5a, so the pinned offsets still hold');
+});
+test('dry run is read-only and reports live hashes when a module drifts',async()=>{
+ const saved=[],calls=[];
+ const fakeModules=Object.keys(pins.baseline_module_sha256).map(name=>({name,content_type:'application/javascript+module',content_base64:Buffer.from('x').toString('base64')}));
+ const call=async(path,method='GET')=>{
+   calls.push(method);
+   if(path===paths.deployment)return {deployments:[{versions:[{version_id:B,percentage:100}]}]};
+   if(path===paths.version(B))return baselineV();
+   if(path===paths.list)return {items:[{id:B}]};
+   if(path===paths.settings)return {bindings:baselineV().resources.bindings};
+   if(path===paths.artifact(B))return {id:B,main_module:pins.module,modules:fakeModules};
+   assert.fail('unexpected '+path);
+ };
+ await assert.rejects(preparePins({call,save:x=>saved.push(x),syntax:()=>{}}));
+ const out=saved.at(-1);
+ assert.equal(out.status,'dry-run-stopped');
+ assert.equal(out.module_drift.length,Object.keys(pins.baseline_module_sha256).length);
+ assert.equal(out.live_module_sha256[pins.module],sha(Buffer.from('x')));
+ assert.equal(out.latest_version,B);
+ assert.ok(calls.every(m=>m==='GET'));
 });
 test('pending pins: applyExact refuses; locate derives offsets, candidate and source-map hashes',()=>{
  const base=pins.patches.map(h=>h.before).join('\n// 🔎\n');
@@ -216,7 +236,7 @@ test('pending pins: applyExact refuses; locate derives offsets, candidate and so
  assert.throws(()=>locate(Buffer.from(base+'\n'+pins.patches[0].before),{...p,baseline_sha256:sha(base+'\n'+pins.patches[0].before)}),/not unique/);
 });
 test('Owner projection checker reports formula, counts and flags without needing values of secrets',()=>{
- const s={bindings:[...baselineV().resources.bindings,{name:G,type:'plain_text',text:'true'}]};
+ const s={bindings:baselineV().resources.bindings};
  const r=report({result:s});
  assert.equal(r.binding_count,114);assert.equal(r.fingerprints.bindings_sha256,bindingsFingerprint(s.bindings));
  assert.deepEqual(r.next_lv_flag,{type:'plain_text',text:'true'});assert.equal(r.line_auto_reply.text,'true');
@@ -233,7 +253,7 @@ test('pinned patch text: end 14 Dec 00:00 +07 (gate is now >= phase2End), review
  assert.ok(src.includes('const '+ov.after),'phase2Overview must equal the repo source copy');
  for(const h of pins.patches){assert.equal(sha(h.before),h.before_sha256);assert.equal(sha(h.after),h.after_sha256);}
 });
-// Runs only when the Owner-supplied b4ea9d5a entry is available locally (never committed).
+// Runs only when the Owner-supplied b4ea9d5a/69b204e3 entry is available locally (never committed).
 test('real b4ea9d5a entry: applyExact, candidate, source map and syntax match the pins',{skip:!process.env.CARE_BACK_BASELINE_ENTRY},async()=>{
  const {execFileSync}=await import('node:child_process');
  const entry=readFileSync(process.env.CARE_BACK_BASELINE_ENTRY);
@@ -245,10 +265,10 @@ test('real b4ea9d5a entry: applyExact, candidate, source map and syntax match th
    source_map_sha256:pins.candidate_source_map.sha256,source_map_canonical_sha256:pins.candidate_source_map.canonical_sha256});
  execFileSync(process.execPath,['--input-type=module','--check'],{input:cand,stdio:['pipe','pipe','pipe']});
 });
-test('real Owner projection matches the latest-settings pin and the b4ea9d5a flag pins',{skip:!process.env.CARE_BACK_SETTINGS_PROJECTION},()=>{
+test('real Owner projection matches the latest-settings pin and the 69b204e3 flag pins',{skip:!process.env.CARE_BACK_SETTINGS_PROJECTION},()=>{
  const s=JSON.parse(readFileSync(process.env.CARE_BACK_SETTINGS_PROJECTION,'utf8'));
  latestSettings(s);
- const r=report(s);assert.equal(r.matched_formula,'settings_sha256');assert.deepEqual(r.next_lv_flag,{type:'plain_text',text:'true'});
- const v={resources:{bindings:s.bindings.filter(b=>b.name!==pins.next_lv_guard.name)}};baselineConfig(v);
+ const r=report(s);assert.deepEqual(r.next_lv_flag,{type:'plain_text',text:'true'});
+ baselineConfig({resources:{bindings:s.bindings}});
  assert.equal(r.line_auto_reply.text,'true');
 });
