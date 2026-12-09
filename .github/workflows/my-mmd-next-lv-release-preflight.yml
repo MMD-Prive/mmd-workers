@@ -1,0 +1,64 @@
+name: MY MMD Next LV pinned release preflight
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      WORKER_SHA: 54fb0b9ec26fd284bb9239be18ad5269df2e1078
+      ORIGIN_RELEASE: cfc4d4d3160f9ae804ef8c0d2b78dc1394e4901b0011a08d0bf3dc45a91d37b1
+      ORIGIN_WORKER: my-mmd-next-lv-prod-cfc4d4d3160f9ae8
+      ORIGIN_VERSION: 44805950-3c05-4e08-9762-c38b73ebfc01
+      GATEWAY_WORKER: member-dashboard-chat-worker
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 54fb0b9ec26fd284bb9239be18ad5269df2e1078
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Verify pinned Gateway source and run its contract tests
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$WORKER_SHA"
+          grep -Fq "NEXT_LV_ORIGIN_RELEASE = \"$ORIGIN_RELEASE\"" member-dashboard-chat-worker/src/my-mmd-production-next-lv.js
+          grep -Fq "service = \"$ORIGIN_WORKER\"" member-dashboard-chat-worker/wrangler.toml
+          node --test member-dashboard-chat-worker/test/my-mmd-production-next-lv.test.mjs
+      - name: Verify live origin and capture rollback evidence
+        env:
+          CF_ACCOUNT_ID: b176eda1172b741fd2e58904cc9d77c5
+          CF_READ_TOKEN: ${{ secrets.MMD_CLOUDFLARE_WORKERS_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          : "${CF_READ_TOKEN:?Missing read-only Cloudflare credential}"
+          worker_api() {
+            curl --fail --silent --show-error \
+              -H "Authorization: Bearer $CF_READ_TOKEN" \
+              "https://api.cloudflare.com/client/v4/accounts/$CF_ACCOUNT_ID/workers/scripts/$1/$2"
+          }
+          active_version() {
+            worker_api "$1" "deployments?per_page=1" | jq -er '
+              select(.success == true)
+              | .result.deployments[0].versions
+              | select(length == 1 and .[0].percentage == 100)
+              | .[0].version_id | select(type == "string" and length > 0)'
+          }
+          test "$(active_version "$ORIGIN_WORKER")" = "$ORIGIN_VERSION"
+          rollback="$(active_version "$GATEWAY_WORKER")"
+          worker_api "$GATEWAY_WORKER" "versions/$rollback" | jq -e '
+            select(.success == true)
+            | .result.resources.bindings
+            | select(type == "array")
+            | all(.[] | select(.name == "MY_MMD_PRODUCTION_NEXT_LV_ENABLED");
+                .type == "plain_text" and .text == "false")' > /dev/null
+          test "$(active_version "$GATEWAY_WORKER")" = "$rollback"
+          printf 'Gateway SHA: %s\nOrigin release: %s\nOrigin version: %s\nRollback version: %s\n' \
+            "$WORKER_SHA" "$ORIGIN_RELEASE" "$ORIGIN_VERSION" "$rollback" >> "$GITHUB_STEP_SUMMARY"
