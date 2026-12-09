@@ -1,7 +1,8 @@
 name: MY MMD V Final origin build (no deploy)
 # Builds the Production V Final origin from the staging V Final the owner reviewed.
-# Skin files come from the staging gateway and must match the sha256 pinned in
-# isolated-qa-staging-worker/next-lv/next-lv-assets.mjs. No credentials, no deploy.
+# Offline: runtime and art come from the staging modules in this repo; other skin
+# files are pinned by sha256 and read at request time from the same skin Worker
+# the staging gateway uses. No network, no credentials, no deploy.
 on:
   pull_request:
     paths:
@@ -25,8 +26,10 @@ jobs:
           node-version: '22'
       - name: Offline contracts
         run: node --test my-mmd-vfinal-origin/build.test.mjs
-      - name: Build from staging V Final (digest-checked)
-        run: node my-mmd-vfinal-origin/build.mjs --out "$RUNNER_TEMP/vfinal" | tee "$RUNNER_TEMP/vfinal-build.json"
+      - name: Build from staging V Final
+        run: |
+          set -o pipefail
+          node my-mmd-vfinal-origin/build.mjs --out "$RUNNER_TEMP/vfinal" | tee "$RUNNER_TEMP/vfinal-build.json"
       - name: Wrangler dry run (no account, no upload)
         working-directory: ${{ runner.temp }}/vfinal
         run: npx --yes wrangler@4.151.1 deploy --dry-run --outdir "$RUNNER_TEMP/vfinal-dry"

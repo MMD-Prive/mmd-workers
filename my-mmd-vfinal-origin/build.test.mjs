@@ -6,25 +6,23 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {digests, localFiles} from '../isolated-qa-staging-worker/next-lv/next-lv-assets.mjs';
-import {collect, buildOrigin, fetchedKeys, moduleFiles, write, workerName, MOUNT, STAGING_MOUNT, typeOf} from './build.mjs';
+import {buildOrigin, skinDigests, moduleFiles, write, workerName, MOUNT, STAGING_MOUNT, SKIN_WORKER} from './build.mjs';
 
 const sha = b => createHash('sha256').update(b).digest('hex');
-// Offline stand-in for the skin files: real ones only come from the staging gateway in CI.
-const fakeFiles = () => {
-  const files = moduleFiles();
-  for (const key of fetchedKeys()) files.set(key, Buffer.from(typeOf(key)?.startsWith('text/') ? '/* ' + key + ' */' : 'bin:' + key));
-  return files;
-};
+const fakeFiles = () => moduleFiles();
 
-test('downloads only skin files the staging modules do not carry, each checked against its pinned digest', async () => {
-  const keys = fetchedKeys();
-  assert.ok(keys.length > 90);
-  assert.ok(keys.every(k => !Object.hasOwn(localFiles, k)));
-  const asked = [];
-  await assert.rejects(collect(async key => { asked.push(key); return Buffer.from('wrong'); }), /digest mismatch/);
-  assert.equal(asked.length, 1);
-  const first = keys[0];
-  assert.match(digests[first], /^[a-f0-9]{64}$/);
+test('skin files the staging modules do not carry are pinned by digest and read from the same skin Worker', () => {
+  const skin = skinDigests();
+  assert.ok(Object.keys(skin).length > 90);
+  for (const [key, digest] of Object.entries(skin)) {
+    assert.ok(!Object.hasOwn(localFiles, key), key);
+    assert.equal(digest, digests[key]);
+  }
+  assert.equal(SKIN_WORKER, 'my-mmd-skin-qa-20261117');
+  assert.throws(() => buildOrigin(moduleFiles(), {...skin, 'next-lv.css': skin[Object.keys(skin)[0]]}), /shadows a module file/);
+  assert.throws(() => buildOrigin(moduleFiles(), {...skin, '../x.webp': 'a'.repeat(64)}), /unsafe skin path/);
+  const changed = {...skin}; changed[Object.keys(skin)[0]] = 'f'.repeat(64);
+  assert.notEqual(buildOrigin(moduleFiles(), changed).release, buildOrigin().release);
 });
 
 test('V Final skin from staging is what ships: SĪGIL palette, Kenji booking cover, Thai dates', () => {
@@ -57,11 +55,19 @@ test('origin serves the two pages and pinned files only, always with the release
   write(out, built);
   const manifest = JSON.parse(readFileSync(join(out, 'manifest.json'), 'utf8'));
   assert.equal(manifest.worker, workerName(built.release));
-  assert.match(readFileSync(join(out, 'wrangler.toml'), 'utf8'), /workers_dev = false[\s\S]*run_worker_first = true/);
+  assert.match(readFileSync(join(out, 'wrangler.toml'), 'utf8'), /workers_dev = false[\s\S]*service = "my-mmd-skin-qa-20261117"[\s\S]*run_worker_first = true/);
   const {default: worker} = await import(pathToFileURL(join(out, 'worker.mjs')).href);
+  const skinKey = 'brand/mmd-2027.webp', good = Buffer.from('fixture-bytes');
+  const skinBytes = {[skinKey]: good};
+  // The pinned digest is replaced by the fixture's own digest; a wrong body must fail closed.
+  const {SKIN} = await import(pathToFileURL(join(out, 'release.mjs')).href);
+  SKIN[skinKey] = sha(good);
   const env = {ASSETS: {fetch: async req => {
     const key = new URL(req.url).pathname.slice(1);
     return built.files.has(key) ? new Response(built.files.get(key)) : new Response(null, {status: 404});
+  }}, SKIN: {fetch: async req => {
+    assert.equal(new URL(req.url).pathname, STAGING_MOUNT + skinKey.replace(/.*/, k => k));
+    return new Response(skinBytes[skinKey]);
   }}};
   const get = (path, method = 'GET') => worker.fetch(new Request('https://origin.internal' + path, {method}), env);
   for (const path of ['/', '/membership']) {
@@ -80,6 +86,13 @@ test('origin serves the two pages and pinned files only, always with the release
     assert.equal(res.status, 404, path);
     assert.equal(res.headers.get('x-mmd-next-lv-release'), built.release);
   }
+  const skinRes = await get('/' + skinKey);
+  assert.equal(skinRes.status, 200);
+  assert.equal(skinRes.headers.get('content-type'), 'image/webp');
+  assert.equal(sha(Buffer.from(await skinRes.arrayBuffer())), sha(good));
+  skinBytes[skinKey] = Buffer.from('tampered');
+  assert.equal((await get('/' + skinKey)).status, 503, 'digest mismatch fails closed');
+  assert.equal((await worker.fetch(new Request('https://origin.internal/' + skinKey), {ASSETS: env.ASSETS})).status, 503, 'no binding fails closed');
   assert.equal((await get('/', 'POST')).status, 405);
   assert.equal((await get('/', 'HEAD')).body, null);
 });

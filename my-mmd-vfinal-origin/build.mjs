@@ -1,10 +1,11 @@
 // Builds the Production origin for MY MMD V Final (Curated and SĪGIL Home).
 //
-// Source of truth is the staging V Final that the owner reviewed:
+// Source of truth is the staging V Final that the owner reviewed, served the same way:
 //   - isolated-qa-staging-worker/next-lv/next-lv-assets.mjs  (runtime files, digests, hero and member-card art)
 //   - isolated-qa-staging-worker/kenji-booking-art.mjs       (Kenji booking covers)
-//   - every other file is fetched from the staging gateway and must match the
-//     sha256 pinned in `digests`, or the build stops.
+//   - every other skin file is read at request time from the same skin Worker the
+//     staging gateway uses (service binding SKIN), and served only if its sha256
+//     matches `digests` (fail closed), exactly like the staging gateway.
 //
 // The output is a Worker with static assets. It is never deployed by this script.
 //   node my-mmd-vfinal-origin/build.mjs --out <dir>
@@ -16,7 +17,7 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 import {digests, localFiles, reviewHeroAssets, memberCardAssets} from '../isolated-qa-staging-worker/next-lv/next-lv-assets.mjs';
 import {bookingImages} from '../isolated-qa-staging-worker/kenji-booking-art.mjs';
 
-export const STAGING = 'https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev';
+export const SKIN_WORKER = 'my-mmd-skin-qa-20261117';
 export const STAGING_MOUNT = '/my-mmd-next-lv/';
 export const MOUNT = '/my-mmd/_next-assets/';
 const PLACEHOLDER = '/__MMD_NEXT_LV_BASE__/';
@@ -41,18 +42,9 @@ export function moduleFiles() {
   for (const [key, data] of Object.entries(bookingImages)) files.set(key, b64(data));
   return files;
 }
-// Skin files the staging gateway fetches by digest; only these are downloaded.
-export const fetchedKeys = () => Object.keys(digests).filter(key => !Object.hasOwn(localFiles, key)).sort(byCodePoint);
-
-export async function collect(fetchSkin) {
-  const files = moduleFiles();
-  for (const key of fetchedKeys()) {
-    const bytes = Buffer.from(await fetchSkin(key));
-    assert.equal(sha(bytes), digests[key], 'digest mismatch: ' + key);
-    files.set(key, bytes);
-  }
-  return files;
-}
+// Skin files the staging gateway reads by digest from the skin Worker.
+export const skinDigests = () => Object.fromEntries(Object.keys(digests).filter(key => !Object.hasOwn(localFiles, key))
+  .sort(byCodePoint).map(key => [key, digests[key]]));
 
 // Staging mounts the package at /my-mmd-next-lv/. Production mounts it per release.
 export function rebase(key, bytes) {
@@ -62,8 +54,13 @@ export function rebase(key, bytes) {
   return Buffer.from(text.split(STAGING_MOUNT).join(PLACEHOLDER));
 }
 
-export function buildOrigin(files) {
+export function buildOrigin(files = moduleFiles(), skin = skinDigests()) {
   assert.ok(files.has('index.live.html'), 'index.live.html missing');
+  for (const [key, digest] of Object.entries(skin)) {
+    assert.ok(SAFE.test(key) && typeOf(key), 'unsafe skin path: ' + key);
+    assert.match(digest, /^[a-f0-9]{64}$/, 'skin digest: ' + key);
+    assert.ok(!files.has(key), 'skin path shadows a module file: ' + key);
+  }
   const staged = new Map();
   for (const [key, bytes] of files) {
     const out = key === 'index.live.html' ? 'index.html' : key;
@@ -74,8 +71,9 @@ export function buildOrigin(files) {
   }
   const html = staged.get('index.html').toString('utf8');
   assert.ok(html.includes(`<base href="${PLACEHOLDER}">`), 'index base not rebased');
-  // Release = content of every file before the base is filled in.
-  const release = sha(JSON.stringify([...staged].map(([k, v]) => [k, sha(v)]).sort((a, b) => byCodePoint(a[0], b[0]))));
+  // Release = every file before the base is filled in, plus every pinned skin digest.
+  const release = sha(JSON.stringify({files: [...staged].map(([k, v]) => [k, sha(v)]).sort((a, b) => byCodePoint(a[0], b[0])),
+    skin: Object.entries(skin)}));
   const base = MOUNT + release + '/';
   const out = new Map();
   for (const [key, bytes] of staged) {
@@ -88,7 +86,7 @@ export function buildOrigin(files) {
     }
   }
   const manifest = Object.fromEntries([...out].sort((a, b) => byCodePoint(a[0], b[0])).map(([k, v]) => [k, {sha256: sha(v), bytes: v.length}]));
-  return {release, base, files: out, manifest};
+  return {release, base, files: out, manifest, skin};
 }
 
 export const workerName = release => 'my-mmd-next-lv-vfinal-' + release.slice(0, 16);
@@ -103,10 +101,12 @@ export function write(outDir, built) {
   }
   const paths = Object.keys(built.manifest);
   writeFileSync(join(outDir, 'release.mjs'),
-    `export const RELEASE = ${JSON.stringify(built.release)};\nexport const PATHS = new Set(${JSON.stringify(paths)});\n`);
+    `export const RELEASE = ${JSON.stringify(built.release)};\nexport const PATHS = new Set(${JSON.stringify(paths)});\n` +
+    `export const SKIN_ORIGIN = ${JSON.stringify('https://' + SKIN_WORKER + '.internal' + STAGING_MOUNT)};\n` +
+    `export const SKIN = ${JSON.stringify(built.skin)};\n`);
   writeFileSync(join(outDir, 'worker.mjs'), readFileSync(join(here, 'worker.mjs')));
   writeFileSync(join(outDir, 'manifest.json'), JSON.stringify({release: built.release, base: built.base,
-    worker: workerName(built.release), files: built.manifest}, null, 2) + '\n');
+    worker: workerName(built.release), files: built.manifest, skin: built.skin}, null, 2) + '\n');
   writeFileSync(join(outDir, 'wrangler.toml'), [
     `name = "${workerName(built.release)}"`,
     'main = "worker.mjs"',
@@ -115,6 +115,10 @@ export function write(outDir, built) {
     'preview_urls = false',
     '',
     '# Reached only through the member-dashboard-chat-worker service binding.',
+    '[[services]]',
+    'binding = "SKIN"',
+    `service = "${SKIN_WORKER}"`,
+    '',
     '[assets]',
     'directory = "./assets"',
     'binding = "ASSETS"',
@@ -125,20 +129,15 @@ export function write(outDir, built) {
   ].join('\n'));
 }
 
-async function main() {
+function main() {
   const i = process.argv.indexOf('--out');
   assert.ok(i > 0 && process.argv[i + 1], 'usage: build.mjs --out <dir>');
-  const outDir = process.argv[i + 1];
-  const files = await collect(async key => {
-    const res = await fetch(STAGING + STAGING_MOUNT + key, {redirect: 'error', signal: AbortSignal.timeout(30000)});
-    assert.equal(res.status, 200, 'staging asset ' + key + ' answered ' + res.status);
-    return new Uint8Array(await res.arrayBuffer());
-  });
-  const built = buildOrigin(files);
-  write(outDir, built);
+  const built = buildOrigin();
+  write(process.argv[i + 1], built);
   const total = Object.values(built.manifest).reduce((n, f) => n + f.bytes, 0);
-  console.log(JSON.stringify({release: built.release, worker: workerName(built.release), files: built.files.size, bytes: total}, null, 2));
+  console.log(JSON.stringify({release: built.release, worker: workerName(built.release), files: built.files.size,
+    bytes: total, skin_files: Object.keys(built.skin).length}, null, 2));
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch(error => { console.error(error.message); process.exitCode = 1; });
+  try { main(); } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
