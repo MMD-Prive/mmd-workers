@@ -682,6 +682,24 @@ export function canonicalProofRecordFields({ proofId, note, snapshot = {}, payme
   });
 }
 
+async function webPaymentOpsIdentity(env, snapshot, session, links) {
+  const context = canonicalWebJobContext(session, snapshot);
+  const details = paymentProductOpsDetails(snapshot, context);
+  if (!details || links.client.length !== 1 || !airtableReady(env)) return context;
+  if (details.customer_name && details.line_display_name) return context;
+
+  const table = clean(env.AIRTABLE_TABLE_CLIENTS_ID || env.AIRTABLE_TABLE_CLIENTS || "tblVv58TCbwh5j1fS");
+  const url = `${AIRTABLE_API}/${encodeURIComponent(clean(env.AIRTABLE_BASE_ID))}/${encodeURIComponent(table)}/${encodeURIComponent(links.client[0])}`;
+  const client = await airtableFetch(env, url, { signal: AbortSignal.timeout(3000) }).catch(() => null);
+  if (client?.id !== links.client[0]) return context;
+  const fields = paymentFields(client);
+  return {
+    ...context,
+    verified_customer_name: details.customer_name || clean(firstValue(fields, ["Client Name", "client_name"]), 180) || null,
+    line_display_name: details.line_display_name || clean(firstValue(fields, ["line_display_name", "LINE Display Name"]), 180) || null,
+  };
+}
+
 async function buildProofFields(env, form, payment, paymentRef, file, session = null, imageIdentity = "") {
   const snapshot = paymentSnapshot(payment, form);
   const links = canonicalProofLinks(payment, session);
@@ -693,7 +711,7 @@ async function buildProofFields(env, form, payment, paymentRef, file, session = 
   const proofId = `webproof_${(await sha256Hex(imageIdentity ? `${paymentRef}:${imageIdentity}` : paymentRef)).slice(0, 24)}`;
   const lane = paymentProofLane(snapshot);
   const storage = await storeEvidence(env, file, proofId, paymentRef, snapshot);
-  const jobContext = canonicalWebJobContext(session, snapshot);
+  const jobContext = await webPaymentOpsIdentity(env, snapshot, session, links);
   const productDetails = paymentProductOpsDetails(snapshot, jobContext);
   const note = [
     lane === "mmd_shop" ? "schema=mmd_shop_payment_proof_v1" : "schema=mmd_web_payment_proof_v1",
@@ -808,7 +826,7 @@ async function handleSlipEvidenceIntake(request, env, downstream) {
             const snapshot = paymentSnapshot(payment);
             const session = await findSession(env, snapshot.session_id);
             notification = await dispatchWebProofNotification(env, existing, {
-              snapshot, sourcePage: source, jobContext: canonicalWebJobContext(session, snapshot),
+              snapshot, sourcePage: source, jobContext: await webPaymentOpsIdentity(env, snapshot, session, canonicalProofLinks(payment, session)),
             }).catch(() => ({ status: "manual_review", queued: false }));
           }
         }
