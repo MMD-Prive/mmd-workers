@@ -7,7 +7,7 @@ import { withPaymentEvidenceLock } from "../shared/canonical-payment-evidence.mj
 import { inspectPaymentProof, paymentProofIdentity, paymentProofReviewUrl } from "../shared/payment-proof-precheck.mjs";
 import { dispatchPaymentNotification, drainPaymentNotifications } from "../shared/payment-notification-outbox.mjs";
 import { formulaValue } from "./lib/payment-primitives.js";
-import { webProofTelegramCaption, proofDocumentDisplayName } from "./proof-notification-caption.mjs";
+import { webProofTelegramCaption, proofDocumentDisplayName, publicPaymentOpsDetails } from "./proof-notification-caption.mjs";
 import { syncLiffProofProjection } from "./liff-proof-projection.mjs";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
@@ -341,6 +341,11 @@ export function paymentSnapshot(record, form = null) {
     amount_thb: positive(firstValue(fields, ["amount_thb", "amount", "Amount", "Amount THB"])) || positive(form?.get("amount_thb")),
     session_id: clean(persistedSession || form?.get("session_id"), 220),
     canonical_shop_brand: canonicalShop?.key || null,
+    persisted_package_code: code(firstValue(fields, ["package_code", "package", "Package Code"])),
+    persisted_payment_stage: code(firstValue(fields, ["payment_stage", "payment_type", "stage"]) || noteStage),
+    persisted_amount_thb: positive(firstValue(fields, ["amount_thb", "amount", "Amount", "Amount THB"])),
+    customer_name: clean(firstValue(fields, ["client_name", "Client Name", "customer_name", "Customer Name"]), 180),
+    line_display_name: clean(firstValue(fields, ["line_display_name", "LINE Display Name"]), 180),
     member_email: clean(firstValue(fields, ["member_email", "email", "Contact Email"]) || form?.get("member_email"), 320).toLowerCase(),
     package_code: code(firstValue(fields, ["package_code", "package", "Package Code"]) || form?.get("package_code")),
     payment_stage: code(rawStage) || "deposit",
@@ -641,6 +646,8 @@ export function canonicalWebJobContext(session = null, snapshot = {}) {
     session_id: clean(firstValue(fields, ["session_id", "Session ID", "fldLTq2kZbyRv22IA"]) || snapshot.session_id, 180) || null,
     job_id: clean(firstValue(fields, ["job_id", "Job ID"]), 180) || null,
     client_name: clean(firstValue(fields, ["client_name", "Client Name", "fldMvnQ0BzDfHUYjT"]), 180) || clean(snapshot.payer_name, 180) || null,
+    verified_customer_name: clean(firstValue(fields, ["client_name", "Client Name", "fldMvnQ0BzDfHUYjT"]), 180) || null,
+    line_display_name: clean(firstValue(fields, ["line_display_name", "LINE Display Name"]), 180) || null,
     model_name: clean(firstValue(fields, ["model_name", "Assigned Model", "Model", "flddVz6eoWRHrzIQr"]), 180) || null,
     job_type: clean(firstValue(fields, ["job_type", "Session Type"]), 180) || null,
     job_date: clean(firstValue(fields, ["job_date", "Session Date", "fldpnqoIsUMfN7y3c"]), 180) || null,
@@ -684,16 +691,18 @@ async function buildProofFields(env, form, payment, paymentRef, file, session = 
   const proofId = `webproof_${(await sha256Hex(imageIdentity ? `${paymentRef}:${imageIdentity}` : paymentRef)).slice(0, 24)}`;
   const lane = paymentProofLane(snapshot);
   const storage = await storeEvidence(env, file, proofId, paymentRef, snapshot);
+  const jobContext = canonicalWebJobContext(session, snapshot);
+  const publicDetails = publicPaymentOpsDetails(snapshot, jobContext);
   const note = [
     lane === "mmd_shop" ? "schema=mmd_shop_payment_proof_v1" : "schema=mmd_web_payment_proof_v1",
     `payment_lane=${lane}`,
     "evidence_only=true",
     "official_verification_required=true",
+    publicDetails ? `public_payment_details=${encodeURIComponent(JSON.stringify(publicDetails))}` : "",
     customerSelectedMethod(form) ? `customer_selected_method=${customerSelectedMethod(form)}` : "",
     storage.key ? `r2_key=${storage.key}` : "",
     storage.sha256 ? `evidence_sha256=${storage.sha256}` : "",
   ].filter(Boolean).join("; ");
-  const jobContext = canonicalWebJobContext(session, snapshot);
   return {
     proofId,
     storage,
