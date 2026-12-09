@@ -1,0 +1,49 @@
+name: MY MMD V Final origin build (no deploy)
+# Builds the Production V Final origin from the staging V Final the owner reviewed.
+# Skin files come from the staging gateway and must match the sha256 pinned in
+# isolated-qa-staging-worker/next-lv/next-lv-assets.mjs. No credentials, no deploy.
+on:
+  pull_request:
+    paths:
+      - 'my-mmd-vfinal-origin/**'
+      - 'isolated-qa-staging-worker/next-lv/**'
+      - 'isolated-qa-staging-worker/kenji-booking-art.mjs'
+      - '.github/workflows/my-mmd-vfinal-origin-build.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Offline contracts
+        run: node --test my-mmd-vfinal-origin/build.test.mjs
+      - name: Build from staging V Final (digest-checked)
+        run: node my-mmd-vfinal-origin/build.mjs --out "$RUNNER_TEMP/vfinal" | tee "$RUNNER_TEMP/vfinal-build.json"
+      - name: Wrangler dry run (no account, no upload)
+        working-directory: ${{ runner.temp }}/vfinal
+        run: npx --yes wrangler@4.151.1 deploy --dry-run --outdir "$RUNNER_TEMP/vfinal-dry"
+      - name: Summary
+        run: |
+          {
+            echo '### MY MMD V Final origin (built, not deployed)'
+            echo '```json'
+            cat "$RUNNER_TEMP/vfinal-build.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: my-mmd-vfinal-origin-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/vfinal/manifest.json
+            ${{ runner.temp }}/vfinal/release.mjs
+            ${{ runner.temp }}/vfinal/assets/index.html
+          retention-days: 7
+          if-no-files-found: error
