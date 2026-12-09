@@ -2,7 +2,7 @@
 import { paymentProofReviewUrl, proofPrecheckLines } from "../shared/payment-proof-precheck.mjs";
 
 const months = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
-const stages = { deposit: "มัดจำ", full: "เต็มจำนวน", final: "ยอดคงเหลือ", balance: "ยอดคงเหลือ", tips: "ทิป", membership: "สมาชิก", renewal: "ต่ออายุสมาชิก", shop: "ค่าสินค้า" };
+const stages = { deposit: "มัดจำ", full: "เต็มจำนวน", final: "ยอดคงเหลือ", balance: "ยอดคงเหลือ", tips: "ทิป", membership: "สมาชิก", tmib_story: "ซื้อสิทธิ์ชม TMIB", renewal: "ต่ออายุสมาชิก", shop: "ค่าสินค้า" };
 const oneLine = value => String(value ?? "").replace(/\s+/g, " ").trim();
 const escape = value => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const segments = new Intl.Segmenter("th", { granularity: "grapheme" });
