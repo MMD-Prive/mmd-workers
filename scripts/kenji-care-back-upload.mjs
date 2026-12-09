@@ -5,6 +5,7 @@ export const pins=JSON.parse(readFileSync(new URL('./kenji-care-back-upload-mani
 const sha=x=>createHash('sha256').update(x).digest('hex');
 export function applyExact(entry, manifest=pins){
   assert.equal(sha(entry),manifest.baseline_sha256,'baseline entry drift');
+  assert.ok(manifest.patches.every(h=>Number.isInteger(h.offset))&&/^[a-f0-9]{64}$/.test(manifest.candidate_sha256??''),'candidate pins pending');
   const base=entry.toString('utf8');
   assert.ok(Buffer.from(base).equals(entry),'invalid UTF-8 roundtrip');
   let code=base;
@@ -23,6 +24,22 @@ export function applyExact(entry, manifest=pins){
   }
   assert.equal(restored,base,'non-reversible delta');
   return Buffer.from(code);
+}
+// Read-only: derive the pending pins from the SHA-verified baseline entry.
+// Nothing is uploaded; the output is reviewed and written into the manifest by hand.
+export function locate(entry, manifest=pins){
+  assert.equal(sha(entry),manifest.baseline_sha256,'baseline entry drift');
+  let code=entry.toString('utf8');
+  assert.ok(Buffer.from(code).equals(entry),'invalid UTF-8 roundtrip');
+  const offsets=[];
+  for(const h of manifest.patches){
+    assert.equal(code.split(h.before).length,2,'anchor not unique in baseline: '+h.id);
+    const offset=code.indexOf(h.before);offsets.push({id:h.id,offset});
+    code=code.slice(0,offset)+h.after+code.slice(offset+h.before.length);
+  }
+  const candidate=Buffer.from(code);
+  const map=careBackSourceMap(entry,candidate,manifest.module);
+  return {offsets,candidate_sha256:sha(candidate),source_map_sha256:sha(map),source_map_canonical_sha256:sha(canonicalSourceMap(map))};
 }
 export function build({versionId,modules}){
   assert.equal(versionId,pins.baseline_version,'wrong baseline version');
@@ -46,23 +63,62 @@ export const paths={deployment:script+'/deployments',settings:script+'/settings'
   adminDeployment:root+'/scripts/admin-worker/deployments',
   adminVersion:root+'/scripts/admin-worker/versions/'+pins.kill_switch_readback.admin_version,
   version:id=>script+'/versions/'+id, artifact:id=>root+'/workers/0879743e79f14eb1999a93cabe328397/versions/'+id+'?include=modules,sourcemaps',
-  upload:script+'/versions?bindings_inherit=strict'};
+  // Beta Versions API: the only upload path where "inherit" can name a version.
+  // The script-level endpoint always inherits from the latest upload (417e0c78,
+  // Next LV on) and rejects any other version_id with error 10057.
+  upload:root+'/workers/0879743e79f14eb1999a93cabe328397/versions?deploy=false'};
 const stable=x=>Array.isArray(x)?x.map(stable):x&&typeof x==='object'?
   Object.fromEntries(Object.keys(x).sort().map(k=>[k,stable(x[k])])):x;
 const canon=x=>JSON.stringify(stable(x));
 const project=b=>b.map(x=>['secret_text','secret_key'].includes(x.type)?{type:x.type,name:x.name}:x).sort((a,b)=>a.name.localeCompare(b.name));
-export function config(s,v) {
-  assert.equal(canon(project(s.bindings)),canon(project(v.resources.bindings)));
-  for(const k of ['compatibility_date','compatibility_flags','usage_model'])
-    assert.equal(canon(s[k]??[]),canon(v.resources.script_runtime[k]??[]));
-  const fingerprint=sha(canon({bindings:project(s.bindings),compatibility_date:s.compatibility_date,
-    compatibility_flags:s.compatibility_flags??[],usage_model:s.usage_model,placement:s.placement??null,
-    observability:s.observability??null,logpush:s.logpush??null,tail_consumers:s.tail_consumers??[]}));
-  assert.equal(fingerprint,pins.settings_projection_sha256);
+export const settingsFingerprint=s=>sha(canon({bindings:project(s.bindings),compatibility_date:s.compatibility_date,
+  compatibility_flags:s.compatibility_flags??[],usage_model:s.usage_model,placement:s.placement??null,
+  observability:s.observability??null,logpush:s.logpush??null,tail_consumers:s.tail_consumers??[]}));
+export const bindingsFingerprint=bindings=>sha(canon(project(bindings)));
+const one=(bindings,name)=>{const m=bindings.filter(b=>b.name===name);assert.equal(m.length,1,'binding '+name);return m[0];};
+// Latest Settings are 417e0c78 (Next LV flag on, rolled back). They are checked
+// only to detect drift; nothing is inherited from them.
+export function latestSettings(s){
+  const L=pins.latest_settings,g=pins.next_lv_guard;
+  assert.equal(s.bindings.length,L.binding_count,'latest settings binding count drift');
+  assert.ok([settingsFingerprint(s),bindingsFingerprint(s.bindings)].includes(L.sha256),'latest settings fingerprint drift');
+  const flag=one(s.bindings,g.name);assert.equal(flag.type,'plain_text');assert.equal(flag.text,g.latest_text);
+}
+// Active b4ea9d5a carries no Next LV flag; its LINE/Kenji flags are the parity reference.
+export function baselineConfig(v){
+  const b=v.resources.bindings;
+  assert.equal(b.length,pins.latest_settings.baseline_binding_count,'baseline binding count drift');
+  assert.ok(!b.some(x=>x.name===pins.next_lv_guard.name),'baseline already carries the Next LV flag');
   for(const [k,value] of Object.entries(pins.expected_flags)){
-    const matches=s.bindings.filter(b=>b.name===k);
-    assert.equal(matches.length,1);assert.equal(matches[0].type,'plain_text');assert.equal(matches[0].text,value);
+    const m=one(b,k);assert.equal(m.type,'plain_text');assert.equal(m.text,value);
   }
+  for(const k of pins.preserved_from_baseline) one(b,k);
+}
+// Every binding inherits from the pinned baseline version, never from "latest".
+// The one written binding forces the Next LV flag off on this version and on any
+// dashboard edit that later builds on it.
+export function candidateBindings(v){
+  const g=pins.next_lv_guard;
+  assert.equal(g.text,'false','Next LV guard must stay off');
+  return [...v.resources.bindings.map(b=>({name:b.name,type:'inherit',version_id:pins.baseline_version})),
+    {name:g.name,type:g.type,text:g.text}];
+}
+export function verifyCandidateConfig(read,v){
+  const g=pins.next_lv_guard,rb=read.resources.bindings;
+  const flag=one(rb,g.name);assert.deepEqual({type:flag.type,text:flag.text},{type:'plain_text',text:'false'},'Next LV guard readback');
+  const rest={...read,resources:{...read.resources,bindings:rb.filter(b=>b.name!==g.name)}};
+  assert.deepEqual(versionConfiguration(rest),versionConfiguration(v),'candidate differs from baseline beyond the Next LV guard');
+  for(const k of pins.preserved_from_baseline) assert.deepEqual(one(rb,k),one(v.resources.bindings,k),k+' changed');
+}
+// Exactly one written binding (the Next LV guard, "false"); every other binding
+// inherits from the pinned baseline; the candidate is never deployed by this call.
+export function uploadBodyInScope(body){
+  const g=pins.next_lv_guard;
+  if(!body||typeof body!=='object'||!Array.isArray(body.bindings)||!Array.isArray(body.modules))return false;
+  const written=body.bindings.filter(b=>b.type!=='inherit');
+  return written.length===1&&written[0].name===g.name&&written[0].type==='plain_text'&&written[0].text==='false'&&
+    body.bindings.every(b=>b.type!=='inherit'||b.version_id===pins.baseline_version)&&
+    body.main_module===pins.module&&!('deploy' in body);
 }
 export function transport(token,fetcher=fetch,writeAllowed=false) {
   assert.ok(token);
@@ -70,8 +126,9 @@ export function transport(token,fetcher=fetch,writeAllowed=false) {
     const id=path.match(/\/versions\/([0-9a-f-]+)(?:\?include=modules,sourcemaps)?$/)?.[1];
     const read=[paths.deployment,paths.settings,paths.list,paths.adminDeployment,paths.adminVersion].includes(path)||
       id&&uuid.test(id)&&[paths.version(id),paths.artifact(id)].includes(path);
-    assert.ok(method==='GET'&&read || writeAllowed&&method==='POST'&&path===paths.upload&&body instanceof FormData,'outside upload-only scope');
-    const res=await fetcher('https://api.cloudflare.com/client/v4'+path,{method,body,redirect:'error',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(55000)});
+    assert.ok(method==='GET'&&read&&body===undefined || writeAllowed&&method==='POST'&&path===paths.upload&&uploadBodyInScope(body),'outside upload-only scope');
+    const res=await fetcher('https://api.cloudflare.com/client/v4'+path,{method,body:body===undefined?undefined:JSON.stringify(body),redirect:'error',
+      headers:{authorization:'Bearer '+token,...(body===undefined?{}:{'content-type':'application/json'})},signal:AbortSignal.timeout(55000)});
     assert.ok(res.ok,'Cloudflare request failed');
     const data=await res.json();assert.equal(data.success,true);return data.result;
   };
@@ -167,9 +224,11 @@ export async function readOwnerControl(call,ownerReadback){
   assert.equal(control?.version,pins.kill_switch_expected.version);
   return control;
 }
+const contentTypes=new Map();
 const toModules=a=>{
   assert.equal(a.main_module,pins.module);
   const m=new Map(a.modules.map(x=>[x.name,Buffer.from(x.content_base64,'base64')]));
+  for(const x of a.modules)if(!contentTypes.has(x.name))contentTypes.set(x.name,x.content_type);
   assert.equal(m.size,a.modules.length);return m;
 };
 export async function runUpload({approve,call,save,syntax,ownerReadback}) {
@@ -179,52 +238,78 @@ export async function runUpload({approve,call,save,syntax,ownerReadback}) {
   stage('preflight');
   const versionId=pins.baseline_version;
   const active=async()=>{
+    // Deployment id is not pinned: the 16:05:14 rollback created a new deployment.
     const d=(await call(paths.deployment)).deployments[0];
-    assert.equal(d.id,pins.baseline_deployment);assert.deepEqual(d.versions,[{version_id:versionId,percentage:100}]);
+    assert.deepEqual(d.versions,[{version_id:versionId,percentage:100}]);
   };
   await approve();await active();
   assert.equal(pins.release_ready,true,'manifest release_ready must be true');
   const v=await call(paths.version(versionId));
-  assert.equal(v.id,versionId);config(await call(paths.settings),v);
+  assert.equal(v.id,versionId);baselineConfig(v);latestSettings(await call(paths.settings));
   const artifact=await call(paths.artifact(versionId));
   const modules=toModules(artifact);
   const candidate=build({versionId:artifact.id,modules});
   syntax(candidate.get(pins.module));
-  receipt.config_parity=true;receipt.baseline_traffic=100;receipt.model_off=true;
+  receipt.config_parity=true;receipt.next_lv_guard='false';receipt.baseline_traffic=100;receipt.model_off=true;
   stage('source-map-alignment');
   const map=careBackSourceMap(modules.get(pins.module),candidate.get(pins.module),pins.module);
   assert.equal(sha(map),pins.candidate_source_map.sha256,'corrected source-map hash drift');
   assert.equal(sha(canonicalSourceMap(map)),pins.candidate_source_map.canonical_sha256,'source-map canonical hash drift');
   candidate.set(sidecarName,map);
-  await approve();await active();config(await call(paths.settings),v);
-  assert.equal((await call(paths.list)).items[0]?.id,versionId,'strict inheritance baseline is not the latest version');
+  await approve();await active();latestSettings(await call(paths.settings));
+  assert.ok((await call(paths.list)).items[0]?.id?.startsWith(pins.latest_settings.version_prefix),'latest version drift');
   const metadata=uploadMetadata(v,pins.source_merge_sha);
+  metadata.bindings=candidateBindings(v);
   metadata.main_module=pins.module;
   metadata.annotations['workers/message']='Kenji CARE BACK #3447 upload-only '+pins.candidate_sha256;
-  const form=new FormData();form.set('metadata',JSON.stringify(metadata));
-  for(const [name,bytes] of candidate)form.set(name,new Blob([bytes],{type:name===sidecarName?'application/source-map':'application/javascript+module'}),name);
+  const body={...metadata,modules:[...candidate].map(([name,bytes])=>({name,
+    content_type:name===sidecarName?'application/source-map':contentTypes.get(name)??'application/javascript+module',
+    content_base64:bytes.toString('base64')}))};
   stage('verify-live-owner-control');
   receipt.kill_switch=await readOwnerControl(call,ownerReadback);
   stage('upload-attempted-outcome-unknown');
-  const result=await call(paths.upload,'POST',form);
+  const result=await call(paths.upload,'POST',body);
   assert.match(result.id,uuid);assert.notEqual(result.id,versionId);
   receipt.candidate_version=result.id;stage('uploaded-not-promoted');
   const read=await call(paths.version(result.id));assert.equal(read.id,result.id);
-  assert.deepEqual(versionConfiguration(read),versionConfiguration(v));
+  verifyCandidateConfig(read,v);
   assert.equal(read.annotations?.['workers/message'],metadata.annotations['workers/message']);
   const readBundle=await call(paths.artifact(result.id));assert.equal(readBundle.id,result.id);
   const readModules=toModules(readBundle);
   const sourceMap=verifyReadbackHashes(readbackModuleHashes(candidate),readbackModuleHashes(readModules),sidecarName,evidence=>{
     receipt.source_map_readback=evidence;save({...receipt});
   });
-  await active();config(await call(paths.settings),v);
+  await active();
+  const after=await call(paths.settings);
+  const guard=one(after.bindings,pins.next_lv_guard.name);
+  assert.deepEqual({type:guard.type,text:guard.text},{type:'plain_text',text:'false'},'latest settings Next LV flag after upload');
   receipt.kill_switch_after=await readOwnerControl(call,ownerReadback);
   receipt.exact_code_hash_verified=true;
   receipt.exact_candidate_hash_verified=sourceMap.raw_match;
   stage('upload-readback-complete');return receipt;
 }
+// Read-only: GET the active b4ea9d5a artifact and derive the pending pins.
+// No upload, no deploy, no settings write; the transport has no write authority.
+export async function preparePins({call,save}){
+  const d=(await call(paths.deployment)).deployments[0];
+  assert.deepEqual(d.versions,[{version_id:pins.baseline_version,percentage:100}],'active version drift');
+  const v=await call(paths.version(pins.baseline_version));baselineConfig(v);
+  latestSettings(await call(paths.settings));
+  const artifact=await call(paths.artifact(pins.baseline_version));
+  const modules=toModules(artifact);
+  assert.deepEqual([...modules.keys()].sort(),Object.keys(pins.baseline_module_sha256).sort(),'baseline module set drift');
+  for(const [name,bytes] of modules) assert.equal(sha(bytes),pins.baseline_module_sha256[name],name);
+  const out={status:'prepared-no-upload',baseline_version:pins.baseline_version,
+    line_auto_reply_enabled:one(v.resources.bindings,'LINE_AUTO_REPLY_ENABLED').text,...locate(modules.get(pins.module))};
+  save(out);return out;
+}
 async function main(){
   const e={...process.env,PRODUCTION_ENVIRONMENT_NAME:environmentName};
+  if(e.CARE_BACK_OPERATION==='prepare'){
+    const out=await preparePins({call:transport(e.CF_READ_TOKEN,fetch,false),
+      save:x=>writeFileSync(join(e.RUNNER_TEMP,'kenji-care-back-prepare.json'),JSON.stringify(x,null,2),{mode:0o600})});
+    console.log(JSON.stringify(out,null,2));return;
+  }
   const git=(...args)=>execFileSync('git',args,{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trimEnd();
   const approve=async()=>{
     assert.equal(e.GITHUB_ACTOR,'mmdprive');assert.equal(e.GITHUB_RUN_ATTEMPT,'1');
