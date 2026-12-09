@@ -1,0 +1,5 @@
+{
+  "release": "ee0161982d723d02c99169f3ecf497f877f4d50b83be306d91b5a5aed91ba6b6",
+  "worker": "my-mmd-next-lv-vfinal-ee0161982d723d02",
+  "note": "Owner-reviewed staging V Final (#3437, #3439, #3440, #3441) as of #3466. A change to the staging V Final files changes the release and must be re-pinned here before it can deploy."
+}

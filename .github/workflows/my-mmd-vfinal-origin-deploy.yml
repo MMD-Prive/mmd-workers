@@ -1,0 +1,97 @@
+name: Deploy MY MMD V Final origin (owner approved, no traffic)
+# Creates the pinned V Final origin Worker. It has no route and no workers.dev URL,
+# so nothing can reach it until the Gateway is pointed at it in a separate,
+# owner-approved release. member-dashboard-chat-worker is never touched here.
+on:
+  workflow_dispatch:
+    inputs:
+      production_approved:
+        description: 'Owner requests this exact origin deploy'
+        type: boolean
+        required: true
+        default: false
+      approval_ref:
+        description: 'Owner approval reference'
+        type: string
+        required: true
+      approved_sha:
+        description: 'Full main commit SHA approved for this deploy'
+        type: string
+        required: true
+      expected_release:
+        description: 'Release from my-mmd-vfinal-origin/release.json'
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: my-mmd-vfinal-origin-deploy
+  cancel-in-progress: false
+jobs:
+  verify-protection:
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == 'mmdprive' &&
+      github.triggering_actor == 'mmdprive' &&
+      github.run_attempt == 1 &&
+      inputs.production_approved == true &&
+      inputs.approval_ref != '' &&
+      inputs.approved_sha == github.sha
+    uses: ./.github/workflows/admin-production-approval.yml
+    with:
+      approval_ref: ${{ inputs.approval_ref }}
+      approved_sha: ${{ inputs.approved_sha }}
+      environment_name: mmd-production-mutation
+  deploy:
+    needs: verify-protection
+    if: needs.verify-protection.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment: mmd-production-mutation
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: b176eda1172b741fd2e58904cc9d77c5
+      APPROVED_SHA: ${{ inputs.approved_sha }}
+      EXPECTED_RELEASE: ${{ inputs.expected_release }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.approved_sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Source and release match the approval
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$APPROVED_SHA"
+          node --test my-mmd-vfinal-origin/build.test.mjs
+          node my-mmd-vfinal-origin/build.mjs --out "$RUNNER_TEMP/vfinal" > "$RUNNER_TEMP/build.json"
+          node -e '
+            const fs=require("fs");
+            const pin=JSON.parse(fs.readFileSync("my-mmd-vfinal-origin/release.json","utf8"));
+            const built=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+"/build.json","utf8"));
+            if(built.release!==pin.release||pin.release!==process.env.EXPECTED_RELEASE||built.worker!==pin.worker)
+              {console.error("release mismatch");process.exit(1)}
+            console.log(JSON.stringify(built));'
+          grep -q '^workers_dev = false$' "$RUNNER_TEMP/vfinal/wrangler.toml"
+          if grep -q -E '^(route|routes) *=' "$RUNNER_TEMP/vfinal/wrangler.toml"; then echo 'route found'; exit 1; fi
+      - name: Deploy the origin Worker (no route, no workers.dev)
+        working-directory: ${{ runner.temp }}/vfinal
+        run: npx --yes wrangler@4.151.1 deploy --message "MY MMD V Final origin ${EXPECTED_RELEASE}"
+      - name: Read back that it is unreachable from the internet
+        run: |
+          set -euo pipefail
+          name=$(node -e 'console.log(JSON.parse(require("fs").readFileSync("my-mmd-vfinal-origin/release.json","utf8")).worker)')
+          base="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$name"
+          sub=$(curl -sS --fail -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$base/subdomain")
+          echo "$sub" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s).result;
+            if(r.enabled!==false||r.previews_enabled===true){console.error("workers.dev or previews enabled");process.exit(1)}
+            console.log("workers.dev disabled, previews disabled")})'
+          {
+            echo '### MY MMD V Final origin deployed (no traffic)'
+            echo "- worker: \`$name\`"
+            echo "- release: \`$EXPECTED_RELEASE\`"
+            echo '- Gateway unchanged: Production Home stays on the Level 15 origin until the owner-approved swap release.'
+          } >> "$GITHUB_STEP_SUMMARY"
