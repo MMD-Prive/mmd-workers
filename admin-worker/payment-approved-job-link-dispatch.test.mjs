@@ -449,3 +449,34 @@ test("a cancelled job stops an outstanding link notification without sending", a
     assert.equal(result.retry_queued, false);
   } finally { globalThis.fetch = original; }
 });
+
+
+test("payment confirmation prefers the existing Telegram binding and checks the bot receipt", async (t) => {
+  const env = envFor(sessionRecord());
+  const requests = [];
+  env.TELEGRAM_ROUTER = { async fetch(request) {
+    const body = await request.json();
+    requests.push({ url: request.url, token: request.headers.get("x-internal-token"), body });
+    return Response.json({ ok: true, telegram: { ok: body.chat_id !== env.TELEGRAM_CHAT_ID } });
+  } };
+  t.mock.method(globalThis, "fetch", async (input) => {
+    assert.equal(String(input), "https://api.line.me/v2/bot/message/push");
+    return Response.json({ ok: true });
+  });
+  const outcome = await dispatchApprovedJobLinks(env, {
+    session_id: "sess_approved_1",
+    payment_stage: "deposit",
+    payment_ref: "pay_router_receipt_fixture",
+  });
+  assert.equal(outcome.dispatched, false);
+  assert.equal(outcome.customer_line_sent, true);
+  assert.equal(outcome.model_line_sent, true);
+  assert.equal(requests.length, 3);
+  for (const call of requests) {
+    assert.equal(call.url, "https://telegram-worker/telegram/internal/send");
+    assert.equal(call.token, "admin-telegram-test");
+  }
+  const ops = requests.find(({ body }) => body.chat_id === env.TELEGRAM_CHAT_ID).body;
+  assert.match(ops.text, /ลิงก์ลูกค้า/);
+  assert.match(ops.text, /ลิงก์โมเดล/);
+});
