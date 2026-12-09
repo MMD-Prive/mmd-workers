@@ -17,7 +17,7 @@ adjustment. No historical grant receipt was confirmed.
 
 1. Use the same server-owned grant path after verified Premium signup or
    renewal and for historical reconciliation. Final Call covers payments
-   starting 27 Nov 2026 00:00 and confirmed before 11 Dec 2026 00:00, Bangkok
+   starting 27 Nov 2026 00:00 and confirmed before 14 Dec 2026 00:00, Bangkok
    time. Treat payment and confirmation as different evidence; a submission
    date or a new retry timestamp alone cannot qualify. Preserve previously
    earned grants and the earlier renewal-only rules. Keep Premium base terms,
