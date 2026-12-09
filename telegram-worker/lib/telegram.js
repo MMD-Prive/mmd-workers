@@ -143,6 +143,25 @@ export function resolveTelegramFlow(payload = {}) {
   return flow;
 }
 
+const SAFE_SEND_FAILURE_DESCRIPTIONS = new Set([
+  "Bad Request",
+  "Bad Request: chat not found",
+  "Bad Request: message thread not found",
+  "Bad Request: message is too long",
+  "Forbidden: bot was kicked from the group chat",
+  "Forbidden: bot is not a member of the supergroup chat",
+  "Forbidden: bot was blocked by the user",
+]);
+
+function safeSendFailureDescription(value) {
+  if (SAFE_SEND_FAILURE_DESCRIPTIONS.has(value)) return value;
+  if (typeof value !== "string") return null;
+  if (value.startsWith("Bad Request: can't parse entities")) {
+    return "Bad Request: can't parse entities";
+  }
+  return "[redacted]";
+}
+
 export async function sendTelegramMessage(payload, env) {
   const botToken = String(env.TELEGRAM_BOT_TOKEN || "").trim();
   if (!botToken) {
@@ -176,8 +195,22 @@ export async function sendTelegramMessage(payload, env) {
     body: JSON.stringify(body),
   });
 
-  const data = await res.json().catch(() => null);
-  if (!res.ok || (data && data.ok === false)) return { ok: false, status: res.status, error: data || null };
+  let jsonParsed = true;
+  const data = await res.json().catch(() => {
+    jsonParsed = false;
+    return null;
+  });
+  if (!res.ok || (data && data.ok === false)) {
+    const ray = res.headers.get("cf-ray");
+    console.warn("telegram_send_message_failed", {
+      upstream_ray: /^[a-f0-9]{16}(?:-[A-Z]{3})?$/i.test(ray || "") ? ray : null,
+      http_status: res.status,
+      error_code: Number.isInteger(data?.error_code) && data.error_code >= 100 && data.error_code <= 599 ? data.error_code : null,
+      description: safeSendFailureDescription(data?.description),
+      json_parsed: jsonParsed,
+    });
+    return { ok: false, status: res.status, error: data || null };
+  }
   return { ok: true, result: data?.result || data };
 }
 
