@@ -343,6 +343,8 @@ export function paymentSnapshot(record, form = null) {
     canonical_shop_brand: canonicalShop?.key || null,
     persisted_package_code: code(firstValue(fields, ["package_code", "package", "Package Code"])),
     persisted_payment_stage: code(firstValue(fields, ["payment_stage", "payment_type", "stage"]) || noteStage),
+    persisted_tip_recipient: code(firstValue(fields, ["tip_recipient", "Tip Recipient"]) ||
+      String(persistedNotes).match(/(?:^|[;\n])\s*tip_recipient=(models|mmd_per)(?=\s*(?:[;\n]|$))/i)?.[1]),
     persisted_amount_thb: positive(firstValue(fields, ["amount_thb", "amount", "Amount", "Amount THB"])),
     customer_name: clean(firstValue(fields, ["client_name", "Client Name", "customer_name", "Customer Name"]), 180),
     line_display_name: clean(firstValue(fields, ["line_display_name", "LINE Display Name"]), 180),
