@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {pins,applyExact,locate,build,paths,transport,readOwnerControl,runUpload,careBackSourceMap,readbackModuleHashes,verifyReadbackHashes,
-  candidateBindings,uploadBodyInScope,baselineConfig,verifyCandidateConfig,latestSettings,bindingsFingerprint} from './kenji-care-back-upload.mjs';
+  candidateBindings,uploadBodyInScope,baselineConfig,verifyCandidateConfig,latestSettings,bindingsFingerprint,settingsFingerprint} from './kenji-care-back-upload.mjs';
 import {report} from './care-back-settings-fingerprint.mjs';
 import {createKillSwitchReadback} from './kenji-3322-upload-evidence.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex');
@@ -68,9 +68,11 @@ test('scoped LINE parity and source-map hash are pinned, without release authori
  assert.equal(pins.line_parity.candidate_entry_sha256,pins.candidate_sha256);
  assert.equal(pins.line_parity.unchanged_companion_count,Object.keys(pins.baseline_module_sha256).length-2);
  assert.equal(pins.release_ready,false);
- // Pending until the b4ea9d5a entry is read; applyExact refuses to run without them.
- for(const k of ['candidate_sha256']) assert.equal(pins[k],null);
- assert.equal(pins.candidate_source_map.sha256,null);
+ assert.match(pins.candidate_sha256,/^[a-f0-9]{64}$/);
+ assert.match(pins.candidate_source_map.sha256,/^[a-f0-9]{64}$/);
+ assert.match(pins.candidate_source_map.canonical_sha256,/^[a-f0-9]{64}$/);
+ assert.ok(pins.patches.every(h=>Number.isInteger(h.offset)));
+ assert.ok(!('pending_pins' in pins));
 });
 test('transport denies all writes by default, and never allows traffic writes',async()=>{
  let calls=0;
@@ -100,15 +102,20 @@ test('only dispatch on reviewed main with existing Owner gates reaches credentia
  assert.doesNotMatch(prep,/CLOUDFLARE_API_TOKEN|AIRTABLE_API_KEY|environment:/);
 });
 
-test('CARE BACK source map leaves the two amended lines unmapped and rejects unrelated changes',()=>{
+test('CARE BACK source map leaves only patched lines unmapped and rejects unrelated changes',()=>{
+ const P=[{id:'phase2End',before:'phase2End = old;',after:'phase2End = new;'},{id:'phase2Overview',before:'phase2Overview = old;',after:'phase2Overview = new;'}];
  const baseline=Buffer.from('one\nphase2End = old;\nphase2Overview = old;\nfour\n');
  const candidate=Buffer.from('one\nphase2End = new;\nphase2Overview = new;\nfour\n');
- const map=JSON.parse(careBackSourceMap(baseline,candidate,'entry.js'));
+ const map=JSON.parse(careBackSourceMap(baseline,candidate,'entry.js',P));
+ // b4ea9d5a layout: both assignments share one line.
+ const one=JSON.parse(careBackSourceMap(Buffer.from('a\nconst phase2End = old; const phase2Overview = old;\nb'),Buffer.from('a\nconst phase2End = new; const phase2Overview = new;\nb'),'entry.js',P));
+ assert.deepEqual(one.mappings.split(';'),['AAAA','','AAEA']);
+ assert.throws(()=>careBackSourceMap(baseline,baseline,'entry.js',P),/patched lines unchanged/);
  assert.deepEqual(map.mappings.split(';'),['AAAA','','','AAGA','AACA']);
  assert.deepEqual(map.sources,['baseline/entry.js']);
  assert.equal(map.sourcesContent[0],baseline.toString());
- assert.throws(()=>careBackSourceMap(baseline,Buffer.from(candidate.toString().replace('four','drift')),'entry.js'),/unexpected source-map line change/);
- assert.throws(()=>careBackSourceMap(baseline,Buffer.from(candidate.toString()+'\n'),'entry.js'),/line count drift/);
+ assert.throws(()=>careBackSourceMap(baseline,Buffer.from(candidate.toString().replace('four','drift')),'entry.js',P),/unexpected source-map line change/);
+ assert.throws(()=>careBackSourceMap(baseline,Buffer.from(candidate.toString()+'\n'),'entry.js',P),/line count drift/);
 });
 test('authenticated read is scoped; missing, ambiguous, invalid or unavailable rows fail closed',async()=>{
  const f=(version=5,enabled_state='disabled')=>({fields:{scope:'model_keyword_auto_reply',version,enabled_state}});
@@ -178,10 +185,11 @@ test('readback equals baseline plus guard; LINE_AUTO_REPLY_ENABLED and every oth
  assert.throws(()=>verifyCandidateConfig(q,v));
 });
 test('latest settings (417e0c78) are drift-checked by fingerprint and must still show the flag on',()=>{
- const s={bindings:[...baselineV().resources.bindings,{name:G,type:'plain_text',text:'true'}]};
+ const s={compatibility_date:'2026-01-01',usage_model:'standard',bindings:[...baselineV().resources.bindings,{name:G,type:'plain_text',text:'true'}]};
  const saved=pins.latest_settings.sha256;
  try{
-   pins.latest_settings.sha256=bindingsFingerprint(s.bindings);latestSettings(s);
+   pins.latest_settings.sha256=bindingsFingerprint(s.bindings);assert.throws(()=>latestSettings(s),/fingerprint drift/,'bindings-only formula is not accepted');
+   pins.latest_settings.sha256=settingsFingerprint(s);latestSettings(s);
    const t=structuredClone(s);t.bindings.at(-1).text='false';assert.throws(()=>latestSettings(t),/fingerprint drift/);
    pins.latest_settings.sha256=saved;assert.throws(()=>latestSettings(s),/fingerprint drift/);
  }finally{pins.latest_settings.sha256=saved;}
@@ -196,13 +204,14 @@ test('candidate modules are b4ea9d5a, never the 849 / 417e0c78 Next LV member-ho
 });
 test('pending pins: applyExact refuses; locate derives offsets, candidate and source-map hashes',()=>{
  const base=pins.patches.map(h=>h.before).join('\n// 🔎\n');
- const p={...pins,baseline_sha256:sha(base)};
+ const p={...pins,baseline_sha256:sha(base),candidate_sha256:null,patches:pins.patches.map(h=>({...h,offset:null}))};
  assert.throws(()=>applyExact(Buffer.from(base),p),/candidate pins pending/);
  const r=locate(Buffer.from(base),p);
  assert.deepEqual(r.offsets.map(o=>o.id),['phase2End','phase2Overview']);
  const patches=pins.patches.map((h,i)=>({...h,offset:r.offsets[i].offset}));
  const out=applyExact(Buffer.from(base),{...p,patches,candidate_sha256:r.candidate_sha256});
  assert.match(out.toString(),/2026-12-14T00:00:00\+07:00/);assert.match(out.toString(),/13 ธ\.ค\. 2569 เวลา 23:59/);
+ assert.doesNotMatch(out.toString(),/10 ธ\.ค\./);
  assert.throws(()=>locate(Buffer.from(base+'\n'+pins.patches[0].before),{...p,baseline_sha256:sha(base+'\n'+pins.patches[0].before)}),/not unique/);
 });
 test('Owner projection checker reports formula, counts and flags without needing values of secrets',()=>{
@@ -213,4 +222,32 @@ test('Owner projection checker reports formula, counts and flags without needing
  assert.deepEqual(r.secret_bindings_with_extra_fields,[]);
  const leak=structuredClone(s);leak.bindings.find(b=>b.type==='secret_text').text='x';
  assert.deepEqual(report(leak).secret_bindings_with_extra_fields,['TOKEN']);
+});
+
+test('pinned patch text: end 14 Dec 00:00 +07 (gate is now >= phase2End), reviewed copy from the repo source',()=>{
+ const [end,ov]=pins.patches;
+ assert.equal(end.after,"phase2End = Date.parse('2026-12-14T00:00:00+07:00');");
+ assert.equal(Date.parse('2026-12-14T00:00:00+07:00')-1,Date.parse('2026-12-13T23:59:59.999+07:00'));
+ const src=readFileSync(new URL('../member-dashboard-chat-worker/src/kenji-reply-category-gate.mjs',import.meta.url),'utf8');
+ assert.ok(src.includes('const '+ov.after),'phase2Overview must equal the repo source copy');
+ for(const h of pins.patches){assert.equal(sha(h.before),h.before_sha256);assert.equal(sha(h.after),h.after_sha256);}
+});
+// Runs only when the Owner-supplied b4ea9d5a entry is available locally (never committed).
+test('real b4ea9d5a entry: applyExact, candidate, source map and syntax match the pins',{skip:!process.env.CARE_BACK_BASELINE_ENTRY},async()=>{
+ const {execFileSync}=await import('node:child_process');
+ const entry=readFileSync(process.env.CARE_BACK_BASELINE_ENTRY);
+ assert.equal(sha(entry),pins.baseline_sha256);
+ const cand=applyExact(entry);assert.equal(sha(cand),pins.candidate_sha256);
+ const map=careBackSourceMap(entry,cand,pins.module);
+ assert.equal(sha(map),pins.candidate_source_map.sha256);
+ assert.deepEqual(locate(entry),{offsets:pins.patches.map(h=>({id:h.id,offset:h.offset})),candidate_sha256:pins.candidate_sha256,
+   source_map_sha256:pins.candidate_source_map.sha256,source_map_canonical_sha256:pins.candidate_source_map.canonical_sha256});
+ execFileSync(process.execPath,['--input-type=module','--check'],{input:cand,stdio:['pipe','pipe','pipe']});
+});
+test('real Owner projection matches the latest-settings pin and the b4ea9d5a flag pins',{skip:!process.env.CARE_BACK_SETTINGS_PROJECTION},()=>{
+ const s=JSON.parse(readFileSync(process.env.CARE_BACK_SETTINGS_PROJECTION,'utf8'));
+ latestSettings(s);
+ const r=report(s);assert.equal(r.matched_formula,'settings_sha256');assert.deepEqual(r.next_lv_flag,{type:'plain_text',text:'true'});
+ const v={resources:{bindings:s.bindings.filter(b=>b.name!==pins.next_lv_guard.name)}};baselineConfig(v);
+ assert.equal(r.line_auto_reply.text,'true');
 });
