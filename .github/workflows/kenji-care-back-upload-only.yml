@@ -1,4 +1,4 @@
-name: 'Kenji CARE BACK #3447 upload-only'
+name: 'Kenji CARE BACK Dec 13 upload-only (69b204e3)'
 on:
   pull_request:
     paths:
@@ -75,7 +75,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 90
   prepare-pins:
-    # Read-only: derives the pending b4ea9d5a pins. Read token only; no upload or traffic change.
+    # Read-only dry run of every upload check on the active 69b204e3. Read token only; no upload or traffic change.
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'mmdprive' && inputs.production_approved == false && inputs.approval_ref == 'prepare'
     needs: [contracts]
     runs-on: ubuntu-latest
@@ -87,7 +87,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
-      - name: Derive CARE BACK pins from the active b4ea9d5a artifact
+      - name: Dry run every upload check against the active 69b204e3 (read-only)
         env:
           CARE_BACK_OPERATION: prepare
           CF_READ_TOKEN: ${{ secrets.MMD_CLOUDFLARE_WORKERS_READ_TOKEN }}
