@@ -5367,7 +5367,7 @@ function lv15Page(title, body, headers, { active, status = 200, verified = true,
 <body>
 <header class="masthead"><div class="masthead-inner"><a class="brand" href="${root}" aria-label="\u0E01\u0E25\u0E31\u0E1A\u0E2B\u0E19\u0E49\u0E32 Kenji"><img src="${assetPath("sigil.svg")}" alt="S\u012AGIL" width="91" height="30"><span>MY MMD</span></a><span class="preview">${verified ? "LINE QA session \xB7 HTTP 200" : "LINE QA"}</span></div></header>
 <main>${body}</main>
-${verified ? `<nav class="navigation" aria-label="\u0E40\u0E21\u0E19\u0E39 Kenji">${navLink("home", active === "history" ? "/my-mmd/home" : root, "\u0E2B\u0E19\u0E49\u0E32\u0E2B\u0E25\u0E31\u0E01")}${navLink("card", root + "/packages", "\u0E2A\u0E21\u0E32\u0E0A\u0E34\u0E01")}${navLink("history", paymentHistory, "\u0E1B\u0E23\u0E30\u0E27\u0E31\u0E15\u0E34")}</nav>` : ""}
+${verified ? `<nav class="navigation" aria-label="\u0E40\u0E21\u0E19\u0E39 Kenji">${navLink("home", (active === "kenji" || active === "history") ? "/my-mmd/home" : root, "\u0E2B\u0E19\u0E49\u0E32\u0E2B\u0E25\u0E31\u0E01")}${navLink("card", root + "/packages", "\u0E2A\u0E21\u0E32\u0E0A\u0E34\u0E01")}${navLink("history", paymentHistory, "\u0E1B\u0E23\u0E30\u0E27\u0E31\u0E15\u0E34")}</nav>` : ""}
 </body></html>`, {
     status,
     headers: {
@@ -5752,7 +5752,7 @@ async function kenjiCtaQa(request, env, context, original) {
     <section class="action-panel" aria-label="\u0E40\u0E04\u0E2A QA \u0E40\u0E1E\u0E34\u0E48\u0E21\u0E40\u0E15\u0E34\u0E21"><details><summary>\u0E40\u0E04\u0E2A QA \u0E40\u0E1E\u0E34\u0E48\u0E21\u0E40\u0E15\u0E34\u0E21</summary><div class="receipt-detail">
     ${action(root2 + "/standard-offer", "card", "\u0E15\u0E23\u0E27\u0E08\u0E2A\u0E34\u0E17\u0E18\u0E34\u0E4C\u0E2A\u0E21\u0E31\u0E04\u0E23\u0E43\u0E2B\u0E21\u0E48 Standard", "\u0E1C\u0E25\u0E15\u0E23\u0E27\u0E08\u0E08\u0E32\u0E01\u0E01\u0E15\u0E34\u0E01\u0E32\u0E2A\u0E21\u0E32\u0E0A\u0E34\u0E01")}
     ${["private-before-line", "public-new", "active", "payment-return", "payment-new"].map((key2) => action(root2 + "/" + key2 + (key2 === "active" ? "?fixture=1" : ""), "card", cases[key2].title, "\u0E40\u0E1B\u0E34\u0E14\u0E40\u0E04\u0E2A\u0E08\u0E33\u0E25\u0E2D\u0E07")).join("")}
-    </div></details></section>`, common, { active: "home" });
+    </div></details></section>`, common, { active: "kenji" });
   if (request.method === "GET" && url.pathname === root2 + "/packages") return lv15Page("\u0E40\u0E25\u0E37\u0E2D\u0E01\u0E41\u0E1E\u0E47\u0E01\u0E40\u0E01\u0E08 Private", `
     ${back(root2)}${stage("\u0E40\u0E25\u0E37\u0E2D\u0E01\u0E41\u0E1E\u0E47\u0E01\u0E40\u0E01\u0E08 Private", "Standard \u0E41\u0E25\u0E30 Premium")}
     <div class="flow content"><p class="intro">\u0E40\u0E25\u0E37\u0E2D\u0E01\u0E41\u0E1E\u0E47\u0E01\u0E40\u0E01\u0E08 \u0E41\u0E25\u0E49\u0E27\u0E44\u0E1B\u0E15\u0E48\u0E2D\u0E1C\u0E48\u0E32\u0E19 LINE QA</p>
