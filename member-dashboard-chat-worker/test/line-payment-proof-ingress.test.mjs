@@ -1228,7 +1228,7 @@ test("direct payment evidence resolves the canonical client name without storing
   };
   try {
     const result = await resolveDirectPayerContext({ AIRTABLE_BASE_ID: "appTestBase000001", AIRTABLE_API_KEY: "token", AIRTABLE_TABLE_CLIENTS_ID: "tblVv58TCbwh5j1fS" }, "U1234567890abcdef");
-    assert.deepEqual(result, { payerName: "คุณเอ็ม", identityMatch: "exact_clients_line_user_id" });
+    assert.deepEqual(result, { payerName: "คุณเอ็ม", customerName: "คุณเอ็ม", lineDisplayName: "", identityMatch: "exact_clients_line_user_id" });
     assert.equal(JSON.stringify(result).includes("U1234567890abcdef"), false);
   } finally {
     globalThis.fetch = previousFetch;
