@@ -1,5 +1,6 @@
 // Read-only snapshot of the Production Gateway version that serves traffic now.
-// It lists the version's modules and bindings and saves the two Next LV modules,
+// It lists the version's modules and bindings and saves the two Next LV modules
+// plus the main module (to read how routes are ordered),
 // so the Next LV release can be planned against what is actually live.
 // Secret values are never read: secret bindings are reported by name and type only.
 import assert from 'node:assert/strict';
@@ -64,7 +65,7 @@ export async function inspect(request) {
       modules: modules.map(({ content, ...rest }) => rest),
       bindings: (version.bindings ?? []).map(describeBinding).sort((a, b) => a.name.localeCompare(b.name)),
     },
-    nextLv: modules.filter(module => NEXT_LV_MODULES.includes(module.name)),
+    nextLv: modules.filter(module => NEXT_LV_MODULES.includes(module.name) || module.name === version.main_module),
   };
 }
 
@@ -85,7 +86,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     ...report.bindings.filter(b => /NEXT_LV|MY_MMD_PRODUCTION/.test(b.name) || /next-lv/.test(b.service ?? ''))
       .map(b => '- `' + b.name + '` ' + b.type + (b.service ? ' → ' + b.service : '') + (b.text !== undefined ? ' = `' + b.text + '`' : '')),
     '',
-    'Saved Next LV modules: ' + (nextLv.map(m => m.name).join(', ') || 'none'),
+    'Saved modules: ' + (nextLv.map(m => m.name).join(', ') || 'none'),
   ];
   if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n') + '\n', { flag: 'a' });
   console.log(lines.join('\n'));
