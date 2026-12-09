@@ -38,7 +38,7 @@ export function locate(entry, manifest=pins){
     code=code.slice(0,offset)+h.after+code.slice(offset+h.before.length);
   }
   const candidate=Buffer.from(code);
-  const map=careBackSourceMap(entry,candidate,manifest.module);
+  const map=careBackSourceMap(entry,candidate,manifest.module,manifest.patches);
   return {offsets,candidate_sha256:sha(candidate),source_map_sha256:sha(map),source_map_canonical_sha256:sha(canonicalSourceMap(map))};
 }
 export function build({versionId,modules}){
@@ -81,7 +81,7 @@ const one=(bindings,name)=>{const m=bindings.filter(b=>b.name===name);assert.equ
 export function latestSettings(s){
   const L=pins.latest_settings,g=pins.next_lv_guard;
   assert.equal(s.bindings.length,L.binding_count,'latest settings binding count drift');
-  assert.ok([settingsFingerprint(s),bindingsFingerprint(s.bindings)].includes(L.sha256),'latest settings fingerprint drift');
+  assert.equal(settingsFingerprint(s),L.sha256,'latest settings fingerprint drift');
   const flag=one(s.bindings,g.name);assert.equal(flag.type,'plain_text');assert.equal(flag.text,g.latest_text);
 }
 // Active b4ea9d5a carries no Next LV flag; its LINE/Kenji flags are the parity reference.
@@ -140,24 +140,31 @@ function vlq(n) {
   do{let d=v&31;v>>>=5;s+=b64[d+(v?32:0)];}while(v);
   return s;
 }
-// CARE BACK only: exactly two in-place assignments, neither changes line count.
-export function careBackSourceMap(baseline, candidate, file) {
+// CARE BACK only: in-place replacements that never add or remove a line. Only the
+// lines that hold a pinned patch may differ; they stay unmapped, every other line
+// maps 1:1 to the SHA-verified baseline. (b4ea9d5a keeps both assignments on one line.)
+export function careBackSourceMap(baseline, candidate, file, patches=pins.patches) {
   const old=baseline.toString('utf8'), next=candidate.toString('utf8');
   assert.ok(Buffer.from(old).equals(baseline)&&Buffer.from(next).equals(candidate),'invalid UTF-8 roundtrip');
   const before=old.split('\n'), after=next.split('\n');
   assert.equal(after.length,before.length,'CARE BACK line count drift');
+  const allowed=new Set();let code=old;
+  for(const h of patches){
+    assert.ok(!h.before.includes('\n')&&!h.after.includes('\n'),'patch spans lines: '+h.id);
+    const at=code.indexOf(h.before);assert.ok(at>=0,'patch anchor missing: '+h.id);
+    allowed.add(code.slice(0,at).split('\n').length-1);
+    code=code.slice(0,at)+h.after+code.slice(at+h.before.length);
+  }
   const changed=[];let previous=0;
   const mappings=after.map((line,i)=>{
     if(before[i]!==line){
-      const pattern=/^\s*(phase2End|phase2Overview) = /;
-      const key=before[i].match(pattern)?.[1];
-      assert.ok(key&&line.match(pattern)?.[1]===key,'unexpected source-map line change');
-      changed.push(key);return '';
+      assert.ok(allowed.has(i),'unexpected source-map line change');
+      changed.push(i);return '';
     }
     const seg='AA'+vlq(i-previous)+'A';previous=i;
     return seg;
   }).join(';');
-  assert.deepEqual(changed,['phase2End','phase2Overview']);
+  assert.deepEqual(changed,[...allowed].sort((x,y)=>x-y),'patched lines unchanged');
   return Buffer.from(JSON.stringify({version:3,file,sources:['baseline/'+file],sourcesContent:[old],names:[],mappings})+'\n');
 }
 

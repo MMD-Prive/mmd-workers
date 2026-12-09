@@ -6,7 +6,7 @@
   "baseline_version": "b4ea9d5a-dfc4-4769-951f-bc1ca3f0c20c",
   "baseline_percent": 100,
   "baseline_sha256": "ae0835e7806fa8459765efe771f998f7f2d30577c293353686779be1377c9602",
-  "candidate_sha256": null,
+  "candidate_sha256": "82686418f283114cc2b950bfae0382248bf76862312898855bfdd821f5358b8c",
   "module": "guide-notification-entry.js",
   "baseline_module_sha256": {
     "care-back-poster.mjs": "26bcd1f94e69da6b34b44ecdf7fc226b3de0d47defa02b149b54989a8421fad4",
@@ -34,6 +34,7 @@
   },
   "offset_units": "UTF-16 code units after preceding edits",
   "expected_flags": {
+    "KENJI_LINE_APPROVED_PROMO_ENABLED": "true",
     "KENJI_LINE_REPLY_CATEGORY_MODE": "approved_qa_promo",
     "KENJI_OWNER_LINE_FAQ_ENABLED": "false",
     "KENJI_OWNER_LINE_RULES_ENABLED": "true",
@@ -48,31 +49,31 @@
   "patches": [
     {
       "id": "phase2End",
-      "offset": null,
-      "before": "phase2End = Date.parse(\"2026-12-11T00:00:00+07:00\");",
-      "after": "phase2End = Date.parse(\"2026-12-14T00:00:00+07:00\");",
-      "before_sha256": "2263019605cc0f29f0447b54d267c06fdbeab8b17666e912c443f19d15cbccdb",
-      "after_sha256": "cdd3669056c6eb8d25464b086daf69da30b957f31dc2a5069b88017d7050bcf3"
+      "before": "phase2End = Date.parse('2026-12-11T00:00:00+07:00');",
+      "before_sha256": "87f81410ccabe462c7ddf9d7acb34440eee82ba7c20ed47ff382b2a778adbc93",
+      "after": "phase2End = Date.parse('2026-12-14T00:00:00+07:00');",
+      "after_sha256": "566c0b0035f96df38a8e8ff5696d40d36d8d6c82a6d7b9d17c2f044db99e1f06",
+      "offset": 16639
     },
     {
       "id": "phase2Overview",
-      "offset": null,
-      "before": "phase2Overview = \"CARE BACK Phase 2 \\u0E40\\u0E1B\\u0E34\\u0E14\\u0E15\\u0E23\\u0E27\\u0E08\\u0E2A\\u0E34\\u0E17\\u0E18\\u0E34\\u0E4C\\u0E42\\u0E1B\\u0E23 1+1 \\u0E16\\u0E36\\u0E07 10 \\u0E18.\\u0E04. 2569 \\u0E40\\u0E27\\u0E25\\u0E32 23:59 \\u0E19. \\u0E15\\u0E32\\u0E21\\u0E40\\u0E27\\u0E25\\u0E32\\u0E44\\u0E17\\u0E22 \\u0E2A\\u0E33\\u0E2B\\u0E23\\u0E31\\u0E1A\\u0E2A\\u0E21\\u0E32\\u0E0A\\u0E34\\u0E01\\u0E17\\u0E35\\u0E48\\u0E2A\\u0E21\\u0E31\\u0E04\\u0E23\\u0E01\\u0E48\\u0E2D\\u0E19 30 \\u0E01.\\u0E22. 2569 \\u0E41\\u0E25\\u0E30\\u0E22\\u0E31\\u0E07\\u0E44\\u0E21\\u0E48\\u0E40\\u0E04\\u0E22\\u0E44\\u0E14\\u0E49\\u0E23\\u0E31\\u0E1A\\u0E2A\\u0E34\\u0E17\\u0E18\\u0E34\\u0E4C 1+1 \\u0E04\\u0E23\\u0E31\\u0E1A\\n\\n\\u0E2A\\u0E21\\u0E31\\u0E04\\u0E23\\u0E43\\u0E2B\\u0E21\\u0E48\\u0E2B\\u0E23\\u0E37\\u0E2D\\u0E15\\u0E48\\u0E2D\\u0E2D\\u0E32\\u0E22\\u0E38 Premium \\u0E15\\u0E31\\u0E49\\u0E07\\u0E41\\u0E15\\u0E48 27 \\u0E1E.\\u0E22. 2569 \\u0E41\\u0E25\\u0E30\\u0E22\\u0E2D\\u0E14\\u0E22\\u0E37\\u0E19\\u0E22\\u0E31\\u0E19\\u0E20\\u0E32\\u0E22\\u0E43\\u0E19\\u0E01\\u0E33\\u0E2B\\u0E19\\u0E14 \\u0E23\\u0E31\\u0E1A\\u0E42\\u0E1A\\u0E19\\u0E31\\u0E2A\\u0E40\\u0E1E\\u0E34\\u0E48\\u0E21 90 \\u0E27\\u0E31\\u0E19 \\u0E04\\u0E23\\u0E31\\u0E49\\u0E07\\u0E40\\u0E14\\u0E35\\u0E22\\u0E27\\u0E15\\u0E48\\u0E2D\\u0E1A\\u0E31\\u0E0D\\u0E0A\\u0E35 \\u0E14\\u0E39\\u0E2A\\u0E34\\u0E17\\u0E18\\u0E34\\u0E4C\\u0E02\\u0E2D\\u0E07\\u0E1A\\u0E31\\u0E0D\\u0E0A\\u0E35\\u0E44\\u0E14\\u0E49\\u0E17\\u0E35\\u0E48 My Status \\u0E04\\u0E23\\u0E31\\u0E1A\";",
-      "after": "phase2Overview = \"CARE BACK Phase 2 เปิดตรวจสิทธิ์โปร 1+1 ถึง 13 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย สำหรับสมาชิกที่สมัครก่อน 30 ก.ย. 2569 และยังไม่เคยได้รับสิทธิ์ 1+1 ครับ\\n\\nสมัครใหม่หรือต่ออายุ Premium ตั้งแต่ 27 พ.ย. 2569 และยืนยันยอดภายใน 13 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย รับโบนัสเพิ่ม 90 วัน ครั้งเดียวต่อบัญชี ดูสิทธิ์ของบัญชีได้ที่ My Status ครับ\";",
-      "before_sha256": "0d15c2ded52b8ecb81c83322a48423ff145293a3c4dd332b1dfd5097df57c43e",
-      "after_sha256": "b6927aa60a29d3660134e29205b617c2d9d844c8446fc7614ae1795e0bc2e9de"
+      "before": "phase2Overview = 'CARE BACK Phase 2 เปิดตรวจสิทธิ์โปร 1+1 ถึง 10 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย สำหรับสมาชิกที่สมัครก่อน 30 ก.ย. 2569 และยังไม่เคยได้รับสิทธิ์ 1+1 ครับ\\n\\nสมัครใหม่หรือต่ออายุ Premium ตั้งแต่ 27 พ.ย. 2569 และยอดยืนยันภายในกำหนด รับโบนัสเพิ่ม 90 วัน ครั้งเดียวต่อบัญชี ดูสิทธิ์ของบัญชีได้ที่ My Status ครับ';",
+      "before_sha256": "bc9800434ee18fd8012b8e69471fc1ec6b996710f5a11c067ce840fab0b61343",
+      "after": "phase2Overview = 'CARE BACK Phase 2 เปิดตรวจสิทธิ์โปร 1+1 ถึง 13 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย สำหรับสมาชิกที่สมัครก่อน 30 ก.ย. 2569 และยังไม่เคยได้รับสิทธิ์ 1+1 ครับ\\n\\nสมัครใหม่หรือต่ออายุ Premium ตั้งแต่ 27 พ.ย. 2569 และยืนยันยอดภายใน 13 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย รับโบนัสเพิ่ม 90 วัน ครั้งเดียวต่อบัญชี ดูสิทธิ์ของบัญชีได้ที่ My Status ครับ';",
+      "after_sha256": "541cc068ac4fdc3e5ddfda08ba3e2b5f00716cd9f3cc015bbef713d92dd02ecd",
+      "offset": 16698
     }
   ],
   "line_parity": {
     "scope": "LINE approved_qa_promo CARE BACK / Promotion deadline only; MY MMD CTA and guards unchanged",
     "baseline_entry_sha256": "ae0835e7806fa8459765efe771f998f7f2d30577c293353686779be1377c9602",
-    "candidate_entry_sha256": null,
+    "candidate_entry_sha256": "82686418f283114cc2b950bfae0382248bf76862312898855bfdd821f5358b8c",
     "unchanged_companion_count": 20
   },
   "candidate_source_map": {
     "mode": "line-start mapping to SHA-verified generated baseline",
-    "sha256": null,
-    "canonical_sha256": null
+    "sha256": "999ff8fd93826c810113e187e1b97634b7d7ed63e8e73e0dbfa9438cfeec112c",
+    "canonical_sha256": "60cd59ddd4929f3a2f27234ddbe1876b7106c15be24a5a348c5c572898368baf"
   },
   "kill_switch_readback": {
     "mode": "authenticated-get-canonical-runtime-row",
@@ -83,7 +84,8 @@
     "binding_count": 114,
     "baseline_binding_count": 113,
     "sha256": "982b225a0bde9f6701f646462a94b73873ecd65684ebf9aed6634f4dcd1bc1c5",
-    "note": "Owner-verified Settings API projection. Matches 417e0c78 (Next LV flag on, promoted 16:04:57 and rolled back 16:05:14 on 9 Dec 2569). The candidate must not inherit from it."
+    "note": "Owner-verified Settings API projection. Matches 417e0c78 (Next LV flag on, promoted 16:04:57 and rolled back 16:05:14 on 9 Dec 2569). The candidate must not inherit from it.",
+    "formula": "settingsFingerprint (bindings projection + runtime settings), verified against Owner projection 2026-12-09"
   },
   "next_lv_guard": {
     "name": "MY_MMD_PRODUCTION_NEXT_LV_ENABLED",
@@ -94,12 +96,5 @@
   "preserved_from_baseline": [
     "LINE_AUTO_REPLY_ENABLED"
   ],
-  "pending_pins": [
-    "patches[].offset",
-    "candidate_sha256",
-    "line_parity.candidate_entry_sha256",
-    "candidate_source_map.sha256",
-    "candidate_source_map.canonical_sha256",
-    "latest_settings.version_id"
-  ]
+  "patch_source": "b4ea9d5a entry (single-quoted, literal Thai). phase2Overview after = member-dashboard-chat-worker/src/kenji-reply-category-gate.mjs phase2Overview (reviewed #3447 copy)."
 }
