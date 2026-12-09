@@ -2,6 +2,7 @@ import {handleSigilMemberEntry, QA_MEMBER_ORIGIN} from './isolated-qa-staging-wo
 import {stageAccess} from './staging-access.mjs';
 import {readSmallBody} from './gateway.mjs';
 import {verifyLineToken} from './identity-verification.mjs';
+import {withRenewalTracking} from './renewal-tracking-qa.mjs';
 
 import {curatedPaymentHistory} from './curated-payment-history.mjs';
 import {recentQa} from './recent-qa.mjs';import {skin} from './hardlock-home.mjs';import base from './account.mjs';import {bookingFixture} from './fixture3250.mjs';export default {async fetch(r,e,c){const uRecent=new URL(r.url);if (uRecent.origin === QA_MEMBER_ORIGIN) {
@@ -32,3 +33,4 @@ if(r.method==="GET" && uRecent.origin==="https://mmd-isolated-qa-staging.malemod
  return new URL(r.url).pathname==='/qa/3250/fixture'?bookingFixture(r,e):base.fetch(r,e,c)}}
 export {BookingQa, CreateJobQa, ModelJobQa} from './entrypoints.mjs';
 export {PrivateBookingOwnerQa, PrivateBookingModelQa} from './private-handoff/private-binding.mjs';
+export {withRenewalTracking};
