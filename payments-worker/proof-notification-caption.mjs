@@ -46,15 +46,17 @@ const publicProducts = new Map([
   ["red_card", "Red Card"],
 ]);
 
-export function publicPaymentOpsDetails(snapshot = {}, jobContext = {}) {
+export function paymentProductOpsDetails(snapshot = {}, jobContext = {}) {
   const packageCode = snapshot.persisted_package_code;
   const stage = snapshot.persisted_payment_stage;
-  const name = stage === "tmib_story" && /^tmib_act_\d+$/.test(packageCode || "")
+  const isTip = stage === "tips" || stage === "tip";
+  const name = isTip ? "Tips" : stage === "tmib_story" && /^tmib_act_\d+$/.test(packageCode || "")
     ? `TMIB ACT ${packageCode.slice("tmib_act_".length)}`
     : stage === "membership" ? publicProducts.get(packageCode) : null;
   if (!name) return null;
   return {
-    package_code: packageCode,
+    package_code: isTip ? null : packageCode,
+    payment_stage: isTip ? "tips" : stage,
     package_name: name,
     amount_thb: snapshot.persisted_amount_thb || null,
     customer_name: oneLine(jobContext.verified_customer_name || snapshot.customer_name).slice(0, 180) || null,
@@ -63,7 +65,7 @@ export function publicPaymentOpsDetails(snapshot = {}, jobContext = {}) {
 }
 
 export function webProofTelegramCaption({ proofId, snapshot = {}, jobContext = {}, precheck = {}, route = {}, inferenceLabel = "" } = {}) {
-  const product = publicPaymentOpsDetails(snapshot, jobContext);
+  const product = paymentProductOpsDetails(snapshot, jobContext);
   if (!product && route.topic !== "membership" && route.topic !== "mmd_shop") {
     return compactJobProofCaption({ snapshot, jobContext, precheck });
   }
@@ -73,7 +75,7 @@ export function webProofTelegramCaption({ proofId, snapshot = {}, jobContext = {
     : `💳 ${oneLine(route.shop_title)} · สลิปเข้าแล้ว รอตรวจ`;
   const amount = Number(product ? product.amount_thb : snapshot.amount_thb);
   const amountText = Number.isFinite(amount) && amount > 0 ? `${amount.toLocaleString("th-TH", { maximumFractionDigits: 2 })} บาท` : "ยังไม่ระบุยอด";
-  const stage = stages[snapshot.payment_stage] || (isMembership ? "ค่าสมาชิก" : "ค่าสินค้า");
+  const stage = stages[product?.payment_stage || snapshot.payment_stage] || (isMembership ? "ค่าสมาชิก" : "ค่าสินค้า");
   const warnings = proofPrecheckLines(precheck);
   const action = reviewUrl ? `<a href="${escape(reviewUrl)}">เปิดรายการในหลังบ้าน</a>` : "เปิดคิวชำระเงินในหลังบ้าน";
   const nextStep = precheck.status === "duplicate" ? "เทียบกับหลักฐานเดิม อย่านับยอดซ้ำ"
