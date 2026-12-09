@@ -480,3 +480,30 @@ test("payment confirmation prefers the existing Telegram binding and checks the 
   assert.match(ops.text, /ลิงก์ลูกค้า/);
   assert.match(ops.text, /ลิงก์โมเดล/);
 });
+
+test("customer LINE proceeds with a linked Client while model selection is pending", async (t) => {
+  const record = sessionRecord();
+  delete record.fields[SESSION_FIELDS.modelUrl];
+  delete record.fields[SESSION_FIELDS.canonicalModel];
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    const request = new Request(input, init);
+    calls.push({url: request.url, body: await request.json()});
+    return Response.json({ok: true});
+  });
+  const context = {session_id: "sess_approved_1", payment_stage: "deposit", payment_ref: "pay_wait_model"};
+  const result = await dispatchApprovedJobLinks(envFor(record), context);
+  assert.equal(result.customer_line_sent, true);
+  assert.equal(result.model_url_present, false);
+  assert.equal(result.model_line_status, "model_link_pending");
+  assert.equal(result.retry_required, true);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].body.to, record.fields[SESSION_FIELDS.customerLineUserId]);
+  assert.match(calls[1].body.text, /รอผูกโมเดล/);
+  assert.doesNotMatch(JSON.stringify(calls), /model-secret/);
+
+  record.fields[SESSION_FIELDS.customerLineUserId] = "U99999999999999999999999999999999";
+  const blocked = await dispatchApprovedJobLinks(envFor(record), context);
+  assert.equal(blocked.status, "customer_line_unresolved");
+  assert.equal(calls.length, 2);
+});
