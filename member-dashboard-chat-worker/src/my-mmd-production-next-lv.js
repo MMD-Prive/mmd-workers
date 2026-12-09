@@ -5,9 +5,28 @@ const APP_PAGES = new Set(["/my-mmd", NEXT_ROOT, MEMBERSHIP, MEMBERSHIP + "/"]);
 const SIGIL_ART = /^\/my-mmd\/my-mmd-next-lv\/sigil-membership\/assets\/(?:(?:standard|premium|vip|svip|black-card|sigil-hero)\.webp|sigil\.svg)$/;
 const COOKIE = /(?:^|;\s*)__Host-mmd_liff_session=[^;\s]+/;
 
+// The V Final presentation comes from one pinned origin Worker, never from the
+// Lovable host. The origin stamps every response with its release; anything
+// else (another release, a redirect, an unreachable origin) fails closed.
+export const NEXT_LV_ORIGIN_RELEASE = "cfc4d4d3160f9ae804ef8c0d2b78dc1394e4901b0011a08d0bf3dc45a91d37b1";
+const PRESENTATION_ORIGIN = "https://my-mmd-member-profile.lovable.app";
+
 export function isProductionNextLvEnabled(request, env) {
   return env?.MY_MMD_PRODUCTION_NEXT_LV_ENABLED === "true" &&
+    typeof env?.MY_MMD_NEXT_LV_ORIGIN?.fetch === "function" &&
     HOSTS.has(new URL(request.url).hostname);
+}
+
+export function pinnedNextLvFetch(env) {
+  return async (request) => {
+    // Only presentation requests go to the pinned origin; the HYPE loading art
+    // keeps its own public URL.
+    if (new URL(request.url).origin !== PRESENTATION_ORIGIN) return globalThis.fetch(request);
+    const response = await env.MY_MMD_NEXT_LV_ORIGIN.fetch(new Request(request, { redirect: "manual" }));
+    if (response.status >= 300 && response.status < 400) throw new Error("next_lv_origin_redirect");
+    if (response.headers.get("x-mmd-next-lv-release") !== NEXT_LV_ORIGIN_RELEASE) throw new Error("next_lv_release_mismatch");
+    return response;
+  };
 }
 
 function redirect(location) {

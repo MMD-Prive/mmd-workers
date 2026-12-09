@@ -9,6 +9,11 @@ on:
       - "auth-worker/wrangler.real-member-qa.toml"
       - "isolated-qa-staging-worker/**"
       - "auth-staging-airtable-fixtures-worker/src/**"
+      - "member-dashboard-chat-worker/src/my-mmd-production-next-lv.js"
+      - "member-dashboard-chat-worker/src/my-mmd-lovable-app-front-gate.js"
+      - "member-dashboard-chat-worker/src/mms-line-front-gate.js"
+      - "member-dashboard-chat-worker/test/my-mmd-production-next-lv.test.mjs"
+      - "member-dashboard-chat-worker/wrangler.toml"
       - ".github/workflows/member-pages-line-qa.yml"
 
 permissions:
@@ -24,4 +29,4 @@ jobs:
         with:
           node-version: "24"
       - run: node isolated-qa-staging-worker/scripts/build-artifact.mjs --modules-only
-      - run: node --test member-pages-line-qa/index.test.mjs auth-worker/test/qa-real-member-reader.test.mjs isolated-qa-staging-worker/sigil-member-entry.test.mjs isolated-qa-staging-worker/gateway.test.mjs isolated-qa-staging-worker/membership-binding-redirect.test.mjs isolated-qa-staging-worker/sigil-palette.test.mjs isolated-qa-staging-worker/kenji-booking-cover.test.mjs isolated-qa-staging-worker/member-date.test.mjs isolated-qa-staging-worker/booking-skin-worker/hero.test.mjs
+      - run: node --test member-pages-line-qa/index.test.mjs auth-worker/test/qa-real-member-reader.test.mjs isolated-qa-staging-worker/sigil-member-entry.test.mjs isolated-qa-staging-worker/gateway.test.mjs isolated-qa-staging-worker/membership-binding-redirect.test.mjs isolated-qa-staging-worker/sigil-palette.test.mjs isolated-qa-staging-worker/kenji-booking-cover.test.mjs isolated-qa-staging-worker/member-date.test.mjs member-dashboard-chat-worker/test/my-mmd-production-next-lv.test.mjs isolated-qa-staging-worker/booking-skin-worker/hero.test.mjs
