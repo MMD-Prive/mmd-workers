@@ -50,13 +50,18 @@ export function paymentProductOpsDetails(snapshot = {}, jobContext = {}) {
   const packageCode = snapshot.persisted_package_code;
   const stage = snapshot.persisted_payment_stage;
   const isTip = stage === "tips" || stage === "tip";
-  const name = isTip ? "Tips" : stage === "tmib_story" && /^tmib_act_\d+$/.test(packageCode || "")
+  const tipRecipient = isTip && ["models", "mmd_per"].includes(snapshot.persisted_tip_recipient)
+    ? snapshot.persisted_tip_recipient : null;
+  const tipLabel = tipRecipient === "models" ? "Tips for Models"
+    : tipRecipient === "mmd_per" ? "Tips for MMD (Per)" : "Tips · รอระบุผู้รับ";
+  const name = isTip ? tipLabel : stage === "tmib_story" && /^tmib_act_\d+$/.test(packageCode || "")
     ? `TMIB ACT ${packageCode.slice("tmib_act_".length)}`
     : stage === "membership" ? publicProducts.get(packageCode) : null;
   if (!name) return null;
   return {
     package_code: isTip ? null : packageCode,
     payment_stage: isTip ? "tips" : stage,
+    ...(isTip ? { tip_recipient: tipRecipient } : {}),
     package_name: name,
     amount_thb: snapshot.persisted_amount_thb || null,
     customer_name: oneLine(jobContext.verified_customer_name || snapshot.customer_name).slice(0, 180) || null,
