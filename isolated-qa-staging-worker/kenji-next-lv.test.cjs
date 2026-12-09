@@ -174,6 +174,44 @@ async function load(world, view, lang = 'th', origin = qaOrigin, membershipStatu
     assert.deepEqual(Object.keys(memberCardAssets).sort(), ['black-card','elite','member','premium','red-card','standard','svip','vip'].map(n => n + '.webp').sort());
     for (const [name, data] of Object.entries(memberCardAssets)) assert.match(Buffer.from(data, 'base64').subarray(0, 12).toString('latin1'), /^RIFF....WEBP$/s, name);
   }
+  // Opening /my-mmd/home with no world in the URL: until home-access answers, the wait screen belongs to
+  // neither world (no MMD / SĪGIL mark, no CURATED / PRIVATE label), then the resolved world takes over.
+  for (const [audience, home] of [['sigil','sigil-home'], ['public','home']]) {
+    let answer;
+    const gate = new Promise(resolve => { answer = resolve; });
+    const errors = [];
+    const quiet = new VirtualConsole();
+    quiet.on('jsdomError', error => { if (!error.message.includes('Could not parse CSS')) errors.push(error.message); });
+    const dom = new JSDOM(localFiles['index.live.html'], {
+      url: qaOrigin + '/my-mmd/home', pretendToBeVisual:true, runScripts:'dangerously', resources:new Source(audience), virtualConsole:quiet,
+      beforeParse(window){window.matchMedia=()=>({matches:true,addEventListener(){},removeEventListener(){}});window.scrollTo=()=>{};window.fetch=async(url)=>{if(url==='/qa/next-lv/home-access'){await gate;return {ok:true,status:200,json:async()=>({audience})}}return {ok:true,status:200,json:async()=>membershipBody}};}
+    });
+    await new Promise(resolve => dom.window.addEventListener('load',resolve,{once:true}));
+    await new Promise(resolve => setImmediate(resolve));
+    const doc = dom.window.document;
+    const app = doc.querySelector('#app');
+    assert.equal(app.className, 'world-pending', audience);
+    assert.equal(doc.body.dataset.world, 'pending');
+    assert.match(app.textContent, /กำลังเตรียมพื้นที่ของคุณ/);
+    assert.doesNotMatch(app.textContent, /MMD|SĪGIL|SIGIL|CURATED|PRIVATE|Kenji/i);
+    assert.equal(app.querySelector('img, header, nav'), null);
+    answer();
+    for (let i = 0; i < 20 && app.className === 'world-pending'; i++) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(new URL(dom.window.location.href).searchParams.get('view'), home);
+    assert.equal(app.classList.contains('world-pending'), false);
+    assert.equal(app.classList.contains('dark'), audience === 'sigil', audience);
+    assert.notEqual(doc.body.dataset.world, 'pending');
+    assert.deepEqual(errors, []);
+    dom.window.close();
+    checked++;
+  }
+  // A world already in the URL (or an opening page) keeps its own branded screen.
+  {
+    const dom = await load('sigil','membership');
+    assert.notEqual(dom.window.document.querySelector('#app').className, 'world-pending');
+    dom.window.close();
+    checked++;
+  }
   // The QA reader confirmed the account but it has no SĪGIL package: say so, with no retry button.
   membershipBody = {member:{state:'none',tier:null,expiresAt:null},offer:null};
   {
