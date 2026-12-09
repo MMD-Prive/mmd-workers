@@ -7,7 +7,7 @@ import { withPaymentEvidenceLock } from "../shared/canonical-payment-evidence.mj
 import { inspectPaymentProof, paymentProofIdentity, paymentProofReviewUrl } from "../shared/payment-proof-precheck.mjs";
 import { dispatchPaymentNotification, drainPaymentNotifications } from "../shared/payment-notification-outbox.mjs";
 import { formulaValue } from "./lib/payment-primitives.js";
-import { webProofTelegramCaption, proofDocumentDisplayName, publicPaymentOpsDetails } from "./proof-notification-caption.mjs";
+import { webProofTelegramCaption, proofDocumentDisplayName, paymentProductOpsDetails } from "./proof-notification-caption.mjs";
 import { syncLiffProofProjection } from "./liff-proof-projection.mjs";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
@@ -692,13 +692,13 @@ async function buildProofFields(env, form, payment, paymentRef, file, session = 
   const lane = paymentProofLane(snapshot);
   const storage = await storeEvidence(env, file, proofId, paymentRef, snapshot);
   const jobContext = canonicalWebJobContext(session, snapshot);
-  const publicDetails = publicPaymentOpsDetails(snapshot, jobContext);
+  const productDetails = paymentProductOpsDetails(snapshot, jobContext);
   const note = [
     lane === "mmd_shop" ? "schema=mmd_shop_payment_proof_v1" : "schema=mmd_web_payment_proof_v1",
     `payment_lane=${lane}`,
     "evidence_only=true",
     "official_verification_required=true",
-    publicDetails ? `public_payment_details=${encodeURIComponent(JSON.stringify(publicDetails))}` : "",
+    productDetails ? `payment_product_details=${encodeURIComponent(JSON.stringify(productDetails))}` : "",
     customerSelectedMethod(form) ? `customer_selected_method=${customerSelectedMethod(form)}` : "",
     storage.key ? `r2_key=${storage.key}` : "",
     storage.sha256 ? `evidence_sha256=${storage.sha256}` : "",
