@@ -24,12 +24,12 @@ const live = {
   },
 };
 
-test('reports the live version, keeps secrets out and saves only the Next LV modules', async () => {
+test('reports the live version, keeps secrets out and saves only the main and Next LV modules', async () => {
   const seen = [];
   const { report, nextLv } = await inspect(async path => { seen.push(path); return live[path]; });
   assert.equal(report.version, 'v-live');
   assert.equal(report.deployment, 'dep');
-  assert.deepEqual(nextLv.map(m => [m.name, m.content.toString()]), [['my-mmd-next-lv-pinned-origin.js', 'origin'], ['my-mmd-production-next-lv.js', 'route']]);
+  assert.deepEqual(nextLv.map(m => [m.name, m.content.toString()]), [['guide-notification-entry.js', 'main'], ['my-mmd-next-lv-pinned-origin.js', 'origin'], ['my-mmd-production-next-lv.js', 'route']]);
   assert.ok(report.modules.every(m => !('content' in m) && m.sha256.length === 64));
   assert.deepEqual(report.bindings.find(b => b.name === 'LINE_CHANNEL_SECRET'), { name: 'LINE_CHANNEL_SECRET', type: 'secret_text' });
   assert.equal(report.bindings.find(b => b.name === 'OTHER_VAR').text, undefined);
