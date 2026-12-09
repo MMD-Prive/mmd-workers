@@ -1,7 +1,7 @@
 {
   "pull_request": 3447,
   "worker": "member-dashboard-chat-worker",
-  "source_merge_sha": "3db20a715a7899c38c719b64f67e880220c1f978",
+  "source_merge_sha": "389d3e48a0543a8257fec8001f9443ceaca11dbe",
   "source_pr_head_sha": "7d60fb63224c383c491bd72be3f18268cc00a040",
   "baseline_version": "b4ea9d5a-dfc4-4769-951f-bc1ca3f0c20c",
   "baseline_percent": 100,
@@ -45,7 +45,7 @@
     "enabled": false,
     "version": 5
   },
-  "release_ready": false,
+  "release_ready": true,
   "patches": [
     {
       "id": "phase2End",
@@ -96,5 +96,11 @@
   "preserved_from_baseline": [
     "LINE_AUTO_REPLY_ENABLED"
   ],
-  "patch_source": "b4ea9d5a entry (single-quoted, literal Thai). phase2Overview after = member-dashboard-chat-worker/src/kenji-reply-category-gate.mjs phase2Overview (reviewed #3447 copy)."
+  "patch_source": "b4ea9d5a entry (single-quoted, literal Thai). phase2Overview after = member-dashboard-chat-worker/src/kenji-reply-category-gate.mjs phase2Overview (reviewed #3447 copy).",
+  "source_merge_shas": {
+    "3447": "3db20a715a7899c38c719b64f67e880220c1f978",
+    "3462": "ed7f3c51a29b4c5dfd01ac0ac01b043cfd61de29",
+    "3463": "389d3e48a0543a8257fec8001f9443ceaca11dbe"
+  },
+  "owner_copy_decision": "Per 2026-12-09 20:57 BKK: paragraph 2 uses the reviewed wording (ยืนยันยอดภายใน 13 ธ.ค. 2569 เวลา 23:59 น.)"
 }
