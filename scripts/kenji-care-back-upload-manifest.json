@@ -102,5 +102,9 @@
     "3463": "389d3e48a0543a8257fec8001f9443ceaca11dbe",
     "3464": "719d4b9bc48d100e01fd64d2a8f38b2ca77429a2"
   },
-  "owner_copy_decision": "Per 2026-12-09 20:57 BKK: paragraph 2 uses the reviewed wording (ยืนยันยอดภายใน 13 ธ.ค. 2569 เวลา 23:59 น.)"
+  "owner_copy_decision": "Per 2026-12-09 20:57 BKK: paragraph 2 uses the reviewed wording (ยืนยันยอดภายใน 13 ธ.ค. 2569 เวลา 23:59 น.)",
+  "version_upload_runtime_gap": {
+    "migration_tag": "v3-svip-photo-reveal-mode-audit",
+    "decision": "Per 2026-12-10 00:20 BKK: ignore only this field on readback (version uploads carry no DO migrations)"
+  }
 }

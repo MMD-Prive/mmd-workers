@@ -108,11 +108,22 @@ export function candidateBindings(v){
   return [...v.resources.bindings.filter(b=>b.name!==g.name).map(b=>({name:b.name,type:'inherit',version_id:pins.baseline_version})),
     {name:g.name,type:g.type,text:g.text}];
 }
+const stripFlag=x=>({...x,resources:{...x.resources,bindings:x.resources.bindings.filter(b=>b.name!==pins.next_lv_flag.name)}});
+// A version upload cannot carry Durable Object migrations, so its runtime has no
+// migration_tag; the script keeps its tag. Owner decision (9 Dec 2569 00:20 BKK):
+// ignore exactly that one gap. Any other tag, or a tag on the candidate, still fails.
+export function runtimeGap(read,v){
+  const want=pins.version_upload_runtime_gap?.migration_tag;
+  const rr=read.resources.script_runtime??{},br=v.resources.script_runtime??{};
+  if(!want||('migration_tag' in rr)||br.migration_tag!==want)return [read,v];
+  const {migration_tag,...rest}=br;
+  return [read,{...v,resources:{...v.resources,script_runtime:rest}}];
+}
 export function verifyCandidateConfig(read,v){
   const g=pins.next_lv_flag,rb=read.resources.bindings;
   const flag=one(rb,g.name);assert.deepEqual({type:flag.type,text:flag.text},{type:'plain_text',text:'true'},'Next LV flag readback');
-  const strip=x=>({...x,resources:{...x.resources,bindings:x.resources.bindings.filter(b=>b.name!==g.name)}});
-  assert.deepEqual(versionConfiguration(strip(read)),versionConfiguration(strip(v)),'candidate differs from baseline beyond the Next LV flag');
+  const [r,b]=runtimeGap(read,v);
+  assert.deepEqual(versionConfiguration(stripFlag(r)),versionConfiguration(stripFlag(b)),'candidate differs from baseline beyond the Next LV flag');
   for(const k of pins.preserved_from_baseline) assert.deepEqual(one(rb,k),one(v.resources.bindings,k),k+' changed');
 }
 // Exactly one written binding (the Next LV flag, "true"); every other binding
@@ -337,9 +348,8 @@ export async function preparePins({call,save,syntax}){
 // one fails, with the differing keys (never secret values). No upload, no deploy.
 const redact=b=>['secret_text','secret_key'].includes(b?.type)?{name:b.name,type:b.type}:b;
 export function configDiff(read,v){
-  const g=pins.next_lv_flag;
-  const strip=x=>({...x,resources:{...x.resources,bindings:x.resources.bindings.filter(b=>b.name!==g.name)}});
-  const a=versionConfiguration(strip(read)),b=versionConfiguration(strip(v));
+  const [r,bv]=runtimeGap(read,v);
+  const a=versionConfiguration(stripFlag(r)),b=versionConfiguration(stripFlag(bv));
   const out={};
   for(const k of ['runtime','script','cache_options'])if(canon(a[k])!==canon(b[k]))out[k]={candidate:a[k],baseline:b[k]};
   const ba=new Map(a.bindings.map(x=>[x.name,x])),bb=new Map(b.bindings.map(x=>[x.name,x]));
