@@ -490,5 +490,12 @@
       "TG_THREAD_PAYMENTS_CONFIRM",
       "plain_text"
     ]
-  ]
+  ],
+  "patches": {
+    "member-home.mjs": {
+      "file": "live/member-home.mjs",
+      "from": "80163fb3b52acbb3111b15b1bcd289316aa085f6b8317229326def11d0169b97",
+      "sha256": "53bcdb224eb673c82ba93f7c962ece911f7b76932b30c867b13f054384992f63"
+    }
+  }
 }

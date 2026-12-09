@@ -50,7 +50,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
-      - run: node --test member-dashboard-chat-worker/releases/next-lv-flag/next-lv-flag.test.mjs
+      - run: node --test member-dashboard-chat-worker/releases/next-lv-flag/next-lv-flag.test.mjs member-dashboard-chat-worker/releases/next-lv-flag/member-home-handoff.test.mjs
 
   prepare:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.operation == 'prepare'

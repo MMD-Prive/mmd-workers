@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import test from 'node:test';
-import { MESSAGE, checkCandidate, cloudflare, makePayload, paths, pins, run, smoke } from './next-lv-flag.mjs';
+import { MESSAGE, checkCandidate, cloudflare, makePayload, patched, paths, pins, run, smoke } from './next-lv-flag.mjs';
 
 const sha = text => createHash('sha256').update(text).digest('hex');
 const b64 = text => Buffer.from(text).toString('base64');
@@ -11,6 +11,9 @@ const CAND = '11111111-2222-4333-8444-555555555555';
 // The real baseline holds 22 large modules; tests swap in small stand-ins.
 const sources = { 'guide-notification-entry.js': 'main', 'member-home.mjs': 'home', 'guide-notification-entry.js.map': '{"version":3,"sources":[]}' };
 pins.modules = Object.fromEntries(Object.entries(sources).map(([name, text]) => [name, sha(text)]));
+// The reviewed member-home patch, swapped for a small stand-in.
+patched.clear();
+patched.set('member-home.mjs', Buffer.from('home-next'));
 const baseBindings = [
   { name: 'LINE_CHANNEL_SECRET', type: 'secret_text' },
   { name: 'MY_MMD_NEXT_LV_ORIGIN', type: 'service', service: pins.origin.worker, environment: 'production' },
@@ -28,7 +31,7 @@ const baseline = () => ({
 const candidate = (edit = c => c) => edit({
   ...baseline(), id: CAND, annotations: { 'workers/message': MESSAGE },
   // Cloudflare may reserialize the source map.
-  modules: [module('guide-notification-entry.js'), module('member-home.mjs'), module('guide-notification-entry.js.map', '{ "version": 3, "sources": [] }')],
+  modules: [module('guide-notification-entry.js'), module('member-home.mjs', 'home-next'), module('guide-notification-entry.js.map', '{ "version": 3, "sources": [] }')],
   bindings: [...structuredClone(baseBindings), { name: pins.flag.name, type: 'plain_text', text: 'true' }],
 });
 const deployments = (version, created = '2026-12-09T06:38:00Z') => ({ deployments: [
@@ -54,9 +57,10 @@ function fakeCloudflare({ active = BASE, cand = candidate() } = {}) {
   return { request, state };
 }
 
-test('payload keeps every module and binding of the baseline and adds only the flag', () => {
+test('payload keeps every module and binding of the baseline, adds the flag and applies only the reviewed patch', () => {
   const payload = makePayload(baseline());
-  assert.deepEqual(payload.modules, baseline().modules);
+  assert.deepEqual(payload.modules.filter(m => m.name !== 'member-home.mjs'), baseline().modules.filter(m => m.name !== 'member-home.mjs'));
+  assert.equal(Buffer.from(payload.modules.find(m => m.name === 'member-home.mjs').content_base64, 'base64').toString(), 'home-next');
   assert.equal(payload.main_module, pins.main);
   assert.deepEqual(payload.bindings.filter(b => b.type !== 'inherit'), [{ name: pins.flag.name, type: 'plain_text', text: 'true' }]);
   assert.deepEqual(payload.bindings.filter(b => b.type === 'inherit').map(b => [b.name, b.version_id]),
@@ -95,6 +99,7 @@ test('candidate must equal the baseline except the flag', () => {
   checkCandidate(baseline(), candidate());
   assert.throws(() => checkCandidate(baseline(), candidate(c => ({ ...c, modules: [module('guide-notification-entry.js', 'other'), ...c.modules.slice(1)] }))), /Module differs/);
   assert.throws(() => checkCandidate(baseline(), candidate(c => ({ ...c, bindings: c.bindings.filter(b => b.name !== pins.flag.name) }))), /Flag binding missing/);
+  assert.throws(() => checkCandidate(baseline(), candidate(c => ({ ...c, modules: c.modules.map(m => m.name === 'member-home.mjs' ? module('member-home.mjs') : m) }))), /Module differs: member-home/);
   assert.throws(() => checkCandidate(baseline(), candidate(c => ({ ...c, bindings: c.bindings.map(b => b.name === 'OPENAI_MODEL' ? { ...b, text: 'other' } : b) }))), /beyond the flag/);
   assert.throws(() => checkCandidate(baseline(), candidate(c => ({ ...c, annotations: {} }))), /annotation/);
 });
