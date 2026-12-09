@@ -165,8 +165,11 @@ export async function runUpload({approve,call,save,syntax,ownerReadback}) {
   receipt.config_parity=true;receipt.baseline_traffic=100;receipt.model_off=true;
   stage('source-map-alignment');
   const map=alignedSourceMap(modules.get(pins.module),candidate.get(pins.module),pins.patches,
-    {file:pins.module,baselineVersion:versionId});
-  assert.equal(sha(map),pins.candidate_source_map.sha256,'corrected source-map hash drift');candidate.set(sidecarName,map);
+    {file:pins.module,baselineVersion:versionId,pinnedLineRuns:pins.candidate_source_map.line_runs});
+  assert.equal(sha(map),pins.candidate_source_map.sha256,'corrected source-map hash drift');
+  if(pins.candidate_source_map.canonical_sha256)
+    assert.equal(sha(canonicalSourceMap(map)),pins.candidate_source_map.canonical_sha256,'source-map canonical hash drift');
+  candidate.set(sidecarName,map);
   await approve();await active();config(await call(paths.settings),v);
   assert.equal((await call(paths.list)).items[0]?.id,versionId,'strict inheritance baseline is not the latest version');
   const metadata=uploadMetadata(v,pins.source_merge_sha);

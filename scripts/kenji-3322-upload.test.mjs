@@ -99,6 +99,16 @@ test('candidate map shifts surviving lines and leaves changed lines unmapped',()
  assert.deepEqual(map.sources,['fixture/entry.js']);
  assert.equal(map.sourcesContent[0],baseline.toString());
 });
+test('pinned map reconstructs the reviewed raw bytes, rejecting drift and overlaps',()=>{
+ const baseline=Buffer.from('one\n🔎two\nthree\n');
+ const candidate=Buffer.from('one\nnew\nthree\n');
+ const params={file:'entry.js',pinnedLineRuns:[[0,0,1],[2,2,2]]};
+ const raw=alignedSourceMap(baseline,candidate,[],params);
+ assert.equal(raw.toString(),JSON.stringify({version:3,file:'entry.js',sources:['baseline/entry.js'],
+   sourcesContent:[baseline.toString()],names:[],mappings:'AAAA;;AAEA;AACA'})+'\n');
+ assert.throws(()=>alignedSourceMap(baseline,Buffer.from('one\nnew\nchanged\n'),[],params),/changed line/);
+ assert.throws(()=>alignedSourceMap(baseline,candidate,[],{...params,pinnedLineRuns:[[0,0,1],[0,0,1]]}),/invalid source-map run/);
+});
 test('authenticated read is scoped; missing, ambiguous, invalid or unavailable rows fail closed',async()=>{
  const f=(version=5,enabled_state='disabled')=>({fields:{scope:'model_keyword_auto_reply',version,enabled_state}});
  const mock=records=>createKillSwitchReadback('fixture',async(u,i)=>{

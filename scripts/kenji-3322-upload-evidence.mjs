@@ -9,9 +9,28 @@ function vlq(n){
 // The upstream map predates exact-artifact overlays. Do not shift its
 // unverified coordinates. Map surviving lines to the verified baseline
 // generated entry instead; changed lines deliberately have no source mapping.
-export function alignedSourceMap(baseline,candidate,patches,{file,baselineVersion}){
+export function alignedSourceMap(baseline,candidate,patches,{file,baselineVersion,pinnedLineRuns}){
   const base=baseline.toString('utf8'), final=candidate.toString('utf8');
   assert.ok(Buffer.from(base).equals(baseline)&&Buffer.from(final).equals(candidate));
+  if(pinnedLineRuns!==undefined){
+    assert.ok(Array.isArray(pinnedLineRuns)&&pinnedLineRuns.length>0);
+    const before=base.split('\n'),after=final.split('\n');
+    const rows=Array(after.length).fill('');
+    let sourceLast=0,sourceEnd=0,generatedEnd=0;
+    for(const run of pinnedLineRuns){
+      assert.ok(Array.isArray(run)&&run.length===3&&run.every(Number.isSafeInteger));
+      const [generated,original,count]=run;
+      assert.ok(generated>=generatedEnd&&original>=sourceEnd&&count>0&&
+        generated+count<=after.length&&original+count<=before.length,'invalid source-map run');
+      for(let i=0;i<count;i++){
+        assert.equal(after[generated+i],before[original+i],'source map maps a changed line');
+        rows[generated+i]='AA'+vlq(original+i-sourceLast)+'A';sourceLast=original+i;
+      }
+      generatedEnd=generated+count;sourceEnd=original+count;
+    }
+    return Buffer.from(JSON.stringify({version:3,file,sources:['baseline/'+file],
+      sourcesContent:[base],names:[],mappings:rows.join(';')})+'\n');
+  }
   let cursor=0;
   const origin=base.split('\n').map(line=>{const start=cursor;cursor+=line.length+1;return {line,start};});
   let shifted=base;
