@@ -13,6 +13,7 @@ import {
   handleKenjiConversationShadowReceipt,
   KenjiShadowReceipt,
 } from "./kenji-line-shadow-receipt.mjs";
+import { readOneUseCanary } from "./kenji-one-use-canary.mjs";
 import { generateKenjiModelReply, KENJI_TOTAL_DEADLINE_MS } from "./kenji-model-policy.js";
 import { runKenjiFolderHistoryAssessment } from "./kenji-folder-history-adapter.mjs";
 import { buildProtectedCapabilityReply, decideKenjiCapability, KENJI_CAPABILITIES } from "./kenji-capability-policy.js";
@@ -1961,6 +1962,14 @@ export async function claimKenjiModelEvent(env = {}, event = {}, {currentIntake}
   const userHash = await sha256Hex(lineUserId);
   if (!cohort.hashes.has(userHash)) return { eligible: false, deduped: false, reason: "model_canary_not_eligible", canary_eligible: false, rate_limited: false };
 
+  const canaryDeadline = readOneUseCanary(env);
+  if (canaryDeadline !== null && (!canaryDeadline || cohort.hashes.size !== 1 ||
+      !currentIntake || event?.source?.type !== "user" ||
+      !Number.isFinite(Number(event?.timestamp)) || Number(event.timestamp) < canaryDeadline - 300_000 ||
+      Number(event.timestamp) >= canaryDeadline)) {
+    return { eligible: false, deduped: false, reason: "model_one_use_canary_ineligible" };
+  }
+
   // Console Inbox eligibility is resolved before the atomic DO claim so an
   // event rejected before model eligibility does not consume model quota.
   // The DO remains the race-safe message-id and quota correctness gate.
@@ -2006,7 +2015,7 @@ export async function claimKenjiModelEvent(env = {}, event = {}, {currentIntake}
     const request = env.KENJI_MODEL_DEDUPE.get(objectId).fetch("https://kenji-model-dedupe.internal/claim", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ key, quota_key: userHash, quota_limit: quotaLimit, quota_window: quotaWindow, quota_window_seconds: quotaWindowSeconds }),
+      body: JSON.stringify({ key, quota_key: userHash, quota_limit: quotaLimit, quota_window: quotaWindow, quota_window_seconds: quotaWindowSeconds, canary_deadline: canaryDeadline ?? undefined }),
       signal: dedupeController.signal,
     });
     const response = await Promise.race([request, timeout]);
@@ -2020,7 +2029,7 @@ export async function claimKenjiModelEvent(env = {}, event = {}, {currentIntake}
     return { eligible: false, deduped: false, reason: error?.code === "MODEL_DEDUPE_TIMEOUT" ? "model_dedupe_timeout" : "model_dedupe_unavailable", canary_eligible: true, rate_limited: false, quota_window: quotaWindowSeconds };
   }
 
-  return { eligible: true, deduped: false, reason: "", canary_eligible: true, rate_limited: false, quota_window: quotaWindowSeconds };
+  return { eligible: true, deduped: false, reason: "", canary_eligible: true, rate_limited: false, quota_window: quotaWindowSeconds, canaryDeadline };
 }
 
 async function requestLineCardCampaignLeadClaim(env = {}, key = "", action = "claim", claimToken = "") {
