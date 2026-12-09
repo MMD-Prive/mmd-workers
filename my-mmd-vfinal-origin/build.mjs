@@ -18,6 +18,10 @@ import {digests, localFiles, reviewHeroAssets, memberCardAssets} from '../isolat
 import {bookingImages} from '../isolated-qa-staging-worker/kenji-booking-art.mjs';
 
 export const SKIN_WORKER = 'my-mmd-skin-qa-20261117';
+// The skin Worker answers only for its own workers.dev hostname (it returns 404
+// otherwise), so requests over the service binding carry that host, exactly as
+// the staging gateway's do. A service binding never goes through Cloudflare Access.
+export const SKIN_HOST = SKIN_WORKER + '.malemodel-bkk.workers.dev';
 export const STAGING_MOUNT = '/my-mmd-next-lv/';
 export const MOUNT = '/my-mmd/_next-assets/';
 const PLACEHOLDER = '/__MMD_NEXT_LV_BASE__/';
@@ -102,7 +106,7 @@ export function write(outDir, built) {
   const paths = Object.keys(built.manifest);
   writeFileSync(join(outDir, 'release.mjs'),
     `export const RELEASE = ${JSON.stringify(built.release)};\nexport const PATHS = new Set(${JSON.stringify(paths)});\n` +
-    `export const SKIN_ORIGIN = ${JSON.stringify('https://' + SKIN_WORKER + '.internal' + STAGING_MOUNT)};\n` +
+    `export const SKIN_ORIGIN = ${JSON.stringify('https://' + SKIN_HOST + STAGING_MOUNT)};\n` +
     `export const SKIN = ${JSON.stringify(built.skin)};\n`);
   writeFileSync(join(outDir, 'worker.mjs'), readFileSync(join(here, 'worker.mjs')));
   writeFileSync(join(outDir, 'manifest.json'), JSON.stringify({release: built.release, base: built.base,

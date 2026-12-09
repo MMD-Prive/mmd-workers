@@ -12,7 +12,8 @@
  "origin": {
   "worker": "my-mmd-next-lv-vfinal-ee0161982d723d02",
   "version": "a5bf719e-9356-4a51-8c4f-e04a22275682",
-  "release": "ee0161982d723d02c99169f3ecf497f877f4d50b83be306d91b5a5aed91ba6b6"
+  "release": "ee0161982d723d02c99169f3ecf497f877f4d50b83be306d91b5a5aed91ba6b6",
+  "note": "First deploy a5bf719e sent skin requests to a .internal host, which the skin Worker answers 404 (smoke 503, rolled back 10 Dec 00:47). Redeployed with the skin workers.dev host; same release."
  },
  "flag": {
   "name": "MY_MMD_PRODUCTION_NEXT_LV_ENABLED",
