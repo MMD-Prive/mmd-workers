@@ -19,6 +19,7 @@ const INDEX_FIELDS = [
   "resolution_status",
   "session_lookup_status",
   "confidence",
+  "last_synced_at",
   "current_rights_source",
 ];
 
@@ -341,7 +342,9 @@ function authoritativeMatch(record, query) {
     line_display_name: lineDisplay,
     line_user_id: lineUserId,
     source_record_id: firstText(fields.source_record_id),
-    confidence: firstText(fields.confidence, "verified"),
+    owner_confirmed_at_ms: fields.confidence === "owner_confirmed"
+      ? Date.parse(fields.last_synced_at || "") || 0
+      : 0,
     client_ids: clientIds,
   };
 }
@@ -374,6 +377,7 @@ function toCanonicalPerRenameRecord(record, match, query) {
     per_rename_base_name: firstText(match.per_name_base, perName),
     per_rename_date_label: firstText(match.per_name_date_label),
     per_rename_date_iso: firstText(match.per_name_date_iso),
+    member_since_candidate_iso: firstText(match.per_name_date_iso),
     per_rename_date_source: match.per_name_date_iso ? "per_rename_suffix" : "none",
     canonical_name: canonicalName,
     client_name: perName || canonicalName || query,
@@ -418,6 +422,9 @@ function toCanonicalPerRenameRecord(record, match, query) {
 
 function compareMatches(a, b) {
   if (b.quality !== a.quality) return b.quality - a.quality;
+  // An owner-confirmed rename can correct the signup date backwards. Use the
+  // recorded rename time for owner confirmations before ranking legacy rows.
+  if (b.owner_confirmed_at_ms !== a.owner_confirmed_at_ms) return b.owner_confirmed_at_ms - a.owner_confirmed_at_ms;
   if ((b.per_name_date_ms || 0) !== (a.per_name_date_ms || 0)) {
     return (b.per_name_date_ms || 0) - (a.per_name_date_ms || 0);
   }
