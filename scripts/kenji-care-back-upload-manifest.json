@@ -1,0 +1,64 @@
+{
+  "pull_request": 3447,
+  "worker": "member-dashboard-chat-worker",
+  "source_merge_sha": "3db20a715a7899c38c719b64f67e880220c1f978",
+  "source_pr_head_sha": "7d60fb63224c383c491bd72be3f18268cc00a040",
+  "baseline_deployment": "f05e2d82-0642-4bb8-b85a-10bf0f40603f",
+  "baseline_version": "f5177057-c42e-4fdd-b35b-f1daeaa571ec",
+  "baseline_percent": 100,
+  "baseline_sha256": "7e1db6662a5c3c8a4d924d22a970a64ece621dc2b0ed76620a47c9deca1ebe1e",
+  "candidate_sha256": "57a3109864a47c00df4fd5e6fc3b68a1fd3d9813dc3a762f92b9b49e3089cacd",
+  "module": "guide-notification-entry.js",
+  "baseline_module_sha256": {
+    "guide-notification-entry.js": "7e1db6662a5c3c8a4d924d22a970a64ece621dc2b0ed76620a47c9deca1ebe1e",
+    "guide-notification-entry.js.map": "234c71d7ffa67720a778ddac02248b1863c505454df18ec661d4a100281030af"
+  },
+  "offset_units": "UTF-16 code units after preceding edits",
+  "settings_projection_sha256": "19e5820d2afae2811cc574c33cd29590f8ee5284c76649fa98b600cba44d0bbe",
+  "expected_flags": {
+    "KENJI_LINE_APPROVED_PROMO_ENABLED": "true",
+    "KENJI_LINE_REPLY_CATEGORY_MODE": "approved_qa_promo",
+    "KENJI_OWNER_LINE_FAQ_ENABLED": "false",
+    "KENJI_OWNER_LINE_RULES_ENABLED": "true",
+    "LINE_KENJI_MODEL_ENABLED": "false"
+  },
+  "owner_overlay_effective_parity": "NOT_ASSERTED_OUTSIDE_LINE_SCOPE",
+  "kill_switch_expected": {
+    "enabled": false,
+    "version": 5
+  },
+  "release_ready": false,
+  "patches": [
+    {
+      "id": "phase2End",
+      "offset": 98172,
+      "before": "phase2End = Date.parse(\"2026-12-11T00:00:00+07:00\");",
+      "after": "phase2End = Date.parse(\"2026-12-14T00:00:00+07:00\");",
+      "before_sha256": "2263019605cc0f29f0447b54d267c06fdbeab8b17666e912c443f19d15cbccdb",
+      "after_sha256": "cdd3669056c6eb8d25464b086daf69da30b957f31dc2a5069b88017d7050bcf3"
+    },
+    {
+      "id": "phase2Overview",
+      "offset": 98229,
+      "before": "phase2Overview = \"CARE BACK Phase 2 \\u0E40\\u0E1B\\u0E34\\u0E14\\u0E15\\u0E23\\u0E27\\u0E08\\u0E2A\\u0E34\\u0E17\\u0E18\\u0E34\\u0E4C\\u0E42\\u0E1B\\u0E23 1+1 \\u0E16\\u0E36\\u0E07 10 \\u0E18.\\u0E04. 2569 \\u0E40\\u0E27\\u0E25\\u0E32 23:59 \\u0E19. \\u0E15\\u0E32\\u0E21\\u0E40\\u0E27\\u0E25\\u0E32\\u0E44\\u0E17\\u0E22 \\u0E2A\\u0E33\\u0E2B\\u0E23\\u0E31\\u0E1A\\u0E2A\\u0E21\\u0E32\\u0E0A\\u0E34\\u0E01\\u0E17\\u0E35\\u0E48\\u0E2A\\u0E21\\u0E31\\u0E04\\u0E23\\u0E01\\u0E48\\u0E2D\\u0E19 30 \\u0E01.\\u0E22. 2569 \\u0E41\\u0E25\\u0E30\\u0E22\\u0E31\\u0E07\\u0E44\\u0E21\\u0E48\\u0E40\\u0E04\\u0E22\\u0E44\\u0E14\\u0E49\\u0E23\\u0E31\\u0E1A\\u0E2A\\u0E34\\u0E17\\u0E18\\u0E34\\u0E4C 1+1 \\u0E04\\u0E23\\u0E31\\u0E1A\\n\\n\\u0E2A\\u0E21\\u0E31\\u0E04\\u0E23\\u0E43\\u0E2B\\u0E21\\u0E48\\u0E2B\\u0E23\\u0E37\\u0E2D\\u0E15\\u0E48\\u0E2D\\u0E2D\\u0E32\\u0E22\\u0E38 Premium \\u0E15\\u0E31\\u0E49\\u0E07\\u0E41\\u0E15\\u0E48 27 \\u0E1E.\\u0E22. 2569 \\u0E41\\u0E25\\u0E30\\u0E22\\u0E2D\\u0E14\\u0E22\\u0E37\\u0E19\\u0E22\\u0E31\\u0E19\\u0E20\\u0E32\\u0E22\\u0E43\\u0E19\\u0E01\\u0E33\\u0E2B\\u0E19\\u0E14 \\u0E23\\u0E31\\u0E1A\\u0E42\\u0E1A\\u0E19\\u0E31\\u0E2A\\u0E40\\u0E1E\\u0E34\\u0E48\\u0E21 90 \\u0E27\\u0E31\\u0E19 \\u0E04\\u0E23\\u0E31\\u0E49\\u0E07\\u0E40\\u0E14\\u0E35\\u0E22\\u0E27\\u0E15\\u0E48\\u0E2D\\u0E1A\\u0E31\\u0E0D\\u0E0A\\u0E35 \\u0E14\\u0E39\\u0E2A\\u0E34\\u0E17\\u0E18\\u0E34\\u0E4C\\u0E02\\u0E2D\\u0E07\\u0E1A\\u0E31\\u0E0D\\u0E0A\\u0E35\\u0E44\\u0E14\\u0E49\\u0E17\\u0E35\\u0E48 My Status \\u0E04\\u0E23\\u0E31\\u0E1A\";",
+      "after": "phase2Overview = \"CARE BACK Phase 2 เปิดตรวจสิทธิ์โปร 1+1 ถึง 13 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย สำหรับสมาชิกที่สมัครก่อน 30 ก.ย. 2569 และยังไม่เคยได้รับสิทธิ์ 1+1 ครับ\\n\\nสมัครใหม่หรือต่ออายุ Premium ตั้งแต่ 27 พ.ย. 2569 และยืนยันยอดภายใน 13 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย รับโบนัสเพิ่ม 90 วัน ครั้งเดียวต่อบัญชี ดูสิทธิ์ของบัญชีได้ที่ My Status ครับ\";",
+      "before_sha256": "0d15c2ded52b8ecb81c83322a48423ff145293a3c4dd332b1dfd5097df57c43e",
+      "after_sha256": "b6927aa60a29d3660134e29205b617c2d9d844c8446fc7614ae1795e0bc2e9de"
+    }
+  ],
+  "line_parity": {
+    "scope": "LINE approved_qa_promo CARE BACK / Promotion deadline only; MY MMD CTA and guards unchanged",
+    "baseline_entry_sha256": "7e1db6662a5c3c8a4d924d22a970a64ece621dc2b0ed76620a47c9deca1ebe1e",
+    "candidate_entry_sha256": "57a3109864a47c00df4fd5e6fc3b68a1fd3d9813dc3a762f92b9b49e3089cacd",
+    "unchanged_companion_count": 0
+  },
+  "candidate_source_map": {
+    "mode": "line-start mapping to SHA-verified generated baseline",
+    "sha256": "106c687525ce58e9bfa0d1fe9ef81383103fbc9c20361e004a19a978d3be79b1",
+    "canonical_sha256": "fb1afb815f5a2a344ef72851fca61f128e5cb78bb0f546d2266aab65e968d99e"
+  },
+  "kill_switch_readback": {
+    "mode": "authenticated-get-canonical-runtime-row",
+    "admin_version": "23976cba-f427-4013-842e-1c6f16806ca6"
+  }
+}
