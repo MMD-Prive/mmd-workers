@@ -5,6 +5,9 @@
 // instead of the active version. So the flag is added by uploading a new version
 // whose 22 modules are byte-for-byte the baseline's and whose bindings all
 // inherit from it, plus one plain-text MY_MMD_PRODUCTION_NEXT_LV_ENABLED="true".
+// The one code change is the reviewed patch in baseline.json "patches":
+// member-home.mjs hands Home and its entry to the Next LV route when the flag is
+// on (its outer wrapper otherwise answers /my-mmd/ before Next LV is reached).
 //
 // Operations:
 //   prepare  - read only: check the baseline, the origin and the payload
@@ -29,8 +32,16 @@ export const paths = {
   originDeployments: root + '/scripts/' + pins.origin.worker + '/deployments',
   upload: versions + '?deploy=false',
 };
-export const MESSAGE = 'MY MMD Next LV flag on; baseline=' + pins.baseline + '; release=' + pins.origin.release;
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+// Reviewed replacement modules, checked against their pins when loaded.
+export const patched = new Map(Object.entries(pins.patches ?? {}).map(([name, patch]) => {
+  const bytes = readFileSync(new URL('./' + patch.file, import.meta.url));
+  assert.equal(sha(bytes), patch.sha256, 'Patch file drift: ' + name);
+  assert.equal(pins.modules[name], patch.from, 'Patch base drift: ' + name);
+  return [name, bytes];
+}));
+export const MESSAGE = 'MY MMD Next LV flag on; baseline=' + pins.baseline + '; release=' + pins.origin.release +
+  (patched.size ? '; patched=' + [...patched.keys()].sort().join(',') : '');
 const stable = x => Array.isArray(x) ? x.map(stable) : x && typeof x === 'object'
   ? Object.fromEntries(Object.keys(x).sort().map(key => [key, stable(x[key])])) : x;
 const fingerprint = x => sha(JSON.stringify(stable(x)));
@@ -79,12 +90,13 @@ export function makePayload(artifact) {
       ...artifact.bindings.map(b => ({ name: b.name, type: 'inherit', version_id: pins.baseline })),
       { name: pins.flag.name, type: 'plain_text', text: pins.flag.text },
     ].sort((a, b) => byCodePoint(a.name, b.name)),
-    modules: artifact.modules,
+    modules: artifact.modules.map(module => patched.has(module.name)
+      ? { ...module, content_base64: patched.get(module.name).toString('base64') } : module),
     annotations: { 'workers/message': MESSAGE },
   };
 }
 
-// The candidate must equal the baseline in everything but the one flag.
+// The candidate must equal the baseline in everything but the flag and the reviewed patches.
 export function checkCandidate(baseline, candidate) {
   assert.match(candidate.id ?? '', UUID);
   assert.notEqual(candidate.id, pins.baseline);
@@ -96,7 +108,8 @@ export function checkCandidate(baseline, candidate) {
   const base = new Map(baseline.modules.map(m => [m.name, m]));
   for (const module of candidate.modules) {
     assert.equal(module.content_type, base.get(module.name).content_type, module.name);
-    assert.equal(moduleDigest(module), moduleDigest(base.get(module.name)), 'Module differs: ' + module.name);
+    const expected = patched.has(module.name) ? sha(patched.get(module.name)) : moduleDigest(base.get(module.name));
+    assert.equal(moduleDigest(module), expected, 'Module differs: ' + module.name);
   }
   const flag = candidate.bindings.find(b => b.name === pins.flag.name);
   assert.deepEqual(flag && { type: flag.type, text: flag.text }, { type: 'plain_text', text: pins.flag.text }, 'Flag binding missing');
