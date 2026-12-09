@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { previewCanonicalPremium90 as preview } from './care-back-phase2-premium-evidence.mjs';
 const row = (id, fields) => ({ id, fields });
-const asOf = '2026-12-11T04:10:00Z';
+const asOf = '2026-12-14T04:10:00Z';
 const memberId = 'member_1';
 function fixture(paidAt='2026-10-29T10:00:00+07:00', confirmed='2026-10-29T12:00:00+07:00') {
   return { complete:true,
@@ -33,8 +33,8 @@ test('binds distinct historical or fresh verified renewals to the same bonus key
   assert.equal(old.after,'2029-09-28T13:00:00.000Z');
 });
 test('original on-time audit wins over late mutable session/proof timestamps or a later retry', () => {
-  const s=fixture('2026-12-10T16:59:00.000Z','2026-12-10T16:59:59.999Z');
-  const retry=structuredClone(s.audits[0]); retry.id='recA2'; retry.fields['Created At (ISO)']='2026-12-10T17:02:00Z';
+  const s=fixture('2026-12-13T16:59:00.000Z','2026-12-13T16:59:59.999Z');
+  const retry=structuredClone(s.audits[0]); retry.id='recA2'; retry.fields['Created At (ISO)']='2026-12-13T17:02:00Z';
   s.audits.push(retry);
   assert.equal(run(s).status,'preview');
   s.audits.shift();
@@ -42,10 +42,10 @@ test('original on-time audit wins over late mutable session/proof timestamps or 
 });
 test('cutoff, date-only values, premature evidence and unverifiable kind fail closed', () => {
   for(const [paid,confirmed] of [
-    ['2026-12-10T16:59:00.000Z','2026-12-10T17:00:00Z'],
-    ['2026-12-10T16:59:00.000Z','2026-12-10'],
-    ['2026-12-10','2026-12-10T16:59:59Z'],
-    ['2026-12-10T16:59:00.000Z','2026-12-10T16:58:59Z'],
+    ['2026-12-13T16:59:00.000Z','2026-12-13T17:00:00Z'],
+    ['2026-12-13T16:59:00.000Z','2026-12-13'],
+    ['2026-12-13','2026-12-13T16:59:59Z'],
+    ['2026-12-13T16:59:00.000Z','2026-12-13T16:58:59Z'],
     ['2026-09-30T16:59:00.000Z','2026-09-30T17:01:00Z']
   ]) assert.equal(run(fixture(paid,confirmed)).status,'review');
   const s=fixture(); s.renewals[0].fields.liff_intent='signup'; assert.equal(run(s).status,'skip');
@@ -80,14 +80,14 @@ test('CLI emits only aggregate review and never a candidate or identifier', asyn
 });
 
 test('real date-only schema requires matching proof day and precise on-time audit', () => {
-  const s=fixture('2026-12-10','2026-12-10T16:59:59.999Z');
-  s.proofs[0].fields.paid_at='2026-12-10';
+  const s=fixture('2026-12-13','2026-12-13T16:59:59.999Z');
+  s.proofs[0].fields.paid_at='2026-12-13';
   s.payments[0].fields['Payment Status']={ name:'Paid' };
   s.audits[0].fields.Result={ name:'success' };
   assert.equal(run(s).status,'preview');
-  s.audits[0].fields['Created At (ISO)']='2026-12-10T17:00:00Z';
+  s.audits[0].fields['Created At (ISO)']='2026-12-13T17:00:00Z';
   assert.equal(run(s).status,'review');
-  s.audits[0].fields['Created At (ISO)']='2026-12-10T16:59:59.999Z';
+  s.audits[0].fields['Created At (ISO)']='2026-12-13T16:59:59.999Z';
   s.proofs[0].fields.paid_at='2026-12-02';
   assert.equal(run(s).status,'review');
 });
@@ -241,7 +241,7 @@ test('a reversal marker is held for review rather than granting against stale ve
 
 test('verified signup and renewal evidence flows through the bonus authority to the existing status resolver', t => {
   for (const action of ['signup', 'renew']) {
-    const snapshot = fixture('2026-11-27T10:00:00+07:00', '2026-12-10T23:59:59+07:00');
+    const snapshot = fixture('2026-11-27T10:00:00+07:00', '2026-12-13T23:59:59+07:00');
     snapshot.renewals[0].fields.liff_intent = action;
     const plan = run(snapshot);
     assert.equal(plan.status, 'preview', action);

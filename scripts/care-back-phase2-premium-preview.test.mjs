@@ -24,8 +24,8 @@ test('two qualifying payments never result in two increments; already recorded i
 test('Final Call signup and renewal obey precise Bangkok timestamp bounds', () => {
   for (const action of ['signup','renewal']) {
     const start='2026-11-26T17:00:00.000Z';
-    const last='2026-12-10T16:59:59.999Z';
-    const end='2026-12-10T17:00:00.000Z';
+    const last='2026-12-13T16:59:59.999Z';
+    const end='2026-12-13T17:00:00.000Z';
     for (const [paid,confirmed,status] of [[start,start,'preview'],[start,last,'preview'],[start,end,'review'],[end,end,'skip'],[last,start,'review']]) {
       const p=preview({ evidence:[{ ...row, action, provenPaidLowerBoundAt:paid, earliestProvenConfirmedAt:confirmed }] });
       assert.equal(p.status,status);
