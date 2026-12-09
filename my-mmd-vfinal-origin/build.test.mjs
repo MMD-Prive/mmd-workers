@@ -1,0 +1,98 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {mkdtempSync, readFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {digests, localFiles} from '../isolated-qa-staging-worker/next-lv/next-lv-assets.mjs';
+import {buildOrigin, skinDigests, moduleFiles, write, workerName, MOUNT, STAGING_MOUNT, SKIN_WORKER} from './build.mjs';
+
+const sha = b => createHash('sha256').update(b).digest('hex');
+const fakeFiles = () => moduleFiles();
+
+test('skin files the staging modules do not carry are pinned by digest and read from the same skin Worker', () => {
+  const skin = skinDigests();
+  assert.ok(Object.keys(skin).length > 90);
+  for (const [key, digest] of Object.entries(skin)) {
+    assert.ok(!Object.hasOwn(localFiles, key), key);
+    assert.equal(digest, digests[key]);
+  }
+  assert.equal(SKIN_WORKER, 'my-mmd-skin-qa-20261117');
+  assert.throws(() => buildOrigin(moduleFiles(), {...skin, 'next-lv.css': skin[Object.keys(skin)[0]]}), /shadows a module file/);
+  assert.throws(() => buildOrigin(moduleFiles(), {...skin, '../x.webp': 'a'.repeat(64)}), /unsafe skin path/);
+  const changed = {...skin}; changed[Object.keys(skin)[0]] = 'f'.repeat(64);
+  assert.notEqual(buildOrigin(moduleFiles(), changed).release, buildOrigin().release);
+});
+
+test('V Final skin from staging is what ships: SĪGIL palette, Kenji booking cover, Thai dates', () => {
+  const {files} = buildOrigin(fakeFiles());
+  const css = files.get('next-runtime.css').toString();
+  assert.match(css, /background:#0d0b0a/, 'SĪGIL warm-black palette (#3439)');
+  assert.ok(files.has('kenji-booking/private-booking-cover.webp'), 'Kenji booking cover (#3440)');
+  const runtime = files.get('next-runtime.js').toString();
+  assert.match(runtime, /TH_MONTHS = \['ม\.ค\.'/, 'Thai short dates (#3441)');
+  assert.match(runtime, /isCustomerApp = \['https:\/\/mmdbkk\.com'/, 'customer mode on the canonical host');
+});
+
+test('every staging mount is rebased onto the release mount; release is stable and content-addressed', () => {
+  const a = buildOrigin(fakeFiles()), b = buildOrigin(fakeFiles());
+  assert.equal(a.release, b.release);
+  assert.match(a.release, /^[a-f0-9]{64}$/);
+  assert.equal(a.base, MOUNT + a.release + '/');
+  const html = a.files.get('index.html').toString();
+  assert.ok(html.includes(`<base href="${a.base}">`));
+  assert.ok(html.includes(`<script src="${a.base}sigil-lv15-hero.js" defer></script>`));
+  for (const [key, bytes] of a.files) if (/\.(?:html|js|css)$/.test(key)) assert.ok(!bytes.toString().includes(STAGING_MOUNT), key);
+  assert.ok(!a.files.has('index.live.html'));
+  const changed = fakeFiles(); changed.set('next-lv.css', Buffer.from(changed.get('next-lv.css').toString() + '\n/* x */'));
+  assert.notEqual(buildOrigin(changed).release, a.release);
+});
+
+test('origin serves the two pages and pinned files only, always with the release header', async () => {
+  const built = buildOrigin(fakeFiles());
+  const out = mkdtempSync(join(tmpdir(), 'vfinal-'));
+  write(out, built);
+  const manifest = JSON.parse(readFileSync(join(out, 'manifest.json'), 'utf8'));
+  assert.equal(manifest.worker, workerName(built.release));
+  assert.match(readFileSync(join(out, 'wrangler.toml'), 'utf8'), /workers_dev = false[\s\S]*service = "my-mmd-skin-qa-20261117"[\s\S]*run_worker_first = true/);
+  const {default: worker} = await import(pathToFileURL(join(out, 'worker.mjs')).href);
+  const skinKey = 'brand/mmd-2027.webp', good = Buffer.from('fixture-bytes');
+  const skinBytes = {[skinKey]: good};
+  // The pinned digest is replaced by the fixture's own digest; a wrong body must fail closed.
+  const {SKIN} = await import(pathToFileURL(join(out, 'release.mjs')).href);
+  SKIN[skinKey] = sha(good);
+  const env = {ASSETS: {fetch: async req => {
+    const key = new URL(req.url).pathname.slice(1);
+    return built.files.has(key) ? new Response(built.files.get(key)) : new Response(null, {status: 404});
+  }}, SKIN: {fetch: async req => {
+    assert.equal(new URL(req.url).pathname, STAGING_MOUNT + skinKey.replace(/.*/, k => k));
+    return new Response(skinBytes[skinKey]);
+  }}};
+  const get = (path, method = 'GET') => worker.fetch(new Request('https://origin.internal' + path, {method}), env);
+  for (const path of ['/', '/membership']) {
+    const res = await get(path);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('x-mmd-next-lv-release'), built.release);
+    assert.match(res.headers.get('content-type'), /text\/html/);
+    assert.equal(res.headers.get('cache-control'), 'private, no-store');
+    assert.equal(sha(Buffer.from(await res.arrayBuffer())), sha(built.files.get('index.html')));
+  }
+  const css = await get('/next-runtime.css');
+  assert.equal(css.status, 200);
+  assert.match(css.headers.get('cache-control'), /immutable/);
+  for (const path of ['/index.live.html', '/../secret', '/nope.js', '/manifest.json']) {
+    const res = await get(path);
+    assert.equal(res.status, 404, path);
+    assert.equal(res.headers.get('x-mmd-next-lv-release'), built.release);
+  }
+  const skinRes = await get('/' + skinKey);
+  assert.equal(skinRes.status, 200);
+  assert.equal(skinRes.headers.get('content-type'), 'image/webp');
+  assert.equal(sha(Buffer.from(await skinRes.arrayBuffer())), sha(good));
+  skinBytes[skinKey] = Buffer.from('tampered');
+  assert.equal((await get('/' + skinKey)).status, 503, 'digest mismatch fails closed');
+  assert.equal((await worker.fetch(new Request('https://origin.internal/' + skinKey), {ASSETS: env.ASSETS})).status, 503, 'no binding fails closed');
+  assert.equal((await get('/', 'POST')).status, 405);
+  assert.equal((await get('/', 'HEAD')).body, null);
+});

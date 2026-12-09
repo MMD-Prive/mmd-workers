@@ -1,0 +1,143 @@
+// Builds the Production origin for MY MMD V Final (Curated and SĪGIL Home).
+//
+// Source of truth is the staging V Final that the owner reviewed, served the same way:
+//   - isolated-qa-staging-worker/next-lv/next-lv-assets.mjs  (runtime files, digests, hero and member-card art)
+//   - isolated-qa-staging-worker/kenji-booking-art.mjs       (Kenji booking covers)
+//   - every other skin file is read at request time from the same skin Worker the
+//     staging gateway uses (service binding SKIN), and served only if its sha256
+//     matches `digests` (fail closed), exactly like the staging gateway.
+//
+// The output is a Worker with static assets. It is never deployed by this script.
+//   node my-mmd-vfinal-origin/build.mjs --out <dir>
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {mkdirSync, writeFileSync, readFileSync} from 'node:fs';
+import {dirname, join} from 'node:path';
+import {fileURLToPath, pathToFileURL} from 'node:url';
+import {digests, localFiles, reviewHeroAssets, memberCardAssets} from '../isolated-qa-staging-worker/next-lv/next-lv-assets.mjs';
+import {bookingImages} from '../isolated-qa-staging-worker/kenji-booking-art.mjs';
+
+export const SKIN_WORKER = 'my-mmd-skin-qa-20261117';
+export const STAGING_MOUNT = '/my-mmd-next-lv/';
+export const MOUNT = '/my-mmd/_next-assets/';
+const PLACEHOLDER = '/__MMD_NEXT_LV_BASE__/';
+const SAFE = /^(?!.*\.\.)(?!\/)[A-Za-z0-9_.\/-]+$/;
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+const byCodePoint = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+export const TYPES = {
+  html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8',
+  webp: 'image/webp', png: 'image/png', svg: 'image/svg+xml', woff2: 'font/woff2', json: 'application/json',
+};
+export const typeOf = key => TYPES[key.split('.').pop()] ?? null;
+const isText = key => /\.(?:html|js|css|svg|json)$/.test(key);
+const b64 = text => Buffer.from(text, 'base64');
+
+// Files the staging gateway serves from its own modules (they win over the skin copy).
+export function moduleFiles() {
+  const files = new Map();
+  for (const [key, text] of Object.entries(localFiles)) files.set(key, Buffer.from(text));
+  for (const [name, data] of Object.entries(reviewHeroAssets)) files.set('hero-review/' + name, b64(data));
+  for (const [name, data] of Object.entries(memberCardAssets)) files.set('member-card/' + name, b64(data));
+  for (const [key, data] of Object.entries(bookingImages)) files.set(key, b64(data));
+  return files;
+}
+// Skin files the staging gateway reads by digest from the skin Worker.
+export const skinDigests = () => Object.fromEntries(Object.keys(digests).filter(key => !Object.hasOwn(localFiles, key))
+  .sort(byCodePoint).map(key => [key, digests[key]]));
+
+// Staging mounts the package at /my-mmd-next-lv/. Production mounts it per release.
+export function rebase(key, bytes) {
+  if (!isText(key)) return bytes;
+  const text = bytes.toString('utf8');
+  assert.ok(Buffer.from(text).equals(bytes), 'not UTF-8: ' + key);
+  return Buffer.from(text.split(STAGING_MOUNT).join(PLACEHOLDER));
+}
+
+export function buildOrigin(files = moduleFiles(), skin = skinDigests()) {
+  assert.ok(files.has('index.live.html'), 'index.live.html missing');
+  for (const [key, digest] of Object.entries(skin)) {
+    assert.ok(SAFE.test(key) && typeOf(key), 'unsafe skin path: ' + key);
+    assert.match(digest, /^[a-f0-9]{64}$/, 'skin digest: ' + key);
+    assert.ok(!files.has(key), 'skin path shadows a module file: ' + key);
+  }
+  const staged = new Map();
+  for (const [key, bytes] of files) {
+    const out = key === 'index.live.html' ? 'index.html' : key;
+    assert.ok(SAFE.test(out), 'unsafe path: ' + key);
+    assert.ok(typeOf(out), 'unknown type: ' + key);
+    assert.ok(!staged.has(out), 'duplicate path: ' + out);
+    staged.set(out, rebase(key, bytes));
+  }
+  const html = staged.get('index.html').toString('utf8');
+  assert.ok(html.includes(`<base href="${PLACEHOLDER}">`), 'index base not rebased');
+  // Release = every file before the base is filled in, plus every pinned skin digest.
+  const release = sha(JSON.stringify({files: [...staged].map(([k, v]) => [k, sha(v)]).sort((a, b) => byCodePoint(a[0], b[0])),
+    skin: Object.entries(skin)}));
+  const base = MOUNT + release + '/';
+  const out = new Map();
+  for (const [key, bytes] of staged) {
+    out.set(key, isText(key) ? Buffer.from(bytes.toString('utf8').split(PLACEHOLDER).join(base)) : bytes);
+  }
+  for (const [key, bytes] of out) {
+    if (isText(key)) {
+      const text = bytes.toString('utf8');
+      assert.ok(!text.includes(PLACEHOLDER) && !text.includes(STAGING_MOUNT), 'unrebased mount in ' + key);
+    }
+  }
+  const manifest = Object.fromEntries([...out].sort((a, b) => byCodePoint(a[0], b[0])).map(([k, v]) => [k, {sha256: sha(v), bytes: v.length}]));
+  return {release, base, files: out, manifest, skin};
+}
+
+export const workerName = release => 'my-mmd-next-lv-vfinal-' + release.slice(0, 16);
+
+export function write(outDir, built) {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const assets = join(outDir, 'assets');
+  for (const [key, bytes] of built.files) {
+    const target = join(assets, key);
+    mkdirSync(dirname(target), {recursive: true});
+    writeFileSync(target, bytes);
+  }
+  const paths = Object.keys(built.manifest);
+  writeFileSync(join(outDir, 'release.mjs'),
+    `export const RELEASE = ${JSON.stringify(built.release)};\nexport const PATHS = new Set(${JSON.stringify(paths)});\n` +
+    `export const SKIN_ORIGIN = ${JSON.stringify('https://' + SKIN_WORKER + '.internal' + STAGING_MOUNT)};\n` +
+    `export const SKIN = ${JSON.stringify(built.skin)};\n`);
+  writeFileSync(join(outDir, 'worker.mjs'), readFileSync(join(here, 'worker.mjs')));
+  writeFileSync(join(outDir, 'manifest.json'), JSON.stringify({release: built.release, base: built.base,
+    worker: workerName(built.release), files: built.manifest, skin: built.skin}, null, 2) + '\n');
+  writeFileSync(join(outDir, 'wrangler.toml'), [
+    `name = "${workerName(built.release)}"`,
+    'main = "worker.mjs"',
+    'compatibility_date = "2026-11-01"',
+    'workers_dev = false',
+    'preview_urls = false',
+    '',
+    '# Reached only through the member-dashboard-chat-worker service binding.',
+    '[[services]]',
+    'binding = "SKIN"',
+    `service = "${SKIN_WORKER}"`,
+    '',
+    '[assets]',
+    'directory = "./assets"',
+    'binding = "ASSETS"',
+    'run_worker_first = true',
+    'html_handling = "none"',
+    'not_found_handling = "none"',
+    '',
+  ].join('\n'));
+}
+
+function main() {
+  const i = process.argv.indexOf('--out');
+  assert.ok(i > 0 && process.argv[i + 1], 'usage: build.mjs --out <dir>');
+  const built = buildOrigin();
+  write(process.argv[i + 1], built);
+  const total = Object.values(built.manifest).reduce((n, f) => n + f.bytes, 0);
+  console.log(JSON.stringify({release: built.release, worker: workerName(built.release), files: built.files.size,
+    bytes: total, skin_files: Object.keys(built.skin).length}, null, 2));
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try { main(); } catch (error) { console.error(error.message); process.exitCode = 1; }
+}
