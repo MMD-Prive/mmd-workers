@@ -1,6 +1,7 @@
 import {assets as brandAssets} from './pr23-art.mjs';
 import {curatedHeaderCss, reviewHeroAssets, sigilPaletteCss} from './next-lv-assets.mjs';
 import {kenjiCtaQa} from './kenji-cta-qa.mjs';
+import {bookingImages} from './kenji-booking-art.mjs';
 import {privateEntry} from './private-entry-qa.mjs';
 import {bookingScreen} from './screens.mjs';
 import {bookingPrivate,privateEnabled} from './private-handoff/served-adapter.mjs';
@@ -68,8 +69,20 @@ const curatedBookingHero = `(() => {
       head.prepend(image);
     }, {once:true});
   }
-  decorate();
-  new MutationObserver(decorate).observe(app, {childList:true, subtree:true, attributes:true, attributeFilter:['data-view']});
+  // The booking skin's SĪGIL cover still points at the access-check portrait.
+  // Swap only that cover to the Kenji-with-folio image; access screens keep theirs.
+  function privateCover() {
+    if (document.body.dataset.world !== 'sigil') return;
+    for (const cover of app.querySelectorAll('.kenji-booking-cover.is-private .kenji-booking-photo img')) {
+      if (cover.dataset.cover === 'private-booking') continue;
+      cover.dataset.cover = 'private-booking';
+      cover.src = '/booking-test/kenji-booking/private-booking-cover.webp';
+      cover.alt = 'Kenji หันแฟ้มเข้าหาลูกค้า';
+    }
+  }
+  function decorateAll() { decorate(); privateCover(); }
+  decorateAll();
+  new MutationObserver(decorateAll).observe(app, {childList:true, subtree:true, attributes:true, attributeFilter:['data-view']});
   // V Final Home resolves Curated or Private from the same LINE QA session.
   document.addEventListener('click', event => {
     const world = document.body.dataset.world;
@@ -169,6 +182,10 @@ export default {async fetch(request,env,ctx){
    if (brandKey) {
     const logo = brandAssets[brandKey];
     const bytes = request.method === 'HEAD' ? null : Uint8Array.from(atob(logo.split(',')[1]), ch => ch.charCodeAt(0));
+    return new Response(bytes, {headers:{'Content-Type':'image/webp','Cache-Control':'private, no-store'}});
+   }
+   if (url.pathname === prefix+'kenji-booking/private-booking-cover.webp') {
+    const bytes = request.method === 'HEAD' ? null : Uint8Array.from(atob(bookingImages['kenji-booking/private-booking-cover.webp']), ch => ch.charCodeAt(0));
     return new Response(bytes, {headers:{'Content-Type':'image/webp','Cache-Control':'private, no-store'}});
    }
    const art = bookingArt.get(url.pathname);
