@@ -17,6 +17,11 @@ on:
         description: Exact main tooling SHA approved for the selected Worker
         type: string
         required: true
+      candidate_version:
+        description: 'check-candidate only: the uploaded version id to re-check (read-only)'
+        type: string
+        required: false
+        default: ''
 permissions:
   contents: read
   actions: read
@@ -98,3 +103,29 @@ jobs:
           path: ${{ runner.temp }}/kenji-care-back-prepare.json
           retention-days: 7
           if-no-files-found: error
+  check-candidate:
+    # Read-only: re-runs every post-upload check on an uploaded candidate. Read token only; no upload or traffic change.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'mmdprive' && inputs.production_approved == false && inputs.approval_ref == 'check-candidate'
+    needs: [contracts]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Re-check the uploaded candidate against 69b204e3 (read-only)
+        env:
+          CARE_BACK_OPERATION: check-candidate
+          CANDIDATE_VERSION: ${{ inputs.candidate_version }}
+          CF_READ_TOKEN: ${{ secrets.MMD_CLOUDFLARE_WORKERS_READ_TOKEN }}
+        run: node scripts/kenji-care-back-upload.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kenji-care-back-check-${{ github.run_id }}
+          path: ${{ runner.temp }}/kenji-care-back-check.json
+          retention-days: 7
+          if-no-files-found: ignore

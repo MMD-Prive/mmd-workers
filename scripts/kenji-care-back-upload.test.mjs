@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {pins,applyExact,locate,build,paths,transport,readOwnerControl,runUpload,careBackSourceMap,readbackModuleHashes,verifyReadbackHashes,
-  candidateBindings,uploadBodyInScope,baselineConfig,verifyCandidateConfig,latestSettings,latestVersion,preparePins,bindingsFingerprint} from './kenji-care-back-upload.mjs';
+  candidateBindings,uploadBodyInScope,baselineConfig,verifyCandidateConfig,latestSettings,latestVersion,preparePins,checkCandidate,configDiff,bindingsFingerprint} from './kenji-care-back-upload.mjs';
 import {report} from './care-back-settings-fingerprint.mjs';
 import {createKillSwitchReadback} from './kenji-3322-upload-evidence.mjs';
 const sha=x=>createHash('sha256').update(x).digest('hex');
@@ -271,4 +271,31 @@ test('real Owner projection matches the latest-settings pin and the 69b204e3 fla
  const r=report(s);assert.deepEqual(r.next_lv_flag,{type:'plain_text',text:'true'});
  baselineConfig({resources:{bindings:s.bindings}});
  assert.equal(r.line_auto_reply.text,'true');
+});
+
+test('check-candidate is read-only, never throws, and names what differs without secret values',async()=>{
+ const v=baselineV(),read=structuredClone(v);read.id='5b017ff9-e088-4d29-8ec6-fffecbddd4ea';
+ read.resources.script={handlers:['fetch']};read.resources.bindings.find(b=>b.name==='TOKEN').text='never-shown';
+ read.resources.bindings.find(b=>b.name==='FILL_0').text='changed';
+ const d=configDiff(read,v);
+ assert.deepEqual(Object.keys(d).sort(),['bindings','script']);
+ assert.deepEqual(d.bindings,[{name:'FILL_0',in_candidate:true,in_baseline:true,type:'plain_text',differing_fields:['text']}]);
+ assert.ok(!JSON.stringify(d).includes('never-shown'));
+ const methods=[],saved=[];
+ const call=async(path,method='GET')=>{methods.push(method);
+   if(path===paths.deployment)return {deployments:[{versions:[{version_id:B,percentage:100}]}]};
+   if(path===paths.version(B))return v;
+   if(path===paths.version(read.id))return read;
+   if(path===paths.list)return {items:[{id:read.id},{id:B}]};
+   if(path===paths.settings)return {bindings:v.resources.bindings};
+   throw new Error('no artifact in fixture');};
+ assert.throws(()=>latestVersion({items:[{id:read.id}]}),/latest version drift/);
+ latestVersion({items:[{id:read.id}]},read.id);
+ const out=await checkCandidate({call,save:x=>saved.push(x),syntax:()=>{},candidateVersion:read.id});
+ assert.equal(out.status,'candidate-check-failed');
+ assert.equal(out.checks.active_is_baseline,'ok');
+ assert.match(out.checks.rebuild_expected_candidate,/^FAILED: no artifact/,'gets past the latest-version check');
+ assert.equal(out.checks.latest_settings_flag_on,'ok');
+ assert.ok(methods.every(m=>m==='GET'));
+ await assert.rejects(checkCandidate({call,save:()=>{},syntax:()=>{},candidateVersion:'latest'}),/candidate_version required/);
 });
