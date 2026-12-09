@@ -132,7 +132,7 @@ async function load(world, view, lang = 'th', origin = qaOrigin, membershipStatu
     const dom = await load('sigil','membership','th',qaOrigin,status);
     const main = dom.window.document.querySelector('main');
     if (status === 200) {
-      for (const value of ['Premium','สมาชิกปัจจุบัน','2027-01-31','2,500 บาท','2029-01-31']) assert.ok(main.textContent.includes(value), value);
+      for (const value of ['Premium','สมาชิกปัจจุบัน','31 ม.ค. 2570','2,500 บาท','31 ม.ค. 2572']) assert.ok(main.textContent.includes(value), value);
       // Premium has retouched card art; no test-package flag without simulated.
       assert.equal(main.querySelector('figure.member-card-art img')?.getAttribute('src'),'member-card/premium.webp');
       assert.equal(main.querySelector('.member-card-flag'),null);
