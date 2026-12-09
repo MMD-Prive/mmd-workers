@@ -3,20 +3,37 @@
   "worker": "member-dashboard-chat-worker",
   "source_merge_sha": "3db20a715a7899c38c719b64f67e880220c1f978",
   "source_pr_head_sha": "7d60fb63224c383c491bd72be3f18268cc00a040",
-  "baseline_deployment": "f05e2d82-0642-4bb8-b85a-10bf0f40603f",
-  "baseline_version": "f5177057-c42e-4fdd-b35b-f1daeaa571ec",
+  "baseline_version": "b4ea9d5a-dfc4-4769-951f-bc1ca3f0c20c",
   "baseline_percent": 100,
-  "baseline_sha256": "7e1db6662a5c3c8a4d924d22a970a64ece621dc2b0ed76620a47c9deca1ebe1e",
-  "candidate_sha256": "57a3109864a47c00df4fd5e6fc3b68a1fd3d9813dc3a762f92b9b49e3089cacd",
+  "baseline_sha256": "ae0835e7806fa8459765efe771f998f7f2d30577c293353686779be1377c9602",
+  "candidate_sha256": null,
   "module": "guide-notification-entry.js",
   "baseline_module_sha256": {
-    "guide-notification-entry.js": "7e1db6662a5c3c8a4d924d22a970a64ece621dc2b0ed76620a47c9deca1ebe1e",
-    "guide-notification-entry.js.map": "234c71d7ffa67720a778ddac02248b1863c505454df18ec661d4a100281030af"
+    "care-back-poster.mjs": "26bcd1f94e69da6b34b44ecdf7fc226b3de0d47defa02b149b54989a8421fad4",
+    "cast-portraits.mjs": "a436c11f0fe69f1c29346599513341a439ef6014e5d6be8ce57379606cd1488b",
+    "curated-releases.mjs": "10ffd21793eb3841cef552508d1bd17f398c33b1d78059c137188e774c880cd1",
+    "entry-brand.mjs": "d4038a051b73ef55b2b9d150f2a869c5621a9fc53f936c35657d386546a4d438",
+    "guide-notification-entry.js": "ae0835e7806fa8459765efe771f998f7f2d30577c293353686779be1377c9602",
+    "home-art.mjs": "6a9c3a19f0b02ab68a8b2fff88991ce7dcc66ef13b627b2115cc9c673aaf652d",
+    "kenji-discovery.mjs": "206bbf7007ebb1a3c18ce7b8c5587856ccfdea84b243ce5e634d83913ee3eb3c",
+    "kenji-home-link.mjs": "b14a77dd17fa4630a7160650237a112584621cd9bb277b380714e83d468a9574",
+    "kenji-live-skin.mjs": "b540ae91bffc54b53b52e4ed52c4e18e2cd8d2ce4a6f97133256b0de468d8f6b",
+    "kenji-live.mjs": "25291ca20f096843451e349b8f091797c4eb5994ba163cf57149984591338d59",
+    "kenji-lock-assets.mjs": "844b30a4c923951510bbc5cf2797893ea60f3ebb52d849f0a88d5571e337d82b",
+    "kenji-sourcing-return.mjs": "a4dc3a4f08a58f90f9c21df361294c21c21da7022fe2764e16324f06d23e645f",
+    "liff-home-return-shell.mjs": "2a0c40203c3e350f12dff8b2804f8e28444b8bf0b73e3b0084e8d6a2ac6154b5",
+    "locale-art.mjs": "6326f767568c9efb470522ba0240c0c078a41f91c6de51f7bf4c2868cc80ce74",
+    "locale-fonts.mjs": "7faceb555f1763138450af416b965aa91582012e8d54d2a7fae745056200c780",
+    "member-home.mjs": "80163fb3b52acbb3111b15b1bcd289316aa085f6b8317229326def11d0169b97",
+    "member-locale.mjs": "ab8eb6b2dfcb127cef353f1aa57cd3195f4491c14e0d98c5d409d94e2ba67a8b",
+    "my-mmd-home-return.mjs": "05bda032c60ad61b4979fa935cb60eecd8e1c8caad74abd08030e5ecfc4aeb32",
+    "my-mmd-next-lv-pinned-origin.js": "5aaacda7018a15e7ff892a4ea08cd8667d3e05bf043f075db34d083cceafe824",
+    "my-mmd-production-next-lv.js": "ba82e5649cec9b6cab6ce5130c701b9f2b67f735e818b04f2ea4ea28636f2149",
+    "payment-center-locale.mjs": "96710e8766915d815f7ca993427ece6830defedfd39c2b5c9da54e7d84f7d507",
+    "guide-notification-entry.js.map": "826f6f7dd308a91e0afdba9ce58d9820ccc5532b8c9f509a68cdf1a05235475a"
   },
   "offset_units": "UTF-16 code units after preceding edits",
-  "settings_projection_sha256": "19e5820d2afae2811cc574c33cd29590f8ee5284c76649fa98b600cba44d0bbe",
   "expected_flags": {
-    "KENJI_LINE_APPROVED_PROMO_ENABLED": "true",
     "KENJI_LINE_REPLY_CATEGORY_MODE": "approved_qa_promo",
     "KENJI_OWNER_LINE_FAQ_ENABLED": "false",
     "KENJI_OWNER_LINE_RULES_ENABLED": "true",
@@ -31,7 +48,7 @@
   "patches": [
     {
       "id": "phase2End",
-      "offset": 98172,
+      "offset": null,
       "before": "phase2End = Date.parse(\"2026-12-11T00:00:00+07:00\");",
       "after": "phase2End = Date.parse(\"2026-12-14T00:00:00+07:00\");",
       "before_sha256": "2263019605cc0f29f0447b54d267c06fdbeab8b17666e912c443f19d15cbccdb",
@@ -39,7 +56,7 @@
     },
     {
       "id": "phase2Overview",
-      "offset": 98229,
+      "offset": null,
       "before": "phase2Overview = \"CARE BACK Phase 2 \\u0E40\\u0E1B\\u0E34\\u0E14\\u0E15\\u0E23\\u0E27\\u0E08\\u0E2A\\u0E34\\u0E17\\u0E18\\u0E34\\u0E4C\\u0E42\\u0E1B\\u0E23 1+1 \\u0E16\\u0E36\\u0E07 10 \\u0E18.\\u0E04. 2569 \\u0E40\\u0E27\\u0E25\\u0E32 23:59 \\u0E19. \\u0E15\\u0E32\\u0E21\\u0E40\\u0E27\\u0E25\\u0E32\\u0E44\\u0E17\\u0E22 \\u0E2A\\u0E33\\u0E2B\\u0E23\\u0E31\\u0E1A\\u0E2A\\u0E21\\u0E32\\u0E0A\\u0E34\\u0E01\\u0E17\\u0E35\\u0E48\\u0E2A\\u0E21\\u0E31\\u0E04\\u0E23\\u0E01\\u0E48\\u0E2D\\u0E19 30 \\u0E01.\\u0E22. 2569 \\u0E41\\u0E25\\u0E30\\u0E22\\u0E31\\u0E07\\u0E44\\u0E21\\u0E48\\u0E40\\u0E04\\u0E22\\u0E44\\u0E14\\u0E49\\u0E23\\u0E31\\u0E1A\\u0E2A\\u0E34\\u0E17\\u0E18\\u0E34\\u0E4C 1+1 \\u0E04\\u0E23\\u0E31\\u0E1A\\n\\n\\u0E2A\\u0E21\\u0E31\\u0E04\\u0E23\\u0E43\\u0E2B\\u0E21\\u0E48\\u0E2B\\u0E23\\u0E37\\u0E2D\\u0E15\\u0E48\\u0E2D\\u0E2D\\u0E32\\u0E22\\u0E38 Premium \\u0E15\\u0E31\\u0E49\\u0E07\\u0E41\\u0E15\\u0E48 27 \\u0E1E.\\u0E22. 2569 \\u0E41\\u0E25\\u0E30\\u0E22\\u0E2D\\u0E14\\u0E22\\u0E37\\u0E19\\u0E22\\u0E31\\u0E19\\u0E20\\u0E32\\u0E22\\u0E43\\u0E19\\u0E01\\u0E33\\u0E2B\\u0E19\\u0E14 \\u0E23\\u0E31\\u0E1A\\u0E42\\u0E1A\\u0E19\\u0E31\\u0E2A\\u0E40\\u0E1E\\u0E34\\u0E48\\u0E21 90 \\u0E27\\u0E31\\u0E19 \\u0E04\\u0E23\\u0E31\\u0E49\\u0E07\\u0E40\\u0E14\\u0E35\\u0E22\\u0E27\\u0E15\\u0E48\\u0E2D\\u0E1A\\u0E31\\u0E0D\\u0E0A\\u0E35 \\u0E14\\u0E39\\u0E2A\\u0E34\\u0E17\\u0E18\\u0E34\\u0E4C\\u0E02\\u0E2D\\u0E07\\u0E1A\\u0E31\\u0E0D\\u0E0A\\u0E35\\u0E44\\u0E14\\u0E49\\u0E17\\u0E35\\u0E48 My Status \\u0E04\\u0E23\\u0E31\\u0E1A\";",
       "after": "phase2Overview = \"CARE BACK Phase 2 เปิดตรวจสิทธิ์โปร 1+1 ถึง 13 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย สำหรับสมาชิกที่สมัครก่อน 30 ก.ย. 2569 และยังไม่เคยได้รับสิทธิ์ 1+1 ครับ\\n\\nสมัครใหม่หรือต่ออายุ Premium ตั้งแต่ 27 พ.ย. 2569 และยืนยันยอดภายใน 13 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย รับโบนัสเพิ่ม 90 วัน ครั้งเดียวต่อบัญชี ดูสิทธิ์ของบัญชีได้ที่ My Status ครับ\";",
       "before_sha256": "0d15c2ded52b8ecb81c83322a48423ff145293a3c4dd332b1dfd5097df57c43e",
@@ -48,17 +65,41 @@
   ],
   "line_parity": {
     "scope": "LINE approved_qa_promo CARE BACK / Promotion deadline only; MY MMD CTA and guards unchanged",
-    "baseline_entry_sha256": "7e1db6662a5c3c8a4d924d22a970a64ece621dc2b0ed76620a47c9deca1ebe1e",
-    "candidate_entry_sha256": "57a3109864a47c00df4fd5e6fc3b68a1fd3d9813dc3a762f92b9b49e3089cacd",
-    "unchanged_companion_count": 0
+    "baseline_entry_sha256": "ae0835e7806fa8459765efe771f998f7f2d30577c293353686779be1377c9602",
+    "candidate_entry_sha256": null,
+    "unchanged_companion_count": 20
   },
   "candidate_source_map": {
     "mode": "line-start mapping to SHA-verified generated baseline",
-    "sha256": "106c687525ce58e9bfa0d1fe9ef81383103fbc9c20361e004a19a978d3be79b1",
-    "canonical_sha256": "fb1afb815f5a2a344ef72851fca61f128e5cb78bb0f546d2266aab65e968d99e"
+    "sha256": null,
+    "canonical_sha256": null
   },
   "kill_switch_readback": {
     "mode": "authenticated-get-canonical-runtime-row",
     "admin_version": "23976cba-f427-4013-842e-1c6f16806ca6"
-  }
+  },
+  "latest_settings": {
+    "version_prefix": "417e0c78",
+    "binding_count": 114,
+    "baseline_binding_count": 113,
+    "sha256": "982b225a0bde9f6701f646462a94b73873ecd65684ebf9aed6634f4dcd1bc1c5",
+    "note": "Owner-verified Settings API projection. Matches 417e0c78 (Next LV flag on, promoted 16:04:57 and rolled back 16:05:14 on 9 Dec 2569). The candidate must not inherit from it."
+  },
+  "next_lv_guard": {
+    "name": "MY_MMD_PRODUCTION_NEXT_LV_ENABLED",
+    "type": "plain_text",
+    "text": "false",
+    "latest_text": "true"
+  },
+  "preserved_from_baseline": [
+    "LINE_AUTO_REPLY_ENABLED"
+  ],
+  "pending_pins": [
+    "patches[].offset",
+    "candidate_sha256",
+    "line_parity.candidate_entry_sha256",
+    "candidate_source_map.sha256",
+    "candidate_source_map.canonical_sha256",
+    "latest_settings.version_id"
+  ]
 }
