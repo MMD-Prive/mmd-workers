@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {digests, localFiles} from '../isolated-qa-staging-worker/next-lv/next-lv-assets.mjs';
-import {buildOrigin, skinDigests, moduleFiles, write, workerName, MOUNT, STAGING_MOUNT, SKIN_WORKER} from './build.mjs';
+import {buildOrigin, skinDigests, moduleFiles, write, workerName, MOUNT, STAGING_MOUNT, SKIN_WORKER, SKIN_HOST} from './build.mjs';
 
 const sha = b => createHash('sha256').update(b).digest('hex');
 const fakeFiles = () => moduleFiles();
@@ -66,7 +66,10 @@ test('origin serves the two pages and pinned files only, always with the release
     const key = new URL(req.url).pathname.slice(1);
     return built.files.has(key) ? new Response(built.files.get(key)) : new Response(null, {status: 404});
   }}, SKIN: {fetch: async req => {
-    assert.equal(new URL(req.url).pathname, STAGING_MOUNT + skinKey.replace(/.*/, k => k));
+    // The skin Worker 404s any other hostname; staging calls it with this one.
+    assert.equal(new URL(req.url).hostname, SKIN_HOST);
+    assert.equal(SKIN_HOST, 'my-mmd-skin-qa-20261117.malemodel-bkk.workers.dev');
+    assert.equal(new URL(req.url).pathname, STAGING_MOUNT + skinKey);
     return new Response(skinBytes[skinKey]);
   }}};
   const get = (path, method = 'GET') => worker.fetch(new Request('https://origin.internal' + path, {method}), env);
