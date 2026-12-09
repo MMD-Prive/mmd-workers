@@ -67,7 +67,8 @@ test('scoped LINE parity and source-map hash are pinned, without release authori
  assert.equal(pins.line_parity.baseline_entry_sha256,pins.baseline_sha256);
  assert.equal(pins.line_parity.candidate_entry_sha256,pins.candidate_sha256);
  assert.equal(pins.line_parity.unchanged_companion_count,Object.keys(pins.baseline_module_sha256).length-2);
- assert.equal(pins.release_ready,false);
+ assert.equal(pins.release_ready,true);
+ assert.equal(pins.source_merge_sha,pins.source_merge_shas['3463']);
  assert.match(pins.candidate_sha256,/^[a-f0-9]{64}$/);
  assert.match(pins.candidate_source_map.sha256,/^[a-f0-9]{64}$/);
  assert.match(pins.candidate_source_map.canonical_sha256,/^[a-f0-9]{64}$/);
