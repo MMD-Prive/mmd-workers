@@ -11,7 +11,8 @@ import { pathToFileURL } from 'node:url';
 
 const here = new URL('.', import.meta.url);
 const pins = JSON.parse(readFileSync(new URL('baseline.json', here)));
-const patchedFile = new URL(pins.patches['member-home.mjs'].file, here);
+// Live since the Next LV release: the baseline's member-home.mjs is this file.
+const patchedFile = new URL('live/member-home.mjs', here);
 const originalFile = new URL('live/member-home.b4ea9d5a.mjs', here);
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -43,8 +44,8 @@ const inner = { fetch: async request => new Response('inner ' + new URL(request.
 const anonymous = async () => ({ ok: false, status: 401 });
 
 test('the patch is the pinned file and only adds the Next LV handoff to the original', () => {
-  assert.equal(sha(readFileSync(patchedFile)), pins.patches['member-home.mjs'].sha256);
-  assert.equal(sha(readFileSync(originalFile)), pins.patches['member-home.mjs'].from);
+  assert.equal(sha(readFileSync(patchedFile)), pins.modules['member-home.mjs']);
+  assert.equal(sha(readFileSync(originalFile)), '80163fb3b52acbb3111b15b1bcd289316aa085f6b8317229326def11d0169b97');
   const original = readFileSync(originalFile, 'utf8').split('\n');
   const patchedLines = readFileSync(patchedFile, 'utf8').split('\n');
   assert.deepEqual(patchedLines.filter(line => !original.includes(line)).length, 6);

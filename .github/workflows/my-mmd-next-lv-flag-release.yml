@@ -1,11 +1,12 @@
-name: MY MMD Next LV flag release
+name: MY MMD Next LV release
 
-# Turns on MY_MMD_PRODUCTION_NEXT_LV_ENABLED on Production without changing
-# Gateway code: the candidate reuses the 22 modules of live b4ea9d5a byte for
-# byte and inherits all of its bindings, plus the one flag.
+# Release defined by member-dashboard-chat-worker/releases/next-lv-flag/baseline.json.
+# Current: point Production MY MMD Home at the V Final origin. The candidate reuses
+# the 22 modules of live 5b017ff9 byte for byte except two reviewed Gateway patches,
+# and inherits every binding except MY_MMD_NEXT_LV_ORIGIN / MY_MMD_NEXT_LV_RELEASE.
 # prepare: read only. upload: inactive version only. promote: 100% to the
 # checked candidate, public smoke, automatic rollback on failure.
-# rollback: back to b4ea9d5a from the candidate.
+# rollback: back to 5b017ff9 from the candidate.
 
 on:
   pull_request:

@@ -1,13 +1,14 @@
-// Turn on MY MMD Next LV for Production without changing any Gateway code.
+// Point Production MY MMD Home at the V Final origin without rebuilding the Gateway.
 //
-// Live member-dashboard-chat-worker b4ea9d5a is a curated module set that the
-// repo cannot rebuild, and a dashboard variable edit builds on the latest upload
-// instead of the active version. So the flag is added by uploading a new version
-// whose 22 modules are byte-for-byte the baseline's and whose bindings all
-// inherit from it, plus one plain-text MY_MMD_PRODUCTION_NEXT_LV_ENABLED="true".
-// The one code change is the reviewed patch in baseline.json "patches":
-// member-home.mjs hands Home and its entry to the Next LV route when the flag is
-// on (its outer wrapper otherwise answers /my-mmd/ before Next LV is reached).
+// Live member-dashboard-chat-worker is a curated module set the repo cannot
+// rebuild, and a dashboard variable edit builds on the latest upload instead of
+// the active version. So the change is a new version whose modules are
+// byte-for-byte the pinned baseline's except the reviewed patches in
+// baseline.json "patches", whose bindings all inherit from the baseline except
+// the pinned "writes":
+//   - my-mmd-next-lv-pinned-origin.js serves the V Final origin as built (no rewriting)
+//   - my-mmd-production-next-lv.js opens membership as /my-mmd/?view=membership
+//   - MY_MMD_NEXT_LV_ORIGIN / MY_MMD_NEXT_LV_RELEASE point at the V Final origin
 //
 // Operations:
 //   prepare  - read only: check the baseline, the origin and the payload
@@ -40,7 +41,7 @@ export const patched = new Map(Object.entries(pins.patches ?? {}).map(([name, pa
   assert.equal(pins.modules[name], patch.from, 'Patch base drift: ' + name);
   return [name, bytes];
 }));
-export const MESSAGE = 'MY MMD Next LV flag on; baseline=' + pins.baseline + '; release=' + pins.origin.release +
+export const MESSAGE = 'MY MMD V Final origin; baseline=' + pins.baseline + '; release=' + pins.origin.release +
   (patched.size ? '; patched=' + [...patched.keys()].sort().join(',') : '');
 const stable = x => Array.isArray(x) ? x.map(stable) : x && typeof x === 'object'
   ? Object.fromEntries(Object.keys(x).sort().map(key => [key, stable(x[key])])) : x;
@@ -54,6 +55,10 @@ const moduleDigest = module => isMap(module) ? fingerprint(JSON.parse(bytesOf(mo
 const byCodePoint = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const shape = list => list.map(b => [b.name, b.type]).sort((a, b) => byCodePoint(a[0], b[0]));
 const byName = list => new Map(list.map(b => [b.name, b]));
+const written = new Map(pins.writes.map(w => [w.name, w]));
+const bindingFields = b => Object.fromEntries(Object.entries(b).filter(([k]) => ['name', 'type', 'text', 'service', 'environment'].includes(k)));
+export const writesMatch = list => list.length === pins.writes.length &&
+  list.every(b => written.has(b.name) && fingerprint(bindingFields(b)) === fingerprint(written.get(b.name)));
 const separateMutations = ['assets', 'containers', 'exports', 'migrations', 'package_dependencies', 'exports_reconciliation'];
 const config = v => ({
   main_module: v.main_module, compatibility_date: v.compatibility_date,
@@ -75,9 +80,9 @@ export function checkBaseline(artifact) {
   for (const module of artifact.modules) assert.equal(sha(bytesOf(module)), pins.modules[module.name], 'Module drift: ' + module.name);
   assert.deepEqual(shape(artifact.bindings), pins.bindings, 'Binding set changed');
   const named = byName(artifact.bindings);
-  assert.equal(named.get('MY_MMD_NEXT_LV_ORIGIN').service, pins.origin.worker, 'Origin binding changed');
-  assert.equal(named.get('MY_MMD_NEXT_LV_RELEASE').text, pins.origin.release, 'Release variable changed');
-  assert.ok(!named.has(pins.flag.name), 'Baseline already carries the flag');
+  assert.equal(named.get('MY_MMD_NEXT_LV_ORIGIN').service, pins.from.worker, 'Origin binding changed');
+  assert.equal(named.get('MY_MMD_NEXT_LV_RELEASE').text, pins.from.release, 'Release variable changed');
+  assert.equal(named.get(pins.flag.name)?.text, pins.flag.text, 'Next LV flag is not on in the baseline');
   assert.ok(Array.isArray(artifact.urls) && artifact.urls.length === 0, 'Baseline has preview URLs');
 }
 
@@ -87,8 +92,8 @@ export function makePayload(artifact) {
   return {
     ...metadata,
     bindings: [
-      ...artifact.bindings.map(b => ({ name: b.name, type: 'inherit', version_id: pins.baseline })),
-      { name: pins.flag.name, type: 'plain_text', text: pins.flag.text },
+      ...artifact.bindings.filter(b => !written.has(b.name)).map(b => ({ name: b.name, type: 'inherit', version_id: pins.baseline })),
+      ...pins.writes.map(w => ({ ...w })),
     ].sort((a, b) => byCodePoint(a.name, b.name)),
     modules: artifact.modules.map(module => patched.has(module.name)
       ? { ...module, content_base64: patched.get(module.name).toString('base64') } : module),
@@ -111,12 +116,11 @@ export function checkCandidate(baseline, candidate) {
     const expected = patched.has(module.name) ? sha(patched.get(module.name)) : moduleDigest(base.get(module.name));
     assert.equal(moduleDigest(module), expected, 'Module differs: ' + module.name);
   }
-  const flag = candidate.bindings.find(b => b.name === pins.flag.name);
-  assert.deepEqual(flag && { type: flag.type, text: flag.text }, { type: 'plain_text', text: pins.flag.text }, 'Flag binding missing');
-  const rest = candidate.bindings.filter(b => b.name !== pins.flag.name);
+  assert.ok(writesMatch(candidate.bindings.filter(b => written.has(b.name))), 'Written bindings differ from the pins');
+  const rest = candidate.bindings.filter(b => !written.has(b.name));
   // Secret bindings are compared by name and type; every readable field must match.
   assert.equal(fingerprint(rest.sort((a, b) => byCodePoint(a.name, b.name))),
-    fingerprint([...baseline.bindings].sort((a, b) => byCodePoint(a.name, b.name))), 'Bindings differ beyond the flag');
+    fingerprint(baseline.bindings.filter(b => !written.has(b.name)).sort((a, b) => byCodePoint(a.name, b.name))), 'Bindings differ beyond the pinned writes');
 }
 
 export function cloudflare(token, fetcher = fetch, { write = false } = {}) {
@@ -127,8 +131,8 @@ export function cloudflare(token, fetcher = fetch, { write = false } = {}) {
     const read = method === 'GET' && body === undefined &&
       (reads.has(path) || (UUID.test(id ?? '') && [paths.version(id), paths.artifact(id)].includes(path)));
     const upload = write && method === 'POST' && path === paths.upload && body?.annotations?.['workers/message'] === MESSAGE &&
-      body.bindings.filter(b => b.type !== 'inherit').length === 1 &&
-      body.bindings.every(b => b.type === 'inherit' ? b.version_id === pins.baseline : b.name === pins.flag.name);
+      writesMatch(body.bindings.filter(b => b.type !== 'inherit')) &&
+      body.bindings.every(b => b.type !== 'inherit' || (b.version_id === pins.baseline && !written.has(b.name)));
     const deploy = write && method === 'POST' && path === paths.deployments && body?.strategy === 'percentage' &&
       body.versions?.length === 1 && body.versions[0].percentage === 100;
     assert.ok(read || upload || deploy, 'Request is outside the Next LV flag release scope');
@@ -146,9 +150,9 @@ export function cloudflare(token, fetcher = fetch, { write = false } = {}) {
   };
 }
 
-// Public checks after the flag is on: the old LINE/Kenji/payment surface still
-// answers, /my-mmd/ now hands off to LINE verification, and a Next LV asset is
-// served through the pinned origin with the pinned release stamp.
+// Public checks after the swap: the LINE/Kenji/payment surface still answers,
+// /my-mmd/ still hands off to LINE verification, a V Final file and a skin file
+// (read through the origin's SKIN binding, digest-checked) carry the new release.
 export async function smoke(get = (url, init) => fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(10_000), ...init })) {
   const www = 'https://www.mmdbkk.com';
   const apex = 'https://mmdbkk.com';
@@ -168,10 +172,11 @@ export async function smoke(get = (url, init) => fetch(url, { redirect: 'manual'
       assert.equal(r.status, 303, 'Next LV home handoff');
       assert.equal(r.headers.get('location'), '/member/liff?intent=status', 'Next LV home handoff target');
     }),
-    get(apex + '/my-mmd/my-mmd-next-lv/sigil-membership/assets/sigil-hero.webp').then(r => {
-      assert.equal(r.status, 200, 'Next LV origin asset');
-      assert.equal(r.headers.get('x-mmd-next-lv-release'), pins.origin.release, 'Next LV origin release');
-    }),
+    ...['next-runtime.css', 'brand/mmd-2027.webp'].map(file =>
+      get(apex + '/my-mmd/_next-assets/' + pins.origin.release + '/' + file).then(r => {
+        assert.equal(r.status, 200, 'V Final file ' + file);
+        assert.equal(r.headers.get('x-mmd-next-lv-release'), pins.origin.release, 'V Final release ' + file);
+      })),
   ];
   const failed = (await Promise.allSettled(checks)).filter(result => result.status === 'rejected');
   if (failed.length) throw new Error('Smoke: ' + failed.map(x => x.reason.message).join('; '));
@@ -195,7 +200,7 @@ async function readBaseline(request) {
 export async function run({ operation, request, candidate, runId = '0', check = smoke, report = console.log }) {
   if (operation === 'prepare' || operation === 'upload') {
     const { artifact, payload } = await readBaseline(request);
-    const plan = { baseline: pins.baseline, modules: payload.modules.length, bindings: payload.bindings.length, flag: pins.flag, release: pins.origin.release };
+    const plan = { baseline: pins.baseline, modules: payload.modules.length, bindings: payload.bindings.length, writes: pins.writes.map(w => w.name), release: pins.origin.release };
     if (operation === 'prepare') return { ...plan, status: 'prepared-no-upload' };
     const uploaded = await request(paths.upload, { method: 'POST', body: payload });
     report(JSON.stringify({ ...plan, status: 'uploaded-verification-pending', candidate: uploaded.id }));
@@ -209,7 +214,7 @@ export async function run({ operation, request, candidate, runId = '0', check = 
     method: 'POST', body: { strategy: 'percentage', versions: [{ version_id: version, percentage: 100 }], annotations: { 'workers/message': message } },
   });
   const rollback = async reason => {
-    await deploy(pins.baseline, 'MY MMD Next LV flag rollback run ' + runId);
+    await deploy(pins.baseline, 'MY MMD V Final origin rollback run ' + runId);
     assert.equal(activeVersion(await request(paths.deployments)).version, pins.baseline, 'Rollback not confirmed');
     report(JSON.stringify({ status: 'rolled-back', version: pins.baseline, reason }));
   };
@@ -224,7 +229,7 @@ export async function run({ operation, request, candidate, runId = '0', check = 
   assert.equal(operation, 'promote', 'Unknown operation');
   const { artifact } = await readBaseline(request);
   checkCandidate(artifact, await request(paths.artifact(candidate)));
-  await deploy(candidate, 'MY MMD Next LV flag promotion run ' + runId);
+  await deploy(candidate, 'MY MMD V Final origin promotion run ' + runId);
   try {
     assert.equal(activeVersion(await request(paths.deployments)).version, candidate, 'Candidate not at 100%');
     await retry(check);
