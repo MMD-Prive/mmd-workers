@@ -15,8 +15,8 @@ export const CATEGORY_REPLY_GRANT = Symbol('kenji-approved-reply');
 const phase2StatusUrl = 'https://www.mmdbkk.com/member/liff?intent=status&world=public';
 const phase2Label = 'เช็กสิทธิ์และต่ออายุ';
 const phase2Start = Date.parse('2026-11-27T00:00:00+07:00');
-const phase2End = Date.parse('2026-12-11T00:00:00+07:00');
-const phase2Overview = 'CARE BACK Phase 2 เปิดตรวจสิทธิ์โปร 1+1 ถึง 10 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย สำหรับสมาชิกที่สมัครก่อน 30 ก.ย. 2569 และยังไม่เคยได้รับสิทธิ์ 1+1 ครับ\n\nสมัครใหม่หรือต่ออายุ Premium ตั้งแต่ 27 พ.ย. 2569 และยอดยืนยันภายในกำหนด รับโบนัสเพิ่ม 90 วัน ครั้งเดียวต่อบัญชี ดูสิทธิ์ของบัญชีได้ที่ My Status ครับ';
+const phase2End = Date.parse('2026-12-14T00:00:00+07:00');
+const phase2Overview = 'CARE BACK Phase 2 เปิดตรวจสิทธิ์โปร 1+1 ถึง 13 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย สำหรับสมาชิกที่สมัครก่อน 30 ก.ย. 2569 และยังไม่เคยได้รับสิทธิ์ 1+1 ครับ\n\nสมัครใหม่หรือต่ออายุ Premium ตั้งแต่ 27 พ.ย. 2569 และยืนยันยอดภายใน 13 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย รับโบนัสเพิ่ม 90 วัน ครั้งเดียวต่อบัญชี ดูสิทธิ์ของบัญชีได้ที่ My Status ครับ';
 const phase2Replies = new Map([
   ['care back', phase2Overview],
   ['promotion', phase2Overview],

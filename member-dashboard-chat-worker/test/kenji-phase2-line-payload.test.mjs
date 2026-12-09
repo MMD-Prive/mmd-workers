@@ -11,7 +11,8 @@ const source=readFileSync(new URL('../src/kenji-seed-line-runtime.mjs',import.me
 const start=source.indexOf('async function sendReply('), end=source.indexOf('\nasync function runLegacyShadow(',start);
 assert.ok(start>=0 && end>start);
 const env={KENJI_LINE_REPLY_CATEGORY_MODE:'approved_qa_promo',KENJI_LINE_APPROVED_PROMO_ENABLED:'true',LINE_CHANNEL_ACCESS_TOKEN:'fixture-only'};
-const now=Date.parse('2026-12-10T23:59:59.999+07:00');
+const now=Date.parse('2026-12-13T23:59:59.999+07:00');
+const cutoff=Date.parse('2026-12-14T00:00:00+07:00');
 function fixture(){
   const posts=[];
   const send=runInNewContext('('+source.slice(start,end).trim()+')',{
@@ -29,6 +30,14 @@ for(const text of ['CARE BACK','Promotion','โปรเดือนนี้','
   assert.equal(posts.length,1);assert.equal(posts[0].messages.length,2);
   const m=posts[0].messages[0];
   assert.equal(m.text.split('\n').at(-1),url);
+  if(text!=='โปรสมาชิก'){
+    const [onePlusOne,premium]=m.text.split('\n\n');
+    assert.match(onePlusOne,/ตรวจสิทธิ์โปร 1\+1 ถึง 13 ธ\.ค\. 2569 เวลา 23:59 น\. ตามเวลาไทย/);
+    assert.match(onePlusOne,/สมัครก่อน 30 ก\.ย\. 2569 และยังไม่เคยได้รับสิทธิ์ 1\+1/);
+    assert.match(premium,/สมัครใหม่หรือต่ออายุ Premium ตั้งแต่ 27 พ\.ย\. 2569 และยืนยันยอดภายใน 13 ธ\.ค\. 2569 เวลา 23:59 น\. ตามเวลาไทย/);
+    assert.match(premium,/90 วัน ครั้งเดียวต่อบัญชี/);
+    assert.doesNotMatch(m.text,/10 ธ\.ค\./);
+  }
   assert.equal(m.quickReply,undefined);
   const card=posts[0].messages[1];
   assert.equal(card.type,'flex');
@@ -69,5 +78,13 @@ test('campaign disabled, group and expired events cannot produce a card decision
   const event={type:'message',message:{type:'text',text:'CARE BACK'},source:{type:'user'}};
   assert.equal(phase2MyStatusReply(event,{...env,KENJI_LINE_APPROVED_PROMO_ENABLED:'false'},now),null);
   assert.equal(phase2MyStatusReply({...event,source:{type:'group'}},env,now),null);
-  assert.equal(phase2MyStatusReply(event,env,Date.parse('2026-12-11T00:00:00+07:00')),null);
+  for(const text of ['CARE BACK','Promotion','โปรเดือนนี้','โปรสมาชิก']){
+    const command={...event,message:{type:'text',text}};
+    assert.ok(phase2MyStatusReply(command,env,now));
+    for(const time of [cutoff,cutoff+1_000]){
+      const decision=phase2MyStatusReply(command,env,time);
+      assert.equal(decision,null);
+      assert.equal(membershipUriButton(decision),null);
+    }
+  }
 });
