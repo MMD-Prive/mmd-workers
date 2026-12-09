@@ -38,7 +38,10 @@ const bytesOf = module => Buffer.from(module.content_base64, 'base64');
 const isMap = module => module.content_type === 'application/source-map';
 // Cloudflare can reserialize source maps, so they compare as parsed JSON.
 const moduleDigest = module => isMap(module) ? fingerprint(JSON.parse(bytesOf(module).toString('utf8'))) : sha(bytesOf(module));
-const shape = list => list.map(b => [b.name, b.type]).sort((a, b) => a[0].localeCompare(b[0]));
+// Code-point order, the same on every machine and locale; baseline.json is
+// stored in this order. Locale-aware comparison ranks "_" differently.
+const byCodePoint = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const shape = list => list.map(b => [b.name, b.type]).sort((a, b) => byCodePoint(a[0], b[0]));
 const byName = list => new Map(list.map(b => [b.name, b]));
 const separateMutations = ['assets', 'containers', 'exports', 'migrations', 'package_dependencies', 'exports_reconciliation'];
 const config = v => ({
@@ -48,7 +51,7 @@ const config = v => ({
 });
 
 export function activeVersion(result) {
-  const latest = [...result.deployments].sort((a, b) => b.created_on.localeCompare(a.created_on))[0];
+  const latest = [...result.deployments].sort((a, b) => byCodePoint(b.created_on, a.created_on))[0];
   assert.ok(latest && latest.versions.length === 1 && latest.versions[0].percentage === 100, 'Traffic is not on one version');
   return { deployment: latest, version: latest.versions[0].version_id };
 }
@@ -75,7 +78,7 @@ export function makePayload(artifact) {
     bindings: [
       ...artifact.bindings.map(b => ({ name: b.name, type: 'inherit', version_id: pins.baseline })),
       { name: pins.flag.name, type: 'plain_text', text: pins.flag.text },
-    ].sort((a, b) => a.name.localeCompare(b.name)),
+    ].sort((a, b) => byCodePoint(a.name, b.name)),
     modules: artifact.modules,
     annotations: { 'workers/message': MESSAGE },
   };
@@ -99,8 +102,8 @@ export function checkCandidate(baseline, candidate) {
   assert.deepEqual(flag && { type: flag.type, text: flag.text }, { type: 'plain_text', text: pins.flag.text }, 'Flag binding missing');
   const rest = candidate.bindings.filter(b => b.name !== pins.flag.name);
   // Secret bindings are compared by name and type; every readable field must match.
-  assert.equal(fingerprint(rest.sort((a, b) => a.name.localeCompare(b.name))),
-    fingerprint([...baseline.bindings].sort((a, b) => a.name.localeCompare(b.name))), 'Bindings differ beyond the flag');
+  assert.equal(fingerprint(rest.sort((a, b) => byCodePoint(a.name, b.name))),
+    fingerprint([...baseline.bindings].sort((a, b) => byCodePoint(a.name, b.name))), 'Bindings differ beyond the flag');
 }
 
 export function cloudflare(token, fetcher = fetch, { write = false } = {}) {

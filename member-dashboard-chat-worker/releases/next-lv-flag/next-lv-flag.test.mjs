@@ -17,7 +17,7 @@ const baseBindings = [
   { name: 'MY_MMD_NEXT_LV_RELEASE', type: 'plain_text', text: pins.origin.release },
   { name: 'OPENAI_MODEL', type: 'plain_text', text: 'gpt' },
 ];
-pins.bindings = baseBindings.map(b => [b.name, b.type]).sort((a, b) => a[0].localeCompare(b[0]));
+pins.bindings = baseBindings.map(b => [b.name, b.type]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 const module = (name, text = sources[name]) => ({
   name, content_type: name.endsWith('.map') ? 'application/source-map' : 'application/javascript+module', content_base64: b64(text),
 });
@@ -62,6 +62,22 @@ test('payload keeps every module and binding of the baseline and adds only the f
   assert.deepEqual(payload.bindings.filter(b => b.type === 'inherit').map(b => [b.name, b.version_id]),
     baseBindings.map(b => [b.name, BASE]).sort((a, b) => a[0].localeCompare(b[0])));
   assert.equal(payload.annotations['workers/message'], MESSAGE);
+});
+
+test('binding order is code-point order, as stored in baseline.json', async () => {
+  const stored = JSON.parse(await (await import('node:fs/promises')).readFile(new URL('./baseline.json', import.meta.url), 'utf8')).bindings;
+  const codePoint = [...stored].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  assert.deepEqual(stored, codePoint);
+  assert.equal(new Set(stored.map(b => b[0])).size, 113);
+  // Same set, delivered in locale order by the API: still accepted.
+  const live = baseline();
+  live.bindings = [
+    { name: 'AI_WORKER', type: 'service' }, { name: 'AIRTABLE_TABLE_CLIENTS_ID', type: 'plain_text', text: 'x' },
+    { name: 'AIRTABLE_TABLE_CLIENT_INTELLIGENCE_EVIDENCE_ID', type: 'plain_text', text: 'y' }, ...live.bindings,
+  ];
+  const saved = pins.bindings;
+  pins.bindings = live.bindings.map(b => [b.name, b.type]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+  try { makePayload(live); } finally { pins.bindings = saved; }
 });
 
 test('baseline checks refuse drift', () => {
