@@ -343,6 +343,11 @@ body[data-world="curated"] .next-mast .next-brand.is-mmd img {
 `;
 
 localFiles['hero-slots.css'] = `${curatedHeaderCss}
+/* Keep the top of Kenji's portrait visible on the Private Home hero. */
+#app.next-lv[data-view="sigil-home"] .next-home-hero > picture > img {
+  object-position: 58% top;
+}
+
 .review-page-hero {
   position: relative;
   display: grid;
