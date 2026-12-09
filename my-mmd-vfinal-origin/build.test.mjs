@@ -96,3 +96,10 @@ test('origin serves the two pages and pinned files only, always with the release
   assert.equal((await get('/', 'POST')).status, 405);
   assert.equal((await get('/', 'HEAD')).body, null);
 });
+
+test('the offline build reproduces the pinned release, so the deploy can only ship what was reviewed', () => {
+  const pin = JSON.parse(readFileSync(new URL('./release.json', import.meta.url), 'utf8'));
+  const built = buildOrigin();
+  assert.equal(built.release, pin.release);
+  assert.equal(workerName(built.release), pin.worker);
+});
