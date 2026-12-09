@@ -5,6 +5,7 @@ import { register } from 'node:module';
 register('./staging-entry-test-loader.mjs', import.meta.url);
 const { default: entry, withRenewalTracking } = await import('./dist/entry3250.mjs');
 const { subjectDigest } = await import('./dist/private-handoff/customer-identity.mjs');
+const { prepareRenewalPreview } = await import('./renewal-preview-fixtures.mjs');
 const origin = 'https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev';
 const tracking = '/my-mmd/renewal-tracking/';
 const subjects = ['U' + 'a'.repeat(32), 'U' + 'b'.repeat(32)];
@@ -90,4 +91,20 @@ test('built staging entry: LIFF start, MY MMD Home, same-account-only tracking',
   assert.equal((await get(tracking, a, 'POST')).status, 405);
   assert.notEqual((await get('https://mmdbkk.com' + tracking, a)).status, 200);
   assert.notEqual((await entry.fetch(request(tracking, a), env, ctx)).status, 200);
+  {
+    assert.equal(prepareRenewalPreview(entry), entry);
+    for (const [i, stage] of ['received', 'review', 'complete'].entries()) {
+      const preview = prepareRenewalPreview(entry, {enabled:true,cases:[{account:keys[0],stage}]});
+      const ownHome = await preview.fetch(request('/my-mmd/home', a), env, ctx);
+      assert.match(await ownHome.text(), /ติดตามผลการต่ออายุ/);
+      const own = await preview.fetch(request(tracking, a), env, ctx);
+      assert.equal(own.status, 200);
+      const body = await own.text();
+      assert.match(body, new RegExp('aria-current="step">0' + (i + 1)));
+      assert.equal(body.includes('2030-12-31'), i === 2);
+      const otherHome = await preview.fetch(request('/my-mmd/home', b), env, ctx);
+      assert.doesNotMatch(await otherHome.text(), /ติดตามผลการต่ออายุ/);
+      assert.equal((await preview.fetch(request(tracking, b), env, ctx)).status, 404);
+    }
+  }
 });
