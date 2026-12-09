@@ -14,6 +14,9 @@ const live = {
       { name: 'guide-notification-entry.js', content_type: 'application/javascript+module', content_base64: b64('main') },
       { name: 'my-mmd-next-lv-pinned-origin.js', content_type: 'application/javascript+module', content_base64: b64('origin') },
       { name: 'my-mmd-production-next-lv.js', content_type: 'application/javascript+module', content_base64: b64('route') },
+      { name: 'member-home.mjs', content_type: 'application/javascript+module', content_base64: b64('home') },
+      { name: 'home-art.mjs', content_type: 'application/javascript+module', content_base64: b64('x'.repeat(70 * 1024)) },
+      { name: 'guide-notification-entry.js.map', content_type: 'application/source-map', content_base64: b64('{}') },
     ],
     bindings: [
       { name: 'LINE_CHANNEL_SECRET', type: 'secret_text' },
@@ -29,7 +32,7 @@ test('reports the live version, keeps secrets out and saves only the main and Ne
   const { report, nextLv } = await inspect(async path => { seen.push(path); return live[path]; });
   assert.equal(report.version, 'v-live');
   assert.equal(report.deployment, 'dep');
-  assert.deepEqual(nextLv.map(m => [m.name, m.content.toString()]), [['guide-notification-entry.js', 'main'], ['my-mmd-next-lv-pinned-origin.js', 'origin'], ['my-mmd-production-next-lv.js', 'route']]);
+  assert.deepEqual(nextLv.map(m => [m.name, m.content.toString()]), [['guide-notification-entry.js', 'main'], ['my-mmd-next-lv-pinned-origin.js', 'origin'], ['my-mmd-production-next-lv.js', 'route'], ['member-home.mjs', 'home']]);
   assert.ok(report.modules.every(m => !('content' in m) && m.sha256.length === 64));
   assert.deepEqual(report.bindings.find(b => b.name === 'LINE_CHANNEL_SECRET'), { name: 'LINE_CHANNEL_SECRET', type: 'secret_text' });
   assert.equal(report.bindings.find(b => b.name === 'OTHER_VAR').text, undefined);

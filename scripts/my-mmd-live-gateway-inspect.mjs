@@ -65,7 +65,10 @@ export async function inspect(request) {
       modules: modules.map(({ content, ...rest }) => rest),
       bindings: (version.bindings ?? []).map(describeBinding).sort((a, b) => a.name.localeCompare(b.name)),
     },
-    nextLv: modules.filter(module => NEXT_LV_MODULES.includes(module.name) || module.name === version.main_module),
+    // Route code, not art: the main module, the Next LV modules and every other
+    // JavaScript module under 64 KB (member-home, kenji-home-link, ...).
+    nextLv: modules.filter(module => NEXT_LV_MODULES.includes(module.name) || module.name === version.main_module ||
+      (/javascript/.test(module.content_type) && module.bytes < 64 * 1024)),
   };
 }
 
