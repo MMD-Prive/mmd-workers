@@ -78,8 +78,8 @@ export const bindingsFingerprint=bindings=>sha(canon(project(bindings)));
 const one=(bindings,name)=>{const m=bindings.filter(b=>b.name===name);assert.equal(m.length,1,'binding '+name);return m[0];};
 // Settings always describe the newest upload. The newest upload must be the active
 // baseline itself, so nothing uploaded since (or a dashboard edit) can be picked up.
-export function latestVersion(list){
-  assert.equal(list.items?.[0]?.id,pins.latest_settings.version,'latest version drift: an upload exists after the active baseline');
+export function latestVersion(list,expected=pins.latest_settings.version){
+  assert.equal(list.items?.[0]?.id,expected,'latest version drift: an upload exists after the active baseline');
 }
 export function latestSettings(s){
   const L=pins.latest_settings,g=pins.next_lv_flag;
@@ -249,10 +249,10 @@ const activeIsBaseline=async call=>{
   assert.deepEqual(d.versions,[{version_id:pins.baseline_version,percentage:100}],'active version drift');
 };
 // Everything the upload sends, built only from GETs. Shared by the read-only dry run.
-export async function assembleCandidate({call,syntax}){
+export async function assembleCandidate({call,syntax,latest}){
   const v=await call(paths.version(pins.baseline_version));
   assert.equal(v.id,pins.baseline_version);baselineConfig(v);
-  latestVersion(await call(paths.list));latestSettings(await call(paths.settings));
+  latestVersion(await call(paths.list),latest);latestSettings(await call(paths.settings));
   const artifact=await call(paths.artifact(pins.baseline_version));
   const modules=toModules(artifact);
   const candidate=build({versionId:artifact.id,modules});
@@ -333,6 +333,53 @@ export async function preparePins({call,save,syntax}){
   }
   save(out);return out;
 }
+// Read-only: re-run every post-upload check on an uploaded candidate and say which
+// one fails, with the differing keys (never secret values). No upload, no deploy.
+const redact=b=>['secret_text','secret_key'].includes(b?.type)?{name:b.name,type:b.type}:b;
+export function configDiff(read,v){
+  const g=pins.next_lv_flag;
+  const strip=x=>({...x,resources:{...x.resources,bindings:x.resources.bindings.filter(b=>b.name!==g.name)}});
+  const a=versionConfiguration(strip(read)),b=versionConfiguration(strip(v));
+  const out={};
+  for(const k of ['runtime','script','cache_options'])if(canon(a[k])!==canon(b[k]))out[k]={candidate:a[k],baseline:b[k]};
+  const ba=new Map(a.bindings.map(x=>[x.name,x])),bb=new Map(b.bindings.map(x=>[x.name,x]));
+  const names=[...new Set([...ba.keys(),...bb.keys()])].sort();
+  const bindings=names.filter(n=>canon(ba.get(n))!==canon(bb.get(n))).map(n=>{
+    const x=ba.get(n),y=bb.get(n);
+    const fields=x&&y?[...new Set([...Object.keys(x),...Object.keys(y)])].filter(f=>canon(x[f])!==canon(y[f])):[];
+    return {name:n,in_candidate:!!x,in_baseline:!!y,type:(x??y).type,differing_fields:fields};
+  });
+  if(bindings.length)out.bindings=bindings;
+  return out;
+}
+export async function checkCandidate({call,save,syntax,candidateVersion}){
+  assert.match(candidateVersion??'',uuid,'candidate_version required');
+  const out={status:'check-started',candidate_version:candidateVersion,baseline_version:pins.baseline_version,checks:{}};
+  const step=async(name,fn)=>{try{const r=await fn();out.checks[name]='ok';return r;}catch(e){out.checks[name]='FAILED: '+String(e?.message||e).slice(0,300);return undefined;}};
+  await step('active_is_baseline',()=>activeIsBaseline(call));
+  // The candidate is now the newest upload; nothing may have been uploaded after it.
+  const built=await step('rebuild_expected_candidate',()=>assembleCandidate({call,syntax,latest:candidateVersion}));
+  const read=await step('read_candidate',async()=>{const r=await call(paths.version(candidateVersion));assert.equal(r.id,candidateVersion);return r;});
+  if(read){
+    out.candidate_annotations=read.annotations??null;
+    out.candidate_metadata_keys=Object.keys(read).sort();
+    if(built){
+      await step('config_matches_baseline',()=>{verifyCandidateConfig(read,built.v);});
+      if(out.checks.config_matches_baseline!=='ok')out.config_diff=configDiff(read,built.v);
+      await step('annotation',()=>{assert.equal(read.annotations?.['workers/message'],built.metadata.annotations['workers/message']);});
+    }
+  }
+  const bundle=await step('read_candidate_artifact',async()=>{const r=await call(paths.artifact(candidateVersion));assert.equal(r.id,candidateVersion);return r;});
+  if(bundle&&built){
+    out.source_map_readback=await step('modules_and_source_map',()=>verifyReadbackHashes(readbackModuleHashes(built.candidate),readbackModuleHashes(toModules(bundle)),sidecarName))??null;
+  }
+  await step('latest_settings_flag_on',async()=>{
+    const after=await call(paths.settings);const flag=one(after.bindings,pins.next_lv_flag.name);
+    assert.deepEqual({type:flag.type,text:flag.text},{type:'plain_text',text:'true'});
+  });
+  out.status=Object.values(out.checks).every(v=>v==='ok')&&Object.keys(out.checks).length===8?'candidate-verified-no-deploy':'candidate-check-failed';
+  save(out);return out;
+}
 async function main(){
   const e={...process.env,PRODUCTION_ENVIRONMENT_NAME:environmentName};
   const syntax=b=>execFileSync(process.execPath,['--input-type=module','--check'],{input:b,stdio:['pipe','pipe','pipe']});
@@ -340,6 +387,13 @@ async function main(){
     const out=await preparePins({call:transport(e.CF_READ_TOKEN,fetch,false),syntax,
       save:x=>writeFileSync(join(e.RUNNER_TEMP,'kenji-care-back-prepare.json'),JSON.stringify(x,null,2),{mode:0o600})});
     console.log(JSON.stringify(out,null,2));return;
+  }
+  if(e.CARE_BACK_OPERATION==='check-candidate'){
+    const out=await checkCandidate({call:transport(e.CF_READ_TOKEN,fetch,false),syntax,candidateVersion:e.CANDIDATE_VERSION,
+      save:x=>writeFileSync(join(e.RUNNER_TEMP,'kenji-care-back-check.json'),JSON.stringify(x,null,2),{mode:0o600})});
+    console.log(JSON.stringify(out,null,2));
+    if(out.status!=='candidate-verified-no-deploy')process.exitCode=1;
+    return;
   }
   const git=(...args)=>execFileSync('git',args,{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trimEnd();
   const approve=async()=>{
