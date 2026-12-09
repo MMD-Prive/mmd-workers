@@ -385,10 +385,12 @@ async function findSession(env, sessionId) {
 }
 
 async function sendTelegram(env, payload) {
-  const url = clean(env.TELEGRAM_INTERNAL_SEND_URL, 1200);
+  const router = env.TELEGRAM_ROUTER;
+  const useBinding = typeof router?.fetch === "function";
+  const url = useBinding ? "https://telegram-worker/telegram/internal/send" : clean(env.TELEGRAM_INTERNAL_SEND_URL, 1200);
   const token = clean(env.AUTH_SERVICE_ADMIN_TO_TELEGRAM, 5000);
   if (!url || !token) return { ok: false, status: "not_configured" };
-  const response = await fetch(url, {
+  const request = new Request(url, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Internal-Token": token },
     body: JSON.stringify({
@@ -398,8 +400,12 @@ async function sendTelegram(env, payload) {
     }),
     signal: AbortSignal.timeout(15000),
   });
-  const data = await response.json().catch(() => ({}));
-  return { ok: response.ok && data?.ok !== false, status: response.status, data };
+  const response = await (useBinding ? router.fetch(request) : fetch(request));
+  const data = await response.json().catch(() => null);
+  const providerConfirmed = data?.telegram?.ok === true;
+  const legacyAcknowledgement = !useBinding && data?.telegram === undefined;
+  const delivered = response.ok && data?.ok === true && (providerConfirmed || legacyAcknowledgement);
+  return { ok: delivered, status: response.status, data };
 }
 
 function confirmationReturnTo(value, allowedPaths) {
