@@ -779,14 +779,24 @@ export class KenjiModelIdempotency {
 
     const now = Date.now();
     const expiresAt = now + CLAIM_TTL_MS;
-    const quotaExpiresAt = (quotaWindow + 1) * quotaWindowSeconds * 1000;
+    const canaryDeadline = input?.canary_deadline;
+    if (canaryDeadline !== undefined && (!Number.isSafeInteger(canaryDeadline) ||
+        canaryDeadline <= now || canaryDeadline - now > 300_000)) {
+      return json({ ok: false, error: "invalid_canary_deadline" }, 400);
+    }
+    const quotaExpiresAt = canaryDeadline ?? (quotaWindow + 1) * quotaWindowSeconds * 1000;
     const claim = await this.state.storage.transaction(async (txn) => {
       const existing = await txn.get(`claim:${key}`);
       if (Number(existing?.expires_at) > now) return { claimed: false, quota_allowed: false, quota_count: 0 };
-      const quotaStorageKey = `quota:${quotaWindow}:${quotaKey}`;
+      if (canaryDeadline !== undefined && Date.now() >= canaryDeadline) {
+        return { claimed: false, quota_allowed: false, quota_count: 0 };
+      }
+      const quotaStorageKey = canaryDeadline === undefined
+        ? `quota:${quotaWindow}:${quotaKey}`
+        : `quota:one-use:${canaryDeadline}:${quotaKey}`;
       const quotaEntry = await txn.get(quotaStorageKey);
       const quota = Number(quotaEntry?.count) || 0;
-      if (quota >= quotaLimit) return { claimed: true, quota_allowed: false, quota_count: quota };
+      if (quota >= (canaryDeadline === undefined ? quotaLimit : 1)) return { claimed: true, quota_allowed: false, quota_count: quota };
       await txn.put(`claim:${key}`, { expires_at: expiresAt });
       await txn.put(quotaStorageKey, { count: quota + 1, expires_at: quotaExpiresAt });
       return { claimed: true, quota_allowed: true, quota_count: quota + 1 };

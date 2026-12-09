@@ -31,8 +31,9 @@ async function publicModelDecision(env, initialRuntime, io, rawCommand, silent) 
   const [runtime,owner] = await Promise.all([io.runtime(),io.owner(continuity)]);
   if (!publicControlsClear(runtime) || continuity?.available !== true ||
       continuity.matrix?.handoff_required === true || owner?.ok !== true || owner.active !== false) return silent;
-  if ((await io.claimPublicModel())?.eligible !== true) return silent;
-  const model = await generateKenjiModelReply({text:input,capability:policy.capability,env,
+  const claim = await io.claimPublicModel();
+  if (claim?.eligible !== true) return silent;
+  const model = await generateKenjiModelReply({text:input,capability:policy.capability,env,oneUseCanaryClaim:claim.canaryDeadline,
     ...(io.modelFetch ? {fetchImpl:io.modelFetch} : {})});
   const checked = guardKenjiModelOutput(model.text);
   // This is conversation only: no links, handles, claims of rights or CTAs.
