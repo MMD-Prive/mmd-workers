@@ -668,7 +668,7 @@ async function notifyPaymentProofOps(env = {}, evidence = {}, result = {}) {
   const purpose = asString(analysis.payment_intelligence?.inferred_label) || membershipInferenceLabel(route.inference) || (isMembership ? "Membership / Renewal" : "Payment / Service");
   const summary = paymentProofOpsSummary({ customer: { display_name: evidence.payerName, ...analysis.customer }, extraction, intelligence: analysis.payment_intelligence, copy: PAYMENT_PROOF_OPS_COPY_TH });
   const membershipDetails = membershipOpsDetails(evidence, route);
-  const customer = membershipDetails ? membershipDetails.customer_name || "รอยืนยันชื่อ" : summary.name;
+  const customer = membershipDetails?.customer_name || summary.name;
   const trackingKind = asString(analysis.payment_intelligence?.tracking_kind) || "unresolved_payment";
   const settlement = result?.settlement || null;
   const category = paymentProofCategory(trackingKind, isMembership);
