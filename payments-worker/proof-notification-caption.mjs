@@ -40,15 +40,38 @@ export function proofJobSchedule(job = {}) {
   return { date: dateLabel(date), time: time ? `${time} น. (ไทย)` : "" };
 }
 
+const publicProducts = new Map([
+  ["mmd_member", "MMD Member"],
+  ["elite", "Elite"],
+  ["red_card", "Red Card"],
+]);
+
+export function publicPaymentOpsDetails(snapshot = {}, jobContext = {}) {
+  const packageCode = snapshot.persisted_package_code;
+  const stage = snapshot.persisted_payment_stage;
+  const name = stage === "tmib_story" && /^tmib_act_\d+$/.test(packageCode || "")
+    ? `TMIB ACT ${packageCode.slice("tmib_act_".length)}`
+    : stage === "membership" ? publicProducts.get(packageCode) : null;
+  if (!name) return null;
+  return {
+    package_code: packageCode,
+    package_name: name,
+    amount_thb: snapshot.persisted_amount_thb || null,
+    customer_name: oneLine(jobContext.verified_customer_name || snapshot.customer_name).slice(0, 180) || null,
+    line_display_name: oneLine(jobContext.line_display_name || snapshot.line_display_name).slice(0, 180) || null,
+  };
+}
+
 export function webProofTelegramCaption({ proofId, snapshot = {}, jobContext = {}, precheck = {}, route = {}, inferenceLabel = "" } = {}) {
-  if (route.topic !== "membership" && route.topic !== "mmd_shop") {
+  const product = publicPaymentOpsDetails(snapshot, jobContext);
+  if (!product && route.topic !== "membership" && route.topic !== "mmd_shop") {
     return compactJobProofCaption({ snapshot, jobContext, precheck });
   }
   const reviewUrl = precheck.review_url || paymentProofReviewUrl(proofId, snapshot.session_id);
   const isMembership = route.topic === "membership";
-  const title = isMembership ? "💳 สลิปสมาชิกเข้าแล้ว · รอตรวจ"
+  const title = product ? `💳 ${product.package_name} · รอตรวจ` : isMembership ? "💳 สลิปสมาชิกเข้าแล้ว · รอตรวจ"
     : `💳 ${oneLine(route.shop_title)} · สลิปเข้าแล้ว รอตรวจ`;
-  const amount = Number(snapshot.amount_thb);
+  const amount = Number(product ? product.amount_thb : snapshot.amount_thb);
   const amountText = Number.isFinite(amount) && amount > 0 ? `${amount.toLocaleString("th-TH", { maximumFractionDigits: 2 })} บาท` : "ยังไม่ระบุยอด";
   const stage = stages[snapshot.payment_stage] || (isMembership ? "ค่าสมาชิก" : "ค่าสินค้า");
   const warnings = proofPrecheckLines(precheck);
@@ -63,7 +86,8 @@ export function webProofTelegramCaption({ proofId, snapshot = {}, jobContext = {
   for (const limit of [64, 40, 24, 12, 4, 0]) {
     const caption = [
       `<b>${label(title, 64)}</b>`, `ยอดตามรายการ: <b>${escape(amountText)}</b> · ${escape(stage)}`,
-      limit && inferenceLabel ? `ประเภท: ${label(inferenceLabel, limit)}` : "",
+      limit && product ? `ลูกค้า: ${label(product.customer_name || "รอยืนยันชื่อ", limit)}\nชื่อ LINE: ${label(product.line_display_name || "ยังไม่พบ", limit)}` : "",
+      limit && !product && inferenceLabel ? `ประเภท: ${label(inferenceLabel, limit)}` : "",
       warnings.map(line => escape(line.replace(" · ยังไม่ยืนยันเงินเข้า", ""))).join("\n"), footer,
     ].filter(Boolean).join("\n\n");
     if (caption.length <= 880) return caption;
