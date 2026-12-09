@@ -325,6 +325,9 @@ localFiles['hero-slots.js'] = `
   new MutationObserver(apply).observe(root, {childList:true, subtree:true});
 })();
 `;
+// One SĪGIL palette for Home (next-runtime.css) and Booking (curated-booking-hero.css).
+export const sigilPaletteCss = "/* SĪGIL palette: one warm-black family on every private screen (design system SIGIL tokens:\n   bg #0d0b0a, surface #16120f, hairline rgba(255,241,218,.15), no shadow). Replaces the mix of\n   teal blacks (#0b0e0f, #0d1111, #131718, #1b2020) and the brown glow behind Home. */\nhtml:has(#app.dark),body:has(#app.dark),body[data-world=\"sigil\"]{background:#0d0b0a}\n#app#app.dark{--bg:#0d0b0a;--panel:#16120f;--soft:#16120f;--line:rgba(255,241,218,.15);background:#0d0b0a}\n#app#app.dark>header,#app#app.dark .next-mast{background:#0d0b0a;border-bottom:1px solid rgba(255,241,218,.15)}\n#app#app.dark>main{background:#0d0b0a}\n#app#app.dark .next-home-hero{background-color:#0d0b0a}\n#app#app.dark .next-ticker,#app#app.dark .next-story,#app#app.dark .next-world-door,#app#app.dark .companion-card,#app#app.dark .bottom-nav,#app#app.dark .next-actions>button:not(.next-action-primary),#app#app.dark .sigil-lv15-frame,#app#app.dark .review-page-hero,#app#app.dark .kenji-booking-cover,#app#app.dark .kenji-booking-photo,#app#app.dark .kenji-step-scene,#app#app.dark .model-art,#app#app.dark .tabs,#app#app.dark .hint{background-color:#16120f;box-shadow:none}\n#app#app.dark .bottom-nav{border-color:rgba(255,241,218,.15)}\n#app#app.dark .rt-lang{background:rgba(13,11,10,.78)}\n";
+
 export const curatedHeaderCss = `
 body[data-world="curated"] .next-mast {
   background: var(--bg, #f0ece3);

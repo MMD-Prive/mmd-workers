@@ -1,5 +1,5 @@
 import {assets as brandAssets} from './pr23-art.mjs';
-import {curatedHeaderCss, reviewHeroAssets} from './next-lv-assets.mjs';
+import {curatedHeaderCss, reviewHeroAssets, sigilPaletteCss} from './next-lv-assets.mjs';
 import {kenjiCtaQa} from './kenji-cta-qa.mjs';
 import {privateEntry} from './private-entry-qa.mjs';
 import {bookingScreen} from './screens.mjs';
@@ -13,6 +13,13 @@ import {bookingReturn,flowEvent,handoffClient,lineEntryEvent} from './booking-fl
 import {createBookingTestApi} from './booking-test-api.mjs';
 const origin='https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev';
 const prefix='/booking-test/';
+// Booking pages ask for these relative to /booking-test/; the skin service has no copy, so
+// the SĪGIL mark and the checking-access photo came back broken.
+const bookingBrandKeys = ['brand/mmd-2027.webp', 'brand/sigil-2027.webp', 'booking-art/checking-access.webp'];
+export function bookingBrandAsset(pathname) {
+  const key = pathname.startsWith(prefix) ? pathname.slice(prefix.length) : '';
+  return bookingBrandKeys.includes(key) && Object.hasOwn(brandAssets, key) ? key : null;
+}
 const bookingArt = new Map([
   [prefix+'kenji-booking/curated-hero.webp', '01-Curated-Concierge.webp'],
   [prefix+'kenji-booking/curated-review-bright.webp', 'Curated-Booking-Review-Bright.webp'],
@@ -75,7 +82,10 @@ const curatedBookingHero = `(() => {
     location.assign('/my-mmd/home');
   }, true);
 })();`;
-const curatedBookingCss = `${curatedHeaderCss}
+export const curatedBookingCss = `${curatedHeaderCss}
+${sigilPaletteCss}
+/* The design-preview rail is a review tool, not part of the customer page. */
+body > .review-rail, body > .mobile-review { display: none !important; }
 html body #app[data-booking-auth-pending][hidden] { display: none !important; }
 main .page-head.curated-booking-hero {
   position: relative; isolation: isolate; display: grid; align-content: end;
@@ -155,8 +165,9 @@ export default {async fetch(request,env,ctx){
    if (presentation) return new Response(request.method === 'HEAD' ? null : presentation[0], {
     headers:{'Content-Type':presentation[1], 'Cache-Control':'private, no-store'},
    });
-   if (url.pathname === prefix+'brand/mmd-2027.webp') {
-    const logo = brandAssets['brand/mmd-2027.webp'];
+   const brandKey = bookingBrandAsset(url.pathname);
+   if (brandKey) {
+    const logo = brandAssets[brandKey];
     const bytes = request.method === 'HEAD' ? null : Uint8Array.from(atob(logo.split(',')[1]), ch => ch.charCodeAt(0));
     return new Response(bytes, {headers:{'Content-Type':'image/webp','Cache-Control':'private, no-store'}});
    }
