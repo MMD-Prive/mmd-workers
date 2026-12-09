@@ -299,3 +299,20 @@ test('check-candidate is read-only, never throws, and names what differs without
  assert.ok(methods.every(m=>m==='GET'));
  await assert.rejects(checkCandidate({call,save:()=>{},syntax:()=>{},candidateVersion:'latest'}),/candidate_version required/);
 });
+
+test('readback ignores only the pinned migration_tag gap from a version upload',()=>{
+ const tag=pins.version_upload_runtime_gap.migration_tag;
+ assert.equal(tag,'v3-svip-photo-reveal-mode-audit');
+ const v=baselineV();v.resources.script_runtime={...v.resources.script_runtime,migration_tag:tag};
+ const read=structuredClone(v);delete read.resources.script_runtime.migration_tag;
+ verifyCandidateConfig(read,v);
+ assert.deepEqual(configDiff(read,v),{});
+ const other=structuredClone(v);other.resources.script_runtime.migration_tag='v4-other';
+ const readOther=structuredClone(other);delete readOther.resources.script_runtime.migration_tag;
+ assert.throws(()=>verifyCandidateConfig(readOther,other),/beyond the Next LV flag/);
+ const wrong=structuredClone(v);wrong.resources.script_runtime.migration_tag='v2-old';
+ assert.throws(()=>verifyCandidateConfig(wrong,v),/beyond the Next LV flag/);
+ const date=structuredClone(read);date.resources.script_runtime.compatibility_date='2026-02-02';
+ assert.throws(()=>verifyCandidateConfig(date,v),/beyond the Next LV flag/);
+ assert.ok(configDiff(date,v).runtime);
+});
