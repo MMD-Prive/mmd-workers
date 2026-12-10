@@ -1,5 +1,5 @@
 {
-  "release": "ee0161982d723d02c99169f3ecf497f877f4d50b83be306d91b5a5aed91ba6b6",
-  "worker": "my-mmd-next-lv-vfinal-ee0161982d723d02",
-  "note": "Owner-reviewed staging V Final (#3437, #3439, #3440, #3441) as of #3466. A change to the staging V Final files changes the release and must be re-pinned here before it can deploy."
+  "release": "f1b81a906445c50b8611b2f2df15c892f0e8952c1df2b51fc00ea862c531eb3b",
+  "worker": "my-mmd-next-lv-vfinal-f1b81a906445c50b",
+  "note": "Draft candidate for PR #3476. The prior owner-reviewed V Final release was ee0161982d723d02c99169f3ecf497f877f4d50b83be306d91b5a5aed91ba6b6; this candidate changes Curated Home artwork and SĪGIL Home crop and requires separate review and approval before deployment."
 }

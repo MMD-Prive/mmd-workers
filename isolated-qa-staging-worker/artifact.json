@@ -263,8 +263,8 @@
   {
    "name": "next-lv-assets.mjs",
    "source": "next-lv/next-lv-assets.mjs",
-   "sha256": "f9f2bcaf041d3171be2f43fa82634ff91bda9a130068f992facca607cd7812b8",
-   "bytes": 5267304
+   "sha256": "043a883d1c6670caf254d1b4d3fde3012f01fc7075596d429939aafc9c6cc996",
+   "bytes": 5622593
   },
   {
    "name": "next-lv-bootstrap.mjs",
