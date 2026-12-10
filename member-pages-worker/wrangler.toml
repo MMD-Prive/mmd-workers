@@ -59,6 +59,11 @@ AIRTABLE_TABLE_MODEL_PAYOUT_ADJUSTMENTS = "tbl2624vwyWkOeP0y"
 binding = "LIFF_IDENTITY_KV"
 id = "12f4c4e7357d4019b5e0951be0b984f5"
 
+# Requires the private evidence Worker and its authoritative source bindings.
+[[services]]
+binding = "MY_STATUS_CARE_BACK_EVIDENCE"
+service = "my-status-care-back-evidence-worker"
+
 [[services]]
 binding = "MEMBER_STATUS_RESOLVER"
 service = "mmd-auth-worker"
