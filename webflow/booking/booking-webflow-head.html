@@ -825,3 +825,176 @@
 #mmd-booking-v4 .bk-api-models { margin-top: 0; }
 #mmd-booking-v4 .bk-status:empty { display: none; }
 </style>
+
+<style id="mmd-booking-next-lv-contrast">
+@font-face {
+  font-family: "LINE Seed Sans TH";
+  src: url("https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6a619dd598baf067153fd1cc_LINESeedSansTH_W_Rg.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: "LINE Seed Sans TH";
+  src: url("https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6a619dd4dc8d84b48cc84959_LINESeedSansTH_W_Bd.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+#mmd-booking-v4 {
+  --booking-ink: #281c21;
+  --booking-copy: #54444c;
+  --booking-wine: #761b35;
+  --booking-wine-hover: #5a1329;
+  --booking-paper: #fffdf9;
+  --booking-tint: #f9edf1;
+  --booking-control-border: #95818a;
+  font-family: "LINE Seed Sans TH", "Noto Sans Thai", system-ui, sans-serif;
+  font-size: 16px;
+  line-height: 1.6;
+}
+#mmd-booking-v4 .bk-hero {
+  grid-template-columns: minmax(0, 1fr) clamp(96px, 30vw, 250px);
+  min-height: 116px !important;
+  background: var(--booking-tint);
+  border-radius: 18px;
+}
+#mmd-booking-v4 .bk-hero picture {
+  width: 100%;
+  height: 100%;
+  min-height: 116px;
+  aspect-ratio: auto;
+  border-radius: 0;
+}
+#mmd-booking-v4 .bk-hero picture img { position: absolute; inset: 0; object-position: center 35% !important; }
+#mmd-booking-v4 .bk-hero .bk-hero-copy { padding: 15px clamp(14px, 4vw, 30px) !important; }
+#mmd-booking-v4 .bk-hero h1 {
+  font-size: clamp(22px, 5vw, 34px) !important;
+  line-height: 1.42 !important;
+  font-weight: 700;
+  letter-spacing: -.02em;
+  text-wrap: balance;
+}
+#mmd-booking-v4 .bk-hero .bk-kicker { font-size: 11px; font-weight: 700; }
+#mmd-booking-v4 .bk11-topic {
+  background: var(--booking-tint);
+  color: var(--booking-wine);
+  padding: 11px 16px;
+}
+#mmd-booking-v4 .bk11-topic strong { line-height: 1.45; font-weight: 700; }
+#mmd-booking-v4 .bk11-topic span { font-size: 14px; color: var(--booking-copy); }
+#mmd-booking-v4 .bk10-preflight p { color: var(--booking-copy); font-size: 15px; }
+#mmd-booking-v4 :is(.bk-choice,.bk-back,.bk-api-private,[data-public-search],[data-skip-model]) {
+  background: var(--booking-paper) !important;
+  color: var(--booking-ink) !important;
+  -webkit-text-fill-color: currentColor !important;
+  border: 1px solid var(--booking-control-border) !important;
+  border-radius: 12px;
+  font-size: 16px !important;
+  line-height: 1.5;
+  min-height: 46px;
+  box-shadow: none !important;
+}
+#mmd-booking-v4 .bk-choice {
+  padding: 10px 12px !important;
+  font-size: 14px !important;
+  overflow-wrap: anywhere;
+}
+#mmd-booking-v4 .bk-choice strong {
+  color: var(--booking-ink) !important;
+  -webkit-text-fill-color: currentColor !important;
+  font-size: 16px !important;
+  line-height: 1.45;
+  font-weight: 700;
+}
+#mmd-booking-v4 .bk-choice.picked {
+  background: var(--booking-tint) !important;
+  border-color: var(--booking-wine) !important;
+  box-shadow: inset 0 0 0 1px var(--booking-wine) !important;
+}
+#mmd-booking-v4 .bk-choice.picked strong::after {
+  content: " ✓";
+  color: var(--booking-wine);
+  white-space: nowrap;
+}
+#mmd-booking-v4 :is(.bk-panel .bk-next,.bk-nav__right > a[href="#mmd-request"]) {
+  background: var(--booking-wine) !important;
+  color: white !important;
+  -webkit-text-fill-color: white !important;
+  border: 1px solid var(--booking-wine) !important;
+  border-radius: 12px;
+  font-size: 16px !important;
+  font-weight: 700;
+  min-height: 48px;
+  box-shadow: 0 4px 10px #761b3524 !important;
+  transition: background-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
+}
+#mmd-booking-v4 .bk-panel .bk-next:active:not(:disabled) { transform: scale(.98); }
+@media (hover: hover) {
+  #mmd-booking-v4 .bk-panel .bk-next:hover:not(:disabled) { background: var(--booking-wine-hover) !important; }
+}
+#mmd-booking-v4 :is(.bk-panel .bk-next,.bk-choice,.bk-back,[data-public-search],[data-skip-model],button):disabled {
+  opacity: 1;
+  color: #61565b !important;
+  -webkit-text-fill-color: currentColor !important;
+  background: #eee7e9 !important;
+  border-color: #b1a2a8 !important;
+  box-shadow: none !important;
+}
+#mmd-booking-v4 :is(input:not([type="checkbox"]), select, textarea) {
+  background: white !important;
+  color: var(--booking-ink) !important;
+  -webkit-text-fill-color: currentColor !important;
+  border-color: var(--booking-control-border) !important;
+  min-height: 46px;
+  font-size: 16px !important;
+}
+#mmd-booking-v4 :is(input,textarea)::placeholder { color: #665960 !important; opacity: 1; }
+#mmd-booking-v4 :is(.bk-field label,.bk-api-models label,.bk-status,.bk-row,.bk-accord p) {
+  color: var(--booking-ink) !important;
+  -webkit-text-fill-color: currentColor !important;
+  font-size: 16px !important;
+}
+#mmd-booking-v4 :is(.bk11-services,.bk10-help,.bk10-inspiration,.bk11-model-picker,.bk11-notes) > summary {
+  color: var(--booking-wine);
+  font-size: 16px;
+}
+#mmd-booking-v4 .bk-rail .bk-card {
+  display: grid;
+  grid-template-columns: 64px minmax(0,1fr);
+  gap: 0;
+  overflow: hidden;
+  min-height: 68px;
+  border-radius: 12px;
+}
+#mmd-booking-v4 .bk-rail .bk-card img {
+  display: block;
+  position: static;
+  width: 64px;
+  height: 68px;
+  object-fit: cover;
+}
+#mmd-booking-v4 .bk-rail .bk-card-body { display: block; }
+#mmd-booking-v4 .bk-rail .bk-card h3 { font-size: 16px; margin: 0; }
+#mmd-booking-v4 .bk-rail .bk-card p { font-size: 14px; margin: 0; }
+#mmd-booking-v4 .bk-rail .bk-card.is-picked {
+  border-color: var(--booking-wine);
+  background: var(--booking-tint);
+}
+#mmd-booking-v4 .bk-lang { background: var(--booking-paper); border: 1px solid var(--booking-control-border); }
+#mmd-booking-v4 .bk-lang button {
+  min-height: 36px;
+  color: var(--booking-ink) !important;
+  -webkit-text-fill-color: currentColor !important;
+  font-size: 13px;
+}
+#mmd-booking-v4 .bk-lang button[aria-pressed="true"] {
+  background: var(--booking-tint);
+  color: var(--booking-wine) !important;
+  box-shadow: inset 0 0 0 1px var(--booking-wine);
+}
+@media (max-width: 375px) {
+  #mmd-booking-v4 .bk-nav { gap: 5px; padding-inline: 8px !important; }
+  #mmd-booking-v4 .bk-nav .bk-wordmark img { width: 86px; }
+  #mmd-booking-v4 .bk-nav__right { gap: 4px; }
+  #mmd-booking-v4 .bk-nav__right > a[href="#mmd-request"] { font-size: 14px !important; }
+}
+</style>
