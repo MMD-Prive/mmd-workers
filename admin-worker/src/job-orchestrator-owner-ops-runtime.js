@@ -91,12 +91,23 @@ export function projectOwnerAction(session, { payment=null, payout=null, openCar
     actions:{ can_clear_completion:approved&&(["separated","under_review"].includes(state)||(state==="payout_pending"&&!clear))&&!openCare.length&&finalVerified&&amount>0, can_hold_completion:POST_WORK.has(state)&&state!=="closed",
       can_mark_payout_ready:payable&&state==="under_review"&&payoutStatus!=="payout_paid",
       can_resend_payout_instructions:payable&&state==="payout_pending"&&payoutStatus==="payout_pending",
-      can_mark_payout_paid:payable&&state==="payout_pending"&&payoutStatus==="payout_pending" } };
+      can_mark_payout_paid:payable&&state==="payout_pending"&&["payout_pending","payout_paid"].includes(payoutStatus) } };
 }
 
-export async function listOwnerJobActions(env={}) {
-  const [sessions,payments,payouts,care]=await Promise.all([all(env,SESSIONS),all(env,PAYMENTS),all(env,PAYOUTS),all(env,CARE)]);
-  const items=sessions.filter(s=>{const q=valueName(s?.fields?.[F.session.state]);return POST_WORK.has(q)||q==="closed";}).map(s=>{const id=str(s?.fields?.[F.session.sessionId],120);return projectOwnerAction(s,{payment:verifiedPaymentForSession(payments,id),payout:payoutForSession(payouts,id),openCare:openCareForSession(care,id)});});
+export async function listOwnerJobActions(env={}, sessionId="") {
+  const id = escapeFormula(sessionId);
+  const limit = sessionId ? 100 : 300;
+  const sessionFilter = sessionId ? `{session_id}="${id}"` : "";
+  const payoutFilter = sessionId ? `{${F.payout.sessionId}}="${id}"` : "";
+  const careFilter = sessionId ? `{${F.care.sessionId}}="${id}"` : "";
+  const [sessions,payments,payouts,care]=await Promise.all([
+    all(env,SESSIONS,limit,sessionFilter), all(env,PAYMENTS,limit,sessionFilter),
+    all(env,PAYOUTS,limit,payoutFilter), all(env,CARE,limit,careFilter),
+  ]);
+  if (sessionId && sessions.filter(row=>str(row.fields[F.session.sessionId],120)===sessionId).length > 1) {
+    throw Object.assign(new Error("session_or_payout_ambiguous"),{status:409});
+  }
+  const items=sessions.filter(s=>{if(sessionId&&str(s.fields[F.session.sessionId],120)!==sessionId)return false;const q=valueName(s?.fields?.[F.session.state]);return POST_WORK.has(q)||q==="closed";}).map(s=>{const id=str(s?.fields?.[F.session.sessionId],120);return projectOwnerAction(s,{payment:verifiedPaymentForSession(payments,id),payout:payoutForSession(payouts,id),openCare:openCareForSession(care,id)});});
   const completion=items.filter(x=>["separated","under_review"].includes(x.state)&&!["clear","resolved"].includes(x.completion_review_status));
   const ready=items.filter(x=>x.actions.can_mark_payout_ready||x.state==="payout_pending");
   return {ok:true,authority:JOB_ORCHESTRATOR_AUTHORITY,counts:{completion_review:completion.length,payout_ready:ready.length,confirmation_incomplete:sessions.filter(s=>["offered","confirmed"].includes(valueName(s?.fields?.[F.session.state]))).length},items};
@@ -171,10 +182,95 @@ async function applyOwnerJobActionLocked(env={}, body={}, actor={}) {
   }
   if(action==="hold_completion_review") { if(!POST_WORK.has(state))return result(false,409,{error:"completion_hold_not_allowed_from_state",state}); if(reason.length<5)return result(false,400,{error:"hold_reason_required"}); await patch(env,SESSIONS,session.id,{[F.session.completion]:"hold",[F.session.holdReason]:reason,[F.session.reviewedAt]:now}); if(payout?.id&&valueName(payout.fields?.[F.payout.status])==="payout_pending")await patch(env,PAYOUTS,payout.id,{[F.payout.status]:"payout_under_review",[F.payout.notes]:`Hold: ${reason}`}); await sendCanonicalTelegramAlert(env,{event:"complaint_dispute_opened",session_id:sessionId,reference_id:sessionId,text:`MMD · Completion/Payout HOLD\nSession: ${sessionId}\nReason: ${reason}`,idempotency_key:`completion_hold:${sessionId}:${str(body.event_id||reason,120)}`}); return result(true,200,{action,session_id:sessionId,state,completion_review_status:"hold",money_truth_changed:false}); }
   if(action==="clear_completion_review") { if(!["separated","under_review","payout_pending"].includes(state))return result(false,409,{error:"completion_review_not_allowed_from_state",state}); if(openCare.length)return result(false,409,{error:"open_private_care_case",count:openCare.length}); if(!(amount>0))return result(false,409,{error:"payout_amount_missing"}); const fields={[F.session.completion]:"clear",[F.session.reviewedAt]:now,[F.session.holdReason]:""}; if(state==="separated"){fields[F.session.state]="under_review";fields[F.session.stateUpdatedAt]=now;} if(state==="payout_pending")fields[F.session.state]="under_review"; await patch(env,SESSIONS,session.id,fields); return result(true,200,{action,session_id:sessionId,state:state==="separated"||state==="payout_pending"?"under_review":state,completion_review_status:"clear",money_truth_changed:false}); }
-  if(action==="mark_payout_ready") { const completion=valueName(session.fields?.[F.session.completion]); if(!["under_review","payout_pending"].includes(state))return result(false,409,{error:"payout_ready_requires_under_review",state}); if(!["clear","resolved"].includes(completion))return result(false,409,{error:"completion_review_not_clear"}); if(openCare.length)return result(false,409,{error:"open_private_care_case",count:openCare.length}); if(!payment)return result(false,409,{error:"payment_not_verified"}); if(!(amount>0))return result(false,409,{error:"payout_amount_missing"}); const ref=`payout:${sessionId}:session_payout`; if(payout?.id){if(valueName(payout.fields?.[F.payout.status])==="payout_paid")return result(true,200,{action,session_id:sessionId,idempotent:true,payout_status:"payout_paid"}); await patch(env,PAYOUTS,payout.id,{[F.payout.status]:"payout_pending",[F.payout.verification]:"pending",[F.payout.amount]:amount,[F.payout.linkedPaymentRef]:paymentRef||str(payment.fields?.[F.payment.paymentRef],180)});} else await create(env,PAYOUTS,{[F.payout.payoutRef]:ref,[F.payout.sessionId]:sessionId,[F.payout.modelName]:str(session.fields?.[F.session.modelName],160),[F.payout.type]:"session_payout",[F.payout.amount]:amount,[F.payout.status]:"payout_pending",[F.payout.verification]:"pending",[F.payout.linkedPaymentRef]:paymentRef||str(payment.fields?.[F.payment.paymentRef],180),[F.payout.privacy]:"admin_only",[F.payout.notes]:`Ready to Pay by ${str(actor.id,120)||"owner"}`}); await patch(env,SESSIONS,session.id,{[F.session.state]:"payout_pending",[F.session.stateUpdatedAt]:now,[F.session.holdReason]:""}); await sendCanonicalTelegramAlert(env,{event:"payout_ready",session_id:sessionId,reference_id:ref,text:`MMD · READY TO PAY\nSession: ${sessionId}\nModel: ${str(session.fields?.[F.session.modelName],160)||"—"}\nAmount: ${amount.toLocaleString("en-US")} THB`,idempotency_key:ref}); return result(true,200,{action,session_id:sessionId,state:"payout_pending",payout_ref:ref,payout_status:"payout_pending",money_truth_changed:false}); }
-  if(action==="mark_payout_paid") { if(state!=="payout_pending")return result(false,409,{error:"payout_paid_requires_payout_pending",state}); if(!payout?.id||valueName(payout.fields?.[F.payout.status])!=="payout_pending")return result(false,409,{error:"payout_evidence_not_pending"}); if(!["clear","resolved"].includes(valueName(session.fields?.[F.session.completion])))return result(false,409,{error:"completion_review_not_clear"}); if(!payment)return result(false,409,{error:"payment_not_verified"}); if(!(amount>0))return result(false,409,{error:"payout_amount_missing"}); const transfer=str(body.transfer_ref,240); if(transfer.length<4)return result(false,400,{error:"transfer_ref_required"}); if(openCare.length)return result(false,409,{error:"open_private_care_case",count:openCare.length}); const old=str(payout.fields?.[F.payout.notes],1600), note=[old,`owner_transfer_ref=${transfer}`,`marked_by=${str(actor.id,120)}`,`marked_at=${now}`].filter(Boolean).join("; ").slice(0,1900); const fields={[F.payout.status]:"payout_paid",[F.payout.verification]:"verified",[F.payout.paidAt]:now,[F.payout.verifiedBy]:str(actor.id,120)||"owner",[F.payout.verifiedAt]:now,[F.payout.notes]:note}; if(str(body.payout_slip_url,1000))fields[F.payout.slipUrl]=str(body.payout_slip_url,1000); await patch(env,PAYOUTS,payout.id,fields); await patch(env,SESSIONS,session.id,{[F.session.state]:"closed",[F.session.stateUpdatedAt]:now,[F.session.completion]:"resolved",[F.session.reviewedAt]:now,[F.session.holdReason]:""}); return result(true,200,{action,session_id:sessionId,state:"closed",payout_status:"payout_paid",money_truth_changed:false}); }
+  if (action === "mark_payout_ready") {
+    if (state !== "under_review") return result(false,409,{error:"payout_ready_requires_under_review",state});
+    if (openCare.length) return result(false,409,{error:"open_private_care_case",count:openCare.length});
+    if (!(amount > 0)) return result(false,409,{error:"payout_amount_missing"});
+    if (valueName(payout?.fields?.[F.payout.status]) === "payout_paid") {
+      return result(false,409,{error:"payout_already_recorded_requires_review"});
+    }
+
+    const ref = `payout:${sessionId}:session_payout`;
+    const pending = {
+      [F.payout.status]: "payout_pending",
+      [F.payout.verification]: "pending",
+      [F.payout.amount]: amount,
+      [F.payout.linkedPaymentRef]: paymentRef || str(payment.fields?.[F.payment.paymentRef],180),
+    };
+    if (payout?.id) {
+      await patch(env,PAYOUTS,payout.id,pending);
+    } else {
+      await create(env,PAYOUTS,{
+        ...pending,
+        [F.payout.payoutRef]: ref,
+        [F.payout.sessionId]: sessionId,
+        [F.payout.modelName]: str(session.fields?.[F.session.modelName],160),
+        [F.payout.type]: "session_payout",
+        [F.payout.privacy]: "admin_only",
+        [F.payout.notes]: `Ready to Pay by ${str(actor.id,120) || "owner"}`,
+      });
+    }
+    await patch(env,SESSIONS,session.id,{
+      [F.session.state]: "payout_pending", [F.session.stateUpdatedAt]: now, [F.session.holdReason]: "",
+    });
+    const ownerNotification = await deliverInstructions();
+    await sendCanonicalTelegramAlert(env,{
+      event:"payout_ready", session_id:sessionId, reference_id:ref,
+      text:`MMD · READY TO PAY\nSession: ${sessionId}\nModel: ${str(session.fields?.[F.session.modelName],160) || "—"}\nAmount: ${amount.toLocaleString("en-US")} THB`,
+      idempotency_key:ref,
+    });
+    return result(true,200,{action,session_id:sessionId,state:"payout_pending",payout_ref:ref,
+      payout_status:"payout_pending",owner_notification:ownerNotification,money_truth_changed:false});
+  }
+  if (action === "mark_payout_paid") {
+    if (!["payout_pending","closed"].includes(state)) return result(false,409,{error:"payout_paid_requires_payout_pending",state});
+    const evidence = payout?.fields || {};
+    const status = valueName(evidence[F.payout.status]);
+    const transfer = str(body.transfer_ref,240);
+    if (transfer.length < 4 || /[;\r\n]/.test(transfer)) return result(false,400,{error:"transfer_ref_required"});
+    if (openCare.length) return result(false,409,{error:"open_private_care_case",count:openCare.length});
+    if (!(amount > 0)) return result(false,409,{error:"payout_amount_missing"});
+
+    const transferEntry = `owner_transfer_ref=${transfer}`;
+    const notes = str(evidence[F.payout.notes],1900);
+    const alreadyPaid = status === "payout_paid";
+    if (alreadyPaid) {
+      const entries = notes.split("; ");
+      if (valueName(evidence[F.payout.verification]) !== "verified" ||
+          !Number.isFinite(Date.parse(evidence[F.payout.paidAt])) ||
+          cash(evidence[F.payout.amount]) !== amount ||
+          !entries.includes(transferEntry)) {
+        return result(false,409,{error:"payout_transfer_evidence_conflict"});
+      }
+      if (state === "closed") {
+        return result(true,200,{action,session_id:sessionId,state,payout_status:"payout_paid",idempotent:true,money_truth_changed:false});
+      }
+    } else {
+      if (state !== "payout_pending" || !payout?.id || status !== "payout_pending" ||
+          cash(evidence[F.payout.amount]) !== amount) {
+        return result(false,409,{error:"payout_evidence_not_pending"});
+      }
+      const fields = {
+        [F.payout.status]: "payout_paid",
+        [F.payout.verification]: "verified",
+        [F.payout.paidAt]: now,
+        [F.payout.verifiedBy]: str(actor.id,120) || "owner",
+        [F.payout.verifiedAt]: now,
+        [F.payout.notes]: [transferEntry,`marked_by=${str(actor.id,120)}`,`marked_at=${now}`,notes].filter(Boolean).join("; ").slice(0,1900),
+      };
+      const slipUrl = str(body.payout_slip_url,1000);
+      if (slipUrl) fields[F.payout.slipUrl] = slipUrl;
+      await patch(env,PAYOUTS,payout.id,fields);
+    }
+    await patch(env,SESSIONS,session.id,{
+      [F.session.state]: "closed", [F.session.stateUpdatedAt]: now, [F.session.completion]: "resolved",
+      [F.session.reviewedAt]: now, [F.session.holdReason]: "",
+    });
+    return result(true,200,{action,session_id:sessionId,state:"closed",payout_status:"payout_paid",
+      ...(alreadyPaid ? {idempotent:true} : {}),money_truth_changed:false});
+  }
   return result(false,400,{error:"unsupported_owner_job_action"});
 }
-export function augmentDashboardPayload(payload, ops) { if(!payload||typeof payload!=="object"||!ops?.ok)return payload; return {...payload,counts:{...(payload.counts||{}),completion_review:ops.counts.completion_review,payout_ready:ops.counts.payout_ready,confirmation_incomplete:ops.counts.confirmation_incomplete},queues:{...(payload.queues||{}),completion_review:{count:ops.counts.completion_review,href:"/internal/admin/jobs/all?ops=completion-review"},payout_ready:{count:ops.counts.payout_ready,href:"/internal/admin/jobs/all?ops=payout"}},owner_actions:{authority:JOB_ORCHESTRATOR_AUTHORITY,href:"/internal/admin/jobs/all?ops=owner",items:ops.items.slice(0,20)},telegram_alerts:ops.telegram}; }
+export function augmentDashboardPayload(payload, ops) { if(!payload||typeof payload!=="object"||!ops?.ok)return payload; return {...payload,counts:{...(payload.counts||{}),completion_review:ops.counts.completion_review,payout_ready:ops.counts.payout_ready,confirmation_incomplete:ops.counts.confirmation_incomplete},queues:{...(payload.queues||{}),completion_review:{count:ops.counts.completion_review,href:"/internal/admin/jobs/all?ops=completion-review"},payout_ready:{count:ops.counts.payout_ready,href:"/internal/admin/jobs/all?ops=payout"}},owner_actions:{authority:JOB_ORCHESTRATOR_AUTHORITY,href:"/internal/admin/jobs/all?ops=owner",items:ops.items.slice(0,20).map(({customer_review,...item})=>item)},telegram_alerts:ops.telegram}; }
 export function isOwnerJobActionsRequest(url,method="GET"){const path=typeof url==="string"?new URL(url,"https://mmdbkk.com").pathname:url?.pathname;return path===OWNER_JOB_ACTIONS_PATH&&["GET","POST"].includes(String(method||"GET").toUpperCase());}
 export function ownerActionHttpResponse(x){return Response.json(x,{status:Number(x?.status)||(x?.ok?200:500),headers:{"cache-control":"no-store, private","content-type":"application/json; charset=utf-8"}});}

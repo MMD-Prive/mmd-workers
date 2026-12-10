@@ -7,15 +7,16 @@ import { withSessionCompletionLock } from '../shared/session-completion.mjs';
 import { augmentDashboardPayload } from './src/job-orchestrator-owner-ops-runtime.js';
 import {drainOwnerPayoutInstructions} from './src/model-payout-destination.js';
 import {listNotificationReviews,resolveNotificationReview} from './src/notification-manual-review.js';
+import {readModelPayout} from './src/model-payout-read.js';
 
 function setup(t) {
   const at='2026-10-30T12:00:00Z', sid='fixture-session';
   const session={id:'recSession',fields:{[F.session.sessionId]:sid,[F.session.state]:'under_review',
-    [F.session.modelPayout]:5000,[F.session.completion]:'pending_review',fldrXQAyOMPCvbOaY:['recModel'],
+    [F.session.modelPayout]:5000,[F.session.modelName]:'Synthetic Model',[F.session.paymentRef]:'fixture-pay',[F.session.completion]:'pending_review',fldrXQAyOMPCvbOaY:['recModel'],
     fldj3m3CxELpYZO4f:at,fldflz9XwR9vAQIBZ:JSON.stringify({schema:'mmd_customer_completion_v1',session_id:sid,approved_at:at})}};
   const model={id:'recModel',fields:{payout_dest_type:'bank_account',payout_dest_bank:'Fixture Bank',
     payout_dest_name:'Synthetic Model',payout_dest_ref:'0000000000',payout_dest_status:'verified',payout_dest_verified_by:'fixture-owner',payout_dest_verified_at:at}};
-  const payments=[{id:'recPay',fields:{[F.payment.sessionId]:sid,[F.payment.verification]:'verified',[F.payment.stage]:'final'}}];
+  const payments=[{id:'recPay',fields:{[F.payment.sessionId]:sid,[F.payment.paymentRef]:'fixture-pay',[F.payment.verification]:'verified',[F.payment.stage]:'final'}}];
   const payouts=[],sent=[],writes=[];
   const tables={tblC98mKWbzmPuNzX:[session],tblWGGJJOx5eBvBZJ:payments,tblMvsl7qYozD05e5:payouts,tbltWzMBhWev4JR13:[]};
   const env={AIRTABLE_BASE_ID:'fixture',AIRTABLE_API_KEY:'fixture',PRIVATE_MODEL_MEDIA:memoryR2(),
@@ -184,6 +185,36 @@ test('approved customer -> owner review -> verified account instructions -> manu
   assert.equal((await run('clear_completion_review')).state,'payout_pending');
   assert.equal(h.writes.length,writesBeforeReplay);
   assert.equal((await run('mark_payout_paid')).state,'closed');
+  const model = await readModelPayout(h.env,h.session,{session_id:h.sid,normalized_state:'closed',pay_model_thb:5000});
+  assert.equal(model.status,'paid');
+  assert.equal(model.verified,true);
+  assert.doesNotMatch(JSON.stringify(model),/fixture-transfer|0000000000/);
+});
+
+test('a lost close write recovers only from a matching verified transfer',async t=>{
+  const h=setup(t);
+  const run=(action,transfer_ref='fixture-transfer')=>applyOwnerJobAction(h.env,{session_id:h.sid,action,transfer_ref},actor);
+  await run('clear_completion_review');
+  await run('mark_payout_ready');
+  const baseFetch=globalThis.fetch;
+  let failClose=true;
+  t.mock.method(globalThis,'fetch',async(input,init)=>{
+    const req=input instanceof Request?input:new Request(input,init);
+    if(failClose&&req.method==='PATCH'&&new URL(req.url).pathname.endsWith('/recSession')){
+      failClose=false;
+      return Response.json({error:'synthetic transport failure'},{status:503});
+    }
+    return baseFetch(input,init);
+  });
+  await assert.rejects(run('mark_payout_paid'),/airtable_503/);
+  assert.equal(h.payouts[0].fields[F.payout.status],'payout_paid');
+  assert.equal(h.session.fields[F.session.state],'payout_pending');
+  assert.equal((await run('mark_payout_paid','different-transfer')).error,'payout_transfer_evidence_conflict');
+  const writesBefore=h.writes.length;
+  assert.equal((await run('mark_payout_paid')).state,'closed');
+  assert.equal((await run('mark_payout_paid')).idempotent,true);
+  assert.equal(h.writes.length,writesBefore+1);
+  assert.equal(h.sent.length,1);
 });
 
 test('completion and owner payout actions share the same cross-worker conditional lease',async t=>{

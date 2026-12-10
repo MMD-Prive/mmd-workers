@@ -5,8 +5,10 @@ import {readModelCustomerPayment} from './model-customer-payment-read.js';
 import { normalizeModelDecline } from "../../shared/model-decline-options.mjs";
 import {normalizeWrongLocation} from "../../shared/model-meeting-details.mjs";
 import {notifyOwnerWrongLocation} from './model-travel-owner.js';
-import {meetingBinding,ETA_AUTHORITY_HEADER,declaredEtaAuthority} from '../../shared/model-travel-store.mjs';
+import {meetingBinding,ETA_AUTHORITY_HEADER,declaredEtaAuthority,readTravelSession} from '../../shared/model-travel-store.mjs';
 import { notifyTravelEvent } from "./model-travel-notification.js";
+import { notifyModelCompletionOwner } from "./model-completion-notification.js";
+import { withSessionCompletionLock } from "../../shared/session-completion.mjs";
 import { requestMemberReplyRefresh } from "../../shared/member-reply-refresh.mjs";
 import { validateJobCustomerDiscount, validateJobModelRate, validateJobServicePricing, withJobServicePricingNote, DISCOUNT_KINDS, jobTotalWithTravel } from "./job-service-pricing.js";
 import { readCredentialBoundAdminActor } from "./credential-bound-admin-session.js";
@@ -2457,6 +2459,14 @@ function modelSessionOwnsRecord(env, payload, record) {
     && canonical[0] === payloadModelId);
 }
 
+const MODEL_COMPLETION_ACTIONS = new Set(["mark_work_finished", "confirm_separated"]);
+const MODEL_SEPARATED_STATES = new Set(["separated", "under_review", "payout_pending", "closed"]);
+
+function modelCompletionAlreadyRecorded(action, state) {
+  return MODEL_COMPLETION_ACTIONS.has(action) &&
+    (MODEL_SEPARATED_STATES.has(state) || (action === "mark_work_finished" && state === "work_finished"));
+}
+
 async function resolveModelSessionContext(req, env, body = null) {
   const t = readModelSessionT(req, body);
   const payload = await verifyModelSessionT(t, env);
@@ -2471,14 +2481,36 @@ async function resolveModelSessionContext(req, env, body = null) {
   // job from the exact assigned canonical Model relation; if none exists, report
   // the normal no-active-job state instead of misclassifying identity as forbidden.
   if (!formulas.length) {
+    const action = normalizeModelSessionAction(body?.action);
+    const selectedId = req.method === "GET" ? new URL(req.url).searchParams.get("session_id") : null;
+    const sessionId = str(selectedId || body?.session_id);
+    const canonicalTables = { ...tables, sessions: { ...tables.sessions, fields: {
+      ...tables.sessions.fields, state: str(env.AT_SESSIONS__CANONICAL_STATE || "model_session_state"),
+    } } };
+    // A model-only cookie may now select the next job. The console can still
+    // read post-work status or replay a completed action for the exact job.
+    if (payload.kind === "model_session" && (selectedId || MODEL_COMPLETION_ACTIONS.has(action)) &&
+        /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(sessionId)) {
+      try {
+        const record = await readTravelSession(env, sessionId);
+        const state = normalizeSessionState(record.fields[canonicalTables.sessions.fields.state]);
+        if (!modelSessionOwnsRecord(env, { ...payload, session_id: sessionId }, record)) {
+          return { ok: false, status: 404, error: "session_not_found" };
+        }
+        if (selectedId ? MODEL_SEPARATED_STATES.has(state) : modelCompletionAlreadyRecorded(action, state)) {
+          return { ok: true, payload, session: record, tables: canonicalTables };
+        }
+      } catch (error) {
+        return error?.status === 404
+          ? { ok: false, status: 404, error: "session_not_found" }
+          : { ok: false, status: 503, error: "session_lookup_unavailable" };
+      }
+    }
     const currentByModel = await modelSessionFindCurrentByModel(env, tables, payload);
     if (!currentByModel.ok) return { ok: false, status: currentByModel.status || 503, error: currentByModel.error || "schema_not_ready" };
     if (!currentByModel.eligible) return { ok: false, status: 403, error: "forbidden" };
     if (!currentByModel.record) return { ok: false, status: 404, error: "session_not_found" };
-    const currentTables = { ...tables, sessions: { ...tables.sessions, fields: {
-      ...tables.sessions.fields, state: str(env.AT_SESSIONS__CANONICAL_STATE || "model_session_state"),
-    } } };
-    return { ok: true, payload, session: currentByModel.record, tables: currentTables };
+    return { ok: true, payload, session: currentByModel.record, tables: canonicalTables };
   }
 
   for (const formula of formulas) {
@@ -2628,6 +2660,7 @@ function modelSessionResponseSession(tables, record) {
     session_id: str(fields[names.sessionId] || ""),
     state: stateInfo.state,
     normalized_state: normalized,
+    state_updated_at: str(fields.model_session_state_updated_at) || null,
     page: modelSessionPageSlug(page),
     route: page?.path || "",
     allowed_actions: allowedActions,
@@ -2930,6 +2963,11 @@ async function handleModelSessionCurrent(req, env) {
   const context = await resolveModelSessionContext(req, env);
   if (!context.ok) return modelSessionJson({ ok: false, error: context.error }, context.status);
 
+  const selectedId = new URL(req.url).searchParams.get("session_id");
+  if (selectedId && context.session.fields[context.tables.sessions.fields.sessionId] !== selectedId) {
+    return modelSessionJson({ ok: false, error: "session_not_found" }, 404);
+  }
+
   const stateInfo = modelSessionStateFromRecord(context.tables, context.session);
   if (!stateInfo.field || !normalizeSessionState(stateInfo.state)) {
     return modelSessionJson({ ok: false, error: "schema_not_ready" }, 503);
@@ -3036,6 +3074,19 @@ async function handleModelSessionAction(req, env) {
     return modelSessionJson({ ok: false, error: "decline_options_invalid" }, 400);
   }
 
+  const input = { req, env, body, authContext, action, decline, locationReport };
+  const completionAction = MODEL_COMPLETION_ACTIONS.has(action);
+  const hasCompletionStorage = env.SESSION_COMPLETION_STATE || env.PRIVATE_MODEL_MEDIA;
+  if (!completionAction || !hasCompletionStorage) return applyModelSessionAction(input);
+  try {
+    return await withSessionCompletionLock(env, body.session_id, () => applyModelSessionAction(input));
+  } catch (error) {
+    const recovering = error?.status === 409;
+    return modelSessionJson({ ok: false, error: recovering ? "completion_in_progress" : "completion_storage_unavailable" }, recovering ? 409 : 503);
+  }
+}
+
+async function applyModelSessionAction({ req, env, body, authContext, action, decline, locationReport }) {
   let reread = await resolveModelSessionContext(req, env, body);
   if (!reread.ok) return modelSessionJson({ ok: false, error: reread.error }, reread.status);
 
@@ -3046,6 +3097,16 @@ async function handleModelSessionAction(req, env) {
   let stateInfo = modelSessionStateFromRecord(reread.tables, reread.session);
   if (!stateInfo.field || !normalizeSessionState(stateInfo.state)) {
     return modelSessionJson({ ok: false, error: "schema_not_ready" }, 503);
+  }
+
+  const state = normalizeSessionState(stateInfo.state);
+  if (modelCompletionAlreadyRecorded(action, state)) {
+    const recordedAt = Date.parse(reread.session.fields.model_session_state_updated_at);
+    const age = Date.now() - recordedAt;
+    const receipts = action === "confirm_separated" && state === "separated" && age >= 0 && age < 23 * 3600000
+      ? await modelCompletionNotices(env, reread.session)
+      : {};
+    return modelSessionJson({ ok: true, idempotent: true, session: modelSessionResponseSession(reread.tables, reread.session), ...receipts });
   }
 
   const transition = resolveModelSessionTransition(action, stateInfo.state);
@@ -3092,6 +3153,9 @@ async function handleModelSessionAction(req, env) {
   }
 
   const patch = { [stateInfo.field]: transition.to };
+  if (stateInfo.field === "model_session_state" && ["start_work", "mark_work_finished", "confirm_separated"].includes(action)) {
+    patch.model_session_state_updated_at = new Date().toISOString();
+  }
   if (action === "decline_job" && decline.reason) {
     const reasonField = str(env.AT_SESSIONS__DECLINE_REASON || "decline_reason");
     patch[reasonField] = decline.reason;
@@ -3102,12 +3166,17 @@ async function handleModelSessionAction(req, env) {
     : await airtablePatchById(env, reread.tables.sessions.table, reread.session.id, patch);
   if (!updated.ok) return modelSessionJson({ ok: false, error: "schema_not_ready" }, 503);
 
-  const notification = ["start_travel", "mark_nearby", "mark_arrived", "confirm_separated", "report_wrong_location"].includes(action)
-    ? await notifyTravelEvent(env, { id: updated.id, fields: { ...reread.session.fields, ...updated.fields } }, locationReport?locationReport.report_id:action, action)
-    : null;
-  const ownerNotification = locationReport
-    ? await notifyOwnerWrongLocation(env, {id:updated.id, fields:{...reread.session.fields, ...updated.fields}}, locationReport, locationEta)
-    : null;
+  const savedRecord = { id: updated.id, fields: { ...reread.session.fields, ...updated.fields } };
+  if (MODEL_COMPLETION_ACTIONS.has(action) &&
+      normalizeSessionState(modelSessionStateFromRecord(reread.tables, savedRecord).state) !== transition.to) {
+    return modelSessionJson({ ok: false, error: "completion_write_unconfirmed" }, 503);
+  }
+  const delivery = action === "confirm_separated"
+    ? await modelCompletionNotices(env, savedRecord)
+    : ["start_travel", "mark_nearby", "mark_arrived", "report_wrong_location"].includes(action)
+      ? { notification: await notifyTravelEvent(env, savedRecord, locationReport ? locationReport.report_id : action, action) }
+      : {};
+  if (locationReport) delivery.owner_notification = await notifyOwnerWrongLocation(env, savedRecord, locationReport, locationEta);
 
   const memberReplyRefreshQueued = ["mark_work_finished", "confirm_separated"].includes(action)
     ? await requestMemberReplyRefresh(env, "MEMBER_PAGES_MEMBER_WALLET", "admin-worker", {
@@ -3118,12 +3187,19 @@ async function handleModelSessionAction(req, env) {
 
   return modelSessionJson({
     ok: true,
-    session: modelSessionResponseSession(reread.tables, { id: updated.id, fields: updated.fields }),
+    session: modelSessionResponseSession(reread.tables, savedRecord),
     ...(locationEta?{location_report:locationReport,eta:locationEta}:{}),
-    ...(notification ? { notification } : {}),
-    ...(ownerNotification ? { owner_notification:ownerNotification } : {}),
+    ...delivery,
     ...(memberReplyRefreshQueued !== null ? { member_reply_refresh_queued: memberReplyRefreshQueued } : {}),
   });
+}
+
+async function modelCompletionNotices(env, record) {
+  const [notification, ownerNotification] = await Promise.all([
+    notifyTravelEvent(env, record, "confirm_separated", "confirm_separated"),
+    notifyModelCompletionOwner(env, record),
+  ]);
+  return { notification, owner_notification: ownerNotification };
 }
 
 function schemaPatchError(code, status, message) {

@@ -1,3 +1,5 @@
+import { drainModelCompletionOwner } from "./model-completion-notification.js";
+import { drainTravelNotices } from "./model-travel-notification.js";
 import { PUBLIC_REQUEST_PATH, readCreateJobPublicRequest } from './create-job-public-request.js';
 import { handlePartnerCoModelRead } from './co-model-partner-read.js';
 import { CO_MODEL_PATH } from '../../shared/co-model-service.mjs';
@@ -288,7 +290,7 @@ const adminLoginHeroWorker = {
     if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(hypeJobDaily);
     else await hypeJobDaily;
     await drainApprovedJobLinkNotifications(runtimeEnv);
-    await Promise.allSettled([drainOwnerTravelAlerts(runtimeEnv),drainOwnerPayoutInstructions(runtimeEnv)]);
+    await Promise.allSettled([drainTravelNotices(runtimeEnv), drainModelCompletionOwner(runtimeEnv), drainOwnerTravelAlerts(runtimeEnv), drainOwnerPayoutInstructions(runtimeEnv)]);
     await reconcilePendingMembershipRecoveries(runtimeEnv);
     await observeGenuineLiffAcceptance(runtimeEnv);
     if (typeof worker.scheduled === "function") await worker.scheduled(event, runtimeEnv, ctx);
