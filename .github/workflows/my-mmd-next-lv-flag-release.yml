@@ -1,13 +1,13 @@
 name: MY MMD Next LV release
 
 # Release defined by member-dashboard-chat-worker/releases/next-lv-flag/baseline.json.
-# Current: open the MY MMD V Final preview at /my-mmd/vfinal-preview. The candidate
-# reuses the 22 modules of live 5b017ff9 byte for byte except the reviewed route
-# patch, inherits every binding, and adds MY_MMD_VFINAL_PREVIEW_ORIGIN / _RELEASE.
+# Current: round 1 of the V Final preview review. The candidate reuses the 22
+# modules of live 8eb89350 byte for byte, inherits every binding, and replaces only
+# the values of MY_MMD_VFINAL_PREVIEW_ORIGIN / _RELEASE with the new preview origin.
 # Home (/my-mmd/) stays on the Level 15 origin.
 # prepare: read only. upload: inactive version only. promote: 100% to the
 # checked candidate, public smoke, automatic rollback on failure.
-# rollback: back to 5b017ff9 from the candidate.
+# rollback: back to 8eb89350 from the candidate.
 
 on:
   pull_request:

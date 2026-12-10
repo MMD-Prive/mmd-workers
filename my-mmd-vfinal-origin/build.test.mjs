@@ -119,3 +119,18 @@ test('production runtime patches: world from the verified LIFF profile, booking 
   assert.throws(() => applyRuntimePatches(twice), /exactly once/);
   assert.equal(MOUNT, '/my-mmd/_vfinal/');
 });
+
+test('member overlay (owner review, round 1) ships after next-runtime.js and only talks to live member endpoints', () => {
+  const {files} = buildOrigin();
+  const html = files.get('index.html').toString();
+  const at = name => html.indexOf(`<script src="${name}" defer></script>`);
+  assert.ok(at('next-runtime.js') > 0 && at('vfinal-production.js') > at('next-runtime.js') && at('vfinal-production.js') > at('next-intro.js'));
+  assert.ok(html.includes('<link rel="stylesheet" href="vfinal-production.css">'));
+  const overlay = files.get('vfinal-production.js').toString();
+  const urls = [...overlay.matchAll(/'(\/[a-z0-9/_-]+)'/gi)].map(m => m[1]);
+  assert.deepEqual([...new Set(urls)].sort(), ['/api/member/app/personal-main', '/promotion/6-years-care-back']);
+  assert.match(overlay, /method: 'PUT'/);
+  assert.match(overlay, /JSON\.stringify\(\{ id: name\.toLowerCase\(\) \}\)/, 'the live endpoint accepts exactly {id}');
+  assert.ok(!/localStorage/.test(overlay), 'the companion choice is never kept in this browser');
+  assert.match(files.get('vfinal-production.css').toString(), /\.next-worlds\{display:none!important\}/);
+});
