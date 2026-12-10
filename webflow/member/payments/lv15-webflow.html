@@ -43,6 +43,13 @@ background:var(--mpx-panel);color:var(--mpx-ivory);border:1px solid var(--mpx-li
 #mmd-payments-maxx.atelier .mpx__footer{padding-block:10px}
 @media(min-width:760px){#mmd-payments-maxx.atelier .mpx__grid{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}#mmd-payments-maxx.atelier .mpx__rail{grid-template-columns:repeat(4,minmax(0,1fr))}#mmd-payments-maxx.atelier :is(.mpx__payment-card,.mpx__timeline-panel,.mpx__history){padding:18px}}
 @media(prefers-reduced-motion:reduce){#mmd-payments-maxx.atelier *{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+#mmd-payments-maxx.atelier .mpx__brand-lv15{display:flex;align-items:center;min-height:62px;padding:7px 0 11px;border-bottom:1px solid var(--mpx-line);margin-bottom:14px}
+#mmd-payments-maxx.atelier .mpx__brand-lv15 img{display:block;width:54px;height:54px;object-fit:contain}
+#mmd-payments-maxx.atelier .mpx__hero-inner{padding-block:14px 18px}
+#mmd-payments-maxx.atelier .mpx__payment-card{border-radius:20px;padding:18px}
+#mmd-payments-maxx.atelier .mpx__rail{gap:8px}
+#mmd-payments-maxx.atelier .mpx__history-toggle{padding-block:12px}
+@media(min-width:760px){#mmd-payments-maxx.atelier .mpx__payment-card{padding:22px}}
 </style>
 <script>
 /* /member/payments · Page Settings > Before </body> */
@@ -64,6 +71,18 @@ background:var(--mpx-panel);color:var(--mpx-ivory);border:1px solid var(--mpx-li
     mobileBar: q("[data-mpx-mobile-bar]"), mobileAction: q("[data-mpx-mobile-action]"), heroMedia: q(".mpx__hero-media")
   };
 
+  // The member status surface uses the approved MMD 2027 identity.
+  var heroCopy = q(".mpx__hero-copy");
+  if (heroCopy && !heroCopy.querySelector(".mpx__brand-lv15")) {
+    var brandHeader = document.createElement("div");
+    brandHeader.className = "mpx__brand-lv15";
+    var brandLogo = document.createElement("img");
+    brandLogo.src = "https://cdn.jsdelivr.net/gh/MMD-Prive/mmd-i18n@7878bbf8cc03232ab5321e96c558328243821fe8/assets/brand/mmd-2027-champagne-gold.svg";
+    brandLogo.alt = "MMD Privé";
+    brandLogo.width = 54; brandLogo.height = 54;
+    brandHeader.appendChild(brandLogo);
+    heroCopy.insertBefore(brandHeader, heroCopy.firstChild);
+  }
   function copyAt(selector, value) { var node = q(selector); if (node) node.textContent = value; }
   copyAt("#mpx-title", "สถานะการชำระเงิน");
   copyAt(".mpx__hero-body", "เช็กยอด ดูผลตรวจสลิป หรือเปิดรายการเดิมเพื่อชำระต่อครับ");
