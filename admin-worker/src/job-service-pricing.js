@@ -30,18 +30,21 @@ function validateDiscount(d, gross, fail) {
   if (d.amount_thb > gross * 0.25 + 1e-6) fail();
   const modelShare = d.mode === "promotion" ? Math.floor(d.amount_thb * 100 / 2) / 100 : 0;
   if (!sameMoney(d.model_share_thb, modelShare) || !sameMoney(d.mmd_share_thb, round2(d.amount_thb - modelShare))) fail();
+  const manualAmount = d.entry_mode === "manual_amount";
+  if (d.entry_mode !== undefined && !manualAmount) fail();
   const reason = typeof d.reason === "string" ? d.reason.trim().slice(0, 200) : "";
   if (d.mode === "promotion" && !reason) fail();
+  if (manualAmount && (d.type !== "amount" || !Number.isSafeInteger(d.amount_thb) ||
+    !DISCOUNT_KINDS.includes(d.kind) || !reason)) fail();
   // Customer-visible discount kind. Only promotion is shared with the model; every other kind is absorbed by MMD.
   let kind;
   if (d.kind !== undefined) {
     if (!DISCOUNT_KINDS.includes(d.kind) || (d.kind === "promotion") !== (d.mode === "promotion")) fail();
-    // Typed Create Job discounts use whole 500 THB steps.
-    if (d.amount_thb % DISCOUNT_STEP_THB !== 0 || d.amount_thb < DISCOUNT_STEP_THB) fail();
+    if (!manualAmount && (d.amount_thb % DISCOUNT_STEP_THB !== 0 || d.amount_thb < DISCOUNT_STEP_THB)) fail();
     kind = d.kind;
   }
   return { mode: d.mode, type: d.type, value: d.value, amount_thb: d.amount_thb, mmd_share_thb: round2(d.amount_thb - modelShare),
-    model_share_thb: modelShare, ...(d.type === "percent" ? { rounding, basis_thb: gross } : {}), ...(kind ? { kind } : {}), ...(reason ? { reason } : {}) };
+    model_share_thb: modelShare, ...(manualAmount ? { entry_mode: "manual_amount" } : {}), ...(d.type === "percent" ? { rounding, basis_thb: gross } : {}), ...(kind ? { kind } : {}), ...(reason ? { reason } : {}) };
 }
 
 function modelAdjustment(amount, standard, adjustment, type, value, reason, fail) {

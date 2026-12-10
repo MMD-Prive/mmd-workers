@@ -52,7 +52,11 @@ export class CreateJobFixtureRun {
         return Response.json({ fixture: true, mode, intents: (fixture.records.get('tblWGGJJOx5eBvBZJ') || []).map(row => ({ amount_thb: row.fields.fldvCSwrUW8OMAooS })), issuances: fixture.issuances.length });
       }
       if (url.pathname === '/v1/admin/models/sources') {
-        return Response.json({ fixture: true, ok: true, ...await readModelSources(fixture.env, 'recMODEL000000001') });
+        const modelId = url.searchParams.get('model_record_id') || 'recMODEL000000001';
+        const sources = modelId === 'recMODEL000000001'
+          ? await readModelSources(fixture.env, modelId)
+          : { status: 'unknown', items: [] };
+        return Response.json({ fixture: true, ok: true, ...sources });
       }
       // Outer staging gateway has already authenticated the real Owner.
       const { createCredentialBoundAdminSession } = await import('../.build/admin-worker/src/credential-bound-admin-session.js');
