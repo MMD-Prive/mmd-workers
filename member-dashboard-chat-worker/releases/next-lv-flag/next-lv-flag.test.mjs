@@ -11,13 +11,14 @@ const CAND = '11111111-2222-4333-8444-555555555555';
 const ORIGIN = 'my-mmd-next-lv-pinned-origin.js', ROUTE = 'my-mmd-production-next-lv.js';
 const realPatches = new Map(patched);
 
-test('pins: baseline 5b017ff9, V Final origin a5bf719e / ee016198, two reviewed patches, two writes', () => {
+test('pins: baseline 5b017ff9, V Final preview origin a526b898, one reviewed patch, two new bindings', () => {
   assert.ok(BASE.startsWith('5b017ff9'));
-  assert.equal(pins.origin.worker, 'my-mmd-next-lv-vfinal-ee0161982d723d02');
+  assert.equal(pins.origin.worker, 'my-mmd-vfinal-preview-a526b8986de233d6');
   assert.equal(pins.origin.release, JSON.parse(readFileSync(new URL('../../../my-mmd-vfinal-origin/release.json', import.meta.url))).release);
   assert.equal(pins.from.release.slice(0, 8), 'cfc4d4d3');
-  assert.deepEqual([...realPatches.keys()].sort(), [ORIGIN, ROUTE]);
-  assert.deepEqual(pins.writes.map(w => w.name), ['MY_MMD_NEXT_LV_ORIGIN', 'MY_MMD_NEXT_LV_RELEASE']);
+  assert.deepEqual([...realPatches.keys()], [ROUTE], 'Home proxy is untouched');
+  assert.deepEqual(pins.writes.map(w => w.name), ['MY_MMD_VFINAL_PREVIEW_ORIGIN', 'MY_MMD_VFINAL_PREVIEW_RELEASE']);
+  assert.ok(pins.writes.every(w => !pins.bindings.some(([name]) => name === w.name)), 'writes are new bindings, not Home');
   assert.equal(pins.writes[0].service, pins.origin.worker);
   assert.equal(pins.writes[1].text, pins.origin.release);
   const stored = pins.bindings;
@@ -39,7 +40,7 @@ const baseBindings = [
 ];
 const stand = () => {
   pins.modules = Object.fromEntries(Object.entries(sources).map(([name, text]) => [name, sha(text)]));
-  patched.clear(); patched.set(ORIGIN, Buffer.from('origin-vfinal')); patched.set(ROUTE, Buffer.from('route-vfinal'));
+  patched.clear(); patched.set(ROUTE, Buffer.from('route-vfinal'));
   pins.bindings = baseBindings.map(b => [b.name, b.type]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
 };
 const restore = () => { pins.modules = savedModules; pins.bindings = savedBindings; };
@@ -52,8 +53,8 @@ const baseline = () => ({
 });
 const candidate = (edit = c => c) => edit({
   ...baseline(), id: CAND, annotations: { 'workers/message': MESSAGE },
-  modules: [module('guide-notification-entry.js'), module(ORIGIN, 'origin-vfinal'), module(ROUTE, 'route-vfinal'), module('guide-notification-entry.js.map', '{ "version": 3, "sources": [] }')],
-  bindings: structuredClone(baseBindings).map(b => pins.writes.find(w => w.name === b.name) ?? b),
+  modules: [module('guide-notification-entry.js'), module(ORIGIN), module(ROUTE, 'route-vfinal'), module('guide-notification-entry.js.map', '{ "version": 3, "sources": [] }')],
+  bindings: [...structuredClone(baseBindings), ...structuredClone(pins.writes)],
 });
 const deployments = version => ({ deployments: [
   { id: 'old', created_on: '2026-12-01T00:00:00Z', versions: [{ version_id: 'x', percentage: 100 }] },
@@ -67,7 +68,7 @@ function fakeCloudflare({ active = BASE, cand = candidate() } = {}) {
       state.writes.push(['deploy', body.versions[0].version_id]); state.active = body.versions[0].version_id; return { id: 'new' };
     }
     if (path === paths.deployments) return deployments(state.active);
-    if (path === paths.originDeployments) return deployments(pins.origin.version);
+    if (path === paths.originDeployments) return deployments('d406ee77-cd96-40d5-867f-9d3ae30ed377');
     if (path === paths.artifact(BASE)) return baseline();
     if (path === paths.artifact(CAND)) return cand;
     throw new Error('unexpected ' + method + ' ' + path);
@@ -75,17 +76,17 @@ function fakeCloudflare({ active = BASE, cand = candidate() } = {}) {
   return { request, state };
 }
 
-test('payload: baseline modules except the two patches; bindings inherit except origin and release', () => {
+test('payload: baseline modules except the route patch; every baseline binding inherits; two preview bindings written', () => {
   stand();
   try {
     const payload = makePayload(baseline());
     const text = name => Buffer.from(payload.modules.find(m => m.name === name).content_base64, 'base64').toString();
-    assert.equal(text(ORIGIN), 'origin-vfinal');
+    assert.equal(text(ORIGIN), 'origin-old', 'Home proxy unchanged');
     assert.equal(text(ROUTE), 'route-vfinal');
     assert.equal(text('guide-notification-entry.js'), 'main');
     assert.deepEqual(payload.bindings.filter(b => b.type !== 'inherit'), pins.writes);
     assert.deepEqual(payload.bindings.filter(b => b.type === 'inherit').map(b => b.name),
-      ['LINE_CHANNEL_SECRET', 'MY_MMD_PRODUCTION_NEXT_LV_ENABLED', 'OPENAI_MODEL']);
+      ['LINE_CHANNEL_SECRET', 'MY_MMD_NEXT_LV_ORIGIN', 'MY_MMD_NEXT_LV_RELEASE', 'MY_MMD_PRODUCTION_NEXT_LV_ENABLED', 'OPENAI_MODEL']);
     assert.ok(payload.bindings.filter(b => b.type === 'inherit').every(b => b.version_id === BASE));
     assert.equal(payload.annotations['workers/message'], MESSAGE);
   } finally { restore(); }
@@ -105,13 +106,14 @@ test('baseline checks refuse drift: modules, old origin, flag off, preview URLs'
   } finally { restore(); }
 });
 
-test('candidate must equal the baseline except the patches and the two writes', () => {
+test('candidate must equal the baseline except the route patch and the two preview bindings', () => {
   stand();
   try {
     checkCandidate(baseline(), candidate());
     assert.throws(() => checkCandidate(baseline(), candidate(c => ({ ...c, modules: [module('guide-notification-entry.js', 'other'), ...c.modules.slice(1)] }))), /Module differs/);
-    assert.throws(() => checkCandidate(baseline(), candidate(c => ({ ...c, modules: c.modules.map(m => m.name === ORIGIN ? module(ORIGIN) : m) }))), /Module differs/);
-    assert.throws(() => checkCandidate(baseline(), candidate(c => ({ ...c, bindings: c.bindings.map(b => b.name === 'MY_MMD_NEXT_LV_RELEASE' ? { ...b, text: pins.from.release } : b) }))), /Written bindings/);
+    assert.throws(() => checkCandidate(baseline(), candidate(c => ({ ...c, modules: c.modules.map(m => m.name === ORIGIN ? module(ORIGIN, 'origin-vfinal') : m) }))), /Module differs/, 'Home proxy must not change');
+    assert.throws(() => checkCandidate(baseline(), candidate(c => ({ ...c, bindings: c.bindings.map(b => b.name === 'MY_MMD_VFINAL_PREVIEW_RELEASE' ? { ...b, text: pins.from.release } : b) }))), /Written bindings/);
+    assert.throws(() => checkCandidate(baseline(), candidate(c => ({ ...c, bindings: c.bindings.map(b => b.name === 'MY_MMD_NEXT_LV_ORIGIN' ? { ...b, service: pins.origin.worker } : b) }))), /beyond the pinned writes/, 'Home must stay on Level 15');
     assert.throws(() => checkCandidate(baseline(), candidate(c => ({ ...c, bindings: c.bindings.map(b => b.name === 'MY_MMD_PRODUCTION_NEXT_LV_ENABLED' ? { ...b, text: 'false' } : b) }))), /beyond the pinned writes/);
     assert.throws(() => checkCandidate(baseline(), candidate(c => ({ ...c, annotations: {} }))), /annotation/);
   } finally { restore(); }
@@ -131,8 +133,8 @@ test('Cloudflare client only allows the reviewed reads and writes', async () => 
     await assert.rejects(write(paths.upload, { method: 'POST', body: extra }), /outside/);
     const flagOff = makePayload(baseline()); flagOff.bindings = flagOff.bindings.map(b => b.name === 'MY_MMD_PRODUCTION_NEXT_LV_ENABLED' ? { name: b.name, type: 'plain_text', text: 'false' } : b);
     await assert.rejects(write(paths.upload, { method: 'POST', body: flagOff }), /outside/);
-    const oldOrigin = makePayload(baseline()); oldOrigin.bindings = oldOrigin.bindings.map(b => b.name === 'MY_MMD_NEXT_LV_ORIGIN' ? { ...b, service: pins.from.worker } : b);
-    await assert.rejects(write(paths.upload, { method: 'POST', body: oldOrigin }), /outside/);
+    const homeSwap = makePayload(baseline()); homeSwap.bindings = homeSwap.bindings.map(b => b.name === 'MY_MMD_NEXT_LV_ORIGIN' ? { name: b.name, type: 'service', service: pins.origin.worker } : b);
+    await assert.rejects(write(paths.upload, { method: 'POST', body: homeSwap }), /outside/);
     await assert.rejects(write(paths.deployments, { method: 'POST', body: { strategy: 'percentage', versions: [{ version_id: CAND, percentage: 50 }, { version_id: BASE, percentage: 50 }] } }), /outside/);
     assert.equal(calls.length, 2);
   } finally { restore(); }
@@ -158,76 +160,95 @@ test('upload, promote with smoke-failure rollback, and rollback', async () => {
   } finally { restore(); }
 });
 
-test('smoke needs the old surface, the LINE handoff, and a V Final file and skin file on the new release', async () => {
+test('smoke needs the old surface, Home unchanged, the preview handoff, and preview files on the preview release', async () => {
   const healthy = async url => {
     const path = new URL(url).pathname;
     if (path === '/webhooks/line') return Response.json({ ok: true, route: 'line_webhook', worker: pins.worker });
     if (path === '/webhooks/line/mms') return Response.json({ ok: true, route: 'mms_line_webhook', worker: pins.worker });
     if (path === '/member/kenji') return new Response(null, { status: 401 });
     if (path === '/my-mmd/') return new Response(null, { status: 303, headers: { location: '/member/liff?intent=status' } });
-    if (path.startsWith('/my-mmd/_next-assets/' + pins.origin.release + '/')) return new Response('x', { headers: { 'x-mmd-next-lv-release': pins.origin.release } });
-    if (path.startsWith('/my-mmd/_next-assets/')) return new Response(null, { status: 404 });
+    if (path === '/my-mmd/vfinal-preview') return new Response(null, { status: 303, headers: { location: '/member/liff?intent=status&return_to=%2Fmy-mmd%2Fvfinal-preview' } });
+    if (path.endsWith('/sigil-hero.webp')) return new Response('x', { headers: { 'x-mmd-next-lv-release': pins.from.release } });
+    if (path.startsWith('/my-mmd/_vfinal/' + pins.origin.release + '/')) return new Response('x', { headers: { 'x-mmd-next-lv-release': pins.origin.release } });
+    if (path.startsWith('/my-mmd/_vfinal/')) return new Response(null, { status: 404 });
     return new Response('ok');
   };
   await smoke(healthy);
-  await assert.rejects(smoke(async url => new URL(url).pathname.endsWith('.webp') ? new Response(null, { status: 503 }) : healthy(url)), /mmd-2027\.webp/);
+  await assert.rejects(smoke(async url => new URL(url).pathname.endsWith('mmd-2027.webp') ? new Response(null, { status: 503 }) : healthy(url)), /mmd-2027\.webp/);
+  await assert.rejects(smoke(async url => new URL(url).pathname.endsWith('/sigil-hero.webp') ? new Response('x', { headers: { 'x-mmd-next-lv-release': pins.origin.release } }) : healthy(url)), /Home stays/);
+  await assert.rejects(smoke(async url => new URL(url).pathname === '/my-mmd/vfinal-preview' ? new Response('page') : healthy(url)), /preview handoff/);
   await assert.rejects(smoke(async url => new URL(url).pathname.endsWith('.css')
     ? new Response('x', { headers: { 'x-mmd-next-lv-release': pins.from.release } }) : healthy(url)), /V Final release/);
   await assert.rejects(smoke(async url => new URL(url).pathname === '/my-mmd/' ? new Response('old home') : healthy(url)), /handoff/);
 });
 
-// The two reviewed Gateway patches, exercised directly.
+// The reviewed route patch, exercised directly.
 const load = async file => import('data:text/javascript;base64,' + b64(readFileSync(new URL('./' + file, import.meta.url))));
 const REL = pins.origin.release;
-const originEnv = respond => ({
-  MY_MMD_NEXT_LV_RELEASE: REL,
-  MY_MMD_NEXT_LV_ORIGIN: { fetch: async req => respond(new URL(req.url).pathname, req) },
+const env = (respond = () => new Response('<base>', { headers: { 'content-type': 'text/html', 'x-mmd-next-lv-release': REL } })) => ({
+  MY_MMD_PRODUCTION_NEXT_LV_ENABLED: 'true',
+  MY_MMD_VFINAL_PREVIEW_RELEASE: REL,
+  MY_MMD_VFINAL_PREVIEW_ORIGIN: { fetch: async req => respond(new URL(req.url).pathname, req) },
 });
+const req = (path, cookie = true, method = 'GET') => new Request('https://mmdbkk.com' + path,
+  { method, headers: cookie ? { cookie: '__Host-mmd_liff_session=abc', accept: 'text/html' } : {} });
 
-test('pinned origin patch: pages and safe files only, no rewriting, release header required', async () => {
-  const { createPinnedNextLvProxy } = await load('live/' + ORIGIN);
-  const seen = [];
-  const proxy = createPinnedNextLvProxy(originEnv((path, req) => {
-    seen.push([path, req.headers.get('cookie')]);
-    const html = path === '/' || path === '/membership';
-    return new Response(html ? '<base href="/my-mmd/_next-assets/' + REL + '/">' : 'body{}', {
-      headers: { 'content-type': html ? 'text/html; charset=utf-8' : 'text/css', 'x-mmd-next-lv-release': REL },
-    });
-  }));
-  const get = path => proxy(new Request('https://mmdbkk.com' + path, { headers: { cookie: '__Host-mmd_liff_session=x', accept: 'text/html' } }));
-  const home = await get('/my-mmd/');
-  assert.equal(home.status, 200);
-  assert.equal(home.headers.get('cache-control'), 'private, no-store');
-  assert.equal(await home.text(), '<base href="/my-mmd/_next-assets/' + REL + '/">', 'served as built');
-  const file = await get('/my-mmd/_next-assets/' + REL + '/lv15/sigil/app-wordmark.svg');
-  assert.equal(file.status, 200);
-  assert.match(file.headers.get('cache-control'), /immutable/);
-  assert.equal((await get('/my-mmd/_next-assets/' + 'f'.repeat(64) + '/next-lv.css')).status, 404, 'other release');
-  assert.equal((await get('/my-mmd/_next-assets/' + REL + '/.hidden')).status, 404, 'dot file');
-  assert.equal((await get('/my-mmd/my-mmd-next-lv/sigil-membership/assets/sigil-hero.webp')).status, 404, 'Level 15 art is not served');
-  assert.ok(seen.every(([, cookie]) => cookie === null), 'no cookie reaches the origin');
-  const stale = createPinnedNextLvProxy(originEnv(() => new Response('<html>', { headers: { 'content-type': 'text/html', 'x-mmd-next-lv-release': 'cfc4' } })));
-  assert.equal((await stale(new Request('https://mmdbkk.com/my-mmd/'))).status, 503);
-  const asHtml = createPinnedNextLvProxy(originEnv(() => new Response('x', { headers: { 'content-type': 'text/html', 'x-mmd-next-lv-release': REL } })));
-  assert.equal((await asHtml(new Request('https://mmdbkk.com/my-mmd/_next-assets/' + REL + '/x.js'))).status, 503, 'a file must not be a page');
-  assert.equal((await proxy(new Request('https://mmdbkk.com/my-mmd/', { method: 'POST' }))).status, 405);
-});
-
-test('route patch: membership opens as /my-mmd/?view=membership; everything else unchanged', async () => {
+test('route patch: everything outside the preview is byte-for-byte the live behaviour', async () => {
   const live = await load('live/my-mmd-production-next-lv.cfc4.js');
   const next = await load('live/' + ROUTE);
-  const env = { MY_MMD_PRODUCTION_NEXT_LV_ENABLED: 'true' };
   const page = async () => new Response('page'), asset = async () => new Response('asset');
-  const at = (mod, path, cookie = true) => mod.routeProductionNextLv(new Request('https://mmdbkk.com' + path,
-    { headers: cookie ? { cookie: '__Host-mmd_liff_session=abc' } : {} }), env, page, asset);
-  const loc = async (mod, path, cookie) => { const r = await at(mod, path, cookie); return r && [r.status, r.headers.get('location')]; };
-  for (const path of ['/my-mmd/membership', '/my-mmd/membership/', '/my-mmd/entry?view=membership']) {
-    assert.deepEqual(await loc(next, path), [303, '/my-mmd/?view=membership'], path);
-  }
-  for (const [path, cookie] of [['/my-mmd/', true], ['/my-mmd', true], ['/my-mmd/entry', true], ['/my-mmd/', false], ['/my-mmd/membership', false], ['/my-mmd/payments', true]]) {
+  const loc = async (mod, path, cookie) => { const r = await mod.routeProductionNextLv(req(path, cookie), env(), page, asset); return r && [r.status, r.headers.get('location'), await r.clone().text()]; };
+  for (const [path, cookie] of [['/my-mmd/', true], ['/my-mmd/', false], ['/my-mmd', true], ['/my-mmd/entry', true], ['/my-mmd/membership', true], ['/my-mmd/membership', false],
+    ['/my-mmd/payments', true], ['/my-mmd/_next-assets/x/assets/a.js', true], ['/my-mmd/my-mmd-next-lv/sigil-membership/assets/sigil-hero.webp', false]]) {
     assert.deepEqual(await loc(next, path, cookie), await loc(live, path, cookie), path);
   }
-  assert.equal(await (await at(next, '/my-mmd/?view=membership')).text(), 'page');
-  assert.equal(next.nextLvLiffTarget.toString(), live.nextLvLiffTarget.toString());
-  assert.equal(next.attachProductionNextLvReturn.toString(), live.attachProductionNextLvReturn.toString());
+  const off = { ...env(), MY_MMD_PRODUCTION_NEXT_LV_ENABLED: 'false' };
+  assert.equal(next.routeProductionNextLv(req('/my-mmd/vfinal-preview'), off, page, asset), null, 'flag off: no preview');
+});
+
+test('route patch: preview needs a LINE session, returns to itself, serves only its pinned origin', async () => {
+  const next = await load('live/' + ROUTE);
+  const seen = [];
+  const e = env((path, r) => { seen.push([path, r.headers.get('cookie')]);
+    return path === '/' ? new Response('<html>', { headers: { 'content-type': 'text/html; charset=utf-8', 'x-mmd-next-lv-release': REL } })
+      : new Response('body{}', { headers: { 'content-type': 'text/css', 'x-mmd-next-lv-release': REL } }); });
+  const go = (path, cookie, method) => next.routeProductionNextLv(req(path, cookie, method), e, () => assert.fail('Home'), () => assert.fail('Home'));
+  const anon = await go('/my-mmd/vfinal-preview', false);
+  assert.equal(anon.status, 303);
+  assert.equal(anon.headers.get('location'), '/member/liff?intent=status&return_to=%2Fmy-mmd%2Fvfinal-preview');
+  const home = await go('/my-mmd/vfinal-preview', true);
+  assert.equal(home.status, 200);
+  assert.equal(home.headers.get('cache-control'), 'private, no-store');
+  assert.equal(home.headers.get('x-robots-tag'), 'noindex, nofollow');
+  assert.equal((await go('/my-mmd/vfinal-preview/?view=points', true)).status, 200);
+  const css = await go('/my-mmd/_vfinal/' + REL + '/next-runtime.css', false);
+  assert.equal(css.status, 200);
+  assert.match(css.headers.get('cache-control'), /immutable/);
+  assert.equal((await go('/my-mmd/_vfinal/' + 'f'.repeat(64) + '/next-runtime.css', false)).status, 404, 'other release');
+  assert.equal((await go('/my-mmd/_vfinal/' + REL + '/.env', false)).status, 404, 'dot file');
+  assert.equal((await go('/my-mmd/vfinal-preview', true, 'POST')).status, 405);
+  assert.ok(seen.every(([, cookie]) => cookie === null), 'no cookie reaches the origin');
+  const stale = env(() => new Response('<html>', { headers: { 'content-type': 'text/html', 'x-mmd-next-lv-release': pins.from.release } }));
+  assert.equal((await next.routeProductionNextLv(req('/my-mmd/vfinal-preview'), stale)).status, 503, 'wrong release');
+  const asPage = env(() => new Response('x', { headers: { 'content-type': 'text/html', 'x-mmd-next-lv-release': REL } }));
+  assert.equal((await next.routeProductionNextLv(req('/my-mmd/_vfinal/' + REL + '/x.js'), asPage)).status, 503, 'a file is never a page');
+  const unbound = { MY_MMD_PRODUCTION_NEXT_LV_ENABLED: 'true' };
+  assert.equal((await next.routeProductionNextLv(req('/my-mmd/vfinal-preview'), unbound)).status, 404, 'no binding: not found');
+});
+
+test('route patch: LINE verification comes back to the preview, and only that new target is added', async () => {
+  const live = await load('live/my-mmd-production-next-lv.cfc4.js');
+  const next = await load('live/' + ROUTE);
+  const on = { MY_MMD_PRODUCTION_NEXT_LV_ENABLED: 'true' };
+  const target = (mod, qs) => mod.nextLvLiffTarget(new Request('https://mmdbkk.com/member/liff?' + qs), on, new Map());
+  assert.equal(target(next, 'intent=status&return_to=%2Fmy-mmd%2Fvfinal-preview'), '/my-mmd/vfinal-preview');
+  assert.equal(target(live, 'intent=status&return_to=%2Fmy-mmd%2Fvfinal-preview'), '');
+  for (const qs of ['intent=status', 'intent=status&view=membership', 'intent=status&return_to=%2Fmy-mmd%2Fentry', 'intent=signup', 'intent=status&return_to=%2Fevil', 'intent=status&campaign=x&return_to=%2Fmy-mmd%2Fvfinal-preview']) {
+    if (qs.endsWith('vfinal-preview') && qs.includes('campaign')) { assert.equal(target(next, qs), ''); continue; }
+    assert.equal(target(next, qs), target(live, qs), qs);
+  }
+  const deployed = 'const config = {"liffId":"2010862595-yT4DCEMc","entryPath":"/my-mmd/entry","x":1};';
+  assert.match(next.attachProductionNextLvReturn(deployed, '/my-mmd/vfinal-preview'), /"entryPath":"\/my-mmd\/vfinal-preview"/);
+  assert.equal(next.attachProductionNextLvReturn(deployed, '/my-mmd/'), live.attachProductionNextLvReturn(deployed, '/my-mmd/'));
+  assert.equal(next.attachProductionNextLvReturn(deployed, '/evil'), deployed);
 });

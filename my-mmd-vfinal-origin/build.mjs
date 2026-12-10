@@ -23,7 +23,9 @@ export const SKIN_WORKER = 'my-mmd-skin-qa-20261117';
 // the staging gateway's do. A service binding never goes through Cloudflare Access.
 export const SKIN_HOST = SKIN_WORKER + '.malemodel-bkk.workers.dev';
 export const STAGING_MOUNT = '/my-mmd-next-lv/';
-export const MOUNT = '/my-mmd/_next-assets/';
+// Preview mount: Production Home stays on its own origin; V Final is reached only at
+// /my-mmd/vfinal-preview while it is checked with real LINE sessions.
+export const MOUNT = '/my-mmd/_vfinal/';
 const PLACEHOLDER = '/__MMD_NEXT_LV_BASE__/';
 const SAFE = /^(?!.*\.\.)(?!\/)[A-Za-z0-9_.\/-]+$/;
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -50,6 +52,48 @@ export function moduleFiles() {
 export const skinDigests = () => Object.fromEntries(Object.keys(digests).filter(key => !Object.hasOwn(localFiles, key))
   .sort(byCodePoint).map(key => [key, digests[key]]));
 
+// Production-only runtime changes, applied to the staging V Final text at build time.
+// Each must match exactly once, so a change to the staging runtime stops the build.
+export const RUNTIME_PATCHES = [
+  {
+    // Production /api/member/app/* never names the world; the LIFF profile does,
+    // and only says SĪGIL when the canonical member account verifies it. Anything
+    // else resolved is Curated (the same rule the live Home uses).
+    file: 'next-runtime.js',
+    find: `        load('membership', () => B.provider.getMembership()),
+      ]);
+    }`,
+    replace: `        load('membership', () => B.provider.getMembership()),
+      ]);
+      let verifiedWorld = 'public';
+      try {
+        const res = await fetch('/member/api/liff/profile', {credentials:'same-origin',cache:'no-store',redirect:'error',headers:{accept:'application/json'}});
+        const body = res.ok ? await res.json() : null;
+        if (res.headers.get('x-mmd-brand-authority') === 'canonical_member_account_v1' && body?.ok === true && body?.data?.brand_audience === 'sigil') verifiedWorld = 'sigil';
+      } catch {}
+      const read = rt.membership?.data;
+      if (read && !['public', 'sigil'].includes(read.brandAudience) && B.isMembershipResolved(read)) read.brandAudience = verifiedWorld;
+    }`,
+  },
+  {
+    // Booking V Final is not on Production yet; never send members to the old /booking pages.
+    file: 'next-runtime.js',
+    find: `    if (isCustomerApp || isIsolatedQa) return w === 'sigil' ? '/sigil/booking' : '/booking';`,
+    replace: `    if (isCustomerApp) return '/member/kenji';
+    if (isIsolatedQa) return w === 'sigil' ? '/sigil/booking' : '/booking';`,
+  },
+];
+
+export function applyRuntimePatches(files, patches = RUNTIME_PATCHES) {
+  const out = new Map(files);
+  for (const {file, find, replace} of patches) {
+    const text = out.get(file)?.toString('utf8') ?? '';
+    assert.equal(text.split(find).length - 1, 1, 'runtime patch anchor not found exactly once in ' + file);
+    out.set(file, Buffer.from(text.replace(find, replace)));
+  }
+  return out;
+}
+
 // Staging mounts the package at /my-mmd-next-lv/. Production mounts it per release.
 export function rebase(key, bytes) {
   if (!isText(key)) return bytes;
@@ -58,7 +102,7 @@ export function rebase(key, bytes) {
   return Buffer.from(text.split(STAGING_MOUNT).join(PLACEHOLDER));
 }
 
-export function buildOrigin(files = moduleFiles(), skin = skinDigests()) {
+export function buildOrigin(files = applyRuntimePatches(moduleFiles()), skin = skinDigests()) {
   assert.ok(files.has('index.live.html'), 'index.live.html missing');
   for (const [key, digest] of Object.entries(skin)) {
     assert.ok(SAFE.test(key) && typeOf(key), 'unsafe skin path: ' + key);
@@ -93,7 +137,7 @@ export function buildOrigin(files = moduleFiles(), skin = skinDigests()) {
   return {release, base, files: out, manifest, skin};
 }
 
-export const workerName = release => 'my-mmd-next-lv-vfinal-' + release.slice(0, 16);
+export const workerName = release => 'my-mmd-vfinal-preview-' + release.slice(0, 16);
 
 export function write(outDir, built) {
   const here = dirname(fileURLToPath(import.meta.url));

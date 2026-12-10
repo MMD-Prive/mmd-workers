@@ -10,10 +10,9 @@
   "release": "cfc4d4d3160f9ae804ef8c0d2b78dc1394e4901b0011a08d0bf3dc45a91d37b1"
  },
  "origin": {
-  "worker": "my-mmd-next-lv-vfinal-ee0161982d723d02",
-  "version": "a5bf719e-9356-4a51-8c4f-e04a22275682",
-  "release": "ee0161982d723d02c99169f3ecf497f877f4d50b83be306d91b5a5aed91ba6b6",
-  "note": "First deploy a5bf719e sent skin requests to a .internal host, which the skin Worker answers 404 (smoke 503, rolled back 10 Dec 00:47). Redeployed with the skin workers.dev host; same release."
+  "worker": "my-mmd-vfinal-preview-a526b8986de233d6",
+  "release": "a526b8986de233d643f6f0a3b8d19d7da828b4bfdafff33fc79428f98e563e64",
+  "note": "V Final preview origin, reached only at /my-mmd/vfinal-preview. Home stays on the Level 15 origin (\"from\")."
  },
  "flag": {
   "name": "MY_MMD_PRODUCTION_NEXT_LV_ENABLED",
@@ -21,15 +20,15 @@
  },
  "writes": [
   {
-   "name": "MY_MMD_NEXT_LV_ORIGIN",
+   "name": "MY_MMD_VFINAL_PREVIEW_ORIGIN",
    "type": "service",
-   "service": "my-mmd-next-lv-vfinal-ee0161982d723d02",
+   "service": "my-mmd-vfinal-preview-a526b8986de233d6",
    "environment": "production"
   },
   {
-   "name": "MY_MMD_NEXT_LV_RELEASE",
+   "name": "MY_MMD_VFINAL_PREVIEW_RELEASE",
    "type": "plain_text",
-   "text": "ee0161982d723d02c99169f3ecf497f877f4d50b83be306d91b5a5aed91ba6b6"
+   "text": "a526b8986de233d643f6f0a3b8d19d7da828b4bfdafff33fc79428f98e563e64"
   }
  ],
  "modules": {
@@ -515,15 +514,10 @@
   ]
  ],
  "patches": {
-  "my-mmd-next-lv-pinned-origin.js": {
-   "file": "live/my-mmd-next-lv-pinned-origin.js",
-   "from": "5aaacda7018a15e7ff892a4ea08cd8667d3e05bf043f075db34d083cceafe824",
-   "sha256": "74ed112d3403bc1a2a681c6f23de839e36866b8de6a06a7ccb956a2aeb4466e2"
-  },
   "my-mmd-production-next-lv.js": {
    "file": "live/my-mmd-production-next-lv.js",
    "from": "ba82e5649cec9b6cab6ce5130c701b9f2b67f735e818b04f2ea4ea28636f2149",
-   "sha256": "a61626be60846e96ff09695a5e62e6507063ee49cff0804240ee8d430d2be63f"
+   "sha256": "a028239cfa2a5d11c68c4eafc6cdfd705a3dc2f6e6b06e5c6b0863801b746e59"
   }
  }
 }
