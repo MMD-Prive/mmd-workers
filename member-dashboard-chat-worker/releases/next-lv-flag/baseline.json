@@ -10,8 +10,8 @@
   "release": "cfc4d4d3160f9ae804ef8c0d2b78dc1394e4901b0011a08d0bf3dc45a91d37b1"
  },
  "origin": {
-  "worker": "my-mmd-vfinal-preview-025452981a84edf4",
-  "release": "025452981a84edf4d1c9df1e952acc4628539c9beb454a15405608e75e3e6e21",
+  "worker": "my-mmd-vfinal-preview-8c2a0828161d8c6d",
+  "release": "8c2a0828161d8c6d7f8b072f717497019f20ebb8abd433e36fa3e2136e5428eb",
   "note": "V Final preview origin, round 1 of the owner preview review (member overlay). Reached only at /my-mmd/vfinal-preview; Home stays on the Level 15 origin (\"from\")."
  },
  "flag": {
@@ -22,13 +22,13 @@
   {
    "name": "MY_MMD_VFINAL_PREVIEW_ORIGIN",
    "type": "service",
-   "service": "my-mmd-vfinal-preview-025452981a84edf4",
+   "service": "my-mmd-vfinal-preview-8c2a0828161d8c6d",
    "environment": "production"
   },
   {
    "name": "MY_MMD_VFINAL_PREVIEW_RELEASE",
    "type": "plain_text",
-   "text": "025452981a84edf4d1c9df1e952acc4628539c9beb454a15405608e75e3e6e21"
+   "text": "8c2a0828161d8c6d7f8b072f717497019f20ebb8abd433e36fa3e2136e5428eb"
   }
  ],
  "modules": {

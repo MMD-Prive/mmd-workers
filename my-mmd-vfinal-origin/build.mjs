@@ -91,7 +91,11 @@ export const RUNTIME_PATCHES = [
     // (the same targets Kenji uses). Staging keeps its own QA booking.
     file: 'next-runtime.js',
     find: `    if (isCustomerApp || isIsolatedQa) return w === 'sigil' ? '/sigil/booking' : '/booking';`,
-    replace: `    if (isCustomerApp) return rt.brand === 'sigil' ? '${SIGIL_BOOKING_URL}' : '${CURATED_BOOKING_URL}';
+    // SĪGIL booking is for current members only (standard / premium / vip / black card);
+    // the booking backend also enforces tier and model visibility. A SĪGIL member
+    // whose membership is not granted goes to the membership page to renew instead.
+    replace: `    if (isCustomerApp) return rt.brand !== 'sigil' ? '${CURATED_BOOKING_URL}'
+      : rt.membership?.data?.access === 'granted' ? '${SIGIL_BOOKING_URL}' : location.pathname + '?view=membership&world=sigil';
     if (isIsolatedQa) return w === 'sigil' ? '/sigil/booking' : '/booking';`,
   },
   {
