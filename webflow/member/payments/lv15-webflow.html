@@ -50,6 +50,23 @@ background:var(--mpx-panel);color:var(--mpx-ivory);border:1px solid var(--mpx-li
 #mmd-payments-maxx.atelier .mpx__rail{gap:8px}
 #mmd-payments-maxx.atelier .mpx__history-toggle{padding-block:12px}
 @media(min-width:760px){#mmd-payments-maxx.atelier .mpx__payment-card{padding:22px}}
+
+/* Member Payments: place the heading and action over the existing Kenji artwork. */
+#mmd-payments-maxx.atelier .mpx__brand-lv15{min-height:54px;padding:0;border:0;margin:0;position:relative}
+#mmd-payments-maxx.atelier .mpx__hero{position:relative;isolation:isolate;overflow:clip;border:0;border-radius:20px;background:#f7f2ed}
+#mmd-payments-maxx.atelier .mpx__hero-media{display:block;position:absolute;inset:0;z-index:-2;opacity:1;background-color:#eee1d2;background-size:cover;background-position:center 22%}
+#mmd-payments-maxx.atelier .mpx__hero-shade{display:block;position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(0deg,#f7f2ed 5%,rgba(247,242,237,.97) 36%,rgba(247,242,237,.85) 50%,transparent 83%)}
+#mmd-payments-maxx.atelier .mpx__hero-inner{min-height:302px;align-items:flex-end;padding:110px 0 18px}
+#mmd-payments-maxx.atelier .mpx__hero-copy{width:100%;animation:none}
+#mmd-payments-maxx.atelier #mpx-title{margin:4px 0}
+#mmd-payments-maxx.atelier .mpx__hero-body{max-width:32ch}
+#mmd-payments-maxx.atelier .mpx__hero-actions{margin-top:11px;gap:8px}
+#mmd-payments-maxx.atelier .mpx__workspace{padding-top:10px}
+@media(min-width:760px){
+  #mmd-payments-maxx.atelier .mpx__hero-inner{min-height:248px;align-items:center;padding:22px 0}
+  #mmd-payments-maxx.atelier .mpx__hero-media{background-position:center 25%}
+  #mmd-payments-maxx.atelier .mpx__hero-shade{background:linear-gradient(90deg,#f7f2ed 0%,rgba(247,242,237,.95) 39%,rgba(247,242,237,.35) 69%,transparent 95%)}
+}
 </style>
 <script>
 /* /member/payments · Page Settings > Before </body> */
@@ -85,7 +102,8 @@ background:var(--mpx-panel);color:var(--mpx-ivory);border:1px solid var(--mpx-li
   }
   function copyAt(selector, value) { var node = q(selector); if (node) node.textContent = value; }
   copyAt("#mpx-title", "สถานะการชำระเงิน");
-  copyAt(".mpx__hero-body", "เช็กยอด ดูผลตรวจสลิป หรือเปิดรายการเดิมเพื่อชำระต่อครับ");
+  copyAt(".mpx__hero-body", "เช็กยอดและดูผลตรวจสลิปได้ที่นี่ค่ะ");
+  copyAt("[data-mpx-jump]", "ดูสถานะรายการ");
   copyAt("#mpx-current-title", "สถานะรายการที่เลือก");
   copyAt("[data-mpx-loading] p", "กำลังโหลดสถานะการชำระเงิน");
   copyAt("[data-mpx-loading] small", "รอสักครู่นะครับ");
