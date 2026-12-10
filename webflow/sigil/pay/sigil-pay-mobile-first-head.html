@@ -1,4 +1,4 @@
-<!-- Replace only the mmd-tmib-atelier-20261101 style block in the /sigil/pay Webflow page head (69f2193223b35063f90a101e). Preserve the live embed and pinned footer runtime. -->
+<!-- /sigil/pay Webflow page 69f2193223b35063f90a101e: replace the Atelier style block and install the LV15 layout script in Head. Keep the existing embed and pinned Footer runtime. -->
 <style id="mmd-tmib-atelier-20261101">
 /* SIGIL Pay: mobile-first presentation on the existing v21 DOM contract. */
 #sigil-pay-v21.atelier {
@@ -78,4 +78,58 @@
   #sigil-pay-v21.atelier :is(.sp21__summary,.sp21__card){padding:22px}
 }
 @media(prefers-reduced-motion:reduce){#sigil-pay-v21.atelier *{scroll-behavior:auto!important;transition:none!important}}
+
+/* LV15: shared champagne accent, compact identity and optional detail panels. */
+#sigil-pay-v21.atelier{--at-bg:#171416;--at-panel:#211c20;--at-soft:#2e2529;--at-accent:#d4b98e;--at-line:#6f5e47}
+#sigil-pay-v21.atelier .sp21__topbar{min-height:60px;padding-block:8px;border-bottom:1px solid var(--at-line)}
+#sigil-pay-v21.atelier .sp21__brand .atelier-sigil-logo{width:132px;height:36px;object-fit:contain;object-position:left center}
+#sigil-pay-v21.atelier .sp21__section-head h2{margin-block:0 4px}
+#sigil-pay-v21.atelier :is(.sp21__lv15-fold,.sp21__lv15-note){min-width:0;border:1px solid var(--at-line);border-radius:14px;background:var(--at-panel)}
+#sigil-pay-v21.atelier :is(.sp21__lv15-fold,.sp21__lv15-note)>summary{padding:11px 14px;min-height:44px;cursor:pointer;font-size:15px;font-weight:650;color:var(--at-text)}
+#sigil-pay-v21.atelier .sp21__lv15-fold[open]>summary{border-bottom:1px solid var(--at-line)}
+#sigil-pay-v21.atelier .sp21__lv15-fold>#sp21-details{border:0;background:transparent}
+#sigil-pay-v21.atelier .sp21__lv15-note{margin-top:10px}
+#sigil-pay-v21.atelier .sp21__lv15-note>.sp21__field{margin:0;padding:0 12px 12px}
+#sigil-pay-v21.atelier summary:focus-visible{outline:2px solid var(--at-accent);outline-offset:2px}
+@media(min-width:850px){#sigil-pay-v21.atelier .sp21__lv15-fold{grid-column:1;grid-row:2/4}}
 </style>
+<script id="sigil-pay-lv15-layout">
+(() => {
+  function mount() {
+    const root = document.querySelector('#sigil-pay-v21.atelier');
+    if (!root || root.dataset.lv15Layout) return;
+    root.dataset.lv15Layout = '1';
+    const q = (selector) => root.querySelector(selector);
+    const copy = (selector, value) => { const node = q(selector); if (node) node.textContent = value; };
+    const mark = q('.sp21__brand .atelier-sigil-logo');
+    if (mark) {
+      mark.src = 'https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6acf0158f8542b2f0fe110ad_SIGIL-System-Light-Transparent.svg';
+      mark.width = 132;
+      mark.height = 36;
+      mark.alt = 'SĪGIL System';
+      const duplicate = q('.sp21__brand-copy');
+      if (duplicate) duplicate.hidden = true;
+    }
+    function fold(node, className, label) {
+      if (!node || node.parentElement.tagName === 'DETAILS') return null;
+      const details = document.createElement('details');
+      details.className = className;
+      const summary = document.createElement('summary');
+      summary.textContent = label;
+      details.append(summary);
+      node.before(details);
+      details.append(node);
+      return details;
+    }
+    const details = fold(q('#sp21-details'), 'sp21__lv15-fold', 'ดูรายละเอียดและยอดรายการ');
+    // Keep job details and promo entry visible until the customer chooses to collapse them.
+    if (details) details.open = true;
+    fold(q('[data-sp21-note]')?.closest('.sp21__field'), 'sp21__lv15-note', 'เพิ่มหมายเหตุ (ไม่บังคับ)');
+    copy('#sp21-title', 'ตรวจยอดแล้วเลือกวิธีชำระ');
+    copy('.sp21__summary-bottom p', 'เช็กยอดและรายละเอียดรายการให้ตรงก่อนชำระนะครับ');
+    copy('#sp21-payment .sp21__section-head + .sp21__body', 'เลือกช่องทางที่สะดวก แล้วตรวจยอดอีกครั้งก่อนยืนยันครับ');
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, { once: true });
+  else mount();
+})();
+</script>
