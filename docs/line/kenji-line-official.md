@@ -58,6 +58,10 @@ AIRTABLE_KENJI_KNOWLEDGE_TABLE_ID=tblsLd1uVOtG2kHoU
 
 First Contact V2 uses deterministic, bounded replies after the OA greeting. It accepts explicit voluntary gender/style answers, asks for a service brief, and holds protected matters for review. The broader Knowledge Board reply path remains paused. See `docs/line/KENJI_LINE_FIRST_CONTACT_V2.md`.
 
+## Curated และ SĪGIL Private
+
+ดู [ชุดข้อมูล Kenji LINE OFC สำหรับ Curated → 🔑 → สนใจ](./KENJI_LINE_FIRST_CONTACT_V2.md#curated-private-และฟอร์มสนใจ) สำหรับกติกาการตอบ ฟอร์ม และการส่งต่อหลังรับสลิป
+
 ## Test Phrases
 
 \`\`\`text
