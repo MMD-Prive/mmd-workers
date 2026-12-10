@@ -11,6 +11,7 @@ const fields = [
   ['country', 'มาจากประเทศไหนครับ ถ้าเป็นลูกค้าไทยตอบว่าไทยได้เลยครับ', 'Which country are you from?'],
   ['residence', 'มาไทยชั่วคราวหรือพักอาศัยอยู่ในไทยครับ', 'Are you visiting Thailand or living here?'],
 ];
+const packageNames = [['premium', /premium|พรีเมียม/i], ['standard', /standard|สแตนดาร์ด/i], ['elite', /elite|อีลีท/i], ['red_card', /red\s*card|redcard/i], ['mmd_member', /mmd\s*member/i], ['tmib', /tmib/i]];
 const skip = /^(?:ข้าม|ไม่สะดวก|skip|prefer not to say)$/i;
 
 export function interestCommand(raw) {
@@ -25,7 +26,7 @@ export function resolveInterestIntake(event, prior, command, now) {
   const continuing = Number.isFinite(Date.parse(prior.expires_at)) && Date.parse(prior.expires_at) > now && prior.closed !== true && prior.entry === 'line_intake_command_v1' && ['interest','private_info'].includes(prior.topic);
   const english = continuing ? prior.language === 'en' : /[a-z]/i.test(raw) && !/[ก-๙]/.test(raw);
   const lane = raw.includes('🔑') || continuing && prior.membership_lane === 'private' ? 'private' : 'curated';
-  const selected = /premium|พรีเมียม/i.test(raw) ? 'premium' : /standard|สแตนดาร์ด/i.test(raw) ? 'standard' : continuing ? prior.selected_package || '' : '';
+  const selected = command ? packageNames.find(([,pattern]) => pattern.test(raw))?.[0] || (continuing ? prior.selected_package || '' : '') : prior.selected_package || '';
   const state = { ...(continuing ? prior : {}), entry:'line_intake_command_v1', topic:command || prior.topic,
     language:english ? 'en' : 'th', membership_lane:lane, selected_package:selected,
     expires_at: continuing ? prior.expires_at : new Date(now + 30*60000).toISOString() };

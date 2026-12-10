@@ -233,13 +233,13 @@ test("profile image stays silent when Per takes over or reply controls stop", as
   });
 });
 
-test("checkpts retains its existing verified shortcut and unprompted text remains silent", async () => {
+test("retired checkpts and unprompted text remain silent", async () => {
   await conversation(async ({ send, replies }) => {
     await send("hello");
     assert.equal(replies.length, 0);
     const result = await send("checkpts");
-    assert.equal(result.body.saved[0].reply_source, "my_mmd_points_shortcut_v2");
-    assert.match(replies.at(-1).messages[0].text, /120 Points/);
+    assert.equal(result.body.saved[0].reply_source, "retired_command");
+    assert.equal(replies.length, 0);
   });
 });
 

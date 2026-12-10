@@ -73,4 +73,4 @@ Release checklist for the full customer lifecycle
 - [ ] Observe the customer's verified Telegram binding and exact room eligibility. The existing protected-room engine currently delivers invitations by Telegram DM; delivery back in LINE requires an authenticated receipt and retry integration.
 - [ ] Verify successful joining separately from invitation delivery and expose unresolved steps for operational review.
 
-Validation on the implementation branch passed 112 focused existing and new tests. Signed intake tests passed all new cases. The pre-existing checkpts shortcut expectation fails on both baseline and this branch because the baseline returns retired_command. No real customer or financial record was mutated by these tests.
+Validation on the implementation branch passed 112 focused existing and new tests. Signed intake tests passed all new cases. The stale checkpts test was corrected to assert the current retired_command behavior and silence; runtime behavior was preserved. No real customer or financial record was mutated by these tests.
