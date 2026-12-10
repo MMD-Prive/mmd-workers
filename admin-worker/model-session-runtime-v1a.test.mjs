@@ -613,7 +613,9 @@ test("valid transition: work_finished + confirm_separated -> separated", async (
 
 test("job finish and separation retry without rewriting Airtable or duplicating LINE and HYPE", async () => {
   const t = await signedModelT();
-  const mock = installRuntimeFetchMock({ initialState: "work_started", sessionFields: { line_user_id: "U" + "1".repeat(32) } });
+  const mock = installRuntimeFetchMock({ initialState: "work_started", sessionFields: {
+    line_user_id: "U" + "1".repeat(32), session_state: "work_started",
+  } });
   const line = [], telegram = [];
   const env = {
     ...BASE_ENV,

@@ -9,10 +9,15 @@ const noticeStates = {
   mark_arrived: ['arrived'],
   eta: ['en_route', 'nearby'],
   report_wrong_location: ['en_route', 'nearby'],
-  confirm_separated: ['separated'],
 };
 
 export function travelNoticeIsCurrent(record, kind) {
+  if (kind === 'confirm_separated') {
+    // Aftercare reads the canonical Model lifecycle. Require its recorded
+    // transition instead of depending on the older travel compatibility field.
+    return record?.fields?.model_session_state === 'separated' &&
+      Number.isFinite(Date.parse(record.fields.model_session_state_updated_at));
+  }
   return noticeStates[kind]?.includes(travelState(record)) === true;
 }
 
