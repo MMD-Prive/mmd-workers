@@ -36,7 +36,7 @@ function ownerReview(base, reason) {
 // not grant a membership or authorize a renewal/payment claim.
 export async function decideKenjiFirstContactMembership(event = {}, intent = "", continuity = {}, env = {}, options = {}) {
   const base = decideKenjiLineFirstContact(event, intent, continuity);
-  if (!MEMBERSHIP_INTENTS.has(intent)) return base;
+  if (!MEMBERSHIP_INTENTS.has(intent) || ["first_contact_interest_form", "first_contact_private_discovery"].includes(base.reply_source)) return base;
   const raw = String(event?.message?.text || "").trim();
   if (event?.type !== "message" || event?.message?.type !== "text" || event?.source?.type !== "user" || !raw || raw.length > 600) return base;
   if (continuity?.handoff_required === true || continuity?.matrix?.human_takeover === true ||

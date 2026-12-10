@@ -63,6 +63,25 @@ export function decideKenjiLineFirstContact(event = {}, intent = "", continuity 
   }
   const raw = clean(event.message.text);
   if (!raw || raw.length > 600) return { ...base, guard_blocked: true, guard_reason: "first_contact_text_out_of_scope" };
+  const opening = previousOpening(continuity);
+  const interested = /(?:สนใจ|\binterested\b)/i.test(raw);
+  const privateRequested = raw.includes("🔑");
+  const isEnglish = /\b(?:interested|hello|hi)\b/i.test(raw) && !/[ก-๙]/.test(raw);
+  const lane = privateRequested || opening.membership_lane === "private" ? "private" : "curated";
+  const protectedRequest = HANDOFF_INTENTS.has(kind) || /(?:สลิป|ชำระ|โอนเงิน|คืนเงิน|refund|paid|ร้องเรียน|ข้อมูลส่วนตัว)/i.test(raw);
+  if (!protectedRequest && (privateRequested || interested)) {
+    const state = { awaiting: interested ? "interest_form" : "membership_interest", membership_lane: lane };
+    if (interested) {
+      const form = isEnglish
+        ? "Please tell me briefly, and confirm or update any details you have already shared.\n1. Preferred name and pronunciation\n2. Gender\n3. Phone number\n4. Email\n5. Your preferred model style\n6. The type of service you are looking for\n7. How did you hear about MMD?\n8. Which country are you from?\n9. Are you visiting Thailand or living here?\nWhich package interests you? You can skip details you prefer to discuss later."
+        : "ขอข้อมูลสั้น ๆ ในแชทนี้ครับ ข้อมูลที่เคยให้แล้ว ยืนยันหรือแก้ไขได้เลย\n1. ชื่อเล่นที่อยากให้เรียก\n2. เพศ\n3. เบอร์โทร\n4. อีเมล\n5. สเปกหนุ่มในฝัน\n6. รูปแบบงานที่อยากให้ช่วยดูแล\n7. รู้จัก MMD จากช่องทางไหน\nหากมาจากต่างประเทศ ขอประเทศที่มา และมาไทยชั่วคราวหรือพักอาศัยอยู่ในไทยด้วยครับ\nสนใจแพ็กเกจไหนแจ้งเพิ่มได้ครับ ข้อไหนยังไม่สะดวกตอบไว้คุยต่อได้ครับ";
+      return { ...base, reply_source: "first_contact_interest_form", text: (lane === "private" ? "SĪGIL Private\n" : "Curated\n") + form, first_contact_state: state };
+    }
+    return { ...base, reply_source: "first_contact_private_discovery", text: "ได้ครับ ผมช่วยดูสมาชิก SĪGIL Private ให้ครับ กำลังสมัครใหม่หรือต่ออายุสมาชิกเดิมครับ? ผมจะตรวจแพ็กเกจ ราคา ระยะเวลา และโปรที่ตรงกับบัญชีก่อน ถ้าสนใจพิมพ์ “สนใจ” ได้เลยครับ", first_contact_state: state };
+  }
+  if (!protectedRequest && opening.awaiting === "interest_form") {
+    return { ...base, text: isEnglish ? "Thank you. Per will review your details and the package before preparing your payment link." : "ได้รับข้อมูลแล้วครับ เปอร์จะตรวจแพ็กเกจและรายละเอียดก่อนส่งลิงก์ชำระให้ครับ", handoff_required: true, handoff_reason: "interest_form:owner_review", first_contact_state: { awaiting: "review", membership_lane: lane } };
+  }
   if (/(?:สลิป|ชำระ|โอน(?:เงิน)?|จ่าย(?:เงิน)?|คืนเงิน|refund|payment|paid|สิทธิ์|สถานะ|คะแนน|แต้ม|ร้องเรียน|ข้อมูลส่วนตัว|บัตรดำ|black\s*card|svip|vip)/i.test(raw)) {
     return { ...base, handoff_required: true, handoff_reason: "sensitive_text:owner_review", guard_blocked: true, guard_reason: "first_contact_sensitive_text" };
   }
@@ -117,7 +136,7 @@ export function decideKenjiLineFirstContact(event = {}, intent = "", continuity 
     return { ...base, text: `งานนวดชายดูแลผ่าน LINE Official ของ MMS โดยเฉพาะครับ ติดต่อได้ที่ ${ROUTES.mmsLine}`, reply_source: "mms_line_redirect" };
   }
   if (["membership", "membership_signup", "private_membership_signup", "membership_renewal"].includes(kind)) {
-    return { ...base, text: `เรื่องสมาชิกเริ่มดูได้ที่ ${ROUTES.membership} ครับ ถ้าเคยเป็นสมาชิกอยู่แล้ว บอกว่าอยากเช็กสถานะหรือต่ออายุ เดี๋ยวพาไปตรวจใน MY MMD ครับ` };
+    return { ...base, text: "ผมช่วยดูตัวเลือก Curated ให้ได้ครับ อยากให้ช่วยดูแลงานแบบไหนครับ? ถ้าต้องการข้อมูลสมัคร SĪGIL Private ส่ง 🔑 มาได้เลยครับ", first_contact_state: { awaiting: "membership_interest", membership_lane: "curated" } };
   }
   if (kind === "pricing_review") {
     return { ...base, text: "บอกประเภทงาน วันที่ ระยะเวลา และย่านที่ต้องการมาก่อนได้ครับ เดี๋ยวเปอร์ตรวจราคาให้ตรงกับบรีฟครับ", handoff_required: true, handoff_reason: "pricing_review:owner_review" };
