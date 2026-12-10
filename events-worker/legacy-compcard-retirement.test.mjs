@@ -16,8 +16,13 @@ test("shared cron never runs the retired compcard publisher, even with old flags
       return target[key];
     },
   });
-  const controller = { scheduledTime: 1796000000000 };
+  const controller = { scheduledTime: Date.parse("2026-11-30T00:45:00Z") };
   const scheduled = runInNewContext("({" + source.slice(start, end + 4) + "}).scheduled", {
+    runShortNoticeModelReconfirm: async actual => {
+      assert.equal(actual, env);
+      calls.push(["short"]);
+      return { ok: true };
+    },
     runModelReconfirmSweep: async (actual, { now }) => {
       assert.equal(actual, env);
       calls.push(["reconfirm", now]);
@@ -35,6 +40,11 @@ test("shared cron never runs the retired compcard publisher, even with old flags
   let queued;
   await scheduled(controller, env, { waitUntil(value) { queued = value; } });
   assert.ok(queued);
-  assert.deepEqual(Array.from(await queued, (result) => result.status), ["fulfilled", "fulfilled", "fulfilled"]);
-  assert.deepEqual(calls, ["reconfirm", "legacy", "aftercare"].map((name) => [name, controller.scheduledTime]));
+  assert.deepEqual(Array.from(await queued, (result) => result.status), ["fulfilled", "fulfilled", "fulfilled", "fulfilled"]);
+  assert.deepEqual(calls, [["short"], ...["reconfirm", "legacy", "aftercare"].map(name => [name, controller.scheduledTime])]);
+
+  calls.length = 0;
+  await scheduled({ scheduledTime: controller.scheduledTime + 60_000 }, env, { waitUntil(value) { queued = value; } });
+  await queued;
+  assert.deepEqual(calls, [["short"]]);
 });
