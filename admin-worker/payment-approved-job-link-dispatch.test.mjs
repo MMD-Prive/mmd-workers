@@ -138,7 +138,7 @@ test("deposit approval sends each confirmation URL to the correct verified LINE 
       assert.equal(call.headers.get("x-internal-token"), "admin-telegram-test");
     }
     assert.equal(telegram.body.message_thread_id, 22);
-    assert.match(telegram.body.text, /ชำระเงินผ่านแล้ว · 2 ลิงก์พร้อมใช้/);
+    assert.match(telegram.body.text, /เงินเข้าแล้ว ✅<\/b> · 2 ลิงก์พร้อมใช้/);
     assert.match(telegram.body.text, /ลิงก์ลูกค้า/);
     assert.match(telegram.body.text, /https:\/\/miniapp\.line\.me\/2010862595-yT4DCEMc/);
     assert.match(telegram.body.text, /ลิงก์โมเดล/);

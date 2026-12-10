@@ -76,8 +76,8 @@ export function webProofTelegramCaption({ proofId, snapshot = {}, jobContext = {
   }
   const reviewUrl = precheck.review_url || paymentProofReviewUrl(proofId, snapshot.session_id);
   const isMembership = route.topic === "membership";
-  const title = product ? `💳 ${product.package_name} · รอตรวจ` : isMembership ? "💳 สลิปสมาชิกเข้าแล้ว · รอตรวจ"
-    : `💳 ${oneLine(route.shop_title)} · สลิปเข้าแล้ว รอตรวจ`;
+  const title = product ? `💳 ${product.package_name}` : isMembership ? "💳 สลิปสมาชิก"
+    : `💳 ${oneLine(route.shop_title)} · สลิปเข้าแล้ว`;
   const amount = Number(product ? product.amount_thb : snapshot.amount_thb);
   const amountText = Number.isFinite(amount) && amount > 0 ? `${amount.toLocaleString("th-TH", { maximumFractionDigits: 2 })} บาท` : "ยังไม่ระบุยอด";
   const stage = stages[product?.payment_stage || snapshot.payment_stage] || (isMembership ? "ค่าสมาชิก" : "ค่าสินค้า");
@@ -86,7 +86,7 @@ export function webProofTelegramCaption({ proofId, snapshot = {}, jobContext = {
   const nextStep = precheck.status === "duplicate" ? "เทียบกับหลักฐานเดิม อย่านับยอดซ้ำ"
     : precheck.status === "needs_review" ? "เทียบข้อมูลสลิปกับรายการในหลังบ้านก่อนยืนยันเงินเข้า"
     : "ตรวจยอดเงินจริงในบัญชีก่อนกดยืนยันเงินเข้า (Official Verify)";
-  const footer = ["สถานะ: ยังไม่ยืนยันเงินเข้า", `ขั้นต่อไป: ${nextStep}`, action].join("\n");
+  const footer = ["ได้รับสลิปแล้ว · รอเช็กยอด", precheck.status === "clear" ? "" : `ขั้นต่อไป: ${nextStep}`, action].filter(Boolean).join("\n");
 
   // Reserve the warning and review action first. Reduce only display labels,
   // never slice HTML, truncate a review URL or silently drop a risk warning.
@@ -110,11 +110,12 @@ export function compactJobProofCaption({ snapshot = {}, jobContext = {}, prechec
   const money = value => value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value)) && Number(value) >= 0
     ? Number(value).toLocaleString("th-TH", { maximumFractionDigits: 2 }) + " บาท" : "ไม่พบข้อมูล";
   const stage = stages[snapshot.payment_stage] || "ชำระเงิน";
+  const slipTitle = ({ deposit: "สลิปมัดจำจอง", final: "สลิปมัดจำจบงาน", balance: "สลิปมัดจำจบงาน" })[snapshot.payment_stage];
   const issue = jobContext.status !== "exact" ? "ยังจับคู่งานไม่ได้"
     : precheck.issues?.includes("existing_payment_proof_not_transfer_dedup") ? "มีหลักฐานเดิม ต้องเทียบสลิป"
     : precheck.status === "duplicate" ? "สลิปซ้ำ อย่านับยอดซ้ำ"
     : precheck.status === "needs_review" ? "ข้อมูลสลิปขัดกัน"
-    : precheck.status === "clear" ? `รับสลิป${stage}แล้ว`
+    : precheck.status === "clear" ? `${slipTitle || `สลิป${stage}`} · ได้รับสลิปแล้ว · รอเช็กยอด`
     : "ตรวจสลิปยังไม่ครบ";
   const schedule = proofJobSchedule(jobContext);
   const when = [schedule.date, schedule.time].filter(Boolean).join(" · ") || "ไม่พบข้อมูล";
@@ -122,7 +123,7 @@ export function compactJobProofCaption({ snapshot = {}, jobContext = {}, prechec
     const caption = [
       `ลูกค้า: <b>${label(jobContext.client_name || "ไม่พบข้อมูล", limit)}</b>`,
       `โมเดล: <b>${label(jobContext.model_name || "ไม่พบข้อมูล", limit)}</b>`,
-      `สถานะ: ${escape(issue)} · ยังไม่ยืนยันเงินเข้า`,
+      `สถานะ: ${escape(issue)}${precheck.status === "clear" && jobContext.status === "exact" ? "" : " · ยังไม่ยืนยันเงินเข้า"}`,
       `วันงาน: ${escape(when)}`,
       `สถานที่: ${label(jobContext.location_name || "ไม่พบข้อมูล", limit)}`,
       `บัดเจ็ตรวม: <b>${escape(money(jobContext.total_amount_thb))}</b>`,
