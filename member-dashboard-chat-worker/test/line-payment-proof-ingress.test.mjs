@@ -334,8 +334,8 @@ test("Telegram clearly labels four LINE slip categories and does not verify from
   const cases = [
     { kind: "membership_signup", context: "สมัครสมาชิก", label: "ค่าสมาชิก", thread: 20 },
     { kind: "membership_renewal", context: "ต่ออายุสมาชิก", label: "ค่าต่อสมาชิก", thread: 20 },
-    { kind: "job_deposit", context: "โอนมัดจำงาน", label: "ค่ามัดจำ", thread: 22 },
-    { kind: "job_final", context: "โอนยอดคงเหลืองาน", label: "ค่าจบงาน", thread: 22 },
+    { kind: "job_deposit", context: "โอนมัดจำงาน", label: "มัดจำจอง", thread: 22 },
+    { kind: "job_final", context: "โอนยอดคงเหลืองาน", label: "มัดจำจบงาน", thread: 22 },
   ];
   for (const [index, item] of cases.entries()) {
     const h = telegramHarness();
@@ -344,14 +344,16 @@ test("Telegram clearly labels four LINE slip categories and does not verify from
       sourceType: "user",
       sourceContext: "direct_user_payment_followup",
       paymentContextText: item.context,
+      lineDisplayName: "LINE ทดสอบ",
       analysis: {
         extraction: { amount_thb: item.kind === "membership_renewal" ? 1000 : 7500 },
         payment_intelligence: { tracking_kind: item.kind },
       },
     }, { deduped: false });
     assert.equal(result.thread_id, item.thread, item.kind);
+    if (item.kind === "membership_signup") assert.match(h.messages[0].text, /ลูกค้า: LINE ทดสอบ/);
     assert.match(h.messages[0].text, new RegExp(`ประเภท: ${item.label}`), item.kind);
-    assert.match(h.messages[0].text, /สถานะ: รอตรวจสอบ/, item.kind);
+    assert.match(h.messages[0].text, /ได้รับสลิปแล้ว · รอเช็กยอด/, item.kind);
     assert.match(h.messages[0].text, item.thread === 20
       ? /ขั้นต่อไป: ตรวจยอดเงินจริงในบัญชี/
       : /ขั้นต่อไป: ตรวจและผูกสลิปกับงานที่ถูกต้องก่อนยืนยันเงินเข้า/, item.kind);
@@ -398,7 +400,7 @@ test("Telegram remains pending even if a caller reports materialized settlement"
     paymentContextText: "ต่ออายุสมาชิก",
     analysis: { payment_intelligence: { tracking_kind: "membership_renewal" } },
   }, { deduped: false, settlement: { status: "materialized" } });
-  assert.match(h.messages[0].text, /สถานะ: รอตรวจสอบ/);
+  assert.match(h.messages[0].text, /ได้รับสลิปแล้ว · รอเช็กยอด/);
   assert.match(h.messages[0].text, /Official Verify/);
   assert.doesNotMatch(h.messages[0].text, /ยืนยันแล้วจากระบบรับเงิน|materialized/i);
 });
@@ -414,7 +416,7 @@ test("Telegram review-required membership remains pending and asks for Official 
       payment_intelligence: { tracking_kind: "membership_renewal" },
     },
   }, { deduped: false, settlement: { status: "review_required" } });
-  assert.match(h.messages[0].text, /สถานะ: รอตรวจสอบ/);
+  assert.match(h.messages[0].text, /ได้รับสลิปแล้ว · รอเช็กยอด/);
   assert.match(h.messages[0].text, /Official Verify/);
   assert.doesNotMatch(h.messages[0].text, /สถานะ: ต้องตรวจสอบ|ยืนยันแล้วจากระบบรับเงิน/);
 });

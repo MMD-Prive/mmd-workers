@@ -175,8 +175,8 @@ async function deliverApprovedJobLinks(env, { session_id, payment_stage, payment
     message_thread_id: Number(env.TG_THREAD_PAYMENTS_CONFIRM || env.TG_THREAD_PAYMENT || env.TG_THREAD_CONFIRM || 22),
     text: [
       waitingForModel
-        ? "✅ <b>ชำระเงินผ่านแล้ว · ลิงก์ลูกค้าพร้อมใช้ · รอผูกโมเดล</b>"
-        : "✅ <b>ชำระเงินผ่านแล้ว · 2 ลิงก์พร้อมใช้</b>",
+        ? "<b>เงินเข้าแล้ว ✅</b> · ลิงก์ลูกค้าพร้อมใช้ · รอผูกโมเดล"
+        : "<b>เงินเข้าแล้ว ✅</b> · 2 ลิงก์พร้อมใช้",
       `ลูกค้า: <b>${escapeHtml(f[SESSION_FIELDS.clientName] || "-")}</b>`,
       `โมเดล: <b>${escapeHtml(f[SESSION_FIELDS.modelName] || "-")}</b>`,
       `งาน: <b>${escapeHtml(f[SESSION_FIELDS.jobType] || "-")}</b>`,

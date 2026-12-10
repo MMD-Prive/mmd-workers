@@ -378,9 +378,10 @@ async function findExistingProof(env = {}, proofId = "") {
   return Array.isArray(payload.records) ? payload.records[0] || null : null;
 }
 
-async function resolveDirectPayerContext(env = {}, lineUserId = "") {
+async function resolveDirectPayerContext(env = {}, lineUserId = "", { preferLineProfile = false } = {}) {
   const id = asString(lineUserId);
   if (!id) return { payerName: "", identityMatch: "unavailable" };
+  let matchedClient;
   try {
     const params = new URLSearchParams({ maxRecords: "2", filterByFormula: `{line_user_id}='${formulaValue(id)}'` });
     const payload = await airtableRequest(env, `${encodeURIComponent(clientsTable(env))}?${params.toString()}`);
@@ -390,7 +391,10 @@ async function resolveDirectPayerContext(env = {}, lineUserId = "") {
       const customerName = asString(f["Client Name"] || f.client_name);
       const lineDisplayName = asString(f.line_display_name);
       const payerName = customerName || lineDisplayName || asString(f.display_name || f.name || f.nickname);
-      if (payerName) return { payerName, customerName, lineDisplayName, identityMatch: "exact_clients_line_user_id" };
+      if (payerName) {
+        matchedClient = { payerName, customerName, lineDisplayName, identityMatch: "exact_clients_line_user_id" };
+        if (!preferLineProfile || lineDisplayName) return matchedClient;
+      }
     }
   } catch (_) {}
   const token = asString(env.LINE_CHANNEL_ACCESS_TOKEN);
@@ -398,10 +402,14 @@ async function resolveDirectPayerContext(env = {}, lineUserId = "") {
     try {
       const response = await fetch(`https://api.line.me/v2/bot/profile/${encodeURIComponent(id)}`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(4000) });
       const profile = await response.json().catch(() => ({}));
-      if (response.ok && asString(profile.displayName)) return { payerName: asString(profile.displayName), lineDisplayName: asString(profile.displayName), identityMatch: "line_profile_display_name" };
+      const lineDisplayName = asString(profile.displayName);
+      if (response.ok && lineDisplayName) {
+        return matchedClient ? { ...matchedClient, lineDisplayName }
+          : { payerName: lineDisplayName, lineDisplayName, identityMatch: "line_profile_display_name" };
+      }
     } catch (_) {}
   }
-  return { payerName: "", identityMatch: "unresolved" };
+  return matchedClient || { payerName: "", identityMatch: "unresolved" };
 }
 
 function safePaidDate(value) {
@@ -610,7 +618,7 @@ function paymentJobCorrelationLines(analysis = {}) {
 function paymentProofCategory(trackingKind, isMembership) {
   const labels = isMembership
     ? { membership_signup: "ค่าสมาชิก", membership_renewal: "ค่าต่อสมาชิก" }
-    : { job_deposit: "ค่ามัดจำ", job_final: "ค่าจบงาน", job_full: "ค่าบริการจ่ายเต็ม", job_tip: "ค่าทิป" };
+    : { job_deposit: "มัดจำจอง", job_final: "มัดจำจบงาน", job_full: "ค่าบริการจ่ายเต็ม", job_tip: "ค่าทิป" };
   return labels[trackingKind] || (isMembership ? "ค่าสมาชิก · รอตรวจประเภท" : "ค่างาน · รอตรวจประเภท");
 }
 
@@ -668,7 +676,9 @@ async function notifyPaymentProofOps(env = {}, evidence = {}, result = {}) {
   const purpose = asString(analysis.payment_intelligence?.inferred_label) || membershipInferenceLabel(route.inference) || (isMembership ? "Membership / Renewal" : "Payment / Service");
   const summary = paymentProofOpsSummary({ customer: { display_name: evidence.payerName, ...analysis.customer }, extraction, intelligence: analysis.payment_intelligence, copy: PAYMENT_PROOF_OPS_COPY_TH });
   const membershipDetails = membershipOpsDetails(evidence, route);
-  const customer = membershipDetails?.customer_name || summary.name;
+  const customer = membershipDetails?.intent === "signup"
+    ? membershipDetails.line_display_name || "รอชื่อ LINE"
+    : membershipDetails?.customer_name || summary.name;
   const trackingKind = asString(analysis.payment_intelligence?.tracking_kind) || "unresolved_payment";
   const settlement = result?.settlement || null;
   const category = paymentProofCategory(trackingKind, isMembership);
@@ -693,7 +703,7 @@ async function notifyPaymentProofOps(env = {}, evidence = {}, result = {}) {
       `แพ็กเกจตามข้อมูลสลิป: ${({ standard: "Standard", premium: "Premium" })[membershipDetails?.package_code] || "รอตรวจสอบ"}`,
       `ประเภทเงิน: ${summary.purpose}`,
     ] : []),
-    "สถานะ: รอตรวจสอบ",
+    "ได้รับสลิปแล้ว · รอเช็กยอด",
     `ขั้นต่อไป: ${nextStep}`,
     `เปิดรายการในหลังบ้าน: ${analysis.proof_precheck?.review_url || paymentProofReviewUrl(result.proofId || evidence.proofId)}`,
     ...proofPrecheckLines(analysis.proof_precheck),
@@ -922,7 +932,9 @@ async function persistAcceptedEvidence(env = {}, input = {}) {
     identityMatch: asString(analysis.customer?.source),
   };
   if (source === "user" && (!evidence.payerName || membershipOpsDetails(evidence, evidence.paymentOpsRoute || {}))) {
-    const payer = await resolveDirectPayerContext(env, userId);
+    const payer = await resolveDirectPayerContext(env, userId, {
+      preferLineProfile: analysis.payment_intelligence?.tracking_kind === "membership_signup",
+    });
     evidence.payerName ||= payer.payerName;
     evidence.customerName = payer.customerName;
     evidence.lineDisplayName = payer.lineDisplayName;
