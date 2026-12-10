@@ -104,6 +104,27 @@ body:has(#sigil-pay-v21.atelier){background:#0B0E10}
 #sigil-pay-v21.atelier .sp21__method{border-radius:12px;gap:10px}
 #sigil-pay-v21.atelier .sp21__private{letter-spacing:.1em}
 @media(min-width:850px){#sigil-pay-v21.atelier .sp21__summary{padding:24px}}
+
+/* Compact checkout: clear actions, optional fields, and neutral depth. */
+#sigil-pay-v21.atelier .sp21__summary{position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(135deg,#25292B,#171B1D 66%);box-shadow:0 12px 30px rgba(0,0,0,.24)}
+#sigil-pay-v21.atelier .sp21__summary::after{content:"";display:block;position:absolute;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(ellipse at 100% 0,rgba(201,179,139,.14),transparent 57%)}
+#sigil-pay-v21.atelier :is(#sp21-payment,#sp21-proof){border-radius:18px;box-shadow:0 8px 24px rgba(0,0,0,.18)}
+#sigil-pay-v21.atelier :is(.sp21__section-head h2,.sp21__lv15-fold>summary,.sp21__lv15-note>summary){display:flex;align-items:center;gap:10px}
+#sigil-pay-v21.atelier :is(#sp21-payment .sp21__section-head h2,#sp21-proof .sp21__section-head h2,.sp21__lv15-fold>summary,.sp21__lv15-note>summary)::before{content:"";display:block;width:22px;height:22px;flex:none;background:var(--at-accent);mask:var(--sigil-ui-icon) center/contain no-repeat}
+#sigil-pay-v21.atelier #sp21-payment h2{--sigil-ui-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M3%206h16v13H3z%20M3%206l13-3v3%20M15%2011h6v4h-6z%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E")}
+#sigil-pay-v21.atelier #sp21-proof h2{--sigil-ui-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M12%2016V4m-4%204%204-4%204%204M4%2015v5h16v-5%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E")}
+#sigil-pay-v21.atelier :is(.sp21__lv15-fold,.sp21__lv15-note)>summary{--sigil-ui-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M6%203h12v18l-3-2-3%202-3-2-3%202z%20M9%208h6%20M9%2012h6%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E");list-style:none;min-height:48px;font-size:16px}
+#sigil-pay-v21.atelier :is(.sp21__lv15-fold,.sp21__lv15-note)>summary::-webkit-details-marker{display:none}
+#sigil-pay-v21.atelier :is(.sp21__lv15-fold,.sp21__lv15-note)>summary::after{content:"+";margin-inline-start:auto;color:var(--at-accent);font-size:21px}
+#sigil-pay-v21.atelier :is(.sp21__lv15-fold,.sp21__lv15-note)[open]>summary::after{content:"−"}
+#sigil-pay-v21.atelier [data-sp21-method="promptpay"]{--sigil-ui-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M3%203h6v6H3z%20M15%203h6v6h-6z%20M3%2015h6v6H3z%20M15%2015h2v2h-2z%20M19%2015h2v6h-2z%20M15%2019h2v2h-2z%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E")}
+#sigil-pay-v21.atelier [data-sp21-method="bank_transfer"]{--sigil-ui-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22m3%209%209-5%209%205M4%2020h16M6%2011v6m6-6v6m6-6v6%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E")}
+#sigil-pay-v21.atelier [data-sp21-method="paypal_card"]{--sigil-ui-icon:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2024%2024%22%3E%3Cpath%20d%3D%22M3%206h18v12H3z%20M3%2010h18%20M6%2015h4%22%20fill%3D%22none%22%20stroke%3D%22black%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%2F%3E%3C%2Fsvg%3E")}
+#sigil-pay-v21.atelier [data-sp21-method] .sp21__method-icon{position:relative;font-size:0}
+#sigil-pay-v21.atelier [data-sp21-method] .sp21__method-icon::before{content:"";position:absolute;inset:7px;background:var(--at-accent);mask:var(--sigil-ui-icon) center/contain no-repeat}
+#sigil-pay-v21.atelier :is(.sp21__body,.sp21__hint,.sp21__summary-bottom p,.sp21__state p,.sp21__consent,.sp21__proof-state){font-size:16px;line-height:1.55}
+#sigil-pay-v21.atelier :is(.sp21__method-copy strong,.sp21__btn,.sp21__primary-pay){font-size:16px}
+#sigil-pay-v21.atelier .sp21__method-copy small{font-size:14px}
 </style>
 <script id="sigil-pay-lv15-layout">
 (() => {
@@ -137,9 +158,12 @@ body:has(#sigil-pay-v21.atelier){background:#0B0E10}
     // Keep job details and promo entry visible until the customer chooses to collapse them.
     if (details) details.open = true;
     fold(q('[data-sp21-note]')?.closest('.sp21__field'), 'sp21__lv15-note', 'เพิ่มหมายเหตุ (ไม่บังคับ)');
-    copy('#sp21-title', 'ตรวจยอดแล้วเลือกวิธีชำระ');
-    copy('.sp21__summary-bottom p', 'เช็กยอดและรายละเอียดรายการให้ตรงก่อนชำระนะครับ');
-    copy('#sp21-payment .sp21__section-head + .sp21__body', 'เลือกช่องทางที่สะดวก แล้วตรวจยอดอีกครั้งก่อนยืนยันครับ');
+    copy('#sp21-title', 'เช็กยอดก่อนชำระ');
+    copy('.sp21__summary-bottom p', 'ถ้าข้อมูลตรงแล้ว เลือกวิธีจ่ายได้เลยค่ะ');
+    copy('#sp21-payment .sp21__section-head + .sp21__body', 'เลือกวิธีที่สะดวก แล้วเช็กยอดในแอปก่อนยืนยันค่ะ');
+    copy('#sp21-proof .sp21__section-head h2', 'ชำระแล้ว ส่งสลิป');
+    copy('.sp21__private', 'PRIVATE PAYMENT');
+    copy('#sp21-details .sp21__section-head h2', 'ข้อมูลการจอง');
     // Localize interface copy only; never alter payment destinations or customer data.
     const scope = [
       '[data-sp21-client]', '[data-sp21-model]', '[data-sp21-date]', '[data-sp21-time]', '[data-sp21-location]',
@@ -147,7 +171,8 @@ body:has(#sigil-pay-v21.atelier){background:#0B0E10}
       '#sp21-details > .sp21__body', '[data-sp21-promo-status]',
       '[data-sp21-method-state]', '#sp21-proof .sp21__body', '.sp21__consent',
       '[data-sp21-submit-label]', '[data-sp21-submit-status]', '[data-sp21-proof-state]',
-      '.sp21__line-slip-choice', '.sp21__after', '.sp21__footer'
+      '.sp21__line-slip-choice', '.sp21__after', '.sp21__footer', '.sp21__stage', '.sp21__status',
+      '.sp21__verify-banner', '.atelier-hero-copy', '.sp21__section-head', '.sp21__proof-state'
     ].join(',');
     function localize() {
       root.querySelectorAll(scope).forEach((section) => {
