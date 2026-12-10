@@ -97,6 +97,13 @@ body:has(#sigil-pay-v21.atelier){background:#0B0E10}
 #sigil-pay-v21.atelier .sp21__lv15-note>.sp21__field{margin:0;padding:0 12px 12px}
 #sigil-pay-v21.atelier summary:focus-visible{outline:2px solid var(--at-accent);outline-offset:2px}
 @media(min-width:850px){#sigil-pay-v21.atelier .sp21__lv15-fold{grid-column:1;grid-row:2/4}}
+#sigil-pay-v21.atelier .sp21__topbar{min-height:72px;gap:12px;padding:10px 2px 14px}
+#sigil-pay-v21.atelier .sp21__brand .atelier-sigil-logo{width:108px;height:54px;object-fit:contain;object-position:left center}
+#sigil-pay-v21.atelier .sp21__content{gap:14px}
+#sigil-pay-v21.atelier .sp21__summary{border-radius:20px;padding:20px}
+#sigil-pay-v21.atelier .sp21__method{border-radius:12px;gap:10px}
+#sigil-pay-v21.atelier .sp21__private{letter-spacing:.1em}
+@media(min-width:850px){#sigil-pay-v21.atelier .sp21__summary{padding:24px}}
 </style>
 <script id="sigil-pay-lv15-layout">
 (() => {
@@ -108,7 +115,7 @@ body:has(#sigil-pay-v21.atelier){background:#0B0E10}
     const copy = (selector, value) => { const node = q(selector); if (node) node.textContent = value; };
     const mark = q('.sp21__brand .atelier-sigil-logo');
     if (mark) {
-      mark.src = 'https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6acf0158f8542b2f0fe110ad_SIGIL-System-Light-Transparent.svg';
+      mark.src = 'https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6aec9538faadf68fb64e70eb_SIGIL%20Logo%202027.webp';
       mark.width = 132;
       mark.height = 36;
       mark.alt = 'SĪGIL System';
