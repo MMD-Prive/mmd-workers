@@ -34,7 +34,9 @@ export default {
     if(isMemberClientCreditsRequest(request))return handleMemberClientCredits(request,env);
     if(isLiffPromotionPurchasePath(request.url))return handleLiffPromotionPurchase(request,env);
     const path=url.pathname.replace(/\/+$/,'');
-    if(path==='/api/member/app/session/travel'||path==='/api/member/app/session/travel/photo') {
+    const sigilAftercare = path === '/api/member/app/session/current' &&
+      (url.searchParams.get('view') === 'sigil-aftercare' || url.searchParams.get('include') === 'sigil-aftercare');
+    if(sigilAftercare||path==='/api/member/app/session/travel'||path==='/api/member/app/session/travel/photo') {
       return handleMemberAppSessionApi(request,env,readMemberAppSession);
     }
     return withReferenceWorker(request,env,ctx,async scopedEnv => {

@@ -1,3 +1,5 @@
+import { readSigilAftercareInput, readSigilParticipantAftercare, sigilAftercareError, sigilAftercareJson, sigilAftercareSessionId, submitSigilAftercare } from "../../shared/sigil-aftercare.mjs";
+import { sigilAftercarePage } from "../../shared/sigil-aftercare-page.mjs";
 import { resolveChosenJobPartner } from './create-job-drive-discovery.js';
 import { readCanonicalCurrentSession, canonicalModelIds } from "./model-current-session.js";
 import {readModelPayout} from './model-payout-read.js';
@@ -336,6 +338,12 @@ export default {
     if (method === "POST" && MODEL_SCHEMA_PATCH_V1_ROUTE_SET.has(path)) {
       const response = await handleModelSchemaPatchV1Route(req, env, path);
       return path === MODEL_SCHEMA_PATCH_V1_ROUTES.mediaReviewFile ? response : withCors(response, cors);
+    }
+
+    if (url.searchParams.get("view") === "sigil-aftercare" &&
+        ((method === "GET" && path === MODEL_SESSION_CURRENT_PATH) ||
+         (method === "POST" && path === MODEL_SESSION_ACTION_PATH))) {
+      return handleModelSigilAftercare(req, env);
     }
 
     if (method === "GET" && path === MODEL_SESSION_CURRENT_PATH) {
@@ -2497,6 +2505,9 @@ async function resolveModelSessionContext(req, env, body = null) {
         if (!modelSessionOwnsRecord(env, { ...payload, session_id: sessionId }, record)) {
           return { ok: false, status: 404, error: "session_not_found" };
         }
+        if (selectedId && new URL(req.url).searchParams.get("view") === "sigil-aftercare" && !MODEL_SEPARATED_STATES.has(state)) {
+          return { ok: false, status: 409, error: "aftercare_not_available" };
+        }
         if (selectedId ? MODEL_SEPARATED_STATES.has(state) : modelCompletionAlreadyRecorded(action, state)) {
           return { ok: true, payload, session: record, tables: canonicalTables };
         }
@@ -2957,6 +2968,28 @@ async function handlePublicExtensionModelAction(env, body, context) {
     session: sessionView,
     extension_request: publicExtensionModelProjection(payment.record),
   });
+}
+
+async function handleModelSigilAftercare(req, env) {
+  try {
+    const url = new URL(req.url);
+    const sessionId = sigilAftercareSessionId(url);
+    // Resolve exact post-work ownership through the existing session cookie or
+    // signed job credential. The request body carries only the form fields.
+    const contextRequest = req.method === "GET" ? req : new Request(url, { headers: req.headers });
+    const verified = await resolveModelSessionContext(contextRequest, env);
+    if (!verified.ok) return sigilAftercareJson({ ok: false, error: verified.error }, verified.status);
+    const subject = str(verified.payload.model_record_id || verified.payload.model_id);
+    const context = { record: verified.session, sessionId, role: "model", subject };
+    if (req.method === "POST") {
+      const input = await readSigilAftercareInput(req);
+      return sigilAftercareJson(await submitSigilAftercare(env, context, input));
+    }
+    const data = await readSigilParticipantAftercare(env, context);
+    return url.searchParams.get("format") === "json"
+      ? sigilAftercareJson({ ok: true, ...data })
+      : sigilAftercarePage("model", sessionId);
+  } catch (error) { return sigilAftercareError(error); }
 }
 
 async function handleModelSessionCurrent(req, env) {

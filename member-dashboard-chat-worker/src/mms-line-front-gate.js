@@ -133,6 +133,17 @@ export function statusReturnTarget(request) {
   const returnTo = String(url.searchParams.get("return_to") || stateParams.get("return_to") || "").trim();
   // Album launches already have a dedicated verified return in the inner shell.
   const view = String(url.searchParams.get("view") || stateParams.get("view") || "").trim().toLowerCase();
+  if (!returnTo && ["", "home", "overview", "my_mmd"].includes(view)) {
+    const selected = url.searchParams.getAll("session_id");
+    const carried = stateParams.getAll("session_id");
+    const id = selected[0] || carried[0];
+    if (selected.length || carried.length) {
+      if (selected.length > 1 || carried.length > 1 ||
+          (selected.length && carried.length && selected[0] !== carried[0]) ||
+          !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(id || "")) return "";
+      return "/my-mmd/?session_id=" + encodeURIComponent(id);
+    }
+  }
   if (!returnTo) return new Set(["ems_albums", "gws_albums"]).has(view) ? "" : DEFAULT_STATUS_RETURN_TARGET;
   if (returnTo.toLowerCase() === "coupon") return COUPON_STATUS_RETURN_TARGET;
   return safeStatusReturnTarget(returnTo);
@@ -260,7 +271,8 @@ async function rewriteLiffHtml(request, response, env) {
     response = await applyMyMmdRenewalPageResponse(request, response);
   }
   let html = await response.text();
-  const nextTarget = nextLvLiffTarget(request, env, liffStateSearchParams(url));
+  const jobReturn = statusReturnTarget(request).startsWith("/my-mmd/?session_id=");
+  const nextTarget = jobReturn ? "" : nextLvLiffTarget(request, env, liffStateSearchParams(url));
   const nextHtml = attachProductionNextLvReturn(html, nextTarget);
   const nextAttached = nextHtml !== html;
   html = nextAttached ? nextHtml : stabilizeStatusShell(html, request);
