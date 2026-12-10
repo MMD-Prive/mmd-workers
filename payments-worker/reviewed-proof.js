@@ -480,6 +480,67 @@ async function verifyPublicReviewedOrder(env, input) {
   return { ...result, boundRedCard };
 }
 
+const VERIFIED_MEMBERSHIP_PACKAGES = new Map([
+  ["standard", "Standard"], ["premium", "Premium"], ["mmd_member", "MMD Member"],
+  ["elite", "Elite"], ["red_card", "Red Card"],
+]);
+
+export function verifiedMembershipTelegramEdit(fields, result) {
+  if (fields.channel !== "web_pay" || code(fields.status) !== "verified" || result.proof_verification?.verified !== true) return null;
+  const note = clean(fields.note);
+  const read = key => new RegExp(`(?:^|;\\s*)${key}=([^;]*)`).exec(note)?.[1]?.trim() || "";
+  if (read("telegram_delivered") !== "true") return null;
+  const chatId = read("telegram_chat_id");
+  const threadId = Number(read("telegram_thread_id"));
+  const messageId = Number(read("telegram_message_id"));
+  if (!/^-\d+$/.test(chatId) || !Number.isSafeInteger(threadId) || threadId <= 0 ||
+      !Number.isSafeInteger(messageId) || messageId <= 0) return null;
+
+  const membership = result.membership_write_through;
+  const receipt = membership?.status === "materialized" ? membership : result.entitlement_materialized ? result : null;
+  const packageName = VERIFIED_MEMBERSHIP_PACKAGES.get(code(receipt?.package_code || result.package_code));
+  const amount = positiveAmount(fields.amount_thb);
+  if (!packageName || amount == null) return null;
+  let details;
+  try { details = JSON.parse(decodeURIComponent(read("payment_product_details"))); } catch { details = {}; }
+  const term = /^(\d+)_years?(?:_plus_(\d+)_(year|month|day)s?)?$/.exec(code(receipt?.membership_term));
+  const unit = { year: "Y", month: "M", day: "D" };
+  const duration = term ? ` x ${term[1]}Y${term[2] ? ` + ${term[2]}${unit[term[3]]}` : ""}` : "";
+  const promotion = code(receipt?.promotion?.code || receipt?.membership_promotion?.code);
+  const isCareBack = /^(?:reconfirmed_)?care_back_/.test(promotion);
+  const name = receipt?.action === "signup" ? details?.line_display_name : details?.customer_name;
+  return {
+    chat_id: chatId, message_thread_id: threadId, message_id: messageId,
+    caption: ["🧾 สลิปค่าสมาชิก", `ชื่อ: ${text(name, 120) || "รอยืนยันชื่อ"}`,
+      `แพ็กเกจ: ${packageName}${duration}`,
+      isCareBack ? "โปร: 6 Years Care Back" : "",
+      `ยอด: ${amount.toLocaleString("th-TH", { maximumFractionDigits: 2 })} บาท`,
+      "เงินเข้าแล้ว ✅",
+    ].filter(Boolean).join("\n"),
+  };
+}
+
+export async function editVerifiedMembershipTelegramProof(env, response, input) {
+  if (!response.ok || code(input?.decision) !== "approved" || code(input?.payment_stage || input?.stage || input?.payment_type) !== "membership" ||
+      !env.TELEGRAM_WORKER?.fetch || !clean(env.AUTH_SERVICE_PAYMENTS_TO_TELEGRAM)) return;
+  const result = await response.json().catch(() => null);
+  if (result?.ok !== true || result.authority !== "payments-worker" || result.proof_verification?.verified !== true ||
+      !result.proof_id || result.proof_id !== text(input.proof_id, 120)) return;
+  const proof = await loadProof(env, result.proof_id);
+  if (!proof || proof.id !== result.evidence_record_id || text(proof.fields?.payment_ref, 180) !== text(input.payment_ref || input.transaction_ref, 180)) return;
+  const edit = verifiedMembershipTelegramEdit(proof.fields, { ...result, package_code: result.package_code || input.package_code });
+  if (!edit) return;
+
+  const reply = await env.TELEGRAM_WORKER.fetch(new Request("https://telegram-worker/telegram/internal/payments/proof-document", {
+    method: "PATCH",
+    headers: { authorization: `Bearer ${clean(env.AUTH_SERVICE_PAYMENTS_TO_TELEGRAM)}`, "content-type": "application/json" },
+    body: JSON.stringify(edit),
+    signal: AbortSignal.timeout(10000),
+  }));
+  const receipt = await reply.json().catch(() => null);
+  if (!reply.ok || receipt?.ok !== true) throw new Error("verified_membership_telegram_edit_failed");
+}
+
 async function loadProof(env, proofId) {
   requireAirtable(env);
   const formula = `{proof_id}='${formulaValue(proofId)}'`;
