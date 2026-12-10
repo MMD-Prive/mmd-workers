@@ -508,6 +508,7 @@
     function renderBrand(d) {
       const lane = ["private_model", "public_model"].includes(d.model_work_lane) ? d.model_work_lane : "";
       R.dataset.workLane = lane;
+      R.toggleAttribute("data-confirm-neutral", d.neutral === true);
       const brand = R.querySelector(".mjc16__brand");
       const sigilBrand = lane !== "public_model"; // job-confirmation lives in SĪGIL; only an explicit Public lane keeps MMD
       const name = d.neutral === true ? "JOB CONFIRMATION" : sigilBrand ? "SĪGIL" : "MMD PRIVÉ";
@@ -517,7 +518,7 @@
         brand.innerHTML = '<svg class="mjc16__sigil-mark" aria-label="SĪGIL" role="img" viewBox="0 0 283 360"><g fill="currentColor"><path d="M141.5,35 L201.5,85 L201.5,171 L180.5,157 L180.5,97 L141.5,63 L102.5,97 L102.5,143 L201.5,203 L201.5,274 L141.5,325 L80.5,275 L80.5,182 L101.5,196 L101.5,263 L141.5,298 L180.5,265 L180.5,217 L80.5,157 L80.5,85 Z"/><path d="M39.5,119 L61.5,100 L61.5,258 L39.5,241 Z M218.5,100 L240.5,119 L240.5,241 L218.5,258 Z"/></g></svg>';
       }
       brand.appendChild(document.createTextNode(name));
-      R.querySelector(".mjc16__eyebrow").textContent = name + " · BANGKOK";
+      R.querySelector(".mjc16__eyebrow").textContent = lane === "public_model" && d.neutral !== true ? "CURATED" : name + " · BANGKOK";
       R.querySelector(".mjc16__footer strong").textContent = name + " · BANGKOK";
       document.title = name + " · ยืนยันรายละเอียดงาน";
     }
