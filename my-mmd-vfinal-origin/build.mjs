@@ -39,6 +39,8 @@ export const typeOf = key => TYPES[key.split('.').pop()] ?? null;
 const isText = key => /\.(?:html|js|css|svg|json)$/.test(key);
 const b64 = text => Buffer.from(text, 'base64');
 
+export const OVERLAY_FILES = ['vfinal-production.css', 'vfinal-production.js'];
+
 // Files the staging gateway serves from its own modules (they win over the skin copy).
 export function moduleFiles() {
   const files = new Map();
@@ -46,6 +48,12 @@ export function moduleFiles() {
   for (const [name, data] of Object.entries(reviewHeroAssets)) files.set('hero-review/' + name, b64(data));
   for (const [name, data] of Object.entries(memberCardAssets)) files.set('member-card/' + name, b64(data));
   for (const [key, data] of Object.entries(bookingImages)) files.set(key, b64(data));
+  // Production-only overlay (members): read from this folder, loaded after next-runtime.js.
+  const overlay = join(dirname(fileURLToPath(import.meta.url)), 'overlay');
+  for (const key of OVERLAY_FILES) {
+    assert.ok(!files.has(key), 'overlay shadows a staging file: ' + key);
+    files.set(key, readFileSync(join(overlay, key)));
+  }
   return files;
 }
 // Skin files the staging gateway reads by digest from the skin Worker.
@@ -81,6 +89,12 @@ export const RUNTIME_PATCHES = [
     find: `    if (isCustomerApp || isIsolatedQa) return w === 'sigil' ? '/sigil/booking' : '/booking';`,
     replace: `    if (isCustomerApp) return '/member/kenji';
     if (isIsolatedQa) return w === 'sigil' ? '/sigil/booking' : '/booking';`,
+  },
+  {
+    // Member-facing fixes from the owner's preview review (overlay/vfinal-production.js).
+    file: 'index.live.html',
+    find: '<script src="next-intro.js" defer></script>',
+    replace: '<script src="next-intro.js" defer></script><link rel="stylesheet" href="vfinal-production.css"><script src="vfinal-production.js" defer></script>',
   },
 ];
 

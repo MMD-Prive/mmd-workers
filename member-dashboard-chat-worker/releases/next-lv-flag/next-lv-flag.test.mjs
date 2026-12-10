@@ -11,19 +11,23 @@ const CAND = '11111111-2222-4333-8444-555555555555';
 const ORIGIN = 'my-mmd-next-lv-pinned-origin.js', ROUTE = 'my-mmd-production-next-lv.js';
 const realPatches = new Map(patched);
 
-test('pins: baseline 5b017ff9, V Final preview origin a526b898, one reviewed patch, two new bindings', () => {
-  assert.ok(BASE.startsWith('5b017ff9'));
-  assert.equal(pins.origin.worker, 'my-mmd-vfinal-preview-a526b8986de233d6');
-  assert.equal(pins.origin.release, JSON.parse(readFileSync(new URL('../../../my-mmd-vfinal-origin/release.json', import.meta.url))).release);
+test('pins: baseline 8eb89350 (preview live), round-1 preview origin, no module change, the two preview values replaced', () => {
+  assert.ok(BASE.startsWith('8eb89350'));
+  const release = JSON.parse(readFileSync(new URL('../../../my-mmd-vfinal-origin/release.json', import.meta.url)));
+  assert.equal(pins.origin.release, release.release);
+  assert.equal(pins.origin.worker, release.worker);
+  assert.notEqual(pins.origin.release.slice(0, 8), 'a526b898', 'round 1 replaces the first preview release');
   assert.equal(pins.from.release.slice(0, 8), 'cfc4d4d3');
-  assert.deepEqual([...realPatches.keys()], [ROUTE], 'Home proxy is untouched');
+  assert.equal(realPatches.size, 0, 'no module changes: Home proxy and preview route stay as live');
+  assert.equal(pins.modules[ROUTE], sha(readFileSync(new URL('./live/' + ROUTE, import.meta.url))), 'live preview route copy matches the pinned module');
   assert.deepEqual(pins.writes.map(w => w.name), ['MY_MMD_VFINAL_PREVIEW_ORIGIN', 'MY_MMD_VFINAL_PREVIEW_RELEASE']);
-  assert.ok(pins.writes.every(w => !pins.bindings.some(([name]) => name === w.name)), 'writes are new bindings, not Home');
+  assert.ok(pins.writes.every(w => pins.bindings.some(([name, type]) => name === w.name && type === w.type)), 'writes replace the existing preview bindings');
+  assert.ok(!pins.writes.some(w => /NEXT_LV_(ORIGIN|RELEASE)$|NEXT_LV_ENABLED$/.test(w.name)), 'Home bindings are never written');
   assert.equal(pins.writes[0].service, pins.origin.worker);
   assert.equal(pins.writes[1].text, pins.origin.release);
   const stored = pins.bindings;
   assert.deepEqual(stored, [...stored].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)));
-  assert.equal(new Set(stored.map(b => b[0])).size, 114);
+  assert.equal(new Set(stored.map(b => b[0])).size, 116);
   assert.equal(Object.keys(pins.modules).length, 22);
   assert.equal(pins.modules['guide-notification-entry.js'].slice(0, 8), '82686418', 'CARE BACK Dec 13 entry stays');
 });

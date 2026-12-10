@@ -1,0 +1,5 @@
+/* MY MMD V Final: Production overlay. Members never see the world switch, and the
+   photo label on the access/verify hero no longer sits over the heading. */
+#app .next-worlds{display:none!important}
+#app .next-access-photo>span{display:none!important}
+#app a.primary[data-vf-wish]{margin:20px 0 8px}

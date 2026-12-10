@@ -2,17 +2,17 @@
  "worker": "member-dashboard-chat-worker",
  "workerId": "0879743e79f14eb1999a93cabe328397",
  "account": "b176eda1172b741fd2e58904cc9d77c5",
- "baseline": "5b017ff9-e088-4d29-8ec6-fffecbddd4ea",
- "baselineNote": "Production since 9 Dec 23:50 BKK: CARE BACK Dec 13 (#3465) on 69b204e3 = b4ea9d5a modules + member-home 53bcdb22 + Next LV on, serving the Level 15 origin cfc4d4d3.",
+ "baseline": "8eb89350-7106-434c-be5e-e9fae3d444f8",
+ "baselineNote": "Production since 10 Dec (promoted-smoke-passed): 5b017ff9 (CARE BACK Dec 13 on the Level 15 Home, origin cfc4d4d3) plus the V Final preview route (my-mmd-production-next-lv.js a028239c) and its two preview bindings on release a526b898.",
  "main": "guide-notification-entry.js",
  "from": {
   "worker": "my-mmd-next-lv-prod-cfc4d4d3160f9ae8",
   "release": "cfc4d4d3160f9ae804ef8c0d2b78dc1394e4901b0011a08d0bf3dc45a91d37b1"
  },
  "origin": {
-  "worker": "my-mmd-vfinal-preview-a526b8986de233d6",
-  "release": "a526b8986de233d643f6f0a3b8d19d7da828b4bfdafff33fc79428f98e563e64",
-  "note": "V Final preview origin, reached only at /my-mmd/vfinal-preview. Home stays on the Level 15 origin (\"from\")."
+  "worker": "my-mmd-vfinal-preview-3df9bdca07cc0694",
+  "release": "3df9bdca07cc0694cb87e5d493cc8c23dd95570046690eaa9c20a0423364a5fc",
+  "note": "V Final preview origin, round 1 of the owner preview review (member overlay). Reached only at /my-mmd/vfinal-preview; Home stays on the Level 15 origin (\"from\")."
  },
  "flag": {
   "name": "MY_MMD_PRODUCTION_NEXT_LV_ENABLED",
@@ -22,13 +22,13 @@
   {
    "name": "MY_MMD_VFINAL_PREVIEW_ORIGIN",
    "type": "service",
-   "service": "my-mmd-vfinal-preview-a526b8986de233d6",
+   "service": "my-mmd-vfinal-preview-3df9bdca07cc0694",
    "environment": "production"
   },
   {
    "name": "MY_MMD_VFINAL_PREVIEW_RELEASE",
    "type": "plain_text",
-   "text": "a526b8986de233d643f6f0a3b8d19d7da828b4bfdafff33fc79428f98e563e64"
+   "text": "3df9bdca07cc0694cb87e5d493cc8c23dd95570046690eaa9c20a0423364a5fc"
   }
  ],
  "modules": {
@@ -52,7 +52,7 @@
   "member-locale.mjs": "ab8eb6b2dfcb127cef353f1aa57cd3195f4491c14e0d98c5d409d94e2ba67a8b",
   "my-mmd-home-return.mjs": "05bda032c60ad61b4979fa935cb60eecd8e1c8caad74abd08030e5ecfc4aeb32",
   "my-mmd-next-lv-pinned-origin.js": "5aaacda7018a15e7ff892a4ea08cd8667d3e05bf043f075db34d083cceafe824",
-  "my-mmd-production-next-lv.js": "ba82e5649cec9b6cab6ce5130c701b9f2b67f735e818b04f2ea4ea28636f2149",
+  "my-mmd-production-next-lv.js": "a028239cfa2a5d11c68c4eafc6cdfd705a3dc2f6e6b06e5c6b0863801b746e59",
   "payment-center-locale.mjs": "96710e8766915d815f7ca993427ece6830defedfd39c2b5c9da54e7d84f7d507"
  },
  "bindings": [
@@ -449,6 +449,14 @@
    "plain_text"
   ],
   [
+   "MY_MMD_VFINAL_PREVIEW_ORIGIN",
+   "service"
+  ],
+  [
+   "MY_MMD_VFINAL_PREVIEW_RELEASE",
+   "plain_text"
+  ],
+  [
    "OPENAI_API_KEY",
    "secret_text"
   ],
@@ -513,11 +521,5 @@
    "plain_text"
   ]
  ],
- "patches": {
-  "my-mmd-production-next-lv.js": {
-   "file": "live/my-mmd-production-next-lv.js",
-   "from": "ba82e5649cec9b6cab6ce5130c701b9f2b67f735e818b04f2ea4ea28636f2149",
-   "sha256": "a028239cfa2a5d11c68c4eafc6cdfd705a3dc2f6e6b06e5c6b0863801b746e59"
-  }
- }
+ "patches": {}
 }
