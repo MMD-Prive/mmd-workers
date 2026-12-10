@@ -45,6 +45,8 @@ export async function buildRoomsPreview({ records = [], now = Date.now(), env = 
       }
       items.push({
         member_ref: maskId(group.key.split(":").slice(1).join(":")),
+        customer_name: match.display_name || "",
+        customer_photo_url: match.photo_url || "",
         room,
         room_label: ROOMS[room].label,
         state: states[room].state,
