@@ -40,7 +40,9 @@ export function proofJobSchedule(job = {}) {
   return { date: dateLabel(date), time: time ? `${time} น. (ไทย)` : "" };
 }
 
-const publicProducts = new Map([
+const membershipProducts = new Map([
+  ["standard", "Standard"],
+  ["premium", "Premium"],
   ["mmd_member", "MMD Member"],
   ["elite", "Elite"],
   ["red_card", "Red Card"],
@@ -56,7 +58,7 @@ export function paymentProductOpsDetails(snapshot = {}, jobContext = {}) {
     : tipRecipient === "mmd_per" ? "Tips for MMD (Per)" : "Tips · รอระบุผู้รับ";
   const name = isTip ? tipLabel : stage === "tmib_story" && /^tmib_act_\d+$/.test(packageCode || "")
     ? `TMIB ACT ${packageCode.slice("tmib_act_".length)}`
-    : stage === "membership" ? publicProducts.get(packageCode) : null;
+    : stage === "membership" ? membershipProducts.get(packageCode) : null;
   if (!name) return null;
   return {
     package_code: isTip ? null : packageCode,

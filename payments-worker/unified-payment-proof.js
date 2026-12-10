@@ -528,6 +528,7 @@ async function notifyTelegramFile(env, file, { proofId, paymentRef, snapshot, so
     ok: response.ok && responseData?.ok === true,
     status: response.status,
     topic: route.topic,
+    chat_id: response.ok && responseData?.ok === true ? chatId : null,
     thread_id: route.thread_id,
     message_id: Number(responseData?.message_id || 0) || null,
     error_code: Number(responseData?.error_code || 0) || null,
@@ -539,6 +540,7 @@ async function notifyTelegramFile(env, file, { proofId, paymentRef, snapshot, so
 export function telegramDeliveryAuditNote(telegram = {}) {
   return [
     `telegram_delivered=${telegram?.ok === true ? "true" : "false"}`,
+    telegram?.chat_id ? `telegram_chat_id=${telegram.chat_id}` : "",
     telegram?.thread_id ? `telegram_thread_id=${telegram.thread_id}` : "",
     telegram?.message_id ? `telegram_message_id=${telegram.message_id}` : "",
     telegram?.status ? `telegram_http_status=${telegram.status}` : "",

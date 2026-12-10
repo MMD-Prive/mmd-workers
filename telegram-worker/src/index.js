@@ -162,6 +162,14 @@ export default {
         return await handleCompcardDestinations(req, env);
       }
 
+      if (isPaymentsProofDocumentPath(path) && req.method === "PATCH") {
+        requireInternalToken(req, env, {
+          allowServiceSecrets: ["AUTH_SERVICE_PAYMENTS_TO_TELEGRAM"],
+        });
+        const result = await editPaymentsProofCaption(req, env);
+        return json(result, result.ok ? 200 : 502);
+      }
+
       if (isPaymentsProofDocumentPath(path) && req.method === "POST") {
         requireInternalToken(req, env, {
           allowServiceSecrets: ["AUTH_SERVICE_PAYMENTS_TO_TELEGRAM"],
@@ -379,6 +387,35 @@ async function ensureCanonicalTelegramWebhook(env) {
     pending_update_count: Math.max(0, Number(infoResult.result?.pending_update_count) || 0),
     secret_token_enforced: true,
   };
+}
+
+async function editPaymentsProofCaption(req, env) {
+  const botToken = clean(env.TELEGRAM_BOT_TOKEN);
+  const body = await safeJson(req);
+  const chatId = clean(body?.chat_id);
+  const threadId = Number(body?.message_thread_id);
+  const messageId = Number(body?.message_id);
+  const caption = clean(body?.caption);
+  const membershipThread = Number(env.TG_THREAD_PAYMENTS_MEMBERSHIP || env.TG_THREAD_MEMBERSHIP || 20);
+  if (!botToken) return { ok: false, error: "telegram_bot_not_configured" };
+  if (!chatId || chatId !== clean(env.TELEGRAM_CHAT_ID) || threadId !== membershipThread) {
+    return { ok: false, error: "telegram_payment_destination_not_allowed" };
+  }
+  if (!Number.isSafeInteger(messageId) || messageId <= 0 || caption.length > 880 ||
+      !caption.endsWith("เงินเข้าแล้ว ✅")) {
+    return { ok: false, error: "invalid_payment_caption_edit" };
+  }
+  const response = await fetch(`https://api.telegram.org/bot${botToken}/editMessageCaption`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, message_id: messageId, caption }),
+    signal: AbortSignal.timeout(8000),
+  });
+  const data = await response.json().catch(() => null);
+  const alreadyEdited = response.status === 400 && /message is not modified/i.test(clean(data?.description));
+  return response.ok && data?.ok === true || alreadyEdited
+    ? { ok: true }
+    : { ok: false, error: "telegram_payment_caption_edit_failed" };
 }
 
 async function sendPaymentsProofDocument(req, env) {

@@ -8,7 +8,7 @@ import workerWithSlipEvidence from "./index.with-slip-evidence.js";
 import { PointsPhase1Coordinator } from "./index.phase1.js";
 import { authorityRuntimeHealth, queueAuthorityEvent } from "../shared/posthog-authority-events.mjs";
 import { awardBasePointsPhase1 } from "./points-phase1.js";
-import { handleReviewedProof, isReviewedProofRequest } from "./reviewed-proof.js";
+import { editVerifiedMembershipTelegramProof, handleReviewedProof, isReviewedProofRequest } from "./reviewed-proof.js";
 import {
   commitEmailLessLineRenewalMoneyTruth,
   isEmailLessLineRenewalMoneyTruth,
@@ -293,6 +293,13 @@ export default {
       const doubleMomentResponse = await reconcileDoubleMomentReviewedProof(doubleMomentRequest, entitlementResponse, env);
       const finalResponse = await reconcileReviewedFinalPayment(finalPaymentRequest, doubleMomentResponse, env);
       queueReviewedPaymentAuthorityEvents(ctx, env, analyticsRequest, finalResponse);
+      if (typeof ctx?.waitUntil === "function") {
+        const noticeResponse = finalResponse.clone();
+        const noticeTask = analyticsRequest.clone().json()
+          .then(input => editVerifiedMembershipTelegramProof(env, noticeResponse, input))
+          .catch(() => console.warn("verified_membership_telegram_edit_failed"));
+        ctx.waitUntil(noticeTask);
+      }
       return finalResponse;
     }
 
