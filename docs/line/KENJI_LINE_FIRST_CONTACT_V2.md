@@ -55,3 +55,22 @@ Per Rename ในหลังบ้านใช้ชื่อเล่นภา
 ## Verification
 
 Run `node --test member-dashboard-chat-worker/test/kenji-line-first-contact.test.mjs`. Exercise an active signed LINE webhook with “แนะนำหน่อย”, “ผู้หญิง”, “ชอบลุคสุภาพ”, a short service brief, then a date and area/time. Verify follow, standby, redelivery, slips, and protected intents remain silent. Confirm the Matrix state appears only after a successful reply and is not promoted to the Clients table.
+
+## Interest intake implementation and release checks
+
+The existing signed LINE intake now recognizes 🔑, สนใจ and Interested. It asks the seven profile questions in chat, then country and residence when applicable. Thai customers can answer ไทย to the country question and finish without a residence question. Answers remain self-reported and optional. Contact format checks allow retry or skip. The selected Private/Curated lane and package survive follow-up messages in the existing conversation matrix only after a successful LINE reply. The signed Console Inbox retains the original inbound messages.
+
+Both ordinary and approved-category modes use the same intake resolver. The category path preserves delivered form state and honors current runtime controls, owner takeover, redelivery and event-age checks. Completion creates a profile/package review handoff. It does not claim that a canonical Client, Thai Per Rename, payment, entitlement or Telegram delivery was created.
+
+Release checklist for the full customer lifecycle
+
+- [x] Signed webhook receives interest, maintains per-account form state and enters review.
+- [x] Replay, transport failure, takeover, expiry and group boundaries have regression coverage.
+- [ ] Review and commit the Thai nickname and contact details through the existing canonical identity workflow. Preserve confirmed Per Rename and original LINE spelling. An arbitrary foreign name needs confirmed pronunciation or reviewed transliteration.
+- [ ] Reconcile the form's LINE identity with a canonical Client and the exact payment intent before checkout. The current form closes at owner review.
+- [ ] Publish the corresponding Knowledge Board card and verify current catalogue answers in the deployed LINE reply mode.
+- [ ] Observe a verified payment and membership write-through followed by a successful customer-facing LINE receipt.
+- [ ] Observe the customer's verified Telegram binding and exact room eligibility. The existing protected-room engine currently delivers invitations by Telegram DM; delivery back in LINE requires an authenticated receipt and retry integration.
+- [ ] Verify successful joining separately from invitation delivery and expose unresolved steps for operational review.
+
+Validation on the implementation branch passed 112 focused existing and new tests. Signed intake tests passed all new cases. The pre-existing checkpts shortcut expectation fails on both baseline and this branch because the baseline returns retired_command. No real customer or financial record was mutated by these tests.

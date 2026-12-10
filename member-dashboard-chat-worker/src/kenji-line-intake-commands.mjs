@@ -1,6 +1,7 @@
+import { interestCommand, resolveInterestIntake } from "./kenji-interest-intake.mjs";
 const WINDOW_MS = 30 * 60 * 1000;
 const ENTRY = "line_intake_command_v1";
-const COMMANDS = new Set(["package", "regis", "apply"]);
+const COMMANDS = new Set(["package", "regis", "apply", "interest", "private_info"]);
 const INTENTS = { package: "membership_package", regis: "private_membership_signup", apply: "model_application" };
 const normalize = value => String(value ?? "").normalize("NFKC").replace(/[\u200B\uFEFF]/g, "").trim().toLowerCase();
 // Set only by the signature-verified Seed intake, never by webhook JSON/headers.
@@ -28,7 +29,7 @@ export function isMarkedApplyProfileImage(env, event) {
 export function lineIntakeCommand(event = {}) {
   if (event.type !== "message" || event.message?.type !== "text" || event.source?.type !== "user") return "";
   const value = normalize(event.message.text);
-  return COMMANDS.has(value) ? value : "";
+  return ["package", "regis", "apply"].includes(value) ? value : interestCommand(value);
 }
 
 export function lineIntakeTopic(event = {}, continuity = {}, now = Date.now()) {
@@ -90,6 +91,11 @@ export function resolveLineIntakeReply(event = {}, continuity = {}, catalog = nu
   const profileImage = isApplyProfileImage(event, continuity, now);
   const prior = continuity.matrix?.payload_json?.rich_menu_v1 || {};
   const state = command ? { entry: ENTRY, topic, expires_at: new Date(now + WINDOW_MS).toISOString() } : { ...prior };
+  if (["interest", "private_info"].includes(topic) && !/(สลิป|ชำระ|โอน|จ่าย|คืนเงิน|refund|payment|paid|black\s*card|บัตรดำ|svip|\bvip\b|ร้องเรียน)/i.test(raw)) {
+    const reply = resolveInterestIntake(event, prior, command, now);
+    if (reply && command === "private_info") reply.text = packageText(catalog) + "\n\n" + reply.text;
+    return reply;
+  }
   let answer, handoff = false;
   if (!command && /(สลิป|ชำระ|โอน|จ่าย|คืนเงิน|refund|payment|paid|black\s*card|บัตรดำ|svip|\bvip\b|ร้องเรียน)/i.test(raw)) {
     answer = "ได้ครับ เดี๋ยวเปอร์ตรวจรายการและเงื่อนไขให้ก่อนนะครับ ถ้าโอนหรือส่งสลิปแล้ว ยังไม่ต้องโอนซ้ำครับ ข้อความนี้ยังไม่ยืนยันการชำระ สมาชิก หรือการจองครับ";

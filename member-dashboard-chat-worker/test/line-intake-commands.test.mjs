@@ -314,3 +314,41 @@ test("payment/approval topics hand off; CARE BACK copy stops at Bangkok month en
   assert.equal(decision.rich_menu_state.closed, true);
   assert.match(decision.text, /ยังไม่ต้องโอนซ้ำ/);
 });
+
+for (const restricted of [false, true]) test(`interest intake retains answers through signed webhook (restricted=${restricted})`, async () => {
+  await conversation(async ({send,replies,matrices}) => {
+    await send('🔑');
+    assert.match(replies.at(-1).messages[0].text,/SĪGIL Private/);
+    await send('🔑 สนใจ Premium');
+    assert.match(replies.at(-1).messages[0].text,/ชื่อเล่น/);
+    for (const answer of ['อเล็กซ์','ข้าม','+66812345678','alex@example.test','สุภาพ','ดินเนอร์','เพื่อนแนะนำ','UK','พักอาศัย']) await send(answer);
+    assert.match(replies.at(-1).messages[0].text,/ได้รับข้อมูลแล้ว/);
+    const payload = JSON.parse([...matrices.values()].at(-1).fields.payload_json);
+    assert.equal(payload.rich_menu_v1.answers.nickname,'อเล็กซ์');
+    assert.equal(payload.rich_menu_v1.answers.country,'UK');
+    assert.equal(payload.rich_menu_v1.selected_package,'premium');
+    assert.equal(payload.rich_menu_v1.closed,true);
+  }, { env: { LINE_AUTO_REPLY_ENABLED: restricted ? 'true' : 'false', ...(restricted ? {KENJI_LINE_REPLY_CATEGORY_MODE:'approved_qa_promo'} : {}) } });
+});
+
+for (const restricted of [false,true]) test(`failed interest reply preserves the last delivered question (restricted=${restricted})`, async()=>{
+ await conversation(async({send,matrices,replies,set})=>{
+  await send('🔑 สนใจ');
+  const before=JSON.parse([...matrices.values()].at(-1).fields.payload_json).rich_menu_v1;
+  set({replyFail:true});
+  await send('อเล็กซ์');
+  const after=JSON.parse([...matrices.values()].at(-1).fields.payload_json).rich_menu_v1;
+  assert.deepEqual(after,before);
+  set({replyFail:false});
+  await send('อเล็กซ์');
+  assert.match(replies.at(-1).messages[0].text,/เพศ/);
+ }, {env:{LINE_AUTO_REPLY_ENABLED:restricted?'true':'false',...(restricted?{KENJI_LINE_REPLY_CATEGORY_MODE:'approved_qa_promo'}:{})}});
+});
+
+test('interest form stops when Per takes over or the reply control is paused',async()=>{
+ await conversation(async({send,replies,set})=>{
+  await send('Interested');const sent=replies.length;
+  set({takeover:true});await send('Alex');assert.equal(replies.length,sent);
+  set({takeover:false,kill:true});await send('Alex');assert.equal(replies.length,sent);
+ },{env:{LINE_AUTO_REPLY_ENABLED:'true',KENJI_LINE_REPLY_CATEGORY_MODE:'approved_qa_promo'}});
+});

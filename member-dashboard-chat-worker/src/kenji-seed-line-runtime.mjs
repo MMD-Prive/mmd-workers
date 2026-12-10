@@ -819,6 +819,10 @@ export async function handleKenjiSeedLineRequest(request, env = {}, ctx = null, 
       if (typeof ctx?.waitUntil === "function") ctx.waitUntil(telemetry);
       else await telemetry;
       if (turn.delivered) await recordDeliveredKenjiLineReply({env,event,replyText:turn.decision.text}).catch(()=>null);
+      if (turn.delivered && turn.decision.rich_menu_state) {
+        const continuity = await resolveKenjiLineContinuity({env,event,currentIntent:'approved_qa'});
+        await writeKenjiLineMatrixTurn({env,continuity,decision:turn.decision,delivered:true,attempted:turn.attempted}).catch(() => console.warn('interest_state_write_failed'));
+      }
       saved.push({ok:true,type:event?.type,replied:turn.delivered,reply_source:turn.decision.reply_source});
       continue;
     }
