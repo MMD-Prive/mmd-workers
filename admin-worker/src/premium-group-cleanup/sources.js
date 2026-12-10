@@ -58,10 +58,11 @@ function profilePhotoUrl(client) {
 
 export function makeTelegramLookup(env, fetchImpl = fetch) {
   const c = cfg(env);
-  return async function lookupTelegram(lineUserId) {
+  return async function lookupTelegram(lineUserId, { includeProfile = false, clientId = "" } = {}) {
     const id = clean(lineUserId, 80);
-    if (!id || /["\\]/.test(id)) return { state: "not_linked" };
-    const qs = new URLSearchParams({ maxRecords: "3", filterByFormula: `{line_user_id}="${id}"` });
+    if (!id && !(includeProfile && /^rec[A-Za-z0-9]{14}$/.test(clientId))) return { state: "not_linked" };
+    if (/["\\]/.test(id)) return { state: "not_linked" };
+    const qs = new URLSearchParams({ maxRecords: "3", filterByFormula: id ? `{line_user_id}="${id}"` : `RECORD_ID()="${clientId}"` });
     let data;
     try {
       data = await getJson(`https://api.airtable.com/v0/${c.base}/${c.clients}?${qs}`, c.token, fetchImpl);
@@ -71,12 +72,12 @@ export function makeTelegramLookup(env, fetchImpl = fetch) {
     const rows = (data.records || []).map((r) => r.fields || {});
     const verified = rows.filter((f) => clean(f.telegram_verification_status, 40).toLowerCase() === "verified" && clean(f.telegram_user_id, 40));
     const ids = new Set(verified.map((f) => clean(f.telegram_user_id, 40)));
-    if (rows.length === 1 && ids.size === 1) {
+    if (rows.length === 1 && (ids.size === 1 || includeProfile)) {
       const client = rows[0];
-      const displayName = [client["Per Rename"], client.mmd_client_name, client["Client Name"], client.line_display_name]
+      const displayName = [client["Per Rename"], client.mmd_client_name, client["Client Name (Display)"], client["Client Name"], client.line_display_name]
         .map((value) => clean(value, 100)).find(Boolean) || "";
       const photoUrl = profilePhotoUrl(client);
-      return { state: "linked", telegram_user_id: [...ids][0], display_name: displayName, photo_url: photoUrl };
+      return { state: ids.size ? "linked" : "not_linked", telegram_user_id: [...ids][0], display_name: displayName, photo_url: photoUrl };
     }
     if (ids.size > 1 || rows.length > 1) return { state: "ambiguous" };
     return { state: "not_linked" };
