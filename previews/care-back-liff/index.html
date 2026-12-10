@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>6 Years CARE BACK | MY MMD</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&amp;family=Noto+Sans+Thai:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f5f0e8;color:#251b18;font:16px/1.65 "Noto Sans Thai",system-ui,sans-serif}
+main{max-width:440px;margin:auto;padding:24px 16px}
+header{color:#6a4c43;font-size:.85rem;letter-spacing:.08em}
+h1{font-size:1.7rem;margin:8px 0 0}
+h2{font-size:1.2rem;margin:0 0 8px}
+p{margin:0 0 12px}
+section{background:white;border:1px solid #dbcdbb;border-radius:18px;padding:20px;margin:14px 0}
+nav,.actions{display:flex;gap:8px;flex-wrap:wrap}
+button{font:inherit;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid #a78c78;background:#fff;color:#4d2028;cursor:pointer}
+button[aria-current=step],.next{background:#4d2028;color:white;border-color:#4d2028}
+button:focus-visible,a:focus-visible{outline:3px solid #94621d;outline-offset:2px}
+.status{display:inline-block;background:#faf0db;color:#573809;border-radius:8px;padding:4px 10px;font-weight:700}
+a{color:#622638}
+
+body{background:#f2efea}
+main{padding:20px 12px}
+nav{margin:12px 0;gap:5px}
+nav button{flex:1;font-size:.78rem;padding:6px;white-space:normal;background:#fbfaf7;border-color:#ddd5cb}
+nav button[aria-current=step]{color:#5c2736;background:#f0e4e5;border-color:#f0e4e5}
+.phone{padding:8px;border-radius:36px;background:#17191a;border:2px solid #786956;box-shadow:0 14px 32px #31261c26;margin-bottom:16px}
+.screen{background:#101213;border-radius:26px;color:#f4f0e8;overflow:hidden}
+.top{display:flex;justify-content:space-between;align-items:center;padding:12px 16px;color:#cbc1af;font-size:.75rem}
+.top img{max-width:92px;max-height:31px;object-fit:contain}
+.screen section{margin:0;padding:0 12px 16px;border:0;border-radius:0;background:none}
+#eligibility { --hero: url("care-back-preview-assets/hiei-hero.webp"); }
+#quote { --hero: url("care-back-preview-assets/hima-hero.webp"); --hero-y: 19%; }
+#payment { --hero: url("care-back-preview-assets/hito-hero.webp"); --hero-y: 34%; }
+.banner {
+  display:flex;
+  align-items:flex-end;
+  min-height:172px;
+  margin:0 -12px 16px;
+  padding:18px 16px;
+  border-bottom:1px solid #a898653f;
+  background:
+    linear-gradient(90deg,#111312 4%,#111312 31%,#11131212 60%,transparent 80%),
+    var(--hero) right var(--hero-y, 8%) / clamp(180px,60%,230px) auto no-repeat,
+    #111312;
+  color:#f6ebd2;
+  font:700 clamp(1.85rem,7vw,2.35rem)/.88 "Cormorant Garamond",Georgia,serif;
+  letter-spacing:-.025em;
+  text-shadow:0 2px 12px #000b;
+}
+h1{font:700 clamp(2.15rem,9vw,2.8rem)/1 "Cormorant Garamond",Georgia,serif;letter-spacing:-.025em}
+h2{font-weight:700;letter-spacing:-.015em}
+.screen p{font-size:.87rem;color:#c9c0b0}
+.panel{background:#191d1f;border:1px solid #383a39;border-radius:13px;padding:14px;margin:12px 0}
+.panel dt{font-size:.8rem;color:#c9c0b0}
+.panel dd{margin:0;font-weight:700;text-align:right}
+.panel dl{margin:8px 0 0}
+.panel dl div{display:flex;justify-content:space-between;border-top:1px solid #383a39;padding:7px 0}
+.status{background:transparent;color:#cbb991;padding:0}
+.screen .amount{color:#cbb991;font-size:1.85rem;font-weight:700}
+.screen button{background:#141617;border-color:#383a39;color:#dfcfac}
+.screen button.next{background:#c5b58e;color:#141413;border-color:#c5b58e}
+.screen .actions button{flex:1}
+.center{text-align:center}
+.home-bar{height:4px;width:94px;background:#e9dfcb;border-radius:10px;margin:0 auto 8px}
+</style>
+</head>
+<body>
+<main>
+<header>MY MMD · LINE LIFF PAYMENT</header>
+<h1>6 Years CARE BACK</h1>
+<p>พรีวิวขั้นตอนต่ออายุ Premium</p>
+<nav aria-label="ขั้นตอนต่ออายุ">
+<button type="button" data-step="eligibility" aria-controls="eligibility" aria-current="step">เช็กสิทธิ์ +90 วัน</button>
+<button type="button" data-step="quote" aria-controls="quote">ยอดต่ออายุ</button>
+<button type="button" data-step="payment" aria-controls="payment">สถานะชำระเงิน</button>
+</nav>
+<div class="phone"><div class="screen"><div class="top"><img alt="SĪGIL" src="data:image/webp;base64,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"><span>SECURE · PREVIEW</span></div>
+<section id="eligibility" aria-labelledby="eligibility-title">
+<div class="banner">6 YEARS<br>CARE BACK</div>
+<h2 id="eligibility-title" tabindex="-1">สิทธิ์ Premium +90 วัน</h2>
+<div class="panel"><strong>สถานะสิทธิ์</strong><dl><div><dt>Premium +90 วัน</dt><dd class="status">รอตรวจ</dd></div></dl></div>
+<p>สำหรับยอดสมัครหรือต่ออายุ Premium ตั้งแต่ 27 พ.ย. 2569 ที่ระบบยืนยันภายใน 13 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย หนึ่งครั้งต่อบัญชี</p>
+<p>ผลของบัญชีต้องอ้างอิงประวัติสมาชิกและหลักฐานการได้รับสิทธิ์จากระบบ</p>
+<button type="button" class="next" data-step="quote">ดูยอดต่ออายุ</button>
+</section>
+<section id="quote" aria-labelledby="quote-title" hidden>
+<div class="banner">Secure<br>checkout</div>
+<h2 id="quote-title" tabindex="-1">ยอดต่ออายุ Premium</h2>
+<div class="panel"><small>ยอดต่ออายุ · พรีวิว</small><p class="amount">รอตรวจ</p><dl><div><dt>ประเภท</dt><dd>ต่ออายุ Private</dd></div><div><dt>แพ็กเกจ</dt><dd>Premium</dd></div><div><dt>อ้างอิงรายการ</dt><dd>รอตรวจ</dd></div></dl></div>
+<p>ยอดจะแสดงเมื่อระบบสมาชิกส่งข้อเสนอต่ออายุของบัญชีในเซสชัน LINE</p>
+<div class="actions"><button type="button" data-step="eligibility">ย้อนกลับ</button><button type="button" class="next" data-step="payment">ดูสถานะชำระเงิน</button></div>
+</section>
+<section id="payment" aria-labelledby="payment-title" hidden>
+<div class="banner">Under<br>review</div>
+<h2 class="center" id="payment-title" tabindex="-1">สถานะชำระเงิน</h2>
+<div class="panel"><dl><div><dt>สถานะ</dt><dd class="status">รอตรวจ</dd></div><div><dt>อ้างอิงรายการ</dt><dd>รอตรวจ</dd></div></dl></div>
+<p>สถานะจะแสดงเมื่อระบบจับคู่หลักฐานการชำระเงินกับรายการต่ออายุของบัญชีได้</p>
+<button type="button" data-step="quote">ย้อนกลับ</button>
+</section>
+<div class="home-bar" aria-hidden="true"></div></div></div>
+<a href="https://mmd-liff-payment-all-pages-review.mmdspace.chatgpt.site/">เปิด LIFF Payment All Pages Review</a>
+</main>
+<script>
+const panels = [...document.querySelectorAll('.screen > section')];
+const navigation = [...document.querySelectorAll('nav [data-step]')];
+for (const button of document.querySelectorAll('[data-step]')) {
+  button.addEventListener('click', () => {
+    const target = document.getElementById(button.dataset.step);
+    for (const panel of panels) panel.hidden = panel !== target;
+    for (const tab of navigation) {
+      if (tab.dataset.step === target.id) tab.setAttribute('aria-current', 'step');
+      else tab.removeAttribute('aria-current');
+    }
+    target.querySelector('h2').focus();
+  });
+}
+</script>
+</body>
+</html>
