@@ -18,7 +18,7 @@
     overflow: hidden;
     background: var(--paper);
     color: var(--ink);
-    font-family: "Noto Sans Thai", system-ui, sans-serif;
+    font-family: "LINE Seed Sans TH", "Noto Sans Thai", system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
   #mmd-booking-v4 button,
@@ -1503,6 +1503,10 @@
       const selectedMood = r.querySelector('[data-mood="' + mood + '"]');
       if (selectedMood) selectedMood.classList.add("is-picked");
     }
+    for (const button of r.querySelectorAll("[data-service], [data-mood]")) {
+      const selected = button.classList.contains("picked") || button.classList.contains("is-picked");
+      button.setAttribute("aria-pressed", String(selected));
+    }
     if (selectedPackage && packageLock) {
       packageLock.hidden = false;
       packageLock.querySelector("[data-package-name]").textContent =
@@ -1520,9 +1524,10 @@
     r.querySelectorAll("[data-mood]").forEach(
       (x) =>
         (x.onclick = () => {
-          r.querySelectorAll("[data-mood]").forEach((y) =>
-            y.classList.toggle("is-picked", y === x),
-          );
+          r.querySelectorAll("[data-mood]").forEach((y) => {
+            y.classList.toggle("is-picked", y === x);
+            y.setAttribute("aria-pressed", String(y === x));
+          });
           mood = x.dataset.mood;
           setTimeout(() => show(1), 180);
         }),
@@ -1532,9 +1537,10 @@
         (x.onclick = () => {
           if (selectedPackage && x.dataset.service !== selectedPackage.service)
             return;
-          r.querySelectorAll("[data-service]").forEach((y) =>
-            y.classList.toggle("picked", y === x),
-          );
+          r.querySelectorAll("[data-service]").forEach((y) => {
+            y.classList.toggle("picked", y === x);
+            y.setAttribute("aria-pressed", String(y === x));
+          });
           service = x.dataset.service;
         }),
     );
