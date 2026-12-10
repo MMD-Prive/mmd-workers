@@ -90,5 +90,5 @@ jobs:
       - name: Post and edit one synthetic membership slip in Topic 20
         if: inputs.operation == 'membership-caption-smoke'
         env:
-          PAYMENTS_TELEGRAM_TOKEN: ${{ secrets.AUTH_SERVICE_PAYMENTS_TO_TELEGRAM || secrets.INTERNAL_API_TOKEN }}
+          PAYMENTS_TELEGRAM_TOKEN: ${{ secrets.AUTH_SERVICE_PAYMENTS_TO_TELEGRAM || secrets.INTERNAL_API_TOKEN || secrets.TELEGRAM_INTERNAL_TOKEN }}
         run: node scripts/telegram-membership-caption-smoke.mjs
