@@ -212,7 +212,7 @@
 
     <p class="mjc16__status" data-c-payment-status role="status" aria-live="polite"></p>
     <a class="mjc16__map" href="https://lin.ee/xRqsALs" target="_blank" rel="noopener noreferrer">ติดต่อ MMD</a>
-    <section class="mjc16__card mjc16__confirm">
+    <section class="mjc16__card mjc16__confirm" data-c-confirm-panel>
       <div class="mjc16__section-kicker">CONFIRM</div>
       <h2>ยืนยันรายละเอียดนัดหมาย</h2>
       <div class="mjc16__status" role="status" aria-live="polite" data-c-status>กำลังโหลดรายละเอียดงาน…</div>
@@ -493,6 +493,12 @@
     function renderPayment(d) {
       renderPayCta(d);
       const p = d?.payment;
+      if (d?.deposit_ready_for_confirmation === true && !(p?.stage === "final" && p?.verified)) {
+        E.paymentStatus.textContent = Number(d.pricing?.balance_thb) > 0
+          ? "ตรวจยอดมัดจำแล้วครับ ยืนยันรายละเอียดนัดได้เลย ยอดที่เหลือชำระก่อนเริ่มงาน"
+          : "ตรวจยอดมัดจำแล้วครับ ยืนยันรายละเอียดนัดได้เลย";
+        return;
+      }
       E.paymentStatus.textContent = p?.verified === true
         ? "MMD ตรวจยอดแล้ว · ไม่ต้องชำระซ้ำครับ"
         : p?.proof_received === true ? "ได้รับสลิปแล้ว กำลังตรวจยอดครับ"
@@ -570,7 +576,10 @@
       renderBilling(d);
       loaded = true;
       E.check.disabled = false;
-      E.pill.textContent = d.payment?.verified === true ? "ตรวจยอดแล้ว" : d.payment?.proof_received === true ? "รอตรวจสอบ" : "รอยืนยันรายละเอียด";
+      E.pill.textContent = d.deposit_ready_for_confirmation === true ? "ตรวจมัดจำแล้ว"
+        : d.payment?.proof_received === true ? "ได้รับสลิป · รอตรวจยอด"
+        : d.deposit_ready_for_confirmation === false ? "รอชำระมัดจำ"
+        : d.payment?.verified === true ? "ตรวจยอดแล้ว" : "รอยืนยันรายละเอียด";
       E.retry.hidden = true;
       status("");
       flow("review");
@@ -580,7 +589,10 @@
     }
 
     function sync() {
-      E.confirm.disabled = busy || confirmed || !loaded || !E.check.checked || details?.confirmation_change_pending === true;
+      const waitingForDeposit = details?.deposit_ready_for_confirmation === false;
+      R.querySelector("[data-c-confirm-panel]").hidden = waitingForDeposit;
+      E.check.disabled = busy || confirmed || !loaded || waitingForDeposit;
+      E.confirm.disabled = E.check.disabled || !E.check.checked || details?.confirmation_change_pending === true;
     }
 
     async function load() {

@@ -4,7 +4,7 @@ compatibility_date = "2026-02-27"
 
 # cron triggers
 [triggers]
-crons = ["*/15 * * * *"] # run every 15 minutes
+crons = ["* * * * *"] # short-notice reminders run every minute
 
 [vars]
 # required runtime vars (set actual values in dashboard or use wrangler kv/vars)
@@ -18,7 +18,7 @@ AIRTABLE_BASE_ID = "appsV1ILPRfIjkaYg"
 AIRTABLE_TABLE_SESSIONS = "tblC98mKWbzmPuNzX"
 AIRTABLE_TABLE_MODELS = "tblI4B0bI446vp9GX"
 
-# Pre-job reconfirm reuses this Worker's existing 15-minute cron.
+# Pre-job reconfirm uses the same clock; regular jobs retain the 15-minute cadence.
 MODEL_RECONFIRM_ENABLED = "true"
 # Guard v2: next-ICT-day only, no model guessing, owner-only fallback, bounded retries. Off = legacy behavior unchanged.
 # MODEL_RECONFIRM_OWNER_CHAT_ID is a Cloudflare secret/var (fallback HYPE_JOB_DAILY_CHAT_ID); never hardcoded here.

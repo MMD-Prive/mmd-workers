@@ -1,3 +1,5 @@
+import { privateThirtyPercentDeposit, privateDepositConfirmationPending } from "../../shared/sigil-deposit-start.mjs";
+import { readVerifiedSessionBalance } from "../../payments-worker/verified-session-balance.js";
 import { readSigilAftercareInput, readSigilParticipantAftercare, sigilAftercareError, sigilAftercareJson, sigilAftercareSessionId, submitSigilAftercare } from "../../shared/sigil-aftercare.mjs";
 import { sigilAftercarePage } from "../../shared/sigil-aftercare-page.mjs";
 import { resolveChosenJobPartner } from './create-job-drive-discovery.js';
@@ -2665,8 +2667,9 @@ function modelSessionResponseSession(tables, record) {
   const modelWorkLane = str(fields[names.modelWorkLane] || "");
   const safePayModelThb = Number.isFinite(payModelThb) && payModelThb > 0 ? payModelThb : null;
   const jobDate = str(fields[names.jobDate] || "");
+  const pendingConfirmation = normalized === "confirmed" && privateDepositConfirmationPending({}, fields);
   const allowedActions = getAllowedModelSessionActions(normalized).filter(action =>
-    action !== "start_travel" || isBangkokJobDay(jobDate));
+    action !== "start_travel" || isBangkokJobDay(jobDate) && !pendingConfirmation);
   return {
     session_id: str(fields[names.sessionId] || ""),
     state: stateInfo.state,
@@ -2675,6 +2678,7 @@ function modelSessionResponseSession(tables, record) {
     page: modelSessionPageSlug(page),
     route: page?.path || "",
     allowed_actions: allowedActions,
+    ...(pendingConfirmation ? { pending_confirmation: pendingConfirmation } : {}),
     job_type: str(fields[names.jobType] || ""),
     client_name: str(fields[names.clientName] || ""),
     job_date: jobDate,
@@ -3175,6 +3179,22 @@ async function applyModelSessionAction({ req, env, body, authContext, action, de
   }
   if (action === "start_travel" && !isBangkokJobDay(currentSession.job_date)) {
     return modelSessionJson({ ok: false, error: "travel_not_on_job_day" }, 409);
+  }
+  const depositDue = privateThirtyPercentDeposit(reread.session.fields);
+  if (depositDue && ["start_travel", "mark_arrived", "start_work"].includes(action)) {
+    const pending = privateDepositConfirmationPending(env, reread.session.fields);
+    if (pending) return modelSessionJson({ ok: false, error: pending }, 409);
+    try {
+      const balance = await readVerifiedSessionBalance(env, reread.session);
+      if (balance.verified_deposit_thb < depositDue) {
+        return modelSessionJson({ ok: false, error: "verified_deposit_required" }, 409);
+      }
+      if (action === "start_work" && balance.remaining_amount_thb > 0) {
+        return modelSessionJson({ ok: false, error: "payment_not_confirmed" }, 403);
+      }
+    } catch {
+      return modelSessionJson({ ok: false, error: "payment_gate_not_ready" }, 503);
+    }
   }
   if (action === "mark_arrived") {
     const activation = await activateFinalPaymentAfterArrival(env, currentSession);
