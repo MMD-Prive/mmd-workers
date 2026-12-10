@@ -37,6 +37,25 @@ export async function readEntitlements(env, fetchImpl = fetch) {
   return { records, truncated: true };
 }
 
+function profilePhotoUrl(client) {
+  const attachments = Array.isArray(client["Profile Photo"]) ? client["Profile Photo"] : [];
+  for (const attachment of [...attachments].reverse()) {
+    if (!["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"].includes(attachment?.type)) continue;
+    for (const candidate of [attachment.thumbnails?.small?.url, attachment.url]) {
+      try {
+        const url = new URL(candidate);
+        if (url.protocol === "https:" && !url.username && !url.password && !url.port
+          && url.hostname.endsWith(".airtableusercontent.com")) return url.href;
+      } catch { /* An attachment may have no thumbnail or usable URL. */ }
+    }
+  }
+  try {
+    const url = new URL(clean(client.line_picture_url, 800));
+    if (url.origin === "https://profile.line-scdn.net" && !url.username && !url.password) return url.href;
+  } catch { /* Older customer records may have no LINE profile image. */ }
+  return "";
+}
+
 export function makeTelegramLookup(env, fetchImpl = fetch) {
   const c = cfg(env);
   return async function lookupTelegram(lineUserId) {
@@ -56,11 +75,7 @@ export function makeTelegramLookup(env, fetchImpl = fetch) {
       const client = rows[0];
       const displayName = [client["Per Rename"], client.mmd_client_name, client["Client Name"], client.line_display_name]
         .map((value) => clean(value, 100)).find(Boolean) || "";
-      let photoUrl = "";
-      try {
-        const url = new URL(clean(client.line_picture_url, 800));
-        if (url.origin === "https://profile.line-scdn.net" && !url.username && !url.password) photoUrl = url.href;
-      } catch { /* Older customer records may have no profile image. */ }
+      const photoUrl = profilePhotoUrl(client);
       return { state: "linked", telegram_user_id: [...ids][0], display_name: displayName, photo_url: photoUrl };
     }
     if (ids.size > 1 || rows.length > 1) return { state: "ambiguous" };
