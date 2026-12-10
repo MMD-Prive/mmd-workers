@@ -676,7 +676,9 @@
 </style>
 <main id="mmd-booking-v4">
   <nav class="bk-nav">
-    <span class="bk-wordmark">MMD PRIVÉ</span
+    <a class="bk-wordmark" href="/">
+      <img src="https://cdn.jsdelivr.net/gh/MMD-Prive/mmd-i18n@7878bbf8cc03232ab5321e96c558328243821fe8/assets/brand/mmd-2027-champagne-gold.svg" width="115" height="38" alt="MMD Privé · หน้าหลัก">
+    </a
     ><a href="#mmd-request">ส่งคำขอ ↘</a>
   </nav>
   <section class="bk-hero">
@@ -693,61 +695,14 @@
     /></picture>
     <div class="bk-wrap bk-hero-copy">
       <span class="bk-kicker">MMD Privé · Booking</span>
-      <h1>เริ่มจาก ฟีลที่ใช่</h1>
+      <h1>มีแผนอะไร<br>ให้เปอร์ช่วยดูไหม</h1>
       <p>
         เลือกบรรยากาศก่อนก็ได้ครับ แล้วค่อยบอกรายละเอียดที่จำเป็น ทาง MMD
         จะดูความเหมาะสมและ availability ก่อนตอบกลับ
       </p>
-      <a class="bk-action" href="#bk-moods">เริ่มเลือกบรรยากาศ</a>
+      <a class="bk-action" href="#mmd-request">เริ่มส่งคำขอ</a>
       <div class="bk-assure">
         <i></i><span>นี่คือการส่งคำขอเท่านั้น ยังไม่ใช่การยืนยันงาน</span>
-      </div>
-    </div>
-  </section>
-  <section class="bk-section" id="bk-moods">
-    <div class="bk-wrap">
-      <header class="bk-head">
-        <div>
-          <span class="bk-step">01 · Choose a direction</span>
-          <h2>คืนนี้อยากให้เป็นแบบไหน</h2>
-        </div>
-        <p>
-          ปัดเพื่อดูแต่ละฟีลบนมือถือ หรือกดเลือกได้เลย
-          ไม่ต้องเลือกชื่อคนตั้งแต่ต้น
-        </p>
-      </header>
-      <div class="bk-rail">
-        <button type="button" class="bk-card" data-mood="Easy Dinner">
-          <img
-            src="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6aa06e3e48ccf00d5c9fc47e_Kenji%20Dinner.webp"
-            alt="Easy Dinner"
-          /><span class="bk-card-body"
-            ><small>01 · EVENING</small>
-            <h3>Easy Dinner</h3>
-            <p>สบาย ๆ ดูแลดี คุยง่าย</p>
-            <b>เลือกฟีลนี้</b></span
-          ></button
-        ><button type="button" class="bk-card" data-mood="City & Travel">
-          <img
-            src="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6aa06e3e01a4b1aca0f36622_Kenji%20Travel.webp"
-            alt="City and Travel"
-          /><span class="bk-card-body"
-            ><small>02 · CITY</small>
-            <h3>City &amp; Travel</h3>
-            <p>เดินทาง กิน เที่ยว หรือมีคนอยู่ข้าง ๆ</p>
-            <b>เลือกฟีลนี้</b></span
-          ></button
-        ><button type="button" class="bk-card" data-mood="Sport & Daytime">
-          <img
-            src="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6aa06e3e8da5776b104d1abc_Kenji%20Sport.webp"
-            alt="Sport and Daytime"
-          /><span class="bk-card-body"
-            ><small>03 · DAYTIME</small>
-            <h3>Sport &amp; Daytime</h3>
-            <p>แอคทีฟ สดใส และมีพลัง</p>
-            <b>เลือกฟีลนี้</b></span
-          >
-        </button>
       </div>
     </div>
   </section>
@@ -762,6 +717,10 @@
           <h2>บอก MMD เท่าที่สะดวก</h2>
           <p>ค่อย ๆ เปิดทีละส่วน ข้อมูลเพิ่มเติมซ่อนไว้ด้านล่าง</p>
         </header>
+        <aside class="bk10-preflight" aria-label="Booking requirements">
+          <p data-bk10-access>ใช้บัญชีสมาชิก MMD ที่ยังมีสิทธิ์ · งบเริ่มต้น 5,000 บาท</p>
+          <p data-bk10-followup>เปอร์จะเช็กคิวและรายละเอียดให้ก่อนยืนยัน</p>
+        </aside>
         <form class="bk-flow" data-form>
           <section class="bk-panel active" data-panel="1">
             <div class="bk-fields">
@@ -963,6 +922,56 @@
             <p>ใช้ข้อมูลเพื่อประเมินและติดต่อกลับเกี่ยวกับคำขอนี้เท่านั้น</p>
           </details>
         </div>
+      </div>
+    </div>
+  </section>
+  <section class="bk-section" id="bk-moods">
+    <div class="bk-wrap">
+      <header class="bk-head">
+        <div>
+          <span class="bk-step">01 · Choose a direction</span>
+          <h2>คืนนี้อยากให้เป็นแบบไหน</h2>
+        </div>
+        <p>
+          ปัดเพื่อดูแต่ละฟีลบนมือถือ หรือกดเลือกได้เลย
+          ไม่ต้องเลือกชื่อคนตั้งแต่ต้น
+        </p>
+      </header>
+      <div class="bk-rail">
+        <button type="button" class="bk-card" data-mood="Easy Dinner">
+          <img
+            loading="lazy" decoding="async"
+            src="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6aa06e3e48ccf00d5c9fc47e_Kenji%20Dinner.webp"
+            alt="Easy Dinner"
+          /><span class="bk-card-body"
+            ><small>01 · EVENING</small>
+            <h3>Easy Dinner</h3>
+            <p>สบาย ๆ ดูแลดี คุยง่าย</p>
+            <b>เลือกฟีลนี้</b></span
+          ></button
+        ><button type="button" class="bk-card" data-mood="City & Travel">
+          <img
+            loading="lazy" decoding="async"
+            src="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6aa06e3e01a4b1aca0f36622_Kenji%20Travel.webp"
+            alt="City and Travel"
+          /><span class="bk-card-body"
+            ><small>02 · CITY</small>
+            <h3>City &amp; Travel</h3>
+            <p>เดินทาง กิน เที่ยว หรือมีคนอยู่ข้าง ๆ</p>
+            <b>เลือกฟีลนี้</b></span
+          ></button
+        ><button type="button" class="bk-card" data-mood="Sport & Daytime">
+          <img
+            loading="lazy" decoding="async"
+            src="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6aa06e3e8da5776b104d1abc_Kenji%20Sport.webp"
+            alt="Sport and Daytime"
+          /><span class="bk-card-body"
+            ><small>03 · DAYTIME</small>
+            <h3>Sport &amp; Daytime</h3>
+            <p>แอคทีฟ สดใส และมีพลัง</p>
+            <b>เลือกฟีลนี้</b></span
+          >
+        </button>
       </div>
     </div>
   </section>
@@ -1290,7 +1299,7 @@
       p.forEach((x) => x.classList.toggle("active", +x.dataset.panel === n));
       b.forEach((x, i) => x.classList.toggle("on", i < n));
       r.querySelector("#mmd-request").scrollIntoView({
-        behavior: "smooth",
+        behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
         block: "start",
       });
     };
@@ -1518,6 +1527,10 @@
             s.textContent = "เลือกสิ่งที่กำลังมองหาสักข้อก่อนครับ";
             return;
           }
+          if (step === 1) {
+            const budget = f.elements.budget_thb;
+            if (budget && !budget.reportValidity()) return;
+          }
           if (step === 2) {
             const q = [...p[1].querySelectorAll("[required]")];
             if (q.some((x) => !x.value.trim())) {
@@ -1548,7 +1561,8 @@
             " · " +
             selectedPackage.detail,
         ]);
-      if (model) a.push(["คนที่สนใจ", model]);
+      const preferredModel = String(d.get("model") || model).trim();
+      if (preferredModel) a.push(["คนที่สนใจ", preferredModel]);
       a.push(
         ["วันที่", d.get("date")],
         ["เวลา", d.get("time")],

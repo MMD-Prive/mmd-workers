@@ -18,17 +18,17 @@
   const COPY={
     th:{
       nav:'ส่งคำขอ ↘',
-      hero:{kicker:'MMD PRIVÉ · BOOKING',title:'เริ่มจาก<br>ฟีลที่ใช่',copy:'เลือกบรรยากาศก่อนก็ได้ครับ แล้วค่อยบอกรายละเอียดที่จำเป็น MMD จะดูความเหมาะสมและ availability ก่อนตอบกลับ',action:'เริ่มเลือกบรรยากาศ',assure:'นี่คือการส่งคำขอเท่านั้น ยังไม่ใช่การยืนยันงาน'},
-      mood:{step:'01 · เลือกบรรยากาศ',title:'อยากให้วันนี้เป็นแบบไหน',copy:'เลือกจากฟีลก่อนก็ได้ หรือข้ามไปบอกสิ่งที่กำลังมองหาได้เลย ไม่จำเป็นต้องเลือกชื่อคนตั้งแต่ต้น'},
-      form:{step:'PRIVATE BOOKING DESK',title:'บอก MMD เท่าที่สะดวก',copy:'ข้อมูลที่จำเป็นอยู่ด้านหน้า ส่วนรายละเอียดเพิ่มเติมค่อยเติมเท่าที่คุณอยากบอก'},
+      hero:{kicker:'MMD PRIVÉ · BOOKING',title:'มีแผนอะไร<br>ให้เปอร์ช่วยดูไหม',copy:'บอกเปอร์ว่าวันไหน แถวไหน และอยากทำอะไร ถ้ามีคนที่สนใจก็เลือกไว้ได้ เดี๋ยวเปอร์ช่วยเช็กคิวให้ครับ',action:'เริ่มส่งคำขอ',assure:'นี่คือการส่งคำขอเท่านั้น ยังไม่ใช่การยืนยันงาน'},
+      mood:{step:'01 · เลือกบรรยากาศ',title:'อยากให้วันนี้เป็นแบบไหน',copy:'ถ้ายังไม่รู้ว่าจะเลือกใคร ลองเลือกบรรยากาศที่ชอบ แล้วให้เปอร์ช่วยดูคนที่เข้ากับแผนได้ครับ'},
+      form:{step:'BOOKING REQUEST',title:'ส่งรายละเอียดให้เปอร์',copy:'เลือกบริการ วัน เวลา และช่องทางที่สะดวกให้เปอร์ติดต่อกลับ'},
       panel:{one:'02 · สิ่งที่กำลังมองหา',two:'03 · วัน เวลา พื้นที่',three:'04 · ให้ MMD ติดต่อกลับ'},
       selectedPackage:'SELECTED PACKAGE',
-      buttons:{next:'ต่อไป',back:'ย้อนกลับ',summary:'ดูสรุปคำขอ',edit:'แก้รายละเอียด',copy:'คัดลอกแล้วเปิด LINE'},
+      buttons:{next:'ต่อไป',back:'ย้อนกลับ',summary:'ดูสรุปคำขอ',edit:'แก้รายละเอียด',copy:'ส่งคำขอให้เปอร์'},
       fields:{date:'วันที่สนใจ',time:'ช่วงเวลา',place:'พื้นที่หรือสถานที่คร่าว ๆ',name:'ชื่อที่ใช้ติดต่อ',contact:'LINE / โทรศัพท์ / อีเมล',note:'รายละเอียดเพิ่ม (ถ้ามี)'},
       placeholders:{time:'เช่น 19:00 หรือ ยืดหยุ่น',place:'เช่น Sathorn, Thonglor',note:'เช่น งานสำคัญ ความชอบ หรือสิ่งที่อยากให้ MMD ช่วยดู'},
       faq:[
         ['ข้อมูลอะไรที่ช่วยให้ MMD ดูให้แม่นขึ้น','วัน เวลา พื้นที่ และลักษณะงานคร่าว ๆ ก็เพียงพอครับ รายละเอียดส่วนตัวเพิ่มเติมให้บอกเฉพาะที่สะดวก'],
-        ['หลังจากส่งคำขอจะเกิดอะไรขึ้น','MMD จะตรวจความเหมาะสมของรายละเอียดและ availability ก่อน แล้วจึงติดต่อกลับเพื่อยืนยันขั้นตอนถัดไป ไม่มีการยืนยันงานจากหน้านี้โดยอัตโนมัติ'],
+        ['ส่งแล้วต้องทำอะไรต่อ','เก็บเลขอ้างอิงไว้ครับ เปอร์จะเช็กคิวและติดต่อกลับตามช่องทางที่ให้ไว้ การส่งคำขอยังไม่ยืนยันคิวหรือราคา'],
         ['ความเป็นส่วนตัว','ใช้ข้อมูลเพื่อประเมินและติดต่อกลับเกี่ยวกับคำขอนี้เท่านั้น']
       ],
       footer:'MMD PRIVÉ · ทุกคำขอได้รับการตรวจโดย MMD ก่อนตอบกลับ',
@@ -44,7 +44,7 @@
       form:{step:'PRIVATE BOOKING DESK',title:'Tell MMD only what you want to share',copy:'The essentials come first. Add personal context only when it helps your request.'},
       panel:{one:'02 · WHAT YOU ARE LOOKING FOR',two:'03 · DATE, TIME & AREA',three:'04 · HOW MMD CAN REACH YOU'},
       selectedPackage:'SELECTED PACKAGE',
-      buttons:{next:'Continue',back:'Back',summary:'Review request',edit:'Edit details',copy:'Copy & open LINE'},
+      buttons:{next:'Continue',back:'Back',summary:'Review request',edit:'Edit details',copy:'Send request'},
       fields:{date:'Preferred date',time:'Time',place:'Area or approximate location',name:'Name for contact',contact:'LINE / phone / email',note:'Anything else (optional)'},
       placeholders:{time:'e.g. 19:00 or flexible',place:'e.g. Sathorn, Thonglor',note:'e.g. occasion, preferences, or anything you want MMD to consider'},
       faq:[
@@ -395,6 +395,14 @@
 
   function staticCopy(lang){
     const d=COPY[lang];
+    const requirements = {
+      th: ['ใช้บัญชีสมาชิก MMD ที่ยังมีสิทธิ์ · งบเริ่มต้น 5,000 บาท','เปอร์จะเช็กคิวและรายละเอียดให้ก่อนยืนยัน'],
+      en: ['Active MMD membership · Budget from ฿5,000','Per will check availability and details before confirming.'],
+      zh: ['需有效 MMD 会员资格 · 预算 ฿5,000 起','Per 将先核实档期与详情，再确认预约。'],
+    };
+    const [access, followup] = requirements[lang] || requirements.th;
+    setText(root.querySelector('[data-bk10-access]'), access);
+    setText(root.querySelector('[data-bk10-followup]'), followup);
     setText(root.querySelector('.bk-nav>a[href="#mmd-request"]'),d.nav);
     heroCopy(lang);
     setText(root.querySelector('#bk-moods .bk-step'),d.mood.step);
