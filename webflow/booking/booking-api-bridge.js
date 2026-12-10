@@ -14,8 +14,9 @@
   let selected = null, sending = false, sent = false, requestRef = '', searchVersion = 0;
   const el = (tag, text, cls) => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
   const box = el('section', '', 'bk-api-models');
-  box.innerHTML = `<h3>คนที่สนใจ <small>(ถ้ามี)</small></h3><p>ค้นชื่อหรือดูตัวเลือกตามงบได้เลย ถ้ายังไม่เจอคนที่ชอบ ส่งบรีฟก่อนได้</p>
+  box.innerHTML = `
     <label>งบสูงสุดสำหรับงาน (บาท)<input name="budget_thb" type="number" min="5000" step="1" inputmode="numeric" required placeholder="เริ่มต้น 5,000 บาท"></label><p>สำหรับสมาชิก Public ตั้งแต่แพ็กเกจแรกขึ้นไป · ระบุงบสูงสุดของคุณเพื่อให้ MMD ตรวจรายละเอียด</p>
+    <details class="bk11-model-picker"><summary>ค้นคนที่สนใจ (ถ้ามี)</summary>
     <div class="bk-api-search"><label>ชื่อ Model<input name="public_model_query" type="search" placeholder="พิมพ์ชื่อ หรือดูทั้งหมด" autocomplete="off"></label><button type="button" data-public-search>ค้นหา</button></div>
     <details><summary>ตัวกรองเพิ่มเติม</summary><div class="bk-api-filters">
     <label>ส่วนสูงตั้งแต่ (ซม.)<input name="min_height_cm" type="number" min="100" max="230" inputmode="numeric"></label>
@@ -24,11 +25,18 @@
     <label>น้ำหนักไม่เกิน (กก.)<input name="max_weight_kg" type="number" min="30" max="200" inputmode="numeric"></label>
     <label>รูปร่าง<select name="body_type"><option value="">ทั้งหมด</option><option value="lean">ลีน</option><option value="athletic">สมส่วนแบบนักกีฬา</option><option value="muscular">กล้ามชัด</option><option value="slim">ผอมเพรียว</option><option value="soft">หุ่นนุ่ม</option></select></label>
     <label>สีผิว<select name="skin_tone"><option value="">ทั้งหมด</option><option value="fair">ขาว</option><option value="light">ขาวเหลือง</option><option value="medium">กลาง</option><option value="tan">แทน</option><option value="deep">เข้ม</option></select></label>
-    </div></details><button type="button" data-skip-model>ไปต่อโดยยังไม่เลือกคน</button><progress max="100" value="0" hidden aria-label="ความคืบหน้าการค้นหา"></progress><p data-search-status role="status"></p><div class="bk-api-results"></div><div data-model-selected hidden></div>
+    </div></details><progress max="100" value="0" hidden aria-label="ความคืบหน้าการค้นหา"></progress><p data-search-status role="status"></p><div class="bk-api-results"></div><div data-model-selected hidden></div><button type="button" data-skip-model>ไปต่อโดยยังไม่เลือกคน</button></details>
 `;
   const panel = form.querySelector('[data-panel="1"]');
   panel.insertBefore(box, panel.querySelector('.bk-actions'));
   const searchButton = box.querySelector('[data-public-search]');
+  box.addEventListener('invalid', event => {
+    let disclosure = event.target.closest('details');
+    while (disclosure && box.contains(disclosure)) {
+      disclosure.open = true;
+      disclosure = disclosure.parentElement.closest('details');
+    }
+  }, true);
   const results = box.querySelector('.bk-api-results');
   const searchStatus = box.querySelector('[data-search-status]');
   const selection = box.querySelector('[data-model-selected]');

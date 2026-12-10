@@ -721,6 +721,10 @@
           <p data-bk10-access>ใช้บัญชีสมาชิก MMD ที่ยังมีสิทธิ์ · งบเริ่มต้น 5,000 บาท</p>
           <p data-bk10-followup>MMD จะเช็กคิวตามรายละเอียดในคำขอก่อนยืนยัน</p>
         </aside>
+        <div class="bk11-topic" role="status" aria-live="polite" aria-atomic="true">
+          <strong data-topic-title>เลือกบริการ</strong>
+          <span data-topic-count>1 / 4</span>
+        </div>
         <form class="bk-flow" data-form>
           <section class="bk-panel active" data-panel="1">
             <div class="bk-fields">
@@ -882,14 +886,15 @@
                   >LINE / โทรศัพท์ / อีเมล<input name="contact" required
                 /></label>
               </div>
-              <div class="bk-field">
+              <details class="bk-field bk11-notes">
+                <summary data-bk11-notes>เพิ่มรายละเอียด (ถ้ามี)</summary>
                 <label
                   >รายละเอียดเพิ่ม (ถ้ามี)<textarea
                     name="note"
                     placeholder="เช่น งานสำคัญ ความชอบ หรือสิ่งที่อยากให้ MMD ช่วยดู"
                   ></textarea>
                 </label>
-              </div>
+              </details>
             </div>
             <div class="bk-actions">
               <button class="bk-back" type="button" data-back>ย้อนกลับ</button
@@ -906,10 +911,12 @@
               </button>
             </div>
             <p><a class="bk-back" href="/my-mmd/home">← กลับหน้าหลัก MY MMD</a></p>
-            <p class="bk-status" data-status></p>
           </section>
         </form>
-        <div class="bk-accord">
+        <p class="bk-status" data-status role="status" aria-live="polite"></p>
+        <details class="bk10-help">
+          <summary data-bk11-help>ก่อนส่งคำขอ</summary>
+          <div class="bk-accord">
           <details>
             <summary>ข้อมูลอะไรที่ช่วยให้ MMD ดูให้แม่นขึ้น</summary>
             <p>
@@ -929,11 +936,13 @@
             <summary>ความเป็นส่วนตัว</summary>
             <p>ใช้ข้อมูลเพื่อประเมินและติดต่อกลับเกี่ยวกับคำขอนี้เท่านั้น</p>
           </details>
-        </div>
+          </div>
+        </details>
       </div>
     </div>
   </section>
-  <section class="bk-section" id="bk-moods">
+  <details class="bk-section bk10-inspiration" id="bk-moods">
+    <summary data-bk11-inspiration>ดูไอเดียกิจกรรม</summary>
     <div class="bk-wrap">
       <header class="bk-head">
         <div>
@@ -982,7 +991,7 @@
         </button>
       </div>
     </div>
-  </section>
+  </details>
   <footer class="bk-footer">
     <div class="bk-wrap">
       MMD PRIVÉ · ทุกคำขอได้รับการตรวจโดย MMD ก่อนตอบกลับ
@@ -1306,7 +1315,8 @@
       step = n;
       p.forEach((x) => x.classList.toggle("active", +x.dataset.panel === n));
       b.forEach((x, i) => x.classList.toggle("on", i < n));
-      r.querySelector("#mmd-request").scrollIntoView({
+      r.dispatchEvent(new Event("booking:step"));
+      r.querySelector(".bk11-topic").scrollIntoView({
         behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
         block: "start",
       });

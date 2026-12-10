@@ -152,12 +152,17 @@ test('self-service intake can skip model selection and offers a reference instea
     const skip = d.querySelector('[data-skip-model]');
     const line = d.querySelector('a.bk-api-private[href*="lin.ee"]');
     assert.equal(line.hidden,true);
+    assert.equal(d.querySelector('.bk11-model-picker').open,false);
+    assert.equal(d.querySelector('#bk-moods').open,false);
+    assert.equal(d.querySelector('.bk11-services [data-service="Business Companion"]').disabled,false);
+    assert.equal(d.querySelector('[data-topic-count]').textContent,'1 / 4');
     skip.click();
     assert.equal(d.querySelector('[data-panel].active').dataset.panel,'1');
     d.querySelector('[data-service="Dinner"]').click();
     f.elements.model.value = 'Previously entered name';
     skip.click();
     assert.equal(d.querySelector('[data-panel].active').dataset.panel,'2');
+    assert.equal(d.querySelector('[data-topic-count]').textContent,'2 / 4');
     assert.equal(f.elements.model.value,'');
     assert.equal(calls.length,0);
     for (const [key,value] of Object.entries({name:'QA',contact:'qa@example.test',date:'2030-01-01',time:'19:00',place:'Bangkok'})) {

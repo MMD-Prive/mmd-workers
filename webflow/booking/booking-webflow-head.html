@@ -474,8 +474,9 @@
   let selected = null, sending = false, sent = false, requestRef = '', searchVersion = 0;
   const el = (tag, text, cls) => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
   const box = el('section', '', 'bk-api-models');
-  box.innerHTML = `<h3>คนที่สนใจ <small>(ถ้ามี)</small></h3><p>ค้นชื่อหรือดูตัวเลือกตามงบได้เลย ถ้ายังไม่เจอคนที่ชอบ ส่งบรีฟก่อนได้</p>
+  box.innerHTML = `
     <label>งบสูงสุดสำหรับงาน (บาท)<input name="budget_thb" type="number" min="5000" step="1" inputmode="numeric" required placeholder="เริ่มต้น 5,000 บาท"></label><p>สำหรับสมาชิก Public ตั้งแต่แพ็กเกจแรกขึ้นไป · ระบุงบสูงสุดของคุณเพื่อให้ MMD ตรวจรายละเอียด</p>
+    <details class="bk11-model-picker"><summary>ค้นคนที่สนใจ (ถ้ามี)</summary>
     <div class="bk-api-search"><label>ชื่อ Model<input name="public_model_query" type="search" placeholder="พิมพ์ชื่อ หรือดูทั้งหมด" autocomplete="off"></label><button type="button" data-public-search>ค้นหา</button></div>
     <details><summary>ตัวกรองเพิ่มเติม</summary><div class="bk-api-filters">
     <label>ส่วนสูงตั้งแต่ (ซม.)<input name="min_height_cm" type="number" min="100" max="230" inputmode="numeric"></label>
@@ -484,11 +485,18 @@
     <label>น้ำหนักไม่เกิน (กก.)<input name="max_weight_kg" type="number" min="30" max="200" inputmode="numeric"></label>
     <label>รูปร่าง<select name="body_type"><option value="">ทั้งหมด</option><option value="lean">ลีน</option><option value="athletic">สมส่วนแบบนักกีฬา</option><option value="muscular">กล้ามชัด</option><option value="slim">ผอมเพรียว</option><option value="soft">หุ่นนุ่ม</option></select></label>
     <label>สีผิว<select name="skin_tone"><option value="">ทั้งหมด</option><option value="fair">ขาว</option><option value="light">ขาวเหลือง</option><option value="medium">กลาง</option><option value="tan">แทน</option><option value="deep">เข้ม</option></select></label>
-    </div></details><button type="button" data-skip-model>ไปต่อโดยยังไม่เลือกคน</button><progress max="100" value="0" hidden aria-label="ความคืบหน้าการค้นหา"></progress><p data-search-status role="status"></p><div class="bk-api-results"></div><div data-model-selected hidden></div>
+    </div></details><progress max="100" value="0" hidden aria-label="ความคืบหน้าการค้นหา"></progress><p data-search-status role="status"></p><div class="bk-api-results"></div><div data-model-selected hidden></div><button type="button" data-skip-model>ไปต่อโดยยังไม่เลือกคน</button></details>
 `;
   const panel = form.querySelector('[data-panel="1"]');
   panel.insertBefore(box, panel.querySelector('.bk-actions'));
   const searchButton = box.querySelector('[data-public-search]');
+  box.addEventListener('invalid', event => {
+    let disclosure = event.target.closest('details');
+    while (disclosure && box.contains(disclosure)) {
+      disclosure.open = true;
+      disclosure = disclosure.parentElement.closest('details');
+    }
+  }, true);
   const results = box.querySelector('.bk-api-results');
   const searchStatus = box.querySelector('[data-search-status]');
   const selection = box.querySelector('[data-model-selected]');
@@ -774,4 +782,46 @@
     scroll-behavior: auto !important;
   }
 }
+</style>
+
+<style id="mmd-booking-next-lv">
+#mmd-booking-v4 .bk-hero {
+  width: min(100% - 28px, 1120px);
+  grid-template-columns: minmax(0, 1fr) 76px;
+  align-items: center !important;
+  background: #fffdf9;
+  border: 1px solid var(--bk10-line);
+  border-radius: 16px;
+}
+#mmd-booking-v4 .bk-hero picture { grid-column: 2; grid-row: 1; width: 64px; height: 76px; border-radius: 9px; overflow: hidden; }
+#mmd-booking-v4 .bk-hero .bk-hero-copy { grid-column: 1; grid-row: 1; padding: 12px 14px !important; background: none; }
+#mmd-booking-v4 .bk-hero .bk-kicker { font-size: 11px; }
+#mmd-booking-v4 .bk-hero h1 { font-size: clamp(21px, 5vw, 30px) !important; margin: 1px 0; }
+#mmd-booking-v4 .bk-hero h1 br { display: none; }
+#mmd-booking-v4 .bk-hero .bk-hero-copy > p,
+#mmd-booking-v4 .bk-hero .bk-action,
+#mmd-booking-v4 .bk-hero .bk-assure,
+#mmd-booking-v4 .bk-form-head,
+#mmd-booking-v4 .bk-progress,
+#mmd-booking-v4 .bk-panel .bk-step,
+#mmd-booking-v4 #bk-moods .bk-head { display: none !important; }
+#mmd-booking-v4 #mmd-request { padding-block: 10px 16px !important; }
+#mmd-booking-v4 .bk10-preflight { margin: 10px 12px; padding: 9px 12px; }
+#mmd-booking-v4 .bk11-topic { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--bk10-line); color: var(--bk10-wine); scroll-margin-top: 10px; }
+#mmd-booking-v4 .bk11-topic strong { font-size: 19px; }
+#mmd-booking-v4 .bk11-topic span { font-size: 13px; font-variant-numeric: tabular-nums; }
+#mmd-booking-v4 .bk11-services,
+#mmd-booking-v4 .bk10-help { margin: 8px 0; }
+#mmd-booking-v4 .bk10-help { padding: 0 14px; }
+#mmd-booking-v4 .bk10-inspiration { width: min(100% - 28px,1120px); margin: 0 auto 14px; padding: 0 !important; }
+#mmd-booking-v4 :is(.bk11-services,.bk10-help,.bk10-inspiration,.bk11-model-picker,.bk11-notes) > summary { cursor: pointer; min-height: 44px; padding: 10px 8px; font-weight: 700; }
+#mmd-booking-v4 .bk-rail { grid-template-columns: minmax(0, 1fr); overflow: visible !important; scroll-snap-type: none; }
+#mmd-booking-v4 .bk-rail .bk-card { display: flex; align-items: center; gap: 10px; text-align: left; border: 1px solid var(--bk10-line); background: #fffdf9; }
+#mmd-booking-v4 .bk-rail .bk-card img { display: none; }
+#mmd-booking-v4 .bk-rail .bk-card-body { position: static; padding: 8px 12px; color: var(--bk10-ink); }
+#mmd-booking-v4 .bk-rail .bk-card small,
+#mmd-booking-v4 .bk-rail .bk-card b { display: none; }
+#mmd-booking-v4 .bk-rail .bk-card :is(h3,p) { color: var(--bk10-ink) !important; -webkit-text-fill-color: currentColor !important; text-shadow: none; }
+#mmd-booking-v4 .bk-api-models { margin-top: 0; }
+#mmd-booking-v4 .bk-status:empty { display: none; }
 </style>
