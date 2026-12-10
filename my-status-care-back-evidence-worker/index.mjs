@@ -7,7 +7,7 @@ async function readSource(source, path, memberId) {
   try {
     const url = new URL(path, "https://member-evidence.internal");
     url.searchParams.set("memberId", memberId);
-    const response = await source.fetch(new Request(url, { method: "GET" }));
+    const response = await source.fetch(new Request(url, { method: "GET", redirect: "manual", cache: "no-store" }));
     if (!response.ok) return null;
     const result = await response.json();
     return result?.memberId === memberId ? result : null;
