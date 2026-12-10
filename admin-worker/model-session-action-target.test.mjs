@@ -12,6 +12,12 @@ function extract(name) {
 }
 const context = (id='recJobA', session_id='sess_a') => ({ok:true, payload:{},tables:{},session:{id,fields:{session_id}}});
 const targetCode = extract('modelSessionActionTargetsContext');
+const actionCode = [
+ source.match(/^const MODEL_COMPLETION_ACTIONS = .*;$/m)[0],
+ targetCode,
+ extract('handleModelSessionAction'),
+ extract('applyModelSessionAction'),
+].join('\n');
 const responseSession = (_tables, record) => record.fields;
 test('action target requires the exact displayed session, including missing and invalid inputs', () => {
  const check=vm.runInNewContext(targetCode+';modelSessionActionTargetsContext', {modelSessionResponseSession:responseSession});
@@ -44,7 +50,7 @@ test('real action handler rejects changed or missing targets before extension, p
   MODEL_SESSION_MODEL_BLOCKED_ACTIONS:new Set(),normalizeModelSessionAction:x=>x,
   modelSessionStateFromRecord:()=>{throw Error('must reject before state transition');},
   airtablePatchById:()=>{throw Error('must not write');},notifyTravelEvent:()=>{throw Error('must not notify');}};
-  const handle=vm.runInNewContext(targetCode+'\n'+extract('handleModelSessionAction')+';handleModelSessionAction',scope);
+  const handle=vm.runInNewContext(actionCode+';handleModelSessionAction',scope);
   const result=await handle({},{});assert.equal(result.status,409,scenario);assert.equal(result.body.error,'session_context_changed');
   assert.equal(reads,['missing','wrong'].includes(scenario)?1:2);
  }
@@ -68,7 +74,7 @@ test('extension actions reach the existing handler only with the displayed sessi
     modelSessionJson:(body,status)=>({body,status}),str:x=>String(x||''),
     PUBLIC_EXTENSION_MODEL_ACTIONS:new Set(['approve_extension','decline_extension']),
     handlePublicExtensionModelAction:async(_env,body,ctx)=>{decisions++;assert.equal(body.session_id,ctx.session.fields.session_id);return {status:200};}};
-   const handle=vm.runInNewContext(targetCode+'\n'+extract('handleModelSessionAction')+';handleModelSessionAction',scope);
+   const handle=vm.runInNewContext(actionCode+';handleModelSessionAction',scope);
    const result=await handle({},{});
    assert.equal(result.status,session_id==='sess_a'?200:409);
    assert.equal(decisions,session_id==='sess_a'?1:0);

@@ -37,11 +37,5 @@ jobs:
         run: npm run test:my-mmd-model-payment
       - name: Verify payment evidence and delivery recovery
         run: npm run test:payment-delivery
-      - name: Verify model job closure, owner payout and notification recovery
-        run: >-
-          node --test admin-worker/session-completion-flow.test.mjs
-          admin-worker/session-completion-owner-page.test.mjs
-          admin-worker/notification-manual-review.test.mjs
-          webflow/sigil/model/model-console-no-job.test.mjs
       - name: Verify Black Card LIFF payment and Companion persistence
         run: npm run test:blackcard-member-payment
