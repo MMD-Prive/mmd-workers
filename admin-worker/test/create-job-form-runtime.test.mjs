@@ -16,7 +16,7 @@ async function page({ create, preflight, privateBackend=false, origin='https://m
     w.fetch=async(path,opts={})=>{
       calls.push({path,body:opts.body?JSON.parse(opts.body):null});
       if(path==='/v1/admin/clients/lineage-lookup')return Response.json({records:[{client_id:CLIENT,client_name:'Client',canonical_name:'Client',line_user_id:privateBackend?'U11111111111111111111111111111111':'U-client',lineage_source:'canonical_client'}]});
-      if(path.startsWith('/v1/admin/models/sources?'))return Response.json({status:'verified',items:[{partner_record_id:'recPARTNER0000001',partner_name:'Fixture Partner',relationship_status:'verified',source_revision:'fixture-revision'}]});
+      if(path.startsWith('/internal/admin/jobs/create-job/model-sources?'))return Response.json({status:'verified',items:[{partner_record_id:'recPARTNER0000001',partner_name:'Fixture Partner',relationship_status:'verified',source_revision:'fixture-revision'}]});
       if(path.startsWith('/v1/admin/models/search?'))return Response.json({items:[{model_id:MODEL,model_name:'Mira',model_lookup_key:privateBackend?'private/standard/Mira':'public/travel/Mira',visibility:privateBackend?'private':'public',access_folder:privateBackend?'standard':'travel',availability_state:'unknown'}]});
       if(path==='/internal/admin/jobs/create-job/preflight')return Response.json(await (preflight?.(calls.at(-1).body)||{ok:true,can_create:true,message:'Synthetic readiness passed'}));
       if(path==='/v1/admin/job/create'){

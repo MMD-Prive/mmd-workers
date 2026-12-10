@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createCredentialBoundAdminSession} from './src/credential-bound-admin-session.js';
-import {handleCreateJobDriveDiscovery,resolveChosenJobPartner,readModelSources,listWorkingPartners,driveSearchErrorCode} from './src/create-job-drive-discovery.js';
+import {handleCreateJobDriveDiscovery,isCreateJobDriveDiscoveryRequest,resolveChosenJobPartner,readModelSources,listWorkingPartners,driveSearchErrorCode} from './src/create-job-drive-discovery.js';
 const origin='https://www.mmdbkk.com';
 const env={ADMIN_LOGIN_CREDENTIAL:'test',ADMIN_SESSION_SECRET:'test-secret',AIRTABLE_API_KEY:'test',AIRTABLE_BASE_ID:'appTest'};
 const folder={drive_folder_id:'folderBrew1234567',folder_name:'Brew TN',folder_path:'MMD Private Models/Standard Package/Straight/Brew TN',folder_scope_key:'private:drive:folderBrew1234567',lane:'private',drive_folder_url:'https://drive.google.com/drive/folders/folderBrew1234567'};
@@ -40,6 +40,20 @@ test('canonical Airtable matching begins only on explicit selection',async()=>{
 test('search and selection require credential-bound owner/admin sessions',async()=>{
   assert.equal((await handleCreateJobDriveDiscovery(new Request(origin+'/v1/admin/models/search?discovery=drive&q=brew'),env)).status,401);
   assert.equal((await handleCreateJobDriveDiscovery(await request('/v1/admin/models/search?discovery=drive&q=brew','GET',undefined,'mms_partner'),env)).status,403);
+});
+test('Create Job model sources alias preserves the owner-only read contract', async () => {
+  const restore = mock(async () => Response.json({ records: [] }));
+  try {
+    for (const prefix of ['/v1/admin/models/sources', '/internal/admin/jobs/create-job/model-sources']) {
+      const path = prefix + '?model_record_id=recBrew00000000001';
+      const ownerRequest = await request(path, 'GET', undefined, 'owner');
+      assert.equal(isCreateJobDriveDiscoveryRequest(ownerRequest), true);
+      assert.equal((await handleCreateJobDriveDiscovery(new Request(origin + path), env)).status, 401);
+      assert.equal((await handleCreateJobDriveDiscovery(await request(path), env)).status, 403);
+      const response = await handleCreateJobDriveDiscovery(ownerRequest, env);
+      assert.deepEqual(await response.json(), { ok: true, status: 'unknown', items: [] });
+    }
+  } finally { restore(); }
 });
 const partner={id:'recKendo000000001',fields:{fldXb55aiAjNPOUWc:'partner_kendo',fldpJWfASq7PfkMgC:'Kendo',fldajmg66pf2ifGPu:'Active',fldwRzdtIoPbHKr7n:'Recognized'}};
 test('dropdown includes only active recognized Partner records and works without a query',async()=>{

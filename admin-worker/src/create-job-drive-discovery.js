@@ -4,6 +4,7 @@ import { searchApprovedDriveModelCandidates, materializeApprovedDriveModel } fro
 const SEARCH = '/v1/admin/models/search';
 const SELECT = '/v1/admin/models/drive-select';
 const SOURCES = '/v1/admin/models/sources';
+const CREATE_JOB_MODEL_SOURCES = '/internal/admin/jobs/create-job/model-sources';
 const PARTNERS = '/v1/admin/partners/lookup';
 const clean = (value,max=240) => String(value ?? '').trim().slice(0,max);
 const rec = value => /^rec[A-Za-z0-9]{14,24}$/.test(value || '');
@@ -22,7 +23,7 @@ function modelPhotos(fields={}) {
 const json = (body,status=200) => Response.json(body,{status,headers:{'cache-control':'private, no-store','referrer-policy':'no-referrer'}});
 export function isCreateJobDriveDiscoveryRequest(request) {
   const url = new URL(request.url), path = url.pathname.replace(/\/+$/,'');
-  return path === SELECT || path === SOURCES || path === PARTNERS || path === SEARCH && url.searchParams.get('discovery') === 'drive';
+  return path === SELECT || path === SOURCES || path === CREATE_JOB_MODEL_SOURCES || path === PARTNERS || path === SEARCH && url.searchParams.get('discovery') === 'drive';
 }
 export async function handleCreateJobDriveDiscovery(request,env) {
   const actor = await readCredentialBoundAdminActor(request,env);
@@ -50,7 +51,7 @@ export async function handleCreateJobDriveDiscovery(request,env) {
     if (!result.ok) return json({ok:false,error:driveSearchErrorCode(result)},503);
     return json({ok:true,source:'drive',airtable_deferred:true,items:result.items.map(item=>({model_id:'',model_name:item.working_name,model_lookup_key:item.model_lookup_key,drive_folder_id:item.drive_folder_id,drive_folder_url:item.drive_folder_url,folder_path:item.folder_path,folder_name:item.folder_name,source:'drive',source_kind:null,partner_name:null,partner_record_id:null,materialized:false,status:'Drive',orientation:item.lane}))});
   }
-  if (path === SOURCES) {
+  if (path === SOURCES || path === CREATE_JOB_MODEL_SOURCES) {
     if (actor.role !== 'owner') return json({ok:false,error:'owner_required'},403);
     const modelId = url.searchParams.get('model_record_id');
     if (!rec(modelId)) return json({ok:false,error:'canonical_model_record_invalid'},400);
