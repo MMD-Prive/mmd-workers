@@ -52,7 +52,17 @@ export function makeTelegramLookup(env, fetchImpl = fetch) {
     const rows = (data.records || []).map((r) => r.fields || {});
     const verified = rows.filter((f) => clean(f.telegram_verification_status, 40).toLowerCase() === "verified" && clean(f.telegram_user_id, 40));
     const ids = new Set(verified.map((f) => clean(f.telegram_user_id, 40)));
-    if (ids.size === 1) return { state: "linked", telegram_user_id: [...ids][0] };
+    if (rows.length === 1 && ids.size === 1) {
+      const client = rows[0];
+      const displayName = [client["Per Rename"], client.mmd_client_name, client["Client Name"], client.line_display_name]
+        .map((value) => clean(value, 100)).find(Boolean) || "";
+      let photoUrl = "";
+      try {
+        const url = new URL(clean(client.line_picture_url, 800));
+        if (url.origin === "https://profile.line-scdn.net" && !url.username && !url.password) photoUrl = url.href;
+      } catch { /* Older customer records may have no profile image. */ }
+      return { state: "linked", telegram_user_id: [...ids][0], display_name: displayName, photo_url: photoUrl };
+    }
     if (ids.size > 1 || rows.length > 1) return { state: "ambiguous" };
     return { state: "not_linked" };
   };
