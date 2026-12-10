@@ -1,5 +1,5 @@
 /*!
- * SĪGIL confirm pages — brand swap v1.0.0
+ * SĪGIL confirmation pages — shared presentation
  * Source of truth for the Webflow script `sigilconfirmbrandswap` (previously inline-only).
  * Loaded as a hosted script pinned to a commit SHA with SRI. Do not edit in Webflow.
  *
@@ -12,7 +12,7 @@
 (() => {
   if (!/^\/sigil\/confirm\/(job-confirmation|job-model|payment-confirmation|model-confirmation)/.test(location.pathname)) return;
   const stylesheet = document.currentScript?.src
-    ? new URL("./assets/curated/confirmation.css", document.currentScript.src) : null;
+    ? new URL("./assets/confirmation.css", document.currentScript.src) : null;
   const path = location.pathname.replace(/\/$/, "");
   const scenes = {
     "/sigil/confirm/payment-confirmation": ["payment", "mmd-payment-confirmation"],
@@ -35,7 +35,20 @@
     return element;
   }
 
-  function syncCurated() {
+  function paymentIntro(root) {
+    const existing = root.querySelector("[data-confirm-intro]");
+    if (existing) return existing;
+    const heading = root.querySelector(".mpc-card h1");
+    const lead = root.querySelector(".mpc-lead");
+    if (!heading || !lead) return null;
+
+    const intro = document.createElement("div");
+    heading.before(intro);
+    intro.append(heading, lead);
+    return intro;
+  }
+
+  function syncPresentation() {
     const scene = scenes[path];
     if (!scene) return false;
     const [kind, id] = scene;
@@ -43,46 +56,54 @@
     const page = document.documentElement;
     if (!root) return false;
 
-    const canonical = kind === "payment" ? root.dataset.paymentWorld === "public"
-      : kind === "customer" ? root.dataset.workLane === "public_model"
-      : page.dataset.modelJobBrand === "public_model";
-    if (!canonical || page.hasAttribute("data-mmd-neutral") || root.hasAttribute("data-confirm-neutral")) {
-      const hero = root.querySelector(".mpc-curated-intro");
-      if (hero) hero.replaceWith(...hero.querySelectorAll("h1,.mpc-lead"));
-      root.querySelector(".mm15__intro > .curated-confirm-label")?.remove();
-      root.removeAttribute("data-confirm-curated");
-      page.removeAttribute("data-confirm-curated");
-      return false;
+    const lane = kind === "payment"
+      ? root.dataset.paymentWorld === "public" ? "public_model"
+        : root.hasAttribute("data-payment-private-artwork") ? "private_model" : ""
+      : kind === "customer" ? root.dataset.workLane : page.dataset.modelJobBrand;
+    const neutral = page.hasAttribute("data-mmd-neutral") || root.hasAttribute("data-confirm-neutral");
+    const curated = lane === "public_model" && !neutral;
+    const privateJob = lane === "private_model" && !neutral;
+    const introSelector = kind === "customer" ? ".mjc16__intro" : ".mm15__intro";
+
+    if (curated || privateJob) {
+      const intro = kind === "payment" ? paymentIntro(root) : root.querySelector(introSelector);
+      if (!intro) return false;
+      if (!intro.hasAttribute("data-confirm-intro")) intro.setAttribute("data-confirm-intro", "");
+      if (kind !== "customer" && curated && !intro.querySelector(".curated-confirm-label")) intro.prepend(label());
+      if (!curated) intro.querySelector(".curated-confirm-label")?.remove();
+      if (stylesheet && !document.getElementById("confirmation-presentation")) {
+        const css = document.createElement("link");
+        css.id = "confirmation-presentation";
+        css.rel = "stylesheet";
+        css.href = stylesheet.href;
+        document.head.append(css);
+      }
+      const surface = curated ? "curated" : "private";
+      if (root.dataset.confirmSurface !== surface) root.dataset.confirmSurface = surface;
+    } else {
+      const intro = root.querySelector("[data-confirm-intro]");
+      if (kind === "payment") intro?.replaceWith(...intro.querySelectorAll("h1,.mpc-lead"));
+      else {
+        intro?.querySelector(".curated-confirm-label")?.remove();
+        intro?.removeAttribute("data-confirm-intro");
+      }
+      root.removeAttribute("data-confirm-surface");
     }
 
-    if (kind === "payment" && !root.querySelector(".mpc-curated-intro")) {
-      const heading = root.querySelector(".mpc-card h1");
-      const lead = root.querySelector(".mpc-lead");
-      if (!heading || !lead) return false;
-      const hero = document.createElement("div");
-      hero.className = "mpc-curated-intro";
-      heading.before(hero);
-      hero.append(label(), heading, lead);
-    } else if (kind === "model") {
-      const intro = root.querySelector(".mm15__intro");
-      if (intro && !intro.querySelector(".curated-confirm-label")) intro.prepend(label());
+    if (curated) {
+      if (root.dataset.confirmCurated !== kind) root.dataset.confirmCurated = kind;
+      if (page.dataset.confirmCurated !== kind) page.dataset.confirmCurated = kind;
+    } else {
+      root.removeAttribute("data-confirm-curated");
+      page.removeAttribute("data-confirm-curated");
     }
-    if (stylesheet && !document.getElementById("curated-confirmation-artwork")) {
-      const css = document.createElement("link");
-      css.id = "curated-confirmation-artwork";
-      css.rel = "stylesheet";
-      css.href = stylesheet.href;
-      document.head.append(css);
-    }
-    if (root.dataset.confirmCurated !== kind) root.dataset.confirmCurated = kind;
-    if (page.dataset.confirmCurated !== kind) page.dataset.confirmCurated = kind;
-    return true;
+    return curated;
   }
 
   function run() {
     q = 0;
     if (!document.body) return;
-    const curated = syncCurated();
+    const curated = syncPresentation();
     if (curated) {
       if (!currentScene) {
         document.querySelectorAll(".mjc16__brand,.mm15__brand").forEach(brand => {
@@ -145,7 +166,7 @@
     });
     observer.observe(document.body, {
       childList: true, subtree: true, characterData: true, attributes: true,
-      attributeFilter: ["data-work-lane", "data-payment-world", "data-confirm-neutral"],
+      attributeFilter: ["data-work-lane", "data-payment-world", "data-payment-private-artwork", "data-confirm-neutral"],
     });
     observer.observe(document.documentElement, {
       attributes: true, attributeFilter: ["data-model-job-brand", "data-mmd-neutral"],
