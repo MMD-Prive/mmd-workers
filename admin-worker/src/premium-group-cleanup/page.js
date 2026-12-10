@@ -54,6 +54,17 @@ function customerCell(member) {
   who.append(el("span","ref",member.customer_name||member.member_ref||"ยังไม่พบโปรไฟล์"));
   return who;
 }
+const LIFECYCLE={active:"ใช้งานอยู่",expiring_soon:"ใกล้หมดอายุ",grace:"ผ่อนผัน",expired:"หมดอายุ",pending:"รอตรวจ",revoked:"เพิกถอน",blocked:"ระงับ"};
+const TG_LINK={verified:"ยืนยันแล้ว",not_linked:"ยังไม่ได้ผูก",ambiguous:"จับคู่ได้หลายบัญชี",unverified:"ยังตรวจไม่ได้"};
+const TG_ROOM={present:"อยู่ในห้อง",privileged:"เป็นผู้ดูแลห้อง",absent:"ไม่อยู่ในห้อง",unknown:"ยังยืนยันไม่ได้",not_checked:"ยังไม่ได้ตรวจ"};
+function rosterRow(member){
+  const row=el("div","person");row.append(customerCell(member));
+  const membership=(member.membership||[]).map(x=>x.tier+" · "+(LIFECYCLE[x.lifecycle]||"รอตรวจ")).join(" / ");
+  if(membership)row.append(el("span","why",membership));
+  const status=member.room_state==="ok"?"มีสิทธิ์เข้าห้อง":member.reason==="svip_owner_approval_unverified"?"รอตรวจหลักฐานอนุมัติ SVIP":"รอตรวจสิทธิ์เข้าห้อง";
+  row.append(el("span","why",status),el("span","why","Telegram "+(TG_LINK[member.telegram_link]||"ยังตรวจไม่ได้")+(member.room_presence?" · "+(TG_ROOM[member.room_presence]||"ยังยืนยันไม่ได้"):"")));
+  return row;
+}
 const wide=window.matchMedia&&window.matchMedia("(min-width:900px)").matches;
 fetch(BASE+"/rooms",{credentials:"same-origin",headers:{accept:"application/json"}}).then(r=>r.json()).then(d=>{
   if(!d.ok){document.getElementById("banner").textContent="โหลดไม่สำเร็จ: "+(d.error||"error");return}
@@ -72,8 +83,14 @@ fetch(BASE+"/rooms",{credentials:"same-origin",headers:{accept:"application/json
         const roster=el("details","sub2");roster.open=true;
         const title=el("summary");title.append(el("span","name","มีสิทธิ์ตามข้อมูลสมาชิก"),chip("ok",r.eligible_members.length,"รายชื่อ"));roster.append(title);
         const list=el("div","people");
-        for(const member of r.eligible_members){const row=el("div","person");row.append(customerCell(member));list.append(row)}
+        for(const member of r.eligible_members)list.append(rosterRow(member));
         roster.append(list);room.append(roster);
+      }
+      if(r.protected_review?.length){
+        const review=el("details","sub2");review.open=true;
+        const summary=el("summary");summary.append(el("span","name","รอตรวจสิทธิ์ห้องนี้"),chip("warn",r.protected_review.length,"รายชื่อ"));review.append(summary);
+        const list=el("div","people");for(const member of r.protected_review)list.append(rosterRow(member));
+        review.append(list);room.append(review);
       }
       for(const [state,label,cls] of GROUPS){const rows=mine.filter(i=>i.state===state);if(!rows.length)continue;
         const g=el("details","sub2");const gs=el("summary");gs.append(el("span","name",label),el("span","chip "+cls,String(rows.length)));g.append(gs);
