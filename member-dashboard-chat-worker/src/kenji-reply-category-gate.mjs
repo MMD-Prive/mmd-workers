@@ -1,3 +1,4 @@
+import { interestCommand } from "./kenji-interest-intake.mjs";
 import { isKenjiPerVoiceDecision } from './kenji-line-per-voice-cases.mjs';
 import {entryTopicCommand} from './kenji-entry-topics.mjs';
 // Explicit opt-in; this module cannot change runtime controls or perform I/O.
@@ -9,7 +10,7 @@ export function isExplicitCategoryCommand(event = {}, env = {}) {
   if (!restrictedReplyCategories(env) || event.type !== 'message' ||
       event.message?.type !== 'text' || event.source?.type !== 'user') return false;
   const command = String(event.message.text || '').normalize('NFKC').trim().toLowerCase();
-  return /^(package|regis|apply)$/.test(command) || Boolean(entryTopicCommand(event));
+  return /^(package|regis|apply)$/.test(command) || Boolean(entryTopicCommand(event)) || Boolean(interestCommand(command));
 }
 export const CATEGORY_REPLY_GRANT = Symbol('kenji-approved-reply');
 const phase2StatusUrl = 'https://www.mmdbkk.com/member/liff?intent=status&world=public';
@@ -70,7 +71,7 @@ export function withCategoryReplyGrant(env, token, decision) {
       decision.intent === 'approved_promotion' ||
       (decision.intent === 'safe_conversation' && decision.reply_source === 'category_public_model' &&
         decision.model_success === true && /^(true|1|yes|on)$/i.test(String(env.LINE_KENJI_MODEL_ENABLED))) ||
-      (decision.intent === 'approved_command' && /^category_(private_navigation|public_navigation|checkpts|my_status|package|regis|apply|membership_intro|models|jobs|profile_link|model_request_clarify|model_request_external|model_request_booking)$/.test(decision.reply_source)))) return env;
+      (decision.intent === 'approved_command' && /^category_(private_navigation|public_navigation|checkpts|my_status|package|regis|apply|interest|private_info|membership_intro|models|jobs|profile_link|model_request_clarify|model_request_external|model_request_booking)$/.test(decision.reply_source)))) return env;
   const button = membershipUriButton(decision);
   return {...env, [CATEGORY_REPLY_GRANT]: Object.freeze({token, text:decision.text, button:button ? Object.freeze(button) : null})};
 }

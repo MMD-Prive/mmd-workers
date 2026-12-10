@@ -2,7 +2,7 @@ import {richMenuNavigation, resolveRichMenuNavigation} from './rich-menu-navigat
 import {resolveKenjiLiveMemberContext} from './kenji-live-member-truth-adapter.mjs';
 import {approvedCategoryReply, withCategoryReplyGrant, membershipUriButton, phase2MyStatusReply} from './kenji-reply-category-gate.mjs';
 import {careBackOctoberReply} from './kenji-care-back-october.mjs';
-import {lineIntakeCommand, readLineIntakeCatalog, resolveLineIntakeReply} from './kenji-line-intake-commands.mjs';
+import {lineIntakeCommand, lineIntakeTopic, readLineIntakeCatalog, resolveLineIntakeReply} from './kenji-line-intake-commands.mjs';
 import {resolveKenjiLineLiveTruth} from './kenji-line-live-truth.mjs';
 import {resolveMembershipStatusReply} from './kenji-membership-status-reply.mjs';
 import {entryTopicCommand, entryTopicReply, entryPromotionReply} from './kenji-entry-topics.mjs';
@@ -70,8 +70,11 @@ export async function runApprovedCategoryTurn(env, event, initialRuntime, io) {
       ? String(event.message.text || '').normalize('NFKC').trim().toLowerCase() : '';
     const command = topic || rawCommand;
     const routedEvent = ['package','regis','apply'].includes(topic) ? {...event,message:{...event.message,text:topic}} : event;
-    const intake = lineIntakeCommand(routedEvent);
+
     try {
+    const intakeContinuity = await io.continuity();
+    const interestFollowup = lineIntakeTopic(routedEvent, intakeContinuity, now);
+    const intake = lineIntakeCommand(routedEvent) || (["interest", "private_info"].includes(interestFollowup) ? interestFollowup : "");
       const navigation = richMenuNavigation(event);
       if (navigation && (navigation.menu !== 'private' || navigation.button > 0)) {
         const reply = await resolveRichMenuNavigation(event, {
@@ -95,8 +98,8 @@ export async function runApprovedCategoryTurn(env, event, initialRuntime, io) {
             reply_source:inChatOnly?'category_my_status':'category_checkpts'};
         } else {
           const catalog = intake === 'apply' ? null : await readLineIntakeCatalog(env,event);
-          const reply = resolveLineIntakeReply(routedEvent,{},catalog,now);
-          decision = {text:reply.text,intent:'approved_command',reply_source:`category_${intake}`};
+          const reply = resolveLineIntakeReply(routedEvent,continuity,catalog,now);
+          decision = {...reply,intent:'approved_command',reply_source:`category_${intake}`};
         }
       } else {
         const phase2 = phase2MyStatusReply(event,env,now);

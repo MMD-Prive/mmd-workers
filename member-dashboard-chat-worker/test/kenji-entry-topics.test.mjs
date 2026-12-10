@@ -149,7 +149,7 @@ for(const text of ['รู้จัก MMD / สมาชิก','โปรเ�
  assert.equal(env.LINE_KENJI_MODEL_ENABLED,'false');
 });
 test('greeting, native Q&A, vague followups and forged commands remain silent',async()=>{
- for(const text of ['สวัสดี','MMD คืออะไร','มีบริการอะไรบ้าง','รู้จัก MMD / สมาชิก จองเลย','สนใจครับ','โปรสมาชิก ของคนอื่น']) {
+ for(const text of ['สวัสดี','MMD คืออะไร','มีบริการอะไรบ้าง','รู้จัก MMD / สมาชิก จองเลย','โปรสมาชิก ของคนอื่น']) {
   assert.equal(entryTopicCommand(event(text)),'');const x=io();const r=await runApprovedCategoryTurn(env,event(text),runtime,x);assert.equal(r.delivered,false);assert.equal(x.sent.length,0);
  }
  assert.equal(entryTopicCommand({...event('โปรสมาชิก'),source:{type:'group'}}),'');
@@ -243,4 +243,11 @@ test('My Status asks an unverified account to verify without revealing personal 
  assert.equal(r.decision.cta_route, url);
  assert.doesNotMatch(r.decision.text, /Points:|ประวัติการใช้บริการ:|ลูกค้าที่สนใจ|intent=renew/i);
  assert.equal((await runApprovedCategoryTurn(env, event('Checkpts'), runtime, io())).delivered, false);
+});
+
+test('explicit interest starts the approved Curated form',async()=>{
+ const x=io();const r=await runApprovedCategoryTurn(env,event('สนใจครับ'),runtime,x);
+ assert.equal(r.delivered,true);assert.equal(x.sent.length,1);
+ assert.match(r.decision.text,/Curated/);assert.match(r.decision.text,/ชื่อเล่น/);
+ assert.equal(r.decision.rich_menu_state.topic,'interest');
 });
