@@ -21,19 +21,11 @@
     ['matched_brief', 'ตรงตามบรีฟ'],
     ['want_again', 'อยากเจออีก'],
   ];
-  const ISSUE_TAGS = [
-    ['privacy', 'Privacy'],
-    ['safety', 'Safety'],
-    ['payment', 'Payment'],
-    ['brief_mismatch', 'ไม่ตรงบรีฟ'],
-  ];
-
   const qs = new URLSearchParams(location.search);
   const token = clean(qs.get('t') || qs.get('token'));
   let details = null;
   let rating = 0;
   const quickTags = new Set();
-  const issueTags = new Set();
   let submitting = false;
   const requestKeys = new Map();
 
@@ -48,7 +40,7 @@
     const el = document.createElement('section');
     el.id = ROOT_ID;
     el.className = 'sac';
-    el.setAttribute('aria-label', 'MMD Prive Aftercare');
+    el.setAttribute('aria-label', 'SĪGIL Aftercare');
     el.style.setProperty('--sac-bg-img', 'url("https://s3.amazonaws.com/webflow-prod-assets/68f879d546d2f4e2ab186e90/6a6e3739c104ee503db4ddc5_Kenji%20Care.webp")');
     el.style.setProperty('--sac-card-img', 'url("https://s3.amazonaws.com/webflow-prod-assets/68f879d546d2f4e2ab186e90/6a6f21c3717f26d20bc4bc1b_HYPE-6-Care-CTA-Hero-16x9.png")');
     el.innerHTML = `
@@ -64,7 +56,7 @@
 
         <div class="sac-hero-grid">
           <div>
-            <p class="sac-kicker">MMD PRIVE / AFTERCARE</p>
+            <p class="sac-kicker">SĪGIL / AFTERCARE</p>
             <h1 class="sac2-title" lang="en">After Care</h1>
             <p class="sac-lead">หลังแยกย้าย ยืนยันจบงาน แล้วค่อยบอกว่าครั้งนี้เป็นอย่างไรบ้างครับ</p>
             <div class="sac-actions">
@@ -115,7 +107,7 @@
           <div class="sac-head">
             <p class="sac-kicker">PRIVATE FEEDBACK</p>
             <h2>วันนี้เป็นยังไงบ้างครับ <span class="sac2-optional">ไม่บังคับ</span></h2>
-            <p>คะแนนและข้อความในหน้านี้เป็นข้อมูลภายใน MMD ไม่ใช่ public review และจะไม่ถูกนำไปใช้เป็น quote จากหน้านี้</p>
+            <p>คะแนนและข้อความในหน้านี้เป็นข้อมูลส่วนตัวสำหรับผู้ดูแล SĪGIL</p>
           </div>
 
           <form data-form="aftercare" novalidate>
@@ -136,47 +128,28 @@
                   </div>
                 </div>
 
-                <div class="sac-form-card">
-                  <label for="private_model_message">ข้อความส่วนตัวถึง Model <span class="sac2-optional">ไม่บังคับ</span></label>
-                  <textarea id="private_model_message" name="private_model_message" maxlength="2000" placeholder="เช่น ขอบคุณที่ดูแลดีมาก วันนี้สบายใจครับ"></textarea>
-                  <p class="sac2-hint">ส่งแบบ private โดยค่าเริ่มต้น ไม่ใช่ public review</p>
-                </div>
-
-                <div class="sac-form-card">
-                  <label for="private_mmd_message">ข้อความส่วนตัวถึง MMD <span class="sac2-optional">ไม่บังคับ</span></label>
-                  <textarea id="private_mmd_message" name="private_mmd_message" maxlength="4000" placeholder="มีอะไรที่อยากให้ MMD จำไว้สำหรับครั้งต่อไป บอกตรงนี้ได้ครับ"></textarea>
-                  <p class="sac2-hint">ข้อความนี้แยกจากข้อความถึง Model</p>
-                </div>
-
-                <div class="sac-form-card is-wide sac2-care-box">
-                  <details data-care-details>
-                    <summary>มีบางอย่างไม่โอเค / อยากให้ MMD ช่วยดู <span>+</span></summary>
-                    <div class="sac2-care-body">
-                      <p>เลือกได้ถ้าเกี่ยวกับ Privacy, Safety, Payment หรือไม่ตรงบรีฟ ระบบจะเสนอ Private Care หลังส่ง และคุณสามารถเปิด Recovery ได้ทันที</p>
-                      <div class="sac2-tags sac2-issue-tags" data-issue-tags>
-                        ${ISSUE_TAGS.map(([code, label]) => `<button type="button" data-issue-tag="${code}" aria-pressed="false">${label}</button>`).join('')}
-                      </div>
-                      <a class="sac-btn sac-ghost sac2-inline-btn" data-recovery-link href="${signedPath(RECOVERY_PATH)}">เปิด Private Care / Recovery</a>
-                    </div>
-                  </details>
+                <div class="sac-form-card is-wide">
+                  <label for="private_mmd_message">ข้อความส่วนตัวถึง SĪGIL <span class="sac2-optional">ไม่บังคับ</span></label>
+                  <textarea id="private_mmd_message" name="private_mmd_message" maxlength="4000" placeholder="บอกสิ่งที่อยากให้ SĪGIL รับรู้ได้ตรงนี้"></textarea>
                 </div>
               </div>
 
               <div class="sac-actions sac2-submit-row">
-                <button class="sac-btn sac-primary" type="submit" data-submit>ส่งรีวิวส่วนตัวให้ MMD</button>
+                <button class="sac-btn sac-primary" type="submit" data-submit>ส่งรีวิวส่วนตัวให้ SĪGIL</button>
                 <span class="sac2-submit-note">คะแนน 1–5 ดาว</span>
               </div>
             </fieldset>
           </form>
 
           <div class="sac2-result" data-result hidden></div>
+          <a class="sac-btn sac-ghost" data-private-complaint hidden>แจ้งเรื่องให้ Aftercare ตรวจสอบ</a>
         </section>
 
         <section class="sac-panel" aria-label="Aftercare privacy note">
           <div class="sac-head">
             <p class="sac-kicker">PRIVACY BY DESIGN</p>
             <h2>ข้อความของคุณเป็นส่วนตัว</h2>
-            <p>รีวิวนี้ไม่เผยแพร่สาธารณะ ถ้ามีเรื่องที่ไม่สบายใจ เปอร์ช่วยตรวจสอบให้ได้ครับ</p>
+            <p>รีวิวนี้ส่งถึงผู้ดูแล SĪGIL หากมีเรื่องที่อยากให้ตรวจสอบ ใช้ปุ่มแจ้งเรื่องให้ Aftercare ได้ครับ</p>
           </div>
         </section>
       </main>
@@ -202,9 +175,6 @@
     root.querySelectorAll('[data-quick-tag]').forEach((button) => {
       button.addEventListener('click', () => toggleTag(button, quickTags, button.dataset.quickTag));
     });
-    root.querySelectorAll('[data-issue-tag]').forEach((button) => {
-      button.addEventListener('click', () => toggleTag(button, issueTags, button.dataset.issueTag));
-    });
     root.querySelector('[data-approve-completion]')?.addEventListener('click', approveCompletion);
     root.querySelector('[data-form="aftercare"]')?.addEventListener('submit', submitAftercare);
   }
@@ -220,8 +190,8 @@
 
   async function verifySignedSession() {
     if (!token) {
-      setGate('locked', 'ต้องเปิดจากลิงก์ Confirmation ของ MMD', 'ลิงก์นี้ไม่มี signed confirmation token จึงไม่สามารถเปิดหรือส่ง Aftercare ได้', 'LOCKED');
-      setSessionCard('Signed link required', 'กลับไปเปิดลิงก์ Job Confirmation ที่ MMD ส่งให้คุณ', 'Locked');
+      setGate('locked', 'ต้องเปิดจากลิงก์ Confirmation ของ SĪGIL', 'ลิงก์นี้ไม่มี signed confirmation token จึงไม่สามารถเปิดหรือส่ง Aftercare ได้', 'LOCKED');
+      setSessionCard('Signed link required', 'กลับไปเปิดลิงก์ Job Confirmation ที่ SĪGIL ส่งให้คุณ', 'Locked');
       return;
     }
 
@@ -237,21 +207,21 @@
     } catch (error) {
       const code = clean(error?.message);
       setGate('locked', 'ยืนยันลิงก์นี้ไม่ได้', humanVerificationError(code), 'LOCKED');
-      setSessionCard('Session not verified', 'MMD ไม่แสดงรายละเอียดหรือรับ feedback เมื่อ signed context ยืนยันไม่ได้', 'Locked');
+      setSessionCard('Session not verified', 'เปิดรายละเอียดและส่งรีวิวได้เมื่อยืนยันลิงก์งานสำเร็จ', 'Locked');
     }
   }
 
   function renderVerifiedDetails(data) {
     const session = data?.customer_session;
     const lifecycle = clean(session?.lifecycle_state) || 'unknown';
-    text('[data-model-name]', clean(data?.model_name) || 'MMD Model');
+    text('[data-model-name]', clean(data?.model_name) || 'นายแบบ');
     text('[data-job-date]', formatDate(data?.job_date));
     text('[data-session-state]', lifecycle);
     setSubmitState(false);
 
     if (!session || session?.schema !== 'customer_session_v2' || session?.source_available !== true) {
       setGate('locked', 'ยังตรวจ Aftercare state ไม่ได้', 'Customer Session source ยังไม่พร้อม จึงปิดการส่ง feedback แบบ fail-closed ไว้ก่อน', 'WAITING');
-      setSessionCard('รอข้อมูล Session', 'MMD ยืนยันตัวตนได้แล้ว แต่ยังยืนยันสถานะงานสำหรับ Aftercare ไม่ได้', lifecycle);
+      setSessionCard('รอข้อมูล Session', 'SĪGIL ยืนยันตัวตนได้แล้ว แต่ยังยืนยันสถานะงานสำหรับ Aftercare ไม่ได้', lifecycle);
       return;
     }
 
@@ -264,20 +234,26 @@
 
     const approved = session.aftercare.customer_approved === true;
     const reviewed = session.aftercare.review_submitted === true;
+    const complaint = root.querySelector('[data-private-complaint]');
+    const sessionId = clean(data?.session_id);
+    if (complaint && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(sessionId)) {
+      complaint.href = '/my-mmd/?session_id=' + encodeURIComponent(sessionId);
+      complaint.hidden = false;
+    }
     text('[data-completion-status]', approved ? 'บันทึกการยืนยันจบ Session แล้วครับ' : 'รอการยืนยันจบ Session จากคุณ');
     if (reviewed) {
-      setGate('done', 'รับรีวิวส่วนตัวแล้ว', 'MMD บันทึกคะแนนและข้อความเป็นข้อมูลส่วนตัวเรียบร้อย', 'RECEIVED');
+      setGate('done', 'รับรีวิวส่วนตัวแล้ว', 'SĪGIL บันทึกคะแนนและข้อความเป็นข้อมูลส่วนตัวเรียบร้อย', 'RECEIVED');
       setSessionCard('Aftercare received', 'รับรีวิวส่วนตัวของ Session นี้แล้วครับ', lifecycle);
     } else if (approved) {
-      setGate('ready', 'บันทึกการยืนยันจบ Session แล้ว', 'ขอบคุณที่ให้ MMD ดูแลวันนี้ครับ', 'CONFIRMED');
+      setGate('ready', 'บันทึกการยืนยันจบ Session แล้ว', 'ขอบคุณที่ให้ SĪGIL ดูแลวันนี้ครับ', 'CONFIRMED');
       setSessionCard('Completion confirmed', 'บันทึกการยืนยันจบ Session แล้วครับ', lifecycle);
     } else if (lifecycle !== 'separated') {
-      text('[data-completion-status]', 'ยังยืนยันการจบ Session ไม่ได้ กรุณาติดต่อ MMD ผ่าน Private Care ครับ');
-      setGate('waiting', 'รอ MMD ตรวจสอบการจบ Session', 'ยังยืนยันหลักฐานการจบ Session ไม่ได้ครับ', 'WAITING');
-      setSessionCard('Completion pending', 'กรุณาติดต่อ MMD ผ่าน Private Care ครับ', lifecycle);
+      text('[data-completion-status]', 'ยังยืนยันการจบ Session ไม่ได้ กรุณาติดต่อ SĪGIL ผ่าน Private Care ครับ');
+      setGate('waiting', 'รอ SĪGIL ตรวจสอบการจบ Session', 'ยังยืนยันหลักฐานการจบ Session ไม่ได้ครับ', 'WAITING');
+      setSessionCard('Completion pending', 'กรุณาติดต่อ SĪGIL ผ่าน Private Care ครับ', lifecycle);
     } else {
       setGate('ready', 'รอคุณยืนยันจบ Session', 'Model ยืนยันว่าแยกจากกันแล้วครับ', 'READY');
-      setSessionCard('Session separated', `Session กับ ${clean(data?.model_name) || 'MMD Model'} รอการยืนยันจากคุณ`, lifecycle);
+      setSessionCard('Session separated', `Session กับ ${clean(data?.model_name) || 'นายแบบ'} รอการยืนยันจากคุณ`, lifecycle);
     }
   }
 
@@ -311,24 +287,23 @@
       return;
     }
     if (details.customer_session.aftercare.review_submitted === true) return;
-    if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
-      showToast('กรุณาเลือกคะแนน 1–5 ดาวก่อนส่งครับ');
+    const form = event.currentTarget;
+    const fd = new FormData(form);
+    const message = clean(fd.get('private_mmd_message'));
+    if (!rating && !message) {
+      showToast('กรุณาให้ดาวหรือเขียนข้อความก่อนส่งครับ');
       root.querySelector('[data-rating-value]')?.focus();
       return;
     }
 
-    const form = event.currentTarget;
-    const fd = new FormData(form);
     const sessionId = clean(details?.session_id);
     const payload = {
-      action: 'submit_review',
+      action: 'submit_private_review',
       t: token,
-      rating,
+      rating: rating || null,
       idempotency_key: idempotencyKey(sessionId, 'submit_review'),
       quick_tags: [...quickTags],
-      issue_tags: [...issueTags],
-      private_model_message: clean(fd.get('private_model_message')),
-      private_mmd_message: clean(fd.get('private_mmd_message')),
+      private_mmd_message: message,
     };
 
     await sendAftercare(payload);
@@ -353,7 +328,7 @@
     const approving = payload.action === 'approve_completion';
     submitting = payload.action;
     setSubmitState(true);
-    showToast(approving ? 'กำลังบันทึกการยืนยันจบ Session...' : 'กำลังส่งรีวิวส่วนตัวให้ MMD...');
+    showToast(approving ? 'กำลังบันทึกการยืนยันจบ Session...' : 'กำลังส่งรีวิวส่วนตัวให้ SĪGIL...');
     try {
       const response = await post(SUBMIT_URL, payload);
       const data = await response.json().catch(() => ({}));
@@ -403,7 +378,7 @@
     result.innerHTML = `
       <div class="sac2-success">
         <span>${data?.idempotent ? 'ALREADY RECEIVED' : 'RECEIVED'}</span>
-        <h3>ขอบคุณครับ MMD รับ Aftercare แล้ว</h3>
+        <h3>ขอบคุณครับ SĪGIL รับ Aftercare แล้ว</h3>
         <p>คะแนนและข้อความถูกบันทึกเป็นข้อมูลส่วนตัวของ Session นี้แล้ว${privateCare ? ' และมีสัญญาณที่เหมาะกับ Private Care' : ''}</p>
         <div class="sac-actions">
           ${privateCare ? `<a class="sac-btn sac-primary" href="${escapeAttr(recoveryUrl || signedPath(RECOVERY_PATH))}">ไป Private Care</a>` : ''}
@@ -411,8 +386,8 @@
         </div>
       </div>`;
     result.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
-    setGate('done', 'รับ Aftercare แล้ว', 'MMD บันทึก feedback ของ Session นี้เรียบร้อย', 'RECEIVED');
-    showToast('ส่งแล้วครับ ขอบคุณที่ให้ MMD ดูแลวันนี้');
+    setGate('done', 'รับ Aftercare แล้ว', 'SĪGIL บันทึก feedback ของ Session นี้เรียบร้อย', 'RECEIVED');
+    showToast('ส่งแล้วครับ ขอบคุณที่ให้ SĪGIL ดูแลวันนี้');
   }
 
   function setGate(mode, title, copy, badge) {
@@ -442,7 +417,7 @@
     const button = root.querySelector('[data-submit]');
     if (!button) return;
     button.disabled = isBusy;
-    button.textContent = isBusy && submitting === 'submit_review' ? 'กำลังส่ง...' : 'ส่งรีวิวส่วนตัวให้ MMD';
+    button.textContent = isBusy && submitting === 'submit_private_review' ? 'กำลังส่ง...' : 'ส่งรีวิวส่วนตัวให้ SĪGIL';
   }
 
   function idempotencyKey(sessionId, action) {
@@ -486,17 +461,17 @@
   }
 
   function humanVerificationError(code) {
-    if (/expired|410/.test(code)) return 'ลิงก์นี้หมดอายุแล้ว กรุณาใช้ลิงก์ Confirmation ล่าสุดจาก MMD';
+    if (/expired|410/.test(code)) return 'ลิงก์นี้หมดอายุแล้ว กรุณาใช้ลิงก์ Confirmation ล่าสุดจาก SĪGIL';
     if (/role|403/.test(code)) return 'ลิงก์นี้ไม่ใช่ Customer Confirmation จึงเปิด Aftercare ไม่ได้';
-    return 'MMD ยืนยัน signed session จากลิงก์นี้ไม่ได้ จึงปิดข้อมูลและการส่ง feedback ไว้';
+    return 'SĪGIL ยืนยัน signed session จากลิงก์นี้ไม่ได้ จึงปิดข้อมูลและการส่ง feedback ไว้';
   }
 
   function humanSubmitError(code) {
     if (code === 'aftercare_wait_for_separated') return 'งานจบแล้ว แต่ยังต้องรอ separated ก่อนเปิด Aftercare ครับ';
     if (code === 'aftercare_not_available') return 'Aftercare ยังไม่พร้อมสำหรับ Session นี้ครับ';
     if (code === 'customer_completion_required') return 'กรุณายืนยันจบ Session ก่อนส่งรีวิวครับ';
-    if (code === 'customer_completion_not_available' || code === 'completion_evidence_review_required') return 'ยังยืนยันจบ Session ไม่ได้ กรุณาติดต่อ MMD ผ่าน Private Care ครับ';
-    if (/confirmation|token|401|403|410/.test(code)) return 'signed confirmation ใช้งานไม่ได้ กรุณาเปิดลิงก์ล่าสุดจาก MMD';
+    if (code === 'customer_completion_not_available' || code === 'completion_evidence_review_required') return 'ยังยืนยันจบ Session ไม่ได้ กรุณาติดต่อ SĪGIL ผ่าน Private Care ครับ';
+    if (/confirmation|token|401|403|410/.test(code)) return 'signed confirmation ใช้งานไม่ได้ กรุณาเปิดลิงก์ล่าสุดจาก SĪGIL';
     return 'ตอนนี้ส่ง Aftercare ไม่สำเร็จ ข้อมูลที่พิมพ์ยังอยู่ในหน้า ลองส่งอีกครั้งได้ครับ';
   }
 
