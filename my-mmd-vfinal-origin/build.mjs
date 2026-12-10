@@ -39,6 +39,8 @@ export const typeOf = key => TYPES[key.split('.').pop()] ?? null;
 const isText = key => /\.(?:html|js|css|svg|json)$/.test(key);
 const b64 = text => Buffer.from(text, 'base64');
 
+export const CURATED_BOOKING_URL = 'https://www.mmdbkk.com/profiles#profiles';
+export const SIGIL_BOOKING_URL = 'https://sigil.mmdbkk.com/sigil/booking?scope=private&mode=search';
 export const OVERLAY_FILES = ['vfinal-production.css', 'vfinal-production.js'];
 
 // Files the staging gateway serves from its own modules (they win over the skin copy).
@@ -84,10 +86,12 @@ export const RUNTIME_PATCHES = [
     }`,
   },
   {
-    // Booking V Final is not on Production yet; never send members to the old /booking pages.
+    // Members book on the live booking pages, by the verified world (owner, 10 Dec):
+    // Curated starts from the public profiles catalog, SĪGIL from the private booking
+    // (the same targets Kenji uses). Staging keeps its own QA booking.
     file: 'next-runtime.js',
     find: `    if (isCustomerApp || isIsolatedQa) return w === 'sigil' ? '/sigil/booking' : '/booking';`,
-    replace: `    if (isCustomerApp) return '/member/kenji';
+    replace: `    if (isCustomerApp) return rt.brand === 'sigil' ? '${SIGIL_BOOKING_URL}' : '${CURATED_BOOKING_URL}';
     if (isIsolatedQa) return w === 'sigil' ? '/sigil/booking' : '/booking';`,
   },
   {
