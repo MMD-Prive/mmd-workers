@@ -125,6 +125,28 @@ body:has(#sigil-pay-v21.atelier){background:#0B0E10}
 #sigil-pay-v21.atelier :is(.sp21__body,.sp21__hint,.sp21__summary-bottom p,.sp21__state p,.sp21__consent,.sp21__proof-state){font-size:16px;line-height:1.55}
 #sigil-pay-v21.atelier :is(.sp21__method-copy strong,.sp21__btn,.sp21__primary-pay){font-size:16px}
 #sigil-pay-v21.atelier .sp21__method-copy small{font-size:14px}
+
+/* Checkout hero uses the existing published artwork behind the amount and action. */
+#sigil-pay-v21.atelier .sp21__summary{
+  min-height:280px;
+  display:flex;
+  flex-direction:column;
+  justify-content:flex-end;
+  padding:84px 18px 18px;
+  background:
+    linear-gradient(0deg,#171B1D 4%,rgba(23,27,29,.97) 29%,rgba(23,27,29,.86) 54%,rgba(11,14,16,.16) 100%),
+    #171B1D url("https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6af41b8db080c6cad30524ea_SIGIL-Private-Renewal-Hero-16x9.png") 63% 23%/cover no-repeat;
+}
+#sigil-pay-v21.atelier .sp21__summary::after{display:none}
+#sigil-pay-v21.atelier .sp21__summary-bottom{margin-top:12px}
+@media(min-width:850px){
+  #sigil-pay-v21.atelier .sp21__summary{
+    min-height:300px;padding:28px 30px;
+    background:
+      linear-gradient(90deg,#171B1D 0%,rgba(23,27,29,.96) 35%,rgba(23,27,29,.78) 60%,rgba(11,14,16,.20) 100%),
+      #171B1D url("https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6af41b8db080c6cad30524ea_SIGIL-Private-Renewal-Hero-16x9.png") center 25%/cover no-repeat;
+  }
+}
 </style>
 <script id="sigil-pay-lv15-layout">
 (() => {
