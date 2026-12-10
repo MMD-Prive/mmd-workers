@@ -110,7 +110,9 @@ export async function readModelSources(env, modelId) {
       const status = clean(fields['Ownership Status']).toLowerCase();
       if (ended.has(status)) continue;
       const ids = linkedIds(fields.Partner);
-      if (status !== 'verified' || ids.length !== 1 || !rec(ids[0])) {
+      const approvedActive = status === 'active' &&
+        Number.isFinite(Date.parse(clean(fields['Approved At']))) && Boolean(clean(fields['Approved By']));
+      if ((status !== 'verified' && !approvedActive) || ids.length !== 1 || !rec(ids[0])) {
         uncertain = true;
         continue;
       }

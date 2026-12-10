@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createCredentialBoundAdminSession} from './src/credential-bound-admin-session.js';
-import {handleCreateJobDriveDiscovery,resolveChosenJobPartner,listWorkingPartners,driveSearchErrorCode} from './src/create-job-drive-discovery.js';
+import {handleCreateJobDriveDiscovery,resolveChosenJobPartner,readModelSources,listWorkingPartners,driveSearchErrorCode} from './src/create-job-drive-discovery.js';
 const origin='https://www.mmdbkk.com';
 const env={ADMIN_LOGIN_CREDENTIAL:'test',ADMIN_SESSION_SECRET:'test-secret',AIRTABLE_API_KEY:'test',AIRTABLE_BASE_ID:'appTest'};
 const folder={drive_folder_id:'folderBrew1234567',folder_name:'Brew TN',folder_path:'MMD Private Models/Standard Package/Straight/Brew TN',folder_scope_key:'private:drive:folderBrew1234567',lane:'private',drive_folder_url:'https://drive.google.com/drive/folders/folderBrew1234567'};
@@ -73,3 +73,43 @@ test('chosen Partner name comes from a verified Model relationship; free text is
     restore();
   }
 });
+
+const referralModel = 'recBrew00000000001';
+const approvedReferral = {
+  Model: [referralModel], Partner: [partner.id], 'Ownership Status': 'active',
+  'Approved At': '2026-11-20T00:00:00.000Z', 'Approved By': 'boss_per',
+};
+for (const [label, rows, expected] of [
+  ['approved active', [approvedReferral], 'verified'],
+  ['active without approval evidence', [{...approvedReferral, 'Approved At': undefined, 'Approved By': undefined}], 'review_required'],
+  ['blank status', [approvedReferral, {...approvedReferral, 'Ownership Status': ''}], 'review_required'],
+  ['conflicting approved partners', [approvedReferral, {...approvedReferral, Partner: ['recOther000000001']}], 'review_required'],
+  ['transferred alone', [{...approvedReferral, 'Ownership Status': 'transferred'}], 'unknown'],
+  ['revoked alone', [{...approvedReferral, 'Ownership Status': 'revoked'}], 'unknown'],
+  ['replacement after transfer', [approvedReferral, {...approvedReferral, Partner: ['recOther000000001'], 'Ownership Status': 'transferred'}], 'verified'],
+]) {
+  test('Create Job source resolution: ' + label, async () => {
+    let partnerReads = 0;
+    const restore = mock(async url => {
+      const path = new URL(url).pathname;
+      if (path.endsWith('/Referrals')) {
+        return Response.json({records: rows.map((fields, i) => ({id: 'referral-' + i, fields}))});
+      }
+      assert.ok(path.endsWith('/Partners/' + partner.id), path);
+      partnerReads++;
+      return Response.json(partner);
+    });
+    try {
+      const result = await readModelSources({...env, AIRTABLE_TABLE_MODEL_REFERRALS: 'Referrals', AIRTABLE_TABLE_MODEL_PARTNERS: 'Partners'}, referralModel);
+      assert.equal(result.status, expected);
+      assert.equal(partnerReads, expected === 'verified' ? 1 : 0);
+      if (expected === 'verified') {
+        assert.equal(result.items.length, 1);
+        assert.equal(result.items[0].partner_name, 'Kendo');
+        assert.match(result.items[0].source_revision, /^[a-f0-9]{64}$/);
+      } else assert.deepEqual(result.items, []);
+    } finally {
+      restore();
+    }
+  });
+}
