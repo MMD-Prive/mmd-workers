@@ -481,6 +481,10 @@
       details = d;
       R.dataset.workLane = ["private_model", "public_model"].includes(d.model_work_lane)
         ? d.model_work_lane : "";
+      R.toggleAttribute("data-confirm-neutral", d.neutral === true);
+      if (d.model_work_lane === "public_model" && d.neutral !== true) {
+        R.querySelector(".mjc16__eyebrow").textContent = "CURATED";
+      }
       const p = d.pricing || {};
       E.model.textContent = str(d.model_name) || "—";
       E.type.textContent = work(d.job_type);
