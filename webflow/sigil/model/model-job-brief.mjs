@@ -39,6 +39,11 @@ export function renderModelJobBrief(root,session){
   dt.textContent=label;dd.textContent=value;row.append(dt,dd);list.append(row);
  }
  fragment.append(list);
+ const pending=session.pending_confirmation==='customer_confirmation_pending'?'รอลูกค้ายืนยันรายละเอียดนัด ก่อนกดออกเดินทาง'
+  :session.pending_confirmation==='model_confirmation_pending'?'เปิดลิงก์ยืนยันงานและกดยืนยันรายละเอียด ก่อนกดออกเดินทาง':'';
+ if(pending){
+  const message=doc.createElement('p');message.textContent=pending;fragment.append(message);
+ }
  if(paid){
   const receipt=doc.createElement('p');receipt.textContent='โอนค่าตัว '+rate+' · '+new Intl.DateTimeFormat('th-TH',{timeZone:'Asia/Bangkok',dateStyle:'medium',timeStyle:'short'}).format(new Date(proof.paid_at));fragment.append(receipt);
  }

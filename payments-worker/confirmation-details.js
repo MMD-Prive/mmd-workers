@@ -1,3 +1,4 @@
+import { privateThirtyPercentDeposit } from "../shared/sigil-deposit-start.mjs";
 import { getPublicMembershipPackage } from "../shared/payment-intelligence.mjs";
 import { hasLegacyLiffSignupRenewalAmount, isLiffSignupSessionId, isPrivateLiffSignupPayment } from "../shared/private-liff-signup-payment.mjs";
 import { verifyConfirmToken } from "./index.js";
@@ -242,12 +243,17 @@ export async function handleConfirmationDetails(request, env = {}) {
       display.liff_url = ['deposit', 'full', 'final', 'balance'].includes(display.stage)
         && display.amount_due_thb > 0 && display.accepting_payment !== false && !display.verified && !display.proof_received
         ? `https://miniapp.line.me/2010830159-0n1O3ANK?t=${encodeURIComponent(token)}` : null;
+      const depositDue = privateThirtyPercentDeposit(fields);
       return withCors(request, env, json({
         ...common,
         package_code: text(fields[field(env.AT_SESSIONS__PACKAGE_CODE, "fldp6xNSvxDh5pjR9")], 120),
         payment_ref: activePaymentRef,
         amount_thb: net,
         pricing: safePricing,
+        ...(depositDue ? {
+          deposit_ready_for_confirmation:
+            (balanceProjection?.summary.verified_deposit_thb ?? 0) >= depositDue,
+        } : {}),
         billing: customerBillingBreakdown(pricing, balanceProjection?.summary.total_amount_thb ?? net,
           fields['fld703jI4zQ0CYMHh'] ?? fields.travel_fee_thb, servicePricing, common.job_type),
         payment_type: balanceProjection?.payment_type || common.payment_type,
