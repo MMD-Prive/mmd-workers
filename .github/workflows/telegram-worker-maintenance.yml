@@ -27,6 +27,7 @@ on:
           - menu
           - premium-room
           - topic-smoke
+          - membership-caption-smoke
 
 concurrency:
   group: deploy-telegram-worker-production
@@ -62,7 +63,7 @@ jobs:
           OPERATION: ${{ inputs.operation }}
         run: |
           case "$OPERATION" in
-            webhook|menu|premium-room|topic-smoke) ;;
+            webhook|menu|premium-room|topic-smoke|membership-caption-smoke) ;;
             *) exit 1 ;;
           esac
       - name: Repair webhook only
@@ -85,3 +86,9 @@ jobs:
         env:
           INTERNAL_API_TOKEN: ${{ secrets.INTERNAL_API_TOKEN }}
         run: node scripts/telegram-workflow-operations.mjs topic-smoke
+
+      - name: Post and edit one synthetic membership slip in Topic 20
+        if: inputs.operation == 'membership-caption-smoke'
+        env:
+          PAYMENTS_TELEGRAM_TOKEN: ${{ secrets.AUTH_SERVICE_PAYMENTS_TO_TELEGRAM || secrets.INTERNAL_API_TOKEN }}
+        run: node scripts/telegram-membership-caption-smoke.mjs
