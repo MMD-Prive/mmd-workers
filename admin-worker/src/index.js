@@ -1,4 +1,5 @@
-import { privateThirtyPercentDeposit, privateDepositConfirmationPending } from "../../shared/sigil-deposit-start.mjs";
+import { CURATED_DEPOSIT_POLICY, readCuratedPaymentTerms, validateCuratedPaymentTerms } from "../../shared/curated-payment-terms.mjs";
+import { privateThirtyPercentDeposit, privateDepositConfirmationPending, jobAcknowledgements } from "../../shared/sigil-deposit-start.mjs";
 import { readVerifiedSessionBalance } from "../../payments-worker/verified-session-balance.js";
 import { readSigilAftercareInput, readSigilParticipantAftercare, sigilAftercareError, sigilAftercareJson, sigilAftercareSessionId, submitSigilAftercare } from "../../shared/sigil-aftercare.mjs";
 import { sigilAftercarePage } from "../../shared/sigil-aftercare-page.mjs";
@@ -2668,6 +2669,7 @@ function modelSessionResponseSession(tables, record) {
   const safePayModelThb = Number.isFinite(payModelThb) && payModelThb > 0 ? payModelThb : null;
   const jobDate = str(fields[names.jobDate] || "");
   const pendingConfirmation = normalized === "confirmed" && privateDepositConfirmationPending({}, fields);
+  const deferredCollection = readCuratedPaymentTerms(fields)?.balance_due_when === "after_work";
   const allowedActions = getAllowedModelSessionActions(normalized).filter(action =>
     action !== "start_travel" || isBangkokJobDay(jobDate) && !pendingConfirmation);
   return {
@@ -2677,7 +2679,8 @@ function modelSessionResponseSession(tables, record) {
     state_updated_at: str(fields.model_session_state_updated_at) || null,
     page: modelSessionPageSlug(page),
     route: page?.path || "",
-    allowed_actions: allowedActions,
+    allowed_actions: deferredCollection && normalized === "met_customer" ? ["start_work"] : allowedActions,
+    ...(deferredCollection ? { collection_due: "after_work" } : {}),
     ...(pendingConfirmation ? { pending_confirmation: pendingConfirmation } : {}),
     job_type: str(fields[names.jobType] || ""),
     client_name: str(fields[names.clientName] || ""),
@@ -3050,7 +3053,7 @@ export async function verifyStartWorkPaymentTruth(env, session) {
   return confirmed ? { ok: true } : { ok: false, error: "payment_not_confirmed" };
 }
 
-async function activateFinalPaymentAfterArrival(env, session) {
+async function activateFinalPaymentAfterArrival(env, session, action = "model_mark_arrived") {
   const serviceToken = str(env.AUTH_SERVICE_ADMIN_TO_PAYMENTS);
   if (!serviceToken) return { ok: false, error: "payment_service_auth_not_ready" };
   if (!env.PAYMENTS_WORKER?.fetch) return { ok: false, error: "payment_activation_not_ready" };
@@ -3062,7 +3065,7 @@ async function activateFinalPaymentAfterArrival(env, session) {
     },
     body: JSON.stringify({
       session_id: session.session_id,
-      action: "model_mark_arrived",
+      action,
     }),
   });
   const response = await env.PAYMENTS_WORKER.fetch(request);
@@ -3123,6 +3126,12 @@ async function handleModelSessionAction(req, env) {
   }
 }
 
+async function activateCuratedClosingBalance(env, session) {
+  const activation = await activateFinalPaymentAfterArrival(env, session, "model_mark_work_finished")
+    .catch(() => ({ ok: false, error: "final_payment_activation_failed" }));
+  return { ok: activation.ok, ...(activation.ok ? {} : { error: activation.error }) };
+}
+
 async function applyModelSessionAction({ req, env, body, authContext, action, decline, locationReport }) {
   let reread = await resolveModelSessionContext(req, env, body);
   if (!reread.ok) return modelSessionJson({ ok: false, error: reread.error }, reread.status);
@@ -3137,16 +3146,23 @@ async function applyModelSessionAction({ req, env, body, authContext, action, de
   }
 
   const state = normalizeSessionState(stateInfo.state);
+  const curatedTerms = readCuratedPaymentTerms(reread.session.fields);
+  const deferredCollection = curatedTerms?.balance_due_when === "after_work";
   if (modelCompletionAlreadyRecorded(action, state)) {
     const recordedAt = Date.parse(reread.session.fields.model_session_state_updated_at);
     const age = Date.now() - recordedAt;
     const receipts = action === "confirm_separated" && state === "separated" && age >= 0 && age < 23 * 3600000
       ? await modelCompletionNotices(env, reread.session)
       : {};
-    return modelSessionJson({ ok: true, idempotent: true, session: modelSessionResponseSession(reread.tables, reread.session), ...receipts });
+    const session = modelSessionResponseSession(reread.tables, reread.session);
+    if (action === "mark_work_finished" && deferredCollection && curatedTerms.deposit_amount_thb > 0) {
+      receipts.final_payment_activation = await activateCuratedClosingBalance(env, session);
+    }
+    return modelSessionJson({ ok: true, idempotent: true, session, ...receipts });
   }
 
-  const transition = resolveModelSessionTransition(action, stateInfo.state);
+  const deferredStart = deferredCollection && state === "met_customer" && action === "start_work";
+  const transition = deferredStart ? { ok: true, to: "work_started" } : resolveModelSessionTransition(action, stateInfo.state);
   if (!transition.ok) return modelSessionJson({ ok: false, error: "invalid_transition" }, 409);
 
   if (transition.to === "final_payment_confirmed") {
@@ -3196,11 +3212,25 @@ async function applyModelSessionAction({ req, env, body, authContext, action, de
       return modelSessionJson({ ok: false, error: "payment_gate_not_ready" }, 503);
     }
   }
-  if (action === "mark_arrived") {
+  if (deferredCollection && ["start_travel", "mark_arrived", "start_work"].includes(action)) {
+    const ack = jobAcknowledgements(env, reread.session.fields);
+    if (!Number.isFinite(ack.customer) || !Number.isFinite(ack.model)) {
+      return modelSessionJson({ ok: false, error: "curated_confirmation_required" }, 409);
+    }
+    try {
+      const ledger = await readVerifiedSessionBalance(env, reread.session);
+      if (ledger.verified_deposit_thb < curatedTerms.deposit_amount_thb) {
+        return modelSessionJson({ ok: false, error: "verified_deposit_required" }, 409);
+      }
+    } catch {
+      return modelSessionJson({ ok: false, error: "payment_gate_not_ready" }, 503);
+    }
+  }
+  if (action === "mark_arrived" && !deferredCollection) {
     const activation = await activateFinalPaymentAfterArrival(env, currentSession);
     if (!activation.ok) return modelSessionJson({ ok: false, error: activation.error }, 503);
   }
-  if (action === "start_work") {
+  if (action === "start_work" && !deferredStart) {
     const payment = await verifyStartWorkPaymentTruth(env, currentSession);
     if (!payment.ok) return modelSessionJson({ ok: false, error: payment.error }, 403);
   }
@@ -3229,6 +3259,9 @@ async function applyModelSessionAction({ req, env, body, authContext, action, de
     : ["start_travel", "mark_nearby", "mark_arrived", "report_wrong_location"].includes(action)
       ? { notification: await notifyTravelEvent(env, savedRecord, locationReport ? locationReport.report_id : action, action) }
       : {};
+  if (action === "mark_work_finished" && deferredCollection && curatedTerms.deposit_amount_thb > 0) {
+    delivery.final_payment_activation = await activateCuratedClosingBalance(env, currentSession);
+  }
   if (locationReport) delivery.owner_notification = await notifyOwnerWrongLocation(env, savedRecord, locationReport, locationEta);
 
   const memberReplyRefreshQueued = ["mark_work_finished", "confirm_separated"].includes(action)
@@ -6410,7 +6443,7 @@ async function createAdminJob(env, body) {
   }
 
   const publicJob = normalizePublicJobV2(body, jobVisibility);
-  const client_name = strReq(body.client_name || body.client_lineage?.client_name, "client_name");
+  const client_name = strReq(body.client_lineage?.per_rename || body.client_name || body.client_lineage?.client_name, "client_name");
   const model_name = strReq(body.model_name || model.model_name, "model_name");
   const job_type = publicJob?.format || strReq(body.job_type || work.job_lane || work.work_type, "job_type");
   const job_date = strReq(body.job_date || jobDetails.job_date, "job_date");
@@ -6459,12 +6492,24 @@ async function createAdminJob(env, body) {
   if (privateModelDeposit && (!Number.isInteger(deposit_percent) || deposit_percent < 20 || deposit_percent > 40 || deposit_percent % 5 !== 0)) {
     throw new CreateSessionAccessError("invalid_private_model_deposit_percent", "Private Model deposit must be 20–40% in steps of 5%.");
   }
+  let curatedTerms;
+  if (body.curated_payment_terms != null) {
+    const clientRecordId = str(body.client_record_id || body.client_id || body.client_lineage?.client_id);
+    if (!publicJob || jobVisibility !== "public" || !/^rec[A-Za-z0-9]{6,32}$/.test(clientRecordId) ||
+        jobDetails.operational_status === "pending_client_link") {
+      throw new CreateSessionAccessError("curated_payment_terms_scope_invalid", "Curated terms require a linked customer and structured Curated job.", 400);
+    }
+    curatedTerms = validateCuratedPaymentTerms(body.curated_payment_terms, service_amount_thb);
+    if (payment_type !== (curatedTerms.deposit_amount_thb ? "deposit" : "full")) {
+      throw new CreateSessionAccessError("curated_payment_stage_mismatch", "Payment stage conflicts with the agreed deposit.", 400);
+    }
+  }
   const depositBasis = service_amount_thb + Math.max(0, original_amount_thb - amount_thb);
-  const deposit_amount_thb = payment_type !== "deposit" ? undefined : privateModelDeposit
+  const deposit_amount_thb = curatedTerms ? curatedTerms.deposit_amount_thb : payment_type !== "deposit" ? undefined : privateModelDeposit
     ? Math.min(service_amount_thb, Math.ceil(depositBasis * deposit_percent / 100 / 500) * 500)
     : Math.min(service_amount_thb, Math.ceil((jobVisibility === "public" ? depositBasis * 20 : service_amount_thb * CUSTOMER_DEPOSIT_PERCENT) / 100));
   const customerJobTotal = jobTotalWithTravel(service_amount_thb, amount_thb, body.travel_fee_thb, rawNote);
-  const balance_amount_thb = payment_type === "deposit"
+  const balance_amount_thb = curatedTerms || payment_type === "deposit"
     ? Math.max(0, customerJobTotal - deposit_amount_thb)
     : 0;
 
@@ -6496,8 +6541,8 @@ async function createAdminJob(env, body) {
       discount_basis_thb: servicePricing?.client_gross_amount_thb ?? customerDiscount?.basis_thb,
       discount_rounding: (servicePricing?.discount || customerDiscount).rounding || "cent",
     } : {}),
-    ...(privateModelDeposit ? { deposit_policy: "private_model_v1" } : jobVisibility === "public" ? { deposit_policy: "public_model_v1" } : {}),
-    deposit_percent,
+    ...(curatedTerms ? { deposit_policy: CURATED_DEPOSIT_POLICY, curated_payment_terms: curatedTerms } : privateModelDeposit ? { deposit_policy: "private_model_v1" } : jobVisibility === "public" ? { deposit_policy: "public_model_v1" } : {}),
+    ...(curatedTerms ? {} : { deposit_percent }),
     deposit_amount_thb,
     balance_amount_thb,
     operational_status: jobDetails.operational_status === "pending_client_link" ? "pending_client_link" : undefined,
@@ -6553,8 +6598,9 @@ async function createAdminJob(env, body) {
   if (!model_confirmation_url) throw new Error("missing_model_confirmation_url");
   if (!customer_payment_url) throw new Error("missing_customer_payment_url");
 
-  // Confirmation URLs are minted and stored server-side, but are withheld from
-  // the Create Job browser response until official payment approval.
+  // Confirmations for ordinary jobs are held until payment approval. An explicitly
+  // agreed no-deposit job can be shared by the authenticated owner after Create Job.
+  const noDeposit = curatedTerms?.deposit_amount_thb === 0;
   assertConfirmationUrlPair(customer_confirmation_url, model_confirmation_url);
 
   let ownerJobGrantStatus = privateGate?.ownerJobGrant ? "reserved" : "not_used";
@@ -6579,7 +6625,7 @@ async function createAdminJob(env, body) {
       payment_type,
       deposit_amount_thb,
       balance_amount_thb,
-      customer_payment_url,
+      ...(noDeposit ? { collection_after_work: true } : { customer_payment_url }),
       public_job: publicJob || undefined,
     });
     if (notification) notificationStatus = notification.ok && notification.data?.ok !== false ? "sent" : "failed";
@@ -6591,15 +6637,16 @@ async function createAdminJob(env, body) {
   return {
     session_id,
     payment_ref,
-    customer_payment_url,
-    payment_dispatch_state: "awaiting_payment_approval",
-    confirmation_release_state: "held_until_payment_approved",
+    ...(noDeposit ? { customer_confirmation_url, model_confirmation_url } : { customer_payment_url }),
+    ...(curatedTerms ? { curated_payment_terms: curatedTerms } : {}),
+    payment_dispatch_state: noDeposit ? "due_after_work" : "awaiting_payment_approval",
+    confirmation_release_state: noDeposit ? "agreed_no_deposit" : "held_until_payment_approved",
     notification_status: notificationStatus,
     owner_job_grant_status: ownerJobGrantStatus,
     payment_type,
-    amount_due_thb: payment_type === "full" ? customerJobTotal : deposit_amount_thb,
+    amount_due_thb: noDeposit ? 0 : payment_type === "full" ? customerJobTotal : deposit_amount_thb,
     ...(publicJob ? { public_job: publicJob } : {}),
-    ...(payment_type === "deposit" ? { deposit_percent, deposit_amount_thb } : {}),
+    ...(payment_type === "deposit" ? { ...(curatedTerms ? {} : { deposit_percent }), deposit_amount_thb } : {}),
     balance_amount_thb,
   };
 }
@@ -6630,7 +6677,7 @@ async function notifyJobCreated(env, data) {
   if (!env.TELEGRAM_INTERNAL_SEND_URL || !env.INTERNAL_TOKEN) return;
 
   const lines = [
-    "💳 <b>JOB CREATED · PAYMENT REQUIRED</b>",
+    data.collection_after_work ? "🗓️ <b>CURATED · ชำระเมื่อจบงาน</b>" : "💳 <b>JOB CREATED · PAYMENT REQUIRED</b>",
     `Client: <b>${escHtml(data.client_name)}</b>`,
     `Model: <b>${escHtml(data.model_name)}</b>`,
     `Type: <b>${escHtml(data.job_type)}</b>`,

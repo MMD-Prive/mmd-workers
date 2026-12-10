@@ -149,70 +149,161 @@
   const layoutStyle = document.createElement("style");
   layoutStyle.textContent = `
     #mmd-payment-confirmation .mpc-card {max-width: 580px; margin-inline: auto}
-    #mmd-payment-confirmation .mpc-price-breakdown {margin: 22px 0; display: grid; gap: 8px}
-    #mmd-payment-confirmation .mpc-price-breakdown[hidden] {display: none}
-    #mmd-payment-confirmation .mpc-price-breakdown .mpc-summary-item {padding: 12px 14px; min-height: 48px; border: 1px solid var(--at-line, rgba(150,130,110,.25)); border-radius: 12px}
+    #mmd-payment-confirmation .mpc-quote-cover {
+      margin: 20px 0; padding: 14px 16px; border: 1px solid var(--at-line);
+      border-radius: 14px; background: var(--at-panel); color: var(--at-text);
+    }
+    #mmd-payment-confirmation .mpc-quote-cover[hidden] { display: none; }
+    #mmd-payment-confirmation .mpc-quote-cover h2 {
+      margin: 0 0 10px; font-size: 18px; line-height: 1.4;
+      color: var(--at-text); -webkit-text-fill-color: var(--at-text); background: none;
+    }
+    #mmd-payment-confirmation .mpc-quote-cover dl { display: grid; gap: 0; margin: 0; }
+    #mmd-payment-confirmation .mpc-quote-cover .mpc-quote-row {
+      display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      gap: 12px; align-items: baseline; padding: 8px 0;
+      border-top: 1px solid var(--at-line); font-size: 14px;
+    }
+    #mmd-payment-confirmation .mpc-quote-cover dt { color: var(--at-muted); overflow-wrap: anywhere; }
+    #mmd-payment-confirmation .mpc-quote-cover dd {
+      margin: 0; color: var(--at-text); -webkit-text-fill-color: var(--at-text);
+      text-align: right; font-weight: 650; overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+    }
+    #mmd-payment-confirmation .mpc-quote-cover .is-total { font-size: 16px; }
+    #mmd-payment-confirmation .mpc-quote-cover summary {
+      min-height: 44px; padding: 11px 0; color: var(--at-text); -webkit-text-fill-color: var(--at-text);
+      cursor: pointer; font-size: 14px;
+    }
+    #mmd-payment-confirmation .mpc-quote-cover summary:focus-visible { outline: 2px solid var(--at-accent); outline-offset: 3px; }
+    #mmd-payment-confirmation .mpc-quote-cover details { margin-top: 4px; }
     #mmd-payment-confirmation .mpc-actions {display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 20px}
     #mmd-payment-confirmation .mpc-actions a {display: flex; align-items: center; justify-content: center; min-height: 52px; padding: 12px 18px; border-radius: 12px; text-align: center; text-decoration: none}
     #mmd-payment-confirmation .mpc-actions a:focus-visible {outline: 3px solid #c18c47; outline-offset: 3px}
     @media (max-width: 600px) {
-      #mmd-payment-confirmation .mpc-price-breakdown .mpc-summary-item {gap: 12px}
-      #mmd-payment-confirmation .mpc-price-breakdown .mpc-summary-item strong {text-align: right; overflow-wrap: anywhere}
+      html body #mmd-payment-confirmation[data-confirm-curated="payment"] .mpc-curated-intro {
+        min-height: clamp(248px, 75vw, 330px);
+      }
     }
   `;
   document.head.append(layoutStyle);
   let details = null;
   let priceError = false;
-  const prices = document.createElement("section");
-  prices.className = "mpc-price-breakdown";
-  prices.hidden = true;
-  root.querySelector(".mpc-summary")?.before(prices);
-  const priceLabels = {
-    th: {full:"ราคาก่อนลด",discount:"ส่วนลด",promotion:"โปรโมชั่น",coupon:"คูปอง",special_price:"ราคาพิเศษ",percent:"%",amount:"จำนวนเงิน",net:"ยอดสุทธิ",deposit:"มัดจำที่ต้องชำระ",due:"ยอดที่ต้องชำระครั้งนี้",reason:"เหตุผล",rounding:"การปัดส่วนลด",basis:"ฐานคำนวณส่วนลด",error:"ยังเปิดรายละเอียดราคาไม่ได้ กรุณาเปิดลิงก์อีกครั้ง"},
-    en: {full:"Original price",discount:"Discount",promotion:"Promotion",coupon:"Coupon",special_price:"Special price",percent:"%",amount:"amount",net:"Net total",deposit:"Deposit due",due:"Amount due now",reason:"Reason",rounding:"Discount rounding",basis:"Discount basis",error:"Price details could not be loaded. Please reopen your link."},
-    zh: {full:"原价",discount:"优惠",promotion:"促销优惠",coupon:"优惠券",special_price:"特价",percent:"%",amount:"金额",net:"优惠后总额",deposit:"应付订金",due:"本次应付金额",reason:"原因",rounding:"优惠取整",basis:"优惠计算基数",error:"暂时无法加载费用明细，请重新打开链接。"}
+  const cover = document.createElement("section");
+  cover.className = "mpc-quote-cover";
+  cover.hidden = true;
+  const coverTitle = document.createElement("h2");
+  const coverRows = document.createElement("dl");
+  const detailPanel = document.createElement("details");
+  const detailToggle = document.createElement("summary");
+  const detailRows = document.createElement("dl");
+  detailPanel.append(detailToggle, detailRows);
+  cover.append(coverTitle, coverRows, detailPanel);
+  progress.before(cover);
+
+  const quoteCopy = {
+    th: {summary:"ใบสรุปรายการ",details:"ดูรายละเอียดราคาและงาน",name:"ชื่อลูกค้า",format:"ประเภทงาน",options:"บริการเสริม",before:"ราคาก่อนลด",after:"ราคาหลังลด",net:"ยอดสุทธิ",discount:"ส่วนลด",travel:"ค่าเดินทาง",included:"รวมในยอดสุทธิแล้ว",deposit:"มัดจำที่ตกลง",due:"ยอดที่ต้องชำระครั้งนี้",remaining:"ยอดคงเหลือ",collection:"กำหนดชำระยอดคงเหลือ",end:"เมื่อจบงาน",start:"ก่อนเริ่มงาน",date:"วันและเวลา",venue:"สถานที่",reason:"รายละเอียดส่วนลด",service:"ค่าบริการ"},
+    en: {summary:"Booking summary",details:"View price and job details",name:"Client",format:"Job type",options:"Add-ons",before:"Before discount",after:"After discount",net:"Total",discount:"Discount",travel:"Travel",included:"Included in total",deposit:"Agreed deposit",due:"Due for this payment",remaining:"Balance",collection:"Balance due",end:"After the job",start:"Before work starts",date:"Date and time",venue:"Location",reason:"Discount details",service:"Service"},
+    zh: {summary:"订单摘要",details:"查看价格和工作详情",name:"客户",format:"工作类型",options:"附加服务",before:"优惠前金额",after:"优惠后金额",net:"总额",discount:"优惠",travel:"交通费",included:"已计入总额",deposit:"约定订金",due:"本次应付",remaining:"剩余款项",collection:"剩余款项支付时间",end:"工作结束后",start:"工作开始前",date:"日期和时间",venue:"地点",reason:"优惠详情",service:"服务费"}
   };
+  const jobLabels = {
+    dining: ["รับประทานอาหาร", "Dining", "用餐"], event: ["อีเวนต์", "Event", "活动"], party: ["ปาร์ตี้", "Party", "派对"],
+    travel: ["เดินทาง", "Travel", "旅行"], guest_care: ["ดูแลแขก", "Guest care", "宾客接待"],
+    social_appearance: ["ออกงานสังคม", "Social appearance", "社交活动"], brand_guest: ["แขกของแบรนด์", "Brand guest", "品牌嘉宾"],
+    city_companion: ["เพื่อนเที่ยวในเมือง", "City companion", "城市陪同"], other: ["งานอื่น ๆ", "Other job", "其他工作"],
+    pn: ["PN", "PN", "PN"], vip: ["VIP", "VIP", "VIP"]
+  };
+
   function renderPrices(lang) {
-    prices.replaceChildren();
-    prices.hidden = !details && !priceError;
-    const labels = priceLabels[lang];
-    if (priceError) {prices.textContent = labels.error;return;}
-    if (!details) return;
+    coverRows.replaceChildren();
+    detailRows.replaceChildren();
+    const labels = quoteCopy[lang];
+    coverTitle.textContent = labels.summary;
+    detailToggle.textContent = labels.details;
+    if (!details || priceError) { cover.hidden = true; return; }
+
     const pricing = details.pricing || {};
-    const money = value => new Intl.NumberFormat(lang === "zh" ? "zh-CN" : lang, {style:"currency",currency:"THB"}).format(value);
-    const row = (label, value, textValue = false) => {
-      if (value == null || (!textValue && !Number.isFinite(Number(value)))) return;
-      const line = document.createElement("div");line.className = "mpc-summary-item";
-      const name = document.createElement("span");name.textContent = label;
-      const amount = document.createElement("strong");amount.textContent = textValue ? value : money(Number(value));
-      line.append(name,amount);prices.append(line);
+    const billing = details.billing?.schema === "customer_billing_breakdown_v1" ? details.billing : {};
+    const payment = details.payment || {};
+    const terms = details.curated_payment_terms;
+    const job = details.job_summary;
+    const locale = lang === "zh" ? "zh-CN" : lang;
+    const money = value => new Intl.NumberFormat(locale, { style:"currency", currency:"THB" }).format(value);
+    const validMoney = value => typeof value === "number" && Number.isFinite(value) && value >= 0;
+    const row = (list, label, value, total = false) => {
+      if (typeof value !== "string" || !value.trim()) return;
+      const line = document.createElement("div");
+      line.className = total ? "mpc-quote-row is-total" : "mpc-quote-row";
+      const key = document.createElement("dt");
+      const entry = document.createElement("dd");
+      key.textContent = label;
+      entry.textContent = value;
+      line.append(key, entry);
+      list.append(line);
     };
-    const billing = details.billing;
-    if (billing?.schema === "customer_billing_breakdown_v1" && Array.isArray(billing.service_items)) {
-      for (const item of billing.service_items) {
-        const label = typeof item?.label === "string" ? item.label.trim() : "";
-        if (label && Number.isFinite(item.amount_thb) && item.amount_thb >= 0) {
-          row(label, item.amount_thb);
+    const cashRow = (list, label, value, total) => {
+      if (validMoney(value)) row(list, label, money(value), total);
+    };
+
+    if (job?.format) {
+      const format = jobLabels[job.format.toLowerCase()];
+      row(coverRows, labels.name, details.client_name);
+      row(coverRows, labels.format, format?.[lang === "th" ? 0 : lang === "en" ? 1 : 2] || job.format);
+      if (Array.isArray(job.options) && job.options.length) {
+        row(detailRows, labels.options, job.options.map(option => option.toUpperCase()).join(" · "));
+      }
+      if (/^\d{4}-\d{2}-\d{2}$/.test(details.job_date || "")) {
+        const day = new Date(details.job_date + "T12:00:00+07:00");
+        if (!Number.isNaN(day.valueOf())) {
+          const time = new Intl.DateTimeFormat(locale, {
+            hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Bangkok",
+          });
+          const times = [details.start_time, details.end_time].map(value => {
+            if (typeof value !== "string") return "";
+            if (/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return value;
+            if (!/^\d{4}-\d{2}-\d{2}T/.test(value)) return "";
+            const instant = new Date(value);
+            return Number.isNaN(instant.valueOf()) ? "" : time.format(instant);
+          }).filter(Boolean);
+          const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "Asia/Bangkok" }).format(day);
+          row(detailRows, labels.date, [date, times.join("–")].filter(Boolean).join(" · "));
         }
       }
+      row(detailRows, labels.venue, details.location_name);
     }
-    row(labels.full, pricing.full_price_thb);
-    if (pricing.discount_thb > 0) {
-      const kind = labels[pricing.discount_kind] || labels.discount;
-      const percent = pricing.discount_mode === "percent";
-      if (percent && Number.isFinite(pricing.discount_basis_thb) && pricing.discount_basis_thb !== pricing.full_price_thb) row(labels.basis, pricing.discount_basis_thb);
-      row(kind + " (" + (percent ? labels.percent : labels.amount) + ")",
-        (percent ? pricing.discount_percent + "% · " : "") + "−" + money(pricing.discount_thb), true);
-      if (pricing.discount_reason) row(labels.reason, pricing.discount_reason, true);
+
+    const net = billing.total_thb ?? pricing.net_price_thb;
+    const discounted = validMoney(billing.original_price_thb) && billing.discount_thb > 0;
+    if (discounted) {
+      // When travel is charged separately, compare prices on the same basis.
+      const before = billing.original_price_thb + (billing.travel_treatment === "added" ? billing.travel_fee_thb : 0);
+      cashRow(coverRows, labels.before, before);
+      row(coverRows, labels.discount, "−" + money(billing.discount_thb));
     }
-    if (pricing.discount_mode === "percent" && pricing.discount_rounding === "floor_to_500_baht") {
-      const note = lang === "en" ? "Percentage discount rounded down to THB 500" : lang === "zh" ? "百分比优惠金额向下取整至 500 泰铢" : "ส่วนลดเปอร์เซ็นต์ปัดยอดลงทีละ ฿500";
-      row(labels.rounding, note, true);
+    cashRow(coverRows, discounted ? labels.after : labels.net, net, true);
+
+    if (terms && validMoney(terms.deposit_amount_thb)) {
+      cashRow(coverRows, labels.deposit, terms.deposit_amount_thb);
+      row(coverRows, labels.collection, terms.balance_due_when === "after_work" ? labels.end : labels.start);
+    } else if (payment.stage === "deposit" && pricing.deposit_due_thb > 0) {
+      cashRow(coverRows, labels.deposit, pricing.deposit_due_thb);
     }
-    row(labels.net, pricing.net_price_thb);
-    if(pricing.deposit_policy === 'public_model_v1') row(lang==='th'?'กติกามัดจำ':lang==='zh'?'订金规则':'Deposit policy',lang==='th'?'ขั้นต่ำ 20% ของยอดบริการเต็มก่อนลด ไม่รวมค่าเดินทาง':lang==='zh'?'优惠前服务原价的至少 20%，不含交通费':'Minimum 20% of the original service price before discount, excluding travel',true);
-    if (details.payment?.stage === "deposit") row(labels.deposit, pricing.deposit_due_thb);
-    if (details.payment?.stage !== "deposit") row(labels.due, details.payment?.amount_due_thb);
+    if (payment.collection_pending) cashRow(coverRows, labels.remaining, payment.amount_due_thb);
+    else if (terms && payment.stage === "deposit" && pricing.balance_thb > 0) {
+      cashRow(coverRows, labels.remaining, pricing.balance_thb);
+    } else if (!payment.verified && payment.accepting_payment !== false && payment.stage !== "deposit" && payment.amount_due_thb > 0) {
+      cashRow(coverRows, labels.due, payment.amount_due_thb);
+    }
+
+    for (const item of Array.isArray(billing.service_items) ? billing.service_items : []) {
+      if (!item || typeof item.label !== "string") continue;
+      cashRow(detailRows, item.label === "ค่าบริการ" ? labels.service : item.label, item.amount_thb);
+    }
+    if (billing.travel_fee_thb > 0 && ["included", "added"].includes(billing.travel_treatment)) {
+      cashRow(detailRows, billing.travel_treatment === "included" ? labels.travel + " · " + labels.included : labels.travel, billing.travel_fee_thb);
+    }
+    if (discounted) row(detailRows, labels.reason, billing.discount_reason);
+    detailPanel.hidden = detailRows.childElementCount === 0;
+    cover.hidden = coverRows.childElementCount === 0;
   }
   const states = {
     th: {
@@ -247,7 +338,13 @@
     const phase = priceError ? "error" : !details ? "loading"
       : details.payment?.verified === true ? "verified"
       : details.payment?.proof_received === true ? "received" : "unpaid";
-    const stateText = states[selector.value][phase];
+    const waitingForJob = details?.payment?.collection_pending === true;
+    const deferred = {
+      th: ["ชำระเมื่อจบงาน", "ยอดคงเหลือจะเปิดให้ชำระเมื่อจบงานครับ", "รอจบงาน", ""],
+      en: ["Payment due after the job", "The remaining balance can be paid once work is finished.", "Awaiting job completion", ""],
+      zh: ["工作结束后付款", "工作完成后可支付剩余款项。", "等待工作结束", ""]
+    };
+    const stateText = waitingForJob && phase === "unpaid" ? deferred[selector.value] : states[selector.value][phase];
     setText(".mpc-card h1", stateText[0]);
     setText(".mpc-lead", stateText[1]);
     setText(".mpc-kicker", text.status);

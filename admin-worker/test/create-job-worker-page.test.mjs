@@ -65,7 +65,8 @@ test("Create Job reveals fields in dependency order and avoids unrelated default
   assert.match(html, /API ไม่ระบุต้นทาง/);
   assert.match(html, /ไม่มีรูป/);
   assert.match(html, /customer_payment_url/);
-  assert.match(html, /ลิงก์ยืนยันลูกค้าและโมเดลยังไม่แสดงจนกว่าระบบ Payment จะยืนยันการชำระ/);
+  assert.match(html, /ระบบจะแสดงลิงก์ชำระมัดจำ และส่งลิงก์ยืนยันหลังตรวจยอด/);
+  assert.match(html, /ระบบจะแสดงลิงก์ยืนยันให้ลูกค้าและนายแบบ ยอดเต็มครบกำหนดเมื่อจบงาน/);
 });
 
 test("Create Job leaves payment method selection to the customer's payment page", async () => {
