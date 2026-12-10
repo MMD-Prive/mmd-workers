@@ -474,7 +474,7 @@
   let selected = null, sending = false, sent = false, requestRef = '', searchVersion = 0;
   const el = (tag, text, cls) => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
   const box = el('section', '', 'bk-api-models');
-  box.innerHTML = `<h3>เลือก Model ที่สนใจ</h3><p>ค้นหาและดูรูปก่อนส่งคำขอ หรือข้ามให้ MMD ช่วยเลือกได้</p>
+  box.innerHTML = `<h3>คนที่สนใจ <small>(ถ้ามี)</small></h3><p>ค้นชื่อหรือดูตัวเลือกตามงบได้เลย ถ้ายังไม่เจอคนที่ชอบ ส่งบรีฟก่อนได้</p>
     <label>งบสูงสุดสำหรับงาน (บาท)<input name="budget_thb" type="number" min="5000" step="1" inputmode="numeric" required placeholder="เริ่มต้น 5,000 บาท"></label><p>สำหรับสมาชิก Public ตั้งแต่แพ็กเกจแรกขึ้นไป · ระบุงบสูงสุดของคุณเพื่อให้ MMD ตรวจรายละเอียด</p>
     <div class="bk-api-search"><label>ชื่อ Model<input name="public_model_query" type="search" placeholder="พิมพ์ชื่อ หรือดูทั้งหมด" autocomplete="off"></label><button type="button" data-public-search>ค้นหา</button></div>
     <details><summary>ตัวกรองเพิ่มเติม</summary><div class="bk-api-filters">
@@ -484,7 +484,7 @@
     <label>น้ำหนักไม่เกิน (กก.)<input name="max_weight_kg" type="number" min="30" max="200" inputmode="numeric"></label>
     <label>รูปร่าง<select name="body_type"><option value="">ทั้งหมด</option><option value="lean">ลีน</option><option value="athletic">สมส่วนแบบนักกีฬา</option><option value="muscular">กล้ามชัด</option><option value="slim">ผอมเพรียว</option><option value="soft">หุ่นนุ่ม</option></select></label>
     <label>สีผิว<select name="skin_tone"><option value="">ทั้งหมด</option><option value="fair">ขาว</option><option value="light">ขาวเหลือง</option><option value="medium">กลาง</option><option value="tan">แทน</option><option value="deep">เข้ม</option></select></label>
-    </div></details><progress max="100" value="0" hidden aria-label="ความคืบหน้าการค้นหา"></progress><p data-search-status role="status"></p><div class="bk-api-results"></div><div data-model-selected hidden></div>
+    </div></details><button type="button" data-skip-model>ไปต่อโดยยังไม่เลือกคน</button><progress max="100" value="0" hidden aria-label="ความคืบหน้าการค้นหา"></progress><p data-search-status role="status"></p><div class="bk-api-results"></div><div data-model-selected hidden></div>
 `;
   const panel = form.querySelector('[data-panel="1"]');
   panel.insertBefore(box, panel.querySelector('.bk-actions'));
@@ -493,8 +493,29 @@
   const searchStatus = box.querySelector('[data-search-status]');
   const selection = box.querySelector('[data-model-selected]');
   const progress = box.querySelector('progress');
+  box.querySelector('[data-skip-model]').addEventListener('click', () => {
+    if (!form.elements.budget_thb.reportValidity()) return;
+    if (!root.querySelector('[data-service].picked')) {
+      status.textContent = 'เลือกบริการก่อน แล้วไปต่อได้เลยครับ';
+      panel.querySelector('[data-service]:not(:disabled)')?.focus();
+      return;
+    }
+    selectModel(null);
+    panel.querySelector('[data-next]')?.click();
+  });
   const sendProgress = el('progress'); sendProgress.max = 100; sendProgress.hidden = true; sendProgress.setAttribute('aria-label','ความคืบหน้าการส่งคำขอ'); status.before(sendProgress);
-  const line = el('a','ติดต่อ MMD ทาง LINE','bk-api-private'); line.href = 'https://lin.ee/xRqsALs'; line.target = '_blank'; line.rel = 'noopener noreferrer'; status.after(line);
+  const line = el('a','ติดต่อ MMD ทาง LINE','bk-api-private'); line.href = 'https://lin.ee/xRqsALs'; line.target = '_blank'; line.rel = 'noopener noreferrer'; line.hidden = true; status.after(line);
+  const copyRef = el('button','คัดลอกเลขอ้างอิง','bk-api-private');
+  copyRef.type = 'button'; copyRef.hidden = true;
+  line.after(copyRef);
+  copyRef.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(requestRef);
+      copyRef.textContent = 'คัดลอกเลขอ้างอิงแล้ว';
+    } catch {
+      copyRef.textContent = 'เลือกคัดลอกเลขจากข้อความด้านบน';
+    }
+  });
 
   function showAccessError(target, error, fallback) {
     const code = error && error.message;
@@ -591,15 +612,20 @@
     if(!form.reportValidity()) return;
     if(!['name','contact','date','time','place'].every(k=>value(k))) {status.textContent='กรอกชื่อ ช่องทางติดต่อ วัน เวลา และสถานที่ก่อนส่ง';return;}
     if(!requestRef) requestRef = 'book_' + crypto.randomUUID();
+    line.hidden = true;
     sending = true; send.disabled = true; sendProgress.hidden = false; sendProgress.removeAttribute('value'); send.textContent = 'กำลังส่งคำขอ';
     try {
       const data = await api('/sigil/api/booking/intake',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload())});
       if(!data.booking_ref) throw new Error('missing_reference');
       sent = true; requestRef = data.booking_ref; sendProgress.value = 100;
-      status.textContent = 'ส่งคำขอแล้ว · เลขอ้างอิง ' + requestRef + ' · MMD จะตรวจรายละเอียดและติดต่อกลับก่อนยืนยันงาน';
+      status.textContent = 'ส่งคำขอแล้ว · เลขอ้างอิง ' + requestRef + ' · รับรายละเอียดเข้าระบบแล้ว เก็บเลขนี้ไว้ใช้อ้างอิงครับ';
       form.querySelectorAll('input,select,textarea,button').forEach(n=>n.disabled=true);
-    } catch (error) {showAccessError(status,error,'ยังยืนยันการรับคำขอไม่ได้ กรุณาลองส่งอีกครั้ง ระบบจะใช้เลขอ้างอิงเดิม หรือเลือกติดต่อ MMD ทาง LINE');}
-    finally {sendProgress.hidden = true;sending=false;send.disabled=sent;send.textContent=sent?'ส่งคำขอแล้ว 100%':'ส่งคำขอให้ MMD';}
+      copyRef.disabled = false; copyRef.hidden = false;
+    } catch (error) {
+      showAccessError(status,error,'ยังยืนยันการรับคำขอไม่ได้ ลองส่งอีกครั้งได้ครับ ระบบจะใช้เลขอ้างอิงเดิม');
+      line.hidden = ['login_required','public_membership_required','membership_status_unavailable'].includes(error?.message);
+    }
+    finally {sendProgress.hidden = true;sending=false;send.disabled=sent;send.textContent=sent?'ส่งคำขอแล้ว':'ส่งคำขอให้ MMD';}
   }
   // Capture the existing CTA before the legacy copy/LINE listener runs.
   root.addEventListener('click',e=>{if(e.target.closest('[data-copy]')){e.preventDefault();e.stopImmediatePropagation();submitRequest();}},true);
@@ -611,6 +637,8 @@
 },0);},{once:true});</script>
 <!-- MMD_PUBLIC_BOOKING_API_BRIDGE_END -->
 <style id="mmd-booking-lv10">
+#mmd-booking-v4 [hidden] { display: none !important; }
+#mmd-booking-v4 [data-skip-model] { min-height: 44px; margin-top: 10px; }
 #mmd-booking-v4 {
   --bk10-paper: #fbf7f0;
   --bk10-ink: #241b1c;
