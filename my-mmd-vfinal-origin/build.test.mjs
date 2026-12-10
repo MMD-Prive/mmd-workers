@@ -107,12 +107,14 @@ test('the offline build reproduces the pinned release, so the deploy can only sh
   assert.equal(workerName(built.release), pin.worker);
 });
 
-test('production runtime patches: world from the verified LIFF profile, booking to Kenji, each anchored once', async () => {
+test('production runtime patches: world from the verified LIFF profile, booking to the live pages, each anchored once', async () => {
   const {applyRuntimePatches, RUNTIME_PATCHES} = await import('./build.mjs');
   const runtime = buildOrigin().files.get('next-runtime.js').toString();
   assert.match(runtime, /fetch\('\/member\/api\/liff\/profile'/);
   assert.match(runtime, /x-mmd-brand-authority'\) === 'canonical_member_account_v1'/);
-  assert.match(runtime, /if \(isCustomerApp\) return '\/member\/kenji';/);
+  assert.ok(runtime.includes("if (isCustomerApp) return rt.brand !== 'sigil' ? 'https://www.mmdbkk.com/profiles#profiles'"), 'Curated books from the public profiles');
+  assert.ok(runtime.includes(": rt.membership?.data?.access === 'granted' ? 'https://sigil.mmdbkk.com/sigil/booking?scope=private&mode=search' : location.pathname + '?view=membership&world=sigil';"), 'SĪGIL booking only for current members');
+  assert.ok(!runtime.includes("return '/member/kenji'"), 'booking no longer opens the Kenji chat');
   assert.ok(!runtime.includes("if (isCustomerApp || isIsolatedQa) return w === 'sigil' ? '/sigil/booking' : '/booking';"));
   assert.match(runtime, /if \(isIsolatedQa\) return w === 'sigil' \? '\/sigil\/booking' : '\/booking';/, 'staging keeps its own booking');
   const twice = moduleFiles(); twice.set('next-runtime.js', Buffer.from(twice.get('next-runtime.js').toString() + RUNTIME_PATCHES[1].find));

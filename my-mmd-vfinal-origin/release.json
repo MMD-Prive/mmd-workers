@@ -1,5 +1,5 @@
 {
-  "release": "3df9bdca07cc0694cb87e5d493cc8c23dd95570046690eaa9c20a0423364a5fc",
-  "worker": "my-mmd-vfinal-preview-3df9bdca07cc0694",
-  "note": "Owner-reviewed staging V Final (573c404b) plus production runtime patches (world from the verified LIFF profile; booking goes to Kenji) and the member overlay from the owner preview review on 10 Dec (SĪGIL copy, SĪGIL invitation for Curated, no world switch or MY MODEL, no coming-soon menu items, Care Back wish to /promotion/6-years-care-back, primary companion saved via /api/member/app/personal-main). Mounted at /my-mmd/_vfinal/ for /my-mmd/vfinal-preview only. Supersedes a526b898."
+  "release": "8c2a0828161d8c6d7f8b072f717497019f20ebb8abd433e36fa3e2136e5428eb",
+  "worker": "my-mmd-vfinal-preview-8c2a0828161d8c6d",
+  "note": "Owner-reviewed staging V Final (573c404b) plus production runtime patches (world from the verified LIFF profile; booking goes to the live pages: Curated /profiles, SĪGIL sigil.mmdbkk.com/sigil/booking?scope=private for current members, otherwise the membership page) and the member overlay from the owner preview review on 10 Dec (SĪGIL copy, SĪGIL invitation for Curated, no world switch or MY MODEL, no coming-soon menu items, Care Back wish to /promotion/6-years-care-back, primary companion saved via /api/member/app/personal-main). Mounted at /my-mmd/_vfinal/ for /my-mmd/vfinal-preview only. Supersedes 02545298 and 3df9bdca (never deployed) and a526b898."
 }
