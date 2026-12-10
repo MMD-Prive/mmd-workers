@@ -80,7 +80,12 @@
 @media(prefers-reduced-motion:reduce){#sigil-pay-v21.atelier *{scroll-behavior:auto!important;transition:none!important}}
 
 /* LV15: shared champagne accent, compact identity and optional detail panels. */
-#sigil-pay-v21.atelier{--at-bg:#171416;--at-panel:#211c20;--at-soft:#2e2529;--at-accent:#d4b98e;--at-line:#6f5e47}
+body:has(#sigil-pay-v21.atelier){background:#0B0E10}
+#sigil-pay-v21.atelier{--at-line:#41484B}
+#sigil-pay-v21.atelier .sp21__summary{background:var(--at-panel)}
+#sigil-pay-v21.atelier .sp21__method[aria-selected="true"]{background:var(--at-soft)}
+#sigil-pay-v21.atelier :is(.sp21__refs,.sp21__promo,.sp21__line-slip-choice){border-color:var(--at-line)}
+#sigil-pay-v21.atelier .sp21__qr img{background:#fff}
 #sigil-pay-v21.atelier .sp21__topbar{min-height:60px;padding-block:8px;border-bottom:1px solid var(--at-line)}
 #sigil-pay-v21.atelier .sp21__brand .atelier-sigil-logo{width:132px;height:36px;object-fit:contain;object-position:left center}
 #sigil-pay-v21.atelier .sp21__section-head h2{margin-block:0 4px}
