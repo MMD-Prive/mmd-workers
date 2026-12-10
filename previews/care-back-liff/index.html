@@ -83,7 +83,7 @@ h2{font-weight:700;letter-spacing:-.015em}
 <section id="eligibility" aria-labelledby="eligibility-title">
 <div class="banner">6 YEARS<br>CARE BACK</div>
 <h2 id="eligibility-title" tabindex="-1">สิทธิ์ Premium +90 วัน</h2>
-<div class="panel"><strong>สถานะสิทธิ์</strong><dl><div><dt>Premium +90 วัน</dt><dd class="status">รอตรวจ</dd></div></dl></div>
+<div class="panel"><strong>สถานะสิทธิ์</strong><p id="evidence-source" role="status"></p><dl><div><dt>Premium +90 วัน</dt><dd class="status">รอตรวจ</dd></div></dl></div>
 <p>สำหรับยอดสมัครหรือต่ออายุ Premium ตั้งแต่ 27 พ.ย. 2569 ที่ระบบยืนยันภายใน 13 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย หนึ่งครั้งต่อบัญชี</p>
 <p>ผลของบัญชีต้องอ้างอิงประวัติสมาชิกและหลักฐานการได้รับสิทธิ์จากระบบ</p>
 <button type="button" class="next" data-step="quote">ดูยอดต่ออายุ</button>
@@ -119,6 +119,27 @@ for (const button of document.querySelectorAll('[data-step]')) {
     target.querySelector('h2').focus();
   });
 }
+
+async function readEvidence() {
+  const message = document.querySelector('#evidence-source');
+  message.textContent = 'กำลังอ่านหลักฐาน…';
+  try {
+    const response = await fetch('/v1/member/payments/care-back-renewal', {
+      method: 'GET', cache: 'no-store', redirect: 'error',
+    });
+    if (!response.ok) throw new Error('Evidence unavailable');
+    const evidence = await response.json();
+    if (evidence.ok !== true) throw new Error('Invalid evidence');
+    document.querySelector('#eligibility .status').textContent =
+      evidence.premium90 === 'eligible' ? 'เข้าเงื่อนไข' : 'รอตรวจ';
+    document.querySelector('#payment .status').textContent =
+      evidence.paymentStatus === 'confirmed' ? 'ยืนยันแล้ว' : 'รอตรวจ';
+    message.textContent = 'ผลจาก Worker ในเครื่อง · ข้อมูลทดสอบ';
+  } catch {
+    message.textContent = 'ยังอ่านหลักฐานจาก Worker ไม่ได้';
+  }
+}
+readEvidence();
 </script>
 </body>
 </html>

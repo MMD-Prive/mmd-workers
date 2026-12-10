@@ -7,3 +7,6 @@ preview_urls = false
 [[services]]
 binding = "MY_STATUS_CARE_BACK_EVIDENCE"
 service = "care-back-evidence-local"
+
+[assets]
+directory = "../../previews/care-back-liff"
