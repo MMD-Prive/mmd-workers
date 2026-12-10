@@ -29,7 +29,7 @@ export function buildInterestArtifactDelta(baseline, helper) {
   change('function withCategoryReplyGrant(', '\nfunction approvedCategoryReply(', s=>replace(s,'|package|regis|apply|','|package|regis|apply|interest|private_info|'));
   change('async function runApprovedCategoryTurn(', '\nfunction transportReason(', s=>{
     s=replace(s,'const intake = lineIntakeCommand(routedEvent);','let intake = lineIntakeCommand(routedEvent);');
-    s=replace(s,'    try {\n      if (topic === "per_review")','    try {\n      const intakeContext = await io.continuity();\n      const interestTopic = lineIntakeTopic(routedEvent,intakeContext,now);\n      intake ||= ["interest","private_info"].includes(interestTopic) ? interestTopic : "";\n');
+    s=replace(s,'    try {\n      if (topic === "per_review")','    try {\n      const intakeContext = await io.continuity();\n      const interestTopic = lineIntakeTopic(routedEvent,intakeContext,now);\n      intake ||= ["interest","private_info"].includes(interestTopic) ? interestTopic : "";\n      if (topic === "per_review")');
     s=replace(s,'resolveLineIntakeReply(routedEvent, {}, catalog, now)','resolveLineIntakeReply(routedEvent, continuity, catalog, now)');
     return replace(s,'{ text: reply.text, intent: "approved_command", reply_source: `category_${intake}` }','{ ...reply, intent: "approved_command", reply_source: `category_${intake}` }');
   });
