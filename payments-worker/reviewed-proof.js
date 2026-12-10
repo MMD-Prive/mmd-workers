@@ -1,3 +1,4 @@
+import { dispatchPaymentNotification, drainPaymentNotifications } from "../shared/payment-notification-outbox.mjs";
 import { verifyBoundRedCardReview } from "./red-card-checkout.js";
 import { RED_CARD_CHECKOUT_MARKER } from "../shared/red-card-purchase-contract.mjs";
 import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMembershipPromotion, isProtectedPrivateMembership, privateRenewalTiming, privateRenewalBaseYears } from "../shared/membership-promotion-policy.mjs";
@@ -520,16 +521,69 @@ export function verifiedMembershipTelegramEdit(fields, result) {
   };
 }
 
+const VERIFIED_MEMBERSHIP_CAPTION_LANE = "verified-membership-caption";
+
 export async function editVerifiedMembershipTelegramProof(env, response, input) {
-  if (!response.ok || code(input?.decision) !== "approved" || code(input?.payment_stage || input?.stage || input?.payment_type) !== "membership" ||
-      !env.TELEGRAM_WORKER?.fetch || !clean(env.AUTH_SERVICE_PAYMENTS_TO_TELEGRAM)) return;
+  if (!response.ok || code(input?.decision) !== "approved" ||
+      code(input?.payment_stage || input?.stage || input?.payment_type) !== "membership") return;
   const result = await response.json().catch(() => null);
+  const proofId = text(result?.proof_id, 120);
+  const proofRecordId = text(result?.evidence_record_id, 120);
+  const paymentRef = text(input.payment_ref || input.transaction_ref, 180);
   if (result?.ok !== true || result.authority !== "payments-worker" || result.proof_verification?.verified !== true ||
-      !result.proof_id || result.proof_id !== text(input.proof_id, 120)) return;
-  const proof = await loadProof(env, result.proof_id);
-  if (!proof || proof.id !== result.evidence_record_id || text(proof.fields?.payment_ref, 180) !== text(input.payment_ref || input.transaction_ref, 180)) return;
-  const edit = verifiedMembershipTelegramEdit(proof.fields, { ...result, package_code: result.package_code || input.package_code });
-  if (!edit) return;
+      !/^webproof_[a-f0-9]{24}$/.test(proofId) || proofId !== text(input.proof_id, 120) || !proofRecordId || !paymentRef) return;
+
+  const membership = result.membership_write_through;
+  const entitlement = membership?.status === "materialized" ? membership : result.entitlement_materialized ? result : null;
+  const packageCode = code(entitlement?.package_code || result.package_code || input.package_code);
+  if (!VERIFIED_MEMBERSHIP_PACKAGES.has(packageCode)) return;
+  return dispatchPaymentNotification({
+    bucket: env.PAYMENT_SLIP_EVIDENCE,
+    lane: VERIFIED_MEMBERSHIP_CAPTION_LANE,
+    eventKey: proofRecordId + ":" + paymentRef,
+    payload: {
+      proofId, proofRecordId, paymentRef, packageCode,
+      action: code(entitlement?.action),
+      term: code(entitlement?.membership_term),
+      promotion: code(entitlement?.promotion?.code || entitlement?.membership_promotion?.code),
+    },
+    deliver: record => deliverVerifiedMembershipCaption(env, record.payload),
+  });
+}
+
+export function drainVerifiedMembershipTelegramProofs(env, options = {}) {
+  return drainPaymentNotifications({
+    ...options,
+    bucket: env.PAYMENT_SLIP_EVIDENCE,
+    lane: VERIFIED_MEMBERSHIP_CAPTION_LANE,
+    deliver: record => deliverVerifiedMembershipCaption(env, record.payload),
+  });
+}
+
+async function deliverVerifiedMembershipCaption(env, payload) {
+  const { proofId, proofRecordId, paymentRef, packageCode, action, term, promotion } = payload;
+  const proof = await loadProof(env, proofId);
+  const fields = proof?.fields;
+  if (!proof || proof.id !== proofRecordId || text(fields?.payment_ref, 180) !== paymentRef) {
+    return { ok: false, retryable: false, error: "verified_caption_proof_mismatch" };
+  }
+  if (fields.channel !== "web_pay" || code(fields.status) !== "verified") {
+    return { ok: false, retryable: false, error: "verified_caption_proof_not_applicable" };
+  }
+  const note = clean(fields.note);
+  if (!/(?:^|;\s*)telegram_delivered=true(?:;|$)/.test(note)) {
+    return { ok: false, error: "verified_caption_waiting_for_slip_post" };
+  }
+  const edit = verifiedMembershipTelegramEdit(fields, {
+    proof_verification: { verified: true },
+    membership_write_through: {
+      status: "materialized", package_code: packageCode, action, membership_term: term, promotion: { code: promotion },
+    },
+  });
+  if (!edit) return { ok: false, retryable: false, error: "verified_caption_post_reference_missing" };
+  if (!env.TELEGRAM_WORKER?.fetch || !clean(env.AUTH_SERVICE_PAYMENTS_TO_TELEGRAM)) {
+    return { ok: false, error: "verified_caption_telegram_unavailable" };
+  }
 
   const reply = await env.TELEGRAM_WORKER.fetch(new Request("https://telegram-worker/telegram/internal/payments/proof-document", {
     method: "PATCH",
@@ -538,7 +592,9 @@ export async function editVerifiedMembershipTelegramProof(env, response, input) 
     signal: AbortSignal.timeout(10000),
   }));
   const receipt = await reply.json().catch(() => null);
-  if (!reply.ok || receipt?.ok !== true) throw new Error("verified_membership_telegram_edit_failed");
+  return reply.ok && receipt?.ok === true
+    ? { ok: true, result: { edited: true } }
+    : { ok: false, error: "verified_membership_telegram_edit_failed" };
 }
 
 async function loadProof(env, proofId) {

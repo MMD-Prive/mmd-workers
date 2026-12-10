@@ -8,7 +8,7 @@ import workerWithSlipEvidence from "./index.with-slip-evidence.js";
 import { PointsPhase1Coordinator } from "./index.phase1.js";
 import { authorityRuntimeHealth, queueAuthorityEvent } from "../shared/posthog-authority-events.mjs";
 import { awardBasePointsPhase1 } from "./points-phase1.js";
-import { editVerifiedMembershipTelegramProof, handleReviewedProof, isReviewedProofRequest } from "./reviewed-proof.js";
+import { drainVerifiedMembershipTelegramProofs, editVerifiedMembershipTelegramProof, handleReviewedProof, isReviewedProofRequest } from "./reviewed-proof.js";
 import {
   commitEmailLessLineRenewalMoneyTruth,
   isEmailLessLineRenewalMoneyTruth,
@@ -94,11 +94,14 @@ function canonicalTelegramEnv(env = {}) {
 
 export default {
   async scheduled(event, env, ctx) {
-    const [proofs, lifecycle] = await Promise.allSettled([
-      drainWebProofNotifications(canonicalTelegramEnv(env)),
+    const telegramEnv = canonicalTelegramEnv(env);
+    const [proofs, lifecycle, captions] = await Promise.allSettled([
+      drainWebProofNotifications(telegramEnv),
       runBlackCardPreferenceMaintenance(env),
+      drainVerifiedMembershipTelegramProofs(telegramEnv),
     ]);
     if (lifecycle.status === 'rejected' || !lifecycle.value?.ok) console.warn(JSON.stringify({ event:'blackcard_lifecycle_retry_required', failed:lifecycle.value?.failed || 0 }));
+    if (captions.status === 'rejected' || captions.value?.manual_review) console.warn(JSON.stringify({ event:'verified_membership_telegram_caption_review', manual_review: captions.value?.manual_review || 0 }));
     if (proofs.status === 'rejected') throw proofs.reason;
     if (typeof phase1Worker.scheduled === "function") await phase1Worker.scheduled(event, env, ctx);
   },
