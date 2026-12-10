@@ -1,0 +1,441 @@
+<!-- /member/payments · Webflow page 69dfd6c51dd636056fdb35ea.
+HEAD: replace the existing mmd-tmib-atelier-20261101 style block only.
+FOOTER: replace the existing payments runtime script with the script below.
+Keep the existing page embed and its authenticated read endpoint. -->
+<style id="mmd-tmib-atelier-20261101">
+#mmd-payments-maxx.atelier{
+--mpx-bg:#fbfaf8;--mpx-panel:#fff;--mpx-panel-2:#f5eeeb;--mpx-ivory:#231b20;--mpx-muted:#554950;--mpx-faint:#5e5058;--mpx-gold:#841d33;--mpx-line:#d7c8cd;--mpx-green:#225f43;--mpx-amber:#74501d;--mpx-burgundy:#841d33;
+background:var(--mpx-bg);color:var(--mpx-ivory);font:400 16px/1.6 "LINE Seed Sans TH","Noto Sans Thai",sans-serif;min-height:100svh;padding:0 0 calc(16px + env(safe-area-inset-bottom,0px));overflow-wrap:anywhere}
+#mmd-payments-maxx.atelier [hidden]{display:none!important}
+#mmd-payments-maxx.atelier :is(.atelier-hero,.mpx__hero-media,.mpx__hero-shade,.mpx__hero-th,.mpx__kenji,.mpx__mobile-bar,.mpx__context-skeleton){display:none}
+#mmd-payments-maxx.atelier .mpx__shell{width:min(100% - 28px,1000px);padding-inline:0;margin-inline:auto}
+#mmd-payments-maxx.atelier .mpx__hero{background:var(--mpx-panel);min-height:0;border-bottom:1px solid var(--mpx-line)}
+#mmd-payments-maxx.atelier .mpx__hero-inner{min-height:0;padding-block:18px 16px}
+#mmd-payments-maxx.atelier .mpx__hero-copy{max-width:100%}
+#mmd-payments-maxx.atelier #mpx-title{font:700 clamp(26px,7vw,40px)/1.3 "LINE Seed Sans TH","Noto Sans Thai",sans-serif;color:var(--mpx-ivory);-webkit-text-fill-color:currentColor;letter-spacing:0}
+#mmd-payments-maxx.atelier .mpx__hero-body{color:var(--mpx-muted);font-size:15px;margin-top:6px}
+#mmd-payments-maxx.atelier .mpx__hero-actions{margin-top:8px}
+#mmd-payments-maxx.atelier .mpx__workspace{padding:12px 0 18px;background:none}
+#mmd-payments-maxx.atelier .mpx__context{background:transparent;border:0;padding:0;margin-bottom:10px;min-height:0}
+#mmd-payments-maxx.atelier .mpx__context>div:first-child,#mmd-payments-maxx.atelier .mpx__context:not(:has([data-mpx-member]:not([hidden]))){display:none}
+#mmd-payments-maxx.atelier .mpx__grid{margin:0;gap:12px;grid-template-columns:minmax(0,1fr)}
+#mmd-payments-maxx.atelier :is(.mpx__notice,.mpx__loading,.mpx__payment-card,.mpx__timeline-panel,.mpx__history,.mpx__verification){
+background:var(--mpx-panel);color:var(--mpx-ivory);border:1px solid var(--mpx-line);border-radius:16px;padding:14px;box-shadow:none}
+#mmd-payments-maxx.atelier :is(.mpx__current,.mpx__history,.mpx__history-main,.mpx__history-side,.mpx__fact){min-width:0}
+#mmd-payments-maxx.atelier .mpx__section-heading{flex-wrap:wrap;gap:6px 10px;align-items:center;margin-bottom:8px}
+#mmd-payments-maxx.atelier :is(.mpx__section-heading h2,.mpx__timeline-panel h2){font-size:19px;line-height:1.4}
+#mmd-payments-maxx.atelier .mpx__payment-title{font-size:21px;line-height:1.4}
+#mmd-payments-maxx.atelier .mpx__facts{margin-top:12px;padding-top:10px;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr))}
+#mmd-payments-maxx.atelier .mpx__fact--amount{grid-column:1/-1}
+#mmd-payments-maxx.atelier .mpx__fact--amount strong{color:var(--mpx-ivory);font-size:32px;font-variant-numeric:tabular-nums}
+#mmd-payments-maxx.atelier .mpx__state-copy{background:var(--mpx-panel-2);border-color:var(--mpx-line);margin-top:12px;padding:12px}
+#mmd-payments-maxx.atelier .mpx__rail{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:8px 0;padding:0;overflow:visible}
+#mmd-payments-maxx.atelier .mpx__rail button{border-radius:10px;min-width:0;white-space:normal;font-size:14px;padding:6px}
+#mmd-payments-maxx.atelier .mpx__rail button[aria-pressed="true"]{background:var(--mpx-panel-2);border-color:var(--mpx-gold);color:var(--mpx-gold)}
+#mmd-payments-maxx.atelier .mpx__history-toggle{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);min-height:54px}
+#mmd-payments-maxx.atelier .mpx__timeline{margin-top:10px}
+#mmd-payments-maxx.atelier .mpx__timeline li{padding-bottom:9px}
+#mmd-payments-maxx.atelier .mpx__verification{margin-block:12px;font-size:14px}
+#mmd-payments-maxx.atelier .mpx__button{min-height:44px;white-space:normal;text-align:center;border-radius:10px}
+#mmd-payments-maxx.atelier .mpx__button--primary{background:var(--mpx-gold);border-color:var(--mpx-gold);color:#fff!important;-webkit-text-fill-color:#fff!important}
+#mmd-payments-maxx.atelier .mpx__button--quiet{background:var(--mpx-panel);border-color:var(--mpx-line);color:var(--mpx-gold)!important}
+#mmd-payments-maxx.atelier :is(a,button):focus-visible{outline:2px solid var(--mpx-gold);outline-offset:3px}
+#mmd-payments-maxx.atelier .mpx__footer{padding-block:10px}
+@media(min-width:760px){#mmd-payments-maxx.atelier .mpx__grid{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)}#mmd-payments-maxx.atelier .mpx__rail{grid-template-columns:repeat(4,minmax(0,1fr))}#mmd-payments-maxx.atelier :is(.mpx__payment-card,.mpx__timeline-panel,.mpx__history){padding:18px}}
+@media(prefers-reduced-motion:reduce){#mmd-payments-maxx.atelier *{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+<script>
+/* /member/payments · Page Settings > Before </body> */
+(function () {
+  "use strict";
+
+  var root = document.getElementById("mmd-payments-maxx");
+  if (!root || root.dataset.mpxInitialized === "true") return;
+  root.dataset.mpxInitialized = "true";
+
+  var q = function (selector) { return root.querySelector(selector); };
+  var qa = function (selector) { return Array.prototype.slice.call(root.querySelectorAll(selector)); };
+  var els = {
+    loading: q("[data-mpx-loading]"), error: q("[data-mpx-error]"), empty: q("[data-mpx-empty]"),
+    data: q("[data-mpx-data]"), rail: q("[data-mpx-rail]"), member: q("[data-mpx-member]"),
+    contextSkeleton: q("[data-mpx-context-skeleton]"), login: q("[data-mpx-login]"), current: q("[data-mpx-current]"),
+    status: q("[data-mpx-status]"), timeline: q("[data-mpx-timeline]"), history: q("[data-mpx-history]"),
+    historyEmpty: q("[data-mpx-history-empty]"), retry: q("[data-mpx-retry]"), jump: q("[data-mpx-jump]"),
+    mobileBar: q("[data-mpx-mobile-bar]"), mobileAction: q("[data-mpx-mobile-action]"), heroMedia: q(".mpx__hero-media")
+  };
+
+  function copyAt(selector, value) { var node = q(selector); if (node) node.textContent = value; }
+  copyAt("#mpx-title", "สถานะการชำระเงิน");
+  copyAt(".mpx__hero-body", "เช็กยอด ดูผลตรวจสลิป หรือเปิดรายการเดิมเพื่อชำระต่อครับ");
+  copyAt("#mpx-current-title", "สถานะรายการที่เลือก");
+  copyAt("[data-mpx-loading] p", "กำลังโหลดสถานะการชำระเงิน");
+  copyAt("[data-mpx-loading] small", "รอสักครู่นะครับ");
+  copyAt("[data-mpx-error] h2", "ยังเปิดรายการไม่ได้ครับ");
+  copyAt("[data-mpx-error] h2 + p", "ลองโหลดอีกครั้งได้ครับ ถ้าระบบขอให้เข้าสู่ระบบ ให้ใช้บัญชี LINE เดิม");
+  copyAt("[data-mpx-login]", "เข้าสู่ระบบเพื่อดูรายการ");
+  copyAt("[data-mpx-empty] h2", "ยังไม่มีรายการชำระครับ");
+  copyAt("[data-mpx-empty] h2 + p", "เมื่อมีรายการของคุณ จะดูยอดและสถานะได้ที่นี่ครับ");
+  copyAt(".mpx__verification strong", "ส่งสลิปแล้ว ระบบจะขึ้นว่ากำลังตรวจสอบ ยอดจะยืนยันเมื่อเราตรวจเสร็จครับ");
+  copyAt(".mpx__verification p", "ถ้าส่งแล้ว ไม่ต้องส่งซ้ำครับ");
+  var historySection = q(".mpx__history");
+  if (historySection && els.history) historySection.insertBefore(els.rail, els.history);
+  var state = { records: [], selected: null, filter: "history", controller: null, timer: null };
+  var STATUS = {
+    awaiting_payment: { label: "รอชำระ", tone: "attention", rank: 1, step: 1 },
+    proof_received: { label: "ได้รับหลักฐานแล้ว", tone: "review", rank: 2, step: 2 },
+    reviewing: { label: "MMD กำลังตรวจยอด", tone: "review", rank: 3, step: 3 },
+    confirmed: { label: "ยืนยันการชำระแล้ว", tone: "success", rank: 6, step: 4 },
+    needs_review: { label: "ต้องตรวจเพิ่มเติม", tone: "problem", rank: 4, step: 3 },
+    expired: { label: "รายการนี้สิ้นสุดแล้ว", tone: "quiet", rank: 8, step: 1 },
+    cancelled: { label: "รายการนี้ถูกยกเลิก", tone: "quiet", rank: 9, step: 0 },
+    unknown: { label: "กำลังตรวจสอบสถานะ", tone: "review", rank: 5, step: 0 }
+  };
+
+  function first() {
+    for (var i = 0; i < arguments.length; i += 1) {
+      if (arguments[i] !== undefined && arguments[i] !== null && arguments[i] !== "") return arguments[i];
+    }
+    return null;
+  }
+
+  function text(value) { return value === null || value === undefined ? "" : String(value).trim(); }
+
+  function canonicalStatus(raw, proof) {
+    var value = text(raw).toLowerCase().replace(/[\s-]+/g, "_");
+    var map = {
+      pending: "awaiting_payment", unpaid: "awaiting_payment", awaiting: "awaiting_payment", awaiting_payment: "awaiting_payment",
+      due: "awaiting_payment", need_action: "awaiting_payment", action_required: "awaiting_payment", awaiting_proof: "awaiting_payment", missing_proof: "awaiting_payment", rejected: "needs_review",
+      proof_submitted: "proof_received", evidence_submitted: "proof_received", proof_received: "proof_received", pending_review: "proof_received", pending_verification: "proof_received",
+      verifying: "reviewing", under_review: "reviewing", reviewing: "reviewing",
+      paid: "confirmed", verified: "confirmed", approved: "confirmed", confirmed: "confirmed", payment_confirmed: "confirmed",
+      mismatch: "needs_review", needs_review: "needs_review",
+      expired: "expired", void: "cancelled", voided: "cancelled", canceled: "cancelled", cancelled: "cancelled"
+    };
+    if (map[value]) return map[value];
+    var proofValue = text(proof).toLowerCase();
+    if (/received|submitted|pending|review/.test(proofValue)) return "proof_received";
+    return "unknown";
+  }
+
+  function parseAction(raw) {
+    if (!raw) return null;
+    if (typeof raw === "string") return { url: raw, label: null };
+    return { url: first(raw.url, raw.href), label: first(raw.label, raw.title) };
+  }
+
+  function normalizeRecord(raw, index) {
+    raw = raw && typeof raw === "object" ? raw : {};
+    var paymentIntent = raw.payment_intent || raw.paymentIntent || {};
+    var actions = raw.actions || {};
+    var proof = first(raw.proof_status, raw.proofStatus, raw.proof && raw.proof.status);
+    var verification = text(first(raw.verification_status, raw.review_status)).toLowerCase().replace(/[\s-]+/g, "_");
+    var status = verification === "verified" ? "confirmed" :
+      (["evidence_submitted", "pending_verification", "pending_review", "pending"].indexOf(verification) >= 0 ? "proof_received" :
+        canonicalStatus(first(raw.official_status, raw.payment_status, raw.status, verification), proof));
+    return {
+      key: text(first(raw.id, raw.payment_ref, raw.paymentRef, "payment-" + index)),
+      ref: text(first(raw.payment_ref, raw.paymentRef, raw.reference)),
+      purpose: text(first(raw.display_type, raw.purpose, raw.payment_purpose, raw.payment_type, raw.type_label, raw.category, raw.type)),
+      title: text(first(raw.title, raw.related_name, raw.session_title, raw.membership_name, raw.model_name, raw.display_type, raw.purpose, raw.payment_type)),
+      subtitle: text(first(raw.subtitle, raw.related_detail, raw.session_detail, raw.service_name, raw.session_id, raw.sessionId)),
+      amount: first(raw.confirmed_amount, raw.amount_thb, raw.amount, raw.total_thb, raw.total_amount, raw.total),
+      currency: text(first(raw.currency, "THB")),
+      createdAt: first(raw.created_at, raw.createdAt), dueAt: first(raw.due_at, raw.expires_at, raw.expiry_time),
+      confirmedAt: first(raw.confirmed_at, raw.verified_at), status: status,
+      proofStatus: text(proof), safeReason: text(first(raw.customer_safe_reason, raw.safe_reason, raw.status_message)),
+      signedPayUrl: first(paymentIntent.signed_url, paymentIntent.url, raw.customer_payment_url, raw.signed_payment_url, raw.redirect_to, raw.payment_url, actions.pay && actions.pay.url),
+      nextAction: parseAction(first(actions.next, raw.next_action)),
+      timeline: Array.isArray(raw.timeline) ? raw.timeline : []
+    };
+  }
+
+  function validAmount(value) {
+    if (typeof value === "number") return Number.isFinite(value) && value >= 0;
+    if (typeof value !== "string" || value.trim() === "") return false;
+    return Number.isFinite(Number(value.replace(/,/g, ""))) && Number(value.replace(/,/g, "")) >= 0;
+  }
+
+  function money(value, currency) {
+    if (!validAmount(value)) return "";
+    var n = Number(String(value).replace(/,/g, ""));
+    try { return new Intl.NumberFormat("th-TH", { style: "currency", currency: currency || "THB", maximumFractionDigits: 2 }).format(n); }
+    catch (_) { return "฿" + n.toLocaleString("th-TH"); }
+  }
+
+  function dateTime(value) {
+    if (!value) return "";
+    var d = new Date(value);
+    if (Number.isNaN(d.getTime())) return text(value);
+    return new Intl.DateTimeFormat("th-TH", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(d);
+  }
+
+  function safeUrl(value) {
+    if (!value) return null;
+    try {
+      var url = new URL(value, window.location.origin);
+      if (url.origin !== window.location.origin) return null;
+      return url.pathname + url.search + url.hash;
+    } catch (_) { return null; }
+  }
+
+  function signedPayUrl(value) {
+    var safe = safeUrl(value);
+    if (!safe) return null;
+    var url = new URL(safe, window.location.origin);
+    var keys = Array.from(url.searchParams.keys());
+    var canonicalPath = url.pathname === "/sigil/pay" || url.pathname === "/pay/checkout";
+    return canonicalPath && keys.length === 1 && keys[0] === "t" && /^[A-Za-z0-9._~-]+$/.test(url.searchParams.get("t") || "") ? safe : null;
+  }
+
+  function el(tag, className, value) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (value !== undefined && value !== null) node.textContent = value;
+    return node;
+  }
+
+  function setView(name) {
+    els.loading.hidden = name !== "loading";
+    els.error.hidden = name !== "error";
+    els.empty.hidden = name !== "empty";
+    els.data.hidden = name !== "data";
+    els.rail.hidden = name !== "data";
+    root.setAttribute("aria-busy", name === "loading" ? "true" : "false");
+    if (name !== "error") els.login.hidden = true;
+    if (name !== "data") { els.jump.hidden = true; els.mobileBar.hidden = true; }
+  }
+
+  function renderMember(member) {
+    els.contextSkeleton.hidden = true;
+    els.member.replaceChildren();
+    var values = [first(member && member.display_name, member && member.displayName, member && member.name), first(member && member.tier_label, member && member.tier), first(member && member.account_status, member && member.status)].filter(Boolean);
+    values.forEach(function (value) { els.member.appendChild(el("span", "", text(value))); });
+    els.member.hidden = values.length === 0;
+  }
+
+  function groupFor(record) {
+    if (record.status === "awaiting_payment" || record.status === "needs_review") return "attention";
+    if (record.status === "proof_received" || record.status === "reviewing" || record.status === "unknown") return "reviewing";
+    if (record.status === "confirmed") return "confirmed";
+    return "history";
+  }
+
+  function stateCopy(record) {
+    if (record.status === "awaiting_payment") return ["ตรวจรายละเอียดรายการให้ตรงก่อนดำเนินการชำระ", "ระบบจะแสดงปุ่มชำระเฉพาะเมื่อมีลิงก์ที่ MMD ออกให้รายการนี้แล้ว"];
+    if (record.status === "proof_received") return ["ได้รับสลิปแล้วครับ", "เรากำลังตรวจยอดให้ ไม่ต้องชำระหรือส่งสลิปซ้ำครับ"];
+    if (record.status === "reviewing") return ["เรากำลังตรวจยอดให้ครับ", "ไม่ต้องชำระหรือส่งสลิปซ้ำ เช็กผลได้จากหน้านี้ครับ"];
+    if (record.status === "confirmed") return ["ยืนยันยอดแล้วครับ", "ดูขั้นตอนถัดไปจากรายการของคุณได้เลยครับ"];
+    if (record.status === "needs_review") return ["ต้องตรวจเพิ่มเติม", record.safeReason || "MMD พบข้อมูลบางส่วนที่ต้องตรวจสอบก่อนอัปเดตสถานะ"];
+    if (record.status === "expired") return ["รายการนี้สิ้นสุดแล้ว", "ระบบจะไม่เปิดรายการเดิมหรือสร้างเลขอ้างอิงใหม่จากหน้านี้"];
+    if (record.status === "cancelled") return ["รายการนี้ถูกยกเลิก", "หากมีขั้นตอนต่อไป ระบบ MMD จะแจ้งผ่านรายการใหม่ที่ถูกต้อง"];
+    return ["กำลังตรวจสอบสถานะ", "ยังไม่แสดงข้อสรุปจนกว่าระบบจะยืนยันข้อมูลรายการนี้"];
+  }
+
+  function addFact(container, label, value, extraClass) {
+    if (!value) return;
+    var item = el("div", "mpx__fact" + (extraClass ? " " + extraClass : ""));
+    item.appendChild(el("span", "mpx__fact-label", label));
+    item.appendChild(el("strong", "mpx__fact-value", value));
+    container.appendChild(item);
+  }
+
+  function recordAction(record) {
+    if (record.status === "awaiting_payment") {
+      var pay = signedPayUrl(record.signedPayUrl);
+      return pay ? { url: pay, label: "ดำเนินการชำระ", primary: true } : null;
+    }
+    if (record.status === "proof_received" || record.status === "reviewing") return null;
+    if (record.status === "confirmed" && record.nextAction) {
+      var next = safeUrl(record.nextAction.url);
+      return next ? { url: next, label: text(record.nextAction.label) || "ไปขั้นตอนถัดไป", primary: true } : null;
+    }
+    if (record.status === "needs_review" && record.nextAction) {
+      var review = safeUrl(record.nextAction.url);
+      return review ? { url: review, label: text(record.nextAction.label) || "ดูขั้นตอนที่ต้องดำเนินการ", primary: true } : null;
+    }
+    return null;
+  }
+
+  function renderCurrent(record) {
+    state.selected = record;
+    var meta = STATUS[record.status] || STATUS.unknown;
+    els.status.textContent = meta.label;
+    els.status.dataset.tone = meta.tone;
+    els.current.replaceChildren();
+    if (record.purpose) els.current.appendChild(el("p", "mpx__payment-kicker", record.purpose));
+    els.current.appendChild(el("h3", "mpx__payment-title", record.title || "รายการชำระ"));
+    if (record.subtitle) els.current.appendChild(el("p", "mpx__payment-subtitle", record.subtitle));
+    var facts = el("div", "mpx__facts");
+    addFact(facts, "ยอดรายการ", money(record.amount, record.currency), "mpx__fact--amount");
+    addFact(facts, "เลขอ้างอิง", record.ref);
+    addFact(facts, "สร้างเมื่อ", dateTime(record.createdAt));
+    addFact(facts, record.status === "confirmed" ? "ยืนยันเมื่อ" : "ชำระภายใน", dateTime(record.status === "confirmed" ? record.confirmedAt : record.dueAt));
+    if (facts.children.length) els.current.appendChild(facts);
+    var copy = stateCopy(record), message = el("div", "mpx__state-copy");
+    message.appendChild(el("strong", "", copy[0])); message.appendChild(el("p", "", copy[1]));
+    els.current.appendChild(message);
+    var action = recordAction(record);
+    if (record.status === "proof_received" || record.status === "reviewing") {
+      var refresh = el("button", "mpx__button mpx__button--quiet", "เช็กสถานะล่าสุด");
+      refresh.type = "button";
+      refresh.addEventListener("click", load);
+      var refreshWrap = el("div", "mpx__card-actions");
+      refreshWrap.appendChild(refresh);
+      els.current.appendChild(refreshWrap);
+    }
+    if (action) {
+      var wrap = el("div", "mpx__card-actions"), link = el("a", "mpx__button " + (action.primary ? "mpx__button--primary" : "mpx__button--quiet"), action.label);
+      link.href = action.url; wrap.appendChild(link); els.current.appendChild(wrap);
+    }
+    renderTimeline(record);
+    renderMobile(action);
+  }
+
+  function renderTimeline(record) {
+    els.timeline.replaceChildren();
+    var stages = [
+      { label: "สร้างรายการ", step: 0, keys: ["created", "created_at"] },
+      { label: "รอชำระ", step: 1, keys: ["awaiting_payment"] },
+      { label: "ได้รับหลักฐาน", step: 2, keys: ["proof_received", "proof_submitted"] },
+      { label: "MMD ตรวจสอบ", step: 3, keys: ["reviewing", "verified"] },
+      { label: "ยืนยันแล้ว", step: 4, keys: ["confirmed", "payment_confirmed"] }
+    ];
+    var reached = (STATUS[record.status] || STATUS.unknown).step;
+    if (record.status === "cancelled") reached = 0;
+    stages.forEach(function (stage) {
+      var item = el("li", "", stage.label), event = record.timeline.find(function (entry) { return stage.keys.indexOf(text(first(entry.type, entry.status)).toLowerCase()) >= 0; });
+      item.dataset.reached = stage.step <= reached ? "true" : "false";
+      if (event && first(event.at, event.timestamp, event.created_at)) item.appendChild(el("time", "", dateTime(first(event.at, event.timestamp, event.created_at))));
+      els.timeline.appendChild(item);
+    });
+  }
+
+  function renderMobile(action) {
+    els.mobileBar.hidden = false;
+    els.mobileAction.hidden = !action;
+    if (action) { els.mobileAction.href = action.url; els.mobileAction.textContent = action.label; els.mobileAction.className = "mpx__button " + (action.primary ? "mpx__button--primary" : "mpx__button--quiet"); }
+  }
+
+  function renderHistory(filter) {
+    els.history.replaceChildren();
+    var records = state.records.filter(function (record) { return filter === "history" ? true : groupFor(record) === filter; });
+    records.forEach(function (record, index) {
+      var item = el("article", "mpx__history-item"), button = el("button", "mpx__history-toggle"), main = el("span", "mpx__history-main"), side = el("span", "mpx__history-side");
+      var detail = el("div", "mpx__history-detail");
+      var detailId = "mpx-history-detail-" + index;
+      button.type = "button"; button.setAttribute("aria-expanded", "false"); button.setAttribute("aria-controls", detailId);
+      main.appendChild(el("small", "", dateTime(record.createdAt) || "—")); main.appendChild(el("strong", "", record.title || record.purpose || "รายการชำระ"));
+      side.appendChild(el("strong", "", money(record.amount, record.currency) || "")); side.appendChild(el("small", "", (STATUS[record.status] || STATUS.unknown).label + "  +"));
+      button.appendChild(main); button.appendChild(side);
+      detail.id = detailId; detail.hidden = true;
+      var dl = el("dl");
+      [["Payment ref", record.ref], ["ประเภท", record.purpose], ["สถานะ", (STATUS[record.status] || STATUS.unknown).label], ["ยืนยันเมื่อ", dateTime(record.confirmedAt)]].forEach(function (pair) {
+        if (!pair[1]) return; dl.appendChild(el("dt", "", pair[0])); dl.appendChild(el("dd", "", pair[1]));
+      });
+      detail.appendChild(dl); item.appendChild(button); item.appendChild(detail); els.history.appendChild(item);
+      button.addEventListener("click", function () {
+        var open = button.getAttribute("aria-expanded") === "true";
+        button.setAttribute("aria-expanded", String(!open)); detail.hidden = open;
+        side.lastChild.textContent = (STATUS[record.status] || STATUS.unknown).label + (open ? "  +" : "  −");
+      });
+    });
+    els.historyEmpty.hidden = records.length > 0;
+  }
+
+  function renderCounts() {
+    ["attention", "reviewing", "confirmed", "history"].forEach(function (group) {
+      var count = group === "history" ? state.records.length : state.records.filter(function (r) { return groupFor(r) === group; }).length;
+      var target = q('[data-count="' + group + '"]');
+      target.textContent = "· " + count;
+    });
+  }
+
+  function chooseCurrent() {
+    return state.records.slice().sort(function (a, b) { return (STATUS[a.status] || STATUS.unknown).rank - (STATUS[b.status] || STATUS.unknown).rank; })[0];
+  }
+
+  function render(payload) {
+    clearTimeout(state.timer);
+    var source = payload && payload.data && typeof payload.data === "object" ? payload.data : payload;
+    if (!source || typeof source !== "object") return fail();
+    var rawRecords = Array.isArray(source) ? source : first(source.payments, source.records, source.items, Array.isArray(payload.data) ? payload.data : null);
+    if (!Array.isArray(rawRecords)) return fail();
+    state.records = rawRecords.map(normalizeRecord);
+    renderMember(first(source.member, source.profile, {}));
+    if (state.records.length === 0) { setView("empty"); return; }
+    setView("data"); renderCounts();
+    state.filter = "history";
+    qa("[data-filter]").forEach(function (button) { button.setAttribute("aria-pressed", String(button.dataset.filter === state.filter)); });
+    var current = chooseCurrent(); renderCurrent(current); renderHistory(state.filter);
+    els.jump.hidden = false;
+  }
+
+  function fail(reason) {
+    clearTimeout(state.timer); els.contextSkeleton.hidden = true; setView("error");
+    var status = reason && reason.status;
+    if (status === 401) {
+      var login = safeUrl(root.dataset.loginUrl) || "/member/login";
+      var url = new URL(login, window.location.origin);
+      url.searchParams.set("return_to", "/member/payments");
+      els.login.href = url.pathname + url.search;
+      els.login.hidden = false;
+      els.retry.hidden = true;
+    } else {
+      els.retry.hidden = false;
+    }
+  }
+
+  function queryContext() {
+    var allowed = text(root.dataset.contextParams).split(",").map(function (x) { return x.trim(); }).filter(Boolean);
+    var current = new URLSearchParams(window.location.search), safe = new URLSearchParams();
+    allowed.forEach(function (key) { if (current.has(key)) safe.set(key, current.get(key)); });
+    return safe;
+  }
+
+  function load() {
+    if (state.controller) state.controller.abort();
+    setView("loading"); els.contextSkeleton.hidden = false;
+    var timeout = Math.max(3000, Number(root.dataset.loadTimeout) || 12000);
+    state.timer = window.setTimeout(fail, timeout);
+    if (window.MMDPaymentsRuntime && typeof window.MMDPaymentsRuntime.getPayments === "function") {
+      Promise.resolve(window.MMDPaymentsRuntime.getPayments({ context: queryContext() })).then(render).catch(fail); return;
+    }
+    var endpoint = text(root.dataset.paymentsEndpoint);
+    if (endpoint) {
+      var safeEndpoint = safeUrl(endpoint);
+      if (!safeEndpoint) return fail();
+      var url = new URL(safeEndpoint, window.location.origin), context = queryContext();
+      context.forEach(function (value, key) { url.searchParams.set(key, value); });
+      state.controller = new AbortController();
+      window.setTimeout(function () { if (state.controller) state.controller.abort(); }, timeout);
+      fetch(url.toString(), { method: "GET", credentials: "include", headers: { Accept: "application/json" }, signal: state.controller.signal })
+        .then(function (response) { if (!response.ok) { var error = new Error("HTTP " + response.status); error.status = response.status; throw error; } return response.json(); })
+        .then(render).catch(fail);
+      return;
+    }
+    window.dispatchEvent(new CustomEvent("mmd:payments:request", { detail: { root: root, context: queryContext() } }));
+  }
+
+  qa(".mpx__dashboard").forEach(function (link) { link.href = safeUrl(root.dataset.dashboardUrl) || "/member/dashboard"; });
+  qa("[data-filter]").forEach(function (button) {
+    button.addEventListener("click", function () {
+      state.filter = button.dataset.filter;
+      qa("[data-filter]").forEach(function (other) { other.setAttribute("aria-pressed", String(other === button)); });
+      var candidates = state.records.filter(function (record) { return state.filter === "history" || groupFor(record) === state.filter; });
+      if (candidates[0]) renderCurrent(candidates[0]);
+      renderHistory(state.filter);
+    });
+  });
+  els.retry.addEventListener("click", load);
+  els.jump.addEventListener("click", function () { q("#mpx-current-title").scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); });
+  window.addEventListener("mmd:payments:data", function (event) { if (event.detail) render(event.detail); });
+  window.addEventListener("mmd:payments:error", fail);
+
+  var heroImage = text(root.dataset.heroImage);
+  if (heroImage) { try { els.heroMedia.style.backgroundImage = 'url("' + encodeURI(heroImage).replace(/"/g, "%22") + '")'; } catch (_) {} }
+
+  window.MMDPaymentsPage = Object.freeze({ render: render, reload: load, fail: fail });
+  load();
+}());
+
+</script>
