@@ -140,3 +140,44 @@ test('SIGIL public membership failure keeps input and re-enables submit for retr
   assert.match(d.querySelector('[data-skb26-result]').textContent,/ส่ง SIGIL Booking แล้ว/);
  }finally{dom.window.close();}
 });
+
+test('self-service intake can skip model selection and offers a reference instead of LINE on success', async () => {
+  const calls = [];
+  const {dom,w,d} = setup(async (url, options) => {
+    calls.push({url, body:JSON.parse(options.body)});
+    return {ok:true,json:async()=>({ok:true,booking_ref:'book_self_service'})};
+  });
+  try {
+    const f = d.querySelector('[data-form]');
+    const skip = d.querySelector('[data-skip-model]');
+    const line = d.querySelector('a.bk-api-private[href*="lin.ee"]');
+    assert.equal(line.hidden,true);
+    assert.equal(d.querySelector('.bk11-model-picker').open,false);
+    assert.equal(d.querySelector('#bk-moods').open,false);
+    assert.equal(d.querySelector('.bk11-services [data-service="Business Companion"]').disabled,false);
+    assert.equal(d.querySelector('[data-topic-count]').textContent,'1 / 4');
+    skip.click();
+    assert.equal(d.querySelector('[data-panel].active').dataset.panel,'1');
+    d.querySelector('[data-service="Dinner"]').click();
+    f.elements.model.value = 'Previously entered name';
+    skip.click();
+    assert.equal(d.querySelector('[data-panel].active').dataset.panel,'2');
+    assert.equal(d.querySelector('[data-topic-count]').textContent,'2 / 4');
+    assert.equal(f.elements.model.value,'');
+    assert.equal(calls.length,0);
+    for (const [key,value] of Object.entries({name:'QA',contact:'qa@example.test',date:'2030-01-01',time:'19:00',place:'Bangkok'})) {
+      f.elements[key].value = value;
+    }
+    f.elements.consent.checked = true;
+    f.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));
+    d.querySelector('[data-copy]').click();
+    await pause();
+    assert.equal(calls[0].body.selected_model_id,'');
+    assert.equal(calls[0].body.preferred_model_name,'');
+    assert.equal(line.hidden,true);
+    assert.match(d.querySelector('[data-status]').textContent,/book_self_service/);
+    const button = [...d.querySelectorAll('button')].find(button=>button.textContent==='คัดลอกเลขอ้างอิง');
+    assert.equal(button.hidden,false);
+    assert.equal(button.disabled,false);
+  } finally { dom.window.close(); }
+});
