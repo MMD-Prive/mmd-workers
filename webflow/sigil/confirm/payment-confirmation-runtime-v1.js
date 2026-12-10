@@ -1,7 +1,106 @@
 /* Payment Confirmation presentation runtime. Receipt evidence remains pending review. */
 (() => {
   "use strict";
-  const CSS = "html body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"]{padding:24px;background:#241e18!important}\nhtml body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"]::before{content:\"\"!important;display:block!important;position:fixed!important;inset:0!important;opacity:1!important;filter:none!important;background:#241e18 url(\"DESKTOP_IMAGE\") center top/100% auto no-repeat!important;z-index:0!important}\nhtml body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"]::after{display:none!important}\nhtml body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"] .atelier-hero{display:none!important}\nhtml body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"] .mpc-shell{display:block!important;position:relative!important;max-width:1152px!important;width:100%!important;padding:0!important;margin:auto!important}\nhtml body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"] .mpc-brand{position:relative!important;inset:auto!important;display:inline-flex!important;min-height:56px!important;padding:0!important}\nhtml body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"] .mpc-brand img{width:64px!important;height:32px!important;margin:0!important}\n.mpc-language{float:right;position:relative;z-index:2;min-height:44px;font:inherit;border:1px solid #9c8059;border-radius:8px;color:#fff5e7;background:#231e19;padding:8px}\nhtml body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"] .mpc-card{width:min(510px,100%)!important;margin:85px 0 0!important;padding:30px!important;background:rgba(22,18,15,.95)!important;border:1px solid #9c8059!important;border-radius:18px!important}\nhtml body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"] .mpc-card h1{font-size:32px!important}\nhtml body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"] .mpc-actions{grid-template-columns:1fr!important}\n.mpc-progress{display:flex;list-style:none;gap:8px;padding:0;margin:24px 0}.mpc-progress li{flex:1;border-top:2px solid #635b51;padding-top:8px;font-size:12px;color:#c1b7ab}.mpc-progress .is-done,.mpc-progress .is-current{border-color:#e8c788;color:#fbe0b2}\n@media(max-width:600px){html body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"]{padding:16px}html body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"]::before{background-image:url(\"MOBILE_IMAGE\")!important}html body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"] .mpc-card{margin-top:300px!important;padding:22px!important}html body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"] .mpc-card h1{font-size:28px!important}.mpc-language{max-width:116px}html body #mmd-payment-confirmation.atelier[data-atelier-world=\"private\"] .mpc-brand img{width:56px!important;height:28px!important}}\n";
+  const CSS = `
+    html body #mmd-payment-confirmation.atelier[data-atelier-world="private"] {
+      padding: 24px;
+      background: #171411 !important;
+    }
+    html body #mmd-payment-confirmation.atelier[data-atelier-world="private"][data-payment-private-artwork] {
+      --payment-private-photo: url("DESKTOP_IMAGE");
+    }
+    html body #mmd-payment-confirmation.atelier[data-atelier-world="private"]::before {
+      content: "" !important;
+      display: block !important;
+      position: fixed !important;
+      inset: 0 !important;
+      opacity: 1 !important;
+      filter: none !important;
+      pointer-events: none;
+      background:
+        linear-gradient(180deg, transparent 82%, #171411 100%) center top / 100% 56.25vw no-repeat,
+        #171411 var(--payment-private-photo, none) center top / 100% auto no-repeat !important;
+      z-index: 0 !important;
+    }
+    html body #mmd-payment-confirmation.atelier[data-atelier-world="private"]::after,
+    html body #mmd-payment-confirmation.atelier[data-atelier-world="private"] .atelier-hero {
+      display: none !important;
+    }
+    html body #mmd-payment-confirmation.atelier[data-atelier-world="private"] .mpc-shell {
+      display: block !important;
+      position: relative !important;
+      max-width: 1152px !important;
+      width: 100% !important;
+      padding: 0 !important;
+      margin: auto !important;
+    }
+    html body #mmd-payment-confirmation.atelier[data-atelier-world="private"] .mpc-brand {
+      position: relative !important;
+      inset: auto !important;
+      display: inline-flex !important;
+      min-height: 56px !important;
+      padding: 0 !important;
+    }
+    html body #mmd-payment-confirmation.atelier[data-atelier-world="private"] .mpc-brand img {
+      width: 64px !important;
+      height: 32px !important;
+      margin: 0 !important;
+    }
+    .mpc-language {
+      float: right;
+      position: relative;
+      z-index: 2;
+      min-height: 44px;
+      font: inherit;
+      border: 1px solid #9c8059;
+      border-radius: 8px;
+      color: #fff5e7;
+      background: #231e19;
+      padding: 8px;
+    }
+    html body #mmd-payment-confirmation.atelier[data-atelier-world="private"] .mpc-card {
+      width: min(510px, 53%) !important;
+      margin: clamp(46px, 7vw, 85px) 0 0 !important;
+      padding: 30px !important;
+      background: rgba(22, 18, 15, .95) !important;
+      border: 1px solid #9c8059 !important;
+      border-radius: 18px !important;
+    }
+    html body #mmd-payment-confirmation.atelier[data-atelier-world="private"] .mpc-card h1 {
+      font-size: 32px !important;
+    }
+    html body #mmd-payment-confirmation.atelier[data-atelier-world="private"] .mpc-actions {
+      grid-template-columns: 1fr !important;
+    }
+    .mpc-progress { display: flex; list-style: none; gap: 8px; padding: 0; margin: 24px 0; }
+    .mpc-progress li { flex: 1; border-top: 2px solid #635b51; padding-top: 8px; font-size: 12px; color: #c1b7ab; }
+    .mpc-progress .is-done, .mpc-progress .is-current { border-color: #e8c788; color: #fbe0b2; }
+    @media (max-width: 767px) {
+      html body #mmd-payment-confirmation.atelier[data-atelier-world="private"] { padding: 16px; }
+      html body #mmd-payment-confirmation.atelier[data-atelier-world="private"][data-payment-private-artwork] {
+        --payment-private-photo: url("MOBILE_IMAGE");
+      }
+      html body #mmd-payment-confirmation.atelier[data-atelier-world="private"]::before {
+        background:
+          linear-gradient(180deg, transparent 28%, #171411 89%) center top / 100% 177.78vw no-repeat,
+          #171411 var(--payment-private-photo, none) center top / 100% auto no-repeat !important;
+      }
+      html body #mmd-payment-confirmation.atelier[data-atelier-world="private"] .mpc-card {
+        width: min(510px, 100%) !important;
+        margin: 14px auto 0 !important;
+        padding: 22px !important;
+      }
+      html body #mmd-payment-confirmation.atelier[data-atelier-world="private"][data-payment-private-artwork] .mpc-card {
+        margin-top: clamp(224px, 74vw, 360px) !important;
+      }
+      html body #mmd-payment-confirmation.atelier[data-atelier-world="private"] .mpc-card h1 { font-size: 28px !important; }
+      html body #mmd-payment-confirmation.atelier[data-atelier-world="private"] .mpc-brand img {
+        width: 56px !important;
+        height: 28px !important;
+      }
+      .mpc-language { max-width: 116px; }
+    }
+  `;
   const root = document.querySelector("[data-mpc]");
   if (!root || root.dataset.ready) return;
   root.dataset.ready = "1";
@@ -42,7 +141,7 @@
     const base = new URL(".", document.currentScript.src);
     const style = document.createElement("style");
     style.id = "mpc-kenji-runtime-design";
-    style.textContent = CSS.replaceAll("DESKTOP_IMAGE", new URL("assets/payment-kenji-desktop.png", base).href).replaceAll("MOBILE_IMAGE", new URL("assets/payment-kenji-mobile.png", base).href);
+    style.textContent = CSS.replaceAll("DESKTOP_IMAGE", new URL("assets/payment-private-desktop.webp", base).href).replaceAll("MOBILE_IMAGE", new URL("assets/payment-private-mobile.webp", base).href);
     document.head.append(style);
     const hero = root.querySelector(".atelier-hero");
     if (hero) hero.hidden = true;
@@ -222,6 +321,8 @@
           #mmd-payment-confirmation[data-payment-world="public"] .mpc-progress :is(.is-current,.is-done){color:#941523;border-color:#941523}
         `;
         document.head.append(style);
+      } else if (isPrivate) {
+        root.setAttribute("data-payment-private-artwork", "");
       }
       details = data;render();
     }).catch(() => {priceError = true;render();});
