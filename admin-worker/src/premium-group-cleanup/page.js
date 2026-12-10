@@ -25,7 +25,7 @@ details[open]>summary::before{transform:rotate(90deg)}
 .sub2{margin-left:18px;border-left:1px solid var(--line)}.sub2 summary{padding:8px 12px;min-height:40px;font-size:14px}
 .people{margin:0 0 6px 18px;border-left:1px solid var(--line)}
 .person{display:grid;grid-template-columns:150px 1fr 150px auto;gap:10px;align-items:center;padding:8px 12px;border-top:1px dashed var(--line);font-size:14px}
-.person:first-child{border-top:0}.ref{font-weight:600}.why{color:var(--mute);font-size:13px}.when{color:var(--mute);font-size:13px}
+.customer{display:flex;align-items:center;gap:8px;min-width:0}.customer .ref{overflow-wrap:anywhere}.customer-photo{width:32px;height:32px;flex:none;object-fit:cover;border-radius:50%;background:var(--line)}.person:first-child{border-top:0}.ref{font-weight:600}.why{color:var(--mute);font-size:13px}.when{color:var(--mute);font-size:13px}
 button{font:inherit;font-size:13px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--mute);padding:5px 10px;margin-left:6px}
 button[disabled]{opacity:.55;cursor:not-allowed}.note{color:var(--mute);font-size:12px;padding:6px 14px 10px}.empty{color:var(--mute);font-size:13px;padding:8px 14px}
 @media (max-width:700px){main{padding:12px}.chips{margin-left:22px;width:100%}.sub2,.people{margin-left:10px}
@@ -62,7 +62,13 @@ fetch(BASE+"/rooms",{credentials:"same-origin",headers:{accept:"application/json
       for(const [state,label,cls] of GROUPS){const rows=mine.filter(i=>i.state===state);if(!rows.length)continue;
         const g=el("details","sub2");const gs=el("summary");gs.append(el("span","name",label),el("span","chip "+cls,String(rows.length)));g.append(gs);
         const list=el("div","people");
-        for(const i of rows){const p=el("div","person");p.append(el("span","ref","…"+i.member_ref.slice(-4)),el("span","why",REASON[i.reason]||i.reason),el("span","when",i.expired_at?"หมด "+i.expired_at+(i.days_since_expiry!=null?" ("+i.days_since_expiry+" วัน)":""):""));
+        for(const i of rows){const p=el("div","person");const who=el("span","customer");
+          if(i.customer_photo_url){
+            const photo=el("img","customer-photo");photo.alt="";photo.loading="lazy";photo.referrerPolicy="no-referrer";
+            photo.addEventListener("error",()=>photo.remove(),{once:true});photo.src=i.customer_photo_url;who.append(photo);
+          }
+          who.append(el("span","ref",i.customer_name||"…"+i.member_ref.slice(-4)));
+          p.append(who,el("span","why",REASON[i.reason]||i.reason),el("span","when",i.expired_at?"หมด "+i.expired_at+(i.days_since_expiry!=null?" ("+i.days_since_expiry+" วัน)":""):""));
           const a=el("span","acts");const x=el("button","","เอาออก (HYPE)");x.disabled=true;const k=el("button","","คงไว้");k.disabled=true;a.append(x,k);p.append(a);list.append(p)}
         g.append(list);if(wide&&state!=="grace_promo")g.open=true;room.append(g)}
       if(!mine.length)room.append(el("p","empty","ไม่มีคนที่ยืนยันว่าอยู่ในห้องและไม่ตรงกติกา"));
