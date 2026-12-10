@@ -128,6 +128,35 @@
     copy('#sp21-title', 'ตรวจยอดแล้วเลือกวิธีชำระ');
     copy('.sp21__summary-bottom p', 'เช็กยอดและรายละเอียดรายการให้ตรงก่อนชำระนะครับ');
     copy('#sp21-payment .sp21__section-head + .sp21__body', 'เลือกช่องทางที่สะดวก แล้วตรวจยอดอีกครั้งก่อนยืนยันครับ');
+    // Localize interface copy only; never alter payment destinations or customer data.
+    const scope = [
+      '[data-sp21-client]', '[data-sp21-model]', '[data-sp21-date]', '[data-sp21-time]', '[data-sp21-location]',
+      '.sp21__topbar', '.sp21__eyebrow', '.sp21__state', '.sp21__summary-bottom',
+      '#sp21-details > .sp21__body', '[data-sp21-promo-status]',
+      '[data-sp21-method-state]', '#sp21-proof .sp21__body', '.sp21__consent',
+      '[data-sp21-submit-label]', '[data-sp21-submit-status]', '[data-sp21-proof-state]',
+      '.sp21__line-slip-choice', '.sp21__after', '.sp21__footer'
+    ].join(',');
+    function localize() {
+      root.querySelectorAll(scope).forEach((section) => {
+        const walker = document.createTreeWalker(section, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const node = walker.currentNode;
+          if (node.parentElement.closest('[data-sp21-account-name],[data-sp21-account-number],[data-sp21-bank-name]')) continue;
+          if (node.parentElement.closest('[data-sp21-client],[data-sp21-model],[data-sp21-date],[data-sp21-time],[data-sp21-location]') &&
+              node.data.trim() !== 'MMD กำลังยืนยัน') continue;
+          const next = node.data.replace(/\bmy\s+mmd\b/gi, 'MY SĪGIL')
+            .replace(/\bMMD(?:\s+Privé)?(?=$|[^A-Za-z0-9_])/gi, 'SĪGIL');
+          if (next !== node.data) node.data = next;
+        }
+      });
+      const brand = q('.sp21__brand');
+      if (brand && brand.getAttribute('aria-label') !== 'กลับไปยังบัญชีของคุณ') {
+        brand.setAttribute('aria-label', 'กลับไปยังบัญชีของคุณ');
+      }
+    }
+    localize();
+    new MutationObserver(localize).observe(root, { childList: true, subtree: true, characterData: true });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount, { once: true });
   else mount();
