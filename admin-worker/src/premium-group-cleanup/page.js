@@ -45,6 +45,15 @@ const GROUPS=[["remove_candidate","ควรเอาออก","bad"],["review_
 const REASON={expired_not_renewed:"หมดอายุ ไม่ได้ต่อ",guest_pass_ended:"Guest Pass ครบ 7 วัน",tier_below_room:"ระดับต่ำกว่าห้องนี้",vip_class_expired_owner_decides:"VIP/Black Card/SVIP หมดอายุ เปอร์ตัดสินรายคน",owner_grant_or_override:"เปอร์ให้สิทธิ์เอง",membership_blocked:"สมาชิกถูกระงับ",payment_pending_review:"รอตรวจการชำระเงิน",expired_in_promo_grace:"หมดอายุ อยู่ในช่วงผ่อนผันโปร",not_a_member:"ไม่พบสิทธิ์สมาชิก"};
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const chip=(cls,n,l)=>el("span","chip "+cls+(n?"":" zero"),l+" "+n);
+function customerCell(member) {
+  const who=el("span","customer");
+  if(member.customer_photo_url){
+    const photo=el("img","customer-photo");photo.alt="";photo.loading="lazy";photo.referrerPolicy="no-referrer";
+    photo.addEventListener("error",()=>photo.remove(),{once:true});photo.src=member.customer_photo_url;who.append(photo);
+  }
+  who.append(el("span","ref",member.customer_name||member.member_ref||"ยังไม่พบโปรไฟล์"));
+  return who;
+}
 const wide=window.matchMedia&&window.matchMedia("(min-width:900px)").matches;
 fetch(BASE+"/rooms",{credentials:"same-origin",headers:{accept:"application/json"}}).then(r=>r.json()).then(d=>{
   if(!d.ok){document.getElementById("banner").textContent="โหลดไม่สำเร็จ: "+(d.error||"error");return}
@@ -59,16 +68,17 @@ fetch(BASE+"/rooms",{credentials:"same-origin",headers:{accept:"application/json
     sum.append(chips);room.append(sum);
     if(!r.policy)room.append(el("p","empty","ช่องสาธารณะ ไม่มีปุ่มเอาออก"));
     else{
+      if(r.eligible_members?.length){
+        const roster=el("details","sub2");roster.open=true;
+        const title=el("summary");title.append(el("span","name","มีสิทธิ์ตามข้อมูลสมาชิก"),chip("ok",r.eligible_members.length,"รายชื่อ"));roster.append(title);
+        const list=el("div","people");
+        for(const member of r.eligible_members){const row=el("div","person");row.append(customerCell(member));list.append(row)}
+        roster.append(list);room.append(roster);
+      }
       for(const [state,label,cls] of GROUPS){const rows=mine.filter(i=>i.state===state);if(!rows.length)continue;
         const g=el("details","sub2");const gs=el("summary");gs.append(el("span","name",label),el("span","chip "+cls,String(rows.length)));g.append(gs);
         const list=el("div","people");
-        for(const i of rows){const p=el("div","person");const who=el("span","customer");
-          if(i.customer_photo_url){
-            const photo=el("img","customer-photo");photo.alt="";photo.loading="lazy";photo.referrerPolicy="no-referrer";
-            photo.addEventListener("error",()=>photo.remove(),{once:true});photo.src=i.customer_photo_url;who.append(photo);
-          }
-          who.append(el("span","ref",i.customer_name||"…"+i.member_ref.slice(-4)));
-          p.append(who,el("span","why",REASON[i.reason]||i.reason),el("span","when",i.expired_at?"หมด "+i.expired_at+(i.days_since_expiry!=null?" ("+i.days_since_expiry+" วัน)":""):""));
+        for(const i of rows){const p=el("div","person");p.append(customerCell(i),el("span","why",REASON[i.reason]||i.reason),el("span","when",i.expired_at?"หมด "+i.expired_at+(i.days_since_expiry!=null?" ("+i.days_since_expiry+" วัน)":""):""));
           const a=el("span","acts");const x=el("button","","เอาออก (HYPE)");x.disabled=true;const k=el("button","","คงไว้");k.disabled=true;a.append(x,k);p.append(a);list.append(p)}
         g.append(list);if(wide&&state!=="grace_promo")g.open=true;room.append(g)}
       if(!mine.length)room.append(el("p","empty","ไม่มีคนที่ยืนยันว่าอยู่ในห้องและไม่ตรงกติกา"));

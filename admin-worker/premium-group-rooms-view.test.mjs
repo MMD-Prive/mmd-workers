@@ -71,3 +71,31 @@ test("endpoint: /preview serves the HTML page to a browser, JSON otherwise; page
   const json = await handlePremiumGroupCleanupOwnerRequest(req("preview"), env, deps);
   assert.match(json.headers.get("content-type"), /json/);
 });
+
+test("rooms view: entitled roster shows canonical customer profiles without claiming Telegram presence", async () => {
+  const records = [
+    row("Uaaaa1111", "private_premium"),
+    row("", "black_card", { member_email: "fixture@example.com", client: ["recFixture1234567"] }),
+  ];
+  const result = await buildRoomsPreview({
+    records, env, now: NOW,
+    lookupTelegram: async (lineId, options) => {
+      assert.equal(options.includeProfile, true);
+      if (!lineId) assert.equal(options.clientId, "recFixture1234567");
+      return {
+        state: "not_linked",
+        display_name: lineId ? "Premium Fixture" : "Black Card Fixture",
+        photo_url: "https://v5.airtableusercontent.com/fixture",
+      };
+    },
+    checkPresence: async () => assert.fail("unlinked records must not trigger a Telegram lookup"),
+  });
+  const premium = result.rooms.find((room) => room.room === "premium");
+  const black = result.rooms.find((room) => room.room === "black");
+  assert.equal(premium.eligible_members.length, premium.policy.ok);
+  assert.ok(premium.eligible_members.some((member) => member.customer_name === "Premium Fixture"));
+  assert.equal(black.eligible_members[0].customer_name, "Black Card Fixture");
+  assert.equal(black.eligible_members[0].customer_photo_url, "https://v5.airtableusercontent.com/fixture");
+  assert.ok(!("telegram_presence" in black.eligible_members[0]));
+  assert.equal(result.items.length, 0);
+});
