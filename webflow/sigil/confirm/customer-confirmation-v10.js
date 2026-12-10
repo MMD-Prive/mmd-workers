@@ -193,6 +193,7 @@
         </div>
 
     <div class="mjc16__paycta" data-c-paycta hidden>
+      <button type="button" class="mjc16__paycta-btn" data-c-deferred-confirm hidden>ยืนยันรายละเอียดงาน</button>
       <a class="mjc16__paycta-btn" data-c-paycta-link href="#" hidden>ชำระเงิน</a>
       <div class="mjc16__paycta-proof" data-c-paycta-proof role="status" hidden>
         <strong>ส่งสลิปแล้ว · รอตรวจสอบ</strong>
@@ -281,6 +282,7 @@
         success: q("[data-c-success]"),
         payCta: q("[data-c-paycta]"),
         payCtaLink: q("[data-c-paycta-link]"),
+        deferredConfirm: q("[data-c-deferred-confirm]"),
         payCtaProof: q("[data-c-paycta-proof]"),
         payCtaCheck: q("[data-c-paycta-check]"),
         paymentStatus: q("[data-c-payment-status]"),
@@ -435,11 +437,18 @@
     }
 
     /* Prominent pay CTA — derived only from validated backend details. */
+    function canConfirmCurated(d) {
+      const deposit = d?.curated_payment_terms?.deposit_amount_thb;
+      return !d?.confirmation_change_pending && typeof deposit === "number" &&
+        (deposit === 0 || (d.balance_summary?.verified_deposit_thb ?? 0) >= deposit);
+    }
+
     function renderPayCta(d) {
       if (!E.payCta) return;
       E.payCta.hidden = true;
       E.payCtaLink.hidden = true;
       E.payCtaProof.hidden = true;
+      E.deferredConfirm.hidden = true;
       E.payCtaLink.removeAttribute("href");
       E.payCtaCheck.removeAttribute("href");
       const p = d?.payment && typeof d.payment === "object" ? d.payment : null;
@@ -448,7 +457,13 @@
       if (role && role !== "customer") return;
       const dead = /^(cancel|canceled|cancelled|void|voided|expired|refunded)$/;
       if ([d.session_status, d.payment_status, d.status, p.stage, p.status].some((v) => dead.test(str(v).toLowerCase()))) return;
-      if (p.verified === true) return;
+      if (canConfirmCurated(d) && !confirmed) {
+        E.deferredConfirm.hidden = false;
+        E.deferredConfirm.disabled = busy;
+        E.payCta.hidden = false;
+        return;
+      }
+      if (p.accepting_payment === false || p.verified === true) return;
       if (p.proof_received === true) {
         E.payCtaCheck.href = payUrl();
         E.payCtaCheck.referrerPolicy = "no-referrer";
@@ -471,7 +486,7 @@
     function renderPayment(d) {
       renderPayCta(d);
       const p = d?.payment;
-      E.paymentStatus.textContent = p?.verified === true
+      E.paymentStatus.textContent = p?.collection_pending === true ? "ยอดคงเหลือชำระเมื่อจบงานครับ" : p?.verified === true
         ? "MMD ตรวจยอดแล้ว · ไม่ต้องชำระซ้ำครับ"
         : p?.proof_received === true ? "ได้รับสลิปแล้ว กำลังตรวจยอดครับ"
         : p && p.amount_due_thb != null && Number(p.amount_due_thb) === 0 ? "ไม่มียอดที่ต้องชำระในรายการนี้ครับ" : "";
@@ -563,7 +578,7 @@
     }
 
     function sync() {
-      // The payment button is the single action; confirmation is recorded as it begins.
+      if (details?.curated_payment_terms) renderPayCta(details);
     }
 
     async function load() {
@@ -635,6 +650,23 @@
       window.location.assign(target);
     }
 
+    E.deferredConfirm.addEventListener("click", async () => {
+      if (busy || !loaded || confirmed || !canConfirmCurated(details)) return;
+      busy = true;
+      sync();
+      try {
+        await call("/v1/confirm/ack", { t: token, expected_role: "customer", confirmation_revision: details.confirmation_revision });
+        confirmed = true;
+        E.pill.textContent = "ยืนยันรายละเอียดแล้ว";
+        status("ยืนยันนัดเรียบร้อยครับ");
+      } catch {
+        status("ยังยืนยันรายละเอียดไม่ได้ กรุณาโหลดข้อมูลอีกครั้ง", true);
+        E.retry.hidden = false;
+      } finally {
+        busy = false;
+        sync();
+      }
+    });
     E.retry.addEventListener("click", load);
     E.payCtaLink.addEventListener("click", startPayment);
     load();

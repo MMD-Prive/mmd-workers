@@ -1,3 +1,4 @@
+import { readCuratedPaymentTerms, hasFinishedCuratedWork } from "../shared/curated-payment-terms.mjs";
 import { requestSessionPaidProjection } from './session-paid-projection.js';
 import { stablePaymentRef } from "./unified-payment-proof.js";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
@@ -128,6 +129,10 @@ export async function ensureFinalPaymentIntentUnlocked(env, sessionId, beforeCre
   const session = await findSession(env, sessionId, true);
   if (!session?.id) throw httpError(404, "session_not_found");
 
+  const collection = readCuratedPaymentTerms(session.fields);
+  if (collection?.balance_due_when === "after_work" && !hasFinishedCuratedWork(session.fields, env)) {
+    throw httpError(409, "curated_balance_due_after_work");
+  }
   const summary = await readVerifiedSessionBalance(env, session);
   const balance = summary.remaining_amount_thb;
   if (balance > 0 && summary.verified_deposit_thb <= 0) throw httpError(409, "verified_deposit_required");
@@ -245,6 +250,10 @@ export async function promoteFinalPaymentLifecycle(env, sessionId) {
   const sessionFields = session.fields || {};
   const lifecycleField = resolveLifecycleField(sessionFields);
   const current = code(sessionFields[lifecycleField]);
+  if (readCuratedPaymentTerms(sessionFields)?.balance_due_when === "after_work" && hasFinishedCuratedWork(sessionFields, env)) {
+    // Verification belongs to Payments. A payment after the job cannot rewind the work lifecycle.
+    return { ok: true, session_id: sessionId, state: current, session_updated: false, job_updated: false };
+  }
   if (current && current !== "final_payment_confirmed" && !FINAL_WAITING_STATES.has(current)) {
     throw httpError(409, "final_payment_lifecycle_conflict");
   }

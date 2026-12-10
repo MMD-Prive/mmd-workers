@@ -1,3 +1,4 @@
+import { readCuratedPaymentTerms } from './curated-payment-terms.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -22,7 +23,7 @@ function setup({jobDate=fixtureJobDate,now=fixtureNow}={}){
  const session={id:'recFixture',fields:{session_id:'sess_fixture',model_session_state:state}};
  const ctx=()=>({ok:true,tables:{sessions:{table:'Sessions'}},session:{id:session.id,fields:{...session.fields}}});
  const legacy=vm.runInNewContext(legacyHandlerSource+';handleModelSessionAction',{
-      privateThirtyPercentDeposit, privateDepositConfirmationPending,
+      privateThirtyPercentDeposit, privateDepositConfirmationPending, readCuratedPaymentTerms,
   safeJson:r=>r.json(),resolveModelSessionContext:async()=>ctx(),modelSessionActionTargetsContext:(b,c)=>b.session_id===c.session.fields.session_id,str:x=>String(x??''),modelSessionJson:(x,s=200)=>Response.json(x,{status:s}),
   modelSessionResponseSession:(_t,r)=>({...consoleProjection,job_date:jobDate,...r.fields,state:r.fields.model_session_state,normalized_state:r.fields.model_session_state,token:'private-fixture',internal_notes:'private-fixture'}),normalizeModelSessionAction:x=>x,normalizeModelDecline,
   isBangkokJobDay:date=>modelSessionContract.isBangkokJobDay(date,now),

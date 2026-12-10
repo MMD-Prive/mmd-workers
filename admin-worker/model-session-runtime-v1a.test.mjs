@@ -1021,3 +1021,62 @@ test("Private 30% from proof review and signed acknowledgements to verified bala
     mock.restore();
   }
 });
+
+for (const agreedDeposit of [0, 900]) {
+  test(`Curated after-work collection starts with both acknowledgements and the agreed ${agreedDeposit} deposit`, async () => {
+    const sessionId = "session_runtime_v1a";
+    const ref = "payment_runtime_v1a";
+    const ackAt = "2026-09-17T11:00:00.000Z";
+    const payment = { id: "recCuratedPayment", fields: {
+      [F.ref]: ref, [F.paymentSession]: sessionId, [F.amount]: agreedDeposit || 9500,
+      [F.stage]: agreedDeposit ? "deposit" : "full", [F.status]: "Pending", [F.verification]: "pending_review",
+    } };
+    const ledger = [payment];
+    const mock = installRuntimeFetchMock({ initialState: "confirmed", ledger, sessionFields: {
+      [F.sessionId]: sessionId, [F.total]: 9500, fldojgjSQLaO0uQLX: ref,
+      fldEcDkF7CH9VixWM: '[SIGIL Pricing v1] ' + JSON.stringify({
+        deposit_policy: "curated_agreed_v1", balance_due_when: "after_work",
+        deposit_due_thb: agreedDeposit, net_price_thb: 9500,
+      }),
+      fldJSS5GNN7quJwa8: ackAt, job_date: bangkokToday(), model_work_lane: "public_model",
+    } });
+    const env = { ...BASE_ENV, AT_SESSIONS__STATE: "model_session_state", AIRTABLE_TABLE_PAYMENTS: "payments" };
+    env.PAYMENTS_WORKER = { fetch: request => handleFinalPaymentFlow(request, env) };
+    try {
+      const t = await signedModelT();
+      const action = name => postAction(t, name, { env });
+      assert.equal((await action("start_travel")).body.error, "curated_confirmation_required");
+      mock.session.fields.fldFgkHXivIAThfDz = ackAt;
+      if (agreedDeposit) {
+        assert.equal((await action("start_travel")).body.error, "verified_deposit_required");
+        Object.assign(payment.fields, { [F.status]: "Paid", [F.verification]: "verified" });
+      }
+      assert.equal((await action("start_travel")).body.session.normalized_state, "en_route");
+      assert.equal((await action("mark_arrived")).body.session.normalized_state, "arrived");
+      assert.equal(ledger.length, 1, "No final invoice before work finishes");
+      const met = (await action("mark_met_customer")).body.session;
+      assert.equal(met.normalized_state, "met_customer");
+      assert.deepEqual(met.allowed_actions, ["start_work"]);
+      assert.equal((await action("start_work")).body.session.normalized_state, "work_started");
+
+      const finished = (await action("mark_work_finished")).body;
+      assert.equal(finished.session.normalized_state, "work_finished");
+      if (agreedDeposit) {
+        assert.equal(finished.final_payment_activation.ok, true, JSON.stringify(finished));
+        assert.equal(ledger[1].fields[F.amount], 9500 - agreedDeposit);
+        assert.equal((await action("mark_work_finished")).body.idempotent, true);
+        Object.assign(ledger[1].fields, { [F.status]: "Paid", [F.verification]: "verified" });
+        const verified = await handleFinalPaymentFlow(new Request(`https://sigil.mmdbkk.com${FINAL_PAYMENT_STATUS_PATH}`, {
+          method: "POST", headers: { "x-internal-token": AUTH_SERVICE_ADMIN_TO_PAYMENTS, "content-type": "application/json" },
+          body: JSON.stringify({ session_id: sessionId }),
+        }), env);
+        assert.equal((await verified.json()).final_payment_confirmed, true);
+        assert.equal(mock.session.fields.model_session_state, "work_finished");
+      } else {
+        assert.equal(ledger.length, 1, "The original full-payment intent is the closing invoice");
+      }
+    } finally {
+      mock.restore();
+    }
+  });
+}
