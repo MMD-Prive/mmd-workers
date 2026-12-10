@@ -439,7 +439,11 @@ export default {
       const actor = await readOwnerActor(request, env, ctx);
       if (!actor) return json({ ok: false, error: "owner_admin_session_required", authority: "model_session_contract_v1" }, 401);
       try {
-        if (method === "GET") return json(await listOwnerJobActions(env));
+        if (method === "GET") {
+          const sessionId = url.searchParams.get("session_id") || "";
+          if (sessionId && !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$/.test(sessionId)) return json({ok:false,error:"session_id_invalid"},400);
+          return json(await listOwnerJobActions(env, sessionId));
+        }
         const body = await request.json().catch(() => null);
         if (!body || typeof body !== "object" || Array.isArray(body)) return json({ ok: false, error: "invalid_owner_action_request" }, 400);
         return ownerActionHttpResponse(await applyOwnerJobAction(env, body, actor));

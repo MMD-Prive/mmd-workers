@@ -19,9 +19,10 @@ const mountNotificationReview=${mountNotificationReview.toString()};
 mountNotificationReview(notificationReview);
 const api='/v1/admin/jobs/owner-actions', jobs=document.getElementById('jobs'), status=document.getElementById('status');
 const selected=new URL(location.href).searchParams.get('session_id');
+const listEndpoint=selected?api+'?session_id='+encodeURIComponent(selected):api;
 function text(tag,value,cls){const e=document.createElement(tag);e.textContent=value;if(cls)e.className=cls;return e;}
 async function load(){
-try{const r=await fetch(api,{credentials:'same-origin',cache:'no-store'}),d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'โหลดรายการไม่ได้');jobs.replaceChildren();
+try{const r=await fetch(listEndpoint,{credentials:'same-origin',cache:'no-store'}),d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'โหลดรายการไม่ได้');jobs.replaceChildren();
 for(const item of d.items.filter(x=>!selected||x.session_id===selected)){
 const row=document.createElement('article');row.append(text('h2',item.model_name||item.session_id));
 row.append(text('p',item.session_id+' · '+item.state+' · '+(item.customer_approved?'ลูกค้าอนุมัติแล้ว':'รอลูกค้าอนุมัติ')+' · '+(item.payout_amount_thb??'—')+' THB','meta'));

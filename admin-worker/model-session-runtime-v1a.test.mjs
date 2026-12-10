@@ -4,6 +4,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import worker from "./src/index.js";
+import { memoryR2 } from "../shared/test/payment-memory-r2.mjs";
+import { drainTravelNotices } from "./src/model-travel-notification.js";
+import { drainModelCompletionOwner } from "./src/model-completion-notification.js";
 
 const CONFIRM_KEY = "test_confirm_key_runtime_v1a";
 const AUTH_SERVICE_ADMIN_TO_PAYMENTS = "test_admin_to_payments_runtime_v1a";
@@ -91,10 +94,12 @@ function installRuntimeFetchMock({
   expectedPaymentServiceToken = AUTH_SERVICE_ADMIN_TO_PAYMENTS,
   currentRecords = null,
   recordsForRead = null,
+  sessionFields = {},
 } = {}) {
   const previousFetch = globalThis.fetch;
   const calls = [];
   let session = makeSession(initialState);
+  Object.assign(session.fields, sessionFields);
   let sessionReads = 0;
 
   globalThis.fetch = async (input, init = {}) => {
@@ -603,6 +608,93 @@ test("valid transition: work_finished + confirm_separated -> separated", async (
     assert.equal(body.session.normalized_state, "separated");
   } finally {
     mock.restore();
+  }
+});
+
+test("job finish and separation retry without rewriting Airtable or duplicating LINE and HYPE", async () => {
+  const t = await signedModelT();
+  const mock = installRuntimeFetchMock({ initialState: "work_started", sessionFields: { line_user_id: "U" + "1".repeat(32) } });
+  const line = [], telegram = [];
+  const env = {
+    ...BASE_ENV,
+    AT_SESSIONS__STATE: "model_session_state",
+    PRIVATE_MODEL_MEDIA: memoryR2(),
+    INTERNAL_TOKEN: "fixture-line-service",
+    MODEL_RECONFIRM_OWNER_CHAT_ID: "12345",
+    AUTH_SERVICE_STUDIO_TO_TELEGRAM: "fixture-telegram-service",
+    MEMBER_DASHBOARD_CHAT_WORKER: { async fetch(request) {
+      assert.equal(request.headers.get("authorization"), "Bearer fixture-line-service");
+      line.push(await request.json());
+      return jsonResponse({ ok: line.length > 1 }, line.length > 1 ? 200 : 503);
+    } },
+    TELEGRAM_WORKER: { async fetch(request) {
+      telegram.push(await request.json());
+      return jsonResponse({ telegram: { ok: true } });
+    } },
+  };
+  try {
+    const first = await postAction(t, "mark_work_finished", { env });
+    assert.equal(first.response.status, 200);
+    assert.ok(Number.isFinite(Date.parse(first.body.session.state_updated_at)));
+    const retryFinish = await postAction(t, "mark_work_finished", { env });
+    assert.equal(retryFinish.body.idempotent, true);
+    assert.equal(retryFinish.body.session.state_updated_at, first.body.session.state_updated_at);
+    const separate = await postAction(t, "confirm_separated", { env });
+    assert.equal(separate.body.session.normalized_state, "separated");
+    assert.equal(separate.body.notification.status, "pending");
+    assert.equal(separate.body.owner_notification.delivered, true);
+    assert.equal(telegram[0].chat_id, "12345");
+    assert.doesNotMatch(JSON.stringify(telegram), /คุณเอ|Book EI|10000|fixture-line-service/);
+    assert.equal((await postAction(t, "confirm_separated", { env })).body.idempotent, true);
+    assert.equal(line.length, 1);
+    const retryTime = Date.now() + 120_000;
+    assert.equal((await drainTravelNotices(env, retryTime)).delivered, 1);
+    assert.equal(line[0].retry_key, line[1].retry_key);
+    assert.equal((await postAction(t, "confirm_separated", { env })).body.notification.delivered, true);
+    await drainModelCompletionOwner(env, retryTime);
+    assert.equal(line.length, 2);
+    assert.equal(telegram.length, 1);
+    assert.equal(mock.calls.filter(call => call.method === "PATCH").length, 2);
+  } finally {
+    mock.restore();
+  }
+});
+
+test("model-only token can recover its completed job without switching to an upcoming assignment", async () => {
+  const t = await signedModelT({ kind: "model_session", session_id: undefined, payment_ref: undefined });
+  const mine = makeSession("payout_pending");
+  const other = makeSession("separated");
+  other.fields.session_id = "other-job";
+  other.fields["Canonical Model"] = ["recOtherModel"];
+  const upcoming = makeSession("confirmed");
+  upcoming.fields.session_id = "upcoming-job";
+  delete upcoming.fields.job_date;
+  upcoming.fields.start_time = new Date(Date.now() + 86400000).toISOString();
+  const original = globalThis.fetch;
+  const mock = installRuntimeFetchMock({ currentRecords: [mine, other, upcoming] });
+  const baseFetch = globalThis.fetch;
+  globalThis.fetch = (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    const selector = /^\{session_id\}="([^"]+)"$/.exec(url.searchParams.get("filterByFormula") || "");
+    return selector && url.pathname.endsWith("/sessions")
+      ? Promise.resolve(jsonResponse({ records: [mine, other, upcoming].filter(r => r.fields.session_id === selector[1]) }))
+      : baseFetch(input, init);
+  };
+  const env = { ...BASE_ENV, AT_SESSIONS__STATE: "model_session_state", PRIVATE_MODEL_MEDIA: memoryR2() };
+  try {
+    assert.equal((await getCurrent(t, env)).body.session.session_id, "upcoming-job");
+    const read = async id => worker.fetch(new Request("https://admin-worker.test/v1/model/session/current?" +
+      new URLSearchParams({ t, session_id: id })), env);
+    const exact = await read(mine.fields.session_id);
+    assert.equal(exact.status, 200);
+    assert.equal((await exact.json()).session.normalized_state, "payout_pending");
+    assert.equal((await read(other.fields.session_id)).status, 404);
+    const replay = await postAction(t, "confirm_separated", { env });
+    assert.equal(replay.body.idempotent, true);
+    assert.equal(replay.body.session.session_id, mine.fields.session_id);
+    assert.ok(mock.calls.every(call => call.method !== "PATCH"));
+  } finally {
+    globalThis.fetch = original;
   }
 });
 
