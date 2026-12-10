@@ -1,5 +1,5 @@
 {
-  "release": "ee0161982d723d02c99169f3ecf497f877f4d50b83be306d91b5a5aed91ba6b6",
-  "worker": "my-mmd-next-lv-vfinal-ee0161982d723d02",
-  "note": "Owner-reviewed staging V Final (#3437, #3439, #3440, #3441) as of #3466. A change to the staging V Final files changes the release and must be re-pinned here before it can deploy."
+  "release": "a526b8986de233d643f6f0a3b8d19d7da828b4bfdafff33fc79428f98e563e64",
+  "worker": "my-mmd-vfinal-preview-a526b8986de233d6",
+  "note": "Owner-reviewed staging V Final (573c404b, 9 Dec 08:49) plus two production runtime patches (world from the verified LIFF profile; booking goes to Kenji), mounted at /my-mmd/_vfinal/ for the /my-mmd/vfinal-preview route only. Superseded ee016198 (rolled back 10 Dec 01:47: membership never named the world)."
 }

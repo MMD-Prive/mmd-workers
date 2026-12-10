@@ -1,4 +1,4 @@
-// Point Production MY MMD Home at the V Final origin without rebuilding the Gateway.
+// Open the MY MMD V Final preview on Production without rebuilding the Gateway.
 //
 // Live member-dashboard-chat-worker is a curated module set the repo cannot
 // rebuild, and a dashboard variable edit builds on the latest upload instead of
@@ -6,9 +6,9 @@
 // byte-for-byte the pinned baseline's except the reviewed patches in
 // baseline.json "patches", whose bindings all inherit from the baseline except
 // the pinned "writes":
-//   - my-mmd-next-lv-pinned-origin.js serves the V Final origin as built (no rewriting)
-//   - my-mmd-production-next-lv.js opens membership as /my-mmd/?view=membership
-//   - MY_MMD_NEXT_LV_ORIGIN / MY_MMD_NEXT_LV_RELEASE point at the V Final origin
+//   - my-mmd-production-next-lv.js adds /my-mmd/vfinal-preview (session required)
+//     and its files under /my-mmd/_vfinal/<release>/; Home is unchanged
+//   - MY_MMD_VFINAL_PREVIEW_ORIGIN / MY_MMD_VFINAL_PREVIEW_RELEASE point at the V Final origin
 //
 // Operations:
 //   prepare  - read only: check the baseline, the origin and the payload
@@ -41,7 +41,7 @@ export const patched = new Map(Object.entries(pins.patches ?? {}).map(([name, pa
   assert.equal(pins.modules[name], patch.from, 'Patch base drift: ' + name);
   return [name, bytes];
 }));
-export const MESSAGE = 'MY MMD V Final origin; baseline=' + pins.baseline + '; release=' + pins.origin.release +
+export const MESSAGE = 'MY MMD V Final preview; baseline=' + pins.baseline + '; release=' + pins.origin.release +
   (patched.size ? '; patched=' + [...patched.keys()].sort().join(',') : '');
 const stable = x => Array.isArray(x) ? x.map(stable) : x && typeof x === 'object'
   ? Object.fromEntries(Object.keys(x).sort().map(key => [key, stable(x[key])])) : x;
@@ -150,9 +150,10 @@ export function cloudflare(token, fetcher = fetch, { write = false } = {}) {
   };
 }
 
-// Public checks after the swap: the LINE/Kenji/payment surface still answers,
-// /my-mmd/ still hands off to LINE verification, a V Final file and a skin file
-// (read through the origin's SKIN binding, digest-checked) carry the new release.
+// Public checks after the preview opens: the LINE/Kenji/payment surface still answers,
+// Home is unchanged (LINE hand-off, Level 15 art on its own release), the preview
+// asks for LINE and comes back to itself, and a V Final file and a skin file (read
+// through the origin's SKIN binding, digest-checked) carry the preview release.
 export async function smoke(get = (url, init) => fetch(url, { redirect: 'manual', signal: AbortSignal.timeout(10_000), ...init })) {
   const www = 'https://www.mmdbkk.com';
   const apex = 'https://mmdbkk.com';
@@ -172,8 +173,16 @@ export async function smoke(get = (url, init) => fetch(url, { redirect: 'manual'
       assert.equal(r.status, 303, 'Next LV home handoff');
       assert.equal(r.headers.get('location'), '/member/liff?intent=status', 'Next LV home handoff target');
     }),
+    get(apex + '/my-mmd/my-mmd-next-lv/sigil-membership/assets/sigil-hero.webp').then(r => {
+      assert.equal(r.status, 200, 'Home origin asset');
+      assert.equal(r.headers.get('x-mmd-next-lv-release'), pins.from.release, 'Home stays on its release');
+    }),
+    get(apex + '/my-mmd/vfinal-preview').then(r => {
+      assert.equal(r.status, 303, 'V Final preview handoff');
+      assert.equal(r.headers.get('location'), '/member/liff?intent=status&return_to=%2Fmy-mmd%2Fvfinal-preview', 'V Final preview handoff target');
+    }),
     ...['next-runtime.css', 'brand/mmd-2027.webp'].map(file =>
-      get(apex + '/my-mmd/_next-assets/' + pins.origin.release + '/' + file).then(r => {
+      get(apex + '/my-mmd/_vfinal/' + pins.origin.release + '/' + file).then(r => {
         assert.equal(r.status, 200, 'V Final file ' + file);
         assert.equal(r.headers.get('x-mmd-next-lv-release'), pins.origin.release, 'V Final release ' + file);
       })),
@@ -218,7 +227,7 @@ export async function run({ operation, request, candidate, runId = '0', check = 
     method: 'POST', body: { strategy: 'percentage', versions: [{ version_id: version, percentage: 100 }], annotations: { 'workers/message': message } },
   });
   const rollback = async reason => {
-    await deploy(pins.baseline, 'MY MMD V Final origin rollback run ' + runId);
+    await deploy(pins.baseline, 'MY MMD V Final preview rollback run ' + runId);
     assert.equal(activeVersion(await request(paths.deployments)).version, pins.baseline, 'Rollback not confirmed');
     report(JSON.stringify({ status: 'rolled-back', version: pins.baseline, reason }));
   };
@@ -233,7 +242,7 @@ export async function run({ operation, request, candidate, runId = '0', check = 
   assert.equal(operation, 'promote', 'Unknown operation');
   const { artifact } = await readBaseline(request);
   checkCandidate(artifact, await request(paths.artifact(candidate)));
-  await deploy(candidate, 'MY MMD V Final origin promotion run ' + runId);
+  await deploy(candidate, 'MY MMD V Final preview promotion run ' + runId);
   try {
     assert.equal(activeVersion(await request(paths.deployments)).version, candidate, 'Candidate not at 100%');
     await retry(check);
