@@ -1,3 +1,4 @@
+import { readCuratedPaymentTerms } from "../../shared/curated-payment-terms.mjs";
 import { dispatchPaymentNotification, drainPaymentNotifications, notificationDigest, retryPaymentNotification } from "../../shared/payment-notification-outbox.mjs";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
@@ -91,7 +92,12 @@ async function deliverApprovedNotification(env, record, checkpoint) {
     }
     return outcome;
   });
-  return { ok: result.dispatched === true && result.retry_required !== true, retryable: result.retryable !== false, result, error: result.status };
+  return {
+    ok: result.status === "not_applicable" || (result.dispatched === true && result.retry_required !== true),
+    retryable: result.retryable !== false,
+    result,
+    error: result.status,
+  };
 }
 
 async function deliverApprovedJobLinks(env, { session_id, payment_stage, payment_ref } = {}, once) {
@@ -105,6 +111,9 @@ async function deliverApprovedJobLinks(env, { session_id, payment_stage, payment
   if (!session?.id) return { status: "session_not_found", dispatched: false };
 
   const f = session.fields || {};
+  if (stage === "full" && readCuratedPaymentTerms(f)?.deposit_amount_thb === 0) {
+    return { status: "not_applicable", dispatched: false };
+  }
   if (["cancelled", "canceled", "rejected", "void"].includes(code(f[SESSION_FIELDS.sessionStatus]))) {
     return { status: "session_cancelled", dispatched: false, retryable: false, manual_delivery_required: true };
   }

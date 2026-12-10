@@ -507,3 +507,17 @@ test("customer LINE proceeds with a linked Client while model selection is pendi
   assert.equal(blocked.status, "customer_line_unresolved");
   assert.equal(calls.length, 2);
 });
+
+test("Curated full payment after the job does not resend booking confirmations", async () => {
+  const record = sessionRecord();
+  record.fields.fldEcDkF7CH9VixWM = '[SIGIL Pricing v1] ' + JSON.stringify({
+    deposit_policy: "curated_agreed_v1", deposit_due_thb: 0, net_price_thb: 9500,
+    balance_due_when: "after_work",
+  });
+  const result = await dispatchApprovedJobLinks({
+    ...envFor(record), LINE_SLIP_EVIDENCE: memoryR2(),
+  }, { session_id: "sess_approved_1", payment_stage: "full", payment_ref: "closing_payment" });
+  assert.equal(result.status, "not_applicable");
+  assert.equal(result.dispatched, false);
+  assert.equal(result.retry_queued, false);
+});
