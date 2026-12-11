@@ -1,3 +1,8 @@
+import { drainModelCompletionOwner } from "./model-completion-notification.js";
+import { drainTravelNotices } from "./model-travel-notification.js";
+import { PUBLIC_REQUEST_PATH, readCreateJobPublicRequest } from './create-job-public-request.js';
+import { handlePartnerCoModelRead } from './co-model-partner-read.js';
+import { CO_MODEL_PATH } from '../../shared/co-model-service.mjs';
 import { allowAdminConsoleFrame } from "../../webflow/global/admin-console-views.mjs";
 import { isSocialMediaRequest, handleSocialMedia } from "./social-media.js";
 import { ADMIN_CONSOLE_PATH, renderAdminConsolePage } from "./admin-console-page.js";
@@ -285,13 +290,15 @@ const adminLoginHeroWorker = {
     if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(hypeJobDaily);
     else await hypeJobDaily;
     await drainApprovedJobLinkNotifications(runtimeEnv);
-    await Promise.allSettled([drainOwnerTravelAlerts(runtimeEnv),drainOwnerPayoutInstructions(runtimeEnv)]);
+    await Promise.allSettled([drainTravelNotices(runtimeEnv), drainModelCompletionOwner(runtimeEnv), drainOwnerTravelAlerts(runtimeEnv), drainOwnerPayoutInstructions(runtimeEnv)]);
     await reconcilePendingMembershipRecoveries(runtimeEnv);
     await observeGenuineLiffAcceptance(runtimeEnv);
     if (typeof worker.scheduled === "function") await worker.scheduled(event, runtimeEnv, ctx);
   },
   async fetch(request, env, ctx) {
     const runtimeEnv = modelMoneyRuntimeEnv(env);
+    // Read-only RPC must return before the generic contact backfill scheduler.
+    if (new URL(request.url).pathname === CO_MODEL_PATH) return handlePartnerCoModelRead(request, runtimeEnv);
     const consolePath = new URL(request.url).pathname.replace(/\/+$/g, "") || "/";
     const isConsoleHome = consolePath === "/internal/admin" && ["GET", "HEAD"].includes(request.method.toUpperCase());
     if (consolePath === ADMIN_CONSOLE_PATH || isConsoleHome) {
@@ -311,7 +318,7 @@ const adminLoginHeroWorker = {
       }
       // Render before the generic admin backfill scheduling path. Opening this
       // read-only workspace must not start a background identity write.
-      return renderAdminConsolePage(gate.request || request);
+      return renderAdminConsolePage(gate.request || request, { owner: gate.actor?.role === "owner" });
     }
     // Trusted Telegram -> Admin Worker service-binding-only Standard group intake (#2141).
     // Do not let the public admin controller or its generic proxy handle this path.
@@ -387,6 +394,11 @@ const adminLoginHeroWorker = {
       const gate = await applyCredentialBoundAdminGate(request, runtimeEnv, normalizedPath, method);
       if (gate.response) return gate.response;
       return handleModelJobPreview(gate.request, runtimeEnv);
+    }
+
+    if (normalizedPath === PUBLIC_REQUEST_PATH && method === 'GET') {
+      const actor = await readCredentialBoundAdminActor(request, runtimeEnv);
+      return readCreateJobPublicRequest(request, runtimeEnv, actor);
     }
 
     if (normalizedPath === JOB_PREFLIGHT_PATH && method === 'POST') {

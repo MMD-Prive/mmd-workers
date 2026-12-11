@@ -1,7 +1,9 @@
+import { readCareBackRenewalStatus } from "./care-back-renewal-status.js";
 import stableLiffFoundation from "./liff-stable-session-binding.js";
 import { readMemberAppSession } from "./member-app-api.js";
 
-const PATHS = new Set(["/v1/member/payments", "/v1/member/payments/"]);
+const CARE_BACK_STATUS_PATH = "/v1/member/payments/care-back-renewal";
+const PATHS = new Set([CARE_BACK_STATUS_PATH, "/v1/member/payments", "/v1/member/payments/"]);
 const ALLOWED_ORIGINS = new Set(["https://mmdbkk.com", "https://www.mmdbkk.com"]);
 const PACKAGE_LABELS = Object.freeze({
   mmd_member: "MMD Member",
@@ -170,6 +172,14 @@ export async function handleMemberPaymentsBff(request, env = {}, delegate = stab
       error: { code: "MEMBER_SESSION_REQUIRED" },
       auth_required: true,
     }, 401, null, head);
+  }
+
+  if (normalizePath(new URL(request.url).pathname) === CARE_BACK_STATUS_PATH) {
+    if (session.memberExists !== true || !session.memberId || session.readGraceOnly) {
+      return json({ ok: false, error: { code: "MEMBER_SESSION_REQUIRED" }, auth_required: true }, 401, null, head);
+    }
+    const status = await readCareBackRenewalStatus(env.MY_STATUS_CARE_BACK_EVIDENCE, session);
+    return json({ ok: true, ...status }, 200, null, head);
   }
 
   let profile = session.memberProfile || {};

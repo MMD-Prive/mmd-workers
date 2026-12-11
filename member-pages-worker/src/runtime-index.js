@@ -1,3 +1,4 @@
+import { handleModelProfileDiscovery } from "./model-discovery-viewer.js";
 import { isMemberBookingPath, handleMemberBooking } from './member-booking-flow.js';
 export { MemberBookingCoordinator } from './member-booking-coordinator.js';
 import { DISCOVERY_VIEWER_PATH, handleDiscoveryViewer, attachDiscoverySession } from "./booking-discovery-viewer.js";
@@ -70,7 +71,7 @@ import {
   isPrivatePreviewRequest,
   PrivatePreviewGate,
 } from "./private-preview.js";
-import { handlePrivateTeaser, isPrivateTeaserRequest } from "./private-teaser.js";
+import { handlePrivateTeaser, isPrivateTeaserRequest, handleProfileMedia, isProfileMediaRequest } from "./private-teaser.js";
 import { handleMemberCustomerRequest, isMemberCustomerRequestPath } from "./member-customer-requests.js";
 import { handleMemberReplySnapshot, isMemberReplySnapshotPath, scheduleMemberReplySnapshots } from "./member-reply-snapshot.js";
 
@@ -127,7 +128,7 @@ const worker = {
     if (new URL(request.url).pathname === DISCOVERY_VIEWER_PATH) return handleDiscoveryViewer(request, env);
     if (isPersonalMainRequest(request)) return handlePersonalMain(request, env, readMemberAppSession);
     if (isMemberAttentionRequest(request)) return handleMemberAttention(request, env);
-    if (isMemberUpdatesRequest(request)) return handleMemberUpdates(request, env, readMemberAppSession);
+    if (isMemberUpdatesRequest(request)) return handleMemberUpdates(request, env, readMemberAppSession, readEntitlementSnapshot);
     if (isMemberProfilesRequest(request)) return handleMemberProfiles(request, env, { readSession: readMemberAppSession, readEntitlement: readEntitlementSnapshot });
     request = normalizeCareBackWebViewOrigin(request);
     const runtimeUrl = new URL(request.url);
@@ -157,6 +158,8 @@ const worker = {
     if (isPrivatePreviewRequest(request)) {
       return handlePrivatePreview(request, env);
     }
+    if (runtimePath === "/api/member/app/model-profile") return handleModelProfileDiscovery(request, env);
+    if (isProfileMediaRequest(request)) return handleProfileMedia(request,env);
     if (isPrivateTeaserRequest(request)) {
       return handlePrivateTeaser(request, env);
     }

@@ -210,10 +210,9 @@ test("Payment Confirm message shows exact job context instead of a bare slip", a
   }, { deduped: false });
   assert.equal(result.thread_id, 22);
   assert.equal(h.messages.length, 1);
-  assert.match(h.messages[0].text, /Customer: แม่ไก่/);
-  assert.match(h.messages[0].text, /Job Match: ✅ exact canonical match/);
-  assert.match(h.messages[0].text, /Job: MMD-JOB-001/);
-  assert.match(h.messages[0].text, /Model: Gohan/);
+  assert.match(h.messages[0].text, /ลูกค้า: แม่ไก่/);
+  assert.match(h.messages[0].text, /งานที่จับคู่ได้: MMD-JOB-001/);
+  assert.match(h.messages[0].text, /โมเดล: Gohan/);
   assert.match(h.messages[0].text, /Ever Green/);
 });
 
@@ -239,10 +238,10 @@ test("Payment Confirm shows bounded candidates when the slip matches multiple jo
       },
     },
   }, { deduped: false });
-  assert.match(h.messages[0].text, /ambiguous · 2 candidates/);
+  assert.match(h.messages[0].text, /พบ 2 งานที่อาจตรงกับสลิปนี้/);
   assert.match(h.messages[0].text, /JOB-A/);
   assert.match(h.messages[0].text, /JOB-B/);
-  assert.match(h.messages[0].text, /Do not guess/);
+  assert.match(h.messages[0].text, /ขั้นต่อไป: ตรวจและผูกสลิปกับงานที่ถูกต้องก่อนยืนยันเงินเข้า/);
 });
 
 test("tracking kind separates membership, job deposit, and job final payment", () => {
@@ -335,8 +334,8 @@ test("Telegram clearly labels four LINE slip categories and does not verify from
   const cases = [
     { kind: "membership_signup", context: "สมัครสมาชิก", label: "ค่าสมาชิก", thread: 20 },
     { kind: "membership_renewal", context: "ต่ออายุสมาชิก", label: "ค่าต่อสมาชิก", thread: 20 },
-    { kind: "job_deposit", context: "โอนมัดจำงาน", label: "ค่ามัดจำ", thread: 22 },
-    { kind: "job_final", context: "โอนยอดคงเหลืองาน", label: "ค่าจบงาน", thread: 22 },
+    { kind: "job_deposit", context: "โอนมัดจำงาน", label: "มัดจำจอง", thread: 22 },
+    { kind: "job_final", context: "โอนยอดคงเหลืองาน", label: "มัดจำจบงาน", thread: 22 },
   ];
   for (const [index, item] of cases.entries()) {
     const h = telegramHarness();
@@ -345,16 +344,52 @@ test("Telegram clearly labels four LINE slip categories and does not verify from
       sourceType: "user",
       sourceContext: "direct_user_payment_followup",
       paymentContextText: item.context,
+      lineDisplayName: "LINE ทดสอบ",
       analysis: {
         extraction: { amount_thb: item.kind === "membership_renewal" ? 1000 : 7500 },
         payment_intelligence: { tracking_kind: item.kind },
       },
     }, { deduped: false });
     assert.equal(result.thread_id, item.thread, item.kind);
+    if (item.kind === "membership_signup") assert.match(h.messages[0].text, /ลูกค้า: LINE ทดสอบ/);
     assert.match(h.messages[0].text, new RegExp(`ประเภท: ${item.label}`), item.kind);
-    assert.match(h.messages[0].text, /สถานะ: รอตรวจสอบ/, item.kind);
+    assert.match(h.messages[0].text, /ได้รับสลิปแล้ว · รอเช็กยอด/, item.kind);
+    assert.match(h.messages[0].text, item.thread === 20
+      ? /ขั้นต่อไป: ตรวจยอดเงินจริงในบัญชี/
+      : /ขั้นต่อไป: ตรวจและผูกสลิปกับงานที่ถูกต้องก่อนยืนยันเงินเข้า/, item.kind);
+    assert.match(h.messages[0].text, /เปิดรายการในหลังบ้าน:/, item.kind);
+    assert.doesNotMatch(h.messages[0].text, /Action:/, item.kind);
     assert.doesNotMatch(h.messages[0].text, /verified|ยืนยันแล้วจากระบบรับเงิน/i, item.kind);
   }
+});
+
+test("LINE payment classification conflict tells reviewers what to check before confirming", async () => {
+  const h = telegramHarness();
+  await notifyPaymentProofOps(h.env, {
+    proofId: "line_conflicting_payment",
+    sourceType: "user",
+    paymentContextText: "ต่ออายุสมาชิก",
+    analysis: {
+      ops_route: { topic: "payment", reason: "fixture_conflict", should_alert: true },
+      job_correlation: { status: "exact" },
+    },
+  });
+  assert.equal(h.messages.length, 2);
+  assert.match(h.messages[0].text, /ขั้นต่อไป: ตรวจว่ารายการนี้เป็นค่างานหรือค่าสมาชิกก่อนยืนยันเงินเข้า/);
+  assert.equal(h.messages[1].message_thread_id, 9);
+  assert.match(h.messages[1].text, /ข้อมูลประเภทการชำระเงินขัดกัน/);
+  assert.match(h.messages[1].text, /งดเปิดสิทธิ์สมาชิกจนกว่าจะยืนยัน/);
+});
+
+test("LINE proof sends customer punctuation as literal text in Telegram HTML", async () => {
+  const h = telegramHarness();
+  await notifyPaymentProofOps(h.env, {
+    proofId: "line_customer_punctuation",
+    sourceType: "user",
+    payerName: "A < B & C",
+    paymentContextText: "ต่ออายุสมาชิก",
+  });
+  assert.match(h.messages[0].text, /ลูกค้า: A &lt; B &amp; C/);
 });
 
 test("Telegram remains pending even if a caller reports materialized settlement", async () => {
@@ -365,7 +400,7 @@ test("Telegram remains pending even if a caller reports materialized settlement"
     paymentContextText: "ต่ออายุสมาชิก",
     analysis: { payment_intelligence: { tracking_kind: "membership_renewal" } },
   }, { deduped: false, settlement: { status: "materialized" } });
-  assert.match(h.messages[0].text, /สถานะ: รอตรวจสอบ/);
+  assert.match(h.messages[0].text, /ได้รับสลิปแล้ว · รอเช็กยอด/);
   assert.match(h.messages[0].text, /Official Verify/);
   assert.doesNotMatch(h.messages[0].text, /ยืนยันแล้วจากระบบรับเงิน|materialized/i);
 });
@@ -381,7 +416,7 @@ test("Telegram review-required membership remains pending and asks for Official 
       payment_intelligence: { tracking_kind: "membership_renewal" },
     },
   }, { deduped: false, settlement: { status: "review_required" } });
-  assert.match(h.messages[0].text, /สถานะ: รอตรวจสอบ/);
+  assert.match(h.messages[0].text, /ได้รับสลิปแล้ว · รอเช็กยอด/);
   assert.match(h.messages[0].text, /Official Verify/);
   assert.doesNotMatch(h.messages[0].text, /สถานะ: ต้องตรวจสอบ|ยืนยันแล้วจากระบบรับเงิน/);
 });
@@ -537,9 +572,10 @@ test("LINE conflicting membership/service wording stays in Confirm and also rais
   assert.equal(h.messages[1].message_thread_id, 9);
 });
 
-test("explicit payment context and failed OCR preserve review evidence, never create a payment proof", async () => {
+test("explicit payment context and failed OCR preserve review evidence and notify once without creating a payment proof", async () => {
   const r2 = memoryR2();
   const previousFetch = globalThis.fetch;
+  const ops = telegramHarness();
   let proofPost = null;
   let proofPatch = null;
   let extractorCalls = 0;
@@ -567,6 +603,12 @@ test("explicit payment context and failed OCR preserve review evidence, never cr
     throw new Error(`unexpected_airtable:${request.method}:${table}`);
   };
   const env = {
+    ...ops.env,
+    TELEGRAM_WORKER: { async fetch(request) {
+      assert.ok([...r2.store.keys()].some(key => key.startsWith("line-ofc/held-evidence-review/") && key.endsWith("original.png")));
+      assert.ok([...r2.store.keys()].some(key => key.startsWith("line-ofc/ops-outbox/")), "persist the alert before sending");
+      return ops.env.TELEGRAM_WORKER.fetch(request);
+    } },
     LINE_SLIP_EVIDENCE: r2,
     LINE_CHANNEL_ACCESS_TOKEN: "line-token",
     AIRTABLE_BASE_ID: "appTestBase000001",
@@ -589,6 +631,27 @@ test("explicit payment context and failed OCR preserve review evidence, never cr
     assert.equal(proofPost, null);
     assert.equal(proofPatch, null);
     assert.equal(extractorCalls, 2);
+    assert.equal(paymentsCalls, 0);
+    assert.equal(ops.messages.length, 1);
+    assert.equal(ops.messages[0].message_thread_id, 9);
+    const notice = JSON.stringify(ops.messages[0]);
+    assert.match(notice, /https:\/\/mmdbkk\.com\/internal\/admin\/payments\?view=held-images/);
+    assert.match(notice, new RegExp(result.proofId));
+    for (const privateValue of [lineUserId, "book@example.com", "img-1", "ต่ออายุสมาชิกครับ ส่งสลิปให้", "1000"]) {
+      assert.ok(!notice.includes(privateValue));
+    }
+    await captureDirectUserImageEvidence(env, event, { recentPaymentContext: true, paymentContextText: "ส่งสลิป" });
+    await LINE_GROUP_INGRESS_INTERNALS.notifyHeldEvidenceReview(env, { proof_id: result.proofId, source_type: "user", attempts: 5 });
+    assert.equal(ops.messages.length, 1, "webhook replay and terminal review share one notification");
+    const weak = { ...event, message: { ...event.message, id: "arbitrary-photo" } };
+    const candidate = await captureDirectUserImageEvidence(env, weak, { recentPaymentContext: false });
+    assert.equal(candidate.candidate, true);
+    assert.equal(ops.messages.length, 1, "no notice for a candidate without payment context");
+    const held = await captureDirectUserImageEvidence(env, weak, { recentPaymentContext: true, paymentContextText: "ขอเข้ากลุ่ม" });
+    assert.equal(held.held, true);
+    assert.equal(ops.messages.length, 1, "weak follow-up alone does not send a notice");
+    assert.equal(proofPost, null);
+    assert.equal(proofPatch, null);
     assert.equal(paymentsCalls, 0);
   } finally {
     globalThis.fetch = previousFetch;
@@ -1167,7 +1230,7 @@ test("direct payment evidence resolves the canonical client name without storing
   };
   try {
     const result = await resolveDirectPayerContext({ AIRTABLE_BASE_ID: "appTestBase000001", AIRTABLE_API_KEY: "token", AIRTABLE_TABLE_CLIENTS_ID: "tblVv58TCbwh5j1fS" }, "U1234567890abcdef");
-    assert.deepEqual(result, { payerName: "คุณเอ็ม", identityMatch: "exact_clients_line_user_id" });
+    assert.deepEqual(result, { payerName: "คุณเอ็ม", customerName: "คุณเอ็ม", lineDisplayName: "", identityMatch: "exact_clients_line_user_id" });
     assert.equal(JSON.stringify(result).includes("U1234567890abcdef"), false);
   } finally {
     globalThis.fetch = previousFetch;

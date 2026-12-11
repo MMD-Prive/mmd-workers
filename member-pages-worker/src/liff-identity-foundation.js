@@ -10,15 +10,14 @@ import { MEMBERSHIP_WELCOME_COPY, classifyMembershipWelcomeIntent } from "../../
 import { readMmsCustomerHistory } from "./mms-customer-history.js";
 import { fulfillmentStateFromOrder, publicMmdShopFulfillment, readMmdShopFulfillment } from "../../shared/mmd-shop-fulfillment.mjs";
 import { publicMmdShopReservation, readMmdShopReservation } from "../../shared/mmd-shop-stock-reservation.mjs";
-import { approvedLineChannelIds } from "./line-channel-audiences.js";
+import { verifyLineIdToken } from "./line-id-token-verification.js";
 import { createStartDiagnostics } from "./liff-start-diagnostics.js";
+import { withRequestReference } from "./liff-request-reference.js";
 
 const WORKER = "member-pages-worker";
 const VERSION = "20260828-care-back-benefits-wallet";
-const LINE_VERIFY_URL = "https://api.line.me/oauth2/v2.1/verify";
 const SESSION_TTL_SECONDS = 30 * 60;
 const HALL_TOKEN_TTL_SECONDS = 5 * 60;
-const VERIFY_TIMEOUT_MS = 5000;
 const MEMBER_RESOLVER_TIMEOUT_MS = 12000;
 const SESSION_COOKIE = "__Host-mmd_liff_session";
 const REMEMBERED_LOGIN_COOKIE = "__Host-mmd_liff_remember";
@@ -181,7 +180,7 @@ export default {
       } else if (LOGOUT_PATHS.has(path)) {
         response = await handleLogout(request, env);
       } else if (START_PATHS.has(path)) {
-        response = await handleStart(request, env, ctx);
+        response = await withRequestReference(request, env, ctx, 'start', ref => handleStart(request, env, ctx, ref));
       } else if (INTENT_PATHS.has(path)) {
         response = await handleIntent(request, env);
       } else if (AUDIENCE_PATHS.has(path)) {
@@ -193,7 +192,7 @@ export default {
       } else if (STATUS_PATHS.has(path)) {
         response = await handleStatus(request, env);
       } else if (PROFILE_PATHS.has(path)) {
-        response = await handleMemberProfile(request, env);
+        response = await withRequestReference(request, env, ctx, 'profile', () => handleMemberProfile(request, env));
       } else if (MEMBERSHIP_ROUTE_PATHS.has(path)) {
         response = await handleMembershipRoute(request, env);
       } else if (CARE_BACK_CLAIM_PATHS.has(path)) {
@@ -550,8 +549,8 @@ function forwardMmsResponse(upstream, cookies = []) {
   return json(payload, status, { cookies });
 }
 
-export async function handleStart(request, env = {}, ctx) {
-  const diagnostic = createStartDiagnostics({kv: env.LIFF_IDENTITY_KV, ctx});
+export async function handleStart(request, env = {}, ctx, requestRef) {
+  const diagnostic = createStartDiagnostics({kv: env.LIFF_IDENTITY_KV, ctx, requestRef});
   const aborted = () => diagnostic.disconnected();
   request.signal.addEventListener('abort', aborted, {once:true});
   if (request.signal.aborted) aborted();
@@ -613,7 +612,8 @@ async function handleStartTimed(request, env, diagnostic) {
     route_after_liff: null,
     next_screen_key: liffIntent === "unknown" ? "start_intent" : nextScreenForIntent(liffIntent, memberState.exists),
     continuity,
-    recovery_binding: intent === "signup" || liffIntent === "signup" ? randomToken(24) : null,
+    recovery_binding: intent === "signup" || liffIntent === "signup" || (liffIntent === "status" && !memberState.exists)
+      ? randomToken(24) : null,
   }));
   let remembered;
   try {
@@ -733,7 +733,7 @@ export async function handlePackage(request, env = {}) {
   }
   let packageRule;
   try {
-    packageRule = await gatewayStore.resolvePackage(requestedPackage);
+    packageRule = await gatewayStore.resolvePackage(requestedPackage, isPrivateSignupPackage(auth.session, requestedPackage) ? "signup" : "renew");
   } catch (error) {
     return gatewayStorageFailure(error);
   }
@@ -787,7 +787,7 @@ export async function handlePaymentIntent(request, env = {}) {
     return saveRotatedError(env, auth, "PAYMENT_INTENT_NOT_READY", "Select an eligible package first.", 409);
   }
   try {
-    const currentPackage = await gatewayStore.resolvePackage(selected.package_code);
+    const currentPackage = await gatewayStore.resolvePackage(selected.package_code, isPrivateSignupPackage(auth.session, selected.package_code) ? "signup" : "renew");
     if (!currentPackage || !isPackageAllowedForSession(currentPackage, auth.session) || !isSelectedPackageCurrent(selected, currentPackage, auth.session)) {
       return saveRotatedError(env, auth, "PAYMENT_INTENT_STALE_PACKAGE", "Select an eligible package first.", 409);
     }
@@ -1424,41 +1424,6 @@ export async function handleHallToken(request, env = {}) {
     });
   } catch (error) {
     return gatewayStorageFailure(error);
-  }
-}
-
-async function verifyLineIdToken(idToken, env) {
-  const channelIds = approvedLineChannelIds(env);
-  if (!channelIds.length) return { ok: false, status: 503, code: "LINE_CHANNEL_NOT_CONFIGURED", message: "LINE verification is not configured." };
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), Number(env.LIFF_VERIFY_TIMEOUT_MS || VERIFY_TIMEOUT_MS));
-  try {
-    const verifyUrl = env.LINE_ID_TOKEN_VERIFY_URL || LINE_VERIFY_URL;
-    // Audience selection is server-owned. The browser supplies only the opaque
-    // ID token; it cannot name, add, or reorder verification audiences.
-    for (const channelId of channelIds) {
-      const verifyInit = {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ id_token: idToken, client_id: channelId }),
-        signal: controller.signal,
-      };
-      const response = env.LINE_ID_TOKEN_VERIFIER?.fetch
-        ? await env.LINE_ID_TOKEN_VERIFIER.fetch(new Request(verifyUrl, verifyInit))
-        : await fetch(verifyUrl, verifyInit);
-      const payload = await response.json().catch(() => null);
-      if (!response.ok || !payload || typeof payload !== "object") continue;
-      const sub = String(payload.sub || "").trim();
-      const aud = String(payload.aud || "").trim();
-      const exp = Number(payload.exp || 0);
-      if (sub && aud === channelId && Number.isFinite(exp) && exp * 1000 > Date.now()) return { ok: true, sub };
-    }
-    return { ok: false, status: 401, code: "LINE_ID_TOKEN_INVALID", message: "LINE identity verification failed." };
-  } catch (error) {
-    if (error?.name === "AbortError") return { ok: false, status: 504, code: "LINE_VERIFY_TIMEOUT", message: "LINE identity verification timed out." };
-    return { ok: false, status: 502, code: "LINE_VERIFY_FAILED", message: "LINE identity verification failed." };
-  } finally {
-    clearTimeout(timeout);
   }
 }
 
@@ -2224,8 +2189,12 @@ function rejectUnapprovedOrigin(request, env) {
 function isApprovedOrigin(request, env) {
   const origin = request.headers.get("origin") || "";
   if (APPROVED_ORIGINS.has(origin)) return true;
-  if (String(env?.CARE_BACK_STAGING_MODE || "") !== "synthetic") return false;
   const url = new URL(request.url);
+  if (env?.MY_MMD_QA_MEMBER_SESSION === "true" && env.LINE_LOGIN_CHANNEL_ID === "2012247942"
+      && !env.LINE_ID_TOKEN_VERIFIER && env.CARE_BACK_STAGING_MODE !== "synthetic"
+      && request.method === "POST" && url.pathname === "/member/api/liff/start"
+      && origin === "https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev" && url.origin === origin) return true;
+  if (String(env?.CARE_BACK_STAGING_MODE || "") !== "synthetic") return false;
   return url.hostname.endsWith(".workers.dev") && origin === url.origin;
 }
 

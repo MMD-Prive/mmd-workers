@@ -68,10 +68,11 @@ test('new job form has generic blank defaults and does not reuse the loaded priv
   const h = await harness();
   try {
     h.$('newJob').click();
-    for (const field of ['title', 'time', 'location', 'duration', 'budget', 'spec', 'format', 'extra', 'payoutCap']) assert.equal(h.$(field).value, '', field);
+    for (const field of ['title', 'location', 'duration', 'budget', 'spec', 'format', 'extra', 'payoutCap']) assert.equal(h.$(field).value, '', field);
     assert.equal(h.$('date').value, new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10));
     const expiry = Date.parse(h.$('expiresAt').value + ':00+07:00');
     assert.ok(expiry > Date.now() + 6 * 86400000 && expiry <= Date.now() + 7 * 86400000);
+    assert.match(h.$('time').value,/^\d{2}:(00|30)$/);
     assert.equal(h.$('budget').required, true);
   } finally { h.dom.window.close(); }
 });
@@ -239,4 +240,75 @@ test("job-specific excluded model is absent from owner search without modifying 
     assert.match(h.$('searchResults').textContent,/ไม่พบ/);
     assert.equal(h.errors.length,0);
   }finally{h.dom.window.close();}
+});
+
+
+test('compact workspace tabs keep one panel visible and support keyboard navigation', async () => {
+  const h = await harness();
+  assert.equal(h.$('panelBrief').hidden, false);
+  assert.equal(h.$('panelModels').hidden, true);
+  h.$('tabModels').click();
+  assert.equal(h.$('panelBrief').hidden, true);
+  assert.equal(h.$('panelModels').hidden, false);
+  assert.equal(h.$('tabModels').getAttribute('aria-selected'), 'true');
+  h.$('tabModels').dispatchEvent(new h.dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+  assert.equal(h.$('panelResponse').hidden, false);
+  assert.equal(h.dom.window.document.activeElement.id, 'tabResponse');
+  assert.equal(h.$('modelTotal').textContent, '0');
+  assert.equal(h.$('responseTotal').textContent, '0');
+  assert.equal(h.errors.length, 0);
+  h.dom.window.close();
+});
+
+test('owner creates and copies the current partner/models link without rejecting it', async () => {
+  const url = 'https://www.mmdbkk.com/partner/models#s=' + ID + '&t=' + 'd'.repeat(64);
+  const h = await harness({ onRequest: (path, opts) => path === base + '/' + ID + '/rotate' && opts.method === 'POST' ? {ok:true,item:fixture(),url} : null });
+  h.$('rotateLink').click(); h.$('confirmAction').click(); await flush();
+  assert.equal(h.$('shareUrl').value, url);
+  h.$('copyLink').click(); await flush();
+  assert.deepEqual(h.clipboard, [url]);
+  assert.equal(h.errors.length, 0);
+  h.dom.window.close();
+});
+
+test('intake attributes the brief to our model, formats money, and saves numeric amounts', async () => {
+  let saved;
+  const h=await harness({onRequest(path,options){
+    if(path===base&&options.method==='POST'){saved=JSON.parse(options.body);return {ok:true,item:{...fixture(),...saved}};}
+  }});
+  h.$('newJob').click();h.$('requesterKind').value='model';h.$('requesterKind').dispatchEvent(new h.dom.window.Event('change'));
+  h.$('requesterSearch').value='Sample';h.$('findRequester').click();await flush();
+  h.$('requesterResults').querySelector('button').click();
+  h.$('title').value='Model requested search';
+  for(const [id,value] of [['budget','15000'],['payoutCap','10000']]){h.$(id).value=value;h.$(id).dispatchEvent(new h.dom.window.Event('input'));}
+  assert.equal(h.$('budget').value,'15,000');assert.equal(h.$('payoutCap').value,'10,000');
+  h.$('jobForm').dispatchEvent(new h.dom.window.Event('submit',{bubbles:true,cancelable:true}));await flush();
+  assert.equal(saved.ownerOnly.requester.modelId,canonicalModelId);assert.equal(saved.brief.budget,15000);assert.equal(saved.ownerOnly.payoutCap,10000);
+  assert.equal(h.errors.length,0);h.dom.window.close();
+});
+
+test('self intake needs no model, rejects malformed money and shows local copy feedback',async()=>{
+  const h=await harness({onRequest(path,options){if(path===base+'/'+ID+'/rotate'&&options.method==='POST')return {ok:true,item:fixture(),url:'https://www.mmdbkk.com/partner/models#s='+ID+'&t='+'d'.repeat(64)};}});
+  h.$('newJob').click();h.$('requesterKind').value='self';h.$('requesterKind').dispatchEvent(new h.dom.window.Event('change'));
+  assert.equal(h.$('requesterModelFields').hidden,true);
+  h.$('budget').value='12abc';h.$('budget').dispatchEvent(new h.dom.window.Event('input'));assert.equal(h.$('budget').checkValidity(),false);
+  h.$('budget').value='1000';h.$('budget').dispatchEvent(new h.dom.window.Event('input'));assert.equal(h.$('budget').checkValidity(),true);
+  h.$('jobDialog').close();h.$('rotateLink').click();h.$('confirmAction').click();await flush();h.$('copyLink').click();await flush();
+  assert.match(h.$('copyLink').textContent,/คัดลอกแล้ว/);assert.match(h.$('copyFeedback').textContent,/คัดลอกลิงก์แล้ว/);
+  assert.equal(h.errors.length,0);h.dom.window.close();
+});
+
+test('two-person combined and itemized prices round-trip without confusing per-person and whole-job totals',async()=>{
+ let saved;const h=await harness({onRequest(path,opts){if(path===base&&opts.method==='POST'){saved=JSON.parse(opts.body);return {ok:true,item:{...fixture(),...saved}};}}});
+ const change=id=>h.$(id).dispatchEvent(new h.dom.window.Event('input',{bubbles:true}));
+ h.$('newJob').click();h.$('requesterKind').value='self';h.$('requesterKind').dispatchEvent(new h.dom.window.Event('change'));h.$('title').value='Two models';h.$('requestedCount').value='2';
+ for(const n of ['VIP','MK'])h.dom.window.document.querySelector('[name="jobService"][value="'+n+'"]').checked=true;
+ h.$('budget').value='15000';change('budget');
+ h.$('jobForm').dispatchEvent(new h.dom.window.Event('submit',{cancelable:true}));await flush();
+ assert.equal(saved.brief.requestedCount,2);assert.equal(saved.brief.budget,15000);assert.deepEqual(saved.brief.services,['VIP','MK']);assert.deepEqual(saved.brief.pricing,{mode:'total',basis:'all',amount:15000});
+ h.$('newJob').click();h.$('requesterKind').value='self';h.$('requesterKind').dispatchEvent(new h.dom.window.Event('change'));h.$('title').value='Split per model';h.$('requestedCount').value='2';h.$('priceMode').value='itemized';h.$('priceBasis').value='per_person';
+ for(const n of ['VIP','MK'])h.dom.window.document.querySelector('[name="jobService"][value="'+n+'"]').checked=true;
+ h.$('rateVIP').value='5000';change('rateVIP');h.$('rateMK').value='2500';change('rateMK');assert.match(h.$('priceSummary').textContent,/15,000/);assert.equal(h.$('budget').disabled,true);
+ h.$('jobForm').dispatchEvent(new h.dom.window.Event('submit',{cancelable:true}));await flush();
+ assert.equal(saved.brief.budget,15000);assert.deepEqual(saved.brief.pricing,{mode:'itemized',basis:'per_person',rates:{VIP:5000,MK:2500}});h.dom.window.close();
 });

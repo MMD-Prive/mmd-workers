@@ -36,7 +36,8 @@ test("My MMD CARE readback returns the verified linked Wish text from backend st
   } finally { globalThis.fetch = originalFetch; }
 });
 
-test("Coupons read repairs a stale CARE BACK claim from verified session + completed linked Wish", async () => {
+test("Coupons read repairs a stale CARE BACK claim from verified session + completed linked Wish", async (t) => {
+  t.mock.method(Date, "now", () => Date.parse("2026-10-01T00:00:00Z"));
   const key = await sessionKey();
   const expectedHash = await MEMBER_APP_WISH_READBACK_INTERNALS.hmacHex(SECRET, `wish-customer:${IDENTITY}`);
   const repairs = [];
@@ -71,7 +72,8 @@ test("Coupons read repairs a stale CARE BACK claim from verified session + compl
         code:"ABC234",
         approved_discount_percent:null,
         activated_at:"2026-09-15T18:30:00.000Z",
-        expires_at:"2026-11-15T18:30:00.000Z",
+        // This fixture exercises an active coupon at the time the test runs.
+        expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
         single_use:true,
       } });
     },

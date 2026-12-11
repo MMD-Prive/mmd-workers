@@ -42,6 +42,9 @@
   }
 
   const BASE_CSS = `
+.mmd-atelier .mjc16__pricing [data-c-service-items]:not([hidden]){display:block;padding:0}
+.mmd-atelier [data-c-service-items]>div{display:flex;justify-content:space-between;gap:12px;padding:8px 0}
+
 .mmd-atelier {
   --bg:#101214; --bg-deep:#0c0e10; --panel:rgba(26,29,31,.94); --panel-soft:rgba(255,248,238,.035);
   --heading:#fff8ee; --text:#eee2d4; --body:#eee2d4; --muted:#bdae9f; --champagne:#e3bd7c;
@@ -180,15 +183,17 @@
         <div class="mjc16__section-kicker">SUMMARY</div>
         <h2>สรุปยอด</h2>
         <div class="mjc16__rows mjc16__pricing">
+          <div data-c-service-items hidden></div>
           <div><span>ราคาก่อนลด</span><b data-c-full>—</b></div>
           <div><span>ส่วนลด</span><b data-c-discount>—</b></div>
           <p class="mjc16__bill-note" data-c-discount-note hidden></p>
           <div class="is-total"><span>ยอดรวม</span><b data-c-net>—</b></div>
           <div><span>มัดจำชำระแล้ว</span><b data-c-deposit>—</b></div>
-          <div><span>ยอดคงเหลือ</span><b data-c-balance>—</b></div>
+          <div><span>คงเหลือหลังมัดจำ</span><b data-c-balance>—</b></div>
         </div>
 
     <div class="mjc16__paycta" data-c-paycta hidden>
+      <button type="button" class="mjc16__paycta-btn" data-c-deferred-confirm hidden>ยืนยันรายละเอียดงาน</button>
       <a class="mjc16__paycta-btn" data-c-paycta-link href="#" hidden>ชำระเงิน</a>
       <div class="mjc16__paycta-proof" data-c-paycta-proof role="status" hidden>
         <strong>ส่งสลิปแล้ว · รอตรวจสอบ</strong>
@@ -237,7 +242,7 @@
     root.id = CUSTOMER_ROOT;
     root.setAttribute("data-mmd-confirm-role", "customer");
     root.classList.add("mmd-atelier");
-    if (root.getAttribute("data-mmd-layout") !== "atelier-v1") root.innerHTML = ROOT_MARKUP;
+    if (root.getAttribute("data-mmd-layout") !== "atelier-v1" || !root.querySelector("[data-c-service-items]")) root.innerHTML = ROOT_MARKUP;
     root.setAttribute("data-mmd-layout", "atelier-v1");
     return root;
   }
@@ -277,6 +282,7 @@
         success: q("[data-c-success]"),
         payCta: q("[data-c-paycta]"),
         payCtaLink: q("[data-c-paycta-link]"),
+        deferredConfirm: q("[data-c-deferred-confirm]"),
         payCtaProof: q("[data-c-paycta-proof]"),
         payCtaCheck: q("[data-c-paycta-check]"),
         paymentStatus: q("[data-c-payment-status]"),
@@ -324,6 +330,8 @@
         gay: "Gay",
         pn: "PN",
         mk: "MK",
+        gg: "GG",
+        pk: "PK",
         burn: "Burn",
         kiss: "Kiss",
         live: "Live",
@@ -421,7 +429,7 @@
     }
 
     function payUrl() {
-      const u = new URL("https://miniapp.line.me/2010830159-0n1O3ANK");
+      const u = new URL("/sigil/pay", location.origin);
       u.searchParams.set("t", token);
       const lang = str(new URL(location.href).searchParams.get("lang")).toLowerCase();
       if (["th", "en", "zh"].includes(lang)) u.searchParams.set("lang", lang);
@@ -429,11 +437,18 @@
     }
 
     /* Prominent pay CTA — derived only from validated backend details. */
+    function canConfirmCurated(d) {
+      const deposit = d?.curated_payment_terms?.deposit_amount_thb;
+      return !d?.confirmation_change_pending && typeof deposit === "number" &&
+        (deposit === 0 || (d.balance_summary?.verified_deposit_thb ?? 0) >= deposit);
+    }
+
     function renderPayCta(d) {
       if (!E.payCta) return;
       E.payCta.hidden = true;
       E.payCtaLink.hidden = true;
       E.payCtaProof.hidden = true;
+      E.deferredConfirm.hidden = true;
       E.payCtaLink.removeAttribute("href");
       E.payCtaCheck.removeAttribute("href");
       const p = d?.payment && typeof d.payment === "object" ? d.payment : null;
@@ -442,7 +457,13 @@
       if (role && role !== "customer") return;
       const dead = /^(cancel|canceled|cancelled|void|voided|expired|refunded)$/;
       if ([d.session_status, d.payment_status, d.status, p.stage, p.status].some((v) => dead.test(str(v).toLowerCase()))) return;
-      if (p.verified === true) return;
+      if (canConfirmCurated(d) && !confirmed) {
+        E.deferredConfirm.hidden = false;
+        E.deferredConfirm.disabled = busy;
+        E.payCta.hidden = false;
+        return;
+      }
+      if (p.accepting_payment === false || p.verified === true) return;
       if (p.proof_received === true) {
         E.payCtaCheck.href = payUrl();
         E.payCtaCheck.referrerPolicy = "no-referrer";
@@ -465,7 +486,7 @@
     function renderPayment(d) {
       renderPayCta(d);
       const p = d?.payment;
-      E.paymentStatus.textContent = p?.verified === true
+      E.paymentStatus.textContent = p?.collection_pending === true ? "ยอดคงเหลือชำระเมื่อจบงานครับ" : p?.verified === true
         ? "MMD ตรวจยอดแล้ว · ไม่ต้องชำระซ้ำครับ"
         : p?.proof_received === true ? "ได้รับสลิปแล้ว กำลังตรวจยอดครับ"
         : p && p.amount_due_thb != null && Number(p.amount_due_thb) === 0 ? "ไม่มียอดที่ต้องชำระในรายการนี้ครับ" : "";
@@ -473,6 +494,12 @@
 
     function render(d) {
       details = d;
+      R.dataset.workLane = ["private_model", "public_model"].includes(d.model_work_lane)
+        ? d.model_work_lane : "";
+      R.toggleAttribute("data-confirm-neutral", d.neutral === true);
+      if (d.model_work_lane === "public_model" && d.neutral !== true) {
+        R.querySelector(".mjc16__eyebrow").textContent = "CURATED";
+      }
       const p = d.pricing || {};
       E.model.textContent = str(d.model_name) || "—";
       E.type.textContent = work(d.job_type);
@@ -487,8 +514,32 @@
         E.map.href = d.google_map_url;
         E.map.hidden = false;
       } else E.map.hidden = true;
+      const serviceItems = q("[data-c-service-items]");
+      serviceItems.replaceChildren();
+      const billing = d.billing;
+      if (billing?.schema === "customer_billing_breakdown_v1" && Array.isArray(billing.service_items)) {
+        for (const item of billing.service_items) {
+          if (!item || typeof item.label !== "string" || !Number.isFinite(item.amount_thb)) continue;
+          const row = document.createElement("div");
+          const label = document.createElement("span");
+          const value = document.createElement("b");
+          label.textContent = item.label;
+          value.textContent = money(item.amount_thb);
+          row.append(label, value);
+          serviceItems.appendChild(row);
+        }
+      }
+      serviceItems.hidden = !serviceItems.childElementCount;
       E.full.textContent = money(p.full_price_thb);
       E.discount.textContent = discountText(p);
+      const discountLabel = E.discount?.closest("div")?.querySelector("span");
+      const discountKind = str(p.discount_kind || d.billing?.discount_kind).toLowerCase();
+      if (discountLabel) {
+        const isPercent = p.discount_mode === "percent";
+        const label = {promotion:"โปรโมชั่น",coupon:"คูปอง",special_price:"ราคาพิเศษ"}[discountKind] || "ส่วนลด";
+        discountLabel.textContent = label + (isPercent ? " (%)" : " (จำนวนเงิน)");
+      }
+
       E.net.textContent = money(p.net_price_thb ?? d.amount_thb);
       const discountAmount = Number(p.discount_thb);
       const hasDiscount = Number.isFinite(discountAmount) && discountAmount > 0;
@@ -500,8 +551,20 @@
         const kinds = { coupon: "คูปอง", discount: "ส่วนลด", promotion: "โปรโมชั่น", special_price: "ราคาพิเศษ (Special price)" };
         const kind = str(p.discount_kind || d.billing?.discount_kind).toLowerCase();
         E.discountNote.textContent = hasDiscount ? "หมายเหตุ: ราคานี้ลดจากราคาก่อนลด" + (kinds[kind] ? " · " + kinds[kind] : "") : "";
+        const reason = str(p.discount_reason || d.billing?.discount_reason);
+        if (hasDiscount && reason) E.discountNote.textContent = reason;
+        let roundingNote = R.querySelector("[data-c-discount-rounding]");
+        if (!roundingNote) {
+          roundingNote = document.createElement("p");roundingNote.className = "mjc16__bill-note";
+          roundingNote.setAttribute("data-c-discount-rounding", "");E.discountNote.after(roundingNote);
+        }
+        roundingNote.textContent = "ส่วนลดเปอร์เซ็นต์ปัดยอดลงทีละ ฿500";
+        roundingNote.hidden = !hasDiscount || p.discount_mode !== "percent" || p.discount_rounding !== "floor_to_500_baht";
         E.discountNote.hidden = !hasDiscount;
       }
+      let policyNote=R.querySelector('[data-public-deposit-policy]');
+      if(!policyNote){policyNote=document.createElement('p');policyNote.setAttribute('data-public-deposit-policy','');policyNote.className='mjc16__bill-note';E.balance.closest('div').after(policyNote);}
+      policyNote.hidden=p.deposit_policy!=='public_model_v1';policyNote.textContent='มัดจำขั้นต่ำ 20% ของยอดบริการเต็มก่อนลด ไม่รวมค่าเดินทาง · มัดจำ '+money(p.deposit_due_thb);
       E.deposit.textContent = money(p.deposit_received_thb);
       E.balance.textContent = money(p.balance_thb);
       loaded = true;
@@ -515,7 +578,7 @@
     }
 
     function sync() {
-      // The payment button is the single action; confirmation is recorded as it begins.
+      if (details?.curated_payment_terms) renderPayCta(details);
     }
 
     async function load() {
@@ -563,7 +626,7 @@
         return;
       }
       let target;
-      try { target = payUrl(details); }
+      try { target = payUrl(); }
       catch (_) {
         status("ลิงก์ชำระเงินยังไม่พร้อม กรุณาติดต่อ MMD", true);
         return;
@@ -587,10 +650,27 @@
       window.location.assign(target);
     }
 
+    E.deferredConfirm.addEventListener("click", async () => {
+      if (busy || !loaded || confirmed || !canConfirmCurated(details)) return;
+      busy = true;
+      sync();
+      try {
+        await call("/v1/confirm/ack", { t: token, expected_role: "customer", confirmation_revision: details.confirmation_revision });
+        confirmed = true;
+        E.pill.textContent = "ยืนยันรายละเอียดแล้ว";
+        status("ยืนยันนัดเรียบร้อยครับ");
+      } catch {
+        status("ยังยืนยันรายละเอียดไม่ได้ กรุณาโหลดข้อมูลอีกครั้ง", true);
+        E.retry.hidden = false;
+      } finally {
+        busy = false;
+        sync();
+      }
+    });
     E.retry.addEventListener("click", load);
     E.payCtaLink.addEventListener("click", startPayment);
     load();
-    // Return from LIFF or a proof review: always re-read server truth.
+    // Return from checkout or a proof review: always re-read server truth.
     window.addEventListener("focus", () => load());
     document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
     window.setInterval(() => { if (!document.hidden) load(); }, 25000);

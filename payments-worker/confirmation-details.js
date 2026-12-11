@@ -1,3 +1,7 @@
+import { CURATED_DEPOSIT_POLICY, readCuratedPaymentTerms, hasFinishedCuratedWork } from "../shared/curated-payment-terms.mjs";
+import { privateThirtyPercentDeposit } from "../shared/sigil-deposit-start.mjs";
+import { getPublicMembershipPackage } from "../shared/payment-intelligence.mjs";
+import { hasLegacyLiffSignupRenewalAmount, isLiffSignupSessionId, isPrivateLiffSignupPayment } from "../shared/private-liff-signup-payment.mjs";
 import { verifyConfirmToken } from "./index.js";
 import { stablePaymentRef } from "./unified-payment-proof.js";
 import { confirmationRevision } from "../shared/confirmation-revision.mjs";
@@ -84,7 +88,32 @@ export async function handleConfirmationDetails(request, env = {}) {
 
   try {
     const claims = await verifyConfirmToken(env, token, { expectedRole });
+    if (expectedRole === "customer" && claims.payment_type === "membership" && isLiffSignupSessionId(claims.session_id)) {
+      const order = await findPayment(env, claims.payment_ref, claims.session_id);
+      const fields = order?.fields || {};
+      const packageCode = text(fields.fldfyHYVrzbGPvMJR, 80).toLowerCase();
+      if (text(fields[PAYMENT_FIELDS.paymentStatus], 80).toLowerCase() === "pending"
+        && isPrivateLiffSignupPayment({
+          sessionId: claims.session_id,
+          stage: text(fields[PAYMENT_FIELDS.paymentStage], 80).toLowerCase(),
+          packageCode,
+          notes: fields.fldjsZIKoJPawlb2u,
+        })
+        && hasLegacyLiffSignupRenewalAmount(packageCode, numberOrNull(fields[PAYMENT_FIELDS.amountThb]))) {
+        // Payment instructions use this exact read path. Return no amount,
+        // bank data, or QR for an old, underpriced signup reference.
+        return withCors(request, env, json({
+          ok: false,
+          error: "liff_signup_legacy_amount_requires_review",
+          authority: "payments-worker",
+        }, 409));
+      }
+    }
     const session = await findSession(env, claims.session_id);
+    if (!session?.id && expectedRole === "customer" && claims.payment_type === "membership") {
+      const details = await membershipOrderDetails(env, claims);
+      if (details) return withCors(request, env, json(details));
+    }
     if (!session?.id) return withCors(request, env, json({ ok: false, error: "session_not_found" }, 404));
 
     const fields = session.fields || {};
@@ -96,6 +125,10 @@ export async function handleConfirmationDetails(request, env = {}) {
 
     const note = clean(fields[SESSION_FIELDS.note] || fields[SESSION_FIELDS.notes], 8000);
     const pricing = parseMarkedJson(note, "SIGIL Pricing v1");
+    const curatedTerms = readCuratedPaymentTerms(fields);
+    const jobFormat = text(fields[SESSION_FIELDS.jobType], 180);
+    const workLane = confirmationWorkLane(fields, jobFormat, env);
+    const customerWorkLane = curatedTerms || (!workLane && pricing?.deposit_policy === "public_model_v1") ? "public_model" : workLane;
     const vip = parseMarkedJson(note, "SIGIL VIP Detail v1");
     const servicePricing = parseMarkedJson(note, "MMD SERVICE PRICING v1");
     const modelRateBreakdown = parseMarkedJson(note, "MMD MODEL PAYOUT BREAKDOWN v1");
@@ -114,7 +147,7 @@ export async function handleConfirmationDetails(request, env = {}) {
       client_name: text(fields[SESSION_FIELDS.clientName], 240),
       model_name: text(fields[SESSION_FIELDS.modelName], 240),
       job_type: modelJobType(text(fields[SESSION_FIELDS.jobType], 240), note, modelPricing),
-      model_work_lane: confirmationWorkLane(fields, fields[SESSION_FIELDS.jobType], env),
+      model_work_lane: customerWorkLane,
       neutral: claims.neutral === true,
       job_date: text(fields[SESSION_FIELDS.jobDate], 120),
       start_time: text(fields[SESSION_FIELDS.startTime], 120),
@@ -209,18 +242,35 @@ export async function handleConfirmationDetails(request, env = {}) {
           }
         }
       }
+      if (curatedTerms?.balance_due_when === "after_work" && display.stage !== "deposit" &&
+          !hasFinishedCuratedWork(fields, env) && !display.verified) {
+        display.accepting_payment = false;
+        display.collection_pending = true;
+      }
       // The original signed token is intentionally opaque and reusable: details
       // and Payment Instructions resolve its current stage from verified money.
       // Never pass an amount or a replacement payment reference in browser query.
       display.liff_url = ['deposit', 'full', 'final', 'balance'].includes(display.stage)
         && display.amount_due_thb > 0 && display.accepting_payment !== false && !display.verified && !display.proof_received
         ? `https://miniapp.line.me/2010830159-0n1O3ANK?t=${encodeURIComponent(token)}` : null;
+      const depositDue = privateThirtyPercentDeposit(fields);
       return withCors(request, env, json({
         ...common,
         package_code: text(fields[field(env.AT_SESSIONS__PACKAGE_CODE, "fldp6xNSvxDh5pjR9")], 120),
         payment_ref: activePaymentRef,
         amount_thb: net,
         pricing: safePricing,
+        ...(jobFormat && common.model_work_lane ? {
+          job_summary: {
+            format: jobFormat,
+            options: serviceOptions("", servicePricing).filter(option => option !== "other"),
+          },
+        } : {}),
+        ...(curatedTerms ? { curated_payment_terms: curatedTerms } : {}),
+        ...(depositDue ? {
+          deposit_ready_for_confirmation:
+            (balanceProjection?.summary.verified_deposit_thb ?? 0) >= depositDue,
+        } : {}),
         billing: customerBillingBreakdown(pricing, balanceProjection?.summary.total_amount_thb ?? net,
           fields['fld703jI4zQ0CYMHh'] ?? fields.travel_fee_thb, servicePricing, common.job_type),
         payment_type: balanceProjection?.payment_type || common.payment_type,
@@ -264,7 +314,7 @@ function modelJobType(jobType, note, servicePricing) {
   return parts.join(":");
 }
 function serviceOptions(note, servicePricing) {
-  const allowed = new Set(["mk", "burn", "kiss", "live", "group"]);
+  const allowed = new Set(["mk", "burn", "kiss", "live", "group", "gg", "pk", "other"]);
   const fromSnapshot = Array.isArray(servicePricing?.addons) ? servicePricing.addons.map((item) => String(item?.option || "").toLowerCase()) : [];
   const optionLine = String(note || "").match(/(?:^|[|\n])\s*options\s+([a-z, _-]+)/i)?.[1] || "";
   return [...new Set([...fromSnapshot, ...optionLine.split(/[,_\s]+/).map((item) => item.toLowerCase())])].filter((item) => allowed.has(item));
@@ -273,19 +323,43 @@ function modelPayoutBreakdown(servicePricing, modelPayout, jobType) {
   if (!servicePricing || !Array.isArray(servicePricing.addons) || modelPayout === null) return null;
   const base = numberOrNull(servicePricing.model_base_payout_thb);
   const baseLine = modelPayoutLine(base, servicePricing.model_standard_base_rate_thb, servicePricing.model_base_job_adjustment_thb);
+  if (baseLine && servicePricing.model_base_adjustment_type) Object.assign(baseLine, {
+    adjustment_type: servicePricing.model_base_adjustment_type || "amount",
+    adjustment_value: numberOrNull(servicePricing.model_base_adjustment_value),
+    adjustment_reason: text(servicePricing.model_base_adjustment_reason, 200) || null,
+  });
   const additions = servicePricing.addons.map((item) => ({
     option: String(item?.option || "").toLowerCase(),
+    label: item?.option === "other" ? text(item.label, 40) : String(item?.option || "").toUpperCase(),
     ...modelPayoutLine(item?.model_payout_thb, item?.model_standard_rate_thb, item?.model_job_adjustment_thb),
+    ...(item?.model_adjustment_type ? {adjustment_type: item.model_adjustment_type,
+      adjustment_value: numberOrNull(item.model_adjustment_value),
+      adjustment_reason: text(item.model_adjustment_reason, 200) || null} : {}),
   }));
   const total = numberOrNull(servicePricing.model_total_payout_thb);
-  const allowed = new Set(["mk", "burn", "kiss", "live", "group"]);
-  if (baseLine === null || base <= 0 || additions.some((item) => !allowed.has(item.option) || item.amount_thb === null || item.amount_thb < 0)
-    || !Number.isFinite(total) || Math.abs(base + additions.reduce((sum, item) => sum + item.amount_thb, 0) - total) > 0.01
+  const promotionShare = numberOrNull(servicePricing.discount?.model_share_thb) || 0;
+  const modelTravel = numberOrNull(servicePricing.model_travel_fee_thb) || 0;
+  const allowed = new Set(["mk", "burn", "kiss", "live", "group", "gg", "pk", "other"]);
+  if (baseLine === null || base <= 0 || additions.some((item) => !allowed.has(item.option) || !item.label || !Number.isFinite(item.amount_thb) || item.amount_thb < 0)
+    || !Number.isFinite(total) || Math.abs(base + additions.reduce((sum, item) => sum + item.amount_thb, 0) - promotionShare + modelTravel - total) > 0.01
     || Math.abs(total - modelPayout) > 0.01) return null;
   const parts = text(jobType, 240).split(/[:+,|]/).map((part) => part.trim()).filter(Boolean);
-  const baseLabel = parts.find((part) => ["pn", "vip"].includes(part.toLowerCase())) || parts.at(-1) || "งานหลัก";
-  return [{ label: text(baseLabel, 40).toUpperCase(), ...baseLine },
-    ...additions.filter((item) => item.amount_thb > 0).map(({ option, ...line }) => ({ label: option.toUpperCase(), ...line }))];
+  const baseLabel = parts.find((part) => ["pn", "vip"].includes(part.toLowerCase())) || parts.filter((part) => !allowed.has(part.toLowerCase())).at(-1) || "งานหลัก";
+  const lines = [{ label: text(baseLabel, 40).toUpperCase(), ...baseLine },
+    ...additions.filter((item) => item.amount_thb > 0).map(({ option, ...line }) => line)];
+  let remainingShare = promotionShare;
+  for (const line of lines) {
+    const share = Math.min(line.amount_thb, remainingShare);
+    if (share > 0) {
+      line.discount_share_thb = share;
+      line.discount_reason = text(servicePricing.discount?.reason, 200) || null;
+      line.amount_thb = Math.round((line.amount_thb - share) * 100) / 100;
+      remainingShare = Math.round((remainingShare - share) * 100) / 100;
+    }
+  }
+  if (remainingShare > 0) return null;
+  if (modelTravel > 0) lines.push({ label: "Travel", amount_thb: modelTravel });
+  return lines;
 }
 
 function modelPayoutLine(amountValue, standardValue, adjustmentValue) {
@@ -311,7 +385,11 @@ function customerPricing(raw, netFallback) {
     discount_percent: numberOrNull(source.discount_percent),
     discount_thb: discount,
     discount_kind: ["coupon", "discount", "promotion", "special_price"].includes(text(source.discount_kind, 40)) ? text(source.discount_kind, 40) : null,
+    discount_reason: text(source.discount_reason, 120) || null,
+    discount_basis_thb: numberOrNull(source.discount_basis_thb),
+    discount_rounding: text(source.discount_rounding, 40) || null,
     net_price_thb: net,
+    ...(["private_model_v1", "public_model_v1", CURATED_DEPOSIT_POLICY].includes(source.deposit_policy) ? { deposit_policy: source.deposit_policy, deposit_requested_percent: numberOrNull(source.deposit_requested_percent) } : {}),
     deposit_basis_thb: basis,
     deposit_percent: numberOrNull(source.deposit_percent),
     deposit_due_thb: numberOrNull(source.deposit_due_thb),
@@ -345,6 +423,40 @@ export async function readConfirmationPaymentEvidence(env, claims) {
     verified: false,
     proof_received: Boolean(proofMatches && isProofEvidenceRecord(proof)),
   };
+}
+
+async function membershipOrderDetails(env, claims) {
+  const sid = claims.session_id;
+  const publicOrder = /^publicmem_(mmd_member|elite)_[a-f0-9]{24}$/.exec(sid);
+  if (!publicOrder && !isLiffSignupSessionId(sid)) return null;
+  if (claims.payment_ref !== await stablePaymentRef(sid, "membership")) return null;
+  const order = await findPayment(env, claims.payment_ref, sid);
+  if (!order) return null;
+  const fields = order.fields;
+  const packageCode = text(fields.fldfyHYVrzbGPvMJR, 80).toLowerCase();
+  const stage = text(fields[PAYMENT_FIELDS.paymentStage], 80);
+  const notes = text(fields.fldjsZIKoJPawlb2u, 2000);
+  if (stage !== "membership") return null;
+  let expected;
+  if (publicOrder) {
+    if (publicOrder[1] !== packageCode || notes !== "source=public_membership;official_verify_required=true") return null;
+    expected = getPublicMembershipPackage(packageCode)?.amount_thb;
+  } else {
+    if (!isPrivateLiffSignupPayment({sessionId: sid, stage, packageCode, notes})) return null;
+    expected = packageCode === "standard" ? 1199 : 2999;
+  }
+  const amount = numberOrNull(fields[PAYMENT_FIELDS.amountThb]);
+  if (!expected || amount !== expected) throw httpError(409, "membership_order_amount_requires_review");
+  const proof = await findProofEvidence(env, claims.payment_ref);
+  const payment = customerPaymentDisplay({paymentRecord: order, proofRecord: proof,
+    customerAmountDue: amount, claimedPaymentType: stage, paymentRef: claims.payment_ref});
+  payment.accepting_payment = text(fields[PAYMENT_FIELDS.paymentStatus], 80).toLowerCase() === "pending"
+    && text(fields[PAYMENT_FIELDS.intentStatus], 80).toLowerCase() === "pending confirmation"
+    && text(fields[PAYMENT_FIELDS.verificationStatus], 80).toLowerCase() === "pending_review"
+    && !proof && !payment.proof_received && !payment.verified;
+  return {ok: true, authority: "payments-worker", schema: "confirmation_details_v1", role: "customer",
+    session_id: sid, payment_ref: claims.payment_ref, package_code: packageCode, payment_type: stage,
+    amount_thb: amount, payment};
 }
 
 function customerPaymentDisplay({ paymentRecord, proofRecord, pricing, customerAmountDue, claimedPaymentType, sessionPaymentStatus, paymentRef }) {

@@ -565,7 +565,7 @@ test('release workflow is manual, exact-SHA and protected with no data-service c
   const source=readFileSync(new URL('../.github/workflows/deploy-member-pages-worker-code-only.yml',import.meta.url),'utf8');
   assert.match(source,/^  workflow_dispatch:/m);
   assert.doesNotMatch(source,/^  (push|pull_request|schedule|workflow_run):/m);
-  assert.equal((source.match(/inputs\.approved_sha == github\.sha/g)||[]).length,7);
+  assert.equal((source.match(/inputs\.approved_sha == github\.sha/g)||[]).length,10);
   assert.match(source,/needs: \[production-approval\][\s\S]*environment: member-pages-code-only-owner/);
   const preflight = source.slice(source.indexOf('  production-approval:'), source.indexOf('  release:'));
   assert.match(preflight, /permissions:\s+contents: read\s+actions: read/);
@@ -575,8 +575,8 @@ test('release workflow is manual, exact-SHA and protected with no data-service c
 
   assert.match(source,/EXPECTED_VERSION: \$\{\{ inputs\.expected_version \}\}/);
   assert.match(source,/EXPECTED_DEPLOYMENT: \$\{\{ inputs\.expected_deployment \}\}/);
-  assert.deepEqual([...source.matchAll(/secrets\.([A-Z_]+)/g)].map(match=>match[1]),Array(9).fill('CLOUDFLARE_API_TOKEN'));
-  const home=source.slice(source.indexOf('  my-mmd-home-release:'));
+  assert.deepEqual([...source.matchAll(/secrets\.([A-Z_]+)/g)].map(match=>match[1]),Array(12).fill('CLOUDFLARE_API_TOKEN'));
+  const home=source.slice(source.indexOf('  my-mmd-home-release:'),source.indexOf('  private-liff-signup-release:'));
   assert.match(home,/needs: \[production-approval\]/);
   assert.match(home,/environment: member-pages-code-only-owner/);
   assert.match(home,/ref: \$\{\{ github.sha \}\}\s+persist-credentials: false\s+fetch-depth: 0/);

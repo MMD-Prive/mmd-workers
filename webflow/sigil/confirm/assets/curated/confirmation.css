@@ -1,0 +1,149 @@
+/* Curated artwork for server-identified jobs on the three confirmation pages. */
+html body :is(#mmd-payment-confirmation,#mmd-job-confirm-v16,#mmd-model-confirm-v15)[data-confirm-curated] {
+  --curated-ink: #fbf6ee;
+  --curated-soft: #e0d2c2;
+  --curated-brass: #e3bd7c;
+  --curated-surface: #171719;
+  color-scheme: dark;
+  background: var(--curated-surface) !important;
+}
+html body :is(#mmd-payment-confirmation,#mmd-job-confirm-v16,#mmd-model-confirm-v15)[data-confirm-curated]::before,
+html body :is(#mmd-payment-confirmation,#mmd-job-confirm-v16,#mmd-model-confirm-v15)[data-confirm-curated]::after {
+  display: none !important;
+}
+
+html body [data-confirm-curated="payment"] .mpc-curated-intro,
+html body [data-confirm-curated="customer"] .mjc16__intro,
+html body #mmd-model-confirm-v15[data-confirm-curated="model"] .mm15__intro {
+  display: grid !important;
+  align-content: end;
+  min-height: clamp(320px, 112vw, 480px);
+  margin: 12px 0 16px !important;
+  padding: 24px clamp(18px, 6vw, 42px) !important;
+  border-radius: 10px;
+  background: linear-gradient(0deg, #101013 0%, rgba(16, 16, 19, .9) 17%, transparent 58%),
+    var(--curated-art) var(--curated-focus, center 20%) / cover no-repeat, #181719 !important;
+  color: var(--curated-ink);
+}
+html body [data-confirm-curated="payment"] .mpc-curated-intro {
+  --curated-art: url("payment-mobile.webp");
+  --curated-focus: center 17%;
+}
+html body [data-confirm-curated="customer"] .mjc16__intro {
+  --curated-art: url("job-confirm-mobile.webp");
+  --curated-focus: center 20%;
+}
+html body #mmd-model-confirm-v15[data-confirm-curated="model"] .mm15__intro {
+  --curated-art: url("job-model.webp");
+  --curated-focus: center top;
+}
+html body #mmd-model-confirm-v15[data-confirm-curated="model"] .mm15__intro::before { display: none !important; }
+
+html body [data-confirm-curated] :is(.mpc-curated-intro,.mjc16__intro,.mm15__intro) h1 {
+  max-width: 16ch;
+  margin: 4px 0 0 !important;
+  font-size: clamp(28px, 7.8vw, 44px) !important;
+  font-weight: 650 !important;
+  line-height: 1.34 !important;
+  text-wrap: balance;
+  color: var(--curated-ink) !important;
+  -webkit-text-fill-color: var(--curated-ink) !important;
+}
+html body [data-confirm-curated] :is(.mpc-curated-intro,.mm15__intro) p:not(.curated-confirm-label) {
+  max-width: 33ch;
+  margin: 6px 0 0 !important;
+  font-size: 15px !important;
+  line-height: 1.6 !important;
+  color: var(--curated-soft) !important;
+  -webkit-text-fill-color: var(--curated-soft) !important;
+}
+html body [data-confirm-curated] :is(.curated-confirm-label,.mjc16__eyebrow) {
+  margin: 0 !important;
+  color: var(--curated-brass) !important;
+  -webkit-text-fill-color: var(--curated-brass) !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  line-height: 1.5 !important;
+  letter-spacing: .13em !important;
+}
+html body #mmd-job-confirm-v16[data-confirm-curated] .mjc16__brand::before { display: block !important; }
+
+html body #mmd-payment-confirmation[data-confirm-curated] {
+  --at-bg: var(--curated-surface);
+  --at-text: var(--curated-ink);
+  --at-body: var(--curated-soft);
+  --at-muted: var(--curated-soft);
+  --at-line: rgba(255, 244, 229, .23);
+  --at-panel: #221f20;
+  --at-accent: var(--curated-brass);
+  --at-on: #21170f;
+  --at-soft: #30271f;
+}
+html body #mmd-payment-confirmation[data-confirm-curated] .mpc-shell {
+  width: min(100%, 1040px);
+}
+html body #mmd-payment-confirmation[data-confirm-curated] .mpc-card {
+  max-width: none;
+  margin-inline: auto;
+  margin-top: 14px !important;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+  background: transparent !important;
+}
+html body #mmd-payment-confirmation[data-confirm-curated] :is(.mpc-brand strong,.mpc-brand small,.mpc-summary-item span,.mpc-status p,.mpc-progress li) {
+  color: var(--curated-soft) !important;
+  -webkit-text-fill-color: var(--curated-soft) !important;
+}
+html body #mmd-payment-confirmation[data-confirm-curated] .mpc-brand strong {
+  display: block !important;
+  font-size: 13px;
+  font-weight: 700;
+}
+html body #mmd-payment-confirmation[data-confirm-curated] :is(.mpc-language,.mpc-actions a:not(.mpc-btn-primary)) {
+  color: var(--curated-ink) !important;
+  -webkit-text-fill-color: var(--curated-ink) !important;
+  background: #221f20;
+  border: 1px solid var(--at-line);
+}
+html body #mmd-payment-confirmation[data-confirm-curated] .mpc-actions .mpc-btn-primary {
+  background: var(--curated-brass);
+  color: #21170f;
+  -webkit-text-fill-color: #21170f;
+}
+html body #mmd-payment-confirmation[data-confirm-curated] .mpc-progress :is(.is-current,.is-done) {
+  color: var(--curated-brass) !important;
+  border-color: var(--curated-brass) !important;
+}
+html body [data-confirm-curated] :is(a,button,input,select,summary):focus-visible {
+  outline: 2px solid var(--curated-brass) !important;
+  outline-offset: 3px !important;
+}
+
+@media (min-width: 768px) {
+  html body [data-confirm-curated="payment"] .mpc-curated-intro,
+  html body [data-confirm-curated="customer"] .mjc16__intro,
+  html body #mmd-model-confirm-v15[data-confirm-curated="model"] .mm15__intro {
+    align-content: center;
+    min-height: clamp(360px, 45vw, 500px);
+    padding-inline: clamp(36px, 9%, 100px) !important;
+    background: linear-gradient(90deg, rgba(13, 15, 18, .7), rgba(13, 15, 18, .16) 58%, transparent 78%),
+      var(--curated-art) center / cover no-repeat, #181719 !important;
+  }
+  html body [data-confirm-curated="payment"] .mpc-curated-intro { --curated-art: url("payment-desktop.webp"); }
+  html body [data-confirm-curated="payment"] .mpc-curated-intro h1 {
+    max-width: 33%;
+  }
+  html body [data-confirm-curated="customer"] .mjc16__intro {
+    --curated-art: url("job-confirm-desktop.webp");
+    background-position: center, center 18%, center !important;
+  }
+  html body #mmd-model-confirm-v15[data-confirm-curated="model"] .mm15__intro {
+    background: linear-gradient(90deg, #1a1817 43%, rgba(26, 24, 23, .52) 58%, transparent 80%),
+      var(--curated-art) right 4% / 58% auto no-repeat, #1a1817 !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html body [data-confirm-curated] :is(a,button) { transition: none !important; }
+}

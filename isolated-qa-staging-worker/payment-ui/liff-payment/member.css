@@ -1,0 +1,17 @@
+:root { color-scheme: dark; font-family: system-ui, sans-serif; color: #f6ebda; background: #121415; }
+body { margin: 0; min-height: 100dvh; }
+.live-member { max-width: 32rem; margin: auto; }
+.logo-line { min-height: 52px; display: grid; place-items: center; background: #151515; }
+.logo-line img { width: 165px; height: 27px; object-fit: contain; }
+.hero { position: relative; display: flex; align-items: end; min-height: 157px; isolation: isolate; padding: 0 18px; }
+.hero .cover { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 60% 30%; z-index: -2; }
+.hero::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg,#0b0e10e9,#0b0e10b8 34%,transparent 72%); z-index: -1; }
+.hero h2 { font: 500 1.65rem Georgia,serif; color: #f4e3c7; }
+.screen-body { padding: 1rem; }
+h1 { font-size: 1.4rem; }
+.panel, details { border-top: 1px solid #766b58; padding-block: .75rem; }
+.receipt-line { display: flex; justify-content: space-between; gap: 1rem; padding-block: .25rem; }
+summary, button, select, .cta { cursor: pointer; }
+button, select, .cta { display: inline-block; padding: .55rem .8rem; margin-block: .35rem; font: inherit; }
+a { color: #f3d9a7; }
+[hidden] { display: none !important; }

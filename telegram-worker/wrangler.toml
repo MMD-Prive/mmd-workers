@@ -12,6 +12,8 @@ TELEGRAM_PREMIUM_GROUP_ID = "-1001668261779"
 # access/reconcile grant/revoke flow. These PRESENCE ids are read-only (getChatMember) for the owner control page.
 TELEGRAM_PRESENCE_BLACK_ROOM_ID = "-1003348473234"
 TELEGRAM_PRESENCE_INNER_ROOM_ID = "-1003578473671"
+HYPE_BLACK_ROOM_ENABLED = "false"
+HYPE_INNER_ROOM_ENABLED = "false"
 TELEGRAM_PREVIEW_GROUP_ID = "-1002393788585"
 TELEGRAM_MMD_CHAT_GROUP_ID = "-1002579607650"  # MMD Chat (members talk here); was a copy of the Standard group id
 TELEGRAM_BOT_USERNAME = "mmdprivebot"
@@ -51,7 +53,8 @@ AIRTABLE_TABLE_POINTS_LEDGER = "points_ledger"
 # Protected room IDs are downstream enforcement configuration only.
 # Do not infer membership/entitlement from room membership.
 # TELEGRAM_BLACK_ROOM_ID and TELEGRAM_SVIP_ROOM_ID must be configured before grants.
-# TELEGRAM_VIP_ROOM_ID intentionally remains unset until the VIP room canon is approved.
+# VIP shares the black room key. Configure action IDs only on isolated Staging.
+# Production keeps both action switches disabled in this release.
 
 # Do not put secrets here.
 # Configure these with wrangler secret put:
@@ -83,6 +86,10 @@ AIRTABLE_TABLE_POINTS_LEDGER = "points_ledger"
 binding = "TELEGRAM_BIND_AUTHORITY"
 service = "admin-worker"
 
+[[services]]
+binding = "MEMBER_FIRST_CONTACT"
+service = "member-pages-worker"
+
 # Read-only customer status fan-in for HYPE Telegram Operating Concierge.
 # The admin-worker endpoint is service-binding-only and exposes a bounded
 # customer-safe projection; HYPE never becomes business-truth authority.
@@ -98,6 +105,11 @@ binding = "HYPE_CONTEXT_WRITER"
 service = "admin-worker"
 
 # Partner job confirmation authority. Telegram only transports the verified
+# Private LINE Per callback. No public route is required.
+[[services]]
+binding = "KENJI_PER_CASE_WORKER"
+service = "member-dashboard-chat-worker"
+
 # Partner response; partners-worker re-validates Partner binding + Session snapshot.
 [[services]]
 binding = "PARTNERS_WORKER"
@@ -145,3 +157,12 @@ zone_name = "mmdbkk.com"
 [[routes]]
 pattern = "www.mmdbkk.com/v1/send"
 zone_name = "mmdbkk.com"
+
+
+[[durable_objects.bindings]]
+name = "HYPE_PROTECTED_ROOM_STATE"
+class_name = "HypeProtectedRoomState"
+
+[[migrations]]
+tag = "hype-protected-room-v1"
+new_sqlite_classes = ["HypeProtectedRoomState"]

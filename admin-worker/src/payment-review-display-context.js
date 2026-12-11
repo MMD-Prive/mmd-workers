@@ -16,21 +16,33 @@ export async function exactRows(list, table, field, values) {
   return rows;
 }
 
-export async function enrichPaymentReviewContext(items, proofs, { list, paymentsTable, sessionsTable }) {
+export async function enrichPaymentReviewContext(items, proofs, { list, paymentsTable, sessionsTable, collectCustomerEvidence }) {
   let payments, sessions;
   try {
     payments = await exactRows(list, paymentsTable, "Payment Reference", items.map(item => item.payment_ref));
     sessions = await exactRows(list, sessionsTable, "session_id", payments.map(row => text(row.fields?.session_id)));
   } catch {
-    return items.map(item => block(item, "review_context_unavailable"));
+    return items.map(item => {
+      const blocked = block(item, "review_context_unavailable");
+      collectCustomerEvidence?.(blocked, proofs.find(row => row.id === item.proof_record_id)?.fields || {});
+      return blocked;
+    });
   }
   return items.map(item => {
     const matches = payments.filter(row => text(row.fields?.["Payment Reference"] || row.fields?.payment_ref) === item.payment_ref);
-    if (matches.length !== 1) return block(item, matches.length ? "canonical_payment_ambiguous" : "canonical_payment_context_missing");
+    if (matches.length !== 1) {
+      const blocked = block(item, matches.length ? "canonical_payment_ambiguous" : "canonical_payment_context_missing");
+      collectCustomerEvidence?.(blocked, proofs.find(row => row.id === item.proof_record_id)?.fields || {});
+      return blocked;
+    }
     const payment = matches[0], p = payment.fields || {};
     const proof = proofs.find(row => row.id === item.proof_record_id)?.fields || {};
     const linkedPayments = ids(proof.payment || proof.Payment);
-    if (linkedPayments.length > 1 || (linkedPayments.length === 1 && linkedPayments[0] !== payment.id)) return block(item, "payment_context_mismatch");
+    if (linkedPayments.length > 1 || (linkedPayments.length === 1 && linkedPayments[0] !== payment.id)) {
+      const blocked = block(item, "payment_context_mismatch");
+      collectCustomerEvidence?.(blocked, proof);
+      return blocked;
+    }
     const stage = text(p.payment_stage || p.payment_type).toLowerCase();
     const sessionId = text(p.session_id);
     const sessionMatches = sessions.filter(row => text(row.fields?.session_id) === sessionId);
@@ -105,7 +117,9 @@ export async function enrichPaymentReviewContext(items, proofs, { list, payments
       package_code: text(p.package_code),
       context_loaded: true,
     };
-    return issues.reduce((row, issue) => block(row, issue), result);
+    const reviewed = issues.reduce((row, issue) => block(row, issue), result);
+    collectCustomerEvidence?.(reviewed, proof, p);
+    return reviewed;
   });
 }
 

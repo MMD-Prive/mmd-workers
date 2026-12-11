@@ -24,7 +24,7 @@ permissions:
 
 jobs:
   focused-and-browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -42,6 +42,7 @@ jobs:
           payments-worker/session-report-formula.test.mjs
           admin-worker/test/runtime/live-source-merge.test.mjs
           admin-worker/test/runtime/session-report.test.mjs
+          admin-worker/test/runtime/tart-eta-intent-recovery.test.mjs
       - name: Install locked browser dependencies
         run: npm ci --prefix tools/browser --ignore-scripts --no-audit --no-fund
       - name: Install test Chromium

@@ -1,3 +1,4 @@
+import { notifyProtectedRoomChange } from "../shared/hype-protected-room-change.mjs";
 import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMembershipPromotion, isProtectedPrivateMembership, privateRenewalBaseYears, privateRenewalTiming } from "../shared/membership-promotion-policy.mjs";
 import { resolveMemberEntitlements } from "../auth-worker/src/member-entitlement-resolver.js";
 import { classifyPaymentOpsRoute, inferMembershipPayment } from "../shared/payment-intelligence.mjs";
@@ -165,6 +166,7 @@ async function materializeRenewal(env, input) {
       return entitlementReview("payment_entitlement_conflict");
     }
     await markRenewalMaterialized(env, renewal, input.proof, member, existing[0], input, lineUserId);
+    await notifyProtectedRoomChange(env, "payments", lineUserId);
     return entitlementSuccess(existing[0], input, packagePolicy, true);
   }
 
@@ -236,6 +238,7 @@ async function materializeRenewal(env, input) {
   }
 
   await markRenewalMaterialized(env, renewal, input.proof, member, created, input, lineUserId);
+  await notifyProtectedRoomChange(env, "payments", lineUserId);
   return {
     status: "materialized",
     authority: AUTHORITY,

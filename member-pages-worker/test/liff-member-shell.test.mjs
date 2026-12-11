@@ -2,6 +2,7 @@ import { createHypeLoaderMotion, createEntryPercentMotion, installApprovedEntryL
 import assert from "node:assert/strict";
 import { describe, it, test } from "node:test";
 import { runInNewContext } from "node:vm";
+import { createReferenceFetch } from "../src/liff-request-reference.js";
 
 import worker from "../src/index.js";
 import { handleCareBackLiffOrchestrator } from "../src/care-back-liff-orchestrator.js";
@@ -218,7 +219,7 @@ describe("same-site /member/liff shell", () => {
 
   it("queues the canonical profile before supplemental status and history reads", async () => {
     const html = await (await shell("/member/liff?intent=status")).text();
-    const start = html.indexOf("async function readProfile(");
+    const start = html.indexOf("function setProfileRetry(");
     const end = html.indexOf("function requestId()", start);
     assert.ok(start > 0 && end > start);
     const calls = [];
@@ -226,6 +227,7 @@ describe("same-site /member/liff shell", () => {
     const result = await runInNewContext(html.slice(start, end) + "readProfile({ hydrate: false })", {
       CONFIG: { profileEndpoint: "/member/api/liff/profile" },
       profileGeneration: 0,
+      document: { getElementById() { return null; } },
       hideMemberProfile() {}, personalMainUI:{load(){},reset(){}},
       memberApiFetch(url) { calls.push(url); return Promise.resolve(Response.json({ ok: true, data })); },
       readQuickMembershipStatus() { calls.push("membership"); },
@@ -341,7 +343,8 @@ describe("same-site /member/liff shell", () => {
       try { dashboardBody.close(); } catch {}
       releaseMission(Response.json({}));
     });
-    const homeReady = runInNewContext("let memberApiChain = Promise.resolve();\n" + queue + mission + home + "hydrateDigitalHome({})", {
+    const homeReady = runInNewContext("const referenceFetch=createReferenceFetch(fetch);let memberApiChain = Promise.resolve();\n" + queue + mission + home + "hydrateDigitalHome({})", {
+      createReferenceFetch,
       document: { getElementById(id) {
         if (!nodes.has(id)) nodes.set(id, { hidden:false, textContent:"" });
         return nodes.get(id);
@@ -552,7 +555,7 @@ describe("same-site /member/liff shell", () => {
     assert.match(html, /credits: readCreditWallet/);
     assert.match(html, /history: readCanonicalHistory/);
     assert.match(html, /"my-requests": readCustomerRequests/);
-    assert.match(html, /async function readProfile\(\{ hydrate = true, silent = false \} = \{\}\)/);
+    assert.match(html, /async function readProfile\(\{ hydrate = true, silent = false, diagnosticRetry = false \} = \{\}\)/);
     assert.match(html, /if \(hydrate\) await hydrateMemberHome\(\)/);
     assert.doesNotMatch(html, /await readCouponWallet\(\);\s*await readCreditWallet\(\);/);
     assert.match(html, /recoveryPayload\?\.history_recovery\?\.state/);
@@ -657,7 +660,7 @@ describe("same-site /member/liff shell", () => {
       active -= 1;
       return url;
     };
-    const { memberApiFetch } = runInNewContext("let memberApiChain = Promise.resolve();\n" + html.slice(start, end) + "\n({ memberApiFetch });", { fetch: fakeFetch, setTimeout, clearTimeout, AbortController, Response, Uint8Array });
+    const { memberApiFetch } = runInNewContext("let memberApiChain = Promise.resolve();\n" + html.slice(start, end) + "\n({ memberApiFetch });", { referenceFetch:createReferenceFetch(fakeFetch), fetch: fakeFetch, setTimeout, clearTimeout, AbortController, Response, Uint8Array });
     const results = await Promise.allSettled([memberApiFetch("a"), memberApiFetch("fail"), memberApiFetch("c")]);
     assert.equal(maxActive, 1);
     assert.deepEqual(order, ["a", "fail", "c"]);
@@ -1137,13 +1140,14 @@ test("serialized browser startup supplies keepNames helper before progress initi
   assert.ok(prefix.indexOf('const __name =') < prefix.indexOf('const customerLoading ='));
   // Reproduce keepNames instrumentation without providing the Worker's helper
   // as a VM global. Production bundling also inserts calls in nested callbacks.
-  const instrumented = prefix.replace('let generation =', '__name(() => {}, "publish"); let generation =');
+  const instrumented = prefix.replace('let generation =', '__name2(__name(() => {}, "publish"), "publish"); let generation =');
   assert.notEqual(instrumented, prefix);
   const calls = [];
   const context = {window:{fetch:async (url, init) => {calls.push({url,method:init.method});return Response.json({ok:false},{status:401});}},
     document:{getElementById:()=>null},AbortController,Response,Uint8Array,setTimeout,clearTimeout};
   const probe = '\nreturn {fetch, waitFor:customerLoading.waitFor}; })()';
   assert.throws(()=>runInNewContext(instrumented.replace(/  const __name =[^\n]+\n/, '') + probe,context), /__name is not defined/);
+  assert.throws(() => runInNewContext(instrumented.replace('  const __name2 = __name;\n', '') + probe, context), /__name2 is not defined/);
   const browser = runInNewContext(instrumented + probe, context);
   const response = await browser.fetch('/member/api/liff/profile', {method:'GET'});
   assert.equal(response.status,401);
@@ -1453,11 +1457,11 @@ test('late welcome preserves a verified brand while startup remains neutral', as
 
 test('profile reads pass the dedicated Worker brand authority to rendering', async () => {
   const html=await(await shell('/member/liff?intent=status')).text();
-  const start=html.indexOf('async function readProfile('),end=html.indexOf('function requestId()',start);
+  const start=html.indexOf('function setProfileRetry('),end=html.indexOf('function requestId()',start);
   let received;
   const data={member_id:'recMemberA',brand_audience:'sigil'};
   await runInNewContext(html.slice(start,end)+'readProfile({hydrate:false})',{
-    CONFIG:{profileEndpoint:'/member/api/liff/profile'},profileGeneration:0,hideMemberProfile(){},personalMainUI:{load(){},reset(){}},
+    CONFIG:{profileEndpoint:'/member/api/liff/profile'},profileGeneration:0,document:{getElementById(){return null;}},hideMemberProfile(){},personalMainUI:{load(){},reset(){}},
     memberApiFetch:async()=>Response.json({ok:true,data},{headers:{'x-mmd-brand-authority':'canonical_member_account_v1'}}),
     renderProfile(...args){received=args;},renderCustomerContact(){},readQuickMembershipStatus(){},readOwnHistoryPreview(){},hydrateMemberHome(){},Promise
   });
@@ -1465,13 +1469,32 @@ test('profile reads pass the dedicated Worker brand authority to rendering', asy
   assert.equal(resolveVerifiedCustomerBrand(received[0],received[2]),'private');
 });
 
-test('assistant dock activates Home before opening and scrolling to Personal Main',async()=>{
- const html=await(await shell('/member/liff')).text();
- const start=html.indexOf('for (const button of document.querySelectorAll("[data-view]"))');
- const end=html.indexOf('\n\n  function show(text)',start);
- let click;const calls=[];
- runInNewContext(html.slice(start,end),{document:{querySelectorAll:()=>[{addEventListener:(_,handler)=>{click=handler;},hasAttribute:()=>true,getAttribute:()=> 'home'}]},showView:(...args)=>calls.push(args),personalMainUI:{open:()=>calls.push('open')}});
- click();assert.deepEqual(calls,[['home',false],'open']);
+test('assistant dock and sourcing actions open their own view and controller', async () => {
+ const html = await (await shell('/member/liff')).text();
+ const start = html.indexOf('for (const button of document.querySelectorAll("[data-view]"))');
+ const end = html.indexOf('\n\n  function show(text)', start);
+ const cases = [
+  { view: 'home', attribute: 'data-pm-dock', expected: [['home', false], 'assistant'] },
+  { view: 'my-requests', attribute: 'data-by-your-request', expected: [['my-requests', true], 'sourcing'] },
+  { view: 'home', attribute: '', expected: [['home', true]] },
+ ];
+ for (const scenario of cases) {
+  let click;
+  const calls = [];
+  const button = {
+   addEventListener: (_, handler) => { click = handler; },
+   hasAttribute: name => name === scenario.attribute,
+   getAttribute: name => name === 'data-view' ? scenario.view : null,
+  };
+  runInNewContext(html.slice(start, end), {
+   document: { querySelectorAll: () => [button] },
+   showView: (...args) => calls.push(args),
+   personalMainUI: { open: () => calls.push('assistant') },
+   sourcingUI: { open: () => calls.push('sourcing') },
+  });
+  click();
+  assert.deepEqual(calls, scenario.expected);
+ }
 });
 
 
@@ -1575,4 +1598,60 @@ test("renewal member lookup can retry canonical profile without exposing a payme
  assert.match(notices.at(-1),/ยืนยันข้อมูลสมาชิกแล้ว/);
  assert.deepEqual(hydrations,['hydrate']);
  assert.equal(buttons.length,0);
+});
+
+
+test("unresolved Status Verify submits evidence with its session binding", async () => {
+  const html = await (await shell("/member/liff?intent=status")).text();
+  const start = html.indexOf("  function render(data) {");
+  const end = html.indexOf("  async function boot(", start);
+  assert.ok(start > 0 && end > start);
+  const requests = [];
+  let requestId;
+  const notices = [];
+  const makeElement = tag => ({
+    tag, children: [], value: "",
+    append(...nodes) { this.children.push(...nodes); },
+    replaceChildren() { this.children = []; },
+    addEventListener(type, handler) { this[type] = handler; },
+    remove() { this.removed = true; },
+  });
+  const actions = makeElement("div");
+  const render = runInNewContext("let busy = false; function setBusy(value) { busy = value; }\n"
+    + html.slice(start, end) + "\nrender", {
+    CONFIG: { intent: "status" }, actions, document: { createElement: makeElement },
+    show: value => notices.push(value),
+    fetch: async (url, options) => {
+      requests.push({ url, method: options.method, credentials: options.credentials, body: JSON.parse(options.body) });
+      return Response.json({ ok: true, data: { state: "review_required", merge_request_id: requestId } });
+    },
+  });
+  const screen = { key: "status_unresolved", actions: [
+    { id: "recovery_evidence", method: "POST", endpoint: "/member/api/liff/recovery" },
+  ] };
+  render({ screen });
+  assert.equal(actions.children.length, 0);
+  render({ screen, recovery_binding: "fixture-session-binding" });
+  const [form] = actions.children;
+  assert.equal(form.children.at(-1).textContent, "Verify");
+  await form.submit({ preventDefault() {} });
+  assert.equal(requests.length, 0);
+  form.children[2].children[0].value = " Fixture ";
+  await form.submit({ preventDefault() {} });
+  assert.equal(form.removed, undefined);
+  assert.match(notices.at(-1), /ยังยืนยันไม่ได้ว่าคำขอเข้าคิว/);
+  requestId = "IMR-0123456789ABCDEF0123";
+  await form.submit({ preventDefault() {} });
+  assert.deepEqual(requests.slice(-1), [{
+    url: "/member/api/liff/recovery", method: "POST", credentials: "same-origin",
+    body: { nickname: "Fixture", recovery_binding: "fixture-session-binding" },
+  }]);
+  assert.equal(form.removed, true);
+  assert.equal(notices.at(-1), "ส่งข้อมูลให้เปอร์ตรวจแล้วครับ · เลขคำขอ " + requestId);
+});
+
+test("normal member profile exposes an explicit Telegram connect action independently of account hydration", async () => {
+  const html = await (await shell("/member/liff?intent=status&world=public")).text();
+  assert.match(html, /id="account"[\s\S]*?id="member-connect-telegram"/);
+  assert.match(html, /fetch\("\/member\/api\/liff\/telegram-bind"/);
 });

@@ -10,7 +10,7 @@ import { maybeSendModelTelegramBindLink } from "./model-telegram-bind-link-push.
 import { writeSigilAvailabilitySnapshot } from "./sigil-availability-snapshot.js";
 import { enqueuePrimaryCard, readModelCardStatus } from "./model-card-automation.js";
 import { handleModelTravelApi, isModelTravelPath } from "./model-travel-api.js";
-import { readTravelSession } from "../../shared/model-travel-store.mjs";
+import { readTravelSession, ETA_AUTHORITY_HEADER, declaredEtaAuthority } from "../../shared/model-travel-store.mjs";
 import { notifyTravelEvent } from "./model-travel-notification.js";
 
 const EXCHANGE_PATH = "/v1/model/liff/exchange";
@@ -1225,10 +1225,12 @@ async function handleSendEta(request, env, ctx, body) {
 
   const upstream = await env.EVENTS_WORKER.fetch(new Request("https://events-worker.internal/__internal/model/session/eta", {
     method: "POST",
-    headers: { "content-type": "application/json", "X-Internal-Token": serviceToken },
+    headers: { "content-type": "application/json", "X-Internal-Token": serviceToken, [ETA_AUTHORITY_HEADER]: declaredEtaAuthority(env) },
     body: JSON.stringify({
       session_id: sessionId,
       eta_minutes: etaMinutes,
+      intent_key:body.intent_key,
+      expected_eta_updated_at:body.expected_eta_updated_at??null,
       model_record_id: auth.payload.model_record_id,
       source: "model_liff",
     }),

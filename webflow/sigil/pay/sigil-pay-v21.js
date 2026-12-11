@@ -127,13 +127,24 @@
     }
   }
 
-  function showError(title,message){
+  function showError(title,message,requiresReview){
+    setHidden("[data-sp21-retry]",!!requiresReview);
     text("[data-sp21-error-title]",title);
     text("[data-sp21-error-message]",message);
     setHidden("[data-sp21-loading]",true);
     setHidden("[data-sp21-content]",true);
     setHidden("[data-sp21-error]",false);
     root.removeAttribute("aria-busy");
+  }
+
+  function showSignupReview(error){
+    if(clean(error&&error.message)!=="liff_signup_legacy_amount_requires_review")return false;
+    showError(
+      "รายการสมัครนี้ต้องตรวจสอบก่อนครับ",
+      "กรุณาติดต่อ MMD เพื่อตรวจสอบรายการเดิม หากโอนแล้วให้เก็บสลิปไว้ ไม่ต้องโอนซ้ำหรือสมัครใหม่ครับ",
+      true
+    );
+    return true;
   }
 
   function syncProofLock(meta){
@@ -253,6 +264,16 @@
     payment=data;
     var p=data.payment||{};
     var pricing=data.pricing||{};
+    if(data.model_work_lane === "public_model" || pricing.deposit_policy === "public_model_v1"){
+      root.dataset.paymentWorld="public";
+      text(".sp21__brand-copy strong","MMD Privé");
+      text(".sp21__brand-copy small","ชำระเงิน");
+      text(".sp21__verify-banner small","MMD PRIVÉ");
+      text(".sp21__eyebrow","สรุปรายการชำระเงิน");
+      $(".sp21__private").hidden=true;
+      $(".sp21__verify-banner").hidden=true;
+      text("footer strong","MMD Privé");
+    }
     var meta=statusMeta(data);
     var due=num(p.amount_due_thb);
     var net=num(pricing.net_price_thb);
@@ -279,6 +300,12 @@
     text("[data-sp21-location]",data.location_name||"MMD กำลังยืนยัน");
     text("[data-sp21-net]",money(net));
     text("[data-sp21-due]",money(due));
+    var privateDeposit=stage.toLowerCase()==="deposit"&&pricing.deposit_policy==="private_model_v1";
+    text("[data-sp21-due-label]",stage.toLowerCase()==="deposit"?(privateDeposit?"มัดจำ Private Model":"มัดจำ"):"ชำระครั้งนี้");
+    var publicDeposit=stage.toLowerCase()==="deposit"&&pricing.deposit_policy==="public_model_v1";
+    var remark=$("[data-sp21-deposit-remark]"),remarkBreak=$("[data-sp21-deposit-remark-break]");
+    if(remark){remark.hidden=!(privateDeposit||publicDeposit);if(publicDeposit)remark.textContent="มัดจำขั้นต่ำ 20% ของยอดบริการเต็มก่อนลด ไม่รวมค่าเดินทาง · ปัดขึ้นเป็นบาท โดยไม่เกินยอดบริการสุทธิ";if(privateDeposit)remark.textContent="หมายเหตุ: "+pricing.deposit_requested_percent+"% ของยอดบริการก่อนลด ไม่รวมค่าเดินทาง · ปัดขึ้นทีละ ฿500 โดยไม่เกินยอดบริการสุทธิ";}
+    if(remarkBreak)remarkBreak.hidden=!(privateDeposit||publicDeposit);
 
     var map=$("[data-sp21-map]");
     var mapUrl=safeHttps(data.google_map_url);
@@ -288,11 +315,32 @@
     }
 
     var fullRow=$("[data-sp21-full-row]");
+    if(fullRow){
+      root.querySelectorAll("[data-sp21-service-line]").forEach(line=>line.remove());
+      var billing=data.billing;
+      if(billing?.schema==="customer_billing_breakdown_v1"&&Array.isArray(billing.service_items)){
+        for(const item of billing.service_items){
+          const amount=num(item?.amount_thb);
+          const label=clean(item?.label);
+          if(!label||amount==null||amount<0)continue;
+          const line=document.createElement("div");
+          line.className="sp21__price";
+          line.setAttribute("data-sp21-service-line","");
+          const name=document.createElement("span");
+          name.textContent=label;
+          const value=document.createElement("strong");
+          value.textContent=money(amount);
+          line.append(name,value);
+          fullRow.before(line);
+        }
+      }
+    }
+
     var discountRow=$("[data-sp21-discount-row]");
     var hasDiscount=full!=null&&net!=null&&full>net;
     if(fullRow){
-      fullRow.hidden=!hasDiscount;
-      if(hasDiscount)text("[data-sp21-full]",money(full));
+      fullRow.hidden=full==null;
+      if(full!=null)text("[data-sp21-full]",money(full));
     }
     if(discountRow){
       discountRow.hidden=!hasDiscount;
@@ -300,6 +348,12 @@
         var pct=num(pricing.discount_percent);
         var diff=discount!=null?discount:(full-net);
         text("[data-sp21-discount]","- "+money(diff)+(pct!=null&&pct>0?" · "+pct+"%":""));
+        var labels={coupon:"คูปอง",discount:"ส่วนลด",promotion:"โปรโมชั่น",special_price:"ราคาพิเศษ"};
+        var kind=labels[clean(pricing.discount_kind)]||"ส่วนลด";
+        var title=discountRow.querySelector("span");
+        if(title&&title.firstChild?.nodeType===3)title.firstChild.nodeValue=kind+(pricing.discount_mode==="percent"?" (%) ":" (จำนวนเงิน) ");
+        var reason=clean(pricing.discount_reason).slice(0,120);
+        text("[data-sp21-discount-reason]",reason&&reason!==kind?"("+kind+" · "+reason+")":"("+kind+")");
       }
     }
 
@@ -471,7 +525,7 @@
 
       renderInstructions(data);
     }catch(e){
-      methodUnavailable("โหลดช่องทางชำระเงินไม่สำเร็จครับ กรุณาทัก MMD เพื่อเช็กก่อนชำระ");
+      if(!showSignupReview(e))methodUnavailable("โหลดช่องทางชำระเงินไม่สำเร็จครับ กรุณาทัก MMD เพื่อเช็กก่อนชำระ");
     }
   }
 
@@ -506,6 +560,7 @@
       renderDetails(data);
       loadInstructions();
     }catch(e){
+      if(showSignupReview(e))return;
       var code=clean(e&&e.message);
       var msg=
         code==="confirmation_token_expired"?"ลิงก์นี้หมดอายุแล้วครับ ทัก MMD เพื่อรับลิงก์ล่าสุดได้เลย":

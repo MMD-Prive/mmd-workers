@@ -1,0 +1,97 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { handleByYourRequestAdmin } from './src/by-your-request-admin.js';
+import { matchApplication, sourcingBrief } from './src/applicant-matching.js';
+import { handleBroadcastOwnerBridge } from '../public-access-worker/src/broadcast-owner-store.js';
+
+const origin = 'https://admin.example';
+const path = '/v1/admin/my-mmd/your-request';
+const record = 'rec0123456789abcd';
+const id = 'JOB-TEST';
+const reason = 'คำขอหาโมเดลใหม่\nสเปก พิธีกร\nงบรวม 12,000 บาท\nวันเวลา 2026-12-15 18:00 (Asia/Bangkok)\nย่าน สาทร';
+const payload = { schema: 'mmd_customer_request_v1', request_type: 'your_request', status: 'received',
+  model: { display_name: 'หาโมเดลใหม่ตามสเปก', audience: 'public', reason } };
+const brief = sourcingBrief(payload);
+const application = { schema: 'mmd_public_job_board_v2.application', job_id: id, application_ref: 'APP-ONE',
+  submission_status: 'submitted', workflow_status: 'candidate_pending_owner', applicant: {
+    nickname: 'ตัวอย่าง', available_at: '2026-12-15T18:00+07:00', area: 'สาทร', share_profile_consent: true,
+    phone: 'secret-phone', line_id: 'secret-line', referral: 'secret-referral', work_scope: 'พิธีกร',
+  }, uploads: [{ slot: 1, key: 'secret-object-key' }] };
+
+function fixture({ data = payload, job = {}, row = application } = {}) {
+  const listing = { schema: 'mmd_public_job_board_v2.job', id, status: 'published',
+    public: { listing_kind: 'recruitment', world: 'public' }, ...job };
+  const cursors = [];
+  const store = { PUBLIC_ACCESS_EVIDENCE: { async list({ prefix, cursor, limit }) {
+    assert.equal(limit, 32);
+    cursors.push(cursor);
+    return { objects: [{ key: prefix + 'APP-ONE.json' }], truncated: !cursor, cursor: 'page/2+=' };
+  } } };
+  const api = { jobKey: () => 'job', ownerJobView: x => x, applyOwnerConfirmedJobCorrections: x => x,
+    getJson: async (_env, key) => key === 'job' ? listing : row };
+  let reads = 0;
+  const env = { AIRTABLE_API_KEY: 'fixture', AIRTABLE_BASE_ID: 'fixture',
+    AIRTABLE_HTTP: { fetch: async () => { reads++; return Response.json({ id: record, fields: { payload_json: JSON.stringify(data) } }); } },
+    PUBLIC_JOB_BOARD_WORKER: { fetch: async req => {
+      try { return await handleBroadcastOwnerBridge(req, store, api); }
+      catch (error) { return Response.json({ ok: false, error: error.message }, { status: error.status || 500 }); }
+    } } };
+  const get = (cursor = '', actor = { id: 'owner', role: 'owner' }) => {
+    const params = new URLSearchParams({ match_record: record, job: id, cursor });
+    return handleByYourRequestAdmin(new Request(origin + path + '?' + params), env, actor);
+  };
+  return { get, cursors, reads: () => reads };
+}
+
+test('reads #3298 stored briefs and leaves named, closed and invalid-date requests out', () => {
+  assert.equal(brief.budget, 12000);
+  assert.deepEqual(sourcingBrief({ ...payload, model: { ...payload.model, reason: reason.replaceAll('\n', ' ') } }), brief);
+  assert.equal(sourcingBrief({ ...payload, status: 'closed' }), null);
+  assert.equal(sourcingBrief({ ...payload, model: { ...payload.model, display_name: 'ระบุชื่อ' } }), null);
+  assert.equal(sourcingBrief({ ...payload, model: { ...payload.model, reason: reason.replace('12-15', '02-31') } }), null);
+});
+
+test('time and area order with deterministic readiness groups and an inclusive Bangkok start', () => {
+  const score = change => matchApplication({ ...application, applicant: { ...application.applicant, ...change } }, id, brief);
+  assert.equal(score({}).rank, 3);
+  assert.equal(score({ area: 'อีกย่าน' }).rank, 2);
+  assert.equal(score({ available_at: '' }).rank, 1);
+  assert.equal(score({ available_at: 'bad', area: '' }).rank, 0);
+  assert.equal(score({ available_at: '2026-12-15T18:30+07:00' }), null);
+  assert.equal(score({ share_profile_consent: false }), null);
+  assert.equal(score({ share_profile_consent: undefined }), null);
+  assert.equal(matchApplication(application, id, { ...brief, area: 'สาทร หมายเหตุจากลูกค้า' }).area_matches, false);
+  for (const change of [{ submission_status: 'draft' }, { job_id: 'JOB-OTHER' }, { workflow_status: 'owner_rejected' }]) {
+    assert.equal(matchApplication({ ...application, ...change }, id, brief), null);
+  }
+});
+
+test('authenticated request to actual owner bridge returns scoped, paged, stripped results', async () => {
+  const f = fixture();
+  const first = await f.get();
+  assert.match(first.headers.get('cache-control'), /no-store/);
+  const data = await first.json();
+  assert.equal(data.ok, true);
+  assert.equal(data.matches[0].rank, 3);
+  assert.deepEqual(data.matches[0].media_slots, [1]);
+  assert.doesNotMatch(JSON.stringify(data), /secret-|line_id|phone|referral|payload_json/);
+  assert.equal((await (await f.get(data.next_cursor)).json()).next_cursor, null);
+  assert.deepEqual(f.cursors, [undefined, 'page/2+=']);
+});
+
+test('rejects non-owner access, closed/archival requests, mismatched listings and malformed records', async () => {
+  const f = fixture();
+  assert.equal((await f.get('', null)).status, 401);
+  assert.equal((await f.get('', { id: 'member', role: 'model' })).status, 403);
+  assert.equal(f.reads(), 0);
+  for (const data of [{ ...payload, archival: true }, { ...payload, status: 'closed' }]) {
+    const scoped = fixture({ data });
+    assert.equal((await scoped.get()).status, 409);
+    assert.deepEqual(scoped.cursors, []);
+  }
+  for (const job of [{ public: { world: 'private', listing_kind: 'recruitment' } },
+    { public: { world: 'public', listing_kind: 'job' } }, { status: 'paused' }]) {
+    assert.equal((await fixture({ job }).get()).status, 409);
+  }
+  assert.equal((await fixture({ row: { ...application, job_id: 'other' } }).get()).status, 503);
+});

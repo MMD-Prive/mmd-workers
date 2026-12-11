@@ -56,8 +56,39 @@ export async function handleCustomerAftercare(request, env = {}) {
     const sessionId = clean(verified?.session_id, 200);
     if (!sessionId) throw httpError(401, "invalid_confirmation_token_subject");
 
-    return await withSessionCompletionLock(env, sessionId, async () => {
+    const { data, status } = await persistCustomerAftercare(env, sessionId, input);
+    return withCors(request, env, json(data, status));
+  } catch (error) {
+    return withCors(request, env, json({
+      ok: false,
+      error: clean(error?.message || "aftercare_submit_failed", 200),
+      authority: "events-worker",
+    }, errorStatus(error)));
+  }
+}
+
+// Server-side entry for an already verified MY MMD identity. Ownership is
+// rechecked inside the same lock as the signed confirmation flow.
+export async function writeOwnedCustomerAftercare(env, sessionId, input, ownsJob) {
+  if (typeof ownsJob !== "function") throw httpError(403, "customer_session_required");
+  const { data } = await persistCustomerAftercare(env, sessionId, {
+    action: input.action,
+    idempotencyKey: crypto.randomUUID(),
+    rating: input.rating ?? null,
+    ratingScale: 5,
+    quickTags: [],
+    issueTags: [],
+    privateModelMessage: "",
+    privateMmdMessage: input.message || "",
+    privateFeedbackOnly: true,
+  }, ownsJob);
+  return { ok: true, approved: data.customer_approved, reviewed: data.aftercare_complete };
+}
+
+async function persistCustomerAftercare(env, sessionId, input, ownsJob) {
+  return withSessionCompletionLock(env, sessionId, async () => {
     const job = await findJobBySessionId(env, sessionId);
+    if (ownsJob && !ownsJob(job)) throw httpError(404, "session_not_found");
     const state = normalizeSessionState(job?.fields?.model_session_state);
     if (!AFTERCARE_STATES.has(state)) {
       throw httpError(409, state === "work_finished" ? "aftercare_wait_for_separated" : "aftercare_not_available");
@@ -66,14 +97,14 @@ export async function handleCustomerAftercare(request, env = {}) {
     const completion = readCustomerCompletion(job.fields);
     const existing = completion.review;
     if ((input.action === "approve_completion" && completion.approved) || existing) {
-      return withCors(request, env, json(buildResponse({
+      return { data: buildResponse({
         input,
         sessionId,
         job,
         state,
         event: existing || {},
         idempotent: true,
-      }), 200));
+      }), status: 200 };
     }
 
     if (input.action === "submit_review" && !completion.approved) throw httpError(409, "customer_completion_required");
@@ -81,7 +112,7 @@ export async function handleCustomerAftercare(request, env = {}) {
     if (job.fields.customer_aftercare_json && !completion.approved) throw httpError(409, "completion_evidence_review_required");
 
     const updatedAt = new Date().toISOString();
-    const privateCareRecommended = input.action === "submit_review" && shouldRecommendPrivateCare(input.rating, input.issueTags, input.ratingScale);
+    const privateCareRecommended = !input.privateFeedbackOnly && input.action === "submit_review" && shouldRecommendPrivateCare(input.rating, input.issueTags, input.ratingScale);
     const aftercareEvent = {
       ts: updatedAt,
       event: "aftercare_submitted",
@@ -110,39 +141,37 @@ export async function handleCustomerAftercare(request, env = {}) {
       completion_review_status: "hold", payout_hold_reason: "customer_review_requires_attention",
     });
     const fresh = await findJobBySessionId(env, sessionId);
+    if (ownsJob && !ownsJob(fresh)) throw httpError(404, "session_not_found");
     if (fresh.id !== job.id || JSON.stringify(fresh.fields) !== JSON.stringify(job.fields)) throw httpError(409, "session_changed_retry");
     const patched = await patchJob(env, job.id, fields);
     // Notification failure does not undo the customer's recorded approval/review.
     const notification = await notifyAftercareOwner(env,patched,approving?'customer_completion_approved':'customer_review_received');
 
-    return withCors(request, env, json(buildResponse({
+    return { data: buildResponse({
       input,
       sessionId,
       job: patched,
       state: nextState,
       event: approving ? {} : aftercareEvent,
       idempotent: false,
-    }, notification), 201));
-    });
-  } catch (error) {
-    return withCors(request, env, json({
-      ok: false,
-      error: clean(error?.message || "aftercare_submit_failed", 200),
-      authority: "events-worker",
-    }, errorStatus(error)));
-  }
+    }, notification), status: 201 };
+      });
 }
 
 export function normalizeAftercareInput(body = {}) {
   const token = clean(body.t || body.token, 12000);
   if (!token) throw httpError(400, "confirmation_token_required");
 
-  const action = body.action || "submit_review";
+  const privateFeedbackOnly = body.action === "submit_private_review";
+  const action = privateFeedbackOnly ? "submit_review" : body.action || "submit_review";
   if (!["approve_completion", "submit_review"].includes(action)) throw httpError(400, "invalid_aftercare_action");
   if (action === "approve_completion" && body.confirm_completed !== true) throw httpError(400, "explicit_completion_approval_required");
   const ratingScale = Number(body.rating_scale || 5);
-  const rating = action === "approve_completion" ? null : Number(body.rating);
-  if (action === "submit_review" && (![5, 10].includes(ratingScale) || !Number.isInteger(rating) || rating < 1 || rating > ratingScale)) {
+  const privateMessage = safeText(body.private_mmd_message, 4000);
+  const hasPrivateMessageOnly = privateFeedbackOnly && body.rating == null && Boolean(privateMessage);
+  const rating = action === "approve_completion" || hasPrivateMessageOnly ? null : Number(body.rating);
+  if (action === "submit_review" && !hasPrivateMessageOnly && (![5, 10].includes(ratingScale) || !Number.isInteger(rating) || rating < 1 ||
+      rating > ratingScale || (privateFeedbackOnly && ratingScale !== 5))) {
     throw httpError(400, "rating_out_of_range");
   }
 
@@ -152,9 +181,8 @@ export function normalizeAftercareInput(body = {}) {
   }
 
   const quickTags = normalizeTags(body.quick_tags || body.tags, QUICK_TAGS, "quick_tag_invalid");
-  const issueTags = normalizeTags(body.issue_tags || body.sensitive_tags, ISSUE_TAGS, "issue_tag_invalid");
-  const privateModelMessage = safeText(body.private_model_message, 2000);
-  const privateMmdMessage = safeText(body.private_mmd_message, 4000);
+  const issueTags = privateFeedbackOnly ? [] : normalizeTags(body.issue_tags || body.sensitive_tags, ISSUE_TAGS, "issue_tag_invalid");
+  const privateModelMessage = privateFeedbackOnly ? "" : safeText(body.private_model_message, 2000);
 
   return {
     action,
@@ -165,7 +193,8 @@ export function normalizeAftercareInput(body = {}) {
     quickTags,
     issueTags,
     privateModelMessage,
-    privateMmdMessage,
+    privateMmdMessage: privateMessage,
+    ...(privateFeedbackOnly ? { privateFeedbackOnly } : {}),
   };
 }
 

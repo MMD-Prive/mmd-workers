@@ -16,7 +16,7 @@ test("job caption contains only the seven owner-requested fields without claimin
   assert.equal(caption.split("\n").length, 7);
   assert.match(caption, /ลูกค้า: <b>ลูกค้าทดสอบ<\/b>/);
   assert.match(caption, /โมเดล: <b>โมเดลทดสอบ<\/b>/);
-  assert.match(caption, /สถานะ: รับสลิปมัดจำแล้ว · ยังไม่ยืนยันเงินเข้า/);
+  assert.match(caption, /สถานะ: สลิปมัดจำจอง · ได้รับสลิปแล้ว · รอเช็กยอด/);
   assert.match(caption, /วันงาน: 14 พ.ย. 2026 · 17:00–18:30 น. \(ไทย\)/);
   assert.match(caption, /สถานที่: โรงแรมทดสอบ/);
   assert.match(caption, /บัดเจ็ตรวม: <b>15,000 บาท<\/b>/);
@@ -75,7 +75,7 @@ test("different evidence for the same payment preserves its specific warning", (
 });
 
 test("all canonical stage labels stay understandable and unknown stages are not guessed", () => {
-  for (const [stage, expected] of Object.entries({ deposit: "มัดจำ", full: "เต็มจำนวน", final: "ยอดคงเหลือ", tips: "ทิป", other: "ชำระเงิน" })) {
+  for (const [stage, expected] of Object.entries({ deposit: "มัดจำ", full: "เต็มจำนวน", final: "สลิปมัดจำจบงาน", tips: "ทิป", other: "ชำระเงิน" })) {
     const input = fixture(); input.snapshot.payment_stage = stage;
     assert.ok(webProofTelegramCaption(input).includes(expected));
   }
@@ -85,8 +85,17 @@ test("membership and shop routes preserve their identities without irrelevant jo
   for (const topic of ["membership", "mmd_shop"]) {
     const caption = webProofTelegramCaption({ ...fixture(), route: { topic, shop_title: "MMD Shop" }, inferenceLabel: "Premium Membership" });
     assert.match(caption, topic === "membership" ? /สลิปสมาชิก/ : /MMD Shop/);
-    assert.doesNotMatch(caption, /ยังจับคู่งานไม่ได้|ลูกค้า:|โมเดล:/);
+    assert.match(caption, /ได้รับสลิปแล้ว · รอเช็กยอด/);
+    assert.doesNotMatch(caption, /Official Verify/);
+    assert.match(caption, />เปิดรายการในหลังบ้าน<\/a>/);
+    assert.doesNotMatch(caption, /ยังจับคู่งานไม่ได้|ลูกค้า:|โมเดล:|ลิงก์ลูกค้า/);
   }
+});
+
+test("membership duplicate caption directs the reviewer to the previous evidence", () => {
+  const caption = webProofTelegramCaption({ ...fixture(), route: { topic: "membership" }, precheck: { status: "duplicate" } });
+  assert.match(caption, /ขั้นต่อไป: เทียบกับหลักฐานเดิม อย่านับยอดซ้ำ/);
+  assert.doesNotMatch(caption, /กดยืนยันเงินเข้า/);
 });
 
 test("missing total never reuses the deposit as the total budget", () => {
@@ -99,8 +108,8 @@ test("missing total never reuses the deposit as the total budget", () => {
 test("a paid-looking input cannot promote an upload notification to received money", () => {
   const input = fixture(); input.snapshot.payment_status = "paid"; input.snapshot.verification_status = "verified";
   const caption = webProofTelegramCaption(input);
-  assert.match(caption, /ยังไม่ยืนยันเงินเข้า/);
-  assert.doesNotMatch(caption, /ชำระเงินผ่าน|ธนาคารยืนยัน|รับเงินแล้ว/);
+  assert.match(caption, /ได้รับสลิปแล้ว · รอเช็กยอด/);
+  assert.doesNotMatch(caption, /ชำระเงินผ่าน|ธนาคารยืนยัน|รับเงินแล้ว|เงินเข้าแล้ว/);
 });
 
 test("attachment display name is short, safe and retains the type and reference suffix", () => {

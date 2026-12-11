@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { memoryR2 } from "../shared/test/payment-memory-r2.mjs";
+import { drainVerifiedMembershipTelegramProofs, editVerifiedMembershipTelegramProof, verifiedMembershipTelegramEdit } from "./reviewed-proof.js";
+
 import {
   commitEmailLessLineRenewalMoneyTruth,
   isEmailLessLineRenewalMoneyTruth,
@@ -131,4 +134,90 @@ test("reviewed money truth writes the confirmed method and never invents one", a
     else assert.equal(Object.hasOwn(fields, "fldsblzIn0wzan3c9"), false);
     assert.equal(fields.fldJ7a0Ube9F0bmRy, "verified");
   }
+});
+
+test("verified Web/LIFF membership captions use the stored Telegram delivery and entitlement terms", () => {
+  const fields = {
+    channel: "web_pay", status: "verified", amount_thb: 1199,
+    note: "telegram_delivered=true; telegram_chat_id=-123; telegram_thread_id=20; telegram_message_id=42; payment_product_details=" +
+      encodeURIComponent(JSON.stringify({ line_display_name: "LINE A", customer_name: "Per Rename A" })),
+  };
+  const result = {
+    proof_verification: { verified: true },
+    membership_write_through: { status: "materialized", action: "signup", package_code: "standard", membership_term: "2_years", promotion: { code: "care_back_private_standard_2026" } },
+  };
+  const edit = verifiedMembershipTelegramEdit(fields, result);
+  assert.equal(edit.message_id, 42);
+  assert.match(edit.caption, /ชื่อ: LINE A\nแพ็กเกจ: Standard x 2Y\nโปร: 6 Years Care Back/);
+  assert.match(edit.caption, /เงินเข้าแล้ว ✅$/);
+  assert.equal(verifiedMembershipTelegramEdit({ ...fields, status: "pending" }, result), null);
+  assert.equal(verifiedMembershipTelegramEdit({ ...fields, channel: "line_ofc" }, result), null);
+  assert.equal(verifiedMembershipTelegramEdit({ ...fields, note: fields.note.replace("telegram_chat_id=-123; ", "") }, result), null);
+});
+
+test("verified membership edits the original slip when Telegram delivers after review", async () => {
+  const proofId = "webproof_0123456789abcdef01234567";
+  const fields = {
+    channel: "web_pay",
+    status: "verified",
+    payment_ref: PAYMENT_REF,
+    amount_thb: 1199,
+    note: "schema=mmd_web_payment_proof_v1; payment_product_details=" +
+      encodeURIComponent(JSON.stringify({ line_display_name: "LINE A" })),
+  };
+  const edits = [];
+  const env = {
+    AIRTABLE_BASE_ID: "appFixture",
+    AIRTABLE_API_KEY: "fixture",
+    AIRTABLE_HTTP: {
+      async fetch(request) {
+        assert.equal(request.method, "GET");
+        assert.equal(new URL(request.url).searchParams.get("filterByFormula"), `{proof_id}='${proofId}'`);
+        return Response.json({ records: [{ id: "recProof", fields }] });
+      },
+    },
+    PAYMENT_SLIP_EVIDENCE: memoryR2(),
+    AUTH_SERVICE_PAYMENTS_TO_TELEGRAM: "fixture",
+    TELEGRAM_WORKER: {
+      async fetch(request) {
+        assert.equal(request.method, "PATCH");
+        assert.equal(new URL(request.url).pathname, "/telegram/internal/payments/proof-document");
+        edits.push(await request.json());
+        return Response.json({ ok: true });
+      },
+    },
+  };
+  const result = {
+    ok: true,
+    authority: "payments-worker",
+    proof_id: proofId,
+    evidence_record_id: "recProof",
+    proof_verification: { verified: true },
+    membership_write_through: {
+      status: "materialized",
+      action: "signup",
+      package_code: "standard",
+      membership_term: "2_years",
+      promotion: { code: "care_back_private_standard_2026" },
+    },
+  };
+  const input = { decision: "approved", payment_stage: "membership", proof_id: proofId, payment_ref: PAYMENT_REF };
+  const queued = await editVerifiedMembershipTelegramProof(env, Response.json(result), input);
+  assert.equal(queued.queued, true);
+  assert.equal(edits.length, 0);
+
+  fields.note += "; telegram_delivered=true; telegram_chat_id=-123; telegram_thread_id=20; telegram_message_id=42";
+  const drained = await drainVerifiedMembershipTelegramProofs(env, { now: Date.now() + 10 * 60 * 1000 });
+  assert.equal(drained.delivered, 1);
+  assert.equal(edits.length, 1);
+  assert.equal(edits[0].chat_id, "-123");
+  assert.equal(edits[0].message_thread_id, 20);
+  assert.equal(edits[0].message_id, 42);
+  assert.match(edits[0].caption, /ชื่อ: LINE A\nแพ็กเกจ: Standard x 2Y\nโปร: 6 Years Care Back/);
+  assert.match(edits[0].caption, /เงินเข้าแล้ว ✅$/);
+
+  const replay = await editVerifiedMembershipTelegramProof(env, Response.json(result), input);
+  assert.equal(replay.delivered, true);
+  assert.equal(replay.duplicate, true);
+  assert.equal(edits.length, 1);
 });

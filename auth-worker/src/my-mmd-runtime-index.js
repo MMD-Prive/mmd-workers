@@ -101,6 +101,14 @@ async function handleAccessReconcile(request, env) {
   const body = await request.json().catch(() => null);
   const identity = { email: normalizeEmail(body?.member_email), line_user_id: canonicalLineId(body?.line_user_id) };
   const telegramUserId = canonicalTelegramUserId(body?.telegram_user_id);
+  if (body?.scope === "telegram") {
+    if (!telegramUserId) return json({ ok: false, error: "stable_telegram_user_id_required" }, 400);
+    // The Telegram worker re-resolves the exact verified binding before queueing actions.
+    const telegram = await downstream(env.TELEGRAM_ACCESS_RECONCILER,
+      "https://telegram-worker.internal/telegram/internal/access/reconcile",
+      env.AUTH_SERVICE_AUTH_TO_TELEGRAM, { mode: "schedule", telegram_user_id: telegramUserId });
+    return json({ ok: telegram.ok, state: telegram.payload?.state || "telegram_unavailable" }, telegram.ok ? 200 : 503);
+  }
   const actor = body?.actor === "lifecycle_cron" ? "lifecycle_cron" : "trusted_internal_request";
   const sourceRef = String(body?.source_ref || "").trim();
   if (!identity.email && !identity.line_user_id) return json({ ok: false, error: "canonical_identity_required" }, 400);
@@ -123,16 +131,12 @@ async function handleAccessReconcile(request, env) {
     else return auditedResult(env, { ok: false, error: "drive_observation_failed", observations }, 503, { identity, telegram_user_id: telegramUserId, snapshot, observations, actor, source_ref: sourceRef, reason: "drive_observation_failed" });
   }
 
-  if (telegramUserId) {
-    observations.telegram = await downstream(env.TELEGRAM_ACCESS_RECONCILER, "https://telegram-worker.internal/telegram/internal/access/reconcile", env.AUTH_SERVICE_AUTH_TO_TELEGRAM, { mode: "inspect", telegram_user_id: telegramUserId });
-    if (observations.telegram.ok) current.telegram_rooms = observations.telegram.payload?.telegram_rooms || [];
-    else return auditedResult(env, { ok: false, error: "telegram_observation_failed", observations }, 503, { identity, telegram_user_id: telegramUserId, snapshot, observations, actor, source_ref: sourceRef, reason: "telegram_observation_failed" });
-  }
+
 
   const plan = planDownstreamAccess(snapshot, current);
   const applied = {};
   if (identity.email) applied.drive = await downstream(env.DRIVE_ACCESS_RECONCILER, "https://member-pages-worker.internal/__internal/member-drive/reconcile", env.AUTH_SERVICE_AUTH_TO_MEMBER_PAGES, { member_email: identity.email, actions: plan.drive });
-  if (telegramUserId) applied.telegram = await downstream(env.TELEGRAM_ACCESS_RECONCILER, "https://telegram-worker.internal/telegram/internal/access/reconcile", env.AUTH_SERVICE_AUTH_TO_TELEGRAM, { telegram_user_id: telegramUserId, actions: plan.telegram });
+  if (telegramUserId) applied.telegram = await downstream(env.TELEGRAM_ACCESS_RECONCILER, "https://telegram-worker.internal/telegram/internal/access/reconcile", env.AUTH_SERVICE_AUTH_TO_TELEGRAM, { mode: "schedule", telegram_user_id: telegramUserId });
 
   const appliedItems = Object.values(applied);
   if (!appliedItems.length) {

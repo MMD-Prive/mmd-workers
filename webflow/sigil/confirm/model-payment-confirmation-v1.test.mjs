@@ -6,7 +6,7 @@ import vm from 'node:vm';
 
 const read = (f) => fs.readFileSync(new URL(f, import.meta.url), 'utf8');
 const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
-// sha256 of the original Webflow inline blocks (taken before the move)
+// SHA-256 of the reviewed Webflow blocks, including the Private payment artwork revision.
 const EXPECT = {
  "mc_css": [
   "b37f990839b4af3b1023ec05a0a8ea2b2b4786845017ce02d2808d1f7592c474",
@@ -22,7 +22,7 @@ const EXPECT = {
   "7ba09b7d9763e44a72a34e7c18ac73e6f6d538d3fba3f4922a77961dfebe68b2"
  ],
  "pc_js": [
-  "c2ad361f689060cf31b6fe79b94149c4aa023fc7f4f0c367c336e02192c341d0"
+  "9200e3d8a5981c3e876e721f4058744f6c913c939fb0fd726135739061ff4234"
  ]
 };
 
@@ -50,7 +50,7 @@ test('payment-confirmation theme injects the original CSS unchanged', () => {
   assert.deepEqual(s.slice(1).map((x) => x.id), ['mmd-payment-theme-v3', 'mmd-tmib-atelier-20261101']);
 });
 
-test('runtime files contain the original inline scripts unchanged', () => {
+test('runtime files match the reviewed script checksums', () => {
   for (const [file, key] of [['model-confirmation-runtime-v1.js', 'mc_js'], ['payment-confirmation-runtime-v1.js', 'pc_js']]) {
     const src = read(file);
     const body = src.slice(src.indexOf('*/') + 3);

@@ -71,7 +71,7 @@ async function fixture() {
         const form = await request.formData();
         assert.equal(form.get("message_thread_id"), "22");
         assert.match(String(form.get("caption") || ""), /สถานะ:/);
-        assert.match(String(form.get("caption") || ""), /ยังไม่ยืนยันเงินเข้า/);
+        assert.match(String(form.get("caption") || ""), /ยังไม่ยืนยันเงินเข้า|ได้รับสลิปแล้ว · รอเช็กยอด/);
         assert.match(String(form.get("caption") || ""), /บัดเจ็ตรวม:/);
         assert.ok((await form.get("document").arrayBuffer()).byteLength);
       } else {

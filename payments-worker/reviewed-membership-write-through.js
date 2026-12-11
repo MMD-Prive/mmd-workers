@@ -1,3 +1,4 @@
+import { notifyProtectedRoomChange } from "../shared/hype-protected-room-change.mjs";
 import { resolveMemberEntitlements } from "../auth-worker/src/member-entitlement-resolver.js";
 import { inferMembershipPayment } from "../shared/payment-intelligence.mjs";
 import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMembershipPromotion, isProtectedPrivateMembership, privateRenewalBaseYears, privateRenewalTiming } from "../shared/membership-promotion-policy.mjs";
@@ -12,7 +13,7 @@ const AUTHORITY = "my_mmd_entitlement_resolver_v1";
 const PACKAGE_POLICY = Object.freeze({
   mmd_member: Object.freeze({ capability: "public_member", entitlement_level: "public_member", label: "MMD Member", years: 1, private_catalog: false }),
   elite: Object.freeze({ capability: "public_member", entitlement_level: "elite", label: "Elite Membership", years: 2, private_catalog: false }),
-  red_card: Object.freeze({ capability: "red_card", entitlement_level: "red_card", label: "Red Card", years: 1, private_catalog: false }),
+  red_card: Object.freeze({ capability: "red_card", entitlement_level: "red_card", label: "Red Card", years: 2, private_catalog: false }),
   standard: Object.freeze({ capability: "private_standard", entitlement_level: "standard_basic", label: "Standard", years: 1, private_catalog: true }),
   premium: Object.freeze({ capability: "private_premium", entitlement_level: "premium", label: "Premium", years: 2, private_catalog: true }),
 });
@@ -70,6 +71,7 @@ export async function reconcileReviewedMembershipEntitlement(request, response, 
       plan.proposed_expire_at = existingExpiry;
       plan.membership_expiry_rule = text(row.fields?.membership_expiry_rule, 180) || plan.membership_expiry_rule;
 
+      await notifyProtectedRoomChange(env, "payments", plan.line_user_id);
       return withReceipt(response, payload, successReceipt(plan, row.id, true));
     }
 
@@ -79,7 +81,8 @@ export async function reconcileReviewedMembershipEntitlement(request, response, 
       return withReceipt(response, payload, failedReceipt("prospective_resolver_rejected_entitlement", plan));
     }
 
-    const created = await airtableCreate(env, entitlementsTable(env), fields);
+    const boundRedCard = plan.package_code === "red_card" && Boolean(body.member_record_id && body.member_id);
+    const created = await airtableCreate(env, entitlementsTable(env), fields, { typecast: !boundRedCard });
     const freshRows = await loadMemberEntitlements(env, plan.member_id, plan.member_email);
     const fresh = resolveMemberEntitlements(freshRows, { now: plan.verified_at });
     const createdNormalized = fresh.entitlements.find((item) => item.entitlement_id === plan.entitlement_id);
@@ -93,6 +96,7 @@ export async function reconcileReviewedMembershipEntitlement(request, response, 
       return withReceipt(response, payload, failedReceipt("post_write_resolver_verification_failed", plan));
     }
 
+    await notifyProtectedRoomChange(env, "payments", plan.line_user_id);
     return withReceipt(response, payload, successReceipt(plan, created.id, false));
   } catch (error) {
     return withReceipt(response, payload, {
@@ -143,6 +147,12 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
   }
 
   const member = members[0];
+  // Where the Red Card order carried a verified account binding, never grant
+  // to another row found by a stale/reassigned email or compatibility alias.
+  if (packageCode === "red_card" && (body.member_record_id || body.member_id) &&
+    (member.id !== body.member_record_id || text(member.fields?.member_id, 120) !== body.member_id)) {
+    return review("canonical_member_binding_mismatch", { package_code: packageCode, capability: policy.capability });
+  }
   if (isProtectedPrivateMembership(member.fields?.["Membership Tier"] || member.fields?.tier)) return review("protected_membership_manual_review_required", {package_code:packageCode});
   const memberId = text(member.fields?.member_id, 120);
   if (!memberId) {
@@ -211,7 +221,13 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
   const baseYears = policy.private_catalog && action === "renewal" ? privateRenewalBaseYears(packageCode) : policy.years;
   if (!baseYears) return review("membership_package_term_review_required", { package_code: packageCode });
   const baseExpireAt = (policy.private_catalog ? addBangkokCalendarYears(new Date(startAt),baseYears) : addCalendarYears(startAt, baseYears))?.toISOString() || "";
-  const promotion = currentPrivateMembershipPromotion({ package_code: packageCode, paid_at: paidAt, action, existing_member:hasExactHistory, prior_expire_at:futureExpiry || latestHistoricalExpiry(exactPackageRows) });
+  // A prior private tier can exist without a row for this exact package.
+  const hasPriorPrivateMembership = priorRows.some(({fields}) =>
+    [fields?.package_code, fields?.entitlement_level, fields?.capability].some(value =>
+      ["standard", "standard_basic", "premium", "private_standard", "private_premium"].includes(code(value))
+    )
+  ) || ["standard", "standard_basic", "premium", "private_standard", "private_premium"].includes(code(member.fields?.["Membership Tier"] || member.fields?.tier));
+  const promotion = currentPrivateMembershipPromotion({ package_code: packageCode, paid_at: paidAt, action, existing_member:hasExactHistory || (packageCode === "standard" && hasPriorPrivateMembership), prior_expire_at:futureExpiry || latestHistoricalExpiry(exactPackageRows) });
   const promotedExpireAt = applyMembershipPromotion(baseExpireAt, promotion, {start_at:startAt});
   const expireAt = (promotedExpireAt || (baseExpireAt ? new Date(baseExpireAt) : null))?.toISOString() || "";
   if (!expireAt) return review("membership_term_invalid", { package_code: packageCode, capability: policy.capability, action, confidence: inference.confidence });
@@ -461,7 +477,7 @@ async function airtableList(env, tableName, params = {}) {
   return payload.records;
 }
 
-async function airtableCreate(env, tableName, fields) {
+async function airtableCreate(env, tableName, fields, { typecast = true } = {}) {
   const renewal = String(fields.notes || "").includes("action=renewal;");
   const response = await airtableFetch(env, new Request(airtableUrl(env, tableName).toString(), {
     method: renewal ? "PATCH" : "POST",
@@ -470,7 +486,8 @@ async function airtableCreate(env, tableName, fields) {
     // package/amount policy validation, and exact member resolution.
     // This permits policy-owned Public Membership values to extend legacy
     // Airtable single-select choices without giving the browser schema authority.
-    body: JSON.stringify({ ...(renewal ? { performUpsert: { fieldsToMergeOn: ["payment_ref"] } } : {}), records: [{ fields }], typecast: true }),
+    // Account-bound Red Card explicitly requires the prepared release schema.
+    body: JSON.stringify({ ...(renewal ? { performUpsert: { fieldsToMergeOn: ["payment_ref"] } } : {}), records: [{ fields }], typecast }),
   }));
   const payload = await response.json().catch(() => ({}));
   const row = payload?.records?.[0];

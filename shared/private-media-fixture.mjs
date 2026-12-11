@@ -47,6 +47,7 @@ export function privateMediaFixture() {
         if (grantMatch && grantMatch[1] !== grant.fields.grant_id) return Response.json({records:[]});
         return Response.json({records:[grant]});
       }
+      if(table === 'tblI4B0bI446vp9GX' && id === 'recModel') return Response.json({id,fields:fixture.modelFields || {}});
       if(id === 'recMedia') return Response.json(asset);
       throw new Error('unexpected_test_request');
     }},

@@ -42,6 +42,7 @@ export function normalizePublishInput(body = {}) {
   return {
     id: clean(body.job_id || body.id, 128) || undefined,
     status: "published",
+    listing_kind: body.listing_kind === "recruitment" ? "recruitment" : "job",
     brief: boardText,
     listing_description: boardText,
     title: clean(body.title, 160) || undefined,
@@ -120,6 +121,9 @@ export async function handleAdminBroadcastRead(request, env, actor) {
   const url = new URL(request.url);
   const suffix = url.pathname.slice(ADMIN_BROADCAST_READ_PREFIX.length);
   if (suffix === "" || suffix === "/") return bridge(request, env, actor, `jobs${url.search}`);
+  if (/^\/[A-Za-z0-9][A-Za-z0-9_-]{2,99}\/candidates$/.test(suffix) && url.searchParams.has("page")) {
+    return bridge(request, env, actor, `jobs${suffix}${url.search}`);
+  }
   if (/^\/[A-Za-z0-9][A-Za-z0-9_-]{2,99}\/candidates(?:\/[A-Za-z0-9][A-Za-z0-9_-]{2,99}\/media\/(?:[1-9]|10))?$/.test(suffix)) return bridge(request, env, actor, `jobs${suffix}`);
   if (suffix === "/status") return bridge(request, env, actor, `status${url.search}`);
   if (/^\/[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/.test(suffix)) return bridge(request, env, actor, `jobs${suffix}`);
@@ -138,3 +142,4 @@ export async function handleAdminJobBoardPublish(request, env, actor) {
   catch (error) { return json({ ok: false, error: clean(error?.message, 120) || "job_board_publish_invalid", outcome: "rejected" }, error?.status || 400); }
   return bridge(request, env, actor, "publish", input);
 }
+

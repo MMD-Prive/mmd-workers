@@ -1,13 +1,21 @@
+import { CURATED_DEPOSIT_POLICY, readCuratedPaymentTerms, validateCuratedPaymentTerms } from "../../shared/curated-payment-terms.mjs";
+import { privateThirtyPercentDeposit, privateDepositConfirmationPending, jobAcknowledgements } from "../../shared/sigil-deposit-start.mjs";
+import { readVerifiedSessionBalance } from "../../payments-worker/verified-session-balance.js";
+import { readSigilAftercareInput, readSigilParticipantAftercare, sigilAftercareError, sigilAftercareJson, sigilAftercareSessionId, submitSigilAftercare } from "../../shared/sigil-aftercare.mjs";
+import { sigilAftercarePage } from "../../shared/sigil-aftercare-page.mjs";
+import { resolveChosenJobPartner } from './create-job-drive-discovery.js';
 import { readCanonicalCurrentSession, canonicalModelIds } from "./model-current-session.js";
 import {readModelPayout} from './model-payout-read.js';
 import {readModelCustomerPayment} from './model-customer-payment-read.js';
 import { normalizeModelDecline } from "../../shared/model-decline-options.mjs";
 import {normalizeWrongLocation} from "../../shared/model-meeting-details.mjs";
 import {notifyOwnerWrongLocation} from './model-travel-owner.js';
-import {meetingBinding} from '../../shared/model-travel-store.mjs';
+import {meetingBinding,ETA_AUTHORITY_HEADER,declaredEtaAuthority,readTravelSession} from '../../shared/model-travel-store.mjs';
 import { notifyTravelEvent } from "./model-travel-notification.js";
+import { notifyModelCompletionOwner } from "./model-completion-notification.js";
+import { withSessionCompletionLock } from "../../shared/session-completion.mjs";
 import { requestMemberReplyRefresh } from "../../shared/member-reply-refresh.mjs";
-import { validateJobServicePricing, withJobServicePricingNote, DISCOUNT_KINDS, jobTotalWithTravel } from "./job-service-pricing.js";
+import { validateJobCustomerDiscount, validateJobModelRate, validateJobServicePricing, withJobServicePricingNote, DISCOUNT_KINDS, jobTotalWithTravel } from "./job-service-pricing.js";
 import { readCredentialBoundAdminActor } from "./credential-bound-admin-session.js";
 import { requestPaymentsConfirmLink } from "./payments-issuer-transport.js";
 import { assertConfirmationUrlPair } from "./confirmation-link-role-guard.js";
@@ -333,6 +341,12 @@ export default {
     if (method === "POST" && MODEL_SCHEMA_PATCH_V1_ROUTE_SET.has(path)) {
       const response = await handleModelSchemaPatchV1Route(req, env, path);
       return path === MODEL_SCHEMA_PATCH_V1_ROUTES.mediaReviewFile ? response : withCors(response, cors);
+    }
+
+    if (url.searchParams.get("view") === "sigil-aftercare" &&
+        ((method === "GET" && path === MODEL_SESSION_CURRENT_PATH) ||
+         (method === "POST" && path === MODEL_SESSION_ACTION_PATH))) {
+      return handleModelSigilAftercare(req, env);
     }
 
     if (method === "GET" && path === MODEL_SESSION_CURRENT_PATH) {
@@ -2456,6 +2470,14 @@ function modelSessionOwnsRecord(env, payload, record) {
     && canonical[0] === payloadModelId);
 }
 
+const MODEL_COMPLETION_ACTIONS = new Set(["mark_work_finished", "confirm_separated"]);
+const MODEL_SEPARATED_STATES = new Set(["separated", "under_review", "payout_pending", "closed"]);
+
+function modelCompletionAlreadyRecorded(action, state) {
+  return MODEL_COMPLETION_ACTIONS.has(action) &&
+    (MODEL_SEPARATED_STATES.has(state) || (action === "mark_work_finished" && state === "work_finished"));
+}
+
 async function resolveModelSessionContext(req, env, body = null) {
   const t = readModelSessionT(req, body);
   const payload = await verifyModelSessionT(t, env);
@@ -2470,14 +2492,39 @@ async function resolveModelSessionContext(req, env, body = null) {
   // job from the exact assigned canonical Model relation; if none exists, report
   // the normal no-active-job state instead of misclassifying identity as forbidden.
   if (!formulas.length) {
+    const action = normalizeModelSessionAction(body?.action);
+    const selectedId = req.method === "GET" ? new URL(req.url).searchParams.get("session_id") : null;
+    const sessionId = str(selectedId || body?.session_id);
+    const canonicalTables = { ...tables, sessions: { ...tables.sessions, fields: {
+      ...tables.sessions.fields, state: str(env.AT_SESSIONS__CANONICAL_STATE || "model_session_state"),
+    } } };
+    // A model-only cookie may now select the next job. The console can still
+    // read post-work status or replay a completed action for the exact job.
+    if (payload.kind === "model_session" && (selectedId || MODEL_COMPLETION_ACTIONS.has(action)) &&
+        /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(sessionId)) {
+      try {
+        const record = await readTravelSession(env, sessionId);
+        const state = normalizeSessionState(record.fields[canonicalTables.sessions.fields.state]);
+        if (!modelSessionOwnsRecord(env, { ...payload, session_id: sessionId }, record)) {
+          return { ok: false, status: 404, error: "session_not_found" };
+        }
+        if (selectedId && new URL(req.url).searchParams.get("view") === "sigil-aftercare" && !MODEL_SEPARATED_STATES.has(state)) {
+          return { ok: false, status: 409, error: "aftercare_not_available" };
+        }
+        if (selectedId ? MODEL_SEPARATED_STATES.has(state) : modelCompletionAlreadyRecorded(action, state)) {
+          return { ok: true, payload, session: record, tables: canonicalTables };
+        }
+      } catch (error) {
+        return error?.status === 404
+          ? { ok: false, status: 404, error: "session_not_found" }
+          : { ok: false, status: 503, error: "session_lookup_unavailable" };
+      }
+    }
     const currentByModel = await modelSessionFindCurrentByModel(env, tables, payload);
     if (!currentByModel.ok) return { ok: false, status: currentByModel.status || 503, error: currentByModel.error || "schema_not_ready" };
     if (!currentByModel.eligible) return { ok: false, status: 403, error: "forbidden" };
     if (!currentByModel.record) return { ok: false, status: 404, error: "session_not_found" };
-    const currentTables = { ...tables, sessions: { ...tables.sessions, fields: {
-      ...tables.sessions.fields, state: str(env.AT_SESSIONS__CANONICAL_STATE || "model_session_state"),
-    } } };
-    return { ok: true, payload, session: currentByModel.record, tables: currentTables };
+    return { ok: true, payload, session: currentByModel.record, tables: canonicalTables };
   }
 
   for (const formula of formulas) {
@@ -2621,15 +2668,20 @@ function modelSessionResponseSession(tables, record) {
   const modelWorkLane = str(fields[names.modelWorkLane] || "");
   const safePayModelThb = Number.isFinite(payModelThb) && payModelThb > 0 ? payModelThb : null;
   const jobDate = str(fields[names.jobDate] || "");
+  const pendingConfirmation = normalized === "confirmed" && privateDepositConfirmationPending({}, fields);
+  const deferredCollection = readCuratedPaymentTerms(fields)?.balance_due_when === "after_work";
   const allowedActions = getAllowedModelSessionActions(normalized).filter(action =>
-    action !== "start_travel" || isBangkokJobDay(jobDate));
+    action !== "start_travel" || isBangkokJobDay(jobDate) && !pendingConfirmation);
   return {
     session_id: str(fields[names.sessionId] || ""),
     state: stateInfo.state,
     normalized_state: normalized,
+    state_updated_at: str(fields.model_session_state_updated_at) || null,
     page: modelSessionPageSlug(page),
     route: page?.path || "",
-    allowed_actions: allowedActions,
+    allowed_actions: deferredCollection && normalized === "met_customer" ? ["start_work"] : allowedActions,
+    ...(deferredCollection ? { collection_due: "after_work" } : {}),
+    ...(pendingConfirmation ? { pending_confirmation: pendingConfirmation } : {}),
     job_type: str(fields[names.jobType] || ""),
     client_name: str(fields[names.clientName] || ""),
     job_date: jobDate,
@@ -2925,9 +2977,36 @@ async function handlePublicExtensionModelAction(env, body, context) {
   });
 }
 
+async function handleModelSigilAftercare(req, env) {
+  try {
+    const url = new URL(req.url);
+    const sessionId = sigilAftercareSessionId(url);
+    // Resolve exact post-work ownership through the existing session cookie or
+    // signed job credential. The request body carries only the form fields.
+    const contextRequest = req.method === "GET" ? req : new Request(url, { headers: req.headers });
+    const verified = await resolveModelSessionContext(contextRequest, env);
+    if (!verified.ok) return sigilAftercareJson({ ok: false, error: verified.error }, verified.status);
+    const subject = str(verified.payload.model_record_id || verified.payload.model_id);
+    const context = { record: verified.session, sessionId, role: "model", subject };
+    if (req.method === "POST") {
+      const input = await readSigilAftercareInput(req);
+      return sigilAftercareJson(await submitSigilAftercare(env, context, input));
+    }
+    const data = await readSigilParticipantAftercare(env, context);
+    return url.searchParams.get("format") === "json"
+      ? sigilAftercareJson({ ok: true, ...data })
+      : sigilAftercarePage("model", sessionId);
+  } catch (error) { return sigilAftercareError(error); }
+}
+
 async function handleModelSessionCurrent(req, env) {
   const context = await resolveModelSessionContext(req, env);
   if (!context.ok) return modelSessionJson({ ok: false, error: context.error }, context.status);
+
+  const selectedId = new URL(req.url).searchParams.get("session_id");
+  if (selectedId && context.session.fields[context.tables.sessions.fields.sessionId] !== selectedId) {
+    return modelSessionJson({ ok: false, error: "session_not_found" }, 404);
+  }
 
   const stateInfo = modelSessionStateFromRecord(context.tables, context.session);
   if (!stateInfo.field || !normalizeSessionState(stateInfo.state)) {
@@ -2974,7 +3053,7 @@ export async function verifyStartWorkPaymentTruth(env, session) {
   return confirmed ? { ok: true } : { ok: false, error: "payment_not_confirmed" };
 }
 
-async function activateFinalPaymentAfterArrival(env, session) {
+async function activateFinalPaymentAfterArrival(env, session, action = "model_mark_arrived") {
   const serviceToken = str(env.AUTH_SERVICE_ADMIN_TO_PAYMENTS);
   if (!serviceToken) return { ok: false, error: "payment_service_auth_not_ready" };
   if (!env.PAYMENTS_WORKER?.fetch) return { ok: false, error: "payment_activation_not_ready" };
@@ -2986,7 +3065,7 @@ async function activateFinalPaymentAfterArrival(env, session) {
     },
     body: JSON.stringify({
       session_id: session.session_id,
-      action: "model_mark_arrived",
+      action,
     }),
   });
   const response = await env.PAYMENTS_WORKER.fetch(request);
@@ -3035,6 +3114,25 @@ async function handleModelSessionAction(req, env) {
     return modelSessionJson({ ok: false, error: "decline_options_invalid" }, 400);
   }
 
+  const input = { req, env, body, authContext, action, decline, locationReport };
+  const completionAction = MODEL_COMPLETION_ACTIONS.has(action);
+  const hasCompletionStorage = env.SESSION_COMPLETION_STATE || env.PRIVATE_MODEL_MEDIA;
+  if (!completionAction || !hasCompletionStorage) return applyModelSessionAction(input);
+  try {
+    return await withSessionCompletionLock(env, body.session_id, () => applyModelSessionAction(input));
+  } catch (error) {
+    const recovering = error?.status === 409;
+    return modelSessionJson({ ok: false, error: recovering ? "completion_in_progress" : "completion_storage_unavailable" }, recovering ? 409 : 503);
+  }
+}
+
+async function activateCuratedClosingBalance(env, session) {
+  const activation = await activateFinalPaymentAfterArrival(env, session, "model_mark_work_finished")
+    .catch(() => ({ ok: false, error: "final_payment_activation_failed" }));
+  return { ok: activation.ok, ...(activation.ok ? {} : { error: activation.error }) };
+}
+
+async function applyModelSessionAction({ req, env, body, authContext, action, decline, locationReport }) {
   let reread = await resolveModelSessionContext(req, env, body);
   if (!reread.ok) return modelSessionJson({ ok: false, error: reread.error }, reread.status);
 
@@ -3047,7 +3145,24 @@ async function handleModelSessionAction(req, env) {
     return modelSessionJson({ ok: false, error: "schema_not_ready" }, 503);
   }
 
-  const transition = resolveModelSessionTransition(action, stateInfo.state);
+  const state = normalizeSessionState(stateInfo.state);
+  const curatedTerms = readCuratedPaymentTerms(reread.session.fields);
+  const deferredCollection = curatedTerms?.balance_due_when === "after_work";
+  if (modelCompletionAlreadyRecorded(action, state)) {
+    const recordedAt = Date.parse(reread.session.fields.model_session_state_updated_at);
+    const age = Date.now() - recordedAt;
+    const receipts = action === "confirm_separated" && state === "separated" && age >= 0 && age < 23 * 3600000
+      ? await modelCompletionNotices(env, reread.session)
+      : {};
+    const session = modelSessionResponseSession(reread.tables, reread.session);
+    if (action === "mark_work_finished" && deferredCollection && curatedTerms.deposit_amount_thb > 0) {
+      receipts.final_payment_activation = await activateCuratedClosingBalance(env, session);
+    }
+    return modelSessionJson({ ok: true, idempotent: true, session, ...receipts });
+  }
+
+  const deferredStart = deferredCollection && state === "met_customer" && action === "start_work";
+  const transition = deferredStart ? { ok: true, to: "work_started" } : resolveModelSessionTransition(action, stateInfo.state);
   if (!transition.ok) return modelSessionJson({ ok: false, error: "invalid_transition" }, 409);
 
   if (transition.to === "final_payment_confirmed") {
@@ -3063,45 +3178,91 @@ async function handleModelSessionAction(req, env) {
     if (!serviceToken || !env.EVENTS_WORKER?.fetch) return modelSessionJson({ok:false,error:'eta_service_not_ready'},503);
     let upstream;
     try {upstream=await env.EVENTS_WORKER.fetch(new Request('https://events-worker.internal/__internal/model/session/eta',{
-      method:'POST',headers:{'content-type':'application/json','X-Internal-Token':serviceToken},
-      body:JSON.stringify({session_id:currentSession.session_id,model_record_id:modelId,eta_minutes:locationReport.eta_minutes,location_report:locationReport,agreed_location:currentSession.location_name}),signal:AbortSignal.timeout(10000),
+      method:'POST',headers:{'content-type':'application/json','X-Internal-Token':serviceToken,[ETA_AUTHORITY_HEADER]:declaredEtaAuthority(env)},
+      body:JSON.stringify({session_id:currentSession.session_id,model_record_id:modelId,eta_minutes:locationReport.eta_minutes,location_report:locationReport,agreed_location:currentSession.location_name,expected_eta_updated_at:body.expected_eta_updated_at??null}),signal:AbortSignal.timeout(10000),
     }));locationEta=await upstream.json();} catch {return modelSessionJson({ok:false,error:'location_report_unconfirmed'},503);}
     if (!upstream.ok || locationEta?.ok!==true) return modelSessionJson({ok:false,error:locationEta?.error || 'location_report_unconfirmed'},upstream.status>=400?upstream.status:503);
     const fresh=await resolveModelSessionContext(req,env,body);
     if (!fresh.ok) return modelSessionJson({ok:false,error:fresh.error},fresh.status);
     const freshState=modelSessionStateFromRecord(fresh.tables,fresh.session),freshView=modelSessionResponseSession(fresh.tables,fresh.session);
-    if (fresh.session.id!==reread.session.id || freshView.location_name!==currentSession.location_name || !resolveModelSessionTransition(action,freshState.state).ok) return modelSessionJson({ok:false,error:'location_report_session_changed'},409);
+    if (fresh.session.id!==reread.session.id || freshView.location_name!==currentSession.location_name || await meetingBinding(env,fresh.session)!==body.context_binding || !resolveModelSessionTransition(action,freshState.state).ok) return modelSessionJson({ok:false,error:'location_report_session_changed'},409);
+    // The ETA receipt proves a Jobs write. Airtable offers no conditional
+    // Sessions PATCH to prevent rewinding a concurrent lifecycle transition.
+    if (normalizeSessionState(freshState.state)!==transition.to) {
+      return modelSessionJson({ok:false,error:'location_report_state_review_required'},409);
+    }
     reread=fresh;stateInfo=freshState;
   }
   if (action === "start_travel" && !isBangkokJobDay(currentSession.job_date)) {
     return modelSessionJson({ ok: false, error: "travel_not_on_job_day" }, 409);
   }
-  if (action === "mark_arrived") {
+  const depositDue = privateThirtyPercentDeposit(reread.session.fields);
+  if (depositDue && ["start_travel", "mark_arrived", "start_work"].includes(action)) {
+    const pending = privateDepositConfirmationPending(env, reread.session.fields);
+    if (pending) return modelSessionJson({ ok: false, error: pending }, 409);
+    try {
+      const balance = await readVerifiedSessionBalance(env, reread.session);
+      if (balance.verified_deposit_thb < depositDue) {
+        return modelSessionJson({ ok: false, error: "verified_deposit_required" }, 409);
+      }
+      if (action === "start_work" && balance.remaining_amount_thb > 0) {
+        return modelSessionJson({ ok: false, error: "payment_not_confirmed" }, 403);
+      }
+    } catch {
+      return modelSessionJson({ ok: false, error: "payment_gate_not_ready" }, 503);
+    }
+  }
+  if (deferredCollection && ["start_travel", "mark_arrived", "start_work"].includes(action)) {
+    const ack = jobAcknowledgements(env, reread.session.fields);
+    if (!Number.isFinite(ack.customer) || !Number.isFinite(ack.model)) {
+      return modelSessionJson({ ok: false, error: "curated_confirmation_required" }, 409);
+    }
+    try {
+      const ledger = await readVerifiedSessionBalance(env, reread.session);
+      if (ledger.verified_deposit_thb < curatedTerms.deposit_amount_thb) {
+        return modelSessionJson({ ok: false, error: "verified_deposit_required" }, 409);
+      }
+    } catch {
+      return modelSessionJson({ ok: false, error: "payment_gate_not_ready" }, 503);
+    }
+  }
+  if (action === "mark_arrived" && !deferredCollection) {
     const activation = await activateFinalPaymentAfterArrival(env, currentSession);
     if (!activation.ok) return modelSessionJson({ ok: false, error: activation.error }, 503);
   }
-  if (action === "start_work") {
+  if (action === "start_work" && !deferredStart) {
     const payment = await verifyStartWorkPaymentTruth(env, currentSession);
     if (!payment.ok) return modelSessionJson({ ok: false, error: payment.error }, 403);
   }
 
   const patch = { [stateInfo.field]: transition.to };
+  if (stateInfo.field === "model_session_state" && ["start_work", "mark_work_finished", "confirm_separated"].includes(action)) {
+    patch.model_session_state_updated_at = new Date().toISOString();
+  }
   if (action === "decline_job" && decline.reason) {
     const reasonField = str(env.AT_SESSIONS__DECLINE_REASON || "decline_reason");
     patch[reasonField] = decline.reason;
   }
 
-  const updated = locationEta?.idempotent && normalizeSessionState(stateInfo.state)==='en_route'
+  const updated = locationReport
     ? {ok:true,id:reread.session.id,fields:reread.session.fields}
     : await airtablePatchById(env, reread.tables.sessions.table, reread.session.id, patch);
   if (!updated.ok) return modelSessionJson({ ok: false, error: "schema_not_ready" }, 503);
 
-  const notification = ["start_travel", "mark_nearby", "mark_arrived", "confirm_separated", "report_wrong_location"].includes(action)
-    ? await notifyTravelEvent(env, { id: updated.id, fields: { ...reread.session.fields, ...updated.fields } }, locationReport?locationReport.report_id:action, action)
-    : null;
-  const ownerNotification = locationReport
-    ? await notifyOwnerWrongLocation(env, {id:updated.id, fields:{...reread.session.fields, ...updated.fields}}, locationReport, locationEta)
-    : null;
+  const savedRecord = { id: updated.id, fields: { ...reread.session.fields, ...updated.fields } };
+  if (MODEL_COMPLETION_ACTIONS.has(action) &&
+      normalizeSessionState(modelSessionStateFromRecord(reread.tables, savedRecord).state) !== transition.to) {
+    return modelSessionJson({ ok: false, error: "completion_write_unconfirmed" }, 503);
+  }
+  const delivery = action === "confirm_separated"
+    ? await modelCompletionNotices(env, savedRecord)
+    : ["start_travel", "mark_nearby", "mark_arrived", "report_wrong_location"].includes(action)
+      ? { notification: await notifyTravelEvent(env, savedRecord, locationReport ? locationReport.report_id : action, action) }
+      : {};
+  if (action === "mark_work_finished" && deferredCollection && curatedTerms.deposit_amount_thb > 0) {
+    delivery.final_payment_activation = await activateCuratedClosingBalance(env, currentSession);
+  }
+  if (locationReport) delivery.owner_notification = await notifyOwnerWrongLocation(env, savedRecord, locationReport, locationEta);
 
   const memberReplyRefreshQueued = ["mark_work_finished", "confirm_separated"].includes(action)
     ? await requestMemberReplyRefresh(env, "MEMBER_PAGES_MEMBER_WALLET", "admin-worker", {
@@ -3112,12 +3273,19 @@ async function handleModelSessionAction(req, env) {
 
   return modelSessionJson({
     ok: true,
-    session: modelSessionResponseSession(reread.tables, { id: updated.id, fields: updated.fields }),
+    session: modelSessionResponseSession(reread.tables, savedRecord),
     ...(locationEta?{location_report:locationReport,eta:locationEta}:{}),
-    ...(notification ? { notification } : {}),
-    ...(ownerNotification ? { owner_notification:ownerNotification } : {}),
+    ...delivery,
     ...(memberReplyRefreshQueued !== null ? { member_reply_refresh_queued: memberReplyRefreshQueued } : {}),
   });
+}
+
+async function modelCompletionNotices(env, record) {
+  const [notification, ownerNotification] = await Promise.all([
+    notifyTravelEvent(env, record, "confirm_separated", "confirm_separated"),
+    notifyModelCompletionOwner(env, record),
+  ]);
+  return { notification, owner_notification: ownerNotification };
 }
 
 function schemaPatchError(code, status, message) {
@@ -6022,6 +6190,19 @@ async function searchCreateSessionModels(env, url) {
     });
   }
 
+  if (bookingVisibility === "private" && selectedFolder === "exclusive" && lane === "straight") {
+    const ems18Folder = "1bBEiKa40rHytnnnLPILmyLvdIeQmNvTq";
+    const canonical = records.find(record =>
+      record.id === "recDq38YZyLGwr1H7" && record.fields?.drive_folder_id === ems18Folder);
+    const profile = canonical && modelAccessProfile(canonical.fields);
+    if (profile?.bookingVisibility === "private" && profile.accessFolder === "exclusive" &&
+        profile.statusActive && (profile.lane === lane || profile.lane === "both") &&
+        (!availableOnly || (profile.availableNow && !profile.explicitlyUnavailable))) {
+      records = records.filter(record => record.id !== "rec8i3ET5jDW9dgJZ" ||
+        record.fields?.drive_folder_id !== ems18Folder);
+    }
+  }
+
   const items = [];
   const seenInventoryKeys = new Set();
   for (const record of records) {
@@ -6149,7 +6330,7 @@ export {
    Job create
 ========================= */
 const CUSTOMER_DEPOSIT_PERCENT = 30;
-const CUSTOMER_DEPOSIT_ROUND_STEP_THB = 500;
+const CUSTOMER_DEPOSIT_ROUND_STEP_THB = 1;
 
 export function computeCustomerDepositAmount(serviceAmountThb) {
   const total = Number(serviceAmountThb);
@@ -6242,8 +6423,8 @@ function withCanonicalPublicJobNote(note, publicJob) {
 }
 
 async function createAdminJob(env, body) {
-  let servicePricing;
-  try { servicePricing = validateJobServicePricing(body); }
+  let servicePricing, customerDiscount, modelRate;
+  try { servicePricing = validateJobServicePricing(body); customerDiscount = validateJobCustomerDiscount(body); modelRate = servicePricing ? null : validateJobModelRate(body); }
   catch (error) { throw new CreateSessionAccessError(error.code, error.message, error.status); }
   const work = body?.work || {};
   const model = body?.model || {};
@@ -6256,7 +6437,15 @@ async function createAdminJob(env, body) {
   // pass the existing authoritative access gate, including conflicting aliases.
   const jobVisibility = [work.job_visibility, body.job_visibility, body.booking_visibility,
     body.visibility, jobDetails.world].some(value => str(value).toLowerCase() === "private") ? "private" : "public";
+  const requestedPaymentType = str(body.payment_type || payment.payment_type || "deposit").toLowerCase();
+  if (jobVisibility === "private" && requestedPaymentType === "deposit") {
+    const requestedRate = Number(body.deposit_percent ?? 30);
+    if (!Number.isInteger(requestedRate) || requestedRate < 20 || requestedRate > 40 || requestedRate % 5 !== 0) {
+      throw new CreateSessionAccessError("invalid_private_model_deposit_percent", "Private Model deposit must be 20–40% in steps of 5%.", 400);
+    }
+  }
 
+  const selectedSource = await resolveChosenJobPartner(env, body);
   let privateGate = null;
   if (jobVisibility === "private") {
     privateGate = await enforcePrivateCreateAccess(env, body);
@@ -6267,7 +6456,7 @@ async function createAdminJob(env, body) {
   }
 
   const publicJob = normalizePublicJobV2(body, jobVisibility);
-  const client_name = strReq(body.client_name || body.client_lineage?.client_name, "client_name");
+  const client_name = strReq(body.client_lineage?.per_rename || body.client_name || body.client_lineage?.client_name, "client_name");
   const model_name = strReq(body.model_name || model.model_name, "model_name");
   const job_type = publicJob?.format || strReq(body.job_type || work.job_lane || work.work_type, "job_type");
   const job_date = strReq(body.job_date || jobDetails.job_date, "job_date");
@@ -6278,7 +6467,9 @@ async function createAdminJob(env, body) {
   const google_map_url = str(body.google_map_url || jobDetails.google_map_url || "");
   const rawNote = str(body.note || notes.operation_note || notes.handling_note || body.notes || "");
   const modelDirections = { text: str(jobDetails.brief || "").slice(0, 2000), meeting_point: str(jobDetails.meeting_point || "").slice(0, 500) };
-  const baseNote = withJobServicePricingNote(withCanonicalPublicJobNote(rawNote, publicJob), servicePricing);
+  const pricingNote = servicePricing || modelRate || customerDiscount ? rawNote.split("\n").filter(line => !line.trimStart().startsWith("[MMD MODEL PAYOUT BREAKDOWN v1]") && !line.trimStart().startsWith("[SIGIL Pricing v1]")).join("\n") : rawNote;
+  const modelNote = modelRate ? `[MMD MODEL PAYOUT BREAKDOWN v1] ${JSON.stringify(modelRate)}\n${pricingNote}` : pricingNote;
+  const baseNote = withJobServicePricingNote(withCanonicalPublicJobNote(modelNote, publicJob), servicePricing);
   // Stored in the internal session note; only the model confirmation endpoint extracts this marker.
   const note = modelDirections.text || modelDirections.meeting_point
     ? `${baseNote}\n[MMD Model Remark v1] ${JSON.stringify(modelDirections)}` : baseNote;
@@ -6304,14 +6495,34 @@ async function createAdminJob(env, body) {
   const pricing_adjustment = str(body.pricing_adjustment || payment.pricing_adjustment || "")
     .toLowerCase();
   // Customer-visible reason for a discount (coupon / discount / promotion / special price).
-  const discountKindRaw = str(servicePricing?.discount?.kind || body.discount_kind || "").toLowerCase();
+  const discountKindRaw = str(servicePricing?.discount?.kind || customerDiscount?.kind || body.discount_kind || "").toLowerCase();
   const discountKind = pricing_adjustment === "discount" && DISCOUNT_KINDS.includes(discountKindRaw) ? discountKindRaw : "";
-  const deposit_percent = payment_type === "deposit" ? CUSTOMER_DEPOSIT_PERCENT : undefined;
-  const deposit_amount_thb = payment_type === "deposit"
-    ? computeCustomerDepositAmount(service_amount_thb)
+  const discountReason = discountKind ? str(servicePricing?.discount?.reason || customerDiscount?.reason || "").slice(0, 120) : "";
+  const privateModelDeposit = payment_type === "deposit" && jobVisibility === "private";
+  const deposit_percent = payment_type === "deposit"
+    ? (privateModelDeposit ? Number(body.deposit_percent ?? 30) : (jobVisibility === "public" ? 20 : CUSTOMER_DEPOSIT_PERCENT))
     : undefined;
+  if (privateModelDeposit && (!Number.isInteger(deposit_percent) || deposit_percent < 20 || deposit_percent > 40 || deposit_percent % 5 !== 0)) {
+    throw new CreateSessionAccessError("invalid_private_model_deposit_percent", "Private Model deposit must be 20–40% in steps of 5%.");
+  }
+  let curatedTerms;
+  if (body.curated_payment_terms != null) {
+    const clientRecordId = str(body.client_record_id || body.client_id || body.client_lineage?.client_id);
+    if (!publicJob || jobVisibility !== "public" || !/^rec[A-Za-z0-9]{6,32}$/.test(clientRecordId) ||
+        jobDetails.operational_status === "pending_client_link") {
+      throw new CreateSessionAccessError("curated_payment_terms_scope_invalid", "Curated terms require a linked customer and structured Curated job.", 400);
+    }
+    curatedTerms = validateCuratedPaymentTerms(body.curated_payment_terms, service_amount_thb);
+    if (payment_type !== (curatedTerms.deposit_amount_thb ? "deposit" : "full")) {
+      throw new CreateSessionAccessError("curated_payment_stage_mismatch", "Payment stage conflicts with the agreed deposit.", 400);
+    }
+  }
+  const depositBasis = service_amount_thb + Math.max(0, original_amount_thb - amount_thb);
+  const deposit_amount_thb = curatedTerms ? curatedTerms.deposit_amount_thb : payment_type !== "deposit" ? undefined : privateModelDeposit
+    ? Math.min(service_amount_thb, Math.ceil(depositBasis * deposit_percent / 100 / 500) * 500)
+    : Math.min(service_amount_thb, Math.ceil((jobVisibility === "public" ? depositBasis * 20 : service_amount_thb * CUSTOMER_DEPOSIT_PERCENT) / 100));
   const customerJobTotal = jobTotalWithTravel(service_amount_thb, amount_thb, body.travel_fee_thb, rawNote);
-  const balance_amount_thb = payment_type === "deposit"
+  const balance_amount_thb = curatedTerms || payment_type === "deposit"
     ? Math.max(0, customerJobTotal - deposit_amount_thb)
     : 0;
 
@@ -6336,7 +6547,15 @@ async function createAdminJob(env, body) {
     original_amount_thb,
     pricing_adjustment,
     ...(discountKind ? { discount_kind: discountKind } : {}),
-    deposit_percent,
+    ...(discountReason ? { discount_reason: discountReason } : {}),
+    ...((servicePricing?.discount || customerDiscount) ? {
+      discount_mode: (servicePricing?.discount || customerDiscount).type,
+      discount_percent: (servicePricing?.discount || customerDiscount).type === "percent" ? (servicePricing?.discount || customerDiscount).value : 0,
+      discount_basis_thb: servicePricing?.client_gross_amount_thb ?? customerDiscount?.basis_thb,
+      discount_rounding: (servicePricing?.discount || customerDiscount).rounding || "cent",
+    } : {}),
+    ...(curatedTerms ? { deposit_policy: CURATED_DEPOSIT_POLICY, curated_payment_terms: curatedTerms } : privateModelDeposit ? { deposit_policy: "private_model_v1" } : jobVisibility === "public" ? { deposit_policy: "public_model_v1" } : {}),
+    ...(curatedTerms ? {} : { deposit_percent }),
     deposit_amount_thb,
     balance_amount_thb,
     operational_status: jobDetails.operational_status === "pending_client_link" ? "pending_client_link" : undefined,
@@ -6354,6 +6573,11 @@ async function createAdminJob(env, body) {
   const issuerPayload = jobDetails.operational_status === "pending_client_link"
     ? { operational_status: "pending_client_link", held_job: payload }
     : payload;
+  if (selectedSource) {
+    const checkedSource=await resolveChosenJobPartner(env,body);
+    if (JSON.stringify(checkedSource)!==JSON.stringify(selectedSource)) throw new CreateSessionAccessError('model_partner_source_changed','Model source changed; review again.',409);
+    payload.note += '\n[MMD MODEL SOURCE v1] '+JSON.stringify(checkedSource);
+  }
   const minted = await callPaymentsCreateLink(env, issuerPayload);
 
   if (jobDetails.operational_status === "pending_client_link") {
@@ -6387,8 +6611,9 @@ async function createAdminJob(env, body) {
   if (!model_confirmation_url) throw new Error("missing_model_confirmation_url");
   if (!customer_payment_url) throw new Error("missing_customer_payment_url");
 
-  // Confirmation URLs are minted and stored server-side, but are withheld from
-  // the Create Job browser response until official payment approval.
+  // Confirmations for ordinary jobs are held until payment approval. An explicitly
+  // agreed no-deposit job can be shared by the authenticated owner after Create Job.
+  const noDeposit = curatedTerms?.deposit_amount_thb === 0;
   assertConfirmationUrlPair(customer_confirmation_url, model_confirmation_url);
 
   let ownerJobGrantStatus = privateGate?.ownerJobGrant ? "reserved" : "not_used";
@@ -6413,7 +6638,7 @@ async function createAdminJob(env, body) {
       payment_type,
       deposit_amount_thb,
       balance_amount_thb,
-      customer_payment_url,
+      ...(noDeposit ? { collection_after_work: true } : { customer_payment_url }),
       public_job: publicJob || undefined,
     });
     if (notification) notificationStatus = notification.ok && notification.data?.ok !== false ? "sent" : "failed";
@@ -6425,15 +6650,16 @@ async function createAdminJob(env, body) {
   return {
     session_id,
     payment_ref,
-    customer_payment_url,
-    payment_dispatch_state: "awaiting_payment_approval",
-    confirmation_release_state: "held_until_payment_approved",
+    ...(noDeposit ? { customer_confirmation_url, model_confirmation_url } : { customer_payment_url }),
+    ...(curatedTerms ? { curated_payment_terms: curatedTerms } : {}),
+    payment_dispatch_state: noDeposit ? "due_after_work" : "awaiting_payment_approval",
+    confirmation_release_state: noDeposit ? "agreed_no_deposit" : "held_until_payment_approved",
     notification_status: notificationStatus,
     owner_job_grant_status: ownerJobGrantStatus,
     payment_type,
-    amount_due_thb: payment_type === "full" ? customerJobTotal : deposit_amount_thb,
+    amount_due_thb: noDeposit ? 0 : payment_type === "full" ? customerJobTotal : deposit_amount_thb,
     ...(publicJob ? { public_job: publicJob } : {}),
-    ...(payment_type === "deposit" ? { deposit_percent, deposit_amount_thb } : {}),
+    ...(payment_type === "deposit" ? { ...(curatedTerms ? {} : { deposit_percent }), deposit_amount_thb } : {}),
     balance_amount_thb,
   };
 }
@@ -6464,7 +6690,7 @@ async function notifyJobCreated(env, data) {
   if (!env.TELEGRAM_INTERNAL_SEND_URL || !env.INTERNAL_TOKEN) return;
 
   const lines = [
-    "💳 <b>JOB CREATED · PAYMENT REQUIRED</b>",
+    data.collection_after_work ? "🗓️ <b>CURATED · ชำระเมื่อจบงาน</b>" : "💳 <b>JOB CREATED · PAYMENT REQUIRED</b>",
     `Client: <b>${escHtml(data.client_name)}</b>`,
     `Model: <b>${escHtml(data.model_name)}</b>`,
     `Type: <b>${escHtml(data.job_type)}</b>`,
@@ -6476,7 +6702,7 @@ async function notifyJobCreated(env, data) {
     data.public_job?.special_care_names ? `Special care: ${escHtml(data.public_job.special_care_names)}` : "",
     `Amount: <b>${Number(data.amount_thb).toLocaleString("en-US")} THB</b>`,
     data.payment_type === "full" ? "Payment: <b>FULL</b>" : "",
-    data.payment_type === "deposit" && data.deposit_amount_thb != null ? `Deposit 30%: <b>${Number(data.deposit_amount_thb).toLocaleString("en-US")} THB</b>` : "",
+    data.payment_type === "deposit" && data.deposit_amount_thb != null ? `Deposit ${Number(data.deposit_percent)}%: <b>${Number(data.deposit_amount_thb).toLocaleString("en-US")} THB</b>` : "",
     data.payment_type === "deposit" && data.balance_amount_thb != null ? `Balance: <b>${Number(data.balance_amount_thb).toLocaleString("en-US")} THB</b>` : "",
     `Session: <code>${escHtml(data.session_id || "-")}</code>`,
     `Payment Ref: <code>${escHtml(data.payment_ref || "-")}</code>`,

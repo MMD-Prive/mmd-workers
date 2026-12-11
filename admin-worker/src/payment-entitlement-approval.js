@@ -1,3 +1,4 @@
+import { notifyProtectedRoomChange } from "../../shared/hype-protected-room-change.mjs";
 import { resolveMemberEntitlements } from "../../auth-worker/src/member-entitlement-resolver.js";
 
 const ACCESS_LOG_TABLE = "System — Access Log";
@@ -118,6 +119,7 @@ export async function handlePaymentEntitlementApproval(request, env = {}, actor 
       }
 
       const snapshot = resolveMemberEntitlements(currentRows);
+      await notifyProtectedRoomChange(env, "admin", identity.line_user_id);
       return json({
         ok: true,
         duplicate: true,
@@ -194,6 +196,7 @@ export async function handlePaymentEntitlementApproval(request, env = {}, actor 
 
     freshRows = await loadMemberEntitlements(env, evidence.member_email);
     freshSnapshot = resolveMemberEntitlements(freshRows);
+    await notifyProtectedRoomChange(env, "admin", identity.line_user_id);
 
     return json({
       ok: true,

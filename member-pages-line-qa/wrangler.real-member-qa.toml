@@ -1,0 +1,30 @@
+name = "member-pages-line-qa"
+main = "index.mjs"
+compatibility_date = "2026-07-02"
+workers_dev = false
+preview_urls = false
+
+# Inject at runtime from the approved QA secret store:
+# QA_REAL_MEMBER_READER_SECRET: use the same QA entry as the Reader Worker.
+# QA_AUTH_RESOLVER_SECRET: existing credential for Auth staging.
+
+# QA_HOME_MEMBERSHIP_SECRET: share only with the isolated QA Gateway.
+[vars]
+QA_PAY_REAL_PROFILE = "true"
+LINE_LOGIN_CHANNEL_ID = "2012247942"
+
+[[services]]
+binding = "QA_AUTH"
+service = "mmd-auth-worker-staging"
+
+[[services]]
+binding = "QA_REAL_MEMBER_READER"
+service = "mmd-auth-worker-qa-real-member-reader"
+
+[[durable_objects.bindings]]
+name = "QA_MEMBER_SESSIONS"
+class_name = "QaMemberSession"
+
+[[migrations]]
+tag = "v1-qa-member-session"
+new_sqlite_classes = ["QaMemberSession"]

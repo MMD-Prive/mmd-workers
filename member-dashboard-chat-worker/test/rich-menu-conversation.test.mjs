@@ -57,7 +57,7 @@ async function conversation(fn, options = {}) {
   async function send(event, valid = true) {
     const background = [];
     const ctx = { waitUntil: work => background.push(work) };
-    const raw = JSON.stringify({ events: [{ mode: "active", replyToken: `reply-${++sequence}`, webhookEventId: `evt-${sequence}`, source: textEvent("").source, ...event }] });
+    const raw = JSON.stringify({ events: [{ mode: "active", timestamp: Date.now(), replyToken: `reply-${++sequence}`, webhookEventId: `evt-${sequence}`, source: textEvent("").source, ...event }] });
     const response = await handleKenjiSeedLineRequest(new Request("https://www.mmdbkk.com/webhooks/line", {
       method: "POST", headers: { "x-line-signature": valid ? await createLineSignature(raw, "test-secret") : "invalid" }, body: raw,
     }), env, ctx, { fetch: async (_request, _env, intakeCtx) => {
@@ -128,15 +128,20 @@ test("fixed menu replies stay available while general auto reply is paused; othe
   });
 });
 
-test("SUPPORT keeps renewal on LIFF and returns status without Points or a status link", async () => {
+test("SUPPORT continues renewal and Points without confirming truth or changing the payment contract", async () => {
   await conversation(async ({ tap, send, replies }) => {
     await tap("mmd_action=rich_menu&menu=public&button=5");
-    await send(textEvent("ต่ออายุ"));
-    assert.match(replies.at(-1).messages[0].text, /intent=renew&view=package/);
-    const status = await send(textEvent("My Status"));
-    assert.equal(status.body.saved[0].reply_source, "rich_menu_conversation_v1");
-    assert.match(replies.at(-1).messages[0].text, /สถานะสมาชิก:.*\nวันหมดอายุ:/);
-    assert.doesNotMatch(replies.at(-1).messages[0].text, /Points|Checkpts|https?:\/\//);
+    for (const [text, route] of [["ต่ออายุ", "intent=renew&view=package"]]) {
+      await send(textEvent(text));
+      assert.match(replies.at(-1).messages[0].text, new RegExp(route));
+    }
+    await send(textEvent("ดูคะแนน"));
+    assert.match(replies.at(-1).messages[0].text, /สถานะสมาชิก:.*\nPoints:.*\nวันหมดอายุสมาชิก:/);
+    assert.doesNotMatch(replies.at(-1).messages[0].text, /https?:\/\//);
+    const result = await send(textEvent("ส่งสลิปสมัคร Premium แล้ว"));
+    assert.equal(result.body.saved[0].handoff_required, true);
+    assert.match(replies.at(-1).messages[0].text, /ยังไม่ยืนยันการชำระเงิน/);
+    assert.doesNotMatch(replies.map(r => r.messages[0].text).join("\n"), /ชำระเงินสำเร็จ|อนุมัติแล้ว|Kenji|เคนจิ|api\.openai/);
   });
 });
 
@@ -186,17 +191,50 @@ test("checkpts stops advertising the October pre-renewal CTA after the campaign 
   assert.match(afterCutoff.text, /promotion\/6-years-care-back/);
 });
 
-test("Guest/Public SUPPORT directs customers to My Status without Points or LIFF links", async () => {
+test("Guest/Public SUPPORT offers My Status and protects private fields on unresolved accounts", async () => {
   for (const menu of ["guest", "public"]) await conversation(async ({ tap, send, replies, env }) => {
     env.LINE_AUTO_REPLY_ENABLED = "false";
     await tap(`mmd_action=rich_menu&menu=${menu}&button=5`);
-    assert.match(replies.at(-1).messages[0].text, /My Status/);
-    const result = await send(textEvent("My Status"));
-    assert.equal(result.body.saved[0].reply_source, "rich_menu_conversation_v1");
-    assert.match(replies.at(-1).messages[0].text, /สถานะสมาชิก:.*\nวันหมดอายุ:/);
-    assert.doesNotMatch(replies.at(-1).messages[0].text, /Points|Checkpts|CARE BACK|promotion\/6-years-care-back|CTA:|https?:\/\//);
+    assert.match(replies.at(-1).messages[0].text, /MY STATUS/);
+    const result = await send(textEvent(menu === "guest" ? "My Status" : "สถานะสมาชิก"));
+    assert.equal(result.body.saved[0].reply_source, "deterministic");
+    const reply = replies.at(-1).messages[0].text;
+    if (menu === "guest") {
+      assert.match(reply, /ฝากให้เปอร์ตรวจต่อ/);
+      assert.doesNotMatch(reply, /ยืนยันบัญชี|https?:/);
+    } else {
+      assert.match(reply, /สถานะสมาชิก:.*\nวันหมดอายุ:/);
+      assert.doesNotMatch(reply, /https?:/);
+    }
+    assert.doesNotMatch(reply, /Points:|ประวัติการใช้บริการ:|CARE BACK|promotion\/6-years-care-back|CTA:|intent=renew/);
+    assert.doesNotMatch(replies.at(-1).messages[0].text, /\d[\d,]*\s*(?:Points|แต้ม)/);
   });
 });
+
+for (const menu of ["guest", "public", "private"]) {
+  test(`${menu} SUPPORT leads to the canonical MY STATUS reply`, async () => {
+    const level = menu === "private" ? "private_premium" : "public_member";
+    let reads = 0;
+    await conversation(async ({ tap, send, replies }) => {
+      await tap(`mmd_action=rich_menu&menu=${menu}&button=5`);
+      assert.match(replies.at(-1).messages[0].text, /พิมพ์ MY STATUS/);
+      const before = replies.length;
+      await send(textEvent("MY STATUS"));
+      assert.equal(replies.length, before + 1);
+      const text = replies.at(-1).messages[0].text;
+      assert.match(text, /สถานะลูกค้า:.*(?:Premium|Member)/i);
+      assert.match(text, /หมดอายุวันที่ 2027-01-01/);
+      assert.equal(reads, 1);
+    }, { MEMBER_PAGES_WORKER: { fetch: async request => {
+      assert.equal((await request.json()).intent, "my_status");
+      reads++;
+      return Response.json({
+        ok: true, authority: "my_mmd_entitlement_resolver_v1", identity_status: "resolved",
+        membership: { level, lifecycle: "active", expire_at: "2027-01-01" },
+      });
+    } } });
+  });
+}
 
 test("no opt-in, different customer, expired window, disabled model-free lane and failed delivery cannot start menu chat", async () => {
   await conversation(async ({ tap, send, replies, matrices, set }) => {

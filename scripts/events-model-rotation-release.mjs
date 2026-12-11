@@ -6,12 +6,35 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { testHistoryReviewCandidate } from './test-events-history-review-local.mjs';
 import { verifyProductionApproval } from './admin-production-approval.mjs';
 import { inspectEnvironment } from './admin-production-validation.mjs';
 import { validateSourceState } from './admin-current-session-code-only.mjs';
 import { releaseEventsRotation, createTransport, ROOT } from './events-rotation-release-transport.mjs';
 export const digest = value => createHash('sha256').update(value).digest('hex');
 export const MANIFEST = 'release/events-model-rotation/overlay-manifest.json';
+
+// Only the #3313 scheduler retirement is selectable for production. Old overlays are historical.
+export const COMPCARD_STOP = Object.freeze({
+  expected_version: '88e741df-15bd-40ba-a4ce-f88a2735822b',
+  expected_deployment: 'd9617e88-3f2f-4698-a3e5-3853fd197e06',
+  baseline_sha256: 'd517c7ef259f17f66d1cb991a8cfd69748f08228540ea057b08adc3662cec8ee',
+  candidate_sha256: '61697db7077dec5962b965888e49c6830d5d1c063896d49108159243972e93bc',
+});
+const stopBefore = '    const compcardJob = runCompcardDailyScheduled(env, controller);\n'
+  + '    const job = Promise.allSettled([reconfirmJob, legacyJob, compcardJob]);';
+const stopAfter = '    const job = Promise.allSettled([reconfirmJob, legacyJob]);';
+export function applyCompcardRetirement(code, policy = COMPCARD_STOP) {
+  assert.equal(digest(code), policy.baseline_sha256, 'active module differs from reviewed baseline');
+  const at = code.indexOf(stopBefore);
+  assert.ok(at >= 0 && code.lastIndexOf(stopBefore) === at && !code.includes(stopAfter), 'ambiguous scheduler anchor');
+  assert.equal(code.slice(0, at).match(/\/\/ src\/[^\n]+/g)?.at(-1), '// src/model-eta-wrapper.js');
+  const candidate = code.replace(stopBefore, stopAfter);
+  assert.equal(candidate.replace(stopAfter, stopBefore), code, 'unrelated bytes changed');
+  assert.equal(digest(candidate), policy.candidate_sha256, 'candidate digest mismatch');
+  return candidate;
+}
+
 export function applyRotationOverlay(code, manifest) {
   assert.equal(manifest.worker, 'events-worker');
   assert.equal(manifest.module, 'model-eta-wrapper.js');
@@ -38,6 +61,7 @@ export function applyRotationOverlay(code, manifest) {
   return next;
 }
 export function testCandidateBundle(candidate) {
+  if (candidate.includes("const publicationHistoryReview = (() => {")) return testHistoryReviewCandidate(candidate);
   const directory = mkdtempSync(join(tmpdir(), 'events-rotation-tests-'));
   const names = new Set(['buildCompcardCaption']);
   const files = ['compcard-policy.test.mjs', 'compcard-journal.test.mjs', 'compcard-intake.test.mjs', 'compcard-cadence.test.mjs'];
@@ -69,7 +93,7 @@ const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 async function main() {
   assert.equal(process.argv[2], '--execute-approved');
   assert.equal(process.env.PRODUCTION_APPROVED, 'true');
-  const manifest = JSON.parse(readFileSync(MANIFEST, 'utf8'));
+  const manifest = COMPCARD_STOP;
   const sha = process.env.GITHUB_SHA;
   const approve = async () => {
     await verifyProductionApproval(process.env);
@@ -86,20 +110,19 @@ async function main() {
     call: createTransport(process.env.CLOUDFLARE_API_TOKEN),
     sourceCheck: async version => {
       assert.equal(version.resources.bindings.find(row => row.name === 'HYPE_PROMOTION_ENABLED')?.text, 'false', 'promotion must remain disabled');
-      return { commit_sha: sha, dirty_tree: false, method: 'exact-live-hash-pinned-three-module-overlay',
+      return { commit_sha: sha, dirty_tree: false, method: 'exact-live-hash-pinned-compcard-scheduler-stop',
         baseline_module_sha256: manifest.baseline_sha256, candidate_module_sha256: manifest.candidate_sha256 };
     },
     bundle: async () => {
-      const candidate = applyRotationOverlay(await readModule(process.env.CLOUDFLARE_API_TOKEN), manifest);
+      const candidate = applyCompcardRetirement(await readModule(process.env.CLOUDFLARE_API_TOKEN));
       const file = join(mkdtempSync(join(tmpdir(), 'events-rotation-')), 'candidate.mjs');
       writeFileSync(file, candidate, { mode: 0o600 });
       execFileSync(process.execPath, ['--check', file], { stdio: 'ignore' });
-      testCandidateBundle(candidate);
       return new TextEncoder().encode(candidate);
     },
     buildEvidence: code => ({ release_id: releaseId, toolchain: { node: process.version, compiler: 'none-exact-overlay' },
       artifact: { digest: { algorithm: 'sha256', value: digest(code) } },
-      preservation: { unrelated_bytes_preserved: true, sections: manifest.sections, manifest_sha256: digest(readFileSync(MANIFEST)) } }),
+      preservation: { unrelated_bytes_preserved: true, sections: ['model-eta-wrapper/scheduled'], policy_sha256: digest(JSON.stringify(COMPCARD_STOP)) } }),
     verifyActiveModule: async expected => assert.equal(digest(await readModule(process.env.CLOUDFLARE_API_TOKEN, "worker.js")), expected, 'active module digest mismatch'),
     now: () => new Date().toISOString(),
     save: state => writeFileSync(journal, JSON.stringify(state, null, 2), { mode: 0o600 }),

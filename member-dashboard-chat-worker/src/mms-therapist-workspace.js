@@ -1,3 +1,4 @@
+import { mmsTherapistNavigationCss, renderMmsTherapistNavigation } from "../../shared/mms-therapist-navigation.mjs";
 import { MMS_GRAPHICS_CSS, MMS_GRAPHICS_LOGO, mmsGraphicIcon } from "./mms-graphics-v2.mjs";
 import { DESKTOP_PORTRAIT_PATH, MOBILE_PORTRAIT_PATH, therapistLoginPortraits } from "./mms-therapist-login-assets.mjs";
 import { mmsGraphicRuntime } from "./mms-graphic-progress.mjs";
@@ -209,20 +210,52 @@ export function renderTherapistWorkspace(login = false) {
    .auth-page .auth-footer { padding-top: 10px; }
   }
   ` : "";
-  const loginHeader = login ? `<header class="auth-header"><a class="auth-brand" href="/male-massage/home" aria-label="MMS Male Massage"><img src="${MMS_GRAPHICS_LOGO}" width="132" height="42" alt="MMS Male Massage"></a><span class="auth-ai-logo"><img src="${THERAPIST_AI_LOGO_PATH}" width="128" height="52" alt="Male Massage AI"></span></header><div class="auth-content"><section class="auth-hero" aria-labelledby="auth-title"><p class="auth-eyebrow">MY THERAPIST · MMS</p><h1 id="auth-title">งานใกล้คุณ<br><em>เริ่มเมื่อคุณพร้อม</em></h1><p class="auth-lead">Online เมื่อพร้อม Offline เมื่ออยากพัก ดูงานที่ตรงกับเขตของคุณได้ในที่เดียวครับ</p><div class="auth-features" aria-label="สิ่งที่ทำได้"><span>Online / Offline</span><span>เลือกเขตบริการ</span><span>ดูงานใกล้คุณ</span></div></section>` : `<header class="mms-work-header"><div><img class="mms-brand" src="${MMS_GRAPHICS_LOGO}" alt="MMS Male Massage" width="108" height="32"><h1>MY THERAPIST</h1><p class="muted">พร้อมเมื่อคุณเปิดรับงาน · เขตบริการที่คุณเลือก</p></div>${mmsGraphicIcon('area-outline')}</header><p id="notice" role="status" aria-live="polite">กำลังตรวจสอบบัญชีครับ</p><button id="retry" class="alt" type="button">ลองตรวจอีกครั้ง</button>`;
+  const loginHeader = login ? `<header class="auth-header mms-therapist-header" data-mms-therapist-nav data-tone="dark">${renderMmsTherapistNavigation(`${PREFIX}/login`)}</header><div class="auth-content"><section class="auth-hero" aria-labelledby="auth-title"><p class="auth-eyebrow">MY THERAPIST · MMS</p><h1 id="auth-title">งานใกล้คุณ<br><em>เริ่มเมื่อคุณพร้อม</em></h1><p class="auth-lead">Online เมื่อพร้อม Offline เมื่ออยากพัก ดูงานที่ตรงกับเขตของคุณได้ในที่เดียวครับ</p><div class="auth-features" aria-label="สิ่งที่ทำได้"><span>Online / Offline</span><span>เลือกเขตบริการ</span><span>ดูงานใกล้คุณ</span></div></section>` : `<header class="mms-work-header"><div><img class="mms-brand" src="${MMS_GRAPHICS_LOGO}" alt="MMS Male Massage" width="108" height="32"><h1>MY THERAPIST</h1><p class="muted">พร้อมเมื่อคุณเปิดรับงาน · เขตบริการที่คุณเลือก</p></div>${mmsGraphicIcon('area-outline')}</header><p id="notice" role="status" aria-live="polite">กำลังตรวจสอบบัญชีครับ</p><button id="retry" class="alt" type="button">ลองตรวจอีกครั้ง</button>`;
   const loginEntry = login ? `<picture class="auth-photo">
     <source media="(max-width: 819px)" srcset="${MOBILE_PORTRAIT_PATH}">
     <img src="${DESKTOP_PORTRAIT_PATH}" alt="" width="660" height="1320">
-  </picture><section id="entry" class="auth-card" aria-labelledby="auth-card-title"><div class="auth-card-top"><span class="auth-step">01 / เข้า MY THERAPIST</span><span class="auth-lock">เฉพาะบัญชีที่เชื่อมแล้ว</span></div><h2 id="auth-card-title">ยืนยันผ่าน LINE</h2><p class="auth-card-copy">ใช้ LINE ที่เชื่อมกับโปรไฟล์ MMS ของคุณ เพื่อเข้าพื้นที่ทำงานครับ</p><button id="line-login" class="auth-primary" type="button"><span>ยืนยันผ่าน LINE</span><span aria-hidden="true">↗</span></button><p id="notice" role="status" aria-live="polite">กำลังเชื่อมต่อ LINE ครับ</p><div class="auth-actions"><button id="retry" class="alt" type="button" hidden>ลองอีกครั้ง</button><a href="https://liff.line.me/2011425652-YqK1F6y8">เปิดใน LINE Mini App ↗</a></div><p class="auth-help">ยังไม่ได้เชื่อมบัญชี? ใช้ลิงก์เปิดสิทธิ์ที่ได้รับก่อนครับ</p></section></div><footer class="auth-footer"><span>MMS · MALE MASSAGE</span> / พื้นที่สำหรับ Therapist ที่ได้รับสิทธิ์</footer>` : `<section id="entry" class="card" hidden><h2>เข้าพื้นที่ Therapist</h2><p>ใช้ LINE ที่เชื่อมกับโปรไฟล์ MMS ของคุณครับ</p><button id="line-login" type="button">ยืนยันผ่าน LINE</button><p><a href="https://liff.line.me/2011425652-YqK1F6y8">เปิดใน LINE Mini App ↗</a></p><p class="muted">หากยังไม่ได้เชื่อมบัญชี ให้ใช้ลิงก์เปิดสิทธิ์จากพี่เปอร์</p></section>`;
+  </picture><section id="entry" class="auth-card" aria-labelledby="auth-card-title"><div class="auth-card-top"><span class="auth-step">01 / เข้า MY THERAPIST</span><span class="auth-lock">เฉพาะบัญชีที่เชื่อมแล้ว</span></div><h2 id="auth-card-title">ยืนยันผ่าน LINE</h2><p class="auth-card-copy">ใช้ LINE ที่เชื่อมกับโปรไฟล์ MMS ของคุณ เพื่อเข้าพื้นที่ทำงานครับ</p><button id="line-login" class="auth-primary" type="button"><span>ยืนยันผ่าน LINE</span><span aria-hidden="true">↗</span></button><p id="notice" role="status" aria-live="polite">กำลังเชื่อมต่อ LINE ครับ</p><div class="auth-actions"><button id="retry" class="alt" type="button" hidden>ลองอีกครั้ง</button><a href="https://liff.line.me/2011425652-YqK1F6y8">เปิดใน LINE Mini App ↗</a></div><p class="auth-help">ยังไม่ได้เชื่อมบัญชี? ใช้ลิงก์เปิดสิทธิ์ที่ได้รับก่อนครับ</p></section></div><footer class="auth-footer"><span>MMS · MALE MASSAGE</span> / พื้นที่สำหรับ Therapist ที่ได้รับสิทธิ์<img class="auth-ai-signature" src="${THERAPIST_AI_LOGO_PATH}" width="128" height="52" alt="Male Massage AI"></footer>` : `<section id="entry" class="card" hidden><h2>เข้าพื้นที่ Therapist</h2><p>ใช้ LINE ที่เชื่อมกับโปรไฟล์ MMS ของคุณครับ</p><button id="line-login" type="button">ยืนยันผ่าน LINE</button><p><a href="https://liff.line.me/2011425652-YqK1F6y8">เปิดใน LINE Mini App ↗</a></p><p class="muted">หากยังไม่ได้เชื่อมบัญชี ให้ใช้ลิงก์เปิดสิทธิ์จากพี่เปอร์</p></section>`;
   return `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>MY THERAPIST · MMS</title><style>
   *{box-sizing:border-box}body{margin:0;background:#f4f5ef;color:#20392b;font:16px/1.6 system-ui,-apple-system,sans-serif}main{max-width:760px;margin:auto;padding:20px 18px calc(28px + env(safe-area-inset-bottom))}header{display:flex;align-items:center;justify-content:space-between;gap:16px}h1{font-size:25px;margin:6px 0}h2{font-size:20px;margin:0 0 12px}h3{font-size:17px;margin:0}p{margin:8px 0}.muted{color:#5c6d60;font-size:14px}.card{background:#fff;border:1px solid #dce2d6;border-radius:18px;padding:18px;margin:14px 0}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}button,.button{border:0;border-radius:12px;min-height:48px;padding:10px 16px;font:inherit;cursor:pointer;background:#24563c;color:#fff;text-decoration:none;display:inline-flex;align-items:center;justify-content:center}button.alt,.button.alt{background:#e9eee4;color:#24563c}button:disabled{opacity:.5;cursor:wait}input,textarea,select{width:100%;font:inherit;border:1px solid #c8d3c4;border-radius:10px;padding:10px;margin:4px 0 12px;background:white;color:#20392b}label{display:block;font-size:14px}nav{display:flex;gap:8px;margin:20px 0;overflow:auto}nav button{white-space:nowrap;background:#e9eee4;color:#24563c}nav button[aria-selected=true]{background:#24563c;color:white}#notice{min-height:26px}#notice.error{color:#8f2f20}.badge{font-size:13px;padding:4px 10px;border-radius:30px;background:#e9eee4}a{color:#24563c}img{width:100px;height:120px;object-fit:cover;border-radius:10px}section[hidden],[hidden]{display:none!important}.course{border-top:1px solid #ddd;padding-top:12px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}#detail{white-space:normal}.address{white-space:pre-line}#coverage-zones{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0 14px}.zone-choice{display:flex;align-items:center;gap:8px;padding:10px;border:1px solid #dce2d6;border-radius:10px;background:#fbfcf9}.zone-choice input{width:20px;height:20px;margin:0;flex:none}.area-note{padding:12px;border-radius:12px;background:#f1f5eb}@media(max-width:480px){#coverage-zones{grid-template-columns:1fr}}button:focus-visible,a:focus-visible{outline:3px solid #ad8544;outline-offset:3px}@media(max-width:480px){main{padding:16px 14px 28px}.grid{grid-template-columns:1fr}}
   ${loginStyles}
+  ${login ? mmsTherapistNavigationCss : ""}
+  .auth-shell .mms-therapist-header{z-index:70;min-width:0;border-radius:14px}
+  .auth-footer .auth-ai-signature{display:block;width:112px;height:auto;margin-top:10px;object-fit:contain}
   .profile-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.profile-eyebrow{color:#3c6048;font-size:12px;letter-spacing:.12em;margin:0;font-weight:700}.profile-heading h2{margin:3px 0}.profile-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;overflow:visible;margin:16px 0}.profile-nav button{min-width:0;white-space:normal;padding:10px 5px;font-size:15px;line-height:1.4;min-height:54px}.course-shortcut{display:flex;width:100%;justify-content:space-between;margin-top:16px;background:linear-gradient(110deg,#173f2b,#2c6849);font-weight:700}fieldset{border:0;min-width:0;margin:0;padding:0}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}.profile-save{margin-top:24px;padding-top:18px;border-top:1px solid #dce2d6}.profile-save>button{width:100%;font-weight:700}.photo-section{border-top:1px solid #dce2d6;margin-top:24px;padding-top:18px}.course{padding:16px 0;margin-top:12px}.course-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}.course-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}.zone-conflict{margin-top:14px;padding:14px;border:1px solid #a15132;border-radius:12px;background:#fff7ed;color:#763d27}#zone-editor{margin-top:16px}#zone-summary{font-size:17px;font-weight:700;margin:0 0 12px}#profile-state[data-state="error"]{padding:12px;border-radius:12px;background:#fff0eb;color:#87381e}#courses-state{color:#354d3d}.zone-choice{min-height:48px;font-size:15px}.zone-choice span{min-width:0;overflow-wrap:anywhere}.zone-choice input{accent-color:#24563c}#photos label{display:flex;flex-direction:column;align-items:flex-start;gap:6px;max-width:150px}#photos input{width:24px;height:24px;margin:0}.course-head button{min-height:44px;font-size:14px}#profile-form{scroll-margin-top:16px}#profile-fields:disabled{opacity:.7}button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #9c7636;outline-offset:3px}@media(max-width:380px){.profile-nav button{font-size:14px}.course-fields{grid-template-columns:1fr}.profile-heading button{font-size:14px}}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*::before,*::after{animation:none!important;transition:none!important}}
-${MMS_GRAPHICS_CSS}${loginPhotoStyles}</style></head><body data-mms-graphics="therapist-v2" class="${login ? "auth-page" : ""}"><main class="${login ? "auth-shell" : ""}" data-mms-shell="native-workspace-v1" data-login="${login}">${loginHeader}${loginEntry}<div id="graphic-progress" hidden></div>
-  <div id="workspace" hidden><section class="card">${mmsGraphicIcon("online")}<h2 id="greeting"></h2><p id="readiness"></p><label>สถานะรับงาน<select id="availability"><option value="Available">Online · รับงานที่ตรงพื้นที่</option><option value="Unavailable">Offline · งดรับงาน</option><option value="Paused">พักรับงานชั่วคราว</option></select></label><p class="muted">เมื่อ Online คุณจะเห็นงานที่ตรงกับเขตบริการและคอร์สที่ยืนยันแล้ว เลือกดูรายละเอียดก่อนตอบรับได้ครับ</p><button id="save-availability">บันทึกสถานะ</button><button class="alt" id="refresh">รีเฟรช</button><button id="open-courses" class="course-shortcut" type="button">คอร์สและราคา <span aria-hidden="true">↗</span></button></section>
+${MMS_GRAPHICS_CSS}${loginPhotoStyles}
+/* Next experience: visual treatment only; existing controls and gates are preserved. */
+body[data-mms-graphics="therapist-v2"]{--family-forest:#07573e;--family-cream:#f7f7f2;--family-paper:#fffefb;--family-ink:#124c38;--family-line:#e0e8dd}
+[data-mms-graphics="therapist-v2"] .mms-work-header{background:radial-gradient(ellipse at 110% 100%,#42855b66,transparent 60%),linear-gradient(140deg,#07543e,#104b39);border-radius:0 0 2rem 2rem;margin:-20px -20px 24px;padding:32px 24px;color:#fffefb}
+[data-mms-graphics="therapist-v2"] .mms-work-header h1{color:#fffefb;font-size:clamp(1.5rem,6vw,2.2rem);letter-spacing:-.03em;overflow-wrap:normal}
+[data-mms-graphics="therapist-v2"] .mms-work-header .muted{color:#e0ede1}
+[data-mms-graphics="therapist-v2"] .card{border-radius:1.75rem;padding:1.25rem;box-shadow:0 10px 28px #183e2e09}
+[data-mms-graphics="therapist-v2"] :is(button,.button){border-radius:1rem;min-height:3rem;white-space:normal;line-height:1.5}
+[data-mms-graphics="therapist-v2"] :is(input,select,textarea){border-radius:1rem;min-height:3rem;border-color:#d4dfcf;background:#fffefb}
+[data-mms-graphics="therapist-v2"] label{font-weight:600;margin-top:.75rem}
+[data-mms-graphics="therapist-v2"] .muted{font-weight:400;color:#506858}
+[data-mms-graphics="therapist-v2"] #workspace>nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible;padding:.5rem;border:1px solid #e0e8dd;border-radius:1.5rem;background:#fffefb}
+[data-mms-graphics="therapist-v2"] #workspace>nav :is(button,a){font-size:1rem;gap:.5rem;min-width:0;}
+[data-mms-graphics="therapist-v2"] #workspace>nav .mms-icon{flex-shrink:0;width:1.25rem;height:1.25rem}
+[data-mms-graphics="therapist-v2"] .profile-nav{grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));padding:.375rem;background:#eaf1e4;border-radius:1.25rem}
+[data-mms-graphics="therapist-v2"] .profile-nav button{background:transparent;font-size:1rem;}
+[data-mms-graphics="therapist-v2"] .profile-nav button[aria-selected=true]{background:#07573e;color:#fff}
+[data-mms-graphics="therapist-v2"] .area-note{padding:1rem;border-radius:1.25rem;background:#edf4e6}
+[data-mms-graphics="therapist-v2"] .course{border:1px solid #e0e8dd;border-radius:1.25rem;padding:1rem;background:#fafbf6}
+[data-mms-graphics="therapist-v2"] .course-fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr))}
+[data-mms-graphics="therapist-v2"] .course-shortcut{background:#edf4e6;color:#07573e;border:1px solid #dae5d3}
+[data-mms-graphics="therapist-v2"] #logout{margin-top:1.5rem;background:transparent;text-decoration:underline}
+@media(max-width:22rem){[data-mms-graphics="therapist-v2"] #workspace>nav{grid-template-columns:1fr}[data-mms-graphics="therapist-v2"] .mms-work-header h1{font-size:1.4rem}}
+
+
+[data-mms-graphics="therapist-v2"] :is(h1,h2,h3){font-weight:700;letter-spacing:-.02em}
+.availability-help{margin:1rem 0;padding:.75rem 1rem;border:1px solid #e0e8dd;border-radius:1rem;background:#f7f9f1}
+.availability-help summary{cursor:pointer;font-weight:600;min-height:2rem}
+.availability-help summary:focus-visible{outline:3px solid #8bb85e;outline-offset:3px}
+</style></head><body data-mms-graphics="therapist-v2" class="${login ? "auth-page" : ""}"><main class="${login ? "auth-shell" : ""}" data-mms-shell="native-workspace-v1" data-login="${login}">${loginHeader}${loginEntry}<div id="graphic-progress" hidden></div>
+  <div id="workspace" hidden><section class="card">${mmsGraphicIcon("online")}<h2 id="greeting"></h2><p id="readiness"></p><label>สถานะรับงาน<select id="availability"><option value="Available">Online · รับงานที่ตรงพื้นที่</option><option value="Unavailable">Offline · งดรับงาน</option><option value="Paused">พักรับงานชั่วคราว</option></select></label><details class="availability-help"><summary>เงื่อนไขการรับงาน</summary><p class="muted">เมื่อ Online คุณจะเห็นงานที่ตรงกับเขตบริการและคอร์สที่ยืนยันแล้ว เลือกดูรายละเอียดก่อนตอบรับได้ครับ</p></details><button id="save-availability">บันทึกสถานะ</button><button class="alt" id="refresh">รีเฟรช</button><button id="open-courses" class="course-shortcut" type="button">คอร์สและราคา <span aria-hidden="true">↗</span></button></section>
   <nav aria-label="พื้นที่ทำงาน"><button data-tab="offers" aria-selected="true">${mmsGraphicIcon("offers")}งานเสนอให้คุณ</button><button data-tab="jobs" aria-selected="false">${mmsGraphicIcon("booking")}งานของฉัน</button><button data-tab="profile" aria-selected="false">${mmsGraphicIcon("profile")}โปรไฟล์และคอร์ส</button><a class="button alt" href="/male-massage/therapists/app/chat">แชตกับลูกค้า</a></nav>
   <section id="offers"><div id="offer-list"></div></section><section id="jobs" hidden><div id="job-list"></div></section>
-  <section id="profile" hidden aria-label="จัดการโปรไฟล์"><div class="profile-heading"><div><p class="profile-eyebrow">YOUR PROFILE</p><h2>จัดการโปรไฟล์</h2></div><button id="profile-retry" class="alt" type="button">ตรวจข้อมูลอีกครั้ง</button></div><p id="profile-state" role="status" aria-live="polite">กำลังตรวจข้อมูลโปรไฟล์ครับ</p>
+  <section id="profile" hidden aria-label="จัดการโปรไฟล์"><div class="profile-heading"><div><p class="profile-eyebrow">YOUR PROFILE</p><h2>โปรไฟล์ที่พร้อมให้เลือก</h2></div><button id="profile-retry" class="alt" type="button">ตรวจข้อมูลอีกครั้ง</button></div><p id="profile-state" role="status" aria-live="polite">กำลังตรวจข้อมูลโปรไฟล์ครับ</p>
   <nav class="profile-nav" role="tablist" aria-label="ส่วนของโปรไฟล์"><button type="button" role="tab" id="profile-tab-info" data-profile-section="info" aria-selected="true" aria-controls="profile-info">ข้อมูลและรูป</button><button type="button" role="tab" id="profile-tab-courses" data-profile-section="courses" aria-selected="false" aria-controls="profile-courses">คอร์สและราคา</button><button type="button" role="tab" id="profile-tab-zones" data-profile-section="zones" aria-selected="false" aria-controls="profile-zones">เขตบริการ</button></nav>
   <form id="profile-form" class="card" hidden novalidate><fieldset id="profile-fields"><legend class="sr-only">ข้อมูลโปรไฟล์ Therapist</legend>
   <section id="profile-info" role="tabpanel" aria-labelledby="profile-tab-info"><h3>ข้อมูลและรูป</h3><label>ชื่อที่แสดง<input id="display-name" required maxlength="120" autocomplete="nickname"></label><label>แนะนำตัว<textarea id="intro" maxlength="600" rows="3"></textarea></label><label>การแสดงโปรไฟล์<select id="visibility"><option value="hidden">เก็บไว้ส่วนตัว</option><option value="public">แสดงโปรไฟล์</option></select></label><div class="photo-section"><h3>รูปโปรไฟล์</h3><p class="muted">เลือกแสดงได้ไม่เกิน 6 รูป เก็บได้ไม่เกิน 12 รูป</p><div id="photos" class="row"></div><label>เพิ่มรูป JPEG / PNG / WebP ไม่เกิน 10 MB<input id="upload" type="file" accept="image/jpeg,image/png,image/webp"></label><button id="retry-upload" class="alt" type="button">ลองเพิ่มรูปที่เลือกอีกครั้ง</button><button id="save-photos" class="alt" type="button">บันทึกรูปที่แสดง</button></div></section>
@@ -258,6 +291,8 @@ export function therapistClient() {
     profileSection = "info"; showProfileSection("info");
   }
   const messages = {
+    THERAPIST_TELEGRAM_LINK_REQUIRED: "บัญชีนี้ยังไม่ได้เชื่อม Telegram ครับ ติดต่อทีม MMS เพื่อเชื่อมบัญชีก่อนเข้าใช้งาน",
+    THERAPIST_TELEGRAM_NOT_CONFIGURED: "ระบบยืนยัน Telegram ยังไม่พร้อมครับ ติดต่อทีม MMS ได้เลย",
     LIFF_INIT_FAILED: "LINE Mini App ยังยืนยันตัวตนไม่ได้ครับ ลองเปิด Mini App ใหม่อีกครั้ง",
     LINE_VERIFY_UNAVAILABLE: "ระบบตรวจบัญชี LINE ยังไม่พร้อมครับ กรุณาลองอีกครั้ง โดยไม่ต้องผูกบัญชีใหม่",
     THERAPIST_AUTH_UNAVAILABLE: "ระบบบัญชี Therapist ยังไม่พร้อมครับ กรุณาลองอีกครั้ง",
@@ -316,7 +351,10 @@ export function therapistClient() {
       const response = await fetch(path, { credentials: "same-origin", cache: "no-store", ...options, signal: controller.signal });
       if (epoch !== accountEpoch) throw Object.assign(new Error("STALE_RESPONSE"), { code: "STALE_RESPONSE" });
       progress?.received(step);
-      if (response.status === 204) { progress?.ready(step); return null; }
+      if (response.status === 204) {
+        if (path === P + "/api/auth/line") throw Object.assign(new Error("AUTH_INVALID_RESPONSE"), { code: "AUTH_INVALID_RESPONSE" });
+        progress?.ready(step); return null;
+      }
       const denied = response.status === 401 || response.status === 403;
       let body; try { body = await response.json(); } catch (_) { if(path===P+"/api/auth/line")throw Object.assign(new Error("AUTH_INVALID_RESPONSE"),{code:"AUTH_INVALID_RESPONSE"}); if (!denied) throw Object.assign(new Error("PROFILE_DATA_INVALID"), { code: "PROFILE_DATA_INVALID" }); }
       if (epoch !== accountEpoch) throw Object.assign(new Error("STALE_RESPONSE"), { code: "STALE_RESPONSE" });
@@ -334,7 +372,12 @@ export function therapistClient() {
       }
       if(body.data===undefined||body.data===null)throw Object.assign(new Error('PROFILE_INVALID_RESPONSE'),{code:'PROFILE_INVALID_RESPONSE'});
       if(path===A+'/service-zones'&&(!Array.isArray(body.data.zones)||body.data.zones.length===0))throw Object.assign(new Error('SERVICE_ZONE_CATALOG_INVALID'),{code:'SERVICE_ZONE_CATALOG_INVALID'});
-      if(path===P+'/api/auth/line'&&(!body.data||typeof body.data.therapist_id!=='string'||!body.data.therapist_id))throw Object.assign(new Error('AUTH_INVALID_RESPONSE'),{code:'AUTH_INVALID_RESPONSE'});
+      if (path === P + "/api/auth/line" &&
+          (body.data.telegram_required === true
+            ? typeof body.data.authorization_url !== "string"
+            : typeof body.data.therapist_id !== "string" || !body.data.therapist_id)) {
+        throw Object.assign(new Error("AUTH_INVALID_RESPONSE"), { code: "AUTH_INVALID_RESPONSE" });
+      }
       if(path===P+'/api/auth/profile'&&!validProfile(body.data)){
         if(body.data?.therapist_id&&body.data.therapist_id!==access?.therapist_id){clearPrivate();throw Object.assign(new Error('PROFILE_ACCOUNT_MISMATCH'),{code:'PROFILE_ACCOUNT_MISMATCH'});}
         throw Object.assign(new Error('PROFILE_DATA_INVALID'),{code:'PROFILE_DATA_INVALID'});
@@ -530,7 +573,7 @@ export function therapistClient() {
     if ($("zone-conflict-confirm")) $("zone-conflict-confirm").checked = false;
     await loadServiceZones(data, epoch);
     if (epoch !== accountEpoch || profile !== data) throw Object.assign(new Error("STALE_RESPONSE"), { code: "STALE_RESPONSE" });
-    $("profile-form").hidden = false; if ($("profile-state")) { $("profile-state").textContent = "ข้อมูลพร้อมแก้ไขครับ"; $("profile-state").dataset.state = "ready"; }
+    $("profile-form").hidden = false; if ($("profile-state")) { $("profile-state").textContent = "ข้อมูลพร้อมแก้ไข · " + (data.photos.length ? "มีรูปโปรไฟล์" : "ยังไม่มีรูปโปรไฟล์") + " · " + (data.courses.length ? "มีคอร์สและราคา" : "ยังไม่มีคอร์สและราคา") + " · ตรวจเขตบริการก่อนเปิดรับงาน"; $("profile-state").dataset.state = "ready"; }
     showProfileSection(profileSection);
   }
   async function retryServiceZones() {
@@ -629,7 +672,7 @@ export function therapistClient() {
     let explicitLogout = url.searchParams.get("logout") === "1";
     const hash = new URLSearchParams(url.hash.slice(1));
     const nested = url.searchParams.get("liff.state") || url.searchParams.get("liff_state") || "";
-    const primary = url.pathname.replace(/\/$/, "") === P || ["code", "liff.state", "liff_state"].some(key => url.searchParams.has(key));
+    const returningFromLine = url.searchParams.has("code") && url.searchParams.has("state");
     const state = new URL(nested || P + "/login", url.origin);
     let invite = url.searchParams.get("invite") || hash.get("invite") || state.searchParams.get("invite") || new URLSearchParams(state.hash.slice(1)).get("invite") || "";
     const storage = {
@@ -641,7 +684,6 @@ export function therapistClient() {
     else {
       try { const saved = JSON.parse(storage.get(storageKey)); if (saved?.until > Date.now()) invite = saved.token || ""; else storage.remove(storageKey); } catch (_) { storage.remove(storageKey); }
     }
-    if (!explicitLogout && !invite && !primary) { try { await api(P + "/api/auth/me"); location.replace(P + "/app"); return; } catch (_) {} }
     // Keep the invitation in the redirect too if browser storage is unavailable.
     const redirect = new URL(P + "/login", url.origin);
     if (invite) redirect.hash = new URLSearchParams({ invite }).toString();
@@ -652,7 +694,15 @@ export function therapistClient() {
       window.liff.logout();
       window.liff.login({ redirectUri: redirect.href });
     }
-    notice("ยืนยันผ่าน LINE เพื่อเข้าพื้นที่ Therapist ครับ");
+    const telegramResult = url.searchParams.get("telegram_verification");
+    const telegramMessages = {
+      expired: "การยืนยัน Telegram หมดอายุครับ กดยืนยันเพื่อเริ่มใหม่ได้เลย",
+      cancelled: "ยังยืนยัน Telegram ไม่เสร็จครับ กดยืนยันเพื่อลองอีกครั้ง",
+      account: "บัญชี Telegram ไม่ตรงกับโปรไฟล์ MMS ครับ กดยืนยันแล้วเลือกบัญชีที่เชื่อมไว้",
+      unavailable: "ตอนนี้ยืนยัน Telegram ไม่ได้ครับ ลองอีกครั้งได้เลย",
+    };
+    if (Object.hasOwn(telegramMessages, telegramResult)) notice(telegramMessages[telegramResult], true);
+    else notice("กดยืนยันผ่าน LINE เพื่อเข้าพื้นที่ Therapist ครับ");
     async function authenticate() {
       const progress = window.MmsGraphics; const step = progress?.begin("กำลังยืนยันผ่าน LINE ครับ");
       if (!window.liff) { const e = new Error("LIFF_UNAVAILABLE"); e.code = "LIFF_UNAVAILABLE"; throw e; }
@@ -678,19 +728,34 @@ export function therapistClient() {
       if (!window.liff.isLoggedIn()) { notice("กำลังเปิด LINE เพื่อยืนยันบัญชีครับ"); window.liff.login({ redirectUri: redirect.href }); return; }
       const token = window.liff.getIDToken();
       if (!token) { recoverLine(); return; }
+      let result;
       try {
-        await api(P + "/api/auth/line", json("POST", { id_token: token, ...(invite ? { invite_token: invite } : {}) }));
+        result = await api(P + "/api/auth/line", json("POST", { id_token: token, ...(invite ? { invite_token: invite } : {}) }));
       } catch (e) {
         // api() normally changes this handler on 401; preserve the auth retry.
         $("line-login").onclick = () => busy($("line-login"), authenticate);
         if (e.code === "LINE_ID_TOKEN_INVALID") { recoverLine(); return; }
         throw e;
       }
+      if (result?.telegram_required === true) {
+        let target;
+        try { target = new URL(result.authorization_url); } catch (_) {}
+        if (target?.origin !== "https://oauth.telegram.org" || target.pathname !== "/auth" || target.username || target.password) {
+          throw Object.assign(new Error("AUTH_INVALID_RESPONSE"), { code: "AUTH_INVALID_RESPONSE" });
+        }
+        storage.remove(recoveryKey);
+        history.replaceState(null, "", P + "/login");
+        notice("กำลังเปิด Telegram เพื่อยืนยันบัญชีที่เชื่อมไว้ครับ");
+        location.replace(target.href);
+        return;
+      }
       storage.remove(storageKey); storage.remove(recoveryKey);
       history.replaceState(null, "", P + "/login"); location.replace(P + "/app");
     }
-    $("line-login").onclick = () => busy($("line-login"), authenticate);
-    await busy($("line-login"), authenticate);
+    const verify = () => busy($("line-login"), authenticate);
+    $("line-login").onclick = verify;
+    $("retry").onclick = verify;
+    if (returningFromLine || explicitLogout) await verify();
   }
   let leftPage = false;
   document.addEventListener?.("visibilitychange", () => {

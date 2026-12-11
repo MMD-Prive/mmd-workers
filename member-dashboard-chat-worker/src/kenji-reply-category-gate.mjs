@@ -1,3 +1,5 @@
+import { interestCommand } from "./kenji-interest-intake.mjs";
+import { isKenjiPerVoiceDecision } from './kenji-line-per-voice-cases.mjs';
 import {entryTopicCommand} from './kenji-entry-topics.mjs';
 // Explicit opt-in; this module cannot change runtime controls or perform I/O.
 export function restrictedReplyCategories(env = {}) {
@@ -8,14 +10,48 @@ export function isExplicitCategoryCommand(event = {}, env = {}) {
   if (!restrictedReplyCategories(env) || event.type !== 'message' ||
       event.message?.type !== 'text' || event.source?.type !== 'user') return false;
   const command = String(event.message.text || '').normalize('NFKC').trim().toLowerCase();
-  return /^(checkpts|package|regis|apply)$/.test(command) || Boolean(entryTopicCommand(event));
+  return /^(package|regis|apply)$/.test(command) || Boolean(entryTopicCommand(event)) || Boolean(interestCommand(command));
 }
 export const CATEGORY_REPLY_GRANT = Symbol('kenji-approved-reply');
+const phase2StatusUrl = 'https://www.mmdbkk.com/member/liff?intent=status&world=public';
+const phase2Label = 'เช็กสิทธิ์และต่ออายุ';
+const phase2Start = Date.parse('2026-11-27T00:00:00+07:00');
+const phase2End = Date.parse('2026-12-14T00:00:00+07:00');
+const phase2Overview = 'CARE BACK Phase 2 เปิดตรวจสิทธิ์โปร 1+1 ถึง 13 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย สำหรับสมาชิกที่สมัครก่อน 30 ก.ย. 2569 และยังไม่เคยได้รับสิทธิ์ 1+1 ครับ\n\nสมัครใหม่หรือต่ออายุ Premium ตั้งแต่ 27 พ.ย. 2569 และยืนยันยอดภายใน 13 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย รับโบนัสเพิ่ม 90 วัน ครั้งเดียวต่อบัญชี ดูสิทธิ์ของบัญชีได้ที่ My Status ครับ';
+const phase2Replies = new Map([
+  ['care back', phase2Overview],
+  ['promotion', phase2Overview],
+  ['โปรเดือนนี้', phase2Overview],
+  ['โปรสมาชิก', 'สมาชิกปัจจุบันเช็กสิทธิ์ต่ออายุล่วงหน้าได้ครับ ถ้าเคยเป็นสมาชิกแต่ตรวจไม่พบข้อมูล ยังไม่ต้องสมัครหรือชำระซ้ำ กดปุ่มด้านล่างเพื่อตรวจสถานะใน MY MMD ก่อนครับ'],
+]);
+
+export function phase2MyStatusReply(event, env, now) {
+  if (!restrictedReplyCategories(env) || ![true, 'true'].includes(env.KENJI_LINE_APPROVED_PROMO_ENABLED) ||
+      event?.type !== 'message' || event?.message?.type !== 'text' || event?.source?.type !== 'user' ||
+      !Number.isFinite(now) || now < phase2Start || now >= phase2End) return null;
+  const command = String(event.message.text || '').normalize('NFKC').trim().toLowerCase();
+  const copy = phase2Replies.get(command);
+  return copy ? {
+    text: copy + '\n\n' + phase2StatusUrl,
+    intent: 'approved_promotion',
+    reply_source: 'care_back_canonical_public',
+    cta_route: phase2StatusUrl,
+  } : null;
+}
+
 export function membershipUriButton(decision) {
+  if (decision?.reply_source === 'care_back_canonical_public' && decision.intent === 'approved_promotion' &&
+      decision.cta_route === phase2StatusUrl && decision.text?.split('\n').at(-1) === phase2StatusUrl) {
+    return {label:phase2Label,uri:phase2StatusUrl};
+  }
   const routes = [
     'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview',
     'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&view=package',
   ];
+  if (decision?.reply_source === 'category_my_status' && decision.intent === 'approved_command' &&
+      decision.cta_type === 'identity_verification' && decision.cta_route === routes[0]) {
+    return {label:'ยืนยันตัวตนใน MY MMD',uri:routes[0]};
+  }
   return decision?.reply_source === 'category_checkpts' && decision.intent === 'approved_command' &&
     routes.includes(decision.cta_route) && decision.text?.endsWith(`เปิด My MMD → ${decision.cta_route}`)
     ? {label:'เปิด My MMD',uri:decision.cta_route} : null;
@@ -31,8 +67,11 @@ export function categoryReplyTransportAllowed(env, token, text, button = null, e
 }
 export function withCategoryReplyGrant(env, token, decision) {
   if (env?.KENJI_LINE_REPLY_CATEGORY_MODE !== 'approved_qa_promo') return env;
-  if (!decision?.text || !(decision.intent === 'approved_promotion' ||
-      (decision.intent === 'approved_command' && /^category_(checkpts|package|regis|apply|membership_intro|models|jobs|profile_link)$/.test(decision.reply_source)))) return env;
+  if (!decision?.text || !(isKenjiPerVoiceDecision(decision) ||
+      decision.intent === 'approved_promotion' ||
+      (decision.intent === 'safe_conversation' && decision.reply_source === 'category_public_model' &&
+        decision.model_success === true && /^(true|1|yes|on)$/i.test(String(env.LINE_KENJI_MODEL_ENABLED))) ||
+      (decision.intent === 'approved_command' && /^category_(private_navigation|public_navigation|checkpts|my_status|package|regis|apply|interest|private_info|membership_intro|models|jobs|profile_link|model_request_clarify|model_request_external|model_request_booking)$/.test(decision.reply_source)))) return env;
   const button = membershipUriButton(decision);
   return {...env, [CATEGORY_REPLY_GRANT]: Object.freeze({token, text:decision.text, button:button ? Object.freeze(button) : null})};
 }

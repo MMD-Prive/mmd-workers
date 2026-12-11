@@ -1,3 +1,5 @@
+import { privateThirtyPercentDeposit } from "../shared/sigil-deposit-start.mjs";
+import { readVerifiedSessionBalance } from "./verified-session-balance.js";
 import { confirmationRevision } from "../shared/confirmation-revision.mjs";
 import { stablePaymentRef } from "./unified-payment-proof.js";
 import { formulaValue } from "./lib/payment-primitives.js";
@@ -357,6 +359,14 @@ async function runConfirmationAck(request, env, trace) {
     if ((revision.confirmation_revision_required || seenRevision) && seenRevision !== revision.confirmation_revision) {
       return withCors(request, env, json({ok:false,error:"confirmation_details_changed_reload_required"},409));
     }
+    const depositDue = privateThirtyPercentDeposit(authorized.session.fields);
+    if (depositDue) {
+      trace.stage = "payment";
+      const balance = await readVerifiedSessionBalance(env, authorized.session);
+      if (balance.verified_deposit_thb < depositDue) {
+        return withCors(request, env, json({ok:false,error:"verified_deposit_required"},409));
+      }
+    }
     trace.stage = "write";
     const ack = await patchAcknowledgement(env, authorized.session, authorized.expectedRole);
     trace.stage = "complete";
@@ -385,7 +395,7 @@ const ACK_RECEIPT_CODES = new Set([
   "confirmation_token_not_active", "confirmation_token_record_invalid",
   "confirmation_token_record_mismatch", "session_not_found", "session_id_ambiguous",
   "confirmation_session_mismatch", "confirmation_change_pending",
-  "confirmation_details_changed_reload_required", "airtable_not_ready",
+  "confirmation_details_changed_reload_required", "verified_deposit_required", "airtable_not_ready",
   "airtable_request_failed", "confirmation_ack_failed"
 ]);
 

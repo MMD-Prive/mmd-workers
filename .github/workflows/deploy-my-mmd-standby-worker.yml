@@ -214,7 +214,21 @@ jobs:
           done
           test "${health_code:-}" = "200"
 
-          curl -sS -D "$RUNNER_TEMP/shell.headers" -o "$RUNNER_TEMP/shell.html" "$origin/member/liff-backup?intent=status&lang=th"
+          entry_path="/member/liff-backup?intent=status&lang=th"
+          expected="https://mmdbkk.com${entry_path}"
+          target="$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' "$origin${entry_path}")"
+          test "$target" = "302 $expected"
+          shell_code="$(curl -sS -D "$RUNNER_TEMP/shell.headers" -o "$RUNNER_TEMP/shell.html" -w '%{http_code}' "$expected")"
+          test "$shell_code" = "200"
+          grep -Fq "$BACKUP_LIFF_ID" "$RUNNER_TEMP/shell.html"
+          points_url="https://mmdbkk.com/member/liff-backup?intent=status&view=points"
+          result="$(curl --max-redirs 3 -sSL -o "$RUNNER_TEMP/points.html" -w '%{http_code} %{url_effective}' "$origin/my-mmd-backup/points")"
+          test "$result" = "200 $points_url"
+          grep -Fq 'id="points"' "$RUNNER_TEMP/points.html"
+          if grep -Fq 'window.location.assign(CANONICAL_POINTS_PATH)' "$RUNNER_TEMP/points.html"; then
+            echo "Standby Points would redirect again" >&2
+            exit 1
+          fi
           grep -qi '^x-mmd-route-owner: my-mmd-standby-worker' "$RUNNER_TEMP/shell.headers"
           grep -q 'data-mmd-standby="warm-v1"' "$RUNNER_TEMP/shell.html"
           grep -q '/pay/membership?source=line&amp;entry=standby' "$RUNNER_TEMP/shell.html"

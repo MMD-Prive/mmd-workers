@@ -37,12 +37,32 @@ export async function readEntitlements(env, fetchImpl = fetch) {
   return { records, truncated: true };
 }
 
+function profilePhotoUrl(client) {
+  const attachments = Array.isArray(client["Profile Photo"]) ? client["Profile Photo"] : [];
+  for (const attachment of [...attachments].reverse()) {
+    if (!["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"].includes(attachment?.type)) continue;
+    for (const candidate of [attachment.thumbnails?.small?.url, attachment.url]) {
+      try {
+        const url = new URL(candidate);
+        if (url.protocol === "https:" && !url.username && !url.password && !url.port
+          && url.hostname.endsWith(".airtableusercontent.com")) return url.href;
+      } catch { /* An attachment may have no thumbnail or usable URL. */ }
+    }
+  }
+  try {
+    const url = new URL(clean(client.line_picture_url, 800));
+    if (url.origin === "https://profile.line-scdn.net" && !url.username && !url.password) return url.href;
+  } catch { /* Older customer records may have no LINE profile image. */ }
+  return "";
+}
+
 export function makeTelegramLookup(env, fetchImpl = fetch) {
   const c = cfg(env);
-  return async function lookupTelegram(lineUserId) {
+  return async function lookupTelegram(lineUserId, { includeProfile = false, clientId = "" } = {}) {
     const id = clean(lineUserId, 80);
-    if (!id || /["\\]/.test(id)) return { state: "not_linked" };
-    const qs = new URLSearchParams({ maxRecords: "3", filterByFormula: `{line_user_id}="${id}"` });
+    if (!id && !(includeProfile && /^rec[A-Za-z0-9]{14}$/.test(clientId))) return { state: "not_linked" };
+    if (/["\\]/.test(id)) return { state: "not_linked" };
+    const qs = new URLSearchParams({ maxRecords: "3", filterByFormula: id ? `{line_user_id}="${id}"` : `RECORD_ID()="${clientId}"` });
     let data;
     try {
       data = await getJson(`https://api.airtable.com/v0/${c.base}/${c.clients}?${qs}`, c.token, fetchImpl);
@@ -52,7 +72,13 @@ export function makeTelegramLookup(env, fetchImpl = fetch) {
     const rows = (data.records || []).map((r) => r.fields || {});
     const verified = rows.filter((f) => clean(f.telegram_verification_status, 40).toLowerCase() === "verified" && clean(f.telegram_user_id, 40));
     const ids = new Set(verified.map((f) => clean(f.telegram_user_id, 40)));
-    if (ids.size === 1) return { state: "linked", telegram_user_id: [...ids][0] };
+    if (rows.length === 1 && (ids.size === 1 || includeProfile)) {
+      const client = rows[0];
+      const displayName = [client["Per Rename"], client.mmd_client_name, client["Client Name (Display)"], client["Client Name"], client.line_display_name]
+        .map((value) => clean(value, 100)).find(Boolean) || "";
+      const photoUrl = profilePhotoUrl(client);
+      return { state: ids.size ? "linked" : "not_linked", telegram_user_id: [...ids][0], display_name: displayName, photo_url: photoUrl };
+    }
     if (ids.size > 1 || rows.length > 1) return { state: "ambiguous" };
     return { state: "not_linked" };
   };

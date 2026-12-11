@@ -3,6 +3,9 @@ import { readTravelSession } from '../../shared/model-travel-store.mjs';
 import { assertTravelCustomer, cancelTravelSubmission, commitTravelSubmission, meetingBinding, prepareTravelSubmission, projectTravel, readBoundedTravelBody, resolveTravelEta, saveMeetingDetails, travelJson, travelPhotoResponse, uploadTravelPhoto } from '../../shared/model-travel-store.mjs';
 import { travelClock, travelEtaFromEvents } from '../../shared/model-travel-eta.mjs';
 import { customerSessionLifecycle as lifecycleOf } from '../../shared/model-travel-lifecycle.mjs';
+import { writeOwnedCustomerAftercare } from '../../events-worker/src/customer-aftercare-v2.js';
+import { readSigilAftercareInput, readSigilParticipantAftercare, sigilAftercareError, sigilAftercareJson, sigilAftercareSessionId, sigilCompletion, submitSigilAftercare } from '../../shared/sigil-aftercare.mjs';
+import { sigilAftercarePage } from '../../shared/sigil-aftercare-page.mjs';
 const DEFAULT_SESSIONS_TABLE = "Sessions";
 const SESSION_PATH = "/api/member/app/session/";
 const TERMINAL = new Set(["completed", "cancelled", "canceled"]);
@@ -18,7 +21,11 @@ export function isMemberAppSessionPath(input) {
 }
 
 export async function handleMemberAppSessionApi(request, env = {}, readSession) {
-  const path = normalizePath(new URL(request.url).pathname);
+  const url = new URL(request.url);
+  const path = normalizePath(url.pathname);
+  if (path === `${SESSION_PATH}current` && url.searchParams.get('view') === 'sigil-aftercare') {
+    return handleOwnedSigilAftercare(request, env, readSession);
+  }
   if (path === `${SESSION_PATH}travel` || path === `${SESSION_PATH}travel/photo`) {
     try {
       const method = request.method, url = new URL(request.url);
@@ -137,6 +144,29 @@ export async function handleMemberAppSessionApi(request, env = {}, readSession) 
   return json(await projectSession(refreshed, env));
 }
 
+async function handleOwnedSigilAftercare(request, env, readSession) {
+  try {
+    if (!['GET', 'POST'].includes(request.method)) return sigilAftercareJson({ ok: false, error: 'method_not_allowed' }, 405);
+    const url = new URL(request.url);
+    const sessionId = sigilAftercareSessionId(url);
+    const identity = await readSession(request, env);
+    if (!identity?.lineUserId) return sigilAftercareJson({ ok: false, error: 'member_session_required' }, 401);
+    const record = await findOwnedSessionById(env, identity, sessionId);
+    if (!record) return sigilAftercareJson({ ok: false, error: 'session_not_found' }, 404);
+    const context = { record, sessionId, role: 'customer', subject: identity.lineUserId, readOnly: identity.readGraceOnly === true };
+    if (request.method === 'POST') {
+      const input = await readSigilAftercareInput(request);
+      const result = await submitSigilAftercare(env, context, input,
+        data => writeOwnedCustomerAftercare(env, sessionId, data, fresh => owns(fresh, identity)));
+      return sigilAftercareJson(result);
+    }
+    const data = await readSigilParticipantAftercare(env, context);
+    return url.searchParams.get('format') === 'json'
+      ? sigilAftercareJson({ ok: true, ...data })
+      : sigilAftercarePage('customer', sessionId);
+  } catch (error) { return sigilAftercareError(error); }
+}
+
 async function findCurrentOwnedSession(env, identity) {
   const records = await listOwnedSessions(env, identity);
   const today = new Date().toISOString().slice(0, 10);
@@ -198,6 +228,7 @@ async function projectSession(record, env) {
   return {
     sessionId,
     lifecycle,
+    completion: sigilCompletion(fields),
     jobDate: dateOnly(fields.job_date || fields["Session Date"]) || null,
     jobTimeLabel: start && end ? `${start} – ${end}` : start || end || null,
     locationDisplay: clean(fields.location_name || fields["Location Name"], 240) || null,

@@ -1,0 +1,459 @@
+{
+ "$comment": "The exact module set the staging Worker serves. scripts/build-artifact.mjs copies each source to dist/<name> and refuses to build if any hash differs, so a change to a module must update its hash here in the same PR.",
+ "worker": "mmd-isolated-qa-staging",
+ "recordedFrom": {
+  "version": "0a85b522",
+  "recordedAt": "2026-12-08T09:30Z",
+  "how": "Cloudflare workers_get_worker_code, 65 modules, byte-compared. The live upload used gateway.mjs as its entry point; this record keeps entry3250.mjs as main."
+ },
+ "main": "entry3250.mjs",
+ "modules": [
+  {
+   "name": "account.mjs",
+   "source": "account.mjs",
+   "sha256": "93ef2e0ac8362a26271aea9d039ed9393445e5832f397635992b8bd1b0378bd9",
+   "bytes": 3820
+  },
+  {
+   "name": "agent-race-harness.mjs",
+   "source": "agent-race-harness.mjs",
+   "sha256": "0b53fc379020dfa616cce9ffce0eda8197f50f679e2644a2f814ad60f122cfc6",
+   "bytes": 2087
+  },
+  {
+   "name": "blackcard-page.mjs",
+   "source": "blackcard-page.mjs",
+   "sha256": "890c06af2a55f2ee1a8631d61f578885d1ae64c26d9087217a23b786c4124c3e",
+   "bytes": 4193
+  },
+  {
+   "name": "booking-flow.mjs",
+   "source": "booking-flow.mjs",
+   "sha256": "3d4dee1170b9d28b82a54b38aef0484f3f2bcba9b5d353d0f3de34f4908062f0",
+   "bytes": 7912
+  },
+  {
+   "name": "booking-qa-gateway.mjs",
+   "source": "booking-qa-gateway.mjs",
+   "sha256": "d4d6da420736cf13003889511ce7d2ac7d184dd111b497e6bbbb647aa0a94a00",
+   "bytes": 14863
+  },
+  {
+   "name": "booking-test-api.mjs",
+   "source": "booking-test-api.mjs",
+   "sha256": "1af724f1183aa83c0c63e7d2098242585605d23fded52163a974027672c4c3a9",
+   "bytes": 4349
+  },
+  {
+   "name": "callback-home.mjs",
+   "source": "callback-home.mjs",
+   "sha256": "b78e7b474a960d9621863ecf46b2ddb82785bf1296b171d23c692ba4396a9a0c",
+   "bytes": 8008
+  },
+  {
+   "name": "care-back-poster.mjs",
+   "source": "care-back-poster.mjs",
+   "sha256": "26bcd1f94e69da6b34b44ecdf7fc226b3de0d47defa02b149b54989a8421fad4",
+   "bytes": 381404
+  },
+  {
+   "name": "cases.mjs",
+   "source": "cases.mjs",
+   "sha256": "f7fe2aa9328b63c0b85138521a24894a95cf25284254fc09863df2418fabdfbc",
+   "bytes": 761
+  },
+  {
+   "name": "companion-preview.mjs",
+   "source": "companion-preview.mjs",
+   "sha256": "f4a86c4f32aa8fe89a4ac107d060b558b53bce03a715067cc455500e869867a5",
+   "bytes": 2389
+  },
+  {
+   "name": "curated-03e3931b.mjs",
+   "source": "curated-03e3931b.mjs",
+   "sha256": "72bb51366facb4b5a3d4f24f107e382265663313f4453b41916f62f189308a98",
+   "bytes": 25524
+  },
+  {
+   "name": "curated-publication.mjs",
+   "source": "curated-publication.mjs",
+   "sha256": "45067145f8387cf5f205f22925c4f2e8acb671f8bdc85fea9d22a5c05ab6e5b5",
+   "bytes": 5444
+  },
+  {
+   "name": "discovery-home.mjs",
+   "source": "discovery-home.mjs",
+   "sha256": "e7c8d924c397e0e896b630cae94ed2c8680313ea4991545b51d557538bb9a48e",
+   "bytes": 1794588
+  },
+  {
+   "name": "discovery-next-ver.mjs",
+   "source": "next-lv/discovery-next-ver.mjs",
+   "sha256": "73de6fab298955fa6f3a1bac1c6e4adf2b0b7340e2eac32a5019b2992e587472",
+   "bytes": 24296
+  },
+  {
+   "name": "entry-brand.mjs",
+   "source": "entry-brand.mjs",
+   "sha256": "d4038a051b73ef55b2b9d150f2a869c5621a9fc53f936c35657d386546a4d438",
+   "bytes": 2142
+  },
+  {
+   "name": "curated-payment-history.mjs",
+   "source": "curated-payment-history.mjs",
+   "bytes": 2117,
+   "sha256": "89b3ba05316faf10f3c1e5dc3e2df4f8f51aa3a47eb0c11a483f506c30164a0e"
+  },
+  {
+   "name": "entry3250.mjs",
+   "source": "entry3250.mjs",
+   "sha256": "d689683e738cc5ea35a19deecfed220ce9cb2d086e42348d5ad0041f0f0a1f4c",
+   "bytes": 5202
+  },
+  {
+   "name": "renewal-tracking-qa.mjs",
+   "source": "renewal-tracking-qa.mjs",
+   "sha256": "5ca890fe5922abeb30917b662fa3ea140256ed0d952893ab6b0eb82de4a49c70",
+   "bytes": 4974
+  },
+  {
+   "name": "entrypoints.mjs",
+   "source": "entrypoints.mjs",
+   "sha256": "6fe80b31c1360f2aef23d5079ff2af837cdc741eb606e4c016858f30fb40694f",
+   "bytes": 786
+  },
+  {
+   "name": "fixture3250.mjs",
+   "source": "fixture3250.mjs",
+   "sha256": "3a708b2c359401802ead2c267599b62278998600304bc583e08c13bc69c4b64e",
+   "bytes": 1882
+  },
+  {
+   "name": "gateway.mjs",
+   "source": "gateway.mjs",
+   "sha256": "c56a7b0d9cc10ee8d94e6a66b6035e5fa7a4b6c7c50a204ce838ac184e9b5078",
+   "bytes": 19795
+  },
+  {
+   "name": "hardlock-art.mjs",
+   "source": "hardlock-art.mjs",
+   "sha256": "bb9529e959483e11165d39bd1f776ec9edac4f310eb0fa414405b1847a80fc19",
+   "bytes": 3263746
+  },
+  {
+   "name": "hardlock-home.mjs",
+   "source": "next-lv/hardlock-home.mjs",
+   "sha256": "881fd8cd3204287d4282ec80ffd108b8597066d8df33b39b532f9a8a1cd15e9c",
+   "bytes": 16796
+  },
+  {
+   "name": "home-session-audit.mjs",
+   "source": "home-session-audit.mjs",
+   "sha256": "62cb93a7b0319f163ca1003e15b9d8b14fed0987afc1d94b319297c8e1aabbab",
+   "bytes": 2002
+  },
+  {
+   "name": "identity-verification.mjs",
+   "source": "identity-verification.mjs",
+   "sha256": "f986bc78913fa28d56b8f04ad21dc1e4f15bb532e3ddeecb9787dba525855635",
+   "bytes": 2700
+  },
+  {
+   "name": "kenji-cta-qa.mjs",
+   "source": "kenji-cta-qa.mjs",
+   "sha256": "42191464b6a95e761f1c8c1dda9b1699af15cc62382249f79a465a948ec0adf4",
+   "bytes": 1619563
+  },
+  {
+   "name": "kenji-concierge-art.mjs",
+   "source": "kenji-concierge-art.mjs",
+   "sha256": "d3f633b9dfeb720c1128413e861681661abb904255f39b904bda2031596ebaa4",
+   "bytes": 140302
+  },
+  {
+   "name": "kenji-booking-art.mjs",
+   "source": "kenji-booking-art.mjs",
+   "sha256": "804b8aa33b2cb5c84e2deb627d9220bb48fc47103808a90cc22c55f19b3a24d6",
+   "bytes": 184124
+  },
+  {
+   "name": "kenji-skin.mjs",
+   "source": "kenji-skin.mjs",
+   "sha256": "b696f519f667b6ab4f1c94f0c61c58515135dc52dc7fbfe1dec6951ad7d7d7a1",
+   "bytes": 3877
+  },
+  {
+   "name": "kenji41-entry.mjs",
+   "source": "kenji41-entry.mjs",
+   "sha256": "b834d55aba107238aa0f1d8cd6c677bac3e88b7af982620d473b0c0b80235772",
+   "bytes": 20522
+  },
+  {
+   "name": "latest-qa-links.mjs",
+   "source": "latest-qa-links.mjs",
+   "sha256": "4bf55df5e01423509b5f26afcb16eb82f29eb976866cbeab16855bfbf9e2581b",
+   "bytes": 1318
+  },
+  {
+   "name": "liff-home-return-shell.mjs",
+   "source": "liff-home-return-shell.mjs",
+   "sha256": "6071e0e6290db68226662cb820594e3ff04dc53547d0341942aa00ae81adb7b6",
+   "bytes": 15541
+  },
+  {
+   "name": "liff-public-config.mjs",
+   "source": "liff-public-config.mjs",
+   "sha256": "be16fe7ffb3b8edb808abb11b7f3058701bd256dead363c1f58efd2d8392ba8e",
+   "bytes": 185
+  },
+  {
+   "name": "liff-verify-art.mjs",
+   "source": "liff-verify-art.mjs",
+   "sha256": "9efe21c3195718ac6c72f3ab1197fc3938d1f8f6d43c40fae76820e174d9dcb2",
+   "bytes": 96884
+  },
+  {
+   "name": "locale-art.mjs",
+   "source": "locale-art.mjs",
+   "sha256": "6326f767568c9efb470522ba0240c0c078a41f91c6de51f7bf4c2868cc80ce74",
+   "bytes": 397832
+  },
+  {
+   "name": "locale-fonts.mjs",
+   "source": "locale-fonts.mjs",
+   "sha256": "7faceb555f1763138450af416b965aa91582012e8d54d2a7fae745056200c780",
+   "bytes": 649466
+  },
+  {
+   "name": "locale-home-qa.mjs",
+   "source": "locale-home-qa.mjs",
+   "sha256": "8087981ede5481b9ba28651291fd26364b00a2671371da55236e3479b326b82b",
+   "bytes": 4626
+  },
+  {
+   "name": "marker.mjs",
+   "source": "marker.mjs",
+   "sha256": "f3d849f300028b496135a1a74aa630cea0145c42eb4298d7fcd2bccddddacabd",
+   "bytes": 923
+  },
+  {
+   "name": "marker3250.mjs",
+   "source": "marker3250.mjs",
+   "sha256": "4408df7edada39d35201fabaa9f329d7d826923aa799073cfa1611a4415cabb2",
+   "bytes": 877
+  },
+  {
+   "name": "member-entitlement-resolver.js",
+   "source": "member-entitlement-resolver.js",
+   "sha256": "2e06992fcd9b40d8b375d6bae5aaeddef6e6b001f59c6e29dac254e051d0628d",
+   "bytes": 11398
+  },
+  {
+   "name": "member-locale.mjs",
+   "source": "member-locale.mjs",
+   "sha256": "ab8eb6b2dfcb127cef353f1aa57cd3195f4491c14e0d98c5d409d94e2ba67a8b",
+   "bytes": 39338
+  },
+  {
+   "name": "my-mmd-home-return.mjs",
+   "source": "my-mmd-home-return.mjs",
+   "sha256": "47ee3b875f6aab62acc09fec26988fa13eaf369f457c8b941d930e6566e1b4a7",
+   "bytes": 6567
+  },
+  {
+   "name": "next-lv-assets.mjs",
+   "source": "next-lv/next-lv-assets.mjs",
+   "sha256": "f9f2bcaf041d3171be2f43fa82634ff91bda9a130068f992facca607cd7812b8",
+   "bytes": 5267304
+  },
+  {
+   "name": "next-lv-bootstrap.mjs",
+   "source": "next-lv/next-lv-bootstrap.mjs",
+   "sha256": "47f4ead1325ae9c3b6e3711b2d1dc54680792d41f7957bb2a72f671c4a4eabd1",
+   "bytes": 705680
+  },
+  {
+   "name": "owner-access.mjs",
+   "source": "owner-access.mjs",
+   "sha256": "3b6062ee56e3283361a63038a00cd0521c7b1b84300b759227da27379e2eb686",
+   "bytes": 2827
+  },
+  {
+   "name": "personal-main-access-qa.mjs",
+   "source": "personal-main-access-qa.mjs",
+   "sha256": "3b8a2e6bb622d3fea2691e140943094dfa77b27cf4c472e84e6266317a213943",
+   "bytes": 21034,
+   "generatedFrom": "next-lv/personal-main-access-qa.mjs (esbuild --bundle --format=esm, run from the repo root)"
+  },
+  {
+   "name": "points.mjs",
+   "source": "points.mjs",
+   "sha256": "0e0e947fa92f8b1952c21ced87911062fc5d4c2aac47cd9140cd88b29cda51ec",
+   "bytes": 416
+  },
+  {
+   "name": "pr23-art.mjs",
+   "source": "pr23-art.mjs",
+   "sha256": "0adc6a024b184015cee376b3226abd1f49135c81fac1fae5002c699296881dff",
+   "bytes": 1609837
+  },
+  {
+   "name": "pr23-pages.mjs",
+   "source": "pr23-pages.mjs",
+   "sha256": "608c854bf7a9b6eb751db83e90cb87ce67e5ed74a1b79fd21a6a8846871a538c",
+   "bytes": 128935
+  },
+  {
+   "name": "private-entry-qa.mjs",
+   "source": "private-entry-qa.mjs",
+   "sha256": "9ce285013025788a1c5c83bff4429e7899b90e5b7522aea68a1b2cb75f3653fa",
+   "bytes": 22374
+  },
+  {
+   "name": "private-handoff/customer-identity.mjs",
+   "source": "private-handoff/customer-identity.mjs",
+   "sha256": "bf450d5bf67855813ad1d44fd589d148a0782edb88df2ab93332b6dcd11e1365",
+   "bytes": 3102
+  },
+  {
+   "name": "private-handoff/private-binding.mjs",
+   "source": "private-handoff/private-binding.mjs",
+   "sha256": "06e89beb1b9692b5f58970221c370de8df27ee3575c5022b96ef9c616327c3f1",
+   "bytes": 682
+  },
+  {
+   "name": "private-handoff/served-adapter.mjs",
+   "source": "private-handoff/served-adapter.mjs",
+   "sha256": "9dcb7b84e7b65069f3b97055a7118bb37570e8ae3440a64a308c9c9396bc836b",
+   "bytes": 5446
+  },
+  {
+   "name": "private-handoff/surface.mjs",
+   "source": "private-handoff/surface.mjs",
+   "sha256": "7f44e2593cf5d6bf9d8b5feb88109f594aee3aadeb409c2da0ed47de7dc5c79e",
+   "bytes": 11153
+  },
+  {
+   "name": "private-handoff/worker.mjs",
+   "source": "private-handoff/worker.mjs",
+   "sha256": "fdec953da77ab62bfb07d0c7803ec00e6f90bc87531926c1a9b42fc8b366f5d6",
+   "bytes": 7686
+  },
+  {
+   "name": "private-home-qa.mjs",
+   "source": "private-home-qa.mjs",
+   "sha256": "77c984d84c316a1e1beaa5036823ca0fff5475363b4558e8fb1f21690ffae20a",
+   "bytes": 825
+  },
+  {
+   "name": "private-verified-home.mjs",
+   "source": "private-verified-home.mjs",
+   "sha256": "5436753bcf56dbfc30a0851724385ccba20f00a10e66999709f9b9ef737e7f76",
+   "bytes": 169391
+  },
+  {
+   "name": "qa-home-wallet-readers.mjs",
+   "source": "qa-home-wallet-readers.mjs",
+   "sha256": "1cb7cd40979573c54b079332c23cac4cdad4091f41328ded34e2a26ddddf09ab",
+   "bytes": 17701
+  },
+  {
+   "name": "recent-qa.mjs",
+   "source": "recent-qa.mjs",
+   "sha256": "d77bab2c9c3acf5f18798b37076a03f513d34fee25594f07ea82e46b4e9a1d4d",
+   "bytes": 2626
+  },
+  {
+   "name": "screens.mjs",
+   "source": "screens.mjs",
+   "sha256": "386fd5ac477bd57b39341392a8b87877bfad76dd309b381b753e73ebef8ee2a1",
+   "bytes": 2492
+  },
+  {
+   "name": "server-home-audit.mjs",
+   "source": "server-home-audit.mjs",
+   "sha256": "0cbe73b8dfa06f6f1fae7e3fce09365101349aa8566b713e9c16f0fdbfba2e02",
+   "bytes": 5511
+  },
+  {
+   "name": "staging-access.mjs",
+   "source": "staging-access.mjs",
+   "sha256": "88112925cffc48585b12e1bddaa6eef997fb868f33ecc86b13db117c4d7c82ed",
+   "bytes": 1922
+  },
+  {
+   "name": "store.mjs",
+   "source": "store.mjs",
+   "sha256": "03c899de1fb221159aa1a824c48886847295b085c25469a996216110fda32fee",
+   "bytes": 6673
+  },
+  {
+   "name": "ui.mjs",
+   "source": "ui.mjs",
+   "sha256": "120938ea2d461ca70e065f7611073281db960f4a89fae9cae52992d30e739090",
+   "bytes": 7222
+  },
+  {
+   "name": "isolated-qa-staging-worker/real-member-link-capture.mjs",
+   "source": "real-member-link-capture.mjs",
+   "bytes": 1340,
+   "sha256": "8fec0111eb84e231a6fc98a88ffd549736f6ecdec71c09dbb05025cf3d24c466"
+  },
+  {
+   "name": "isolated-qa-staging-worker/sigil-member-entry.mjs",
+   "source": "sigil-member-entry.mjs",
+   "bytes": 17448,
+   "sha256": "a57ab923c2ca21f236ccd80425f3d23b3d700c74fecc5de3e38f684cb3b16a36"
+  },
+  {
+   "name": "shared/member-worlds.mjs",
+   "source": "../shared/member-worlds.mjs",
+   "bytes": 3408,
+   "sha256": "b1716f69f45dec5c3b521b292d61c20897fb3aaa05398d2ebd9348f1a762f425"
+  }
+ ],
+ "bindings": {
+  "$comment": "Names the modules read from env, by how the code uses them. Targets, IDs and values are not recorded here: confirm them against the live Worker settings in Cloudflare before any wrangler deploy. Secrets stay in Cloudflare secrets; plain vars are kept by keep_vars = true.",
+  "confirmedAgainstLiveSettings": false,
+  "services": [
+   "QA_AUTH",
+   "NEXT_LV_SKIN_QA",
+   "QA_MEMBER_PAGES",
+   "KENJI_QA_BFF",
+   "BOOKING_SKIN",
+   "BLACKCARD_QA",
+   "QA_LINE_PROFILE"
+  ],
+  "r2": [
+   "QA_STORAGE"
+  ],
+  "kv": [],
+  "vars": [
+   "QA_ENABLED",
+   "PRIVATE_HANDOFF_QA",
+   "PRIVATE_QA_CUSTOMER_REGISTRATION_ENABLED",
+   "KENJI_QA_SYNTHETIC_CHAT_ENABLED",
+   "CARE_BACK_STAGING_MODE",
+   "LIFF_ID",
+   "LINE_LIFF_ID",
+   "QA_LIFF_ID",
+   "AIRTABLE_BASE_ID",
+   "QA_LINE_SUBJECT",
+   "PRIVATE_QA_CLIENT_BY_SUBJECT",
+   "PRIVATE_QA_MODEL_BY_VERIFIED_ID",
+   "PRIVATE_QA_VERIFIED_FIXTURE_CLIENT"
+  ],
+  "secrets": [
+   "AIRTABLE_API_KEY",
+   "QA_HOME_MEMBERSHIP_SECRET",
+   "QA_AUTH_RESOLVER_SECRET",
+   "LIFF_SESSION_SECRET",
+   "AUTH_SERVICE_SIGIL_BOOKING_TO_MEMBER_PAGES"
+  ],
+  "optional": {
+   "$comment": "Read only after checking they exist; absent on c2e48dcd, so those features stay off. Not required for deploy.",
+   "PRIVATE_BOOKING_QA": "service (RPC) — private-handoff/served-adapter.mjs returns null / disabled when missing",
+   "LIFF_IDENTITY_KV": "kv — qa-home-wallet-readers.mjs returns null when missing"
+  }
+ }
+}

@@ -6,6 +6,7 @@ import {
 } from "./index.js";
 import {
   isKenjiLv5LineOperationalCandidate,
+  parseKenjiLv5LineIntent,
   resolveKenjiLv5LineOperationalDecision,
 } from "./kenji-lv5-line-operational.mjs";
 import {
@@ -24,6 +25,7 @@ import {
 } from "./kenji-line-booking-accumulator.mjs";
 import { careBackOctoberReply } from "./kenji-care-back-october.mjs";
 import { isCheckptsShortcut } from "./checkpts-command.mjs";
+import { readKenjiPerTakeover } from "./kenji-per-case.mjs";
 
 const LINE_REPLY_URL = "https://api.line.me/v2/bot/message/reply";
 
@@ -299,11 +301,10 @@ export async function tryHandleKenjiLv5LineOperationalRequest(request, env = {},
   if (runtime?.ok !== true || controls.all_kenji_mutations === true) return null;
   const replyAllowed = isLineReplyAllowed(env, controls);
 
-  const accumulator = await accumulateKenjiLineBookingDraft({ env, event, currentIntent }).catch(() => null);
-  const operationalCandidate = isKenjiLv5LineOperationalCandidate(event, currentIntent)
-    || accumulator?.accepted === true
-    || accumulator?.active === true;
-  if (!operationalCandidate) return null;
+  const paymentSlip = currentIntent === "payment_slip" && parseKenjiLv5LineIntent(event, currentIntent)?.type === "payment_slip";
+  const booking = paymentSlip ? null : await accumulateKenjiLineBookingDraft({ env, event, currentIntent }).catch(() => null);
+  const accumulator = booking?.accepted === true ? booking : null;
+  if (!accumulator && !isKenjiLv5LineOperationalCandidate(event, currentIntent)) return null;
 
   const preCapture = await captureIncompleteDepositDraft(env, event, currentIntent, accumulator)
     .catch(() => ({ attempted: true, executed: false, status: "booking_intent_capture_failed" }));
@@ -408,7 +409,8 @@ export async function tryHandleKenjiLv5LineOperationalRequest(request, env = {},
     if (typeof ctx?.waitUntil === "function") ctx.waitUntil(actionStateWrite);
     else await actionStateWrite;
   }
-  const delivery = replyAllowed
+  const owner = replyAllowed ? await readKenjiPerTakeover(env, event.source.userId) : null;
+  const delivery = replyAllowed && owner?.ok === true && owner.taken !== true
     ? await sendReply(env, replyToken(event), decision.text)
     : { ok: false, suppressed: true, error: "line_auto_reply_paused" };
   const p4Attempted = p4?.result?.attempted === true;

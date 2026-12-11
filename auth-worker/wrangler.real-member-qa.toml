@@ -1,0 +1,20 @@
+name = "mmd-auth-worker-qa-real-member-reader"
+main = "src/qa-approved-profile-entry.mjs"
+compatibility_date = "2026-07-02"
+workers_dev = false
+preview_urls = false
+
+# Inject at runtime from the approved QA secret store:
+# AIRTABLE_API_KEY: the approved read-only Airtable credential.
+# QA_REAL_MEMBER_LINK: the single verified LINE QA-to-member mapping.
+# QA_REAL_MEMBER_READER_SECRET: shared only with the QA Member Pages reader client.
+
+[vars]
+QA_SIGIL_PACKAGE_READ_ENABLED = "true"
+# QA-only Premium fixture stops at midnight UTC on this date.
+QA_SIGIL_TEST_PACKAGE_EXPIRES_ON = "2026-12-15"
+AIRTABLE_BASE_ID = "appsV1ILPRfIjkaYg"
+AIRTABLE_TABLE_MEMBER_PACKAGES = "member_packages"
+AIRTABLE_MEMBER_PACKAGES_MEMBER_ID_FIELD = "member_id"
+AIRTABLE_TABLE_MEMBERS = "Members"
+AIRTABLE_MEMBERS_LINE_USER_ID_FIELD = "line_id"

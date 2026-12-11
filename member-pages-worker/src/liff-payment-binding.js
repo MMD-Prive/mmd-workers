@@ -101,6 +101,9 @@ export async function completeValidatedLiffPaymentIntent(request, guardedRespons
   }
 
   const payment = validateCanonicalPayment(upstream.payload, session.session_id);
+  if (session.liff_intent === "signup" && upstream.payload?.amount !== amountThb) {
+    return failClosed(guardedResponse, "LIFF_SIGNUP_PAYMENT_AMOUNT_MISMATCH", "Payment setup could not be verified safely.", 409);
+  }
   if (!payment.ok) {
     return failClosed(guardedResponse, "PAYMENTS_WORKER_CONTRACT_INVALID", "Payment setup is temporarily unavailable.", 502);
   }

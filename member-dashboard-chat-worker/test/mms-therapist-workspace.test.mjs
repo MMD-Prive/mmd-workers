@@ -110,12 +110,22 @@ test('customer wildcard preserves the existing Therapist auth and app API author
   }
 });
 test('rendered client parses without interpolating backend data',()=>{
-  for(const login of [false,true]){const html=renderTherapistWorkspace(login);const script=html.match(/<script>([\s\S]*?)<\/script>/)[1];new vm.Script(script);assert.equal(html.includes('innerHTML'),false);}
+  for(const login of [false,true]){const html=renderTherapistWorkspace(login);for(const [,script] of html.matchAll(/<script>([\s\S]*?)<\/script>/g))new vm.Script(script);assert.equal(html.includes('innerHTML'),false);}
 });
 test('mobile login keeps MMS branding, access guidance, and functional LINE controls',async()=>{
   const response=await maybeHandleTherapistWorkspace(new Request(origin+path+'/login'),{MMS_THERAPIST_UI_SOURCE:'native'});
   const html=await response.text();
-  for(const marker of ['class="auth-page"','class="auth-shell"','LINE Seed Sans TH','data:image/svg+xml;base64,',THERAPIST_AI_LOGO_PATH,'alt="Male Massage AI"','Online / Offline','เลือกเขตบริการ','ดูงานใกล้คุณ','id="line-login"','id="notice"','.auth-card #notice.error{background:#271612;color:#ffe0d2','id="retry"','https://liff.line.me/2011425652-YqK1F6y8','data-login="true"'])assert.ok(html.includes(marker),marker);
+  for(const marker of ['class="auth-page"','class="auth-shell"','LINE Seed Sans TH','6a8605ce469f1080c3c57ebe_mms-logo-horizontal-light.svg',THERAPIST_AI_LOGO_PATH,'alt="Male Massage AI"','Online / Offline','เลือกเขตบริการ','ดูงานใกล้คุณ','id="line-login"','id="notice"','.auth-card #notice.error{background:#271612;color:#ffe0d2','id="retry"','https://liff.line.me/2011425652-YqK1F6y8','data-login="true"'])assert.ok(html.includes(marker),marker);
+  const navigation = html.match(/<nav class="mms-therapist-destinations"[^>]*>([\s\S]*?)<\/nav>/)?.[1] || "";
+  assert.deepEqual([...navigation.matchAll(/<a href="([^"]+)"/g)].map(([, route]) => route), [
+    "/therapists",
+    "/apply/mms-therapist-benefits",
+    "/apply/mms-therapist-rules",
+    "/male-massage/apply/mms-fast-track",
+    "/apply/mms-therapist",
+    "/male-massage/therapists/login",
+  ]);
+  assert.match(navigation, /href="\/male-massage\/therapists\/login" aria-current="page">เข้า MY THERAPIST/);
   assert.equal(html.includes('คุยกับพี่เปอร์'),false);
   assert.match(response.headers.get('content-security-policy'),/font-src data: https:\/\/cdn\.prod\.website-files\.com/);
   const profile=await maybeHandleTherapistWorkspace(new Request(origin+path+'/me'),{MMS_THERAPIST_UI_SOURCE:'native'});
@@ -379,7 +389,7 @@ test('bare LIFF endpoint and callbacks use native login', async () => {
     assert.equal(res.status,200);assert.match(await res.text(),/data-login="true"/);
   }
 });
-function loginHarness({url=origin+path+'/login?invite=test-invite', saved=null, loggedIn=true, token='valid-token', error=null, unavailableStorage=false, initNever=false, fastTimeout=false, initError=false, authResponse=null, networkError=false}={}) {
+function loginHarness({url=origin+path+'/login?invite=test-invite', saved=null, loggedIn=true, token='valid-token', error=null, unavailableStorage=false, initNever=false, fastTimeout=false, initError=false, authResponse=null, networkError=false, pressVerify=true}={}) {
   const ids=['notice','entry','workspace','line-login','greeting','readiness','availability','save-availability','refresh','retry','offers','jobs','profile','offer-list','job-list','profile-form','display-name','intro','base-zone','coverage-zones','zone-status','visibility','courses','photos','upload','save-photos','add-course','logout','detail','save-profile','profile-save-status','verified-services','profile-info','profile-courses','profile-zones','profile-photos','zone-search','zone-summary','retry-zones','course-empty'];
   const els=Object.fromEntries(ids.map(id=>[id,new Element()]));
   const data=new Map(saved||[]), requests=[], redirects=[];let logouts=0;
@@ -389,6 +399,7 @@ function loginHarness({url=origin+path+'/login?invite=test-invite', saved=null, 
     window:{sessionStorage:{getItem(k){if(unavailableStorage)throw Error();return data.get(k)||null;},setItem(k,v){if(unavailableStorage)throw Error();data.set(k,v);},removeItem(k){data.delete(k);}},liff:{async init(){if(initError)throw new Error('private SDK detail must not be displayed');if(initNever)await new Promise(()=>{});},isLoggedIn:()=>loggedIn,getIDToken:()=>token,logout(){logouts++;},login(o){redirects.push(o.redirectUri);}}},
     location:{href:url,hash:parsed.hash,pathname:parsed.pathname,assign(u){redirects.push(u);},replace(u){redirects.push(u);}},history:{replaceState(){}},URL,URLSearchParams,Response,Date,Map,Set,Array,Object,Number,String,JSON,AbortController,DOMException,setTimeout:fastTimeout?(fn,ms)=>ms===12000?setImmediate(fn):setTimeout(fn,ms):setTimeout,clearTimeout,crypto:globalThis.crypto};
   vm.runInNewContext('('+therapistClient.toString()+')(45)',context);
+  if (pressVerify && !parsed.searchParams.has('logout') && !(parsed.searchParams.has('code') && parsed.searchParams.has('state'))) void els['line-login'].click();
   return {els,data,requests,redirects,get logouts(){return logouts;}};
 }
 test('query invite reaches backend and is removed only after success',async()=>{
@@ -414,7 +425,46 @@ test('expired saved invitation is never used and failed access keeps current inv
   const h=loginHarness({error:'THERAPIST_ACCESS_DENIED'});await settle();assert.ok(h.data.has('mms-therapist-invite-v1'));assert.equal(h.redirects.length,0);
   const expired=loginHarness({url:origin+path+'/login',saved:[['mms-therapist-invite-v1',JSON.stringify({token:'expired',until:Date.now()-1})]]});await settle();assert.equal(JSON.parse(expired.requests.at(-1).options.body).invite_token,undefined);
 });
-test('LIFF primary and secondary redirects each initialize without another tap',async()=>{
+test('fresh Therapist login waits for Verify before authentication or navigation', async () => {
+  for (const url of [origin + path, origin + path + '/login', origin + path + '/login?invite=test-invite']) {
+    const h = loginHarness({ url, pressVerify: false });
+    await settle();
+    assert.deepEqual(h.requests, []);
+    assert.deepEqual(h.redirects, []);
+    assert.equal(h.els['line-login'].disabled, false);
+    await h.els['line-login'].click();
+    assert.equal(h.redirects.at(-1), path + '/app');
+  }
+});
+test('Verify starts Telegram only after LINE and retains the invite while Telegram is pending', async () => {
+  const authorizationUrl = 'https://oauth.telegram.org/auth?state=fixture-state';
+  const h = loginHarness({
+    pressVerify: false,
+    authResponse: () => Response.json({ ok: true, data: { telegram_required: true, authorization_url: authorizationUrl } }),
+  });
+  await settle();
+  assert.deepEqual(h.requests, []);
+  assert.deepEqual(h.redirects, []);
+  await h.els['line-login'].click();
+  assert.deepEqual(h.requests.map(request => request.url), [path + '/api/auth/line']);
+  assert.deepEqual(h.redirects, [authorizationUrl]);
+  assert.ok(h.data.has('mms-therapist-invite-v1'));
+  assert.match(h.els.notice.textContent, /Telegram/);
+});
+test('Telegram cancellation or an invalid authorization destination keeps the login page usable', async () => {
+  const cancelled = loginHarness({ url: origin + path + '/login?telegram_verification=cancelled', pressVerify: false });
+  await settle();
+  assert.deepEqual(cancelled.requests, []);
+  assert.deepEqual(cancelled.redirects, []);
+  assert.match(cancelled.els.notice.textContent, /ยังยืนยัน Telegram ไม่เสร็จ/);
+  const invalid = loginHarness({
+    authResponse: () => Response.json({ ok: true, data: { telegram_required: true, authorization_url: 'https://other.example/auth' } }),
+  });
+  await settle();
+  assert.deepEqual(invalid.redirects, []);
+  assert.equal(invalid.els.retry.hidden, false);
+});
+test('Verify works from both Therapist LIFF entry paths',async()=>{
   for(const url of [origin+path,origin+path+'/login']){
     const h=loginHarness({url});await settle();assert.equal(h.redirects.at(-1),path+'/app');assert.equal(h.els['line-login'].disabled,false);
   }
@@ -425,17 +475,26 @@ test('stalled LIFF initialization releases the button with a useful fallback',as
 });
 
 const webflowLogin = readFileSync(new URL('../../webflow/mms/therapist-login/therapist-login.js', import.meta.url), 'utf8');
-function webflowHarness({error=null, callback=false}={}) {
+function webflowHarness({error=null, callback=false, data={}}={}) {
   const button=new Element(), state=new Element(), values=new Map(), calls=[], redirects=[];
-  const url=origin+path+'/login?invite=webflow-invite'+(callback?'&code=oauth':'');
+  const url=origin+path+'/login?invite=webflow-invite'+(callback?'&code=oauth&state=fixture':'');
   const root={dataset:{authReady:'true',liffId:'dedicated-liff',authEndpoint:path+'/api/auth/line'},querySelector:selector=>selector.includes('state-copy')?state:button};
   const window={location:{href:url,assign:target=>redirects.push(target)},history:{replaceState(){}},sessionStorage:{getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)},liff:{async init(){},isLoggedIn:()=>true,getIDToken:()=> 'token',logout(){},login:options=>redirects.push(options.redirectUri)}};
-  vm.runInNewContext(webflowLogin,{window,document:{getElementById:()=>root},URL,URLSearchParams,Date,JSON,String,fetch:async(url,options)=>{calls.push(JSON.parse(options.body));return error?Response.json({ok:false,error:{code:error}},{status:401}):Response.json({ok:true,data:{}});}});
+  vm.runInNewContext(webflowLogin,{window,document:{getElementById:()=>root},URL,URLSearchParams,Date,JSON,String,fetch:async(url,options)=>{calls.push(JSON.parse(options.body));return error?Response.json({ok:false,error:{code:error}},{status:401}):Response.json({ok:true,data});}});
   return {button,state,values,calls,redirects};
 }
 test('Webflow compatibility login sends query invite and resumes callbacks',async()=>{
   const h=webflowHarness();await h.button.click();assert.equal(h.calls[0].invite_token,'webflow-invite');assert.equal(h.values.has('mms-therapist-invite-v1'),false);
   const callback=webflowHarness({callback:true});await settle();assert.equal(callback.calls[0].invite_token,'webflow-invite');
+});
+test('Webflow login opens Telegram only after Verify and keeps the first-link invite while pending', async () => {
+  const authorizationUrl = 'https://oauth.telegram.org/auth?state=fixture';
+  const h = webflowHarness({ data: { telegram_required: true, authorization_url: authorizationUrl } });
+  assert.deepEqual(h.calls, []);
+  assert.deepEqual(h.redirects, []);
+  await h.button.click();
+  assert.deepEqual(h.redirects, [authorizationUrl]);
+  assert.ok(h.values.has('mms-therapist-invite-v1'));
 });
 test('Webflow failed LINE authentication keeps invite and bounds fresh login',async()=>{
   const h=webflowHarness({error:'LINE_ID_TOKEN_INVALID'});await h.button.click();assert.ok(h.values.has('mms-therapist-invite-v1'));assert.equal(new URLSearchParams(new URL(h.redirects[0]).hash.slice(1)).get('invite'),'webflow-invite');

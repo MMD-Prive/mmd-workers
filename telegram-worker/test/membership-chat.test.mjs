@@ -288,7 +288,7 @@ test("explicit owner handoff commands retain their original handler", async () =
   assert.equal(body.flow, "hype_owner_handoff_transition");
 });
 
-test("HYPE private acquisition route offers services without asking for gender", async () => {
+test("HYPE asks for gender privately before handing Preview leads to LINE", async () => {
   const sent = mockTelegram();
   const { status, body } = await receiveUpdate({
     update_id: 200,
@@ -296,11 +296,13 @@ test("HYPE private acquisition route offers services without asking for gender",
   });
   assert.equal(status, 200);
   assert.equal(body.flow, "hype_preview_lead_routing");
-  assert.doesNotMatch(sent[0].text, /ผู้หญิง|เพศ|gender/i);
+  assert.match(sent[0].text, /เลือกเพศ/);
   assert.deepEqual(sent[0].reply_markup.inline_keyboard, [
+    [{ text: "ผู้หญิง", callback_data: "fcg|female" }, { text: "ผู้ชาย", callback_data: "fcg|male" }],
+    [{ text: "นอนไบนารี", callback_data: "fcg|nonbinary" }, { text: "อื่น ๆ", callback_data: "fcg|other" },
+      { text: "ไม่ระบุ", callback_data: "fcg|prefer_not_to_say" }],
     [{ text: "สมัครสมาชิกใหม่", url: "https://www.mmdbkk.com/pay/membership" }],
     [{ text: "ต่ออายุสมาชิก", url: "https://www.mmdbkk.com/member/liff?intent=renew" }],
-    [{ text: "ดูหนุ่ม ๆ · คุยต่อทาง LINE", url: "https://lin.ee/xRqsALs" }],
     [{ text: "กลับไป Telegram Preview", url: "https://t.me/MMDPriveTH" }],
   ]);
 });
@@ -320,7 +322,7 @@ test("private acquisition starts offer membership and MMD links without reading 
   const sent = mockTelegram();
   let reads = 0;
   const authority = { fetch() { reads++; throw new Error("Start must not read personal context"); } };
-  for (const text of ["/start route", "/start", "/start@mmdprivebot"]) {
+  for (const text of ["/start", "/start@mmdprivebot"]) {
     const { body } = await receiveUpdate({ message: {
       text, chat: { id: 123456, type: "private" },
       from: { id: 123456, is_bot: false, first_name: "ผู้หญิง", username: "female" },
@@ -339,13 +341,46 @@ test("private acquisition starts offer membership and MMD links without reading 
 
 test("private acquisition preserves configured MMD LINE and Preview destinations", async () => {
   const sent = mockTelegram();
-  await receiveUpdate({ message: { text: "/start route", chat: { id: 123456, type: "private" },
+  await receiveUpdate({ message: { text: "/start", chat: { id: 123456, type: "private" },
     from: { id: 123456, is_bot: false },
   } }, { ...runtime(), MMD_LINE_OFC_URL: "https://line.me/test-mmd", TELEGRAM_PREVIEW_CHANNEL_URL: "https://t.me/testPreview" });
   assert.deepEqual(sent.at(-1).reply_markup.inline_keyboard.flat().map(button => button.url), [
     "https://www.mmdbkk.com/pay/membership", "https://www.mmdbkk.com/member/liff?intent=renew",
     "https://line.me/test-mmd", "https://t.me/testPreview",
   ]);
+});
+
+test("Preview callback hands off only from the sender's private chat with an opaque link", async () => {
+  const sent = [];
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    sent.push({ method: new URL(url).pathname.split("/").at(-1), payload: JSON.parse(options.body) });
+    return Response.json({ ok: true, result: { message_id: 100 } });
+  };
+  const handoff = "a1".repeat(35);
+  const env = { ...runtime(), MEMBER_FIRST_CONTACT: { async fetch(request) {
+    requests.push({ url: request.url, payload: await request.json() });
+    return Response.json({ ok: true, handoff });
+  } } };
+  const callback = {
+    id: "callback-1", data: "fcg|female",
+    from: { id: 123456 }, message: { chat: { id: 123456, type: "private" } },
+  };
+  const received = await receiveUpdate({ callback_query: callback }, env);
+  assert.equal(received.body.flow, "hype_preview_first_contact");
+  assert.deepEqual(requests.map((item) => item.payload), [{ gender: "female" }]);
+  assert.equal(sent[0].method, "answerCallbackQuery");
+  const message = sent[1].payload;
+  const link = new URL(message.reply_markup.inline_keyboard[0][0].url);
+  assert.equal(link.hostname, "miniapp.line.me");
+  assert.equal(link.searchParams.get("intent"), "first-contact");
+  assert.equal(link.searchParams.get("handoff"), handoff);
+  assert.doesNotMatch(JSON.stringify(message), /female|ผู้หญิง/);
+
+  const rejected = await receiveUpdate({ callback_query: { ...callback, message: { chat: { id: 123456, type: "group" } } } }, env);
+  assert.equal(rejected.body.flow, "hype_preview_gender_ignored");
+  assert.equal(requests.length, 1);
+  assert.equal(sent.length, 2);
 });
 
 test("public or edited acquisition starts never read private routing context", async () => {
@@ -381,5 +416,7 @@ test("HYPE advertises approved signup and renewal terms through Bangkok October 
   t.mock.timers.setTime(Date.parse("2026-11-01T00:00:00+07:00"));
   await receiveUpdate(start);
   assert.doesNotMatch(sent.at(-1).text, /CARE BACK|รับเพิ่มฟรี|31 ต.ค./);
-  assert.equal(sent.at(-1).reply_markup.inline_keyboard.length, 4);
+  assert.deepEqual(sent.at(-1).reply_markup.inline_keyboard.flat().filter((button) => button.url).map((button) => button.url), [
+    "https://www.mmdbkk.com/pay/membership", "https://www.mmdbkk.com/member/liff?intent=renew", "https://t.me/MMDPriveTH",
+  ]);
 });

@@ -105,7 +105,7 @@ const authorized={production_approved:true,approval_ref:'fixture',approved_sha:s
 
 test('approval-only is the explicit safe default; missing or invalid modes never release',()=>{
  assert.match(workflow,/execution_mode:[\s\S]*?type: choice\s+required: true\s+default: approval_boundary_only/);
- assert.deepEqual([...workflowJobs.keys()],['production-approval','approval-boundary-only','release','lv15-release','nightline-release','care-back-november-release','my-mmd-home-release']);
+ assert.deepEqual([...workflowJobs.keys()],['production-approval','approval-boundary-only','release','lv15-release','nightline-release','care-back-november-release','my-mmd-home-release','private-liff-signup-release','my-status-3337-release','cta-3359-release']);
  for(const execution_mode of [undefined,'','invalid',true,false]) {
    for(const id of workflowJobs.keys()) assert.equal(jobCondition(id)(dispatch,{...authorized,execution_mode}),false);
  }
@@ -118,6 +118,20 @@ test('approval-only and release are mutually exclusive even with all release inp
    assert.equal(jobCondition('approval-boundary-only')(dispatch,inputs),execution_mode==='approval_boundary_only');
    assert.equal(jobCondition('release')(dispatch,inputs),execution_mode!=='approval_boundary_only');
  }
+});
+
+test('My Status dispatch selects only the owner preflight and the #3337 release',()=>{
+ const inputs={...authorized,execution_mode:'my-status-3337'};
+ assert.deepEqual([...workflowJobs.keys()].filter(id=>jobCondition(id)(dispatch,inputs)),['production-approval','my-status-3337-release']);
+});
+
+test('CTA dispatch selects only the preflight and the reviewed Member Pages release',()=>{
+ const inputs={...authorized,execution_mode:'cta-3359'};
+ assert.deepEqual([...workflowJobs.keys()].filter(id=>jobCondition(id)(dispatch,inputs)),['production-approval','cta-3359-release']);
+ const job=workflowJobs.get('cta-3359-release');
+ assert.match(job,/environment: member-pages-code-only-owner/);
+ assert.match(job,/needs: \[production-approval\]/);
+ assert.match(job,/node scripts\/cta-3359-release.mjs member-pages-worker/);
 });
 
 test('every job rejects automatic events, wrong branch, SHA drift and missing owner authorization',()=>{
@@ -153,7 +167,7 @@ test('approval-only execution surface has no write credential, release command, 
  assert.deepEqual([...job.matchAll(/^          ([A-Z_]+):/gm)].map(match=>match[1]),['GH_TOKEN','APPROVAL_REF','APPROVED_SHA']);
  const header=workflow.split('\njobs:')[0];
  assert.doesNotMatch(header,/secrets\.|^env:|: write|id-token/);
- assert.equal((workflow.match(/secrets\./g)||[]).length,9);
+ assert.equal((workflow.match(/secrets\./g)||[]).length,12);
  assert.ok(workflowJobs.get('release').includes('secrets.CLOUDFLARE_API_TOKEN'));
 });
 
@@ -268,3 +282,13 @@ test('LV15 mode is isolated behind the same owner gate and requires exact baseli
  assert.equal(jobCondition('nightline-release')({...dispatch,event_name:'push'},{...authorized,execution_mode:'nightline-artifact'}),false);
  assert.doesNotMatch(job,/wrangler|routes|migration|secret put|release-source/);
  });
+
+test('Private LIFF signup release requires exact inputs and existing owner approval',()=>{
+ const job=workflowJobs.get('private-liff-signup-release');
+ const inputs={...authorized,execution_mode:'private-liff-signup-delta',patch_manifest:'manifest',expected_manifest_sha256:'manifest-hash',expected_module_sha256:'module-hash'};
+ assert.match(job,/needs: \[production-approval\]/);
+ assert.match(job,/environment: member-pages-code-only-owner/);
+ assert.match(job,/APPROVED_SOURCE_SHA: acb03e584b53bb8a8b2b4da21d7ad9dfe5ae5563/);
+ for(const id of workflowJobs.keys())assert.equal(jobCondition(id)(dispatch,inputs),['production-approval','private-liff-signup-release'].includes(id));
+ for(const key of Object.keys(inputs))assert.equal(jobCondition('private-liff-signup-release')(dispatch,{...inputs,[key]:''}),false);
+});

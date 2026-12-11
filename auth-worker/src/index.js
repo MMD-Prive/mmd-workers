@@ -1,3 +1,5 @@
+import { readQaSigilWorld } from "./customer-360-resolver.js";
+import { currentPrivateAccess } from "../../sigil-booking-worker/src/current-private-access.js";
 // MMD / SIGIL Access Core
 // First-party passwordless auth for Webflow + Cloudflare Workers + Airtable.
 // Endpoints:
@@ -27,6 +29,7 @@ const TIER_RANK = {
   blackcard: 6,
 };
 
+const PRIVATE_BOOKING_QA_PATH = "/__internal/qa/private-booking";
 const MEMBER_STATUS_RESOLVER_PATH = "/__internal/member-status/resolve";
 const MEMBER_STATUS_RESOLVER_DIAGNOSTIC_PATH = "/__internal/member-status/diagnostic";
 const MEMBER_PROFILE_RESOLVER_PATH = "/__internal/member-profile/read";
@@ -67,6 +70,10 @@ export default {
 
       if (path === "/v1/auth/logout" && request.method === "POST") {
         return handleLogout(request, env);
+      }
+
+      if (path === PRIVATE_BOOKING_QA_PATH && request.method === "GET") {
+        return readPrivateBookingFixtures(request, env);
       }
 
       if (path === MEMBER_STATUS_RESOLVER_PATH && request.method === "POST") {
@@ -345,6 +352,50 @@ async function handleInternalMemberStatusDiagnostic(request, env) {
 // member-pages-worker and is sent only over the authenticated service binding.
 // The response intentionally excludes email, phone, payment data, notes, risk,
 // raw LINE identity, Airtable record IDs, and history older than one year.
+export async function handleQaMemberMatch(request, env) {
+  const respond = (status) => json(request, env, status, { confirmed: status === 200 });
+  const expected = env.QA_REAL_MEMBER_READER_SECRET;
+  const received = request.headers.get("x-mmd-qa-reader-secret") || "";
+  if (typeof expected !== "string" || expected.length < 32 ||
+      expected === env.MEMBER_STATUS_RESOLVER_SECRET ||
+      received.length !== expected.length || !safeEqual(expected, received)) return respond(404);
+
+  try {
+    const body = await readStrictJsonObject(request);
+    if (!body || Object.keys(body).length !== 1) return respond(403);
+    const match = await lookupApprovedQaMember(request, env, body.lineSubject);
+    if (match.status !== 200) return respond(match.status);
+    const { member, memberId } = match;
+    if (new URL(request.url).pathname !== "/__internal/qa-sigil-profile") return respond(200);
+    if (env.QA_SIGIL_PACKAGE_READ_ENABLED !== "true") return respond(503);
+    const world = await withMemberStatusAirtableDeadline(request, env, signal =>
+      readQaSigilWorld(env, normalizeMemberRecord(member), (key, params) =>
+        airtableList(env, table(env, key), { ...params, signal, requireRecordsArray: true })));
+    if (!world || world.state === "checking") return respond(503);
+    // "none" (no SĪGIL package on this member) is a confirmed answer, passed through as-is.
+    if (world.state !== "none" && (!["active", "grace", "expired"].includes(world.state) || !world.tier)) return respond(403);
+    return Response.json({ world, memberId }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch {
+    return respond(503);
+  }
+}
+
+// Server-only lookup shared by the QA Reader's authenticated HTTP and bound RPC entrypoints.
+export async function lookupApprovedQaMember(request, env, subject) {
+  const link = JSON.parse(env.QA_REAL_MEMBER_LINK);
+  if (!isCanonicalLineUserId(link?.qaSubject) || !isCanonicalLineUserId(link?.recordSubject) ||
+      typeof link.memberId !== "string" || !link.memberId.trim() || /^MMD-STAGING-/i.test(link.memberId)) {
+    return { status: 503 };
+  }
+  if (subject !== link.qaSubject) return { status: 403, outsideApprovedLink: true };
+  const matches = await withMemberStatusAirtableDeadline(request, env, signal =>
+    findMemberRecordsByLineUserId(env, link.recordSubject, { signal, requireRecordsArray: true, requireComplete: true }));
+  if (matches.length > 1) return { status: 409 };
+  const member = matches[0];
+  if (!member || normalizeMemberRecord(member).member_id !== link.memberId) return { status: 403 };
+  return { status: 200, member, memberId: link.memberId };
+}
+
 async function handleInternalMemberProfileRead(request, env) {
   if (!isInternalMemberStatusResolverRequest(request, env)) {
     return json(request, env, 404, { ok: false, error: { code: "NOT_FOUND", message: "Route not found" } });
@@ -1058,6 +1109,7 @@ async function findMemberRecordsByLineUserId(env, lineUserId, options = {}) {
   return airtableList(env, table(env, "MEMBERS"), {
     filterByFormula: `{${field}}=${formulaString(lineUserId)}`,
     maxRecords: 2,
+    requireComplete: options.requireComplete,
     signal: options.signal,
     requireRecordsArray: options.requireRecordsArray === true,
     classifyResolverFailures: options.classifyResolverFailures === true,
@@ -1245,6 +1297,7 @@ async function airtableList(env, tableName, params = {}) {
     if (params.classifyResolverFailures) throw memberStatusResolverFailure("malformed_response");
     throw new Error("Airtable list response is malformed");
   }
+  if (params.requireComplete && data.offset) throw new Error("Incomplete member lookup");
   return data.records || [];
 }
 
@@ -1524,3 +1577,25 @@ export const testInternals = {
   normalizeServiceWorkType,
   pointsLedgerDedupeKey,
 };
+
+async function readPrivateBookingFixtures(request, env) {
+  const reply = (body, status) => Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+  if (env.AIRTABLE_BASE_ID !== "app_auth_staging_fixture" || !env.AIRTABLE_HTTP
+      || !isInternalMemberStatusResolverRequest(request, env)) return reply({}, 404);
+  const fixtures = [
+    ["current", "recStageCurrent01", "MMD-STAGING-CURRENT-01"],
+    ["returning", "recStageReturn01", "MMD-STAGING-RETURNING-01"],
+  ];
+  try {
+    const outcomes = await Promise.all(fixtures.map(async ([label, recordId, memberId]) => {
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("mmd-discovery-member-v1:" + memberId));
+      const viewerRef = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+      const access = await currentPrivateAccess(request, env, recordId, viewerRef, { throwOnUnavailable: true });
+      const allowed = access.allowedFolders.length > 0 && access.snapshot.capability_state.active.includes("private_premium");
+      return [label, allowed ? "allow" : "deny"];
+    }));
+    return reply(Object.fromEntries(outcomes), 200);
+  } catch {
+    return reply({}, 503);
+  }
+}

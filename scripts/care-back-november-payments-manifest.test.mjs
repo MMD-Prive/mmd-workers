@@ -48,7 +48,7 @@ test('pinned live function bytes are complete, parseable and reviewed', () => {
 
 test('recovered production selector agrees with canonical paid-time policy across all cohorts', () => {
   for (const package_code of ['standard', 'premium', 'vip', 'black_card', ''])
-  for (const paid_at of ['2026-07-31T16:59:59Z', '2026-08-01T00:00:00+07:00', '2026-10-31T23:59:59+07:00', '2026-11-01T00:00:00+07:00', '2026-11-30T23:59:59+07:00', '2026-12-31T23:59:59+07:00', '2027-01-01T00:00:00+07:00', 'invalid'])
+  for (const paid_at of ['2026-07-31T16:59:59Z', '2026-08-01T00:00:00+07:00', '2026-10-31T23:59:59+07:00', '2026-11-01T00:00:00+07:00', '2026-11-30T23:59:59+07:00', '2026-12-02T23:59:59.999+07:00','2026-12-03T00:00:00+07:00','2026-12-31T23:59:59+07:00', '2027-01-01T00:00:00+07:00', 'invalid'])
   for (const prior_expire_at of ['2027-02-28T12:00:00+07:00', '2026-10-01T12:00:00+07:00', '2026-05-01T12:00:00+07:00', '2024-01-01T12:00:00+07:00', ''])
   for (const action of ['renewal', 'signup', 'other'])
   for (const existing_member of [true, false]) {
@@ -64,6 +64,14 @@ test('recovered production selector agrees with canonical paid-time policy acros
       assert.equal(historical.bonus_months, 6);
       assert.equal(current[package_code==='premium'?'bonus_years':'bonus_days'],package_code==='premium'?1:180);
       assert.match(current.code,/^reconfirmed_/);
+    } else if (package_code === 'standard' && action === 'signup' && !existing_member
+      && Date.parse(paid_at) >= Date.parse('2026-12-03T00:00:00+07:00')
+      && Date.parse(paid_at) < Date.parse('2027-01-01T00:00:00+07:00')) {
+      assert.equal(historical, null);
+      assert.deepEqual(current, {
+        code: 'care_back_first_standard_december_2026', bonus_days: 180, bonus_years: 0,
+        label: 'CARE BACK +180 days', starts_at: '2026-12-03T00:00:00+07:00',
+      });
     } else assert.deepEqual(historical, current, JSON.stringify(input));
   }
 });

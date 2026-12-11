@@ -1,5 +1,10 @@
+import { dispatchPaymentNotification, drainPaymentNotifications } from "../shared/payment-notification-outbox.mjs";
+import { verifyBoundRedCardReview } from "./red-card-checkout.js";
+import { RED_CARD_CHECKOUT_MARKER } from "../shared/red-card-purchase-contract.mjs";
 import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMembershipPromotion, isProtectedPrivateMembership, privateRenewalTiming, privateRenewalBaseYears } from "../shared/membership-promotion-policy.mjs";
 import { constantTimeEqual, formulaValue, httpError } from "./lib/payment-primitives.js";
+import { PUBLIC_MEMBERSHIP_CATALOG } from "../shared/payment-intelligence.mjs";
+import { syncLiffProofProjection } from "./liff-proof-projection.mjs";
 
 const REVIEW_SOURCE = "payment_review_console";
 const LINE_OFC_SOURCE = "line_ofc_payment_ingress";
@@ -47,7 +52,7 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
     const paymentRef = text(body.payment_ref || body.transaction_ref, 180);
     const amountThb = positiveAmount(body.amount_thb ?? body.amount);
     const paymentStage = normalizeStage(body.payment_stage || body.stage || body.payment_type);
-    const sessionId = text(body.session_id, 180);
+    let sessionId = text(body.session_id, 180);
     const memberEmail = email(body.member_email || body.email);
     const packageCode = canonicalPackage(body.package_code || body.package);
     const paymentMethod = text(body.payment_method, 80);
@@ -103,6 +108,15 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
     if (proofRef !== paymentRef) throw httpError(409, "payment_proof_reference_mismatch");
     if (Math.abs(proofAmount - amountThb) > 0.009) throw httpError(409, "payment_proof_amount_mismatch");
 
+    let boundRedCard = false;
+    if (!emailLessRecovery && (paymentStage === "membership" || isPublicPackage(packageCode) || isPublicSession(sessionId))) {
+      const publicOrder = await verifyPublicReviewedOrder(env, { paymentRef, paymentStage, sessionId, packageCode, amountThb, memberId, memberRecordId, memberEmail });
+      if (publicOrder) {
+        sessionId = publicOrder.sessionId;
+        boundRedCard = publicOrder.boundRedCard;
+      }
+    }
+
     let recovery = null;
     if (emailLessRecovery) {
       recovery = await validateEmailLessRecovery(env, {
@@ -134,7 +148,7 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
       paid_at: text(fields.paid_at || fields["Payment Date"], 80) || undefined,
       notes: recovery
         ? `${source} proof_id=${proofId}; reviewed_by=${reviewActor}; recovered_member_id=${recovery.member_id}; line_identity=${recovery.line_user_id}`
-        : `${source} proof_id=${proofId}; reviewed_by=${reviewActor}`,
+        : `${source} proof_id=${proofId}; reviewed_by=${reviewActor}${boundRedCard ? `; ${RED_CARD_CHECKOUT_MARKER}` : ""}`,
     };
 
     const response = await notifyTrusted(notifyBody, { request, env, ctx });
@@ -175,6 +189,9 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
       }));
     }
 
+    const liffProofSync = paymentStage === "membership" && proofVerification.verified
+      ? await syncLiffProofProjection(env, { ...proof, fields: { ...fields, status: "verified" } })
+      : { status: "not_applicable" };
     const headers = new Headers(response.headers);
     headers.set("content-type", "application/json; charset=utf-8");
     headers.set("cache-control", "no-store, private");
@@ -198,6 +215,7 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
       membership_promotion: materialization?.promotion || undefined,
       downstream_access_reconcile_required: Boolean(materialization),
       proof_verification: proofVerification,
+      liff_proof_sync: liffProofSync,
       proof_reconciled: proofVerification.verified === true,
       proof_reconcile_failed: proofVerification.ok === false,
     }), { status: response.status, headers });
@@ -406,6 +424,179 @@ function activationBlocked(fields = {}, includeRevoked = false) {
     .some(value => ["blocked", "suspended", ...(includeRevoked ? ["revoked"] : [])].includes(code(value)));
 }
 
+function isPublicPackage(value) { return Object.hasOwn(PUBLIC_MEMBERSHIP_CATALOG, value); }
+function isPublicSession(value) { return value.startsWith("publicmem_"); }
+
+function publicOrderFields(env, record) {
+  // Configured field IDs are used for writes. Airtable's default GET
+  // responses name the same columns by display name. Both reviewed-proof and
+  // the trusted writer's existing-row read use that default response mode.
+  const field = (key, displayName) => {
+    const fields = record?.fields;
+    const configured = clean(env[`AT_PAYMENTS__${key}`]);
+    return (configured ? fields?.[configured] : undefined) ?? fields?.[displayName];
+  };
+  return {
+    paymentRef: field("PAYMENT_REF", "Payment Reference") || record?.fields?.payment_ref,
+    packageCode: canonicalPackage(field("PACKAGE_CODE", "Package Code")),
+    sessionId: text(field("SESSION_ID", "session_id"), 180),
+    paymentStage: code(field("PAYMENT_STAGE", "payment_stage")),
+    amountThb: positiveAmount(field("AMOUNT", "Amount")),
+  };
+}
+
+export function validateExistingPublicMembershipOrder(env, record, input) {
+  const order = publicOrderFields(env, record);
+  if (!isPublicPackage(order.packageCode) && !isPublicSession(order.sessionId)) return null;
+  const { packageCode, sessionId, amountThb } = order;
+  if (!isPublicPackage(packageCode) ||
+      packageCode !== input.packageCode ||
+      /^publicmem_(mmd_member|elite|red_card)_[a-f0-9]{24}$/.exec(sessionId)?.[1] !== packageCode ||
+      (input.sessionId && input.sessionId !== sessionId) ||
+      order.paymentRef !== input.paymentRef ||
+      input.paymentStage !== "membership" || order.paymentStage !== "membership") {
+    throw httpError(409, "public_membership_order_context_mismatch");
+  }
+  if (amountThb !== input.amountThb || amountThb !== PUBLIC_MEMBERSHIP_CATALOG[packageCode].amount_thb) {
+    throw httpError(409, "public_membership_order_amount_mismatch");
+  }
+  return { sessionId };
+}
+
+async function verifyPublicReviewedOrder(env, input) {
+  const table = clean(env.AIRTABLE_TABLE_PAYMENTS || "payments");
+  const records = await airtableList(env, table, { filterByFormula: `{payment_ref}='${formulaValue(input.paymentRef)}'`, maxRecords: 2 });
+  const looksPublic = isPublicPackage(input.packageCode) || isPublicSession(input.sessionId) ||
+    records.some(record => {
+      const order = publicOrderFields(env, record);
+      return isPublicPackage(order.packageCode) || isPublicSession(order.sessionId);
+    });
+  if (!looksPublic) return null;
+  if (records.length !== 1) {
+    throw httpError(409, records.length ? "public_membership_order_ambiguous" : "public_membership_order_not_found");
+  }
+  const result = validateExistingPublicMembershipOrder(env, records[0], input);
+  if (!result) throw httpError(409, "public_membership_order_context_mismatch");
+  const boundRedCard = await verifyBoundRedCardReview(env, records[0], input);
+  return { ...result, boundRedCard };
+}
+
+const VERIFIED_MEMBERSHIP_PACKAGES = new Map([
+  ["standard", "Standard"], ["premium", "Premium"], ["mmd_member", "MMD Member"],
+  ["elite", "Elite"], ["red_card", "Red Card"],
+]);
+
+export function verifiedMembershipTelegramEdit(fields, result) {
+  if (fields.channel !== "web_pay" || code(fields.status) !== "verified" || result.proof_verification?.verified !== true) return null;
+  const note = clean(fields.note);
+  const read = key => new RegExp(`(?:^|;\\s*)${key}=([^;]*)`).exec(note)?.[1]?.trim() || "";
+  if (read("telegram_delivered") !== "true") return null;
+  const chatId = read("telegram_chat_id");
+  const threadId = Number(read("telegram_thread_id"));
+  const messageId = Number(read("telegram_message_id"));
+  if (!/^-\d+$/.test(chatId) || !Number.isSafeInteger(threadId) || threadId <= 0 ||
+      !Number.isSafeInteger(messageId) || messageId <= 0) return null;
+
+  const membership = result.membership_write_through;
+  const receipt = membership?.status === "materialized" ? membership : result.entitlement_materialized ? result : null;
+  const packageName = VERIFIED_MEMBERSHIP_PACKAGES.get(code(receipt?.package_code || result.package_code));
+  const amount = positiveAmount(fields.amount_thb);
+  if (!packageName || amount == null) return null;
+  let details;
+  try { details = JSON.parse(decodeURIComponent(read("payment_product_details"))); } catch { details = {}; }
+  const term = /^(\d+)_years?(?:_plus_(\d+)_(year|month|day)s?)?$/.exec(code(receipt?.membership_term));
+  const unit = { year: "Y", month: "M", day: "D" };
+  const duration = term ? ` x ${term[1]}Y${term[2] ? ` + ${term[2]}${unit[term[3]]}` : ""}` : "";
+  const promotion = code(receipt?.promotion?.code || receipt?.membership_promotion?.code);
+  const isCareBack = /^(?:reconfirmed_)?care_back_/.test(promotion);
+  const name = receipt?.action === "signup" ? details?.line_display_name : details?.customer_name;
+  return {
+    chat_id: chatId, message_thread_id: threadId, message_id: messageId,
+    caption: ["🧾 สลิปค่าสมาชิก", `ชื่อ: ${text(name, 120) || "รอยืนยันชื่อ"}`,
+      `แพ็กเกจ: ${packageName}${duration}`,
+      isCareBack ? "โปร: 6 Years Care Back" : "",
+      `ยอด: ${amount.toLocaleString("th-TH", { maximumFractionDigits: 2 })} บาท`,
+      "เงินเข้าแล้ว ✅",
+    ].filter(Boolean).join("\n"),
+  };
+}
+
+const VERIFIED_MEMBERSHIP_CAPTION_LANE = "verified-membership-caption";
+
+export async function editVerifiedMembershipTelegramProof(env, response, input) {
+  if (!response.ok || code(input?.decision) !== "approved" ||
+      code(input?.payment_stage || input?.stage || input?.payment_type) !== "membership") return;
+  const result = await response.json().catch(() => null);
+  const proofId = text(result?.proof_id, 120);
+  const proofRecordId = text(result?.evidence_record_id, 120);
+  const paymentRef = text(input.payment_ref || input.transaction_ref, 180);
+  if (result?.ok !== true || result.authority !== "payments-worker" || result.proof_verification?.verified !== true ||
+      !/^webproof_[a-f0-9]{24}$/.test(proofId) || proofId !== text(input.proof_id, 120) || !proofRecordId || !paymentRef) return;
+
+  const membership = result.membership_write_through;
+  const entitlement = membership?.status === "materialized" ? membership : result.entitlement_materialized ? result : null;
+  const packageCode = code(entitlement?.package_code || result.package_code || input.package_code);
+  if (!VERIFIED_MEMBERSHIP_PACKAGES.has(packageCode)) return;
+  return dispatchPaymentNotification({
+    bucket: env.PAYMENT_SLIP_EVIDENCE,
+    lane: VERIFIED_MEMBERSHIP_CAPTION_LANE,
+    eventKey: proofRecordId + ":" + paymentRef,
+    payload: {
+      proofId, proofRecordId, paymentRef, packageCode,
+      action: code(entitlement?.action),
+      term: code(entitlement?.membership_term),
+      promotion: code(entitlement?.promotion?.code || entitlement?.membership_promotion?.code),
+    },
+    deliver: record => deliverVerifiedMembershipCaption(env, record.payload),
+  });
+}
+
+export function drainVerifiedMembershipTelegramProofs(env, options = {}) {
+  return drainPaymentNotifications({
+    ...options,
+    bucket: env.PAYMENT_SLIP_EVIDENCE,
+    lane: VERIFIED_MEMBERSHIP_CAPTION_LANE,
+    deliver: record => deliverVerifiedMembershipCaption(env, record.payload),
+  });
+}
+
+async function deliverVerifiedMembershipCaption(env, payload) {
+  const { proofId, proofRecordId, paymentRef, packageCode, action, term, promotion } = payload;
+  const proof = await loadProof(env, proofId);
+  const fields = proof?.fields;
+  if (!proof || proof.id !== proofRecordId || text(fields?.payment_ref, 180) !== paymentRef) {
+    return { ok: false, retryable: false, error: "verified_caption_proof_mismatch" };
+  }
+  if (fields.channel !== "web_pay" || code(fields.status) !== "verified") {
+    return { ok: false, retryable: false, error: "verified_caption_proof_not_applicable" };
+  }
+  const note = clean(fields.note);
+  if (!/(?:^|;\s*)telegram_delivered=true(?:;|$)/.test(note)) {
+    return { ok: false, error: "verified_caption_waiting_for_slip_post" };
+  }
+  const edit = verifiedMembershipTelegramEdit(fields, {
+    proof_verification: { verified: true },
+    membership_write_through: {
+      status: "materialized", package_code: packageCode, action, membership_term: term, promotion: { code: promotion },
+    },
+  });
+  if (!edit) return { ok: false, retryable: false, error: "verified_caption_post_reference_missing" };
+  if (!env.TELEGRAM_WORKER?.fetch || !clean(env.AUTH_SERVICE_PAYMENTS_TO_TELEGRAM)) {
+    return { ok: false, error: "verified_caption_telegram_unavailable" };
+  }
+
+  const reply = await env.TELEGRAM_WORKER.fetch(new Request("https://telegram-worker/telegram/internal/payments/proof-document", {
+    method: "PATCH",
+    headers: { authorization: `Bearer ${clean(env.AUTH_SERVICE_PAYMENTS_TO_TELEGRAM)}`, "content-type": "application/json" },
+    body: JSON.stringify(edit),
+    signal: AbortSignal.timeout(10000),
+  }));
+  const receipt = await reply.json().catch(() => null);
+  return reply.ok && receipt?.ok === true
+    ? { ok: true, result: { edited: true } }
+    : { ok: false, error: "verified_membership_telegram_edit_failed" };
+}
+
 async function loadProof(env, proofId) {
   requireAirtable(env);
   const formula = `{proof_id}='${formulaValue(proofId)}'`;
@@ -499,8 +690,9 @@ function normalizeStage(value) {
 
 function canonicalPackage(value) {
   const v = code(value);
-  if (v.includes("premium")) return "premium";
-  if (v.includes("standard") || v.includes("lite")) return "standard";
+  if (Object.hasOwn(PUBLIC_MEMBERSHIP_CATALOG, v)) return v;
+  if (v === "premium" || v === "private_premium") return "premium";
+  if (["standard", "private_standard", "lite", "standard_lite", "standard_basic"].includes(v)) return "standard";
   return "";
 }
 

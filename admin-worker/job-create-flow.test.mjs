@@ -220,9 +220,9 @@ test('Create Job preserves negotiated discount into SIGIL Pricing v1', async () 
   assert.equal(pricing.discount_mode, 'amount');
   assert.equal(pricing.discount_thb, 5000);
   assert.equal(pricing.net_price_thb, 25000);
-  assert.equal(pricing.deposit_basis_thb, 25000);
-  assert.equal(pricing.deposit_due_thb, 7500);
-  assert.equal(pricing.balance_thb, 17500);
+  assert.equal(pricing.deposit_basis_thb, 30000);
+  assert.equal(pricing.deposit_due_thb, 6000);
+  assert.equal(pricing.balance_thb, 19000);
 });
 
 for (const visibility of ['private', 'public']) {
@@ -255,14 +255,14 @@ for (const visibility of ['private', 'public']) {
 
     const h = await run(body, { privateFixture });
     assert.equal(h.status, 200, JSON.stringify(h.data));
-    assert.equal(h.data.balance_amount_thb, 13500);
+    assert.equal(h.data.balance_amount_thb, privateFixture ? 13000 : 15000);
     assert.equal(h.issuances[0].service_amount_thb, 18000);
     assert.equal(h.issuances[0].amount_thb, 19000);
     assert.equal(h.records.get(JOBS)[0].fields.Budget, 19000);
     const session = h.records.get(SESSIONS)[0].fields;
     assert.equal(session.fldhwC79ndbnEXSZz, 19000);
     assert.equal(session.fldlTO5aNfqUmlNWm, 8000);
-    assert.equal(h.records.get(PAYMENTS)[0].fields.fldvCSwrUW8OMAooS, 5500);
+    assert.equal(h.records.get(PAYMENTS)[0].fields.fldvCSwrUW8OMAooS, privateFixture ? 6000 : 4000);
     assert.ok(session.fldEcDkF7CH9VixWM.length <= 4000);
     assert.equal(parseMarkedJson(session.fldEcDkF7CH9VixWM, 'MMD Model Remark v1').text, 'Fixture arrival instructions');
     const snapshot = privateFixture ? 'MMD SERVICE PRICING v1' : 'MMD PUBLIC JOB v2';
@@ -272,12 +272,12 @@ for (const visibility of ['private', 'public']) {
     assert.equal(details.pricing.full_price_thb, 21000);
     assert.equal(details.pricing.discount_kind, 'coupon');
     assert.equal(details.pricing.net_price_thb, 19000);
-    assert.equal(details.pricing.deposit_basis_thb, 18000);
-    assert.equal(details.pricing.deposit_due_thb, 5500);
-    assert.equal(details.pricing.balance_thb, 13500);
+    assert.equal(details.pricing.deposit_basis_thb, 20000);
+    assert.equal(details.pricing.deposit_due_thb, privateFixture ? 6000 : 4000);
+    assert.equal(details.pricing.balance_thb, privateFixture ? 13000 : 15000);
     assert.equal(details.billing.total_thb, 19000);
     assert.equal(details.billing.travel_treatment, 'included');
-    assert.equal(details.payment.amount_due_thb, 5500);
+    assert.equal(details.payment.amount_due_thb, privateFixture ? 6000 : 4000);
     if (privateFixture) assert.deepEqual(details.billing.service_items, [{ label: 'PN', amount_thb: 20000 }]);
   });
 }
@@ -325,22 +325,22 @@ test('held job release keeps the quoted deposit and both travel amounts', async 
   assert.equal(h.status, 200, JSON.stringify(h.data));
   assert.equal(h.records.has(PAYMENTS), false);
   const session = h.records.get(SESSIONS)[0].fields;
-  assert.equal(parseMarkedJson(session.fldEcDkF7CH9VixWM, 'SIGIL Pricing v1').deposit_due_thb, 5500);
+  assert.equal(parseMarkedJson(session.fldEcDkF7CH9VixWM, 'SIGIL Pricing v1').deposit_due_thb, 4000);
 
   const reconcile = { operational_create_mode: 'reconcile_held', session_id: h.data.session_id,
     client_record_id: CLIENT, model_record_id: MODEL };
   const released = await submit(h, reconcile);
   assert.equal(released.status, 200, JSON.stringify(released.data));
-  assert.equal(released.data.pricing_breakdown.deposit_due_thb, 5500);
-  assert.equal(released.data.pricing_breakdown.balance_thb, 13500);
+  assert.equal(released.data.pricing_breakdown.deposit_due_thb, 4000);
+  assert.equal(released.data.pricing_breakdown.balance_thb, 15000);
   assert.equal(released.data.pricing_breakdown.discount_kind, 'coupon');
   assert.equal(session.fld703jI4zQ0CYMHh, 1000);
   assert.equal(session.fldqYkGm9Vd3P366W, 600);
-  assert.equal(h.records.get(PAYMENTS)[0].fields.fldvCSwrUW8OMAooS, 5500);
+  assert.equal(h.records.get(PAYMENTS)[0].fields.fldvCSwrUW8OMAooS, 4000);
   const details = await readFixtureConfirmation(h, session);
-  assert.equal(details.pricing.deposit_basis_thb, 18000);
-  assert.equal(details.pricing.deposit_due_thb, 5500);
-  assert.equal(details.payment.amount_due_thb, 5500);
+  assert.equal(details.pricing.deposit_basis_thb, 20000);
+  assert.equal(details.pricing.deposit_due_thb, 4000);
+  assert.equal(details.payment.amount_due_thb, 4000);
   assert.equal(details.billing.total_thb, 19000);
   assert.equal(details.billing.discount_kind, 'coupon');
 
@@ -361,8 +361,8 @@ test('JSON-shaped operator text is truncated without dropping Confirmation prici
   assert.match(session.fldEcDkF7CH9VixWM, /\[Operator export\]/);
   const details = await readFixtureConfirmation(h, session);
   assert.equal(details.pricing.full_price_thb, 10000);
-  assert.equal(details.pricing.deposit_due_thb, 3000);
-  assert.equal(details.payment.amount_due_thb, 3000);
+  assert.equal(details.pricing.deposit_due_thb, 2000);
+  assert.equal(details.payment.amount_due_thb, 2000);
 });
 
 test('strict create without canonical Client fails before any write or issuer call', async () => {
@@ -395,7 +395,7 @@ test('a renewal equal to the travel fee stays out of the Job Budget and service 
   body.membership_action = { type: 'renew', renewal_amount_thb: 3000, include_in_payment: true, tier_hint: 'standard' };
   const h = await run(body);
   assert.equal(h.status, 200, JSON.stringify(h.data));
-  assert.equal(h.data.balance_amount_thb, 7000);
+  assert.equal(h.data.balance_amount_thb, 8000);
   assert.equal(h.records.get(SESSIONS)[0].fields.fldhwC79ndbnEXSZz, 10000);
   assert.equal(h.records.get(JOBS)[0].fields.Budget, 10000);
   assert.equal(h.records.get(PAYMENTS)[0].fields.fldvCSwrUW8OMAooS, 13000);
@@ -419,3 +419,67 @@ test('partial issuer write returns uncertain outcome and identifiers without aut
   assert.equal(h.records.get(SESSIONS).length, 1);
   assert.equal(h.kv.size, 0);
 });
+
+for (const agreedDeposit of [900, 0]) {
+  test(`Curated Create Job passes Per Rename, prices and signed confirmations for a ${agreedDeposit}-baht deposit`, async () => {
+    const body = form();
+    Object.assign(body, {
+      client_lineage: { client_id: CLIENT, per_rename: 'คุณมีน' },
+      job_date: '2026-09-20', start_time: '22:00', end_time: '02:00',
+      payment: { amount_thb: 9500, service_amount_thb: 9500, pay_model_thb: 8800,
+        payment_type: agreedDeposit ? 'deposit' : 'full' },
+      original_amount_thb: 10000,
+      pricing_adjustment: 'discount',
+      discount_kind: 'special_price',
+      public_job: { schema_version: 'mmd_public_job_v2', format: 'dining',
+        duties: 'Dinner event host', customer_count: 1, care_count: 0 },
+      curated_payment_terms: { deposit_amount_thb: agreedDeposit, balance_due_when: 'after_work' },
+      work: { job_visibility: 'public', service_options: agreedDeposit ? ['gg', 'pk'] : [] },
+    });
+    if (agreedDeposit) body.service_pricing = {
+      version: 1, currency: 'THB', settlement_mode: 'direct',
+      client_base_amount_thb: 9000, client_gross_amount_thb: 10000, client_total_amount_thb: 9500,
+      model_base_payout_thb: 8300, model_gross_payout_thb: 8800, model_total_payout_thb: 8800,
+      addons: [
+        { option: 'gg', client_amount_thb: 600, model_payout_thb: 300 },
+        { option: 'pk', client_amount_thb: 400, model_payout_thb: 200 },
+      ],
+      discount: { mode: 'customer_request', type: 'amount', value: 500, amount_thb: 500,
+        mmd_share_thb: 500, model_share_thb: 0, kind: 'special_price' },
+    };
+
+    const h = await run(body);
+    assert.equal(h.status, 200, JSON.stringify(h.data));
+    assert.equal(h.data.linkage.status, 'linked');
+    assert.equal(h.data.amount_due_thb, agreedDeposit);
+    assert.equal(h.data.balance_amount_thb, 9500 - agreedDeposit);
+    assert.equal(h.records.get(PAYMENTS)[0].fields.fldvCSwrUW8OMAooS, agreedDeposit || 9500);
+    const session = h.records.get(SESSIONS)[0].fields;
+    assert.equal(session.fldlTO5aNfqUmlNWm, 8800);
+    const details = await readFixtureConfirmation(h, session);
+    assert.equal(details.client_name, 'คุณมีน');
+    assert.deepEqual(details.job_summary, { format: 'dining', options: agreedDeposit ? ['gg', 'pk'] : [] });
+    assert.equal(details.billing.original_price_thb, 10000);
+    assert.equal(details.billing.total_thb, 9500);
+    assert.deepEqual(details.curated_payment_terms, body.curated_payment_terms);
+    if (agreedDeposit) {
+      assert.equal(h.data.confirmation_release_state, 'held_until_payment_approved');
+      assert.equal(details.payment.amount_due_thb, agreedDeposit);
+      assert.equal(h.data.deposit_percent, undefined);
+      assert.equal(details.payment.collection_pending, undefined);
+    } else {
+      assert.equal(h.data.confirmation_release_state, 'agreed_no_deposit');
+      assert.match(h.data.customer_confirmation_url, /\/sigil\/confirm\/job-confirmation\?t=/);
+      assert.match(h.data.model_confirmation_url, /\/sigil\/confirm\/job-model\?t=/);
+      assert.equal(h.data.customer_payment_url, undefined);
+      assert.equal(details.payment.accepting_payment, false);
+      assert.equal(details.payment.collection_pending, true);
+      assert.equal(details.payment.verified, false);
+      session.fld57fhdWqIcOy4Jp = 'work_finished';
+      const afterWork = await readFixtureConfirmation(h, session);
+      assert.equal(afterWork.payment.collection_pending, undefined);
+      assert.equal(afterWork.payment.amount_due_thb, 9500);
+      assert.ok(afterWork.payment.liff_url);
+    }
+  });
+}

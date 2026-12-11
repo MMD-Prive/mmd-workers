@@ -7,7 +7,8 @@ workers_dev = false
 # Cloudflare cron is UTC; no time window unlinks the customer menu.
 # Hourly reconciliation also self-heals assignments after deploys/state drift.
 [triggers]
-crons = ["0 * * * *"]
+# Five-minute ticks drain only the durable payment-notification outbox.
+crons = ["0 * * * *", "*/5 * * * *"]
 
 [[services]]
 binding = "MEMBER_PAGES_WORKER"
@@ -38,6 +39,13 @@ service = "mms-member-worker"
 [[services]]
 binding = "MMS_CUSTOMER_UI"
 service = "my-mms-customer-ui"
+
+# V Final Home and membership presentation (Curated and SĪGIL). Pinned release
+# cfc4d4d3…; the gateway checks x-mmd-next-lv-release on every response and is
+# used only while MY_MMD_PRODUCTION_NEXT_LV_ENABLED is "true".
+[[services]]
+binding = "MY_MMD_NEXT_LV_ORIGIN"
+service = "my-mmd-next-lv-prod-cfc4d4d3160f9ae8"
 
 # Downstream-only notification path for pending LINE payment evidence. Telegram
 # never becomes payment or entitlement truth; it only alerts the operator after
@@ -449,6 +457,8 @@ LINE_KENJI_AI_ENABLED = "true"
 KENJI_LINE_MODEL_ONLY_ENABLED = "false"
 # Keep the separate First Contact flow off; ordinary replies use reviewed intents.
 LINE_FIRST_CONTACT_ENABLED = "false"
+# Enable only after the private Telegram callback and LINE push path are verified.
+KENJI_LINE_PER_HANDOFF_ENABLED = "false"
 # Canonical Airtable Supplier registry used by the production LINE webhook.
 HIMAI_SUPPLIERS_TABLE_ID = "tbl81bnFyASeXCj9x"
 LINE_KENJI_KNOWLEDGE_ENABLED = "true"

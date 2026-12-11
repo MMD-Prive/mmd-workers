@@ -48,7 +48,7 @@ async function keyedDigest(secret, value) {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function fixture({ upstreamUrl = "https://mmdbkk.com/sigil/pay?t=signed_token_123", signup = false, expire = new Date(Date.now() - 30 * 86400000).toISOString() } = {}) {
+async function fixture({ upstreamUrl = "https://mmdbkk.com/sigil/pay?t=signed_token_123", signup = false, upstreamAmount = 2999, expire = new Date(Date.now() - 30 * 86400000).toISOString() } = {}) {
   const secret = "test-only-liff-session-secret-1234567890";
   const token = "rotated_token_1234567890";
   const kv = new MemoryKv();
@@ -59,6 +59,7 @@ async function fixture({ upstreamUrl = "https://mmdbkk.com/sigil/pay?t=signed_to
     session_id: "liff-session-123",
     customer_payment_url: upstreamUrl,
     unified_payment_flow: "v1",
+    ...(signup ? { amount: upstreamAmount } : {}),
   });
   const key = `liff:session:${await keyedDigest(secret, `session:${token}`)}`;
   kv.map.set(key, JSON.stringify({
@@ -137,6 +138,16 @@ describe("LIFF payments-worker binding", () => {
     assert.equal(fx.payment.calls[0].body.amount, 2999);
     assert.equal(fx.payment.calls[0].body.notes, "source=line_liff;intent=signup;requested_stage=membership");
     assert.equal(JSON.parse(fx.kv.map.get(fx.key)).renewal_offer, undefined);
+  });
+
+  it("rejects a checkout response that carries a stale signup amount", async () => {
+    const fx = await fixture({ signup: true, upstreamAmount: 2500 });
+    const response = await completeValidatedLiffPaymentIntent(fx.request, fx.guardedResponse, fx.env);
+    assert.equal(response.status, 409);
+    const payload = await response.json();
+    assert.equal(payload.error.code, "LIFF_SIGNUP_PAYMENT_AMOUNT_MISMATCH");
+    assert.equal(payload.data?.redirect_to ?? null, null);
+    assert.equal(JSON.parse(fx.kv.map.get(fx.key)).customer_payment_url, undefined);
   });
 
   it("derives the renewal amount server-side and returns one signed /sigil/pay handoff", async () => {

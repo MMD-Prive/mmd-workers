@@ -1,3 +1,4 @@
+import { handleRedCardCheckout, isRedCardCheckoutPath } from "./red-card-checkout.js";
 import { runBlackCardPreferenceMaintenance, handleBlackCardRetentionAdmin, BLACKCARD_RETENTION_ADMIN_PATH } from "./blackcard-preference-lifecycle.js";
 import { handleKbankSandbox } from "./kbank-sandbox.mjs";
 export { KbankSandboxCoordinator } from "./kbank-sandbox.mjs";
@@ -7,7 +8,7 @@ import workerWithSlipEvidence from "./index.with-slip-evidence.js";
 import { PointsPhase1Coordinator } from "./index.phase1.js";
 import { authorityRuntimeHealth, queueAuthorityEvent } from "../shared/posthog-authority-events.mjs";
 import { awardBasePointsPhase1 } from "./points-phase1.js";
-import { handleReviewedProof, isReviewedProofRequest } from "./reviewed-proof.js";
+import { drainVerifiedMembershipTelegramProofs, editVerifiedMembershipTelegramProof, handleReviewedProof, isReviewedProofRequest } from "./reviewed-proof.js";
 import {
   commitEmailLessLineRenewalMoneyTruth,
   isEmailLessLineRenewalMoneyTruth,
@@ -93,11 +94,14 @@ function canonicalTelegramEnv(env = {}) {
 
 export default {
   async scheduled(event, env, ctx) {
-    const [proofs, lifecycle] = await Promise.allSettled([
-      drainWebProofNotifications(canonicalTelegramEnv(env)),
+    const telegramEnv = canonicalTelegramEnv(env);
+    const [proofs, lifecycle, captions] = await Promise.allSettled([
+      drainWebProofNotifications(telegramEnv),
       runBlackCardPreferenceMaintenance(env),
+      drainVerifiedMembershipTelegramProofs(telegramEnv),
     ]);
     if (lifecycle.status === 'rejected' || !lifecycle.value?.ok) console.warn(JSON.stringify({ event:'blackcard_lifecycle_retry_required', failed:lifecycle.value?.failed || 0 }));
+    if (captions.status === 'rejected' || captions.value?.manual_review) console.warn(JSON.stringify({ event:'verified_membership_telegram_caption_review', manual_review: captions.value?.manual_review || 0 }));
     if (proofs.status === 'rejected') throw proofs.reason;
     if (typeof phase1Worker.scheduled === "function") await phase1Worker.scheduled(event, env, ctx);
   },
@@ -215,7 +219,14 @@ export default {
       return handlePartnerModelLink(request, env);
     }
 
+    if (isRedCardCheckoutPath(path, method)) return handleRedCardCheckout(request, env);
+
     if (isUnifiedPaymentIntentRequest(path, method)) {
+      const intent = await request.clone().json().catch(() => null);
+      if (String(intent?.session_id || "").trim().startsWith("publicmem_red_card_") ||
+        String(intent?.package_code || intent?.package || "").trim().toLowerCase() === "red_card") {
+        return Response.json({ ok: false, error: "red_card_verified_account_required" }, { status: 409 });
+      }
       return handleUnifiedPaymentIntent(request, env, (nextRequest) => phase1Worker.fetch(nextRequest, env, ctx));
     }
 
@@ -285,6 +296,13 @@ export default {
       const doubleMomentResponse = await reconcileDoubleMomentReviewedProof(doubleMomentRequest, entitlementResponse, env);
       const finalResponse = await reconcileReviewedFinalPayment(finalPaymentRequest, doubleMomentResponse, env);
       queueReviewedPaymentAuthorityEvents(ctx, env, analyticsRequest, finalResponse);
+      if (typeof ctx?.waitUntil === "function") {
+        const noticeResponse = finalResponse.clone();
+        const noticeTask = analyticsRequest.clone().json()
+          .then(input => editVerifiedMembershipTelegramProof(env, noticeResponse, input))
+          .catch(() => console.warn("verified_membership_telegram_edit_failed"));
+        ctx.waitUntil(noticeTask);
+      }
       return finalResponse;
     }
 

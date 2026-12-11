@@ -80,6 +80,21 @@ export async function handleBroadcastOwnerBridge(request, env, api) {
     const [, jobId, applicationRef, slot] = review;
     const job = await api.getJson(env, api.jobKey(jobId));
     if (job?.schema !== "mmd_public_job_board_v2.job") return response({ ok: false, error: "job_not_found" }, 404);
+    if (!applicationRef && url.searchParams.has("page")) {
+      const cursor = url.searchParams.get("cursor") || undefined;
+      if (cursor && cursor.length > 2048) fail("pagination_invalid");
+      const prefix = `${ROOT}/applications/${jobId}/`;
+      const page = await env.PUBLIC_ACCESS_EVIDENCE.list({ prefix, limit: 32, cursor });
+      const candidates = await Promise.all(page.objects.map(async ({ key }) => {
+        const row = await api.getJson(env, key);
+        if (row?.schema !== "mmd_public_job_board_v2.application" || row.job_id !== jobId ||
+            key !== prefix + row.application_ref + ".json") fail("stored_record_invalid", 503);
+        return row;
+      }));
+      if (page.truncated && !page.cursor) fail("pagination_incomplete", 503);
+      return response({ ok: true, job: api.ownerJobView(api.applyOwnerConfirmedJobCorrections(job)),
+        candidates, next_cursor: page.truncated ? page.cursor : null });
+    }
     if (!applicationRef) return response({ ok: true, job: api.ownerJobView(api.applyOwnerConfirmedJobCorrections(job)), candidates: await api.listApplications(env, jobId) });
     const application = await api.getJson(env, `${ROOT}/applications/${jobId}/${applicationRef}.json`);
     if (application?.schema !== "mmd_public_job_board_v2.application" || application?.job_id !== jobId || application?.application_ref !== applicationRef || application.submission_status !== "submitted") return response({ ok: false, error: "application_not_found" }, 404);

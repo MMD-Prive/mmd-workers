@@ -379,7 +379,7 @@ function applyPresentationAssetCache(headers, pathname = "") {
   return headers;
 }
 
-async function proxyLovablePage(request) {
+export async function proxyLovablePage(request, fetcher = globalThis.fetch) {
   if (!new Set(["GET", "HEAD"]).has(request.method)) {
     return new Response("Method Not Allowed", {
       status: 405,
@@ -390,7 +390,7 @@ async function proxyLovablePage(request) {
   const upstreamUrl = presentationUrlForPage(request);
   let upstream;
   try {
-    upstream = await globalThis.fetch(new Request(upstreamUrl, {
+    upstream = await fetcher(new Request(upstreamUrl, {
       method: request.method,
       headers: presentationRequestHeaders(request),
       redirect: "follow",
@@ -425,7 +425,7 @@ async function proxyLovablePage(request) {
   return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers });
 }
 
-async function proxyLovableAsset(request) {
+export async function proxyLovableAsset(request, fetcher = globalThis.fetch) {
   if (!new Set(["GET", "HEAD"]).has(request.method)) {
     return new Response("Method Not Allowed", { status: 405, headers: { allow: "GET, HEAD" } });
   }
@@ -433,7 +433,7 @@ async function proxyLovableAsset(request) {
   const upstreamUrl = presentationUrlForAsset(request);
   let upstream;
   try {
-    upstream = await globalThis.fetch(new Request(upstreamUrl, {
+    upstream = await fetcher(new Request(upstreamUrl, {
       method: request.method,
       headers: presentationRequestHeaders(request),
       redirect: "follow",

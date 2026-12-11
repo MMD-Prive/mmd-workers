@@ -25,7 +25,7 @@ details[open]>summary::before{transform:rotate(90deg)}
 .sub2{margin-left:18px;border-left:1px solid var(--line)}.sub2 summary{padding:8px 12px;min-height:40px;font-size:14px}
 .people{margin:0 0 6px 18px;border-left:1px solid var(--line)}
 .person{display:grid;grid-template-columns:150px 1fr 150px auto;gap:10px;align-items:center;padding:8px 12px;border-top:1px dashed var(--line);font-size:14px}
-.person:first-child{border-top:0}.ref{font-weight:600}.why{color:var(--mute);font-size:13px}.when{color:var(--mute);font-size:13px}
+.customer{display:flex;align-items:center;gap:8px;min-width:0}.customer .ref{overflow-wrap:anywhere}.customer-photo{width:32px;height:32px;flex:none;object-fit:cover;border-radius:50%;background:var(--line)}.person:first-child{border-top:0}.ref{font-weight:600}.why{color:var(--mute);font-size:13px}.when{color:var(--mute);font-size:13px}
 button{font:inherit;font-size:13px;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--mute);padding:5px 10px;margin-left:6px}
 button[disabled]{opacity:.55;cursor:not-allowed}.note{color:var(--mute);font-size:12px;padding:6px 14px 10px}.empty{color:var(--mute);font-size:13px;padding:8px 14px}
 @media (max-width:700px){main{padding:12px}.chips{margin-left:22px;width:100%}.sub2,.people{margin-left:10px}
@@ -45,6 +45,26 @@ const GROUPS=[["remove_candidate","ควรเอาออก","bad"],["review_
 const REASON={expired_not_renewed:"หมดอายุ ไม่ได้ต่อ",guest_pass_ended:"Guest Pass ครบ 7 วัน",tier_below_room:"ระดับต่ำกว่าห้องนี้",vip_class_expired_owner_decides:"VIP/Black Card/SVIP หมดอายุ เปอร์ตัดสินรายคน",owner_grant_or_override:"เปอร์ให้สิทธิ์เอง",membership_blocked:"สมาชิกถูกระงับ",payment_pending_review:"รอตรวจการชำระเงิน",expired_in_promo_grace:"หมดอายุ อยู่ในช่วงผ่อนผันโปร",not_a_member:"ไม่พบสิทธิ์สมาชิก"};
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
 const chip=(cls,n,l)=>el("span","chip "+cls+(n?"":" zero"),l+" "+n);
+function customerCell(member) {
+  const who=el("span","customer");
+  if(member.customer_photo_url){
+    const photo=el("img","customer-photo");photo.alt="";photo.loading="lazy";photo.referrerPolicy="no-referrer";
+    photo.addEventListener("error",()=>photo.remove(),{once:true});photo.src=member.customer_photo_url;who.append(photo);
+  }
+  who.append(el("span","ref",member.customer_name||member.member_ref||"ยังไม่พบโปรไฟล์"));
+  return who;
+}
+const LIFECYCLE={active:"ใช้งานอยู่",expiring_soon:"ใกล้หมดอายุ",grace:"ผ่อนผัน",expired:"หมดอายุ",pending:"รอตรวจ",revoked:"เพิกถอน",blocked:"ระงับ"};
+const TG_LINK={verified:"ยืนยันแล้ว",not_linked:"ยังไม่ได้ผูก",ambiguous:"จับคู่ได้หลายบัญชี",unverified:"ยังตรวจไม่ได้"};
+const TG_ROOM={present:"อยู่ในห้อง",privileged:"เป็นผู้ดูแลห้อง",absent:"ไม่อยู่ในห้อง",unknown:"ยังยืนยันไม่ได้",not_checked:"ยังไม่ได้ตรวจ"};
+function rosterRow(member){
+  const row=el("div","person");row.append(customerCell(member));
+  const membership=(member.membership||[]).map(x=>x.tier+" · "+(LIFECYCLE[x.lifecycle]||"รอตรวจ")).join(" / ");
+  if(membership)row.append(el("span","why",membership));
+  const status=member.room_state==="ok"?"มีสิทธิ์เข้าห้อง":member.reason==="svip_owner_approval_unverified"?"รอตรวจหลักฐานอนุมัติ SVIP":"รอตรวจสิทธิ์เข้าห้อง";
+  row.append(el("span","why",status),el("span","why","Telegram "+(TG_LINK[member.telegram_link]||"ยังตรวจไม่ได้")+(member.room_presence?" · "+(TG_ROOM[member.room_presence]||"ยังยืนยันไม่ได้"):"")));
+  return row;
+}
 const wide=window.matchMedia&&window.matchMedia("(min-width:900px)").matches;
 fetch(BASE+"/rooms",{credentials:"same-origin",headers:{accept:"application/json"}}).then(r=>r.json()).then(d=>{
   if(!d.ok){document.getElementById("banner").textContent="โหลดไม่สำเร็จ: "+(d.error||"error");return}
@@ -59,10 +79,23 @@ fetch(BASE+"/rooms",{credentials:"same-origin",headers:{accept:"application/json
     sum.append(chips);room.append(sum);
     if(!r.policy)room.append(el("p","empty","ช่องสาธารณะ ไม่มีปุ่มเอาออก"));
     else{
+      if(r.eligible_members?.length){
+        const roster=el("details","sub2");roster.open=true;
+        const title=el("summary");title.append(el("span","name","มีสิทธิ์ตามข้อมูลสมาชิก"),chip("ok",r.eligible_members.length,"รายชื่อ"));roster.append(title);
+        const list=el("div","people");
+        for(const member of r.eligible_members)list.append(rosterRow(member));
+        roster.append(list);room.append(roster);
+      }
+      if(r.protected_review?.length){
+        const review=el("details","sub2");review.open=true;
+        const summary=el("summary");summary.append(el("span","name","รอตรวจสิทธิ์ห้องนี้"),chip("warn",r.protected_review.length,"รายชื่อ"));review.append(summary);
+        const list=el("div","people");for(const member of r.protected_review)list.append(rosterRow(member));
+        review.append(list);room.append(review);
+      }
       for(const [state,label,cls] of GROUPS){const rows=mine.filter(i=>i.state===state);if(!rows.length)continue;
         const g=el("details","sub2");const gs=el("summary");gs.append(el("span","name",label),el("span","chip "+cls,String(rows.length)));g.append(gs);
         const list=el("div","people");
-        for(const i of rows){const p=el("div","person");p.append(el("span","ref","…"+i.member_ref.slice(-4)),el("span","why",REASON[i.reason]||i.reason),el("span","when",i.expired_at?"หมด "+i.expired_at+(i.days_since_expiry!=null?" ("+i.days_since_expiry+" วัน)":""):""));
+        for(const i of rows){const p=el("div","person");p.append(customerCell(i),el("span","why",REASON[i.reason]||i.reason),el("span","when",i.expired_at?"หมด "+i.expired_at+(i.days_since_expiry!=null?" ("+i.days_since_expiry+" วัน)":""):""));
           const a=el("span","acts");const x=el("button","","เอาออก (HYPE)");x.disabled=true;const k=el("button","","คงไว้");k.disabled=true;a.append(x,k);p.append(a);list.append(p)}
         g.append(list);if(wide&&state!=="grace_promo")g.open=true;room.append(g)}
       if(!mine.length)room.append(el("p","empty","ไม่มีคนที่ยืนยันว่าอยู่ในห้องและไม่ตรงกติกา"));

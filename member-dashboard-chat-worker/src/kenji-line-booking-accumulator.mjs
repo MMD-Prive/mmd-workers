@@ -268,7 +268,7 @@ export function mergeKenjiBookingDraftV1({
   }
 
   const base = wasActive && !priorActioned ? previous : {};
-  if (!Object.keys(base).length && !startSignal(fragment)) {
+  if (!startSignal(fragment) && (!wasActive || !meaningfulChange(base, fields))) {
     return { accepted: false, changed: false, locked: false, draft: previous };
   }
 
@@ -355,7 +355,7 @@ export async function accumulateKenjiLineBookingDraft({
   const prior = payload.booking_draft_v1 || {};
   const priorActive = activeDraft(prior, now);
   const effectiveIntent = text(continuity?.effective_intent, 120) || currentIntent;
-  let fragment = parseKenjiBookingFragment(event, effectiveIntent, { now, priorActive });
+  let fragment = parseKenjiBookingFragment(event, currentIntent, { now, priorActive });
 
   fragment = enrichBookingFragmentWithContext({
     fragment,

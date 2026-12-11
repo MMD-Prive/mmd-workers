@@ -1,0 +1,28 @@
+name: CARE BACK Premium 90 isolated contracts
+on:
+  pull_request:
+    paths:
+      - 'scripts/care-back-phase2-premium-*.mjs'
+      - 'payments-worker/care-back-premium90-authority.mjs'
+      - '.github/workflows/care-back-premium90-preview-ci.yml'
+permissions:
+  contents: read
+jobs:
+  premium90-read-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Verify Final Call cohort and ordinary payment-path regressions
+        run: >-
+          node --test
+          scripts/care-back-phase2-premium-preview.test.mjs
+          scripts/care-back-phase2-premium-evidence.test.mjs
+          scripts/care-back-phase2-premium-authority.test.mjs
+          payments-worker/reviewed-membership-write-through.test.mjs
+          payments-worker/canonical-web-renewal-settlement.test.mjs

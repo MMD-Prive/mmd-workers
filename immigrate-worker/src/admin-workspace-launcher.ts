@@ -1,5 +1,6 @@
 // Navigation only. Destination pages retain their existing session and role gates.
 const modules = [
+  ["ระบบทั้งหมดของเปอร์", "เปิด Console เพื่อค้นงาน MMD, MMS / WMS และ MMD Memory", "/internal/admin/console#ac-directory", "console mmd mms wms mmdmemory ระบบทั้งหมด"],
   ["คืนเงิน · Refund", "เปิดรายการคืนเงินและตรวจหลักฐานที่บันทึกไว้", "/internal/admin/refunds", "refund คืนเงิน บัญชี หลักฐาน"],
   ["Partner · ข้อตกลงและการเงิน", "ตรวจข้อตกลง ค่าตอบแทน และรายการค้าง", "/internal/admin/partners", "partner referral settlement แนะนำ ค่าตอบแทน"],
   ["ติดตามและแก้งานค้าง", "เปิด Recovery เดิมเพื่อตรวจเรื่องที่ต้องทำต่อ", "/internal/admin/recovery", "recovery งานค้าง แก้ไข"],
@@ -7,6 +8,7 @@ const modules = [
   ["CEO · ภาพรวมและจุดตัดสินใจ", "ดูภาพรวม เปิด PER · AI OPS และ FLUSH จากงานเดิม", "/internal/ceo", "ceo owner per ภาพรวม ตัดสินใจ"],
   ["ลูกค้าและ MMD Memory", "ค้นตัวตน ชื่อที่เปอร์เรียก และประวัติที่มีหลักฐาน", "/internal/admin/member-intelligence", "ลูกค้า memory client customer LINE Per Rename"],
   ["งานทั้งหมด", "เลือกงานเดิมเพื่อตรวจรายละเอียดและขั้นตอนที่ค้าง", "/internal/admin/jobs/all", "งาน job session คอนเฟิร์ม confirmation"],
+  ["Job Board · บอร์ดงาน", "เปิดบอร์ดงานและดูรายการประกาศ", "/internal/admin/jobs/job-board", "job board บอร์ดงาน ประกาศงาน"],
   ["สร้างงานใหม่", "เลือก Client และ Model ก่อนสร้างงาน", "/internal/admin/jobs/create-job", "สร้าง create booking จอง"],
   ["กล่องสลิป", "ตรวจหลักฐานและการจับคู่กับลูกค้าและงาน", "/internal/ceo/payment-slip-inbox", "สลิป slip inbox evidence"],
   ["ตรวจรับเงิน", "เปิดรายการเพื่อตรวจเงินและสถานะคอนเฟิร์ม", "/internal/admin/payments", "เงิน payment verify คอนเฟิร์ม confirmation"],

@@ -1,3 +1,4 @@
+import { readCuratedPaymentTerms } from "../../shared/curated-payment-terms.mjs";
 import { dispatchPaymentNotification, drainPaymentNotifications, notificationDigest, retryPaymentNotification } from "../../shared/payment-notification-outbox.mjs";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
@@ -91,7 +92,12 @@ async function deliverApprovedNotification(env, record, checkpoint) {
     }
     return outcome;
   });
-  return { ok: result.dispatched === true && result.retry_required !== true, retryable: result.retryable !== false, result, error: result.status };
+  return {
+    ok: result.status === "not_applicable" || (result.dispatched === true && result.retry_required !== true),
+    retryable: result.retryable !== false,
+    result,
+    error: result.status,
+  };
 }
 
 async function deliverApprovedJobLinks(env, { session_id, payment_stage, payment_ref } = {}, once) {
@@ -105,21 +111,28 @@ async function deliverApprovedJobLinks(env, { session_id, payment_stage, payment
   if (!session?.id) return { status: "session_not_found", dispatched: false };
 
   const f = session.fields || {};
+  if (stage === "full" && readCuratedPaymentTerms(f)?.deposit_amount_thb === 0) {
+    return { status: "not_applicable", dispatched: false };
+  }
   if (["cancelled", "canceled", "rejected", "void"].includes(code(f[SESSION_FIELDS.sessionStatus]))) {
     return { status: "session_cancelled", dispatched: false, retryable: false, manual_delivery_required: true };
   }
   const memberConfirmUrl = clean(f[SESSION_FIELDS.customerConfirmationUrl], 4000);
   const modelConfirmUrl = clean(f[SESSION_FIELDS.modelConfirmationUrl], 4000);
-  if (!isCanonicalMemberUrl(memberConfirmUrl) || !isCanonicalModelUrl(modelConfirmUrl)) {
+  const waitingForModel = !modelConfirmUrl && !f[SESSION_FIELDS.canonicalModel]?.length;
+  if (!isCanonicalMemberUrl(memberConfirmUrl) || (!waitingForModel && !isCanonicalModelUrl(modelConfirmUrl))) {
     return { status: "links_not_ready", dispatched: false };
   }
   const memberUrl = customerLiffConfirmationUrl(memberConfirmUrl);
   const modelUrl = modelLiffConfirmationUrl(modelConfirmUrl);
-  if (!memberUrl || !modelUrl) {
+  if (!memberUrl || (!waitingForModel && !modelUrl)) {
     return { status: "liff_links_not_ready", dispatched: false };
   }
 
-  const targets = await resolveNotificationTargets(env, f);
+  const targets = await resolveNotificationTargets(env, f, { requireCanonicalCustomerLine: waitingForModel });
+  if (waitingForModel && !targets.customer_line_user_id) {
+    return { status: "customer_line_unresolved", dispatched: false, manual_delivery_required: true };
+  }
   const lineIdentityCollision = Boolean(
     targets.customer_line_user_id &&
     targets.model_line_user_id &&
@@ -135,7 +148,11 @@ async function deliverApprovedJobLinks(env, { session_id, payment_stage, payment
     (retryKey) => pushLineConfirmation(env, { lineUserId, role, name, url, retryKey }));
   const sendDm = (role, telegramUserId, name, url) => once("telegram", { role, telegramUserId, name, url },
     () => pushTelegramConfirmation(env, { telegramUserId, role, name, url }));
-  const [customerLine, modelLine] = lineIdentityCollision
+  const modelWaiting = { ok: false, status: "model_link_pending" };
+  const notAttempted = { ok: false, status: "not_attempted" };
+  const [customerLine, modelLine] = waitingForModel
+    ? [await sendLine("customer", targets.customer_line_user_id, f[SESSION_FIELDS.clientName], memberUrl), modelWaiting]
+    : lineIdentityCollision
     ? [
         { ok: false, status: "identity_collision" },
         { ok: false, status: "identity_collision" },
@@ -145,7 +162,9 @@ async function deliverApprovedJobLinks(env, { session_id, payment_stage, payment
         await sendLine("model", targets.model_line_user_id, f[SESSION_FIELDS.modelName], modelUrl),
       ];
 
-  const [customerTelegram, modelTelegram] = telegramIdentityCollision
+  const [customerTelegram, modelTelegram] = waitingForModel
+    ? [notAttempted, modelWaiting]
+    : telegramIdentityCollision
     ? [
         { ok: false, status: "identity_collision" },
         { ok: false, status: "identity_collision" },
@@ -164,7 +183,9 @@ async function deliverApprovedJobLinks(env, { session_id, payment_stage, payment
     chat_id: clean(env.TELEGRAM_CHAT_ID || "-1003546439681", 120),
     message_thread_id: Number(env.TG_THREAD_PAYMENTS_CONFIRM || env.TG_THREAD_PAYMENT || env.TG_THREAD_CONFIRM || 22),
     text: [
-      "✅ <b>ชำระเงินผ่านแล้ว · 2 ลิงก์พร้อมใช้</b>",
+      waitingForModel
+        ? "<b>เงินเข้าแล้ว ✅</b> · ลิงก์ลูกค้าพร้อมใช้ · รอผูกโมเดล"
+        : "<b>เงินเข้าแล้ว ✅</b> · 2 ลิงก์พร้อมใช้",
       `ลูกค้า: <b>${escapeHtml(f[SESSION_FIELDS.clientName] || "-")}</b>`,
       `โมเดล: <b>${escapeHtml(f[SESSION_FIELDS.modelName] || "-")}</b>`,
       `งาน: <b>${escapeHtml(f[SESSION_FIELDS.jobType] || "-")}</b>`,
@@ -176,7 +197,7 @@ async function deliverApprovedJobLinks(env, { session_id, payment_stage, payment
       escapeHtml(memberUrl),
       "",
       "🧑‍💼 <b>ลิงก์โมเดล</b>",
-      escapeHtml(modelUrl),
+      modelUrl ? escapeHtml(modelUrl) : "รอผูกโมเดลเข้ากับ Session",
       "",
       "ส่งผิดคนไม่ได้: ลูกค้าใช้ลิงก์ลูกค้า · โมเดลใช้ลิงก์โมเดล",
       `Session: <code>${escapeHtml(sessionId)}</code>`,
@@ -190,7 +211,7 @@ async function deliverApprovedJobLinks(env, { session_id, payment_stage, payment
     ].filter(Boolean).join("\n"),
   }));
 
-  const retryRequired = !sent.ok
+  const retryRequired = waitingForModel || !sent.ok
     || (!lineIdentityCollision && ((targets.customer_line_user_id && !customerLine.ok) || (targets.model_line_user_id && !modelLine.ok)))
     || (!telegramIdentityCollision && ((targets.customer_telegram_user_id && !customerTelegram.ok) || (targets.model_telegram_user_id && !modelTelegram.ok)));
   return {
@@ -199,7 +220,7 @@ async function deliverApprovedJobLinks(env, { session_id, payment_stage, payment
     retry_required: Boolean(retryRequired),
     manual_delivery_required: !(customerLine.ok || customerTelegram.ok) || !(modelLine.ok || modelTelegram.ok),
     member_url_present: true,
-    model_url_present: true,
+    model_url_present: Boolean(modelUrl),
     telegram_status: sent.status || null,
     customer_line_sent: customerLine.ok === true,
     model_line_sent: modelLine.ok === true,
@@ -214,16 +235,23 @@ async function deliverApprovedJobLinks(env, { session_id, payment_stage, payment
   };
 }
 
-async function resolveNotificationTargets(env, sessionFields = {}) {
+async function resolveNotificationTargets(env, sessionFields, { requireCanonicalCustomerLine }) {
   let customerLine = canonicalLineUserId(sessionFields[SESSION_FIELDS.customerLineUserId]);
   let modelLine = "";
   let customerTelegram = "";
   let modelTelegram = "";
 
-  const clientId = linkedRecordId(sessionFields[SESSION_FIELDS.clientLink]);
+  const clientLinks = sessionFields[SESSION_FIELDS.clientLink];
+  const clientId = linkedRecordId(clientLinks);
+  if (requireCanonicalCustomerLine && (!Array.isArray(clientLinks) || clientLinks.length !== 1)) customerLine = "";
   if (clientId) {
     const client = await getRecord(env, clientsTable(env), clientId).catch(() => null);
-    customerLine = customerLine || canonicalLineUserId(client?.fields?.[CLIENT_FIELDS.lineUserId]);
+    const clientLine = canonicalLineUserId(client?.fields?.[CLIENT_FIELDS.lineUserId]);
+    if (requireCanonicalCustomerLine) {
+      customerLine = clientLinks.length === 1 && (!customerLine || customerLine === clientLine) ? clientLine : "";
+    } else {
+      customerLine = customerLine || clientLine;
+    }
     customerTelegram = verifiedTelegramUserId(
       client?.fields?.[CLIENT_FIELDS.telegramUserId],
       client?.fields?.[CLIENT_FIELDS.telegramVerificationStatus],
@@ -385,10 +413,12 @@ async function findSession(env, sessionId) {
 }
 
 async function sendTelegram(env, payload) {
-  const url = clean(env.TELEGRAM_INTERNAL_SEND_URL, 1200);
-  const token = clean(env.INTERNAL_TOKEN, 5000);
+  const router = env.TELEGRAM_ROUTER;
+  const useBinding = typeof router?.fetch === "function";
+  const url = useBinding ? "https://telegram-worker/telegram/internal/send" : clean(env.TELEGRAM_INTERNAL_SEND_URL, 1200);
+  const token = clean(env.AUTH_SERVICE_ADMIN_TO_TELEGRAM, 5000);
   if (!url || !token) return { ok: false, status: "not_configured" };
-  const response = await fetch(url, {
+  const request = new Request(url, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Internal-Token": token },
     body: JSON.stringify({
@@ -398,8 +428,12 @@ async function sendTelegram(env, payload) {
     }),
     signal: AbortSignal.timeout(15000),
   });
-  const data = await response.json().catch(() => ({}));
-  return { ok: response.ok && data?.ok !== false, status: response.status, data };
+  const response = await (useBinding ? router.fetch(request) : fetch(request));
+  const data = await response.json().catch(() => null);
+  const providerConfirmed = data?.telegram?.ok === true;
+  const legacyAcknowledgement = !useBinding && data?.telegram === undefined;
+  const delivered = response.ok && data?.ok === true && (providerConfirmed || legacyAcknowledgement);
+  return { ok: delivered, status: response.status, data };
 }
 
 function confirmationReturnTo(value, allowedPaths) {

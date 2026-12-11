@@ -47,13 +47,50 @@ test("active protected capability derives room from resolver only", () => {
   assert.deepEqual(plan.telegram.grant, ["black"]);
 });
 
-test("expired or blocked revokes current downstream access", () => {
+test("Drive revokes expired or blocked grants while Telegram sends them to owner review", () => {
   const expired = resolve([row("private_premium", "expired")]);
   const expiredPlan = planDownstreamAccess(expired, { drive_layers: ["standard", "premium"], telegram_rooms: ["black"] });
   assert.deepEqual(expiredPlan.drive.revoke, ["standard", "premium"]);
-  assert.deepEqual(expiredPlan.telegram.revoke, ["black"]);
+  assert.deepEqual(expiredPlan.telegram.revoke, []);
+  assert.equal(expiredPlan.telegram.review.black.state, "review");
 
   const blocked = resolve([row("black_card", "blocked")]);
   const blockedPlan = planDownstreamAccess(blocked, { drive_layers: ["standard", "premium"], telegram_rooms: ["black"] });
-  assert.deepEqual(blockedPlan.telegram.revoke, ["black"]);
+  assert.deepEqual(blockedPlan.telegram.revoke, []);
+  assert.equal(blockedPlan.telegram.review.black.reason, "membership_blocked");
+});
+
+test("VIP and Black Card produce one canonical Black Room action", () => {
+  assert.deepEqual(planDownstreamAccess(resolve([row("vip"), row("black_card")])).telegram.grant, ["black"]);
+});
+
+test("Owner-approved SVIP keeps authorized Black Room access after a VIP upgrade", () => {
+  const snapshot = resolve([row("vip"), row("svip", "active", { source: "owner_grant" })]);
+  const plan = planDownstreamAccess(snapshot, { telegram_rooms: ["black"] });
+  assert.deepEqual(plan.telegram.grant, ["svip"]);
+  assert.deepEqual(plan.telegram.retain, ["black"]);
+  assert.deepEqual(plan.telegram.revoke, []);
+});
+
+test("SVIP alone grants Inner Chamber only with explicit owner evidence", () => {
+  assert.deepEqual(planDownstreamAccess(resolve([row("svip", "active", { source: "owner_grant" })])).telegram.grant, ["svip"]);
+  const ambiguous = planDownstreamAccess(resolve([row("svip", "active", { source: "manual" })]));
+  assert.deepEqual(ambiguous.telegram.grant, []);
+  assert.equal(ambiguous.telegram.review.svip.reason, "svip_owner_approval_unverified");
+});
+
+test("Previous authorized VIP history preserves only existing Black Room access", () => {
+  const snapshot = resolve([
+    row("vip", "expired", { source: "owner_grant", start_at: "2026-01-01", expire_at: "2026-06-01" }),
+    row("svip", "active", { source: "owner_grant" }),
+  ]);
+  assert.deepEqual(planDownstreamAccess(snapshot).telegram.grant, ["svip"]);
+  assert.deepEqual(planDownstreamAccess(snapshot, { telegram_rooms: ["black"] }).telegram.retain, ["black"]);
+});
+
+test("An unavailable snapshot cannot plan a protected room grant or removal", () => {
+  const plan = planDownstreamAccess({ ...resolve([row("vip")]), source_status: "unavailable" }, { telegram_rooms: ["black"] });
+  assert.deepEqual(plan.telegram.grant, []);
+  assert.deepEqual(plan.telegram.revoke, []);
+  assert.equal(plan.telegram.review.black.reason, "authority_unavailable");
 });

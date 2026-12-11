@@ -378,17 +378,23 @@ async function findExistingProof(env = {}, proofId = "") {
   return Array.isArray(payload.records) ? payload.records[0] || null : null;
 }
 
-async function resolveDirectPayerContext(env = {}, lineUserId = "") {
+async function resolveDirectPayerContext(env = {}, lineUserId = "", { preferLineProfile = false } = {}) {
   const id = asString(lineUserId);
   if (!id) return { payerName: "", identityMatch: "unavailable" };
+  let matchedClient;
   try {
     const params = new URLSearchParams({ maxRecords: "2", filterByFormula: `{line_user_id}='${formulaValue(id)}'` });
     const payload = await airtableRequest(env, `${encodeURIComponent(clientsTable(env))}?${params.toString()}`);
     const matches = Array.isArray(payload.records) ? payload.records : [];
     if (matches.length === 1) {
       const f = matches[0].fields || {};
-      const payerName = asString(f["Client Name"] || f.line_display_name || f.display_name || f.name || f.nickname);
-      if (payerName) return { payerName, identityMatch: "exact_clients_line_user_id" };
+      const customerName = asString(f["Client Name"] || f.client_name);
+      const lineDisplayName = asString(f.line_display_name);
+      const payerName = customerName || lineDisplayName || asString(f.display_name || f.name || f.nickname);
+      if (payerName) {
+        matchedClient = { payerName, customerName, lineDisplayName, identityMatch: "exact_clients_line_user_id" };
+        if (!preferLineProfile || lineDisplayName) return matchedClient;
+      }
     }
   } catch (_) {}
   const token = asString(env.LINE_CHANNEL_ACCESS_TOKEN);
@@ -396,16 +402,41 @@ async function resolveDirectPayerContext(env = {}, lineUserId = "") {
     try {
       const response = await fetch(`https://api.line.me/v2/bot/profile/${encodeURIComponent(id)}`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(4000) });
       const profile = await response.json().catch(() => ({}));
-      if (response.ok && asString(profile.displayName)) return { payerName: asString(profile.displayName), identityMatch: "line_profile_display_name" };
+      const lineDisplayName = asString(profile.displayName);
+      if (response.ok && lineDisplayName) {
+        return matchedClient ? { ...matchedClient, lineDisplayName }
+          : { payerName: lineDisplayName, lineDisplayName, identityMatch: "line_profile_display_name" };
+      }
     } catch (_) {}
   }
-  return { payerName: "", identityMatch: "unresolved" };
+  return matchedClient || { payerName: "", identityMatch: "unresolved" };
 }
 
 function safePaidDate(value) {
   const raw = asString(value);
   if (!raw || Number.isNaN(Date.parse(raw))) return "";
   return raw.match(/^(\d{4}-\d{2}-\d{2})/)?.[1] || new Date(raw).toISOString().slice(0, 10);
+}
+
+function membershipOpsDetails(evidence, route) {
+  if (route.should_alert === true || !(route.topic === "membership" || hasMembershipPaymentContext(evidence.paymentContextText))) return null;
+  const analysis = evidence.analysis || {};
+  const identity = analysis.customer || {};
+  const intelligence = analysis.payment_intelligence || {};
+  const packageCode = asString(intelligence.inferred_package_code || route.inference?.inferred_package_code);
+  const intent = intelligence.tracking_kind === "membership_signup" ? "signup"
+    : intelligence.tracking_kind === "membership_renewal" ? "renewal" : "";
+  const safeName = value => asString(value).replace(/[\r\n]+/g, " ").slice(0, 180);
+  const verifiedRename = identity.status === "matched" && identity.rename_source === "exact_line_client_per_rename_v1"
+    ? identity.per_rename : "";
+  return {
+    package_code: ["standard", "premium"].includes(packageCode) ? packageCode : null,
+    intent: intent || null,
+    amount_thb: analysis.extraction?.amount_thb ?? null,
+    customer_name: safeName(verifiedRename || evidence.customerName || (identity.status === "matched" ? identity.client_name : "")) || null,
+    line_display_name: safeName(evidence.lineDisplayName) || null,
+    classification_status: "pending_review",
+  };
 }
 
 async function createPendingProof(env = {}, evidence = {}) {
@@ -416,6 +447,7 @@ async function createPendingProof(env = {}, evidence = {}) {
   const links = analysis.links || {};
   const opsRoute = analysis.ops_route || evidence.paymentOpsRoute || classifyPaymentOpsRoute({ source_context: evidence.sourceContext, context_text: evidence.paymentContextText });
   const membershipBound = Boolean(asString(links.member) || asString(links.renewal));
+  const membershipDetails = membershipOpsDetails(evidence, opsRoute);
   const noteValue = {
     schema: "line_payment_evidence_v4",
     evidence_only: true,
@@ -423,6 +455,7 @@ async function createPendingProof(env = {}, evidence = {}) {
     source_context: evidence.sourceContext || null,
     identity_match: evidence.identityMatch || analysis.customer?.source || "unresolved",
     identity_binding_review_required: !membershipBound,
+    ...(membershipDetails ? { membership_payment_details: membershipDetails } : {}),
     sender_display_name: evidence.payerName || analysis.customer?.display_name || extraction.payer_name || null,
     source_group_hash: evidence.groupHash || null,
     source_user_hash: evidence.userHash || null,
@@ -547,7 +580,7 @@ function compactOpsWhen(summary = {}) {
 function jobCandidateLine(candidate = {}, index = 0) {
   const ref = asString(candidate.job_id || candidate.session_id) || "ไม่ทราบรหัสงาน";
   const details = [
-    asString(candidate.model_name) ? `Model ${asString(candidate.model_name)}` : "",
+    asString(candidate.model_name) ? `โมเดล ${asString(candidate.model_name)}` : "",
     compactOpsWhen(candidate),
     asString(candidate.location_name),
   ].filter(Boolean);
@@ -560,35 +593,32 @@ function paymentJobCorrelationLines(analysis = {}) {
   const selected = correlation.selected || null;
   if (status === "not_applicable") return [];
   if (status === "exact" && selected) {
-    const ref = asString(selected.job_id || selected.session_id) || "matched";
+    const ref = asString(selected.job_id || selected.session_id) || "ไม่พบรหัสงาน";
     return [
-      "Job Match: ✅ exact canonical match",
-      `Job: ${ref}`,
-      asString(selected.model_name) ? `Model: ${asString(selected.model_name)}` : "",
-      compactOpsWhen(selected) ? `When: ${compactOpsWhen(selected)}` : "",
-      asString(selected.location_name) ? `Location: ${asString(selected.location_name)}` : "",
-      asString(correlation.reason) ? `Match basis: ${asString(correlation.reason)}` : "",
+      `งานที่จับคู่ได้: ${ref}`,
+      asString(selected.model_name) ? `โมเดล: ${asString(selected.model_name)}` : "",
+      compactOpsWhen(selected) ? `วันงาน: ${compactOpsWhen(selected)}` : "",
+      asString(selected.location_name) ? `สถานที่: ${asString(selected.location_name)}` : "",
+      asString(correlation.reason) ? `เกณฑ์จับคู่: ${asString(correlation.reason)}` : "",
     ].filter(Boolean);
   }
   if (status === "ambiguous") {
     const candidates = Array.isArray(correlation.candidates) ? correlation.candidates.slice(0, 5) : [];
     return [
-      `Job Match: ⚠️ ambiguous · ${Number(correlation.candidate_count || candidates.length) || candidates.length} candidates`,
+      `⚠️ พบ ${Number(correlation.candidate_count || candidates.length) || candidates.length} งานที่อาจตรงกับสลิปนี้`,
       ...candidates.map((candidate, index) => jobCandidateLine(candidate, index)),
-      "Action: choose the canonical Job before Official Verify. Do not guess.",
     ];
   }
   return [
-    "Job Match: ⚠️ ยังระบุงานไม่ได้",
-    asString(correlation.reason) ? `Reason: ${asString(correlation.reason)}` : "",
-    "Action: resolve/bind the canonical Job before Official Verify. Do not guess.",
+    "⚠️ ยังจับคู่งานไม่ได้",
+    asString(correlation.reason) ? `สาเหตุ: ${asString(correlation.reason)}` : "",
   ].filter(Boolean);
 }
 
 function paymentProofCategory(trackingKind, isMembership) {
   const labels = isMembership
     ? { membership_signup: "ค่าสมาชิก", membership_renewal: "ค่าต่อสมาชิก" }
-    : { job_deposit: "ค่ามัดจำ", job_final: "ค่าจบงาน", job_full: "ค่าบริการจ่ายเต็ม", job_tip: "ค่าทิป" };
+    : { job_deposit: "มัดจำจอง", job_final: "มัดจำจบงาน", job_full: "ค่าบริการจ่ายเต็ม", job_tip: "ค่าทิป" };
   return labels[trackingKind] || (isMembership ? "ค่าสมาชิก · รอตรวจประเภท" : "ค่างาน · รอตรวจประเภท");
 }
 
@@ -645,38 +675,57 @@ async function notifyPaymentProofOps(env = {}, evidence = {}, result = {}) {
   const threadId = isMembership ? membershipOpsThreadId(env) : paymentOpsThreadId(env);
   const purpose = asString(analysis.payment_intelligence?.inferred_label) || membershipInferenceLabel(route.inference) || (isMembership ? "Membership / Renewal" : "Payment / Service");
   const summary = paymentProofOpsSummary({ customer: { display_name: evidence.payerName, ...analysis.customer }, extraction, intelligence: analysis.payment_intelligence, copy: PAYMENT_PROOF_OPS_COPY_TH });
-  const customer = summary.name;
+  const membershipDetails = membershipOpsDetails(evidence, route);
+  const customer = membershipDetails?.intent === "signup"
+    ? membershipDetails.line_display_name || "รอชื่อ LINE"
+    : membershipDetails?.customer_name || summary.name;
   const trackingKind = asString(analysis.payment_intelligence?.tracking_kind) || "unresolved_payment";
   const settlement = result?.settlement || null;
   const category = paymentProofCategory(trackingKind, isMembership);
-  const statusLine = "สถานะ: รอตรวจสอบ";
+  let nextStep = "ตรวจยอดเงินจริงในบัญชี แล้วกดยืนยันเงินเข้า (Official Verify)";
+  if (route.should_alert === true) {
+    nextStep = "ตรวจว่ารายการนี้เป็นค่างานหรือค่าสมาชิกก่อนยืนยันเงินเข้า";
+  } else if (analysis.proof_precheck?.status === "duplicate") {
+    nextStep = "เทียบกับหลักฐานเดิม อย่านับยอดซ้ำ";
+  } else if (analysis.proof_precheck?.status === "needs_review") {
+    nextStep = "เทียบข้อมูลสลิปกับรายการในหลังบ้านก่อนยืนยันเงินเข้า";
+  } else if (!isMembership && analysis.job_correlation?.status !== "exact") {
+    nextStep = "ตรวจและผูกสลิปกับงานที่ถูกต้องก่อนยืนยันเงินเข้า";
+  }
   const text = [
     analysis.classification?.image_class === "bank_transfer_slip"
       ? `${isMembership ? "🧾" : "💳"} สลิป${category}` : `📎 ${PAYMENT_PROOF_OPS_COPY_TH.imagePending}`,
     `ลูกค้า: ${customer}`,
+    ...(membershipDetails ? [`ชื่อ LINE: ${membershipDetails.line_display_name || "ยังไม่พบ"}`] : []),
     `ยอด: ${summary.amount}`,
     `สถานะเงิน: ${summary.bankStatus}`,
-    ...(isMembership ? [`ประเภทเงิน: ${summary.purpose}`] : []),
-    statusLine,
-    `เปิดตรวจและยืนยันเงินเข้า: ${analysis.proof_precheck?.review_url || paymentProofReviewUrl(result.proofId || evidence.proofId)}`,
+    ...(isMembership ? [
+      `แพ็กเกจตามข้อมูลสลิป: ${({ standard: "Standard", premium: "Premium" })[membershipDetails?.package_code] || "รอตรวจสอบ"}`,
+      `ประเภทเงิน: ${summary.purpose}`,
+    ] : []),
+    "ได้รับสลิปแล้ว · รอเช็กยอด",
+    `ขั้นต่อไป: ${nextStep}`,
+    `เปิดรายการในหลังบ้าน: ${analysis.proof_precheck?.review_url || paymentProofReviewUrl(result.proofId || evidence.proofId)}`,
     ...proofPrecheckLines(analysis.proof_precheck),
-    `Source: ${evidence.sourceType === "user" ? "LINE OA direct" : "LINE payment group"}`,
-    `Proof: ${evidence.proofId}`,
-    `Classified: ${purpose}`,
     `ประเภท: ${category}`,
-    customer ? `Customer: ${customer}` : "Customer: pending match",
     ...(!isMembership ? paymentJobCorrelationLines(analysis) : []),
-    `Routing: ${route.reason}`,
-    analysis.job_correlation?.status === "exact" || isMembership
-      ? "ขั้นต่อไป: ตรวจเงินเข้าจริง แล้วกด ยืนยันเงินเข้า (Official Verify) ในลิงก์ด้านบน"
-      : "Action: resolve the canonical Job, then Official Verify. No guessing / no money-truth mutation.",
+    `ที่มา: ${evidence.sourceType === "user" ? "แชต LINE OA" : "กลุ่มชำระเงิน LINE"}`,
+    `รหัสหลักฐาน: ${evidence.proofId}`,
+    `ผลจัดประเภท: ${purpose} (${route.reason})`,
   ].filter(Boolean).join("\n");
   const notificationPurpose = paymentNotificationPurpose({ isMembership, settlementStatus: settlement?.status });
   const main = await sendOpsMessage(env, { chatId, threadId, flow: isMembership ? "membership" : "payment_proof", text, eventKey: evidence.proofId, purpose: notificationPurpose });
   let alertSent = false;
   let alertDelivery = null;
   if (route.should_alert === true) {
-    alertDelivery = await sendOpsMessage(env, { chatId, threadId: alertsOpsThreadId(env), flow: "alert", text: `🚨 MMD Payment Classification Conflict\nProof: ${evidence.proofId}\nReason: ${route.reason}\nAction: keep pending; do not activate automatically.`, eventKey: evidence.proofId, purpose: "payment_classification_conflict" });
+    const alertText = [
+      "🚨 ข้อมูลประเภทการชำระเงินขัดกัน",
+      "สถานะ: ยังไม่ยืนยันเงินเข้า",
+      "ขั้นต่อไป: เปิดคิวชำระเงินแล้วตรวจว่าเป็นค่างานหรือค่าสมาชิก งดเปิดสิทธิ์สมาชิกจนกว่าจะยืนยัน",
+      `รหัสหลักฐาน: ${evidence.proofId}`,
+      `สาเหตุ: ${route.reason}`,
+    ].join("\n");
+    alertDelivery = await sendOpsMessage(env, { chatId, threadId: alertsOpsThreadId(env), flow: "alert", text: alertText, eventKey: evidence.proofId, purpose: "payment_classification_conflict" });
     alertSent = alertDelivery.delivered === true;
   }
   // A failed Telegram send never changes or blocks the pending Payment Proof.
@@ -698,19 +747,19 @@ async function notifyPaymentProofOps(env = {}, evidence = {}, result = {}) {
   };
 }
 
-// Bounded, hash-only operator notice raised when held evidence reaches terminal
-// review_required. It carries no image, no LINE identity and no amount.
+// Immediate and terminal notices share the same durable outbox identity. The
+// first successful delivery is enough; terminal processing must not ping twice.
+// Never send the image, LINE identity, customer text or an unverified amount.
 async function notifyHeldEvidenceReview(env = {}, audit = {}) {
   const chatId = paymentOpsChatId(env);
   if (!chatId) return { delivered: false, skipped: true, reason: "telegram_config_missing" };
   const text = [
-    "🟠 MMD Held Payment Evidence — review required",
-    `Proof candidate: ${asString(audit.proof_id)}`,
-    `Hold reason: ${asString(audit.hold_reason) || "uncertain_payment_image"}`,
-    `Reprocess attempts: ${Number(audit.attempts) || 0}`,
-    `Source: ${audit.source_type === "user" ? "LINE OA direct" : "LINE payment group"}`,
-    "This image was never promoted to a Payment Proof and holds no payment truth.",
-    "Action: inspect the private evidence candidate in Ops. Do not mark paid from here; Official Verify / payments-worker remains the only settlement path.",
+    "🟠 LINE OA · ภาพรอตรวจ",
+    "สถานะ: เก็บภาพแล้ว แต่ยังไม่ได้ลงเป็นสลิปชำระเงิน",
+    "เปิดคิวแล้วเทียบเลขอ้างอิงภาพ อย่ายืนยันเงินเข้าจนกว่าจะตรวจยอดจริง",
+    "https://mmdbkk.com/internal/admin/payments?view=held-images",
+    `รหัสภาพ: ${asString(audit.proof_id)}`,
+    `ที่มา: ${audit.source_type === "user" ? "แชต LINE OA" : "กลุ่มชำระเงิน LINE"}`,
   ].join("\n");
   return sendOpsMessage(env, {
     chatId,
@@ -786,6 +835,20 @@ async function persistCapturedImage(env = {}, event = {}, options = {}) {
       imageClass: analysis.classification?.image_class,
       ...identity,
     });
+    // Do not announce an arbitrary DM image or an unfenced/terminal write.
+    // On redelivery reuse the same outbox key so a missed enqueue can recover.
+    if (hold.held === true && (source === "group" || (source === "user" && PAYMENT_EVIDENCE_FOLLOWUP_RE.test(contextText)))) {
+      try {
+        const delivery = await notifyHeldEvidenceReview(env, { proof_id: proofId, source_type: source });
+        if (!delivery.delivered && !delivery.durable) {
+          console.log(JSON.stringify({ line_held_review_alert: "not_queued" }));
+        }
+      } catch (_) {
+        // Preserve the held receipt even when the outbox cannot be written.
+        // Redelivery or terminal maintenance can still attempt this notice.
+        console.log(JSON.stringify({ line_held_review_alert: "enqueue_failed" }));
+      }
+    }
     return {
       captured: false,
       ignored: false,
@@ -868,9 +931,13 @@ async function persistAcceptedEvidence(env = {}, input = {}) {
     payerName: asString(analysis.customer?.display_name || analysis.extraction?.payer_name),
     identityMatch: asString(analysis.customer?.source),
   };
-  if (source === "user" && !evidence.payerName) {
-    const payer = await resolveDirectPayerContext(env, userId);
-    evidence.payerName = payer.payerName;
+  if (source === "user" && (!evidence.payerName || membershipOpsDetails(evidence, evidence.paymentOpsRoute || {}))) {
+    const payer = await resolveDirectPayerContext(env, userId, {
+      preferLineProfile: analysis.payment_intelligence?.tracking_kind === "membership_signup",
+    });
+    evidence.payerName ||= payer.payerName;
+    evidence.customerName = payer.customerName;
+    evidence.lineDisplayName = payer.lineDisplayName;
     evidence.identityMatch = evidence.identityMatch || payer.identityMatch;
   }
   const proof = await createPendingProof(env, evidence);
@@ -1007,14 +1074,17 @@ export async function hasPendingDirectUserPaymentCandidate(env = {}, event = {},
 }
 
 function recordContextText(record = {}) { const f = record?.fields || {}; return [f.admin_note, f.intent, f.member_name, f.payload_json].map(asString).filter(Boolean).join("\n"); }
-async function recentDirectPaymentContext(env = {}, event = {}) {
+async function recentDirectPaymentContext(env = {}, event = {}, { strict = false } = {}) {
   const userId = asString(event?.source?.userId); if (!userId || sourceType(event) !== "user") return { found: false, text: "" };
   const params = new URLSearchParams(); params.set("maxRecords", "12"); params.set("filterByFormula", `AND({line_user_id}='${formulaValue(userId)}',IS_AFTER({created_at},DATEADD(NOW(),-${paymentContextLookbackHours(env)},'hours')))`); params.set("sort[0][field]", "created_at"); params.set("sort[0][direction]", "desc");
   const payload = await airtableRequest(env, `${encodeURIComponent(consoleInboxTable(env))}?${params.toString()}`);
+  if (strict && !Array.isArray(payload.records)) throw new Error("payment_context_unavailable");
   for (const record of Array.isArray(payload.records) ? payload.records : []) { const text = recordContextText(record); if (hasPaymentContext(text)) return { found: true, text }; }
   return { found: false, text: "" };
 }
-async function hasRecentDirectPaymentContext(env = {}, event = {}) { return (await recentDirectPaymentContext(env, event)).found; }
+export async function hasRecentDirectPaymentContext(env = {}, event = {}) {
+  return (await recentDirectPaymentContext(env, event, { strict: true })).found;
+}
 
 async function captureDirectUserImageEvidence(env = {}, event = {}, options = {}) {
   if (event?.type !== "message" || messageType(event) !== "image" || sourceType(event) !== "user") return { skipped: true, reason: "not_direct_user_image" };

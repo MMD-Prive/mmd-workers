@@ -4,6 +4,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import worker from "./src/index.js";
+import { handleFinalPaymentFlow, FINAL_PAYMENT_STATUS_PATH } from "../payments-worker/final-payment-flow.js";
+import { handleConfirmationAck } from "../payments-worker/confirmation-ack.js";
+import { createConfirmTokenRecord, signConfirmToken } from "../payments-worker/index.js";
+import { BALANCE_FIELDS as F } from "../payments-worker/verified-session-balance.js";
+import { memoryR2 } from "../shared/test/payment-memory-r2.mjs";
+import { drainTravelNotices } from "./src/model-travel-notification.js";
+import { drainModelCompletionOwner } from "./src/model-completion-notification.js";
 
 const CONFIRM_KEY = "test_confirm_key_runtime_v1a";
 const AUTH_SERVICE_ADMIN_TO_PAYMENTS = "test_admin_to_payments_runtime_v1a";
@@ -91,10 +98,13 @@ function installRuntimeFetchMock({
   expectedPaymentServiceToken = AUTH_SERVICE_ADMIN_TO_PAYMENTS,
   currentRecords = null,
   recordsForRead = null,
+  sessionFields = {},
+  ledger = null,
 } = {}) {
   const previousFetch = globalThis.fetch;
   const calls = [];
   let session = makeSession(initialState);
+  Object.assign(session.fields, sessionFields);
   let sessionReads = 0;
 
   globalThis.fetch = async (input, init = {}) => {
@@ -107,7 +117,7 @@ function installRuntimeFetchMock({
       headers: Object.fromEntries(request.headers.entries()),
     });
 
-    if (url.pathname === "/v1/internal/payments/final/activate") {
+    if (!ledger && url.pathname === "/v1/internal/payments/final/activate") {
       if (request.headers.get("X-Internal-Token") !== expectedPaymentServiceToken) {
         return jsonResponse({ ok: false, error: "service_auth_required" }, 401);
       }
@@ -132,6 +142,18 @@ function installRuntimeFetchMock({
 
     const parts = url.pathname.split("/").filter(Boolean);
     const table = decodeURIComponent(parts[2] || parts.at(-1) || "");
+
+    if (table === "payments" && ledger) {
+      if (method === "POST") {
+        const body = await request.json();
+        ledger.push({ id: "recFinal", fields: body.records[0].fields });
+        return jsonResponse({ records: ledger.filter(row => row.id === "recFinal") });
+      }
+      const formula = url.searchParams.get("filterByFormula") || "";
+      const ref = formula.match(/\{Payment Reference\}='([^']+)'/)?.[1];
+      return jsonResponse({ records: ref ? ledger.filter(row => row.fields[F.ref] === ref) : ledger });
+    }
+    if (table === "test_proofs" && ledger) return jsonResponse({ records: [] });
 
     if (table === "sessions" && method === "GET") {
       return jsonResponse({ records: recordsForRead ? recordsForRead(++sessionReads) : currentRecords || [session] });
@@ -606,6 +628,95 @@ test("valid transition: work_finished + confirm_separated -> separated", async (
   }
 });
 
+test("job finish and separation retry without rewriting Airtable or duplicating LINE and HYPE", async () => {
+  const t = await signedModelT();
+  const mock = installRuntimeFetchMock({ initialState: "work_started", sessionFields: {
+    line_user_id: "U" + "1".repeat(32), session_state: "work_started",
+  } });
+  const line = [], telegram = [];
+  const env = {
+    ...BASE_ENV,
+    AT_SESSIONS__STATE: "model_session_state",
+    PRIVATE_MODEL_MEDIA: memoryR2(),
+    INTERNAL_TOKEN: "fixture-line-service",
+    MODEL_RECONFIRM_OWNER_CHAT_ID: "12345",
+    AUTH_SERVICE_STUDIO_TO_TELEGRAM: "fixture-telegram-service",
+    MEMBER_DASHBOARD_CHAT_WORKER: { async fetch(request) {
+      assert.equal(request.headers.get("authorization"), "Bearer fixture-line-service");
+      line.push(await request.json());
+      return jsonResponse({ ok: line.length > 1 }, line.length > 1 ? 200 : 503);
+    } },
+    TELEGRAM_WORKER: { async fetch(request) {
+      telegram.push(await request.json());
+      return jsonResponse({ telegram: { ok: true } });
+    } },
+  };
+  try {
+    const first = await postAction(t, "mark_work_finished", { env });
+    assert.equal(first.response.status, 200);
+    assert.ok(Number.isFinite(Date.parse(first.body.session.state_updated_at)));
+    const retryFinish = await postAction(t, "mark_work_finished", { env });
+    assert.equal(retryFinish.body.idempotent, true);
+    assert.equal(retryFinish.body.session.state_updated_at, first.body.session.state_updated_at);
+    const separate = await postAction(t, "confirm_separated", { env });
+    assert.equal(separate.body.session.normalized_state, "separated");
+    assert.equal(separate.body.notification.status, "pending");
+    assert.equal(separate.body.owner_notification.delivered, true);
+    assert.equal(telegram[0].chat_id, "12345");
+    assert.doesNotMatch(JSON.stringify(telegram), /คุณเอ|Book EI|10000|fixture-line-service/);
+    assert.equal((await postAction(t, "confirm_separated", { env })).body.idempotent, true);
+    assert.equal(line.length, 1);
+    const retryTime = Date.now() + 120_000;
+    assert.equal((await drainTravelNotices(env, retryTime)).delivered, 1);
+    assert.equal(line[0].retry_key, line[1].retry_key);
+    assert.equal((await postAction(t, "confirm_separated", { env })).body.notification.delivered, true);
+    await drainModelCompletionOwner(env, retryTime);
+    assert.equal(line.length, 2);
+    assert.equal(telegram.length, 1);
+    assert.equal(mock.calls.filter(call => call.method === "PATCH").length, 2);
+  } finally {
+    mock.restore();
+  }
+});
+
+test("model-only token can recover its completed job without switching to an upcoming assignment", async () => {
+  const t = await signedModelT({ kind: "model_session", session_id: undefined, payment_ref: undefined });
+  const mine = makeSession("payout_pending");
+  const other = makeSession("separated");
+  other.fields.session_id = "other-job";
+  other.fields["Canonical Model"] = ["recOtherModel"];
+  const upcoming = makeSession("confirmed");
+  upcoming.fields.session_id = "upcoming-job";
+  delete upcoming.fields.job_date;
+  upcoming.fields.start_time = new Date(Date.now() + 86400000).toISOString();
+  const original = globalThis.fetch;
+  const mock = installRuntimeFetchMock({ currentRecords: [mine, other, upcoming] });
+  const baseFetch = globalThis.fetch;
+  globalThis.fetch = (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    const selector = /^\{session_id\}="([^"]+)"$/.exec(url.searchParams.get("filterByFormula") || "");
+    return selector && url.pathname.endsWith("/sessions")
+      ? Promise.resolve(jsonResponse({ records: [mine, other, upcoming].filter(r => r.fields.session_id === selector[1]) }))
+      : baseFetch(input, init);
+  };
+  const env = { ...BASE_ENV, AT_SESSIONS__STATE: "model_session_state", PRIVATE_MODEL_MEDIA: memoryR2() };
+  try {
+    assert.equal((await getCurrent(t, env)).body.session.session_id, "upcoming-job");
+    const read = async id => worker.fetch(new Request("https://admin-worker.test/v1/model/session/current?" +
+      new URLSearchParams({ t, session_id: id })), env);
+    const exact = await read(mine.fields.session_id);
+    assert.equal(exact.status, 200);
+    assert.equal((await exact.json()).session.normalized_state, "payout_pending");
+    assert.equal((await read(other.fields.session_id)).status, 404);
+    const replay = await postAction(t, "confirm_separated", { env });
+    assert.equal(replay.body.idempotent, true);
+    assert.equal(replay.body.session.session_id, mine.fields.session_id);
+    assert.ok(mock.calls.every(call => call.method !== "PATCH"));
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test("invalid transition returns 409 invalid_transition", async () => {
   const t = await signedModelT();
   const mock = installRuntimeFetchMock({ initialState: "offered" });
@@ -838,3 +949,134 @@ test('model-only signed token cannot act on a new current job selected during re
     assert.equal(next.fields.model_session_state, 'en_route');
   } finally { mock.restore(); }
 });
+
+test("Private 30% from proof review and signed acknowledgements to verified balance and work start", async () => {
+  const sessionId = "session_runtime_v1a";
+  const ref = "payment_runtime_v1a";
+  // 30% of 17,100 rounded up to the agreed 500-baht increment.
+  const deposit = { id: "recDeposit", fields: {
+    [F.ref]: ref, [F.paymentSession]: sessionId, [F.amount]: 5500,
+    [F.stage]: "deposit", [F.status]: "Pending", [F.verification]: "pending_review",
+  } };
+  const ledger = [deposit];
+  const mock = installRuntimeFetchMock({ initialState: "confirmed", ledger, sessionFields: {
+    [F.sessionId]: sessionId, [F.total]: 17100,
+    fldojgjSQLaO0uQLX: ref, fldmwuvOaiCFdzzRa: "Pending",
+    fldEcDkF7CH9VixWM: '[SIGIL Pricing v1] {"deposit_policy":"private_model_v1","deposit_requested_percent":30,"deposit_due_thb":5500}',
+    job_date: bangkokToday(), model_work_lane: "private_model",
+  } });
+  try {
+    const kv = new Map();
+    const env = {
+      ...BASE_ENV, AT_SESSIONS__STATE: "model_session_state",
+      ALLOWED_ORIGINS: "https://www.mmdbkk.com", AIRTABLE_TABLE_PAYMENTS: "payments",
+      PAYMENT_CONFIRMATION_SIGNING_SECRET: "test-only-sigil-job-signature",
+      PAY_SESSIONS_KV: { get: async key => kv.get(key), put: async (key, value) => kv.set(key, value) },
+    };
+    env.PAYMENTS_WORKER = { fetch: request => handleFinalPaymentFlow(request, env) };
+    const tokens = {};
+    for (const role of ["customer", "model"]) {
+      const iat = Math.floor(Date.now() / 1000);
+      const claims = { kind: role + "_confirm", role, session_id: sessionId, payment_ref: ref,
+        payment_type: "deposit", ...(role === "model" ? { model_record_id: "recRuntimeModel" } : {}), iat, exp: iat + 3600 };
+      tokens[role] = await signConfirmToken(claims, env.PAYMENT_CONFIRMATION_SIGNING_SECRET);
+      await createConfirmTokenRecord(env, tokens[role], claims);
+    }
+    const ack = role => handleConfirmationAck(new Request("https://sigil.mmdbkk.com/v1/confirm/ack", {
+      method: "POST", headers: { origin: "https://www.mmdbkk.com", "content-type": "application/json" },
+      body: JSON.stringify({ t: tokens[role], expected_role: role }),
+    }), env);
+    const action = name => postAction(tokens.model, name, { env });
+
+    assert.equal((await (await ack("customer")).json()).error, "verified_deposit_required");
+    assert.equal((await (await ack("model")).json()).error, "verified_deposit_required");
+    assert.equal((await action("start_travel")).body.error, "customer_confirmation_pending");
+    assert.equal(mock.calls.filter(call => call.method === "PATCH").length, 0);
+
+    Object.assign(deposit.fields, { [F.verification]: "verified", [F.status]: "Paid", [F.amount]: 5000 });
+    assert.equal((await (await ack("model")).json()).error, "verified_deposit_required");
+    deposit.fields[F.amount] = 5500;
+    assert.equal((await ack("customer")).status, 200);
+    assert.equal((await action("start_travel")).body.error, "model_confirmation_pending");
+    assert.equal((await ack("model")).status, 200);
+    assert.equal((await action("start_travel")).body.session.normalized_state, "en_route");
+    assert.equal((await action("mark_arrived")).body.session.normalized_state, "arrived");
+    assert.equal(ledger.length, 2);
+    assert.equal(ledger[1].fields[F.amount], 11600);
+    assert.equal((await action("mark_met_customer")).body.session.normalized_state, "met_customer");
+    assert.equal((await action("start_work")).response.status, 409);
+
+    const paymentStatus = () => handleFinalPaymentFlow(new Request(`https://sigil.mmdbkk.com${FINAL_PAYMENT_STATUS_PATH}`, {
+      method: "POST", headers: { "x-internal-token": AUTH_SERVICE_ADMIN_TO_PAYMENTS, "content-type": "application/json" },
+      body: JSON.stringify({ session_id: sessionId }),
+    }), env);
+    assert.equal((await (await paymentStatus()).json()).final_payment_confirmed, false);
+    Object.assign(ledger[1].fields, { [F.status]: "Paid", [F.verification]: "verified" });
+    const verified = await (await paymentStatus()).json();
+    assert.equal(verified.final_payment_confirmed, true, JSON.stringify(verified));
+    assert.equal(mock.session.fields.model_session_state, "final_payment_confirmed");
+    assert.equal((await action("start_work")).body.session.normalized_state, "work_started");
+    assert.equal(ledger.length, 2);
+  } finally {
+    mock.restore();
+  }
+});
+
+for (const agreedDeposit of [0, 900]) {
+  test(`Curated after-work collection starts with both acknowledgements and the agreed ${agreedDeposit} deposit`, async () => {
+    const sessionId = "session_runtime_v1a";
+    const ref = "payment_runtime_v1a";
+    const ackAt = "2026-09-17T11:00:00.000Z";
+    const payment = { id: "recCuratedPayment", fields: {
+      [F.ref]: ref, [F.paymentSession]: sessionId, [F.amount]: agreedDeposit || 9500,
+      [F.stage]: agreedDeposit ? "deposit" : "full", [F.status]: "Pending", [F.verification]: "pending_review",
+    } };
+    const ledger = [payment];
+    const mock = installRuntimeFetchMock({ initialState: "confirmed", ledger, sessionFields: {
+      [F.sessionId]: sessionId, [F.total]: 9500, fldojgjSQLaO0uQLX: ref,
+      fldEcDkF7CH9VixWM: '[SIGIL Pricing v1] ' + JSON.stringify({
+        deposit_policy: "curated_agreed_v1", balance_due_when: "after_work",
+        deposit_due_thb: agreedDeposit, net_price_thb: 9500,
+      }),
+      fldJSS5GNN7quJwa8: ackAt, job_date: bangkokToday(), model_work_lane: "public_model",
+    } });
+    const env = { ...BASE_ENV, AT_SESSIONS__STATE: "model_session_state", AIRTABLE_TABLE_PAYMENTS: "payments" };
+    env.PAYMENTS_WORKER = { fetch: request => handleFinalPaymentFlow(request, env) };
+    try {
+      const t = await signedModelT();
+      const action = name => postAction(t, name, { env });
+      assert.equal((await action("start_travel")).body.error, "curated_confirmation_required");
+      mock.session.fields.fldFgkHXivIAThfDz = ackAt;
+      if (agreedDeposit) {
+        assert.equal((await action("start_travel")).body.error, "verified_deposit_required");
+        Object.assign(payment.fields, { [F.status]: "Paid", [F.verification]: "verified" });
+      }
+      assert.equal((await action("start_travel")).body.session.normalized_state, "en_route");
+      assert.equal((await action("mark_arrived")).body.session.normalized_state, "arrived");
+      assert.equal(ledger.length, 1, "No final invoice before work finishes");
+      const met = (await action("mark_met_customer")).body.session;
+      assert.equal(met.normalized_state, "met_customer");
+      assert.deepEqual(met.allowed_actions, ["start_work"]);
+      assert.equal((await action("start_work")).body.session.normalized_state, "work_started");
+
+      const finished = (await action("mark_work_finished")).body;
+      assert.equal(finished.session.normalized_state, "work_finished");
+      if (agreedDeposit) {
+        assert.equal(finished.final_payment_activation.ok, true, JSON.stringify(finished));
+        assert.equal(ledger[1].fields[F.amount], 9500 - agreedDeposit);
+        assert.equal((await action("mark_work_finished")).body.idempotent, true);
+        Object.assign(ledger[1].fields, { [F.status]: "Paid", [F.verification]: "verified" });
+        const verified = await handleFinalPaymentFlow(new Request(`https://sigil.mmdbkk.com${FINAL_PAYMENT_STATUS_PATH}`, {
+          method: "POST", headers: { "x-internal-token": AUTH_SERVICE_ADMIN_TO_PAYMENTS, "content-type": "application/json" },
+          body: JSON.stringify({ session_id: sessionId }),
+        }), env);
+        assert.equal((await verified.json()).final_payment_confirmed, true);
+        assert.equal(mock.session.fields.model_session_state, "work_finished");
+      } else {
+        assert.equal(ledger.length, 1, "The original full-payment intent is the closing invoice");
+      }
+    } finally {
+      mock.restore();
+    }
+  });
+}

@@ -2,19 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { handleCreateJobWorkerPage } from '../src/create-job-worker-page.js';
+import { validateJobServicePricing } from '../src/job-service-pricing.js';
 import { run } from './fixtures/create-job-form-runtime.mjs';
 const CLIENT = 'recCLIENT00000001', MODEL = 'recMODEL000000001';
 const settle = async () => { for (let i=0;i<8;i++) await new Promise(resolve=>setImmediate(resolve)); };
-async function page({ create, preflight, privateBackend=false }={}) {
+async function page({ create, preflight, privateBackend=false, origin='https://mmdbkk.com' }={}) {
   const calls=[], errors=[];
   let outcome;
   const html=await handleCreateJobWorkerPage(new Request('https://mmdbkk.com/internal/admin/jobs/create-job')).text();
-  const dom=new JSDOM(html,{url:'https://mmdbkk.com/internal/admin/jobs/create-job',runScripts:'dangerously',beforeParse(w){
+  const dom=new JSDOM(html,{url:origin+'/internal/admin/jobs/create-job',runScripts:'dangerously',beforeParse(w){
     w.scrollTo=()=>{};
     w.addEventListener('error',e=>errors.push(e.error));
     w.fetch=async(path,opts={})=>{
       calls.push({path,body:opts.body?JSON.parse(opts.body):null});
       if(path==='/v1/admin/clients/lineage-lookup')return Response.json({records:[{client_id:CLIENT,client_name:'Client',canonical_name:'Client',line_user_id:privateBackend?'U11111111111111111111111111111111':'U-client',lineage_source:'canonical_client'}]});
+      if(path.startsWith('/internal/admin/jobs/create-job/model-sources?'))return Response.json({status:'verified',items:[{partner_record_id:'recPARTNER0000001',partner_name:'Fixture Partner',relationship_status:'verified',source_revision:'fixture-revision'}]});
       if(path.startsWith('/v1/admin/models/search?'))return Response.json({items:[{model_id:MODEL,model_name:'Mira',model_lookup_key:privateBackend?'private/standard/Mira':'public/travel/Mira',visibility:privateBackend?'private':'public',access_folder:privateBackend?'standard':'travel',availability_state:'unknown'}]});
       if(path==='/internal/admin/jobs/create-job/preflight')return Response.json(await (preflight?.(calls.at(-1).body)||{ok:true,can_create:true,message:'Synthetic readiness passed'}));
       if(path==='/v1/admin/job/create'){
@@ -28,16 +30,21 @@ async function page({ create, preflight, privateBackend=false }={}) {
   const w=dom.window,d=w.document,$=id=>d.getElementById(id);
   const fill=(id,v)=>{$(id).value=v;$(id).dispatchEvent(new w.Event('input',{bubbles:true}));$(id).dispatchEvent(new w.Event('change',{bubbles:true}));};
   const click=async id=>{if(!$(id).disabled)await $(id).onclick.call($(id),new w.MouseEvent('click'));await settle();};
-  async function completeNewForm({visibility='public'}={}){
+  async function completeNewForm({visibility='public', addons=[], manualDiscount}={}){
     assert.equal($('date').value,'');assert.equal($('amount').value,'');
     fill('cq','Synthetic');await click('cs');d.querySelector('#clients .result').click();await click('next1');
     const radio=d.querySelector('input[name="visibility"][value="'+visibility+'"]');radio.click();
     if(visibility==='public'){fill('publicFormat','event');fill('publicFolder','travel');}
     else{fill('ptype','pn');fill('folder','standard');fill('orientation','gay');}
+    for (const key of addons) d.querySelector('[data-addon][value="'+key+'"]').click();
+    if (addons.includes('other')) fill('otherName','บริการทดสอบ');
     await click('next2');fill('mq','Synthetic');await click('ms');d.querySelector('#models .result').click();await click('next3');
     fill('date','2026-11-20');fill('time','19:00');fill('duration','120');fill('location','Synthetic fixture location');
     if(visibility==='public'){fill('duties','Synthetic event hosting');fill('customerCount','2');}
-    await click('next4');fill('amount','10000');fill('payout','7000');await click('next5');fill('brief','Synthetic model brief');fill('note','Synthetic internal note');await click('next6');
+    await click('next4');fill('amount','10000');fill('payout','7000');
+    for (const key of addons) { fill('client_'+key,'500'); fill('model_'+key,'200'); }
+    if (manualDiscount) { fill('discType','manual'); fill('discManual',manualDiscount); fill('discKind','discount'); fill('discReason','Fixture discount'); }
+    await click('next5');fill('brief','Synthetic model brief');fill('note','Synthetic internal note');await click('next6');
     assert.deepEqual(errors,[]);
     assert.equal(d.querySelector('.step:not(.hide)').dataset.step,'7');
   }
@@ -51,7 +58,7 @@ test('new blank form searches, reviews, persists through canonical workers and d
   assert.equal(h.calls.filter(x=>x.path==='/v1/admin/job/create').length,1);
   const url=new URL(h.d.querySelector('.payment-url').value);assert.equal(url.origin,'https://miniapp.line.me');assert.ok(url.searchParams.get('t'));
   assert.equal(url.searchParams.get('t'),new URL(h.outcome.data.customer_payment_url).searchParams.get('t'));
-  assert.equal(h.outcome.data.amount_due_thb,3000);assert.equal(h.outcome.data.confirmation_release_state,'held_until_payment_approved');
+  assert.equal(h.outcome.data.amount_due_thb,2000);assert.equal(h.outcome.data.confirmation_release_state,'held_until_payment_approved');
   assert.doesNotMatch(h.$('notice').textContent,/job-confirmation\?t=|job-model\?t=/);
   assert.equal(h.outcome.issuances[0].payment_method,'');assert.equal(h.$('create').disabled,true);
 });
@@ -112,4 +119,67 @@ test('HTTP-200 failure and malformed successful response are never presented as 
   for(const response of [Response.json({ok:false,error:'invalid_input'}),new Response('not JSON',{status:200})]){
     const h=await page({create:()=>response});t.after(()=>h.dom.window.close());await h.completeNewForm();await h.click('create');assert.doesNotMatch(h.$('notice').textContent,/สร้างงานสำเร็จ/);assert.equal(h.d.querySelector('.payment-url'),null);
   }
+});
+
+
+for (const visibility of ['public','private']) {
+  test(visibility + ' supports GG and PK as agreed add-ons', async t => {
+    let payload;
+    const h = await page({create: async body => {
+      payload = body;
+      return Response.json({ok:true, session_id:'fixture'});
+    }});
+    t.after(() => h.dom.window.close());
+    await h.completeNewForm({visibility, addons:['gg','pk']});
+    assert.match(h.$('review').textContent, /ยอดจ่ายโมเดลรวม.*7,400/);
+    await h.click('create');
+    assert.deepEqual(payload.work.service_options, ['gg','pk']);
+    const quote = validateJobServicePricing(payload);
+    assert.equal(quote.client_total_amount_thb, 11000);
+    assert.equal(quote.model_total_payout_thb, 7400);
+  });
+}
+
+test('private Other retains the agreed name and rates and is rejected on public jobs', async t => {
+  let payload;
+  const h = await page({create: body => { payload = body; return Response.json({ok:true, session_id:'fixture'}); }});
+  t.after(() => h.dom.window.close());
+  await h.completeNewForm({visibility:'private', addons:['other']});
+  assert.match(h.$('review').textContent, /บริการทดสอบ/);
+  await h.click('create');
+  const quote = validateJobServicePricing(payload);
+  assert.deepEqual(quote.addons[0], {option:'other', label:'บริการทดสอบ', client_amount_thb:500, model_payout_thb:200});
+  payload.work.job_visibility = payload.job_visibility = 'public';
+  assert.throws(() => validateJobServicePricing(payload));
+});
+
+
+test('manual discount stays exact and completed staging fixture exposes no customer link', async t => {
+  const origin='https://mmd-admin-console-3143-staging.malemodel-bkk.workers.dev';
+  let payload;
+  const h=await page({origin,create:body=>{
+    payload=body;
+    return Response.json({fixture:true,ok:true,session_id:'sess_fixture',payment_ref:'pay_fixture',
+      customer_payment_url:origin+'/qa/create-job/evidence'});
+  }});
+  t.after(()=>h.dom.window.close());
+  await h.completeNewForm({visibility:'private',manualDiscount:'1234'});
+  await h.click('create');
+  assert.equal(payload.amount_thb,8766);
+  assert.equal(validateJobServicePricing(payload).discount.entry_mode,'manual_amount');
+  assert.equal(payload.customer_discount.amount_thb,1234);
+  assert.match(h.$('notice').textContent,/สร้าง Payment intent จำลองแล้ว/);
+  assert.equal(h.d.querySelector('.payment-url'),null);
+  assert.equal(h.$('notice').querySelector('a'),null);
+  assert.equal(h.$('create').disabled,true);
+});
+
+test('verified Partner appears on the search card without selecting the model', async t => {
+  const h=await page();
+  t.after(()=>h.dom.window.close());
+  h.fill('initialModelQuery','Mira');
+  await h.click('initialModelSearch');
+  assert.match(h.$('initialModelResults').textContent,/Partner: Fixture Partner/);
+  assert.equal(h.$('initialModelSources').children.length,0);
+  assert.equal(h.$('initialModelNext').disabled,true);
 });
