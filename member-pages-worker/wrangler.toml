@@ -216,6 +216,7 @@ workers_dev = true
 preview_urls = true
 
 [env.staging.vars]
+QA_LINE_PROFILE_ENABLED = "true"
 CARE_BACK_STAGING_MODE = "synthetic"
 LIFF_VERIFY_TIMEOUT_MS = "5000"
 LIFF_MEMBER_RESOLVER_TIMEOUT_MS = "12000"

@@ -674,3 +674,10 @@ function safeDisplayName(value) { return String(value || "").replace(/[\u0000-\u
 function cookieValue(request, name) { const raw = String(request.headers.get("cookie") || ""); for (const part of raw.split(";")) { const index = part.indexOf("="); if (index < 0) continue; if (part.slice(0, index).trim() === name) return part.slice(index + 1).trim(); } return ""; }
 async function hmacHex(secret, value) { const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]); const digest = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value)); return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join(""); }
 function isPlainObject(value) { return Boolean(value) && typeof value === "object" && !Array.isArray(value); }
+
+export async function readQaPremiumGraceSummary(env, subject) {
+  if (!canonicalLineId(subject)) return null;
+  const resolved = await readCanonicalMemberProfile(env, subject);
+  if (!resolved || !verifiedPremiumGraceDisplay(resolved)) return null;
+  return {tier: "Premium", membership_status: "grace", brand_audience: "sigil", actual_access: "checking"};
+}

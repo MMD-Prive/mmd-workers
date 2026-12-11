@@ -1,3 +1,4 @@
+import {verifiedHomeAccount} from './kenji-cta-qa.mjs';
 import {handleSigilMemberEntry, QA_MEMBER_ORIGIN} from './isolated-qa-staging-worker/sigil-member-entry.mjs';
 import {stageAccess} from './staging-access.mjs';
 import {readSmallBody} from './gateway.mjs';
@@ -6,6 +7,17 @@ import {withRenewalTracking} from './renewal-tracking-qa.mjs';
 
 import {curatedPaymentHistory} from './curated-payment-history.mjs';
 import {recentQa} from './recent-qa.mjs';import {skin} from './hardlock-home.mjs';import base from './account.mjs';import {bookingFixture} from './fixture3250.mjs';export default {async fetch(r,e,c){const uRecent=new URL(r.url);if (uRecent.origin === QA_MEMBER_ORIGIN) {
+  if (e.QA_PROFILE_PREVIEW === 'true' && uRecent.pathname === '/member/api/liff/profile') {
+    const reply = (status, body) => Response.json(body, {status,headers:{'Cache-Control':'private, no-store'}});
+    if (r.method !== 'GET') return reply(405,{ok:false});
+    if (e.QA_ENABLED !== 'true' || !e.QA_LINE_PROFILE) return reply(503,{ok:false});
+    try {
+      const account = await verifiedHomeAccount(r,e);
+      if (!account?.subject) return reply(401,{ok:false});
+      const data = await e.QA_LINE_PROFILE.readPremiumGrace(account.subject);
+      return data ? reply(200,{ok:true,data}) : reply(503,{ok:false,state:'checking'});
+    } catch { return reply(503,{ok:false,state:'checking'}); }
+  }
   if (r.method === 'GET' && ['/booking', '/sigil/booking'].includes(uRecent.pathname)) {
     const access = await stageAccess(r, e);
     const headers = {'Cache-Control': 'private, no-store'};
