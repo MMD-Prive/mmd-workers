@@ -107,8 +107,8 @@
   {
    "name": "entry3250.mjs",
    "source": "entry3250.mjs",
-   "sha256": "2870afe713a92008c4e6b2363a5cd3403a132ec85a5ae64076e0b408108481e7",
-   "bytes": 2719
+   "sha256": "2c38c4f8527b92b58d94abd8ada1ce0b4fe5dd59432564b9af0a1a0a40b02156",
+   "bytes": 5035
   },
   {
    "name": "renewal-tracking-qa.mjs",
@@ -421,7 +421,8 @@
    "QA_MEMBER_PAGES",
    "KENJI_QA_BFF",
    "BOOKING_SKIN",
-   "BLACKCARD_QA"
+   "BLACKCARD_QA",
+   "QA_LINE_PROFILE"
   ],
   "r2": [
    "QA_STORAGE"
