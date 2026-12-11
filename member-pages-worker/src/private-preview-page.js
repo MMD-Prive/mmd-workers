@@ -3,7 +3,7 @@ export function privatePreviewPage() {
   const nonce = crypto.randomUUID().replaceAll("-", "");
   return new Response(`<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MMD Private Media</title><style nonce="${nonce}">
 body{margin:0;background:#11100f;color:#f6f0e8;font:16px system-ui,sans-serif}main{max-width:540px;margin:auto;padding:32px 20px}h1{font-size:26px}p{line-height:1.7;color:#d6cbc0}button,a{display:inline-block;background:#ddc294;color:#211b15;border:0;padding:14px 22px;border-radius:12px;font:inherit}button:disabled{opacity:.45}#stage{position:relative;margin-top:24px}img,video{display:block;width:100%;max-height:70vh;object-fit:contain;pointer-events:none}#mark{position:absolute;inset:45% 0 auto;text-align:center;color:#fff9;text-shadow:0 1px 4px #000;pointer-events:none}a{margin-top:16px;text-decoration:none}
-</style></head><body><main><p>MMD PRIVÉ</p><h1>Private Media</h1><p id="message">กำลังตรวจสิทธิ์ของคุณ</p><button id="open" hidden>เปิดดู</button><a id="login" href="/my-mmd/" hidden>เข้าสู่ MY MMD</a><div id="stage"></div></main><script nonce="${nonce}">
+body[data-profile-reveal] #stage{position:fixed;inset:0;margin:0;display:grid;place-items:center;background:#000}body[data-profile-reveal] #stage :is(img,video){width:100%;height:100%;max-height:none}</style></head><body><main><p>MMD PRIVÉ</p><h1>Private Media</h1><p id="message">กำลังตรวจสิทธิ์ของคุณ</p><button id="open" hidden>เปิดดู</button><a id="login" href="/my-mmd/" hidden>เข้าสู่ MY MMD</a><div id="stage"></div></main><script nonce="${nonce}">
 (() => {
   const params = new URLSearchParams(location.hash.slice(1)); let token = params.get('t') || '';
   const search = new URLSearchParams(location.search); let grant = search.get('g') || '';
@@ -12,7 +12,7 @@ body{margin:0;background:#11100f;color:#f6f0e8;font:16px system-ui,sans-serif}ma
   const mobileClient = navigator.userAgentData?.mobile === true || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
   let policy = null, objectUrl = '', timer = 0, used = false, closed = false;
   const controller = new AbortController();
-  function close(text) { closed = true; clearTimeout(timer); controller.abort(); const video = stage.querySelector('video'); if (video) { video.pause(); video.removeAttribute('src'); video.load(); } stage.replaceChildren(); if (objectUrl) URL.revokeObjectURL(objectUrl); objectUrl = ''; token = ''; button.hidden = true; message.textContent = text; }
+  function close(text) { delete document.body.dataset.profileReveal; closed = true; clearTimeout(timer); controller.abort(); const video = stage.querySelector('video'); if (video) { video.pause(); video.removeAttribute('src'); video.load(); } stage.replaceChildren(); if (objectUrl) URL.revokeObjectURL(objectUrl); objectUrl = ''; token = ''; button.hidden = true; message.textContent = text; }
   function conceal() { if (used) close('สิ้นสุดการรับชมแล้ว สิทธิ์นี้ใช้ได้ครั้งเดียว'); }
   document.addEventListener('visibilitychange', () => { if (document.hidden) conceal(); });
   window.addEventListener('pagehide',conceal);
@@ -63,7 +63,12 @@ body{margin:0;background:#11100f;color:#f6f0e8;font:16px system-ui,sans-serif}ma
         media.addEventListener('seeking',conceal);
       }
       const mark = document.createElement('span'); mark.id = 'mark'; mark.textContent = policy.watermark || 'MMD PRIVÉ';
-      media.src = objectUrl; stage.replaceChildren(media,mark); button.hidden = true; message.textContent = 'สิทธิ์รับชมครั้งเดียว';
+      media.src = objectUrl;
+      if (policy.accessLane === "profile_booking_deposit") {
+        document.body.dataset.profileReveal = 'true';
+        stage.replaceChildren(media);
+      }
+      else stage.replaceChildren(media,mark); button.hidden = true; message.textContent = 'สิทธิ์รับชมครั้งเดียว';
       if (policy.kind === 'private_clip') await media.play();
     } catch { if (!closed) close('การรับชมสิ้นสุดแล้ว หากเปิดไม่สำเร็จ กรุณาติดต่อ MMD'); }
   });

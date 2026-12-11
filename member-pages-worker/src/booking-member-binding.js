@@ -38,7 +38,7 @@ function configured(env, name, fallback) {
   return value.trim();
 }
 
-export async function verifyBookingMemberBinding(env, verifiedLineUserId, sessionMemberId, { requirePaymentMember = false } = {}) {
+export async function verifyBookingMemberBinding(env, verifiedLineUserId, sessionMemberId, { requirePaymentMember = false, includeContactFields = false } = {}) {
   const memberId = normalizedMemberId(sessionMemberId);
   // LINE IDs are checked without lowercasing, trimming or taking a browser hint.
   if (typeof verifiedLineUserId !== "string" || !/^U[0-9a-f]{32}$/i.test(verifiedLineUserId) || !memberId) return reviewRequired();
@@ -49,14 +49,14 @@ export async function verifyBookingMemberBinding(env, verifiedLineUserId, sessio
     // Race the complete operation, including response bodies and all pages. An
     // AbortSignal alone does not bound a service binding that ignores aborts.
     return await Promise.race([
-      readCurrentBinding(env, verifiedLineUserId, memberId, controller.signal, requirePaymentMember),
+      readCurrentBinding(env, verifiedLineUserId, memberId, controller.signal, requirePaymentMember, includeContactFields),
       new Promise(resolve => { timer = setTimeout(() => { controller.abort(); resolve(unavailable()); }, DEADLINE_MS); }),
     ]);
   } catch { return unavailable(); }
   finally { clearTimeout(timer); controller.abort(); }
 }
 
-async function readCurrentBinding(env, uid, memberId, signal, requirePaymentMember) {
+async function readCurrentBinding(env, uid, memberId, signal, requirePaymentMember, includeContactFields) {
   const table = env.AIRTABLE_TABLE_MEMBERS_ID === undefined
     ? configured(env, "AIRTABLE_TABLE_MEMBERS", "Members")
     : configured(env, "AIRTABLE_TABLE_MEMBERS_ID", "Members");
@@ -90,7 +90,7 @@ async function readCurrentBinding(env, uid, memberId, signal, requirePaymentMemb
     }
     if (!Object.hasOwn(page, "offset")) {
       if (rows.length !== 1) return reviewRequired();
-      if (!requirePaymentMember) return { ok: true, memberId };
+      if (!requirePaymentMember) return { ok: true, memberId, ...(includeContactFields ? { contactFields:rows[0].fields } : {}) };
       const { id, fields } = rows[0];
       // An Auth-generated fallback ID or a masked/absent contact cannot pass
       // the current membership write-through contract.

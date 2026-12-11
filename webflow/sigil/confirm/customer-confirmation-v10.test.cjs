@@ -123,3 +123,25 @@ for (const [state, options] of Object.entries({
     if (state.endsWith("token")) assert.deepEqual(ui.calls, []);
   });
 }
+
+for (const deposit of [0, 900]) {
+  test(`Curated ${deposit}-baht deposit confirms the job while the closing balance is deferred`, async t => {
+    const ui = await setup(t, {
+      payment: { stage: deposit ? "final" : "full", collection_pending: true, accepting_payment: false },
+      details: {
+        curated_payment_terms: { deposit_amount_thb: deposit, balance_due_when: "after_work" },
+        ...(deposit ? { balance_summary: { verified_deposit_thb: deposit } } : {}),
+      },
+    });
+    const confirm = ui.w.document.querySelector("[data-c-deferred-confirm]");
+    assert.equal(confirm.hidden, false);
+    assert.equal(ui.pay.hidden, true);
+    confirm.click();
+    await settle();
+    assert.deepEqual(ui.calls.at(-1), { endpoint: "ack", body: {
+      t: token, expected_role: "customer", confirmation_revision: "revision-fixture",
+    } });
+    assert.equal(confirm.hidden, true);
+    assert.deepEqual(ui.navigation, []);
+  });
+}

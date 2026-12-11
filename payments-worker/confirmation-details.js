@@ -1,3 +1,5 @@
+import { CURATED_DEPOSIT_POLICY, readCuratedPaymentTerms, hasFinishedCuratedWork } from "../shared/curated-payment-terms.mjs";
+import { privateThirtyPercentDeposit } from "../shared/sigil-deposit-start.mjs";
 import { getPublicMembershipPackage } from "../shared/payment-intelligence.mjs";
 import { hasLegacyLiffSignupRenewalAmount, isLiffSignupSessionId, isPrivateLiffSignupPayment } from "../shared/private-liff-signup-payment.mjs";
 import { verifyConfirmToken } from "./index.js";
@@ -123,6 +125,10 @@ export async function handleConfirmationDetails(request, env = {}) {
 
     const note = clean(fields[SESSION_FIELDS.note] || fields[SESSION_FIELDS.notes], 8000);
     const pricing = parseMarkedJson(note, "SIGIL Pricing v1");
+    const curatedTerms = readCuratedPaymentTerms(fields);
+    const jobFormat = text(fields[SESSION_FIELDS.jobType], 180);
+    const workLane = confirmationWorkLane(fields, jobFormat, env);
+    const customerWorkLane = curatedTerms || (!workLane && pricing?.deposit_policy === "public_model_v1") ? "public_model" : workLane;
     const vip = parseMarkedJson(note, "SIGIL VIP Detail v1");
     const servicePricing = parseMarkedJson(note, "MMD SERVICE PRICING v1");
     const modelRateBreakdown = parseMarkedJson(note, "MMD MODEL PAYOUT BREAKDOWN v1");
@@ -141,7 +147,7 @@ export async function handleConfirmationDetails(request, env = {}) {
       client_name: text(fields[SESSION_FIELDS.clientName], 240),
       model_name: text(fields[SESSION_FIELDS.modelName], 240),
       job_type: modelJobType(text(fields[SESSION_FIELDS.jobType], 240), note, modelPricing),
-      model_work_lane: confirmationWorkLane(fields, fields[SESSION_FIELDS.jobType], env),
+      model_work_lane: customerWorkLane,
       neutral: claims.neutral === true,
       job_date: text(fields[SESSION_FIELDS.jobDate], 120),
       start_time: text(fields[SESSION_FIELDS.startTime], 120),
@@ -236,18 +242,35 @@ export async function handleConfirmationDetails(request, env = {}) {
           }
         }
       }
+      if (curatedTerms?.balance_due_when === "after_work" && display.stage !== "deposit" &&
+          !hasFinishedCuratedWork(fields, env) && !display.verified) {
+        display.accepting_payment = false;
+        display.collection_pending = true;
+      }
       // The original signed token is intentionally opaque and reusable: details
       // and Payment Instructions resolve its current stage from verified money.
       // Never pass an amount or a replacement payment reference in browser query.
       display.liff_url = ['deposit', 'full', 'final', 'balance'].includes(display.stage)
         && display.amount_due_thb > 0 && display.accepting_payment !== false && !display.verified && !display.proof_received
         ? `https://miniapp.line.me/2010830159-0n1O3ANK?t=${encodeURIComponent(token)}` : null;
+      const depositDue = privateThirtyPercentDeposit(fields);
       return withCors(request, env, json({
         ...common,
         package_code: text(fields[field(env.AT_SESSIONS__PACKAGE_CODE, "fldp6xNSvxDh5pjR9")], 120),
         payment_ref: activePaymentRef,
         amount_thb: net,
         pricing: safePricing,
+        ...(jobFormat && common.model_work_lane ? {
+          job_summary: {
+            format: jobFormat,
+            options: serviceOptions("", servicePricing).filter(option => option !== "other"),
+          },
+        } : {}),
+        ...(curatedTerms ? { curated_payment_terms: curatedTerms } : {}),
+        ...(depositDue ? {
+          deposit_ready_for_confirmation:
+            (balanceProjection?.summary.verified_deposit_thb ?? 0) >= depositDue,
+        } : {}),
         billing: customerBillingBreakdown(pricing, balanceProjection?.summary.total_amount_thb ?? net,
           fields['fld703jI4zQ0CYMHh'] ?? fields.travel_fee_thb, servicePricing, common.job_type),
         payment_type: balanceProjection?.payment_type || common.payment_type,
@@ -366,7 +389,7 @@ function customerPricing(raw, netFallback) {
     discount_basis_thb: numberOrNull(source.discount_basis_thb),
     discount_rounding: text(source.discount_rounding, 40) || null,
     net_price_thb: net,
-    ...(["private_model_v1", "public_model_v1"].includes(source.deposit_policy) ? { deposit_policy: source.deposit_policy, deposit_requested_percent: numberOrNull(source.deposit_requested_percent) } : {}),
+    ...(["private_model_v1", "public_model_v1", CURATED_DEPOSIT_POLICY].includes(source.deposit_policy) ? { deposit_policy: source.deposit_policy, deposit_requested_percent: numberOrNull(source.deposit_requested_percent) } : {}),
     deposit_basis_thb: basis,
     deposit_percent: numberOrNull(source.deposit_percent),
     deposit_due_thb: numberOrNull(source.deposit_due_thb),

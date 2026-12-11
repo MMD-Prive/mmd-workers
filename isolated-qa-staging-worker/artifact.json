@@ -107,8 +107,8 @@
   {
    "name": "entry3250.mjs",
    "source": "entry3250.mjs",
-   "sha256": "2870afe713a92008c4e6b2363a5cd3403a132ec85a5ae64076e0b408108481e7",
-   "bytes": 2719
+   "sha256": "d689683e738cc5ea35a19deecfed220ce9cb2d086e42348d5ad0041f0f0a1f4c",
+   "bytes": 5202
   },
   {
    "name": "renewal-tracking-qa.mjs",
@@ -197,8 +197,8 @@
   {
    "name": "liff-home-return-shell.mjs",
    "source": "liff-home-return-shell.mjs",
-   "sha256": "fcc84d5a224a408c7bd51fd0ff471f5187b7bc2f15da0ec3a6c05361846e05d2",
-   "bytes": 13988
+   "sha256": "6071e0e6290db68226662cb820594e3ff04dc53547d0341942aa00ae81adb7b6",
+   "bytes": 15541
   },
   {
    "name": "liff-public-config.mjs",
@@ -257,8 +257,8 @@
   {
    "name": "my-mmd-home-return.mjs",
    "source": "my-mmd-home-return.mjs",
-   "sha256": "57001138786e7c1a9bb9ae338e0e3a1f7868464208292087f5e180db0b863171",
-   "bytes": 6279
+   "sha256": "47ee3b875f6aab62acc09fec26988fa13eaf369f457c8b941d930e6566e1b4a7",
+   "bytes": 6567
   },
   {
    "name": "next-lv-assets.mjs",
@@ -421,7 +421,8 @@
    "QA_MEMBER_PAGES",
    "KENJI_QA_BFF",
    "BOOKING_SKIN",
-   "BLACKCARD_QA"
+   "BLACKCARD_QA",
+   "QA_LINE_PROFILE"
   ],
   "r2": [
    "QA_STORAGE"

@@ -2376,7 +2376,7 @@ it('world schema migration preserves an existing blocked status even if the refr
  assert.equal(dashboard.payload.data.member.membership_status.value,'blocked');assert.equal(dashboard.payload.data.member.worlds.sigil.state,'restricted');
 });
 
-it("serving MY MMD binding selects and revalidates catalog signup prices for both tiers", async () => {
+async function servingWorker() {
   // Node 20's async loader API is also available in the repository-wide CI.
   const fixture = "data:text/javascript," + encodeURIComponent("export class DurableObject {}; export class WorkerEntrypoint {}");
   register("data:text/javascript," + encodeURIComponent(`
@@ -2386,7 +2386,11 @@ it("serving MY MMD binding selects and revalidates catalog signup prices for bot
         : nextResolve(specifier, context);
     }
   `));
-  const { default: live } = await import("../src/model-console-live-entrypoint.js");
+  return (await import("../src/model-console-live-entrypoint.js")).default;
+}
+
+it("serving MY MMD binding selects and revalidates catalog signup prices for both tiers", async () => {
+  const live = await servingWorker();
   for (const [code, price, renew_price, duration_days] of [["standard",1199,1000,365],["premium",2999,2500,730]]) {
     lineVerify();
     const mockLine = globalThis.fetch;
@@ -2417,4 +2421,36 @@ it("serving MY MMD binding selects and revalidates catalog signup prices for bot
     assert.equal(paid.payload.data.grants.membership, false);
     assert.deepEqual(priceModes, ["signup", "signup"]);
   }
+});
+
+it("staging entry displays verified Premium grace only for the authenticated profile", async () => {
+  const live = await servingWorker();
+  const memberId = "fixturePremium";
+  const member = { member_id: memberId, tier: "Premium", membership_status: "checking" };
+  const snapshot = {
+    schema_version: "my_mmd_entitlement_resolver_v1", source_status: "verified",
+    member_blocked: false, fail_closed: true,
+    capability_state: { active: [], grace: ["private_premium"] },
+    entitlements: [{ capability: "private_premium", lifecycle: "grace" }],
+  };
+  const runtime = env({ MEMBER_STATUS_RESOLVER: resolver({ member_exists: true, mmd_member_id: memberId,
+    profile: { ...member, customer_360: { member }, entitlement_snapshot: snapshot } }) });
+  lineVerify({ sub: "U" + "a".repeat(32) });
+  const started = await request("/member/api/liff/start", { body: { id_token: "fixture", liff_intent: "status" } }, runtime, live);
+  assert.equal(started.response.status, 200);
+  const cookie = cookiePair(findCookie(started.response, "__Host-mmd_liff_session"));
+  const read = () => request("/member/api/liff/profile", { method: "GET", cookie }, runtime, live);
+  snapshot.source_status = "unavailable";
+  const unresolved = await read();
+  assert.equal(unresolved.payload.data.membership_status, "checking");
+  snapshot.source_status = "verified";
+  const result = await read();
+  assert.equal(result.response.status, 200);
+  assert.equal(result.payload.data.membership_status, "grace");
+  assert.equal(result.payload.data.customer_360.member.membership_status, "grace");
+  assert.equal(result.payload.data.tier, "Premium");
+  assert.equal(result.payload.data.actual_access, unresolved.payload.data.actual_access);
+  assert.equal(result.response.headers.get("x-mmd-brand-authority"), "canonical_member_account_v1");
+  const anonymous = await request("/member/api/liff/profile", { method: "GET" }, runtime, live);
+  assert.equal(anonymous.response.status, 401);
 });

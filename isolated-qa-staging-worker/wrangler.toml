@@ -67,3 +67,11 @@ binding = "QA_LIFF_PAYMENT_UI"
 run_worker_first = true
 html_handling = "none"
 not_found_handling = "none"
+
+[[services]]
+binding = "QA_LINE_PROFILE"
+service = "member-pages-worker-staging"
+entrypoint = "QaLineProfile"
+
+[vars]
+QA_PROFILE_PREVIEW = "true"

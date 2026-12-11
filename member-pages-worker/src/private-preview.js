@@ -1,3 +1,4 @@
+import { modelVisibilityAllowsMember } from "./model-discovery-viewer.js";
 import {
   isSvipPhotoRevealGrantPayload,
   svipPhotoRevealCanServe,
@@ -12,6 +13,91 @@ const AIRTABLE_API = "https://api.airtable.com/v0";
 const DEFAULT_CLIENTS = "tblVv58TCbwh5j1fS";
 const DEFAULT_GRANTS = "MMD — Private Flash Preview Grants";
 const DEFAULT_MEDIA = "MMD — Model Media Assets";
+export const PROFILE_DEPOSIT_LANE = "profile_booking_deposit";
+const RECORD_ID = /^rec[A-Za-z0-9]{14}$/;
+
+export function profileDepositMatches(grant, clientId, session, payment, fields = {}) {
+  const s = session?.fields || {};
+  const p = payment?.fields || {};
+  const clientMatches = value => Array.isArray(value) && value.length === 1 && value[0] === clientId;
+  const modelMatches = value => Array.isArray(value) && value.length === 1 && value[0] === grant.modelId;
+  const sessionId = clean(s[fields.sessionId || "session_id"],160);
+  const amount = Number(p[fields.paymentAmount || "Amount"]);
+  return Boolean(sessionId && grant.verificationRef && session?.id === grant.sessionRecordId && payment?.id === grant.paymentRecordId
+    && clientMatches(s[fields.sessionClient || "Client"]) && modelMatches(s[fields.sessionModel || "Canonical Model"])
+    && word(s[fields.sessionConfirmation || "confirmation_status"]) === "confirmed"
+    && ["deposit_paid","paid","settled"].includes(word(s[fields.sessionPaymentStatus || "payment_status"]))
+    && ![s[fields.sessionStatus || "status"],s[fields.sessionLifecycle || "lifecycle_status"]]
+      .some(value => /^(cancel|void|refund|reject)/.test(word(value)))
+    && clean(p[fields.paymentSession || "session_id"],160) === sessionId
+    && word(p[fields.paymentStage || "payment_stage"]) === "deposit"
+    && word(p[fields.paymentStatus || "Payment Status"]) === "paid"
+    && word(p[fields.paymentVerification || "Verification Status"]) === "verified"
+    && Number.isFinite(amount) && amount > 0
+    && clean(p[fields.paymentOfficialRef || "official_verification_ref"],220) === grant.verificationRef);
+}
+
+async function verifyProfileDeposit(env, grant, clientId) {
+  const [session,payment] = await Promise.all([
+    get(env,env.AIRTABLE_TABLE_SESSIONS_ID || env.AIRTABLE_TABLE_SESSIONS || "tblC98mKWbzmPuNzX",grant.sessionRecordId),
+    get(env,env.AIRTABLE_TABLE_PAYMENTS_ID || env.AIRTABLE_TABLE_PAYMENTS || "tblWGGJJOx5eBvBZJ",grant.paymentRecordId),
+  ]);
+  return profileDepositMatches(grant,clientId,session,payment,profileDepositFields(env));
+}
+
+export function profileDepositFields(env) {
+  return {
+    sessionId:env.AT_SESSIONS__SESSION_ID,
+    sessionClient:env.AT_SESSIONS__CLIENT,
+    sessionModel:env.AT_SESSIONS__MODEL,
+    sessionConfirmation:env.AT_SESSIONS__CONFIRMATION_STATUS,
+    sessionPaymentStatus:env.AT_SESSIONS__PAYMENT_STATUS,
+    sessionStatus:env.AT_SESSIONS__STATUS,
+    sessionLifecycle:env.AT_SESSIONS__LIFECYCLE_STATUS,
+    paymentSession:env.AT_PAYMENTS__SESSION_ID,
+    paymentStage:env.AT_PAYMENTS__PAYMENT_STAGE,
+    paymentStatus:env.AT_PAYMENTS__PAYMENT_STATUS,
+    paymentVerification:env.AT_PAYMENTS__VERIFICATION_STATUS,
+    paymentAmount:env.AT_PAYMENTS__AMOUNT,
+    paymentOfficialRef:env.AT_PAYMENTS__OFFICIAL_VERIFICATION_REF,
+  };
+}
+
+
+function profileClipKey(bookingRecordId, clientId, modelId) {
+  return [PROFILE_DEPOSIT_LANE,bookingRecordId,clientId,modelId].join(":");
+}
+
+export async function profileClipAvailable(env, bookingRecordId, clientId, modelId) {
+  const gate = gateStub(env,profileClipKey(bookingRecordId,clientId,modelId));
+  const response = await gate.fetch("https://private-preview.internal/status");
+  if (response.status === 410) return false;
+  if (response.status !== 204) throw new Error("profile_clip_gate_unavailable");
+  return true;
+}
+
+export function profileBookingMember(identity) {
+  return identity?.memberExists === true && Boolean(identity.memberId) && !identity.readGraceOnly
+    && word(identity.memberProfile?.membership_status) === "active";
+}
+
+export async function profileModelAllowsAutomaticPrivate(env,modelId) {
+  const table = env.AIRTABLE_TABLE_MODEL_KEYWORD_PROFILES || "tblk0NqOj3NM5tEjs";
+  const rows = await list(env,table,`FIND('${formula(modelId)}',ARRAYJOIN({Model}))`,100);
+  const active = rows.filter(row => links(row.fields?.Model).length === 1
+    && row.fields.Model[0] === modelId && word(row.fields.status) === "active");
+  if (rows.length >= 100 || active.length !== 1) return false;
+  const fields = active[0].fields;
+  // Policies that require Per approval cannot be issued automatically.
+  // A separate, booking-bound approval source is needed for those models.
+  return word(fields.deposit_preview_gate) === "none"
+    && word(fields.photo_visibility_policy) === "active_eligible_only";
+}
+
+export function profileMediaConsent(fields, env) {
+  const field = env.PROFILE_MEDIA_AUDIENCE_FIELD;
+  return Boolean(field && fields?.[field] === "deposit_only" && fields.public_safe === false);
+}
 
 export function isPrivatePreviewRequest(input) {
   const path = new URL(input instanceof Request ? input.url : String(input)).pathname.replace(/\/+$/, "");
@@ -39,6 +125,10 @@ export async function handlePrivatePreview(request, env = {}) {
       if (!/^svip_photo_[0-9a-f-]{36}$/i.test(grantId)) return json({ ok:false, error:{ code:"PREVIEW_RESUME_INVALID" } }, 400);
       const grant = await resolveGrantById(env, grantId, clientId);
       if (!grant.ok) return json({ ok:false, error:{ code:grant.code } }, grant.status);
+      if (!await modelVisibilityAllowsMember(env, identity, grant.modelId)) {
+        return json({ok:false,error:{code:"MODEL_UNAVAILABLE"}},404);
+      }
+      if (grant.accessLane === PROFILE_DEPOSIT_LANE) return json({ok:false,error:{code:"PREVIEW_RESUME_INVALID"}},400);
       if (grant.svipPhotoReveal && !svipPhotoRevealCanServe(request.headers.get(SVIP_PHOTO_REVEAL_MODE_HEADER))) {
         return json({ ok:false, error:{ code:"PREVIEW_DISABLED" } }, 423);
       }
@@ -78,11 +168,21 @@ export async function handlePrivatePreview(request, env = {}) {
 
     const grant = await resolveGrant(env, token, clientId);
     if (!grant.ok) return json({ ok:false, error:{ code:grant.code } }, grant.status);
+    if (!await modelVisibilityAllowsMember(env, identity, grant.modelId)) {
+      return json({ok:false,error:{code:"MODEL_UNAVAILABLE"}},404);
+    }
     if (grant.svipPhotoReveal && !svipPhotoRevealCanServe(request.headers.get(SVIP_PHOTO_REVEAL_MODE_HEADER))) {
       return json({ ok:false, error:{ code:"PREVIEW_DISABLED" } }, 423);
     }
-    // Record ID, rather than a mutable display identifier, is the one-use key.
-    const gate = gateStub(env, grant.recordId);
+    if (grant.accessLane === PROFILE_DEPOSIT_LANE && (!profileBookingMember(identity) || env.PROFILE_BOOKING_MEDIA_ENABLED !== "true" || !await verifyProfileDeposit(env,grant,clientId)
+      || !await profileModelAllowsAutomaticPrivate(env,grant.modelId))) {
+      return json({ok:false,error:{code:"BOOKING_DEPOSIT_NOT_VERIFIED"}},403);
+    }
+    // A replacement Profile grant must not reset a clip already opened for this booking.
+    const gateKey = grant.accessLane === PROFILE_DEPOSIT_LANE && grant.kind === "private_clip"
+      ? profileClipKey(grant.sessionRecordId,clientId,grant.modelId)
+      : grant.recordId;
+    const gate = gateStub(env,gateKey);
     const asset = await readAsset(env, grant.mediaRecordId, grant.kind, grant.modelId, grant.accessLane);
 
     if (path.endsWith("/status")) {
@@ -313,6 +413,14 @@ function validateGrantRecord(record, clientId) {
   if (f.view_limit !== 1 || !Number.isInteger(f.view_count) || f.view_count !== 0) return { ok:false, status:410, code:"PREVIEW_CONSUMED" };
   const payload = parse(f.payload_json);
   const accessLane = payload.access_lane === "private_teaser" ? "private_teaser" : "private_preview";
+  const bookingProfile = payload.access_lane === PROFILE_DEPOSIT_LANE || f.required_gate === PROFILE_DEPOSIT_LANE;
+  const sessions = links(f.Session || f.session), payments = links(f.Payment || f.payment);
+  const verificationRef = clean(f.official_verification_ref,220);
+  if (bookingProfile && (payload.access_lane !== PROFILE_DEPOSIT_LANE || f.required_gate !== PROFILE_DEPOSIT_LANE
+    || f.deposit_verified !== true || !verificationRef || sessions.length !== 1 || !RECORD_ID.test(sessions[0])
+    || payments.length !== 1 || !RECORD_ID.test(payments[0]))) {
+    return {ok:false,status:403,code:"BOOKING_DEPOSIT_NOT_VERIFIED"};
+  }
   const kind = ["private_pic","private_clip"].includes(payload.preview_kind) ? payload.preview_kind : "";
   if (!kind) return { ok:false, status:409, code:"PREVIEW_POLICY_MISSING" };
   const mediaIds = links(f["Media Asset"] || f.media_asset), models = links(f.Model);
@@ -327,7 +435,8 @@ function validateGrantRecord(record, clientId) {
     watermark:clean(f.watermark_code,120),
     mediaRecordId:mediaIds[0],
     modelId:models[0],
-    accessLane,
+    accessLane:bookingProfile ? PROFILE_DEPOSIT_LANE : accessLane,
+    ...(bookingProfile ? {sessionRecordId:sessions[0],paymentRecordId:payments[0],verificationRef} : {}),
     svipPhotoReveal:isSvipPhotoRevealGrantPayload(payload),
   };
 }
@@ -365,9 +474,16 @@ async function readAsset(env, id, kind, modelId, accessLane = "private_preview")
   const record = await get(env, env.AIRTABLE_TABLE_MODEL_MEDIA_ASSETS || env.AIRTABLE_TABLE_MODEL_MEDIA || DEFAULT_MEDIA, id);
   const f = record?.fields || {};
   if (links(f.Model).length !== 1 || f.Model[0] !== modelId) throw new Error("media_model_mismatch");
+  const profileAudience = env.PROFILE_MEDIA_AUDIENCE_FIELD && f[env.PROFILE_MEDIA_AUDIENCE_FIELD];
+  if (accessLane !== PROFILE_DEPOSIT_LANE && ["members_only","deposit_only"].includes(profileAudience)) {
+    throw new Error("profile_media_route_required");
+  }
   if (accessLane === "private_teaser") {
     if (f.review_status !== "approved" || f.teaser_safe !== true) throw new Error("teaser_media_not_approved");
     return assertPrivateObject(env, record, false, kind);
+  }
+  if (accessLane === PROFILE_DEPOSIT_LANE && !profileMediaConsent(f,env)) {
+    throw new Error("profile_media_consent_required");
   }
   return assertPrivateObject(env, record, true, kind);
 }

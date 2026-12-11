@@ -34,12 +34,31 @@ export default {
     if(isMemberClientCreditsRequest(request))return handleMemberClientCredits(request,env);
     if(isLiffPromotionPurchasePath(request.url))return handleLiffPromotionPurchase(request,env);
     const path=url.pathname.replace(/\/+$/,'');
-    if(path==='/api/member/app/session/travel'||path==='/api/member/app/session/travel/photo') {
+    const sigilAftercare = path === '/api/member/app/session/current' &&
+      (url.searchParams.get('view') === 'sigil-aftercare' || url.searchParams.get('include') === 'sigil-aftercare');
+    if(sigilAftercare||path==='/api/member/app/session/travel'||path==='/api/member/app/session/travel/photo') {
       return handleMemberAppSessionApi(request,env,readMemberAppSession);
     }
     return withReferenceWorker(request,env,ctx,async scopedEnv => {
-      const response = await applyConsolePresentation(request,await live.fetch(request,scopedEnv,ctx));
+      const handler = request.method === 'GET' && path === '/member/api/liff/profile'
+        ? (await import('./runtime-index.js')).default
+        : live;
+      const response = await applyConsolePresentation(request,await handler.fetch(request,scopedEnv,ctx));
       return applyLiffPublicBrandLogo(request,response);
     });
   },
 };
+
+// Private RPC for the staging gateway. Only a display summary crosses the binding.
+import {WorkerEntrypoint} from 'cloudflare:workers';
+import {readQaHomeAudience,readQaPremiumGraceSummary} from './my-mmd-canonical-entitlement-bridge.js';
+export class QaLineProfile extends WorkerEntrypoint {
+  async readHomeAudience(subject) {
+    if (this.env.QA_LINE_PROFILE_ENABLED !== 'true') return null;
+    return readQaHomeAudience(this.env, subject);
+  }
+  async readPremiumGrace(subject) {
+    if (this.env.QA_LINE_PROFILE_ENABLED !== 'true') return null;
+    return readQaPremiumGraceSummary(this.env, subject);
+  }
+}

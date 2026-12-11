@@ -1,6 +1,8 @@
+import { readCuratedPaymentTerms } from './curated-payment-terms.mjs';
 // LOCAL_FIXTURE ONLY. Shared Maps and queues model a persistent coordinator's
 // contract; they are NOT a production durable fence or Airtable transaction.
 import vm from 'node:vm';
+import {privateThirtyPercentDeposit, privateDepositConfirmationPending} from './sigil-deposit-start.mjs';
 import {legacyHandlerSource} from './model-response-legacy-writer.fixture.mjs';
 import {normalizeModelDecline} from './model-decline-options.mjs';
 import {createModelResponseAdapter} from './model-response-adapter.mjs';
@@ -48,6 +50,7 @@ export function createOfferFixture() {
   function instance(actor = 'model_A') {
     const context = () => ({ok: true, session: {id: 'recFixture', fields: {session_id: 'sess_fixture', model_session_state: durable.state}}, tables: {sessions: {table: 'Sessions'}}});
     const currentWriter = vm.runInNewContext(legacyHandlerSource + ';handleModelSessionAction', {
+      privateThirtyPercentDeposit, privateDepositConfirmationPending, readCuratedPaymentTerms,
       safeJson: request => request.json(), resolveModelSessionContext: async () => context(),
       modelSessionActionTargetsContext: (body, ctx) => body.session_id === ctx.session.fields.session_id,
       str: x => String(x ?? ''), modelSessionJson: (body, status = 200) => Response.json(body, {status}),

@@ -34,7 +34,9 @@ export function renderModelJobBrief(root,session){
  const fragment=doc.createDocumentFragment();
  const title=doc.createElement('h3');title.textContent='ข้อมูลงาน';fragment.append(title);
  const list=doc.createElement('dl');
- for(const [label,value] of [['ลูกค้า',clean(session.client_name)],['รหัสงาน',session.session_id],['เวลาสิ้นสุด',endText],['การชำระของลูกค้า',customer],['ค่าตัวตามงาน',rate],['ค่าตัวของคุณ',status]]){
+ const rows=[['ลูกค้า',clean(session.client_name)],['รหัสงาน',session.session_id],['เวลาสิ้นสุด',endText],['การชำระของลูกค้า',customer],['ค่าตัวตามงาน',rate],['ค่าตัวของคุณ',status]];
+ if(session.pending_confirmation)rows.push(['ยืนยันนัด',session.pending_confirmation==='customer_confirmation_pending'?'รอลูกค้า':'รอคุณ']);
+ for(const [label,value] of rows){
   const row=doc.createElement('div'),dt=doc.createElement('dt'),dd=doc.createElement('dd');
   dt.textContent=label;dd.textContent=value;row.append(dt,dd);list.append(row);
  }

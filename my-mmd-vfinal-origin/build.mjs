@@ -199,10 +199,23 @@ export function write(outDir, built) {
   ].join('\n'));
 }
 
+// Explicit review build. The normal build and reviewed release pin stay intact.
+export function buildProfileReview() {
+  const files = applyRuntimePatches(moduleFiles());
+  const dir = join(dirname(fileURLToPath(import.meta.url)), 'profile-review');
+  for (const name of ['model-profile.html', 'model-profile.css', 'model-profile.js', 'model-profile-entry.js']) {
+    files.set(name, readFileSync(join(dir,name)));
+  }
+  const html = files.get('index.live.html').toString('utf8');
+  files.set('index.live.html',Buffer.from(html.replace('</head>',
+    '<script src="model-profile-entry.js" defer></script></head>')));
+  return buildOrigin(files);
+}
+
 function main() {
   const i = process.argv.indexOf('--out');
-  assert.ok(i > 0 && process.argv[i + 1], 'usage: build.mjs --out <dir>');
-  const built = buildOrigin();
+  assert.ok(i > 0 && process.argv[i + 1], 'usage: build.mjs --out <dir> [--profile-review]');
+  const built = process.argv.includes('--profile-review') ? buildProfileReview() : buildOrigin();
   write(process.argv[i + 1], built);
   const total = Object.values(built.manifest).reduce((n, f) => n + f.bytes, 0);
   console.log(JSON.stringify({release: built.release, worker: workerName(built.release), files: built.files.size,

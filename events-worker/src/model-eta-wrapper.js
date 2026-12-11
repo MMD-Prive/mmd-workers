@@ -1,6 +1,6 @@
 import baseWorker from "./index.js";
 import {drainAftercareOwner} from './owner-aftercare-notification.js';
-import { runModelReconfirmSweep, sendModelNewJobNotification } from "../../admin-worker/src/model-reconfirm-runtime.js";
+import { runModelReconfirmSweep, runShortNoticeModelReconfirm, sendModelNewJobNotification } from "../../admin-worker/src/model-reconfirm-runtime.js";
 import {normalizeWrongLocation} from '../../shared/model-meeting-details.mjs';
 import {agreedMeetingLocation, assertTravelModel, readTravelSession, travelBinding, travelState, ETA_AUTHORITY_HEADER} from '../../shared/model-travel-store.mjs';
 import {getAllowedModelSessionActions} from '../../admin-worker/src/modelSessionContractV1.js';
@@ -150,10 +150,21 @@ const worker = {
     }, 200);
   },
 
-  // events-worker already owns the 15-minute Cloudflare cron. Reuse that clock
-  // for D-1 reconfirm instead of inventing browser timers or a second scheduler.
+  // Only the short-notice lookup runs each minute. Other scheduled work
+  // retains its existing 15-minute cadence.
   async scheduled(controller, env, ctx) {
     const scheduledAt = Number(controller?.scheduledTime || Date.now());
+    const shortNoticeJob = runShortNoticeModelReconfirm(env).then(result => {
+      if (!result.ok || result.review_required) console.warn(JSON.stringify({
+        event: "model_short_notice_reconfirm_review", errors: result.errors, reviews: result.reviews || [],
+      }));
+      return result;
+    });
+    if (new Date(scheduledAt).getUTCMinutes() % 15 !== 0) {
+      if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(shortNoticeJob);
+      else await shortNoticeJob;
+      return;
+    }
     const reconfirmJob = runModelReconfirmSweep(env, { now: scheduledAt }).then(result => {
       if (result.review_required) console.warn(JSON.stringify({ event: "model_reconfirm_data_review", reviews: result.reviews || [], review_required: result.review_required }));
       return result;
@@ -163,7 +174,7 @@ const worker = {
       : Promise.resolve();
     // The legacy automatic compcard rotation is retired. Keep the shared
     // clock for reconfirmation, legacy events and aftercare.
-    const job = Promise.allSettled([reconfirmJob, legacyJob, drainAftercareOwner(env, scheduledAt)]);
+    const job = Promise.allSettled([shortNoticeJob, reconfirmJob, legacyJob, drainAftercareOwner(env, scheduledAt)]);
     if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(job);
     else await job;
   },

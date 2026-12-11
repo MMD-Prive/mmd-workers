@@ -388,3 +388,29 @@ test("profile response cannot retain forged brand authority or cross-client SIGI
     assert.equal(result.headers.get("x-mmd-brand-authority"),null);
   }
 });
+
+test("matching Premium grace is displayed on the LINE profile without changing service access", async () => {
+  const { verifiedPremiumGraceDisplay } = await import("../src/my-mmd-canonical-entitlement-bridge.js");
+  const { resolveMemberEntitlements } = await import("../../auth-worker/src/member-entitlement-resolver.js");
+  const memberId = "fixturePremium";
+  const member = { member_id: memberId, tier: "Premium", membership_status: "expired" };
+  const profile = { ...member, customer_360: { member } };
+  const snapshot = { ...resolveMemberEntitlements([{ fields: { capability: "private_premium",
+    expire_at: "2026-12-02T01:00:00Z", access_status: "active" } }], { now: "2026-12-11T01:00:00Z" }), source_status: "verified" };
+  const resolved = { memberId, profile, entitlementSnapshot: snapshot };
+  assert.equal(verifiedPremiumGraceDisplay(resolved), true);
+  for (const change of [{ source_status: "unavailable" }, { member_blocked: true }, { capability_state: { grace: [], active: [] } }]) {
+    assert.equal(verifiedPremiumGraceDisplay({ ...resolved, entitlementSnapshot: { ...snapshot, ...change } }), false);
+  }
+  assert.equal(verifiedPremiumGraceDisplay({ ...resolved, profile: { ...profile, membership_status: "revoked" } }), false);
+  const request = new Request("https://example.test/member/api/liff/profile");
+  for (const sameMember of [true, false]) {
+    const input = { ...profile, member_id: sameMember ? memberId : "otherFixture", membership_status: "checking", actual_access: "restricted" };
+    const response = await applyMyMmdCanonicalEntitlementResponse(request, jsonResponse({ ok: true, data: input }),
+      { memberId, profileRefreshed: true, premiumGraceDisplay: verifiedPremiumGraceDisplay(resolved) });
+    const {data} = await response.json();
+    assert.equal(data.membership_status, sameMember ? "grace" : "checking");
+    assert.equal(data.brand_audience, sameMember ? "sigil" : "unresolved");
+    assert.equal(data.actual_access, "restricted");
+  }
+});

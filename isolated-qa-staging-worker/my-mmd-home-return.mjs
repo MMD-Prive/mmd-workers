@@ -29,6 +29,12 @@ function selectorMatches(key, value) {
   return (key === "view" ? HOME_VIEWS : HOME_INTENTS).has(value.trim().toLowerCase());
 }
 
+// The account chooser returns here even when the SDK has cleaned the OAuth query.
+export function isHomeAccountSwitch(request) {
+  const direct = new URL(request.url).searchParams;
+  return [direct, stateParams(direct)].some(params => params?.get("return_to") === MY_MMD_ENTRY_PATH);
+}
+
 // Called only for a validated Home URL. This affects reauthentication, never entitlement.
 export function needsFreshHomeIdentity(request) {
   const params = new URL(request.url).searchParams;
