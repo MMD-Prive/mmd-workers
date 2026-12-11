@@ -7,7 +7,7 @@ import { handleDiscoveryViewer } from "../member-pages-worker/src/booking-discov
 import { customerDiscoveryAllowed, resolveDiscoveryViewer } from "./src/customer-discovery-policy.js";
 import test from "node:test";
 import assert from "node:assert/strict";
-import worker, { fetchPublicModelMedia, hydrateModelAssetPolicy, isPublicMedia } from "./src/model-image-policy-worker.js";
+import worker, { fetchPublicModelMedia, hydrateModelAssetPolicy, isPublicMedia, publicProfileFields } from "./src/model-image-policy-worker.js";
 import bookingWorker, { buildCustomerDurationOffer, sanitizeModelForBooking } from "./src/index.js";
 import runtimeWorker, { requestedScope } from "./src/runtime-index.js";
 
@@ -1112,4 +1112,13 @@ test("women Travel catalog starts empty and reads only approved, consented WMD c
   assert.deepEqual(await (await request("search/wmd-travel")).json(), { ok: true, items: [] });
   assert.equal((await request("media/" + mediaId)).status, 404);
   assert.equal(storageReads, beforeRevocationCheck);
+});
+
+test("Profile uses published geography, the folder label and canonical PN/VIP", () => {
+  assert.deepEqual(publicProfileFields({
+    folder_name:"NOVA PV",public_province:"Bangkok",public_nationality:"Thai",private_service_level:"vip"
+  }),{folder_display_name:"NOVA PV",province:"Bangkok",nationality:"Thai",work_capabilities:["vip","pn"]});
+  assert.deepEqual(publicProfileFields({
+    folder_name:"Private/NOVA PV",province:"Internal address",nationality:"Unpublished",private_service_level:"pn"
+  }),{work_capabilities:["pn"]});
 });

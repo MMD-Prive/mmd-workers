@@ -1,3 +1,4 @@
+import { derivePrivateServiceLevel, privateWorkCapabilities } from "../../shared/private-model-work-capabilities.mjs";
 import { resolveDiscoveryViewer } from "./customer-discovery-policy.js";
 import { loadApprovedEligibility, allowsWomenTravelPublication } from "./public-profiles-catalog.js";
 import bookingWorker, { sanitizeModelForBooking } from "./index.js";
@@ -43,7 +44,7 @@ export default {
     if (!["GET", "POST"].includes(method) || path !== MODEL_SEARCH_PATH || !response.ok) return response;
     const original = await response.json().catch(() => null);
     if (!original || original.ok !== true) return jsonWithHeaders(original, response);
-    const hydrated = await hydrateModelAssetPolicy(env, original, await resolveDiscoveryViewer(request, env)).catch(() => projectModelsWithoutMedia(original));
+    const hydrated = await hydrateModelAssetPolicy(env, original, await resolveDiscoveryViewer(request, env), {profile: new URL(request.url).searchParams.get("profile") === "1"}).catch(() => projectModelsWithoutMedia(original));
     return jsonWithHeaders(hydrated, response);
   },
 };
@@ -55,7 +56,7 @@ function jsonWithHeaders(payload, response) {
   return new Response(JSON.stringify(payload), { status: response.status, headers });
 }
 
-export async function hydrateModelAssetPolicy(env, payload, viewerRef = "") {
+export async function hydrateModelAssetPolicy(env, payload, viewerRef = "", {profile = false} = {}) {
   if (!env.AIRTABLE_API_KEY || !env.AIRTABLE_BASE_ID) return projectModelsWithoutMedia(payload);
   const models = collectModels(payload);
   if (!models.length) return payload;
@@ -67,11 +68,17 @@ export async function hydrateModelAssetPolicy(env, payload, viewerRef = "") {
     const id = clean(model.model_id || model.model_record_id);
     if (!id || model.scope === "private" || eligible.has(id)) continue;
     const record = await fetchModelRecord(env, id).catch(() => null);
-    eligible.set(id, isPublicModelRecord(record, viewerRef));
+    if (isPublicModelRecord(record, viewerRef)) eligible.set(id, record.fields);
   }
   const publicModels = models.filter((model) => model.scope !== "private" && eligible.get(clean(model.model_id || model.model_record_id)));
   const mediaByModel = await fetchPublicModelMedia(env, publicModels).catch(() => new Map());
-  const project = (model) => projectModelMedia(model, model.scope === "private" ? undefined : mediaByModel.get(clean(model.model_id || model.model_record_id)));
+  const project = (model) => {
+    const id = clean(model.model_id || model.model_record_id);
+    const fields = model.scope === "public" ? eligible.get(id) : null;
+    const projected = projectModelMedia(model, fields ? mediaByModel.get(id) : undefined);
+    if (fields && profile) projected.public_profile = publicProfileFields(fields);
+    return projected;
+  };
   const next = { ...payload, asset_policy: "approved_media_registry_v1" };
   if (payload.model) next.model = project(payload.model);
   if (Array.isArray(payload.items)) next.items = payload.items.map(project);
@@ -83,6 +90,18 @@ function projectModelsWithoutMedia(payload) {
   if (payload.model) next.model = projectModelMedia(payload.model);
   if (Array.isArray(payload.items)) next.items = payload.items.map((model) => projectModelMedia(model));
   return next;
+}
+
+export function publicProfileFields(fields) {
+  const folderName = clean(fields.folder_name);
+  const name = /^[A-Za-z][A-Za-z .'-]{0,50} [A-Za-z0-9]{2}$/.test(folderName) ? folderName : "";
+  const work = privateWorkCapabilities(derivePrivateServiceLevel(fields).level);
+  return {
+    ...(name ? {folder_display_name:name} : {}),
+    ...(clean(fields.public_province) ? {province:clean(fields.public_province).slice(0,80)} : {}),
+    ...(clean(fields.public_nationality) ? {nationality:clean(fields.public_nationality).slice(0,80)} : {}),
+    ...(work.length ? {work_capabilities:work} : {}),
+  };
 }
 
 function projectModelMedia(model, media) {

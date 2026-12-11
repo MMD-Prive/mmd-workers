@@ -67,6 +67,68 @@ function markSvipGrant(f) {
   });
   return f;
 }
+function profileDepositFixture() {
+  const f = setup();
+  const sessionId = "recSession0000000";
+  const paymentId = "recPayment0000000";
+  const session = {id:sessionId,fields:{session_id:"booking-1",Client:["recClient"],Model:["recModel"],confirmation_status:"confirmed",payment_status:"deposit_paid"}};
+  const payment = {id:paymentId,fields:{session_id:"booking-1",payment_stage:"deposit","Payment Status":"Paid","Verification Status":"verified",Amount:500,"Payment Reference":"deposit-1"}};
+  Object.assign(f.grant.fields,{
+    required_gate:"profile_booking_deposit", deposit_verified:true, official_verification_ref:"deposit-1",
+    Session:[sessionId], Payment:[paymentId],
+    payload_json:JSON.stringify({preview_kind:"private_pic",access_lane:"profile_booking_deposit"}),
+  });
+  const read = f.env.AIRTABLE_HTTP.fetch;
+  f.env.AIRTABLE_HTTP.fetch = request => {
+    const path = new URL(request.url).pathname;
+    if (path.endsWith("/" + sessionId)) return Response.json(session);
+    if (path.endsWith("/" + paymentId)) return Response.json(payment);
+    return read(request);
+  };
+  return {f,session,payment};
+}
+test("Profile media needs a verified deposit for the same confirmed booking, member and model", async () => {
+  const valid = profileDepositFixture();
+  const status = await handlePrivatePreview(req("status"),valid.f.env);
+  assert.equal(status.status,200);
+  assert.equal((await status.json()).preview.durationSec,3);
+  assert.equal((await handlePrivatePreview(req(),valid.f.env)).status,200);
+  for (const change of [
+    ({session}) => {session.fields.Model = ["recDifferentModel"];},
+    ({session}) => {session.fields.Client = ["recDifferentClient"];},
+    ({session}) => {session.fields.status = "cancelled";},
+    ({session}) => {session.fields.payment_status = "pending";},
+    ({payment}) => {payment.fields.session_id = "other-booking";},
+    ({payment}) => {payment.fields.payment_stage = "final";},
+    ({payment}) => {payment.fields["Verification Status"] = "pending_review";},
+    ({payment}) => {payment.fields["Payment Status"] = "Refunded";},
+  ]) {
+    const bad = profileDepositFixture();
+    change(bad);
+    assert.equal((await handlePrivatePreview(req(),bad.f.env)).status,403);
+    assert.equal(bad.f.storage.has("consumed"),false);
+  }
+});
+
+test("Profile clip is consumed once even when the booking grant is reissued", async () => {
+  const {f} = profileDepositFixture();
+  f.grant.fields.payload_json = JSON.stringify({preview_kind:"private_clip",access_lane:"profile_booking_deposit"});
+  f.asset.fields.file_type = "video/mp4";
+  f.asset.fields.private_original_key = "private-model-media/recModel/media_example.mp4";
+  f.object.httpMetadata.contentType = "video/mp4";
+  const keys = [];
+  f.env.PRIVATE_PREVIEW_GATE.idFromName = key => {keys.push(key);return key;};
+  const first = await handlePrivatePreview(req(),f.env);
+  assert.equal(first.status,200);
+  assert.equal(first.headers.get("content-type"),"video/mp4");
+  f.grant.id = "recReplacementGrant";
+  f.grant.fields.grant_status = "active";
+  f.grant.fields.view_count = 0;
+  assert.equal((await handlePrivatePreview(req(),f.env)).status,410);
+  assert.equal(keys[0],keys[1]);
+  assert.equal(f.audits.length,1);
+});
+
 test('two simultaneous consumes yield exactly one file and one durable log',async()=>{
   const f=setup();const responses=await Promise.all([handlePrivatePreview(req(),f.env),handlePrivatePreview(req(),f.env)]);
   assert.deepEqual(responses.map(r=>r.status).sort(),[200,410]);assert.equal(f.writes.length,1);assert.equal(f.audits.length,1);assert.equal(f.audits[0].outcome,'consumed');

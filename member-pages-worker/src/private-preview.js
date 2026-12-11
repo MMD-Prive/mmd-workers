@@ -12,6 +12,52 @@ const AIRTABLE_API = "https://api.airtable.com/v0";
 const DEFAULT_CLIENTS = "tblVv58TCbwh5j1fS";
 const DEFAULT_GRANTS = "MMD — Private Flash Preview Grants";
 const DEFAULT_MEDIA = "MMD — Model Media Assets";
+const PROFILE_DEPOSIT_LANE = "profile_booking_deposit";
+const RECORD_ID = /^rec[A-Za-z0-9]{14}$/;
+
+export function profileDepositMatches(grant, clientId, session, payment, fields = {}) {
+  const s = session?.fields || {};
+  const p = payment?.fields || {};
+  const clientMatches = value => Array.isArray(value) && value.length === 1 && value[0] === clientId;
+  const modelMatches = value => Array.isArray(value) && value.length === 1 && value[0] === grant.modelId;
+  const sessionId = clean(s[fields.sessionId || "session_id"],160);
+  const amount = Number(p[fields.paymentAmount || "Amount"]);
+  return Boolean(sessionId && grant.verificationRef && session?.id === grant.sessionRecordId && payment?.id === grant.paymentRecordId
+    && clientMatches(s[fields.sessionClient || "Client"]) && modelMatches(s[fields.sessionModel || "Model"])
+    && word(s[fields.sessionConfirmation || "confirmation_status"]) === "confirmed"
+    && ["deposit_paid","paid","settled"].includes(word(s[fields.sessionPaymentStatus || "payment_status"]))
+    && ![s[fields.sessionStatus || "status"],s[fields.sessionLifecycle || "lifecycle_status"]]
+      .some(value => /^(cancel|void|refund|reject)/.test(word(value)))
+    && clean(p[fields.paymentSession || "session_id"],160) === sessionId
+    && word(p[fields.paymentStage || "payment_stage"]) === "deposit"
+    && word(p[fields.paymentStatus || "Payment Status"]) === "paid"
+    && word(p[fields.paymentVerification || "Verification Status"]) === "verified"
+    && Number.isFinite(amount) && amount > 0
+    && clean(p[fields.paymentRef || "Payment Reference"],220) === grant.verificationRef);
+}
+
+async function verifyProfileDeposit(env, grant, clientId) {
+  const [session,payment] = await Promise.all([
+    get(env,env.AIRTABLE_TABLE_SESSIONS_ID || env.AIRTABLE_TABLE_SESSIONS || "tblC98mKWbzmPuNzX",grant.sessionRecordId),
+    get(env,env.AIRTABLE_TABLE_PAYMENTS_ID || env.AIRTABLE_TABLE_PAYMENTS || "tblWGGJJOx5eBvBZJ",grant.paymentRecordId),
+  ]);
+  return profileDepositMatches(grant,clientId,session,payment,{
+    sessionId:env.AT_SESSIONS__SESSION_ID,
+    sessionClient:env.AT_SESSIONS__CLIENT,
+    sessionModel:env.AT_SESSIONS__MODEL,
+    sessionConfirmation:env.AT_SESSIONS__CONFIRMATION_STATUS,
+    sessionPaymentStatus:env.AT_SESSIONS__PAYMENT_STATUS,
+    sessionStatus:env.AT_SESSIONS__STATUS,
+    sessionLifecycle:env.AT_SESSIONS__LIFECYCLE_STATUS,
+    paymentSession:env.AT_PAYMENTS__SESSION_ID,
+    paymentStage:env.AT_PAYMENTS__PAYMENT_STAGE,
+    paymentStatus:env.AT_PAYMENTS__PAYMENT_STATUS,
+    paymentVerification:env.AT_PAYMENTS__VERIFICATION_STATUS,
+    paymentAmount:env.AT_PAYMENTS__AMOUNT,
+    paymentRef:env.AT_PAYMENTS__PAYMENT_REF,
+  });
+}
+
 
 export function isPrivatePreviewRequest(input) {
   const path = new URL(input instanceof Request ? input.url : String(input)).pathname.replace(/\/+$/, "");
@@ -39,6 +85,7 @@ export async function handlePrivatePreview(request, env = {}) {
       if (!/^svip_photo_[0-9a-f-]{36}$/i.test(grantId)) return json({ ok:false, error:{ code:"PREVIEW_RESUME_INVALID" } }, 400);
       const grant = await resolveGrantById(env, grantId, clientId);
       if (!grant.ok) return json({ ok:false, error:{ code:grant.code } }, grant.status);
+      if (grant.accessLane === PROFILE_DEPOSIT_LANE) return json({ok:false,error:{code:"PREVIEW_RESUME_INVALID"}},400);
       if (grant.svipPhotoReveal && !svipPhotoRevealCanServe(request.headers.get(SVIP_PHOTO_REVEAL_MODE_HEADER))) {
         return json({ ok:false, error:{ code:"PREVIEW_DISABLED" } }, 423);
       }
@@ -81,8 +128,14 @@ export async function handlePrivatePreview(request, env = {}) {
     if (grant.svipPhotoReveal && !svipPhotoRevealCanServe(request.headers.get(SVIP_PHOTO_REVEAL_MODE_HEADER))) {
       return json({ ok:false, error:{ code:"PREVIEW_DISABLED" } }, 423);
     }
-    // Record ID, rather than a mutable display identifier, is the one-use key.
-    const gate = gateStub(env, grant.recordId);
+    if (grant.accessLane === PROFILE_DEPOSIT_LANE && !await verifyProfileDeposit(env,grant,clientId)) {
+      return json({ok:false,error:{code:"BOOKING_DEPOSIT_NOT_VERIFIED"}},403);
+    }
+    // A replacement Profile grant must not reset a clip already opened for this booking.
+    const gateKey = grant.accessLane === PROFILE_DEPOSIT_LANE && grant.kind === "private_clip"
+      ? [PROFILE_DEPOSIT_LANE,grant.sessionRecordId,clientId,grant.modelId].join(":")
+      : grant.recordId;
+    const gate = gateStub(env,gateKey);
     const asset = await readAsset(env, grant.mediaRecordId, grant.kind, grant.modelId, grant.accessLane);
 
     if (path.endsWith("/status")) {
@@ -313,6 +366,14 @@ function validateGrantRecord(record, clientId) {
   if (f.view_limit !== 1 || !Number.isInteger(f.view_count) || f.view_count !== 0) return { ok:false, status:410, code:"PREVIEW_CONSUMED" };
   const payload = parse(f.payload_json);
   const accessLane = payload.access_lane === "private_teaser" ? "private_teaser" : "private_preview";
+  const bookingProfile = payload.access_lane === PROFILE_DEPOSIT_LANE || f.required_gate === PROFILE_DEPOSIT_LANE;
+  const sessions = links(f.Session || f.session), payments = links(f.Payment || f.payment);
+  const verificationRef = clean(f.official_verification_ref,220);
+  if (bookingProfile && (payload.access_lane !== PROFILE_DEPOSIT_LANE || f.required_gate !== PROFILE_DEPOSIT_LANE
+    || f.deposit_verified !== true || !verificationRef || sessions.length !== 1 || !RECORD_ID.test(sessions[0])
+    || payments.length !== 1 || !RECORD_ID.test(payments[0]))) {
+    return {ok:false,status:403,code:"BOOKING_DEPOSIT_NOT_VERIFIED"};
+  }
   const kind = ["private_pic","private_clip"].includes(payload.preview_kind) ? payload.preview_kind : "";
   if (!kind) return { ok:false, status:409, code:"PREVIEW_POLICY_MISSING" };
   const mediaIds = links(f["Media Asset"] || f.media_asset), models = links(f.Model);
@@ -327,7 +388,8 @@ function validateGrantRecord(record, clientId) {
     watermark:clean(f.watermark_code,120),
     mediaRecordId:mediaIds[0],
     modelId:models[0],
-    accessLane,
+    accessLane:bookingProfile ? PROFILE_DEPOSIT_LANE : accessLane,
+    ...(bookingProfile ? {sessionRecordId:sessions[0],paymentRecordId:payments[0],verificationRef} : {}),
     svipPhotoReveal:isSvipPhotoRevealGrantPayload(payload),
   };
 }

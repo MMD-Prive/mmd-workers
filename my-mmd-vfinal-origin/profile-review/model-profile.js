@@ -24,7 +24,7 @@ export function approvedProfile(payload, key) {
 
 async function fetchProfile(key) {
   const url = new URL('/sigil/api/models/search',bookingOrigin);
-  url.search = new URLSearchParams({scope:'public',q:key.replace(/[-_][a-z0-9]{2}$/i,'')});
+  url.search = new URLSearchParams({scope:'public',profile:'1',q:key.replace(/[-_][a-z0-9]{2}$/i,'')});
   const response = await fetch(url,{credentials:'omit',cache:'no-store'});
   return response.ok ? approvedProfile(await response.json(),key) : null;
 }
@@ -41,12 +41,21 @@ async function hasPrivateMedia(key) {
 
 function openProfile({model,media},key) {
   const get = id => document.getElementById(id);
-  get('model-name').textContent = model.display_name;
-  get('cart-name').textContent = model.display_name;
+  const details = model.public_profile || {};
+  const name = typeof details.folder_display_name === 'string' ? details.folder_display_name : model.display_name;
+  get('model-name').textContent = name;
+  get('cart-name').textContent = name;
+  const lanes = Array.isArray(details.work_capabilities) ? details.work_capabilities : [];
+  if (lanes.includes('pn')) {
+    const badge = document.createElement('span');
+    badge.textContent = lanes.includes('vip') ? 'PN + VIP' : 'PN เท่านั้น';
+    get('service').append(badge);
+  }
   const fields = [
     ['ส่วนสูง',Number.isFinite(model.height_cm) ? model.height_cm + ' ซม.' : ''],
     ['น้ำหนัก',Number.isFinite(model.weight_kg) ? model.weight_kg + ' กก.' : ''],
     ['รูปร่าง',model.body_type],['สีผิว',model.skin_tone],
+    ['จังหวัด',details.province],['สัญชาติ',details.nationality],
   ];
   for (const [label,value] of fields) {
     if (typeof value !== 'string' || !value) continue;
