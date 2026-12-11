@@ -361,18 +361,11 @@ export async function handleQaMemberMatch(request, env) {
       received.length !== expected.length || !safeEqual(expected, received)) return respond(404);
 
   try {
-    const link = JSON.parse(env.QA_REAL_MEMBER_LINK);
-    if (!isCanonicalLineUserId(link?.qaSubject) || !isCanonicalLineUserId(link?.recordSubject) ||
-        typeof link.memberId !== "string" || !link.memberId.trim() ||
-        /^MMD-STAGING-/i.test(link.memberId)) return respond(503);
-
     const body = await readStrictJsonObject(request);
-    if (!body || Object.keys(body).length !== 1 || body.lineSubject !== link.qaSubject) return respond(403);
-    const matches = await withMemberStatusAirtableDeadline(request, env, (signal) =>
-      findMemberRecordsByLineUserId(env, link.recordSubject, { signal, requireRecordsArray: true }));
-    if (matches.length > 1) return respond(409);
-    const member = matches[0];
-    if (!member || normalizeMemberRecord(member).member_id !== link.memberId) return respond(403);
+    if (!body || Object.keys(body).length !== 1) return respond(403);
+    const match = await lookupApprovedQaMember(request, env, body.lineSubject);
+    if (match.status !== 200) return respond(match.status);
+    const { member, memberId } = match;
     if (new URL(request.url).pathname !== "/__internal/qa-sigil-profile") return respond(200);
     if (env.QA_SIGIL_PACKAGE_READ_ENABLED !== "true") return respond(503);
     const world = await withMemberStatusAirtableDeadline(request, env, signal =>
@@ -381,10 +374,26 @@ export async function handleQaMemberMatch(request, env) {
     if (!world || world.state === "checking") return respond(503);
     // "none" (no SĪGIL package on this member) is a confirmed answer, passed through as-is.
     if (world.state !== "none" && (!["active", "grace", "expired"].includes(world.state) || !world.tier)) return respond(403);
-    return Response.json({ world, memberId: link.memberId }, { headers: { "Cache-Control": "private, no-store" } });
+    return Response.json({ world, memberId }, { headers: { "Cache-Control": "private, no-store" } });
   } catch {
     return respond(503);
   }
+}
+
+// Server-only lookup shared by the QA Reader's authenticated HTTP and bound RPC entrypoints.
+export async function lookupApprovedQaMember(request, env, subject) {
+  const link = JSON.parse(env.QA_REAL_MEMBER_LINK);
+  if (!isCanonicalLineUserId(link?.qaSubject) || !isCanonicalLineUserId(link?.recordSubject) ||
+      typeof link.memberId !== "string" || !link.memberId.trim() || /^MMD-STAGING-/i.test(link.memberId)) {
+    return { status: 503 };
+  }
+  if (subject !== link.qaSubject) return { status: 403, outsideApprovedLink: true };
+  const matches = await withMemberStatusAirtableDeadline(request, env, signal =>
+    findMemberRecordsByLineUserId(env, link.recordSubject, { signal, requireRecordsArray: true, requireComplete: true }));
+  if (matches.length > 1) return { status: 409 };
+  const member = matches[0];
+  if (!member || normalizeMemberRecord(member).member_id !== link.memberId) return { status: 403 };
+  return { status: 200, member, memberId: link.memberId };
 }
 
 async function handleInternalMemberProfileRead(request, env) {
@@ -1100,6 +1109,7 @@ async function findMemberRecordsByLineUserId(env, lineUserId, options = {}) {
   return airtableList(env, table(env, "MEMBERS"), {
     filterByFormula: `{${field}}=${formulaString(lineUserId)}`,
     maxRecords: 2,
+    requireComplete: options.requireComplete,
     signal: options.signal,
     requireRecordsArray: options.requireRecordsArray === true,
     classifyResolverFailures: options.classifyResolverFailures === true,
@@ -1287,6 +1297,7 @@ async function airtableList(env, tableName, params = {}) {
     if (params.classifyResolverFailures) throw memberStatusResolverFailure("malformed_response");
     throw new Error("Airtable list response is malformed");
   }
+  if (params.requireComplete && data.offset) throw new Error("Incomplete member lookup");
   return data.records || [];
 }
 

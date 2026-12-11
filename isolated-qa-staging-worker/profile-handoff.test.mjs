@@ -6,8 +6,9 @@ import {subjectDigest} from './private-handoff/customer-identity.mjs';
 
 register('./staging-entry-test-loader.mjs',import.meta.url);
 const {QaLineProfile}=await import('../member-pages-worker/src/model-console-live-entrypoint.js');
+const {ApprovedQaProfile}=await import('../auth-worker/src/qa-approved-profile-entry.mjs');
 const {default:gateway}=await import('./dist/entry3250.mjs');
-test('existing verified QA session reads grace and opens its own Private Home',async t=>{
+test('a staging fixture cannot assert Premium grace outside the approved Reader link',async t=>{
   const origin='https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev';
   const id=crypto.randomUUID(), subject='U'+'a'.repeat(32), expiry=Date.now()+60000;
   const client='qa-test', member={member_id:'fixturePremium',tier:'Premium',membership_status:'expired'};
@@ -20,19 +21,15 @@ test('existing verified QA session reads grace and opens its own Private Home',a
   }}};
   const env={QA_ENABLED:'true',QA_PROFILE_PREVIEW:'true',PRIVATE_HANDOFF_QA:'true',QA_LINE_SUBJECT:subject,PRIVATE_QA_VERIFIED_FIXTURE_CLIENT:client,
     QA_STORAGE:{async get(key){if(key==='session/'+id)return new Response(String(expiry));if(key==='private-qa/v1/customer-session/'+id)return Response.json(link);return null;}},
-    QA_LINE_PROFILE:Object.assign(new QaLineProfile(),{env:{...resolver,QA_LINE_PROFILE_ENABLED:'true'}})};
+    QA_LINE_PROFILE:Object.assign(new QaLineProfile(),{env:{...resolver,QA_LINE_PROFILE_ENABLED:'true',QA_APPROVED_PROFILE:{readPremiumGrace:async()=>'outside-approved-link'}}})};
   const read=path=>gateway.fetch(new Request(origin+path,{headers:{cookie:'__Host-mmd-qa='+id}}),env,{});
   t.mock.method(globalThis,'fetch',async url=>{assert.equal(new URL(url).hostname,'api.airtable.com');return Response.json({records:[{fields:{'QA Client':client,Active:true,Home:'Private'}}]});});
   const profile=await read('/member/api/liff/profile');
-  assert.equal(profile.status,200);
-  assert.deepEqual((await profile.json()).data,{tier:'Premium',membership_status:'grace',brand_audience:'sigil',actual_access:'checking'});
+  assert.equal(profile.status,503);
+  assert.equal((await profile.json()).state,'checking');
   for (const entry of ['/member/liff','/member/liff?next=%2Fmy-mmd%2F','/my-mmd/entry']) {
-    const response=await read(entry);
-    assert.equal(response.status,303);
-    assert.equal(response.headers.get('Location'),'/my-mmd/home');
+    assert.equal((await read(entry)).status,503);
   }
-  const home=await read('/my-mmd/home');
-  assert.equal(home.status,200);assert.match(await home.text(),/<title>MY MMD<\/title>/);
   env.QA_LINE_PROFILE={async readHomeAudience(){return 'public';}};
   assert.equal((await read('/member/liff')).status,403);
   env.QA_LINE_PROFILE={async readHomeAudience(){return null;}};
@@ -54,20 +51,25 @@ test('switching from a live Curated session waits for LINE and enters the verifi
     })],
   ]);
   const member = {member_id:'testPremium',tier:'Premium',membership_status:'expired'};
+  const recordSubject = 'U' + 'c'.repeat(32);
+  const approvedReader = Object.assign(new ApprovedQaProfile(), {env:{
+    QA_REAL_MEMBER_LINK:JSON.stringify({qaSubject:hirightFixture,recordSubject,memberId:member.member_id}),
+    AIRTABLE_BASE_ID:'test-base',AIRTABLE_API_KEY:'fixture-only',AIRTABLE_TABLE_MEMBERS:'Members',
+    AIRTABLE_MEMBERS_LINE_USER_ID_FIELD:'line_id',
+  }});
   const rpcEnv = {
-    QA_LINE_PROFILE_ENABLED:'true', MEMBER_STATUS_RESOLVER_SECRET:'x'.repeat(40),
+    QA_LINE_PROFILE_ENABLED:'true', QA_APPROVED_PROFILE:approvedReader,
+    MEMBER_STATUS_RESOLVER_SECRET:'x'.repeat(40),
     MEMBER_STATUS_RESOLVER:{async fetch(request) {
-      const {line_user_id} = await request.json();
-      if (line_user_id === primary) return Response.json({ok:true,data:{member_exists:false}});
-      assert.equal(line_user_id,hirightFixture);
-      return Response.json({ok:true,data:{member_exists:true,member_id:member.member_id,
-        profile:{...member,customer_360:{member}},entitlement_snapshot:{
-          schema_version:'my_mmd_entitlement_resolver_v1',source_status:'verified',fail_closed:true,
-          member_blocked:false,capability_state:{active:[],grace:['private_premium']},
-          entitlements:[{capability:'private_premium',lifecycle:'grace'}],
-        }}});
+      assert.equal((await request.json()).line_user_id,primary,'Approved identity must use the real Reader');
+      return Response.json({ok:true,data:{member_exists:false}});
     }},
   };
+  const memberRecordId='recMemberApproved01', entitlementId='recEntitlement00123';
+  const memberRow={id:memberRecordId,fields:{...member,'MMD — Member Entitlements':[entitlementId]}};
+  const graceRow={id:entitlementId,fields:{member:[memberRecordId],capability:'private_premium',
+    expire_at:new Date(Date.now()-86400000).toISOString(),grace_until:new Date(Date.now()+86400000).toISOString()}};
+  let memberResult={records:[memberRow]}, entitlements=[graceRow], entitlementReads=0;
   const env = {QA_ENABLED:'true',QA_PROFILE_PREVIEW:'true',PRIVATE_HANDOFF_QA:'true',
     QA_LINE_SUBJECT:primary,PRIVATE_QA_VERIFIED_FIXTURE_CLIENT:'curated-test',
     PRIVATE_QA_CLIENT_BY_SUBJECT:{[hirightFixture]:'private-test'},
@@ -83,6 +85,20 @@ test('switching from a live Curated session waits for LINE and enters the verifi
       return Response.json({aud:'1234',sub:hirightFixture,exp:Date.now()/1000+300});
     }
     assert.equal(url.hostname,'api.airtable.com');
+    if (url.pathname.startsWith('/v0/test-base/')) {
+      assert.equal(init?.method ?? 'GET','GET');
+      const table=decodeURIComponent(url.pathname.slice('/v0/test-base/'.length));
+      if (table==='Members') {
+        assert.equal(url.searchParams.get('maxRecords'),'2');
+        assert.equal(url.searchParams.get('filterByFormula'),`{line_id}='${recordSubject}'`);
+        return Response.json(memberResult);
+      }
+      if (table==='Members/'+memberRecordId) return Response.json(memberRow);
+      assert.equal(table,'MMD — Member Entitlements');
+      assert.ok(url.searchParams.get('filterByFormula').includes(entitlementId));
+      entitlementReads++;
+      return Response.json({records:entitlements});
+    }
     const isPrivate = url.searchParams.get('filterByFormula').includes('private-test');
     return Response.json({records:[{fields:{'QA Client':isPrivate?'private-test':'curated-test',
       Active:true,Home:isPrivate?'Private':'Curated'}}]});
@@ -149,4 +165,29 @@ test('switching from a live Curated session waits for LINE and enters the verifi
   assert.equal(redirect.headers.get('location'),'/my-mmd/home');
   assert.equal((await request('/my-mmd/home')).status,200);
   assert.deepEqual(await (await request('/qa/next-lv/home-access')).json(),{audience:'sigil'});
+
+  const denied = async () => {
+    assert.equal((await request('/member/api/liff/profile')).status,503);
+    assert.equal((await request('/my-mmd/entry')).status,503);
+  };
+  const successfulReads=entitlementReads;
+  for (const incomplete of [
+    {records:[]}, {records:[memberRow,memberRow]}, {records:[memberRow],offset:'another-page'},
+    {records:[{...memberRow,fields:{...memberRow.fields,member_id:'unapproved'}}]},
+  ]) {
+    memberResult=incomplete;
+    await denied();
+  }
+  assert.equal(entitlementReads,successfulReads);
+  memberResult={records:[memberRow]};
+  for (const fields of [
+    {member:['recUnrelated00001']},{capability:'private_standard'},
+    {expire_at:new Date(Date.now()+90*86400000).toISOString()}, {access_status:'revoked'},
+    {grace_until:new Date(Date.now()-3600000).toISOString()},
+  ]) {
+    entitlements=[{...graceRow,fields:{...graceRow.fields,...fields}}];
+    await denied();
+  }
+  entitlements=[];
+  await denied();
 });
