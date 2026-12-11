@@ -1,6 +1,7 @@
+import { visibilityContactRef } from "../shared/model-visibility.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { handlePrivateTeaser, isPrivateTeaserRequest } from "./src/private-teaser.js";
+import { handlePrivateTeaser, isPrivateTeaserRequest, handleProfileMedia } from "./src/private-teaser.js";
 
 const lineUserId = `U${"a".repeat(32)}`;
 const modelId = "recModel";
@@ -8,7 +9,7 @@ const clientId = "recClient";
 const mediaId = "recMedia";
 const sha = "a".repeat(64);
 
-function fixture() {
+function fixture(modelRef = modelId) {
   const grants = [];
   const session = {
     expires_at: Date.now() + 60_000,
@@ -21,7 +22,7 @@ function fixture() {
     id: mediaId,
     fields: {
       media_id: "media_example",
-      Model: [modelId],
+      Model: [modelRef],
       media_type: "flash_preview",
       review_status: "approved",
       teaser_safe: true,
@@ -29,7 +30,7 @@ function fixture() {
       file_type: "image/png",
       file_size_bytes: 8,
       r2_bucket: "mmd-private-model-media",
-      private_original_key: `private-model-media/${modelId}/media_example.png`,
+      private_original_key: `private-model-media/${modelRef}/media_example.png`,
     },
   };
   const env = {
@@ -47,7 +48,7 @@ function fixture() {
       head: async () => ({
         size: 8,
         httpMetadata: { contentType: "image/png" },
-        customMetadata: { media_id: "media_example", model_record_id: modelId, sha256: sha },
+        customMetadata: { media_id: "media_example", model_record_id: modelRef, sha256: sha },
       }),
       get: async () => null,
     },
@@ -74,7 +75,7 @@ function fixture() {
             records: [{
               id: "recRule",
               fields: {
-                Model: [modelId],
+                Model: [modelRef],
                 status: "Active",
                 offer_type: "companion",
                 audience_scope: ["Public Member"],
@@ -87,8 +88,9 @@ function fixture() {
           });
         }
         if (table === "Media") return Response.json({ records: [media] });
+        if (url.pathname.endsWith("/Models/" + modelRef)) return Response.json({id:modelRef,fields:env.modelFields || {}});
         if (table === "Models") {
-          return Response.json({ records: [{ id: modelId, fields: { fldShiT60bmCxFxRu: "Example Model" } }] });
+          return Response.json({ records: [{ id: modelRef, fields: { fldShiT60bmCxFxRu: "Example Model" } }] });
         }
         return Response.json({ records: [] });
       },
@@ -220,4 +222,79 @@ test("disabled teaser approval, off-sale rule and wrong origin fail closed witho
   }), f.env);
   assert.equal(response.status, 403);
   assert.equal(f.grants.length, 0);
+});
+
+test("member Profile media denies anonymous users and isolates members-only files from public and deposit assets", async () => {
+  const model = "recModel000000001";
+  const f = fixture(model);
+  const id = "media_" + "a".repeat(32);
+  f.env.PROFILE_MEDIA_AUDIENCE_FIELD = "audience_fixture";
+  f.media.fields.media_id = id;
+  f.media.fields.private_original_key = `private-model-media/${model}/${id}.png`;
+  f.media.fields.private_safe = true;
+  f.media.fields.public_safe = false;
+  f.media.fields.audience_fixture = "members_only";
+  const object = {size:8,httpMetadata:{contentType:"image/png"},customMetadata:{media_id:id,model_record_id:model,sha256:sha}};
+  let opened = 0;
+  f.env.PRIVATE_MODEL_MEDIA = {
+    head:async () => object,
+    get:async (_,options) => {
+      opened++;
+      return {...object,body:new Uint8Array(options?.range?.length || 8)};
+    },
+  };
+  const call = ({cookie = "__Host-mmd_liff_session=test",media = "",range = ""} = {}) =>
+    handleProfileMedia(new Request("https://www.mmdbkk.com/api/member/app/profile-media?model_id="+model+media,{
+      headers:{cookie,...(range ? {range} : {})},
+    }),f.env);
+  const suffix = "&media="+id;
+  assert.equal((await call({cookie:"",media:suffix})).status,401);
+  f.session.member_exists = false;
+  assert.equal((await call({media:suffix})).status,401);
+  assert.equal(opened,0);
+  f.session.member_exists = true;
+  f.session.read_grace_only = true;
+  assert.equal((await call({media:suffix})).status,401);
+  f.session.read_grace_only = false;
+  assert.deepEqual((await (await call()).json()).media,[{media_id:id,kind:"photo"}]);
+  const response = await call({media:suffix,range:"bytes=0-3"});
+  assert.equal(response.status,206);
+  assert.equal(response.headers.get("content-range"),"bytes 0-3/8");
+  assert.equal((await response.arrayBuffer()).byteLength,4);
+  assert.match(response.headers.get("cache-control"),/no-store/);
+  f.media.fields.audience_fixture = "deposit_only";
+  assert.equal((await call({media:suffix})).status,404);
+  f.media.fields.audience_fixture = "members_only";
+  f.media.fields.public_safe = true;
+  assert.equal((await call({media:suffix})).status,404);
+  assert.equal(opened,1);
+});
+
+for (const kind of ["photo","clip"]) test(`hidden member cannot open the direct Profile ${kind} URL`, async () => {
+  const model = "recModel000000001";
+  const id = "media_" + "a".repeat(32);
+  const f = fixture(model);
+  const email = "hidden@example.test";
+  const ref = await visibilityContactRef("email",email);
+  f.env.modelFields = {customer_discovery_policy_json:JSON.stringify({
+    schema_version:"model_customer_discovery_v1",require_verified_customer:false,blocked_member_refs:[],
+    blocked_contacts:[{kind:"email",ref}],
+  })};
+  f.env.PROFILE_MEDIA_AUDIENCE_FIELD = "audience_fixture";
+  Object.assign(f.media.fields, {
+    media_id:id, audience_fixture:"members_only", private_safe:true, public_safe:false,
+    file_type:kind === "clip" ? "video/mp4" : "image/png",
+  });
+  const fetch = f.env.AIRTABLE_HTTP.fetch;
+  f.env.AIRTABLE_HTTP.fetch = request => new URL(request.url).pathname.endsWith("/Members")
+    ? Response.json({records:[{id:"recMember00000001",fields:{line_id:lineUserId,member_id:f.session.member_id,"Contact Email":email,email_verified:true}}]})
+    : fetch(request);
+  let reads = 0;
+  f.env.PRIVATE_MODEL_MEDIA = {head:async () => { reads++; },get:async () => { reads++; }};
+  const url = "https://www.mmdbkk.com/api/member/app/profile-media?model_id="+model+"&media="+id;
+  for (const method of ["GET","HEAD"]) {
+    const response = await handleProfileMedia(new Request(url,{method,headers:{cookie:"__Host-mmd_liff_session=test"}}),f.env);
+    assert.equal(response.status,404);
+  }
+  assert.equal(reads,0);
 });

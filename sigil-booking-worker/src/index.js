@@ -1,5 +1,5 @@
 import { currentPrivateAccess } from "./current-private-access.js";
-import { customerDiscoveryAllowed, resolveDiscoveryViewer } from "./customer-discovery-policy.js";
+import { customerDiscoveryAllowed, resolveDiscoveryViewer, visibilityRequirements } from "./customer-discovery-policy.js";
 import { buildBookingTelegramReplyMarkup, buildBookingTelegramText } from "./booking-telegram-formatter.js";
 // sigil-booking-worker/src/index.js
 // MMD Booking / SIGIL public booking resolver
@@ -179,11 +179,15 @@ async function handleModelSearch(req, env, url, memberContext = null) {
   const selectedId = /^rec[A-Za-z0-9]{14,24}$/.test(memberContext?.selectedModelId || "") ? memberContext.selectedModelId : "";
   const records = selectedId ? await airtableListByFormula(env, env.AIRTABLE_TABLE_MODELS_ID || env.AIRTABLE_TABLE_MODELS || "Models", `RECORD_ID()=${formulaText(selectedId)}`, 2)
     : q ? await searchModels(env, q, 40) : await listModels(env, 500);
+  const requirements = visibilityRequirements(records);
+  const policyViewer = viewerRef && Object.values(requirements).some(Boolean)
+    ? await resolveDiscoveryViewer(req, env, requirements) || viewerRef
+    : viewerRef;
   const baseModels = records
     .map((record) => sanitizeModelForBooking(record, {
       scope,
       privateAllowed,
-      viewerRef,
+      viewerRef:policyViewer,
       allowedFolders: effectiveAllowedFolders,
       customerLane: intent.customer_lane,
       workLane: intent.work_lane,

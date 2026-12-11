@@ -4,6 +4,7 @@ import { isPrivatePreviewRequest, PrivatePreviewGate, handlePrivatePreview } fro
 import { SVIP_PHOTO_REVEAL_MODE_HEADER, SVIP_PHOTO_REVEAL_POLICY } from "../shared/svip-photo-reveal-rollout.mjs";
 import { privateMediaFixture } from "../shared/private-media-fixture.mjs";
 import vm from "node:vm";
+import {handlePrivateTeaser} from "./src/private-teaser.js";
 
 test("private preview routes are narrowly matched", () => {
   assert.equal(isPrivatePreviewRequest("https://mmdbkk.com/api/member/app/private-preview/status"), true);
@@ -67,6 +68,141 @@ function markSvipGrant(f) {
   });
   return f;
 }
+function profileDepositFixture() {
+  const f = setup();
+  const readSession = f.env.LIFF_IDENTITY_KV.get;
+  f.env.LIFF_IDENTITY_KV.get = async (...args) => ({...await readSession(...args),member_exists:true,member_id:"fixture-member",member_profile:{membership_status:"active"}});
+  f.env.PROFILE_BOOKING_MEDIA_ENABLED = "true";
+  f.env.PROFILE_MEDIA_AUDIENCE_FIELD = "profile_audience_fixture";
+  f.asset.fields.profile_audience_fixture = "deposit_only";
+  f.asset.fields.public_safe = false;
+  const sessionId = "recSession0000000";
+  const paymentId = "recPayment0000000";
+  const session = {id:sessionId,fields:{session_id:"booking-1",Client:["recClient"],"Canonical Model":["recModel"],confirmation_status:"confirmed",payment_status:"deposit_paid"}};
+  const payment = {id:paymentId,fields:{session_id:"booking-1",payment_stage:"deposit","Payment Status":"Paid","Verification Status":"verified",Amount:500,"Payment Reference":"payment-1",official_verification_ref:"deposit-1"}};
+  Object.assign(f.grant.fields,{
+    required_gate:"profile_booking_deposit", deposit_verified:true, official_verification_ref:"deposit-1",
+    Session:[sessionId], Payment:[paymentId],
+    payload_json:JSON.stringify({preview_kind:"private_pic",access_lane:"profile_booking_deposit"}),
+  });
+  const read = f.env.AIRTABLE_HTTP.fetch;
+  f.env.AIRTABLE_HTTP.fetch = request => {
+    const path = new URL(request.url).pathname;
+    if (path.endsWith("/" + sessionId)) return Response.json(session);
+    if (path.endsWith("/" + paymentId)) return Response.json(payment);
+    if (path.endsWith("/tblk0NqOj3NM5tEjs")) return Response.json({records:[{fields:{
+      Model:session.fields["Canonical Model"],status:"Active",
+      deposit_preview_gate:f.profileGate || "None",photo_visibility_policy:"Active eligible only",
+    }}]});
+
+    return read(request);
+  };
+  return {f,session,payment};
+}
+test("Profile requests a deposit-scoped grant and consumes it through the existing viewer", async () => {
+  for (const kind of ["private_pic","private_clip"]) {
+    const {f,session,payment} = profileDepositFixture();
+    const model = "recModel000000001";
+    f.env.PROFILE_BOOKING_MEDIA_ENABLED = "true";
+    session.fields["Canonical Model"] = [model];
+    f.asset.fields.Model = [model];
+    f.object.customMetadata.model_record_id = model;
+    const ext = kind === "private_pic" ? "png" : "mp4";
+    f.asset.fields.private_original_key = `private-model-media/${model}/media_example.${ext}`;
+    if (kind === "private_clip") f.object.httpMetadata.contentType = f.asset.fields.file_type = "video/mp4";
+    const lookup = f.env.AIRTABLE_HTTP.fetch;
+    let issued = 0;
+    f.env.AIRTABLE_HTTP.fetch = async request => {
+      const path = new URL(request.url).pathname;
+      if (path.endsWith("/tblI4B0bI446vp9GX/" + model)) return Response.json({id:model,fields:{}});
+      if (path.endsWith("/tblC98mKWbzmPuNzX")) return Response.json({records:[session]});
+      if (path.endsWith("/tblWGGJJOx5eBvBZJ")) return Response.json({records:[payment]});
+      if (decodeURIComponent(path).endsWith("/MMD — Model Media Assets")) return Response.json({records:[f.asset]});
+      if (decodeURIComponent(path).endsWith("/MMD — Private Flash Preview Grants") && request.method === "POST") {
+        f.grant.fields = (await request.json()).fields;
+        issued++;
+        return Response.json(f.grant);
+      }
+      return lookup(request);
+    };
+    const action = () => handlePrivateTeaser(new Request("https://www.mmdbkk.com/api/member/app/private-teaser/grant",{
+      method:"POST",headers:{cookie:"__Host-mmd_liff_session=test",origin:"https://www.mmdbkk.com","content-type":"application/json"},
+      body:JSON.stringify({purpose:"profile_booking_deposit",booking:"booking-1",model_id:model,kind}),
+    }),f.env);
+    payment.fields["Verification Status"] = "pending_review";
+    assert.equal((await (await action()).json()).availability.eligible,false);
+    assert.equal(issued,0);
+    payment.fields["Verification Status"] = "verified";
+    f.asset.fields.profile_audience_fixture = "public";
+    assert.equal((await (await action()).json()).availability.eligible,false);
+    assert.equal(issued,0);
+    f.asset.fields.profile_audience_fixture = "deposit_only";
+    f.profileGate = "Verified deposit + Per approval";
+    assert.equal((await (await action()).json()).availability.eligible,false);
+    assert.equal(issued,0);
+    f.profileGate = "None";
+    const response = await action();
+    assert.equal(response.status,200);
+    const {grant} = await response.json();
+    assert.equal(issued,1);
+    assert.equal(grant.duration_sec,kind === "private_pic" ? 3 : null);
+    const token = new URL(grant.viewer_url,"https://www.mmdbkk.com").hash.slice(3);
+    const consume = () => handlePrivatePreview(new Request(req().url,{
+      method:"POST",headers:req().headers,body:JSON.stringify({t:token}),
+    }),f.env);
+    assert.equal((await consume()).status,200);
+    assert.equal((await consume()).status,410);
+    if (kind === "private_clip") {
+      assert.equal((await (await action()).json()).availability.eligible,false);
+      assert.equal(issued,1);
+    }
+  }
+});
+
+test("Profile media needs a verified deposit for the same confirmed booking, member and model", async () => {
+  const valid = profileDepositFixture();
+  const status = await handlePrivatePreview(req("status"),valid.f.env);
+  assert.equal(status.status,200);
+  assert.equal((await status.json()).preview.durationSec,3);
+  assert.equal((await handlePrivatePreview(req(),valid.f.env)).status,200);
+  for (const change of [
+    ({session}) => {session.fields["Canonical Model"] = ["recDifferentModel"];},
+    ({session}) => {session.fields.Client = ["recDifferentClient"];},
+    ({session}) => {session.fields.status = "cancelled";},
+    ({session}) => {session.fields.payment_status = "pending";},
+    ({payment}) => {payment.fields.session_id = "other-booking";},
+    ({payment}) => {payment.fields.payment_stage = "final";},
+    ({payment}) => {payment.fields["Verification Status"] = "pending_review";},
+    ({payment}) => {delete payment.fields.official_verification_ref;},
+    ({payment}) => {payment.fields.official_verification_ref = payment.fields["Payment Reference"];},
+    ({payment}) => {payment.fields["Payment Status"] = "Refunded";},
+  ]) {
+    const bad = profileDepositFixture();
+    change(bad);
+    assert.equal((await handlePrivatePreview(req(),bad.f.env)).status,403);
+    assert.equal(bad.f.storage.has("consumed"),false);
+  }
+});
+
+test("Profile clip is consumed once even when the booking grant is reissued", async () => {
+  const {f} = profileDepositFixture();
+  f.grant.fields.payload_json = JSON.stringify({preview_kind:"private_clip",access_lane:"profile_booking_deposit"});
+  f.asset.fields.file_type = "video/mp4";
+  f.asset.fields.private_original_key = "private-model-media/recModel/media_example.mp4";
+  f.object.httpMetadata.contentType = "video/mp4";
+  const keys = [];
+  f.env.PRIVATE_PREVIEW_GATE.idFromName = key => {keys.push(key);return key;};
+  const first = await handlePrivatePreview(req(),f.env);
+  assert.equal(first.status,200);
+  assert.equal(first.headers.get("content-type"),"video/mp4");
+  f.grant.id = "recReplacementGrant";
+  f.grant.fields.grant_status = "active";
+  f.grant.fields.view_count = 0;
+  assert.equal((await handlePrivatePreview(req(),f.env)).status,410);
+  assert.equal(keys[0],keys[1]);
+  assert.equal(f.audits.length,1);
+});
+
 test('two simultaneous consumes yield exactly one file and one durable log',async()=>{
   const f=setup();const responses=await Promise.all([handlePrivatePreview(req(),f.env),handlePrivatePreview(req(),f.env)]);
   assert.deepEqual(responses.map(r=>r.status).sort(),[200,410]);assert.equal(f.writes.length,1);assert.equal(f.audits.length,1);assert.equal(f.audits[0].outcome,'consumed');
@@ -467,4 +603,30 @@ test("expired resume bearer is removed from DO storage", async () => {
   f.storage.set("active_resume", { ...active, expiresAt: Date.now() - 1 });
   await f.previewGate.alarm();
   assert.equal(f.storage.has("active_resume"), false);
+});
+
+for (const kind of ["private_pic","private_clip"]) test(`hidden member cannot use an existing direct ${kind} grant`, async () => {
+  const f = setup();
+  const memberId = "MMD-HIDDEN-FIXTURE";
+  const memberRef = await (await import("../shared/model-visibility.mjs")).visibilityMemberRef(memberId);
+  f.modelFields = {customer_discovery_policy_json:JSON.stringify({
+    schema_version:"model_customer_discovery_v1",require_verified_customer:true,blocked_member_refs:[memberRef],
+  })};
+  f.grant.fields.payload_json = JSON.stringify({preview_kind:kind});
+  f.env.LIFF_IDENTITY_KV.get = async () => ({
+    line_user_id:f.lineUserId,member_exists:true,member_id:memberId,expires_at:Date.now()+60000,
+  });
+  const fetch = f.env.AIRTABLE_HTTP.fetch;
+  f.env.AIRTABLE_HTTP.fetch = request => new URL(request.url).pathname.endsWith("/Members")
+    ? Response.json({records:[{id:"recMember00000001",fields:{line_id:f.lineUserId,member_id:memberId}}]})
+    : fetch(request);
+  let reads = 0;
+  f.env.PRIVATE_MODEL_MEDIA = {head:async () => { reads++; },get:async () => { reads++; }};
+  for (const path of ["status","consume"]) {
+    const response = await handlePrivatePreview(req(path), f.env);
+    assert.equal(response.status,404);
+    assert.equal((await response.json()).error.code,"MODEL_UNAVAILABLE");
+  }
+  assert.equal(reads,0);
+  assert.equal(f.storage.has("consumed"),false);
 });
