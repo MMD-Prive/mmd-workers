@@ -4,7 +4,6 @@ on:
     paths:
       - 'member-pages-worker/src/liff-request-reference.js'
       - 'member-pages-worker/src/model-console-live-entrypoint.js'
-      - 'member-pages-worker/live-baseline/member-pages-worker.js'
       - 'member-pages-worker/src/my-mmd-canonical-entitlement-bridge.js'
       - 'member-pages-worker/test/liff-identity-foundation.test.mjs'
       - 'member-pages-worker/test/liff-request-reference.test.mjs'
