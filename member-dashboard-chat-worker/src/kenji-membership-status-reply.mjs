@@ -26,6 +26,21 @@ function summaryLines(truth) {
 
 // Only MY STATUS opts in to the same-account verified Points and service summary.
 export function resolveMembershipStatusReply(truth = {}, { inChatOnly = false, includeSummary = false, verificationButton = false } = {}) {
+  if (inChatOnly && truth.ok === true && truth.authority === AUTHORITY && truth.identity_status === 'owner_oa_linked') {
+    const owner = truth.owner_membership_context || {};
+    const levels = { vip: 'VIP', svip: 'SVIP', private_premium: 'Premium', private_standard: 'Standard' };
+    const label = Object.hasOwn(levels, owner.level) ? levels[owner.level] : 'ยังยืนยันแพ็กเกจไม่ได้';
+    let expiry = 'ยังยืนยันวันหมดอายุไม่ได้';
+    if (owner.status === 'owner_confirmed_lifetime' && owner.level === 'svip' && owner.non_expiring === true) {
+      expiry = 'ตลอดชีพ';
+    } else if (owner.status === 'owner_confirmed_expiry' && /^\d{4}-\d{2}-\d{2}T16:59:59\.999Z$/.test(owner.expire_at)) {
+      const date = verifiedDate(owner.expire_at);
+      if (date) expiry = 'วันหมดอายุ ' + date;
+    }
+    return { text: 'ตามประวัติสมาชิก: ' + label + ' · ' + expiry + ' ครับ',
+      intent: 'membership_status', inferred_intent: 'membership_status', model_attempted: false,
+      handoff_required: false, cta_appended: false };
+  }
   const m = truth.membership || {};
   const resolved = truth.ok === true && truth.authority === AUTHORITY && truth.identity_status === 'resolved';
   const prospect = includeSummary && resolved && truth.customer_status === 'prospect';
