@@ -137,6 +137,7 @@ export async function prepareMyMmdCanonicalEntitlementContext(request, env = {})
   return {
     profileRefreshed: true, memberId: resolved.memberId, displayName, lineConnected: true,
     brandAudience: projectVerifiedMemberBrand(resolved),
+    premiumGraceDisplay: verifiedPremiumGraceDisplay(resolved),
     membershipStart: presentation.membershipStart, membershipExpiresAt: presentation.membershipExpiresAt,
     packageLabel: presentation.packageLabel,
     historyRecoveryState: presentation.historyRecoveryState,
@@ -169,7 +170,7 @@ export async function applyMyMmdCanonicalEntitlementResponse(request, response, 
   headers.delete("content-length");
   if (/^\/member\/api\/liff\/profile\/?$/.test(path)) {
     headers.delete("x-mmd-brand-authority");
-    if (patched.data?.brand_audience === "sigil" && payload.ok === true && context.profileRefreshed === true && context.brandAudience === "sigil") {
+    if (patched.data?.brand_audience === "sigil" && payload.ok === true && context.profileRefreshed === true && (context.brandAudience === "sigil" || context.premiumGraceDisplay)) {
       headers.set("x-mmd-brand-authority", "canonical_member_account_v1");
     }
   }
@@ -194,6 +195,20 @@ export function projectVerifiedMemberBrand(resolved = {}) {
   return ["standard", "premium", "vip", "svip", "blackcard"].includes(tier) ? "sigil" : "unresolved";
 }
 
+// Display only. The snapshot comes from the internal lookup for the current LINE session.
+export function verifiedPremiumGraceDisplay({ memberId, profile, entitlementSnapshot: snapshot }) {
+  if (!safeIdentifier(memberId) || !isPlainObject(profile) || snapshot?.schema_version !== RESOLVER_SCHEMA
+    || snapshot.source_status !== "verified" || snapshot.fail_closed !== true || snapshot.member_blocked !== false) return false;
+  const member = profile.customer_360?.member;
+  if (member?.member_id !== memberId || (profile.member_id != null && profile.member_id !== memberId)) return false;
+  if (String(member.tier).toLowerCase() !== "premium") return false;
+  const states = [profile.membership_status, member.membership_status].filter(Boolean);
+  if (!states.length || !states.every(state => ["expired", "checking", "grace"].includes(state))) return false;
+  return snapshot.capability_state?.active?.length === 0
+    && snapshot.capability_state?.grace?.includes("private_premium")
+    && snapshot.entitlements?.some(item => item.capability === "private_premium" && item.lifecycle === "grace");
+}
+
 function patchLiffProfilePayload(payload, context) {
   const data = isPlainObject(payload.data) ? payload.data : {};
   if (!Object.keys(data).length) return payload;
@@ -213,6 +228,15 @@ function patchLiffProfilePayload(payload, context) {
     ...(context.lineOfcNoteScan ? { line_ofc_note_scan: context.lineOfcNoteScan } : {}),
     ...(history ? { history: history.items, history_summary: history.summary } : {}),
   };
+  if (context.premiumGraceDisplay && !context.capability && payload.ok === true && context.profileRefreshed
+    && data.member_id === context.memberId && data.customer_360?.member?.member_id === context.memberId
+    && [data.membership_status, data.customer_360.member.membership_status].every(
+      status => ["checking", "expired", "grace"].includes(status))) {
+    patched.brand_audience = "sigil";
+    patched.tier = "Premium";
+    patched.membership_status = "grace";
+    patched.customer_360 = { ...data.customer_360, member: { ...data.customer_360.member, tier: "Premium", membership_status: "grace" } };
+  }
   if (context.capability) {
     patched.tier = context.label;
     patched.membership_status = context.lifecycle;
