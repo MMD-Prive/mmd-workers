@@ -40,7 +40,10 @@ export default {
       return handleMemberAppSessionApi(request,env,readMemberAppSession);
     }
     return withReferenceWorker(request,env,ctx,async scopedEnv => {
-      const response = await applyConsolePresentation(request,await live.fetch(request,scopedEnv,ctx));
+      const handler = request.method === 'GET' && path === '/member/api/liff/profile'
+        ? (await import('./runtime-index.js')).default
+        : live;
+      const response = await applyConsolePresentation(request,await handler.fetch(request,scopedEnv,ctx));
       return applyLiffPublicBrandLogo(request,response);
     });
   },
