@@ -1,3 +1,4 @@
+import { resolveDiscoveryViewer, visibilityRequirements } from "./customer-discovery-policy.js";
 import { preparePublicRequest, verifyPublicOwner, protectPublicOwnerFromPrivateWrite } from "./public-booking-owner.js";
 import { authorizePublicBooking, paidPublicMembership } from "./public-booking-membership.js";
 import { resolveBookingViewer } from "./customer-discovery-policy.js";
@@ -96,13 +97,16 @@ async function handleCanonicalBookingIntake(request, env, ctx, memberContext = n
     if (selectedModelId) {
       const table = env.AIRTABLE_TABLE_MODELS_ID || env.AIRTABLE_TABLE_MODELS || "Models";
       const rows = await airtableList(env, table, `RECORD_ID()=${formulaText(selectedModelId)}`, 2).catch(() => []);
+      const requirements = visibilityRequirements(rows);
+      const viewer = canonical.viewerRef && Object.values(requirements).some(Boolean)
+        ? await resolveDiscoveryViewer(request, env, requirements) || canonical.viewerRef : canonical.viewerRef;
       const intent = safeSearchIntent({ ...(body.resolver_payload_json?.filters || {}), ...body });
       const model = rows.length === 1 && clean(rows[0].id) === selectedModelId && !intent.errors.length
         ? sanitizeModelForBooking(rows[0], {
           scope: "private", privateAllowed: true,
           allowedFolders: requestedFolder ? [requestedFolder] : allowedFolders,
           customerLane: intent.customer_lane, workLane: intent.work_lane, profileFilters: intent.profile_filters,
-          viewerRef: canonical.viewerRef, env,
+          viewerRef: viewer, env,
         }) : null;
       if (!model) return reject("selected_model_unavailable", 422);
     }

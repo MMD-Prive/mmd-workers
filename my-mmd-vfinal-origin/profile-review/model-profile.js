@@ -1,4 +1,3 @@
-const bookingOrigin = 'https://sigil.mmdbkk.com';
 const mediaId = /^media_(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i;
 const modelKey = /^[a-z0-9][a-z0-9_-]{0,79}$/i;
 
@@ -13,9 +12,9 @@ export function approvedProfile(payload, key) {
 }
 
 async function fetchProfile(key) {
-  const url = new URL('/sigil/api/models/search',bookingOrigin);
-  url.search = new URLSearchParams({scope:'public',profile:'1',q:key.replace(/[-_][a-z0-9]{2}$/i,'')});
-  const response = await fetch(url,{credentials:'omit',cache:'no-store'});
+  const url = new URL('/api/member/app/model-profile',location.origin);
+  url.searchParams.set('model',key);
+  const response = await fetch(url,{credentials:'same-origin',cache:'no-store',redirect:'error'});
   return response.ok ? approvedProfile(await response.json(),key) : null;
 }
 

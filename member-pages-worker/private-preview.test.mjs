@@ -114,6 +114,7 @@ test("Profile requests a deposit-scoped grant and consumes it through the existi
     let issued = 0;
     f.env.AIRTABLE_HTTP.fetch = async request => {
       const path = new URL(request.url).pathname;
+      if (path.endsWith("/tblI4B0bI446vp9GX/" + model)) return Response.json({id:model,fields:{}});
       if (path.endsWith("/tblC98mKWbzmPuNzX")) return Response.json({records:[session]});
       if (path.endsWith("/tblWGGJJOx5eBvBZJ")) return Response.json({records:[payment]});
       if (decodeURIComponent(path).endsWith("/MMD — Model Media Assets")) return Response.json({records:[f.asset]});
@@ -602,4 +603,30 @@ test("expired resume bearer is removed from DO storage", async () => {
   f.storage.set("active_resume", { ...active, expiresAt: Date.now() - 1 });
   await f.previewGate.alarm();
   assert.equal(f.storage.has("active_resume"), false);
+});
+
+for (const kind of ["private_pic","private_clip"]) test(`hidden member cannot use an existing direct ${kind} grant`, async () => {
+  const f = setup();
+  const memberId = "MMD-HIDDEN-FIXTURE";
+  const memberRef = await (await import("../shared/model-visibility.mjs")).visibilityMemberRef(memberId);
+  f.modelFields = {customer_discovery_policy_json:JSON.stringify({
+    schema_version:"model_customer_discovery_v1",require_verified_customer:true,blocked_member_refs:[memberRef],
+  })};
+  f.grant.fields.payload_json = JSON.stringify({preview_kind:kind});
+  f.env.LIFF_IDENTITY_KV.get = async () => ({
+    line_user_id:f.lineUserId,member_exists:true,member_id:memberId,expires_at:Date.now()+60000,
+  });
+  const fetch = f.env.AIRTABLE_HTTP.fetch;
+  f.env.AIRTABLE_HTTP.fetch = request => new URL(request.url).pathname.endsWith("/Members")
+    ? Response.json({records:[{id:"recMember00000001",fields:{line_id:f.lineUserId,member_id:memberId}}]})
+    : fetch(request);
+  let reads = 0;
+  f.env.PRIVATE_MODEL_MEDIA = {head:async () => { reads++; },get:async () => { reads++; }};
+  for (const path of ["status","consume"]) {
+    const response = await handlePrivatePreview(req(path), f.env);
+    assert.equal(response.status,404);
+    assert.equal((await response.json()).error.code,"MODEL_UNAVAILABLE");
+  }
+  assert.equal(reads,0);
+  assert.equal(f.storage.has("consumed"),false);
 });

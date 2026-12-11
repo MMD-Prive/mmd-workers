@@ -1,3 +1,4 @@
+import { modelVisibilityAllowsMember } from "./model-discovery-viewer.js";
 import {
   isSvipPhotoRevealGrantPayload,
   svipPhotoRevealCanServe,
@@ -124,6 +125,9 @@ export async function handlePrivatePreview(request, env = {}) {
       if (!/^svip_photo_[0-9a-f-]{36}$/i.test(grantId)) return json({ ok:false, error:{ code:"PREVIEW_RESUME_INVALID" } }, 400);
       const grant = await resolveGrantById(env, grantId, clientId);
       if (!grant.ok) return json({ ok:false, error:{ code:grant.code } }, grant.status);
+      if (!await modelVisibilityAllowsMember(env, identity, grant.modelId)) {
+        return json({ok:false,error:{code:"MODEL_UNAVAILABLE"}},404);
+      }
       if (grant.accessLane === PROFILE_DEPOSIT_LANE) return json({ok:false,error:{code:"PREVIEW_RESUME_INVALID"}},400);
       if (grant.svipPhotoReveal && !svipPhotoRevealCanServe(request.headers.get(SVIP_PHOTO_REVEAL_MODE_HEADER))) {
         return json({ ok:false, error:{ code:"PREVIEW_DISABLED" } }, 423);
@@ -164,6 +168,9 @@ export async function handlePrivatePreview(request, env = {}) {
 
     const grant = await resolveGrant(env, token, clientId);
     if (!grant.ok) return json({ ok:false, error:{ code:grant.code } }, grant.status);
+    if (!await modelVisibilityAllowsMember(env, identity, grant.modelId)) {
+      return json({ok:false,error:{code:"MODEL_UNAVAILABLE"}},404);
+    }
     if (grant.svipPhotoReveal && !svipPhotoRevealCanServe(request.headers.get(SVIP_PHOTO_REVEAL_MODE_HEADER))) {
       return json({ ok:false, error:{ code:"PREVIEW_DISABLED" } }, 423);
     }

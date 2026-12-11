@@ -1,3 +1,4 @@
+import { modelVisibilityAllowsMember } from "./model-discovery-viewer.js";
 import { PROFILE_DEPOSIT_LANE, profileDepositFields, profileDepositMatches, profileMediaConsent, profileClipAvailable, profileModelAllowsAutomaticPrivate, profileBookingMember } from "./private-preview.js";
 import { readMemberAppSession } from "./member-app-api.js";
 import { readEntitlementSnapshot } from "../../auth-worker/src/my-mmd-runtime-index.js";
@@ -34,6 +35,7 @@ export async function handleProfileMedia(request, env) {
   try {
     // The member and the model must pass the same server-side offer and
     // entitlement checks used by the member discovery viewer.
+    if (!await modelVisibilityAllowsMember(env, identity, modelId)) return json({ok:false},404);
     const context = await resolveTeaserContext(env,identity.lineUserId,modelId,"companion");
     if (!context.ok) return json({ok:false},404);
     const table = env.AIRTABLE_TABLE_MODEL_MEDIA_ASSETS || env.AIRTABLE_TABLE_MODEL_MEDIA || DEFAULT_MEDIA;
@@ -110,7 +112,9 @@ export async function handlePrivateTeaser(request, env = {}) {
   try {
     // A customer-facing page has a safe display slug, never an Airtable record id.
     const modelId = suppliedModelId || await resolvePublicModelSlug(env, modelSlug);
-    if (!modelId) return json({ ok:true, availability:{ eligible:false, reason:"MODEL_UNAVAILABLE" } });
+    if (!modelId || !await modelVisibilityAllowsMember(env, identity, modelId)) {
+      return json({ ok:true, availability:{ eligible:false, reason:"MODEL_UNAVAILABLE" } });
+    }
     if (input?.purpose === PROFILE_DEPOSIT_LANE) {
       if (!profileBookingMember(identity)) return json({ok:false,error:{code:"ACTIVE_MEMBER_REQUIRED"}},403);
       if (env.PROFILE_BOOKING_MEDIA_ENABLED !== "true") return json({ok:false,error:{code:"PROFILE_MEDIA_DISABLED"}},423);

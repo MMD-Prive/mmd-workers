@@ -1,3 +1,4 @@
+import { buildVisibilityViewer } from "./model-discovery-viewer.js";
 import { resolveBookingPerRename } from "./booking-customer-identity.js";
 import { verifyBookingMemberBinding } from "./booking-member-binding.js";
 import { readMemberAppSession } from "./member-app-api-runtime.js";
@@ -15,7 +16,10 @@ export async function handleDiscoveryViewer(request, env = {}, readSession = rea
   for (let i = 0; i < expected.length; i++) difference |= expected.charCodeAt(i) ^ (supplied.charCodeAt(i) || 0);
   if (expected.length < 32 || difference !== 0) return respond({ ok: false }, 401);
   try {
-    const context = new URL(request.url).searchParams.get("context");
+    const params = new URL(request.url).searchParams;
+    const context = params.get("context");
+    const requirements = Object.fromEntries(["tiers","points","contacts"].map(key => [key, params.get(key) === "1"]));
+    const expanded = context === "identity" && Object.values(requirements).some(Boolean);
     const requireCurrentBinding = context === "booking" || context === "identity";
     let sourceRequest = request;
     const alias = cookieValue(request, "__Secure-mmd_discovery_session");
@@ -33,9 +37,10 @@ export async function handleDiscoveryViewer(request, env = {}, readSession = rea
       || ["blocked", "suspended", "revoked", "pending_review"].includes(status)) return respond({ ok: false }, 401);
     let memberId = session.memberId;
     if (requireCurrentBinding) {
-      const binding = await verifyBookingMemberBinding(env, session.lineUserId, session.memberId);
+      const binding = await verifyBookingMemberBinding(env, session.lineUserId, session.memberId, { includeContactFields:expanded && requirements.contacts });
       if (!binding.ok) return respond({ ok: false, error: binding.error }, binding.status);
       memberId = binding.memberId;
+      if (expanded) return respond({ ok:true, identity_binding_verified:true, ...await buildVisibilityViewer(env, session, binding, requirements) }, 200);
     }
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("mmd-discovery-member-v1:" + memberId));
     const memberRef = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");

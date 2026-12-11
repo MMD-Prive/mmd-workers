@@ -1,6 +1,6 @@
 import { normalizeCustomerLane } from "./customer-search-policy.js";
 import { derivePrivateServiceLevel, privateWorkCapabilities } from "../../shared/private-model-work-capabilities.mjs";
-import { resolveDiscoveryViewer } from "./customer-discovery-policy.js";
+import { customerDiscoveryAllowed, resolveDiscoveryViewer, visibilityRequirements } from "./customer-discovery-policy.js";
 import { loadApprovedEligibility, allowsWomenTravelPublication } from "./public-profiles-catalog.js";
 import bookingWorker, { sanitizeModelForBooking } from "./index.js";
 
@@ -45,7 +45,9 @@ export default {
     if (!["GET", "POST"].includes(method) || path !== MODEL_SEARCH_PATH || !response.ok) return response;
     const original = await response.json().catch(() => null);
     if (!original || original.ok !== true) return jsonWithHeaders(original, response);
-    const hydrated = await hydrateModelAssetPolicy(env, original, await resolveDiscoveryViewer(request, env), {profile: new URL(request.url).searchParams.get("profile") === "1"}).catch(() => projectModelsWithoutMedia(original));
+    const profile = new URL(request.url).searchParams.get("profile") === "1";
+    const hydrated = await hydrateModelAssetPolicy(env, original, request, {profile})
+      .catch(() => profile ? {ok:false,items:[]} : projectModelsWithoutMedia(original));
     return jsonWithHeaders(hydrated, response);
   },
 };
@@ -64,13 +66,23 @@ export async function hydrateModelAssetPolicy(env, payload, viewerRef = "", {pro
 
   // The search result is already audience-filtered. Re-read canonical Model
   // state before attaching public media; never grant public access from a name.
-  const eligible = new Map();
+  const records = new Map();
   for (const model of models) {
     const id = clean(model.model_id || model.model_record_id);
-    if (!id || model.scope === "private" || eligible.has(id)) continue;
-    const record = await fetchModelRecord(env, id).catch(() => null);
-    if (isPublicModelRecord(record, viewerRef)) eligible.set(id, record.fields);
+    if (id && !records.has(id)) records.set(id, await fetchModelRecord(env, id).catch(() => null));
   }
+  const viewer = viewerRef instanceof Request
+    ? await resolveDiscoveryViewer(viewerRef, env, visibilityRequirements(records.values())) : viewerRef;
+  const eligible = new Map();
+  const denied = new Set();
+  for (const [id, record] of records) {
+    if (record && !customerDiscoveryAllowed(record.fields, viewer)) denied.add(id);
+    else if (isPublicModelRecord(record, viewer)) eligible.set(id, record.fields);
+  }
+  const allowed = model => {
+    const id = clean(model.model_id || model.model_record_id);
+    return profile ? eligible.has(id) : !denied.has(id);
+  };
   const publicModels = models.filter((model) => model.scope !== "private" && eligible.get(clean(model.model_id || model.model_record_id)));
   const mediaByModel = await fetchPublicModelMedia(env, publicModels).catch(() => new Map());
   const project = (model) => {
@@ -81,8 +93,9 @@ export async function hydrateModelAssetPolicy(env, payload, viewerRef = "", {pro
     return projected;
   };
   const next = { ...payload, asset_policy: "approved_media_registry_v1" };
-  if (payload.model) next.model = project(payload.model);
-  if (Array.isArray(payload.items)) next.items = payload.items.map(project);
+  if (payload.model) next.model = allowed(payload.model) ? project(payload.model) : null;
+  if (Array.isArray(payload.items)) next.items = payload.items.filter(allowed).map(project);
+  if (denied.size && !next.model && !next.items?.length) next.matched = false;
   return next;
 }
 
@@ -196,20 +209,24 @@ async function serveTravelCatalog(request, env) {
   if (!env.MMD_WMD_TRAVEL_MODELS?.head || !env.AIRTABLE_API_KEY || !env.AIRTABLE_BASE_ID) {
     return json({ ok: false, error: "travel_catalog_unavailable", items: [] }, 503);
   }
-  const viewerRef = await resolveDiscoveryViewer(request, env);
   const rows = await airtableList(env, mediaTable(env),
     `AND({r2_bucket}=${formulaText(TRAVEL_BUCKET)},{public_safe}=TRUE(),{asset_role}="profile_main",OR({review_status}="approved",{review_status}="published"))`, 500);
   const items = [];
   if (!rows.length) return json({ ok: true, items });
   const eligibility = await loadApprovedEligibility(env, { byModelId: true });
   const seenModels = new Set();
+  const viewers = new Map();
   for (const row of rows) {
     const fields = row.fields || {};
     if (!isTravelPhoto(fields) || !isPublicMedia(fields) || clean(fields.asset_role) !== "profile_main") continue;
     const modelId = linkedModelId(fields);
     if (seenModels.has(modelId) || !allowsWomenTravelPublication(eligibility.get(modelId), fields.private_original_key)) continue;
     const record = await fetchModelRecord(env, modelId);
-    const model = publicTravelModel(record, viewerRef);
+    const requirements = visibilityRequirements([record]);
+    const key = JSON.stringify(requirements);
+    if (!viewers.has(key)) viewers.set(key, await resolveDiscoveryViewer(request, env, requirements));
+    const viewer = viewers.get(key);
+    const model = publicTravelModel(record, viewer);
     if (!model) continue;
     const object = await env.MMD_WMD_TRAVEL_MODELS.head(clean(fields.private_original_key));
     if (!matchesRegisteredObject(object, fields, modelId)) continue;
@@ -240,7 +257,7 @@ async function servePublicModelMedia(request, env, mediaId) {
   const fields = rows[0]?.fields || {};
   if (rows.length !== 1 || clean(fields.media_id) !== mediaId || !isPublicMedia(fields)) return json({ ok: false, error: "media_not_found" }, 404);
   const record = await fetchModelRecord(env, linkedModelId(fields)).catch(() => null);
-  const viewerRef = await resolveDiscoveryViewer(request, env);
+  const viewerRef = await resolveDiscoveryViewer(request, env, visibilityRequirements([record]));
   if (!isPublicModelRecord(record, viewerRef)) return json({ ok: false, error: "media_not_found" }, 404);
 
   const travel = isTravelPhoto(fields);
