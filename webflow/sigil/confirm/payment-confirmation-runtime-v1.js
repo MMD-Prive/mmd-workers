@@ -149,8 +149,17 @@
   const layoutStyle = document.createElement("style");
   layoutStyle.textContent = `
     #mmd-payment-confirmation .mpc-card {max-width: 580px; margin-inline: auto}
+    #mmd-payment-confirmation .mpc-quote-layout {
+      display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; margin: 16px 0;
+    }
+    #mmd-payment-confirmation .mpc-quote-layout[hidden] { display: none; }
+    @media (min-width: 820px) {
+      #mmd-payment-confirmation .mpc-quote-layout:has(> section:not([hidden]) + section:not([hidden])) {
+        grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+      }
+    }
     #mmd-payment-confirmation .mpc-quote-cover {
-      margin: 20px 0; padding: 14px 16px; border: 1px solid var(--at-line);
+      min-width: 0; margin: 0; padding: 14px 16px; border: 1px solid var(--at-line);
       border-radius: 14px; background: var(--at-panel); color: var(--at-text);
     }
     #mmd-payment-confirmation .mpc-quote-cover[hidden] { display: none; }
@@ -170,6 +179,9 @@
       text-align: right; font-weight: 650; overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
     }
     #mmd-payment-confirmation .mpc-quote-cover .is-total { font-size: 16px; }
+    html body #mmd-payment-confirmation .mpc-quote-cover .mpc-quote-row.is-balance dd {
+      color: var(--at-accent) !important; -webkit-text-fill-color: var(--at-accent) !important;
+    }
     #mmd-payment-confirmation .mpc-quote-cover summary {
       min-height: 44px; padding: 11px 0; color: var(--at-text); -webkit-text-fill-color: var(--at-text);
       cursor: pointer; font-size: 14px;
@@ -188,6 +200,14 @@
   document.head.append(layoutStyle);
   let details = null;
   let priceError = false;
+  const layout = document.createElement("div");
+  layout.className = "mpc-quote-layout";
+  layout.hidden = true;
+  const jobPanel = document.createElement("section");
+  jobPanel.className = "mpc-quote-cover";
+  const jobTitle = document.createElement("h2");
+  const jobRows = document.createElement("dl");
+  jobPanel.append(jobTitle, jobRows);
   const cover = document.createElement("section");
   cover.className = "mpc-quote-cover";
   cover.hidden = true;
@@ -198,12 +218,13 @@
   const detailRows = document.createElement("dl");
   detailPanel.append(detailToggle, detailRows);
   cover.append(coverTitle, coverRows, detailPanel);
-  progress.before(cover);
+  layout.append(jobPanel, cover);
+  progress.before(layout);
 
   const quoteCopy = {
-    th: {summary:"ใบสรุปรายการ",details:"ดูรายละเอียดราคาและงาน",name:"ชื่อลูกค้า",format:"ประเภทงาน",options:"บริการเสริม",before:"ราคาก่อนลด",after:"ราคาหลังลด",net:"ยอดสุทธิ",discount:"ส่วนลด",travel:"ค่าเดินทาง",included:"รวมในยอดสุทธิแล้ว",deposit:"มัดจำที่ตกลง",due:"ยอดที่ต้องชำระครั้งนี้",remaining:"ยอดคงเหลือ",collection:"กำหนดชำระยอดคงเหลือ",end:"เมื่อจบงาน",start:"ก่อนเริ่มงาน",date:"วันและเวลา",venue:"สถานที่",reason:"รายละเอียดส่วนลด",service:"ค่าบริการ"},
-    en: {summary:"Booking summary",details:"View price and job details",name:"Client",format:"Job type",options:"Add-ons",before:"Before discount",after:"After discount",net:"Total",discount:"Discount",travel:"Travel",included:"Included in total",deposit:"Agreed deposit",due:"Due for this payment",remaining:"Balance",collection:"Balance due",end:"After the job",start:"Before work starts",date:"Date and time",venue:"Location",reason:"Discount details",service:"Service"},
-    zh: {summary:"订单摘要",details:"查看价格和工作详情",name:"客户",format:"工作类型",options:"附加服务",before:"优惠前金额",after:"优惠后金额",net:"总额",discount:"优惠",travel:"交通费",included:"已计入总额",deposit:"约定订金",due:"本次应付",remaining:"剩余款项",collection:"剩余款项支付时间",end:"工作结束后",start:"工作开始前",date:"日期和时间",venue:"地点",reason:"优惠详情",service:"服务费"}
+    th: {summary:"สรุปยอดชำระ",job:"รายละเอียดงาน",details:"ดูรายละเอียดราคา",name:"ชื่อลูกค้า",format:"ประเภทงาน",options:"บริการเสริม",before:"ราคาก่อนลด",after:"ราคาหลังลด",net:"ยอดสุทธิ",discount:"ส่วนลด",travel:"ค่าเดินทาง",included:"รวมในยอดสุทธิแล้ว",deposit:"มัดจำที่ตกลง",due:"ยอดที่ต้องชำระครั้งนี้",remaining:"ยอดคงเหลือ",collection:"กำหนดชำระยอดคงเหลือ",end:"เมื่อจบงาน",start:"ก่อนเริ่มงาน",date:"วันและเวลา",venue:"สถานที่",reason:"รายละเอียดส่วนลด",service:"ค่าบริการ"},
+    en: {summary:"Payment summary",job:"Job details",details:"View price breakdown",name:"Client",format:"Job type",options:"Add-ons",before:"Before discount",after:"After discount",net:"Total",discount:"Discount",travel:"Travel",included:"Included in total",deposit:"Agreed deposit",due:"Due for this payment",remaining:"Balance",collection:"Balance due",end:"After the job",start:"Before work starts",date:"Date and time",venue:"Location",reason:"Discount details",service:"Service"},
+    zh: {summary:"付款摘要",job:"工作详情",details:"查看价格明细",name:"客户",format:"工作类型",options:"附加服务",before:"优惠前金额",after:"优惠后金额",net:"总额",discount:"优惠",travel:"交通费",included:"已计入总额",deposit:"约定订金",due:"本次应付",remaining:"剩余款项",collection:"剩余款项支付时间",end:"工作结束后",start:"工作开始前",date:"日期和时间",venue:"地点",reason:"优惠详情",service:"服务费"}
   };
   const jobLabels = {
     dining: ["รับประทานอาหาร", "Dining", "用餐"], event: ["อีเวนต์", "Event", "活动"], party: ["ปาร์ตี้", "Party", "派对"],
@@ -214,12 +235,14 @@
   };
 
   function renderPrices(lang) {
+    jobRows.replaceChildren();
     coverRows.replaceChildren();
     detailRows.replaceChildren();
     const labels = quoteCopy[lang];
     coverTitle.textContent = labels.summary;
+    jobTitle.textContent = labels.job;
     detailToggle.textContent = labels.details;
-    if (!details || priceError) { cover.hidden = true; return; }
+    if (!details || priceError) { layout.hidden = true; return; }
 
     const pricing = details.pricing || {};
     const billing = details.billing?.schema === "customer_billing_breakdown_v1" ? details.billing : {};
@@ -233,6 +256,7 @@
       if (typeof value !== "string" || !value.trim()) return;
       const line = document.createElement("div");
       line.className = total ? "mpc-quote-row is-total" : "mpc-quote-row";
+      if (label === labels.remaining || label === labels.due) line.classList.add("is-balance", "is-total");
       const key = document.createElement("dt");
       const entry = document.createElement("dd");
       key.textContent = label;
@@ -246,10 +270,10 @@
 
     if (job?.format) {
       const format = jobLabels[job.format.toLowerCase()];
-      row(coverRows, labels.name, details.client_name);
-      row(coverRows, labels.format, format?.[lang === "th" ? 0 : lang === "en" ? 1 : 2] || job.format);
+      row(jobRows, labels.name, details.client_name);
+      row(jobRows, labels.format, format?.[lang === "th" ? 0 : lang === "en" ? 1 : 2] || job.format);
       if (Array.isArray(job.options) && job.options.length) {
-        row(detailRows, labels.options, job.options.map(option => option.toUpperCase()).join(" · "));
+        row(jobRows, labels.options, job.options.map(option => option.toUpperCase()).join(" · "));
       }
       if (/^\d{4}-\d{2}-\d{2}$/.test(details.job_date || "")) {
         const day = new Date(details.job_date + "T12:00:00+07:00");
@@ -265,10 +289,10 @@
             return Number.isNaN(instant.valueOf()) ? "" : time.format(instant);
           }).filter(Boolean);
           const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "Asia/Bangkok" }).format(day);
-          row(detailRows, labels.date, [date, times.join("–")].filter(Boolean).join(" · "));
+          row(jobRows, labels.date, [date, times.join("–")].filter(Boolean).join(" · "));
         }
       }
-      row(detailRows, labels.venue, details.location_name);
+      row(jobRows, labels.venue, details.location_name);
     }
 
     const net = billing.total_thb ?? pricing.net_price_thb;
@@ -303,7 +327,9 @@
     }
     if (discounted) row(detailRows, labels.reason, billing.discount_reason);
     detailPanel.hidden = detailRows.childElementCount === 0;
-    cover.hidden = coverRows.childElementCount === 0;
+    cover.hidden = coverRows.childElementCount === 0 && detailPanel.hidden;
+    jobPanel.hidden = jobRows.childElementCount === 0;
+    layout.hidden = cover.hidden && jobPanel.hidden;
   }
   const states = {
     th: {
