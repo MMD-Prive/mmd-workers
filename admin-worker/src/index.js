@@ -6190,6 +6190,19 @@ async function searchCreateSessionModels(env, url) {
     });
   }
 
+  if (bookingVisibility === "private" && selectedFolder === "exclusive" && lane === "straight") {
+    const ems18Folder = "1bBEiKa40rHytnnnLPILmyLvdIeQmNvTq";
+    const canonical = records.find(record =>
+      record.id === "recDq38YZyLGwr1H7" && record.fields?.drive_folder_id === ems18Folder);
+    const profile = canonical && modelAccessProfile(canonical.fields);
+    if (profile?.bookingVisibility === "private" && profile.accessFolder === "exclusive" &&
+        profile.statusActive && (profile.lane === lane || profile.lane === "both") &&
+        (!availableOnly || (profile.availableNow && !profile.explicitlyUnavailable))) {
+      records = records.filter(record => record.id !== "rec8i3ET5jDW9dgJZ" ||
+        record.fields?.drive_folder_id !== ems18Folder);
+    }
+  }
+
   const items = [];
   const seenInventoryKeys = new Set();
   for (const record of records) {

@@ -192,7 +192,7 @@ function drainPartnerBadges(){
     const {badge,id}=partnerBadgeQueue.shift();
     if(!badge.isConnected)continue;
     activePartnerBadges++;
-    api('/v1/admin/models/sources?'+new URLSearchParams({model_record_id:id})).then(result=>{
+    api('/internal/admin/jobs/create-job/model-sources?'+new URLSearchParams({model_record_id:id})).then(result=>{
       const partner=verifiedPartner(result);
       if(partner&&badge.isConnected){badge.textContent='Partner: '+partner.partner_name;badge.hidden=false}
     }).catch(()=>{}).finally(()=>{activePartnerBadges--;drainPartnerBadges()});
@@ -226,7 +226,7 @@ $('initialModelSearch').onclick=async()=>{
       button.onclick=async()=>{
         initialModelId=item.model_id;initialPartnerId='';next.disabled=true;sources.textContent='กำลังตรวจต้นทาง';
         try{
-          const response=await api('/v1/admin/models/sources?'+new URLSearchParams({model_record_id:item.model_id}));
+          const response=await api('/internal/admin/jobs/create-job/model-sources?'+new URLSearchParams({model_record_id:item.model_id}));
           if(run!==initialSearch||initialModelId!==item.model_id)return;
           sources.replaceChildren();
           const verified=verifiedPartner(response);
