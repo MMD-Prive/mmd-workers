@@ -102,7 +102,7 @@ async function profileDepositAction(env, lineUserId, modelId, input, method) {
     `{${fields.paymentSession || "session_id"}}='${formula(booking)}'`,100,true);
   const receipts = payments.map(payment => ({
     modelId,sessionRecordId:session.id,paymentRecordId:payment.id,
-    verificationRef:clean(payment.fields?.[fields.paymentRef || "Payment Reference"],220),
+    verificationRef:clean(payment.fields?.[fields.paymentOfficialRef || "official_verification_ref"],220),
     payment,
   })).filter(candidate => /^rec[a-z0-9]{14}$/i.test(candidate.sessionRecordId)
     && /^rec[a-z0-9]{14}$/i.test(candidate.paymentRecordId)

@@ -23,7 +23,7 @@ export function profileDepositMatches(grant, clientId, session, payment, fields 
   const sessionId = clean(s[fields.sessionId || "session_id"],160);
   const amount = Number(p[fields.paymentAmount || "Amount"]);
   return Boolean(sessionId && grant.verificationRef && session?.id === grant.sessionRecordId && payment?.id === grant.paymentRecordId
-    && clientMatches(s[fields.sessionClient || "Client"]) && modelMatches(s[fields.sessionModel || "Model"])
+    && clientMatches(s[fields.sessionClient || "Client"]) && modelMatches(s[fields.sessionModel || "Canonical Model"])
     && word(s[fields.sessionConfirmation || "confirmation_status"]) === "confirmed"
     && ["deposit_paid","paid","settled"].includes(word(s[fields.sessionPaymentStatus || "payment_status"]))
     && ![s[fields.sessionStatus || "status"],s[fields.sessionLifecycle || "lifecycle_status"]]
@@ -33,7 +33,7 @@ export function profileDepositMatches(grant, clientId, session, payment, fields 
     && word(p[fields.paymentStatus || "Payment Status"]) === "paid"
     && word(p[fields.paymentVerification || "Verification Status"]) === "verified"
     && Number.isFinite(amount) && amount > 0
-    && clean(p[fields.paymentRef || "Payment Reference"],220) === grant.verificationRef);
+    && clean(p[fields.paymentOfficialRef || "official_verification_ref"],220) === grant.verificationRef);
 }
 
 async function verifyProfileDeposit(env, grant, clientId) {
@@ -58,7 +58,7 @@ export function profileDepositFields(env) {
     paymentStatus:env.AT_PAYMENTS__PAYMENT_STATUS,
     paymentVerification:env.AT_PAYMENTS__VERIFICATION_STATUS,
     paymentAmount:env.AT_PAYMENTS__AMOUNT,
-    paymentRef:env.AT_PAYMENTS__PAYMENT_REF,
+    paymentOfficialRef:env.AT_PAYMENTS__OFFICIAL_VERIFICATION_REF,
   };
 }
 
