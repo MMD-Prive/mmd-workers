@@ -51,7 +51,9 @@ function openProfile({model,media},key) {
     badge.textContent = lanes.includes('vip') ? 'PN + VIP' : 'PN เท่านั้น';
     get('service').append(badge);
   }
+  const customerLanes = new Map([['straight','Straight'],['gay','Gay'],['both','Straight / Gay']]);
   const fields = [
+    ['สายงาน',customerLanes.get(details.customer_lane)],
     ['ส่วนสูง',Number.isFinite(model.height_cm) ? model.height_cm + ' ซม.' : ''],
     ['น้ำหนัก',Number.isFinite(model.weight_kg) ? model.weight_kg + ' กก.' : ''],
     ['รูปร่าง',model.body_type],['สีผิว',model.skin_tone],

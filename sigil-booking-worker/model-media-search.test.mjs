@@ -1122,3 +1122,11 @@ test("Profile uses published geography, the folder label and canonical PN/VIP", 
     folder_name:"Private/NOVA PV",province:"Internal address",nationality:"Unpublished",private_service_level:"pn"
   }),{work_capabilities:["pn"]});
 });
+
+test("Profile projects only a recognized customer-facing work lane", () => {
+  assert.deepEqual(publicProfileFields({orientation_label:"Straight"}),{customer_lane:"straight"});
+  assert.deepEqual(publicProfileFields({customer_lane:"gay"}),{customer_lane:"gay"});
+  assert.deepEqual(publicProfileFields({customer_lane:"both"}),{customer_lane:"both"});
+  assert.deepEqual(publicProfileFields({orientation:"gay"}),{});
+  assert.deepEqual(publicProfileFields({orientation_label:"not disclosed"}),{});
+});

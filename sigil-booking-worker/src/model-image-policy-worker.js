@@ -1,3 +1,4 @@
+import { normalizeCustomerLane } from "./customer-search-policy.js";
 import { derivePrivateServiceLevel, privateWorkCapabilities } from "../../shared/private-model-work-capabilities.mjs";
 import { resolveDiscoveryViewer } from "./customer-discovery-policy.js";
 import { loadApprovedEligibility, allowsWomenTravelPublication } from "./public-profiles-catalog.js";
@@ -96,8 +97,10 @@ export function publicProfileFields(fields) {
   const folderName = clean(fields.folder_name);
   const name = /^[A-Za-z][A-Za-z .'-]{0,50} [A-Za-z0-9]{2}$/.test(folderName) ? folderName : "";
   const work = privateWorkCapabilities(derivePrivateServiceLevel(fields).level);
+  const lane = normalizeCustomerLane(fields.customer_lane || fields.orientation_label);
   return {
     ...(name ? {folder_display_name:name} : {}),
+    ...(lane ? {customer_lane:lane} : {}),
     ...(clean(fields.public_province) ? {province:clean(fields.public_province).slice(0,80)} : {}),
     ...(clean(fields.public_nationality) ? {nationality:clean(fields.public_nationality).slice(0,80)} : {}),
     ...(work.length ? {work_capabilities:work} : {}),
