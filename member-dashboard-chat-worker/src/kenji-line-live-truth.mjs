@@ -42,6 +42,11 @@ function hasVerifiedPoints(points) {
 
 function boundedTruth(payload = {}, intent = "") {
   const owner = payload.owner_membership_context;
+  if (intent === "my_status" && payload.ok === true && payload.authority === AUTHORITY &&
+      payload.identity_status === "owner_oa_linked" && owner?.authority === "owner_per_rename_membership_context_v1" &&
+      owner.membership_known === true && owner.access_verified === false && owner.source_record_id && !owner.conflict) {
+    return { ok: true, authority: AUTHORITY, identity_status: "owner_oa_linked", owner_membership_context: owner };
+  }
   const reviewed = owner?.renewal_offer;
   if (payload.ok === true && payload.authority === AUTHORITY && payload.identity_status === "owner_oa_linked" &&
     owner?.authority === "owner_per_rename_membership_context_v1" && owner.access_verified === false &&

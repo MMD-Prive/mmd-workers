@@ -66,7 +66,7 @@ function canonicalLineId(value) {
 }
 
 function safeDisplayName(value) {
-  return text(value).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").slice(0, 120);
+  return text(value).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
 }
 
 function safeTokens(value) {
@@ -388,7 +388,9 @@ export async function handleKenjiLineMemberTruth(request, env = {}) {
       service_history: await readVerifiedLineServiceDates(env, lineUserId) });
   }
   const projection = projectKenjiLineMemberTruth(resolved?.status === "resolved" ? resolved : {});
-  const ownerContext = !projection && ["rights_check", "private_interest", "membership_status", "membership_renewal"].includes(intent)
+  const readStatusHistory = intent === "my_status" && ["identity_unresolved", "no_entitlement"].includes(resolved?.status);
+  const ownerContext = !projection && (readStatusHistory ||
+    ["rights_check", "private_interest", "membership_status", "membership_renewal"].includes(intent))
     ? await readKenjiOwnerMembershipContext(env, lineUserId) : null;
   const ownerProjection = ownerContext ? { ok: true, authority: RESOLVER_SCHEMA, identity_status: "owner_oa_linked", owner_membership_context: ownerContext } : null;
   if (intent === "private_interest") {
