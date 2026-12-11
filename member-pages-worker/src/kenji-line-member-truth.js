@@ -66,7 +66,7 @@ function canonicalLineId(value) {
 }
 
 function safeDisplayName(value) {
-  return text(value).replace(/[^@-^_\u007f]/g, " ").replace(/\s+/g, " ").slice(0, 120);
+  return text(value).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 120);
 }
 
 function safeTokens(value) {
