@@ -96,6 +96,27 @@ async function nextLvPoints(request,env,ctx,base) {
 
 export async function skin(request,env,ctx,base){
  const url=new URL(request.url);
+ if (url.origin === origin && url.pathname.startsWith('/my-mmd/_vfinal/')) {
+   const release = env.MY_MMD_VFINAL_STAGING_RELEASE;
+   if (env.QA_ENABLED !== 'true' || !/^[a-f0-9]{64}$/.test(release || '') || !env.MY_MMD_VFINAL_STAGING_ORIGIN?.fetch)
+     return page('V Final staging release unavailable',404);
+   const mount = '/my-mmd/_vfinal/' + release + '/';
+   if (!['GET','HEAD'].includes(request.method) || !url.pathname.startsWith(mount) || url.search)
+     return page('V Final staging release unavailable',404);
+   const key = url.pathname.slice(mount.length);
+   if (!/^(?!.*\.\.)(?!\/)[A-Za-z0-9_./-]*$/.test(key)) return page('V Final staging file unavailable',404);
+   try {
+     const asset = await env.MY_MMD_VFINAL_STAGING_ORIGIN.fetch(new Request('https://my-mmd-vfinal-origin.internal/' + key, {
+       method: request.method, redirect:'manual', signal:AbortSignal.timeout(10000),
+     }));
+     if (!asset.ok || asset.headers.get('x-mmd-next-lv-release') !== release)
+       return page('V Final staging release mismatch',503);
+     const headers = new Headers(asset.headers);
+     headers.set('cache-control','private, no-store');
+     headers.delete('set-cookie');
+     return new Response(asset.body,{status:asset.status,headers});
+   } catch { return page('V Final staging origin unavailable',503); }
+ }
  if (url.origin === origin && url.pathname === '/qa/next-lv/membership') {
    const fail = status => Response.json({error:'membership_unavailable'}, {status, headers:{'Cache-Control':'private, no-store'}});
    if (env.QA_ENABLED !== 'true') return fail(404);

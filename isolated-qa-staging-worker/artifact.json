@@ -143,8 +143,8 @@
   {
    "name": "hardlock-home.mjs",
    "source": "next-lv/hardlock-home.mjs",
-   "sha256": "881fd8cd3204287d4282ec80ffd108b8597066d8df33b39b532f9a8a1cd15e9c",
-   "bytes": 16796
+   "sha256": "6096099db7bb3a063f19580814f430214e98abb90fd3f271599bd403be6a3829",
+   "bytes": 18125
   },
   {
    "name": "home-session-audit.mjs",
@@ -451,6 +451,8 @@
    "AUTH_SERVICE_SIGIL_BOOKING_TO_MEMBER_PAGES"
   ],
   "optional": {
+   "MY_MMD_VFINAL_STAGING_ORIGIN": "QA-only service binding to the release-specific V Final Origin.",
+   "MY_MMD_VFINAL_STAGING_RELEASE": "QA-only full Release ID verified against each Origin response.",
    "$comment": "Read only after checking they exist; absent on c2e48dcd, so those features stay off. Not required for deploy.",
    "PRIVATE_BOOKING_QA": "service (RPC) — private-handoff/served-adapter.mjs returns null / disabled when missing",
    "LIFF_IDENTITY_KV": "kv — qa-home-wallet-readers.mjs returns null when missing"

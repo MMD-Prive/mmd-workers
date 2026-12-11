@@ -30,23 +30,22 @@ jobs:
         run: |
           set -o pipefail
           node my-mmd-vfinal-origin/build.mjs --out "$RUNNER_TEMP/vfinal" | tee "$RUNNER_TEMP/vfinal-build.json"
-      - name: Wrangler dry run (no account, no upload)
-        working-directory: ${{ runner.temp }}/vfinal
-        run: npx --yes wrangler@4.151.1 deploy --dry-run --outdir "$RUNNER_TEMP/vfinal-dry"
+      - name: Seal complete deployable artifact
+        run: |
+          set -euo pipefail
+          node my-mmd-vfinal-origin/artifact.mjs seal "$RUNNER_TEMP/vfinal" "$GITHUB_SHA" > "$RUNNER_TEMP/vfinal-lock.sha256"
       - name: Summary
         run: |
           {
             echo '### MY MMD V Final origin (built, not deployed)'
             echo '```json'
             cat "$RUNNER_TEMP/vfinal-build.json"
+            cat "$RUNNER_TEMP/vfinal-lock.sha256"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: my-mmd-vfinal-origin-${{ github.run_id }}
-          path: |
-            ${{ runner.temp }}/vfinal/manifest.json
-            ${{ runner.temp }}/vfinal/release.mjs
-            ${{ runner.temp }}/vfinal/assets/index.html
-          retention-days: 7
+          path: ${{ runner.temp }}/vfinal
+          retention-days: 30
           if-no-files-found: error
