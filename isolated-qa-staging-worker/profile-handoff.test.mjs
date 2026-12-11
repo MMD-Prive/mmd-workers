@@ -25,8 +25,18 @@ test('existing verified QA session reads grace and opens its own Private Home',a
   const profile=await read('/member/api/liff/profile');
   assert.equal(profile.status,200);
   assert.deepEqual((await profile.json()).data,{tier:'Premium',membership_status:'grace',brand_audience:'sigil',actual_access:'checking'});
+  for (const entry of ['/member/liff','/member/liff?next=%2Fmy-mmd%2F','/my-mmd/entry']) {
+    const response=await read(entry);
+    assert.equal(response.status,303);
+    assert.equal(response.headers.get('Location'),'/my-mmd/home');
+  }
   const home=await read('/my-mmd/home');
   assert.equal(home.status,200);assert.match(await home.text(),/<title>MY MMD<\/title>/);
+  env.QA_LINE_PROFILE={async readHomeAudience(){return 'public';}};
+  assert.equal((await read('/member/liff')).status,403);
+  env.QA_LINE_PROFILE={async readHomeAudience(){return null;}};
+  assert.equal((await read('/member/liff')).status,503);
   link.subjectDigest='invalid';
+  assert.equal((await read('/member/liff')).status,403);
   assert.equal((await read('/member/api/liff/profile')).status,401);
 });

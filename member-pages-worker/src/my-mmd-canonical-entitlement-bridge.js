@@ -681,3 +681,14 @@ export async function readQaPremiumGraceSummary(env, subject) {
   if (!resolved || !verifiedPremiumGraceDisplay(resolved)) return null;
   return {tier: "Premium", membership_status: "grace", brand_audience: "sigil", actual_access: "checking"};
 }
+
+export async function readQaHomeAudience(env, subject) {
+  if (!canonicalLineId(subject)) return null;
+  const resolved = await readCanonicalMemberProfile(env, subject);
+  if (!resolved) return null;
+  // The gateway independently requires an active QA client for either Home.
+  if (resolved.memberId === null) return "public";
+  if (verifiedPremiumGraceDisplay(resolved)) return "sigil";
+  if (projectVerifiedMemberBrand(resolved) === "sigil") return "sigil";
+  return null;
+}
