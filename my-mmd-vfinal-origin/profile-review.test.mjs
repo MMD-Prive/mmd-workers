@@ -12,15 +12,17 @@ test('profile review is opt-in and the pinned V Final build stays byte-addressed
   assert.match(review.files.get('index.html').toString(), /model-profile-entry\.js/);
 });
 
-test('uses only exact, public catalog results and registry media IDs', () => {
+test('accepts only exact catalog models with approved Profile metadata', () => {
   const id = 'media_' + 'a'.repeat(32);
-  const model = {scope:'public', model_key:'nova-pv', display_name:'NOVA PV', approved_media:[
+  const model = {scope:'public', model_key:'nova-pv', display_name:'NOVA PV', public_profile:{}, approved_media:[
     {media_id:id, media_source:'mmd_model_media_assets', kind:'photo', url:'https://untrusted.invalid'},
     {media_id:id, media_source:'direct', kind:'clip'},
     {media_id:'private-storage-key', media_source:'mmd_model_media_assets', kind:'clip'},
   ]};
   const read = (...items) => approvedProfile({ok:true,asset_policy:'approved_media_registry_v1',items},'nova-pv');
-  assert.deepEqual(read(model).media,[{id,kind:'photo',url:'https://sigil.mmdbkk.com/sigil/api/models/media/'+id}]);
+  assert.equal(read(model).model.display_name,'NOVA PV');
+  assert.equal(Object.hasOwn(read(model),'media'),false);
+  assert.equal(read({...model,public_profile:null}),null);
   assert.equal(read({...model,scope:'private'}),null);
   assert.equal(read({...model,model_key:'other'}),null);
   assert.equal(read(model,model),null);

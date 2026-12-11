@@ -70,7 +70,7 @@ import {
   isPrivatePreviewRequest,
   PrivatePreviewGate,
 } from "./private-preview.js";
-import { handlePrivateTeaser, isPrivateTeaserRequest } from "./private-teaser.js";
+import { handlePrivateTeaser, isPrivateTeaserRequest, handleProfileMedia, isProfileMediaRequest } from "./private-teaser.js";
 import { handleMemberCustomerRequest, isMemberCustomerRequestPath } from "./member-customer-requests.js";
 import { handleMemberReplySnapshot, isMemberReplySnapshotPath, scheduleMemberReplySnapshots } from "./member-reply-snapshot.js";
 
@@ -157,6 +157,7 @@ const worker = {
     if (isPrivatePreviewRequest(request)) {
       return handlePrivatePreview(request, env);
     }
+    if (isProfileMediaRequest(request)) return handleProfileMedia(request,env);
     if (isPrivateTeaserRequest(request)) {
       return handlePrivateTeaser(request, env);
     }

@@ -70,9 +70,12 @@ function markSvipGrant(f) {
 }
 function profileDepositFixture() {
   const f = setup();
+  const readSession = f.env.LIFF_IDENTITY_KV.get;
+  f.env.LIFF_IDENTITY_KV.get = async (...args) => ({...await readSession(...args),member_exists:true,member_id:"fixture-member",member_profile:{membership_status:"active"}});
   f.env.PROFILE_BOOKING_MEDIA_ENABLED = "true";
   f.env.PROFILE_MEDIA_AUDIENCE_FIELD = "profile_audience_fixture";
   f.asset.fields.profile_audience_fixture = "deposit_only";
+  f.asset.fields.public_safe = false;
   const sessionId = "recSession0000000";
   const paymentId = "recPayment0000000";
   const session = {id:sessionId,fields:{session_id:"booking-1",Client:["recClient"],"Canonical Model":["recModel"],confirmation_status:"confirmed",payment_status:"deposit_paid"}};
@@ -87,6 +90,11 @@ function profileDepositFixture() {
     const path = new URL(request.url).pathname;
     if (path.endsWith("/" + sessionId)) return Response.json(session);
     if (path.endsWith("/" + paymentId)) return Response.json(payment);
+    if (path.endsWith("/tblk0NqOj3NM5tEjs")) return Response.json({records:[{fields:{
+      Model:session.fields["Canonical Model"],status:"Active",
+      deposit_preview_gate:f.profileGate || "None",photo_visibility_policy:"Active eligible only",
+    }}]});
+
     return read(request);
   };
   return {f,session,payment};
@@ -128,6 +136,10 @@ test("Profile requests a deposit-scoped grant and consumes it through the existi
     assert.equal((await (await action()).json()).availability.eligible,false);
     assert.equal(issued,0);
     f.asset.fields.profile_audience_fixture = "deposit_only";
+    f.profileGate = "Verified deposit + Per approval";
+    assert.equal((await (await action()).json()).availability.eligible,false);
+    assert.equal(issued,0);
+    f.profileGate = "None";
     const response = await action();
     assert.equal(response.status,200);
     const {grant} = await response.json();

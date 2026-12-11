@@ -1,7 +1,6 @@
 const bookingOrigin = 'https://sigil.mmdbkk.com';
 const mediaId = /^media_(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i;
 const modelKey = /^[a-z0-9][a-z0-9_-]{0,79}$/i;
-const registry = 'mmd_model_media_assets';
 
 export function approvedProfile(payload, key) {
   if (!modelKey.test(key) || payload?.ok !== true || payload.asset_policy !== 'approved_media_registry_v1') return null;
@@ -9,17 +8,8 @@ export function approvedProfile(payload, key) {
     row?.scope === 'public' && typeof row.model_key === 'string' && row.model_key.toLowerCase() === key.toLowerCase());
   if (matches.length !== 1 || typeof matches[0].display_name !== 'string') return null;
   const model = matches[0];
-  const approved = Array.isArray(model.approved_media) ? model.approved_media : [];
-  const gallery = Array.isArray(model.gallery_media) ? model.gallery_media : [];
-  const media = [...new Map([...approved,...gallery].filter(item =>
-    item?.media_source === registry && mediaId.test(item.media_id) && ['photo','clip'].includes(item.kind)
-  ).map(item => [item.media_id, {
-    id:item.media_id, kind:item.kind, url:bookingOrigin + '/sigil/api/models/media/' + item.media_id
-  }])).values()];
-  if (!media.length) return null;
-  const cover = media.findIndex(item => item.kind === 'photo' && item.id === model.primary_media_id);
-  if (cover > 0) media.unshift(...media.splice(cover,1));
-  return {model, media};
+  if (!model.public_profile || typeof model.public_profile !== 'object' || Array.isArray(model.public_profile)) return null;
+  return {model};
 }
 
 async function fetchProfile(key) {
@@ -39,7 +29,23 @@ async function hasPrivateMedia(key) {
   return body?.ok === true && body.availability?.eligible === true;
 }
 
-function openProfile({model,media},key) {
+async function openProfile({model},key) {
+  const media = [];
+  if (/^rec[a-z0-9]{14}$/i.test(model.model_id || '')) {
+    const endpoint = '/api/member/app/profile-media?';
+    const query = new URLSearchParams({model_id:model.model_id});
+    try {
+      const response = await fetch(endpoint + query,{credentials:'same-origin',cache:'no-store',redirect:'error'});
+      const body = response.ok ? await response.json() : null;
+      if (body?.ok === true && Array.isArray(body.media)) {
+        for (const item of body.media) {
+          if (!mediaId.test(item?.media_id) || !['photo','clip'].includes(item.kind)) continue;
+          const url = endpoint + new URLSearchParams({model_id:model.model_id,media:item.media_id});
+          media.push({id:item.media_id,kind:item.kind,url});
+        }
+      }
+    } catch {}
+  }
   const get = id => document.getElementById(id);
   const details = model.public_profile || {};
   const name = typeof details.folder_display_name === 'string' ? details.folder_display_name : model.display_name;
@@ -146,7 +152,8 @@ function openProfile({model,media},key) {
     hero.hidden = false;
     hero.onclick = () => showGallery(firstPhoto);
   }
-  get('public-title').hidden = !media.length;
+  get('public-title').hidden = false;
+  get('public-media-status').hidden = media.length > 0;
   media.forEach((item,index) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -217,7 +224,7 @@ if (typeof document !== 'undefined') {
     document.getElementById('load-status').textContent = 'ยังเปิดโปรไฟล์นี้ไม่ได้';
   };
   if (modelKey.test(key)) fetchProfile(key).then(profile => {
-    if (profile) openProfile(profile,key);
+    if (profile) return openProfile(profile,key);
     else unavailable();
   }).catch(unavailable);
   else unavailable();

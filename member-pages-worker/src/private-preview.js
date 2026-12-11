@@ -75,9 +75,27 @@ export async function profileClipAvailable(env, bookingRecordId, clientId, model
   return true;
 }
 
+export function profileBookingMember(identity) {
+  return identity?.memberExists === true && Boolean(identity.memberId) && !identity.readGraceOnly
+    && word(identity.memberProfile?.membership_status) === "active";
+}
+
+export async function profileModelAllowsAutomaticPrivate(env,modelId) {
+  const table = env.AIRTABLE_TABLE_MODEL_KEYWORD_PROFILES || "tblk0NqOj3NM5tEjs";
+  const rows = await list(env,table,`FIND('${formula(modelId)}',ARRAYJOIN({Model}))`,100);
+  const active = rows.filter(row => links(row.fields?.Model).length === 1
+    && row.fields.Model[0] === modelId && word(row.fields.status) === "active");
+  if (rows.length >= 100 || active.length !== 1) return false;
+  const fields = active[0].fields;
+  // Policies that require Per approval cannot be issued automatically.
+  // A separate, booking-bound approval source is needed for those models.
+  return word(fields.deposit_preview_gate) === "none"
+    && word(fields.photo_visibility_policy) === "active_eligible_only";
+}
+
 export function profileMediaConsent(fields, env) {
   const field = env.PROFILE_MEDIA_AUDIENCE_FIELD;
-  return Boolean(field && fields?.[field] === "deposit_only");
+  return Boolean(field && fields?.[field] === "deposit_only" && fields.public_safe === false);
 }
 
 export function isPrivatePreviewRequest(input) {
@@ -149,7 +167,8 @@ export async function handlePrivatePreview(request, env = {}) {
     if (grant.svipPhotoReveal && !svipPhotoRevealCanServe(request.headers.get(SVIP_PHOTO_REVEAL_MODE_HEADER))) {
       return json({ ok:false, error:{ code:"PREVIEW_DISABLED" } }, 423);
     }
-    if (grant.accessLane === PROFILE_DEPOSIT_LANE && (env.PROFILE_BOOKING_MEDIA_ENABLED !== "true" || !await verifyProfileDeposit(env,grant,clientId))) {
+    if (grant.accessLane === PROFILE_DEPOSIT_LANE && (!profileBookingMember(identity) || env.PROFILE_BOOKING_MEDIA_ENABLED !== "true" || !await verifyProfileDeposit(env,grant,clientId)
+      || !await profileModelAllowsAutomaticPrivate(env,grant.modelId))) {
       return json({ok:false,error:{code:"BOOKING_DEPOSIT_NOT_VERIFIED"}},403);
     }
     // A replacement Profile grant must not reset a clip already opened for this booking.
@@ -448,6 +467,10 @@ async function readAsset(env, id, kind, modelId, accessLane = "private_preview")
   const record = await get(env, env.AIRTABLE_TABLE_MODEL_MEDIA_ASSETS || env.AIRTABLE_TABLE_MODEL_MEDIA || DEFAULT_MEDIA, id);
   const f = record?.fields || {};
   if (links(f.Model).length !== 1 || f.Model[0] !== modelId) throw new Error("media_model_mismatch");
+  const profileAudience = env.PROFILE_MEDIA_AUDIENCE_FIELD && f[env.PROFILE_MEDIA_AUDIENCE_FIELD];
+  if (accessLane !== PROFILE_DEPOSIT_LANE && ["members_only","deposit_only"].includes(profileAudience)) {
+    throw new Error("profile_media_route_required");
+  }
   if (accessLane === "private_teaser") {
     if (f.review_status !== "approved" || f.teaser_safe !== true) throw new Error("teaser_media_not_approved");
     return assertPrivateObject(env, record, false, kind);
