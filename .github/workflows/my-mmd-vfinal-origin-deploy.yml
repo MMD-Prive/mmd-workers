@@ -22,8 +22,25 @@ on:
         description: 'Release from my-mmd-vfinal-origin/release.json'
         type: string
         required: true
+      build_run_id:
+        description: Verified build workflow run ID
+        required: true
+        type: string
+      staging_run_id:
+        description: Successful hosted staging verification workflow run ID
+        required: true
+        type: string
+      artifact_sha256:
+        description: SHA-256 of artifact-lock.json
+        required: true
+        type: string
+      rollback_gateway_version:
+        description: Full Version ID currently receiving 100% Gateway traffic
+        required: true
+        type: string
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: my-mmd-vfinal-origin-deploy
   cancel-in-progress: false
@@ -54,6 +71,10 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: b176eda1172b741fd2e58904cc9d77c5
       APPROVED_SHA: ${{ inputs.approved_sha }}
       EXPECTED_RELEASE: ${{ inputs.expected_release }}
+      BUILD_RUN_ID: ${{ inputs.build_run_id }}
+      STAGING_RUN_ID: ${{ inputs.staging_run_id }}
+      ARTIFACT_SHA256: ${{ inputs.artifact_sha256 }}
+      ROLLBACK_GATEWAY: ${{ inputs.rollback_gateway_version }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -62,24 +83,49 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
-      - name: Source and release match the approval
+      - name: Check that both runs came from the approved main SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$APPROVED_SHA"
-          node --test my-mmd-vfinal-origin/build.test.mjs
-          node my-mmd-vfinal-origin/build.mjs --out "$RUNNER_TEMP/vfinal" > "$RUNNER_TEMP/build.json"
+          node my-mmd-vfinal-origin/verify-run.mjs "$BUILD_RUN_ID" my-mmd-vfinal-origin-build.yml "$APPROVED_SHA"
+          node my-mmd-vfinal-origin/verify-run.mjs "$STAGING_RUN_ID" my-mmd-vfinal-origin-staging.yml "$APPROVED_SHA"
+      - uses: actions/download-artifact@v4
+        with:
+          name: my-mmd-vfinal-origin-${{ inputs.build_run_id }}
+          run-id: ${{ inputs.build_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/vfinal
+      - uses: actions/download-artifact@v4
+        with:
+          name: my-mmd-vfinal-staging-proof-${{ inputs.staging_run_id }}
+          run-id: ${{ inputs.staging_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/vfinal-staging-proof
+      - name: Verify the original bundle, staging proof and current rollback target
+        run: |
+          set -euo pipefail
+          node my-mmd-vfinal-origin/artifact.mjs verify "$RUNNER_TEMP/vfinal" "$APPROVED_SHA" "$ARTIFACT_SHA256"
           node -e '
-            const fs=require("fs");
-            const pin=JSON.parse(fs.readFileSync("my-mmd-vfinal-origin/release.json","utf8"));
-            const built=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+"/build.json","utf8"));
-            if(built.release!==pin.release||pin.release!==process.env.EXPECTED_RELEASE||built.worker!==pin.worker)
-              {console.error("release mismatch");process.exit(1)}
-            console.log(JSON.stringify(built));'
-          grep -q '^workers_dev = false$' "$RUNNER_TEMP/vfinal/wrangler.toml"
-          if grep -q -E '^(route|routes) *=' "$RUNNER_TEMP/vfinal/wrangler.toml"; then echo 'route found'; exit 1; fi
+            const assert = require("node:assert/strict");
+            const fs = require("node:fs");
+            const e = process.env;
+            const proof = JSON.parse(fs.readFileSync(e.RUNNER_TEMP + "/vfinal-staging-proof/staging-proof.json"));
+            assert.equal(require("./my-mmd-vfinal-origin/release.json").release, e.EXPECTED_RELEASE);
+            assert.deepEqual(proof, {source: e.APPROVED_SHA, release: e.EXPECTED_RELEASE,
+              buildRunId: e.BUILD_RUN_ID, artifactSha256: e.ARTIFACT_SHA256});
+          '
+          node my-mmd-vfinal-origin/rollback.mjs "$ROLLBACK_GATEWAY" "$RUNNER_TEMP/rollback.json"
+          {
+            echo '### Verified pre-deploy rollback'
+            echo '```json'
+            cat "$RUNNER_TEMP/rollback.json"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Deploy the origin Worker (no route, no workers.dev)
         working-directory: ${{ runner.temp }}/vfinal
-        run: npx --yes wrangler@4.151.1 deploy --message "MY MMD V Final origin ${EXPECTED_RELEASE}"
+        run: npx --yes wrangler@4.151.1 deploy --no-bundle --message "MY MMD V Final origin ${EXPECTED_RELEASE}"
       - name: Read back that it is unreachable from the internet
         run: |
           set -euo pipefail
