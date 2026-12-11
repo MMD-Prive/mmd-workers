@@ -160,10 +160,53 @@ function openProfile({model,media},key) {
   });
   get('load-status').hidden = true;
   get('profile-view').hidden = false;
-  hasPrivateMedia(key).then(available => {
-    get('private-badge').hidden = !available;
-    get('private-panel').hidden = !available;
-  }).catch(() => {});
+  const booking = new URLSearchParams(location.search).get('booking');
+  const showPrivate = () => {
+    get('private-badge').hidden = false;
+    get('private-panel').hidden = false;
+  };
+  hasPrivateMedia(key).then(available => {if (available) showPrivate();}).catch(() => {});
+  if (booking && /^[a-z0-9][a-z0-9_.:-]{0,159}$/i.test(booking) && /^rec[a-z0-9]{14}$/i.test(model.model_id || '')) {
+    const context = {purpose:'profile_booking_deposit',booking,model_id:model.model_id};
+    const base = '/api/member/app/private-teaser/';
+    const options = {credentials:'same-origin',cache:'no-store',redirect:'error'};
+    const status = document.querySelector('#private-panel p');
+    fetch(base + 'availability?' + new URLSearchParams(context),options).then(async response => {
+      if (!response.ok) return;
+      const {availability} = await response.json();
+      if (availability?.eligible !== true) return;
+      showPrivate();
+      status.textContent = 'ยืนยันสิทธิ์ของการจองนี้แล้ว';
+      for (const [count,kind,label] of [
+        [availability.pic_count,'private_pic','ดูรูป Private · 3 วินาที'],
+        [availability.clip_count,'private_clip','ดูคลิป Private · ครั้งเดียว']
+      ]) {
+        if (!Number.isInteger(count) || count < 1) continue;
+        const button = document.createElement('button');
+        button.className = 'plain';
+        button.type = 'button';
+        button.textContent = label;
+        button.onclick = async () => {
+          button.disabled = true;
+          try {
+            const grant = await fetch(base + 'grant',{
+              ...options,method:'POST',headers:{'content-type':'application/json'},
+              body:JSON.stringify({...context,kind}),
+            });
+            const body = grant.ok ? await grant.json() : null;
+            const viewerUrl = body?.grant?.viewer_url;
+            if (body?.ok !== true || typeof viewerUrl !== 'string' ||
+              !/^\/api\/member\/app\/private-preview\/view#t=[A-Za-z0-9_-]+$/.test(viewerUrl)) throw new Error();
+            location.assign(viewerUrl);
+          } catch {
+            status.textContent = 'ยังเปิดสื่อไม่ได้ กรุณาตรวจสิทธิ์อีกครั้ง';
+            button.disabled = false;
+          }
+        };
+        get('private-panel').append(button);
+      }
+    }).catch(() => {});
+  }
 }
 
 if (typeof document !== 'undefined') {

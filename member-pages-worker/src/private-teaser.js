@@ -1,3 +1,4 @@
+import { PROFILE_DEPOSIT_LANE, profileDepositFields, profileDepositMatches, profileMediaConsent, profileClipAvailable } from "./private-preview.js";
 import { readMemberAppSession } from "./member-app-api.js";
 import { readEntitlementSnapshot } from "../../auth-worker/src/my-mmd-runtime-index.js";
 import { resolveModelSalesOffer } from "../../shared/model-sales-control-v1.mjs";
@@ -45,6 +46,10 @@ export async function handlePrivateTeaser(request, env = {}) {
     // A customer-facing page has a safe display slug, never an Airtable record id.
     const modelId = suppliedModelId || await resolvePublicModelSlug(env, modelSlug);
     if (!modelId) return json({ ok:true, availability:{ eligible:false, reason:"MODEL_UNAVAILABLE" } });
+    if (input?.purpose === PROFILE_DEPOSIT_LANE) {
+      if (env.PROFILE_BOOKING_MEDIA_ENABLED !== "true") return json({ok:false,error:{code:"PROFILE_MEDIA_DISABLED"}},423);
+      return await profileDepositAction(env,identity.lineUserId,modelId,input,expected);
+    }
     const context = await resolveTeaserContext(env, identity.lineUserId, modelId, workLane);
     if (!context.ok) return json({ ok:true, availability:{ eligible:false, reason:context.reason } });
     const kind = previewKind(input?.preview_kind || input?.kind);
@@ -80,6 +85,43 @@ export async function handlePrivateTeaser(request, env = {}) {
   }
 }
 
+async function profileDepositAction(env, lineUserId, modelId, input, method) {
+  const booking = clean(input.booking,160);
+  if (!/^[a-z0-9][a-z0-9_.:-]{0,159}$/i.test(booking) || !/^rec[a-z0-9]{14}$/i.test(modelId)) {
+    return json({ok:false,error:{code:"EXACT_BOOKING_REQUIRED"}},400);
+  }
+  const deny = () => json({ok:true,availability:{eligible:false}});
+  const clientId = await resolveClient(env,lineUserId);
+  if (!clientId) return deny();
+  const fields = profileDepositFields(env);
+  const sessions = await list(env,env.AIRTABLE_TABLE_SESSIONS_ID || env.AIRTABLE_TABLE_SESSIONS || "tblC98mKWbzmPuNzX",
+    `{${fields.sessionId || "session_id"}}='${formula(booking)}'`,2,true);
+  if (sessions.length !== 1) return deny();
+  const session = sessions[0];
+  const payments = await list(env,env.AIRTABLE_TABLE_PAYMENTS_ID || env.AIRTABLE_TABLE_PAYMENTS || "tblWGGJJOx5eBvBZJ",
+    `{${fields.paymentSession || "session_id"}}='${formula(booking)}'`,100,true);
+  const receipts = payments.map(payment => ({
+    modelId,sessionRecordId:session.id,paymentRecordId:payment.id,
+    verificationRef:clean(payment.fields?.[fields.paymentRef || "Payment Reference"],220),
+    payment,
+  })).filter(candidate => /^rec[a-z0-9]{14}$/i.test(candidate.sessionRecordId)
+    && /^rec[a-z0-9]{14}$/i.test(candidate.paymentRecordId)
+    && profileDepositMatches(candidate,clientId,session,candidate.payment,fields));
+  if (receipts.length !== 1) return deny();
+  const kind = previewKind(input.kind);
+  if (method === "POST" && !kind) return json({ok:false,error:{code:"PREVIEW_KIND_REQUIRED"}},400);
+  let assets = await eligibleAssets(env,modelId,kind,true);
+  if (assets.some(asset => asset.kind === "private_clip") && !await profileClipAvailable(env,session.id,clientId,modelId)) {
+    assets = assets.filter(asset => asset.kind !== "private_clip");
+  }
+  if (method === "GET") {
+    const counts = countByKind(assets);
+    return json({ok:true,availability:{eligible:assets.length > 0,pic_count:counts.private_pic,clip_count:counts.private_clip}});
+  }
+  if (!assets.length) return deny();
+  return json({ok:true,grant:await createTeaserGrant(env,{clientId,modelId,asset:assets[0],receipt:receipts[0]})});
+}
+
 async function resolveTeaserContext(env, lineUserId, modelId, workLane) {
   const clientId = await resolveClient(env, lineUserId);
   if (!clientId) return { ok:false, reason:"CLIENT_IDENTITY_UNRESOLVED" };
@@ -106,18 +148,18 @@ async function resolveTeaserContext(env, lineUserId, modelId, workLane) {
   return { ok:true, clientId, offer };
 }
 
-async function eligibleAssets(env, modelId, requestedKind = "") {
+async function eligibleAssets(env, modelId, requestedKind = "", profile = false) {
   const filterByFormula = `FIND('${formula(modelId)}',ARRAYJOIN({Model}))`;
   const records = await list(env, env.AIRTABLE_TABLE_MODEL_MEDIA_ASSETS || env.AIRTABLE_TABLE_MODEL_MEDIA || DEFAULT_MEDIA, filterByFormula, 100);
   const output = [];
   for (const record of records) {
     const f = record?.fields || {};
-    if (f.review_status !== "approved" || f.teaser_safe !== true || !["flash_preview", "private_gallery"].includes(f.media_type)) continue;
+    if (f.review_status !== "approved" || (profile ? !profileMediaConsent(f,env) || links(f.Model).length !== 1 || links(f.Model)[0] !== modelId : f.teaser_safe !== true) || !["flash_preview", "private_gallery"].includes(f.media_type)) continue;
     const kind = f.file_type === "video/mp4" ? "private_clip" : /^image\/(?:jpeg|png|webp)$/.test(String(f.file_type || "")) ? "private_pic" : "";
     if (!kind || (requestedKind && requestedKind !== kind)) continue;
     if (output.filter((entry) => entry.kind === kind).length >= MAX_TEASER_ASSETS_PER_KIND) continue;
     try {
-      const verified = await assertPrivateObject(env, record, false, kind);
+      const verified = await assertPrivateObject(env, record, profile, kind);
       output.push({ recordId:record.id, kind, sha256:verified.sha256 });
     } catch {
       // A stale/modified object never becomes an availability signal.
@@ -132,17 +174,19 @@ async function createTeaserGrant(env, input) {
   const grantId = `teaser_grant_${crypto.randomUUID()}`;
   const expiresAt = new Date(Date.now() + TEASER_GRANT_TTL_MS).toISOString();
   const fields = grantFields(env);
+  const receipt = input.receipt;
+  const lane = receipt ? PROFILE_DEPOSIT_LANE : "private_teaser";
   const record = await create(env, env.AIRTABLE_TABLE_PRIVATE_FLASH_PREVIEW_GRANTS || DEFAULT_GRANTS, {
     [fields.grantId]:grantId,
     [fields.client]:[input.clientId],
     [fields.model]:[input.modelId],
-    [fields.session]:[],
-    [fields.payment]:[],
+    [fields.session]:receipt ? [receipt.sessionRecordId] : [],
+    [fields.payment]:receipt ? [receipt.paymentRecordId] : [],
     [fields.mediaAsset]:[input.asset.recordId],
     [fields.grantStatus]:"active",
-    [fields.requiredGate]:"verified_prebooking_eligibility",
-    [fields.depositVerified]:false,
-    [fields.officialVerificationRef]:"",
+    [fields.requiredGate]:receipt ? lane : "verified_prebooking_eligibility",
+    [fields.depositVerified]:Boolean(receipt),
+    [fields.officialVerificationRef]:receipt?.verificationRef || "",
     [fields.durationSec]:input.asset.kind === "private_pic" ? 3 : 0,
     [fields.viewLimit]:1,
     [fields.viewCount]:0,
@@ -152,10 +196,10 @@ async function createTeaserGrant(env, input) {
     [fields.watermarkCode]:grantId.slice(-8),
     [fields.authorizedBy]:"member-pages-worker:private-teaser-v1",
     [fields.authorizedAt]:new Date().toISOString(),
-    [fields.grantNote]:"verified pre-booking teaser",
+    [fields.grantNote]:receipt ? "verified booking deposit" : "verified pre-booking teaser",
     [fields.payloadJson]:JSON.stringify({
-      access_lane:"private_teaser",
-      authorization_basis:"verified_prebooking_eligibility",
+      access_lane:lane,
+      authorization_basis:receipt ? lane : "verified_prebooking_eligibility",
       preview_kind:input.asset.kind,
       consume_on:input.asset.kind === "private_pic" ? "open" : "play_start",
       work_lane:input.workLane,
@@ -171,7 +215,7 @@ async function createTeaserGrant(env, input) {
     duration_sec:input.asset.kind === "private_pic" ? 3 : null,
     view_limit:1,
     consume_on:input.asset.kind === "private_pic" ? "open" : "play_start",
-    viewer_url:`/my-mmd/private-preview/view#t=${encodeURIComponent(token)}`,
+    viewer_url:`${receipt ? "/api/member/app/private-preview" : "/my-mmd/private-preview"}/view#t=${encodeURIComponent(token)}`,
   };
 }
 
@@ -216,13 +260,14 @@ async function resolvePublicModelSlug(env, slug) {
   } while (offset && seen < 500);
   return recordId(match);
 }
-async function list(env, table, filterByFormula, maxRecords) {
+async function list(env, table, filterByFormula, maxRecords, strict = false) {
   const url = new URL(`${AIRTABLE_API}/${encodeURIComponent(env.AIRTABLE_BASE_ID)}/${encodeURIComponent(table)}`);
   if (filterByFormula) url.searchParams.set("filterByFormula", filterByFormula);
   url.searchParams.set("maxRecords", String(maxRecords));
   const response = await airtable(env, table, "", { url });
   const payload = await response.json().catch(() => null);
   if (!response.ok || !Array.isArray(payload?.records)) throw failure("TEASER_REGISTRY_UNAVAILABLE", 503);
+  if (strict && (payload.offset || payload.records.length >= maxRecords)) throw failure("PROFILE_BOOKING_AMBIGUOUS",409);
   return payload.records;
 }
 async function create(env, table, fields) {

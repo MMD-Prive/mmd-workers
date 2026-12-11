@@ -4,6 +4,7 @@ import { isPrivatePreviewRequest, PrivatePreviewGate, handlePrivatePreview } fro
 import { SVIP_PHOTO_REVEAL_MODE_HEADER, SVIP_PHOTO_REVEAL_POLICY } from "../shared/svip-photo-reveal-rollout.mjs";
 import { privateMediaFixture } from "../shared/private-media-fixture.mjs";
 import vm from "node:vm";
+import {handlePrivateTeaser} from "./src/private-teaser.js";
 
 test("private preview routes are narrowly matched", () => {
   assert.equal(isPrivatePreviewRequest("https://mmdbkk.com/api/member/app/private-preview/status"), true);
@@ -69,6 +70,9 @@ function markSvipGrant(f) {
 }
 function profileDepositFixture() {
   const f = setup();
+  f.env.PROFILE_BOOKING_MEDIA_ENABLED = "true";
+  f.env.PROFILE_MEDIA_AUDIENCE_FIELD = "profile_audience_fixture";
+  f.asset.fields.profile_audience_fixture = "deposit_only";
   const sessionId = "recSession0000000";
   const paymentId = "recPayment0000000";
   const session = {id:sessionId,fields:{session_id:"booking-1",Client:["recClient"],Model:["recModel"],confirmation_status:"confirmed",payment_status:"deposit_paid"}};
@@ -87,6 +91,61 @@ function profileDepositFixture() {
   };
   return {f,session,payment};
 }
+test("Profile requests a deposit-scoped grant and consumes it through the existing viewer", async () => {
+  for (const kind of ["private_pic","private_clip"]) {
+    const {f,session,payment} = profileDepositFixture();
+    const model = "recModel000000001";
+    f.env.PROFILE_BOOKING_MEDIA_ENABLED = "true";
+    session.fields.Model = [model];
+    f.asset.fields.Model = [model];
+    f.object.customMetadata.model_record_id = model;
+    const ext = kind === "private_pic" ? "png" : "mp4";
+    f.asset.fields.private_original_key = `private-model-media/${model}/media_example.${ext}`;
+    if (kind === "private_clip") f.object.httpMetadata.contentType = f.asset.fields.file_type = "video/mp4";
+    const lookup = f.env.AIRTABLE_HTTP.fetch;
+    let issued = 0;
+    f.env.AIRTABLE_HTTP.fetch = async request => {
+      const path = new URL(request.url).pathname;
+      if (path.endsWith("/tblC98mKWbzmPuNzX")) return Response.json({records:[session]});
+      if (path.endsWith("/tblWGGJJOx5eBvBZJ")) return Response.json({records:[payment]});
+      if (decodeURIComponent(path).endsWith("/MMD — Model Media Assets")) return Response.json({records:[f.asset]});
+      if (decodeURIComponent(path).endsWith("/MMD — Private Flash Preview Grants") && request.method === "POST") {
+        f.grant.fields = (await request.json()).fields;
+        issued++;
+        return Response.json(f.grant);
+      }
+      return lookup(request);
+    };
+    const action = () => handlePrivateTeaser(new Request("https://www.mmdbkk.com/api/member/app/private-teaser/grant",{
+      method:"POST",headers:{cookie:"__Host-mmd_liff_session=test",origin:"https://www.mmdbkk.com","content-type":"application/json"},
+      body:JSON.stringify({purpose:"profile_booking_deposit",booking:"booking-1",model_id:model,kind}),
+    }),f.env);
+    payment.fields["Verification Status"] = "pending_review";
+    assert.equal((await (await action()).json()).availability.eligible,false);
+    assert.equal(issued,0);
+    payment.fields["Verification Status"] = "verified";
+    f.asset.fields.profile_audience_fixture = "public";
+    assert.equal((await (await action()).json()).availability.eligible,false);
+    assert.equal(issued,0);
+    f.asset.fields.profile_audience_fixture = "deposit_only";
+    const response = await action();
+    assert.equal(response.status,200);
+    const {grant} = await response.json();
+    assert.equal(issued,1);
+    assert.equal(grant.duration_sec,kind === "private_pic" ? 3 : null);
+    const token = new URL(grant.viewer_url,"https://www.mmdbkk.com").hash.slice(3);
+    const consume = () => handlePrivatePreview(new Request(req().url,{
+      method:"POST",headers:req().headers,body:JSON.stringify({t:token}),
+    }),f.env);
+    assert.equal((await consume()).status,200);
+    assert.equal((await consume()).status,410);
+    if (kind === "private_clip") {
+      assert.equal((await (await action()).json()).availability.eligible,false);
+      assert.equal(issued,1);
+    }
+  }
+});
+
 test("Profile media needs a verified deposit for the same confirmed booking, member and model", async () => {
   const valid = profileDepositFixture();
   const status = await handlePrivatePreview(req("status"),valid.f.env);
