@@ -1,5 +1,4 @@
 import {canonicalMemberLiffRedirect} from './liff-canonical-entry.js';
-import memberRuntime from './runtime-index.js';
 import live from '../live-baseline/member-pages-worker.js';
 import {withReferenceWorker} from './liff-request-reference.js';
 import {handleDoubleMomentCheckout,isDoubleMomentCheckoutRequest} from './double-moment-checkout.js';
@@ -41,7 +40,9 @@ export default {
       return handleMemberAppSessionApi(request,env,readMemberAppSession);
     }
     return withReferenceWorker(request,env,ctx,async scopedEnv => {
-      const handler = request.method === 'GET' && path === '/member/api/liff/profile' ? memberRuntime : live;
+      const handler = request.method === 'GET' && path === '/member/api/liff/profile'
+        ? (await import('./runtime-index.js')).default
+        : live;
       const response = await applyConsolePresentation(request,await handler.fetch(request,scopedEnv,ctx));
       return applyLiffPublicBrandLogo(request,response);
     });
