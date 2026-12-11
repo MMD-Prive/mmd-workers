@@ -233,6 +233,11 @@ binding = "LIFF_IDENTITY_KV"
 id = "00000000000000000000000000000000"
 
 [[env.staging.services]]
+binding = "QA_APPROVED_PROFILE"
+service = "mmd-auth-worker-qa-real-member-reader"
+entrypoint = "ApprovedQaProfile"
+
+[[env.staging.services]]
 binding = "MEMBER_STATUS_RESOLVER"
 service = "mmd-auth-worker-staging"
 

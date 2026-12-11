@@ -51,14 +51,22 @@ export default {
 
 // Private RPC for the staging gateway. Only a display summary crosses the binding.
 import {WorkerEntrypoint} from 'cloudflare:workers';
-import {readQaHomeAudience,readQaPremiumGraceSummary} from './my-mmd-canonical-entitlement-bridge.js';
+import {readQaHomeAudience} from './my-mmd-canonical-entitlement-bridge.js';
 export class QaLineProfile extends WorkerEntrypoint {
   async readHomeAudience(subject) {
     if (this.env.QA_LINE_PROFILE_ENABLED !== 'true') return null;
-    return readQaHomeAudience(this.env, subject);
+    const state = await this.env.QA_APPROVED_PROFILE.readPremiumGrace(subject);
+    if (state === 'outside-approved-link') {
+      // Retain ordinary Curated entry. Only the approved Reader can confirm Private here.
+      return await readQaHomeAudience(this.env, subject) === 'public' ? 'public' : null;
+    }
+    return state === 'premium-grace' ? 'sigil' : null;
   }
   async readPremiumGrace(subject) {
     if (this.env.QA_LINE_PROFILE_ENABLED !== 'true') return null;
-    return readQaPremiumGraceSummary(this.env, subject);
+    const state = await this.env.QA_APPROVED_PROFILE.readPremiumGrace(subject);
+    return state === 'premium-grace'
+      ? {tier:'Premium',membership_status:'grace',brand_audience:'sigil',actual_access:'checking'}
+      : null;
   }
 }

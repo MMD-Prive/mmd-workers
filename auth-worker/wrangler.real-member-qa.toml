@@ -1,5 +1,5 @@
 name = "mmd-auth-worker-qa-real-member-reader"
-main = "src/qa-real-member-reader.mjs"
+main = "src/qa-approved-profile-entry.mjs"
 compatibility_date = "2026-07-02"
 workers_dev = false
 preview_urls = false
