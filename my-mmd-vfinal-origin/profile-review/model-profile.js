@@ -1,0 +1,170 @@
+const bookingOrigin = 'https://sigil.mmdbkk.com';
+const mediaId = /^media_(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i;
+const modelKey = /^[a-z0-9][a-z0-9_-]{0,79}$/i;
+const registry = 'mmd_model_media_assets';
+
+export function approvedProfile(payload, key) {
+  if (!modelKey.test(key) || payload?.ok !== true || payload.asset_policy !== 'approved_media_registry_v1') return null;
+  const matches = (Array.isArray(payload.items) ? payload.items : []).filter(row =>
+    row?.scope === 'public' && typeof row.model_key === 'string' && row.model_key.toLowerCase() === key.toLowerCase());
+  if (matches.length !== 1 || typeof matches[0].display_name !== 'string') return null;
+  const model = matches[0];
+  const approved = Array.isArray(model.approved_media) ? model.approved_media : [];
+  const gallery = Array.isArray(model.gallery_media) ? model.gallery_media : [];
+  const media = [...new Map([...approved,...gallery].filter(item =>
+    item?.media_source === registry && mediaId.test(item.media_id) && ['photo','clip'].includes(item.kind)
+  ).map(item => [item.media_id, {
+    id:item.media_id, kind:item.kind, url:bookingOrigin + '/sigil/api/models/media/' + item.media_id
+  }])).values()];
+  if (!media.length) return null;
+  const cover = media.findIndex(item => item.kind === 'photo' && item.id === model.primary_media_id);
+  if (cover > 0) media.unshift(...media.splice(cover,1));
+  return {model, media};
+}
+
+async function fetchProfile(key) {
+  const url = new URL('/sigil/api/models/search',bookingOrigin);
+  url.search = new URLSearchParams({scope:'public',q:key.replace(/[-_][a-z0-9]{2}$/i,'')});
+  const response = await fetch(url,{credentials:'omit',cache:'no-store'});
+  return response.ok ? approvedProfile(await response.json(),key) : null;
+}
+
+async function hasPrivateMedia(key) {
+  // Availability is an indicator only. This API does not prove the booking's
+  // deposit or authorize delivery, so this screen never requests a grant.
+  const url = new URL('/api/member/app/private-teaser/availability',location.origin);
+  url.searchParams.set('model_slug',key);
+  const response = await fetch(url,{credentials:'same-origin',cache:'no-store',redirect:'error'});
+  const body = response.ok ? await response.json() : null;
+  return body?.ok === true && body.availability?.eligible === true;
+}
+
+function openProfile({model,media},key) {
+  const get = id => document.getElementById(id);
+  get('model-name').textContent = model.display_name;
+  get('cart-name').textContent = model.display_name;
+  const fields = [
+    ['ส่วนสูง',Number.isFinite(model.height_cm) ? model.height_cm + ' ซม.' : ''],
+    ['น้ำหนัก',Number.isFinite(model.weight_kg) ? model.weight_kg + ' กก.' : ''],
+    ['รูปร่าง',model.body_type],['สีผิว',model.skin_tone],
+  ];
+  for (const [label,value] of fields) {
+    if (typeof value !== 'string' || !value) continue;
+    const group = document.createElement('div');
+    const term = document.createElement('dt');
+    const detail = document.createElement('dd');
+    term.textContent = label;
+    detail.textContent = value;
+    group.append(term,detail);
+    get('facts').append(group);
+  }
+  const cart = get('cart-sheet');
+  const viewer = get('viewer');
+  const rail = get('rail');
+  const list = get('public-media');
+  let position = 0;
+  const storageKey = 'my-mmd-profile:' + key.toLowerCase() + ':';
+  const read = name => {try {return localStorage.getItem(storageKey + name) === '1';} catch {return false;}};
+  const save = (name,value) => {try {localStorage.setItem(storageKey + name,value ? '1' : '0');} catch {}};
+  let fav = read('fav');
+  let inCart = read('cart');
+  const renderActions = () => {
+    get('fav').setAttribute('aria-pressed',String(fav));
+    get('fav').textContent = fav ? '♥ Fav' : '♡ Fav';
+    get('add-cart').textContent = inCart ? 'ดูตะกร้า · 1' : 'Add to cart';
+    document.querySelector('[data-cart-count]').textContent = inCart ? '1' : '0';
+    get('cart-empty').hidden = inCart;
+    get('cart-row').hidden = !inCart;
+  };
+  get('fav').onclick = () => {fav = !fav; save('fav',fav); renderActions();};
+  get('add-cart').onclick = () => {inCart = true; save('cart',true); renderActions(); cart.showModal();};
+  document.querySelector('[data-open-cart]').onclick = () => cart.showModal();
+  get('close-cart').onclick = () => cart.close();
+  get('remove-cart').onclick = () => {inCart = false; save('cart',false); renderActions(); get('close-cart').focus();};
+  renderActions();
+
+  const renderPosition = () => {
+    get('counter').textContent = (position + 1) + ' / ' + media.length;
+    get('prev').disabled = position === 0;
+    get('next').disabled = position >= media.length - 1;
+    [...rail.children].forEach((slide,index) => {if (index !== position) slide.querySelector('video')?.pause();});
+  };
+  const select = index => {
+    position = Math.max(0,Math.min(media.length - 1,index));
+    rail.scrollTo({left:position * rail.clientWidth,behavior:'instant'});
+    renderPosition();
+  };
+  const showGallery = index => {
+    for (const item of media) {
+      const slide = document.createElement('div');
+      slide.className = 'slide';
+      const asset = document.createElement(item.kind === 'photo' ? 'img' : 'video');
+      asset.src = item.url;
+      asset.draggable = false;
+      if (item.kind === 'photo') asset.alt = 'ภาพโปรไฟล์';
+      else {asset.controls = true; asset.playsInline = true; asset.preload = 'none';}
+      slide.append(asset);
+      rail.append(slide);
+    }
+    viewer.showModal();
+    document.body.classList.add('gallery-open');
+    select(index);
+  };
+  viewer.addEventListener('close',() => {
+    rail.querySelectorAll('video').forEach(video => video.pause());
+    rail.replaceChildren();
+    document.body.classList.remove('gallery-open');
+  });
+  get('close').onclick = () => viewer.close();
+  get('prev').onclick = () => select(position - 1);
+  get('next').onclick = () => select(position + 1);
+  rail.addEventListener('scroll',() => {
+    if (!viewer.open || !rail.clientWidth) return;
+    position = Math.round(rail.scrollLeft / rail.clientWidth);
+    renderPosition();
+  },{passive:true});
+  viewer.addEventListener('keydown',event => {
+    if (!['ArrowLeft','ArrowRight'].includes(event.key) || event.target.tagName === 'VIDEO') return;
+    event.preventDefault();
+    select(position + (event.key === 'ArrowRight' ? 1 : -1));
+  });
+  const firstPhoto = media.findIndex(item => item.kind === 'photo');
+  const hero = document.querySelector('.hero');
+  if (firstPhoto >= 0) {
+    hero.querySelector('img').src = media[firstPhoto].url;
+    hero.hidden = false;
+    hero.onclick = () => showGallery(firstPhoto);
+  }
+  get('public-title').hidden = !media.length;
+  media.forEach((item,index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.setAttribute('aria-label',(item.kind === 'photo' ? 'เปิดรูป ' : 'เปิดคลิป ') + (index + 1));
+    if (item.kind === 'photo') {
+      const img = document.createElement('img');
+      img.src = item.url;
+      img.alt = '';
+      button.append(img);
+    } else button.textContent = '▶';
+    button.onclick = () => showGallery(index);
+    list.append(button);
+  });
+  get('load-status').hidden = true;
+  get('profile-view').hidden = false;
+  hasPrivateMedia(key).then(available => {
+    get('private-badge').hidden = !available;
+    get('private-panel').hidden = !available;
+  }).catch(() => {});
+}
+
+if (typeof document !== 'undefined') {
+  const key = new URLSearchParams(location.search).get('model') || '';
+  const unavailable = () => {
+    document.getElementById('load-status').textContent = 'ยังเปิดโปรไฟล์นี้ไม่ได้';
+  };
+  if (modelKey.test(key)) fetchProfile(key).then(profile => {
+    if (profile) openProfile(profile,key);
+    else unavailable();
+  }).catch(unavailable);
+  else unavailable();
+}

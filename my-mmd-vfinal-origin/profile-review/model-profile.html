@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="th" data-mmd-app="2027">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Profile</title>
+<link rel="stylesheet" href="model-profile.css">
+<script type="module" src="model-profile.js"></script>
+<main class="shell">
+<p id="load-status" role="status">กำลังเปิดโปรไฟล์</p>
+  <section class="profile" id="profile-view" hidden>
+    <header class="bar"><a class="plain back-link" href="/my-mmd/vfinal-preview">‹ หน้าหลัก</a><button class="cart-link" type="button" data-open-cart>ตะกร้า <span data-cart-count>0</span></button><span>พรีวิว</span></header>
+    <button class="hero" data-media="0" aria-label="เปิดแกลเลอรี" hidden><img alt=""><span class="hero-label">ดูรูปและคลิป</span></button>
+    <div class="profile-name"><h1 id="model-name"></h1><span class="private-mark" id="private-badge" hidden>🔒 มีสื่อ Private</span></div>
+    <div class="tier-service" id="service"></div>
+    <dl aria-label="ข้อมูลโมเดล" class="profile-facts" id="facts"></dl>
+    <h2 class="media-title" id="public-title" hidden>รูปและคลิป · ทุกคนดูได้</h2>
+    <div class="thumbs" id="public-media"></div>
+    <details class="private-panel fold" id="private-panel" hidden>
+      <summary><svg class="lock-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></svg> รูปและคลิป Private</summary>
+      <p id="private-status" role="status">ดูได้หลังยืนยันมัดจำสำหรับการจองกับโมเดลคนนี้</p>
+    </details>
+    <details class="reviews fold">
+      <summary>รีวิวและคะแนน <span class="stars" aria-hidden="true">☆☆☆☆☆</span></summary>
+      <p>ยังไม่มีคะแนนจากลูกค้า</p>
+    </details>
+    <footer class="action-bar">
+      <button class="fav" id="fav" type="button" aria-label="Fav" aria-pressed="false">♡ Fav</button>
+      <button class="primary" id="add-cart" type="button">Add to cart</button>
+    </footer>
+  </section>
+</main>
+<p id="action-status" class="sr-only" role="status"></p>
+<dialog class="cart-sheet" id="cart-sheet" aria-labelledby="cart-title">
+  <header class="cart-head"><h2 id="cart-title">ตะกร้า</h2><button type="button" class="plain" id="close-cart">ปิด</button></header>
+  <p id="cart-empty">ยังไม่มีโมเดลในตะกร้า</p>
+  <div class="cart-row" id="cart-row" hidden><div><strong id="cart-name"></strong></div><button class="plain" type="button" id="remove-cart">เอาออก</button></div>
+</dialog>
+<dialog class="viewer" id="viewer" aria-label="แกลเลอรีเต็มจอ">
+  <div class="rail" id="rail"></div>
+  <button class="overlay-button close" type="button" id="close" aria-label="ปิดแกลเลอรี" autofocus>×</button>
+  <button class="overlay-button prev" type="button" id="prev" aria-label="รูปก่อนหน้า">‹</button>
+  <button class="overlay-button next" type="button" id="next" aria-label="รูปถัดไป">›</button>
+  <output class="counter" id="counter" aria-live="polite"></output>
+</dialog>
+</html>
