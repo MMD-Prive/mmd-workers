@@ -46,7 +46,7 @@
     "enabled": false,
     "version": 5
   },
-  "release_ready": true,
+  "release_ready": false,
   "patches": [
     {
       "id": "phase2End",
