@@ -235,6 +235,7 @@ function patchLiffProfilePayload(payload, context) {
     patched.brand_audience = "sigil";
     patched.tier = "Premium";
     patched.membership_status = "grace";
+    patched.actual_access = data.actual_access ?? "checking";
     patched.customer_360 = { ...data.customer_360, member: { ...data.customer_360.member, tier: "Premium", membership_status: "grace" } };
   }
   if (context.capability) {
