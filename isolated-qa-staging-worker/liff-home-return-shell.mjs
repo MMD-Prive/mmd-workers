@@ -25,8 +25,16 @@ const client = String.raw`
   let navigating = false;
   let expiredToken = false;
   const recoveryKey = "mmd-qa-line-recover:" + config.entryPath;
+  const switchKey = "mmd-qa-home-account-selection";
   const destination = new URL("/member/liff?intent=status", window.location.origin);
   destination.searchParams.set("return_to", config.entryPath);
+
+  function beginLineLogin() {
+    if (config.entryPath === "/my-mmd/entry") {
+      window.sessionStorage.setItem(switchKey, String(Date.now()));
+    }
+    window.liff.login({ redirectUri: destination.href });
+  }
 
   function tokenIsExpired(token) {
     try {
@@ -118,6 +126,7 @@ const client = String.raw`
         return;
       }
       if (cancelledLogin && !retryRequested) {
+        if (config.switching) window.sessionStorage.removeItem(switchKey);
         offerRetry("การยืนยันผ่าน LINE ถูกยกเลิก กรุณาลองอีกครั้ง");
         return;
       }
@@ -134,6 +143,29 @@ const client = String.raw`
       await window.liff.init({ liffId: config.liffId });
       trace("sdk_init_complete");
       const inLiff = window.liff.isInClient();
+      if (config.switching) {
+        const started = Number(window.sessionStorage.getItem(switchKey));
+        const elapsed = Date.now() - started;
+        // A stripped callback may resume only a login started from this tab after logout.
+        const resuming = started > 0 && elapsed >= 0 && elapsed < 10 * 60_000 && !retryRequested;
+        if ((!returnedFromLogin && !resuming) || retryRequested || !window.liff.isLoggedIn()) {
+          window.sessionStorage.removeItem(switchKey);
+          if (!retryRequested) {
+            offerRetry("เลือกบัญชี LINE ที่ต้องการใช้เข้า MY MMD", { login: true });
+            return;
+          }
+          if (inLiff) {
+            window.liff.openWindow({ url: destination.href, external: true });
+            offerRetry("เลือกบัญชี LINE ในเบราว์เซอร์ที่เปิดขึ้น", { login: true });
+            return;
+          }
+          if (window.liff.isLoggedIn()) window.liff.logout();
+          beginLineLogin();
+          return;
+        }
+        window.sessionStorage.removeItem(switchKey);
+        expiredToken = false;
+      }
       if (retryRequested && expiredToken) {
         trace("fresh_login_requested");
         if (inLiff) {
@@ -147,18 +179,18 @@ const client = String.raw`
         window.location.replace(destination.href);
         return;
       }
-      if (pendingFreshLogin()) {
+      if (!config.switching && pendingFreshLogin()) {
         window.sessionStorage.removeItem(recoveryKey);
         if (!inLiff) {
           if (window.liff.isLoggedIn()) window.liff.logout();
           trace("fresh_login_redirect");
-          window.liff.login({ redirectUri: destination.href });
+          beginLineLogin();
           return;
         }
       }
       if (!window.liff.isLoggedIn()) {
         if (retryRequested && !inLiff) {
-          window.liff.login({ redirectUri: destination.href });
+          beginLineLogin();
         } else {
           offerRetry("ยืนยันผ่าน LINE เพื่อเปิด MY MMD", { login: true });
         }
@@ -202,11 +234,12 @@ const client = String.raw`
   window.addEventListener("DOMContentLoaded", () => void verify(), { once: true });
 `;
 
-export function renderLiffHomeReturnShell(request, env = {}, commerceReturn = null) {
+export function renderLiffHomeReturnShell(request, env = {}, commerceReturn = null, switching = false) {
   const nonce = crypto.randomUUID().replace(/-/g, "");
   const liffId = publicLiffId(env);
   const config = JSON.stringify({
     liffId,
+    switching,
     entryPath: commerceReturn || MY_MMD_ENTRY_PATH,
     freshIdentity: Boolean(commerceReturn) || needsFreshHomeIdentity(request),
     startDeadline: START_DEADLINE_MS,
@@ -256,7 +289,7 @@ export function renderLiffHomeReturnShell(request, env = {}, commerceReturn = nu
         <div class="status-row"><dt>MY MMD</dt><dd id="member-state">รอตรวจสอบ</dd></div>
       </dl>
       <button id="mmd-home-line-retry" type="button" hidden>ลองยืนยันอีกครั้ง</button>
-      <a id="mmd-home-mini-app" href="https://liff.line.me/${liffId}/?intent=status${commerceReturn ? "&amp;return_to=" + encodeURIComponent(commerceReturn) : ""}" rel="noreferrer" hidden>เปิด MY MMD ใน LINE</a>
+      <a id="mmd-home-mini-app" href="https://liff.line.me/${liffId}/?intent=status${(commerceReturn || switching) ? "&amp;return_to=" + encodeURIComponent(commerceReturn || MY_MMD_ENTRY_PATH) : ""}" rel="noreferrer" hidden>เปิด MY MMD ใน LINE</a>
     </section>
   </main>
   <style>${localeCss}</style>

@@ -1,4 +1,4 @@
-import {isMyMmdHomeLiffRequest} from './my-mmd-home-return.mjs';
+import {isHomeAccountSwitch,isMyMmdHomeLiffRequest} from './my-mmd-home-return.mjs';
 import {renderLiffHomeReturnShell} from './liff-home-return-shell.mjs';
 import {verifiedHomeAccount} from './kenji-cta-qa.mjs';
 import {handleSigilMemberEntry, QA_MEMBER_ORIGIN} from './isolated-qa-staging-worker/sigil-member-entry.mjs';
@@ -12,9 +12,13 @@ import {recentQa} from './recent-qa.mjs';import {skin} from './hardlock-home.mjs
   if (e.QA_PROFILE_PREVIEW === 'true' && r.method === 'GET'
       && (isMyMmdHomeLiffRequest(r) || uRecent.pathname === '/my-mmd/entry')) {
     const headers = {'Cache-Control':'private, no-store'};
+    const homeLiff = isMyMmdHomeLiffRequest(r);
+    const switching = homeLiff && isHomeAccountSwitch(r);
+    if (e.QA_ENABLED === 'true' && homeLiff && (switching || uRecent.searchParams.has('state'))) {
+      return renderLiffHomeReturnShell(r,{LINE_LIFF_ID:e.QA_LIFF_ID},null,switching);
+    }
     const access = await stageAccess(r,e);
-    // Finish a LINE callback in the SDK before using a previous browser session.
-    if (access.status === 401 || (isMyMmdHomeLiffRequest(r) && uRecent.searchParams.has('state'))) {
+    if (access.status === 401) {
       return renderLiffHomeReturnShell(r,{LINE_LIFF_ID:e.QA_LIFF_ID});
     }
     if (access.status !== 200) return new Response('ยังยืนยันสิทธิ์เข้า Home ไม่ได้',{status:access.status,headers});
