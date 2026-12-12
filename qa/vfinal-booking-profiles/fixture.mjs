@@ -9,7 +9,7 @@ const base=process.env.MMD_VFINAL_ARTIFACT;
 const manifest=base?JSON.parse(fs.readFileSync(base+'/manifest.json')):null;
 if(manifest)assert.equal(manifest.release,RELEASE);
 const blob=file=>mediaRoot?fs.readFileSync(mediaRoot+'/'+file):Buffer.from('test-fixture');
-const model='recModel000000001';
+
 export const stage=QA;
 export const synthetic='__Host-mmd_liff_session=synthetic-test';
 const types={woff2:'font/woff2',png:'image/png',svg:'image/svg+xml',webp:'image/webp',js:'application/javascript',css:'text/css',html:'text/html'};
@@ -27,7 +27,7 @@ export function originFile(request){
  }
  console.log('unavailable locked file',key);return new Response(null,{status:503});
 }
-export function setup(lane='curated',kind='private_pic'){
+export function setup(lane='curated',kind='private_pic',model='recModel000000001'){
  const sigil=lane==='sigil';
  const AUTH=new VFinalCuratedQaAuthority();
  const primary='U'+'a'.repeat(32),other='U'+'b'.repeat(32);
@@ -36,6 +36,7 @@ export function setup(lane='curated',kind='private_pic'){
  PRIVATE_QA_CLIENT_BY_SUBJECT:{[other]:'private-qa'},QA_LINE_PROFILE:{readHomeAudience:async s=>s===primary?'public':s===other?'sigil':null}};
  const publicFixture=fixture(model);
  const {f,payment,session,issued}=deposit(kind);
+ session.fields.model_work_lane=sigil?'private_model':'public_model';
  const tokenSecret=crypto.randomUUID();
  const kvKey='liff:session:'+createHmac('sha256',tokenSecret).update('session:synthetic-test').digest('hex');
  const identity={...publicFixture.session,line_user_id:subject,expires_at:Date.now()+1800000,member_profile:{membership_status:'active'}};
@@ -47,6 +48,7 @@ export function setup(lane='curated',kind='private_pic'){
  const protectedFile=kind==='private_pic'?blob('portrait-02.webp'):blob('deposit-demo.mp4');
  if(kind==='private_pic'){f.asset.fields.file_type=f.object.httpMetadata.contentType='image/webp';f.asset.fields.private_original_key=f.asset.fields.private_original_key.replace('.png','.webp')}
  f.asset.fields.file_size_bytes=f.object.size=protectedFile.length;
+ f.object.customMetadata.sha256=createHash('sha256').update(protectedFile).digest('hex');
  const obj=(key)=>key===member.fields.private_original_key?
  {size:sample.length,httpMetadata:{contentType:'image/webp'},customMetadata:{media_id:publicKey,model_record_id:model,sha256:'a'.repeat(64)},body:sample}:
  key===f.asset.fields.private_original_key?{...f.object,body:protectedFile}:null;

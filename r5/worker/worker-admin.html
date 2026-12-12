@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="th">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Verify Fold · คิว Verify Fold · Developing</title>
+<style>
+body{font:16px/1.6 system-ui;max-width:36rem;margin:1.5rem auto;padding:0 1rem;color:#261e1b;background:#f8f3ec}
+label,input,button{display:block;margin:.65rem 0}input,button{box-sizing:border-box;width:100%;min-height:44px;font:inherit}
+button{background:#731b2a;color:white;border:0;border-radius:.4rem}
+</style>
+<h1>คิว Verify Fold · Developing</h1>
+<form id="lookup">
+ <label>รหัสจาก Verify Fold<input name="reference" required maxlength="32" autocomplete="off"></label>
+ <button>ค้นรายการ QA</button>
+ <button type="button" id="approve" hidden>อนุมัติบัญชีทดสอบ</button>
+</form>
+<p id="model" hidden></p>
+<p id="status" role="status"></p>
+<script>
+const lookup = document.querySelector('#lookup');
+const approve = document.querySelector('#approve');
+const status = document.querySelector('#status');
+const model = document.querySelector('#model');
+let selected;
+let lookupSequence = 0;
+const post = (path, data) => fetch('/qa/admin/verify-fold/' + path, {
+ method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)
+});
+lookup.elements.reference.oninput = () => {
+ lookupSequence++;
+ selected = undefined;
+ approve.hidden = true;
+ model.hidden = true;
+};
+lookup.onsubmit = async event => {
+ event.preventDefault();
+ const reference = lookup.elements.reference.value.trim();
+ const sequence = ++lookupSequence;
+ selected = undefined;
+ approve.hidden = true;
+ model.hidden = true;
+ const result = await post('lookup', {reference});
+ if (sequence !== lookupSequence) return;
+ if (!result.ok) { status.textContent = 'ไม่พบรายการเดียวที่ตรวจได้'; return; }
+ const {state, modelLabel, reviewId} = await result.json();
+ if (sequence !== lookupSequence) return;
+ model.textContent = 'บัญชีทดสอบที่ตรวจพบ · ' + modelLabel;
+ model.hidden = false;
+ if (reviewId) selected = {reference,reviewId};
+ status.textContent = state === 'approved' ? 'อนุมัติแล้ว' : 'พบรายการรออนุมัติ';
+ approve.hidden = !selected;
+};
+approve.onclick = async () => {
+ if (!selected) return;
+ const review = selected;
+ const sequence = ++lookupSequence;
+ selected = undefined;
+ approve.hidden = true;
+ const result = await post('approve', review);
+ if (sequence !== lookupSequence) return;
+ status.textContent = result.ok ? 'อนุมัติแล้ว' : 'อนุมัติไม่ได้ กรุณาค้นใหม่';
+ approve.hidden = true;
+};
+</script>
+</html>

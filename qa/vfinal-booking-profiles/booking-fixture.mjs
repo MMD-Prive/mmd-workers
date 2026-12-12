@@ -4,11 +4,15 @@ import {createHash} from 'node:crypto';
 import {bookingWorker} from './local-api.mjs';
 import assert from 'node:assert/strict';
 const scopeEnv=new AsyncLocalStorage();
+// Only chain the other in-memory harness. Never forward to the native fetch.
+const otherFixture=globalThis.fetch?.mockScopeOnly===true?globalThis.fetch:null;
 globalThis.fetch=async(input,init)=>{
  const local=scopeEnv.getStore();
+ if(!local && otherFixture)return otherFixture(input,init);
  if(!local)throw Error('I/O disabled');
  return local(input,init);
 };
+globalThis.fetch.mockScopeOnly=true;
 export function bookingFixture(sigil,model,identity,cookie){
  const controls={entitled:true,hide:false,verified:true,actions:[],denied:0};
  const member='recFilterMember001',entitlement='recFilterEntitle01';

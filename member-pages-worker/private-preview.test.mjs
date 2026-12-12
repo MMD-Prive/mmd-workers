@@ -4,6 +4,7 @@ import { isPrivatePreviewRequest, PrivatePreviewGate, handlePrivatePreview } fro
 import { SVIP_PHOTO_REVEAL_MODE_HEADER, SVIP_PHOTO_REVEAL_POLICY } from "../shared/svip-photo-reveal-rollout.mjs";
 import { privateMediaFixture } from "../shared/private-media-fixture.mjs";
 import vm from "node:vm";
+import { createHash } from "node:crypto";
 import {handlePrivateTeaser} from "./src/private-teaser.js";
 
 test("private preview routes are narrowly matched", () => {
@@ -68,22 +69,41 @@ function markSvipGrant(f) {
   });
   return f;
 }
-function profileDepositFixture() {
+function profileDepositFixture({kind="private_pic",model="recModel",workLane="private_model"}={}) {
   const f = setup();
   const readSession = f.env.LIFF_IDENTITY_KV.get;
   f.env.LIFF_IDENTITY_KV.get = async (...args) => ({...await readSession(...args),member_exists:true,member_id:"fixture-member",member_profile:{membership_status:"active"}});
   f.env.PROFILE_BOOKING_MEDIA_ENABLED = "true";
   f.env.PROFILE_MEDIA_AUDIENCE_FIELD = "profile_audience_fixture";
+  f.env.PROFILE_CURRENT_WORK_LANE = async () => workLane;
+
+  // Pin the exact synthetic bytes and original booking independently of the handlers.
+  const clip = kind === "private_clip";
+  const bytes = clip ? Buffer.from("000000106674797069736f6d00000000","hex") : Buffer.from("89504e470d0a1a0a","hex");
+  const digest = value => createHash("sha256").update(value).digest("hex");
+  const key = "private-model-media/"+model+"/media_example."+(clip ? "mp4" : "png");
+  f.asset.fields.Model = [model];
+  f.asset.fields.private_original_key = key;
+  f.asset.fields.file_type = f.object.httpMetadata.contentType = clip ? "video/mp4" : "image/png";
+  f.asset.fields.file_size_bytes = f.object.size = bytes.length;
+  f.object.customMetadata.model_record_id = model;
+  f.object.customMetadata.sha256 = digest(bytes);
+  f.env.PRIVATE_MODEL_MEDIA.get = async path => path === key ? {...f.object,body:bytes.slice()} : null;
   f.asset.fields.profile_audience_fixture = "deposit_only";
   f.asset.fields.public_safe = false;
   const sessionId = "recSession0000000";
   const paymentId = "recPayment0000000";
-  const session = {id:sessionId,fields:{session_id:"booking-1",Client:["recClient"],"Canonical Model":["recModel"],confirmation_status:"confirmed",payment_status:"deposit_paid"}};
-  const payment = {id:paymentId,fields:{session_id:"booking-1",payment_stage:"deposit","Payment Status":"Paid","Verification Status":"verified",Amount:500,"Payment Reference":"payment-1",official_verification_ref:"deposit-1"}};
+  const session = {id:sessionId,fields:{session_id:"booking-1",Client:["recClient"],"Canonical Model":[model],model_work_lane:workLane,confirmation_status:"confirmed",payment_status:"deposit_paid"}};
+  const payment = {id:paymentId,fields:{session_id:"booking-1",Client:["recClient"],payment_stage:"deposit","Payment Status":"Paid","Verification Status":"verified",Amount:500,"Payment Reference":"payment-1",official_verification_ref:"deposit-1"}};
   Object.assign(f.grant.fields,{
     required_gate:"profile_booking_deposit", deposit_verified:true, official_verification_ref:"deposit-1",
-    Session:[sessionId], Payment:[paymentId],
-    payload_json:JSON.stringify({preview_kind:"private_pic",access_lane:"profile_booking_deposit"}),
+    Model:[model], Session:[sessionId], Payment:[paymentId],
+    payload_json:JSON.stringify({
+      preview_kind:kind, access_lane:"profile_booking_deposit", work_lane:workLane,
+      booking_sha256:digest(JSON.stringify([session.fields.session_id,workLane])),
+      media_binding_sha256:digest(JSON.stringify([f.asset.id,key])),
+      media_sha256:digest(bytes),
+    }),
   });
   const read = f.env.AIRTABLE_HTTP.fetch;
   f.env.AIRTABLE_HTTP.fetch = request => {
@@ -101,15 +121,10 @@ function profileDepositFixture() {
 }
 test("Profile requests a deposit-scoped grant and consumes it through the existing viewer", async () => {
   for (const kind of ["private_pic","private_clip"]) {
-    const {f,session,payment} = profileDepositFixture();
     const model = "recModel000000001";
-    f.env.PROFILE_BOOKING_MEDIA_ENABLED = "true";
-    session.fields["Canonical Model"] = [model];
-    f.asset.fields.Model = [model];
-    f.object.customMetadata.model_record_id = model;
-    const ext = kind === "private_pic" ? "png" : "mp4";
-    f.asset.fields.private_original_key = `private-model-media/${model}/media_example.${ext}`;
-    if (kind === "private_clip") f.object.httpMetadata.contentType = f.asset.fields.file_type = "video/mp4";
+    const workLane = kind === "private_pic" ? "public_model" : "private_model";
+    const {f,session,payment} = profileDepositFixture({kind,model,workLane});
+    const expected = JSON.parse(f.grant.fields.payload_json);
     const lookup = f.env.AIRTABLE_HTTP.fetch;
     let issued = 0;
     f.env.AIRTABLE_HTTP.fetch = async request => {
@@ -129,6 +144,17 @@ test("Profile requests a deposit-scoped grant and consumes it through the existi
       method:"POST",headers:{cookie:"__Host-mmd_liff_session=test",origin:"https://www.mmdbkk.com","content-type":"application/json"},
       body:JSON.stringify({purpose:"profile_booking_deposit",booking:"booking-1",model_id:model,kind}),
     }),f.env);
+    const currentLane = f.env.PROFILE_CURRENT_WORK_LANE;
+    delete f.env.PROFILE_CURRENT_WORK_LANE;
+    assert.equal((await (await action()).json()).availability.eligible,false);
+    f.env.PROFILE_CURRENT_WORK_LANE = currentLane;
+    delete payment.fields.Client;
+    assert.equal((await (await action()).json()).availability.eligible,false);
+    payment.fields.Client = ["recClient"];
+    delete session.fields.model_work_lane;
+    assert.equal((await (await action()).json()).availability.eligible,false);
+    session.fields.model_work_lane = workLane;
+    assert.equal(issued,0);
     payment.fields["Verification Status"] = "pending_review";
     assert.equal((await (await action()).json()).availability.eligible,false);
     assert.equal(issued,0);
@@ -145,6 +171,8 @@ test("Profile requests a deposit-scoped grant and consumes it through the existi
     assert.equal(response.status,200);
     const {grant} = await response.json();
     assert.equal(issued,1);
+    const actual = JSON.parse(f.grant.fields.payload_json);
+    for (const [key,value] of Object.entries(expected)) assert.equal(actual[key],value,key);
     assert.equal(grant.duration_sec,kind === "private_pic" ? 3 : null);
     const token = new URL(grant.viewer_url,"https://www.mmdbkk.com").hash.slice(3);
     const consume = () => handlePrivatePreview(new Request(req().url,{
@@ -166,6 +194,14 @@ test("Profile media needs a verified deposit for the same confirmed booking, mem
   assert.equal((await status.json()).preview.durationSec,3);
   assert.equal((await handlePrivatePreview(req(),valid.f.env)).status,200);
   for (const change of [
+    ({f}) => {delete f.env.PROFILE_CURRENT_WORK_LANE;},
+    ({f}) => {f.env.PROFILE_CURRENT_WORK_LANE = async () => "public_model";},
+    ({session}) => {delete session.fields.model_work_lane;},
+    ({session}) => {session.fields.model_work_lane = "needs_review";},
+    ({session}) => {session.fields.model_work_lane = "public_model";},
+    ({payment}) => {delete payment.fields.Client;},
+    ({payment}) => {payment.fields.Client = ["recDifferentClient"];},
+    ({payment}) => {payment.fields.Client.push("recOther");},
     ({session}) => {session.fields["Canonical Model"] = ["recDifferentModel"];},
     ({session}) => {session.fields.Client = ["recDifferentClient"];},
     ({session}) => {session.fields.status = "cancelled";},
@@ -179,17 +215,61 @@ test("Profile media needs a verified deposit for the same confirmed booking, mem
   ]) {
     const bad = profileDepositFixture();
     change(bad);
+    assert.equal((await handlePrivatePreview(req("status"),bad.f.env)).status,403);
     assert.equal((await handlePrivatePreview(req(),bad.f.env)).status,403);
     assert.equal(bad.f.storage.has("consumed"),false);
   }
 });
 
+test("Profile rejects incomplete or mismatched grant pins before fetching bytes", async () => {
+  for (const [field,value,status] of [
+    ["work_lane",undefined,403],
+    ["booking_sha256",undefined,409],
+    ["media_sha256",undefined,409],
+    ["media_binding_sha256",undefined,409],
+    ["booking_sha256","0".repeat(64),403],
+    ["media_binding_sha256","0".repeat(64),409],
+    ["media_sha256","0".repeat(64),409],
+  ]) {
+    const {f} = profileDepositFixture();
+    const payload = JSON.parse(f.grant.fields.payload_json);
+    f.grant.fields.payload_json = JSON.stringify({...payload,[field]:value});
+    let reads = 0;
+    f.env.PRIVATE_MODEL_MEDIA.get = async () => { reads++; return null; };
+    for (const route of ["status","consume"]) {
+      assert.equal((await handlePrivatePreview(req(route),f.env)).status,status,field);
+    }
+    assert.equal(reads,0);
+    assert.equal(f.storage.has("consumed"),false);
+    assert.equal(f.writes.length,0);
+    assert.equal(f.audits.length,0);
+  }
+});
+
+test("Profile clip revocation during media read leaves the single view unused", async () => {
+  const {f} = profileDepositFixture({kind:"private_clip"});
+  const get = f.env.PRIVATE_MODEL_MEDIA.get;
+  const currentLane = f.env.PROFILE_CURRENT_WORK_LANE;
+  let reads = 0;
+  f.env.PRIVATE_MODEL_MEDIA.get = async key => {
+    const object = await get(key);
+    reads++;
+    f.env.PROFILE_CURRENT_WORK_LANE = async () => null;
+    return object;
+  };
+  assert.equal((await handlePrivatePreview(req(),f.env)).status,403);
+  assert.equal(reads,1);
+  assert.equal(f.storage.has("consumed"),false);
+  assert.equal(f.writes.length,0);
+  assert.equal(f.audits.length,0);
+  f.env.PROFILE_CURRENT_WORK_LANE = currentLane;
+  f.env.PRIVATE_MODEL_MEDIA.get = get;
+  assert.equal((await handlePrivatePreview(req(),f.env)).status,200);
+  assert.equal((await handlePrivatePreview(req(),f.env)).status,410);
+});
+
 test("Profile clip is consumed once even when the booking grant is reissued", async () => {
-  const {f} = profileDepositFixture();
-  f.grant.fields.payload_json = JSON.stringify({preview_kind:"private_clip",access_lane:"profile_booking_deposit"});
-  f.asset.fields.file_type = "video/mp4";
-  f.asset.fields.private_original_key = "private-model-media/recModel/media_example.mp4";
-  f.object.httpMetadata.contentType = "video/mp4";
+  const {f} = profileDepositFixture({kind:"private_clip"});
   const keys = [];
   f.env.PRIVATE_PREVIEW_GATE.idFromName = key => {keys.push(key);return key;};
   const first = await handlePrivatePreview(req(),f.env);

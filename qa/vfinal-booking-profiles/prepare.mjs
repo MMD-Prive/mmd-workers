@@ -29,7 +29,7 @@ export function adapt(files){
   out['vfinal-line-qa-entry.mjs']="import {laneFor} from './shared.mjs';\n"+line.replace('QA_CURATED_MEMBER_UNRESOLVED','QA_MEMBER_UNRESOLVED').replace('เปิด CURATED Home','เปิด MY MMD');
   let native=files['qa-native-entry.mjs'];
   native=replace(native,'    const env = this.env;',`    const env = this.env;
-    if (routes.has(new URL(request.url).pathname)) return servePreview(request,env,check=>this.fetch(check));
+    if (routes.has(new URL(request.url).pathname)||isR5Path(new URL(request.url).pathname,env)) return servePreview(request,env,check=>this.fetch(check));
 `);
   native=replace(native,'await env.VFINAL_QA_AUTHORITY.allowsCuratedSubject(id)!==true','!(await laneFor(env.VFINAL_QA_AUTHORITY,id))');
   native=replace(native,'await env.VFINAL_QA_AUTHORITY.allowsCuratedSubject(data.line_user_id) !== true) return deny();',
@@ -39,7 +39,7 @@ export function adapt(files){
     // Keep the existing Curated fixture. The other subject must be resolved independently by the QA reader.
     const resolvedSubject=lane==='sigil'?data.line_user_id:fixture;`);
   native=replace(native,'{line_user_id:fixture,','{line_user_id:resolvedSubject,');
-  out['qa-native-entry.mjs']="import {laneFor,routes} from './shared.mjs';\nimport {servePreview} from './member-preview.mjs';\n"+native;
+  out['qa-native-entry.mjs']="import {laneFor,routes,isR5Path} from './shared.mjs';\nimport {servePreview} from './member-preview.mjs';\n"+native;
   return out;
 }
 export function prepareLocal(){

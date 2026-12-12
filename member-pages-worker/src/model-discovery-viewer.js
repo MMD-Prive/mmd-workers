@@ -5,6 +5,11 @@ import { customerDiscoveryAllowed, visibilityRequirements } from "../../sigil-bo
 import { verifyBookingMemberBinding } from "./booking-member-binding.js";
 import { readMyMmdVerifiedPointsContext } from "./my-mmd-lifetime-points.js";
 
+export function verifiedLifetimePoints(points) {
+  return points?.sourceVerified === true && Number.isFinite(points.earnedTotal) && points.earnedTotal >= 0
+    ? points.earnedTotal : null;
+}
+
 export async function buildVisibilityViewer(env, session, binding, requirements) {
   const [memberRef, entitlement, points, contactRefs] = await Promise.all([
     visibilityMemberRef(binding.memberId),
@@ -16,7 +21,7 @@ export async function buildVisibilityViewer(env, session, binding, requirements)
   return {
     memberRef,
     tiers:verified ? [...canonicalAudiencesFromSnapshot(entitlement)] : [],
-    earnedPoints:points?.sourceVerified === true ? points.earnedTotal : null,
+    earnedPoints:verifiedLifetimePoints(points),
     contactRefs,
   };
 }
