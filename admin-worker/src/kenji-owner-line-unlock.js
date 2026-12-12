@@ -169,7 +169,8 @@ export function ownerLinePanel() {
 <script>(${OWNER_LINE_CLIENT})(${lineUnlockReady.toString()}, ${globalUnlockReady.toString()}, ${modelUnlockReady.toString()});</script>`;
 }
 
-export async function handleOwnerLinePage(request, env, actor, page) {
+// The standalone Owner overlay has no membership module or fifth argument.
+export async function handleOwnerLinePage(request, env, actor, page, renderMembershipPanel) {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.pathname !== OWNER_LINE_PAGE) return page();
   const stateRequest = url.searchParams.get(OWNER_LINE_STATE) === '1';
@@ -182,7 +183,11 @@ export async function handleOwnerLinePage(request, env, actor, page) {
   }
   const response = await page();
   if (!response.ok || !response.headers.get('content-type')?.includes('text/html')) return response;
-  const rewritten = new HTMLRewriter().on('body', { element(element) { element.prepend(ownerLinePanel(), { html: true }); } }).transform(response);
+  const rewritten = new HTMLRewriter().on('body', {
+    element(element) {
+      element.prepend(ownerLinePanel() + (renderMembershipPanel?.() ?? ''), { html: true });
+    },
+  }).transform(response);
   const result = new Response(rewritten.body, rewritten);
   for (const [key, value] of Object.entries(headers)) result.headers.set(key, value);
   result.headers.delete('content-length');

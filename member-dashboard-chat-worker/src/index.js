@@ -47,6 +47,7 @@ import {
 } from "./internal-kenji-recommendation-shadow-smoke.mjs";
 export { KenjiModelIdempotency, KenjiShadowReceipt };
 
+import { receiveMembershipNotice, NOTICE_RPC } from "../../shared/owner-membership-line.mjs";
 const LINE_PUSH_URL = "https://api.line.me/v2/bot/message/push";
 import { isEmsAlbumCommand, emsAlbumNavigationReply, emsAlbumQuickReply } from '../../shared/ems-album-navigation.mjs';
 const LINE_REPLY_URL = "https://api.line.me/v2/bot/message/reply";
@@ -1561,10 +1562,13 @@ export async function deliverLineText(env = {}, lineUserId, text, options = {}) 
   if (!token) return { ok: false, error: "line_token_missing" };
   if (!to) return { ok: false, error: "line_user_id_missing" };
   if (!safeText) return { ok: false, error: "line_text_missing" };
+  if (options.noticeKey && text !== safeText) return { ok: false, error: "copy_changed" };
 
   const response = await fetch(LINE_PUSH_URL, {
     method: "POST",
+    ...(options.noticeKey ? { redirect: "manual" } : {}),
     headers: {
+      ...(options.noticeKey ? { "X-Line-Retry-Key": options.noticeKey } : {}),
       authorization: `Bearer ${token}`,
       "content-type": "application/json",
     },
@@ -1575,6 +1579,14 @@ export async function deliverLineText(env = {}, lineUserId, text, options = {}) 
     }),
   });
 
+  if (options.noticeKey) {
+    const body = response.status === 200 ? await response.json().catch(() => null) : null;
+    const sent = body?.sentMessages;
+    return {
+      ok: response.ok, status: response.status, requestId: response.headers.get("x-line-request-id"),
+      accepted: Array.isArray(sent) && sent.length === 1 && typeof sent[0]?.id === "string" && !!sent[0].id.trim(),
+    };
+  }
   if (!response.ok) {
     return { ok: false, error: "line_push_failed", status: response.status };
   }
@@ -3984,6 +3996,12 @@ export async function processDurableLineCardUnsend(eventId, env = {}, subjectHas
 export default {
   async fetch(request, env = {}, ctx) {
     const url = new URL(request.url);
+    if (url.pathname === NOTICE_RPC) {
+      if (!hasServiceBindingAuth(request, ["admin-worker"]) || !hasBearerInternalAuth(request, env)) {
+        return json({ ok: false, error: "internal_auth_required" }, 401);
+      }
+      return receiveMembershipNotice(request, env, deliverLineText);
+    }
 
     if (isRenewalRoute(url.pathname)) {
       return renderRenewalResponse(request, env);

@@ -1,3 +1,5 @@
+import { readInboxContexts } from "./kenji-membership-oa-evidence.mjs";
+import { handleMembershipReview, MEMBERSHIP_REVIEW, MEMBERSHIP_SEND } from "./kenji-membership-notice.mjs";
 import { KENJI_CLIENT_INTAKE_PATH, handleKenjiClientIntake } from "./kenji-client-intake.js";
 import { LINE_OFC_CLIENT_IMPORT_PATH, handleLineOfcClientImport, readLineOfcImportReplay } from "./line-ofc-client-import.js";
 
@@ -34,6 +36,7 @@ export function isKenjiControlActionRequest(path, method = "POST") {
   return method === "POST" && (
     (path.startsWith(KENJI_CONTROL_ACTION_PATHS.approval) && path.endsWith("/decision")) ||
     (path.startsWith(KENJI_CONTROL_ACTION_PATHS.takeover) && path.endsWith("/takeover")) ||
+    path === MEMBERSHIP_REVIEW ||
     path === KENJI_CONTROL_ACTION_PATHS.draft ||
     (path.startsWith(KENJI_CONTROL_ACTION_PATHS.send) && path.endsWith("/send")) ||
     path === KENJI_CONTROL_ACTION_PATHS.killSwitch ||
@@ -57,6 +60,22 @@ export async function handleKenjiRuntimeStatusRpc(request, env = {}) {
   }
 }
 
+export function membershipReaders(env) {
+  const controls = async () => {
+    const states = await Promise.all(["all_kenji_mutations", "line_oa_auto_reply"].map(async scope => {
+      const rows = await airtableList(env, TABLES.runtime, "scope", scope, 2,
+        ["scope", "version", "enabled_state"], "version");
+      const latest = rows[0]?.fields;
+      return latest?.scope === scope && latest.enabled_state === "disabled" &&
+        Number.isSafeInteger(latest.version) && latest.version > 0 &&
+        (rows.length === 1 || Number.isSafeInteger(rows[1].fields.version) && rows[1].fields.version < latest.version);
+    }));
+    return states.every(Boolean);
+  };
+  const readContexts = (uid, duplicates) => readInboxContexts(airtableConfig(env), uid, duplicates);
+  return { list: airtableList, controls, readContexts };
+}
+
 export async function handleKenjiControlAction(request, env, actor = {}) {
   const url = new URL(request.url);
   const path = normalizePath(url.pathname);
@@ -71,6 +90,11 @@ export async function handleKenjiControlAction(request, env, actor = {}) {
   };
   const operation = operationForPath(path);
   if (!operation || identity.role === "unknown" || !can(identity, operation)) return json({ ok: false, error: "insufficient_role" }, 403);
+  // No browser action can reserve, approve or send a membership notice.
+  if (path === MEMBERSHIP_SEND) return json({ error: "membership_send_disabled" }, 403);
+  if (path === MEMBERSHIP_REVIEW) {
+    return handleMembershipReview(request, env, identity, membershipReaders(env));
+  }
 
   let payloadHash;
   try {
@@ -388,6 +412,7 @@ async function bodyJson(request) {
 }
 
 function operationForPath(path) {
+  if (path === MEMBERSHIP_REVIEW) return "membership_review";
   if (path.startsWith(KENJI_CONTROL_ACTION_PATHS.approval) && path.endsWith("/decision")) return "approval_decision";
   if (path.startsWith(KENJI_CONTROL_ACTION_PATHS.takeover) && path.endsWith("/takeover")) return "conversation_takeover";
   if (path === KENJI_CONTROL_ACTION_PATHS.draft) return "message_draft";
@@ -416,6 +441,7 @@ function unsafeCopy(value) {
 
 function can(actor, operation) {
   if (actor.role === "owner") return true;
+  if (operation === "membership_review") return false;
   if (actor.role === "delegate") return operation !== "kill_switch";
   if (actor.role === "reviewer") return ["approval_decision", "message_draft"].includes(operation);
   if (actor.role === "service") return ["approval_decision", "message_draft", "line_ofc_client_import"].includes(operation);
