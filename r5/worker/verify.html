@@ -427,4 +427,88 @@ body[data-verify-fold-lane="private"] #details a {
   color: var(--fold-accent);
 }
 </style>
+<style id="model-fold-mobile">
+/* Preserve the existing Fold controls, hooks and lane selection. */
+body {
+  --fold-gutter:clamp(18px,5.3vw,30px);
+  --fold-max:560px;
+  --fold-mute:color-mix(in srgb,var(--fold-ink) 78%,var(--fold-paper));
+  --fold-card:color-mix(in srgb,var(--fold-paper) 94%,var(--fold-accent));
+  text-rendering:optimizeLegibility;
+}
+.fold-header,.fold-hero,html body #mmd-model-welcome-v2:not([hidden]),body #details {
+  margin-inline:auto;max-width:var(--fold-max)!important;width:100%;box-sizing:border-box;
+}
+.fold-header {
+  min-height:60px;padding:max(8px,env(safe-area-inset-top)) var(--fold-gutter) 8px;
+  background:#171513;color:#f5efe5;border-color:#453929;
+}
+.fold-header strong {color:#e6cfaa;font-size:.735rem;letter-spacing:.18em}
+.fold-hero {
+  position:relative;isolation:isolate;
+  height:auto;min-height:clamp(224px,65vw,344px);
+  padding:0 var(--fold-gutter) 19px;
+  background:linear-gradient(180deg,transparent 35%,rgba(14,11,10,.18) 51%,rgba(14,11,10,.92) 100%),var(--fold-photo) center top/cover;
+}
+.fold-hero-copy {max-width:100%;text-shadow:0 1px 10px #120e09a6}
+.fold-hero-copy .fold-eyebrow {display:flex;align-items:center;gap:6px;font-size:.71rem;letter-spacing:.14em;margin-bottom:6px;color:#ffe2ac}
+.fold-hero-copy .fold-eyebrow::before {content:"";height:1px;width:22px;background:currentColor}
+.fold-caption {font-size:clamp(1rem,4.6vw,1.22rem);line-height:1.48;text-wrap:balance}
+html body #mmd-model-welcome-v2:not([hidden]) {
+  --body:var(--fold-mute);--ink:var(--fold-ink);--paper:var(--fold-paper);--accent:var(--fold-accent);
+  padding:0;overflow:visible;background:var(--fold-paper);
+}
+html body #mmd-model-welcome-v2 .mw2-shell {
+  width:100%;max-width:none;margin:0;padding:24px var(--fold-gutter) max(38px,env(safe-area-inset-bottom));
+  overflow-wrap:anywhere;
+}
+html body #mmd-model-welcome-v2 .mw2-actions {margin:0;border:none;padding:0}
+html body #mmd-model-welcome-v2 #qa-verification {font-size:1rem;line-height:1.6}
+html body #mmd-model-welcome-v2 #qa-verification :is(h1,h2) {
+  font-size:clamp(1.5rem,6.9vw,1.95rem);line-height:1.32;font-weight:650;letter-spacing:-.015em
+}
+#qa-verification :is(h1,#reference-title)::after {width:32px;margin-top:9px}
+#qa-verification #intro>p,#qa-verification #reference-box>p {margin:15px 0;color:var(--fold-mute);text-wrap:pretty}
+#qa-verification .fold-steps {margin:16px 0;color:var(--fold-ink)}
+#qa-verification .fold-steps ol {line-height:1.7;font-size:.96rem}
+#qa-verification #status {margin:8px 0 0;color:var(--fold-mute);font-size:.875rem;line-height:1.5}
+#qa-verification #status:empty {min-height:0;margin:0}
+html body #mmd-model-welcome-v2 .mw3-read {
+  margin-top:23px;padding:18px;border:1px solid var(--fold-border);
+  background:var(--fold-card);border-radius:15px
+}
+html body #mmd-model-welcome-v2 .mw3-read h2 {font-size:1.125rem;font-weight:650;line-height:1.45}
+html body #mmd-model-welcome-v2 .mw3-read p {font-size:.95rem;line-height:1.6;text-wrap:pretty}
+html body #mmd-model-welcome-v2 .mw3-read small {color:var(--fold-mute);font-size:.8375rem;line-height:1.5}
+html body #mmd-model-welcome-v2 .mw2-copy {position:relative;margin-top:34px;padding-top:23px;border-top:1px solid var(--fold-border)}
+html body #mmd-model-welcome-v2 .mw2-copy:before {
+  content:"“";position:absolute;right:3px;top:18px;color:var(--fold-accent);background:none;
+  margin:0;width:auto;height:auto;font:4.4rem/1 Georgia,serif;opacity:.74
+}
+html body #mmd-model-welcome-v2 .mw2-eyebrow {margin:0 0 15px;font-weight:600;font-size:.95rem}
+html body #mmd-model-welcome-v2 #mw2-title {font-size:clamp(1.58rem,7vw,2.2rem);letter-spacing:-.02em;line-height:1.3}
+html body #mmd-model-welcome-v2 .mw2-body {margin-top:16px;gap:13px}
+html body #mmd-model-welcome-v2 .mw2-body p {font-size:1rem;line-height:1.72;text-wrap:pretty}
+html body #mmd-model-welcome-v2 .mw2-signature {font-size:1rem;margin-top:18px}
+body #details {padding:var(--fold-gutter);margin-block:0 30px;border-radius:0 0 16px 16px;overflow-wrap:anywhere}
+body #details a {display:inline-block;margin-right:15px;padding-block:10px}
+@media(min-width:810px){
+  body:has(#mmd-model-welcome-v2:not([hidden])){
+    --fold-max:1100px;--fold-gutter:clamp(26px,3.2vw,46px);
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.06fr);
+    grid-template-rows:auto 1fr;align-items:start;width:min(100%,1100px)!important;margin-inline:auto!important
+  }
+  body:has(#mmd-model-welcome-v2:not([hidden])) .fold-header{grid-column:1/-1;min-height:68px}
+  body:has(#mmd-model-welcome-v2:not([hidden])) .fold-hero{
+    grid-column:1;grid-row:2;position:sticky;top:0;min-height:clamp(460px,62svh,700px);
+    background-position:50% top;padding-bottom:32px;border-radius:0 0 16px 16px;
+  }
+  html body #mmd-model-welcome-v2:not([hidden]) {grid-column:2;grid-row:2}
+  html body #mmd-model-welcome-v2 .mw2-shell {padding-top:36px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .fold-hero-copy {animation:fold-note .35s ease-out}
+  @keyframes fold-note {from{opacity:.75;transform:translateY(5px)}to{opacity:1;transform:none}}
+}
+</style>
 </html>
