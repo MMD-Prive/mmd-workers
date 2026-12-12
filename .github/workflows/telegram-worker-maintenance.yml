@@ -97,5 +97,5 @@ jobs:
       - name: Send one silent [TEST] BLACK CARD message to Membership (Topic 20)
         if: inputs.operation == 'blackcard-membership-smoke'
         env:
-          PAYMENTS_TELEGRAM_TOKEN: ${{ secrets.AUTH_SERVICE_PAYMENTS_TO_TELEGRAM }}
+          PAYMENTS_TELEGRAM_TOKEN: ${{ secrets.AUTH_SERVICE_PAYMENTS_TO_TELEGRAM || secrets.TELEGRAM_INTERNAL_TOKEN }}
         run: node scripts/telegram-workflow-operations.mjs blackcard-membership-smoke
