@@ -60,7 +60,8 @@ export async function readMyMmdVerifiedPointsContext(env = {}, session = {}, onV
       readPreloadOnMiss: session.strictIdentity === true, memberId: session.memberId,
     });
     const recoveryState = normalizeToken(recoveryStatus?.state);
-    if (["checking", "in_progress", "review_required"].includes(recoveryState)) {
+    const pending = ["checking", "in_progress", "review_required"].includes(recoveryState);
+    if (pending && !onVerifiedOwner) {
       return { state: "checking", recoveryState, pointsRecoveryPending: true };
     }
     if (recoveryState === "blocked") {
@@ -82,7 +83,8 @@ export async function readMyMmdVerifiedPointsContext(env = {}, session = {}, onV
     const formula = pointsFormula(member.memberId);
     if (!formula) return unavailable;
     // Keep the verified client identifier internal.
-    if (onVerifiedOwner) onVerifiedOwner(clientId);
+    if (onVerifiedOwner) onVerifiedOwner(clientId, pending);
+    if (pending) return { state: "checking", recoveryState, pointsRecoveryPending: true };
     const records = await airtableList(env, env.AIRTABLE_TABLE_POINTS_LEDGER || POINTS_LEDGER_TABLE, {
       filterByFormula: formula,
       maxRecords: MAX_RECORDS,

@@ -96,7 +96,7 @@ for(const mode of ["standard","premium"]) test("MY MMD and Kenji read identical 
   assert.deepEqual(history.items.map(item=>item.occurredAt),truth.service_history.dates);
   assert.match(reply,mode==="premium"?/Premium.*\n.*2572.*\n.*26.*รอยืนยัน 0.*หมดอายุ 0\nWallet 0 บาท/:/Standard.*\n.*2571.*\n.*133.*รอยืนยัน 30.*หมดอายุ 15\nWallet 80 บาท/);
 });
-for(const mode of ["ambiguous","mismatch","missing","blocked","recovery"])test("No extra reads before owner confirmation / "+mode,async t=>{
+for(const mode of ["ambiguous","mismatch","missing","blocked"])test("No extra reads before owner confirmation / "+mode,async t=>{
   const {reply,calls}=await scenario(t,mode);
   assert.ok(!calls.some(([,x])=>["Sessions","tblKvhl2zZm9yYBmT","tbl5dfnwjUFMLbnWL"].includes(x)));
   assert.doesNotMatch(reply,/80 บาท|133 แต้ม|รายการที่ยืนยันล่าสุด/);
@@ -115,6 +115,13 @@ for(const mode of ["wrongProof","duplicate","wrongAmount","reversed"])test("Pend
   const {truth}=await scenario(t,mode);
   assert.equal(truth.points.active_points,133);
   assert.equal(truth.points.pending_points,mode==="reversed"?0:null);
+});
+test("Pending recovery preserves independently linked history only",async t=>{
+  const {truth,calls}=await scenario(t,"recovery");
+  assert.deepEqual(truth.service_history.dates,["2025-04-10"]);
+  assert.equal(truth.points.status,"unavailable");
+  assert.equal(truth.wallet.status,"unavailable");
+  assert.ok(!calls.some(([,table])=>["tblKvhl2zZm9yYBmT","tbl5dfnwjUFMLbnWL"].includes(table)));
 });
 test("Owner changed mid-read",async t=>assert.equal((await scenario(t,"changedClient")).truth.service_history.status,"unavailable"));
 test("Foreign ledger never falls back to previous balance",async t=>assert.equal((await scenario(t,"ledgerOwner")).truth.points.status,"unavailable"));

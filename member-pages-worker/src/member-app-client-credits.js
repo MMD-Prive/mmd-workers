@@ -73,7 +73,9 @@ async function fetchAirtablePage(env, tableId, query = {}, signal) {
   const controller = new AbortController();
   const timer = signal ? undefined : setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const result = await fetch(url.toString(), { headers: { authorization: `Bearer ${token}`, accept: "application/json" }, signal: signal || controller.signal });
+    const init = { headers: { authorization: `Bearer ${token}`, accept: "application/json" }, signal: signal || controller.signal };
+    const result = env.AIRTABLE_HTTP?.fetch
+      ? await env.AIRTABLE_HTTP.fetch(new Request(url, init)) : await fetch(url.toString(), init);
     const payload = await result.json().catch(() => null);
     if (!result.ok || !payload || !Array.isArray(payload.records)) throw new Error(`AIRTABLE_${result.status}`);
     return payload;

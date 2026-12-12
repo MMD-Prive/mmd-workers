@@ -414,20 +414,21 @@ export async function handleKenjiLineMemberTruth(request, env = {}) {
   if (["points_status", "my_status"].includes(intent)) {
     // Use the same read-only, payment-source-guarded ledger as My MMD.
     // A profile snapshot is never a fallback for an unavailable current read.
-    const current = intent === "my_status" && projection.membership?.member_blocked === false
-      && ["active", "expiring_soon"].includes(projection.membership.lifecycle);
+    const showSummary = intent === "my_status" && projection.membership?.member_blocked === false
+      && ["active", "expiring_soon", "grace", "expired"].includes(projection.membership.lifecycle);
+    const canReadWallet = ["active", "expiring_soon"].includes(projection.membership.lifecycle);
     let details;
-    const context = intent === "my_status" && !current ? {} : await readMyMmdVerifiedPointsContext(
-      env, { memberId: resolved.memberId, lineUserId, strictIdentity: true }, current ? clientId => {
+    const context = intent === "my_status" && !showSummary ? {} : await readMyMmdVerifiedPointsContext(
+      env, { memberId: resolved.memberId, lineUserId, strictIdentity: true }, showSummary ? (clientId, pending) => {
         details = Promise.all([
-          readVerifiedWalletBalance(env, clientId, resolved.memberId),
+          canReadWallet && !pending ? readVerifiedWalletBalance(env, clientId, resolved.memberId) : {status:"unavailable"},
           readVerifiedLineServiceDates(env, lineUserId, new Date(), clientId),
         ]);
       } : undefined);
     if (details) [projection.wallet, projection.service_history] = await details;
     projection.points = context.sourceVerified === true && context.state === "resolved" && Number.isSafeInteger(context.confirmedBalance) && context.confirmedBalance >= 0
       ? { status: "verified", active_points: context.confirmedBalance,
-          ...(current ? { pending_points: context.pendingBalance, expired_points: context.expiredPoints } : {}),
+          ...(showSummary ? { pending_points: context.pendingBalance, expired_points: context.expiredPoints } : {}),
           valid_until: context.nearestExpiry || null, authority: "canonical_paid_points_source_guard_v1" }
       : { status: "unavailable", active_points: null };
   }

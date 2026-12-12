@@ -14,9 +14,12 @@ function verifiedDate(value) {
 
 function summaryDate(value) {
   if (!verifiedDate(value)) return "";
-  return new Intl.DateTimeFormat("th-TH", {
+  const date = new Date(value);
+  const iso = new Date(date.getTime() + 7 * 3600000).toISOString().slice(0,10);
+  const local = new Intl.DateTimeFormat("th-TH", {
     day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Bangkok",
-  }).format(new Date(value));
+  }).format(date);
+  return iso + " (" + local + ")";
 }
 
 function summaryLines(truth) {
@@ -33,8 +36,10 @@ function summaryLines(truth) {
     ? history.dates.slice(0, 3).map(verifiedDate).filter(Boolean) : null;
   const historyText = !dates || (history.dates.length > 0 && !dates.length) ? "รอตรวจสอบ"
     : dates.length ? `รายการที่ยืนยันล่าสุด ${dates.join(", ")}` : "ยังไม่พบรายการที่ยืนยัน";
-  const detail = truth.customer_status === "prospect" ? "" :
-    " · รอยืนยัน " + extra(points?.pending_points) + " · หมดอายุ " + extra(points?.expired_points) + "\nWallet " + wallet;
+  const breakdown = points?.status === "verified"
+    ? " · รอยืนยัน " + extra(points.pending_points) + " · หมดอายุ " + extra(points.expired_points) : "";
+  const detail = truth.customer_status === "prospect" ? "" : breakdown +
+    (["active","expiring_soon"].includes(truth.membership?.lifecycle) ? "\nWallet " + wallet : "");
   return `Points: ${balance}${detail}\nประวัติการใช้บริการ: ${historyText}`;
 }
 
@@ -59,7 +64,7 @@ export function resolveMembershipStatusReply(truth = {}, { inChatOnly = false, i
   const resolved = truth.ok === true && truth.authority === AUTHORITY && truth.identity_status === 'resolved';
   const prospect = includeSummary && resolved && truth.customer_status === 'prospect';
   const verified = resolved && Object.hasOwn(LABELS,m.level) && Object.hasOwn(STATES,m.lifecycle);
-  const verifiedSummary = includeSummary && (prospect || (verified && !m.member_blocked && ["active","expiring_soon"].includes(m.lifecycle)));
+  const verifiedSummary = includeSummary && (prospect || (verified && !m.member_blocked && ["active","expiring_soon","expired","grace"].includes(m.lifecycle)));
   let route = inChatOnly ? '' : STATUS_ENTRY;
   let text = 'ตอนนี้ยังตรวจยืนยันสถานะสมาชิกจากระบบไม่ได้ครับ ข้อความนี้ไม่ได้หมายความว่าสมาชิกหมดอายุ ไม่ต้องยืนยัน LINE หรือส่งหลักฐานเดิมซ้ำ ฝากข้อความให้เปอร์ตรวจต่อในแชตนี้ได้ครับ';
   let handoff = true;
