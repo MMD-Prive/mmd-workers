@@ -1,0 +1,50 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {runInNewContext} from 'node:vm';
+import {autoRenewal} from './renewal-auto.mjs';
+const origin='https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev';
+const env={QA_ENABLED:'true',MY_MMD_QA_MEMBER_SESSION:'true',QA_LIFF_ID:'2012247942-w3oDpgpB',QA_LINE_CHANNEL_ID:'2012247942'};
+const route='/member/liff?intent=renew&view=package';
+const subject='U'+'1'.repeat(32);
+const member={tier:'Standard',state:'active',expiresAt:'2030-12-31'};
+const get=path=>autoRenewal(new Request(origin+path),env,{});
+function lookup({record=member,identity=subject,privateMember=true,standard=true,body={id_token:'fake'},source=origin}={}){
+  return autoRenewal(new Request(origin+'/qa/renewal/current',{method:'POST',headers:{Origin:source,'Content-Type':'application/json'},body:JSON.stringify(body)}),env,{
+    readSmallBody:r=>r.text(),verifyLineToken:async()=>({subject:identity}),
+    stageAccess:async()=>({status:200,privateMember,subject,standard}),
+    skin:async r=>{assert.equal(r.url,origin+'/qa/next-lv/membership');return Response.json({member:record});}
+  });
+}
+test('direct and LINE state without a world, existing explicit routes unaffected',async()=>{
+  for(const path of [route,'/member/liff?liff.state='+encodeURIComponent('/?intent=renew&view=package')]){
+    const page=await (await get(path)).text();
+    assert.match(page,/ต่ออายุสมาชิก/);assert.doesNotMatch(page,/hype|my-mmd\/home/i);
+  }
+  for(const path of [route+'&world=private',route+'&world=public','/member/liff?intent=status']) assert.equal(await get(path),null);
+});
+test('Standard and Premium display only the current projection on repeated reads',async()=>{
+  for(const tier of ['Standard','Premium']) for(let i=0;i<2;i++){
+    const res=await lookup({standard:tier==='Standard',record:{...member,tier,hidden:'private'}});
+    assert.deepEqual(await res.json(),{ok:true,tier,expiresAt:member.expiresAt,simulation:true,example:tier==='Standard'?1000:2500});
+  }
+});
+test('denied identity, changed session, unapproved account and client-controlled package',async()=>{
+  for(const input of [{identity:null},{identity:'U'+'2'.repeat(32)},{privateMember:false},{source:'https://example.org'},{body:{id_token:'fake',tier:'Premium'}}])
+    assert.equal((await lookup(input)).ok,false);
+});
+test('malformed, restricted, simulated and mismatched membership never quote',async()=>{
+  for(const changes of [{expiresAt:'2030-02-30'},{state:'restricted'},{tier:'Premium'},{simulated:true}])
+    assert.equal((await lookup({record:{...member,...changes}})).ok,false);
+  assert.equal((await (await lookup({record:{...member,state:'expired',expiresAt:'2020-01-01'}})).json()).example,null);
+});
+test('rendered client stops after failed login, successful preview has no payment writes',async()=>{
+  const code=(await (await get(route)).text()).match(/<script nonce="[^"]+">([\s\S]+?)<\/script>/)[1];
+  for(const ok of [true,false]){
+    const calls=[],elements={};
+    await runInNewContext(code,{crypto,location:{origin},window:{addEventListener(){}},document:{getElementById:id=>elements[id]??={}},
+      liff:{init:async()=>{},isLoggedIn:()=>true,getIDToken:()=>'mock'},
+      fetch:async path=>{calls.push(path);return calls.length===1?Response.json({ok}):lookup();}});
+    if(ok){assert.equal(elements.tier.textContent,'Standard');elements.slip.onclick();elements.track.onclick();}
+    assert.deepEqual(calls,ok?['/member/api/liff/start','/qa/renewal/current']:['/member/api/liff/start']);
+  }
+});
