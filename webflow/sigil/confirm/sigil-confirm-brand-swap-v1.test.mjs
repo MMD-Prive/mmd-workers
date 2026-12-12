@@ -25,14 +25,17 @@ const pages = [
   { route: "payment-confirmation", scene: "payment", id: "mmd-payment-confirmation",
     markup: '<div class="mpc-brand"><strong>MMD Privé</strong></div><div class="mpc-card"><h1>ได้รับหลักฐานแล้วครับ</h1><p class="mpc-lead">กำลังตรวจยอด</p><a href="/member/my-mmd">MY MMD</a></div>',
     activate: (_, root) => { root.dataset.paymentWorld = "public"; },
+    activatePrivate: (_, root) => { root.setAttribute("data-payment-private-artwork", ""); },
   },
   { route: "job-confirmation", scene: "customer", id: "mmd-job-confirm-v16",
     markup: '<div class="mjc16__brand">MMD PRIVÉ</div><section class="mjc16__intro"><h1>นัดหมายของคุณ</h1></section>',
     activate: (_, root) => { root.dataset.workLane = "public_model"; },
+    activatePrivate: (_, root) => { root.dataset.workLane = "private_model"; },
   },
   { route: "job-model", scene: "model", id: "mmd-model-confirm-v15",
     markup: '<div class="mm15__brand">MMD</div><section class="mm15__intro"><h1>ยืนยันรับงาน</h1></section>',
     activate: doc => { doc.documentElement.dataset.modelJobBrand = "public_model"; },
+    activatePrivate: doc => { doc.documentElement.dataset.modelJobBrand = "private_model"; },
   },
 ];
 
@@ -67,20 +70,29 @@ for (const page of pages) {
     window.eval(src);
     await settle();
     assert.equal(root.hasAttribute("data-confirm-curated"), false);
-    assert.equal(doc.getElementById("curated-confirmation-artwork"), null);
+    assert.equal(doc.getElementById("confirmation-presentation"), null);
+    assert.equal(root.hasAttribute("data-confirm-surface"), false);
+
+    page.activatePrivate(doc, root);
+    await settle();
+    assert.equal(root.dataset.confirmSurface, "private");
+    assert.equal(root.hasAttribute("data-confirm-curated"), false);
+    assert.equal(root.querySelector("[data-confirm-intro] h1"), originalHeading);
 
     page.activate(doc, root);
     await settle();
     assert.equal(root.dataset.confirmCurated, page.scene);
+    assert.equal(root.dataset.confirmSurface, "curated");
     assert.equal(root.querySelector("h1"), originalHeading);
     assert.match(root.textContent, /MMD/);
-    assert.equal(doc.getElementById("curated-confirmation-artwork").href,
-      "https://cdn.jsdelivr.net/gh/MMD-Prive/mmd-workers@fixture/webflow/sigil/confirm/assets/curated/confirmation.css");
+    assert.equal(doc.getElementById("confirmation-presentation").href,
+      "https://cdn.jsdelivr.net/gh/MMD-Prive/mmd-workers@fixture/webflow/sigil/confirm/assets/confirmation.css");
 
     doc.documentElement.setAttribute("data-mmd-neutral", "1");
     await settle();
     assert.equal(root.hasAttribute("data-confirm-curated"), false);
     assert.equal(root.querySelector(".curated-confirm-label"), null);
+    assert.equal(root.hasAttribute("data-confirm-surface"), false);
     assert.equal(root.querySelector("h1"), originalHeading);
   });
 }
