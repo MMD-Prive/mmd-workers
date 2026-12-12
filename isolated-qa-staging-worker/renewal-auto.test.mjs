@@ -9,10 +9,9 @@ const subject='U'+'1'.repeat(32);
 const member={tier:'Standard',state:'active',expiresAt:'2030-12-31'};
 const get=path=>autoRenewal(new Request(origin+path),env,{});
 function lookup({record=member,identity=subject,privateMember=true,standard=true,body={id_token:'fake'},source=origin}={}){
-  return autoRenewal(new Request(origin+'/qa/renewal/current',{method:'POST',headers:{Origin:source,'Content-Type':'application/json'},body:JSON.stringify(body)}),env,{
+  return autoRenewal(new Request(origin+'/qa/renewal/current',{method:'POST',headers:{Origin:source,'Content-Type':'application/json'},body:JSON.stringify(body)}),{...env,QA_STANDARD_READER:{readRenewalView:async (s,p)=>{assert.equal(s,subject);assert.equal(p,'premium');return record;}}},{
     readSmallBody:r=>r.text(),verifyLineToken:async()=>({subject:identity}),
-    stageAccess:async()=>({status:200,privateMember,subject,standard}),
-    skin:async r=>{assert.equal(r.url,origin+'/qa/next-lv/membership');return Response.json({member:record});}
+    stageAccess:async()=>({status:200,privateMember,subject,standard,premiumSubject:'premium'}),
   });
 }
 test('direct and LINE state without a world, existing explicit routes unaffected',async()=>{
@@ -47,4 +46,11 @@ test('rendered client stops after failed login, successful preview has no paymen
     if(ok){assert.equal(elements.tier.textContent,'Standard');elements.slip.onclick();elements.track.onclick();}
     assert.deepEqual(calls,ok?['/member/api/liff/start','/qa/renewal/current']:['/member/api/liff/start']);
   }
+});
+
+test('no matching LINE account is distinct from outage and discloses no offer',async()=>{
+  const result=await lookup({record:{state:'not_linked',tier:'Premium',hidden:'private'}});
+  assert.equal(result.status,200);
+  assert.deepEqual(await result.json(),{ok:true,state:'not_linked'});
+  assert.equal((await lookup({record:null})).status,503);
 });
