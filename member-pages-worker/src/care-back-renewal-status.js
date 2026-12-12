@@ -2,9 +2,20 @@ import { premium90Window, previewPremium90 } from "../../scripts/care-back-phase
 
 const unavailable = { paymentStatus: "unavailable", premium90: "review" };
 
+// Renewal uses the membership payment rail. Only accept its server-owned
+// Premium session and the matching stable checkout reference, never a signup.
+export async function isPremiumRenewalSnapshot(payment) {
+  if (!payment?.paymentRef || payment.packageCode !== 'premium') return false;
+  if (payment.paymentStage === 'renewal') return true;
+  if (payment.paymentStage !== 'membership' || !/^liffrenew_premium_[a-f0-9]{24}$/.test(payment.sessionId)) return false;
+  const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(payment.sessionId+':membership'));
+  const ref = 'pay_'+Array.from(new Uint8Array(digest).slice(0,12),b=>b.toString(16).padStart(2,'0')).join('');
+  return payment.paymentRef === ref;
+}
+
 export async function readCareBackRenewalStatus(service, session) {
   const payment = session.paymentSnapshot;
-  if (!payment?.paymentRef || payment.paymentStage !== "renewal" || payment.packageCode !== "premium") {
+  if (!await isPremiumRenewalSnapshot(payment)) {
     return { ...unavailable, paymentStatus: "no_session_renewal" };
   }
   if (!service) return unavailable;

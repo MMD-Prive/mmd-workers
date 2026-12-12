@@ -1,3 +1,4 @@
+import {ownerReview,pilotConfigured} from './renewal-final-call.js';
 import {renewalSkin} from './direct-renewal-skin.js';
 import {readMemberAppSession} from './member-app-api.js';
 import {handleLiffRenewalCard} from './liff-renewal-card.js';
@@ -20,8 +21,16 @@ function renewalEntry(url){
 
 export async function directRenewal(request,env){
   const url=new URL(request.url);
-  if(url.origin!==origin || env.LIFF_DIRECT_RENEWAL_ENABLED!=='true' ||
+  if(url.origin!==origin ||
      env.LIFF_RENEWAL_CARD_ENABLED!=='true' || env.LINE_LIFF_ID!=='2010862595-yT4DCEMc')return null;
+  if(url.pathname===root+'owner-review')return ownerReview(request,env);
+  const nested=url.searchParams.get('liff.state')||url.searchParams.get('liff_state')||'';
+  const tags=[...url.searchParams.getAll('pilot'),...new URLSearchParams(nested.slice(nested.indexOf('?')+1)).getAll('pilot')];
+  if(tags.includes('final-call') && /^\/member\/liff\/?$/.test(url.pathname) && renewalEntry(url)){
+    if(!tags.every(t=>t==='final-call') || !pilotConfigured(env) || request.method!=='GET')return denied(404);
+    return render(true);
+  }
+  if(env.LIFF_RENEWAL_OWNER_PREVIEW==='true'||env.LIFF_DIRECT_RENEWAL_ENABLED!=='true')return null;
   if(request.method==='GET' && /^\/member\/liff\/?$/.test(url.pathname) && renewalEntry(url))return render();
   if(![root+'offer',root+'purchase'].includes(url.pathname) || request.headers.get('X-MMD-Renewal-View')!=='direct-v1')return null;
   const buy=url.pathname===root+'purchase';
@@ -35,7 +44,7 @@ export async function directRenewal(request,env){
   },{readSession:readMemberAppSession});
 }
 
-export async function renewalClient(){
+export async function renewalClient(pilot=false){
   const el=id=>document.getElementById(id);
   const status=el('status'), pay=el('pay');
   const stop=message=>{
@@ -58,7 +67,7 @@ export async function renewalClient(){
     if(data.ok!==true)throw new Error('invalid');
     return data;
   };
-  const route='/member/liff?intent=renew&view=package';
+  const route='/member/liff?intent=renew&view=package'+(pilot?'&pilot=final-call':'');
   el('retry').onclick=()=>location.replace(route);
   window.addEventListener('pageshow',e=>{if(e.persisted)location.replace(route)});
   try {
@@ -69,6 +78,20 @@ export async function renewalClient(){
     const start=await call('start',{id_token,liff_intent:'renew'});
     if(!start.data?.member_resolved || start.data.identity_state!=='existing_member')
       return stop('ไม่พบสมาชิกที่เชื่อมกับบัญชี LINE นี้ กรุณาตรวจสอบกับผู้ดูแลก่อนชำระเงิน');
+    if(pilot){
+      const review=await call('renewal/owner-review');
+      if(review.status!=='preview'||review.payment_available!==false)return stop('ต้องตรวจสอบสถานะสมาชิกก่อนต่ออายุ');
+      const labels={applied:'ได้รับแล้ว',review:'รอตรวจ',check:'เข้าเกณฑ์ตรวจสิทธิ์',outside:'ไม่เข้าเกณฑ์',closed:'ปิดตรวจสิทธิ์แล้ว',eligible:'เข้าเกณฑ์ รอบันทึกสิทธิ์'};
+      el('tier').textContent=review.package_label;
+      el('expiry').textContent=day(review.current_expires_at);
+      el('term').textContent=review.membership_years+' ปี';
+      el('price').textContent=new Intl.NumberFormat('th-TH').format(review.amount_thb)+' บาท';
+      el('one').textContent=labels[review.care.onePlusOne]||labels.review;
+      el('ninety').textContent=labels[review.care.premium90]||labels.review;
+      status.textContent='ตรวจสอบสิทธิ์เท่านั้น ยังไม่มีการเรียกเก็บเงิน';
+      el('quote').hidden=false;
+      return;
+    }
     const q=await call('renewal/offer');
     if(q.schema!=='mmd_liff_renewal_offer_v1'||q.status!=='ready'||q.payment_available!==true||
       !['standard','premium'].includes(q.package_code)||!Number.isSafeInteger(q.amount_thb)||q.amount_thb<=0||
@@ -102,18 +125,18 @@ export async function renewalClient(){
   }catch{stop('ยังตรวจสอบข้อมูลไม่ได้ กรุณาลองใหม่อีกครั้ง');}
 }
 
-function render(){
+function render(pilot=false){
   const nonce=crypto.randomUUID().replaceAll('-','');
   return new Response(`<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SĪGIL · ต่ออายุสมาชิก</title>${renewalSkin(nonce,'SĪGIL')}<h1>ต่ออายุสมาชิก</h1>
 <p id="status" role="status">กำลังยืนยันบัญชี LINE</p>
 <section hidden id="quote"><div>แพ็กเกจ<strong id="tier"></strong></div>
 <div>วันหมดอายุเดิม<strong id="expiry"></strong></div><div>ระยะเวลาที่ต่อ<strong id="term"></strong></div>
-<div id="bonus" hidden></div><div>คาดว่าจะหมดอายุ<strong id="after"></strong></div>
-<div>ยอดชำระ<strong id="price"></strong></div></section>
+${pilot?'<div>CARE BACK 1+1 ปี<strong id="one"></strong></div><div>Premium +90 วัน<strong id="ninety"></strong></div><p>1+1 ปี สำหรับผู้สมัครก่อน 30 ก.ย. 2569 ที่ยังไม่เคยรับสิทธิ์</p><p>สมัครหรือต่อ Premium ตั้งแต่ 27 พ.ย. 2569 รับเพิ่ม 90 วันได้ครั้งเดียวต่อบัญชี</p><p>ปิดตรวจสิทธิ์ 1+1 และยืนยันยอด Premium วันที่ 13 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย</p>':'<div id="bonus" hidden></div><div>คาดว่าจะหมดอายุ<strong id="after"></strong></div>'}
+<div>${pilot?'ยอดต่ออายุเบื้องต้น':'ยอดชำระ'}<strong id="price"></strong></div></section>
 <button id="pay" hidden>ไปชำระเงิน</button><button id="retry" hidden>ตรวจสอบอีกครั้ง</button>
 <footer>สิทธิ์ใหม่จะมีผลเมื่อยืนยันยอดและบันทึกสิทธิ์แล้ว</footer></div></main>
-<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script><script nonce="${nonce}">(${renewalClient.toString()})()</script></html>`,
+<script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script><script nonce="${nonce}">(${renewalClient.toString()})(${pilot})</script></html>`,
     {headers:{'content-type':'text/html; charset=utf-8','cache-control':'private, no-store','referrer-policy':'no-referrer',
       'content-security-policy':`default-src 'none'; img-src data:; script-src 'nonce-${nonce}' https://static.line-scdn.net; style-src 'nonce-${nonce}'; connect-src 'self' https://api.line.me https://liff.line.me https://access.line.me https://liffsdk.line-scdn.net; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`}});
 }
