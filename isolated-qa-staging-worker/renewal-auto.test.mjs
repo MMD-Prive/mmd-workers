@@ -54,3 +54,30 @@ test('no matching LINE account is distinct from outage and discloses no offer',a
   assert.deepEqual(await result.json(),{ok:true,state:'not_linked'});
   assert.equal((await lookup({record:null})).status,503);
 });
+
+test('sample uses no login, network or stored profile and resets each scenario',async()=>{
+  const page=await (await get(route)).text();
+  assert.doesNotMatch(page,/liff.logout|ใช้บัญชี LINE อื่น/);
+  assert.match(page,/href="\/qa\/renewal\/sample"/);
+  const path='/qa/renewal/sample';
+  const res=await get(path);
+  assert.match(res.headers.get('content-security-policy'),/connect-src 'none'/);
+  const html=await res.text();
+  assert.doesNotMatch(html,/liff\.|fetch\(|id_token/);
+  const code=html.match(/<script nonce="[^"]+">([\s\S]+?)<\/script>/)[1];
+  const n={};
+  runInNewContext(code,{document:{getElementById:id=>n[id]??={}}});
+  for(let i=0;i<4;i++){
+    n.cases.selectedIndex=i;
+    n.cases.onchange();
+    assert.equal(n.result.hidden,true);
+    n.slip.onclick();assert.match(n.progress.textContent,/^01/);
+    n.track.onclick();assert.match(n.progress.textContent,/^02/);
+    assert.equal(n.after.textContent,'');
+    n.finish.onclick();assert.match(n.progress.textContent,/^03/);
+    assert.equal(n.result.hidden,false);
+  }
+  assert.equal(await autoRenewal(new Request('https://example.org'+path),env,{}),null);
+  assert.equal((await autoRenewal(new Request(origin+path),{},{})).status,404);
+  assert.equal((await autoRenewal(new Request(origin+path,{method:'POST'}),env,{})).status,405);
+});
