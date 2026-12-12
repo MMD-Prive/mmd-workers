@@ -106,11 +106,18 @@ test('maintenance is one opt-in operation with per-step credentials, not a deplo
   const source = read('telegram-worker-maintenance.yml');
   assert.match(source, /default: none/);
   assert.doesNotMatch(source, /^    env:/m);
-  for (const operation of ['webhook', 'menu', 'premium-room', 'topic-smoke']) {
+  for (const operation of ['webhook', 'menu', 'premium-room', 'topic-smoke', 'blackcard-membership-smoke']) {
     assert.equal(source.split(`if: inputs.operation == '${operation}'`).length - 1, 1);
     assert.match(source, new RegExp(`run: node scripts/telegram-workflow-operations.mjs ${operation}\\n`));
   }
   assert.doesNotMatch(source, /wrangler|sync-routes|CLOUDFLARE_ROUTES|--retry|secret put/);
+  assert.match(source, /^          - blackcard-membership-smoke$/m);
+  assert.match(source, /\|blackcard-membership-smoke\) ;;/);
+  const smoke = source.split('      - name: ').find(step => step.includes("if: inputs.operation == 'blackcard-membership-smoke'"));
+  assert.deepEqual(smoke.trim().split('\n').slice(2).map(line => line.trim()), [
+    'env:', 'PAYMENTS_TELEGRAM_TOKEN: ${{ secrets.AUTH_SERVICE_PAYMENTS_TO_TELEGRAM }}',
+    'run: node scripts/telegram-workflow-operations.mjs blackcard-membership-smoke',
+  ]);
   for (const file of files.slice(0, 3)) assert.match(read(file), /group: deploy-telegram-worker-production/);
 });
 

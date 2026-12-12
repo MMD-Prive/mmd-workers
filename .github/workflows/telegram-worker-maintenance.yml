@@ -28,6 +28,7 @@ on:
           - premium-room
           - topic-smoke
           - membership-caption-smoke
+          - blackcard-membership-smoke
 
 concurrency:
   group: deploy-telegram-worker-production
@@ -63,7 +64,7 @@ jobs:
           OPERATION: ${{ inputs.operation }}
         run: |
           case "$OPERATION" in
-            webhook|menu|premium-room|topic-smoke|membership-caption-smoke) ;;
+            webhook|menu|premium-room|topic-smoke|membership-caption-smoke|blackcard-membership-smoke) ;;
             *) exit 1 ;;
           esac
       - name: Repair webhook only
@@ -92,3 +93,9 @@ jobs:
         env:
           PAYMENTS_TELEGRAM_TOKEN: ${{ secrets.AUTH_SERVICE_PAYMENTS_TO_TELEGRAM || secrets.INTERNAL_API_TOKEN || secrets.TELEGRAM_INTERNAL_TOKEN }}
         run: node scripts/telegram-membership-caption-smoke.mjs
+
+      - name: Send one silent [TEST] BLACK CARD message to Membership (Topic 20)
+        if: inputs.operation == 'blackcard-membership-smoke'
+        env:
+          PAYMENTS_TELEGRAM_TOKEN: ${{ secrets.AUTH_SERVICE_PAYMENTS_TO_TELEGRAM }}
+        run: node scripts/telegram-workflow-operations.mjs blackcard-membership-smoke
