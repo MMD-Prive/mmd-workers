@@ -1,11 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {directRenewal} from '../src/direct-renewal.js';
+import {handleStart} from '../src/liff-identity-foundation.js';
+import {resolveMemberEntitlements} from '../../auth-worker/src/member-entitlement-resolver.js';
 import {runInNewContext} from 'node:vm';
 
 class MemoryKv {
   constructor() { this.map = new Map(); }
   async get(key, type) { const v = this.map.get(key); return v == null ? null : type === "json" ? JSON.parse(v) : v; }
+  async delete(key) { this.map.delete(key); }
   async put(key, value) { this.map.set(key, String(value)); }
 }
 async function hmacHex(secret, value) {
@@ -27,16 +30,28 @@ async function lineFixture({ tier = "Standard", expires, paymentUrl = "https://m
     member_profile: { tier, membership_status:"active", membership_expires_at: expires },
   }));
   const calls = [];
+  const profile = {member_id:'mem_1',tier,membership_status:'active',membership_expires_at:expires};
+  const capability = 'private_'+tier.toLowerCase();
+  const truth = {member_exists:memberExists,member_id:'mem_1',profile,
+    entitlement_snapshot:{schema_version:'my_mmd_entitlement_resolver_v1',source_status:'verified',
+      fail_closed:true,member_blocked:false,fast_trust:null,
+      entitlements:[{capability,lifecycle:'active',expire_at:expires,package_code:tier.toLowerCase()}]}};
+  const reads = [];
   const env = {
+    MEMBER_STATUS_RESOLVER_SECRET:secret,
+    MEMBER_STATUS_RESOLVER:{async fetch(request){
+      reads.push([request.method,request.url,await request.json()]);
+      return Response.json({ok:true,data:truth});
+    }},
     LIFF_GATEWAY_STORE: { async upsertSession() {}, async recordDecision() {}, async loadScreen() {}, async resolvePackage() {}, async hasHallAudienceInventory() {}, async ensureRenewalPaymentSession() { return { record_id: "recRenewalMock0001" }; } },
     LIFF_DIRECT_RENEWAL_ENABLED:"true",LINE_LIFF_ID:"2010862595-yT4DCEMc",LIFF_RENEWAL_CARD_ENABLED: flag, LIFF_SESSION_SECRET: secret, LIFF_IDENTITY_KV: kv,
     PAYMENTS_WORKER: { async fetch(request) {
       const body = await request.json(); calls.push(body);
-      return Response.json({ ok: true, payment_ref: "pay_renew_1", session_id: body.session_id, customer_payment_url: paymentUrl, unified_payment_flow: "v1" });
+      return Response.json({ ok: true, payment_ref: await stablePaymentRef(body.session_id,"membership"), session_id: body.session_id, customer_payment_url: paymentUrl, unified_payment_flow: "v1" });
     } },
   };
   const headers = { "X-MMD-Renewal-View":"direct-v1",origin: "https://mmdbkk.com", cookie: "__Host-mmd_liff_session=" + token, "content-type": "application/json" };
-  return { env, calls, kv, key, headers };
+  return { env, calls, kv, key, headers, truth, reads };
 }
 const future = () => new Date(Date.now() + 120 * 86400000).toISOString();
 const post = (fx, body) => directRenewal(new Request(BUY, { method: "POST", headers: fx.headers, body: JSON.stringify(body) }), fx.env);
@@ -358,4 +373,114 @@ test('Owner UI inside LIFF opens only start and owner review, never purchase eve
   assert.deepEqual(seen,['/member/api/liff/start','/member/api/liff/renewal/owner-review']);
   assert.equal(nodes.ninety.textContent,'รอตรวจ');assert.equal(nodes.quote.hidden,false);
   assert.equal(nodes.pay.hidden,true);assert.equal(nodes.pay.onclick,undefined);
+});
+
+test('A changed canonical expiry stops a purchase even if LINE session data has not changed',async()=>{
+  const fx=await lineFixture({expires:future()});
+  const quote=await (await directRenewal(new Request(OFFER,{headers:fx.headers}),fx.env)).json();
+  assert.ok(quote.quote_key);
+  fx.headers['X-MMD-Renewal-Quote']=quote.quote_key;
+  const before=fx.kv.map.get(fx.key);
+  fx.truth.profile.membership_expires_at='2034-03-01';
+  fx.truth.entitlement_snapshot.entitlements[0].expire_at='2034-03-01T00:00:00Z';
+  let writes=0;
+  fx.env.LIFF_GATEWAY_STORE.ensureRenewalPaymentSession=async()=>{writes++};
+  const response=await post(fx,{package_code:'standard'});
+  assert.equal(response.status,409);
+  assert.equal(writes,0);
+  assert.equal(fx.calls.length,0);
+  assert.equal(fx.kv.map.get(fx.key),before);
+  assert.deepEqual(fx.reads,Array(2).fill(['POST','https://mmd-auth-worker.internal/__internal/member-profile/read',
+    {line_user_id:UID,purpose:'liff_member_profile_read'}]));
+});
+
+test('Unresolved, protected or inconsistent live member data never produces a direct quote',async()=>{
+  for(const change of ['blocked','wrong-id','nested-id','changed-tier','unavailable','fast-trust','vip',
+    'missing-term','later-term','resolver-down','no-binding','duplicate-term','revoked','checking','package-mismatch']){
+    const fx=await lineFixture({tier:'Premium',expires:future()});
+    const {profile,entitlement_snapshot:snapshot}=fx.truth;
+    if(change==='blocked')snapshot.member_blocked=true;
+    if(change==='wrong-id')fx.truth.member_id='mem_2';
+    if(change==='nested-id')profile.customer_360={member:{...profile,member_id:'mem_2'}};
+    if(change==='changed-tier')profile.tier='Standard';
+    if(change==='unavailable')snapshot.source_status='unavailable';
+    if(change==='fast-trust')snapshot.fast_trust={active:true};
+    if(change==='vip')snapshot.entitlements.push({capability:'vip',lifecycle:'active'});
+    if(change==='missing-term')snapshot.entitlements=[];
+    if(change==='later-term')snapshot.entitlements.push({...snapshot.entitlements[0],lifecycle:'pending',expire_at:'2035-01-01T00:00:00Z'});
+    if(change==='resolver-down')fx.env.MEMBER_STATUS_RESOLVER.fetch=async()=>{throw Error('offline')};
+    if(change==='no-binding')delete fx.env.MEMBER_STATUS_RESOLVER;
+    if(change==='duplicate-term')snapshot.entitlements.push({...snapshot.entitlements[0]});
+    if(change==='package-mismatch')snapshot.entitlements[0].package_code='standard';
+    if(change==='revoked')snapshot.entitlements[0].lifecycle='revoked';
+    if(change==='checking')profile.membership_status='checking';
+    const result=await (await directRenewal(new Request(OFFER,{headers:fx.headers}),fx.env)).json();
+    assert.equal(result.quote_key,undefined,change);
+    assert.notEqual(result.payment_available,true,change);
+    assert.equal(fx.calls.length,0);
+    assert.doesNotMatch(JSON.stringify(result),/mem_1|mem_2|offline|customer_payment_url/);
+  }
+});
+
+test('A direct checkout must not fall through to the old payment handler after rollback',async()=>{
+  const fx=await lineFixture({expires:future()});
+  fx.env.LIFF_DIRECT_RENEWAL_ENABLED='false';
+  assert.equal((await post(fx,{package_code:'standard'}))?.status,409);
+  assert.equal(fx.calls.length,0);
+  delete fx.headers['X-MMD-Renewal-View'];
+  assert.equal(await post(fx,{package_code:'standard'}),null);
+});
+
+test('A mismatched payment reference cannot be saved or used as a checkout link',async()=>{
+  const fx=await lineFixture({expires:future()});
+  const quote=await (await directRenewal(new Request(OFFER,{headers:fx.headers}),fx.env)).json();
+  fx.headers['X-MMD-Renewal-Quote']=quote.quote_key;
+  const before=fx.kv.map.get(fx.key);
+  fx.env.PAYMENTS_WORKER.fetch=async request=>Response.json({ok:true,unified_payment_flow:'v1',
+    session_id:(await request.json()).session_id,payment_ref:'pay_'+'9'.repeat(24),
+    customer_payment_url:'https://mmdbkk.com/pay/checkout?t=fixture'});
+  const response=await post(fx,{package_code:'standard'});
+  assert.equal(response.status,502);
+  assert.equal((await response.json()).customer_payment_url,undefined);
+  assert.equal(fx.kv.map.get(fx.key),before);
+});
+
+for(const tier of ['Standard','Premium'])test(tier+' LINE start, fresh offer and purchase preserve Bangkok expiry and reject intra-day drift',async()=>{
+  const fx=await lineFixture({tier,expires:'2031-01-15'});
+  const code=tier.toLowerCase();
+  fx.env.LINE_LOGIN_CHANNEL_ID='fixture-channel';
+  fx.env.LINE_ID_TOKEN_VERIFIER={fetch:async()=>Response.json({sub:UID,aud:'fixture-channel',exp:Date.now()/1000+300})};
+  fx.env.LIFF_GATEWAY_STORE.upsertSession=async()=>({record_id:'recGatewayFixture'});
+  fx.truth.profile.customer_360={member:{...fx.truth.profile}};
+  const exact='2031-01-14T18:15:00.000Z';
+  const term=expire_at=>({...resolveMemberEntitlements([{fields:{
+    capability:'private_'+code,package_code:code,access_status:'active',expire_at
+  }}]),source_status:'verified'});
+  fx.truth.entitlement_snapshot=term(exact);
+  const start=await handleStart(new Request('https://mmdbkk.com/member/api/liff/start',{
+    method:'POST',headers:{origin:'https://mmdbkk.com','content-type':'application/json'},
+    body:JSON.stringify({id_token:'test-only',liff_intent:'renew'})
+  }),fx.env);
+  assert.equal(start.status,200);
+  const data=(await start.json()).data;
+  assert.equal(data.member_resolved,true);
+  assert.equal(data.identity_state,'existing_member');
+  fx.headers.cookie=start.headers.get('set-cookie').split(';')[0];
+  const offer=async()=> (await directRenewal(new Request(OFFER,{headers:fx.headers}),fx.env)).json();
+  const quote=await offer();
+  assert.equal(quote.current_expires_at,exact);
+  assert.equal(quote.renewal_starts_at,exact);
+  assert.equal(quote.payment_available,true);
+  fx.headers['X-MMD-Renewal-Quote']=quote.quote_key;
+  fx.truth.entitlement_snapshot=term('2031-01-14T18:45:00.000Z');
+  assert.equal((await post(fx,{package_code:code})).status,409);
+  assert.equal(fx.calls.length,0);
+  fx.headers['X-MMD-Renewal-Quote']=(await offer()).quote_key;
+  const purchase=await (await post(fx,{package_code:code})).json();
+  assert.equal(purchase.ok,true);
+  assert.equal(purchase.entitlement_granted,false);
+  assert.equal(purchase.official_verification_required,true);
+  assert.equal(fx.calls.length,1);
+  assert.equal(fx.calls[0].amount,code==='standard'?1000:2500);
+  assert.equal(fx.reads.length,5);
 });

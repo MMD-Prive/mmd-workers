@@ -650,7 +650,7 @@ function safeProtectedPackageLabel(value) { const code = String(value || "").tri
 function safeCalendarDate(value) { const text = String(value || "").trim(); const direct = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text); if (direct && validCalendarDate(direct[1], direct[2], direct[3])) return text; const parsed = Date.parse(text); if (!Number.isFinite(parsed)) return null; return new Date(parsed).toISOString().slice(0, 10); }
 function validCalendarDate(yearText, monthText, dayText) { const year = Number(yearText); const month = Number(monthText); const day = Number(dayText); const value = new Date(Date.UTC(year, month - 1, day)); return value.getUTCFullYear() === year && value.getUTCMonth() === month - 1 && value.getUTCDate() === day; }
 
-async function readCanonicalMemberProfile(env, lineUserId) {
+export async function readCanonicalMemberProfile(env, lineUserId) {
   const resolver = env.MEMBER_STATUS_RESOLVER; const secret = String(env.MEMBER_STATUS_RESOLVER_SECRET || "");
   if (!resolver?.fetch || secret.length < 32) return null;
   const controller = new AbortController(); const timeout = setTimeout(() => controller.abort(), 10000);

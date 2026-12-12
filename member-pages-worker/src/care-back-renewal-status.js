@@ -8,9 +8,12 @@ export async function isPremiumRenewalSnapshot(payment) {
   if (!payment?.paymentRef || payment.packageCode !== 'premium') return false;
   if (payment.paymentStage === 'renewal') return true;
   if (payment.paymentStage !== 'membership' || !/^liffrenew_premium_[a-f0-9]{24}$/.test(payment.sessionId)) return false;
-  const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(payment.sessionId+':membership'));
-  const ref = 'pay_'+Array.from(new Uint8Array(digest).slice(0,12),b=>b.toString(16).padStart(2,'0')).join('');
-  return payment.paymentRef === ref;
+  return payment.paymentRef === await renewalPaymentRef(payment.sessionId);
+}
+
+export async function renewalPaymentRef(sessionId) {
+  const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(sessionId+':membership'));
+  return 'pay_'+Array.from(new Uint8Array(digest).slice(0,12),b=>b.toString(16).padStart(2,'0')).join('');
 }
 
 export async function readCareBackRenewalStatus(service, session) {
