@@ -1,3 +1,4 @@
+import { membershipNoticePanel } from './kenji-membership-panel.mjs';
 import { readKenjiRuntimeControlVersions } from './kenji-control-actions.js';
 
 export const OWNER_LINE_PAGE = '/internal/ceo/kenji-control';
@@ -182,7 +183,7 @@ export async function handleOwnerLinePage(request, env, actor, page) {
   }
   const response = await page();
   if (!response.ok || !response.headers.get('content-type')?.includes('text/html')) return response;
-  const rewritten = new HTMLRewriter().on('body', { element(element) { element.prepend(ownerLinePanel(), { html: true }); } }).transform(response);
+  const rewritten = new HTMLRewriter().on('body', { element(element) { element.prepend(ownerLinePanel() + membershipNoticePanel(), { html: true }); } }).transform(response);
   const result = new Response(rewritten.body, rewritten);
   for (const [key, value] of Object.entries(headers)) result.headers.set(key, value);
   result.headers.delete('content-length');
