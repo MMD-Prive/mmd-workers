@@ -52,16 +52,7 @@ async function client(route, read) {
     const result=await post(read,{id_token});
     if(!result) return stop('ยังยืนยันแพ็กเกจของบัญชีนี้ไม่ได้ ระบบยังไม่ได้สร้างรายการชำระ');
     if(result.state==='not_linked'){
-      status.textContent='ยังไม่พบข้อมูลสมาชิกที่เชื่อมกับ LINE นี้ในระบบทดสอบ กรุณาใช้บัญชี LINE เดิมที่สมัครสมาชิก';
-      el('switch').hidden=false;
-      el('switch').onclick=()=>{
-        const redirectUri=location.origin+route;
-        try {
-          if(liff.isInClient()) return liff.openWindow({url:redirectUri,external:true});
-          if(liff.isLoggedIn()) liff.logout();
-          liff.login({redirectUri});
-        } catch {stop('กรุณาเปิดลิงก์นี้ด้วยบัญชี LINE เดิมที่สมัครสมาชิก');}
-      };
+      status.textContent='ยังไม่พบสมาชิกที่เชื่อมกับ LINE นี้ในระบบทดสอบ ลองดูขั้นตอนด้วยข้อมูลจำลองได้โดยไม่ต้องเปลี่ยนบัญชี';
       el('retry').hidden=false;
       return;
     }
@@ -77,18 +68,72 @@ async function client(route, read) {
   } catch (error) {stop(error.hint || 'ตรวจสอบไม่สำเร็จ กรุณาลองอีกครั้ง');}
 }
 
+function preview(){
+  const el=id=>document.getElementById(id);
+  function show(tier,price,bonus,after){
+    el('tier').textContent=tier;
+    el('price').textContent=price+' บาท';
+    el('bonus').textContent=bonus;
+    el('slip').disabled=false;
+    el('track').hidden=true;
+    el('finish').hidden=true;
+    el('result').hidden=true;
+    el('after').textContent='';
+    el('progress').textContent='';
+    el('slip').onclick=()=>{
+      el('slip').disabled=true;
+      el('progress').textContent='01 รับหลักฐานแล้ว · จำลอง';
+      el('track').hidden=false;
+    };
+    el('track').onclick=()=>{
+      el('track').hidden=true;
+      el('progress').textContent='02 กำลังตรวจสอบ · จำลอง';
+      el('finish').hidden=false;
+    };
+    el('finish').onclick=()=>{
+      el('finish').hidden=true;
+      el('progress').textContent='03 ต่ออายุสำเร็จ · จำลอง';
+      el('after').textContent=after;
+      el('result').hidden=false;
+    };
+  }
+  const cases=[
+    ['Standard','1,000','ต่ออายุ 1 ปี','31 ธ.ค. 2570'],
+    ['Premium','2,500','ต่ออายุ 1 ปี','31 ธ.ค. 2570'],
+    ['Premium','2,500','CARE BACK · 1+1 ปี','31 ธ.ค. 2571'],
+    ['Premium','2,500','ต่ออายุ 1 ปี + 90 วัน','30 มี.ค. 2571']
+  ];
+  el('cases').onchange=()=>show(...cases[el('cases').selectedIndex]);
+  el('cases').selectedIndex=0;
+  el('cases').onchange();
+}
+
+function samplePage(){
+  const nonce=crypto.randomUUID().replaceAll('-','');
+  return new Response(`<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ทดลองต่ออายุสมาชิก</title>
+<style nonce="${nonce}">*{box-sizing:border-box}body{margin:0;background:#121415;color:#fff6e8;font:16px/1.55 system-ui,sans-serif}main{max-width:28rem;margin:auto;padding:36px 20px}small{letter-spacing:.15em;color:#d9c196}h1{margin:8px 0;font-size:1.6rem}p{color:#dbcdb8;margin:8px 0 18px}section{padding:18px;border-radius:22px;background:#222627;margin:18px 0}div{display:flex;justify-content:space-between;gap:10px;margin:8px 0}strong{color:#f6ddb3}select,button{display:block;width:100%;border:0;border-radius:15px;font:inherit;padding:13px;margin:10px 0}select{background:#303434;color:#fff6e8}button{background:#d6bd93;color:#191919;font-weight:650}button:disabled{opacity:.55}[hidden]{display:none}#progress{color:#f1d3a2;font-weight:600;text-align:center}</style>
+<main data-mmd-app="2027"><small>RENEWAL · DEMO</small><h1>ทดลองต่ออายุสมาชิก</h1>
+<p>ข้อมูลจำลองทั้งหมด ไม่มีการเก็บเงินหรือเปลี่ยนสิทธิ์สมาชิก</p>
+<label for="cases">เลือกกรณีทดสอบ</label><select id="cases"><option>Standard</option><option>Premium</option><option>CARE BACK 1+1 ปี</option><option>Premium +90 วัน</option></select>
+<section><div>แพ็กเกจ<strong id="tier"></strong></div><div>หมดอายุเดิม<strong>31 ธ.ค. 2569</strong></div><div>ระยะเวลา<strong id="bonus"></strong></div><div>ยอดตัวอย่าง<strong id="price"></strong></div><div hidden id="result">หมดอายุใหม่<strong id="after"></strong></div></section>
+<button id="slip">ส่งสลิปตัวอย่าง</button><p id="progress" role="status"></p><button id="track" hidden>ติดตามผลตัวอย่าง</button><button id="finish" hidden>จำลองการยืนยันยอดและบันทึกสิทธิ์</button>
+<p>ราคาและโปรโมชันเป็นตัวอย่างสำหรับดูหน้าจอเท่านั้น</p></main>
+<script nonce="${nonce}">(${preview.toString()})()</script></html>`,{headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':`default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`}});
+}
+
 function page() {
   const nonce=crypto.randomUUID().replaceAll('-','');
   return new Response(`<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ต่ออายุสมาชิก · QA</title><link rel="stylesheet" href="/liff-payment/member.css">
-<style nonce="${nonce}">body{font-family:system-ui,sans-serif;background:#121415;color:#f6ebda}main{max-width:30rem;margin:auto;padding:8vh 5vw}small{letter-spacing:.18em;color:#cdb48a}button{border:0;border-radius:16px;background:#d1b98f;color:#171717;width:100%;font-weight:600;padding:14px}.panel{border:0;border-radius:22px;background:#202324;padding:18px;margin:16px 0}p{line-height:1.65}#retry{background:transparent;color:#ead7b2}strong{color:#f6e0b7}</style>
+<style nonce="${nonce}">body{font-family:system-ui,sans-serif;background:#121415;color:#f6ebda}main{max-width:30rem;margin:auto;padding:8vh 5vw}small{letter-spacing:.18em;color:#cdb48a}button{border:0;border-radius:16px;background:#d1b98f;color:#171717;width:100%;font-weight:600;padding:14px}.panel{border:0;border-radius:22px;background:#202324;padding:18px;margin:16px 0}p{line-height:1.65}#sample{display:block;text-align:center;background:#d1b98f;color:#191919;padding:14px;border-radius:16px;text-decoration:none;font-weight:600}#retry{background:transparent;color:#ead7b2}strong{color:#f6e0b7}</style>
 <main data-mmd-app="2027"><small>RENEWAL · STAGING</small><h1>ต่ออายุสมาชิก</h1>
 <p id="status" role="status">กำลังยืนยันบัญชี LINE</p>
 <section id="membership" class="panel" hidden><div class="receipt-line">แพ็กเกจ <strong id="tier"></strong></div>
 <div class="receipt-line">วันหมดอายุเดิม <strong id="expiry"></strong></div></section>
 <section id="offer" class="panel" hidden><div class="receipt-line">ยอดตัวอย่าง <strong id="price"></strong></div>
 <button id="slip">ส่งสลิปตัวอย่าง</button><p id="progress" role="status"></p><button hidden id="track">ติดตามผลตัวอย่าง</button></section>
-<button id="switch" hidden>ใช้บัญชี LINE อื่น</button><button id="retry" hidden>ตรวจสอบอีกครั้ง</button></main>
+<a id="sample" href="/qa/renewal/sample">ทดลองด้วยข้อมูลจำลอง</a><button id="retry" hidden>ตรวจสอบอีกครั้ง</button></main>
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 <script nonce="${nonce}">(${client.toString()})(${JSON.stringify(route)},${JSON.stringify(read)})</script></html>`,{headers:{...headers,
     'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':`default-src 'none'; script-src 'nonce-${nonce}' https://static.line-scdn.net; style-src 'self' 'nonce-${nonce}'; connect-src 'self' https://api.line.me https://liff.line.me https://access.line.me https://liffsdk.line-scdn.net; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`}});
@@ -96,6 +141,11 @@ function page() {
 
 export async function autoRenewal(r,env,{verifyLineToken,stageAccess,readSmallBody}) {
   const u=new URL(r.url);
+  if(u.origin===origin && u.pathname==='/qa/renewal/sample'){
+    if(env.QA_ENABLED!=='true') return fail(404);
+    if(r.method!=='GET') return fail(405);
+    return samplePage();
+  }
   if(u.origin!==origin || (u.pathname!==read && !isRenewal(u))) return null;
   if(env.QA_ENABLED!=='true'||env.MY_MMD_QA_MEMBER_SESSION!=='true'||env.QA_LIFF_ID!=='2012247942-w3oDpgpB'||env.QA_LINE_CHANNEL_ID!=='2012247942') return fail(503);
   if(u.pathname!==read) return r.method==='GET'?page():fail(405);
