@@ -1,3 +1,4 @@
+import { dispatchCareBackRenewal } from "./care-back-renewal-dispatch.mjs";
 import { enrichPaymentCustomerDisplay, paymentCustomerEvidence } from "./payment-review-customer-display.js";
 import { AIRTABLE_RECORD, RED_CARD_CHECKOUT_MARKER, RED_CARD_SESSION } from "../../shared/red-card-purchase-contract.mjs";
 import { previewProofSessionBinding, bindProofSession, bindingNote } from "./payment-proof-session-binding.js";
@@ -390,6 +391,7 @@ async function commitReview(request, env, actor) {
     error: safeCode(error?.message || error || "payment_review_audit_write_failed"),
   }));
 
+  const careBack = await dispatchCareBackRenewal(env.PREMIUM90_RENEWALS, approval, payload, audit);
   let jobLinkDispatch = { status: "not_applicable", dispatched: false };
   try {
     jobLinkDispatch = await dispatchApprovedJobLinks(env, {
@@ -410,6 +412,7 @@ async function commitReview(request, env, actor) {
     decision: "approve",
     proof_id: proofId,
     audit_event_id: audit.event_id || null,
+    ...careBack,
     audit_write_failed: audit.ok === false,
     manual_audit_required: audit.ok === false,
     authority: "payments-worker",

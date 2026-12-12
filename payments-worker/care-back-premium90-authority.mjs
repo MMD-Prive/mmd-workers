@@ -119,5 +119,23 @@ export function createPremium90Authority(storage) {
     });
   }
 
-  return Object.freeze({ initializeReconciledPremium, apply, advancePaidTerm });
+  // Never create a baseline on read. Read the term and its receipt together
+  // so no successor can be confused with the term that earned the bonus.
+  function read(member) {
+    if (!validKey(member)) return REVIEW("canonical_member_missing");
+    return storage.transactionSync(() => {
+      const current = term(member);
+      if (!current || current.eligibility !== "premium" || current.grant_history_complete !== 1)
+        return REVIEW("grant_history_not_reconciled");
+      const prior = grant(member);
+      return {
+        status: prior ? "applied" : "absent",
+        revision: current.revision, fingerprint: current.source_fingerprint,
+        entitlementId: current.entitlement, expiry: current.expiry,
+        receipt: prior ? result("applied", prior, current) : null,
+      };
+    });
+  }
+
+  return Object.freeze({ initializeReconciledPremium, apply, advancePaidTerm, read });
 }
