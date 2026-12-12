@@ -72,7 +72,7 @@ async function load() {
       row(offer, "ข้อเสนอต่ออายุ", renewal.package);
       row(offer, "ยอดจากระบบ", new Intl.NumberFormat("th-TH", { style: "currency", currency: "THB" }).format(renewal.amount));
       row(offer, "ใช้ได้ถึงหลังต่ออายุ", formatDate(renewal.expiresAt));
-      offer.hidden = preview.hidden = false;
+      offer.hidden = preview.hidden = false; if (offer.dataset?.renewalEntry === "1") preview.open = true;
     } else {
       status.textContent = "ยืนยันสมาชิกแล้วครับ หากต้องการต่ออายุ ให้เปอร์ช่วยตรวจรายการใน LINE";
     }
