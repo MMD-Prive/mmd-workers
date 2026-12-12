@@ -841,7 +841,10 @@ export async function handleMemberProfile(request, env = {}) {
   const auth = await authenticateAndRotate(request, env);
   if (!auth.ok) return auth.response;
   if (!auth.session.member_exists || !auth.session.member_id || !auth.session.member_profile?.membership_worlds && !auth.session.member_profile?.customer_360?.membership_worlds) {
-    await refreshStaleMemberSession(env, auth.session, true);
+    const refresh = await refreshStaleMemberSession(env, auth.session, true);
+    if (!auth.session.member_exists && refresh.reason === "member_resolver_unavailable") {
+      return saveRotatedError(env, auth, "MEMBER_PROFILE_RESOLVER_UNAVAILABLE", "Member verification is temporarily unavailable.", 503);
+    }
   }
   if (!auth.session.member_exists || !auth.session.member_id || !auth.session.member_profile) {
     return saveRotatedError(env, auth, "MEMBER_PROFILE_NOT_FOUND", "No verified member profile is available for this LINE account.", 404);
@@ -941,7 +944,11 @@ export async function handleMemberDashboard(request, env = {}) {
     } catch {
       return dashboardError("checking", 503);
     }
-    return json(buildCheckingDashboard(request, "member_checking"), 200, {
+    const pending = buildCheckingDashboard(request, "member_checking");
+    if (auth.session.identity_recovery_state === "review_required") {
+      pending.data.identity_recovery = { state: "review_required" };
+    }
+    return json(pending, 200, {
       cookies: [sessionCookie(auth.newToken, SESSION_TTL_SECONDS)],
     });
   }
@@ -952,7 +959,9 @@ export async function handleMemberDashboard(request, env = {}) {
     return dashboardError("checking", 503);
   }
 
-  return json({ ok: true, data: buildMemberDashboardData(auth.session.member_profile, request) }, 200, {
+  const dashboard = buildMemberDashboardData(auth.session.member_profile, request);
+  dashboard.identity_recovery = { state: "linked" };
+  return json({ ok: true, data: dashboard }, 200, {
     cookies: [sessionCookie(auth.newToken, SESSION_TTL_SECONDS)],
   });
 }
@@ -1456,7 +1465,12 @@ async function resolveMemberIdentity(env, lineUserId) {
       });
       return { ok: false, exists: false };
     }
-    if (data.member_exists !== true) return { ok: true, exists: false, member_id: null, profile: null };
+    if (data.member_exists !== true) {
+      const reason = response.headers.get("x-mmd-line-identity-recovery");
+      const review = response.headers.get("x-mmd-identity-authority") === "member-link-review"
+        && /^(?:owner_review_required|[a-z_]+_(?:conflict|ambiguous))$/.test(reason || "");
+      return { ok: true, exists: false, member_id: null, profile: null, review };
+    }
     if (!data.member_id || !data.profile) {
       console.warn({
         event: "member_profile_resolver_failure",
@@ -1496,6 +1510,7 @@ async function refreshStaleMemberSession(env, session, includeWorlds = false) {
   const resolved = await resolveMemberIdentity(env, lineUserId);
   if (!resolved?.ok) return { refreshed: false, reason: "member_resolver_unavailable" };
   if (resolved.exists !== true || !resolved.member_id || !resolved.profile) {
+    if (!session.member_exists && resolved.review) session.identity_recovery_state = "review_required";
     return { refreshed: false, reason: "member_not_found" };
   }
 
@@ -1508,7 +1523,11 @@ async function refreshStaleMemberSession(env, session, includeWorlds = false) {
     return { refreshed: true, reason: "membership_worlds_projected" };
   }
 
+  if (session.member_id && session.member_id !== resolved.member_id) {
+    return { refreshed: false, reason: "member_identity_changed" };
+  }
   session.member_exists = true;
+  delete session.identity_recovery_state;
   session.member_id = resolved.member_id;
   session.member_profile = resolved.profile;
   session.pending_identity_id = null;
@@ -2494,7 +2513,8 @@ async function saveRotatedError(env, auth, code, message, status) {
   } catch (error) {
     return gatewayStorageFailure(error);
   }
-  return json({ ok: false, error: { code, message } }, status, { cookies: [sessionCookie(auth.newToken, SESSION_TTL_SECONDS)] });
+  const review = code === "MEMBER_PROFILE_NOT_FOUND" && auth.session.identity_recovery_state === "review_required";
+  return json({ ok: false, error: { code, message, ...(review ? { review_required: true } : {}) } }, status, { cookies: [sessionCookie(auth.newToken, SESSION_TTL_SECONDS)] });
 }
 async function saveGatewayStateError(env, gatewayStore, auth, code, message, status) {
   try {
