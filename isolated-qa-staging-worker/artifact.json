@@ -402,14 +402,26 @@
   {
    "name": "isolated-qa-staging-worker/sigil-member-entry.mjs",
    "source": "sigil-member-entry.mjs",
-   "bytes": 17448,
-   "sha256": "a57ab923c2ca21f236ccd80425f3d23b3d700c74fecc5de3e38f684cb3b16a36"
+   "bytes": 19222,
+   "sha256": "f42fa2c08c8b62023a0cd10449dd2fa5b1b34255b2e38150c3625a99ebecb0e8"
   },
   {
    "name": "shared/member-worlds.mjs",
    "source": "../shared/member-worlds.mjs",
    "bytes": 3408,
    "sha256": "b1716f69f45dec5c3b521b292d61c20897fb3aaa05398d2ebd9348f1a762f425"
+  },
+  {
+   "name": "member-pages-worker/src/direct-renewal-skin.js",
+   "source": "../member-pages-worker/src/direct-renewal-skin.js",
+   "bytes": 46146,
+   "sha256": "bb65e90729e4a2c97cffe43fdfb7ff8deba57160ab92112fc32fe73e4d57e955"
+  },
+  {
+   "name": "shared/sigil-2027.mjs",
+   "source": "../shared/sigil-2027.mjs",
+   "bytes": 127318,
+   "sha256": "2ad8cec9474a0189bb318b5495f78b3dfa71a5e3b29a765f2b7765554e8766c6"
   }
  ],
  "bindings": {
