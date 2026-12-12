@@ -1,3 +1,4 @@
+import {runInNewContext} from 'node:vm';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -135,4 +136,80 @@ test('member overlay (owner review) ships after next-runtime.js and only reads l
   assert.ok(!/personal-main|localStorage/.test(overlay), 'no primary-companion choice is kept anywhere');
   assert.match(overlay, /COMPANION_VIEWS = new Set\(\['companions', 'companion-saved'\]\)/);
   assert.match(files.get('vfinal-production.css').toString(), /\.next-worlds\{display:none!important\}/);
+});
+
+// Run the shipped bootstrap against the same normalized inputs as the member bridge.
+// The browser owns rendering. These tests assert the state before a shell can open.
+async function enterMemberApp({search = '', raw = 404, code = 'MEMBER_PROFILE_NOT_FOUND',
+  profileStatus = 200, fields = {}, ready = false, privateMember = false, dashboardError = false,
+  membershipError = false, recovery = 'review_required'} = {}) {
+  const location = new URL('https://app.invalid/my-mmd/_vfinal/test/_home' + search);
+  const calls = [];
+  const window = {MMDBridge:{
+    provider:{
+      getDashboard: async () => { if (dashboardError) throw Error('offline'); return {}; },
+      getMembership: async () => {
+        if (membershipError) throw Error('offline');
+        return {resolution:ready ? 'resolved' : 'unresolved', identityRecovery:ready ? 'linked' : recovery,
+          access:ready && privateMember ? 'granted' : 'checking'};
+      },
+    },
+    isMembershipResolved: m => m?.resolution === 'resolved',
+    memberFailureKind: () => 'unavailable', isSessionRequiredError: () => false,
+  }};
+  const fetch = async (path, options) => {
+    calls.push([path, options.method || 'GET', options.cache, options.credentials]);
+    if (path === '/member/api/liff/profile') {
+      const payload = raw === 200 ? {ok:true, data:{brand_audience:privateMember ? 'sigil' : 'public'}}
+        : {ok:false, error:{code}};
+      return Response.json(payload,{status:raw,headers:{'x-mmd-brand-authority':'canonical_member_account_v1'}});
+    }
+    const pending = {line_connected:true,match_state:'checking',memberRef:null,
+      identity_recovery:{state:'review_required'},actual_access:'checking',...fields};
+    return Response.json(pending,{status:profileStatus});
+  };
+  const context = {window, fetch, location, URL, URLSearchParams, AbortSignal, state:{access:'unchecked'},
+    current:location.searchParams.get('view') || 'home', world:'curated', history:{replaceState(){}}, render(){}};
+  const codeText = buildOrigin().files.get('next-runtime.js').toString().split('const rtPriorContent =')[0];
+  const rt = runInNewContext(codeText + '\nRT', context);
+  await rt.boot();
+  for (const [path,method,cache,credentials] of calls) {
+    assert.ok(['/member/api/liff/profile','/api/member/app/profile'].includes(path));
+    assert.deepEqual([method,cache,credentials], ['GET','no-store','same-origin']);
+  }
+  return {session: rt.rt.session, view:context.current, access:context.state.access, requests:calls.length};
+}
+
+test('waiting requires the current LINE review profile and never opens either member area', async () => {
+  const waiting = await enterMemberApp({search:'?view=booking&world=sigil'});
+  assert.equal(waiting.session, 'waiting');
+  assert.equal(waiting.access, 'unchecked');
+  assert.equal(waiting.requests, 2);
+  for (const fields of [{line_connected:false}, {match_state:'matched'}, {memberRef:'other'},
+    {actual_access:'granted'}, {identity_recovery:{state:'manual_required'}}, {identity_recovery:null}, {ok:false}]) {
+    assert.equal((await enterMemberApp({fields})).session, 'error');
+  }
+});
+
+test('expired sessions, lookup errors and unrelated missing routes stay out of waiting', async () => {
+  for (const options of [{raw:401}, {profileStatus:401}]) {
+    assert.equal((await enterMemberApp(options)).session, 'required');
+  }
+  for (const options of [{raw:503}, {code:'ROUTE_MISSING'}, {membershipError:true}, {dashboardError:true},
+    {recovery:'linked'}, {profileStatus:503}]) {
+    const result = await enterMemberApp(options);
+    assert.equal(result.session, 'error');
+    assert.equal(result.requests, options.profileStatus ? 2 : 1);
+  }
+});
+
+test('a retry discards the error view and returns to the verified world only', async () => {
+  for (const privateMember of [false,true]) {
+    const result = await enterMemberApp({raw:200,ready:true,privateMember,
+      search:'?view=network-error&world='+(privateMember ? 'curated' : 'sigil')});
+    assert.equal(result.session,'ok');
+    assert.equal(result.view, privateMember ? 'sigil-home' : 'home');
+    assert.equal(result.access, privateMember ? 'active' : 'unchecked');
+    assert.equal(result.requests,1);
+  }
 });

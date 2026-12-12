@@ -77,8 +77,28 @@ export const RUNTIME_PATCHES = [
       ]);
       let verifiedWorld = 'public';
       try {
-        const res = await fetch('/member/api/liff/profile', {credentials:'same-origin',cache:'no-store',redirect:'error',headers:{accept:'application/json'}});
-        const body = res.ok ? await res.json() : null;
+        const options = {credentials:'same-origin',cache:'no-store',redirect:'error',headers:{accept:'application/json'}};
+        const res = await fetch('/member/api/liff/profile', options);
+        const body = res.ok || res.status === 404 ? await res.json() : null;
+        if (res.status === 401) rt.session = 'required';
+        // The LIFF endpoint keeps its 404. Only the current app profile can
+        // confirm owner review. Never treat a missing route as a verified user.
+        const membership = rt.membership?.data;
+        if (res.status === 404 && body?.ok === false && body.error?.code === 'MEMBER_PROFILE_NOT_FOUND'
+            && rt.session === 'checking' && rt.dash?.data && membership
+            && !B.isMembershipResolved(membership) && membership.identityRecovery !== 'linked') {
+          const profile = await fetch('/api/member/app/profile', {...options, signal: AbortSignal.timeout(8000)});
+          if (profile.status === 401) rt.session = 'required';
+          const data = profile.status === 200 ? await profile.json() : null;
+          if (data?.ok !== false && data?.line_connected === true && data.match_state === 'checking'
+              && data.identity_recovery?.state === 'review_required' && data.memberRef === null
+              && data.actual_access === 'checking') {
+            state.access = 'unchecked';
+            rt.session = 'waiting';
+            render();
+            return;
+          }
+        }
         if (res.headers.get('x-mmd-brand-authority') === 'canonical_member_account_v1' && body?.ok === true && body?.data?.brand_audience === 'sigil') verifiedWorld = 'sigil';
       } catch {}
       const read = rt.membership?.data;
@@ -97,6 +117,41 @@ export const RUNTIME_PATCHES = [
     replace: `    if (isCustomerApp) return rt.brand !== 'sigil' ? '${CURATED_BOOKING_URL}'
       : rt.membership?.data?.access === 'granted' ? '${SIGIL_BOOKING_URL}' : location.pathname + '?view=membership&world=sigil';
     if (isIsolatedQa) return w === 'sigil' ? '/sigil/booking' : '/booking';`,
+  },
+  {
+    // A saved error URL is a transient result, never a requested destination.
+    file: 'next-runtime.js',
+    find: "    const explicit = new URLSearchParams(location.search).get('view');",
+    replace: `    const requested = new URLSearchParams(location.search).get('view');
+    const explicit = requested === 'network-error' ? null : requested;`,
+  },
+  {
+    // Pending members have no world yet. Keep the signed-in shell and its
+    // actions out of the DOM, including when the page is opened via a deep link.
+    file: 'next-runtime.js',
+    find: '  if (RT.worldPending()) {',
+    replace: `  if (R.session === 'waiting') {
+    document.body.dataset.world = 'pending';
+    delete document.documentElement.dataset.mmdWorld;
+    document.title = 'รอเชื่อมข้อมูลสมาชิก';
+    app.className = 'world-pending';
+    app.dataset.view = 'member-wait';
+    app.innerHTML = '<main class="review-wait"><section aria-labelledby="review-heading">' +
+      '<div class="review-emblem" aria-hidden="true"><svg width="38" height="38" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="m16 23 9-9M14 16l-4 4a7 7 0 0 0 10 10l4-4M26 24l4-4A7 7 0 0 0 20 10l-4 4"/></svg></div>' +
+      '<div class="review-ok"><span aria-hidden="true">✓</span> ยืนยัน LINE แล้ว</div>' +
+      '<h1 id="review-heading">รอเชื่อมข้อมูลสมาชิก</h1>' +
+      '<p>เรากำลังตรวจสอบข้อมูลสมาชิกของคุณ<br>กลับมาเช็กได้ด้วยบัญชี LINE เดิม</p>' +
+      '<button type="button" id="review-refresh">ตรวจสอบอีกครั้ง<span aria-hidden="true">↻</span></button>' +
+      '<div role="status" id="review-status"></div></section></main>';
+    const retry = app.querySelector('#review-refresh');
+    retry.onclick = () => {
+      retry.disabled = true;
+      app.querySelector('#review-status').textContent = 'กำลังตรวจสอบ…';
+      location.replace(location.pathname);
+    };
+    return;
+  }
+  if (RT.worldPending()) {`,
   },
   {
     // Member-facing fixes from the owner's preview review (overlay/vfinal-production.js).
