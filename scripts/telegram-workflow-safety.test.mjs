@@ -115,7 +115,7 @@ test('maintenance is one opt-in operation with per-step credentials, not a deplo
   assert.match(source, /\|blackcard-membership-smoke\) ;;/);
   const smoke = source.split('      - name: ').find(step => step.includes("if: inputs.operation == 'blackcard-membership-smoke'"));
   assert.deepEqual(smoke.trim().split('\n').slice(2).map(line => line.trim()), [
-    'env:', 'PAYMENTS_TELEGRAM_TOKEN: ${{ secrets.AUTH_SERVICE_PAYMENTS_TO_TELEGRAM }}',
+    'env:', 'PAYMENTS_TELEGRAM_TOKEN: ${{ secrets.AUTH_SERVICE_PAYMENTS_TO_TELEGRAM || secrets.TELEGRAM_INTERNAL_TOKEN }}',
     'run: node scripts/telegram-workflow-operations.mjs blackcard-membership-smoke',
   ]);
   for (const file of files.slice(0, 3)) assert.match(read(file), /group: deploy-telegram-worker-production/);
