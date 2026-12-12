@@ -1,0 +1,19 @@
+{
+  "build": "48835602723",
+  "release": "6366b3ab5590d6771110de8abc7ac39c2467a07923e97d13f84f8e3608edafdb",
+  "versions": {
+    "member-dashboard-chat-worker-staging": "a28401ba-bf21-4afa-8586-075c95ab39d8",
+    "member-pages-worker-staging": "4b8240e9-6be8-418a-98a4-f6e3da6db409",
+    "mmd-isolated-qa-staging": "33023c1e-71ca-4f75-9be7-acae7bde03d5",
+    "my-mmd-vfinal-preview-6366b3ab5590d677": "b8edab89-d221-4f07-87e6-1e8cbfd96329"
+  },
+  "sources": {
+    "qa-session-store.mjs": "a0abb2664b4e1011c923714478d995c00f7510db7bdd6856536b866e8d7f1b5a",
+    "vfinal-line-qa-entry.mjs": "fe72c7c7bd9186a8988be3e56ed68375931360b7c1fb450cd40b6899ed82aba8",
+    "qa-native-entry.mjs": "0f3c02672fc7b111fac857d4b778e31825031851dfff45419db3373549ffb7f9",
+    "vfinal-staging-mount.mjs": "2024537a687fad8e610e0175934c59a9409ed638436236b49af4a9b23ffb158d",
+    "front-gate-index.js": "d64ce35c0fa6b4d0a448047aff7740a4eb34d7c62ff0961d58489c815f0eb667",
+    "private-handoff/customer-identity.mjs": "4a0e134692c1cf479823efc3c60a9552fdff5891ad8f4fd204703d2a550c48c0",
+    "vfinal-qa-authority.mjs": "584b49b24e96df0b8f3ecf56d4d218bdccc9f7f71ea1df01735b52a9a9cf48a3"
+  }
+}
