@@ -36,6 +36,7 @@ async function client(route, read) {
         membership:'ยืนยัน LINE แล้ว แต่ยังอ่านแพ็กเกจและวันหมดอายุจากทะเบียนสมาชิกไม่ได้',
         unavailable:'ยังเชื่อมต่อระบบตรวจสอบสมาชิกไม่ได้'
       };
+      if(path===read && /^check_[a-z0-9_]+$/.test(failure.step)) throw Object.assign(new Error(),{hint:hint.membership+' · QA '+failure.step.slice(6)});
       if(path===read && Object.hasOwn(hint,failure.step)) throw Object.assign(new Error(),{hint:hint[failure.step]});
       return null;
     }
@@ -99,7 +100,13 @@ export async function autoRenewal(r,env,{verifyLineToken,stageAccess,readSmallBo
     if(access.subject!==subject) return fail(403,'identity');
     // Read the same display-only projection as Home. No payment or entitlement authority.
     const response=await skin(new Request(origin+'/qa/next-lv/membership',{headers:{Cookie:r.headers.get('Cookie')||''}}),env);
-    if(!response?.ok) return fail(503,'membership');
+    if(!response?.ok) {
+      if(response?.status!==503 || !access.premiumSubject) return fail(503,'membership');
+      const reason=await env.QA_STANDARD_READER.renewalReadStatus(subject,access.premiumSubject);
+      const known=['binding_invalid','identity_overlap','no_line_match','duplicate_line_match','line_mismatch','member_test_only','missing_member_id','synthetic_member_id','member_mismatch','member_unverified','member_restricted','no_linked_terms','invalid_links','term_owner_conflict','term_restricted','qa_payment_conflict','simulated_term','invalid_term_date','incomplete_links','temporary_only','no_private_terms','unresolved_terms','term_unverified','ambiguous_terms','no_current_term','tier_mismatch','verified_qa_excluded','verified'];
+      if(known.includes(reason)) return fail(503,'check_'+reason);
+      return fail(503,/^(members|terms)_(missing_config|timeout|provider_(401|403|404|422|429|5xx)|malformed_response|network_failure|unavailable)$/.test(reason)?'check_'+reason:'membership');
+    }
     const {member}=await response.json();
     if(!member || member.simulated || member.tier!==(access.standard?'Standard':'Premium') ||
        !['active','grace','expired'].includes(member.state)||!/^\d{4}-\d\d-\d\d$/.test(member.expiresAt)||
