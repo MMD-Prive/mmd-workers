@@ -1,3 +1,7 @@
+import { exerciseRenewal, renewalFixture, setup, statusSource } from './care-back-phase2-premium-rehearsal.mjs';
+import { handleMemberPaymentsBff } from '../member-pages-worker/src/member-payments-bff.js';
+import { finalCallStatus } from '../shared/renewal-final-call.mjs';
+
 import test from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { createPremium90Authority } from '../payments-worker/care-back-premium90-authority.mjs';
@@ -304,4 +308,84 @@ test('verified signup and renewal evidence flows through the bonus authority to 
     assert.equal(replayAfterRenewal.status, 'already_applied');
     assert.equal(replayAfterRenewal.effectiveExpiry, renewed.effectiveExpiry);
   }
+});
+
+function storage(t) {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  return {
+    sql: { exec(query, ...params) {
+      const stmt = db.prepare(query);
+      if (!stmt.columns().length) { stmt.run(...params); return { toArray:()=>[] }; }
+      const rows = stmt.all(...params);
+      return { toArray:()=>rows };
+    }},
+    transactionSync(fn) {
+      db.exec('BEGIN IMMEDIATE');
+      try { const result = fn(); db.exec('COMMIT'); return result; }
+      catch (error) { db.exec('ROLLBACK'); throw error; }
+    },
+  };
+}
+
+test('approval, durable grant, membership-stage session, status and post-expiry access',async t=>{
+  const result = await exerciseRenewal(storage(t));
+  assert.equal(result.paymentStatus,'confirmed');
+  assert.equal(result.replay,'already_applied');
+  assert.equal(result.afterBonus,'2029-09-28T13:00:00.000Z');
+});
+test('unreconciled history, signup, Standard, reversal, duplicate and mismatched terms never grant',async t=>{
+  const data = await renewalFixture();
+  const unknown = setup(storage(t),data,false);
+  assert.equal((await unknown.dispatch()).care_back_premium90,'review');
+  const { dispatch,authority } = setup(storage(t),data);
+  for(const mutate of [
+    s=>s.complete=false,
+    s=>s.renewals[0].fields.liff_intent='signup',
+    s=>s.renewals[0].fields.requested_package='standard',
+    s=>s.members[0].fields['Membership Status']='blocked',
+    s=>s.members[0].fields['Membership Tier']='VIP',
+    s=>s.proofs.push({id:'other',fields:{payment_ref:data.paymentRef,status:'reversed'}}),
+    s=>s.proofs[0].fields.payment=['wrong'],
+    s=>s.payments[0].fields.Member=['wrong'],
+    s=>s.payments[0].fields['Verification Status']='unverified',
+    s=>s.payments[0].fields.Amount=2000,
+    s=>s.entitlements[1].fields.expire_at='2029-06-29T13:00:00Z',
+    s=>s.entitlements[1].fields.membership_term='2_years',
+    s=>s.audits[0].fields['Event ID']='mmdpr_other',
+    s=>s.audits[0].fields['Created At (ISO)']='2026-12-31T17:00:00Z',
+    s=>s.audits[0].fields['After JSON']='{}',
+    s=>s.audits.push(s.audits[0]),
+  ]) {
+    const copy=structuredClone(data.snapshot);
+    mutate(data.snapshot);
+    assert.equal((await dispatch()).care_back_premium90,'review',String(mutate));
+    Object.assign(data.snapshot,copy);
+    assert.equal(authority.read(memberId).status,'absent');
+  }
+  for(const patch of [{ duplicate:true },{ manual_membership_review_required:true },{ payment_ref:'wrong' }])
+    assert.equal((await dispatch(patch)).care_back_premium90,'review');
+  assert.equal(authority.read(memberId).status,'absent');
+});
+test('private evidence and member BFF require identical receipt, session and effective term',async t=>{
+  const data=await renewalFixture();
+  const {dispatch,authority}=setup(storage(t),data);
+  const replies = await Promise.all([dispatch(),dispatch()]);
+  assert.deepEqual(replies.map(x=>x.care_back_premium90).sort(),['already_applied','applied']);
+  const read=async amend=>{
+    const service=statusSource(authority,data,amend);
+    const response=await handleMemberPaymentsBff(new Request('https://mmdbkk.com/v1/member/payments/care-back-renewal'),
+      {MY_STATUS_CARE_BACK_EVIDENCE:service},undefined,async()=>data.session);
+    assert.match(response.headers.get('cache-control'),/no-store/);
+    return response.json();
+  };
+  const membershipExpiresAt='2029-09-28T13:00:00.000Z';
+  assert.deepEqual(await read(),{ ok:true,paymentStatus:'confirmed',premium90:'applied',membershipExpiresAt });
+  const response=await statusSource(authority,data).fetch(new Request('https://internal/v1/member/evidence?memberId='+memberId));
+  const evidence=await response.json();
+  assert.equal(finalCallStatus(evidence,memberId,Date.parse('2026-12-13T08:00:00Z'),data.paymentRef).membershipExpiresAt,membershipExpiresAt);
+  for(const key of ['before','after','campaign','entitlementId','paymentRef','revision','memberId'])
+    assert.deepEqual(await read(g=>g.receipt[key]='wrong'),{ok:true,paymentStatus:'confirmed',premium90:'review'});
+  assert.deepEqual(await read(g=>delete g.receipt),{ok:true,paymentStatus:'confirmed',premium90:'review'});
+  assert.equal(authority.read(memberId).revision,2);
 });

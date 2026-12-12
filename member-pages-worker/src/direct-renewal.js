@@ -147,6 +147,8 @@ export async function renewalClient(pilot=false){
       el('price').textContent=new Intl.NumberFormat('th-TH').format(review.amount_thb)+' บาท';
       el('one').textContent=labels[review.care.onePlusOne]||labels.review;
       el('ninety').textContent=labels[review.care.premium90]||labels.review;
+      if(review.care.premium90==='applied' && review.care.membershipExpiresAt)
+        el('ninety').textContent+=' · หมดอายุใหม่ '+day(review.care.membershipExpiresAt);
       const facts=review.facts;
       if(facts && review.care.onePlusOne==='review'){
         if(facts.extended) el('one').textContent='พบประวัติเพิ่ม 12 เดือน · รอตรวจประเภทสิทธิ์';

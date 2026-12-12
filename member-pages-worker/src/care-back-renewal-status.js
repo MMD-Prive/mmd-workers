@@ -1,3 +1,4 @@
+import { appliedRenewalExpiry } from "../../shared/renewal-final-call.mjs";
 import { premium90Window, previewPremium90 } from "../../scripts/care-back-phase2-premium-preview.mjs";
 
 const unavailable = { paymentStatus: "unavailable", premium90: "review" };
@@ -44,6 +45,9 @@ export async function readCareBackRenewalStatus(service, session) {
   const [item] = matches;
   if (item.memberId !== session.memberId || item.action !== "renewal" || item.tier !== "premium" ||
       item.authoritative !== true || item.disposition !== "confirmed") return unavailable;
+
+  const expiry = appliedRenewalExpiry(snapshot, session.memberId, payment.paymentRef);
+  if (expiry) return { paymentStatus: "confirmed", premium90: "applied", membershipExpiresAt: expiry };
 
   const window = premium90Window({
     action: item.action,

@@ -47,6 +47,8 @@ export default {
         memberId,
         memberState: history?.complete === true ? history.memberState : null,
         grantState: premiumGrant,
+        ...(premiumGrant === "applied" && grants.premium90.receipt
+          ? { receipt: grants.premium90.receipt } : {}),
         canonicalState: premiumGrant === "absent" ? settlement?.canonicalState : null,
         historyComplete: settlement?.complete === true,
         evidence: settlement?.complete === true ? settlement.evidence : null,

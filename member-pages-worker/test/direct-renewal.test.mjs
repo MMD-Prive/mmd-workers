@@ -484,3 +484,49 @@ for(const tier of ['Standard','Premium'])test(tier+' LINE start, fresh offer and
   assert.equal(fx.calls[0].amount,code==='standard'?1000:2500);
   assert.equal(fx.reads.length,5);
 });
+
+test('signed renewal session shows the matched +90 expiry and an unrelated session cannot read it',async()=>{
+  const fx=await lineFixture({tier:'Premium',expires:future()});
+  const {env,headers,kv,key}=fx;
+  env.LIFF_RENEWAL_OWNER_PREVIEW='true';
+  env.LIFF_RENEWAL_OWNER_PAIR='mem_1:'+UID;
+  const sessionId='liffrenew_premium_'+'b'.repeat(24);
+  const paymentRef=await stablePaymentRef(sessionId,'membership');
+  const session=await kv.get(key,'json');
+  Object.assign(session,{payment_ref:paymentRef,payment_intent_session_id:sessionId,
+    payment_stage:'membership',payment_package_code:'premium'});
+  await kv.put(key,JSON.stringify(session));
+  const before='2029-06-30T13:00:00.000Z',after='2029-09-28T13:00:00.000Z';
+  const evidence=finalCallEvidence(paymentRef);
+  evidence.onePlusOne.grantState='applied';
+  evidence.premium90.evidence[0].earliestProvenConfirmedAt='2026-11-27T01:00:00+07:00';
+  Object.assign(evidence.premium90.entitlement,{paymentRef,expireAt:after,revision:'2'});
+  Object.assign(evidence.premium90,{grantState:'applied',receipt:{
+    memberId:'mem_1',paymentRef,entitlementId:'term',before,after,revision:'2',
+    campaign:'care_back_phase2_premium_90_2026',
+  }});
+  env.MY_STATUS_CARE_BACK_EVIDENCE={fetch:async()=>Response.json(evidence)};
+  const {handleMemberPaymentsBff}=await import('../src/member-payments-bff.js');
+  const status=(h=headers)=>handleMemberPaymentsBff(
+    new Request('https://mmdbkk.com/v1/member/payments/care-back-renewal',{headers:h}),env);
+  assert.equal((await status({...headers,cookie:''})).status,401);
+  assert.deepEqual(await (await status()).json(),
+    {ok:true,paymentStatus:'confirmed',premium90:'applied',membershipExpiresAt:after});
+  const html=await (await directRenewal(new Request(ENTRY+'&pilot=final-call'),env)).text();
+  const nodes={};
+  await runInNewContext(html.match(/<script nonce="[^"]+">([\s\S]+?)<\/script>/)[1],{
+    window:{addEventListener(){}}, document:{getElementById:id=>nodes[id]??={hidden:true}},
+    liff:{init:async()=>{},isLoggedIn:()=>true,getIDToken:()=>'fixture'},AbortSignal,
+    fetch:async path=>path.endsWith('/start')
+      ? Response.json({ok:true,data:{member_resolved:true,identity_state:'existing_member'}})
+      : directRenewal(new Request(new URL(path,ENTRY),{headers}),env)
+  });
+  assert.equal(nodes.one.textContent,'ได้รับแล้ว');
+  const date=new Intl.DateTimeFormat('th-TH',{dateStyle:'medium',timeZone:'Asia/Bangkok'}).format(new Date(after));
+  assert.equal(nodes.ninety.textContent,'ได้รับแล้ว · หมดอายุใหม่ '+date);
+  assert.equal(nodes.pay.hidden,true);
+  assert.equal(fx.calls.length,0);
+  await kv.put(key,JSON.stringify({...session,member_id:'other'}));
+  assert.deepEqual(await (await status()).json(),{ok:true,paymentStatus:'unavailable',premium90:'review'});
+  assert.equal((await directRenewal(new Request(OFFER.replace('offer','owner-review'),{headers}),env)).status,403);
+});
