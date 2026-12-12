@@ -1,3 +1,4 @@
+import {sigil2027} from '../shared/sigil-2027.mjs';
 import {resolveCanonicalRenewalOffer} from '../member-pages-worker/src/renewal-offer.js';
 
 const origin = 'https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev';
@@ -112,7 +113,7 @@ function renewalSkin(nonce,mode){
   return `<style nonce="${nonce}">
 :root{color-scheme:dark;--surface:#181c1e;--text:#f3f0e8;--soft:#c6b8a3;--accent:#c9b38b;--outline:#4b4640;--button-text:#171b1d}
 *{box-sizing:border-box}body{margin:0;background:#090b0c;color:var(--text);font:16px/1.55 "LINE Seed Sans TH","Noto Sans Thai",system-ui,sans-serif}main{max-width:390px;min-height:100dvh;margin:auto;background:linear-gradient(180deg,#212526,#0b0e10 52%)}
-header{display:flex;align-items:center;justify-content:space-between;min-height:52px;padding:0 5%;background:#101314;color:var(--accent);font-size:10px;letter-spacing:.14em;font-weight:700}header img{width:115px;height:auto;display:block}
+header{display:flex;align-items:center;justify-content:space-between;min-height:68px;padding:0 5%;background:#101314;color:var(--accent);font-size:10px;letter-spacing:.14em;font-weight:700}header img{width:132px;height:auto;display:block;margin-left:-15px;flex:none}
 .hero{position:relative;isolation:isolate;background:#151719;aspect-ratio:2.23;overflow:hidden;color:#f4e3c7;display:flex;align-items:end;padding:0 5% 8%}
 .cover,.veil,.curve{position:absolute;inset:0;width:100%;height:100%;z-index:-2}.cover{object-fit:cover;object-position:60% 18%}.veil{z-index:-1;background:linear-gradient(90deg,#0b0e10f0,#0b0e1099 35%,transparent 70%)}.curve{z-index:0;pointer-events:none}
 .hero small{display:block;letter-spacing:.14em;font-size:10px;font-weight:700}.hero b{font:500 clamp(30px,9vw,40px)/1.25 Georgia,serif}
@@ -128,7 +129,7 @@ button:active,a:active{background:#e7d3b3}button:disabled{display:none}#retry{ba
 footer{text-align:center;font-size:12px;color:var(--soft);padding-top:16px;letter-spacing:.1em}
 @media(max-width:355px){section{padding:4px 10px}section>div{font-size:14px}strong{font-size:15px}.hero small{font-size:9px}}
 @media(prefers-reduced-motion:reduce){*{transition:none}}
-</style><main data-mmd-app="2027"><header><img src="/liff-payment/sigil.svg" alt="SĪGIL"><span>RENEWAL · ${mode}</span></header>
+</style><main data-mmd-app="2027"><header><img src="${sigil2027}" width="132" height="66" alt="SĪGIL SYSTEM"><span>RENEWAL · ${mode}</span></header>
 <div class="hero"><img class="cover" src="/liff-payment/sigil-hero.webp" alt=""><div class="veil"></div>
 <div><small>PRIVATE MEMBERSHIP</small><b>Renewal</b></div>
 <svg class="curve" aria-hidden="true" viewBox="0 0 390 175" preserveAspectRatio="none"><path fill="#a48b62" opacity=".55" d="M0 175Q120 175 390 132V175Z"/><path fill="#16191a" d="M0 173Q192 174 390 150V175H0Z"/><path fill="none" stroke="#dbc299" stroke-width=".85" d="M0 173Q192 171 390 139"/></svg></div><div class="body">`;
@@ -144,7 +145,7 @@ ${renewalSkin(nonce,"DEMO")}<h1>ต่ออายุสมาชิก</h1>
 <section><div>แพ็กเกจ<strong id="tier"></strong></div><div>หมดอายุเดิม<strong>31 ธ.ค. 2569</strong></div><div>ระยะเวลา<strong id="bonus"></strong></div><div>ยอดตัวอย่าง<strong id="price"></strong></div><div hidden id="result">หมดอายุใหม่<strong id="after"></strong></div></section>
 <button id="slip">ส่งสลิปตัวอย่าง</button><p id="progress" role="status"></p><button id="track" hidden>ติดตามผลตัวอย่าง</button><button id="finish" hidden>จำลองการยืนยันยอดและบันทึกสิทธิ์</button>
 <footer>SĪGIL · PRIVATE · SIMULATION ONLY</footer></div></main>
-<script nonce="${nonce}">(${preview.toString()})()</script></html>`,{headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':`default-src 'none'; img-src 'self'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`}});
+<script nonce="${nonce}">(${preview.toString()})()</script></html>`,{headers:{...headers,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':`default-src 'none'; img-src 'self' data:; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'`}});
 }
 
 function page() {
@@ -159,7 +160,7 @@ function page() {
 <a id="sample" href="/qa/renewal/sample">ทดลองด้วยข้อมูลจำลอง</a><button id="retry" hidden>ตรวจสอบอีกครั้ง</button></div></main>
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 <script nonce="${nonce}">(${client.toString()})(${JSON.stringify(route)},${JSON.stringify(read)})</script></html>`,{headers:{...headers,
-    'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':`default-src 'none'; img-src 'self'; script-src 'nonce-${nonce}' https://static.line-scdn.net; style-src 'self' 'nonce-${nonce}'; connect-src 'self' https://api.line.me https://liff.line.me https://access.line.me https://liffsdk.line-scdn.net; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`}});
+    'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':`default-src 'none'; img-src 'self' data:; script-src 'nonce-${nonce}' https://static.line-scdn.net; style-src 'self' 'nonce-${nonce}'; connect-src 'self' https://api.line.me https://liff.line.me https://access.line.me https://liffsdk.line-scdn.net; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`}});
 }
 
 export async function autoRenewal(r,env,{verifyLineToken,stageAccess,readSmallBody}) {
