@@ -4,7 +4,7 @@ const origin = 'https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev';
 const route = '/member/liff?intent=renew&view=package';
 const read = '/qa/renewal/current';
 const headers = {'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff'};
-const fail = status => Response.json({ok:false},{status,headers});
+const fail = (status,step='unavailable') => Response.json({ok:false,step},{status,headers});
 
 function isRenewal(url) {
   if (!['/member/liff','/member/liff/'].includes(url.pathname)) return false;
@@ -27,7 +27,18 @@ async function client(route, read) {
     const res=await fetch(path,{method:'POST',cache:'no-store',credentials:'same-origin',redirect:'error',
       headers:{'Content-Type':'application/json','Accept':'application/json','X-QA-Login-Request':crypto.randomUUID()},
       body:JSON.stringify(body)});
-    if(!res.ok) return null;
+    if(!res.ok){
+      const failure=await res.json().catch(()=>({}));
+      const hint={
+        session:'เซสชันหมดอายุ กรุณายืนยัน LINE อีกครั้ง',
+        identity:'บัญชี LINE ไม่ตรงกับเซสชัน กรุณายืนยันอีกครั้ง',
+        access:'บัญชีนี้ยังไม่ได้รับอนุญาตให้ดูแพ็กเกจทดสอบ',
+        membership:'ยืนยัน LINE แล้ว แต่ยังอ่านแพ็กเกจและวันหมดอายุจากทะเบียนสมาชิกไม่ได้',
+        unavailable:'ยังเชื่อมต่อระบบตรวจสอบสมาชิกไม่ได้'
+      };
+      if(path===read && Object.hasOwn(hint,failure.step)) throw Object.assign(new Error(),{hint:hint[failure.step]});
+      return null;
+    }
     const data=await res.json();
     return data.ok===true ? data : null;
   };
@@ -49,7 +60,7 @@ async function client(route, read) {
     el('offer').hidden=false;
     el('slip').onclick=()=>{el('slip').disabled=true;el('track').hidden=false;el('progress').textContent='01 รับหลักฐานตัวอย่างแล้ว';};
     el('track').onclick=()=>{el('progress').textContent='02 กำลังตรวจสอบ · ตัวอย่าง';};
-  } catch {stop('ตรวจสอบไม่สำเร็จ กรุณาลองอีกครั้ง');}
+  } catch (error) {stop(error.hint || 'ตรวจสอบไม่สำเร็จ กรุณาลองอีกครั้ง');}
 }
 
 function page() {
@@ -80,12 +91,15 @@ export async function autoRenewal(r,env,{verifyLineToken,stageAccess,readSmallBo
     const body=JSON.parse(await readSmallBody(r,8192));
     if(typeof body?.id_token!=='string'||!body.id_token||Object.keys(body).length!==1) return fail(400);
     const {subject}=await verifyLineToken(body.id_token,env.QA_LINE_CHANNEL_ID);
-    if(!subject) return fail(401);
+    if(!subject) return fail(401,'session');
     const access=await stageAccess(r,env,true);
-    if(access.status!==200||!access.privateMember||access.subject!==subject) return fail(403);
+    if(access.status===401) return fail(401,'session');
+    if(access.status===503) return fail(503);
+    if(access.status!==200||!access.privateMember) return fail(403,'access');
+    if(access.subject!==subject) return fail(403,'identity');
     // Read the same display-only projection as Home. No payment or entitlement authority.
     const response=await skin(new Request(origin+'/qa/next-lv/membership',{headers:{Cookie:r.headers.get('Cookie')||''}}),env);
-    if(!response?.ok) return fail(503);
+    if(!response?.ok) return fail(503,'membership');
     const {member}=await response.json();
     if(!member || member.simulated || member.tier!==(access.standard?'Standard':'Premium') ||
        !['active','grace','expired'].includes(member.state)||!/^\d{4}-\d\d-\d\d$/.test(member.expiresAt)||
