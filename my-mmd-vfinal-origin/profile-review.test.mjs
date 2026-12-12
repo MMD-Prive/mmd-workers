@@ -6,7 +6,7 @@ import {approvedProfile} from './profile-review/model-profile.js';
 test('profile review is opt-in and the pinned V Final build stays byte-addressed', () => {
   const base = buildOrigin();
   const review = buildProfileReview();
-  assert.equal(base.release,'6366b3ab5590d6771110de8abc7ac39c2467a07923e97d13f84f8e3608edafdb');
+  assert.equal(base.release,'57f6d893acc6a48c113481346819efad92aa9afba4d6db086508b6c17776e421');
   assert.ok(!base.files.has('model-profile.html'));
   assert.ok(review.files.has('model-profile.html'));
   assert.match(review.files.get('index.html').toString(), /model-profile-entry\.js/);

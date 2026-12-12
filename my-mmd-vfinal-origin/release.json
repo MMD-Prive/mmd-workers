@@ -1,5 +1,5 @@
 {
-  "release": "6366b3ab5590d6771110de8abc7ac39c2467a07923e97d13f84f8e3608edafdb",
-  "worker": "my-mmd-vfinal-preview-6366b3ab5590d677",
-  "note": "Owner-reviewed staging V Final (573c404b) plus production runtime patches (world from the verified LIFF profile; booking goes to the live pages: Curated /profiles, SĪGIL sigil.mmdbkk.com/sigil/booking?scope=private for current members, otherwise the membership page) and the member overlay from the owner preview review on 10 Dec (SĪGIL copy, SĪGIL invitation for Curated, no world switch or MY MODEL, no coming-soon menu items, Care Back wish to /promotion/6-years-care-back, no primary-companion choice, SĪGIL Home = SĪGIL NOW + booking with a booking dashboard from /api/member/app/session/current and /attention). Mounted at /my-mmd/_vfinal/ for /my-mmd/vfinal-preview only. Supersedes 8c2a0828, 02545298 and 3df9bdca (never deployed) and a526b898."
+  "release": "57f6d893acc6a48c113481346819efad92aa9afba4d6db086508b6c17776e421",
+  "worker": "my-mmd-vfinal-preview-57f6d893acc6a48c",
+  "note": "Local candidate for member linking and retry. Requires review before promotion. Previous approved release 6366b3ab5590d6771110de8abc7ac39c2467a07923e97d13f84f8e3608edafdb."
 }
