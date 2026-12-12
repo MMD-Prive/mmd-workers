@@ -2454,3 +2454,81 @@ it("staging entry displays verified Premium grace only for the authenticated pro
   const anonymous = await request("/member/api/liff/profile", { method: "GET" }, runtime, live);
   assert.equal(anonymous.response.status, 401);
 });
+
+async function pendingAppFixture() {
+  const rt = env();
+  lineVerify({ sub: "U" + "b".repeat(32) });
+  const started = await request("/member/api/liff/start", {
+    body: { id_token: "fixture-only", liff_intent: "status" },
+  }, rt);
+  assert.equal(started.payload.data.pending_identity, true);
+  let cookie = cookiePair(findCookie(started.response, "__Host-mmd_liff_session"));
+  const live = await servingWorker();
+  return { rt, async get(path) {
+    const result = await request(path, { method: "GET", cookie }, rt, live);
+    const next = findCookie(result.response, "__Host-mmd_liff_session");
+    if (next) cookie = cookiePair(next);
+    return result;
+  }};
+}
+
+it("V Final distinguishes unlinked LINE from a network error and rechecks the same member on the next read", async () => {
+  const { rt, get } = await pendingAppFixture();
+  rt.MEMBER_STATUS_RESOLVER = { async fetch() {
+    return Response.json({ok:true,data:{member_exists:false}}, {headers:{
+      "x-mmd-identity-authority":"member-link-review", "x-mmd-line-identity-recovery":"owner_review_required",
+    }});
+  }};
+  const pending = await get("/api/member/app/profile");
+  assert.equal(pending.response.status, 200);
+  assert.equal(pending.payload.match_state, "checking");
+  assert.equal(pending.payload.identity_recovery.state, "review_required");
+  assert.equal(pending.payload.memberRef, null);
+  assert.equal(pending.payload.active_through, null);
+  assert.equal(pending.payload.membership_tier, "unknown");
+  assert.equal(pending.payload.actual_access, "checking");
+  assert.doesNotMatch(JSON.stringify(pending.payload), /U[b]{32}|owner_review_required/);
+  assertHostCookie(findCookie(pending.response, "__Host-mmd_liff_session"), "__Host-mmd_liff_session", 1800);
+  const raw = await get("/member/api/liff/profile");
+  assert.equal(raw.response.status, 404);
+  assert.equal(raw.payload.error.code, "MEMBER_PROFILE_NOT_FOUND");
+  rt.MEMBER_STATUS_RESOLVER = resolver({member_exists:true, mmd_member_id:"fixture-only"});
+  const recovered = await get("/api/member/app/profile");
+  assert.equal(recovered.payload.match_state, "matched");
+  assert.match(recovered.payload.memberRef, /^[a-f0-9]{64}$/);
+  assert.equal(rt.MEMBER_STATUS_RESOLVER.calls[0].line_user_id, "U" + "b".repeat(32));
+});
+
+it("V Final keeps resolver outages distinct from an unlinked member", async () => {
+  const { rt, get } = await pendingAppFixture();
+  rt.MEMBER_STATUS_RESOLVER = resolver({member_exists:false}, 503);
+  const result = await get("/api/member/app/profile");
+  assert.equal(result.response.status, 503);
+  assert.equal(result.payload.error.code, "MEMBER_PROFILE_REFRESH_UNAVAILABLE");
+});
+
+for (const path of ["dashboard", "membership"]) {
+  it("V Final " + path + " uses the fresh verified match on the same read", async () => {
+    const { rt, get } = await pendingAppFixture();
+    rt.MEMBER_STATUS_RESOLVER = resolver({member_exists:true, mmd_member_id:"fixture-only"});
+    const result = await get("/api/member/app/" + path);
+    assert.equal(result.response.status, 200);
+    const membership = path === "dashboard" ? result.payload.membership : result.payload;
+    assert.equal(membership.identity_recovery.state, "linked");
+    assert.equal(membership.lifecycle, "active");
+  });
+}
+
+it("V Final refuses a different member on the same session and never projects their profile", async () => {
+  const { rt, get } = await pendingAppFixture();
+  rt.MEMBER_STATUS_RESOLVER = resolver({member_exists:true, mmd_member_id:"fixtureA"});
+  const original = await get("/api/member/app/profile");
+  assert.equal(original.payload.match_state, "matched");
+  rt.MEMBER_STATUS_RESOLVER = resolver({member_exists:true, mmd_member_id:"fixtureB",
+    profile:{display_name:"other-profile",tier:"Premium",membership_status:"active"}});
+  const conflict = await get("/api/member/app/profile");
+  assert.equal(conflict.response.status, 503);
+  assert.doesNotMatch(JSON.stringify(conflict.payload), /other-profile|fixtureB|Premium/);
+  rt.MEMBER_STATUS_RESOLVER = resolver({member_exists:true, mmd_member_id:"fixtureA"});
+  assert.equal((await get("/api/member/app/profile")).payload.memberRef, original.payload.memberRef);
+});

@@ -233,7 +233,7 @@ export function identityRecoveryStateFromEvidence(session = null, record = null)
   if (session.memberExists === true) return "linked";
 
   const sessionState = normalizedRecoveryStatus(session.identityRecoveryState);
-  if (["linked", "already_linked", "applied"].includes(sessionState)) return "linked";
+  if (["linked", "already_linked", "applied"].includes(sessionState)) return "review_required";
   if (["known_identity", "review_required"].includes(sessionState)) return "review_required";
 
   if (!record || typeof record !== "object") return "auto_resolving";
@@ -242,7 +242,8 @@ export function identityRecoveryStateFromEvidence(session = null, record = null)
   const matchType = normalizedRecoveryStatus(fields.match_type);
   const sourcePath = asString(fields.source_path, 240);
 
-  if (status === "applied") return "linked";
+  // An old merge request is not proof of a current LINE-to-member match.
+  if (status === "applied") return "review_required";
   if (
     status === "review_required"
     && matchType === "not_found"
@@ -898,11 +899,25 @@ async function legacyEvidenceForRecoveryCheck(request, env) {
   return readLegacyDisplayResult(env, session.lineUserId);
 }
 
+function currentDashboardSession(snapshot, data) {
+  // The resolver may have recovered the member during this very request.
+  // Use only the server dashboard's result for presentation, never for grants.
+  if (!snapshot || snapshot.readGraceOnly || snapshot.memberExists) return snapshot;
+  if (data.identity_recovery?.state === "linked" && data.member) {
+    return { ...snapshot, memberExists: true };
+  }
+  if (data.dashboard_state === "checking" && data.identity_recovery?.state === "review_required") {
+    return { ...snapshot, identityRecoveryState: "review_required" };
+  }
+  return snapshot;
+}
+
 async function adaptDashboard(request, env, delegate) {
-  const sessionSnapshot = await readMemberAppSession(request, env);
+  const before = await readMemberAppSession(request, env);
   const result = await readUpstream(request, env, delegate, "/api/member/dashboard");
   if (!result.ok) return result.response;
   const data = asObject(result.payload.data);
+  const sessionSnapshot = currentDashboardSession(before, data);
   const baseMembership = membershipFromDashboard(data);
   const points = pointsSummaryFromDashboard(data);
   const canonicalHistory = historyFromDashboard(data);
@@ -946,10 +961,28 @@ async function adaptDashboard(request, env, delegate) {
 async function adaptProfile(request, env, delegate) {
   const sessionSnapshot = await readMemberAppSession(request, env);
   const result = await readUpstream(request, env, delegate, "/member/api/liff/profile");
-  if (!result.ok) return result.response;
+  if (!result.ok) {
+    const response = result.response;
+    if (response.status !== 404 || !sessionSnapshot || sessionSnapshot.memberExists ||
+        sessionSnapshot.memberId || sessionSnapshot.readGraceOnly) return response;
+    const error = await response.clone().json().catch(() => null);
+    if (error?.ok !== false || error.error?.code !== "MEMBER_PROFILE_NOT_FOUND") return response;
+    // Keep the rotated cookie. A verified LINE identity with no member is a
+    // pending app profile. Do not alter the underlying LIFF 404 contract.
+    return responseFrom(new Response(null, { headers: response.headers }), {
+      ...identityFromProfile({}), line_connected: true, match_state: "pending_review",
+      identity_recovery: { state: error.error.review_required === true ? "review_required" : await readIdentityRecoveryState(env, sessionSnapshot) },
+      member_display_name: null, line_display_name: null, membership_worlds: serializeMemberWorlds(null),
+      membership_tier: null, membership_status: null, points_confirmed: null,
+      active_through: null, member_since: null, verified_service_count: null,
+      service_history_summary: { items: [] }, actual_access: "checking",
+    });
+  }
   const profile = asObject(result.payload.data);
   const status = normalizeStatus(profile.membership_status);
-  const matched = (sessionSnapshot?.memberExists === true || Boolean(profile.member_id)) && !["checking", "pending_review"].includes(status);
+  const matched = (sessionSnapshot?.memberExists === true || Boolean(profile.member_id) ||
+    Boolean(sessionSnapshot && !sessionSnapshot.readGraceOnly && identityFromProfile(profile).memberRef))
+    && !["checking", "pending_review"].includes(status);
   const count = asNumber(profile.points_records_count);
   const points = count !== null && Number.isInteger(count) && count >= 0 ? asNumber(profile.points) : null;
   return responseFrom(result.upstream, {
@@ -973,9 +1006,10 @@ async function adaptProfile(request, env, delegate) {
 }
 
 async function adaptMembership(request, env, delegate) {
-  const sessionSnapshot = await readMemberAppSession(request, env);
+  const before = await readMemberAppSession(request, env);
   const result = await readUpstream(request, env, delegate, "/api/member/dashboard");
   if (!result.ok) return result.response;
+  const sessionSnapshot = currentDashboardSession(before, asObject(result.payload.data));
   const baseMembership = membershipFromDashboard(asObject(result.payload.data));
   const needsLegacy = Boolean(sessionSnapshot?.lineUserId)
     && (sessionSnapshot.memberExists === false || baseMembership.levelVerified !== true || baseMembership.status === "checking");

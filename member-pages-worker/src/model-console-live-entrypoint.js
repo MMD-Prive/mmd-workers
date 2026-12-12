@@ -43,7 +43,7 @@ export default {
       return handleMemberAppSessionApi(request,env,readMemberAppSession);
     }
     return withReferenceWorker(request,env,ctx,async scopedEnv => {
-      const handler = request.method === 'GET' && path === '/member/api/liff/profile'
+      const handler = request.method === 'GET' && ['/member/api/liff/profile', '/api/member/app/profile', '/api/member/app/dashboard', '/api/member/app/membership'].includes(path)
         ? (await import('./runtime-index.js')).default
         : live;
       const response = await applyConsolePresentation(request,await handler.fetch(request,scopedEnv,ctx));
