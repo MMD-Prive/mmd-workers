@@ -271,3 +271,90 @@ test('Blocked redirect and altered browser amount never result in navigation',as
   assert.equal(res.ok,false);
   assert.equal((await res.json()).customer_payment_url,undefined);
 });
+
+import {finalCallStatus} from '../src/renewal-final-call.js';
+import {readCareBackRenewalStatus} from '../src/care-back-renewal-status.js';
+const cutoff=Date.parse('2026-12-14T00:00:00+07:00');
+function finalCallEvidence(ref='fixture'){
+  const memberId='mem_1';
+  return {memberId,onePlusOne:{signupDate:'2026-09-29',grantState:'absent'},
+    premium90:{memberId,memberState:'premium',historyComplete:true,grantState:'absent',
+    evidence:[{memberId,paymentRef:ref,action:'renewal',tier:'premium',authoritative:true,disposition:'confirmed',
+      provenPaidLowerBoundAt:'2026-11-27T00:00:00+07:00',earliestProvenConfirmedAt:'2026-12-13T23:59:59.999+07:00'}],
+    entitlement:{id:'term',memberId,tier:'premium',uniqueCurrentTerm:true,revision:'b'.repeat(64),expireAt:'2028-12-01T12:00:00Z'}}};
+}
+test('Final Call separates 1+1 checks from payment, respects Bangkok cutoff and previous grants',()=>{
+  const row=finalCallEvidence();
+  const read=()=>finalCallStatus(row,'mem_1',cutoff-1,'fixture');
+  assert.deepEqual(read(),{onePlusOne:'check',premium90:'eligible'});
+  assert.equal(finalCallStatus(row,'mem_1',cutoff,'fixture').onePlusOne,'closed');
+  row.onePlusOne.signupDate='2026-09-30';assert.equal(read().onePlusOne,'outside');
+  row.onePlusOne.signupDate='2026-02-30';assert.equal(read().onePlusOne,'review');
+  row.onePlusOne.grantState='applied';row.premium90.grantState='applied';
+  assert.deepEqual(read(),{onePlusOne:'applied',premium90:'applied'});
+});
+test('No cross-account, cross-reference, unconfirmed, duplicate, late or stale Premium proof',()=>{
+  for(const patch of [{memberId:'other'},{paymentRef:'other'},{action:'signup'},{authoritative:false},{disposition:'unverified'},
+    {earliestProvenConfirmedAt:'2026-12-14T00:00:00+07:00'},{provenPaidLowerBoundAt:'2026-11-26T23:59:59+07:00'}]){
+    const row=finalCallEvidence();Object.assign(row.premium90.evidence[0],patch);
+    assert.equal(finalCallStatus(row,'mem_1',cutoff+100,'fixture').premium90,'review');
+  }
+  const row=finalCallEvidence();row.premium90.evidence.push(row.premium90.evidence[0]);
+  assert.equal(finalCallStatus(row,'mem_1',cutoff,'fixture').premium90,'review');
+  assert.deepEqual(finalCallStatus(row,'other',cutoff,'fixture'),{onePlusOne:'review',premium90:'review'});
+});
+test('Real membership stage requires canonical Premium renewal session, matching stable ref and proof',async()=>{
+  const sessionId='liffrenew_premium_'+'a'.repeat(24);
+  const paymentRef=await stablePaymentRef(sessionId,'membership');
+  const service={fetch:async()=>Response.json(finalCallEvidence(paymentRef))};
+  const read=patch=>readCareBackRenewalStatus(service,{memberId:'mem_1',paymentSnapshot:{sessionId,paymentRef,paymentStage:'membership',packageCode:'premium',...patch}});
+  assert.equal((await read({})).premium90,'eligible');
+  for(const patch of [{paymentRef:'other'},{sessionId:'signup'},{packageCode:'standard'},{sessionId:'liffrenew_premium_'+'b'.repeat(24)}])
+    assert.equal((await read(patch)).premium90,'review');
+});
+test('Owner review is opt-in, account-bound, read only and does not reroute ordinary members',async()=>{
+  const fx=await lineFixture({tier:'Premium',expires:future()});
+  const {env,headers}=fx;
+  env.LIFF_DIRECT_RENEWAL_ENABLED='false';
+  const entry=ENTRY+'&pilot=final-call',path=OFFER.replace('offer','owner-review');
+  const review=()=>directRenewal(new Request(path,{headers}),env);
+  assert.equal((await review()).status,403);
+  env.LIFF_RENEWAL_OWNER_PREVIEW='true';
+  for(const pair of ['mem_2:'+UID,'mem_1:U'+'b'.repeat(32),'']){
+    env.LIFF_RENEWAL_OWNER_PAIR=pair;assert.equal((await review()).status,403);
+  }
+  env.LIFF_RENEWAL_OWNER_PAIR='mem_1:'+UID;
+  assert.equal(await directRenewal(new Request(ENTRY),env),null);
+  const page=await (await directRenewal(new Request(entry),env)).text();
+  assert.match(page,/13 ธ.ค. 2569/);assert.match(page,/id="one"/);
+  assert.equal((await directRenewal(new Request(path,{method:'POST',headers}),env)).status,403);
+  const data=await (await review()).json();
+  assert.equal(data.payment_available,false);assert.equal(data.care.premium90,'review');
+  assert.equal(data.amount_thb,2500);assert.equal(data.quote_key,undefined);
+  env.MY_STATUS_CARE_BACK_EVIDENCE={fetch:async()=>Response.json(finalCallEvidence())};
+  const value=await (await review()).json();
+  assert.equal(value.care.premium90,'review');
+  assert.doesNotMatch(JSON.stringify(value),/mem_1|fixture|payment_ref|customer_payment_url/);
+  assert.equal(fx.calls.length,0);
+});
+test('Owner UI inside LIFF opens only start and owner review, never purchase even when both flags set',async()=>{
+  const {env,headers}=await lineFixture({tier:'Premium',expires:future()});
+  env.LIFF_RENEWAL_OWNER_PREVIEW='true';
+  env.LIFF_RENEWAL_OWNER_PAIR='mem_1:'+UID;
+  assert.equal(await directRenewal(new Request(ENTRY),env),null);
+  const req=new Request('https://mmdbkk.com/member/liff?liff.state='+encodeURIComponent('/?intent=renew&view=package&pilot=final-call'));
+  const html=await (await directRenewal(req,env)).text();
+  const nodes={},seen=[];
+  await runInNewContext(html.match(/<script nonce="[^"]+">([\s\S]+?)<\/script>/)[1],{
+    window:{addEventListener(){}},document:{getElementById:id=>nodes[id]??={hidden:true}},
+    liff:{init:async()=>{},isLoggedIn:()=>true,getIDToken:()=>'fixture'},AbortSignal,
+    fetch:async path=>{
+      seen.push(path);
+      if(path.endsWith('/start'))return Response.json({ok:true,data:{member_resolved:true,identity_state:'existing_member'}});
+      return directRenewal(new Request(new URL(path,ENTRY),{headers}),env);
+    }
+  });
+  assert.deepEqual(seen,['/member/api/liff/start','/member/api/liff/renewal/owner-review']);
+  assert.equal(nodes.ninety.textContent,'รอตรวจ');assert.equal(nodes.quote.hidden,false);
+  assert.equal(nodes.pay.hidden,true);assert.equal(nodes.pay.onclick,undefined);
+});
