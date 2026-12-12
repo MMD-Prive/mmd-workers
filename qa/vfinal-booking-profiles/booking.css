@@ -1,0 +1,24 @@
+[hidden]{display:none!important}
+body{margin:0}
+#app{max-width:520px;margin:auto}
+.qa-home,.qa-model a{font:inherit;font-size:13px;color:inherit;text-decoration:none;display:grid;place-items:center;min-height:44px}
+.qa-home{white-space:nowrap}
+.qa-model{display:grid;grid-template-rows:1fr auto;min-width:0}
+.qa-model:has(button[hidden]){display:none}
+.qa-model .model-card{width:100%;min-width:0}
+.qa-model a{text-decoration:underline;text-underline-offset:4px}
+#app .qa-hero{position:relative;isolation:isolate;min-height:225px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:flex-end;color:#fff;padding:24px 18px 17px;overflow:hidden;border-radius:12px;background:#36291f}
+#app .qa-hero img,#app .qa-hero:after{position:absolute;inset:0;height:100%;width:100%;object-fit:cover;object-position:center 23%;z-index:-2}
+#app .qa-hero:after{content:"";background:linear-gradient(0deg,rgba(16,11,8,.9),rgba(16,11,8,.55) 31%,transparent 72%);z-index:-1}
+#app .qa-hero h1{font-size:25px;color:white;margin:5px 0}
+#app .qa-hero .eyebrow,#app .qa-hero p{color:#f9ede0;font-size:12px;margin:0}
+.qa-end{text-align:center;font-size:14px;border-block:1px solid #ac956d;padding:16px 0}
+
+#app .booking-mast .qa-home{margin-inline-start:auto;border-bottom:1px solid currentColor;min-height:30px}
+#app .models:has(.qa-model:only-child){grid-template-columns:1fr}
+#app .qa-model:only-child .model-card{display:flex;align-items:center;text-align:left;min-height:88px}
+#app .qa-model:only-child .model-art{width:84px;min-width:84px;min-height:88px}
+#app .qa-model:only-child .model-art small{display:none}
+#app .qa-model:only-child .model-body{padding-inline:16px}
+#app .qa-model a{letter-spacing:.02em}
+#app .booking-actions{z-index:3}
