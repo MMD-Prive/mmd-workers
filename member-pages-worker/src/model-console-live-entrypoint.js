@@ -1,3 +1,4 @@
+import { directRenewal } from './direct-renewal.js';
 import {canonicalMemberLiffRedirect} from './liff-canonical-entry.js';
 import live from '../live-baseline/member-pages-worker.js';
 import {withReferenceWorker} from './liff-request-reference.js';
@@ -26,6 +27,8 @@ export default {
     if(isPreviewHandoffIssuer(url))return issuePreviewHandoff(request,env);
     const canonicalEntry=canonicalMemberLiffRedirect(request);
     if(canonicalEntry)return canonicalEntry;
+    const renewal=await directRenewal(request,env);
+    if(renewal)return renewal;
     if(isFirstContactPath(url))return handleFirstContact(request,env);
     // Keep catalog and purchase on the same maintained policy, not the frozen baseline.
     if(isPublicMembershipPaymentPath(request.url))return handlePublicMembershipPayment(request,env);
