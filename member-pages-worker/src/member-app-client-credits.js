@@ -53,7 +53,7 @@ async function readVerifiedSession(request, env = {}) {
     if (!session || Number(session.expires_at || 0) <= Date.now()) return null;
     const lineUserId = clean(session.line_user_id, 160);
     if (!/^U[a-f0-9]{32}$/i.test(lineUserId)) return null;
-    return { lineUserId };
+    return { lineUserId, memberId: clean(session.member_id, 160) };
   } catch {
     return null;
   }
@@ -61,7 +61,7 @@ async function readVerifiedSession(request, env = {}) {
 function formulaString(value) {
   return `'${String(value || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
 }
-async function fetchAirtablePage(env, tableId, query = {}) {
+async function fetchAirtablePage(env, tableId, query = {}, signal) {
   const token = clean(env.AIRTABLE_API_KEY || env.AIRTABLE_TOKEN, 1000);
   const baseId = clean(env.AIRTABLE_BASE_ID, 40) || DEFAULT_BASE_ID;
   if (!token || !baseId) throw new Error("AIRTABLE_CONFIG_MISSING");
@@ -71,9 +71,9 @@ async function fetchAirtablePage(env, tableId, query = {}) {
   }
   const timeoutMs = Math.max(1500, Math.min(12000, Number(env.AIRTABLE_REQUEST_TIMEOUT_MS || 10000)));
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = signal ? undefined : setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const result = await fetch(url.toString(), { headers: { authorization: `Bearer ${token}`, accept: "application/json" }, signal: controller.signal });
+    const result = await fetch(url.toString(), { headers: { authorization: `Bearer ${token}`, accept: "application/json" }, signal: signal || controller.signal });
     const payload = await result.json().catch(() => null);
     if (!result.ok || !payload || !Array.isArray(payload.records)) throw new Error(`AIRTABLE_${result.status}`);
     return payload;
@@ -81,11 +81,12 @@ async function fetchAirtablePage(env, tableId, query = {}) {
     clearTimeout(timer);
   }
 }
-async function listAirtable(env, tableId, query = {}) {
+async function listAirtable(env, tableId, query = {}, signal) {
   const records = [];
   let offset = "";
   do {
-    const payload = await fetchAirtablePage(env, tableId, { ...query, ...(offset ? { offset } : {}) });
+    if (signal?.aborted) throw new Error("WALLET_TIMEOUT");
+    const payload = await fetchAirtablePage(env, tableId, { ...query, ...(offset ? { offset } : {}) }, signal);
     records.push(...payload.records);
     offset = clean(payload.offset, 300);
   } while (offset);
@@ -94,6 +95,7 @@ async function listAirtable(env, tableId, query = {}) {
 async function resolveCanonicalClient(env, lineUserId) {
   const records = await listAirtable(env, CLIENTS_TABLE, { pageSize: 3, filterByFormula: `{line_user_id}=${formulaString(lineUserId)}` });
   if (records.length !== 1) return { state: records.length === 0 ? "unresolved" : "ambiguous", clientId: null };
+  if (clean(records[0]?.fields?.line_user_id) !== lineUserId) return { state: "unresolved", clientId: null };
   const clientId = clean(records[0]?.id, 40);
   return /^rec[A-Za-z0-9]{14}$/.test(clientId) ? { state: "resolved", clientId } : { state: "unresolved", clientId: null };
 }
@@ -229,10 +231,41 @@ export function verifiedCreditsFromRecords(records = [], now = Date.now()) {
     }, { paidAvailableThb: 0, bonusAvailableThb: 0, carriedForwardAvailableThb: 0 });
   return { items, availableBalanceThb, buckets };
 }
-async function readCredits(env, clientId) {
-  const records = await listAirtable(env, CLIENT_CREDITS_TABLE, { pageSize: 100, filterByFormula: `{client_record_id}=${formulaString(clientId)}` });
-  for(const row of records)if(['v2','v3'].includes(row.fields?.['Policy Version'])&&JSON.stringify(row.fields.Client)!==JSON.stringify([clientId]))throw Error('DOUBLE_MOMENT_OWNER_UNCONFIRMED');
-  return verifiedCreditsFromRecords(records);
+async function readCredits(env, clientId, { memberId, signal } = {}) {
+  const records = await listAirtable(env, CLIENT_CREDITS_TABLE, { pageSize: 100, filterByFormula: `{client_record_id}=${formulaString(clientId)}` }, signal);
+  const seen = new Set();
+  for (const {id, fields:f} of records) {
+    const key = clean(f.credit_id) || id;
+    if (!id || !key || seen.has(key) || !Array.isArray(f.Client) || f.Client.length !== 1 || f.Client[0] !== clientId
+        || (f.client_record_id && clean(f.client_record_id) !== clientId)
+        || (memberId && f.member_id && (typeof f.member_id !== "string" || clean(f.member_id) !== memberId))
+        || !Number.isFinite(f["Available Amount THB"]) || f["Available Amount THB"] < 0) throw Error("CREDIT_REVIEW");
+    seen.add(key);
+  }
+  const credits = verifiedCreditsFromRecords(records);
+  if (credits.items.length !== records.length || credits.items.some(item => item.status === "unknown")) throw Error("CREDIT_REVIEW");
+  return credits;
+}
+
+// One deadline for all pages. Only the balance may cross the service boundary.
+export async function readVerifiedWalletBalance(env, clientId, memberId) {
+  const unavailable = {status: "unavailable"};
+  if (!env.AIRTABLE_BASE_ID || !memberId || !/^rec[A-Za-z0-9]{14}$/.test(clientId)) return unavailable;
+  const controller = new AbortController();
+  let timer;
+  try {
+    const deadline = new Promise(resolve => {
+      timer = setTimeout(() => { controller.abort(); resolve(null); }, 1500);
+    });
+    const result = await Promise.race([readCredits(env, clientId, {memberId, signal:controller.signal}), deadline]);
+    const thb = result?.availableBalanceThb;
+    if (!Number.isFinite(thb) || thb < 0 || !Number.isSafeInteger(Math.round(thb * 100))) return unavailable;
+    return {status: "verified", authority: "verified_client_credits_v1", available_thb: Math.round(thb * 100) / 100};
+  } catch {
+    return unavailable;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 export function isMemberClientCreditsRequest(request) {
   try {
@@ -251,7 +284,7 @@ export async function handleMemberClientCredits(request, env = {}) {
     if (client.state !== "resolved") {
       return response({ state: "checking", balance: null, items: [], error: { code: client.state === "ambiguous" ? "CLIENT_IDENTITY_AMBIGUOUS" : "CLIENT_IDENTITY_UNRESOLVED" } }, 503);
     }
-    const credits = await readCredits(env, client.clientId);
+    const credits = await readCredits(env, client.clientId, {memberId: session.memberId});
     return response({
       state: "resolved",
       verificationState: "verified_only",

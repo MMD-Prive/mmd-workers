@@ -1,4 +1,5 @@
 import { readKenjiOwnerMembershipContext } from "./kenji-owner-membership-context.js";
+import { readVerifiedWalletBalance } from "./member-app-client-credits.js";
 import { readMyMmdVerifiedPointsContext } from "./my-mmd-lifetime-points.js";
 import { projectKenjiRenewalPromotion, readKenjiCareBackCoupon } from "./kenji-member-benefits.js";
 import { readKenjiPrivateSignupCatalog } from "./kenji-private-interest.js";
@@ -413,13 +414,21 @@ export async function handleKenjiLineMemberTruth(request, env = {}) {
   if (["points_status", "my_status"].includes(intent)) {
     // Use the same read-only, payment-source-guarded ledger as My MMD.
     // A profile snapshot is never a fallback for an unavailable current read.
-    const [context, serviceHistory] = await Promise.all([
-      readMyMmdVerifiedPointsContext(env, { memberId: resolved.memberId, lineUserId, strictIdentity: true }),
-      intent === "my_status" ? readVerifiedLineServiceDates(env, lineUserId) : null,
-    ]);
-    if (serviceHistory) projection.service_history = serviceHistory;
+    const current = intent === "my_status" && projection.membership?.member_blocked === false
+      && ["active", "expiring_soon"].includes(projection.membership.lifecycle);
+    let details;
+    const context = intent === "my_status" && !current ? {} : await readMyMmdVerifiedPointsContext(
+      env, { memberId: resolved.memberId, lineUserId, strictIdentity: true }, current ? clientId => {
+        details = Promise.all([
+          readVerifiedWalletBalance(env, clientId, resolved.memberId),
+          readVerifiedLineServiceDates(env, lineUserId, new Date(), clientId),
+        ]);
+      } : undefined);
+    if (details) [projection.wallet, projection.service_history] = await details;
     projection.points = context.sourceVerified === true && context.state === "resolved" && Number.isSafeInteger(context.confirmedBalance) && context.confirmedBalance >= 0
-      ? { status: "verified", active_points: context.confirmedBalance, valid_until: context.nearestExpiry || null, authority: "canonical_paid_points_source_guard_v1" }
+      ? { status: "verified", active_points: context.confirmedBalance,
+          ...(current ? { pending_points: context.pendingBalance, expired_points: context.expiredPoints } : {}),
+          valid_until: context.nearestExpiry || null, authority: "canonical_paid_points_source_guard_v1" }
       : { status: "unavailable", active_points: null };
   }
   if (intent === "membership_renewal") {

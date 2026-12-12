@@ -12,16 +12,30 @@ function verifiedDate(value) {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0,10) === day ? day : '';
 }
 
+function summaryDate(value) {
+  if (!verifiedDate(value)) return "";
+  return new Intl.DateTimeFormat("th-TH", {
+    day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Bangkok",
+  }).format(new Date(value));
+}
+
 function summaryLines(truth) {
   const points = truth.points;
   const balance = points?.status === "verified" && Number.isSafeInteger(points.active_points) &&
     points.active_points >= 0 ? `ใช้ได้ ${points.active_points.toLocaleString("th-TH")} แต้ม` : "รอตรวจสอบ";
+  const extra = value => points?.status === "verified" && Number.isSafeInteger(value) && value >= 0
+    ? value.toLocaleString("th-TH") : "รอตรวจสอบ";
+  const amount = truth.wallet?.available_thb;
+  const wallet = truth.wallet?.status === "verified" && Number.isFinite(amount) && amount >= 0
+    ? amount.toLocaleString("th-TH") + " บาท" : "รอตรวจสอบ";
   const history = truth.service_history;
   const dates = history?.status === "verified" && Array.isArray(history.dates)
     ? history.dates.slice(0, 3).map(verifiedDate).filter(Boolean) : null;
   const historyText = !dates || (history.dates.length > 0 && !dates.length) ? "รอตรวจสอบ"
     : dates.length ? `รายการที่ยืนยันล่าสุด ${dates.join(", ")}` : "ยังไม่พบรายการที่ยืนยัน";
-  return `Points: ${balance}\nประวัติการใช้บริการ: ${historyText}`;
+  const detail = truth.customer_status === "prospect" ? "" :
+    " · รอยืนยัน " + extra(points?.pending_points) + " · หมดอายุ " + extra(points?.expired_points) + "\nWallet " + wallet;
+  return `Points: ${balance}${detail}\nประวัติการใช้บริการ: ${historyText}`;
 }
 
 // Only MY STATUS opts in to the same-account verified Points and service summary.
@@ -45,7 +59,7 @@ export function resolveMembershipStatusReply(truth = {}, { inChatOnly = false, i
   const resolved = truth.ok === true && truth.authority === AUTHORITY && truth.identity_status === 'resolved';
   const prospect = includeSummary && resolved && truth.customer_status === 'prospect';
   const verified = resolved && Object.hasOwn(LABELS,m.level) && Object.hasOwn(STATES,m.lifecycle);
-  const verifiedSummary = includeSummary && (verified || prospect);
+  const verifiedSummary = includeSummary && (prospect || (verified && !m.member_blocked && ["active","expiring_soon"].includes(m.lifecycle)));
   let route = inChatOnly ? '' : STATUS_ENTRY;
   let text = 'ตอนนี้ยังตรวจยืนยันสถานะสมาชิกจากระบบไม่ได้ครับ ข้อความนี้ไม่ได้หมายความว่าสมาชิกหมดอายุ ไม่ต้องยืนยัน LINE หรือส่งหลักฐานเดิมซ้ำ ฝากข้อความให้เปอร์ตรวจต่อในแชตนี้ได้ครับ';
   let handoff = true;
@@ -57,7 +71,7 @@ export function resolveMembershipStatusReply(truth = {}, { inChatOnly = false, i
   }
   if (verified) {
     const lifecycle = m.member_blocked === true ? 'blocked' : m.lifecycle;
-    const expiry = verifiedDate(m.expire_at);
+    const expiry = includeSummary ? summaryDate(m.expire_at) : verifiedDate(m.expire_at);
     const expiryText = expiry || 'ยังไม่มีวันที่ยืนยันจากระบบครับ';
     text = inChatOnly
       ? `สถานะสมาชิก: ${LABELS[m.level]} · ${STATES[lifecycle]}\nวันหมดอายุ: ${expiryText}`

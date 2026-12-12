@@ -62,11 +62,11 @@ export async function readClientBackedHistoryResult(env = {}, lineUserId = "", n
 }
 
 // LINE chat receives only dates of completed Sessions with an exact Client link.
-export async function readVerifiedLineServiceDates(env, lineUserId, now = new Date()) {
+export async function readVerifiedLineServiceDates(env, lineUserId, now = new Date(), expectedClientId) {
   const unavailable = { status: "unavailable" };
   try {
     const client = await resolveCanonicalClientForLine(env, lineUserId);
-    if (!client?.id) return unavailable;
+    if (!client?.id || (expectedClientId && client.id !== expectedClientId)) return unavailable;
     const fields = client.fields || {};
     const email = normalizeEmail(fields["Contact Email"] || fields.email);
     const name = String(fields["Client Name"] || fields.nickname || "").trim();
@@ -79,6 +79,7 @@ export async function readVerifiedLineServiceDates(env, lineUserId, now = new Da
       filterByFormula: filters.length > 1 ? `OR(${filters.join(",")})` : filters[0],
       maxRecords: HISTORY_MAX_RECORDS,
     });
+    if (sessions.length >= HISTORY_MAX_RECORDS) return unavailable;
     const verified = sessions.filter(record => {
       const linked = linkedIds(record.fields?.Client);
       return linked.length === 1 && linked[0] === String(client.id) &&
