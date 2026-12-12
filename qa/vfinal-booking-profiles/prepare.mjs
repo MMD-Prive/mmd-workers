@@ -53,7 +53,7 @@ export function prepareLocal(){
   const dir=path.join(here,'generated');
   fs.mkdirSync(dir,{recursive:true});
   for (const [name,s] of Object.entries(out))fs.writeFileSync(path.join(dir,name),s);
-  for(const x of ['shared.mjs','member-preview.mjs','catalog.mjs'])fs.copyFileSync(path.join(here,x),path.join(dir,x));
+  for(const x of ['shared.mjs','member-preview.mjs','catalog.mjs','hosted-bindings.mjs','qa-assets.mjs'])fs.copyFileSync(path.join(here,x),path.join(dir,x));
   fs.mkdirSync(path.join(dir,'private-handoff'),{recursive:true});
   fs.copyFileSync(path.join(here,'../../isolated-qa-staging-worker/private-handoff/customer-identity.mjs'),path.join(dir,'private-handoff/customer-identity.mjs'));
   fs.copyFileSync(path.join(here,'baseline/qa-session-store.mjs'),path.join(dir,'qa-session-store.mjs'));

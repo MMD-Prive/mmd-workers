@@ -27,6 +27,10 @@
   render=function(){
     if(!['booking','booking-assist','review','schedule'].includes(current))return home();
     original();
+    if(document.body.dataset.qa==='fixture'){
+      const note=document.createElement('p');note.textContent='QA · ข้อมูลจำลอง ไม่มีการส่งจอง';note.className='qa-end';
+      app.querySelector('main')?.prepend(note);
+    }
     const label=document.querySelector('.booking-preview-label');
     if(label){
       const back=document.createElement('a');back.href='/my-mmd/home';
@@ -49,6 +53,7 @@
       card.replaceWith(group);
       const profile=document.createElement('a');
       profile.href='/my-mmd/qa-preview/model-profile.html?model='+encodeURIComponent(row.key);
+      if(document.body.dataset.qa==='fixture')profile.href+='&booking=booking-1';
       profile.textContent='ดูโปรไฟล์';profile.setAttribute('aria-label','ดูโปรไฟล์ '+row.name);
       group.append(card,profile);
     }

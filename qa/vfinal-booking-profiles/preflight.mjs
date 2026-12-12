@@ -6,7 +6,7 @@ const required={
   VFINAL_QA_BOOKING:'service', VFINAL_QA_BOOKING_SERVICE_KEY:'secret_text',
   VFINAL_QA_CONSOLE:'service', VFINAL_QA_MEDIA:'r2_bucket',
   VFINAL_QA_PREVIEW_GATE:'durable_object_namespace',VFINAL_QA_SLOT_COORDINATOR:'durable_object_namespace',
-  VFINAL_QA_AUDIENCE_FIELD:'plain_text',VFINAL_QA_DEPOSIT_MEDIA:'plain_text'
+  VFINAL_QA_AUDIENCE_FIELD:'plain_text',VFINAL_QA_DEPOSIT_MEDIA:'plain_text',VFINAL_QA_FIXTURE_SET:'plain_text'
 };
 // Read-only checks. A passing metadata check alone cannot establish QA data isolation.
 export function readiness({active,release,memberBindings}){
@@ -20,6 +20,7 @@ export function readiness({active,release,memberBindings}){
     const bindings=(memberBindings||[]).filter(b=>b.name===name&&b.type===type);
     if(bindings.length!==1){errors.push(name);continue}
     const b=bindings[0];
+    if(name==='VFINAL_QA_FIXTURE_SET'&&b.text!=='vfinal-6366-qa-only')errors.push(name);
     if(name==='VFINAL_QA_DEPOSIT_MEDIA'&&b.text!=='true')errors.push(name);
     if(name==='VFINAL_QA_AUDIENCE_FIELD'&&!b.text?.trim())errors.push(name);
     if(['service','r2_bucket','durable_object_namespace'].includes(type)){

@@ -107,7 +107,7 @@ import {readFileSync} from 'node:fs';
 test('only the pinned staging adapters can be used; missing bindings block promotion',()=>{
  const pin=JSON.parse(readFileSync(new URL('./staging-lock.json',import.meta.url)));
  const active=Object.fromEntries(Object.entries(pin.versions).map(([k,version_id])=>[k,[{version_id,percentage:100}]]));
- assert.equal(readiness({active,release:RELEASE,memberBindings:[]}).length,8);
+ assert.equal(readiness({active,release:RELEASE,memberBindings:[]}).length,9);
  const worker=Object.keys(active)[0];
  active[worker][0].percentage=50;
  const errors=readiness({active,release:'stale',memberBindings:[{name:'VFINAL_QA_MEDIA',type:'r2_bucket',bucket_name:'production-model-media'}]});

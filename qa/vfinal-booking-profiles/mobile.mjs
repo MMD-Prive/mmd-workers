@@ -13,6 +13,8 @@ async function run(lane){
  const context=await browser.newContext({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true,reducedMotion:'reduce',serviceWorkers:'block'});
  const page=await context.newPage();
  const qa=setup(lane,lane==='curated'?'private_pic':'private_clip');
+ const hosted=process.env.MMD_QA_HOSTED_FIXTURES==='1';
+ if(hosted)Object.assign(qa.env,(await import('./mock-services.mjs')).service());
  const requests=[];
  page.setDefaultTimeout(14000);page.setDefaultNavigationTimeout(25000);
  page.on('pageerror',e=>{failures.push(e.message.slice(0,110))});
@@ -61,7 +63,8 @@ async function run(lane){
   await page.goBack();await l('#choose-form').waitFor();
   await l('[data-model]').first().click();await l('#choose-form button[type="submit"], #choose-form .primary').last().click();
   await l('#schedule-form').waitFor();assert.equal(await l('#app').getAttribute('data-view'),'schedule');await fillSchedule(page,lane);await page.evaluate(()=>window.scrollTo(0,0));await shot('date');
-  await l('#schedule-form .booking-actions .primary').click();await l('.qa-end').waitFor();
+  await l('#schedule-form .booking-actions .primary').click();await l('.qa-end').filter({hasText:'สิ้นสุดการทดสอบ'}).waitFor();
+  assert.equal(await l('#app').getAttribute('data-view'),'review');
   assert.equal(await l('#send-request').count(),0);
   await page.evaluate(()=>window.scrollTo(0,0));await shot('review');
   assert.match(await l('main').innerText(),/NOVA PV/);
@@ -70,11 +73,15 @@ async function run(lane){
   await shot('returned');
   assert.equal(requests.filter(p=>p==='/my-mmd/home').length,2);
   console.log(lane,'Booking returned, Fav, cart passed');
-  await privateCheck(page,lane);
-  assert.equal(qa.issued(),1);
-  await page.reload();await l('#message').waitFor({state:'attached',timeout:1500}).catch(()=>{});
-  assert.equal(await l('#stage video,#stage img').count(),0);
- }catch(e){console.log('failure',lane,e.name);process.exitCode=1}
+  const kinds=hosted?[true,false]:[lane==='curated'];
+  for(const photo of kinds){
+   await privateCheck(page,lane,photo);
+   await page.reload();await l('#message').waitFor({state:'attached',timeout:1500}).catch(()=>{});
+   assert.equal(await l('#stage video,#stage img').count(),0);
+  }
+  if(hosted)assert.equal(requests.filter(p=>p==='/api/member/app/private-preview/consume').length,2);
+  else assert.equal(qa.issued(),1);
+ }catch(e){console.log('failure',lane,e.name,e.message.split('\n')[0].split('?')[0].slice(0,105));process.exitCode=1}
  finally{await context.close()}
 }
 async function fillSchedule(page,lane){
@@ -95,12 +102,11 @@ async function fillSchedule(page,lane){
  const invalid=await page.locator('#schedule-form :invalid').evaluateAll(ns=>ns.map(x=>x.name));
  if(invalid.length)console.log('required',invalid);
 }
-async function privateCheck(page,lane){
- const photo=lane==='curated';
+async function privateCheck(page,lane,photo){
  await page.goto(QA+STATIC+'model-profile.html?model=nova-pv&booking=booking-1');
  await page.locator('#private-panel summary').click();
- await page.locator('#private-panel button').waitFor();
- await page.screenshot({path:'shots/'+lane+'-access.png'});
+ await page.getByRole('button',{name:photo?/ดูรูป Private/:/ดูคลิป Private/}).waitFor();
+ if(photo||process.env.MMD_QA_HOSTED_FIXTURES!=='1')await page.screenshot({path:'shots/'+lane+'-access.png'});
  await page.getByRole('button',{name:photo?/ดูรูป Private/:/ดูคลิป Private/}).click();
  await page.getByRole('button',{name:photo?'เปิดดู 3 วินาที':'เริ่มเล่นครั้งเดียว'}).click();
  const elem=page.locator(photo?'#stage img':'#stage video');

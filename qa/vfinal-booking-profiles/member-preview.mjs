@@ -1,3 +1,4 @@
+import {hostedBindings,fixtureSet} from './hosted-bindings.mjs';
 import {searchQA} from './catalog.mjs';
 import {QA, RELEASE, STATIC, validate, fail, laneFor} from './shared.mjs';
 import content from './static.mjs';
@@ -14,7 +15,7 @@ function page(body, type='text/html'){
     'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow',
     'Content-Security-Policy':"default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'" }});
 }
-function renderBooking(lane,catalog){
+function renderBooking(lane,catalog,hosted){
   const rows=catalog.map(({display_name:name,model_key:key,height_cm:height,weight_kg:weight,body_type:body,skin_tone:skin})=>({name,key,height,weight,body,skin}));
   const data=encodeURIComponent(JSON.stringify(rows));
   return page(`<!doctype html><html lang="th"><head><meta charset="utf-8">
@@ -23,7 +24,7 @@ function renderBooking(lane,catalog){
     <link rel="stylesheet" href="skin-v1.css"><link rel="stylesheet" href="${STATIC}booking.css">
     <script defer src="thai-districts.js"></script><script defer src="asset-map.js"></script>
     <script defer src="app.js"></script><script defer src="${STATIC}booking.js"></script></head>
-    <body data-lane="${lane}" data-catalog="${data}"><div id="app" hidden inert></div><div id="toast" role="status" hidden></div>
+    <body data-lane="${lane}" data-qa="${hosted?'fixture':''}" data-catalog="${data}"><div id="app" hidden inert></div><div id="toast" role="status" hidden></div>
     <noscript>เปิด JavaScript เพื่อดูหน้าจองทดสอบ</noscript></body></html>`);
 }
 
@@ -87,13 +88,15 @@ export async function servePreview(request,env,readMembership){
       if(data.ok!==true||data.data?.authority!=='canonical_member_account_v1'||data.data.brand_audience!=='sigil'||
         data.data.access!=='granted'||data.data.displayOnly===true||!['active','grace'].includes(data.data.status))return fail(403);
     }
+    const hosted=env.VFINAL_QA_FIXTURE_SET===fixtureSet;
+    if(hosted)env=await hostedBindings(env,who,lane);
     if(p===BOOK||p===PRIVATE||p.endsWith('/model-profile')){
       if((p===BOOK&&lane!=='curated')||(p===PRIVATE&&lane!=='sigil'))return fail(403);
       if(who.readGraceOnly)return fail(403);
       const items=await lookup(env,lane,cookies[0],u.searchParams.get('model'),who,session);
       if(items===null)return fail(503);
       if(items.length===0)return fail(404);
-      if(p===BOOK||p===PRIVATE) return renderBooking(lane,items);
+      if(p===BOOK||p===PRIVATE) return renderBooking(lane,items,hosted);
       return Response.json({ok:true,asset_policy:'approved_media_registry_v1',items},{headers:{'cache-control':'private, no-store',vary:'Cookie'}});
     }
     if(p.startsWith(STATIC)){
@@ -104,7 +107,8 @@ export async function servePreview(request,env,readMembership){
         const k=await crypto.subtle.importKey('raw',text.encode(session.LIFF_SESSION_SECRET),{name:'HMAC',hash:'SHA-256'},false,['sign']);
         const digest=await crypto.subtle.sign('HMAC',k,text.encode('qa-prefs:'+cookies[0]));
         const partition=Array.from(new Uint8Array(digest).slice(0,16),n=>n.toString(16).padStart(2,'0')).join('');
-        return page(content[file].replace('<html ','<html data-partition="'+partition+'" '));
+        const html=hosted?content[file].replace('<main class="shell">','<main class="shell"><p role="note">QA · ข้อมูลและมัดจำจำลอง</p>'):content[file];
+        return page(html.replace('<html ','<html data-partition="'+partition+'" '));
       }
       return page(content[file],file.endsWith('.html')?'text/html':file.endsWith('.js')?'text/javascript':'text/css');
     }
