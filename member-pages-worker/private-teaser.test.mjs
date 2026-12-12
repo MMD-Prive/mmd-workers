@@ -256,6 +256,13 @@ test("member Profile media denies anonymous users and isolates members-only file
   f.session.read_grace_only = true;
   assert.equal((await call({media:suffix})).status,401);
   f.session.read_grace_only = false;
+  for (const status of [undefined,"pending_review","revoked"]) {
+    f.session.member_profile = status ? {membership_status:status} : {};
+    assert.equal((await call()).status,403);
+    assert.equal((await call({media:suffix})).status,403);
+  }
+  assert.equal(opened,0);
+  f.session.member_profile.membership_status = "active";
   assert.deepEqual((await (await call()).json()).media,[{media_id:id,kind:"photo"}]);
   const response = await call({media:suffix,range:"bytes=0-3"});
   assert.equal(response.status,206);
@@ -274,6 +281,8 @@ for (const kind of ["photo","clip"]) test(`hidden member cannot open the direct 
   const model = "recModel000000001";
   const id = "media_" + "a".repeat(32);
   const f = fixture(model);
+  // Reach the per-model block even with an otherwise eligible member.
+  f.session.member_profile.membership_status = "active";
   const email = "hidden@example.test";
   const ref = await visibilityContactRef("email",email);
   f.env.modelFields = {customer_discovery_policy_json:JSON.stringify({
