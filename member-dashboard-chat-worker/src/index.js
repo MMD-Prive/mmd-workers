@@ -62,7 +62,7 @@ const MEMBER_LIFF_PREFIX = "/member/api/liff/";
 const MEMBER_SHOP_API_PREFIX = "/member/api/shop/";
 const MEMBER_LIFF_SHELL_PATHS = new Set(["/member/liff", "/member/liff/"]);
 const MEMBER_DASHBOARD_API_PATHS = new Set(["/api/member/dashboard", "/api/member/dashboard/"]);
-const MEMBER_PAYMENTS_API_PATHS = new Set(["/v1/member/payments", "/v1/member/payments/"]);
+const MEMBER_PAYMENTS_API_PATHS = new Set(["/v1/member/payments", "/v1/member/payments/", "/v1/member/payments/care-back-renewal"]);
 const MEMBER_LIFF_ID = "2010862595-yT4DCEMc";
 const MEMBER_SIGNUP_URL = `https://miniapp.line.me/${MEMBER_LIFF_ID}/?intent=signup&view=signup`;
 const PRIVATE_MEMBER_SIGNUP_URL = MEMBER_SIGNUP_URL;

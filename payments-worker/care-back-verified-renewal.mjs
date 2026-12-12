@@ -1,3 +1,4 @@
+import { approvalSnapshotReader } from '../shared/care-back-renewal-source.mjs';
 import { previewCanonicalPremium90 } from '../shared/care-back-premium-plan.mjs';
 import { evidenceFor, fields, iso, linkExactly, norm, one, ref, review } from '../shared/care-back-payment-evidence.mjs';
 import { addBangkokCalendarYears, currentPrivateMembershipPromotion } from '../shared/membership-promotion-policy.mjs';
@@ -10,10 +11,10 @@ const invalid = () => review('verified_renewal_required');
 // The caller supplies a private reader and an account-wide authority. The RPC
 // accepts only an audit key and reference. No baseline imports, client plans,
 // inferred grant history or writes to paid rows are possible here.
-export function verifiedRenewalService({ authority, loadSnapshot, activatedAt, now = Date.now }) {
+export function verifiedRenewalService({ authority, env, loadSnapshot = approvalSnapshotReader(env), activatedAt, now = Date.now }) {
   return {
     async settleRenewal({ eventId, paymentRef } = {}) {
-      if (!key(eventId) || !eventId.startsWith('mmdpr_') || !key(paymentRef) ||
+      if (!authority?.read || !authority?.apply || !key(eventId) || !eventId.startsWith('mmdpr_') || !key(paymentRef) ||
           !Number.isFinite(iso(activatedAt))) return invalid();
       const snapshot = await loadSnapshot({ eventId, paymentRef });
       if (snapshot?.complete !== true ||
