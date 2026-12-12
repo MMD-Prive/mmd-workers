@@ -76,7 +76,7 @@ export async function handleMyMmdWelcomeContext(request, env = {}) {
     : { tier: "", membership_status: "", audience };
   if (projection) headers["x-mmd-member-display-authority"] = RESOLVER_SOURCE;
   headers["x-mmd-welcome-audience-authority"] = audience === "existing"
-    ? (resolved?.memberId ? PROFILE_SOURCE : CONTACT_PROFILE_SOURCE)
+    ? (resolved?.memberId ? "canonical_member_profile" : CONTACT_PROFILE_SOURCE)
     : WELCOME_NEW_SOURCE;
   return Response.json({ ok: true, data: safeData }, { status: 200, headers });
 }
@@ -93,6 +93,12 @@ export async function prepareMyMmdCanonicalEntitlementContext(request, env = {})
     readMemberHistoryRecoveryStatus(env, sessionRef.lineUserId),
   ]);
   if (!resolved) return { unavailable: true };
+  // A pending session may acquire a verified member. Never move a live
+  // session (including any payment context) between identities.
+  const previousMember = sessionRef.session.member_id;
+  if (previousMember && previousMember !== resolved.memberId) return { unavailable: true };
+  if (resolved.memberId && [resolved.profile?.member_id, resolved.profile?.customer_360?.member?.member_id]
+    .some(id => id != null && id !== resolved.memberId)) return { unavailable: true };
   if (resolved.entitlementSnapshot?.member_blocked === true && resolved.profile) {
     resolved.profile = { ...resolved.profile, membership_status: "blocked",
       ...(resolved.profile.customer_360 ? { customer_360: { ...resolved.profile.customer_360,
@@ -130,6 +136,11 @@ export async function prepareMyMmdCanonicalEntitlementContext(request, env = {})
   }
   const memberProfile = resolved.memberId ? (projection ? overlayProtectedDisplay(serializedProfile, projection, displayName) : serializedProfile) : null;
   const refreshedSession = { ...sessionRef.session, member_exists: Boolean(resolved.memberId), member_id: resolved.memberId, member_profile: memberProfile };
+  if (resolved.memberId) {
+    refreshedSession.pending_identity_id = null;
+    delete refreshedSession.identity_recovery_state;
+    if (!sessionRef.session.member_exists) refreshedSession.renewal_flow_status = "identity_linked";
+  }
   try {
     const ttl = remainingSessionTtl(refreshedSession);
     await env.LIFF_IDENTITY_KV.put(sessionRef.key, JSON.stringify(refreshedSession), { expirationTtl: ttl });
