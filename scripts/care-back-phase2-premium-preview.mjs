@@ -5,7 +5,8 @@ import { PREMIUM90_CAMPAIGN as CAMPAIGN } from '../payments-worker/care-back-pre
 const LEGACY_START = Date.parse('2026-10-01T00:00:00+07:00');
 const LEGACY_CONFIRMED_BEFORE_MS = Date.parse('2026-12-04T00:00:00+07:00');
 export const FINAL_CALL_START_MS = Date.parse('2026-11-27T00:00:00+07:00');
-export const PHASE2_CONFIRMED_BEFORE_MS = Date.parse('2026-12-14T00:00:00+07:00');
+// Internal eligibility only. Public announcement dates remain unchanged.
+export const PHASE2_CONFIRMED_BEFORE_MS = Date.parse('2027-01-01T00:00:00+07:00');
 const DAYS = 90;
 const DAY_MS = 86_400_000;
 const KEY = /^[A-Za-z0-9_-]{1,128}$/;
