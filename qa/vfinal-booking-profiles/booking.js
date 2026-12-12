@@ -4,7 +4,9 @@
   const lane=document.body.dataset.lane;
   const rows=JSON.parse(decodeURIComponent(document.body.dataset.catalog));
   if(!['curated','sigil'].includes(lane)||!rows.length) return;
-  const home=()=>location.assign('/my-mmd/home');
+  const locale=document.documentElement.lang;
+  const localized=['en','zh'].includes(locale);
+  const home=()=>location.assign('/my-mmd/home'+(localized?'?view=discovery&lang='+locale:''));
   window.addEventListener('pageshow',event=>{if(event.persisted)location.replace(location.pathname)});
   window.addEventListener('submit',event=>{
     if(event.target.id==='review-form'||event.target.id==='choose-form' && state.mode==='pick' &&
@@ -54,7 +56,9 @@
       const profile=document.createElement('a');
       profile.href='/my-mmd/qa-preview/model-profile.html?model='+encodeURIComponent(row.key);
       if(document.body.dataset.qa==='fixture')profile.href+='&booking=booking-1';
-      profile.textContent='ดูโปรไฟล์';profile.setAttribute('aria-label','ดูโปรไฟล์ '+row.name);
+      if(localized)profile.href+='&lang='+locale;
+      profile.textContent=({en:'View profile',zh:'查看资料'})[locale]||'ดูโปรไฟล์';
+      profile.setAttribute('aria-label',profile.textContent+' '+row.name);
       group.append(card,profile);
     }
     if(current==='review'){
@@ -68,7 +72,7 @@
     }
     document.title=(lane==='sigil'?'SĪGIL':'Curated')+' · Booking QA';
   };
-  history.replaceState({},'',location.pathname);
+  history.replaceState({},'',location.pathname+(localized?'?lang='+locale:''));
   render();
   app.hidden=false;app.inert=false;
 })();

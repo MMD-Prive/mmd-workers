@@ -45,8 +45,8 @@ export class Console extends WorkerEntrypoint{
    return store.get(store.idFromName(actor)).fetch(new Request(req.url,{method:req.method,body:req.body,duplex:'half',headers:{'x-client':client}}));
   }
   if(req.method!=='GET')return deny(405);
-  const session={id:'recSession0000000',fields:{session_id:'booking-1',Client:[client],'Canonical Model':[model],confirmation_status:'confirmed',payment_status:'deposit_paid'}};
-  const receipt={id:'recPayment0000000',fields:{session_id:'booking-1',payment_stage:'deposit','Payment Status':'Paid','Verification Status':'verified',Amount:500,'Payment Reference':'qa-only',official_verification_ref:'qa-test-only'}};
+  const session={id:'recSession0000000',fields:{session_id:'booking-1',model_work_lane:caller.lane==='sigil'?'private_model':'public_model',Client:[client],'Canonical Model':[model],confirmation_status:'confirmed',payment_status:'deposit_paid'}};
+  const receipt={id:'recPayment0000000',fields:{session_id:'booking-1',Client:[client],payment_stage:'deposit','Payment Status':'Paid','Verification Status':'verified',Amount:500,'Payment Reference':'qa-only',official_verification_ref:'qa-test-only'}};
   switch(table){
    case 'Models':case 'tblI4B0bI446vp9GX':return id? id===model?json(catalog(caller)):deny(404):rows(catalog(caller));
    case 'tblVv58TCbwh5j1fS':return filter.includes(alias)?rows({id:client,fields:{line_user_id:alias}}):rows();

@@ -1,0 +1,201 @@
+(function start(adaptProfile) {
+ const intro = document.querySelector('#intro');
+ const verify = document.querySelector('#verify');
+ const status = document.querySelector('#status');
+ const box = document.querySelector('#reference-box');
+ const reference = document.querySelector('#reference');
+ const details = document.querySelector('#details');
+ async function initialize() {
+  verify.disabled = true;
+  try {
+   await liff.init({liffId:'2010864852-MuzunIKU'});
+   status.textContent = '';
+   return true;
+  } catch {
+   status.textContent = 'เปิด LINE ไม่สำเร็จ ลองกดปุ่มอีกครั้ง หรือเปิดลิงก์เดิมจากแชต LINE บนมือถือ';
+   return false;
+  } finally {
+   verify.disabled = false;
+  }
+ }
+ const retryKey = 'my-model-qa:resume-expired';
+ function hasPendingRetry() {
+  try {
+   const value = sessionStorage.getItem(retryKey);
+   if (value == null) return false;
+   const age = Date.now() - Number(value);
+   if (age >= 0 && age < 10 * 60 * 1000) return true;
+   sessionStorage.removeItem(retryKey);
+  } catch { /* Normal sign-in also works without session storage. */ }
+  return false;
+ }
+ let busy = false;
+ let leaving = false;
+ let ready = initialize();
+ async function verifyAccount(retrying) {
+  if (busy || leaving) return;
+  busy = true;
+  let nextFocus;
+  verify.disabled = true;
+  try {
+   if (!(await ready)) {
+    if (retrying) return;
+    ready = initialize();
+    if (!(await ready)) return;
+   }
+   verify.disabled = true;
+   status.textContent = 'กำลังยืนยัน LINE…';
+   if (!liff.isLoggedIn()) {
+    if (retrying || liff.isInClient()) throw Error('login_required');
+    liff.login();
+    status.textContent = 'กลับมาหน้านี้แล้วกดปุ่มอีกครั้งเพื่อดูรหัส';
+    return;
+   }
+   const token = liff.getIDToken();
+   if (!token) throw Error('identity_required');
+   if (leaving) return;
+   const pending = hasPendingRetry();
+   if (retrying && !pending) return;
+   if (pending) {
+    retrying = true;
+    sessionStorage.removeItem(retryKey);
+   }
+   const exchange = await fetch('/v1/model/liff/exchange', {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({idToken:token})
+   });
+   if (!retrying && exchange.status === 401 && exchange.headers.get('X-QA-ID-Token') === 'expired') {
+    sessionStorage.setItem(retryKey, String(Date.now()));
+    try {
+     if (liff.isInClient()) {
+      location.reload(); // LIFF obtains the ID token during initialization.
+     } else {
+      liff.logout();
+      liff.login({redirectUri: location.origin + '/sigil/model/console'});
+     }
+     leaving = true;
+     status.textContent = 'กำลังขอการยืนยันใหม่จาก LINE…';
+    } catch (error) {
+     sessionStorage.removeItem(retryKey);
+     throw error;
+    }
+    return;
+   }
+   if (!exchange.ok) throw Error('exchange_failed');
+   const response = await fetch('/v1/model/profile', {cache:'no-store'});
+   const data = await response.json();
+   if (response.status === 403 && data.error === 'model_link_pending' &&
+       /^[a-f0-9]{32}$/.test(data.reference ?? '')) {
+    const firstLine = document.createElement('span');
+    const secondLine = document.createElement('span');
+    firstLine.textContent = data.reference.slice(0,16);
+    secondLine.textContent = data.reference.slice(16);
+    reference.replaceChildren(firstLine,secondLine);
+    box.hidden = false;
+    nextFocus = document.querySelector('#copy');
+    status.textContent = 'ยืนยัน LINE แล้ว ส่งรหัสด้านล่างให้เปอร์ได้เลย';
+   } else {
+    if (!response.ok) throw Error('profile_failed');
+    const dashboard = adaptProfile(data);
+    const welcome = window.MMDModelWelcomeV2?.resolveWelcomeVariant(data);
+    if (welcome?.trusted && welcome.lane === 'private') {
+     document.body.dataset.verifyFoldLane = 'private';
+    }
+    const heading = document.createElement('h2');
+    heading.textContent = 'งานของฉัน';
+    heading.tabIndex = -1;
+    nextFocus = heading;
+    details.append(heading);
+    const foldLink = document.createElement('a');
+    foldLink.href = '/sigil/model/console/fold';
+    foldLink.textContent = 'เปิด Dashboard';
+    details.append(foldLink);
+    if (dashboard.canOpenPrivateJobs) {
+     const privateMenu = document.createElement('a');
+     privateMenu.href = '/sigil/model/console/private-jobs';
+     privateMenu.textContent = 'งาน Private ของฉัน';
+     details.append(privateMenu);
+    }
+    for (const item of dashboard.jobs) {
+     const row = document.createElement('p');
+     row.textContent = [item.sessionId, item.format, item.city,
+      item.durationMinutes / 60 + ' ชม.',
+      typeof item.modelFeeThb === 'number' ? item.modelFeeThb.toLocaleString('th-TH') + ' บาท' : 'ยังไม่มีค่ารับงาน', item.status].join(' · ');
+     details.append(row);
+    }
+    const rates = document.createElement('p');
+    rates.textContent = dashboard.publicRates.map(rate => [
+     rate.public_format, rate.city, rate.duration_minutes / 60 + ' ชม.',
+     'ค่ารับงาน ' + rate.model_fee_thb.toLocaleString('th-TH') + ' บาท'
+    ].join(' · ')).join(' / ') || 'ยังไม่มีค่ารับงานที่อนุมัติสำหรับบัญชีนี้';
+    details.append(rates);
+    const history = document.createElement('p');
+    history.textContent = 'ประวัติงาน · ยังไม่พร้อมบน QA';
+    details.append(history);
+    details.hidden = false;
+    document.querySelector('#mmd-model-welcome-v2').hidden = true;
+    status.textContent = 'เข้าสู่ MY MODEL แล้ว';
+   }
+   intro.hidden = true;
+   verify.hidden = true;
+  } catch {
+   status.textContent = retrying ? 'ยืนยันครั้งที่สองไม่สำเร็จ กรุณาเปิด MY MODEL ใหม่เมื่อต้องการลองอีกครั้ง' :
+    'ยืนยันไม่สำเร็จ กดปุ่มเดิมเพื่อลองอีกครั้ง';
+  } finally {
+   busy = false;
+   verify.disabled = leaving;
+   if (!leaving) (nextFocus ?? verify).focus();
+  }
+ }
+ verify.addEventListener('click', () => verifyAccount(false));
+ ready.then(initialized => {
+  if (initialized && hasPendingRetry()) return verifyAccount(true);
+ });
+ document.querySelector('#copy').addEventListener('click', async () => {
+  try {
+   await navigator.clipboard.writeText(reference.textContent);
+   status.textContent = 'คัดลอกรหัสแล้ว กลับไปวางในแชตกับเปอร์ได้เลย';
+  } catch {
+   status.textContent = 'แตะค้างที่รหัส เลือกคัดลอก แล้วส่งให้เปอร์ในแชตเดิม';
+  }
+ });
+ document.querySelector('#retry').addEventListener('click', () => {
+  if (busy || leaving) return;
+  reference.replaceChildren();
+  box.hidden = true;
+  intro.hidden = false;
+  verify.hidden = false;
+  status.textContent = '';
+  verify.focus();
+ });
+ window.addEventListener('pagehide', () => {
+  leaving = true;
+  reference.textContent = '';
+  box.hidden = true;
+  details.replaceChildren();
+  details.hidden = true;
+ });
+ window.addEventListener('pageshow', event => {
+  if (event.persisted) location.reload();
+ });
+})(function adaptQaProfile(payload) {
+  if (payload?.ok !== true || !Array.isArray(payload.model?.jobs)) {
+    throw new TypeError('qa_profile_unavailable');
+  }
+  const {jobs, public_model_fees, private_jobs_enabled} = payload.model;
+  return {
+    jobs: jobs.map(job => ({
+      sessionId: job.session_id,
+      format: job.public_format,
+      city: job.city,
+      durationMinutes: job.duration_minutes,
+      modelFeeThb: job.model_fee_thb,
+      status: job.status,
+    })),
+    publicRates: Array.isArray(public_model_fees) ? public_model_fees : [],
+    canOpenPrivateJobs: private_jobs_enabled === true,
+    // These are distinct LV Max sections. A QA job row is not proof of
+    // an active session, completed history, or confirmed payment.
+    currentSession: {state: 'unavailable'},
+    workHistory: {state: 'unavailable'},
+  };
+})

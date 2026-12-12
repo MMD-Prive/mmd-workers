@@ -1,6 +1,6 @@
 import {hostedBindings,fixtureSet} from './hosted-bindings.mjs';
 import {searchQA} from './catalog.mjs';
-import {QA, RELEASE, STATIC, validate, fail, laneFor} from './shared.mjs';
+import {QA, RELEASE, STATIC, r5Contract, searchPath, isR5Path, validate, fail, laneFor} from './shared.mjs';
 import content from './static.mjs';
 import {readMemberAppSession} from './policy/member-app-api.js';
 import {handleProfileMedia,handlePrivateTeaser} from './policy/private-teaser.js';
@@ -15,10 +15,10 @@ function page(body, type='text/html'){
     'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow',
     'Content-Security-Policy':"default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'" }});
 }
-function renderBooking(lane,catalog,hosted){
+function renderBooking(lane,catalog,hosted,lang='th'){
   const rows=catalog.map(({display_name:name,model_key:key,height_cm:height,weight_kg:weight,body_type:body,skin_tone:skin})=>({name,key,height,weight,body,skin}));
   const data=encodeURIComponent(JSON.stringify(rows));
-  return page(`<!doctype html><html lang="th"><head><meta charset="utf-8">
+  return page(`<!doctype html><html lang="${lang}"><head><meta charset="utf-8">
     <base href="/my-mmd/_vfinal/${RELEASE}/"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
     <title>MY MMD · Booking QA</title><link rel="stylesheet" href="skin.css"><link rel="stylesheet" href="skin-refresh.css">
     <link rel="stylesheet" href="skin-v1.css"><link rel="stylesheet" href="${STATIC}booking.css">
@@ -51,6 +51,7 @@ function mediaEnvironment(env,session) {
   // Only dedicated synthetic bindings. No credentials, record data or production store inherited.
   if(!env.VFINAL_QA_CONSOLE?.fetch || !env.VFINAL_QA_MEDIA?.head || !env.VFINAL_QA_MEDIA?.get) return null;
   return {...session,
+    R5_MATCH_MAIN:env.R5_PROFILE_MODE===r5Contract ? env.R5_PROFILE_QA?.matchesMain : null,
     AIRTABLE_BASE_ID:'qa_local_only',AIRTABLE_API_KEY:'fixture-only',
     AIRTABLE_HTTP:{fetch:async request=>{
       const u=new URL(request.url);
@@ -61,13 +62,13 @@ function mediaEnvironment(env,session) {
       return env.VFINAL_QA_CONSOLE.fetch(new Request(target,{method:request.method,headers:{'content-type':'application/json'},
         body:request.body,redirect:'error',duplex:'half'}));
     }},
-    PROFILE_MEDIA_AUDIENCE_FIELD:env.VFINAL_QA_AUDIENCE_FIELD,
+    PROFILE_MEDIA_AUDIENCE_FIELD:env.R5_PROFILE_MODE===r5Contract ? env.PROFILE_MEDIA_AUDIENCE_FIELD : env.VFINAL_QA_AUDIENCE_FIELD,
     PROFILE_BOOKING_MEDIA_ENABLED:env.VFINAL_QA_DEPOSIT_MEDIA==='true'?'true':'false',
     MODEL_MEDIA_SLOT_COORDINATOR:env.VFINAL_QA_SLOT_COORDINATOR,PRIVATE_MODEL_MEDIA:env.VFINAL_QA_MEDIA, PRIVATE_PREVIEW_GATE:env.VFINAL_QA_PREVIEW_GATE
   };
 }
 export async function servePreview(request,env,readMembership){
-  const invalid=validate(request);if(invalid)return invalid;
+  const invalid=validate(request,env);if(invalid)return invalid;
   const u=new URL(request.url),p=u.pathname;
   const cookies=(request.headers.get('cookie')||'').split(';').map(s=>s.trim()).filter(s=>s.startsWith('__Host-mmd_liff_session='));
   if(cookies.length!==1)return fail(401);
@@ -75,20 +76,72 @@ export async function servePreview(request,env,readMembership){
   try{
     const who=await readMemberAppSession(request,session);
     if(!who?.memberExists||!who.memberId)return fail(401);
-    if([who.memberProfile?.membership_status,who.memberProfile?.status,who.memberProfile?.customer_360?.member?.membership_status]
-      .some(value=>['blocked','revoked','pending_review','suspended','under_review'].includes(String(value||'').trim().toLowerCase().replace(/[ -]+/g,'_'))))return fail(403);
-    const lane=await laneFor(env.VFINAL_QA_AUTHORITY,who.lineUserId);
+    const authority=env.VFINAL_QA_AUTHORITY;
+    const lane=await laneFor(authority,who.lineUserId);
     if(!lane)return fail(403);
-    // Authorization comes from the QA member service, never the selected path or the UI.
-    if(lane==='sigil'){
-      if(who.readGraceOnly||typeof readMembership!=='function')return fail(403);
+    const expectedWorkLane=lane==='sigil'?'private_model':'public_model';
+    // Pin the verified session principal and world. Never accept a lane supplied by the browser.
+    const subject=who.lineUserId, memberId=who.memberId;
+    const checkActor=async actor=>{
+      if(!actor?.memberExists || actor.memberId!==memberId || actor.lineUserId!==subject ||
+        [actor.memberProfile?.membership_status,actor.memberProfile?.status,actor.memberProfile?.customer_360?.member?.membership_status]
+        .some(value=>['blocked','revoked','pending_review','suspended','under_review'].includes(String(value||'').trim().toLowerCase().replace(/[ -]+/g,'_'))))return 403;
+      if(lane==='curated')return 200;
+      if(actor.readGraceOnly||typeof readMembership!=='function')return 403;
       const snapshot=await readMembership(new Request(QA+'/api/member/app/membership',{headers:{cookie:cookies[0]},redirect:'error'}));
-      if(!snapshot.ok)return fail(snapshot.status===401?401:503);
+      if(!snapshot.ok)return snapshot.status===401?401:503;
       const data=await snapshot.json();
-      if(data.ok!==true||data.data?.authority!=='canonical_member_account_v1'||data.data.brand_audience!=='sigil'||
-        data.data.access!=='granted'||data.data.displayOnly===true||!['active','grace'].includes(data.data.status))return fail(403);
-    }
+      return data.ok===true && data.data?.authority==='canonical_member_account_v1' &&
+        data.data.brand_audience==='sigil' && data.data.access==='granted' &&
+        data.data.displayOnly!==true && ['active','grace'].includes(data.data.status) ? 200 : 403;
+    };
+    const initial=await checkActor(who);
+    if(initial!==200)return fail(initial);
+    // Read the current membership in the same session again after storage I/O.
+    // A stale snapshot or an unavailable authority cannot authorize a response.
+    const currentWorkLane=async()=>{
+      try{
+        const current=await readMemberAppSession(request,session);
+        if(current?.readGraceOnly || current?.memberProfile?.membership_status!=='active' ||
+          await laneFor(authority,current?.lineUserId)!==lane || await checkActor(current)!==200)return null;
+        return expectedWorkLane;
+      }catch{return null}
+    };
+    const revalidate=async()=>await currentWorkLane()===expectedWorkLane;
     const hosted=env.VFINAL_QA_FIXTURE_SET===fixtureSet;
+    if(env.R5_PROFILE_MODE!=null || env.R5_PROFILE_QA!=null || env.PROFILE_MEDIA_AUDIENCE_FIELD!=null){
+      const reader=env.R5_PROFILE_QA;
+      // A partial or mixed configuration must never fall through to the sample catalog.
+      if(env.R5_PROFILE_MODE!==r5Contract || reader?.contract!==r5Contract ||
+         typeof reader.resolve!=='function'||typeof reader.matchesMain!=='function'||
+         env.VFINAL_QA_FIXTURE_SET!=null || env.VFINAL_QA_AUDIENCE_FIELD!=null ||
+         env.PROFILE_MEDIA_AUDIENCE_FIELD!=='profile_media_audience')return fail(503);
+      if(who.readGraceOnly || who.memberProfile?.membership_status!=='active')return fail(403);
+      // The preview never delegates a denied media read to legacy preview endpoints.
+      if(p.startsWith('/api/')&&!p.endsWith('/model-profile'))return fail(404);
+      const html=p===STATIC+'model-profile.html';
+      if(isR5Path(p,env)||html||p===BOOK||p===PRIVATE||p.endsWith('/model-profile')){
+        if((p===BOOK&&lane!=='curated')||(p===PRIVATE&&lane!=='sigil'))return fail(403);
+        const items=await lookup(env,lane,cookies[0],html||p.endsWith('/model-profile')?u.searchParams.get('model'):null,who,session);
+        if(items===null)return fail(503);
+        const result=await reader.resolve(request,lane,who,items,revalidate);
+        if(result instanceof Response && !result.ok)return result;
+        if(!await revalidate()){
+          if(result instanceof Response)await result.body?.cancel();
+          return fail(403);
+        }
+        if(result instanceof Response)return result;
+        if(!Array.isArray(result)||result.length!==1)return fail(404);
+        if(p===searchPath){
+          const q=(u.searchParams.get('q')||'').trim().toLowerCase();
+          return Response.json({ok:true,items:result.filter(m=>m.display_name.toLowerCase().includes(q))},
+            {headers:{'cache-control':'private, no-store',vary:'Cookie'}});
+        }
+        if(p===BOOK||p===PRIVATE)return renderBooking(lane,result,false,u.searchParams.get('lang')||'th');
+        return Response.json({ok:true,items:result,asset_policy:'approved_media_registry_v1'},
+          {headers:{'cache-control':'private, no-store',vary:'Cookie'}});
+      }
+    }
     if(hosted)env=await hostedBindings(env,who,lane);
     if(p===BOOK||p===PRIVATE||p.endsWith('/model-profile')){
       if((p===BOOK&&lane!=='curated')||(p===PRIVATE&&lane!=='sigil'))return fail(403);
@@ -120,6 +173,8 @@ export async function servePreview(request,env,readMembership){
       const found=await searchQA(env,media,who,lane==='sigil'?'private':'public',cookies[0],null,id);
       return !found?fail(503):found.length===1?null:fail(404);
     };
+    media.PROFILE_CURRENT_WORK_LANE=currentWorkLane;
+    media.PROFILE_MODEL_ALLOWED=async id=>(await allowedModel(id))===null;
     if(p.endsWith('/profile-media')||p.endsWith('/availability')&&u.searchParams.has('model_id')){
       const deny=await allowedModel(u.searchParams.get('model_id'));
       if(deny)return deny;

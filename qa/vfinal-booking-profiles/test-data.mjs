@@ -113,7 +113,7 @@ function profileDepositFixture() {
   const sessionId = "recSession0000000";
   const paymentId = "recPayment0000000";
   const session = {id:sessionId,fields:{session_id:"booking-1",Client:["recClient"],"Canonical Model":["recModel"],confirmation_status:"confirmed",payment_status:"deposit_paid"}};
-  const payment = {id:paymentId,fields:{session_id:"booking-1",payment_stage:"deposit","Payment Status":"Paid","Verification Status":"verified",Amount:500,"Payment Reference":"payment-1",official_verification_ref:"deposit-1"}};
+  const payment = {id:paymentId,fields:{session_id:"booking-1",Client:["recClient"],payment_stage:"deposit","Payment Status":"Paid","Verification Status":"verified",Amount:500,"Payment Reference":"payment-1",official_verification_ref:"deposit-1"}};
   Object.assign(f.grant.fields,{
     required_gate:"profile_booking_deposit", deposit_verified:true, official_verification_ref:"deposit-1",
     Session:[sessionId], Payment:[paymentId],

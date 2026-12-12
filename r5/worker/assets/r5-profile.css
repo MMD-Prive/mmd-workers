@@ -1,0 +1,28 @@
+.qa-r5:has(.edit-r5){padding-bottom:18px}
+.edit-r5{padding:15px 17px 0;color:var(--foreground)}
+.edit-r5 header,.edit-r5 .aud-row{display:flex;align-items:center;justify-content:space-between;gap:9px}
+.edit-r5 h1{font-size:23px;line-height:1.4;font-weight:600;letter-spacing:-.02em;margin:0}
+.edit-r5 header strong{font-size:10px;letter-spacing:.1em;color:var(--primary);border:1px solid var(--border);padding:5px 10px;border-radius:21px}
+.edit-r5 fieldset{margin:14px 0 0;padding:0;min-width:0;border:0}
+.edit-r5 fieldset+fieldset{margin-top:20px}
+.edit-r5 legend{padding:0;margin:0;font-size:17px;font-weight:600}
+.edit-r5 p{font-size:12px;line-height:1.55;margin:3px 0 8px;color:var(--muted-foreground)}
+.edit-r5 .main-picks{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.edit-r5 .main-picks label{position:relative;overflow:hidden;cursor:pointer;border-radius:13px;aspect-ratio:4/5}
+.edit-r5 .main-picks img{width:100%;height:100%;object-fit:cover;object-position:center top;display:block}
+.edit-r5 input{width:19px;height:19px;margin:0;cursor:pointer;accent-color:var(--primary);flex:0 0 auto}
+.edit-r5 input[type=radio]{position:absolute;right:8px;bottom:8px;z-index:2;border-radius:50%;box-shadow:0 0 0 2px white}
+.edit-r5 .main-picks label:has(:checked):after{position:absolute;inset:0;content:"";box-shadow:inset 0 0 0 3px var(--primary);border-radius:inherit;pointer-events:none}
+.edit-r5 .aud-row{min-height:44px;cursor:pointer;font-weight:500;border-bottom:1px solid var(--border);font-size:14px}
+.edit-r5 .aud-row:has(:checked){color:var(--primary)}
+.edit-r5 .aud-row small{margin-left:auto;font-weight:500;font-size:12px}
+.edit-r5 form button{background:var(--primary);color:var(--primary-foreground);font-size:16px;font-weight:600;width:100%;border:none;border-radius:13px;min-height:48px;margin-top:16px;cursor:pointer}
+.edit-r5 [role=status]{text-align:center;padding-top:3px}
+.edit-r5 .mmd-example{border-radius:14px;background:var(--surface-raised);border:1px solid var(--border);font-size:14px;font-weight:500;padding:13px}
+.edit-r5 .mmd-example img{display:block;margin-top:12px;aspect-ratio:4/3;width:100%;object-fit:cover;object-position:center top;border-radius:12px}
+.edit-r5 .warning{color:var(--primary);margin-top:12px;font-size:14px}
+.edit-r5 a{display:block;text-align:center;padding:14px;color:var(--primary);font-weight:500}
+.edit-r5 .main-picks img[src*="dash-public"]{object-position:84% top}
+.edit-r5 .main-picks img[src*="dash-sigil"]{object-position:71% top}
+.edit-r5 input[type="radio"]{background:#fff}
+.edit-r5 .aud-row small{font-variant-numeric:tabular-nums}

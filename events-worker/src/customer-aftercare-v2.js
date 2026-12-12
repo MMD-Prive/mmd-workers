@@ -122,6 +122,9 @@ async function persistCustomerAftercare(env, sessionId, input, ownsJob) {
       idempotency_key: input.idempotencyKey,
       rating: input.rating,
       rating_scale: input.ratingScale,
+      // Record the server-selected intake mode. Neither legacy form issues
+      // permission to publish a rating, even if a request includes consent fields.
+      private_feedback_only: input.privateFeedbackOnly === true,
       quick_tags: input.quickTags,
       issue_tags: input.issueTags,
       private_model_message: input.privateModelMessage,

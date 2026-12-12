@@ -1,0 +1,93 @@
+html:has(#sigil-model-console-v3) {scroll-padding-block:90px 116px}
+body:has(#sigil-model-console-v3) {margin:0;background:#f6f3ed}
+body:has(#sigil-model-console-v3[data-fold-side=sigil]) {background:#101315}
+#sigil-model-console-v3 .smcv3-hidden {display:none!important}
+#sigil-model-console-v3[data-fold-side] .smcv3-summary .smcv3-facts {
+ display:grid!important;grid-template-columns:1fr!important;gap:6px!important
+}
+#sigil-model-console-v3[data-fold-side] .smcv3-summary .smcv3-fact {
+ display:grid!important;grid-template-columns:minmax(96px, 33%) minmax(0,1fr)!important;gap:8px!important;align-items:baseline!important;min-height:0!important;padding:0!important
+}
+#sigil-model-console-v3[data-fold-side] .smcv3-fact .smcv3-value {font-size:14px!important;line-height:1.45!important;overflow-wrap:anywhere}
+#sigil-model-console-v3[data-fold-side] .smcv3-fact .smcv3-label {font-size:12px!important}
+#sigil-model-console-v3[data-fold-side] .smcv3-shell {padding-bottom:112px!important}
+#sigil-model-console-v3[data-fold-side] .smcv3-card {margin-block:10px!important;padding:14px!important}
+#sigil-model-console-v3[data-fold-side] .smcv3-head {padding-block:6px!important}
+#sigil-model-console-v3[data-fold-side] .smcv3-head .ca-back {min-height:34px!important}
+#sigil-model-console-v3[data-fold-side] .smcv3-card summary {min-height:44px!important;padding-block:8px!important;cursor:pointer}
+#sigil-model-console-v3[data-fold-side] [data-console-tart] > summary img{width:48px!important;height:48px!important;border-radius:50%}
+#sigil-model-console-v3[data-fold-side] [data-fold-ask] img{object-fit:cover;object-position:top}
+#sigil-model-console-v3[data-fold-side] .mmd-lang button[aria-pressed=true]{background:var(--fold-accent)!important;color:var(--fold-bg)!important;-webkit-text-fill-color:var(--fold-bg)!important}
+#sigil-model-console-v3[data-fold-side] .smcv3-main {gap:0!important}
+#sigil-model-console-v3 [data-action], #sigil-model-console-v3 summary {scroll-margin-block:90px 116px}
+
+/* Strong specificity isolates the shell from the legacy Webflow theme. */
+#sigil-model-console-v3#sigil-model-console-v3[data-fold-side] {
+  --panel:#fffcf8;--accent:#98162b;--text:#281f1b;--soft:#f3e8e6;--muted:#70635d;
+  --ground:#f6f3ed;--thin:#ded5ca;--buttontext:white
+}
+#sigil-model-console-v3#sigil-model-console-v3[data-fold-side=sigil]{
+  --panel:#211e19;--accent:#e3c089;--text:#f7f3ec;--soft:#383125;--muted:#c3baab;
+  --ground:#101315;--thin:#453c30;--buttontext:#1b1712
+}
+#sigil-model-console-v3#sigil-model-console-v3[data-fold-side] {
+  & .lv15-topline:after, & .lv15-topline:before, & .smcv3-brand, & .smcv3-head [data-chip], & .lv15-parent-logo {display:none!important}
+  & .lv15-masthead {padding:10px 16px!important;background:var(--ground)!important;border-bottom:1px solid var(--thin)!important}
+  & .lv15-topline, & .lv15-controls, & .smcv3-head{display:flex!important;align-items:center!important;justify-content:space-between!important;flex-wrap:nowrap!important;width:100%!important;min-height:46px!important;gap:8px!important;padding:0!important;margin:0!important;position:static!important}
+  & .smcv3-head .ca-back{display:flex!important;gap:8px!important;align-items:center!important;justify-content:start!important;color:var(--accent)!important;width:auto!important;min-width:0!important;position:static!important;transform:none!important;margin:0!important;padding:0!important;background:none!important;border:0!important}
+  & .ca-back:before{display:block;content:"";width:46px;height:42px;background:url("MMD-2027-Wine-Red.svg") center / 78px no-repeat}
+  & .ca-back svg{order:2;width:15px!important;height:15px!important}
+  & .ca-back span{font-size:12px!important;letter-spacing:.12em!important;white-space:nowrap!important;font-weight:600!important}
+  & .mmd-lang {display:flex!important;position:static!important;align-items:center!important;gap:0!important;flex-wrap:nowrap!important;background:var(--panel)!important;padding:3px!important;margin:0!important;border:1px solid var(--thin)!important;border-radius:99px!important;transform:none!important}
+  & .mmd-lang button{background:transparent!important;min-height:36px!important;min-width:36px!important;border:0!important;font-size:11px!important;border-radius:50%!important;color:var(--muted)!important;-webkit-text-fill-color:currentColor!important}
+  & .mmd-lang button[aria-pressed=true]{background:var(--accent)!important;color:var(--buttontext)!important}
+  & [data-view=work]{display:flex!important;gap:12px!important;padding:0!important}
+  & [data-view=work] > :is(.smcv3-card,.smcv3-state){padding:16px!important;border:1px solid var(--thin)!important;border-radius:18px!important;margin:0!important;background:var(--panel)!important}
+  & [data-view=work] > [data-model-work-rules-links]{order:2}
+  & [data-view=work] > .mt9{order:1}
+  & .smcv3-summary .smcv3-kicker, & .smcv3-state .smcv3-kicker{font-size:12px!important;font-weight:600!important;color:var(--accent)!important;letter-spacing:.04em!important}
+  & .smcv3-summary .smcv3-h1 {font-size:25px!important;font-weight:600!important;line-height:1.3!important;margin:6px 0 12px!important}
+  & .smcv3-summary .smcv3-fact {gap:6px!important}
+  & .smcv3-summary .smcv3-facts {margin:0!important;border-top:1px solid var(--thin)!important;padding-top:12px!important}
+  & .smcv3-summary .smcv3-fact:has([data-stage-pill]){display:none!important}
+  & .smcv3-summary .smcv3-fact .smcv3-label{color:var(--muted)!important;font-weight:400!important;font-size:13px!important}
+  & .smcv3-summary .smcv3-fact .smcv3-value{font-size:14px!important;font-weight:500!important}
+  & .smcv3-state [data-stage-title]{font-size:21px!important;font-weight:600!important;line-height:1.45!important;margin:4px 0!important}
+  & .smcv3-state [data-stage-copy]{color:var(--muted)!important;font-size:14px!important;line-height:1.55!important;margin:0 0 14px!important}
+  & [data-primary-actions]>button{border-radius:12px!important;min-height:50px!important;margin:0!important;font-weight:600!important}
+  & [data-primary-actions]>button:not([data-action=decline_job]){background:var(--accent)!important;color:var(--buttontext)!important;-webkit-text-fill-color:currentColor!important}
+  & [data-console-tart]:not([open]){background:var(--soft)!important;padding:0!important;border:none!important;margin:14px 0 10px!important;border-radius:14px!important}
+  & [data-console-tart]:not([open])>summary{padding:10px 14px!important}
+  & [data-console-tart]:not([open])>summary:before{display:none!important}
+  & [data-console-tart]:not([open])>summary:after{content:"↗";margin-left:auto;font-size:20px;color:var(--accent)}
+  & .smcv3-card>summary.smcv3-summary-row{font-weight:500!important;min-height:28px!important;padding-block:3px!important}
+  & [data-view=work]>details.smcv3-card {padding:12px 16px!important}
+  & .smcv3-state .smcv3-helper{font-size:12px!important;color:var(--muted)!important}
+}
+#sigil-model-console-v3#sigil-model-console-v3[data-fold-side=sigil] .ca-back:before{width:72px;height:46px;background:url("SIGIL-2027-App-Logo.png") center / 139px auto no-repeat}
+#sigil-model-console-v3#sigil-model-console-v3[data-fold-side] .smcv3-head .ca-back svg{order:0!important}
+#sigil-model-console-v3#sigil-model-console-v3[data-fold-side] .smcv3-head .ca-back span{order:1!important;color:var(--accent)!important}
+#sigil-model-console-v3#sigil-model-console-v3[data-fold-side] [data-console-tart] > summary > svg:first-child{display:none!important}
+#sigil-model-console-v3#sigil-model-console-v3[data-fold-side] .smcv3-state .smcv3-helper{display:block!important;font-style:normal!important;text-align:center!important;margin:10px 0 0!important;line-height:1.45!important}
+#sigil-model-console-v3#sigil-model-console-v3[data-fold-side] [data-console-tart][open]{
+  & >summary:before {content:"";display:block!important;width:46px;height:42px;background:url("MMD-2027-Wine-Red.svg") center/78px no-repeat!important}
+  & >summary img{display:none!important}
+  & [data-fold-answer]{padding:18px!important;border-radius:18px!important}
+  & [data-fold-answer] summary {min-height:32px!important;padding:0!important;line-height:1.6!important;font-size:16px!important;cursor:pointer}
+  & [data-tart-summary]{margin:10px 0 0!important;padding:12px 0 0!important;line-height:1.7!important;color:var(--muted)!important;font-size:14px!important;overflow-wrap:anywhere}
+  & [data-tart-summary] strong{font-weight:600!important;font-size:18px!important;color:var(--text)!important}
+  & [data-tart-summary] span.max-gap:has(+b){display:none!important}
+  & [data-tart-summary] b{display:block!important;font-weight:600!important;font-size:15px!important;background:var(--soft)!important;color:var(--accent)!important;margin-top:14px!important;padding:13px 15px!important;border-radius:12px!important}
+}
+#sigil-model-console-v3#sigil-model-console-v3[data-fold-side=sigil] [data-console-tart][open] >summary:before{width:72px;height:46px;background:url("SIGIL-2027-App-Logo.png") center/139px no-repeat!important}
+/* Keep scrolling text out of the safe area behind the floating dock. */
+#sigil-model-console-v3#sigil-model-console-v3[data-fold-side] .lv15-dock:before{
+  content:"";position:absolute;pointer-events:none;inset:-8px -20px calc(-22px - env(safe-area-inset-bottom)) -20px;
+  background:linear-gradient(transparent,var(--ground) 10px,var(--ground));z-index:-2
+}
+#sigil-model-console-v3#sigil-model-console-v3[data-fold-side] .lv15-dock:after{
+  content:"";position:absolute;inset:-1px;background:var(--panel);border:1px solid var(--thin);border-radius:inherit;z-index:-1;pointer-events:none
+}
+#sigil-model-console-v3#sigil-model-console-v3[data-fold-side] .lv15-dock a {color:var(--muted)!important}
+#sigil-model-console-v3#sigil-model-console-v3[data-fold-side] .lv15-dock a[href^="#"]{background:var(--soft)!important;color:var(--accent)!important}
+#sigil-model-console-v3#sigil-model-console-v3 .lv15-parent-logo{display:none!important}

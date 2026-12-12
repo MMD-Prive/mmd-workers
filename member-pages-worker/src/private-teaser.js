@@ -1,5 +1,5 @@
 import { modelVisibilityAllowsMember } from "./model-discovery-viewer.js";
-import { PROFILE_DEPOSIT_LANE, profileDepositFields, profileDepositMatches, profileMediaConsent, profileClipAvailable, profileModelAllowsAutomaticPrivate, profileBookingMember } from "./private-preview.js";
+import { PROFILE_DEPOSIT_LANE, bookingLanePin, currentProfileLane, profileDepositFields, profileDepositMatches, profileMediaConsent, profileClipAvailable, profileModelAllowsAutomaticPrivate, profileBookingMember, profileMediaBinding } from "./private-preview.js";
 import { readMemberAppSession } from "./member-app-api.js";
 import { readEntitlementSnapshot } from "../../auth-worker/src/my-mmd-runtime-index.js";
 import { resolveModelSalesOffer } from "../../shared/model-sales-control-v1.mjs";
@@ -29,6 +29,8 @@ export async function handleProfileMedia(request, env) {
   const url = new URL(request.url);
   const modelId = url.searchParams.get("model_id") || "";
   const mediaId = url.searchParams.get("media") || "";
+  if (!profileBookingMember(identity)) return json({ok:false},403);
+  if (url.searchParams.getAll("model_id").length!==1 || url.searchParams.getAll("media").length>1) return json({ok:false},400);
   if (!/^rec[a-z0-9]{14}$/i.test(modelId) || (mediaId && !PROFILE_MEDIA_ID.test(mediaId))) return json({ok:false},400);
   const audienceField = env.PROFILE_MEDIA_AUDIENCE_FIELD;
   if (!audienceField) return json({ok:false,error:{code:"PROFILE_MEDIA_POLICY_UNCONFIGURED"}},503);
@@ -40,24 +42,32 @@ export async function handleProfileMedia(request, env) {
     if (!context.ok) return json({ok:false},404);
     const table = env.AIRTABLE_TABLE_MODEL_MEDIA_ASSETS || env.AIRTABLE_TABLE_MODEL_MEDIA || DEFAULT_MEDIA;
     const filter = `FIND('${formula(modelId)}',ARRAYJOIN({Model}))`;
-    const records = await list(env,table,mediaId ? `AND(${filter},{media_id}='${formula(mediaId)}')` : filter,100,true);
-    const approved = records.filter(({fields:f}) => PROFILE_MEDIA_ID.test(f?.media_id)
+    const readRows = () => list(env,table,mediaId ? `AND(${filter},{media_id}='${formula(mediaId)}')` : filter,100,true);
+    const visibleRows = records => records.filter(({fields:f}) => PROFILE_MEDIA_ID.test(f?.media_id)
+      && records.filter(row => row.fields?.media_id===f.media_id).length===1
       && (!mediaId || f.media_id === mediaId) && f?.[audienceField] === "members_only"
       && f.public_safe === false && f.private_safe === true && f.review_status === "approved"
       && links(f.Model).length === 1 && links(f.Model)[0] === modelId
       && f.r2_bucket === "mmd-private-model-media" && ["private_gallery","flash_preview"].includes(f.media_type)
       && /^(?:image\/(?:jpeg|png|webp)|video\/mp4)$/.test(f.file_type));
+    // The QA entrypoint supplies both checks. Preserve standalone member policy outside QA.
+    const currentMember=async()=>{
+      if (!env.PROFILE_CURRENT_WORK_LANE && !env.PROFILE_MODEL_ALLOWED) return true;
+      return Boolean(await currentProfileLane(env));
+    };
+    const approved=visibleRows(await readRows());
     if (!mediaId) {
       const media = approved.map(({fields}) => ({
         media_id:fields.media_id, kind:fields.file_type === "video/mp4" ? "clip" : "photo",
       }));
+      if (!await currentMember()) return json({ok:false},403);
       return json({ok:true,media});
     }
     if (approved.length !== 1) return json({ok:false},404);
     const asset = await assertPrivateObject(env,approved[0],true);
     const headers = noStore({"content-type":asset.contentType,"x-content-type-options":"nosniff",
       "content-disposition":"inline","accept-ranges":"bytes","content-length":String(asset.size)});
-    if (request.method === "HEAD") return new Response(null,{headers});
+    if (request.method === "HEAD") return await currentMember() ? new Response(null,{headers}) : json({ok:false},403);
     const requested = request.headers.get("range");
     let range;
     if (requested) {
@@ -72,7 +82,18 @@ export async function handleProfileMedia(request, env) {
       headers["content-length"] = String(range.length);
     }
     const object = await privateBucket(env).get(asset.key,range ? {range} : undefined);
-    if (!object?.body || object.customMetadata?.sha256 !== asset.sha256) {
+    // Re-read the consent and session after fetching the object, including range requests.
+    const fresh=await readMemberAppSession(request,env);
+    const latest=visibleRows(await readRows());
+    if (!object?.body || object.customMetadata?.sha256!==asset.sha256 ||
+        object.customMetadata?.model_record_id!==modelId || object.customMetadata?.media_id!==mediaId ||
+        latest.length!==1 || latest[0].id!==approved[0].id ||
+        latest[0].fields.private_original_key!==asset.key || latest[0].fields.file_size_bytes!==asset.size ||
+        latest[0].fields.file_type!==asset.contentType ||
+        !profileBookingMember(fresh)||fresh.memberId!==identity.memberId||fresh.lineUserId!==identity.lineUserId||
+        !await modelVisibilityAllowsMember(env,fresh,modelId) ||
+        (env.PROFILE_MODEL_ALLOWED && await env.PROFILE_MODEL_ALLOWED(modelId)!==true) ||
+        !await currentMember()) {
       await object?.body?.cancel?.();
       return json({ok:false},404);
     }
@@ -163,33 +184,45 @@ async function profileDepositAction(env, lineUserId, modelId, input, method) {
   const deny = () => json({ok:true,availability:{eligible:false}});
   const clientId = await resolveClient(env,lineUserId);
   if (!clientId) return deny();
+  const workLane = await currentProfileLane(env);
+  if (!workLane) return deny();
   const fields = profileDepositFields(env);
-  const sessions = await list(env,env.AIRTABLE_TABLE_SESSIONS_ID || env.AIRTABLE_TABLE_SESSIONS || "tblC98mKWbzmPuNzX",
-    `{${fields.sessionId || "session_id"}}='${formula(booking)}'`,2,true);
-  if (sessions.length !== 1) return deny();
-  const session = sessions[0];
-  const payments = await list(env,env.AIRTABLE_TABLE_PAYMENTS_ID || env.AIRTABLE_TABLE_PAYMENTS || "tblWGGJJOx5eBvBZJ",
-    `{${fields.paymentSession || "session_id"}}='${formula(booking)}'`,100,true);
-  const receipts = payments.map(payment => ({
-    modelId,sessionRecordId:session.id,paymentRecordId:payment.id,
-    verificationRef:clean(payment.fields?.[fields.paymentOfficialRef || "official_verification_ref"],220),
-    payment,
-  })).filter(candidate => /^rec[a-z0-9]{14}$/i.test(candidate.sessionRecordId)
-    && /^rec[a-z0-9]{14}$/i.test(candidate.paymentRecordId)
-    && profileDepositMatches(candidate,clientId,session,candidate.payment,fields));
-  if (receipts.length !== 1 || !await profileModelAllowsAutomaticPrivate(env,modelId)) return deny();
+  const readReceipt = async () => {
+    const sessions = await list(env,env.AIRTABLE_TABLE_SESSIONS_ID || env.AIRTABLE_TABLE_SESSIONS || "tblC98mKWbzmPuNzX",
+      `{${fields.sessionId || "session_id"}}='${formula(booking)}'`,2,true);
+    if (sessions.length !== 1) return null;
+    const session = sessions[0];
+    const payments = await list(env,env.AIRTABLE_TABLE_PAYMENTS_ID || env.AIRTABLE_TABLE_PAYMENTS || "tblWGGJJOx5eBvBZJ",
+      `{${fields.paymentSession || "session_id"}}='${formula(booking)}'`,100,true);
+    const receipts = payments.map(payment => ({
+      modelId,workLane,bookingRef:booking,sessionRecordId:session.id,paymentRecordId:payment.id,
+      verificationRef:clean(payment.fields?.[fields.paymentOfficialRef || "official_verification_ref"],220),
+      payment,
+    })).filter(candidate => /^rec[a-z0-9]{14}$/i.test(candidate.sessionRecordId)
+      && /^rec[a-z0-9]{14}$/i.test(candidate.paymentRecordId)
+      && profileDepositMatches(candidate,clientId,session,candidate.payment,fields));
+    return receipts.length === 1 ? receipts[0] : null;
+  };
+  const receipt=await readReceipt();
+  if (!receipt || !await profileModelAllowsAutomaticPrivate(env,modelId)) return deny();
   const kind = previewKind(input.kind);
   if (method === "POST" && !kind) return json({ok:false,error:{code:"PREVIEW_KIND_REQUIRED"}},400);
   let assets = await eligibleAssets(env,modelId,kind,true);
-  if (assets.some(asset => asset.kind === "private_clip") && !await profileClipAvailable(env,session.id,clientId,modelId)) {
+  if (assets.some(asset => asset.kind === "private_clip") && !await profileClipAvailable(env,receipt.sessionRecordId,clientId,modelId)) {
     assets = assets.filter(asset => asset.kind !== "private_clip");
   }
   if (method === "GET") {
+    if (await currentProfileLane(env) !== workLane) return deny();
     const counts = countByKind(assets);
     return json({ok:true,availability:{eligible:assets.length > 0,pic_count:counts.private_pic,clip_count:counts.private_clip}});
   }
   if (!assets.length) return deny();
-  return json({ok:true,grant:await createTeaserGrant(env,{clientId,modelId,asset:assets[0],receipt:receipts[0]})});
+  // The reservation may have changed during the asset reads.
+  const latest=await readReceipt();
+  if (!latest || ["sessionRecordId","paymentRecordId","verificationRef"].some(k=>latest[k]!==receipt[k]) ||
+      (env.PROFILE_MODEL_ALLOWED && await env.PROFILE_MODEL_ALLOWED(modelId)!==true) ||
+      await currentProfileLane(env)!==workLane) return deny();
+  return json({ok:true,grant:await createTeaserGrant(env,{clientId,modelId,workLane,asset:assets[0],receipt})});
 }
 
 async function resolveTeaserContext(env, lineUserId, modelId, workLane) {
@@ -230,7 +263,8 @@ async function eligibleAssets(env, modelId, requestedKind = "", profile = false)
     if (output.filter((entry) => entry.kind === kind).length >= MAX_TEASER_ASSETS_PER_KIND) continue;
     try {
       const verified = await assertPrivateObject(env, record, profile, kind);
-      output.push({ recordId:record.id, kind, sha256:verified.sha256 });
+      const binding = profile ? await profileMediaBinding(record.id,verified.key) : "";
+      output.push({ recordId:record.id, kind, sha256:verified.sha256, binding });
     } catch {
       // A stale/modified object never becomes an availability signal.
     }
@@ -275,6 +309,8 @@ async function createTeaserGrant(env, input) {
       work_lane:input.workLane,
       token_storage:"sha256_hash_only",
       media_sha256:input.asset.sha256,
+      ...(receipt ? {media_binding_sha256:input.asset.binding,
+        booking_sha256:await bookingLanePin(receipt.bookingRef,receipt.workLane)} : {}),
     }),
   });
   if (!record?.id) throw failure("TEASER_GRANT_WRITE_FAILED", 503);
