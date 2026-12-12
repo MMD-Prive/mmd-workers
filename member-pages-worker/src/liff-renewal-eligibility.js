@@ -18,7 +18,7 @@ export function evaluateRenewalEligibility(session, spend, requestedPackage = ""
   if (session?.memberExists !== true || !isPackage(current)) return { state: "defer" };
   if (!isPackage(selected)) return { state: "invalid" };
   const base = { package_code: selected, current_package_code: current,
-    current_expires_at: session.memberProfile?.membership_expires_at || null,
+    current_expires_at: session.verifiedRenewalExpiry || session.memberProfile?.membership_expires_at || null,
     pricing_policy: RENEWAL_PRICE_POLICY };
   if (["blocked", "suspended", "revoked", "pending_review", "under_review"].includes(token(session.memberProfile?.membership_status))) {
     return { ...base, state: "review", reason: "membership_review" };
@@ -29,7 +29,7 @@ export function evaluateRenewalEligibility(session, spend, requestedPackage = ""
   // Existing active members may prepay from their verified future expiry even
   // when their service spend is below a spend-based renewal threshold.
   // The existing offer owner still resolves the term, promotion and settlement.
-  const timing = privateRenewalTiming(session.memberProfile?.membership_expires_at, now);
+  const timing = privateRenewalTiming(session.verifiedRenewalExpiry ?? session.memberProfile?.membership_expires_at, now);
   if (timing?.active && token(session.memberProfile?.membership_status) === "active") {
     return { ...base, state: "eligible", amount_thb: RULES[selected].amount,
       price_rule: `active_advance_${selected}`, renewal_starts_at: timing.start_at,

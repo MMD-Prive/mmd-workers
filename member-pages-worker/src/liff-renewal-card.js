@@ -10,6 +10,7 @@ import { addBangkokCalendarYears, applyMembershipPromotion } from "../../shared/
 import { readMemberAppSession, rememberMemberPaymentSnapshot } from "./member-app-api.js";
 import { getLiffGatewayStore } from "./liff-gateway-airtable.js";
 import { resolveCanonicalRenewalOffer } from "./renewal-offer.js";
+import { renewalPaymentRef } from "./care-back-renewal-status.js";
 import { RENEWAL_VERIFIED_SESSION, sameRenewalIdentity } from "./renewal-session-context.js";
 
 const ROOT = "/member/api/liff/renewal";
@@ -61,7 +62,9 @@ function sessionForOffer(session) {
     liff_intent: "renew",
     member_exists: session.memberExists === true,
     line_user_id: session.lineUserId,
-    member_profile: session.memberProfile || {},
+    member_profile: session.verifiedRenewalExpiry
+      ? { ...session.memberProfile, membership_expires_at: session.verifiedRenewalExpiry }
+      : session.memberProfile || {},
   };
 }
 
@@ -121,7 +124,7 @@ async function resolveOffer(request, env, quoteAt) {
 async function reviewKey(env, session, offer, issued) {
   const day = value => new Date(Date.parse(value)+7*3600000).toISOString().slice(0,10);
   const material = JSON.stringify(['renewal-review-v1', issued, session.memberId, session.lineUserId,
-    session.memberProfile.membership_expires_at, offer.package_code, offer.amount_thb, offer.membership_years,
+    session.memberProfile.membership_expires_at, session.verifiedRenewalExpiry, session.memberProfile.membership_status, offer.package_code, offer.amount_thb, offer.membership_years,
     day(offer.membership_start_at), day(expiryAfter(offer)), offer.price_rule, offer.promotion?.code,
     promoLabel(offer.promotion)]);
   return issued + '.' + await hmacHex(env.LIFF_SESSION_SECRET, material);
@@ -142,7 +145,7 @@ async function handleOffer(request, env) {
     });
   }
   const direct = env.LIFF_DIRECT_RENEWAL_ENABLED === "true" && request.headers.get("X-MMD-Renewal-View") === "direct-v1";
-  const profileExpiry = clean(session.memberProfile?.membership_expires_at, 40);
+  const profileExpiry = clean(session.verifiedRenewalExpiry ?? session.memberProfile?.membership_expires_at, 40);
   return json({
     ok: true,
     schema: "mmd_liff_renewal_offer_v1",
@@ -241,6 +244,9 @@ async function handlePurchase(request, env) {
       return json({ ok: false, error: { code: "LIFF_RENEWAL_IDENTITY_CHANGED" }, auth_required: true }, 409);
     }
     const payment = await createPaymentIntent(env, { sessionId, offer });
+    if (session.verifiedRenewalExpiry && payment.payment_ref !== await renewalPaymentRef(sessionId)) {
+      return json({ ok: false, error: { code: "LIFF_RENEWAL_PAYMENT_REFERENCE_MISMATCH" } }, 502);
+    }
     const remembered = await rememberMemberPaymentSnapshot(request, env, {
       payment_ref: payment.payment_ref,
       session_id: payment.session_id,

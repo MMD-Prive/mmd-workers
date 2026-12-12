@@ -3,6 +3,7 @@ import {renewalSkin} from './direct-renewal-skin.js';
 import {readMemberAppSession} from './member-app-api.js';
 import {handleLiffRenewalCard} from './liff-renewal-card.js';
 import {withLiffRenewalEligibility} from './liff-renewal-eligibility.js';
+import {readCanonicalMemberProfile} from './my-mmd-canonical-entitlement-bridge.js';
 import {RENEWAL_VERIFIED_SESSION} from './renewal-session-context.js';
 
 const origin='https://mmdbkk.com';
@@ -19,10 +20,64 @@ function renewalEntry(url){
     && ['next','return_to','campaign','t','enroll'].every(k=>!all(k).length);
 }
 
+// The signed LINE session is a snapshot. A new renewal, block or tier
+// change can land elsewhere while the customer is reviewing this quote.
+async function currentRenewalSession(request,env){
+  const session=await readMemberAppSession(request,env);
+  if(!session?.memberExists || !session.memberId || session.readGraceOnly)return null;
+  const saved=session.memberProfile;
+  const tier=String(saved?.tier||'').toLowerCase();
+  if(!['standard','premium'].includes(tier) || !['active','grace','expired'].includes(saved.membership_status))return null;
+  const current=await readCanonicalMemberProfile(env,session.lineUserId);
+  if(current?.memberId!==session.memberId || !current.profile)return null;
+  const {profile,entitlementSnapshot:snapshot}=current;
+  const member=profile.customer_360?.member??profile;
+  for(const source of [profile,member]){
+    if((source.member_id!=null && source.member_id!==session.memberId) ||
+      (source.tier!=null && String(source.tier).toLowerCase()!==tier) ||
+      (source.membership_status!=null && source.membership_status!==saved.membership_status) ||
+      (source.membership_expires_at!=null && source.membership_expires_at!==saved.membership_expires_at))return null;
+  }
+  if(!member.tier || !member.membership_status || !member.membership_expires_at ||
+    snapshot?.schema_version!=='my_mmd_entitlement_resolver_v1' || snapshot.source_status!=='verified' ||
+    snapshot.member_blocked!==false || snapshot.fail_closed!==true || snapshot.fast_trust?.active ||
+    !Array.isArray(snapshot.entitlements))return null;
+
+  // Prefer the exact instant that settlement will extend. A display date
+  // alone loses hours at the 90-day and local calendar boundaries.
+  const terms=[];
+  for(const item of snapshot.entitlements){
+    if(!item || ['blocked','revoked'].includes(item.lifecycle) ||
+      ['vip','svip','black_card'].includes(item.capability))return null;
+    if(!['private_standard','private_premium'].includes(item.capability))continue;
+    if(item.capability!=='private_'+tier){
+      if(item.lifecycle!=='expired')return null;
+      continue;
+    }
+    if(!String(item.package_code||'').toLowerCase().includes(tier))return null;
+    const expiry=Date.parse(item.expire_at);
+    if(!Number.isFinite(expiry) || !['active','expiring_soon','grace','expired','pending'].includes(item.lifecycle))return null;
+    terms.push(expiry);
+  }
+  const end=Math.max(...terms);
+  if(!Number.isFinite(end) || terms.filter(value=>value===end).length!==1)return null;
+  const date=member.membership_expires_at;
+  if(/^\d{4}-\d{2}-\d{2}$/.test(date)
+    ? new Date(end+7*3600000).toISOString().slice(0,10)!==date
+    : Date.parse(date)!==end)return null;
+  return {...session,verifiedRenewalExpiry:new Date(end).toISOString()};
+}
+
 export async function directRenewal(request,env){
   const url=new URL(request.url);
-  if(url.origin!==origin ||
-     env.LIFF_RENEWAL_CARD_ENABLED!=='true' || env.LINE_LIFF_ID!=='2010862595-yT4DCEMc')return null;
+  const directRequest=[root+'offer',root+'purchase'].includes(url.pathname) &&
+    request.headers.get('X-MMD-Renewal-View')==='direct-v1';
+  const configured=url.origin===origin && env.LIFF_RENEWAL_CARD_ENABLED==='true' &&
+    env.LINE_LIFF_ID==='2010862595-yT4DCEMc';
+  const enabled=configured && env.LIFF_RENEWAL_OWNER_PREVIEW!=='true' && env.LIFF_DIRECT_RENEWAL_ENABLED==='true';
+  // A page opened before rollback must never submit to the legacy handler.
+  if(directRequest && !enabled)return denied(409);
+  if(!configured)return null;
   if(url.pathname===root+'owner-review')return ownerReview(request,env);
   const nested=url.searchParams.get('liff.state')||url.searchParams.get('liff_state')||'';
   const tags=[...url.searchParams.getAll('pilot'),...new URLSearchParams(nested.slice(nested.indexOf('?')+1)).getAll('pilot')];
@@ -30,18 +85,20 @@ export async function directRenewal(request,env){
     if(!tags.every(t=>t==='final-call') || !pilotConfigured(env) || request.method!=='GET')return denied(404);
     return render(true);
   }
-  if(env.LIFF_RENEWAL_OWNER_PREVIEW==='true'||env.LIFF_DIRECT_RENEWAL_ENABLED!=='true')return null;
+  if(!enabled)return null;
   if(request.method==='GET' && /^\/member\/liff\/?$/.test(url.pathname) && renewalEntry(url))return render();
-  if(![root+'offer',root+'purchase'].includes(url.pathname) || request.headers.get('X-MMD-Renewal-View')!=='direct-v1')return null;
+  if(!directRequest)return null;
   const buy=url.pathname===root+'purchase';
   if(url.search || request.method!==(buy?'POST':'GET'))return denied(400);
   if(request.headers.get('sec-fetch-site')==='cross-site'||(buy && (request.headers.get('origin')!==origin ||
       !/^application\/json(?:;|$)/i.test(request.headers.get('content-type')||''))))return denied(403);
   if(!env.PAYMENTS_WORKER?.fetch || !env.LIFF_SESSION_SECRET || env.LIFF_SESSION_SECRET.length<32)return denied(503);
+  const current=await currentRenewalSession(request,env);
+  if(!current)return denied(409);
   return withLiffRenewalEligibility(request,env,async session=>{
     if(!session?.memberExists||!session.memberId||session.readGraceOnly)return denied(403);
     return handleLiffRenewalCard(request,{...env,[RENEWAL_VERIFIED_SESSION]:session});
-  },{readSession:readMemberAppSession});
+  },{readSession:async()=>current});
 }
 
 export async function renewalClient(pilot=false){
@@ -53,6 +110,7 @@ export async function renewalClient(pilot=false){
     el('quote').hidden=true;
     el('retry').hidden=false;
   };
+  const review='ข้อมูลสมาชิกหรือรายการต่ออายุอาจเปลี่ยนไป กรุณาตรวจสอบอีกครั้งก่อนชำระเงิน';
   const day=value=>new Intl.DateTimeFormat('th-TH',{dateStyle:'medium',timeZone:'Asia/Bangkok'}).format(new Date(value));
   const call=async(path,body,quote)=>{
     const response=await fetch('/member/api/liff/'+path,{
@@ -62,6 +120,7 @@ export async function renewalClient(pilot=false){
         ...(quote?{'X-MMD-Renewal-Quote':quote}:{})},
       body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(20000)
     });
+    if(response.status===409 && path.startsWith('renewal/'))throw new Error('review');
     if(!response.ok)throw new Error('unavailable');
     const data=await response.json();
     if(data.ok!==true)throw new Error('invalid');
@@ -130,9 +189,9 @@ export async function renewalClient(pilot=false){
           p.official_verification_required!==true||u.origin!=='https://mmdbkk.com'||u.username||u.password||
           u.pathname!=='/pay/checkout'||u.hash||[...u.searchParams].length!==1||!u.searchParams.get('t'))throw new Error('invalid');
         location.assign(u.href);
-      }catch{stop('ยังเปิดหน้าชำระเงินไม่ได้ กรุณาตรวจสอบรายการเดิมก่อนชำระอีกครั้ง');}
+      }catch(error){stop(error.message==='review'?review:'ยังเปิดหน้าชำระเงินไม่ได้ กรุณาตรวจสอบรายการเดิมก่อนชำระอีกครั้ง');}
     };
-  }catch{stop('ยังตรวจสอบข้อมูลไม่ได้ กรุณาลองใหม่อีกครั้ง');}
+  }catch(error){stop(error.message==='review'?review:'ยังตรวจสอบข้อมูลไม่ได้ กรุณาลองใหม่อีกครั้ง');}
 }
 
 function render(pilot=false){
