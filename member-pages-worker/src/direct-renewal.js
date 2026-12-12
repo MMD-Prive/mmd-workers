@@ -88,6 +88,16 @@ export async function renewalClient(pilot=false){
       el('price').textContent=new Intl.NumberFormat('th-TH').format(review.amount_thb)+' บาท';
       el('one').textContent=labels[review.care.onePlusOne]||labels.review;
       el('ninety').textContent=labels[review.care.premium90]||labels.review;
+      const facts=review.facts;
+      if(facts && review.care.onePlusOne==='review'){
+        if(facts.extended) el('one').textContent='พบประวัติเพิ่ม 12 เดือน · รอตรวจประเภทสิทธิ์';
+        else if(facts.joinedBefore===true) el('one').textContent='สมัครก่อนกำหนด · รอตรวจประวัติรับสิทธิ์';
+        else if(facts.joinedBefore===false) el('one').textContent='วันที่สมัครไม่เข้าเกณฑ์';
+      }
+      if(facts && review.care.premium90==='review'){
+        if(facts.payment==='session_review') el('ninety').textContent='รอตรวจการเชื่อมสลิปกับรายการ LINE';
+        if(facts.payment==='verified_payment') el('ninety').textContent='ยืนยันยอดแล้ว · รอตรวจประวัติโบนัส';
+      }
       status.textContent='ตรวจสอบสิทธิ์เท่านั้น ยังไม่มีการเรียกเก็บเงิน';
       el('quote').hidden=false;
       return;

@@ -1,3 +1,4 @@
+import {readOwnerFacts} from './care-back-airtable-read.js';
 import {isPremiumRenewalSnapshot} from './care-back-renewal-status.js';
 import {finalCallStatus} from '../../shared/renewal-final-call.mjs';
 export {finalCallStatus};
@@ -32,8 +33,11 @@ export async function ownerReview(request,env) {
       if (res?.ok) evidence = await res.json();
     } catch { /* Missing evidence stays under review. */ }
     const paymentRef = await isPremiumRenewalSnapshot(s.paymentSnapshot) ? s.paymentSnapshot.paymentRef : null;
-    return json({ok:true,status:'preview',payment_available:false,package_label:offer.package_label,
+    const care=finalCallStatus(evidence,s.memberId,+now,paymentRef);
+    // Supplemental facts are separate from the authoritative decision.
+    const facts=care.onePlusOne==='review'||care.premium90==='review' ? await readOwnerFacts(env,s,+now) : null;
+    return json({ok:true,status:'preview',facts,payment_available:false,package_label:offer.package_label,
       current_expires_at:s.memberProfile.membership_expires_at,amount_thb:offer.amount_thb,
-      membership_years:offer.membership_years,care:finalCallStatus(evidence,s.memberId,+now,paymentRef)});
+      membership_years:offer.membership_years,care});
   } catch { return deny(); }
 }
