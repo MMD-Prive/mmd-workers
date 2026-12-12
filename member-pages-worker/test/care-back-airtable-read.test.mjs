@@ -4,7 +4,7 @@ import {readOwnerFacts} from '../src/care-back-airtable-read.js';
 const member_id='fixture',line_id='U'+'a'.repeat(32),payment_ref='pay_fixture',session_id='session_fixture';
 const env={LIFF_RENEWAL_OWNER_PAIR:member_id+':'+line_id,LIFF_RENEWAL_OWNER_PREVIEW:'true',AIRTABLE_BASE_ID:'appsV1ILPRfIjkaYg',AIRTABLE_API_KEY:'mock'};
 const session={memberId:member_id,lineUserId:line_id,memberExists:true,memberProfile:{tier:'Premium'},paymentSnapshot:{paymentRef:payment_ref,sessionId:session_id,packageCode:'premium',paymentStage:'membership'}};
-const now=Date.parse('2026-12-14T00:00:00+07:00');
+const now=Date.parse('2027-01-01T00:00:00+07:00');
 const record=(id,fields)=>({id,fields});
 function fixture(){
  const campaign_id='6-years-care-back',claim_id='claim',member=['member'],applied_at='2026-11-01T10:00:00Z';
@@ -16,7 +16,7 @@ function fixture(){
  tblWGGJJOx5eBvBZJ:[record('payment',{Member:member,Amount:2500,payment_ref,session_id,payment_stage:'membership','Package Code':'Premium','Payment Status':'Paid','Verification Status':'Verified','Payment Date':'2026-12-12'})],
  tblXjQFwo0A2cHseh:[record('renewal',{line_user_id:line_id,renewal_session_id:session_id,liff_intent:'renew',requested_package:'premium',renewal_amount_thb:2500,'Member Entitlement':['term']})],
  tblfJfM4Sqag9zrLi:[record('proof',{member,payment:['payment'],amount_thb:2500,paid_at:'2026-12-12',status:'verified',payment_ref,'MMD — LIFF Renewal Sessions':['renewal']})],
- tblBKz15qVNQPhbAf:[record('event',{Action:'payment_review_decision',Target:'payment_proof',Result:'success',Reason:'approve','Source Ref':'payment-review:fixture','Event ID':'mmdpr_sample','Created At (ISO)':'2026-12-13T23:59:59+07:00',
+ tblBKz15qVNQPhbAf:[record('event',{Action:'payment_review_decision',Target:'payment_proof',Result:'success',Reason:'approve','Source Ref':'payment-review:fixture','Event ID':'mmdpr_sample','Created At (ISO)':'2026-12-31T23:59:59+07:00',
  'Before JSON':JSON.stringify({proof_record_id:'proof',payment_ref,payment_stage:'membership'}),
  'After JSON':JSON.stringify({payment_ref,session_id,payment_stage:'membership',authority:'payments-worker',money_truth_changed:true})})]};
  const calls=[];
@@ -48,7 +48,7 @@ test('Cross-account, ambiguous identity, missing links, reversals, deadline and 
  ['tblfJfM4Sqag9zrLi','MMD — LIFF Renewal Sessions',[],'session_review'],
  ['tblfJfM4Sqag9zrLi','amount_thb',1000,'review'],['tblfJfM4Sqag9zrLi','member',['other'],'review'],
  ['tblXjQFwo0A2cHseh','Member Entitlement',['other'],'review'],['tblXjQFwo0A2cHseh','line_user_id','other','review'],
- ['tblBKz15qVNQPhbAf','Created At (ISO)','2026-12-14T00:00:00+07:00','review'],
+ ['tblBKz15qVNQPhbAf','Created At (ISO)','2027-01-01T00:00:00+07:00','review'],
  ['tblWGGJJOx5eBvBZJ','payment_ref','other','review']]){
    const {read,rows}=fixture();rows[table][0].fields[field]=value;const out=await read();
    assert.equal(want===null?out:out.payment,want);

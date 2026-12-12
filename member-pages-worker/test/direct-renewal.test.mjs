@@ -274,19 +274,20 @@ test('Blocked redirect and altered browser amount never result in navigation',as
 
 import {finalCallStatus} from '../src/renewal-final-call.js';
 import {readCareBackRenewalStatus} from '../src/care-back-renewal-status.js';
-const cutoff=Date.parse('2026-12-14T00:00:00+07:00');
+const cutoff=Date.parse('2027-01-01T00:00:00+07:00');
 function finalCallEvidence(ref='fixture'){
   const memberId='mem_1';
   return {memberId,onePlusOne:{signupDate:'2026-09-29',grantState:'absent'},
     premium90:{memberId,memberState:'premium',historyComplete:true,grantState:'absent',
     evidence:[{memberId,paymentRef:ref,action:'renewal',tier:'premium',authoritative:true,disposition:'confirmed',
-      provenPaidLowerBoundAt:'2026-11-27T00:00:00+07:00',earliestProvenConfirmedAt:'2026-12-13T23:59:59.999+07:00'}],
+      provenPaidLowerBoundAt:'2026-11-27T00:00:00+07:00',earliestProvenConfirmedAt:'2026-12-31T23:59:59.999+07:00'}],
     entitlement:{id:'term',memberId,tier:'premium',uniqueCurrentTerm:true,revision:'b'.repeat(64),expireAt:'2028-12-01T12:00:00Z'}}};
 }
 test('Final Call separates 1+1 checks from payment, respects Bangkok cutoff and previous grants',()=>{
   const row=finalCallEvidence();
   const read=()=>finalCallStatus(row,'mem_1',cutoff-1,'fixture');
   assert.deepEqual(read(),{onePlusOne:'check',premium90:'eligible'});
+  assert.equal(finalCallStatus(row,'mem_1',Date.parse('2026-12-14T00:00:00+07:00'),'fixture').onePlusOne,'check');
   assert.equal(finalCallStatus(row,'mem_1',cutoff,'fixture').onePlusOne,'closed');
   row.onePlusOne.signupDate='2026-09-30';assert.equal(read().onePlusOne,'outside');
   row.onePlusOne.signupDate='2026-02-30';assert.equal(read().onePlusOne,'review');
@@ -295,7 +296,7 @@ test('Final Call separates 1+1 checks from payment, respects Bangkok cutoff and 
 });
 test('No cross-account, cross-reference, unconfirmed, duplicate, late or stale Premium proof',()=>{
   for(const patch of [{memberId:'other'},{paymentRef:'other'},{action:'signup'},{authoritative:false},{disposition:'unverified'},
-    {earliestProvenConfirmedAt:'2026-12-14T00:00:00+07:00'},{provenPaidLowerBoundAt:'2026-11-26T23:59:59+07:00'}]){
+    {earliestProvenConfirmedAt:'2027-01-01T00:00:00+07:00'},{provenPaidLowerBoundAt:'2026-11-26T23:59:59+07:00'}]){
     const row=finalCallEvidence();Object.assign(row.premium90.evidence[0],patch);
     assert.equal(finalCallStatus(row,'mem_1',cutoff+100,'fixture').premium90,'review');
   }
