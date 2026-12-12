@@ -69,6 +69,6 @@ test("SUPPORT keeps bounded LINE help while Private Kenji opens the web", async 
     });
     assert.equal(reply.cta_route, "");
     assert.doesNotMatch(reply.text, /https:/);
-    assert.match(reply.text, menu === "private" ? /Kenji ดูแลสมาชิก Privé บนเว็บ/ : /My Status/);
+    assert.match(reply.text, menu === "private" ? /Kenji ดูแลสมาชิก Privé บนเว็บ/ : /MY STATUS/);
   }
 });
