@@ -107,8 +107,8 @@
   {
    "name": "entry3250.mjs",
    "source": "entry3250.mjs",
-   "sha256": "d689683e738cc5ea35a19deecfed220ce9cb2d086e42348d5ad0041f0f0a1f4c",
-   "bytes": 5202
+   "sha256": "2fb16c06f1f981e84a6dd73fca7da8580d27cc0a808a0c6d380962a38436ff48",
+   "bytes": 5390
   },
   {
    "name": "renewal-tracking-qa.mjs",
@@ -378,8 +378,8 @@
   {
    "name": "staging-access.mjs",
    "source": "staging-access.mjs",
-   "sha256": "88112925cffc48585b12e1bddaa6eef997fb868f33ecc86b13db117c4d7c82ed",
-   "bytes": 1922
+   "sha256": "5ebcf7c369cf42f6a02bb5043922599ebace5327e5449ca377a2497c45774b17",
+   "bytes": 3542
   },
   {
    "name": "store.mjs",
@@ -402,14 +402,62 @@
   {
    "name": "isolated-qa-staging-worker/sigil-member-entry.mjs",
    "source": "sigil-member-entry.mjs",
-   "bytes": 17448,
-   "sha256": "a57ab923c2ca21f236ccd80425f3d23b3d700c74fecc5de3e38f684cb3b16a36"
+   "bytes": 19222,
+   "sha256": "f42fa2c08c8b62023a0cd10449dd2fa5b1b34255b2e38150c3625a99ebecb0e8"
   },
   {
    "name": "shared/member-worlds.mjs",
    "source": "../shared/member-worlds.mjs",
    "bytes": 3408,
    "sha256": "b1716f69f45dec5c3b521b292d61c20897fb3aaa05398d2ebd9348f1a762f425"
+  },
+  {
+   "name": "member-pages-worker/src/direct-renewal-skin.js",
+   "source": "../member-pages-worker/src/direct-renewal-skin.js",
+   "bytes": 46146,
+   "sha256": "bb65e90729e4a2c97cffe43fdfb7ff8deba57160ab92112fc32fe73e4d57e955"
+  },
+  {
+   "name": "shared/sigil-2027.mjs",
+   "source": "../shared/sigil-2027.mjs",
+   "bytes": 127318,
+   "sha256": "2ad8cec9474a0189bb318b5495f78b3dfa71a5e3b29a765f2b7765554e8766c6"
+  },
+  {
+   "name": "isolated-qa-staging-worker/renewal-auto.mjs",
+   "source": "renewal-auto.mjs",
+   "bytes": 14464,
+   "sha256": "ef5312a57f918cd0e63a88b60eaf802a9f41d124516649ba027b4b2ea7a29137"
+  },
+  {
+   "name": "member-pages-worker/src/renewal-offer.js",
+   "source": "../member-pages-worker/src/renewal-offer.js",
+   "bytes": 3891,
+   "sha256": "32808a6f4ce3a9bda5f8a70c3f7db4fd997051c117a47c9289a997ed61088e35"
+  },
+  {
+   "name": "shared/membership-promotion-policy.mjs",
+   "source": "../shared/membership-promotion-policy.mjs",
+   "bytes": 9071,
+   "sha256": "9faad45c9e5074dd8496bbe473f2972d197a43edaa2042325b1c728f23affb63"
+  },
+  {
+   "name": "shared/renewal-final-call.mjs",
+   "source": "../shared/renewal-final-call.mjs",
+   "bytes": 1818,
+   "sha256": "eec95c855ca97f1de963fffdc47a268e3d1304cd435da7467fce3f29ed752315"
+  },
+  {
+   "name": "scripts/care-back-phase2-premium-preview.mjs",
+   "source": "../scripts/care-back-phase2-premium-preview.mjs",
+   "bytes": 5394,
+   "sha256": "fa669f06e50190850bd5e35ca9246309974ceefbfad51eeb76daf7f92831118d"
+  },
+  {
+   "name": "payments-worker/care-back-premium90-authority.mjs",
+   "source": "../payments-worker/care-back-premium90-authority.mjs",
+   "bytes": 7487,
+   "sha256": "8fc33ff29a5904b69ce8f395625238513efbd4acb6e808f0a7c1e4aedd1f3dc1"
   }
  ],
  "bindings": {
@@ -422,7 +470,8 @@
    "KENJI_QA_BFF",
    "BOOKING_SKIN",
    "BLACKCARD_QA",
-   "QA_LINE_PROFILE"
+   "QA_LINE_PROFILE",
+   "QA_STANDARD_READER"
   ],
   "r2": [
    "QA_STORAGE"
@@ -441,7 +490,9 @@
    "QA_LINE_SUBJECT",
    "PRIVATE_QA_CLIENT_BY_SUBJECT",
    "PRIVATE_QA_MODEL_BY_VERIFIED_ID",
-   "PRIVATE_QA_VERIFIED_FIXTURE_CLIENT"
+   "PRIVATE_QA_VERIFIED_FIXTURE_CLIENT",
+   "MY_MMD_QA_MEMBER_SESSION",
+   "QA_LINE_CHANNEL_ID"
   ],
   "secrets": [
    "AIRTABLE_API_KEY",

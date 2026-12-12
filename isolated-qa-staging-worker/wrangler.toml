@@ -75,3 +75,8 @@ entrypoint = "QaLineProfile"
 
 [vars]
 QA_PROFILE_PREVIEW = "true"
+
+[[services]]
+binding = "QA_STANDARD_READER"
+service = "mmd-auth-worker-qa-real-member-reader"
+entrypoint = "StandardQaReader"

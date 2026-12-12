@@ -231,3 +231,20 @@ test("payment CTA resumes only the fixed QA Payment Center from direct or nested
     assert.equal(response.headers.get("location"), origin + "/qa/kenji-cta/resume/member/payments");
   }
 });
+
+test("Built staging gateway keeps explicit Private, automatic Renewal and demo separate", async () => {
+  const {send, login, cookie} = harness();
+  const auto = "/member/liff?intent=renew&view=package";
+  const explicit = await send(auto + "&world=private");
+  assert.ok((await explicit.text()).includes("/qa/sigil-member/liff.js?renew=1"));
+  const privateHtml = await (await send(page+"?renew=1",{headers:{Cookie:cookie(await login())}})).text();
+  const autoHtml = await (await send(auto)).text();
+  const demoHtml = await (await send("/qa/renewal/sample")).text();
+  for (const html of [privateHtml, autoHtml, demoHtml]) {
+    assert.ok(html.includes('data-mmd-app="2027"') && html.includes('alt="SĪGIL SYSTEM"'));
+    assert.ok(!html.includes("/pay/checkout") && !html.includes("/renewal/purchase"));
+  }
+  assert.ok(autoHtml.includes("/qa/renewal/current"));
+  assert.ok(!demoHtml.includes("fetch(") && !demoHtml.includes("id_token"));
+  assert.equal((await send("/qa/renewal/sample",{}, {QA_ENABLED:"false"})).status,404);
+});

@@ -43,7 +43,7 @@ test('rendered client stops after failed login, successful preview has no paymen
     await runInNewContext(code,{crypto,location:{origin},window:{addEventListener(){}},document:{getElementById:id=>elements[id]??={}},
       liff:{init:async()=>{},isLoggedIn:()=>true,getIDToken:()=>'mock'},
       fetch:async path=>{calls.push(path);return calls.length===1?Response.json({ok}):lookup();}});
-    if(ok){assert.equal(elements.tier.textContent,'Standard');elements.slip.onclick();elements.track.onclick();}
+    if(ok){assert.match(elements.care.textContent,/รอตรวจ/);assert.equal(elements.tier.textContent,'Standard');elements.slip.onclick();elements.track.onclick();}
     assert.deepEqual(calls,ok?['/member/api/liff/start','/qa/renewal/current']:['/member/api/liff/start']);
   }
 });
@@ -71,6 +71,8 @@ test('sample uses no login, network or stored profile and resets each scenario',
     n.cases.selectedIndex=i;
     n.cases.onchange();
     assert.equal(n.result.hidden,true);
+    if(i===2)assert.match(n.care.textContent,/1\+1/);
+    if(i===3)assert.match(n.care.textContent,/90 วัน/);
     n.slip.onclick();assert.match(n.progress.textContent,/^01/);
     n.track.onclick();assert.match(n.progress.textContent,/^02/);
     assert.equal(n.after.textContent,'');
