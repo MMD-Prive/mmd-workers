@@ -1,4 +1,5 @@
-import { readCareBackRenewalStatus } from "./care-back-renewal-status.js";
+import { confirmedRenewalOnly } from "../../shared/care-back-renewal-source.mjs";
+import { isPremiumRenewalSnapshot, readCareBackRenewalStatus } from "./care-back-renewal-status.js";
 import stableLiffFoundation from "./liff-stable-session-binding.js";
 import { readMemberAppSession } from "./member-app-api.js";
 
@@ -178,7 +179,10 @@ export async function handleMemberPaymentsBff(request, env = {}, delegate = stab
     if (session.memberExists !== true || !session.memberId || session.readGraceOnly) {
       return json({ ok: false, error: { code: "MEMBER_SESSION_REQUIRED" }, auth_required: true }, 401, null, head);
     }
-    const status = await readCareBackRenewalStatus(env.MY_STATUS_CARE_BACK_EVIDENCE, session);
+    const evidence = env.MY_STATUS_CARE_BACK_EVIDENCE;
+    const status = !evidence && await isPremiumRenewalSnapshot(session.paymentSnapshot)
+      ? await confirmedRenewalOnly(env, session)
+      : await readCareBackRenewalStatus(evidence, session);
     return json({ ok: true, ...status }, 200, null, head);
   }
 

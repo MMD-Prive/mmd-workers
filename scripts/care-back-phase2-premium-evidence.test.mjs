@@ -389,3 +389,90 @@ test('private evidence and member BFF require identical receipt, session and eff
   assert.deepEqual(await read(g=>delete g.receipt),{ok:true,paymentStatus:'confirmed',premium90:'review'});
   assert.equal(authority.read(memberId).revision,2);
 });
+
+import { approvalSnapshotReader } from '../shared/care-back-renewal-source.mjs';
+import { verifiedRenewalService } from '../payments-worker/care-back-verified-renewal.mjs';
+
+async function linkedFixture() {
+  const source = await renewalFixture();
+  const id = 'U'+'a'.repeat(32);
+  const data = JSON.parse(JSON.stringify(source).replaceAll('U_test',id)
+    .replace(/rec(?:Prior|[MPESRA]1)/g,v=>v.padEnd(17,'0')));
+  const {snapshot:s} = data;
+  Object.assign(s.members[0].fields,{'Membership Status':'Active',Payments:[s.payments[0].id],
+    'MMD — Member Entitlements':s.entitlements.map(t=>t.id)});
+  const tables = { tblWGGJJOx5eBvBZJ:'payments',tblgWc5VRon5o8Mhk:'members',tblNImdF9PKAxhXGi:'entitlements',
+    tblfJfM4Sqag9zrLi:'proofs',tblXjQFwo0A2cHseh:'renewals',tblBKz15qVNQPhbAf:'audits' };
+  const calls = [];
+  const env = { AIRTABLE_BASE_ID:'appsV1ILPRfIjkaYg', AIRTABLE_API_KEY:'synthetic-fixture',
+    AIRTABLE_HTTP:{async fetch(req) {
+      const url = new URL(req.url);
+      const key = tables[url.pathname.split('/')[3]];
+      const query = await req.json();
+      calls.push({key,method:req.method,url,query});
+      return Response.json({ records:s[key], ...(data.partial===key ? {offset:'more'}:{}) });
+    }} };
+  const read = async (session=data.session,suffix='')=>{
+    const request = new Request('https://mmdbkk.com/v1/member/payments/care-back-renewal'+suffix);
+    return handleMemberPaymentsBff(request,env,undefined,async()=>session);
+  };
+  return {env,data,read,calls};
+}
+
+test('real-schema reader uses scoped listRecords only and cannot turn payment proof into bonus history',async()=>{
+  const {env,data,read,calls}=await linkedFixture();
+  const result = await read();
+  assert.equal(result.status,200);
+  assert.deepEqual(await result.json(),{ok:true,paymentStatus:'confirmed',premium90:'review'});
+  assert.equal(new Set(calls.map(c=>c.key)).size,6);
+  for(const {method,url,query} of calls) {
+    assert.equal(method,'POST');
+    assert.equal(url.origin,'https://api.airtable.com');
+    assert.ok(url.pathname.endsWith('/listRecords'));
+    assert.equal(url.search,'');
+    assert.ok(query.filterByFormula.length>0 && query.fields.length>0);
+    assert.ok(!query.fields.some(f=>['email','Contact Email','note'].includes(f)));
+  }
+  calls.length=0;
+  assert.equal((await read(null)).status,401);
+  assert.equal((await read(data.session,'?paymentRef=other')).status,400);
+  assert.equal((await read({...data.session,readGraceOnly:true})).status,401);
+  assert.equal((await read({...data.session,lineUserId:"bad'input"})).status,200);
+  assert.equal(await approvalSnapshotReader(env)({paymentRef:data.paymentRef,eventId:"mmdpr_'"}),null);
+  assert.equal(calls.length,0);
+  const other=await read({...data.session,lineUserId:'U'+'b'.repeat(32)});
+  assert.deepEqual(await other.json(),{ok:true,paymentStatus:'unavailable',premium90:'review'});
+});
+test('approval reloads the exact audit, refuses partial data, then applies only to a reconciled authority',async t=>{
+  const {env,data}=await linkedFixture();
+  const {eventId,paymentRef}=data;
+  const load=approvalSnapshotReader(env);
+  for(const partial of Object.keys(data.snapshot).filter(k=>k!=='complete')){
+    data.partial=partial;
+    assert.equal(await load({eventId,paymentRef}),null,partial);
+  }
+  data.partial=null;
+  assert.equal(await load({eventId:'mmdpr_wrong',paymentRef}),null);
+  const {authority}=setup(storage(t),data);
+  const service=verifiedRenewalService({env,authority,activatedAt:'2026-12-11T17:00:00Z',now:()=>Date.parse(asOf)});
+  assert.equal((await service.settleRenewal({paymentRef,eventId})).status,'applied');
+  assert.equal((await service.settleRenewal({paymentRef,eventId})).status,'already_applied');
+  assert.equal(authority.read(memberId).expiry,'2029-09-28T13:00:00.000Z');
+});
+test('mismatched reciprocal records, duplicated members, signup and reversal fail closed',async()=>{
+  for(const mutate of [
+    s=>s.members[0].fields.Payments=[],
+    s=>s.members[0].fields['MMD — Member Entitlements'].pop(),
+    s=>s.members.push({...s.members[0],id:'recOther000000000'}),
+    s=>s.proofs[0].fields.payment=[],
+    s=>s.proofs[0].fields.status='reversed',
+    s=>s.renewals[0].fields.liff_intent='signup',
+    s=>s.members[0].fields['Membership Status']='Suspended',
+    s=>s.entitlements[1].fields.benefit_reversed_at='2026-12-13',
+    s=>s.audits[0].fields.Result='failed',
+  ]) {
+    const {data,read}=await linkedFixture();
+    mutate(data.snapshot);
+    assert.deepEqual(await (await read()).json(),{ok:true,paymentStatus:'unavailable',premium90:'review'},String(mutate));
+  }
+});
