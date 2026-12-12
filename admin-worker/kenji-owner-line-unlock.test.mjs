@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { runInThisContext } from 'node:vm';
+import { membershipNoticePanel } from './src/kenji-membership-panel.mjs';
 import { handleOwnerLinePage, OWNER_LINE_CLIENT, lineUnlockReady, globalUnlockReady, modelUnlockReady, ownerLinePanel } from './src/kenji-owner-line-unlock.js';
 const installOwnerLineUnlock = runInThisContext(`(${OWNER_LINE_CLIENT})`);
 
@@ -66,10 +67,44 @@ test('streamed owner panel is no-store and preserves original page; no mutation 
     const r = await handleOwnerLinePage(new Request(url), {}, { role: 'owner' }, async () =>
       new Response('<html>original page</html>', { headers: { 'content-type': 'text/html', etag: 'stale' } }));
     assert.match(inserted, /Owner · LINE Safe Walk/);
+    assert.doesNotMatch(inserted, /owner-membership-notice/); // legacy overlay caller
     assert.match(inserted, /button type="button" disabled/);
     assert.equal(await r.text(), '<html>original page</html>');
     assert.equal(r.headers.get('cache-control'), 'private, no-store');
     assert.equal(r.headers.get('etag'), null);
+  } finally { globalThis.HTMLRewriter = original; }
+});
+
+test('Owner overlay keeps its single import; only the full authenticated Console supplies membership review', async () => {
+  const source = readFileSync(new URL('./src/kenji-owner-line-unlock.js', import.meta.url), 'utf8');
+  const controlImport = "import { readKenjiRuntimeControlVersions } from './kenji-control-actions.js';";
+  assert.equal(source.split('\n')[0], controlImport);
+  assert.deepEqual(source.match(/^\s*import\b[^\n]*/gm), [controlImport]);
+  const caller = readFileSync(new URL('./src/admin-login-hero-worker-core.js', import.meta.url), 'utf8');
+  assert.match(caller, /return handleOwnerLinePage\(request, env, actor, [^;]+, membershipNoticePanel\);/);
+
+  const original = globalThis.HTMLRewriter;
+  const insertions = [];
+  globalThis.HTMLRewriter = class {
+    on(selector, handler) {
+      assert.equal(selector, 'body');
+      handler.element({ prepend(html) { insertions.push(html); } });
+      return this;
+    }
+    transform(response) { return response; }
+  };
+  try {
+    const page = async () => new Response('<body>original</body>', { headers: { 'content-type': 'text/html' } });
+    const forbidden = () => assert.fail('unexpected membership panel');
+    await handleOwnerLinePage(new Request(url), {}, { role: 'admin' }, page, forbidden);
+    await handleOwnerLinePage(new Request(url + '/extra'), {}, { role: 'owner' }, page, forbidden);
+    await handleOwnerLinePage(new Request(url), {}, { role: 'owner' }, () => Response.json({}), forbidden);
+    assert.equal(insertions.length, 0);
+    const response = await handleOwnerLinePage(new Request(url), {}, { role: 'owner' }, page, membershipNoticePanel);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    assert.deepEqual(insertions, [ownerLinePanel() + membershipNoticePanel()]);
+    assert.match(insertions[0], /id="owner-membership-notice"/);
+    assert.doesNotMatch(insertions[0], /\/membership\/send/);
   } finally { globalThis.HTMLRewriter = original; }
 });
 
