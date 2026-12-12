@@ -46,3 +46,14 @@ test("no private fallback for public, unchanged status, no unauthenticated quote
   assert.match(html,/id="payment-preview" hidden/);
   assert.match(html,/data-renewal-entry="1"/);
 });
+
+test("Renewal uses the 2027 skin and rejects conflicting destinations",async()=>{
+  for(const extra of ["&world=public","&intent=signup","&t=signed","&view=checkout","&liff.state=%3Fworld%3Dpublic"])
+    assert.equal(await get(route+extra),null);
+  const response=await get("/liff-payment/index.html?renew=1",{headers:{Cookie:"__Host-sigil_qa_liff=mock"}});
+  const html=await response.text();
+  assert.ok(html.includes('data-mmd-app="2027"') && html.includes('alt="SĪGIL SYSTEM"'));
+  const nonce=html.match(/<style nonce="([^"]+)"/)[1];
+  assert.ok(response.headers.get("content-security-policy").includes("'nonce-"+nonce+"'"));
+  assert.ok(!html.includes("/pay/checkout"));
+});

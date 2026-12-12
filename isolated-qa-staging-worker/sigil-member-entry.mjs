@@ -1,3 +1,4 @@
+import {renewalSkin} from '../member-pages-worker/src/direct-renewal-skin.js';
 import { captureVerifiedQaSubject } from "./real-member-link-capture.mjs";
 import { serializeMemberWorlds } from "../shared/member-worlds.mjs";
 
@@ -21,8 +22,10 @@ function entryRequested(url) {
   const nested = new URLSearchParams(state.includes("?") ? state.slice(state.indexOf("?") + 1) : state);
   const intent = url.searchParams.get("intent") ?? nested.get("intent");
   if (intent === "renew") {
-    const world = url.searchParams.get("world") ?? nested.get("world");
-    return world === "private" ? "renew" : false;
+    const all = key => [...url.searchParams.getAll(key), ...nested.getAll(key)];
+    return all("world").length && all("world").every(v => v === "private") &&
+      all("intent").every(v => v === "renew") && all("view").every(v => v === "package") &&
+      !["next","return_to","campaign","t","enroll","pilot"].some(k => all(k).length) ? "renew" : false;
   }
   if (intent === "continue_payment") return "resume";
   return intent === "status" &&
@@ -212,7 +215,12 @@ export async function handleSigilMemberEntry(request, env, {verify, readSmallBod
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'",
   });
   if (pathname === skin && url.searchParams.get("renew") === "1") {
+    const nonce = crypto.randomUUID().replaceAll("-", "");
+    headers.set("Content-Security-Policy", headers.get("Content-Security-Policy")
+      .replace("style-src 'self'", "style-src 'nonce-" + nonce + "'").replace("img-src 'self'", "img-src data:"));
     const html = (await asset.text())
+      .replace(/<link rel="stylesheet"[\s\S]*?<section class="screen-body">/, () => renewalSkin(nonce,"STAGING"))
+      .replace("</section>", "</div>")
       .replace("<title>MY SĪGIL · สถานะสมาชิก</title>", "<title>SĪGIL · ต่ออายุสมาชิก</title>")
       .replace("<h1>สถานะสมาชิก</h1>", "<h1>ต่ออายุสมาชิก</h1>")
       .replace("intent=status&amp;world=private", "intent=renew&amp;view=package&amp;world=private")

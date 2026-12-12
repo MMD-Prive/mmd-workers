@@ -116,6 +116,17 @@ async function resolveOffer(request, env, quoteAt) {
   return { session, offer };
 }
 
+// Scope review to the verified identity, package, original expiry and Bangkok
+// calendar dates displayed to this customer. No member identifier leaves the server.
+async function reviewKey(env, session, offer, issued) {
+  const day = value => new Date(Date.parse(value)+7*3600000).toISOString().slice(0,10);
+  const material = JSON.stringify(['renewal-review-v1', issued, session.memberId, session.lineUserId,
+    session.memberProfile.membership_expires_at, offer.package_code, offer.amount_thb, offer.membership_years,
+    day(offer.membership_start_at), day(expiryAfter(offer)), offer.price_rule, offer.promotion?.code,
+    promoLabel(offer.promotion)]);
+  return issued + '.' + await hmacHex(env.LIFF_SESSION_SECRET, material);
+}
+
 async function handleOffer(request, env) {
   if (request.method !== "GET") return json({ ok: false, error: { code: "METHOD_NOT_ALLOWED" } }, 405);
   const quoteAt = new Date();
@@ -130,11 +141,13 @@ async function handleOffer(request, env) {
       payment_available: false,
     });
   }
+  const direct = env.LIFF_DIRECT_RENEWAL_ENABLED === "true" && request.headers.get("X-MMD-Renewal-View") === "direct-v1";
   const profileExpiry = clean(session.memberProfile?.membership_expires_at, 40);
   return json({
     ok: true,
     schema: "mmd_liff_renewal_offer_v1",
     status: "ready",
+    ...(direct ? {quote_key: await reviewKey(env, session, offer, quoteAt.getTime())} : {}),
     payment_available: true,
     package_code: offer.package_code,
     package_label: PACKAGE_LABELS[offer.package_code] || offer.package_code,
@@ -211,6 +224,15 @@ async function handlePurchase(request, env) {
     return json({ ok: false, error: { code: "LIFF_RENEWAL_PACKAGE_CHANGE_REQUIRES_MEMBERSHIP_FLOW" } }, 409);
   }
   try {
+    if (env.LIFF_DIRECT_RENEWAL_ENABLED === "true" && request.headers.get("X-MMD-Renewal-View") === "direct-v1") {
+      const key = request.headers.get("X-MMD-Renewal-Quote") || "";
+      const issued = Number(key.split(".")[0]);
+      const age = Date.now()-issued;
+      if (!Number.isSafeInteger(issued) || age < 0 || age > 600000 ||
+          key !== await reviewKey(env, session, offer, issued)) {
+        return json({ok:false,error:{code:"RENEWAL_REVIEW_REQUIRED"}},409);
+      }
+    }
     const sessionId = await renewalSessionId(env, session.lineUserId, offer.package_code, clean(session.memberProfile?.membership_expires_at, 40));
     const gateway = getLiffGatewayStore(env);
     if (!gateway?.ensureRenewalPaymentSession) throw new Error("LIFF_RENEWAL_GATEWAY_UNAVAILABLE");
