@@ -124,11 +124,21 @@ export async function servePreview(request,env,readMembership){
         if((p===BOOK&&lane!=='curated')||(p===PRIVATE&&lane!=='sigil'))return fail(403);
         const items=await lookup(env,lane,cookies[0],html||p.endsWith('/model-profile')?u.searchParams.get('model'):null,who,session);
         if(items===null)return fail(503);
-        const result=await reader.resolve(request,lane,who,items,revalidate);
-        if(result instanceof Response && !result.ok)return result;
+        // Only this request can commit its prepared clip, after the last async check.
+        let pendingClip;
+        const deferClip=(response,consume)=>{pendingClip={response,consume};};
+        const result=await reader.resolve(request,lane,who,items,revalidate,deferClip);
+        if(result instanceof Response && !result.ok){
+          await pendingClip?.response.body?.cancel();
+          return result;
+        }
         if(!await revalidate()){
           if(result instanceof Response)await result.body?.cancel();
           return fail(403);
+        }
+        if(pendingClip && (pendingClip.response!==result || !pendingClip.consume())){
+          await pendingClip.response.body?.cancel();
+          return fail(404);
         }
         if(result instanceof Response)return result;
         if(!Array.isArray(result)||result.length!==1)return fail(404);

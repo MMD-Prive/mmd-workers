@@ -116,7 +116,7 @@ export function makeProfiles({side,id,profiles,members,profile,env}) {
     const cart=await visibleCart(client,c,state);
     return Response.json({cart,fav:state.fav.has(key)},{headers});
   }
-  async function media(client,key,k,mode,revalidate){
+  async function media(client,key,k,mode,revalidate,deferClip){
     const start=await resolve(client,key),a=start?.assets.find(i=>i.k===k);
     if(!a || !['thumbnail','media','private'].includes(mode) || a.restricted!==(mode==='private') ||
        (a.restricted && (!start.paidHere || (a.kind==='clip' && played.has(start.useKey)))) ||
@@ -137,14 +137,23 @@ export function makeProfiles({side,id,profiles,members,profile,env}) {
     if(!end || end.ref!==start.ref || end.view!==start.view || end.binding!==start.binding || end.rev!==start.rev ||
        JSON.stringify(end.assets.find(i=>i.k===k))!==JSON.stringify(a))return deny();
     if(revalidate && !await revalidate())return new Response(null,{status:403,headers});
-    if(a.restricted){
-      if(!end.paidHere||end.proof!==start.proof||end.useKey!==start.useKey)return deny();
-      if(a.kind==='clip'){
-        if(played.has(end.useKey))return deny();
+    if(a.restricted && (!end.paidHere||end.proof!==start.proof||end.useKey!==start.useKey))return deny();
+    const response=new Response(bytes,{headers:{...headers,'Content-Type':a.kind==='clip'?'video/mp4':'image/png'}});
+    if(a.restricted && a.kind==='clip'){
+      // Keep the final proof check and debit synchronous in this single-process mock.
+      const consume=()=>{
+        const receipt=paid(end.view,key);
+        if(members.get(client)!==end.view || end.view.memberRef!==end.ref ||
+           !receipt || receipt.key!==end.useKey || receipt.proof!==end.proof ||
+           profiles.get(key)!==end.binding || end.binding.entry.revision!==end.rev ||
+           details.get(key)!==end.row || !asset(end.row,end.binding,k) || played.has(end.useKey))return false;
         played.add(end.useKey);
-      }
+        return true;
+      };
+      if(deferClip)deferClip(response,consume);
+      else if(!consume())return deny();
     }
-    return new Response(bytes,{headers:{...headers,'Content-Type':a.kind==='clip'?'video/mp4':'image/png'}});
+    return response;
   }
   return {read,media,action,details,deposits,bookings};
 }

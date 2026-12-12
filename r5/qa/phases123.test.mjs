@@ -135,6 +135,72 @@ for(const side of ['public','sigil']){
       assert.equal(await status(action+'portrait',post),404);
     }
   });
+  for(const stage of ['after media','after profile']){
+    test(side+' clip revoked '+stage+' stays unused until one authorized response',async t=>{
+      const {a,x,action,get}=await scenario(t,side);
+      deposit(a);
+      const open=()=>get(action+'film',post);
+      const [target,method]=stage==='after media'?[a.book,'media']:[x.env.R5_PROFILE_QA,'resolve'];
+      const original=target[method];
+      target[method]=async(...args)=>{
+        const result=await original(...args);
+        assert.equal(result.status,200);
+        if(stage==='after profile' && side==='sigil')x.env.fixtureAccess='revoked';
+        else x.identity.member_profile.membership_status='revoked';
+        return result;
+      };
+      const denied=await open();
+      assert.equal(denied.status,403);
+      assert.notEqual(denied.headers.get('content-type'),'video/mp4');
+      target[method]=original;
+      x.identity.member_profile.membership_status='active';
+      x.env.fixtureAccess='granted';
+      const retry=await open();
+      assert.equal(retry.status,200);
+      assert.equal(retry.headers.get('content-type'),'video/mp4');
+      assert.ok((await retry.arrayBuffer()).byteLength>0);
+      assert.equal((await open()).status,404);
+    });
+  }
+  test(side+' a deposit revoked during the last check cannot spend the clip',async t=>{
+    const {a,x,action,status}=await scenario(t,side);
+    const receipt=deposit(a);
+    const reader=x.env.R5_PROFILE_QA,resolve=reader.resolve;
+    reader.resolve=async(...args)=>{
+      const result=await resolve(...args);
+      receipt.verified=false;
+      return result;
+    };
+    const open=()=>status(action+'film',post);
+    assert.equal(await open(),404);
+    reader.resolve=resolve;
+    receipt.verified=true;
+    assert.equal(await open(),200);
+    assert.equal(await open(),404);
+  });
+  test(side+' concurrent requests for the same booking deliver exactly one clip',{timeout:5000},async t=>{
+    const {a,x,action,get}=await scenario(t,side);
+    deposit(a);
+    const open=()=>get(action+'film',post);
+    // Hold both prepared responses at the final check. Neither request has spent the view yet.
+    const reader=x.env.R5_PROFILE_QA,resolve=reader.resolve;
+    const prepared=[];
+    let release;
+    const bothReady=new Promise(done=>{release=done;});
+    reader.resolve=async(...args)=>{
+      const result=await resolve(...args);
+      prepared.push(result.status);
+      if(prepared.length===2)release();
+      await bothReady;
+      return result;
+    };
+    const responses=await Promise.all([open(),open()]);
+    reader.resolve=resolve;
+    assert.deepEqual(prepared,[200,200]);
+    assert.deepEqual(responses.map(r=>r.status).sort(),[200,404]);
+    assert.equal(responses.filter(r=>r.headers.get('content-type')==='video/mp4').length,1);
+    assert.equal((await open()).status,404);
+  });
   test(side+' missing binding or fixture mixing cannot open the old profile',async t=>{
     const {x,status,api,photo}=await scenario(t,side);
     for(const [k,bad] of [['R5_PROFILE_QA',undefined],['PROFILE_MEDIA_AUDIENCE_FIELD','profile_audience_fixture'],

@@ -85,7 +85,7 @@ export function connect(a){
      public_profile:{...p,customer_lane:f.customer_lane&&p.customer_lane,
        province:f.province&&p.province,nationality:f.nationality&&p.nationality}};
  }
- const resolve=async(request,world,who,items,revalidate)=>{
+ const resolve=async(request,world,who,items,revalidate,deferClip)=>{
    if(world!==lane||!actorOK(who))return deny(403);
    const u=new URL(request.url),p=u.pathname,q=u.searchParams;
    const item=items.length===1?items[0]:null;
@@ -118,7 +118,8 @@ export function connect(a){
      }
    }
    const app={side,book:{...a.book,
-     media:(client,model,item,mode)=>a.book.media(client,model,item,mode,revalidate),
+     media:(client,model,item,mode)=>a.book.media(client,model,item,mode,revalidate,
+       (response,consume)=>deferClip(response,()=>actorOK(who)&&eligible(who,world)&&consume())),
      read:async(client,model)=>{
      const fresh=await read(client,model);
      return fresh&&visible?project(fresh,item):null;
