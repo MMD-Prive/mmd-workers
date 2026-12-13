@@ -62,7 +62,7 @@ async function conversation(fn, options = {}) {
     LINE_KENJI_AI_ENABLED: "true", LINE_KENJI_DETERMINISTIC_CONVERSATION_ENABLED: "true", KENJI_LINE_CONTINUITY_ENABLED: "true",
     LINE_KENJI_MODEL_ENABLED: "false", ...options.env,
     ADMIN_WORKER: { fetch: async () => runtimeFail ? Response.json({}, { status: 503 }) : Response.json({ ok: true,
-      controls: { line_oa_auto_reply: kill || afterCatalog && options.killAfterCatalog, all_kenji_mutations: options.globalKill === true } }) },
+      controls: { line_oa_auto_reply: kill || (afterCatalog && options.killAfterCatalog === true), all_kenji_mutations: options.globalKill === true } }) },
     MEMBER_PAGES_WORKER: { fetch: async request => {
       assert.equal(new URL(request.url).pathname, "/__internal/kenji/member-truth");
       const body = await request.json();
@@ -411,4 +411,29 @@ test('bare renewal belongs to SUPPORT or native OA, explicit membership interest
   for (const text of ['สนใจต่ออายุสมาชิก', 'ขอต่ออายุสมาชิกครับ', 'ต้องการต่ออายุสมาชิก']) {
     assert.equal(lineIntakeCommand(textEvent(text)), 'regis');
   }
+});
+
+test('signed OA intake returns one LIFF card per membership command without reading offers or initiating payment', async () => {
+  await conversation(async ({ send, replies, reads, unexpected, set }) => {
+    for (const [text, intents] of [
+      ['ซื้อแพคเกจ',['signup','renew']], ['สมัครสมาชิก',['signup','renew']], ['ต่ออายุสมาชิก',['renew']],
+    ]) {
+      const count = replies.length;
+      await send(text);
+      assert.equal(replies.length,count+1);
+      const messages = replies.at(-1).messages;
+      assert.equal(messages.length,1);
+      assert.equal(messages[0].type,'flex');
+      const buttons = messages[0].contents.footer.contents;
+      assert.deepEqual(buttons.map(b=>new URL(b.action.uri).searchParams.get('intent')),intents);
+    }
+    await send('ซื้อแพ็กเกจบริการ');
+    assert.deepEqual(replies.at(-1).messages,[{type:'text',text:'แพ็กเกจบริการยังไม่เปิดซื้อผ่าน LINE ครับ'}]);
+    set({kill:true});
+    await send('ต่ออายุสมาชิก');
+    assert.equal(replies.length,4);
+    assert.deepEqual(reads,[]);
+    assert.deepEqual(unexpected,[]);
+  },{env:{LINE_AUTO_REPLY_ENABLED:'true',KENJI_LINE_REPLY_CATEGORY_MODE:'approved_qa_promo',
+    KENJI_LINE_LIFF_MEMBERSHIP_ENABLED:'true'}});
 });

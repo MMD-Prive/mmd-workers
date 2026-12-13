@@ -1,3 +1,4 @@
+import {oaMembershipChoice, oaMembershipGrant} from './kenji-oa-membership.mjs';
 import { interestCommand } from "./kenji-interest-intake.mjs";
 import { isKenjiPerVoiceDecision } from './kenji-line-per-voice-cases.mjs';
 import {entryTopicCommand} from './kenji-entry-topics.mjs';
@@ -10,7 +11,7 @@ export function isExplicitCategoryCommand(event = {}, env = {}) {
   if (!restrictedReplyCategories(env) || event.type !== 'message' ||
       event.message?.type !== 'text' || event.source?.type !== 'user') return false;
   const command = String(event.message.text || '').normalize('NFKC').trim().toLowerCase();
-  return /^(package|regis|apply)$/.test(command) || Boolean(entryTopicCommand(event)) || Boolean(interestCommand(command));
+  return Boolean(oaMembershipChoice(event, env)) || /^(package|regis|apply)$/.test(command) || Boolean(entryTopicCommand(event)) || Boolean(interestCommand(command));
 }
 export const CATEGORY_REPLY_GRANT = Symbol('kenji-approved-reply');
 const phase2StatusUrl = 'https://www.mmdbkk.com/member/liff?intent=status&world=public';
@@ -67,6 +68,8 @@ export function categoryReplyTransportAllowed(env, token, text, button = null, e
 }
 export function withCategoryReplyGrant(env, token, decision) {
   if (env?.KENJI_LINE_REPLY_CATEGORY_MODE !== 'approved_qa_promo') return env;
+  const membershipChoice = oaMembershipGrant(env, decision);
+  if (membershipChoice) return {...env, [CATEGORY_REPLY_GRANT]: Object.freeze({token, text:decision.text, button:null, membershipChoice})};
   if (!decision?.text || !(isKenjiPerVoiceDecision(decision) ||
       decision.intent === 'approved_promotion' ||
       (decision.intent === 'safe_conversation' && decision.reply_source === 'category_public_model' &&
