@@ -73,6 +73,7 @@ async function lineMyStatus(env, phrase = "MY STATUS") {
     }},
   },event,runtime,{
     runtime:async()=>runtime,owner:async()=>({ok:true,active:false}),continuity:async()=>({available:true}),
+    evidence:{reserveStatus:async()=>true},
     send:async (_env,token,text) => {
       assert.equal(token,"fixture-only");
       sent.push(text);
