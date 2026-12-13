@@ -7,11 +7,17 @@ export function restrictedReplyCategories(env = {}) {
   return env.KENJI_LINE_REPLY_CATEGORY_MODE === 'approved_qa_promo';
 }
 // Routing only: category-turn still owns intake, identity and runtime guards.
+export function careBackContinuation(event, env) {
+  return restrictedReplyCategories(env) && [true,'true'].includes(env.KENJI_LINE_APPROVED_PROMO_ENABLED) &&
+    event?.type === 'message' && event.source?.type === 'user' && event.message?.type === 'text' &&
+    typeof event.message.text === 'string' && event.message.text.length <= 80 &&
+    /^(?:ต่อ(?:โปร)?\s*care\s*back|\+\s*90\s*วัน|1\s*\+\s*1(?:\s*ปี)?)\s*(?:ครับ|คับ|ค่ะ|คะ)?[.!?]*$/i.test(event.message.text.trim());
+}
 export function isExplicitCategoryCommand(event = {}, env = {}) {
   if (!restrictedReplyCategories(env) || event.type !== 'message' ||
       event.message?.type !== 'text' || event.source?.type !== 'user') return false;
   const command = String(event.message.text || '').normalize('NFKC').trim().toLowerCase();
-  return Boolean(oaMembershipChoice(event, env)) || /^(package|regis|apply)$/.test(command) || Boolean(entryTopicCommand(event)) || Boolean(interestCommand(command));
+  return careBackContinuation(event, env) || Boolean(oaMembershipChoice(event, env)) || /^(package|regis|apply)$/.test(command) || Boolean(entryTopicCommand(event)) || Boolean(interestCommand(command));
 }
 export const CATEGORY_REPLY_GRANT = Symbol('kenji-approved-reply');
 const phase2StatusUrl = 'https://www.mmdbkk.com/member/liff?intent=status&world=public';
@@ -31,7 +37,7 @@ export function phase2MyStatusReply(event, env, now) {
       event?.type !== 'message' || event?.message?.type !== 'text' || event?.source?.type !== 'user' ||
       !Number.isFinite(now) || now < phase2Start || now >= phase2End) return null;
   const command = String(event.message.text || '').normalize('NFKC').trim().toLowerCase();
-  const copy = phase2Replies.get(command);
+  const copy = phase2Replies.get(careBackContinuation(event, env) ? 'care back' : command);
   return copy ? {
     text: copy + '\n\n' + phase2StatusUrl,
     intent: 'approved_promotion',

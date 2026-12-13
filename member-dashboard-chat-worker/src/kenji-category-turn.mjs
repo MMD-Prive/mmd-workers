@@ -1,8 +1,8 @@
-import {oaMembershipChoice, oaMembershipDecision} from './kenji-oa-membership.mjs';
+import {hasPaymentReport, resolveJobChoice, oaFollowup, oaMembershipChoice, oaMembershipDecision} from './kenji-oa-membership.mjs';
 import {QA_PUBLIC_ENTER} from "./kenji-public-session.mjs";
 import {richMenuNavigation, resolveRichMenuNavigation} from './rich-menu-navigation-reply.mjs';
 import {resolveKenjiLiveMemberContext} from './kenji-live-member-truth-adapter.mjs';
-import {approvedCategoryReply, withCategoryReplyGrant, membershipUriButton, phase2MyStatusReply} from './kenji-reply-category-gate.mjs';
+import {careBackContinuation, approvedCategoryReply, withCategoryReplyGrant, membershipUriButton, phase2MyStatusReply} from './kenji-reply-category-gate.mjs';
 import {careBackOctoberReply} from './kenji-care-back-october.mjs';
 import {lineIntakeCommand, lineIntakeTopic, readLineIntakeCatalog, resolveLineIntakeReply} from './kenji-line-intake-commands.mjs';
 import {resolveKenjiLineLiveTruth} from './kenji-line-live-truth.mjs';
@@ -81,6 +81,8 @@ export async function runApprovedCategoryTurn(env, event, initialRuntime, io) {
     const command = topic || rawCommand;
     const routedEvent = ['package','regis','apply'].includes(topic) ? {...event,message:{...event.message,text:topic}} : event;
 
+    let followup = '';
+    const promoFollowup = careBackContinuation(event, env);
     try {
     const intakeContinuity = await io.continuity();
     const interestFollowup = lineIntakeTopic(routedEvent, intakeContinuity, now);
@@ -89,9 +91,24 @@ export async function runApprovedCategoryTurn(env, event, initialRuntime, io) {
     const intake = lineIntakeCommand(routedEvent) || (!topic && (nicknameFollowup ||
       ["interest", "private_info"].includes(interestFollowup)) ? interestFollowup : "");
       const navigation = richMenuNavigation(event);
-      const membershipChoice = oaMembershipChoice(event, env);
+      followup = oaFollowup(event, env, intakeContinuity, now);
+      const membershipChoice = oaMembershipChoice(event, env) || followup;
       if (membershipChoice) {
-        decision = oaMembershipDecision(membershipChoice);
+        let choice = membershipChoice;
+        if (['deposit','balance','payments','method'].includes(choice) && hasPaymentReport(intakeContinuity,now))
+          choice = 'reported';
+        if (choice === 'deposit' || choice === 'balance') {
+          if (intakeContinuity?.available !== true || intakeContinuity.decision === 'stale_refresh' ||
+              intakeContinuity.matrix?.handoff_required)
+            return {decision:silent,attempted:false,delivered:false,deliveryStatus:null};
+          const owner = await io.owner(intakeContinuity);
+          if (owner?.ok !== true || owner.active !== false)
+            return {decision:silent,attempted:false,delivered:false,deliveryStatus:null};
+          choice = await resolveJobChoice(choice, event.source.userId, io.readJob);
+        }
+        decision = oaMembershipDecision(choice, now);
+      } else if (promoFollowup) {
+        decision = phase2MyStatusReply(event, env, now) || silent;
       } else if (event.type === 'postback' && event.postback?.data === QA_PUBLIC_ENTER) {
         const [runtime,owner] = await Promise.all([io.runtime(),io.owner(intakeContinuity)]);
         const opened = modelOn(env) && publicControlsClear(initialRuntime) && publicControlsClear(runtime) &&
@@ -145,6 +162,11 @@ export async function runApprovedCategoryTurn(env, event, initialRuntime, io) {
         // Never reuse stale conversational identity or a previous runtime result.
         const continuity = await io.continuity();
         const [runtime, owner] = await Promise.all([io.runtime(),io.owner(continuity)]);
+        if ((decision.membership_choice || promoFollowup) && (continuity?.matrix?.handoff_required ||
+            owner?.active !== false || continuity?.decision === 'stale_refresh' ||
+            (['deposit','balance','payments','method'].includes(decision.membership_choice) && hasPaymentReport(continuity,now)) ||
+            (followup && oaFollowup(event, env, continuity, now) !== followup)))
+          return {decision:silent,attempted:false,delivered:false,deliveryStatus:null};
         if (runtime?.ok === true && runtime.controls?.all_kenji_mutations !== true && runtime.controls?.line_oa_auto_reply !== true &&
             (decision.reply_source !== 'category_profile_link' || runtime.controls?.model_keyword_auto_reply !== true) &&
             (decision.reply_source !== 'category_public_model' ||
