@@ -69,7 +69,7 @@ test('short answers require a current delivered prompt and matching re-read',asy
   assert.equal((await chat('Premium')).sent.length,0);
 });
 test('do not convert evidence, status, external links or amounts into payment CTAs',async()=>{
-  for(const value of ['โอนแล้ว','โอนมัดจำงาน','ชำระเงินแล้ว','ส่งสลิป','ชำระเงิน 100','payment?amount=1','ชำระส่วนที่เหลือ https://example.org','คืนเงิน','MY STATUS','Checkpts','CARE BACK'])
+  for(const value of ['โอนมัดจำงาน','ส่งสลิป','ชำระเงิน 100','payment?amount=1','ชำระส่วนที่เหลือ https://example.org','คืนเงิน','MY STATUS','Checkpts','CARE BACK'])
     assert.equal(oaMembershipChoice(event(value),env),'');
   assert.equal(oaMembershipChoice(event('มัดจำงาน'),{...env,KENJI_LINE_LIFF_MEMBERSHIP_ENABLED:'false'}),'');
 });
@@ -85,9 +85,10 @@ test('CARE BACK alias reuses deadline, CTA and promotion switch',async()=>{
   assert.equal((await chat('ต่อโปร CARE BACK',{config:{KENJI_LINE_APPROVED_PROMO_ENABLED:'false'}})).sent.length,0);
 });
 test('takeover, missing identity evidence, replay, expired event and kill switches',async()=>{
-  for (const input of ['มัดจำงาน','ต่อโปร CARE BACK','ชำระส่วนที่เหลือ']) {
+  for (const input of ['มัดจำงาน','ต่อโปร CARE BACK','ชำระส่วนที่เหลือ','โอนแล้ว','ส่งสลิปแล้ว']) {
     for(const io of [{owner:async()=>({ok:true,active:true})},{continuity:async()=>({available:false})},
       {continuity:async()=>({available:true,matrix:{handoff_required:true}})},
+      {runtime:async()=>({ok:true,controls:{line_oa_auto_reply:true}})},
       {runtime:async()=>({ok:true,controls:{all_kenji_mutations:true}})}])
       assert.equal((await chat(input,{io})).sent.length,0);
     for(const patch of [{mode:'standby'},{timestamp:now-300001},{deliveryContext:{isRedelivery:true}},{source:{type:'group'}}])
@@ -147,6 +148,52 @@ test('renewal colloquialisms and campaign aliases',async()=>{
     const r=await chat(text);assert.equal(r.decision.reply_source,'care_back_canonical_public');
     assert.equal((await chat(text,{time:Date.parse('2027-01-01T00:00:00+07:00')})).sent.length,0);
   }
+});
+
+test('short reports are text-only and suppress payment prompts without a verified payment',async()=>{
+  let reads=0, models=0;
+  const io={canReviewJobs:async()=>{reads++;return true;},modelFetch:async()=>{models++;throw Error('unexpected model')}};
+  const config={LINE_KENJI_MODEL_ENABLED:'false'};
+  const expected={type:'text',text:'ถ้าโอนแล้วไม่ต้องโอนซ้ำนะครับ รอผลตรวจยอดของรายการเดิมได้เลยครับ'};
+  for(const text of ['โอนแล้ว','ส่งสลิปแล้ว','ผมโอนเงินแล้วครับ','โอนให้แล้วนะครับ','จ่ายแล้วค่ะ',
+    'ชำระเงินแล้ว','โอนเรียบร้อยแล้ว','ส่งสลิป ให้แล้วค่ะ!','แนบสลิปเรียบร้อย','ส่งหลักฐานการโอนแล้ว']){
+    assert.equal(oaMembershipChoice(event(text),env),'reported',text);
+    assert.equal(isExplicitCategoryCommand(event(text),env),true,text);
+    const first=await chat(text,{io,config});
+    assert.equal(first.state?.topic,'reported',text);
+    assert.equal(first.decision.model_attempted,false);
+    assert.deepEqual(first.sent,[expected],text);
+    for(const next of ['มัดจำงาน','ชำระส่วนที่เหลือ','ชำระเงิน','ต่อโปร CARE BACK','ซื้อแพ็กเกจ']){
+      const follow=await chat(next,{io,config,state:first.state,time:now+1000});
+      assert.deepEqual(follow.sent,[expected],text+' → '+next);
+    }
+  }
+  assert.equal(reads,0);
+  assert.equal(models,0);
+});
+
+test('pending proof still suppresses payment after the short report expires',async()=>{
+  const {state}=await chat('ส่งสลิปแล้วค่ะ');
+  const expiry=Date.parse(state.expires_at);
+  assert.equal(expiry-now,30*60*1000);
+  const before=await chat('มัดจำงาน',{state,time:expiry-1});
+  const after=await chat('มัดจำงาน',{state,time:expiry+1,io:{
+    continuity:async()=>({available:true,matrix:{...context(state).matrix,conversation_stage:'awaiting_payment_verification'}})
+  }});
+  for(const r of [before,after]){
+    assert.equal(r.decision.membership_choice,'reported');
+    assert.equal(r.sent[0].type,'text');
+    assert.doesNotMatch(JSON.stringify(r.sent),/https?:/);
+  }
+});
+
+test('negation, future intent, questions and incomplete reports never mark payment reported',()=>{
+  for(const text of ['ยังไม่โอน','ยังไม่ได้โอน','ยังไม่ได้ส่งสลิป','จะโอนแล้ว','กำลังโอน','เดี๋ยวส่งสลิป',
+    'โอนแล้วหรือยัง','โอนแล้วไหมครับ','โอนแล้ว?','ส่งสลิปแล้วค่ะ？','ชำระเงินเรียบร้อย?',
+    'ถ้าโอนแล้วทำไง','โอนแล้วแต่ไม่สำเร็จ','ส่งสลิปแล้วแต่ส่งไม่ผ่าน','ส่งสลิป','สลิป','เรียบร้อยแล้ว']){
+    assert.notEqual(oaMembershipChoice(event(text),env),'reported',text);
+  }
+  assert.equal(oaMembershipChoice(event('โอนแล้ว'),{...env,KENJI_LINE_LIFF_MEMBERSHIP_ENABLED:'false'}),'');
 });
 
 test('a sent payment report or new pending proof suppresses the next payment CTA',async()=>{
