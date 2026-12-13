@@ -29,9 +29,11 @@ export default {
     // Bind to the same response bytes consumed by the core. Never look up
     // a second member or use a separate, potentially stale expiry read.
     const source={};
+    const missing=new Set();
     function capture(name) {
       return {async fetch(r) {
         const res=await env[name].fetch(r);
+        if (res.status===404) missing.add(name);
         if (res.ok) {
           const data=await res.clone().json();
           if (data?.memberId===member) source[name]=data;
@@ -45,6 +47,10 @@ export default {
       VERIFIED_PREMIUM_EVIDENCE:capture('VERIFIED_PREMIUM_EVIDENCE'),
     });
     const history=source.MEMBER_HISTORY;
+    // Only the two approved QA receipt owners have a separate, synthetic
+    // 1+1 history at the gateway. Never substitute it for partial or denied data.
+    if (missing.size===3 && !member.startsWith('CB_QA_'))
+      return reply(404,{code:'qa_owner_sources_absent'});
     if (history?.complete!==true || history.binding!==binding) return reply(403);
     if (!res.ok || !source.CAMPAIGN_GRANTS || !source.VERIFIED_PREMIUM_EVIDENCE) return reply(503);
     const data=await res.json();

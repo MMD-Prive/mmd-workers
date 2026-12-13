@@ -214,12 +214,23 @@ test('a retry discards the error view and returns to the verified world only', a
   }
 });
 
-test('V Final renders account coupons without deriving eligibility or granting a second renewal', () => {
+test('V Final renders account coupons without deriving eligibility or granting a second renewal', async () => {
   const RT = {rt:{session:'checking', brand:'sigil'}};
+  const location = {search:'?view=coupon'};
   const {files} = buildOrigin();
+  const calls = [];
+  const fetch = async (url,options) => {
+    calls.push(url);
+    assert.equal(options.method,'GET');
+    assert.equal(options.cache,'no-store');
+    assert.equal(options.credentials,'same-origin');
+    assert.equal(options.redirect,'error');
+    return Response.json({ok:true,data:{resolution:'resolved',coupons:[receipt]}});
+  };
   runInNewContext(files.get('vfinal-production.js').toString(), {
-    RT, window:{addEventListener(){}}, content(){}, bind(){}, render(){}
+    RT, URLSearchParams, AbortSignal, fetch, window:{location,addEventListener(){}}, content(){}, bind(){}, render(){}
   });
+  assert.equal(RT.readReceiptStatus(),null);
   const pair = {id:'care-back-1plus1',state:'eligible'};
   const premium = {id:'care-back-premium90',state:'issued',expiresAt:'2029-03-31'};
   const view = (items, resolution='resolved') => RT.couponView({items, resolution},
@@ -228,6 +239,27 @@ test('V Final renders account coupons without deriving eligibility or granting a
   assert.match(granted, /31 มี.ค. 2572/);
   assert.match(granted, /original-wallet/);
   assert.doesNotMatch(granted, /1\+1|ไปยืนยันยอด/);
+  assert.doesNotMatch(granted, /ดูสิทธิ์ของฉัน|data-cb-status/);
+  const receipt = {...premium,reference:'cb90-'+'a'.repeat(64),issuedAt:'2026-12-31T16:59:59.999Z'};
+  const link = view([receipt]);
+  assert.match(link,/ดูสิทธิ์ของฉัน/);
+  assert.doesNotMatch(link,/data-cb-status|membership/);
+  location.search = new URL(link.match(/href="([^"]+)"/)[1].replace('&amp;','&'),'https://test.invalid').search;
+  const read = await RT.readReceiptStatus();
+  assert.deepEqual(calls,['/api/member/app/coupons?status='+receipt.reference]);
+  const status = view(read.items,read.resolution);
+  assert.match(status,/MY STATUS[\s\S]*Premium[\s\S]*31 ธ.ค. 2569[\s\S]*31 มี.ค. 2572/);
+  assert.doesNotMatch(status,/1\+1|Standard|ไปยืนยันยอด/);
+  for (const stale of [[],[receipt,receipt],[{...receipt,state:'review_required'}],
+    [{...receipt,reference:'cb90-'+'b'.repeat(64)}],[{...receipt,issuedAt:null}]]) {
+    assert.doesNotMatch(view(stale),/เพิ่มสิทธิ์แล้ว|2572/);
+  }
+  assert.doesNotMatch(view([receipt],'checking'),/เพิ่มสิทธิ์แล้ว|2572/);
+  location.search += '&ref='+receipt.reference;
+  assert.match(view([receipt]),/ยืนยันใบรับนี้ไม่ได้/);
+  assert.equal((await RT.readReceiptStatus()).items.length,0);
+  assert.equal(calls.length,1);
+  location.search = '?view=coupon';
   assert.match(view([pair]), /มีสิทธิ์รับ 1\+1/);
   for (const items of [[pair, pair], [{...pair,state:'issued'}], [{...pair,state:'unknown'}]])
     assert.doesNotMatch(view(items), /1\+1/);

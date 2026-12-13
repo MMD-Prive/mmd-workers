@@ -55,6 +55,43 @@
     return Number.isFinite(+date) && date.toISOString().slice(0, 10) === value ? bangkok.format(date) : '';
   }
   const terms = (title, text) => `<details><summary>${title}</summary><p>${text}</p></details>`;
+  const receiptRef = /^cb90-[a-f0-9]{64}$/;
+  const couponPath = '/my-mmd/home?view=coupon';
+  const receiptRefs = () => new URLSearchParams(window.location.search).getAll('ref');
+
+  R.readReceiptStatus = () => {
+    const refs = receiptRefs();
+    if (!refs.length) return null; // Regular wallet still goes through the bridge.
+    if (refs.length !== 1 || !receiptRef.test(refs[0])) return {resolution:'resolved',items:[]};
+    return fetch('/api/member/app/coupons?status='+refs[0], {
+      method:'GET',credentials:'same-origin',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(8000)
+    }).then(async response => {
+      const body = response.ok && await response.json();
+      if (body?.ok !== true || body.data?.resolution !== 'resolved' || !Array.isArray(body.data.coupons))
+        throw Error('receipt_unavailable');
+      return {resolution:'resolved',items:body.data.coupons};
+    });
+  };
+
+  // Full navigation re-runs the session and MY STATUS reads. Never use
+  // the current membership card (which may cover a different term).
+  function receiptStatus(item, requested) {
+    const valid = item?.state === 'issued' && receiptRef.test(requested) && item.reference === requested;
+    const date = valid && expiry(item.expiresAt);
+    const confirmed = valid && Number.isFinite(Date.parse(item.issuedAt)) && bangkok.format(new Date(item.issuedAt));
+    return `<section class="vf-coupons">
+      <div class="cb-banner"><span>CARE BACK</span><h1>MY STATUS</h1></div>
+      ${date && confirmed ? `<article class="cb-card"><div class="cb-inner">
+        <div class="cb-top"><span>PREMIUM</span><span class="cb-badge" data-tone="granted">เพิ่มสิทธิ์แล้ว</span></div>
+        <h2>โบนัสต่ออายุ Premium</h2>
+        <div class="cb-value"><strong>+90</strong> วัน</div>
+        <div class="cb-fact"><b>ยืนยันยอดเมื่อ</b><span>${confirmed}</span></div>
+        <div class="cb-fact"><b>วันหมดอายุใหม่</b><span>${date}</span></div>
+      </div></article>` : '<p role="status">ยืนยันใบรับนี้ไม่ได้ กรุณากลับไปตรวจสอบคูปองของคุณ</p>'}
+      <a class="cb-back" href="${couponPath}">กลับคูปองของฉัน${arrow()}</a>
+    </section>`;
+  }
+
   function premiumCard(item) {
     const date = item.state === 'issued' ? expiry(item.expiresAt) : '';
     const ready = item.state === 'available' && item.cta?.url === '/member/liff?intent=renew&view=package' && item.scopeLabel;
@@ -68,7 +105,10 @@
     const fact = date ? ['วันหมดอายุใหม่', date] : ready ? ['ยืนยันยอดภายใน', item.scopeLabel] : null;
     const action = ready
       ? `<a class="cb-action" href="${esc(item.cta.url)}">ไปยืนยันยอด${arrow()}</a>`
-      : `<button type="button" class="cb-action" data-cb-status>${date ? 'ดูสิทธิ์ของฉัน' : 'ดูสถานะ'}${arrow()}</button>`;
+      : date ? (receiptRef.test(item.reference)
+        ? `<a class="cb-action" href="${couponPath}&amp;ref=${item.reference}" referrerpolicy="no-referrer">ดูสิทธิ์ของฉัน${arrow()}</a>`
+        : '<p role="status">ยังเปิดใบรับนี้ไม่ได้</p>')
+      : `<button type="button" class="cb-action" data-cb-status>ดูสถานะ${arrow()}</button>`;
     return `<article class="cb-card">
       <div class="cb-inner">
         <div class="cb-top"><span>CARE BACK</span><span class="cb-badge" data-tone="${tone}">${badge}</span></div>
@@ -86,6 +126,9 @@
     const items = data.items;
     const resolved = data.resolution === 'resolved';
     const premium = items.filter(item => item.id === premiumId);
+    const refs = receiptRefs();
+    if (refs.length) return receiptStatus(resolved && premium.length === 1 ? premium[0] : null,
+      refs.length === 1 ? refs[0] : '');
     const pairs = items.filter(item => item.id === pairId);
     const bonus = resolved && premium.length === 1 ? premiumCard(premium[0]) : '';
     const pair = resolved && pairs.length === 1 && pairs[0].state === 'eligible'
@@ -94,7 +137,7 @@
             <div class="cb-top"><h2>CARE BACK <strong>1+1</strong></h2><span class="cb-badge">มีสิทธิ์รับ 1+1</span></div>
             <p>ใช้สิทธิ์ได้ถึง 31 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย</p>
           </div>
-          ${terms('เงื่อนไขสิทธิ์ 1+1','สำหรับผู้สมัครก่อน 30 ก.ย. 2569 ที่มีประวัติยืนยันว่ายังไม่ได้รับสิทธิ์ 1+1 ใช้ได้ครั้งเดียวต่อบัญชี')}
+          ${terms(pairs[0].scopeLabel === 'บัญชีทดสอบ' ? 'เงื่อนไขสิทธิ์ 1+1 · บัญชีทดสอบ' : 'เงื่อนไขสิทธิ์ 1+1','สำหรับผู้สมัครก่อน 30 ก.ย. 2569 ที่มีประวัติยืนยันว่ายังไม่ได้รับสิทธิ์ 1+1 ใช้ได้ครั้งเดียวต่อบัญชี')}
         </article>` : '';
     const other = walletTickets(items.filter(item => item.id !== pairId && item.id !== premiumId));
     return `<section class="vf-coupons">

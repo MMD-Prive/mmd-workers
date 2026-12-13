@@ -12,7 +12,8 @@ export async function vfinalCoupons(request, env, stageAccess, readCheckout) {
   if (env.QA_ENABLED !== 'true' || url.origin !== 'https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev' ||
       url.pathname !== '/api/member/app/coupons') return fail(404);
   if (request.method !== 'GET') return fail(405);
-  if (url.search) return fail(400);
+  const statusRef = url.searchParams.get('status');
+  if (url.search && (url.searchParams.size !== 1 || !/^cb90-[a-f0-9]{64}$/.test(statusRef))) return fail(400);
   if ((request.headers.get('cookie')?.match(/(?:^|;\s*)__Host-mmd-qa=/g) || []).length > 1) return fail(403);
   try {
     // The same linked session and directory as membership. Never use the
@@ -20,6 +21,14 @@ export async function vfinalCoupons(request, env, stageAccess, readCheckout) {
     const access = await stageAccess(request, env, true);
     if (access.status !== 200) return fail([401,403].includes(access.status) ? access.status : 503);
     if (!access.subject || !access.privateMember) return fail(403);
+    if (statusRef) {
+      // MY STATUS is independent of the discount wallet. The checkout reader
+      // can only load this session's original receipt, never a URL-selected one.
+      const campaign = await accountCoupons(request,env,access,readCheckout);
+      const matches = campaign.filter(item=>item.id==='care-back-premium90' &&
+        item.state==='issued' && item.reference===statusRef);
+      return Response.json({ok:true,data:{resolution:'resolved',coupons:matches}}, {headers});
+    }
     const result = await readQaWallet('/member/api/liff/care-back/wallet', access.subject, env, AbortSignal.timeout(7000));
     if (result?.ok !== true) return fail(503);
     const w = result.wallet;
