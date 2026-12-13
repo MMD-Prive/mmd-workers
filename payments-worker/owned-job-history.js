@@ -1,3 +1,4 @@
+import {oldTerms,legacyView} from './legacy-job-receipts.js';
 import { doubleMomentAdapters as db } from './double-moment-purchase-v1.js';
 import { sessionCreditIdentity, sessionNeedsCreditRead } from './double-moment-balance.js';
 import { readVerifiedSessionBalance, BALANCE_FIELDS as F } from './verified-session-balance.js';
@@ -40,15 +41,18 @@ async function documents(env,subject) {
   if(!jobs.length)return [];
   assert(jobs.length<=40);
   const docs=await rows(env,jobTable,"OR("+jobs.map(id=>"RECORD_ID()='"+id+"'").join(',')+")",
-    ['fldlPdR0pmynCY6fW','fldwreJwlz8sWd6GM','fldTR8yO6xv40HjOX','fld3pY2uK4JsHUeYe']);
+    ['fldlPdR0pmynCY6fW','fldwreJwlz8sWd6GM','fldTR8yO6xv40HjOX','fld3pY2uK4JsHUeYe',
+     'fldeZyprPfsxDO68t','fldXr5dLdOsUk7aSc','fldHKEaM4TuXKUhVq','fldgjajJ8hYV6Ddmh']);
   assert(docs.length===jobs.length && new Set(docs.map(j=>j.id)).size===jobs.length);
   const selected=[];
   for(const {id,fields:f} of docs) {
     assert(jobs.includes(id) && owned(f.fldlPdR0pmynCY6fW,client));
-    if(!okState(f.fld3pY2uK4JsHUeYe))continue;
+    const state=f.fld3pY2uK4JsHUeYe;
+    // A missing state allows only a historical receipt lookup, never a booking confirmation.
+    if(!okState(state)&&(state!=null||!f.fldeZyprPfsxDO68t?.length||!(f.fldXr5dLdOsUk7aSc>0)))continue;
     const sid=f.fldTR8yO6xv40HjOX,jid=f.fldwreJwlz8sWd6GM;
     assert(safe(sid)&&safe(jid)&&!selected.some(j=>j.sid===sid||j.jid===jid));
-    selected.push({id,sid,jid});
+    selected.push({id,sid,jid,job:f});
   }
   if(!selected.length)return [];
   const filter=selected.flatMap(j=>["{session_id}='"+j.sid+"'","{job_id}='"+j.jid+"'"]);
@@ -56,15 +60,15 @@ async function documents(env,subject) {
     [F.sessionId,F.total,F.sessionStatus,'fld6P6if0vDZCeV0C','fldHw5HdDDdkHXMhG','fldojgjSQLaO0uQLX',
      'fldpnqoIsUMfN7y3c','fldEcDkF7CH9VixWM','fldwl9Gs5tYlXG5ls','fld5tzCzdTTh8AJyI',
      'fldzYGziqLqTQaoaK','fldxo2T68yebcpGkw','fldr4t9Cz58oCU96A','fldjK3U9bghnj7xUe',
-     'fldgCJ71DKCLElneY','fld5VhzAXw0CKXvrO']);
+     'fldgCJ71DKCLElneY','fld5VhzAXw0CKXvrO',F.paidSum,F.customerDue,'fldTY5lE6m0kQf72n']);
   assert(matches.length===selected.length);
-  return selected.map(({id,sid,jid})=>{
+  return selected.map(({id,sid,jid,job})=>{
     const s=matches.find(r=>r.fields[F.sessionId]===sid);
     assert(s && sessions.includes(s.id));
     const identity=sessionCreditIdentity(s);
     assert(identity.client_record_id===client&&identity.job_id===jid&&identity.session_id===sid);
     assert(!s.fields.fld5tzCzdTTh8AJyI||s.fields.fld5tzCzdTTh8AJyI===subject);
-    return {id,s};
+    return {id,s,job};
   }).sort((a,b)=>a.id.localeCompare(b.id));
 }
 
@@ -109,10 +113,20 @@ async function history(env,subject) {
     !env.DOUBLE_MOMENT_CREDIT_READER && !env.QA_JOB_FIXTURE_LEDGER_V1);
   const docs=await documents(env,subject), result=[],seen=new Set();
   await checkOtherCredits(env,docs);
-  for(const {id,s} of docs) {
-    if(!okState(s.fields[F.sessionStatus])){result.push(null);continue;}
+  for(const doc of docs) {
+    const {id,s,job}=doc;
+    const terms=oldTerms(s.fields);
+    const state=s.fields[F.sessionStatus];
+    if((!terms&&!okState(job.fld3pY2uK4JsHUeYe)) ||
+       (!okState(state)&&!(terms&&state==='Pending'))){result.push(null);continue;}
     assert(sessionNeedsCreditRead(env,s));
     const summary=await readVerifiedSessionBalance(env,s);
+    if(terms){
+      const {keys,...item}=await legacyView(rows,env,doc,summary,terms);
+      for(const key of keys){assert(!seen.has(key));seen.add(key);}
+      result.push(item);
+      continue;
+    }
     const {keys,history:ignored,...item}=projectJob(s,summary);
     for(const p of summary.records){
       const linked=p.record.fields.fldVR9a8setA4lBFZ;

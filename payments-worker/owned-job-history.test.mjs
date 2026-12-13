@@ -133,3 +133,110 @@ for(const [name,change] of Object.entries({
   assert.match(html,/กำลังตรวจสอบ/);assert.doesNotMatch(html,/บาท/);
   assert.equal(await canReviewJobs(x.chat,subject),false);
 });
+
+function legacySetup({pending=false,extra=false,corrected=false}={}){
+  const x=setup(),proofId=rec('P');
+  x.docs.length=x.sessions.length=x.clients[0].fields.fldd1A2G4mXPPuGPY.length=x.clients[0].fields.fld4XfUtSIA9N24YI.length=1;
+  const job=x.docs[0].fields,s=x.sessions[0].fields,p=x.payments[0][0].fields;
+  delete job.fld3pY2uK4JsHUeYe;
+  delete p[F.transaction];delete p[F.provider];
+  const total=corrected?4500:pending?25000:20000,due=corrected?1350:pending?7500:6000;
+  const pricing={discount_mode:'none',discount_thb:0,deposit_basis_thb:total,full_price_thb:total,
+    net_price_thb:total,deposit_due_thb:due,deposit_received_thb:corrected?due:0,balance_thb:total-due};
+  if(corrected)pricing.refund_thb=total-due;
+  s[F.total]=total;s[F.sessionStatus]=pending?'Pending':'Confirmed';
+  s.fldEcDkF7CH9VixWM='[SIGIL Pricing v1] '+JSON.stringify(pricing);
+  s.fldTY5lE6m0kQf72n=corrected?'paid':'partial';
+  p[F.amount]=due;p[F.intent]='Confirmed';p.fld0aatroI5poWOSo='verified';
+  p.fldCjauctZIE5sYc9=[proofId];p.fldVR9a8setA4lBFZ=[rec('A')];
+  job.fldXr5dLdOsUk7aSc=corrected?total:due;job.fldeZyprPfsxDO68t=['deposit0'];
+  const proof={fldz3Tg9eOm19h0Jd:'demo',fldNAxLhaA1QOBYUc:corrected?total:due,
+    fldyeyV7aL0dkbLLE:'ref0',fld45QUtZAl3FEmW4:'verified',fldpZKEBnKRud4qFu:'2026-10-01',
+    fldCxpxz5fgLTc9lV:'payments-worker',fldLTgArSK7U0695K:['deposit0'],
+    fldiAWyWidvUOXi1q:[rec('S')],fldQB8ZZ9WSanCNzr:[client],fldqxaVCuSSuDEnFv:'evidence_sha256='+'a'.repeat(64)};
+  x.tables.tblfJfM4Sqag9zrLi=[{id:proofId,fields:proof}];
+  if(extra)x.payments[0].push({id:'other',fields:{[F.amount]:due,[F.ref]:'other',[F.stage]:'deposit',
+    [F.paymentSession]:'s0',[F.status]:'Pending',[F.verification]:'pending_review',fld0aatroI5poWOSo:'pending_review'}});
+  if(corrected){
+    s.fldwl9Gs5tYlXG5ls='[MMD_SELECTED_MODEL_HOLD_V1] {}';
+    s[F.paidSum]=total;s[F.customerDue]=0;
+    p.fldjsZIKoJPawlb2u='[ADMIN CORRECTION 2026-10-10] original_amount_thb=4500; corrected_amount_thb=1350; refund_thb=3150; corrected_by=owner';
+    x.payments[0].push({id:'final',fields:{...p,[F.amount]:3150,[F.ref]:'closing',[F.stage]:'final',
+      fldCjauctZIE5sYc9:[],fldjsZIKoJPawlb2u:'slip_ref=mock; amount_thb=3150.00; [OWNER VERIFIED 2026-10-11 19:52+07:00] owner confirmed payment received'}});
+    job.fldeZyprPfsxDO68t.push('final');
+  }
+  return {...x,job,s,p,proof};
+}
+for(const [opts,amount,left,notice] of [
+  [{corrected:true},'4,500.00','0.00','ไม่ต้องโอนเพิ่ม'],
+  [{extra:true},'6,000.00','14,000.00','ประวัติรับเงินเท่านั้น'],
+  [{pending:true},'7,500.00','17,500.00','งานยังรอยืนยัน']
+])test('legacy receipt, read twice without double counting '+amount,async()=>{
+  const x=legacySetup(opts);
+  assert.equal(await canReviewJobs(x.chat,subject),true);
+  const html=await(await x.read()).text();
+  assert.equal(html,await(await x.read()).text());
+  assert.ok(html.includes('ชำระแล้วรวมมัดจำ <strong>'+amount+' บาท'));
+  assert.ok(html.includes((opts.corrected?'คงเหลือตามยอดที่ยืนยัน':'ส่วนต่างตามเอกสาร')+' <strong>'+left+' บาท'));
+  assert.ok(html.includes(notice));
+  assert.doesNotMatch(html,/checkout|<form|<button|slip_ref|ยืนยันการจอง/);
+});
+for(const [name,mutate] of Object.entries({
+  'wrong proof client':x=>x.proof.fldQB8ZZ9WSanCNzr=[rec('X')],
+  'wrong proof session':x=>x.proof.fldiAWyWidvUOXi1q=[rec('X')],
+  'proof on another payment':x=>x.proof.fldLTgArSK7U0695K=['other'],
+  'no owner review after import':x=>{delete x.proof.fldiAWyWidvUOXi1q;delete x.proof.fldQB8ZZ9WSanCNzr},
+  'proof alone is pending':x=>x.proof.fld45QUtZAl3FEmW4='pending',
+  'revoked verification':x=>x.p[F.verification]='reversed',
+  'unconfirmed intent':x=>x.p[F.intent]='Pending',
+  'different proof amount':x=>x.proof.fldNAxLhaA1QOBYUc=4501,
+  'mismatched rollup':x=>x.job.fldXr5dLdOsUk7aSc=9000,
+  'unresolved refund':x=>x.job.fldgjajJ8hYV6Ddmh=100,
+  'cancelled job':x=>x.job.fld3pY2uK4JsHUeYe='Cancelled',
+  'cancelled session':x=>x.s[F.sessionStatus]='Cancelled',
+  'pending identity':x=>x.s.fldwl9Gs5tYlXG5ls='[MMD_PENDING_IDENTITY_V1]',
+  'job hold':x=>x.s.fldwl9Gs5tYlXG5ls='[MMD_JOB_HOLD_V1]',
+  'two price snapshots':x=>x.s.fldwl9Gs5tYlXG5ls=x.s.fldEcDkF7CH9VixWM+' ',
+  'wrong price basis':x=>x.s[F.total]=5200,
+  'missing owner adjustment':x=>delete x.p.fldjsZIKoJPawlb2u,
+  'only a slip for final transfer':x=>x.payments[0][1].fields.fldjsZIKoJPawlb2u='slip_ref=mock; amount_thb=3150.00',
+  'two matching proofs':x=>x.tables.tblfJfM4Sqag9zrLi.push({id:rec('T'),fields:x.proof}),
+  'applied credit':x=>x.credits[0].paid_credit_thb=10000,
+  'mismatched customer balance':x=>x.s[F.customerDue]=100,
+  'unexpected extra deposit':x=>x.payments[0].push({id:'unexpected',fields:{...x.p,[F.ref]:'unexpected'}})
+}))test('legacy history hidden on '+name,async()=>{
+  const x=legacySetup({corrected:true});mutate(x);
+  assert.equal(await canReviewJobs(x.chat,subject),false);
+  assert.doesNotMatch(await(await x.read()).text(),/บาท|ชำระครบแล้ว/);
+});
+
+function reviewedImport(){
+  const x=legacySetup({extra:true});
+  delete x.proof.fldiAWyWidvUOXi1q;delete x.proof.fldQB8ZZ9WSanCNzr;
+  const at='2026-10-15T05:44:38Z',hash='e'.repeat(64);
+  const evidence={schema:'mmd_admin_slip_upload_v1',match:{ambiguous:false},evidence_sha256:hash,
+    manual_evidence_review:{reviewed_at:at,reviewed_by:'per'},
+    evidence_corrections:[{corrected_at:at,after:{payment_ref:'ref0',amount_thb:6000}}],
+    payments_worker_handoff:{proof_id:'demo',evidence_sha256:hash}};
+  return {x,evidence};
+}
+test('imported proof needs a matching Per review and a verified payment',async()=>{
+  const {x,evidence}=reviewedImport();
+  x.proof.fldqxaVCuSSuDEnFv=JSON.stringify(evidence);
+  assert.equal(await canReviewJobs(x.chat,subject),true);
+  assert.match(await(await x.read()).text(),/14,000\.00 บาท/);
+});
+for(const [name,change] of Object.entries({
+  'different reviewer':e=>e.manual_evidence_review.reviewed_by='other',
+  'later correction':e=>e.evidence_corrections[0].corrected_at='2026-12-01',
+  'different ref':e=>e.evidence_corrections[0].after.payment_ref='other',
+  'different amount':e=>e.evidence_corrections[0].after.amount_thb=3000,
+  'different hash':e=>e.payments_worker_handoff.evidence_sha256='b'.repeat(64),
+  'ambiguous':e=>e.match.ambiguous=true,
+  'revoked':e=>e.review_state='revoked'
+}))test('reviewed import rejected on '+name,async()=>{
+  const {x,evidence}=reviewedImport();change(evidence);
+  x.proof.fldqxaVCuSSuDEnFv=JSON.stringify(evidence);
+  assert.equal(await canReviewJobs(x.chat,subject),false);
+  assert.doesNotMatch(await(await x.read()).text(),/บาท/);
+});

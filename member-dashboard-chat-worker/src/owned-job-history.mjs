@@ -24,12 +24,17 @@ function details(row,i){
   const values=[['ราคาตามเอกสารงาน',total],['มัดจำตามเอกสาร',deposit],['มัดจำที่ยืนยันแล้ว',received],
     ['ชำระแล้วรวมมัดจำ',paid],['เครดิตที่ใช้',credit]];
   if(credit)values.push(['เครดิตซื้อ',creditPaid],['เครดิตโบนัส',creditBonus]);
-  values.push(['คงเหลือตามยอดที่ยืนยัน',left]);
+  values.push([row.receiptOnly&&left?'ส่วนต่างตามเอกสาร':'คงเหลือตามยอดที่ยืนยัน',left]);
   const status=left===0?'ชำระครบแล้ว':received?'ยืนยันมัดจำแล้ว':'รอตรวจสอบยอดมัดจำ';
+  let notice=left?'หากแจ้งโอนแล้ว กรุณารอตรวจยอด ไม่ต้องโอนซ้ำครับ':'';
+  if(row.receiptOnly){
+    const context=row.sessionPending?'งานยังรอยืนยัน':'ประวัติรับเงินเท่านั้น';
+    notice=left?context+' · กรุณาตรวจสอบสถานะงานกับเปอร์ก่อนโอนเพิ่มครับ':'ชำระครบแล้ว ไม่ต้องโอนเพิ่มครับ';
+  }
   return '<details><summary>งานที่ '+(i+1)+' · '+date+' · '+status+'</summary>'+
     values.map(([label,n])=>'<p>'+label+' <strong>'+(n/100).toLocaleString('th-TH',
       {minimumFractionDigits:2,maximumFractionDigits:2})+' บาท</strong></p>').join('')+
-    (left?'<p>หากแจ้งโอนแล้ว กรุณารอตรวจยอด ไม่ต้องโอนซ้ำครับ</p>':'')+'</details>';
+    (notice?'<p>'+notice+'</p>':'')+'</details>';
 }
 
 export async function jobPanel(request,env){
