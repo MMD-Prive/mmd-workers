@@ -5,7 +5,7 @@ import {withReferenceWorker} from './liff-request-reference.js';
 import {handleDoubleMomentCheckout,isDoubleMomentCheckoutRequest} from './double-moment-checkout.js';
 import {handleMemberClientCredits,isMemberClientCreditsRequest} from './member-app-client-credits.js';
 import {handleMemberAppSessionApi} from './member-app-session.js';
-import {readMemberAppSession} from './member-app-api.js';
+import {readMemberAppSession, handleVFinalCoupons} from './member-app-api.js';
 import {handleLiffPromotionPurchase,isLiffPromotionPurchasePath} from './liff-promotion-purchase.js';
 import {applyConsolePresentation} from './model-console-live-presentation.js';
 import {applyLiffPublicBrandLogo} from './liff-public-brand-logo.js';
@@ -24,6 +24,9 @@ export default {
   ...live,
   async fetch(request,env={},ctx) {
     const url=new URL(request.url);
+    // Handle the complete route before the frozen baseline or any write-on-read hooks.
+    if (url.pathname.replace(/\/{2,}/g, '/').replace(/\/$/, '') === '/api/member/app/coupons')
+      return handleVFinalCoupons(request, env);
     if(isPreviewHandoffIssuer(url))return issuePreviewHandoff(request,env);
     const canonicalEntry=canonicalMemberLiffRedirect(request);
     if(canonicalEntry)return canonicalEntry;

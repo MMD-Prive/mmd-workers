@@ -37,8 +37,25 @@ export default {
     ]);
 
     const premiumGrant = grantState(grants?.premium90);
+    // V Final requires an independent match against the current account history.
+    // Existing internal callers without the binding retain the original contract.
+    const bound = request.headers.has("x-mmd-receipt-owner");
+    if (bound) {
+      const binding = request.headers.get("x-mmd-receipt-owner");
+      if (!/^[a-f0-9]{64}$/.test(binding) || !history || !grants || !settlement ||
+          history.complete !== true || grants.complete !== true || settlement.complete !== true)
+        return json({}, 503);
+      if (history.binding !== binding || [history, grants, settlement, grants.onePlusOne, grants.premium90,
+            grants.premium90?.receipt, settlement.entitlement].some(row => row?.simulated || row?.qaHistory) ||
+          [grants.onePlusOne, grants.premium90].some(row => row != null && row.memberId !== memberId) ||
+          (grants.premium90?.receipt && (premiumGrant !== "applied" || grants.premium90.receipt.memberId !== memberId)) ||
+          (settlement.entitlement && settlement.entitlement.memberId !== memberId) ||
+          !Array.isArray(settlement.evidence) || settlement.evidence.some(row => row?.memberId !== memberId || row.simulated || row.qaHistory))
+        return json({}, 403);
+    }
     return json({
       memberId,
+      ...(bound ? {accountBinding: history.binding, accountExpiry: history.expiry} : {}),
       onePlusOne: {
         signupDate: history?.complete === true ? history.signupDate : null,
         grantState: grantState(grants?.onePlusOne),

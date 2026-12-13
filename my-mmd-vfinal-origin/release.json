@@ -1,5 +1,5 @@
 {
-  "release": "1c35f9f9e4643ea71d18303e940460eaae40a8973775893cdfeb2c5b4f501331",
-  "worker": "my-mmd-vfinal-preview-1c35f9f9e4643ea7",
-  "note": "Review only. Receipt-scoped MY STATUS and QA 1+1 history. Previous V Final release 4df6e200b16949ed0ae3b79bfd3529a23e6f7e9bac53fd6bcea5344a5b26b6c4."
+  "release": "f9739c2c1bdf785bd7f6003ed6766605b333819ee132095aa8f48570c1ee2737",
+  "worker": "my-mmd-vfinal-preview-f9739c2c1bdf785b",
+  "note": "Draft for review. CARE BACK with session-bound receipts. Recheck this release on hosted staging before any promotion."
 }

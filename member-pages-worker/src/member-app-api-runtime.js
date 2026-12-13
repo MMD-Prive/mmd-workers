@@ -210,6 +210,18 @@ async function loadMemberAppSessionState(request, env = {}, {throwOnUnavailable=
   }
 }
 
+// Server only. Keep the wallet key out of the public member/session DTO.
+export async function readCouponOwner(request, env) {
+  const state = await loadMemberAppSessionState(request, env, {throwOnUnavailable:true});
+  if (!state) return null;
+  const {session, lineUserId} = state;
+  if (!Number.isFinite(Number(session.expires_at)) || session.member_exists !== true ||
+      session.read_grace_only === true || typeof session.member_id !== 'string' ||
+      !/^[A-Za-z0-9_-]{1,128}$/.test(session.member_id) || session.member_id.startsWith('CB_QA_') ||
+      session.identity_key !== await hmacHex(env.LIFF_SESSION_SECRET, 'identity:' + lineUserId)) return null;
+  return {memberId:session.member_id, lineUserId, identityHash:session.identity_key};
+}
+
 export async function readMemberAppSession(request, env = {}, options = {}) {
   const state = await loadMemberAppSessionState(request, env, options);
   if (!state) return null;
@@ -855,7 +867,7 @@ function couponState(value) {
   return "checking";
 }
 
-function couponsFromWallet(payload) {
+export function couponsFromWallet(payload) {
   const wallet = asObject(payload.data || payload.wallet || payload);
   const state = couponState(wallet.status || wallet.state || wallet.code_status);
   const code = asString(wallet.code || wallet.personal_code, 64);

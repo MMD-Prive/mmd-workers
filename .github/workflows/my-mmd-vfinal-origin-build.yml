@@ -7,6 +7,9 @@ on:
   pull_request:
     paths:
       - 'my-mmd-vfinal-origin/**'
+      - 'member-dashboard-chat-worker/src/my-mmd-production-next-lv.js'
+      - 'member-pages-worker/src/vfinal-care-back.js'
+      - 'my-status-care-back-evidence-worker/index.mjs'
       - 'isolated-qa-staging-worker/next-lv/**'
       - 'isolated-qa-staging-worker/kenji-booking-art.mjs'
       - '.github/workflows/my-mmd-vfinal-origin-build.yml'
@@ -25,7 +28,7 @@ jobs:
         with:
           node-version: '22'
       - name: Offline contracts
-        run: node --test my-mmd-vfinal-origin/build.test.mjs
+        run: node --test my-mmd-vfinal-origin/build.test.mjs my-mmd-vfinal-origin/care-back.test.mjs
       - name: Build from staging V Final
         run: |
           set -o pipefail
