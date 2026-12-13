@@ -39,6 +39,24 @@ export function updateCheckoutDeadline(source) {
   return replaceOnce(source, prefix + '13 ธ.ค. 2569' + suffix, prefix + day + suffix);
 }
 
+// Only the hosted QA checkout has the D1/legacy MY STATUS reader. Reuse
+// that exact code path rather than synthesizing a receipt from the wallet.
+export function withCouponCheckout(source) {
+  const anchor = 'export async function premiumCheckoutStatusResponse(request, env, ref) {';
+  return replaceOnce(source, anchor, `
+export async function readCouponCheckout(request,env,accountKey) {
+  const account = await receiptStoreForAccount(request,env);
+  if (!account || account.accountKey !== accountKey) throw Error('QA account changed');
+  const {record} = await readReceipt(account,'premium');
+  if (!record) return null;
+  const d1 = premiumD1Qa(env.QA_PREMIUM90_DB,accountKey,record,false);
+  const reader = d1 ?? premiumCheckoutSandbox(account.storage,accountKey,record,'before');
+  if (!reader) throw Error('QA checkout unavailable');
+  return await reader.status() ?? {pending:true};
+}
+` + anchor);
+}
+
 export function compose(base, output) {
   const original = {};
   for (const [name,hash] of Object.entries(pins)) {
@@ -51,22 +69,22 @@ export function compose(base, output) {
   }
   // Keep the deployed isTemporaryQa safeguard and import only #3525's cutoff.
   const cutoff = new Date(PHASE2_CONFIRMED_BEFORE_MS).toISOString();
-  const entry = "import {vfinalCoupons} from './vfinal-coupons.mjs';\n" +
+  const entry = "import {readCouponCheckout} from './kenji-cta-qa.mjs';\nimport {vfinalCoupons} from './vfinal-coupons.mjs';\n" +
     replaceOnce(original['entry3250.mjs'], '  const auto = await autoRenewal',
-      "  if (uRecent.pathname === '/api/member/app/coupons') return vfinalCoupons(r,e,stageAccess);\n  const auto = await autoRenewal");
+      "  if (uRecent.pathname === '/api/member/app/coupons') return vfinalCoupons(r,e,stageAccess,readCouponCheckout);\n  const auto = await autoRenewal");
   const labels = replaceOnce(original['ui.mjs'], "eligible:'มีสิทธิ์ +90 วัน'",
     "eligible:'มีสิทธิ์ +90 วัน',recorded:'มีประวัติรับสิทธิ์ · รอตรวจใบรับ'");
   const message = replaceOnce(labels,'ยืนยันยอดทดสอบ 2 ธ.ค. 2569','พบหลักฐานยืนยันยอดทดสอบ');
   const ui = replaceOnce(message, "c.premium90==='applied'?'พบใบรับสิทธิ์เดิม · ไม่เพิ่มวันซ้ำ'",
     "c.premium90==='recorded'?'ไม่เพิ่มวันซ้ำ':c.premium90==='applied'?'ใช้ได้ถึง '+c.expiresAt+' · ไม่เพิ่มวันซ้ำ'");
   const delta = {
-    'kenji-cta-qa.mjs':updateCheckoutDeadline(readFileSync(join(base,'kenji-cta-qa.mjs'),'utf8')),
+    'kenji-cta-qa.mjs':withCouponCheckout(updateCheckoutDeadline(readFileSync(join(base,'kenji-cta-qa.mjs'),'utf8'))),
     'entry3250.mjs':entry, 'ui.mjs':ui,
     [planner]:replaceOnce(original[planner],"Date.parse('2026-12-14T00:00:00+07:00')",
       "Date.parse('" + cutoff + "')"),
     'shared/renewal-final-call.mjs':readFileSync(join(here,'../../../shared/renewal-final-call.mjs')),
   };
-  for (const name of ['vfinal-coupons.mjs','care-qa-scenarios.mjs','premium-d1-qa.mjs'])
+  for (const name of ['account-coupons.mjs','vfinal-coupons.mjs','care-qa-scenarios.mjs','premium-d1-qa.mjs'])
     delta[name] = readFileSync(join(here,name));
   return writeDelta(output,'mmd-isolated-qa-staging',version,delta);
 }
