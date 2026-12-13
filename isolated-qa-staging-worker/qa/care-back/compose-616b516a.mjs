@@ -30,6 +30,15 @@ function replaceOnce(source, needle, update) {
   return source.replace(needle, () => update);
 }
 
+export function updateCheckoutDeadline(source) {
+  const prefix = 'รับโบนัส +90 วันครั้งเดียวเมื่อยืนยันยอดภายใน ';
+  const suffix = ' เวลา 23:59 น. ตามเวลาไทย';
+  const day = new Intl.DateTimeFormat('th-TH', {
+    timeZone:'Asia/Bangkok', day:'numeric', month:'short', year:'numeric'
+  }).format(PHASE2_CONFIRMED_BEFORE_MS - 1);
+  return replaceOnce(source, prefix + '13 ธ.ค. 2569' + suffix, prefix + day + suffix);
+}
+
 export function compose(base, output) {
   const original = {};
   for (const [name,hash] of Object.entries(pins)) {
@@ -51,6 +60,7 @@ export function compose(base, output) {
   const ui = replaceOnce(message, "c.premium90==='applied'?'พบใบรับสิทธิ์เดิม · ไม่เพิ่มวันซ้ำ'",
     "c.premium90==='recorded'?'ไม่เพิ่มวันซ้ำ':c.premium90==='applied'?'ใช้ได้ถึง '+c.expiresAt+' · ไม่เพิ่มวันซ้ำ'");
   const delta = {
+    'kenji-cta-qa.mjs':updateCheckoutDeadline(readFileSync(join(base,'kenji-cta-qa.mjs'),'utf8')),
     'entry3250.mjs':entry, 'ui.mjs':ui,
     [planner]:replaceOnce(original[planner],"Date.parse('2026-12-14T00:00:00+07:00')",
       "Date.parse('" + cutoff + "')"),
