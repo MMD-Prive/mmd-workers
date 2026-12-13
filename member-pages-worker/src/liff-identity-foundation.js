@@ -596,6 +596,7 @@ async function handleStartTimed(request, env, diagnostic) {
     renewal_flow_status: "identity_linked",
     identity_key: identityKey,
     member_exists: memberState.exists,
+    ...(!memberState.exists && memberState.review ? { identity_recovery_state: "review_required" } : {}),
     member_id: memberState.member_id || null,
     member_profile: memberState.profile || null,
     pending_identity_id: pending?.pending_identity_id || null,
@@ -629,7 +630,13 @@ async function handleStartTimed(request, env, diagnostic) {
 
   const cookies = [sessionCookie(session.token, SESSION_TTL_SECONDS)];
   if (remembered) cookies.push(rememberedLoginCookie(remembered.token, remembered.expires_at));
-  return json({ ok: true, data: await diagnostic.step('safe_view', () => safeSessionView(gatewayStore, session.session)) }, 200, { cookies });
+  const data = await diagnostic.step('safe_view', () => safeSessionView(gatewayStore, session.session));
+  if (liffIntent === "status" && request.headers.get("x-mmd-home-check") === "start") {
+    // One LINE attempt, stable through short-session rotation. This is never a credential.
+    data.home_check = await keyedDigest(env, "home-check:" + session.session.session_id);
+    if (memberState.review && !memberState.exists) data.review_required = true;
+  }
+  return json({ ok: true, data }, 200, { cookies });
 }
 
 export async function handleIntent(request, env = {}) {
@@ -840,9 +847,18 @@ export async function handleMemberProfile(request, env = {}) {
   if (!hasFoundationBindings(env)) return unavailable("LIFF_IDENTITY_FOUNDATION_NOT_CONFIGURED");
   const auth = await authenticateAndRotate(request, env);
   if (!auth.ok) return auth.response;
+  const homeCheck = request.headers.get("x-mmd-home-check");
+  if (homeCheck !== null && (!auth.session.session_id || auth.session.liff_intent !== "status"
+    || homeCheck !== await keyedDigest(env, "home-check:" + auth.session.session_id))) {
+    // Another tab may have signed in. Do not clear or replace its valid cookies.
+    return json({ ok: false, error: { code: "HOME_SESSION_CHANGED" } }, 401);
+  }
   if (!auth.session.member_exists || !auth.session.member_id || !auth.session.member_profile?.membership_worlds && !auth.session.member_profile?.customer_360?.membership_worlds) {
     const refresh = await refreshStaleMemberSession(env, auth.session, true);
-    if (!auth.session.member_exists && refresh.reason === "member_resolver_unavailable") {
+    if (homeCheck && ["member_identity_changed", "line_identity_missing", "member_not_found"].includes(refresh.reason) && auth.session.member_exists) {
+      return saveRotatedError(env, auth, "MEMBER_PROFILE_CHANGED", "Member verification changed.", 409);
+    }
+    if ((!auth.session.member_exists || homeCheck) && refresh.reason === "member_resolver_unavailable") {
       return saveRotatedError(env, auth, "MEMBER_PROFILE_RESOLVER_UNAVAILABLE", "Member verification is temporarily unavailable.", 503);
     }
   }
@@ -855,7 +871,7 @@ export async function handleMemberProfile(request, env = {}) {
     return gatewayStorageFailure(error);
   }
   const memberBinding = await keyedDigest(env, `member-binding:${auth.session.member_id}`);
-  return json({ ok: true, data: { ...safeMemberProfile(auth.session.member_profile), member_binding: memberBinding } }, 200, {
+  return json({ ok: true, data: { ...safeMemberProfile(auth.session.member_profile), member_binding: memberBinding, ...(homeCheck ? { home_checked: true } : {}) } }, 200, {
     cookies: [sessionCookie(auth.newToken, SESSION_TTL_SECONDS)],
   });
 }
@@ -1455,7 +1471,7 @@ async function resolveMemberIdentity(env, lineUserId) {
     }));
     const payload = await response.json().catch(() => null);
     const data = payload?.data && typeof payload.data === "object" ? payload.data : null;
-    if (!response.ok || payload?.ok === false || !data || typeof data.member_exists !== "boolean") {
+    if (!response.ok || payload?.ok !== true || !data || typeof data.member_exists !== "boolean") {
       console.warn({
         event: "member_profile_resolver_failure",
         stage: "member_profile_read",
@@ -1471,7 +1487,8 @@ async function resolveMemberIdentity(env, lineUserId) {
         && /^(?:owner_review_required|[a-z_]+_(?:conflict|ambiguous))$/.test(reason || "");
       return { ok: true, exists: false, member_id: null, profile: null, review };
     }
-    if (!data.member_id || !data.profile) {
+    if (typeof data.member_id !== "string" || !data.member_id.trim() || data.member_id.trim().length > 160 ||
+        !data.profile || typeof data.profile !== "object" || Array.isArray(data.profile)) {
       console.warn({
         event: "member_profile_resolver_failure",
         stage: "member_profile_read",
