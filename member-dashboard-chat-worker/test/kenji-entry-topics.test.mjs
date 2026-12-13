@@ -251,3 +251,21 @@ test('explicit interest starts the approved Curated form',async()=>{
  assert.match(r.decision.text,/Curated/);assert.match(r.decision.text,/ชื่อเล่น/);
  assert.equal(r.decision.rich_menu_state.topic,'interest');
 });
+
+for (const start of ['สมัครสมาชิก','ต่ออายุสมาชิก','สนใจสมัครสมาชิก']) {
+ test('Per nickname question yields to MY STATUS and Per takeover after '+start, async()=>{
+   const asked=await runApprovedCategoryTurn(env,event(start),runtime,io());
+   assert.equal(asked.delivered,true);
+   const prior=asked.decision.rich_menu_state;
+   const continuity=async()=>({available:true,matrix:{payload_json:{rich_menu_v1:prior}}});
+   const status=await runApprovedCategoryTurn(env,event('MY STATUS'),runtime,io({continuity}));
+   assert.equal(status.decision.reply_source,'category_my_status');
+   assert.equal(status.decision.rich_menu_state,undefined);
+   const human=await runApprovedCategoryTurn(env,event('คุยกับเปอร์'),runtime,io({continuity}));
+   assert.equal(human.decision.handoff_required,true);
+   assert.equal(human.attempted,false);
+   const later=now+31*60000;
+   const expired=await runApprovedCategoryTurn(env,{...event('นัท'),timestamp:later},runtime,io({continuity,now:later}));
+   assert.equal(expired.decision.rich_menu_state,undefined);
+ });
+}

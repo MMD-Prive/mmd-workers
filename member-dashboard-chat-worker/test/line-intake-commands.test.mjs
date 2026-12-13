@@ -352,3 +352,54 @@ test('interest form stops when Per takes over or the reply control is paused',as
   set({takeover:false,kill:true});await send('Alex');assert.equal(replies.length,sent);
  },{env:{LINE_AUTO_REPLY_ENABLED:'true',KENJI_LINE_REPLY_CATEGORY_MODE:'approved_qa_promo'}});
 });
+
+const perQuestion = 'ผมรบกวนขอทราบชื่อเล่น หรือชื่อที่อยากให้เรียกได้ไหมคร้าบ';
+for (const restricted of [true,false]) {
+  const options = {env: {LINE_AUTO_REPLY_ENABLED:restricted?'true':'false',
+    ...(restricted ? {KENJI_LINE_REPLY_CATEGORY_MODE:'approved_qa_promo'} : {})}};
+  for (const start of ['สนใจสมัครสมาชิก','สมัครสมาชิก','ต่ออายุสมาชิก']) {
+    test('Per asks for a preferred Thai name once: '+start+' restricted='+restricted, async()=>{
+      await conversation(async ({send,replies,matrices,unexpected})=>{
+        const state = ()=> JSON.parse([...matrices.values()].at(-1).fields.payload_json).rich_menu_v1;
+        await send(start);
+        assert.equal(replies.length,1);
+        assert.ok(replies[0].messages[0].text.endsWith(perQuestion));
+        await send('Alex');
+        assert.match(replies.at(-1).messages[0].text,/ภาษาไทย/);
+        assert.ok(!state().answers?.nickname);
+        await send('ผมชื่ออเล็กซ์ครับ');
+        assert.equal(replies.length,3);
+        assert.equal(state().answers.nickname,'อเล็กซ์');
+        for(const reply of replies) assert.doesNotMatch(reply.messages[0].text,/Kenji|เคนจิ|อเล็กซ์/i);
+        if(start==='ต่ออายุสมาชิก') assert.match(replies.at(-1).messages[0].text,/MY STATUS/);
+        assert.deepEqual(unexpected,[]);
+      },options);
+    });
+  }
+  test('Per accepts skip without defaulting to the LINE name '+restricted,async()=>{
+    await conversation(async({send,matrices})=>{
+      await send('สมัครสมาชิก');await send('ข้าม');
+      const s=JSON.parse([...matrices.values()].at(-1).fields.payload_json).rich_menu_v1;
+      assert.equal(s.answers.nickname,'');assert.equal(s.awaiting_nickname,false);
+    },options);
+  });
+  test('failed question or owner takeover cannot collect nickname '+restricted,async()=>{
+    await conversation(async({send,replies,matrices,set})=>{
+      set({replyFail:true});await send('สมัครสมาชิก');
+      assert.ok([...matrices.values()].every(v=>!JSON.parse(v.fields.payload_json||'{}').rich_menu_v1?.awaiting_nickname));
+      set({replyFail:false});await send('ต่ออายุสมาชิก');const count=replies.length;
+      set({takeover:true});await send('นัท');assert.equal(replies.length,count);
+      assert.ok([...matrices.values()].every(v=>!JSON.parse(v.fields.payload_json||'{}').rich_menu_v1?.answers?.nickname));
+    },options);
+  });
+}
+
+test('Thai spelling is supplied by the customer even on an English entry', async()=>{
+  await conversation(async ({send,matrices,replies})=>{
+    await send('Interested'); await send('Mai');
+    assert.match(replies.at(-1).messages[0].text,/in Thai/);
+    await send('ไหม');
+    const state = JSON.parse([...matrices.values()].at(-1).fields.payload_json).rich_menu_v1;
+    assert.equal(state.answers.nickname,'ไหม');
+  });
+});
