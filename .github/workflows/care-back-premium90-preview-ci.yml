@@ -2,6 +2,11 @@ name: CARE BACK Premium 90 isolated contracts
 on:
   pull_request:
     paths:
+      - 'isolated-qa-staging-worker/qa/care-back/**'
+      - 'isolated-qa-staging-worker/entry3250.mjs'
+      - 'isolated-qa-staging-worker/qa-home-wallet-readers.mjs'
+      - 'my-status-care-back-evidence-worker/index.mjs'
+      - 'shared/renewal-final-call.mjs'
       - 'scripts/care-back-phase2-premium-*.mjs'
       - 'payments-worker/care-back-premium90-authority.mjs'
       - '.github/workflows/care-back-premium90-preview-ci.yml'
@@ -18,6 +23,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
+      - name: Check isolated QA coupons, MY STATUS, receipt ownership and SQLite replays
+        run: node --test isolated-qa-staging-worker/qa/care-back/care-back.test.mjs isolated-qa-staging-worker/artifact.test.mjs
       - name: Verify Final Call cohort and ordinary payment-path regressions
         run: >-
           node --test
