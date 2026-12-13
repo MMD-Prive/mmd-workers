@@ -1,3 +1,4 @@
+import {reviewJobs,reviewUrl} from "./qa-kenji-job-reader.mjs";
 import {vfinalCoupons} from './vfinal-coupons.mjs';
 import {autoRenewal} from './isolated-qa-staging-worker/renewal-auto.mjs';
 import {isHomeAccountSwitch,isMyMmdHomeLiffRequest} from './my-mmd-home-return.mjs';
@@ -10,7 +11,9 @@ import {verifyLineToken} from './identity-verification.mjs';
 import {withRenewalTracking} from './renewal-tracking-qa.mjs';
 
 import {curatedPaymentHistory} from './curated-payment-history.mjs';
-import {recentQa} from './recent-qa.mjs';import {skin} from './hardlock-home.mjs';import base from './account.mjs';import {bookingFixture} from './fixture3250.mjs';export default {async fetch(r,e,c){const uRecent=new URL(r.url);if (uRecent.origin === QA_MEMBER_ORIGIN) {
+import {recentQa} from './recent-qa.mjs';import {skin} from './hardlock-home.mjs';import base from './account.mjs';import {bookingFixture} from './fixture3250.mjs';export default {async fetch(r,e,c){const uRecent=new URL(r.url);
+if(r.url===reviewUrl)return reviewJobs(r,e,req=>base.fetch(req,e,c));
+if (uRecent.origin === QA_MEMBER_ORIGIN) {
   if (uRecent.pathname === '/api/member/app/coupons') return vfinalCoupons(r,e,stageAccess);
   const auto = await autoRenewal(r,e,{verifyLineToken,stageAccess,readSmallBody,skin});
   if (auto) return auto;

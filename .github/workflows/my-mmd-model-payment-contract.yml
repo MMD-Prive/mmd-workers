@@ -33,6 +33,16 @@ jobs:
         with:
           node-version: '22'
       - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check read-only Create Job history and LINE navigation with synthetic data
+        run: >-
+          node --test
+          isolated-qa-staging-worker/qa-job-payments.test.mjs
+          member-dashboard-chat-worker/test/qa-job-reply.test.mjs
+          member-dashboard-chat-worker/test/payment-continuity.test.mjs
+          member-dashboard-chat-worker/test/my-mmd-lovable-app-front-gate.test.mjs
+          payments-worker/owned-job-history.test.mjs
+          payments-worker/verified-session-balance.test.mjs
+          member-pages-worker/test/member-payments-bff.test.mjs
       - name: Verify identity, session lifecycle, payment and navigation together
         run: npm run test:my-mmd-model-payment
       - name: Verify payment evidence and delivery recovery

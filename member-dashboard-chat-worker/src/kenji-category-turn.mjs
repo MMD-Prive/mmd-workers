@@ -1,3 +1,4 @@
+// The live job reader approves navigation only. The member page checks ownership again.
 import {hasPaymentReport, resolveJobChoice, oaFollowup, oaMembershipChoice, oaMembershipDecision} from './kenji-oa-membership.mjs';
 import {QA_PUBLIC_ENTER} from "./kenji-public-session.mjs";
 import {richMenuNavigation, resolveRichMenuNavigation} from './rich-menu-navigation-reply.mjs';
@@ -95,7 +96,9 @@ export async function runApprovedCategoryTurn(env, event, initialRuntime, io) {
       const membershipChoice = oaMembershipChoice(event, env) || followup;
       if (membershipChoice) {
         let choice = membershipChoice;
-        if (['deposit','balance','payments','method'].includes(choice) && hasPaymentReport(intakeContinuity,now))
+        const reported = hasPaymentReport(intakeContinuity,now);
+        const historyOnly = ['deposit','balance'].includes(choice) && typeof io.canReviewJobs === 'function';
+        if (!historyOnly && ['deposit','balance','payments','method'].includes(choice) && reported)
           choice = 'reported';
         if (choice === 'deposit' || choice === 'balance') {
           if (intakeContinuity?.available !== true || intakeContinuity.decision === 'stale_refresh' ||
@@ -104,9 +107,13 @@ export async function runApprovedCategoryTurn(env, event, initialRuntime, io) {
           const owner = await io.owner(intakeContinuity);
           if (owner?.ok !== true || owner.active !== false)
             return {decision:silent,attempted:false,delivered:false,deliveryStatus:null};
-          choice = await resolveJobChoice(choice, event.source.userId, io.readJob);
+          if (historyOnly) {
+            const available = await io.canReviewJobs(event.source.userId);
+            choice = available === true ? 'job_history' : reported ? 'reported' : 'wait_job';
+          } else choice = await resolveJobChoice(choice, event.source.userId, io.readJob);
         }
         decision = oaMembershipDecision(choice, now);
+        if (reported && choice === 'job_history') decision.rich_menu_state.topic='job_history_after_report';
       } else if (promoFollowup) {
         decision = phase2MyStatusReply(event, env, now) || silent;
       } else if (event.type === 'postback' && event.postback?.data === QA_PUBLIC_ENTER) {

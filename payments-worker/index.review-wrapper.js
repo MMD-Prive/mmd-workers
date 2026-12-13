@@ -1,3 +1,4 @@
+import {ownedJobHistory,jobReaderUrl} from './owned-job-history.js';
 import { handleRedCardCheckout, isRedCardCheckoutPath } from "./red-card-checkout.js";
 import { runBlackCardPreferenceMaintenance, handleBlackCardRetentionAdmin, BLACKCARD_RETENTION_ADMIN_PATH } from "./blackcard-preference-lifecycle.js";
 import { handleKbankSandbox } from "./kbank-sandbox.mjs";
@@ -106,6 +107,7 @@ export default {
     if (typeof phase1Worker.scheduled === "function") await phase1Worker.scheduled(event, env, ctx);
   },
   async fetch(request, env, ctx) {
+    if(request.url===jobReaderUrl)return ownedJobHistory(request,env);
     const kbankResponse = await handleKbankSandbox(request, env);
     if (kbankResponse) return kbankResponse;
     env = canonicalTelegramEnv(env);

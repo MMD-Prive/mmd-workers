@@ -1,3 +1,4 @@
+import {jobPaymentSection} from "./qa-job-payments.mjs";
 import { jobsFor } from "./store.mjs";
 import { fixture as qaMemberFixture } from "./cases.mjs";
 import { isWalletRoute, readQaWallet } from "./qa-home-wallet-readers.mjs";
@@ -5451,7 +5452,7 @@ async function receiptStoreForAccount(request, env) {
   if (!account) return null;
   const { storage, accountKey } = account;
   const index = await (await storage.get("kenji-cta/checkout-index/v2/" + accountKey + ".json"))?.json();
-  return { storage, accountKey, index };
+  return { storage, accountKey, index, subject: account.subject };
 }
 async function readReceipt({ storage, accountKey, index }, code) {
   const adopted = index?.[code];
@@ -5540,8 +5541,9 @@ async function privatePaymentHistory(request, env) {
       if (item) rows.push(`<details><summary><strong>${item.tier}</strong><span>${item.amount} บาท</span></summary>
         <div class="receipt-detail"><code>${item.ref}</code><a class="promotion-link" href="${careBackRoute + ref}">ดูใบรับ ${item.tier} ↗</a></div></details>`);
     }
+    const jobSection = await jobPaymentSection(request, env, account.subject);
     return lv15Page("\u0E1B\u0E23\u0E30\u0E27\u0E31\u0E15\u0E34\u0E0A\u0E33\u0E23\u0E30\u0E40\u0E07\u0E34\u0E19", `${back(root2)}${stage("\u0E1B\u0E23\u0E30\u0E27\u0E31\u0E15\u0E34\u0E0A\u0E33\u0E23\u0E30\u0E40\u0E07\u0E34\u0E19", "\u0E14\u0E39\u0E2A\u0E16\u0E32\u0E19\u0E30\u0E41\u0E25\u0E30\u0E23\u0E32\u0E22\u0E25\u0E30\u0E40\u0E2D\u0E35\u0E22\u0E14\u0E23\u0E32\u0E22\u0E01\u0E32\u0E23\u0E40\u0E14\u0E34\u0E21", "desk")}
-      <a class="promotion-link" href="/qa/kenji-cta/blackcard">Black Card · ดู Companion</a>${cardRow}<section class="flow content" aria-label="\u0E43\u0E1A\u0E23\u0E31\u0E1A\u0E0A\u0E33\u0E23\u0E30\u0E08\u0E33\u0E25\u0E2D\u0E07"><p class="intro">\u0E43\u0E1A\u0E23\u0E31\u0E1A\u0E08\u0E33\u0E25\u0E2D\u0E07\u0E02\u0E2D\u0E07\u0E1A\u0E31\u0E0D\u0E0A\u0E35\u0E19\u0E35\u0E49 \xB7 ${rows.length} \u0E23\u0E32\u0E22\u0E01\u0E32\u0E23</p>
+      <a class="promotion-link" href="/qa/kenji-cta/blackcard">Black Card · ดู Companion</a>${cardRow}${jobSection}<section class="flow content" aria-label="\u0E43\u0E1A\u0E23\u0E31\u0E1A\u0E0A\u0E33\u0E23\u0E30\u0E08\u0E33\u0E25\u0E2D\u0E07"><p class="intro">\u0E43\u0E1A\u0E23\u0E31\u0E1A\u0E08\u0E33\u0E25\u0E2D\u0E07\u0E02\u0E2D\u0E07\u0E1A\u0E31\u0E0D\u0E0A\u0E35\u0E19\u0E35\u0E49 \xB7 ${rows.length} \u0E23\u0E32\u0E22\u0E01\u0E32\u0E23</p>
       ${rows.join("") || '<p class="notice">\u0E22\u0E31\u0E07\u0E44\u0E21\u0E48\u0E21\u0E35\u0E43\u0E1A\u0E23\u0E31\u0E1A\u0E0A\u0E33\u0E23\u0E30\u0E08\u0E33\u0E25\u0E2D\u0E07</p>'}</section>`, common, { active: "history" });
   } catch {
     return json({ error: "qa_receipt_unavailable" }, 503);

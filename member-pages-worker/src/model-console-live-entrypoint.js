@@ -1,3 +1,5 @@
+import {memberJobHistory} from './owned-job-history.js';
+import {readCouponOwner} from './member-app-api-runtime.js';
 import { directRenewal } from './direct-renewal.js';
 import {canonicalMemberLiffRedirect} from './liff-canonical-entry.js';
 import live from '../live-baseline/member-pages-worker.js';
@@ -24,6 +26,8 @@ export default {
   ...live,
   async fetch(request,env={},ctx) {
     const url=new URL(request.url);
+    if(url.hostname==='member-pages-worker.internal'&&url.pathname.startsWith('/__internal/kenji/owned-jobs'))
+      return memberJobHistory(request,env,readCouponOwner);
     // Handle the complete route before the frozen baseline or any write-on-read hooks.
     if (url.pathname.replace(/\/{2,}/g, '/').replace(/\/$/, '') === '/api/member/app/coupons')
       return handleVFinalCoupons(request, env);
