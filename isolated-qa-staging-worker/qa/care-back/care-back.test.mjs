@@ -25,7 +25,7 @@ if (base) {
 } else {
   // Git CI has no hosted export. Only the checkout offer lookup is a stub.
   mkdirSync(dist);
-  for (const name of ['vfinal-coupons.mjs','care-qa-scenarios.mjs','premium-d1-qa.mjs'])
+  for (const name of ['account-coupons.mjs','vfinal-coupons.mjs','care-qa-scenarios.mjs','premium-d1-qa.mjs'])
     cpSync(join(here,name),join(dist,name));
   for (const name of ['qa-home-wallet-readers.mjs','private-handoff/customer-identity.mjs'])
     cpSync(join(root,name),join(dist,name));
@@ -397,7 +397,7 @@ if (base && process.env.CARE_QA_EVIDENCE && process.env.CARE_QA_FIXTURES) {
         {onePlusOne:'closed',premium90:'review'}]);
     }
     const entry=readFileSync(join(dist,'entry3250.mjs'),'utf8');
-    assert.match(entry,/return vfinalCoupons\(r,e,stageAccess\)/);
+    assert.match(entry,/return vfinalCoupons\(r,e,stageAccess,readCouponCheckout\)/);
     assert.match(readFileSync(join(dist,'ui.mjs'),'utf8'),/รอตรวจใบรับ/);
     const drift=join(work,'drift');
     cpSync(base,drift,{recursive:true});
@@ -410,4 +410,113 @@ test('SĪGIL Checkout shows the final Bangkok day for Premium only',()=>{
   const copy = 'รับโบนัส +90 วันครั้งเดียวเมื่อยืนยันยอดภายใน 13 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย';
   assert.equal(updateCheckoutDeadline(copy),copy.replace('13 ธ.ค.', '31 ธ.ค.'));
   assert.throws(()=>updateCheckoutDeadline(copy+copy),/Unexpected QA source/);
+});
+
+const {accountCoupons} = await import(join(dist,'account-coupons.mjs'));
+const {withCouponCheckout} = await import('./compose-616b516a.mjs');
+const qaOwner = {...await access(),accountKey:account,standard:true};
+function linkedEvidence(data,owner = {accountKey:account,memberId:id}) {
+  return {...env,QA_LINE_CHANNEL_ID:'2012247942',QA_LIFF_ID:'2012247942-w3oDpgpB',
+    QA_STORAGE:{async get(key) {
+      assert.match(key,/^care-back-qa\/v1\/grant-audit\/.*\/QA-CB-STD-.*\/receipt-owner.json$/);
+      return {json:async()=>owner};
+    }},
+    MY_STATUS_CARE_BACK_EVIDENCE:{async fetch(request) {
+      assert.equal(request.method,'GET');
+      assert.equal(new URL(request.url).searchParams.get('memberId'),id);
+      assert.equal(request.headers.get('x-mmd-account-binding'),await subjectDigest(JSON.stringify([id,primary])));
+      return Response.json(data);
+    }}};
+}
+
+test('V Final keeps Wallet and separates the eligible 1+1 from verified Premium status',async t=>{
+  const row=example(cutoff-100);
+  let now=cutoff-1;
+  t.mock.method(Date,'now',()=>now);
+  t.mock.method(globalThis,'fetch',async()=>Response.json({records:[{fields:promo}]}));
+  const read=async()=>{
+    const res=await vfinalCoupons(req(),linkedEvidence(row),async()=>qaOwner,async()=>null);
+    assert.equal(res.status,200);
+    const data=(await res.json()).data;
+    assert.doesNotMatch(JSON.stringify(data),/member-a|signup-a|CART99|paymentRef|entitlementId|accountKey|receiptId/);
+    return data.coupons;
+  };
+  const expected=await read();
+  assert.deepEqual(expected.map(c=>[c.id,c.state]),[
+    ['care-back-premium90','eligible'],['care-back-1plus1','eligible'],['care-back','available']]);
+  assert.equal(expected[0].cta,undefined);
+  assert.deepEqual(await read(),expected);
+  for (const change of [{signupDate:'2026-09-30'},{signupDate:'2026-02-30'},{grantState:'unknown'},
+                         {grantState:'applied'},{memberId:'someone-else'}]) {
+    row.onePlusOne={...example(cutoff-100).onePlusOne,...change};
+    assert.ok(!(await read()).some(c=>c.id==='care-back-1plus1'));
+  }
+  row.onePlusOne=example(cutoff-100).onePlusOne;
+  for(now of [cutoff,cutoff+1]) assert.ok(!(await read()).some(c=>c.id==='care-back-1plus1'));
+});
+test('Coupons and MY STATUS share the receipt expiry, never infer it from the tier or an old grant',async t=>{
+  t.mock.method(Date,'now',()=>cutoff+1);
+  const row=example(cutoff-1,true);
+  const read=async()=>accountCoupons(req(),linkedEvidence(row),qaOwner);
+  const status=assessCare(row,id,cutoff);
+  const [issued]=await read();
+  assert.equal(issued.state,'issued');
+  assert.equal(issued.expiresAt,status.expiresAt);
+  assert.equal(issued.cta,undefined);
+  delete row.premium90.receipt;
+  const [pending]=await read();
+  assert.equal(pending.state,'review_required');
+  assert.equal(pending.scopeLabel,'รอตรวจใบรับ');
+  assert.equal(pending.expiresAt,undefined);
+  row.premium90.entitlement.memberId='other';
+  assert.equal((await read())[0].expiresAt,undefined);
+  for (const owner of [{accountKey:'b'.repeat(64),memberId:id},{accountKey:account,memberId:'CB_QA_eligible'}])
+    assert.deepEqual(await accountCoupons(req(),linkedEvidence(row,owner),qaOwner),[]);
+  row.memberId='other';
+  assert.deepEqual(await read(),[]);
+});
+test('Only complete, unpaid Premium with a verified current term can open the renewal page',async t=>{
+  let now=cutoff-1;
+  t.mock.method(Date,'now',()=>now);
+  const row=example(cutoff-10);
+  row.premium90.evidence=[];
+  const read=async(checkout=async()=>null)=>(await accountCoupons(req(),linkedEvidence(row),qaOwner,checkout))[0];
+  assert.equal((await read()).cta.url,'/member/liff?intent=renew&view=package');
+  assert.match((await read()).scopeLabel,/31 ธ.ค. 2569 เวลา 23:59 น./);
+  assert.equal((await read(async()=>({pending:true}))).cta,undefined);
+  assert.equal((await read(async()=>{throw Error('bad index')})).cta,undefined);
+  row.premium90.historyComplete=false;
+  assert.equal((await read()).cta,undefined);
+  row.premium90.historyComplete=true;
+  now=cutoff;
+  assert.equal((await read()).cta,undefined);
+});
+
+test('Hosted checkout adapter uses MY STATUS status() only, with the original account and no replay',async t=>{
+  const {d1,changes}=isolatedD1(t);
+  const record=checkout();
+  const qa=premiumD1Qa(d1,account,record,false);
+  await qa.confirm(); // Set up the in-memory test database before observing coupon reads.
+  const original=await qa.status(), prior=changes();
+  const anchor='export async function premiumCheckoutStatusResponse(request, env, ref) {}';
+  const source=withCouponCheckout(anchor);
+  assert.throws(()=>withCouponCheckout(anchor+anchor));
+  assert.doesNotMatch(source,/\.confirm\(|\.start\(|\.put\(/);
+  const mod=join(work,'read-only-checkout.mjs');
+  writeFileSync(mod,`
+    import {premiumD1Qa} from './modules/premium-d1-qa.mjs';
+    const receiptStoreForAccount=async(request,env)=>({accountKey:env.key});
+    const readReceipt=async(a,tier)=>({record:tier==='premium'?${JSON.stringify(record)}:null});
+    ${source}`);
+  const {readCouponCheckout}=await import(mod);
+  const read=async(key)=>accountCoupons(req(),{...linkedEvidence(null),key,QA_PREMIUM90_DB:d1},qaOwner,readCouponCheckout);
+  for(let i=0;i<3;i++){
+    const [item]=await read(account);
+    assert.equal(item.state,'issued');
+    assert.equal(item.expiresAt,new Date(Date.parse(original.term.effectiveExpiry)+7*3600000).toISOString().slice(0,10));
+    assert.equal(item.cta,undefined);
+  }
+  assert.equal((await read('b'.repeat(64)))[0].state,'review_required');
+  assert.equal(changes(),prior);
+  assert.deepEqual(await qa.status(),original);
 });

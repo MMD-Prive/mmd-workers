@@ -153,6 +153,17 @@ export const RUNTIME_PATCHES = [
   }
   if (RT.worldPending()) {`,
   },
+  // Preserve session checks and the canonical wallet renderer.
+  {
+    file: 'next-runtime.js',
+    find: '    const list = c.data.items.map((k) =>',
+    replace: '    const walletTickets = items => items.map((k) =>',
+  },
+  {
+    file: 'next-runtime.js',
+    find: "    return top + (list || note('ยังไม่มีคูปองในตอนนี้')) + btn('กลับ Care Back','care',true);",
+    replace: "    return RT.couponView ? RT.couponView(c.data, walletTickets) : top + checking('คูปอง');",
+  },
   {
     // Member-facing fixes from the owner's preview review (overlay/vfinal-production.js).
     file: 'index.live.html',

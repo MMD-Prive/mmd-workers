@@ -213,3 +213,29 @@ test('a retry discards the error view and returns to the verified world only', a
     assert.equal(result.requests,1);
   }
 });
+
+test('V Final renders account coupons without deriving eligibility or granting a second renewal', () => {
+  const RT = {rt:{session:'checking', brand:'sigil'}};
+  const {files} = buildOrigin();
+  runInNewContext(files.get('vfinal-production.js').toString(), {
+    RT, window:{addEventListener(){}}, content(){}, bind(){}, render(){}
+  });
+  const pair = {id:'care-back-1plus1',state:'eligible'};
+  const premium = {id:'care-back-premium90',state:'issued',expiresAt:'2029-03-31'};
+  const view = (items, resolution='resolved') => RT.couponView({items, resolution},
+    rows => rows.map(item => item.id).join(','));
+  const granted = view([premium, {id:'original-wallet'}]);
+  assert.match(granted, /31 มี.ค. 2572/);
+  assert.match(granted, /original-wallet/);
+  assert.doesNotMatch(granted, /1\+1|ไปยืนยันยอด/);
+  assert.match(view([pair]), /มีสิทธิ์รับ 1\+1/);
+  for (const items of [[pair, pair], [{...pair,state:'issued'}], [{...pair,state:'unknown'}]])
+    assert.doesNotMatch(view(items), /1\+1/);
+  assert.doesNotMatch(view([pair, premium], 'checking'), /1\+1|เพิ่มสิทธิ์แล้ว/);
+  assert.doesNotMatch(view([{...premium,expiresAt:'2029-02-31'}]), /เพิ่มสิทธิ์แล้ว/);
+  for (const state of ['eligible','review_required','available']) {
+    const html = view([{...premium,state,scopeLabel:'x',cta:{url:'https://example.invalid'}}]);
+    assert.match(html, /กำลังตรวจสอบ/);
+    assert.doesNotMatch(html, /ไปยืนยันยอด|example.invalid|เพิ่มสิทธิ์แล้ว|2572/);
+  }
+});

@@ -3,13 +3,26 @@
 import core from './evidence-core.mjs';
 const reply=(status,data={})=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
 
+// Only the two existing QA receipt owners (qa-linked-receipt.mjs).
+// The original Modeling-only fixtures remain separately addressable.
+const receiptOwners = new Set([
+  '688b712069f8b5406c4ba5a207d62c6bf8532eb1e81033c438276d388414f336',
+  '69eaccfa5fb90f284ef0f4321814435de4dc271b31ed18a14b5cd0eed2b28804',
+]);
+async function approved(member) {
+  if (/^CB_QA_(eligible|applied|review)$/.test(member)) return true;
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(member || '')) return false;
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(member));
+  return receiptOwners.has(Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join(''));
+}
+
 export default {
   async fetch(request,env) {
     const url=new URL(request.url);
     const member=url.searchParams.get('memberId');
     const binding=request.headers.get('x-mmd-account-binding');
     if (url.origin!=='https://care-back-evidence.internal' || url.pathname!=='/v1/member/evidence' ||
-        url.searchParams.size!==1 || !/^CB_QA_(eligible|applied|review)$/.test(member) ||
+        url.searchParams.size!==1 || !await approved(member) ||
         !/^[a-f0-9]{64}$/.test(binding)) return reply(404);
     if (request.method!=='GET') return reply(405);
 

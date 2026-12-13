@@ -1,12 +1,13 @@
 // Mounted only on the isolated QA host, before the legacy gateway fallback.
 import { readQaWallet } from './qa-home-wallet-readers.mjs';
+import {accountCoupons} from './account-coupons.mjs';
 
 const headers = { 'Cache-Control': 'private, no-store', Vary: 'Cookie' };
 const fail = status => Response.json({error:'coupons_unavailable'}, {status,headers});
 const states = new Map([['ready','available'],['used','used'],['expired','expired'],
   ['invalid','voided'],['revoked','voided']]);
 
-export async function vfinalCoupons(request, env, stageAccess) {
+export async function vfinalCoupons(request, env, stageAccess, readCheckout) {
   const url = new URL(request.url);
   if (env.QA_ENABLED !== 'true' || url.origin !== 'https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev' ||
       url.pathname !== '/api/member/app/coupons') return fail(404);
@@ -36,6 +37,8 @@ export async function vfinalCoupons(request, env, stageAccess) {
         scopeLabel:state === 'voided' ? 'ยกเลิกแล้ว' : 'ใช้ได้ครั้งเดียว',
       });
     }
+    const campaign = await accountCoupons(request,env,access,readCheckout);
+    coupons.unshift(...campaign);
     return Response.json({ok:true,data:{resolution:'resolved',coupons}}, {headers});
   } catch { return fail(503); } // Ambiguous, foreign or unavailable rows are never an empty wallet.
 }

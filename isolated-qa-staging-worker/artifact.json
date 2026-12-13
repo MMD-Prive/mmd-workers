@@ -462,8 +462,20 @@
   {
    "name": "vfinal-coupons.mjs",
    "source": "qa/care-back/vfinal-coupons.mjs",
-   "sha256": "50ba457a9a35b52ff9e6de4c1661e5f17935b6d218bf87a112076f8aa8d72683",
-   "bytes": 2481
+   "sha256": "705b19c6fc27aa1751c5e344863bcfba305c20fce3c0f46b91757bc70b11491a",
+   "bytes": 2659
+  },
+  {
+   "name": "account-coupons.mjs",
+   "source": "qa/care-back/account-coupons.mjs",
+   "sha256": "7319256c469f84a41fef61b70e41edb91fbad956640c63485295a98980db81f8",
+   "bytes": 5824
+  },
+  {
+   "name": "care-qa-scenarios.mjs",
+   "source": "qa/care-back/care-qa-scenarios.mjs",
+   "sha256": "d33cff77f96e541a756775f288da3a1073ca3f561edecdce52329a9d69c0523e",
+   "bytes": 5329
   }
  ],
  "bindings": {

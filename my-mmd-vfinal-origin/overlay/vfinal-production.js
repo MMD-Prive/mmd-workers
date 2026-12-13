@@ -42,6 +42,78 @@
     return priorRender();
   };
 
+  // Only the two account-scoped IDs belong to the campaign.
+  // Keep the original bridge, failure states and ordinary wallet tickets.
+  const premiumId = 'care-back-premium90';
+  const pairId = 'care-back-1plus1';
+  const bangkok = new Intl.DateTimeFormat('th-TH', {
+    timeZone: 'Asia/Bangkok', day: 'numeric', month: 'short', year: 'numeric'
+  });
+  function expiry(value) {
+    if (!/^\d{4}-\d\d-\d\d$/.test(value || '')) return '';
+    const date = new Date(value);
+    return Number.isFinite(+date) && date.toISOString().slice(0, 10) === value ? bangkok.format(date) : '';
+  }
+  const terms = (title, text) => `<details><summary>${title}</summary><p>${text}</p></details>`;
+  function premiumCard(item) {
+    const date = item.state === 'issued' ? expiry(item.expiresAt) : '';
+    const ready = item.state === 'available' && item.cta?.url === '/member/liff?intent=renew&view=package' && item.scopeLabel;
+    const tone = date ? 'granted' : ready ? 'ready' : 'review';
+    const badge = date ? 'เพิ่มสิทธิ์แล้ว' : ready ? 'พร้อมยืนยันยอด' : 'กำลังตรวจสอบ';
+    const copy = date ? 'เพิ่มโบนัส 90 วันในอายุสมาชิกของคุณแล้ว'
+      : ready ? 'รับโบนัสครั้งเดียวต่อบัญชี นับจากวันหมดอายุใหม่'
+      : item.state === 'eligible' ? 'ยืนยันยอดแล้ว · มีสิทธิ์รับโบนัส รอเพิ่มวันสมาชิก'
+      : item.scopeLabel === 'รอตรวจใบรับ' ? 'พบประวัติรับสิทธิ์แล้ว รอตรวจสอบใบรับ'
+      : 'กำลังตรวจสอบหลักฐานและสิทธิ์ของคุณ';
+    const fact = date ? ['วันหมดอายุใหม่', date] : ready ? ['ยืนยันยอดภายใน', item.scopeLabel] : null;
+    const action = ready
+      ? `<a class="cb-action" href="${esc(item.cta.url)}">ไปยืนยันยอด${arrow()}</a>`
+      : `<button type="button" class="cb-action" data-cb-status>${date ? 'ดูสิทธิ์ของฉัน' : 'ดูสถานะ'}${arrow()}</button>`;
+    return `<article class="cb-card">
+      <div class="cb-inner">
+        <div class="cb-top"><span>CARE BACK</span><span class="cb-badge" data-tone="${tone}">${badge}</span></div>
+        <h2>โบนัสต่ออายุ Premium</h2>
+        <div class="cb-value"><strong>+90</strong> วัน</div>
+        <p>${copy}</p>
+        ${fact ? `<div class="cb-fact"><b>${fact[0]}</b><span>${esc(fact[1])}</span></div>` : ''}
+        ${action}
+      </div>
+      ${terms('เงื่อนไขสิทธิ์','รับโบนัส Premium 90 วันได้ครั้งเดียวต่อบัญชี โดยนับจากวันหมดอายุใหม่ ต้องยืนยันยอดภายใน 31 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย')}
+    </article>`;
+  }
+
+  R.couponView = (data, walletTickets) => {
+    const items = data.items;
+    const resolved = data.resolution === 'resolved';
+    const premium = items.filter(item => item.id === premiumId);
+    const pairs = items.filter(item => item.id === pairId);
+    const bonus = resolved && premium.length === 1 ? premiumCard(premium[0]) : '';
+    const pair = resolved && pairs.length === 1 && pairs[0].state === 'eligible'
+      ? `<article class="cb-card cb-pair">
+          <div class="cb-inner">
+            <div class="cb-top"><h2>CARE BACK <strong>1+1</strong></h2><span class="cb-badge">มีสิทธิ์รับ 1+1</span></div>
+            <p>ใช้สิทธิ์ได้ถึง 31 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย</p>
+          </div>
+          ${terms('เงื่อนไขสิทธิ์ 1+1','สำหรับผู้สมัครก่อน 30 ก.ย. 2569 ที่มีประวัติยืนยันว่ายังไม่ได้รับสิทธิ์ 1+1 ใช้ได้ครั้งเดียวต่อบัญชี')}
+        </article>` : '';
+    const other = walletTickets(items.filter(item => item.id !== pairId && item.id !== premiumId));
+    return `<section class="vf-coupons">
+      <div class="cb-banner"><span>CARE BACK · ${R.rt.brand === 'sigil' ? 'SĪGIL' : 'MY MMD'}</span><h1>คูปองของฉัน</h1></div>
+      ${bonus}${pair}${other}
+      ${bonus || pair || other ? '' : '<p class="cb-empty">ยังไม่มีคูปองในตอนนี้</p>'}
+      <button class="cb-back" data-go="care">กลับ Care Back${arrow()}</button>
+    </section>`;
+  };
+
+  // A new visit must re-read the owner and receipt, including a return from checkout.
+  function clearCoupons() {
+    R.rt.coupons = null;
+    delete R.rt.loading.coupons;
+  }
+  window.addEventListener('pageshow', e => {
+    if (e.persisted && current === 'coupon' && ok()) { clearCoupons(); render(); }
+  });
+
   const priorContent = content;
   content = function () {
     if (ok() && current === 'access' && R.rt.brand !== 'sigil') return invitation();
@@ -146,6 +218,9 @@
   const priorBind = bind;
   bind = function () {
     priorBind();
+    if (current === 'coupon' && ok()) {
+      app.querySelector('[data-cb-status]')?.addEventListener('click', () => go('membership', R.rt.brand));
+    } else if (R.rt.coupons) clearCoupons();
     if (!ok()) return;
     const sig = world === 'sigil';
     app.querySelectorAll('.next-worlds').forEach((el) => el.remove());

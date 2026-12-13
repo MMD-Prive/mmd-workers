@@ -70,3 +70,59 @@
     overflow-wrap: anywhere;
   }
 }
+
+/* CARE BACK, inside the existing 2027 mast and safe-area navigation. */
+#app.next-lv[data-view="coupon"]:has(.vf-coupons) {
+  background: radial-gradient(ellipse 100% 48% at 5% 0%, #321b24, transparent 78%), #141113;
+}
+#app.next-lv[data-view="coupon"] main:has(.vf-coupons) { padding-inline: 16px; padding-top: 0; }
+#app .vf-coupons {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px;
+  color: #f3f0e8; font: 400 14px/1.5 Manrope, Thai, sans-serif;
+}
+#app .vf-coupons :where(.cb-banner,.cb-card) :where(h1,h2,p,span,strong,b) { margin: 0; padding: 0; color: inherit; letter-spacing: normal; font: inherit; }
+#app .vf-coupons .cb-banner {
+  margin: 0 -16px 3px; min-height: 88px; display: grid; align-content: center; padding: 0 18px;
+  background: linear-gradient(90deg,#150e12,#29141bc9 42%,#26141d14 88%),url("hero-review/17-Coupon.webp") center/cover;
+  border-bottom: 1px solid #77533b70;
+}
+#app .vf-coupons .cb-banner span { color: #eac898; font: 500 10px/1.6 LVOutfit,sans-serif; letter-spacing: .22em; }
+#app .vf-coupons h1 { color: #fff8eb; margin-top: 3px; font: 650 24px/1.3 Thai,sans-serif; }
+#app .cb-card {
+  overflow: hidden; border: 1px solid #8a6250; border-radius: 20px; box-shadow: 0 14px 30px #08040555;
+  background: radial-gradient(ellipse at 17% 18%,#632b3d,transparent 65%),linear-gradient(145deg,#381d29,#2a1b23 56%,#1c191b);
+}
+#app .cb-card .cb-inner { padding: 16px 17px; }
+#app .cb-card .cb-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+#app .cb-card .cb-top > :first-child { font: 500 12px/1 LVOutfit,sans-serif; letter-spacing: .16em; color: #ffdb9f; }
+#app .cb-card .cb-badge {
+  font: 400 13px/20px Thai,sans-serif; border-radius: 99px; padding: 4px 9px;
+  background: #463018; color: #ffe2ab; border: 1px solid #9a754b;
+}
+#app .cb-card [data-tone="review"] { background: #3d304b; color: #f1dfff; border-color: #977fa7; }
+#app .cb-card [data-tone="granted"] { background: #273c32; color: #d6efdd; border-color: #72917d; }
+#app .cb-card .cb-inner > h2 { font-size: 17px; font-weight: 600; margin-top: 9px; }
+#app .cb-card .cb-value { display: flex; align-items: baseline; gap: 9px; font: 700 29px/1.06 Thai,sans-serif; color: #ffdfa6; margin: 3px 0 9px; }
+#app .cb-card .cb-value strong { font: 750 clamp(54px,19vw,70px)/1.06 Manrope,sans-serif; letter-spacing: -.065em; }
+#app .cb-card p, #app .cb-card .cb-fact span { color: #e2cec5; }
+#app .cb-card .cb-fact { display: grid; gap: 2px; margin-top: 14px; padding-top: 11px; border-top: 1px solid #69474b; }
+#app .cb-card .cb-fact b { font-weight: 650; }
+#app .vf-coupons .cb-action, #app .vf-coupons .cb-back {
+  display: flex; align-items: center; justify-content: space-between; padding: 8px 13px; gap: 12px; width: 100%;
+  min-height: 48px; border: 0; border-radius: 11px; background: #f3cb89; color: #291b11;
+  text-decoration: none; font: 700 16px/1.5 Manrope,Thai,sans-serif; margin-top: 13px; cursor: pointer;
+}
+#app .vf-coupons .cb-back { color: #f3cb89; background: transparent; margin: 0; padding-inline: 4px; font-weight: 500; font-size: 14px; }
+#app .cb-card details { margin: 0; padding: 0 17px; border: 0; border-radius: 0; border-top: 1px solid #69474b; background: #281c23; }
+#app .cb-card summary { display: flex; min-height: 45px; align-items: center; justify-content: space-between; list-style: none; cursor: pointer; }
+#app .cb-card summary::-webkit-details-marker { display: none; }
+#app .cb-card summary::after { content: '+'; color: #f3cb89; font-size: 20px; }
+#app .cb-card details[open] summary::after { content: '−'; }
+#app .cb-card details p { padding-bottom: 14px; }
+#app .cb-pair { background: linear-gradient(135deg,#302324,#201a1e); border-color: #765841; box-shadow: none; }
+#app .cb-pair .cb-inner { padding-block: 13px 11px; }
+#app .cb-pair h2 { display: flex; gap: 10px; align-items: center; }
+#app .cb-pair h2 strong { font: 700 31px/1.1 Manrope,sans-serif; letter-spacing: -.06em; }
+#app .cb-pair p { margin-top: 7px; }
+#app .cb-pair details { background: #231b1d; border-top-color: #50393a; }
+#app .vf-coupons :focus-visible { outline: 2px solid #ffdc9c; outline-offset: -3px; }
