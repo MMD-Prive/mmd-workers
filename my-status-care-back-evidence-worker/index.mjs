@@ -16,6 +16,10 @@ async function readSource(source, path, memberId) {
   }
 }
 
+function testEvidence(row) {
+  return row?.simulated || row?.synthetic || row?.qaHistory || row?.environment === 'isolated-qa';
+}
+
 function grantState(record) {
   if (record?.complete !== true) return "unknown";
   return ["applied", "absent"].includes(record.state) ? record.state : "unknown";
@@ -46,11 +50,11 @@ export default {
           history.complete !== true || grants.complete !== true || settlement.complete !== true)
         return json({}, 503);
       if (history.binding !== binding || [history, grants, settlement, grants.onePlusOne, grants.premium90,
-            grants.premium90?.receipt, settlement.entitlement].some(row => row?.simulated || row?.qaHistory) ||
+            grants.premium90?.receipt, settlement.entitlement].some(testEvidence) ||
           [grants.onePlusOne, grants.premium90].some(row => row != null && row.memberId !== memberId) ||
           (grants.premium90?.receipt && (premiumGrant !== "applied" || grants.premium90.receipt.memberId !== memberId)) ||
           (settlement.entitlement && settlement.entitlement.memberId !== memberId) ||
-          !Array.isArray(settlement.evidence) || settlement.evidence.some(row => row?.memberId !== memberId || row.simulated || row.qaHistory))
+          !Array.isArray(settlement.evidence) || settlement.evidence.some(row => row?.memberId !== memberId || testEvidence(row)))
         return json({}, 403);
     }
     return json({

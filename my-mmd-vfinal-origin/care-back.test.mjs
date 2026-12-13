@@ -126,6 +126,8 @@ test('Coupons → MY STATUS uses the same paid term and cannot select another ac
 });
 test('denies missing, conflicting, unbound and synthetic evidence',async()=>{
   for(const edit of [x=>x.history.binding='x', x=>x.history.qaHistory=true, x=>x.grants.complete=false,
+    x=>x.receipt.synthetic=true,x=>x.settlement.evidence[0].environment='isolated-qa',x=>x.history.synthetic=true,
+    x=>x.grants.onePlusOne.synthetic=true,x=>x.settlement.entitlement.synthetic=true,
     x=>x.receipt.simulated=true, x=>x.settlement.evidence[0].qaHistory=true,x=>delete x.grants.onePlusOne.memberId,
     x=>x.grants.onePlusOne.memberId='other', x=>x.settlement.memberId='other',x=>x.receipt.memberId='other',
     x=>x.settlement.evidence[0].memberId='other',x=>delete x.services.MEMBER_HISTORY,x=>delete x.env.MY_STATUS_CARE_BACK_EVIDENCE]){

@@ -6,6 +6,8 @@ on:
       - 'isolated-qa-staging-worker/entry3250.mjs'
       - 'isolated-qa-staging-worker/qa-home-wallet-readers.mjs'
       - 'my-status-care-back-evidence-worker/index.mjs'
+      - 'member-pages-line-qa/index.mjs'
+      - 'member-pages-worker/src/vfinal-care-back.js'
       - 'shared/renewal-final-call.mjs'
       - 'scripts/care-back-phase2-premium-*.mjs'
       - 'payments-worker/care-back-premium90-authority.mjs'
@@ -24,7 +26,11 @@ jobs:
         with:
           node-version: '22'
       - name: Check isolated QA coupons, MY STATUS, receipt ownership and SQLite replays
-        run: node --test isolated-qa-staging-worker/qa/care-back/care-back.test.mjs isolated-qa-staging-worker/artifact.test.mjs
+        run: >-
+          node --test
+          isolated-qa-staging-worker/qa/care-back/care-back.test.mjs
+          isolated-qa-staging-worker/qa/care-back/verified-source.test.mjs
+          isolated-qa-staging-worker/artifact.test.mjs
       - name: Verify Final Call cohort and ordinary payment-path regressions
         run: >-
           node --test
