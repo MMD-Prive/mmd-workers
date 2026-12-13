@@ -1,3 +1,4 @@
+import {oaMembershipChoice, oaMembershipDecision} from './kenji-oa-membership.mjs';
 import {QA_PUBLIC_ENTER} from "./kenji-public-session.mjs";
 import {richMenuNavigation, resolveRichMenuNavigation} from './rich-menu-navigation-reply.mjs';
 import {resolveKenjiLiveMemberContext} from './kenji-live-member-truth-adapter.mjs';
@@ -88,7 +89,10 @@ export async function runApprovedCategoryTurn(env, event, initialRuntime, io) {
     const intake = lineIntakeCommand(routedEvent) || (!topic && (nicknameFollowup ||
       ["interest", "private_info"].includes(interestFollowup)) ? interestFollowup : "");
       const navigation = richMenuNavigation(event);
-      if (event.type === 'postback' && event.postback?.data === QA_PUBLIC_ENTER) {
+      const membershipChoice = oaMembershipChoice(event, env);
+      if (membershipChoice) {
+        decision = oaMembershipDecision(membershipChoice);
+      } else if (event.type === 'postback' && event.postback?.data === QA_PUBLIC_ENTER) {
         const [runtime,owner] = await Promise.all([io.runtime(),io.owner(intakeContinuity)]);
         const opened = modelOn(env) && publicControlsClear(initialRuntime) && publicControlsClear(runtime) &&
           safePublicContext(intakeContinuity) && owner?.ok === true && owner.active === false &&

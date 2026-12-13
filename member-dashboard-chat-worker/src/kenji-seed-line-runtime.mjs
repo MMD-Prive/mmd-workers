@@ -1,6 +1,7 @@
+import {oaMembershipMessage} from './kenji-oa-membership.mjs';
 import { isKenjiPerVoiceEvent, kenjiPerVoiceCaseDecision } from "./kenji-line-per-voice-cases.mjs";
 import { hasRecentDirectPaymentContext } from "./line-group-ingress-front-gate.js";
-import { restrictedReplyCategories, categoryReplyTransportAllowed, withCategoryReplyGrant } from './kenji-reply-category-gate.mjs';
+import { restrictedReplyCategories, categoryReplyTransportAllowed, withCategoryReplyGrant, CATEGORY_REPLY_GRANT } from './kenji-reply-category-gate.mjs';
 import {replyEvidence} from "./kenji-public-session.mjs";
 import { runApprovedCategoryTurn } from './kenji-category-turn.mjs';
 import { isProtectedAlbumQuestion, publicAlbumDiscoveryReply } from './kenji-profile-link.mjs';
@@ -596,6 +597,7 @@ async function sendReply(env = {}, replyToken = "", replyText = "", replyButton 
   const reply = text(replyToken);
   const answer = text(replyText).slice(0, 1600);
   if (!token || !reply || !answer) return { ok: false, error: "reply_not_configured" };
+  const membershipMessage = oaMembershipMessage(env, env[CATEGORY_REPLY_GRANT], answer);
   const careBackStatusButton = restrictedReplyCategories(env) &&
     replyButton?.label === 'เช็กสิทธิ์และต่ออายุ' &&
     replyButton.uri === 'https://www.mmdbkk.com/member/liff?intent=status&world=public' &&
@@ -626,7 +628,7 @@ async function sendReply(env = {}, replyToken = "", replyText = "", replyButton 
         authorization: `Bearer ${token}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify({ replyToken: reply, messages: [{ type: "text", text: answer,
+      body: JSON.stringify({ replyToken: reply, messages: membershipMessage ? [membershipMessage] : [{ type: "text", text: answer,
         ...(membershipButton ? {quickReply:{items:[{type:'action',action:{type:'uri',label:replyButton.label,uri:replyButton.uri}}]}} : {}),
         ...([EMS_ALBUMS_URL, GWS_ALBUMS_URL].includes(replyButton?.uri) ? { quickReply: { items: [{ type: "action", action: { type: "uri", label: replyButton.uri === GWS_ALBUMS_URL ? "ดูอัลบั้ม GWs" : "ดูอัลบั้ม EMs", uri: replyButton.uri } }] } } : {}) }, ...(careBackStatusCard ? [careBackStatusCard] : [])] }),
     });
