@@ -1,5 +1,6 @@
 import { interestCommand, resolveInterestIntake, nicknameQuestion, nicknameAnswer, thaiSpellingQuestion } from "./kenji-interest-intake.mjs";
-const renewal = /^(?:ขอ|อยาก|ต้องการ)?ต่ออายุ(?:สมาชิก)?(?:ครับ|ค่ะ|คะ)?$/;
+// Bare renewal commands belong to native OA and the existing SUPPORT route.
+const renewal = /^(?:สนใจ|ขอ|อยาก|ต้องการ)ต่ออายุสมาชิก(?:ครับ|ค่ะ|คะ)?$/;
 const WINDOW_MS = 30 * 60 * 1000;
 const ENTRY = "line_intake_command_v1";
 const COMMANDS = new Set(["package", "regis", "apply", "interest", "private_info"]);

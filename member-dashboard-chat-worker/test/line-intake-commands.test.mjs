@@ -357,7 +357,7 @@ const perQuestion = 'ผมรบกวนขอทราบชื่อเล�
 for (const restricted of [true,false]) {
   const options = {env: {LINE_AUTO_REPLY_ENABLED:restricted?'true':'false',
     ...(restricted ? {KENJI_LINE_REPLY_CATEGORY_MODE:'approved_qa_promo'} : {})}};
-  for (const start of ['สนใจสมัครสมาชิก','สมัครสมาชิก','ต่ออายุสมาชิก']) {
+  for (const start of ['สนใจสมัครสมาชิก','สมัครสมาชิก','สนใจต่ออายุสมาชิก']) {
     test('Per asks for a preferred Thai name once: '+start+' restricted='+restricted, async()=>{
       await conversation(async ({send,replies,matrices,unexpected})=>{
         const state = ()=> JSON.parse([...matrices.values()].at(-1).fields.payload_json).rich_menu_v1;
@@ -371,7 +371,7 @@ for (const restricted of [true,false]) {
         assert.equal(replies.length,3);
         assert.equal(state().answers.nickname,'อเล็กซ์');
         for(const reply of replies) assert.doesNotMatch(reply.messages[0].text,/Kenji|เคนจิ|อเล็กซ์/i);
-        if(start==='ต่ออายุสมาชิก') assert.match(replies.at(-1).messages[0].text,/MY STATUS/);
+        if(start==='สนใจต่ออายุสมาชิก') assert.match(replies.at(-1).messages[0].text,/MY STATUS/);
         assert.deepEqual(unexpected,[]);
       },options);
     });
@@ -387,7 +387,7 @@ for (const restricted of [true,false]) {
     await conversation(async({send,replies,matrices,set})=>{
       set({replyFail:true});await send('สมัครสมาชิก');
       assert.ok([...matrices.values()].every(v=>!JSON.parse(v.fields.payload_json||'{}').rich_menu_v1?.awaiting_nickname));
-      set({replyFail:false});await send('ต่ออายุสมาชิก');const count=replies.length;
+      set({replyFail:false});await send('สนใจต่ออายุสมาชิก');const count=replies.length;
       set({takeover:true});await send('นัท');assert.equal(replies.length,count);
       assert.ok([...matrices.values()].every(v=>!JSON.parse(v.fields.payload_json||'{}').rich_menu_v1?.answers?.nickname));
     },options);
@@ -402,4 +402,13 @@ test('Thai spelling is supplied by the customer even on an English entry', async
     const state = JSON.parse([...matrices.values()].at(-1).fields.payload_json).rich_menu_v1;
     assert.equal(state.answers.nickname,'ไหม');
   });
+});
+
+test('bare renewal belongs to SUPPORT or native OA, explicit membership interest starts intake', () => {
+  for (const text of ['ต่ออายุ', 'ต่ออายุสมาชิก', 'ต่ออายุครับ', 'ต่ออายุสมาชิกค่ะ']) {
+    assert.equal(lineIntakeCommand(textEvent(text)), '');
+  }
+  for (const text of ['สนใจต่ออายุสมาชิก', 'ขอต่ออายุสมาชิกครับ', 'ต้องการต่ออายุสมาชิก']) {
+    assert.equal(lineIntakeCommand(textEvent(text)), 'regis');
+  }
 });

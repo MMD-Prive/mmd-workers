@@ -252,7 +252,7 @@ test('explicit interest starts the approved Curated form',async()=>{
  assert.equal(r.decision.rich_menu_state.topic,'interest');
 });
 
-for (const start of ['สมัครสมาชิก','ต่ออายุสมาชิก','สนใจสมัครสมาชิก']) {
+for (const start of ['สมัครสมาชิก','สนใจต่ออายุสมาชิก','สนใจสมัครสมาชิก']) {
  test('Per nickname question yields to MY STATUS and Per takeover after '+start, async()=>{
    const asked=await runApprovedCategoryTurn(env,event(start),runtime,io());
    assert.equal(asked.delivered,true);
