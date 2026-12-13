@@ -1,3 +1,4 @@
+// Booking inquiries only request details. Never estimate a price or confirm payment here.
 // Customer LINE chat only. All links are fixed LIFF entry points, never checkouts.
 // Prices, package eligibility and payment creation stay inside the authenticated app.
 const app = 'https://miniapp.line.me/2010862595-yT4DCEMc/';
@@ -20,6 +21,9 @@ const normalize = value => value.normalize('NFKC').replace(/\u0e4d\u0e32/g,'ำ'
 const serviceNotice = 'แพ็กเกจบริการยังไม่เปิดซื้อผ่าน LINE ครับ';
 const options = 'สมาชิกใหม่เลือก Standard หรือ Premium ได้เลยครับ ถ้าเคยเป็นสมาชิก ให้ต่ออายุด้วย LINE บัญชีเดิม';
 const cards = new Map([
+  ['job_price',['สอบถามราคา','ขอทราบวันและรายละเอียดงานที่สนใจ เพื่อให้ผมเช็กราคาให้ได้ไหมครับ',[]]],
+  ['job_history',['ยอดงานจอง','เลือกงานที่ต้องการตรวจยอดในรายการของคุณได้ที่นี่ครับ หากโอนแล้วไม่ต้องโอนซ้ำครับ',
+    [['ดูยอดงานจอง', app + '?intent=continue_payment&view=job_history']]]],
   ['method', ['สอบถามการชำระเงิน', 'หมายถึงค่าสมาชิกหรือค่าจองงานครับ', []]],
   ['reported', ['แจ้งการชำระเงิน', 'ถ้าโอนแล้วไม่ต้องโอนซ้ำนะครับ รอผลตรวจยอดของรายการเดิมได้เลยครับ', []]],
   ['which_job', ['สอบถามงาน', 'หมายถึงงานวันไหนครับ', []]],
@@ -42,6 +46,7 @@ export function oaMembershipChoice(event, env) {
   const raw = event.message.text.normalize('NFKC').trim().toLowerCase();
   if (raw.length > 80) return '';
   const text = normalize(raw);
+  if (text === 'ราคาเท่าไหร่' && env.MEMBER_PAGES_WORKER?.fetch) return 'job_price';
   if (paymentChoices.has(text)) return paymentChoices.get(text);
   if (/^(?:ขอ|ต้องการ|อยาก)?สมัครสมาชิก$/.test(text) || text === 'regis') return 'signup';
   if (/^(?:ขอ|ต้องการ|อยาก)?ต่ออายุ(?:สมาชิก)?$/.test(text) || text === 'renew') return 'renew';
@@ -82,7 +87,7 @@ export function hasPaymentReport(continuity, now) {
   const expiry = Date.parse(state?.expires_at);
   return m?.conversation_stage === 'awaiting_payment_verification' ||
     (Array.isArray(m?.do_not_ask_again) && m.do_not_ask_again.includes('payment_proof')) ||
-    (state?.entry === 'oa_membership_card_v1' && state.topic === 'reported' && expiry > now && expiry <= now + cardWindow);
+    (state?.entry === 'oa_membership_card_v1' && ['reported','job_history_after_report'].includes(state.topic) && expiry > now && expiry <= now + cardWindow);
 }
 export async function resolveJobChoice(choice, subject, readJob) {
   if (typeof readJob !== 'function') return 'wait_job';

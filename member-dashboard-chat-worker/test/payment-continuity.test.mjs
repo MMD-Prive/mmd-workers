@@ -160,3 +160,27 @@ test('a sent payment report or new pending proof suppresses the next payment CTA
     assert.equal(changed.sent.length,0);
   }
 });
+
+test('Per quotes price, only an owned history link follows deposit or a payment report',async()=>{
+  const config={MEMBER_PAGES_WORKER:{fetch:async()=>assert.fail()}};
+  let reads=0;
+  const io={canReviewJobs:async s=>{assert.equal(s,event('').source.userId);reads++;return true;}};
+  const price=await chat('ราคาเท่าไหร่ครับ',{config,io});
+  assert.match(price.decision.text,/วันและรายละเอียด/);
+  assert.equal(reads,0);
+  const deposit=await chat('มัดจำงาน',{config,io});
+  const report=await chat('ชำระเงินเรียบร้อยครับ',{config,io});
+  assert.match(report.decision.text,/ไม่ต้องโอนซ้ำ/);
+  const last=await chat('ชำระส่วนที่เหลือ',{config,io,state:report.state});
+  for(const turn of [deposit,last]){
+    assert.equal(turn.sent.length,1);
+    assert.equal(turn.decision.membership_choice,'job_history');
+    assert.match(JSON.stringify(turn.sent),/intent=continue_payment&view=job_history/);
+    assert.doesNotMatch(JSON.stringify(turn.sent),/checkout|amount=|session_id|บาท|ยืนยันยอดแล้ว/);
+  }
+  assert.equal(reads,2);
+  assert.equal((await chat('ชำระเงิน',{config,io,state:last.state})).decision.membership_choice,'reported');
+  assert.equal((await chat('มัดจำงาน',{config,io:{canReviewJobs:async()=>false}})).decision.membership_choice,'wait_job');
+  assert.equal((await chat('มัดจำงาน',{config,io:{...io,owner:async()=>({ok:true,active:true})}})).sent.length,0);
+  assert.equal(reads,2);
+});

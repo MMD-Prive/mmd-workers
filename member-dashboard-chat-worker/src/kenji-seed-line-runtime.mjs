@@ -1,3 +1,4 @@
+import {canReviewJobs} from './owned-job-history.mjs';
 import {oaMembershipMessage} from './kenji-oa-membership.mjs';
 import { isKenjiPerVoiceEvent, kenjiPerVoiceCaseDecision } from "./kenji-line-per-voice-cases.mjs";
 import { hasRecentDirectPaymentContext } from "./line-group-ingress-front-gate.js";
@@ -809,6 +810,7 @@ export async function handleKenjiSeedLineRequest(request, env = {}, ctx = null, 
         perReady:()=>kenjiPerMayReply(env,perTurn,event),
       });
       const turn = await runApprovedCategoryTurn(env,event,runtime,{
+        canReviewJobs:subject=>canReviewJobs(env,subject),
         evidence,
         continuity:()=>resolveKenjiLineContinuity({env,event,currentIntent:'approved_qa'}),
         runtime:()=>requestKenjiRuntimeStatus(env),
