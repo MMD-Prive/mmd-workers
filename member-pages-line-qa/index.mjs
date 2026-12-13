@@ -1,3 +1,4 @@
+import { verifiedReceiptReaders } from "./verified-receipt-readers.mjs";
 import { readCareBackCoupons } from "../member-pages-worker/src/vfinal-care-back.js";
 import evidenceCore from "../my-status-care-back-evidence-worker/index.mjs";
 import { readBoundedJsonObject } from "../member-pages-worker/src/bounded-json.js";
@@ -216,10 +217,25 @@ async function verifiedCareBack(request, env) {
   // Separate read-only sources. Never use MY_STATUS_CARE_BACK_EVIDENCE
   // on this host because its legacy service resolves synthetic scenarios.
   const sources = {};
+  // Only this server-side mode uses the V274 receipt projection. No partial
+  // mixing with the pre-normalized service bindings or the checkout database.
+  let readers = env;
+  if (env.QA_VERIFIED_RECEIPT_MODE !== undefined) {
+    if (env.QA_VERIFIED_RECEIPT_MODE !== "issued-only" || world.tier !== "Premium" ||
+        !env.QA_VERIFIED_MEMBER_HISTORY?.readApprovedHistory ||
+        !env.QA_VERIFIED_CAMPAIGN_GRANTS?.prepare ||
+        !env.QA_VERIFIED_PREMIUM_EVIDENCE?.readPaymentSnapshot) return fail(503);
+    readers = verifiedReceiptReaders(memberId, {
+      profileState: world.state,
+      readApprovedHistory: id => env.QA_VERIFIED_MEMBER_HISTORY.readApprovedHistory(id),
+      ledger: env.QA_VERIFIED_CAMPAIGN_GRANTS,
+      readPaymentSnapshot: id => env.QA_VERIFIED_PREMIUM_EVIDENCE.readPaymentSnapshot(id),
+    });
+  }
   const bindings = {
-    MEMBER_HISTORY: env.QA_VERIFIED_MEMBER_HISTORY,
-    CAMPAIGN_GRANTS: env.QA_VERIFIED_CAMPAIGN_GRANTS,
-    VERIFIED_PREMIUM_EVIDENCE: env.QA_VERIFIED_PREMIUM_EVIDENCE,
+    MEMBER_HISTORY: readers.QA_VERIFIED_MEMBER_HISTORY,
+    CAMPAIGN_GRANTS: readers.QA_VERIFIED_CAMPAIGN_GRANTS,
+    VERIFIED_PREMIUM_EVIDENCE: readers.QA_VERIFIED_PREMIUM_EVIDENCE,
   };
   for (const [key,source] of Object.entries(bindings)) {
     if (!source?.fetch) return fail(503);
