@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {kenjiCtaQa} from './kenji-cta-qa.mjs';
+import {readFileSync} from 'node:fs';
+import {withJobReview,withJobHistory} from './qa-job-overlay.mjs';
+
+// Exercise the composed variant in memory without changing the pinned release.
+const source=name=>readFileSync(new URL(name,import.meta.url),'utf8');
+const moduleText=withJobHistory(source('./kenji-cta-qa.mjs'))
+  .replace(/from (["'])([.][/][^"']+)["']/g,(_,quote,path)=>'from '+JSON.stringify(new URL(path,import.meta.url).href));
+const {kenjiCtaQa}=await import('data:text/javascript;base64,'+Buffer.from(moduleText).toString('base64'));
+test('QA overlay adds the internal reader only once',()=>{
+  const composed=withJobReview(source('./entry3250.mjs'));
+  assert.equal(composed.split('if(r.url===reviewUrl)').length,2);
+  assert.throws(()=>withJobHistory(moduleText));
+});
 import {subjectDigest} from './private-handoff/customer-identity.mjs';
 import {privateBookingQa} from './private-handoff/worker.mjs';
 import {reviewJobs} from './qa-kenji-job-reader.mjs';
