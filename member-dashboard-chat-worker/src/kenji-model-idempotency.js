@@ -1,5 +1,7 @@
 import { runKenjiPerCaseAlarm, updateKenjiPerCase } from "./kenji-per-case.mjs";
 
+import {coordinateReply} from "./kenji-public-session.mjs";
+
 const CLAIM_TTL_MS = 24 * 60 * 60 * 1000;
 const CAMPAIGN_LEAD_PROCESSING_TTL_MS = 60 * 1000;
 const CAMPAIGN_LEAD_TTL_MS = 24 * 60 * 60 * 1000;
@@ -196,6 +198,7 @@ export class KenjiModelIdempotency {
     }
 
     const path = new URL(request.url).pathname;
+    if (path === "/qa-reply") return json(await coordinateReply(this.state, input, CLAIM_TTL_MS));
     if (path === "/kenji-per-case") return json(await updateKenjiPerCase(this.state.storage, input || {}));
     if (path === "/line-turn-buffer") {
       const action = String(input?.action || "");

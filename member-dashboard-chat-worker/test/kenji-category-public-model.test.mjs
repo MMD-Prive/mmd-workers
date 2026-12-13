@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {runApprovedCategoryTurn} from '../src/kenji-category-turn.mjs';
 import {categoryReplyTransportAllowed} from '../src/kenji-reply-category-gate.mjs';
-import {claimKenjiModelEvent} from '../src/index.js';
+import {QA_PUBLIC_ENTER,replyEvidence,revokeOtherMenu} from '../src/kenji-public-session.mjs';
+import {claimKenjiModelEvent,KenjiModelIdempotency} from '../src/index.js';
 
 const prompt='ชวนคุยเรื่องงานอดิเรกหน่อย';
 const answer='ช่วงนี้คุณชอบทำงานอดิเรกอะไรครับ?';
@@ -13,21 +14,30 @@ const deniedFetch=()=>assert.fail('Unexpected real network');
 globalThis.fetch=deniedFetch;
 
 async function run({text=prompt,on=true,initial=clear,fresh=[clear,clear],owner=[],dedupe=false,
-  redelivery=false,overrideAnswer=answer,postback,mode='approved_qa_promo',membership=false}={}){
+  redelivery=false,overrideAnswer=answer,postback,mode='approved_qa_promo',membership=false,event,evidence,afterModel,failedSend,profile}={}){
   const calls={model:0,send:0,claim:0,runtime:0,owner:0};
   const env={LINE_AUTO_REPLY_ENABLED:'true',LINE_KENJI_AI_ENABLED:'true',KENJI_LINE_REPLY_CATEGORY_MODE:mode,
     LINE_KENJI_MODEL_ENABLED:String(on),OPENAI_API_KEY:'fixture-key',
+    ...(profile?{LINE_KENJI_MODEL_ACCESS_ENABLED:'true',INTERNAL_TOKEN:'fixture',ADMIN_WORKER:{
+      fetch:async req=>{
+        assert.equal((await req.json()).purpose,'profile_link');
+        calls.profile=(calls.profile||0)+1;
+        return Response.json(profile);
+      }
+    }}:{}),
     ...(membership?{MEMBER_PAGES_WORKER:{fetch:async()=>Response.json(membership)}}:{})};
-  const e={type:'message',mode:'active',timestamp:Date.now(),replyToken:'fixture-token',
+  const e=event??{type:'message',mode:'active',timestamp:Date.now(),replyToken:'fixture-token',
     source:{type:'user',userId:'U'+'a'.repeat(32)},message:{id:'fixture-event',type:'text',text},
     deliveryContext:{isRedelivery:redelivery},postback};
   const decision=await runApprovedCategoryTurn(env,e,initial,{
-    continuity:async()=>({available:true,matrix:{payload_json:{secret:'fixture-private-context'}}}),
+    evidence:evidence??{reserve:async()=>true,verify:async()=>true,reserveStatus:async()=>true},
+    continuity:async()=>({available:true,storage_status:'ready',decision:'new_topic',matrix:{payload_json:{secret:'fixture-private-context'}}}),
     runtime:async()=>fresh[calls.runtime++] ?? clear,
     owner:async()=>owner[calls.owner++] ?? {ok:true,active:false},
     claimPublicModel:async()=>{calls.claim++;return {eligible:!dedupe}},
     modelFetch:async(url,req)=>{
       calls.model++;
+      afterModel?.();
       assert.equal(url,'https://api.openai.com/v1/responses');
       assert.match(req.body,/ชวนคุยเรื่องงานอดิเรกแบบสุภาพหนึ่งคำถาม/);
       assert.doesNotMatch(req.body,/fixture-private-context|fixture-token|fixture-event|U[a]{32}|ชวนคุยเรื่องงานอดิเรกหน่อย/);
@@ -39,7 +49,7 @@ async function run({text=prompt,on=true,initial=clear,fresh=[clear,clear],owner=
       calls.payload={text,button};
       assert.equal(categoryReplyTransportAllowed(grant,token,text,button,[]),true);
       assert.equal(categoryReplyTransportAllowed(grant,token,text+'!',button,[]),false);
-      return {ok:true,status:200};
+      return failedSend?{ok:false,status:503}:{ok:true,status:200};
     },
   });
   return {calls,...decision};
@@ -123,3 +133,111 @@ test('only the same fresh intake reaches the existing atomic claim, once',async(
     assert.equal(claims,2);
   } finally {globalThis.fetch=deniedFetch}
 });
+
+// Exercise the internal DO fetch path using a serialized in-memory transaction.
+// No credentials, live menu, customer event, provider or sender.
+function mockDedupe() {
+  const objects=new Map();
+  return {idFromName:key=>key,get(key){
+    if (!objects.has(key)) {
+      const data=new Map();
+      let next=Promise.resolve(),alarm;
+      const storage={
+        get:async k=>Array.isArray(k)?new Map(k.filter(x=>data.has(x)).map(x=>[x,data.get(x)])):data.get(k),
+        put:async(k,v)=>typeof k==='string'?data.set(k,v):Object.entries(k).forEach(([x,y])=>data.set(x,y)),
+        transaction:fn=>next=next.then(()=>fn(storage)),
+        getAlarm:async()=>alarm,setAlarm:async value=>{alarm=value}
+      };
+      objects.set(key,new KenjiModelIdempotency({storage}));
+    }
+    return {fetch:(url,init)=>objects.get(key).fetch(new Request(url,init))};
+  }};
+}
+async function scenario(fn) {
+  const userId='U'+'a'.repeat(32), menu='richmenu-'+'b'.repeat(32);
+  const env={LINE_KENJI_MODEL_ENABLED:'true',KENJI_LINE_REPLY_CATEGORY_MODE:'approved_qa_promo',
+    LINE_KENJI_MODEL_CANARY_HASHES:createHash('sha256').update(userId).digest('hex'),
+    KENJI_MODEL_DEDUPE:mockDedupe(),KENJI_QA_PUBLIC_RICH_MENU_ID:menu,
+    AIRTABLE_BASE_ID:'test-base',AIRTABLE_API_KEY:'fixture',LINE_CHANNEL_ACCESS_TOKEN:'fixture'};
+  const state={menu};
+  const stamp=Date.now()-500;
+  let i=0;
+  function make(changes={}) {
+    const key='hook-'+(++i);
+    return {type:'message',source:{type:'user',userId},timestamp:stamp+i,mode:'active',
+      deliveryContext:{isRedelivery:false},replyToken:'fixture-token',webhookEventId:key,
+      message:{type:'text',text:prompt,id:'msg-'+i},...changes};
+  }
+  function evidence(e,overrides={}) {
+    const k=e.message?.id||e.webhookEventId;
+    return replyEvidence(env,e,{single:true,table:'events',eventId:'kai_line_'+k,perReady:async()=>true,
+      intakeReceipts:new Map([[k,{id:'rec-'+k,inbox_id:'line_'+k,deduped:false}]]),...overrides});
+  }
+  globalThis.fetch=async(url,init)=>{
+    assert.equal(init.method,'GET');
+    assert.equal(init.redirect,'manual');
+    if(String(url)==='https://api.line.me/v2/bot/user/'+userId+'/richmenu'){
+      if(state.redirect)return new Response('',{status:302});
+      return Response.json({richMenuId:state.menu});
+    }
+    assert.equal(new URL(url).host,'api.airtable.com');
+    return Response.json({records:state.previous?[{id:'prior'}]:[]},{status:state.offline?503:200});
+  };
+  const entry=make({type:'postback',message:undefined,postback:{data:QA_PUBLIC_ENTER}});
+  try {await fn({env,state,make,entry,evidence})} finally {globalThis.fetch=deniedFetch}
+}
+
+test('Public selection binds to one account, intake and event; recheck on send',()=>scenario(async({make,entry,evidence,state})=>{
+  const enter=await run({event:entry,evidence:evidence(entry)});
+  assert.equal(enter.decision.guard_reason,'qa_public_open');
+  assert.deepEqual([enter.calls.model,enter.calls.send],[0,0]);
+  const msg=make();
+  const pair=await Promise.all([msg,msg].map(event=>run({event,evidence:evidence(event),profile:{ok:true,status:"silent"}})));
+  assert.ok(pair.every(r=>r.calls.profile===1));
+  assert.deepEqual(pair.map(r=>[r.calls.model,r.calls.send]).sort(),[[0,0],[1,1]]);
+  for(const event of [make({webhookEventId:msg.webhookEventId}),make({message:msg.message}),
+      make({timestamp:entry.timestamp}),make({source:{type:'user',userId:'U'+'d'.repeat(32)}})]){
+    const r=await run({event,evidence:evidence(event)});
+    assert.deepEqual([r.calls.model,r.calls.send],[0,0]);
+  }
+  const event=make();
+  const late=await run({event,evidence:evidence(event),afterModel:()=>{state.menu='private'}});
+  assert.deepEqual([late.calls.model,late.calls.send],[1,0]);
+  assert.equal(late.decision.guard_reason,'qa_selection_changed');
+}));
+
+for(const key of ['no entry','support','expired','wrong hash','empty cohort','private menu','private postback',
+  'redirect','mixed batch','wrong intake','prior receipt','offline','Owner takeover','kill switch']){
+  test('No model or sender: '+key,()=>scenario(async({make,entry,env,evidence,state})=>{
+    if(key==='expired')entry.timestamp-=121000;
+    if(key==='support')entry.postback.data='mmd_action=support&audience=public';
+    if(key!=='no entry')assert.equal(await evidence(entry).open(),!['expired','support'].includes(key));
+    if(key==='wrong hash')env.LINE_KENJI_MODEL_CANARY_HASHES='d'.repeat(64);
+    if(key==='empty cohort')env.LINE_KENJI_MODEL_CANARY_HASHES='';
+    if(key==='private menu')state.menu='richmenu-'+'c'.repeat(32);
+    if(key==='private postback')await revokeOtherMenu(env,[make({type:'postback',message:undefined,
+      postback:{data:'mmd_action=kenji_ai&entry=support&audience=private&source=private_rich_menu'}})]);
+    if(key==='redirect')state.redirect=true;
+    if(key==='prior receipt')state.previous=true;
+    if(key==='offline')state.offline=true;
+    const event=make();
+    const options=key==='mixed batch'?{single:false}:key==='wrong intake'?{eventId:'kai_line_other'}:{};
+    const r=await run({event,evidence:evidence(event,options),
+      owner:key==='Owner takeover'?[{ok:true,active:true}]:[], initial:key==='kill switch'?kill:clear});
+    assert.deepEqual([r.calls.model,r.calls.send],[0,0]);
+  }));
+}
+
+test('MY STATUS is deterministic, never retries an uncertain send or receipt',()=>scenario(async({env,state,make,evidence})=>{
+  env.LINE_KENJI_MODEL_ENABLED='false';
+  const event=make({message:{id:'status-id',text:'MY STATUS',type:'text'}});
+  const go=()=>run({event,on:false,membership:true,evidence:evidence(event),failedSend:true});
+  const results=await Promise.all([go(),go()]);
+  assert.deepEqual(results.map(r=>[r.calls.model,r.calls.send]).sort(),[[0,0],[0,1]]);
+  assert.ok(results.every(r=>!r.delivered));
+  assert.equal((await go()).calls.send,0);
+  state.offline=true;
+  const fresh=make({message:{...event.message,id:'status-new'}});
+  const r=await run({event:fresh,on:false,membership:true,evidence:evidence(fresh)});
+  assert.deepEqual([r.calls.model,r.calls.send],[0,0]);
+}));
