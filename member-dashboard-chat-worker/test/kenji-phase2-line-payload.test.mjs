@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
-import {phase2MyStatusReply,membershipUriButton,withCategoryReplyGrant,categoryReplyTransportAllowed,restrictedReplyCategories} from '../src/kenji-reply-category-gate.mjs';
+import {oaMembershipDecision,oaMembershipMessage} from '../src/kenji-oa-membership.mjs';
+import {CATEGORY_REPLY_GRANT,phase2MyStatusReply,membershipUriButton,withCategoryReplyGrant,categoryReplyTransportAllowed,restrictedReplyCategories} from '../src/kenji-reply-category-gate.mjs';
 
 const url='https://www.mmdbkk.com/member/liff?intent=status&world=public', label='เช็กสิทธิ์และต่ออายุ';
 const old='https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview';
@@ -16,7 +17,7 @@ const cutoff=Date.parse('2026-12-14T00:00:00+07:00');
 function fixture(){
   const posts=[];
   const send=runInNewContext('('+source.slice(start,end).trim()+')',{
-    categoryReplyTransportAllowed,restrictedReplyCategories,text:v=>String(v??'').trim(),
+    oaMembershipMessage,CATEGORY_REPLY_GRANT,categoryReplyTransportAllowed,restrictedReplyCategories,text:v=>String(v??'').trim(),
     LINE_REPLY_URL:'https://api.line.me/v2/bot/message/reply',EMS_ALBUMS_URL:ems,GWS_ALBUMS_URL:gws,
     fetch:async(u,req)=>{ assert.equal(u,'https://api.line.me/v2/bot/message/reply');assert.equal(req.method,'POST');posts.push(JSON.parse(req.body));return {ok:true,status:200};},
   });
@@ -87,4 +88,21 @@ test('campaign disabled, group and expired events cannot produce a card decision
       assert.equal(membershipUriButton(decision),null);
     }
   }
+});
+
+test('opt-in membership card uses one reply, approved entry points only',async()=>{
+  const {send,posts}=fixture();
+  const d=oaMembershipDecision('buy');
+  const scoped=withCategoryReplyGrant({...env,KENJI_LINE_LIFF_MEMBERSHIP_ENABLED:'true'},'fixture',d);
+  assert.equal((await send(scoped,'fixture',d.text,null)).ok,true);
+  assert.equal(posts.length,1);
+  assert.equal(posts[0].messages.length,1);
+  const [card]=posts[0].messages;
+  assert.equal(card.type,'flex');
+  assert.deepEqual(card.contents.footer.contents.map(button=>button.action.uri),[
+    'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup&world=private',
+    'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&view=package',
+  ]);
+  assert.equal((await send(scoped,'fixture',d.text+' changed',null)).ok,false);
+  assert.equal(posts.length,1);
 });
