@@ -98,7 +98,7 @@ export async function runApprovedCategoryTurn(env, event, initialRuntime, io) {
         let choice = membershipChoice;
         const reported = hasPaymentReport(intakeContinuity,now);
         const historyOnly = ['deposit','balance'].includes(choice) && typeof io.canReviewJobs === 'function';
-        if (!historyOnly && ['deposit','balance','payments','method'].includes(choice) && reported)
+        if (['deposit','balance','payments','method','renew','buy','plans','signup'].includes(choice) && reported)
           choice = 'reported';
         if (choice === 'deposit' || choice === 'balance') {
           if (intakeContinuity?.available !== true || intakeContinuity.decision === 'stale_refresh' ||
@@ -109,13 +109,15 @@ export async function runApprovedCategoryTurn(env, event, initialRuntime, io) {
             return {decision:silent,attempted:false,delivered:false,deliveryStatus:null};
           if (historyOnly) {
             const available = await io.canReviewJobs(event.source.userId);
-            choice = available === true ? 'job_history' : reported ? 'reported' : 'wait_job';
+            choice = available === true ? 'job_history' : 'wait_job';
           } else choice = await resolveJobChoice(choice, event.source.userId, io.readJob);
         }
         decision = oaMembershipDecision(choice, now);
-        if (reported && choice === 'job_history') decision.rich_menu_state.topic='job_history_after_report';
       } else if (promoFollowup) {
         decision = phase2MyStatusReply(event, env, now) || silent;
+        if (decision !== silent && hasPaymentReport(intakeContinuity,now)) {
+          decision = oaMembershipDecision('reported', now);
+        }
       } else if (event.type === 'postback' && event.postback?.data === QA_PUBLIC_ENTER) {
         const [runtime,owner] = await Promise.all([io.runtime(),io.owner(intakeContinuity)]);
         const opened = modelOn(env) && publicControlsClear(initialRuntime) && publicControlsClear(runtime) &&
@@ -171,7 +173,7 @@ export async function runApprovedCategoryTurn(env, event, initialRuntime, io) {
         const [runtime, owner] = await Promise.all([io.runtime(),io.owner(continuity)]);
         if ((decision.membership_choice || promoFollowup) && (continuity?.matrix?.handoff_required ||
             owner?.active !== false || continuity?.decision === 'stale_refresh' ||
-            (['deposit','balance','payments','method'].includes(decision.membership_choice) && hasPaymentReport(continuity,now)) ||
+            (decision.membership_choice !== 'reported' && hasPaymentReport(continuity,now)) ||
             (followup && oaFollowup(event, env, continuity, now) !== followup)))
           return {decision:silent,attempted:false,delivered:false,deliveryStatus:null};
         if (runtime?.ok === true && runtime.controls?.all_kenji_mutations !== true && runtime.controls?.line_oa_auto_reply !== true &&

@@ -1,4 +1,5 @@
 import {oldTerms,legacyView} from './legacy-job-receipts.js';
+import {jobAction,linkField,sessionMoney} from './owned-job-continue.js';
 import { doubleMomentAdapters as db } from './double-moment-purchase-v1.js';
 import { sessionCreditIdentity, sessionNeedsCreditRead } from './double-moment-balance.js';
 import { readVerifiedSessionBalance, BALANCE_FIELDS as F } from './verified-session-balance.js';
@@ -57,10 +58,10 @@ async function documents(env,subject) {
   if(!selected.length)return [];
   const filter=selected.flatMap(j=>["{session_id}='"+j.sid+"'","{job_id}='"+j.jid+"'"]);
   const matches=await rows(env,sessionTable,'OR('+filter.join(',')+')',
-    [F.sessionId,F.total,F.sessionStatus,'fld6P6if0vDZCeV0C','fldHw5HdDDdkHXMhG','fldojgjSQLaO0uQLX',
+    [F.sessionId,F.total,F.sessionStatus,linkField,sessionMoney,'fld57fhdWqIcOy4Jp','fld6P6if0vDZCeV0C','fldHw5HdDDdkHXMhG','fldojgjSQLaO0uQLX',
      'fldpnqoIsUMfN7y3c','fldEcDkF7CH9VixWM','fldwl9Gs5tYlXG5ls','fld5tzCzdTTh8AJyI',
      'fldzYGziqLqTQaoaK','fldxo2T68yebcpGkw','fldr4t9Cz58oCU96A','fldjK3U9bghnj7xUe',
-     'fldgCJ71DKCLElneY','fld5VhzAXw0CKXvrO',F.paidSum,F.customerDue,'fldTY5lE6m0kQf72n']);
+     'fldgCJ71DKCLElneY','fld5VhzAXw0CKXvrO',F.paidSum,F.customerDue]);
   assert(matches.length===selected.length);
   return selected.map(({id,sid,jid,job})=>{
     const s=matches.find(r=>r.fields[F.sessionId]===sid);
@@ -107,7 +108,7 @@ async function checkOtherCredits(env,docs) {
   assert(links.size===0);
 }
 
-async function history(env,subject) {
+async function history(env,subject,selection) {
   assert(/^app[a-zA-Z0-9]{14}$/.test(env.AIRTABLE_BASE_ID) && env.AIRTABLE_TABLE_SESSIONS===sessionTable &&
     env.AIRTABLE_TABLE_PAYMENTS===paymentTable && env.DOUBLE_MOMENT_COORDINATOR?.get &&
     !env.DOUBLE_MOMENT_CREDIT_READER && !env.QA_JOB_FIXTURE_LEDGER_V1);
@@ -117,8 +118,11 @@ async function history(env,subject) {
     const {id,s,job}=doc;
     const terms=oldTerms(s.fields);
     const state=s.fields[F.sessionStatus];
-    if((!terms&&!okState(job.fld3pY2uK4JsHUeYe)) ||
-       (!okState(state)&&!(terms&&state==='Pending'))){result.push(null);continue;}
+    const jobState=job.fld3pY2uK4JsHUeYe;
+    // A pending session can represent an agreed deposit on a confirmed job.
+    // A pending or missing job approval can never authorize a checkout.
+    const pendingSession=state==='Pending' && (terms!==null||jobState==='Confirmed');
+    if((!terms&&!okState(jobState)) || (!okState(state)&&!pendingSession)){result.push(null);continue;}
     assert(sessionNeedsCreditRead(env,s));
     const summary=await readVerifiedSessionBalance(env,s);
     if(terms){
@@ -137,10 +141,19 @@ async function history(env,subject) {
     }
     assert(item.credit ? /^dm(?:2)?_[a-f0-9]{24}$/.test(summary.credit_claim_id) : !summary.credit_claim_id);
     for(const key of keys){assert(!seen.has(key));seen.add(key);}
-    result.push(item);
+    const jobId=sessionCreditIdentity(s).job_id;
+    const inconsistent=(jobState==='Completed'&&!item.received)||(state==='Pending'&&item.received>0);
+    const action=inconsistent ? {state:'review'} :
+      await jobAction(env,s,summary,item,selection);
+    result.push({...item,job:jobId,receiptOnly:false,action});
   }
   if(docs.length)assert(JSON.stringify(await documents(env,subject))===JSON.stringify(docs));
-  return result;
+  if(selection){
+    const chosen=result.filter(row=>row?.receiptOnly===false&&row.action?.key===selection);
+    if(chosen.length!==1||!chosen[0].action.url) return {review:true};
+    return {destination:chosen[0].action.url};
+  }
+  return {items:result};
 }
 
 export async function ownedJobHistory(request,env) {
@@ -149,8 +162,10 @@ export async function ownedJobHistory(request,env) {
      request.headers.get('x-internal-token')!==key)return json(403,{ok:false});
   try {
     const body=await request.json();
-    assert(Object.keys(body).length===1&&typeof body.line_user_id==='string'&&/^U[0-9a-f]{32}$/i.test(body.line_user_id));
-    const items=await history(env,body.line_user_id);
-    return json(200,{ok:true,authority:'owned_jobs_v1',items});
+    const selection=body.selection;
+    assert(selection===undefined || (typeof selection==='string'&&/^[a-f0-9]{64}$/.test(selection)));
+    assert(Object.keys(body).length===(selection?2:1)&&typeof body.line_user_id==='string'&&/^U[0-9a-f]{32}$/i.test(body.line_user_id));
+    const result=await history(env,body.line_user_id,selection);
+    return json(200,{ok:true,authority:'owned_jobs_v1',...result});
   }catch{return json(503,{ok:false,status:'review'});}
 }

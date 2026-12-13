@@ -12,8 +12,8 @@ const source=readFileSync(new URL('../src/kenji-seed-line-runtime.mjs',import.me
 const start=source.indexOf('async function sendReply('), end=source.indexOf('\nasync function runLegacyShadow(',start);
 assert.ok(start>=0 && end>start);
 const env={KENJI_LINE_REPLY_CATEGORY_MODE:'approved_qa_promo',KENJI_LINE_APPROVED_PROMO_ENABLED:'true',LINE_CHANNEL_ACCESS_TOKEN:'fixture-only'};
-const now=Date.parse('2026-12-13T23:59:59.999+07:00');
-const cutoff=Date.parse('2026-12-14T00:00:00+07:00');
+const now=Date.parse('2026-12-31T23:59:59.999+07:00');
+const cutoff=Date.parse('2027-01-01T00:00:00+07:00');
 function fixture(){
   const posts=[];
   const send=runInNewContext('('+source.slice(start,end).trim()+')',{
@@ -33,9 +33,9 @@ for(const text of ['CARE BACK','Promotion','โปรเดือนนี้','
   assert.equal(m.text.split('\n').at(-1),url);
   if(text!=='โปรสมาชิก'){
     const [onePlusOne,premium]=m.text.split('\n\n');
-    assert.match(onePlusOne,/ตรวจสิทธิ์โปร 1\+1 ถึง 13 ธ\.ค\. 2569 เวลา 23:59 น\. ตามเวลาไทย/);
+    assert.match(onePlusOne,/ตรวจสิทธิ์โปร 1\+1 ถึง 31 ธ\.ค\. 2569 เวลา 23:59 น\. ตามเวลาไทย/);
     assert.match(onePlusOne,/สมัครก่อน 30 ก\.ย\. 2569 และยังไม่เคยได้รับสิทธิ์ 1\+1/);
-    assert.match(premium,/สมัครใหม่หรือต่ออายุ Premium ตั้งแต่ 27 พ\.ย\. 2569 และยืนยันยอดภายใน 13 ธ\.ค\. 2569 เวลา 23:59 น\. ตามเวลาไทย/);
+    assert.match(premium,/สมัครใหม่หรือต่ออายุ Premium ตั้งแต่ 27 พ\.ย\. 2569 และยืนยันยอดภายใน 31 ธ\.ค\. 2569 เวลา 23:59 น\. ตามเวลาไทย/);
     assert.match(premium,/90 วัน ครั้งเดียวต่อบัญชี/);
     assert.doesNotMatch(m.text,/10 ธ\.ค\./);
   }
@@ -105,4 +105,20 @@ test('opt-in membership card uses one reply, approved entry points only',async()
   ]);
   assert.equal((await send(scoped,'fixture',d.text+' changed',null)).ok,false);
   assert.equal(posts.length,1);
+});
+
+test('continuation opens the existing renewal offer, not a checkout or grant',async()=>{
+  const {send,posts}=fixture();
+  const config={...env,KENJI_LINE_LIFF_MEMBERSHIP_ENABLED:'true'};
+  const event={type:'message',source:{type:'user'},message:{type:'text',text:'ต่อโปร CARE BACK ครับ'}};
+  const decision=phase2MyStatusReply(event,config,cutoff-1);
+  const button=membershipUriButton(decision);
+  assert.equal(button.label,'ดูข้อเสนอต่ออายุ');
+  assert.equal(phase2MyStatusReply(event,config,cutoff),null);
+  assert.equal((await send(withCategoryReplyGrant(config,'fixture',decision),'fixture',decision.text,button)).ok,true);
+  const [copy,card]=posts[0].messages;
+  assert.match(copy.text,/31 ธ\.ค\. 2569 เวลา 23:59/);
+  assert.ok(!/รับสิทธิ์แล้ว|ยืนยันแล้ว|\/pay\?|checkout/.test(copy.text));
+  assert.equal(card.contents.footer.contents[0].action.uri,'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&view=package');
+  assert.match(membershipUriButton(phase2MyStatusReply(event,env,now)).uri,/intent=status/);
 });

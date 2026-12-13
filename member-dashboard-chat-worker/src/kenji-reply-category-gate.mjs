@@ -21,10 +21,11 @@ export function isExplicitCategoryCommand(event = {}, env = {}) {
 }
 export const CATEGORY_REPLY_GRANT = Symbol('kenji-approved-reply');
 const phase2StatusUrl = 'https://www.mmdbkk.com/member/liff?intent=status&world=public';
+const renewalUrl = 'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&view=package';
 const phase2Label = 'เช็กสิทธิ์และต่ออายุ';
 const phase2Start = Date.parse('2026-11-27T00:00:00+07:00');
-const phase2End = Date.parse('2026-12-14T00:00:00+07:00');
-const phase2Overview = 'CARE BACK Phase 2 เปิดตรวจสิทธิ์โปร 1+1 ถึง 13 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย สำหรับสมาชิกที่สมัครก่อน 30 ก.ย. 2569 และยังไม่เคยได้รับสิทธิ์ 1+1 ครับ\n\nสมัครใหม่หรือต่ออายุ Premium ตั้งแต่ 27 พ.ย. 2569 และยืนยันยอดภายใน 13 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย รับโบนัสเพิ่ม 90 วัน ครั้งเดียวต่อบัญชี ดูสิทธิ์ของบัญชีได้ที่ My Status ครับ';
+const phase2End = Date.parse('2027-01-01T00:00:00+07:00');
+const phase2Overview = 'CARE BACK Phase 2 เปิดตรวจสิทธิ์โปร 1+1 ถึง 31 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย สำหรับสมาชิกที่สมัครก่อน 30 ก.ย. 2569 และยังไม่เคยได้รับสิทธิ์ 1+1 ครับ\n\nสมัครใหม่หรือต่ออายุ Premium ตั้งแต่ 27 พ.ย. 2569 และยืนยันยอดภายใน 31 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย ตรวจสิทธิ์โบนัสเพิ่ม 90 วัน ครั้งเดียวต่อบัญชีได้ที่ My Status ครับ หากหลักฐานยังไม่ครบ กรุณารอผลตรวจ ไม่ต้องชำระซ้ำครับ';
 const phase2Replies = new Map([
   ['care back', phase2Overview],
   ['promotion', phase2Overview],
@@ -37,12 +38,17 @@ export function phase2MyStatusReply(event, env, now) {
       event?.type !== 'message' || event?.message?.type !== 'text' || event?.source?.type !== 'user' ||
       !Number.isFinite(now) || now < phase2Start || now >= phase2End) return null;
   const command = String(event.message.text || '').normalize('NFKC').trim().toLowerCase();
-  const copy = phase2Replies.get(careBackContinuation(event, env) ? 'care back' : command);
+  const continuation = careBackContinuation(event, env);
+  const renew = continuation && command.startsWith('ต่อ') && env.KENJI_LINE_LIFF_MEMBERSHIP_ENABLED === 'true';
+  const route = renew ? renewalUrl : phase2StatusUrl;
+  const copy = renew
+    ? 'ต่ออายุ CARE BACK ด้วย LINE บัญชีเดิมเพื่อตรวจแพ็กเกจ ยอด และวันหมดอายุครับ เงื่อนไข Premium 90 วันต้องยืนยันยอดภายใน 31 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย ตรวจผลได้ที่ My Status เมื่อหลักฐานครบ หากส่งสลิปแล้วไม่ต้องโอนซ้ำครับ'
+    : phase2Replies.get(continuation ? 'care back' : command);
   return copy ? {
-    text: copy + '\n\n' + phase2StatusUrl,
+    text: copy + '\n\n' + route,
     intent: 'approved_promotion',
     reply_source: 'care_back_canonical_public',
-    cta_route: phase2StatusUrl,
+    cta_route: route,
   } : null;
 }
 
@@ -51,9 +57,13 @@ export function membershipUriButton(decision) {
       decision.cta_route === phase2StatusUrl && decision.text?.split('\n').at(-1) === phase2StatusUrl) {
     return {label:phase2Label,uri:phase2StatusUrl};
   }
+  if (decision?.reply_source === 'care_back_canonical_public' && decision.intent === 'approved_promotion' &&
+      decision.cta_route === renewalUrl && decision.text?.split('\n').at(-1) === renewalUrl) {
+    return {label:'ดูข้อเสนอต่ออายุ',uri:renewalUrl};
+  }
   const routes = [
     'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview',
-    'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&view=package',
+    renewalUrl,
   ];
   if (decision?.reply_source === 'category_my_status' && decision.intent === 'approved_command' &&
       decision.cta_type === 'identity_verification' && decision.cta_route === routes[0]) {

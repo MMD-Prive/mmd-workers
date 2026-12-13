@@ -11,10 +11,12 @@ const paymentChoices = new Map([
   ['payment', 'payments'], ['paymentcenter', 'payments'], ['ศูนย์ชำระเงิน', 'payments'],
   ['ชำระเงิน', 'payments'], ['ดูรายการชำระเงิน', 'payments'],
   ['มัดจำ','deposit'], ['จ่ายมัดจำ','deposit'], ['ชำระมัดจำ','deposit'],
-  ['ชำระแบบไหน','method'], ['ชำระเงินเรียบร้อย','reported'],
+  ['ชำระแบบไหน','method'],
   ['มัดจำงาน', 'deposit'], ['ชำระมัดจำงาน', 'deposit'], ['จ่ายมัดจำงาน', 'deposit'],
   ['ชำระส่วนที่เหลือ', 'balance'], ['จ่ายส่วนที่เหลือ', 'balance'], ['ชำระยอดคงเหลือ', 'balance'],
 ]);
+// Only explicit, completed actions. A report pauses prompts; it never verifies funds.
+const paymentReport = /^(?:ผม|ฉัน|ดิฉัน)?(?:(?:โอน|ชำระ|จ่าย)(?:เงิน)?|(?:ส่ง|แนบ)สลิป|ส่งหลักฐานการโอน)(?:ให้)?(?:แล้ว|เรียบร้อย(?:แล้ว)?)(?:นะ|จ้า|จ้ะ|ครับผม)?$/u;
 const cardWindow = 30 * 60 * 1000;
 const normalize = value => value.normalize('NFKC').replace(/\u0e4d\u0e32/g,'ำ').trim().toLowerCase()
   .replace(/\s+/g, '').replace(/[.!?]+$/, '').replace(/(?:นะครับ|นะคะ|ครับ|คับ|ค่ะ|คะ)$/, '');
@@ -46,6 +48,8 @@ export function oaMembershipChoice(event, env) {
   const raw = event.message.text.normalize('NFKC').trim().toLowerCase();
   if (raw.length > 80) return '';
   const text = normalize(raw);
+  // normalize strips trailing punctuation, so check the question mark first.
+  if (!raw.includes('?') && paymentReport.test(text)) return 'reported';
   if (text === 'ราคาเท่าไหร่' && env.MEMBER_PAGES_WORKER?.fetch) return 'job_price';
   if (paymentChoices.has(text)) return paymentChoices.get(text);
   if (/^(?:ขอ|ต้องการ|อยาก)?สมัครสมาชิก$/.test(text) || text === 'regis') return 'signup';
