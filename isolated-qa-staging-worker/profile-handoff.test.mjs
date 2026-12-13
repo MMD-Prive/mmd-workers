@@ -39,7 +39,7 @@ test('a staging fixture cannot assert Premium grace outside the approved Reader 
   assert.equal((await read('/member/api/liff/profile')).status,401);
 });
 
-test('switching from a live Curated session waits for LINE and enters the verified Premium grace Home', async t => {
+for (const state of ['active','grace']) test('switching from Curated waits for LINE and enters verified Premium '+state+' Home', async t => {
   const origin = 'https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev';
   const target = '/member/liff?intent=status&return_to=%2Fmy-mmd%2Fentry';
   const primary = 'U' + 'a'.repeat(32), hirightFixture = 'U' + 'b'.repeat(32);
@@ -66,10 +66,14 @@ test('switching from a live Curated session waits for LINE and enters the verifi
     }},
   };
   const memberRecordId='recMemberApproved01', entitlementId='recEntitlement00123';
-  const memberRow={id:memberRecordId,fields:{...member,'MMD — Member Entitlements':[entitlementId]}};
+  const memberRow={id:memberRecordId,fields:{...member,line_id:recordSubject,'Verification Status':'verified',
+    'MMD — Member Entitlements':[entitlementId]}};
   const graceRow={id:entitlementId,fields:{member:[memberRecordId],capability:'private_premium',
     expire_at:new Date(Date.now()-86400000).toISOString(),grace_until:new Date(Date.now()+86400000).toISOString()}};
-  let memberResult={records:[memberRow]}, entitlements=[graceRow], entitlementReads=0;
+  const activeRow={id:entitlementId,fields:{member:[memberRecordId],capability:'private_premium',
+    start_at:new Date(Date.now()-86400000).toISOString(),expire_at:new Date(Date.now()+90*86400000).toISOString()}};
+  const current=state==='active'?activeRow:graceRow;
+  let memberResult={records:[memberRow]}, entitlements=[current], entitlementReads=0;
   const env = {QA_ENABLED:'true',QA_PROFILE_PREVIEW:'true',PRIVATE_HANDOFF_QA:'true',
     QA_LINE_SUBJECT:primary,PRIVATE_QA_VERIFIED_FIXTURE_CLIENT:'curated-test',
     PRIVATE_QA_CLIENT_BY_SUBJECT:{[hirightFixture]:'private-test'},
@@ -158,8 +162,10 @@ test('switching from a live Curated session waits for LINE and enters the verifi
   assert.equal(starts.length,2);
   assert.deepEqual(navigations,['/my-mmd/entry']);
   assert.notEqual(cookie,'__Host-mmd-qa='+oldSession);
-  const profile=await (await request('/member/api/liff/profile')).json();
-  assert.deepEqual(profile.data,{tier:'Premium',membership_status:'grace',brand_audience:'sigil',actual_access:'checking'});
+  const response=await request('/member/api/liff/profile');
+  assert.equal(response.status,200);
+  const profile=await response.json();
+  assert.deepEqual(profile.data,{tier:'Premium',membership_status:state,brand_audience:'sigil',actual_access:'checking'});
   const redirect=await request(navigations[0]);
   assert.equal(redirect.status,303);
   assert.equal(redirect.headers.get('location'),'/my-mmd/home');
@@ -180,8 +186,31 @@ test('switching from a live Curated session waits for LINE and enters the verifi
   }
   assert.equal(entitlementReads,successfulReads);
   memberResult={records:[memberRow]};
+  if (state==='active') {
+    entitlements=[{...activeRow,fields:{...activeRow.fields,expire_at:new Date(Date.now()+86400000).toISOString()}}];
+    assert.deepEqual((await (await request('/member/api/liff/profile')).json()).data,profile.data);
+    for (const fields of [
+      {member:['recUnrelated00001']},{capability:'private_standard'},{access_status:'revoked'},
+      {start_at:new Date(Date.now()+86400000).toISOString()},{expire_at:'',access_status:'active'},
+    ]) {
+      entitlements=[{...activeRow,fields:{...activeRow.fields,...fields}}];
+      await denied();
+    }
+    entitlements=[activeRow];
+    for (const fields of [{'Verification Status':'pending'}, {line_id:primary}]) {
+      memberResult={records:[{...memberRow,fields:{...memberRow.fields,...fields}}]};
+      await denied();
+    }
+    memberResult={records:[memberRow]};
+    const duplicateId='recEntitlement00124';
+    memberRow.fields['MMD — Member Entitlements'].push(duplicateId);
+    entitlements=[activeRow,{...activeRow,id:duplicateId}];
+    await denied();
+    memberRow.fields['MMD — Member Entitlements'].pop();
+  }
   for (const fields of [
     {member:['recUnrelated00001']},{capability:'private_standard'},
+    // Contradictory dates: this expiry is later than the explicit end of grace.
     {expire_at:new Date(Date.now()+90*86400000).toISOString()}, {access_status:'revoked'},
     {grace_until:new Date(Date.now()-3600000).toISOString()},
   ]) {
@@ -190,4 +219,17 @@ test('switching from a live Curated session waits for LINE and enters the verifi
   }
   entitlements=[];
   await denied();
+});
+
+test('only exact Premium states can select PRIVATE and the staging flag is required', async () => {
+  const subject='U'+'b'.repeat(32);
+  let result='premium-active';
+  const rpc=Object.assign(new QaLineProfile(),{env:{QA_APPROVED_PROFILE:{readPremiumGrace:async()=>result}}});
+  assert.equal(await rpc.readHomeAudience(subject),null);
+  assert.equal(await rpc.readPremiumGrace(subject),null);
+  rpc.env.QA_LINE_PROFILE_ENABLED='true';
+  for (result of [null,undefined,'active','premium-expired','premium-active-extra','standard-active',{tier:'Premium'}]) {
+    assert.equal(await rpc.readHomeAudience(subject),null);
+    assert.equal(await rpc.readPremiumGrace(subject),null);
+  }
 });
