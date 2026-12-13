@@ -29,7 +29,7 @@ function setup(){
     credits.push({ok:true,session_id:sid,job_id:jid,client_record_id:client,paid_credit_thb:i?10000:0,
       bonus_credit_thb:i?3500:0,claim_id:i?'dm2_'+'c'.repeat(24):null});
   }
-  const tables={tblVv58TCbwh5j1fS:clients,tbl0jxIjN8QYwGABX:docs,tblC98mKWbzmPuNzX:sessions};
+  const tables={tblSSdfeXNsHu3MRn:[],tblKvhl2zZm9yYBmT:[],tblVv58TCbwh5j1fS:clients,tbl0jxIjN8QYwGABX:docs,tblC98mKWbzmPuNzX:sessions};
   const env={AUTH_SERVICE_MEMBER_TO_PAYMENTS:'fake',AIRTABLE_API_KEY:'mock',AIRTABLE_BASE_ID:'app'+'Q'.repeat(14),
     AIRTABLE_TABLE_SESSIONS:'tblC98mKWbzmPuNzX',AIRTABLE_TABLE_PAYMENTS:'tblWGGJJOx5eBvBZJ',
     AIRTABLE_HTTP:{async fetch(r){
@@ -49,7 +49,7 @@ function setup(){
     AUTH_SERVICE_MEMBER_TO_PAYMENTS:'fake',PAYMENTS_WORKER:{fetch:r=>ownedJobHistory(r,env)}};
   const chat={MEMBER_PAGES_WORKER:{fetch:r=>memberJobHistory(r,member,readCouponOwner)}};
   const read=async()=>front.fetch(request(),chat);
-  return {clients,docs,sessions,payments,credits,session,env,member,chat,calls,read};
+  return {clients,docs,sessions,payments,credits,session,env,member,chat,calls,read,tables};
 }
 test('signed member view reads verified cash and allocated credits only, chat receives navigation only',async()=>{
   const x=setup();
@@ -108,4 +108,28 @@ test('history CTA returns through LIFF and can only open the read-only view',asy
     {headers:{'content-type':'text/html'}})}};
   const response=await front.fetch(new Request('https://mmdbkk.com/member/liff?liff.state=%3Fintent%3Dcontinue_payment%26view%3Djob_history'),runtime);
   assert.equal(response.headers.get('x-mmd-liff-return-target'),'/my-mmd/payments?view=job_history');
+});
+
+function sourceCredit(x){
+  const id=rec('Q');
+  x.sessions[0].fields.fldgCJ71DKCLElneY=[id];
+  const fields={fldil7TkCWHRfIHVp:[client],fldBQQZtj3BivZubi:[x.sessions[0].id]};
+  x.tables.tblKvhl2zZm9yYBmT.push({id,fields});
+  return fields;
+}
+test('issuing a credit from an old session never reduces its balance',async()=>{
+  const x=setup();
+  sourceCredit(x).fldKcF81477e1kTx6=[rec('Z')];
+  assert.match(await (await x.read()).text(),/8,300\.00 บาท/);
+});
+for(const [name,change] of Object.entries({
+  'credit applied to another listed job':x=>sourceCredit(x).fldKcF81477e1kTx6=[x.sessions[1].id],
+  'credit belongs to a different client':x=>sourceCredit(x).fldil7TkCWHRfIHVp=[rec('X')],
+  'unreadable linked credit':x=>x.sessions[0].fields.fld5VhzAXw0CKXvrO=[rec('Q')],
+  'unreconciled ledger movement':x=>x.tables.tblSSdfeXNsHu3MRn.push({id:rec('L'),fields:{fldNis6u5VILZVQtC:'s0'}})
+}))test(name+' requires review without showing a balance',async()=>{
+  const x=setup();change(x);
+  const html=await (await x.read()).text();
+  assert.match(html,/กำลังตรวจสอบ/);assert.doesNotMatch(html,/บาท/);
+  assert.equal(await canReviewJobs(x.chat,subject),false);
 });

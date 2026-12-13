@@ -55,7 +55,8 @@ async function documents(env,subject) {
   const matches=await rows(env,sessionTable,'OR('+filter.join(',')+')',
     [F.sessionId,F.total,F.sessionStatus,'fld6P6if0vDZCeV0C','fldHw5HdDDdkHXMhG','fldojgjSQLaO0uQLX',
      'fldpnqoIsUMfN7y3c','fldEcDkF7CH9VixWM','fldwl9Gs5tYlXG5ls','fld5tzCzdTTh8AJyI',
-     'fldzYGziqLqTQaoaK','fldxo2T68yebcpGkw','fldr4t9Cz58oCU96A','fldjK3U9bghnj7xUe']);
+     'fldzYGziqLqTQaoaK','fldxo2T68yebcpGkw','fldr4t9Cz58oCU96A','fldjK3U9bghnj7xUe',
+     'fldgCJ71DKCLElneY','fld5VhzAXw0CKXvrO']);
   assert(matches.length===selected.length);
   return selected.map(({id,sid,jid})=>{
     const s=matches.find(r=>r.fields[F.sessionId]===sid);
@@ -67,11 +68,47 @@ async function documents(env,subject) {
   }).sort((a,b)=>a.id.localeCompare(b.id));
 }
 
+// A credit issued FROM this session is not payment FOR this session.
+// Only the coordinator can attest to an allocation. A separate movement
+// cannot be netted against it without a common allocation identifier.
+async function checkOtherCredits(env,docs) {
+  if(!docs.length)return;
+  const filter=docs.map(({s})=>"{session_id}='"+sessionCreditIdentity(s).session_id+"'");
+  const moves=await rows(env,'tblSSdfeXNsHu3MRn','OR('+filter.join(',')+')',['fldNis6u5VILZVQtC']);
+  assert(moves.length===0);
+  const links=new Map();
+  for(const {s} of docs) {
+    for(const key of ['fldgCJ71DKCLElneY','fld5VhzAXw0CKXvrO']) {
+      const ids=s.fields[key]??[];
+      assert(Array.isArray(ids));
+      for(const id of ids) {
+        assert(record(id)&&!links.has(id));
+        links.set(id,s);
+      }
+    }
+  }
+  if(!links.size)return;
+  assert(links.size<=40);
+  const query=[...links.keys()].map(id=>"RECORD_ID()='"+id+"'");
+  const credits=await rows(env,'tblKvhl2zZm9yYBmT','OR('+query.join(',')+')',
+    ['fldil7TkCWHRfIHVp','fldBQQZtj3BivZubi','fldKcF81477e1kTx6']);
+  for(const {id,fields:f} of credits) {
+    const s=links.get(id);
+    assert(s&&owned(f.fldil7TkCWHRfIHVp,sessionCreditIdentity(s).client_record_id));
+    assert(owned(f.fldBQQZtj3BivZubi,s.id));
+    const applied=f.fldKcF81477e1kTx6??[];
+    assert(Array.isArray(applied)&&!applied.some(target=>docs.some(d=>d.s.id===target)));
+    links.delete(id);
+  }
+  assert(links.size===0);
+}
+
 async function history(env,subject) {
   assert(/^app[a-zA-Z0-9]{14}$/.test(env.AIRTABLE_BASE_ID) && env.AIRTABLE_TABLE_SESSIONS===sessionTable &&
     env.AIRTABLE_TABLE_PAYMENTS===paymentTable && env.DOUBLE_MOMENT_COORDINATOR?.get &&
     !env.DOUBLE_MOMENT_CREDIT_READER && !env.QA_JOB_FIXTURE_LEDGER_V1);
   const docs=await documents(env,subject), result=[],seen=new Set();
+  await checkOtherCredits(env,docs);
   for(const {id,s} of docs) {
     if(!okState(s.fields[F.sessionStatus])){result.push(null);continue;}
     assert(sessionNeedsCreditRead(env,s));
