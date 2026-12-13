@@ -6,7 +6,7 @@ export async function canReviewJobs(env,subject){
   if(!env.MEMBER_PAGES_WORKER?.fetch||!/^U[0-9a-f]{32}$/i.test(subject))return false;
   try{
     const r=await env.MEMBER_PAGES_WORKER.fetch(new Request(root,{
-      method:'POST',redirect:'error',signal:AbortSignal.timeout(7000),
+      method:'POST',redirect:'manual',signal:AbortSignal.timeout(7000),
       headers:{...headers,'content-type':'application/json'},body:JSON.stringify({line_user_id:subject})
     }));
     const result=r.ok&&await r.json();
@@ -46,7 +46,7 @@ export async function jobPanel(request,env){
   let body=pending;
   try{
     const response=await env.MEMBER_PAGES_WORKER.fetch(new Request(root+'/history',{
-      headers:{...headers,cookie:request.headers.get('cookie')},redirect:'error',signal:AbortSignal.timeout(7200)
+      headers:{...headers,cookie:request.headers.get('cookie')},redirect:'manual',signal:AbortSignal.timeout(7200)
     }));
     if(response.status===401)return '';
     const result=response.ok&&await response.json();

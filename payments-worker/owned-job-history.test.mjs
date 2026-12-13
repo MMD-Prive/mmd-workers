@@ -240,3 +240,19 @@ for(const [name,change] of Object.entries({
   assert.equal(await canReviewJobs(x.chat,subject),false);
   assert.doesNotMatch(await(await x.read()).text(),/บาท/);
 });
+
+test('Workers-compatible history reads do not follow a redirect or accept its body',async()=>{
+  for (const layer of ['page','reader','registry']){
+    const x=setup(),seen=[];
+    const binding={page:x.chat.MEMBER_PAGES_WORKER,reader:x.member.PAYMENTS_WORKER,registry:x.env.AIRTABLE_HTTP}[layer];
+    binding.fetch=async req=>{
+      seen.push(req.redirect);
+      return Response.json({ok:true,history:true,authority:'owned_jobs_v1',items:[{}]},
+        {status:302,headers:{location:'https://redirect.invalid/'}});
+    };
+    assert.equal(await canReviewJobs(x.chat,subject),false);
+    const html=await(await x.read()).text();
+    assert.doesNotMatch(html,/8,300\.00|13,500\.00|<details>/);
+    assert.deepEqual(seen,['manual','manual'],layer);
+  }
+});

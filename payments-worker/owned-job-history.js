@@ -20,7 +20,7 @@ async function rows(env,table,formula,fields) {
   u.searchParams.set('filterByFormula',formula);
   u.searchParams.set('returnFieldsByFieldId','true');
   for(const id of fields) u.searchParams.append('fields[]',id);
-  const result=await db.airtableFetch(env,u,{method:'GET',redirect:'error'});
+  const result=await db.airtableFetch(env,u,{method:'GET',redirect:'manual'});
   assert(Array.isArray(result.records)&&!result.offset);
   return result.records;
 }

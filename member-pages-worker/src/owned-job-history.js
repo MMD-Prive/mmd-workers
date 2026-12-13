@@ -14,7 +14,7 @@ export async function memberJobHistory(request,env,readOwner) {
       (chat&&Object.keys(input).length!==1)||(!chat&&!owner?.memberId))return json(401,{ok:false});
     if(!env.AUTH_SERVICE_MEMBER_TO_PAYMENTS||!env.PAYMENTS_WORKER?.fetch)throw Error();
     const response=await env.PAYMENTS_WORKER.fetch(new Request('https://payments.internal/v1/internal/payments/owned-jobs',{
-      method:'POST',redirect:'error',signal:AbortSignal.timeout(6500),
+      method:'POST',redirect:'manual',signal:AbortSignal.timeout(6500),
       headers:{'content-type':'application/json','x-internal-token':env.AUTH_SERVICE_MEMBER_TO_PAYMENTS},
       body:JSON.stringify({line_user_id:subject})
     }));
