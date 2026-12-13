@@ -7,6 +7,7 @@ import { afterEach, describe, it } from "node:test";
 import worker, { createHallRouteToken, verifyHallRouteToken } from "../src/liff-identity-foundation.js";
 import { MEMBERSHIP_WELCOME_COPY } from "../../shared/membership-welcome-copy.mjs";
 import { RememberedLoginDevice } from "../src/liff-remembered-login-device.js";
+import { withStatusFirstMemberResolver } from "../src/liff-status-first-member-resolver.js";
 
 const realFetch = globalThis.fetch;
 const realLog = console.log;
@@ -241,8 +242,9 @@ function lineVerify({ sub = "U123", aud = "2000000000", exp = Math.floor(Date.no
   };
 }
 
-async function request(path, { method = "POST", body, cookie, origin = "https://mmdbkk.com", contentType = "application/json" } = {}, runtime = env(), target = worker) {
+async function request(path, { method = "POST", body, cookie, origin = "https://mmdbkk.com", contentType = "application/json", homeCheck } = {}, runtime = env(), target = worker) {
   const headers = {};
+  if (homeCheck !== undefined) headers["x-mmd-home-check"] = homeCheck;
   if (origin) headers.origin = origin;
   if (body !== undefined && contentType) headers["content-type"] = contentType;
   if (cookie) headers.cookie = cookie;
@@ -498,6 +500,101 @@ describe("Phase 1 LIFF identity foundation security correction", () => {
     assert.equal(memberResolver.calls.length, 1);
     assert.equal(memberResolver.calls[0]._path, "/__internal/member-profile/read");
   });
+  it("Home handoff keeps owner review through the status adapter and rechecks the same session", async () => {
+    lineVerify({ sub: "U" + "c".repeat(32) });
+    const startPath = "/member/api/liff/start";
+    const runtime = withStatusFirstMemberResolver(new Request("https://mmdbkk.com" + startPath, { method: "POST" }), env({
+      MEMBER_STATUS_RESOLVER: { async fetch(req) {
+        assert.equal(new URL(req.url).pathname, "/__internal/member-status/resolve");
+        return Response.json({ ok: true, data: { member_exists: false } }, { headers: {
+          "x-mmd-identity-authority": "member-link-review",
+          "x-mmd-line-identity-recovery": "owner_review_required",
+        } });
+      } },
+    }));
+    const started = await request(startPath, {
+      body: { id_token: "fixture", liff_intent: "status" }, homeCheck: "start",
+    }, runtime);
+    const { home_check: homeCheck, review_required, member_resolved } = started.payload.data;
+    assert.match(homeCheck, /^[a-f0-9]{64}$/);
+    assert.equal(member_resolved, false);
+    assert.equal(review_required, true);
+    assert.doesNotMatch(JSON.stringify(started.payload), /owner_review_required|U[c]{32}/);
+    const read = (previous) => request("/member/api/liff/profile", {
+      method: "GET", cookie: cookiePair(findCookie(previous.response, "__Host-mmd_liff_session")), homeCheck,
+    }, runtime);
+    runtime.MEMBER_STATUS_RESOLVER = resolver({ member_exists: false });
+    const waiting = await read(started);
+    assert.equal(waiting.response.status, 404);
+    assert.equal(waiting.payload.error.review_required, true);
+    assert.equal(waiting.payload.data, undefined);
+    runtime.MEMBER_STATUS_RESOLVER = resolver({ member_exists: true, mmd_member_id: "fixture" });
+    const ready = await read(waiting);
+    assert.equal(ready.response.status, 200);
+    assert.equal(ready.payload.data.home_checked, true);
+    assert.match(ready.payload.data.member_binding, /^[a-f0-9]{64}$/);
+    assert.equal(ready.payload.data.home_check, undefined);
+  });
+
+  it("Home handoff withholds a cached profile after a contradictory or unavailable refresh", async () => {
+    for (const [result, status, expected] of [
+      [{ member_exists: true, mmd_member_id: "second" }, 200, 409],
+      [{ member_exists: false }, 200, 409],
+      [{ member_exists: false }, 503, 503],
+    ]) {
+      const rt = env({ MEMBER_STATUS_RESOLVER: resolver({ member_exists: true, mmd_member_id: "first" }) });
+      lineVerify({ sub: "U" + "a".repeat(32) });
+      const start = await request("/member/api/liff/start", {
+        body: { id_token: "fixture", liff_intent: "status" }, homeCheck: "start",
+      }, rt);
+      rt.MEMBER_STATUS_RESOLVER = resolver(result, status);
+      const read = await request("/member/api/liff/profile", {
+        method: "GET", cookie: cookiePair(findCookie(start.response, "__Host-mmd_liff_session")),
+        homeCheck: start.payload.data.home_check,
+      }, rt);
+      assert.equal(read.response.status, expected);
+      assert.equal(read.payload.data, undefined);
+    }
+  });
+
+  it("Home handoff rejects unconfirmed or malformed member matches", async () => {
+    for (const [ok, member_id, profile] of [[undefined, "id", {}], [true, " ", {}], [true, "id", []], [true, "id", "invalid"]]) {
+      const runtime = env({ MEMBER_STATUS_RESOLVER: {
+        fetch: () => Response.json({ ok, data: { member_exists: true, member_id, profile } }),
+      } });
+      const result = await start(runtime, { id_token: "fixture", liff_intent: "status" });
+      assert.equal(result.response.status, 503);
+      assert.equal(result.payload.error.code, "MEMBER_RESOLUTION_FAILED");
+      assert.equal(result.response.headers.has("set-cookie"), false);
+    }
+  });
+
+  it("Home handoff refuses missing or switched sessions without signing the new account out", async () => {
+    const runtime = env({ MEMBER_STATUS_RESOLVER: resolver({ member_exists: true }) });
+    const signIn = async (letter) => {
+      lineVerify({ sub: "U" + letter.repeat(32) });
+      return request("/member/api/liff/start", {
+        body: { id_token: "fixture", liff_intent: "status" }, homeCheck: "start",
+      }, runtime);
+    };
+    const first = await signIn("a");
+    const second = await signIn("b");
+    const cookie = cookiePair(findCookie(second.response, "__Host-mmd_liff_session"));
+    const read = (cookie, homeCheck) => request("/member/api/liff/profile", { method: "GET", cookie, homeCheck }, runtime);
+    assert.equal((await read(undefined, first.payload.data.home_check)).response.status, 401);
+    for (const attempt of ["", first.payload.data.home_check]) {
+      const bad = await read(cookie, attempt);
+      assert.equal(bad.response.status, 401);
+      assert.equal(bad.payload.error.code, "HOME_SESSION_CHANGED");
+      assert.equal(bad.response.headers.has("set-cookie"), false);
+      assert.equal(bad.payload.data, undefined);
+    }
+    assert.equal((await read(cookie, second.payload.data.home_check)).payload.data.home_checked, true);
+    const ordinary = await start(runtime, { id_token: "fixture", liff_intent: "status" });
+    assert.equal(ordinary.payload.data.home_check, undefined);
+    assert.equal((await read(cookiePair(findCookie(ordinary.response, "__Host-mmd_liff_session")))).payload.data.home_checked, undefined);
+  });
+
   it("self-heals a stale pending LIFF session on profile read after canonical member evidence appears", async () => {
     const initialResolver = resolver({ member_exists: false });
     const runtime = env({ MEMBER_STATUS_RESOLVER: initialResolver });

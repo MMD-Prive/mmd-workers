@@ -41,7 +41,15 @@ export function withStatusFirstMemberResolver(request, env = {}) {
         return statusResponse;
       }
       if (statusData.member_exists === false) {
-        return jsonResponse({ ok: true, data: { member_exists: false } }, 200);
+        // Keep the resolver's review decision, but never proxy its body, cookies or identity hints.
+        const response = jsonResponse({ ok: true, data: { member_exists: false } }, 200);
+        const reason = statusResponse.headers.get("x-mmd-line-identity-recovery");
+        if (statusResponse.headers.get("x-mmd-identity-authority") === "member-link-review"
+          && /^(?:owner_review_required|[a-z_]+_(?:conflict|ambiguous))$/.test(reason || "")) {
+          response.headers.set("x-mmd-identity-authority", "member-link-review");
+          response.headers.set("x-mmd-line-identity-recovery", "owner_review_required");
+        }
+        return response;
       }
       return upstream.fetch(profileRequest);
     },
