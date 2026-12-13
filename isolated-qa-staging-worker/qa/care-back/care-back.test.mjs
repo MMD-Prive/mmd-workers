@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { compose, composeEvidence } from './compose-616b516a.mjs';
+import { compose, composeEvidence, updateCheckoutDeadline } from './compose-616b516a.mjs';
 
 const here = fileURLToPath(new URL('.',import.meta.url));
 const root = join(here,'../..');
@@ -405,3 +405,9 @@ if (base && process.env.CARE_QA_EVIDENCE && process.env.CARE_QA_FIXTURES) {
     assert.throws(()=>compose(drift,join(work,'reject')),/Unexpected ui.mjs/);
   });
 }
+
+test('SĪGIL Checkout shows the final Bangkok day for Premium only',()=>{
+  const copy = 'รับโบนัส +90 วันครั้งเดียวเมื่อยืนยันยอดภายใน 13 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย';
+  assert.equal(updateCheckoutDeadline(copy),copy.replace('13 ธ.ค.', '31 ธ.ค.'));
+  assert.throws(()=>updateCheckoutDeadline(copy+copy),/Unexpected QA source/);
+});
