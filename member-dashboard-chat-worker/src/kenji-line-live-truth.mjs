@@ -73,7 +73,17 @@ function boundedTruth(payload = {}, intent = "") {
   const membership = payload?.membership && typeof payload.membership === "object" ? payload.membership : {};
   const former = payload?.former_private_membership && typeof payload.former_private_membership === "object" ? payload.former_private_membership : null;
   const points = payload?.points && typeof payload.points === "object" ? payload.points : {};
-  const verifiedPoints = hasVerifiedPoints(points) &&
+  const current = intent === "my_status" && membership.member_blocked === false
+    && ["active", "expiring_soon"].includes(membership.lifecycle);
+  const showSummary = current || (intent === "my_status" && membership.member_blocked === false
+    && ["expired", "grace"].includes(membership.lifecycle));
+  const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
+  const amount = payload.wallet?.available_thb;
+  const wallet = current && payload.wallet?.status === "verified" && payload.wallet.authority === "verified_client_credits_v1"
+    && Number.isFinite(amount) && amount >= 0 && Number.isSafeInteger(Math.round(amount * 100))
+    && Math.round(amount * 100) / 100 === amount
+      ? {status: "verified", available_thb: amount} : {status: "unavailable"};
+  const verifiedPoints = hasVerifiedPoints(points) && (intent !== "my_status" || showSummary) &&
     (intent !== "my_status" || points.authority === "canonical_paid_points_source_guard_v1");
   const renewalPromotion = payload.renewal?.promotion || payload.renewal || {};
   return {
@@ -101,8 +111,9 @@ function boundedTruth(payload = {}, intent = "") {
     points: {
       status: verifiedPoints ? "verified" : "unavailable",
       active_points: verifiedPoints ? points.active_points : null,
+      ...(showSummary && verifiedPoints ? {pending_points: count(points.pending_points), expired_points: count(points.expired_points)} : {}),
     },
-    ...(intent === "my_status" ? { service_history: serviceHistory } : {}),
+    ...(intent === "my_status" ? { wallet, service_history: showSummary ? serviceHistory : {status:"unavailable"} } : {}),
     renewal: payload.renewal?.status === "ready" && payload.membership?.member_blocked !== true &&
       ({private_standard:"standard",private_premium:"premium"})[membership.level] === payload.renewal.package_code &&
       Number.isSafeInteger(payload.renewal.amount_thb) && payload.renewal.amount_thb > 0 &&

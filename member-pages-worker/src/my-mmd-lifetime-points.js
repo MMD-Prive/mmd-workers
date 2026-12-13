@@ -2,6 +2,7 @@ import { readMemberAppSession } from "./member-app-api.js";
 import { readMemberHistoryRecoveryStatus } from "./member-history-recovery.js";
 import {
   guardPointsDisplaySources,
+  pendingPointsForDisplay,
   paymentRefsForPoints,
   sessionIdsForHistoricalPoints,
   isHistoricalPointsRecord,
@@ -51,7 +52,7 @@ export async function prepareMyMmdLifetimePointsContext(request, env = {}) {
 // Internal callers must supply identity from the canonical resolver, never a
 // browser/query identity. Historical posted awards use their existing writer
 // contract; new payment-backed awards still require verified payment truth.
-export async function readMyMmdVerifiedPointsContext(env = {}, session = {}) {
+export async function readMyMmdVerifiedPointsContext(env = {}, session = {}, onVerifiedOwner) {
   const unavailable = { state: "checking", recoveryState: "review_required", pointsRecoveryPending: true };
   if (!env.AIRTABLE_API_KEY || !env.AIRTABLE_BASE_ID || !session?.memberId || !/^U[0-9a-f]{32}$/i.test(session?.lineUserId || "")) return unavailable;
   try {
@@ -59,7 +60,8 @@ export async function readMyMmdVerifiedPointsContext(env = {}, session = {}) {
       readPreloadOnMiss: session.strictIdentity === true, memberId: session.memberId,
     });
     const recoveryState = normalizeToken(recoveryStatus?.state);
-    if (["checking", "in_progress", "review_required"].includes(recoveryState)) {
+    const pending = ["checking", "in_progress", "review_required"].includes(recoveryState);
+    if (pending && !onVerifiedOwner) {
       return { state: "checking", recoveryState, pointsRecoveryPending: true };
     }
     if (recoveryState === "blocked") {
@@ -80,6 +82,9 @@ export async function readMyMmdVerifiedPointsContext(env = {}, session = {}) {
     }
     const formula = pointsFormula(member.memberId);
     if (!formula) return unavailable;
+    // Keep the verified client identifier internal.
+    if (onVerifiedOwner) onVerifiedOwner(clientId, pending);
+    if (pending) return { state: "checking", recoveryState, pointsRecoveryPending: true };
     const records = await airtableList(env, env.AIRTABLE_TABLE_POINTS_LEDGER || POINTS_LEDGER_TABLE, {
       filterByFormula: formula,
       maxRecords: MAX_RECORDS,
@@ -129,6 +134,7 @@ export async function readMyMmdVerifiedPointsContext(env = {}, session = {}) {
     }, 0) : null;
     return {
       ...summarizeLifetimePoints(guarded.verifiedRecords),
+      pendingBalance: pendingPointsForDisplay(records, payments, clientId),
       historicalPoints: guarded.historicalPoints,
       sourceVerified: true,
       serviceSpendVerified,
@@ -227,6 +233,9 @@ export function patchLifetimePointsPayload(path, payload, summary) {
 
   const safeSummary = {
     confirmedBalance: summary.confirmedBalance,
+    pendingBalance: summary.pendingBalance ?? null,
+    expiredBalance: summary.expiredPoints ?? null,
+    expiredPoints: summary.expiredPoints ?? null,
     earnedTotal: summary.earnedTotal,
     redeemedTotal: summary.redeemedTotal,
     currencyLabel: "MMD Points",
@@ -342,6 +351,9 @@ function patchPendingLifetimePointsPayload(path, payload) {
       summary: {
         ...(isObject(payload.summary) ? payload.summary : {}),
         confirmedBalance: null,
+        pendingBalance: null,
+        expiredBalance: null,
+        expiredPoints: null,
         earnedTotal: null,
         redeemedTotal: null,
       },
@@ -354,6 +366,9 @@ function patchPendingLifetimePointsPayload(path, payload) {
       points: {
         ...(isObject(payload.points) ? payload.points : {}),
         confirmedBalance: null,
+        pendingBalance: null,
+        expiredBalance: null,
+        expiredPoints: null,
         earnedTotal: null,
         redeemedTotal: null,
       },
@@ -409,6 +424,9 @@ function patchBlockedLifetimePointsPayload(path, payload) {
       points: {
         ...(isObject(payload.points) ? payload.points : {}),
         confirmedBalance: null,
+        pendingBalance: null,
+        expiredBalance: null,
+        expiredPoints: null,
         earnedTotal: null,
         redeemedTotal: null,
       },
@@ -423,6 +441,9 @@ function patchBlockedLifetimePointsPayload(path, payload) {
       summary: {
         ...(isObject(payload.summary) ? payload.summary : {}),
         confirmedBalance: null,
+        pendingBalance: null,
+        expiredBalance: null,
+        expiredPoints: null,
         earnedTotal: null,
         redeemedTotal: null,
       },
