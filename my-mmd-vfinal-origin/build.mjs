@@ -156,6 +156,11 @@ export const RUNTIME_PATCHES = [
   // Preserve session checks and the canonical wallet renderer.
   {
     file: 'next-runtime.js',
+    find: "    load('coupons', () => B.provider.getCoupons());",
+    replace: "    load('coupons', () => RT.readReceiptStatus?.() ?? B.provider.getCoupons());",
+  },
+  {
+    file: 'next-runtime.js',
     find: '    const list = c.data.items.map((k) =>',
     replace: '    const walletTickets = items => items.map((k) =>',
   },

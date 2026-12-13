@@ -463,6 +463,10 @@ test('Coupons and MY STATUS share the receipt expiry, never infer it from the ti
   assert.equal(issued.state,'issued');
   assert.equal(issued.expiresAt,status.expiresAt);
   assert.equal(issued.cta,undefined);
+  assert.match(issued.reference,/^cb90-[a-f0-9]{64}$/);
+  assert.equal(issued.issuedAt,new Date(cutoff-1).toISOString());
+  assert.equal((await read())[0].reference,issued.reference);
+  assert.doesNotMatch(JSON.stringify(issued),/member-a|signup-a|paymentRef|entitlementId/);
   delete row.premium90.receipt;
   const [pending]=await read();
   assert.equal(pending.state,'review_required');
@@ -517,6 +521,82 @@ test('Hosted checkout adapter uses MY STATUS status() only, with the original ac
     assert.equal(item.cta,undefined);
   }
   assert.equal((await read('b'.repeat(64)))[0].state,'review_required');
+  const [verified]=await read(account);
+  const status=async (query,who=qaOwner)=>{
+    const response=await vfinalCoupons(req(query),{...linkedEvidence(null),key:who.accountKey,QA_PREMIUM90_DB:d1},
+      async()=>who,readCouponCheckout);
+    assert.equal(response.headers.get('cache-control'),'private, no-store');
+    return response;
+  };
+  const query='?status='+verified.reference;
+  for(let i=0;i<2;i++) assert.deepEqual((await (await status(query)).json()).data.coupons,[verified]);
+  assert.deepEqual((await (await status(query,{...qaOwner,accountKey:'b'.repeat(64)})).json()).data.coupons,[]);
+  assert.deepEqual((await (await status('?status=cb90-'+'0'.repeat(64))).json()).data.coupons,[]);
+  for(const invalid of [query+'&owner=x',query+'&status='+verified.reference,'?status='+record.ref])
+    assert.equal((await status(invalid)).status,400);
+  assert.match(verified.reference,/^cb90-[a-f0-9]{64}$/);
+  assert.equal(verified.issuedAt,new Date(original.audit.confirmedAt).toISOString());
+  assert.doesNotMatch(JSON.stringify(verified),/QA-|paymentRef|entitlementId|accountKey|receiptId/);
+  const sameDay=async (key,change)=> (await accountCoupons(req(),linkedEvidence(null),
+    {...qaOwner,accountKey:key},async()=>({...original,...change})))[0];
+  assert.notEqual((await sameDay('b'.repeat(64),{})).reference,verified.reference);
+  assert.notEqual((await sameDay(account,{grant:{...original.grant,id:'another'}})).reference,verified.reference);
+  assert.equal((await sameDay(account,{audit:{...original.audit,paymentRef:'another'}})).reference,undefined);
   assert.equal(changes(),prior);
   assert.deepEqual(await qa.status(),original);
+});
+
+test('1+1 is bound to the isolated QA receipt allocation, never a switcher example or a failed read',async t=>{
+  let now=cutoff-1;
+  t.mock.method(Date,'now',()=>now);
+  const refs=['QA-CB-STD-20261125-CC07','QA-CB-PRE-20261015-CC07'];
+  // Substitute only the two pin sets in temporary modules. No test override
+  // can be supplied via the Worker environment, request, or browser.
+  const owners=await Promise.all([primary,secondary].map(async(subject,i)=>{
+    const memberId='test-owner-'+i;
+    const accountKey=await subjectDigest('kenji-cta/checkout/v2:'+await subjectDigest(subject));
+    return {memberId,accountKey,subject,member:await subjectDigest(memberId),
+      pin:await subjectDigest(JSON.stringify(['qa-1plus1-v1',memberId,accountKey,refs[i]]))};
+  }));
+  async function fixture(dir,source,field) {
+    let n=0;
+    const code=readFileSync(join(dir,source),'utf8').replace(/'[a-f0-9]{64}'/g,()=>"'"+owners[n++][field]+"'");
+    assert.equal(n,2);
+    const path=join(dir,'qa-'+source);
+    writeFileSync(path,code);
+    return import(path);
+  }
+  const {default:service}=await fixture(evidenceDir,'index.mjs','member');
+  const {accountCoupons:read}=await fixture(dist,'account-coupons.mjs','pin');
+  let historyStatus=404,storageReads=0;
+  const missing={fetch:async r=>{assert.equal(r.method,'GET');return new Response(null,{status:404})}};
+  const services={CAMPAIGN_GRANTS:missing,VERIFIED_PREMIUM_EVIDENCE:missing,
+    MEMBER_HISTORY:{fetch:async()=>new Response(null,{status:historyStatus})}};
+  const run=async(i,{owner=owners[i],access={},environment={}}={})=>{
+    const qa={...env,QA_LINE_CHANNEL_ID:'2012247942',QA_LIFF_ID:'2012247942-w3oDpgpB',
+      QA_STORAGE:{async get(key){
+        storageReads++;
+        assert.equal(key,'care-back-qa/v1/grant-audit/20261127-cc07/'+refs[i]+'/receipt-owner.json');
+        return {json:async()=>({accountKey:owner.accountKey,memberId:owner.memberId})};
+      }},
+      MY_STATUS_CARE_BACK_EVIDENCE:{fetch:r=>service.fetch(r,services)},...environment};
+    const {subject,accountKey}=owners[i];
+    return read(req(),qa,{...qaOwner,standard:i===0,subject,accountKey,...access},async()=>null);
+  };
+  const eligible=await run(0);
+  assert.equal(eligible.length,1);
+  assert.equal(eligible[0].id,'care-back-1plus1');
+  assert.equal(eligible[0].state,'eligible');
+  assert.equal(eligible[0].scopeLabel,'บัญชีทดสอบ');
+  assert.doesNotMatch(JSON.stringify(eligible),/test-owner|accountKey|memberId|CB_QA_/);
+  assert.deepEqual(await run(0),eligible);
+  assert.equal(storageReads,2);
+  assert.deepEqual(await run(1),[]); // already applied
+  for (const bad of [{owner:owners[1]},{owner:{...owners[0],memberId:owners[1].memberId}},
+    {access:{subject:secondary}},{owner:{...owners[0],memberId:'CB_QA_eligible'}},
+    {environment:{PRIVATE_HANDOFF_QA:'false'}},{environment:{QA_ENABLED:'false'}}])
+    assert.deepEqual(await run(0,bad),[]);
+  for (historyStatus of [200,403,503]) assert.deepEqual(await run(0),[]);
+  historyStatus=404;
+  for (now of [cutoff,cutoff+1]) assert.deepEqual(await run(0),[]);
 });
