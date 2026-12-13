@@ -28,15 +28,15 @@ export function isMarkedApplyProfileImage(env, event) {
   return env[APPLY_PROFILE_IMAGES] instanceof Set && env[APPLY_PROFILE_IMAGES].has(imageKey(event));
 }
 
-export function lineIntakeCommand(event = {}) {
+export function lineIntakeCommand(event = {}, allowNicknameEntry = true) {
   if (event.type !== "message" || event.message?.type !== "text" || event.source?.type !== "user") return "";
   const value = normalize(event.message.text);
-  if (renewal.test(value) || /^(?:ขอ|อยาก|ต้องการ)?สมัครสมาชิก(?:ครับ|ค่ะ|คะ)?$/.test(value)) return "regis";
+  if (allowNicknameEntry && (renewal.test(value) || /^(?:ขอ|อยาก|ต้องการ)?สมัครสมาชิก(?:ครับ|ค่ะ|คะ)?$/.test(value))) return "regis";
   return ["package", "regis", "apply"].includes(value) ? value : interestCommand(value);
 }
 
-export function lineIntakeTopic(event = {}, continuity = {}, now = Date.now()) {
-  const command = lineIntakeCommand(event);
+export function lineIntakeTopic(event = {}, continuity = {}, now = Date.now(), allowNicknameEntry = true) {
+  const command = lineIntakeCommand(event, allowNicknameEntry);
   if (command) return command;
   const state = continuity.matrix?.payload_json?.rich_menu_v1;
   const expires = Date.parse(state?.expires_at);

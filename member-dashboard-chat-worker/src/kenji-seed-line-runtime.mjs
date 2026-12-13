@@ -844,7 +844,8 @@ export async function handleKenjiSeedLineRequest(request, env = {}, ctx = null, 
     let menuCommandEnabled = Boolean(navigation && (autoReplyEnabled || supportReplyEnabled) && directUser &&
       eventMode !== "standby" && !redelivered && replyToken);
     const rawText = event?.message?.text || event?.postback?.displayText || event?.postback?.data || "";
-    const intakeCommand = lineIntakeCommand(event);
+    // Keep the existing knowledge route when the interactive form is disabled.
+    const intakeCommand = lineIntakeCommand(event, supportReplyEnabled);
     const positiveClause = kenjiPositiveClause(rawText);
     const routingText = positiveClause ?? rawText;
     const currentIntent = myStatus ? "membership_status" : emsAlbumQuestion ? "model_browse" : intakeCommand ? ({ package: "membership_package", regis: "private_membership_signup", apply: "model_application" }[intakeCommand])
@@ -869,7 +870,7 @@ export async function handleKenjiSeedLineRequest(request, env = {}, ctx = null, 
       continuity.matrix?.payload_json?.rich_menu_v1?.entry === "per_support_button" &&
       continuity.matrix?.payload_json?.rich_menu_v1?.topic === "support";
     const intakeTopic = !myStatus && !emsAlbumQuestion && !checkptsShortcut && !navigation && !support
-      ? lineIntakeTopic(event, replyContinuity) : "";
+      ? lineIntakeTopic(event, replyContinuity, Date.now(), supportReplyEnabled) : "";
     const intakeRequested = Boolean(intakeTopic);
     const intakeAge = Date.now() - Number(event.timestamp);
     let intakeEnabled = Boolean(intakeRequested && supportReplyEnabled && continuity.available === true && directUser &&
