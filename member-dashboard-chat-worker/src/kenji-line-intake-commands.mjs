@@ -1,4 +1,6 @@
-import { interestCommand, resolveInterestIntake } from "./kenji-interest-intake.mjs";
+import { interestCommand, resolveInterestIntake, nicknameQuestion, nicknameAnswer, thaiSpellingQuestion } from "./kenji-interest-intake.mjs";
+// Bare renewal commands belong to native OA and the existing SUPPORT route.
+const renewal = /^(?:สนใจ|ขอ|อยาก|ต้องการ)ต่ออายุสมาชิก(?:ครับ|ค่ะ|คะ)?$/;
 const WINDOW_MS = 30 * 60 * 1000;
 const ENTRY = "line_intake_command_v1";
 const COMMANDS = new Set(["package", "regis", "apply", "interest", "private_info"]);
@@ -26,14 +28,15 @@ export function isMarkedApplyProfileImage(env, event) {
   return env[APPLY_PROFILE_IMAGES] instanceof Set && env[APPLY_PROFILE_IMAGES].has(imageKey(event));
 }
 
-export function lineIntakeCommand(event = {}) {
+export function lineIntakeCommand(event = {}, allowNicknameEntry = true) {
   if (event.type !== "message" || event.message?.type !== "text" || event.source?.type !== "user") return "";
   const value = normalize(event.message.text);
+  if (allowNicknameEntry && (renewal.test(value) || /^(?:ขอ|อยาก|ต้องการ)?สมัครสมาชิก(?:ครับ|ค่ะ|คะ)?$/.test(value))) return "regis";
   return ["package", "regis", "apply"].includes(value) ? value : interestCommand(value);
 }
 
-export function lineIntakeTopic(event = {}, continuity = {}, now = Date.now()) {
-  const command = lineIntakeCommand(event);
+export function lineIntakeTopic(event = {}, continuity = {}, now = Date.now(), allowNicknameEntry = true) {
+  const command = lineIntakeCommand(event, allowNicknameEntry);
   if (command) return command;
   const state = continuity.matrix?.payload_json?.rich_menu_v1;
   const expires = Date.parse(state?.expires_at);
@@ -74,7 +77,7 @@ function packageText(catalog) {
     verified ? `• Standard ${standard[0].price_thb.toLocaleString("th-TH")} บาท / 1 ปี` : "• Standard อายุสมาชิกพื้นฐาน 1 ปี",
     verified ? `• Premium ${premium[0].price_thb.toLocaleString("th-TH")} บาท / 2 ปีรวม` : "• Premium อายุสมาชิกพื้นฐาน 2 ปี",
     "ค่าสมาชิกแยกจากค่าจองนายแบบครับ กลุ่มนายแบบที่ดูได้ขึ้นอยู่กับแพ็กเกจและสิทธิ์ที่ตรวจแล้ว ไม่ได้รวมสิทธิ์พิเศษทุกระดับ",
-    verified ? "ราคานี้เป็นข้อมูลสมัครใหม่ทั่วไป ถ้าเคยเป็นสมาชิก เปอร์จะตรวจสิทธิ์เดิมก่อนแจ้งยอดครับ" : "ราคาล่าสุดยังตรวจไม่ได้ เดี๋ยวเปอร์เช็กยอดให้ก่อนโอนครับ",
+    verified ? "ราคานี้เป็นข้อมูลสมัครใหม่ทั่วไป ถ้าเคยเป็นสมาชิก ผมจะตรวจสิทธิ์เดิมก่อนแจ้งยอดครับ" : "ราคาล่าสุดยังตรวจไม่ได้ เดี๋ยวผมเช็กยอดให้ก่อนโอนครับ",
   ].join("\n");
 }
 
@@ -100,6 +103,17 @@ export function resolveLineIntakeReply(event = {}, continuity = {}, catalog = nu
   if (!command && /(สลิป|ชำระ|โอน|จ่าย|คืนเงิน|refund|payment|paid|black\s*card|บัตรดำ|svip|\bvip\b|ร้องเรียน)/i.test(raw)) {
     answer = "ได้ครับ เดี๋ยวเปอร์ตรวจรายการและเงื่อนไขให้ก่อนนะครับ ถ้าโอนหรือส่งสลิปแล้ว ยังไม่ต้องโอนซ้ำครับ ข้อความนี้ยังไม่ยืนยันการชำระ สมาชิก หรือการจองครับ";
     handoff = true;
+  } else if (!command && topic === "regis" && prior.awaiting_nickname === true) {
+    const nickname = nicknameAnswer(event.message.text);
+    if (nickname === null) {
+      answer = thaiSpellingQuestion;
+    } else {
+      state.answers = { nickname };
+      state.awaiting_nickname = false;
+      answer = prior.renewal_request
+        ? "พิมพ์ MY STATUS เพื่อดูสถานะและวันหมดอายุของสมาชิกได้เลยครับ ยังไม่ต้องโอนซ้ำครับ"
+        : "เคยเป็นสมาชิกกับ MMD มาก่อนไหมครับ";
+    }
   } else if (topic === "apply") {
     answer = profileImage
       ? "รับรูปสมัครนายแบบในแชตนี้แล้วครับ เดี๋ยวเปอร์ดูโปรไฟล์และแจ้งขั้นตอนต่อให้ ถ้ามีข้อมูลเพิ่มเติมส่งต่อไว้ในแชตนี้ได้เลยครับ ยังไม่ถือว่าผ่านการคัดเลือกนะครับ"
@@ -114,8 +128,11 @@ export function resolveLineIntakeReply(event = {}, continuity = {}, catalog = nu
   } else if (command === "regis" || /^(?:สมัคร(?:สมาชิก)?|regis|standard|premium|สแตนดาร์ด|พรีเมียม)(?:ครับ|ค่ะ|คะ)?[.!?]*$/.test(raw)) {
     state.topic = "regis";
     state.selected_package = /standard|สแตนดาร์ด/.test(raw) ? "standard" : /premium|พรีเมียม/.test(raw) ? "premium" : "";
-    answer = (state.selected_package ? `สนใจ ${state.selected_package === "standard" ? "Standard" : "Premium"} ได้ครับ` : packageText(catalog) + careBack(now)) +
-      "\n\nเคยเป็นสมาชิกกับ MMD มาก่อนไหมครับ? คุยและส่งข้อมูลต่อในแชตนี้ได้เลย ยังไม่ต้องเข้าแอปหรือโอนเงินก่อนครับ";
+    state.awaiting_nickname = command === "regis";
+    state.renewal_request = renewal.test(raw);
+    answer = state.renewal_request ? nicknameQuestion :
+      (state.selected_package ? `สนใจ ${state.selected_package === "standard" ? "Standard" : "Premium"} ได้ครับ` : packageText(catalog) + careBack(now)) +
+      "\n\n" + (state.awaiting_nickname ? nicknameQuestion : "เคยเป็นสมาชิกกับ MMD มาก่อนไหมครับ? คุยและส่งข้อมูลต่อในแชตนี้ได้เลย ยังไม่ต้องเข้าแอปหรือโอนเงินก่อนครับ");
   } else {
     answer = "ได้ครับ เดี๋ยวเปอร์ตรวจข้อมูลเดิมและสรุปแพ็กเกจ ยอด พร้อมบัญชีรับเงินที่ถูกต้องให้ในแชตนี้ก่อนโอนครับ ถ้ามีรายการชำระอยู่แล้วไม่ต้องโอนซ้ำนะครับ";
     handoff = true;

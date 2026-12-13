@@ -83,7 +83,10 @@ export async function runApprovedCategoryTurn(env, event, initialRuntime, io) {
     try {
     const intakeContinuity = await io.continuity();
     const interestFollowup = lineIntakeTopic(routedEvent, intakeContinuity, now);
-    const intake = lineIntakeCommand(routedEvent) || (["interest", "private_info"].includes(interestFollowup) ? interestFollowup : "");
+    const nicknameFollowup = !topic && interestFollowup === 'regis' &&
+      intakeContinuity.matrix?.payload_json?.rich_menu_v1?.awaiting_nickname === true;
+    const intake = lineIntakeCommand(routedEvent) || (!topic && (nicknameFollowup ||
+      ["interest", "private_info"].includes(interestFollowup)) ? interestFollowup : "");
       const navigation = richMenuNavigation(event);
       if (event.type === 'postback' && event.postback?.data === QA_PUBLIC_ENTER) {
         const [runtime,owner] = await Promise.all([io.runtime(),io.owner(intakeContinuity)]);
@@ -112,7 +115,10 @@ export async function runApprovedCategoryTurn(env, event, initialRuntime, io) {
           decision = {...resolveMembershipStatusReply(truth,{inChatOnly, includeSummary:inChatOnly, verificationButton:inChatOnly}),intent:'approved_command',
             reply_source:inChatOnly?'category_my_status':'category_checkpts'};
         } else {
-          const catalog = intake === 'apply' ? null : await readLineIntakeCatalog(env,event);
+          if (nicknameFollowup && (lineIntakeTopic(routedEvent,continuity,now) !== 'regis' ||
+            continuity.matrix?.payload_json?.rich_menu_v1?.awaiting_nickname !== true))
+            return {decision:silent,attempted:false,delivered:false,deliveryStatus:null};
+          const catalog = intake === 'apply' || nicknameFollowup ? null : await readLineIntakeCatalog(env,event);
           const reply = resolveLineIntakeReply(routedEvent,continuity,catalog,now);
           decision = {...reply,intent:'approved_command',reply_source:`category_${intake}`};
         }
