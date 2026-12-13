@@ -786,13 +786,16 @@ export async function requestKenjiRuntimeStatus(env = {}) {
     if (!response.ok) return closed;
     const payload = await response.json().catch(() => null);
     if (!payload || payload.ok !== true || !payload.controls || typeof payload.controls !== "object") return closed;
-    if (restrictedReplyCategories(env) && !["model_keyword_auto_reply","line_oa_auto_reply","all_kenji_mutations"]
+    if (restrictedReplyCategories(env) && !["line_oa_auto_reply","all_kenji_mutations"]
       .every(k=>typeof payload.controls[k] === "boolean")) return closed;
     return {
       ok: true,
       controls: {
         line_oa_auto_reply: payload.controls.line_oa_auto_reply === true,
-        model_keyword_auto_reply: payload.controls.model_keyword_auto_reply === true,
+        // An absent model control blocks AI, not independent deterministic commands.
+        model_keyword_auto_reply: restrictedReplyCategories(env)
+          ? payload.controls.model_keyword_auto_reply !== false
+          : payload.controls.model_keyword_auto_reply === true,
         all_kenji_mutations: payload.controls.all_kenji_mutations === true,
       },
     };
@@ -1787,7 +1790,7 @@ async function findExistingLineEvent(env = {}, eventId = "", inboxId = "", optio
     return null;
   }
   const payload = await response.json().catch(() => ({}));
-  if (options.throwOnUnavailable && (!Array.isArray(payload?.records) || payload.offset ||
+  if (restrictedReplyCategories(env) && options.throwOnUnavailable && (!Array.isArray(payload?.records) || payload.offset ||
       payload.records.some(row=>!row?.id))) throw new Error("invalid_inbox_lookup");
   return Array.isArray(payload?.records) ? payload.records[0] || null : null;
 }

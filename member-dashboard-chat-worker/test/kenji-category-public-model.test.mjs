@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {runApprovedCategoryTurn} from '../src/kenji-category-turn.mjs';
 import {categoryReplyTransportAllowed} from '../src/kenji-reply-category-gate.mjs';
 import {QA_PUBLIC_ENTER,replyEvidence,revokeOtherMenu} from '../src/kenji-public-session.mjs';
-import {claimKenjiModelEvent,KenjiModelIdempotency} from '../src/index.js';
+import {claimKenjiModelEvent,KenjiModelIdempotency,requestKenjiRuntimeStatus} from '../src/index.js';
 
 const prompt='ชวนคุยเรื่องงานอดิเรกหน่อย';
 const answer='ช่วงนี้คุณชอบทำงานอดิเรกอะไรครับ?';
@@ -54,6 +54,18 @@ async function run({text=prompt,on=true,initial=clear,fresh=[clear,clear],owner=
   });
   return {calls,...decision};
 }
+
+test('missing model control leaves independent commands enabled but cannot permit AI',async()=>{
+  const runtime=await requestKenjiRuntimeStatus({KENJI_LINE_REPLY_CATEGORY_MODE:'approved_qa_promo',
+    INTERNAL_TOKEN:'fixture',ADMIN_WORKER:{fetch:async()=>Response.json({ok:true,
+      controls:{line_oa_auto_reply:false,all_kenji_mutations:false}})}});
+  assert.equal(runtime.ok,true);
+  assert.equal(runtime.controls.model_keyword_auto_reply,true);
+  const denied=await run({initial:runtime});
+  assert.deepEqual([denied.calls.model,denied.calls.send],[0,0]);
+  const status=await run({text:'MY STATUS',initial:runtime,fresh:[runtime,runtime],membership:true});
+  assert.deepEqual([status.calls.model,status.calls.send],[0,1]);
+});
 
 test('one Public allowlisted conversation invokes existing model and sender once',async()=>{
   const r=await run();
