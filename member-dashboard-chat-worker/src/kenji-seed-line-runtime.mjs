@@ -600,8 +600,10 @@ async function sendReply(env = {}, replyToken = "", replyText = "", replyButton 
   if (!token || !reply || !answer) return { ok: false, error: "reply_not_configured" };
   const membershipMessage = oaMembershipMessage(env, env[CATEGORY_REPLY_GRANT], answer);
   const careBackStatusButton = restrictedReplyCategories(env) &&
-    replyButton?.label === 'เช็กสิทธิ์และต่ออายุ' &&
-    replyButton.uri === 'https://www.mmdbkk.com/member/liff?intent=status&world=public' &&
+    ((replyButton?.label === 'เช็กสิทธิ์และต่ออายุ' &&
+      replyButton.uri === 'https://www.mmdbkk.com/member/liff?intent=status&world=public') ||
+      (replyButton?.label === 'ดูข้อเสนอต่ออายุ' && env.KENJI_LINE_LIFF_MEMBERSHIP_ENABLED === 'true' &&
+       replyButton.uri === 'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&view=package')) &&
     answer.split('\n').at(-1) === replyButton.uri;
   const membershipButton = restrictedReplyCategories(env) && replyButton?.label === 'เปิด My MMD' && [
     'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview',
@@ -609,7 +611,7 @@ async function sendReply(env = {}, replyToken = "", replyText = "", replyButton 
   ].includes(replyButton?.uri);
   const careBackStatusCard = careBackStatusButton ? {
     type: 'flex',
-    altText: 'MY MMD · เช็กสิทธิ์และต่ออายุ',
+    altText: 'MY MMD · ' + replyButton.label,
     contents: {
       type: 'bubble',
       body: { type: 'box', layout: 'vertical', spacing: 'md', contents: [

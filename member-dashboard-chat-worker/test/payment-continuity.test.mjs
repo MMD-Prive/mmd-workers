@@ -74,11 +74,13 @@ test('do not convert evidence, status, external links or amounts into payment CT
   assert.equal(oaMembershipChoice(event('มัดจำงาน'),{...env,KENJI_LINE_LIFF_MEMBERSHIP_ENABLED:'false'}),'');
 });
 test('CARE BACK alias reuses deadline, CTA and promotion switch',async()=>{
-  const end=Date.parse('2026-12-14T00:00:00+07:00');
+  const end=Date.parse('2027-01-01T00:00:00+07:00');
   assert.equal(isExplicitCategoryCommand(event('ต่อโปร CARE BACK'),env),true);
   const r=await chat('ต่อโปร CARE BACK',{time:end-1});
-  assert.ok(r.delivered);assert.deepEqual(r.sent,(await chat('CARE BACK',{time:end-1})).sent);
-  assert.match(r.sent[0].answer,/13 ธ.ค. 2569/);
+  assert.ok(r.delivered);assert.equal(r.sent[0].button.uri,'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&view=package');
+  assert.match((await chat('1+1',{time:end-1})).sent[0].button.uri,/intent=status/);
+  assert.match((await chat('+90 วัน',{time:Date.parse('2026-12-14T00:00:00+07:00')})).sent[0].answer,/31 ธ.ค. 2569/);
+  assert.match(r.sent[0].answer,/31 ธ.ค. 2569/);
   assert.equal((await chat('ต่อโปร CARE BACK',{time:end})).sent.length,0);
   assert.equal((await chat('ต่อโปร CARE BACK',{config:{KENJI_LINE_APPROVED_PROMO_ENABLED:'false'}})).sent.length,0);
 });
@@ -143,7 +145,7 @@ test('renewal colloquialisms and campaign aliases',async()=>{
   assert.equal((await chat('ต่ออายุหน่อยครับ')).decision.membership_choice,'renew');
   for(const text of ['ต่อ CARE BACK','+90 วัน','1 + 1 ปี','1+1']){
     const r=await chat(text);assert.equal(r.decision.reply_source,'care_back_canonical_public');
-    assert.equal((await chat(text,{time:Date.parse('2026-12-14T00:00:00+07:00')})).sent.length,0);
+    assert.equal((await chat(text,{time:Date.parse('2027-01-01T00:00:00+07:00')})).sent.length,0);
   }
 });
 
@@ -161,7 +163,7 @@ test('a sent payment report or new pending proof suppresses the next payment CTA
   }
 });
 
-test('Per quotes price, only an owned history link follows deposit or a payment report',async()=>{
+test('Per quotes price, owned history for deposit, status only after reporting a payment',async()=>{
   const config={MEMBER_PAGES_WORKER:{fetch:async()=>assert.fail()}};
   let reads=0;
   const io={canReviewJobs:async s=>{assert.equal(s,event('').source.userId);reads++;return true;}};
@@ -172,15 +174,21 @@ test('Per quotes price, only an owned history link follows deposit or a payment 
   const report=await chat('ชำระเงินเรียบร้อยครับ',{config,io});
   assert.match(report.decision.text,/ไม่ต้องโอนซ้ำ/);
   const last=await chat('ชำระส่วนที่เหลือ',{config,io,state:report.state});
-  for(const turn of [deposit,last]){
+  for(const turn of [deposit]){
     assert.equal(turn.sent.length,1);
     assert.equal(turn.decision.membership_choice,'job_history');
     assert.match(JSON.stringify(turn.sent),/intent=continue_payment&view=job_history/);
     assert.doesNotMatch(JSON.stringify(turn.sent),/checkout|amount=|session_id|บาท|ยืนยันยอดแล้ว/);
   }
-  assert.equal(reads,2);
-  assert.equal((await chat('ชำระเงิน',{config,io,state:last.state})).decision.membership_choice,'reported');
+  assert.equal(reads,1);
+  assert.equal(last.decision.membership_choice,'reported');
+  for(const word of ['ชำระเงิน','มัดจำงาน','ต่อโปร CARE BACK','ต่ออายุสมาชิก','ซื้อแพ็กเกจ','สมัครสมาชิก']){
+    const result=await chat(word,{config,io,state:last.state});
+    assert.equal(result.decision.membership_choice,'reported',word);
+    assert.equal(result.sent[0].type,'text');
+    assert.doesNotMatch(result.sent[0].text,/https/);
+  }
   assert.equal((await chat('มัดจำงาน',{config,io:{canReviewJobs:async()=>false}})).decision.membership_choice,'wait_job');
   assert.equal((await chat('มัดจำงาน',{config,io:{...io,owner:async()=>({ok:true,active:true})}})).sent.length,0);
-  assert.equal(reads,2);
+  assert.equal(reads,1);
 });

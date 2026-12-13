@@ -245,7 +245,7 @@ async function airtableFetch(env, url, init = {}) {
   });
   const response = env.AIRTABLE_HTTP?.fetch ? await env.AIRTABLE_HTTP.fetch(request) : await fetch(request);
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
+  if (!response.ok || (init.redirect === "manual" && response.redirected)) {
     const error = new Error(`airtable_${response.status}`);
     error.status = response.status;
     throw error;
@@ -273,12 +273,12 @@ async function findPayment(env, paymentRef) {
   return findFirstByFields(env, airtableTable(env, "payments"), ["payment_ref", "Payment Reference"], paymentRef);
 }
 
-async function findProofsForUpload(env, paymentRef) {
-  if (!airtableReady(env)) return [];
+export async function findProofsForUpload(env, paymentRef) {
+  if (!airtableReady(env)) throw Object.assign(new Error("payment_proof_lookup_unavailable"), { status: 503 });
   const url = new URL(`${AIRTABLE_API}/${encodeURIComponent(clean(env.AIRTABLE_BASE_ID))}/${encodeURIComponent(airtableTable(env, "proofs"))}`);
   url.searchParams.set("filterByFormula", `{payment_ref}='${formulaValue(paymentRef)}'`);
   url.searchParams.set("pageSize", "20");
-  const data = await airtableFetch(env, url.toString(), { method: "GET" });
+  const data = await airtableFetch(env, url.toString(), { method: "GET", redirect: "manual" });
   if (data.offset || !Array.isArray(data.records)) throw Object.assign(new Error("payment_proof_candidates_incomplete"), { status: 503 });
   return data.records;
 }
@@ -815,7 +815,7 @@ async function handleSlipEvidenceIntake(request, env, downstream) {
       const file = fileFromForm(form);
       if (file && file.size > MAX_FILE_BYTES) return failAfterAuth("slip_file_too_large", 413);
       const imageHash = file ? bytesToHex(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())) : "";
-      const priorProofs = await findProofsForUpload(env, paymentRef);
+      const priorProofs = airtableReady(env) ? await findProofsForUpload(env, paymentRef) : [];
       const existing = imageHash ? priorProofs.find(proof => paymentProofIdentity(proof).hash === imageHash) : priorProofs[0];
       if (existing) {
         const proof = proofSnapshot(existing);
