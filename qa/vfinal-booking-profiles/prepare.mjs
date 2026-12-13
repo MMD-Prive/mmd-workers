@@ -1,4 +1,5 @@
 // Offline patch against the exact staging modules. No secret, upload or configuration commands.
+import {confirmLineFirst} from './line-confirmation.mjs';
 import fs from 'node:fs';
 import {assertSource} from './preflight.mjs';
 import path from 'node:path';
@@ -40,7 +41,7 @@ export function adapt(files){
     const resolvedSubject=lane==='sigil'?data.line_user_id:fixture;`);
   native=replace(native,'{line_user_id:fixture,','{line_user_id:resolvedSubject,');
   out['qa-native-entry.mjs']="import {laneFor,routes,isR5Path} from './shared.mjs';\nimport {servePreview} from './member-preview.mjs';\n"+native;
-  return out;
+  return {...out, ...confirmLineFirst(out)};
 }
 export function prepareLocal(){
   const base=['qa-native-entry.mjs','vfinal-qa-authority.mjs','vfinal-line-qa-entry.mjs'];
