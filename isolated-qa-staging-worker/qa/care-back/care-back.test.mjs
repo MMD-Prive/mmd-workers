@@ -43,7 +43,7 @@ const {CAMPAIGN,PHASE2_CONFIRMED_BEFORE_MS:cutoff} = await import(join(dist,'scr
 const origin = 'https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev';
 const path = '/api/member/app/coupons';
 const primary = 'U'+'1'.repeat(32), secondary = 'U'+'2'.repeat(32);
-const env = {QA_ENABLED:'true',PRIVATE_HANDOFF_QA:'true',QA_LINE_SUBJECT:primary,
+const env = {QA_CARE_BACK_SOURCE:'fixture',QA_ENABLED:'true',PRIVATE_HANDOFF_QA:'true',QA_LINE_SUBJECT:primary,
   PRIVATE_QA_VERIFIED_FIXTURE_CLIENT:'qa-private-line-fixture',
   PRIVATE_QA_CLIENT_BY_SUBJECT:{[secondary]:'qa-private-line-second-fixture'},AIRTABLE_API_KEY:'unit'};
 const req = (suffix='',options) => new Request(origin+path+suffix,options);

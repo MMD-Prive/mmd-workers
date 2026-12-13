@@ -1,3 +1,5 @@
+import { readCareBackCoupons } from "../member-pages-worker/src/vfinal-care-back.js";
+import evidenceCore from "../my-status-care-back-evidence-worker/index.mjs";
 import { readBoundedJsonObject } from "../member-pages-worker/src/bounded-json.js";
 import { verifyLineIdToken } from "../member-pages-worker/src/line-id-token-verification.js";
 import { handleLiffRenewalCard } from "../member-pages-worker/src/liff-renewal-card.js";
@@ -68,7 +70,7 @@ async function realPayProfile(env, lineSubject) {
   // "none" is a confirmed answer (this member has no SĪGIL package), not a failure.
   if (!["none","active","grace","expired"].includes(world.state) || typeof data.memberId !== "string" ||
       !data.memberId.trim() || qaRecord.test(data.memberId)) return {error:503};
-  return {world,memberId:data.memberId,simulated:data.simulated === true};
+  return {world,memberId:data.memberId,simulated:data.simulated === true || data.synthetic === true};
 }
 
 async function memberProfile(env, link) {
@@ -190,10 +192,63 @@ async function realHomeMembership(request, env) {
   return json({member: member.world, ...(member.simulated ? {simulated:true} : {}), offer: offer ? {amount: data.amount_thb, expiresAt: data.new_expires_at} : null});
 }
 
+// Private service call from the isolated gateway only. Existing QA fixtures
+// and the wallet switcher are intentionally not part of the verified path.
+async function verifiedCareBack(request, env) {
+  if (request.method !== "POST") return fail(405);
+  const secret = env.QA_HOME_MEMBERSHIP_SECRET;
+  if (typeof secret !== "string" || secret.length < 32 ||
+      request.headers.get(homeMembershipHeader) !== secret) return fail(403);
+  if (env.QA_PAY_REAL_PROFILE !== "true") return fail(503);
+  const body = await readBoundedJsonObject(request,256);
+  if (!body.ok || !body.value || typeof body.value.lineSubject !== "string" ||
+      !subject.test(body.value.lineSubject) ||
+      Object.keys(body.value).some(key=>!["lineSubject","status"].includes(key))) return fail(400);
+  const {lineSubject, status} = body.value;
+  if (status !== undefined && (typeof status !== "string" || !/^cb90-[a-f0-9]{64}$/.test(status))) return fail(400);
+  const profile = await realPayProfile(env,lineSubject);
+  if (profile.error) return fail(profile.error);
+  const {memberId,world} = profile;
+  if (profile.simulated || !/^[A-Za-z0-9_-]{1,128}$/.test(memberId) ||
+      /^(?:CB_QA_|QA[-_]|MMD-STAGING-)/i.test(memberId) || !world.expiresAt ||
+      !["Standard","Premium"].includes(world.tier)) return fail(403);
+
+  // Separate read-only sources. Never use MY_STATUS_CARE_BACK_EVIDENCE
+  // on this host because its legacy service resolves synthetic scenarios.
+  const sources = {};
+  const bindings = {
+    MEMBER_HISTORY: env.QA_VERIFIED_MEMBER_HISTORY,
+    CAMPAIGN_GRANTS: env.QA_VERIFIED_CAMPAIGN_GRANTS,
+    VERIFIED_PREMIUM_EVIDENCE: env.QA_VERIFIED_PREMIUM_EVIDENCE,
+  };
+  for (const [key,source] of Object.entries(bindings)) {
+    if (!source?.fetch) return fail(503);
+    sources[key] = {async fetch(req) {
+      const res = await source.fetch(req);
+      if (res.status !== 200) return fail(503);
+      const record = await res.json();
+      if (key === "MEMBER_HISTORY" && (record?.expiry !== world.expiresAt ||
+          record?.memberState !== world.tier.toLowerCase())) return fail(503);
+      return Response.json(record);
+    }};
+  }
+  const identity = await crypto.subtle.digest("SHA-256",new TextEncoder().encode("qa-receipt:"+lineSubject));
+  const identityHash = Array.from(new Uint8Array(identity),b=>b.toString(16).padStart(2,"0")).join("");
+  const input = new Request(origin+"/api/member/app/coupons"+(status ? "?status="+status : ""));
+  const response = await readCareBackCoupons(input,
+    {MY_STATUS_CARE_BACK_EVIDENCE:{fetch:req=>evidenceCore.fetch(req,sources)}},
+    async()=>({memberId,lineUserId:lineSubject,identityHash}), async()=>[]);
+  if (response.status !== 200) return fail(503);
+  response.headers.set("x-mmd-qa-source","verified-care-back");
+  return response;
+}
+
 export default {
   async fetch(request, env) {
     try {
       const url = new URL(request.url);
+      if (url.href === "https://member-pages-line-qa.internal/home/verified-care-back")
+        return await verifiedCareBack(request,env);
       if (url.href === realMemberMatchURL) return await realMemberMatch(request, env);
       if (url.href === "https://member-pages-line-qa.internal/home/membership") return await homeMembership(request, env);
       if (url.origin !== origin || ![start, membership, renewal].includes(url.pathname)) return fail(404);

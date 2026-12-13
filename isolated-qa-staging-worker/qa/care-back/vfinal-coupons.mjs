@@ -14,13 +14,33 @@ export async function vfinalCoupons(request, env, stageAccess, readCheckout) {
   if (request.method !== 'GET') return fail(405);
   const statusRef = url.searchParams.get('status');
   if (url.search && (url.searchParams.size !== 1 || !/^cb90-[a-f0-9]{64}$/.test(statusRef))) return fail(400);
-  if ((request.headers.get('cookie')?.match(/(?:^|;\s*)__Host-mmd-qa=/g) || []).length > 1) return fail(403);
+  if ((request.headers.get('cookie')?.match(/(?:^|;\s*)__Host-mmd-qa\s*=/g) || []).length > 1) return fail(403);
   try {
     // The same linked session and directory as membership. Never use the
     // presentation alias, premiumSubject, query or headers as wallet owner.
     const access = await stageAccess(request, env, true);
     if (access.status !== 200) return fail([401,403].includes(access.status) ? access.status : 503);
     if (!access.subject || !access.privateMember) return fail(403);
+    // The hosted verified run is selected by server configuration only.
+    // Never merge a demo wallet, alias or D1 checkout into this response.
+    if (env.QA_CARE_BACK_SOURCE === 'verified') {
+      const secret = env.QA_HOME_MEMBERSHIP_SECRET;
+      if (env.PRIVATE_HANDOFF_QA !== 'true' ||
+          env.QA_LIFF_ID !== '2012247942-w3oDpgpB' || env.QA_LINE_CHANNEL_ID !== '2012247942' ||
+          !env.QA_MEMBER_PAGES?.fetch || typeof secret !== 'string' || secret.length < 32)
+        return fail(503);
+      const res = await env.QA_MEMBER_PAGES.fetch(new Request('https://member-pages-line-qa.internal/home/verified-care-back', {
+        method:'POST', redirect:'manual', signal:AbortSignal.timeout(7500),
+        headers:{'Content-Type':'application/json','x-mmd-qa-home-membership-secret':secret},
+        body:JSON.stringify({lineSubject:access.subject,...(statusRef ? {status:statusRef} : {})})
+      }));
+      if (res.status !== 200 || res.headers.get('x-mmd-qa-source') !== 'verified-care-back')
+        return fail(res.status === 403 ? 403 : 503);
+      return new Response(res.body,{headers:{...headers,'Content-Type':'application/json',
+        'Referrer-Policy':'no-referrer','X-MMD-QA-Source':'verified-care-back'}});
+    }
+    // Missing or misspelled configuration must never select the QA ledger.
+    if (env.QA_CARE_BACK_SOURCE !== 'fixture') return fail(503);
     if (statusRef) {
       // MY STATUS is independent of the discount wallet. The checkout reader
       // can only load this session's original receipt, never a URL-selected one.

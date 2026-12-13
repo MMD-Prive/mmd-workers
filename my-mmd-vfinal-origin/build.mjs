@@ -10,6 +10,7 @@
 // The output is a Worker with static assets. It is never deployed by this script.
 //   node my-mmd-vfinal-origin/build.mjs --out <dir>
 import assert from 'node:assert/strict';
+import {customerRuntime} from './customer-runtime.mjs';
 import {createHash} from 'node:crypto';
 import {mkdirSync, writeFileSync, readFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
@@ -59,7 +60,7 @@ export function moduleFiles() {
   return files;
 }
 // Skin files the staging gateway reads by digest from the skin Worker.
-export const skinDigests = () => Object.fromEntries(Object.keys(digests).filter(key => !Object.hasOwn(localFiles, key))
+export const skinDigests = () => Object.fromEntries(Object.keys(digests).filter(key => key !== 'qa-booking.js' && !Object.hasOwn(localFiles, key))
   .sort(byCodePoint).map(key => [key, digests[key]]));
 
 // Production-only runtime changes, applied to the staging V Final text at build time.
@@ -208,7 +209,7 @@ export function buildOrigin(files = applyRuntimePatches(moduleFiles()), skin = s
     assert.ok(SAFE.test(out), 'unsafe path: ' + key);
     assert.ok(typeOf(out), 'unknown type: ' + key);
     assert.ok(!staged.has(out), 'duplicate path: ' + out);
-    staged.set(out, rebase(key, bytes));
+    staged.set(out, rebase(key, customerRuntime(key, bytes)));
   }
   const html = staged.get('index.html').toString('utf8');
   assert.ok(html.includes(`<base href="${PLACEHOLDER}">`), 'index base not rebased');
