@@ -1,0 +1,407 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { register } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { compose, composeEvidence } from './compose-616b516a.mjs';
+
+const here = fileURLToPath(new URL('.',import.meta.url));
+const root = join(here,'../..');
+const work = mkdtempSync(join(tmpdir(),'care-qa-test-'));
+const dist = join(work,'modules');
+const base = process.env.CARE_QA_616_MODULES;
+register('../../staging-entry-test-loader.mjs',import.meta.url);
+if (base) {
+  // Exercise the exact hosted modules in isolation. No Cloudflare or D1 calls.
+  const manifest = compose(base,join(work,'delta'));
+  assert.equal(manifest.deltaOnly,true);
+  for (const name of ['qa-home-wallet-readers.mjs','qa-pr3534.mjs','auth-worker/src/paid-term-scope.mjs',
+    'premium-official-verify-sandbox.mjs','payments-worker/care-back-premium90-authority.mjs',
+    'private-handoff/customer-identity.mjs','staging-access.mjs']) cpSync(join(base,name),join(dist,name));
+  cpSync(join(work,'delta/modules'),dist,{recursive:true});
+} else {
+  // Git CI has no hosted export. Only the checkout offer lookup is a stub.
+  mkdirSync(dist);
+  for (const name of ['vfinal-coupons.mjs','care-qa-scenarios.mjs','premium-d1-qa.mjs'])
+    cpSync(join(here,name),join(dist,name));
+  for (const name of ['qa-home-wallet-readers.mjs','private-handoff/customer-identity.mjs'])
+    cpSync(join(root,name),join(dist,name));
+  for (const name of ['scripts/care-back-phase2-premium-preview.mjs','shared/renewal-final-call.mjs',
+    'payments-worker/care-back-premium90-authority.mjs']) cpSync(join(root,'..',name),join(dist,name));
+  writeFileSync(join(dist,'premium-official-verify-sandbox.mjs'),
+    'export function checkoutPremiumOffer(r){return r.packageCode==="premium" ? r.offer : null}');
+}
+
+const {vfinalCoupons} = await import(join(dist,'vfinal-coupons.mjs'));
+const {assessCare,readScenarios} = await import(join(dist,'care-qa-scenarios.mjs'));
+const {premiumD1Qa} = await import(join(dist,'premium-d1-qa.mjs'));
+const {subjectDigest,linkedCustomerId} = await import(join(dist,'private-handoff/customer-identity.mjs'));
+const {CAMPAIGN,PHASE2_CONFIRMED_BEFORE_MS:cutoff} = await import(join(dist,'scripts/care-back-phase2-premium-preview.mjs'));
+const origin = 'https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev';
+const path = '/api/member/app/coupons';
+const primary = 'U'+'1'.repeat(32), secondary = 'U'+'2'.repeat(32);
+const env = {QA_ENABLED:'true',PRIVATE_HANDOFF_QA:'true',QA_LINE_SUBJECT:primary,
+  PRIVATE_QA_VERIFIED_FIXTURE_CLIENT:'qa-private-line-fixture',
+  PRIVATE_QA_CLIENT_BY_SUBJECT:{[secondary]:'qa-private-line-second-fixture'},AIRTABLE_API_KEY:'unit'};
+const req = (suffix='',options) => new Request(origin+path+suffix,options);
+const access = async () => ({status:200,subject:primary,privateMember:true,premiumSubject:secondary});
+const promo = {campaign_code:'6-years-care-back',code:'CART99',status:'active',used_count:0,
+  expires_at:'2099-01-27',approved_discount_percent:5,model_level:'Standard',job_format:'PN',
+  qa_wallet_owner:'qa-home-primary-v1'};
+
+test('wallet owner is the verified subject, never the display alias, even on a second page',async t=>{
+  let rows=[promo], calls=0;
+  t.mock.method(globalThis,'fetch',async (url,init)=>{
+    assert.equal(init.method ?? 'GET','GET');
+    assert.match(url.searchParams.get('filterByFormula'),/qa-home-primary-v1/);
+    calls++;
+    return Response.json(calls===1 ? {records:[],offset:'next'} : {records:rows.map(fields=>({fields}))});
+  });
+  const res=await vfinalCoupons(req(),env,access);
+  assert.equal(res.status,200);
+  assert.equal(calls,2);
+  assert.equal(res.headers.get('vary'),'Cookie');
+  assert.match(res.headers.get('cache-control'),/no-store/);
+  const json=await res.json();
+  assert.equal(json.data.resolution,'resolved');
+  assert.equal(json.data.coupons[0].state,'available');
+  assert.equal(json.data.coupons[0].approvedDiscountPercent,5);
+  assert.doesNotMatch(JSON.stringify(json),/CART99|owner|member_id|cta|primary-v1/);
+  for (const bad of [[{...promo,qa_wallet_owner:'other'}],[promo,promo],[{...promo,approved_discount_percent:10}]]) {
+    rows=bad;
+    assert.equal((await vfinalCoupons(req(),env,access)).status,503);
+  }
+  rows=[];
+  assert.deepEqual((await (await vfinalCoupons(req(),env,access)).json()).data.coupons,[]);
+});
+for(const [status,state] of [['used','used'],['expired','expired'],['revoked','voided'],['invalid','voided']]){
+  test('secondary owner / '+status+' cannot redeem',async t=>{
+    const owner=await subjectDigest('qa-home-wallet-v1:'+secondary);
+    t.mock.method(globalThis,'fetch',async url=>{
+      assert.ok(url.searchParams.get('filterByFormula').includes(owner));
+      return Response.json({records:[{fields:{...promo,status,qa_wallet_owner:owner}}]});
+    });
+    const r=await vfinalCoupons(req(),env,async()=>({...await access(),subject:secondary}));
+    const [item]=(await r.json()).data.coupons;
+    assert.equal(item.state,state);
+    assert.equal(item.cta,undefined);
+    assert.equal(item.approvedDiscountPercent,undefined);
+  });
+}
+test('refuse expired, unauthorised, ambiguous, non-QA, write and owner-selector requests before wallet access',async t=>{
+  const net=t.mock.method(globalThis,'fetch',async()=>{throw Error('unexpected fetch')});
+  for(const [r,e,code] of [[req('?owner=another'),env,400],[req('',{method:'POST'}),env,405],
+    [req('',{headers:{cookie:'__Host-mmd-qa=a; __Host-mmd-qa=b'}}),env,403],
+    [req(),{},404],[new Request('https://other.invalid'+path),env,404]])
+    assert.equal((await vfinalCoupons(r,e,access)).status,code);
+  for(const status of [401,403,503])
+    assert.equal((await vfinalCoupons(req(),env,async()=>({status}))).status,status);
+  assert.equal(net.mock.callCount(),0);
+});
+
+const id='member-a', ref='signup-a';
+const before='2028-12-01T00:00:00.000Z',after='2029-03-01T00:00:00.000Z';
+function example(confirmed,applied=false) {
+  return {accountChecked:true,memberId:id,accountExpiry:(applied?after:before).slice(0,10),
+    onePlusOne:{signupDate:'2026-09-29',grantState:applied?'applied':'absent'},
+    premium90:{memberId:id,memberState:'premium',evidenceSourcesReady:true,historyComplete:true,
+      grantState:applied?'applied':'absent',evidence:[{memberId:id,paymentRef:ref,tier:'premium',
+        action:'signup',disposition:'confirmed',authoritative:true,provenPaidLowerBoundAt:'2026-12-01T00:00:00Z',
+        earliestProvenConfirmedAt:new Date(confirmed).toISOString()}],
+      entitlement:{memberId:id,id:'term',paymentRef:ref,tier:'premium',uniqueCurrentTerm:true,
+        revision:'2',expireAt:applied?after:before},
+      ...(applied?{receipt:{memberId:id,campaign:CAMPAIGN,paymentRef:ref,entitlementId:'term',revision:'2',before,after}}:{})}};
+}
+
+test('#3525 uses Bangkok midnight, includes Dec 14–31 and preserves the original signup cutoff',()=>{
+  assert.equal(cutoff,Date.parse('2027-01-01T00:00:00+07:00'));
+  for(const time of [Date.parse('2026-12-14T00:00:00+07:00'),cutoff-1])
+    assert.deepEqual(assessCare(example(time),id,time),{onePlusOne:'check',premium90:'eligible'});
+  for(const time of [cutoff,cutoff+1])
+    assert.deepEqual(assessCare(example(time),id,time),{onePlusOne:'closed',premium90:'review'});
+  const x=example(cutoff-1);
+  x.premium90.entitlement.paymentRef='unrelated';
+  assert.equal(assessCare(x,id,cutoff).premium90,'review');
+  x.onePlusOne.signupDate='2026-09-30';
+  assert.equal(assessCare(x,id,cutoff-1).onePlusOne,'outside');
+  assert.equal(assessCare(x,id,cutoff-2).premium90,'review');
+  x.onePlusOne.grantState='unknown';
+  assert.equal(assessCare(x,id,cutoff-1).onePlusOne,'review');
+});
+test('existing grants remain after midnight, verified expiry comes only from the matching paid term',()=>{
+  const x=example(cutoff-1,true);
+  const saved=structuredClone(x);
+  for(let i=0;i<3;i++) assert.deepEqual(assessCare(x,id,cutoff+i),
+    {onePlusOne:'applied',premium90:'applied',expiresAt:after.slice(0,10)});
+  assert.deepEqual(x,saved);
+  delete x.premium90.receipt;
+  assert.equal(assessCare(x,id,cutoff).premium90,'recorded');
+  x.premium90.evidence[0].memberId='other';
+  assert.equal(assessCare(x,id,cutoff).premium90,'review');
+});
+test('mismatched or insufficient evidence never projects a new entitlement or private expiry',()=>{
+  for(const edit of [x=>x.memberId='b',x=>x.accountChecked=false,x=>x.accountExpiry='2030-01-01',
+    x=>x.premium90.entitlement.memberId='b',x=>x.premium90.historyComplete=false,
+    x=>x.premium90.receipt.campaign='wrong',x=>x.premium90.receipt.memberId='other',
+    x=>x.premium90.receipt.paymentRef='b',x=>x.premium90.receipt.entitlementId='b',
+    x=>x.premium90.receipt.before=after,x=>x.premium90.receipt.revision='3',
+    x=>x.premium90.evidence[0].memberId='b',x=>x.premium90.evidence[0].authoritative=false,
+    x=>x.premium90.evidence.push(x.premium90.evidence[0])]){
+    const row=example(cutoff-1,true); edit(row);
+    const result=assessCare(row,id,cutoff);
+    assert.equal(result.premium90,'review'); assert.equal(result.expiresAt,undefined);
+  }
+});
+
+function isolatedD1(t) {
+  const db = new DatabaseSync(':memory:');
+  t.after(()=>db.close());
+  db.exec('PRAGMA foreign_keys=ON');
+  db.exec(readFileSync(join(here,'fixture-schema.sql'),'utf8'));
+  const d1 = {
+    prepare(sql) {
+      return {bind(...values) {
+        const stmt=db.prepare(sql);
+        return {run:()=>stmt.run(...values), all:async()=>({results:stmt.all(...values)})};
+      }};
+    },
+    async batch(queries) {
+      db.exec('BEGIN');
+      try { for(const query of queries) query.run(); db.exec('COMMIT'); }
+      catch(e) { db.exec('ROLLBACK'); throw e; }
+    }
+  };
+  const changes = ()=>db.prepare('SELECT total_changes() AS n').get().n;
+  const count = ()=>db.prepare('SELECT count(*) AS n FROM qa_grant_history').get().n;
+  return {db,d1,changes,count};
+}
+const account='a'.repeat(64);
+const checkout=()=>({packageCode:'premium',ref:'QA-'+crypto.randomUUID(),offer:{amountThb:2999,totalYears:2}});
+for(const afterCutoff of [false,true]){
+  test('D1 approval at cutoff '+(afterCutoff?'exactly':'minus 1 ms')+' and multiple read-only MY STATUS requests',async t=>{
+    const {d1,changes,count}=isolatedD1(t);
+    const record=checkout();
+    const qa=premiumD1Qa(d1,account,record,afterCutoff);
+    assert.equal(await qa.status(),null);
+    const [first,...retries]=await Promise.all([qa.confirm(),qa.confirm(),qa.confirm()]);
+    for(const result of retries) assert.deepEqual(result,first);
+    assert.equal(first.audit.confirmedAt,cutoff-(afterCutoff?0:1));
+    assert.equal(first.revision,afterCutoff?1:2);
+    assert.equal(first.grant?.days??0,afterCutoff?0:90);
+    assert.equal(Date.parse(first.term.effectiveExpiry)-Date.parse(first.term.baseExpiry),
+      afterCutoff?0:90*86400000);
+    const total=changes();
+    for(let i=0;i<5;i++) assert.deepEqual(await qa.status(),first);
+    assert.equal(await premiumD1Qa(d1,'b'.repeat(64),record,afterCutoff).status(),null);
+    assert.equal(await premiumD1Qa(d1,account,checkout(),afterCutoff).status(),null);
+    assert.equal(await premiumD1Qa(d1,account,record,!afterCutoff).status(),null);
+    assert.equal(changes(),total);
+    assert.equal(count(),afterCutoff?0:1);
+  });
+}
+test('D1 rejects missing receipts and inconsistent member, term, audit, approval, date or revision',async t=>{
+  const {db,d1,changes}=isolatedD1(t);
+  const qa=premiumD1Qa(d1,account,checkout(),false);
+  const valid=await qa.confirm();
+  assert.ok(valid.grant);
+  for(const sql of [
+    "UPDATE qa_grant_history SET receipt_id='other'",
+    "UPDATE qa_grant_history SET member_id='other'",
+    "UPDATE qa_verify_audits SET member_id='other'",
+    "UPDATE qa_verify_audits SET payment_ref='other'",
+    'UPDATE qa_verify_audits SET approved=0',
+    'UPDATE qa_verify_audits SET confirmed_ms=0',
+    'UPDATE qa_verify_audits SET confirmed_ms='+cutoff,
+    'UPDATE qa_verify_audits SET confirmed_ms='+(cutoff+1),
+    'UPDATE qa_entitlements SET revision=3',
+    'UPDATE qa_entitlements SET expire_ms=expire_ms+1',
+    'DELETE FROM qa_grant_history'
+  ]) {
+    db.exec('SAVEPOINT bad');
+    db.exec(sql);
+    const total=changes();
+    assert.equal(await qa.status(),null,sql);
+    assert.equal(changes(),total);
+    db.exec('ROLLBACK TO bad; RELEASE bad');
+  }
+  assert.deepEqual(await qa.status(),valid);
+});
+test('D1 does not change an original after-cutoff audit on retry with a later campaign window',async t=>{
+  const {db,d1,count}=isolatedD1(t);
+  const record=checkout();
+  const qa=premiumD1Qa(d1,account,record,true);
+  await qa.confirm();
+  db.prepare('UPDATE qa_verify_audits SET confirmed_ms=?').run(cutoff+1);
+  assert.equal((await qa.status()).grant,null);
+  db.prepare('UPDATE qa_verify_audits SET confirmed_ms=?').run(cutoff-86400000);
+  assert.equal((await qa.confirm()).grant,null);
+  assert.equal(count(),0);
+});
+
+function session(id,digest,expiry) {
+  return {async get(key){
+    if(key==='session/'+id) return {text:async()=>String(expiry)};
+    if(key==='private-qa/v1/customer-session/'+id) return {json:async()=>({
+      id:env.PRIVATE_QA_VERIFIED_FIXTURE_CLIENT,subjectDigest:digest,expiresAt:expiry})};
+    throw Error('out-of-scope storage key');
+  }};
+}
+
+test('QA cases require a live linked account and three account-bound evidence reads',async t=>{
+  t.mock.method(Date,'now',()=>cutoff-5);
+  const sid=crypto.randomUUID(), digest=await subjectDigest(primary);
+  let wrong=false, calls=0;
+  const qa={...env, QA_LINE_CHANNEL_ID:'2012247942',QA_LIFF_ID:'2012247942-w3oDpgpB',
+    QA_MODELING_SUBJECT_SHA256:digest,QA_STORAGE:session(sid,digest,cutoff+1000),
+    MY_STATUS_CARE_BACK_EVIDENCE:{async fetch(r) {
+      calls++;
+      assert.equal(r.method,'GET');
+      const member=new URL(r.url).searchParams.get('memberId');
+      assert.equal(r.headers.get('x-mmd-account-binding'),await subjectDigest(JSON.stringify([member,'line_X'])));
+      const data=JSON.parse(JSON.stringify(example(cutoff-10)).replaceAll(id,member));
+      if(member==='CB_QA_applied'){
+        data.onePlusOne.grantState='applied';
+        data.premium90.grantState='applied';
+        data.premium90.historyComplete=false;
+      }
+      if(member==='CB_QA_review'){
+        data.onePlusOne.grantState='unknown';
+        data.premium90.historyComplete=false;
+        if(wrong) data.memberId='foreign';
+      }
+      return Response.json(data);
+    }}};
+  assert.equal(await readScenarios({...qa,QA_STORAGE:session(sid,digest,cutoff-6)},sid,linkedCustomerId),null);
+  assert.equal(await readScenarios({...qa,QA_MODELING_SUBJECT_SHA256:await subjectDigest(secondary)},sid,linkedCustomerId),null);
+  assert.equal(calls,0);
+  const cases=await readScenarios(qa,sid,linkedCustomerId);
+  assert.deepEqual(cases,[{onePlusOne:'check',premium90:'eligible'},
+    {onePlusOne:'applied',premium90:'recorded'},{onePlusOne:'review',premium90:'review'}]);
+  assert.deepEqual(await readScenarios(qa,sid,linkedCustomerId),cases);
+  wrong=true;
+  assert.equal(await readScenarios(qa,sid,linkedCustomerId),null);
+  assert.equal(calls,9);
+});
+
+const evidenceDir=join(work,'evidence');
+mkdirSync(evidenceDir);
+cpSync(join(here,'evidence-staging.mjs'),join(evidenceDir,'index.mjs'));
+cpSync(join(root,'../my-status-care-back-evidence-worker/index.mjs'),join(evidenceDir,'evidence-core.mjs'));
+const {default:evidenceService}=await import(join(evidenceDir,'index.mjs'));
+const evidenceUrl='https://care-back-evidence.internal/v1/member/evidence?memberId=';
+test('staging Evidence → MY STATUS retains a verified receipt only for its own history and term',async()=>{
+  const member='CB_QA_applied';
+  const binding=await subjectDigest(JSON.stringify([member,'line_X']));
+  const r=new Request(evidenceUrl+member,{headers:{'x-mmd-account-binding':binding}});
+  const row=JSON.parse(JSON.stringify(example(cutoff-1,true)).replaceAll(id,member));
+  const p=row.premium90;
+  const data={
+    MEMBER_HISTORY:{memberId:member,complete:true,memberState:'premium',expiry:row.accountExpiry,
+      signupDate:row.onePlusOne.signupDate,binding},
+    CAMPAIGN_GRANTS:{memberId:member,onePlusOne:{complete:true,state:'applied'},
+      premium90:{complete:true,state:'applied',receipt:{...p.receipt,privateField:'do-not-copy'}}},
+    VERIFIED_PREMIUM_EVIDENCE:{memberId:member,complete:true,evidence:p.evidence,entitlement:p.entitlement}
+  };
+  const services=Object.fromEntries(Object.keys(data).map(k=>[k,{async fetch(req){
+    assert.equal(req.method,'GET');
+    assert.equal(new URL(req.url).searchParams.get('memberId'),member);
+    return Response.json(data[k]);
+  }}]));
+  assert.equal((await evidenceService.fetch(new Request(evidenceUrl+member),services)).status,404);
+  for(let i=0;i<2;i++){
+    const result=await (await evidenceService.fetch(r,services)).json();
+    assert.deepEqual(result.premium90.receipt,p.receipt);
+    assert.deepEqual(assessCare(result,member,cutoff),{onePlusOne:'applied',premium90:'applied',expiresAt:row.accountExpiry});
+  }
+  const grants=data.CAMPAIGN_GRANTS.premium90;
+  grants.receipt.memberId='other';
+  assert.equal((await evidenceService.fetch(r,services)).status,403);
+  delete grants.receipt;
+  const limited=await (await evidenceService.fetch(r,services)).json();
+  assert.equal(assessCare(limited,member,cutoff).premium90,'recorded');
+  data.MEMBER_HISTORY.binding='b'.repeat(64);
+  assert.equal((await evidenceService.fetch(r,services)).status,403);
+});
+
+test('staging entry → session and client directory → owner-scoped wallet → V Final',async t=>{
+  const built=join(work,'entry');
+  const manifest=JSON.parse(readFileSync(join(root,'artifact.json'),'utf8'));
+  for(const module of manifest.modules) cpSync(join(root,module.source),join(built,module.name));
+  const {default:gateway}=await import(join(built,manifest.main));
+  const sid=crypto.randomUUID(), digest=await subjectDigest(primary);
+  const qa={...env,QA_STORAGE:session(sid,digest,Date.now()+60000)};
+  const headers={cookie:'__Host-mmd-qa='+sid};
+  let reads=0;
+  t.mock.method(globalThis,'fetch',async(url,init)=>{
+    assert.equal(init.method??'GET','GET');
+    const formula=url.searchParams.get('filterByFormula');
+    if(formula.includes('{QA Client}')) return Response.json({records:[
+      {fields:{'QA Client':env.PRIVATE_QA_VERIFIED_FIXTURE_CLIENT,Active:true,Home:'Curated'}},
+      {fields:{'QA Client':'qa-private-flush-standard-fixture',Active:true,Home:'Private'}}]});
+    assert.match(formula,/qa-home-primary-v1/);
+    reads++;
+    return Response.json({records:[{fields:promo}]});
+  });
+  assert.equal((await gateway.fetch(req(),qa,{})).status,401);
+  assert.equal((await gateway.fetch(req('',{headers}),{...qa,
+    QA_STORAGE:session(sid,await subjectDigest(secondary),Date.now()+60000)},{})).status,403);
+  assert.equal(reads,0);
+  const get=()=>gateway.fetch(req('',{headers}),qa,{});
+  const res=await get();
+  assert.equal(res.status,200);
+  assert.equal((await res.json()).data.coupons[0].state,'available');
+  assert.equal(reads,1);
+  if(process.env.CARE_QA_VFINAL_BRIDGE){
+    const {runInNewContext}=await import('node:vm');
+    const window={};
+    const fetch=async(url,init)=>{
+      assert.equal(new URL(url,origin).pathname,path);
+      assert.equal(init.method,'GET');
+      return get();
+    };
+    runInNewContext(readFileSync(process.env.CARE_QA_VFINAL_BRIDGE,'utf8'),
+      {window,fetch,URL,AbortController,Headers,Request,Response,setTimeout,clearTimeout});
+    const coupons=await window.MMDBridge.provider.getCoupons();
+    assert.equal(window.MMDBridge.isCouponsResolved(coupons),true);
+    assert.equal(coupons.items[0].valueLabel,'ส่วนลด 5%');
+    assert.equal(coupons.items[0].state,'available');
+    assert.equal(reads,2);
+  }
+});
+
+// Optional offline replay against the original three *synthetic* fixture bindings.
+// These sources and the deployed module exports are never committed.
+if (base && process.env.CARE_QA_EVIDENCE && process.env.CARE_QA_FIXTURES) {
+  test('pinned QA exports → account-bound Evidence → MY STATUS across midnight',async t=>{
+    const out=join(work,'evidence-delta');
+    composeEvidence(process.env.CARE_QA_EVIDENCE,out);
+    const {default:service}=await import(join(out,'modules/index.js'));
+    const {QaHistory,QaGrants,QaPremium}=await import(process.env.CARE_QA_FIXTURES);
+    const bindings={MEMBER_HISTORY:new QaHistory(),CAMPAIGN_GRANTS:new QaGrants(),
+      VERIFIED_PREMIUM_EVIDENCE:new QaPremium()};
+    const sid=crypto.randomUUID(), digest=await subjectDigest(primary);
+    const qa={...env,QA_LINE_CHANNEL_ID:'2012247942',QA_LIFF_ID:'2012247942-w3oDpgpB',
+      QA_MODELING_SUBJECT_SHA256:digest,QA_STORAGE:session(sid,digest,cutoff+5000),
+      MY_STATUS_CARE_BACK_EVIDENCE:{fetch:r=>service.fetch(r,bindings)}};
+    let time=cutoff-1;
+    t.mock.method(Date,'now',()=>time);
+    const before=await readScenarios(qa,sid,linkedCustomerId);
+    assert.deepEqual(before,[{onePlusOne:'check',premium90:'eligible'},
+      {onePlusOne:'applied',premium90:'recorded'},{onePlusOne:'review',premium90:'review'}]);
+    for(time of [cutoff,cutoff+1]) {
+      const results=await readScenarios(qa,sid,linkedCustomerId);
+      assert.deepEqual(results,[{onePlusOne:'closed',premium90:'eligible'},before[1],
+        {onePlusOne:'closed',premium90:'review'}]);
+    }
+    const entry=readFileSync(join(dist,'entry3250.mjs'),'utf8');
+    assert.match(entry,/return vfinalCoupons\(r,e,stageAccess\)/);
+    assert.match(readFileSync(join(dist,'ui.mjs'),'utf8'),/รอตรวจใบรับ/);
+    const drift=join(work,'drift');
+    cpSync(base,drift,{recursive:true});
+    writeFileSync(join(drift,'ui.mjs'),'changed');
+    assert.throws(()=>compose(drift,join(work,'reject')),/Unexpected ui.mjs/);
+  });
+}

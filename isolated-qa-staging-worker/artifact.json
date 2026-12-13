@@ -107,8 +107,8 @@
   {
    "name": "entry3250.mjs",
    "source": "entry3250.mjs",
-   "sha256": "2fb16c06f1f981e84a6dd73fca7da8580d27cc0a808a0c6d380962a38436ff48",
-   "bytes": 5390
+   "sha256": "fc7f1f4c6d9a1d42ecd863d06e62e67cbba8dd3d883ce91e7ea3bb2fc0ff979a",
+   "bytes": 5535
   },
   {
    "name": "renewal-tracking-qa.mjs",
@@ -458,6 +458,12 @@
    "source": "../payments-worker/care-back-premium90-authority.mjs",
    "bytes": 8301,
    "sha256": "4b53ab567f9aa7eafd4480252702d9a823c83f1bc50f83ed63ecff9475558322"
+  },
+  {
+   "name": "vfinal-coupons.mjs",
+   "source": "qa/care-back/vfinal-coupons.mjs",
+   "sha256": "50ba457a9a35b52ff9e6de4c1661e5f17935b6d218bf87a112076f8aa8d72683",
+   "bytes": 2481
   }
  ],
  "bindings": {
