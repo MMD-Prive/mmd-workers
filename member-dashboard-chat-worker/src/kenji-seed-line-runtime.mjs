@@ -1,6 +1,7 @@
 import { isKenjiPerVoiceEvent, kenjiPerVoiceCaseDecision } from "./kenji-line-per-voice-cases.mjs";
 import { hasRecentDirectPaymentContext } from "./line-group-ingress-front-gate.js";
 import { restrictedReplyCategories, categoryReplyTransportAllowed, withCategoryReplyGrant } from './kenji-reply-category-gate.mjs';
+import {replyEvidence} from "./kenji-public-session.mjs";
 import { runApprovedCategoryTurn } from './kenji-category-turn.mjs';
 import { isProtectedAlbumQuestion, publicAlbumDiscoveryReply } from './kenji-profile-link.mjs';
 import { GWS_ALBUMS_URL } from './my-mmd-gws-albums.mjs';
@@ -477,6 +478,7 @@ const MY_STATUS_GUARD_REASONS = new Set([
   "category_initial_kill_switch", "category_initial_disabled", "category_event_ineligible",
   "category_continuity_unavailable", "category_fresh_runtime_unavailable", "category_fresh_kill_switch",
   "category_owner_takeover", "category_owner_unavailable", "category_resolution_exception",
+  "qa_repeat_or_unverified",
   "category_gate_exception", "category_transport_exception", "category_transport_suppressed",
   "category_transport_unconfigured", "category_transport_request_failed", "category_transport_failed",
   "line_redelivery", "runtime_line_kill", "reply_not_eligible",
@@ -512,7 +514,9 @@ export async function writeKenjiAiMessageEvent({ env = {}, event = {}, decision 
   const table = aiEventsTable(env);
   if (!apiKey || !baseId || !table) return { skipped: true, reason: "airtable_env_missing" };
 
-  const inboxId = await confirmedKenjiInboxId(intakeReceipts, event);
+  const linked = await confirmedKenjiInboxId(intakeReceipts, event);
+  const inboxId = decision.guard_reason === "qa_repeat_or_unverified" &&
+    linked !== "line_" + kenjiIntakeEventKey(event) ? "" : linked;
   const telemetryEventId = kenjiTelemetryEventId(event);
   const existing = await findAiEvent(env, telemetryEventId);
   if (existing?.id) return { id: existing.id, event_id: telemetryEventId, deduped: true };
@@ -797,7 +801,13 @@ export async function handleKenjiSeedLineRequest(request, env = {}, ctx = null, 
       continue;
     }
     if (restrictedReplyCategories(env)) {
+      const evidence = replyEvidence(env,event,{
+        table:aiEventsTable(env), eventId:kenjiTelemetryEventId(event), intakeReceipts,
+        replied:intakeReceipt?.replied === true, single:events.length === 1,
+        perReady:()=>kenjiPerMayReply(env,perTurn,event),
+      });
       const turn = await runApprovedCategoryTurn(env,event,runtime,{
+        evidence,
         continuity:()=>resolveKenjiLineContinuity({env,event,currentIntent:'approved_qa'}),
         runtime:()=>requestKenjiRuntimeStatus(env),
         owner:continuity=>getLineOwnerTakeoverState(env,event.source.userId,continuity),

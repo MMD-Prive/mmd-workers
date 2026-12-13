@@ -64,5 +64,8 @@ export async function resolveProfileLinkReply(env, event, {now = Date.now(), rea
   if (route === 'ems' || route === 'gws') return reply(`เปิดอัลบั้มใน My MMD ได้ที่ ${URLS[route]} ครับ หน้าปลายทางจะตรวจสิทธิ์บัญชีอีกครั้ง`, true);
   if (route === 'public' || (!followup && query.explicit)) return reply(publicAlbumDiscoveryReply().text, route === 'public');
   if (followup) return clarify();
+  if (env.KENJI_LINE_REPLY_CATEGORY_MODE === 'approved_qa_promo' && env.LINE_KENJI_MODEL_ENABLED === 'true' &&
+      (payload?.ok !== true || payload.status !== 'silent'))
+    return {text:'',intent:'note_only',reply_source:'category_silent',guard_reason:'qa_existing_rule_uncertain'};
   return null;
 }

@@ -1,3 +1,4 @@
+import {QA_PUBLIC_ENTER} from "./kenji-public-session.mjs";
 import {richMenuNavigation, resolveRichMenuNavigation} from './rich-menu-navigation-reply.mjs';
 import {resolveKenjiLiveMemberContext} from './kenji-live-member-truth-adapter.mjs';
 import {approvedCategoryReply, withCategoryReplyGrant, membershipUriButton, phase2MyStatusReply} from './kenji-reply-category-gate.mjs';
@@ -21,6 +22,12 @@ const modelOn = env => /^(true|1|yes|on)$/i.test(String(env.LINE_KENJI_MODEL_ENA
 const publicControlsClear = runtime => runtime?.ok === true &&
   ['all_kenji_mutations','line_oa_auto_reply','model_keyword_auto_reply'].every(k=>runtime.controls?.[k] === false);
 
+function safePublicContext(c) {
+  return c?.available === true && c.storage_status === 'ready' && c.decision === 'new_topic' &&
+    !c.inherit_previous_context && !c.live_truth_required && !c.matrix?.handoff_required &&
+    !c.matrix?.pending_action && !c.matrix?.important_open_loops?.length;
+}
+
 async function publicModelDecision(env, initialRuntime, io, rawCommand, silent) {
   const input = publicConversation.get(rawCommand);
   if (env.KENJI_LINE_REPLY_CATEGORY_MODE !== 'approved_qa_promo' || !modelOn(env) || !input ||
@@ -31,6 +38,8 @@ async function publicModelDecision(env, initialRuntime, io, rawCommand, silent) 
   const [runtime,owner] = await Promise.all([io.runtime(),io.owner(continuity)]);
   if (!publicControlsClear(runtime) || continuity?.available !== true ||
       continuity.matrix?.handoff_required === true || owner?.ok !== true || owner.active !== false) return silent;
+  if (!safePublicContext(continuity) || !await io.evidence?.reserve())
+    return {...silent,guard_reason:'qa_public_unverified'};
   const claim = await io.claimPublicModel();
   if (claim?.eligible !== true) return silent;
   const model = await generateKenjiModelReply({text:input,capability:policy.capability,env,oneUseCanaryClaim:claim.canaryDeadline,
@@ -76,7 +85,13 @@ export async function runApprovedCategoryTurn(env, event, initialRuntime, io) {
     const interestFollowup = lineIntakeTopic(routedEvent, intakeContinuity, now);
     const intake = lineIntakeCommand(routedEvent) || (["interest", "private_info"].includes(interestFollowup) ? interestFollowup : "");
       const navigation = richMenuNavigation(event);
-      if (navigation && (navigation.menu !== 'private' || navigation.button > 0)) {
+      if (event.type === 'postback' && event.postback?.data === QA_PUBLIC_ENTER) {
+        const [runtime,owner] = await Promise.all([io.runtime(),io.owner(intakeContinuity)]);
+        const opened = modelOn(env) && publicControlsClear(initialRuntime) && publicControlsClear(runtime) &&
+          safePublicContext(intakeContinuity) && owner?.ok === true && owner.active === false &&
+          await io.evidence?.open();
+        decision = {...silent,guard_reason:opened?'qa_public_open':'qa_entry_denied'};
+      } else if (navigation && (navigation.menu !== 'private' || navigation.button > 0)) {
         const reply = await resolveRichMenuNavigation(event, {
           getContext: () => resolveKenjiLiveMemberContext(env, event.source.userId, 'support'),
         });
@@ -127,6 +142,11 @@ export async function runApprovedCategoryTurn(env, event, initialRuntime, io) {
             continuity?.available === true && owner?.ok === true && owner.active !== true) {
           // A handoff-only decision goes to the existing Per case queue, never the LINE sender.
           if (!decision.text) return {decision,attempted:false,delivered:false,deliveryStatus:null};
+          if (decision.reply_source === 'category_public_model' &&
+              (!safePublicContext(continuity) || !await io.evidence?.verify()))
+            return {decision:{...silent,model_attempted:true,guard_reason:'qa_selection_changed'},attempted:false,delivered:false,deliveryStatus:null};
+          if (decision.reply_source === 'category_my_status' && !await io.evidence?.reserveStatus())
+            return {decision:{...silent,guard_reason:'qa_repeat_or_unverified'},attempted:false,delivered:false,deliveryStatus:null};
           attempted = true;
           const button = membershipUriButton(decision);
           result = await io.send(withCategoryReplyGrant(env,token,decision),token,decision.text,button);

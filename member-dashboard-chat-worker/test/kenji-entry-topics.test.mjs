@@ -95,7 +95,7 @@ test('generic albums and unverifiable named requests send only the public direct
  }
  assert.equal(rpc,1);
 });
-function io(overrides={}){const sent=[];return {now,sent,continuity:async()=>({available:true,matrix:{last_customer_intent:'booking',payload_json:{model_name:'Hiro'}}}),runtime:async()=>runtime,owner:async()=>({ok:true,active:false}),send:async(e,t,text,button)=>{assert(categoryReplyTransportAllowed(e,t,text,button));sent.push(text);return {ok:true,status:200};},...overrides};}
+function io(overrides={}){const sent=[];return {now,sent,evidence:{reserveStatus:async()=>true},continuity:async()=>({available:true,matrix:{last_customer_intent:'booking',payload_json:{model_name:'Hiro'}}}),runtime:async()=>runtime,owner:async()=>({ok:true,active:false}),send:async(e,t,text,button)=>{assert(categoryReplyTransportAllowed(e,t,text,button));sent.push(text);return {ok:true,status:200};},...overrides};}
 test('profile follow-up requires latest same-user inbound and confirmed named-profile delivery, then rechecks access',async()=>{
  const ev={...event('ขอดูเพิ่ม'),message:{...event('ขอดูเพิ่ม').message,id:'msg-current'}};
  const user=ev.source.userId;

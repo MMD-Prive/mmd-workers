@@ -69,22 +69,29 @@ for (const [label, input, guard, expectedKind] of [
   ["continuity unavailable", "MY STATUS", "category_continuity_unavailable", "my_status"],
   ["owner takeover before category routing", "MY STATUS", "category_owner_takeover", "my_status"],
   ["LINE accepts reply", "MY STATUS", null, "my_status"],
+  ["mismatched intake", "MY STATUS", "qa_repeat_or_unverified", "my_status"],
   ["non-exact command is not tagged", "MY STATUS extra", "category_initial_runtime_unavailable", undefined],
 ]) test(`signed command telemetry: ${label}`, async (t) => {
   const { trackKenjiLineIntake } = await import("../src/kenji-line-intake-receipt.mjs");
-  const e = event(input, {timestamp: Date.now(), message: {id: "command-fixture", type: "text", text: input}});
+  const e = event(input, {timestamp: Date.now(), webhookEventId:"hook-command",deliveryContext:{isRedelivery:false},message: {id: "command-fixture", type: "text", text: input}});
   const raw = JSON.stringify({events:[e]});
   const ownerTakeover = guard === "category_owner_takeover";
   const diagnostic = t.mock.method(console, "info", () => {});
+  let claims=0;
   const env = {...BASE_ENV, KENJI_LINE_REPLY_CATEGORY_MODE:"approved_qa_promo",
+    KENJI_MODEL_DEDUPE:{idFromName:k=>k,get:()=>({fetch:async(url,init)=>{
+      assert.equal(new URL(url).pathname,'/qa-reply');
+      assert.equal(JSON.parse(init.body).op,'reserve');
+      return Response.json({ok:++claims===1});
+    }})},
     ...(guard === "category_initial_runtime_unavailable" ? {ADMIN_WORKER:{fetch:async()=>new Response(null,{status:503})}} : {}),
     ...(ownerTakeover ? {KENJI_LINE_PER_HANDOFF_ENABLED:"true"} : {})};
   const signature = await createLineSignature(raw, env.LINE_CHANNEL_SECRET);
   const legacy = {fetch: async (req, shadowEnv) => {
     const [incoming] = (await req.json()).events;
-    for (const [messageId,inbox] of [["different-message","line_wrong"],[incoming.message.id,"line_confirmed-xyz"]]) {
+    for (const [messageId,inbox] of [["different-message","line_wrong"],[incoming.message.id,guard==="qa_repeat_or_unverified"?"line_other":"line_"+incoming.message.id]]) {
       trackKenjiLineIntake(shadowEnv, {...incoming,message:{...incoming.message,id:messageId}},
-        Promise.resolve({id:"rec-fixture",inbox_id:inbox}));
+        Promise.resolve({id:"rec-fixture",inbox_id:inbox,deduped:false}));
     }
     return Response.json({saved:[{}]});
   }};
@@ -110,7 +117,7 @@ for (const [label, input, guard, expectedKind] of [
     .filter(entry => entry.event === "kenji_line_command_delivery");
   assert.equal(logs.length, expectedKind ? 1 : 0);
   if (expectedKind) {
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(e.message.id));
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(e.webhookEventId));
     assert.deepEqual(logs[0], {
       event: "kenji_line_command_delivery",
       command_kind: "my_status",
@@ -130,7 +137,8 @@ for (const [label, input, guard, expectedKind] of [
   assert.equal(receipts.length,1);
   const row=receipts[0], p=JSON.parse(row.payload_json);
   assert.equal(row.event_id,"kai_line_command-fixture");
-  assert.equal(row.linked_console_inbox_id,"line_confirmed-xyz");
+  assert.equal(claims,guard?0:1);
+  assert.equal(row.linked_console_inbox_id,guard==="qa_repeat_or_unverified"?undefined:"line_command-fixture");
   assert.equal(p.command_kind,expectedKind);
   assert.equal(sent.length,guard?0:1);
   assert.equal(p.line_delivery_attempted,!guard);

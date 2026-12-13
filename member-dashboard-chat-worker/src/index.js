@@ -22,7 +22,7 @@ import { fetchKenjiCanonicalPublishedKnowledge } from "./kenji-canonical-knowled
 import { resolveKenjiLineContinuity, writeKenjiLineMatrixTurn } from "./kenji-line-continuity-runtime.mjs";
 import { aggregateKenjiLineTurn, prepareKenjiLineWebhookBatch } from "./kenji-line-turn-aggregation.mjs";
 import { CHECKPTS_INTAKE, isCheckptsShortcut } from "./checkpts-command.mjs";
-import { kenjiIntakeEventKey, trackKenjiLineIntake } from "./kenji-line-intake-receipt.mjs";
+import { KENJI_LINE_INTAKE_RECEIPTS, kenjiIntakeEventKey, trackKenjiLineIntake } from "./kenji-line-intake-receipt.mjs";
 import { readKenjiPerTakeover } from "./kenji-per-case.mjs";
 import { buildKenjiLineConversationHistory, recordDeliveredKenjiLineReply } from "./kenji-line-conversation-history.mjs";
 import { KENJI_CONTEXTUAL_SHADOW_INTERNALS } from "./kenji-line-contextual-understanding-shadow.mjs";
@@ -786,11 +786,16 @@ export async function requestKenjiRuntimeStatus(env = {}) {
     if (!response.ok) return closed;
     const payload = await response.json().catch(() => null);
     if (!payload || payload.ok !== true || !payload.controls || typeof payload.controls !== "object") return closed;
+    if (restrictedReplyCategories(env) && !["line_oa_auto_reply","all_kenji_mutations"]
+      .every(k=>typeof payload.controls[k] === "boolean")) return closed;
     return {
       ok: true,
       controls: {
         line_oa_auto_reply: payload.controls.line_oa_auto_reply === true,
-        model_keyword_auto_reply: payload.controls.model_keyword_auto_reply === true,
+        // An absent model control blocks AI, not independent deterministic commands.
+        model_keyword_auto_reply: restrictedReplyCategories(env)
+          ? payload.controls.model_keyword_auto_reply !== false
+          : payload.controls.model_keyword_auto_reply === true,
         all_kenji_mutations: payload.controls.all_kenji_mutations === true,
       },
     };
@@ -1785,6 +1790,8 @@ async function findExistingLineEvent(env = {}, eventId = "", inboxId = "", optio
     return null;
   }
   const payload = await response.json().catch(() => ({}));
+  if (restrictedReplyCategories(env) && options.throwOnUnavailable && (!Array.isArray(payload?.records) || payload.offset ||
+      payload.records.some(row=>!row?.id))) throw new Error("invalid_inbox_lookup");
   return Array.isArray(payload?.records) ? payload.records[0] || null : null;
 }
 
@@ -1880,12 +1887,16 @@ export async function getLineOwnerTakeoverState(env = {}, lineUserId = "", conti
     }
 
     const inboxPayload = await inboxResponse.json().catch(() => ({}));
+    if (restrictedReplyCategories(env) && !Array.isArray(inboxPayload?.records)) return {ok:false};
     const inboxActive = Array.isArray(inboxPayload?.records) && inboxPayload.records.length > 0;
     if (inboxActive) return { ok: true, active: true, reason: "console_processing", source: "console_inbox" };
     if (matrixHandoff) return { ok: true, active: true, reason: "matrix_handoff", source: "conversation_matrix" };
 
     if (controlsResponse) {
       const controlsPayload = await controlsResponse.json().catch(() => ({}));
+      if (restrictedReplyCategories(env) && (!Array.isArray(controlsPayload?.records) ||
+          controlsPayload.records.some(row=>!["active","paused","released","resumed"].includes(asString(row?.fields?.control_status).toLowerCase()))))
+        return {ok:false};
       const latest = Array.isArray(controlsPayload?.records) ? controlsPayload.records[0] : null;
       const status = asString(latest?.fields?.control_status).toLowerCase();
       if (["active", "paused"].includes(status)) return { ok: true, active: true, reason: `control_${status}`, source: "conversation_control" };
@@ -2031,8 +2042,9 @@ export async function claimKenjiModelEvent(env = {}, event = {}, {currentIntake}
       signal: dedupeController.signal,
     });
     const response = await Promise.race([request, timeout]);
-    dedupeController.abort("kenji_model_dedupe_complete");
+    // Aborting a fetch can invalidate the response stream in workerd.
     const result = await response.json().catch(() => ({}));
+    dedupeController.abort("kenji_model_dedupe_complete");
     if (!response.ok || result?.ok !== true) return { eligible: false, deduped: false, reason: "model_dedupe_unavailable", canary_eligible: true, rate_limited: false, quota_window: quotaWindowSeconds };
     if (result.claimed !== true) return { eligible: false, deduped: true, reason: "message_id_claimed", canary_eligible: true, rate_limited: false, quota_window: quotaWindowSeconds };
     if (result.quota_allowed !== true) return { eligible: false, deduped: false, reason: "model_quota_exceeded", canary_eligible: true, rate_limited: true, quota_window: quotaWindowSeconds };
@@ -2207,7 +2219,8 @@ async function writeLineEventToConsoleInbox(env = {}, event = {}, profile = null
     return { skipped: true, reason: "airtable_env_missing", deduped: false };
   }
 
-  const existing = await findExistingLineEvent(env, eventId, inboxId, { signal: options.signal });
+  const strict = restrictedReplyCategories(env) && Boolean(env[KENJI_LINE_INTAKE_RECEIPTS]);
+  const existing = await findExistingLineEvent(env, eventId, inboxId, { signal: options.signal, throwOnUnavailable: strict });
   if (existing?.id) return { id: existing.id, deduped: true, inbox_id: existing.fields?.inbox_id };
 
   const record = buildConsoleInboxRecord(event, profile, intent, metadata);
@@ -2223,6 +2236,8 @@ async function writeLineEventToConsoleInbox(env = {}, event = {}, profile = null
 
   if (!response.ok) return { skipped: true, reason: "airtable_write_failed", status: response.status, deduped: false };
   const payload = await response.json().catch(() => ({}));
+  if (strict && ["inbox_id","line_id","line_user_id"].some(k => !record.fields[k] || payload?.fields?.[k] !== record.fields[k]))
+    return { skipped: true, reason: "intake_identity_mismatch" };
   return { id: payload?.id || "", deduped: false, inbox_id: payload?.id ? record.fields.inbox_id : undefined };
 }
 
