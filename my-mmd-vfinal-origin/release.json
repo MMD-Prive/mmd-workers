@@ -1,5 +1,5 @@
 {
-  "release": "57f6d893acc6a48c113481346819efad92aa9afba4d6db086508b6c17776e421",
-  "worker": "my-mmd-vfinal-preview-57f6d893acc6a48c",
-  "note": "Local candidate for member linking and retry. Requires review before promotion. Previous approved release 6366b3ab5590d6771110de8abc7ac39c2467a07923e97d13f84f8e3608edafdb."
+  "release": "2a2ee7a24eb5a29e68865941f61284237634780067df7d6b005c74f54d69966a",
+  "worker": "my-mmd-vfinal-preview-2a2ee7a24eb5a29e",
+  "note": "Mobile layout and CTA candidate for review only. Previous release 57f6d893acc6a48c113481346819efad92aa9afba4d6db086508b6c17776e421."
 }
