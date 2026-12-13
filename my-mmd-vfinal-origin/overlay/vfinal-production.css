@@ -26,3 +26,47 @@
 #app #review-refresh {margin:37px auto 0;display:flex;align-items:center;justify-content:center;gap:12px;border:none;border-radius:6px;padding:0 20px;width:100%;height:54px;font:600 16px Manrope,Thai,sans-serif;background:#ede4d4;color:#202123}
 #app #review-refresh span{font:22px/1 sans-serif;}
 #app #review-status{margin-top:12px;min-height:24px;color:#c4c1bd;font-size:13px}
+
+/* V Final: align the action surface with the app and allow for the home indicator. */
+@media (max-width: 959px) {
+  #app.next-lv .bottom-nav {
+    box-sizing: border-box;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: 0;
+    width: min(100%, 600px);
+    height: auto;
+    margin: 0;
+    border-radius: 0;
+    border-inline: 0;
+    border-bottom: 0;
+    background: var(--panel);
+    backdrop-filter: none;
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+  #app.next-lv .bottom-nav button {
+    min-width: 0;
+    min-height: 54px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  #app.next-lv:has(.bottom-nav) main {
+    padding-bottom: calc(100px + env(safe-area-inset-bottom, 0px));
+  }
+  #app.next-lv .next-fold > summary { min-height: 52px; }
+  #app.next-lv .panel { margin-block: 8px; padding: 14px; }
+  #app.next-lv .entry-row { padding-block: 10px; }
+  #app.next-lv .row { min-height: 48px; padding-block: 8px; }
+  #app.next-lv .row small { margin-top: 3px; }
+  #app.next-lv .quiet-meta { margin-block: 12px; padding-block: 10px; gap: 8px; }
+  #app.next-lv .next-heading { margin-block: 22px 12px; }
+  #app.next-lv .next-credit-list { padding-block: 18px; margin-top: 8px; }
+  #app.next-lv .next-credit-list p { margin-bottom: 12px; }
+  #app.next-lv .next-actions > button,
+  #app.next-lv main :is(.primary, .secondary) {
+    min-height: 48px;
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
