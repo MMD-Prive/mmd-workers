@@ -4,6 +4,7 @@ import { readMemberHistoryRecoveryStatus } from "./member-history-recovery.js";
 
 const SESSION_COOKIE = "__Host-mmd_liff_session";
 const SESSION_TTL_SECONDS = 15 * 60;
+const MIN_KV_TTL_SECONDS = 60;
 const MEMBER_PROFILE_PATH = "/__internal/member-profile/read";
 const MEMBER_PROFILE_PURPOSE = "liff_member_profile_read";
 const MEMBER_RESOLVER_SECRET_HEADER = "x-mmd-member-resolver-secret";
@@ -142,7 +143,8 @@ export async function prepareMyMmdCanonicalEntitlementContext(request, env = {})
     if (!sessionRef.session.member_exists) refreshedSession.renewal_flow_status = "identity_linked";
   }
   try {
-    const ttl = remainingSessionTtl(refreshedSession);
+    const ttl = sessionStorageTtl(refreshedSession);
+    if (ttl === 0) return { unavailable: true };
     await env.LIFF_IDENTITY_KV.put(sessionRef.key, JSON.stringify(refreshedSession), { expirationTtl: ttl });
   } catch { return { unavailable: true }; }
   return {
@@ -675,7 +677,13 @@ async function readSessionRef(request, env) {
   try { const hash = await hmacHex(secret, `session:${token}`); const key = `liff:session:${hash}`; const session = await store.get(key, "json");
     if (!isPlainObject(session) || Number(session.expires_at || 0) <= Date.now()) return null; const lineUserId = canonicalLineId(session.line_user_id); if (!lineUserId) return null; return { key, session, lineUserId }; } catch { return null; }
 }
-function remainingSessionTtl(session = {}) { const remaining = Math.ceil((Number(session.expires_at || 0) - Date.now()) / 1000); if (!Number.isFinite(remaining) || remaining <= 0) return 1; return Math.max(1, Math.min(SESSION_TTL_SECONDS, remaining)); }
+function sessionStorageTtl(session) {
+  const remaining = Math.ceil((Number(session.expires_at) - Date.now()) / 1000);
+  if (!Number.isFinite(remaining) || remaining <= 0) return 0;
+  // Workers KV requires at least 60s even for a 30s read-only overlap.
+  // Keep expires_at and all read-grace fields intact for the actual access checks.
+  return Math.max(MIN_KV_TTL_SECONDS, Math.min(SESSION_TTL_SECONDS, remaining));
+}
 function highestProtected(values) { const set = new Set(values); return PROTECTED_PRIORITY.find((value) => set.has(value)) || null; }
 function safeTokens(value) { if (!Array.isArray(value)) return []; return value.map((item) => String(item || "").trim().toLowerCase()).filter(Boolean).slice(0, 20); }
 function canonicalLineId(value) { const lineId = String(value || "").trim(); return /^U[0-9a-f]{32}$/i.test(lineId) ? lineId : ""; }
