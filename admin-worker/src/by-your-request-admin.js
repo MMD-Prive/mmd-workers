@@ -179,11 +179,14 @@ function requestPageClient() {
     const provenance=item.historical_provenance||{};
     const notes=Array.isArray(item.identity_evidence)?item.identity_evidence:[];
     const confirmedNames=[...new Set(notes.filter(n=>n.verification_state==='confirmed'&&n.name).map(n=>n.name))];
-    const title=identity.per_rename||identity.client_name||'ยังไม่ยืนยันชื่อลูกค้า';
+    const evidenceName=confirmedNames.length===1?confirmedNames[0]:null;
+    const title=identity.per_rename||identity.client_name||evidenceName||provenance.export_name_hint||'ยังไม่ยืนยันชื่อลูกค้า';
     const head=node('div',null,'cardhead'), titleBox=node('div');
-    titleBox.append(node('div','ลูกค้า · CUSTOMER','eyebrow'),node('h2',title),node('small',identityLabels[identity.state]||identityLabels.unknown));
-    if(!identity.per_rename&&!identity.client_name&&confirmedNames.length===1)titleBox.append(node('p','ชื่อจากบันทึกยืนยัน: '+confirmedNames[0],'muted'));
-    if(provenance.export_name_hint) titleBox.append(node('p','ชื่อในไฟล์ LINE (ยังไม่ยืนยัน): '+provenance.export_name_hint,'muted'));
+    titleBox.append(node('div','ลูกค้า · CUSTOMER','eyebrow'),node('h2',title));
+    if(!identity.per_rename&&!identity.client_name&&evidenceName)titleBox.append(node('p','ชื่อจากบันทึกยืนยัน · ยังไม่เชื่อม Per Rename','muted'));
+    else if(!identity.per_rename&&!identity.client_name&&provenance.export_name_hint)titleBox.append(node('p','ชื่อในไฟล์ LINE · ยังไม่ยืนยันตัวตน','muted'));
+    titleBox.append(node('small',identityLabels[identity.state]||identityLabels.unknown));
+    if(provenance.export_name_hint&&title!==provenance.export_name_hint) titleBox.append(node('p','ชื่อในไฟล์ LINE (ยังไม่ยืนยัน): '+provenance.export_name_hint,'muted'));
     head.append(titleBox,node('span',states[item.status]||item.status,'state'));
     card.append(head);
     const story=node('div',null,'story');
