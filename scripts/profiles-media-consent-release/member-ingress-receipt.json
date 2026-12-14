@@ -1,0 +1,32 @@
+{
+  "schema": "mmd.member.media-consent-ingress.artifact.v1",
+  "baseline_deployment": "cea43ab2-dd11-4213-be5d-6941c6f7eaf2",
+  "source_merge": "1354f7967b57144cfef5f2eb33e74edb5435fd20",
+  "candidate_main": "member-candidate/model-console-live-entrypoint.js",
+  "candidate_module_count": 65,
+  "proof": {
+    "changed_modules": [
+      "model-console-live-entrypoint.js"
+    ],
+    "unchanged_modules": 64,
+    "baseline_inventory_sha256": "f51927d20e0aaff77bdb139ff71e68432d48597eb4133355726b4dc5b17994ed",
+    "candidate_inventory_sha256": "8a982740277830421733edc91b81a4cfc6373e822371b16953f49ea4bbbfd0ea",
+    "baseline_main_sha256": "5073933513e6ca671b8a64d9e2b94c59d9f5fd65c6e2f6bce32e5a3db158ea66",
+    "candidate_main_sha256": "145707f608cbc092428d5b99add55157c3334c4cd2f650d054214595fd1c7fed",
+    "baseline_main_bytes": 5487181,
+    "candidate_main_bytes": 5487396,
+    "reader_unchanged_sha256": "f1c654401f3378eff1a6fdb15d9fb47e80cf61497504ef179bc12130840f6000",
+    "inverse_sha256": "5073933513e6ca671b8a64d9e2b94c59d9f5fd65c6e2f6bce32e5a3db158ea66",
+    "prefix_sha256": "284bdfde006feac13b3a1e64fbc298db49ea14302fbb0487120b770fb92e9d7d",
+    "suffix_sha256": "f502fa3b7ecb860025f782ee04ba9a3bbb9b0af0ed23a8b05abd88fc1d947b5f",
+    "only_exact_expanded_viewer_get_added": true,
+    "identity_only_and_other_queries_preserved": true,
+    "bindings_changes": [],
+    "configuration_changes": [],
+    "routes_changes": [],
+    "migrations": []
+  },
+  "remote_requests": false,
+  "scope": "Reuse unchanged reader3522 only for the exact expanded discovery-viewer GET; preserve all other entry bytes and modules",
+  "baseline_version": "93d9c4d6-afc3-48f0-bf58-1176040d2440"
+}
