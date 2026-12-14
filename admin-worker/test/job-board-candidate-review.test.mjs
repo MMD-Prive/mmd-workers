@@ -235,6 +235,43 @@ test('owner review distinguishes verified Telegram contact from an unbound Model
  }finally{f.dom.window.close();}
 });
 
+test('owner review shows the stored customer message as literal multiline text alongside the same application media',async()=>{
+ const stored=fixture();
+ const message='สวัสดีครับ ยินดีที่ได้รู้จัก\n  <img src=x onerror="alert(1)">\n<script>alert(2)</script> & ข้อความถึงลูกค้า';
+ stored.application.applicant.customer_message=message;
+ stored.application.applicant.work_scope='ขอบเขตงานสำหรับตรวจหลังบ้าน';
+ stored.rows.set(stored.appKey,JSON.stringify(stored.application));
+ const before=JSON.stringify([...stored.rows]);
+ const response=await stored.read();assert.equal(response.status,200);
+ const {candidates}=await response.json();
+ assert.equal(candidates[0].applicant.customer_message,message);
+ const f=await entrySettingsFixture({candidates:({job})=>Response.json({ok:true,job,candidates})});try{
+  const article=f.q('#jb-results article'),box=article.querySelector('.jb-customer-message');
+  assert.ok(box,'the owner sees the applicant’s customer-directed message');
+  assert.equal(box.querySelector('strong').textContent,'ข้อความถึงลูกค้า');
+  assert.equal(box.querySelector('p').textContent,message);
+  assert.equal(box.querySelector('p').style.whiteSpace,'pre-wrap');
+  assert.equal(box.querySelectorAll('img,script,a').length,0,'message markup is displayed literally, never interpreted');
+  assert.doesNotMatch(box.textContent,/ขอบเขตงานสำหรับตรวจหลังบ้าน/);
+  assert.equal(article.querySelectorAll('.jb-media figure').length,10,'photos, clip and compcard remain in this applicant card');
+  assert.equal(f.calls.some(call=>call.options.method==='POST'),false);
+  assert.equal(stored.writes(),0);assert.equal(JSON.stringify([...stored.rows]),before);
+ }finally{f.dom.window.close();}
+});
+
+test('owner review omits the customer-message section for old and blank records',async()=>{
+ const base=fixture().application;
+ const candidates=[undefined,'',' \n\t '].map((value,index)=>({
+  ...base,application_ref:'APP-LEGACY-'+index,uploads:[],
+  applicant:{nickname:'Legacy '+index,line_id:'test-line',...(value===undefined?{}:{customer_message:value})},
+ }));
+ const f=await entrySettingsFixture({candidates:({job})=>Response.json({ok:true,job,candidates})});try{
+  assert.equal(f.dom.window.document.querySelectorAll('#jb-results article').length,3);
+  assert.equal(f.q('#jb-results').querySelector('.jb-customer-message'),null);
+  assert.doesNotMatch(f.q('#jb-results').textContent,/ข้อความถึงลูกค้า/);
+ }finally{f.dom.window.close();}
+});
+
 test('clearing the selected job hides its mutation control and cancels an older pending read',async()=>{
  let count=0,release;
  const f=await entrySettingsFixture({candidates:({job})=>{

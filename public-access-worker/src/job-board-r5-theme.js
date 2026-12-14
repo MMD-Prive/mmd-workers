@@ -46,9 +46,23 @@ export const R5_JOB_BOARD_THEME = String.raw`
 .r5-job-flow .r5-inline-interest[open]>summary{border-radius:11px 11px 0 0}
 .r5-job-flow .jd-inline-receipt{border:1px solid var(--line);border-radius:13px;padding:14px;background:var(--soft)}
 .r5-job-flow .jd-inline-receipt h2{font-size:20px;color:var(--ink);line-height:1.4;margin:8px 0}
-.r5-job-flow .mmd-ai-info{border-radius:20px;border-color:var(--line);background:var(--card)}
+.r5-job-flow .mmd-ai-info{border-radius:20px 20px 0 0;border-color:var(--line);border-bottom:0;background:var(--card)}
 .r5-job-flow .mmd-ai-info>summary{color:var(--ink)}
 .r5-job-flow .mmd-ai-copy p{font-size:14px;line-height:1.55}
+.r5-job-flow .mmd-ai-contact-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:56px;padding:12px 16px;border:1px solid var(--brown);border-radius:0 0 20px 20px;background:var(--brown);color:var(--card);font:inherit;font-size:13px;line-height:1.55;text-align:left;cursor:pointer}
+.r5-job-flow .mmd-ai-contact-bar [data-direct-contact-label]{min-width:0;overflow-wrap:anywhere}
+.r5-job-flow .mmd-ai-contact-bar .contact-symbol{flex:0 0 20px;text-align:center;font-size:22px;line-height:1}
+.r5-job-flow .direct-contact-dialog{box-sizing:border-box;width:min(560px,calc(100vw - 24px));max-width:100%;max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);margin:auto;padding:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;border:1px solid var(--line);border-radius:20px;background:var(--card);color:var(--ink);font:inherit;box-shadow:0 22px 64px #221e1d33}
+.r5-job-flow .direct-contact-dialog::backdrop{background:#221e1d99}
+.r5-job-flow .direct-contact-dialog .contact-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 12px 10px 18px;border-bottom:1px solid var(--line)}
+.r5-job-flow .direct-contact-dialog h2{min-width:0;margin:0;color:var(--ink);font-size:19px;line-height:1.45}
+.r5-job-flow .direct-contact-dialog .contact-dialog-close{flex:0 0 44px;width:44px;min-height:44px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:inherit;font-size:24px;cursor:pointer}
+.r5-job-flow .direct-contact-dialog .contact-panel{padding:12px 18px 18px;animation:none}
+.r5-job-flow .direct-contact-dialog .contact-panel>p{font-size:14px;line-height:1.6;margin:8px 0}
+.r5-job-flow .direct-contact-dialog form>label:not(.contact-upload){display:grid;gap:6px;margin:12px 0;color:var(--ink);font-size:14px;line-height:1.5}
+.r5-job-flow .direct-contact-dialog :is(input:not([type=file]),textarea){box-sizing:border-box;width:100%;max-width:100%;min-width:0;min-height:44px;border:1px solid var(--line);border-radius:10px;padding:10px 11px;background:var(--card);color:var(--ink);font:inherit;font-size:16px}
+.r5-job-flow .direct-contact-dialog textarea{resize:vertical}
+.r5-job-flow .direct-contact-dialog .contact-send{border-color:var(--brown);background:var(--brown);color:var(--card);min-height:48px}
 .r5-job-flow .detail.jd-short{width:min(100%,680px);margin-inline:auto}
 .r5-job-flow .detail.jd-short .fields{gap:10px}
 .r5-job-flow .detail.jd-short :is(input,select,textarea){font-family:inherit;min-height:44px}

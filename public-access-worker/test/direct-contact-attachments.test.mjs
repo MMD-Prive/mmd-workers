@@ -58,6 +58,86 @@ test("compiled inquiry mounts, expands without submitting, and sends its selecte
   assert.deepEqual(errors, []);
 });
 
+test("compiled popup preserves its draft and selected files across close, native cancel and a failed send", async t => {
+  const built = await build({entryPoints: [fileURLToPath(new URL("../src/job-board-direct-contact-form.js", import.meta.url))],
+    bundle: true, format: "esm", platform: "browser", target: "es2022", keepNames: true, write: false});
+  const compiled = await import("data:text/javascript;base64," + Buffer.from(built.outputFiles[0].text).toString("base64"));
+  const errors = [], calls = [], revoked = [], console = new VirtualConsole();
+  console.on("jsdomError", error => errors.push(error.detail?.message || error.message));
+  const ref = "DCA-" + "b".repeat(32), endpoint = `https://sigil.mmdbkk.com${PREFIX}/${JOB_ID}/direct-contact`;
+  let failSend = true;
+  const dom = new JSDOM(compiled.directContactMarkup(JOB_ID, {popup: true}), {url: endpoint, runScripts: "dangerously", virtualConsole: console,
+    beforeParse(window) {
+      // JSDOM exposes dialog elements but not the browser's modal lifecycle.
+      window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+      window.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new window.Event("close")); };
+      window.URL.createObjectURL = () => "blob:fixture-private-photo";
+      window.URL.revokeObjectURL = url => revoked.push(url);
+      window.fetch = async (url, options) => {
+        calls.push({url, method: options.method, body: options.body});
+        if (url === endpoint + "/upload-grant") return Response.json({ok: true, upload: {url: endpoint + "/uploads/1?token=fixture", content_type: "image/jpeg"}});
+        if (options.method === "PUT") return Response.json({ok: true, attachment_ref: ref});
+        assert.equal(url, endpoint);
+        if (failSend) { failSend = false; return Response.json({ok: false, error: "fixture_retry"}, {status: 503}); }
+        return Response.json({ok: true});
+      };
+    },
+  });
+  t.after(() => dom.window.close());
+  const doc = dom.window.document, dialog = doc.getElementById("direct-contact"), trigger = doc.getElementById("direct-contact-trigger");
+  const form = doc.getElementById("direct-contact-form"), close = dialog.querySelector("[data-direct-contact-close]"), submit = form.querySelector("button[type=submit]");
+  assert.equal(dialog.tagName, "DIALOG");
+  assert.equal(dialog.open, false);
+  assert.equal(trigger.getAttribute("aria-haspopup"), "dialog");
+  assert.equal(trigger.getAttribute("aria-controls"), dialog.id);
+  trigger.click();
+  assert.equal(dialog.open, true);
+  assert.equal(doc.activeElement.id, dialog.getAttribute("aria-labelledby"));
+  for (const name of ["nickname", "line_id", "message"]) form.elements.namedItem(name).value = contact[name];
+  const file = new dom.window.File(["fixture private picture"], "private-picture.jpg", {type: "image/jpeg"});
+  const input = form.querySelector("[data-direct-contact-files]");
+  Object.defineProperty(input, "files", {value: [file]});
+  input.dispatchEvent(new dom.window.Event("change", {bubbles: true}));
+  const fileRow = form.querySelector("[data-direct-contact-file-list]").firstElementChild;
+  close.click();
+  assert.equal(dialog.open, false);
+  assert.equal(doc.activeElement, trigger);
+  assert.equal(trigger.getAttribute("aria-expanded"), "false");
+  trigger.click();
+  assert.equal(doc.getElementById("direct-contact-form"), form, "the same mounted form is reused");
+  for (const name of ["nickname", "line_id", "message"]) assert.equal(form.elements.namedItem(name).value, contact[name]);
+  assert.equal(form.querySelector("[data-direct-contact-file-list]").firstElementChild, fileRow);
+  assert.deepEqual(revoked, [], "closing does not discard selected file objects or previews");
+  assert.equal(calls.length, 0, "opening, closing and selecting a file never sends it");
+  form.dispatchEvent(new dom.window.Event("submit", {bubbles: true, cancelable: true}));
+  assert.equal(form.elements.namedItem("message").disabled, true);
+  for (let i = 0; i < 100 && submit.disabled; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(submit.disabled, false);
+  assert.equal(form.hidden, false);
+  assert.equal(form.elements.namedItem("message").value, contact.message);
+  assert.match(dialog.querySelector("[data-direct-contact-status]").textContent, /ข้อมูลที่กรอกและไฟล์ยังอยู่/);
+  // The browser delivers cancel for Esc, then closes unless it was prevented.
+  const cancel = new dom.window.Event("cancel", {cancelable: true});
+  dialog.dispatchEvent(cancel);
+  assert.equal(cancel.defaultPrevented, false, "native Escape dismissal is not blocked");
+  dialog.close();
+  assert.equal(doc.activeElement, trigger);
+  trigger.click();
+  assert.equal(form.querySelector("[data-direct-contact-file-list]").firstElementChild, fileRow);
+  assert.deepEqual(revoked, []);
+  form.dispatchEvent(new dom.window.Event("submit", {bubbles: true, cancelable: true}));
+  for (let i = 0; i < 100 && !form.hidden; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(form.hidden, true);
+  assert.equal(dialog.open, false);
+  assert.equal(doc.activeElement, trigger);
+  assert.match(trigger.textContent, /ได้รับข้อความส่วนตัวแล้ว/);
+  assert.deepEqual(calls.map(call => call.method), ["POST", "PUT", "POST", "POST"], "retry reuses the same privately uploaded attachment");
+  assert.equal(calls[1].body, file, "the selected file survives dialog close and reopen");
+  assert.deepEqual(JSON.parse(calls[3].body), {...contact, phone: "", attachments: [ref]});
+  assert.deepEqual(revoked, ["blob:fixture-private-photo"]);
+  assert.deepEqual(errors, []);
+});
+
 class MemoryR2 {
   constructor() { this.rows = new Map(); this.failReceiptOnce = false; }
   async put(key, value, options = {}) {

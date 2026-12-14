@@ -20,6 +20,8 @@ on:
       - "telegram-worker/src/job-board-telegram-contact.js"
       - "telegram-worker/test/job-board-telegram-contact.test.mjs"
       - "public-access-worker/**"
+      - "scripts/prepare-immigrate-job-board-message*"
+      - ".github/workflows/deploy-immigrate-worker-code-only.yml"
       - ".github/workflows/broadcast-flow-ci.yml"
       - "immigrate-worker/src/internal-pages.ts"
       - "immigrate-worker/test/job-board-route-boundary.test.mjs"
@@ -34,10 +36,13 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
       - run: npm ci --ignore-scripts
+      - run: node --test scripts/prepare-immigrate-job-board-message.test.mjs
       - run: node --test public-access-worker/test/job-board-brief-edit.test.mjs public-access-worker/test/job-board-telegram-contact.test.mjs public-access-worker/test/job-board-telegram-form.test.mjs admin-worker/test/job-board-telegram-bridge.test.mjs telegram-worker/test/job-board-telegram-contact.test.mjs admin-worker/test/broadcast-complete-flow.test.mjs admin-worker/test/job-board-owner-publish.test.mjs admin-worker/test/job-board-candidate-review.test.mjs public-access-worker/test/public-job-board-v2.test.mjs public-access-worker/test/direct-contact-attachments.test.mjs public-access-worker/test/curated-release.test.mjs admin-worker/test/job-board-curated-admission.test.mjs admin-worker/public-model-application-review.test.mjs admin-worker/public-model-onboarding.test.mjs shared/model-job-board-links.test.mjs admin-worker/model-job-board-handoff.test.mjs model-dashboard-presentation-worker/model-job-board-owner-alias.test.mjs immigrate-worker/test/job-board-route-boundary.test.mjs
       - run: npm ci --prefix public-access-worker/test-runtime --no-audit --no-fund
       - run: npm test --prefix public-access-worker/test-runtime

@@ -343,8 +343,8 @@ async function renderJobDetail(request, env, jobId) {
     ${detailRows(view)}
     <details class="r5-brief" data-r5-brief-fold><summary>รายละเอียดและเงื่อนไขของงาน <span aria-hidden="true">＋</span></summary><div class="r5-panel">${briefContent}</div></details>
     <div class="r5-job-action">${interest}<small>ส่งครั้งนี้ได้ก่อน แล้วเลือกยืนยัน Telegram เพื่อรับแจ้งผลภายหลัง</small></div>
-    ${directContactMarkup(job.id)}</article>`;
-  const content = view.world === "public" ? `<div class="job-detail-layout">${detail}${mmdAiInfoPanel()}</div>` : detail;
+    ${view.world === "private" ? directContactMarkup(job.id) : ""}</article>`;
+  const content = view.world === "public" ? `<div class="job-detail-layout">${detail}${mmdAiInfoPanel(job.id)}</div>` : detail;
   const interestScript = !inlineInterest ? "" : submitted ? jobBoardTelegramScript(job.id)
     : shortFormScript(job.id) + `<script data-inline-interest-open>(()=>{const panel=document.getElementById('job-interest');const open=()=>{if(panel&&window.location.hash==='#job-interest')panel.open=true};open();window.addEventListener('hashchange',open)})();</script>`;
   return html(pageShell(view.title, `<main><a class="back" href="${PREFIX}">← งานทั้งหมด</a>${content}</main>${interestScript}${viewerSignalScript(job.id)}`, { world: view.world, r5Job: true }), 200, setCookie ? { "Set-Cookie": setCookie } : {});
@@ -365,7 +365,7 @@ function renderSubmittedApplication(job, submitted) {
   return html(pageShell(usesInlineInterest(job) ? "ส่งงานแล้ว" : "ส่งโปรไฟล์แล้ว", `<main>${submittedApplicationMarkup(job, submitted)}</main>${jobBoardTelegramScript(job.id)}`, { world: job.public.world, r5Job: true }));
 }
 
-function mmdAiInfoPanel() {
+function mmdAiInfoPanel(jobId) {
   return `<aside class="mmd-ai-aside" aria-label="MMD × AI">
 <details class="mmd-ai-info" data-mmd-ai-info>
   <summary><img class="mmd-ai-tart" src="${JOB_BOARD_TART}" alt="" aria-hidden="true" width="1024" height="1536" decoding="async"><span class="mmd-ai-heading"><strong>MMD × AI</strong><span>ส่งโปรไฟล์ แล้วเราช่วยดูแลต่อ</span></span><span class="mmd-ai-toggle" aria-hidden="true"></span></summary>
@@ -376,6 +376,7 @@ function mmdAiInfoPanel() {
     <section><h2>ดูแลจนจบงาน</h2><p>MMD ช่วยประสานเงื่อนไข ค่าตอบแทน และการเงินตามข้อตกลงของงาน ให้คุณมีคนดูแลต่อเนื่องจนจบ</p></section>
   </div>
 </details>
+${directContactMarkup(jobId, { popup: true })}
 </aside><script data-mmd-ai-disclosure>(function(){const panel=document.querySelector('[data-mmd-ai-info]');if(!panel||typeof window.matchMedia!=='function')return;const desktop=window.matchMedia('(min-width:900px)');panel.open=desktop.matches;if(typeof desktop.addEventListener==='function')desktop.addEventListener('change',function(event){panel.open=event.matches})})();</script>`;
 }
 
