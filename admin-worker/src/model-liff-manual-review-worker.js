@@ -82,7 +82,7 @@ async function handleOwnerReviewedExchange(request, env, ctx) {
     environment,
     status,
     nowIso,
-    safeNote,
+    safeNote: body?.entry_source === "model_login" ? `[MMD_ENTRY_SOURCE:model_login]\n${safeNote}` : safeNote,
   });
   if (!claim.ok) return json({ ok: false, error: "identity_claim_unavailable" }, claim.status || 503, request, env);
 

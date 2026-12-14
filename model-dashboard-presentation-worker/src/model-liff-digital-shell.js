@@ -103,6 +103,7 @@ export function modelLiffDigitalBootstrapHtml({
   returnTo = "",
   selectedSessionId = "",
   jobBoard = null,
+  entrySource = "",
   environment = "published",
   mode = "primary",
 } = {}) {
@@ -113,6 +114,7 @@ export function modelLiffDigitalBootstrapHtml({
   const selectedSessionRaw = String(selectedSessionId || "").trim();
   const selectedSession = /^sess_[A-Za-z0-9._-]{8,180}$/.test(selectedSessionRaw) ? selectedSessionRaw : "";
   const safeSelectedSession = JSON.stringify(selectedSession);
+  const entrySourceField = entrySource === "model_login" ? ',entry_source:"model_login"' : "";
   const safeEnvironment = JSON.stringify(String(environment || "published"));
   const safeJobBoard = jobBoard && typeof jobBoard === "object"
     ? {
@@ -155,7 +157,7 @@ export function modelLiffDigitalBootstrapHtml({
     var idToken=typeof window.liff.getIDToken==="function"?window.liff.getIDToken():"";
     if(!idToken)throw new Error("id_token_missing");
     status.textContent="กำลังเปิดรายละเอียดงาน…";
-    var exchange=await boundedFetch("/v1/model/liff/exchange",{method:"POST",credentials:"include",cache:"no-store",headers:{accept:"application/json","content-type":"application/json"},body:JSON.stringify({idToken:idToken,environment:${safeEnvironment}})},15000);
+    var exchange=await boundedFetch("/v1/model/liff/exchange",{method:"POST",credentials:"include",cache:"no-store",headers:{accept:"application/json","content-type":"application/json"},body:JSON.stringify({idToken:idToken,environment:${safeEnvironment}${entrySourceField}})},15000);
     var exchangeBody=await exchange.json().catch(function(){return null});
     if(exchange.status===202||!exchange.ok||!exchangeBody||exchangeBody.ok!==true)throw new Error(exchangeBody&&exchangeBody.error||"model_session_exchange_failed");
     window.location.replace(${safeReturnTo});return;` : "";
@@ -316,7 +318,7 @@ ${MODEL_JSON_DEADLINE_RUNTIME}
       ${selectedSessionScript || returnScript}
       ${!jobBoardScript && !selectedSessionScript && !returnScript ? `var idToken=typeof window.liff.getIDToken==="function"?window.liff.getIDToken():"";
       if(!idToken)throw new Error("id_token_missing");
-      var exchange=await fetch("/v1/model/liff/exchange",{method:"POST",credentials:"include",cache:"no-store",headers:{accept:"application/json","content-type":"application/json"},body:JSON.stringify({idToken:idToken,environment:${safeEnvironment}})});
+      var exchange=await fetch("/v1/model/liff/exchange",{method:"POST",credentials:"include",cache:"no-store",headers:{accept:"application/json","content-type":"application/json"},body:JSON.stringify({idToken:idToken,environment:${safeEnvironment}${entrySourceField}})});
       var exchangeBody=await exchange.json().catch(function(){return null});
       if(!exchange.ok||!exchangeBody||exchangeBody.ok!==true)throw new Error("model_session_exchange_failed");
       var dashboard=new URL("/sigil/model/dashboard",window.location.origin);

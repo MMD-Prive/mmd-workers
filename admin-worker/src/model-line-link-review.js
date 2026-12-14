@@ -68,6 +68,33 @@ export async function listModelLineCandidates(env, url) {
   return { ok: true, count: items.length, items };
 }
 
+export async function dismissPendingModelLineClaim(request, env) {
+  const body = await request.json().catch(() => null);
+  const claimId = clean(body?.claim_id);
+  if (body?.confirm !== true || !/^model_line_[a-f0-9]{24}$/i.test(claimId)) {
+    return json({ ok: false, error: "invalid_dismiss_request" }, 400);
+  }
+
+  const table = claimsTable(env);
+  const claims = await airtableList(env, table, `{claim_id}="${escapeFormula(claimId)}"`, 3);
+  if (!claims.ok) return json({ ok: false, error: "identity_claim_lookup_unavailable" }, 503);
+  if (claims.records.length !== 1) {
+    return json({ ok: false, error: "identity_claim_not_unique" }, claims.records.length ? 409 : 404);
+  }
+  const claim = claims.records[0];
+  const fields = claim.fields || {};
+  if (linkedRecordId(fields["Linked Model"]) || fields.linked_at) {
+    return json({ ok: false, error: "identity_claim_already_linked" }, 409);
+  }
+  if (fields.claim_status === "dismissed") return json({ ok: true });
+  if (!["verified_unlinked", "conflict"].includes(fields.claim_status)) {
+    return json({ ok: false, error: "identity_claim_not_pending" }, 409);
+  }
+  const updated = await airtableUpdateRecord(env, table, claim.id, { claim_status: "dismissed" }, true);
+  if (!updated.ok) return json({ ok: false, error: "identity_claim_dismiss_failed" }, 503);
+  return json({ ok: true });
+}
+
 export async function bindVerifiedModelLineClaim(request, env, actor, { approvedDriveFolder = null } = {}) {
   const body = await request.json().catch(() => null);
   if (!isModelLineLinkBindPayload(body)) return json({ ok: false, error: "unsupported_mode" }, 400);
