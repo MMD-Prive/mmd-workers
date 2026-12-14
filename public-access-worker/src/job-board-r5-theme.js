@@ -2,7 +2,7 @@
 // r5/worker/fold-layout.mjs, r5/worker/assets/r5-home.css, r5-worker.css.
 // Only job detail + the existing short application are themed. Auth, routes,
 // data and original MY MODEL presentation are not touched.
-export const R5_JOB_BOARD_THEME = String.raw\`
+export const R5_JOB_BOARD_THEME = String.raw`
 .mmd-curated-job-board.r5-job-flow{
   --paper:#f6f3ed;--card:#fcfaf5;--ink:#221e1d;--muted:#67544c;
   --line:#d6cfc3;--brown:#98162b;--soft:#f3e8df;
@@ -57,4 +57,4 @@ export const R5_JOB_BOARD_THEME = String.raw\`
   .r5-job-flow .job-detail-layout{grid-template-columns:minmax(0,1fr) 300px;gap:22px;max-width:none}
   .r5-job-flow .job-detail-layout>.detail{padding:22px}
 }
-\`;
+`;
