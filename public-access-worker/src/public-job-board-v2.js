@@ -1,4 +1,5 @@
 import { SHORT_FORM_VERSION, SHORT_MEDIA_LIMIT, JOB_INTEREST_CTA, shortMediaSlot, shortProfile, shortFormMarkup, shortFormScript } from "./job-interest-short-form.js";
+import { R5_JOB_BOARD_THEME } from "./job-board-r5-theme.js";
 import { provinceDistrictsResponse } from "./casting-location.js";
 import { castingPage, isTarTCasting } from "./casting-recruitment.js";
 import { handleBroadcastOwnerBridge } from "./broadcast-owner-store.js";
@@ -58,7 +59,7 @@ export async function handlePublicJobBoardV2Request(request, env = {}) {
       if (path === "/__internal/job-board/telegram/consume") return await handleJobBoardTelegramConsume(request, env);
       return await handleBroadcastOwnerBridge(request, env, {
         createJobRecord, ownerJobView, getJson, putJson, jobKey, shortJobKey,
-        reserveShortCode, applyOwnerConfirmedJobCorrections, listApplications, withCuratedApplication,
+        reserveShortCode, applyOwnerConfirmedJobCorrections, listApplications, withCuratedApplication, sanitizePublicText,
       });
     } catch (error) {
       return json({ ok: false, error: safeCode(error), outcome: "uncertain" }, statusFor(error));
@@ -309,9 +310,22 @@ async function renderJobDetail(request, env, jobId) {
     const gate = await modelBoardGateFromCookie(request, env);
     return renderCastingApplication(job, gate, setCookie);
   }
-  const detail = `<article class="detail${view.world === "private" ? " private-detail" : ""}"><p class="eyebrow">${esc(view.world === "private" ? "SĪGIL · PRIVATE JOB" : "CURATED · " + categoryLabel(view.category))}</p><h1>${esc(view.title)}</h1><p>${view.listing_kind === "recruitment" ? "ฝากโปรไฟล์และเวลาที่พร้อมให้เราพิจารณา" : "อ่านโจทย์งานและเงื่อนไขก่อนส่งความสนใจ"}</p>${view.listing_description ? `<p>${esc(view.listing_description)}</p>` : ""}${detailRows(view)}<p>${esc(view.safe_customer_description)}</p><p>${esc(view.required_appearance_profile)}</p><a class="primary" data-interest-cta href="${PREFIX}/${encodeURIComponent(job.id)}/apply">${esc(JOB_INTEREST_CTA)}</a>${directContactMarkup(job.id)}</article>`;
+  // Original r5 Fold reading rhythm: brief first, expandable conditions, one
+  // primary action. Keep every job-specific copy field server-driven.
+  const briefContent = [
+    view.listing_description ? `<p>${esc(view.listing_description)}</p>` : "",
+    view.safe_customer_description ? `<p>${esc(view.safe_customer_description)}</p>` : "",
+    view.required_appearance_profile ? `<p>${esc(view.required_appearance_profile)}</p>` : "",
+  ].filter(Boolean).join("") || "<p>อ่านเงื่อนไขของงานนี้ก่อนส่งโปรไฟล์</p>";
+  const detail = `<article class="detail${view.world === "private" ? " private-detail" : ""}" data-r5-job-brief><p class="eyebrow">${esc(view.world === "private" ? "SĪGIL · PRIVATE JOB" : "CURATED · " + categoryLabel(view.category))}</p>
+    <h1>${esc(view.title)}</h1><div class="r5-job-path" aria-label="ขั้นตอนการสนใจงาน"><span>01 · อ่านงาน</span><span>02 · ส่งโปรไฟล์</span><span>03 · ยืนยัน Telegram (ไม่บังคับ)</span></div>
+    <p>${view.listing_kind === "recruitment" ? "ฝากโปรไฟล์และเวลาที่พร้อมให้เราพิจารณา" : "อ่านโจทย์งานและเงื่อนไขก่อนส่งความสนใจ"}</p>
+    ${detailRows(view)}
+    <details class="r5-brief" data-r5-brief-fold><summary>รายละเอียดและเงื่อนไขของงาน <span aria-hidden="true">＋</span></summary><div class="r5-panel">${briefContent}</div></details>
+    <div class="r5-job-action"><a class="primary" data-interest-cta href="${PREFIX}/${encodeURIComponent(job.id)}/apply">${esc(JOB_INTEREST_CTA)}</a><small>ส่งครั้งนี้ได้ก่อน แล้วเลือกยืนยัน Telegram เพื่อรับแจ้งผลภายหลัง</small></div>
+    ${directContactMarkup(job.id)}</article>`;
   const content = view.world === "public" ? `<div class="job-detail-layout">${detail}${mmdAiInfoPanel()}</div>` : detail;
-  return html(pageShell(view.title, `<main><a class="back" href="${PREFIX}">← งานทั้งหมด</a>${content}</main>${viewerSignalScript(job.id)}`, { world: view.world }), 200, setCookie ? { "Set-Cookie": setCookie } : {});
+  return html(pageShell(view.title, `<main><a class="back" href="${PREFIX}">← งานทั้งหมด</a>${content}</main>${viewerSignalScript(job.id)}`, { world: view.world, r5Job: true }), 200, setCookie ? { "Set-Cookie": setCookie } : {});
 }
 
 function mmdAiInfoPanel() {
@@ -372,13 +386,13 @@ async function renderApplication(request, env, jobId) {
   if (job.public.world === "private" && !(await hasPrivateReveal(request, env, job.id, anon.id))) throw httpError(403, "job_brief_not_opened");
   const submitted = await ownedSubmittedShortApplication(env, job.id, anon.id);
   if (submitted) {
-    return html(pageShell("ส่งโปรไฟล์แล้ว", `<main><section class="detail jd-short" data-job-submitted><p class="eyebrow">${job.public.world === "private" ? "SĪGIL" : "CURATED"} · PROFILE</p><h1>ส่งโปรไฟล์แล้ว</h1><p>ได้รับข้อมูลสำหรับงานนี้แล้ว ไม่ต้องกรอกหรือส่งรูปซ้ำ</p>${jobBoardTelegramMarkup(submitted.application_ref)}</section></main>${jobBoardTelegramScript(job.id)}`, { world: job.public.world }));
+    return html(pageShell("ส่งโปรไฟล์แล้ว", `<main><section class="detail jd-short" data-job-submitted><p class="eyebrow">${job.public.world === "private" ? "SĪGIL" : "CURATED"} · PROFILE</p><h1>ส่งโปรไฟล์แล้ว</h1><p>ได้รับข้อมูลสำหรับงานนี้แล้ว ไม่ต้องกรอกหรือส่งรูปซ้ำ</p>${jobBoardTelegramMarkup(submitted.application_ref)}</section></main>${jobBoardTelegramScript(job.id)}`, { world: job.public.world, r5Job: true }));
   }
   if (job.status !== "published") throw httpError(404, "job_not_open");
   if (isTarTCasting(job)) return renderCastingApplication(job, gate);
   const form = shortFormMarkup(job.id, job.public.title, esc, { publicJob: job.public.world === "public", recommendedPhotoCount: shortRecommendedPhotoCount(job) });
   const content = gate ? form.replace('</form>', `</form><a class="back" href="https://www.mmdbkk.com/sigil/model/dashboard/photos?source=job_board&job_id=${encodeURIComponent(job.id)}">อัปเดตรูปปัจจุบัน →</a>`) : form;
-  return html(pageShell(`สนใจงานนี้ · ${job.public.title}`, content.replace('<p class="eyebrow">Jobs:</p>', `<p class="eyebrow">${job.public.world === "private" ? "SĪGIL" : "CURATED"} · PROFILE</p>`) + shortFormScript(job.id), { world: job.public.world }));
+  return html(pageShell(`สนใจงานนี้ · ${job.public.title}`, content.replace('<p class="eyebrow">Jobs:</p>', `<p class="eyebrow">${job.public.world === "private" ? "SĪGIL" : "CURATED"} · PROFILE</p>`) + shortFormScript(job.id), { world: job.public.world, r5Job: true }));
 }
 
 async function ownedSubmittedShortApplication(env, jobId, anonymousId) {
@@ -1414,13 +1428,13 @@ function detailRows(view) {
   return `<dl>${rows.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>`;
 }
 
-function pageShell(title, body, { world = "public", owner = false } = {}) {
+function pageShell(title, body, { world = "public", owner = false, r5Job = false } = {}) {
   // The existing owner console retains its own surface and behavior. Public
   // pages use a scoped body so the generic full-screen hero override cannot
   // replace the compact Curated layout or change its contrast.
   if (owner) return `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${esc(title)} · MMD</title><style>${styles()}</style></head><body>${body}</body></html>`;
   const privatePage = world === "private";
-  return `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><link rel="icon" href="data:,"><title>${esc(title)} · ${privatePage ? "SĪGIL" : "MMD"}</title><style>${curatedJobStyles()}</style></head><body class="mmd-curated-job-board ${privatePage ? "is-private" : "is-public"}"><header class="board-header"><div class="board-width">${jobBoardBrand(world)}${curatedJobGraphic()}</div></header>${body}</body></html>`;
+  return `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><link rel="icon" href="data:,"><title>${esc(title)} · ${privatePage ? "SĪGIL" : "MMD"}</title><style>${curatedJobStyles()}${r5Job ? R5_JOB_BOARD_THEME : ""}</style></head><body class="mmd-curated-job-board ${privatePage ? "is-private" : "is-public"}${r5Job ? " r5-job-flow" : ""}"><header class="board-header"><div class="board-width">${jobBoardBrand(world)}${curatedJobGraphic()}</div></header>${body}</body></html>`;
 }
 
 function jobBoardBrand(world) {
