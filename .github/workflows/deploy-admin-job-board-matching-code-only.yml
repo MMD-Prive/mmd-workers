@@ -97,8 +97,8 @@ jobs:
           PRODUCTION_ENVIRONMENT_NAME: mmd-production-mutation
           APPROVAL_REF: ${{ inputs.approval_ref }}
           APPROVED_SHA: ${{ inputs.approved_sha }}
-          EXPECTED_VERSION: ${{ inputs.scope == 'owner_client_binding' && '4a1c84e7-4512-45d8-bcc1-1200a1e9b40d' || 'c09ae622-b5c3-484a-b898-a5dbc6556e43' }}
-          EXPECTED_DEPLOYMENT: ${{ inputs.scope == 'owner_client_binding' && 'e944fbe7-ff0c-49c1-98ba-7283168a28cf' || '8fc31cca-f355-4d31-ac15-7753cc1096bd' }}
+          EXPECTED_VERSION: ${{ inputs.scope == 'owner_client_binding' && '7e928312-b474-428a-9fa7-2bf72355f1f7' || 'c09ae622-b5c3-484a-b898-a5dbc6556e43' }}
+          EXPECTED_DEPLOYMENT: ${{ inputs.scope == 'owner_client_binding' && 'f61f8776-1bca-4c9f-97b6-ff6a5c02f85b' || '8fc31cca-f355-4d31-ac15-7753cc1096bd' }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ROUTES_API_TOKEN: ${{ secrets.CLOUDFLARE_ROUTES_API_TOKEN }}
           WRANGLER_SEND_METRICS: 'false'
