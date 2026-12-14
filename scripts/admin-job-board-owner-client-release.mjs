@@ -1,4 +1,4 @@
-// Fixed request-page bootstrap overlay over the observed Admin artifact. No calls on import.
+// Fixed owner presentation page overlay over the observed Admin artifact. No calls on import.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -13,19 +13,19 @@ import { inspectEnvironment } from './admin-production-validation.mjs';
 import { createCredentialBoundAdminSession } from '../admin-worker/src/credential-bound-admin-session.js';
 import { verifyByYourRequestBrowser } from './admin-by-your-request-browser-proof.mjs';
 
-export const BASELINE_VERSION = '7ca5981a-6e1a-48ac-920e-124e346ac3a9';
-export const BASELINE_DEPLOYMENT = 'b80e6a44-175d-438f-b49b-fcc6b4081211';
-export const BASELINE_MODULE_SHA256 = '152f796b12ae84e089f067904337b5cc17fb430f3316129e971c3fc3edb44785';
+export const BASELINE_VERSION = 'a3cc7745-6ca3-4faf-b4af-327091c5b631';
+export const BASELINE_DEPLOYMENT = '64bf4792-cd60-4a70-ab72-1ec8741c894e';
+export const BASELINE_MODULE_SHA256 = 'c4d574c88c3b25d395c736d537d0e649c89f9dc0dc66fd12524459f918e9f48d';
 export const BASELINE_SOURCE = '7cc51b7b48fa91107627ed5d328e6106cf88492b';
 export const PRESERVED_SOURCE = '691baa4bf885a916ef78bacb6960ba05199e27e4';
-export const BASELINE_RELEASE = '98399bfd207ee9a4194a889e2c1c57da6c42118d';
+export const BASELINE_RELEASE = '3e9eaf1cfc28ee6fe1a58d5fb433665682a1f73e';
 export const PRESERVED_IDENTITY_SOURCE = '7a45c686955d7b0f4b9d741e3c9b78eac12e03f1';
 export const PRESERVED_IDENTITY_PATH = 'admin-worker/src/job-board-curated-admission.js';
-export const BASELINE_MESSAGE = 'Job Board owner client binding; baseline=7e928312-b474-428a-9fa7-2bf72355f1f7; runtime=' + BASELINE_RELEASE;
+export const BASELINE_MESSAGE = 'By Your Request browser bootstrap only; baseline=7ca5981a-6e1a-48ac-920e-124e346ac3a9; runtime=' + BASELINE_RELEASE;
 export const PRESERVED_OWNER_PATHS = Object.freeze(['admin-worker/src/by-your-request-admin.js', 'admin-worker/src/job-board-owner-request-create.js', 'admin-worker/src/applicant-matching-page.js']);
-export const RUNTIME_PATHS = Object.freeze(['admin-worker/src/by-your-request-admin.js']);
-export const BOOTSTRAP_BEFORE = '<script>(${requestPageClient.toString()})();';
-export const BOOTSTRAP_AFTER = '<script>(()=>{const __name=(target,value)=>{Object.defineProperty(target,"name",{value,configurable:true});return target;};(${requestPageClient.toString().replace(/\\b__name\\d+(?=\\s*\\()/g, "__name")})();})();';
+export const RUNTIME_PATHS = Object.freeze(['admin-worker/src/applicant-matching-page.js']);
+const MATCHING_MODULE_START = '\n// ../source/admin-worker/src/applicant-matching-page.js\n';
+const MATCHING_MODULE_END = '\n// ../source/admin-worker/src/by-your-request-admin.js\ninit_per_rename_client_search();\n';
 export const digest = x => createHash('sha256').update(x).digest('hex');
 const run = (command, args, options = {}) => execFileSync(command, args, { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 32 * 1024 * 1024, ...options });
 const git = (repo, ...args) => run('git', args, { cwd: repo });
@@ -136,17 +136,29 @@ export function validateReconstructedBaseline(code) {
   assert.equal(sha256, BASELINE_MODULE_SHA256, 'reconstructed baseline differs from the observed live artifact');
   return { baseline_version: BASELINE_VERSION, sha256, byte_identical_to_live_baseline: true };
 }
-export function validateBootstrapArtifactDelta(baseline, candidate) {
+function matchingArtifactParts(code) {
+  const source = Buffer.from(code).toString('utf8');
+  assert.deepEqual(Buffer.from(source), Buffer.from(code), 'Admin artifact is not UTF-8');
+  assert.equal(source.split(MATCHING_MODULE_START).length, 2, 'ambiguous applicant matching module start');
+  assert.equal(source.split(MATCHING_MODULE_END).length, 2, 'ambiguous applicant matching module end');
+  const start = source.indexOf(MATCHING_MODULE_START) + MATCHING_MODULE_START.length;
+  const end = source.indexOf(MATCHING_MODULE_END);
+  assert.ok(end > start, 'invalid applicant matching module boundaries');
+  const script = source.slice(start, end);
+  assert.ok(script.startsWith('var applicantMatchingScript = String.raw`\n') && script.endsWith('})();`;\n'),
+    'unexpected compiled applicant matching script');
+  return { prefix: source.slice(0, start), script, suffix: source.slice(end) };
+}
+export function validateApplicantMatchingArtifactDelta(baseline, candidate) {
   validateReconstructedBaseline(baseline);
-  const before = Buffer.from(baseline).toString('utf8'), after = Buffer.from(candidate).toString('utf8');
-  assert.deepEqual(Buffer.from(before), Buffer.from(baseline), 'baseline is not UTF-8');
-  assert.deepEqual(Buffer.from(after), Buffer.from(candidate), 'candidate is not UTF-8');
-  assert.equal(before.split(BOOTSTRAP_BEFORE).length, 2, 'ambiguous baseline browser bootstrap');
-  assert.equal(before.includes(BOOTSTRAP_AFTER), false, 'baseline already patched');
-  assert.equal(after.split(BOOTSTRAP_AFTER).length, 2, 'ambiguous candidate browser bootstrap');
-  assert.equal(after, before.replace(BOOTSTRAP_BEFORE, BOOTSTRAP_AFTER), 'unrelated compiled Admin bytes changed');
-  assert.equal(after.replace(BOOTSTRAP_AFTER, BOOTSTRAP_BEFORE), before, 'reverse bootstrap patch changed baseline');
+  const before = matchingArtifactParts(baseline), after = matchingArtifactParts(candidate);
+  assert.equal(after.prefix, before.prefix, 'unrelated compiled Admin bytes changed before matching script');
+  assert.equal(after.suffix, before.suffix, 'unrelated compiled Admin bytes changed after matching script');
+  assert.notEqual(after.script, before.script, 'applicant matching script has no reviewed delta');
+  assert.deepEqual(Buffer.from(after.prefix + before.script + after.suffix), Buffer.from(baseline),
+    'reverse matching script patch changed baseline');
   return { baseline_sha256: digest(baseline), candidate_sha256: digest(candidate),
+    runtime_path: RUNTIME_PATHS[0], before_script_sha256: digest(before.script), after_script_sha256: digest(after.script),
     before_bytes: baseline.byteLength, after_bytes: candidate.byteLength,
     replacements: 1, reverse_restores_live_baseline: true, all_other_artifact_bytes_unchanged: true };
 }
@@ -213,8 +225,13 @@ async function main() {
       const prepared = prepareOwnerClientSource({ directory: join(directory, 'source'), sourceSha: sha });
       const built = buildOwnerClientBundle({ prepared, directory: join(directory, 'build') });
       const baseline = readFileSync(join(directory, 'baseline/build/owner-client-candidate.mjs'));
-      const artifactDelta = validateBootstrapArtifactDelta(baseline, built.code);
-      assert.throws(() => validateBootstrapArtifactDelta(baseline, Buffer.concat([built.code, Buffer.from('\n// unrelated drift')])), /unrelated compiled Admin bytes changed/);
+      const artifactDelta = validateApplicantMatchingArtifactDelta(baseline, built.code);
+      for (const drift of [Buffer.concat([built.code, Buffer.from('\n// unrelated drift')]),
+        Buffer.concat([Buffer.from('// unrelated drift\n'), built.code])]) {
+        assert.throws(() => validateApplicantMatchingArtifactDelta(baseline, drift), /unrelated compiled Admin bytes changed/);
+      }
+      assert.throws(() => validateApplicantMatchingArtifactDelta(baseline, baseline), /no reviewed delta/);
+      assert.throws(() => validateApplicantMatchingArtifactDelta(baseline, Buffer.concat([built.code, Buffer.from(MATCHING_MODULE_START)])), /ambiguous/);
       const proof = await verifyOwnerClientBundle(built.artifact);
       console.log(JSON.stringify({ ...proof, artifact_delta: artifactDelta, production_requests: false }));
     } finally { rmSync(directory, { recursive: true, force: true }); }
@@ -251,12 +268,12 @@ async function main() {
       validateBaseline(version, deployment); assert.equal(digest(await readModule(BASELINE_VERSION)), BASELINE_MODULE_SHA256);
       baselineReconstruction = verifyBaselineReconstruction({ directory: join(directory, 'baseline') });
       prepared = prepareOwnerClientSource({ directory: join(directory, 'source'), sourceSha: sha });
-      return { commit_sha: sha, dirty_tree: false, method: 'request-page-bootstrap-only-over-reviewed-owner-binding-artifact', ...prepared.manifest, baseline_module_sha256: BASELINE_MODULE_SHA256, baseline_reconstruction: baselineReconstruction };
+      return { commit_sha: sha, dirty_tree: false, method: 'owner-presentation-page-only-over-reviewed-live-artifact', ...prepared.manifest, baseline_module_sha256: BASELINE_MODULE_SHA256, baseline_reconstruction: baselineReconstruction };
     },
-    metadataFactory: (version, commit) => ({ ...uploadMetadata(version, commit), annotations: { 'workers/commit_sha': commit, 'workers/message': 'By Your Request browser bootstrap only; baseline=' + BASELINE_VERSION + '; runtime=' + commit } }),
+    metadataFactory: (version, commit) => ({ ...uploadMetadata(version, commit), annotations: { 'workers/commit_sha': commit, 'workers/message': 'Job Board owner presentation controls only; baseline=' + BASELINE_VERSION + '; runtime=' + commit } }),
     bundle: async () => {
       built = buildOwnerClientBundle({ prepared, directory: join(directory, 'build') });
-      artifactDelta = validateBootstrapArtifactDelta(readFileSync(join(directory, 'baseline/build/owner-client-candidate.mjs')), built.code);
+      artifactDelta = validateApplicantMatchingArtifactDelta(readFileSync(join(directory, 'baseline/build/owner-client-candidate.mjs')), built.code);
       browserProof = await verifyOwnerClientBundle(built.artifact);
       return built.code;
     },

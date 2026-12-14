@@ -8,12 +8,14 @@ const MID='1'.repeat(32), PID='a'.repeat(32), NOW=Date.parse('2030-12-15T05:00:0
 async function until(check) { for(let i=0;i<200;i++){if(check())return;await new Promise(r=>setTimeout(r,5));}assert.ok(check(),'DOM state did not settle'); }
 function field(root,text){const label=[...root.querySelectorAll('label')].find(x=>x.querySelector('span')?.textContent===text);assert.ok(label,text);return label.querySelector('input,textarea,select');}
 function button(root,text){const el=[...root.querySelectorAll('button')].find(x=>x.textContent===text);assert.ok(el,text);return el;}
-async function ownerDom({closed=false,item=null,matches=[{job_id:'JOB-ONE',application_ref:'APP-ONE',nickname:'Model A',media_slots:[1],rank:1}],jobs=null,failOnce=null}={}) {
+async function ownerDom({closed=false,item=null,matches=[{job_id:'JOB-ONE',application_ref:'APP-ONE',nickname:'Model A',media_slots:[1],rank:1}],jobs=null,sourceJob=null,failOnce=null}={}) {
  // Exercise the real server-rendered bootstrap before hydrating the owner UI.
  // The former fixture passed an empty environment and relied on the browser
  // fetching a synthetic queue; that no longer represents the first page.
  const serverReads=[],browserQueueReads=[];
  const payload={schema:'mmd_customer_request_v1',request_id:'req_0123456789abcdef',request_type:'your_request',source:'my_mmd_liff',canonical_client_id:CLIENT,created_at:'2030-12-14T00:00:00Z',status:closed?'closed':'received',model:{display_name:'หาโมเดลใหม่ตามสเปก',audience:'public',reason:'คำขอหาโมเดลใหม่ สเปก พิธีกร งบรวม 10,000 บาท วันเวลา 2030-12-15 18:00 (Asia/Bangkok) ย่าน สาทร'},identity_evidence:[],evidence_ids:[]};
+ if(sourceJob)Object.assign(payload,{source:'owner_job_board',source_job_id:sourceJob,line_user_id:'U'+'b'.repeat(32),archival:false,quota_exempt:true,visibility:'internal_only',
+  owner_assignment:{confirmed:true,actor_id:'owner-fixture',confirmed_at:payload.created_at,per_rename:'Client fixture',identity_index_record_id:'recDDDDDDDDDDDDDD',identity_source_record_id:'recEEEEEEEEEEEEEE',job_updated_at:payload.created_at,job_brief_revision:1,operation_id:'00000000-0000-4000-8000-000000000001',request_fingerprint:'a'.repeat(64)}});
  const env={AIRTABLE_API_KEY:'fixture-key',AIRTABLE_BASE_ID:'appFixture',AIRTABLE_HTTP:{async fetch(url,init={}){
   assert.equal(init.method||'GET','GET');
   const u=new URL(url),table=decodeURIComponent(u.pathname.split('/').at(-1));
@@ -33,6 +35,7 @@ async function ownerDom({closed=false,item=null,matches=[{job_id:'JOB-ONE',appli
  assert.equal(bootstrap.ok,true,JSON.stringify(bootstrap));
  assert.equal(bootstrap.items.length,1);
  assert.equal(bootstrap.items[0].canonical_client_id,CLIENT);
+ assert.equal(bootstrap.items[0].source_job_id,sourceJob);
  assert.equal(Boolean(bootstrap.items[0].sourcing),!closed);
  assert.equal(serverReads.filter(table=>table==='MMD — Console Inbox').length,1);
  const calls=[],errors=[],matchReads=[];let generated=null;
@@ -47,10 +50,16 @@ async function ownerDom({closed=false,item=null,matches=[{job_id:'JOB-ONE',appli
    if(u.pathname==='/v1/admin/my-mmd/your-request'){browserQueueReads.push(u.href);return Response.json(bootstrap);}
    assert.equal(u.pathname,'/v1/admin/model-selections/curated');calls.push(body||{action:'inspect'});
    if(!body)return Response.json({ok:true,item});
-   if(failOnce===body.action){failOnce=null;return Response.json({ok:false,error:'temporary_unavailable'},{status:503});}
+   if(failOnce===body.action||failOnce?.action===body.action){const failure=typeof failOnce==='string'?{error:'temporary_unavailable',status:503}:failOnce;failOnce=null;return Response.json({ok:false,error:failure.error},{status:failure.status});}
    if(body.action==='generate'){
-    generated=body;item={presentation_id:PID,state:'active',request_active:true,expires_at:'2030-12-18T05:00:00Z',selectionVersion:1,jobSchedule:body.job_schedule?{date:body.job_schedule.date,time:body.job_schedule.time,endTime:body.job_schedule.end_time||null,timeZone:'Asia/Bangkok',source:'owner'}:null,deadlines:{friendSelectionAt:body.deadlines?.friend_selection_at,customerReturnAt:body.deadlines?.customer_return_at},revisionRounds:{used:0,limit:2,pending:null},brief:body.brief,models:[{id:MID,name:'Model A',job_id:'JOB-ONE',application_ref:'APP-ONE',slots:[1]}],participants:body.participants.map((p,i)=>({id:String(i+3).repeat(32),...p,status:'pending',revision:0,response:null})),summary:{total:body.participants.length,submitted:0,pending:body.participants.length,ranking:[]}};
+    generated=body;item={presentation_id:PID,state:'active',request_active:true,can_prepare_candidates:true,expires_at:'2030-12-18T05:00:00Z',selectionVersion:1,jobSchedule:body.job_schedule?{date:body.job_schedule.date,time:body.job_schedule.time,endTime:body.job_schedule.end_time||null,timeZone:'Asia/Bangkok',source:'owner'}:null,deadlines:{friendSelectionAt:body.deadlines?.friend_selection_at,customerReturnAt:body.deadlines?.customer_return_at},revisionRounds:{used:0,limit:2,pending:null},brief:body.brief,models:body.candidates.map((c,i)=>({id:(i+1).toString(16).repeat(32),name:c.display_name,job_id:c.job_id,application_ref:c.application_ref,slots:c.slots})),participants:body.participants.map((p,i)=>({id:String(i+3).repeat(32),...p,status:'pending',revision:0,response:null})),summary:{total:body.participants.length,submitted:0,pending:body.participants.length,ranking:[]}};
     return Response.json({ok:true,item,invitations:item.participants.map((p,i)=>({participant_id:p.id,label:p.label,url:ORIGIN+'/partner/models?curated=selection#p='+PID+'&u='+p.id+'&t='+String.fromCharCode(65+i).repeat(43)}))});
+   }
+   if(body.action==='prepare_candidates'){
+    assert.equal(body.selection_version,item.selectionVersion);assert.match(body.operation_id,/^[a-f0-9-]{36}$/);
+    assert.equal(item.can_prepare_candidates,true);
+    item={...item,selectionVersion:item.selectionVersion+1,models:[...item.models,...body.candidates.map((c,i)=>({id:(item.models.length+i+1).toString(16).repeat(32),name:c.display_name,job_id:c.job_id,application_ref:c.application_ref,slots:c.slots}))]};
+    return Response.json({ok:true,item,receipt_id:'prepared'});
    }
    if(body.action==='rotate_link'){
     const p=item.participants.find(p=>p.id===body.participant_id);assert.ok(p);
@@ -82,6 +91,15 @@ function setNewTiming(panel){
  field(panel,'วันงาน').value='2030-12-20';field(panel,'เวลาเริ่มงาน').value='18:00';field(panel,'เวลาสิ้นสุด (ถ้าทราบ)').value='21:00';
  field(panel,'เพื่อนส่งตัวเลือกภายใน').value='2030-12-16T18:00';field(panel,'ลูกค้าส่งกลับ MMD ภายใน').value='2030-12-17T18:00';
 }
+function approveCandidate(candidate,reference='permission'){
+ for(const key of ['slot','reviewed','guest']){const input=candidate.querySelector('[data-curated-'+key+']');if(!input.checked)input.click();}
+ candidate.querySelector('[data-curated-guest-ref]').value=reference;
+}
+const threeMatches=[
+ {job_id:'JOB-ONE',application_ref:'APP-ONE',nickname:'Model A',media_slots:[1],rank:3},
+ {job_id:'JOB-ONE',application_ref:'APP-TWO',nickname:'Model B',media_slots:[1,2],rank:2},
+ {job_id:'JOB-ONE',application_ref:'APP-THREE',nickname:'Model C',media_slots:[1],rank:1},
+];
 
 test('owner discovers Public job replies and reads the literal customer message before explicitly approving the selection',async()=>{
  const message='ข้อความถึงลูกค้า\n<img src=x onerror="alert(1)"> & <script>unsafe()</script>';
@@ -122,6 +140,65 @@ test('owner can generate just the primary invitation with no friend roster',asyn
   f.document.querySelector('[data-curated-guest-ref]').value='permission';
   button(panel,'สร้าง Presentation และลิงก์รายคน').click();await until(()=>f.generated);
   assert.equal(f.generated.participants.length,1);assert.equal(f.generated.participants[0].role,'primary');assert.deepEqual(f.errors,[]);
+ }finally{f.dom.window.close();}
+});
+
+test('owner selects three models into one Presentation for the primary customer and three friends',async()=>{
+ const f=await ownerDom({matches:threeMatches});try{
+  button(f.document,'จับคู่ผู้สมัคร').click();await until(()=>f.document.querySelector('.curated-owner'));
+  const panel=f.document.querySelector('.curated-owner'),count=field(panel,'จำนวนผู้เลือก');
+  count.value='4';count.dispatchEvent(new f.dom.window.Event('change'));
+  field(panel,'โจทย์ที่ให้ทุกคนใช้เลือก').value='พิธีกรสำหรับกลุ่ม';setNewTiming(panel);
+  for(const candidate of f.document.querySelectorAll('[data-curated-candidate]'))approveCandidate(candidate);
+  button(panel,'สร้าง Presentation และลิงก์รายคน').click();await until(()=>panel.querySelectorAll('a[data-link]').length===4);
+  assert.equal(f.calls.filter(c=>c.action==='generate').length,1);
+  assert.deepEqual(f.generated.candidates.map(c=>c.application_ref),['APP-ONE','APP-TWO','APP-THREE']);
+  assert.equal(f.generated.participants.filter(p=>p.role==='primary').length,1);assert.equal(f.generated.participants.filter(p=>p.role==='participant').length,3);
+  assert.equal(new Set([...panel.querySelectorAll('a[data-link]')].map(a=>new URLSearchParams(new URL(a.href).hash.slice(1)).get('p'))).size,1);
+  assert.deepEqual([...panel.querySelectorAll('[data-curated-models] li')].map(li=>li.textContent),['Model A','Model B','Model C']);
+  assert.match(panel.querySelector('[role=status]').textContent,/ชุดเสนอ 3 โมเดล/);assert.doesNotMatch(panel.querySelector('[role=status]').textContent,/พร้อมให้เลือก/);
+  assert.match(panel.textContent,/Presentation เดียวสำหรับลูกค้าหลักและเพื่อน/);assert.match(panel.textContent,/ทุกลิงก์เปิดชุดโมเดลเดียวกัน/);
+  assert.deepEqual(f.errors,[]);
+ }finally{f.dom.window.close();}
+});
+
+test('owner adds two reviewed same-job models to the existing Presentation without changing links or using a client revision',async()=>{
+ const jobs=[{id:'JOB-ONE',status:'published',public:{world:'public',listing_kind:'job',title:'งานคัดสรร'}},{id:'JOB-OTHER',status:'published',public:{world:'public',listing_kind:'job',title:'งานอื่น'}}];
+ const f=await ownerDom({matches:threeMatches,sourceJob:'JOB-ONE',jobs,failOnce:'prepare_candidates'});try{
+  button(f.document,'จับคู่ผู้สมัคร').click();await until(()=>f.document.querySelector('.curated-owner'));
+  const panel=f.document.querySelector('.curated-owner'),count=field(panel,'จำนวนผู้เลือก');
+  count.value='4';count.dispatchEvent(new f.dom.window.Event('change'));
+  field(panel,'โจทย์ที่ให้ทุกคนใช้เลือก').value='พิธีกรสำหรับกลุ่ม';setNewTiming(panel);
+  approveCandidate(f.document.querySelector('[data-curated-candidate]'));
+  button(panel,'สร้าง Presentation และลิงก์รายคน').click();await until(()=>panel.querySelectorAll('a[data-link]').length===4);
+  const before=structuredClone(f.item),links=[...panel.querySelectorAll('a[data-link]')].map(a=>a.href),preparation=panel.querySelector('[data-curated-preparation]');
+  assert.ok(preparation);assert.equal(preparation.tagName,'DETAILS');assert.equal(preparation.open,false);assert.equal(preparation.querySelector('summary').textContent,'จัดชุดตัวเลือก');
+  assert.match(panel.querySelector('[role=status]').textContent,/ชุดเสนอ 1 โมเดล/);assert.doesNotMatch(panel.querySelector('[role=status]').textContent,/พร้อมให้เลือก/);
+  assert.equal(panel.querySelector('[data-curated-revision]'),null);
+  preparation.open=true;button(preparation,'เลือกโมเดลเพิ่มจากผู้สมัคร').click();await until(()=>preparation.querySelectorAll('[data-curated-candidate]').length===2);
+  assert.deepEqual(f.matchReads,['JOB-ONE','JOB-ONE'],'the existing request job scope is reused');
+  const candidates=[...preparation.querySelectorAll('[data-curated-candidate]')];
+  assert.deepEqual(candidates.map(c=>c.dataset.application),['APP-TWO','APP-THREE'],'the existing model is excluded');
+  for(const candidate of candidates)candidate.querySelector('[data-curated-slot]').click();
+  button(preparation,'เพิ่มเข้า Presentation เดิม').click();assert.equal(f.calls.some(c=>c.action==='prepare_candidates'),false);
+  assert.match(panel.querySelector('[role=status]').textContent,/ตรวจชื่อ.*หลักฐานสิทธิ์/);
+  for(const candidate of candidates)approveCandidate(candidate,'group permission');
+  button(preparation,'เพิ่มเข้า Presentation เดิม').click();await until(()=>panel.querySelector('[role=status]').textContent==='temporary_unavailable');
+  button(preparation,'เพิ่มเข้า Presentation เดิม').click();await until(()=>panel.querySelectorAll('[data-curated-models] li').length===3);
+  const changes=f.calls.filter(c=>c.action==='prepare_candidates'),sent=changes.at(-1);
+  assert.equal(changes.length,2);assert.equal(changes[0].operation_id,sent.operation_id);assert.match(sent.operation_id,/^[a-f0-9-]{36}$/);
+  assert.deepEqual(Object.keys(sent).sort(),['action','record_id','candidates','selection_version','operation_id'].sort());
+  assert.equal(sent.record_id,RECORD);assert.equal(sent.selection_version,before.selectionVersion);
+  assert.deepEqual(sent.candidates.map(c=>({job:c.job_id,ref:c.application_ref,reviewed:c.reviewed,guest:c.guest_share,consent:c.guest_consent_reference})),[
+   {job:'JOB-ONE',ref:'APP-TWO',reviewed:true,guest:true,consent:'group permission'},
+   {job:'JOB-ONE',ref:'APP-THREE',reviewed:true,guest:true,consent:'group permission'},
+  ]);
+  assert.equal(f.calls.filter(c=>c.action==='generate').length,1);assert.equal(f.calls.some(c=>c.action==='fulfill_revision'),false);
+  assert.equal(f.item.presentation_id,before.presentation_id);assert.equal(f.item.selectionVersion,before.selectionVersion+1);assert.deepEqual(f.item.models[0],before.models[0]);
+  for(const key of ['participants','brief','jobSchedule','deadlines','revisionRounds'])assert.deepEqual(f.item[key],before[key],key+' remains unchanged');
+  assert.deepEqual([...panel.querySelectorAll('a[data-link]')].map(a=>a.href),links);assert.match(panel.textContent,/ขอปรับแล้ว 0 \/ 2 รอบ/);
+  assert.deepEqual([...panel.querySelectorAll('[data-curated-models] li')].map(li=>li.textContent),['Model A','Model B','Model C']);
+  assert.match(panel.querySelector('[role=status]').textContent,/ชุดเสนอ 3 โมเดล/);assert.deepEqual(f.errors,[]);
  }finally{f.dom.window.close();}
 });
 
@@ -168,7 +245,7 @@ test('closed request has an owner result entry without displaying active invitat
 });
 
 function existingSelection(overrides={}){
- return {presentation_id:PID,state:'active',request_active:true,expires_at:'2030-12-18T05:00:00Z',selectionVersion:3,
+ return {presentation_id:PID,state:'active',request_active:true,can_prepare_candidates:false,expires_at:'2030-12-18T05:00:00Z',selectionVersion:3,
   brief:{title:'งานคัดสรร',details:'พิธีกรสำหรับงานเลี้ยง',selection_limit:3},
   jobSchedule:{date:'2030-12-20',time:'18:00',endTime:'21:00',timeZone:'Asia/Bangkok',source:'owner'},
   deadlines:{friendSelectionAt:'2030-12-16T11:00:00Z',customerReturnAt:'2030-12-17T11:00:00Z'},
@@ -178,6 +255,20 @@ function existingSelection(overrides={}){
   summary:{total:1,submitted:1,pending:0,ranking:[{model_id:MID,name:'Model A',votes:1,first_choices:1,interest_stars:1}]},...overrides};
 }
 
+test('owner sees the normal customer revision route when preparation closes during review',async()=>{
+ const item=existingSelection({can_prepare_candidates:true,revisionRounds:{used:0,limit:2,pending:null},
+  participants:[{id:'3'.repeat(32),label:'ลูกค้า 1',role:'primary',status:'pending',revision:0,response:null}],summary:{total:1,submitted:0,pending:1,ranking:[]}});
+ const f=await ownerDom({item,matches:threeMatches,failOnce:{action:'prepare_candidates',error:'preparation_closed',status:409}});try{
+  button(f.document,'Presentation · ผลการเลือก').click();await until(()=>f.document.querySelector('[data-curated-preparation]'));
+  const panel=f.document.querySelector('.curated-owner'),preparation=panel.querySelector('[data-curated-preparation]');
+  preparation.open=true;button(preparation,'เลือกโมเดลเพิ่มจากผู้สมัคร').click();await until(()=>preparation.querySelector('[data-curated-candidate]'));
+  approveCandidate(preparation.querySelector('[data-curated-candidate]'));
+  button(preparation,'เพิ่มเข้า Presentation เดิม').click();await until(()=>panel.querySelector('[role=status]').textContent.includes('ให้ลูกค้าหลักขอปรับตัวเลือก'));
+  assert.match(panel.querySelector('[role=status]').textContent,/Presentation เดิม/);assert.deepEqual(f.item,item);
+  assert.equal(f.calls.filter(c=>c.action==='prepare_candidates').length,1);assert.equal(f.calls.some(c=>c.action==='fulfill_revision'),false);assert.deepEqual(f.errors,[]);
+ }finally{f.dom.window.close();}
+});
+
 test('owner additions reuse the authenticated applicant list, require reviewed sharing, and show stars and TBC honestly',async()=>{
  const f=await ownerDom({item:existingSelection(),matches:[
   {job_id:'JOB-ONE',application_ref:'APP-ONE',nickname:'Model A',media_slots:[1],rank:2},
@@ -185,6 +276,7 @@ test('owner additions reuse the authenticated applicant list, require reviewed s
  ]});try{
   button(f.document,'Presentation · ผลการเลือก').click();await until(()=>f.document.querySelector('[data-curated-revision]'));
   const panel=f.document.querySelector('.curated-owner'),revision=panel.querySelector('[data-curated-revision]');
+  assert.equal(panel.querySelector('[data-curated-preparation]'),null);assert.equal([...panel.querySelectorAll('button')].some(b=>b.textContent==='เพิ่มเข้า Presentation เดิม'),false);
   assert.match(panel.textContent,/ขอปรับแล้ว 1 \/ 2 รอบ/);assert.match(panel.textContent,/★ สนใจ · Model A · ยังไม่ใช่ผล Final/);
   assert.match(panel.querySelector('.curated-tbc').textContent,/TBC · ขอเช็กคิว Model A · รอยืนยัน ไม่ใช่การจอง/);
   assert.equal(panel.querySelectorAll('script').length,0);assert.match(revision.textContent,/<script>unsafe\(\)<\/script>/);

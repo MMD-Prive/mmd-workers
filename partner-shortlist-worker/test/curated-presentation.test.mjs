@@ -380,6 +380,163 @@ test("owner-bound revisions reject another job without writing previews and reta
   assert.ok(updated.item.models.every(model => model.job_id === f.job.id));
 });
 
+test("initial preparation grows the same EN presentation from one to three candidates without changing its four links or revision rounds", async () => {
+  const f = await fixture(); bindOwnerRequest(f);
+  f.job.public.listing_kind = "job";
+  await f.source.put("public-job-board/v2/jobs/" + f.job.id + ".json", JSON.stringify(f.job));
+  const extra = await addCandidate(f, "third"), created = await create(f, {candidates: [f.specs[0]], participants: [{label: "ลูกค้าหลัก"}]}), primary = created.links[0];
+  const invitations = [...created.invitations];
+  for (let index = 1; index <= 3; index++) {
+    const roster = await shareRoster(f, primary);
+    const shared = await jsonResponse(await f.participant(primary.id, primary.token, "add-friend", {
+      operation_id: "fixture-prepare-friend-" + index, revision: roster.revision, selection_version: roster.selectionVersion, label: "เพื่อน " + index,
+    }));
+    invitations.push(shared.invitation);
+  }
+  const item = (await f.inspect()).item, before = await storedFor(f, primary.id);
+  for (const invitation of invitations) await viewFor(f, invitationDetails(invitation));
+  assert.deepEqual(await storedFor(f, primary.id), before, "opening the customer and friend views does not start selection");
+  assert.equal(item.can_prepare_candidates, true);
+  const body = {candidates: [f.specs[1], extra]};
+  f.bucket.synchronizeNextReads(PREFIX + primary.id + ".json");
+  const results = await Promise.all([1, 2].map(() => ownerUpdate(f, item, "prepare_candidates", body).then(response => jsonResponse(response))));
+  assert.equal(results.filter(result => result.duplicate).length, 1);
+  assert.equal(results[0].receipt_id, results[1].receipt_id);
+  assert.ok(results.every(result => result.item.presentation_id === item.presentation_id && result.item.models.length === 3 && result.item.selectionVersion === 2));
+  assert.ok(results.every(result => !Object.hasOwn(result, "invitations") && result.item.can_prepare_candidates));
+  const after = await storedFor(f, primary.id);
+  for (const field of ["id", "recordId", "clientId", "requestId", "sourceJobId", "createdAt", "expiresAt", "brief", "participants", "revisionRequests", "deadlines", "jobSchedule", "paymentLink", "finalization"])
+    assert.deepEqual(after[field], before[field], field);
+  assert.deepEqual(after.models.slice(0, 1), before.models);
+  assert.equal(after.ownerReceipts.length, 1);
+  assert.ok(after.models.every(model => model.jobId === f.job.id));
+  for (const invitation of invitations) {
+    const view = await viewFor(f, invitationDetails(invitation));
+    assert.equal(view.models.length, 3); assert.equal(view.participant.status, "pending"); assert.equal(view.participant.response, null);
+    assert.deepEqual(view.revisionRounds, {used: 0, limit: 2, pending: null});
+    assert.equal(Object.hasOwn(view, "can_prepare_candidates"), false);
+  }
+  for (const target of (await shareRoster(f, primary)).links) {
+    const shared = await jsonResponse(await shareFor(f, primary, await shareRoster(f, primary), target, {operation_id: "fixture-prepare-recover-" + target.participant_id}));
+    assert.equal(shared.invitation.url, invitations.find(invitation => invitation.participant_id === target.participant_id).url);
+  }
+  // A committed retry remains idempotent after a friend starts choosing.
+  const friend = invitationDetails(invitations[1]);
+  await jsonResponse(await selectionAction(f, friend, await viewFor(f, friend), "stars"));
+  const replay = await jsonResponse(await ownerUpdate(f, item, "prepare_candidates", body));
+  assert.equal(replay.duplicate, true); assert.equal(replay.item.can_prepare_candidates, false);
+  assert.equal(replay.receipt_id, results[0].receipt_id); assert.equal(replay.item.models.length, 3);
+  assert.equal((await jsonResponse(await ownerUpdate(f, item, "prepare_candidates", {candidates: [extra]}), 409)).error, "idempotency_conflict");
+  assert.equal(f.paymentAuthority.requests.length, 0); assert.equal(f.finalizationAuthority.requests.length, 0);
+});
+
+test("initial preparation closes after any participant activity, including cleared history, revisions, payment and Final", async t => {
+  for (const activity of ["stars", "cleared stars", "cleared TBC", "draft", "submitted", "profile", "revision", "fulfilled revision", "payment", "Final", "missing history"]) await t.test(activity, async () => {
+    const f = await fixture(); bindOwnerRequest(f);
+    const created = await create(f, {candidates: [f.specs[0]]}), primary = created.links[0], friend = created.links[1];
+    if (["stars", "cleared stars", "cleared TBC"].includes(activity)) {
+      const link = activity === "cleared TBC" ? primary : friend, action = activity === "cleared TBC" ? "tbc" : "stars";
+      const selected = await jsonResponse(await selectionAction(f, link, await viewFor(f, link), action));
+      if (activity.startsWith("cleared")) await jsonResponse(await selectionAction(f, link, selected, action, {operation_id: "fixture-clear-before-preparation", model_ids: []}));
+    } else if (["draft", "submitted", "profile", "Final"].includes(activity)) {
+      const selected = await jsonResponse(await saveFor(f, primary, await viewFor(f, primary), {
+        status: activity === "draft" || activity === "profile" ? "draft" : "submitted",
+        ...(activity === "profile" ? {profile: {nickname: "ผู้เลือก", contact: "", contact_permission: false}} : {}),
+      }));
+      if (activity === "Final") await jsonResponse(await finalizeFor(f, primary, selected));
+    } else if (activity.includes("revision")) {
+      await jsonResponse(await selectionAction(f, primary, await viewFor(f, primary), "revision-request"));
+      if (activity === "fulfilled revision") await jsonResponse(await ownerUpdate(f, (await f.inspect()).item, "fulfill_revision"));
+    } else if (activity === "payment") await jsonResponse(await attachPayment(f, created.item.models.map(model => model.id)));
+    else {
+      const value = await storedFor(f, primary.id); value.participants[0].revision = 1;
+      await f.bucket.put(PREFIX + primary.id + ".json", JSON.stringify(value));
+    }
+    const item = (await f.inspect()).item, before = await storedFor(f, primary.id), keys = [...f.bucket.rows.keys()];
+    assert.equal(item.can_prepare_candidates, false);
+    assert.equal((await jsonResponse(await ownerUpdate(f, item, "prepare_candidates", {candidates: [f.specs[1]]}), 409)).error, "preparation_closed");
+    assert.deepEqual(await storedFor(f, primary.id), before);
+    assert.deepEqual([...f.bucket.rows.keys()], keys, "closed preparation never reads or writes candidate previews");
+  });
+});
+
+test("initial preparation retains owner, bound-job, review and consent checks and accepts no settings changes", async () => {
+  const f = await fixture(); bindOwnerRequest(f);
+  const created = await create(f, {candidates: [f.specs[0]]}), item = created.item, other = await otherJobCandidate(f);
+  const before = await storedFor(f, created.links[0].id), keys = [...f.bucket.rows.keys()];
+  const unauthorized = await handleShortlist(new Request(ORIGIN + OWNER, {
+    method: "POST", headers: {origin: ORIGIN, "content-type": "application/json", authorization: "Bearer " + created.links[0].token},
+    body: JSON.stringify({action: "prepare_candidates", record_id: RECORD, operation_id: "fixture-unprivileged-preparation", selection_version: 1, candidates: [f.specs[1]]}),
+  }), f.env);
+  assert.ok([401, 403].includes(unauthorized.status));
+  assert.equal((await jsonResponse(await ownerUpdate(f, item, "prepare_candidates", {candidates: [other.spec]}), 409)).error, "candidate_job_mismatch");
+  for (const extra of [{brief: f.brief}, {deadlines: {}}, {job_schedule: null}, {revision_request_id: "a".repeat(32)}, {participants: f.participants}])
+    assert.equal((await jsonResponse(await ownerUpdate(f, item, "prepare_candidates", {candidates: [f.specs[1]], ...extra}), 400)).error, "invalid_selection_update");
+  for (const [candidates, status, error] of [
+    [[], 400, "invalid_candidates"], [[f.specs[0]], 400, "invalid_candidates"],
+    [[{...f.specs[1], reviewed: false}], 400, "photo_review_required"],
+    [[{...f.specs[1], guest_share: false}], 403, "group_consent_required"],
+    [[{...f.specs[1], guest_consent_reference: ""}], 400, "guest_consent_reference_required"],
+  ]) assert.equal((await jsonResponse(await ownerUpdate(f, item, "prepare_candidates", {candidates}), status)).error, error);
+  f.rows[1].applicant.share_profile_consent = false; await f.saveRow(f.rows[1]);
+  assert.equal((await jsonResponse(await ownerUpdate(f, item, "prepare_candidates", {candidates: [f.specs[1]]}), 409)).error, "candidate_not_eligible");
+  assert.deepEqual(await storedFor(f, created.links[0].id), before); assert.deepEqual([...f.bucket.rows.keys()], keys);
+  const legacy = await fixture(), unbound = await create(legacy, {candidates: [legacy.specs[0]]});
+  assert.equal(unbound.item.can_prepare_candidates, false);
+  assert.equal((await jsonResponse(await ownerUpdate(legacy, unbound.item, "prepare_candidates", {candidates: [legacy.specs[1]]}), 409)).error, "preparation_closed");
+});
+
+test("initial preparation and a participant starting selection honor the winning CAS without losing either state", async () => {
+  for (const firstWriter of ["owner", "participant"]) {
+    const f = await fixture(); bindOwnerRequest(f);
+    const created = await create(f, {candidates: [f.specs[0]]}), friend = created.links[1], view = await viewFor(f, friend), key = PREFIX + friend.id + ".json";
+    f.bucket.synchronizeNextReads(key);
+    f.bucket.prioritizeNextWrite(key, value => firstWriter === "owner" ? value.selectionVersion === 2 : value.participants[1].revision === 1);
+    const [addition, selection] = await Promise.all([
+      ownerUpdate(f, created.item, "prepare_candidates", {candidates: [f.specs[1]]}),
+      selectionAction(f, friend, view, "stars"),
+    ]);
+    if (firstWriter === "owner") {
+      await jsonResponse(addition);
+      assert.equal((await jsonResponse(selection, 409)).error, "selection_version_conflict");
+    } else {
+      assert.equal((await jsonResponse(addition, 409)).error, "preparation_closed");
+      await jsonResponse(selection);
+    }
+    const latest = await viewFor(f, friend);
+    assert.equal(latest.models.length, firstWriter === "owner" ? 2 : 1);
+    assert.equal(latest.selectionVersion, firstWriter === "owner" ? 2 : 1);
+    assert.deepEqual(latest.participant.starredModelIds, firstWriter === "owner" ? [] : [view.models[0].id]);
+    assert.equal(latest.revisionRounds.used, 0); assert.ok(f.bucket.conflicts > 0);
+    assert.equal(f.finalizationAuthority.requests.length, 0);
+  }
+});
+
+test("initial preparation rechecks source consent, authoritative job binding and its deadline after preview work", async () => {
+  const realNow = Date.now; let clock = realNow(); Date.now = () => clock;
+  try {
+    for (const change of ["consent", "binding", "deadline"]) {
+      clock = realNow(); const f = await fixture(); bindOwnerRequest(f);
+      const cutoff = clock + 120000, created = await create(f, {candidates: [f.specs[0]],
+        deadlines: {friend_selection_at: new Date(clock + 60000).toISOString(), customer_return_at: new Date(cutoff).toISOString()}});
+      const original = f.env.ADMIN.fetch;
+      f.env.ADMIN.fetch = async request => {
+        const response = await original(request);
+        if (new URL(request.url).pathname.includes("/" + f.specs[1].application_ref + "/media/")) {
+          if (change === "deadline") clock = cutoff;
+          else if (change === "binding") f.requestPayload.source_job_id = "JOB-OTHER-CURATED";
+          else { f.rows[1].applicant.share_profile_consent = false; await f.saveRow(f.rows[1]); }
+        }
+        return response;
+      };
+      const before = await storedFor(f, created.links[0].id);
+      const response = await jsonResponse(await ownerUpdate(f, created.item, "prepare_candidates", {candidates: [f.specs[1]]}), change === "binding" ? 410 : 409);
+      assert.equal(response.error, {consent: "source_review_required", binding: "link_closed", deadline: "preparation_closed"}[change]);
+      assert.deepEqual(await storedFor(f, created.links[0].id), before);
+    }
+  } finally { Date.now = realNow; }
+});
+
 test("owner-bound views media and Final recheck actual model jobs and fail closed after binding changes", async t => {
   for (const change of ["foreign model", "missing stored binding", "request reassigned"]) await t.test(change, async () => {
     const f = await fixture(); bindOwnerRequest(f);

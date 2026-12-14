@@ -165,7 +165,7 @@ export const applicantMatchingScript = String.raw`
     form.append(field('ชื่อ Presentation',title),field('โจทย์ที่ให้ทุกคนใช้เลือก',details),newTiming.box,choices,people);
     form.hidden=manageOnly;generate.hidden=manageOnly;
     const actions=node('div');actions.className='curated-actions';actions.append(generate,inspect,revoke);
-    area.append(node('h3','Curated Selection'),node('p','เริ่มจากลูกค้าหลัก 1 คนได้ · เพิ่มเพื่อนได้เอง รวมสูงสุด 5 คน · หมดอายุใน 3 วัน'),form,actions,status,links,result);
+    area.append(node('h3','Curated Selection'),node('p','Presentation เดียวสำหรับลูกค้าหลักและเพื่อน · เริ่มจากลูกค้าหลัก 1 คน แล้วเพิ่มเพื่อนได้เอง รวมสูงสุด 5 คน · หมดอายุใน 3 วัน'),form,actions,status,links,result);
     if(!manageOnly)area.append(node('small','ใช้เฉพาะชื่อและรูปที่ตรวจแล้ว พร้อมสิทธิ์เสนอแก่ทั้งกลุ่ม · สูงสุด 4 รูปต่อโมเดล / 20 รูปรวม'));
     panel.append(area);
     const endpoint='/v1/admin/model-selections/curated',record_id=section.dataset.record;
@@ -177,7 +177,7 @@ export const applicantMatchingScript = String.raw`
       return{...value,operation_id:operationIds.get(key)};
     }
     const invitationMap=new Map();
-    const messages={presentation_already_exists:'มี Presentation ของคำขอนี้แล้ว กดอัปเดตผลการเลือก',group_consent_required:'ตรวจสิทธิ์เสนอรูปแก่ผู้เลือกทุกคนก่อนสร้างลิงก์',guest_consent_required:'ตรวจสิทธิ์เสนอรูปแก่ผู้เลือกทุกคนก่อนสร้างลิงก์',guest_consent_reference_required:'กรอกหลักฐานสิทธิ์เสนอรูปแก่กลุ่ม',revision_conflict:'มีการอัปเดตพร้อมกัน กรุณาอัปเดตผลแล้วลองอีกครั้ง',selection_version_conflict:'รายการเปลี่ยนแล้ว กรุณาอัปเดตผลก่อนส่ง',link_closed:'Presentation ปิดหรือหมดอายุแล้ว',source_review_required:'ข้อมูลผู้สมัครเปลี่ยนแล้ว กรุณาตรวจสิทธิ์และรูปอีกครั้ง',request_scope_unavailable:'คำขอนี้ไม่พร้อมสร้าง Presentation',revision_request_required:'ยังไม่มีคำขอปรับรอบใหม่จากลูกค้าหลัก',revision_limit_reached:'ใช้สิทธิ์ขอปรับครบ 2 รอบแล้ว',presentation_finalized:'ลูกค้า Final แล้ว แก้รายการนี้ไม่ได้',invalid_deadlines:'ตรวจวันกำหนดส่งเพื่อนและลูกค้าภายในอายุลิงก์',invalid_job_schedule:'ตรวจวันและเวลางานอีกครั้ง'};
+    const messages={presentation_already_exists:'มี Presentation ของคำขอนี้แล้ว กดอัปเดตผลการเลือก',group_consent_required:'ตรวจสิทธิ์เสนอรูปแก่ผู้เลือกทุกคนก่อนสร้างลิงก์',guest_consent_required:'ตรวจสิทธิ์เสนอรูปแก่ผู้เลือกทุกคนก่อนสร้างลิงก์',guest_consent_reference_required:'กรอกหลักฐานสิทธิ์เสนอรูปแก่กลุ่ม',revision_conflict:'มีการอัปเดตพร้อมกัน กรุณาอัปเดตผลแล้วลองอีกครั้ง',selection_version_conflict:'รายการเปลี่ยนแล้ว กรุณาอัปเดตผลก่อนส่ง',link_closed:'Presentation ปิดหรือหมดอายุแล้ว',source_review_required:'ข้อมูลผู้สมัครเปลี่ยนแล้ว กรุณาตรวจสิทธิ์และรูปอีกครั้ง',request_scope_unavailable:'คำขอนี้ไม่พร้อมสร้าง Presentation',preparation_closed:'ชุดนี้เริ่มใช้งานแล้ว ให้ลูกค้าหลักขอปรับตัวเลือกผ่าน Presentation เดิม',revision_request_required:'ยังไม่มีคำขอปรับรอบใหม่จากลูกค้าหลัก',revision_limit_reached:'ใช้สิทธิ์ขอปรับครบ 2 รอบแล้ว',presentation_finalized:'ลูกค้า Final แล้ว แก้รายการนี้ไม่ได้',invalid_deadlines:'ตรวจวันกำหนดส่งเพื่อนและลูกค้าภายในอายุลิงก์',invalid_job_schedule:'ตรวจวันและเวลางานอีกครั้ง'};
     async function call(action,payload={}){
       const res=await fetch(action==='inspect'?endpoint+'?record_id='+encodeURIComponent(record_id):endpoint,{
         method:action==='inspect'?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'error',...(action==='inspect'?{}:{headers:{'content-type':'application/json'},body:JSON.stringify({action,record_id,...payload})})
@@ -189,13 +189,29 @@ export const applicantMatchingScript = String.raw`
       for(const invite of invitations){
         if(/^https:\/\/mmdbkk\.com\/partner\/models\?curated=selection#p=[a-f0-9]{32}&u=[a-f0-9]{32}&t=[A-Za-z0-9_-]{43}$/.test(invite.url||''))invitationMap.set(invite.participant_id,invite);
       }
-      links.replaceChildren(node('h4','ลิงก์สำหรับส่งให้แต่ละคน'),node('p','ส่งให้ตรงกับชื่อบนลิงก์ หากต้องออกลิงก์ใหม่ ลิงก์เดิมของคนนั้นจะหยุดใช้'));
+      links.replaceChildren(node('h4','ลิงก์สำหรับส่งให้แต่ละคน'),node('p','ทุกลิงก์เปิดชุดโมเดลเดียวกัน · ส่งให้ตรงกับชื่อบนลิงก์ หากต้องออกลิงก์ใหม่ ลิงก์เดิมของคนนั้นจะหยุดใช้'));
       for(const invite of invitationMap.values()){
         const row=node('div');row.className='curated-person';
         const link=node('a',invite.label+' · เปิด Presentation');link.href=invite.url;link.target='_blank';link.rel='noopener noreferrer';link.dataset.link='true';
         const copy=node('button','คัดลอกลิงก์ '+invite.label);copy.type='button';copy.onclick=async()=>{try{await navigator.clipboard.writeText(invite.url);status.textContent='คัดลอกลิงก์ '+invite.label+' แล้ว';}catch{status.textContent='คัดลอกไม่ได้ กดค้างที่ลิงก์เพื่อคัดลอก';}};
         row.append(link,copy);links.append(row);
       }
+    }
+    function additionalCandidates(item,container){
+      const extra=node('div'),load=node('button','เลือกโมเดลเพิ่มจากผู้สมัคร'),include=node('input'),includeLabel=node('label');
+      load.type='button';include.type='checkbox';include.style.width='auto';
+      includeLabel.append(include,document.createTextNode(' รวมโปรไฟล์จากประกาศที่ปิดแล้ว · ต้องยืนยันความพร้อมใหม่'));
+      load.onclick=async()=>{
+        if(busy)return;busy=true;load.disabled=true;extra.replaceChildren(node('p','กำลังค้นหาผู้สมัคร…'));
+        try{
+          const {rows}=await matchedApplicants(section,include.checked,text=>{extra.replaceChildren(node('p',text));},()=>container.isConnected);
+          if(!container.isConnected)return;
+          const present=new Set(item.models.map(model=>model.job_id+':'+model.application_ref)),available=rows.filter(row=>!present.has(row.job_id+':'+row.application_ref));
+          const matches=node('ol');matches.className='curated-matches';for(const row of available)matches.append(renderMatch(row,true));
+          extra.replaceChildren(node('p',available.length?'เลือกเพิ่มจาก '+available.length+' ใบสมัคร · ไม่นับผู้ที่มีในชุดเดิม':'ยังไม่มีผู้สมัครใหม่ที่เข้าเงื่อนไข'),matches);
+        }catch(error){extra.replaceChildren(node('p',error.message));}finally{busy=false;load.disabled=false;}
+      };
+      return{extra,load,includeLabel};
     }
     function showSettings(item,editable){
       const meta=node('div'),schedule=item.jobSchedule,rounds=item.revisionRounds||{used:0,limit:2,pending:null};meta.className='curated-meta';
@@ -211,22 +227,24 @@ export const applicantMatchingScript = String.raw`
       configure.append(node('summary','แก้วันงาน / กำหนดส่ง'),timing.box,node('p','เมื่อวันงานเปลี่ยน ผู้เลือกต้องทบทวนแล้วส่งคำตอบใหม่ · คำขอคิว TBC เดิมจะหมดสถานะ'));
       save.onclick=()=>{try{const payload=timing.read();if(!Object.keys(payload).length){status.textContent='ยังไม่มีการเปลี่ยนแปลงวันงานหรือกำหนดส่ง';return;}perform('configure',operation('configure',payload));}catch(error){status.textContent=error.message;}};
       configure.append(save);result.append(configure);
+      if(item.can_prepare_candidates===true){
+        const preparation=node('details'),send=node('button','เพิ่มเข้า Presentation เดิม');
+        preparation.className='curated-revision';preparation.dataset.curatedPreparation='true';send.type='button';send.className='curated-primary';
+        const {extra,load,includeLabel}=additionalCandidates(item,preparation);
+        preparation.append(node('summary','จัดชุดตัวเลือก'),node('p','เพิ่มโมเดลที่ตรวจแล้วก่อนเริ่มมีการเลือก · ใช้ Presentation และลิงก์เดิม · ไม่ใช้รอบขอปรับของลูกค้า'),includeLabel,load,extra,send);
+        send.onclick=()=>{
+          const candidates=selectedCandidates(extra),error=candidateError(candidates,item.models);
+          if(!candidates.length||error){status.textContent=error||'เลือกโมเดลที่จะเพิ่ม พร้อมตรวจชื่อ รูป และหลักฐานสิทธิ์แชร์';return;}
+          perform('prepare_candidates',operation('prepare_candidates',{candidates}));
+        };
+        result.append(preparation);
+      }
       if(!rounds.pending)return;
-      const revision=node('section'),extra=node('div'),load=node('button','เลือกโมเดลเพิ่มจากผู้สมัคร'),include=node('input'),includeLabel=node('label'),note=node('textarea'),send=node('button','ส่งตัวเลือก / โจทย์รอบใหม่');
+      const revision=node('section'),note=node('textarea'),send=node('button','ส่งตัวเลือก / โจทย์รอบใหม่');
       revision.className='curated-revision';revision.dataset.curatedRevision=rounds.pending.id;
-      note.maxLength=2000;note.value=item.brief?.details||'';load.type=send.type='button';send.className='curated-primary';include.type='checkbox';include.style.width='auto';
-      includeLabel.append(include,document.createTextNode(' รวมโปรไฟล์จากประกาศที่ปิดแล้ว · ต้องยืนยันความพร้อมใหม่'));
+      const {extra,load,includeLabel}=additionalCandidates(item,revision);
+      note.maxLength=2000;note.value=item.brief?.details||'';send.type='button';send.className='curated-primary';
       revision.append(node('h4','คำขอปรับรอบที่ '+rounds.pending.round+' / '+rounds.limit),node('p',rounds.pending.note||'ลูกค้าขอให้ปรับตัวเลือก'),node('small','เพิ่มเฉพาะรูปและชื่อที่ตรวจแล้วพร้อมสิทธิ์แชร์ทั้งกลุ่ม · ตัวเลือกเดิมยังอยู่'),includeLabel,load,extra,field('ปรับโจทย์รอบนี้ (ถ้าต้องการ)',note));
-      load.onclick=async()=>{
-        if(busy)return;busy=true;load.disabled=true;extra.replaceChildren(node('p','กำลังค้นหาผู้สมัคร…'));
-        try{
-          const {rows}=await matchedApplicants(section,include.checked,text=>{extra.replaceChildren(node('p',text));},()=>revision.isConnected);
-          if(!revision.isConnected)return;
-          const present=new Set(item.models.map(model=>model.job_id+':'+model.application_ref)),available=rows.filter(row=>!present.has(row.job_id+':'+row.application_ref));
-          const matches=node('ol');matches.className='curated-matches';for(const row of available)matches.append(renderMatch(row,true));
-          extra.replaceChildren(node('p',available.length?'เลือกเพิ่มจาก '+available.length+' ใบสมัคร · ไม่นับผู้ที่มีในชุดเดิม':'ยังไม่มีผู้สมัครใหม่ที่เข้าเงื่อนไข'),matches);
-        }catch(error){extra.replaceChildren(node('p',error.message));}finally{busy=false;load.disabled=false;}
-      };
       send.onclick=()=>{
         const candidates=selectedCandidates(extra),error=candidateError(candidates,item.models),briefChanged=note.value.trim()!==(item.brief?.details||'');
         if(error){status.textContent=error;return;}
@@ -240,10 +258,13 @@ export const applicantMatchingScript = String.raw`
       currentItem=item;result.replaceChildren();
       if(!item){status.textContent='ยังไม่ได้สร้าง Presentation';return;}
       const open=item.state==='active'&&item.request_active!==false&&Date.parse(item.expires_at)>Date.now();
-      status.textContent=item.finalization?'ลูกค้า Final แล้ว · ดูผลการเลือกที่ยืนยันแล้ว':open?'Presentation พร้อมให้เลือก':'ปิดหรือหมดอายุแล้ว · ยังดูคำตอบที่ได้รับได้';
+      status.textContent=item.finalization?'ลูกค้า Final แล้ว · ดูผลการเลือกที่ยืนยันแล้ว':open?'ชุดเสนอ '+item.models.length+' โมเดล'+(item.can_prepare_candidates===true?' · จัดชุดตัวเลือกเพิ่มได้':''):'ปิดหรือหมดอายุแล้ว · ยังดูคำตอบที่ได้รับได้';
       form.hidden=true;generate.hidden=true;
       const total=item.summary?.total||item.participants?.length||0,submitted=item.summary?.submitted||0;
       result.append(node('h4',item.brief?.title||'ผลการเลือก'),node('p','ส่งแล้ว '+submitted+' / '+total+' คน · ยังรอ '+(total-submitted)+' คน'),node('small','ลิงก์หมดอายุ '+when(item.expires_at)+' (เวลาไทย)'));
+      const models=node('details'),modelList=node('ol');models.dataset.curatedModels='true';
+      for(const model of item.models)modelList.append(node('li',model.name));
+      models.append(node('summary','โมเดลในชุดนี้ · '+item.models.length+' โมเดล'),modelList);result.append(models);
       showSettings(item,open&&!item.finalization);
       const brief=node('details');brief.append(node('summary','ดูโจทย์ที่ใช้เลือก'),node('pre',item.brief?.details||''));result.append(brief);
       const ranking=item.summary?.ranking||[];

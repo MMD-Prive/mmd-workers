@@ -429,9 +429,23 @@ function assertCandidateBounds(models) {
 const canonicalInput = value => Array.isArray(value) ? value.map(canonicalInput) : object(value)
   ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonicalInput(value[key])])) : value;
 
+function canPrepareCandidates(value) {
+  return active(value) && REF.test(value.sourceJobId || "") &&
+    value.models.every(model => model.jobId === value.sourceJobId) &&
+    !value.paymentLink && !value.finalization && !(value.revisionRequests || []).length &&
+    Date.now() < Date.parse(deadlines(value).customerReturnAt) &&
+    value.participants.every(participant => participant.status === "pending" && participant.response === null &&
+      !(participant.starredModelIds || []).length && participant.queueRequest == null && participant.profile == null &&
+      // Clearing a choice must not reopen preparation. Only validated sharing
+      // receipts may precede it; unknown or missing activity history fails closed.
+      participant.revision === participant.receipts.length &&
+      participant.receipts.every(receipt => participant.role === "primary" && object(receipt.shareLink)));
+}
+
 async function ownerSelectionUpdate(request, env, h, cookie, firstEntry, input) {
   if (!firstEntry) fail("not_found", 404);
-  const allowed = ["action", "record_id", "operation_id", "selection_version", "deadlines", "job_schedule"];
+  const preparing = input.action === "prepare_candidates";
+  const allowed = ["action", "record_id", "operation_id", "selection_version", ...(preparing ? ["candidates"] : ["deadlines", "job_schedule"])];
   if (input.action === "fulfill_revision") allowed.push("revision_request_id", "candidates", "brief");
   if (Object.keys(input).some(key => !allowed.includes(key)) || input.selection_version === undefined) fail("invalid_selection_update");
   const {operation, version} = operationInput({...input, revision: 0});
@@ -447,14 +461,16 @@ async function ownerSelectionUpdate(request, env, h, cookie, firstEntry, input) 
       if (prior.fingerprint !== fingerprint) fail("idempotency_conflict", 409);
       return json({ok: true, item: ownerProjection(value), receipt_id: prior.id, duplicate: true});
     }
+    if (preparing && !canPrepareCandidates(value)) fail("preparation_closed", 409);
     if (value.finalization) fail("selection_finalized", 409);
     assertVersion(value, version);
     if ((value.ownerReceipts || []).length >= MAX_RECEIPTS) fail("submission_limit", 429);
     const nextDeadlines = input.deadlines === undefined ? value.deadlines || null : deadlineInput(input.deadlines, value.expiresAt);
     let revisionRequests = value.revisionRequests || [];
-    if (input.action === "fulfill_revision") {
+    if (preparing || input.action === "fulfill_revision") {
       const pending = pendingRevision(value);
-      if (!pending || pending.id !== input.revision_request_id) fail("revision_request_conflict", 409);
+      if (!preparing && (!pending || pending.id !== input.revision_request_id)) fail("revision_request_conflict", 409);
+      if (preparing && (!Array.isArray(input.candidates) || !input.candidates.length)) fail("invalid_candidates");
       if (input.candidates !== undefined && !Array.isArray(input.candidates) ||
           !(input.candidates || []).length && !revisedBrief) fail("revision_changes_required");
       if ((input.candidates || []).length + value.models.length > MAX_MODELS) fail("invalid_candidates");
@@ -467,17 +483,17 @@ async function ownerSelectionUpdate(request, env, h, cookie, firstEntry, input) 
         await preparePreviews(request, env, h, cookie, value.id, newModels);
       }
       assertCandidateBounds([...value.models, ...newModels]);
-      revisionRequests = revisionRequests.map(item => item.id === pending.id ? {...item, fulfilledAt: now()} : item);
+      if (!preparing) revisionRequests = revisionRequests.map(item => item.id === pending.id ? {...item, fulfilledAt: now()} : item);
     } else if (input.deadlines === undefined && input.job_schedule === undefined) fail("selection_settings_required");
-    const selectionChanged = input.action === "fulfill_revision" || schedule !== undefined && JSON.stringify(schedule) !== JSON.stringify(value.jobSchedule || null);
+    const selectionChanged = preparing || input.action === "fulfill_revision" || schedule !== undefined && JSON.stringify(schedule) !== JSON.stringify(value.jobSchedule || null);
     const changed = selectionChanged || JSON.stringify(nextDeadlines) !== JSON.stringify(value.deadlines || null);
     if (selectionChanged) await assertPaymentEditable(env, value, value.participants.find(p => p.role === "primary"));
     const nextVersion = selectionVersion(value) + (changed ? 1 : 0);
     const next = {
-      ...value, deadlines: nextDeadlines, jobSchedule: schedule === undefined ? value.jobSchedule || null : schedule,
-      brief: revisedBrief || value.brief, models: [...value.models, ...(newModels || [])], revisionRequests,
+      ...value, ...(preparing ? {} : {deadlines: nextDeadlines, jobSchedule: schedule === undefined ? value.jobSchedule || null : schedule, brief: revisedBrief || value.brief}),
+      models: [...value.models, ...(newModels || [])], revisionRequests,
       selectionVersion: nextVersion,
-      participants: changed ? value.participants.map(p => ({...p, queueRequest: null,
+      participants: !preparing && changed ? value.participants.map(p => ({...p, queueRequest: null,
         // A deadline edit changes the concurrency token, not the saved choice.
         // Never promote a response already stale from an earlier model/brief edit.
         response: !selectionChanged && p.response && responseVersion(p) === selectionVersion(value)
@@ -487,6 +503,7 @@ async function ownerSelectionUpdate(request, env, h, cookie, firstEntry, input) 
     if (input.action === "fulfill_revision") assertDeadline(next, value.participants.find(p => p.role === "primary"));
     // A slow media read cannot use a stale source consent or bypass link closure.
     await assertAccessible(env, next);
+    if (preparing && !canPrepareCandidates(next)) fail("preparation_closed", 409);
     if (input.deadlines !== undefined) deadlineInput(input.deadlines, value.expiresAt);
     if (input.action === "fulfill_revision") assertDeadline(next, value.participants.find(p => p.role === "primary"));
     validateSelectionSettings(next);
@@ -560,6 +577,7 @@ function ownerProjection(value, requestActive = true) {
   return {
     request_id: value.requestId, presentation_id: value.id, state: value.state,
     source_job_id: value.sourceJobId ?? null,
+    can_prepare_candidates: requestActive && canPrepareCandidates(value),
     expires_at: value.expiresAt, request_active: requestActive, revision: value.revision, brief: {...value.brief},
     models: value.models.map(m => ({
       id: m.id, name: m.name, job_id: m.jobId, application_ref: m.applicationRef,
@@ -731,7 +749,7 @@ async function ownerAction(request, env, h) {
   if (url.pathname.replace(/\/+$/, "") !== OWNER) fail("not_found", 404);
   if (!["GET", "POST"].includes(request.method)) fail("method_not_allowed", 405);
   const input = request.method === "GET" ? {action: "inspect", record_id: url.searchParams.get("record_id")} : await h.body(request);
-  if (!["inspect", "generate", "revoke", "rotate_link", "attach_payment", "configure", "fulfill_revision"].includes(input.action)) fail("invalid_action");
+  if (!["inspect", "generate", "revoke", "rotate_link", "attach_payment", "configure", "fulfill_revision", "prepare_candidates"].includes(input.action)) fail("invalid_action");
   const scope = await ownerScope(request, env, h, cookie, input.record_id);
   const id = await idFor(h, scope.canonical_client_id, scope.request_id);
   let existing = await read(env, h, id, false);
@@ -750,7 +768,7 @@ async function ownerAction(request, env, h) {
     fail("revision_conflict", 409);
   }
   if (scope.active === false) fail("link_closed", 410);
-  if (["configure", "fulfill_revision"].includes(input.action)) return ownerSelectionUpdate(request, env, h, cookie, existing, input);
+  if (["configure", "fulfill_revision", "prepare_candidates"].includes(input.action)) return ownerSelectionUpdate(request, env, h, cookie, existing, input);
   if (input.action === "attach_payment") {
     if (input.reviewed !== true || !/^[-\w]{1,180}$/.test(input.session_id || "") ||
         !Array.isArray(input.payable_model_ids) || !input.payable_model_ids.length ||

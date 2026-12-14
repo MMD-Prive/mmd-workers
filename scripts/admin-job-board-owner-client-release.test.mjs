@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { BASELINE_VERSION, BASELINE_DEPLOYMENT, BASELINE_SOURCE, BASELINE_RELEASE, BASELINE_MESSAGE, PRESERVED_SOURCE, PRESERVED_IDENTITY_SOURCE, PRESERVED_IDENTITY_PATH, PRESERVED_OWNER_PATHS, RUNTIME_PATHS, validateBaseline, prepareOwnerClientSource, validatePreparedSource, validateReconstructedBaseline, buildOwnerClientBundle } from './admin-job-board-owner-client-release.mjs';
 
-test('the page overlay requires the exact verified owner-binding deployment and release provenance', () => {
+test('the presentation page overlay requires the exact verified bootstrap deployment and release provenance', () => {
   const version = { id: BASELINE_VERSION, annotations: { 'workers/commit_sha': BASELINE_RELEASE, 'workers/message': BASELINE_MESSAGE,
     'workers/triggered_by': 'version_upload' } };
   const deployment = { id: BASELINE_DEPLOYMENT, strategy: 'percentage', versions: [{ version_id: BASELINE_VERSION, percentage: 100 }] };
@@ -20,13 +20,13 @@ test('the page overlay requires the exact verified owner-binding deployment and 
   assert.throws(() => validateReconstructedBaseline(Buffer.from('an earlier or different Admin bundle')), /reconstructed baseline differs/);
 });
 
-test('only the request page changes while owner binding, identity guard, matching backend and unrelated source stay pinned', () => {
+test('only the applicant matching page changes while browser bootstrap, owner binding and identity guard stay pinned', () => {
   const root = mkdtempSync(join(tmpdir(), 'owner-client-source-test-'));
   const sourceSha = execFileSync('git', ['rev-parse', 'HEAD']).toString().trim();
   try {
     const prepared = prepareOwnerClientSource({ directory: join(root, 'source'), sourceSha,
       readRuntime: path => Buffer.from('export const fixture = ' + JSON.stringify(path) + ';\n') });
-    assert.deepEqual(prepared.manifest.runtime_paths, ['admin-worker/src/by-your-request-admin.js']);
+    assert.deepEqual(prepared.manifest.runtime_paths, ['admin-worker/src/applicant-matching-page.js']);
     for (const path of ['admin-worker/src/applicant-matching.js']) {
       assert.deepEqual(readFileSync(join(prepared.directory, path)), execFileSync('git', ['show', PRESERVED_SOURCE + ':' + path]));
     }
@@ -45,7 +45,7 @@ test('only the request page changes while owner binding, identity guard, matchin
     validatePreparedSource(prepared);
     const extra = join(prepared.directory, 'unreviewed.js'); writeFileSync(extra, 'export default 1;');
     assert.throws(() => validatePreparedSource(prepared), /drift/); rmSync(extra);
-    for (const path of [RUNTIME_PATHS[0], PRESERVED_IDENTITY_PATH, 'admin-worker/src/job-board-owner-request-create.js', 'admin-worker/src/applicant-matching-page.js', 'admin-worker/wrangler.toml']) {
+    for (const path of [RUNTIME_PATHS[0], PRESERVED_IDENTITY_PATH, 'admin-worker/src/job-board-owner-request-create.js', 'admin-worker/src/by-your-request-admin.js', 'admin-worker/wrangler.toml']) {
       const file = join(prepared.directory, path), saved = readFileSync(file); writeFileSync(file, Buffer.concat([saved, Buffer.from('\n// drift')]));
       assert.throws(() => buildOwnerClientBundle({ prepared, directory: join(root, 'never-built'), wrangler: '/never-run' }), /drift/); writeFileSync(file, saved);
     }
@@ -63,14 +63,14 @@ test('owner scope preserves native approval, exact main, fixed baseline and both
   assert.match(script, /releaseCurrentSession\(/);
   assert.match(script, /baselineReconstruction = verifyBaselineReconstruction/);
   assert.match(script, /baseline_reconstruction: baselineReconstruction/);
-  assert.match(script, /artifactDelta = validateBootstrapArtifactDelta/);
+  assert.match(script, /artifactDelta = validateApplicantMatchingArtifactDelta/);
   assert.match(script, /browserProof = await verifyOwnerClientBundle/);
   assert.match(workflow, /default: matching/);
   assert.match(workflow, /environment: mmd-production-mutation/);
   assert.match(workflow, /github\.run_attempt == 1/);
   assert.match(workflow, /inputs\.approved_sha == github\.sha/);
-  assert.match(workflow, /inputs\.scope == 'owner_client_binding' && '7ca5981a-6e1a-48ac-920e-124e346ac3a9' \|\| 'c09ae622-b5c3-484a-b898-a5dbc6556e43'/);
-  assert.match(workflow, /inputs\.scope == 'owner_client_binding' && 'b80e6a44-175d-438f-b49b-fcc6b4081211' \|\| '8fc31cca-f355-4d31-ac15-7753cc1096bd'/);
+  assert.match(workflow, /inputs\.scope == 'owner_client_binding' && 'a3cc7745-6ca3-4faf-b4af-327091c5b631' \|\| 'c09ae622-b5c3-484a-b898-a5dbc6556e43'/);
+  assert.match(workflow, /inputs\.scope == 'owner_client_binding' && '64bf4792-cd60-4a70-ab72-1ec8741c894e' \|\| '8fc31cca-f355-4d31-ac15-7753cc1096bd'/);
   assert.match(workflow, /inputs\.scope == 'owner_client_binding' && 'admin-job-board-owner-client-release.mjs' \|\| 'admin-job-board-matching-release.mjs'/);
   assert.match(workflow, /admin-job-board-owner-client-receipt\.json/);
   assert.equal(workflow.split('run: npm ci --ignore-scripts --no-audit --no-fund').length - 1, 2, 'both native jobs install the pinned browser dependencies');
