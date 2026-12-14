@@ -81,7 +81,7 @@ async function source(env, reference, h) {
   const job = h.normalizeJob(await read(env, `${ROOT}/jobs/${reference.job_id}.json`));
   const row = await read(env, `${ROOT}/applications/${reference.job_id}/${reference.application_ref}.json`);
   if (job?.schema !== "mmd_public_job_board_v2.job" || job.id !== reference.job_id || job.public?.world !== "public" ||
-      job.public?.listing_kind !== "recruitment" || !["published", "closed"].includes(job.status) ||
+      !["job", "recruitment"].includes(job.public?.listing_kind) || !["published", "closed"].includes(job.status) ||
       row?.schema !== "mmd_public_job_board_v2.application" || !sameRef(row, reference) ||
       row.application_kind === "direct_contact" || row.submission_status !== "submitted" ||
       row.applicant?.share_profile_consent !== true || !REVIEWED.has(row.workflow_status)) fail("curated_source_review_required", 409);

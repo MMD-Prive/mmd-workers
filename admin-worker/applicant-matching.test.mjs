@@ -66,6 +66,9 @@ test('time and area order with deterministic readiness groups and an inclusive B
   for (const change of [{ submission_status: 'draft' }, { job_id: 'JOB-OTHER' }, { workflow_status: 'owner_rejected' }]) {
     assert.equal(matchApplication({ ...application, ...change }, id, brief), null);
   }
+  for (const change of [{ application_kind: 'direct_contact' }, { application_ref: 'APP-CONTACT-PRIVATE' }]) {
+    assert.equal(matchApplication({ ...application, ...change }, id, brief), null, 'private inquiries never enter curation');
+  }
 });
 
 test('authenticated request to actual owner bridge returns scoped, paged, stripped results', async () => {
@@ -83,6 +86,35 @@ test('authenticated request to actual owner bridge returns scoped, paged, stripp
   assert.deepEqual(f.cursors, [undefined, 'page/2+=']);
 });
 
+test('ordinary Public job replies reach owner matching with their customer message and media for explicit review', async () => {
+  const message = 'ยินดีที่ได้รู้จัก\n<img src=x onerror="alert(1)"> & ข้อความถึงลูกค้า';
+  const row = { ...application, applicant: { nickname: 'EN Applicant', share_profile_consent: true,
+    customer_message: message, phone: 'secret-phone', line_id: 'secret-line' },
+    uploads: [{ slot: 1 }, { slot: 9 }, { slot: 10 }] };
+  for (const status of ['published', 'closed']) {
+    const f = fixture({ job: { status, public: { world: 'public', listing_kind: 'job' } }, row });
+    if (status === 'closed') assert.equal((await f.get()).status, 409, 'closed jobs require the existing explicit search option');
+    const response = await f.get('', { id: 'owner', role: 'owner' }, status === 'closed');
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.matches.length, 1);
+    assert.equal(data.matches[0].customer_message, message);
+    assert.deepEqual(data.matches[0].media_slots, [1, 9, 10]);
+    assert.equal(data.matches[0].available_at, null, 'short replies still require owner confirmation of availability');
+    assert.equal(data.matches[0].historical, status === 'closed');
+    assert.doesNotMatch(JSON.stringify(data), /secret-|line_id|phone|referral|payload_json/);
+  }
+  for (const value of [undefined, '', ' \n ', { text: 'invalid' }]) {
+    const match = matchApplication({ ...row, applicant: { ...row.applicant, customer_message: value } }, id, brief);
+    assert.equal(Object.hasOwn(match, 'customer_message'), false);
+  }
+  const privateRequest = { ...payload, model: { ...payload.model, audience: 'private' } };
+  assert.equal((await fixture({ data: privateRequest, job: { public: { world: 'private', listing_kind: 'job' } } }).get()).status, 409,
+    'ordinary Private jobs do not gain matching eligibility');
+  assert.equal((await fixture({ data: privateRequest, job: { public: { world: 'private', listing_kind: 'recruitment' } } }).get()).status, 200,
+    'existing same-audience Private recruitment matching remains unchanged');
+});
+
 test('rejects non-owner access, closed/archival requests, mismatched listings and malformed records', async () => {
   const f = fixture();
   assert.equal((await f.get('', null)).status, 401);
@@ -94,7 +126,8 @@ test('rejects non-owner access, closed/archival requests, mismatched listings an
     assert.deepEqual(scoped.cursors, []);
   }
   for (const job of [{ public: { world: 'private', listing_kind: 'recruitment' } },
-    { public: { world: 'public', listing_kind: 'job' } }, { status: 'paused' }]) {
+    { public: { world: 'private', listing_kind: 'job' } },
+    { public: { world: 'public', listing_kind: 'unknown' } }, { status: 'paused' }]) {
     assert.equal((await fixture({ job }).get()).status, 409);
   }
   assert.equal((await fixture({ row: { ...application, job_id: 'other' } }).get()).status, 503);
@@ -133,7 +166,8 @@ test('closed recruitment reuse honors existing consent without requiring prior o
   }
   for (const invalid of [{ status: 'paused' }, { status: 'expired' },
     { status: 'closed', public: { world: 'private', listing_kind: 'recruitment' } },
-    { status: 'closed', public: { world: 'public', listing_kind: 'job' } }]) {
+    { status: 'closed', public: { world: 'private', listing_kind: 'job' } },
+    { status: 'closed', public: { world: 'public', listing_kind: 'unknown' } }]) {
     assert.equal((await fixture({ job: invalid, row: reviewed }).get('', actor, true)).status, 409);
   }
   assert.equal((await f.get('', { id: 'member', role: 'model' }, true)).status, 403);

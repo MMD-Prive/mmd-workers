@@ -735,7 +735,7 @@ async function checkCuratedSources(request, env) {
     const rawJob = await getJson(env, jobKey(jobId));
     const job = applyOwnerConfirmedJobCorrections(rawJob);
     const row = await getJson(env, applicationKey(jobId, ref));
-    if (job?.schema !== "mmd_public_job_board_v2.job" || job.id !== jobId || job.public?.world !== "public" || job.public?.listing_kind !== "recruitment" || !["published","closed"].includes(job.status) ||
+    if (job?.schema !== "mmd_public_job_board_v2.job" || job.id !== jobId || job.public?.world !== "public" || !["job", "recruitment"].includes(job.public?.listing_kind) || !["published","closed"].includes(job.status) ||
         row?.schema !== "mmd_public_job_board_v2.application" || row.job_id !== jobId || row.application_ref !== ref || row.application_kind === "direct_contact" ||
         row.submission_status !== "submitted" || !reviewed.has(row.workflow_status) || row.applicant?.share_profile_consent !== true) throw httpError(409, "curated_source_review_required");
     const used = new Set();

@@ -5,6 +5,7 @@ import {handleShortlist, hash} from "../src/index.js";
 import worker from "../src/worker.js";
 import {handlePublicJobBoardV2Request, createJobRecord} from "../../public-access-worker/src/public-job-board-v2.js";
 import {handleByYourRequestAdmin, checkCuratedRequestActive} from "../../admin-worker/src/by-your-request-admin.js";
+import {handleAdminBroadcastRead} from "../../admin-worker/src/job-board-owner-publish.js";
 
 const ORIGIN = "https://mmdbkk.com";
 const COOKIE = "mmd_admin_gate_v1=fixture.owner.credential";
@@ -320,6 +321,126 @@ test("generation requires reviewed group consent, a shared brief, and 1 to 5 ind
   assert.equal(five.item.summary.total, 5);
   assert.equal(new Set(five.links.map(link => link.participantId)).size, 5);
   assert.equal(new Set(five.links.map(link => link.token)).size, 5);
+});
+
+test("an ordinary EN job upload and submission reaches owner review and approved Curated previews without reclassifying the job", async () => {
+  const f = await fixture();
+  f.job.public.listing_kind = "job";
+  f.job.public.application_entry_mode = "direct";
+  await f.source.put("public-job-board/v2/jobs/" + f.job.id + ".json", JSON.stringify(f.job));
+  const origin = "https://sigil.mmdbkk.com", path = "/public/api/jobs/" + f.job.id;
+  f.sourceEnv.ALLOWED_ORIGINS = origin;
+  const landing = await handlePublicJobBoardV2Request(new Request(origin + path), f.sourceEnv);
+  assert.equal(landing.status, 200);
+  const cookie = landing.headers.get("set-cookie").split(";", 1)[0];
+  const submit = (suffix, body) => handlePublicJobBoardV2Request(new Request(origin + path + suffix, {
+    method: "POST", headers: {cookie, origin, "content-type": "application/json"}, body: JSON.stringify(body),
+  }), f.sourceEnv);
+  const interest = await jsonResponse(await submit("/interest", {form_version: "job-interest-short-v1"}), 201);
+  const applicationPath = "/applications/" + interest.application_ref;
+  const grant = await jsonResponse(await submit(applicationPath + "/upload-grant", {slot: 1, content_type: "image/jpeg", size: jpeg.byteLength}));
+  const upload = await handlePublicJobBoardV2Request(new Request(origin + grant.upload.url, {
+    method: "PUT", headers: {cookie, origin, "content-type": "image/jpeg"}, body: jpeg,
+  }), f.sourceEnv);
+  assert.equal(upload.status, 200, await upload.clone().text());
+  const message = "พร้อมสำหรับงานนี้ครับ\n<img src=x onerror=alert(1)>";
+  const submitted = await jsonResponse(await submit(applicationPath + "/submit", {
+    form_version: "job-interest-short-v1", nickname: "EN fixture", line_id: "qa-no-contact", share_profile_consent: true,
+    customer_message: message,
+  }));
+  assert.equal(submitted.auto_bound, false);
+  assert.equal(submitted.auto_reply, false);
+
+  const adminFetch = f.env.ADMIN.fetch;
+  const ownerEnv = {PUBLIC_JOB_BOARD_WORKER: {fetch: request => handlePublicJobBoardV2Request(request, f.sourceEnv)}};
+  f.env.ADMIN.fetch = request => new URL(request.url).pathname.startsWith("/v1/admin/jobs/broadcast/")
+    ? handleAdminBroadcastRead(request, ownerEnv, {id: "owner-fixture", role: "owner"}) : adminFetch(request);
+  const ownerRequest = new Request(ORIGIN + "/v1/admin/jobs/broadcast/" + f.job.id + "/candidates?page=1", {headers: {cookie: COOKIE}});
+  const queue = await jsonResponse(await f.env.ADMIN.fetch(ownerRequest));
+  const row = queue.candidates.find(candidate => candidate.application_ref === interest.application_ref);
+  assert.equal(queue.job.public.listing_kind, "job");
+  assert.equal(row.submission_status, "submitted");
+  assert.equal(row.workflow_status, "candidate_pending_owner");
+  assert.equal(row.applicant.customer_message, message);
+  assert.equal(row.applicant.age, undefined, "ordinary EN keeps its light response form");
+  assert.equal(row.uploads[0].sha256, await hash(jpeg));
+  const spec = {...f.specs[0], application_ref: interest.application_ref};
+  assert.equal((await f.generate({candidates: [{...spec, reviewed: false}]})).status, 400);
+  assert.equal((await f.generate({candidates: [{...spec, guest_share: false}]})).status, 403);
+  const created = await create(f, {candidates: [spec]});
+  const view = await viewFor(f, created.links[0]);
+  assert.equal(view.models.length, 1);
+  assert.equal(view.models[0].customer_message, message);
+  const mediaPath = "media/" + view.models[0].photos[0].id;
+  const media = await f.participant(created.links[0].id, created.links[0].token, mediaPath);
+  assert.equal(media.status, 200);
+  assert.deepEqual(new Uint8Array(await media.arrayBuffer()), webp);
+  assert.equal(f.finalizationAuthority.requests.length, 0, "preparing a presentation never finalizes or sends a release notice");
+
+  for (const change of [
+    candidate => { candidate.workflow_status = "owner_rejected"; },
+    candidate => { candidate.applicant.share_profile_consent = false; },
+    candidate => { candidate.uploads[0].sha256 = "f".repeat(64); },
+  ]) {
+    const changed = structuredClone(row); change(changed); await f.saveRow(changed);
+    assert.equal((await f.participant(created.links[0].id, created.links[0].token, "view")).status, 409);
+    assert.equal((await f.participant(created.links[0].id, created.links[0].token, mediaPath)).status, 409);
+  }
+  await f.saveRow(row);
+  assert.equal((await viewFor(f, created.links[0])).models[0].customer_message, message);
+});
+
+test("candidate preparation and source rechecks reject unknown listing kinds, private jobs and ineligible ordinary job applications", async t => {
+  for (const [name, alter] of [
+    ["unknown listing kind", f => { f.job.public.listing_kind = "unknown"; }],
+    ["missing listing kind", f => { delete f.job.public.listing_kind; }],
+    ["private job", f => { f.job.public.world = "private"; }],
+    ["unpublished job", f => { f.job.status = "draft"; }],
+    ["direct-contact inquiry", f => { f.rows[0].application_kind = "direct_contact"; }],
+    ["unsubmitted profile", f => { f.rows[0].submission_status = "draft"; }],
+    ["rejected profile", f => { f.rows[0].workflow_status = "owner_rejected"; }],
+    ["withdrawn profile consent", f => { f.rows[0].applicant.share_profile_consent = false; }],
+  ]) await t.test(name, async () => {
+    const f = await fixture(); f.job.public.listing_kind = "job"; alter(f);
+    await f.source.put("public-job-board/v2/jobs/" + f.job.id + ".json", JSON.stringify(f.job));
+    await f.saveRow(f.rows[0]);
+    const prepared = await jsonResponse(await f.generate({candidates: [f.specs[0]]}), 409);
+    assert.equal(prepared.error, "candidate_not_eligible");
+    const checked = await jsonResponse(await f.env.PUBLIC_JOB_BOARD_SOURCE.fetch(new Request("https://public-job-board.internal/__internal/job-board/curated-source-check", {
+      method: "POST", headers: {"content-type": "application/json", "x-mmd-service-caller": "partner-shortlist-worker"},
+      body: JSON.stringify({audience: "public", candidates: [{job_id: f.job.id, application_ref: f.rows[0].application_ref,
+        photos: [{slot: 1, sha256: f.rows[0].uploads[0].sha256}]}]}),
+    })), 409);
+    assert.equal(checked.error, "curated_source_review_required");
+    assert.equal([...f.bucket.rows.keys()].filter(key => key.startsWith(PREFIX)).length, 0);
+  });
+});
+
+test("customer messages are bounded literal source snapshots; forged candidate text and absent legacy fields do not leak", async () => {
+  const f = await fixture();
+  const sourceMessage = "ฝากข้อความถึงลูกค้า\n<script>alert('literal')</script> & <b>ข้อความ</b>";
+  f.rows[0].applicant.customer_message = sourceMessage;
+  await f.saveRow(f.rows[0]);
+  const created = await create(f, {candidates: f.specs.map(spec => ({...spec, customer_message: "forged owner input", customerMessage: "forged internal input"}))});
+  assert.equal(created.item.models[0].customer_message, sourceMessage);
+  assert.equal(Object.hasOwn(created.item.models[1], "customer_message"), false);
+  const stored = await storedFor(f, created.links[0].id);
+  assert.equal(stored.models[0].customerMessage, sourceMessage);
+  assert.equal(Object.hasOwn(stored.models[1], "customerMessage"), false);
+  f.rows[0].applicant.customer_message = "unreviewed later source edit"; await f.saveRow(f.rows[0]);
+  for (const link of created.links) {
+    const view = await viewFor(f, link);
+    assert.equal(view.models[0].customer_message, sourceMessage);
+    assert.equal(Object.hasOwn(view.models[1], "customer_message"), false);
+    assert.doesNotMatch(JSON.stringify(view), /forged|unreviewed later|do-not-expose/);
+  }
+  const bounded = await fixture();
+  bounded.rows[0].applicant.customer_message = "ข".repeat(501);
+  bounded.rows[1].applicant.customer_message = " \n\t ";
+  for (const row of bounded.rows) await bounded.saveRow(row);
+  const result = await create(bounded), view = await viewFor(bounded, result.links[0]);
+  assert.equal(view.models[0].customer_message, "ข".repeat(500));
+  assert.equal(Object.hasOwn(view.models[1], "customer_message"), false);
 });
 
 test("three private links open without MY MMD and expose only approved previews and the holder's own response", async () => {

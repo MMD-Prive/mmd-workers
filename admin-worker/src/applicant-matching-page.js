@@ -29,7 +29,8 @@ export const applicantMatchingScript = String.raw`
     const jobs=new Map(),rows=[];
     await pages(new URL('/v1/admin/jobs/broadcast?limit=50',location.origin),page=>{
       for(const job of page.jobs){
-        if((job.status==='published'||(includeClosed&&job.status==='closed'))&&job.public?.listing_kind==='recruitment'&&job.public.world===section.dataset.audience)jobs.set(job.id,job.public.title||job.id);
+        const supported=job.public?.listing_kind==='recruitment'||job.public?.world==='public'&&job.public.listing_kind==='job';
+        if((job.status==='published'||(includeClosed&&job.status==='closed'))&&supported&&job.public.world===section.dataset.audience)jobs.set(job.id,job.public.title||job.id);
       }
     });
     for(const [id,title] of jobs){
@@ -52,7 +53,7 @@ export const applicantMatchingScript = String.raw`
     })).filter(x=>x.slots.length);
   }
   function candidateError(candidates,existing=[]){
-    if(candidates.some(x=>!x.reviewed||!x.display_name||!x.guest_share||!x.guest_consent_reference))return 'เลือกรูป ตรวจชื่อ และยืนยันหลักฐานสิทธิ์เสนอแก่ผู้เลือกทั้งกลุ่ม';
+    if(candidates.some(x=>!x.reviewed||!x.display_name||!x.guest_share||!x.guest_consent_reference))return 'เลือกรูป ตรวจชื่อและข้อความถึงลูกค้า แล้วยืนยันหลักฐานสิทธิ์เสนอแก่ผู้เลือกทั้งกลุ่ม';
     if(existing.length+candidates.length>12)return 'เสนอได้สูงสุด 12 โมเดลต่อ Presentation';
     if(candidates.some(x=>x.slots.length>4)||existing.reduce((n,x)=>n+(x.slots?.length||0),0)+candidates.reduce((n,x)=>n+x.slots.length,0)>20)return 'เลือกรูปได้สูงสุด 4 รูปต่อโมเดล และไม่เกิน 20 รูปรวม';
     return '';
@@ -71,6 +72,10 @@ export const applicantMatchingScript = String.raw`
         ' · ' + (row.area_matches ? 'ตรงย่านที่ขอ' : 'ต้องยืนยันพื้นที่')),
       node('p', 'งานที่รับได้ · ' + (row.work_scope || 'ต้องสอบถาม')),
       node('small', row.job_title + ' · ' + row.application_ref));
+    if(typeof row.customer_message==='string'&&row.customer_message.trim()){
+      const message=node('section'),text=node('p',row.customer_message);message.className='curated-customer-message';text.style.whiteSpace='pre-wrap';
+      message.append(node('strong','ข้อความถึงลูกค้า · ตรวจข้อความก่อนเสนอ'),text);li.append(message);
+    }
     for (const slot of row.media_slots) {
       const a = node('a', ' เปิดสื่อ ' + slot);
       a.href = '/v1/admin/jobs/broadcast/' + encodeURIComponent(row.job_id) + '/candidates/' +
@@ -90,7 +95,7 @@ export const applicantMatchingScript = String.raw`
         const l=node('label'),cb=node('input');cb.type='checkbox';cb.dataset.curatedSlot=String(slot);l.append(cb,document.createTextNode(' รูป '+slot));review.append(l);
       }
       const checked=node('input');checked.type='checkbox';checked.dataset.curatedReviewed='true';
-      const reviewLabel=node('label');reviewLabel.append(checked,document.createTextNode(' ประเมินแล้ว · ตรวจรูปและชื่อที่แสดงว่าเหมาะกับคำขอนี้ ไม่มีข้อมูลติดต่อส่วนตัว'));review.append(reviewLabel);
+      const reviewLabel=node('label');reviewLabel.append(checked,document.createTextNode(' ประเมินแล้ว · ตรวจรูป ชื่อ และข้อความถึงลูกค้าว่าเหมาะกับคำขอนี้ ไม่มีข้อมูลติดต่อส่วนตัว'));review.append(reviewLabel);
       const guest=node('input');guest.type='checkbox';guest.dataset.curatedGuest='true';
       const guestLabel=node('label');guestLabel.append(guest,document.createTextNode(' ได้รับอนุญาตให้เสนอรูปชุดนี้แก่ผู้เลือกทั้งกลุ่มสูงสุด 5 คน รวมเพื่อนที่จะเพิ่มภายหลัง'));review.append(guestLabel);
       const consent=node('input');consent.type='text';consent.maxLength=160;consent.placeholder='อ้างอิงหลักฐานสิทธิ์แชร์ (ไม่ใส่ข้อมูลส่วนตัว)';consent.dataset.curatedGuestRef='true';consent.hidden=true;guest.addEventListener('change',()=>{consent.hidden=!guest.checked});review.append(consent);
