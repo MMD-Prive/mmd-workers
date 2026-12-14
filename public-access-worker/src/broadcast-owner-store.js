@@ -131,6 +131,42 @@ export async function handleBroadcastOwnerBridge(request, env, api) {
     return response({ok: true, edited_fields: amendment.fields,
       job: api.ownerJobView(api.applyOwnerConfirmedJobCorrections(amendment.job))});
   }
+  const jobBoardCloseMatch = /^jobs\/([A-Za-z0-9][A-Za-z0-9_-]{2,99})\/close$/.exec(action);
+  if (request.method === "POST" && jobBoardCloseMatch) {
+    const jobBoardCloseInput = await request.json().catch(() => null);
+    if (!jobBoardCloseInput || typeof jobBoardCloseInput !== "object" || Array.isArray(jobBoardCloseInput) ||
+        Object.keys(jobBoardCloseInput).some(key => key !== "expected_updated_at")) fail("job_close_payload_invalid");
+    if (typeof jobBoardCloseInput.expected_updated_at !== "string" || jobBoardCloseInput.expected_updated_at.length > 40 ||
+        !Number.isFinite(Date.parse(jobBoardCloseInput.expected_updated_at))) fail("job_updated_at_required");
+    const jobBoardCloseKey = api.jobKey(jobBoardCloseMatch[1]);
+    const jobBoardCloseObject = await env.PUBLIC_ACCESS_EVIDENCE.get(jobBoardCloseKey);
+    if (!jobBoardCloseObject) return response({ ok: false, error: "job_not_found" }, 404);
+    let jobBoardCloseJob;
+    try { jobBoardCloseJob = JSON.parse(await jobBoardCloseObject.text()); } catch { fail("stored_record_invalid", 503); }
+    if (jobBoardCloseJob?.schema !== "mmd_public_job_board_v2.job" || jobBoardCloseJob.id !== jobBoardCloseMatch[1] ||
+        !jobBoardCloseJob.public || typeof jobBoardCloseJob.public !== "object" || Array.isArray(jobBoardCloseJob.public)) fail("stored_record_invalid", 503);
+    // A lost close response is safely retried as a read. Never rewrite later
+    // brief edits or touch application/media records and their Curated lineage.
+    if (jobBoardCloseJob.status === "closed") return response({ ok: true, unchanged: true,
+      job: api.ownerJobView(api.applyOwnerConfirmedJobCorrections(jobBoardCloseJob)) });
+    if (!["published", "paused"].includes(jobBoardCloseJob.status)) {
+      return response({ ok: false, error: "job_close_not_allowed", outcome: "rejected" }, 409);
+    }
+    if (jobBoardCloseInput.expected_updated_at !== jobBoardCloseJob.updated_at) {
+      return response({ ok: false, error: "job_close_conflict", outcome: "rejected" }, 409);
+    }
+    if (typeof jobBoardCloseObject.etag !== "string" || !jobBoardCloseObject.etag) fail("job_update_unavailable", 503);
+    const jobBoardClosedJob = { ...jobBoardCloseJob, status: "closed",
+      updated_at: new Date(Math.max(Date.now(), Date.parse(jobBoardCloseJob.updated_at) + 1)).toISOString() };
+    const jobBoardCloseWritten = await env.PUBLIC_ACCESS_EVIDENCE.put(jobBoardCloseKey, JSON.stringify(jobBoardClosedJob), {
+      onlyIf: { etagMatches: jobBoardCloseObject.etag },
+      httpMetadata: { ...jobBoardCloseObject.httpMetadata, contentType: "application/json" },
+      customMetadata: { ...jobBoardCloseObject.customMetadata, schema: jobBoardCloseJob.schema },
+    });
+    if (jobBoardCloseWritten === null) return response({ ok: false, error: "job_close_conflict", outcome: "rejected" }, 409);
+    if (!jobBoardCloseWritten) fail("job_update_unavailable", 503);
+    return response({ ok: true, job: api.ownerJobView(api.applyOwnerConfirmedJobCorrections(jobBoardClosedJob)) });
+  }
   if (request.method !== "GET") return response({ ok: false, error: "method_not_allowed" }, 405);
   if (action === "status") {
     const key = await reservationKey(owner, url.searchParams.get("idempotency_key"));
