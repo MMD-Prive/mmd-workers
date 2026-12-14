@@ -90,8 +90,10 @@ class Bucket {
     return {etag: row.etag};
   }
 
-  async list({prefix = "", limit = 1000} = {}) {
-    return {objects: [...this.rows.values()].filter(row => row.key.startsWith(prefix)).slice(0, limit), truncated: false};
+  async list({prefix = "", limit = 1000, cursor = "0"} = {}) {
+    const rows = [...this.rows.values()].filter(row => row.key.startsWith(prefix)).sort((a, b) => a.key.localeCompare(b.key));
+    const start = Number(cursor);
+    return {objects: rows.slice(start, start + limit), truncated: start + limit < rows.length, cursor: String(start + limit)};
   }
 }
 
@@ -155,10 +157,23 @@ async function fixture() {
       balance_due_when: "before_start",
     },
   };
+  const finalizationAuthority = {status: 200, complete: true, requests: [], onDelivery: null};
   const env = {
     SHORTLIST_STORE: bucket,
     IMAGES: {input: () => ({transform: () => ({output: async () => ({response: () => new Response(webp, {headers: {"content-type": "image/webp"}})})})})},
-    PUBLIC_JOB_BOARD_SOURCE: {fetch: request => handlePublicJobBoardV2Request(request, sourceEnv)},
+    PUBLIC_JOB_BOARD_SOURCE: {fetch: async request => {
+      if (new URL(request.url).pathname === "/__internal/job-board/curated-finalize") {
+        assert.equal(new URL(request.url).hostname, "public-job-board.internal");
+        assert.equal(request.headers.get("x-mmd-service-caller"), "partner-shortlist-worker");
+        const body = await request.json();
+        finalizationAuthority.requests.push(body);
+        const custom = await finalizationAuthority.onDelivery?.(body);
+        return custom || Response.json(finalizationAuthority.status < 400
+          ? {ok: true, delivery_complete: finalizationAuthority.complete, pending_count: finalizationAuthority.complete ? 0 : 1, manual_followup_count: 0}
+          : {ok: false, error: "fixture_delivery_unavailable"}, {status: finalizationAuthority.status});
+      }
+      return handlePublicJobBoardV2Request(request, sourceEnv);
+    }},
     ADMIN: {fetch: async request => {
       const url = new URL(request.url);
       if (url.hostname === "curated-selection-admin.internal" && url.pathname === "/__internal/admin/curated-payment-check") {
@@ -209,7 +224,7 @@ async function fixture() {
   const brief = {title: "Selection กลุ่มทดสอบ", details: "เลือกคนที่สนใจตามลำดับ พร้อมระบุเงื่อนไขส่วนตัว", selection_limit: 2};
   const generate = (overrides = {}) => owner({action: "generate", record_id: RECORD, candidates: specs, brief, participants, ...overrides});
   const inspect = async () => jsonResponse(await owner({}, "GET"));
-  return {bucket, source, env, sourceEnv, adminEnv, paymentAuthority, requestPayload, job, rows, specs, participants, brief, saveRow, owner, participant, generate, inspect};
+  return {bucket, source, env, sourceEnv, adminEnv, paymentAuthority, finalizationAuthority, requestPayload, job, rows, specs, participants, brief, saveRow, owner, participant, generate, inspect};
 }
 
 async function jsonResponse(response, expected = 200) {
@@ -252,6 +267,14 @@ const saveFor = (f, link, view, overrides = {}) => f.participant(link.id, link.t
   ...overrides,
 });
 const storedFor = async (f, id) => (await f.bucket.get(PREFIX + id + ".json")).json();
+const finalizeFor = (f, link, view, overrides = {}) => f.participant(link.id, link.token, "finalize", {
+  operation_id: "fixture-final-operation-0001", revision: view.participant.revision, confirmed: true, ...overrides,
+});
+const finalProof = (f, id, finalId, overrides = {}) => handleShortlist(new Request(
+  (overrides.origin || "https://curated-selection.internal") + "/__internal/curated-finalization/proof", {
+    method: "POST", headers: {"content-type": "application/json", "x-mmd-service-caller": "public-access-worker", ...overrides.headers},
+    body: JSON.stringify({presentation_id: id, finalization_id: finalId}),
+  }), f.env);
 
 test("generation requires reviewed group consent, a shared brief, and 3 to 5 individually labelled participants", async () => {
   const f = await fixture();
@@ -1067,4 +1090,302 @@ test("client preserves unsaved edits on payment lock and recovers the confirmed 
   ui.q("reload-locked-answer").click();
   await until(() => ui.q("note").value === confirmed.participant.response.note && ui.q("edit").disabled);
   assert.deepEqual([...ui.q("ranked").querySelectorAll(".rank-name")].map(element => element.textContent), confirmed.participant.response.modelIds.map(id => confirmed.models.find(model => model.id === id).name));
+});
+
+test("only explicit Final of the primary's current submitted answer can release a queue; votes, drafts and payment never do", async () => {
+  const f = await fixture();
+  const created = await create(f), [primary, friend] = created.links;
+  let primaryView = await viewFor(f, primary);
+  assert.equal((await jsonResponse(await finalizeFor(f, primary, primaryView), 409)).error, "submitted_selection_required");
+  assert.equal((await jsonResponse(await finalizeFor(f, primary, primaryView, {confirmed: false}), 400)).error, "final_confirmation_required");
+  await jsonResponse(await saveFor(f, primary, primaryView, {status: "draft"}));
+  primaryView = await viewFor(f, primary);
+  assert.equal((await finalizeFor(f, primary, primaryView)).status, 409);
+  const friendView = await viewFor(f, friend);
+  await jsonResponse(await saveFor(f, friend, friendView));
+  assert.equal((await jsonResponse(await finalizeFor(f, friend, await viewFor(f, friend)), 403)).error, "primary_participant_required");
+  await jsonResponse(await saveFor(f, primary, primaryView, {operation_id: "fixture-submit-after-draft"}));
+  primaryView = await viewFor(f, primary);
+  await jsonResponse(await f.owner({action: "attach_payment", record_id: RECORD, session_id: SESSION, reviewed: true, payable_model_ids: primaryView.participant.response.modelIds}));
+  f.paymentAuthority.payment = {...f.paymentAuthority.payment, proof_received: true, status: "pending_review"};
+  await jsonResponse(await f.participant(primary.id, primary.token, "payment"));
+  assert.equal(f.finalizationAuthority.requests.length, 0);
+  assert.equal((await storedFor(f, primary.id)).finalization, null);
+  assert.equal((await jsonResponse(await finalizeFor(f, primary, primaryView, {revision: 0}), 409)).error, "revision_conflict");
+  assert.equal((await finalizeFor(f, primary, primaryView, {model_ids: [primaryView.models[1].id]})).status, 400);
+  assert.equal(f.finalizationAuthority.requests.length, 0);
+  const final = await jsonResponse(await finalizeFor(f, primary, primaryView));
+  assert.match(final.finalization.id, /^[a-f0-9]{32}$/);
+  assert.equal(final.finalization.deliveryStatus, "delivered");
+  assert.equal(f.finalizationAuthority.requests.length, 1);
+});
+
+test("Final atomically stores the exact selected and released source snapshot before delivery and locks later edits", async () => {
+  const f = await fixture();
+  const {links} = await create(f), primary = links[0];
+  const initial = await viewFor(f, primary);
+  await jsonResponse(await saveFor(f, primary, initial, {model_ids: [initial.models[1].id]}));
+  const submitted = await viewFor(f, primary);
+  f.finalizationAuthority.onDelivery = async payload => {
+    const stored = await storedFor(f, primary.id);
+    assert.deepEqual(stored.finalization.snapshot, payload);
+    assert.equal(stored.finalization.delivery.status, "delivering");
+    assert.equal(stored.finalization.participantRevision, submitted.participant.revision);
+  };
+  const result = await jsonResponse(await finalizeFor(f, primary, submitted));
+  const snapshot = f.finalizationAuthority.requests[0];
+  assert.deepEqual(snapshot.selected, [{job_id: f.job.id, application_ref: "APP-SECOND"}]);
+  assert.deepEqual(snapshot.released, [{job_id: f.job.id, application_ref: "APP-FIRST"}]);
+  assert.deepEqual(snapshot.source_candidates, f.rows.map(row => ({job_id: f.job.id, application_ref: row.application_ref, photos: [{slot: 1, sha256: row.uploads[0].sha256}]})));
+  assert.doesNotMatch(JSON.stringify(snapshot), /do-not-expose|tokenHash|note|consent-fixture/);
+  const nextSave = await jsonResponse(await saveFor(f, primary, submitted, {operation_id: "fixture-edit-after-final", model_ids: [initial.models[0].id]}), 409);
+  assert.equal(nextSave.error, "selection_finalized");
+  const friendView = await viewFor(f, links[1]);
+  assert.equal(friendView.finalization.id, result.finalization.id);
+  assert.equal("modelIds" in friendView.finalization, false, "friends must not receive the primary's private answer");
+  assert.equal((await jsonResponse(await saveFor(f, links[1], friendView), 409)).error, "selection_finalized");
+  const duplicate = await jsonResponse(await finalizeFor(f, primary, submitted));
+  assert.equal(duplicate.duplicate, true);
+  assert.equal(duplicate.finalization.id, result.finalization.id);
+  assert.equal(f.finalizationAuthority.requests.length, 1);
+  assert.equal((await finalizeFor(f, primary, submitted, {operation_id: "fixture-different-final-operation"})).status, 409);
+  assert.equal((await jsonResponse(await finalizeFor(f, primary, submitted, {revision: 0}), 409)).error, "idempotency_conflict");
+  assert.equal((await jsonResponse(await f.owner({action: "attach_payment", record_id: RECORD, session_id: SESSION, reviewed: true, payable_model_ids: [initial.models[0].id]}), 409)).error, "selection_finalized");
+  assert.deepEqual((await storedFor(f, primary.id)).finalization.snapshot, snapshot);
+});
+
+test("a submitted no-match Final releases every reviewed candidate while selecting all releases nobody", async () => {
+  for (const noMatch of [true, false]) {
+    const f = await fixture();
+    const {links} = await create(f), primary = links[0], initial = await viewFor(f, primary);
+    await jsonResponse(await saveFor(f, primary, initial, {model_ids: noMatch ? [] : initial.models.map(model => model.id), no_match: noMatch, note: "ยังไม่ตรงโจทย์ครั้งนี้"}));
+    await jsonResponse(await finalizeFor(f, primary, await viewFor(f, primary)));
+    const snapshot = f.finalizationAuthority.requests[0];
+    assert.equal(snapshot.selected.length, noMatch ? 0 : 2);
+    assert.equal(snapshot.released.length, noMatch ? 2 : 0);
+    assert.equal(snapshot.source_candidates.length, 2);
+  }
+});
+
+test("concurrent Final and selection edits honor the winning CAS, and identical Final retries commit and deliver once", async () => {
+  for (const firstWriter of ["final", "edit"]) {
+    const f = await fixture();
+    const {links} = await create(f), primary = links[0], initial = await viewFor(f, primary);
+    await jsonResponse(await saveFor(f, primary, initial));
+    const submitted = await viewFor(f, primary), key = PREFIX + primary.id + ".json";
+    f.bucket.synchronizeNextReads(key);
+    f.bucket.prioritizeNextWrite(key, value => firstWriter === "final" ? !!value.finalization : value.participants[0].revision > submitted.participant.revision);
+    const [final, edit] = await Promise.all([
+      finalizeFor(f, primary, submitted),
+      saveFor(f, primary, submitted, {operation_id: "fixture-racing-edit-final", model_ids: [initial.models[1].id]}),
+    ]);
+    assert.equal(final.status, firstWriter === "final" ? 200 : 409);
+    assert.equal(edit.status, firstWriter === "edit" ? 200 : 409);
+    assert.ok(f.bucket.conflicts > 0);
+    const stored = await storedFor(f, primary.id);
+    assert.equal(!!stored.finalization, firstWriter === "final");
+    assert.equal(f.finalizationAuthority.requests.length, firstWriter === "final" ? 1 : 0);
+    if (stored.finalization) assert.deepEqual(stored.finalization.modelIds, [initial.models[0].id]);
+  }
+  const f = await fixture();
+  const {links} = await create(f), primary = links[0], initial = await viewFor(f, primary);
+  await jsonResponse(await saveFor(f, primary, initial));
+  const submitted = await viewFor(f, primary);
+  f.bucket.synchronizeNextReads(PREFIX + primary.id + ".json");
+  const results = await Promise.all([finalizeFor(f, primary, submitted), finalizeFor(f, primary, submitted)]);
+  const bodies = await Promise.all(results.map(response => jsonResponse(response)));
+  assert.equal(bodies[0].finalization.id, bodies[1].finalization.id);
+  assert.equal(bodies.filter(body => body.duplicate).length, 1);
+  assert.equal(f.finalizationAuthority.requests.length, 1);
+});
+
+test("link revocation that wins a race prevents Final; a committed Final survives later revocation", async () => {
+  for (const firstWriter of ["owner", "final"]) {
+    const f = await fixture();
+    const {links} = await create(f), primary = links[0], initial = await viewFor(f, primary);
+    await jsonResponse(await saveFor(f, primary, initial));
+    const submitted = await viewFor(f, primary), key = PREFIX + primary.id + ".json";
+    f.bucket.synchronizeNextReads(key);
+    f.bucket.prioritizeNextWrite(key, value => firstWriter === "owner" ? value.state === "revoked" : !!value.finalization);
+    const [final, revoke] = await Promise.all([finalizeFor(f, primary, submitted), f.owner({action: "revoke", record_id: RECORD})]);
+    await jsonResponse(revoke);
+    assert.equal(final.status, firstWriter === "final" ? 200 : 410);
+    assert.equal(f.finalizationAuthority.requests.length, firstWriter === "final" ? 1 : 0);
+    const stored = await storedFor(f, primary.id);
+    assert.equal(stored.state, "revoked");
+    assert.equal(!!stored.finalization, firstWriter === "final");
+  }
+});
+
+test("new Final fails closed when source consent, selected media or request authority changes", async () => {
+  for (const change of ["consent", "media", "request"]) {
+    const f = await fixture();
+    const {links} = await create(f), primary = links[0], initial = await viewFor(f, primary);
+    await jsonResponse(await saveFor(f, primary, initial));
+    const submitted = await viewFor(f, primary);
+    if (change === "consent") { f.rows[1].applicant.share_profile_consent = false; await f.saveRow(f.rows[1]); }
+    if (change === "media") { f.rows[1].uploads[0].sha256 = "f".repeat(64); await f.saveRow(f.rows[1]); }
+    if (change === "request") f.requestPayload.status = "closed";
+    const rejected = await jsonResponse(await finalizeFor(f, primary, submitted), change === "request" ? 410 : 409);
+    assert.equal(rejected.error, change === "request" ? "link_closed" : "source_review_required");
+    assert.equal((await storedFor(f, primary.id)).finalization, null);
+    assert.equal(f.finalizationAuthority.requests.length, 0);
+  }
+});
+
+test("delivery failures and pending acceptance never roll back Final and retry the same immutable receipt", async () => {
+  const f = await fixture();
+  const {links} = await create(f), primary = links[0], initial = await viewFor(f, primary);
+  await jsonResponse(await saveFor(f, primary, initial));
+  const submitted = await viewFor(f, primary);
+  f.finalizationAuthority.status = 503;
+  const first = await jsonResponse(await finalizeFor(f, primary, submitted));
+  assert.equal(first.finalization.deliveryStatus, "error");
+  const snapshot = (await storedFor(f, primary.id)).finalization.snapshot;
+  f.finalizationAuthority.status = 202; f.finalizationAuthority.complete = false;
+  const pending = await jsonResponse(await finalizeFor(f, primary, submitted));
+  assert.equal(pending.finalization.id, first.finalization.id);
+  assert.equal(pending.finalization.deliveryStatus, "pending");
+  assert.equal(pending.duplicate, true);
+  const stored = await storedFor(f, primary.id);
+  stored.state = "revoked"; stored.expiresAt = new Date(Date.now() - 1000).toISOString();
+  stored.finalization.delivery.nextAttemptAt = new Date(Date.now() - 1000).toISOString();
+  await f.bucket.put(PREFIX + primary.id + ".json", JSON.stringify(stored));
+  f.finalizationAuthority.status = 200; f.finalizationAuthority.complete = true;
+  await worker.scheduled({}, f.env);
+  const completed = await storedFor(f, primary.id);
+  assert.equal(completed.finalization.delivery.status, "delivered");
+  assert.equal(completed.finalization.delivery.attempts, 3);
+  assert.deepEqual(completed.finalization.snapshot, snapshot);
+  assert.deepEqual(f.finalizationAuthority.requests, [snapshot, snapshot, snapshot]);
+  await worker.scheduled({}, f.env);
+  assert.equal(f.finalizationAuthority.requests.length, 3);
+});
+
+test("service proof survives expiry and revocation but rejects public callers, forged IDs and origin headers", async () => {
+  const f = await fixture();
+  const {links} = await create(f), primary = links[0], initial = await viewFor(f, primary);
+  await jsonResponse(await saveFor(f, primary, initial));
+  const submitted = await viewFor(f, primary);
+  const final = await jsonResponse(await finalizeFor(f, primary, submitted));
+  const id = final.finalization.id;
+  assert.equal((await finalProof(f, primary.id, id, {origin: ORIGIN})).status, 403);
+  assert.equal((await finalProof(f, primary.id, id, {headers: {"x-mmd-service-caller": "member-pages-worker"}})).status, 403);
+  assert.equal((await finalProof(f, primary.id, id, {headers: {origin: ORIGIN}})).status, 403);
+  assert.equal((await finalProof(f, primary.id, "0".repeat(32))).status, 404);
+  const stored = await storedFor(f, primary.id);
+  stored.state = "revoked"; stored.expiresAt = new Date(Date.now() - 1000).toISOString();
+  await f.bucket.put(PREFIX + primary.id + ".json", JSON.stringify(stored));
+  const proof = await jsonResponse(await finalProof(f, primary.id, id));
+  assert.deepEqual(proof.finalization, stored.finalization.snapshot);
+  assert.equal((await finalizeFor(f, primary, submitted)).status, 410);
+  assert.doesNotMatch(JSON.stringify(proof), /tokenHash|participantId|clientId|do-not-expose/);
+});
+
+test("scheduled recovery advances across records and recovers an interrupted delivery lease", async () => {
+  const f = await fixture();
+  const {links} = await create(f), primary = links[0], initial = await viewFor(f, primary);
+  await jsonResponse(await saveFor(f, primary, initial));
+  f.finalizationAuthority.status = 503;
+  await jsonResponse(await finalizeFor(f, primary, await viewFor(f, primary)));
+  const final = await storedFor(f, primary.id);
+  f.bucket.rows.delete(PREFIX + primary.id + ".json");
+  for (let index = 0; index < 100; index++) {
+    const id = index.toString(16).padStart(32, "0");
+    await f.bucket.put(PREFIX + id + ".json", JSON.stringify({...final, id, finalization: null}));
+  }
+  final.id = "f".repeat(32); final.finalization.snapshot.presentation_id = final.id;
+  final.finalization.delivery = {...final.finalization.delivery, status: "delivering", leaseId: "a".repeat(32), leaseUntil: new Date(Date.now() - 1000).toISOString(), nextAttemptAt: null};
+  await f.bucket.put(PREFIX + final.id + ".json", JSON.stringify(final));
+  f.finalizationAuthority.status = 200;
+  await worker.scheduled({}, f.env);
+  assert.equal(f.finalizationAuthority.requests.length, 1, "the first page contains only non-final records");
+  await worker.scheduled({}, f.env);
+  assert.equal(f.finalizationAuthority.requests.length, 2);
+  assert.equal((await storedFor(f, final.id)).finalization.delivery.status, "delivered");
+});
+
+test("client separates saving, opening Final confirmation, cancelling and committing the immutable choice", async t => {
+  const f = await fixture();
+  const created = await create(f), primary = created.links[0];
+  const ui = await clientPage(t, f, created.invitations[0]);
+  await until(() => !ui.q("workspace").hidden);
+  assert.equal(ui.q("final-actions").hidden, true);
+  const view = await viewFor(f, primary);
+  choose(ui, view.models[0].id); ui.q("submit").click();
+  await until(() => !ui.q("final-actions").hidden && !ui.q("finalize-open").disabled);
+  assert.equal(f.finalizationAuthority.requests.length, 0);
+  ui.q("finalize-open").click();
+  assert.equal(ui.q("final-confirm").open, true);
+  assert.match(ui.q("final-confirm-choices").textContent, /Model 0/);
+  assert.equal(ui.calls.filter(call => call.path.endsWith("/finalize")).length, 0);
+  ui.q("final-cancel").click();
+  assert.equal(ui.q("final-confirm").open, false);
+  assert.equal(f.finalizationAuthority.requests.length, 0);
+  ui.q("finalize-open").click(); ui.q("final-confirm-submit").click();
+  await until(() => ui.q("finalize-open").hidden && /ยืนยันตัวเลือกสุดท้ายแล้ว/.test(ui.q("final-state").textContent));
+  assert.equal(ui.q("final-confirm").open, false);
+  assert.equal(ui.q("save-actions").hidden, true);
+  assert.equal(ui.q("edit").hidden, true);
+  assert.equal(ui.q("note").disabled, true);
+  assert.equal(f.finalizationAuthority.requests.length, 1);
+  const friend = await clientPage(t, f, created.invitations[1]);
+  await until(() => !friend.q("workspace").hidden);
+  assert.equal(friend.q("finalize-open").hidden, true);
+  assert.match(friend.q("final-state").textContent, /ผู้เลือกหลักยืนยันตัวเลือกสุดท้ายแล้ว/);
+  assert.deepEqual(ui.errors, []); assert.deepEqual(friend.errors, []);
+});
+
+test("client retries a lost Final response with the same operation and does not duplicate release delivery", async t => {
+  const f = await fixture();
+  const created = await create(f), primary = created.links[0], initial = await viewFor(f, primary);
+  await jsonResponse(await saveFor(f, primary, initial));
+  let lost = false;
+  const ui = await clientPage(t, f, created.invitations[0], {fetch: async ({call, invoke}) => {
+    const response = await invoke();
+    if (call.path.endsWith("/finalize") && !lost) { lost = true; throw Error("fixture-lost-response"); }
+    return response;
+  }});
+  await until(() => !ui.q("final-actions").hidden && !ui.q("finalize-open").disabled);
+  ui.q("finalize-open").click(); ui.q("final-confirm-submit").click();
+  await until(() => /ยังยืนยันผลไม่ได้/.test(ui.q("status").textContent));
+  assert.equal(ui.q("finalize-open").hidden, false);
+  ui.q("finalize-open").click(); ui.q("final-confirm-submit").click();
+  await until(() => ui.q("finalize-open").hidden);
+  const operations = ui.calls.filter(call => call.path.endsWith("/finalize")).map(call => call.payload.operation_id);
+  assert.equal(operations.length, 2);
+  assert.equal(operations[0], operations[1]);
+  assert.equal(f.finalizationAuthority.requests.length, 1);
+  assert.deepEqual(ui.errors, []);
+});
+
+test("a stale editing tab recovers the committed Final even when its first refresh fails", async t => {
+  const f = await fixture();
+  const created = await create(f), primary = created.links[0], initial = await viewFor(f, primary);
+  await jsonResponse(await saveFor(f, primary, initial));
+  const submitted = await viewFor(f, primary);
+  let failNextView = false;
+  const ui = await clientPage(t, f, created.invitations[0], {fetch: ({call, invoke}) => {
+    if (call.path.endsWith("/view") && failNextView) {
+      failNextView = false;
+      return Response.json({ok: false, error: "fixture_refresh_unavailable"}, {status: 503});
+    }
+    return invoke();
+  }});
+  await until(() => !ui.q("edit").hidden && !ui.q("edit").disabled);
+  ui.q("edit").click(); choose(ui, initial.models[0].id); choose(ui, initial.models[1].id);
+  typeNote(ui, "การแก้ไขจากอีกแท็บยังไม่ได้บันทึก");
+  await jsonResponse(await finalizeFor(f, primary, submitted));
+  failNextView = true; ui.q("submit").click();
+  await until(() => /การแก้ไขนี้ยังไม่ได้บันทึก/.test(ui.q("status").textContent));
+  assert.equal(ui.q("conflict").hidden, false);
+  assert.equal(ui.q("submit").disabled, true);
+  ui.q("compare").click();
+  await until(() => !ui.q("comparison").hidden);
+  ui.q("use-latest").click();
+  await until(() => ui.q("finalize-open").hidden && !ui.q("final-actions").hidden);
+  assert.deepEqual([...ui.q("ranked").querySelectorAll(".rank-name")].map(element => element.textContent), ["Model 0"]);
+  assert.equal(ui.q("save-actions").hidden, true);
+  assert.equal(f.finalizationAuthority.requests.length, 1);
+  assert.deepEqual(ui.errors, []);
 });

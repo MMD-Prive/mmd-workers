@@ -5,6 +5,8 @@ import { handleBroadcastOwnerBridge } from "./broadcast-owner-store.js";
 import { buildModelJobBoardBroadcastLink, buildModelJobBoardMiniAppLink, resolveModelJobBoardNext } from "../../shared/model-job-board-links.mjs";
 import { MMD_2027_LOGO } from "../../shared/mmd-2027-brand-assets.mjs";
 import { directContactMarkup } from "./job-board-direct-contact-form.js";
+import { handleCuratedFinalization, handleCuratedContinuation, withCuratedApplication } from "./job-board-curated-release.js";
+import { curatedContinuationMarkup, curatedContinuationBootstrap } from "./job-board-curated-continuation.js";
 
 const PREFIX = "/public/api/jobs";
 const SHORT_PREFIX = "/j";
@@ -47,9 +49,10 @@ export async function handlePublicJobBoardV2Request(request, env = {}) {
       requireStore(env);
       if (path === "/__internal/job-board/direct-contact-alert/claim") return await claimDirectContactAlert(request, env);
       if (path === "/__internal/job-board/curated-source-check") return await checkCuratedSources(request, env);
+      if (path === "/__internal/job-board/curated-finalize") return await handleCuratedFinalization(request, env, curatedApi(env));
       return await handleBroadcastOwnerBridge(request, env, {
         createJobRecord, ownerJobView, getJson, putJson, jobKey, shortJobKey,
-        reserveShortCode, applyOwnerConfirmedJobCorrections, listApplications,
+        reserveShortCode, applyOwnerConfirmedJobCorrections, listApplications, withCuratedApplication,
       });
     } catch (error) {
       return json({ ok: false, error: safeCode(error), outcome: "uncertain" }, statusFor(error));
@@ -75,6 +78,7 @@ export async function handlePublicJobBoardV2Request(request, env = {}) {
     const parts = rest ? rest.split("/").map(decodeURIComponent) : [];
 
     if (parts[0] === "internal") return await handleOwnerRoute(request, env, parts.slice(1));
+    if (parts[0] === "curated") return await handleCuratedContinuation(request, env, curatedApi(env), parts);
 
     const gate = await enforceModelBoardGate(request, env, parts);
     if (gate instanceof Response) return gate;
@@ -874,7 +878,20 @@ function isOpenPublicJob(job) {
 
 async function listApplications(env, jobId) {
   const listed = await env.PUBLIC_ACCESS_EVIDENCE.list({ prefix: `${STORE_PREFIX}/applications/${jobId}/`, limit: 500 });
-  return (await Promise.all((listed.objects || []).map((item) => getJson(env, item.key)))).filter(Boolean);
+  const rows = (await Promise.all((listed.objects || []).map((item) => getJson(env, item.key)))).filter(Boolean);
+  return Promise.all(rows.map(row => withCuratedApplication(env, row)));
+}
+
+function curatedApi(env) {
+  return {
+    readJson, signToken, verifyToken, requireWriteOrigin, normalizeJob: applyOwnerConfirmedJobCorrections,
+    assertSources: candidates => checkCuratedSources(new Request("https://public-job-board.internal/__internal/job-board/curated-source-check", {
+      method: "POST", headers: {"content-type": "application/json", "x-mmd-service-caller": "partner-shortlist-worker"},
+      body: JSON.stringify({audience: "public", candidates}),
+    }), env),
+    render: id => html(pageShell("Curated Application", curatedContinuationMarkup(id), {world: "public"})
+      .replace("<head>", "<head>" + curatedContinuationBootstrap(id))),
+  };
 }
 
 async function requireJob(env, jobId, { publicOnly }) {
@@ -1333,6 +1350,14 @@ function curatedJobStyles() {
 .back{display:inline-flex;align-items:center;min-height:44px;margin:0 0 12px;text-decoration:none;font-size:14px}.detail{max-width:760px;margin:auto;padding:24px;border:1px solid var(--line);border-radius:18px;background:var(--card)}.detail h1{font-size:clamp(26px,5vw,38px);margin:5px 0 14px;line-height:1.4}.detail p{line-height:1.7}.detail dl,.landing-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:19px 0}.detail dl div,.landing-facts div{padding:12px 14px;min-width:0;background:var(--card);border-bottom:1px solid var(--line)}.detail dl div:nth-child(odd),.landing-facts div:nth-child(even){border-right:1px solid var(--line)}.detail dt,.landing-facts dt{font-size:12px;color:var(--muted)}.detail dd,.landing-facts dd{margin:3px 0 0;font-size:16px;line-height:1.65;color:var(--ink);font-weight:600;overflow-wrap:anywhere}.detail dl div:nth-last-child(-n+2){border-bottom:0}.detail label{display:grid;gap:6px;margin:13px 0;color:var(--ink);font-size:15px;font-weight:600}.detail :is(input,select,textarea){min-width:0;max-width:100%;width:100%;min-height:46px;border:1px solid var(--line);border-radius:9px;padding:11px 12px;background:var(--card);color:var(--ink);font-size:16px}.detail textarea{min-height:108px;resize:vertical}.detail input[type=checkbox]{width:21px;height:21px;min-height:21px;accent-color:var(--brown)}.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.mmd-curated-job-board .detail.jd-short{padding:22px;background:var(--card);color:var(--ink);border-color:var(--line);box-shadow:none}.mmd-curated-job-board .jd-short p{font-size:15px}.mmd-curated-job-board .jd-short :is(h1,p,label,legend){color:var(--ink)}.mmd-curated-job-board .jd-short .eyebrow{color:var(--brown)}.mmd-curated-job-board .jd-short fieldset{border:0;padding:0;margin:18px 0}.mmd-curated-job-board .jd-short .primary{width:100%}.mmd-curated-job-board .jd-short .jd-slot{border-color:var(--line)}.mmd-curated-job-board .jd-short .jd-reassurance-trigger{color:var(--brown)}.mmd-curated-job-board .jd-short .jd-bulk{border-color:var(--line)}
 .mmd-curated-job-board main.job-landing{width:min(100% - 28px,540px);padding:20px 0 max(24px,env(safe-area-inset-bottom))}.landing-card{overflow:hidden;border:1px solid var(--line);border-radius:20px;background:var(--card);box-shadow:0 12px 36px #382a210b}.landing-cover{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:100px;padding:16px 20px;background:#30251f}.landing-cover .curated-job-mark{width:78px;height:62px}.landing-body{padding:24px}.landing-body h1{margin:4px 0 0;font-size:clamp(27px,7.5vw,37px);line-height:1.4;color:var(--ink)}.landing-body .eyebrow{margin-bottom:12px}.landing-facts div:first-child{grid-column:1/-1;border-right:0}.landing-facts div:last-child{border-bottom:0}.landing-facts div:nth-last-child(2):not(:first-child){border-bottom:0}.compensation{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 0;border-bottom:1px solid var(--line)}.compensation span{font-size:13px;color:var(--muted)}.compensation strong{font-size:24px;font-weight:600;color:var(--brown);text-align:right;overflow-wrap:anywhere;max-width:65%}.landing-body .landing-note{font-size:15px;margin:17px 0 0;line-height:1.7}.landing-body>a{display:flex;align-items:center;justify-content:center;gap:12px;min-height:50px;margin-top:20px;padding:12px 14px;border-radius:11px;background:var(--ink);color:var(--gold);font-size:15px;font-weight:600;text-decoration:none;text-align:center;line-height:1.55}.is-private .landing-body>a{background:#C9B38B;color:#0B0E10}.landing-body small{display:block;color:var(--muted);font-size:12px;line-height:1.65;text-align:center;margin:12px 0 0}
 .landing-facts div:not(:first-child){border-bottom:0}.landing-facts div.venue-fact{grid-column:1/-1;border-right:0;border-top:1px solid var(--line)}
+.mmd-curated-job-board.is-public{background-color:var(--paper);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 300' fill='none'%3E%3Cg stroke='%238f2636' stroke-opacity='.16' stroke-width='.8'%3E%3Crect x='64' y='44' width='172' height='172' rx='26'/%3E%3Crect x='126' y='10' width='172' height='172' rx='26'/%3E%3Cpath d='M32 130H330M166 0V250M284 230H314V200M48 20H78M48 20V50'/%3E%3C/g%3E%3Ccircle cx='166' cy='130' r='3' fill='%238f2636' fill-opacity='.18'/%3E%3C/svg%3E"),radial-gradient(ellipse at 0 22%,#8f263607,transparent 56%);background-repeat:no-repeat;background-size:360px 300px,100% 100%;background-position:right -84px top 82px,center}
+.is-public .board-header,.is-public .landing-cover{background-color:#382a21;background-image:linear-gradient(112deg,#382a21 0%,#8f2636 125%)}
+.is-public .board-header{box-shadow:inset 0 -1px #f5e2b547}
+.is-public .detail,.is-public .hero,.is-public .job:not(.private-card),.is-public .landing-card{border-color:#8f26362b;box-shadow:0 9px 28px #382a2105}
+.is-public .detail,.is-public .hero,.is-public .job:not(.private-card){background-image:linear-gradient(90deg,#8f2636 0 48px,transparent 48px);background-repeat:no-repeat;background-size:80px 2px;background-position:20px 0}
+.is-public .eyebrow,.is-public .back{color:#8f2636}
+.is-public .detail>.primary,.is-public .hero>.primary,.is-public .job:not(.private-card) a,.is-public .landing-body>a,.is-public .jd-short .primary{background:#8f2636;border-color:#8f2636;color:var(--card)!important}
+.is-public .landing-body{background-image:linear-gradient(90deg,#8f2636 0 48px,transparent 48px);background-repeat:no-repeat;background-size:80px 2px;background-position:24px 0}
 @media(max-width:700px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.job{padding:14px}.job h2{font-size:19px}.job a{font-size:13px}.hero,.detail{padding:20px}.hero .primary,.detail>.primary{width:100%}.detail dl div{padding:11px}.detail h1{font-size:28px}.curated-job-mark{width:66px;height:50px}.board-width{gap:12px}.brand-caption{font-size:8px}.landing-body{padding:22px}.landing-cover{padding:14px 20px}}
 @media(max-width:350px){.brand-lockup{gap:10px}.brand-caption{padding-left:10px;letter-spacing:.08em}.brand-lockup img{width:100px;height:40px}.landing-cover .curated-job-mark{width:60px}.landing-body{padding:19px}.landing-body>a{font-size:14px}.compensation strong{font-size:22px}.mmd-curated-job-board main{width:calc(100% - 24px)}.detail{padding:16px}.job{padding:12px}.job h2{font-size:18px}.fields{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:no-preference){.primary,.job a,.landing-body>a{transition:filter .16s ease,transform .16s ease}.primary:hover,.job a:hover,.landing-body>a:hover{filter:brightness(1.08)}.primary:active,.job a:active,.landing-body>a:active{transform:translateY(1px)}}`;

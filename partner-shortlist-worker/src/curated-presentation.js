@@ -10,6 +10,8 @@ const DIGEST = /^[a-f0-9]{64}$/;
 const PREFIX = "partner-shortlists/v1/curated/";
 const OWNER = "/v1/admin/model-selections/curated";
 const PARTICIPANT = "/v1/partner/model-selections/curated";
+const FINAL_INTERNAL = "/__internal/curated-finalization/";
+const DELIVERY_CURSOR = PREFIX + "finalization-delivery-cursor.json";
 const PUBLIC_PAGE = "/partner/models";
 const MAX_MODELS = 12;
 const MAX_PHOTOS = 20;
@@ -72,12 +74,13 @@ function participantSpecs(input) {
 }
 
 export function isCuratedPath(path) {
-  return path === OWNER || path.startsWith(OWNER + "/") || path.startsWith(PARTICIPANT + "/");
+  return path === OWNER || path.startsWith(OWNER + "/") || path.startsWith(PARTICIPANT + "/") || path.startsWith(FINAL_INTERNAL);
 }
 
 export async function handleCurated(request, env, h) {
   try {
     const url = new URL(request.url), path = url.pathname.replace(/\/+$/, "");
+    if (path.startsWith(FINAL_INTERNAL)) return await internalFinalization(request, env, h, url, path);
     h.checkOrigin(request);
     if (["t", "token", "g"].some(name => url.searchParams.has(name))) fail("token_header_required");
     if (path === OWNER || path.startsWith(OWNER + "/")) return await ownerAction(request, env, h);
@@ -128,6 +131,7 @@ async function read(env, h, id, required = true) {
         !["pending", "draft", "submitted"].includes(p.status) ||
         !Array.isArray(p.receipts) || p.receipts.length > MAX_RECEIPTS ||
         (p.status === "pending" ? p.response !== null : !object(p.response)))) fail("record_unavailable", 503);
+  if (value.finalization != null) validateFinalization(value);
   return {value, etag: obj.etag};
 }
 
@@ -253,6 +257,11 @@ function participantProjection(participant) {
   };
 }
 
+function finalizationProjection(value) {
+  const final = value.finalization;
+  return final ? {id: final.id, finalizedAt: final.finalizedAt, deliveryStatus: final.delivery.status} : null;
+}
+
 function projection(value, participant) {
   return {
     id: value.id, expiresAt: value.expiresAt, brief: {...value.brief},
@@ -261,6 +270,7 @@ function projection(value, participant) {
       photos: m.photos.map(p => ({id: p.id})),
     })),
     participant: participantProjection(participant),
+    finalization: finalizationProjection(value),
   };
 }
 
@@ -280,6 +290,12 @@ function ownerProjection(value, requestActive = true) {
     })),
     participants: value.participants.map(participantProjection),
     payment: value.paymentLink ? {session_id: value.paymentLink.sessionId, model_ids: [...value.paymentLink.modelIds], reviewed_at: value.paymentLink.reviewedAt} : null,
+    finalization: value.finalization ? {
+      ...finalizationProjection(value), model_ids: [...value.finalization.modelIds], no_match: value.finalization.noMatch,
+      selected: value.finalization.snapshot.selected, released: value.finalization.snapshot.released,
+      delivery: {status: value.finalization.delivery.status, attempts: value.finalization.delivery.attempts,
+        next_attempt_at: value.finalization.delivery.nextAttemptAt, last_error: value.finalization.delivery.lastError || null},
+    } : null,
     summary: {
       total: value.participants.length, submitted: submitted.length,
       pending: value.participants.length - submitted.length, ranking,
@@ -328,6 +344,7 @@ async function ownerAction(request, env, h) {
       if (!existing) fail("not_found", 404);
       await assertAccessible(env, existing.value);
       if (approvedIds.some(id => !existing.value.models.some(m => m.id === id))) fail("invalid_selection");
+      if (existing.value.finalization && !sameModels(approvedIds, existing.value.finalization.modelIds)) fail("selection_finalized", 409);
       if (existing.value.paymentLink && (existing.value.paymentLink.sessionId !== input.session_id ||
           !sameModels(existing.value.paymentLink.modelIds, approvedIds))) fail("payment_already_attached", 409);
       await paymentAuthority(env, existing.value, input.session_id);
@@ -379,6 +396,7 @@ async function ownerAction(request, env, h) {
     createdAt, updatedAt: createdAt, expiresAt: new Date(Date.now() + 3 * DAY).toISOString(),
     brief: sharedBrief, models, participants,
     paymentLink: null,
+    finalization: null,
   };
   await assertAccessible(env, value);
   for (const model of models) {
@@ -457,6 +475,183 @@ async function participantPayment(env, value, participant) {
   return json({ok: true, payment: await paymentAuthority(env, value)});
 }
 
+function finalizationSnapshot(value, final) {
+  const sourceCandidates = value.models.map(model => ({
+    job_id: model.jobId, application_ref: model.applicationRef,
+    photos: model.photos.map(photo => ({slot: photo.slot, sha256: photo.sourceHash})),
+  }));
+  const ref = model => ({job_id: model.jobId, application_ref: model.applicationRef});
+  return {
+    presentation_id: value.id, finalization_id: final.id, finalized_at: final.finalizedAt,
+    selected: final.modelIds.map(id => ref(value.models.find(model => model.id === id))),
+    released: value.models.filter(model => !final.modelIds.includes(model.id)).map(ref),
+    source_candidates: sourceCandidates,
+  };
+}
+
+function validateFinalization(value) {
+  const final = value.finalization, participant = value.participants.find(p => p.id === final?.participantId);
+  if (!object(final) || !ID.test(final.id || "") || !participant || participant.role !== "primary" ||
+      participant.status !== "submitted" || final.participantRevision !== participant.revision ||
+      !/^[A-Za-z0-9_-]{16,100}$/.test(final.operation || "") ||
+      !Number.isFinite(Date.parse(final.finalizedAt)) || !Array.isArray(final.modelIds) ||
+      JSON.stringify(final.modelIds) !== JSON.stringify(participant.response.modelIds) ||
+      final.noMatch !== participant.response.noMatch || typeof final.noMatch !== "boolean" ||
+      final.modelIds.length > value.brief.selection_limit || new Set(final.modelIds).size !== final.modelIds.length ||
+      final.modelIds.some(id => !value.models.some(model => model.id === id)) ||
+      (final.noMatch ? final.modelIds.length > 0 || !participant.response.note : !final.modelIds.length) ||
+      value.models.some(model => !REF.test(model.jobId || "") || !REF.test(model.applicationRef || "") ||
+        !Number.isFinite(Date.parse(model.reviewedAt)) || model.photos.some(photo =>
+          !Number.isInteger(photo.slot) || photo.slot < 1 || photo.slot > 8 || !DIGEST.test(photo.sourceHash || ""))) ||
+      !object(final.delivery) || !["pending", "delivering", "delivered", "error"].includes(final.delivery.status) ||
+      !Number.isSafeInteger(final.delivery.attempts) || final.delivery.attempts < 0 ||
+      (final.delivery.status === "delivering" && (!ID.test(final.delivery.leaseId || "") || !Number.isFinite(Date.parse(final.delivery.leaseUntil)))) ||
+      (final.delivery.nextAttemptAt != null && !Number.isFinite(Date.parse(final.delivery.nextAttemptAt)))) fail("record_unavailable", 503);
+  if (JSON.stringify(final.snapshot) !== JSON.stringify(finalizationSnapshot(value, final))) fail("record_unavailable", 503);
+}
+
+function finalizationInput(input) {
+  if (!object(input) || Object.keys(input).some(key => !["revision", "operation_id", "confirmed"].includes(key))) fail("invalid_finalization");
+  if (input.confirmed !== true) fail("final_confirmation_required");
+  if (!Number.isSafeInteger(input.revision) || input.revision < 0) fail("invalid_revision");
+  const operation = text(input.operation_id, 100, "invalid_operation_id", true);
+  if (!/^[A-Za-z0-9_-]{16,100}$/.test(operation)) fail("invalid_operation_id");
+  return {revision: input.revision, operation};
+}
+
+function deliveryDue(final) {
+  const delivery = final?.delivery;
+  return delivery && delivery.status !== "delivered" &&
+    !(delivery.status === "delivering" && Date.parse(delivery.leaseUntil) > Date.now()) &&
+    (!delivery.nextAttemptAt || Date.parse(delivery.nextAttemptAt) <= Date.now());
+}
+
+// The outbox lives in the same conditional write as Final. Delivery can retry
+// after a lost response or worker shutdown without inventing a second Final.
+async function deliverFinalization(env, h, id, finalId, force = false) {
+  let claimed;
+  const leaseId = h.randomId();
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const entry = await read(env, h, id), final = entry.value.finalization;
+    if (!final || final.id !== finalId) fail("finalization_not_found", 404);
+    if (final.delivery.status === "delivered" ||
+        (final.delivery.status === "delivering" && Date.parse(final.delivery.leaseUntil) > Date.now()) ||
+        (!force && !deliveryDue(final))) return entry.value;
+    const next = await save(env, h, entry, {...entry.value, finalization: {...final, delivery: {
+      ...final.delivery, status: "delivering", attempts: final.delivery.attempts + 1,
+      leaseId, leaseUntil: new Date(Date.now() + 60000).toISOString(),
+      lastAttemptAt: now(), nextAttemptAt: null, lastError: null,
+    }}});
+    if (next) { claimed = next; break; }
+  }
+  if (!claimed) fail("revision_conflict", 409);
+  let outcome;
+  try {
+    if (!env.PUBLIC_JOB_BOARD_SOURCE?.fetch) fail("source_authority_unavailable", 503);
+    const response = await env.PUBLIC_JOB_BOARD_SOURCE.fetch(new Request("https://public-job-board.internal/__internal/job-board/curated-finalize", {
+      method: "POST", headers: {"content-type": "application/json", "x-mmd-service-caller": "partner-shortlist-worker"},
+      body: JSON.stringify(claimed.finalization.snapshot), signal: AbortSignal.timeout(20000),
+    }));
+    const data = await response.json().catch(() => null);
+    if (!response.ok || data?.ok !== true || typeof data.delivery_complete !== "boolean") {
+      fail(typeof data?.error === "string" && /^[a-z0-9_]{1,100}$/.test(data.error) ? data.error : "finalization_delivery_unavailable", 503);
+    }
+    outcome = {
+      status: data.delivery_complete ? "delivered" : "pending", lastError: null,
+      nextAttemptAt: data.delivery_complete ? null : new Date(Date.now() + 60000).toISOString(),
+      deliveredAt: data.delivery_complete ? now() : null,
+      pendingCount: number(data.pending_count, 0, MAX_MODELS), manualFollowupCount: number(data.manual_followup_count, 0, MAX_MODELS),
+    };
+  } catch (error) {
+    outcome = {status: "error", lastError: /^[a-z0-9_]{1,100}$/.test(error.code || "") ? error.code : "finalization_delivery_unavailable",
+      nextAttemptAt: new Date(Date.now() + Math.min(3600000, 60000 * 2 ** Math.min(claimed.finalization.delivery.attempts - 1, 6))).toISOString()};
+  }
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const entry = await read(env, h, id), final = entry.value.finalization;
+    if (final?.id !== finalId || final.delivery.leaseId !== leaseId) return entry.value;
+    const next = await save(env, h, entry, {...entry.value, finalization: {...final,
+      delivery: {...final.delivery, ...outcome, leaseId: null, leaseUntil: null},
+    }});
+    if (next) return next;
+  }
+  return claimed; // A lost acknowledgement is recovered after the lease expires.
+}
+
+async function finalizedResponse(env, h, value, participantId, duplicate) {
+  let latest = value;
+  // Final has already committed. A delivery or acknowledgement failure must
+  // never turn the confirmed selection into an apparent failed submission.
+  try { latest = await deliverFinalization(env, h, value.id, value.finalization.id, true); } catch {}
+  return json({ok: true, participant: participantProjection(latest.participants.find(p => p.id === participantId)),
+    finalization: finalizationProjection(latest), ...(duplicate ? {duplicate: true} : {})});
+}
+
+async function finalizeParticipant(request, env, h, firstEntry, tokenHash) {
+  const input = finalizationInput(await h.body(request));
+  let entry = firstEntry;
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const value = entry.value, participant = await linkedParticipant(value, tokenHash);
+    if (participant.role !== "primary") fail("primary_participant_required", 403);
+    if (value.finalization) {
+      const final = value.finalization;
+      if (final.operation !== input.operation) fail("selection_finalized", 409);
+      if (final.participantRevision !== input.revision) fail("idempotency_conflict", 409);
+      return finalizedResponse(env, h, value, participant.id, true);
+    }
+    await assertAccessible(env, value);
+    if (input.revision !== participant.revision) fail("revision_conflict", 409);
+    if (participant.status !== "submitted") fail("submitted_selection_required", 409);
+    const final = {
+      id: h.randomId(), participantId: participant.id, participantRevision: participant.revision,
+      operation: input.operation, finalizedAt: now(), modelIds: [...participant.response.modelIds], noMatch: participant.response.noMatch,
+      delivery: {status: "pending", attempts: 0, nextAttemptAt: now(), lastError: null},
+    };
+    final.snapshot = finalizationSnapshot(value, final);
+    const next = {...value, finalization: final};
+    validateFinalization(next);
+    const saved = await save(env, h, entry, next);
+    if (saved) return finalizedResponse(env, h, saved, participant.id, false);
+    entry = await read(env, h, value.id);
+  }
+  fail("revision_conflict", 409);
+}
+
+async function drainFinalizations(env, h) {
+  const bucket = h.store(env);
+  const position = await bucket.get(DELIVERY_CURSOR).then(row => row?.json()).catch(() => null);
+  const cursor = typeof position?.cursor === "string" ? position.cursor : "";
+  const page = await bucket.list({prefix: PREFIX + "records/", limit: 100, ...(cursor ? {cursor} : {})});
+  const due = [];
+  for (const row of page.objects || []) {
+    const id = row.key.slice((PREFIX + "records/").length).replace(/\.json$/, "");
+    if (!ID.test(id)) continue;
+    const entry = await read(env, h, id).catch(() => null);
+    if (deliveryDue(entry?.value.finalization)) due.push({id, finalId: entry.value.finalization.id});
+  }
+  const batch = due.slice(0, 5);
+  const results = await Promise.allSettled(batch.map(item => deliverFinalization(env, h, item.id, item.finalId)));
+  // When more work remains on this page, revisit it next minute. Otherwise
+  // advance and eventually wrap, including Finals committed after a scan.
+  const nextCursor = due.length > batch.length ? cursor : page.truncated && typeof page.cursor === "string" ? page.cursor : "";
+  await bucket.put(DELIVERY_CURSOR, JSON.stringify({cursor: nextCursor}), {httpMetadata: {contentType: "application/json"}});
+  return {attempted: batch.length, completed: results.filter(result => result.status === "fulfilled" && result.value.finalization.delivery.status === "delivered").length};
+}
+
+async function internalFinalization(request, env, h, url, path) {
+  const caller = path === FINAL_INTERNAL + "proof" ? "public-access-worker" : "partner-shortlist-worker";
+  if (url.hostname !== "curated-selection.internal" || request.method !== "POST" || request.headers.has("origin") ||
+      request.headers.get("x-mmd-service-caller") !== caller) fail("service_auth_required", 403);
+  if (path === FINAL_INTERNAL + "drain") return json({ok: true, ...await drainFinalizations(env, h)});
+  if (path !== FINAL_INTERNAL + "proof") fail("not_found", 404);
+  const input = await h.body(request);
+  if (!ID.test(input.presentation_id || "") || !ID.test(input.finalization_id || "") ||
+      Object.keys(input).some(key => !["presentation_id", "finalization_id"].includes(key))) fail("invalid_finalization");
+  const {value} = await read(env, h, input.presentation_id);
+  if (value.finalization?.id !== input.finalization_id) fail("finalization_not_found", 404);
+  // This is proof of an immutable past event, not access to an expired link.
+  return json({ok: true, finalization: value.finalization.snapshot});
+}
+
 function responseInput(input, value) {
   if (["participant_id", "participantId", "client_id", "request_id"].some(name => Object.prototype.hasOwnProperty.call(input, name))) fail("participant_scope_from_link");
   const ids = input.model_ids;
@@ -486,8 +681,9 @@ async function saveParticipant(request, env, h, firstEntry, tokenHash) {
     const old = participant.receipts.find(r => r.operation === input.operation);
     if (old) {
       if (old.fingerprint !== fingerprint) fail("idempotency_conflict", 409);
-      return json({ok: true, participant: participantProjection(participant), receipt_id: old.id, duplicate: true});
+      return json({ok: true, participant: participantProjection(participant), receipt_id: old.id, duplicate: true, finalization: finalizationProjection(value)});
     }
+    if (value.finalization) fail("selection_finalized", 409);
     if (input.revision !== participant.revision) fail("revision_conflict", 409);
     if (participant.role === "primary" && value.paymentLink && participant.status === "submitted" &&
         sameModels(participant.response.modelIds, value.paymentLink.modelIds)) {
@@ -519,13 +715,14 @@ async function participantAction(request, env, h, parts) {
   const validRoute = action === "view" && parts.length === 2 && request.method === "GET" ||
     action === "payment" && parts.length === 2 && request.method === "GET" ||
     action === "media" && parts.length === 3 && request.method === "GET" ||
-    action === "save" && parts.length === 2 && request.method === "POST";
+    ["save", "finalize"].includes(action) && parts.length === 2 && request.method === "POST";
   if (!validRoute) fail("not_found", 404);
   const auth = request.headers.get("authorization") || "";
   if (!auth.startsWith("Bearer ") || !TOKEN.test(auth.slice(7))) fail("invalid_link", 401);
   const tokenHash = await h.hash(auth.slice(7)), entry = await read(env, h, id), value = entry.value;
   const participant = await linkedParticipant(value, tokenHash);
   if (action === "save") return saveParticipant(request, env, h, entry, tokenHash);
+  if (action === "finalize") return finalizeParticipant(request, env, h, entry, tokenHash);
   await assertAccessible(env, value);
   if (action === "view") return json({ok: true, ...projection(value, participant)});
   if (action === "payment") return participantPayment(env, value, participant);

@@ -20,6 +20,7 @@ export function curatedPresentationPage(nonce, logo) {
 @media(min-width:700px){.wrap{width:min(100% - 48px,960px)}.grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}.card-body{padding:16px}.card h3{font-size:21px}.answers{max-width:700px;margin-left:auto;margin-right:auto}.brief{padding-left:20px;padding-right:20px}.metrics{font-size:14px}}
 @media(max-width:350px){.grid{gap:9px}.card-body{padding:10px}.card h3{font-size:17px}.choose{font-size:13px}.top span{font-size:9px}.form-actions{gap:8px}.form-actions button{padding:10px}.ranked li{gap:5px}.rank-actions{gap:0}}
 .payment-panel{max-width:700px;margin:24px auto 0;padding:20px;border:1px solid var(--line);border-radius:15px;background:var(--card)}.payment-panel h2{margin:2px 0 10px}.payment-panel .payment-copy{font-size:15px;color:var(--muted)}.payment-values{margin:15px 0;border-top:1px solid var(--line)}.payment-values>div{display:flex;align-items:baseline;justify-content:space-between;gap:16px;padding:11px 0;border-bottom:1px solid var(--line)}.payment-values dt{font-size:14px;color:var(--muted)}.payment-values dd{margin:0;font-size:17px;font-weight:600;text-align:right;overflow-wrap:anywhere}.payment-values .payment-total dd{font-size:24px}.payment-values .payment-current dd{color:var(--brown)}.payment-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:15px}.payment-actions button{flex:1;font-size:14px}.payment-recovery{display:inline-flex;align-items:center;min-height:44px;margin-top:10px;text-underline-offset:4px;font-size:15px}.selection-locked{margin:14px 0;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--card)}.selection-locked p{font-size:14px}.selection-locked button{font-size:14px;margin-top:8px}.selection-locked a{display:inline-flex;align-items:center;min-height:44px;font-size:14px}.payment-panel [data-kind=error]{color:#822f22}@media(max-width:350px){.payment-panel{padding:16px}.payment-values>div{gap:12px}.payment-values dd{font-size:16px}.payment-actions{flex-direction:column}}
+.final-actions{margin-top:16px;padding-top:15px;border-top:1px solid var(--line)}.final-actions>button{width:100%;font-size:15px}.final-actions p{font-size:14px}.final-confirm-body{padding:16px}.final-confirm-body p{font-size:15px;white-space:pre-wrap;overflow-wrap:anywhere}.final-confirm-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}.final-confirm-actions button{flex:1;min-width:140px;font-size:14px}
 @media(prefers-reduced-motion:no-preference){button{transition:background-color .16s ease,border-color .16s ease}.card{transition:border-color .16s ease,box-shadow .16s ease}}
 </style>
 </head>
@@ -42,8 +43,9 @@ export function curatedPresentationPage(nonce, logo) {
       <label id="note-label" class="field-label" for="note">สิ่งที่อยากให้เราเช็กเพิ่มเติม (ถ้ามี)</label><textarea id="note" maxlength="1000" aria-describedby="note-help"></textarea><p id="note-help" class="muted">แจ้งความชอบหรือเงื่อนไขเพิ่มเติมได้ไม่เกิน 1,000 ตัวอักษร</p>
       <div id="conflict" class="conflict" hidden><h3>มีคำตอบใหม่จากลิงก์นี้</h3><p>ตัวเลือกที่คุณกำลังแก้ไขยังอยู่ ตรวจคำตอบล่าสุดก่อนส่งอีกครั้ง</p><button id="compare" type="button">เปรียบเทียบคำตอบล่าสุด</button><div id="comparison" hidden><pre id="latest-answer"></pre><div class="conflict-actions"><button id="use-latest" type="button">ใช้คำตอบล่าสุด</button><button id="keep-local" type="button">ใช้ที่เลือกในหน้านี้</button></div></div></div>
       <div id="selection-locked" class="selection-locked" hidden><p>งานนี้มีรายการชำระเงินหรือรับหลักฐานแล้ว ตัวเลือกที่แก้ไขยังไม่ได้บันทึก หากต้องการเปลี่ยนตัวเลือก ให้แจ้งผ่านหน้าติดตามงาน</p><a id="locked-recovery" rel="noreferrer" hidden>ติดตามงาน / แจ้งปัญหา</a><div><button id="locked-payment-retry" type="button">ตรวจลิงก์ติดตามงาน</button><button id="reload-locked-answer" type="button">ดูคำตอบที่ยืนยันไว้</button></div></div>
-      <div class="form-actions"><button id="draft" type="button">บันทึกร่าง</button><button id="submit" type="button" class="primary">ส่งคำตอบของฉัน</button></div>
+      <div id="save-actions" class="form-actions"><button id="draft" type="button">บันทึกร่าง</button><button id="submit" type="button" class="primary">ส่งคำตอบของฉัน</button></div>
       <p id="draft-note" class="muted" hidden>หากบันทึกเป็นร่าง คำตอบเดิมจะพักไว้จนกว่าคุณจะส่งคำตอบอีกครั้ง</p>
+      <div id="final-actions" class="final-actions" hidden><p id="final-state" role="status"></p><button id="finalize-open" type="button" class="primary">ยืนยันตัวเลือกสุดท้าย</button><p id="final-help" class="muted">ยืนยันแล้วแก้ไขไม่ได้ และจะปล่อยคิวคนที่ไม่ได้เลือก</p></div>
       <p id="status" class="status" role="status" aria-live="polite"></p>
     </section>
     <section id="payment-next-step" class="payment-panel" data-curated-payment aria-labelledby="payment-heading" hidden>
@@ -57,6 +59,7 @@ export function curatedPresentationPage(nonce, logo) {
 </main>
 <aside id="sticky" class="sticky" hidden><div class="wrap sticky-inner"><div class="sticky-meta"><strong id="selection-count"></strong><small id="selection-hint"></small></div><button id="review" class="primary" type="button">ตรวจคำตอบ</button></div></aside>
 <dialog id="photos" aria-labelledby="photos-heading"><div class="dialog-head"><h2 id="photos-heading"></h2><button id="close-photos" type="button" aria-label="ปิดรูปทั้งหมด">×</button></div><div id="gallery" class="gallery"></div><p class="gallery-caption">รูปสำหรับพิจารณางานนี้เท่านั้น</p></dialog>
+<dialog id="final-confirm" aria-labelledby="final-confirm-heading" aria-describedby="final-confirm-copy"><div class="final-confirm-body"><h2 id="final-confirm-heading">ยืนยันตัวเลือกสุดท้าย</h2><p id="final-confirm-choices"></p><p id="final-confirm-copy">เมื่อยืนยันแล้วจะแก้ไขไม่ได้ และคนที่ไม่ได้เลือกจะได้รับแจ้งปล่อยคิว</p><div class="final-confirm-actions"><button id="final-cancel" type="button">กลับไปตรวจ</button><button id="final-confirm-submit" type="button" class="primary">ยืนยันตัวเลือกสุดท้าย</button></div></div></dialog>
 <script nonce="${attribute(nonce)}">(${mount.toString()})(${scriptLogo});</script>
 </body></html>`;
 }
@@ -91,6 +94,7 @@ function mount(logo) {
   const endpoint = '/v1/partner/model-selections/curated/' + presentationId + '/';
   let view = null, selected = [], dirty = false, editing = true, busy = false, loading = false, ended = false;
   let pendingOperation = null, comparison = null, conflicted = false, generation = 0, expiryTimer = null, suspended = false;
+  let pendingFinalOperation = null;
   let payment = null, paymentBusy = false, paymentError = '', paymentVersion = 0, paymentLockReported = false;
   const objects = new Map(), imageRequests = new Map(), controllers = new Set();
   const observedImages = new Map();
@@ -108,6 +112,7 @@ function mount(logo) {
     q('gate-title').textContent = title; q('gate-copy').textContent = copy; q('retry').hidden = !retry;
     q('gate').hidden = false; q('workspace').hidden = true; q('sticky').hidden = true;
     if (q('photos').open) q('photos').close();
+    if (q('final-confirm').open) q('final-confirm').close();
   }
   function releaseImages() {
     generation++;
@@ -139,7 +144,7 @@ function mount(logo) {
   }
   async function api(action, payload, photoId) {
     const epoch = generation, controller = new AbortController(); controllers.add(controller);
-    const timer = setTimeout(() => controller.abort(), action === 'payment' ? 30000 : 20000);
+    const timer = setTimeout(() => controller.abort(), action === 'finalize' ? 45000 : action === 'payment' ? 30000 : 20000);
     try {
       const response = await fetch(endpoint + action + (photoId ? '/' + encodeURIComponent(photoId) : ''), {
         method: payload ? 'POST' : 'GET', credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer', signal: controller.signal,
@@ -168,6 +173,8 @@ function mount(logo) {
         !Array.isArray(data.models) || !data.models.length || data.models.length > 12 ||
         data.models.some(m => !idPattern.test(m.id) || typeof m.name !== 'string' || !Array.isArray(m.photos) || !m.photos.length || m.photos.some(p => !idPattern.test(p.id))) ||
         new Set(data.models.map(m => m.id)).size !== data.models.length) throw Error('invalid_presentation');
+    if (data.finalization != null && (!idPattern.test(data.finalization.id) || !Number.isFinite(Date.parse(data.finalization.finalizedAt)) ||
+        !['pending', 'delivering', 'delivered', 'error'].includes(data.finalization.deliveryStatus))) throw Error('invalid_presentation');
     return data;
   }
   function canReadPayment() {
@@ -364,7 +371,8 @@ function mount(logo) {
   }
   function renderAnswer() {
     if (!view) return;
-    const locked = busy || loading || !editing || ended || suspended || paymentLockReported || paymentLocks(payment);
+    const finalized = !!view.finalization;
+    const locked = finalized || busy || loading || !editing || ended || suspended || paymentLockReported || paymentLocks(payment);
     for (const card of q('models').querySelectorAll('[data-model]')) {
       const rank = selected.indexOf(card.dataset.model), button = card.querySelector('[data-choose]');
       card.classList.toggle('selected', rank >= 0); button.setAttribute('aria-pressed', String(rank >= 0));
@@ -388,22 +396,34 @@ function mount(logo) {
     q('no-match').disabled = locked; q('note').disabled = locked;
     q('note-label').textContent = noMatch ? 'อะไรที่ยังไม่ตรงโจทย์' : 'สิ่งที่อยากให้เราเช็กเพิ่มเติม (ถ้ามี)';
     q('note-help').textContent = noMatch ? 'กรอกเหตุผลสั้น ๆ ก่อนส่ง เพื่อให้เราปรับตัวเลือกได้ตรงขึ้น' : 'แจ้งความชอบหรือเงื่อนไขเพิ่มเติมได้ไม่เกิน 1,000 ตัวอักษร';
-    q('edit').hidden = editing || view.participant.status !== 'submitted'; q('edit').disabled = busy || loading || ended || paymentBusy || paymentLockReported || paymentLocks(payment);
+    q('edit').hidden = finalized || editing || view.participant.status !== 'submitted'; q('edit').disabled = busy || loading || ended || paymentBusy || paymentLockReported || paymentLocks(payment);
+    q('save-actions').hidden = finalized;
     q('draft').disabled = locked || conflicted; q('submit').disabled = locked || conflicted;
     q('submit').textContent = busy ? 'กำลังบันทึก…' : !editing && view.participant.status === 'submitted' ? 'ส่งคำตอบแล้ว' : view.participant.status === 'submitted' ? 'ส่งคำตอบใหม่' : 'ส่งคำตอบของฉัน';
-    q('draft').textContent = view.participant.status === 'submitted' ? 'บันทึกเป็นร่าง' : 'บันทึกร่าง'; q('draft-note').hidden = !(editing && view.participant.status === 'submitted');
+    q('draft').textContent = view.participant.status === 'submitted' ? 'บันทึกเป็นร่าง' : 'บันทึกร่าง'; q('draft-note').hidden = finalized || !(editing && view.participant.status === 'submitted');
+    const finalReady = view.participant.role === 'primary' && view.participant.status === 'submitted' && !editing && !dirty && !conflicted;
+    q('final-actions').hidden = !finalized && !finalReady;
+    q('finalize-open').hidden = finalized; q('final-help').hidden = finalized;
+    q('finalize-open').disabled = !finalReady || busy || loading || ended || suspended;
+    q('final-state').textContent = finalized ? (view.participant.role === 'primary' ? 'ยืนยันตัวเลือกสุดท้ายแล้ว' : 'ผู้เลือกหลักยืนยันตัวเลือกสุดท้ายแล้ว') + ' · ' + dateLabel(view.finalization.finalizedAt) : '';
+    q('final-confirm-submit').disabled = busy || loading; q('final-cancel').disabled = busy;
     q('selection-count').textContent = noMatch ? 'ยังไม่มีคนที่ตรงโจทย์' : 'เลือกแล้ว ' + selected.length + ' / ' + view.brief.selection_limit + ' คน';
     q('selection-hint').textContent = dirty ? 'มีการแก้ไขที่ยังไม่ได้บันทึก' : view.participant.status === 'submitted' ? 'ส่งคำตอบแล้ว · แก้ไขได้' : view.participant.status === 'draft' ? 'บันทึกร่างแล้ว · ยังไม่ส่ง' : 'เรียงอันดับตามที่สนใจ';
     q('answer-state').textContent = view.participant.status === 'submitted' && !dirty ? 'ส่งคำตอบแล้ว' + (view.participant.response?.submittedAt ? ' · ' + dateLabel(view.participant.response.submittedAt) : '') : view.participant.status === 'draft' && !dirty ? 'บันทึกร่างแล้ว ยังไม่ได้ส่งคำตอบ' : 'เรียงลำดับคนที่สนใจ อันดับ 1 คือคนที่อยากเลือกมากที่สุด';
+    if (finalized) { q('selection-hint').textContent = 'ยืนยันตัวเลือกสุดท้ายแล้ว'; q('answer-state').textContent = 'ปิดการแก้ไขหลังยืนยันตัวเลือกสุดท้าย'; }
     if (paymentLockReported && dirty) q('answer-state').textContent = 'ตัวเลือกที่แก้ไขยังไม่ได้บันทึก';
     renderPayment();
   }
   function applyView(data, preserveEdits) {
     const oldRevision = view?.participant.revision; view = validateView(data);
     if (!current()) return;
+    if (view.finalization) {
+      preserveEdits = false; conflicted = false; comparison = null; pendingFinalOperation = null;
+      q('conflict').hidden = true; if (q('final-confirm').open) q('final-confirm').close();
+    }
     if (!(preserveEdits && dirty)) {
       selected = [...(view.participant.response?.modelIds || [])]; q('note').value = view.participant.response?.note || ''; q('no-match').checked = view.participant.response?.noMatch === true;
-      dirty = false; editing = view.participant.status !== 'submitted'; pendingOperation = null;
+      dirty = false; editing = !view.finalization && view.participant.status !== 'submitted'; pendingOperation = null;
       q('selection-locked').hidden = true;
     } else if (oldRevision !== undefined && oldRevision !== view.participant.revision) {
       // The user's inputs survive a refresh. Replacing a newer response needs
@@ -411,12 +431,12 @@ function mount(logo) {
       conflicted = true; comparison = view; showComparison();
     }
     q('heading').textContent = view.brief.title; q('participant-label').textContent = 'คำตอบของ ' + view.participant.label;
-    q('expires').textContent = 'เลือกและแก้ไขได้ถึง ' + dateLabel(view.expiresAt) + ' น. (เวลาไทย)';
+    q('expires').textContent = (view.finalization ? 'เปิดดูได้ถึง ' : 'เลือกและแก้ไขได้ถึง ') + dateLabel(view.expiresAt) + ' น. (เวลาไทย)';
     q('brief-copy').textContent = view.brief.details; q('personal-copy').textContent = view.participant.brief || ''; q('personal-brief').hidden = !view.participant.brief;
     q('model-count').textContent = view.models.length + ' คน'; q('instructions').textContent = 'เลือกได้ไม่เกิน ' + view.brief.selection_limit + ' คน แล้วเรียงอันดับที่สนใจ';
     q('selection-footer').textContent = view.participant.role === 'primary'
-      ? 'คำตอบนี้เป็นของคุณคนเดียว การเลือกอย่างเดียวยังไม่ใช่การยืนยันงาน หลังมีรายการชำระเงินหรือส่งหลักฐาน หากต้องการเปลี่ยนตัวเลือก ให้แจ้งผ่านหน้าติดตามงาน โปรดเก็บลิงก์ รูป และข้อมูลไว้สำหรับงานนี้'
-      : 'คำตอบนี้เป็นของคุณคนเดียว แก้ไขได้จนกว่าลิงก์จะหมดอายุ การเลือกยังไม่ใช่การยืนยันงาน ราคา หรือการชำระเงิน โปรดเก็บลิงก์ รูป และข้อมูลไว้เพื่อการพิจารณางานนี้';
+      ? 'ส่งคำตอบแล้วตรวจอีกครั้งก่อนยืนยันตัวเลือกสุดท้าย เพื่อปล่อยคิวคนที่ไม่ได้เลือก รายละเอียดงานและการชำระเงินดูได้ในขั้นต่อไป โปรดเก็บลิงก์ รูป และข้อมูลไว้สำหรับงานนี้'
+      : 'คำตอบนี้เป็นของคุณคนเดียว แก้ไขได้ก่อนผู้เลือกหลักยืนยันตัวเลือกสุดท้ายและก่อนลิงก์หมดอายุ โปรดเก็บลิงก์ รูป และข้อมูลไว้เพื่อการพิจารณางานนี้';
     q('gate').hidden = true; q('workspace').hidden = false; q('sticky').hidden = false;
     invalidatePayment();
     clearTimeout(expiryTimer); expiryTimer = setTimeout(() => { current(); }, Math.max(1, Date.parse(view.expiresAt) - Date.now() + 20)); renderModels();
@@ -437,7 +457,7 @@ function mount(logo) {
     if (comparison) q('latest-answer').textContent = answerSummary(comparison.participant, comparison.models);
   }
   async function save(targetStatus) {
-    if (busy || loading || !editing || conflicted || !current()) return;
+    if (busy || loading || !editing || conflicted || view?.finalization || !current()) return;
     const note = q('note').value.trim(), noMatch = q('no-match').checked;
     if (targetStatus === 'submitted' && ((!noMatch && !selected.length) || (noMatch && !note))) {
       status(noMatch ? 'บอกเหตุผลที่ยังไม่ตรงโจทย์ก่อนส่ง' : 'เลือกคนที่สนใจ หรือเลือก “ยังไม่มีคนที่ตรงโจทย์”', 'error'); if (noMatch) q('note').focus(); return;
@@ -448,14 +468,19 @@ function mount(logo) {
     try {
       const result = await api('save', pendingOperation.payload); if (suspended || ended) return;
       if (result.participant?.id !== participantId || !Number.isInteger(result.participant.revision) || !result.receipt_id) throw Error('unconfirmed_save');
-      view = { ...view, participant: result.participant }; selected = [...(result.participant.response?.modelIds || [])]; q('note').value = result.participant.response?.note || '';
-      q('no-match').checked = result.participant.response?.noMatch === true; dirty = false; pendingOperation = null; editing = result.participant.status !== 'submitted';
+      view = { ...view, participant: result.participant, finalization: result.finalization || view.finalization }; selected = [...(result.participant.response?.modelIds || [])]; q('note').value = result.participant.response?.note || '';
+      q('no-match').checked = result.participant.response?.noMatch === true; dirty = false; pendingOperation = null; editing = !view.finalization && result.participant.status !== 'submitted';
       status(result.participant.status === 'submitted' ? 'รับคำตอบของ ' + view.participant.label + ' แล้ว' : 'บันทึกร่างแล้ว กลับมาเลือกต่อได้จากลิงก์เดิม', 'success');
       invalidatePayment();
       if (canPresentPayment()) loadPayment();
     } catch (error) {
       if (suspended || ended || handleAccessError(error)) return;
-      if (error.message === 'selection_payment_locked') {
+      if (error.message === 'selection_finalized') {
+        conflicted = true; comparison = null; showComparison();
+        try { applyView(await api('view'), false); }
+        catch (refreshError) { if (handleAccessError(refreshError)) return; }
+        status('ตัวเลือกสุดท้ายได้รับการยืนยันแล้ว การแก้ไขนี้ยังไม่ได้บันทึก', 'error');
+      } else if (error.message === 'selection_payment_locked') {
         paymentLockReported = true; editing = false; conflicted = false; comparison = null;
         q('conflict').hidden = true; q('selection-locked').hidden = false;
         status('งานนี้มีรายการชำระเงินหรือรับหลักฐานแล้ว ตัวเลือกที่แก้ไขยังไม่ได้บันทึก แจ้งการเปลี่ยนแปลงผ่านหน้าติดตามงานได้', 'error');
@@ -464,8 +489,42 @@ function mount(logo) {
       else status('ยังยืนยันการบันทึกไม่ได้ ตัวเลือกของคุณยังอยู่ กดอีกครั้งเพื่อลองใหม่', 'error');
     } finally { busy = false; renderAnswer(); }
   }
+  function openFinalConfirmation() {
+    if (busy || loading || editing || dirty || conflicted || view?.finalization || !current() ||
+        view.participant.role !== 'primary' || view.participant.status !== 'submitted') return;
+    if (!pendingFinalOperation || pendingFinalOperation.revision !== view.participant.revision) {
+      pendingFinalOperation = {revision: view.participant.revision, operation_id: crypto.randomUUID(), confirmed: true};
+    }
+    q('final-confirm-choices').textContent = view.participant.response.noMatch ? 'ยังไม่มีคนที่ตรงโจทย์ · ปล่อยคิวทุกคนในชุดนี้' :
+      view.participant.response.modelIds.map((id, index) => (index + 1) + '. ' + view.models.find(model => model.id === id).name).join('\n');
+    q('final-confirm').showModal();
+  }
+  async function confirmFinalization() {
+    if (!q('final-confirm').open || busy || loading || !current() || view.finalization || !pendingFinalOperation) return;
+    if (editing || dirty || conflicted || pendingFinalOperation.revision !== view.participant.revision) {
+      q('final-confirm').close(); status('คำตอบเปลี่ยนแล้ว กรุณาตรวจตัวเลือกอีกครั้งก่อนยืนยัน', 'error'); return;
+    }
+    busy = true; renderAnswer(); status('กำลังยืนยันตัวเลือกสุดท้าย…');
+    try {
+      const result = await api('finalize', pendingFinalOperation); if (suspended || ended) return;
+      if (result.participant?.id !== participantId || !result.finalization) throw Error('unconfirmed_finalization');
+      applyView({...view, participant: result.participant, finalization: result.finalization}, false);
+      status('ยืนยันตัวเลือกสุดท้ายแล้ว', 'success');
+    } catch (error) {
+      if (suspended || ended || handleAccessError(error)) return;
+      if (error.status === 409) {
+        try { applyView(await api('view'), false); } catch (refreshError) { if (handleAccessError(refreshError)) return; }
+        status(view?.finalization ? 'ตัวเลือกสุดท้ายได้รับการยืนยันแล้ว' : 'คำตอบเปลี่ยนแล้ว กรุณาตรวจตัวเลือกก่อนยืนยันอีกครั้ง', view?.finalization ? 'success' : 'error');
+      } else status('ยังยืนยันผลไม่ได้ กดยืนยันอีกครั้งเพื่อตรวจผลเดิม', 'error');
+    } finally {
+      busy = false; if (q('final-confirm').open) q('final-confirm').close(); renderAnswer();
+    }
+  }
   q('draft').onclick = () => save('draft'); q('submit').onclick = () => save('submitted');
-  q('edit').onclick = () => { if (!busy && !paymentBusy && !paymentLockReported && !paymentLocks(payment) && current()) { editing = true; status('แก้ไขแล้วส่งคำตอบใหม่ได้ ก่อนลิงก์หมดอายุ'); renderAnswer(); } };
+  q('edit').onclick = () => { if (!view?.finalization && !busy && !paymentBusy && !paymentLockReported && !paymentLocks(payment) && current()) { editing = true; status('แก้ไขแล้วส่งคำตอบใหม่ได้ ก่อนลิงก์หมดอายุ'); renderAnswer(); } };
+  q('finalize-open').onclick = openFinalConfirmation; q('final-confirm-submit').onclick = confirmFinalization;
+  q('final-cancel').onclick = () => { if (!busy) q('final-confirm').close(); };
+  q('final-confirm').addEventListener('cancel', event => { if (busy) event.preventDefault(); });
   q('note').addEventListener('input', () => { if (!busy && editing) changed(); });
   q('no-match').addEventListener('change', () => { if (!busy && editing) { if (q('no-match').checked) selected = []; changed(); } });
   q('review').onclick = () => q('answers').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
@@ -489,11 +548,12 @@ function mount(logo) {
   };
   q('keep-local').onclick = () => {
     if (!comparison || busy || !current()) return;
+    if (comparison.finalization) { const latest = comparison; applyView(latest, false); return; }
     view = comparison; comparison = null; conflicted = false; pendingOperation = null; editing = true; dirty = true; q('conflict').hidden = true;
     renderAnswer(); status('เก็บตัวเลือกในหน้านี้ไว้แล้ว ตรวจแล้วกดส่งคำตอบอีกครั้ง');
   };
   addEventListener('pagehide', () => {
-    suspended = true; clearTimeout(expiryTimer); releaseImages(); q('workspace').hidden = true; q('sticky').hidden = true; if (q('photos').open) q('photos').close();
+    suspended = true; clearTimeout(expiryTimer); releaseImages(); q('workspace').hidden = true; q('sticky').hidden = true; if (q('photos').open) q('photos').close(); if (q('final-confirm').open) q('final-confirm').close();
   });
   addEventListener('pageshow', event => {
     if (event.persisted && accessValid && !ended) { suspended = false; busy = false; loading = false; gate('กำลังเปิด Presentation', 'กำลังตรวจข้อมูลล่าสุด…', false); refresh(true); }
