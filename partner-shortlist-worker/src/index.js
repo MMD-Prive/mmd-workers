@@ -1,4 +1,5 @@
 import { scoped, eligible, filters, matches, TTL } from "./pero-policy.js";
+import { handleCurated, isCuratedPath } from "./curated-presentation.js";
 // Job-scoped sharing only. The existing owner media/library APIs remain private.
 export const OWNER_API = "/v1/admin/model-selections";
 export const PARTNER_API = "/v1/partner/model-selections";
@@ -484,6 +485,10 @@ async function partnerRoute(request, env, parts) {
   fail("not_found", 404);
 }
 export async function handleShortlist(request, env = {}) {
+  const url = new URL(request.url);
+  if (isCuratedPath(url.pathname.replace(/\/+$/, ""), url.hostname)) {
+    return handleCurated(request, env, { body, checkOrigin, requireOwner, adminFetch, hash, randomId, randomToken, store, bytes, checkImage, makePreview });
+  }
   try {
     checkOrigin(request);
     if (!["GET", "HEAD", "POST", "PATCH", "DELETE"].includes(request.method)) fail("method_not_allowed", 405);

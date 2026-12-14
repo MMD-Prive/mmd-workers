@@ -3,6 +3,7 @@ import { provinceDistrictsResponse } from "./casting-location.js";
 import { castingPage, isTarTCasting } from "./casting-recruitment.js";
 import { handleBroadcastOwnerBridge } from "./broadcast-owner-store.js";
 import { buildModelJobBoardBroadcastLink, buildModelJobBoardMiniAppLink, resolveModelJobBoardNext } from "../../shared/model-job-board-links.mjs";
+import { MMD_2027_LOGO } from "../../shared/mmd-2027-brand-assets.mjs";
 
 const PREFIX = "/public/api/jobs";
 const SHORT_PREFIX = "/j";
@@ -14,6 +15,9 @@ const STORE_PREFIX = "public-job-board/v2";
 const JOB_STATUSES = new Set(["draft", "published", "paused", "closed", "expired"]);
 const JOB_WORLDS = new Set(["public", "private"]);
 const OWNER_CONFIRMED_PUBLIC_JOB_IDS = new Set(["JOB-20260928-3DE86201F471"]);
+// Owner correction for the public copy on the supplied /j/F7CC26695601 page.
+// This does not change its world, confidentiality, original brief or status.
+const OWNER_CONFIRMED_COPY_CLEANUP_JOB_ID = "JOB-20261214-F7CC26695601";
 const OWNER_DECISIONS = new Set(["approve", "request_more_information", "reject", "bind_to_existing_model", "create_new_model_review"]);
 const GENDERS = new Set(["male", "gay", "bisexual", "self_described", "unspecified"]);
 const CUSTOMER_SCOPES = new Set(["men", "women", "both"]);
@@ -38,6 +42,7 @@ export async function handlePublicJobBoardV2Request(request, env = {}) {
     try {
       requireStore(env);
       if (path === "/__internal/job-board/direct-contact-alert/claim") return await claimDirectContactAlert(request, env);
+      if (path === "/__internal/job-board/curated-source-check") return await checkCuratedSources(request, env);
       return await handleBroadcastOwnerBridge(request, env, {
         createJobRecord, ownerJobView, getJson, putJson, jobKey, shortJobKey,
         reserveShortCode, applyOwnerConfirmedJobCorrections, listApplications,
@@ -100,7 +105,7 @@ async function handleOwnerRoute(request, env, parts) {
     return json({ ok: true, expires_at: new Date(exp * 1000).toISOString() }, 200, { "Set-Cookie": `mmd_pjb_owner=${encodeURIComponent(ownerToken)}; Path=${PREFIX}/internal; Max-Age=3600; HttpOnly; Secure; SameSite=Strict` });
   }
   await requireOwnerAccess(request, env);
-  if (request.method === "GET" && parts.length === 0) return html(pageShell("จัดการ Public Job Board", ownerPage()));
+  if (request.method === "GET" && parts.length === 0) return html(pageShell("จัดการ Public Job Board", ownerPage(), { owner: true }));
   if (request.method === "GET" && parts.length === 1 && parts[0] === "jobs") {
     return json({ ok: true, jobs: await listOwnerJobs(env) });
   }
@@ -255,7 +260,7 @@ async function renderBoard(request, env) {
   await recordViewerEvent(env, anon, { type: "board_open" });
   const cards = jobs.map(jobCard).join("");
   return html(pageShell("งานที่เปิดรับกับ MMD", `
-    <main><section class="hero"><p class="eyebrow">MMD · JOB BOARD</p><h1>ที่นี่พี่เปอร์ดูแลงานให้ครับ</h1><p>มีทั้งงาน Public และ Private อยู่ในกระดานเดียวกัน เลือกดูงานที่ตรงกับคุณได้เลยครับ</p><p>งาน Private จะยังไม่แสดงรายละเอียดบนหน้ารวม แตะเข้าดูเมื่อสนใจได้เลย</p><a class="primary" href="#jobs">ดูงานที่เปิดรับ</a></section><section id="jobs" class="job-world"><p class="eyebrow">งานที่เปิดรับ · PUBLIC + PRIVATE</p><div class="grid">${cards || '<div class="empty">ตอนนี้ยังไม่มีงานที่เปิดรับครับ</div>'}</div></section></main>`), 200, { ...(setCookie ? { "Set-Cookie": setCookie } : {}), "x-mmd-anonymous-session": anon ? "ready" : "missing" });
+    <main><section class="hero"><p class="eyebrow">CURATED · JOB BOARD</p><h1>โอกาสร่วมงานที่ตรงกับคุณ</h1><p>เลือกดูงาน Public และ Private อยู่ในกระดานเดียวกัน อ่านโจทย์แล้วฝากโปรไฟล์เมื่อสนใจ</p><p class="hero-note">รายละเอียดงาน Private เปิดเฉพาะด้านใน</p><a class="primary" href="#jobs">ดูงานที่เปิดรับ</a></section><section id="jobs" class="job-world"><p class="eyebrow">งานที่เปิดรับ · PUBLIC + PRIVATE</p><div class="grid">${cards || '<div class="empty">ตอนนี้ยังไม่มีงานที่เปิดรับครับ</div>'}</div></section></main>`), 200, { ...(setCookie ? { "Set-Cookie": setCookie } : {}), "x-mmd-anonymous-session": anon ? "ready" : "missing" });
 }
 
 async function renderJobDetail(request, env, jobId) {
@@ -265,14 +270,14 @@ async function renderJobDetail(request, env, jobId) {
   const view = publicJobView(job, { detail: true });
   if (view.world === "private" && !(await hasPrivateReveal(request, env, job.id, anon))) {
     await recordViewerEvent(env, anon, { type: "private_gate_open", job_id: job.id, world: "private" });
-    return html(pageShell("งานลับ", `<main><a class="back" href="${PREFIX}">← งานทั้งหมด</a><article class="detail private-detail"><p class="eyebrow">PRIVATE JOB · 🔒</p><h1>งาน Private</h1><p>รายละเอียดของงานนี้จะยังไม่แสดงบนหน้ารวมครับ</p><p>แตะต่อเมื่อคุณต้องการเปิดดูรายละเอียดของงานนี้</p><form method="post" action="${PREFIX}/${encodeURIComponent(job.id)}/reveal"><button class="primary" type="submit">เปิดรายละเอียดงานนี้</button></form></article></main>`), 200, setCookie ? { "Set-Cookie": setCookie } : {});
+    return html(pageShell("งานลับ", `<main><a class="back" href="${PREFIX}">← งานทั้งหมด</a><article class="detail private-detail"><p class="eyebrow">PRIVATE JOB</p><h1>งาน Private</h1><p>รายละเอียดของงานนี้จะยังไม่แสดงบนหน้ารวมครับ</p><p>แตะต่อเมื่อคุณต้องการเปิดดูรายละเอียดของงานนี้</p><form method="post" action="${PREFIX}/${encodeURIComponent(job.id)}/reveal"><button class="primary" type="submit">เปิดรายละเอียดงานนี้</button></form></article></main>`, { world: "private" }), 200, setCookie ? { "Set-Cookie": setCookie } : {});
   }
   await recordViewerEvent(env, anon, { type: "brief_open", job_id: job.id, world: view.world });
   if (isTarTCasting(job)) {
     const gate = await modelBoardGateFromCookie(request, env);
     return renderCastingApplication(job, gate, setCookie);
   }
-  return html(pageShell(view.title, `<main><a class="back" href="${PREFIX}">← งานทั้งหมด</a><article class="detail${view.world === "private" ? " private-detail" : ""}"><p class="eyebrow">${esc(view.world === "private" ? "งานลับ 🔐" : categoryLabel(view.category))}</p><h1>${esc(view.title)}</h1><p>${view.listing_kind === "recruitment" ? "เปิดรับโมเดลใหม่ ฝากโปรไฟล์และเวลาที่พร้อมให้เปอร์พิจารณาครับ" : "งานนี้กำลังเปิดรับคนที่สนใจครับ"}</p><p>อ่านรายละเอียดให้ครบก่อนนะ ถ้าตรงกับคุณ กดส่งความสนใจได้เลย</p>${view.listing_description ? `<p>${esc(view.listing_description)}</p>` : ""}${detailRows(view)}<p>${esc(view.safe_customer_description)}</p><p>${esc(view.required_appearance_profile)}</p><a class="primary" data-interest-cta href="${PREFIX}/${encodeURIComponent(job.id)}/apply">ฝากลงชื่อ และส่งรูปโปรไฟล์</a>${directContactMarkup(job.id)}</article></main>${viewerSignalScript(job.id)}`), 200, setCookie ? { "Set-Cookie": setCookie } : {});
+  return html(pageShell(view.title, `<main><a class="back" href="${PREFIX}">← งานทั้งหมด</a><article class="detail${view.world === "private" ? " private-detail" : ""}"><p class="eyebrow">${esc(view.world === "private" ? "SĪGIL · PRIVATE JOB" : "CURATED · " + categoryLabel(view.category))}</p><h1>${esc(view.title)}</h1><p>${view.listing_kind === "recruitment" ? "เปิดรับโมเดลใหม่ ฝากโปรไฟล์และเวลาที่พร้อมให้เราพิจารณา" : "อ่านโจทย์งานและเงื่อนไขก่อนส่งความสนใจ"}</p>${view.listing_description ? `<p>${esc(view.listing_description)}</p>` : ""}${detailRows(view)}<p>${esc(view.safe_customer_description)}</p><p>${esc(view.required_appearance_profile)}</p><a class="primary" data-interest-cta href="${PREFIX}/${encodeURIComponent(job.id)}/apply">ฝากลงชื่อ และส่งรูปโปรไฟล์</a>${directContactMarkup(job.id)}</article></main>${viewerSignalScript(job.id)}`, { world: view.world }), 200, setCookie ? { "Set-Cookie": setCookie } : {});
 }
 
 async function revealPrivateJob(request, env, jobId) {
@@ -310,7 +315,7 @@ async function renderApplication(request, env, jobId) {
   if (isTarTCasting(job)) return renderCastingApplication(job, gate);
   const form = shortFormMarkup(job.id, job.public.title, esc, { publicJob: job.public.world === "public", recommendedPhotoCount: boundedInt(Number(job.public.media_requirements?.count), 1, 8, 8) });
   const content = gate ? form.replace('</form>', `</form><a class="back" href="https://www.mmdbkk.com/sigil/model/dashboard/photos?source=job_board&job_id=${encodeURIComponent(job.id)}">อัปเดตรูปปัจจุบัน →</a>`) : form;
-  return html(pageShell(`สนใจงานนี้ · ${job.public.title}`, content + shortFormScript(job.id)));
+  return html(pageShell(`สนใจงานนี้ · ${job.public.title}`, content.replace('<p class="eyebrow">Jobs:</p>', `<p class="eyebrow">${job.public.world === "private" ? "SĪGIL" : "CURATED"} · PROFILE</p>`) + shortFormScript(job.id), { world: job.public.world }));
 }
 
 function renderCastingApplication(job, gate, setCookie) {
@@ -425,6 +430,35 @@ async function claimDirectContactAlert(request, env) {
     claimed_at: new Date().toISOString(),
   }, { onlyIfMissing: true });
   return json({ ok: true, job_id: jobId, contact_ref: ref });
+}
+
+
+async function checkCuratedSources(request, env) {
+  if (request.method !== "POST" || request.headers.get("x-mmd-service-caller") !== "partner-shortlist-worker") throw httpError(403, "service_auth_required");
+  const input = await readJson(request);
+  if (input?.audience !== "public" || !Array.isArray(input.candidates) || !input.candidates.length || input.candidates.length > 12) throw httpError(400, "invalid_curated_scope");
+  const reviewed = new Set(["candidate_pending_owner","owner_approved","bound_after_owner_review","new_candidate"]);
+  let count = 0;
+  for (const item of input.candidates) {
+    const jobId = cleanId(item?.job_id), ref = cleanId(item?.application_ref);
+    if (!jobId || !ref || jobId !== item.job_id || ref !== item.application_ref || !Array.isArray(item.photos) || !item.photos.length || item.photos.length > 4) throw httpError(400, "invalid_curated_scope");
+    count += item.photos.length;
+    if (count > 20) throw httpError(400, "invalid_curated_scope");
+    const rawJob = await getJson(env, jobKey(jobId));
+    const job = applyOwnerConfirmedJobCorrections(rawJob);
+    const row = await getJson(env, applicationKey(jobId, ref));
+    if (job?.schema !== "mmd_public_job_board_v2.job" || job.id !== jobId || job.public?.world !== "public" || job.public?.listing_kind !== "recruitment" || !["published","closed"].includes(job.status) ||
+        row?.schema !== "mmd_public_job_board_v2.application" || row.job_id !== jobId || row.application_ref !== ref || row.application_kind === "direct_contact" ||
+        row.submission_status !== "submitted" || !reviewed.has(row.workflow_status) || row.applicant?.share_profile_consent !== true) throw httpError(409, "curated_source_review_required");
+    const used = new Set();
+    for (const photo of item.photos) {
+      if (!Number.isInteger(photo?.slot) || photo.slot < 1 || photo.slot > 8 || used.has(photo.slot) || !/^[a-f0-9]{64}$/.test(photo.sha256 || "")) throw httpError(400, "invalid_curated_scope");
+      used.add(photo.slot);
+      const u = row.uploads?.find(x => x.slot === photo.slot);
+      if (!u || u.sha256 !== photo.sha256 || !["image/jpeg","image/png","image/webp"].includes(u.content_type)) throw httpError(409, "curated_source_review_required");
+    }
+  }
+  return json({ok:true});
 }
 
 async function createInterest(request, env, jobId) {
@@ -668,14 +702,20 @@ async function resolveIdentity(request, env, input) {
 
 function applyOwnerConfirmedJobCorrections(job) {
   if (!job || job.schema !== "mmd_public_job_board_v2.job") return job;
-  if (!OWNER_CONFIRMED_PUBLIC_JOB_IDS.has(String(job.id || ""))) return job;
+  const id = String(job.id || "");
+  if (!OWNER_CONFIRMED_PUBLIC_JOB_IDS.has(id) && id !== OWNER_CONFIRMED_COPY_CLEANUP_JOB_ID) return job;
   const corrected = structuredClone(job);
-  corrected.public = {
-    ...corrected.public,
-    world: "public",
-    confidentiality: true,
-    budget_disclosure_approved: false,
-  };
+  if (OWNER_CONFIRMED_PUBLIC_JOB_IDS.has(id)) {
+    corrected.public = { ...corrected.public, world: "public", confidentiality: true, budget_disclosure_approved: false };
+  }
+  if (id === OWNER_CONFIRMED_COPY_CLEANUP_JOB_ID && corrected.public) {
+    for (const field of ["area", "listing_description"]) {
+      if (typeof corrected.public[field] !== "string") continue;
+      corrected.public[field] = corrected.public[field].split(/\r?\n/)
+        .filter(line => line.trim() !== "ทดสอบ")
+        .map(line => line.replace(/[ \t]*[·•|][ \t]*ทดสอบ[ \t]*$/u, "").trimEnd()).join("\n");
+    }
+  }
   return corrected;
 }
 
@@ -760,7 +800,7 @@ function jobCard(job) {
   const meta = [job.date, displayJobDuration(job.duration), job.area].filter(Boolean).join(" · ") || "ดูรายละเอียดในบรีฟ";
   if (job.world === "private") {
     const budget = job.budget_disclosure_approved === true ? String(job.compensation || "").trim() : "";
-    return `<article class="job private-card" data-job-id="${esc(job.id)}" data-job-status="${esc(job.status)}"><p class="eyebrow">PRIVATE JOB · 🔒</p><h2>งาน Private</h2><p>รายละเอียดจะเปิดหลังจากคุณแตะเข้าดูงานนี้</p><a href="${PREFIX}/${encodeURIComponent(job.id)}">${budget ? `ดูงาน Private · ${esc(budget)}` : "แตะเพื่อดูรายละเอียด"}</a></article>`;
+    return `<article class="job private-card" data-job-id="${esc(job.id)}" data-job-status="${esc(job.status)}"><p class="eyebrow">PRIVATE JOB</p><h2>งาน Private</h2><p>รายละเอียดจะเปิดหลังจากคุณแตะเข้าดูงานนี้</p><a href="${PREFIX}/${encodeURIComponent(job.id)}">${budget ? `ดูงาน Private · ${esc(budget)}` : "แตะเพื่อดูรายละเอียด"}</a></article>`;
   }
   return `<article class="job" data-job-id="${esc(job.id)}" data-job-status="${esc(job.status)}"><p class="eyebrow">${job.listing_kind === "recruitment" ? "เปิดรับโมเดลใหม่ · รอจับคู่งาน" : "PUBLIC JOB"}</p><h2>${esc(job.title)}</h2><p>${esc(meta)}</p><p>${esc(job.required_appearance_profile)}</p><a href="${PREFIX}/${encodeURIComponent(job.id)}">${job.listing_kind === "recruitment" ? "ฝากโปรไฟล์กับเปอร์" : "ดูรายละเอียดงาน"}</a></article>`;
 }
@@ -843,21 +883,21 @@ function shortJobLandingHtml(job, loginUrl) {
   const view = publicJobView(job, { detail: false });
   const privateJob = view.world === "private";
   const confidential = view.confidentiality === true;
-  const label = privateJob
-    ? "SIGIL · PRIVATE JOB"
-    : confidential
-      ? "MMD JOB · CONFIDENTIAL 🔐"
-      : "MMD · JOB BOARD";
+  const label = privateJob ? "SĪGIL · PRIVATE JOB" : confidential ? "CURATED · CONFIDENTIAL" : view.listing_kind === "recruitment" ? "CURATED · OPEN CALL" : "CURATED · JOB BOARD";
   const title = privateJob ? "PRIVATE JOB" : (view.title || "งานที่เปิดรับ");
   const meta = privateJob ? "" : [view.date, view.time, displayJobDuration(view.duration), view.area].filter(Boolean).join(" · ");
   const compensation = privateJob ? "" : String(view.compensation || "").trim();
-  const description = privateJob
-    ? "งาน Private · รายละเอียดเปิดเฉพาะด้านใน"
-    : ([meta, compensation].filter(Boolean).join(" · ") || "เปิดดูรายละเอียดงานกับพี่เปอร์");
+  const description = privateJob ? "งาน Private · รายละเอียดเปิดเฉพาะด้านใน" : ([meta, compensation].filter(Boolean).join(" · ") || "อ่านรายละเอียดงานและฝากโปรไฟล์เมื่อสนใจ");
   const ogImage = privateJob ? PRIVATE_JOB_OG_IMAGE : PUBLIC_JOB_OG_IMAGE;
   const ogImageAlt = privateJob ? "HYPE · Private Job" : "HYPE · New Job";
   const recruitment = view.listing_kind === "recruitment" && !privateJob;
   const button = "ฝากลงชื่อ และส่งรูปโปรไฟล์";
+  const brand = privateJob ? "SĪGIL" : "MMD";
+  const facts = privateJob ? [] : [
+    ["วันและเวลา", [view.date, view.time].filter(Boolean).join(" · ")],
+    ["ระยะเวลา", displayJobDuration(view.duration)],
+    ["พื้นที่", view.area],
+  ].filter(([, value]) => value);
 
   return `<!doctype html>
 <html lang="th">
@@ -865,47 +905,36 @@ function shortJobLandingHtml(job, loginUrl) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="MMD">
-<meta property="og:title" content="${esc("MMD · " + title)}">
+<meta property="og:site_name" content="${brand}">
+<meta property="og:title" content="${esc(brand + " · " + title)}">
 <meta property="og:description" content="${esc(description)}">
 <meta property="og:image" content="${esc(ogImage)}">
 <meta property="og:image:secure_url" content="${esc(ogImage)}">
 <meta property="og:image:type" content="${esc(privateJob ? "image/webp" : "image/png")}">
 <meta property="og:image:alt" content="${esc(ogImageAlt)}">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="${esc("MMD · " + title)}">
+<meta name="twitter:title" content="${esc(brand + " · " + title)}">
 <meta name="twitter:description" content="${esc(description)}">
 <meta name="twitter:image" content="${esc(ogImage)}">
 <meta name="twitter:image:alt" content="${esc(ogImageAlt)}">
-<title>${esc(title)} · MMD</title>
-<style>
-:root{color-scheme:dark;font-family:Inter,"Noto Sans Thai",system-ui,sans-serif;background:#090909;color:#f8f3ea}
-*{box-sizing:border-box}
-body{margin:0;min-height:100svh;background:radial-gradient(circle at 82% 0,rgba(206,170,97,.12),transparent 34%),#090909}
-main{width:min(100% - 24px,520px);min-height:100svh;margin:auto;display:grid;align-content:center;padding:24px 0 max(28px,env(safe-area-inset-bottom))}
-.card{border:1px solid rgba(220,185,112,.28);border-radius:24px;padding:24px;background:linear-gradient(160deg,rgba(28,25,20,.98),rgba(10,10,9,.98));box-shadow:0 24px 80px rgba(0,0,0,.42)}
-.eyebrow{margin:0 0 14px;color:#ddb970;font-size:11px;font-weight:850;letter-spacing:.15em}
-h1{margin:0;font-size:clamp(30px,9vw,44px);line-height:1.16;letter-spacing:-.035em;overflow-wrap:anywhere}
- .card[data-job-id] h1,body.mmd-worker-surface.model-surface .card[data-job-id] h1{color:#fff9ef!important}
- .card[data-job-id] .eyebrow,body.mmd-worker-surface.model-surface .card[data-job-id] .eyebrow{color:#e5c57e!important}
-.meta{margin:18px 0 0;color:#d2c8ba;line-height:1.65}
-.money{margin:12px 0 0;color:#f0cf8a;font-size:22px;font-weight:850}
-.note{margin:20px 0 0;padding-top:18px;border-top:1px solid rgba(255,255,255,.09);color:#c5baab;font-size:12px;line-height:1.65}
-a{margin-top:22px;min-height:50px;display:flex;align-items:center;justify-content:center;border-radius:999px;background:#dfbc73;color:#17120b;text-decoration:none;font-weight:850}
-small{display:block;margin-top:12px;color:#c5baab;text-align:center;line-height:1.6}.text-link{display:inline;margin:0;padding:0;min-height:0;background:none;color:#ddb970;text-decoration:underline;font-weight:750}
-</style>
+<title>${esc(title)} · ${brand}</title>
+<style>${curatedJobStyles()}</style>
 </head>
-<body>
-<main>
-  <article class="card" data-job-id="${esc(job.id)}">
-    <p class="eyebrow">${esc(label)}</p>
-    <h1>${esc(title)}</h1>
-    ${meta ? `<p class="meta">${esc(meta)}</p>` : ""}
-    ${compensation ? `<p class="money">${esc(compensation)}</p>` : ""}
-    <p class="note">${recruitment ? "เปิดรับโมเดลใหม่ รอเปอร์ตรวจและจับคู่งานที่เหมาะกับคุณ" : "ที่นี่พี่เปอร์ดูแลงานให้ครับ · งานที่คุณกดมาถูกเก็บไว้แล้ว"}</p>
-    <a href="${esc(loginUrl)}">${esc(button)} →</a>
-    <small>กรุณาอ่านรายละเอียดงานก่อนฝากลงชื่อและส่งรูปโปรไฟล์</small>
+<body class="mmd-curated-job-board ${privateJob ? "is-private" : "is-public"}">
+<main class="job-landing">
+  <article class="landing-card" data-job-id="${esc(job.id)}">
+    <header class="landing-cover">${jobBoardBrand(privateJob ? "private" : "public")}${curatedJobGraphic()}</header>
+    <div class="landing-body">
+      <p class="eyebrow">${esc(label)}</p>
+      <h1>${esc(title)}</h1>
+      ${facts.length ? `<dl class="landing-facts">${facts.map(([name, value]) => `<div><dt>${esc(name)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>` : ""}
+      ${compensation ? `<div class="compensation"><span>ค่าตอบแทนที่แจ้ง</span><strong>${esc(compensation)}</strong></div>` : ""}
+      <p class="landing-note">${privateJob ? "รายละเอียดงานเปิดเฉพาะด้านใน" : recruitment ? "ส่งโปรไฟล์และเวลาที่พร้อม เพื่อให้เราตรวจและจับคู่งาน" : "อ่านรายละเอียดและเงื่อนไขก่อนส่งความสนใจ"}</p>
+      <a href="${esc(loginUrl)}">${esc(button)} <span aria-hidden="true">→</span></a>
+      <small>กรุณาอ่านรายละเอียดงานก่อนฝากลงชื่อและส่งรูปโปรไฟล์</small>
+    </div>
   </article>
 </main>
 <script data-mmd-job-miniapp-handoff="v1">
@@ -1136,8 +1165,37 @@ function detailRows(view) {
   return `<dl>${rows.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>`;
 }
 
-function pageShell(title, body) {
-  return `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${esc(title)} · MMD</title><style>${styles()}</style></head><body>${body}</body></html>`;
+function pageShell(title, body, { world = "public", owner = false } = {}) {
+  // The existing owner console retains its own surface and behavior. Public
+  // pages use a scoped body so the generic full-screen hero override cannot
+  // replace the compact Curated layout or change its contrast.
+  if (owner) return `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,"><title>${esc(title)} · MMD</title><style>${styles()}</style></head><body>${body}</body></html>`;
+  const privatePage = world === "private";
+  return `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><link rel="icon" href="data:,"><title>${esc(title)} · ${privatePage ? "SĪGIL" : "MMD"}</title><style>${curatedJobStyles()}</style></head><body class="mmd-curated-job-board ${privatePage ? "is-private" : "is-public"}"><header class="board-header"><div class="board-width">${jobBoardBrand(world)}${curatedJobGraphic()}</div></header>${body}</body></html>`;
+}
+
+function jobBoardBrand(world) {
+  const privatePage = world === "private";
+  return `<div class="brand-lockup">${privatePage ? '<span class="sigil-wordmark">SĪGIL</span>' : `<img src="${esc(MMD_2027_LOGO)}" width="118" height="44" alt="MMD Privé">`}<span class="brand-caption">${privatePage ? "PRIVATE" : "CURATED"}<br>JOB BOARD</span></div>`;
+}
+
+function curatedJobGraphic() {
+  return '<svg class="curated-job-mark" viewBox="0 0 120 90" fill="none" aria-hidden="true" focusable="false"><rect x="18" y="22" width="55" height="55" rx="10" stroke="currentColor" stroke-width="1"/><rect x="47" y="10" width="55" height="55" rx="10" stroke="currentColor" stroke-width="1"/><path d="M18 49H102M59 10V77" stroke="currentColor" stroke-width=".7" opacity=".45"/><circle cx="59" cy="49" r="4" fill="currentColor"/><path d="M87 77H102M102 77V62M18 10H33M18 10V25" stroke="currentColor" stroke-width="1"/></svg>';
+}
+
+function curatedJobStyles() {
+  return `
+@font-face{font-family:Anuphan;src:url("https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6ab03af83c714e7ca09d4d5f_Anuphan-Regular.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:Anuphan;src:url("https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6ab03af8bae381fe8af7b3fd_Anuphan-SemiBold.ttf") format("truetype");font-weight:600;font-style:normal;font-display:swap}
+:root{color-scheme:light;font-family:Anuphan,Tahoma,"Noto Sans Thai",sans-serif;font-synthesis:none;--paper:#f4efe6;--card:#fffdf8;--ink:#382a21;--muted:#746459;--brown:#704b30;--line:#d7ccbd;--gold:#f5e2b5;--soft:#ece3d5}
+*{box-sizing:border-box}.mmd-curated-job-board{margin:0;min-height:100svh;background:var(--paper);color:var(--ink);font:16px/1.65 Anuphan,Tahoma,"Noto Sans Thai",sans-serif}.mmd-curated-job-board.is-private{color-scheme:dark;--paper:#0B0E10;--card:#171B1D;--ink:#F3F0E8;--muted:#c1b9ad;--brown:#C9B38B;--line:#40423d;--gold:#C9B38B;--soft:#232729}.mmd-curated-job-board main{width:min(100% - 32px,1040px);margin:auto;padding:24px 0 max(36px,env(safe-area-inset-bottom))}.mmd-curated-job-board h1,.mmd-curated-job-board h2,.mmd-curated-job-board h3{color:var(--ink);font-weight:600;line-height:1.4;overflow-wrap:anywhere;letter-spacing:-.025em}.mmd-curated-job-board p{margin:9px 0;color:var(--muted);overflow-wrap:anywhere}.mmd-curated-job-board a{color:var(--brown)}.mmd-curated-job-board button,.mmd-curated-job-board input,.mmd-curated-job-board select,.mmd-curated-job-board textarea{font:inherit}.mmd-curated-job-board :is(a,button,input,select,textarea,summary):focus-visible{outline:3px solid #9a6f28;outline-offset:3px}.mmd-curated-job-board [hidden]{display:none!important}
+.board-header{background:#30251f;padding-top:env(safe-area-inset-top);color:var(--gold)}.board-width{width:min(100% - 32px,1040px);margin:auto;min-height:74px;display:flex;align-items:center;justify-content:space-between;gap:18px}.brand-lockup{display:flex;align-items:center;gap:15px;min-width:0}.brand-lockup img{width:118px;height:44px;object-fit:contain;display:block}.brand-caption{font-size:9px;letter-spacing:.15em;line-height:1.65;border-left:1px solid #f5e2b540;padding-left:15px;color:#f5e2b5}.sigil-wordmark{font-family:Didot,"Bodoni MT",Georgia,serif;font-size:30px;letter-spacing:.15em;color:#C9B38B}.curated-job-mark{width:82px;height:62px;flex-shrink:0;color:#C9B38B;opacity:.65}.is-private .board-header,.is-private .landing-cover{background:#0B0E10}
+.hero{padding:24px;border:1px solid var(--line);border-radius:18px;background:var(--card)}.hero h1{font-size:clamp(28px,5vw,42px);margin:4px 0 10px}.hero p{max-width:720px}.hero .hero-note{font-size:14px}.mmd-curated-job-board .eyebrow{color:var(--brown);font-size:11px;font-weight:600;letter-spacing:.1em;margin:0 0 10px;line-height:1.6}.primary,.job a{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:48px;border:1px solid var(--ink);border-radius:11px;padding:11px 20px;background:var(--ink);color:var(--gold)!important;text-decoration:none;font-weight:600;cursor:pointer;margin-top:16px}.is-private .primary{background:#C9B38B;color:#0B0E10!important;border-color:#C9B38B}.primary:disabled{opacity:.6;cursor:default}.job-world{padding-top:25px}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:14px}.job{min-width:0;padding:18px;border:1px solid var(--line);border-radius:15px;background:var(--card);display:flex;flex-direction:column;align-items:flex-start}.job h2{font-size:21px;margin:3px 0 8px}.job p{font-size:14px;line-height:1.7;margin:6px 0}.job a{margin-top:auto;font-size:14px;width:100%;padding:10px 12px}.job p:last-of-type{margin-bottom:18px}.job .eyebrow{font-size:10px}.private-card{background:#171B1D;border-color:#40423d;color:#F3F0E8}.mmd-curated-job-board .private-card h2{color:#F3F0E8}.mmd-curated-job-board .private-card p{color:#c1b9ad}.mmd-curated-job-board .private-card .eyebrow{color:#C9B38B}.private-card a{background:#C9B38B;border-color:#C9B38B;color:#0B0E10!important}.job-cover-meta{display:flex;flex-wrap:wrap;gap:8px}.cover-chip{border:1px solid var(--line);border-radius:7px;padding:4px 8px;font-size:12px}.empty{padding:24px;color:var(--muted);grid-column:1/-1;border:1px dashed var(--line);border-radius:14px}
+.back{display:inline-flex;align-items:center;min-height:44px;margin:0 0 12px;text-decoration:none;font-size:14px}.detail{max-width:760px;margin:auto;padding:24px;border:1px solid var(--line);border-radius:18px;background:var(--card)}.detail h1{font-size:clamp(26px,5vw,38px);margin:5px 0 14px;line-height:1.4}.detail p{line-height:1.7}.detail dl,.landing-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:19px 0}.detail dl div,.landing-facts div{padding:12px 14px;min-width:0;background:var(--card);border-bottom:1px solid var(--line)}.detail dl div:nth-child(odd),.landing-facts div:nth-child(even){border-right:1px solid var(--line)}.detail dt,.landing-facts dt{font-size:12px;color:var(--muted)}.detail dd,.landing-facts dd{margin:3px 0 0;font-size:16px;line-height:1.65;color:var(--ink);font-weight:600;overflow-wrap:anywhere}.detail dl div:nth-last-child(-n+2){border-bottom:0}.detail label{display:grid;gap:6px;margin:13px 0;color:var(--ink);font-size:15px;font-weight:600}.detail :is(input,select,textarea){min-width:0;max-width:100%;width:100%;min-height:46px;border:1px solid var(--line);border-radius:9px;padding:11px 12px;background:var(--card);color:var(--ink);font-size:16px}.detail textarea{min-height:108px;resize:vertical}.detail input[type=checkbox]{width:21px;height:21px;min-height:21px;accent-color:var(--brown)}.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.mmd-curated-job-board .detail.jd-short{padding:22px;background:var(--card);color:var(--ink);border-color:var(--line);box-shadow:none}.mmd-curated-job-board .jd-short p{font-size:15px}.mmd-curated-job-board .jd-short :is(h1,p,label,legend){color:var(--ink)}.mmd-curated-job-board .jd-short .eyebrow{color:var(--brown)}.mmd-curated-job-board .jd-short fieldset{border:0;padding:0;margin:18px 0}.mmd-curated-job-board .jd-short .primary{width:100%}.mmd-curated-job-board .jd-short .jd-slot{border-color:var(--line)}.mmd-curated-job-board .jd-short .jd-reassurance-trigger{color:var(--brown)}.mmd-curated-job-board .jd-short .jd-bulk{border-color:var(--line)}
+.mmd-curated-job-board main.job-landing{width:min(100% - 28px,540px);padding:20px 0 max(24px,env(safe-area-inset-bottom))}.landing-card{overflow:hidden;border:1px solid var(--line);border-radius:20px;background:var(--card);box-shadow:0 12px 36px #382a210b}.landing-cover{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:100px;padding:16px 20px;background:#30251f}.landing-cover .curated-job-mark{width:78px;height:62px}.landing-body{padding:24px}.landing-body h1{margin:4px 0 0;font-size:clamp(27px,7.5vw,37px);line-height:1.4;color:var(--ink)}.landing-body .eyebrow{margin-bottom:12px}.landing-facts div:first-child{grid-column:1/-1;border-right:0}.landing-facts div:last-child{border-bottom:0}.landing-facts div:nth-last-child(2):not(:first-child){border-bottom:0}.compensation{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 0;border-bottom:1px solid var(--line)}.compensation span{font-size:13px;color:var(--muted)}.compensation strong{font-size:24px;font-weight:600;color:var(--brown);text-align:right;overflow-wrap:anywhere;max-width:65%}.landing-body .landing-note{font-size:15px;margin:17px 0 0;line-height:1.7}.landing-body>a{display:flex;align-items:center;justify-content:center;gap:12px;min-height:50px;margin-top:20px;padding:12px 14px;border-radius:11px;background:var(--ink);color:var(--gold);font-size:15px;font-weight:600;text-decoration:none;text-align:center;line-height:1.55}.is-private .landing-body>a{background:#C9B38B;color:#0B0E10}.landing-body small{display:block;color:var(--muted);font-size:12px;line-height:1.65;text-align:center;margin:12px 0 0}
+@media(max-width:700px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.job{padding:14px}.job h2{font-size:19px}.job a{font-size:13px}.hero,.detail{padding:20px}.hero .primary,.detail>.primary{width:100%}.detail dl div{padding:11px}.detail h1{font-size:28px}.curated-job-mark{width:66px;height:50px}.board-width{gap:12px}.brand-caption{font-size:8px}.landing-body{padding:22px}.landing-cover{padding:14px 20px}}
+@media(max-width:350px){.brand-lockup{gap:10px}.brand-caption{padding-left:10px;letter-spacing:.08em}.brand-lockup img{width:100px;height:40px}.landing-cover .curated-job-mark{width:60px}.landing-body{padding:19px}.landing-body>a{font-size:14px}.compensation strong{font-size:22px}.mmd-curated-job-board main{width:calc(100% - 24px)}.detail{padding:16px}.job{padding:12px}.job h2{font-size:18px}.fields{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:no-preference){.primary,.job a,.landing-body>a{transition:filter .16s ease,transform .16s ease}.primary:hover,.job a:hover,.landing-body>a:hover{filter:brightness(1.08)}.primary:active,.job a:active,.landing-body>a:active{transform:translateY(1px)}}`;
 }
 
 function styles() {

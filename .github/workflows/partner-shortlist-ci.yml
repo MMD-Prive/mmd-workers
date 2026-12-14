@@ -3,12 +3,22 @@ on:
   pull_request:
     paths:
       - 'partner-shortlist-worker/**'
+      - 'admin-worker/src/curated-selection-payment.js'
+      - 'admin-worker/curated-selection-payment.test.mjs'
+      - 'admin-worker/src/applicant-matching-page.js'
+      - 'admin-worker/src/by-your-request-admin.js'
+      - 'public-access-worker/src/public-job-board-v2.js'
       - 'webflow/partner/model-selection/**'
       - '.github/workflows/partner-shortlist-ci.yml'
   push:
     branches: [main]
     paths:
       - 'partner-shortlist-worker/**'
+      - 'admin-worker/src/curated-selection-payment.js'
+      - 'admin-worker/curated-selection-payment.test.mjs'
+      - 'admin-worker/src/applicant-matching-page.js'
+      - 'admin-worker/src/by-your-request-admin.js'
+      - 'public-access-worker/src/public-job-board-v2.js'
       - 'webflow/partner/model-selection/**'
       - '.github/workflows/partner-shortlist-ci.yml'
   workflow_dispatch:
@@ -27,4 +37,6 @@ jobs:
       - run: node --check partner-shortlist-worker/src/worker.js
       - run: node --check partner-shortlist-worker/src/index.js
       - run: node --check partner-shortlist-worker/src/owner-page.js
+      - run: node --check partner-shortlist-worker/src/curated-presentation.js && node --check partner-shortlist-worker/src/curated-presentation-page.js
       - run: node --test partner-shortlist-worker/test/*.test.mjs webflow/partner/model-selection/*.test.mjs
+      - run: node --test admin-worker/curated-selection-payment.test.mjs admin-worker/by-your-request-admin.test.mjs admin-worker/applicant-matching.test.mjs public-access-worker/test/public-job-board-v2.test.mjs

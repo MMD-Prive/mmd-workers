@@ -7,6 +7,9 @@ export const applicantMatchingScript = String.raw`
     if (text) element.textContent = text;
     return element;
   };
+  const presentationStyle = node('style');
+  presentationStyle.textContent = '.curated-owner{font-size:16px;line-height:1.55;margin-top:18px;padding-top:16px;border-top:1px solid #555;overflow-wrap:anywhere}.curated-owner h3,.curated-owner h4{margin:12px 0 8px}.curated-owner label{display:block;margin:10px 0}.curated-owner label>span{display:block;margin-bottom:4px}.curated-owner textarea{min-height:92px;resize:vertical}.curated-owner button,.curated-owner a{min-height:44px}.curated-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.curated-people{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px}.curated-person{padding:12px;border:1px solid #555;border-radius:8px;min-width:0}.curated-person p{margin:8px 0}.curated-owner [data-link]{display:block;word-break:break-all}.curated-candidate label{display:flex;gap:8px;align-items:flex-start;margin:10px 0}.curated-candidate input[type=checkbox]{width:auto;flex:0 0 auto;min-height:22px}.curated-owner input,.curated-owner select,.curated-owner textarea{font-size:16px;max-width:100%}.curated-owner pre{white-space:pre-wrap;font:inherit}.curated-primary{font-weight:700;border-color:#c9b38b}';
+  document.head.append(presentationStyle);
   async function pages(url, consume) {
     const seen = new Set();
     do {
@@ -21,7 +24,7 @@ export const applicantMatchingScript = String.raw`
     } while (list.isConnected);
   }
 
-  function renderMatch(row) {
+  function renderMatch(row, allowPresentation) {
     const li = node('li');
     const time = row.available_at ? row.available_at.slice(0, 16).replace('T', ' ') + ' น. (ไทย)' : 'ต้องยืนยันเวลา';
     const profile = [row.age ? 'อายุ ' + row.age + ' ปี' : '', row.height_cm ? 'สูง ' + row.height_cm + ' ซม.' : '', row.weight_kg ? 'น้ำหนัก ' + row.weight_kg + ' กก.' : ''].filter(Boolean).join(' · ');
@@ -40,10 +43,156 @@ export const applicantMatchingScript = String.raw`
       a.rel = 'noopener';
       li.append(a);
     }
+    if(allowPresentation){
+      const review=node('fieldset');
+      review.className='curated-candidate';
+      review.dataset.curatedCandidate='true';
+      review.dataset.job=row.job_id;review.dataset.application=row.application_ref;
+      review.append(node('legend','รูปที่อนุมัติเพื่อเสนอในคำขอนี้'));
+      const name=node('input');name.type='text';name.maxLength=80;name.value=row.nickname||'';name.dataset.curatedName='true';name.setAttribute('aria-label','ชื่อที่อนุญาตให้แสดง');review.append(name);
+      for(const slot of row.media_slots.filter(x=>x>=1&&x<=8)){
+        const l=node('label'),cb=node('input');cb.type='checkbox';cb.dataset.curatedSlot=String(slot);l.append(cb,document.createTextNode(' รูป '+slot));review.append(l);
+      }
+      const checked=node('input');checked.type='checkbox';checked.dataset.curatedReviewed='true';
+      const reviewLabel=node('label');reviewLabel.append(checked,document.createTextNode(' ประเมินแล้ว · ตรวจรูปและชื่อที่แสดงว่าเหมาะกับคำขอนี้ ไม่มีข้อมูลติดต่อส่วนตัว'));review.append(reviewLabel);
+      const guest=node('input');guest.type='checkbox';guest.dataset.curatedGuest='true';
+      const guestLabel=node('label');guestLabel.append(guest,document.createTextNode(' ได้รับอนุญาตให้เสนอรูปชุดนี้แก่ผู้เลือกทุกคนในกลุ่ม 3–5 คน'));review.append(guestLabel);
+      const consent=node('input');consent.type='text';consent.maxLength=160;consent.placeholder='อ้างอิงหลักฐานสิทธิ์แชร์ (ไม่ใส่ข้อมูลส่วนตัว)';consent.dataset.curatedGuestRef='true';consent.hidden=true;guest.addEventListener('change',()=>{consent.hidden=!guest.checked});review.append(consent);
+      li.append(review);
+    }
     return li;
   }
 
+  function presentationControls(section,panel,manageOnly=false){
+    const area=node('section'),status=node('p'),form=node('div'),result=node('div'),links=node('div');
+    area.className='curated-owner';
+    status.setAttribute('role','status');
+    const generate=node('button','สร้าง Presentation และลิงก์รายคน'),inspect=node('button','อัปเดตผลการเลือก'),revoke=node('button','ปิดลิงก์ทุกคน');
+    for(const button of [generate,inspect,revoke])button.type='button';
+    generate.className='curated-primary';
+    function field(labelText,input){const label=node('label'),text=node('span',labelText);label.append(text,input);return label;}
+    const title=node('input');title.maxLength=120;title.value='Selection สำหรับกลุ่มของคุณ';
+    const details=node('textarea');details.maxLength=2000;details.placeholder='สเปก · จำนวนคนที่ต้องการ · วันเวลา · พื้นที่ · งบประมาณ · เงื่อนไขที่ทุกคนต้องใช้เลือก';
+    const limit=node('select');for(let n=1;n<=5;n++){const opt=node('option',String(n)+' คนต่อผู้เลือก');opt.value=String(n);opt.selected=n===3;limit.append(opt);}
+    const count=node('select');for(let n=3;n<=5;n++){const opt=node('option',String(n)+' คน');opt.value=String(n);count.append(opt);}
+    const people=node('div');people.className='curated-people';
+    const primaryGroup='curated-primary-'+crypto.randomUUID();
+    const participantFields=Array.from({length:5},(_,index)=>{
+      const box=node('fieldset');box.className='curated-person';box.append(node('legend','ผู้เลือก '+(index+1)));
+      const label=node('input');label.maxLength=60;label.value='ลูกค้า '+(index+1);
+      const brief=node('textarea');brief.maxLength=500;brief.placeholder='เงื่อนไขเฉพาะของคนนี้ (ถ้ามี)';
+      const primary=node('input');primary.type='radio';primary.name=primaryGroup;primary.checked=index===0;primary.style.width='auto';
+      const primaryLabel=node('label');primaryLabel.append(primary,document.createTextNode(' ลูกค้าหลัก · เห็นยอดและชำระเงิน'));
+      box.append(field('ชื่อเรียกบนลิงก์',label),field('โจทย์ส่วนตัว',brief),primaryLabel);people.append(box);return{box,label,brief,primary};
+    });
+    const updateCount=()=>{participantFields.forEach((p,i)=>{p.box.hidden=i>=Number(count.value);});if(participantFields.findIndex(p=>p.primary.checked)>=Number(count.value))participantFields[0].primary.checked=true;};count.onchange=updateCount;updateCount();
+    form.append(field('ชื่อ Presentation',title),field('โจทย์ที่ให้ทุกคนใช้เลือก',details),field('เลือกได้สูงสุด',limit),field('จำนวนผู้เลือก',count),people);
+    form.hidden=manageOnly;generate.hidden=manageOnly;
+    const actions=node('div');actions.className='curated-actions';actions.append(generate,inspect,revoke);
+    area.append(node('h3','Curated Selection'),node('p','ลิงก์เฉพาะรายคน 3–5 คน · เปิดดูและเลือกได้โดยตรง · หมดอายุใน 3 วัน'),form,actions,status,links,result);
+    if(!manageOnly)area.append(node('small','ใช้เฉพาะชื่อและรูปที่ตรวจแล้ว พร้อมสิทธิ์เสนอแก่ทั้งกลุ่ม · สูงสุด 4 รูปต่อโมเดล / 20 รูปรวม'));
+    panel.append(area);
+    const endpoint='/v1/admin/model-selections/curated',record_id=section.dataset.record;
+    let busy=false,currentItem=null;
+    const invitationMap=new Map();
+    const messages={presentation_already_exists:'มี Presentation ของคำขอนี้แล้ว กดอัปเดตผลการเลือก',group_consent_required:'ตรวจสิทธิ์เสนอรูปแก่ผู้เลือกทุกคนก่อนสร้างลิงก์',guest_consent_required:'ตรวจสิทธิ์เสนอรูปแก่ผู้เลือกทุกคนก่อนสร้างลิงก์',guest_consent_reference_required:'กรอกหลักฐานสิทธิ์เสนอรูปแก่กลุ่ม',revision_conflict:'มีการอัปเดตพร้อมกัน กรุณาอัปเดตผลแล้วลองอีกครั้ง',link_closed:'Presentation ปิดหรือหมดอายุแล้ว',source_review_required:'ข้อมูลผู้สมัครเปลี่ยนแล้ว กรุณาตรวจสิทธิ์และรูปอีกครั้ง',request_scope_unavailable:'คำขอนี้ไม่พร้อมสร้าง Presentation'};
+    async function call(action,payload={}){
+      const res=await fetch(action==='inspect'?endpoint+'?record_id='+encodeURIComponent(record_id):endpoint,{
+        method:action==='inspect'?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'error',...(action==='inspect'?{}:{headers:{'content-type':'application/json'},body:JSON.stringify({action,record_id,...payload})})
+      });
+      const data=await res.json();if(!res.ok||!data.ok)throw Error(messages[data.error]||data.error||'โหลด Presentation ไม่สำเร็จ');return data;
+    }
+    function showInvitations(invitations){
+      if(!Array.isArray(invitations)||!invitations.length)return;
+      for(const invite of invitations){
+        if(/^https:\/\/mmdbkk\.com\/partner\/models\?curated=selection#p=[a-f0-9]{32}&u=[a-f0-9]{32}&t=[A-Za-z0-9_-]{43}$/.test(invite.url||''))invitationMap.set(invite.participant_id,invite);
+      }
+      links.replaceChildren(node('h4','ลิงก์สำหรับส่งให้แต่ละคน'),node('p','ส่งให้ตรงกับชื่อบนลิงก์ หากต้องออกลิงก์ใหม่ ลิงก์เดิมของคนนั้นจะหยุดใช้'));
+      for(const invite of invitationMap.values()){
+        const row=node('div');row.className='curated-person';
+        const link=node('a',invite.label+' · เปิด Presentation');link.href=invite.url;link.target='_blank';link.rel='noopener noreferrer';link.dataset.link='true';
+        const copy=node('button','คัดลอกลิงก์ '+invite.label);copy.type='button';copy.onclick=async()=>{try{await navigator.clipboard.writeText(invite.url);status.textContent='คัดลอกลิงก์ '+invite.label+' แล้ว';}catch{status.textContent='คัดลอกไม่ได้ กดค้างที่ลิงก์เพื่อคัดลอก';}};
+        row.append(link,copy);links.append(row);
+      }
+    }
+    function show(item){
+      currentItem=item;result.replaceChildren();
+      if(!item){status.textContent='ยังไม่ได้สร้าง Presentation';return;}
+      const open=item.state==='active'&&item.request_active!==false&&Date.parse(item.expires_at)>Date.now();
+      status.textContent=open?'Presentation พร้อมให้เลือก':'ปิดหรือหมดอายุแล้ว · ยังดูคำตอบที่ได้รับได้';
+      form.hidden=true;generate.hidden=true;
+      const total=item.summary?.total||item.participants?.length||0,submitted=item.summary?.submitted||0;
+      result.append(node('h4',item.brief?.title||'ผลการเลือก'),node('p','ส่งแล้ว '+submitted+' / '+total+' คน · ยังรอ '+(total-submitted)+' คน'),node('p','สิ้นสุด '+new Date(item.expires_at).toLocaleString('th-TH',{timeZone:'Asia/Bangkok'})+' (เวลาไทย)'));
+      const brief=node('details');brief.append(node('summary','ดูโจทย์ที่ใช้เลือก'),node('pre',item.brief?.details||''));result.append(brief);
+      const ranking=item.summary?.ranking||[];
+      if(ranking.length){
+        const ranked=node('ol');for(const row of ranking)if(row.votes>0)ranked.append(node('li',row.name+' · '+row.votes+' คนเลือก · อันดับแรก '+row.first_choices+' คน'));
+        result.append(node('h4','ตัวเลือกที่ตรงกัน'),ranked);
+      }
+      const group=node('div');group.className='curated-people';
+      for(const person of item.participants||[]){
+        const box=node('section');box.className='curated-person';
+        box.append(node('h4',person.label+(person.role==='primary'?' · ลูกค้าหลัก':'')),node('p',({pending:'ยังไม่เริ่มส่ง',draft:'บันทึกร่างแล้ว · ยังไม่ส่ง',submitted:'ส่งคำตอบแล้ว'})[person.status]||'รอคำตอบ'));
+        if(person.brief)box.append(node('p','โจทย์ส่วนตัว · '+person.brief));
+        if(person.response){
+          if(person.response.noMatch)box.append(node('p','ยังไม่มีคนที่ตรงโจทย์'));
+          else {const chosen=node('ol');for(const id of person.response.modelIds||[])chosen.append(node('li',item.models.find(m=>m.id===id)?.name||'โปรไฟล์ที่เลือก'));box.append(chosen);}
+          if(person.response.note)box.append(node('p',person.response.note));
+        }
+        if(open){
+          const rotate=node('button','ออกลิงก์ใหม่ให้ '+person.label);rotate.type='button';
+          rotate.onclick=()=>{if(window.confirm('ออกลิงก์ใหม่ให้ '+person.label+'? ลิงก์เดิมของคนนี้จะหยุดใช้ แต่คำตอบเดิมยังอยู่'))perform('rotate_link',{participant_id:person.id});};box.append(rotate);
+        }
+        group.append(box);
+      }
+      result.append(group,node('p','นับคะแนนจากคำตอบที่ส่งแล้วเท่านั้น · ผลเลือกใช้ประกอบการคัดสรร ยังไม่ใช่การยืนยันจอง'));
+      if(item.payment){
+        const names=item.payment.model_ids.map(id=>item.models.find(m=>m.id===id)?.name).filter(Boolean);
+        result.append(node('h4','ใบแจ้งยอดสำหรับลูกค้าหลัก'),node('p',item.payment.session_id+' · '+names.join(', ')),node('p','มัดจำ 20% / ยอดที่เหลือ 80% · เมื่อลูกค้าหลักส่งผลเลือกตรงชุดนี้ ระบบอ่านสถานะจริงก่อนเปิด Checkout'));
+      }else if(open){
+        const payment=node('details'),paymentForm=node('div');
+        payment.append(node('summary','ผูกใบแจ้งยอด 20% / 80% ให้ลูกค้าหลัก'));
+        paymentForm.append(node('p','ใช้รหัสงานจากใบแจ้งยอดที่ออกให้ลูกค้าหลักแล้ว เลือกโมเดลที่ใบแจ้งยอดครอบคลุม เมื่อลูกค้าเลือกตรงชุดนี้ จะเปิดชำระมัดจำได้ทันที'));
+        const session=node('input');session.maxLength=180;session.autocomplete='off';paymentForm.append(field('รหัสงานจากใบแจ้งยอด',session));
+        const covered=[];
+        for(const model of item.models){const checked=node('input');checked.type='checkbox';checked.style.width='auto';const label=node('label');label.append(checked,document.createTextNode(' '+model.name));paymentForm.append(label);covered.push({id:model.id,checked});}
+        const approved=node('input');approved.type='checkbox';approved.style.width='auto';
+        const approval=node('label');approval.append(approved,document.createTextNode(' ตรวจแล้วว่าใบแจ้งยอดเป็นของลูกค้าหลักงานนี้ และตรงกับโมเดลที่เลือก'));
+        const attach=node('button','ตรวจยอดและผูกใบแจ้งยอด');attach.type='button';
+        attach.onclick=()=>{const modelIds=covered.filter(x=>x.checked.checked).map(x=>x.id);if(!session.value.trim()||!modelIds.length||!approved.checked){status.textContent='กรอกรหัสงาน เลือกโมเดล และยืนยันใบแจ้งยอดให้ครบ';return;}perform('attach_payment',{session_id:session.value.trim(),payable_model_ids:modelIds,reviewed:true});};
+        paymentForm.append(approval,attach);payment.append(paymentForm);result.append(payment);
+      }
+    }
+    async function perform(action,payload={}){
+      if(busy)return;busy=true;
+      for(const b of area.querySelectorAll('button'))b.disabled=true;
+      try{status.textContent='กำลังดำเนินการ…';const data=await call(action,payload);show(data.item);if(data.invitations)showInvitations(data.invitations);if(action==='revoke'){invitationMap.clear();links.replaceChildren();}}
+      catch(error){status.textContent=error.message;}
+      finally{busy=false;for(const b of area.querySelectorAll('button'))b.disabled=false;revoke.disabled=!currentItem||currentItem.state!=='active';}
+    }
+    generate.onclick=()=>{
+      const candidates=[...panel.querySelectorAll('[data-curated-candidate]')].map(el=>({
+        job_id:el.dataset.job,application_ref:el.dataset.application,slots:[...el.querySelectorAll('[data-curated-slot]:checked')].map(x=>Number(x.dataset.curatedSlot)),
+        display_name:el.querySelector('[data-curated-name]').value,reviewed:el.querySelector('[data-curated-reviewed]').checked,
+        guest_share:el.querySelector('[data-curated-guest]').checked,guest_consent_reference:el.querySelector('[data-curated-guest-ref]').value
+      })).filter(x=>x.slots.length);
+      if(!candidates.length||candidates.some(x=>!x.reviewed||!x.display_name.trim()||!x.guest_share||!x.guest_consent_reference.trim())){status.textContent='เลือกรูป ตรวจชื่อ และยืนยันหลักฐานสิทธิ์เสนอแก่ผู้เลือกทั้งกลุ่ม';return;}
+      if(candidates.some(x=>x.slots.length>4)||candidates.reduce((n,x)=>n+x.slots.length,0)>20){status.textContent='เลือกรูปได้สูงสุด 4 รูปต่อโมเดล และไม่เกิน 20 รูปรวม';return;}
+      const participants=participantFields.slice(0,Number(count.value)).map(p=>({label:p.label.value.trim(),brief:p.brief.value.trim(),role:p.primary.checked?'primary':'participant'}));
+      if(!title.value.trim()||!details.value.trim()||participants.some(p=>!p.label)||new Set(participants.map(p=>p.label.toLowerCase())).size!==participants.length){status.textContent='กรอกชื่อ Presentation โจทย์ และชื่อเรียกผู้เลือกให้ครบโดยไม่ซ้ำกัน';return;}
+      perform('generate',{candidates,brief:{title:title.value.trim(),details:details.value.trim(),selection_limit:Number(limit.value)},participants});
+    };
+    inspect.onclick=()=>perform('inspect');
+    revoke.onclick=()=>{if(window.confirm('ปิดลิงก์ของผู้เลือกทุกคน? คำตอบที่ได้รับยังเก็บไว้'))perform('revoke');};
+    if(manageOnly)perform('inspect');
+  }
+
   list.addEventListener('click', async event => {
+    const manage=event.target.closest('[data-presentation-manage]');
+    if(manage){
+      const section=manage.closest('[data-curated-manage]'),panel=section.querySelector('[data-curated-panel]');
+      panel.replaceChildren();presentationControls(section,panel,true);return;
+    }
     const start = event.target.closest('[data-start]');
     if (!start) return;
     const section = start.closest('[data-matching]');
@@ -81,8 +230,10 @@ export const applicantMatchingScript = String.raw`
         : 'ตรวจแล้ว ' + jobs.size + ' ประกาศ ยังไม่มีใบสมัครที่เข้าเงื่อนไข';
       if (rows.length) {
         const results = node('ol');
-        for (const row of rows) results.append(renderMatch(row));
+        const allowPresentation=section.dataset.audience==='public';
+        for (const row of rows) results.append(renderMatch(row,allowPresentation));
         panel.append(node('p', 'ตรวจสเปก รูป ขอบเขตงาน ความพร้อม และยืนยันเรทกับผู้สมัครก่อนเสนอให้ลูกค้า โปรไฟล์เก่าไม่ถือว่ายังว่างโดยอัตโนมัติ'), results);
+        if(allowPresentation) presentationControls(section,panel);
       }
     } catch (error) {
       status.textContent = error.message;

@@ -21,6 +21,19 @@ export async function handleByYourRequestAdmin(request, env, actor) {
   const path = new URL(request.url).pathname.replace(/\/+$/, '') || '/';
   if (path === PAGE) return renderPage(request);
   if (path === EVIDENCE_PATH) return proxyEvidence(request, env);
+  // Exact customer-request authority for the authenticated presentation generator.
+  if (request.method === 'GET' && new URL(request.url).searchParams.has('presentation_record')) {
+    if (actor.role !== 'owner') return json({ok:false,error:'OWNER_REQUIRED'},403);
+    const id = new URL(request.url).searchParams.get('presentation_record');
+    if (!/^rec[A-Za-z0-9]{14}$/.test(id)) return json({ok:false,error:'INVALID_REQUEST'},400);
+    try {
+      const item = recordToItem(await airtableGet(env,id));
+      if (!item || item.record_id !== id || !/^rec[A-Za-z0-9]{14}$/.test(item.canonical_client_id||'') || !/^req_[A-Za-z0-9_-]{12,80}$/.test(item.request_id||'')) return json({ok:false,error:'SOURCING_REQUEST_UNAVAILABLE'},409);
+      // Owners can inspect or revoke a closed request's presentation without
+      // re-opening it. Creation and participant access still require active scope.
+      return json({ok:true,request:{record_id:id,request_id:item.request_id,canonical_client_id:item.canonical_client_id,audience:item.audience,active:!!item.sourcing}});
+    } catch(error) { return json({ok:false,error:error.code||'REQUEST_QUEUE_UNAVAILABLE'},error.status||503); }
+  }
   if (request.method === 'GET' && new URL(request.url).searchParams.has('match_record')) {
     if (!['owner', 'admin'].includes(actor.role)) return json({ ok: false, error: 'UNAUTHORIZED' }, 403);
     const id = new URL(request.url).searchParams.get('match_record');
@@ -281,6 +294,11 @@ function requestPageClient() {
       const b=node('button','จับคู่ผู้สมัคร');b.type='button';b.setAttribute('data-start','');
       const panel=node('div');panel.setAttribute('data-panel','');section.append(lbl,node('div'),b,panel);card.append(section);
     }
+    if(item.audience==='public'&&item.canonical_client_id){
+      const section=node('section');section.setAttribute('data-curated-manage','');section.dataset.record=item.record_id;section.dataset.audience='public';
+      const b=node('button','Presentation · ผลการเลือก');b.type='button';b.setAttribute('data-presentation-manage','');
+      const panel=node('div');panel.setAttribute('data-curated-panel','');section.append(b,panel);card.append(section);
+    }
     const details=node('details'), summary=node('summary','บันทึกเพิ่มเติม / ข้อมูลอ้างอิง');
     const refs=node('p','Request ID: '+item.request_id+' · Client ID: '+(item.canonical_client_id||'ยังไม่เชื่อม'),'muted');
     const form=node('div',null,'note');
@@ -343,3 +361,15 @@ function parse(value) { try { const x = JSON.parse(String(value || '')); return 
 function clean(value, max = 240) { return typeof value === 'string' ? value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : ''; }
 function json(data, status = 200) { return Response.json(data, { status, headers: { 'cache-control': 'no-store, private' } }); }
 function sameOriginJson(request) { const url = new URL(request.url); return request.headers.get('origin') === url.origin && /^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') || ''); }
+
+// Service-binding-only check used by invited previews; no customer data leaves this response.
+export async function checkCuratedRequestActive(request,env) {
+  if(request.method!=="POST"||new URL(request.url).hostname!=="curated-selection-admin.internal"||request.headers.get("x-mmd-service-caller")!=="partner-shortlist-worker")return json({ok:false,error:"SERVICE_AUTH_REQUIRED"},403);
+  const body=await request.json().catch(()=>null);
+  if(!/^rec[A-Za-z0-9]{14}$/.test(body?.record_id||"")||!/^rec[A-Za-z0-9]{14}$/.test(body?.canonical_client_id||"")||!/^req_[A-Za-z0-9_-]{12,80}$/.test(body?.request_id||""))return json({ok:false,error:"INVALID_REQUEST"},400);
+  try{
+    const item=recordToItem(await airtableGet(env,body.record_id));
+    if(!item?.sourcing||item.record_id!==body.record_id||item.canonical_client_id!==body.canonical_client_id||item.request_id!==body.request_id||item.audience!=="public")return json({ok:false,error:"REQUEST_UNAVAILABLE"},409);
+    return json({ok:true});
+  }catch(error){return json({ok:false,error:"REQUEST_AUTHORITY_UNAVAILABLE"},error.status===404?404:503);}
+}

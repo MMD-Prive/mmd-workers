@@ -4,6 +4,7 @@ import { runInNewContext } from "node:vm";
 import worker from "../src/index.js";
 import { createJobRecord, parsePublicJobBriefV2 } from "../src/public-job-board-v2.js";
 import { handleJobBoardContactAlert } from "../../admin-worker/src/job-board-owner-publish.js";
+import { MMD_2027_LOGO } from "../../shared/mmd-2027-brand-assets.mjs";
 
 class MemoryR2 {
   constructor() { this.rows = new Map(); }
@@ -109,7 +110,7 @@ test("public recruitment short link opens a labelled intake without automatic Mo
   const created = await ownerCreate(testEnv, { world: "public", listing_kind: "recruitment", brief: "เปิดรับโมเดลใหม่สำหรับงานอีเวนต์", confidentiality: false });
   const landing = await worker.fetch(new Request(created.job.broadcast_url), testEnv);
   const markup = await landing.text();
-  assert.match(markup, /รอเปอร์ตรวจและจับคู่งาน/);
+  assert.match(markup, /ส่งโปรไฟล์และเวลาที่พร้อม เพื่อให้เราตรวจและจับคู่งาน/);
   assert.match(markup, /if \(true\) return/);
   assert.match(markup, /href="https:\/\/sigil.mmdbkk.com\/public\/api\/jobs\/JOB-20261001-DEMO01"/);
   const board = await call(testEnv, "/public/api/jobs");
@@ -127,8 +128,9 @@ test("job board keeps readable short-link headings and moves photo advice to the
   const landing = await worker.fetch(new Request(created.job.broadcast_url), testEnv);
   const landingHtml = await landing.text();
   assert.match(visibleText(landingHtml), /5 ชั่วโมง/);
-  assert.match(landingHtml, /\.card\[data-job-id\] h1\{color:#fff9ef!important\}/);
-  assert.match(landingHtml, /\.card\[data-job-id\] \.eyebrow\{color:#e5c57e!important\}/);
+  assert.match(landingHtml, /class="mmd-curated-job-board is-public"/);
+  assert.ok(landingHtml.includes(MMD_2027_LOGO));
+  assert.match(landingHtml, /curated-job-mark/);
   assert.match(visibleText(landingHtml), /ฝากลงชื่อ และส่งรูปโปรไฟล์/);
   const board = await call(testEnv, "/public/api/jobs");
   assert.match(visibleText(await board.text()), /5 ชั่วโมง/);
@@ -385,7 +387,7 @@ test("runtime fails closed without durable R2 or a strong signing secret", async
   assert.equal((await response.json()).error, "public_job_board_signing_unavailable");
 });
 
-test("owner short link renders a Per-led job-first landing", async () => {
+test("owner short link renders a Curated job-first landing", async () => {
   const testEnv = env();
   const created = await ownerCreate(testEnv, { id: "JOB-20261001-A1B2C3D4E5F6", world: "public", confidentiality: true });
   assert.equal(created.job.broadcast_url, "https://mmdbkk.com/j/A1B2C3D4E5F6");
@@ -394,9 +396,9 @@ test("owner short link renders a Per-led job-first landing", async () => {
   assert.equal(short.status, 200);
   assert.equal(short.headers.get("x-mmd-job-short-link"), "v2");
   const page = await short.text();
-  assert.match(page, /MMD JOB · CONFIDENTIAL/);
+  assert.match(page, /CURATED · CONFIDENTIAL/);
   assert.match(page, /ฝากลงชื่อ และส่งรูปโปรไฟล์/);
-  assert.match(page, /ที่นี่พี่เปอร์ดูแลงานให้ครับ/);
+  assert.match(page, /อ่านรายละเอียดและเงื่อนไขก่อนส่งความสนใจ/);
   assert.doesNotMatch(page, /t\.me\/per_mmd/);
   assert.doesNotMatch(page, /LINE ใช้ยืนยันตัวตน|ยืนยันตัวตน/);
   assert.doesNotMatch(page.replace(/<(style|script)[\s\S]*?<\/\1>|<!--[\s\S]*?-->/g, ""), /PRIVATE JOB|SIGIL · PRIVATE JOB/);
@@ -445,14 +447,14 @@ test("branded short link renders an existing canonical job created before aliase
   assert.match(page, /JOB-20260928-3DE86201F471/);
   assert.match(page, /สุขุมวิท/);
   assert.match(page, /miniapp\.line\.me\/2010864854-N34SgCqq/);
-  assert.match(page, /MMD JOB · CONFIDENTIAL/);
+  assert.match(page, /CURATED · CONFIDENTIAL/);
   assert.doesNotMatch(page.replace(/<(style|script)[\s\S]*?<\/\1>|<!--[\s\S]*?-->/g, ""), /PRIVATE JOB|SIGIL · PRIVATE JOB/);
   assert.doesNotMatch(page, /สวัสดีครับ|ยินดีที่ได้รู้จัก/);
   assert.match(page, /data-mmd-job-miniapp-handoff="v1"/);
   assert.match(page, /window\.location\.replace\(target\)/);
 });
 
-test("job board Welcome is Per-led and keeps Public plus Private in one feed", async () => {
+test("Curated job board keeps Public plus Private in one feed", async () => {
   const testEnv = env();
   const created = await ownerCreate(testEnv);
   assert.equal(created.job.public.title, "กินข้าว ลูกค้าเกย์ผู้ใหญ่ ขอหล่อ สูงหุ่นดี มีโปรไฟล์");
@@ -462,8 +464,9 @@ test("job board Welcome is Per-led and keeps Public plus Private in one feed", a
   const response = await call(testEnv, "/public/api/jobs", { headers: { cookie } });
   const html = await response.text();
   assert.equal(response.status, 200);
-  assert.match(html, /ที่นี่พี่เปอร์ดูแลงานให้ครับ/);
-  assert.match(html, /Public และ Private อยู่ในกระดานเดียวกัน/);
+  assert.match(html, /โอกาสร่วมงานที่ตรงกับคุณ/);
+  assert.ok(html.includes(MMD_2027_LOGO));
+  assert.match(html, /Public และ Private/);
   assert.match(html, /งานที่เปิดรับ · PUBLIC \+ PRIVATE/);
   assert.match(html, /PRIVATE JOB/);
   assert.match(html, /แตะเพื่อดูรายละเอียด/);
@@ -486,7 +489,7 @@ test("Model interest opens the compact form while existing fast-lane API remains
   const openedCookie = `${cookie}; ${reveal.headers.get("set-cookie").split(";", 1)[0]}`;
   const detail = await call(testEnv, "/public/api/jobs/JOB-20261001-DEMO01", { headers: { cookie: openedCookie } });
   const detailHtml = await detail.text();
-  assert.match(detailHtml, /งานนี้กำลังเปิดรับคนที่สนใจครับ/);
+  assert.match(detailHtml, /<h1>กินข้าว ลูกค้าเกย์ผู้ใหญ่ ขอหล่อ สูงหุ่นดี มีโปรไฟล์<\/h1>/);
   assert.match(detailHtml, /data-interest-cta[^>]*>ฝากลงชื่อ และส่งรูปโปรไฟล์<\/a>/);
 
   const apply = await call(testEnv, "/public/api/jobs/JOB-20261001-DEMO01/apply", { headers: { cookie: openedCookie } });
@@ -523,7 +526,8 @@ test("Public and Private share one feed while Private teaser leaks no sensitive 
   const page = await response.text();
   assert.match(page, /งานที่เปิดรับ · PUBLIC \+ PRIVATE/);
   assert.match(page, /PUBLIC JOB/);
-  assert.match(page, /PRIVATE JOB · 🔒/);
+  assert.match(page, /PRIVATE JOB/);
+  assert.doesNotMatch(visibleText(page), /🔒|🔐/);
   assert.match(page, /ดูรายละเอียดงาน/);
   assert.match(page, /ดูงาน Private · 10,000 ถึงตัว/);
   assert.doesNotMatch(page, /BUDGET · 10,000|ลูกค้า · ชาย|ลูกค้าเกย์ผู้ใหญ่/);
@@ -1126,4 +1130,48 @@ test("saved discreet contact notifies canonical Telegram once without personal d
     assert.notEqual(replay.status, 200);
     assert.equal(alerts.length, outcome === "not_configured" ? 0 : 1);
   }
+});
+
+test("confirmed recruitment copy removes only the old standalone test marker and preserves job facts and source", async () => {
+  const testEnv = env();
+  const id = "JOB-20261214-F7CC26695601";
+  const originalBrief = "งานตามโจทย์ลูกค้า\nพื้นที่สาทร · ทดสอบ\nทดสอบ";
+  const created = await ownerCreate(testEnv, {
+    id, world: "public", listing_kind: "recruitment", confidentiality: true,
+    title: "งานตามโจทย์ลูกค้า", brief: originalBrief,
+    area: "สาทร · ทดสอบ", listing_description: "รับสมัครตามโจทย์ลูกค้า\nทดสอบ",
+    date: "ศุกร์ 18 ธค 69", time: "20.00", duration: "5", compensation: "3,500", customer_count: 3,
+  });
+  const storedKey = "public-job-board/v2/jobs/" + id + ".json";
+  const before = new TextDecoder().decode(testEnv.PUBLIC_ACCESS_EVIDENCE.rows.get(storedKey).bytes);
+  const landing = await worker.fetch(new Request(created.job.broadcast_url), testEnv);
+  const text = visibleText(await landing.text());
+  assert.doesNotMatch(text, /ทดสอบ/);
+  assert.match(text, /สาทร/);
+  assert.match(text, /5 ชั่วโมง/);
+  assert.match(text, /3,500/);
+  const data = await (await call(testEnv, "/public/api/jobs/data")).json();
+  const projected = data.jobs.find(job => job.id === id);
+  assert.equal(projected.area, "สาทร");
+  assert.equal(projected.listing_description, "รับสมัครตามโจทย์ลูกค้า");
+  assert.equal(projected.world, "public");
+  assert.equal(projected.status, "published");
+  assert.equal(projected.customer_count, 3);
+  assert.equal(new TextDecoder().decode(testEnv.PUBLIC_ACCESS_EVIDENCE.rows.get(storedKey).bytes), before);
+  assert.equal(JSON.parse(before).protected.source_brief, originalBrief);
+
+  const titleRecord = JSON.parse(before);
+  titleRecord.public.title = "งานทดสอบเสียง";
+  await testEnv.PUBLIC_ACCESS_EVIDENCE.put(storedKey, JSON.stringify(titleRecord));
+  const retained = await (await call(testEnv, "/public/api/jobs/data")).json();
+  assert.equal(retained.jobs.find(job => job.id === id).title, "งานทดสอบเสียง");
+  await ownerCreate(testEnv, {
+    id: "JOB-20261214-A1B2C3D4E5F6", world: "public", listing_kind: "recruitment",
+    title: "งานอีกคำขอ", brief: originalBrief,
+    area: "สาทร · ทดสอบ", listing_description: "รับสมัครตามโจทย์ลูกค้า\nทดสอบ",
+  });
+  const unrelated = await (await call(testEnv, "/public/api/jobs/data")).json();
+  const otherJob = unrelated.jobs.find(job => job.id === "JOB-20261214-A1B2C3D4E5F6");
+  assert.equal(otherJob.area, "สาทร · ทดสอบ");
+  assert.equal(otherJob.listing_description, "รับสมัครตามโจทย์ลูกค้า\nทดสอบ");
 });

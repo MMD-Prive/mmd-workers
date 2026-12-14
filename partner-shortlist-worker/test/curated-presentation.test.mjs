@@ -1,0 +1,1070 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {JSDOM, VirtualConsole} from "jsdom";
+import {handleShortlist, hash} from "../src/index.js";
+import worker from "../src/worker.js";
+import {handlePublicJobBoardV2Request, createJobRecord} from "../../public-access-worker/src/public-job-board-v2.js";
+import {handleByYourRequestAdmin, checkCuratedRequestActive} from "../../admin-worker/src/by-your-request-admin.js";
+
+const ORIGIN = "https://mmdbkk.com";
+const COOKIE = "mmd_admin_gate_v1=fixture.owner.credential";
+const OWNER = "/v1/admin/model-selections/curated";
+const PARTICIPANT = "/v1/partner/model-selections/curated";
+const RECORD = "recAAAAAAAAAAAAAA";
+const CLIENT = "recBBBBBBBBBBBBBB";
+const OTHER = "recCCCCCCCCCCCCCC";
+const REQUEST = "req_0123456789abcdef";
+const SESSION = "sess_curated_qa_001";
+const PREFIX = "partner-shortlists/v1/curated/records/";
+const jpeg = new Uint8Array([255,216,255,224,0,1,2,3,255,217]);
+const webp = new TextEncoder().encode("RIFF0000WEBPfixture-preview");
+
+class Bucket {
+  rows = new Map();
+  serial = 0;
+  conflicts = 0;
+  readBarrier = null;
+  writeBarrier = null;
+
+  synchronizeNextReads(key, count = 2) {
+    let release;
+    const promise = new Promise(resolve => { release = resolve; });
+    this.readBarrier = {key, remaining: count, promise, release};
+  }
+
+  prioritizeNextWrite(key, first) {
+    let release;
+    const promise = new Promise(resolve => { release = resolve; });
+    this.writeBarrier = {key, first, promise, release};
+  }
+
+  async get(key) {
+    // Snapshot before the barrier so concurrent requests observe the same ETag.
+    const value = this.rows.get(key);
+    const barrier = this.readBarrier;
+    if (barrier && barrier.key === key) {
+      barrier.remaining -= 1;
+      if (barrier.remaining === 0) {
+        this.readBarrier = null;
+        barrier.release();
+      }
+      await barrier.promise;
+    }
+    if (!value) return null;
+    return {
+      ...value,
+      size: value.bytes.length,
+      body: new Response(value.bytes).body,
+      json: async () => JSON.parse(new TextDecoder().decode(value.bytes)),
+      text: async () => new TextDecoder().decode(value.bytes),
+    };
+  }
+
+  async put(key, value, options = {}) {
+    const barrier = this.writeBarrier;
+    let release;
+    if (barrier && barrier.key === key && options.onlyIf?.etagMatches) {
+      if (barrier.first(JSON.parse(value))) {
+        this.writeBarrier = null;
+        release = barrier.release;
+      } else {
+        await barrier.promise;
+      }
+    }
+    const previous = this.rows.get(key);
+    if ((options.onlyIf?.etagDoesNotMatch === "*" && previous) ||
+        (options.onlyIf?.etagMatches && options.onlyIf.etagMatches !== previous?.etag)) {
+      this.conflicts += 1;
+      release?.();
+      return null;
+    }
+    const row = {
+      key,
+      bytes: typeof value === "string" ? new TextEncoder().encode(value) : new Uint8Array(value),
+      etag: String(++this.serial),
+      httpMetadata: options.httpMetadata || {},
+      customMetadata: options.customMetadata || {},
+    };
+    this.rows.set(key, row);
+    release?.();
+    return {etag: row.etag};
+  }
+
+  async list({prefix = "", limit = 1000} = {}) {
+    return {objects: [...this.rows.values()].filter(row => row.key.startsWith(prefix)).slice(0, limit), truncated: false};
+  }
+}
+
+async function fixture() {
+  const bucket = new Bucket();
+  const source = new Bucket();
+  const sourceHash = await hash(jpeg);
+  const root = "public-job-board/v2/";
+  const requestPayload = {
+    schema: "mmd_customer_request_v1",
+    request_type: "your_request",
+    request_id: REQUEST,
+    canonical_client_id: CLIENT,
+    line_user_id: "U" + "a".repeat(32),
+    status: "received",
+    model: {
+      display_name: "หาโมเดลใหม่ตามสเปก",
+      audience: "public",
+      reason: "คำขอหาโมเดลใหม่ สเปก พิธีกร งบรวม 12,000 บาท วันเวลา 2030-12-15 18:00 (Asia/Bangkok) ย่าน สาทร",
+    },
+  };
+  const job = createJobRecord({id: "JOB-TEST-CURATED", world: "public", listing_kind: "recruitment", status: "published", brief: "งานทดสอบ"});
+  await source.put(root + "jobs/" + job.id + ".json", JSON.stringify(job));
+  const rows = ["APP-FIRST", "APP-SECOND"].map((application_ref, index) => ({
+    schema: "mmd_public_job_board_v2.application",
+    job_id: job.id,
+    application_ref,
+    submission_status: "submitted",
+    workflow_status: "candidate_pending_owner",
+    applicant: {
+      nickname: "Original" + index,
+      line_id: "do-not-expose-line",
+      phone: "do-not-expose-phone",
+      age: 27,
+      height_cm: 180,
+      share_profile_consent: true,
+    },
+    uploads: [{slot: 1, content_type: "image/jpeg", sha256: sourceHash}],
+  }));
+  const saveRow = async row => source.put(root + "applications/" + job.id + "/" + row.application_ref + ".json", JSON.stringify(row));
+  for (const row of rows) await saveRow(row);
+  const sourceEnv = {
+    PUBLIC_ACCESS_EVIDENCE: source,
+    PUBLIC_JOB_BOARD_SIGNING_SECRET: "local-fixture-signing-secret-at-least-32",
+    INTERNAL_TOKEN: "fixture-owner",
+  };
+  const adminEnv = {
+    AIRTABLE_API_KEY: "fixture",
+    AIRTABLE_BASE_ID: "fixture",
+    AIRTABLE_HTTP: {fetch: async () => Response.json({id: RECORD, fields: {payload_json: JSON.stringify(requestPayload)}})},
+  };
+  const paymentAuthority = {
+    status: 200,
+    requests: [],
+    payment: {
+      session_id: SESSION, currency: "THB", total_thb: 10000,
+      deposit_thb: 2000, balance_thb: 8000, remaining_thb: 10000, verified_paid_thb: 0,
+      proof_received: false, stage: "deposit", status: "awaiting_deposit", can_pay: true,
+      checkout_url: ORIGIN + "/sigil/pay?t=fixturetoken",
+      recovery_url: ORIGIN + "/sigil/recovery?t=fixturetoken",
+      balance_due_when: "before_start",
+    },
+  };
+  const env = {
+    SHORTLIST_STORE: bucket,
+    IMAGES: {input: () => ({transform: () => ({output: async () => ({response: () => new Response(webp, {headers: {"content-type": "image/webp"}})})})})},
+    PUBLIC_JOB_BOARD_SOURCE: {fetch: request => handlePublicJobBoardV2Request(request, sourceEnv)},
+    ADMIN: {fetch: async request => {
+      const url = new URL(request.url);
+      if (url.hostname === "curated-selection-admin.internal" && url.pathname === "/__internal/admin/curated-payment-check") {
+        assert.equal(request.headers.get("x-mmd-service-caller"), "partner-shortlist-worker");
+        const body = await request.json();
+        paymentAuthority.requests.push(body);
+        assert.equal(body.canonical_client_id, CLIENT);
+        return Response.json(paymentAuthority.status === 200 ? {ok: true, payment: paymentAuthority.payment} : {ok: false, error: "fixture_payment_unavailable"}, {status: paymentAuthority.status});
+      }
+      if (url.hostname === "curated-selection-admin.internal") return checkCuratedRequestActive(request, adminEnv);
+      assert.equal(request.headers.get("cookie"), COOKIE);
+      if (url.pathname === "/v1/admin/compcards/config") return Response.json({ok: true, drive_roots: []});
+      if (url.pathname === "/v1/admin/my-mmd/your-request") return handleByYourRequestAdmin(request, adminEnv, {id: "owner-fixture", role: "owner"});
+      if (url.pathname.endsWith("/candidates")) return Response.json({ok: true, job, candidates: rows, next_cursor: null});
+      if (url.pathname.endsWith("/media/1")) return new Response(jpeg, {headers: {"content-type": "image/jpeg"}});
+      return Response.json({ok: false}, {status: 404});
+    }},
+  };
+  const owner = (input = {}, method = "POST") => handleShortlist(new Request(
+    ORIGIN + OWNER + (method === "GET" ? "?record_id=" + RECORD : ""),
+    {
+      method,
+      headers: {cookie: COOKIE, ...(method === "POST" ? {origin: ORIGIN, "content-type": "application/json"} : {})},
+      ...(method === "POST" ? {body: JSON.stringify(input)} : {}),
+    },
+  ), env);
+  const participant = (id, token, action, extra) => handleShortlist(new Request(ORIGIN + PARTICIPANT + "/" + id + "/" + action, {
+    method: extra === undefined ? "GET" : "POST",
+    headers: {
+      authorization: "Bearer " + token,
+      ...(extra === undefined ? {} : {origin: ORIGIN, "content-type": "application/json"}),
+    },
+    ...(extra === undefined ? {} : {body: JSON.stringify(extra)}),
+  }), env);
+  const specs = rows.map((row, index) => ({
+    job_id: job.id,
+    application_ref: row.application_ref,
+    slots: [1],
+    display_name: "Model " + index,
+    reviewed: true,
+    guest_share: true,
+    guest_consent_reference: "owner-group-consent-fixture",
+  }));
+  const participants = Array.from({length: 3}, (_, index) => ({
+    label: "ผู้เลือก " + (index + 1),
+    brief: "เงื่อนไขเฉพาะคน " + (index + 1),
+  }));
+  const brief = {title: "Selection กลุ่มทดสอบ", details: "เลือกคนที่สนใจตามลำดับ พร้อมระบุเงื่อนไขส่วนตัว", selection_limit: 2};
+  const generate = (overrides = {}) => owner({action: "generate", record_id: RECORD, candidates: specs, brief, participants, ...overrides});
+  const inspect = async () => jsonResponse(await owner({}, "GET"));
+  return {bucket, source, env, sourceEnv, adminEnv, paymentAuthority, requestPayload, job, rows, specs, participants, brief, saveRow, owner, participant, generate, inspect};
+}
+
+async function jsonResponse(response, expected = 200) {
+  const text = await response.text();
+  assert.equal(response.status, expected, text);
+  return JSON.parse(text);
+}
+
+function invitationDetails(invitation) {
+  const url = new URL(invitation.url);
+  const fragment = new URLSearchParams(url.hash.slice(1));
+  assert.equal(url.origin, ORIGIN);
+  assert.equal(url.pathname, "/partner/models");
+  assert.equal(url.searchParams.get("curated"), "selection");
+  const id = fragment.get("p");
+  const participantId = fragment.get("u");
+  const token = fragment.get("t");
+  assert.match(id, /^[a-f0-9]{32}$/);
+  assert.match(participantId, /^[a-f0-9]{32}$/);
+  assert.match(token, /^[A-Za-z0-9_-]{43}$/);
+  assert.equal(participantId, invitation.participant_id);
+  assert.equal(url.searchParams.has("t"), false);
+  assert.equal(url.searchParams.has("token"), false);
+  return {id, participantId, token};
+}
+
+async function create(fixtureValue, overrides) {
+  const data = await jsonResponse(await fixtureValue.generate(overrides), 201);
+  return {...data, links: data.invitations.map(invitationDetails)};
+}
+
+const viewFor = async (f, link) => jsonResponse(await f.participant(link.id, link.token, "view"));
+const saveFor = (f, link, view, overrides = {}) => f.participant(link.id, link.token, "save", {
+  operation_id: "fixture-operation-000001",
+  revision: view.participant.revision,
+  model_ids: [view.models[0].id],
+  note: "ข้อความของผู้เลือก",
+  no_match: false,
+  status: "submitted",
+  ...overrides,
+});
+const storedFor = async (f, id) => (await f.bucket.get(PREFIX + id + ".json")).json();
+
+test("generation requires reviewed group consent, a shared brief, and 3 to 5 individually labelled participants", async () => {
+  const f = await fixture();
+  for (const count of [2, 6]) {
+    const participants = Array.from({length: count}, (_, index) => ({label: "ผู้เลือก " + index}));
+    assert.equal((await f.generate({participants})).status, 400);
+  }
+  assert.equal((await f.generate({participants: [f.participants[0], f.participants[0], f.participants[2]]})).status, 400);
+  assert.equal((await f.generate({participants: [{label: ""}, ...f.participants.slice(1)]})).status, 400);
+  assert.equal((await f.generate({brief: {...f.brief, title: ""}})).status, 400);
+  assert.equal((await f.generate({brief: {...f.brief, details: ""}})).status, 400);
+  assert.equal((await f.generate({brief: {...f.brief, selection_limit: 6}})).status, 400);
+  assert.equal((await f.generate({candidates: [{...f.specs[0], reviewed: false}]})).status, 400);
+  assert.equal((await f.generate({candidates: [{...f.specs[0], guest_consent_reference: ""}]})).status, 400);
+  const unshared = await f.generate({candidates: [{...f.specs[0], guest_share: false}]});
+  assert.ok([400, 403].includes(unshared.status), await unshared.text());
+  assert.equal([...f.bucket.rows.keys()].filter(key => key.startsWith(PREFIX)).length, 0);
+
+  const five = await create(f, {participants: Array.from({length: 5}, (_, index) => ({label: "ผู้เลือก " + (index + 1)}))});
+  assert.equal(five.invitations.length, 5);
+  assert.equal(five.item.summary.total, 5);
+  assert.equal(new Set(five.links.map(link => link.participantId)).size, 5);
+  assert.equal(new Set(five.links.map(link => link.token)).size, 5);
+});
+
+test("three private links open without MY MMD and expose only approved previews and the holder's own response", async () => {
+  const f = await fixture();
+  const created = await create(f);
+  assert.equal(created.invitations.length, 3);
+  assert.equal(created.item.models.length, 2);
+  assert.equal(created.item.summary.total, 3);
+  assert.equal(created.item.summary.submitted, 0);
+  assert.equal(created.item.summary.pending, 3);
+  assert.equal(created.item.request_active, true);
+  assert.equal((await f.generate()).status, 409);
+  const views = await Promise.all(created.links.map(link => viewFor(f, link)));
+  for (let index = 0; index < views.length; index += 1) {
+    const view = views[index];
+    assert.equal(view.participant.id, created.links[index].participantId);
+    assert.equal(view.participant.label, f.participants[index].label);
+    assert.equal(view.participant.brief, f.participants[index].brief);
+    assert.equal(view.participant.status, "pending");
+    assert.equal(view.participant.role, index === 0 ? "primary" : "participant");
+    assert.equal(view.participant.response, null);
+    assert.equal(view.models.length, 2);
+    assert.deepEqual(view.brief, f.brief);
+    assert.doesNotMatch(JSON.stringify(view), /do-not-expose|canonical_client_id|application_ref|sourceHash|consent-fixture|tokenHash|receipts/);
+    assert.equal("participants" in view, false);
+    assert.equal("summary" in view, false);
+    assert.equal("invitations" in view, false);
+    for (let other = 0; other < views.length; other += 1) {
+      if (other !== index) assert.equal(JSON.stringify(view).includes(f.participants[other].brief), false);
+    }
+  }
+  const media = await f.participant(created.links[0].id, created.links[0].token, "media/" + views[0].models[0].photos[0].id);
+  assert.equal(media.status, 200);
+  assert.equal(media.headers.get("content-type"), "image/webp");
+  assert.match(media.headers.get("cache-control"), /no-store/);
+  assert.deepEqual(new Uint8Array(await media.arrayBuffer()), webp);
+  assert.equal((await f.participant(created.links[0].id, created.links[0].token, "media/" + "f".repeat(32))).status, 404);
+  const stored = JSON.stringify(await storedFor(f, created.links[0].id));
+  for (const link of created.links) assert.equal(stored.includes(link.token), false, "raw link token must not be stored");
+  const inspected = JSON.stringify(await f.inspect());
+  for (const link of created.links) assert.equal(inspected.includes(link.token), false, "readback must not reissue tokens");
+});
+
+test("drafts, ranked submissions and explicit no-match remain distinct and aggregate by person", async () => {
+  const f = await fixture();
+  const {links} = await create(f);
+  const first = await viewFor(f, links[0]);
+  const ranked = [first.models[1].id, first.models[0].id];
+  const draft = await jsonResponse(await saveFor(f, links[0], first, {model_ids: ranked, status: "draft", note: "ตัวเลือกสำรอง"}));
+  assert.equal(draft.participant.status, "draft");
+  assert.deepEqual(draft.participant.response.modelIds, ranked);
+  assert.equal((await f.inspect()).item.summary.submitted, 0);
+  const restored = await viewFor(f, links[0]);
+  assert.deepEqual(restored.participant.response.modelIds, ranked);
+  const submitted = await jsonResponse(await saveFor(f, links[0], restored, {operation_id: "fixture-operation-submit-01", model_ids: ranked, note: "อันดับหนึ่งและสำรอง"}));
+  assert.equal(submitted.participant.status, "submitted");
+  assert.ok(submitted.participant.response.submittedAt);
+  const second = await viewFor(f, links[1]);
+  await jsonResponse(await saveFor(f, links[1], second, {model_ids: [first.models[1].id], note: "คนที่สองเลือกตรงกัน"}));
+  const third = await viewFor(f, links[2]);
+  assert.equal((await saveFor(f, links[2], third, {model_ids: [], no_match: false})).status, 400);
+  assert.equal((await saveFor(f, links[2], third, {model_ids: [], no_match: true, note: ""})).status, 400);
+  assert.equal((await saveFor(f, links[2], third, {no_match: true})).status, 400);
+  await jsonResponse(await saveFor(f, links[2], third, {model_ids: [], no_match: true, note: "ยังไม่มีคนที่ตรงโจทย์ ขอคนที่สื่อสารภาษาอังกฤษได้"}));
+  const {item} = await f.inspect();
+  assert.equal(item.summary.submitted, 3);
+  assert.equal(item.summary.pending, 0);
+  assert.equal(item.participants[2].response.noMatch, true);
+  assert.deepEqual(item.participants[2].response.modelIds, []);
+  const top = item.summary.ranking.find(row => row.model_id === first.models[1].id);
+  assert.equal(top.votes, 2);
+  assert.equal(top.first_choices, 2);
+  const reserve = item.summary.ranking.find(row => row.model_id === first.models[0].id);
+  assert.equal(reserve.votes, 1);
+  assert.equal(reserve.first_choices, 0);
+  const own = await viewFor(f, links[0]);
+  assert.equal(JSON.stringify(own).includes("คนที่สองเลือกตรงกัน"), false);
+  assert.equal(JSON.stringify(own).includes("ขอคนที่สื่อสารภาษาอังกฤษได้"), false);
+});
+
+test("a participant can save an empty draft and revise before expiry; the brief's selection limit is enforced", async () => {
+  const f = await fixture();
+  const {links} = await create(f, {brief: {...f.brief, selection_limit: 1}});
+  const view = await viewFor(f, links[0]);
+  const empty = await jsonResponse(await saveFor(f, links[0], view, {model_ids: [], note: "กำลังพิจารณา", status: "draft"}));
+  assert.deepEqual(empty.participant.response.modelIds, []);
+  assert.equal(empty.participant.status, "draft");
+  const refreshed = await viewFor(f, links[0]);
+  assert.equal((await saveFor(f, links[0], refreshed, {operation_id: "fixture-operation-too-many", model_ids: view.models.map(model => model.id)})).status, 400);
+  const sent = await jsonResponse(await saveFor(f, links[0], refreshed, {operation_id: "fixture-operation-first-send"}));
+  assert.equal(sent.participant.status, "submitted");
+  const submittedView = await viewFor(f, links[0]);
+  await jsonResponse(await saveFor(f, links[0], submittedView, {operation_id: "fixture-operation-revise-01", model_ids: [view.models[1].id], note: "เปลี่ยนตัวเลือก"}));
+  const {item} = await f.inspect();
+  assert.equal(item.summary.submitted, 1);
+  assert.equal(item.summary.pending, 2);
+  assert.deepEqual(item.participants[0].response.modelIds, [view.models[1].id]);
+  assert.equal(item.summary.ranking.find(row => row.model_id === view.models[1].id).votes, 1);
+  assert.equal(item.summary.ranking.find(row => row.model_id === view.models[0].id)?.votes || 0, 0);
+});
+
+test("idempotency is per participant, stale edits cannot overwrite, and replay does not roll back a later response", async () => {
+  const f = await fixture();
+  const {links} = await create(f);
+  const original = await viewFor(f, links[0]);
+  const first = await jsonResponse(await saveFor(f, links[0], original));
+  const duplicate = await jsonResponse(await saveFor(f, links[0], original));
+  assert.equal(duplicate.duplicate, true);
+  assert.equal(duplicate.receipt_id, first.receipt_id);
+  assert.equal((await saveFor(f, links[0], original, {note: "เปลี่ยนเนื้อหาของ operation เดิม"})).status, 409);
+  const stale = await jsonResponse(await saveFor(f, links[0], original, {operation_id: "fixture-operation-stale-001"}), 409);
+  assert.equal(stale.error, "revision_conflict");
+  const anotherPerson = await viewFor(f, links[1]);
+  await jsonResponse(await saveFor(f, links[1], anotherPerson));
+  const current = await viewFor(f, links[0]);
+  const revised = await jsonResponse(await saveFor(f, links[0], current, {operation_id: "fixture-operation-new-00001", model_ids: [original.models[1].id], note: "คำตอบล่าสุด"}));
+  const replay = await jsonResponse(await saveFor(f, links[0], original));
+  assert.equal(replay.duplicate, true);
+  assert.equal(replay.receipt_id, first.receipt_id);
+  assert.equal(replay.participant.revision, revised.participant.revision);
+  assert.equal(replay.participant.response.note, "คำตอบล่าสุด");
+  assert.deepEqual((await viewFor(f, links[0])).participant.response.modelIds, [original.models[1].id]);
+  assert.equal((await f.inspect()).item.summary.submitted, 2);
+});
+
+test("simultaneous submissions by different participants merge without losing a person's answer", async () => {
+  const f = await fixture();
+  const {links} = await create(f);
+  const first = await viewFor(f, links[0]);
+  const second = await viewFor(f, links[1]);
+  f.bucket.synchronizeNextReads(PREFIX + links[0].id + ".json");
+  const responses = await Promise.all([
+    saveFor(f, links[0], first, {note: "คำตอบพร้อมกันคนหนึ่ง"}),
+    saveFor(f, links[1], second, {model_ids: [second.models[1].id], note: "คำตอบพร้อมกันคนสอง"}),
+  ]);
+  for (const response of responses) await jsonResponse(response);
+  assert.ok(f.bucket.conflicts >= 1, "the test must exercise a real conditional-write collision");
+  const {item} = await f.inspect();
+  assert.equal(item.summary.submitted, 2);
+  assert.equal(item.participants[0].response.note, "คำตอบพร้อมกันคนหนึ่ง");
+  assert.equal(item.participants[1].response.note, "คำตอบพร้อมกันคนสอง");
+  assert.deepEqual(item.participants[0].response.modelIds, [first.models[0].id]);
+  assert.deepEqual(item.participants[1].response.modelIds, [second.models[1].id]);
+});
+
+test("two tabs for one participant cannot overwrite each other, while identical concurrent retries return one receipt", async () => {
+  const f = await fixture();
+  const {links} = await create(f);
+  const original = await viewFor(f, links[0]);
+  f.bucket.synchronizeNextReads(PREFIX + links[0].id + ".json");
+  const competing = await Promise.all([
+    saveFor(f, links[0], original, {operation_id: "fixture-tab-one-operation", note: "แท็บแรก"}),
+    saveFor(f, links[0], original, {operation_id: "fixture-tab-two-operation", note: "แท็บสอง"}),
+  ]);
+  assert.deepEqual(competing.map(response => response.status).sort(), [200, 409]);
+  const latest = await viewFor(f, links[1]);
+  f.bucket.synchronizeNextReads(PREFIX + links[0].id + ".json");
+  const duplicates = await Promise.all([
+    saveFor(f, links[1], latest),
+    saveFor(f, links[1], latest),
+  ]);
+  const payloads = await Promise.all(duplicates.map(response => jsonResponse(response)));
+  assert.equal(payloads[0].receipt_id, payloads[1].receipt_id);
+  assert.equal(payloads.filter(payload => payload.duplicate).length, 1);
+  assert.equal((await f.inspect()).item.summary.submitted, 2);
+});
+
+test("bearers cannot select another participant, issue invitations or use the removed member RPC", async () => {
+  const f = await fixture();
+  const {links} = await create(f);
+  const original = await viewFor(f, links[0]);
+  for (const extra of [
+    {participant_id: links[1].participantId},
+    {client_id: OTHER},
+    {request_id: "req_not_the_same_request"},
+  ]) {
+    assert.equal((await saveFor(f, links[0], original, extra)).status, 400);
+  }
+  assert.equal((await viewFor(f, links[1])).participant.status, "pending");
+  assert.equal((await f.participant(links[0].id, links[0].token, "share", {})).status, 404);
+  assert.equal((await f.participant(links[0].id, links[0].token, "rotate_link", {})).status, 404);
+  const withoutBearer = await handleShortlist(new Request(ORIGIN + PARTICIPANT + "/" + links[0].id + "/view"), f.env);
+  assert.equal(withoutBearer.status, 401);
+  const queryToken = await handleShortlist(new Request(ORIGIN + PARTICIPANT + "/" + links[0].id + "/view?t=" + links[0].token, {
+    headers: {authorization: "Bearer " + links[0].token},
+  }), f.env);
+  assert.equal(queryToken.status, 400);
+  const unauthorizedOwner = await handleShortlist(new Request(ORIGIN + OWNER + "?record_id=" + RECORD, {
+    headers: {authorization: "Bearer " + links[0].token},
+  }), f.env);
+  assert.ok([401, 403].includes(unauthorizedOwner.status));
+  const oldRpc = new Request("https://curated-selection.internal/__internal/curated-selection", {
+    method: "POST",
+    headers: {"content-type": "application/json", "x-mmd-service-caller": "member-pages-worker"},
+    body: JSON.stringify({action: "view", client_id: CLIENT, request_id: REQUEST}),
+  });
+  assert.ok([403, 404].includes((await handleShortlist(oldRpc, f.env)).status));
+});
+
+test("owner revoke and link rotation win safely against stale writes or preserve a submission that wins first", async () => {
+  for (const action of ["revoke", "rotate_link"]) {
+    for (const firstWriter of ["owner", "participant"]) {
+      const f = await fixture();
+      const {links} = await create(f);
+      const view = await viewFor(f, links[0]);
+      const key = PREFIX + links[0].id + ".json";
+      const original = await storedFor(f, links[0].id);
+      f.bucket.synchronizeNextReads(key);
+      f.bucket.prioritizeNextWrite(key, value => firstWriter === "participant"
+        ? value.participants[0].status === "submitted"
+        : action === "revoke"
+          ? value.state === "revoked"
+          : value.participants[0].tokenHash !== original.participants[0].tokenHash);
+      const [participantResponse, ownerResponse] = await Promise.all([
+        saveFor(f, links[0], view, {note: "คำตอบขณะจัดการลิงก์"}),
+        f.owner({action, record_id: RECORD, participant_id: links[0].participantId}),
+      ]);
+      const ownerData = await jsonResponse(ownerResponse);
+      assert.equal(participantResponse.status, firstWriter === "participant" ? 200 : 410,
+        action + " / " + firstWriter + " / " + await participantResponse.text());
+      assert.ok(f.bucket.conflicts >= 1, "the stale conditional write must collide");
+      const after = (await f.inspect()).item;
+      assert.equal(after.summary.submitted, firstWriter === "participant" ? 1 : 0);
+      if (firstWriter === "participant") assert.equal(after.participants[0].response.note, "คำตอบขณะจัดการลิงก์");
+      assert.equal((await f.participant(links[0].id, links[0].token, "view")).status, 410);
+      if (action === "revoke") {
+        assert.equal(after.state, "revoked");
+      } else {
+        const replacement = invitationDetails(ownerData.invitations[0]);
+        assert.equal((await viewFor(f, replacement)).participant.status, firstWriter === "participant" ? "submitted" : "pending");
+      }
+    }
+  }
+});
+
+test("owner rotates only one link and retains its response; revoke closes all links without deleting replies", async () => {
+  const f = await fixture();
+  const {links} = await create(f);
+  const initial = await viewFor(f, links[0]);
+  await jsonResponse(await saveFor(f, links[0], initial, {note: "คำตอบที่ต้องเก็บ"}));
+  const rotated = await jsonResponse(await f.owner({action: "rotate_link", record_id: RECORD, participant_id: links[0].participantId}));
+  assert.equal(rotated.invitations.length, 1);
+  const replacement = invitationDetails(rotated.invitations[0]);
+  assert.equal(replacement.participantId, links[0].participantId);
+  assert.notEqual(replacement.token, links[0].token);
+  assert.equal((await f.participant(links[0].id, links[0].token, "view")).status, 410);
+  const current = await viewFor(f, replacement);
+  assert.equal(current.participant.response.note, "คำตอบที่ต้องเก็บ");
+  assert.equal((await viewFor(f, links[1])).participant.status, "pending");
+  const revoked = await jsonResponse(await f.owner({action: "revoke", record_id: RECORD}));
+  assert.equal(revoked.item.state, "revoked");
+  assert.equal(revoked.item.participants[0].response.note, "คำตอบที่ต้องเก็บ");
+  assert.equal(revoked.item.summary.submitted, 1);
+  for (const link of [replacement, links[1], links[2]]) {
+    assert.equal((await f.participant(link.id, link.token, "view")).status, 410);
+    assert.equal((await f.participant(link.id, link.token, "media/" + initial.models[0].photos[0].id)).status, 410);
+    assert.equal((await saveFor(f, link, current)).status, 410);
+  }
+  const readback = await f.inspect();
+  assert.equal(readback.item.participants.length, 3);
+  assert.equal(readback.item.participants[0].response.note, "คำตอบที่ต้องเก็บ");
+});
+
+test("source withdrawal, request closure and reassignment stop participant access but closed requests retain owner readback", async () => {
+  const f = await fixture();
+  const {links} = await create(f);
+  const view = await viewFor(f, links[0]);
+  await jsonResponse(await saveFor(f, links[0], view, {note: "อ่านย้อนหลังได้"}));
+  f.rows[0].applicant.share_profile_consent = false;
+  await f.saveRow(f.rows[0]);
+  assert.equal((await f.participant(links[0].id, links[0].token, "view")).status, 409);
+  assert.equal((await f.participant(links[0].id, links[0].token, "media/" + view.models[0].photos[0].id)).status, 409);
+  assert.equal((await saveFor(f, links[1], view)).status, 409);
+  f.rows[0].applicant.share_profile_consent = true;
+  await f.saveRow(f.rows[0]);
+  f.requestPayload.canonical_client_id = OTHER;
+  assert.equal((await f.participant(links[0].id, links[0].token, "view")).status, 410);
+  f.requestPayload.canonical_client_id = CLIENT;
+  f.requestPayload.status = "closed";
+  assert.equal((await f.participant(links[0].id, links[0].token, "view")).status, 410);
+  const closed = await f.inspect();
+  assert.equal(closed.item.request_active, false);
+  assert.equal(closed.item.participants[0].response.note, "อ่านย้อนหลังได้");
+  const rotateClosed = await f.owner({action: "rotate_link", record_id: RECORD, participant_id: links[0].participantId});
+  assert.ok([409, 410].includes(rotateClosed.status), await rotateClosed.text());
+  assert.equal((await f.owner({action: "revoke", record_id: RECORD})).status, 200);
+
+  const privateFixture = await fixture();
+  privateFixture.requestPayload.model.audience = "private";
+  assert.equal((await privateFixture.generate()).status, 403);
+  const callback = await fixture();
+  callback.rows[0].application_kind = "direct_contact";
+  await callback.saveRow(callback.rows[0]);
+  assert.equal((await callback.generate({candidates: [callback.specs[0]]})).status, 409);
+});
+
+test("expired presentations deny photos and submissions without clearing owner results", async () => {
+  const f = await fixture();
+  const {links} = await create(f);
+  const view = await viewFor(f, links[0]);
+  await jsonResponse(await saveFor(f, links[0], view));
+  const stored = await storedFor(f, links[0].id);
+  stored.expiresAt = "2000-01-01T00:00:00.000Z";
+  await f.bucket.put(PREFIX + links[0].id + ".json", JSON.stringify(stored), {httpMetadata: {contentType: "application/json"}});
+  assert.equal((await f.participant(links[0].id, links[0].token, "view")).status, 410);
+  assert.equal((await f.participant(links[0].id, links[0].token, "media/" + view.models[0].photos[0].id)).status, 410);
+  assert.equal((await saveFor(f, links[0], view)).status, 410);
+  assert.equal((await f.inspect()).item.summary.submitted, 1);
+});
+
+test("standalone shell has no member routes or sample profiles and preserves the owner gate", async () => {
+  const f = await fixture();
+  const page = await worker.fetch(new Request(ORIGIN + "/partner/models?curated=selection"), f.env);
+  const html = await page.text();
+  assert.equal(page.status, 200);
+  assert.match(html, /CURATED SELECTION/);
+  assert.match(html, /nonce=/);
+  assert.match(page.headers.get("content-security-policy"), /script-src 'nonce-/);
+  assert.doesNotMatch(html, /Original0|do-not-expose|\/member\/api|\/my-mmd|curated=member|curated=guest|localStorage/);
+  const scripts = [...html.matchAll(/<script nonce="[^"]+">([\s\S]*?)<\/script>/g)];
+  assert.ok(scripts.length >= 1);
+  for (const script of scripts) assert.doesNotThrow(() => new Function(script[1]));
+  const ownerForbidden = await handleByYourRequestAdmin(
+    new Request(ORIGIN + "/v1/admin/my-mmd/your-request?presentation_record=" + RECORD),
+    f.adminEnv,
+    {id: "admin", role: "admin"},
+  );
+  assert.equal(ownerForbidden.status, 403);
+});
+
+async function until(check, message = "UI did not settle") {
+  for (let attempt = 0; attempt < 160; attempt += 1) {
+    if (check()) return;
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+  assert.ok(check(), message);
+}
+
+async function clientPage(t, f, invitation, options = {}) {
+  const url = options.url || invitation.url;
+  const response = await worker.fetch(new Request(url), f.env);
+  const html = await response.text();
+  const calls = [], assets = [], errors = [], pendingFetches = new Set(), console = new VirtualConsole();
+  console.on("jsdomError", error => errors.push(error));
+  let objectSequence = 0;
+  const dom = new JSDOM(html, {
+    url, runScripts: "dangerously", pretendToBeVisual: true, virtualConsole: console,
+    beforeParse(window) {
+      Object.defineProperty(window, "crypto", {value: globalThis.crypto});
+      window.AbortController = AbortController;
+      window.URL.createObjectURL = () => "blob:" + ORIGIN + "/fixture-" + (++objectSequence);
+      window.URL.revokeObjectURL = () => {};
+      window.matchMedia = () => ({matches: true});
+      window.HTMLElement.prototype.scrollIntoView = () => {};
+      window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+      window.HTMLDialogElement.prototype.close = function () { this.open = false; };
+      const src = Object.getOwnPropertyDescriptor(window.HTMLImageElement.prototype, "src");
+      Object.defineProperty(window.HTMLImageElement.prototype, "src", {
+        ...src,
+        set(value) { assets.push({src: value, location: window.location.href}); src.set.call(this, value); },
+      });
+      for (const [key, value] of Object.entries(options.storage || {})) window.sessionStorage.setItem(key, value);
+      window.fetch = (path, init = {}) => {
+        const target = new URL(path, window.location.href);
+        const headers = new Headers(init.headers);
+        if (init.method === "POST") headers.set("origin", ORIGIN);
+        const request = new Request(target, {...init, headers});
+        const call = {path: target.pathname, method: request.method, payload: init.body ? JSON.parse(init.body) : null, authorization: headers.get("authorization")};
+        calls.push(call);
+        const invoke = () => handleShortlist(request, f.env);
+        const pending = Promise.resolve().then(() => options.fetch ? options.fetch({call, invoke, window}) : invoke());
+        pendingFetches.add(pending);
+        pending.then(() => pendingFetches.delete(pending), () => pendingFetches.delete(pending));
+        return pending;
+      };
+    },
+  });
+  t.after(async () => {
+    // A real page lifecycle suspends the UI before the document disappears.
+    // Drain response/body continuations so jsdom's removed document is never
+    // mistaken for an application error from a still-pending payment refresh.
+    dom.window.dispatchEvent(new dom.window.PageTransitionEvent("pagehide", {persisted: false}));
+    for (let turn = 0; turn < 3; turn += 1) {
+      await Promise.allSettled([...pendingFetches]);
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    dom.window.close();
+  });
+  return {dom, window: dom.window, q: id => dom.window.document.getElementById(id), calls, assets, errors};
+}
+
+function typeNote(ui, value) {
+  ui.q("note").value = value;
+  ui.q("note").dispatchEvent(new ui.window.Event("input", {bubbles: true}));
+}
+
+function choose(ui, id) {
+  const button = ui.window.document.querySelector('[data-choose="' + id + '"]');
+  assert.ok(button);
+  assert.equal(button.disabled, false);
+  button.click();
+}
+
+test("client clears invitation credentials before assets and keeps each participant's session separate", async t => {
+  const f = await fixture();
+  const created = await create(f);
+  const ui = await clientPage(t, f, created.invitations[0]);
+  await until(() => !ui.q("workspace").hidden);
+  assert.equal(ui.window.location.hash, "");
+  assert.equal(ui.window.location.href.includes(created.links[0].token), false);
+  assert.ok(ui.assets.length >= 1);
+  assert.ok(ui.assets.every(asset => !asset.location.includes(created.links[0].token)));
+  const storageKey = "mmd-curated-selection:" + created.links[0].id + ":" + created.links[0].participantId;
+  assert.equal(ui.window.sessionStorage.getItem(storageKey), created.links[0].token);
+  assert.ok(ui.calls.every(call => call.authorization === "Bearer " + created.links[0].token));
+  const secondAddress = new URL(created.invitations[1].url);
+  secondAddress.hash = "";
+  secondAddress.searchParams.set("p", created.links[1].id);
+  secondAddress.searchParams.set("u", created.links[1].participantId);
+  const second = await clientPage(t, f, created.invitations[1], {url: secondAddress.href, storage: {[storageKey]: created.links[0].token}});
+  assert.equal(second.q("workspace").hidden, true);
+  assert.match(second.q("gate-title").textContent, /กรุณาเปิดลิงก์สำหรับคุณ/);
+  assert.equal(second.calls.length, 0, "one person's token must not be reused for another link");
+  assert.equal(ui.errors.length, 0);
+});
+
+test("client submits the visible ranking, restores a draft, and sends an explicit no-match answer", async t => {
+  const f = await fixture();
+  const created = await create(f);
+  const ui = await clientPage(t, f, created.invitations[0]);
+  await until(() => !ui.q("workspace").hidden);
+  const view = await viewFor(f, created.links[0]);
+  choose(ui, view.models[0].id);
+  choose(ui, view.models[1].id);
+  ui.window.document.querySelector('[aria-label="เลื่อน ' + view.models[1].name + ' ขึ้น"]').click();
+  typeNote(ui, "เรียงคนที่สนใจไว้ก่อน");
+  ui.q("draft").click();
+  await until(() => ui.q("status").dataset.kind === "success");
+  const draft = (await viewFor(f, created.links[0])).participant;
+  assert.equal(draft.status, "draft");
+  assert.deepEqual(draft.response.modelIds, [view.models[1].id, view.models[0].id]);
+  const restored = await clientPage(t, f, created.invitations[0]);
+  await until(() => !restored.q("workspace").hidden);
+  assert.equal(restored.q("note").value, "เรียงคนที่สนใจไว้ก่อน");
+  assert.deepEqual([...restored.q("ranked").querySelectorAll(".rank-name")].map(element => element.textContent), [view.models[1].name, view.models[0].name]);
+  restored.q("no-match").checked = true;
+  restored.q("no-match").dispatchEvent(new restored.window.Event("change", {bubbles: true}));
+  typeNote(restored, "ยังอยากได้ตัวเลือกที่พูดภาษาอังกฤษได้");
+  restored.q("submit").click();
+  await until(() => restored.q("status").dataset.kind === "success");
+  const submitted = (await viewFor(f, created.links[0])).participant;
+  assert.equal(submitted.status, "submitted");
+  assert.equal(submitted.response.noMatch, true);
+  assert.deepEqual(submitted.response.modelIds, []);
+  assert.equal(restored.q("edit").hidden, false);
+  assert.equal(restored.q("note").disabled, true);
+});
+
+test("client retries a lost save response with the same operation id and reports only confirmed success", async t => {
+  const f = await fixture();
+  const created = await create(f);
+  let loseResponse = true;
+  const ui = await clientPage(t, f, created.invitations[0], {
+    fetch: async ({call, invoke}) => {
+      const response = await invoke();
+      if (call.path.endsWith("/save") && loseResponse) { loseResponse = false; throw Error("simulated lost response"); }
+      return response;
+    },
+  });
+  await until(() => !ui.q("workspace").hidden);
+  const view = await viewFor(f, created.links[0]);
+  choose(ui, view.models[0].id);
+  typeNote(ui, "คำตอบที่เครือข่ายส่งกลับไม่ถึง");
+  ui.q("submit").click();
+  await until(() => ui.q("status").dataset.kind === "error" && !ui.q("submit").disabled);
+  assert.match(ui.q("status").textContent, /ยังยืนยันการบันทึกไม่ได้/);
+  assert.equal(ui.q("note").value, "คำตอบที่เครือข่ายส่งกลับไม่ถึง");
+  ui.q("submit").click();
+  await until(() => ui.q("status").dataset.kind === "success");
+  const saved = ui.calls.filter(call => call.path.endsWith("/save"));
+  assert.equal(saved.length, 2);
+  assert.equal(saved[0].payload.operation_id, saved[1].payload.operation_id);
+  assert.deepEqual(saved[0].payload, saved[1].payload);
+  assert.equal((await f.inspect()).item.summary.submitted, 1);
+});
+
+test("client preserves local edits on conflict and requires a deliberate choice before replacing the newer response", async t => {
+  const f = await fixture();
+  const created = await create(f);
+  const ui = await clientPage(t, f, created.invitations[0]);
+  await until(() => !ui.q("workspace").hidden);
+  const initial = await viewFor(f, created.links[0]);
+  choose(ui, initial.models[0].id);
+  typeNote(ui, "ตัวเลือกในหน้านี้");
+  await jsonResponse(await saveFor(f, created.links[0], initial, {operation_id: "fixture-other-tab-response", model_ids: [initial.models[1].id], note: "คำตอบจากอีกแท็บ"}));
+  ui.q("submit").click();
+  await until(() => !ui.q("conflict").hidden);
+  assert.equal(ui.q("note").value, "ตัวเลือกในหน้านี้");
+  assert.equal(ui.q("submit").disabled, true);
+  ui.q("compare").click();
+  await until(() => !ui.q("comparison").hidden);
+  assert.match(ui.q("latest-answer").textContent, /คำตอบจากอีกแท็บ/);
+  ui.q("keep-local").click();
+  assert.equal(ui.q("note").value, "ตัวเลือกในหน้านี้");
+  ui.q("submit").click();
+  await until(() => ui.q("status").dataset.kind === "success");
+  assert.equal((await viewFor(f, created.links[0])).participant.response.note, "ตัวเลือกในหน้านี้");
+
+  ui.q("edit").click();
+  typeNote(ui, "การแก้ไขที่ยอมทิ้ง");
+  const beforeNewer = await viewFor(f, created.links[0]);
+  await jsonResponse(await saveFor(f, created.links[0], beforeNewer, {operation_id: "fixture-other-tab-response-two", note: "เลือกใช้คำตอบใหม่จากอีกแท็บ"}));
+  ui.q("submit").click();
+  await until(() => !ui.q("conflict").hidden);
+  ui.q("compare").click();
+  await until(() => !ui.q("comparison").hidden);
+  ui.q("use-latest").click();
+  assert.equal(ui.q("note").value, "เลือกใช้คำตอบใหม่จากอีกแท็บ");
+  assert.equal(ui.q("note").disabled, true);
+  assert.equal(ui.q("conflict").hidden, true);
+});
+
+test("client returns from bfcache with unsaved choices intact and refuses a mismatched participant response", async t => {
+  const f = await fixture();
+  const created = await create(f);
+  const ui = await clientPage(t, f, created.invitations[0]);
+  await until(() => !ui.q("workspace").hidden);
+  const initial = await viewFor(f, created.links[0]);
+  choose(ui, initial.models[0].id);
+  typeNote(ui, "ยังไม่ได้ส่งเมื่อออกจากหน้า");
+  ui.window.dispatchEvent(new ui.window.PageTransitionEvent("pagehide", {persisted: true}));
+  assert.equal(ui.q("workspace").hidden, true);
+  assert.equal(ui.q("models").children.length, 0);
+  ui.window.dispatchEvent(new ui.window.PageTransitionEvent("pageshow", {persisted: true}));
+  await until(() => !ui.q("workspace").hidden);
+  assert.equal(ui.q("note").value, "ยังไม่ได้ส่งเมื่อออกจากหน้า");
+  assert.equal(ui.window.document.querySelector('[data-choose="' + initial.models[0].id + '"]').getAttribute("aria-pressed"), "true");
+  assert.ok(ui.calls.filter(call => call.path.endsWith("/view")).length >= 2);
+
+  const mismatched = await clientPage(t, f, created.invitations[1], {
+    fetch: async ({call, invoke}) => {
+      const response = await invoke();
+      if (!call.path.endsWith("/view")) return response;
+      const data = await response.json();
+      return Response.json({...data, participant: {...data.participant, id: created.links[0].participantId}});
+    },
+  });
+  await until(() => !mismatched.q("retry").hidden);
+  assert.equal(mismatched.q("workspace").hidden, true);
+  assert.equal(mismatched.q("models").children.length, 0);
+  assert.equal(mismatched.calls.filter(call => call.path.includes("/media/")).length, 0);
+});
+
+const paymentFor = (f, link) => f.participant(link.id, link.token, "payment");
+const attachPayment = (f, ids, extra = {}) => f.owner({
+  action: "attach_payment", record_id: RECORD, session_id: SESSION, payable_model_ids: ids, reviewed: true, ...extra,
+});
+
+async function readyQuote(f, created) {
+  const view = await viewFor(f, created.links[0]);
+  const ids = view.models.map(model => model.id);
+  await jsonResponse(await attachPayment(f, ids));
+  await jsonResponse(await saveFor(f, created.links[0], view, {model_ids: ids}));
+  return viewFor(f, created.links[0]);
+}
+
+test("exactly one owner-designated primary participant can access payment", async () => {
+  const f = await fixture();
+  const invalidRole = f.participants.map((participant, index) => ({...participant, role: index === 0 ? "owner" : "participant"}));
+  assert.equal((await f.generate({participants: invalidRole})).status, 400);
+  assert.equal((await f.generate({participants: f.participants.map(participant => ({...participant, role: "primary"}))})).status, 400);
+  assert.equal((await f.generate({participants: f.participants.map(participant => ({...participant, role: "participant"}))})).status, 400);
+  const created = await create(f, {participants: f.participants.map((participant, index) => ({...participant, role: index === 1 ? "primary" : "participant"}))});
+  assert.equal((await viewFor(f, created.links[1])).participant.role, "primary");
+  assert.equal((await paymentFor(f, created.links[0])).status, 403);
+  assert.equal((await paymentFor(f, created.links[2])).status, 403);
+  const primary = await jsonResponse(await paymentFor(f, created.links[1]));
+  assert.deepEqual(primary.payment, {status: "awaiting_selection", can_pay: false});
+  const secondary = await viewFor(f, created.links[0]);
+  await jsonResponse(await saveFor(f, created.links[0], secondary, {role: "primary"}));
+  assert.equal((await viewFor(f, created.links[0])).participant.role, "participant");
+  assert.equal((await paymentFor(f, created.links[0])).status, 403, "a submitted body cannot promote its bearer to payer");
+  assert.equal(f.paymentAuthority.requests.length, 0);
+});
+
+test("primary payment waits for submission and the exact reviewed model set without fabricating a quote", async () => {
+  const f = await fixture();
+  const created = await create(f);
+  const initial = await viewFor(f, created.links[0]);
+  assert.deepEqual((await jsonResponse(await paymentFor(f, created.links[0]))).payment, {status: "awaiting_selection", can_pay: false});
+  await jsonResponse(await saveFor(f, created.links[0], initial, {model_ids: [], no_match: true, note: "ขอตัวเลือกเพิ่มเติม"}));
+  assert.equal((await jsonResponse(await paymentFor(f, created.links[0]))).payment.status, "awaiting_selection");
+  const noMatch = await viewFor(f, created.links[0]);
+  await jsonResponse(await saveFor(f, created.links[0], noMatch, {operation_id: "fixture-choose-after-no-match"}));
+  assert.deepEqual((await jsonResponse(await paymentFor(f, created.links[0]))).payment, {status: "awaiting_quote", can_pay: false});
+  assert.equal(f.paymentAuthority.requests.length, 0);
+  await jsonResponse(await attachPayment(f, [initial.models[1].id]));
+  const mismatch = (await jsonResponse(await paymentFor(f, created.links[0]))).payment;
+  assert.deepEqual(mismatch, {status: "selection_review_required", can_pay: false});
+  const beforeMatch = await viewFor(f, created.links[0]);
+  await jsonResponse(await saveFor(f, created.links[0], beforeMatch, {operation_id: "fixture-select-reviewed-model", model_ids: [initial.models[1].id]}));
+  const ready = (await jsonResponse(await paymentFor(f, created.links[0]))).payment;
+  assert.equal(ready.can_pay, true);
+  assert.equal(ready.session_id, SESSION);
+  assert.equal(ready.checkout_url, f.paymentAuthority.payment.checkout_url);
+  assert.equal(ready.recovery_url, f.paymentAuthority.payment.recovery_url);
+});
+
+test("owner binds only a reviewed canonical quote, attachment is immutable, and link tokens or prices are not persisted", async () => {
+  const f = await fixture();
+  const created = await create(f);
+  const view = await viewFor(f, created.links[0]);
+  const ids = view.models.map(model => model.id);
+  assert.equal((await attachPayment(f, ids, {reviewed: false})).status, 400);
+  assert.equal((await attachPayment(f, [])).status, 400);
+  assert.equal((await attachPayment(f, ["f".repeat(32)])).status, 400);
+  f.paymentAuthority.status = 403;
+  assert.equal((await attachPayment(f, ids)).status, 403);
+  assert.equal((await f.inspect()).item.payment, null);
+  f.paymentAuthority.status = 503;
+  assert.equal((await attachPayment(f, ids)).status, 503);
+  assert.equal((await f.inspect()).item.payment, null);
+  f.paymentAuthority.status = 200;
+  const attached = await jsonResponse(await attachPayment(f, ids, {total_thb: 1, checkout_url: "https://invalid.example"}));
+  assert.equal(attached.item.payment.session_id, SESSION);
+  assert.deepEqual(attached.item.payment.model_ids, [...ids].sort());
+  const repeated = await jsonResponse(await attachPayment(f, [...ids].reverse()));
+  assert.deepEqual(repeated.item.payment, attached.item.payment);
+  assert.equal((await attachPayment(f, ids, {session_id: "sess_another_quote_002"})).status, 409);
+  assert.equal((await attachPayment(f, ids.slice(0, 1))).status, 409);
+  const stored = await storedFor(f, created.links[0].id);
+  assert.deepEqual(Object.keys(stored.paymentLink).sort(), ["modelIds", "reviewedAt", "sessionId"]);
+  assert.equal(JSON.stringify(stored).includes("fixturetoken"), false);
+  assert.equal(JSON.stringify(stored).includes("invalid.example"), false);
+  assert.ok(f.paymentAuthority.requests.every(request => request.canonical_client_id === CLIENT && request.session_id === SESSION));
+});
+
+test("only the primary receives live deposit, balance and recovery state; invalid authority responses fail closed", async () => {
+  const f = await fixture();
+  const created = await create(f);
+  await readyQuote(f, created);
+  const deposit = (await jsonResponse(await paymentFor(f, created.links[0]))).payment;
+  assert.equal(deposit.total_thb, 10000);
+  assert.equal(deposit.deposit_thb, 2000);
+  assert.equal(deposit.balance_thb, 8000);
+  assert.equal(deposit.status, "awaiting_deposit");
+  assert.equal(deposit.stage, "deposit");
+  assert.equal(deposit.can_pay, true);
+  assert.equal((await paymentFor(f, created.links[1])).status, 403);
+  assert.equal("payment" in await viewFor(f, created.links[1]), false);
+  f.paymentAuthority.payment = {...f.paymentAuthority.payment, proof_received: true, status: "pending_review", can_pay: false, checkout_url: null};
+  const proof = (await jsonResponse(await paymentFor(f, created.links[0]))).payment;
+  assert.equal(proof.checkout_url, null);
+  assert.equal(proof.can_pay, false);
+  assert.ok(proof.recovery_url);
+  f.paymentAuthority.payment = {...f.paymentAuthority.payment, proof_received: false, verified_paid_thb: 2000, remaining_thb: 8000, status: "awaiting_balance", stage: "balance", can_pay: true, checkout_url: ORIGIN + "/sigil/pay?t=fixturebalance"};
+  const balance = (await jsonResponse(await paymentFor(f, created.links[0]))).payment;
+  assert.equal(balance.stage, "balance");
+  assert.equal(balance.remaining_thb, 8000);
+  assert.equal(balance.verified_paid_thb, 2000);
+  assert.equal(balance.checkout_url, f.paymentAuthority.payment.checkout_url);
+  f.paymentAuthority.payment.currency = "USD";
+  assert.equal((await paymentFor(f, created.links[0])).status, 503);
+  f.paymentAuthority.payment.currency = "THB";
+  f.paymentAuthority.payment.session_id = "sess_wrong_response";
+  assert.equal((await paymentFor(f, created.links[0])).status, 503);
+  f.paymentAuthority.payment.session_id = SESSION;
+  f.paymentAuthority.status = 503;
+  assert.equal((await paymentFor(f, created.links[0])).status, 503);
+});
+
+test("proof or verified payment locks the primary selection, keeps retries idempotent and leaves friends independent", async () => {
+  for (const lock of ["proof", "paid", "unavailable"]) {
+    const f = await fixture();
+    const created = await create(f);
+    const before = await viewFor(f, created.links[0]);
+    await readyQuote(f, created);
+    const originalPayload = {model_ids: before.models.map(model => model.id)};
+    const primary = await viewFor(f, created.links[0]);
+    if (lock === "proof") f.paymentAuthority.payment.proof_received = true;
+    if (lock === "paid") f.paymentAuthority.payment.verified_paid_thb = 2000;
+    if (lock === "unavailable") f.paymentAuthority.status = 503;
+    const blocked = await jsonResponse(await saveFor(f, created.links[0], primary, {operation_id: "fixture-edit-after-payment", model_ids: [primary.models[0].id]}), lock === "unavailable" ? 503 : 409);
+    if (lock !== "unavailable") assert.equal(blocked.error, "selection_payment_locked");
+    assert.deepEqual((await viewFor(f, created.links[0])).participant.response.modelIds, originalPayload.model_ids);
+    const duplicate = await jsonResponse(await saveFor(f, created.links[0], before, originalPayload));
+    assert.equal(duplicate.duplicate, true, "retrying a confirmed receipt is not a new edit");
+    const friend = await viewFor(f, created.links[1]);
+    await jsonResponse(await saveFor(f, created.links[1], friend, {note: "เพื่อนยังให้ความเห็นได้"}));
+    assert.equal((await f.inspect()).item.summary.submitted, 2);
+  }
+});
+
+test("rotating the primary invitation recovers the existing payment instead of creating a new quote", async () => {
+  const f = await fixture();
+  const created = await create(f);
+  await readyQuote(f, created);
+  f.paymentAuthority.payment = {...f.paymentAuthority.payment, proof_received: true, status: "pending_review", can_pay: false, checkout_url: null};
+  const rotated = await jsonResponse(await f.owner({action: "rotate_link", record_id: RECORD, participant_id: created.links[0].participantId}));
+  const replacement = invitationDetails(rotated.invitations[0]);
+  assert.equal((await paymentFor(f, created.links[0])).status, 410);
+  const restored = (await jsonResponse(await paymentFor(f, replacement))).payment;
+  assert.equal(restored.session_id, SESSION);
+  assert.equal(restored.status, "pending_review");
+  assert.equal(restored.can_pay, false);
+  assert.equal(restored.recovery_url, ORIGIN + "/sigil/recovery?t=fixturetoken");
+  assert.equal((await f.inspect()).item.payment.session_id, SESSION);
+  assert.ok(f.paymentAuthority.requests.every(request => request.session_id === SESSION));
+  f.requestPayload.status = "closed";
+  assert.equal((await paymentFor(f, replacement)).status, 410);
+});
+
+test("client exposes payment only to the submitted primary, renders actual 20/80 amounts, and hides it during edits", async t => {
+  const f = await fixture();
+  const created = await create(f);
+  const friend = await clientPage(t, f, created.invitations[1]);
+  await until(() => !friend.q("workspace").hidden);
+  const friendView = await viewFor(f, created.links[1]);
+  choose(friend, friendView.models[0].id);
+  friend.q("submit").click();
+  await until(() => friend.q("status").dataset.kind === "success");
+  assert.equal(friend.calls.filter(call => call.path.endsWith("/payment")).length, 0);
+  assert.equal(friend.q("payment-next-step").hidden, true);
+
+  await readyQuote(f, created);
+  const primary = await clientPage(t, f, created.invitations[0]);
+  await until(() => !primary.q("payment-continue").hidden && !primary.q("payment-continue").disabled);
+  assert.match(primary.q("payment-total").textContent, /10,000/);
+  assert.match(primary.q("payment-deposit").textContent, /2,000/);
+  assert.match(primary.q("payment-balance").textContent, /8,000/);
+  assert.match(primary.q("payment-next-step").textContent, /20%/);
+  assert.match(primary.q("payment-next-step").textContent, /80%/);
+  assert.equal(primary.q("payment-recovery").getAttribute("href"), ORIGIN + "/sigil/recovery?t=fixturetoken");
+  assert.equal(primary.q("edit").disabled, false);
+  primary.q("edit").click();
+  assert.equal(primary.q("payment-next-step").hidden, true);
+  typeNote(primary, "อยู่ระหว่างแก้ไข ยังไม่เปิดชำระ");
+  assert.equal(primary.q("payment-next-step").hidden, true);
+
+  f.paymentAuthority.payment = {...f.paymentAuthority.payment, proof_received: true, status: "pending_review", can_pay: false, checkout_url: null};
+  const resumed = await clientPage(t, f, created.invitations[0]);
+  await until(() => !resumed.q("payment-recovery").hidden);
+  assert.equal(resumed.q("edit").disabled, true);
+  assert.ok(resumed.q("payment-continue").hidden || resumed.q("payment-continue").disabled);
+  assert.equal(resumed.q("payment-recovery").getAttribute("href"), ORIGIN + "/sigil/recovery?t=fixturetoken");
+});
+
+test("client respects live balance authority and refreshes proof status before attempting checkout navigation", async t => {
+  const f = await fixture();
+  const created = await create(f);
+  await readyQuote(f, created);
+  f.paymentAuthority.payment = {
+    ...f.paymentAuthority.payment,
+    verified_paid_thb: 2000, remaining_thb: 8000, proof_received: true,
+    stage: "balance", status: "awaiting_balance", can_pay: true,
+    checkout_url: ORIGIN + "/sigil/pay?t=fixturebalance",
+  };
+  const ui = await clientPage(t, f, created.invitations[0]);
+  await until(() => !ui.q("payment-continue").hidden && !ui.q("payment-continue").disabled);
+  assert.equal(ui.q("edit").disabled, true);
+  assert.match(ui.q("payment-remaining").textContent, /8,000/);
+  const currentAddress = ui.window.location.href;
+  const priorChecks = ui.calls.filter(call => call.path.endsWith("/payment")).length;
+  // A proof arrives after rendering, before the user's checkout click.
+  f.paymentAuthority.payment = {...f.paymentAuthority.payment, status: "pending_review", can_pay: false, checkout_url: null};
+  ui.q("payment-continue").click();
+  await until(() => ui.calls.filter(call => call.path.endsWith("/payment")).length > priorChecks && (ui.q("payment-continue").hidden || ui.q("payment-continue").disabled));
+  await until(() => !ui.q("payment-recovery").hidden);
+  assert.equal(ui.window.location.href, currentAddress);
+  assert.equal(ui.errors.length, 0, "no checkout navigation is attempted for a newly locked payment");
+});
+
+test("client preserves unsaved edits on payment lock and recovers the confirmed answer instead of overwriting it", async t => {
+  const f = await fixture();
+  const created = await create(f);
+  const confirmed = await readyQuote(f, created);
+  const ui = await clientPage(t, f, created.invitations[0]);
+  await until(() => !ui.q("payment-continue").hidden && !ui.q("payment-continue").disabled);
+  ui.q("edit").click();
+  choose(ui, confirmed.models[0].id);
+  typeNote(ui, "ตัวเลือกที่ยังไม่บันทึกหลังได้รับหลักฐาน");
+  f.paymentAuthority.payment = {...f.paymentAuthority.payment, proof_received: true, status: "pending_review", can_pay: false, checkout_url: null};
+  ui.q("submit").click();
+  await until(() => !ui.q("selection-locked").hidden);
+  assert.equal(ui.q("note").value, "ตัวเลือกที่ยังไม่บันทึกหลังได้รับหลักฐาน");
+  assert.equal(ui.q("conflict").hidden, true, "payment locks must not offer the stale-tab overwrite action");
+  await until(() => !ui.q("locked-recovery").hidden);
+  assert.equal(ui.q("locked-recovery").getAttribute("href"), ORIGIN + "/sigil/recovery?t=fixturetoken");
+  assert.deepEqual((await viewFor(f, created.links[0])).participant.response.modelIds, confirmed.participant.response.modelIds);
+  ui.q("reload-locked-answer").click();
+  await until(() => ui.q("note").value === confirmed.participant.response.note && ui.q("edit").disabled);
+  assert.deepEqual([...ui.q("ranked").querySelectorAll(".rank-name")].map(element => element.textContent), confirmed.participant.response.modelIds.map(id => confirmed.models.find(model => model.id === id).name));
+});
