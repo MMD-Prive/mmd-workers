@@ -29,7 +29,7 @@ const BLOCKS = Object.freeze([
     end: '\n// ../source/admin-worker/src/by-your-request-admin.js\ninit_per_rename_client_search();\n' },
   // The preceding initialization shim belongs to the same module but is unchanged.
   { path: RUNTIME_PATHS[2], start: '\n// ../source/admin-worker/src/by-your-request-admin.js\nvar API10 = "https://api.airtable.com/v0";\n',
-    end: '\n// ../source/admin-worker/src/curated-selection-payment.js\n' },
+    end: '\n// ../source/admin-worker/src/curated-selection-payment.js\ninit_double_moment_balance();\ninit_verified_session_balance();\n' },
 ]);
 export const digest = value => createHash('sha256').update(value).digest('hex');
 const run = (command, args, options = {}) => execFileSync(command, args, { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 32 * 1024 * 1024, ...options });
