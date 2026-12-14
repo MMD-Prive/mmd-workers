@@ -60,7 +60,7 @@ export function curatedContinuationMarkup(transferId) {
     <button class="continuation-retry" type="button" data-continuation-retry hidden>ลองเปิดข้อมูลอีกครั้ง</button>
     <a class="back" href="/public/api/jobs">กลับไปงานที่เปิดรับ</a>
   </div>
-  <script>(${mountCuratedContinuation.toString()})(${JSON.stringify(id)});</script>
+  <script>(()=>{const __name=(value)=>value;(${mountCuratedContinuation.toString()})(${JSON.stringify(id)});})();</script>
   </article></main>`;
 }
 

@@ -1,6 +1,9 @@
 // Standalone participant-scoped presentation on the existing selection route.
 // No member session, account selector or third-party script is loaded here.
 export const CURATED_BANGKOK_EVENING_IMAGE = "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6abe018f9cd0657b75e96242_Bangkok%2027.webp";
+// keepNames builds add this helper inside mount.toString(). Keep its browser
+// definition as literal source so bundling cannot hoist it into Worker scope.
+const BROWSER_HELPERS = 'const __name=(fn,name)=>Object.defineProperty(fn,"name",{value:name,configurable:true});';
 export function curatedPresentationPage(nonce, logo) {
   const attribute = value => String(value).replace(/[&"<>]/g, c => ({'&':'&amp;','"':'&quot;','<':'&lt;','>':'&gt;'}[c]));
   const scriptLogo = JSON.stringify(String(logo)).replace(/</g, '\\u003c');
@@ -90,7 +93,7 @@ body{position:relative;isolation:isolate}.city-backdrop{position:absolute;z-inde
 <dialog id="revision-dialog" aria-labelledby="revision-heading"><div class="request-form"><h2 id="revision-heading">ขอปรับหรือเพิ่มตัวเลือก</h2><p id="revision-help"></p><label for="revision-note">อยากปรับหรือเพิ่มแบบไหน</label><textarea id="revision-note" maxlength="2000" placeholder="เช่น อยากได้บุคลิกขี้เล่นขึ้น หรือขอดูคนเพิ่มเติม"></textarea><p id="revision-error" class="status" role="status"></p><div class="form-actions"><button id="revision-cancel" type="button">กลับไปเลือก</button><button id="revision-submit" type="button" class="primary">ส่งคำขอปรับ</button></div></div></dialog>
 <dialog id="tbc-dialog" aria-labelledby="tbc-heading"><div class="request-form"><h2 id="tbc-heading">ขอเช็กคิว · TBC</h2><p id="tbc-choices"></p><p>ส่งความสนใจให้ MMD ตรวจคิวก่อน ยังไม่มีการยืนยันคิวหรือการจองจากคำขอนี้</p><p id="tbc-dialog-status" class="status" role="status"></p><div class="form-actions"><button id="tbc-back" type="button">กลับไปเลือก</button><button id="tbc-submit" type="button" class="primary">ส่งคำขอ TBC</button></div></div></dialog>
 <dialog id="share-replace-dialog" aria-labelledby="share-replace-heading"><div class="request-form"><h2 id="share-replace-heading">ออกลิงก์ใหม่แทนลิงก์เดิม</h2><p id="share-replace-copy"></p><p>เมื่อยืนยัน ลิงก์เก่าของเพื่อนคนนี้จะเปิดไม่ได้ คำตอบเดิมยังอยู่ แล้วคุณเลือกแชร์ลิงก์ใหม่ให้เพื่อนได้</p><div class="form-actions"><button id="share-replace-cancel" type="button">กลับก่อน</button><button id="share-replace-confirm" class="primary" type="button">ยืนยันออกลิงก์ใหม่</button></div></div></dialog>
-<script nonce="${attribute(nonce)}">(${mount.toString()})(${scriptLogo},${scriptBangkok});</script>
+<script nonce="${attribute(nonce)}">(()=>{${BROWSER_HELPERS}(${mount.toString()})(${scriptLogo},${scriptBangkok});})();</script>
 </body></html>`;
 }
 
