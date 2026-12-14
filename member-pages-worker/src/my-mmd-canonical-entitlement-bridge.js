@@ -1,5 +1,6 @@
 import { serializeCustomer360Profile } from "./customer-360-serializer.js";
 import { readClientBackedHistoryResult, resolveCanonicalClientForLine } from "./member-app-client-history.js";
+import { overlayStoredMembershipPaymentDetails } from "./member-history-receipt-detail.js";
 import { readMemberHistoryRecoveryStatus } from "./member-history-recovery.js";
 
 const SESSION_COOKIE = "__Host-mmd_liff_session";
@@ -124,7 +125,9 @@ export async function prepareMyMmdCanonicalEntitlementContext(request, env = {})
   const needsContactProfile = /^\/api\/member\/app\/profile\/?$/.test(url.pathname)
     || /^\/member\/api\/liff\/profile\/?$/.test(url.pathname);
   let [clientHistory, contactProfile, lineOfcNoteScan] = await Promise.all([
-    needsClientHistory ? readClientBackedHistoryResult(env, sessionRef.lineUserId) : null,
+    needsClientHistory ? readClientBackedHistoryResult(env, sessionRef.lineUserId, new Date(), {
+      memberId: /^\/api\/member\/app\/history\/?$/.test(url.pathname) ? resolved.memberId : null,
+    }) : null,
     needsContactProfile ? readCanonicalContactProfile(env, sessionRef.lineUserId) : null,
     (needsClientHistory || needsContactProfile) ? readLineOfcNoteScan(env, sessionRef.lineUserId) : null,
   ]);
@@ -388,7 +391,7 @@ function patchHistoryPayload(payload, context) {
   const history = resolvedClientHistory(context);
   if (!history) return payload;
   const sourceItems = Array.isArray(payload) ? payload : (isPlainObject(payload) && Array.isArray(payload.items) ? payload.items : []);
-  const items = mergeHistoryItems(sourceItems, history.items);
+  const items = overlayStoredMembershipPaymentDetails(mergeHistoryItems(sourceItems, history.items), history.items);
   if (Array.isArray(payload)) return items;
   if (isPlainObject(payload) && Array.isArray(payload.items)) return { ...payload, state: "resolved", items, summary: history.summary };
   return items.length ? items : payload;

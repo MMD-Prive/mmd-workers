@@ -5,6 +5,12 @@ on:
       - scripts/my-mmd-home-delta-*
       - scripts/production-line-recovery-*
       - scripts/fixtures/production-line-recovery/**
+      - scripts/production-history-detail-composer.mjs
+      - scripts/verify-production-history-detail.mjs
+      - member-pages-worker/src/member-history-receipt-detail.js
+      - member-pages-worker/src/member-app-client-history.js
+      - member-pages-worker/src/my-mmd-canonical-entitlement-bridge.js
+      - member-pages-worker/tests/member-history-receipt-detail.test.mjs
       - member-pages-worker/src/line-id-token-verification.js
       - release/production-line-recovery-20261214/**
       - scripts/liff-reference-*
@@ -28,8 +34,8 @@ jobs:
           node-version: '22'
       - name: Offline adapter, workflow and Owner guard tests
         run: node --test scripts/my-mmd-home-delta-workflow.test.mjs scripts/my-mmd-home-delta-adapter.test.mjs scripts/care-back-november-policy-release.test.mjs scripts/member-pages-owner-approval.test.mjs
-      - name: Production LINE recovery contracts
-        run: node --test scripts/production-line-recovery-composer.test.mjs
+      - name: Production LINE recovery and stored history contracts
+        run: node --test scripts/production-line-recovery-composer.test.mjs member-pages-worker/tests/member-history-receipt-detail.test.mjs
       - name: CLI syntax and whitespace
         run: |
           node --check scripts/my-mmd-home-delta-cli.mjs
