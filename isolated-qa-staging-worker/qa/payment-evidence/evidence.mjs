@@ -50,16 +50,16 @@ async function maskRef(ref){
 }
 const reverseTime=n=>String(9999999999999-n).padStart(13,"0");
 const safeVersion=env=>/^[0-9a-f-]{36}$/.test(env.QA_PAYMENT_EVIDENCE_VERSION?.id||"")?env.QA_PAYMENT_EVIDENCE_VERSION.id:null;
-export async function recordPaymentEvidence(env,event){
+export async function recordPaymentEvidence(env,event,clock=Date.now){
  if(!enabled(env)||!ids.has(event.check)||!outcomes.has(event.outcome)||!reasons.has(event.reason))return false;
  try{
-  const now=Date.now(), at=new Date(now).toISOString();
+  const now=clock(), at=new Date(now).toISOString();
   const refs=[...new Set((await Promise.all((Array.isArray(event.refs)?event.refs.slice(0,2):[]).map(maskRef))).filter(Boolean))];
   const safe={schema:"kenji-payment-qa-evidence-v1",environment:"isolated_qa",at,workerVersion:safeVersion(env),check:event.check,
    outcome:event.outcome,reason:event.reason,httpStatus:Number.isInteger(event.httpStatus)&&event.httpStatus>=100&&event.httpStatus<=599?event.httpStatus:null,
    login:logins.has(event.login)?event.login:"unknown",account:accounts.has(event.account)?event.account:"unknown",refs};
   // Bounded anonymous/observed chatter. Verified transaction reads keep separate events for retries.
-  const coarse=safe.account==="unknown"||safe.outcome==="observed";
+  const coarse=safe.account==="unknown";
   const stamp=coarse?Math.floor(now/60000)*60000:now;
   const suffix=coarse?await sha([safe.check,safe.outcome,safe.reason,safe.httpStatus,safe.account,safe.login,...refs].join("|")):crypto.randomUUID();
   const key=PREFIX+safe.check+"/"+reverseTime(stamp)+"-"+suffix+".json";
@@ -158,12 +158,12 @@ async function accountFor(request,response,env,verifiedHomeAccount,check){
 }
 const jsonChecks=new Set(["signup-quote","signup-start","renewal-read","membership-read","renewal-offer"]);
 const typedChecks=new Set(["job-deposit","job-final","blackcard-status","blackcard-choice"]);
-export function withPaymentEvidence(entry,verifiedHomeAccount){
+export function withPaymentEvidence(entry,verifiedHomeAccount,{clock=Date.now}={}){
  return {...entry,async fetch(request,env,ctx){
   const check=enabled(env)?paymentEvidenceCheck(request):null;
   let response;
   try{response=await entry.fetch(request,env,ctx);}catch(err){
-   if(check&&ctx?.waitUntil)ctx.waitUntil(recordPaymentEvidence(env,{check,outcome:"fail",reason:"unexpected_error",httpStatus:500}));
+   if(check&&ctx?.waitUntil)ctx.waitUntil(recordPaymentEvidence(env,{check,outcome:"fail",reason:"unexpected_error",httpStatus:500},clock));
    throw err;
   }
   if(!check||!ctx?.waitUntil)return response;
@@ -174,7 +174,7 @@ export function withPaymentEvidence(entry,verifiedHomeAccount){
    const account=await accountFor(request,response,env,verifiedHomeAccount,check);
    const data=clone?await limitedJson(clone):null;
    const hasSigilCookie=/(?:^|;\s*)__Host-sigil_qa_liff=/.test(response.headers.get("set-cookie")||"");
-   await recordPaymentEvidence(env,resultFor(check,response.status,data,account,hasSigilCookie));
+   await recordPaymentEvidence(env,resultFor(check,response.status,data,account,hasSigilCookie),clock);
   })().catch(()=>{});
   ctx.waitUntil(task);
   return response;
