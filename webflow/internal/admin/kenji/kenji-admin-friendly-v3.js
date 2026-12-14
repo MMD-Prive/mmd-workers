@@ -17,25 +17,27 @@
 
   var style = document.createElement("style");
   style.textContent = [
-    ".kso-nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 22px 14px;border-bottom:1px solid rgba(229,189,112,.14);background:rgba(8,6,5,.94);position:sticky;top:0;z-index:40;backdrop-filter:blur(16px)}",
-    ".kso-nav button{min-height:38px;padding:8px 12px;border-radius:999px;border:1px solid rgba(229,189,112,.2);background:rgba(255,255,255,.02);color:#d8c9b7;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}.kso-nav button.is-primary{background:linear-gradient(135deg,#f0ce82,#c99b40);color:#160f08;border-color:transparent;font-weight:850}.kso-nav button.is-advanced{margin-left:auto;color:#9c8f80}",
+    "#mmdKenjiAdminV1 .kso-nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 0 14px;border-bottom:1px solid var(--line);background:var(--bg);position:sticky;top:0;z-index:20}",
+    "#mmdKenjiAdminV1 .kso-nav button{min-height:44px;padding:10px 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:inherit;font-size:16px;cursor:pointer;white-space:normal}#mmdKenjiAdminV1 .kso-nav button.is-primary{background:var(--primary);color:var(--ink);border-color:var(--line-strong);font-weight:700}",
     ".ka__nav{display:none!important}.ka__nav.kso-show-advanced{display:flex!important}.ka__headActions{display:none!important}",
     "[data-panel=knowledge] .ka__workflow,[data-panel=knowledge] .ka__actions,.kux-review-board{display:none!important}",
-    ".kso-advanced-note{display:none;margin:0 22px 14px;padding:9px 12px;border:1px dashed rgba(229,189,112,.2);border-radius:11px;color:#948779;font-size:11px;line-height:1.5}.kso-advanced-note.is-on{display:block}",
-    ".kso-home{display:grid;grid-template-columns:minmax(0,1.18fr) minmax(300px,.82fr);gap:14px;margin:0 0 18px}.kso-side{display:grid;gap:12px}",
-    ".kso-card{border:1px solid rgba(229,189,112,.2);border-radius:18px;background:linear-gradient(155deg,rgba(20,15,11,.97),rgba(9,7,6,.97));box-shadow:0 20px 52px rgba(0,0,0,.22);padding:18px}.kso-card h3{margin:0;color:#fff0dc;font-size:20px;line-height:1.25}.kso-card p{margin:7px 0 0;color:#ad9f90;font-size:12px;line-height:1.6}.kso-kicker{display:block;margin-bottom:6px;color:#d9b568;font-size:10px;font-weight:900;letter-spacing:.14em;text-transform:uppercase}",
-    ".kso-mode{display:flex;gap:7px;flex-wrap:wrap;margin:15px 0 4px}.kso-mode button{padding:7px 10px;border-radius:999px;border:1px solid rgba(229,189,112,.2);background:rgba(255,255,255,.025);color:#bfae9c;font:inherit;font-size:11px;cursor:pointer}.kso-mode button.is-on{background:rgba(229,189,112,.13);border-color:#d9b568;color:#f3d99e}",
-    ".kso-field{display:block;margin-top:11px;color:#d7c8b6;font-size:11px;font-weight:750}.kso-field small{display:block;margin:4px 0 6px;color:#8f8377;font-weight:500;line-height:1.45}.kso-field input,.kso-field textarea,.kso-field select{width:100%;border:1px solid rgba(229,189,112,.18);border-radius:12px;background:#0a0807;color:#fff0dc;padding:11px 12px;font:inherit;font-size:13px;outline:none}.kso-field textarea{min-height:132px;resize:vertical;line-height:1.55}.kso-field input:focus,.kso-field textarea:focus,.kso-field select:focus{border-color:rgba(229,189,112,.72);box-shadow:0 0 0 3px rgba(229,189,112,.08)}",
-    ".kso-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:13px}.kso-actions button{min-height:40px;padding:9px 13px;border-radius:11px;border:1px solid rgba(229,189,112,.24);background:rgba(255,255,255,.025);color:#e8dbc8;font:inherit;font-size:12px;cursor:pointer}.kso-actions button.is-primary{background:linear-gradient(135deg,#f0ce82,#c99b40);color:#160f08;border-color:transparent;font-weight:850}.kso-actions button:disabled{opacity:.45;cursor:not-allowed}",
-    ".kso-safe{margin-top:11px;padding:10px 11px;border-radius:11px;background:rgba(117,166,120,.07);border:1px solid rgba(117,166,120,.2);color:#bacab6;font-size:11px;line-height:1.55}.kso-safe b{color:#d6e6d1}.kso-status{margin-top:10px;min-height:18px;color:#e7c77f;font-size:11px;line-height:1.5}.kso-status.is-bad{color:#ef9a86}",
-    ".kso-mini-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:13px}.kso-mini{padding:12px;border:1px solid rgba(229,189,112,.14);border-radius:13px;background:rgba(255,255,255,.02)}.kso-mini span{display:block;color:#8f8377;font-size:10px}.kso-mini strong{display:block;margin-top:4px;color:#fff0dc;font-size:22px}.kso-mini small{display:block;margin-top:3px;color:#ad9f8f;font-size:10px}",
-    ".kso-search-results{display:grid;gap:8px;margin-top:10px}.kso-result{padding:11px;border:1px solid rgba(229,189,112,.14);border-radius:12px;background:rgba(0,0,0,.16)}.kso-result b{display:block;color:#f0deca;font-size:12px}.kso-result span{display:block;margin-top:3px;color:#9d9081;font-size:10px}.kso-result p{margin:7px 0 0;color:#c8baa8;font-size:11px;line-height:1.5}.kso-result button{margin-top:8px;border:0;background:none;color:#e5bd70;padding:0;font:inherit;font-size:11px;cursor:pointer}",
-    ".kso-correction-fields[hidden]{display:none!important}.kso-history-results{display:grid;gap:7px;margin-top:10px;max-height:420px;overflow:auto}.kso-history-turn{padding:10px;border:1px solid rgba(229,189,112,.13);border-radius:11px;background:rgba(0,0,0,.14)}.kso-history-turn.is-assistant{border-color:rgba(117,166,120,.16)}.kso-history-turn span{display:block;color:#8f8377;font-size:9px}.kso-history-turn p{margin:5px 0 0;color:#d8c9b7;font-size:11px;line-height:1.5;white-space:pre-wrap}.kso-history-turn button{margin-top:7px;border:0;background:none;color:#e5bd70;padding:0;font:inherit;font-size:10px;cursor:pointer}.kso-history-memory{margin-top:9px;padding:9px 10px;border-radius:11px;background:rgba(229,189,112,.04);border:1px solid rgba(229,189,112,.13);color:#aa9b89;font-size:10px;line-height:1.5}",
-    ".kso-summary{margin-top:14px;border:1px solid rgba(229,189,112,.3);border-radius:18px;background:linear-gradient(155deg,rgba(28,20,13,.98),rgba(11,8,6,.98));padding:17px}.kso-summary[hidden]{display:none!important}.kso-summary-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.kso-summary-head h3{font-size:19px}.kso-badge{display:inline-flex;padding:5px 8px;border:1px solid rgba(229,189,112,.3);border-radius:999px;color:#e8c979;font-size:10px;white-space:nowrap}",
-    ".kso-summary-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}.kso-box{padding:11px;border:1px solid rgba(229,189,112,.13);border-radius:12px;background:rgba(0,0,0,.16)}.kso-box span{display:block;color:#8e8174;font-size:10px}.kso-box p{margin:5px 0 0;color:#e9dbc8;font-size:12px;line-height:1.5;white-space:pre-wrap}.kso-box.is-wide{grid-column:1/-1}",
-    ".kso-checks{display:grid;gap:7px;margin-top:12px}.kso-check{display:flex;gap:9px;align-items:flex-start;padding:9px 10px;border-radius:11px;background:rgba(255,255,255,.025);border:1px solid rgba(229,189,112,.12);color:#bdae9c;font-size:11px;line-height:1.45}.kso-check i{font-style:normal;color:#8bc38d}.kso-check.is-warn i{color:#e5b56a}.kso-check.is-bad i{color:#ef9a86}",
-    ".kso-confirm{display:grid;gap:8px;margin-top:12px;padding:11px;border:1px solid rgba(229,189,112,.16);border-radius:12px;background:rgba(229,189,112,.04)}.kso-confirm label{display:flex;gap:8px;align-items:flex-start;color:#d1c1ae;font-size:11px;line-height:1.45}.kso-confirm input{margin-top:2px;accent-color:#d7a94c}.kso-live{margin-top:10px;padding:10px;border-radius:11px;border:1px solid rgba(117,166,120,.28);background:rgba(117,166,120,.08);color:#c9dec5;font-size:11px;line-height:1.5}.kso-model-summary{margin-top:14px}",
-    "@media(max-width:820px){.kso-nav{padding:9px 12px;overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none}.kso-nav::-webkit-scrollbar{display:none}.kso-nav button{flex:0 0 auto}.kso-nav button.is-advanced{margin-left:0}.kso-advanced-note{margin:0 12px 12px}.kso-home{grid-template-columns:1fr}.kso-card{padding:14px;border-radius:15px}.kso-summary-grid{grid-template-columns:1fr}.kso-box.is-wide{grid-column:auto}.ka__header h1{font-size:24px!important}}"
+    "#mmdKenjiAdminV1 .kso-nav:not(.kso-show-more) :is([data-kso-board],[data-kso-ai20],[data-model-line-link-entry],[data-kso-history-open]){display:none!important}#mmdKenjiAdminV1 .kso-nav [data-kso-advanced]{order:4}#mmdKenjiAdminV1 .kso-nav :is([data-kso-board],[data-kso-ai20],[data-model-line-link-entry],[data-kso-history-open]){order:5}",
+    "#mmdKenjiAdminV1 .kso-advanced-note{display:none;margin:0 0 12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel-soft);color:var(--muted);font-size:14px;line-height:1.6}#mmdKenjiAdminV1 .kso-advanced-note.is-on{display:block}",
+    "#mmdKenjiAdminV1 .kso-home{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(280px,.75fr);gap:16px;margin:0 0 18px;align-items:start}#mmdKenjiAdminV1 .kso-side{display:grid;gap:12px;min-width:0}",
+    "#mmdKenjiAdminV1 .kso-card{min-width:0;border:1px solid var(--line);border-radius:16px;background:var(--panel);box-shadow:0 4px 18px rgb(39 43 48 / .04);padding:20px}#mmdKenjiAdminV1 .kso-card h3{margin:0;color:var(--ink);font-size:22px;line-height:1.4}#mmdKenjiAdminV1 .kso-card p{margin:8px 0 0;color:var(--muted);font-size:16px;line-height:1.65}#mmdKenjiAdminV1 .kso-kicker{display:block;margin-bottom:6px;color:var(--gold);font-size:14px;font-weight:700;letter-spacing:.02em}",
+    "#mmdKenjiAdminV1 .kso-mode{display:flex;gap:7px;flex-wrap:wrap;margin:16px 0 4px}#mmdKenjiAdminV1 .kso-mode button{min-height:44px;padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:inherit;font-size:14px;cursor:pointer}#mmdKenjiAdminV1 .kso-mode button.is-on{background:var(--primary);border-color:var(--line-strong);font-weight:700}",
+    "#mmdKenjiAdminV1 .kso-field{display:block;margin-top:14px;color:var(--ink);font-size:16px;font-weight:700}#mmdKenjiAdminV1 .kso-field small{display:block;margin:4px 0 6px;color:var(--muted);font-size:14px;font-weight:400;line-height:1.6}#mmdKenjiAdminV1 .kso-field input,#mmdKenjiAdminV1 .kso-field textarea,#mmdKenjiAdminV1 .kso-field select{width:100%;border:1px solid var(--input-line);border-radius:10px;background:var(--panel);color:var(--ink);padding:11px 12px;font:inherit;font-size:16px;font-weight:400}#mmdKenjiAdminV1 .kso-field textarea{min-height:132px;resize:vertical;line-height:1.65}",
+    "#mmdKenjiAdminV1 .kso-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:16px}#mmdKenjiAdminV1 .kso-actions button{min-height:44px;padding:10px 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:inherit;font-size:16px;cursor:pointer}#mmdKenjiAdminV1 .kso-actions button.is-primary{background:var(--primary);color:var(--ink);border-color:var(--line-strong);font-weight:700}#mmdKenjiAdminV1 .kso-actions button:disabled{background:var(--panel-soft);color:var(--muted);cursor:not-allowed}",
+    "#mmdKenjiAdminV1 .kso-safe{margin-top:12px;padding:11px 12px;border-radius:10px;background:var(--panel-soft);border:1px solid var(--line);color:var(--muted);font-size:14px;line-height:1.6}#mmdKenjiAdminV1 .kso-safe b{color:var(--ink)}#mmdKenjiAdminV1 .kso-status{margin-top:10px;min-height:20px;color:var(--gold);font-size:14px;line-height:1.6}#mmdKenjiAdminV1 .kso-status.is-bad{color:var(--red)}",
+    "#mmdKenjiAdminV1 .kso-mini-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:13px}#mmdKenjiAdminV1 .kso-mini{min-width:0;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--panel-soft)}#mmdKenjiAdminV1 .kso-mini span{display:block;color:var(--muted);font-size:14px}#mmdKenjiAdminV1 .kso-mini strong{display:block;margin-top:4px;color:var(--ink);font-size:28px}#mmdKenjiAdminV1 .kso-mini small{display:block;margin-top:3px;color:var(--muted);font-size:14px}",
+    "#mmdKenjiAdminV1 .kso-search-results{display:grid;gap:8px;margin-top:10px}#mmdKenjiAdminV1 .kso-result{padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}#mmdKenjiAdminV1 .kso-result b{display:block;color:var(--ink);font-size:16px}#mmdKenjiAdminV1 .kso-result span{display:block;margin-top:4px;color:var(--muted);font-size:14px}#mmdKenjiAdminV1 .kso-result p{margin:8px 0 0;color:var(--ink);font-size:16px;line-height:1.65}#mmdKenjiAdminV1 .kso-result button{margin-top:8px;font:inherit;font-size:14px;cursor:pointer}",
+    "#mmdKenjiAdminV1 .kso-optional{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}#mmdKenjiAdminV1 .kso-optional>summary,#mmdKenjiAdminV1 .kso-history>summary{min-height:44px;display:flex;align-items:center;gap:8px;color:var(--ink);font-size:16px;font-weight:700;cursor:pointer}#mmdKenjiAdminV1 .kso-optional>summary:after,#mmdKenjiAdminV1 .kso-history>summary:after{content:\"+\";margin-left:auto;color:var(--gold)}#mmdKenjiAdminV1 .kso-optional[open]>summary:after,#mmdKenjiAdminV1 .kso-history[open]>summary:after{content:\"−\"}#mmdKenjiAdminV1 .kso-history>summary::-webkit-details-marker,#mmdKenjiAdminV1 .kso-optional>summary::-webkit-details-marker{display:none}",
+    ".kso-correction-fields[hidden]{display:none!important}#mmdKenjiAdminV1 .kso-history-results{display:grid;gap:8px;margin-top:10px;max-height:420px;overflow:auto}#mmdKenjiAdminV1 .kso-history-turn{padding:12px;border:1px solid var(--line);border-radius:11px;background:var(--panel)}#mmdKenjiAdminV1 .kso-history-turn span{display:block;color:var(--muted);font-size:14px}#mmdKenjiAdminV1 .kso-history-turn p{margin:6px 0 0;color:var(--ink);font-size:16px;line-height:1.65;white-space:pre-wrap}#mmdKenjiAdminV1 .kso-history-turn button{margin-top:8px;font:inherit;font-size:14px;cursor:pointer}#mmdKenjiAdminV1 .kso-history-memory{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--panel-soft);border:1px solid var(--line);color:var(--muted);font-size:14px;line-height:1.6}",
+    "#mmdKenjiAdminV1 .kso-summary{margin-top:18px;border:1px solid var(--line-strong);border-radius:14px;background:var(--panel);padding:16px}.kso-summary[hidden]{display:none!important}#mmdKenjiAdminV1 .kso-summary-head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}#mmdKenjiAdminV1 .kso-summary-head h3{font-size:22px}#mmdKenjiAdminV1 .kso-badge{display:inline-flex;padding:5px 9px;border:1px solid var(--line-strong);border-radius:999px;background:var(--primary-soft);color:var(--gold);font-size:14px;white-space:nowrap}",
+    "#mmdKenjiAdminV1 .kso-summary-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}#mmdKenjiAdminV1 .kso-box{min-width:0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel-soft)}#mmdKenjiAdminV1 .kso-box span{display:block;color:var(--muted);font-size:14px}#mmdKenjiAdminV1 .kso-box p{margin:5px 0 0;color:var(--ink);font-size:16px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}#mmdKenjiAdminV1 .kso-box.is-wide{grid-column:1/-1}",
+    "#mmdKenjiAdminV1 .kso-checks{display:grid;gap:8px;margin-top:12px}#mmdKenjiAdminV1 .kso-check{display:flex;gap:9px;align-items:flex-start;padding:10px 12px;border-radius:10px;background:var(--panel-soft);border:1px solid var(--line);color:var(--ink);font-size:14px;line-height:1.6}#mmdKenjiAdminV1 .kso-check i{font-style:normal;color:var(--ok)}#mmdKenjiAdminV1 .kso-check.is-warn i{color:var(--warn)}#mmdKenjiAdminV1 .kso-check.is-bad i{color:var(--red)}",
+    "#mmdKenjiAdminV1 .kso-confirm{display:grid;gap:10px;margin-top:14px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--primary-soft)}#mmdKenjiAdminV1 .kso-confirm label{display:flex;gap:10px;align-items:flex-start;margin:0;color:var(--ink);font-size:16px;line-height:1.6}#mmdKenjiAdminV1 .kso-confirm input{flex:0 0 20px;width:20px;height:20px;margin-top:3px;padding:0;accent-color:var(--gold)}#mmdKenjiAdminV1 .kso-live{margin-top:12px;padding:12px;border-radius:10px;border:1px solid var(--ok);background:var(--panel);color:var(--ok);font-size:14px;line-height:1.6}#mmdKenjiAdminV1 .kso-model-summary{margin-top:14px}",
+    "@media(max-width:820px){#mmdKenjiAdminV1 .kso-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:8px 0 12px;position:static}#mmdKenjiAdminV1 .kso-nav button{width:100%;padding:10px 8px;min-width:0}#mmdKenjiAdminV1 .kso-nav [data-kso-advanced]{order:0}#mmdKenjiAdminV1 .kso-home{grid-template-columns:1fr}#mmdKenjiAdminV1 .kso-card{padding:16px;border-radius:14px}#mmdKenjiAdminV1 .kso-summary-grid{grid-template-columns:1fr}#mmdKenjiAdminV1 .kso-box.is-wide{grid-column:auto}#mmdKenjiAdminV1 .kso-actions{align-items:stretch}#mmdKenjiAdminV1 .kso-actions button{flex:1 1 auto}}"
   ].join("");
   document.head.appendChild(style);
 
@@ -51,24 +53,26 @@
     if (!header) return;
     var eyebrow = header.querySelector("div > span");
     var title = header.querySelector("h1");
-    if (eyebrow && eyebrow.textContent !== "KENJI · SINGLE OWNER") eyebrow.textContent = "KENJI · SINGLE OWNER";
-    if (title && title.textContent !== "สอน Kenji") title.textContent = "สอน Kenji";
+    if (eyebrow && eyebrow.textContent !== "KENJI ADMIN") eyebrow.textContent = "KENJI ADMIN";
+    if (title && title.textContent !== "สอนและตรวจคำตอบ") title.textContent = "สอนและตรวจคำตอบ";
   }
 
   function mountNavigation() {
     var nav = root.querySelector(".ka__nav");
     if (!nav || root.querySelector(".kso-nav")) return;
+    nav.id = "kenjiAdminMore";
     nav.insertAdjacentHTML("beforebegin",
-      '<div class="kso-nav" aria-label="Kenji single owner actions">'
-      + '<button class="is-primary" type="button" data-kso-home>สอน Kenji</button>'
-      + '<button type="button" data-kso-scroll="preview">ลองถาม</button>'
-      + '<button type="button" data-tab="models">Model</button>'
-      + '<button type="button" data-tab="knowledge">Knowledge</button>'
-      + '<button class="is-advanced" type="button" data-kso-advanced>History / Advanced</button>'
-      + '</div><div class="kso-advanced-note">Advanced เก็บไว้ดู Access / Routing / QA / Version / Audit ย้อนหลังเท่านั้น · งานประจำใช้ “สอน → สรุปก่อนใช้จริง → ใช้จริง”</div>'
+      '<nav class="kso-nav" aria-label="งานหลักของ Kenji">'
+      + '<button class="is-primary" type="button" data-kso-home aria-current="page">สอนคำตอบ</button>'
+      + '<button type="button" data-tab="qa">ทดสอบ LINE OA</button>'
+      + '<button type="button" data-tab="knowledge">คำตอบที่บันทึก</button>'
+      + '<button class="is-advanced" type="button" data-kso-advanced aria-expanded="false" aria-controls="kenjiAdminMore">เพิ่มเติม</button>'
+      + '<button type="button" data-tab="overview" data-kso-history-open>ย้อนบทสนทนา</button>'
+      + '<button type="button" data-kso-ai20>Kenji AI</button>'
+      + '</nav><div class="kso-advanced-note">ข้อมูล Model · ประวัติลูกค้า · งานที่ต้องดู · รายละเอียดระบบ</div>'
     );
     Array.prototype.forEach.call(nav.querySelectorAll("button[data-tab]"), function (button) {
-      var label = { overview: "หน้าแรก", models: "Model", knowledge: "Knowledge", access: "Access", routing: "เส้นทาง", qa: "QA history", versions: "Version / Audit" }[button.dataset.tab];
+      var label = { overview: "สอนคำตอบ", models: "ข้อมูล Model", knowledge: "คำตอบที่บันทึก", access: "สิทธิ์การเข้าถึง", routing: "เส้นทางคำตอบ", qa: "ทดสอบ LINE OA", versions: "ประวัติการเปลี่ยนแปลง" }[button.dataset.tab];
       if (label && button.textContent !== label) button.textContent = label;
     });
   }
@@ -79,9 +83,9 @@
     var title = panel.querySelector(".ka__title");
     if (title) {
       var eyebrow = title.querySelector("span"), heading = title.querySelector("h2"), copy = title.querySelector("p");
-      if (eyebrow) eyebrow.textContent = "สอนแบบภาษาคน";
-      if (heading) heading.textContent = "บอกสิ่งที่อยากให้ Kenji รู้ แล้วดูสรุปครั้งเดียวก่อนใช้จริง";
-      if (copy) copy.textContent = "ไม่มี Review Queue สำหรับคนอีกคน เพราะ MMD มีเปอร์เป็นผู้ดูแลคนเดียว";
+      if (eyebrow) eyebrow.textContent = "คำตอบของ Kenji";
+      if (heading) heading.textContent = "สอนคำตอบ แล้วตรวจสรุปก่อนใช้จริง";
+      if (copy) copy.textContent = "เริ่มจากคำถามและคำตอบที่ต้องการ หรือเลือกทดสอบ LINE OA เพื่อตรวจคำสั่งสมาชิกและปุ่ม";
     }
     var oldMetrics = panel.querySelector("#kaMetrics"), oldQuick = panel.querySelector(".ka__quick"), oldActivity = panel.querySelector("#kaActivity");
     if (oldMetrics) oldMetrics.style.display = "none";
@@ -92,19 +96,19 @@
     home.className = "kso-home";
     home.id = "ksoHome";
     home.innerHTML =
-      '<article class="kso-card" id="ksoTeach"><span class="kso-kicker">Teach Kenji</span><h3>วันนี้อยากสอนอะไร?</h3><p>พิมพ์เหมือนกำลังบอกผู้ช่วยตัวเอง ระบบจะเก็บไว้ก่อน แล้วเปิดหน้าสรุปให้เปอร์เช็กหนึ่งรอบ</p>'
-      + '<div class="kso-mode"><button class="is-on" type="button" data-kso-mode="answer">สอนคำตอบ</button><button type="button" data-kso-mode="correction">แก้คำตอบ Kenji</button><button type="button" data-kso-mode="guard">ข้อห้าม / Guard</button><button type="button" data-kso-mode="route">แนะนำทางไปต่อ</button></div>'
-      + '<label class="kso-field">เรื่องนี้เกี่ยวกับอะไร?<select id="ksoCategory"><option value="general">ทั่วไป</option><option value="membership">Membership</option><option value="booking">Booking</option><option value="payment">Payment</option><option value="model">Model</option><option value="promotion">Promotion</option><option value="admin_policy">Policy / ข้อห้าม</option></select></label>'
-      + '<label class="kso-field">ข้อความจาก Ad / Rich Menu <small>ถ้าโฆษณาหรือการ์ดส่ง Text เข้า LINE ให้ใส่ข้อความนั้นตรง ๆ เช่น JASPAL · เว้นว่างได้</small><input id="ksoEntryTrigger" maxlength="48" autocomplete="off" placeholder="เช่น JASPAL"></label>'
-      + '<label class="kso-field">ลูกค้ามักถามประมาณไหน?<small>ใช้เป็นตัวอย่างเพื่อช่วย QA ไม่ต้องเขียนให้เป๊ะ</small><input id="ksoQuestion" placeholder="เช่น ต่อสมาชิกยังไง"></label>'
-      + '<div class="kso-correction-fields" id="ksoCorrectionFields" hidden><label class="kso-field">คำตอบเดิมของ Kenji <small>ใส่เฉพาะถ้ามี · นี่คือ negative example ไม่ใช่ความจริง</small><textarea id="ksoPreviousAnswer" placeholder="คำตอบเดิมที่อยากแก้"></textarea></label><label class="kso-field">ทำไมถึงต้องแก้?<input id="ksoCorrectionReason" placeholder="เช่น ยาวไป / เสียงไม่ใช่เปอร์ / route ผิด / เข้าใจคนผิด"></label></div>'
-      + '<label class="kso-field"><span id="ksoTeachLabel">อยากให้ Kenji ตอบว่า...</span><small id="ksoTeachHint">พิมพ์คำตอบที่อยากให้ใช้</small><textarea id="ksoTeachText" placeholder="พิมพ์ตรงนี้ได้เลย..."></textarea></label>'
-      + '<label class="kso-field">ใช้กับใคร?<select id="ksoAudience"><option value="all">ทุกคน</option><option value="members">สมาชิกที่ Active</option><option value="private">VIP / SVIP / Black Card</option><option value="internal">ภายใน / ให้ MMD พิจารณา</option></select></label>'
-      + '<div class="kso-actions"><button class="is-primary" type="button" data-kso-save>บันทึกแล้วดูสรุป</button><button type="button" data-kso-clear>ล้าง</button></div>'
-      + '<div class="kso-safe"><b>ขั้นตอนจริงมีแค่ 3 อย่าง</b> · สอน / แก้ → สรุปก่อนใช้จริง → ใช้จริง · Worker ยังตรวจ policy, privacy, version และ audit ให้อัตโนมัติอยู่เบื้องหลัง</div><div class="kso-status" id="ksoTeachStatus"></div><section class="kso-summary" id="ksoKnowledgeSummary" hidden></section></article>'
-      + '<aside class="kso-side"><article class="kso-card" id="ksoPreview"><span class="kso-kicker">Try a question</span><h3>ลองถามก่อนสอนซ้ำ</h3><p>ค้น Knowledge ที่มีอยู่แล้ว เพื่อดูว่า Kenji รู้อะไรอยู่ตอนนี้</p><label class="kso-field">พิมพ์คำถาม<input id="ksoPreviewInput" placeholder="เช่น ส่งสลิปตรงไหน"></label><div class="kso-search-results" id="ksoPreviewResults"><div class="ka__empty">พิมพ์คำถามเพื่อค้น Knowledge</div></div></article>'
-      + '<article class="kso-card" id="ksoHistory"><span class="kso-kicker">Customer memory</span><h3>ย้อนบทสนทนาแล้วเอามาสอนต่อ</h3><p>ค้นจาก Client / Per name / LINE ID แล้วเลือกข้อความจริงมาเป็นตัวอย่าง correction ได้เลย · history เป็น context เท่านั้น Live Truth ชนะเสมอ</p><label class="kso-field">ลูกค้าคนไหน?<input id="ksoHistoryIdentity" placeholder="Per name / Client record / LINE user ID"></label><label class="kso-field">ค้นในบทสนทนา <small>เว้นว่างเพื่อดูช่วงล่าสุด</small><input id="ksoHistoryQuery" placeholder="เช่น Sprite / เรทเดิม / วันศุกร์"></label><div class="kso-actions"><button type="button" data-kso-history-load>ดู Memory + History</button></div><div class="kso-status" id="ksoHistoryStatus"></div><div class="kso-history-memory" id="ksoHistoryMemory">ยังไม่ได้เลือกลูกค้า</div><div class="kso-history-results" id="ksoHistoryResults"></div></article>'
-      + '<article class="kso-card"><span class="kso-kicker">สถานะ</span><h3>สิ่งที่รอเปอร์</h3><div class="kso-mini-grid"><div class="kso-mini"><span>Draft</span><strong id="ksoDraftCount">—</strong><small>ยังไม่ใช้จริง</small></div><div class="kso-mini"><span>Live</span><strong id="ksoLiveCount">—</strong><small>Kenji ใช้ได้</small></div></div><div class="kso-safe"><b>ไม่มี Admin คนอื่น</b> · Review / QA เดิมถูกย้ายไปเป็น automated checks ตอนเปอร์กด “ใช้จริง”</div></article></aside>';
+      '<article class="kso-card" id="ksoTeach"><h3>อยากให้ Kenji ตอบอย่างไร?</h3><p>บันทึกเป็นฉบับร่าง แล้วตรวจสรุปก่อนกดใช้จริง</p>'
+      + '<div class="kso-mode" aria-label="ประเภทคำแนะนำ"><button class="is-on" type="button" data-kso-mode="answer">สอนคำตอบ</button><button type="button" data-kso-mode="correction">แก้คำตอบ</button><button type="button" data-kso-mode="guard">ข้อห้าม</button><button type="button" data-kso-mode="route">แนะนำทางไปต่อ</button></div>'
+      + '<label class="kso-field">เรื่องที่ต้องการสอน<select id="ksoCategory"><option value="general">ทั่วไป</option><option value="membership">สมาชิก</option><option value="booking">จองงาน</option><option value="payment">ชำระเงิน</option><option value="model">Model</option><option value="promotion">โปรโมชั่น</option><option value="admin_policy">นโยบาย / ข้อห้าม</option></select></label>'
+      + '<label class="kso-field">ลูกค้าถามว่าอะไร?<input id="ksoQuestion" placeholder="เช่น ต่อสมาชิกยังไง"></label>'
+      + '<div class="kso-correction-fields" id="ksoCorrectionFields" hidden><label class="kso-field">คำตอบเดิมที่ต้องแก้<small>ระบบเก็บไว้เป็นตัวอย่างที่ไม่ควรตอบ</small><textarea id="ksoPreviousAnswer" placeholder="ใส่คำตอบเดิม ถ้ามี"></textarea></label><label class="kso-field">ทำไมถึงต้องแก้?<input id="ksoCorrectionReason" placeholder="เช่น ข้อมูลผิด / ยาวไป / ลิงก์ผิด"></label></div>'
+      + '<label class="kso-field"><span id="ksoTeachLabel">อยากให้ Kenji ตอบว่า...</span><small id="ksoTeachHint">ใส่คำตอบที่ต้องการให้ลูกค้าเห็น</small><textarea id="ksoTeachText" placeholder="พิมพ์คำตอบตรงนี้..."></textarea></label>'
+      + '<label class="kso-field">ใช้กับใคร?<select id="ksoAudience"><option value="all">ทุกคน</option><option value="members">สมาชิกที่ยังใช้งานอยู่</option><option value="private">VIP / SVIP / Black Card</option><option value="internal">ใช้ภายใน</option></select></label>'
+      + '<details class="kso-optional"><summary>ข้อความจากโฆษณาหรือ Rich Menu</summary><label class="kso-field">ข้อความที่ส่งเข้า LINE<small>ใส่เฉพาะเมื่อเชื่อมกับโฆษณาหรือเมนู เช่น JASPAL</small><input id="ksoEntryTrigger" maxlength="48" autocomplete="off" placeholder="เว้นว่างได้"></label></details>'
+      + '<div class="kso-actions"><button class="is-primary" type="button" data-kso-save>บันทึกแล้วดูสรุป</button><button type="button" data-kso-clear>ล้างแบบฟอร์ม</button></div>'
+      + '<div class="kso-status" id="ksoTeachStatus" role="status"></div><section class="kso-summary" id="ksoKnowledgeSummary" hidden></section></article>'
+      + '<aside class="kso-side"><article class="kso-card" id="ksoPreview"><h3>ค้นคำตอบเดิม</h3><p>ค้นเฉพาะความรู้ที่ใช้อยู่ เพื่อดูก่อนสอนซ้ำ</p><label class="kso-field">คำถามหรือคำค้น<input id="ksoPreviewInput" placeholder="เช่น ส่งสลิปตรงไหน"></label><div class="kso-search-results" id="ksoPreviewResults"><div class="ka__empty">พิมพ์เพื่อค้นคำตอบที่บันทึกไว้</div></div></article>'
+      + '<article class="kso-card"><h3>สถานะคำตอบ</h3><div class="kso-mini-grid"><div class="kso-mini"><span>ฉบับร่าง</span><strong id="ksoDraftCount">—</strong><small>ยังไม่ใช้จริง</small></div><div class="kso-mini"><span>ใช้อยู่</span><strong id="ksoLiveCount">—</strong><small>เผยแพร่แล้ว</small></div></div></article>'
+      + '<details class="kso-card kso-history" id="ksoHistory"><summary>ย้อนบทสนทนา</summary><p>ค้นลูกค้า แล้วเลือกข้อความมาปรับคำตอบของ Kenji</p><label class="kso-field">ลูกค้าคนไหน?<input id="ksoHistoryIdentity" placeholder="ชื่อที่เปอร์บันทึก / Client ID / LINE ID"></label><label class="kso-field">ค้นในบทสนทนา<small>เว้นว่างเพื่อดูช่วงล่าสุด</small><input id="ksoHistoryQuery" placeholder="เช่น เรทเดิม / วันศุกร์"></label><div class="kso-actions"><button type="button" data-kso-history-load>ดูบทสนทนา</button></div><div class="kso-status" id="ksoHistoryStatus" role="status"></div><div class="kso-history-memory" id="ksoHistoryMemory">ยังไม่ได้เลือกลูกค้า</div><div class="kso-history-results" id="ksoHistoryResults"></div></details></aside>';
     if (title) title.insertAdjacentElement("afterend", home); else panel.prepend(home);
   }
 
@@ -116,6 +120,11 @@
       if (event.target.closest("[data-kso-clear]")) { event.preventDefault(); return clearTeach(); }
       if (event.target.closest("[data-kso-publish-knowledge]")) { event.preventDefault(); return publishPendingKnowledge(); }
       if (event.target.closest("[data-kso-edit]")) { event.preventDefault(); return scrollToId("ksoTeachText"); }
+      if (event.target.closest("[data-kso-history-open]")) {
+        event.preventDefault(); showTab("overview");
+        var historyPanel = root.querySelector("#ksoHistory"); if (historyPanel) historyPanel.open = true;
+        return scrollToId("ksoHistory");
+      }
       if (event.target.closest("[data-kso-home]")) { event.preventDefault(); showTab("overview"); return scrollToId("ksoTeach"); }
       var scroll = event.target.closest("[data-kso-scroll]");
       if (scroll) { event.preventDefault(); showTab("overview"); return scrollToId(scroll.dataset.ksoScroll === "preview" ? "ksoPreview" : "ksoTeach"); }
@@ -128,7 +137,9 @@
       if (useHistory) { event.preventDefault(); return useHistoryTurn(Number(useHistory.dataset.ksoHistoryUse)); }
       var modelPublish = event.target.closest("[data-kso-publish-model]");
       if (modelPublish) { event.preventDefault(); return publishPendingModel(modelPublish.dataset.ksoPublishModel); }
-      if (event.target.closest("[data-model-id]") || event.target.closest("[data-tab]")) setTimeout(softenExistingUi, 20);
+      var selectedTab = event.target.closest("[data-tab]");
+      if (selectedTab) setActiveNavigation(selectedTab.dataset.tab);
+      if (event.target.closest("[data-model-id]") || selectedTab) setTimeout(softenExistingUi, 20);
     });
 
     // Stop the legacy Model Save Draft -> Review click and replace it with Save -> Summary.
@@ -154,15 +165,15 @@
     if (correction) correction.hidden = state.teachMode !== "correction";
     if (state.teachMode === "correction") {
       if (label) label.textContent = "คำตอบที่เปอร์อยากให้ใช้ต่อไป";
-      if (hint) hint.textContent = "นี่คือ positive example · ระบบจะเก็บคำตอบเดิมเป็น negative example แยกกัน";
+      if (hint) hint.textContent = "ใส่คำตอบใหม่ที่ต้องการให้ใช้แทนคำตอบเดิม";
       if (input) input.placeholder = "ตอบแบบนี้...";
     } else if (state.teachMode === "guard") {
       if (label) label.textContent = "อะไรที่ Kenji ห้ามพูด / ห้ามทำ?";
-      if (hint) hint.textContent = "เขียนเป็นคำสั่งภายใน เช่น “ห้ามบอกว่าจ่ายแล้วก่อน Money Truth ยืนยัน”";
+      if (hint) hint.textContent = "เช่น ห้ามแจ้งว่าชำระสำเร็จ ก่อนระบบตรวจเงินยืนยัน";
       if (input) input.placeholder = "ห้าม...";
     } else if (state.teachMode === "route") {
       if (label) label.textContent = "อยากให้ Kenji แนะนำทางไปต่อว่า...";
-      if (hint) hint.textContent = "ใส่คำแนะนำหรือ route ที่ควรพาลูกค้าไป";
+      if (hint) hint.textContent = "ใส่คำแนะนำและลิงก์ที่ควรพาลูกค้าไป";
       if (input) input.placeholder = "ให้พาไป...";
     } else {
       if (label) label.textContent = "อยากให้ Kenji ตอบว่า...";
@@ -210,6 +221,7 @@
         state.pendingKnowledge = data.card || payload;
         state.pendingKnowledgeMeta = { question: question || title, mode: state.teachMode, sensitive: sensitive, audience: audience, entryTrigger: entryTrigger, previousAnswer: previousAnswer, correctionReason: correctionReason };
         renderKnowledgeSummary(state.pendingKnowledge, payload);
+        scrollToId("ksoKnowledgeSummary");
         setStatus("ksoTeachStatus", "เก็บแล้ว ✓ · เช็กสรุปด้านล่างก่อนกดใช้จริง");
         return loadKnowledge();
       }).catch(function (error) { setStatus("ksoTeachStatus", friendlyError(error), true); })
@@ -221,11 +233,11 @@
     var id = card.knowledge_id || card.id || "", answer = card.customer_answer || card.answer || payload.customer_answer || "", instruction = card.internal_instruction || payload.internal_instruction || "";
     var riskyCopy = unsafeCopyHints(answer), links = extractLinks(answer + " " + instruction), sensitive = state.pendingKnowledgeMeta && state.pendingKnowledgeMeta.sensitive;
     node.hidden = false;
-    node.innerHTML = '<div class="kso-summary-head"><div><span class="kso-kicker">สรุปก่อนใช้จริง</span><h3>นี่คือสิ่งที่ Kenji จะได้เรียนรู้</h3><p>เปอร์ตรวจหน้านี้รอบเดียว ระบบจะทำ Review/QA เดิมให้เองตอนกดใช้จริง</p></div><span class="kso-badge">ยังไม่ Live</span></div>'
+    node.innerHTML = '<div class="kso-summary-head"><div><span class="kso-kicker">สรุปก่อนใช้จริง</span><h3>นี่คือสิ่งที่ Kenji จะได้เรียนรู้</h3><p>ตรวจคำตอบ กลุ่มผู้ใช้ และลิงก์ให้ครบก่อนยืนยัน</p></div><span class="kso-badge">ยังไม่ Live</span></div>'
       + '<div class="kso-summary-grid">'+box("เรื่อง", card.title || payload.title || id)+box("หมวด", card.category || payload.category || "general")+(state.pendingKnowledgeMeta && state.pendingKnowledgeMeta.entryTrigger ? box("Ad / LINE Trigger", state.pendingKnowledgeMeta.entryTrigger) : "")+(state.pendingKnowledgeMeta && state.pendingKnowledgeMeta.mode === "correction" ? box("คำตอบเดิม · negative example", state.pendingKnowledgeMeta.previousAnswer || "ไม่ได้ระบุ", true)+box("เหตุผลที่แก้", state.pendingKnowledgeMeta.correctionReason || "Owner correction", true) : "")+box(state.pendingKnowledgeMeta && state.pendingKnowledgeMeta.mode === "correction" ? "คำตอบใหม่ของ Per" : "Kenji จะตอบลูกค้า", answer, true)+(instruction ? box("คำสั่งภายใน / Guard", instruction, true) : "")+box("ใช้กับ", (state.pendingKnowledgeMeta && state.pendingKnowledgeMeta.audience || payload.allowed_audience || []).join(" · "), true)+(links.length ? box("ลิงก์ / Route ที่พบ", links.join("\n"), true) : "")+'</div>'
       + '<div class="kso-checks">'+check(true, "มีคำตอบและขอบเขตผู้ใช้ครบ")+check(!riskyCopy.length, riskyCopy.length ? "พบคำที่ Worker จะตรวจเพิ่ม: " + riskyCopy.join(", ") : "ไม่พบคำยืนยันเงิน/สิทธิ์แบบชัดเจนใน preview", riskyCopy.length ? "warn" : "")+check(true, "Worker จะตรวจ policy path, privacy, version conflict และ audit อีกครั้งตอนใช้จริง")+(sensitive ? check(false, "เนื้อหานี้แตะ Payment / Membership / Model / Policy จึงต้องติ๊กยืนยันเพิ่มในสรุปเดียว", "warn") : "")+'</div>'
       + '<div class="kso-confirm"><label><input type="checkbox" id="ksoOwnerConfirm"> ฉันอ่านสรุปนี้แล้ว และต้องการให้ Kenji ใช้ความรู้นี้จริง</label>'+(sensitive ? '<label><input type="checkbox" id="ksoSensitiveConfirm"> ฉันตรวจแล้วว่าเรื่องเงิน / สิทธิ์ / access / Model ยังให้ backend authority เป็นผู้ยืนยัน และข้อความนี้ไม่ได้ข้าม gate</label>' : "")+'</div>'
-      + '<div class="kso-actions"><button class="is-primary" type="button" data-kso-publish-knowledge data-id="'+attr(id)+'">ใช้จริง</button><button type="button" data-kso-edit>กลับไปแก้ข้อความด้านบน</button></div><div class="kso-status" id="ksoPublishStatus"></div>';
+      + '<div class="kso-actions"><button class="is-primary" type="button" data-kso-publish-knowledge data-id="'+attr(id)+'">ใช้จริง · Use Live</button><button type="button" data-kso-edit>กลับไปแก้ข้อความด้านบน</button></div><div class="kso-status" id="ksoPublishStatus"></div>';
   }
 
   function publishPendingKnowledge() {
@@ -405,9 +417,9 @@
     var node = root.querySelector("#ksoPreviewResults");
     if (!node) return;
     var q = String(query || "").trim();
-    if (!q) { node.innerHTML = '<div class="ka__empty">พิมพ์คำถามเพื่อค้น Knowledge</div>'; return; }
+    if (!q) { node.innerHTML = '<div class="ka__empty">พิมพ์เพื่อค้นคำตอบที่บันทึกไว้</div>'; return; }
     var seq = ++state.previewSeq;
-    node.innerHTML = '<div class="ka__empty">กำลังค้นเฉพาะ Knowledge ที่ Publish แล้ว…</div>';
+    node.innerHTML = '<div class="ka__empty">กำลังค้นคำตอบที่ใช้อยู่…</div>';
     request(API + "/retrieve", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -446,7 +458,7 @@
       var correction = item.owner_correction === true || item.match_reason === "published_per_correction";
       var label = (item.category || "knowledge") + " · " + (item.workflow_stage || "published") + (correction ? " · Per Correction" : "") + (fallback ? " · local fallback" : "");
       return '<article class="kso-result"><b>'+esc(item.title||id)+'</b><span>'+esc(label)+'</span><p>'+esc(item.customer_answer||item.answer||"ยังไม่มี customer answer")+'</p><button type="button" data-kso-open-knowledge="'+attr(id)+'">เปิดดูรายละเอียด</button></article>';
-    }).join("") : '<div class="ka__empty">ยังไม่พบ Knowledge ที่ Publish แล้วและใกล้เคียง · สอนได้เลย</div>';
+    }).join("") : '<div class="ka__empty">ยังไม่พบคำตอบที่ใกล้เคียง สามารถสอนเพิ่มได้</div>';
   }
 
   function correctionMeta(card) {
@@ -477,12 +489,29 @@
     var editor = root.querySelector("#kaModelEditor");
     if (editor) { var recordP=editor.querySelector(".ka__recordHead p"); if(recordP&&/Review/i.test(recordP.textContent||""))recordP.textContent=recordP.textContent.replace(/ทุกการแก้ไขจะเข้า Review ก่อน/g,"แก้ไข → ดูสรุป → ใช้จริง"); var save=editor.querySelector('[data-model-action="save-draft"]'); if(save&&save.textContent!=="บันทึกแล้วดูสรุป")save.textContent="บันทึกแล้วดูสรุป"; var preview=editor.querySelector('[data-model-action="preview"]'); if(preview&&preview.textContent!=="ดูตัวอย่างที่ลูกค้าจะเห็น")preview.textContent="ดูตัวอย่างที่ลูกค้าจะเห็น"; }
     var knowledgeTitle = root.querySelector('[data-panel="knowledge"] .ka__title');
-    if (knowledgeTitle) { var kh2=knowledgeTitle.querySelector("h2"),kp=knowledgeTitle.querySelector("p"); if(kh2&&kh2.textContent!=="Knowledge ที่สอนแล้ว")kh2.textContent="Knowledge ที่สอนแล้ว"; if(kp&&kp.textContent!=="ดูสถานะ / คำตอบ / Audit ย้อนหลัง · งานสอนใหม่ให้เริ่มจากหน้าแรก")kp.textContent="ดูสถานะ / คำตอบ / Audit ย้อนหลัง · งานสอนใหม่ให้เริ่มจากหน้าแรก"; }
+    if (knowledgeTitle) { var kh2=knowledgeTitle.querySelector("h2"),kp=knowledgeTitle.querySelector("p"); if(kh2&&kh2.textContent!=="คำตอบที่บันทึก")kh2.textContent="คำตอบที่บันทึก"; if(kp&&kp.textContent!=="ค้นคำตอบ ดูสถานะ และประวัติการเปลี่ยนแปลง")kp.textContent="ค้นคำตอบ ดูสถานะ และประวัติการเปลี่ยนแปลง"; }
   }
 
-  function toggleAdvanced() { var nav=root.querySelector(".ka__nav"),note=root.querySelector(".kso-advanced-note"); if(!nav)return; var on=!nav.classList.contains("kso-show-advanced"); nav.classList.toggle("kso-show-advanced",on); if(note)note.classList.toggle("is-on",on); }
-  function showTab(name) { var button=root.querySelector('.ka__nav [data-tab="'+cssEscape(name)+'"]'); if(button)button.click(); setTimeout(softenExistingUi,20); }
-  function scrollToId(id) { setTimeout(function () { var node=document.getElementById(id); if(node)node.scrollIntoView({behavior:"smooth",block:"start"}); },40); }
+  function toggleAdvanced() {
+    var nav=root.querySelector(".ka__nav"),note=root.querySelector(".kso-advanced-note"),mainNav=root.querySelector(".kso-nav");
+    if(!nav)return;
+    var on=!nav.classList.contains("kso-show-advanced");
+    nav.classList.toggle("kso-show-advanced",on);
+    if(note)note.classList.toggle("is-on",on);
+    if(mainNav)mainNav.classList.toggle("kso-show-more",on);
+    root.dataset.kenjiMore=on?"1":"0";
+    var toggle=root.querySelector("[data-kso-advanced]");if(toggle)toggle.setAttribute("aria-expanded",String(on));
+    if(!root.querySelector('main > [data-panel]:not([hidden])'))showTab("overview");
+  }
+  function setActiveNavigation(name) {
+    root.querySelectorAll('.kso-nav > [data-kso-home],.kso-nav > [data-tab="qa"],.kso-nav > [data-tab="knowledge"]').forEach(function(button){
+      var active=button.hasAttribute("data-kso-home")?name==="overview":button.dataset.tab===name;
+      button.classList.toggle("is-primary",active);
+      if(active)button.setAttribute("aria-current","page");else button.removeAttribute("aria-current");
+    });
+  }
+  function showTab(name) { var button=root.querySelector('.ka__nav [data-tab="'+cssEscape(name)+'"]'); if(button)button.click(); setActiveNavigation(name); setTimeout(softenExistingUi,20); }
+  function scrollToId(id) { setTimeout(function () { var node=document.getElementById(id); if(node)node.scrollIntoView({behavior:window.matchMedia&&window.matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth",block:"start"}); },40); }
   function clearTeach() { ["ksoEntryTrigger","ksoQuestion","ksoPreviousAnswer","ksoCorrectionReason","ksoTeachText"].forEach(function(id){var node=document.getElementById(id);if(node)node.value="";}); setTeachMode("answer"); var summary=root.querySelector("#ksoKnowledgeSummary"); if(summary){summary.hidden=true;summary.innerHTML="";} state.pendingKnowledge=null;state.pendingKnowledgeMeta=null;setStatus("ksoTeachStatus",""); }
   function normalizeEntryTrigger(valueText) { return String(valueText||"").normalize("NFKC").replace(/\s+/g," ").trim().slice(0,48); }
   function isValidEntryTrigger(valueText) { var v=normalizeEntryTrigger(valueText); return !v || (v.length>=2 && v.length<=48 && !/[<>]/.test(v) && !/^https?:\/\//i.test(v)); }

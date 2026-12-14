@@ -54,8 +54,7 @@ export default {
     }
 
     // Reuse the canonical Kenji Admin shell; no standalone Board or LIFF.
-    if (path === "/internal/admin/kenji" && method === "GET" &&
-        (!url.searchParams.has("view") || url.searchParams.get("view") === "qa")) {
+    if (path === "/internal/admin/kenji" && method === "GET") {
       const response = await coreWorker.fetch(req, env, ctx);
       const actor = await readCredentialBoundAdminActor(req, env).catch(() => null);
       if (actor?.id && String(actor.role || "").trim().toLowerCase() === "owner") {

@@ -1,5 +1,7 @@
 import {oaMembershipChoice,oaMembershipDecision,oaMembershipGrant,oaMembershipMessage} from "../../member-dashboard-chat-worker/src/kenji-oa-membership.mjs";
 
+import { KENJI_OA_QA_CSS, KENJI_OA_QA_SCRIPT } from "./kenji-oa-3545-qa-ui.mjs";
+
 export const OA_QA_PATH="/v1/admin/kenji/qa/line-oa";
 const fixtureEnv=Object.freeze({KENJI_LINE_REPLY_CATEGORY_MODE:"approved_qa_promo",KENJI_LINE_LIFF_MEMBERSHIP_ENABLED:"true"});
 const app="https://miniapp.line.me/2010862595-yT4DCEMc/";
@@ -69,65 +71,10 @@ export async function handleMembershipQa(req,actor){
  return json({ok:true,mode:"source_preview",send_enabled:false,production_write:false,result:previewMembershipSource(payload.text)});
 }
 
-function qaUi(){
-  const url="/internal/admin/kenji?view=qa",api="/v1/admin/kenji/qa/line-oa";
-  const el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
-  const add=(parent,tag,text)=>{const n=el(tag,text);parent.append(n);return n;};
-  const link=el("a","LINE OA QA · #3545");link.href=url;
-  link.style.cssText="display:inline-block;background:#d7bb83;color:#20170e;padding:10px 14px;border-radius:9px;font:600 14px system-ui;text-decoration:none";
-  if(new URL(location.href).searchParams.get("view")!=="qa"){
-    const nav=document.querySelector(".ka__nav");
-    if(nav)nav.append(link);else {link.style.position="fixed";link.style.bottom="max(16px,env(safe-area-inset-bottom))";link.style.right="16px";link.style.zIndex="999";document.body.append(link);}
-    return;
-  }
-  const tab=document.querySelector('.ka__nav [data-tab="qa"]');if(tab)tab.click();
-  const panel=document.querySelector('[data-panel="qa"]')||document.body;
-  const box=el("section");box.id="kenjiOa3545Qa";box.className="ka__card";
-  box.style.cssText="margin:16px auto;padding:18px;max-width:1000px;color:#f8efe1;background:#181410;border:1px solid #594a36;border-radius:14px;font:15px/1.6 system-ui;overflow-wrap:anywhere";
-  panel.prepend(box);
-  add(box,"h2","LINE OA · Membership QA #3545");
-  add(box,"p","ตรวจจากโมดูลคำสั่งเดียวกับ Chat Worker ใน build นี้ ไม่ใช่การอ่าน Production version หรือผล LINE จริง · SEND LOCKED · ไม่มีการสร้างยอด ให้สิทธิ์ หรือส่งข้อความ");
-  const bar=add(box,"div");bar.style.cssText="display:flex;gap:8px;flex-wrap:wrap";
-  function button(parent,text,fn){const b=add(parent,"button",text);b.type="button";b.style.cssText="padding:10px 12px;border-radius:8px;border:1px solid #927b56;background:#282117;color:#f8efe1;cursor:pointer;font:inherit";b.onclick=fn;return b;}
-  const status=add(box,"p","ยังไม่ทดสอบ");status.setAttribute("role","status");
-  const field=add(box,"input");field.placeholder="พิมพ์คำสั่งทดลอง (ไม่ใส่ข้อมูลลูกค้า)";field.maxLength=80;field.style.cssText="width:100%;box-sizing:border-box;padding:10px;margin:8px 0;background:#241d17;color:inherit;border:1px solid #927b56;border-radius:8px";
-  const custom=add(box,"div"),results=add(box,"div");let suite=[],busy=false;
-  function msg(parent,r){
-    const card=add(parent,"div");card.style.cssText="padding:10px;margin:8px 0;border:1px solid #6f5b40;border-radius:9px";
-    add(card,"strong",r.text);
-    if("passed" in r)add(card,"p",r.passed?"Source check: ผ่าน":"Source check: ไม่ผ่าน");
-    const m=r.message;
-    if(!m){add(card,"p","ไม่มีการ์ดจากโมดูลสมาชิก (ไม่สรุปว่า OA จะเงียบ)");return;}
-    if(m.type==="text"){add(card,"p",m.text);return;}
-    for(const line of m.contents?.body?.contents||[])add(card,line.weight==="bold"?"strong":"p",line.text);
-    for(const b of m.contents?.footer?.contents||[]){
-      const a=b.action;if(a?.type!=="uri")continue;
-      const label=add(card,"p",a.label+" · "+a.uri);label.style.fontSize="13px";
-      const allowed=new Set(["https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup","https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup&world=private","https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&view=package"]);
-      if(allowed.has(a.uri)){const go=add(card,"a","เปิด Mini App จริง (ไม่ใช่ QA)");go.href=a.uri;go.target="_blank";go.rel="noopener noreferrer";go.style.color="#e4c68f";}
-    }
-  }
-  async function call(options){const r=await fetch(api,{credentials:"same-origin",cache:"no-store",...options});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||"source_unavailable");return d;}
-  async function run(){if(busy)return;if(results.querySelector("select")&&!confirm("โหลดผลใหม่และล้างบันทึกบนหน้านี้?"))return;busy=true;status.textContent="กำลังตรวจ source";try{const d=await call();suite=d.cases;results.replaceChildren();let passed=0,total=0;
-    for(const c of suite){const item=add(results,"details");item.dataset.case=c.id;item.style.cssText="margin:10px 0;padding:12px;border:1px solid #594a36;border-radius:9px";add(item,"summary",c.id+" · "+c.title+" · "+(c.checks.length?(c.checks.every(x=>x.passed)?"Source ผ่าน":"Source ไม่ผ่าน"):"LINE จริงเท่านั้น"));
-      for(const check of c.checks){total++;if(check.passed)passed++;msg(item,check);}
-      add(item,"p","หลักฐาน LINE จริง: "+c.evidence);const label=add(item,"label","ผล LINE จริง ");const select=add(label,"select");
-      for(const v of ["ยังไม่ทดสอบ","ผ่าน","ไม่ผ่าน","ติดเงื่อนไข"]){const o=add(select,"option",v);o.value=v;}
-      const note=add(item,"textarea");note.placeholder="ผลจริง / รหัสภาพ (ไม่ใส่ token หรือข้อมูลลูกค้า)";note.maxLength=1000;note.style.cssText="display:block;width:100%;box-sizing:border-box;margin-top:8px;padding:8px;background:#241d17;color:inherit;border:1px solid #927b56";
-      select.onchange=()=>{if(select.value==="ผ่าน"&&!note.value.trim()){select.value="ติดเงื่อนไข";alert("ระบุหลักฐาน LINE จริงก่อนเลือกผ่าน");}};
-    }status.textContent="Source "+passed+"/"+total+" คำ · 13 เคส LINE จริงยังต้องตรวจแยก";
-  }catch(e){status.textContent="ตรวจไม่ได้ · "+e.message;}finally{busy=false;}}
-  button(bar,"Run 13 cases",run);
-  button(bar,"ลองคำสั่ง",async()=>{custom.replaceChildren();try{const d=await call({method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:field.value.trim()})});msg(custom,d.result);}catch(e){add(custom,"p","ตรวจไม่ได้ · "+e.message);}});
-  button(bar,"ดาวน์โหลดผล QA",()=>{if(!suite.length){status.textContent="Run cases ก่อน";return;}const evidence=[...results.querySelectorAll("[data-case]")].map(n=>({id:n.dataset.case,status:n.querySelector("select").value==="ผ่าน"&&!n.querySelector("textarea").value.trim()?"ติดเงื่อนไข":n.querySelector("select").value,note:n.querySelector("textarea").value}));const blob=new Blob([JSON.stringify({recorded_at:new Date().toISOString(),scope:"source_preview_not_live",send_enabled:false,suite,evidence},null,2)],{type:"application/json"});const href=URL.createObjectURL(blob);const a=el("a");a.href=href;a.download="Kenji-3545-QA.json";a.click();setTimeout(()=>URL.revokeObjectURL(href),1000);});
-  add(box,"p","ตรวจผล LINE จริงและเก็บหลักฐานก่อนกลับไป Use Live ตาม workflow เดิม; หน้านี้ไม่อนุมัติ release หรือแก้ Knowledge และไม่บังคับ gate การ publish ของระบบเดิม");
-  const back=add(box,"a","กลับ Knowledge / Use Live เดิม");back.href="/internal/admin/kenji?view=knowledge";back.style.color="#e4c68f";
-}
-
 export async function attachMembershipQa(response){
  if(response.status!==200 || !response.headers.get("content-type")?.includes("text/html"))return response;
  const html=await response.text();
- const script="<script>document.addEventListener('DOMContentLoaded',function(){("+qaUi.toString()+")();});</script>";
- const headers=new Headers(response.headers);headers.delete("content-length");headers.delete("etag");headers.set("cache-control","private, no-store");
+ const script="<style id=\"kenji-oa-qa-style\">"+KENJI_OA_QA_CSS+"</style><script>"+KENJI_OA_QA_SCRIPT+"</script>";
+ const headers=new Headers(response.headers);headers.delete("content-length");headers.delete("etag");headers.delete("content-encoding");headers.set("cache-control","private, no-store");
  return new Response(html.replace(/<\/body>/i,script+"</body>"),{status:response.status,headers});
 }

@@ -127,6 +127,7 @@ jobs:
           node --check src/sigil-availability-snapshot.js
           node --check ../shared/sigil-availability-snapshot-v1.mjs
           node --check src/kenji-control-endpoints.js
+          node --experimental-global-webcrypto --test kenji-oa-3545-qa-route.test.mjs
           node --check src/client-intelligence-endpoint.js
           node --check src/client-intelligence-audit.js
           node --check ../shared/kenji-continuity-operator-draft.mjs
@@ -400,6 +401,8 @@ jobs:
             "/v1/admin/line/rich-menu/three-level/audit",
             "/internal/admin/kenji",
             "/internal/admin/kenji/",
+            "/internal/admin/kenji*",
+            "/v1/admin/kenji/qa/line-oa",
             "/internal/admin/kenji-knowledge",
             "/internal/admin/kenji-knowledge/",
             "/internal/admin/kenji-knowledge*",
@@ -564,6 +567,19 @@ jobs:
           cat "$body_file"
           test "$http_code" = "401"
           grep -q '"error":"unauthorized"' "$body_file"
+
+          # Kenji's source preview is owner-only and the QA query view keeps its
+          # login return. These read-only probes never send a LINE message.
+          for origin in https://mmdbkk.com https://www.mmdbkk.com; do
+            qa_body="$(mktemp)"
+            qa_code="$(smoke_curl -sS -o "$qa_body" -w "%{http_code}" "$origin/v1/admin/kenji/qa/line-oa")"
+            test "$qa_code" = "401"
+            grep -q '"error":"unauthorized"' "$qa_body"
+            qa_headers="$(mktemp)"
+            qa_page_code="$(smoke_curl -sS -D "$qa_headers" -o /dev/null -w "%{http_code}" "$origin/internal/admin/kenji?view=qa")"
+            test "$qa_page_code" = "303"
+            grep -Fqi 'next=%2Finternal%2Fadmin%2Fkenji%3Fview%3Dqa' "$qa_headers"
+          done
 
           # Model Job Board owner publish and LIFF handoff must reach admin-worker
           # on both public hosts and fail closed without the required sessions.
