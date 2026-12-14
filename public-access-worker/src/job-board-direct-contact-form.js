@@ -6,11 +6,13 @@ const MAX_FILE_BYTES = 25 * 1024 * 1024;
 export function directContactMarkup(jobId, { popup = false } = {}) {
   const endpoint = `/public/api/jobs/${encodeURIComponent(jobId)}/direct-contact`;
   const label = "สำหรับคนที่มีโปรไฟล์ อยากสอบถามเพิ่มเติมเกี่ยวกับงาน";
+  const privacyLabel = '<span class="contact-label-lead">สำหรับคนที่มีโปรไฟล์</span> <span class="contact-label-detail">อยากสอบถามเพิ่มเติมเกี่ยวกับการดูแลความลับและความเป็นส่วนตัว</span>';
+  const privacyStar = '<span class="mmd-ai-contact-star" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="m12 3 2.78 5.63 6.22.9-4.5 4.39 1.06 6.2L12 17.19l-5.56 2.93 1.06-6.2L3 9.53l6.22-.9Z"/></svg></span>';
   const toggle = popup
-    ? `<button id="direct-contact-trigger" class="mmd-ai-contact-bar" type="button" data-direct-contact-toggle aria-haspopup="dialog" aria-controls="direct-contact" aria-expanded="false"><span data-direct-contact-label>${label}</span><span class="contact-symbol" data-contact-symbol aria-hidden="true">+</span></button>`
+    ? `<button id="direct-contact-trigger" class="mmd-ai-contact-bar" type="button" data-direct-contact-toggle aria-haspopup="dialog" aria-controls="direct-contact" aria-expanded="false">${privacyStar}<span data-direct-contact-label>${privacyLabel}</span><span class="contact-symbol" data-contact-symbol aria-hidden="true">+</span></button>`
     : `<summary data-direct-contact-toggle aria-controls="direct-contact-panel" aria-expanded="false"><span data-direct-contact-label>${label}</span><span class="contact-symbol" data-contact-symbol aria-hidden="true">+</span></summary>`;
   const opening = popup
-    ? `${toggle}<dialog id="direct-contact" class="direct-contact direct-contact-dialog" aria-labelledby="direct-contact-title"><div class="contact-dialog-head"><h2 id="direct-contact-title" tabindex="-1">สอบถามเพิ่มเติมเกี่ยวกับงาน</h2><button class="contact-dialog-close" type="button" data-direct-contact-close aria-label="ปิดหน้าสอบถามเพิ่มเติมเกี่ยวกับงาน">×</button></div>`
+    ? `${toggle}<dialog id="direct-contact" class="direct-contact direct-contact-dialog" aria-labelledby="direct-contact-title"><div class="contact-dialog-head"><h2 id="direct-contact-title" tabindex="-1">การดูแลความลับและความเป็นส่วนตัว</h2><button class="contact-dialog-close" type="button" data-direct-contact-close aria-label="ปิดหน้าสอบถามเรื่องความลับและความเป็นส่วนตัว">×</button></div>`
     : '<details id="direct-contact" class="direct-contact">';
   return `${opening}
   <style>
@@ -43,8 +45,9 @@ export function directContactMarkup(jobId, { popup = false } = {}) {
   </style>
   ${popup ? "" : toggle}
   <div id="direct-contact-panel" class="contact-panel">
-    <p>เฉพาะบุคคลที่มีชื่อเสียง หรือผู้ที่มีข้อจำกัดในการเปิดเผยโปรไฟล์และไม่สะดวกส่งรูปผ่านแบบฟอร์มปกติ</p>
-    <p>สอบถามเพิ่มเติมเกี่ยวกับงานประเภทดังกล่าวกับพี่เปอร์โดยตรง ฝากเฉพาะข้อมูลที่สะดวกให้ดูและติดต่อกลับเป็นการส่วนตัว</p>
+    ${popup
+      ? '<p>สอบถามเรื่องการเปิดเผยโปรไฟล์ รูปภาพ และการดูแลความเป็นส่วนตัวได้ ฝากเฉพาะข้อมูลที่สะดวกให้พี่เปอร์ดู พร้อมบอกข้อจำกัดหรือเรื่องที่อยากให้ช่วยดูแล</p><p>ถ้าเคยติดต่อหรือมีโปรไฟล์กับ MMD อยู่แล้ว ระบุชื่อและช่องทางติดต่อที่เคยใช้ เพื่อให้พี่เปอร์ตรวจสอบข้อมูลเดิมและติดต่อกลับเป็นการส่วนตัว</p>'
+      : '<p>เฉพาะบุคคลที่มีชื่อเสียง หรือผู้ที่มีข้อจำกัดในการเปิดเผยโปรไฟล์และไม่สะดวกส่งรูปผ่านแบบฟอร์มปกติ</p><p>สอบถามเพิ่มเติมเกี่ยวกับงานประเภทดังกล่าวกับพี่เปอร์โดยตรง ฝากเฉพาะข้อมูลที่สะดวกให้ดูและติดต่อกลับเป็นการส่วนตัว</p>'}
     <form id="direct-contact-form" method="post" action="${endpoint}" data-direct-contact-form>
       <label>ชื่อที่สะดวกให้เรียก<input name="nickname" maxlength="80" required autocomplete="nickname"></label>
       <label>LINE ID<input name="line_id" maxlength="120" autocomplete="off"></label>

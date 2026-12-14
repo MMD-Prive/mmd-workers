@@ -1692,7 +1692,9 @@ test("the panel inquiry popup preserves owner-only callback data and attachments
   assert.match(html, /<dialog id="direct-contact" class="direct-contact direct-contact-dialog" aria-labelledby="direct-contact-title">/);
   assert.doesNotMatch(html, /<dialog[^>]+id="direct-contact"[^>]*\bopen\b/);
   assert.match(html, /<button[^>]*data-direct-contact-toggle[^>]*aria-haspopup="dialog"[^>]*aria-expanded="false"/);
-  assert.match(html, /data-direct-contact-label>สำหรับคนที่มีโปรไฟล์ อยากสอบถามเพิ่มเติมเกี่ยวกับงาน<\/span>/);
+  const { JSDOM } = await import("jsdom");
+  const inquiryLabel = JSDOM.fragment(html).querySelector("#direct-contact-trigger [data-direct-contact-label]");
+  assert.equal(inquiryLabel.textContent.replace(/\s+/g, " ").trim(), "สำหรับคนที่มีโปรไฟล์ อยากสอบถามเพิ่มเติมเกี่ยวกับการดูแลความลับและความเป็นส่วนตัว");
   assert.match(html, /data-contact-symbol aria-hidden="true">\+<\/span>/);
   assert.ok(html.indexOf('id="direct-contact-panel"') > inquiry);
   assert.match(html, /name="attachments" type="file" multiple data-direct-contact-files/);
