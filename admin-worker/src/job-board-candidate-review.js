@@ -38,6 +38,7 @@ function briefValue(job,key){if(key==='owner_note')return job.protected?.owner_n
 async function api(path){const r=await fetch(base+path,{credentials:'same-origin',cache:'no-store'});const d=await r.json();if(!r.ok||!d.ok)throw Error(r.status===401?'กรุณาเข้าสู่ระบบหลังบ้านด้วยสิทธิ์ทีมงาน':d.error||'โหลดข้อมูลไม่ได้');return d}
 function showBrief(job) {
  const box=q('#jb-brief-settings'),form=q('#jb-brief-form');
+ if(!box || !form)return;
  box.hidden=!job;if(!job)return;
  for(const key of briefFields){const el=form.elements.namedItem(key);if(el)el.value=briefValue(job,key)}
  q('#jb-brief-revision').textContent='Revision '+(Number(job.public?.brief_revision)||1);
