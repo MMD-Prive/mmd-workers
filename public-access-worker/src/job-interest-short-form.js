@@ -51,7 +51,7 @@ export function shortFormMarkup(jobId, title, escape, { publicJob = true, castin
   const group = (title) => casting ? `<fieldset><legend>${title}</legend>` : "";
   const endGroup = casting ? "</fieldset>" : "";
   const photoGuide = !casting && Number.isInteger(recommendedPhotoCount) && recommendedPhotoCount >= 1 && recommendedPhotoCount <= 8
-    ? `<p data-job-photo-guide>แนะนำให้เลือกรูปโปรไฟล์ปัจจุบันที่เห็นหน้าชัดเจน ไม่เกิน ${recommendedPhotoCount} รูป</p>` : "";
+    ? `<p data-job-photo-guide>แนบอย่างน้อย 1 รูปที่เห็นหน้าชัดเจน · แนะนำไม่เกิน ${recommendedPhotoCount} รูป (ส่งได้สูงสุด 8 รูป)</p>` : "";
   const intro = casting
     ? `<section id="casting-form" class="casting-form" aria-labelledby="casting-form-title"><h2 id="casting-form-title">สมัครร่วมงานกับ MMD</h2><p>ฝากข้อมูลที่ใช้ติดต่อคุณและเวลาที่สะดวกครับ</p>${castingDetails}`
     : `<main><a class="back" href="/public/api/jobs/${encodeURIComponent(jobId)}">← กลับไปอ่านบรีฟ</a><section class="detail jd-short"><p class="eyebrow">Jobs:</p><h1>${escape(title)}</h1>`;
