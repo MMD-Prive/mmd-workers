@@ -66,8 +66,12 @@ function startSmartHeader(bar){
   const sync=()=>{trigger.setAttribute("aria-expanded",String(details.open));trigger.setAttribute("aria-label",details.open?"ปิดเมนู":"เปิดเมนู");if(details.open)show();reset()};
   details.addEventListener("toggle",sync);sync();
  }
- const menuObserver=new MutationObserver(()=>{if(isOpen())show();reset()});
- menuObserver.observe(bar,{subtree:true,attributes:true,attributeFilter:["aria-expanded","open"]});
+ let menuWasOpen=isOpen();
+ const menuObserver=new MutationObserver(()=>{
+  const open=isOpen();if(open===menuWasOpen)return;
+  menuWasOpen=open;if(open)show();reset();
+ });
+ menuObserver.observe(details||trigger||bar,{attributes:true,attributeFilter:["aria-expanded","open"]});
  bar.addEventListener("focusin",()=>{show();reset()});
  bar.addEventListener("click",event=>{if(event.target.closest("a[href]"))closeMenu()});
  document.addEventListener("pointerdown",event=>{if(!bar.contains(event.target))closeMenu()});
