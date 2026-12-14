@@ -37,6 +37,7 @@ export async function handlePublicJobBoardV2Request(request, env = {}) {
   if (url.hostname === "public-job-board.internal" && path.startsWith("/__internal/job-board/")) {
     try {
       requireStore(env);
+      if (path === "/__internal/job-board/direct-contact-alert/claim") return await claimDirectContactAlert(request, env);
       return await handleBroadcastOwnerBridge(request, env, {
         createJobRecord, ownerJobView, getJson, putJson, jobKey, shortJobKey,
         reserveShortCode, applyOwnerConfirmedJobCorrections, listApplications,
@@ -374,6 +375,7 @@ async function submitDirectContact(request, env, jobId) {
     schema: "mmd_public_job_board_v2.application", application_ref: applicationRef, job_id: job.id,
     application_kind: "direct_contact", created_at: now, updated_at: now, submission_status: "submitted",
     workflow_status: "direct_contact_pending_owner", media_status: "not_requested", owner_decision: null,
+    owner_notification: { state: "pending", channel: "telegram" },
     identity: { identity_class: gate ? "VERIFIED_LINE_MODEL" : "UNVERIFIED_CANDIDATE", verified_model_record_id: gate?.model_record_id || null, claim: null },
     applicant: { nickname, line_id: lineId, phone, direct_contact_message: message, contact_requested: true, share_profile_consent: false },
     uploads: [], controls: { auto_bind: false, auto_rate: false, auto_book: false, auto_reply: false },
@@ -385,8 +387,46 @@ async function submitDirectContact(request, env, jobId) {
     if (existing?.schema !== record.schema || existing.job_id !== job.id || existing.application_ref !== applicationRef || existing.application_kind !== "direct_contact") throw httpError(409, "direct_contact_conflict");
     return json({ ok: true, contact_ref: applicationRef, duplicate: true }, 200);
   }
+  // Intake is authoritative: a notification error never rolls back a saved inquiry.
+  record.owner_notification = await notifyDirectContactOwner(env, job.id, applicationRef);
+  try { await putJson(env, key, record); }
+  catch { console.warn("direct_contact_notification_receipt_write_failed"); }
   return json({ ok: true, contact_ref: applicationRef, duplicate: false }, 201);
 }
+
+async function notifyDirectContactOwner(env, jobId, contactRef) {
+  let state = "not_configured";
+  if (env.MODEL_AUTH?.fetch) {
+    try {
+      const response = await env.MODEL_AUTH.fetch(new Request("https://model-auth.internal/__internal/job-board/direct-contact-alert", {
+        method: "POST", headers: { "content-type": "application/json", "x-mmd-service-caller": "public-access-worker" },
+        body: JSON.stringify({ job_id: jobId, contact_ref: contactRef }), signal: AbortSignal.timeout(15000),
+      }));
+      const result = await response.json().catch(() => null);
+      state = response.ok && result?.ok === true && result.delivery === "sent" ? "sent"
+        : ["not_configured", "not_sent"].includes(result?.delivery) ? result.delivery : "unconfirmed";
+    } catch { state = "unconfirmed"; }
+  }
+  return { channel: "telegram", state, checked_at: new Date().toISOString() };
+}
+
+// The existing Admin Worker service binding verifies and atomically claims a
+// persisted inquiry before dispatch. No message or applicant PII crosses this RPC.
+async function claimDirectContactAlert(request, env) {
+  if (request.method !== "POST" || request.headers.get("x-mmd-service-caller") !== "admin-worker") throw httpError(403, "service_auth_required");
+  const input = await readJson(request);
+  const jobId = cleanId(input?.job_id), ref = input?.contact_ref;
+  if (!jobId || jobId !== input.job_id || typeof ref !== "string" || !/^APP-CONTACT-[a-f0-9]{64}$/.test(ref)) throw httpError(400, "invalid_contact_ref");
+  const row = await getJson(env, applicationKey(jobId, ref));
+  if (row?.schema !== "mmd_public_job_board_v2.application" || row.job_id !== jobId || row.application_ref !== ref || row.application_kind !== "direct_contact" || row.submission_status !== "submitted") throw httpError(404, "direct_contact_not_found");
+  if (row.owner_notification?.state !== "pending") throw httpError(409, "notification_already_claimed");
+  await putJson(env, `${STORE_PREFIX}/direct-contact-alert-claims/${jobId}/${ref}.json`, {
+    schema: "mmd_public_job_board_v2.direct_contact_alert_claim", job_id: jobId, contact_ref: ref,
+    claimed_at: new Date().toISOString(),
+  }, { onlyIfMissing: true });
+  return json({ ok: true, job_id: jobId, contact_ref: ref });
+}
+
 async function createInterest(request, env, jobId) {
   requireWriteOrigin(request, env);
   const job = await requireJob(env, jobId, { publicOnly: true });
