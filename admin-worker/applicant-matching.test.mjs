@@ -101,7 +101,7 @@ test('rejects non-owner access, closed/archival requests, mismatched listings an
 });
 
 
-test('closed recruitment reuse is explicit, reviewed, consented and never ranked as current readiness', async () => {
+test('closed recruitment reuse honors existing consent without requiring prior owner approval', async () => {
   const actor = { id: 'owner', role: 'owner' };
   const job = { status: 'closed' };
   const reviewed = { ...application, workflow_status: 'owner_approved' };
@@ -115,9 +115,18 @@ test('closed recruitment reuse is explicit, reviewed, consented and never ranked
   assert.equal(data.matches[0].rank, 0);
   assert.equal((await (await f.get(data.next_cursor, actor, true)).json()).next_cursor, null);
   assert.doesNotMatch(JSON.stringify(data), /secret-|line_id|phone|referral|payload_json/);
-  for (const row of [application, { ...reviewed, workflow_status: 'owner_rejected' },
+  for (const workflow_status of ['candidate_pending_owner', 'new_candidate', 'owner_approved', 'bound_after_owner_review']) {
+    const response = await fixture({ job, row: { ...application, workflow_status } }).get('', actor, true);
+    assert.equal(response.status, 200);
+    const matches = (await response.json()).matches;
+    assert.equal(matches.length, 1);
+    assert.equal(matches[0].historical, true);
+    assert.equal(matches[0].rank, 0);
+  }
+  for (const row of [{ ...reviewed, workflow_status: 'owner_rejected' }, { ...reviewed, workflow_status: 'identity_review_required' },
     { ...reviewed, submission_status: 'draft' },
-    { ...reviewed, applicant: { ...reviewed.applicant, share_profile_consent: false } }]) {
+    { ...reviewed, applicant: { ...reviewed.applicant, share_profile_consent: false } },
+    { ...reviewed, applicant: { ...reviewed.applicant, share_profile_consent: undefined } }]) {
     const response = await fixture({ job, row }).get('', actor, true);
     assert.equal(response.status, 200);
     assert.deepEqual((await response.json()).matches, []);
