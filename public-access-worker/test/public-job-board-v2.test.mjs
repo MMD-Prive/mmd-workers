@@ -8,17 +8,19 @@ import { handleJobBoardContactAlert } from "../../admin-worker/src/job-board-own
 import { MMD_2027_LOGO } from "../../shared/mmd-2027-brand-assets.mjs";
 
 class MemoryR2 {
-  constructor() { this.rows = new Map(); }
+  constructor() { this.rows = new Map(); this.revision = 0; }
   async put(key, value, options = {}) {
     if (options.onlyIf?.etagDoesNotMatch === "*" && this.rows.has(key)) return null;
+    if (options.onlyIf?.etagMatches && this.rows.get(key)?.etag !== options.onlyIf.etagMatches) return null;
     const bytes = typeof value === "string" ? new TextEncoder().encode(value) : new Uint8Array(value);
-    this.rows.set(key, { bytes, options });
+    this.rows.set(key, { bytes, options, etag: "test-etag-" + ++this.revision });
     return { key };
   }
   async get(key) {
     const row = this.rows.get(key);
     if (!row) return null;
     return {
+      etag: row.etag,
       text: async () => new TextDecoder().decode(row.bytes),
       arrayBuffer: async () => row.bytes.buffer.slice(row.bytes.byteOffset, row.bytes.byteOffset + row.bytes.byteLength),
       customMetadata: row.options.customMetadata || {},
@@ -105,6 +107,160 @@ async function interest(testEnv, cookie, body = {}) {
 function visibleText(html) {
   return String(html).replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 }
+
+async function submittedTelegramFixture(world = "public", { submit = true } = {}) {
+  const testEnv = env();
+  const originalModelAuth = testEnv.MODEL_AUTH.fetch;
+  const modelCalls = [];
+  testEnv.MODEL_AUTH.fetch = async request => {
+    if (new URL(request.url).pathname === "/__internal/telegram-identity-bind") {
+      const input = await request.json();
+      modelCalls.push(input);
+      if (input.operation === "job_board_telegram_ready") return Response.json({ ok: true, ready: true, schema: "mmd_job_board_telegram_contact_v1" });
+      assert.equal(input.operation, "job_board_model_contact");
+      return Response.json({ ok: true, telegram_verified: false });
+    }
+    return originalModelAuth(request);
+  };
+  const { job } = await ownerCreate(testEnv, { id: "JOB-20261214-4B0C9E512589", world,
+    application_entry_mode: world === "private" ? "my_model" : "direct" });
+  const path = "/public/api/jobs/" + job.id, origin = "https://sigil.mmdbkk.com";
+  let cookie, withoutReveal;
+  if (world === "private") {
+    cookie = await anonymousCookie(testEnv);
+    withoutReveal = cookie;
+    const reveal = await call(testEnv, path + "/reveal", { method: "POST", headers: { cookie } });
+    assert.equal(reveal.status, 303);
+    cookie += "; " + reveal.headers.get("set-cookie").split(";", 1)[0];
+  } else {
+    const detail = await call(testEnv, path);
+    assert.equal(detail.status, 200);
+    cookie = detail.headers.get("set-cookie").split(";", 1)[0];
+  }
+  const form_version = "job-interest-short-v1";
+  const started = await call(testEnv, path + "/interest", { method: "POST", headers: { cookie, origin }, body: { form_version } });
+  assert.equal(started.status, 201);
+  const applicationRef = (await started.json()).application_ref, app = path + "/applications/" + applicationRef;
+  if (submit) {
+    const grantResponse = await call(testEnv, app + "/upload-grant", { method: "POST", headers: { cookie, origin },
+      body: { slot: 1, content_type: "image/jpeg", size: 3 } });
+    assert.equal(grantResponse.status, 200);
+    const grant = await grantResponse.json(), upload = new URL(grant.upload.url, origin);
+    assert.equal((await call(testEnv, upload.pathname + upload.search, { method: "PUT", headers: { cookie, origin, "content-type": "image/jpeg" },
+      body: new Blob([new Uint8Array([1, 2, 3])], { type: "image/jpeg" }) })).status, 200);
+    const submitted = await call(testEnv, app + "/submit", { method: "POST", headers: { cookie, origin },
+      body: { form_version, nickname: "Fixture applicant", line_id: "fixture-line", share_profile_consent: true } });
+    assert.equal(submitted.status, 200, await submitted.clone().text());
+    assert.equal((await submitted.json()).application_ref, applicationRef);
+  }
+  return { testEnv, job, path, cookie, withoutReveal, applicationRef, modelCalls,
+    applicationKey: "public-job-board/v2/applications/" + job.id + "/" + applicationRef + ".json",
+    start: (body = {}, headers = {}) => call(testEnv, path + "/telegram/start", { method: "POST", headers: { cookie, origin, ...headers }, body: { application_ref: applicationRef, ...body } }),
+    status: (headers = {}) => call(testEnv, path + "/telegram/status?application_ref=" + applicationRef, { headers: { cookie, ...headers } }) };
+}
+
+test("Telegram verification follows the submitted application without changing Model identity or applicant data", async () => {
+  const f = await submittedTelegramFixture();
+  const original = await (await f.testEnv.PUBLIC_ACCESS_EVIDENCE.get(f.applicationKey)).text();
+  const initial = await f.status();
+  assert.equal(initial.status, 200);
+  assert.equal((await initial.json()).state, "not_connected");
+  assert.equal(f.testEnv.PUBLIC_ACCESS_EVIDENCE.rows.has("public-job-board/v2/telegram-contacts/" + f.job.id + "/" + f.applicationRef + ".json"), false);
+  const started = await f.start({ telegram_user_id: "999999999", model_record_id: "recFAKE1234567890", telegram_verified: true });
+  assert.equal(started.status, 200, await started.clone().text());
+  const pending = await started.json();
+  assert.equal(pending.telegram_verified, false);
+  const link = new URL(pending.connect_url);
+  assert.equal(link.origin, "https://t.me");
+  assert.match(link.searchParams.get("start"), /^jbt_[A-Za-z0-9_-]{43}$/);
+  assert.deepEqual(f.modelCalls, [{ operation: "job_board_telegram_ready" }], "unverified applicants never claim a Model lookup through browser fields");
+  const proof = { start_arg: link.searchParams.get("start"), telegram_user_id: "123456789", telegram_chat_id: "123456789",
+    telegram_username: "fixture_contact", chat_type: "private", is_bot: false };
+  const consumed = await worker.fetch(new Request("https://public-job-board.internal/__internal/job-board/telegram/consume", {
+    method: "POST", headers: { "content-type": "application/json", "x-mmd-service-caller": "admin-worker" }, body: JSON.stringify(proof),
+  }), f.testEnv);
+  assert.equal(consumed.status, 200, await consumed.clone().text());
+  const verified = await f.status(), response = await verified.json();
+  assert.equal(response.state, "verified");
+  assert.equal(response.telegram_verified, true);
+  assert.equal(response.telegram_username, "fixture_contact");
+  assert.equal(Object.hasOwn(response, "telegram_user_id"), false);
+  assert.equal(Object.hasOwn(response, "model_record_id"), false);
+  const owner = await call(f.testEnv, "/public/api/jobs/internal/jobs/" + f.job.id + "/candidates", { headers: { "x-internal-token": "owner-test-token" } });
+  const candidate = (await owner.json()).candidates.find(row => row.application_ref === f.applicationRef);
+  assert.equal(candidate.notification_contact.telegram.verified, true);
+  assert.equal(candidate.notification_contact.telegram.telegram_user_id, "123456789");
+  assert.equal(candidate.identity.identity_class, "UNVERIFIED_CANDIDATE");
+  assert.equal(candidate.identity.verified_model_record_id, null);
+  assert.equal(await (await f.testEnv.PUBLIC_ACCESS_EVIDENCE.get(f.applicationKey)).text(), original);
+  const publicData = await call(f.testEnv, f.path + "/data", { headers: { cookie: f.cookie } });
+  assert.doesNotMatch(await publicData.text(), /fixture_contact|123456789|telegram_user_id/);
+});
+
+test("Telegram routes require a submitted owner session, exact origin and current viewer access", async () => {
+  const f = await submittedTelegramFixture();
+  assert.equal((await f.start({}, { cookie: "" })).status, 401);
+  assert.equal((await f.start({ application_ref: "" })).status, 400);
+  assert.equal((await f.start({ application_ref: "APP-NOT-OWNED" })).status, 404);
+  const stranger = await call(f.testEnv, f.path), strangerCookie = stranger.headers.get("set-cookie").split(";", 1)[0];
+  assert.equal((await f.start({}, { cookie: strangerCookie })).status, 403);
+  assert.equal((await f.status({ cookie: strangerCookie })).status, 403);
+  f.testEnv.ALLOWED_ORIGINS += ",https://www.mmdbkk.com";
+  assert.equal((await f.start({}, { origin: "https://www.mmdbkk.com" })).status, 403, "allowlist does not override the contact endpoint same-origin requirement");
+  assert.equal((await call(f.testEnv, f.path + "/telegram/start", { headers: { cookie: f.cookie } })).status, 405);
+  assert.equal((await call(f.testEnv, f.path + "/telegram/status", { method: "POST", headers: { cookie: f.cookie }, body: { application_ref: f.applicationRef } })).status, 405);
+  assert.equal((await call(f.testEnv, "/__internal/job-board/telegram/consume", { method: "POST", body: {} })).status, 403);
+  const viewers = (await (await call(f.testEnv, "/public/api/jobs/internal/viewers", { headers: { "x-internal-token": "owner-test-token" } })).json()).viewers;
+  const applicant = viewers.find(row => row.events.some(event => event.type === "interest_started"));
+  assert.ok(applicant);
+  assert.equal((await call(f.testEnv, "/public/api/jobs/internal/viewers/" + applicant.viewer_ref + "/action", {
+    method: "POST", headers: { "x-internal-token": "owner-test-token" }, body: { action: "ban_job_link", job_id: f.job.id },
+  })).status, 200);
+  assert.equal((await f.start()).status, 404);
+  assert.equal((await f.status()).status, 404);
+  const draft = await submittedTelegramFixture("public", { submit: false });
+  assert.equal((await draft.start()).status, 409, "starting intake does not count as a submitted application");
+  const stillForm = await call(draft.testEnv, draft.path + "/apply", { headers: { cookie: draft.cookie } });
+  assert.match(await stillForm.text(), /data-short-interest/);
+});
+
+test("a closed job keeps only the submitted owner's Telegram receipt available without reopening intake", async () => {
+  const f = await submittedTelegramFixture();
+  const before = await call(f.testEnv, f.path + "/apply", { headers: { cookie: f.cookie } });
+  const receipt = await before.text();
+  assert.equal(before.status, 200);
+  assert.match(receipt, /data-job-submitted/);
+  assert.match(receipt, new RegExp('data-telegram-application="' + f.applicationRef + '"'));
+  assert.doesNotMatch(receipt, /data-short-interest|Fixture applicant|fixture-line/);
+  const closed = await call(f.testEnv, "/public/api/jobs/internal/jobs/" + f.job.id + "/status", {
+    method: "POST", headers: { "x-internal-token": "owner-test-token" }, body: { status: "closed" },
+  });
+  assert.equal(closed.status, 200);
+  assert.equal((await f.start()).status, 200);
+  assert.equal((await f.status()).status, 200);
+  assert.equal((await call(f.testEnv, f.path + "/apply", { headers: { cookie: f.cookie } })).status, 200);
+  assert.equal((await call(f.testEnv, f.path + "/apply")).status, 404);
+  assert.equal((await call(f.testEnv, f.path, { headers: { cookie: f.cookie } })).status, 404);
+  assert.equal((await call(f.testEnv, f.path + "/interest", { method: "POST", headers: { cookie: f.cookie }, body: { form_version: "job-interest-short-v1" } })).status, 404);
+});
+
+test("Private Telegram verification keeps Model login, reveal and existing identity requirements", async () => {
+  const f = await submittedTelegramFixture("private");
+  const anonOnly = f.cookie.split("; ").find(part => part.startsWith("mmd_pjb="));
+  assert.equal((await f.start({}, { cookie: anonOnly })).status, 401);
+  assert.equal((await f.status({ cookie: anonOnly })).status, 401);
+  assert.equal((await f.start({}, { cookie: f.withoutReveal })).status, 403);
+  assert.equal((await f.status({ cookie: f.withoutReveal })).status, 403);
+  assert.equal((await call(f.testEnv, f.path + "/apply", { headers: { cookie: f.withoutReveal } })).status, 403);
+  assert.equal((await f.start()).status, 200);
+  assert.deepEqual(f.modelCalls, [
+    { operation: "job_board_model_contact", model_record_id: "rec12345678901234" },
+    { operation: "job_board_telegram_ready" },
+  ]);
+  const app = JSON.parse(await (await f.testEnv.PUBLIC_ACCESS_EVIDENCE.get(f.applicationKey)).text());
+  assert.equal(app.identity.identity_class, "VERIFIED_LINE_MODEL");
+  assert.equal(app.identity.verified_model_record_id, "rec12345678901234");
+});
 
 test("public recruitment short link opens a labelled intake without automatic Model login", async () => {
   const testEnv = env();
@@ -248,6 +404,90 @@ test("direct intake preserves viewer blocks and requires an existing session for
   }
   const noSessionWrite = await call(testEnv, path + "/interest", { method: "POST", body: { form_version: "job-interest-short-v1" } });
   assert.equal(noSessionWrite.status, 401, "form recovery never bypasses submission session checks");
+});
+
+test("Public job details add the MMD × AI information beside the unchanged application and private inquiry", async () => {
+  for (const listing_kind of ["job", "recruitment"]) {
+    const testEnv = env();
+    const { job } = await ownerCreate(testEnv, { id: "JOB-20261214-4B0C9E512589", world: "public", listing_kind });
+    const path = "/public/api/jobs/" + job.id;
+    const storedKey = "public-job-board/v2/jobs/" + job.id + ".json";
+    const before = await (await testEnv.PUBLIC_ACCESS_EVIDENCE.get(storedKey)).text();
+    const detail = await call(testEnv, path);
+    assert.equal(detail.status, 200);
+    const markup = await detail.text();
+    assert.match(markup, /<div class="job-detail-layout">/);
+    assert.match(markup, /<aside class="mmd-ai-aside" aria-label="MMD × AI">/);
+    assert.match(markup, /<details class="mmd-ai-info" data-mmd-ai-info>/, "informational details start collapsed without JS");
+    assert.match(markup, /หลังส่งงาน ยืนยัน Telegram ไว้เป็นช่องทางรับแจ้งผลการคัดเลือก/);
+    assert.match(markup, /หากเลือกให้เราช่วยดูงานต่อ/);
+    assert.match(markup, /ผู้ที่มีโปรไฟล์ใน MY MODEL แล้ว/);
+    assert.match(markup, /การเงินตามข้อตกลงของงาน/);
+    const panel = markup.slice(markup.indexOf('<aside class="mmd-ai-aside"'), markup.indexOf('</aside>'));
+    assert.doesNotMatch(panel, /<form|<input|<button|<a\b|real.?time|ทันที|การันตี|รับประกัน|ครั้งเดียวตลอดไป/i);
+    const cta = markup.indexOf('data-interest-cta href="' + path + '/apply"');
+    const inquiry = markup.indexOf('<details id="direct-contact" class="direct-contact">');
+    assert.ok(cta > 0 && inquiry > cta && markup.indexOf('<aside class="mmd-ai-aside"') > inquiry);
+    const cookie = detail.headers.get("set-cookie").split(";", 1)[0];
+    const form = await call(testEnv, path + "/apply", { headers: { cookie } });
+    assert.equal(form.status, 200);
+    const formHtml = await form.text();
+    assert.match(formHtml, /data-short-interest/);
+    assert.doesNotMatch(formHtml, /data-mmd-ai-info/);
+    assert.equal(await (await testEnv.PUBLIC_ACCESS_EVIDENCE.get(storedKey)).text(), before);
+  }
+  const testEnv = env();
+  const privateJob = (await ownerCreate(testEnv)).job;
+  const path = "/public/api/jobs/" + privateJob.id;
+  const cookie = await anonymousCookie(testEnv);
+  assert.doesNotMatch(await (await call(testEnv, path, { headers: { cookie } })).text(), /data-mmd-ai-info/);
+  const reveal = await call(testEnv, path + "/reveal", { method: "POST", headers: { cookie } });
+  const revealed = cookie + "; " + reveal.headers.get("set-cookie").split(";", 1)[0];
+  assert.doesNotMatch(await (await call(testEnv, path, { headers: { cookie: revealed } })).text(), /data-mmd-ai-info/);
+  const casting = (await ownerCreate(testEnv, { id: "JOB-20261128-DB176888EFA5", world: "public", listing_kind: "recruitment" })).job;
+  assert.doesNotMatch(await (await call(testEnv, "/public/api/jobs/" + casting.id)).text(), /data-mmd-ai-info/);
+});
+
+test("compiled MMD × AI panel is folded on mobile, open on desktop, and never submits when expanded", async () => {
+  const { build } = await import("esbuild"), { fileURLToPath } = await import("node:url");
+  const { JSDOM, VirtualConsole } = await import("jsdom");
+  const built = await build({ entryPoints: [fileURLToPath(new URL("../src/public-job-board-v2.js", import.meta.url))],
+    bundle: true, format: "esm", platform: "browser", target: "es2022", keepNames: true, write: false });
+  const compiled = await import("data:text/javascript;base64," + Buffer.from(built.outputFiles[0].text).toString("base64"));
+  const testEnv = env();
+  const { job } = await ownerCreate(testEnv, { id: "JOB-20261214-4B0C9E512589", world: "public" });
+  const url = "https://sigil.mmdbkk.com/public/api/jobs/" + job.id;
+  const response = await compiled.handlePublicJobBoardV2Request(new Request(url), testEnv);
+  assert.equal(response.status, 200);
+  const markup = await response.text();
+  for (const width of [320, 390, 1024]) {
+    const errors = [], requests = [], console = new VirtualConsole();
+    console.on("jsdomError", error => errors.push(error.detail?.message || error.message));
+    let resize;
+    const dom = new JSDOM(markup, { url, runScripts: "dangerously", virtualConsole: console, beforeParse(window) {
+      window.matchMedia = query => {
+        assert.equal(query, "(min-width:900px)");
+        return { matches: width >= 900, addEventListener(event, callback) { assert.equal(event, "change"); resize = callback; } };
+      };
+      window.fetch = async (...args) => { requests.push(args); return new Response(null, { status: 204 }); };
+    } });
+    try {
+      const doc = dom.window.document, panel = doc.querySelector("[data-mmd-ai-info]");
+      assert.deepEqual(errors, []);
+      assert.equal(panel.open, width >= 900);
+      assert.equal(doc.querySelector("#direct-contact").open, false);
+      assert.equal(panel.querySelector("strong").textContent, "MMD × AI");
+      panel.querySelector("summary").click();
+      assert.equal(panel.open, width < 900);
+      assert.equal(doc.querySelector("#direct-contact").open, false, "the existing inquiry remains independent");
+      assert.equal(requests.length, 0);
+      resize({ matches: width < 900 });
+      assert.equal(panel.open, width < 900);
+      assert.equal(doc.querySelector("[data-interest-cta]").href, url + "/apply");
+      assert.equal(doc.querySelector(".job-detail-layout").firstElementChild.className, "detail");
+      assert.match(markup, /@media\(min-width:900px\)\{\.job-detail-layout\{grid-template-columns:minmax\(0,1fr\) 300px/);
+    } finally { dom.window.close(); }
+  }
 });
 
 test("job board keeps readable short-link headings and moves photo advice to the existing picker", async () => {

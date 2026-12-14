@@ -1,5 +1,6 @@
 import { resolveMemberEntitlements } from "../../auth-worker/src/member-entitlement-resolver.js";
 import { protectedRoomPolicy } from "../../auth-worker/src/protected-telegram-room-policy.js";
+import { handleJobBoardTelegramBridge } from "./job-board-telegram-bridge.js";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
 export const TELEGRAM_BIND_INTERNAL_PATH = "/__internal/telegram-identity-bind";
@@ -10,7 +11,7 @@ const PARTNERS_TABLE_DEFAULT = "tbl1ksDlsTiiGEHWe";
 const MEMBER_ENTITLEMENTS_TABLE_DEFAULT = "tblNImdF9PKAxhXGi";
 const BOT_USERNAME_DEFAULT = "mmdprivebot";
 const BIND_TTL_MS = 15 * 60 * 1000;
-const ALLOWED_INTERNAL_CALLERS = new Set(["member-pages-worker", "partners-worker", "telegram-worker"]);
+const ALLOWED_INTERNAL_CALLERS = new Set(["member-pages-worker", "partners-worker", "telegram-worker", "public-access-worker"]);
 
 export async function handleTelegramBindAuthorityRpc(request, env = {}) {
   let url;
@@ -22,6 +23,12 @@ export async function handleTelegramBindAuthorityRpc(request, env = {}) {
   if (!ALLOWED_INTERNAL_CALLERS.has(caller)) return json({ ok:false, error:"internal_caller_invalid" }, 403);
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object") return json({ ok:false, error:"invalid_json" }, 400);
+
+  if (["consume_job_board_contact", "job_board_model_contact", "job_board_telegram_ready"].includes(body.operation)) {
+    return handleJobBoardTelegramBridge(request, env, body, {
+      readModel: recordId => airtableGet(env, modelsTable(env), recordId),
+    });
+  }
 
   if (body.operation === "issue_client" && caller === "member-pages-worker") {
     return json(await issueClientTelegramBind(env, { line_user_id: body.line_user_id }), 200);

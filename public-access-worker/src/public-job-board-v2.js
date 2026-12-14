@@ -8,6 +8,8 @@ import { MMD_2027_LOGO } from "../../shared/mmd-2027-brand-assets.mjs";
 import { directContactMarkup } from "./job-board-direct-contact-form.js";
 import { handleCuratedFinalization, handleCuratedContinuation, withCuratedApplication } from "./job-board-curated-release.js";
 import { curatedContinuationMarkup, curatedContinuationBootstrap } from "./job-board-curated-continuation.js";
+import { handleJobBoardTelegramContact, handleJobBoardTelegramConsume, syncJobBoardTelegramContact, withJobBoardTelegramContact } from "./job-board-telegram-contact.js";
+import { jobBoardTelegramMarkup, jobBoardTelegramScript } from "./job-board-telegram-form.js";
 
 const PREFIX = "/public/api/jobs";
 const SHORT_PREFIX = "/j";
@@ -51,6 +53,7 @@ export async function handlePublicJobBoardV2Request(request, env = {}) {
       if (path === "/__internal/job-board/direct-contact-alert/claim") return await claimDirectContactAlert(request, env);
       if (path === "/__internal/job-board/curated-source-check") return await checkCuratedSources(request, env);
       if (path === "/__internal/job-board/curated-finalize") return await handleCuratedFinalization(request, env, curatedApi(env));
+      if (path === "/__internal/job-board/telegram/consume") return await handleJobBoardTelegramConsume(request, env);
       return await handleBroadcastOwnerBridge(request, env, {
         createJobRecord, ownerJobView, getJson, putJson, jobKey, shortJobKey,
         reserveShortCode, applyOwnerConfirmedJobCorrections, listApplications, withCuratedApplication,
@@ -80,6 +83,13 @@ export async function handlePublicJobBoardV2Request(request, env = {}) {
 
     if (parts[0] === "internal") return await handleOwnerRoute(request, env, parts.slice(1));
     if (parts[0] === "curated") return await handleCuratedContinuation(request, env, curatedApi(env), parts);
+    if (parts.length === 3 && parts[1] === "telegram") {
+      if (!["start", "status"].includes(parts[2])) return json({ ok: false, error: "not_found" }, 404);
+      if (!((request.method === "POST" && parts[2] === "start") || (request.method === "GET" && parts[2] === "status"))) {
+        return json({ ok: false, error: "method_not_allowed" }, 405);
+      }
+      return await handleTelegramContact(request, env, parts[0]);
+    }
 
     const gate = await enforceModelBoardGate(request, env, parts);
     if (gate instanceof Response) return gate;
@@ -297,7 +307,23 @@ async function renderJobDetail(request, env, jobId) {
     const gate = await modelBoardGateFromCookie(request, env);
     return renderCastingApplication(job, gate, setCookie);
   }
-  return html(pageShell(view.title, `<main><a class="back" href="${PREFIX}">← งานทั้งหมด</a><article class="detail${view.world === "private" ? " private-detail" : ""}"><p class="eyebrow">${esc(view.world === "private" ? "SĪGIL · PRIVATE JOB" : "CURATED · " + categoryLabel(view.category))}</p><h1>${esc(view.title)}</h1><p>${view.listing_kind === "recruitment" ? "ฝากโปรไฟล์และเวลาที่พร้อมให้เราพิจารณา" : "อ่านโจทย์งานและเงื่อนไขก่อนส่งความสนใจ"}</p>${view.listing_description ? `<p>${esc(view.listing_description)}</p>` : ""}${detailRows(view)}<p>${esc(view.safe_customer_description)}</p><p>${esc(view.required_appearance_profile)}</p><a class="primary" data-interest-cta href="${PREFIX}/${encodeURIComponent(job.id)}/apply">${esc(JOB_INTEREST_CTA)}</a>${directContactMarkup(job.id)}</article></main>${viewerSignalScript(job.id)}`, { world: view.world }), 200, setCookie ? { "Set-Cookie": setCookie } : {});
+  const detail = `<article class="detail${view.world === "private" ? " private-detail" : ""}"><p class="eyebrow">${esc(view.world === "private" ? "SĪGIL · PRIVATE JOB" : "CURATED · " + categoryLabel(view.category))}</p><h1>${esc(view.title)}</h1><p>${view.listing_kind === "recruitment" ? "ฝากโปรไฟล์และเวลาที่พร้อมให้เราพิจารณา" : "อ่านโจทย์งานและเงื่อนไขก่อนส่งความสนใจ"}</p>${view.listing_description ? `<p>${esc(view.listing_description)}</p>` : ""}${detailRows(view)}<p>${esc(view.safe_customer_description)}</p><p>${esc(view.required_appearance_profile)}</p><a class="primary" data-interest-cta href="${PREFIX}/${encodeURIComponent(job.id)}/apply">${esc(JOB_INTEREST_CTA)}</a>${directContactMarkup(job.id)}</article>`;
+  const content = view.world === "public" ? `<div class="job-detail-layout">${detail}${mmdAiInfoPanel()}</div>` : detail;
+  return html(pageShell(view.title, `<main><a class="back" href="${PREFIX}">← งานทั้งหมด</a>${content}</main>${viewerSignalScript(job.id)}`, { world: view.world }), 200, setCookie ? { "Set-Cookie": setCookie } : {});
+}
+
+function mmdAiInfoPanel() {
+  return `<aside class="mmd-ai-aside" aria-label="MMD × AI">
+<details class="mmd-ai-info" data-mmd-ai-info>
+  <summary><span class="mmd-ai-heading"><strong>MMD × AI</strong><span>ส่งโปรไฟล์ แล้วเราช่วยดูแลต่อ</span></span><span class="mmd-ai-toggle" aria-hidden="true"></span></summary>
+  <div class="mmd-ai-copy">
+    <p class="mmd-ai-intro">รูปแบบใหม่ที่ช่วยให้ลูกค้าเลือกโปรไฟล์ได้ง่ายขึ้น พร้อมให้ MMD ดูแลงานของคุณต่อ</p>
+    <section data-mmd-ai-notifications><h2>แจ้งผลการคัดเลือก</h2><p>หลังส่งงาน ยืนยัน Telegram ไว้เป็นช่องทางรับแจ้งผลการคัดเลือก ทั้งได้รับเลือกและคืนคิว</p></section>
+    <section><h2>ใช้โปรไฟล์เดิมดูงานต่อ</h2><p>หากเลือกให้เราช่วยดูงานต่อ เราจะใช้ข้อมูลและรูปที่เคยส่งไว้พิจารณางานที่เหมาะสม ผู้ที่มีโปรไฟล์ใน MY MODEL แล้ว อัปเดตรูปผ่านโปรไฟล์เดิมได้</p></section>
+    <section><h2>ดูแลจนจบงาน</h2><p>MMD ช่วยประสานเงื่อนไข ค่าตอบแทน และการเงินตามข้อตกลงของงาน ให้คุณมีคนดูแลต่อเนื่องจนจบ</p></section>
+  </div>
+</details>
+</aside><script data-mmd-ai-disclosure>(function(){const panel=document.querySelector('[data-mmd-ai-info]');if(!panel||typeof window.matchMedia!=='function')return;const desktop=window.matchMedia('(min-width:900px)');panel.open=desktop.matches;if(typeof desktop.addEventListener==='function')desktop.addEventListener('change',function(event){panel.open=event.matches})})();</script>`;
 }
 
 async function revealPrivateJob(request, env, jobId) {
@@ -333,18 +359,66 @@ function shortRecommendedPhotoCount(job) {
 }
 
 async function renderApplication(request, env, jobId) {
-  const job = await requireJob(env, jobId, { publicOnly: true });
+  const job = await requireJob(env, jobId, { publicOnly: false });
+  if (!["published", "closed"].includes(job.status)) throw httpError(404, "job_not_open");
   if (job.public.world === "public" && resolveJobBoardEntryMode(job.public) === "direct" &&
-      !(await readAnonymousSession(request, env))) return returnToJobDetail(job.id);
+      job.status === "published" && !(await readAnonymousSession(request, env))) return returnToJobDetail(job.id);
   const anon = await requireAnonymousSession(request, env);
   const gate = await modelBoardGateFromCookie(request, env);
   if (!gate && job.public.world !== "public") throw httpError(401, "model_login_required");
   await enforceViewerAccess(env, anon.id, job);
   if (job.public.world === "private" && !(await hasPrivateReveal(request, env, job.id, anon.id))) throw httpError(403, "job_brief_not_opened");
+  const submitted = await ownedSubmittedShortApplication(env, job.id, anon.id);
+  if (submitted) {
+    return html(pageShell("ส่งโปรไฟล์แล้ว", `<main><section class="detail jd-short" data-job-submitted><p class="eyebrow">${job.public.world === "private" ? "SĪGIL" : "CURATED"} · PROFILE</p><h1>ส่งโปรไฟล์แล้ว</h1><p>ได้รับข้อมูลสำหรับงานนี้แล้ว ไม่ต้องกรอกหรือส่งรูปซ้ำ</p>${jobBoardTelegramMarkup(submitted.application_ref)}</section></main>${jobBoardTelegramScript(job.id)}`, { world: job.public.world }));
+  }
+  if (job.status !== "published") throw httpError(404, "job_not_open");
   if (isTarTCasting(job)) return renderCastingApplication(job, gate);
   const form = shortFormMarkup(job.id, job.public.title, esc, { publicJob: job.public.world === "public", recommendedPhotoCount: shortRecommendedPhotoCount(job) });
   const content = gate ? form.replace('</form>', `</form><a class="back" href="https://www.mmdbkk.com/sigil/model/dashboard/photos?source=job_board&job_id=${encodeURIComponent(job.id)}">อัปเดตรูปปัจจุบัน →</a>`) : form;
   return html(pageShell(`สนใจงานนี้ · ${job.public.title}`, content.replace('<p class="eyebrow">Jobs:</p>', `<p class="eyebrow">${job.public.world === "private" ? "SĪGIL" : "CURATED"} · PROFILE</p>`) + shortFormScript(job.id), { world: job.public.world }));
+}
+
+async function ownedSubmittedShortApplication(env, jobId, anonymousId) {
+  const dedupe = await getJson(env, dedupeKey(jobId, await sha256(`${jobId}:${anonymousId}`)));
+  if (!cleanId(dedupe?.application_ref)) return null;
+  const application = await getJson(env, applicationKey(jobId, dedupe.application_ref));
+  return application?.schema === "mmd_public_job_board_v2.application" && application.job_id === jobId &&
+    application.application_ref === dedupe.application_ref && application.form_version === SHORT_FORM_VERSION &&
+    application.submission_status === "submitted" && application.application_kind !== "direct_contact" ? application : null;
+}
+
+async function handleTelegramContact(request, env, jobId) {
+  if (request.method === "POST") {
+    requireWriteOrigin(request, env);
+    const origin = request.headers.get("origin");
+    if (origin && origin !== new URL(request.url).origin) throw httpError(403, "origin_not_allowed");
+  }
+  const anon = await requireAnonymousSession(request, env);
+  const job = await requireJob(env, jobId, { publicOnly: false });
+  if (!["published", "closed"].includes(job.status)) throw httpError(404, "job_not_open");
+  const gate = await modelBoardGateFromCookie(request, env);
+  if (!gate && job.public.world !== "public") throw httpError(401, "model_login_required");
+  await enforceViewerAccess(env, anon.id, job);
+  if (job.public.world === "private" && !(await hasPrivateReveal(request, env, job.id, anon.id))) throw httpError(403, "job_brief_not_opened");
+  const applicationRef = request.method === "POST" ? (await readJson(request.clone()))?.application_ref : new URL(request.url).searchParams.get("application_ref");
+  if (typeof applicationRef !== "string" || !applicationRef || cleanId(applicationRef) !== applicationRef) throw httpError(400, "telegram_application_required");
+  const { application } = await requireOwnedApplication(request, env, job.id, applicationRef);
+  if (application.form_version !== SHORT_FORM_VERSION || application.application_kind === "direct_contact" || application.job_id !== job.id ||
+      application.application_ref !== applicationRef || application.submission_status !== "submitted") throw httpError(409, "telegram_application_not_submitted");
+  return handleJobBoardTelegramContact(request, env, { jobId: job.id, anonymousId: anon.id, applicationRef,
+    ...(gate?.model_record_id ? { modelRecordId: gate.model_record_id } : {}) });
+}
+
+async function syncSubmittedTelegram(request, env, jobId, anonymousId, applicationRef) {
+  try {
+    const gate = await modelBoardGateFromCookie(request, env);
+    await syncJobBoardTelegramContact(env, { jobId, anonymousId, applicationRef,
+      ...(gate?.model_record_id ? { modelRecordId: gate.model_record_id } : {}) });
+  } catch {
+    // The submitted application stays successful; its contact can be checked
+    // again later from the same signed session without sending the form twice.
+  }
 }
 
 function renderCastingApplication(job, gate, setCookie) {
@@ -763,7 +837,7 @@ async function acceptUpload(request, env, jobId, applicationRef, slotRaw) {
 
 async function submitApplication(request, env, jobId, applicationRef) {
   requireWriteOrigin(request, env);
-  const { application } = await requireOwnedApplication(request, env, jobId, applicationRef);
+  const { application, anon } = await requireOwnedApplication(request, env, jobId, applicationRef);
   const job = await requireJob(env, jobId, { publicOnly: true });
   const input = await readJson(request);
   if (application.form_version === SHORT_FORM_VERSION) {
@@ -780,6 +854,7 @@ async function submitApplication(request, env, jobId, applicationRef) {
       application.updated_at = new Date().toISOString();
       await putJson(env, applicationKey(jobId, applicationRef), application);
     }
+    await syncSubmittedTelegram(request, env, job.id, anon.id, applicationRef);
     return json({ ok: true, application_ref: applicationRef, status: "ได้รับข้อมูลสำหรับงานนี้แล้วครับ", media_status: application.media_status, auto_bound: false, auto_reply: false });
   }
   const gender = token(input.gender);
@@ -893,7 +968,7 @@ function isOpenPublicJob(job) {
 async function listApplications(env, jobId) {
   const listed = await env.PUBLIC_ACCESS_EVIDENCE.list({ prefix: `${STORE_PREFIX}/applications/${jobId}/`, limit: 500 });
   const rows = (await Promise.all((listed.objects || []).map((item) => getJson(env, item.key)))).filter(Boolean);
-  return Promise.all(rows.map(row => withCuratedApplication(env, row)));
+  return Promise.all(rows.map(async row => withJobBoardTelegramContact(env, await withCuratedApplication(env, row))));
 }
 
 function curatedApi(env) {
@@ -1364,6 +1439,9 @@ function curatedJobStyles() {
 .board-header{background:#30251f;padding-top:env(safe-area-inset-top);color:var(--gold)}.board-width{width:min(100% - 32px,1040px);margin:auto;min-height:74px;display:flex;align-items:center;justify-content:space-between;gap:18px}.brand-lockup{display:flex;align-items:center;gap:15px;min-width:0}.brand-lockup img{width:118px;height:44px;object-fit:contain;display:block}.brand-caption{font-size:9px;letter-spacing:.15em;line-height:1.65;border-left:1px solid #f5e2b540;padding-left:15px;color:#f5e2b5}.sigil-wordmark{font-family:Didot,"Bodoni MT",Georgia,serif;font-size:30px;letter-spacing:.15em;color:#C9B38B}.curated-job-mark{width:82px;height:62px;flex-shrink:0;color:#C9B38B;opacity:.65}.is-private .board-header,.is-private .landing-cover{background:#0B0E10}
 .hero{padding:24px;border:1px solid var(--line);border-radius:18px;background:var(--card)}.hero h1{font-size:clamp(28px,5vw,42px);margin:4px 0 10px}.hero p{max-width:720px}.hero .hero-note{font-size:14px}.mmd-curated-job-board .eyebrow{color:var(--brown);font-size:11px;font-weight:600;letter-spacing:.1em;margin:0 0 10px;line-height:1.6}.primary,.job a{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:48px;border:1px solid var(--ink);border-radius:11px;padding:11px 20px;background:var(--ink);color:var(--gold)!important;text-decoration:none;font-weight:600;cursor:pointer;margin-top:16px}.is-private .primary{background:#C9B38B;color:#0B0E10!important;border-color:#C9B38B}.primary:disabled{opacity:.6;cursor:default}.job-world{padding-top:25px}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:14px}.job{min-width:0;padding:18px;border:1px solid var(--line);border-radius:15px;background:var(--card);display:flex;flex-direction:column;align-items:flex-start}.job h2{font-size:21px;margin:3px 0 8px}.job p{font-size:14px;line-height:1.7;margin:6px 0}.job a{margin-top:auto;font-size:14px;width:100%;padding:10px 12px}.job p:last-of-type{margin-bottom:18px}.job .eyebrow{font-size:10px}.private-card{background:#171B1D;border-color:#40423d;color:#F3F0E8}.mmd-curated-job-board .private-card h2{color:#F3F0E8}.mmd-curated-job-board .private-card p{color:#c1b9ad}.mmd-curated-job-board .private-card .eyebrow{color:#C9B38B}.private-card a{background:#C9B38B;border-color:#C9B38B;color:#0B0E10!important}.job-cover-meta{display:flex;flex-wrap:wrap;gap:8px}.cover-chip{border:1px solid var(--line);border-radius:7px;padding:4px 8px;font-size:12px}.empty{padding:24px;color:var(--muted);grid-column:1/-1;border:1px dashed var(--line);border-radius:14px}
 .back{display:inline-flex;align-items:center;min-height:44px;margin:0 0 12px;text-decoration:none;font-size:14px}.detail{max-width:760px;margin:auto;padding:24px;border:1px solid var(--line);border-radius:18px;background:var(--card)}.detail h1{font-size:clamp(26px,5vw,38px);margin:5px 0 14px;line-height:1.4}.detail p{line-height:1.7}.detail dl,.landing-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:19px 0}.detail dl div,.landing-facts div{padding:12px 14px;min-width:0;background:var(--card);border-bottom:1px solid var(--line)}.detail dl div:nth-child(odd),.landing-facts div:nth-child(even){border-right:1px solid var(--line)}.detail dt,.landing-facts dt{font-size:12px;color:var(--muted)}.detail dd,.landing-facts dd{margin:3px 0 0;font-size:16px;line-height:1.65;color:var(--ink);font-weight:600;overflow-wrap:anywhere}.detail dl div:nth-last-child(-n+2){border-bottom:0}.detail label{display:grid;gap:6px;margin:13px 0;color:var(--ink);font-size:15px;font-weight:600}.detail :is(input,select,textarea){min-width:0;max-width:100%;width:100%;min-height:46px;border:1px solid var(--line);border-radius:9px;padding:11px 12px;background:var(--card);color:var(--ink);font-size:16px}.detail textarea{min-height:108px;resize:vertical}.detail input[type=checkbox]{width:21px;height:21px;min-height:21px;accent-color:var(--brown)}.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.mmd-curated-job-board .detail.jd-short{padding:22px;background:var(--card);color:var(--ink);border-color:var(--line);box-shadow:none}.mmd-curated-job-board .jd-short p{font-size:15px}.mmd-curated-job-board .jd-short :is(h1,p,label,legend){color:var(--ink)}.mmd-curated-job-board .jd-short .eyebrow{color:var(--brown)}.mmd-curated-job-board .jd-short fieldset{border:0;padding:0;margin:18px 0}.mmd-curated-job-board .jd-short .primary{width:100%}.mmd-curated-job-board .jd-short .jd-slot{border-color:var(--line)}.mmd-curated-job-board .jd-short .jd-reassurance-trigger{color:var(--brown)}.mmd-curated-job-board .jd-short .jd-bulk{border-color:var(--line)}
+.job-detail-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start;max-width:760px;margin:auto}.job-detail-layout>.detail{width:100%;min-width:0;margin:0}.mmd-ai-aside{min-width:0}.mmd-ai-info{border:1px solid var(--line);border-radius:18px;background:var(--card);overflow:hidden}.mmd-ai-info>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:72px;padding:16px 20px;cursor:pointer;list-style:none}.mmd-ai-info>summary::-webkit-details-marker{display:none}.mmd-ai-heading{display:grid;gap:2px;min-width:0}.mmd-ai-heading strong{font-size:21px;line-height:1.35;color:var(--ink);font-weight:600;letter-spacing:-.02em}.mmd-ai-heading>span{font-size:13px;line-height:1.55;color:var(--muted)}.mmd-ai-toggle{flex:none;width:20px;text-align:center;color:var(--brown)}.mmd-ai-toggle:before{content:"+";font-size:23px;line-height:1}.mmd-ai-info[open] .mmd-ai-toggle:before{content:"−"}.mmd-ai-info[open]>summary{border-bottom:1px solid var(--line)}.mmd-ai-copy{padding:0 20px 18px}.mmd-curated-job-board .mmd-ai-copy p{font-size:16px;line-height:1.7;margin:7px 0 0}.mmd-ai-copy .mmd-ai-intro{padding-top:10px}.mmd-ai-copy section{padding-top:15px}.mmd-curated-job-board .mmd-ai-copy h2{margin:0;font-size:16px;line-height:1.6;color:var(--ink)}.is-public .mmd-ai-info{border-color:#8f26362b;background-image:linear-gradient(90deg,#8f2636 0 48px,transparent 48px);background-repeat:no-repeat;background-size:80px 2px;background-position:20px 0}
+@media(min-width:900px){.job-detail-layout{grid-template-columns:minmax(0,1fr) 300px;gap:22px;max-width:none}.mmd-ai-info>summary{padding:18px 20px}.mmd-ai-copy{padding-bottom:20px}}
+
 .mmd-curated-job-board main.job-landing{width:min(100% - 28px,540px);padding:20px 0 max(24px,env(safe-area-inset-bottom))}.landing-card{overflow:hidden;border:1px solid var(--line);border-radius:20px;background:var(--card);box-shadow:0 12px 36px #382a210b}.landing-cover{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:100px;padding:16px 20px;background:#30251f}.landing-cover .curated-job-mark{width:78px;height:62px}.landing-body{padding:24px}.landing-body h1{margin:4px 0 0;font-size:clamp(27px,7.5vw,37px);line-height:1.4;color:var(--ink)}.landing-body .eyebrow{margin-bottom:12px}.landing-facts div:first-child{grid-column:1/-1;border-right:0}.landing-facts div:last-child{border-bottom:0}.landing-facts div:nth-last-child(2):not(:first-child){border-bottom:0}.compensation{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 0;border-bottom:1px solid var(--line)}.compensation span{font-size:13px;color:var(--muted)}.compensation strong{font-size:24px;font-weight:600;color:var(--brown);text-align:right;overflow-wrap:anywhere;max-width:65%}.landing-body .landing-note{font-size:15px;margin:17px 0 0;line-height:1.7}.landing-body>a{display:flex;align-items:center;justify-content:center;gap:12px;min-height:50px;margin-top:20px;padding:12px 14px;border-radius:11px;background:var(--ink);color:var(--gold);font-size:15px;font-weight:600;text-decoration:none;text-align:center;line-height:1.55}.is-private .landing-body>a{background:#C9B38B;color:#0B0E10}.landing-body small{display:block;color:var(--muted);font-size:12px;line-height:1.65;text-align:center;margin:12px 0 0}
 .landing-facts div:not(:first-child){border-bottom:0}.landing-facts div.venue-fact{grid-column:1/-1;border-right:0;border-top:1px solid var(--line)}
 .mmd-curated-job-board.is-public{background-color:var(--paper);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 300' fill='none'%3E%3Cg stroke='%238f2636' stroke-opacity='.16' stroke-width='.8'%3E%3Crect x='64' y='44' width='172' height='172' rx='26'/%3E%3Crect x='126' y='10' width='172' height='172' rx='26'/%3E%3Cpath d='M32 130H330M166 0V250M284 230H314V200M48 20H78M48 20V50'/%3E%3C/g%3E%3Ccircle cx='166' cy='130' r='3' fill='%238f2636' fill-opacity='.18'/%3E%3C/svg%3E"),radial-gradient(ellipse at 0 22%,#8f263607,transparent 56%);background-repeat:no-repeat;background-size:360px 300px,100% 100%;background-position:right -84px top 82px,center}
@@ -1475,8 +1553,10 @@ async function enforceModelBoardGate(request, env, parts = []) {
     const isDirectContactUpload = parts[1] === "direct-contact" && ((request.method === "POST" && parts.length === 3 && parts[2] === "upload-grant") || (request.method === "PUT" && parts.length === 4 && parts[2] === "uploads"));
     const isApplication = parts[1] === "applications" && ((request.method === "POST" && parts.length === 4 && ["upload-grant", "submit"].includes(parts[3])) || (request.method === "PUT" && parts.length === 5 && parts[3] === "uploads"));
     if (isForm || isInterest || isDirectContactUpload || isApplication) {
-      const job = await requireJob(env, parts[0], { publicOnly: true });
+      const job = await requireJob(env, parts[0], { publicOnly: !isForm });
       const anon = job.public.world === "public" ? await readAnonymousSession(request, env) : null;
+      if (isForm && job.status !== "published" && (job.status !== "closed" || !anon ||
+          !(await ownedSubmittedShortApplication(env, job.id, anon.id)))) throw httpError(404, "job_not_open");
       if (isForm && job.public.world === "public" && !anon && resolveJobBoardEntryMode(job.public) === "direct") {
         return returnToJobDetail(job.id);
       }
