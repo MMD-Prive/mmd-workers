@@ -9,9 +9,9 @@ const views = new Map([[root, 0], [root + "/job", 1], [root + "/tart", 2]]);
 const sessionIdPattern = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/;
 const noJobCodes = new Set(["session_not_found", "active_session_not_found"]);
 const labels = {
-  th: { jobs: "งานทั้งหมด", profile: "โปรไฟล์ของฉัน", history: "ประวัติงานและรายได้", console: "เปิด Console เพื่ออัปเดตงาน", retry: "ลองอีกครั้ง", review: "กำลังตรวจสอบข้อมูลงาน" },
-  en: { jobs: "All jobs", profile: "My profile", history: "Work history and earnings", console: "Open Console to update this job", retry: "Try again", review: "Your job information needs review" },
-  zh: { jobs: "全部工作", profile: "我的资料", history: "工作记录和收入", console: "打开控制台更新工作", retry: "重试", review: "工作资料需要核查" },
+  th: { jobs: "งานทั้งหมด", profile: "โปรไฟล์ของฉัน", history: "ประวัติงานและรายได้", availability: "สถานะรับงาน", photos: "รูปและวิดีโอของฉัน", console: "เปิด Console เพื่ออัปเดตงาน", retry: "ลองอีกครั้ง", review: "กำลังตรวจสอบข้อมูลงาน", saved: "ข้อมูลโปรไฟล์ที่บันทึกไว้", height: "ส่วนสูง", weight: "น้ำหนัก", languages: "ภาษา", skills: "จุดเด่น / Skill", experience: "ประสบการณ์", thai: "ไทย", english: "English", cm: "ซม.", kg: "กก." },
+  en: { jobs: "All jobs", profile: "My profile", history: "Work history and earnings", availability: "Availability", photos: "My photos and videos", console: "Open Console to update this job", retry: "Try again", review: "Your job information needs review", saved: "Saved profile details", height: "Height", weight: "Weight", languages: "Languages", skills: "Skills", experience: "Experience", thai: "Thai", english: "English", cm: "cm", kg: "kg" },
+  zh: { jobs: "全部工作", profile: "我的资料", history: "工作记录和收入", availability: "工作状态", photos: "我的照片和视频", console: "打开控制台更新工作", retry: "重试", review: "工作资料需要核查", saved: "已保存的个人资料", height: "身高", weight: "体重", languages: "语言", skills: "技能", experience: "经历", thai: "泰语", english: "英语", cm: "厘米", kg: "公斤" },
 };
 
 function pageResponse(html, status, state) {
@@ -25,10 +25,35 @@ function pageResponse(html, status, state) {
   });
 }
 
-function accountLinks(lang) {
+function profileSummary(lang, model) {
+  if (!model || typeof model !== "object") return "";
   const copy = labels[lang];
-  return '<a data-r5-jobs-link href="' + link("/sigil/model/dashboard/jobs", lang) + '">' + copy.jobs + '</a>' +
+  const number = (value, unit) => typeof value === "number" && Number.isFinite(value) && value > 0
+    ? new Intl.NumberFormat(lang === "zh" ? "zh-CN" : lang).format(value) + " " + unit : "";
+  const text = value => typeof value === "string" ? value.trim() : "";
+  // Only fields from the successfully authenticated profile response are shown.
+  // Missing fields are not replaced by sample data, and account presentation
+  // never changes work-lane, payout or identity authority.
+  const languages = Array.isArray(model.languages) ? [...new Set(model.languages)]
+    .filter(value => value === "thai" || value === "english").map(value => copy[value]).join(" · ") : "";
+  const fields = [
+    ["height_cm", copy.height, number(model.height_cm, copy.cm)],
+    ["weight_kg", copy.weight, number(model.weight_kg, copy.kg)],
+    ["languages", copy.languages, languages],
+    ["skills_summary", copy.skills, text(model.skills_summary)],
+    ["experience_summary", copy.experience, text(model.experience_summary)],
+  ];
+  const rows = fields.filter(([, , value]) => value).map(([field, label, value]) =>
+    '<dt>' + esc(label) + '</dt><dd data-r5-profile-field="' + field + '">' + esc(value) + '</dd>').join("");
+  return rows ? '<dl class="fold-facts" data-r5-profile-summary aria-label="' + esc(copy.saved) + '">' + rows + '</dl>' : "";
+}
+
+function accountLinks(lang, model) {
+  const copy = labels[lang];
+  return profileSummary(lang, model) + '<a data-r5-jobs-link href="' + link("/sigil/model/dashboard/jobs", lang) + '">' + copy.jobs + '</a>' +
     '<a data-r5-profile-link href="' + link("/sigil/model/dashboard/profile", lang) + '">' + copy.profile + '</a>' +
+    '<a data-r5-availability-link href="' + link("/sigil/model/dashboard/availability", lang) + '">' + copy.availability + '</a>' +
+    '<a data-r5-photos-link href="' + link("/sigil/model/dashboard/photos", lang) + '">' + copy.photos + '</a>' +
     '<a data-r5-history-link href="' + link("/sigil/model/dashboard/more", lang) + '#history">' + copy.history + '</a>';
 }
 
@@ -90,7 +115,7 @@ function validSession(session) {
     Boolean((session.normalized_state || session.state).trim());
 }
 
-function productionNavigation(html, url, session) {
+function productionNavigation(html, url, session, model) {
   const { lang } = foldCopy(url.searchParams.get("lang"));
   const copy = labels[lang];
   // Keep the approved r5 structure and pictures. Existing operational pages
@@ -105,8 +130,8 @@ function productionNavigation(html, url, session) {
   html = html.replace('href="' + link(root, lang) + '#account"',
     'href="' + link("/sigil/model/dashboard/profile", lang) + '"');
   const account = /(<details class="model-fold" id="account">[\s\S]*?<div class="r5-panel">)[\s\S]*?(<\/div><\/details>)/;
-  if (account.test(html)) html = html.replace(account, (_, start, end) => start + accountLinks(lang) + end);
-  else html = html.replace('</main>', '<div class="r5-panel">' + accountLinks(lang) + '</div></main>');
+  if (account.test(html)) html = html.replace(account, (_, start, end) => start + accountLinks(lang, model) + end);
+  else html = html.replace('</main>', '<div class="r5-panel">' + accountLinks(lang, model) + '</div></main>');
   if (url.pathname === root + "/job" && session) {
     const action = '<a class="max-cta" data-r5-console-link href="' +
       link("/sigil/model/console", lang, session.session_id) + '">' + copy.console + '</a>';
@@ -127,7 +152,7 @@ function renderEmptyHome(url, model) {
   const greeting = '<div class="max-greeting"><div><p>' + c.hello + "</p><h1>" + esc(typeof model.working_name === "string" ? model.working_name : "") + "</h1></div><span>" + c.verified + "</span></div>";
   const hero = '<div class="preview-tart-hero preview-tart--dashboard" data-r5-brand-art><img data-portrait="opening" alt="TarT" src="' + assets + 'tart-opening-public-r5.png"><span class="preview-tart-copy"><b>MY MODEL</b><small>' + c.dashboard + "</small></span></div>";
   const card = '<section data-view="dashboard"><div class="surface-card r5-card"><article class="max-job"><div class="max-job-meta"><span>' + c.assigned + '</span></div><h2 role="status">' + text.empty + '</h2><a class="max-cta" href="' + link("/sigil/model/dashboard/jobs", lang) + '">' + labels[lang].jobs + "</a></article></div></section>";
-  const account = '<details class="model-fold" id="account" open><summary>' + c.info + '<span>+</span></summary><div class="r5-panel">' + accountLinks(lang) + "</div></details>";
+  const account = '<details class="model-fold" id="account" open><summary>' + c.info + '<span>+</span></summary><div class="r5-panel">' + accountLinks(lang, model) + "</div></details>";
   const footer = dock(c, lang, void 0, "dashboard").replace('href="' + link(root, lang) + '#jobs"', 'href="' + link("/sigil/model/dashboard/jobs", lang) + '"').replace('href="' + link(root + "/job", lang) + '"', 'href="' + link("/sigil/model/console", lang) + '"').replace('href="' + link(root, lang) + '#account"', 'href="' + link("/sigil/model/dashboard/profile", lang) + '"');
   return pageResponse('<!doctype html><html lang="' + htmlLang + '" data-world="neutral"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MY MODEL</title>' + homeStyles + '</head><body data-fold-world="neutral"><main class="model-v1-app qa-r5" data-r5-empty-home>' + header + '<div id="jobs">' + greeting + hero + card + account + "</div>" + footer + "</main></body></html>", 200, "empty");
 }
@@ -169,7 +194,7 @@ export async function renderProductionFold(inputUrl, fetcher = globalThis.fetch)
     },
   }) };
   const rendered = await foldJobPage(new Request(url), {}, profileWorker);
-  const html = productionNavigation(await rendered.text(), url, session);
+  const html = productionNavigation(await rendered.text(), url, session, profile.data.model);
   return pageResponse(html, rendered.status, rendered.status === 200 ? (empty ? "empty" : "ready") : "not_found");
 }
 

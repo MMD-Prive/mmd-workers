@@ -6,10 +6,11 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { attachModelAccountRecovery, modelAccountResetResponse } from "../src/model-account-recovery.js";
+import { attachModelProfileReadiness } from "../src/model-profile-readiness.js";
 import { isModelR5AccountPage } from "../src/index.js";
 
 export const BASELINE_SHA256 = "9c690fb52be4eb8f25d221402ff76c06b799a373f55119d2b89b516aa7cc017b";
-export const OUTPUT_SHA256 = "cb15c6d4ccba87e27444402f9aed833086c51c1831f7ae968ed09878e9ed9a10";
+export const OUTPUT_SHA256 = "bedc944f8cbe0966b5a85f7fc849a0c0407a6ba24d14392655a6cb525cb8b14d";
 export const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 const genericGuard = String.raw`function isModelR5FoldEntry(request, env = {}) {
@@ -31,7 +32,7 @@ const genericGuard = String.raw`function isModelR5FoldEntry(request, env = {}) {
 
 // These exports are deliberately self-contained. Serializing only the reviewed
 // routing/recovery helpers leaves the deployed renderer and outer overlay intact.
-const accountRecoveryDeclarations = [attachModelAccountRecovery, modelAccountResetResponse, isModelR5AccountPage]
+const accountRecoveryDeclarations = [attachModelAccountRecovery, modelAccountResetResponse, isModelR5AccountPage, attachModelProfileReadiness]
   .map((fn) => fn.toString()).join("\n\n") + "\n\n";
 
 const originalBootstrap = String.raw`function liffPrimaryBootstrapHtml(request) {
@@ -163,7 +164,19 @@ const replacements = [
   {
     name: "retained-account-pages-before-miniapp-handoff",
     before: "      if (shouldHandoffToMiniApp(request)) return miniAppHandoff(request);",
-    after: "      if (isModelR5AccountPage(request, env)) return digitalDashboardResponse(request);\n      if (shouldHandoffToMiniApp(request)) return miniAppHandoff(request);",
+    after: "      if (isModelR5AccountPage(request, env)) return digitalDashboardResponse(request, true);\n      if (shouldHandoffToMiniApp(request)) return miniAppHandoff(request);",
+    count: 1,
+  },
+  {
+    name: "retained-profile-protection-default-off",
+    before: "function digitalDashboardResponse(request) {",
+    after: "function digitalDashboardResponse(request, protectProfile = false) {",
+    count: 1,
+  },
+  {
+    name: "retained-profile-read-before-edit",
+    before: '    mediaJsPath: MODEL_MEDIA_UPLOAD_JS_PATH,\n    miniAppUrl: MODEL_LIFF_URL\n  });\n  return new Response(request.method.toUpperCase() === "HEAD" ? null : html, {',
+    after: '    mediaJsPath: MODEL_MEDIA_UPLOAD_JS_PATH,\n    miniAppUrl: MODEL_LIFF_URL\n  });\n  return new Response(request.method.toUpperCase() === "HEAD" ? null : protectProfile ? attachModelProfileReadiness(html) : html, {',
     count: 1,
   },
 ];

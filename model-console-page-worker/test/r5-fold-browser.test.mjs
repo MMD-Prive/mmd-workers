@@ -416,3 +416,51 @@ test("an empty selected job is not silently converted into the Home screen", asy
   assert.equal(response.status, 404);
   assert.doesNotMatch(await response.text(), /data-r5-empty-home|session_A|Client A/);
 });
+
+test("saved profile details survive no-job, Public and SĪGIL Home without a second profile or write", async () => {
+  const saved = {
+    ...model, height_cm: 178, weight_kg: 72, languages: ["thai", "english"],
+    skills_summary: 'Singing <b>and acting</b>', experience_summary: 'Studio work & events',
+    private_real_name: 'MUST_NOT_RENDER', line_user_id: 'MUST_NOT_RENDER',
+    payout_dest_ref: 'MUST_NOT_RENDER', jobs: [{ job_type: 'UNTRUSTED_JOB' }],
+  };
+  for (const lane of [null, "public_model", "private_model"]) {
+    const dom = shell(stagedRoot + "/fold?lang=en", stagedPaths);
+    const backend = api({
+      profile: { ok: true, model: saved },
+      currentStatus: lane ? 200 : 404,
+      current: lane ? { ok: true, session: { ...job, model_work_lane: lane, payout_terms: { money_lane: lane } } }
+        : { ok: false, error: "session_not_found" },
+    });
+    try {
+      dom.window.fetch = backend.fetch;
+      await bootProductionFold(dom.window);
+      const doc = dom.window.document;
+      assert.equal(doc.querySelector('[data-r5-profile-field="height_cm"]').textContent, "178 cm");
+      assert.equal(doc.querySelector('[data-r5-profile-field="weight_kg"]').textContent, "72 kg");
+      assert.equal(doc.querySelector('[data-r5-profile-field="languages"]').textContent, "Thai · English");
+      assert.equal(doc.querySelector('[data-r5-profile-field="skills_summary"]').textContent, saved.skills_summary);
+      assert.equal(doc.querySelector('[data-r5-profile-field="skills_summary"] b'), null);
+      assert.equal(doc.querySelector('[data-r5-profile-field="experience_summary"]').textContent, saved.experience_summary);
+      assert.equal(doc.querySelector("[data-r5-profile-link]").href, origin + stagedRoot + "/profile?lang=en");
+      assert.equal(doc.querySelector("[data-r5-availability-link]").href, origin + stagedRoot + "/availability?lang=en");
+      assert.equal(doc.querySelector("[data-r5-photos-link]").href, origin + stagedRoot + "/photos?lang=en");
+      assert.equal(doc.querySelector("[data-r5-history-link]").href, origin + stagedRoot + "/more?lang=en#history");
+      assert.doesNotMatch(doc.documentElement.outerHTML, /MUST_NOT_RENDER|UNTRUSTED_JOB/);
+      assert.equal(doc.body.dataset.foldWorld, lane === "private_model" ? "sigil" : lane ? "public" : "neutral");
+      assert.deepEqual(backend.requests.map(({ url, init }) => [url.pathname, init.method]), [
+        ["/v1/model/profile", "GET"], ["/v1/model/session/current", "GET"],
+      ]);
+    } finally { dom.window.close(); }
+  }
+});
+
+test("missing profile fields never become sample measurements or a completed profile", async () => {
+  const backend = api({
+    profile: { ok: true, model: { ...model, height_cm: null, weight_kg: "72", languages: ["unknown"], skills_summary: null } },
+    currentStatus: 404, current: { ok: false, error: "session_not_found" },
+  });
+  const html = await (await renderProductionFold(origin + root, backend.fetch)).text();
+  assert.doesNotMatch(html, /data-r5-profile-summary|72|100%/);
+  assert.match(html, /data-r5-profile-link/);
+});

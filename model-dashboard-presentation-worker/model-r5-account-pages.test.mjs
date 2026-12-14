@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
 import worker, { isModelR5AccountPage } from "./src/index.js";
+import { attachModelProfileReadiness } from "./src/model-profile-readiness.js";
 
 const enabled = { MODEL_R5_FOLD_ENABLED: "true" };
 const root = "https://mmdbkk.com/sigil/model/dashboard";
@@ -90,7 +91,8 @@ test("enabled account pages serve only the existing public shell without a UI co
               assert.equal(response.headers.get("location"), null);
               assert.equal(response.headers.get("set-cookie"), null);
               const html = await response.text();
-              assert.equal(html, await expected.text(), url);
+              const originalHtml = await expected.text();
+              assert.equal(html, method === "HEAD" ? "" : attachModelProfileReadiness(originalHtml), url);
               if (method === "HEAD") {
                 assert.equal(html, "");
               } else {

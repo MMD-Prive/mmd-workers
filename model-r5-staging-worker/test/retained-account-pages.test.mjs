@@ -136,7 +136,7 @@ async function runMainApi(t, { view = "profile", identityStatus = 200, identityE
   Object.defineProperty(window, "liff", { get() { throw new Error("retained pages must not initialize or exchange LINE identity"); } });
   Object.defineProperty(document, "cookie", { get() { throw new Error("client must use canonical credentialed APIs, not inspect cookies"); }, set() { throw new Error("client must not issue cookies"); } });
   runInNewContext(script, {
-    document, window, location, URL, URLSearchParams, Intl,
+    document, window, location, URL, URLSearchParams, Intl, AbortController,
     setTimeout: () => 1, clearTimeout() {},
     fetch: async (path, init) => {
       calls.push({ path, init });
@@ -147,7 +147,7 @@ async function runMainApi(t, { view = "profile", identityStatus = 200, identityE
       let status = 200, body;
       if (path === "/v1/model/profile") {
         status = identityStatus;
-        body = status === 200 ? { ok: true, model: { working_name: "SYNTHETIC TEST MODEL", availability_status: "busy", languages: [] } } : { ok: false, error: identityError };
+        body = status === 200 ? { ok: true, model: { id: "recAAAAAAAAAAAAAA", working_name: "SYNTHETIC TEST MODEL", height_cm: null, weight_kg: null, languages: [], skills_summary: "", experience_summary: "", available_now: false, availability_status: "busy" } } : { ok: false, error: identityError };
       } else if (path === "/v1/model/session/current") {
         status = identityStatus === 200 ? (currentSession ? 200 : 404) : identityStatus;
         body = status === 200 ? { ok: true, session: currentSession } : { ok: false, error: identityError || "no_current_session" };
