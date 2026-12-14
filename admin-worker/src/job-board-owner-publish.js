@@ -126,7 +126,8 @@ async function bridge(request, env, actor, path, body) {
     if (!upstream.ok || data.ok !== true) return json(data, upstream.status >= 400 ? upstream.status : 502);
     if (!body) return json(data);
     if (path.endsWith("/entry-mode") || path.endsWith("/brief")) {
-      if (data.job?.id !== path.split("/")[1] || data.job.public?.application_entry_mode !== body.application_entry_mode) throw new Error("invalid_response");
+      if (data.job?.id !== path.split("/")[1] || !data.job.public) throw new Error("invalid_response");
+      if (path.endsWith("/entry-mode") && data.job.public.application_entry_mode !== body.application_entry_mode) throw new Error("invalid_response");
       return json(data);
     }
     if (!data.job?.id || !data.job?.broadcast_url) throw new Error("invalid_response");
