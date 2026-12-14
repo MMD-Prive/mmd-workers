@@ -29,7 +29,7 @@ export async function buildMemberFlushLink(baselineDir, outputDir) {
     { name: 'member-pages-worker', extra: 'member-flush-discovery.mjs', result: pages },
     { name: 'member-dashboard-chat-worker', extra: 'member-flush-presentation.mjs', result: gateway },
   ];
-  const manifest = { purpose: 'MY MODEL #3601 to existing MY MMD Flush profiles', customer_data_writes: false, workers: {} };
+  const manifest = { purpose: 'Existing approved Flush profiles inside MY MMD', customer_data_writes: false, workers: {} };
   for (const plan of plans) {
     const base = join(resolve(baselineDir), plan.name), modules = {};
     async function readModules(dir, prefix = '') {

@@ -1,8 +1,10 @@
-# MY MODEL #3601 → existing MY MMD Flush profiles
+# Existing approved Flush profiles inside MY MMD
 
 The customer Home had no route to the existing #3526/r5 thumbnail and profile
 presentation. This change connects that presentation to the canonical Models
 record used by MY MODEL #3601, through the existing Flush approval/release proof.
+The owner's final scope is MY MMD only; MY MODEL code, its deployment and model
+approval/publication records are unchanged.
 
 ## Behavior
 
@@ -59,7 +61,7 @@ would not preserve their exact contents.
 
 `build.mjs` therefore composes only the new route over an exact, externally
 captured live snapshot, guarded by version and SHA-256. Pages starts from
-`93d9c4d6-afc3-48f0-bf58-1176040d2440` (v626), Gateway from
+`506ede7c-a27b-4085-b929-0dccb8cf6533` (v627), Gateway from
 `3be3b906-5676-416e-8f76-3cb672baeeac` (v871). All other modules are copied
 byte-for-byte. Existing bindings, settings, routes, schedules and durable object
 classes must be retained when uploading. Any moved live baseline must be
@@ -97,3 +99,13 @@ The reader is lazy-loaded only on its bounded route in both source entrypoints.
 This avoids pulling the additional discovery graph into unrelated Node 18
 contract tests. The original Attention/payment entrypoint tests passed unchanged
 under strict module resolution (8 cases); runtime policy logic was not changed.
+
+## Release baseline refresh
+
+Pages advanced from v626 to v627 during the release review. The live readback
+confirmed one 215-byte addition in the main module for the existing expanded-tier
+discovery-viewer dispatch; all 64 other modules and 62 bindings were unchanged.
+The composition now pins that exact v627 module and retains the dispatch before
+adding the MY MMD read route. Gateway remains pinned to its current v871 baseline.
+This refresh changes release guards and evidence only; the customer feature is
+the reviewed #3621 implementation.
