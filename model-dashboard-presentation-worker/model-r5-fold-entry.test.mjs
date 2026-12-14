@@ -168,6 +168,33 @@ test("flagged root handles primary and secondary LINE callbacks before the Webfl
   } finally { globalThis.fetch = originalFetch; }
 });
 
+test("dashboard reverify reaches Fold after verification for direct and nested callbacks despite old boot hints", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("reverify must not fetch the legacy Webflow dashboard"); };
+  try {
+    for (const query of ["source=model_dashboard_reverify", "flow=verify&source=model_dashboard_reverify"]) {
+      for (const suffix of [`?${query}`, `?liff.state=${encodeURIComponent("/?" + query)}`]) {
+        for (const cookie of ["", "mmd_liff_boot=1", "mmd_model_session_v1=SYNTHETIC_HINT_ONLY; mmd_liff_boot=1"]) {
+          const request = new Request(root + suffix, { headers: { "user-agent": "Line/15.0.0", cookie } });
+          assert.equal(isModelR5FoldEntry(request), false, "reverify remains default-off");
+          assert.equal(isModelR5FoldEntry(request, enabled), true);
+          const response = await worker.fetch(request, enabled);
+          assert.equal(response.status, 200);
+          assert.equal(response.headers.get("x-mmd-model-entry"), "liff-primary-preboot-v1");
+          const html = await response.text();
+          const run = await runBootstrap(html);
+          assert.deepEqual(run.events, ["init", "ready", "token", "exchange", "redirect"]);
+          assert.equal(run.requests.length, 1);
+          assert.equal(run.requests[0].url, "/v1/model/liff/exchange");
+          assert.equal(run.requests[0].options.credentials, "include");
+          assert.deepEqual(run.redirects, ["/sigil/model/console/fold"]);
+          assert.deepEqual((await runBootstrap(html, { status: 401, body: { ok: false } })).redirects, []);
+        }
+      }
+    }
+  } finally { globalThis.fetch = originalFetch; }
+});
+
 test("external entry uses the existing MiniApp handoff for the selected environment, without trusting a session hint", async () => {
   for (const [environment, liffId] of [["published", "2010864854-N34SgCqq"], ["review", "2010864853-7SqCQVxy"], ["developing", "2010864852-MuzunIKU"]]) {
     const request = new Request(`${root}?flow=verify&liff_env=${environment}&lang=en`, {
@@ -228,6 +255,9 @@ test("browser session reset is flag-gated and uses strict same-origin POST only"
 test("explicit destinations, work, applications, Wish, PWA and nested Partner routes retain current bootstrap bytes", () => {
   for (const suffix of [
     "?flow=apply", "?flow=other", "?source=model_wish", "?activation=signed",
+    "?source=unknown", "?source=model_dashboard_reverify&intent=job_board&job_id=JOB-123",
+    "?source=model_dashboard_reverify&return_to=console",
+    "?liff.state=%2F%3Fsource%3Dmodel_dashboard_reverify%26intent%3Djob_board%26job_id%3DJOB-123",
     "?intent=job_board&job_id=JOB-123", "?handoff=job-confirmed",
     "?return_to=console", "?return_to=%2Fsigil%2Fconfirm%2Fjob-model%3Ft%3Dsynthetic",
     "?next=%2Fsigil%2Fmodel%2Fprofile", "?job_id=JOB-123", "?session_id=sess_synthetic1234",

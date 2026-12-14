@@ -1,0 +1,84 @@
+{
+  "reference": "MY-MODEL-Login-r5-Fold.zip / qa/dist; original TarT r5 FINAL components",
+  "reference_archive_sha256": "a1e08922268b723d54b5d70627819174843a836bf10af219f4e73c12ba0c7d0c",
+  "source_file": "r5/original/app.original.js",
+  "source_sha256": "51a39b77cc528d496ea7dd1a5b5ea0031845c8030bcacd8a6e7598e92e32cd95",
+  "source_bytes": 600647,
+  "component_prefix_bytes": 599549,
+  "component_prefix_sha256": "c87a68e18b20ac8bfd0513a47e16b3fcb5aae8f44626cb5ef72f231a6e3c3ea2",
+  "qa_bootstrap_sha256": "f610dabbb9251b958637d5256e39b4fa5842aaa5a7356291d7caa6b0cc9ce4af",
+  "css_file": "r5/worker/assets/r5-original.css",
+  "css_sha256": "e42963e6d467cf75a0ea33baf078bc3d5683b7c05d3e1a4194a7f8701916c747",
+  "assets": {
+    "MMD-2027-Wine-Red-BLP4LPUT.svg": {
+      "target": "MMD-2027-Wine-Red.svg",
+      "sha256": "4e8c4f2fdac153584e0d36b3ac8bb4f6058aebb79fab0208f5830e3586e7da08",
+      "bytes": 6822
+    },
+    "SIGIL-2027-App-Logo-DvbqCtwC.png": {
+      "target": "SIGIL-2027-App-Logo.png",
+      "sha256": "3e252945ef6f3bac7bba3ab7204b3b9f53504c4fe3d071b6646535b73571d694",
+      "bytes": 187964
+    },
+    "inter-regular-BMa5IoM-.ttf": {
+      "target": "inter-regular-BMa5IoM-.ttf",
+      "sha256": "1b08e7fc267a5c7e1d614100f604b83e7e8a0be241f0f288faa2b3ac93a683ba",
+      "bytes": 324820
+    },
+    "inter-semibold-BEUPqj-s.ttf": {
+      "target": "inter-semibold-BEUPqj-s.ttf",
+      "sha256": "e7a1aaf7eda9f2fad4131725fa556265ec75ca7b2d756260173a040363e8d4f7",
+      "bytes": 326048
+    },
+    "noto-thai-thai-DvQ_ZkZP.woff2": {
+      "target": "noto-thai-thai-DvQ_ZkZP.woff2",
+      "sha256": "0558c7649eb1625372943ac6ec3f7bf672da383754dc22dc868d68e2b006526c",
+      "bytes": 26916
+    },
+    "sigil-wall-RhKnl0AA.webp": {
+      "target": "sigil-wall-RhKnl0AA.webp",
+      "sha256": "a81acf8312a5b4a15116e5b45e402e325dd67598f98f1856798fbcef1b046417",
+      "bytes": 19796
+    },
+    "tart-ask-public-r5-B24n23G2.png": {
+      "target": "tart-ask-public-r5.png",
+      "sha256": "8a733451d6b25e64d62218c8201a67060b3f78adb8dba21460a570b744b3f229",
+      "bytes": 2096812
+    },
+    "tart-ask-sigil-r5-CVOKiyYQ.png": {
+      "target": "tart-ask-sigil-r5.png",
+      "sha256": "03dcff34c48be1f56bf0119b66574d6b7159041671cd72e6131b23265d528e40",
+      "bytes": 1840898
+    },
+    "tart-avatar-public-r5-76csgplO.png": {
+      "target": "tart-avatar-public-r5.png",
+      "sha256": "87b02dcc51751d311b8a866d2d74b97b07af233e64c5ba0e8237437b2d02f325",
+      "bytes": 1348989
+    },
+    "tart-avatar-sigil-r5-DmYr586Y.png": {
+      "target": "tart-avatar-sigil-r5.png",
+      "sha256": "51739c7572f8e95c5001709638273f8db2413b1b8b309465f5b609bed0282ef5",
+      "bytes": 1315635
+    },
+    "tart-dash-public-r5-1pKy4evI.png": {
+      "target": "tart-dash-public-r5.png",
+      "sha256": "4a292390339c18c47b77bc2bdf37ca2e9eac299620072aed8a91e996de3ffded",
+      "bytes": 2096484
+    },
+    "tart-dash-sigil-r5-nEJX_9eB.png": {
+      "target": "tart-dash-sigil-r5.png",
+      "sha256": "28bb549756dcea0c7f3f0155243003838ef97673c75a8465dee031ffc49a12aa",
+      "bytes": 1753191
+    },
+    "tart-opening-public-r5-DUivdSYW.png": {
+      "target": "tart-opening-public-r5.png",
+      "sha256": "81bef56ecfccdb249c6a3ff8529caef7b6b3a91e919d751c9d0f2ee84cf46d40",
+      "bytes": 2061112
+    },
+    "tart-opening-sigil-r5-DQIyUA9a.png": {
+      "target": "tart-opening-sigil-r5.png",
+      "sha256": "acd1a2e602a1f258173bfca711ea7ed0e2e745b4d597b6d3c02721c1537ccba1",
+      "bytes": 1795113
+    }
+  }
+}

@@ -10,7 +10,7 @@ import { attachModelProfileReadiness } from "../src/model-profile-readiness.js";
 import { isModelR5AccountPage } from "../src/index.js";
 
 export const BASELINE_SHA256 = "9c690fb52be4eb8f25d221402ff76c06b799a373f55119d2b89b516aa7cc017b";
-export const OUTPUT_SHA256 = "bedc944f8cbe0966b5a85f7fc849a0c0407a6ba24d14392655a6cb525cb8b14d";
+export const OUTPUT_SHA256 = "1e3ecb06b4dffe6d93c006b871d8d9673ebaf66bf96418ca0da09f216689cf82";
 export const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 const genericGuard = String.raw`function isModelR5FoldEntry(request, env = {}) {
@@ -19,7 +19,7 @@ const genericGuard = String.raw`function isModelR5FoldEntry(request, env = {}) {
   const url = new URL(request.url);
   if (normalizePath(url.pathname).replace(/\/$/, "") !== UI_PREFIX2) return false;
   if (!["", "verify"].includes(boundedParam(url, "flow"))) return false;
-  if (!["", "model_login", "model_verify"].includes(boundedParam(url, "source"))) return false;
+  if (!["", "model_login", "model_verify", "model_dashboard_reverify"].includes(boundedParam(url, "source"))) return false;
   if (["activation", "intent", "handoff", "brief_id", "briefs", "return_to", "next", "job_id", "session_id", "launch"]
     .some((name) => Boolean(boundedParam(url, name)))) return false;
   const states = [...url.searchParams.getAll("liff.state"), ...url.searchParams.getAll("liff_state")];

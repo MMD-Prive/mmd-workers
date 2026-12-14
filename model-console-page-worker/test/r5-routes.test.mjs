@@ -7,7 +7,7 @@ import { serveR5Asset, isR5FoldPath, renderR5Shell, r5ShellResponse, R5_ASSET_PR
 
 test("every pinned original asset matches the approved r5 file byte for byte", async () => {
   for (const [name, asset] of Object.entries(R5_ASSET_MANIFEST)) {
-    if (name === "r5-fold-runtime.js") continue;
+    if (["r5-fold-runtime.js", "r5-original-app.js", "r5-original-runtime.js"].includes(name)) continue;
     const bytes = await readFile(new URL("../../r5/worker/assets/" + name, import.meta.url));
     assert.equal(createHash("sha256").update(bytes).digest("hex"), asset.sha256, name);
     assert.equal(bytes.length, asset.bytes);
@@ -52,5 +52,17 @@ test("stage CSS uses the same original file but resolves resources within the st
   const html = await response.text();
   assert.doesNotMatch(html, /\/sigil\/model\/dashboard-assets\//);
   assert.match(html, /\/sigil\/model\/dashboard\/r5-qa\/assets\/inter-/);
+  assert.equal(response.headers.get("x-mmd-r5-source-sha256"), R5_ASSET_MANIFEST[name].sha256);
+});
+
+test("original React stylesheet retains every visual rule while its fonts and wall resolve inside Stage", async () => {
+  const name = "r5-original.css";
+  const bytes = await readFile(new URL("../../r5/worker/assets/" + name, import.meta.url));
+  const assetPrefix = "/sigil/model/dashboard/r5-qa/assets/";
+  const response = await serveR5Asset(new Request("https://mmdbkk.com" + assetPrefix + name), { MODEL_R5_ASSETS: { get: async () => bytes } }, { assetPrefix });
+  const css = await response.text();
+  assert.equal(css, bytes.toString().replaceAll("/assets/", assetPrefix));
+  assert.match(css, /url\(\/sigil\/model\/dashboard\/r5-qa\/assets\/noto-thai-thai-/);
+  assert.doesNotMatch(css, /r5-qa\/sigil\/model|url\(\/assets\//);
   assert.equal(response.headers.get("x-mmd-r5-source-sha256"), R5_ASSET_MANIFEST[name].sha256);
 });

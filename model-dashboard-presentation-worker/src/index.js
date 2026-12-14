@@ -651,7 +651,7 @@ export function isModelR5FoldEntry(request, env = {}) {
   const url = new URL(request.url);
   if (normalizePath(url.pathname).replace(/\/$/, "") !== UI_PREFIX) return false;
   if (!["", "verify"].includes(boundedParam(url, "flow"))) return false;
-  if (!["", "model_login", "model_verify"].includes(boundedParam(url, "source"))) return false;
+  if (!["", "model_login", "model_verify", "model_dashboard_reverify"].includes(boundedParam(url, "source"))) return false;
   if (["activation", "intent", "handoff", "brief_id", "briefs", "return_to", "next", "job_id", "session_id", "launch"]
     .some((name) => Boolean(boundedParam(url, name)))) return false;
   const states = [...url.searchParams.getAll("liff.state"), ...url.searchParams.getAll("liff_state")];

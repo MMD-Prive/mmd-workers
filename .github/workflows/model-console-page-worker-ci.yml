@@ -13,6 +13,7 @@ on:
       - "model-dashboard-presentation-worker/model-r5-account-pages.test.mjs"
       - "model-dashboard-presentation-worker/model-r5-fold-entry.test.mjs"
       - "r5/worker/**"
+      - "r5/original/**"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/model-console-page-worker-ci.yml"
@@ -29,6 +30,7 @@ on:
       - "model-dashboard-presentation-worker/model-r5-account-pages.test.mjs"
       - "model-dashboard-presentation-worker/model-r5-fold-entry.test.mjs"
       - "r5/worker/**"
+      - "r5/original/**"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/model-console-page-worker-ci.yml"
@@ -48,6 +50,11 @@ jobs:
           cache: npm
       - name: Install test dependencies
         run: npm ci
+      - name: Reproduce original r5 deployment assets with the pinned compiler
+        run: |
+          npm install --prefix "$RUNNER_TEMP/r5-compiler" --ignore-scripts --no-audit --no-fund esbuild@0.25.4
+          MODEL_R5_ESBUILD="$RUNNER_TEMP/r5-compiler/node_modules/.bin/esbuild" node model-console-page-worker/scripts/build-r5-assets.mjs
+          git diff --exit-code -- model-console-page-worker/src/r5-assets-manifest.js
       - name: Verify approved HTML artifact hashes
         run: |
           sha256sum -c - <<'SHA256'

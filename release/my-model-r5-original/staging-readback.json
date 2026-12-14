@@ -1,0 +1,211 @@
+{
+  "scope": "dedicated MY MODEL staging only",
+  "pull_request": "https://github.com/MMD-Prive/mmd-workers/pull/3589",
+  "source_commit": "6f221b4d279c5efe43d8a5289977dbe34f495617",
+  "source_tree": "c215e4007c780affe0fa231809e6aa965ff960d5",
+  "bundle_sha256": "44204639cc041a2397706117442dc6e5993a21bd0cae441daf8b8e403058ac39",
+  "deployments": [
+    {
+      "script": "model-r5-staging-worker",
+      "id": "5dbc7029-cd77-4bf3-a1a6-619f443da13b",
+      "created_on": "2026-12-14T13:55:22.880719Z",
+      "versions": [
+        {
+          "version_id": "265cef62-4ed9-4c82-9ed4-448e92942cd3",
+          "percentage": 100
+        }
+      ]
+    },
+    {
+      "script": "model-dashboard-presentation-worker",
+      "id": "28a1b402-0aca-4715-84b3-b78a8aa0c4ed",
+      "created_on": "2026-12-14T12:45:47.823558Z",
+      "versions": [
+        {
+          "version_id": "55cbd82c-e517-427d-8714-8aecf1c0fab2",
+          "percentage": 100
+        }
+      ]
+    },
+    {
+      "script": "model-console-page-worker",
+      "id": "6ae66b87-0757-4ede-b6ef-cb11ec7b324e",
+      "created_on": "2026-12-14T12:45:32.188668Z",
+      "versions": [
+        {
+          "version_id": "d1b856e0-fe27-47c9-9746-039abac5fb40",
+          "percentage": 100
+        }
+      ]
+    }
+  ],
+  "staging_rollback_version": "54dfd253-3211-43ea-90f7-f07bd95d0837",
+  "new_assets_readback": [
+    {
+      "key": "r5/e42963e6d467cf75a0ea33baf078bc3d5683b7c05d3e1a4194a7f8701916c747",
+      "bytes": 111800,
+      "sha256": "e42963e6d467cf75a0ea33baf078bc3d5683b7c05d3e1a4194a7f8701916c747",
+      "verified": true
+    },
+    {
+      "key": "r5/4670b018f78ce34957398c6ad35c8119e5cd456b3d930b9d20ced30b307a6e8a",
+      "bytes": 601090,
+      "sha256": "4670b018f78ce34957398c6ad35c8119e5cd456b3d930b9d20ced30b307a6e8a",
+      "verified": true
+    },
+    {
+      "key": "r5/dbbaab946e5dbba34482c0c8dfacc3b53eb00b61915a0446fe1a63c756add3ab",
+      "bytes": 15694,
+      "sha256": "dbbaab946e5dbba34482c0c8dfacc3b53eb00b61915a0446fe1a63c756add3ab",
+      "verified": true
+    }
+  ],
+  "original_assets_readback": [
+    {
+      "name": "MMD-2027-Wine-Red.svg",
+      "bytes": 6822,
+      "verified": true
+    },
+    {
+      "name": "SIGIL-2027-App-Logo.png",
+      "bytes": 187964,
+      "verified": true
+    },
+    {
+      "name": "inter-regular-BMa5IoM-.ttf",
+      "bytes": 324820,
+      "verified": true
+    },
+    {
+      "name": "inter-semibold-BEUPqj-s.ttf",
+      "bytes": 326048,
+      "verified": true
+    },
+    {
+      "name": "noto-thai-thai-DvQ_ZkZP.woff2",
+      "bytes": 26916,
+      "verified": true
+    },
+    {
+      "name": "sigil-wall-RhKnl0AA.webp",
+      "bytes": 19796,
+      "verified": true
+    },
+    {
+      "name": "tart-ask-public-r5.png",
+      "bytes": 2096812,
+      "verified": true
+    },
+    {
+      "name": "tart-ask-sigil-r5.png",
+      "bytes": 1840898,
+      "verified": true
+    },
+    {
+      "name": "tart-avatar-public-r5.png",
+      "bytes": 1348989,
+      "verified": true
+    },
+    {
+      "name": "tart-avatar-sigil-r5.png",
+      "bytes": 1315635,
+      "verified": true
+    },
+    {
+      "name": "tart-dash-public-r5.png",
+      "bytes": 2096484,
+      "verified": true
+    },
+    {
+      "name": "tart-dash-sigil-r5.png",
+      "bytes": 1753191,
+      "verified": true
+    },
+    {
+      "name": "tart-opening-public-r5.png",
+      "bytes": 2061112,
+      "verified": true
+    },
+    {
+      "name": "tart-opening-sigil-r5.png",
+      "bytes": 1795113,
+      "verified": true
+    }
+  ],
+  "local_tests": {
+    "passed": 182,
+    "failed": 0,
+    "skipped": 0
+  },
+  "ci": {
+    "tested_commit": "6f221b4d279c5efe43d8a5289977dbe34f495617",
+    "successful": 10,
+    "skipped_deploy": 1,
+    "pending": 0,
+    "failed": 0,
+    "required_node_versions": [
+      "18.x",
+      "20.x",
+      "22.x"
+    ],
+    "required_node_checks": "all passed",
+    "last_finished_bangkok": "2026-12-14T20:53:14+07:00"
+  },
+  "live_browser": {
+    "entry": "https://mmdbkk.com/sigil/model/dashboard/r5-qa/fold",
+    "observed_verify_url": "https://mmdbkk.com/sigil/model/dashboard/r5-qa?flow=verify&source=model_dashboard_reverify",
+    "document_status": 200,
+    "exchange_path": "/v1/model/liff/exchange",
+    "exchange_status": 401,
+    "visible_error": "line_connection_failed",
+    "account_switch_control_visible": true,
+    "root_cause": "Unconfirmed; source/config shows no channel or origin mismatch. HTTP 401 alone cannot distinguish token verification from upstream lookup failure.",
+    "native_line_verified": false,
+    "mobile_visual_verified": false,
+    "automatic_auth_retry_performed": false,
+    "follow_up": {
+      "observed_at_utc": "2026-12-14 14:12:47 UTC",
+      "real_line_account_authenticated": true,
+      "route_return": "/sigil/model/dashboard/r5-qa/fold",
+      "original_app_marker": "original",
+      "original_stylesheet": "/sigil/model/dashboard/r5-qa/assets/r5-original.css",
+      "inspected_routes": [
+        "home",
+        "more",
+        "profile",
+        "jobs",
+        "photos"
+      ],
+      "viewport": {
+        "width": 1363,
+        "height": 936,
+        "document_width": 1363
+      },
+      "horizontal_overflow": false,
+      "profile_read": {
+        "status": 200,
+        "ok": true,
+        "canonical_record_confirmed_from_authenticated_api": true,
+        "identity_and_record_id_redacted": true,
+        "source_profile_fields_empty": true,
+        "source_profile_image_empty": true
+      },
+      "canonical_source_comparison": {
+        "profile_matches": true,
+        "linked_media_count": 0,
+        "linked_sessions_count": 0,
+        "linked_payout_evidence_count": 0,
+        "history_import_candidates_count": 0,
+        "pagination_complete": true,
+        "identity_matching_by_display_name": false
+      },
+      "meaning": "Empty values match the linked canonical record and sources. This does not establish that the person has never worked or earned money elsewhere.",
+      "fields_edited": false,
+      "source_records_written": false,
+      "owner_confirmation": "Owner confirmed the view was the computer staging page, not native LINE on a phone.",
+      "native_line_verified": false,
+      "mobile_visual_verified": false
+    }
+  },
+  "next_acceptance": "Open the existing Stage LINE URL on a phone; verify original Home, Profile and Photos rendering. Do not promote Production until native LINE/mobile acceptance is complete."
+}

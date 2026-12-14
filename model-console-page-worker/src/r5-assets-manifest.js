@@ -114,10 +114,28 @@ export const R5_ASSET_MANIFEST = Object.freeze({
     "bytes": 633,
     "contentType": "text/javascript; charset=utf-8"
   },
+  "r5-original.css": {
+    "key": "r5/e42963e6d467cf75a0ea33baf078bc3d5683b7c05d3e1a4194a7f8701916c747",
+    "sha256": "e42963e6d467cf75a0ea33baf078bc3d5683b7c05d3e1a4194a7f8701916c747",
+    "bytes": 111800,
+    "contentType": "text/css; charset=utf-8"
+  },
   "r5-fold-runtime.js": {
     "key": "r5/cb24eaabf533e0340d3a77b7fb0841256689c63b00e7467fb7b8dd46b214b5e7",
     "sha256": "cb24eaabf533e0340d3a77b7fb0841256689c63b00e7467fb7b8dd46b214b5e7",
     "bytes": 46495,
+    "contentType": "text/javascript; charset=utf-8"
+  },
+  "r5-original-app.js": {
+    "key": "r5/4670b018f78ce34957398c6ad35c8119e5cd456b3d930b9d20ced30b307a6e8a",
+    "sha256": "4670b018f78ce34957398c6ad35c8119e5cd456b3d930b9d20ced30b307a6e8a",
+    "bytes": 601090,
+    "contentType": "text/javascript; charset=utf-8"
+  },
+  "r5-original-runtime.js": {
+    "key": "r5/dbbaab946e5dbba34482c0c8dfacc3b53eb00b61915a0446fe1a63c756add3ab",
+    "sha256": "dbbaab946e5dbba34482c0c8dfacc3b53eb00b61915a0446fe1a63c756add3ab",
+    "bytes": 15694,
     "contentType": "text/javascript; charset=utf-8"
   }
 });

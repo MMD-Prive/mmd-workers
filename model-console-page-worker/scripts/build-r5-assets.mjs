@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { r5Assets } from "../../r5/worker/r5-ui.mjs";
+import { buildOriginalR5 } from "./build-r5-original.mjs";
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const output = resolve(repo, ".build-r5");
@@ -14,11 +15,15 @@ const build = spawnSync(esbuild, ["model-console-page-worker/src/r5-fold-browser
 if (build.error || build.status !== 0) throw build.error || new Error(build.stderr);
 const version = spawnSync(esbuild, ["--version"], { encoding: "utf8" }).stdout.trim();
 if (version !== "0.25.4") throw new Error("Expected esbuild 0.25.4, received " + version);
+await buildOriginalR5();
+const originalRuntime = spawnSync(esbuild, ["model-console-page-worker/src/r5-original-runtime.js", "--bundle", "--format=esm", "--platform=browser", "--target=es2022", "--legal-comments=none", "--outfile=.build-r5/r5-original-runtime.js"], { cwd: repo, encoding: "utf8" });
+if (originalRuntime.error || originalRuntime.status !== 0) throw originalRuntime.error || new Error(originalRuntime.stderr);
 const types = { css: "text/css; charset=utf-8", js: "text/javascript; charset=utf-8", png: "image/png", svg: "image/svg+xml", webp: "image/webp", woff2: "font/woff2", ttf: "font/ttf" };
 const manifest = {};
 const upload = [];
-for (const name of [...r5Assets, "r5-fold-runtime.js"]) {
-  const source = name === "r5-fold-runtime.js" ? ".build-r5/" + name : "r5/worker/assets/" + name;
+const generated = new Set(["r5-fold-runtime.js", "r5-original-app.js", "r5-original-runtime.js"]);
+for (const name of [...r5Assets, "r5-original.css", ...generated]) {
+  const source = generated.has(name) ? ".build-r5/" + name : "r5/worker/assets/" + name;
   const bytes = await readFile(resolve(repo, source));
   const sha256 = createHash("sha256").update(bytes).digest("hex");
   manifest[name] = { key: "r5/" + sha256, sha256, bytes: bytes.length, contentType: types[name.split(".").pop()] };

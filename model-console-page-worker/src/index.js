@@ -1,6 +1,7 @@
 import candidateHtml from "./artifacts/candidate.html";
 import rollbackHtml from "./artifacts/rollback.html";
 import { isR5FoldPath, r5ShellResponse, serveR5Asset } from "./r5-routes.js";
+import { isOriginalR5Path, originalR5Response } from "./r5-original-routes.js";
 
 const WEBFLOW_ORIGIN = "https://mmdprive.webflow.io";
 const CANONICAL_PATH = "/sigil/model/console";
@@ -117,6 +118,8 @@ export default {
     }
 
     if (env?.MODEL_R5_FOLD_ENABLED === "true") {
+      if (env.MODEL_R5_ORIGINAL_ENABLED === "true" && PRODUCTION_HOSTS.has(url.hostname)
+        && isOriginalR5Path(path)) return originalR5Response(method);
       if (isR5FoldPath(path)) return r5ShellResponse(method);
       const asset = await serveR5Asset(request, env);
       if (asset) return asset;
