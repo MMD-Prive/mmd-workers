@@ -19,7 +19,7 @@ export async function handleByYourRequestAdmin(request, env, actor) {
   if (!actor?.id) return new Response(JSON.stringify({ ok: false, error: 'UNAUTHORIZED' }), { status: 401, headers: { 'content-type': 'application/json' } });
   if (request.method === 'POST' && !sameOriginJson(request)) return json({ ok: false, error: 'CSRF_ORIGIN_REQUIRED' }, 403);
   const path = new URL(request.url).pathname.replace(/\/+$/, '') || '/';
-  if (path === PAGE) return renderPage(request);
+  if (path === PAGE) return renderPage(request, env);
   if (path === EVIDENCE_PATH) return proxyEvidence(request, env);
   // Exact customer-request authority for the authenticated presentation generator.
   if (request.method === 'GET' && new URL(request.url).searchParams.has('presentation_record')) {
@@ -166,13 +166,63 @@ function requestProvenance(payload) {
   };
 }
 
-async function listInbox(env) { const out = []; let offset = ''; for (let page = 0; page < 1000; page++) { const params = new URLSearchParams({ pageSize: '100', filterByFormula: `AND(OR({source}='${SOURCE}',{source}='my_mmd_liff',{source}='line',{source}='import'),OR({intent}='${INTENT}',{intent}='note_only'))` }); if (offset) params.set('offset', offset); const data = await airtable(env, '', `?${params}`); out.push(...(data.records || [])); offset = data.offset || ''; if (!offset) break; } if (offset) throw Object.assign(new Error('pagination_incomplete'), { code: 'REQUEST_QUEUE_UNAVAILABLE', status: 503 }); return out; }
+async function listInbox(env) {
+  const out = []; let offset = '';
+  // Restrict at Airtable, BEFORE paging. The broad note_only queue also
+  // contains thousands of unrelated LINE messages. Keep recordToItem as the
+  // exact schema/type authority even when these text predicates match.
+  const formula = `AND(OR({source}='${SOURCE}',{source}='line',{source}='import'),OR({intent}='${INTENT}',{intent}='note_only'),FIND("mmd_customer_request_v1",{payload_json}&"")>0,FIND("your_request",{payload_json}&"")>0)`;
+  for (let page = 0; page < 1000; page++) {
+    const params = new URLSearchParams({ pageSize: '100', filterByFormula: formula });
+    params.append('fields[]','payload_json');
+    if (offset) params.set('offset', offset);
+    const data = await airtable(env, '', `?${params}`);
+    if (!Array.isArray(data.records)) throw Object.assign(new Error('invalid_inbox_response'), { code: 'REQUEST_QUEUE_UNAVAILABLE', status: 503 });
+    out.push(...data.records);
+    const next = data.offset || '';
+    if (next && next === offset) throw Object.assign(new Error('pagination_stalled'), { code: 'REQUEST_QUEUE_UNAVAILABLE', status: 503 });
+    offset = next;
+    if (!offset) break;
+  }
+  if (offset) throw Object.assign(new Error('pagination_incomplete'), { code: 'REQUEST_QUEUE_UNAVAILABLE', status: 503 });
+  return out;
+}
 async function airtableGet(env, id) { return airtable(env, `/${encodeURIComponent(id)}`); }
 async function airtablePatch(env, id, fields) { return airtable(env, `/${encodeURIComponent(id)}`, '?', { method: 'PATCH', body: JSON.stringify({ fields, typecast: false }) }); }
-async function airtable(env, suffix = '', query = '', init = {}) { const key = clean(env.AIRTABLE_API_KEY, 2000); const base = clean(env.AIRTABLE_BASE_ID, 100); const table = clean(env.AIRTABLE_TABLE_CONSOLE_INBOX, 180) || TABLE_DEFAULT; if (!key || !base) throw Object.assign(new Error('airtable_not_configured'), { code: 'REQUEST_QUEUE_UNAVAILABLE', status: 503 }); const fetcher = env.AIRTABLE_HTTP?.fetch ? env.AIRTABLE_HTTP.fetch.bind(env.AIRTABLE_HTTP) : fetch; const response = await fetcher(`${API}/${encodeURIComponent(base)}/${encodeURIComponent(table)}${suffix}${query}`, { ...init, headers: { authorization: `Bearer ${key}`, accept: 'application/json', 'content-type': 'application/json', ...(init.headers || {}) } }).catch(() => null); if (!response) throw Object.assign(new Error('airtable_unreachable'), { code: 'REQUEST_QUEUE_UNAVAILABLE', status: 503 }); const data = await response.json().catch(() => null); if (!response.ok) throw Object.assign(new Error('airtable_failed'), { code: response.status >= 500 ? 'REQUEST_QUEUE_UNAVAILABLE' : 'REQUEST_FAILED', status: response.status >= 500 ? 503 : response.status }); return data || {}; }
-function renderPage(request) {
-  const html = `<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>By Your Request · Admin</title><style>:root{color-scheme:dark;--bg:#11100f;--panel:#1b1917;--line:#403a32;--gold:#dfc39b;--muted:#bcb4a8;--text:#f7f2eb}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.65 system-ui,-apple-system,sans-serif}main{max-width:980px;margin:auto;padding:26px 22px 60px}a{color:var(--gold)}h1{font-size:clamp(29px,5vw,42px);font-weight:550;letter-spacing:-.035em;line-height:1.2;margin:4px 0 8px}h2,h3,p{margin:0 0 9px}h2{font-size:23px;line-height:1.25;overflow-wrap:anywhere}h3{font-size:15px;color:var(--gold);font-weight:650}.eyebrow{font-size:11px;letter-spacing:.14em;color:var(--gold);text-transform:uppercase}.muted,small{color:var(--muted)}.filters{display:grid;grid-template-columns:minmax(0,1fr) 170px 200px auto;gap:8px;margin:22px 0 10px}input,select,textarea,button{font:inherit;color:var(--text);padding:11px;border:1px solid #63594c;border-radius:9px;background:#24211e;min-width:0}input,textarea,select{width:100%}button{cursor:pointer;font-weight:600}button:disabled{opacity:.55;cursor:default}button.primary{background:var(--gold);color:#211a12;border-color:var(--gold)}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible,textarea:focus-visible{outline:2px solid var(--gold);outline-offset:3px}.card{border:1px solid var(--line);border-radius:16px;background:var(--panel);padding:22px;margin:16px 0;overflow-wrap:anywhere}.cardhead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding-bottom:15px;border-bottom:1px solid var(--line)}.state{border:1px solid #766b57;border-radius:20px;padding:4px 10px;color:var(--gold);font-size:12px;white-space:nowrap}.name-state{display:inline-block;border:1px solid #83715a;border-radius:7px;padding:4px 9px;font-size:12px;font-weight:650;line-height:1.5;margin:3px 0 6px;color:var(--gold)}.name-state.pending{border-color:#a77f43;color:#f2ca8d;background:#382b19}.name-state.verified{border-color:#688b74;color:#b9e5c7;background:#23382a}.name-state.neutral{border-color:#625b54;color:var(--muted)}.request-date{color:var(--muted);font-size:12px;margin:8px 0 0}.overview{padding:17px 0 12px;border-bottom:1px solid var(--line)}.overview h3{color:var(--text);font-size:20px;margin-top:4px}.overview .quote{margin-bottom:0}.story{padding:18px 0 2px}.step{border-left:1px solid #7f6c50;padding:0 0 18px 16px;margin-left:4px;position:relative}.step:before{content:'';position:absolute;background:var(--gold);width:7px;height:7px;border-radius:50%;left:-4px;top:8px}.step:last-child{padding-bottom:4px}.quote{white-space:pre-wrap;font-size:16px;color:var(--text);padding:10px 13px;border-radius:8px;background:#25211d}.facts{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:9px 0}.fact{background:#25211d;padding:10px 12px;border-radius:8px}.fact small{display:block}.evidence{display:flex;flex-wrap:wrap;gap:8px}.evidence button{font-size:13px}.preview{margin-top:8px;max-width:100%}.preview img{max-width:100%;max-height:420px;border-radius:8px;object-fit:contain}.note{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:12px 0}.note label,.statusfield{display:block;font-size:13px;color:var(--muted)}.note input,.note textarea,.note select,.statusfield select{display:block;margin-top:4px}.wide{grid-column:1/-1}details{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}summary{cursor:pointer;color:var(--gold);font-weight:600}.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}.statusfield{flex:1;min-width:150px}.alert{color:#f1c5a9;white-space:pre-wrap}.paging{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:20px}.empty{padding:30px 0;color:var(--muted)}[data-matching]{padding:12px 0;border-top:1px solid var(--line)}[data-include-closed]{width:auto} @media(max-width:700px){main{padding:20px 15px 40px}.filters{grid-template-columns:1fr 1fr}.filters input,.filters button{grid-column:1/-1}.card{padding:16px}.cardhead{flex-direction:column;gap:6px}.facts,.note{grid-template-columns:1fr}.actions{align-items:stretch}.actions button{width:100%}}</style><main><div class="eyebrow">MY MMD · Internal only</div><h1>By Your Request</h1><p class="muted">อ่านคำขอของลูกค้า ตั้งแต่ที่มา สิ่งที่ต้องการ หลักฐาน และการตรวจสอบ</p><form id="filters" class="filters"><input id="q" aria-label="ค้นคำขอ" placeholder="ค้นชื่อ Per Rename, ชื่อลูกค้า, โมเดล หรือข้อความ"><select id="status" aria-label="สถานะคำขอ"></select><select id="name-state" aria-label="สถานะชื่อลูกค้า"></select><button id="load" class="primary" type="submit">ค้นหา</button></form><p id="count" class="muted" role="status"></p><p id="error" class="alert" role="alert"></p><div id="list"></div><nav class="paging" aria-label="หน้ารายการ"><button id="prev" type="button" disabled>ก่อนหน้า</button><small id="page"></small><button id="next" type="button" disabled>ถัดไป</button></nav><script>(${requestPageClient.toString()})();\n${applicantMatchingScript}</script></main></html>`;
-  return new Response(request.method === 'HEAD' ? null : html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store, private', 'x-mmd-admin-surface': 'by-your-request' } });
+async function airtable(env, suffix = '', query = '', init = {}) { const key = clean(env.AIRTABLE_API_KEY, 2000); const base = clean(env.AIRTABLE_BASE_ID, 100); const table = clean(env.AIRTABLE_TABLE_CONSOLE_INBOX, 180) || TABLE_DEFAULT; if (!key || !base) throw Object.assign(new Error('airtable_not_configured'), { code: 'REQUEST_QUEUE_UNAVAILABLE', status: 503 }); const fetcher = env.AIRTABLE_HTTP?.fetch ? env.AIRTABLE_HTTP.fetch.bind(env.AIRTABLE_HTTP) : fetch; const response = await fetcher(`${API}/${encodeURIComponent(base)}/${encodeURIComponent(table)}${suffix}${query}`, { ...init, headers: { authorization: `Bearer ${key}`, accept: 'application/json', 'content-type': 'application/json', ...(init.headers || {}) } }).catch(() => null); if (!response) throw Object.assign(new Error('airtable_unreachable'), { code: 'REQUEST_QUEUE_UNAVAILABLE', status: 503 }); const data = await response.json().catch(() => null); if (!response.ok) throw Object.assign(new Error('airtable_failed'), { code: response.status === 429 ? 'REQUEST_QUEUE_RATE_LIMIT' : response.status >= 500 ? 'REQUEST_QUEUE_UNAVAILABLE' : 'REQUEST_FAILED', status: response.status === 429 || response.status >= 500 ? 503 : response.status }); return data || {}; }
+function htmlText(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+}
+function safeBootstrap(value) {
+  return JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, ch => '\\u'+ch.charCodeAt(0).toString(16).padStart(4,'0'));
+}
+function initialRequestCards(data) {
+  if (!data?.ok || !Array.isArray(data.items)) return '<p class="alert">ไม่สามารถโหลดคำขอจาก Airtable ได้ กรุณากดค้นหาอีกครั้ง</p>';
+  if (!data.items.length) return '<p class="empty">ไม่พบคำขอ</p>';
+  return data.items.map(item => {
+    const display = item.display_identity || {};
+    const prov = item.historical_provenance || {};
+    const name = display.name || 'ยังไม่ทราบชื่อลูกค้า';
+    const tone = display.state === 'verified_per_rename' ? 'verified' : display.state === 'line_export_pending' ? 'pending' : 'neutral';
+    const badge = display.state === 'verified_per_rename' ? 'Per Rename ที่ยืนยันแล้ว' : display.state === 'line_export_pending' ? 'ชื่อจากไฟล์ LINE · รอยืนยัน' : display.state === 'canonical_only' ? 'ชื่อใน Clients · ยังไม่พบ Per Rename' : display.state === 'evidence_only' ? 'ชื่อจากบันทึก · ยังไม่เชื่อม Per Rename' : 'ยังไม่ทราบชื่อ';
+    const quote = prov.query || item.reason || 'ยังไม่มีข้อความต้นฉบับ';
+    const when = new Date(prov.conversation_date || item.created_at || '');
+    const date = Number.isNaN(when.getTime()) ? 'ไม่ทราบวันเวลา' : new Intl.DateTimeFormat('th-TH',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Bangkok'}).format(when)+' น.';
+    const origin = item.archival ? 'LINE OA · ประวัติการสนทนา' : 'MY MMD · คำขอลูกค้า';
+    return '<article class="card" data-initial-request><div class="eyebrow">ลูกค้า · CUSTOMER</div><h2>'+htmlText(name)+'</h2><span class="name-state '+tone+'">'+htmlText(badge)+'</span><p class="request-date">'+htmlText(date+' · '+origin)+'</p><div class="overview"><div class="eyebrow">คำขอของลูกค้า</div><h3>'+htmlText(item.model_name||'สอบถามโมเดล')+'</h3><p class="quote">'+htmlText(quote)+'</p></div>'+(prov.source_ref?'<p class="muted">อ้างอิงต้นทาง: '+htmlText(prov.source_ref)+'</p>':'')+'</article>';
+  }).join('');
+}
+async function renderPage(request, env) {
+  const headers = { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store, private', 'x-mmd-admin-surface': 'by-your-request' };
+  if (request.method === 'HEAD') return new Response(null, { headers });
+  // Already behind the credential-bound admin gate. Read once and render the
+  // original messages in HTML; client JS progressively adds the full controls.
+  const initialUrl = new URL(API_PATH, request.url);
+  initialUrl.searchParams.set('limit','50');
+  const initial = await (await listRequests(new Request(initialUrl), env)).json();
+  const initialCount = initial.ok ? 'พบ '+initial.total.toLocaleString('th-TH')+' คำขอ · เรียงจากล่าสุด' : 'โหลดคำขอไม่สำเร็จ';
+  const html = `<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>By Your Request · Admin</title><style>:root{color-scheme:dark;--bg:#11100f;--panel:#1b1917;--line:#403a32;--gold:#dfc39b;--muted:#bcb4a8;--text:#f7f2eb}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.65 system-ui,-apple-system,sans-serif}main{max-width:980px;margin:auto;padding:26px 22px 60px}a{color:var(--gold)}h1{font-size:clamp(29px,5vw,42px);font-weight:550;letter-spacing:-.035em;line-height:1.2;margin:4px 0 8px}h2,h3,p{margin:0 0 9px}h2{font-size:23px;line-height:1.25;overflow-wrap:anywhere}h3{font-size:15px;color:var(--gold);font-weight:650}.eyebrow{font-size:11px;letter-spacing:.14em;color:var(--gold);text-transform:uppercase}.muted,small{color:var(--muted)}.filters{display:grid;grid-template-columns:minmax(0,1fr) 170px 200px auto;gap:8px;margin:22px 0 10px}input,select,textarea,button{font:inherit;color:var(--text);padding:11px;border:1px solid #63594c;border-radius:9px;background:#24211e;min-width:0}input,textarea,select{width:100%}button{cursor:pointer;font-weight:600}button:disabled{opacity:.55;cursor:default}button.primary{background:var(--gold);color:#211a12;border-color:var(--gold)}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible,textarea:focus-visible{outline:2px solid var(--gold);outline-offset:3px}.card{border:1px solid var(--line);border-radius:16px;background:var(--panel);padding:22px;margin:16px 0;overflow-wrap:anywhere}.cardhead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding-bottom:15px;border-bottom:1px solid var(--line)}.state{border:1px solid #766b57;border-radius:20px;padding:4px 10px;color:var(--gold);font-size:12px;white-space:nowrap}.name-state{display:inline-block;border:1px solid #83715a;border-radius:7px;padding:4px 9px;font-size:12px;font-weight:650;line-height:1.5;margin:3px 0 6px;color:var(--gold)}.name-state.pending{border-color:#a77f43;color:#f2ca8d;background:#382b19}.name-state.verified{border-color:#688b74;color:#b9e5c7;background:#23382a}.name-state.neutral{border-color:#625b54;color:var(--muted)}.request-date{color:var(--muted);font-size:12px;margin:8px 0 0}.overview{padding:17px 0 12px;border-bottom:1px solid var(--line)}.overview h3{color:var(--text);font-size:20px;margin-top:4px}.overview .quote{margin-bottom:0}.story{padding:18px 0 2px}.step{border-left:1px solid #7f6c50;padding:0 0 18px 16px;margin-left:4px;position:relative}.step:before{content:'';position:absolute;background:var(--gold);width:7px;height:7px;border-radius:50%;left:-4px;top:8px}.step:last-child{padding-bottom:4px}.quote{white-space:pre-wrap;font-size:16px;color:var(--text);padding:10px 13px;border-radius:8px;background:#25211d}.facts{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:9px 0}.fact{background:#25211d;padding:10px 12px;border-radius:8px}.fact small{display:block}.evidence{display:flex;flex-wrap:wrap;gap:8px}.evidence button{font-size:13px}.preview{margin-top:8px;max-width:100%}.preview img{max-width:100%;max-height:420px;border-radius:8px;object-fit:contain}.note{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:12px 0}.note label,.statusfield{display:block;font-size:13px;color:var(--muted)}.note input,.note textarea,.note select,.statusfield select{display:block;margin-top:4px}.wide{grid-column:1/-1}details{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}summary{cursor:pointer;color:var(--gold);font-weight:600}.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}.statusfield{flex:1;min-width:150px}.alert{color:#f1c5a9;white-space:pre-wrap}.paging{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:20px}.empty{padding:30px 0;color:var(--muted)}[data-matching]{padding:12px 0;border-top:1px solid var(--line)}[data-include-closed]{width:auto} @media(max-width:700px){main{padding:20px 15px 40px}.filters{grid-template-columns:1fr 1fr}.filters input,.filters button{grid-column:1/-1}.card{padding:16px}.cardhead{flex-direction:column;gap:6px}.facts,.note{grid-template-columns:1fr}.actions{align-items:stretch}.actions button{width:100%}}</style><main><div class="eyebrow">MY MMD · Internal only</div><h1>By Your Request</h1><p class="muted">อ่านคำขอของลูกค้า ตั้งแต่ที่มา สิ่งที่ต้องการ หลักฐาน และการตรวจสอบ</p><form id="filters" class="filters"><input id="q" aria-label="ค้นคำขอ" placeholder="ค้นชื่อ Per Rename, ชื่อลูกค้า, โมเดล หรือข้อความ"><select id="status" aria-label="สถานะคำขอ"></select><select id="name-state" aria-label="สถานะชื่อลูกค้า"></select><button id="load" class="primary" type="submit">ค้นหา</button></form><p id="count" class="muted" role="status">${htmlText(initialCount)}</p><p id="error" class="alert" role="alert"></p><div id="list">${initialRequestCards(initial)}</div><nav class="paging" aria-label="หน้ารายการ"><button id="prev" type="button" disabled>ก่อนหน้า</button><small id="page"></small><button id="next" type="button" disabled>ถัดไป</button></nav><script id="request-initial-data" type="application/json">${safeBootstrap(initial)}</script><script>(${requestPageClient.toString()})();\n${applicantMatchingScript}</script></main></html>`;
+  return new Response(html, { headers });
 }
 
 function requestPageClient() {
@@ -321,7 +371,7 @@ function requestPageClient() {
     };
     return card;
   }
-  async function load() {
+  async function load(initial) {
     const token=++loadToken;
     $('load').disabled=true;$('error').textContent='';$('count').textContent='กำลังโหลดรายการ…';
     try{
@@ -330,9 +380,16 @@ function requestPageClient() {
       if($('q').value.trim())u.searchParams.set('q',$('q').value.trim());
       if($('status').value)u.searchParams.set('status',$('status').value);
       if($('name-state').value)u.searchParams.set('name_state',$('name-state').value);
-      const r=await fetch(u,{credentials:'same-origin',cache:'no-store'}),d=await r.json();
+      let d=initial;
+      if(!d){
+        const r=await fetch(u,{credentials:'same-origin',cache:'no-store'});
+        if(r.redirected||r.status===401||r.status===403)throw Error('กรุณาเข้าสู่ระบบ Admin อีกครั้ง');
+        d=await r.json().catch(()=>null);
+        if(!r.ok||!d)throw Error(d?.error||'โหลดรายการไม่สำเร็จ');
+      }
       if(token!==loadToken)return;
-      if(!r.ok||d.ok!==true)throw Error(d.error||'โหลดรายการไม่สำเร็จ');
+      if(d.ok!==true)throw Error(d.error==='REQUEST_QUEUE_RATE_LIMIT'?'Airtable จำกัดจำนวนคำขอชั่วคราว กรุณากดค้นหาอีกครั้ง':d.error||'โหลดรายการไม่สำเร็จ');
+      if(!Array.isArray(d.items)||!Number.isFinite(d.total))throw Error('ข้อมูลคำขอไม่ครบ กรุณากดค้นหาอีกครั้ง');
       if(!d.items.length&&page>1){page--;return load();}
       revokeAll();$('list').replaceChildren(...d.items.map(render));
       if(!d.items.length)$('list').append(node('p','ไม่พบคำขอตามเงื่อนไข','empty'));
@@ -347,7 +404,9 @@ function requestPageClient() {
   $('prev').onclick=()=>{if(page>1){page--;load();}};
   $('next').onclick=()=>{page++;load();};
   window.addEventListener('pagehide',revokeAll);
-  load();
+  let initial;
+  try { initial=JSON.parse($('request-initial-data')?.textContent||'null'); } catch {}
+  load(initial);
 }
 
 function renderLegacyPage(request) {
