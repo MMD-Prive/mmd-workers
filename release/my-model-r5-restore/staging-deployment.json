@@ -1,10 +1,10 @@
 {
   "worker": "model-r5-staging-worker",
-  "version_id": "09a4f3a2-4336-4f87-9e5d-ad5826a1c04f",
-  "deployment_id": "0ce90e53-54bd-4cce-9a70-eb1ca09c604c",
-  "deployed_at": "2026-12-14T10:10:51.33491Z",
+  "version_id": "53b104c8-5b9a-4c5a-ae1a-e4297e93134e",
+  "deployment_id": "2ea49be5-e85b-4c6d-9c3f-400f30a401c6",
+  "deployed_at": "2026-12-14T10:45:10.688956Z",
   "traffic_percentage": 100,
-  "source_sha256": "e5459256e6ecd1106f7103a7dd65745dd3a0771757e49ae039c9d81880841f2b",
+  "source_sha256": "61d3723591f692bb13887fc3e669dfd8b74d6d7033ff3ed16cd218ea3f965364",
   "source_readback_exact": true,
   "routes": [
     "mmdbkk.com/sigil/model/dashboard/r5-qa*",
@@ -14,10 +14,10 @@
   "preview_urls": false,
   "flag": "MODEL_R5_FOLD_ENABLED=true",
   "operational_api_proxy": false,
-  "real_line": "Account chooser opens actual LINE email/password and fresh QR login. Authentication and linked real Model account Fold/business-data acceptance await owner.",
+  "real_line": "authenticated retained-page navigation passed; owner confirmation of displayed Model identity remains pending",
   "production_changed": false,
   "line_url": "https://miniapp.line.me/2010864854-N34SgCqq/r5-qa?flow=verify",
-  "source_commit": "2c42bf1773db5716058df1a36aec7281118ddb43",
+  "source_commit": "f242bc5c55709f053ef3232ccf70ca62e914cc89",
   "direct_entry": "https://mmdbkk.com/sigil/model/dashboard/r5-qa",
   "previous_staging_deployments": [
     {
@@ -37,10 +37,19 @@
       "deployment_id": "d827b5ec-82d9-49ac-b46f-ee22a57e5318",
       "deployed_at": "2026-12-14T09:20:37.733022Z",
       "source_sha256": "970977ed02306c778aa85aaaad2ec8015974153f4b2682b65d5955b150cb22eb"
+    },
+    {
+      "version_id": "09a4f3a2-4336-4f87-9e5d-ad5826a1c04f",
+      "deployment_id": "0ce90e53-54bd-4cce-9a70-eb1ca09c604c",
+      "deployed_at": "2026-12-14T10:10:51.33491Z",
+      "source_sha256": "e5459256e6ecd1106f7103a7dd65745dd3a0771757e49ae039c9d81880841f2b",
+      "source_bytes": 60266,
+      "source_commit": "2c42bf1773db5716058df1a36aec7281118ddb43",
+      "source_readback_exact": true
     }
   ],
   "fixed_line_login_redirect_uri": "https://mmdbkk.com/sigil/model/dashboard/r5-qa?flow=verify",
-  "source_bytes": 60266,
+  "source_bytes": 688650,
   "account_chooser": "https://mmdbkk.com/sigil/model/dashboard/r5-qa?account=change",
   "route_correction": {
     "before": {
@@ -58,5 +67,26 @@
     "all_other_routes_unchanged": true,
     "checked_at": "2026-12-14T10:13:07.730Z"
   },
-  "browser_reset_post": "Explicit same-origin action at Verify root; browser-session cookies only; no backend operations"
+  "browser_reset_post": "Explicit same-origin action at Verify root; browser-session cookies only; no backend operations",
+  "source_checked_at": "2026-12-14T10:45:15.225Z",
+  "retained_account_views": [
+    "jobs",
+    "profile",
+    "availability",
+    "photos",
+    "support",
+    "more"
+  ],
+  "retained_shell_baseline_sha256": "9c690fb52be4eb8f25d221402ff76c06b799a373f55119d2b89b516aa7cc017b",
+  "retained_shell_artifact_sha256": "a6d331df44dc4bcdc519359e4a0201f6518a65469bb21b0ee39bdc5608dc2540",
+  "runtime_asset": {
+    "name": "r5-fold-runtime.js",
+    "key": "r5/b0d6073098af3c3b99f413f2d748614960045531f9a8969390095a397a906294",
+    "sha256": "b0d6073098af3c3b99f413f2d748614960045531f9a8969390095a397a906294",
+    "bytes": 40977,
+    "kv_readback_exact": true,
+    "old_keys_retained": true
+  },
+  "route_changes_in_this_deployment": false,
+  "active_review": 3575
 }

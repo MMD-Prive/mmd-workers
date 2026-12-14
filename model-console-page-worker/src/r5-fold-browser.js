@@ -29,7 +29,7 @@ function accountLinks(lang) {
   const copy = labels[lang];
   return '<a data-r5-jobs-link href="' + link("/sigil/model/dashboard/jobs", lang) + '">' + copy.jobs + '</a>' +
     '<a data-r5-profile-link href="' + link("/sigil/model/dashboard/profile", lang) + '">' + copy.profile + '</a>' +
-    '<a data-r5-history-link href="' + link("/sigil/model/dashboard/jobs", lang) + '#history">' + copy.history + '</a>';
+    '<a data-r5-history-link href="' + link("/sigil/model/dashboard/more", lang) + '#history">' + copy.history + '</a>';
 }
 
 function problem(url, status, state = "unavailable", verified = false) {
@@ -173,6 +173,8 @@ function rewritePresentationPaths(parsed, paths) {
       if (!current) continue;
       let next = current.startsWith(R5_FOLD_ASSET_PREFIX) ? paths.assets + current.slice(R5_FOLD_ASSET_PREFIX.length) : current;
       if (attribute === "href") {
+        const account = rewriteRoute(current, "/sigil/model/dashboard", paths.account);
+        if (account !== current) next = account;
         next = rewriteRoute(next, root, paths.fold);
         next = rewriteRoute(next, "/sigil/model/login", paths.login);
       }
@@ -188,6 +190,7 @@ export async function bootProductionFold(win = globalThis.window) {
     fold: shellPath(shell, "data-r5-fold-root", root),
     assets: shellPath(shell, "data-r5-assets-prefix", R5_FOLD_ASSET_PREFIX, true),
     login: shellPath(shell, "data-r5-login-path", "/sigil/model/login"),
+    account: shellPath(shell, "data-r5-account-root", "/sigil/model/dashboard"),
   };
   const renderUrl = new URL(win.location.href);
   if (renderUrl.pathname === paths.fold || renderUrl.pathname.startsWith(paths.fold + "/")) {

@@ -9,10 +9,10 @@ export function isR5FoldPath(path, foldRoot = R5_FOLD_ROOT) {
 }
 
 const escape = value => String(value).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
-export function renderR5Shell({ foldRoot = R5_FOLD_ROOT, assetPrefix = R5_ASSET_PREFIX, loginPath = "/sigil/model/login" } = {}) {
+export function renderR5Shell({ foldRoot = R5_FOLD_ROOT, assetPrefix = R5_ASSET_PREFIX, loginPath = "/sigil/model/login", accountRoot = "/sigil/model/dashboard" } = {}) {
   return '<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>MY MODEL</title>' +
     '<link rel="stylesheet" href="' + escape(assetPrefix) + 'r5-home.css"><link rel="stylesheet" href="' + escape(assetPrefix) + 'r5-worker.css"></head>' +
-    '<body data-fold-world="neutral"><main class="model-v1-app qa-r5" data-r5-fold-shell data-r5-fold-root="' + escape(foldRoot) + '" data-r5-assets-prefix="' + escape(assetPrefix) + '" data-r5-login-path="' + escape(loginPath) + '">' +
+    '<body data-fold-world="neutral"><main class="model-v1-app qa-r5" data-r5-fold-shell data-r5-fold-root="' + escape(foldRoot) + '" data-r5-assets-prefix="' + escape(assetPrefix) + '" data-r5-login-path="' + escape(loginPath) + '" data-r5-account-root="' + escape(accountRoot) + '">' +
     '<div class="neutral"><h1>MY MODEL</h1><p role="status">กำลังตรวจสอบข้อมูลของคุณ…</p><noscript>เปิด JavaScript เพื่อเข้าสู่ MY MODEL</noscript></div></main>' +
     '<script type="module" src="' + escape(assetPrefix) + 'r5-fold-runtime.js"></script></body></html>';
 }

@@ -6,9 +6,10 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { attachModelAccountRecovery, modelAccountResetResponse } from "../src/model-account-recovery.js";
+import { isModelR5AccountPage } from "../src/index.js";
 
 export const BASELINE_SHA256 = "9c690fb52be4eb8f25d221402ff76c06b799a373f55119d2b89b516aa7cc017b";
-export const OUTPUT_SHA256 = "c38c8b11e75f2be3e6d1a38f293869a7f1edf79961174ec59f74d591a32fa164";
+export const OUTPUT_SHA256 = "cb15c6d4ccba87e27444402f9aed833086c51c1831f7ae968ed09878e9ed9a10";
 export const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 const genericGuard = String.raw`function isModelR5FoldEntry(request, env = {}) {
@@ -29,8 +30,8 @@ const genericGuard = String.raw`function isModelR5FoldEntry(request, env = {}) {
 `;
 
 // These exports are deliberately self-contained. Serializing only the reviewed
-// recovery helpers leaves the deployed module and its outer overlay intact.
-const accountRecoveryDeclarations = [attachModelAccountRecovery, modelAccountResetResponse]
+// routing/recovery helpers leaves the deployed renderer and outer overlay intact.
+const accountRecoveryDeclarations = [attachModelAccountRecovery, modelAccountResetResponse, isModelR5AccountPage]
   .map((fn) => fn.toString()).join("\n\n") + "\n\n";
 
 const originalBootstrap = String.raw`function liffPrimaryBootstrapHtml(request) {
@@ -157,6 +158,12 @@ const replacements = [
         return handoff;
       }
       if (shouldServeWebflowDashboard(request)) return proxyWebflowDashboard(request);`,
+    count: 1,
+  },
+  {
+    name: "retained-account-pages-before-miniapp-handoff",
+    before: "      if (shouldHandoffToMiniApp(request)) return miniAppHandoff(request);",
+    after: "      if (isModelR5AccountPage(request, env)) return digitalDashboardResponse(request);\n      if (shouldHandoffToMiniApp(request)) return miniAppHandoff(request);",
     count: 1,
   },
 ];
