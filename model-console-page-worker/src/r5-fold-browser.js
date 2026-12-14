@@ -1,6 +1,6 @@
 import { foldJobPage } from "../../r5/worker/fold-job-pages.mjs";
-import { foldCopy } from "../../r5/worker/fold-copy.mjs";
-import { assets, root, esc, link, strings } from "../../r5/worker/r5-ui.mjs";
+import { foldCopy, languages } from "../../r5/worker/fold-copy.mjs";
+import { assets, root, esc, link, strings, bar, dock } from "../../r5/worker/r5-ui.mjs";
 
 // Presentation bridge only. The existing /v1/model cookie, LINE exchange,
 // ownership checks, actions, profile and payout authorities remain unchanged.
@@ -115,6 +115,23 @@ function productionNavigation(html, url, session) {
   return html;
 }
 
+// The canonical profile has no trusted lane field when no job is assigned.
+// Reuse the existing MMD/TarT brand artwork and r5 Home components, but keep
+// the world neutral, with no job-specific hero, permission or fake job data.
+function renderEmptyHome(url, model) {
+  const { lang, htmlLang, text } = foldCopy(url.searchParams.get("lang"));
+  const c = strings(lang);
+  const languageLinks = '<nav class="r5-lang">' + languages.map(([key, label, name]) => '<a lang="' + (key === "zh" ? "zh-Hans" : key) + '" href="' + link(root, key) + '" aria-label="' + name + '"' + (lang === key ? ' aria-current="true"' : "") + ">" + label + "</a>").join("") + "</nav>";
+  const homeStyles = ["r5-home.css", "r5-console.css", "r5-worker.css"].map((file) => '<link rel="stylesheet" href="' + assets + file + '">').join("");
+  const header = bar("neutral", c, languageLinks, "dashboard", text, lang);
+  const greeting = '<div class="max-greeting"><div><p>' + c.hello + "</p><h1>" + esc(typeof model.working_name === "string" ? model.working_name : "") + "</h1></div><span>" + c.verified + "</span></div>";
+  const hero = '<div class="preview-tart-hero preview-tart--dashboard" data-r5-brand-art><img data-portrait="opening" alt="TarT" src="' + assets + 'tart-opening-public-r5.png"><span class="preview-tart-copy"><b>MY MODEL</b><small>' + c.dashboard + "</small></span></div>";
+  const card = '<section data-view="dashboard"><div class="surface-card r5-card"><article class="max-job"><div class="max-job-meta"><span>' + c.assigned + '</span></div><h2 role="status">' + text.empty + '</h2><a class="max-cta" href="' + link("/sigil/model/dashboard/jobs", lang) + '">' + labels[lang].jobs + "</a></article></div></section>";
+  const account = '<details class="model-fold" id="account" open><summary>' + c.info + '<span>+</span></summary><div class="r5-panel">' + accountLinks(lang) + "</div></details>";
+  const footer = dock(c, lang, void 0, "dashboard").replace('href="' + link(root, lang) + '#jobs"', 'href="' + link("/sigil/model/dashboard/jobs", lang) + '"').replace('href="' + link(root + "/job", lang) + '"', 'href="' + link("/sigil/model/console", lang) + '"').replace('href="' + link(root, lang) + '#account"', 'href="' + link("/sigil/model/dashboard/profile", lang) + '"');
+  return pageResponse('<!doctype html><html lang="' + htmlLang + '" data-world="neutral"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MY MODEL</title>' + homeStyles + '</head><body data-fold-world="neutral"><main class="model-v1-app qa-r5" data-r5-empty-home>' + header + '<div id="jobs">' + greeting + hero + card + account + "</div>" + footer + "</main></body></html>", 200, "empty");
+}
+
 export async function renderProductionFold(inputUrl, fetcher = globalThis.fetch) {
   const url = new URL(inputUrl);
   url.pathname = url.pathname.replace(/\/+$/, "");
@@ -136,6 +153,7 @@ export async function renderProductionFold(inputUrl, fetcher = globalThis.fetch)
   const current = await readJson(currentUrl, fetcher);
   const empty = current.status === 404 && noJobCodes.has(current.data?.error);
   if (current.status !== 200 && !empty) return problem(url, current.status, failureState(current), true);
+  if (empty && url.pathname === root && selected === null) return renderEmptyHome(url, profile.data.model);
   const session = empty ? null : current.data?.session;
   if (!empty && (current.data?.ok !== true || !validSession(session))) return problem(url, 409, "review_required", true);
   if (session && selected !== null && session.session_id !== selected) return problem(url, 404, "not_found", true);
