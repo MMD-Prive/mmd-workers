@@ -5,6 +5,7 @@ export function jobBoardCandidateReview() {
   return `<section id="jb-review" aria-label="ผู้สนใจงาน"><style>
 #jb-review{max-width:1120px;margin:32px auto;padding:24px;background:#111;color:#f7f3eb;border:1px solid #65522f;border-radius:20px;font-family:inherit}#jb-review button,#jb-review input,#jb-review select{font:inherit;padding:10px;border:1px solid #65522f;border-radius:8px;background:#191919;color:inherit}#jb-review label{display:block;margin:12px 0}#jb-review input{width:min(100%,450px)}#jb-review article{border-top:1px solid #65522f;padding:20px 0}#jb-review .jb-media{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}#jb-review figure{margin:0;min-width:0}#jb-review img,#jb-review video{width:100%;max-height:320px;object-fit:contain;background:#000}#jb-review audio{width:100%;max-width:100%}#jb-review .jb-attachment{padding:12px;border:1px solid #65522f;border-radius:8px}#jb-review .jb-attachment figcaption{overflow-wrap:anywhere;margin:8px 0}#jb-review .jb-attachment small{display:block;margin:4px 0}#jb-review a{color:#e0bd72}#jb-review p{overflow-wrap:anywhere}#jb-review #jb-brief-form{padding:8px 0 0}#jb-review .jb-brief-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}#jb-review .jb-brief-fields label{min-width:0;font-size:13px}#jb-review .jb-brief-fields input,#jb-review .jb-brief-fields select,#jb-review .jb-brief-fields textarea{box-sizing:border-box;width:100%;min-height:44px;font:inherit;color:#f7f3eb;background:#191919;padding:9px;border:1px solid #65522f;border-radius:8px}#jb-review .jb-brief-fields textarea{min-height:76px;resize:vertical}#jb-review .jb-brief-fields .wide{grid-column:1/-1}#jb-review .jb-brief-approval{display:flex;gap:9px;align-items:flex-start}#jb-review .jb-brief-approval input{width:22px;min-width:22px;height:22px;accent-color:#d8b779}#jb-review #jb-brief-save{min-height:44px}#jb-review #jb-brief-save:disabled{opacity:.5}@media(max-width:560px){#jb-review .jb-brief-fields{grid-template-columns:1fr}}
 </style><h2>ผู้สนใจงาน</h2><p>ตรวจข้อมูลและสื่อที่ส่งเข้ามา · การเปิดดูไม่ผูก Model</p><button type="button" id="jb-jobs">โหลดรายการงาน</button><label>เลือกงาน <select id="jb-select"><option value="">เลือกงานจากรายการ</option></select></label><button type="button" id="jb-more" hidden>โหลดงานเพิ่มเติม</button><form id="jb-search"><label>หรือระบุ Job ID <input id="jb-id" required placeholder="JOB-…"></label><button>ดูผู้สนใจ</button></form><p id="jb-status" role="status"></p>
+<div id="jb-close-controls" class="jb-extra" hidden><p id="jb-close-status" role="status" aria-live="polite"></p><button id="jb-close" type="button">ปิดรับสมัครงานนี้</button></div>
 <details id="jb-entry-settings" class="jb-extra" hidden><summary>ช่องทางส่งงาน · <span id="jb-entry-current"></span></summary><label for="jb-entry-mode">ช่องทางส่งงานจากลิงก์ Broadcast</label><select id="jb-entry-mode" aria-describedby="jb-entry-hint"><option value="my_model">ผ่าน MY MODEL</option><option value="direct">Job Board โดยตรง (สำรอง)</option></select><p id="jb-entry-hint"></p><button id="jb-entry-save" type="button" disabled>บันทึกช่องทางส่งงาน</button><p id="jb-entry-status" role="status" aria-live="polite"></p><a id="jb-entry-link" target="_blank" rel="noopener noreferrer">เปิดลิงก์ Broadcast เดิม</a></details>
 <details id="jb-brief-settings" class="jb-extra" hidden>
 <summary>แก้บรีฟประกาศนี้ · <span id="jb-brief-revision"></span></summary>
@@ -33,10 +34,34 @@ ${jobBoardOwnerRequest()}<div id="jb-results"></div></section><script>
 (()=>{
 const root=document.getElementById('jb-review'),q=s=>root.querySelector(s),base='/v1/admin/jobs/broadcast';
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let cursor=null,entryJob=null,entryBusy=false,briefBusy=false,loadSequence=0;
+let cursor=null,entryJob=null,entryBusy=false,briefBusy=false,closeBusy=false,loadSequence=0;
 const briefFields=['title','date','time','duration','area','venue_name','compensation','customer_count','customer_gender','media_count','listing_description','safe_customer_description','required_appearance_profile','owner_note'];
 function briefValue(job,key){if(key==='owner_note')return job.protected?.owner_note||'';if(key==='media_count')return String(Math.min(8,Number(job.public?.media_requirements?.count)||8));return String(job.public?.[key]??'')}
 async function api(path){const r=await fetch(base+path,{credentials:'same-origin',cache:'no-store'});const d=await r.json();if(!r.ok||!d.ok)throw Error(r.status===401?'กรุณาเข้าสู่ระบบหลังบ้านด้วยสิทธิ์ทีมงาน':d.error||'โหลดข้อมูลไม่ได้');return d}
+function showClose(job,message='') {
+ const box=q('#jb-close-controls');if(!box)return;box.hidden=!job;if(!job)return;
+ q('#jb-close').hidden=job.status!=='published';q('#jb-close').disabled=closeBusy;
+ q('#jb-close-status').textContent=message||(job.status==='closed'?'ปิดรับสมัครแล้ว · ดูผู้สมัครและคัดเลือกต่อได้':job.status==='published'?'เปิดรับสมัครอยู่':job.status==='draft'?'ประกาศยังไม่เผยแพร่':'ประกาศนี้ไม่ได้เปิดรับสมัคร');
+}
+async function closeJob() {
+ if(closeBusy||!entryJob||entryJob.status!=='published')return;
+ const job=entryJob,sequence=loadSequence;closeBusy=true;showClose(job,'กำลังปิดรับสมัคร…');let saved=null,failure='';
+ try {
+   const response=await fetch(base+'/'+encodeURIComponent(job.id)+'/close',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json',accept:'application/json'},body:JSON.stringify({expected_updated_at:job.updated_at})});
+   const data=await response.json().catch(()=>({}));
+   if(!response.ok||data.ok!==true||data.job?.id!==job.id||data.job.status!=='closed')throw Error(response.status===401?'owner_admin_session_required':data.error||'job_close_unconfirmed');
+   saved=data.job;
+ } catch(error) {failure=error.message;try{const data=await api('/'+encodeURIComponent(job.id));if(data.job?.id===job.id)saved=data.job}catch{}}
+ finally {
+   closeBusy=false;
+   if(sequence!==loadSequence){
+     if(q('#jb-id').value.trim()!==job.id){showClose(entryJob);return}
+     // A read started before closing must not restore the published state.
+     await load();if(entryJob?.id!==job.id)return;
+   }else if(entryJob?.id===job.id){if(saved)showEntry(saved)}else{showClose(entryJob);return}
+   showClose(entryJob,entryJob.status==='closed'?'ปิดรับสมัครแล้ว · ดูผู้สมัครและคัดเลือกต่อได้':failure==='job_close_conflict'?'งานนี้มีการแก้ไขล่าสุด · ตรวจสถานะแล้วกดปิดรับสมัครอีกครั้ง':failure==='owner_admin_session_required'?'Session หมดอายุ · เข้าสู่ระบบแล้วลองใหม่':'ยังยืนยันการปิดรับสมัครไม่ได้ · โหลดงานอีกครั้งเพื่อตรวจสอบ');
+ }
+}
 function showBrief(job) {
  const box=q('#jb-brief-settings'),form=q('#jb-brief-form');
  if(!box || !form)return;
@@ -80,7 +105,7 @@ function entryMode(job){return job.public?.application_entry_mode||(job.public?.
 function entryHint(){if(!entryJob)return;const privateJob=entryJob.public?.world==='private',mode=q('#jb-entry-mode').value;
 q('#jb-entry-mode').disabled=entryBusy||privateJob;q('#jb-entry-save').disabled=entryBusy||privateJob||mode===entryMode(entryJob);
 q('#jb-entry-hint').textContent=privateJob?'งาน Private ใช้ MY MODEL เพื่อยืนยันตัวตน':mode==='direct'?'รับข้อมูลและรูปผ่าน Job Board เข้าคิวผู้สนใจงานนี้ · ใช้ลิงก์เดิมได้':'เปิดผ่าน MY MODEL ตามเส้นทางเดิม · ใช้ลิงก์เดิมได้'}
-function showEntry(job){entryJob=job?.id?job:null;root.dispatchEvent?.(new CustomEvent('mmd-job-board-selected',{detail:{job:entryJob}}));showBrief(entryJob);const box=q('#jb-entry-settings');if(!box)return;box.hidden=!entryJob;if(!entryJob)return;
+function showEntry(job){entryJob=job?.id?job:null;root.dispatchEvent?.(new CustomEvent('mmd-job-board-selected',{detail:{job:entryJob}}));showBrief(entryJob);showClose(entryJob);const box=q('#jb-entry-settings');if(!box)return;box.hidden=!entryJob;if(!entryJob)return;
 q('#jb-entry-mode').value=entryMode(job);q('#jb-entry-current').textContent=entryMode(job)==='direct'?'ส่งตรงผ่าน Job Board':'ผ่าน MY MODEL';q('#jb-entry-status').textContent='';
 const link=q('#jb-entry-link');try{const url=new URL(job.broadcast_url);if(!['mmdbkk.com','www.mmdbkk.com'].includes(url.hostname)||url.protocol!=='https:'||!/^\\/j\\/[A-F0-9]{12}$/.test(url.pathname)||url.username||url.password||url.port||url.search||url.hash)throw Error();link.href=url.href;link.hidden=false}catch{link.removeAttribute('href');link.hidden=true}entryHint()}
 async function saveEntry(){if(entryBusy||!entryJob)return;const job=entryJob,mode=q('#jb-entry-mode').value,sequence=loadSequence;if(job.public?.world==='private'||mode===entryMode(job))return;
@@ -105,6 +130,7 @@ if(typeof profile.customer_message==='string'&&profile.customer_message.trim()){
 telegramContact(el,a);curatedStatus(el,a);
 const media=el.querySelector('.jb-media');for(const u of a.uploads||[]){const slot=Number(u.slot);if(!Number.isInteger(slot)||slot<1||slot>10)continue;const url=base+'/'+encodeURIComponent(id)+'/candidates/'+encodeURIComponent(a.application_ref)+'/media/'+slot;const caption=u.kind==='clip'?'คลิป':u.kind==='compcard'?'คอมการ์ด':'รูป '+slot;const figure=document.createElement('figure'),label=document.createElement('figcaption');label.textContent=caption;const node=document.createElement(u.kind==='clip'?'video':'img');if(u.kind==='clip'){node.controls=true;node.preload='metadata'}else{node.alt=caption;node.loading='lazy'}node.src=url;node.addEventListener('error',()=>{label.textContent=caption+' · เปิดไฟล์ไม่ได้ กรุณาลองใหม่หรือเข้าสู่ระบบอีกครั้ง'});const link=document.createElement('a');link.href=url;link.target='_blank';link.rel='noopener';link.textContent='เปิด'+caption+'ขนาดเต็ม';figure.append(node,label,link);media.append(figure)}box.append(el)}if(!submitted.length)box.textContent='ยังไม่มีผู้ส่งข้อมูลสำหรับงานนี้'}catch(e){if(sequence===loadSequence)q('#jb-status').textContent=e.message}}
 if(q('#jb-brief-form'))q('#jb-brief-form').onsubmit=saveBrief;
+if(q('#jb-close'))q('#jb-close').onclick=closeJob;
 if(q('#jb-entry-mode'))q('#jb-entry-mode').onchange=entryHint;if(q('#jb-entry-save'))q('#jb-entry-save').onclick=saveEntry;
 q('#jb-jobs').onclick=()=>jobs();q('#jb-more').onclick=()=>jobs(true);q('#jb-select').onchange=()=>{q('#jb-id').value=q('#jb-select').value;load()};q('#jb-search').onsubmit=e=>{e.preventDefault();load()};
 const deepLinkJob=new URLSearchParams(location.search).get('job_id');if(deepLinkJob&&/^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/.test(deepLinkJob)){q('#jb-id').value=deepLinkJob;load();}

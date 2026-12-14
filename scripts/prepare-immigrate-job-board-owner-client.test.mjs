@@ -14,7 +14,8 @@ import { BASELINE_VERSION, BASELINE_DEPLOYMENT, LIVE_MESSAGE_SOURCE, REVIEW_BASE
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const git = (...args) => execFileSync('git', args, { cwd: repo, maxBuffer: 32 * 1024 * 1024 });
 const show = (sha, path) => git('show', sha + ':' + path);
-const reviewed = path => readFileSync(join(repo, path));
+// Keep this one-off release fixture independent of later close-control edits.
+const reviewed = path => show('3526a7ca8578d57e485b260781326c7c0aa5b01b', path);
 const liveReview = () => messageOnly(show(BASELINE, REVIEW_PATH), show(LIVE_MESSAGE_SOURCE, REVIEW_PATH), show(MESSAGE_BASE, REVIEW_PATH));
 async function until(check) {
   for (let n = 0; n < 100; n++) { if (check()) return; await new Promise(resolve => setImmediate(resolve)); }

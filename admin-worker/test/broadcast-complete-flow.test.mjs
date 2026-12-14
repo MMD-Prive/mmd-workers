@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { handleAdminJobBoardPublish, handleAdminBroadcastRead, handleAdminJobBoardEntryMode } from "../src/job-board-owner-publish.js";
+import { handleAdminJobBoardPublish, handleAdminBroadcastRead, handleAdminJobBoardEntryMode, handleAdminJobBoardClose } from "../src/job-board-owner-publish.js";
 import { handlePublicJobBoardV2Request, PUBLIC_JOB_BOARD_V2_INTERNALS } from "../../public-access-worker/src/public-job-board-v2.js";
 import adminWorker from "../src/admin-login-hero-worker.js";
 import { createCredentialBoundAdminSession } from "../src/credential-bound-admin-session.js";
@@ -54,6 +54,12 @@ function setEntryMode(env, job, mode, actor = owner, headers = {}, extra = {}) {
   return handleAdminJobBoardEntryMode(new Request(`https://www.mmdbkk.com/v1/admin/jobs/broadcast/${job.id}/entry-mode`, {
     method: "POST", headers: { "content-type": "application/json", ...headers },
     body: JSON.stringify({ application_entry_mode: mode, expected_updated_at: job.updated_at, ...extra }),
+  }), env, actor);
+}
+function closeJob(env, job, actor = owner, headers = {}, extra = {}) {
+  return handleAdminJobBoardClose(new Request(`https://www.mmdbkk.com/v1/admin/jobs/broadcast/${job.id}/close`, {
+    method: "POST", headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify({ expected_updated_at: job.updated_at, ...extra }),
   }), env, actor);
 }
 function count(bucket, part) { return [...bucket.rows.keys()].filter(k => k.includes(part)).length; }
@@ -285,5 +291,151 @@ test("actual admin entry-mode ingress verifies the credential-bound cookie and f
   assert.equal(updated.job.broadcast_url, initial.broadcast_url);
   assert.equal(updated.job.public.world, "public");
   assert.equal(updated.job.status, "published");
+  assert.equal(count(bucket, "/jobs/"), 1);
+});
+
+test("owner close stops public intake while preserving the job, links and eligible Curated candidates", async () => {
+  const { env, bucket, publicEnv } = setup();
+  const initial = await (await publish(env, { ...body, world: "public", application_entry_mode: "direct" })).json();
+  const jobKey = `public-job-board/v2/jobs/${initial.job_id}.json`;
+  const before = JSON.parse(bucket.rows.get(jobKey));
+  const application = {
+    schema: "mmd_public_job_board_v2.application", job_id: initial.job_id, application_ref: "APP-FIXTURE-CLOSE",
+    submission_status: "submitted", workflow_status: "candidate_pending_owner",
+    applicant: { nickname: "Fixture", share_profile_consent: true },
+    uploads: [{ slot: 1, content_type: "image/jpeg", sha256: "a".repeat(64), key: "private-media-fixture" }],
+  };
+  const applicationKey = `public-job-board/v2/applications/${initial.job_id}/${application.application_ref}.json`;
+  bucket.rows.set(applicationKey, JSON.stringify(application));
+  const snapshot = new Map(bucket.rows);
+  const result = await closeJob(env, initial.job);
+  assert.equal(result.status, 200);
+  const closed = await result.json();
+  assert.equal(closed.job.id, initial.job_id);
+  assert.equal(closed.job.status, "closed");
+  assert.equal(closed.job.broadcast_url, initial.broadcast_url);
+  const stored = JSON.parse(bucket.rows.get(jobKey));
+  assert.ok(Date.parse(stored.updated_at) > Date.parse(before.updated_at));
+  assert.deepEqual(stored, { ...before, status: "closed", updated_at: stored.updated_at });
+  assert.deepEqual([...bucket.rows.keys()], [...snapshot.keys()]);
+  for (const [key, value] of snapshot) if (key !== jobKey) assert.equal(bucket.rows.get(key), value, key);
+
+  const review = await (await read(env, `/${initial.job_id}/candidates`)).json();
+  assert.equal(review.job.status, "closed");
+  assert.equal(review.candidates[0].application_ref, application.application_ref);
+  assert.deepEqual(review.candidates[0].uploads, application.uploads);
+  const sources = await handlePublicJobBoardV2Request(new Request("https://public-job-board.internal/__internal/job-board/curated-source-check", {
+    method: "POST", headers: { "content-type": "application/json", "x-mmd-service-caller": "partner-shortlist-worker" },
+    body: JSON.stringify({ audience: "public", candidates: [{ job_id: initial.job_id, application_ref: application.application_ref,
+      photos: [{ slot: 1, sha256: "a".repeat(64) }] }] }),
+  }), publicEnv);
+  assert.equal(sources.status, 200);
+  assert.equal((await sources.json()).ok, true);
+  const feed = await handlePublicJobBoardV2Request(new Request("https://sigil.mmdbkk.com/public/api/jobs/data"), publicEnv);
+  assert.equal(feed.status, 200);
+  assert.equal((await feed.json()).jobs.some(job => job.id === initial.job_id), false);
+  const direct = await handlePublicJobBoardV2Request(new Request(`https://sigil.mmdbkk.com/public/api/jobs/${initial.job_id}`), publicEnv);
+  assert.equal(direct.status, 404);
+  assert.equal((await direct.json()).error, "job_not_open");
+  const intake = await handlePublicJobBoardV2Request(new Request(`https://sigil.mmdbkk.com/public/api/jobs/${initial.job_id}/interest`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: "{}",
+  }), publicEnv);
+  assert.equal(intake.status, 404);
+  assert.equal((await intake.json()).error, "job_not_open");
+  assert.equal((await handlePublicJobBoardV2Request(new Request(initial.broadcast_url), publicEnv)).status, 404);
+  assert.equal(bucket.rows.get(applicationKey), snapshot.get(applicationKey));
+});
+
+test("owner close rejects stale timestamps and ETag conditional-write races without overwriting edits", async () => {
+  const { env, bucket } = setup();
+  const initial = await (await publish(env, { ...body, world: "public" })).json();
+  const jobKey = `public-job-board/v2/jobs/${initial.job_id}.json`;
+  const before = JSON.parse(bucket.rows.get(jobKey));
+  const newer = { ...before, updated_at: new Date(Date.parse(before.updated_at) + 1000).toISOString(),
+    public: { ...before.public, title: "Newer brief" } };
+  bucket.rows.set(jobKey, JSON.stringify(newer));
+  const stale = await closeJob(env, initial.job);
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json()).error, "job_close_conflict");
+  assert.deepEqual(JSON.parse(bucket.rows.get(jobKey)), newer);
+  bucket.beforeConditionalWrite = async key => {
+    assert.equal(key, jobKey);
+    bucket.rows.set(key, JSON.stringify({ ...newer, status: "paused" }));
+  };
+  const raced = await closeJob(env, newer);
+  assert.equal(raced.status, 409);
+  assert.equal((await raced.json()).error, "job_close_conflict");
+  assert.deepEqual(JSON.parse(bucket.rows.get(jobKey)), { ...newer, status: "paused" });
+});
+
+test("owner close retry recovers a lost response without rewriting a later edit or closing a reopened job", async () => {
+  const { env, bucket } = setup();
+  const initial = await (await publish(env, { ...body, world: "public" })).json();
+  const jobKey = `public-job-board/v2/jobs/${initial.job_id}.json`;
+  bucket.crashAt = "/jobs/";
+  assert.ok((await closeJob(env, initial.job)).status >= 500);
+  const committed = JSON.parse(bucket.rows.get(jobKey));
+  assert.equal(committed.status, "closed");
+  const edited = { ...committed, updated_at: new Date(Date.parse(committed.updated_at) + 1000).toISOString(),
+    public: { ...committed.public, title: "Later owner edit" } };
+  bucket.rows.set(jobKey, JSON.stringify(edited));
+  const retry = await closeJob(env, initial.job);
+  assert.equal(retry.status, 200);
+  const recovered = await retry.json();
+  assert.equal(recovered.unchanged, true);
+  assert.equal(recovered.job.public.title, "Later owner edit");
+  assert.equal(bucket.rows.get(jobKey), JSON.stringify(edited));
+  const reopened = { ...edited, status: "published" };
+  bucket.rows.set(jobKey, JSON.stringify(reopened));
+  assert.equal((await closeJob(env, initial.job)).status, 409);
+  assert.equal(bucket.rows.get(jobKey), JSON.stringify(reopened));
+});
+
+test("owner close rejects unauthorized callers, foreign origins, extra fields and public bridge access", async () => {
+  const { env, bucket, publicEnv } = setup();
+  const initial = await (await publish(env)).json();
+  const snapshot = new Map(bucket.rows);
+  assert.equal((await closeJob(env, initial.job, null)).status, 401);
+  assert.equal((await closeJob(env, initial.job, { id: "model", role: "model" })).status, 401);
+  assert.equal((await closeJob(env, initial.job, owner, { origin: "https://untrusted.example" })).status, 403);
+  const extra = await closeJob(env, initial.job, owner, {}, { status: "published", job_id: "JOB-OTHER" });
+  assert.equal(extra.status, 400);
+  assert.equal((await extra.json()).error, "job_close_payload_invalid");
+  const missing = await closeJob(env, initial.job, owner, {}, { expected_updated_at: undefined });
+  assert.equal(missing.status, 400);
+  assert.equal((await missing.json()).error, "job_updated_at_required");
+  assert.equal((await closeJob(env, { ...initial.job, id: "JOB-NOT-FOUND" })).status, 404);
+  const path = `/__internal/job-board/jobs/${initial.job_id}/close`;
+  const request = (host, headers = {}, extra = {}) => new Request(`https://${host}${path}`, {
+    method: "POST", headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify({ expected_updated_at: initial.job.updated_at, ...extra }),
+  });
+  assert.equal((await handlePublicJobBoardV2Request(request("public-job-board.internal"), publicEnv)).status, 401);
+  assert.equal(await handlePublicJobBoardV2Request(request("sigil.mmdbkk.com", { "x-mmd-owner-scope": "a".repeat(64) }), publicEnv), null);
+  assert.equal((await handlePublicJobBoardV2Request(request("public-job-board.internal", { "x-mmd-owner-scope": "a".repeat(64) }, { status: "published" }), publicEnv)).status, 400);
+  assert.deepEqual([...bucket.rows], [...snapshot]);
+});
+
+test("actual admin close ingress requires its existing credential-bound session and same origin", async () => {
+  const { env, bucket } = setup();
+  const initial = await (await publish(env, { ...body, world: "public" })).json();
+  const runtime = { ...env, ADMIN_LOGIN_CREDENTIAL: "local-fixture-admin-credential", ADMIN_SESSION_SECRET: "local-fixture-session-secret" };
+  const url = `https://www.mmdbkk.com/v1/admin/jobs/broadcast/${initial.job_id}/close`;
+  const request = headers => new Request(url, {
+    method: "POST", headers: { "content-type": "application/json", "x-mmd-owner-scope": "a".repeat(64), ...headers },
+    body: JSON.stringify({ expected_updated_at: initial.job.updated_at }),
+  });
+  assert.equal((await adminWorker.fetch(request(), runtime, { waitUntil() {} })).status, 401);
+  const cookie = await createCredentialBoundAdminSession(new Request(url), { id: "fixture-admin", role: "admin" }, runtime);
+  const auth = { cookie: `mmd_admin_gate_v1=${cookie}` };
+  assert.equal((await adminWorker.fetch(request({ ...auth, origin: "https://untrusted.example" }), runtime, { waitUntil() {} })).status, 403);
+  assert.equal(JSON.parse(bucket.rows.get(`public-job-board/v2/jobs/${initial.job_id}.json`)).status, "published");
+  const authorized = await adminWorker.fetch(request({ ...auth, origin: "https://www.mmdbkk.com" }), runtime, { waitUntil() {} });
+  assert.equal(authorized.status, 200);
+  assert.match(authorized.headers.get("cache-control"), /no-store/);
+  const closed = await authorized.json();
+  assert.equal(closed.job.status, "closed");
+  assert.equal(closed.job.id, initial.job_id);
+  assert.equal(closed.job.broadcast_url, initial.broadcast_url);
   assert.equal(count(bucket, "/jobs/"), 1);
 });

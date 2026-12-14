@@ -5,12 +5,15 @@ on:
     paths:
       - 'scripts/admin-job-board-matching-release*'
       - 'scripts/admin-job-board-owner-client-release*'
+      - 'scripts/admin-job-board-owner-close-release*'
       - 'scripts/admin-by-your-request-browser-proof.mjs'
       - '.github/workflows/deploy-admin-job-board-matching-code-only.yml'
       - 'admin-worker/src/applicant-matching.js'
       - 'admin-worker/src/applicant-matching-page.js'
       - 'admin-worker/src/by-your-request-admin.js'
       - 'admin-worker/src/job-board-owner-request-create.js'
+      - 'admin-worker/src/job-board-owner-publish.js'
+      - 'admin-worker/src/admin-login-hero-worker.js'
       - 'admin-worker/by-your-request-admin.test.mjs'
   workflow_dispatch:
     inputs:
@@ -22,6 +25,7 @@ on:
         options:
           - matching
           - owner_client_binding
+          - owner_close
       production_approved:
         description: 'Owner approval for the selected Job Board scope; preserve live Admin configuration'
         type: boolean
@@ -68,6 +72,7 @@ jobs:
           node --test scripts/admin-job-board-owner-client-release.test.mjs
           node --test admin-worker/by-your-request-admin.test.mjs
           node scripts/admin-job-board-owner-client-release.mjs --test-bundle
+          node scripts/admin-job-board-owner-close-release.mjs --test-bundle
 
   production-approval:
     if: github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha
@@ -104,12 +109,12 @@ jobs:
           PRODUCTION_ENVIRONMENT_NAME: mmd-production-mutation
           APPROVAL_REF: ${{ inputs.approval_ref }}
           APPROVED_SHA: ${{ inputs.approved_sha }}
-          EXPECTED_VERSION: ${{ inputs.scope == 'owner_client_binding' && 'a3cc7745-6ca3-4faf-b4af-327091c5b631' || 'c09ae622-b5c3-484a-b898-a5dbc6556e43' }}
-          EXPECTED_DEPLOYMENT: ${{ inputs.scope == 'owner_client_binding' && '64bf4792-cd60-4a70-ab72-1ec8741c894e' || '8fc31cca-f355-4d31-ac15-7753cc1096bd' }}
+          EXPECTED_VERSION: ${{ inputs.scope == 'owner_close' && '1ec0e471-52f6-401c-964e-e497ea847be8' || inputs.scope == 'owner_client_binding' && 'a3cc7745-6ca3-4faf-b4af-327091c5b631' || 'c09ae622-b5c3-484a-b898-a5dbc6556e43' }}
+          EXPECTED_DEPLOYMENT: ${{ inputs.scope == 'owner_close' && '5ee626a5-0278-43b4-bb06-99afebcf22e6' || inputs.scope == 'owner_client_binding' && '64bf4792-cd60-4a70-ab72-1ec8741c894e' || '8fc31cca-f355-4d31-ac15-7753cc1096bd' }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ROUTES_API_TOKEN: ${{ secrets.CLOUDFLARE_ROUTES_API_TOKEN }}
           WRANGLER_SEND_METRICS: 'false'
-        run: node scripts/${{ inputs.scope == 'owner_client_binding' && 'admin-job-board-owner-client-release.mjs' || 'admin-job-board-matching-release.mjs' }} --execute-approved
+        run: node scripts/${{ inputs.scope == 'owner_close' && 'admin-job-board-owner-close-release.mjs' || inputs.scope == 'owner_client_binding' && 'admin-job-board-owner-client-release.mjs' || 'admin-job-board-matching-release.mjs' }} --execute-approved
       - name: Save sanitized scoped release receipt
         if: always()
         uses: actions/upload-artifact@v4
@@ -118,5 +123,6 @@ jobs:
           path: |
             ${{ runner.temp }}/admin-job-board-matching-receipt.json
             ${{ runner.temp }}/admin-job-board-owner-client-receipt.json
+            ${{ runner.temp }}/admin-job-board-owner-close-receipt.json
           if-no-files-found: ignore
           retention-days: 90

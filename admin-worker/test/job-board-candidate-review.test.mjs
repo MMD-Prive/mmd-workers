@@ -157,7 +157,7 @@ test('actual owner review script renders contact attachments with literal filena
  assert.match(controls['#jb-results'].textContent,/ห้ามใช้เพื่อเสนอโปรไฟล์แก่ลูกค้า/);
 });
 
-async function entrySettingsFixture({ world='public', mode, save, briefSave, read, candidates, markup=jobBoardCandidateReview() }={}) {
+async function entrySettingsFixture({ world='public', mode, save, briefSave, closeSave, read, candidates, markup=jobBoardCandidateReview() }={}) {
  const { JSDOM }=await import('jsdom');
  let job={id:'JOB-20261214-4B0C9E512589',updated_at:'2026-12-14T12:00:00.000Z',status:'published',broadcast_url:'https://mmdbkk.com/j/4B0C9E512589',public:{world,listing_kind:'job',title:'งานเดิม',...(mode?{application_entry_mode:mode}:{})}};
  const calls=[];
@@ -165,6 +165,13 @@ async function entrySettingsFixture({ world='public', mode, save, briefSave, rea
   calls.push({url,options});assert.equal(options.credentials,'same-origin');
   if(options.method==='POST'){
    const body=JSON.parse(options.body);
+   if(url.endsWith('/close')){
+     assert.equal(url,'/v1/admin/jobs/broadcast/'+job.id+'/close');
+     assert.deepEqual(body,{expected_updated_at:job.updated_at});
+     const next={...job,status:'closed',updated_at:'2026-12-14T12:03:00.000Z'};
+     if(closeSave)return closeSave({job,next,body,commit:(value=next)=>{job=value;}});
+     job=next;return Response.json({ok:true,job});
+   }
    if(url.endsWith('/brief')){
      assert.equal(url,'/v1/admin/jobs/broadcast/'+job.id+'/brief');
      assert.equal(body.expected_updated_at,job.updated_at);
@@ -215,6 +222,45 @@ test('owner refreshes a conflicting mode instead of silently overwriting another
   assert.equal(f.q('#jb-entry-mode').value,'my_model');assert.match(f.q('#jb-entry-status').textContent,/แก้ไขล่าสุด/);
   assert.equal(f.calls.filter(c=>c.options.method==='POST').length,1);
  }finally{f.dom.window.close();}
+});
+
+test('close readback confirms a lost success and never automatically repeats an uncertain or conflicting close',async()=>{
+ for(const outcome of ['saved','uncertain','conflict']){
+  const f=await entrySettingsFixture({closeSave:({job,commit})=>{
+   if(outcome==='saved'){commit();throw Error('connection_lost');}
+   if(outcome==='conflict'){commit({...job,updated_at:'2026-12-14T12:04:00.000Z',public:{...job.public,title:'บรีฟล่าสุด'}});return Response.json({ok:false,error:'job_close_conflict'},{status:409});}
+   throw Error('connection_lost');
+  }});try{
+   await f.q('#jb-close').onclick();
+   assert.equal(f.calls.filter(call=>call.options.method==='POST').length,1);
+   assert.equal(f.q('#jb-close').hidden,outcome==='saved');
+   assert.equal(f.q('#jb-close').disabled,false);
+   assert.match(f.q('#jb-close-status').textContent,outcome==='saved'?/ปิดรับสมัครแล้ว/:outcome==='conflict'?/มีการแก้ไขล่าสุด/:/ยังยืนยันการปิดรับสมัครไม่ได้/);
+   assert.equal(f.calls.filter(call=>call.url==='/v1/admin/jobs/broadcast/'+f.job().id).length,1,'an ambiguous mutation is checked by GET');
+   if(outcome==='conflict')assert.equal(f.q('#jb-brief-form [name="title"]').value,'บรีฟล่าสุด');
+  }finally{f.dom.window.close();}
+ }
+});
+
+test('closing the selected job defeats an older read and never restores a job after selection is cleared',async()=>{
+ for(const clear of [false,true]){
+  let count=0,releaseRead,releaseClose;
+  const f=await entrySettingsFixture({
+   candidates:({job})=>++count===2?new Promise(resolve=>{releaseRead=()=>resolve(Response.json({ok:true,job,candidates:[]}));}):Response.json({ok:true,job,candidates:[]}),
+   closeSave:({next,commit})=>new Promise(resolve=>{releaseClose=()=>{commit();resolve(Response.json({ok:true,job:next}));};}),
+  });try{
+   const closing=f.q('#jb-close').onclick();assert.equal(f.q('#jb-close').disabled,true);
+   await f.q('#jb-close').onclick();assert.equal(f.calls.filter(call=>call.options.method==='POST').length,1);
+   f.q('#jb-search').onsubmit({preventDefault(){}});assert.equal(typeof releaseRead,'function');
+   if(clear){f.q('#jb-select').value='';f.q('#jb-select').onchange();}
+   releaseClose();await closing;
+   releaseRead();await new Promise(resolve=>setImmediate(resolve));
+   assert.equal(f.q('#jb-close-controls').hidden,clear);
+   if(!clear){assert.equal(count,3);assert.equal(f.q('#jb-close').hidden,true);assert.match(f.q('#jb-close-status').textContent,/ปิดรับสมัครแล้ว/);}
+   else assert.match(f.q('#jb-status').textContent,/เลือกงาน/);
+   assert.equal(f.calls.filter(call=>call.options.method==='POST').length,1);
+  }finally{f.dom.window.close();}
+ }
 });
 
 test('Private mode remains visibly MY MODEL and the rendered control cannot submit a direct switch',async()=>{
@@ -281,7 +327,9 @@ test('clearing the selected job hides its mutation control and cancels an older 
   f.choose('direct');
   f.q('#jb-select').value='';f.q('#jb-select').onchange();
   assert.equal(f.q('#jb-entry-settings').hidden,true);
+  assert.equal(f.q('#jb-close-controls').hidden,true);
   await f.q('#jb-entry-save').onclick();
+  await f.q('#jb-close').onclick();
   assert.equal(f.calls.filter(c=>c.options.method==='POST').length,0);
   f.q('#jb-id').value=f.job().id;f.q('#jb-search').onsubmit({preventDefault(){}});
   assert.equal(typeof release,'function');
@@ -354,12 +402,14 @@ test('brief edit network failure preserves what owner typed and requires re-revi
  }finally{f.dom.window.close();}
 });
 
-test('bundled Internal Job Board mounts both mode controls and saves through the emitted review script',async()=>{
+test('bundled Internal Job Board changes mode and closes the existing job while preserving candidate and Curated access',async()=>{
  const {build}=await import('esbuild');const {fileURLToPath}=await import('node:url');
  const built=await build({entryPoints:[fileURLToPath(new URL('../../immigrate-worker/src/internal-pages.ts',import.meta.url))],bundle:true,format:'esm',platform:'browser',target:'es2022',keepNames:true,write:false});
  const compiled=await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].text).toString('base64'));
  const markup=await compiled.renderJobBoardPage().text();
- const f=await entrySettingsFixture({markup});try{
+ const application=fixture().application;
+ application.curated_application={queue_state:'released',admission_round:'R2',delivery:'contact_unverified',continuation_url:'https://sigil.mmdbkk.com/public/api/jobs/curated/jbc_'+'a'.repeat(32)+'#t=fixture-continuation'};
+ const f=await entrySettingsFixture({markup,candidates:({job})=>Response.json({ok:true,job,candidates:[application]})});try{
   assert.equal(f.q('#job-board-entry-mode').value,'my_model');
   assert.equal(f.q('#jb-entry-mode').value,'my_model');
   f.choose('direct');await f.q('#jb-entry-save').onclick();
@@ -367,5 +417,16 @@ test('bundled Internal Job Board mounts both mode controls and saves through the
   assert.equal(f.q('#jb-entry-link').href,'https://mmdbkk.com/j/4B0C9E512589');
   assert.equal(f.q('#job-board-entry-mode').value,'my_model','existing-job control does not change the new-job composer');
   assert.match(f.q('#jb-entry-status').textContent,/บันทึกแล้ว/);
+  const results=f.q('#jb-results').innerHTML,link=f.q('#jb-entry-link').href,selected=[];
+  f.q('#jb-review').addEventListener('mmd-job-board-selected',event=>selected.push(event.detail.job));
+  assert.equal(f.q('#jb-close-controls').hidden,false);assert.equal(f.q('#jb-close').hidden,false);
+  await f.q('#jb-close').onclick();
+  assert.equal(f.job().status,'closed');assert.equal(f.q('#jb-close').hidden,true);
+  assert.match(f.q('#jb-close-status').textContent,/ปิดรับสมัครแล้ว.*คัดเลือกต่อได้/);
+  assert.equal(f.q('#jb-results').innerHTML,results,'closing intake does not clear applicant cards, media or R2 links');
+  assert.equal(f.q('#jb-entry-link').href,link);assert.equal(f.q('#jb-owner-request').hidden,false);
+  assert.equal(selected.at(-1).status,'closed','the existing owner binding receives the authoritative closed job');
+  assert.ok([...f.q('#jb-results').querySelectorAll('a')].some(a=>a.textContent==='เปิดใบสมัครต่อ'));
+  await f.q('#jb-close').onclick();assert.equal(f.calls.filter(call=>call.url.endsWith('/close')).length,1);
  }finally{f.dom.window.close();}
 });

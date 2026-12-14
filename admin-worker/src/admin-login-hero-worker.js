@@ -118,6 +118,8 @@ import {
   isAdminJobBoardEntryModeRequest,
   handleAdminJobBoardBrief,
   isAdminJobBoardBriefRequest,
+  handleAdminJobBoardClose,
+  isAdminJobBoardCloseRequest,
 } from "./job-board-owner-publish.js";
 import {
   handleSessionCreatorPageRequest,
@@ -497,6 +499,10 @@ const adminLoginHeroWorker = {
     if (isAdminJobBoardBriefRequest(normalizedPath, method)) {
       const actor = await readCredentialBoundAdminActor(request, runtimeEnv);
       return handleAdminJobBoardBrief(request, runtimeEnv, actor);
+    }
+    if (isAdminJobBoardCloseRequest(normalizedPath, method)) {
+      const actor = await readCredentialBoundAdminActor(request, runtimeEnv);
+      return handleAdminJobBoardClose(request, runtimeEnv, actor);
     }
 
     // SIGIL Availability Snapshot is a service-only write boundary. It accepts
