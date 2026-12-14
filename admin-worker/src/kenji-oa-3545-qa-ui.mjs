@@ -185,6 +185,64 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
     const liveHint = add(liveCount, "span", "ยังไม่ทดสอบ 13 เคส");
     const status = add(box, "p", "โหมดตรวจคำตอบ · ไม่มีการส่งข้อความหาลูกค้า", "mqa__status");
     status.id = "mqa-status";status.setAttribute("role", "status");
+
+    const autoEvidence=add(box,"details");autoEvidence.id="mqa-payment-evidence";
+    add(autoEvidence,"summary","QA Evidence · LINE LIFF Payment 2027");
+    add(autoEvidence,"p","22 หน้าเดิม · บันทึกผลจากเซิร์ฟเวอร์ QA อัตโนมัติ ไม่ใช่การรับเงินจริง","mqa__hint");
+    const evidenceStatus=add(autoEvidence,"p","เปิดเพื่ออ่านหลักฐานล่าสุด","mqa__status");evidenceStatus.setAttribute("role","status");
+    const evidenceControls=add(autoEvidence,"div",undefined,"mqa__actions");
+    const filterLabel=add(evidenceControls,"label","แสดง");filterLabel.htmlFor="mqa-auto-filter";
+    const evidenceFilter=add(evidenceControls,"select");evidenceFilter.id="mqa-auto-filter";
+    [["remaining","เฉพาะที่ยังไม่ผ่าน"],["all","ทุกจุดตรวจ"]].forEach(([value,label])=>{const o=add(evidenceFilter,"option",label);o.value=value;});
+    const evidenceRows=add(autoEvidence,"div");
+    const evidenceHistory=add(autoEvidence,"details");add(evidenceHistory,"summary","เลขอ้างอิงสมัครล่าสุด (ปกปิด)");
+    const evidenceHistoryRows=add(evidenceHistory,"div");
+    const evidenceLink=add(autoEvidence,"a","หลักฐานเดิมและงานค้าง #3577","mqa__link");evidenceLink.href="https://github.com/MMD-Prive/mmd-workers/pull/3577#issuecomment-7699318357";evidenceLink.target="_blank";evidenceLink.rel="noopener noreferrer";
+    let autoData=null,autoBusy=false,autoTimer=null;
+    const autoStates={pass:"ผ่านเฉพาะจุดตรวจ",fail:"ไม่ผ่าน",blocked:"ติดเงื่อนไข",observed:"เปิดเส้นทางแล้ว · ยังไม่ยืนยันผล",pending:"ยังไม่มีหลักฐาน"};
+    const autoLogin={verified:"LINE ยืนยันแล้ว",session_verified:"เซสชันยืนยันแล้ว",not_verified:"ยังไม่ยืนยัน",unknown:"ไม่ทราบ"};
+    const autoReasons={stale_receipt:"รายการเดิมต้องตรวจสอบ",not_linked:"ไม่พบการเชื่อมสมาชิก",no_offer:"ไม่มีข้อเสนอพร้อมจ่าย",invalid_contract:"ข้อมูลตอบกลับไม่ตรงสัญญา",authorization:"บัญชีหรือสิทธิ์ไม่ผ่าน",http_error:"API ตอบกลับผิดปกติ",qa_job_due:"อ่านยอดจำลองแล้ว",qa_job_review:"รับสลิปจำลอง · รอตรวจ",qa_job_confirmed:"ยืนยันยอดจำลองแล้ว",receipt_ready:"พบเลขอ้างอิง QA",quote_ready:"อ่านแพ็กเกจ QA สำเร็จ",renewal_ready:"อ่านข้อเสนอต่ออายุแล้ว",blackcard_pending:"รอตรวจสิทธิ์ Black Card",blackcard_unavailable:"ยังไม่มีรายการ Black Card",blackcard_active:"อ่านสิทธิ์ Black Card QA แล้ว",companion_saved:"บันทึก Companion QA แล้ว",member_read:"อ่านสถานะสมาชิกแล้ว",login_verified:"ยืนยัน LINE QA แล้ว",redirect:"พบการเปลี่ยนเส้นทาง",page_response:"ได้รับหน้าตอบกลับ",unexpected_error:"Worker เกิดข้อผิดพลาด"};
+    const eventLine=(parent,r)=>{
+      if(!r)return;
+      add(parent,"p",(autoLogin[r.login]||"ไม่ทราบ")+" · HTTP "+(r.httpStatus??"—")+" · "+(autoReasons[r.reason]||"ตรวจหลักฐาน"),"mqa__hint");
+      add(parent,"p",(r.account==="primary"?"บัญชี QA หลัก":r.account==="secondary"?"บัญชี QA ที่สอง":r.account==="verified"?"บัญชีที่ตรวจแล้ว":"ไม่ระบุบัญชี")+" · "+new Date(r.at).toLocaleString("th-TH",{timeZone:"Asia/Bangkok"})+(r.workerVersion?" · "+r.workerVersion.slice(0,8):""),"mqa__hint");
+      if(r.refs?.length)add(parent,"code",r.refs.join(" · "));
+    };
+    function renderAutoEvidence(){
+      if(!autoData)return;
+      evidenceRows.replaceChildren();evidenceHistoryRows.replaceChildren();
+      const rows=autoData.rows;
+      const n=key=>rows.filter(row=>(row.result?.outcome||"pending")===key).length;
+      evidenceStatus.textContent="เป้าหมาย 22 หน้า · "+autoData.checkpointCount+" จุดตรวจทางเทคนิคที่พบ · ผ่าน "+n("pass")+" / ไม่ผ่าน "+n("fail")+" / ติดเงื่อนไข "+n("blocked")+" / พบเส้นทาง "+n("observed")+" / ยังไม่มีหลักฐาน "+n("pending")+" · ยังรอเทียบ manifest 22 หน้า";
+      for(const row of rows){
+        const state=row.result?.outcome||"pending";
+        if(evidenceFilter.value==="remaining"&&state==="pass")continue;
+        const card=add(evidenceRows,"section",undefined,"mqa__bubble");
+        add(card,"strong",row.label);
+        const badge=add(card,"span",autoStates[state]||autoStates.pending,"mqa__result");badge.dataset.state=state;
+        eventLine(card,row.result);
+      }
+      for(const r of autoData.recentSignup||[]){const card=add(evidenceHistoryRows,"section",undefined,"mqa__bubble");add(card,"strong",autoStates[r.outcome]||"ยังไม่ตรวจ");eventLine(card,r);}
+      if(!autoData.recentSignup?.length)add(evidenceHistoryRows,"p","ยังไม่มีผลสร้างหรือเปิดรายการสมัครที่ระบบบันทึก");
+      add(evidenceRows,"p","ผลล่าสุดของแต่ละจุดตรวจเท่านั้น ไม่แทนการตรวจครบทั้งสองบัญชี / ทั้ง 22 หน้า และไม่อนุมัติ Use Live","mqa__hint");
+    }
+    async function loadAutoEvidence(){
+      if(autoBusy)return;
+      autoBusy=true;
+      try{
+        const response=await fetch(api+"?view=payment-evidence",{credentials:"same-origin",cache:"no-store"});
+        const data=await response.json();
+        if(!response.ok||data.ok!==true||data.environment!=="isolated_qa"||data.paymentAuthority!==false||!Array.isArray(data.rows))throw Error("unavailable");
+        autoData=data;renderAutoEvidence();evidenceStatus.dataset.error="false";
+      }catch{evidenceStatus.textContent="ยังอ่านหลักฐาน Cloudflare ไม่ได้ · ไม่เปลี่ยนผลเดิมเป็นผ่าน";evidenceStatus.dataset.error="true";}
+      finally{autoBusy=false;}
+    }
+    button(evidenceControls,"อัปเดตหลักฐาน",loadAutoEvidence);
+    evidenceFilter.addEventListener("change",renderAutoEvidence);
+    function stopAutoEvidence(){if(autoTimer!==null){clearInterval(autoTimer);autoTimer=null;}}
+    autoEvidence.addEventListener("toggle",()=>{stopAutoEvidence();if(autoEvidence.open){loadAutoEvidence();autoTimer=setInterval(()=>{if(!autoEvidence.isConnected||!autoEvidence.open||(dialog&&!dialog.open)){stopAutoEvidence();return;}if(document.visibilityState==="visible")loadAutoEvidence();},15000);}});
+    if(dialog)dialog.addEventListener("close",stopAutoEvidence);
+
     const grid = add(box, "div", undefined, "mqa__grid");
     const choose = step(grid, "1", "เลือกคำสั่งที่จะตรวจ");
     const caseLabel = add(choose, "label", "เคสจากคู่มือ");caseLabel.htmlFor = "mqa-case";
@@ -222,7 +280,7 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
     add(summary, "p", "ผลชุดคำสั่งไม่แทนผล LINE จริง · Use Live ยืนยันที่หน้าสรุปเดิม", "mqa__hint");
     const technical = add(box, "details");add(technical, "summary", "ขอบเขตการทดสอบ");
     add(technical, "p", "คำตอบมาจากโมดูลสมาชิกเดียวกับ Chat Worker ใน build นี้ โดยใช้ค่าทดสอบคงที่ ไม่ยืนยันรุ่นหรือการตั้งค่าที่ใช้อยู่บน Production และไม่ส่ง LINE สร้างยอด หรือให้สิทธิ์สมาชิก");
-    add(technical, "p", "บันทึกผลบนหน้านี้ยังไม่ถูกเก็บในระบบหลังบ้าน การดาวน์โหลดจะรวมผลชุดคำสั่งและหลักฐานที่กรอกไว้ ไม่มีการอนุมัติหรือกด Use Live ให้อัตโนมัติ");
+    add(technical, "p", "บันทึกที่กรอกเองยังเก็บเฉพาะในหน้านี้ ส่วน QA Evidence อ่านหลักฐานอัตโนมัติจากระบบทดสอบ การดาวน์โหลดจะรวมผลชุดคำสั่งและหลักฐานที่กรอกไว้ ไม่มีการอนุมัติหรือกด Use Live ให้อัตโนมัติ");
     const reportStatus = (text, error) => {status.textContent = text;status.dataset.error = error ? "true" : "false";};
     const currentCase = () => suite.find(item => item.id === selectedId);
     const currentEvidence = () => evidence.get(selectedId) || {status:"pending",note:""};
@@ -295,7 +353,9 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
       const mapping = new Map([
         ["https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup","https://liff.line.me/2012247942-w3oDpgpB/?intent=signup&view=signup"],
         ["https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup&world=private","https://liff.line.me/2012247942-w3oDpgpB/?intent=signup&view=signup&world=private"],
-        ["https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&view=package","https://liff.line.me/2012247942-w3oDpgpB/?intent=renew&view=package"]
+        ["https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&view=package","https://liff.line.me/2012247942-w3oDpgpB/?intent=renew&view=package"],
+        ["https://miniapp.line.me/2010862595-yT4DCEMc/?intent=continue_payment","https://liff.line.me/2012247942-w3oDpgpB/?intent=continue_payment"],
+        ["https://miniapp.line.me/2010862595-yT4DCEMc/?intent=continue_payment&view=job_history","https://liff.line.me/2012247942-w3oDpgpB/?intent=continue_payment&view=job_history"]
       ]);
       ctas.forEach(item => {
         const action = item.action;if (!action || action.type !== "uri") return;
