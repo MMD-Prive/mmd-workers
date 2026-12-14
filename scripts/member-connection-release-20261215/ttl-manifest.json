@@ -1,0 +1,34 @@
+{
+  "schema": "mmd-member-connection-release-v1",
+  "sourcePr": 3556,
+  "sourceMerge": "cfb8e005347935004faa5a793377d0019d1a748f",
+  "baseline": {
+    "worker": "member-pages-worker",
+    "version": "043faacc-8b55-49c9-a8f6-ffa936a503b7",
+    "number": 623,
+    "deployment": "7f43a16b-206b-4997-ac17-f80dfb367138",
+    "moduleInventorySha256": "f246155ffec8c277976ec64c1378af146d70989a9d3ae138089eb0f677a3bded",
+    "moduleCount": 65,
+    "bindingsSha256": "ef45ff040050988e0377c6f1eaa9770b123c0642773d3cdd4513ea4daf273e15",
+    "bindingCount": 62,
+    "runtimeSha256": "e62dd21615f08004cd45fcc804012955f03a835102e9162abb498c0f47f5f0c4",
+    "handlersSha256": "e0c0620e358be67a0ac2b0597606ce7e4522f53a79da4aa9f30534775d167ed3",
+    "settingsSha256": "64bfe298292f3e431ce454854488e9b3c70db5e6811bcd6679b49fbe49e9a6ff",
+    "routesSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "routeCount": 0
+  },
+  "target": {
+    "name": "member-reads-3522.mjs",
+    "type": "application/javascript+module",
+    "sha256": "458d2f1a68f0cbf40a535645164a5dbf74a71fb17084f471fd59211c5f9f4be8",
+    "characters": 2568853,
+    "afterSha256": "e33137803dbf22e7b40365d8ceff520d8b6d97bd28c1d8345f865b8c9c7162f7"
+  },
+  "validation": {
+    "baselinePassed": 6,
+    "baselineFailed": 4,
+    "candidatePassed": 10,
+    "candidateFailed": 0
+  },
+  "incidentAttribution": "Known missing guard independently reproduced; prior user503 internal branch not proven."
+}

@@ -1,0 +1,70 @@
+TAP version 13
+# Subtest: membership refresh with 1s left keeps the original deadline and uses 60s KV retention
+ok 1 - membership refresh with 1s left keeps the original deadline and uses 60s KV retention
+  ---
+  duration_ms: 42.061379
+  type: 'test'
+  ...
+# Subtest: membership refresh with 30s left keeps the original deadline and uses 60s KV retention
+ok 2 - membership refresh with 30s left keeps the original deadline and uses 60s KV retention
+  ---
+  duration_ms: 3.542707
+  type: 'test'
+  ...
+# Subtest: membership refresh with 59s left keeps the original deadline and uses 60s KV retention
+ok 3 - membership refresh with 59s left keeps the original deadline and uses 60s KV retention
+  ---
+  duration_ms: 3.410751
+  type: 'test'
+  ...
+# Subtest: membership refresh with 60s left keeps the original deadline and uses 60s KV retention
+ok 4 - membership refresh with 60s left keeps the original deadline and uses 60s KV retention
+  ---
+  duration_ms: 2.725101
+  type: 'test'
+  ...
+# Subtest: membership refresh with 61s left keeps the original deadline and uses 61s KV retention
+ok 5 - membership refresh with 61s left keeps the original deadline and uses 61s KV retention
+  ---
+  duration_ms: 3.26212
+  type: 'test'
+  ...
+# Subtest: membership refresh with 1800s left keeps the original deadline and uses 900s KV retention
+ok 6 - membership refresh with 1800s left keeps the original deadline and uses 900s KV retention
+  ---
+  duration_ms: 3.358876
+  type: 'test'
+  ...
+# Subtest: an expired read does not refresh a retained KV entry
+ok 7 - an expired read does not refresh a retained KV entry
+  ---
+  duration_ms: 1.880155
+  type: 'test'
+  ...
+# Subtest: a session that expires during the resolver read is never written back
+ok 8 - a session that expires during the resolver read is never written back
+  ---
+  duration_ms: 3.679963
+  type: 'test'
+  ...
+# Subtest: mismatched owners remain rejected without a write
+ok 9 - mismatched owners remain rejected without a write
+  ---
+  duration_ms: 2.234297
+  type: 'test'
+  ...
+# Subtest: a real store failure is never treated as a successful refresh
+ok 10 - a real store failure is never treated as a successful refresh
+  ---
+  duration_ms: 2.940497
+  type: 'test'
+  ...
+1..10
+# tests 10
+# suites 0
+# pass 10
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 540.546949

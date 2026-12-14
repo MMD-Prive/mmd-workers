@@ -1,0 +1,46 @@
+{
+  "status": "local_candidate_no_remote_write",
+  "purpose": "Switch to the sealed 6366 plus merged #3529 sticky-retry subset and keep the two previous HTML entries reachable through existing LINE navigation checks.",
+  "runtime": {
+    "worker": "member-dashboard-chat-worker",
+    "module": "my-mmd-production-next-lv.js",
+    "baselineVersion": 870,
+    "before": "b1cb6d6ab3de6133d46032e02809e09064ffc1aea0eb116462e4722b2909f3f6",
+    "after": "7e308c36eeab5c81695dc53b99e2bd0eb529ac743e2de7f1623ec812a897c364",
+    "changedRegions": 2
+  },
+  "maintainedSource": {
+    "repository": "MMD-Prive/mmd-workers",
+    "baseRef": "7a45c686",
+    "path": "member-dashboard-chat-worker/src/my-mmd-production-next-lv.js",
+    "baseGitBlob": "8a40acb8fdd1bd55175cc9eeb20e786b751b46a9",
+    "before": "3b0e8d1fba8174d9d07a79f2f217c47be348f894452efc75abd7bdc9b321fe50",
+    "after": "a86f0b1e3b10b35023d445342f0371ca1f380f68211047b2b7dc1c66746764cc",
+    "changedRegions": 2,
+    "note": "Maintained source keeps its existing coupon/ref validation and fallback route. The live transform is composed solely from the current v870 module."
+  },
+  "previousRelease": "6366b3ab5590d6771110de8abc7ac39c2467a07923e97d13f84f8e3608edafdb",
+  "nextRelease": "d713c0ad56569f30c4457f40c5626c07c8948e99d8e593b107d24a99cd0e4d45",
+  "nextOrigin": "my-mmd-vfinal-preview-d713c0ad56569f30",
+  "bindingChanges": ["MY_MMD_VFINAL_PREVIEW_ORIGIN", "MY_MMD_VFINAL_PREVIEW_RELEASE"],
+  "unchangedBindings": 117,
+  "routesUnchanged": 68,
+  "previousHtmlAliases": ["_home", "_membership"],
+  "preserved": [
+    "Production host, GET/HEAD, feature flag and paired-origin guards",
+    "Existing cookie-presence navigation gate and LINE entrance",
+    "Authenticated API remains the only member authority",
+    "Original deep-link query bytes on the same-host fixed destination",
+    "v870 stale wish-cookie routing fix",
+    "LINE recovery and return helpers",
+    "Existing current-release static asset proxy and cache policy",
+    "No previous static asset rewrite or unknown-release alias"
+  ],
+  "tests": {
+    "command": "node --test liff-connection-fix/gateway/compose.test.mjs",
+    "expectedCases": 8,
+    "scope": "Pinned complete runtime module plus maintained source; local Requests and inert presentation fetch only."
+  },
+  "rollback": "Activate the captured v870 Gateway version to restore the module and both origin/release bindings together. Keep the old 6366 origin unchanged.",
+  "remoteMutations": 0
+}
