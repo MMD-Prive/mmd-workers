@@ -179,3 +179,32 @@ test("admin mutation gateway forwards item key and readback proof to the Durable
   const response = await handleMemberCustomerRequest(new Request("https://member-pages-worker.internal/__internal/admin/my-mmd/customer-request-mutation", { method: "POST", headers: { "x-mmd-internal-call": "true", "x-mmd-service-binding": "admin-worker", "content-type": "application/json" }, body: JSON.stringify({ action: "reconcile_item", record_id: "recInbox123456", operation_id: "op-1", mutation_fingerprint: "manifest-1", item_key: "lineoa:item-3", readback_verified: true }) }), env);
   assert.equal(response.status, 200); assert.equal(forwarded.item_key, "lineoa:item-3"); assert.equal(forwarded.readback_verified, true); assert.equal(forwarded.mutation_fingerprint, "manifest-1");
 });
+
+test("curated actions use the verified canonical request, not a browser supplied owner, and never consume another quota slot", async () => {
+  const {env,records}=await runtime();
+  const id="req_curatedtest0001";
+  const created=await handleMemberCustomerRequest(await request("POST",{request_id:id,request_type:"your_request",model_name:"หาโมเดลใหม่ตามสเปก",reason:"คำขอทดสอบ",audience:"public"}),env);
+  assert.equal(created.status,201);
+  const calls=[];
+  env.CURATED_SELECTIONS={fetch:async req=>{
+    assert.equal(new URL(req.url).hostname,"curated-selection.internal");
+    assert.equal(req.headers.get("x-mmd-service-caller"),"member-pages-worker");
+    const input=await req.json();calls.push(input);
+    if(input.action==="list")return Response.json({ok:true,items:[{request_id:id,selected_count:1,friend_feedback_count:2}]});
+    return Response.json({ok:true,receipt_id:"fixture"});
+  }};
+  const action={action:"curated_presentation",operation:"select",request_id:id,client_id:"forged-client",model_ids:["a".repeat(32)],revision:1,operation_id:"fixture-operation-12345"};
+  assert.equal((await handleMemberCustomerRequest(await request("POST",action),env)).status,200);
+  assert.equal(calls[0].client_id,CLIENT_ID);
+  assert.equal(calls[0].request_id,id);
+  assert.equal((await handleMemberCustomerRequest(await request("POST",{...action,request_id:"req_wrongrequest001"}),env)).status,404);
+  const read=await handleMemberCustomerRequest(await request("GET",null),env);
+  const body=await read.json();
+  assert.equal(body.quota.used,1);
+  assert.equal(body.curated_presentations.state,"ready");
+  assert.equal(body.curated_presentations.items[0].selected_count,1);
+  assert.equal(records.length,1);
+  const stored=JSON.parse(records[0].fields.payload_json);
+  stored.canonical_client_id="recAAAAAAAAAAAAAA";records[0].fields.payload_json=JSON.stringify(stored);
+  assert.equal((await handleMemberCustomerRequest(await request("POST",action),env)).status,404);
+});
