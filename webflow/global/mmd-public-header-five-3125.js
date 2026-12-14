@@ -23,5 +23,6 @@ const lang=bar.querySelector(".pmx-langs,.bk-lang");if(lang)menu.querySelector("
 bar.append(nav,menu);
 document.addEventListener("keydown",event=>{if(event.key==="Escape")menu.open=false});
 }
-document.readyState==="loading"?document.addEventListener("DOMContentLoaded",boot,{once:true}):boot();
+function start(){boot();if(document.querySelector(map[p])?.dataset.mmdPublicFive)return;const watcher=new MutationObserver(()=>{if(document.querySelector(map[p])){watcher.disconnect();boot()}});watcher.observe(document.documentElement,{childList:true,subtree:true});setTimeout(()=>watcher.disconnect(),12000)}
+document.readyState==="loading"?document.addEventListener("DOMContentLoaded",start,{once:true}):start();
 })();
