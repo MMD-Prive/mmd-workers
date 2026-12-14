@@ -18,6 +18,7 @@ import {
   modelProfileMatches,
   priceFitsBudget,
   publicBudgetFloorError,
+  publicBookingBudgetError,
   safeSearchIntent,
 } from "./customer-search-policy.js";
 // Webflow calls this worker. Browser never touches Airtable, R2, Gmail, or Drive directly.
@@ -299,15 +300,15 @@ async function handleBookingIntake(req, env, ctx, memberContext = null) {
   const intentSource = intakeScope === "public"
     ? { ...(incomingResolver.filters || {}), ...body, work_lane: "", private_work: "", job_class: "" }
     : { ...(incomingResolver.filters || {}), ...body };
-  const intent = safeSearchIntent(intentSource);
-  if (intent.errors.length) {
-    const error = new Error(intent.errors[0]);
+  const publicBudgetError = intakeScope === "public" ? publicBookingBudgetError(intentSource) : "";
+  if (publicBudgetError) {
+    const error = new Error(publicBudgetError);
     error.status = 422;
     throw error;
   }
-  const publicBudgetError = intakeScope === "public" ? publicBudgetFloorError(intentSource, intent.budget) : "";
-  if (publicBudgetError) {
-    const error = new Error(publicBudgetError);
+  const intent = safeSearchIntent(intentSource);
+  if (intent.errors.length) {
+    const error = new Error(intent.errors[0]);
     error.status = 422;
     throw error;
   }

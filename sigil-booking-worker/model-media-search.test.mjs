@@ -382,7 +382,7 @@ test("booking intake stores approved MMD media registry provenance and fails clo
       const response = await worker.fetch(new Request("https://sigil.mmdbkk.com/sigil/api/booking/intake", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ booking_ref: `test_${source}`, selected_model_id: modelId, model_asset_source: source, suppress_telegram_notify: true }),
+        body: JSON.stringify({ booking_ref: `test_${source}`, budget_thb: 4000, selected_model_id: modelId, model_asset_source: source, suppress_telegram_notify: true }),
       }), { AIRTABLE_API_KEY: "test-key", AIRTABLE_BASE_ID: "test-base" });
       assert.equal(response.status, 200);
       assert.equal((await response.json()).ok, true);
@@ -475,6 +475,144 @@ test("SIGIL Search intake requires budget, strips customer-supplied storage URLs
 });
 
 
+test("Public booking intake rejects missing or malformed budgets before any side effects", async (t) => {
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    calls++;
+    assert.fail("invalid Public budget must not read, write, or notify");
+  });
+  const invalid = [
+    [{}, "budget_required"],
+    [{ budget_thb: "" }, "budget_required"],
+    [{ budget_thb: "   " }, "budget_required"],
+    [{ budget_thb: null }, "budget_required"],
+    [{ budget_thb: 0 }, "public_budget_below_minimum"],
+    [{ budget_thb: 3999 }, "public_budget_below_minimum"],
+    [{ budget_thb: -4000 }, "public_budget_below_minimum"],
+    [{ budget_thb: "-4000" }, "public_budget_invalid"],
+    [{ budget_thb: 4000.5 }, "public_budget_invalid"],
+    [{ budget_thb: "4000.50" }, "public_budget_invalid"],
+    [{ budget_thb: "4000abc" }, "public_budget_invalid"],
+    [{ budget_thb: "4e3" }, "public_budget_invalid"],
+    [{ budget_thb: "40,00" }, "public_budget_invalid"],
+    [{ budget_thb: "4,,000" }, "public_budget_invalid"],
+    [{ budget_thb: Number.MAX_SAFE_INTEGER + 1 }, "public_budget_invalid"],
+    [{ budget_thb: {} }, "public_budget_invalid"],
+    [{ budget_thb: { toString: null } }, "public_budget_invalid"],
+    [{ budget_thb: [4000] }, "public_budget_invalid"],
+    [{ budget_thb: true }, "public_budget_invalid"],
+    [{ budget_thb: false }, "public_budget_invalid"],
+    [{ budget: "4000abc" }, "public_budget_invalid"],
+    [{ budget_max_thb: { toString: "4000" } }, "public_budget_invalid"],
+    [{ budget_band: { toString: "4000_10000" } }, "public_budget_invalid"],
+    [{ budget_thb: 4000, budget_band: { toString: null } }, "public_budget_invalid"],
+    [{ budget_band: true }, "public_budget_invalid"],
+    [{ budget_band: "unknown" }, "public_budget_invalid"],
+    [{ budget_band: "under_10000" }, "public_budget_below_minimum"],
+    [{ budget_thb: 0, budget: 4000 }, "public_budget_below_minimum"],
+    [{ budget_thb: "4000abc", budget_band: "4000_10000" }, "public_budget_invalid"],
+    [{ budget_thb: 4000, budget: 5000 }, "public_budget_invalid"],
+    [{ resolver_payload_json: { filters: { budget_thb: 4000 } }, budget_thb: "" }, "budget_required"],
+    [{ resolver_payload_json: { filters: { budget_thb: { toString: null } } } }, "public_budget_invalid"],
+  ];
+  for (const [input, expected] of invalid) {
+    const response = await bookingWorker.fetch(new Request("https://sigil.mmdbkk.com/sigil/api/booking/intake", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ lane: "public", model_scope: "public", search_mode: "booking", ...input }),
+    }), { AIRTABLE_API_KEY: "fixture-only", AIRTABLE_BASE_ID: "appBudgetFixture" });
+    assert.equal(response.status, 422, JSON.stringify(input));
+    assert.equal((await response.json()).error, expected, JSON.stringify(input));
+  }
+  assert.equal(calls, 0);
+});
+
+test("Public intake preserves exact whole-baht aliases, legacy bands and filter precedence", async (t) => {
+  const writes = [];
+  t.mock.method(globalThis, "fetch", async (input, init = {}) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    assert.equal(url.origin, "https://api.airtable.com", "fixture cannot contact external services");
+    assert.equal(url.pathname, "/v0/appBudgetFixture/BudgetFixtures");
+    if ((init.method || "GET") === "GET") return Response.json({ records: [] });
+    assert.equal(init.method, "POST");
+    const fields = JSON.parse(init.body).fields;
+    writes.push(fields);
+    return Response.json({ id: "recBudgetFixture01", fields });
+  });
+  const cases = [
+    ...[4000, 4499, 4999, 5000].map(amount => [{ budget_thb: amount }, 0, amount]),
+    [{ budget_thb: "4000" }, 0, 4000],
+    [{ budget: " 4,000 " }, 0, 4000],
+    [{ budget_max_thb: "4,000.00" }, 0, 4000],
+    [{ budget_thb: "", budget: 4000 }, 0, 4000],
+    [{ budget_thb: null, budget_max_thb: "4000" }, 0, 4000],
+    [{ budget_thb: "4000", budget: 4000, budget_max_thb: "4,000" }, 0, 4000],
+    [{ budget_thb: "4000.00", budget_band: "custom" }, 0, 4000],
+    ...["4000_10000", "4_10", "4k_10k"].map(band => [{ budget_thb: "", budget_band: band }, 4000, 10000]),
+    ...["5000_10000", "5_10", "5k_10k", "4500_10000", "4_5_10", "4_5k_10k"]
+      .map(band => [{ budget_thb: "", budget_band: band }, 5000, 10000]),
+    [{ budget_thb: null, budget_band: "10000_20000" }, 10000, 20000],
+    [{ budget_band: "30000_plus" }, 30000, null],
+    [{ resolver_payload_json: { filters: { budget_thb: "4000" } } }, 0, 4000],
+    [{ resolver_payload_json: { filters: { budget_thb: "3999" } }, budget_thb: 5000 }, 0, 5000],
+    [{ resolver_payload_json: { filters: { budget_thb: "", budget_band: "4500_10000" } },
+       budget_thb: "", budget_band: "4500_10000" }, 5000, 10000],
+  ];
+  for (const [input, min, max] of cases) {
+    const before = writes.length;
+    const response = await bookingWorker.fetch(new Request("https://sigil.mmdbkk.com/sigil/api/booking/intake", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        booking_ref: "book_budget_fixture_" + before, lane: "public", model_scope: "public",
+        search_mode: "booking", request_status: "confirmed", suppress_telegram_notify: true, ...input,
+      }),
+    }), { AIRTABLE_API_KEY: "fixture-only", AIRTABLE_BASE_ID: "appBudgetFixture",
+      AIRTABLE_TABLE_BOOKING_REQUESTS_ID: "BudgetFixtures" });
+    assert.equal(response.status, 200, JSON.stringify(input));
+    const data = await response.json();
+    assert.equal(data.request_status, "request_pending_admin_review");
+    assert.equal(data.telegram_notify.skipped, true);
+    assert.equal(writes.length, before + 1);
+    assert.equal(writes[before]["Request Status"], "draft");
+    const budget = JSON.parse(writes[before].resolver_payload_json).customer_search.budget;
+    assert.equal(budget.provided, true);
+    assert.equal(budget.min_thb, min);
+    assert.equal(budget.max_thb, max);
+  }
+});
+
+test("required Public intake budget does not alter optional Profiles search or Private parsing", async (t) => {
+  const writes = [];
+  t.mock.method(globalThis, "fetch", async (input, init = {}) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    assert.equal(url.origin, "https://api.airtable.com");
+    assert.ok(url.pathname.startsWith("/v0/appBudgetFixture/"));
+    if ((init.method || "GET") === "GET") return Response.json({ records: [] });
+    assert.equal(init.method, "POST");
+    assert.equal(url.pathname, "/v0/appBudgetFixture/BudgetFixtures");
+    const fields = JSON.parse(init.body).fields;
+    writes.push(fields);
+    return Response.json({ id: "recBudgetFixture01", fields });
+  });
+  const env = { AIRTABLE_API_KEY: "fixture-only", AIRTABLE_BASE_ID: "appBudgetFixture",
+    AIRTABLE_TABLE_BOOKING_REQUESTS_ID: "BudgetFixtures", AIRTABLE_TABLE_MODELS_ID: "Models",
+    AIRTABLE_TABLE_MODEL_OFFER_RULES_ID: "Rules" };
+  const search = await worker.fetch(new Request("https://sigil.mmdbkk.com/sigil/api/models/search?scope=public&profile=1"), env);
+  assert.equal(search.status, 200);
+  assert.equal((await search.json()).ok, true);
+  assert.equal(writes.length, 0);
+  for (const input of [{}, { budget_thb: "4000abc" }]) {
+    const response = await bookingWorker.fetch(new Request("https://sigil.mmdbkk.com/sigil/api/booking/intake", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ lane: "private", model_scope: "private", search_mode: "booking",
+        suppress_telegram_notify: true, ...input }),
+    }), env);
+    assert.equal(response.status, 200);
+  }
+  assert.equal(writes.length, 2);
+  assert.equal(JSON.parse(writes[0].resolver_payload_json).customer_search.budget.provided, false);
+  assert.equal(JSON.parse(writes[1].resolver_payload_json).customer_search.budget.max_thb, 4000);
+});
+
 test("Public Model search and intake reject a budget below 4,000 THB", async () => {
   const originalFetch = globalThis.fetch;
   let fetchCount = 0;
@@ -535,6 +673,7 @@ test("Public Model intake restores MMD Public Job V2 and rejects PN/VIP semantic
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         booking_ref: "public_forbidden_pn",
+        budget_thb: 4000,
         lane: "public",
         model_scope: "public",
         work_lane: "pn",
@@ -551,6 +690,7 @@ test("Public Model intake restores MMD Public Job V2 and rejects PN/VIP semantic
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         booking_ref: "public_invalid_care",
+        budget_thb: 4000,
         lane: "public",
         model_scope: "public",
         public_job: {
@@ -573,6 +713,7 @@ test("Public Model intake restores MMD Public Job V2 and rejects PN/VIP semantic
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         booking_ref: "public_job_v2_001",
+        budget_thb: 4000,
         lane: "public",
         model_scope: "public",
         job_class: "dining",
