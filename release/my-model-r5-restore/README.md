@@ -55,9 +55,9 @@ The owner made Production release conditional on **Staging and actual LINE verif
 | --- | --- |
 | Approved Login/source identity | Verified against saved source and a live public HTTP capture; exact hashes above |
 | Original Production versions and traffic | Captured read-only; refresh before any release |
-| Implementation regression tests | LOCAL: 73/73 focused restoration tests and 70/70 existing presentation regressions passed; fixture evidence only |
-| Staging candidate deployment and readback | Deployed `58c79f5a-0691-4dfb-b212-1673f53ff5c5`; source bytes matched; 20/20 assets and unsigned HTTP/browser gate passed |
-| Actual LINE Login → Verify → Dashboard Fold | Failed expected landing in the first user-reported LINE attempt: screenshot shows the legacy Webflow workspace, not r5 Fold; identity exchange and full landing URL remain unverified |
+| Implementation regression tests | Original 73/73 restoration and 70/70 presentation checks passed. Latest Staging correction: 15/15 local checks, including the preserved live router; fixture evidence only |
+| Staging candidate deployment and readback | Current `5f27a630-ab05-4637-8828-74412dd80224`; exact source readback matched. The 20 immutable assets are unchanged from the prior successful hash check |
+| Actual LINE Login → Verify → Dashboard Fold | First two attempts reached legacy Webflow. Latest direct Staging attempt reaches the identity-review gate with the existing browser account. Owner is preparing their existing MY MODEL account; Fold acceptance remains pending |
 | Public / SĪGIL account isolation; jobs, profile and income | Pending Staging/actual-account evidence; retain existing backend authority |
 | Production traffic change | Held until the required Staging and actual LINE evidence passes |
 
@@ -70,7 +70,7 @@ The coordinating task should append its completed validation and candidate recei
 - Direct Verify entry for the corrected Staging attempt: https://mmdbkk.com/sigil/model/dashboard/r5-qa
 - Fold: https://mmdbkk.com/sigil/model/dashboard/r5-qa/fold
 - Stage is a separate Worker on only the exact root and its child paths. Production Login, Dashboard, Console and API route owners remain unchanged.
-- Stage source and KV assets were read back; all 20 served assets match the pinned source bytes (CSS path relocation verified). Unsigned browser entry showed the existing LINE verification gate without account/job data.
+- Latest Staging source SHA-256 `970977ed02306c778aa85aaaad2ec8015974153f4b2682b65d5955b150cb22eb` (48,612 bytes) matched its deployed readback. The 20 KV assets are unchanged from the previous successful served-byte checks (CSS path relocation verified).
 - The official LINE endpoint displayed its smartphone QR handoff. The user then reported scanning that entry in LINE and supplied the screenshot described below. The expected r5 Fold landing failed; Public/SĪGIL work, profile and income acceptance remains pending. Do not promote based on the unsigned checks.
 - Ten CI checks passed on implementation commit `dad548ef4367f4225bdbea9292d28840fbf886d3` and evidence commit `f01baece404f224a81a57e69306efd3bedf16eee`; the deployment job was skipped. The later Staging entry correction below requires its own readback and actual LINE evidence.
 
@@ -92,10 +92,16 @@ The first correction was scoped to the existing Staging Verify document: explici
 
 In actual LINE attempt 2, the cloud browser continued an existing LINE account login. The Published MINIAPP normalized the explicit return URI into `/sigil/model/dashboard?liff.state=/r5-qa`. With no nested `flow=verify`, the old primary served the same legacy Webflow page. Canonical Model exchange and r5 Fold were not verified. Only non-sensitive paths and parameter names are retained in `validation.json`; no OAuth values or account details are saved.
 
-The corrected Staging handoff must therefore preserve `flow=verify` in its fixed return URI and expire only the short-lived `mmd_liff_boot` navigation hint on its Verify GET/HEAD response. The original hint uses host-only `Path=/`; the Staging expiry uses the same scope. Model authentication and selected-job cookies remain untouched. The old primary can then initialize the SDK and restore the Staging secondary path. The public SDK waits indefinitely after successful secondary navigation, so the old generic continuation cannot race it. This remains subject to actual LINE verification.
+The corrected Staging handoff preserves `flow=verify` in its fixed return URI and expires only the short-lived `mmd_liff_boot` navigation hint on its Verify GET/HEAD response. The original hint uses host-only `Path=/`; the Staging expiry uses the same scope. Model authentication and selected-job cookies remain untouched. The old primary can then initialize the SDK and restore the Staging secondary path. The public SDK waits indefinitely after successful secondary navigation, so the old generic continuation cannot race it. Fifteen local Staging checks passed. Ten CI checks passed for code commit `8f72e877e64d96b94121ea30f156ac89c03cb6c9`, with deployment skipped. Actual account acceptance remains separate.
 
 The direct Staging entry uses the original SDK and canonical exchange; neither caller query parameters nor cookies choose its destination. Already authenticated LINE clients do not receive a manual login call. Missing identity, review-only responses and backend failures retain the existing gates. Production routes, Worker versions and APIs remain unchanged. The unprepared original Mini App URL still passes through the original primary behavior and must not be reported as fixed.
 
 References: [LINE login redirect URI](https://developers.line.biz/en/reference/liff/#login), [primary/secondary redirects](https://developers.line.biz/en/docs/liff/opening-liff-app/), `published-liff-public-metadata.json` and the public SDK observations in `line-redirect-diagnostic.json`. These explain source behavior; they do not substitute for actual account acceptance.
+
+### Actual LINE attempt 3 — correct Staging gate, Model account still required
+
+After the latest Staging deployment, the direct entry remained at `/sigil/model/dashboard/r5-qa` and showed the existing canonical `identity_review_required` hold: **MMD กำลังตรวจสอบการเชื่อมข้อมูลเดิม ไม่ต้องสมัครซ้ำครับ**. It did not display the legacy Webflow home and did not grant Model access or enter Fold. This attempt reused the existing LINE browser context, so it does not prove a new full OAuth round trip.
+
+The owner clarified that the earlier test used that browser account and is preparing a different account already used for MY MODEL. Do not link accounts by display name, bypass the review hold, or treat the held account as evidence of a broken Fold. The next check is to open the direct Staging link in LINE with the existing Model account, then verify its Fold, current lane/job, original Console, all jobs, profile and history/income. Production remains unchanged and this PR stays draft until the required evidence is available.
 
 To remove this staging surface, remove only its two exact route records after verifying their current Worker owner. Do not remove or repoint the existing Dashboard wildcard. Preserve both original Production version IDs above.

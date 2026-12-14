@@ -1,10 +1,10 @@
 {
   "worker": "model-r5-staging-worker",
-  "version_id": "5cd5c3ba-df3a-47b7-bcef-28d40078040b",
-  "deployment_id": "e84fb2b6-5e42-4631-9306-936d392a6a24",
-  "deployed_at": "2026-12-14T09:10:21.620763Z",
+  "version_id": "5f27a630-ab05-4637-8828-74412dd80224",
+  "deployment_id": "d827b5ec-82d9-49ac-b46f-ee22a57e5318",
+  "deployed_at": "2026-12-14T09:20:37.733022Z",
   "traffic_percentage": 100,
-  "source_sha256": "a28c9cc9f49f1137320f1afeb059b3600df354b56680f315641dd767f58888b7",
+  "source_sha256": "970977ed02306c778aa85aaaad2ec8015974153f4b2682b65d5955b150cb22eb",
   "source_readback_exact": true,
   "routes": [
     "mmdbkk.com/sigil/model/dashboard/r5-qa",
@@ -14,10 +14,10 @@
   "preview_urls": false,
   "flag": "MODEL_R5_FOLD_ENABLED=true",
   "operational_api_proxy": false,
-  "real_line": "attempt 2 failed expected Fold landing; published MINIAPP callback still reached legacy primary",
+  "real_line": "existing LINE context reaches canonical identity-review gate; user is preparing their existing Model account for Fold acceptance",
   "production_changed": false,
   "line_url": "https://miniapp.line.me/2010864854-N34SgCqq/r5-qa?flow=verify",
-  "source_commit": "01d4170e7954cb7a3a9f4349228dba5d21e3896a",
+  "source_commit": "8f72e877e64d96b94121ea30f156ac89c03cb6c9",
   "direct_entry": "https://mmdbkk.com/sigil/model/dashboard/r5-qa",
   "previous_staging_deployments": [
     {
@@ -25,6 +25,13 @@
       "deployment_id": "464c483d-f12d-451d-8386-0a0a0928210f",
       "deployed_at": "2026-12-14T08:46:56.724865Z",
       "source_sha256": "71dec88a07edec3dbb0a825d5b494d0e59a70d12d4c48c6a60a2d404fa83dd3c"
+    },
+    {
+      "version_id": "5cd5c3ba-df3a-47b7-bcef-28d40078040b",
+      "deployment_id": "e84fb2b6-5e42-4631-9306-936d392a6a24",
+      "deployed_at": "2026-12-14T09:10:21.620763Z",
+      "source_sha256": "a28c9cc9f49f1137320f1afeb059b3600df354b56680f315641dd767f58888b7"
     }
-  ]
+  ],
+  "fixed_line_login_redirect_uri": "https://mmdbkk.com/sigil/model/dashboard/r5-qa?flow=verify"
 }

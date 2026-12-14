@@ -13,12 +13,23 @@
       "unsigned_http": "passed",
       "asset_hashes": "20/20 passed",
       "browser_auth_gate": "passed; displayed LINE verification link without private data",
-      "actual_line": "attempts 1 and 2 failed expected r5 landing; corrected primary handoff remains under test"
+      "actual_line": "direct Staging entry reaches identity-review hold; awaiting the owner existing Model account for Fold and business-data acceptance"
     },
-    "real_line": "failed expected landing; authentication to canonical Model API and protected data acceptance remain pending",
-    "production_traffic": "unchanged; both original versions re-read at 100% after staging deployment",
+    "real_line": "pending correct Model account; no bypass or new identity binding",
+    "production_traffic": "unchanged; original Presentation and Console versions re-read at 100% after latest Staging deployment",
     "ci_code_commit": {
       "sha": "dad548ef4367f4225bdbea9292d28840fbf886d3",
+      "success": 10,
+      "skipped": 1,
+      "failed": 0
+    },
+    "latest_staging_tests": {
+      "passed": 15,
+      "failed": 0,
+      "skipped": 0
+    },
+    "ci_latest_code_commit": {
+      "sha": "8f72e877e64d96b94121ea30f156ac89c03cb6c9",
       "success": 10,
       "skipped": 1,
       "failed": 0
@@ -88,12 +99,31 @@
       "actual_model_identity_verified": false,
       "production_changed": false,
       "finding": "The Published MINIAPP SDK rewrote the explicit stage redirect URI into the configured primary URL with a nested path and no flow=verify. The primary served the legacy Webflow page."
+    },
+    {
+      "attempt": 3,
+      "observed_at_utc": "2026-12-14T09:25:05.815884+00:00",
+      "evidence_type": "live cloud browser with existing LINE login context",
+      "entry": "https://mmdbkk.com/sigil/model/dashboard/r5-qa",
+      "staging_version": "5f27a630-ab05-4637-8828-74412dd80224",
+      "observed_final_origin": "https://mmdbkk.com",
+      "observed_final_path": "/sigil/model/dashboard/r5-qa",
+      "observed_title": "MY MODEL",
+      "visible_state": "identity_review_required",
+      "visible_message": "MMD กำลังตรวจสอบการเชื่อมข้อมูลเดิม ไม่ต้องสมัครซ้ำครับ",
+      "result": "identity_review_gate_preserved; Fold acceptance pending correct existing Model account",
+      "legacy_webflow_page_observed": false,
+      "fresh_oauth_round_trip_proven": false,
+      "canonical_model_access_granted": false,
+      "account_details_recorded": false,
+      "owner_clarification": "The prior attempt used the existing browser account; the owner is preparing a different account already used for MY MODEL. No identity binding was changed.",
+      "production_changed": false
     }
   ],
   "artifacts": {
     "staging-entry.mjs": {
-      "sha256": "71dec88a07edec3dbb0a825d5b494d0e59a70d12d4c48c6a60a2d404fa83dd3c",
-      "bytes": 47477
+      "sha256": "970977ed02306c778aa85aaaad2ec8015974153f4b2682b65d5955b150cb22eb",
+      "bytes": 48612
     },
     "console-entry.mjs": {
       "sha256": "fde805edfd50ca331d2db9a4705f90af5baf9d1896792663904063a9a442a1f8",
@@ -148,8 +178,13 @@
       "skipped": 0,
       "includes_preserved_live_bundle_cookie_transition": true
     },
-    "deployed": false,
-    "actual_line": "pending corrected callback attempt",
-    "production_changed": false
-  }
+    "deployed": true,
+    "actual_line": "live direct Staging entry reached identity_review_required for the existing browser account; user confirmed a different Model account will be used",
+    "production_changed": false,
+    "version_id": "5f27a630-ab05-4637-8828-74412dd80224",
+    "source_commit": "8f72e877e64d96b94121ea30f156ac89c03cb6c9",
+    "source_readback_exact": true,
+    "fresh_oauth_callback_reobserved": false
+  },
+  "next_required_step": "Owner opens direct Staging in LINE using their existing MY MODEL account and provides the final Verify/Fold result. Jobs, profile, income and Public/SĪGIL acceptance remain pending."
 }
