@@ -1,7 +1,7 @@
 import { normalizeCustomerLane } from "./customer-search-policy.js";
 import { derivePrivateServiceLevel, privateWorkCapabilities } from "../../shared/private-model-work-capabilities.mjs";
 import { customerDiscoveryAllowed, resolveDiscoveryViewer, visibilityRequirements } from "./customer-discovery-policy.js";
-import { loadApprovedEligibility, allowsWomenTravelPublication, PUBLIC_AUDIENCE_POLICY } from "./public-profiles-catalog.js";
+import { loadApprovedEligibility, projectApprovedPublicAudience, allowsWomenTravelPublication, PUBLIC_AUDIENCE_POLICY } from "./public-profiles-catalog.js";
 import bookingWorker, { sanitizeModelForBooking } from "./index.js";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
@@ -259,13 +259,19 @@ async function servePublicModelMedia(request, env, mediaId) {
   const fields = rows[0]?.fields || {};
   if (rows.length !== 1 || clean(fields.media_id) !== mediaId || !isPublicMedia(fields)) return json({ ok: false, error: "media_not_found" }, 404);
   const record = await fetchModelRecord(env, linkedModelId(fields)).catch(() => null);
-  const viewerRef = await resolveDiscoveryViewer(request, env, visibilityRequirements([record]));
+  // The service's current entitlement-derived tier is membership evidence;
+  // a verified identity or browser-supplied claim alone is not.
+  const viewerRef = await resolveDiscoveryViewer(request, env, { ...visibilityRequirements([record]), tiers: true });
   if (!isPublicModelRecord(record, viewerRef)) return json({ ok: false, error: "media_not_found" }, 404);
 
   const travel = isTravelPhoto(fields);
-  if (travel) {
-    const eligibility = await loadApprovedEligibility(env, { byModelId: true });
-    if (!allowsWomenTravelPublication(eligibility.get(record.id), fields.private_original_key)) {
+  const memberAllowed = viewerRef?.tiers?.includes("public_member") === true;
+  // A previously emitted public URL must stop serving bytes after withdrawal.
+  // Travel keeps its narrower publication policy even for verified members.
+  if (travel || !memberAllowed) {
+    const eligibility = await loadApprovedEligibility(env, { byModelId: true, strict: true, signal: AbortSignal.timeout(6000) });
+    const approved = eligibility.get(record.id);
+    if (travel ? !allowsWomenTravelPublication(approved, fields.private_original_key) : !projectApprovedPublicAudience(approved)) {
       return json({ ok: false, error: "media_not_found" }, 404);
     }
   }
