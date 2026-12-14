@@ -31,7 +31,7 @@ export function shortProfile(input) {
     if (!/^\d{4}-\d{2}-\d{2}T\d{2}:(00|30)\+07:00$/.test(availableAt) || !Number.isFinite(Date.parse(availableAt))) return { error: "availability_invalid" };
     profile.available_at = availableAt;
   }
-  for (const [key, limit] of [["area", 120], ["work_scope", 500], ["referral", 120]]) {
+  for (const [key, limit] of [["area", 120], ["work_scope", 500], ["referral", 120], ["customer_message", 500]]) {
     const text = value(key, limit);
     if (text) profile[key] = text;
   }
@@ -78,7 +78,7 @@ export function shortFormMarkup(jobId, title, escape, { publicJob = true, castin
   <fieldset><legend>รูปปัจจุบัน</legend>${casting ? "<p>แนบอย่างน้อย 1 รูปที่เห็นหน้าชัดเจนครับ</p>" : photoGuide}<div class="jd-photos">${Array.from({ length: 8 }, (_, i) => `<label class="jd-slot"><span>รูป ${i + 1}</span><img hidden alt="พรีวิวรูป ${i + 1}"><input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" data-slot="${i + 1}" aria-label="เลือกรูป ${i + 1}"></label>`).join("")}</div>
   <label class="jd-bulk">เลือกรูปพร้อมกัน<input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple data-bulk></label>
   <p>กรุณาไม่ใช้รูปที่สวมแว่นดำ หมวก</p><p>กรุณาเลือกรูปที่เห็นหน้าชัดเจน ไม่เซลฟี่ ไม่แต่งสีภาพจนไม่ตรงกับปก</p></fieldset>
-  ${embedded ? `<details class="jd-optional"><summary>ข้อมูลและไฟล์เพิ่มเติม (ถ้ามี)<span aria-hidden="true">＋</span></summary><label>หมายเหตุสำหรับงานนี้ (ถ้ามี)<input name="work_scope" maxlength="500"></label>${supportingMedia}</details>` : supportingMedia}<label${casting ? ' class="casting-consent"' : embedded ? ' class="jd-inline-consent"' : ""}><input type="checkbox" name="share_profile_consent" required> ${embedded ? "ยินยอมให้ส่งข้อมูลและรูปนี้ให้ลูกค้าพิจารณาสำหรับงานนี้" : "ยินยอมให้เปอร์ตรวจและส่งโปรไฟล์นี้ให้ลูกค้าเลือกสำหรับการจัดหางาน"}</label>${embedded ? "" : "<p>เมื่อมีงานตรงกัน เปอร์จะแจ้งรายละเอียด ค่าตอบแทน และเวลาจ่ายให้ตกลงก่อนครับ</p>"}<button class="primary" type="submit">${casting ? "ส่งโปรไฟล์และแจ้งความพร้อม" : JOB_INTEREST_CTA}</button><p data-short-status role="status" aria-live="polite"></p></form>${jobBoardTelegramMarkup()}${reassurance ? jobInterestReassurance(`/public/api/jobs/${encodeURIComponent(jobId)}`) : ""}</section>${embedded ? INLINE_FORM_STYLES : casting ? "" : `</main>
+  ${supportingMedia}${embedded ? `<label>ต้องการเขียนบอกอะไรกับลูกค้าที่กำลังดูรูปคุณอยู่<textarea name="customer_message" rows="3" maxlength="500" placeholder="แนะนำตัว หรือฝากข้อความสั้น ๆ ถึงลูกค้าได้เลย (ไม่บังคับ)"></textarea></label><label>หมายเหตุสำหรับงานนี้ (ถ้ามี)<input name="work_scope" maxlength="500"></label>` : ""}<label${casting ? ' class="casting-consent"' : embedded ? ' class="jd-inline-consent"' : ""}><input type="checkbox" name="share_profile_consent" required> ${embedded ? "ยินยอมให้ส่งข้อมูลและรูปนี้ให้ลูกค้าพิจารณาสำหรับงานนี้" : "ยินยอมให้เปอร์ตรวจและส่งโปรไฟล์นี้ให้ลูกค้าเลือกสำหรับการจัดหางาน"}</label>${embedded ? "" : "<p>เมื่อมีงานตรงกัน เปอร์จะแจ้งรายละเอียด ค่าตอบแทน และเวลาจ่ายให้ตกลงก่อนครับ</p>"}<button class="primary" type="submit">${casting ? "ส่งโปรไฟล์และแจ้งความพร้อม" : JOB_INTEREST_CTA}</button><p data-short-status role="status" aria-live="polite"></p></form>${jobBoardTelegramMarkup()}${reassurance ? jobInterestReassurance(`/public/api/jobs/${encodeURIComponent(jobId)}`) : ""}</section>${embedded ? INLINE_FORM_STYLES : casting ? "" : `</main>
   <style>body.mmd-worker-surface .detail.jd-short{background:#faf6ed!important;color:#26201c!important;border-color:#ded4c4!important;box-shadow:none!important;padding:22px!important}body.mmd-worker-surface .detail.jd-short h1{font-size:24px!important;line-height:1.4!important;color:#26201c!important;letter-spacing:normal!important}body.mmd-worker-surface .detail.jd-short :is(p,label,legend){color:#655a50!important}body.mmd-worker-surface .detail.jd-short input{background:#fffdf7!important;color:#26201c!important;border-color:#cfc3b3!important}body.mmd-worker-surface .detail.jd-short .primary{background:#8f2636!important;color:#fff!important}body.mmd-worker-surface .detail.jd-short .eyebrow{color:#8f2636!important}.jd-bulk{position:relative;min-height:44px;display:flex;justify-content:center;border:1px solid #cfc3b3;border-radius:8px;cursor:pointer}.jd-bulk input{position:absolute;inset:0;opacity:0;cursor:pointer}.jd-short{max-width:680px;margin:auto}.jd-short h1{font-size:clamp(24px,5vw,38px)!important;line-height:1.4!important}.jd-short p{font-size:13px;margin:8px 0}.jd-contact,.jd-support{display:grid;grid-template-columns:1fr 1fr;gap:12px}.jd-short fieldset{border:0;padding:0;margin:20px 0}.jd-photos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.jd-slot{min-width:0;position:relative;border:1px solid #89745d;border-radius:8px;padding:8px;overflow:hidden}.jd-photos .jd-slot{aspect-ratio:1;display:flex;align-items:center;justify-content:center;margin:0}.jd-slot input{position:absolute;inset:0;opacity:0;cursor:pointer;min-height:44px}.jd-slot:focus-within{outline:2px solid #c9a14a;outline-offset:2px}.jd-slot img,.jd-slot video{width:100%;max-height:180px;object-fit:contain}.jd-photos img{position:absolute;inset:0;height:100%;object-fit:cover}.jd-short input{min-height:44px;min-width:0;font-size:16px}.jd-support .jd-slot{min-height:100px}.jd-short button:disabled{opacity:.6}</style>`}`;
 }
 
@@ -102,11 +102,7 @@ const INLINE_FORM_STYLES = `<style>
 .jd-short.jd-inline-form .jd-support .jd-slot{min-height:72px}
 .jd-short.jd-inline-form .jd-bulk{position:relative;min-height:44px;display:flex;align-items:center;justify-content:center;margin:8px 0;border:1px solid var(--line);border-radius:10px;cursor:pointer;color:var(--brown)}
 .jd-short.jd-inline-form .jd-slot input,.jd-short.jd-inline-form .jd-bulk input{position:absolute;inset:0;width:100%;height:100%;min-height:0;margin:0;padding:0;opacity:0;cursor:pointer}
-.jd-short.jd-inline-form .jd-optional{margin:14px 0;padding:0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
-.jd-short.jd-inline-form .jd-optional>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;padding:8px 0;list-style:none;cursor:pointer;color:var(--muted);font-size:14px}
-.jd-short.jd-inline-form .jd-optional>summary::-webkit-details-marker{display:none}
-.jd-short.jd-inline-form .jd-optional>summary span{font-size:20px;color:var(--brown)}
-.jd-short.jd-inline-form .jd-optional[open]>summary span{transform:rotate(45deg)}
+.jd-short.jd-inline-form textarea{resize:vertical}
 .jd-short.jd-inline-form .jd-inline-consent{display:flex;align-items:flex-start;gap:9px;margin:12px 0 8px;color:var(--ink)}
 .jd-short.jd-inline-form .jd-inline-consent input{flex:0 0 auto;width:18px;min-height:18px;height:18px;margin:3px 0 0;padding:0;accent-color:var(--brown)}
 .jd-short.jd-inline-form .primary{width:100%;min-height:48px;margin-top:8px;border-radius:11px;background:var(--brown);border-color:var(--brown);color:var(--card)!important;font-size:15px}
@@ -159,6 +155,7 @@ export function mountShortInterest(jobId, version, maxBytes) {
     const data = new FormData(form);
     const profile = { nickname: String(data.get("nickname") || "").trim(), line_id: String(data.get("line_id") || "").trim(), phone: String(data.get("phone") || "").trim() };
     for (const key of ["age", "height_cm", "weight_kg", "area", "work_scope", "referral"]) profile[key] = String(data.get(key) || "").trim();
+    if (jobReply) profile.customer_message = String(data.get("customer_message") || "").trim();
     const workLocation = data.get("work_location_code");
     if (workLocation != null) profile.work_location_code = workLocation;
     const availableAt = String(data.get("available_at") || "").trim();
@@ -168,7 +165,7 @@ export function mountShortInterest(jobId, version, maxBytes) {
     if (!profile.line_id && !profile.phone) return say("ฝาก LINE หรือเบอร์โทรอย่างใดอย่างหนึ่งครับ");
     if (![...files.keys()].some(slot => slot <= 8)) return say("เพิ่มรูปปัจจุบันที่เห็นหน้าชัดเจนก่อนครับ");
     busy = true; submit.disabled = true;
-    for (const input of form.querySelectorAll("input, select")) input.disabled = true;
+    for (const input of form.querySelectorAll("input, select, textarea")) input.disabled = true;
     try {
       say("กำลังส่งข้อมูล…");
       if (!applicationRef) applicationRef = (await jsonRequest(base + "/interest", { form_version: version })).application_ref;
@@ -185,7 +182,7 @@ export function mountShortInterest(jobId, version, maxBytes) {
       const telegram = document.querySelector("[data-job-telegram-contact]");
       if (telegram && typeof telegram.dispatchEvent === "function") telegram.dispatchEvent(new CustomEvent("job-interest-submitted", { detail: { applicationRef } }));
     } catch (error) { say(error.message === "job_interest_already_exists" ? "คุณมีข้อมูลความสนใจงานนี้อยู่แล้วครับ" : "ยังยืนยันการส่งไม่สำเร็จ ข้อมูลยังอยู่ กดลองอีกครั้งได้ครับ"); }
-    finally { busy = false; submit.disabled = finished; for (const input of form.querySelectorAll("input, select")) input.disabled = finished; }
+    finally { busy = false; submit.disabled = finished; for (const input of form.querySelectorAll("input, select, textarea")) input.disabled = finished; }
   });
 }
 

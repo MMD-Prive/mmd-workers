@@ -17,6 +17,14 @@ on:
         description: 'Full main SHA approved for release'
         type: string
         required: true
+      scope:
+        description: 'Release scope; customer message keeps every other source file on the reviewed live version'
+        type: choice
+        options:
+          - full
+          - job_board_customer_message
+        required: true
+        default: full
       expected_version:
         description: 'Active immigrate-worker version UUID from fresh preflight'
         type: string
@@ -61,11 +69,13 @@ jobs:
       PRODUCTION_ENVIRONMENT_NAME: mmd-production-mutation
       GH_TOKEN: ${{ github.token }}
       WRANGLER_SEND_METRICS: 'false'
+      RELEASE_SCOPE: ${{ inputs.scope || 'full' }}
     steps:
       - name: Check out the exact approved main revision
         uses: actions/checkout@v5
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Node.js
@@ -81,6 +91,7 @@ jobs:
           npm test
           node test/internal-admin-gate-bridge.test.mjs
           node ../scripts/immigrate-worker-code-only-release.test.mjs
+          node --test ../scripts/prepare-immigrate-job-board-message.test.mjs
 
       - name: Install pinned Wrangler
         run: npm install --global wrangler@4.128.0 --no-audit --no-fund
@@ -90,8 +101,13 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.IMMIGRATE_CODE_DEPLOY_TOKEN }}
         run: node ../scripts/immigrate-worker-code-only-release.mjs --preflight
 
+      - name: Prepare the selected source scope without changing the approved checkout
+        env:
+          RELEASE_SCOPE: ${{ inputs.scope }}
+        run: node ../scripts/prepare-immigrate-job-board-message.mjs
+
       - name: Validate the exact Worker bundle without upload
-        run: wrangler versions upload --dry-run --keep-vars
+        run: wrangler versions upload --dry-run --keep-vars --config "$IMMIGRATE_RELEASE_CONFIG"
 
       - name: Upload the exact Worker source while keeping existing variables
         id: upload
@@ -102,9 +118,9 @@ jobs:
           set -euo pipefail
           node ../scripts/immigrate-production-gate.mjs
           test -n "$CLOUDFLARE_API_TOKEN"
-          wrangler versions upload --keep-vars \
+          wrangler versions upload --keep-vars --config "$IMMIGRATE_RELEASE_CONFIG" \
             --tag "immigrate-${GITHUB_SHA:0:12}" \
-            --message "immigrate-worker source ${GITHUB_SHA}" \
+            --message "immigrate-worker source ${GITHUB_SHA}; scope=${RELEASE_SCOPE}" \
             2>&1 | tee "$RUNNER_TEMP/immigrate-worker-code-only-upload.log"
           version_id="$(sed -n 's/.*Worker Version ID:[[:space:]]*\([0-9a-fA-F-][0-9a-fA-F-]*\).*/\1/p' "$RUNNER_TEMP/immigrate-worker-code-only-upload.log" | tail -n 1)"
           if [[ ! "$version_id" =~ ^[0-9a-fA-F-]{36}$ ]]; then

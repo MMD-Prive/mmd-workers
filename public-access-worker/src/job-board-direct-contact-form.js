@@ -1,10 +1,18 @@
 const MAX_FILES = 5;
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 
-// This optional owner-only inquiry stays below the ordinary application CTA.
-export function directContactMarkup(jobId) {
+// The same owner-only inquiry can sit in the Private brief or open from the
+// Public MMD × AI panel. Both presentations keep one mounted form and upload set.
+export function directContactMarkup(jobId, { popup = false } = {}) {
   const endpoint = `/public/api/jobs/${encodeURIComponent(jobId)}/direct-contact`;
-  return `<details id="direct-contact" class="direct-contact">
+  const label = "สำหรับคนที่มีโปรไฟล์ อยากสอบถามเพิ่มเติมเกี่ยวกับงาน";
+  const toggle = popup
+    ? `<button id="direct-contact-trigger" class="mmd-ai-contact-bar" type="button" data-direct-contact-toggle aria-haspopup="dialog" aria-controls="direct-contact" aria-expanded="false"><span data-direct-contact-label>${label}</span><span class="contact-symbol" data-contact-symbol aria-hidden="true">+</span></button>`
+    : `<summary data-direct-contact-toggle aria-controls="direct-contact-panel" aria-expanded="false"><span data-direct-contact-label>${label}</span><span class="contact-symbol" data-contact-symbol aria-hidden="true">+</span></summary>`;
+  const opening = popup
+    ? `${toggle}<dialog id="direct-contact" class="direct-contact direct-contact-dialog" aria-labelledby="direct-contact-title"><div class="contact-dialog-head"><h2 id="direct-contact-title" tabindex="-1">สอบถามเพิ่มเติมเกี่ยวกับงาน</h2><button class="contact-dialog-close" type="button" data-direct-contact-close aria-label="ปิดหน้าสอบถามเพิ่มเติมเกี่ยวกับงาน">×</button></div>`
+    : '<details id="direct-contact" class="direct-contact">';
+  return `${opening}
   <style>
   .direct-contact{margin-top:24px;padding-top:8px;border-top:1px solid var(--line)}
   .direct-contact>summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;padding:8px 0;list-style:none;cursor:pointer;color:var(--muted);font-size:12px;font-weight:400;line-height:1.6}
@@ -33,7 +41,7 @@ export function directContactMarkup(jobId) {
   @keyframes contact-reveal{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:translateY(0)}}
   @media(prefers-reduced-motion:reduce){.direct-contact .contact-panel{animation:none}}
   </style>
-  <summary data-direct-contact-toggle aria-controls="direct-contact-panel" aria-expanded="false"><span data-direct-contact-label>สำหรับคนที่มีโปรไฟล์ อยากสอบถามเพิ่มเติมเกี่ยวกับงาน</span><span class="contact-symbol" data-contact-symbol aria-hidden="true">+</span></summary>
+  ${popup ? "" : toggle}
   <div id="direct-contact-panel" class="contact-panel">
     <p>เฉพาะบุคคลที่มีชื่อเสียง หรือผู้ที่มีข้อจำกัดในการเปิดเผยโปรไฟล์และไม่สะดวกส่งรูปผ่านแบบฟอร์มปกติ</p>
     <p>สอบถามเพิ่มเติมเกี่ยวกับงานประเภทดังกล่าวกับพี่เปอร์โดยตรง ฝากเฉพาะข้อมูลที่สะดวกให้ดูและติดต่อกลับเป็นการส่วนตัว</p>
@@ -50,16 +58,17 @@ export function directContactMarkup(jobId) {
     </form>
     <p data-direct-contact-status role="status" aria-live="polite"></p>
   </div>
-  <script>(()=>{const __name=(value)=>value;(${mountDirectContact.toString()})(${MAX_FILES},${MAX_FILE_BYTES});})();</script></details>`;
+  <script>(()=>{const __name=(value)=>value;(${mountDirectContact.toString()})(${MAX_FILES},${MAX_FILE_BYTES});})();</script></${popup ? "dialog" : "details"}>`;
 }
 
 // Serialized into the real Worker-rendered page. The raw browser-local __name
 // above satisfies Wrangler's keepNames instrumentation inside this function.
 function mountDirectContact(maxFiles, maxBytes) {
   const section = document.getElementById("direct-contact");
-  const toggle = section.querySelector("[data-direct-contact-toggle]");
-  const symbol = section.querySelector("[data-contact-symbol]");
-  const summary = section.querySelector("[data-direct-contact-label]");
+  const popup = section.tagName === "DIALOG";
+  const toggle = popup ? document.getElementById("direct-contact-trigger") : section.querySelector("[data-direct-contact-toggle]");
+  const symbol = toggle.querySelector("[data-contact-symbol]");
+  const summary = toggle.querySelector("[data-direct-contact-label]");
   const form = section.querySelector("[data-direct-contact-form]");
   const status = section.querySelector("[data-direct-contact-status]");
   const input = form.querySelector("[data-direct-contact-files]");
@@ -68,10 +77,24 @@ function mountDirectContact(maxFiles, maxBytes) {
   const selected = [];
   let busy = false, finished = false;
 
-  section.addEventListener("toggle", () => {
+  function syncToggle() {
     toggle.setAttribute("aria-expanded", String(section.open));
     symbol.textContent = section.open ? "−" : "+";
-  });
+  }
+  if (popup) {
+    toggle.addEventListener("click", () => {
+      if (section.open) return;
+      section.showModal();
+      syncToggle();
+      section.querySelector("#direct-contact-title").focus();
+    });
+    section.querySelector("[data-direct-contact-close]").addEventListener("click", () => section.close());
+    // Native dialog handles Esc, focus containment and an inert background.
+    // Closing never resets the form or the selected upload objects.
+    section.addEventListener("close", () => { syncToggle(); toggle.focus(); });
+  } else {
+    section.addEventListener("toggle", syncToggle);
+  }
 
   function release(item) {
     if (item.preview) URL.revokeObjectURL(item.preview);
@@ -174,8 +197,12 @@ function mountDirectContact(maxFiles, maxBytes) {
       form.hidden = true;
       summary.textContent = "ได้รับข้อความส่วนตัวแล้ว";
       status.textContent = result.duplicate ? "ได้รับข้อความของคุณไว้แล้ว พี่เปอร์จะติดต่อกลับเป็นการส่วนตัว" : (hadAttachments ? "ได้รับข้อความและไฟล์ที่แนบแล้ว" : "ได้รับข้อความแล้ว") + " พี่เปอร์จะติดต่อกลับเป็นการส่วนตัว";
-      section.open = false;
-      toggle.focus();
+      if (popup) {
+        if (section.open) section.close();
+      } else {
+        section.open = false;
+        toggle.focus();
+      }
     } catch (error) {
       if (["direct_contact_attachment_expired", "direct_contact_attachment_unavailable", "attachment_missing"].includes(error.message)) selected.forEach(item => { item.ref = ""; });
       status.textContent = "ยังส่งไม่สำเร็จ ข้อมูลที่กรอกและไฟล์ยังอยู่ กดลองอีกครั้ง";

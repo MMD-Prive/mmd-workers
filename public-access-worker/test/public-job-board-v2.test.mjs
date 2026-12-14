@@ -434,7 +434,7 @@ test("direct intake preserves viewer blocks and requires an existing session for
   assert.equal(noSessionWrite.status, 401, "form recovery never bypasses submission session checks");
 });
 
-test("Public job details add the MMD × AI information beside the unchanged application and private inquiry", async () => {
+test("Public job details place the existing inquiry at the bottom of the MMD × AI panel", async () => {
   for (const listing_kind of ["job", "recruitment"]) {
     const testEnv = env();
     const { job } = await ownerCreate(testEnv, { id: "JOB-20261214-4B0C9E512589", world: "public", listing_kind });
@@ -456,10 +456,15 @@ test("Public job details add the MMD × AI information beside the unchanged appl
     assert.match(markup, /ผู้ที่มีโปรไฟล์ใน MY MODEL แล้ว/);
     assert.match(markup, /การเงินตามข้อตกลงของงาน/);
     const panel = markup.slice(markup.indexOf('<aside class="mmd-ai-aside"'), markup.indexOf('</aside>'));
-    assert.doesNotMatch(panel, /<form|<input|<button|<a\b|real.?time|ทันที|การันตี|รับประกัน|ครั้งเดียวตลอดไป/i);
+    const information = panel.slice(0, panel.indexOf('</details>') + '</details>'.length);
+    assert.doesNotMatch(information, /<form|<input|<button|<a\b|real.?time|ทันที|การันตี|รับประกัน|ครั้งเดียวตลอดไป/i);
     const cta = markup.indexOf('data-interest-cta href="' + path + '/apply"');
-    const inquiry = markup.indexOf('<details id="direct-contact" class="direct-contact">');
-    assert.ok(cta > 0 && inquiry > cta && markup.indexOf('<aside class="mmd-ai-aside"') > inquiry);
+    const aside = markup.indexOf('<aside class="mmd-ai-aside"');
+    const inquiry = markup.indexOf('<dialog id="direct-contact" class="direct-contact direct-contact-dialog"');
+    assert.ok(cta > 0 && aside > cta && inquiry > aside);
+    assert.doesNotMatch(markup.slice(0, aside), /id="direct-contact"|data-direct-contact-form/, "no duplicate inquiry remains in the brief");
+    assert.match(panel, /<\/details>\s*<button id="direct-contact-trigger" class="mmd-ai-contact-bar"/, "the bar stays below and outside the folded information");
+    assert.equal((markup.match(/<form[^>]*data-direct-contact-form/g) || []).length, 1);
     const cookie = detail.headers.get("set-cookie").split(";", 1)[0];
     const form = await call(testEnv, path + "/apply", { headers: { cookie } });
     assert.equal(form.status, 200);
@@ -497,6 +502,8 @@ test("compiled MMD × AI panel is folded on mobile, open on desktop, and never s
     console.on("jsdomError", error => errors.push(error.detail?.message || error.message));
     let resize;
     const dom = new JSDOM(markup, { url, runScripts: "dangerously", virtualConsole: console, beforeParse(window) {
+      window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+      window.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new window.Event("close")); };
       window.matchMedia = query => {
         assert.equal(query, "(min-width:900px)");
         return { matches: width >= 900, addEventListener(event, callback) { assert.equal(event, "change"); resize = callback; } };
@@ -513,6 +520,21 @@ test("compiled MMD × AI panel is folded on mobile, open on desktop, and never s
       assert.equal(panel.open, width < 900);
       assert.equal(doc.querySelector("#direct-contact").open, false, "the existing inquiry remains independent");
       assert.equal(requests.length, 0);
+      const trigger = doc.getElementById("direct-contact-trigger"), dialog = doc.getElementById("direct-contact");
+      assert.equal(trigger.closest("details"), null, "the contact bar remains available when information is folded");
+      assert.equal(panel.nextElementSibling, trigger);
+      assert.equal(doc.querySelector("[data-r5-job-brief] [data-direct-contact-form]"), null);
+      panel.open = false;
+      trigger.click();
+      assert.equal(dialog.open, true);
+      assert.equal(panel.open, false, "opening contact does not expand the information panel");
+      assert.equal(trigger.getAttribute("aria-expanded"), "true");
+      assert.equal(doc.activeElement.id, "direct-contact-title");
+      dialog.querySelector("[data-direct-contact-close]").click();
+      assert.equal(dialog.open, false);
+      assert.equal(doc.activeElement, trigger);
+      assert.equal(trigger.getAttribute("aria-expanded"), "false");
+      assert.equal(requests.length, 0, "opening and closing the dialog never submits");
       resize({ matches: width < 900 });
       assert.equal(panel.open, width < 900);
       assert.equal(doc.querySelector("[data-interest-cta]").href, url + "/apply");
@@ -760,9 +782,19 @@ for (const scenario of [
     cta.click();
     assert.equal(panel.open, true, "the primary action opens the form on the same page");
     assert.equal(dom.window.location.href, href);
-    const optional = doc.querySelector(".jd-optional");
-    assert.equal(optional.open, false);
-    assert.equal(optional.querySelectorAll("[required]").length, 0);
+    assert.equal(doc.querySelector("[data-short-interest] details"), null, "media is visible without a second disclosure");
+    const support = doc.querySelector(".jd-support");
+    for (const slot of [9, 10]) {
+      const input = support.querySelector('[data-slot="' + slot + '"]');
+      assert.equal(input.required, false);
+      assert.equal(input.closest("details:not([open])"), null);
+    }
+    const message = doc.querySelector('textarea[name="customer_message"]');
+    assert.equal(message.closest("label").textContent, "ต้องการเขียนบอกอะไรกับลูกค้าที่กำลังดูรูปคุณอยู่");
+    assert.equal(message.required, false);
+    assert.equal(message.maxLength, 500);
+    assert.ok(doc.querySelector(".jd-photos").compareDocumentPosition(support) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
+    assert.ok(support.compareDocumentPosition(message) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
     assert.equal(doc.querySelector("[data-job-reassurance]"), null);
     panel.open = false;
     dom.window.history.replaceState(null, "", href + "#job-interest");
@@ -774,6 +806,7 @@ for (const scenario of [
   } else {
     assert.equal(doc.querySelector("[data-job-inline-interest]"), null);
     assert.equal(doc.querySelector('[name="available_at"]').required, true);
+    assert.equal(doc.querySelector('[name="customer_message"]'), null, "recruitment retains its existing full form");
   }
   dom.window.close();
   const script = [...formHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)]
@@ -789,6 +822,7 @@ for (const scenario of [
   const status = { textContent: "" };
   const submit = control({ textContent: "สนใจส่งงานและฝากโปรไฟล์" });
   const bulk = control();
+  const customerMessage = control();
   const slots = Array.from({ length: 10 }, (_, i) => {
     const preview = { hidden: true };
     return control({
@@ -806,12 +840,13 @@ for (const scenario of [
     },
     querySelectorAll(selector) {
       if (selector === "[data-slot]") return slots;
-      if (selector === "input, select") return [...slots, bulk];
+      if (selector === "input, select, textarea") return [...slots, bulk, ...(inlineJob ? [customerMessage] : [])];
       return [];
     },
   });
   const values = {
     nickname: "QA Broadcast", line_id: "qa-broadcast", phone: "",
+    ...(inlineJob ? { customer_message: scenario.verified ? "  " : '  ยินดีดูแลในงานนี้\nชอบพูดคุยเรื่อง <ดนตรี> & "ภาพยนตร์"  ', work_scope: "หมายเหตุเฉพาะงาน" } : {}),
     ...(inlineJob ? {} : { age: "27", height_cm: "180", weight_kg: "72", area: "สาทร",
       available_at: "2026-12-18T20:00", work_scope: "งานอีเวนต์" }),
     referral: "", share_profile_consent: "on",
@@ -845,6 +880,7 @@ for (const scenario of [
   assert.match(status.textContent, inlineJob ? /ได้รับข้อมูลและรูปสำหรับงานนี้แล้ว/ : /ได้รับโปรไฟล์และเวลาที่พร้อมแล้วครับ/);
   assert.equal(submit.textContent, inlineJob ? "ส่งงานแล้ว" : "ส่งข้อมูลแล้ว");
   assert.equal(submit.disabled, true);
+  if (inlineJob) assert.equal(customerMessage.disabled, true, "submitted customer message cannot be edited accidentally");
   assert.deepEqual(requests.map(item => item.status), [201, 200, 200, 200, 200, 200]);
   await click();
   assert.equal(requests.length, 6, "completed form cannot submit twice");
@@ -863,6 +899,8 @@ for (const scenario of [
   assert.equal(candidate.controls.auto_bind, false);
   assert.equal(candidate.applicant.nickname, "QA Broadcast");
   assert.equal(candidate.applicant.line_id, "qa-broadcast");
+  assert.equal(candidate.applicant.customer_message, inlineJob && !scenario.verified ? values.customer_message.trim() : undefined);
+  assert.equal(candidate.applicant.work_scope, inlineJob ? "หมายเหตุเฉพาะงาน" : "งานอีเวนต์", "customer message stays separate from work notes");
   assert.equal(candidate.applicant.available_at, inlineJob ? undefined : "2026-12-18T20:00+07:00");
   if (inlineJob) {
     for (const field of ["age", "height_cm", "weight_kg", "area"]) assert.equal(candidate.applicant[field], undefined);
@@ -1638,7 +1676,7 @@ test("TarT casting keeps the intake on the campaign page with the original submi
   });
 });
 
-test("discreet inquiry appears only after the main application CTA and saves owner-only callback data without profile sharing", async () => {
+test("the panel inquiry popup preserves owner-only callback data and attachments without profile sharing", async () => {
   const testEnv = env();
   const {job} = await ownerCreate(testEnv, {world:"public", listing_kind:"recruitment", brief:"งานทดสอบ", confidentiality:false});
   const prefix = "/public/api/jobs/" + job.id;
@@ -1651,19 +1689,19 @@ test("discreet inquiry appears only after the main application CTA and saves own
   const mainCTA = html.indexOf(">สนใจส่งงานและฝากโปรไฟล์</a>");
   const inquiry = html.indexOf('id="direct-contact"');
   assert.ok(mainCTA >= 0 && inquiry > mainCTA);
-  assert.match(html, /<details id="direct-contact" class="direct-contact">/);
-  assert.doesNotMatch(html, /<details[^>]+id="direct-contact"[^>]*\bopen\b/);
-  assert.match(html, /<summary[^>]*data-direct-contact-toggle[^>]*aria-expanded="false"/);
+  assert.match(html, /<dialog id="direct-contact" class="direct-contact direct-contact-dialog" aria-labelledby="direct-contact-title">/);
+  assert.doesNotMatch(html, /<dialog[^>]+id="direct-contact"[^>]*\bopen\b/);
+  assert.match(html, /<button[^>]*data-direct-contact-toggle[^>]*aria-haspopup="dialog"[^>]*aria-expanded="false"/);
   assert.match(html, /data-direct-contact-label>สำหรับคนที่มีโปรไฟล์ อยากสอบถามเพิ่มเติมเกี่ยวกับงาน<\/span>/);
   assert.match(html, /data-contact-symbol aria-hidden="true">\+<\/span>/);
-  assert.ok(html.indexOf('id="direct-contact-panel"') > html.indexOf("</summary>"));
+  assert.ok(html.indexOf('id="direct-contact-panel"') > inquiry);
   assert.match(html, /name="attachments" type="file" multiple data-direct-contact-files/);
   assert.doesNotMatch(html, /name="attachments"[^>]*(?:\srequired|\saccept=)/);
   assert.match(html, /ข้อมูลและไฟล์ใช้เพื่อให้พี่เปอร์ติดต่อกลับเป็นการส่วนตัวเท่านั้น/);
   const messageHint = "เกริ่นคร่าวๆมาก่อนได้ ว่าสะดวกคุยกับพี่ตอนไหน เดี๋ยวติดต่อกลับน้าา :  )";
-  const inquiryMarkup = html.slice(inquiry, html.indexOf("</details>", inquiry));
+  const inquiryMarkup = html.slice(inquiry, html.indexOf("</dialog>", inquiry));
   const messageField = inquiryMarkup.match(/<textarea\b([^>]*\bname="message"[^>]*)>([\s\S]*?)<\/textarea>/);
-  assert.ok(messageField, "the message field is inside the collapsed private inquiry");
+  assert.ok(messageField, "the existing message field is inside the closed inquiry popup");
   assert.equal(messageField[1].match(/\bplaceholder="([^"]*)"/)[1], messageHint);
   assert.match(messageField[1], /\brows="4"/);
   assert.equal(messageField[2], "", "the example remains a placeholder, never a prefilled message");
@@ -1723,7 +1761,9 @@ test("discreet inquiry retains Private reveal gate", async () => {
   assert.equal(reveal.status,303);
   const revealed=cookie+"; "+reveal.headers.get("set-cookie").split(";",1)[0];
   const detail=await call(testEnv,prefix,{headers:{cookie:revealed}});
-  assert.match(await detail.text(),/data-direct-contact-toggle/);
+  const privateMarkup=await detail.text();
+  assert.match(privateMarkup,/<details id="direct-contact" class="direct-contact">/);
+  assert.doesNotMatch(privateMarkup,/<dialog id="direct-contact"|mmd-ai-contact-bar" type="button"/);
   const result=await call(testEnv,prefix+"/direct-contact",{method:"POST",headers:{cookie:revealed},body});
   assert.equal(result.status,201,await result.clone().text());
 });
