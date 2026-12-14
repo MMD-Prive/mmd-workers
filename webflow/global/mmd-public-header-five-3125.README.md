@@ -1,17 +1,36 @@
 # MMD Public Header · five-page extension of PR #3125
 
-**Existing baseline:** [PR #3125](https://github.com/MMD-Prive/mmd-workers/pull/3125), which already installs the compact site-wide Member Header CSS and preserves the active member status/auth runtime. This patch does **not** edit that baseline or change the Webflow site-global Head/Footer.
+This is the existing adapter from [PR #3572](https://github.com/MMD-Prive/mmd-workers/pull/3572), updated in place with the owner's LV3 selection on 14 December 2026. The shared `mmd-member-header-compact-v1.js` baseline stays unchanged.
 
-**Exact allowlist:** `/`, `/profiles`, `/booking`, `/pay/membership`, `/hall`. All other routes return immediately.
+## Exact scope
 
-**Presentation:** identical Burgundy/Champagne 58px masthead, approved 2027 mark, compact desktop nav, mobile Profiles + Booking + My MMD + menu (Membership in menu), 44px targets, no horizontal carousel. Home/Membership keep their original navigation/menu handlers. Profiles/Booking/Hall keep their original DOM and add a small supplementary nav; existing locale buttons are *moved* into the expandable menu without cloning/reinitializing them, and the original duplicate buttons are hidden visually. Booking keeps `#mmd-request` as its CTA; Profiles keeps `?from=profiles`. The Hall original link remains in its DOM.
+Only `/`, `/profiles`, `/booking`, `/pay/membership`, and `/hall` can install it. All other routes return before DOM work. The approved 2027 mark, Burgundy/Champagne palette, existing links and locale controls remain in place. Profiles keeps `/booking?from=profiles`; Booking keeps `#mmd-request`.
 
-**Provenance:** `webflow/global/mmd-member-header-compact-v1.js` stays unchanged. New route-scoped overlay: `webflow/global/mmd-public-header-five-3125.js`.
+## LV3 behavior
 
-**Release actually staged 14 Dec 2026:** Webflow's `add_page_script` returned 404 `resource_not_found` for pages without a pre-existing page script block. The same one hosted source was therefore embedded as a pinned, SRI-verified `<script defer>` reference in the **page-specific Footer freeform code only**, with exactly one `MMD_PUBLIC_HEADER_FIVE_3125` marker on each of the five pages. The Webflow registered-script record also exists for the source but is **not bound to the site**. Source pinned to Git commit `72114f45b36d3013f364a5703cd9b8c6fc1fe704` and SHA-384 `sha384-kKHj2BDq/uk4PuhGPc6Iy3Zgija9XJdv1GA2ioDB9Cy/VyyYRkNYh6bytuwfnP1c`. Neither Site Global Head nor Site Global Footer was changed. Only `mmdprive.webflow.io` has been published; no production publish. Verified all 5 staged pages at 320/390/1440px, 58px one-line masthead, no clipped labels/overflow, correct 2027 marks and menu; no new scoped script on four out-of-scope control pages.
+- Keep each original header node in its original root, preserving native Home/Membership handlers and delegated locale handlers.
+- Normalize the compact header to fixed full width and insert one measured flow spacer. The Hero begins below it, with no layout shift while scrolling.
+- Hide after at least 12px of downward movement; reveal after upward movement or near the page top. Clamp browser overscroll so bounce cannot trigger a false direction change.
+- Keep the header visible while a menu is open or a header control has keyboard-visible focus. Pointer focus on a closed menu does not disable auto-hide.
+- Reveal on keyboard focus. Escape closes and returns focus; outside pointer interaction or a menu link closes the menu using its existing handler.
+- Bound all menu panels to the visual viewport, with internal scrolling and safe-area allowance. Respect reduced-motion preference.
+- Apply a route-gated document scroll offset using the actual compact height. Header stacking stays below ordinary page overlays and native modal dialogs.
 
-**Rollback:** remove only the marked `MMD_PUBLIC_HEADER_FIVE_3125` script block from the five page-level Footer freeform blocks; publish Staging again. The pre-existing PR #3125 site-level script, auth runtime and original Page HtmlEmbeds remain intact. If the optional registered-script record remains unused, it has no client effect.
+The script does not read identity/session storage, make API requests, change payment or booking authority, or modify Worker routing.
 
-**Security:** no extra auth requests, LINE session reads, payment writes, entitlement changes, or API routing. Private/SĪGIL, MY MMD, Partner, MMS and Internal remain separate.
+## Source and Webflow binding
 
-**Browser QA evidence (before applying):** transient JavaScript injection via Cloudflare Browser Rendering on all five current pages. Check saved Webflow bindings + new staged pages again after binding. Unauthenticated browser smoke is not proof of logged-in My MMD status.
+Immutable LV3 source commit: `c7a2757a324503fac60f58ab067b98e14f7ef9a0`.
+SHA-384: `sha384-5qi5ynJ+0qDOVScTVSct4h8MUOM2wHTrUxm5t5fXAimZ/Wy06w+ooSNa1Ap/g285`.
+
+Exactly one external script is referenced inside each of the five page Footer blocks, bounded by `MMD_PUBLIC_HEADER_FIVE_3125_START` and `MMD_PUBLIC_HEADER_FIVE_3125_END`. Replace only the source pin and integrity value inside those existing markers. Do not add a second script or overwrite the Site Global Head/Footer. The optional registered-script record is metadata only and is not site-applied.
+
+Original compact release pin for rollback: `72114f45b36d3013f364a5703cd9b8c6fc1fe704`, integrity `sha384-kKHj2BDq/uk4PuhGPc6Iy3Zgija9XJdv1GA2ioDB9Cy/VyyYRkNYh6bytuwfnP1c`. Restoring those two values and publishing returns to the prior compact adapter. Removing the marked block restores the pre-adapter headers.
+
+## Validation and release
+
+Run `node --test webflow/global/mmd-public-header-five-3125.test.mjs`. Ten passing tests cover parsing/scope, presentation boundaries, one spacer/controller, scrolling/jitter/bounce, menu pinning, pointer versus keyboard focus, native dismissal and viewport measurements.
+
+Browser acceptance before publication uses actual Webflow page DOM at 320/390/1440px and a short 390×320 viewport. Check down/up behavior, open/close then scroll, visible Hero space, anchor destinations, locale controls, last menu-link hit testing, reduced motion and a native modal. Repeat runtime readback after staging and Production publication.
+
+The owner explicitly requested deploy and selected LV3. Publication is a separate Webflow action after verification; this source commit alone does not prove it is live. Guest-browser QA does not establish logged-in member-pill behavior. Release evidence belongs in the PR.
