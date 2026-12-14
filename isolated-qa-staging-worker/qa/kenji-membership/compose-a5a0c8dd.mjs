@@ -20,9 +20,10 @@ export function patchEntry(s){
     "const signup = await handleKenjiSignupQa(r,e,{verifyLineToken,verifiedHomeAccount,readSmallBody,checkout:kenjiSignupCheckoutQa});\n    if (signup) return signup;\n    const auto = await autoRenewal(r,e,{verifyLineToken,stageAccess,readSmallBody,skin});");
 }
 export function patchCheckout(s){
-  for(const name of ["receiptStoreForAccount","readReceipt","currentSignupOffer","temporaryCheckout","privateCheckoutResponse"]){
+  for(const name of ["receiptStoreForAccount","readReceipt","currentSignupOffer","privateCheckoutResponse"]){
     if(!new RegExp("(?:function|const|let)\\s+"+name+"\\b").test(s))throw Error("missing checkout dependency "+name);
   }
+  if(!s.includes('import { premiumCheckoutSandbox, checkoutPremiumOffer, temporaryCheckout } from "./premium-official-verify-sandbox.mjs";'))throw Error("missing temporary receipt guard import");
   if(s.includes("kenjiSignupCheckoutQa"))throw Error("already patched");
   return s+"\nimport {makeKenjiSignupCheckout} from './kenji-membership-signup.mjs';\nexport const kenjiSignupCheckoutQa=makeKenjiSignupCheckout({receiptStoreForAccount,readReceipt,currentSignupOffer,temporaryCheckout,privateCheckoutResponse});\n";
 }
