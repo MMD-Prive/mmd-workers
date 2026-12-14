@@ -20,6 +20,7 @@ import { buildOwnerAnnualFinance } from "./owner-annual-finance.js";
 import { buildOwnerActionsQueue } from "./owner-actions-queue.js";
 import { buildOwnerActionDetail } from "./owner-action-detail.js";
 import { readCredentialBoundAdminActor } from "./credential-bound-admin-session.js";
+import { OA_QA_PATH, handleMembershipQa, attachMembershipQa } from "./kenji-oa-3545-qa.mjs";
 import { readPartnerFinanceAuditCoverage } from "./partner-owner-console.js";
 import { readMmsOwnerActionCoverage } from "./mms-admin-runtime.js";
 import { readCrossSystemStuckSlaWatch } from "./hype-cross-system-stuck-sla.js";
@@ -45,6 +46,22 @@ export default {
 
     if (method === "OPTIONS") {
       return new Response(null, { status: 204, headers: cors });
+    }
+
+    if (path === OA_QA_PATH) {
+      const actor = await readCredentialBoundAdminActor(req, env).catch(() => null);
+      return handleMembershipQa(req, actor);
+    }
+
+    // Reuse the canonical Kenji Admin shell; no standalone Board or LIFF.
+    if (path === "/internal/admin/kenji" && method === "GET" &&
+        (!url.searchParams.has("view") || url.searchParams.get("view") === "qa")) {
+      const response = await coreWorker.fetch(req, env, ctx);
+      const actor = await readCredentialBoundAdminActor(req, env).catch(() => null);
+      if (actor?.id && String(actor.role || "").trim().toLowerCase() === "owner") {
+        return attachMembershipQa(response);
+      }
+      return response;
     }
 
     if (path === DASHBOARD_PATH || path === OWNER_ANALYTICS_PATH || path === OWNER_ACTIONS_PATH || path === OWNER_ANNUAL_FINANCE_PATH) {
