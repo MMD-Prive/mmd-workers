@@ -38,6 +38,7 @@ export async function handlePublicJobBoardV2Request(request, env = {}) {
     try {
       requireStore(env);
       if (path === "/__internal/job-board/direct-contact-alert/claim") return await claimDirectContactAlert(request, env);
+      if (path === "/__internal/job-board/curated-source-check") return await checkCuratedSources(request, env);
       return await handleBroadcastOwnerBridge(request, env, {
         createJobRecord, ownerJobView, getJson, putJson, jobKey, shortJobKey,
         reserveShortCode, applyOwnerConfirmedJobCorrections, listApplications,
@@ -425,6 +426,35 @@ async function claimDirectContactAlert(request, env) {
     claimed_at: new Date().toISOString(),
   }, { onlyIfMissing: true });
   return json({ ok: true, job_id: jobId, contact_ref: ref });
+}
+
+
+async function checkCuratedSources(request, env) {
+  if (request.method !== "POST" || request.headers.get("x-mmd-service-caller") !== "partner-shortlist-worker") throw httpError(403, "service_auth_required");
+  const input = await readJson(request);
+  if (input?.audience !== "public" || !Array.isArray(input.candidates) || !input.candidates.length || input.candidates.length > 12) throw httpError(400, "invalid_curated_scope");
+  const reviewed = new Set(["candidate_pending_owner","owner_approved","bound_after_owner_review","new_candidate"]);
+  let count = 0;
+  for (const item of input.candidates) {
+    const jobId = cleanId(item?.job_id), ref = cleanId(item?.application_ref);
+    if (!jobId || !ref || jobId !== item.job_id || ref !== item.application_ref || !Array.isArray(item.photos) || !item.photos.length || item.photos.length > 4) throw httpError(400, "invalid_curated_scope");
+    count += item.photos.length;
+    if (count > 20) throw httpError(400, "invalid_curated_scope");
+    const rawJob = await getJson(env, jobKey(jobId));
+    const job = applyOwnerConfirmedJobCorrections(rawJob);
+    const row = await getJson(env, applicationKey(jobId, ref));
+    if (job?.schema !== "mmd_public_job_board_v2.job" || job.id !== jobId || job.public?.world !== "public" || job.public?.listing_kind !== "recruitment" || !["published","closed"].includes(job.status) ||
+        row?.schema !== "mmd_public_job_board_v2.application" || row.job_id !== jobId || row.application_ref !== ref || row.application_kind === "direct_contact" ||
+        row.submission_status !== "submitted" || !reviewed.has(row.workflow_status) || row.applicant?.share_profile_consent !== true) throw httpError(409, "curated_source_review_required");
+    const used = new Set();
+    for (const photo of item.photos) {
+      if (!Number.isInteger(photo?.slot) || photo.slot < 1 || photo.slot > 8 || used.has(photo.slot) || !/^[a-f0-9]{64}$/.test(photo.sha256 || "")) throw httpError(400, "invalid_curated_scope");
+      used.add(photo.slot);
+      const u = row.uploads?.find(x => x.slot === photo.slot);
+      if (!u || u.sha256 !== photo.sha256 || !["image/jpeg","image/png","image/webp"].includes(u.content_type)) throw httpError(409, "curated_source_review_required");
+    }
+  }
+  return json({ok:true});
 }
 
 async function createInterest(request, env, jobId) {
