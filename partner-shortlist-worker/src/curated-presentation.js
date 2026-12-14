@@ -270,6 +270,7 @@ async function read(env, h, id, required = true) {
       new Set(value.participants.map(p => p?.id)).size !== value.participants.length ||
       new Set(value.participants.map(p => p?.tokenHash)).size !== value.participants.length ||
       value.models.some(m => !object(m) || !ID.test(m.id || "") || m.guestShare !== true ||
+        (m.customerMessage !== undefined && (typeof m.customerMessage !== "string" || m.customerMessage.length > 500)) ||
         !m.guestConsentReference || !Array.isArray(m.photos) || !m.photos.length) ||
       value.participants.some(p => !ID.test(p.id || "") || !DIGEST.test(p.tokenHash || "") ||
         !Number.isSafeInteger(p.revision) || p.revision < 0 ||
@@ -371,7 +372,7 @@ async function candidate(request, env, h, cookie, spec) {
     if (!cursor || seen.has(cursor)) fail("candidate_source_unavailable", 503);
     seen.add(cursor);
   }
-  if (!row || job.public?.world !== "public" || job.public?.listing_kind !== "recruitment" ||
+  if (!row || job.public?.world !== "public" || !["job", "recruitment"].includes(job.public?.listing_kind) ||
       !["published", "closed"].includes(job.status) || row.job_id !== job.id ||
       row.application_kind === "direct_contact" || row.submission_status !== "submitted" ||
       !REVIEWABLE.has(row.workflow_status) || row.applicant?.share_profile_consent !== true) fail("candidate_not_eligible", 409);
@@ -380,8 +381,10 @@ async function candidate(request, env, h, cookie, spec) {
     if (!upload || !MIME.has(upload.content_type) || !DIGEST.test(upload.sha256 || "")) fail("photo_not_approved", 409);
     return {slot, sourceHash: upload.sha256, sourceType: upload.content_type};
   });
+  const customerMessage = typeof row.applicant.customer_message === "string" ? row.applicant.customer_message.trim().slice(0, 500) : "";
   return {
     id: h.randomId(), jobId: job.id, applicationRef: row.application_ref, name: label,
+    ...(customerMessage ? {customerMessage} : {}),
     age: number(row.applicant.age, 18, 100), height: number(row.applicant.height_cm, 120, 230),
     weight: number(row.applicant.weight_kg, 35, 250), reviewedAt: now(),
     guestShare: true, guestConsentReference: guestConsent, photos: selected, sourceSchedule: sourceSchedule(job),
@@ -525,6 +528,7 @@ function projection(value, participant) {
     id: value.id, expiresAt: value.expiresAt, brief: {...value.brief},
     models: value.models.map(m => ({
       id: m.id, name: m.name, age: m.age, height: m.height, weight: m.weight,
+      ...(m.customerMessage ? {customer_message: m.customerMessage} : {}),
       photos: m.photos.map(p => ({id: p.id})),
     })),
     participant: participantProjection(participant, value),
@@ -546,6 +550,7 @@ function ownerProjection(value, requestActive = true) {
     expires_at: value.expiresAt, request_active: requestActive, revision: value.revision, brief: {...value.brief},
     models: value.models.map(m => ({
       id: m.id, name: m.name, job_id: m.jobId, application_ref: m.applicationRef,
+      ...(m.customerMessage ? {customer_message: m.customerMessage} : {}),
       slots: m.photos.map(p => p.slot), guest_share: m.guestShare,
     })),
     participants: value.participants.map(p => participantProjection(p, value, true)),

@@ -3,7 +3,7 @@ import { ADMIN_BROADCAST_READ_PREFIX, handleAdminBroadcastRead } from './job-boa
 const reference = /^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/;
 const reviewable = new Set(['candidate_pending_owner', 'owner_approved', 'bound_after_owner_review', 'new_candidate']);
 // A saved explicit profile-sharing consent remains eligible for owner curation.
-// Closed recruitment is a search option, not a new applicant-consent or approval requirement.
+// Closed listings are a search option, not a new applicant-consent or approval requirement.
 const profileNumber = (value, min, max) => Number.isInteger(value) && value >= min && value <= max ? value : null;
 const normalizeArea = value => String(value || '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
 
@@ -34,6 +34,7 @@ export function sourcingBrief(payload) {
 export function matchApplication(row, jobId, brief, { historical = false } = {}) {
   const profile = row?.applicant;
   if (row?.job_id !== jobId || !reference.test(row.application_ref || '') ||
+      row.application_kind === 'direct_contact' || String(row.application_ref).startsWith('APP-CONTACT-') ||
       row.submission_status !== 'submitted' || !reviewable.has(row.workflow_status) ||
       profile?.share_profile_consent !== true) return null;
   const ready = bangkokTime(profile.available_at);
@@ -47,6 +48,8 @@ export function matchApplication(row, jobId, brief, { historical = false } = {})
     weight_kg: profileNumber(profile.weight_kg, 35, 250),
     historical,
     work_scope: profile.work_scope || '',
+    ...(typeof profile.customer_message === 'string' && profile.customer_message.trim()
+      ? { customer_message: profile.customer_message } : {}),
     area: profile.area || '',
     available_at: ready === null ? null : profile.available_at,
     area_matches: sameArea,
@@ -74,7 +77,9 @@ export async function readApplicantMatches(request, env, actor, item) {
   if (!response.ok) return json({ ok: false, error: 'RECRUITMENT_READ_FAILED' }, response.status);
   const { job, candidates, next_cursor } = await response.json();
   const historical = includeClosed && job?.status === 'closed';
-  if (job?.id !== jobId || (job.status !== 'published' && !historical) || job.public?.listing_kind !== 'recruitment' ||
+  const supported = job?.public?.listing_kind === 'recruitment' ||
+    job?.public?.world === 'public' && job.public.listing_kind === 'job';
+  if (job?.id !== jobId || (job.status !== 'published' && !historical) || !supported ||
       job.public.world !== item.audience) return json({ ok: false, error: 'RECRUITMENT_UNAVAILABLE' }, 409);
   if (!Array.isArray(candidates) || !(next_cursor === null || typeof next_cursor === 'string' && next_cursor)) {
     return json({ ok: false, error: 'RECRUITMENT_PAGE_UNAVAILABLE' }, 503);

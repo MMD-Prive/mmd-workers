@@ -23,9 +23,9 @@ async function call(env, path, {method = "GET", body, headers = {}, internal = f
 const finalize = (env, body = env.proof, options = {}) => call(env, "/__internal/job-board/curated-finalize", {
   method: "POST", body, internal: true, headers: {"x-mmd-service-caller": "partner-shortlist-worker"}, ...options,
 });
-async function fixture({contactUnverified = false} = {}) {
+async function fixture({contactUnverified = false, listingKind = "recruitment"} = {}) {
   const store = memoryR2(), calls = [], notices = new Set(), completions = new Map();
-  const job = createJobRecord({id: JOB, status: "published", world: "public", listing_kind: "recruitment", title: "Fixture event", brief: "Fixture event"});
+  const job = createJobRecord({id: JOB, status: "published", world: "public", listing_kind: listingKind, title: "Fixture event", brief: "Fixture event"});
   await store.put(`${ROOT}/jobs/${JOB}.json`, JSON.stringify(job));
   const photo = {slot: 1, sha256: hash("photo")};
   for (const ref of [selected, released]) {
@@ -114,6 +114,36 @@ test("notification is independent of admission failures; concurrent/retried Fina
   assert.equal(env.notices.size, 1);
 });
 
+test("ordinary public job sources retain authoritative Final and continuation checks without reclassifying the listing", async () => {
+  const env = await fixture({listingKind: "job"}), before = await read(env, sourceKey(released));
+  assert.equal(env.calls.length, 0);
+  const response = await finalize(env);
+  assert.equal(response.status, 200, await response.clone().text());
+  const {path, headers, prefill} = await invitation(env);
+  assert.deepEqual(prefill.profile, before.applicant);
+  assert.equal((await call(env, path + "/data", {headers})).status, 200);
+  assert.equal((await read(env, `${ROOT}/jobs/${JOB}.json`)).public.listing_kind, "job");
+  assert.deepEqual(await read(env, sourceKey(released)), before);
+  before.workflow_status = "owner_rejected";
+  await env.PUBLIC_ACCESS_EVIDENCE.put(sourceKey(released), JSON.stringify(before));
+  assert.equal((await call(env, path + "/data", {headers})).status, 409);
+});
+
+test("unknown listing kinds and private jobs cannot create a Final release", async () => {
+  for (const alter of [
+    job => { job.public.listing_kind = "unknown"; },
+    job => { delete job.public.listing_kind; },
+    job => { job.public.world = "private"; },
+  ]) {
+    const env = await fixture({listingKind: "job"}), jobKey = `${ROOT}/jobs/${JOB}.json`;
+    const job = await read(env, jobKey); alter(job);
+    await env.PUBLIC_ACCESS_EVIDENCE.put(jobKey, JSON.stringify(job));
+    assert.equal((await finalize(env)).status, 409);
+    assert.equal(env.calls.length, 0);
+    assert.equal(await env.PUBLIC_ACCESS_EVIDENCE.get(prefillKey), null);
+  }
+});
+
 test("unverified LINE aliases remain an explicit owner follow-up without a false sent receipt", async () => {
   const env = await fixture({contactUnverified: true});
   const response = await finalize(env), result = await response.json();
@@ -157,7 +187,7 @@ test("public calls, forged Final scopes, direct-contact and withdrawn consent ca
   assert.equal((await finalize(env, changed)).status, 409);
   assert.equal(await env.PUBLIC_ACCESS_EVIDENCE.get(prefillKey), null);
   for (const alteration of [{application_kind: "direct_contact"}, {workflow_status: "owner_rejected"}, {applicant: {nickname: "X", share_profile_consent: false}}]) {
-    const isolated = await fixture(), row = await read(isolated, sourceKey(released));
+    const isolated = await fixture({listingKind: "job"}), row = await read(isolated, sourceKey(released));
     await isolated.PUBLIC_ACCESS_EVIDENCE.put(sourceKey(released), JSON.stringify({...row, ...alteration}));
     assert.equal((await finalize(isolated)).status, 409);
     assert.equal(isolated.calls.length, 0);

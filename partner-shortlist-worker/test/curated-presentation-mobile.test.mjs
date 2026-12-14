@@ -137,6 +137,26 @@ test('mobile presentation shows job and distinct deadlines, folds details, and s
   assert.deepEqual(ui.errors, []);
 });
 
+test('reviewed applicant message reaches the customer as optional literal multiline text without running markup', async t => {
+  const state = projection();
+  const message = 'ยินดีดูแลงานนี้\n<img src=x onerror="window.messageExecuted=true"> & ข้อความถึงคุณ';
+  state.models[0].customer_message = message;
+  state.models[1].customer_message = '  ';
+  const ui = await uiFixture(t, state);
+  const card = ui.window.document.querySelector('[data-model="' + MODEL[0] + '"]');
+  const details = card.querySelector('.model-message');
+  assert.ok(details);
+  assert.equal(details.open, false);
+  assert.equal(details.querySelector('summary').textContent, 'ข้อความถึงคุณ');
+  assert.equal(details.querySelector('p').textContent, message);
+  assert.equal(details.querySelector('p').style.whiteSpace, 'pre-wrap');
+  assert.equal(details.querySelector('img'), null);
+  assert.equal(ui.window.messageExecuted, undefined);
+  assert.equal(ui.window.document.querySelector('[data-model="' + MODEL[1] + '"] .model-message'), null);
+  assert.equal(ui.posts().length, 0);
+  assert.deepEqual(ui.errors, []);
+});
+
 test('friend can star and send own choices but gets no Final, TBC, revision or payment action; deadline leaves read-only access', async t => {
   const ui = await uiFixture(t, projection('participant'));
   assert.equal(ui.q('primary-workflow').hidden, true); assert.equal(ui.q('share-guide').hidden, true);

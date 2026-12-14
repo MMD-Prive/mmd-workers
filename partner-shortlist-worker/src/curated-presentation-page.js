@@ -36,6 +36,7 @@ export function curatedPresentationPage(nonce, logo) {
 @media(min-width:700px){.intro-card{min-height:420px;padding:32px}.intro-art img{object-position:center 38%}.intro-art:after{background:linear-gradient(90deg,#fffdf8ec 0%,#fffdf8cf 43%,#fffdf818 78%),linear-gradient(0deg,#fffdf8d9,transparent 60%)}.intro-copy{padding-top:100px;max-width:440px}.intro-copy h1{font-size:32px}.intro-card:before{content:"";position:absolute;inset:24px 23px 24px 65%;border-top:1px solid #f5e2b5aa;border-right:1px solid #f5e2b5aa;border-radius:0 9px 0 0}.city-backdrop img{opacity:.32}}
 @media(max-width:350px){.journey-progress ol{gap:4px}.journey-progress li{font-size:10px}.intro-card{min-height:415px;padding:21px}.intro-copy h1{font-size:25px}.intro-copy>p:not(.kicker){font-size:12px}.intro-job strong{font-size:14px}.intro-job p{font-size:11px}.sticky-inner{gap:7px}.sticky-inner #review{font-size:12px;padding:9px 11px}.sticky-meta strong{font-size:12px}.sticky-meta small{font-size:10px}.city-backdrop:before{inset:25px 11px 80px;border-radius:18px}}
 @media(prefers-reduced-motion:no-preference){.journey-step:not([hidden]){animation:journey-in .16s ease-out}@keyframes journey-in{from{opacity:.7;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}}
+.model-message{margin:10px 0 12px;padding-top:9px;border-top:1px solid var(--line);font-size:14px;line-height:1.65}.model-message summary{cursor:pointer;font-weight:600}.model-message p{margin:9px 0 0}
 </style>
 </head>
 <body>
@@ -241,7 +242,9 @@ function mount(logo, bangkok) {
         typeof data.brief.details !== 'string' || !Number.isInteger(data.brief.selection_limit) ||
         data.brief.selection_limit < 1 || data.brief.selection_limit > 5 || !Number.isFinite(Date.parse(data.expiresAt)) ||
         !Array.isArray(data.models) || !data.models.length || data.models.length > 12 ||
-        data.models.some(m => !idPattern.test(m.id) || typeof m.name !== 'string' || !Array.isArray(m.photos) || !m.photos.length || m.photos.some(p => !idPattern.test(p.id))) ||
+        data.models.some(m => !idPattern.test(m.id) || typeof m.name !== 'string' ||
+          m.customer_message != null && (typeof m.customer_message !== 'string' || m.customer_message.length > 500) ||
+          !Array.isArray(m.photos) || !m.photos.length || m.photos.some(p => !idPattern.test(p.id))) ||
         new Set(data.models.map(m => m.id)).size !== data.models.length) throw Error('invalid_presentation');
     if (data.finalization != null && (!idPattern.test(data.finalization.id) || !Number.isFinite(Date.parse(data.finalization.finalizedAt)) ||
         !['pending', 'delivering', 'delivered', 'error'].includes(data.finalization.deliveryStatus))) throw Error('invalid_presentation');
@@ -438,6 +441,11 @@ function mount(logo, bangkok) {
       star.onclick = () => toggleStar(model.id); media.append(photo, star);
       const body = node('div'); body.className = 'card-body'; body.append(node('h3', model.name));
       const metrics = node('p', [model.age ? model.age + ' ปี' : '', model.height ? model.height + ' ซม.' : '', model.weight ? model.weight + ' กก.' : ''].filter(Boolean).join(' · ')); metrics.className = 'metrics'; body.append(metrics);
+      if (typeof model.customer_message === 'string' && model.customer_message.trim()) {
+        const message = node('details'); message.className = 'model-message';
+        const copy = node('p', model.customer_message); copy.style.whiteSpace = 'pre-wrap'; copy.style.overflowWrap = 'anywhere';
+        message.append(node('summary', 'ข้อความถึงคุณ'), copy); body.append(message);
+      }
       const choose = node('button', 'เลือกคนนี้'); choose.type = 'button'; choose.className = 'choose'; choose.dataset.choose = model.id;
       choose.addEventListener('click', () => toggle(model.id)); body.append(choose); card.append(media, body); q('models').append(card); paintImage(photo, model.photos[0], model.name, true);
     }

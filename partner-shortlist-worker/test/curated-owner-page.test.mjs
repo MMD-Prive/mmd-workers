@@ -8,7 +8,7 @@ const MID='1'.repeat(32), PID='a'.repeat(32), NOW=Date.parse('2030-12-15T05:00:0
 async function until(check) { for(let i=0;i<200;i++){if(check())return;await new Promise(r=>setTimeout(r,5));}assert.ok(check(),'DOM state did not settle'); }
 function field(root,text){const label=[...root.querySelectorAll('label')].find(x=>x.querySelector('span')?.textContent===text);assert.ok(label,text);return label.querySelector('input,textarea,select');}
 function button(root,text){const el=[...root.querySelectorAll('button')].find(x=>x.textContent===text);assert.ok(el,text);return el;}
-async function ownerDom({closed=false,item=null,matches=[{job_id:'JOB-ONE',application_ref:'APP-ONE',nickname:'Model A',media_slots:[1],rank:1}],failOnce=null}={}) {
+async function ownerDom({closed=false,item=null,matches=[{job_id:'JOB-ONE',application_ref:'APP-ONE',nickname:'Model A',media_slots:[1],rank:1}],jobs=null,failOnce=null}={}) {
  // Exercise the real server-rendered bootstrap before hydrating the owner UI.
  // The former fixture passed an empty environment and relied on the browser
  // fetching a synthetic queue; that no longer represents the first page.
@@ -35,15 +35,15 @@ async function ownerDom({closed=false,item=null,matches=[{job_id:'JOB-ONE',appli
  assert.equal(bootstrap.items[0].canonical_client_id,CLIENT);
  assert.equal(Boolean(bootstrap.items[0].sourcing),!closed);
  assert.equal(serverReads.filter(table=>table==='MMD — Console Inbox').length,1);
- const calls=[],errors=[];let generated=null;
+ const calls=[],errors=[],matchReads=[];let generated=null;
  const console=new VirtualConsole();console.on('jsdomError',error=>errors.push(error.message));
  const dom=new JSDOM(html,{url:ORIGIN+'/internal/admin/my-mmd/your-request',runScripts:'dangerously',virtualConsole:console,beforeParse(window){
   window.confirm=()=>true;
   window.Date.now=()=>NOW;
   window.fetch=async (url,init={})=>{
    const u=new URL(url,ORIGIN),body=init.body?JSON.parse(init.body):null;
-   if(u.pathname==='/v1/admin/jobs/broadcast')return Response.json({ok:true,jobs:[{id:'JOB-ONE',status:'published',public:{world:'public',listing_kind:'recruitment',title:'งานคัดสรร'}}],next_cursor:null});
-   if(u.pathname==='/v1/admin/my-mmd/your-request'&&u.searchParams.has('match_record')){assert.equal(u.searchParams.get('match_record'),RECORD);return Response.json({ok:true,matches,next_cursor:null});}
+   if(u.pathname==='/v1/admin/jobs/broadcast')return Response.json({ok:true,jobs:jobs||[{id:'JOB-ONE',status:'published',public:{world:'public',listing_kind:'recruitment',title:'งานคัดสรร'}}],next_cursor:null});
+   if(u.pathname==='/v1/admin/my-mmd/your-request'&&u.searchParams.has('match_record')){assert.equal(u.searchParams.get('match_record'),RECORD);matchReads.push(u.searchParams.get('job'));return Response.json({ok:true,matches,next_cursor:null});}
    if(u.pathname==='/v1/admin/my-mmd/your-request'){browserQueueReads.push(u.href);return Response.json(bootstrap);}
    assert.equal(u.pathname,'/v1/admin/model-selections/curated');calls.push(body||{action:'inspect'});
    if(!body)return Response.json({ok:true,item});
@@ -75,13 +75,42 @@ async function ownerDom({closed=false,item=null,matches=[{job_id:'JOB-ONE',appli
  await until(()=>dom.window.document.querySelector('article.card:not([data-initial-request])'));
  assert.equal(browserQueueReads.length,0,'initial hydration must reuse the server data without refetching the inbox');
  assert.deepEqual(errors,[]);
- return {dom,get document(){return dom.window.document;},calls,errors,get generated(){return generated;},get item(){return item;}};
+ return {dom,get document(){return dom.window.document;},calls,errors,matchReads,get generated(){return generated;},get item(){return item;}};
 }
 
 function setNewTiming(panel){
  field(panel,'วันงาน').value='2030-12-20';field(panel,'เวลาเริ่มงาน').value='18:00';field(panel,'เวลาสิ้นสุด (ถ้าทราบ)').value='21:00';
  field(panel,'เพื่อนส่งตัวเลือกภายใน').value='2030-12-16T18:00';field(panel,'ลูกค้าส่งกลับ MMD ภายใน').value='2030-12-17T18:00';
 }
+
+test('owner discovers Public job replies and reads the literal customer message before explicitly approving the selection',async()=>{
+ const message='ข้อความถึงลูกค้า\n<img src=x onerror="alert(1)"> & <script>unsafe()</script>';
+ const jobs=[
+  {id:'JOB-ONE',status:'published',public:{world:'public',listing_kind:'job',title:'งาน EN'}},
+  {id:'JOB-PRIVATE',status:'published',public:{world:'private',listing_kind:'job',title:'Private'}},
+  {id:'JOB-PRIVATE-RECRUITMENT',status:'published',public:{world:'private',listing_kind:'recruitment',title:'Private recruitment'}},
+  {id:'JOB-UNSUPPORTED',status:'published',public:{world:'public',listing_kind:'unknown',title:'Unsupported'}},
+  {id:'JOB-CLOSED',status:'closed',public:{world:'public',listing_kind:'job',title:'Closed'}},
+ ];
+ const f=await ownerDom({jobs,matches:[{job_id:'JOB-ONE',application_ref:'APP-ONE',nickname:'Model A',media_slots:[1,9,10],rank:0,customer_message:message}]});try{
+  button(f.document,'จับคู่ผู้สมัคร').click();await until(()=>f.document.querySelector('.curated-owner'));
+  assert.deepEqual(f.matchReads,['JOB-ONE'],'only the open Public job enters this search');
+  const messageBox=f.document.querySelector('.curated-customer-message'),review=f.document.querySelector('[data-curated-candidate]');
+  assert.ok(messageBox);assert.equal(messageBox.querySelector('p').textContent,message);
+  assert.equal(messageBox.querySelector('p').style.whiteSpace,'pre-wrap');assert.equal(messageBox.querySelectorAll('img,script,a').length,0);
+  assert.ok(messageBox.compareDocumentPosition(review)&f.dom.window.Node.DOCUMENT_POSITION_FOLLOWING,'message is visible before review controls');
+  assert.equal(review.querySelector('[data-curated-reviewed]').checked,false);
+  assert.match(review.querySelector('[data-curated-reviewed]').parentElement.textContent,/ข้อความถึงลูกค้า/);
+  assert.deepEqual([...review.querySelectorAll('[data-curated-slot]')].map(x=>x.dataset.curatedSlot),['1'],'clip and compcard stay owner-review media only');
+  assert.equal(messageBox.parentElement.querySelectorAll('a[href*="/media/"]').length,3);
+  const panel=f.document.querySelector('.curated-owner');field(panel,'โจทย์ที่ให้ทุกคนใช้เลือก').value='งาน EN';setNewTiming(panel);
+  review.querySelector('[data-curated-slot]').click();review.querySelector('[data-curated-guest]').click();review.querySelector('[data-curated-guest-ref]').value='permission';
+  button(panel,'สร้าง Presentation และลิงก์รายคน').click();assert.equal(f.generated,null,'viewing the message is not review approval');
+  review.querySelector('[data-curated-reviewed]').click();button(panel,'สร้าง Presentation และลิงก์รายคน').click();await until(()=>f.generated);
+  assert.equal(f.generated.candidates[0].reviewed,true);assert.equal(Object.hasOwn(f.generated.candidates[0],'customer_message'),false,'the source message is read by the server, never supplied by the browser');
+  assert.deepEqual(f.errors,[]);
+ }finally{f.dom.window.close();}
+});
 
 test('owner can generate just the primary invitation with no friend roster',async()=>{
  const f=await ownerDom();try{
