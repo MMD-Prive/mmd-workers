@@ -320,6 +320,13 @@ async function receiveViewerEvent(request, env) {
   return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
 }
 
+// Short-form recommendations are a view of the stored count, not a migration.
+// Historical jobs can contain 9–12 photos from the old owner composer.
+function shortRecommendedPhotoCount(job) {
+  const count = Number(job.public.media_requirements?.count);
+  return Number.isInteger(count) && count >= 1 ? Math.min(8, count) : 8;
+}
+
 async function renderApplication(request, env, jobId) {
   const job = await requireJob(env, jobId, { publicOnly: true });
   const anon = await requireAnonymousSession(request, env);
@@ -328,7 +335,7 @@ async function renderApplication(request, env, jobId) {
   await enforceViewerAccess(env, anon.id, job);
   if (job.public.world === "private" && !(await hasPrivateReveal(request, env, job.id, anon.id))) throw httpError(403, "job_brief_not_opened");
   if (isTarTCasting(job)) return renderCastingApplication(job, gate);
-  const form = shortFormMarkup(job.id, job.public.title, esc, { publicJob: job.public.world === "public", recommendedPhotoCount: boundedInt(Number(job.public.media_requirements?.count), 1, 8, 8) });
+  const form = shortFormMarkup(job.id, job.public.title, esc, { publicJob: job.public.world === "public", recommendedPhotoCount: shortRecommendedPhotoCount(job) });
   const content = gate ? form.replace('</form>', `</form><a class="back" href="https://www.mmdbkk.com/sigil/model/dashboard/photos?source=job_board&job_id=${encodeURIComponent(job.id)}">อัปเดตรูปปัจจุบัน →</a>`) : form;
   return html(pageShell(`สนใจงานนี้ · ${job.public.title}`, content.replace('<p class="eyebrow">Jobs:</p>', `<p class="eyebrow">${job.public.world === "private" ? "SĪGIL" : "CURATED"} · PROFILE</p>`) + shortFormScript(job.id), { world: job.public.world }));
 }
@@ -688,8 +695,8 @@ async function createInterest(request, env, jobId) {
     ok: true,
     application_ref: applicationRef,
     status: identity.public_status,
-    media_required_count: 0,
-    media_recommended_count: job.public.media_requirements.count,
+    media_required_count: input.form_version === SHORT_FORM_VERSION ? 1 : 0,
+    media_recommended_count: input.form_version === SHORT_FORM_VERSION ? shortRecommendedPhotoCount(job) : job.public.media_requirements.count,
     interest_detail: gate && job.public.confidentiality ? job.protected.deeper_interest_detail : "",
   }, 201);
 }

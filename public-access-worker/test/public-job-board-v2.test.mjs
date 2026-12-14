@@ -150,6 +150,86 @@ test("job board keeps readable short-link headings and moves photo advice to the
   assert.match(visibleText(formHtml), /สนใจส่งงานและฝากโปรไฟล์/);
 });
 
+test("existing announcements recommending 9–12 photos remain usable through the same short link", async () => {
+  for (const count of [1, 8, 9, 12]) {
+    const testEnv = env();
+    const created = await ownerCreate(testEnv, {
+      world: "public", listing_kind: "recruitment", confidentiality: false,
+      title: "Fixture profile intake", brief: "Fixture profile intake",
+      area: "สาทร", venue_name: "Fixture Venue", compensation: "3,500",
+      media_requirements: { count },
+    });
+    const path = "/public/api/jobs/" + created.job.id;
+    const storedKey = "public-job-board/v2/jobs/" + created.job.id + ".json";
+    const before = await (await testEnv.PUBLIC_ACCESS_EVIDENCE.get(storedKey)).text();
+    assert.equal(JSON.parse(before).public.media_requirements.count, count);
+    const landing = await worker.fetch(new Request(created.job.broadcast_url), testEnv);
+    assert.equal(landing.status, 200);
+    assert.match(await landing.text(), /สนใจส่งงานและฝากโปรไฟล์/);
+    const detail = await call(testEnv, path);
+    assert.equal(detail.status, 200);
+    const cookie = detail.headers.get("set-cookie").split(";", 1)[0];
+    const detailHtml = await detail.text();
+    assert.match(detailHtml, /<dt>เขต<\/dt><dd>สาทร<\/dd>/);
+    assert.match(detailHtml, /<dt>ชื่อสถานที่<\/dt><dd>Fixture Venue<\/dd>/);
+    assert.match(detailHtml, /ค่าตอบแทน \(ถึงตัว\)/);
+    const apply = await call(testEnv, path + "/apply", { headers: { cookie } });
+    assert.equal(apply.status, 200, "legacy recommendation must not reject the form");
+    const markup = await apply.text();
+    assert.match(markup, new RegExp("แนะนำไม่เกิน " + Math.min(count, 8) + " รูป"));
+    assert.match(markup, /แนบอย่างน้อย 1 รูป/);
+    assert.equal((markup.match(/data-slot="\d+"/g) || []).length, 10);
+    const form_version = "job-interest-short-v1";
+    const started = await call(testEnv, path + "/interest", { method: "POST", headers: { cookie }, body: { form_version } });
+    assert.equal(started.status, 201);
+    const receipt = await started.json();
+    assert.equal(receipt.media_required_count, 1);
+    assert.equal(receipt.media_recommended_count, Math.min(count, 8));
+    const app = path + "/applications/" + receipt.application_ref;
+    const submit = () => call(testEnv, app + "/submit", {
+      method: "POST", headers: { cookie },
+      body: { form_version, nickname: "Fixture applicant", line_id: "fixture", share_profile_consent: true },
+    });
+    const empty = await submit();
+    assert.equal(empty.status, 400);
+    assert.equal((await empty.json()).error, "current_photo_required");
+    const grantResponse = await call(testEnv, app + "/upload-grant", {
+      method: "POST", headers: { cookie }, body: { slot: 1, content_type: "image/jpeg", size: 3 },
+    });
+    assert.equal(grantResponse.status, 200);
+    const grant = await grantResponse.json();
+    const upload = new URL(grant.upload.url, "https://sigil.mmdbkk.com");
+    assert.equal((await call(testEnv, upload.pathname + upload.search, {
+      method: "PUT", headers: { cookie, "content-type": "image/jpeg" },
+      body: new Blob([new Uint8Array([1, 2, 3])], { type: "image/jpeg" }),
+    })).status, 200);
+    assert.equal((await submit()).status, 200);
+    assert.equal(await (await testEnv.PUBLIC_ACCESS_EVIDENCE.get(storedKey)).text(), before,
+      "never rewrite an existing published job or its short code");
+  }
+});
+
+test("private legacy photo guidance still requires the existing verified Model and reveal", async () => {
+  const testEnv = env();
+  const { job } = await ownerCreate(testEnv, { world: "private", media_requirements: { count: 12 } });
+  const path = "/public/api/jobs/" + job.id;
+  const detail = await call(testEnv, path);
+  const anonymous = detail.headers.get("set-cookie").split(";", 1)[0];
+  const blocked = await call(testEnv, path + "/apply", { headers: { cookie: anonymous } });
+  assert.equal(blocked.status, 302);
+  const login = new URL(blocked.headers.get("location"));
+  assert.equal(login.origin, "https://www.mmdbkk.com");
+  assert.match(login.pathname, /^\/sigil\/model\/login/);
+  const cookie = await anonymousCookie(testEnv);
+  assert.equal((await call(testEnv, path + "/apply", { headers: { cookie } })).status, 403);
+  const reveal = await call(testEnv, path + "/reveal", { method: "POST", headers: { cookie } });
+  assert.equal(reveal.status, 303);
+  const revealed = cookie + "; " + reveal.headers.get("set-cookie").split(";", 1)[0];
+  const apply = await call(testEnv, path + "/apply", { headers: { cookie: revealed } });
+  assert.equal(apply.status, 200);
+  assert.match(await apply.text(), /แนะนำไม่เกิน 8 รูป/);
+});
+
 test("ordinary landing, detail and application use one shared CTA for anonymous and verified Model sessions", async () => {
   const testEnv = env();
   const created = await ownerCreate(testEnv, { world: "public", listing_kind: "recruitment", confidentiality: false, brief: "งานอีเวนต์ตามโจทย์ลูกค้า" });
