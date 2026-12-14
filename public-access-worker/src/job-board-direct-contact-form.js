@@ -33,7 +33,7 @@ export function directContactMarkup(jobId) {
   @keyframes contact-reveal{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:translateY(0)}}
   @media(prefers-reduced-motion:reduce){.direct-contact .contact-panel{animation:none}}
   </style>
-  <summary data-direct-contact-toggle aria-controls="direct-contact-panel" aria-expanded="false"><span data-direct-contact-label>สำหรับคนที่ต้องการความเป็นส่วนตัว</span><span class="contact-symbol" data-contact-symbol aria-hidden="true">+</span></summary>
+  <summary data-direct-contact-toggle aria-controls="direct-contact-panel" aria-expanded="false"><span data-direct-contact-label>สำหรับคนที่มีโปรไฟล์ อยากสอบถามเพิ่มเติมเกี่ยวกับงาน</span><span class="contact-symbol" data-contact-symbol aria-hidden="true">+</span></summary>
   <div id="direct-contact-panel" class="contact-panel">
     <p>เฉพาะบุคคลที่มีชื่อเสียง หรือผู้ที่มีข้อจำกัดในการเปิดเผยโปรไฟล์และไม่สะดวกส่งรูปผ่านแบบฟอร์มปกติ</p>
     <p>สอบถามเพิ่มเติมเกี่ยวกับงานประเภทดังกล่าวกับพี่เปอร์โดยตรง ฝากเฉพาะข้อมูลที่สะดวกให้ดูและติดต่อกลับเป็นการส่วนตัว</p>

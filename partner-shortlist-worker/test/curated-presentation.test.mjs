@@ -188,7 +188,7 @@ async function fixture() {
       if (url.pathname === "/v1/admin/compcards/config") return Response.json({ok: true, drive_roots: []});
       if (url.pathname === "/v1/admin/my-mmd/your-request") return handleByYourRequestAdmin(request, adminEnv, {id: "owner-fixture", role: "owner"});
       if (url.pathname.endsWith("/candidates")) return Response.json({ok: true, job, candidates: rows, next_cursor: null});
-      if (url.pathname.endsWith("/media/1")) return new Response(jpeg, {headers: {"content-type": "image/jpeg"}});
+      if (/\/media\/[1-8]$/.test(url.pathname)) return new Response(jpeg, {headers: {"content-type": "image/jpeg"}});
       return Response.json({ok: false}, {status: 404});
     }},
   };
@@ -260,6 +260,7 @@ const viewFor = async (f, link) => jsonResponse(await f.participant(link.id, lin
 const saveFor = (f, link, view, overrides = {}) => f.participant(link.id, link.token, "save", {
   operation_id: "fixture-operation-000001",
   revision: view.participant.revision,
+  selection_version: view.selectionVersion || 1,
   model_ids: [view.models[0].id],
   note: "ข้อความของผู้เลือก",
   no_match: false,
@@ -268,8 +269,23 @@ const saveFor = (f, link, view, overrides = {}) => f.participant(link.id, link.t
 });
 const storedFor = async (f, id) => (await f.bucket.get(PREFIX + id + ".json")).json();
 const finalizeFor = (f, link, view, overrides = {}) => f.participant(link.id, link.token, "finalize", {
-  operation_id: "fixture-final-operation-0001", revision: view.participant.revision, confirmed: true, ...overrides,
+  operation_id: "fixture-final-operation-0001", revision: view.participant.revision, selection_version: view.selectionVersion || 1, confirmed: true, ...overrides,
 });
+const selectionAction = (f, link, view, action, overrides = {}) => f.participant(link.id, link.token, action, {
+  operation_id: "fixture-" + action + "-operation-0001", revision: view.participant.revision, selection_version: view.selectionVersion,
+  ...(action === "revision-request" ? {note: "ขอปรับโจทย์และดูตัวเลือกเพิ่มเติม"} : {model_ids: [view.models[0].id]}), ...overrides,
+});
+const ownerUpdate = (f, item, action, overrides = {}) => f.owner({
+  action, record_id: RECORD, operation_id: "fixture-owner-" + action + "-0001", selection_version: item.selectionVersion,
+  ...(action === "fulfill_revision" ? {revision_request_id: item.revisionRounds.pending?.id, candidates: [], brief: {...f.brief, details: "โจทย์หลังปรับรายละเอียด"}} : {}),
+  ...overrides,
+});
+async function addCandidate(f, index, photoCount = 1) {
+  const row = structuredClone(f.rows[0]); row.application_ref = "APP-ADDED-" + index;
+  row.uploads = Array.from({length: photoCount}, (_, i) => ({...row.uploads[0], slot: i + 1}));
+  f.rows.push(row); await f.saveRow(row);
+  return {...f.specs[0], application_ref: row.application_ref, display_name: "Added " + index, slots: row.uploads.map(upload => upload.slot)};
+}
 const finalProof = (f, id, finalId, overrides = {}) => handleShortlist(new Request(
   (overrides.origin || "https://curated-selection.internal") + "/__internal/curated-finalization/proof", {
     method: "POST", headers: {"content-type": "application/json", "x-mmd-service-caller": "public-access-worker", ...overrides.headers},
@@ -1388,4 +1404,283 @@ test("a stale editing tab recovers the committed Final even when its first refre
   assert.equal(ui.q("save-actions").hidden, true);
   assert.equal(f.finalizationAuthority.requests.length, 1);
   assert.deepEqual(ui.errors, []);
+});
+
+test("selection deadlines enforce distinct friend and customer cutoffs exactly while preserving read access and committed retries", async () => {
+  const realNow = Date.now, base = realNow(); let clock = base;
+  Date.now = () => clock;
+  try {
+    const f = await fixture(), friendAt = base + 60000, returnAt = base + 120000;
+    const {links} = await create(f, {deadlines: {friend_selection_at: new Date(friendAt).toISOString(), customer_return_at: new Date(returnAt).toISOString()}});
+    const primary = await viewFor(f, links[0]), friend = await viewFor(f, links[1]);
+    clock = friendAt - 1;
+    const savedFriend = await jsonResponse(await saveFor(f, links[1], friend));
+    clock = friendAt;
+    assert.equal((await jsonResponse(await saveFor(f, links[1], savedFriend, {operation_id: "fixture-friend-at-cutoff"}), 409)).error, "friend_selection_closed");
+    assert.equal((await jsonResponse(await selectionAction(f, links[1], savedFriend, "stars"), 409)).error, "friend_selection_closed");
+    assert.equal((await jsonResponse(await saveFor(f, links[1], friend))).duplicate, true);
+    const savedPrimary = await jsonResponse(await saveFor(f, links[0], primary));
+    clock = returnAt;
+    assert.equal((await jsonResponse(await finalizeFor(f, links[0], savedPrimary), 409)).error, "customer_return_closed");
+    assert.equal((await jsonResponse(await selectionAction(f, links[0], savedPrimary, "tbc"), 409)).error, "customer_return_closed");
+    assert.equal((await viewFor(f, links[1])).participant.status, "submitted");
+    assert.equal((await viewFor(f, links[0])).finalization, null);
+    assert.equal(f.finalizationAuthority.requests.length, 0);
+    clock = returnAt - 1;
+    const finalized = await jsonResponse(await finalizeFor(f, links[0], savedPrimary));
+    clock = returnAt;
+    const retry = await jsonResponse(await finalizeFor(f, links[0], savedPrimary));
+    assert.equal(retry.finalization.id, finalized.finalization.id);
+    assert.equal(retry.duplicate, true); assert.equal(f.finalizationAuthority.requests.length, 1);
+  } finally { Date.now = realNow; }
+});
+
+test("selection settings reject invented dates or unordered deadlines and show only actual source or explicit owner schedules", async () => {
+  const f = await fixture(), base = Date.now();
+  const iso = offset => new Date(base + offset).toISOString();
+  for (const deadlines of [
+    {friend_selection_at: iso(120000), customer_return_at: iso(60000)},
+    {friend_selection_at: iso(60000), customer_return_at: iso(60000)},
+    {friend_selection_at: iso(-1), customer_return_at: iso(60000)},
+    {friend_selection_at: iso(60000), customer_return_at: iso(4 * 86400000)},
+    {friend_selection_at: "2030-12-15T18:00", customer_return_at: iso(120000)},
+  ]) assert.equal((await f.generate({deadlines})).status, 400);
+  for (const job_schedule of [{date: "2030-02-30", time: "18:00"}, {date: "2030-12-15", time: "24:00"}, {date: "2030-12-15", time: "18:00", end_time: 0}]) {
+    assert.equal((await f.generate({job_schedule})).status, 400);
+  }
+  const unknown = await create(f);
+  assert.equal(unknown.item.jobSchedule, null);
+  assert.equal((await viewFor(f, unknown.links[0])).jobSchedule, null);
+  const legacy = await storedFor(f, unknown.links[0].id);
+  for (const field of ["selectionVersion", "revisionRequests", "ownerReceipts", "jobSchedule", "deadlines"]) delete legacy[field];
+  await f.bucket.put(PREFIX + legacy.id + ".json", JSON.stringify(legacy));
+  const legacyView = await viewFor(f, unknown.links[0]);
+  assert.equal(legacyView.selectionVersion, 1);
+  assert.deepEqual(legacyView.deadlines, {friendSelectionAt: legacy.expiresAt, customerReturnAt: legacy.expiresAt});
+
+  const known = await fixture(); known.job.public.date = "2030-12-15"; known.job.public.time = "18:00";
+  await known.source.put("public-job-board/v2/jobs/" + known.job.id + ".json", JSON.stringify(known.job));
+  const sourced = await create(known);
+  assert.deepEqual(sourced.item.jobSchedule, {date: "2030-12-15", time: "18:00", endTime: "", timeZone: "Asia/Bangkok", source: "job"});
+  const configured = await jsonResponse(await ownerUpdate(known, sourced.item, "configure", {job_schedule: {date: "2031-01-03", time: "20:00", end_time: "02:00"}}));
+  assert.equal(configured.item.selectionVersion, 2);
+  assert.deepEqual(configured.item.jobSchedule, {date: "2031-01-03", time: "20:00", endTime: "02:00", timeZone: "Asia/Bangkok", source: "owner"});
+  assert.equal(configured.item.revisionRounds.used, 0);
+});
+
+test("slow payment or source authority cannot let a selection mutation cross its customer deadline", async () => {
+  const realNow = Date.now; let clock = realNow(); Date.now = () => clock;
+  try {
+    for (const action of ["save", "tbc", "revision-request", "finalize"]) {
+      clock = realNow(); const base = clock, cutoff = base + 120000, f = await fixture();
+      const created = await create(f, {deadlines: {friend_selection_at: new Date(base + 60000).toISOString(), customer_return_at: new Date(cutoff).toISOString()}});
+      const link = created.links[0], initial = await viewFor(f, link);
+      await jsonResponse(await saveFor(f, link, initial));
+      const submitted = await viewFor(f, link);
+      await jsonResponse(await f.owner({action: "attach_payment", record_id: RECORD, session_id: SESSION, reviewed: true, payable_model_ids: submitted.participant.response.modelIds}));
+      const binding = action === "finalize" ? "PUBLIC_JOB_BOARD_SOURCE" : "ADMIN", original = f.env[binding].fetch;
+      f.env[binding].fetch = async request => {
+        const response = await original(request);
+        if (new URL(request.url).pathname.endsWith(action === "finalize" ? "/curated-source-check" : "/curated-payment-check")) clock = cutoff;
+        return response;
+      };
+      clock = cutoff - 1;
+      const response = action === "save" ? await saveFor(f, link, submitted, {operation_id: "fixture-slow-authority-save"})
+        : action === "finalize" ? await finalizeFor(f, link, submitted) : await selectionAction(f, link, submitted, action);
+      assert.equal((await jsonResponse(response, 409)).error, "customer_return_closed", action);
+      const stored = await storedFor(f, link.id);
+      assert.equal(stored.participants[0].revision, submitted.participant.revision);
+      assert.equal(stored.revisionRequests.length, 0); assert.equal(stored.participants[0].queueRequest, null);
+      assert.equal(stored.finalization, null); assert.equal(f.finalizationAuthority.requests.length, 0);
+    }
+  } finally { Date.now = realNow; }
+});
+
+test("interest stars are private binary preferences and TBC is a primary-only expiring request with no booking or release effects", async () => {
+  const realNow = Date.now, base = realNow(); let clock = base; Date.now = () => clock;
+  try {
+    const f = await fixture(), cutoff = base + 7200000;
+    const created = await create(f, {deadlines: {friend_selection_at: new Date(base + 3600000).toISOString(), customer_return_at: new Date(cutoff).toISOString()}});
+    f.env.MODEL_AUTH = {fetch() { assert.fail("TBC must not mutate MY MODEL or a global calendar"); }};
+    const originalRows = await Promise.all(f.rows.map(row => f.source.get("public-job-board/v2/applications/" + f.job.id + "/" + row.application_ref + ".json").then(obj => obj.json())));
+    const friendView = await viewFor(f, created.links[1]);
+    const starred = await jsonResponse(await selectionAction(f, created.links[1], friendView, "stars", {model_ids: friendView.models.map(model => model.id)}));
+    assert.deepEqual(new Set(starred.participant.starredModelIds), new Set(friendView.models.map(model => model.id)));
+    assert.equal(starred.participant.response, null); assert.equal(starred.revisionRounds.used, 0);
+    assert.equal((await jsonResponse(await selectionAction(f, created.links[1], friendView, "stars", {model_ids: friendView.models.map(model => model.id)}))).duplicate, true);
+    assert.equal((await jsonResponse(await selectionAction(f, created.links[1], starred, "tbc"), 403)).error, "primary_participant_required");
+    const primary = await viewFor(f, created.links[0]);
+    assert.deepEqual(primary.participant.starredModelIds, []);
+    const tbc = await jsonResponse(await selectionAction(f, created.links[0], primary, "tbc"));
+    assert.deepEqual(tbc.participant.queueRequest, {state: "TBC", modelIds: [primary.models[0].id], requestedAt: tbc.participant.queueRequest.requestedAt,
+      expiresAt: new Date(cutoff).toISOString(), selectionVersion: 1, confirmed: false, calendarChanged: false});
+    assert.equal(tbc.participant.response, null); assert.equal(tbc.revisionRounds.used, 0);
+    assert.equal((await viewFor(f, created.links[1])).participant.queueRequest, null);
+    const owner = await f.inspect();
+    assert.equal(owner.item.participants[0].queueRequest.state, "TBC");
+    assert.ok(owner.item.summary.ranking.every(row => row.interest_stars === 1));
+    assert.equal((await selectionAction(f, created.links[0], tbc, "tbc", {operation_id: "fixture-spoofed-booking", confirmed: true})).status, 400);
+    assert.equal(f.finalizationAuthority.requests.length, 0);
+    assert.deepEqual(await Promise.all(f.rows.map(row => f.source.get("public-job-board/v2/applications/" + f.job.id + "/" + row.application_ref + ".json").then(obj => obj.json()))), originalRows);
+    clock = cutoff;
+    assert.equal((await viewFor(f, created.links[0])).participant.queueRequest, null);
+    assert.equal((await storedFor(f, created.links[0].id)).participants[0].queueRequest.state, "TBC", "private history survives expiry without a live hold");
+    assert.equal(f.finalizationAuthority.requests.length, 0);
+  } finally { Date.now = realNow; }
+});
+
+test("only primary revision requests consume the two-round quota and concurrent retries consume one round", async () => {
+  const f = await fixture(), created = await create(f), primary = created.links[0];
+  const friend = await viewFor(f, created.links[1]);
+  assert.equal((await selectionAction(f, created.links[1], friend, "revision-request")).status, 403);
+  let view = await viewFor(f, primary);
+  view = await jsonResponse(await saveFor(f, primary, view, {status: "draft"}));
+  view = await jsonResponse(await selectionAction(f, primary, view, "stars"));
+  assert.equal(view.revisionRounds.used, 0);
+  f.bucket.synchronizeNextReads(PREFIX + primary.id + ".json");
+  const requests = await Promise.all([selectionAction(f, primary, view, "revision-request"), selectionAction(f, primary, view, "revision-request")]);
+  const first = await Promise.all(requests.map(response => jsonResponse(response)));
+  assert.equal(first.filter(result => result.duplicate).length, 1);
+  assert.ok(first.every(result => result.revisionRounds.used === 1));
+  assert.equal(first[0].revisionRounds.pending.id, first[1].revisionRounds.pending.id);
+  assert.equal((await viewFor(f, created.links[1])).revisionRounds.pending.note, "");
+  assert.equal((await jsonResponse(await selectionAction(f, primary, first[0], "revision-request", {operation_id: "fixture-second-request-while-pending"}), 409)).error, "revision_pending");
+  let item = (await f.inspect()).item;
+  const fulfilled = await jsonResponse(await ownerUpdate(f, item, "fulfill_revision"));
+  assert.equal(fulfilled.item.revisionRounds.used, 1); assert.equal(fulfilled.item.revisionRounds.pending, null);
+  assert.equal((await jsonResponse(await ownerUpdate(f, item, "fulfill_revision"))).duplicate, true);
+  view = await viewFor(f, primary);
+  const second = await jsonResponse(await selectionAction(f, primary, view, "revision-request", {operation_id: "fixture-second-revision-request"}));
+  assert.equal(second.revisionRounds.used, 2);
+  item = (await f.inspect()).item;
+  await jsonResponse(await ownerUpdate(f, item, "fulfill_revision", {operation_id: "fixture-owner-second-fulfillment"}));
+  view = await viewFor(f, primary);
+  assert.equal((await jsonResponse(await selectionAction(f, primary, view, "revision-request", {operation_id: "fixture-third-revision-request"}), 409)).error, "revision_limit_reached");
+  const stars = await jsonResponse(await selectionAction(f, primary, view, "stars", {operation_id: "fixture-stars-after-two-rounds", model_ids: []}));
+  assert.equal(stars.revisionRounds.used, 2); assert.equal(stars.participant.starredModelIds.length, 0);
+  assert.equal(f.finalizationAuthority.requests.length, 0);
+});
+
+test("owner additions require a pending request and bounded reviewed sources, then force re-review before immutable Final", async () => {
+  const f = await fixture(), created = await create(f), primary = created.links[0];
+  assert.equal((await jsonResponse(await ownerUpdate(f, created.item, "fulfill_revision"), 409)).error, "revision_request_conflict");
+  const submitted = await jsonResponse(await saveFor(f, primary, await viewFor(f, primary)));
+  await jsonResponse(await selectionAction(f, primary, submitted, "revision-request"));
+  const pendingView = await viewFor(f, primary), item = (await f.inspect()).item;
+  assert.equal((await jsonResponse(await finalizeFor(f, primary, pendingView), 409)).error, "revision_pending");
+  const extra = await addCandidate(f, "valid");
+  for (const [candidates, expected] of [[[{...extra, reviewed: false}], 400], [[{...extra, guest_share: false}], 403], [[f.specs[0]], 400], [Array(11).fill(extra), 400]]) {
+    assert.equal((await ownerUpdate(f, item, "fulfill_revision", {candidates})).status, expected);
+  }
+  const manyPhotos = [];
+  for (let index = 0; index < 5; index++) manyPhotos.push(await addCandidate(f, "photo-limit-" + index, 4));
+  assert.equal((await ownerUpdate(f, item, "fulfill_revision", {candidates: manyPhotos})).status, 400);
+  assert.equal((await storedFor(f, primary.id)).models.length, 2);
+  f.bucket.synchronizeNextReads(PREFIX + primary.id + ".json");
+  const additions = await Promise.all([ownerUpdate(f, item, "fulfill_revision", {candidates: [extra]}), ownerUpdate(f, item, "fulfill_revision", {candidates: [extra]})]);
+  const results = await Promise.all(additions.map(response => jsonResponse(response)));
+  assert.equal(results.filter(result => result.duplicate).length, 1);
+  assert.ok(results.every(result => result.item.models.length === 3 && result.item.selectionVersion === 2));
+  const changed = await viewFor(f, primary);
+  assert.equal(changed.participant.needsReview, true);
+  assert.equal(changed.participant.response.selectionVersion, 1);
+  assert.equal((await jsonResponse(await finalizeFor(f, primary, pendingView), 409)).error, "selection_version_conflict");
+  assert.equal((await jsonResponse(await finalizeFor(f, primary, changed), 409)).error, "selection_review_required");
+  assert.doesNotMatch(JSON.stringify(changed), /APP-ADDED|application_ref|guestConsent|sourceHash|do-not-expose/);
+  const reviewed = await jsonResponse(await saveFor(f, primary, changed, {operation_id: "fixture-reviewed-added-model", model_ids: [changed.models[2].id]}));
+  assert.equal(reviewed.participant.needsReview, false);
+  const final = await jsonResponse(await finalizeFor(f, primary, reviewed));
+  const snapshot = f.finalizationAuthority.requests[0];
+  assert.equal(snapshot.source_candidates.length, 3);
+  assert.deepEqual(snapshot.selected, [{job_id: f.job.id, application_ref: extra.application_ref}]);
+  assert.equal(snapshot.released.length, 2);
+  const after = (await f.inspect()).item;
+  assert.equal((await jsonResponse(await ownerUpdate(f, after, "configure", {job_schedule: {date: "2030-12-15", time: "18:00"}}), 409)).error, "selection_finalized");
+  assert.equal((await selectionAction(f, primary, reviewed, "stars", {operation_id: "fixture-stars-after-final"})).status, 409);
+  assert.equal((await storedFor(f, primary.id)).finalization.id, final.finalization.id);
+});
+
+test("candidate additions merge a winning old selection without losing it and reject stale writes when the new set wins", async () => {
+  for (const firstWriter of ["owner", "participant"]) {
+    const f = await fixture(), created = await create(f), primary = created.links[0];
+    const submitted = await jsonResponse(await saveFor(f, primary, await viewFor(f, primary)));
+    await jsonResponse(await selectionAction(f, primary, submitted, "revision-request"));
+    const view = await viewFor(f, primary), item = (await f.inspect()).item, extra = await addCandidate(f, firstWriter);
+    const key = PREFIX + primary.id + ".json";
+    f.bucket.synchronizeNextReads(key);
+    f.bucket.prioritizeNextWrite(key, value => firstWriter === "owner" ? value.selectionVersion === 2 : value.participants[0].revision > view.participant.revision);
+    const [addition, save] = await Promise.all([
+      ownerUpdate(f, item, "fulfill_revision", {candidates: [extra]}),
+      saveFor(f, primary, view, {operation_id: "fixture-selection-during-addition", note: "คำตอบจากแท็บเดิม"}),
+    ]);
+    await jsonResponse(addition);
+    assert.equal(save.status, firstWriter === "participant" ? 200 : 409);
+    const latest = await viewFor(f, primary);
+    assert.equal(latest.models.length, 3); assert.equal(latest.selectionVersion, 2);
+    assert.equal(latest.participant.needsReview, true);
+    assert.equal(latest.participant.response.note, firstWriter === "participant" ? "คำตอบจากแท็บเดิม" : submitted.participant.response.note);
+    assert.ok(f.bucket.conflicts > 0); assert.equal(f.finalizationAuthority.requests.length, 0);
+  }
+});
+
+test("owner fulfillment rechecks newly reviewed consent after preview work and a late fulfillment cannot cross the return deadline", async () => {
+  const realNow = Date.now; let clock = realNow(); Date.now = () => clock;
+  try {
+    for (const change of ["consent", "deadline"]) {
+      clock = realNow(); const base = clock, cutoff = base + 120000, f = await fixture();
+      const created = await create(f, {deadlines: {friend_selection_at: new Date(base + 60000).toISOString(), customer_return_at: new Date(cutoff).toISOString()}});
+      await jsonResponse(await selectionAction(f, created.links[0], await viewFor(f, created.links[0]), "revision-request"));
+      const item = (await f.inspect()).item, extra = await addCandidate(f, change), original = f.env.ADMIN.fetch;
+      f.env.ADMIN.fetch = async request => {
+        const response = await original(request);
+        if (new URL(request.url).pathname.includes("/" + extra.application_ref + "/media/")) {
+          if (change === "deadline") clock = cutoff;
+          else { const row = f.rows.find(row => row.application_ref === extra.application_ref); row.applicant.share_profile_consent = false; await f.saveRow(row); }
+        }
+        return response;
+      };
+      clock = cutoff - 1;
+      const response = await jsonResponse(await ownerUpdate(f, item, "fulfill_revision", {candidates: [extra]}), 409);
+      assert.equal(response.error, change === "deadline" ? "customer_return_closed" : "source_review_required");
+      const stored = await storedFor(f, created.links[0].id);
+      assert.equal(stored.models.length, 2); assert.equal(stored.selectionVersion, 1);
+      assert.equal(stored.revisionRequests[0].fulfilledAt, null);
+      assert.equal(f.finalizationAuthority.requests.length, 0);
+    }
+  } finally { Date.now = realNow; }
+});
+
+test("deadline extensions are idempotent without spending a revision round, while schedule changes invalidate prior review", async () => {
+  const f = await fixture(), created = await create(f), primary = created.links[0];
+  let view = await jsonResponse(await saveFor(f, primary, await viewFor(f, primary)));
+  view = await jsonResponse(await selectionAction(f, primary, view, "tbc"));
+  const item = (await f.inspect()).item, base = Date.now();
+  const settings = {deadlines: {friend_selection_at: new Date(base + 3600000).toISOString(), customer_return_at: new Date(base + 7200000).toISOString()}};
+  const update = await jsonResponse(await ownerUpdate(f, item, "configure", settings));
+  assert.equal(update.item.selectionVersion, 2); assert.equal(update.item.revisionRounds.used, 0);
+  assert.equal(update.item.participants[0].response.selectionVersion, 2);
+  assert.equal(update.item.participants[0].needsReview, false); assert.equal(update.item.participants[0].queueRequest, null);
+  assert.equal((await jsonResponse(await ownerUpdate(f, item, "configure", settings))).duplicate, true);
+  const scheduled = await jsonResponse(await ownerUpdate(f, update.item, "configure", {operation_id: "fixture-owner-add-job-time", job_schedule: {date: "2030-12-15", time: "18:00"}}));
+  assert.equal(scheduled.item.selectionVersion, 3); assert.equal(scheduled.item.participants[0].needsReview, true);
+  assert.equal((await jsonResponse(await ownerUpdate(f, item, "configure", {operation_id: "fixture-stale-owner-configuration", job_schedule: {date: "2031-12-15", time: "18:00"}}), 409)).error, "selection_version_conflict");
+  const extended = await jsonResponse(await ownerUpdate(f, scheduled.item, "configure", {operation_id: "fixture-deadline-preserves-stale-review",
+    deadlines: {friend_selection_at: new Date(base + 3700000).toISOString(), customer_return_at: new Date(base + 7300000).toISOString()}}));
+  assert.equal(extended.item.selectionVersion, 4);
+  assert.equal(extended.item.participants[0].response.selectionVersion, 2);
+  assert.equal(extended.item.participants[0].needsReview, true, "deadline edits cannot approve unseen added models or a changed brief");
+});
+
+test("concurrent owner deadline edits cannot overwrite a newer schedule version", async () => {
+  const f = await fixture(), created = await create(f), base = Date.now();
+  f.bucket.synchronizeNextReads(PREFIX + created.links[0].id + ".json");
+  const responses = await Promise.all([1, 2].map(index => ownerUpdate(f, created.item, "configure", {
+    operation_id: "fixture-owner-deadline-race-" + index,
+    deadlines: {friend_selection_at: new Date(base + index * 3600000).toISOString(), customer_return_at: new Date(base + (index + 1) * 3600000).toISOString()},
+  })));
+  assert.deepEqual(responses.map(response => response.status).sort(), [200, 409]);
+  assert.ok(f.bucket.conflicts > 0);
+  const item = (await f.inspect()).item;
+  assert.equal(item.selectionVersion, 2); assert.equal(item.revisionRounds.used, 0);
+  assert.equal((await storedFor(f, created.links[0].id)).ownerReceipts.length, 1);
 });
