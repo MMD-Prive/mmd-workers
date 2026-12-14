@@ -1,4 +1,4 @@
-// One reviewed function delta over the pinned live artifact; never rebuilds source.
+// One reviewed ingress predicate over the pinned live artifact; never rebuilds source.
 // The 64 other parts, including the original source map, retain their exact bytes and MIME types.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -9,17 +9,20 @@ import { ACCOUNT, ZONE, ROOT, VERSION_ROOT, activeVersion, versionConfiguration,
 import { applyReviewedArtifactDelta } from './member-pages-artifact-delta.mjs';
 import { sha256, checkModuleSyntax, validateReleaseInputs, verifyPolicyCheckout, createPolicyTransport } from './care-back-november-policy-release.mjs';
 import { verifyOwnerApproval } from './member-pages-owner-approval.mjs';
+import { verifyOwnerJobRequestRuntime } from './member-pages-job-board-owner-request-runtime.mjs';
 
 export const MODE = 'job-board-owner-request';
-export const BASE_VERSION = '0ccc9f60-e9c2-49c9-8198-5ee85dac4a44';
-export const BASE_DEPLOYMENT = 'eb89d18d-bdfc-48f2-8e46-77cc24caebf8';
+export const BASE_VERSION = '430da318-25b4-4e31-acb6-3f1efd96b095';
+export const BASE_DEPLOYMENT = '1a74333d-1eb8-4df7-a905-b6ae0d0e84cb';
 export const MAIN_MODULE = 'model-console-live-entrypoint.js';
-export const PATCH_MODULE = 'member-reads-3522.mjs';
+export const PATCH_MODULE = MAIN_MODULE;
+export const LEASE_MODULE = 'member-reads-3522.mjs';
+export const LEASE_MODULE_SHA256 = 'f1c654401f3378eff1a6fdb15d9fb47e80cf61497504ef179bc12130840f6000';
 export const MANIFEST_PATH = 'scripts/member-pages-job-board-owner-request-manifest.json';
-export const MANIFEST_SHA256 = '7273747569791a889d1c6f6614d1c2f7d566177835578e74c74c2b2a40684f94';
+export const MANIFEST_SHA256 = 'ec7469bf2a98d2f56b4ca5730ee59945b91743a5699e8b1500546104b2ff823b';
 export const MAIN_SHA256 = '8fa5a6464001319ca3270d676466f8c53bb0263da339a65f3360ba3e302dd438';
-export const BASE_MODULE_SHA256 = 'e33137803dbf22e7b40365d8ceff520d8b6d97bd28c1d8345f865b8c9c7162f7';
-export const CANDIDATE_MODULE_SHA256 = 'f1c654401f3378eff1a6fdb15d9fb47e80cf61497504ef179bc12130840f6000';
+export const BASE_MODULE_SHA256 = MAIN_SHA256;
+export const CANDIDATE_MODULE_SHA256 = '5073933513e6ca671b8a64d9e2b94c59d9f5fd65c6e2f6bce32e5a3db158ea66';
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 const SHA256 = /^[a-f0-9]{64}$/;
 const JS = 'application/javascript+module';
@@ -48,6 +51,9 @@ export function readOwnerJobRequestManifest(raw = readFileSync(new URL('./member
   assert.equal(m.patch.module, PATCH_MODULE);
   assert.equal(sha256(m.patch.before), m.patch.before_sha256);
   assert.equal(sha256(m.patch.after), m.patch.after_sha256);
+  assert.equal(m.lease_handler.module, LEASE_MODULE);
+  assert.equal(sha256(m.lease_handler.content), m.lease_handler.sha256);
+  assert.equal(m.modules.find(p => p.name === LEASE_MODULE).before_sha256, LEASE_MODULE_SHA256);
   assert.equal(m.modules.find(p => p.name === MAIN_MODULE).before_sha256, MAIN_SHA256);
   assert.equal(m.modules.find(p => p.name === PATCH_MODULE).before_sha256, BASE_MODULE_SHA256);
   assert.equal(m.modules.find(p => p.name === PATCH_MODULE).after_sha256, CANDIDATE_MODULE_SHA256);
@@ -71,7 +77,7 @@ export function mapReviewedSource(source, manifest = readOwnerJobRequestManifest
   const raw = source.slice(start, end + 2);
   assert.equal(sha256(raw), manifest.source.sha256, 'reviewed source function drift');
   const mapped = raw.replace(/\bsafeText\(/g, 'safeText3(').replace(/\bfail\(/g, 'fail5(');
-  assert.equal(mapped, manifest.patch.after, 'source to artifact mapping drift');
+  assert.equal(mapped, manifest.lease_handler.content, 'source to artifact mapping drift');
   return mapped;
 }
 
@@ -115,7 +121,7 @@ export function buildOwnerJobRequestModules(artifact, manifest) {
 }
 
 export function compileReviewedHandler(manifest = readOwnerJobRequestManifest(), globals = {}) {
-  return vm.runInNewContext('(' + manifest.patch.after + ')', { Response, ...globals }, { timeout: 1000 });
+  return vm.runInNewContext('(' + manifest.lease_handler.content + ')', { Response, ...globals }, { timeout: 1000 });
 }
 
 export function ownerJobRequestForm(candidate, metadata) {
@@ -194,11 +200,17 @@ export async function releaseOwnerJobRequest(io) {
     const metadata = uploadMetadata(baseline, io.releaseSha);
     metadata.main_module = MAIN_MODULE;
     delete metadata.annotations['workers/commit_sha'];
-    metadata.annotations['workers/message'] = 'Job Board owner request exact function delta; base=' + BASE_VERSION + '; manifest=' + MANIFEST_SHA256 + '; tooling=' + io.releaseSha;
+    metadata.annotations['workers/message'] = 'Job Board owner request exact ingress delta; base=' + BASE_VERSION + '; manifest=' + MANIFEST_SHA256 + '; tooling=' + io.releaseSha;
     const candidate = buildOwnerJobRequestModules(artifact, manifest);
     state.stage = 'whole-module-syntax';
     checkModuleSyntax(candidate.filter(p => p.content_type === JS));
     compileReviewedHandler(manifest);
+    state.stage = 'composed-runtime';
+    const baselineProof = await verifyOwnerJobRequestRuntime(verifyOwnerJobRequestInventory(artifact, BASE_VERSION, manifest), { expectedLeaseRoute: 'legacy' });
+    state.runtime_proof = {
+      baseline: baselineProof,
+      candidate: await verifyOwnerJobRequestRuntime(candidate, { unchangedRoutes: baselineProof.routes }),
+    };
     state.modules = candidate.map(p => ({ name: p.name, content_type: p.content_type, bytes: p.bytes.length, sha256: sha256(p.bytes) }));
     state.configuration_sha256 = objectHash(config);
     state.settings_sha256 = objectHash(settings);

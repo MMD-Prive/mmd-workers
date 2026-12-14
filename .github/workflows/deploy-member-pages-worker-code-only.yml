@@ -621,8 +621,8 @@ jobs:
           PRODUCTION_ENVIRONMENT_NAME: member-pages-code-only-owner
           APPROVAL_REF: ${{ inputs.approval_ref }}
           APPROVED_SHA: ${{ inputs.approved_sha }}
-          EXPECTED_VERSION: 0ccc9f60-e9c2-49c9-8198-5ee85dac4a44
-          EXPECTED_DEPLOYMENT: eb89d18d-bdfc-48f2-8e46-77cc24caebf8
+          EXPECTED_VERSION: 430da318-25b4-4e31-acb6-3f1efd96b095
+          EXPECTED_DEPLOYMENT: 1a74333d-1eb8-4df7-a905-b6ae0d0e84cb
         run: node scripts/member-pages-job-board-owner-request-release.mjs --execute-approved
       - name: Save the sanitized owner request release receipt
         if: always()
