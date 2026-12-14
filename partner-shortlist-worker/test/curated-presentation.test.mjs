@@ -293,6 +293,24 @@ async function addCandidate(f, index, photoCount = 1) {
   f.rows.push(row); await f.saveRow(row);
   return {...f.specs[0], application_ref: row.application_ref, display_name: "Added " + index, slots: row.uploads.map(upload => upload.slot)};
 }
+function bindOwnerRequest(f) {
+  Object.assign(f.requestPayload, {
+    source: "owner_job_board", source_job_id: f.job.id, archival: false, quota_exempt: true, visibility: "internal_only",
+    owner_assignment: {confirmed: true, actor_id: "owner-fixture", confirmed_at: f.job.updated_at, per_rename: "Client fixture",
+      identity_index_record_id: "recDDDDDDDDDDDDDD", identity_source_record_id: "recEEEEEEEEEEEEEE",
+      job_updated_at: f.job.updated_at, job_brief_revision: 1, operation_id: "00000000-0000-4000-8000-000000000001", request_fingerprint: "a".repeat(64)},
+  });
+}
+async function otherJobCandidate(f) {
+  const job = createJobRecord({id: "JOB-OTHER-CURATED", world: "public", listing_kind: "job", status: "published", brief: "งานอื่นที่มีผู้สมัครจริง"});
+  const row = {...structuredClone(f.rows[0]), job_id: job.id, application_ref: "APP-OTHER-JOB"};
+  await f.source.put("public-job-board/v2/jobs/" + job.id + ".json", JSON.stringify(job));
+  await f.source.put("public-job-board/v2/applications/" + job.id + "/" + row.application_ref + ".json", JSON.stringify(row));
+  const adminFetch = f.env.ADMIN.fetch;
+  f.env.ADMIN.fetch = request => new URL(request.url).pathname === "/v1/admin/jobs/broadcast/" + job.id + "/candidates"
+    ? Response.json({ok: true, job, candidates: [row], next_cursor: null}) : adminFetch(request);
+  return {job, row, spec: {...f.specs[0], job_id: job.id, application_ref: row.application_ref}};
+}
 const finalProof = (f, id, finalId, overrides = {}) => handleShortlist(new Request(
   (overrides.origin || "https://curated-selection.internal") + "/__internal/curated-finalization/proof", {
     method: "POST", headers: {"content-type": "application/json", "x-mmd-service-caller": "public-access-worker", ...overrides.headers},
@@ -321,6 +339,85 @@ test("generation requires reviewed group consent, a shared brief, and 1 to 5 ind
   assert.equal(five.item.summary.total, 5);
   assert.equal(new Set(five.links.map(link => link.participantId)).size, 5);
   assert.equal(new Set(five.links.map(link => link.token)).size, 5);
+});
+
+test("owner-bound generation uses the authoritative job and rejects another job before reading candidate media", async () => {
+  const f = await fixture(); bindOwnerRequest(f);
+  const other = await otherJobCandidate(f), reads = [], checks = [], adminFetch = f.env.ADMIN.fetch;
+  f.env.ADMIN.fetch = async request => {
+    const path = new URL(request.url).pathname;
+    if (path.includes("/candidates")) reads.push(path);
+    if (path === "/__internal/admin/curated-request-check") checks.push(await request.clone().json());
+    return adminFetch(request);
+  };
+  const rejected = await jsonResponse(await f.generate({candidates: [other.spec], source_job_id: other.job.id, sourceJobId: other.job.id}), 409);
+  assert.equal(rejected.error, "candidate_job_mismatch");
+  assert.deepEqual(reads, []);
+  assert.equal(f.bucket.rows.size, 0);
+  const created = await create(f, {source_job_id: other.job.id, sourceJobId: other.job.id});
+  assert.equal(created.item.source_job_id, f.job.id);
+  assert.equal((await storedFor(f, created.links[0].id)).sourceJobId, f.job.id);
+  const view = await viewFor(f, created.links[0]);
+  assert.equal(Object.hasOwn(view, "source_job_id"), false);
+  assert.equal(Object.hasOwn(view, "sourceJobId"), false);
+  assert.ok(checks.length >= 3);
+  assert.ok(checks.every(check => JSON.stringify(check.source_job_ids) === JSON.stringify([f.job.id])));
+});
+
+test("owner-bound revisions reject another job without writing previews and retain same-job additions", async () => {
+  const f = await fixture(); bindOwnerRequest(f);
+  const other = await otherJobCandidate(f), created = await create(f), primary = created.links[0];
+  const submitted = await jsonResponse(await saveFor(f, primary, await viewFor(f, primary)));
+  await jsonResponse(await selectionAction(f, primary, submitted, "revision-request"));
+  const item = (await f.inspect()).item, before = await storedFor(f, primary.id), keys = [...f.bucket.rows.keys()];
+  const rejected = await jsonResponse(await ownerUpdate(f, item, "fulfill_revision", {candidates: [other.spec]}), 409);
+  assert.equal(rejected.error, "candidate_job_mismatch");
+  assert.deepEqual(await storedFor(f, primary.id), before);
+  assert.deepEqual([...f.bucket.rows.keys()], keys);
+  const extra = await addCandidate(f, "bound-job"), updated = await jsonResponse(await ownerUpdate(f, item, "fulfill_revision", {candidates: [extra]}));
+  assert.equal(updated.item.source_job_id, f.job.id);
+  assert.equal(updated.item.models.length, 3);
+  assert.ok(updated.item.models.every(model => model.job_id === f.job.id));
+});
+
+test("owner-bound views media and Final recheck actual model jobs and fail closed after binding changes", async t => {
+  for (const change of ["foreign model", "missing stored binding", "request reassigned"]) await t.test(change, async () => {
+    const f = await fixture(); bindOwnerRequest(f);
+    const other = await otherJobCandidate(f), created = await create(f), primary = created.links[0];
+    const view = await viewFor(f, primary), submitted = await jsonResponse(await saveFor(f, primary, view));
+    const stored = await storedFor(f, primary.id), checks = [], adminFetch = f.env.ADMIN.fetch;
+    if (change === "foreign model") Object.assign(stored.models[0], {jobId: other.job.id, applicationRef: other.row.application_ref});
+    if (change === "missing stored binding") delete stored.sourceJobId;
+    if (change === "request reassigned") f.requestPayload.source_job_id = other.job.id;
+    await f.bucket.put(PREFIX + primary.id + ".json", JSON.stringify(stored));
+    f.env.ADMIN.fetch = async request => {
+      if (new URL(request.url).pathname === "/__internal/admin/curated-request-check") checks.push(await request.clone().json());
+      return adminFetch(request);
+    };
+    for (const action of ["view", "media/" + view.models[0].photos[0].id]) {
+      assert.equal((await jsonResponse(await f.participant(primary.id, primary.token, action), 410)).error, "link_closed");
+    }
+    assert.equal((await jsonResponse(await finalizeFor(f, primary, submitted), 410)).error, "link_closed");
+    const actualJobs = [...new Set(stored.models.map(model => model.jobId))];
+    assert.equal(checks.length, 3);
+    assert.ok(checks.every(check => JSON.stringify(check.source_job_ids) === JSON.stringify(actualJobs)));
+    assert.equal((await storedFor(f, primary.id)).finalization, null);
+    assert.equal(f.finalizationAuthority.requests.length, 0);
+  });
+});
+
+test("legacy unbound customer requests still curate multiple jobs and Final keeps the original source snapshot", async () => {
+  const f = await fixture(), other = await otherJobCandidate(f);
+  const created = await create(f, {candidates: [f.specs[0], other.spec], source_job_id: other.job.id}), primary = created.links[0];
+  assert.equal(created.item.source_job_id, null);
+  const stored = await storedFor(f, primary.id); delete stored.sourceJobId;
+  await f.bucket.put(PREFIX + primary.id + ".json", JSON.stringify(stored));
+  const view = await viewFor(f, primary), submitted = await jsonResponse(await saveFor(f, primary, view));
+  await jsonResponse(await finalizeFor(f, primary, submitted));
+  const snapshot = f.finalizationAuthority.requests[0];
+  assert.deepEqual(snapshot.selected, [{job_id: f.job.id, application_ref: f.specs[0].application_ref}]);
+  assert.deepEqual(snapshot.released, [{job_id: other.job.id, application_ref: other.row.application_ref}]);
+  assert.deepEqual(Object.keys(snapshot).sort(), ["finalization_id", "finalized_at", "presentation_id", "released", "selected", "source_candidates"]);
 });
 
 test("an ordinary EN job upload and submission reaches owner review and approved Curated previews without reclassifying the job", async () => {

@@ -3,6 +3,30 @@ import test from "node:test";
 
 import { handleMemberCustomerRequest } from "../src/member-customer-requests.js";
 
+test('owner job-request coordination has a typed service-only namespace and does not accept record impersonation', async () => {
+  const forwarded = [], names = [];
+  const env = { CUSTOMER_REQUEST_MUTATION: { idFromName(name) { names.push(name); return name; }, get() { return { async fetch(_url, init) {
+    forwarded.push(JSON.parse(init.body)); return Response.json({ ok: true, lease: null });
+  } }; } } };
+  const body = { action: 'begin', scope: { type: 'owner_job_request', job_id: 'JOB-TEST' }, operation_id: 'fixture-operation-0001', mutation_fingerprint: 'a'.repeat(64) };
+  const call = (value, host = 'member-pages-worker.internal', caller = 'admin-worker') => handleMemberCustomerRequest(new Request('https://' + host + '/__internal/admin/my-mmd/customer-request-mutation', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-mmd-internal-call': 'true', 'x-mmd-service-binding': caller }, body: JSON.stringify(value),
+  }), env);
+  assert.equal((await call(body, 'mmdbkk.com')).status, 404);
+  assert.equal((await call(body, 'member-pages-worker.internal', 'public-access-worker')).status, 404);
+  for (const invalid of [
+    { ...body, record_id: 'recFakeRecord12345' }, { ...body, scope: { type: 'owner_job_request', job_id: 'bad/id' } },
+    { ...body, scope: { type: 'owner_job_request', job_id: 'JOB-TEST', canonical_client_id: 'forged' } },
+    { ...body, scope: { type: 'other', job_id: 'JOB-TEST' } }, { ...body, action: 'resume' },
+    { ...body, mutation_fingerprint: '' }, { ...body, operation_id: 'short' },
+  ]) assert.equal((await call(invalid)).status, 400);
+  assert.equal(forwarded.length, 0);
+  assert.equal((await call(body)).status, 200);
+  assert.deepEqual(names, ['owner_job_request:JOB-TEST']);
+  assert.equal(forwarded[0].mutation_fingerprint, 'a'.repeat(64));
+  assert.equal((await call({ action: 'inspect', scope: body.scope })).status, 200);
+});
+
 const SECRET = "customer-request-test-secret-0123456789";
 const TOKEN = "customer-request-session-token";
 const LINE_ID = `U${"a".repeat(32)}`;

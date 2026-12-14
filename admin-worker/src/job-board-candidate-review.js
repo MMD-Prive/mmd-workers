@@ -1,5 +1,6 @@
 // Rendered only on the existing authenticated Job Board page. Every read uses
 // the credential-bound admin API; no owner cookies or public media URLs.
+import { jobBoardOwnerRequest } from './job-board-owner-request.js';
 export function jobBoardCandidateReview() {
   return `<section id="jb-review" aria-label="ผู้สนใจงาน"><style>
 #jb-review{max-width:1120px;margin:32px auto;padding:24px;background:#111;color:#f7f3eb;border:1px solid #65522f;border-radius:20px;font-family:inherit}#jb-review button,#jb-review input,#jb-review select{font:inherit;padding:10px;border:1px solid #65522f;border-radius:8px;background:#191919;color:inherit}#jb-review label{display:block;margin:12px 0}#jb-review input{width:min(100%,450px)}#jb-review article{border-top:1px solid #65522f;padding:20px 0}#jb-review .jb-media{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}#jb-review figure{margin:0;min-width:0}#jb-review img,#jb-review video{width:100%;max-height:320px;object-fit:contain;background:#000}#jb-review audio{width:100%;max-width:100%}#jb-review .jb-attachment{padding:12px;border:1px solid #65522f;border-radius:8px}#jb-review .jb-attachment figcaption{overflow-wrap:anywhere;margin:8px 0}#jb-review .jb-attachment small{display:block;margin:4px 0}#jb-review a{color:#e0bd72}#jb-review p{overflow-wrap:anywhere}#jb-review #jb-brief-form{padding:8px 0 0}#jb-review .jb-brief-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}#jb-review .jb-brief-fields label{min-width:0;font-size:13px}#jb-review .jb-brief-fields input,#jb-review .jb-brief-fields select,#jb-review .jb-brief-fields textarea{box-sizing:border-box;width:100%;min-height:44px;font:inherit;color:#f7f3eb;background:#191919;padding:9px;border:1px solid #65522f;border-radius:8px}#jb-review .jb-brief-fields textarea{min-height:76px;resize:vertical}#jb-review .jb-brief-fields .wide{grid-column:1/-1}#jb-review .jb-brief-approval{display:flex;gap:9px;align-items:flex-start}#jb-review .jb-brief-approval input{width:22px;min-width:22px;height:22px;accent-color:#d8b779}#jb-review #jb-brief-save{min-height:44px}#jb-review #jb-brief-save:disabled{opacity:.5}@media(max-width:560px){#jb-review .jb-brief-fields{grid-template-columns:1fr}}
@@ -28,7 +29,7 @@ export function jobBoardCandidateReview() {
 <button id="jb-brief-save" type="submit">บันทึกบรีฟลงประกาศเดิม</button>
 <p id="jb-brief-status" role="status" aria-live="polite"></p>
 </form></details>
-<div id="jb-results"></div></section><script>
+${jobBoardOwnerRequest()}<div id="jb-results"></div></section><script>
 (()=>{
 const root=document.getElementById('jb-review'),q=s=>root.querySelector(s),base='/v1/admin/jobs/broadcast';
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -79,7 +80,7 @@ function entryMode(job){return job.public?.application_entry_mode||(job.public?.
 function entryHint(){if(!entryJob)return;const privateJob=entryJob.public?.world==='private',mode=q('#jb-entry-mode').value;
 q('#jb-entry-mode').disabled=entryBusy||privateJob;q('#jb-entry-save').disabled=entryBusy||privateJob||mode===entryMode(entryJob);
 q('#jb-entry-hint').textContent=privateJob?'งาน Private ใช้ MY MODEL เพื่อยืนยันตัวตน':mode==='direct'?'รับข้อมูลและรูปผ่าน Job Board เข้าคิวผู้สนใจงานนี้ · ใช้ลิงก์เดิมได้':'เปิดผ่าน MY MODEL ตามเส้นทางเดิม · ใช้ลิงก์เดิมได้'}
-function showEntry(job){entryJob=job?.id?job:null;showBrief(entryJob);const box=q('#jb-entry-settings');if(!box)return;box.hidden=!entryJob;if(!entryJob)return;
+function showEntry(job){entryJob=job?.id?job:null;root.dispatchEvent?.(new CustomEvent('mmd-job-board-selected',{detail:{job:entryJob}}));showBrief(entryJob);const box=q('#jb-entry-settings');if(!box)return;box.hidden=!entryJob;if(!entryJob)return;
 q('#jb-entry-mode').value=entryMode(job);q('#jb-entry-current').textContent=entryMode(job)==='direct'?'ส่งตรงผ่าน Job Board':'ผ่าน MY MODEL';q('#jb-entry-status').textContent='';
 const link=q('#jb-entry-link');try{const url=new URL(job.broadcast_url);if(!['mmdbkk.com','www.mmdbkk.com'].includes(url.hostname)||url.protocol!=='https:'||!/^\\/j\\/[A-F0-9]{12}$/.test(url.pathname)||url.username||url.password||url.port||url.search||url.hash)throw Error();link.href=url.href;link.hidden=false}catch{link.removeAttribute('href');link.hidden=true}entryHint()}
 async function saveEntry(){if(entryBusy||!entryJob)return;const job=entryJob,mode=q('#jb-entry-mode').value,sequence=loadSequence;if(job.public?.world==='private'||mode===entryMode(job))return;

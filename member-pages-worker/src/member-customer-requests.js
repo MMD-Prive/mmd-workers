@@ -42,8 +42,12 @@ export async function handleMemberCustomerRequest(request, env = {}) {
 async function handleAdminMutationLease(request, env) {
   if (!internalAuthorized(request) || !env.CUSTOMER_REQUEST_MUTATION?.idFromName || !env.CUSTOMER_REQUEST_MUTATION?.get) return fail(404, "NOT_FOUND");
   const body = await request.json().catch(() => null); const recordId = safeText(body?.record_id, 40); const operationId = safeText(body?.operation_id, 100);
-  if (!/^rec[A-Za-z0-9]{10,32}$/.test(recordId) || (body?.action !== "inspect" && !operationId) || !["begin", "prepare", "write_started", "resume", "item_started", "mark_item", "reconcile_item", "finish", "inspect", "reconcile"].includes(body?.action)) return fail(400, "INVALID_REQUEST");
-  const id = env.CUSTOMER_REQUEST_MUTATION.idFromName(recordId);
+  const ownerJobScope = body?.scope?.type === "owner_job_request" && typeof body.scope.job_id === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/.test(body.scope.job_id) && body.record_id === undefined;
+  if (body?.scope !== undefined && (!ownerJobScope || Object.keys(body.scope).some(key => !["type", "job_id"].includes(key)))) return fail(400, "INVALID_REQUEST");
+  if ((!ownerJobScope && !/^rec[A-Za-z0-9]{10,32}$/.test(recordId)) || (body?.action !== "inspect" && !operationId) || !["begin", "prepare", "write_started", "resume", "item_started", "mark_item", "reconcile_item", "finish", "inspect", "reconcile"].includes(body?.action)) return fail(400, "INVALID_REQUEST");
+  if (ownerJobScope && (!["begin", "prepare", "write_started", "finish", "inspect", "reconcile"].includes(body.action) ||
+      (body.action !== "inspect" && (!/^[A-Za-z0-9_-]{16,100}$/.test(operationId) || !/^[a-f0-9]{64}$/.test(body.mutation_fingerprint || ""))))) return fail(400, "INVALID_REQUEST");
+  const id = env.CUSTOMER_REQUEST_MUTATION.idFromName(ownerJobScope ? "owner_job_request:" + body.scope.job_id : recordId);
   const response = await env.CUSTOMER_REQUEST_MUTATION.get(id).fetch("https://mutation/" + body.action, { method: "POST", body: JSON.stringify({ action: body.action, operation_id: operationId, status: body.status, mutation_fingerprint: body.mutation_fingerprint, readback_verified: body.readback_verified === true, item_key: safeText(body.item_key, 200) }) }).catch(() => null);
   if (!response) return fail(503, "REQUEST_MUTATION_UNAVAILABLE");
   return new Response(response.body, { status: response.status, headers: response.headers });

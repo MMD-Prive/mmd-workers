@@ -1,16 +1,27 @@
-name: Release Admin Job Board matching only
+name: Release Admin Job Board scoped changes
 
 on:
   pull_request:
     paths:
       - 'scripts/admin-job-board-matching-release*'
+      - 'scripts/admin-job-board-owner-client-release*'
       - '.github/workflows/deploy-admin-job-board-matching-code-only.yml'
       - 'admin-worker/src/applicant-matching.js'
       - 'admin-worker/src/applicant-matching-page.js'
+      - 'admin-worker/src/by-your-request-admin.js'
+      - 'admin-worker/src/job-board-owner-request-create.js'
   workflow_dispatch:
     inputs:
+      scope:
+        description: 'Reviewed Job Board scope; each launcher fixes its live baseline and runtime allowlist'
+        type: choice
+        required: true
+        default: matching
+        options:
+          - matching
+          - owner_client_binding
       production_approved:
-        description: 'Owner approval for Job Board matching and owner customer-message display; preserve live Admin configuration'
+        description: 'Owner approval for the selected Job Board scope; preserve live Admin configuration'
         type: boolean
         required: true
         default: false
@@ -50,6 +61,8 @@ jobs:
         run: |
           node --test scripts/admin-job-board-matching-release.test.mjs scripts/admin-current-session-code-only.test.mjs scripts/admin-production-approval.test.mjs
           node scripts/admin-job-board-matching-release.mjs --test-bundle
+          node --test scripts/admin-job-board-owner-client-release.test.mjs
+          node scripts/admin-job-board-owner-client-release.mjs --test-bundle
 
   production-approval:
     if: github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha
@@ -75,26 +88,28 @@ jobs:
         with:
           node-version: '22.23.5'
       - run: npm install --global wrangler@4.173.1 --no-audit --no-fund
-      # The launcher fixes runtime source 691baa4bf885a916ef78bacb6960ba05199e27e4
-      # over live baseline 7cc51b7b48fa91107627ed5d328e6106cf88492b.
-      - name: Release reviewed matching modules over pinned live Admin with no config or business writes
+      # Each launcher reconstructs its pinned live source and overlays only
+      # the selected scope's reviewed Job Board modules.
+      - name: Release the reviewed Job Board scope over pinned live Admin
         env:
           GH_TOKEN: ${{ github.token }}
           PRODUCTION_APPROVED: ${{ inputs.production_approved }}
           PRODUCTION_ENVIRONMENT_NAME: mmd-production-mutation
           APPROVAL_REF: ${{ inputs.approval_ref }}
           APPROVED_SHA: ${{ inputs.approved_sha }}
-          EXPECTED_VERSION: c09ae622-b5c3-484a-b898-a5dbc6556e43
-          EXPECTED_DEPLOYMENT: 8fc31cca-f355-4d31-ac15-7753cc1096bd
+          EXPECTED_VERSION: ${{ inputs.scope == 'owner_client_binding' && '4a1c84e7-4512-45d8-bcc1-1200a1e9b40d' || 'c09ae622-b5c3-484a-b898-a5dbc6556e43' }}
+          EXPECTED_DEPLOYMENT: ${{ inputs.scope == 'owner_client_binding' && 'e944fbe7-ff0c-49c1-98ba-7283168a28cf' || '8fc31cca-f355-4d31-ac15-7753cc1096bd' }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ROUTES_API_TOKEN: ${{ secrets.CLOUDFLARE_ROUTES_API_TOKEN }}
           WRANGLER_SEND_METRICS: 'false'
-        run: node scripts/admin-job-board-matching-release.mjs --execute-approved
+        run: node scripts/${{ inputs.scope == 'owner_client_binding' && 'admin-job-board-owner-client-release.mjs' || 'admin-job-board-matching-release.mjs' }} --execute-approved
       - name: Save sanitized scoped release receipt
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: admin-job-board-matching-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/admin-job-board-matching-receipt.json
+          path: |
+            ${{ runner.temp }}/admin-job-board-matching-receipt.json
+            ${{ runner.temp }}/admin-job-board-owner-client-receipt.json
           if-no-files-found: ignore
           retention-days: 90

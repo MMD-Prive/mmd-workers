@@ -18,11 +18,12 @@ on:
         type: string
         required: true
       scope:
-        description: 'Release scope; customer message keeps every other source file on the reviewed live version'
+        description: 'Release scope; scoped Job Board changes preserve the reviewed live source and configuration'
         type: choice
         options:
           - full
           - job_board_customer_message
+          - job_board_owner_client
         required: true
         default: full
       expected_version:
@@ -96,6 +97,12 @@ jobs:
       - name: Install pinned Wrangler
         run: npm install --global wrangler@4.128.0 --no-audit --no-fund
 
+      - name: Validate the isolated owner-client panel and source preservation
+        if: inputs.scope == 'job_board_owner_client'
+        run: |
+          npm ci --prefix .. --ignore-scripts --no-audit --no-fund
+          node --test ../scripts/prepare-immigrate-job-board-owner-client.test.mjs
+
       - name: Verify the active version, bindings and config before upload
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.IMMIGRATE_CODE_DEPLOY_TOKEN }}
@@ -104,7 +111,12 @@ jobs:
       - name: Prepare the selected source scope without changing the approved checkout
         env:
           RELEASE_SCOPE: ${{ inputs.scope }}
-        run: node ../scripts/prepare-immigrate-job-board-message.mjs
+        run: |
+          if [[ "$RELEASE_SCOPE" == 'job_board_owner_client' ]]; then
+            node ../scripts/prepare-immigrate-job-board-owner-client.mjs
+          else
+            node ../scripts/prepare-immigrate-job-board-message.mjs
+          fi
 
       - name: Validate the exact Worker bundle without upload
         run: wrangler versions upload --dry-run --keep-vars --config "$IMMIGRATE_RELEASE_CONFIG"
