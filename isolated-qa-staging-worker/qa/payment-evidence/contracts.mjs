@@ -62,14 +62,14 @@ export async function runEvidenceContracts(api,admin){
  await run("/qa/renewal/current",Response.json({ok:true,simulation:true,tier:"Premium",expiresAt:"2027-01-01",example:2500}),"POST",signed);
  check("verified quote pass only on renewal contract",(await event("renewal-read")).reason==="renewal_ready");
  const trial={slip:{job:"QA-C",ref:"QA-C-deposit",simulationOnly:true},row:{state:"review"}};
- await recordJobTrialEvidence(env,trial);
+ await recordJobTrialEvidence(env,trial,()=>++tick);
  check("received simulated slip not confirmed",(await event("job-deposit")).outcome==="observed");
- await recordJobTrialEvidence(env,{...trial,row:{state:"confirmed"}});
+ await recordJobTrialEvidence(env,{...trial,row:{state:"confirmed"}},()=>++tick);
  check("validated confirmed synthetic receipt",(await event("job-deposit")).reason==="qa_job_confirmed");
  check("non-QA job rejected",!await recordJobTrialEvidence(env,{slip:{job:"customer",ref:"real",simulationOnly:false}}));
- await recordBlackCardEvidence(env,{active:false,ref:otherRef});
+ await recordBlackCardEvidence(env,{active:false,ref:otherRef},false,()=>++tick);
  check("Black Card pending distinct from paid",(await event("blackcard-status")).outcome==="blocked");
- await recordBlackCardEvidence(env,{active:true,ref:otherRef},true);
+ await recordBlackCardEvidence(env,{active:true,ref:otherRef},true,()=>++tick);
  check("Companion saved is separate",(await event("blackcard-choice")).reason==="companion_saved");
  const count=data.size;
  await run("/qa/kenji-membership/signup/start",start(),"POST",signed,{QA_PAYMENT_EVIDENCE_ENABLED:"false"});
