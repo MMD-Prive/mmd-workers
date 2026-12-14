@@ -1,6 +1,7 @@
 import { handleShortlist, requireOwner, securityHeaders } from './index.js';
 import { renderOwnerPage } from './owner-page.js';
 import { partnerModelsPage } from './partner-models-page.js';
+import { curatedPresentationPage } from './curated-presentation-page.js';
 import { MMD_2027_LOGO, MMD_2027_TOUCH_ICON } from '../../shared/mmd-2027-brand-assets.mjs';
 
 const OWNER_PAGE = '/internal/admin/model-selections';
@@ -9,7 +10,10 @@ export default {
   async fetch(request, env) {
     const path = new URL(request.url).pathname.replace(/\/+$/, '');
     let response;
-    if (path === '/partner/models') {
+    if (path === '/partner/models' && ['member','guest'].includes(new URL(request.url).searchParams.get('curated'))) {
+      const nonce=crypto.randomUUID();
+      response=['GET','HEAD'].includes(request.method)?new Response(request.method==='HEAD'?null:curatedPresentationPage(nonce,MMD_2027_LOGO),{headers:{...securityHeaders,'content-type':'text/html; charset=utf-8','content-security-policy':"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; img-src 'self' blob: "+MMD_2027_LOGO+"; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"}}):Response.json({ok:false,error:'method_not_allowed'},{status:405,headers:securityHeaders});
+    } else if (path === '/partner/models') {
       const nonce = crypto.randomUUID();
       const html = partnerModelsPage.replace(/<script(\s|>)/g, '<script nonce="' + nonce + '"$1');
       response = ['GET', 'HEAD'].includes(request.method)
