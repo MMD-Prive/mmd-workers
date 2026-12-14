@@ -1,0 +1,169 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readFile, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { runInNewContext } from "node:vm";
+
+import { BASELINE_SHA256, OUTPUT_SHA256, buildR5LiveBundle, sha256, writeR5LiveBundle } from "./patch-r5-live-bundle.mjs";
+import { liffPrimaryBootstrapHtml as sourceBootstrap } from "../src/index.js";
+
+// The integration gate requires the actual pinned download, never a reduced
+// fixture or a freshly rebuilt repository bundle. No provider calls are made.
+assert.ok(process.env.MODEL_R5_LIVE_BASELINE, "set MODEL_R5_LIVE_BASELINE to the downloaded production entry.js");
+const baseline = await readFile(process.env.MODEL_R5_LIVE_BASELINE);
+const result = buildR5LiveBundle(baseline);
+const load = (bytes) => import("data:text/javascript;base64," + bytes.toString("base64"));
+const original = await load(baseline);
+const candidate = await load(result.bytes);
+const enabled = { MODEL_R5_FOLD_ENABLED: "true" };
+const root = "https://www.mmdbkk.com/sigil/model/dashboard";
+const scriptOf = (html) => html.match(/<script>([\s\S]*?)<\/script>/)[1];
+
+async function runBootstrap(html, { origin = "https://www.mmdbkk.com", status = 200, body = { ok: true } } = {}) {
+  const events = [], redirects = [], requests = [];
+  const nodes = Object.fromEntries(["status", "session-pill", "fallback", "detail", "loading-meter"].map((id) => [id, { hidden: false, textContent: "", addEventListener() {} }]));
+  await runInNewContext(scriptOf(html), {
+    URL, URLSearchParams, setTimeout, clearTimeout, AbortController,
+    document: { getElementById: (id) => nodes[id] },
+    window: {
+      liff: {
+        init: async () => { events.push("init"); await Promise.resolve(); events.push("ready"); },
+        getIDToken: () => { events.push("token"); return "SYNTHETIC_NO_REAL_CREDENTIAL"; },
+      },
+      location: { origin, replace: (url) => { events.push("redirect"); redirects.push(url); } },
+    },
+    fetch: async (url, options) => {
+      events.push("exchange"); requests.push({ url, options });
+      return { status, ok: status >= 200 && status < 300, json: async () => body };
+    },
+  });
+  return { events, redirects, requests };
+}
+
+test("pinned live build is deterministic and applies exactly twelve replacements", () => {
+  assert.equal(sha256(baseline), BASELINE_SHA256);
+  assert.equal(sha256(result.bytes), OUTPUT_SHA256);
+  assert.deepEqual(buildR5LiveBundle(baseline), result);
+  assert.equal(result.manifest.baseline_bytes, 422441);
+  assert.equal(result.manifest.output_bytes, 424358);
+  assert.equal(result.manifest.edits.length, 12);
+  assert.deepEqual(result.manifest.replacement_counts.map((item) => [item.expected, item.actual]), [[1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [3, 3], [1, 1]]);
+  assert.equal(result.manifest.source_rebuild, false);
+  assert.deepEqual(Object.keys(candidate).sort(), Object.keys(original).sort());
+});
+
+test("all bytes outside the declared edits, including the deployed Fold wrapper, are retained", () => {
+  let before = 0, after = 0;
+  for (const edit of result.manifest.edits) {
+    assert.deepEqual(result.bytes.subarray(after, edit.output_offset), baseline.subarray(before, edit.baseline_offset));
+    before = edit.baseline_offset + edit.removed_bytes;
+    after = edit.output_offset + edit.added_bytes;
+  }
+  assert.deepEqual(result.bytes.subarray(after), baseline.subarray(before));
+  const marker = Buffer.from("// ../../../../../private/tmp/fold-release-checked/fold-dashboard.js");
+  assert.deepEqual(result.bytes.subarray(result.bytes.indexOf(marker)), baseline.subarray(baseline.indexOf(marker)));
+});
+
+test("unknown, modified, truncated and already patched baselines fail closed", () => {
+  for (const changed of [Buffer.from("repository rebuild"), Buffer.concat([baseline, Buffer.from("\n")]), baseline.subarray(0, baseline.length - 1), result.bytes]) {
+    assert.throws(() => buildR5LiveBundle(changed), /baseline SHA-256 mismatch/);
+  }
+  const changed = Buffer.from(baseline);
+  changed[0] ^= 1;
+  assert.throws(() => buildR5LiveBundle(changed), /baseline SHA-256 mismatch/);
+});
+
+test("default-off bootstrap and protected explicit contexts match the deployed module exactly", () => {
+  for (const suffix of ["", "?flow=verify", "?liff.state=%3Fflow%3Dverify", "?MODEL_R5_FOLD_ENABLED=true"]) {
+    const request = new Request(root + suffix);
+    for (const env of [undefined, {}, { MODEL_R5_FOLD_ENABLED: "false" }, { MODEL_R5_FOLD_ENABLED: true }]) {
+      assert.equal(candidate.liffPrimaryBootstrapHtml(request, env), original.liffPrimaryBootstrapHtml(request));
+    }
+  }
+  for (const suffix of [
+    "?intent=job_board&job_id=JOB-123", "?activation=signed", "?flow=apply", "?source=model_wish", "?launch=pwa",
+    "?return_to=console", "?return_to=%2Fsigil%2Fconfirm%2Fjob-model%3Ft%3Dsynthetic", "?next=%2Fprofile",
+    "?handoff=job-confirmed&session_id=sess_synthetic1234", "?briefs=1", "/jobs", "/wish",
+    "?liff.state=%2Fpartner-login%3Fflow%3Dverify", "?liff_state=%2Fprofile", "?liff.state=%3Fnext%3D%252Fprofile",
+    "?liff.state=%2F&liff_state=%2Fpartner-login",
+  ]) {
+    const request = new Request(root + suffix);
+    assert.equal(candidate.liffPrimaryBootstrapHtml(request, enabled), original.liffPrimaryBootstrapHtml(request), suffix);
+    assert.equal(scriptOf(candidate.liffPrimaryBootstrapHtml(request, enabled)), scriptOf(sourceBootstrap(request, enabled)), suffix);
+  }
+  for (const cookie of ["mmd_model_selected_job_session=sess_synthetic1234", "mmd_model_selected_job=%2Fsigil%2Fconfirm%2Fjob-model%3Ft%3Dsynthetic"]) {
+    const request = new Request(root, { headers: { cookie } });
+    assert.equal(candidate.liffPrimaryBootstrapHtml(request, enabled), original.liffPrimaryBootstrapHtml(request));
+  }
+});
+
+test("actual patched callback executes the SDK and successful exchange before Fold, matching source", async () => {
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("unexpected Webflow request before verification"); };
+  try {
+    for (const host of ["mmdbkk.com", "www.mmdbkk.com"]) {
+      for (const environment of ["published", "review", "developing"]) {
+        for (const cookie of ["", "mmd_liff_boot=1; mmd_model_session_v1=SYNTHETIC_HINT_ONLY"]) {
+          const url = new URL(`https://${host}/sigil/model/dashboard`);
+          url.searchParams.set("liff.state", `/?flow=verify&source=model_login&liff_env=${environment}`);
+          const request = new Request(url, { headers: { cookie, "user-agent": "Line/15.0.0" } });
+          const response = await candidate.default.fetch(request, enabled);
+          assert.equal(response.status, 200);
+          assert.equal(response.headers.get("location"), null);
+          assert.equal(response.headers.get("x-mmd-model-entry"), "liff-primary-preboot-v1");
+          const html = await response.text();
+          assert.equal(scriptOf(html), scriptOf(sourceBootstrap(request, enabled)));
+          const run = await runBootstrap(html, { origin: url.origin });
+          assert.deepEqual(run.events, ["init", "ready", "token", "exchange", "redirect"]);
+          assert.equal(run.requests[0].url, "/v1/model/liff/exchange");
+          assert.equal(run.requests[0].options.credentials, "include");
+          assert.ok(run.requests[0].options.signal instanceof AbortSignal);
+          assert.deepEqual(run.redirects, ["/sigil/model/console/fold" + (environment === "published" ? "" : `?liff_env=${environment}`)]);
+          assert.equal(new URL(run.redirects[0], url).origin, url.origin);
+        }
+      }
+    }
+    const html = candidate.liffPrimaryBootstrapHtml(new Request(root), enabled);
+    for (const reply of [{ status: 401, body: { ok: false } }, { status: 202, body: { ok: false, state: "identity_review_required" } }, { status: 202, body: { ok: true } }, { status: 200, body: { ok: true, state: "identity_review_required" } }, { status: 200, body: null }]) {
+      assert.deepEqual((await runBootstrap(html, reply)).redirects, []);
+    }
+  } finally { globalThis.fetch = oldFetch; }
+});
+
+test("flag-off Webflow response and Partner callback remain deployed behavior", async () => {
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response("<!doctype html><html><body>deployed presentation</body></html>", { headers: { "content-type": "text/html" } });
+  try {
+    for (const request of [new Request(root), new Request(root + "?liff.state=%3Fliff_env%3Dpublished", { headers: { cookie: "mmd_liff_boot=1" } })]) {
+      const a = await original.default.fetch(request, {});
+      const b = await candidate.default.fetch(request, {});
+      assert.equal(b.status, a.status);
+      assert.deepEqual([...b.headers], [...a.headers]);
+      assert.equal(await b.text(), await a.text());
+    }
+    const partner = new Request("https://mmdbkk.com/sigil/model/dashboard?liff.state=%2Fpartner-login%3Fflow%3Dverify");
+    const a = await original.default.fetch(partner, {});
+    const b = await candidate.default.fetch(partner, enabled);
+    assert.equal(await b.text(), await a.text());
+    assert.equal(b.headers.get("x-mmd-model-entry"), "partner-liff-primary");
+  } finally { globalThis.fetch = oldFetch; }
+});
+
+test("artifact writer preserves baseline and refuses conflicting or in-place output", async () => {
+  const temp = await mkdtemp(join(tmpdir(), "model-r5-live-patch-"));
+  try {
+    const input = join(temp, "baseline.mjs"), output = join(temp, "patched.mjs");
+    await writeFile(input, baseline);
+    const written = await writeR5LiveBundle(input, output);
+    assert.equal(written.output_sha256, OUTPUT_SHA256);
+    assert.deepEqual(await readFile(input), baseline);
+    assert.deepEqual(await readFile(output), result.bytes);
+    assert.deepEqual(await writeR5LiveBundle(input, output), written);
+    await assert.rejects(writeR5LiveBundle(input, input), /never overwrite the production baseline/);
+    const conflicting = join(temp, "conflicting.mjs");
+    await writeFile(conflicting, "keep");
+    await assert.rejects(writeR5LiveBundle(input, conflicting), /existing output differs/);
+    assert.equal(await readFile(conflicting, "utf8"), "keep");
+  } finally { await rm(temp, { recursive: true, force: true }); }
+});

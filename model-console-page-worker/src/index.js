@@ -1,5 +1,6 @@
 import candidateHtml from "./artifacts/candidate.html";
 import rollbackHtml from "./artifacts/rollback.html";
+import { isR5FoldPath, r5ShellResponse, serveR5Asset } from "./r5-routes.js";
 
 const WEBFLOW_ORIGIN = "https://mmdprive.webflow.io";
 const CANONICAL_PATH = "/sigil/model/console";
@@ -7,7 +8,7 @@ const PRODUCTION_HOSTS = new Set(["mmdbkk.com", "www.mmdbkk.com"]);
 const RELEASES = new Map([
   ["candidate", {
     html: candidateHtml,
-    sha256: "115fd0024829a53fa9a4344c36922dbca41b5fdebab1afd5d17d0f0fb353b928",
+    sha256: "e7fb0ace722b8b4215617bbfc7fdc3a4523a81aa85976b90de6882c30356f493",
   }],
   ["rollback", {
     html: rollbackHtml,
@@ -113,6 +114,12 @@ export default {
 
     if (LEGACY_PATHS.has(url.pathname.toLowerCase())) {
       return canonicalRedirect(request, url);
+    }
+
+    if (env?.MODEL_R5_FOLD_ENABLED === "true") {
+      if (isR5FoldPath(path)) return r5ShellResponse(method);
+      const asset = await serveR5Asset(request, env);
+      if (asset) return asset;
     }
 
     if (path !== CANONICAL_PATH) {

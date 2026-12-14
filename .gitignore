@@ -6,6 +6,8 @@ dist
 *.dev.vars
 .env
 .env.*
+/.build-r5/
+/.r5-*.log
 
 # Next.js build output
 .next/

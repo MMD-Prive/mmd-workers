@@ -1,0 +1,171 @@
+{
+  "recorded_at": "2026-12-14T08:51:45.060481+00:00",
+  "assets": [
+    {
+      "name": "tart-opening-public-r5.png",
+      "status": 200,
+      "bytes": 2061112,
+      "sha256": "81bef56ecfccdb249c6a3ff8529caef7b6b3a91e919d751c9d0f2ee84cf46d40",
+      "verified": true
+    },
+    {
+      "name": "tart-dash-public-r5.png",
+      "status": 200,
+      "bytes": 2096484,
+      "sha256": "4a292390339c18c47b77bc2bdf37ca2e9eac299620072aed8a91e996de3ffded",
+      "verified": true
+    },
+    {
+      "name": "tart-avatar-public-r5.png",
+      "status": 200,
+      "bytes": 1348989,
+      "sha256": "87b02dcc51751d311b8a866d2d74b97b07af233e64c5ba0e8237437b2d02f325",
+      "verified": true
+    },
+    {
+      "name": "tart-ask-public-r5.png",
+      "status": 200,
+      "bytes": 2096812,
+      "sha256": "8a733451d6b25e64d62218c8201a67060b3f78adb8dba21460a570b744b3f229",
+      "verified": true
+    },
+    {
+      "name": "tart-opening-sigil-r5.png",
+      "status": 200,
+      "bytes": 1795113,
+      "sha256": "acd1a2e602a1f258173bfca711ea7ed0e2e745b4d597b6d3c02721c1537ccba1",
+      "verified": true
+    },
+    {
+      "name": "tart-dash-sigil-r5.png",
+      "status": 200,
+      "bytes": 1753191,
+      "sha256": "28bb549756dcea0c7f3f0155243003838ef97673c75a8465dee031ffc49a12aa",
+      "verified": true
+    },
+    {
+      "name": "tart-avatar-sigil-r5.png",
+      "status": 200,
+      "bytes": 1315635,
+      "sha256": "51739c7572f8e95c5001709638273f8db2413b1b8b309465f5b609bed0282ef5",
+      "verified": true
+    },
+    {
+      "name": "tart-ask-sigil-r5.png",
+      "status": 200,
+      "bytes": 1840898,
+      "sha256": "03dcff34c48be1f56bf0119b66574d6b7159041671cd72e6131b23265d528e40",
+      "verified": true
+    },
+    {
+      "name": "MMD-2027-Wine-Red.svg",
+      "status": 200,
+      "bytes": 6822,
+      "sha256": "4e8c4f2fdac153584e0d36b3ac8bb4f6058aebb79fab0208f5830e3586e7da08",
+      "verified": true
+    },
+    {
+      "name": "SIGIL-2027-App-Logo.png",
+      "status": 200,
+      "bytes": 187964,
+      "sha256": "3e252945ef6f3bac7bba3ab7204b3b9f53504c4fe3d071b6646535b73571d694",
+      "verified": true
+    },
+    {
+      "name": "inter-regular-BMa5IoM-.ttf",
+      "status": 200,
+      "bytes": 324820,
+      "sha256": "1b08e7fc267a5c7e1d614100f604b83e7e8a0be241f0f288faa2b3ac93a683ba",
+      "verified": true
+    },
+    {
+      "name": "inter-semibold-BEUPqj-s.ttf",
+      "status": 200,
+      "bytes": 326048,
+      "sha256": "e7a1aaf7eda9f2fad4131725fa556265ec75ca7b2d756260173a040363e8d4f7",
+      "verified": true
+    },
+    {
+      "name": "noto-thai-thai-DvQ_ZkZP.woff2",
+      "status": 200,
+      "bytes": 26916,
+      "sha256": "0558c7649eb1625372943ac6ec3f7bf672da383754dc22dc868d68e2b006526c",
+      "verified": true
+    },
+    {
+      "name": "sigil-wall-RhKnl0AA.webp",
+      "status": 200,
+      "bytes": 19796,
+      "sha256": "a81acf8312a5b4a15116e5b45e402e325dd67598f98f1856798fbcef1b046417",
+      "verified": true
+    },
+    {
+      "name": "r5-home.css",
+      "status": 200,
+      "bytes": 111912,
+      "sha256": "3c763e16ba44bb222ce7e980eac711f07c8ccfd74fb187e8c880d584f859acd6",
+      "verified": true
+    },
+    {
+      "name": "r5-console.css",
+      "status": 200,
+      "bytes": 9990,
+      "sha256": "c436c118ac0764a87718d69d63e8c548586f0b269d775cdba00986420c250908",
+      "verified": true
+    },
+    {
+      "name": "r5-worker.css",
+      "status": 200,
+      "bytes": 5716,
+      "sha256": "48f9eccbc8bac1cad654e4c75fb3045798b1e21542ce4700e69e5e6457b78ac4",
+      "verified": true
+    },
+    {
+      "name": "r5-profile.css",
+      "status": 200,
+      "bytes": 2613,
+      "sha256": "280b8b457514afcc865ce10fa0fd1efae47305a1ab8b2c02ad68b8086ce6fb10",
+      "verified": true
+    },
+    {
+      "name": "r5-opening.js",
+      "status": 200,
+      "bytes": 633,
+      "sha256": "fc590122ad9af758a50f9b8074649a19c61a027f3c6620125ca20b2b1d15d3f2",
+      "verified": true
+    },
+    {
+      "name": "r5-fold-runtime.js",
+      "status": 200,
+      "bytes": 40758,
+      "sha256": "840a83414f7d64e54a3d4dfd03d2e429167ad4b8c942d30192b5391a8cae6415",
+      "verified": true
+    }
+  ],
+  "checks": [
+    {
+      "name": "verify",
+      "status": 200,
+      "sha256": "1ae5e730d39a750116b24911ea894ba47f5c02cbff7a6a9ecea719fa158d1fd2",
+      "passed": true
+    },
+    {
+      "name": "fold",
+      "status": 200,
+      "sha256": "81f100d47a516235628fc99c211d5a8ddf05f49bef7f2138fb78ba9fc051e9d0",
+      "passed": true
+    },
+    {
+      "name": "profile_unsigned",
+      "status": 401,
+      "sha256": "e0eb20a1b8c1df30ed8262b68c977c155a35e948277082627ccafa31e7a90a07",
+      "passed": true
+    }
+  ],
+  "browser": {
+    "unsigned_fold": "showed return to LINE verification; no private data",
+    "line_entry": "official MY MODEL smartphone QR handoff observed; not authenticated"
+  },
+  "actual_line": "pending",
+  "authenticated_data": "not_tested"
+}

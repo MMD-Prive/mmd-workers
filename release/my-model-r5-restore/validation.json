@@ -1,0 +1,190 @@
+{
+  "recorded_at": "2026-12-14T08:44:52.107812+00:00",
+  "checks": {
+    "focused_local": {
+      "passed": 73,
+      "failed": 0
+    },
+    "existing_dashboard_regressions": {
+      "passed": 70,
+      "failed": 0
+    },
+    "staging_live": {
+      "unsigned_http": "passed",
+      "asset_hashes": "20/20 passed",
+      "browser_auth_gate": "passed; displayed LINE verification link without private data",
+      "actual_line": "direct Staging entry reaches identity-review hold; awaiting the owner existing Model account for Fold and business-data acceptance"
+    },
+    "real_line": "pending correct Model account; no bypass or new identity binding",
+    "production_traffic": "unchanged; original Presentation and Console versions re-read at 100% after latest Staging deployment",
+    "ci_code_commit": {
+      "sha": "dad548ef4367f4225bdbea9292d28840fbf886d3",
+      "success": 10,
+      "skipped": 1,
+      "failed": 0
+    },
+    "latest_staging_tests": {
+      "passed": 15,
+      "failed": 0,
+      "skipped": 0
+    },
+    "ci_latest_code_commit": {
+      "sha": "8f72e877e64d96b94121ea30f156ac89c03cb6c9",
+      "success": 10,
+      "skipped": 1,
+      "failed": 0
+    }
+  },
+  "actual_line_attempts": [
+    {
+      "attempt": 1,
+      "reported_attempt_date": "2026-12-14",
+      "entry_context": "User reported scanning the official Staging miniapp entry in LINE.",
+      "reported_entry": "https://miniapp.line.me/2010864854-N34SgCqq/r5-qa?flow=verify",
+      "expected_landing": "/sigil/model/dashboard/r5-qa/fold",
+      "result": "failed_expected_landing",
+      "evidence_type": "user-supplied mobile screenshot",
+      "screenshot": {
+        "format": "webp",
+        "width": 591,
+        "height": 1280,
+        "bytes": 37350,
+        "sha256": "a4ef85dc1ad65648725f9e48a2b08c4954e02e439542bce41eaa0f6fae81b11f",
+        "raw_image_committed": false,
+        "visible_device_clock": "15:59",
+        "capture_date_and_timezone_proven": false
+      },
+      "visible_observations": [
+        "Host label mmdbkk.com",
+        "Title MY MODEL · พื้นที่ของคุณ",
+        "Legacy cream DIGITAL MODEL WORKSPACE presentation",
+        "Made in Webflow badge",
+        "Account-connected message displayed; this alone does not prove authentication or ownership"
+      ],
+      "full_landing_url_visible": false,
+      "candidate_version_proven": false,
+      "root_cause": "Not established by this screenshot",
+      "acceptance_pending": [
+        "Successful LINE identity/token exchange",
+        "Same model account and owner binding",
+        "Correct r5 Fold landing",
+        "Public / SĪGIL entitlements and cross-account isolation",
+        "Jobs and operational Console access",
+        "Profile access",
+        "Work history and income access",
+        "Reopening the same link"
+      ],
+      "production_release_gate": "held; requires corrected Staging and actual LINE evidence"
+    },
+    {
+      "attempt": 2,
+      "observed_at_utc": "2026-12-14T09:15:46.369783+00:00",
+      "evidence_type": "live cloud browser, actual LINE account login continuation",
+      "entry": "https://mmdbkk.com/sigil/model/dashboard/r5-qa",
+      "staging_version": "5cd5c3ba-df3a-47b7-bcef-28d40078040b",
+      "result": "failed_expected_landing",
+      "observed_callback_origin": "https://mmdbkk.com",
+      "observed_callback_path": "/sigil/model/dashboard",
+      "observed_liff_state": "/r5-qa",
+      "oauth_response_parameter_names_present": [
+        "code",
+        "state",
+        "liffClientId",
+        "liffRedirectUri"
+      ],
+      "oauth_values_recorded": false,
+      "observed_title": "MY MODEL · พื้นที่ของคุณ",
+      "visible_legacy_marker": "Made in Webflow",
+      "model_token_exchange_verified": false,
+      "actual_model_identity_verified": false,
+      "production_changed": false,
+      "finding": "The Published MINIAPP SDK rewrote the explicit stage redirect URI into the configured primary URL with a nested path and no flow=verify. The primary served the legacy Webflow page."
+    },
+    {
+      "attempt": 3,
+      "observed_at_utc": "2026-12-14T09:25:05.815884+00:00",
+      "evidence_type": "live cloud browser with existing LINE login context",
+      "entry": "https://mmdbkk.com/sigil/model/dashboard/r5-qa",
+      "staging_version": "5f27a630-ab05-4637-8828-74412dd80224",
+      "observed_final_origin": "https://mmdbkk.com",
+      "observed_final_path": "/sigil/model/dashboard/r5-qa",
+      "observed_title": "MY MODEL",
+      "visible_state": "identity_review_required",
+      "visible_message": "MMD กำลังตรวจสอบการเชื่อมข้อมูลเดิม ไม่ต้องสมัครซ้ำครับ",
+      "result": "identity_review_gate_preserved; Fold acceptance pending correct existing Model account",
+      "legacy_webflow_page_observed": false,
+      "fresh_oauth_round_trip_proven": false,
+      "canonical_model_access_granted": false,
+      "account_details_recorded": false,
+      "owner_clarification": "The prior attempt used the existing browser account; the owner is preparing a different account already used for MY MODEL. No identity binding was changed.",
+      "production_changed": false
+    }
+  ],
+  "artifacts": {
+    "staging-entry.mjs": {
+      "sha256": "970977ed02306c778aa85aaaad2ec8015974153f4b2682b65d5955b150cb22eb",
+      "bytes": 48612
+    },
+    "console-entry.mjs": {
+      "sha256": "fde805edfd50ca331d2db9a4705f90af5baf9d1896792663904063a9a442a1f8",
+      "bytes": 604615
+    },
+    "dashboard-entry.mjs": {
+      "sha256": "9d864568b51f780205658fba057afc1c28fd14be262318e37cfe060b2bbced73",
+      "bytes": 424358
+    }
+  },
+  "r5_asset_count": 20,
+  "r5_asset_bytes": 15372198,
+  "runtime_asset": {
+    "name": "r5-fold-runtime.js",
+    "key": "r5/840a83414f7d64e54a3d4dfd03d2e429167ad4b8c942d30192b5391a8cae6415",
+    "sha256": "840a83414f7d64e54a3d4dfd03d2e429167ad4b8c942d30192b5391a8cae6415",
+    "bytes": 40758
+  },
+  "staging_entry_correction": {
+    "recorded_at": "2026-12-14T09:08:02.243395+00:00",
+    "scope": "existing Staging Verify document only",
+    "source_sha256": "a28c9cc9f49f1137320f1afeb059b3600df354b56680f315641dd767f58888b7",
+    "bytes": 48291,
+    "direct_entry": "https://mmdbkk.com/sigil/model/dashboard/r5-qa",
+    "explicit_line_login_redirect_uri": "https://mmdbkk.com/sigil/model/dashboard/r5-qa",
+    "local_staging_tests": {
+      "passed": 12,
+      "failed": 0
+    },
+    "candidate_primary_entry_regressions": {
+      "passed": 10,
+      "failed": 0
+    },
+    "deployed": true,
+    "actual_line": "failed expected landing; MINIAPP SDK converted explicit redirect URI back to configured primary with nested staging path",
+    "published_miniapp_primary_changed": false,
+    "production_changed": false,
+    "version_id": "5cd5c3ba-df3a-47b7-bcef-28d40078040b",
+    "source_readback_exact": true
+  },
+  "staging_primary_handoff_correction": {
+    "recorded_at": "2026-12-14T09:19:51.218945+00:00",
+    "scope": "existing Staging Verify GET/HEAD only",
+    "source_sha256": "970977ed02306c778aa85aaaad2ec8015974153f4b2682b65d5955b150cb22eb",
+    "bytes": 48612,
+    "fixed_line_login_redirect_uri": "https://mmdbkk.com/sigil/model/dashboard/r5-qa?flow=verify",
+    "only_expired_navigation_hint": "mmd_liff_boot; Path=/",
+    "auth_and_selected_job_cookies_preserved": true,
+    "local_staging_tests": {
+      "passed": 15,
+      "failed": 0,
+      "skipped": 0,
+      "includes_preserved_live_bundle_cookie_transition": true
+    },
+    "deployed": true,
+    "actual_line": "live direct Staging entry reached identity_review_required for the existing browser account; user confirmed a different Model account will be used",
+    "production_changed": false,
+    "version_id": "5f27a630-ab05-4637-8828-74412dd80224",
+    "source_commit": "8f72e877e64d96b94121ea30f156ac89c03cb6c9",
+    "source_readback_exact": true,
+    "fresh_oauth_callback_reobserved": false
+  },
+  "next_required_step": "Owner opens direct Staging in LINE using their existing MY MODEL account and provides the final Verify/Fold result. Jobs, profile, income and Public/SĪGIL acceptance remain pending."
+}

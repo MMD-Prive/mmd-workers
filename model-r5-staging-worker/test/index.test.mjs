@@ -1,0 +1,400 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+import { runInNewContext } from "node:vm";
+import { CookieJar } from "jsdom";
+
+import worker, {
+  PUBLISHED_MODEL_LIFF_ID,
+  STAGING_ASSET_PREFIX,
+  STAGING_FOLD_ROOT,
+  STAGING_LINE_URL,
+  STAGING_LOGIN_REDIRECT_URI,
+  STAGING_ORIGIN,
+  STAGING_ROOT,
+  STAGING_VERIFY_URL,
+  adaptStagingVerifyHtml,
+  stagingVerifyHtml,
+} from "../src/index.js";
+import { R5_ASSET_MANIFEST } from "../../model-console-page-worker/src/r5-assets-manifest.js";
+import * as primarySource from "../../model-dashboard-presentation-worker/src/index.js";
+
+const { liffPrimaryBootstrapHtml } = primarySource;
+
+const enabled = { MODEL_R5_FOLD_ENABLED: "true" };
+const request = (path = STAGING_ROOT, init) => new Request(STAGING_ORIGIN + path, init);
+const clearNavigationHint = "mmd_liff_boot=; Path=/; Max-Age=0; Secure; SameSite=Lax";
+const primaryRoot = `${STAGING_ORIGIN}/sigil/model/dashboard`;
+const browserRequest = (jar, url, method = "GET") => new Request(url, {
+  method,
+  headers: { cookie: jar.getCookieStringSync(url) },
+});
+const responseCookies = response => response.headers.getSetCookie?.()
+  ?? (response.headers.get("set-cookie") || "").split(/,\s*(?=[^;,=]+=[^;,]*)/).filter(Boolean);
+const rememberResponseCookies = (jar, response, url) => {
+  for (const cookie of responseCookies(response)) jar.setCookieSync(cookie, url);
+};
+const primaryCallbackUrl = flow => {
+  const callback = new URL(primaryRoot);
+  callback.searchParams.set("liff.state", "/r5-qa" + (flow ? "?flow=verify" : ""));
+  return callback.href;
+};
+
+async function runVerify(html, {
+  status = 200,
+  body = { ok: true },
+  idToken = "SYNTHETIC_MODEL_IDENTITY_FOR_OFFLINE_TEST_ONLY",
+  invalidJson = false,
+  networkError = false,
+  initError = false,
+  loggedIn = true,
+  inClient = false,
+  missingSdkMethods = [],
+} = {}) {
+  const nodes = Object.fromEntries(["status", "session-pill", "fallback", "detail", "loading-meter"]
+    .map(id => [id, { hidden: false, textContent: "", addEventListener() {} }]));
+  const events = [], calls = [], redirects = [], initCalls = [], loginCalls = [], sdkChecks = [];
+  const sdk = {
+    init: async options => {
+      initCalls.push({ ...options });
+      events.push("init");
+      if (initError) throw new Error("synthetic initialization failure");
+      await Promise.resolve();
+      events.push("ready");
+    },
+    isLoggedIn: () => { sdkChecks.push("isLoggedIn"); return loggedIn; },
+    isInClient: () => { sdkChecks.push("isInClient"); return inClient; },
+    login: options => { events.push("login"); loginCalls.push({ ...options }); },
+    getIDToken: () => { events.push("token"); return idToken; },
+  };
+  for (const method of missingSdkMethods) delete sdk[method];
+  const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+  assert.ok(script, "the returned Verify document must contain its canonical bootstrap");
+  await runInNewContext(script, {
+    URL, URLSearchParams, AbortController, setTimeout, clearTimeout,
+    document: { getElementById: id => nodes[id] },
+    window: {
+      liff: sdk,
+      location: { origin: STAGING_ORIGIN, replace: url => { events.push("redirect"); redirects.push(url); } },
+    },
+    fetch: async (url, options) => {
+      events.push("exchange");
+      calls.push({ url, options });
+      if (networkError) throw new Error("synthetic network failure");
+      return {
+        status,
+        ok: status >= 200 && status < 300,
+        json: async () => {
+          if (invalidJson) throw new SyntaxError("synthetic non-JSON response");
+          return body;
+        },
+      };
+    },
+  });
+  return { nodes, events, calls, redirects, initCalls, loginCalls, sdkChecks };
+}
+
+test("staging stays closed without its exact server-side flag and canonical origin", async () => {
+  for (const env of [undefined, {}, { MODEL_R5_FOLD_ENABLED: "false" }, { MODEL_R5_FOLD_ENABLED: true }]) {
+    const response = await worker.fetch(request(STAGING_ROOT + "?MODEL_R5_FOLD_ENABLED=true", {
+      headers: { cookie: "MODEL_R5_FOLD_ENABLED=true; mmd_model_session_v1=SYNTHETIC_HINT_ONLY" },
+    }), env);
+    assert.equal(response.status, 404);
+    assert.equal(response.headers.get("set-cookie"), null);
+  }
+  for (const origin of ["https://www.mmdbkk.com", "http://mmdbkk.com", "https://example.invalid"]) {
+    const response = await worker.fetch(new Request(origin + STAGING_ROOT), enabled);
+    assert.equal(response.status, 404, origin);
+    assert.equal(response.headers.get("set-cookie"), null, origin);
+  }
+});
+
+test("only the dedicated staging documents are served and no backend is called or session issued", async t => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("staging documents must not proxy APIs or identity"); };
+  t.after(() => { globalThis.fetch = originalFetch; });
+  for (const path of [STAGING_ROOT, STAGING_ROOT + "/", STAGING_FOLD_ROOT, STAGING_FOLD_ROOT + "/job", STAGING_FOLD_ROOT + "/tart"]) {
+    for (const method of ["GET", "HEAD"]) {
+      const response = await worker.fetch(request(path, {
+        method,
+        headers: { cookie: "mmd_model_session_v1=SYNTHETIC_MUST_NOT_BE_EMBEDDED" },
+      }), enabled);
+      assert.equal(response.status, 200, path);
+      assert.equal(response.headers.get("set-cookie"), [STAGING_ROOT, STAGING_ROOT + "/"].includes(path) ? clearNavigationHint : null);
+      assert.equal(response.headers.get("x-mmd-r5-environment"), "staging");
+      assert.match(response.headers.get("cache-control"), /private.*no-store/);
+      assert.equal(response.headers.get("x-robots-tag"), "noindex, nofollow");
+      const html = await response.text();
+      if (method === "HEAD") assert.equal(html, "");
+      else assert.doesNotMatch(html, /SYNTHETIC_MUST_NOT_BE_EMBEDDED/);
+    }
+  }
+});
+
+test("production routes, APIs, unknown paths and mutations remain outside staging ownership", async () => {
+  for (const path of [
+    "/sigil/model/login", "/sigil/model/dashboard", "/sigil/model/dashboard/profile",
+    "/sigil/model/console", "/v1/model/profile", "/v1/model/session/current",
+    "/v1/model/liff/exchange", STAGING_ROOT + "-other", STAGING_ROOT + "/unknown",
+    STAGING_FOLD_ROOT + "/private-jobs", STAGING_FOLD_ROOT + "/profile",
+  ]) {
+    const response = await worker.fetch(request(path), enabled);
+    assert.equal(response.status, 404, path);
+    assert.equal(response.headers.get("set-cookie"), null, path);
+  }
+  for (const method of ["POST", "PATCH", "PUT", "DELETE", "OPTIONS"]) {
+    for (const path of [STAGING_ROOT, STAGING_FOLD_ROOT, STAGING_ASSET_PREFIX + "r5-home.css"]) {
+      const response = await worker.fetch(request(path, { method }), enabled);
+      assert.equal(response.status, 405, method + " " + path);
+      assert.equal(response.headers.get("allow"), "GET, HEAD");
+      assert.equal(response.headers.get("set-cookie"), null);
+    }
+  }
+});
+
+test("Fold uses only staged assets and login while the verified browser retains canonical API authority", async () => {
+  const response = await worker.fetch(request(STAGING_FOLD_ROOT), enabled);
+  const html = await response.text();
+  assert.ok(html.includes('data-r5-fold-root="' + STAGING_FOLD_ROOT + '"'));
+  assert.ok(html.includes('data-r5-assets-prefix="' + STAGING_ASSET_PREFIX + '"'));
+  assert.ok(html.includes('data-r5-login-path="' + STAGING_ROOT + '"'));
+  assert.ok(html.includes('src="' + STAGING_ASSET_PREFIX + 'r5-fold-runtime.js"'));
+  assert.doesNotMatch(html, /idToken|model_record_id|line_user_id|__Host-modelqa|\/v1\/model\/session\/action/);
+  const csp = response.headers.get("content-security-policy");
+  assert.match(csp, /connect-src 'self'/);
+  assert.doesNotMatch(csp, /unsafe-inline[^;]*;[^;]*script-src|https:/);
+  assert.match(csp, /script-src 'self';/);
+});
+
+test("stage assets are hash-checked and fail closed before unapproved or corrupt bytes reach the browser", async () => {
+  const name = "r5-worker.css";
+  const asset = R5_ASSET_MANIFEST[name];
+  const bytes = await readFile(new URL("../../r5/worker/assets/" + name, import.meta.url));
+  const calls = [];
+  const env = { ...enabled, MODEL_R5_ASSETS: { get: async (key, options) => {
+    calls.push({ key, options });
+    return bytes;
+  } } };
+  const response = await worker.fetch(request(STAGING_ASSET_PREFIX + name), env);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("set-cookie"), null);
+  assert.equal(response.headers.get("x-mmd-r5-source-sha256"), asset.sha256);
+  assert.equal(response.headers.get("content-type"), asset.contentType);
+  assert.deepEqual(calls, [{ key: asset.key, options: { type: "arrayBuffer" } }]);
+  assert.equal(await response.text(), bytes.toString().replaceAll("/sigil/model/dashboard-assets/", STAGING_ASSET_PREFIX));
+  const head = await worker.fetch(request(STAGING_ASSET_PREFIX + name, { method: "HEAD" }), env);
+  assert.equal(head.status, 200);
+  assert.equal(head.headers.get("set-cookie"), null);
+  assert.equal(await head.text(), "");
+  const cached = await worker.fetch(request(STAGING_ASSET_PREFIX + name, { headers: { "if-none-match": response.headers.get("etag") } }), env);
+  assert.equal(cached.status, 304);
+  assert.equal(cached.headers.get("set-cookie"), null);
+  assert.equal(await cached.text(), "");
+  for (const storage of [undefined, { get: async () => null }, { get: async () => new TextEncoder().encode("modified asset") }, { get: async () => { throw new Error("unavailable"); } }]) {
+    const unavailable = await worker.fetch(request(STAGING_ASSET_PREFIX + name), { ...enabled, MODEL_R5_ASSETS: storage });
+    assert.equal(unavailable.status, 503);
+    assert.equal(unavailable.headers.get("set-cookie"), null);
+  }
+  const unknown = await worker.fetch(request(STAGING_ASSET_PREFIX + "unapproved.js"), env);
+  assert.equal(unknown.status, 404);
+  assert.equal(unknown.headers.get("set-cookie"), null);
+});
+
+test("Verify consumes the Published MY MODEL SDK and canonical exchange before its fixed stage destination", async () => {
+  const response = await worker.fetch(request(STAGING_ROOT + "?return_to=https%3A%2F%2Fexample.invalid&next=%2Fsigil%2Fmodel%2Fdashboard&liff_env=developing&world=sigil", {
+    headers: { cookie: "mmd_model_selected_job_session=sess_SYNTHETIC_PREVIOUS; mmd_liff_boot=1" },
+  }), enabled);
+  const html = await response.text();
+  assert.equal(response.headers.get("set-cookie"), clearNavigationHint);
+  assert.equal(html, stagingVerifyHtml());
+  const result = await runVerify(html);
+  assert.deepEqual(result.events, ["init", "ready", "token", "exchange", "redirect"]);
+  assert.deepEqual(result.initCalls, [{ liffId: PUBLISHED_MODEL_LIFF_ID }]);
+  assert.deepEqual(result.loginCalls, []);
+  assert.deepEqual(result.redirects, [STAGING_FOLD_ROOT]);
+  assert.equal(result.calls.length, 1);
+  const { url, options } = result.calls[0];
+  assert.equal(url, "/v1/model/liff/exchange");
+  assert.equal(options.method, "POST");
+  assert.equal(options.credentials, "include");
+  assert.equal(options.cache, "no-store");
+  assert.ok(options.signal instanceof AbortSignal);
+  assert.deepEqual(JSON.parse(options.body), { idToken: "SYNTHETIC_MODEL_IDENTITY_FOR_OFFLINE_TEST_ONLY", environment: "published" });
+  assert.ok(html.includes('id="fallback" href="' + STAGING_VERIFY_URL + '"'));
+  assert.equal(html.includes(STAGING_LINE_URL), false);
+  assert.doesNotMatch(html, /example\.invalid|sess_SYNTHETIC_PREVIOUS|2012247942-w3oDpgpB|__Host-modelqa/);
+});
+
+test("direct stage adds only its external-login gate and fixed Fold destination to the production script", () => {
+  const scriptOf = html => html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  const production = scriptOf(liffPrimaryBootstrapHtml(new Request(STAGING_ORIGIN + "/sigil/model/dashboard?flow=verify"), enabled));
+  const stage = scriptOf(stagingVerifyHtml());
+  const destination = 'var dashboard=new URL("/sigil/model/console/fold",window.location.origin);';
+  const afterInit = "      await initializeLine();\n";
+  const nextStatement = "      pill.textContent=";
+  assert.equal(stage.split(afterInit).length, 2);
+  const from = stage.indexOf(afterInit) + afterInit.length;
+  const to = stage.indexOf(nextStatement, from);
+  assert.ok(to > from);
+  const loginGate = stage.slice(from, to);
+  assert.match(loginGate, /window\.liff\.login\(\{redirectUri:/);
+  assert.ok(loginGate.includes(JSON.stringify(STAGING_LOGIN_REDIRECT_URI)));
+  assert.doesNotMatch(loginGate, /getIDToken|fetch\(|document\.cookie|withLoginOnExternalBrowser/);
+  const withoutLoginGate = stage.slice(0, from) + stage.slice(to);
+  assert.equal(production.split(destination).length, 2);
+  assert.equal(withoutLoginGate, production.replace(destination, `var dashboard=new URL(${JSON.stringify(STAGING_FOLD_ROOT)},window.location.origin);`));
+});
+
+test("staging refuses a changed template when either insertion anchor is absent or duplicated", () => {
+  const production = liffPrimaryBootstrapHtml(new Request(STAGING_ORIGIN + "/sigil/model/dashboard?flow=verify"), enabled);
+  for (const anchor of [
+    "      await initializeLine();",
+    'var dashboard=new URL("/sigil/model/console/fold",window.location.origin);',
+  ]) {
+    assert.equal(production.split(anchor).length, 2);
+    assert.throws(() => adaptStagingVerifyHtml(production.replace(anchor, "")), /model_r5_verify_template_mismatch/);
+    assert.throws(() => adaptStagingVerifyHtml(production + anchor), /model_r5_verify_template_mismatch/);
+  }
+});
+
+test("logged-out external entry starts LINE login with the exact stage redirect and stops before reading a token", async () => {
+  const response = await worker.fetch(request(STAGING_ROOT + "?redirectUri=https%3A%2F%2Fexample.invalid&next=%2Fsigil%2Fmodel%2Fdashboard", {
+    headers: { cookie: "mmd_liff_boot=1; mmd_model_selected_job_session=sess_SYNTHETIC_PREVIOUS" },
+  }), enabled);
+  const result = await runVerify(await response.text(), { loggedIn: false, inClient: false });
+  assert.deepEqual(result.initCalls, [{ liffId: PUBLISHED_MODEL_LIFF_ID }]);
+  assert.deepEqual(result.sdkChecks, ["isLoggedIn", "isInClient"]);
+  assert.deepEqual(result.events, ["init", "ready", "login"]);
+  assert.deepEqual(result.loginCalls, [{ redirectUri: STAGING_LOGIN_REDIRECT_URI }]);
+  assert.equal(STAGING_LOGIN_REDIRECT_URI, "https://mmdbkk.com/sigil/model/dashboard/r5-qa?flow=verify");
+  assert.deepEqual(result.calls, []);
+  assert.deepEqual(result.redirects, []);
+  assert.equal(response.headers.get("set-cookie"), clearNavigationHint);
+});
+
+test("stage restart selects the existing primary SDK after MINIAPP concat without changing identity or job cookies", async t => {
+  const runtimes = [["source primary with r5 disabled", primarySource]];
+  if (process.env.MODEL_R5_LIVE_BASELINE) {
+    const bytes = await readFile(process.env.MODEL_R5_LIVE_BASELINE);
+    assert.equal(createHash("sha256").update(bytes).digest("hex"), "9c690fb52be4eb8f25d221402ff76c06b799a373f55119d2b89b516aa7cc017b", "use the preserved production module, not a source rebuild");
+    runtimes.push(["preserved live primary module", await import("data:text/javascript;base64," + bytes.toString("base64"))]);
+  }
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("the callback must select the SDK without a Webflow or API request"); };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  for (const [name, primary] of runtimes) await t.test(name, async () => {
+    const callbackUrl = primaryCallbackUrl(true);
+    // Seed the actual old primary navigation cookie. No identity token or API
+    // response participates in selecting this presentation route.
+    const firstPrimary = await primary.default.fetch(new Request(callbackUrl), {});
+    assert.equal(firstPrimary.headers.get("x-mmd-model-entry"), "liff-primary-preboot-v1");
+    assert.equal(firstPrimary.headers.get("set-cookie"), "mmd_liff_boot=1; Path=/; Max-Age=120; Secure; SameSite=Lax");
+
+    for (const rememberedJobs of [false, true]) {
+      const jar = new CookieJar();
+      rememberResponseCookies(jar, firstPrimary, callbackUrl);
+      jar.setCookieSync("mmd_model_session_v1=SYNTHETIC_AUTH_UNCHANGED; Path=/v1/model; Secure; HttpOnly; SameSite=Lax", STAGING_ORIGIN + "/v1/model/liff/exchange");
+      if (rememberedJobs) {
+        jar.setCookieSync("mmd_model_selected_job=%2Fsigil%2Fconfirm%2Fjob-model%3Ft%3DSYNTHETIC_JOB; Path=/sigil/model/dashboard; Max-Age=180; Secure; HttpOnly; SameSite=Lax", primaryRoot);
+        jar.setCookieSync("mmd_model_selected_job_session=sess_SYNTHETIC_PREVIOUS; Path=/sigil/model/dashboard; Max-Age=180; Secure; HttpOnly; SameSite=Lax", primaryRoot);
+      }
+      const snapshot = () => jar.serializeSync().cookies
+        .filter(cookie => cookie.key !== "mmd_liff_boot")
+        .map(({ lastAccessed, ...cookie }) => cookie);
+      const protectedCookies = snapshot();
+
+      // Reopening after a primary callback re-arms the hint must work too.
+      for (const method of ["GET", "HEAD"]) {
+        const suppressed = browserRequest(jar, callbackUrl);
+        assert.equal(primary.shouldServeLiffPrimaryBootstrap(suppressed), false);
+        if (!rememberedJobs) assert.equal(primary.shouldServeWebflowDashboard(suppressed), true, "flow alone does not defeat a previous navigation hint");
+
+        const stageRequest = browserRequest(jar, STAGING_VERIFY_URL, method);
+        assert.doesNotMatch(stageRequest.headers.get("cookie"), /mmd_model_session_v1/, "the API-path auth cookie must not reach stage");
+        const stage = await worker.fetch(stageRequest, enabled);
+        assert.equal(stage.status, 200);
+        assert.deepEqual(responseCookies(stage), [clearNavigationHint]);
+        assert.equal(stage.headers.get("cache-control"), "private, no-store");
+        rememberResponseCookies(jar, stage, STAGING_VERIFY_URL);
+        assert.deepEqual(snapshot(), protectedCookies, "stage must preserve auth and selected-job values, paths, flags and expiry");
+        assert.equal(jar.getCookiesSync(STAGING_VERIFY_URL).some(cookie => cookie.key === "mmd_liff_boot"), false);
+
+        if (!rememberedJobs) {
+          const missingFlow = browserRequest(jar, primaryCallbackUrl(false));
+          assert.equal(primary.shouldServeLiffPrimaryBootstrap(missingFlow), true);
+          assert.equal(primary.shouldServeWebflowDashboard(missingFlow), true, "clearing the hint without nested flow still selects Webflow first");
+        }
+        const callback = browserRequest(jar, callbackUrl);
+        assert.equal(primary.shouldServeLiffPrimaryBootstrap(callback), true);
+        assert.equal(primary.shouldServeWebflowDashboard(callback), false);
+        if (rememberedJobs) assert.match(callback.headers.get("cookie"), /mmd_model_selected_job_session=sess_SYNTHETIC_PREVIOUS/);
+        const primaryResponse = await primary.default.fetch(callback, {});
+        assert.equal(primaryResponse.status, 200);
+        assert.equal(primaryResponse.headers.get("x-mmd-model-entry"), "liff-primary-preboot-v1");
+        assert.match(await primaryResponse.text(), /await initializeLine\(\);/);
+        rememberResponseCookies(jar, primaryResponse, callbackUrl);
+        assert.equal(primary.hasLiffPrimaryBootstrapCookie(browserRequest(jar, callbackUrl)), true);
+
+        // The SDK's secondary destination is stage-owned. Its script ignores
+        // remembered jobs and exchanges the logged-in identity before Fold.
+        const secondary = await worker.fetch(browserRequest(jar, STAGING_LOGIN_REDIRECT_URI), enabled);
+        const result = await runVerify(await secondary.text());
+        assert.deepEqual(result.events, ["init", "ready", "token", "exchange", "redirect"]);
+        assert.deepEqual(result.redirects, [STAGING_FOLD_ROOT]);
+        assert.equal(result.calls[0].url, "/v1/model/liff/exchange");
+        assert.deepEqual(responseCookies(secondary), [clearNavigationHint]);
+        // Keep the primary-issued hint in this jar to exercise a subsequent
+        // direct Verify restart, as happens when another entry was opened.
+      }
+    }
+  });
+});
+
+test("LINE in-client entry never starts explicit external login", async () => {
+  const loggedIn = await runVerify(stagingVerifyHtml(), { loggedIn: true, inClient: true });
+  assert.deepEqual(loggedIn.loginCalls, []);
+  assert.equal(loggedIn.calls.length, 1);
+  assert.deepEqual(loggedIn.redirects, [STAGING_FOLD_ROOT]);
+
+  const unavailable = await runVerify(stagingVerifyHtml(), { loggedIn: false, inClient: true });
+  assert.deepEqual(unavailable.loginCalls, []);
+  assert.deepEqual(unavailable.calls, []);
+  assert.deepEqual(unavailable.redirects, []);
+  assert.equal(unavailable.events.includes("token"), false);
+  assert.equal(unavailable.nodes.fallback.hidden, false);
+});
+
+test("missing SDK identity or login methods fail safely without a token exchange", async () => {
+  for (const [method, loggedIn] of [["isLoggedIn", true], ["isInClient", true], ["login", false], ["getIDToken", true]]) {
+    const result = await runVerify(stagingVerifyHtml(), { loggedIn, inClient: false, missingSdkMethods: [method] });
+    assert.deepEqual(result.loginCalls, [], method);
+    assert.deepEqual(result.calls, [], method);
+    assert.deepEqual(result.redirects, [], method);
+    assert.equal(result.nodes.fallback.hidden, false, method);
+  }
+});
+
+test("Verify never redirects after missing identity, rejected/review-only exchanges or unavailable services", async () => {
+  for (const [name, reply] of [
+    ["SDK failure", { initError: true }],
+    ["missing token", { idToken: "" }],
+    ["expired identity", { status: 401, body: { ok: false, error: "expired" } }],
+    ["rejected model", { status: 403, body: { ok: false, error: "model_not_linked" } }],
+    ["review required", { status: 202, body: { ok: false, state: "identity_review_required", error: "identity_review_required" } }],
+    ["202 is not verified", { status: 202, body: { ok: true } }],
+    ["review state overrides conflicting success", { status: 200, body: { ok: true, state: "identity_review_required" } }],
+    ["service unavailable", { status: 503, body: { ok: true } }],
+    ["network failure", { networkError: true }],
+    ["invalid JSON", { invalidJson: true }],
+    ["malformed success", { body: { ok: "true" } }],
+    ["empty success", { body: null }],
+  ]) {
+    const result = await runVerify(stagingVerifyHtml(), reply);
+    assert.deepEqual(result.redirects, [], name);
+    assert.equal(result.nodes.fallback.hidden, false, name);
+    if (reply.initError || reply.idToken === "") assert.equal(result.calls.length, 0, name);
+    assert.doesNotMatch(result.nodes.detail.textContent, /SYNTHETIC_MODEL_IDENTITY/, name);
+  }
+});

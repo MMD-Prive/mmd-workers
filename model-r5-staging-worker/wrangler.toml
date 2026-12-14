@@ -1,0 +1,18 @@
+name = "model-r5-staging-worker"
+main = "src/index.js"
+compatibility_date = "2026-07-26"
+workers_dev = false
+preview_urls = false
+routes = []
+
+# Release metadata must explicitly provide MODEL_R5_ASSETS (KV namespace) and
+# MODEL_R5_FOLD_ENABLED="true". Missing configuration leaves the preview closed.
+# This file deliberately does not create a namespace or attach a live route.
+[vars]
+MODEL_R5_FOLD_ENABLED = "false"
+
+# The only stage routes considered by this release:
+#   mmdbkk.com/sigil/model/dashboard/r5-qa
+#   mmdbkk.com/sigil/model/dashboard/r5-qa/*
+# Bind those routes separately after reviewing the preserved production baseline.
+# Do not change the existing /sigil/model/dashboard* or /v1/model/* routes.
