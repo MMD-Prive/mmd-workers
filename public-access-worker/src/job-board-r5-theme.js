@@ -49,8 +49,14 @@ export const R5_JOB_BOARD_THEME = String.raw`
 .r5-job-flow .mmd-ai-info{border-radius:20px 20px 0 0;border-color:var(--line);border-bottom:0;background:var(--card)}
 .r5-job-flow .mmd-ai-info>summary{color:var(--ink)}
 .r5-job-flow .mmd-ai-copy p{font-size:14px;line-height:1.55}
-.r5-job-flow .mmd-ai-contact-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:56px;padding:12px 16px;border:1px solid var(--brown);border-radius:0 0 20px 20px;background:var(--brown);color:var(--card);font:inherit;font-size:13px;line-height:1.55;text-align:left;cursor:pointer}
+.r5-job-flow .mmd-ai-contact-bar{position:relative;display:grid;grid-template-columns:34px minmax(0,1fr) 20px;align-items:center;gap:10px;width:100%;min-height:56px;padding:16px;border:1px solid var(--brown);border-radius:0 0 20px 20px;background:var(--brown);color:var(--card);font:inherit;font-size:13px;line-height:1.55;text-align:left;cursor:pointer}
+.r5-job-flow .mmd-ai-contact-bar::before{content:"";position:absolute;top:5px;left:16px;right:16px;height:1px;background:linear-gradient(90deg,transparent,var(--soft),transparent);opacity:.45;pointer-events:none}
+.r5-job-flow .mmd-ai-contact-bar:focus-visible{outline:3px solid var(--brown);outline-offset:3px}
+.r5-job-flow .mmd-ai-contact-star{box-sizing:border-box;display:grid;place-items:center;width:34px;height:34px;border:1px solid var(--soft);border-radius:50%;color:var(--soft);pointer-events:none}
+.r5-job-flow .mmd-ai-contact-star svg{display:block}
 .r5-job-flow .mmd-ai-contact-bar [data-direct-contact-label]{min-width:0;overflow-wrap:anywhere}
+.r5-job-flow .mmd-ai-contact-bar .contact-label-lead{display:block;font-size:12px;line-height:1.5;color:var(--soft)}
+.r5-job-flow .mmd-ai-contact-bar .contact-label-detail{display:block;margin-top:3px;font-weight:600}
 .r5-job-flow .mmd-ai-contact-bar .contact-symbol{flex:0 0 20px;text-align:center;font-size:22px;line-height:1}
 .r5-job-flow .direct-contact-dialog{box-sizing:border-box;width:min(560px,calc(100vw - 24px));max-width:100%;max-height:calc(100vh - 32px);max-height:calc(100dvh - 32px);margin:auto;padding:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;border:1px solid var(--line);border-radius:20px;background:var(--card);color:var(--ink);font:inherit;box-shadow:0 22px 64px #221e1d33}
 .r5-job-flow .direct-contact-dialog::backdrop{background:#221e1d99}
