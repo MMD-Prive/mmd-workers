@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
 import worker from "../src/index.js";
 import { createJobRecord, parsePublicJobBriefV2 } from "../src/public-job-board-v2.js";
+import { handleJobBoardContactAlert } from "../../admin-worker/src/job-board-owner-publish.js";
 
 class MemoryR2 {
   constructor() { this.rows = new Map(); }
@@ -1075,4 +1076,54 @@ test("discreet inquiry retains Private reveal gate", async () => {
   assert.match(await detail.text(),/data-direct-contact-toggle/);
   const result=await call(testEnv,prefix+"/direct-contact",{method:"POST",headers:{cookie:revealed},body});
   assert.equal(result.status,201,await result.clone().text());
+});
+
+test("saved discreet contact notifies canonical Telegram once without personal data, and retains intake on failure", async () => {
+  for (const outcome of ["sent", "unconfirmed", "not_sent", "not_configured"]) {
+    const testEnv = env(), alerts = [];
+    const adminEnv = {
+      PUBLIC_JOB_BOARD_WORKER: { fetch: request => worker.fetch(request, testEnv) },
+      ...(outcome === "not_configured" ? {} : { AUTH_SERVICE_ADMIN_TO_TELEGRAM: "fixture-token", TELEGRAM_ROUTER: { fetch: async request => {
+        assert.equal(new URL(request.url).pathname, "/telegram/internal/send");
+        assert.equal(request.headers.get("authorization"), "Bearer fixture-token");
+        const body = await request.json();
+        assert.equal(body.flow, "public_model");
+        assert.equal(body.disable_web_page_preview, true);
+        assert.equal(body.chat_id, undefined);
+        alerts.push(body);
+        if (outcome === "unconfirmed") throw Error("fixture transport timeout");
+        return Response.json({ ok: true, telegram: { ok: outcome === "sent" } });
+      } } }),
+    };
+    testEnv.MODEL_AUTH = { fetch: request => handleJobBoardContactAlert(request, adminEnv) };
+    const { job } = await ownerCreate(testEnv, { world: "public", listing_kind: "recruitment", brief: "งานทดสอบ" });
+    const prefix = "/public/api/jobs/" + job.id;
+    const detail = await call(testEnv, prefix);
+    const cookie = detail.headers.get("set-cookie").split(";", 1)[0];
+    const body = { contact_requested: true, nickname: "sensitive-name", line_id: "sensitive-line", phone: "sensitive-phone", message: "sensitive-message" };
+    const post = () => call(testEnv, prefix + "/direct-contact", { method: "POST", headers: { cookie }, body });
+    const first = await post();
+    assert.equal(first.status, 201, await first.clone().text());
+    const receipt = await first.json();
+    assert.equal((await post()).status, 200);
+    assert.equal(alerts.length, outcome === "not_configured" ? 0 : 1);
+    if (alerts.length) {
+      assert.match(alerts[0].text, /ขอติดต่อส่วนตัว/);
+      assert.ok(alerts[0].text.includes(job.id));
+      assert.ok(alerts[0].text.includes(receipt.contact_ref));
+      assert.ok(alerts[0].text.includes("/internal/admin/jobs/job-board?job_id=" + job.id));
+      assert.doesNotMatch(JSON.stringify(alerts[0]), /sensitive-/);
+    }
+    const owner = await call(testEnv, "/public/api/jobs/internal/jobs/" + job.id + "/candidates", { headers: { "x-internal-token": "owner-test-token" } });
+    const [saved] = (await owner.json()).candidates;
+    assert.equal(saved.applicant.direct_contact_message, body.message);
+    assert.equal(saved.owner_notification.state, outcome);
+    assert.equal(saved.applicant.share_profile_consent, false);
+    const replay = await handleJobBoardContactAlert(new Request("https://model-auth.internal/__internal/job-board/direct-contact-alert", {
+      method: "POST", headers: { "content-type": "application/json", "x-mmd-service-caller": "public-access-worker" },
+      body: JSON.stringify({ job_id: job.id, contact_ref: receipt.contact_ref }),
+    }), adminEnv);
+    assert.notEqual(replay.status, 200);
+    assert.equal(alerts.length, outcome === "not_configured" ? 0 : 1);
+  }
 });
