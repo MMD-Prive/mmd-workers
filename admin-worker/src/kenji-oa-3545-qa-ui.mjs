@@ -197,6 +197,11 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
     const evidenceRows=add(autoEvidence,"div");
     const evidenceHistory=add(autoEvidence,"details");add(evidenceHistory,"summary","เลขอ้างอิงสมัครล่าสุด (ปกปิด)");
     const evidenceHistoryRows=add(evidenceHistory,"div");
+    const prior=add(autoEvidence,"details");add(prior,"summary","ใช้หลักฐานเดิมต่อ · ไม่ต้องทดสอบซ้ำ");
+    add(prior,"p","17/17 คำสั่งเดิม · 27/27 สมัครจำลอง · 6/6 คำสั่ง Payment · 7/7 guard จำลอง");
+    add(prior,"p","LINE QA เปิดหน้าเลือกแพ็กเกจจริงแล้ว (B1 บางส่วน); QA-A / QA-C ยืนยันสลิปจำลองและมีใบรับ 13 ธ.ค. 2569");
+    add(prior,"p","ผลเดิมแยกจากผลบันทึกอัตโนมัติใหม่ ไม่ยกระดับ fixture เป็นผลผ่านเงินจริง","mqa__hint");
+    const priorLink=add(prior,"a","อ่านหลักฐาน LINE และใบรับ QA #3577","mqa__link");priorLink.href="https://github.com/MMD-Prive/mmd-workers/pull/3577#issuecomment-7698788258";priorLink.target="_blank";priorLink.rel="noopener noreferrer";
     const evidenceLink=add(autoEvidence,"a","หลักฐานเดิมและงานค้าง #3577","mqa__link");evidenceLink.href="https://github.com/MMD-Prive/mmd-workers/pull/3577#issuecomment-7699318357";evidenceLink.target="_blank";evidenceLink.rel="noopener noreferrer";
     let autoData=null,autoBusy=false,autoTimer=null;
     const autoStates={pass:"ผ่านเฉพาะจุดตรวจ",fail:"ไม่ผ่าน",blocked:"ติดเงื่อนไข",observed:"เปิดเส้นทางแล้ว · ยังไม่ยืนยันผล",pending:"ยังไม่มีหลักฐาน"};
