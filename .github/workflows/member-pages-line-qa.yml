@@ -29,6 +29,8 @@ jobs:
         with:
           node-version: "24"
       - run: node isolated-qa-staging-worker/scripts/build-artifact.mjs --modules-only
+      - name: LINE QA — expired ID token recovery only
+        run: node --test isolated-qa-staging-worker/qa/line-token-recovery/compose-v287.test.mjs
       - name: Kenji QA Payment evidence — isolated contracts
         run: node --test isolated-qa-staging-worker/qa/payment-evidence/evidence.test.mjs
       - name: MY MMD renewal tracking — mock LIFF sessions and isolated reads
