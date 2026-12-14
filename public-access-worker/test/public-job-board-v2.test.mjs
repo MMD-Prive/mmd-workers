@@ -396,7 +396,7 @@ test("owner short link renders a Per-led job-first landing", async () => {
   assert.match(page, /MMD JOB · CONFIDENTIAL/);
   assert.match(page, /ฝากลงชื่อ และส่งรูปโปรไฟล์/);
   assert.match(page, /ที่นี่พี่เปอร์ดูแลงานให้ครับ/);
-  assert.match(page, /t\.me\/per_mmd/);
+  assert.doesNotMatch(page, /t\.me\/per_mmd/);
   assert.doesNotMatch(page, /LINE ใช้ยืนยันตัวตน|ยืนยันตัวตน/);
   assert.doesNotMatch(page.replace(/<(style|script)[\s\S]*?<\/\1>|<!--[\s\S]*?-->/g, ""), /PRIVATE JOB|SIGIL · PRIVATE JOB/);
   assert.match(page, /https:\/\/miniapp\.line\.me\/2010864854-N34SgCqq\//);
@@ -1003,4 +1003,76 @@ test("TarT casting keeps the intake on the campaign page with the original submi
   assert.deepEqual(candidates[0].applicant.work_location, {
     code: "500108", province: "เชียงใหม่", district: "เมืองเชียงใหม่", subdistrict: "สุเทพ",
   });
+});
+
+test("discreet inquiry appears only after the main application CTA and saves owner-only callback data without profile sharing", async () => {
+  const testEnv = env();
+  const {job} = await ownerCreate(testEnv, {world:"public", listing_kind:"recruitment", brief:"งานทดสอบ", confidentiality:false});
+  const prefix = "/public/api/jobs/" + job.id;
+  const landing = await worker.fetch(new Request(job.broadcast_url), testEnv);
+  const landingHtml = await landing.text();
+  assert.doesNotMatch(landingHtml, /data-direct-contact-toggle|t\.me\/per_mmd/);
+  const detail = await call(testEnv, prefix);
+  const cookie = detail.headers.get("set-cookie").split(";",1)[0];
+  const html = await detail.text();
+  const mainCTA = html.indexOf(">ฝากลงชื่อ และส่งรูปโปรไฟล์</a>");
+  const inquiry = html.indexOf('id="direct-contact"');
+  assert.ok(mainCTA >= 0 && inquiry > mainCTA);
+  assert.match(html, /เฉพาะบุคคลที่มีชื่อเสียง/);
+  assert.match(html, /ต้องการสอบถามเพิ่มเติมเกี่ยวกับงานประเภทดังกล่าว/);
+  assert.match(html, /data-direct-contact-form hidden/);
+  for (const match of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) if(match[1].includes("data-direct-contact-toggle")) assert.doesNotThrow(()=>new Function(match[1]));
+  const payload = {contact_requested:true,nickname:"QA Only",line_id:"fixture-contact",message:"Test callback only"};
+  const post = (body, headers={cookie}) => call(testEnv,prefix+"/direct-contact",{method:"POST",headers,body});
+  assert.equal((await post(payload,{})).status,401);
+  assert.equal((await post({...payload,contact_requested:false})).status,400);
+  assert.equal((await post({...payload,line_id:""})).status,400);
+  assert.equal((await post({...payload,message:""})).status,400);
+  assert.equal((await post(payload,{cookie,origin:"https://other.example"})).status,403);
+  const result = await post(payload);
+  assert.equal(result.status,201,await result.clone().text());
+  const receipt=await result.json();
+  assert.equal(receipt.ok,true);
+  assert.doesNotMatch(JSON.stringify(receipt),/fixture-contact|Test callback only/);
+  const retry = await post({...payload,message:"must not overwrite"});
+  assert.equal(retry.status,200);
+  assert.equal((await retry.json()).contact_ref,receipt.contact_ref);
+  const ordinary = await call(testEnv,prefix+"/apply",{headers:{cookie}});
+  assert.equal(ordinary.status,200);
+  const candidates = "/public/api/jobs/internal/jobs/"+job.id+"/candidates";
+  assert.equal((await call(testEnv,candidates)).status,403);
+  const read = await call(testEnv,candidates,{headers:{"x-internal-token":"owner-test-token"}});
+  assert.equal(read.status,200);
+  const saved=(await read.json()).candidates;
+  assert.equal(saved.length,1);
+  const contact=saved[0];
+  assert.equal(contact.application_kind,"direct_contact");
+  assert.equal(contact.workflow_status,"direct_contact_pending_owner");
+  assert.equal(contact.applicant.line_id,payload.line_id);
+  assert.equal(contact.applicant.direct_contact_message,payload.message);
+  assert.equal(contact.applicant.share_profile_consent,false);
+  assert.deepEqual(contact.uploads,[]);
+  assert.equal((await call(testEnv,candidates+"/"+receipt.contact_ref+"/decision",{method:"POST",headers:{"x-internal-token":"owner-test-token"},body:{decision:"approve"}})).status,409);
+  const publicDetail=await call(testEnv,prefix,{headers:{cookie}});
+  assert.doesNotMatch(await publicDetail.text(),/fixture-contact|Test callback only/);
+});
+
+test("discreet inquiry retains Private reveal gate", async () => {
+  const testEnv=env();
+  const {job}=await ownerCreate(testEnv);
+  const prefix="/public/api/jobs/"+job.id;
+  const anon=await call(testEnv,prefix);
+  const anonCookie=anon.headers.get("set-cookie").split(";",1)[0];
+  assert.doesNotMatch(await anon.text(),/data-direct-contact-toggle/);
+  const body={contact_requested:true,nickname:"QA Only",phone:"fixture-phone",message:"Private callback"};
+  assert.equal((await call(testEnv,prefix+"/direct-contact",{method:"POST",headers:{cookie:anonCookie},body})).status,401);
+  const cookie=await anonymousCookie(testEnv);
+  assert.equal((await call(testEnv,prefix+"/direct-contact",{method:"POST",headers:{cookie},body})).status,403);
+  const reveal=await call(testEnv,prefix+"/reveal",{method:"POST",headers:{cookie}});
+  assert.equal(reveal.status,303);
+  const revealed=cookie+"; "+reveal.headers.get("set-cookie").split(";",1)[0];
+  const detail=await call(testEnv,prefix,{headers:{cookie:revealed}});
+  assert.match(await detail.text(),/data-direct-contact-toggle/);
+  const result=await call(testEnv,prefix+"/direct-contact",{method:"POST",headers:{cookie:revealed},body});
+  assert.equal(result.status,201,await result.clone().text());
 });
