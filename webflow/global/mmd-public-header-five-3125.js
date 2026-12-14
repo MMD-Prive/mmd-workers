@@ -16,6 +16,9 @@ ${smartHeader}:is(.pmx-nav,.bk-nav,.mh6-top){padding:calc(4px + env(safe-area-in
 ${smartHeader}[data-mmd-header-hidden="true"]{transform:translateY(calc(-100% - 12px))!important;pointer-events:none!important;box-shadow:none!important}
 ${smartHeader} :is(.mmdh-header-inner,.mmdg-inner){width:100%!important;max-width:none!important;min-height:58px!important;height:58px!important;margin:0!important;padding:4px max(16px,env(safe-area-inset-right,0px),calc((100vw - 1200px)/2)) 4px max(16px,env(safe-area-inset-left,0px),calc((100vw - 1200px)/2))!important;gap:8px!important}
 ${smartHeader} :is(.mmd5-brand,.bh-mark){border:0!important;border-radius:0!important;padding:0!important;background:transparent!important;box-shadow:none!important}
+${smartHeader} :is(.mmdh-primary-nav,.mmdg-nav)>a{color:#fff8ed!important;-webkit-text-fill-color:#fff8ed!important}
+${smartHeader} :is(.mmdh-mobile-menu,.mmdg-mobile-menu){background:#f9f4ee!important}
+${smartHeader} :is(.mmdh-mobile-menu,.mmdg-mobile-menu) :is(a,a span){color:#392833!important;-webkit-text-fill-color:#392833!important}
 ${smartHeader} :is(.mmd5-panel,.mmdh-mobile-menu,.mmdg-mobile-menu){box-sizing:border-box!important;max-height:calc(var(--mmd5-viewport-height,100vh) - var(--mmd5-header-height,58px) - 16px - env(safe-area-inset-bottom,0px))!important;overflow-y:auto!important;overscroll-behavior:contain}
 ${smartHeader} :is(.mmdh-mobile-menu,.mmdg-mobile-menu){position:absolute!important;top:100%!important;left:0!important;right:0!important;width:100%!important}
 ${smartHeader} :is(.mmdh-mobile-menu,.mmdg-mobile-menu)[hidden],${smartHeader} .mmd5-menu:not([open])>.mmd5-panel{display:none!important}
@@ -73,7 +76,19 @@ function startSmartHeader(bar){
  });
  menuObserver.observe(details||trigger||bar,{attributes:true,attributeFilter:["aria-expanded","open"]});
  bar.addEventListener("focusin",()=>{show();reset()});
- bar.addEventListener("click",event=>{if(event.target.closest("a[href]"))closeMenu()});
+ bar.addEventListener("click",event=>{
+  const link=event.target.closest("a[href]");if(!link)return;
+  closeMenu();
+  // Webflow's delegated smooth-scroll handler conflicts with the fixed Booking nav.
+  if(p==="/booking"&&link.getAttribute("href")==="#mmd-request"){
+   const target=document.getElementById("mmd-request");if(!target)return;
+   event.preventDefault();event.stopPropagation();
+   const top=window.scrollY+target.getBoundingClientRect().top-height-12;
+   if(location.hash!=="#mmd-request")history.pushState(null,"","#mmd-request");
+   target.setAttribute("tabindex","-1");target.focus({preventScroll:true});
+   window.scrollTo({top:Math.max(0,top),behavior:window.matchMedia("(prefers-reduced-motion:reduce)").matches?"instant":"smooth"});
+  }
+ });
  document.addEventListener("pointerdown",event=>{if(!bar.contains(event.target))closeMenu()});
  document.addEventListener("keydown",event=>{if(event.key==="Escape"&&isOpen()){event.preventDefault();closeMenu(true)}},true);
  window.addEventListener("scroll",schedule,{passive:true});
