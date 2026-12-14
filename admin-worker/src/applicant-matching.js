@@ -40,6 +40,11 @@ export function matchApplication(row, jobId, brief, { historical = false } = {})
   const ready = bangkokTime(profile.available_at);
   if (!historical && ready !== null && ready > bangkokTime(brief.start)) return null;
   const sameArea = normalizeArea(brief.area) === normalizeArea(profile.area);
+  const uploads = Array.isArray(row.uploads) ? row.uploads : [];
+  const presentationPhotoSlots = Array.from({ length: 8 }, (_, index) => index + 1).filter(slot => {
+    const upload = uploads.find(item => item?.slot === slot);
+    return ['image/jpeg', 'image/png', 'image/webp'].includes(upload?.content_type) && /^[a-f0-9]{64}$/.test(upload?.sha256 || '');
+  });
   return {
     application_ref: row.application_ref,
     nickname: profile.nickname || '',
@@ -53,7 +58,8 @@ export function matchApplication(row, jobId, brief, { historical = false } = {})
     area: profile.area || '',
     available_at: ready === null ? null : profile.available_at,
     area_matches: sameArea,
-    media_slots: [...new Set((Array.isArray(row.uploads) ? row.uploads : [])
+    presentation_photo_slots: presentationPhotoSlots,
+    media_slots: [...new Set(uploads
       .map(upload => upload?.slot).filter(slot => Number.isInteger(slot) && slot >= 1 && slot <= 10))],
     // Known readiness first, then exact area within each readiness group.
     rank: historical ? 0 : (ready !== null ? 2 : 0) + Number(sameArea),

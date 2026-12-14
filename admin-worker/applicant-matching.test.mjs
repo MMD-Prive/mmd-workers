@@ -86,6 +86,28 @@ test('authenticated request to actual owner bridge returns scoped, paged, stripp
   assert.deepEqual(f.cursors, [undefined, 'page/2+=']);
 });
 
+test('automatic preparation receives only Curated-compatible photo slots while owner media access stays complete', async () => {
+  const hash = 'a'.repeat(64);
+  const row = { ...application, uploads: [
+    { slot: 1, content_type: 'image/jpeg', sha256: hash },
+    { slot: 2, content_type: 'image/heic', sha256: hash },
+    { slot: 3, content_type: 'image/png' },
+    { slot: 4, content_type: 'image/webp', sha256: hash },
+    { slot: 5, content_type: 'video/mp4', sha256: hash },
+    { slot: 6, content_type: 'image/png', sha256: 'invalid' },
+    { slot: 7, content_type: 'image/jpeg' },
+    { slot: 7, content_type: 'image/jpeg', sha256: hash },
+    { slot: 9, content_type: 'video/mp4', sha256: hash },
+    { slot: 10, content_type: 'image/jpeg', sha256: hash },
+  ] };
+  const response = await fixture({ row }).get(), data = await response.json();
+  assert.equal(response.status, 200);
+  assert.deepEqual(data.matches[0].presentation_photo_slots, [1, 4]);
+  assert.deepEqual(data.matches[0].media_slots, [1, 2, 3, 4, 5, 6, 7, 9, 10]);
+  assert.doesNotMatch(JSON.stringify(data), /secret-|sha256|content_type/);
+  assert.deepEqual(matchApplication(application, id, brief).presentation_photo_slots, [], 'legacy untyped media is never auto-approved');
+});
+
 test('ordinary Public job replies reach owner matching with their customer message and media for explicit review', async () => {
   const message = 'ยินดีที่ได้รู้จัก\n<img src=x onerror="alert(1)"> & ข้อความถึงลูกค้า';
   const row = { ...application, applicant: { nickname: 'EN Applicant', share_profile_consent: true,

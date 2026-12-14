@@ -8,12 +8,13 @@ const MID='1'.repeat(32), PID='a'.repeat(32), NOW=Date.parse('2030-12-15T05:00:0
 async function until(check) { for(let i=0;i<200;i++){if(check())return;await new Promise(r=>setTimeout(r,5));}assert.ok(check(),'DOM state did not settle'); }
 function field(root,text){const label=[...root.querySelectorAll('label')].find(x=>x.querySelector('span')?.textContent===text);assert.ok(label,text);return label.querySelector('input,textarea,select');}
 function button(root,text){const el=[...root.querySelectorAll('button')].find(x=>x.textContent===text);assert.ok(el,text);return el;}
-async function ownerDom({closed=false,item=null,matches=[{job_id:'JOB-ONE',application_ref:'APP-ONE',nickname:'Model A',media_slots:[1],rank:1}],jobs=null,sourceJob=null,failOnce=null}={}) {
+async function ownerDom({closed=false,item=null,matches=[{job_id:'JOB-ONE',application_ref:'APP-ONE',nickname:'Model A',media_slots:[1],rank:1}],jobs=null,sourceJob=null,sourceReason=null,failOnce=null}={}) {
  // Exercise the real server-rendered bootstrap before hydrating the owner UI.
  // The former fixture passed an empty environment and relied on the browser
  // fetching a synthetic queue; that no longer represents the first page.
  const serverReads=[],browserQueueReads=[];
  const payload={schema:'mmd_customer_request_v1',request_id:'req_0123456789abcdef',request_type:'your_request',source:'my_mmd_liff',canonical_client_id:CLIENT,created_at:'2030-12-14T00:00:00Z',status:closed?'closed':'received',model:{display_name:'หาโมเดลใหม่ตามสเปก',audience:'public',reason:'คำขอหาโมเดลใหม่ สเปก พิธีกร งบรวม 10,000 บาท วันเวลา 2030-12-15 18:00 (Asia/Bangkok) ย่าน สาทร'},identity_evidence:[],evidence_ids:[]};
+ if(sourceReason)payload.model.reason=sourceReason;
  if(sourceJob)Object.assign(payload,{source:'owner_job_board',source_job_id:sourceJob,line_user_id:'U'+'b'.repeat(32),archival:false,quota_exempt:true,visibility:'internal_only',
   owner_assignment:{confirmed:true,actor_id:'owner-fixture',confirmed_at:payload.created_at,per_rename:'Client fixture',identity_index_record_id:'recDDDDDDDDDDDDDD',identity_source_record_id:'recEEEEEEEEEEEEEE',job_updated_at:payload.created_at,job_brief_revision:1,operation_id:'00000000-0000-4000-8000-000000000001',request_fingerprint:'a'.repeat(64)}});
  const env={AIRTABLE_API_KEY:'fixture-key',AIRTABLE_BASE_ID:'appFixture',AIRTABLE_HTTP:{async fetch(url,init={}){
@@ -96,10 +97,74 @@ function approveCandidate(candidate,reference='permission'){
  candidate.querySelector('[data-curated-guest-ref]').value=reference;
 }
 const threeMatches=[
- {job_id:'JOB-ONE',application_ref:'APP-ONE',nickname:'Model A',media_slots:[1],rank:3},
- {job_id:'JOB-ONE',application_ref:'APP-TWO',nickname:'Model B',media_slots:[1,2],rank:2},
- {job_id:'JOB-ONE',application_ref:'APP-THREE',nickname:'Model C',media_slots:[1],rank:1},
+ {job_id:'JOB-ONE',application_ref:'APP-ONE',nickname:'Model A',media_slots:[1],presentation_photo_slots:[1],rank:3},
+ {job_id:'JOB-ONE',application_ref:'APP-TWO',nickname:'Model B',media_slots:[1,2],presentation_photo_slots:[1,2],rank:2},
+ {job_id:'JOB-ONE',application_ref:'APP-THREE',nickname:'Model C',media_slots:[1],presentation_photo_slots:[1],rank:1},
 ];
+
+test('automatic preparation uses the bound request facts, keeps Bangkok time and preserves all manual edits without sending',async()=>{
+ const sourceReason='คำขอหาโมเดลใหม่ สเปก พิธีกรสำหรับกลุ่ม งบรวม 15,000 บาท วันเวลา 2030-12-20 00:30 (Asia/Bangkok) ย่าน สาทร';
+ const jobs=[{id:'JOB-OTHER',status:'published',public:{world:'public',listing_kind:'job',title:'งานอื่น'}},
+  {id:'JOB-ONE',status:'published',owner_note:'secret-owner-note',public:{world:'public',listing_kind:'job',title:'งานของกลุ่มนี้',compensation:'3,500',brief:'secret-job-contact',date:'2030-12-19',time:'18:00'}}];
+ const matches=[{...threeMatches[1],rank:1},{...threeMatches[0],rank:3,media_slots:[1,2,9,10],presentation_photo_slots:[1,2]},
+  {job_id:'JOB-ONE',application_ref:'APP-UNSUPPORTED',nickname:'Unsupported',media_slots:[1,9,10],presentation_photo_slots:[],rank:2}];
+ const f=await ownerDom({sourceJob:'JOB-ONE',sourceReason,jobs,matches});try{
+  button(f.document,'จับคู่ผู้สมัคร').click();await until(()=>f.document.querySelector('.curated-owner'));
+  const panel=f.document.querySelector('.curated-owner'),candidates=[...f.document.querySelectorAll('[data-curated-candidate]')];
+  assert.deepEqual(f.matchReads,['JOB-ONE']);
+  assert.equal(field(panel,'ชื่อ Presentation').value,'งานของกลุ่มนี้');
+  const brief=field(panel,'โจทย์ที่ให้ทุกคนใช้เลือก').value;
+  assert.match(brief,/พิธีกรสำหรับกลุ่ม/);assert.match(brief,/15,000/);assert.match(brief,/สาทร/);
+  assert.doesNotMatch(brief,/3,500|secret-|งานอื่น/);
+  assert.equal(field(panel,'วันงาน').value,'2030-12-20');assert.equal(field(panel,'เวลาเริ่มงาน').value,'00:30');
+  assert.equal(field(panel,'เพื่อนส่งตัวเลือกภายใน').value,'');assert.equal(field(panel,'ลูกค้าส่งกลับ MMD ภายใน').value,'');
+  button(panel,'เตรียมชุดอัตโนมัติ').click();
+  assert.deepEqual(candidates.filter(c=>c.querySelector('[data-curated-slot]:checked')).map(c=>c.dataset.application),['APP-ONE','APP-TWO']);
+  assert.ok(candidates.every(c=>!c.querySelector('[data-curated-reviewed]').checked&&!c.querySelector('[data-curated-guest]').checked&&!c.querySelector('[data-curated-guest-ref]').value));
+  assert.equal(f.calls.length,0);
+  const first=candidates[0];first.querySelector('[data-curated-slot="2"]').click();first.querySelector('[data-curated-name]').value='ชื่อที่ตรวจแล้ว';
+  field(panel,'ชื่อ Presentation').value='ชื่อที่แก้เอง';field(panel,'โจทย์ที่ให้ทุกคนใช้เลือก').value='โจทย์ที่แก้เอง';field(panel,'วันงาน').value='2030-12-21';
+  button(panel,'เตรียมชุดอัตโนมัติ').click();
+  assert.deepEqual([...first.querySelectorAll('[data-curated-slot]:checked')].map(x=>x.dataset.curatedSlot),['1','2']);
+  assert.equal(first.querySelector('[data-curated-name]').value,'ชื่อที่ตรวจแล้ว');assert.equal(field(panel,'ชื่อ Presentation').value,'ชื่อที่แก้เอง');
+  assert.equal(field(panel,'โจทย์ที่ให้ทุกคนใช้เลือก').value,'โจทย์ที่แก้เอง');assert.equal(field(panel,'วันงาน').value,'2030-12-21');
+  button(panel,'สร้าง Presentation และลิงก์รายคน').click();assert.equal(f.calls.length,0,'preparation never claims owner review or sends a presentation');
+  assert.deepEqual(f.errors,[]);
+ }finally{f.dom.window.close();}
+});
+
+test('automatic preparation preserves ranking and existing photos within both model and photo caps',async t=>{
+ for(const selectedFirst of [false,true])await t.test(selectedFirst?'preserves manual photos within 20 total':'selects at most 12 distinct models',async()=>{
+  const rows=Array.from({length:15},(_,i)=>({job_id:'JOB-ONE',application_ref:'APP-'+String(i).padStart(2,'0'),nickname:'Model '+i,media_slots:[1,2,3,4],presentation_photo_slots:[1,2,3,4],rank:15-i}));
+  const f=await ownerDom({matches:[...rows].reverse().concat(rows[0],{job_id:'JOB-ONE',application_ref:'APP-LEGACY',nickname:'Legacy',media_slots:[1],rank:100})});try{
+   button(f.document,'จับคู่ผู้สมัคร').click();await until(()=>f.document.querySelector('.curated-owner'));
+   const panel=f.document.querySelector('.curated-owner'),candidates=[...f.document.querySelectorAll('[data-curated-candidate]')];
+   if(selectedFirst)for(const id of ['APP-00','APP-01','APP-02'])for(const cb of candidates.find(c=>c.dataset.application===id).querySelectorAll('[data-curated-slot]'))cb.click();
+   button(panel,'เตรียมชุดอัตโนมัติ').click();
+   const chosen=candidates.filter(c=>c.querySelector('[data-curated-slot]:checked')),refs=chosen.map(c=>c.dataset.application);
+   assert.equal(chosen.length,selectedFirst?11:12);assert.equal(new Set(refs).size,chosen.length);
+   assert.deepEqual(refs,rows.slice(0,chosen.length).map(row=>row.application_ref));
+   assert.equal(chosen.reduce((n,c)=>n+c.querySelectorAll('[data-curated-slot]:checked').length,0),selectedFirst?20:12);
+   assert.ok(chosen.every(c=>c.querySelectorAll('[data-curated-slot]:checked').length<=4));
+   assert.equal(f.calls.length,0);assert.deepEqual(f.errors,[]);
+  }finally{f.dom.window.close();}
+ });
+});
+
+test('automatic additions count the existing presentation photos and keep its links and revision state untouched',async()=>{
+ const item=existingSelection({can_prepare_candidates:true,revisionRounds:{used:0,limit:2,pending:null},
+  models:Array.from({length:9},(_,i)=>({id:(i+1).toString(16).repeat(32),name:'Existing '+i,job_id:'JOB-ONE',application_ref:'APP-OLD-'+i,slots:[1,2],guest_share:true})),
+  participants:[{id:'3'.repeat(32),label:'ลูกค้า 1',role:'primary',status:'pending',revision:0,response:null}],summary:{total:1,submitted:0,pending:1,ranking:[]}});
+ const before=structuredClone(item),f=await ownerDom({item,sourceJob:'JOB-ONE',matches:threeMatches});try{
+  button(f.document,'Presentation · ผลการเลือก').click();await until(()=>f.document.querySelector('[data-curated-preparation]'));
+  const preparation=f.document.querySelector('[data-curated-preparation]');
+  button(preparation,'เลือกโมเดลเพิ่มจากผู้สมัคร').click();await until(()=>preparation.querySelectorAll('[data-curated-candidate]').length===3);
+  button(preparation,'เตรียมชุดอัตโนมัติ').click();button(preparation,'เตรียมชุดอัตโนมัติ').click();
+  assert.deepEqual([...preparation.querySelectorAll('[data-curated-candidate]')].filter(c=>c.querySelector('[data-curated-slot]:checked')).map(c=>c.dataset.application),['APP-ONE','APP-TWO']);
+  assert.equal(preparation.querySelectorAll('[data-curated-slot]:checked').length,2,'18 existing photos leave only two available slots');
+  assert.deepEqual(f.item,before);assert.deepEqual(f.calls,[{action:'inspect'}]);assert.deepEqual(f.errors,[]);
+ }finally{f.dom.window.close();}
+});
 
 test('owner discovers Public job replies and reads the literal customer message before explicitly approving the selection',async()=>{
  const message='ข้อความถึงลูกค้า\n<img src=x onerror="alert(1)"> & <script>unsafe()</script>';
@@ -179,7 +244,8 @@ test('owner adds two reviewed same-job models to the existing Presentation witho
   assert.deepEqual(f.matchReads,['JOB-ONE','JOB-ONE'],'the existing request job scope is reused');
   const candidates=[...preparation.querySelectorAll('[data-curated-candidate]')];
   assert.deepEqual(candidates.map(c=>c.dataset.application),['APP-TWO','APP-THREE'],'the existing model is excluded');
-  for(const candidate of candidates)candidate.querySelector('[data-curated-slot]').click();
+  button(preparation,'เตรียมชุดอัตโนมัติ').click();
+  assert.equal(f.item.models.length,1);assert.equal(f.calls.some(c=>c.action==='prepare_candidates'),false);
   button(preparation,'เพิ่มเข้า Presentation เดิม').click();assert.equal(f.calls.some(c=>c.action==='prepare_candidates'),false);
   assert.match(panel.querySelector('[role=status]').textContent,/ตรวจชื่อ.*หลักฐานสิทธิ์/);
   for(const candidate of candidates)approveCandidate(candidate,'group permission');
