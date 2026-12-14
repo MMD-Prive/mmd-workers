@@ -193,7 +193,13 @@ test('the actual request page matches only its bound job, fails closed when miss
     owner_assignment: { confirmed: true, actor_id: 'owner-fixture', confirmed_at: canonical.created_at, per_rename: 'Fixture client',
       identity_index_record_id: 'recBBBBBBBBBBBBBB', identity_source_record_id: 'recCCCCCCCCCCCCCC',
       job_updated_at: canonical.created_at, job_brief_revision: 1, operation_id: 'fixture-operation-123456', request_fingerprint: 'a'.repeat(64) } };
-  const settle = async check => { for (let n = 0; n < 100; n++) { if (check()) return; await new Promise(resolve => setImmediate(resolve)); } assert.ok(check(), 'request page did not settle'); };
+  const settle = async check => {
+    // Owner-scope hashing awaits the worker pool; event-loop turns are not a
+    // time budget when CI runs the neighboring suites concurrently.
+    const deadline = performance.now() + 5000;
+    while (!check() && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(check(), 'request page did not settle');
+  };
   for (const scenario of [
     { name: 'bound request ignores other eligible jobs', data: bound, jobs: sourceJobs, expected: [id] },
     { name: 'missing bound job cannot fall back to another job', data: bound, jobs: [sourceJobs[0]], expected: [] },
