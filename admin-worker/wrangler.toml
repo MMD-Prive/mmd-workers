@@ -1617,3 +1617,9 @@ zone_name = "mmdbkk.com"
 # Store only filtered aggregate runtime metadata in the internal monitor.
 [[tail_consumers]]
 service = "mmd-job-board-runtime-monitor"
+
+# Read-only evidence from the existing isolated QA Worker (never a production payment binding).
+[[services]]
+binding = "KENJI_PAYMENT_QA_EVIDENCE"
+service = "mmd-isolated-qa-staging"
+entrypoint = "KenjiPaymentQaEvidence"
