@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import { runInNewContext } from "node:vm";
 import worker from "../src/index.js";
 import { createJobRecord, parsePublicJobBriefV2 } from "../src/public-job-board-v2.js";
@@ -120,6 +121,133 @@ test("public recruitment short link opens a labelled intake without automatic Mo
   const form = await call(testEnv, "/public/api/jobs/JOB-20261001-DEMO01/apply", { headers: { cookie } });
   assert.equal(form.status, 200);
   assert.match(await form.text(), /name="available_at"/);
+});
+
+test("entry modes preserve legacy routes and change the same broadcast link only when selected", async () => {
+  const scenarios = [
+    { world: "public", listing_kind: "job", legacy: true, expected: "my_model" },
+    { world: "public", listing_kind: "recruitment", legacy: true, expected: "direct" },
+    { world: "private", listing_kind: "job", legacy: true, expected: "my_model" },
+    { world: "public", listing_kind: "job", application_entry_mode: "direct", expected: "direct" },
+    { world: "public", listing_kind: "recruitment", application_entry_mode: "my_model", expected: "my_model" },
+  ];
+  for (const scenario of scenarios) {
+    const testEnv = env();
+    const created = await ownerCreate(testEnv, { ...scenario, id: "JOB-20261214-4B0C9E512589" });
+    const key = "public-job-board/v2/jobs/" + created.job.id + ".json";
+    if (scenario.legacy) {
+      const job = JSON.parse(await (await testEnv.PUBLIC_ACCESS_EVIDENCE.get(key)).text());
+      delete job.public.application_entry_mode;
+      await testEnv.PUBLIC_ACCESS_EVIDENCE.put(key, JSON.stringify(job));
+    }
+    const before = await (await testEnv.PUBLIC_ACCESS_EVIDENCE.get(key)).text();
+    for (const host of ["mmdbkk.com", "www.mmdbkk.com"]) {
+      const landing = await worker.fetch(new Request(`https://${host}/j/4B0C9E512589`), testEnv);
+      assert.equal(landing.status, 200);
+      const markup = await landing.text();
+      const href = markup.match(/<a href="([^"]+)">สนใจส่งงานและฝากโปรไฟล์/)[1].replaceAll("&amp;", "&");
+      const calls = [];
+      const script = markup.match(/<script data-mmd-job-miniapp-handoff="v1">([\s\S]*?)<\/script>/)[1];
+      runInNewContext(script, { window: {
+        setTimeout(callback, delay) { calls.push(["timer", delay]); callback(); },
+        location: { replace(target) { calls.push(["replace", target]); } },
+      } });
+      if (scenario.expected === "direct") {
+        assert.equal(href, "https://sigil.mmdbkk.com/public/api/jobs/" + created.job.id);
+        assert.deepEqual(calls, [], "backup mode never schedules a Mini App redirect");
+      } else {
+        const target = new URL(href);
+        assert.equal(target.origin, "https://miniapp.line.me");
+        assert.equal(target.pathname, "/2010864854-N34SgCqq/");
+        assert.equal(target.searchParams.get("job_id"), created.job.id);
+        assert.equal(target.searchParams.get("next"), "https://sigil.mmdbkk.com/public/api/jobs/" + created.job.id);
+        assert.deepEqual(calls, [["timer", 60], ["replace", href]], "original MY MODEL handoff remains intact");
+      }
+    }
+    const owner = await call(testEnv, "/public/api/jobs/internal/jobs", { headers: { "x-internal-token": "owner-test-token" } });
+    assert.equal((await owner.json()).jobs[0].public.application_entry_mode, scenario.expected);
+    assert.equal(await (await testEnv.PUBLIC_ACCESS_EVIDENCE.get(key)).text(), before, "viewing a legacy job does not migrate it");
+  }
+});
+
+test("private announcements reject direct intake and changing a public job to Private restores its Model route", async () => {
+  const testEnv = env();
+  for (const [mode, world, error] of [
+    ["direct", "private", "job_entry_mode_private_requires_my_model"],
+    ["unknown", "public", "job_entry_mode_invalid"],
+    [null, "public", "job_entry_mode_invalid"],
+  ]) {
+    const response = await call(testEnv, "/public/api/jobs/internal/jobs", {
+      method: "POST", headers: { "x-internal-token": "owner-test-token" },
+      body: { brief: "Fixture job", status: "published", world, application_entry_mode: mode },
+    });
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error, error);
+  }
+  assert.equal(testEnv.PUBLIC_ACCESS_EVIDENCE.rows.size, 0);
+  const { job } = await ownerCreate(testEnv, { world: "public", application_entry_mode: "direct" });
+  const response = await call(testEnv, "/public/api/jobs/internal/jobs/" + job.id + "/status", {
+    method: "POST", headers: { "x-internal-token": "owner-test-token" }, body: { world: "private" },
+  });
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).job.public.application_entry_mode, "my_model");
+  const landing = await worker.fetch(new Request(job.broadcast_url), testEnv);
+  assert.match(await landing.text(), /miniapp\.line\.me/);
+  const apply = await call(testEnv, "/public/api/jobs/" + job.id + "/apply");
+  assert.equal(apply.status, 302);
+  assert.match(apply.headers.get("location"), /^https:\/\/www\.mmdbkk\.com\/sigil\/model\/login/);
+});
+
+test("direct intake recovers fresh or expired form sessions through the same job", async () => {
+  const testEnv = env();
+  const { job } = await ownerCreate(testEnv, { world: "public", application_entry_mode: "direct" });
+  const path = "/public/api/jobs/" + job.id;
+  const expiredBody = Buffer.from(JSON.stringify({ typ: "anon", id: "expired-session", exp: 1 })).toString("base64url");
+  const expired = expiredBody + "." + createHmac("sha256", testEnv.PUBLIC_JOB_BOARD_SIGNING_SECRET).update(expiredBody).digest("base64url");
+  const modelOnlyCookie = (await anonymousCookie(testEnv)).split(";", 1)[0];
+  for (const cookie of ["", "mmd_pjb=invalid", "mmd_pjb=" + expired, modelOnlyCookie]) {
+    const response = await call(testEnv, path + "/apply?next=https://example.invalid/", { headers: { cookie } });
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get("location"), path);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    const detail = await call(testEnv, response.headers.get("location"), { headers: { cookie } });
+    assert.equal(detail.status, 200);
+    const anon = detail.headers.get("set-cookie").split(";", 1)[0];
+    assert.match(anon, /^mmd_pjb=/);
+    const recoveredCookie = cookie === modelOnlyCookie ? cookie + "; " + anon : anon;
+    const form = await call(testEnv, path + "/apply", { headers: { cookie: recoveredCookie } });
+    assert.equal(form.status, 200);
+    assert.match(await form.text(), /data-short-interest/);
+  }
+});
+
+test("direct intake preserves viewer blocks and requires an existing session for submissions", async () => {
+  const testEnv = env();
+  const { job } = await ownerCreate(testEnv, { world: "public", application_entry_mode: "direct" });
+  const path = "/public/api/jobs/" + job.id;
+  const detail = await call(testEnv, path);
+  const cookie = detail.headers.get("set-cookie").split(";", 1)[0];
+  const listed = await call(testEnv, "/public/api/jobs/internal/viewers", { headers: { "x-internal-token": "owner-test-token" } });
+  const viewers = (await listed.json()).viewers;
+  assert.equal(viewers.length, 1);
+  const ref = viewers[0].viewer_ref;
+  for (const action of ["ban_job_link", "suspend_session"]) {
+    const blocked = await call(testEnv, "/public/api/jobs/internal/viewers/" + ref + "/action", {
+      method: "POST", headers: { "x-internal-token": "owner-test-token" }, body: { action, job_id: job.id },
+    });
+    assert.equal(blocked.status, 200);
+    const form = await call(testEnv, path + "/apply", { headers: { cookie } });
+    assert.equal(form.status, 404);
+    assert.equal((await form.json()).error, "job_unavailable");
+    assert.equal(form.headers.get("set-cookie"), null);
+    const unblocked = await call(testEnv, "/public/api/jobs/internal/viewers/" + ref + "/action", {
+      method: "POST", headers: { "x-internal-token": "owner-test-token" }, body: { action: "unban", job_id: job.id },
+    });
+    assert.equal(unblocked.status, 200);
+    assert.equal((await call(testEnv, path + "/apply", { headers: { cookie } })).status, 200);
+  }
+  const noSessionWrite = await call(testEnv, path + "/interest", { method: "POST", body: { form_version: "job-interest-short-v1" } });
+  assert.equal(noSessionWrite.status, 401, "form recovery never bypasses submission session checks");
 });
 
 test("job board keeps readable short-link headings and moves photo advice to the existing picker", async () => {
@@ -309,24 +437,29 @@ test("missing venue uses an honest fallback for new and pre-existing job records
   }
 });
 
-test("broadcast recruitment applicant finishes the embedded form and appears in the owner queue", async () => {
+for (const scenario of [
+  { name: "recruitment", id: "JOB-20261214-F7CC26695601", listing_kind: "recruitment" },
+  { name: "direct ordinary job", id: "JOB-20261214-4B0C9E512589", listing_kind: "job", application_entry_mode: "direct" },
+  { name: "direct ordinary job with existing Model session", id: "JOB-20261214-4B0C9E512589", listing_kind: "job", application_entry_mode: "direct", verified: true },
+]) test(`broadcast ${scenario.name} applicant finishes the embedded form and appears in the owner queue`, async () => {
   const testEnv = env();
-  const id = "JOB-20261214-F7CC26695601";
+  const { id } = scenario;
   const created = await ownerCreate(testEnv, {
-    id, world: "public", listing_kind: "recruitment", confidentiality: true,
+    ...scenario, world: "public", confidentiality: true,
     title: "งานทดสอบ", brief: "งานทดสอบ", date: "ศุกร์ 18 ธค 69", time: "20.00",
     duration: "5", area: "สาทร", compensation: "3,500", customer_count: 3,
     media_requirements: { count: 6 },
   });
-  assert.equal(created.job.broadcast_url, "https://mmdbkk.com/j/F7CC26695601");
+  assert.equal(created.job.broadcast_url, "https://mmdbkk.com/j/" + id.slice(-12));
   const landing = await worker.fetch(new Request(created.job.broadcast_url), testEnv);
   assert.equal(landing.status, 200);
   const landingHtml = await landing.text();
   const href = landingHtml.match(/<a href="([^"]+)">สนใจส่งงานและฝากโปรไฟล์/)[1];
   assert.equal(href, "https://sigil.mmdbkk.com/public/api/jobs/" + id);
-  const detail = await worker.fetch(new Request(href), testEnv);
+  const existingCookie = scenario.verified ? await anonymousCookie(testEnv) : "";
+  const detail = await worker.fetch(new Request(href, { headers: { cookie: existingCookie } }), testEnv);
   assert.equal(detail.status, 200);
-  const cookie = detail.headers.get("set-cookie").split(";", 1)[0];
+  const cookie = existingCookie || detail.headers.get("set-cookie").split(";", 1)[0];
   const detailHtml = await detail.text();
   const applyPath = detailHtml.match(/data-interest-cta href="([^"]+)"/)[1];
   assert.equal(applyPath, "/public/api/jobs/" + id + "/apply");
@@ -414,6 +547,9 @@ test("broadcast recruitment applicant finishes the embedded form and appears in 
   assert.equal(candidates.length, 1);
   const candidate = candidates[0];
   assert.equal(candidate.job_id, id);
+  assert.equal(candidate.identity.identity_class, scenario.verified ? "VERIFIED_LINE_MODEL" : "UNVERIFIED_CANDIDATE");
+  assert.equal(candidate.identity.verified_model_record_id, scenario.verified ? "rec12345678901234" : null);
+  assert.equal(candidate.controls.auto_bind, false);
   assert.equal(candidate.applicant.nickname, "QA Broadcast");
   assert.equal(candidate.applicant.line_id, "qa-broadcast");
   assert.equal(candidate.applicant.available_at, "2026-12-18T20:00+07:00");

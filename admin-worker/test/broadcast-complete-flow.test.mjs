@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { handleAdminJobBoardPublish, handleAdminBroadcastRead } from "../src/job-board-owner-publish.js";
+import { createHash } from "node:crypto";
+import { handleAdminJobBoardPublish, handleAdminBroadcastRead, handleAdminJobBoardEntryMode } from "../src/job-board-owner-publish.js";
 import { handlePublicJobBoardV2Request, PUBLIC_JOB_BOARD_V2_INTERNALS } from "../../public-access-worker/src/public-job-board-v2.js";
 import adminWorker from "../src/admin-login-hero-worker.js";
 import { createCredentialBoundAdminSession } from "../src/credential-bound-admin-session.js";
@@ -9,16 +10,24 @@ class R2Fixture {
   rows = new Map();
   failRead = false;
   crashAt = "";
+  beforeConditionalWrite = null;
+  etag(value) { return createHash("sha256").update(value).digest("hex"); }
   async put(key, body, options = {}) {
+    if (options.onlyIf?.etagMatches && this.beforeConditionalWrite) {
+      const hook = this.beforeConditionalWrite;
+      this.beforeConditionalWrite = null;
+      await hook(key);
+    }
     if (options.onlyIf?.etagDoesNotMatch === "*" && this.rows.has(key)) return null;
+    if (options.onlyIf?.etagMatches && (!this.rows.has(key) || this.etag(this.rows.get(key)) !== options.onlyIf.etagMatches)) return null;
     this.rows.set(key, body);
     if (this.crashAt && key.includes(this.crashAt)) { this.crashAt = ""; throw Error("simulated lost write response"); }
-    return { key };
+    return { key, etag: this.etag(body) };
   }
   async get(key) {
     if (this.failRead) throw Error("simulated read failure");
     const body = this.rows.get(key);
-    return body === undefined ? null : { text: async () => body };
+    return body === undefined ? null : { etag: this.etag(body), text: async () => body };
   }
   async list({ prefix, limit, cursor }) {
     if (this.failRead) throw Error("simulated list failure");
@@ -40,6 +49,12 @@ function publish(env, payload = body, key = "fixture-key-00000001", actor = owne
 }
 function read(env, suffix = "/status?idempotency_key=fixture-key-00000001", actor = owner) {
   return handleAdminBroadcastRead(new Request(`https://www.mmdbkk.com/v1/admin/jobs/broadcast${suffix}`), env, actor);
+}
+function setEntryMode(env, job, mode, actor = owner, headers = {}, extra = {}) {
+  return handleAdminJobBoardEntryMode(new Request(`https://www.mmdbkk.com/v1/admin/jobs/broadcast/${job.id}/entry-mode`, {
+    method: "POST", headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify({ application_entry_mode: mode, expected_updated_at: job.updated_at, ...extra }),
+  }), env, actor);
 }
 function count(bucket, part) { return [...bucket.rows.keys()].filter(k => k.includes(part)).length; }
 
@@ -146,4 +161,129 @@ test("actual admin ingress uses credential-bound cookie and ignores supplied own
   assert.equal(authorized.status, 200);
   assert.equal((await authorized.json()).state, "not_found");
   assert.match(authorized.headers.get("cache-control"), /no-store/);
+});
+
+test("owner can change the entry option on the original broadcast link without changing the job or applications", async () => {
+  const { env, bucket } = setup();
+  const initial = await (await publish(env, { ...body, world: "public", application_entry_mode: "my_model" })).json();
+  const jobKey = `public-job-board/v2/jobs/${initial.job_id}.json`;
+  const old = JSON.parse(bucket.rows.get(jobKey));
+  const applicationKey = `public-job-board/v2/applications/${initial.job_id}/APP-FIXTURE-ENTRY.json`;
+  bucket.rows.set(applicationKey, JSON.stringify({ schema: "mmd_public_job_board_v2.application", job_id: initial.job_id, application_ref: "APP-FIXTURE-ENTRY", uploads: [{ slot: 1, key: "private-media-fixture" }] }));
+  const snapshot = new Map(bucket.rows);
+  const response = await setEntryMode(env, initial.job, "direct", owner, {}, {
+    world: "private", status: "closed", owner_note: "must not overwrite", job_id: "JOB-OTHER",
+  });
+  assert.equal(response.status, 200);
+  const changed = await response.json();
+  assert.equal(changed.job.id, initial.job_id);
+  assert.equal(changed.job.broadcast_url, initial.broadcast_url);
+  assert.equal(changed.job.public.application_entry_mode, "direct");
+  const stored = JSON.parse(bucket.rows.get(jobKey));
+  assert.ok(Date.parse(stored.updated_at) > Date.parse(old.updated_at));
+  assert.deepEqual(stored, { ...old, public: { ...old.public, application_entry_mode: "direct" }, updated_at: stored.updated_at });
+  assert.deepEqual([...bucket.rows.keys()], [...snapshot.keys()]);
+  for (const [key, value] of snapshot) if (key !== jobKey) assert.equal(bucket.rows.get(key), value, key);
+  const reread = await (await read(env, `/${initial.job_id}`)).json();
+  assert.equal(reread.job.public.application_entry_mode, "direct");
+  const restored = await (await setEntryMode(env, reread.job, "my_model")).json();
+  assert.equal(restored.job.public.application_entry_mode, "my_model");
+  assert.equal(restored.job.broadcast_url, initial.broadcast_url);
+  assert.equal(count(bucket, "/jobs/"), 1);
+  assert.equal(count(bucket, "/short/"), 1);
+  assert.equal(count(bucket, "/publish/"), 1);
+});
+
+test("entry-mode updates reject stale timestamps and conditional-write races without clobbering concurrent job edits", async () => {
+  const { env, bucket } = setup();
+  const initial = await (await publish(env, { ...body, world: "public" })).json();
+  const jobKey = `public-job-board/v2/jobs/${initial.job_id}.json`;
+  const old = JSON.parse(bucket.rows.get(jobKey));
+  const newer = { ...old, updated_at: new Date(Date.parse(old.updated_at) + 1000).toISOString(), public: { ...old.public, title: "Newer title" } };
+  bucket.rows.set(jobKey, JSON.stringify(newer));
+  const stale = await setEntryMode(env, initial.job, "direct");
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json()).error, "job_entry_mode_conflict");
+  assert.deepEqual(JSON.parse(bucket.rows.get(jobKey)), newer);
+  const fresh = (await (await read(env, `/${initial.job_id}`)).json()).job;
+  bucket.beforeConditionalWrite = async key => {
+    assert.equal(key, jobKey);
+    const winner = JSON.parse(bucket.rows.get(key));
+    winner.status = "paused";
+    bucket.rows.set(key, JSON.stringify(winner));
+  };
+  const raced = await setEntryMode(env, fresh, "direct");
+  assert.equal(raced.status, 409);
+  assert.equal((await raced.json()).error, "job_entry_mode_conflict");
+  assert.deepEqual(JSON.parse(bucket.rows.get(jobKey)), { ...newer, status: "paused" });
+});
+
+test("a lost entry-mode write response recovers idempotently and cannot replay over a later mode change", async () => {
+  const { env, bucket } = setup();
+  const initial = await (await publish(env, { ...body, world: "public" })).json();
+  const jobKey = `public-job-board/v2/jobs/${initial.job_id}.json`;
+  bucket.crashAt = "/jobs/";
+  const lost = await setEntryMode(env, initial.job, "direct");
+  assert.ok(lost.status >= 500);
+  const committed = bucket.rows.get(jobKey);
+  const retry = await setEntryMode(env, initial.job, "direct");
+  assert.equal(retry.status, 200);
+  assert.equal((await retry.json()).unchanged, true);
+  assert.equal(bucket.rows.get(jobKey), committed);
+  const readback = (await (await read(env, `/${initial.job_id}`)).json()).job;
+  assert.equal((await setEntryMode(env, readback, "my_model")).status, 200);
+  const current = bucket.rows.get(jobKey);
+  assert.equal((await setEntryMode(env, initial.job, "direct")).status, 409);
+  assert.equal(bucket.rows.get(jobKey), current);
+});
+
+test("entry-mode updates retain private restrictions and enforce owner, origin and service boundaries", async () => {
+  const { env, bucket, publicEnv } = setup();
+  const initial = await (await publish(env)).json();
+  const snapshot = new Map(bucket.rows);
+  assert.equal((await setEntryMode(env, initial.job, "direct", null)).status, 401);
+  assert.equal((await setEntryMode(env, initial.job, "direct", { id: "model", role: "model" })).status, 401);
+  assert.equal((await setEntryMode(env, initial.job, "direct", owner, { origin: "https://untrusted.example" })).status, 403);
+  const privateAttempt = await setEntryMode(env, initial.job, "direct", owner, {}, { world: "public" });
+  assert.equal(privateAttempt.status, 400);
+  assert.equal((await privateAttempt.json()).error, "job_entry_mode_private_requires_my_model");
+  assert.equal((await setEntryMode(env, initial.job, "my_model", { id: "fixture-admin", role: "admin" })).status, 200);
+  const internalPath = `/__internal/job-board/jobs/${initial.job_id}/entry-mode`;
+  const forge = new Request(`https://public-job-board.internal${internalPath}`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ application_entry_mode: "direct", expected_updated_at: initial.job.updated_at }),
+  });
+  assert.equal((await handlePublicJobBoardV2Request(forge, publicEnv)).status, 401);
+  const publicAttempt = new Request(`https://sigil.mmdbkk.com${internalPath}`, {
+    method: "POST", headers: { "content-type": "application/json", "x-mmd-owner-scope": "a".repeat(64) },
+    body: JSON.stringify({ application_entry_mode: "direct", expected_updated_at: initial.job.updated_at }),
+  });
+  assert.equal(await handlePublicJobBoardV2Request(publicAttempt, publicEnv), null);
+  assert.deepEqual([...bucket.rows], [...snapshot]);
+});
+
+test("actual admin entry-mode ingress verifies the credential-bound cookie and forwards only the setting", async () => {
+  const { env, bucket } = setup();
+  const initial = await (await publish(env, { ...body, world: "public" })).json();
+  const runtime = { ...env, ADMIN_LOGIN_CREDENTIAL: "local-fixture-admin-credential", ADMIN_SESSION_SECRET: "local-fixture-session-secret" };
+  const url = `https://www.mmdbkk.com/v1/admin/jobs/broadcast/${initial.job_id}/entry-mode`;
+  const payload = { application_entry_mode: "direct", expected_updated_at: initial.job.updated_at, status: "closed", world: "private" };
+  const request = headers => new Request(url, {
+    method: "POST", headers: { "content-type": "application/json", "x-mmd-owner-scope": "a".repeat(64), ...headers },
+    body: JSON.stringify(payload),
+  });
+  const unauthorized = await adminWorker.fetch(request(), runtime, { waitUntil() {} });
+  assert.equal(unauthorized.status, 401);
+  const cookie = await createCredentialBoundAdminSession(new Request(url), owner, runtime);
+  const crossOrigin = await adminWorker.fetch(request({ cookie: `mmd_admin_gate_v1=${cookie}`, origin: "https://untrusted.example" }), runtime, { waitUntil() {} });
+  assert.equal(crossOrigin.status, 403);
+  const authorized = await adminWorker.fetch(request({ cookie: `mmd_admin_gate_v1=${cookie}`, origin: "https://www.mmdbkk.com" }), runtime, { waitUntil() {} });
+  assert.equal(authorized.status, 200);
+  assert.match(authorized.headers.get("cache-control"), /no-store/);
+  const updated = await authorized.json();
+  assert.equal(updated.job.public.application_entry_mode, "direct");
+  assert.equal(updated.job.broadcast_url, initial.broadcast_url);
+  assert.equal(updated.job.public.world, "public");
+  assert.equal(updated.job.status, "published");
+  assert.equal(count(bucket, "/jobs/"), 1);
 });

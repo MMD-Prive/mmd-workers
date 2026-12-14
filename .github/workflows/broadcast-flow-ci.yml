@@ -18,6 +18,7 @@ on:
       - "immigrate-worker/src/internal-pages.ts"
       - "immigrate-worker/test/job-board-route-boundary.test.mjs"
       - "shared/model-job-board-links.mjs"
+      - "shared/job-board-entry-mode.mjs"
       - ".github/workflows/broadcast-flow-ci.yml"
 permissions:
   contents: read
