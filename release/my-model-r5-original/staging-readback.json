@@ -162,7 +162,50 @@
     "root_cause": "Unconfirmed; source/config shows no channel or origin mismatch. HTTP 401 alone cannot distinguish token verification from upstream lookup failure.",
     "native_line_verified": false,
     "mobile_visual_verified": false,
-    "automatic_auth_retry_performed": false
+    "automatic_auth_retry_performed": false,
+    "follow_up": {
+      "observed_at_utc": "2026-12-14 14:12:47 UTC",
+      "real_line_account_authenticated": true,
+      "route_return": "/sigil/model/dashboard/r5-qa/fold",
+      "original_app_marker": "original",
+      "original_stylesheet": "/sigil/model/dashboard/r5-qa/assets/r5-original.css",
+      "inspected_routes": [
+        "home",
+        "more",
+        "profile",
+        "jobs",
+        "photos"
+      ],
+      "viewport": {
+        "width": 1363,
+        "height": 936,
+        "document_width": 1363
+      },
+      "horizontal_overflow": false,
+      "profile_read": {
+        "status": 200,
+        "ok": true,
+        "canonical_record_confirmed_from_authenticated_api": true,
+        "identity_and_record_id_redacted": true,
+        "source_profile_fields_empty": true,
+        "source_profile_image_empty": true
+      },
+      "canonical_source_comparison": {
+        "profile_matches": true,
+        "linked_media_count": 0,
+        "linked_sessions_count": 0,
+        "linked_payout_evidence_count": 0,
+        "history_import_candidates_count": 0,
+        "pagination_complete": true,
+        "identity_matching_by_display_name": false
+      },
+      "meaning": "Empty values match the linked canonical record and sources. This does not establish that the person has never worked or earned money elsewhere.",
+      "fields_edited": false,
+      "source_records_written": false,
+      "owner_confirmation": "Owner confirmed the view was the computer staging page, not native LINE on a phone.",
+      "native_line_verified": false,
+      "mobile_visual_verified": false
+    }
   },
-  "next_acceptance": "Manual LINE sign-in with an existing Model account, then rendered original Home/Profile/Jobs verification. Keep Production unchanged until this passes."
+  "next_acceptance": "Open the existing Stage LINE URL on a phone; verify original Home, Profile and Photos rendering. Do not promote Production until native LINE/mobile acceptance is complete."
 }
