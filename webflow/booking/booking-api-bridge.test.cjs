@@ -4,8 +4,8 @@ const fs = require('node:fs');
 const {JSDOM} = require('jsdom');
 const source = name => fs.readFileSync(__dirname + '/' + name,'utf8');
 const mediaId = 'media_aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
-function setup(handler) {
-  const dom = new JSDOM(source('booking-webflow-base.html'),{url:'https://mmdprive.webflow.io/booking',runScripts:'outside-only',pretendToBeVisual:true});
+function setup(handler, url = 'https://mmdprive.webflow.io/booking') {
+  const dom = new JSDOM(source('booking-webflow-base.html'),{url,runScripts:'outside-only',pretendToBeVisual:true});
   const w = dom.window;
   w.HTMLElement.prototype.scrollIntoView = ()=>{}; w.scrollTo = ()=>{};
   w.IntersectionObserver = class {observe(){} unobserve(){} disconnect(){}};
@@ -111,14 +111,30 @@ for (const [code,httpStatus,label] of [['login_required',401,'เข้าสู
   }finally{dom.window.close();}
  });
 }
-test('budget requires an explicit customer maximum of at least 4000 and embeds stay in sync',async()=>{
+test('budget requires an explicit customer maximum of at least 3500 and embeds stay in sync',async()=>{
  let calls=0;const {dom,d}=setup(async()=>{calls++;throw Error('unexpected request');});
  try {
-  const input=d.querySelector('[name=budget_thb]');assert.equal(input.min,'4000');assert.equal(input.required,true);
-  for(const value of ['', '3999']){input.value=value;d.querySelector('[data-public-search]').click();await pause();assert.equal(calls,0);assert.equal(input.checkValidity(),false);}
-  for(const value of ['4000','4499','4999','5000']){input.value=value;assert.equal(input.checkValidity(),true);}
+  const input=d.querySelector('[name=budget_thb]');assert.equal(input.min,'3500');assert.equal(input.required,true);
+  assert.equal(input.placeholder,'เริ่มต้น 3,500 บาท');
+  for(const value of ['', '3499', '3500.5']){input.value=value;d.querySelector('[data-public-search]').click();await pause();assert.equal(calls,0);assert.equal(input.checkValidity(),false);}
+  for(const value of ['3500','3501','3999','4000','4499','4999','5000']){input.value=value;assert.equal(input.checkValidity(),true);}
+  input.value='3500';d.querySelector('[data-service="Dinner"]').click();d.querySelector('[data-skip-model]').click();
+  assert.equal(d.querySelector('[data-panel].active').dataset.panel,'2');assert.equal(calls,0);
   assert.ok(source('booking-webflow-head.html').includes(source('booking-api-bridge.js')));
  }finally{dom.window.close();}
+});
+
+test('minimum copy follows the selected language without repricing named packages',()=>{
+ for(const [key,role,price] of [['move_with_me','sport_activity','฿4,000'],['day_off_short','everyday_companion','฿3,500']]){
+  for(const lang of ['th','en','zh']){
+   const {dom,d}=setup(async()=>{throw Error('copy checks must not request services');},`https://mmdprive.webflow.io/booking?role=${role}&package=${key}&lang=${lang}`);
+   try{
+    assert.match(d.querySelector('[data-bk10-access]').textContent,/3,500/);
+    assert.doesNotMatch(d.querySelector('[data-bk10-access]').textContent,/[45],000/);
+    assert.equal(d.querySelector('[data-package-price]').textContent,price);
+   }finally{dom.window.close();}
+  }
+ }
 });
 
 test('SIGIL public membership failure keeps input and re-enables submit for retry',async()=>{
