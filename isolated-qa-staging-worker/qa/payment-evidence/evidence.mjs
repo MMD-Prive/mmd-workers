@@ -182,19 +182,19 @@ export function withPaymentEvidence(entry,verifiedHomeAccount,{clock=Date.now}={
 }
 // Called only after the existing job trial owner has verified account, job and record.
 // Proof/confirmation here is explicitly a simulation, never a real transfer.
-export async function recordJobTrialEvidence(env,trial){
+export async function recordJobTrialEvidence(env,trial,clock=Date.now){
  const id=trial?.slip?.job;
  if(!["QA-A","QA-C"].includes(id)||trial.slip.simulationOnly!==true)return false;
  const expected=id==="QA-A"?"QA-A-final":"QA-C-deposit";
  if(trial.slip.ref!==expected)return false;
  const state=trial.row?.state;
  const reason=state==="confirmed"?"qa_job_confirmed":state==="review"?"qa_job_review":"qa_job_due";
- return recordPaymentEvidence(env,{check:id==="QA-A"?"job-final":"job-deposit",outcome:state==="confirmed"?"pass":"observed",reason,httpStatus:200,login:"session_verified",account:"primary",refs:[expected]});
+ return recordPaymentEvidence(env,{check:id==="QA-A"?"job-final":"job-deposit",outcome:state==="confirmed"?"pass":"observed",reason,httpStatus:200,login:"session_verified",account:"primary",refs:[expected]},clock);
 }
 // Called after the existing account-bound Black Card service read or choice.
 // An active record means that the QA status was readable, not that payment was made.
-export async function recordBlackCardEvidence(env,state,choice=false){
+export async function recordBlackCardEvidence(env,state,choice=false,clock=Date.now){
  if(!state||typeof state.active!=="boolean")return false;
  const ready=state.active===true;
- return recordPaymentEvidence(env,{check:choice?"blackcard-choice":"blackcard-status",outcome:ready?"pass":"blocked",reason:choice?"companion_saved":ready?"blackcard_active":state.ref?"blackcard_pending":"blackcard_unavailable",httpStatus:200,login:"session_verified",account:"verified",refs:[state.ref]});
+ return recordPaymentEvidence(env,{check:choice?"blackcard-choice":"blackcard-status",outcome:ready?"pass":"blocked",reason:choice?"companion_saved":ready?"blackcard_active":state.ref?"blackcard_pending":"blackcard_unavailable",httpStatus:200,login:"session_verified",account:"verified",refs:[state.ref]},clock);
 }
