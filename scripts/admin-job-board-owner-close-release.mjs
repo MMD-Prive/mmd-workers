@@ -13,10 +13,18 @@ import { verifyProductionApproval } from './admin-production-approval.mjs';
 import { inspectEnvironment } from './admin-production-validation.mjs';
 import { createCredentialBoundAdminSession } from '../admin-worker/src/credential-bound-admin-session.js';
 
-export const BASELINE_VERSION = '1ec0e471-52f6-401c-964e-e497ea847be8';
-export const BASELINE_DEPLOYMENT = '5ee626a5-0278-43b4-bb06-99afebcf22e6';
-export const BASELINE_SOURCE = 'ef949e6b5341e650eeef74971cea714a068e2b72';
-export const BASELINE_MODULE_SHA256 = 'f11b56ef23a70c465776fdc328142b02f1b36c82ee3943eca99b1ee8605dd6ee';
+export const BASELINE_VERSION = 'e566add0-dd30-46f7-996e-7489ab4f9f26';
+export const BASELINE_DEPLOYMENT = '33369c1d-ce9b-41ae-8c5c-0a9bd2b4d766';
+export const BASELINE_SOURCE = '73e96e7636a5cf955680a067d9cc1e6c98a7a666';
+// The live annotation names the reviewed PR head; GitHub squash-merged it here.
+export const BASELINE_MERGED_SOURCE = '595e736ef7ae72e08c424f42529c3faa069be0b7';
+export const BASELINE_MODULE_SHA256 = '80e99b6604d7801522dbea9bea92ac8b71639809953219bcb84d06461ac693be';
+export const PRESERVED_OWNER_SOURCE = 'ef949e6b5341e650eeef74971cea714a068e2b72';
+export const PRESERVED_OWNER_SHA256 = 'f11b56ef23a70c465776fdc328142b02f1b36c82ee3943eca99b1ee8605dd6ee';
+// The seven insertions already deployed by PR #3620 were published with exact
+// hashes and anchors. Replay that manifest, then prove only the close delta
+// differs from the current live artifact. Do not rebuild unrelated main code.
+const PRESERVED_LANE = JSON.parse(readFileSync(new URL('./admin-job-board-owner-close-preserved-lane.json', import.meta.url), 'utf8'));
 export const RUNTIME_PATHS = Object.freeze(['admin-worker/src/job-board-owner-publish.js', 'admin-worker/src/admin-login-hero-worker.js']);
 const START = '\n// ../source/admin-worker/src/job-board-owner-publish.js\n';
 const END = '\n// ../source/admin-worker/src/applicant-matching.js\n';
@@ -29,6 +37,37 @@ const inventory = (dir, prefix = '') => readdirSync(dir, { withFileTypes: true }
 const snapshot = dir => Object.fromEntries(inventory(dir).map(path => [path, { hash: digest(bytes(join(dir, path))), mode: lstatSync(join(dir, path)).mode }]));
 const cleanEnv = () => ({ ...process.env, CLOUDFLARE_API_TOKEN: '', CLOUDFLARE_API_KEY: '', CLOUDFLARE_ROUTES_API_TOKEN: '', CLOUDFLARE_ACCOUNT_ID: '', CLOUDFLARE_EMAIL: '', GH_TOKEN: '', GITHUB_TOKEN: '', WRANGLER_SEND_METRICS: 'false' });
 
+export function preserveLiveCompensationLane(code, { baseline = false } = {}) {
+  const before = Buffer.from(code).toString('utf8');
+  assert.deepEqual(Buffer.from(before), Buffer.from(code), 'Admin artifact is not UTF-8');
+  assert.equal(PRESERVED_LANE.schema, 'mmd.exact-live-admin-insertions.v1');
+  assert.equal(PRESERVED_LANE.baseline_sha256, PRESERVED_OWNER_SHA256);
+  assert.equal(PRESERVED_LANE.candidate_sha256, BASELINE_MODULE_SHA256);
+  assert.equal(PRESERVED_LANE.insertions.length, 7);
+  if (baseline) assert.equal(digest(code), PRESERVED_OWNER_SHA256, 'preserved owner baseline differs');
+  const insertions = PRESERVED_LANE.insertions.map(item => {
+    assert.equal(digest(item.insert_text), item.insert_sha256, 'preserved compensation insertion drift');
+    const anchor = item.before_context + item.after_context;
+    assert.equal(before.split(anchor).length, 2, 'preserved compensation anchor is missing or ambiguous: ' + item.label);
+    const offset = before.indexOf(anchor) + item.before_context.length;
+    if (baseline) {
+      assert.equal(offset, item.js_utf16_offset, 'preserved compensation offset drift');
+      assert.equal(Buffer.byteLength(before.slice(0, offset)), item.utf8_byte_offset);
+    }
+    return { ...item, offset };
+  }).sort((a, b) => b.offset - a.offset);
+  let after = before;
+  for (const item of insertions) after = after.slice(0, item.offset) + item.insert_text + after.slice(item.offset);
+  let restored = after;
+  for (const item of [...insertions].reverse()) {
+    assert.equal(restored.slice(item.offset, item.offset + item.insert_text.length), item.insert_text);
+    restored = restored.slice(0, item.offset) + restored.slice(item.offset + item.insert_text.length);
+  }
+  assert.equal(restored, before, 'compensation preservation changed unrelated bytes');
+  if (baseline) assert.equal(digest(after), BASELINE_MODULE_SHA256, 'current live baseline reconstruction mismatch');
+  return Buffer.from(after);
+}
+
 export function validateBaseline(version, deployment) {
   assert.equal(version?.id, BASELINE_VERSION, 'live Admin version changed');
   assert.equal(deployment?.id, BASELINE_DEPLOYMENT, 'live Admin deployment changed');
@@ -38,7 +77,7 @@ export function validateBaseline(version, deployment) {
 }
 export function prepareOwnerCloseSource({ directory, repository = process.cwd(), sourceSha, readRuntime }) {
   assert.match(sourceSha || '', /^[a-f0-9]{40}$/);
-  const baseline = prepareOwnerClientSource({ directory, repository, sourceSha: BASELINE_SOURCE });
+  const baseline = prepareOwnerClientSource({ directory, repository, sourceSha: PRESERVED_OWNER_SOURCE });
   const expected = snapshot(directory);
   const read = readRuntime || (path => git(repository, 'show', sourceSha + ':' + path));
   const modules = RUNTIME_PATHS.map(path => {
@@ -49,9 +88,11 @@ export function prepareOwnerCloseSource({ directory, repository = process.cwd(),
     return { path, before_sha256: digest(before), sha256: digest(content) };
   });
   assert.deepEqual(snapshot(directory), expected, 'unrelated isolated source changed');
-  return { directory, expected, manifest: { baseline_version: BASELINE_VERSION, baseline_source: BASELINE_SOURCE,
+  return { directory, expected, manifest: { baseline_version: BASELINE_VERSION, baseline_source: BASELINE_SOURCE, baseline_merged_source: BASELINE_MERGED_SOURCE,
     runtime_source_sha: sourceSha, runtime_paths: [...RUNTIME_PATHS], runtime_modules: modules,
-    preserved_source: baseline.manifest, all_other_source_unchanged: true, configuration_unchanged: true } };
+    preserved_source: baseline.manifest,
+    preserved_compensation_lane: { source: BASELINE_SOURCE, insertions: 7, applied_to: 'compiled-artifact', baseline_sha256: BASELINE_MODULE_SHA256 },
+    all_other_source_unchanged: true, configuration_unchanged: true } };
 }
 export function buildOwnerCloseBundle({ prepared, directory, wrangler = 'wrangler' }) {
   assert.deepEqual(snapshot(prepared.directory), prepared.expected, 'source drift after review');
@@ -63,7 +104,7 @@ export function buildOwnerCloseBundle({ prepared, directory, wrangler = 'wrangle
   const output = join(build, 'bundle');
   run(wrangler, ['versions', 'upload', '--dry-run', '--config', config, '--outdir', output], { env, cwd: prepared.directory, timeout: 60000 });
   assert.deepEqual(readdirSync(output).filter(x => !['README.md', 'admin-login-hero-worker.js.map'].includes(x)), ['admin-login-hero-worker.js']);
-  const code = preserveKenjiPins(readFileSync(join(output, 'admin-login-hero-worker.js')));
+  const code = preserveLiveCompensationLane(preserveKenjiPins(readFileSync(join(output, 'admin-login-hero-worker.js'))));
   const artifact = join(build, 'owner-close-candidate.mjs'); writeFileSync(artifact, code);
   run(process.execPath, ['--check', artifact], { env });
   return { code, artifact };
@@ -109,14 +150,42 @@ export async function verifyOwnerCloseBundle(artifact) {
     assert.equal(calls.length, 1); assert.equal(calls[0].path, '/__internal/job-board/jobs/' + id + '/close');
     assert.equal(calls[0].method, 'POST'); assert.match(calls[0].scope, /^[a-f0-9]{64}$/);
     assert.deepEqual(calls[0].body, { expected_updated_at: stamp });
-    return { preserved, close: { owner_session: 'passed', cross_origin: 'rejected', unauthenticated: 'rejected', fixture_writes: 1 }, production_requests: false };
+    // Exercise the retained PR #3620 control from the delivered HTML. A missing
+    // choice must still block Price, and both existing money lanes must work.
+    const pageUrl = origin + '/internal/admin/jobs/create-job';
+    const page = await worker.fetch(new Request(pageUrl, { headers: { cookie } }), env, {});
+    assert.equal(page.status, 200);
+    const { JSDOM, VirtualConsole } = await import('jsdom');
+    const errors = [], virtualConsole = new VirtualConsole();
+    virtualConsole.on('jsdomError', error => errors.push(error.message));
+    const dom = new JSDOM(await page.text(), { url: pageUrl, runScripts: 'outside-only', virtualConsole });
+    let browserRequests = 0;
+    try {
+      dom.window.scrollTo = () => {};
+      dom.window.fetch = async () => { browserRequests++; throw Error('network forbidden in retained Create Job proof'); };
+      for (const script of dom.window.document.scripts) {
+        if (!script.type || script.type === 'text/javascript') dom.window.eval(script.textContent);
+      }
+      const lane = dom.window.document.getElementById('modelWorkLane');
+      assert.ok(lane && lane.required);
+      assert.deepEqual([...lane.options].map(option => option.value), ['', 'public_model', 'private_model']);
+      dom.window.document.getElementById('amount').value = '10000';
+      const next = dom.window.document.getElementById('next5');
+      const notice = dom.window.document.getElementById('priceNotice');
+      next.click(); assert.equal(notice.classList.contains('hide'), false);
+      for (const value of ['public_model', 'private_model']) { lane.value = value; next.click(); assert.equal(notice.classList.contains('hide'), true); }
+      assert.deepEqual(errors, []); assert.equal(browserRequests, 0);
+    } finally { dom.window.close(); }
+    return { preserved, preserved_compensation_lane: { required_choice: 'passed', public_and_private: 'passed', browser_requests: browserRequests, browser_errors: errors.length },
+      close: { owner_session: 'passed', cross_origin: 'rejected', unauthenticated: 'rejected', fixture_writes: 1 }, production_requests: false };
   } finally { globalThis.fetch = original; }
 }
 export function reconstructBaseline({ directory, repository = process.cwd(), wrangler = 'wrangler' }) {
-  const prepared = prepareOwnerClientSource({ directory: join(directory, 'source'), repository, sourceSha: BASELINE_SOURCE });
+  const prepared = prepareOwnerClientSource({ directory: join(directory, 'source'), repository, sourceSha: PRESERVED_OWNER_SOURCE });
   const built = buildOwnerClientBundle({ prepared, directory: join(directory, 'build'), wrangler });
-  assert.equal(digest(built.code), BASELINE_MODULE_SHA256, 'baseline reconstruction mismatch');
-  return built;
+  const code = preserveLiveCompensationLane(built.code, { baseline: true });
+  writeFileSync(built.artifact, code);
+  return { ...built, code };
 }
 async function main() {
   const mode = process.argv[2], repo = process.cwd(), sha = process.env.GITHUB_SHA || git(repo, 'rev-parse', 'HEAD').toString().trim();
@@ -128,6 +197,8 @@ async function main() {
       const built = buildOwnerCloseBundle({ prepared, directory: join(directory, 'build') });
       const delta = validateCloseArtifactDelta(baseline.code, built.code);
       assert.throws(() => validateCloseArtifactDelta(baseline.code, Buffer.concat([built.code, Buffer.from('\n// unrelated')])), /unrelated compiled/);
+      const missingLane = Buffer.from(built.code.toString().replace(PRESERVED_LANE.insertions[0].insert_text, ''));
+      assert.throws(() => validateCloseArtifactDelta(baseline.code, missingLane), /unrelated compiled/);
       console.log(JSON.stringify({ delta, proof: await verifyOwnerCloseBundle(built.artifact) }));
     } finally { rmSync(directory, { recursive: true, force: true }); }
     return;
@@ -141,7 +212,7 @@ async function main() {
   const approve = async () => {
     await verifyProductionApproval(process.env); assert.equal((await inspectEnvironment(process.env)).ready, true);
     validateSourceState({ expectedSha: sha, headSha: git(repo, 'rev-parse', 'HEAD').toString().trim(), dirtyStatus: git(repo, 'status', '--porcelain=v1', '--untracked-files=all').toString().trim() });
-    git(repo, 'merge-base', '--is-ancestor', BASELINE_SOURCE, sha);
+    git(repo, 'merge-base', '--is-ancestor', BASELINE_MERGED_SOURCE, sha);
     const response = await fetch('https://api.github.com/repos/MMD-Prive/mmd-workers/git/ref/heads/main', { headers: { Authorization: 'Bearer ' + process.env.GH_TOKEN, Accept: 'application/vnd.github+json' }, redirect: 'error', signal: AbortSignal.timeout(15000) });
     assert.equal(response.status, 200); assert.equal((await response.json()).object?.sha, sha, 'approved source is no longer current main');
   };
