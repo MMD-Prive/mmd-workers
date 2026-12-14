@@ -9,7 +9,8 @@ const COOKIE = /(?:^|;\s*)__Host-mmd_liff_session=[^;\s]+/;
 const PREVIEW = "/my-mmd/vfinal-preview";
 const PREVIEW_MOUNT = "/my-mmd/_vfinal/";
 const PREVIEW_UPSTREAM = "https://my-mmd-vfinal-preview.internal";
-const VFINAL_RELEASE = "f9739c2c1bdf785bd7f6003ed6766605b333819ee132095aa8f48570c1ee2737";
+const VFINAL_RELEASE = "d713c0ad56569f30c4457f40c5626c07c8948e99d8e593b107d24a99cd0e4d45";
+const VFINAL_PREVIOUS_RELEASE = "6366b3ab5590d6771110de8abc7ac39c2467a07923e97d13f84f8e3608edafdb";
 const PREVIEW_FILE = /^(?!.*\.\.)(?!.*\/\/)[A-Za-z0-9_][A-Za-z0-9_.\/-]*$/;
 
 function previewEmpty(status, extra = {}) {
@@ -93,6 +94,15 @@ function routeVFinal(request, env) {
   if (oldAsset) return previewEmpty(410);
   if (!isProductionNextLvEnabled(request, env) || env.MY_MMD_VFINAL_PREVIEW_RELEASE !== VFINAL_RELEASE ||
       typeof env.MY_MMD_VFINAL_PREVIEW_ORIGIN?.fetch !== "function") return previewEmpty(503);
+  if (asset) {
+    const previousPrefix = PREVIEW_MOUNT + VFINAL_PREVIOUS_RELEASE + "/";
+    const previousFile = path.startsWith(previousPrefix) ? path.slice(previousPrefix.length) : "";
+    if (previousFile === "_home" || previousFile === "_membership") {
+      const member = previousFile === "_membership";
+      if (!COOKIE.test(request.headers.get("cookie") || "")) return verify(member);
+      return redirect(PREVIEW_MOUNT + VFINAL_RELEASE + "/" + previousFile + url.search);
+    }
+  }
   // A reference selects no account. Only the authenticated API can resolve it.
   const params = url.searchParams;
   if (params.getAll("view").includes("coupon") || params.getAll("ref").some(value => value.startsWith("cb90-"))) {

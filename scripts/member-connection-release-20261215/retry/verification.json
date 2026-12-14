@@ -1,0 +1,70 @@
+{
+  "harness": "existing #3529 enterMemberApp (only runtime input replaced)",
+  "runtime": "sealed d713 candidate against original sealed 6366",
+  "passed": 6,
+  "failed": 0,
+  "results": [
+    {
+      "case": "verified_public",
+      "oldView": "network-error",
+      "newView": "home",
+      "access": "unchecked",
+      "result": "pass"
+    },
+    {
+      "case": "verified_sigil",
+      "oldView": "network-error",
+      "newView": "sigil-home",
+      "access": "active",
+      "result": "pass"
+    },
+    {
+      "case": "real_profile_deeplink",
+      "view": "profile",
+      "session": "ok",
+      "result": "pass"
+    },
+    {
+      "case": "real_membership_deeplink",
+      "view": "membership",
+      "session": "ok",
+      "result": "pass"
+    },
+    {
+      "case": "unresolved_membership",
+      "view": "network-error",
+      "session": "error",
+      "result": "pass"
+    },
+    {
+      "case": "membership_fetch_error",
+      "view": "network-error",
+      "session": "error",
+      "result": "pass"
+    }
+  ],
+  "networkRequests": 0,
+  "credentialsUsed": false,
+  "remoteMutations": 0,
+  "localOriginModuleChecks": [
+    {
+      "path": "/",
+      "status": 200,
+      "releaseMatches": true,
+      "bodyMatchesManifest": true
+    },
+    {
+      "path": "/next-runtime.js",
+      "status": 200,
+      "releaseMatches": true,
+      "bodyMatchesManifest": true
+    },
+    {
+      "path": "/next-runtime.js",
+      "method": "HEAD",
+      "status": 200,
+      "emptyBody": true,
+      "releaseMatches": true
+    }
+  ]
+}

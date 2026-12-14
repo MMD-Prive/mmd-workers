@@ -1,0 +1,382 @@
+{
+  "release": "d713c0ad56569f30c4457f40c5626c07c8948e99d8e593b107d24a99cd0e4d45",
+  "base": "/my-mmd/_vfinal/d713c0ad56569f30c4457f40c5626c07c8948e99d8e593b107d24a99cd0e4d45/",
+  "worker": "my-mmd-vfinal-preview-d713c0ad56569f30",
+  "files": {
+    "app.js": {
+      "sha256": "9695b0f7fa65a499d5929de1ff4346c5405f9abf42caf8a562eb18f135737d4f",
+      "bytes": 102716
+    },
+    "asset-map.js": {
+      "sha256": "0662ee50d33b650f3ac08d428a1ab57a215ed7db7769ad3bd8163eceda1293c9",
+      "bytes": 1214
+    },
+    "boot-diagnostics.js": {
+      "sha256": "627a5b587995e937bc2176d945e1d023f245122bae7e5aa29cce3105593a4f7d",
+      "bytes": 1494
+    },
+    "bridge.js": {
+      "sha256": "dade3037f80dfc6887d79a5efce4a7e8bd13c44a685d7fedecae0ad02806fcf6",
+      "bytes": 23590
+    },
+    "hero-review/01-Curated-Concierge.webp": {
+      "sha256": "dea115b8b880ee79d68ff9e0314faac3c863ab735376e1df918e64891324fac3",
+      "bytes": 52456
+    },
+    "hero-review/02-Private-Concierge.webp": {
+      "sha256": "c02e4c7722f358cc6b6d5048cad7d47e5ad178a1f1ee347fa2b4cfc6a0e8d416",
+      "bytes": 52678
+    },
+    "hero-review/03-Booking-cover.webp": {
+      "sha256": "5593ec88e4817a6951ec4252adfea4b9f669d452c636067f5a23bb1d14a83215",
+      "bytes": 72634
+    },
+    "hero-review/04-Booking-schedule.webp": {
+      "sha256": "4f0bb41d6b5957b62756f9c6fa7a6f9cbaf29e797eae45aa981acfbdb684fec1",
+      "bytes": 56244
+    },
+    "hero-review/05-Booking-review.webp": {
+      "sha256": "b274f4e85f01c890c6bfe582b7409eea9e443514ed34dccb148ac75c5fae166f",
+      "bytes": 47430
+    },
+    "hero-review/06-News.webp": {
+      "sha256": "2a18e188ffa5eff5a10f07c92b945fa6c9c02a0a03848c9f7c2d5721114f1635",
+      "bytes": 208128
+    },
+    "hero-review/07-Article-Yuki.webp": {
+      "sha256": "deacd68a5ef8bb1bd24f18be27c7a65195e01161027749d532cb6de70a349ec0",
+      "bytes": 75806
+    },
+    "hero-review/08-Story-Curated.webp": {
+      "sha256": "5173719c71d0723e896e3a0bb1efeb5e2d0d932b9a82030385350ab21a7541dd",
+      "bytes": 98450
+    },
+    "hero-review/09-Services.webp": {
+      "sha256": "47ff9a79036d9530a3d3f052182e4414b3dc2c0f3be93e23e6b16b7dae952e9e",
+      "bytes": 171946
+    },
+    "hero-review/10-Menu.webp": {
+      "sha256": "bce9a3a64b5f3c182c1770d9c8b66cf7bc8e469b3b0f6cacad2ca7979f7b7d02",
+      "bytes": 144208
+    },
+    "hero-review/11-Membership.webp": {
+      "sha256": "de6052a100d76152d2ab1f6d3f7a80416e2ab65a14f4f01135fcb62acf778d95",
+      "bytes": 200162
+    },
+    "hero-review/12-Red-Card.webp": {
+      "sha256": "b1ec619d099fddb566c33fc2f50396c8a867066d17ee3964f5254ff1893a9555",
+      "bytes": 205644
+    },
+    "hero-review/13-Points.webp": {
+      "sha256": "a7e9b0c0e9ca319b43f26a73d11d90b06b7a0b3b96c6b7bed11137e596d44009",
+      "bytes": 133078
+    },
+    "hero-review/14-Wallet.webp": {
+      "sha256": "0faf3a400486cfd3fcd8fde926a4ecab46a5af06fbbe91b25ae846b40a109ca0",
+      "bytes": 141900
+    },
+    "hero-review/15-History-Curated.webp": {
+      "sha256": "126ab7be6066ec5d0a68ecf4cfcb941ecc4f4ecf55cc69563ca878c04f604718",
+      "bytes": 145774
+    },
+    "hero-review/15-History-Private.webp": {
+      "sha256": "ebb6a1366309efd7255bfda88b5abbff74436334f96f7f61706bb4e619bf17f9",
+      "bytes": 58208
+    },
+    "hero-review/16-Profile.webp": {
+      "sha256": "776f8f034937ae8929595868e837ff898758968b8791ab44eb23c65da24ebf83",
+      "bytes": 159016
+    },
+    "hero-review/17-Coupon.webp": {
+      "sha256": "97f8a8a38165aa6c591c8e905164bc31e0876417379a10a2623faab1a8853033",
+      "bytes": 154506
+    },
+    "hero-review/18-Coupon-Terms.webp": {
+      "sha256": "9c8439dc81434ae4a140bb990b57a1faa74dbb69e6d0081212bc957dc97df50e",
+      "bytes": 144006
+    },
+    "hero-review/19-Checking-Access.webp": {
+      "sha256": "fd4be3ac048cd1b9fe8e9ea050641b1e69e68d72b4f06e344108299719e5b2bf",
+      "bytes": 73330
+    },
+    "hero-review/20-About-Curated.webp": {
+      "sha256": "ee7238d4d561d77bd76b949b52b681a2aed69fa7b92de91c4d26054dc63870bb",
+      "bytes": 104054
+    },
+    "hero-review/20-About-Private.webp": {
+      "sha256": "21bf83872a22a58b284ad043043dd6bc5a1d14e170a288131e63c940a415de9f",
+      "bytes": 196098
+    },
+    "hero-review/21-Network-Error.webp": {
+      "sha256": "d4f2db537166e2ef0e518a47e0e2e39d9387fe23345a5c2c2cc734d7b9d7818e",
+      "bytes": 198752
+    },
+    "hero-review/22-Session-Expired.webp": {
+      "sha256": "f38ead1a47f9b0e478c6fe28d1502ffdeea4167118cab023146f8de9be326d05",
+      "bytes": 132852
+    },
+    "hero-review/23-Access-Unavailable.webp": {
+      "sha256": "e8abb4f7b817d04080b4bcc895d1a55b382488fb98146292287b4e3455945118",
+      "bytes": 87324
+    },
+    "hero-review/24-Booking-Error.webp": {
+      "sha256": "7ab8511f0dd56d45604b81c0e4dbd220581e3217c8b1d9316f4194edc6658998",
+      "bytes": 113332
+    },
+    "hero-review/25-HIEI-Year-Four.webp": {
+      "sha256": "91dfda156aa071dfcfc4a2a5fedd8bee4e84f5d049dc4e52cba43e1e74c2845a",
+      "bytes": 108536
+    },
+    "hero-review/Curated-Booking-Review-Bright.webp": {
+      "sha256": "b40d8d0c95be6f0aae54d32e1be1107aafdb4dc225aba54d28e072150839d461",
+      "bytes": 122000
+    },
+    "hero-review/Master-Lift-to-SIGIL.webp": {
+      "sha256": "2fe4d68004256a3d22b88b17a00ef6d09f99928453c1a5c7c6125c258971e17d",
+      "bytes": 161000
+    },
+    "hero-slots.css": {
+      "sha256": "ad14e4b378965d3e5048ef3074a75055a8135e86ec52def185d38e76949d954e",
+      "bytes": 3604
+    },
+    "hero-slots.js": {
+      "sha256": "04d29850113e3ed6690d30c8212cf90889740ae20b56eaaf8483f066688daac5",
+      "bytes": 11073
+    },
+    "index.html": {
+      "sha256": "4298390bad29ed5ad621e632ce2d583429fdec960466132ee5622841c430ff41",
+      "bytes": 2391
+    },
+    "interface-complete.css": {
+      "sha256": "411d26b3b7e73ad4dca758f687d556bd8388b5b2c4a4e98daf53cc4eba5658c6",
+      "bytes": 5523
+    },
+    "interface-complete.js": {
+      "sha256": "a8bbca351e70da1134182d52556e319c5b8f719f7df5c17ede404bc7b85344a7",
+      "bytes": 393264
+    },
+    "kenji-booking/private-booking-cover.webp": {
+      "sha256": "ff41524989d72772648e64aa32251300955540c4303ee49287fda0218f6d2018",
+      "bytes": 68222
+    },
+    "kenji-booking/review-vfinal.webp": {
+      "sha256": "1769d88d3019b49ee6a633dea6d02aa3dcc60911968bceb981534c708bc53f94",
+      "bytes": 63482
+    },
+    "kenji-booking/schedule-vfinal.webp": {
+      "sha256": "b26302126d6b6df27d48c8410d015eb0dc4a9781c8770002e20981778b2294cc",
+      "bytes": 74518
+    },
+    "lv15-cinema.css": {
+      "sha256": "f7c8312d0e64731950dc274fac631dc3df48f8cea32efc17155a73e2cc5542d2",
+      "bytes": 8562
+    },
+    "lv15-cinema.js": {
+      "sha256": "da4f27c626d2c51277d1ab1c7259eea23f9c92beb1bf277017eb81ebc6976afa",
+      "bytes": 9093
+    },
+    "lv15-system.css": {
+      "sha256": "36f92f18024d9400ca0eb5ec1dcae61afc9bc0ebaf41da20b43adba4f688eb5d",
+      "bytes": 6981
+    },
+    "lv15-system.js": {
+      "sha256": "c1463f9768a1cf883a50e752bba8eff7e252ff6a71b6169f7ded8d7f04d21a7f",
+      "bytes": 14377
+    },
+    "member-card/black-card.webp": {
+      "sha256": "90d4aab5a74383cdcea1830dc2d03bf689ab075421eaa7a926341c0b454a8103",
+      "bytes": 25594
+    },
+    "member-card/elite.webp": {
+      "sha256": "c1b7e1361c41a0138446da029b5f38d800c23f0f727de06cbf87f5e9834f02bb",
+      "bytes": 19450
+    },
+    "member-card/member.webp": {
+      "sha256": "fd3d03e9b568fbe76236e5d8663c0575dbb91243598d25b783d51dd4436fe9ef",
+      "bytes": 22668
+    },
+    "member-card/premium.webp": {
+      "sha256": "87eb2b00840796b2f4a88bafa81a9c0a2505c72867801d3a91853d4cdbe52a96",
+      "bytes": 44386
+    },
+    "member-card/red-card.webp": {
+      "sha256": "6b484a7420c1905f7c96feae6f0b65aa4a6c114331e65866052f07763f1df6dd",
+      "bytes": 39350
+    },
+    "member-card/standard.webp": {
+      "sha256": "76a571a554e7e33682d02e6a6c962e4bd1871503aedc1c5cd15515a07aeda0c8",
+      "bytes": 38448
+    },
+    "member-card/svip.webp": {
+      "sha256": "2ac9dacb8621d96fd4b0b43e88ce14613e33f80546f5d60414c58096cbb356ec",
+      "bytes": 19808
+    },
+    "member-card/vip.webp": {
+      "sha256": "e0764fa4e68fdd30bde6ce6183baa745f65a659354be8645a382d1fa254ec3c1",
+      "bytes": 27094
+    },
+    "next-intro.js": {
+      "sha256": "31cca9bb8abbfa74365038d27d1a9df45989c79c421583e62405993c3e7c8a90",
+      "bytes": 2603
+    },
+    "next-lv.css": {
+      "sha256": "0531c4445359cd14e243ecb1bd408cb946d3faa9a901e818e335c84ecad5e028",
+      "bytes": 35534
+    },
+    "next-lv.js": {
+      "sha256": "424610c231465a3239d6e906d3ef1301dd3bab628c5de916340271525c757813",
+      "bytes": 32265
+    },
+    "next-runtime.css": {
+      "sha256": "04543b0439d85b8e759e933bf9cb042bece58b98770eb51a5924be0d6566da0c",
+      "bytes": 3807
+    },
+    "next-runtime.js": {
+      "sha256": "a904027ce174b218bb9b3d8d91933394b9dfa9838d217fc7f8fd706ff04c198d",
+      "bytes": 60069
+    },
+    "sigil-lv15-hero.css": {
+      "sha256": "35486cdbf5cbe789fc5c79bba4398f5e678527c2316f9ba5e34a767e31407ec0",
+      "bytes": 1829
+    },
+    "sigil-lv15-hero.js": {
+      "sha256": "dfd96dda37e75e13475946c03a0a0c7ec0cc6484dc50bc4ebdafd9fd21df364c",
+      "bytes": 2053
+    },
+    "skin-refresh.css": {
+      "sha256": "8bd7941a7d6c002bde6da5c0f827a50d9a3bb52daade877e34147b6695966f20",
+      "bytes": 11390
+    },
+    "skin-v1.css": {
+      "sha256": "12df5eeee93add8b8d08bb9bf6b3f943a324521150c625a9f5bd4d68e0aa8385",
+      "bytes": 22444
+    },
+    "skin.css": {
+      "sha256": "a256d842954b30df2a4fc0562ec5f6131214addae3e27db3b1b12ff25e6848d8",
+      "bytes": 23122
+    },
+    "thai-districts.js": {
+      "sha256": "274c92a2bf455630e7f5d136aebc1dc7de98edc5d32af63c3ab12332c89028d4",
+      "bytes": 28246
+    },
+    "vfinal-production.css": {
+      "sha256": "b630c9c2950851ba9c89a621dcbe162fa594d4e4ec36b52f67179da10e651e50",
+      "bytes": 1579
+    },
+    "vfinal-production.js": {
+      "sha256": "3eb52943f6b7605fbfcb0a6ea204a63840a156cba9924e302695b9d29c58a8f1",
+      "bytes": 11033
+    }
+  },
+  "skin": {
+    "approved-ae-20261119/A01-Desktop-Four-Friends-16x9.webp": "455d0655e64a18be9bbca5da153b2ee7268d7f564326a2e399855fbfc958d2dc",
+    "approved-ae-20261119/A02-Mobile-Four-Friends-4x5.webp": "789e966fda0cde253a32152a7d1e91c547898bd60ed5f2f40270df175a00f4da",
+    "approved-ae-20261119/E01-HITO-portrait-4x5.webp": "83ec79513ad1a2652495a5a8db68f968a1cb43ef709e08e98d19c50f7087d104",
+    "approved-ae-20261119/E02-HIMA-portrait-4x5.webp": "e4e8aab04c4af383ad0653df7487cb8a55e7d595ac5811ccc5a27691e3ec1028",
+    "approved-ae-20261119/E03-HIRO-portrait-4x5.webp": "14e8e50362596fb5770eafad8caa0d8232b7792dd5526454e621ef9479f5995e",
+    "approved-ae-20261119/E04-HIEI-portrait-4x5.webp": "592d787424a7f5fa4791700628ac37758f8a6381527090a61a3ee166228a9ba3",
+    "assets/boss-per-welcome.png": "807986802ef2729c4b07346cf0324704dcf894c7d4ce597cfd7745cd0de83fb6",
+    "assets/boss-per-welcome.webp": "020d41642ee329ace2dbd1c5d1d3a30e0eea36a9a126b2eda72277973f684daf",
+    "assets/companions-mmd-now.png": "98bd8a3bb1c4568584a95aeb07b14f05de88a829e56f31f87646b41f96ee3cae",
+    "assets/companions-mmd-now.webp": "e3f457b4a3d044fbe5dbbc59afcbe273b710d54a9c2a602d43e2a0d2c191e5a8",
+    "assets/hiei.png": "a87690aed96a6ae00891f9adfcf11fc5c4a8268e9ef4b9875f9b3523e349f36c",
+    "assets/hiei.webp": "6c4e86b5ec89102ee0d92ed70e33a9b50a07d2be12e8f4f29f4febbfbd05f91a",
+    "assets/hima.png": "f6b499dfd47fb2f0b3feb5becd2b6f226aeb6367d3d76d42143773d593b4d241",
+    "assets/hima.webp": "734142aa1ff6508e7e8021263146ef60e5cba6d6064a3ada748d2002ca486d63",
+    "assets/hiro.png": "d8addd3b6ff06b3bf4d0eb3d59b3a51db08f6a97e76d0a834fe55cb33cf92aa9",
+    "assets/hiro.webp": "61b2b4a945c4d2f40998c52b0d93b874a3be57bba770c8594cf4e95af322a6fc",
+    "assets/hito-alt.png": "b60aa54bc66273e68706e530d6344406640f6e7a8784f06cacc89c544f1e1657",
+    "assets/hito-alt.webp": "bc5444ec312191af403b4f32bcb84c5f2591917fb4ce5ad5a6e22211e8934a80",
+    "assets/hito.png": "aca87826eb076e6a56efd7ac395737e8eda94d02924858b3265c099590e69d61",
+    "assets/hito.webp": "e4eaaa94ebb9066426eb318b3efdbc62f0d9d06eed00292a3e0a41948b747a7c",
+    "assets/inter-source.css": "34bd07407ad1de576cba1f67651fa31a8fe783e24a6e1817e08c24bdc54014f9",
+    "assets/kenji-mmd-prive-suit-v2.png": "352a5fc6c9984601cf4bc4884234da89747e8ee9388640c88c38fc105b41c25e",
+    "assets/kenji-mmd-prive-suit-v2.webp": "891c49ca8e6ebe0054d62a7708318dde5986dd628bf52240b01afa87f583bbe7",
+    "assets/logo-mmd.png": "4807691139ab8ea42e38115e64a2d630e4f9bc0f5e54241b16faba5df0383dd6",
+    "assets/manrope-latin.woff2": "8bd97e6bbbc1f602a8f791530eed1064c9a357d5731bbc76e3fc587fb068728f",
+    "assets/mmd-2027-logo.png": "0a919cb4bcdac40d059c821df9f00e83dd42478472c40e8dc2fe3ef39268b2c7",
+    "assets/mmd-approved-gold-black.png": "4807691139ab8ea42e38115e64a2d630e4f9bc0f5e54241b16faba5df0383dd6",
+    "assets/noto-thai-latin.woff2": "65739977a0441cf1408ec304e7ffee4fb72773c6599480595b30938d8f8165d9",
+    "assets/noto-thai-thai.woff2": "0558c7649eb1625372943ac6ec3f7bf672da383754dc22dc868d68e2b006526c",
+    "assets/poster-mmd-now.webp": "7a1308325819dacbe782fdfaa4ecd1b1ee1abd18276a61c26f4109dd11dbdd02",
+    "assets/poster-sigil-news.webp": "419606ee54f48056377461e8bb59834e70eb66454057c51f8a4cb867664cb2f1",
+    "assets/redcard.png": "dd906b8c92405301b2886cc3dab03ee91ce5c102cd31a869db41ab3552c707b0",
+    "assets/redcard.webp": "d6a6ffe8939c92915be623afb0449359bbc72e088a4c0b7d56e9d73ae430aeb2",
+    "assets/sigil-2027-logo.png": "3e252945ef6f3bac7bba3ab7204b3b9f53504c4fe3d071b6646535b73571d694",
+    "assets/sigil-logo.svg": "e2067acb7f53152442abcef823e4a25869c4168297e4ad52550b117ece060536",
+    "assets/sigil-space.png": "bd69f39d7936a4933f4db180684e23601541ab7d73210cd5a590a3cb698c2d60",
+    "assets/sigil-space.webp": "027444d16cc0659056517975abc62abef9453cc0c3f59c184a4f48813362f199",
+    "assets/tart-public.png": "9671beba88fa4dd39ee2c44e757d30ea17abf285e170b92dd8ec5025e061e51a",
+    "assets/tart-public.webp": "b858932a2a9f16538b7e195650b4c2701d353961f84bf8509f1f0eeca1c7c763",
+    "assets/thai-districts.js": "274c92a2bf455630e7f5d136aebc1dc7de98edc5d32af63c3ab12332c89028d4",
+    "assets/yuki-building.png": "72d821b5696ed351c62df752b4612955ba01f03d3d130e0f9a9280d9e955856b",
+    "assets/yuki-building.webp": "deacd68a5ef8bb1bd24f18be27c7a65195e01161027749d532cb6de70a349ec0",
+    "booking-art/access-unavailable.png": "69d53fb9e2cc2f07c341530cd53eea153bc669fcad8b4110ea283be667e807f5",
+    "booking-art/access-unavailable.webp": "e8abb4f7b817d04080b4bcc895d1a55b382488fb98146292287b4e3455945118",
+    "booking-art/checking-access.png": "539d83533edc9cb15d8767c1e3d7d664811a8a17417b0711b60314b672dd1c39",
+    "booking-art/checking-access.webp": "fd4be3ac048cd1b9fe8e9ea050641b1e69e68d72b4f06e344108299719e5b2bf",
+    "booking-art/request-received.png": "169a349dd6e2a97c608c4a1230dddfc33554108e4c6ba23ac1d6d62fca38bea7",
+    "booking-art/request-received.webp": "6c4e7497c48954ddecbedb659d209cbc9ede54381af1024b610a6e485f9a9fa7",
+    "brand/mmd-2027-gold-black.webp": "8b314ea480748c859947e4c3b1730fdf7f9d154acf8697d1d1245faeab8dedcd",
+    "brand/mmd-2027.png": "0a919cb4bcdac40d059c821df9f00e83dd42478472c40e8dc2fe3ef39268b2c7",
+    "brand/mmd-2027.webp": "864e383544d4d36b786c045b31dc49d9e0766a59d7ad99baa5d2ad5e408bf3ed",
+    "brand/sigil-2027.png": "3e252945ef6f3bac7bba3ab7204b3b9f53504c4fe3d071b6646535b73571d694",
+    "brand/sigil-2027.webp": "e054c48409db49da35b42087887a548bdfa07e58fb424cf84166bb7aa555d91c",
+    "cinema/mmd-interior.png": "642e0fe66f80d220877d71bbc9deb8ff926099b32be398bd8a1402a4c88d2583",
+    "cinema/mmd-interior.webp": "ee7238d4d561d77bd76b949b52b681a2aed69fa7b92de91c4d26054dc63870bb",
+    "cinema/sigil-underground-door.webp": "21bf83872a22a58b284ad043043dd6bc5a1d14e170a288131e63c940a415de9f",
+    "kenji-booking/curated-desktop.webp": "49dc8a312d67b0f76443deaf4eec60cd6982f4adb3c712be9f0989cf743f480d",
+    "kenji-booking/curated-mobile.webp": "2cf6cc6571714adc7f6c2ca30999d7fc864d4e13f3f8f3ea9dfbf73a66377d08",
+    "kenji-booking/private-concierge.png": "156422242857636f719b920c0b80350ff27e61d2ff73a5e0340c2d8f9bba35b6",
+    "kenji-booking/private-concierge.webp": "af4aed5aee423f97c972b093c76bf9a16aaf3755b900d7464c259d69616fd49b",
+    "legacy/care-mobile.png": "7f6f6da982d0d23b28e300093568e1af7cf1aa5745201bd8e1f0b26e52485ca0",
+    "legacy/care-mobile.webp": "1f4afcdd03cbbe7b993a5a12dfcb593923a00595cb6947bce3eb7ad2cd92106e",
+    "legacy/care-sigil.png": "dd667bcda8ba347ffa96dd67d62c3b664a5fdc548d0e1473532b8d890a5c33c3",
+    "legacy/care-sigil.webp": "1e2ebb4d38e5eae4d814a906b8cec3ef8a2f18dfdc21c63114b285cd5397fcf8",
+    "legacy/care-year-four.png": "288677fafc78a93e19e6840a7eea1e977b039672ce9552af3452f8ce9e2f3921",
+    "legacy/care-year-four.webp": "f48a04c37edb27f5f0d2fdc81c75777d94c2e17b1ec47126148e95787f6d8246",
+    "legacy/care-year-one.png": "4c8f724556ef91a256a9cf9d7f88ecfcb99c621e76f148cf136ae3f7af4a92c2",
+    "legacy/care-year-one.webp": "561d2ebf4e12cdd88ccdba47185c397c2f49611b32c932c1b23b380ea8a5ae74",
+    "legacy/private-group.png": "f5a71a0f432673dfdcde550a6e751f17a79cdb1c554a989ce0a785ddd2091a21",
+    "legacy/private-group.webp": "844b7ad0483373ab426acaf3597407c8c728a80ff4943af4ad6368f86bfd3ad2",
+    "legacy/sigil-access-scene.webp": "d0182b7d231528fccf78e8b81c101320b1353309ab0aef58b12753dd9afa2efa",
+    "legacy/sigil-moment-scene.webp": "cfd8fe99acab4e468993af6628ca314a829a539d476eddf3a1a5dcc81f1a1c10",
+    "legacy/sigil-private-collection.webp": "c9adba03a8d292d0a3cc9da16c17c78a010638bde56fa05dff0ee2e4735c99d9",
+    "legacy/sigil-private-invitation.webp": "c0173ca3e6a122869bb1c992979107afa07ce3348d3536cb4427f13843b9c131",
+    "legacy/sigil-request-scene.webp": "e0c1d946110c8c13af1444fafaa3428ac3f8b6117716d0c93bcf9014d0f14278",
+    "legacy/sigil-tart-room-original.webp": "45fd0cef855dc86266eebb8c0b335770871cd1fb11ebaffedcb8fb7c2bcd2767",
+    "legacy/sigil-tart-room-wide.png": "1efe4bca1f0f3d22dd44893659e8248c22475cb19ed6c407bac1480d01207147",
+    "lv15/black-card-existing.png": "e12fd460c1c53b3cfbbd3232ed62e95ce41d635af62ea217a644f13cc2eab82c",
+    "lv15/black-card-existing.webp": "419a1276a70ef071d169a21762e6cea469f70280019b56aec1093a5188c42189",
+    "lv15/curated/app-wordmark.svg": "8df55679aeba1764e41ae8259d5aa890e6999f51e8dce8fdd2a27295166c3ba6",
+    "lv15/curated/hiei.webp": "1f1c4a1afc7c563d014fb248b036d96306a4455434997b806f94e0ed9f304d1b",
+    "lv15/curated/hima.webp": "900b4ab22d46be14305f90bdf8d7d8fed996086b56aff33cc08fe4dfdba7ac80",
+    "lv15/curated/hiro.webp": "c9c002600e6b2b36694850191bd0caaa09e4c103b02478df61cd439b10b0e21d",
+    "lv15/curated/hito.webp": "447af6242a8cfde65764b0058c0657fb07302275de288c35aba6f908d7eef3d8",
+    "lv15/fonts/noto-sans-thai-regular.woff2": "d2278824cc53286e9e55fa73088d1ba21f178074d999631aa8136083ce55fa92",
+    "lv15/fonts/noto-sans-thai-semibold.woff2": "cb3b8bfd52b62308f2ddb86042a00f454999a48597c6035b92f7d823cfb239eb",
+    "lv15/fonts/outfit-medium.woff2": "cd403b5d3729c2d47f0f19a4ea3ad575e37f7a7c4eb441076a7a370f4ab7ac48",
+    "lv15/fonts/outfit-regular.woff2": "5252e6352a2748801e79308a7f6c4feee85c1aebfbad0429f8a58444bcdd03da",
+    "lv15/fonts/playfair-display-regular.woff2": "ec205ca84c01ffbcb2d73012ca9551cfeb92c6468f1a16a5692d399c8221321a",
+    "lv15/sigil/app-wordmark.svg": "60409979ce43b48d5edf50deeca8139f062a7cecf01d7aaad50a5a084f747cfb",
+    "lv15/sigil/hiei.webp": "2d49a14d51ce04e92341d77b9298d4d3c576d6165dd8ef6ce1bae5e517a7b956",
+    "lv15/sigil/hima.webp": "b458b02c4f25366784656377805fa3fd1e14c97c292d4838c9696580c2927c38",
+    "lv15/sigil/hiro.webp": "c2bf8d4b27cc6001b957c33be3d195b41a02fc4766aba550db78135c5dad837b",
+    "lv15/sigil/hito.webp": "6640e971edf874e1fb4fbb43bcaae49e246c382fefb1a829c30e5ca4ed3709f0",
+    "lv15/sigil/kenji-sigil-history-desktop-v1.webp": "ebb6a1366309efd7255bfda88b5abbff74436334f96f7f61706bb4e619bf17f9",
+    "lv15/sigil/kenji-sigil-history-mobile-v1.webp": "c27fe3123a770e86d5c5357cc4e43502bcf7fd70919977980bbb41a0b9839737",
+    "lv15/sigil/kenji-sigil-home-desktop-v1.webp": "ca5de206a18a8af44e19a1a000a0b7546e47ccd7f5cf6d8c9f1d9f83b3c6f602",
+    "lv15/sigil/kenji-sigil-home-mobile-v1.webp": "d32beabce88a5fce3ecfe679792cd0bc88de21b3b966912ad22f939732e78bd0",
+    "lv15/sigil/kenji-sigil-renew-desktop-v1.webp": "6bd497c462d04e4232e4cb56f2af26fd08d3f007d08cd4f5ca4ffa302020933d",
+    "lv15/sigil/kenji-sigil-renew-mobile-v1.webp": "4b8671a7d8b44381b2c15a710c7efd7ee4fe86564fc57f2d45d91ff7e412de7a",
+    "qa-booking.js": "df9d28010614639d2ca57a4379552f94ee1bb02d146b6c33a8a685600dcd927c",
+    "screenshots/mymmd-next-curated-home-390.png": "fe83f1f361fb455a52ce66f33ceae7c083cff06b5931b2961dc169efa8bdd36c",
+    "screenshots/mymmd-next-sigil-sigil-home-390.png": "f0c28064b0a4a5c7b7b94381aaecbb543dd67d85b59d325ccd7a0b3712c96eb9",
+    "story/hiei-y4-card.png": "ac1ed6b60182da73a6423a325716251fbac23de2e3d949068b59481c762b793e",
+    "story/hiei-y4-card.webp": "5173719c71d0723e896e3a0bb1efeb5e2d0d932b9a82030385350ab21a7541dd",
+    "story/hiei-y4-hero.png": "a17e25dbfe532d2ea88e751b47cd0a37a0edd115dec42efd2c95b0133f8929c4",
+    "story/hiei-y4-hero.webp": "91dfda156aa071dfcfc4a2a5fedd8bee4e84f5d049dc4e52cba43e1e74c2845a",
+    "story/hiei-y4-scene.png": "8302d8fb291c1a2f9ab4a7b8306d3b1c4e85e705a463d8725a3af8291a1777c7",
+    "story/hiei-y4-scene.webp": "c625e80380b71c37b7c1c8ece6b4a1be6c837d5ccc1014de018eaf9aacfa50b7"
+  }
+}
