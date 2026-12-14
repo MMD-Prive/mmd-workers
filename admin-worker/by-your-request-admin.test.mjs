@@ -244,3 +244,52 @@ test('unauthenticated initial page and authenticated HEAD do not read or expose 
   assert.equal(await head.text(),'');
   assert.equal(reads,0);
 });
+
+
+test('historical media preserves missing image provenance and safe original references, never invents image IDs', async () => {
+  const row=requestRow('recHistoricalMedia',{source:'line_history_import',archival:true,canonical_client_id:null,line_user_id:null,missing_original:true,evidence_ids:[],
+    historical_provenance:{source_ref:'1_20240101_20261025_ชื่อทดสอบ.csv row 12',conversation_date:'2026-10-20T00:00:00Z',query:'สอบถามคนนี้'},
+    evidence:[
+      {type:'image',retrieval_status:'missing_from_export',source_row:12,original_placeholder:'[Photo]'},
+      {type:'image',retrieval_status:'missing_from_export',source_row:13},
+      {type:'external_url',url:'https://www.instagram.com/example',source_row:14,retrieval_status:'not_fetched'},
+      {type:'external_url',url:'https://www.instagram.com/example',source_row:15},
+      {type:'external_url',url:'javascript:alert(1)',source_row:16},
+      {type:'external_url',url:'https://user:secret@example.test/photo.jpg',source_row:17}
+    ]});
+  const e=storyEnv([row],[],[]);
+  const body=await listStory(e);
+  const item=body.items[0];
+  assert.deepEqual(item.historical_media,{links:[{url:'https://www.instagram.com/example',host:'www.instagram.com',source_row:14}],missing_images:2});
+  assert.deepEqual(item.evidence_ids,[]);
+  assert.equal(item.display_identity.state,'line_export_pending');
+  assert.equal(item.canonical_client_id,null);
+  assert.equal(e.calls.length,1);
+  const r=await handleByYourRequestAdmin(new Request('https://admin.test/internal/admin/my-mmd/your-request'),e,actor);
+  const html=await r.text();
+  const list=html.match(/<div id="list">([\s\S]*?)<\/div><nav class="paging"/)[1];
+  assert.ok(list.includes('มีข้อมูลอ้างอิง แต่ไม่มีไฟล์รูปต้นฉบับ'));
+  assert.ok(list.includes('href="https://www.instagram.com/example"'));
+  assert.ok(!list.includes('javascript:'));
+  assert.ok(!list.includes('user:secret'));
+  assert.ok(!list.includes('<img'));
+});
+
+test('existing uploaded evidence remains protected and gallery is wired without remote social images', async () => {
+  const evidenceId='evidence_'+'a'.repeat(32);
+  const row=requestRow('recRequest1',{evidence_ids:[evidenceId]});
+  const e=env(row);
+  e.MEMBER_PAGES_REQUESTS={async fetch(request){
+    const body=await request.json();
+    assert.equal(body.evidence_id,evidenceId);
+    return new Response(new Uint8Array([137,80,78,71]),{headers:{'content-type':'image/png','cache-control':'private, no-store'}});
+  }};
+  const res=await handleByYourRequestAdmin(new Request('https://admin.test/v1/admin/my-mmd/your-request/evidence',{method:'POST',headers:{origin:'https://admin.test','content-type':'application/json'},body:JSON.stringify({record_id:row.id,evidence_id:evidenceId})}),e,actor);
+  assert.equal(res.status,200);
+  assert.equal(res.headers.get('content-type'),'image/png');
+  const unauthorized=await handleByYourRequestAdmin(new Request('https://admin.test/v1/admin/my-mmd/your-request/evidence',{method:'POST',headers:{origin:'https://admin.test','content-type':'application/json'},body:JSON.stringify({record_id:row.id,evidence_id:evidenceId})}),e,null);
+  assert.equal(unauthorized.status,401);
+  const html=await (await handleByYourRequestAdmin(new Request('https://admin.test/internal/admin/my-mmd/your-request'),e,actor)).text();
+  for(const value of ['media-grid','IntersectionObserver','mediaActive<2','Kenji · ขอรายละเอียดเพิ่มเติม','คัดลอกร่างข้อความ','ยังไม่ได้ส่ง LINE']) assert.ok(html.includes(value),value);
+  assert.doesNotThrow(()=>new Function(html.match(/<script>([\s\S]*)<\/script>/)[1]));
+});
