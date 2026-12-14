@@ -10,7 +10,7 @@ export const CHECKS=Object.freeze([
  ["renewal-entry","เปิดหน้าต่ออายุ"],["renewal-read","ตรวจสิทธิ์และยอดต่ออายุ"],["renewal-sample","ตัวอย่างต่ออายุ"],
  ["status-entry","เปิดสถานะสมาชิก"],["status-page","สถานะและ Payment Review"],["membership-read","อ่านสถานะสมาชิก"],
  ["renewal-offer","อ่านข้อเสนอต่ออายุ"],["payment-entry","เปิด Payment Center ผ่าน LIFF"],["payment-center","ประวัติและรายการงาน"],
- ["job-deposit","มัดจำ QA-C"],["job-final","ยอดคงเหลือ QA-A"],["blackcard-status","Black Card"],
+ ["job-deposit","มัดจำ QA-C"],["job-final","ยอดคงเหลือ QA-A"],["blackcard-status","Black Card · อ่านสิทธิ์ QA"],
  ["blackcard-choice","บันทึก Companion"],["coupons","CARE BACK / คูปอง"],["renewal-tracking","ติดตามผลต่ออายุ"]
 ].map(([id,label])=>Object.freeze({id,label})));
 const ids=new Set(CHECKS.map(x=>x.id));
@@ -189,7 +189,7 @@ export async function recordJobTrialEvidence(env,trial){
  if(trial.slip.ref!==expected)return false;
  const state=trial.row?.state;
  const reason=state==="confirmed"?"qa_job_confirmed":state==="review"?"qa_job_review":"qa_job_due";
- return recordPaymentEvidence(env,{check:id==="QA-A"?"job-final":"job-deposit",outcome:"pass",reason,httpStatus:200,login:"session_verified",account:"primary",refs:[expected]});
+ return recordPaymentEvidence(env,{check:id==="QA-A"?"job-final":"job-deposit",outcome:state==="confirmed"?"pass":"observed",reason,httpStatus:200,login:"session_verified",account:"primary",refs:[expected]});
 }
 // Called after the existing account-bound Black Card service read or choice.
 // An active record means that the QA status was readable, not that payment was made.
