@@ -143,3 +143,51 @@ export async function handleAdminJobBoardPublish(request, env, actor) {
   return bridge(request, env, actor, "publish", input);
 }
 
+
+export const JOB_BOARD_CONTACT_ALERT_PATH = "/__internal/job-board/direct-contact-alert";
+
+// Narrow, service-only notification gateway: only a durable claimed callback
+// may send a fixed, redacted alert through the existing canonical Telegram router.
+export async function handleJobBoardContactAlert(request, env) {
+  if (request.method !== "POST" || new URL(request.url).hostname !== "model-auth.internal" ||
+      request.headers.get("x-mmd-service-caller") !== "public-access-worker") {
+    return json({ ok: false, error: "service_auth_required" }, 403);
+  }
+  const body = await request.json().catch(() => null);
+  const jobId = body?.job_id, contactRef = body?.contact_ref;
+  if (typeof jobId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/.test(jobId) ||
+      typeof contactRef !== "string" || !/^APP-CONTACT-[a-f0-9]{64}$/.test(contactRef)) {
+    return json({ ok: false, delivery: "not_sent", error: "invalid_contact_ref" }, 400);
+  }
+  const token = String(env.AUTH_SERVICE_ADMIN_TO_TELEGRAM || "").trim();
+  if (!token || typeof env.TELEGRAM_ROUTER?.fetch !== "function" || typeof env.PUBLIC_JOB_BOARD_WORKER?.fetch !== "function") {
+    return json({ ok: false, delivery: "not_configured" }, 503);
+  }
+  const reference = { job_id: jobId, contact_ref: contactRef };
+  try {
+    const claim = await env.PUBLIC_JOB_BOARD_WORKER.fetch(new Request("https://public-job-board.internal/__internal/job-board/direct-contact-alert/claim", {
+      method: "POST", headers: { "content-type": "application/json", "x-mmd-service-caller": "admin-worker" },
+      body: JSON.stringify(reference), signal: AbortSignal.timeout(5000),
+    }));
+    const saved = await claim.json().catch(() => null);
+    if (!claim.ok || saved?.ok !== true || saved.job_id !== jobId || saved.contact_ref !== contactRef) {
+      return json({ ok: false, delivery: claim.status === 404 || claim.status === 403 ? "not_sent" : "unconfirmed" }, 409);
+    }
+    const reviewUrl = "https://mmdbkk.com/internal/admin/jobs/job-board?job_id=" + encodeURIComponent(jobId) + "#jb-review";
+    const text = ["🔒 <b>JOB BOARD · ขอติดต่อส่วนตัว</b>", "มีข้อความใหม่รอพี่เปอร์ตรวจและติดต่อกลับ",
+      "Job: <code>" + jobId + "</code>", "Ref: <code>" + contactRef + "</code>",
+      "ข้อมูลผู้ติดต่ออยู่ในหลังบ้านเท่านั้น", '<a href="' + reviewUrl + '">เปิดดูคำขอใน Job Board</a>'].join("\n");
+    const response = await env.TELEGRAM_ROUTER.fetch(new Request("https://telegram-worker.internal/telegram/internal/send", {
+      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + token },
+      body: JSON.stringify({ flow: "public_model", text, parse_mode: "HTML", disable_web_page_preview: true,
+        source: "admin-worker", intent: "job_board_direct_contact", idempotency_key: "job-board-contact:" + contactRef }),
+      signal: AbortSignal.timeout(8000),
+    }));
+    const result = await response.json().catch(() => null);
+    if (response.ok && result?.ok === true && result.telegram?.ok === true) return json({ ok: true, delivery: "sent" });
+    return json({ ok: false, delivery: result?.telegram?.ok === false ? "not_sent" : "unconfirmed" }, 502);
+  } catch {
+    // Do not automatically re-send an ambiguous Telegram delivery.
+    return json({ ok: false, delivery: "unconfirmed" }, 503);
+  }
+}

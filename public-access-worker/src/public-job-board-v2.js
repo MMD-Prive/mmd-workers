@@ -37,6 +37,7 @@ export async function handlePublicJobBoardV2Request(request, env = {}) {
   if (url.hostname === "public-job-board.internal" && path.startsWith("/__internal/job-board/")) {
     try {
       requireStore(env);
+      if (path === "/__internal/job-board/direct-contact-alert/claim") return await claimDirectContactAlert(request, env);
       return await handleBroadcastOwnerBridge(request, env, {
         createJobRecord, ownerJobView, getJson, putJson, jobKey, shortJobKey,
         reserveShortCode, applyOwnerConfirmedJobCorrections, listApplications,
@@ -75,6 +76,7 @@ export async function handlePublicJobBoardV2Request(request, env = {}) {
     if (request.method === "POST" && parts.length === 2 && parts[1] === "reveal") return await revealPrivateJob(request, env, parts[0]);
     if (request.method === "GET" && parts.length === 2 && parts[1] === "apply") return await renderApplication(request, env, parts[0]);
     if (request.method === "POST" && parts.length === 2 && parts[1] === "interest") return await createInterest(request, env, parts[0]);
+    if (request.method === "POST" && parts.length === 2 && parts[1] === "direct-contact") return await submitDirectContact(request, env, parts[0]);
     if (request.method === "POST" && parts.length === 4 && parts[1] === "applications" && parts[3] === "upload-grant") {
       return await createUploadGrant(request, env, parts[0], parts[2]);
     }
@@ -270,7 +272,7 @@ async function renderJobDetail(request, env, jobId) {
     const gate = await modelBoardGateFromCookie(request, env);
     return renderCastingApplication(job, gate, setCookie);
   }
-  return html(pageShell(view.title, `<main><a class="back" href="${PREFIX}">← งานทั้งหมด</a><article class="detail${view.world === "private" ? " private-detail" : ""}"><p class="eyebrow">${esc(view.world === "private" ? "งานลับ 🔐" : categoryLabel(view.category))}</p><h1>${esc(view.title)}</h1><p>${view.listing_kind === "recruitment" ? "เปิดรับโมเดลใหม่ ฝากโปรไฟล์และเวลาที่พร้อมให้เปอร์พิจารณาครับ" : "งานนี้กำลังเปิดรับคนที่สนใจครับ"}</p><p>อ่านรายละเอียดให้ครบก่อนนะ ถ้าตรงกับคุณ กดส่งความสนใจได้เลย</p>${view.listing_description ? `<p>${esc(view.listing_description)}</p>` : ""}${detailRows(view)}<p>${esc(view.safe_customer_description)}</p><p>${esc(view.required_appearance_profile)}</p><a class="primary" data-interest-cta href="${PREFIX}/${encodeURIComponent(job.id)}/apply">ฝากลงชื่อ และส่งรูปโปรไฟล์</a></article></main>${viewerSignalScript(job.id)}`), 200, setCookie ? { "Set-Cookie": setCookie } : {});
+  return html(pageShell(view.title, `<main><a class="back" href="${PREFIX}">← งานทั้งหมด</a><article class="detail${view.world === "private" ? " private-detail" : ""}"><p class="eyebrow">${esc(view.world === "private" ? "งานลับ 🔐" : categoryLabel(view.category))}</p><h1>${esc(view.title)}</h1><p>${view.listing_kind === "recruitment" ? "เปิดรับโมเดลใหม่ ฝากโปรไฟล์และเวลาที่พร้อมให้เปอร์พิจารณาครับ" : "งานนี้กำลังเปิดรับคนที่สนใจครับ"}</p><p>อ่านรายละเอียดให้ครบก่อนนะ ถ้าตรงกับคุณ กดส่งความสนใจได้เลย</p>${view.listing_description ? `<p>${esc(view.listing_description)}</p>` : ""}${detailRows(view)}<p>${esc(view.safe_customer_description)}</p><p>${esc(view.required_appearance_profile)}</p><a class="primary" data-interest-cta href="${PREFIX}/${encodeURIComponent(job.id)}/apply">ฝากลงชื่อ และส่งรูปโปรไฟล์</a>${directContactMarkup(job.id)}</article></main>${viewerSignalScript(job.id)}`), 200, setCookie ? { "Set-Cookie": setCookie } : {});
 }
 
 async function revealPrivateJob(request, env, jobId) {
@@ -329,6 +331,100 @@ function renderCastingApplication(job, gate, setCookie) {
     inlineForm: true,
     content: form + photoLink + shortFormScript(job.id) + viewerSignalScript(job.id),
   }), 200, setCookie ? { "Set-Cookie": setCookie } : {});
+}
+
+// A discreet inquiry is separate from a job application and does not grant profile-sharing consent.
+function directContactMarkup(jobId) {
+  const endpoint = `${PREFIX}/${encodeURIComponent(jobId)}/direct-contact`;
+  return `<section id="direct-contact" class="direct-contact" aria-labelledby="direct-contact-title">
+  <style>.direct-contact{margin-top:32px;padding-top:22px;border-top:1px solid #a38a6b55}.direct-contact h2{font-size:17px;line-height:1.5;margin:0 0 8px}.direct-contact p,.direct-contact label{font-size:14px;line-height:1.65}.direct-contact .contact-choice{display:flex;align-items:flex-start;gap:10px;cursor:pointer}.direct-contact input[type=checkbox]{flex:0 0 auto;width:20px!important;height:20px!important;min-height:0;margin:3px 0 0;accent-color:#9b763f}.direct-contact input:not([type=checkbox]),.direct-contact textarea{width:100%;min-width:0;font-size:16px}.direct-contact [hidden]{display:none!important}.direct-contact .contact-send{background:transparent;border:1px solid currentColor;color:inherit;min-height:44px;padding:10px 16px;border-radius:8px;font:inherit;cursor:pointer}.direct-contact .contact-send:disabled{opacity:.6}</style>
+  <h2 id="direct-contact-title">สำหรับผู้ที่ต้องการความเป็นส่วนตัวเป็นพิเศษ</h2>
+  <p>เฉพาะบุคคลที่มีชื่อเสียง หรือผู้ที่มีข้อจำกัดในการเปิดเผยโปรไฟล์และไม่สะดวกส่งรูปผ่านแบบฟอร์มปกติ</p>
+  <label class="contact-choice"><input type="checkbox" data-direct-contact-toggle aria-controls="direct-contact-form" aria-expanded="false"><span>ข้าพเจ้าต้องการสอบถามเพิ่มเติมเกี่ยวกับงานประเภทดังกล่าวกับพี่เปอร์โดยตรง</span></label>
+  <form id="direct-contact-form" method="post" action="${esc(endpoint)}" data-direct-contact-form hidden>
+    <label>ชื่อที่สะดวกให้เรียก<input name="nickname" maxlength="80" required autocomplete="nickname"></label>
+    <label>LINE ID<input name="line_id" maxlength="120" autocomplete="off"></label>
+    <label>เบอร์โทร<input name="phone" type="tel" maxlength="40" autocomplete="tel"></label>
+    <p>ระบุ LINE ID หรือเบอร์โทรอย่างใดอย่างหนึ่ง</p>
+    <label>ข้อความที่ต้องการฝากถึงพี่เปอร์<textarea name="message" maxlength="1000" rows="4" required></textarea></label>
+    <p>ข้อมูลนี้ใช้เพื่อให้พี่เปอร์ติดต่อกลับเป็นการส่วนตัวเท่านั้น ไม่ใช่การสมัครงานหรือการยินยอมให้ส่งโปรไฟล์แก่ลูกค้า</p>
+    <button class="contact-send" type="submit">ฝากข้อความให้พี่เปอร์ติดต่อกลับ</button>
+  </form><p data-direct-contact-status role="status" aria-live="polite"></p>
+  <script>(()=>{const section=document.getElementById("direct-contact"),toggle=section.querySelector("[data-direct-contact-toggle]"),form=section.querySelector("[data-direct-contact-form]"),status=section.querySelector("[data-direct-contact-status]"),submit=form.querySelector("button[type=submit]");let busy=false,finished=false;toggle.addEventListener("change",()=>{form.hidden=!toggle.checked;toggle.setAttribute("aria-expanded",String(toggle.checked))});form.addEventListener("submit",async event=>{event.preventDefault();if(busy||finished||!toggle.checked)return;const data=new FormData(form),body={contact_requested:true,nickname:String(data.get("nickname")||"").trim(),line_id:String(data.get("line_id")||"").trim(),phone:String(data.get("phone")||"").trim(),message:String(data.get("message")||"").trim()};if(!body.nickname||!body.message||(!body.line_id&&!body.phone)){status.textContent="กรุณากรอกชื่อ ช่องทางติดต่อ และข้อความให้ครบ";return}busy=true;submit.disabled=true;status.textContent="กำลังฝากข้อความ…";try{const response=await fetch(form.action,{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify(body)}),result=await response.json();if(!response.ok||result.ok!==true)throw Error("contact_failed");finished=true;form.reset();form.hidden=true;toggle.checked=true;toggle.disabled=true;toggle.setAttribute("aria-expanded","false");status.textContent=result.duplicate?"ได้รับข้อความของคุณไว้แล้วครับ":"ได้รับข้อความแล้วครับ พี่เปอร์จะติดต่อกลับเป็นการส่วนตัว"}catch{status.textContent="ยังฝากข้อความไม่สำเร็จ กรุณาลองอีกครั้ง"}finally{busy=false;submit.disabled=finished}})})();</script></section>`;
+}
+
+async function submitDirectContact(request, env, jobId) {
+  requireWriteOrigin(request, env);
+  const job = await requireJob(env, jobId, { publicOnly: true });
+  if (isTarTCasting(job)) throw httpError(404, "direct_contact_unavailable");
+  const anon = await requireAnonymousSession(request, env);
+  const gate = await modelBoardGateFromCookie(request, env);
+  if (!gate && job.public.world !== "public") throw httpError(401, "model_login_required");
+  await enforceViewerAccess(env, anon.id, job);
+  if (job.public.world === "private" && !(await hasPrivateReveal(request, env, job.id, anon.id))) throw httpError(403, "job_brief_not_opened");
+  const input = await readJson(request);
+  if (input?.contact_requested !== true) throw httpError(400, "direct_contact_confirmation_required");
+  for (const field of ["nickname", "line_id", "phone", "message"]) if (input[field] != null && typeof input[field] !== "string") throw httpError(400, "direct_contact_fields_invalid");
+  const nickname = clean(input.nickname, 80), lineId = clean(input.line_id, 120), phone = clean(input.phone, 40), message = cleanMultiline(input.message, 1000);
+  if (!nickname || (!lineId && !phone) || !message) throw httpError(400, "direct_contact_fields_required");
+  // Separate deterministic reference: retries cannot duplicate or overwrite a normal application.
+  const applicationRef = "APP-CONTACT-" + await sha256(`direct-contact:${job.id}:${anon.id}`);
+  const key = applicationKey(job.id, applicationRef);
+  const now = new Date().toISOString();
+  const record = {
+    schema: "mmd_public_job_board_v2.application", application_ref: applicationRef, job_id: job.id,
+    application_kind: "direct_contact", created_at: now, updated_at: now, submission_status: "submitted",
+    workflow_status: "direct_contact_pending_owner", media_status: "not_requested", owner_decision: null,
+    owner_notification: { state: "pending", channel: "telegram" },
+    identity: { identity_class: gate ? "VERIFIED_LINE_MODEL" : "UNVERIFIED_CANDIDATE", verified_model_record_id: gate?.model_record_id || null, claim: null },
+    applicant: { nickname, line_id: lineId, phone, direct_contact_message: message, contact_requested: true, share_profile_consent: false },
+    uploads: [], controls: { auto_bind: false, auto_rate: false, auto_book: false, auto_reply: false },
+  };
+  try { await putJson(env, key, record, { onlyIfMissing: true }); }
+  catch (error) {
+    if (error?.message !== "record_already_exists") throw error;
+    const existing = await getJson(env, key);
+    if (existing?.schema !== record.schema || existing.job_id !== job.id || existing.application_ref !== applicationRef || existing.application_kind !== "direct_contact") throw httpError(409, "direct_contact_conflict");
+    return json({ ok: true, contact_ref: applicationRef, duplicate: true }, 200);
+  }
+  // Intake is authoritative: a notification error never rolls back a saved inquiry.
+  record.owner_notification = await notifyDirectContactOwner(env, job.id, applicationRef);
+  try { await putJson(env, key, record); }
+  catch { console.warn("direct_contact_notification_receipt_write_failed"); }
+  return json({ ok: true, contact_ref: applicationRef, duplicate: false }, 201);
+}
+
+async function notifyDirectContactOwner(env, jobId, contactRef) {
+  let state = "not_configured";
+  if (env.MODEL_AUTH?.fetch) {
+    try {
+      const response = await env.MODEL_AUTH.fetch(new Request("https://model-auth.internal/__internal/job-board/direct-contact-alert", {
+        method: "POST", headers: { "content-type": "application/json", "x-mmd-service-caller": "public-access-worker" },
+        body: JSON.stringify({ job_id: jobId, contact_ref: contactRef }), signal: AbortSignal.timeout(15000),
+      }));
+      const result = await response.json().catch(() => null);
+      state = response.ok && result?.ok === true && result.delivery === "sent" ? "sent"
+        : ["not_configured", "not_sent"].includes(result?.delivery) ? result.delivery : "unconfirmed";
+    } catch { state = "unconfirmed"; }
+  }
+  return { channel: "telegram", state, checked_at: new Date().toISOString() };
+}
+
+// The existing Admin Worker service binding verifies and atomically claims a
+// persisted inquiry before dispatch. No message or applicant PII crosses this RPC.
+async function claimDirectContactAlert(request, env) {
+  if (request.method !== "POST" || request.headers.get("x-mmd-service-caller") !== "admin-worker") throw httpError(403, "service_auth_required");
+  const input = await readJson(request);
+  const jobId = cleanId(input?.job_id), ref = input?.contact_ref;
+  if (!jobId || jobId !== input.job_id || typeof ref !== "string" || !/^APP-CONTACT-[a-f0-9]{64}$/.test(ref)) throw httpError(400, "invalid_contact_ref");
+  const row = await getJson(env, applicationKey(jobId, ref));
+  if (row?.schema !== "mmd_public_job_board_v2.application" || row.job_id !== jobId || row.application_ref !== ref || row.application_kind !== "direct_contact" || row.submission_status !== "submitted") throw httpError(404, "direct_contact_not_found");
+  if (row.owner_notification?.state !== "pending") throw httpError(409, "notification_already_claimed");
+  await putJson(env, `${STORE_PREFIX}/direct-contact-alert-claims/${jobId}/${ref}.json`, {
+    schema: "mmd_public_job_board_v2.direct_contact_alert_claim", job_id: jobId, contact_ref: ref,
+    claimed_at: new Date().toISOString(),
+  }, { onlyIfMissing: true });
+  return json({ ok: true, job_id: jobId, contact_ref: ref });
 }
 
 async function createInterest(request, env, jobId) {
@@ -537,6 +633,7 @@ async function submitApplication(request, env, jobId, applicationRef) {
 async function decideApplication(request, env, jobId, applicationRef) {
   await requireJob(env, jobId, { publicOnly: false });
   const application = await requireApplication(env, jobId, applicationRef);
+  if (application.application_kind === "direct_contact") throw httpError(409, "direct_contact_not_application");
   if (application.submission_status !== "submitted") throw httpError(409, "application_not_submitted");
   const input = await readJson(request);
   const decision = token(input.decision);
@@ -808,8 +905,7 @@ small{display:block;margin-top:12px;color:#c5baab;text-align:center;line-height:
     ${compensation ? `<p class="money">${esc(compensation)}</p>` : ""}
     <p class="note">${recruitment ? "เปิดรับโมเดลใหม่ รอเปอร์ตรวจและจับคู่งานที่เหมาะกับคุณ" : "ที่นี่พี่เปอร์ดูแลงานให้ครับ · งานที่คุณกดมาถูกเก็บไว้แล้ว"}</p>
     <a href="${esc(loginUrl)}">${esc(button)} →</a>
-    <small>ยังไม่สะดวกส่งรูปตอนนี้ ฝาก LINE หรือเบอร์โทรไว้ก่อนได้</small>
-    <small>สำหรับคนที่ต้องการความเป็นส่วนตัวเป็นพิเศษ / Confidential · ติดต่อพี่เปอร์โดยตรงที่ <a class="text-link" href="https://t.me/per_mmd" rel="noreferrer">t.me/per_mmd</a></small>
+    <small>กรุณาอ่านรายละเอียดงานก่อนฝากลงชื่อและส่งรูปโปรไฟล์</small>
   </article>
 </main>
 <script data-mmd-job-miniapp-handoff="v1">
@@ -1061,7 +1157,7 @@ function viewerSignalScript(jobId) {
 }
 
 function ownerPage() {
-  return `<main><section class="hero"><p class="eyebrow">MMD · OWNER</p><h1>Public Job Board</h1><p>วางบรีฟตามภาษาที่เปอร์ใช้ ระบบจะแยกข้อมูลสำหรับหน้า Public โดยเก็บบรีฟต้นฉบับไว้ในพื้นที่ส่วนตัว</p></section><section class="grid owner-grid"><article class="job"><p class="eyebrow">สร้างงาน</p><label>บรีฟงาน<textarea data-owner-brief maxlength="1000" placeholder="รายละเอียดที่ Model จะเห็นบน Job Board · สูงสุด 1,000 ตัวอักษร"></textarea></label><label>สถานะ<select data-owner-status><option value="draft">Draft</option><option value="published">Published</option><option value="paused">Paused</option></select></label><label>เพศลูกค้า<select data-owner-customer-gender><option value="unspecified">ไม่ระบุ</option><option value="male">ชาย</option><option value="female">หญิง</option><option value="couple">คู่ ชาย/หญิง</option><option value="mixed">หลายเพศ</option></select></label><label><input data-owner-private type="checkbox"> งานลับ</label><label><input data-owner-budget type="checkbox"> อนุมัติให้แสดง budget บนปุ่ม</label><button class="primary" type="button" data-owner-create>บันทึกงาน</button><p data-owner-create-status role="status"></p></article><article class="job"><p class="eyebrow">รายการงาน</p><button class="primary" type="button" data-owner-jobs>โหลดรายการงาน</button><p data-owner-jobs-status role="status"></p><div data-owner-jobs-list></div></article><article class="job"><p class="eyebrow">ผู้สนใจต่อ Job</p><label>Job ID<input data-owner-job-id placeholder="JOB-..."></label><button class="primary" type="button" data-owner-load>ดูผู้สนใจ</button><p data-owner-review-status role="status"></p><div data-owner-candidates></div></article><article class="job"><p class="eyebrow">Anonymous viewer watch</p><button class="primary" type="button" data-owner-viewers>ดูรายการล่าสุด</button><p data-owner-viewer-status role="status"></p><div data-owner-viewer-list></div></article></section></main><script>(()=>{const q=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));async function api(path,opt={}){const r=await fetch('${PREFIX}/internal'+path,{credentials:'same-origin',...opt,headers:{'content-type':'application/json',...(opt.headers||{})}}),d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||('HTTP '+r.status));return d}q('[data-owner-create]').onclick=async()=>{const out=q('[data-owner-create-status]');try{out.textContent='กำลังบันทึก…';const d=await api('/jobs',{method:'POST',body:JSON.stringify({brief:q('[data-owner-brief]').value,status:q('[data-owner-status]').value,customer_gender:q('[data-owner-customer-gender]').value,confidentiality:q('[data-owner-private]').checked,budget_disclosure_approved:q('[data-owner-budget]').checked})});out.textContent='บันทึกแล้ว · '+d.job.id;q('[data-owner-job-id]').value=d.job.id;await loadJobs()}catch(e){out.textContent='ยังบันทึกไม่ได้ · '+e.message}};async function loadJobs(){const out=q('[data-owner-jobs-status]'),box=q('[data-owner-jobs-list]');try{const d=await api('/jobs');out.textContent=d.jobs.length+' งาน';box.innerHTML=d.jobs.map(j=>'<section class="owner-candidate" data-job="'+esc(j.id)+'"><strong>'+esc(j.public.title)+'</strong><p>'+esc(j.status)+' · '+esc(j.public.world)+' · budget '+(j.public.budget_disclosure_approved?'เปิด':'ปิด')+' · ลูกค้า '+esc(customerGenderLabel(j.public.customer_gender))+'</p><div class="owner-actions"><button data-copy-broadcast type="button">Copy LIFF broadcast link</button><button data-job-status="published">Published</button><button data-job-status="paused">Paused</button><button data-job-status="closed">Closed</button><button data-job-private="true">Private</button><button data-job-private="false">Public</button><button data-job-budget="true">เปิด budget</button><button data-job-budget="false">ปิด budget</button></div></section>').join('')||'<p>ยังไม่มีงาน</p>';box.querySelectorAll('[data-copy-broadcast]').forEach(btn=>btn.onclick=async()=>{const section=btn.closest('[data-job]'),job=d.jobs.find(x=>x.id===section.dataset.job),link=job&&job.broadcast_url;if(!link)return;await navigator.clipboard.writeText(link);out.textContent='คัดลอก LIFF Login V2 link แล้ว'});box.querySelectorAll('[data-job-status],[data-job-private],[data-job-budget]').forEach(btn=>btn.onclick=async()=>{const section=btn.closest('[data-job]'),payload={status:btn.dataset.jobStatus||undefined,confidentiality:btn.dataset.jobPrivate===undefined?undefined:btn.dataset.jobPrivate==='true',budget_disclosure_approved:btn.dataset.jobBudget===undefined?undefined:btn.dataset.jobBudget==='true'};await api('/jobs/'+encodeURIComponent(section.dataset.job)+'/status',{method:'POST',body:JSON.stringify(payload)});await loadJobs()})}catch(e){out.textContent='โหลดไม่ได้ · '+e.message}}async function load(){const id=q('[data-owner-job-id]').value.trim(),out=q('[data-owner-review-status]'),box=q('[data-owner-candidates]');try{out.textContent='กำลังโหลด…';const d=await api('/jobs/'+encodeURIComponent(id)+'/candidates');out.textContent=d.candidates.length+' รายการ';box.innerHTML=d.candidates.map(a=>'<section class="owner-candidate" data-app="'+esc(a.application_ref)+'"><strong>'+esc(a.applicant?.nickname||'ยังไม่ส่งข้อมูล')+'</strong><p>'+esc(a.workflow_status)+' · '+esc(a.identity?.identity_class)+'</p><p>'+esc(a.applicant?.profile||'')+'</p><p>'+esc(a.applicant?.gender||'')+' · '+esc(a.applicant?.customer_scope||'')+' · '+esc(a.applicant?.work_scope||'')+' · ไม่รับ '+esc(a.applicant?.unavailable_scope||'')+'</p><p>รูป '+(a.uploads?.length||0)+' ไฟล์</p><div class="owner-actions"><button data-decision="approve">Approve</button><button data-decision="request_more_information">ขอข้อมูลเพิ่ม</button><button data-decision="reject">Reject</button><button data-decision="bind_to_existing_model">ผูก Model เดิม</button><button data-decision="create_new_model_review">สร้าง Model review</button></div></section>').join('')||'<p>ยังไม่มีผู้สนใจ</p>';box.querySelectorAll('[data-decision]').forEach(btn=>btn.onclick=async()=>{const section=btn.closest('[data-app]'),decision=btn.dataset.decision,payload={decision};if(decision==='bind_to_existing_model'){const value=prompt('Model record ID');if(!value)return;payload.model_record_id=value}await api('/jobs/'+encodeURIComponent(id)+'/candidates/'+encodeURIComponent(section.dataset.app)+'/decision',{method:'POST',body:JSON.stringify(payload)});await load()})}catch(e){out.textContent='โหลดไม่ได้ · '+e.message;box.innerHTML=''}}async function loadViewers(){const out=q('[data-owner-viewer-status]'),box=q('[data-owner-viewer-list]');try{const d=await api('/viewers');out.textContent=d.viewers.length+' sessions';box.innerHTML=d.viewers.map(v=>'<section class="owner-candidate" data-viewer="'+esc(v.viewer_ref)+'"><strong>'+esc(v.display_label)+'</strong><p>'+esc(v.viewer_status)+' · '+esc(v.alert_level)+'</p><p>events '+v.events.length+' · '+esc(v.last_seen_at)+'</p><div class="owner-actions"><button data-viewer-action="restrict_private">จำกัด Private</button><button data-viewer-action="suspend_session">ระงับ 24 ชม.</button><button data-viewer-action="ban_job_link">แบน Job</button><button data-viewer-action="unban">ปลดข้อจำกัด</button></div></section>').join('')||'<p>ยังไม่มีรายการ</p>';box.querySelectorAll('[data-viewer-action]').forEach(btn=>btn.onclick=async()=>{const section=btn.closest('[data-viewer]'),action=btn.dataset.viewerAction,payload={action};if(action==='ban_job_link'){const value=prompt('Job ID');if(!value)return;payload.job_id=value}await api('/viewers/'+encodeURIComponent(section.dataset.viewer)+'/action',{method:'POST',body:JSON.stringify(payload)});await loadViewers()})}catch(e){out.textContent='โหลดไม่ได้ · '+e.message}}q('[data-owner-jobs]').onclick=loadJobs;q('[data-owner-load]').onclick=load;q('[data-owner-viewers]').onclick=loadViewers})();</script>`;
+  return `<main><section class="hero"><p class="eyebrow">MMD · OWNER</p><h1>Public Job Board</h1><p>วางบรีฟตามภาษาที่เปอร์ใช้ ระบบจะแยกข้อมูลสำหรับหน้า Public โดยเก็บบรีฟต้นฉบับไว้ในพื้นที่ส่วนตัว</p></section><section class="grid owner-grid"><article class="job"><p class="eyebrow">สร้างงาน</p><label>บรีฟงาน<textarea data-owner-brief maxlength="1000" placeholder="รายละเอียดที่ Model จะเห็นบน Job Board · สูงสุด 1,000 ตัวอักษร"></textarea></label><label>สถานะ<select data-owner-status><option value="draft">Draft</option><option value="published">Published</option><option value="paused">Paused</option></select></label><label>เพศลูกค้า<select data-owner-customer-gender><option value="unspecified">ไม่ระบุ</option><option value="male">ชาย</option><option value="female">หญิง</option><option value="couple">คู่ ชาย/หญิง</option><option value="mixed">หลายเพศ</option></select></label><label><input data-owner-private type="checkbox"> งานลับ</label><label><input data-owner-budget type="checkbox"> อนุมัติให้แสดง budget บนปุ่ม</label><button class="primary" type="button" data-owner-create>บันทึกงาน</button><p data-owner-create-status role="status"></p></article><article class="job"><p class="eyebrow">รายการงาน</p><button class="primary" type="button" data-owner-jobs>โหลดรายการงาน</button><p data-owner-jobs-status role="status"></p><div data-owner-jobs-list></div></article><article class="job"><p class="eyebrow">ผู้สนใจต่อ Job</p><label>Job ID<input data-owner-job-id placeholder="JOB-..."></label><button class="primary" type="button" data-owner-load>ดูผู้สนใจ</button><p data-owner-review-status role="status"></p><div data-owner-candidates></div></article><article class="job"><p class="eyebrow">Anonymous viewer watch</p><button class="primary" type="button" data-owner-viewers>ดูรายการล่าสุด</button><p data-owner-viewer-status role="status"></p><div data-owner-viewer-list></div></article></section></main><script>(()=>{const q=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));async function api(path,opt={}){const r=await fetch('${PREFIX}/internal'+path,{credentials:'same-origin',...opt,headers:{'content-type':'application/json',...(opt.headers||{})}}),d=await r.json().catch(()=>({}));if(!r.ok)throw Error(d.error||('HTTP '+r.status));return d}q('[data-owner-create]').onclick=async()=>{const out=q('[data-owner-create-status]');try{out.textContent='กำลังบันทึก…';const d=await api('/jobs',{method:'POST',body:JSON.stringify({brief:q('[data-owner-brief]').value,status:q('[data-owner-status]').value,customer_gender:q('[data-owner-customer-gender]').value,confidentiality:q('[data-owner-private]').checked,budget_disclosure_approved:q('[data-owner-budget]').checked})});out.textContent='บันทึกแล้ว · '+d.job.id;q('[data-owner-job-id]').value=d.job.id;await loadJobs()}catch(e){out.textContent='ยังบันทึกไม่ได้ · '+e.message}};async function loadJobs(){const out=q('[data-owner-jobs-status]'),box=q('[data-owner-jobs-list]');try{const d=await api('/jobs');out.textContent=d.jobs.length+' งาน';box.innerHTML=d.jobs.map(j=>'<section class="owner-candidate" data-job="'+esc(j.id)+'"><strong>'+esc(j.public.title)+'</strong><p>'+esc(j.status)+' · '+esc(j.public.world)+' · budget '+(j.public.budget_disclosure_approved?'เปิด':'ปิด')+' · ลูกค้า '+esc(customerGenderLabel(j.public.customer_gender))+'</p><div class="owner-actions"><button data-copy-broadcast type="button">Copy LIFF broadcast link</button><button data-job-status="published">Published</button><button data-job-status="paused">Paused</button><button data-job-status="closed">Closed</button><button data-job-private="true">Private</button><button data-job-private="false">Public</button><button data-job-budget="true">เปิด budget</button><button data-job-budget="false">ปิด budget</button></div></section>').join('')||'<p>ยังไม่มีงาน</p>';box.querySelectorAll('[data-copy-broadcast]').forEach(btn=>btn.onclick=async()=>{const section=btn.closest('[data-job]'),job=d.jobs.find(x=>x.id===section.dataset.job),link=job&&job.broadcast_url;if(!link)return;await navigator.clipboard.writeText(link);out.textContent='คัดลอก LIFF Login V2 link แล้ว'});box.querySelectorAll('[data-job-status],[data-job-private],[data-job-budget]').forEach(btn=>btn.onclick=async()=>{const section=btn.closest('[data-job]'),payload={status:btn.dataset.jobStatus||undefined,confidentiality:btn.dataset.jobPrivate===undefined?undefined:btn.dataset.jobPrivate==='true',budget_disclosure_approved:btn.dataset.jobBudget===undefined?undefined:btn.dataset.jobBudget==='true'};await api('/jobs/'+encodeURIComponent(section.dataset.job)+'/status',{method:'POST',body:JSON.stringify(payload)});await loadJobs()})}catch(e){out.textContent='โหลดไม่ได้ · '+e.message}}async function load(){const id=q('[data-owner-job-id]').value.trim(),out=q('[data-owner-review-status]'),box=q('[data-owner-candidates]');try{out.textContent='กำลังโหลด…';const d=await api('/jobs/'+encodeURIComponent(id)+'/candidates');out.textContent=d.candidates.length+' รายการ';box.innerHTML=d.candidates.map(a=>a.application_kind==='direct_contact'?'<section class="owner-candidate"><strong>'+esc(a.applicant?.nickname||'')+' · ขอติดต่อส่วนตัว</strong><p>LINE: '+esc(a.applicant?.line_id||'—')+' · เบอร์: '+esc(a.applicant?.phone||'—')+'</p><p style="white-space:pre-wrap">'+esc(a.applicant?.direct_contact_message||'')+'</p><p>สำหรับติดต่อกลับเท่านั้น ไม่ใช่ใบสมัคร</p></section>':'<section class="owner-candidate" data-app="'+esc(a.application_ref)+'"><strong>'+esc(a.applicant?.nickname||'ยังไม่ส่งข้อมูล')+'</strong><p>'+esc(a.workflow_status)+' · '+esc(a.identity?.identity_class)+'</p><p>'+esc(a.applicant?.profile||'')+'</p><p>'+esc(a.applicant?.gender||'')+' · '+esc(a.applicant?.customer_scope||'')+' · '+esc(a.applicant?.work_scope||'')+' · ไม่รับ '+esc(a.applicant?.unavailable_scope||'')+'</p><p>รูป '+(a.uploads?.length||0)+' ไฟล์</p><div class="owner-actions"><button data-decision="approve">Approve</button><button data-decision="request_more_information">ขอข้อมูลเพิ่ม</button><button data-decision="reject">Reject</button><button data-decision="bind_to_existing_model">ผูก Model เดิม</button><button data-decision="create_new_model_review">สร้าง Model review</button></div></section>').join('')||'<p>ยังไม่มีผู้สนใจ</p>';box.querySelectorAll('[data-decision]').forEach(btn=>btn.onclick=async()=>{const section=btn.closest('[data-app]'),decision=btn.dataset.decision,payload={decision};if(decision==='bind_to_existing_model'){const value=prompt('Model record ID');if(!value)return;payload.model_record_id=value}await api('/jobs/'+encodeURIComponent(id)+'/candidates/'+encodeURIComponent(section.dataset.app)+'/decision',{method:'POST',body:JSON.stringify(payload)});await load()})}catch(e){out.textContent='โหลดไม่ได้ · '+e.message;box.innerHTML=''}}async function loadViewers(){const out=q('[data-owner-viewer-status]'),box=q('[data-owner-viewer-list]');try{const d=await api('/viewers');out.textContent=d.viewers.length+' sessions';box.innerHTML=d.viewers.map(v=>'<section class="owner-candidate" data-viewer="'+esc(v.viewer_ref)+'"><strong>'+esc(v.display_label)+'</strong><p>'+esc(v.viewer_status)+' · '+esc(v.alert_level)+'</p><p>events '+v.events.length+' · '+esc(v.last_seen_at)+'</p><div class="owner-actions"><button data-viewer-action="restrict_private">จำกัด Private</button><button data-viewer-action="suspend_session">ระงับ 24 ชม.</button><button data-viewer-action="ban_job_link">แบน Job</button><button data-viewer-action="unban">ปลดข้อจำกัด</button></div></section>').join('')||'<p>ยังไม่มีรายการ</p>';box.querySelectorAll('[data-viewer-action]').forEach(btn=>btn.onclick=async()=>{const section=btn.closest('[data-viewer]'),action=btn.dataset.viewerAction,payload={action};if(action==='ban_job_link'){const value=prompt('Job ID');if(!value)return;payload.job_id=value}await api('/viewers/'+encodeURIComponent(section.dataset.viewer)+'/action',{method:'POST',body:JSON.stringify(payload)});await loadViewers()})}catch(e){out.textContent='โหลดไม่ได้ · '+e.message}}q('[data-owner-jobs]').onclick=loadJobs;q('[data-owner-load]').onclick=load;q('[data-owner-viewers]').onclick=loadViewers})();</script>`;
 }
 
 
@@ -1132,11 +1228,11 @@ async function enforceModelBoardGate(request, env, parts = []) {
     });
   }
 
-  // Only the compact application for an open Public job may proceed without
-  // a linked Model. Private reveal and all other actions retain the Model gate.
+  // Compact applications and discreet inquiries for an open Public job may
+  // proceed with an anonymous session. Private actions retain the Model gate.
   if (parts.length >= 2 && parts[0] && !["internal", "events", "data"].includes(parts[0])) {
     const isForm = request.method === "GET" && parts.length === 2 && parts[1] === "apply";
-    const isInterest = request.method === "POST" && parts.length === 2 && parts[1] === "interest";
+    const isInterest = request.method === "POST" && parts.length === 2 && ["interest", "direct-contact"].includes(parts[1]);
     const isApplication = parts[1] === "applications" && ((request.method === "POST" && parts.length === 4 && ["upload-grant", "submit"].includes(parts[3])) || (request.method === "PUT" && parts.length === 5 && parts[3] === "uploads"));
     if (isForm || isInterest || isApplication) {
       const job = await requireJob(env, parts[0], { publicOnly: true });
