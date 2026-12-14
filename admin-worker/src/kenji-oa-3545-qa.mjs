@@ -1,0 +1,80 @@
+import {oaMembershipChoice,oaMembershipDecision,oaMembershipGrant,oaMembershipMessage} from "../../member-dashboard-chat-worker/src/kenji-oa-membership.mjs";
+
+import { KENJI_OA_QA_CSS, KENJI_OA_QA_SCRIPT } from "./kenji-oa-3545-qa-ui.mjs";
+
+export const OA_QA_PATH="/v1/admin/kenji/qa/line-oa";
+const fixtureEnv=Object.freeze({KENJI_LINE_REPLY_CATEGORY_MODE:"approved_qa_promo",KENJI_LINE_LIFF_MEMBERSHIP_ENABLED:"true"});
+const app="https://miniapp.line.me/2010862595-yT4DCEMc/";
+const signup=["สมัครสมาชิก",app+"?intent=signup&view=signup"];
+const plans=["เลือกแพ็กเกจสมาชิก",app+"?intent=signup&view=signup&world=private"];
+const renew=["ต่ออายุสมาชิก",app+"?intent=renew&view=package"];
+const expected={
+  signup:{title:"สมัครสมาชิก",text:"ยืนยันตัวตนด้วย LINE แล้วเลือกแพ็กเกจได้เลยครับ หากเคยเป็นสมาชิกแล้ว ให้ใช้บัญชีเดิมต่ออายุครับ",links:[signup,renew]},
+  buy:{title:"ซื้อแพ็กเกจ",text:"สมาชิกใหม่เลือก Standard หรือ Premium ได้เลยครับ ถ้าเคยเป็นสมาชิก ให้ต่ออายุด้วย LINE บัญชีเดิม\n\nแพ็กเกจบริการยังไม่เปิดซื้อผ่าน LINE ครับ",links:[plans,renew]},
+  plans:{title:"แพ็กเกจสมาชิก",text:"สมาชิกใหม่เลือก Standard หรือ Premium ได้เลยครับ ถ้าเคยเป็นสมาชิก ให้ต่ออายุด้วย LINE บัญชีเดิม",links:[plans,renew]},
+  renew:{title:"ต่ออายุสมาชิก",text:"ใช้ LINE บัญชีเดิมเพื่อตรวจแพ็กเกจ ยอดชำระ และวันหมดอายุก่อนตัดสินใจครับ",links:[renew]},
+  service:{text:"แพ็กเกจบริการยังไม่เปิดซื้อผ่าน LINE ครับ",links:[]}
+};
+const cases=[
+ ["A1","สมัครสมาชิก",[["สมัครสมาชิก","signup"]],"ภาพคำสั่ง การ์ด 2 ปุ่ม และ Mini App หลังเปิด"],
+ ["A2","เลือกแพ็กเกจ",[["ซื้อแพ็กเกจ","buy"],["ซื้อแพคเกจ","buy"]],"ภาพทั้งสองคำสะกดและปุ่มครบ"],
+ ["A3","ระบุแพ็กเกจสมาชิก",[["ดูแพ็กเกจสมาชิก","plans"]],"ภาพหัวข้อ ข้อความและ 2 ปุ่ม"],
+ ["A4","ต่ออายุด้วยบัญชีเดิม",[["ต่ออายุสมาชิก","renew"]],"ภาพการ์ดปุ่มเดียวและหน้าต่ออายุบัญชี B"],
+ ["A5","แพ็กเกจบริการ",[["ซื้อแพ็กเกจบริการ","service"]],"ข้อความล้วน ไม่มี URL หรือปุ่ม"],
+ ["A6","คำลงท้าย ช่องว่าง และภาษาอังกฤษ",[["สมัครสมาชิกค่ะ","signup"],["ขอซื้อแพ็คเกจนะครับ","buy"],["ต่ออายุ สมาชิก ครับ","renew"],["REGIS","signup"],["RENEW","renew"],["PACKAGE","buy"]],"ภาพผลแยกทุกคำ"],
+ ["B1","ปุ่มสมัครและเลือกแพ็กเกจ",[],"บัญชี A เปิดทั้งสองปุ่ม ยืนยัน LINE ไม่วน Login ไม่ 404 ตรวจ URL และ world=private ก่อน redirect"],
+ ["B2","ตัวตนและข้อมูลต่ออายุ",[],"บัญชี B เปิดต่ออายุจากทุกการ์ด เทียบแพ็กเกจ ยอด และวันหมดอายุ; ไม่พบข้อมูลให้ติดเงื่อนไข"],
+ ["B3","บัญชี A/B และกลับเข้าแอป",[],"ใช้สองเซสชัน เปิดลิงก์เดียวกัน ปิด/เปิดใหม่ ไม่เห็นข้อมูลข้ามบัญชี ไม่เกิดสิทธิ์หรือยอดโดยไม่ยืนยัน"],
+ ["C1","ข้อความที่ไม่ใช่คำสั่งตรง",[["สมัครสมาชิกแล้ว",""],["สมัครสมาชิก ส่งสลิป",""],["สนใจสมัครสมาชิก",""],["ต่ออายุสมาชิก?amount=1",""],["ซื้อแพ็กเกจ https://example.org",""]],"ไม่เข้า card #3545; OA เส้นทางเดิมอาจตอบได้ ห้ามใช้ URL/ยอดจากข้อความ"],
+ ["C2","เจ้าหน้าที่รับช่วง",[],"รับช่วงแล้วส่งสมัครสมาชิก Kenji ไม่แทรก; คืนบอตแล้วส่งใหม่ ตรวจเวลาทั้งสองช่วง"],
+ ["C3","My Status / CARE BACK / Rich Menu",[],"เทียบเส้นทางเดิมและโปรที่อนุมัติปัจจุบัน ไม่ยืนยันเส้นตายเก่าโดยไม่มีหลักฐาน"],
+ ["C4","คำตอบซ้ำและจำนวนปุ่ม",[],"ข้อความใหม่ได้หนึ่งคำตอบ ไม่ส่งซ้ำต่อ webhook เดิม; ปุ่มตรง URL ไม่ไป QA/checkout โดยตรง"]
+];
+
+export function previewMembershipSource(text) {
+  const event={type:"message",source:{type:"user"},message:{type:"text",text}};
+  const choice=oaMembershipChoice(event,fixtureEnv);
+  const decision=choice?oaMembershipDecision(choice):null;
+  const grant=decision?oaMembershipGrant(fixtureEnv,decision):"";
+  const message=grant?oaMembershipMessage(fixtureEnv,{membershipChoice:grant,text:decision.text},decision.text):null;
+  return {text,choice:choice||"",message,scope:"membership_source_only"};
+}
+
+function matches(result,want) {
+  if (!want) return !result.choice && result.message===null;
+  const e=expected[want], m=result.message;
+  if(result.choice!==want||!m) return false;
+  if(!e.links.length) return m.type==="text" && m.text===e.text;
+  const body=m.contents?.body?.contents,buttons=m.contents?.footer?.contents;
+  return m.type==="flex" && body?.[0]?.text===e.title && body?.[1]?.text===e.text &&
+    m.altText===e.title+" · "+e.text && Array.isArray(buttons) &&
+    buttons.every(b=>b.action?.type==="uri") &&
+    JSON.stringify(buttons.map(b=>[b.action.label,b.action.uri]))===JSON.stringify(e.links);
+}
+
+export function membershipQaSuite(){
+ return cases.map(([id,title,inputs,evidence])=>({id,title,evidence,checks:inputs.map(([text,want])=>{
+   const actual=previewMembershipSource(text);return {...actual,expected:want||"not_membership",passed:matches(actual,want)};
+ })}));
+}
+
+const json=(body,status=200)=>Response.json(body,{status,headers:{"cache-control":"private, no-store","referrer-policy":"no-referrer"}});
+export async function handleMembershipQa(req,actor){
+ if(!actor?.id) return json({ok:false,error:"unauthorized"},401);
+ if(String(actor.role||"").trim().toLowerCase()!=="owner") return json({ok:false,error:"owner_required"},403);
+ if(req.method==="GET") return json({ok:true,mode:"source_preview",send_enabled:false,production_write:false,cases:membershipQaSuite()});
+ if(req.method!=="POST") return json({ok:false,error:"method_not_allowed"},405);
+ if(req.headers.get("origin")!==new URL(req.url).origin || !/^application\/json(?:;|$)/i.test(req.headers.get("content-type")||"")) return json({ok:false,error:"same_origin_json_required"},403);
+ let payload;
+ try{const body=await req.text();if(body.length>1024) return json({ok:false,error:"input_too_long"},400);payload=JSON.parse(body);}catch{return json({ok:false,error:"invalid_json"},400);}
+ if(!payload || typeof payload.text!=="string" || !payload.text.trim() || payload.text.length>80 || Object.keys(payload).some(k=>k!=="text")) return json({ok:false,error:"invalid_text"},400);
+ return json({ok:true,mode:"source_preview",send_enabled:false,production_write:false,result:previewMembershipSource(payload.text)});
+}
+
+export async function attachMembershipQa(response){
+ if(response.status!==200 || !response.headers.get("content-type")?.includes("text/html"))return response;
+ const html=await response.text();
+ const script="<style id=\"kenji-oa-qa-style\">"+KENJI_OA_QA_CSS+"</style><script>"+KENJI_OA_QA_SCRIPT+"</script>";
+ const headers=new Headers(response.headers);headers.delete("content-length");headers.delete("etag");headers.delete("content-encoding");headers.set("cache-control","private, no-store");
+ return new Response(html.replace(/<\/body>/i,script+"</body>"),{status:response.status,headers});
+}

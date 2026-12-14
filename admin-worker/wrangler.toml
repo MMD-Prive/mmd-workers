@@ -787,6 +787,25 @@ zone_name = "mmdbkk.com"
 pattern = "www.mmdbkk.com/internal/admin/kenji/"
 zone_name = "mmdbkk.com"
 
+# Preserve the existing Kenji query views (including ?view=qa) at ingress.
+# Runtime dispatch remains pathname-exact; these match the route-repair workflow.
+[[routes]]
+pattern = "mmdbkk.com/internal/admin/kenji*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/internal/admin/kenji*"
+zone_name = "mmdbkk.com"
+
+# Owner-only LINE OA source preview. This route does not send messages or publish.
+[[routes]]
+pattern = "mmdbkk.com/v1/admin/kenji/qa/line-oa"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/v1/admin/kenji/qa/line-oa"
+zone_name = "mmdbkk.com"
+
 # Legacy Kenji Knowledge route remains Worker-owned for a 308 redirect only.
 [[routes]]
 pattern = "mmdbkk.com/internal/admin/kenji-knowledge"
