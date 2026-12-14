@@ -288,7 +288,7 @@ const jobBoardScript = `(() => {
       customer_gender: text(data.get("customer_gender")) || "unspecified",
       customer_count: Math.max(1, Number(data.get("customer_count")) || 1),
       budget_disclosure_approved: world === "private" && data.get("budget_disclosure_approved") === "on",
-      media_count: Math.min(12, Math.max(1, Number(data.get("media_count")) || 8)),
+      media_count: Math.min(8, Math.max(1, Number(data.get("media_count")) || 8)),
       compensation: text(data.get("compensation")) || undefined,
       date: text(data.get("date")) || undefined,
       time: text(data.get("time")) || undefined,
@@ -375,7 +375,7 @@ export function renderJobBoardPage(): Response {
       <div class="form">
         <label class="field wide jb-kind"><span>ประเภทประกาศ</span><select name="listing_kind"><option value="job">มีคำขอจากลูกค้า · กำลังเลือกคน</option><option value="recruitment">เปิดรับโมเดลใหม่ · รอจับคู่งาน</option></select></label>
         <label class="field jb-world"><span>Public / Private</span><select name="world"><option value="public">Public · MMD</option><option value="private">Private · SIGIL</option></select></label>
-        <label class="field jb-media-count"><span>จำนวนรูปที่ต้องส่ง</span><input class="input" name="media_count" type="number" min="1" max="12" value="8"></label>
+        <label class="field jb-media-count"><span>จำนวนรูปที่แนะนำ</span><input class="input" name="media_count" type="number" min="1" max="8" value="8"></label>
         <label class="field jb-title"><span>หัวข้อ</span><input class="input" name="title" maxlength="160" placeholder="งานกินข้าว · สุขุมวิท · งานลับ"></label>
         <label class="field jb-compensation"><span>ค่าตอบแทน (ถึงตัว)</span><input class="input" name="compensation" maxlength="120" placeholder="12,000"></label>
         <label class="field jb-date"><span>วันที่</span><input class="input" name="date" maxlength="80" placeholder="พฤ 1 ต.ค. 69"></label>

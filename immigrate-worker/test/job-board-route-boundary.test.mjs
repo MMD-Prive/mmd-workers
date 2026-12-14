@@ -80,11 +80,12 @@ test("existing owner composer submits the district and optional venue through se
   assert.match(board, /<span>เขต<\/span><input[^>]+name="area"/);
   assert.match(board, /<span>ชื่อสถานที่<\/span><input[^>]+name="venue_name"[^>]+placeholder="แจ้งภายหลัง"/);
   assert.match(board, /<span>ค่าตอบแทน \(ถึงตัว\)<\/span>/);
+  assert.match(board, /<span>จำนวนรูปที่แนะนำ<\/span><input[^>]+name="media_count"[^>]+min="1" max="8" value="8"/);
   const venueInput = board.match(/<input[^>]+name="venue_name"[^>]*>/)?.[0];
   assert.ok(venueInput);
   assert.doesNotMatch(venueInput, /\brequired\b|\bvalue=/);
   const script = new Function(`return \`${pages.slice(start, renderStart).replace(/^const jobBoardScript = `/, "").replace(/`;\s*$/, "")}\`;`)();
-  const values = new Map([["board_text", "Fixture job"], ["world", "public"], ["area", " สาทร "], ["venue_name", " Fixture Venue "]]);
+  const values = new Map([["board_text", "Fixture job"], ["world", "public"], ["area", " สาทร "], ["venue_name", " Fixture Venue "], ["media_count", "12"]]);
   const elements = new Map();
   const element = id => {
     if (!elements.has(id)) elements.set(id, { events: {}, dataset: {}, addEventListener(type, handler) { this.events[type] = handler; } });
@@ -106,11 +107,18 @@ test("existing owner composer submits the district and optional venue through se
   assert.equal(requests.length, 1);
   assert.equal(requests[0].area, "สาทร");
   assert.equal(requests[0].venue_name, "Fixture Venue");
+  assert.equal(requests[0].media_count, 8);
   values.set("venue_name", "");
+  values.set("media_count", "1");
   await element("job-board-form").events.submit({ preventDefault() {} });
   assert.equal(requests.length, 2);
   assert.equal(requests[1].area, "สาทร");
   assert.equal(Object.hasOwn(requests[1], "venue_name"), false);
+  assert.equal(requests[1].media_count, 1);
+  values.delete("media_count");
+  await element("job-board-form").events.submit({ preventDefault() {} });
+  assert.equal(requests.length, 3);
+  assert.equal(requests[2].media_count, 8);
 });
 
 test("actual Job Board keeps creation folded, shows existing review and Curated entry, and scopes the 2027 logo", async () => {
