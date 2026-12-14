@@ -1,4 +1,5 @@
 import { RETAINED_ACCOUNT_TEMPLATES } from "./artifacts/retained-account-templates.js";
+import { attachModelProfileReadiness } from "../../model-dashboard-presentation-worker/src/model-profile-readiness.js";
 
 const origin = "https://mmdbkk.com";
 const canonicalRoot = "/sigil/model/dashboard";
@@ -42,5 +43,5 @@ export function renderRetainedAccountPage(request) {
   );
   const reverify = 'function reverify(){var u=new URL(MINI);u.searchParams.set("source","model_dashboard_reverify");location.assign(u.toString())}';
   if (html.split(reverify).length !== 2) throw new Error("model_r5_retained_reverify_template_mismatch");
-  return html.replace(reverify, 'function reverify(){location.assign("' + stageRoot + '")}');
+  return attachModelProfileReadiness(html.replace(reverify, 'function reverify(){location.assign("' + stageRoot + '")}'));
 }

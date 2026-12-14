@@ -97,9 +97,9 @@ export const R5_ASSET_MANIFEST = Object.freeze({
     "contentType": "text/css; charset=utf-8"
   },
   "r5-worker.css": {
-    "key": "r5/48f9eccbc8bac1cad654e4c75fb3045798b1e21542ce4700e69e5e6457b78ac4",
-    "sha256": "48f9eccbc8bac1cad654e4c75fb3045798b1e21542ce4700e69e5e6457b78ac4",
-    "bytes": 5716,
+    "key": "r5/205e1c726b59f65200ec3702868ee848698a9708e67fa1b6d1af2b1e8f1fca2d",
+    "sha256": "205e1c726b59f65200ec3702868ee848698a9708e67fa1b6d1af2b1e8f1fca2d",
+    "bytes": 5854,
     "contentType": "text/css; charset=utf-8"
   },
   "r5-profile.css": {
@@ -115,9 +115,9 @@ export const R5_ASSET_MANIFEST = Object.freeze({
     "contentType": "text/javascript; charset=utf-8"
   },
   "r5-fold-runtime.js": {
-    "key": "r5/cc5a3b42febe6a565baed989fad76e666ac3aa7c06a80216779a82d4f879d339",
-    "sha256": "cc5a3b42febe6a565baed989fad76e666ac3aa7c06a80216779a82d4f879d339",
-    "bytes": 43572,
+    "key": "r5/cb24eaabf533e0340d3a77b7fb0841256689c63b00e7467fb7b8dd46b214b5e7",
+    "sha256": "cb24eaabf533e0340d3a77b7fb0841256689c63b00e7467fb7b8dd46b214b5e7",
+    "bytes": 46495,
     "contentType": "text/javascript; charset=utf-8"
   }
 });

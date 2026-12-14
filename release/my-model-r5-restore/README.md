@@ -186,3 +186,29 @@ Production release remains held pending owner identity confirmation and final
 hosted CI. Assigned Public/SĪGIL jobs, real cross-account job isolation, non-empty
 history/earnings and a fresh mobile in-client round trip have not been exercised
 on this navigation revision; do not report these as passed from an empty account.
+
+## Saved-profile read recovery — 14 December follow-up
+
+After #3580, a real LINE user reached the original r5 Home but reported missing
+saved profile data and a blank TarT frame. Read-only canonical data and identity
+review confirmed that the saved profile and linked media still exist. The Home
+had only displayed the name, and the retained edit form could remain blank and
+editable when its profile read failed. The exact cause of that user's Profile
+screen has not been reproduced from a live response; do not describe data as
+deleted or claim a device check that was not performed.
+
+The follow-up displays saved profile fields inside the existing account Fold,
+restores Availability and Photos links, and waits for a complete canonical read
+before enabling the existing edit controls. Failed, partial or timed-out reads
+leave them locked with a retry message. Original portrait bytes remain unchanged;
+the no-job image is anchored inside its existing aspect-ratio frame. Its actual
+LINE appearance still requires device acceptance.
+
+See `profile-read-recovery.json` for the updated candidate hashes and validation.
+The focused suites, including the actual pinned Production baseline, pass
+**157/157**. The Dashboard candidate is again a bounded patch of the saved live
+bytes, with **15 declared edits**; it is not a full rebuild of current main.
+This supersedes the prepared candidate hashes above, while preserving their
+historical receipts. Production deployment remains separate and pending the
+outstanding real LINE acceptance; no Model record, LINE binding, job or payout
+was changed during this recovery.

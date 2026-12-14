@@ -7,6 +7,7 @@ import { runInNewContext } from "node:vm";
 
 import { BASELINE_SHA256, OUTPUT_SHA256, buildR5LiveBundle, sha256, writeR5LiveBundle } from "./patch-r5-live-bundle.mjs";
 import sourceWorker, { isModelR5AccountPage as sourceAccountPageGuard, liffPrimaryBootstrapHtml as sourceBootstrap } from "../src/index.js";
+import { attachModelProfileReadiness } from "../src/model-profile-readiness.js";
 
 // The integration gate requires the actual pinned download, never a reduced
 // fixture or a freshly rebuilt repository bundle. No provider calls are made.
@@ -41,14 +42,14 @@ async function runBootstrap(html, { origin = "https://www.mmdbkk.com", status = 
   return { events, redirects, requests };
 }
 
-test("pinned live build is deterministic and applies exactly thirteen replacements", () => {
+test("pinned live build is deterministic and applies exactly fifteen replacements", () => {
   assert.equal(sha256(baseline), BASELINE_SHA256);
   assert.equal(sha256(result.bytes), OUTPUT_SHA256);
   assert.deepEqual(buildR5LiveBundle(baseline), result);
   assert.equal(result.manifest.baseline_bytes, 422441);
-  assert.equal(result.manifest.output_bytes, 436870);
-  assert.equal(result.manifest.edits.length, 13);
-  assert.deepEqual(result.manifest.replacement_counts.map((item) => [item.expected, item.actual]), [[1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [3, 3], [1, 1], [1, 1], [1, 1]]);
+  assert.ok(result.manifest.output_bytes > result.manifest.baseline_bytes);
+  assert.equal(result.manifest.edits.length, 15);
+  assert.deepEqual(result.manifest.replacement_counts.map((item) => [item.expected, item.actual]), [[1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [3, 3], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1]]);
   assert.ok(result.bytes.includes(Buffer.from(sourceAccountPageGuard.toString())), "serialize the source guard identically");
   assert.equal(result.manifest.source_rebuild, false);
   assert.deepEqual(Object.keys(candidate).sort(), Object.keys(original).sort());
@@ -256,7 +257,8 @@ test("enabled retained account pages reuse the pinned live shell with only a syn
               assert.equal(response.headers.get("location"), null);
               assert.equal(response.headers.get("set-cookie"), null);
               const html = await response.text();
-              assert.equal(html, await reference.text(), "saved live renderer bytes: " + url);
+              const originalHtml = await reference.text();
+              assert.equal(html, method === "HEAD" ? "" : attachModelProfileReadiness(originalHtml), "saved live renderer with profile readiness: " + url);
               if (method === "HEAD") {
                 assert.equal(html, "");
               } else {

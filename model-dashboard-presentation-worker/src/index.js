@@ -7,6 +7,7 @@ import { modelLiffDigitalBootstrapHtml } from "./model-liff-digital-shell.js";
 import { modelDigitalDashboardHtml } from "./model-digital-dashboard.js";
 import { modelDocsVerificationResponse } from "./model-docs-verification-entry.js";
 import { attachModelAccountRecovery, modelAccountResetResponse } from "./model-account-recovery.js";
+import { attachModelProfileReadiness } from "./model-profile-readiness.js";
 
 const WORKER_NAME = "model-dashboard-presentation-worker";
 const UI_PREFIX = "/sigil/model/dashboard";
@@ -1221,7 +1222,7 @@ async function fetchUpstream(request, upstreamUrl, { runtime = false } = {}) {
   return globalThis.fetch(new Request(upstreamUrl, init));
 }
 
-function digitalDashboardResponse(request) {
+function digitalDashboardResponse(request, protectProfile = false) {
   const method = request.method.toUpperCase();
   if (!new Set(["GET", "HEAD"]).has(method)) {
     return new Response("Method Not Allowed", {
@@ -1234,7 +1235,7 @@ function digitalDashboardResponse(request) {
     mediaJsPath: MODEL_MEDIA_UPLOAD_JS_PATH,
     miniAppUrl: MODEL_LIFF_URL,
   });
-  return new Response(request.method.toUpperCase() === "HEAD" ? null : html, {
+  return new Response(request.method.toUpperCase() === "HEAD" ? null : protectProfile ? attachModelProfileReadiness(html) : html, {
     status: 200,
     headers: {
       "content-type": "text/html; charset=utf-8",
@@ -1566,7 +1567,7 @@ export default {
       if (modelConsoleReturnTo(request) && hasLiffPrimaryBootstrapCookie(request)) return liffPrimaryBootstrapResponse(request, env);
       if (resolveJobBoardContextFromRequest(request) && hasModelSessionCookie(request)) return authenticatedJobBoardResumeResponse(request);
       if (shouldResumeSelectedJobAfterBootstrap(request)) return liffPrimaryBootstrapResponse(request, env);
-      if (isModelR5AccountPage(request, env)) return digitalDashboardResponse(request);
+      if (isModelR5AccountPage(request, env)) return digitalDashboardResponse(request, true);
       if (shouldHandoffToMiniApp(request)) return miniAppHandoff(request);
       const briefId = boundedParam(new URL(request.url), "brief_id");
       if ((path === `${UI_PREFIX}/briefs` || boundedParam(new URL(request.url), "briefs") === "1" || /^brf_[a-zA-Z0-9-]{10,70}$/.test(briefId)) && !isPwaLaunchRequest(request)) return modelLineBriefsPageResponse(request);

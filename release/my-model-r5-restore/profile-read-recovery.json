@@ -1,0 +1,44 @@
+{
+  "date_bangkok": "2026-12-14",
+  "scope": "existing r5 presentation and retained profile read recovery",
+  "production_deployed": false,
+  "observed": {
+    "owner_report": "Real LINE user reached r5 Home, saw a blank artwork frame, and reported that You appeared to require profile entry again.",
+    "canonical_data": "Read-only review found the existing saved profile and linked media; the recent verified LINE claim points to the same canonical record. No record or binding was changed.",
+    "home_omission": "The no-job Home used only working_name from the authenticated profile; saved measurements, languages and summaries were omitted.",
+    "profile_failure_reproduced": "The retained form hydrates a complete successful profile, but before this change a failed read left blank controls editable.",
+    "artwork": "Original PNG exists in KV and loads in the browser with natural dimensions 1122 by 1402. The cause of the owner's blank in-client frame is not proven. A narrowly scoped absolute image placement retains the original frame and artwork."
+  },
+  "changes": [
+    "Show only the existing authenticated profile's measurements, languages, skills and experience inside the r5 account Fold.",
+    "Keep existing Profile, Availability, Photos and History destinations reachable.",
+    "Keep profile and availability edits disabled until the complete canonical profile is loaded into the retained controls.",
+    "Bound profile read and JSON to 15 seconds; show persistent retry on failure and reject partial successful payloads.",
+    "Prepare the same default-off guard in the pinned Production candidate without deploying it."
+  ],
+  "validation": {
+    "local_tests": { "total": 157, "passed": 157, "failed": 0, "skipped": 0 },
+    "includes_actual_saved_production_baseline": true,
+    "fixtures": "synthetic only; no real identity, profile or financial values committed",
+    "esbuild": "0.25.4",
+    "production_patch": { "declared_edits": 15, "unchanged_surrounding_bytes": true },
+    "remaining": [
+      "Actual in-client visual check of the updated TarT frame.",
+      "Authenticated readback of the corrected profile controls on the reporting user's device.",
+      "Existing real assigned-job, cross-account and non-empty earnings release acceptance."
+    ]
+  },
+  "artifacts": {
+    "staging": { "bytes": 694273, "sha256": "a49c9f579612b189df7a5c0cc2d90c9af50779d58d72c08d004cb758d2266b17" },
+    "fold_runtime": { "bytes": 46495, "sha256": "cb24eaabf533e0340d3a77b7fb0841256689c63b00e7467fb7b8dd46b214b5e7" },
+    "bridge_css": { "bytes": 5854, "sha256": "205e1c726b59f65200ec3702868ee848698a9708e67fa1b6d1af2b1e8f1fca2d" },
+    "prepared_dashboard": { "bytes": 442486, "sha256": "bedc944f8cbe0966b5a85f7fc849a0c0407a6ba24d14392655a6cb525cb8b14d" },
+    "prepared_console": { "bytes": 604706, "sha256": "6e6bb4fe2fe57696d24c18a6f196b20336430e4e8fe1189690321c3571ee7a86" }
+  },
+  "rollback": {
+    "previous_staging_version": "d4d8f6b9-9507-46db-ab1e-65aa6f17d1cc",
+    "production_dashboard_version": "2da317d0-e3c3-40f4-b66f-44ce4aa8297f",
+    "production_console_version": "d93af1c0-4537-4b10-9ea9-c221285fd754",
+    "previous_assets_retained": true
+  }
+}
