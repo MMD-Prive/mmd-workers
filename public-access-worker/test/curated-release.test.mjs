@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
+import {fileURLToPath} from "node:url";
+import {build} from "esbuild";
+import {JSDOM, VirtualConsole} from "jsdom";
 import {memoryR2} from "../../shared/test/payment-memory-r2.mjs";
 import {handlePublicJobBoardV2Request, createJobRecord} from "../src/public-job-board-v2.js";
 
@@ -175,6 +178,47 @@ test("continuation has no PII in HTML, requires its exact signed link and never 
   assert.equal(data.completion.future_matching_consent, null); assert.equal(data.completion.state, "pending");
   assert.equal(env.calls.length, initialCalls);
   assert.doesNotMatch(JSON.stringify(data), /photos\/.+|source_candidates|clientId|tokenHash|verified_model_record_id|private-media/);
+});
+
+test("compiled continuation consumes its link, reads the original profile and records only the explicit consent choice", async t => {
+  const built = await build({entryPoints: [fileURLToPath(new URL("../src/job-board-curated-continuation.js", import.meta.url))],
+    bundle: true, format: "esm", platform: "browser", target: "es2022", keepNames: true, write: false});
+  const code = built.outputFiles[0].text;
+  assert.match(code, /\b__name\(/, "execute compiled keepNames output, not just source rendering");
+  const compiled = await import("data:text/javascript;base64," + Buffer.from(code).toString("base64"));
+  const env = await fixture(); await finalize(env);
+  const {prefill, path} = await invitation(env), errors = [], requests = [], console = new VirtualConsole();
+  console.on("jsdomError", error => errors.push(error.detail?.message || error.message));
+  const html = '<!doctype html><html><head>' + compiled.curatedContinuationBootstrap(transferId) + '</head><body>' + compiled.curatedContinuationMarkup(transferId) + '</body></html>';
+  const dom = new JSDOM(html, {url: prefill.continuation.url, runScripts: "dangerously", virtualConsole: console,
+    beforeParse(window) {
+      Object.defineProperty(window, "crypto", {value: globalThis.crypto});
+      window.AbortController = AbortController;
+      window.fetch = async (url, options = {}) => {
+        assert.equal(window.location.hash, "", "consume the bearer before the first request");
+        const body = options.body ? JSON.parse(options.body) : undefined;
+        requests.push({url, method: options.method || "GET", body});
+        return call(env, url, {method: options.method || "GET", headers: options.headers || {}, body});
+      };
+    },
+  });
+  t.after(() => dom.window.close());
+  const doc = dom.window.document, form = doc.querySelector("[data-continuation-form]"), body = doc.querySelector("[data-continuation-body]");
+  for (let i = 0; i < 100 && body.hidden; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(body.hidden, false, JSON.stringify(errors));
+  assert.deepEqual(errors, []);
+  assert.equal(dom.window.__name, undefined);
+  assert.match(doc.querySelector("[data-existing-facts]").textContent, /Existing applicant/);
+  assert.deepEqual(requests.map(request => [request.url, request.method]), [[path + "/data", "GET"]]);
+  assert.equal(env.completions.size, 0, "opening the page never grants future matching consent");
+  doc.querySelector('[data-continuation-choice="no"]').click();
+  for (let i = 0; i < 100 && !form.hidden; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(form.hidden, true);
+  assert.equal(env.completions.size, 1);
+  assert.equal(requests.filter(request => request.method === "POST").length, 1);
+  assert.equal(requests.find(request => request.method === "POST").body.future_matching_consent, false);
+  assert.match(doc.querySelector("[data-continuation-status]").textContent, /ยังไม่ได้ให้ความยินยอม/);
+  assert.deepEqual(errors, []);
 });
 
 test("completion explicitly asks for future work, permits declining, rejects authority fields, and recovers a lost acknowledgement", async () => {

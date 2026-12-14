@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
 import { JSDOM, VirtualConsole } from 'jsdom';
 import { curatedPresentationPage } from '../src/curated-presentation-page.js';
 
@@ -27,7 +29,7 @@ async function uiFixture(t, state = projection(), options = {}) {
   const token = (state.participant.role === 'primary' ? 'p' : 'f').repeat(43);
   const key = 'mmd-curated-selection:' + ID + ':' + state.participant.id;
   const console = new VirtualConsole(); console.on('jsdomError', error => errors.push(error));
-  const dom = new JSDOM(curatedPresentationPage('test-nonce', 'https://approved.example/logo.svg'), {
+  const dom = new JSDOM(options.html || curatedPresentationPage('test-nonce', 'https://approved.example/logo.svg'), {
     url: options.hashless ? ORIGIN + '/partner/models?curated=selection&p=' + ID + '&u=' + state.participant.id : ORIGIN + '/partner/models?curated=selection#p=' + ID + '&u=' + state.participant.id + '&t=' + token,
     runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: console,
     beforeParse(window) {
@@ -101,7 +103,7 @@ async function uiFixture(t, state = projection(), options = {}) {
     },
   });
   const q = id => dom.window.document.getElementById(id);
-  await until(() => options.gated ? q('gate-copy').textContent.includes('หมดอายุ') : !q('workspace').hidden);
+  await until(() => options.gated ? q('gate-copy').textContent.includes(options.gateCopy || 'หมดอายุ') : !q('workspace').hidden);
   t.after(async () => { dom.window.dispatchEvent(new dom.window.PageTransitionEvent('pagehide')); await new Promise(resolve => setImmediate(resolve)); dom.window.close(); });
   return {dom, window: dom.window, q, calls, errors, state, key, token, receipts, links, contacts, nativeShares, clipboardWrites,
     posts: action => calls.filter(call => call.body && (!action || call.action === action)),
@@ -364,4 +366,34 @@ test('step navigation remains available for deadline, Final and payment-locked r
   const expired = projection();expired.expiresAt = new Date(Date.now()-1000).toISOString();
   const blocked = await uiFixture(t,expired,{gated:true});blocked.next();blocked.back();
   assert.equal(blocked.q('workspace').hidden,true);assert.equal(blocked.q('sticky').hidden,true);assert.equal(blocked.posts().length,0);assert.deepEqual(blocked.errors,[]);
+});
+
+test('compiled Worker serves a self-contained browser runtime for the gate and explicit client/friend journeys', async t => {
+  // Exercise the deployed keepNames compilation boundary: the browser only gets
+  // the returned HTML, never the Worker module's helpers or lexical scope.
+  const bundled = await build({entryPoints:[fileURLToPath(new URL('../src/worker.js',import.meta.url))],
+    bundle:true,write:false,format:'esm',platform:'browser',target:'es2022',keepNames:true,minifySyntax:true,logLevel:'silent'});
+  const {default: worker} = await import('data:text/javascript;base64,' + Buffer.from(bundled.outputFiles[0].text).toString('base64'));
+  const response = await worker.fetch(new Request(ORIGIN + '/partner/models?curated=selection'), {});
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  const gated = await uiFixture(t,projection(),{html,hashless:true,gated:true,gateCopy:'เปิดลิงก์ฉบับเต็ม'});
+  assert.equal(gated.q('workspace').hidden,true); assert.equal(gated.calls.length,0);
+  assert.equal(gated.window.__name,undefined); assert.deepEqual(gated.errors,[]);
+  for (const role of ['primary','participant']) {
+    const ui = await uiFixture(t,projection(role),{html});
+    assert.equal(ui.window.__name,undefined); assert.equal(ui.window.location.hash,''); assert.equal(ui.step(),0);
+    ui.next(); assert.equal(ui.step(),1); ui.next(); assert.equal(ui.step(),2);
+    assert.equal(ui.posts().length,0); ui.pick(0); ui.star(1);
+    await until(() => ui.q('status').dataset.kind === 'success');
+    assert.deepEqual(ui.state.participant.starredModelIds,[MODEL[1]]);
+    ui.next(); assert.equal(ui.step(),3); ui.fill('note','คำตอบจากไฟล์ที่ build แล้ว');
+    if (role === 'participant') ui.fill('respondent-nickname','เพื่อนสาธิต');
+    ui.back(); assert.equal(ui.step(),2); ui.next(); assert.equal(ui.step(),3);
+    assert.equal(ui.posts('save').length,0); ui.q('submit').click();
+    await until(() => ui.state.participant.status === 'submitted' && ui.q('status').dataset.kind === 'success');
+    assert.equal(ui.posts('save').length,1); assert.deepEqual(ui.posts('save')[0].body.model_ids,[MODEL[0]]);
+    assert.equal(ui.posts('save')[0].body.note,'คำตอบจากไฟล์ที่ build แล้ว');
+    assert.equal(ui.posts('finalize').length,0); assert.equal(ui.nativeShares.length,0); assert.deepEqual(ui.errors,[]);
+  }
 });

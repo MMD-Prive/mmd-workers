@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+import { JSDOM, VirtualConsole } from "jsdom";
 import { handlePublicJobBoardV2Request } from "../src/public-job-board-v2.js";
 
 const ROOT = "public-job-board/v2";
@@ -9,6 +12,51 @@ const JOB_ID = "JOB-20261214-ATTACHMENTS";
 const SECRET = "local-test-signing-secret-32-characters";
 const ownerHeaders = { "x-internal-token": "owner-test-token" };
 const contact = { contact_requested: true, nickname: "Private contact", line_id: "fixture-contact", message: "Please review privately" };
+
+test("compiled inquiry mounts, expands without submitting, and sends its selected attachment with the explicit message", async t => {
+  const built = await build({entryPoints: [fileURLToPath(new URL("../src/job-board-direct-contact-form.js", import.meta.url))],
+    bundle: true, format: "esm", platform: "browser", target: "es2022", keepNames: true, write: false});
+  const code = built.outputFiles[0].text;
+  assert.match(code, /\b__name\(/, "exercise the deployment's function-name instrumentation");
+  const compiled = await import("data:text/javascript;base64," + Buffer.from(code).toString("base64"));
+  const errors = [], calls = [], console = new VirtualConsole();
+  console.on("jsdomError", error => errors.push(error.detail?.message || error.message));
+  const ref = "DCA-" + "a".repeat(32), endpoint = `https://sigil.mmdbkk.com${PREFIX}/${JOB_ID}/direct-contact`;
+  const dom = new JSDOM(compiled.directContactMarkup(JOB_ID), {url: endpoint, runScripts: "dangerously", virtualConsole: console,
+    beforeParse(window) {
+      window.fetch = async (url, options) => {
+        calls.push({url, method: options.method, body: options.body});
+        if (url === endpoint + "/upload-grant") return Response.json({ok: true, upload: {url: endpoint + "/uploads/1?token=fixture", content_type: "application/octet-stream"}});
+        if (options.method === "PUT") return Response.json({ok: true, attachment_ref: ref});
+        assert.equal(url, endpoint);
+        return Response.json({ok: true});
+      };
+    },
+  });
+  t.after(() => dom.window.close());
+  const doc = dom.window.document, section = doc.getElementById("direct-contact"), form = doc.getElementById("direct-contact-form");
+  assert.deepEqual(errors, []);
+  assert.equal(dom.window.__name, undefined, "the compatibility helper stays local to this script");
+  assert.equal(section.open, false);
+  section.querySelector("summary").click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(section.open, true);
+  assert.equal(section.querySelector("summary").getAttribute("aria-expanded"), "true");
+  assert.equal(calls.length, 0, "opening + does not submit an inquiry");
+  for (const name of ["nickname", "line_id", "message"]) form.elements.namedItem(name).value = contact[name];
+  const file = new dom.window.File(["fixture document"], "audit.pdf", {type: "application/pdf"});
+  const input = form.querySelector("[data-direct-contact-files]");
+  Object.defineProperty(input, "files", {value: [file]});
+  input.dispatchEvent(new dom.window.Event("change", {bubbles: true}));
+  assert.match(section.querySelector("[data-direct-contact-file-list]").textContent, /audit\.pdf/);
+  assert.equal(calls.length, 0);
+  form.dispatchEvent(new dom.window.Event("submit", {bubbles: true, cancelable: true}));
+  for (let i = 0; i < 100 && !form.hidden; i++) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.equal(form.hidden, true);
+  assert.deepEqual(calls.map(call => call.method), ["POST", "PUT", "POST"]);
+  assert.deepEqual(JSON.parse(calls[2].body), {...contact, phone: "", attachments: [ref]});
+  assert.deepEqual(errors, []);
+});
 
 class MemoryR2 {
   constructor() { this.rows = new Map(); this.failReceiptOnce = false; }

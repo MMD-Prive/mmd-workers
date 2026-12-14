@@ -50,10 +50,11 @@ export function directContactMarkup(jobId) {
     </form>
     <p data-direct-contact-status role="status" aria-live="polite"></p>
   </div>
-  <script>(${mountDirectContact.toString()})(${MAX_FILES},${MAX_FILE_BYTES});</script></details>`;
+  <script>(()=>{const __name=(value)=>value;(${mountDirectContact.toString()})(${MAX_FILES},${MAX_FILE_BYTES});})();</script></details>`;
 }
 
-// Serialized into the real Worker-rendered page; no separate preview UI.
+// Serialized into the real Worker-rendered page. The raw browser-local __name
+// above satisfies Wrangler's keepNames instrumentation inside this function.
 function mountDirectContact(maxFiles, maxBytes) {
   const section = document.getElementById("direct-contact");
   const toggle = section.querySelector("[data-direct-contact-toggle]");
