@@ -487,7 +487,7 @@ test("Public booking intake rejects missing or malformed budgets before any side
     [{ budget_thb: "   " }, "budget_required"],
     [{ budget_thb: null }, "budget_required"],
     [{ budget_thb: 0 }, "public_budget_below_minimum"],
-    [{ budget_thb: 3999 }, "public_budget_below_minimum"],
+    [{ budget_thb: 3499 }, "public_budget_below_minimum"],
     [{ budget_thb: -4000 }, "public_budget_below_minimum"],
     [{ budget_thb: "-4000" }, "public_budget_invalid"],
     [{ budget_thb: 4000.5 }, "public_budget_invalid"],
@@ -539,7 +539,8 @@ test("Public intake preserves exact whole-baht aliases, legacy bands and filter 
     return Response.json({ id: "recBudgetFixture01", fields });
   });
   const cases = [
-    ...[4000, 4499, 4999, 5000].map(amount => [{ budget_thb: amount }, 0, amount]),
+    ...[3500, 3999, 4000, 4499, 4999, 5000].map(amount => [{ budget_thb: amount }, 0, amount]),
+    [{ budget_thb: "3500" }, 0, 3500],
     [{ budget_thb: "4000" }, 0, 4000],
     [{ budget: " 4,000 " }, 0, 4000],
     [{ budget_max_thb: "4,000.00" }, 0, 4000],
@@ -547,13 +548,14 @@ test("Public intake preserves exact whole-baht aliases, legacy bands and filter 
     [{ budget_thb: null, budget_max_thb: "4000" }, 0, 4000],
     [{ budget_thb: "4000", budget: 4000, budget_max_thb: "4,000" }, 0, 4000],
     [{ budget_thb: "4000.00", budget_band: "custom" }, 0, 4000],
+    [{ budget_thb: "", budget_band: "3500_10000" }, 3500, 10000],
     ...["4000_10000", "4_10", "4k_10k"].map(band => [{ budget_thb: "", budget_band: band }, 4000, 10000]),
     ...["5000_10000", "5_10", "5k_10k", "4500_10000", "4_5_10", "4_5k_10k"]
       .map(band => [{ budget_thb: "", budget_band: band }, 5000, 10000]),
     [{ budget_thb: null, budget_band: "10000_20000" }, 10000, 20000],
     [{ budget_band: "30000_plus" }, 30000, null],
     [{ resolver_payload_json: { filters: { budget_thb: "4000" } } }, 0, 4000],
-    [{ resolver_payload_json: { filters: { budget_thb: "3999" } }, budget_thb: 5000 }, 0, 5000],
+    [{ resolver_payload_json: { filters: { budget_thb: "3499" } }, budget_thb: 5000 }, 0, 5000],
     [{ resolver_payload_json: { filters: { budget_thb: "", budget_band: "4500_10000" } },
        budget_thb: "", budget_band: "4500_10000" }, 5000, 10000],
   ];
@@ -613,7 +615,7 @@ test("required Public intake budget does not alter optional Profiles search or P
   assert.equal(JSON.parse(writes[1].resolver_payload_json).customer_search.budget.max_thb, 4000);
 });
 
-test("Public Model search and intake reject a budget below 4,000 THB", async () => {
+test("Public Model search and intake enforce the 3,500 THB budget floor", async () => {
   const originalFetch = globalThis.fetch;
   let fetchCount = 0;
   globalThis.fetch = async () => {
@@ -621,7 +623,7 @@ test("Public Model search and intake reject a budget below 4,000 THB", async () 
     return Response.json({ records: [] });
   };
   try {
-    const searchResponse = await worker.fetch(new Request("https://sigil.mmdbkk.com/sigil/api/models/search?scope=public&search_mode=search&budget_thb=3999"), {
+    const searchResponse = await worker.fetch(new Request("https://sigil.mmdbkk.com/sigil/api/models/search?scope=public&search_mode=search&budget_thb=3499"), {
       AIRTABLE_API_KEY: "test-key",
       AIRTABLE_BASE_ID: "test-base",
     });
@@ -635,12 +637,12 @@ test("Public Model search and intake reject a budget below 4,000 THB", async () 
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        booking_ref: "public_budget_3999",
+        booking_ref: "public_budget_3499",
         search_mode: "search",
         lane: "public",
         model_scope: "public",
         customer_lane: "both",
-        budget_thb: 3999,
+        budget_thb: 3499,
         suppress_telegram_notify: true,
       }),
     }), {
@@ -650,6 +652,14 @@ test("Public Model search and intake reject a budget below 4,000 THB", async () 
     assert.equal(intakeResponse.status, 422);
     assert.equal((await intakeResponse.json()).error, "public_budget_below_minimum");
     assert.equal(fetchCount, 0);
+    for (const amount of [3500, 3999, 4000]) {
+      const accepted = await worker.fetch(new Request(`https://sigil.mmdbkk.com/sigil/api/models/search?scope=public&search_mode=search&budget_thb=${amount}`), {
+        AIRTABLE_API_KEY: "test-key",
+        AIRTABLE_BASE_ID: "test-base",
+      });
+      assert.equal(accepted.status, 200);
+      assert.equal((await accepted.json()).ok, true, `Public search accepts ${amount} THB`);
+    }
   } finally {
     globalThis.fetch = originalFetch;
   }

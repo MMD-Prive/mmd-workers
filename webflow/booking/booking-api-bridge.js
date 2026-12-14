@@ -15,7 +15,7 @@
   const el = (tag, text, cls) => { const n = document.createElement(tag); if (text) n.textContent = text; if (cls) n.className = cls; return n; };
   const box = el('section', '', 'bk-api-models');
   box.innerHTML = `
-    <label>งบสูงสุดสำหรับงาน (บาท)<input name="budget_thb" type="number" min="4000" step="1" inputmode="numeric" required placeholder="เริ่มต้น 4,000 บาท"></label><p>สำหรับสมาชิก Public ตั้งแต่แพ็กเกจแรกขึ้นไป · ระบุงบสูงสุดของคุณเพื่อให้ MMD ตรวจรายละเอียด</p>
+    <label>งบสูงสุดสำหรับงาน (บาท)<input name="budget_thb" type="number" min="3500" step="1" inputmode="numeric" required placeholder="เริ่มต้น 3,500 บาท"></label><p>สำหรับสมาชิก Public ตั้งแต่แพ็กเกจแรกขึ้นไป · ระบุงบสูงสุดของคุณเพื่อให้ MMD ตรวจรายละเอียด</p>
     <details class="bk11-model-picker"><summary>ค้นคนที่สนใจ (ถ้ามี)</summary>
     <div class="bk-api-search"><label>ชื่อ Model<input name="public_model_query" type="search" placeholder="พิมพ์ชื่อ หรือดูทั้งหมด" autocomplete="off"></label><button type="button" data-public-search>ค้นหา</button></div>
     <details><summary>ตัวกรองเพิ่มเติม</summary><div class="bk-api-filters">
