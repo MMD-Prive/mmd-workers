@@ -43,6 +43,7 @@ const stateKeys = ['offered','confirmed','en_route','nearby','arrived','met_cust
 for (const text of Object.values(copy)) {
   text.actions = new Map(actionKeys.map((key, index) => [key, text.actions[index]]));
   text.states = new Map(stateKeys.map((key, index) => [key, text.states[index]]));
+  text.states.set('payout_pending',({'th-TH':'รอตรวจยอดถึงตัว','en-GB':'Payout pending','zh-CN':'待核对报酬'})[text.locale]);
 }
 
 export const languages = [['th','TH','ไทย'],['en','EN','English'],['zh','中文','简体中文']];

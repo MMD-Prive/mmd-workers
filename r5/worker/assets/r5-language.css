@@ -1,0 +1,91 @@
+/* Compact masthead, one touch target per locale. Colors inherit the locked skin. */
+.qa-r5 .r5-bar,body .fold-header {
+  position:sticky;top:0;z-index:9;box-sizing:border-box;display:flex;
+  align-items:center;justify-content:flex-start;flex-wrap:nowrap;gap:8px;
+  min-height:52px;padding:calc(env(safe-area-inset-top,0px) + 2px) 14px 2px;
+}
+.qa-r5 .r5-bar .r5-name{min-width:0;gap:7px;white-space:nowrap}
+.qa-r5 .r5-name small{font-size:10px;line-height:1.2;margin-top:2px}
+.qa-r5 .r5-bar .close{order:0;min-width:34px;height:42px;line-height:40px}
+.qa-r5 .neutral-top h1{font-size:17px;font-weight:600;margin:0}
+.qa-r5 .neutral{padding:18px}
+.qa-r5 .locale-strip,body #verify-languages {
+  --tint:var(--fold-accent,var(--primary));
+  --on-tint:var(--fold-button-ink,var(--primary-foreground));
+  --line:var(--fold-border,var(--border));
+  --ink:var(--fold-ink,var(--foreground));
+  --step:42px;
+  position:relative;isolation:isolate;display:inline-flex;flex:none;align-items:center;
+  gap:0;padding:0;margin:0 0 0 auto;height:44px;box-sizing:border-box;
+  border:none;border-radius:24px;background:none;line-height:1;
+}
+.qa-r5 .locale-strip::before,body #verify-languages::before {
+  content:"";position:absolute;inset:4px -3px;border-radius:22px;z-index:-2;
+  box-shadow:inset 0 0 0 1px var(--line);background:color-mix(in srgb,var(--tint) 5%,transparent);
+}
+.qa-r5 .locale-strip::after,body #verify-languages::after {
+  content:"";position:absolute;left:0;top:7px;height:30px;width:var(--step);
+  border-radius:18px;z-index:-1;background:var(--tint);
+  transition:transform .23s cubic-bezier(.2,.8,.2,1);
+  box-shadow:0 2px 5px color-mix(in srgb,var(--tint) 18%,transparent);
+}
+.locale-strip:has(>:nth-child(2)[aria-current])::after{transform:translateX(100%)}
+.locale-strip:has(>:nth-child(3)[aria-current])::after{transform:translateX(200%)}
+.qa-r5 .locale-strip a,body #verify-languages button {
+  display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;
+  width:var(--step);height:44px;min-height:0;min-width:0;
+  padding:0;margin:0;border:none;border-radius:22px;cursor:pointer;
+  text-decoration:none;background:none;color:var(--ink);font:600 11px/1 system-ui,sans-serif;
+  letter-spacing:.045em;white-space:nowrap;transition:color .16s,transform .16s;
+  touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+}
+.qa-r5 .locale-strip a[aria-current],body #verify-languages button[aria-current]{color:var(--on-tint)}
+.locale-strip :is(a,button):focus-visible{outline:2px solid var(--tint);outline-offset:1px}
+.locale-strip :is(a,button):active{transform:scale(.93)}
+body .fold-header strong{margin-left:3px;white-space:nowrap}
+body #qa-verification #reload-profile{background:var(--fold-button);color:var(--fold-button-ink)}
+body #qa-verification #status:not(:empty){font-size:14px;line-height:1.55}
+body #qa-verification [hidden]{display:none!important}
+body #details{box-sizing:border-box;max-width:560px;margin:0 auto;background:var(--fold-paper);color:var(--fold-ink);padding:16px 20px}
+body #details a{display:block;text-decoration:none;border:1px solid var(--fold-accent);border-radius:12px;margin:10px 0;padding:12px;text-align:center;color:var(--fold-accent);font-weight:600}
+body #details a:first-of-type{background:var(--fold-button);color:var(--fold-button-ink);border-color:transparent}
+body #details p{background:none;font-size:14px}
+@media(max-width:375px){
+  .qa-r5 .locale-strip,body #verify-languages,.qa-r5 dialog.blend-opening .opening-lang{--step:35px}
+  .qa-r5 .r5-bar,body .fold-header{padding-inline:9px;gap:4px}
+  .qa-r5 .r5-bar .r5-name{gap:3px;font-size:11px;letter-spacing:.06em}
+  .qa-r5 .r5-bar:has(.close) .r5-name{font-size:12px}
+}
+@media(prefers-reduced-motion:reduce) {
+  .locale-strip::after,.locale-strip :is(a,button){transition:none!important;transform-origin:center}
+  .locale-strip :is(a,button):active{transform:none}
+}
+/* Keep the first row at the top even when the welcome artwork is centered. */
+.qa-r5 dialog.blend-opening .blend-opening-inner {
+  min-height:100dvh;display:flex;flex-direction:column;
+  padding-top:calc(3px + env(safe-area-inset-top,0px));
+}
+.qa-r5 .blend-opening-top {margin-bottom:auto;padding-bottom:16px}
+.qa-r5 .blend-opening-top .max-mark {order:0}
+.qa-r5 .blend-opening-top form {order:1;margin-left:auto}
+.qa-r5 .blend-opening-top form button {padding-inline:10px;border:0;font-size:13px}
+.qa-r5 dialog.blend-opening .opening-lang {order:2;margin-inline:8px 0;--step:42px}
+.qa-r5 dialog.blend-opening .blend-opening-progress {margin-bottom:auto}
+@media(max-width:355px){
+  .qa-r5 dialog.blend-opening .opening-lang{--step:35px;margin-left:2px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .locale-strip:has(>:first-child:active)::after{transform:translateX(0)}
+  .locale-strip:has(>:nth-child(2):active)::after{transform:translateX(100%)}
+  .locale-strip:has(>:last-child:active)::after{transform:translateX(200%)}
+}
+html body #mmd-model-welcome-v2 .mw2-shell{
+  width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding:22px 20px
+}
+html body #mmd-model-welcome-v2 .mw2-actions{margin:0;padding:0;border:0}
+html body #mmd-model-welcome-v2 .mw3-read{margin-top:16px}
+#qa-verification button,#qa-verification .fold-steps,#qa-verification #reference {box-sizing:border-box;max-width:100%}
+.qa-r5:has(dialog[open])>.r5-bar{visibility:hidden}
+html body main#mmd-model-welcome-v2{margin:0 auto;box-sizing:border-box;padding:0}
+.qa-r5 dialog .blend-opening-inner:focus{outline:none}
+body.profile-retry #mmd-model-welcome-v2 :is(.mw2-copy,.mw3-read){display:none}

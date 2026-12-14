@@ -1,6 +1,6 @@
 import { foldJobPage } from "../../r5/worker/fold-job-pages.mjs";
-import { foldCopy, languages } from "../../r5/worker/fold-copy.mjs";
-import { assets, root, esc, link, strings, bar, dock } from "../../r5/worker/r5-ui.mjs";
+import { foldCopy } from "../../r5/worker/fold-copy.mjs";
+import { assets, root, esc, link, strings } from "../../r5/worker/r5-ui.mjs";
 
 // Presentation bridge only. The existing /v1/model cookie, LINE exchange,
 // ownership checks, actions, profile and payout authorities remain unchanged.
@@ -64,7 +64,7 @@ function problem(url, status, state = "unavailable", verified = false) {
   const message = needsLogin ? text.verify : state === "review_required" ? labels[lang].review :
     state === "not_found" ? text.missing : text.failed;
   const back = needsLogin ? link("/sigil/model/login", lang) : link(root, lang);
-  const styles = ["r5-home.css", "r5-console.css", "r5-worker.css"].map(file =>
+  const styles = ["r5-home.css", "r5-console.css", "r5-worker.css", "r5-language.css"].map(file =>
     '<link rel="stylesheet" href="' + assets + file + '">').join("");
   return pageResponse('<!doctype html><html lang="' + htmlLang + '" data-world="neutral"><head><meta charset="utf-8">' +
     '<meta name="viewport" content="width=device-width, initial-scale=1"><title>' + text.title[view] + ' · MY MODEL</title>' + styles +
@@ -121,14 +121,12 @@ function productionNavigation(html, url, session, model) {
   // Keep the approved r5 structure and pictures. Existing operational pages
   // continue to own edits, actions and history; this bridge does not create them.
   html = html.replaceAll(esc(strings(lang).readonly), esc(copy.console));
-  // The Fold previews the current authorized job; all-jobs links keep the
-  // existing complete list and its Public/SĪGIL permission checks reachable.
+  // The Fold previews the current authorized job. Retain the existing Jobs,
+  // account and earnings surfaces with their own canonical API checks.
   html = html.replaceAll('href="' + link(root, lang) + '#jobs"',
     'href="' + link("/sigil/model/dashboard/jobs", lang) + '"');
   html = html.replaceAll('href="#jobs"',
     'href="' + link("/sigil/model/dashboard/jobs", lang) + '"');
-  html = html.replace('href="' + link(root, lang) + '#account"',
-    'href="' + link("/sigil/model/dashboard/profile", lang) + '"');
   const account = /(<details class="model-fold" id="account">[\s\S]*?<div class="r5-panel">)[\s\S]*?(<\/div><\/details>)/;
   if (account.test(html)) html = html.replace(account, (_, start, end) => start + accountLinks(lang, model) + end);
   else html = html.replace('</main>', '<div class="r5-panel">' + accountLinks(lang, model) + '</div></main>');
@@ -138,23 +136,6 @@ function productionNavigation(html, url, session, model) {
     html = html.replace('<a class="r5-return"', action + '<a class="r5-return"');
   }
   return html;
-}
-
-// The canonical profile has no trusted lane field when no job is assigned.
-// Reuse the existing MMD/TarT brand artwork and r5 Home components, but keep
-// the world neutral, with no job-specific hero, permission or fake job data.
-function renderEmptyHome(url, model) {
-  const { lang, htmlLang, text } = foldCopy(url.searchParams.get("lang"));
-  const c = strings(lang);
-  const languageLinks = '<nav class="r5-lang">' + languages.map(([key, label, name]) => '<a lang="' + (key === "zh" ? "zh-Hans" : key) + '" href="' + link(root, key) + '" aria-label="' + name + '"' + (lang === key ? ' aria-current="true"' : "") + ">" + label + "</a>").join("") + "</nav>";
-  const homeStyles = ["r5-home.css", "r5-console.css", "r5-worker.css"].map((file) => '<link rel="stylesheet" href="' + assets + file + '">').join("");
-  const header = bar("neutral", c, languageLinks, "dashboard", text, lang);
-  const greeting = '<div class="max-greeting"><div><p>' + c.hello + "</p><h1>" + esc(typeof model.working_name === "string" ? model.working_name : "") + "</h1></div><span>" + c.verified + "</span></div>";
-  const hero = '<div class="preview-tart-hero preview-tart--dashboard" data-r5-brand-art><img data-portrait="opening" alt="TarT" src="' + assets + 'tart-opening-public-r5.png"><span class="preview-tart-copy"><b>MY MODEL</b><small>' + c.dashboard + "</small></span></div>";
-  const card = '<section data-view="dashboard"><div class="surface-card r5-card"><article class="max-job"><div class="max-job-meta"><span>' + c.assigned + '</span></div><h2 role="status">' + text.empty + '</h2><a class="max-cta" href="' + link("/sigil/model/dashboard/jobs", lang) + '">' + labels[lang].jobs + "</a></article></div></section>";
-  const account = '<details class="model-fold" id="account" open><summary>' + c.info + '<span>+</span></summary><div class="r5-panel">' + accountLinks(lang, model) + "</div></details>";
-  const footer = dock(c, lang, void 0, "dashboard").replace('href="' + link(root, lang) + '#jobs"', 'href="' + link("/sigil/model/dashboard/jobs", lang) + '"').replace('href="' + link(root + "/job", lang) + '"', 'href="' + link("/sigil/model/console", lang) + '"').replace('href="' + link(root, lang) + '#account"', 'href="' + link("/sigil/model/dashboard/profile", lang) + '"');
-  return pageResponse('<!doctype html><html lang="' + htmlLang + '" data-world="neutral"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MY MODEL</title>' + homeStyles + '</head><body data-fold-world="neutral"><main class="model-v1-app qa-r5" data-r5-empty-home>' + header + '<div id="jobs">' + greeting + hero + card + account + "</div>" + footer + "</main></body></html>", 200, "empty");
 }
 
 export async function renderProductionFold(inputUrl, fetcher = globalThis.fetch) {
@@ -178,11 +159,12 @@ export async function renderProductionFold(inputUrl, fetcher = globalThis.fetch)
   const current = await readJson(currentUrl, fetcher);
   const empty = current.status === 404 && noJobCodes.has(current.data?.error);
   if (current.status !== 200 && !empty) return problem(url, current.status, failureState(current), true);
-  if (empty && url.pathname === root && selected === null) return renderEmptyHome(url, profile.data.model);
+  if (empty && selected !== null) return problem(url, 404, "not_found", true);
   const session = empty ? null : current.data?.session;
   if (!empty && (current.data?.ok !== true || !validSession(session))) return problem(url, 409, "review_required", true);
   if (session && selected !== null && session.session_id !== selected) return problem(url, 404, "not_found", true);
 
+  // R7 renders both the real current job and its own neutral no-job diagnostic.
   // The singleton is the job selected and authorized by the existing backend.
   // Never merge browser-supplied jobs, profile.jobs, history, or QA permissions.
   const profileWorker = { fetch: async () => Response.json({

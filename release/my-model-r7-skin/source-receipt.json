@@ -1,0 +1,428 @@
+{
+  "schema_version": 1,
+  "purpose": "Restore the MY MODEL presentation from the user-supplied R7 package without changing its renderer or artwork.",
+  "base_commit": "b9ca3f538997e5f3fbec05584be3481527041cec",
+  "source_archive": {
+    "filename": "MY_MODEL_r5_QA270_VFINAL_2a2ee7a24eb5_P1_R7_LOCAL.zip",
+    "bytes": 92356899,
+    "sha256": "1e416a53457932b68162f7315261f380017aa679876530cb40dfe721cbfe3f85"
+  },
+  "source_review": {
+    "entry": "REVIEW-QA270.md",
+    "sha256": "5ad9415844825d32546dceb25aa995ff963d096a7279492547ad3469943d51c7",
+    "document_date": "2026-12-13",
+    "declared_scope": [
+      "LOCAL_TESTED",
+      "HOLD",
+      "MODEL_API_OFF"
+    ],
+    "supplied_functional_test_results_replayed": false
+  },
+  "manifest_verification": {
+    "entry": "SHA256SUMS.txt",
+    "sha256": "4a32fe0658af688dd909f8f2e567c4418aa70e231683e27f9ae7786822187137",
+    "listed_files": 420,
+    "verified_files": 420,
+    "missing_files": [],
+    "mismatched_files": [],
+    "method": "Read and SHA256 all supplied manifest entries; no application, build or functional test executed."
+  },
+  "restored_files": [
+    {
+      "source_entry": "worker/fold-job-pages.mjs",
+      "repository_path": "r5/worker/fold-job-pages.mjs",
+      "bytes": 11398,
+      "sha256": "bb853c3e81a85f13dfd1aed99dfabd8109dc419f50d2fbaa2d7b7d9bba8ddeb0",
+      "previous_sha256": "205c2dd2e4d0f2cfed09488312536277febf91bcfe17855f3e3efb733a0dda27",
+      "changed": true
+    },
+    {
+      "source_entry": "worker/r5-ui.mjs",
+      "repository_path": "r5/worker/r5-ui.mjs",
+      "bytes": 9971,
+      "sha256": "ffc110a2a1d36ca556a2d3f71d5fce6a7bf7962bbdadb88021d0d0881262f516",
+      "previous_sha256": "fed05a7e6a98e95037e309ec76a307a7307fc8b9c95634b330bd96d69dc95bf7",
+      "changed": true
+    },
+    {
+      "source_entry": "worker/fold-copy.mjs",
+      "repository_path": "r5/worker/fold-copy.mjs",
+      "bytes": 5283,
+      "sha256": "f6eaff3d2d81b5976ac30ba637e40ea73af95e89a9771c9f8003def688063442",
+      "previous_sha256": "d2c4f40b4819a5209f83a6940bd82437f901f7a7fe593c0c6f9a79e9f07a9c9e",
+      "changed": true
+    },
+    {
+      "source_entry": "worker/job-diagnostics.mjs",
+      "repository_path": "r5/worker/job-diagnostics.mjs",
+      "bytes": 4312,
+      "sha256": "1ada2cba89e34b7ad47258459d9df0e06b8a8459427efe1aaa43b67bc1d5a66e",
+      "previous_sha256": null,
+      "changed": true
+    },
+    {
+      "source_entry": "worker/admin-welcome-lane.mjs",
+      "repository_path": "r5/worker/admin-welcome-lane.mjs",
+      "bytes": 2405,
+      "sha256": "4bd10263faedb95406f393a60968ea4ff0db44f8509e8a95827d545ae592645e",
+      "previous_sha256": "64c5ea27f50a2aacd4503947f34a0dc3d029ba143e8a11462e182c11099287e9",
+      "changed": true
+    },
+    {
+      "source_entry": "worker/assets/MMD-2027-Wine-Red.svg",
+      "repository_path": "r5/worker/assets/MMD-2027-Wine-Red.svg",
+      "bytes": 6822,
+      "sha256": "4e8c4f2fdac153584e0d36b3ac8bb4f6058aebb79fab0208f5830e3586e7da08",
+      "previous_sha256": "4e8c4f2fdac153584e0d36b3ac8bb4f6058aebb79fab0208f5830e3586e7da08",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/SIGIL-2027-App-Logo.png",
+      "repository_path": "r5/worker/assets/SIGIL-2027-App-Logo.png",
+      "bytes": 187964,
+      "sha256": "3e252945ef6f3bac7bba3ab7204b3b9f53504c4fe3d071b6646535b73571d694",
+      "previous_sha256": "3e252945ef6f3bac7bba3ab7204b3b9f53504c4fe3d071b6646535b73571d694",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/fold-brand-public.webp",
+      "repository_path": "r5/worker/assets/fold-brand-public.webp",
+      "bytes": 6803,
+      "sha256": "e795d2e7b8ee5ccc071bd1ad32aed08ddde3c00e000d4c0188d5a91acc0dcfa5",
+      "previous_sha256": "e795d2e7b8ee5ccc071bd1ad32aed08ddde3c00e000d4c0188d5a91acc0dcfa5",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/fold-brand-sigil.webp",
+      "repository_path": "r5/worker/assets/fold-brand-sigil.webp",
+      "bytes": 56486,
+      "sha256": "3ce6639f37a2c233921230ec0e9d1310d2a91df147229b8f20d743a6cf11402a",
+      "previous_sha256": "3ce6639f37a2c233921230ec0e9d1310d2a91df147229b8f20d743a6cf11402a",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/fold-ui.css",
+      "repository_path": "r5/worker/assets/fold-ui.css",
+      "bytes": 9763,
+      "sha256": "162cc238118fa5b4066f93338d340f942dd54cb74c1569553aa73ce541f877c1",
+      "previous_sha256": "162cc238118fa5b4066f93338d340f942dd54cb74c1569553aa73ce541f877c1",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/inter-regular-BMa5IoM-.ttf",
+      "repository_path": "r5/worker/assets/inter-regular-BMa5IoM-.ttf",
+      "bytes": 324820,
+      "sha256": "1b08e7fc267a5c7e1d614100f604b83e7e8a0be241f0f288faa2b3ac93a683ba",
+      "previous_sha256": "1b08e7fc267a5c7e1d614100f604b83e7e8a0be241f0f288faa2b3ac93a683ba",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/inter-semibold-BEUPqj-s.ttf",
+      "repository_path": "r5/worker/assets/inter-semibold-BEUPqj-s.ttf",
+      "bytes": 326048,
+      "sha256": "e7a1aaf7eda9f2fad4131725fa556265ec75ca7b2d756260173a040363e8d4f7",
+      "previous_sha256": "e7a1aaf7eda9f2fad4131725fa556265ec75ca7b2d756260173a040363e8d4f7",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/mmd-2027-original-DFnNpy6f.webp",
+      "repository_path": "r5/worker/assets/mmd-2027-original-DFnNpy6f.webp",
+      "bytes": 8676,
+      "sha256": "8639a85158dd47320337fed3b2a174cf3ae1ec2ae2c31e76619b5dbe67fc5c71",
+      "previous_sha256": "8639a85158dd47320337fed3b2a174cf3ae1ec2ae2c31e76619b5dbe67fc5c71",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/noto-thai-thai-DvQ_ZkZP.woff2",
+      "repository_path": "r5/worker/assets/noto-thai-thai-DvQ_ZkZP.woff2",
+      "bytes": 26916,
+      "sha256": "0558c7649eb1625372943ac6ec3f7bf672da383754dc22dc868d68e2b006526c",
+      "previous_sha256": "0558c7649eb1625372943ac6ec3f7bf672da383754dc22dc868d68e2b006526c",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/r5-console.css",
+      "repository_path": "r5/worker/assets/r5-console.css",
+      "bytes": 9990,
+      "sha256": "c436c118ac0764a87718d69d63e8c548586f0b269d775cdba00986420c250908",
+      "previous_sha256": "c436c118ac0764a87718d69d63e8c548586f0b269d775cdba00986420c250908",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/r5-home.css",
+      "repository_path": "r5/worker/assets/r5-home.css",
+      "bytes": 111888,
+      "sha256": "b0e7d2e12d62a99c07549a7f8747287ee1b90f6bdb13e0dad093b287bbbd7be2",
+      "previous_sha256": "b0e7d2e12d62a99c07549a7f8747287ee1b90f6bdb13e0dad093b287bbbd7be2",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/r5-language.css",
+      "repository_path": "r5/worker/assets/r5-language.css",
+      "bytes": 5590,
+      "sha256": "2bddca2151a4095e8e941891694b65a4465cbe8ff6d1612f898d59fa43f92207",
+      "previous_sha256": null,
+      "changed": true
+    },
+    {
+      "source_entry": "worker/assets/r5-opening.js",
+      "repository_path": "r5/worker/assets/r5-opening.js",
+      "bytes": 633,
+      "sha256": "fc590122ad9af758a50f9b8074649a19c61a027f3c6620125ca20b2b1d15d3f2",
+      "previous_sha256": "fc590122ad9af758a50f9b8074649a19c61a027f3c6620125ca20b2b1d15d3f2",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/r5-worker.css",
+      "repository_path": "r5/worker/assets/r5-worker.css",
+      "bytes": 5716,
+      "sha256": "48f9eccbc8bac1cad654e4c75fb3045798b1e21542ce4700e69e5e6457b78ac4",
+      "previous_sha256": "205e1c726b59f65200ec3702868ee848698a9708e67fa1b6d1af2b1e8f1fca2d",
+      "changed": true
+    },
+    {
+      "source_entry": "worker/assets/sigil-2027-original-BoGATj5h.webp",
+      "repository_path": "r5/worker/assets/sigil-2027-original-BoGATj5h.webp",
+      "bytes": 56486,
+      "sha256": "3ce6639f37a2c233921230ec0e9d1310d2a91df147229b8f20d743a6cf11402a",
+      "previous_sha256": "3ce6639f37a2c233921230ec0e9d1310d2a91df147229b8f20d743a6cf11402a",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/sigil-verify-wall.webp",
+      "repository_path": "r5/worker/assets/sigil-verify-wall.webp",
+      "bytes": 19796,
+      "sha256": "a81acf8312a5b4a15116e5b45e402e325dd67598f98f1856798fbcef1b046417",
+      "previous_sha256": "a81acf8312a5b4a15116e5b45e402e325dd67598f98f1856798fbcef1b046417",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/sigil-wall-RhKnl0AA.webp",
+      "repository_path": "r5/worker/assets/sigil-wall-RhKnl0AA.webp",
+      "bytes": 19796,
+      "sha256": "a81acf8312a5b4a15116e5b45e402e325dd67598f98f1856798fbcef1b046417",
+      "previous_sha256": "a81acf8312a5b4a15116e5b45e402e325dd67598f98f1856798fbcef1b046417",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/tart-ask-public-BVUFfsGo.png",
+      "repository_path": "r5/worker/assets/tart-ask-public-BVUFfsGo.png",
+      "bytes": 2075886,
+      "sha256": "1b777fa46d4d366208a03c956c7335868d7b9ff35c350b16ac86fdb9a3ad4df4",
+      "previous_sha256": "1b777fa46d4d366208a03c956c7335868d7b9ff35c350b16ac86fdb9a3ad4df4",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/tart-ask-public-r5.png",
+      "repository_path": "r5/worker/assets/tart-ask-public-r5.png",
+      "bytes": 2096812,
+      "sha256": "8a733451d6b25e64d62218c8201a67060b3f78adb8dba21460a570b744b3f229",
+      "previous_sha256": "8a733451d6b25e64d62218c8201a67060b3f78adb8dba21460a570b744b3f229",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/tart-ask-public.webp",
+      "repository_path": "r5/worker/assets/tart-ask-public.webp",
+      "bytes": 263906,
+      "sha256": "0a64a26d015bfc5165e89251d0a27512548a7274a10547baefaf39b37b084257",
+      "previous_sha256": "0a64a26d015bfc5165e89251d0a27512548a7274a10547baefaf39b37b084257",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/tart-ask-sigil-CFJ0kz-R.png",
+      "repository_path": "r5/worker/assets/tart-ask-sigil-CFJ0kz-R.png",
+      "bytes": 1775303,
+      "sha256": "77f6929c4136617fc11a91cca78c980b268ac21e8018ff54731cc6df86837bd0",
+      "previous_sha256": "77f6929c4136617fc11a91cca78c980b268ac21e8018ff54731cc6df86837bd0",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/tart-ask-sigil-r5.png",
+      "repository_path": "r5/worker/assets/tart-ask-sigil-r5.png",
+      "bytes": 1840898,
+      "sha256": "03dcff34c48be1f56bf0119b66574d6b7159041671cd72e6131b23265d528e40",
+      "previous_sha256": "03dcff34c48be1f56bf0119b66574d6b7159041671cd72e6131b23265d528e40",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/tart-ask-sigil.webp",
+      "repository_path": "r5/worker/assets/tart-ask-sigil.webp",
+      "bytes": 238306,
+      "sha256": "6cb1f50fdbacbbb082293f46e354faeb004f1b6526e40c99207d91e1a3dc90b1",
+      "previous_sha256": "6cb1f50fdbacbbb082293f46e354faeb004f1b6526e40c99207d91e1a3dc90b1",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/tart-avatar-public-r5.png",
+      "repository_path": "r5/worker/assets/tart-avatar-public-r5.png",
+      "bytes": 1348989,
+      "sha256": "87b02dcc51751d311b8a866d2d74b97b07af233e64c5ba0e8237437b2d02f325",
+      "previous_sha256": "87b02dcc51751d311b8a866d2d74b97b07af233e64c5ba0e8237437b2d02f325",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/tart-avatar-sigil-r5.png",
+      "repository_path": "r5/worker/assets/tart-avatar-sigil-r5.png",
+      "bytes": 1315635,
+      "sha256": "51739c7572f8e95c5001709638273f8db2413b1b8b309465f5b609bed0282ef5",
+      "previous_sha256": "51739c7572f8e95c5001709638273f8db2413b1b8b309465f5b609bed0282ef5",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/tart-console-public.webp",
+      "repository_path": "r5/worker/assets/tart-console-public.webp",
+      "bytes": 67986,
+      "sha256": "d2b4877c56e310d8ccb25d0770e232a82c786e30417796c769d659d5416d2fc0",
+      "previous_sha256": "d2b4877c56e310d8ccb25d0770e232a82c786e30417796c769d659d5416d2fc0",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/tart-console-sigil.webp",
+      "repository_path": "r5/worker/assets/tart-console-sigil.webp",
+      "bytes": 24522,
+      "sha256": "1d46f49d164b39d17bb8b4500eceb2cb23cc1e609b66139d2d93f6edae3f687b",
+      "previous_sha256": "1d46f49d164b39d17bb8b4500eceb2cb23cc1e609b66139d2d93f6edae3f687b",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/tart-dash-public-r5.png",
+      "repository_path": "r5/worker/assets/tart-dash-public-r5.png",
+      "bytes": 2096484,
+      "sha256": "4a292390339c18c47b77bc2bdf37ca2e9eac299620072aed8a91e996de3ffded",
+      "previous_sha256": "4a292390339c18c47b77bc2bdf37ca2e9eac299620072aed8a91e996de3ffded",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/tart-dash-public.webp",
+      "repository_path": "r5/worker/assets/tart-dash-public.webp",
+      "bytes": 275902,
+      "sha256": "879d3c9bb863be804209915bb53743b6f405c612e7184f1819502dcd78b5b83a",
+      "previous_sha256": "879d3c9bb863be804209915bb53743b6f405c612e7184f1819502dcd78b5b83a",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/tart-dash-sigil-r5.png",
+      "repository_path": "r5/worker/assets/tart-dash-sigil-r5.png",
+      "bytes": 1753191,
+      "sha256": "28bb549756dcea0c7f3f0155243003838ef97673c75a8465dee031ffc49a12aa",
+      "previous_sha256": "28bb549756dcea0c7f3f0155243003838ef97673c75a8465dee031ffc49a12aa",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/tart-dash-sigil.webp",
+      "repository_path": "r5/worker/assets/tart-dash-sigil.webp",
+      "bytes": 246068,
+      "sha256": "06df730e25d7f2dddb77dafca8949fda2f0d45a5c956d4a5faf7d3c326584711",
+      "previous_sha256": "06df730e25d7f2dddb77dafca8949fda2f0d45a5c956d4a5faf7d3c326584711",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/tart-opening-public-r5.png",
+      "repository_path": "r5/worker/assets/tart-opening-public-r5.png",
+      "bytes": 2061112,
+      "sha256": "81bef56ecfccdb249c6a3ff8529caef7b6b3a91e919d751c9d0f2ee84cf46d40",
+      "previous_sha256": "81bef56ecfccdb249c6a3ff8529caef7b6b3a91e919d751c9d0f2ee84cf46d40",
+      "changed": false
+    },
+    {
+      "source_entry": "worker/assets/tart-opening-sigil-r5.png",
+      "repository_path": "r5/worker/assets/tart-opening-sigil-r5.png",
+      "bytes": 1795113,
+      "sha256": "acd1a2e602a1f258173bfca711ea7ed0e2e745b4d597b6d3c02721c1537ccba1",
+      "previous_sha256": "acd1a2e602a1f258173bfca711ea7ed0e2e745b4d597b6d3c02721c1537ccba1",
+      "changed": false
+    }
+  ],
+  "restored_module_count": 5,
+  "restored_asset_count": 33,
+  "exact_copied_file_count": 38,
+  "changed_file_count": 7,
+  "preserved_repository_only_assets": [
+    {
+      "path": "r5/worker/assets/r5-original.css",
+      "sha256": "e42963e6d467cf75a0ea33baf078bc3d5683b7c05d3e1a4194a7f8701916c747",
+      "bytes": 111800
+    },
+    {
+      "path": "r5/worker/assets/r5-profile.css",
+      "sha256": "280b8b457514afcc865ce10fa0fd1efae47305a1ab8b2c02ad68b8086ce6fb10",
+      "bytes": 2613
+    }
+  ],
+  "existing_r5_lock": {
+    "repository_path": "r5/r5-lock.json",
+    "source_entry": "r5-lock.json",
+    "sha256": "a4a48eb37a1ecf2f12b8275fc2e296e0f598c681624cfb154f8b0f9393dd5cd5",
+    "already_identical": true
+  },
+  "renderer_contract": {
+    "renderer": "worker/fold-job-pages.mjs plus worker/r5-ui.mjs",
+    "styles_in_order": [
+      "r5-home.css",
+      "r5-console.css",
+      "r5-worker.css",
+      "r5-language.css"
+    ],
+    "routes": {
+      "dashboard": "/sigil/model/console/fold",
+      "console": "/sigil/model/console/fold/job",
+      "tart": "/sigil/model/console/fold/tart"
+    },
+    "data_input": "The authenticated profile.model.jobs list supplied by the canonical bridge.",
+    "persistent_portrait": "The first verified assigned job renders the existing TarT dashboard portrait, including closed rows if still returned by the authorized source.",
+    "empty_jobs": "An empty verified jobs list renders the existing neutral no_jobs diagnostic. It does not render a persistent portrait or fabricate a job.",
+    "intro": {
+      "auto_close_ms": 3200,
+      "session_storage_key": "tart.r5.opening.{world}",
+      "unchanged": true
+    },
+    "source_job_buttons": "R7 presentation buttons remain disabled; no mutation transport is added by this source copy.",
+    "required_lane_predicate": {
+      "entry": "worker/admin-welcome-lane.mjs",
+      "export": "verifiedPublicOnly",
+      "role": "Pure validation of an already supplied welcome context; it does not issue access."
+    }
+  },
+  "scope": {
+    "qa_worker_or_service_entrypoints_copied": false,
+    "mock_data_or_qa_bindings_connected": false,
+    "generated_asset_manifest_modified_by_this_task": false,
+    "builds_or_functional_tests_run_by_this_task": false,
+    "commit_push_merge_or_deploy_performed_by_this_task": false
+  },
+  "source_visual_evidence": [
+    {
+      "entry": "QA270/proof/public-th-03-dashboard.png",
+      "sha256": "2291b901061fa2a9e58dc90f0989b99215714461749d528275fdba28cf406b59",
+      "width": 390,
+      "height": 844,
+      "scope": "Supplied local mock screenshot; not real LINE acceptance."
+    },
+    {
+      "entry": "QA270/proof/public-th-09-dashboard-closed.png",
+      "sha256": "1d7127b311bc842c8b5788663b2e8b12f48f5f1c7e8ed82e279704e1887bf263",
+      "width": 390,
+      "height": 844,
+      "scope": "Supplied local mock screenshot; not real LINE acceptance."
+    },
+    {
+      "entry": "QA270/proof/sigil-th-03-dashboard.png",
+      "sha256": "226b2ef0117f0ae6afce20369736375da7a17544f5d9259c26abfa79ee3cd907",
+      "width": 390,
+      "height": 844,
+      "scope": "Supplied local mock screenshot; not real LINE acceptance."
+    }
+  ],
+  "source_format_check": {
+    "command": "git diff --check -- r5/worker release/my-model-r7-skin",
+    "exit_code": 2,
+    "findings": [
+      {
+        "repository_path": "r5/worker/admin-welcome-lane.mjs",
+        "message": "new blank line at EOF",
+        "origin": "The blank line exists in the supplied R7 source.",
+        "disposition": "Preserved to keep the required source SHA256 exact."
+      }
+    ]
+  }
+}

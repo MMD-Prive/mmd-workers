@@ -89,17 +89,19 @@ test("original components remain pinned with ten resource paths, one declared op
   assert.throws(() => adaptOriginalR5(Buffer.concat([source, Buffer.from(" ")]), lock));
 });
 
-test("original page routes are exact and Stage activation leaves the existing default closed", async () => {
+test("archived React routes stay exact while Stage uses R7 and retains prior account bookmarks", async () => {
   for (const path of ["", "/jobs", "/profile", "/availability", "/photos", "/more", "/my-card", "/support"]) {
     assert.equal(isOriginalR5Path(root + path), true);
     const request = new Request("https://mmdbkk.com" + STAGING_FOLD_ROOT + path);
     const response = await staging.fetch(request, { MODEL_R5_FOLD_ENABLED: "true", MODEL_R5_ORIGINAL_ENABLED: "true" });
-    assert.equal(response.status, 200);
-    assert.match(await response.text(), /r5-original-app\.js/);
+    assert.equal(response.status, path === "" ? 200 : 302);
+    if (path === "") assert.match(await response.text(), /r5-fold-runtime\.js/);
+    else assert.equal(response.headers.get("location"), path === "/my-card"
+      ? STAGING_FOLD_ROOT + "#account" : STAGING_FOLD_ROOT.replace(/\/fold$/, "") + path);
   }
   assert.equal(isOriginalR5Path(root + "/profile/edit"), false);
   assert.equal(isOriginalR5Path(root + "er"), false);
-  const disabled = await staging.fetch(new Request("https://mmdbkk.com" + STAGING_FOLD_ROOT + "/profile"), { MODEL_R5_FOLD_ENABLED: "true" });
+  const disabled = await staging.fetch(new Request("https://mmdbkk.com" + STAGING_FOLD_ROOT + "/profile"), { MODEL_R5_FOLD_ENABLED: "false", MODEL_R5_ORIGINAL_ENABLED: "true" });
   assert.equal(disabled.status, 404);
 });
 

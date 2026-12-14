@@ -138,7 +138,7 @@ test("production routes, APIs and mutations remain closed outside explicit same-
     "/sigil/model/login", "/sigil/model/dashboard", "/sigil/model/dashboard/profile",
     "/sigil/model/console", "/v1/model/profile", "/v1/model/session/current",
     "/v1/model/liff/exchange", STAGING_ROOT + "-other", STAGING_ROOT + "/unknown",
-    STAGING_FOLD_ROOT + "/private-jobs", STAGING_FOLD_ROOT + "/profile",
+    STAGING_FOLD_ROOT + "/private-jobs", STAGING_FOLD_ROOT + "/profile/edit", STAGING_FOLD_ROOT + "/my-card/other",
   ]) {
     const response = await worker.fetch(request(path), enabled);
     assert.equal(response.status, 404, path);
@@ -155,19 +155,79 @@ test("production routes, APIs and mutations remain closed outside explicit same-
   }
 });
 
-test("Fold uses only staged assets and login while the verified browser retains canonical API authority", async () => {
-  const response = await worker.fetch(request(STAGING_FOLD_ROOT), enabled);
-  const html = await response.text();
-  assert.ok(html.includes('data-r5-fold-root="' + STAGING_FOLD_ROOT + '"'));
-  assert.ok(html.includes('data-r5-assets-prefix="' + STAGING_ASSET_PREFIX + '"'));
-  assert.ok(html.includes('data-r5-login-path="' + STAGING_ROOT + '"'));
-  assert.ok(html.includes('data-r5-account-root="' + STAGING_ROOT + '"'));
-  assert.ok(html.includes('src="' + STAGING_ASSET_PREFIX + 'r5-fold-runtime.js"'));
-  assert.doesNotMatch(html, /idToken|model_record_id|line_user_id|__Host-modelqa|\/v1\/model\/session\/action/);
-  const csp = response.headers.get("content-security-policy");
-  assert.match(csp, /connect-src 'self'/);
-  assert.doesNotMatch(csp, /unsafe-inline[^;]*;[^;]*script-src|https:/);
-  assert.match(csp, /script-src 'self';/);
+test("all R7 Fold views use the canonical bridge even when the previous React flag remains enabled", async () => {
+  for (const env of [enabled, { ...enabled, MODEL_R5_ORIGINAL_ENABLED: "true" }]) {
+    for (const view of ["", "/job", "/tart"]) for (const suffix of ["", "/"]) {
+      const path = STAGING_FOLD_ROOT + view + suffix;
+      const response = await worker.fetch(request(path), env);
+      assert.equal(response.status, 200, path);
+      const html = await response.text();
+      assert.ok(html.includes('data-r5-fold-root="' + STAGING_FOLD_ROOT + '"'));
+      assert.ok(html.includes('data-r5-assets-prefix="' + STAGING_ASSET_PREFIX + '"'));
+      assert.ok(html.includes('data-r5-login-path="' + STAGING_ROOT + '"'));
+      assert.ok(html.includes('data-r5-account-root="' + STAGING_ROOT + '"'));
+      assert.ok(html.includes('src="' + STAGING_ASSET_PREFIX + 'r5-fold-runtime.js"'));
+      assert.doesNotMatch(html, /r5-original|idToken|model_record_id|line_user_id|__Host-modelqa|\/v1\/model\/session\/action/);
+      const csp = response.headers.get("content-security-policy");
+      assert.match(csp, /connect-src 'self'/);
+      assert.doesNotMatch(csp, /unsafe-inline[^;]*;[^;]*script-src|https:/);
+      assert.match(csp, /script-src 'self';/);
+      const head = await worker.fetch(request(path, { method: "HEAD" }), env);
+      assert.equal(head.status, 200);
+      assert.equal(await head.text(), "");
+    }
+  }
+});
+
+test("previous React account bookmarks redirect to retained pages or the R7 account anchor", async t => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("redirects must not fetch or change identity"); };
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const views = ["jobs", "profile", "availability", "photos", "support", "more", "my-card"];
+  for (const env of [enabled, { ...enabled, MODEL_R5_ORIGINAL_ENABLED: "true" }]) {
+    for (const view of views) for (const lang of [null, "th", "en", "zh"]) for (const method of ["GET", "HEAD"]) {
+      const query = lang === null ? "" : "?lang=" + lang;
+      const path = STAGING_FOLD_ROOT + "/" + view + (method === "HEAD" ? "/" : "") + query;
+      const expected = view === "my-card" ? STAGING_FOLD_ROOT + query + "#account" : STAGING_ROOT + "/" + view + query;
+      const response = await worker.fetch(request(path, { method }), env);
+      assert.equal(response.status, 302, path);
+      assert.equal(response.headers.get("location"), expected, path);
+      assert.equal(response.headers.get("set-cookie"), null);
+      assert.equal(response.headers.get("cache-control"), "private, no-store");
+      assert.equal(await response.text(), "");
+      const destination = await worker.fetch(request(expected), env);
+      assert.equal(destination.status, 200, expected);
+      const html = await destination.text();
+      assert.doesNotMatch(html, /r5-original-app\.js/);
+      if (view === "my-card") assert.match(html, /data-r5-fold-shell/);
+      else assert.ok(html.includes('id="screen-' + view + '" class="view active"'), expected);
+    }
+  }
+});
+
+test("previous Fold redirects have fixed destinations, bounded language and the same Stage/method gates", async () => {
+  const path = STAGING_FOLD_ROOT + "/profile";
+  const query = "?lang=en&next=https%3A%2F%2Fexample.invalid&return_to=%2Fv1%2Fmodel%2Fprofile&model_record_id=recOther&session_id=sessOther&world=sigil&liff_env=developing";
+  const redirected = await worker.fetch(request(path + query), enabled);
+  assert.equal(redirected.status, 302);
+  assert.equal(redirected.headers.get("location"), STAGING_ROOT + "/profile?lang=en");
+  assert.equal(redirected.headers.get("set-cookie"), null);
+  for (const invalid of ["?lang=", "?lang=TH", "?lang=unknown", "?lang=th&lang=en", "?lang=en&lang=en"]) {
+    const response = await worker.fetch(request(path + invalid), enabled);
+    assert.equal(response.status, 404, invalid);
+    assert.equal(response.headers.get("location"), null);
+  }
+  for (const env of [{}, { MODEL_R5_FOLD_ENABLED: "false", MODEL_R5_ORIGINAL_ENABLED: "true" }]) {
+    assert.equal((await worker.fetch(request(path), env)).status, 404);
+  }
+  assert.equal((await worker.fetch(new Request("https://www.mmdbkk.com" + path), enabled)).status, 404);
+  for (const method of ["POST", "PATCH", "PUT", "DELETE", "OPTIONS"]) {
+    const response = await worker.fetch(request(path, { method }), enabled);
+    assert.equal(response.status, 405, method);
+    assert.equal(response.headers.get("allow"), "GET, HEAD");
+    assert.equal(response.headers.get("location"), null);
+    assert.equal(response.headers.get("set-cookie"), null);
+  }
 });
 
 test("retained account pages stay gated by Stage configuration and cannot consume identity or job query overrides", async () => {
