@@ -144,10 +144,68 @@ test('Public discovery uses explicit gender; approved result preserves model, ac
   const f = await fixture();
   try {
     assert.equal(f.queries.length, 0, 'does not fetch before a customer audience is selected');
+    const disclosure = f.page.locator('[data-package-disclosure]');
+    assert.equal(await disclosure.isVisible(), false, 'no packages are shown for the unselected role');
+    assert.equal(await f.page.locator('[data-role]').count(), 5, 'the four existing roles and undecided choice are preserved');
+    assert.equal(await f.page.locator('#mmdProfilesV8').count(), 0, 'the retired catalog root is not restored');
+    await f.page.locator('[data-role="sport_activity"]').click();
+    assert.equal(await disclosure.isVisible(), true);
+    assert.equal(await disclosure.getAttribute('open'), '');
+    assert.equal(await f.page.locator('[data-sport-packages] .mp8-driver-package').count(), 3);
+    assert.equal(await f.page.locator('[data-sport-packages] .mp8-driver-package__price').first().innerText(), '฿4,000');
+    assert.equal(f.queries.length, 0, 'static packages do not trigger discovery or imply model availability');
+    await f.page.locator('[data-role=""]').click();
+    assert.equal(await disclosure.isVisible(), false);
     await choose(f.page);
     await waitForCards(f.page);
+    const packageGroups = [
+      ['nightlife_companion', 'nightlife', [['night_out', '฿4,500'], ['dinner_to_midnight', '฿6,500'], ['own_the_night', '฿8,900']]],
+      ['everyday_companion', 'dayoff', [['day_off_short', '฿3,500'], ['day_off_half_day', '฿5,500'], ['day_off_full_day', '฿8,500']]],
+      ['bangkok_companion', 'bangkok', [['bangkok_with_me', '฿5,900'], ['local_bangkok', '฿7,900'], ['your_bangkok_day', '฿10,500'], ['licensed_guide', 'QUOTE']]],
+      ['sport_activity', 'sport', [['move_with_me', '฿4,000'], ['game_day', '฿5,500'], ['active_day', '฿8,500']]],
+    ];
+    for (const [role, group, expected] of packageGroups) {
+      await f.page.locator(`[data-role="${role}"]`).click();
+      assert.equal(await disclosure.getAttribute('open'), '', 'choosing a role exposes its matching cards');
+      assert.equal(await disclosure.locator('.mp8-driver-packages:not([hidden])').count(), 1);
+      const section = disclosure.locator(`[data-${group}-packages]`);
+      assert.equal(await section.isVisible(), true);
+      assert.deepEqual(await section.locator('.mp8-driver-package__price').allTextContents(), expected.map(item => item[1]));
+      assert.match(await section.locator('.mp8-driver-packages__rules').innerText(), /MY MODEL/);
+      for (const language of ['en', 'zh', 'th']) {
+        await f.page.locator(`[data-lang="${language}"]`).click();
+        const links = await section.locator('.mp8-driver-package__cta').evaluateAll(nodes => nodes.map(node => node.href));
+        assert.equal(links.length, expected.length);
+        links.forEach((href, index) => {
+          const target = new URL(href);
+          const quote = expected[index][0] === 'licensed_guide';
+          assert.equal(target.origin, new URL(pageUrl).origin);
+          assert.equal(target.pathname, quote ? '/public/access' : '/booking');
+          assert.equal(target.searchParams.get('from'), 'profiles');
+          assert.equal(target.searchParams.get('role'), role);
+          assert.equal(target.searchParams.get(quote ? 'brief' : 'package'), expected[index][0]);
+          assert.equal(target.searchParams.get('lang'), language);
+          assert.deepEqual([...target.searchParams.keys()].sort(), ['from', 'role', quote ? 'brief' : 'package', 'lang'].sort(), 'package handoff adds no model, rate or budget authority');
+        });
+      }
+      assert.equal(f.queries.length, 1, 'role and language changes must not start new API requests');
+      assert.equal(await f.page.locator('.pmx-card').count(), 1, 'package cards never become profile cards');
+    }
+    await disclosure.locator('summary').click();
+    await f.page.locator('[data-lang="en"]').click();
+    assert.equal(await disclosure.getAttribute('open'), null, 'language preserves the user-collapsed disclosure');
+    await f.page.evaluate(() => {
+      const button = document.querySelector('[data-role="sport_activity"]');
+      button.dataset.role = 'unknown_role'; button.click(); button.dataset.role = 'sport_activity';
+    });
+    assert.equal(await disclosure.isVisible(), false, 'unknown roles cannot expose another group');
+    await f.page.locator('[data-role=""]').click();
+    assert.equal(await disclosure.isVisible(), false);
+    assert.equal(await disclosure.locator('.mp8-driver-packages:not([hidden])').count(), 0);
     await f.page.locator('[data-role="nightlife_companion"]').click();
     await f.page.locator('[data-lang="en"]').click();
+    await f.page.evaluate(() => { (0, eval)(document.querySelector('[data-profiles-package-adapter]').textContent); });
+    assert.equal(await f.page.locator('[data-package-disclosure]').count(), 1, 'the adapter can boot only once');
     const href = await f.page.locator('.pmx-card-actions a').getAttribute('href');
     const target = new URL(href, pageUrl);
     assert.equal(target.pathname, '/booking');
@@ -157,7 +215,12 @@ test('Public discovery uses explicit gender; approved result preserves model, ac
     assert.equal(target.searchParams.get('lang'), 'en');
     assert.equal(target.searchParams.has('model_id'), false, 'a display-name preference must not be promoted to authority');
     assert.equal(f.queries.length, 1, 'activity and language are presentation/handoff state, not duplicate discovery requests');
-    assert.equal(await f.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    for (const width of [320, 390, 1280]) {
+      await f.page.setViewportSize({ width, height: 844 });
+      assert.equal(await f.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+      assert.equal(await disclosure.locator('.mp8-driver-packages:not([hidden]) .mp8-driver-package-grid').evaluate(grid => grid.scrollWidth <= grid.clientWidth + 1), true, 'packages use a wrapping grid, never a horizontal slider');
+    }
+    assert.equal(f.requests.some(url => url.includes('/search/public-catalog')), false, 'the legacy catalog stays inactive');
   } finally { await f.close(); }
 });
 
@@ -191,6 +254,8 @@ test('unavailable state survives language/activity changes and retry can recover
     await f.page.locator('[data-retry]').waitFor({ state: 'visible' });
     await f.page.locator('[data-lang="en"]').click();
     await f.page.locator('[data-role="bangkok_companion"]').click();
+    assert.equal(await f.page.locator('[data-bangkok-packages]').isVisible(), true, 'static package terms stay available without claiming an approved model');
+    assert.equal(await f.page.locator('[data-bangkok-packages] .mp8-driver-package').count(), 4);
     assert.equal(await f.page.locator('.pmx-card').count(), 0);
     assert.match(await f.page.locator('[data-status]').innerText(), /cannot|unavailable|verify/i);
     assert.doesNotMatch(await f.page.locator('[data-results]').innerText(), /No approved profiles match/);
@@ -205,7 +270,7 @@ test('an inverted height range can be corrected and the next request uses the co
   try {
     await choose(f.page);
     await waitForCards(f.page);
-    await f.page.locator('.pmx-more summary').click();
+    await f.page.locator('.pmx-tools .pmx-more summary').click();
     await f.page.evaluate(() => {
       document.querySelector('[data-filter="min_height_cm"]').value = '190';
       const max = document.querySelector('[data-filter="max_height_cm"]');
@@ -237,9 +302,12 @@ test('absent or mismatched authoritative audience metadata fails closed', async 
     await t.test(label, async () => {
       const f = await fixture(() => ({ body: payload('male', [model()], overrides) }));
       try {
+        await f.page.locator('[data-role="sport_activity"]').click();
+        assert.equal(f.queries.length, 0);
         await choose(f.page);
         await f.page.locator('[data-retry]').waitFor({ state: 'visible' });
         assert.equal(await f.page.locator('.pmx-card').count(), 0);
+        assert.equal(await f.page.locator('[data-sport-packages]').isVisible(), true);
         assert.equal(f.requests.some(url => new URL(url).pathname.startsWith(mediaPrefix)), false);
       } finally { await f.close(); }
     });
