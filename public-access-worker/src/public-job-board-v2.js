@@ -297,7 +297,20 @@ async function renderBoard(request, env) {
 }
 
 async function renderJobDetail(request, env, jobId) {
-  const job = await requireJob(env, jobId, { publicOnly: true });
+  const job = await requireJob(env, jobId, { publicOnly: false });
+  if (job.status !== "published") {
+    // A submitted direct applicant keeps the same receipt URL after closing.
+    // Never reveal a closed brief or recover another browser's application.
+    if (job.status === "closed" && usesInlineInterest(job)) {
+      const previous = await readAnonymousSession(request, env);
+      if (previous) {
+        await enforceViewerAccess(env, previous.id, job);
+        const submitted = await ownedSubmittedShortApplication(env, job.id, previous.id);
+        if (submitted) return renderSubmittedApplication(job, submitted);
+      }
+    }
+    throw httpError(404, "job_not_open");
+  }
   const { token: anon, setCookie } = await ensureAnonymousSession(request, env);
   await enforceViewerAccess(env, anon, job);
   const view = publicJobView(job, { detail: true });
@@ -317,15 +330,39 @@ async function renderJobDetail(request, env, jobId) {
     view.safe_customer_description ? `<p>${esc(view.safe_customer_description)}</p>` : "",
     view.required_appearance_profile ? `<p>${esc(view.required_appearance_profile)}</p>` : "",
   ].filter(Boolean).join("") || "<p>อ่านเงื่อนไขของงานนี้ก่อนส่งโปรไฟล์</p>";
+  const inlineInterest = usesInlineInterest(job);
+  const submitted = inlineInterest ? await ownedSubmittedShortApplication(env, job.id, anon) : null;
+  const interest = inlineInterest
+    ? submitted
+      ? `<div id="job-interest">${submittedApplicationMarkup(job, submitted, true)}</div>`
+      : `<details id="job-interest" class="r5-inline-interest" data-job-inline-interest><summary class="primary" data-interest-cta>${esc(JOB_INTEREST_CTA)}</summary>${shortFormMarkup(job.id, view.title, esc, { inline: true, recommendedPhotoCount: shortRecommendedPhotoCount(job) })}</details>`
+    : `<a class="primary" data-interest-cta href="${PREFIX}/${encodeURIComponent(job.id)}/apply">${esc(JOB_INTEREST_CTA)}</a>`;
   const detail = `<article class="detail${view.world === "private" ? " private-detail" : ""}" data-r5-job-brief><p class="eyebrow">${esc(view.world === "private" ? "SĪGIL · PRIVATE JOB" : "CURATED · " + categoryLabel(view.category))}</p>
-    <h1>${esc(view.title)}</h1><div class="r5-job-path" aria-label="ขั้นตอนการสนใจงาน"><span>01 · อ่านงาน</span><span>02 · ส่งโปรไฟล์</span><span>03 · ยืนยัน Telegram (ไม่บังคับ)</span></div>
+    <h1>${esc(view.title)}</h1><div class="r5-job-path" aria-label="ขั้นตอนการสนใจงาน"><span>01 · อ่านงาน</span><span>02 · ${inlineInterest ? "ส่งงาน" : "ส่งโปรไฟล์"}</span><span>03 · ยืนยัน Telegram (ไม่บังคับ)</span></div>
     <p>${view.listing_kind === "recruitment" ? "ฝากโปรไฟล์และเวลาที่พร้อมให้เราพิจารณา" : "อ่านโจทย์งานและเงื่อนไขก่อนส่งความสนใจ"}</p>
     ${detailRows(view)}
     <details class="r5-brief" data-r5-brief-fold><summary>รายละเอียดและเงื่อนไขของงาน <span aria-hidden="true">＋</span></summary><div class="r5-panel">${briefContent}</div></details>
-    <div class="r5-job-action"><a class="primary" data-interest-cta href="${PREFIX}/${encodeURIComponent(job.id)}/apply">${esc(JOB_INTEREST_CTA)}</a><small>ส่งครั้งนี้ได้ก่อน แล้วเลือกยืนยัน Telegram เพื่อรับแจ้งผลภายหลัง</small></div>
+    <div class="r5-job-action">${interest}<small>ส่งครั้งนี้ได้ก่อน แล้วเลือกยืนยัน Telegram เพื่อรับแจ้งผลภายหลัง</small></div>
     ${directContactMarkup(job.id)}</article>`;
   const content = view.world === "public" ? `<div class="job-detail-layout">${detail}${mmdAiInfoPanel()}</div>` : detail;
-  return html(pageShell(view.title, `<main><a class="back" href="${PREFIX}">← งานทั้งหมด</a>${content}</main>${viewerSignalScript(job.id)}`, { world: view.world, r5Job: true }), 200, setCookie ? { "Set-Cookie": setCookie } : {});
+  const interestScript = !inlineInterest ? "" : submitted ? jobBoardTelegramScript(job.id)
+    : shortFormScript(job.id) + `<script data-inline-interest-open>(()=>{const panel=document.getElementById('job-interest');const open=()=>{if(panel&&window.location.hash==='#job-interest')panel.open=true};open();window.addEventListener('hashchange',open)})();</script>`;
+  return html(pageShell(view.title, `<main><a class="back" href="${PREFIX}">← งานทั้งหมด</a>${content}</main>${interestScript}${viewerSignalScript(job.id)}`, { world: view.world, r5Job: true }), 200, setCookie ? { "Set-Cookie": setCookie } : {});
+}
+
+function usesInlineInterest(job) {
+  return job.public.world === "public" && job.public.listing_kind !== "recruitment" &&
+    resolveJobBoardEntryMode(job.public) === "direct" && !isTarTCasting(job);
+}
+
+function submittedApplicationMarkup(job, submitted, inline = false) {
+  const heading = inline ? "h2" : "h1";
+  const jobReply = usesInlineInterest(job);
+  return `<section class="${inline ? "jd-inline-receipt" : "detail jd-short"}" data-job-submitted><p class="eyebrow">${job.public.world === "private" ? "SĪGIL" : "CURATED"} · ${jobReply ? "JOB" : "PROFILE"}</p><${heading}>${jobReply ? "ส่งงานแล้ว" : "ส่งโปรไฟล์แล้ว"}</${heading}><p>ได้รับข้อมูลสำหรับงานนี้แล้ว ไม่ต้องกรอกหรือส่งรูปซ้ำ</p>${jobBoardTelegramMarkup(submitted.application_ref)}</section>`;
+}
+
+function renderSubmittedApplication(job, submitted) {
+  return html(pageShell(usesInlineInterest(job) ? "ส่งงานแล้ว" : "ส่งโปรไฟล์แล้ว", `<main>${submittedApplicationMarkup(job, submitted)}</main>${jobBoardTelegramScript(job.id)}`, { world: job.public.world, r5Job: true }));
 }
 
 function mmdAiInfoPanel() {
@@ -377,6 +414,11 @@ function shortRecommendedPhotoCount(job) {
 async function renderApplication(request, env, jobId) {
   const job = await requireJob(env, jobId, { publicOnly: false });
   if (!["published", "closed"].includes(job.status)) throw httpError(404, "job_not_open");
+  if (job.status === "published" && usesInlineInterest(job)) {
+    const previous = await readAnonymousSession(request, env);
+    if (previous) await enforceViewerAccess(env, previous.id, job);
+    return returnToJobDetail(job.id, { inline: true, status: 303 });
+  }
   if (job.public.world === "public" && resolveJobBoardEntryMode(job.public) === "direct" &&
       job.status === "published" && !(await readAnonymousSession(request, env))) return returnToJobDetail(job.id);
   const anon = await requireAnonymousSession(request, env);
@@ -386,7 +428,7 @@ async function renderApplication(request, env, jobId) {
   if (job.public.world === "private" && !(await hasPrivateReveal(request, env, job.id, anon.id))) throw httpError(403, "job_brief_not_opened");
   const submitted = await ownedSubmittedShortApplication(env, job.id, anon.id);
   if (submitted) {
-    return html(pageShell("ส่งโปรไฟล์แล้ว", `<main><section class="detail jd-short" data-job-submitted><p class="eyebrow">${job.public.world === "private" ? "SĪGIL" : "CURATED"} · PROFILE</p><h1>ส่งโปรไฟล์แล้ว</h1><p>ได้รับข้อมูลสำหรับงานนี้แล้ว ไม่ต้องกรอกหรือส่งรูปซ้ำ</p>${jobBoardTelegramMarkup(submitted.application_ref)}</section></main>${jobBoardTelegramScript(job.id)}`, { world: job.public.world, r5Job: true }));
+    return renderSubmittedApplication(job, submitted);
   }
   if (job.status !== "published") throw httpError(404, "job_not_open");
   if (isTarTCasting(job)) return renderCastingApplication(job, gate);
@@ -1577,7 +1619,7 @@ async function enforceModelBoardGate(request, env, parts = []) {
       if (isForm && job.status !== "published" && (job.status !== "closed" || !anon ||
           !(await ownedSubmittedShortApplication(env, job.id, anon.id)))) throw httpError(404, "job_not_open");
       if (isForm && job.public.world === "public" && !anon && resolveJobBoardEntryMode(job.public) === "direct") {
-        return returnToJobDetail(job.id);
+        return returnToJobDetail(job.id, { inline: usesInlineInterest(job) });
       }
       if (anon) {
         if (isApplication) {
@@ -1605,11 +1647,11 @@ async function enforceModelBoardGate(request, env, parts = []) {
   return json({ ok: false, error: "model_login_required", login_url: loginUrl }, 401);
 }
 
-function returnToJobDetail(jobId) {
+function returnToJobDetail(jobId, { inline = false, status = 302 } = {}) {
   // Reuse the existing first-party session setup if a form is opened afresh.
   // This never grants a Model gate or recovers another session's application.
-  return new Response(null, { status: 302, headers: {
-    location: `${PREFIX}/${encodeURIComponent(jobId)}`, "cache-control": "no-store",
+  return new Response(null, { status, headers: {
+    location: `${PREFIX}/${encodeURIComponent(jobId)}${inline ? "#job-interest" : ""}`, "cache-control": "no-store",
   } });
 }
 

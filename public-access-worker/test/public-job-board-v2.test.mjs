@@ -220,18 +220,24 @@ test("Telegram routes require a submitted owner session, exact origin and curren
   assert.equal((await f.status()).status, 404);
   const draft = await submittedTelegramFixture("public", { submit: false });
   assert.equal((await draft.start()).status, 409, "starting intake does not count as a submitted application");
-  const stillForm = await call(draft.testEnv, draft.path + "/apply", { headers: { cookie: draft.cookie } });
+  const stillForm = await call(draft.testEnv, draft.path, { headers: { cookie: draft.cookie } });
   assert.match(await stillForm.text(), /data-short-interest/);
 });
 
 test("a closed job keeps only the submitted owner's Telegram receipt available without reopening intake", async () => {
   const f = await submittedTelegramFixture();
-  const before = await call(f.testEnv, f.path + "/apply", { headers: { cookie: f.cookie } });
+  const before = await call(f.testEnv, f.path, { headers: { cookie: f.cookie } });
   const receipt = await before.text();
   assert.equal(before.status, 200);
   assert.match(receipt, /data-job-submitted/);
   assert.match(receipt, new RegExp('data-telegram-application="' + f.applicationRef + '"'));
   assert.doesNotMatch(receipt, /data-short-interest|Fixture applicant|fixture-line/);
+  const legacy = await call(f.testEnv, f.path + "/apply", { headers: { cookie: f.cookie } });
+  assert.equal(legacy.status, 303);
+  assert.equal(legacy.headers.get("location"), f.path + "#job-interest");
+  const stranger = await call(f.testEnv, f.path);
+  const strangerCookie = stranger.headers.get("set-cookie").split(";", 1)[0];
+  assert.match(await stranger.text(), /data-short-interest/);
   const closed = await call(f.testEnv, "/public/api/jobs/internal/jobs/" + f.job.id + "/status", {
     method: "POST", headers: { "x-internal-token": "owner-test-token" }, body: { status: "closed" },
   });
@@ -240,7 +246,15 @@ test("a closed job keeps only the submitted owner's Telegram receipt available w
   assert.equal((await f.status()).status, 200);
   assert.equal((await call(f.testEnv, f.path + "/apply", { headers: { cookie: f.cookie } })).status, 200);
   assert.equal((await call(f.testEnv, f.path + "/apply")).status, 404);
-  assert.equal((await call(f.testEnv, f.path, { headers: { cookie: f.cookie } })).status, 404);
+  const closedReceipt = await call(f.testEnv, f.path, { headers: { cookie: f.cookie } });
+  assert.equal(closedReceipt.status, 200);
+  const closedHtml = await closedReceipt.text();
+  assert.match(closedHtml, /data-job-submitted/);
+  assert.match(closedHtml, new RegExp('data-telegram-application="' + f.applicationRef + '"'));
+  assert.doesNotMatch(closedHtml, /data-short-interest|data-r5-job-brief|data-direct-contact-form|Fixture applicant|fixture-line/);
+  assert.equal((await call(f.testEnv, f.path)).status, 404);
+  assert.equal((await call(f.testEnv, f.path, { headers: { cookie: strangerCookie } })).status, 404);
+  assert.equal((await call(f.testEnv, f.path + "/apply", { headers: { cookie: strangerCookie } })).status, 404);
   assert.equal((await call(f.testEnv, f.path + "/interest", { method: "POST", headers: { cookie: f.cookie }, body: { form_version: "job-interest-short-v1" } })).status, 404);
 });
 
@@ -274,9 +288,16 @@ test("public recruitment short link opens a labelled intake without automatic Mo
   assert.match(await board.text(), /เปิดรับโมเดลใหม่ · รอจับคู่งาน/);
   const detail = await call(testEnv, "/public/api/jobs/JOB-20261001-DEMO01");
   const cookie = detail.headers.get("set-cookie").split(";", 1)[0];
+  const detailHtml = await detail.text();
+  assert.doesNotMatch(detailHtml, /data-job-inline-interest/);
+  assert.match(detailHtml, /data-interest-cta href="\/public\/api\/jobs\/JOB-20261001-DEMO01\/apply"/);
   const form = await call(testEnv, "/public/api/jobs/JOB-20261001-DEMO01/apply", { headers: { cookie } });
   assert.equal(form.status, 200);
-  assert.match(await form.text(), /name="available_at"/);
+  const formHtml = await form.text();
+  assert.doesNotMatch(formHtml, /jd-inline-form/);
+  for (const field of ["age", "height_cm", "weight_kg", "area", "available_at", "work_scope"]) {
+    assert.match(formHtml, new RegExp('name="' + field + '"[^>]*required'), "recruitment keeps its full profile form");
+  }
 });
 
 test("entry modes preserve legacy routes and change the same broadcast link only when selected", async () => {
@@ -363,8 +384,8 @@ test("direct intake recovers fresh or expired form sessions through the same job
   const modelOnlyCookie = (await anonymousCookie(testEnv)).split(";", 1)[0];
   for (const cookie of ["", "mmd_pjb=invalid", "mmd_pjb=" + expired, modelOnlyCookie]) {
     const response = await call(testEnv, path + "/apply?next=https://example.invalid/", { headers: { cookie } });
-    assert.equal(response.status, 302);
-    assert.equal(response.headers.get("location"), path);
+    assert.ok([302, 303].includes(response.status), "legacy apply links recover through the same inline form");
+    assert.equal(response.headers.get("location"), path + "#job-interest");
     assert.equal(response.headers.get("cache-control"), "no-store");
     const detail = await call(testEnv, response.headers.get("location"), { headers: { cookie } });
     assert.equal(detail.status, 200);
@@ -372,8 +393,13 @@ test("direct intake recovers fresh or expired form sessions through the same job
     assert.match(anon, /^mmd_pjb=/);
     const recoveredCookie = cookie === modelOnlyCookie ? cookie + "; " + anon : anon;
     const form = await call(testEnv, path + "/apply", { headers: { cookie: recoveredCookie } });
-    assert.equal(form.status, 200);
-    assert.match(await form.text(), /data-short-interest/);
+    assert.equal(form.status, 303);
+    assert.equal(form.headers.get("location"), path + "#job-interest");
+    assert.match(await detail.text(), /data-short-interest/);
+    const recovered = await call(testEnv, path, { headers: { cookie: recoveredCookie } });
+    assert.equal(recovered.status, 200);
+    assert.equal(recovered.headers.get("set-cookie"), null, "the same session continues on the canonical board");
+    assert.match(await recovered.text(), /data-job-inline-interest/);
   }
 });
 
@@ -396,11 +422,13 @@ test("direct intake preserves viewer blocks and requires an existing session for
     assert.equal(form.status, 404);
     assert.equal((await form.json()).error, "job_unavailable");
     assert.equal(form.headers.get("set-cookie"), null);
+    assert.equal((await call(testEnv, path, { headers: { cookie } })).status, 404, "inline intake preserves the same viewer block");
     const unblocked = await call(testEnv, "/public/api/jobs/internal/viewers/" + ref + "/action", {
       method: "POST", headers: { "x-internal-token": "owner-test-token" }, body: { action: "unban", job_id: job.id },
     });
     assert.equal(unblocked.status, 200);
-    assert.equal((await call(testEnv, path + "/apply", { headers: { cookie } })).status, 200);
+    assert.equal((await call(testEnv, path + "/apply", { headers: { cookie } })).status, 303);
+    assert.equal((await call(testEnv, path, { headers: { cookie } })).status, 200);
   }
   const noSessionWrite = await call(testEnv, path + "/interest", { method: "POST", body: { form_version: "job-interest-short-v1" } });
   assert.equal(noSessionWrite.status, 401, "form recovery never bypasses submission session checks");
@@ -705,11 +733,49 @@ for (const scenario of [
   assert.equal(detail.status, 200);
   const cookie = existingCookie || detail.headers.get("set-cookie").split(";", 1)[0];
   const detailHtml = await detail.text();
-  const applyPath = detailHtml.match(/data-interest-cta href="([^"]+)"/)[1];
-  assert.equal(applyPath, "/public/api/jobs/" + id + "/apply");
-  const apply = await call(testEnv, applyPath, { headers: { cookie } });
-  assert.equal(apply.status, 200);
-  const formHtml = await apply.text();
+  const inlineJob = scenario.listing_kind === "job";
+  let formHtml = detailHtml;
+  if (!inlineJob) {
+    const applyPath = detailHtml.match(/data-interest-cta href="([^"]+)"/)[1];
+    assert.equal(applyPath, "/public/api/jobs/" + id + "/apply");
+    const apply = await call(testEnv, applyPath, { headers: { cookie } });
+    assert.equal(apply.status, 200);
+    formHtml = await apply.text();
+  }
+  const { JSDOM } = await import("jsdom");
+  const dom = new JSDOM(formHtml, { url: href, runScripts: "outside-only" });
+  const doc = dom.window.document;
+  assert.equal(doc.querySelectorAll("main").length, 1);
+  assert.equal(doc.querySelectorAll("h1").length, 1);
+  assert.equal(doc.querySelectorAll("[data-short-interest]").length, 1);
+  for (const name of ["age", "height_cm", "weight_kg", "area", "available_at", "referral"]) {
+    assert.equal(Boolean(doc.querySelector('[data-short-interest] [name="' + name + '"]')), !inlineJob);
+  }
+  if (inlineJob) {
+    const panel = doc.querySelector("[data-job-inline-interest]");
+    assert.equal(panel.open, false);
+    const cta = panel.querySelector("summary[data-interest-cta]");
+    assert.equal(cta.hasAttribute("href"), false);
+    assert.equal(doc.querySelectorAll('a[href$="/apply"]').length, 0);
+    cta.click();
+    assert.equal(panel.open, true, "the primary action opens the form on the same page");
+    assert.equal(dom.window.location.href, href);
+    const optional = doc.querySelector(".jd-optional");
+    assert.equal(optional.open, false);
+    assert.equal(optional.querySelectorAll("[required]").length, 0);
+    assert.equal(doc.querySelector("[data-job-reassurance]"), null);
+    panel.open = false;
+    dom.window.history.replaceState(null, "", href + "#job-interest");
+    dom.window.eval(doc.querySelector("[data-inline-interest-open]").textContent);
+    assert.equal(panel.open, true, "an old apply URL opens this same light response");
+    const oldApply = await call(testEnv, "/public/api/jobs/" + id + "/apply", { headers: { cookie } });
+    assert.equal(oldApply.status, 303);
+    assert.equal(oldApply.headers.get("location"), "/public/api/jobs/" + id + "#job-interest");
+  } else {
+    assert.equal(doc.querySelector("[data-job-inline-interest]"), null);
+    assert.equal(doc.querySelector('[name="available_at"]').required, true);
+  }
+  dom.window.close();
   const script = [...formHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)]
     .map(match => match[1]).find(value => value.includes("function mountShortInterest"));
   assert.ok(script, "actual embedded form submit script is present");
@@ -731,6 +797,7 @@ for (const scenario of [
     });
   });
   const form = control({
+    dataset: inlineJob ? { jobReply: "true" } : {},
     querySelector(selector) {
       if (selector === "button[type=submit]") return submit;
       if (selector === "[data-bulk]") return bulk;
@@ -745,8 +812,8 @@ for (const scenario of [
   });
   const values = {
     nickname: "QA Broadcast", line_id: "qa-broadcast", phone: "",
-    age: "27", height_cm: "180", weight_kg: "72", area: "สาทร",
-    available_at: "2026-12-18T20:00", work_scope: "งานอีเวนต์",
+    ...(inlineJob ? {} : { age: "27", height_cm: "180", weight_kg: "72", area: "สาทร",
+      available_at: "2026-12-18T20:00", work_scope: "งานอีเวนต์" }),
     referral: "", share_profile_consent: "on",
   };
   const requests = [];
@@ -775,8 +842,8 @@ for (const scenario of [
   assert.equal(slots[0].preview.hidden, false);
   assert.equal(slots[1].preview.hidden, false);
   await click();
-  assert.match(status.textContent, /ได้รับโปรไฟล์และเวลาที่พร้อมแล้วครับ/);
-  assert.equal(submit.textContent, "ส่งข้อมูลแล้ว");
+  assert.match(status.textContent, inlineJob ? /ได้รับข้อมูลและรูปสำหรับงานนี้แล้ว/ : /ได้รับโปรไฟล์และเวลาที่พร้อมแล้วครับ/);
+  assert.equal(submit.textContent, inlineJob ? "ส่งงานแล้ว" : "ส่งข้อมูลแล้ว");
   assert.equal(submit.disabled, true);
   assert.deepEqual(requests.map(item => item.status), [201, 200, 200, 200, 200, 200]);
   await click();
@@ -796,7 +863,17 @@ for (const scenario of [
   assert.equal(candidate.controls.auto_bind, false);
   assert.equal(candidate.applicant.nickname, "QA Broadcast");
   assert.equal(candidate.applicant.line_id, "qa-broadcast");
-  assert.equal(candidate.applicant.available_at, "2026-12-18T20:00+07:00");
+  assert.equal(candidate.applicant.available_at, inlineJob ? undefined : "2026-12-18T20:00+07:00");
+  if (inlineJob) {
+    for (const field of ["age", "height_cm", "weight_kg", "area"]) assert.equal(candidate.applicant[field], undefined);
+    const returned = await call(testEnv, "/public/api/jobs/" + id, { headers: { cookie } });
+    const receiptHtml = await returned.text();
+    assert.equal(returned.status, 200);
+    assert.match(receiptHtml, /data-job-submitted/);
+    assert.match(receiptHtml, /ส่งงานแล้ว/);
+    assert.doesNotMatch(receiptHtml, /data-short-interest/);
+    assert.match(receiptHtml, new RegExp('data-telegram-application="' + candidate.application_ref + '"'));
+  }
   assert.equal(candidate.applicant.share_profile_consent, true);
   assert.equal(candidate.submission_status, "submitted");
   assert.equal(candidate.workflow_status, "candidate_pending_owner");
