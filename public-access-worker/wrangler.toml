@@ -33,3 +33,7 @@ service = "admin-worker"
 [[services]]
 binding = "PARTNER_SHORTLIST"
 service = "partner-shortlist-worker"
+
+# Store only filtered aggregate runtime metadata in the internal monitor.
+[[tail_consumers]]
+service = "mmd-job-board-runtime-monitor"

@@ -92,7 +92,7 @@ export const applicantMatchingScript = String.raw`
       const checked=node('input');checked.type='checkbox';checked.dataset.curatedReviewed='true';
       const reviewLabel=node('label');reviewLabel.append(checked,document.createTextNode(' ประเมินแล้ว · ตรวจรูปและชื่อที่แสดงว่าเหมาะกับคำขอนี้ ไม่มีข้อมูลติดต่อส่วนตัว'));review.append(reviewLabel);
       const guest=node('input');guest.type='checkbox';guest.dataset.curatedGuest='true';
-      const guestLabel=node('label');guestLabel.append(guest,document.createTextNode(' ได้รับอนุญาตให้เสนอรูปชุดนี้แก่ผู้เลือกทุกคนในกลุ่ม 3–5 คน'));review.append(guestLabel);
+      const guestLabel=node('label');guestLabel.append(guest,document.createTextNode(' ได้รับอนุญาตให้เสนอรูปชุดนี้แก่ผู้เลือกทั้งกลุ่มสูงสุด 5 คน รวมเพื่อนที่จะเพิ่มภายหลัง'));review.append(guestLabel);
       const consent=node('input');consent.type='text';consent.maxLength=160;consent.placeholder='อ้างอิงหลักฐานสิทธิ์แชร์ (ไม่ใส่ข้อมูลส่วนตัว)';consent.dataset.curatedGuestRef='true';consent.hidden=true;guest.addEventListener('change',()=>{consent.hidden=!guest.checked});review.append(consent);
       li.append(review);
     }
@@ -142,7 +142,7 @@ export const applicantMatchingScript = String.raw`
     const title=node('input');title.maxLength=120;title.value='Selection สำหรับกลุ่มของคุณ';
     const details=node('textarea');details.maxLength=2000;details.placeholder='สเปก · จำนวนคนที่ต้องการ · วันเวลา · พื้นที่ · งบประมาณ · เงื่อนไขที่ทุกคนต้องใช้เลือก';
     const limit=node('select');for(let n=1;n<=5;n++){const opt=node('option',String(n)+' คนต่อผู้เลือก');opt.value=String(n);opt.selected=n===3;limit.append(opt);}
-    const count=node('select');for(let n=3;n<=5;n++){const opt=node('option',String(n)+' คน');opt.value=String(n);count.append(opt);}
+    const count=node('select');for(let n=1;n<=5;n++){const opt=node('option',String(n)+' คน');opt.value=String(n);count.append(opt);}
     const people=node('div');people.className='curated-people';
     const primaryGroup='curated-primary-'+crypto.randomUUID();
     const participantFields=Array.from({length:5},(_,index)=>{
@@ -158,7 +158,7 @@ export const applicantMatchingScript = String.raw`
     form.append(field('ชื่อ Presentation',title),field('โจทย์ที่ให้ทุกคนใช้เลือก',details),newTiming.box,choices,people);
     form.hidden=manageOnly;generate.hidden=manageOnly;
     const actions=node('div');actions.className='curated-actions';actions.append(generate,inspect,revoke);
-    area.append(node('h3','Curated Selection'),node('p','ลิงก์เฉพาะรายคน 3–5 คน · เปิดดูและเลือกได้โดยตรง · หมดอายุใน 3 วัน'),form,actions,status,links,result);
+    area.append(node('h3','Curated Selection'),node('p','เริ่มจากลูกค้าหลัก 1 คนได้ · เพิ่มเพื่อนได้เอง รวมสูงสุด 5 คน · หมดอายุใน 3 วัน'),form,actions,status,links,result);
     if(!manageOnly)area.append(node('small','ใช้เฉพาะชื่อและรูปที่ตรวจแล้ว พร้อมสิทธิ์เสนอแก่ทั้งกลุ่ม · สูงสุด 4 รูปต่อโมเดล / 20 รูปรวม'));
     panel.append(area);
     const endpoint='/v1/admin/model-selections/curated',record_id=section.dataset.record;

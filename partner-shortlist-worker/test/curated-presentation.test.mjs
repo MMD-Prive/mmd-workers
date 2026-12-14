@@ -298,9 +298,9 @@ const finalProof = (f, id, finalId, overrides = {}) => handleShortlist(new Reque
     body: JSON.stringify({presentation_id: id, finalization_id: finalId}),
   }), f.env);
 
-test("generation requires reviewed group consent, a shared brief, and 3 to 5 individually labelled participants", async () => {
+test("generation requires reviewed group consent, a shared brief, and 1 to 5 individually labelled participants", async () => {
   const f = await fixture();
-  for (const count of [2, 6]) {
+  for (const count of [0, 6]) {
     const participants = Array.from({length: count}, (_, index) => ({label: "ผู้เลือก " + index}));
     assert.equal((await f.generate({participants})).status, 400);
   }
@@ -1691,6 +1691,57 @@ test("concurrent owner deadline edits cannot overwrite a newer schedule version"
   const item = (await f.inspect()).item;
   assert.equal(item.selectionVersion, 2); assert.equal(item.revisionRounds.used, 0);
   assert.equal((await storedFor(f, created.links[0].id)).ownerReceipts.length, 1);
+});
+
+
+test("a solo primary adds named or unnamed friends without expanding approved capacity or spending revisions", async () => {
+  const f = await fixture(), created = await create(f, {participants: [{label: "ลูกค้าหลัก", role: "primary"}]});
+  const primary = created.links[0], add = (view, label, operation) => f.participant(primary.id, primary.token, "add-friend", {
+    operation_id: operation, revision: view.revision, selection_version: view.selectionVersion, label,
+  });
+  const before = await shareRoster(f, primary);
+  assert.deepEqual(before.links, []);
+  const first = await jsonResponse(await add(before, "", "fixture-add-friend-0001"));
+  assert.equal(first.invitation.label, "เพื่อน 1");
+  assert.equal(first.revisionRounds.used, 0); assert.equal(first.selectionVersion, 1);
+  const friend = invitationDetails(first.invitation);
+  assert.notEqual(friend.token, primary.token);
+  assert.equal((await viewFor(f, friend)).participant.role, "participant");
+  const same = await jsonResponse(await add(before, "", "fixture-add-friend-0001"));
+  assert.equal(same.duplicate, true); assert.equal(same.invitation.url, first.invitation.url);
+  assert.equal((await jsonResponse(await add(before, "Other", "fixture-add-friend-0001"), 409)).error, "idempotency_conflict");
+  const next = await shareRoster(f, primary);
+  assert.equal(next.links.length, 1);
+  assert.equal((await jsonResponse(await f.participant(friend.id, friend.token, "add-friend", {
+    operation_id: "fixture-friend-cannot-add", revision: 0, selection_version: 1, label: "Other",
+  }), 403)).error, "primary_participant_required");
+  assert.equal((await jsonResponse(await add(next, "เพื่อน 1", "fixture-add-friend-duplicate"), 409)).error, "duplicate_participant_label");
+  const friendSaved = await jsonResponse(await saveFor(f, friend, await viewFor(f, friend), {profile: {nickname: "Guest", contact: "private-contact", contact_permission: true}}));
+  for (const i of [2, 3, 4]) await jsonResponse(await add(await shareRoster(f, primary), "เพื่อน " + i, "fixture-add-friend-000" + i));
+  const full = await shareRoster(f, primary);
+  assert.equal(full.links.length, 4);
+  assert.equal((await jsonResponse(await add(full, "", "fixture-add-friend-overlimit"), 409)).error, "friend_limit_reached");
+  assert.equal((await f.inspect()).item.summary.total, 5);
+  assert.deepEqual((await viewFor(f, friend)).participant, friendSaved.participant);
+  assert.equal((await f.inspect()).item.revisionRounds.used, 0);
+  const stored = JSON.stringify(await storedFor(f, primary.id));
+  assert.equal(stored.includes(friend.token), false); assert.equal(stored.includes(primary.token), false);
+  assert.equal(JSON.stringify(full).includes("private-contact"), false);
+});
+
+test("concurrent friend creation retries create one friend and deadline or Final closes invitations", async () => {
+  const f = await fixture(), created = await create(f, {participants: [{label: "Primary"}]});
+  const primary = created.links[0], roster = await shareRoster(f, primary), body = {
+    operation_id: "fixture-add-friend-race", revision: roster.revision, selection_version: roster.selectionVersion, label: "",
+  };
+  f.bucket.synchronizeNextReads(PREFIX + primary.id + ".json");
+  const outcomes = await Promise.all([1, 2].map(() => f.participant(primary.id, primary.token, "add-friend", body).then(r => jsonResponse(r))));
+  assert.equal(outcomes[0].invitation.url, outcomes[1].invitation.url);
+  assert.equal((await shareRoster(f, primary)).links.length, 1);
+  const value = await storedFor(f, primary.id);
+  value.deadlines = {friendSelectionAt: new Date(Date.now() - 1000).toISOString(), customerReturnAt: new Date(Date.now() + 60000).toISOString()};
+  await f.bucket.put(PREFIX + primary.id + ".json", JSON.stringify(value));
+  assert.equal((await jsonResponse(await f.participant(primary.id, primary.token, "add-friend", {...body, operation_id: "fixture-add-after-deadline", revision: 1}), 409)).error, "friend_selection_closed");
 });
 
 test("primary recovers each existing friend URL across reloads and revisions without storing a bearer or changing their answers", async () => {

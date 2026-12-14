@@ -55,3 +55,7 @@ zone_name = "mmdbkk.com"
 [[routes]]
 pattern = "www.mmdbkk.com/partner/models*"
 zone_name = "mmdbkk.com"
+
+# Store only filtered aggregate runtime metadata in the internal monitor.
+[[tail_consumers]]
+service = "mmd-job-board-runtime-monitor"

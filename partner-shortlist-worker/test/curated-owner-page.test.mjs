@@ -83,6 +83,19 @@ function setNewTiming(panel){
  field(panel,'เพื่อนส่งตัวเลือกภายใน').value='2030-12-16T18:00';field(panel,'ลูกค้าส่งกลับ MMD ภายใน').value='2030-12-17T18:00';
 }
 
+test('owner can generate just the primary invitation with no friend roster',async()=>{
+ const f=await ownerDom();try{
+  button(f.document,'จับคู่ผู้สมัคร').click();await until(()=>f.document.querySelector('.curated-owner'));
+  const panel=f.document.querySelector('.curated-owner'),count=field(panel,'จำนวนผู้เลือก');
+  assert.equal(count.value,'1');assert.equal([...panel.querySelectorAll('.curated-people>fieldset')].filter(p=>!p.hidden).length,1);
+  field(panel,'โจทย์ที่ให้ทุกคนใช้เลือก').value='พิธีกร';setNewTiming(panel);
+  for(const key of ['slot','reviewed','guest'])f.document.querySelector('[data-curated-'+key+']').click();
+  f.document.querySelector('[data-curated-guest-ref]').value='permission';
+  button(panel,'สร้าง Presentation และลิงก์รายคน').click();await until(()=>f.generated);
+  assert.equal(f.generated.participants.length,1);assert.equal(f.generated.participants[0].role,'primary');assert.deepEqual(f.errors,[]);
+ }finally{f.dom.window.close();}
+});
+
 test('owner configures 3–5 independent links with one primary, retains other invitations when rotating, attaches reviewed invoice and revokes',async()=>{
  const f=await ownerDom();try{
   button(f.document,'จับคู่ผู้สมัคร').click();await until(()=>f.document.querySelector('.curated-owner'));
