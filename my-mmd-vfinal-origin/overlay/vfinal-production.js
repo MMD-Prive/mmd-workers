@@ -258,41 +258,6 @@
     app.querySelectorAll('.companion-card, .next-cast, .companion-options').forEach((el) => el.remove());
   }
 
-  // Add only to the existing live My Jobs view. The V Final Home, access,
-  // Booking and member identity resolution remain untouched.
-  function curatedHistory() {
-    if (current !== 'history' || !ok() || R.rt.brand !== 'curated') return;
-    const main = app.querySelector('main');
-    if (!main || main.querySelector('[data-curated-history]')) return;
-    const area = document.createElement('section'); area.className = 'panel'; area.dataset.curatedHistory = 'true';
-    const title = document.createElement('h2'); title.textContent = 'คัดไว้สำหรับคุณ';
-    const status = document.createElement('p'); status.className = 'muted'; status.setAttribute('role','status');
-    const rows = document.createElement('div');
-    const refresh = document.createElement('button'); refresh.type='button'; refresh.className='secondary'; refresh.textContent='อัปเดตตัวเลือก';
-    area.append(title,status,rows,refresh); main.prepend(area);
-    async function read() {
-      refresh.disabled = true; status.textContent='กำลังตรวจคำขอของคุณ…'; rows.replaceChildren();
-      try {
-        const res=await fetch('/member/api/liff/customer-requests',{credentials:'same-origin',cache:'no-store',redirect:'error',headers:{accept:'application/json'}});
-        const data=await res.json().catch(()=>null), result=data?.curated_presentations;
-        if(!res.ok||data?.ok!==true||result?.state!=='ready'||!Array.isArray(result.items))throw Error('unavailable');
-        if(!area.isConnected||current!=='history'||!ok()||R.rt.brand!=='curated')return;
-        status.textContent=result.items.length?'Presentation ตามคำขอของคุณ':'ยังไม่มี Presentation ที่พร้อมให้ดู';
-        for(const item of result.items){
-          const card=document.createElement('section');card.className='quiet-panel';
-          if(item.state==='review_required'){const p=document.createElement('p');p.textContent='กำลังตรวจโปรไฟล์ใหม่';card.append(p);rows.append(card);continue;}
-          if(typeof item.presentation_url!=='string'||!/^\/partner\/models\?curated=member#r=req_[A-Za-z0-9_-]{12,80}$/.test(item.presentation_url))continue;
-          const link=document.createElement('a');link.className='primary';link.href=item.presentation_url;link.textContent='เปิด Presentation';
-          const selected=document.createElement('p');selected.textContent=Array.isArray(item.selected_names)&&item.selected_names.length?'คุณเลือก: '+item.selected_names.join(', '):'ยังไม่ได้เลือก';
-          const feedback=document.createElement('p');feedback.className='muted';feedback.textContent='ความคิดเห็นจากเพื่อน '+(Number.isInteger(item.friend_feedback_count)?item.friend_feedback_count:0)+' รายการ';
-          card.append(selected,feedback,link);rows.append(card);
-        }
-      }catch{if(area.isConnected)status.textContent='ยังตรวจ Presentation ไม่ได้ กรุณาลองใหม่';}
-      finally{refresh.disabled=false;}
-    }
-    refresh.onclick=read;read();
-  }
-
   const priorBind = bind;
   bind = function () {
     priorBind();
@@ -314,7 +279,6 @@
     noCompanions();
     if (sig) sigilCopy();
     if (current === 'care') careBackWish();
-    if (!sig && current === 'history') curatedHistory();
     if (sig && current === 'sigil-home') { sigilHome(); readBooking(); }
   };
 

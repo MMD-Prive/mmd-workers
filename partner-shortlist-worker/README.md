@@ -49,14 +49,48 @@ Create the job with the known brief, budget, private payout cap and expiry. Unkn
 From the owner workspace, select the job, search its reviewed model, select permitted images and display fields, and save. The existing temporary link receives those reviewed choices. Closing the link stops future access to its information and images.
 
 
-## Curated Selection — By Your Request continuation (#3298 / #3304 / #3305 / #3558)
+## Curated Selection — standalone group presentation
 
-The existing Matching results now allow the Owner to choose exact reviewed applicant photo slots (up to 4 per candidate, 20 total), confirm the displayed name and generate a request-scoped presentation. The generator reuses the existing private R2 bucket and Images preview transform, under a disjoint `partner-shortlists/v1/curated/` prefix. It does not change Partner records or the existing `#s=...&t=...` links. Only source-bound, submitted, consented, reviewable Public recruitment applications are eligible; callback-only inquiries are excluded. No original photos, contact details, source IDs, payout details or automatic price/capability conclusions are exposed.
+Continues the existing Matching and Partner Shortlist work in PR #3560. The Owner selects exact reviewed applicant photos (up to 4 per model and 20 total), supplies a shared brief, and creates 3–5 named participant links. A participant opens the presentation directly in a browser; no MY MMD page, membership session, LIFF login, member service binding or V Final release is needed. The underlying active request remains the authority for the job and canonical client.
 
-- Main customer: exact canonical Client and active Your Request, verified by the existing member-pages customer-request endpoint. Selected names and separate friend-feedback counts return in `curated_presentations` on that endpoint; the existing V Final My Jobs view displays them. The main presentation link contains no bearer token and requires the customer's own session.
-- Friends: optional explicit Owner-reviewed evidence of additional sharing consent per candidate and selected photos. Main customer chooses the permitted subset and mints an independent 256-bit bearer link, hashed in storage, capped at 24 hours and 10 links per presentation. A friend can submit one separate feedback record; cannot change main selection, book, pay, access the original images or mint another guest link. A bearer link can be forwarded and screenshots cannot be recalled. Presentation expires after 3 days by default; owner revoke disables all links.
-- Every member/guest view, media request and selection checks current source photo hashes, sharing consent, source job and current request binding/status. Source unavailable fails closed. Historical readiness is not a confirmed booking.
-- Public only in this first implementation. Private is explicitly blocked until separately approved guest-consent and private entitlement rules exist; never expose Private via this guest lane. No automatic outbound messages or real bookings/Payments. No MY MMD Home redesign.
-- Deployment dependencies: public-access-worker source-check RPC, admin-worker request authority, partner-shortlist-worker curated storage/UI plus `PUBLIC_JOB_BOARD_SOURCE` service binding, member-pages-worker `CURATED_SELECTIONS` binding and verified request gateway, V Final production overlay artifact. Preserve active worker baselines; verify owner review, real member session, guest isolation, revoke/expiry and existing Partner behavior before Production. No Production or Webflow publication in this change.
+### Owner flow
 
-Test: `node --test partner-shortlist-worker/test/curated-presentation.test.mjs member-pages-worker/test/member-customer-requests.test.mjs`.
+1. Open the existing By Your Request queue, match candidates, review their exact photo slots and display names, and record permission to present every chosen model to the whole group. Only submitted, consented, reviewable Public recruitment applications qualify. Callback inquiries and Private profiles are excluded.
+2. Set a shared title/brief, a maximum of 1–5 ranked choices per participant, and 3–5 participant labels and exactly one primary customer. Add each participant's specific brief when useful. Labels must be distinct. The form starts with 3 participants, with the first selected as primary until the owner changes it.
+3. Generate once. Copy each person's separate invitation from the response. Invitations use the existing `/partner/models?curated=selection` route, with the presentation ID, participant ID and a random 256-bit token in the fragment. Store token hashes only; a link can be rotated for one participant without deleting her or his response.
+4. Use **Presentation · ผลการเลือก** on the request card to inspect all participant statuses, ranked choices and notes, plus the number of distinct submitted participants selecting each model and choosing that model first. Drafts are explicitly labelled and excluded from totals. This control remains available after the request closes.
+5. Closing a presentation stops participant access while preserving received responses for owner review. Links expire after 3 days. Expired/revoked presentations cannot be re-opened by retrying generation. No links or messages are sent automatically.
+
+### Participant flow and isolation
+
+- Each invitation controls exactly one participant, with the shared job brief and that participant's own instructions. Participants cannot see another person's identity, draft, response or token, issue links, inspect the owner's aggregate, or book. Only the owner-designated primary customer has the separately guarded payment step below.
+- Select and rank up to the configured limit, add notes, save a draft, and submit. A participant can revise before expiry; the primary customer's payable selection locks once verified funds, applied credit or payment evidence exists. **ยังไม่มีคนที่ตรงโจทย์** is an explicit response and requires an explanation; it is distinct from pending or an empty draft.
+- Writes use a participant revision and operation receipt. Bounded R2 ETag retries merge different participants' concurrent submissions without overwriting another response. An outdated tab for the same participant is rejected for review. Duplicate operations do not add votes.
+- Only downscaled WebP previews are served. Source photo hashes/consent and the request binding/status are checked on every participant read, image load and write; unavailable authority fails closed. Original media, contact details, source provenance and private payout data are never projected.
+- The page removes bearer fragments before loading assets, keeps recovery credentials in tab session storage scoped to the presentation **and participant**, revalidates on back/forward restore, and uses no third-party analytics. The bearer link is an invitation, not identity verification: anyone it is forwarded to can act as that participant. Already viewed images or screenshots cannot be recalled.
+
+### Primary customer: 20% deposit, 80% balance and recovery
+
+The owner may attach an **already issued job invoice** using its Session ID and the exact reviewed set of models it covers. The owner confirms that the invoice corresponds to this selection. The attachment stores only the Session ID, approved model IDs and review time. It is immutable; a different bill cannot silently replace it.
+
+- The Admin service bridge re-reads the unique Session, its exact canonical Client, trusted customer confirmation URL, current Payments Client links, verified ledger and payment evidence. It uses read APIs only. It neither creates a bill nor changes existing deposit policies, activates payments or sends notifications.
+- A quote qualifies only when its authoritative customer total and deposit satisfy **exactly 20% / 80%**. A public job's model compensation is not the customer price. Discount/travel cases, held jobs, ambiguous ownership, cancelled jobs, mismatched amounts or unavailable evidence do not receive a pay button.
+- After the primary customer submits the approved model set, the presentation displays both the deposit and planned 80% balance immediately, with the remaining live balance separately when needed. Balance due timing follows the existing quote (`before_start` / `after_work`) and does not invent a calendar deadline.
+- Only that primary invitation can read payment data. The existing signed `/sigil/pay?t=…` Checkout is opened only after a fresh payable-state read. Pending proof, verified payments and completed balances suppress repeat payment. The underlying Checkout remains the final payment authority.
+- A signed `/sigil/recovery?t=…` link gives the primary customer an existing return/help path for the same job. Rotating an invitation preserves the bound invoice and response. Other participants can continue responding without seeing the payment amount or links.
+- Without an issued invoice, or when the customer's selected set differs from its reviewed coverage, the page truthfully shows that the quote needs review. No amount is calculated from uploaded photos or the recruitment listing. Selecting a model alone never charges money.
+
+### Integration and validation
+
+Reuses `SHORTLIST_STORE` and the existing Images transform under `partner-shortlists/v1/curated/`, without changing the original Partner `#s=...&t=...` lane. The draft's prior member-pages integration and V Final overlay have been removed from this change. Required release components are the existing public-access-worker source check, admin-worker request authority and owner controls, and partner-shortlist-worker with `PUBLIC_JOB_BOARD_SOURCE` binding. No new Worker, route pattern, database, Production deployment or Webflow publication is included.
+
+Focused validation:
+
+```sh
+node --test partner-shortlist-worker/test/*.test.mjs webflow/partner/model-selection/*.test.mjs
+node --test public-access-worker/test/public-job-board-v2.test.mjs admin-worker/curated-selection-payment.test.mjs
+node --test admin-worker/by-your-request-admin.test.mjs admin-worker/applicant-matching.test.mjs
+node --test my-mmd-vfinal-origin/build.test.mjs my-mmd-vfinal-origin/care-back.test.mjs
+```
+
+Before any production release, verify owner authentication, real source media transforms, 3–5 distinct invitation links, simultaneous submissions, per-participant reissue, revoke/expiry and the existing Partner lane on the deployed candidate. Local/CI fixture results do not establish a live customer session.

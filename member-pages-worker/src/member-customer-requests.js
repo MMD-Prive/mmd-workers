@@ -53,14 +53,12 @@ async function handleRequest(request, env, identity) {
   if (request.method === "GET" || request.method === "HEAD") {
     const raw = await listInbox(env, identity.lineUserId, identity.clientId); if (raw === null) return fail(503, "REQUEST_QUEUE_UNAVAILABLE");
     const owned = raw.filter(record => { const data = parsePayload(record?.fields?.payload_json); return data.line_user_id === identity.lineUserId || data.canonical_client_id === identity.clientId; });
-    const curated = await listCuratedPresentations(env, identity, owned);
-    const response = json({ ok: true, authority: "mmd.customer_request_intake.v1", items: owned.map((record) => customerItem(parsePayload(record?.fields?.payload_json))).filter(Boolean).slice(0, MAX_LIST), quota: requestQuota(owned), curated_presentations: curated });
+    const response = json({ ok: true, authority: "mmd.customer_request_intake.v1", items: owned.map((record) => customerItem(parsePayload(record?.fields?.payload_json))).filter(Boolean).slice(0, MAX_LIST), quota: requestQuota(owned) });
     return request.method === "HEAD" ? new Response(null, { status: response.status, headers: response.headers }) : response;
   }
   if (request.method !== "POST") return fail(405, "METHOD_NOT_ALLOWED", { allow: "GET, HEAD, POST" });
   const body = await request.json().catch(() => null);
   if (body?.action === "append_evidence") return appendEvidenceToRequest(body, env, identity);
-  if (body?.action === "curated_presentation") return handleCuratedPresentation(body, env, identity);
   const input = validateRequest(body);
   if (!input.ok) return fail(400, input.code);
   const rawPrior = await listInbox(env, identity.lineUserId, identity.clientId); if (rawPrior === null) return fail(503, "REQUEST_QUEUE_UNAVAILABLE");
@@ -118,43 +116,6 @@ async function handleRequest(request, env, identity) {
   const item = customerItem(payload);
   if (reservation.reserved) await finalizeQuota(env, identity.clientId, quota.month_key, input.data.request_id, reservation.lease, "commit", requestFingerprint(input.data), { ok: true, item, idempotent: false, quota: { ...quota, used: quota.used + 1, remaining: Math.max(0, quota.remaining - 1) } });
   return json({ ok: true, item, idempotent: false, quota: { ...quota, used: quota.used + (input.data.request_type === "your_request" ? 1 : 0), remaining: Math.max(0, quota.remaining - (input.data.request_type === "your_request" ? 1 : 0)) } }, 201);
-}
-
-
-function eligibleCuratedRequests(records, identity) {
-  return records.map(row=>parsePayload(row?.fields?.payload_json)).filter(data=>data.schema==="mmd_customer_request_v1" && data.request_type==="your_request" && data.canonical_client_id===identity.clientId && data.archival!==true && data.status!=="closed" && data.model?.audience==="public" && safeRequestId(data.request_id));
-}
-async function curatedRpc(env, identity, input) {
-  if (!env.CURATED_SELECTIONS?.fetch) return null;
-  try {
-    return await env.CURATED_SELECTIONS.fetch(new Request("https://curated-selection.internal/__internal/curated-selection", {
-      method:"POST",headers:{"content-type":"application/json","x-mmd-service-caller":"member-pages-worker"},
-      body:JSON.stringify({...input,client_id:identity.clientId}),signal:AbortSignal.timeout(20000)
-    }));
-  } catch { return null; }
-}
-async function listCuratedPresentations(env,identity,records) {
-  if(identity.readGraceOnly) return {state:"restricted",items:[]};
-  const ids=[...new Set(eligibleCuratedRequests(records,identity).map(data=>data.request_id))].slice(0,MAX_LIST);
-  if(!ids.length)return {state:"ready",items:[]};
-  const response=await curatedRpc(env,identity,{action:"list",request_ids:ids});
-  const result=await response?.json().catch(()=>null);
-  if(!response?.ok||result?.ok!==true||!Array.isArray(result.items))return {state:"unavailable",items:[]};
-  return {state:"ready",items:result.items.filter(item=>ids.includes(item.request_id))};
-}
-async function handleCuratedPresentation(body,env,identity) {
-  if(identity.readGraceOnly)return fail(403,"VERIFIED_MEMBER_SESSION_REQUIRED");
-  const requestId=safeRequestId(body.request_id);
-  const op=body.operation;
-  if(!requestId||!["view","media","select","share"].includes(op))return fail(400,"INVALID_CURATED_REQUEST");
-  const records=await listInbox(env,identity.lineUserId,identity.clientId);
-  if(records===null)return fail(503,"REQUEST_QUEUE_UNAVAILABLE");
-  const exact=eligibleCuratedRequests(records,identity).filter(data=>data.request_id===requestId);
-  if(exact.length!==1)return fail(404,"REQUEST_NOT_FOUND");
-  const response=await curatedRpc(env,identity,{action:op,request_id:requestId,photo_id:body.photo_id,model_ids:body.model_ids,note:body.note,revision:body.revision,operation_id:body.operation_id});
-  if(!response)return fail(503,"CURATED_PRESENTATION_UNAVAILABLE");
-  if(op==="media"&&response.ok&&(response.headers.get("content-type")||"").split(";")[0]!=="image/webp")return fail(503,"CURATED_PRESENTATION_UNAVAILABLE");
-  return new Response(response.body,{status:response.status,headers:{"content-type":response.headers.get("content-type")||"application/json","cache-control":"no-store, private","x-content-type-options":"nosniff","referrer-policy":"no-referrer"}});
 }
 
 async function appendEvidenceToRequest(body, env, identity) {
@@ -233,7 +194,7 @@ async function verifiedIdentity(request, env) {
   if (BLOCKED_STATES.has(token(session.memberProfile?.membership_status))) return { ok: false, status: 403, code: "MEMBER_REVIEW_REQUIRED" };
   const client = await resolveCanonicalClientForLine(env, lineUserId).catch(() => null);
   if (!client?.id) return { ok: false, status: 409, code: "CANONICAL_CLIENT_UNRESOLVED" };
-  return { ok: true, lineUserId, clientId: client.id, memberProfile: session.memberProfile || {}, readGraceOnly: session.readGraceOnly === true };
+  return { ok: true, lineUserId, clientId: client.id, memberProfile: session.memberProfile || {} };
 }
 
 function validateRequest(body) {

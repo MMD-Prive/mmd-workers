@@ -276,8 +276,3 @@ new_sqlite_classes = ["RememberedLoginDevice"]
 [env.staging.observability]
 enabled = true
 head_sampling_rate = 1
-
-# Curated presentations are scoped by verified customer-request identity.
-[[services]]
-binding = "CURATED_SELECTIONS"
-service = "partner-shortlist-worker"
