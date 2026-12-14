@@ -63,10 +63,16 @@ async function saveBrief(event) {
  finally{
    briefBusy=false;
    if(sequence!==loadSequence||entryJob?.id!==job.id)return;
-   if(saved)showEntry(saved);
-   else q('#jb-brief-save').disabled=false;
    const ok=saved&&Object.keys(fields).every(key=>String(briefValue(saved,key)).trim()===String(fields[key]).trim());
-   q('#jb-brief-status').textContent=ok?'บันทึกบรีฟแล้ว · ลิงก์เดิมใช้ต่อได้':failure==='job_brief_conflict'?'มีการแก้ไขจากอีกแท็บ · โหลดงานใหม่และตรวจบรีฟก่อนส่ง':'ยังยืนยันการแก้บรีฟไม่ได้ · ตรวจข้อความแล้วลองอีกครั้ง';
+   if(ok)showEntry(saved);
+   else {
+     // Preserve typed local changes on a conflict or lost network response.
+     // A newer authoritative revision requires a fresh explicit review.
+     if(saved){entryJob=saved;q('#jb-brief-revision').textContent='Revision '+(Number(saved.public?.brief_revision)||1);}
+     q('#jb-brief-reviewed').checked=false;
+     q('#jb-brief-save').disabled=false;
+   }
+   q('#jb-brief-status').textContent=ok?'บันทึกบรีฟแล้ว · ลิงก์เดิมใช้ต่อได้':failure==='job_brief_conflict'?'มีการแก้ไขจากอีกแท็บ · ข้อความที่พิมพ์ยังอยู่ กรุณาตรวจและยืนยันใหม่':'ยังยืนยันการแก้บรีฟไม่ได้ · ข้อความยังอยู่ กรุณาตรวจอีกครั้ง';
  }
 }
 function entryMode(job){return job.public?.application_entry_mode||(job.public?.world==='public'&&job.public?.listing_kind==='recruitment'?'direct':'my_model')}
