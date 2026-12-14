@@ -12,7 +12,9 @@ routes = []
 MODEL_R5_FOLD_ENABLED = "false"
 
 # The only stage routes considered by this release:
-#   mmdbkk.com/sigil/model/dashboard/r5-qa
+#   mmdbkk.com/sigil/model/dashboard/r5-qa*
 #   mmdbkk.com/sigil/model/dashboard/r5-qa/*
 # Bind those routes separately after reviewing the preserved production baseline.
+# The trailing wildcard includes account=change and LINE callback query strings;
+# an exact path route would send those requests to the production parent route.
 # Do not change the existing /sigil/model/dashboard* or /v1/model/* routes.

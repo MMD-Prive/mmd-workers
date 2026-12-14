@@ -6,6 +6,7 @@ import { MODEL_MEDIA_UPLOAD_JS, MODEL_MEDIA_UPLOAD_CSS } from "./model-media-upl
 import { modelLiffDigitalBootstrapHtml } from "./model-liff-digital-shell.js";
 import { modelDigitalDashboardHtml } from "./model-digital-dashboard.js";
 import { modelDocsVerificationResponse } from "./model-docs-verification-entry.js";
+import { attachModelAccountRecovery, modelAccountResetResponse } from "./model-account-recovery.js";
 
 const WORKER_NAME = "model-dashboard-presentation-worker";
 const UI_PREFIX = "/sigil/model/dashboard";
@@ -654,22 +655,39 @@ export function isModelR5FoldEntry(request, env = {}) {
     .some((name) => Boolean(boundedParam(url, name)))) return false;
   const states = [...url.searchParams.getAll("liff.state"), ...url.searchParams.getAll("liff_state")];
   if (states.length > 1 || states.some((state) => !["", "/"].includes(state.split(/[?#]/, 1)[0]))) return false;
-  return !selectedJobReturnTo(request) && !selectedJobSessionId(request);
+  return boundedParam(url, "account") === "change"
+    || (!selectedJobReturnTo(request) && !selectedJobSessionId(request));
 }
 
 export function liffPrimaryBootstrapHtml(request, env = {}) {
   const environment = resolveLiffEnvironmentFromRequest(request);
-  const jobBoard = resolveJobBoardContextFromRequest(request);
-  return modelLiffDigitalBootstrapHtml({
+  const foldAfterVerify = isModelR5FoldEntry(request, env);
+  const accountChoice = foldAfterVerify && boundedParam(new URL(request.url), "account") === "change";
+  const jobBoard = foldAfterVerify ? null : resolveJobBoardContextFromRequest(request);
+  const html = modelLiffDigitalBootstrapHtml({
     liffId: MODEL_LIFF_IDS[environment],
-    fallback: safeMiniAppUrlForBootstrap(request),
+    fallback: accountChoice
+      ? miniAppPermanentLink(MODEL_LIFF_IDS[environment], new URLSearchParams({ flow: "verify", liff_env: environment }))
+      : safeMiniAppUrlForBootstrap(request),
     sdk: LIFF_SDK_URL,
-    returnTo: jobBoard ? "" : selectedJobReturnTo(request) || modelConsoleReturnTo(request),
-    selectedSessionId: jobBoard ? "" : selectedJobSessionId(request),
+    returnTo: foldAfterVerify || jobBoard ? "" : selectedJobReturnTo(request) || modelConsoleReturnTo(request),
+    selectedSessionId: foldAfterVerify || jobBoard ? "" : selectedJobSessionId(request),
     jobBoard,
     environment,
     mode: "primary",
-    foldAfterVerify: isModelR5FoldEntry(request, env),
+    foldAfterVerify,
+  });
+  if (!foldAfterVerify) return html;
+  const url = new URL(request.url);
+  const verifyUrl = new URL(UI_PREFIX, url.origin);
+  verifyUrl.searchParams.set("flow", "verify");
+  verifyUrl.searchParams.set("source", "model_verify");
+  if (environment !== "published") verifyUrl.searchParams.set("liff_env", environment);
+  return attachModelAccountRecovery(html, {
+    enabled: true,
+    verifyUrl: verifyUrl.href,
+    resetUrl: new URL(UI_PREFIX, url.origin).href,
+    chooseAccount: accountChoice,
   });
 }
 
@@ -1494,6 +1512,11 @@ export default {
     const docsVerification = modelDocsVerificationResponse(request);
     if (docsVerification) return docsVerification;
     const path = normalizePath(new URL(request.url).pathname);
+    if (env?.MODEL_R5_FOLD_ENABLED === "true" && request.method.toUpperCase() === "POST"
+      && [UI_PREFIX, `${UI_PREFIX}/`].includes(new URL(request.url).pathname)) {
+      const url = new URL(request.url);
+      return modelAccountResetResponse(request, { enabled: true, origin: url.origin, path: url.pathname });
+    }
     if (isPartnerLinePrimaryRequest(request)) return partnerLinePrimaryResponse(request);
     // Exact public documents only. Preserve browser host/query; strip credentials
     // from the presentation fetch just as for the canonical dashboard.
@@ -1512,7 +1535,8 @@ export default {
       if (isModelR5FoldEntry(request, env)) {
         // Let the SDK consume the primary callback before exchanging identity.
         // Cookie presence and LINE user-agent are navigation hints, never proof.
-        if (hasLineRedirectContext(request) || isLineInAppBrowser(request) || hasLiffPrimaryBootstrapCookie(request)) {
+        if (boundedParam(new URL(request.url), "account") === "change"
+          || hasLineRedirectContext(request) || isLineInAppBrowser(request) || hasLiffPrimaryBootstrapCookie(request)) {
           return liffPrimaryBootstrapResponse(request, env);
         }
         const handoff = miniAppHandoff(request);
