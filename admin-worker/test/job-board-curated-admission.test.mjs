@@ -406,3 +406,126 @@ test('existing owner review shows supplemental answers and declined consent with
     assert.equal(ordinary.admission_round, undefined, 'a normal intake cannot claim R2 by copying source payload fields');
   });
 });
+
+async function selectedLineBridge({ sameLine = true } = {}) {
+  const f = await fixture({ verified: true }), selectedModel = 'rec00000000000008';
+  const selectedRef = { job_id: JOB, application_ref: 'APP-SELECTED-DUPLICATE' };
+  f.tables.get('Models').set(selectedModel, { id: selectedModel, fields: {
+    model_record_id: 'mdl_selected_other', line_user_id: sameLine ? LINE : `U${'b'.repeat(32)}`,
+  } });
+  const selected = { ...clone(f.original), ...selectedRef,
+    identity: { identity_class: 'VERIFIED_LINE_MODEL', verified_model_record_id: selectedModel } };
+  selected.uploads[0].key = `public-job-board/v2/private-media/${JOB}/${selectedRef.application_ref}/1.jpg`;
+  f.proof.selected = [selectedRef];
+  f.proof.source_candidates.push({ ...selectedRef, photos: [{ slot: 1, sha256: selected.uploads[0].sha256 }] });
+  await f.seed();
+  await f.sourceBucket.put(`public-job-board/v2/applications/${JOB}/${selectedRef.application_ref}.json`, JSON.stringify(selected));
+  await f.sourceBucket.put(`public-job-board/v2/jobs/${JOB}.json`, JSON.stringify(createJobRecord({
+    id: JOB, status: 'published', world: 'public', listing_kind: 'job', title: 'Synthetic identity check', brief: 'Synthetic identity check',
+  })));
+  await f.sourceBucket.delete(`public-job-board/v2/curated-prefills/${f.transfer}.json`);
+  await f.sourceBucket.delete(`public-job-board/v2/curated-finalizations/${FINAL}.json`);
+  const env = { PUBLIC_ACCESS_EVIDENCE: f.sourceBucket, PUBLIC_JOB_BOARD_SIGNING_SECRET: 'local-test-signing-secret-32-characters',
+    INTERNAL_TOKEN: 'owner-test-token', ALLOWED_ORIGINS: 'https://sigil.mmdbkk.com',
+    PARTNER_SHORTLIST: { fetch: async () => json({ ok: true, finalization: f.proof }) },
+    MODEL_AUTH: { fetch: request => handle(request, f.env) } };
+  const finalize = () => handlePublicJobBoardV2Request(new Request('https://public-job-board.internal/__internal/job-board/curated-finalize', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-mmd-service-caller': 'partner-shortlist-worker' }, body: JSON.stringify(f.proof),
+  }), env);
+  const owner = async () => {
+    const response = await handlePublicJobBoardV2Request(new Request(`https://sigil.mmdbkk.com/public/api/jobs/internal/jobs/${JOB}/candidates`, {
+      headers: { 'x-internal-token': 'owner-test-token' },
+    }), env);
+    assert.equal(response.status, 200);
+    return (await response.json()).candidates.find(row => row.application_ref === APP);
+  };
+  const continuation = async (action = 'data', body) => {
+    const prefill = JSON.parse(await (await f.sourceBucket.get(`public-job-board/v2/curated-prefills/${f.transfer}.json`)).text());
+    const url = new URL(prefill.continuation.url);
+    return handlePublicJobBoardV2Request(new Request(url.origin + url.pathname + '/' + action, {
+      method: body ? 'POST' : 'GET', headers: { origin: 'https://sigil.mmdbkk.com', 'content-type': 'application/json',
+        authorization: 'Bearer ' + new URLSearchParams(url.hash.slice(1)).get('t') }, ...(body ? { body: JSON.stringify(body) } : {}),
+    }), env);
+  };
+  const fetcher = f.env.AIRTABLE_FETCH;
+  const lookupUnavailable = value => { f.env.AIRTABLE_FETCH = value ? (url, init) =>
+    new URL(url).pathname.endsWith('/Models/' + selectedModel) ? json({ error: 'fixture_selected_lookup_unavailable' }, 503) : fetcher(url, init) : fetcher; };
+  return { f, env, selectedModel, finalize, owner, continuation, lookupUnavailable };
+}
+
+test('selected identity lookup failure keeps Final pending without R2 writes or a released applicant view; recovery suppresses the duplicate LINE', async () => {
+  const b = await selectedLineBridge(), { f } = b;
+  b.lookupUnavailable(true);
+  await withFetch(f, async () => {
+    const response = await b.finalize(), result = await response.json();
+    assert.equal(response.status, 202); assert.equal(result.released_count, 0); assert.equal(result.pending_count, 1);
+    assert.equal(f.tables.get(TABLE).size, 0); assert.equal(f.tables.get(ASSETS).size, 0);
+    assert.equal(f.targetBucket.writes, 0); assert.equal(f.modelCreates, 0); assert.equal(f.push.length, 0);
+    assert.equal((await b.owner()).curated_application, undefined);
+    const data = await b.continuation(); assert.equal(data.status, 503);
+    assert.deepEqual(await data.json(), { ok: false, error: 'curated_release_pending' });
+    const completion = { operation_id: 'identity-pending-complete-001', future_matching_consent: true, extras: { occupation: 'Fixture' } };
+    assert.equal((await b.continuation('complete', completion)).status, 503);
+    const proofKey = `public-job-board/v2/curated-finalizations/${FINAL}.json`;
+    const frozenProof = await (await f.sourceBucket.get(proofKey)).text();
+    b.lookupUnavailable(false);
+    const recovered = await b.finalize(); assert.equal(recovered.status, 200);
+    assert.equal((await recovered.json()).released_count, 0);
+    assert.equal((await b.owner()).curated_application.queue_state, 'selected');
+    assert.equal((await b.continuation()).status, 409);
+    assert.equal((await b.continuation('complete', completion)).status, 409);
+    assert.equal(f.tables.get(TABLE).size, 0); assert.equal(f.tables.get(ASSETS).size, 0);
+    assert.equal(f.targetBucket.writes, 0); assert.equal(f.push.length, 0);
+    assert.equal(await (await f.sourceBucket.get(proofKey)).text(), frozenProof);
+  });
+});
+
+test('prepare and complete independently recheck selected identities before writes, including a cached earlier admission', async () => {
+  const b = await selectedLineBridge({ sameLine: false }), { f } = b;
+  await withFetch(f, async () => {
+    b.lookupUnavailable(true);
+    assert.equal((await b.finalize()).status, 202);
+    b.lookupUnavailable(false);
+    const prepared = await handle(request(f), f.env); assert.equal(prepared.status, 200);
+    const cached = await prepared.json();
+    await f.sourceBucket.put(`public-job-board/v2/curated-admission-results/${f.transfer}.json`, JSON.stringify({ ...cached, transfer_id: f.transfer }));
+    f.tables.get('Models').get(b.selectedModel).fields.line_user_id = LINE;
+    const before = clone(f.application), mediaWrites = f.targetBucket.writes, patches = f.patches;
+    const completion = { operation_id: 'cached-identity-complete-001', future_matching_consent: true, extras: { occupation: 'Must not save' } };
+    b.lookupUnavailable(true);
+    for (const action of ['prepare', 'complete']) {
+      assert.equal((await handle(request(f, action, action === 'complete' ? completion : {}), f.env)).status, 503);
+    }
+    assert.equal((await b.owner()).curated_application, undefined);
+    assert.equal((await b.continuation()).status, 503);
+    assert.equal((await b.continuation('complete', completion)).status, 503);
+    b.lookupUnavailable(false);
+    for (const action of ['prepare', 'complete']) {
+      const response = await handle(request(f, action, action === 'complete' ? completion : {}), f.env);
+      assert.equal(response.status, 409); assert.equal((await response.json()).error, 'curated_selected_elsewhere');
+    }
+    assert.deepEqual(f.application, before); assert.equal(f.patches, patches); assert.equal(f.targetBucket.writes, mediaWrites);
+    assert.equal(f.tables.get(TABLE).size, 1); assert.equal(f.push.length, 0);
+    assert.equal([...f.sourceBucket.items.keys()].some(key => key.startsWith('public-job-board/v2/curated-completions/')), false);
+  });
+});
+
+test('LINE transport failure remains independent of valid R2 admission and recovers one notification', async () => {
+  const b = await selectedLineBridge({ sameLine: false }), { f } = b;
+  f.responseQueue.push(json({ error: 'fixture_line_unavailable' }, 503));
+  await withFetch(f, async () => {
+    const response = await b.finalize(), result = await response.json();
+    assert.equal(response.status, 202); assert.equal(result.released_count, 1); assert.equal(result.pending_count, 1);
+    assert.equal(f.tables.get(TABLE).size, 1); assert.equal(f.application.fields[F.reviewStatus], 'accepted');
+    assert.equal(f.application.fields[F.intakeStatus], 'approved'); assert.equal(f.targetBucket.writes, 1);
+    assert.equal(f.push.length, 1); assert.equal((await b.owner()).curated_application, undefined);
+    assert.equal((await b.continuation()).status, 503);
+    assert.equal((await drainCuratedReleaseNotices(f.env, Date.now() + 61000)).delivered, 1);
+    const recovered = await b.finalize(); assert.equal(recovered.status, 200);
+    assert.equal((await b.owner()).curated_application.queue_state, 'released');
+    assert.equal((await b.continuation()).status, 200);
+    assert.equal(f.tables.get(TABLE).size, 1); assert.equal(f.targetBucket.writes, 1);
+    assert.equal(f.push.length, 2); assert.equal(f.push[0].retryKey, f.push[1].retryKey);
+    assert.equal((await b.finalize()).status, 200); assert.equal(f.push.length, 2);
+  });
+});
