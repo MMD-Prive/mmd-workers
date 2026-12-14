@@ -6,6 +6,10 @@ This is the existing adapter from [PR #3572](https://github.com/MMD-Prive/mmd-wo
 
 Only `/`, `/profiles`, `/booking`, `/pay/membership`, and `/hall` can install it. All other routes return before DOM work. The approved 2027 mark, Burgundy/Champagne palette, existing links and locale controls remain in place. Profiles keeps `/booking?from=profiles`; Booking keeps `#mmd-request`.
 
+## Header color
+
+The owner's 14 December color adjustment uses deep wine-black `#120c10` at 80% background alpha (`rgba(18,12,16,.8)`). The same fill applies in the base and scoped LV3 override so legacy sticky/open rules cannot replace it. Element opacity stays at 1: logo, navigation and menu button remain opaque. Expanded native/details menus retain opaque ivory backgrounds and dark text; the scoped text rule also overrides Booking's inherited white links.
+
 ## LV3 behavior
 
 - Keep each original header node in its original root, preserving native Home/Membership handlers and delegated locale handlers.
@@ -20,8 +24,8 @@ The script does not read identity/session storage, make API requests, change pay
 
 ## Source and Webflow binding
 
-Immutable LV3 source commit: `1781817c22009c459c69ac805f985d7a713b07be`.
-SHA-384: `sha384-KvxFLaLwluKA0hbr1yhrd8Cdb3vfPy8h5Qut5Yf4JdSkBA5IEHoIoDD90yowTIWq`.
+Immutable LV3 source commit: `7344bb8a4fed8b06a74bc8c425389ddbf09740af`.
+SHA-384: `sha384-wUTo+zC8NAWscprBY2W/6Z7kHS3qGR3AKHoaABdhvUjKbT1fFZ6UvMEctAQ8j+/+`.
 
 Exactly one external script is referenced inside each of the five page Footer blocks, bounded by `MMD_PUBLIC_HEADER_FIVE_3125_START` and `MMD_PUBLIC_HEADER_FIVE_3125_END`. Replace only the source pin and integrity value inside those existing markers. Do not add a second script or overwrite the Site Global Head/Footer. The optional registered-script record is metadata only and is not site-applied.
 
