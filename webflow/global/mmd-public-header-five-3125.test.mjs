@@ -22,7 +22,7 @@ test('only five public routes can install the adapter',()=>{
 test('presentation never owns identity/payment or global Head',()=>{
  assert.doesNotMatch(file,/fetch\s*\(|XMLHttpRequest|document\.cookie|localStorage|sessionStorage|payment-intent|set_site_freeform_code/);
  assert.match(file,/mmd-public-header-five-3125/);
- assert.match(file,/data\.mmdPublicFive/);
+ assert.match(file,/dataset\.mmdPublicFive/);
  assert.match(file,/\/booking\?from=profiles/);
  assert.match(file,/#mmd-request/);
  assert.match(file,/mmd-2027-champagne-gold\.svg/);
