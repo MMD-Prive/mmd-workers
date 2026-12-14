@@ -184,6 +184,47 @@ test("external entry uses the existing MiniApp handoff for the selected environm
   }
 });
 
+test("explicit account choice opens Verify directly and ignores only remembered navigation intent", async () => {
+  const request = new Request(`${root}?account=change`, {
+    headers: { "user-agent": "Mozilla/5.0", cookie: "mmd_model_selected_job_session=sess_synthetic1234; mmd_liff_boot=1" },
+  });
+  assert.equal(isModelR5FoldEntry(request, enabled), true);
+  const response = await worker.fetch(request, enabled);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("location"), null);
+  const html = await response.text();
+  assert.match(html, /id="model-account-switch"/);
+  assert.doesNotMatch(html, /sess_synthetic1234/);
+  const result = await runBootstrap(html);
+  assert.deepEqual(result.events, []);
+  assert.deepEqual(result.requests, []);
+  assert.deepEqual(result.redirects, []);
+  assert.match(result.nodes.status.textContent, /เลือกบัญชี LINE/);
+  for (const suffix of ["&flow=apply", "&intent=job_board&job_id=JOB-123", "&return_to=console"]) {
+    assert.equal(isModelR5FoldEntry(new Request(root + "?account=change" + suffix), enabled), false);
+  }
+});
+
+test("browser session reset is flag-gated and uses strict same-origin POST only", async () => {
+  for (const host of ["mmdbkk.com", "www.mmdbkk.com"]) {
+    const origin = "https://" + host;
+    const url = origin + "/sigil/model/dashboard";
+    const reset = () => new Request(url, { method: "POST", headers: { origin, "x-mmd-account-action": "restart" } });
+    const closed = await worker.fetch(reset(), {});
+    assert.equal(closed.status, 405);
+    assert.equal(closed.headers.get("set-cookie"), null);
+    const response = await worker.fetch(reset(), enabled);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { ok: true, action: "model_browser_session_cleared" });
+    const cookies = response.headers.get("set-cookie");
+    assert.match(cookies, /mmd_model_session_v1=; Path=\/v1\/model; Max-Age=0/);
+    assert.doesNotMatch(cookies, /Domain=|mmd_auth|mmd_member/);
+    const denied = await worker.fetch(new Request(url, { method: "POST", headers: { origin: "https://example.invalid", "x-mmd-account-action": "restart" } }), enabled);
+    assert.equal(denied.status, 403);
+    assert.equal(denied.headers.get("set-cookie"), null);
+  }
+});
+
 test("explicit destinations, work, applications, Wish, PWA and nested Partner routes retain current bootstrap bytes", () => {
   for (const suffix of [
     "?flow=apply", "?flow=other", "?source=model_wish", "?activation=signed",

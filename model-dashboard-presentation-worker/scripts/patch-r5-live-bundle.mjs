@@ -5,9 +5,10 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { attachModelAccountRecovery, modelAccountResetResponse } from "../src/model-account-recovery.js";
 
 export const BASELINE_SHA256 = "9c690fb52be4eb8f25d221402ff76c06b799a373f55119d2b89b516aa7cc017b";
-export const OUTPUT_SHA256 = "9d864568b51f780205658fba057afc1c28fd14be262318e37cfe060b2bbced73";
+export const OUTPUT_SHA256 = "c38c8b11e75f2be3e6d1a38f293869a7f1edf79961174ec59f74d591a32fa164";
 export const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 const genericGuard = String.raw`function isModelR5FoldEntry(request, env = {}) {
@@ -21,10 +22,63 @@ const genericGuard = String.raw`function isModelR5FoldEntry(request, env = {}) {
     .some((name) => Boolean(boundedParam(url, name)))) return false;
   const states = [...url.searchParams.getAll("liff.state"), ...url.searchParams.getAll("liff_state")];
   if (states.length > 1 || states.some((state) => !["", "/"].includes(state.split(/[?#]/, 1)[0]))) return false;
-  return !selectedJobReturnTo(request) && !selectedJobSessionId(request);
+  return boundedParam(url, "account") === "change"
+    || (!selectedJobReturnTo(request) && !selectedJobSessionId(request));
 }
 
 `;
+
+// These exports are deliberately self-contained. Serializing only the reviewed
+// recovery helpers leaves the deployed module and its outer overlay intact.
+const accountRecoveryDeclarations = [attachModelAccountRecovery, modelAccountResetResponse]
+  .map((fn) => fn.toString()).join("\n\n") + "\n\n";
+
+const originalBootstrap = String.raw`function liffPrimaryBootstrapHtml(request) {
+  const environment = resolveLiffEnvironmentFromRequest(request);
+  const jobBoard = resolveJobBoardContextFromRequest(request);
+  return modelLiffDigitalBootstrapHtml({
+    liffId: MODEL_LIFF_IDS[environment],
+    fallback: safeMiniAppUrlForBootstrap(request),
+    sdk: LIFF_SDK_URL,
+    returnTo: jobBoard ? "" : selectedJobReturnTo(request) || modelConsoleReturnTo(request),
+    selectedSessionId: jobBoard ? "" : selectedJobSessionId(request),
+    jobBoard,
+    environment,
+    mode: "primary"
+  });
+}`;
+
+const recoveryBootstrap = String.raw`function liffPrimaryBootstrapHtml(request, env = {}) {
+  const environment = resolveLiffEnvironmentFromRequest(request);
+  const foldAfterVerify = isModelR5FoldEntry(request, env);
+  const accountChoice = foldAfterVerify && boundedParam(new URL(request.url), "account") === "change";
+  const jobBoard = foldAfterVerify ? null : resolveJobBoardContextFromRequest(request);
+  const html = modelLiffDigitalBootstrapHtml({
+    liffId: MODEL_LIFF_IDS[environment],
+    fallback: accountChoice
+      ? miniAppPermanentLink(MODEL_LIFF_IDS[environment], new URLSearchParams({ flow: "verify", liff_env: environment }))
+      : safeMiniAppUrlForBootstrap(request),
+    sdk: LIFF_SDK_URL,
+    returnTo: foldAfterVerify || jobBoard ? "" : selectedJobReturnTo(request) || modelConsoleReturnTo(request),
+    selectedSessionId: foldAfterVerify || jobBoard ? "" : selectedJobSessionId(request),
+    jobBoard,
+    environment,
+    mode: "primary",
+    foldAfterVerify,
+  });
+  if (!foldAfterVerify) return html;
+  const url = new URL(request.url);
+  const verifyUrl = new URL(UI_PREFIX2, url.origin);
+  verifyUrl.searchParams.set("flow", "verify");
+  verifyUrl.searchParams.set("source", "model_verify");
+  if (environment !== "published") verifyUrl.searchParams.set("liff_env", environment);
+  return attachModelAccountRecovery(html, {
+    enabled: true,
+    verifyUrl: verifyUrl.href,
+    resetUrl: new URL(UI_PREFIX2, url.origin).href,
+    chooseAccount: accountChoice,
+  });
+}`;
 
 // Each anchor is searched in the original verified bytes. Edits cannot overlap,
 // and every byte outside these spans is copied directly from the live module.
@@ -54,15 +108,9 @@ const replacements = [
     count: 1,
   },
   {
-    name: "generic-entry-guard-and-bootstrap-env",
-    before: "function liffPrimaryBootstrapHtml(request) {",
-    after: genericGuard + "function liffPrimaryBootstrapHtml(request, env = {}) {",
-    count: 1,
-  },
-  {
-    name: "bootstrap-renderer-option",
-    before: '    environment,\n    mode: "primary"\n  });',
-    after: '    environment,\n    mode: "primary",\n    foldAfterVerify: isModelR5FoldEntry(request, env)\n  });',
+    name: "generic-bootstrap-account-recovery",
+    before: originalBootstrap,
+    after: accountRecoveryDeclarations + genericGuard + recoveryBootstrap,
     count: 1,
   },
   {
@@ -84,11 +132,24 @@ const replacements = [
     count: 3,
   },
   {
+    name: "exact-root-browser-account-reset",
+    before: '    const path = normalizePath(new URL(request.url).pathname);\n    if (isPartnerLinePrimaryRequest(request)) return partnerLinePrimaryResponse(request);',
+    after: `    const path = normalizePath(new URL(request.url).pathname);
+    if (env?.MODEL_R5_FOLD_ENABLED === "true" && request.method.toUpperCase() === "POST"
+      && [UI_PREFIX2, \`\${UI_PREFIX2}/\`].includes(new URL(request.url).pathname)) {
+      const url = new URL(request.url);
+      return modelAccountResetResponse(request, { enabled: true, origin: url.origin, path: url.pathname });
+    }
+    if (isPartnerLinePrimaryRequest(request)) return partnerLinePrimaryResponse(request);`,
+    count: 1,
+  },
+  {
     name: "generic-entry-before-webflow",
     before: "    if (isPresentationUiPath(path)) {\n      if (shouldServeWebflowDashboard(request)) return proxyWebflowDashboard(request);",
     after: `    if (isPresentationUiPath(path)) {
       if (isModelR5FoldEntry(request, env)) {
-        if (hasLineRedirectContext(request) || isLineInAppBrowser(request) || hasLiffPrimaryBootstrapCookie(request)) {
+        if (boundedParam(new URL(request.url), "account") === "change"
+          || hasLineRedirectContext(request) || isLineInAppBrowser(request) || hasLiffPrimaryBootstrapCookie(request)) {
           return liffPrimaryBootstrapResponse(request, env);
         }
         const handoff = miniAppHandoff(request);

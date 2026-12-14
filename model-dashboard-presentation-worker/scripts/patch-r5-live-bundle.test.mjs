@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 
 import { BASELINE_SHA256, OUTPUT_SHA256, buildR5LiveBundle, sha256, writeR5LiveBundle } from "./patch-r5-live-bundle.mjs";
-import { liffPrimaryBootstrapHtml as sourceBootstrap } from "../src/index.js";
+import sourceWorker, { liffPrimaryBootstrapHtml as sourceBootstrap } from "../src/index.js";
 
 // The integration gate requires the actual pinned download, never a reduced
 // fixture or a freshly rebuilt repository bundle. No provider calls are made.
@@ -46,9 +46,9 @@ test("pinned live build is deterministic and applies exactly twelve replacements
   assert.equal(sha256(result.bytes), OUTPUT_SHA256);
   assert.deepEqual(buildR5LiveBundle(baseline), result);
   assert.equal(result.manifest.baseline_bytes, 422441);
-  assert.equal(result.manifest.output_bytes, 424358);
+  assert.equal(result.manifest.output_bytes, 436168);
   assert.equal(result.manifest.edits.length, 12);
-  assert.deepEqual(result.manifest.replacement_counts.map((item) => [item.expected, item.actual]), [[1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [3, 3], [1, 1]]);
+  assert.deepEqual(result.manifest.replacement_counts.map((item) => [item.expected, item.actual]), [[1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [3, 3], [1, 1], [1, 1]]);
   assert.equal(result.manifest.source_rebuild, false);
   assert.deepEqual(Object.keys(candidate).sort(), Object.keys(original).sort());
 });
@@ -75,7 +75,7 @@ test("unknown, modified, truncated and already patched baselines fail closed", (
 });
 
 test("default-off bootstrap and protected explicit contexts match the deployed module exactly", () => {
-  for (const suffix of ["", "?flow=verify", "?liff.state=%3Fflow%3Dverify", "?MODEL_R5_FOLD_ENABLED=true"]) {
+  for (const suffix of ["", "?flow=verify", "?liff.state=%3Fflow%3Dverify", "?MODEL_R5_FOLD_ENABLED=true", "?account=change", "?flow=verify&account=change", "?liff.state=%3Faccount%3Dchange"]) {
     const request = new Request(root + suffix);
     for (const env of [undefined, {}, { MODEL_R5_FOLD_ENABLED: "false" }, { MODEL_R5_FOLD_ENABLED: true }]) {
       assert.equal(candidate.liffPrimaryBootstrapHtml(request, env), original.liffPrimaryBootstrapHtml(request));
@@ -88,9 +88,13 @@ test("default-off bootstrap and protected explicit contexts match the deployed m
     "?liff.state=%2Fpartner-login%3Fflow%3Dverify", "?liff_state=%2Fprofile", "?liff.state=%3Fnext%3D%252Fprofile",
     "?liff.state=%2F&liff_state=%2Fpartner-login",
   ]) {
-    const request = new Request(root + suffix);
-    assert.equal(candidate.liffPrimaryBootstrapHtml(request, enabled), original.liffPrimaryBootstrapHtml(request), suffix);
-    assert.equal(scriptOf(candidate.liffPrimaryBootstrapHtml(request, enabled)), scriptOf(sourceBootstrap(request, enabled)), suffix);
+    const protectedUrl = new URL(root + suffix);
+    for (const chooseAccount of [false, true]) {
+      if (chooseAccount) protectedUrl.searchParams.set("account", "change");
+      const request = new Request(protectedUrl);
+      assert.equal(candidate.liffPrimaryBootstrapHtml(request, enabled), original.liffPrimaryBootstrapHtml(request), request.url);
+      assert.equal(scriptOf(candidate.liffPrimaryBootstrapHtml(request, enabled)), scriptOf(sourceBootstrap(request, enabled)), request.url);
+    }
   }
   for (const cookie of ["mmd_model_selected_job_session=sess_synthetic1234", "mmd_model_selected_job=%2Fsigil%2Fconfirm%2Fjob-model%3Ft%3Dsynthetic"]) {
     const request = new Request(root, { headers: { cookie } });
@@ -113,7 +117,7 @@ test("actual patched callback executes the SDK and successful exchange before Fo
           assert.equal(response.headers.get("location"), null);
           assert.equal(response.headers.get("x-mmd-model-entry"), "liff-primary-preboot-v1");
           const html = await response.text();
-          assert.equal(scriptOf(html), scriptOf(sourceBootstrap(request, enabled)));
+          assert.equal(html, sourceBootstrap(request, enabled));
           const run = await runBootstrap(html, { origin: url.origin });
           assert.deepEqual(run.events, ["init", "ready", "token", "exchange", "redirect"]);
           assert.equal(run.requests[0].url, "/v1/model/liff/exchange");
@@ -128,6 +132,74 @@ test("actual patched callback executes the SDK and successful exchange before Fo
     for (const reply of [{ status: 401, body: { ok: false } }, { status: 202, body: { ok: false, state: "identity_review_required" } }, { status: 202, body: { ok: true } }, { status: 200, body: { ok: true, state: "identity_review_required" } }, { status: 200, body: null }]) {
       assert.deepEqual((await runBootstrap(html, reply)).redirects, []);
     }
+  } finally { globalThis.fetch = oldFetch; }
+});
+
+test("patched account chooser is source-identical, ignores only remembered jobs, and waits for a user action", async () => {
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("unexpected request before account selection"); };
+  try {
+    for (const host of ["mmdbkk.com", "www.mmdbkk.com"]) {
+      for (const suffix of ["?account=change", "?flow=verify&account=change&liff_env=review", "?liff.state=%2F%3Fflow%3Dverify%26account%3Dchange"]) {
+        for (const cookie of ["", "mmd_model_selected_job_session=sess_previous1234; mmd_model_selected_job=%2Fsigil%2Fconfirm%2Fjob-model%3Ft%3Dprevious-job; mmd_model_session_v1=SYNTHETIC_HINT_ONLY"]) {
+          const request = new Request(`https://${host}/sigil/model/dashboard${suffix}`, {
+            headers: { cookie, "user-agent": "Mozilla/5.0 external browser" },
+          });
+          const response = await candidate.default.fetch(request, enabled);
+          assert.equal(response.status, 200);
+          assert.equal(response.headers.get("location"), null);
+          assert.equal(response.headers.get("x-mmd-model-entry"), "liff-primary-preboot-v1");
+          const html = await response.text();
+          assert.equal(html, sourceBootstrap(request, enabled));
+          assert.match(html, /id="model-account-switch"/);
+          assert.match(html, /ใช้ LINE บัญชีอื่น · อีเมล \/ QR/);
+          assert.doesNotMatch(html, /\/v1\/model\/selected-job\/handoff|sess_previous1234|previous-job/);
+          const run = await runBootstrap(html, { origin: new URL(request.url).origin });
+          assert.deepEqual(run.events, []);
+          assert.deepEqual(run.requests, []);
+          assert.deepEqual(run.redirects, []);
+        }
+      }
+    }
+  } finally { globalThis.fetch = oldFetch; }
+});
+
+test("patched reset responds only at the enabled exact root and matches source without calling a backend", async () => {
+  const oldFetch = globalThis.fetch;
+  let networkCalls = 0;
+  globalThis.fetch = async () => { networkCalls += 1; throw new Error("account reset must not call a backend"); };
+  try {
+    for (const origin of ["https://mmdbkk.com", "https://www.mmdbkk.com"]) {
+      for (const ending of ["", "/"]) {
+        const url = `${origin}/sigil/model/dashboard${ending}`;
+        for (const [originHeader, action, expectedStatus] of [[origin, "restart", 200], ["https://untrusted.example", "restart", 403], ["", "restart", 403], [origin, "", 403], [origin, "logout", 403]]) {
+          const headers = { "x-mmd-account-action": action, cookie: "mmd_member_session=SYNTHETIC_UNRELATED; mmd_model_session_v1=SYNTHETIC_MODEL" };
+          if (originHeader) headers.origin = originHeader;
+          const request = new Request(url, { method: "POST", headers });
+          const expected = await sourceWorker.fetch(request.clone(), enabled);
+          const actual = await candidate.default.fetch(request, enabled);
+          assert.equal(actual.status, expectedStatus);
+          assert.equal(actual.status, expected.status);
+          assert.deepEqual([...actual.headers], [...expected.headers]);
+          const body = await actual.text();
+          assert.equal(body, await expected.text());
+          assert.equal(actual.headers.get("cache-control"), "private, no-store");
+          const cookies = actual.headers.get("set-cookie");
+          if (expectedStatus === 200) {
+            assert.deepEqual(JSON.parse(body), { ok: true, action: "model_browser_session_cleared" });
+            assert.equal((cookies.match(/Max-Age=0/g) || []).length, 4);
+            for (const name of ["mmd_model_session_v1", "mmd_liff_boot", "mmd_model_selected_job", "mmd_model_selected_job_session"]) {
+              assert.ok(cookies.includes(`${name}=;`), name);
+            }
+            assert.match(cookies, /mmd_model_session_v1=; Path=\/v1\/model;/);
+            assert.doesNotMatch(cookies, /mmd_member_session|SYNTHETIC/);
+          } else {
+            assert.equal(cookies, null);
+          }
+        }
+      }
+    }
+    assert.equal(networkCalls, 0);
   } finally { globalThis.fetch = oldFetch; }
 });
 
@@ -147,6 +219,17 @@ test("flag-off Webflow response and Partner callback remain deployed behavior", 
     const b = await candidate.default.fetch(partner, enabled);
     assert.equal(await b.text(), await a.text());
     assert.equal(b.headers.get("x-mmd-model-entry"), "partner-liff-primary");
+    for (const [path, env] of [
+      [root, {}], [root, { MODEL_R5_FOLD_ENABLED: "false" }], [root, { MODEL_R5_FOLD_ENABLED: true }],
+      [root + "/profile", enabled], [root + "//", enabled],
+    ]) {
+      const request = new Request(path, { method: "POST", headers: { origin: new URL(path).origin, "x-mmd-account-action": "restart" } });
+      const oldResponse = await original.default.fetch(request.clone(), env);
+      const newResponse = await candidate.default.fetch(request, env);
+      assert.equal(newResponse.status, oldResponse.status);
+      assert.deepEqual([...newResponse.headers], [...oldResponse.headers]);
+      assert.equal(await newResponse.text(), await oldResponse.text());
+    }
   } finally { globalThis.fetch = oldFetch; }
 });
 

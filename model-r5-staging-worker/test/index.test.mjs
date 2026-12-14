@@ -132,7 +132,7 @@ test("only the dedicated staging documents are served and no backend is called o
   }
 });
 
-test("production routes, APIs, unknown paths and mutations remain outside staging ownership", async () => {
+test("production routes, APIs and mutations remain closed outside explicit same-origin account restart", async () => {
   for (const path of [
     "/sigil/model/login", "/sigil/model/dashboard", "/sigil/model/dashboard/profile",
     "/sigil/model/console", "/v1/model/profile", "/v1/model/session/current",
@@ -146,8 +146,9 @@ test("production routes, APIs, unknown paths and mutations remain outside stagin
   for (const method of ["POST", "PATCH", "PUT", "DELETE", "OPTIONS"]) {
     for (const path of [STAGING_ROOT, STAGING_FOLD_ROOT, STAGING_ASSET_PREFIX + "r5-home.css"]) {
       const response = await worker.fetch(request(path, { method }), enabled);
-      assert.equal(response.status, 405, method + " " + path);
-      assert.equal(response.headers.get("allow"), "GET, HEAD");
+      const accountRestartWithoutOrigin = method === "POST" && path === STAGING_ROOT;
+      assert.equal(response.status, accountRestartWithoutOrigin ? 403 : 405, method + " " + path);
+      assert.equal(response.headers.get("allow"), accountRestartWithoutOrigin ? null : "GET, HEAD");
       assert.equal(response.headers.get("set-cookie"), null);
     }
   }
@@ -226,16 +227,17 @@ test("Verify consumes the Published MY MODEL SDK and canonical exchange before i
   assert.doesNotMatch(html, /example\.invalid|sess_SYNTHETIC_PREVIOUS|2012247942-w3oDpgpB|__Host-modelqa/);
 });
 
-test("direct stage adds only its external-login gate and fixed Fold destination to the production script", () => {
+test("direct stage retains the shared recovery script with only fixed stage URLs and its external-login gate", () => {
   const scriptOf = html => html.match(/<script>([\s\S]*?)<\/script>/)[1];
   const production = scriptOf(liffPrimaryBootstrapHtml(new Request(STAGING_ORIGIN + "/sigil/model/dashboard?flow=verify"), enabled));
   const stage = scriptOf(stagingVerifyHtml());
   const destination = 'var dashboard=new URL("/sigil/model/console/fold",window.location.origin);';
-  const afterInit = "      await initializeLine();\n";
-  const nextStatement = "      pill.textContent=";
-  assert.equal(stage.split(afterInit).length, 2);
-  const from = stage.indexOf(afterInit) + afterInit.length;
-  const to = stage.indexOf(nextStatement, from);
+  const start = "\n      /* model-r5-staging-external-login */";
+  const end = "      /* end-model-r5-staging-external-login */";
+  assert.equal(stage.split(start).length, 2);
+  assert.equal(stage.split(end).length, 2);
+  const from = stage.indexOf(start);
+  const to = stage.indexOf(end, from) + end.length;
   assert.ok(to > from);
   const loginGate = stage.slice(from, to);
   assert.match(loginGate, /window\.liff\.login\(\{redirectUri:/);
@@ -243,7 +245,45 @@ test("direct stage adds only its external-login gate and fixed Fold destination 
   assert.doesNotMatch(loginGate, /getIDToken|fetch\(|document\.cookie|withLoginOnExternalBrowser/);
   const withoutLoginGate = stage.slice(0, from) + stage.slice(to);
   assert.equal(production.split(destination).length, 2);
-  assert.equal(withoutLoginGate, production.replace(destination, `var dashboard=new URL(${JSON.stringify(STAGING_FOLD_ROOT)},window.location.origin);`));
+  const expected = production.replace(destination, `var dashboard=new URL(${JSON.stringify(STAGING_FOLD_ROOT)},window.location.origin);`)
+    .replaceAll(JSON.stringify(primaryRoot + "?flow=verify&source=model_verify"), JSON.stringify(STAGING_LOGIN_REDIRECT_URI))
+    .replaceAll(JSON.stringify(primaryRoot), JSON.stringify(STAGING_VERIFY_URL));
+  assert.ok(withoutLoginGate === expected, "stage recovery must remain identical after fixed URL and stage-login substitutions");
+});
+
+test("explicit account chooser shows the same Verify without exchanging or clearing Model identity on GET", async () => {
+  const response = await worker.fetch(request(STAGING_ROOT + "?account=change", {
+    headers: { cookie: "mmd_model_session_v1=SYNTHETIC_EXISTING_SESSION" },
+  }), enabled);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get("set-cookie"), clearNavigationHint);
+  const html = await response.text();
+  assert.match(html, /id="model-account-switch"/);
+  assert.doesNotMatch(html, /SYNTHETIC_EXISTING_SESSION/);
+  const result = await runVerify(html);
+  assert.deepEqual(result.events, []);
+  assert.deepEqual(result.calls, []);
+  assert.deepEqual(result.loginCalls, []);
+  assert.deepEqual(result.redirects, []);
+  assert.match(result.nodes.status.textContent, /เลือกบัญชี LINE/);
+});
+
+test("explicit staging restart expires the browser Model session and old job hints without touching unrelated sessions", async () => {
+  const jar = new CookieJar();
+  jar.setCookieSync("mmd_model_session_v1=SYNTHETIC_MODEL; Path=/v1/model; HttpOnly; Secure; SameSite=Lax", STAGING_ORIGIN);
+  jar.setCookieSync("mmd_liff_boot=1; Path=/; Secure; SameSite=Lax", STAGING_ORIGIN);
+  jar.setCookieSync("mmd_model_selected_job_session=sess_SYNTHETIC_SELECTED; Path=/sigil/model/dashboard; HttpOnly; Secure; SameSite=Lax", STAGING_ORIGIN);
+  jar.setCookieSync("unrelated_session=SYNTHETIC_UNRELATED; Path=/; HttpOnly; Secure; SameSite=Lax", STAGING_ORIGIN);
+  const response = await worker.fetch(request(STAGING_ROOT, {
+    method: "POST", headers: { origin: STAGING_ORIGIN, "x-mmd-account-action": "restart" },
+  }), enabled);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, action: "model_browser_session_cleared" });
+  rememberResponseCookies(jar, response, STAGING_VERIFY_URL);
+  const apiCookies = jar.getCookieStringSync(STAGING_ORIGIN + "/v1/model/profile");
+  assert.doesNotMatch(apiCookies, /mmd_model_session_v1|mmd_liff_boot/);
+  assert.match(apiCookies, /unrelated_session=SYNTHETIC_UNRELATED/);
+  assert.doesNotMatch(jar.getCookieStringSync(primaryRoot), /mmd_model_selected_job_session/);
 });
 
 test("staging refuses a changed template when either insertion anchor is absent or duplicated", () => {

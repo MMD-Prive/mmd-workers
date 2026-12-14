@@ -6,6 +6,10 @@ on:
       - "model-console-page-worker/**"
       - "model-r5-staging-worker/**"
       - "model-dashboard-presentation-worker/src/model-liff-digital-shell.js"
+      - "model-dashboard-presentation-worker/src/model-account-recovery.js"
+      - "model-dashboard-presentation-worker/src/index.js"
+      - "model-dashboard-presentation-worker/model-account-recovery.test.mjs"
+      - "model-dashboard-presentation-worker/model-r5-fold-entry.test.mjs"
       - "r5/worker/**"
       - "package.json"
       - "package-lock.json"
@@ -16,6 +20,10 @@ on:
       - "model-console-page-worker/**"
       - "model-r5-staging-worker/**"
       - "model-dashboard-presentation-worker/src/model-liff-digital-shell.js"
+      - "model-dashboard-presentation-worker/src/model-account-recovery.js"
+      - "model-dashboard-presentation-worker/src/index.js"
+      - "model-dashboard-presentation-worker/model-account-recovery.test.mjs"
+      - "model-dashboard-presentation-worker/model-r5-fold-entry.test.mjs"
       - "r5/worker/**"
       - "package.json"
       - "package-lock.json"
@@ -43,4 +51,4 @@ jobs:
           7dd6e42b4a4dcb292fb4830c8abd134b94ca356a8a9a3d4b5dba51128eae8965  model-console-page-worker/src/artifacts/rollback.html
           SHA256
       - name: Run Console page Worker and Fold integration tests
-        run: node --test model-console-page-worker/test/*.test.mjs model-r5-staging-worker/test/*.test.mjs model-dashboard-presentation-worker/model-r5-fold-entry.test.mjs
+        run: node --test model-console-page-worker/test/*.test.mjs model-r5-staging-worker/test/*.test.mjs model-dashboard-presentation-worker/model-r5-fold-entry.test.mjs model-dashboard-presentation-worker/model-account-recovery.test.mjs
