@@ -16,6 +16,7 @@ const application = { schema: 'mmd_public_job_board_v2.application', job_id: id,
   submission_status: 'submitted', workflow_status: 'candidate_pending_owner', applicant: {
     nickname: 'ตัวอย่าง', available_at: '2026-12-15T18:00+07:00', area: 'สาทร', share_profile_consent: true,
     phone: 'secret-phone', line_id: 'secret-line', referral: 'secret-referral', work_scope: 'พิธีกร',
+    age: 27, height_cm: 180, weight_kg: 72,
   }, uploads: [{ slot: 1, key: 'secret-object-key' }] };
 
 function fixture({ data = payload, job = {}, row = application } = {}) {
@@ -36,8 +37,9 @@ function fixture({ data = payload, job = {}, row = application } = {}) {
       try { return await handleBroadcastOwnerBridge(req, store, api); }
       catch (error) { return Response.json({ ok: false, error: error.message }, { status: error.status || 500 }); }
     } } };
-  const get = (cursor = '', actor = { id: 'owner', role: 'owner' }) => {
+  const get = (cursor = '', actor = { id: 'owner', role: 'owner' }, includeClosed = false) => {
     const params = new URLSearchParams({ match_record: record, job: id, cursor });
+    if (includeClosed) params.set('include_closed', '1');
     return handleByYourRequestAdmin(new Request(origin + path + '?' + params), env, actor);
   };
   return { get, cursors, reads: () => reads };
@@ -73,6 +75,8 @@ test('authenticated request to actual owner bridge returns scoped, paged, stripp
   const data = await first.json();
   assert.equal(data.ok, true);
   assert.equal(data.matches[0].rank, 3);
+  assert.deepEqual([data.matches[0].age, data.matches[0].height_cm, data.matches[0].weight_kg], [27, 180, 72]);
+  assert.equal(data.matches[0].historical, false);
   assert.deepEqual(data.matches[0].media_slots, [1]);
   assert.doesNotMatch(JSON.stringify(data), /secret-|line_id|phone|referral|payload_json/);
   assert.equal((await (await f.get(data.next_cursor)).json()).next_cursor, null);
@@ -94,4 +98,51 @@ test('rejects non-owner access, closed/archival requests, mismatched listings an
     assert.equal((await fixture({ job }).get()).status, 409);
   }
   assert.equal((await fixture({ row: { ...application, job_id: 'other' } }).get()).status, 503);
+});
+
+
+test('closed recruitment reuse honors existing consent without requiring prior owner approval', async () => {
+  const actor = { id: 'owner', role: 'owner' };
+  const job = { status: 'closed' };
+  const reviewed = { ...application, workflow_status: 'owner_approved' };
+  assert.equal((await fixture({ job, row: reviewed }).get()).status, 409);
+  const f = fixture({ job, row: reviewed });
+  const result = await f.get('', actor, true);
+  assert.equal(result.status, 200);
+  const data = await result.json();
+  assert.equal(data.matches.length, 1);
+  assert.equal(data.matches[0].historical, true);
+  assert.equal(data.matches[0].rank, 0);
+  assert.equal((await (await f.get(data.next_cursor, actor, true)).json()).next_cursor, null);
+  assert.doesNotMatch(JSON.stringify(data), /secret-|line_id|phone|referral|payload_json/);
+  for (const workflow_status of ['candidate_pending_owner', 'new_candidate', 'owner_approved', 'bound_after_owner_review']) {
+    const response = await fixture({ job, row: { ...application, workflow_status } }).get('', actor, true);
+    assert.equal(response.status, 200);
+    const matches = (await response.json()).matches;
+    assert.equal(matches.length, 1);
+    assert.equal(matches[0].historical, true);
+    assert.equal(matches[0].rank, 0);
+  }
+  for (const row of [{ ...reviewed, workflow_status: 'owner_rejected' }, { ...reviewed, workflow_status: 'identity_review_required' },
+    { ...reviewed, submission_status: 'draft' },
+    { ...reviewed, applicant: { ...reviewed.applicant, share_profile_consent: false } },
+    { ...reviewed, applicant: { ...reviewed.applicant, share_profile_consent: undefined } }]) {
+    const response = await fixture({ job, row }).get('', actor, true);
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).matches, []);
+  }
+  for (const invalid of [{ status: 'paused' }, { status: 'expired' },
+    { status: 'closed', public: { world: 'private', listing_kind: 'recruitment' } },
+    { status: 'closed', public: { world: 'public', listing_kind: 'job' } }]) {
+    assert.equal((await fixture({ job: invalid, row: reviewed }).get('', actor, true)).status, 409);
+  }
+  assert.equal((await f.get('', { id: 'member', role: 'model' }, true)).status, 403);
+});
+
+test('profile facts remain nullable and are not used to infer rate, appearance or suitability', () => {
+  const row = { ...application, applicant: { ...application.applicant, age: '27', height_cm: 999, weight_kg: null } };
+  const match = matchApplication(row, id, brief);
+  assert.deepEqual([match.age, match.height_cm, match.weight_kg], [null, null, null]);
+  assert.equal(match.rank, 3);
+  assert.equal('rate' in match, false);
 });

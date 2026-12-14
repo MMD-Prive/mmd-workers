@@ -2,6 +2,9 @@ import { ADMIN_BROADCAST_READ_PREFIX, handleAdminBroadcastRead } from './job-boa
 
 const reference = /^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/;
 const reviewable = new Set(['candidate_pending_owner', 'owner_approved', 'bound_after_owner_review', 'new_candidate']);
+// A saved explicit profile-sharing consent remains eligible for owner curation.
+// Closed recruitment is a search option, not a new applicant-consent or approval requirement.
+const profileNumber = (value, min, max) => Number.isInteger(value) && value >= min && value <= max ? value : null;
 const normalizeArea = value => String(value || '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
 
 function bangkokTime(value) {
@@ -28,17 +31,21 @@ export function sourcingBrief(payload) {
   return { spec, budget, start, area };
 }
 
-export function matchApplication(row, jobId, brief) {
+export function matchApplication(row, jobId, brief, { historical = false } = {}) {
   const profile = row?.applicant;
   if (row?.job_id !== jobId || !reference.test(row.application_ref || '') ||
       row.submission_status !== 'submitted' || !reviewable.has(row.workflow_status) ||
       profile?.share_profile_consent !== true) return null;
   const ready = bangkokTime(profile.available_at);
-  if (ready !== null && ready > bangkokTime(brief.start)) return null;
+  if (!historical && ready !== null && ready > bangkokTime(brief.start)) return null;
   const sameArea = normalizeArea(brief.area) === normalizeArea(profile.area);
   return {
     application_ref: row.application_ref,
     nickname: profile.nickname || '',
+    age: profileNumber(profile.age, 18, 100),
+    height_cm: profileNumber(profile.height_cm, 120, 230),
+    weight_kg: profileNumber(profile.weight_kg, 35, 250),
+    historical,
     work_scope: profile.work_scope || '',
     area: profile.area || '',
     available_at: ready === null ? null : profile.available_at,
@@ -46,7 +53,7 @@ export function matchApplication(row, jobId, brief) {
     media_slots: [...new Set((Array.isArray(row.uploads) ? row.uploads : [])
       .map(upload => upload?.slot).filter(slot => Number.isInteger(slot) && slot >= 1 && slot <= 10))],
     // Known readiness first, then exact area within each readiness group.
-    rank: (ready !== null ? 2 : 0) + Number(sameArea),
+    rank: historical ? 0 : (ready !== null ? 2 : 0) + Number(sameArea),
   };
 }
 
@@ -58,6 +65,7 @@ export async function readApplicantMatches(request, env, actor, item) {
   const url = new URL(request.url);
   const jobId = url.searchParams.get('job');
   const cursor = url.searchParams.get('cursor') || '';
+  const includeClosed = url.searchParams.get('include_closed') === '1';
   if (!reference.test(jobId || '') || cursor.length > 2048) return json({ ok: false, error: 'INVALID_REQUEST' }, 400);
   const target = new URL(ADMIN_BROADCAST_READ_PREFIX + '/' + jobId + '/candidates', url.origin);
   target.searchParams.set('page', '1');
@@ -65,11 +73,12 @@ export async function readApplicantMatches(request, env, actor, item) {
   const response = await handleAdminBroadcastRead(new Request(target), env, actor);
   if (!response.ok) return json({ ok: false, error: 'RECRUITMENT_READ_FAILED' }, response.status);
   const { job, candidates, next_cursor } = await response.json();
-  if (job?.id !== jobId || job.status !== 'published' || job.public?.listing_kind !== 'recruitment' ||
+  const historical = includeClosed && job?.status === 'closed';
+  if (job?.id !== jobId || (job.status !== 'published' && !historical) || job.public?.listing_kind !== 'recruitment' ||
       job.public.world !== item.audience) return json({ ok: false, error: 'RECRUITMENT_UNAVAILABLE' }, 409);
   if (!Array.isArray(candidates) || !(next_cursor === null || typeof next_cursor === 'string' && next_cursor)) {
     return json({ ok: false, error: 'RECRUITMENT_PAGE_UNAVAILABLE' }, 503);
   }
-  const matches = candidates.map(row => matchApplication(row, jobId, item.sourcing)).filter(Boolean);
+  const matches = candidates.map(row => matchApplication(row, jobId, item.sourcing, { historical })).filter(Boolean);
   return json({ ok: true, matches, next_cursor });
 }
