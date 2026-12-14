@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 
 test("workerd R2 preserves publish recovery, entry-mode conditional writes and private media", async () => {
   const root = fileURLToPath(new URL("../../", import.meta.url));
-  const files = ["public-access-worker/src/public-job-board-v2.js", "public-access-worker/src/job-board-direct-contact-form.js", "public-access-worker/src/job-board-curated-release.js", "public-access-worker/src/job-board-curated-continuation.js", "public-access-worker/src/job-interest-short-form.js", "public-access-worker/src/job-board-telegram-contact.js", "public-access-worker/src/job-board-telegram-form.js", "public-access-worker/src/job-interest-reassurance.js", "public-access-worker/src/casting-recruitment.js", "public-access-worker/src/casting-location.js", "public-access-worker/src/thai-localities.js", "public-access-worker/src/broadcast-owner-store.js", "shared/model-job-board-links.mjs", "shared/job-board-entry-mode.mjs", "shared/mmd-2027-brand-assets.mjs"];
+  const files = ["public-access-worker/src/public-job-board-v2.js", "public-access-worker/src/job-board-brief-edit.js", "public-access-worker/src/job-board-r5-theme.js", "public-access-worker/src/job-board-direct-contact-form.js", "public-access-worker/src/job-board-curated-release.js", "public-access-worker/src/job-board-curated-continuation.js", "public-access-worker/src/job-interest-short-form.js", "public-access-worker/src/job-board-telegram-contact.js", "public-access-worker/src/job-board-telegram-form.js", "public-access-worker/src/job-interest-reassurance.js", "public-access-worker/src/casting-recruitment.js", "public-access-worker/src/casting-location.js", "public-access-worker/src/thai-localities.js", "public-access-worker/src/broadcast-owner-store.js", "shared/model-job-board-links.mjs", "shared/job-board-entry-mode.mjs", "shared/mmd-2027-brand-assets.mjs"];
   const modules = await Promise.all(files.map(async path => ({ type: "ESModule", path, contents: await readFile(root + path, "utf8") })));
   const mf = new Miniflare({ modulesRoot: root, modules: [{ type: "ESModule", path: "public-access-worker/test-runtime/entry.js", contents: `import { handlePublicJobBoardV2Request } from '../src/public-job-board-v2.js'; export default { fetch: handlePublicJobBoardV2Request };` }, ...modules], compatibilityDate: "2026-07-18", r2Buckets: ["PUBLIC_ACCESS_EVIDENCE"] });
   try {
@@ -96,6 +96,33 @@ test("workerd R2 preserves publish recovery, entry-mode conditional writes and p
     assert.equal((await mf.dispatchFetch(`https://public-job-board.internal/__internal/job-board/jobs/${jobId}/entry-mode`, {
       method: "POST", headers, body: JSON.stringify({ application_entry_mode: "direct", expected_updated_at: results[0].job.updated_at }),
     })).status, 400);
+    // Exercise true workerd/R2 optimistic writes for repeated revisions.
+    const briefUrl = `https://public-job-board.internal/__internal/job-board/jobs/${publicJob.job.id}/brief`;
+    const beforeBrief = await (await bucket.get(entryKey)).json();
+    const amend = (fields, expected) => mf.dispatchFetch(briefUrl, {
+      method: "POST", headers, body: JSON.stringify({fields, reviewed_public_copy: true, expected_updated_at: expected}),
+    });
+    const winner = await Promise.all([
+      amend({title:"งานปรับบรีฟต้นทาง"}, beforeBrief.updated_at),
+      amend({title:"งานแก้จากอีกแท็บ"}, beforeBrief.updated_at),
+    ]);
+    assert.deepEqual(winner.map(r=>r.status).sort(),[200,409]);
+    const afterBrief = await (await bucket.get(entryKey)).json();
+    assert.equal(afterBrief.public.brief_revision,2);
+    assert.equal(afterBrief.public.application_entry_mode,"my_model");
+    assert.equal(afterBrief.short_code,beforeBrief.short_code);
+    assert.equal(afterBrief.protected.source_brief,beforeBrief.protected.source_brief);
+    const repeated = await amend({title:afterBrief.public.title}, beforeBrief.updated_at);
+    assert.equal(repeated.status,200);
+    assert.equal((await repeated.json()).unchanged,true);
+    assert.deepEqual(await (await bucket.get(entryKey)).json(),afterBrief);
+    const next = await amend({venue_name:"สถานที่ใหม่",media_count:6},afterBrief.updated_at);
+    assert.equal(next.status,200);
+    const afterNext = await (await bucket.get(entryKey)).json();
+    assert.equal(afterNext.public.media_requirements.count,6);
+    assert.equal(afterNext.public.brief_revision,3);
+    assert.equal(afterNext.protected.brief_history.length,2);
+    assert.equal((await mf.dispatchFetch("https://mmdbkk.com/j/"+afterNext.short_code)).status,200);
     assert.deepEqual(await (await bucket.get(applicationKey)).json(), application);
 
   } finally { await mf.dispose(); }
