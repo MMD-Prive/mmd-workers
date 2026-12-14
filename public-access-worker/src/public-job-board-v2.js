@@ -4,6 +4,7 @@ import { castingPage, isTarTCasting } from "./casting-recruitment.js";
 import { handleBroadcastOwnerBridge } from "./broadcast-owner-store.js";
 import { buildModelJobBoardBroadcastLink, buildModelJobBoardMiniAppLink, resolveModelJobBoardNext } from "../../shared/model-job-board-links.mjs";
 import { MMD_2027_LOGO } from "../../shared/mmd-2027-brand-assets.mjs";
+import { directContactMarkup } from "./job-board-direct-contact-form.js";
 
 const PREFIX = "/public/api/jobs";
 const SHORT_PREFIX = "/j";
@@ -25,6 +26,9 @@ const CUSTOMER_GENDERS = new Set(["male", "female", "couple", "mixed", "unspecif
 const IMAGE_TYPES = new Map([["image/jpeg", "jpg"], ["image/png", "png"], ["image/webp", "webp"]]);
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_MEDIA = 12;
+const DIRECT_CONTACT_MAX_ATTACHMENTS = 5;
+const DIRECT_CONTACT_MAX_BYTES = 25 * 1024 * 1024;
+const DIRECT_CONTACT_ATTACHMENT_REF = /^DCA-[a-f0-9]{32}$/;
 const VIEWER_EVENT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const VIEWER_RECORD_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const VIEWER_ACTIONS = new Set(["restrict_private", "suspend_session", "ban_job_link", "unban"]);
@@ -82,6 +86,12 @@ export async function handlePublicJobBoardV2Request(request, env = {}) {
     if (request.method === "GET" && parts.length === 2 && parts[1] === "apply") return await renderApplication(request, env, parts[0]);
     if (request.method === "POST" && parts.length === 2 && parts[1] === "interest") return await createInterest(request, env, parts[0]);
     if (request.method === "POST" && parts.length === 2 && parts[1] === "direct-contact") return await submitDirectContact(request, env, parts[0]);
+    if (request.method === "POST" && parts.length === 3 && parts[1] === "direct-contact" && parts[2] === "upload-grant") {
+      return await createDirectContactUploadGrant(request, env, parts[0]);
+    }
+    if (request.method === "PUT" && parts.length === 4 && parts[1] === "direct-contact" && parts[2] === "uploads") {
+      return await acceptDirectContactUpload(request, env, parts[0], parts[3]);
+    }
     if (request.method === "POST" && parts.length === 4 && parts[1] === "applications" && parts[3] === "upload-grant") {
       return await createUploadGrant(request, env, parts[0], parts[2]);
     }
@@ -338,27 +348,8 @@ function renderCastingApplication(job, gate, setCookie) {
   }), 200, setCookie ? { "Set-Cookie": setCookie } : {});
 }
 
-// A discreet inquiry is separate from a job application and does not grant profile-sharing consent.
-function directContactMarkup(jobId) {
-  const endpoint = `${PREFIX}/${encodeURIComponent(jobId)}/direct-contact`;
-  return `<section id="direct-contact" class="direct-contact" aria-labelledby="direct-contact-title">
-  <style>.direct-contact{margin-top:32px;padding-top:22px;border-top:1px solid #a38a6b55}.direct-contact h2{font-size:17px;line-height:1.5;margin:0 0 8px}.direct-contact p,.direct-contact label{font-size:14px;line-height:1.65}.direct-contact .contact-choice{display:flex;align-items:flex-start;gap:10px;cursor:pointer}.direct-contact input[type=checkbox]{flex:0 0 auto;width:20px!important;height:20px!important;min-height:0;margin:3px 0 0;accent-color:#9b763f}.direct-contact input:not([type=checkbox]),.direct-contact textarea{width:100%;min-width:0;font-size:16px}.direct-contact [hidden]{display:none!important}.direct-contact .contact-send{background:transparent;border:1px solid currentColor;color:inherit;min-height:44px;padding:10px 16px;border-radius:8px;font:inherit;cursor:pointer}.direct-contact .contact-send:disabled{opacity:.6}</style>
-  <h2 id="direct-contact-title">สำหรับผู้ที่ต้องการความเป็นส่วนตัวเป็นพิเศษ</h2>
-  <p>เฉพาะบุคคลที่มีชื่อเสียง หรือผู้ที่มีข้อจำกัดในการเปิดเผยโปรไฟล์และไม่สะดวกส่งรูปผ่านแบบฟอร์มปกติ</p>
-  <label class="contact-choice"><input type="checkbox" data-direct-contact-toggle aria-controls="direct-contact-form" aria-expanded="false"><span>ข้าพเจ้าต้องการสอบถามเพิ่มเติมเกี่ยวกับงานประเภทดังกล่าวกับพี่เปอร์โดยตรง</span></label>
-  <form id="direct-contact-form" method="post" action="${esc(endpoint)}" data-direct-contact-form hidden>
-    <label>ชื่อที่สะดวกให้เรียก<input name="nickname" maxlength="80" required autocomplete="nickname"></label>
-    <label>LINE ID<input name="line_id" maxlength="120" autocomplete="off"></label>
-    <label>เบอร์โทร<input name="phone" type="tel" maxlength="40" autocomplete="tel"></label>
-    <p>ระบุ LINE ID หรือเบอร์โทรอย่างใดอย่างหนึ่ง</p>
-    <label>ข้อความที่ต้องการฝากถึงพี่เปอร์<textarea name="message" maxlength="1000" rows="4" required></textarea></label>
-    <p>ข้อมูลนี้ใช้เพื่อให้พี่เปอร์ติดต่อกลับเป็นการส่วนตัวเท่านั้น ไม่ใช่การสมัครงานหรือการยินยอมให้ส่งโปรไฟล์แก่ลูกค้า</p>
-    <button class="contact-send" type="submit">ฝากข้อความให้พี่เปอร์ติดต่อกลับ</button>
-  </form><p data-direct-contact-status role="status" aria-live="polite"></p>
-  <script>(()=>{const section=document.getElementById("direct-contact"),toggle=section.querySelector("[data-direct-contact-toggle]"),form=section.querySelector("[data-direct-contact-form]"),status=section.querySelector("[data-direct-contact-status]"),submit=form.querySelector("button[type=submit]");let busy=false,finished=false;toggle.addEventListener("change",()=>{form.hidden=!toggle.checked;toggle.setAttribute("aria-expanded",String(toggle.checked))});form.addEventListener("submit",async event=>{event.preventDefault();if(busy||finished||!toggle.checked)return;const data=new FormData(form),body={contact_requested:true,nickname:String(data.get("nickname")||"").trim(),line_id:String(data.get("line_id")||"").trim(),phone:String(data.get("phone")||"").trim(),message:String(data.get("message")||"").trim()};if(!body.nickname||!body.message||(!body.line_id&&!body.phone)){status.textContent="กรุณากรอกชื่อ ช่องทางติดต่อ และข้อความให้ครบ";return}busy=true;submit.disabled=true;status.textContent="กำลังฝากข้อความ…";try{const response=await fetch(form.action,{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify(body)}),result=await response.json();if(!response.ok||result.ok!==true)throw Error("contact_failed");finished=true;form.reset();form.hidden=true;toggle.checked=true;toggle.disabled=true;toggle.setAttribute("aria-expanded","false");status.textContent=result.duplicate?"ได้รับข้อความของคุณไว้แล้วครับ":"ได้รับข้อความแล้วครับ พี่เปอร์จะติดต่อกลับเป็นการส่วนตัว"}catch{status.textContent="ยังฝากข้อความไม่สำเร็จ กรุณาลองอีกครั้ง"}finally{busy=false;submit.disabled=finished}})})();</script></section>`;
-}
-
-async function submitDirectContact(request, env, jobId) {
+// Every attachment step rechecks the same live gates as the inquiry itself.
+async function requireDirectContactAccess(request, env, jobId) {
   requireWriteOrigin(request, env);
   const job = await requireJob(env, jobId, { publicOnly: true });
   if (isTarTCasting(job)) throw httpError(404, "direct_contact_unavailable");
@@ -367,23 +358,168 @@ async function submitDirectContact(request, env, jobId) {
   if (!gate && job.public.world !== "public") throw httpError(401, "model_login_required");
   await enforceViewerAccess(env, anon.id, job);
   if (job.public.world === "private" && !(await hasPrivateReveal(request, env, job.id, anon.id))) throw httpError(403, "job_brief_not_opened");
+  const applicationRef = "APP-CONTACT-" + await sha256(`direct-contact:${job.id}:${anon.id}`);
+  return { job, anon, gate, applicationRef };
+}
+
+async function requireUnsentDirectContact(env, jobId, applicationRef) {
+  if (await getJson(env, applicationKey(jobId, applicationRef))) throw httpError(409, "direct_contact_already_submitted");
+}
+
+function directContactAttachmentName(value) {
+  if (value != null && typeof value !== "string") throw httpError(400, "attachment_name_invalid");
+  return clean(String(value || "attachment").replace(/[\\/]/g, "_").replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ""), 160).replace(/^\.+/, "_") || "attachment";
+}
+
+function directContactContentType(value) {
+  const type = typeof value === "string" ? value.split(";", 1)[0].trim().toLowerCase() : "";
+  return type.length <= 127 && /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/.test(type) ? type : "application/octet-stream";
+}
+
+function directContactAttachmentKey(jobId, applicationRef, slot, ref) {
+  return `${STORE_PREFIX}/private-media/${jobId}/${applicationRef}/${slot}-${ref}.bin`;
+}
+
+function directContactUploadKey(kind, jobId, applicationRef, ref) {
+  return `${STORE_PREFIX}/direct-contact-${kind}/${jobId}/${applicationRef}/${ref}.json`;
+}
+
+async function createDirectContactUploadGrant(request, env, jobId) {
+  const { job, applicationRef } = await requireDirectContactAccess(request, env, jobId);
+  await requireUnsentDirectContact(env, job.id, applicationRef);
+  const input = await readJson(request);
+  const slot = boundedInt(input?.slot, 1, DIRECT_CONTACT_MAX_ATTACHMENTS);
+  const size = boundedInt(input?.size, 1, DIRECT_CONTACT_MAX_BYTES);
+  const contentType = directContactContentType(input?.content_type);
+  const name = directContactAttachmentName(input?.name);
+  const ref = "DCA-" + randomHex(16);
+  const exp = Math.floor(Date.now() / 1000) + 10 * 60;
+  const expiresAt = new Date(exp * 1000).toISOString();
+  // The name stays in private storage, never in a signed URL or public response.
+  await putJson(env, directContactUploadKey("grants", job.id, applicationRef, ref), {
+    schema: "mmd_public_job_board_v2.direct_contact_upload_grant", job_id: job.id,
+    application_ref: applicationRef, attachment_ref: ref, slot, name,
+    content_type: contentType, size, expires_at: expiresAt,
+  }, { onlyIfMissing: true });
+  const tokenValue = await signToken(env, { typ: "direct_contact_upload", job_id: job.id, application_ref: applicationRef, attachment_ref: ref, slot, exp });
+  return json({ ok: true, upload: {
+    method: "PUT", url: `${PREFIX}/${encodeURIComponent(job.id)}/direct-contact/uploads/${slot}?token=${encodeURIComponent(tokenValue)}`,
+    content_type: contentType, expires_at: expiresAt,
+  } });
+}
+
+async function readDirectContactUploadBytes(request, limit) {
+  const reader = request.body?.getReader();
+  if (!reader) throw httpError(400, "upload_grant_payload_mismatch");
+  const chunks = []; let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) { await reader.cancel(); throw httpError(413, "attachment_payload_invalid"); }
+    chunks.push(value);
+  }
+  if (total !== limit) throw httpError(400, "upload_grant_payload_mismatch");
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return bytes;
+}
+
+async function directContactStoredFileMatches(env, upload) {
+  const object = typeof env.PUBLIC_ACCESS_EVIDENCE.head === "function"
+    ? await env.PUBLIC_ACCESS_EVIDENCE.head(upload.key) : await env.PUBLIC_ACCESS_EVIDENCE.get(upload.key);
+  return !!object && object.customMetadata?.sha256 === upload.sha256
+    && object.customMetadata?.attachment_ref === upload.attachment_ref
+    && Number(object.customMetadata?.bytes) === upload.bytes
+    && (object.size === undefined || object.size === upload.bytes);
+}
+
+async function acceptDirectContactUpload(request, env, jobId, slotRaw) {
+  const { job, applicationRef } = await requireDirectContactAccess(request, env, jobId);
+  await requireUnsentDirectContact(env, job.id, applicationRef);
+  const slot = boundedInt(slotRaw, 1, DIRECT_CONTACT_MAX_ATTACHMENTS);
+  let grant;
+  try { grant = await verifyToken(env, new URL(request.url).searchParams.get("token") || "", "direct_contact_upload"); }
+  catch (error) { if (Number.isInteger(error?.status)) throw error; throw httpError(401, "signed_token_invalid"); }
+  const ref = grant.attachment_ref;
+  if (grant.job_id !== job.id || grant.application_ref !== applicationRef || Number(grant.slot) !== slot || !DIRECT_CONTACT_ATTACHMENT_REF.test(ref || "")) throw httpError(403, "upload_grant_scope_mismatch");
+  const stored = await getJson(env, directContactUploadKey("grants", job.id, applicationRef, ref));
+  if (stored?.schema !== "mmd_public_job_board_v2.direct_contact_upload_grant" || stored.job_id !== job.id || stored.application_ref !== applicationRef || stored.attachment_ref !== ref || stored.slot !== slot || Date.parse(stored.expires_at) !== Number(grant.exp) * 1000) throw httpError(403, "upload_grant_scope_mismatch");
+  const limit = boundedInt(stored.size, 1, DIRECT_CONTACT_MAX_BYTES);
+  if (directContactContentType(request.headers.get("content-type")) !== stored.content_type) throw httpError(400, "upload_grant_payload_mismatch");
+  const bytes = await readDirectContactUploadBytes(request, limit);
+  // A grant obtained before a job closes or an inquiry sends cannot bypass that change.
+  await requireDirectContactAccess(request, env, job.id);
+  await requireUnsentDirectContact(env, job.id, applicationRef);
+  const digest = await sha256Bytes(bytes);
+  const upload = {
+    slot, kind: "attachment", attachment_ref: ref, name: stored.name,
+    content_type: stored.content_type, bytes: bytes.byteLength, sha256: digest,
+    key: directContactAttachmentKey(job.id, applicationRef, slot, ref),
+  };
+  const saved = await env.PUBLIC_ACCESS_EVIDENCE.put(upload.key, bytes, {
+    onlyIf: { etagDoesNotMatch: "*" }, httpMetadata: { contentType: "application/octet-stream" },
+    customMetadata: { schema: "mmd_public_job_board_v2.private_media", job_id: job.id, application_ref: applicationRef, attachment_ref: ref, slot: String(slot), sha256: digest, bytes: String(upload.bytes) },
+  });
+  if (saved === null && !(await directContactStoredFileMatches(env, upload))) throw httpError(409, "attachment_upload_conflict");
+  const receiptKey = directContactUploadKey("attachments", job.id, applicationRef, ref);
+  const receipt = {
+    schema: "mmd_public_job_board_v2.direct_contact_attachment", job_id: job.id,
+    application_ref: applicationRef, attachment_ref: ref, upload,
+    expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+  };
+  try { await putJson(env, receiptKey, receipt, { onlyIfMissing: true }); }
+  catch (error) {
+    if (error?.message !== "record_already_exists") throw error;
+    const existing = await getJson(env, receiptKey);
+    if (existing?.schema !== receipt.schema || existing.job_id !== job.id || existing.application_ref !== applicationRef || existing.attachment_ref !== ref || JSON.stringify(existing.upload) !== JSON.stringify(upload)) throw httpError(409, "attachment_upload_conflict");
+  }
+  return json({ ok: true, attachment_ref: ref, private: true });
+}
+
+async function resolveDirectContactAttachments(env, jobId, applicationRef, refs) {
+  if (refs === undefined) return [];
+  if (!Array.isArray(refs) || refs.length > DIRECT_CONTACT_MAX_ATTACHMENTS || refs.some(ref => typeof ref !== "string" || !DIRECT_CONTACT_ATTACHMENT_REF.test(ref)) || new Set(refs).size !== refs.length) throw httpError(400, "direct_contact_attachments_invalid");
+  const uploads = [], slots = new Set();
+  for (const ref of refs) {
+    const receipt = await getJson(env, directContactUploadKey("attachments", jobId, applicationRef, ref));
+    if (receipt?.schema !== "mmd_public_job_board_v2.direct_contact_attachment" || receipt.job_id !== jobId || receipt.application_ref !== applicationRef || receipt.attachment_ref !== ref) throw httpError(403, "direct_contact_attachment_unavailable");
+    if (!Number.isFinite(Date.parse(receipt.expires_at)) || Date.parse(receipt.expires_at) <= Date.now()) throw httpError(410, "direct_contact_attachment_expired");
+    const upload = receipt.upload;
+    if (!upload || upload.kind !== "attachment" || upload.attachment_ref !== ref || !Number.isInteger(upload.slot) || upload.slot < 1 || upload.slot > DIRECT_CONTACT_MAX_ATTACHMENTS || slots.has(upload.slot) || upload.key !== directContactAttachmentKey(jobId, applicationRef, upload.slot, ref) || !Number.isInteger(upload.bytes) || upload.bytes < 1 || upload.bytes > DIRECT_CONTACT_MAX_BYTES || !/^[a-f0-9]{64}$/.test(upload.sha256 || "") || directContactAttachmentName(upload.name) !== upload.name || directContactContentType(upload.content_type) !== upload.content_type) throw httpError(400, "direct_contact_attachments_invalid");
+    if (!(await directContactStoredFileMatches(env, upload))) throw httpError(409, "direct_contact_attachment_unavailable");
+    slots.add(upload.slot);
+    uploads.push(upload);
+  }
+  return uploads.sort((a, b) => a.slot - b.slot);
+}
+
+// A discreet inquiry is separate from a job application and does not grant profile-sharing consent.
+async function submitDirectContact(request, env, jobId) {
+  const { job, gate, applicationRef } = await requireDirectContactAccess(request, env, jobId);
   const input = await readJson(request);
   if (input?.contact_requested !== true) throw httpError(400, "direct_contact_confirmation_required");
   for (const field of ["nickname", "line_id", "phone", "message"]) if (input[field] != null && typeof input[field] !== "string") throw httpError(400, "direct_contact_fields_invalid");
   const nickname = clean(input.nickname, 80), lineId = clean(input.line_id, 120), phone = clean(input.phone, 40), message = cleanMultiline(input.message, 1000);
   if (!nickname || (!lineId && !phone) || !message) throw httpError(400, "direct_contact_fields_required");
   // Separate deterministic reference: retries cannot duplicate or overwrite a normal application.
-  const applicationRef = "APP-CONTACT-" + await sha256(`direct-contact:${job.id}:${anon.id}`);
   const key = applicationKey(job.id, applicationRef);
+  const existing = await getJson(env, key);
+  if (existing) {
+    if (existing.schema !== "mmd_public_job_board_v2.application" || existing.job_id !== job.id || existing.application_ref !== applicationRef || existing.application_kind !== "direct_contact") throw httpError(409, "direct_contact_conflict");
+    return json({ ok: true, contact_ref: applicationRef, duplicate: true }, 200);
+  }
+  const uploads = await resolveDirectContactAttachments(env, job.id, applicationRef, input.attachments);
   const now = new Date().toISOString();
   const record = {
     schema: "mmd_public_job_board_v2.application", application_ref: applicationRef, job_id: job.id,
     application_kind: "direct_contact", created_at: now, updated_at: now, submission_status: "submitted",
-    workflow_status: "direct_contact_pending_owner", media_status: "not_requested", owner_decision: null,
+    workflow_status: "direct_contact_pending_owner", media_status: uploads.length ? "media_received" : "not_requested", owner_decision: null,
     owner_notification: { state: "pending", channel: "telegram" },
     identity: { identity_class: gate ? "VERIFIED_LINE_MODEL" : "UNVERIFIED_CANDIDATE", verified_model_record_id: gate?.model_record_id || null, claim: null },
     applicant: { nickname, line_id: lineId, phone, direct_contact_message: message, contact_requested: true, share_profile_consent: false },
-    uploads: [], controls: { auto_bind: false, auto_rate: false, auto_book: false, auto_reply: false },
+    uploads, controls: { auto_bind: false, auto_rate: false, auto_book: false, auto_reply: false },
   };
   try { await putJson(env, key, record, { onlyIfMissing: true }); }
   catch (error) {
@@ -1291,8 +1427,9 @@ async function enforceModelBoardGate(request, env, parts = []) {
   if (parts.length >= 2 && parts[0] && !["internal", "events", "data"].includes(parts[0])) {
     const isForm = request.method === "GET" && parts.length === 2 && parts[1] === "apply";
     const isInterest = request.method === "POST" && parts.length === 2 && ["interest", "direct-contact"].includes(parts[1]);
+    const isDirectContactUpload = parts[1] === "direct-contact" && ((request.method === "POST" && parts.length === 3 && parts[2] === "upload-grant") || (request.method === "PUT" && parts.length === 4 && parts[2] === "uploads"));
     const isApplication = parts[1] === "applications" && ((request.method === "POST" && parts.length === 4 && ["upload-grant", "submit"].includes(parts[3])) || (request.method === "PUT" && parts.length === 5 && parts[3] === "uploads"));
-    if (isForm || isInterest || isApplication) {
+    if (isForm || isInterest || isDirectContactUpload || isApplication) {
       const job = await requireJob(env, parts[0], { publicOnly: true });
       if (job.public.world === "public" && await readAnonymousSession(request, env)) {
         if (isApplication) {

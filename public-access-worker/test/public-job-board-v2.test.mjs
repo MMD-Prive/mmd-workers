@@ -1023,9 +1023,15 @@ test("discreet inquiry appears only after the main application CTA and saves own
   const mainCTA = html.indexOf(">ฝากลงชื่อ และส่งรูปโปรไฟล์</a>");
   const inquiry = html.indexOf('id="direct-contact"');
   assert.ok(mainCTA >= 0 && inquiry > mainCTA);
-  assert.match(html, /เฉพาะบุคคลที่มีชื่อเสียง/);
-  assert.match(html, /ต้องการสอบถามเพิ่มเติมเกี่ยวกับงานประเภทดังกล่าว/);
-  assert.match(html, /data-direct-contact-form hidden/);
+  assert.match(html, /<details id="direct-contact" class="direct-contact">/);
+  assert.doesNotMatch(html, /<details[^>]+id="direct-contact"[^>]*\bopen\b/);
+  assert.match(html, /<summary[^>]*data-direct-contact-toggle[^>]*aria-expanded="false"/);
+  assert.match(html, /data-direct-contact-label>สำหรับคนที่ต้องการความเป็นส่วนตัว<\/span>/);
+  assert.match(html, /data-contact-symbol aria-hidden="true">\+<\/span>/);
+  assert.ok(html.indexOf('id="direct-contact-panel"') > html.indexOf("</summary>"));
+  assert.match(html, /name="attachments" type="file" multiple data-direct-contact-files/);
+  assert.doesNotMatch(html, /name="attachments"[^>]*(?:\srequired|\saccept=)/);
+  assert.match(html, /ข้อมูลและไฟล์ใช้เพื่อให้พี่เปอร์ติดต่อกลับเป็นการส่วนตัวเท่านั้น/);
   for (const match of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) if(match[1].includes("data-direct-contact-toggle")) assert.doesNotThrow(()=>new Function(match[1]));
   const payload = {contact_requested:true,nickname:"QA Only",line_id:"fixture-contact",message:"Test callback only"};
   const post = (body, headers={cookie}) => call(testEnv,prefix+"/direct-contact",{method:"POST",headers,body});

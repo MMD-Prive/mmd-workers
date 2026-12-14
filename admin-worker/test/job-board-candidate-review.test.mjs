@@ -50,9 +50,9 @@ test('review is injected only on successful Job Board HTML, leaves composer and 
 });
 
 test('admin bridge forwards authenticated video range and preserves partial response headers',async()=>{
- const env={PUBLIC_JOB_BOARD_WORKER:{fetch:async r=>{assert.equal(r.headers.get('range'),'bytes=1-2');assert.match(r.headers.get('x-mmd-owner-scope'),/^[a-f0-9]{64}$/);return new Response(new Uint8Array([2,3]),{status:206,headers:{'content-type':'video/mp4','accept-ranges':'bytes','content-range':'bytes 1-2/4','content-length':'2'}})}}};
+ const env={PUBLIC_JOB_BOARD_WORKER:{fetch:async r=>{assert.equal(r.headers.get('range'),'bytes=1-2');assert.match(r.headers.get('x-mmd-owner-scope'),/^[a-f0-9]{64}$/);return new Response(new Uint8Array([2,3]),{status:206,headers:{'content-type':'video/mp4','accept-ranges':'bytes','content-range':'bytes 1-2/4','content-length':'2','content-disposition':'inline; filename="clip.mp4"','content-security-policy':"default-src 'none'; sandbox"}})}}};
  const r=await handleAdminBroadcastRead(new Request('https://mmdbkk.com/v1/admin/jobs/broadcast/JOB-TEST/candidates/APP-TEST/media/9',{headers:{range:'bytes=1-2'}}),env,{id:'test-admin',role:'admin'});
- assert.equal(r.status,206);assert.equal(r.headers.get('content-range'),'bytes 1-2/4');assert.equal(r.headers.get('content-length'),'2');assert.equal(r.headers.get('cache-control'),'no-store, private');assert.deepEqual([...new Uint8Array(await r.arrayBuffer())],[2,3]);
+ assert.equal(r.status,206);assert.equal(r.headers.get('content-range'),'bytes 1-2/4');assert.equal(r.headers.get('content-length'),'2');assert.equal(r.headers.get('cache-control'),'no-store, private');assert.equal(r.headers.get('content-disposition'),'inline; filename="clip.mp4"');assert.equal(r.headers.get('content-security-policy'),"default-src 'none'; sandbox");assert.deepEqual([...new Uint8Array(await r.arrayBuffer())],[2,3]);
 });
 
 test('confidential callback has a separate owner review label, message and no profile-sharing implication',async()=>{
@@ -78,4 +78,81 @@ test('callback alert gateway rejects public and unclaimed requests without sendi
  assert.equal((await handleJobBoardContactAlert(req('model-auth.internal','public-access-worker'),env)).status,409);
  assert.equal(sends,0);
  const html=jobBoardCandidateReview();assert.match(html,/Telegram:/);assert.match(html,/ส่ง Telegram แล้ว/);assert.match(html,/deepLinkJob/);
+});
+
+function contactFixture(world='public') {
+ const f=fixture(world),ref='APP-CONTACT-'+'a'.repeat(64);
+ f.rows.delete(f.appKey);
+ f.application={...f.application,application_ref:ref,application_kind:'direct_contact',workflow_status:'direct_contact_pending_owner',applicant:{...f.application.applicant,direct_contact_message:'Please review privately',share_profile_consent:false},uploads:[]};
+ for(const [index,content_type] of ['image/png','video/mp4','audio/mpeg','application/pdf','text/html'].entries()){
+  const slot=index+1,attachment_ref='DCA-'+String(slot).repeat(32);
+  const upload={slot,kind:'attachment',attachment_ref,name:slot===5?'<img src=x onerror=alert(1)>.html':'ไฟล์เพิ่มเติม '+slot,content_type,bytes:3,sha256:'b'.repeat(64),key:'public-job-board/v2/private-media/JOB-TEST-ONE/'+ref+'/'+slot+'-'+attachment_ref+'.bin'};
+  f.application.uploads.push(upload);f.rows.set(upload.key,new Uint8Array([slot,7,8]));
+ }
+ f.appKey='public-job-board/v2/applications/JOB-TEST-ONE/'+ref+'.json';f.rows.set(f.appKey,JSON.stringify(f.application));
+ return f;
+}
+
+test('owner callback review opens safe media and downloads arbitrary files without executable same-origin content',async()=>{
+ for(const world of ['public','private']){
+  const f=contactFixture(world),ref=f.application.application_ref;
+  const saved=(await (await f.read()).json()).candidates;
+  assert.equal(saved.length,1);assert.equal(saved[0].applicant.share_profile_consent,false);
+  for(const u of f.application.uploads){
+   const r=await f.read('/'+ref+'/media/'+u.slot);assert.equal(r.status,200);
+   assert.equal(r.headers.get('cache-control'),'no-store, private');assert.equal(r.headers.get('x-content-type-options'),'nosniff');assert.equal(r.headers.get('cross-origin-resource-policy'),'same-origin');assert.equal(r.headers.get('content-security-policy'),"default-src 'none'; sandbox");
+   assert.equal(r.headers.get('content-type'),u.slot<=3?u.content_type:'application/octet-stream');
+   assert.match(r.headers.get('content-disposition'),u.slot<=3?/^inline;/:/^attachment;/);
+   assert.ok(r.headers.get('content-disposition').includes(encodeURIComponent(u.name).replace(/[!'()*]/g,c=>c==='!'?c:'%'+c.charCodeAt(0).toString(16).toUpperCase())));
+   assert.deepEqual([...new Uint8Array(await r.arrayBuffer())],[u.slot,7,8]);
+  }
+  for(const type of ['image/svg+xml','application/zip','application/x-custom-format','text/javascript']){
+   const a=structuredClone(f.application);a.uploads[0].content_type=type;a.uploads[0].name='folder/unsafe\r\nname\u202efile.bin';f.rows.set(f.appKey,JSON.stringify(a));
+   const r=await f.read('/'+ref+'/media/1');assert.equal(r.status,200);assert.equal(r.headers.get('content-type'),'application/octet-stream');assert.match(r.headers.get('content-disposition'),/^attachment;/);assert.doesNotMatch(r.headers.get('content-disposition'),/[\r\n\u202e]/);
+  }
+  assert.equal(f.writes(),0);
+ }
+});
+
+test('callback attachments keep owner authorization and exact job, application, slot and immutable object scope',async()=>{
+ const f=contactFixture(),ref=f.application.application_ref,path='/'+ref+'/media/1';
+ for(const actor of [null,{id:'model',role:'model'}])assert.equal((await f.read(path,actor)).status,401);
+ assert.equal((await f.read('/APP-CONTACT-'+'b'.repeat(64)+'/media/1')).status,404);
+ for(const change of [a=>a.job_id='JOB-OTHER',a=>a.submission_status='draft',a=>a.application_kind='ordinary',a=>a.uploads[0].kind='photo',a=>a.uploads[0].attachment_ref='DCA-'+'c'.repeat(32),a=>a.uploads[0].key=a.uploads[0].key.replace('/JOB-TEST-ONE/','/JOB-OTHER/'),a=>a.uploads[0].key=a.uploads[0].key.replace(ref,'APP-CONTACT-'+'c'.repeat(64)),a=>a.uploads[0].key=a.uploads[0].key.replace('/1-DCA-','/2-DCA-'),a=>a.uploads[0].key+='/../file.bin']){
+  const a=structuredClone(f.application);change(a);f.rows.set(f.appKey,JSON.stringify(a));assert.equal((await f.read(path)).status,404);
+ }
+ const a=structuredClone(f.application);a.uploads[0].slot=6;f.rows.set(f.appKey,JSON.stringify(a));assert.equal((await f.read('/'+ref+'/media/6')).status,404);
+ assert.equal(f.writes(),0);
+});
+
+test('actual owner review script renders contact attachments with literal filenames and authenticated media links', {timeout:2000}, async()=>{
+ const f=contactFixture(),created=[];
+ let complete;const rendered=new Promise(resolve=>{complete=resolve;});
+ class Node {
+  constructor(tag){this.tagName=tag.toUpperCase();this.children=[];this.style={};this.listeners={};this._text='';created.push(this);}
+  append(...nodes){for(const node of nodes){if(node.parent){node.parent.children=node.parent.children.filter(x=>x!==node);}node.parent=this;this.children.push(node);}if(this.onAppend)this.onAppend();}
+  replaceChildren(...nodes){this.children=[];this.append(...nodes);}
+  addEventListener(type,fn){this.listeners[type]=fn;}
+  set innerHTML(value){this.markup=value;if(this.tagName==='ARTICLE'&&value.includes('jb-media')){const media=new Node('div');media.className='jb-media';this.append(media);}}
+  get innerHTML(){return this.markup||'';}
+  set textContent(value){this._text=String(value);this.children=[];}
+  get textContent(){return this._text+this.children.map(x=>x.textContent).join('');}
+  querySelector(selector){return this.children.find(x=>selector==='.jb-media'&&x.className==='jb-media')||null;}
+ }
+ const controls=Object.fromEntries(['#jb-jobs','#jb-status','#jb-select','#jb-more','#jb-search','#jb-id','#jb-results'].map(id=>[id,new Node('div')]));
+ controls['#jb-results'].onAppend=()=>{if(controls['#jb-results'].children.length)complete();};
+ const root={querySelector:selector=>controls[selector]},document={getElementById:id=>id==='jb-review'?root:null,createElement:tag=>new Node(tag)};
+ const fetch=async(url,options)=>{assert.equal(url,'/v1/admin/jobs/broadcast/JOB-TEST-ONE/candidates');assert.equal(options.credentials,'same-origin');assert.equal(options.cache,'no-store');return Response.json({ok:true,job:{public:{title:'Test job'}},candidates:[f.application]});};
+ const script=jobBoardCandidateReview().match(/<script>([\s\S]*)<\/script>/)[1];
+ new Function('document','fetch','location',script)(document,fetch,{search:'?job_id=JOB-TEST-ONE'});
+ await rendered;
+ const figures=created.filter(n=>n.tagName==='FIGURE');assert.equal(figures.length,5);
+ assert.equal(created.filter(n=>n.tagName==='IMG').length,1);assert.equal(created.filter(n=>n.tagName==='VIDEO').length,1);assert.equal(created.filter(n=>n.tagName==='AUDIO').length,1);
+ assert.equal(created.filter(n=>['IFRAME','OBJECT','EMBED','SCRIPT'].includes(n.tagName)).length,0);
+ for(const [index,figure] of figures.entries()){
+  const upload=f.application.uploads[index],label=figure.children.find(n=>n.tagName==='FIGCAPTION'),link=figure.children.find(n=>n.tagName==='A');
+  assert.equal(label.textContent,upload.name);assert.equal(link.href,'/v1/admin/jobs/broadcast/JOB-TEST-ONE/candidates/'+f.application.application_ref+'/media/'+upload.slot);assert.equal(link.rel,'noopener');assert.equal(link.target,'_blank');assert.equal(link.textContent,index<3?'เปิดไฟล์ขนาดเต็ม':'ดาวน์โหลดไฟล์');
+ }
+ assert.equal(created.some(n=>n.innerHTML.includes('<img src=x')),false);
+ assert.match(controls['#jb-results'].textContent,/ห้ามใช้เพื่อเสนอโปรไฟล์แก่ลูกค้า/);
 });

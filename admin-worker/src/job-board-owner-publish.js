@@ -97,7 +97,7 @@ async function bridge(request, env, actor, path, body) {
     }));
     if (/^jobs\/[^/]+\/candidates\/[^/]+\/media\/\d+$/.test(path) && upstream.ok) {
       const headers = new Headers({ "content-type": upstream.headers.get("content-type") || "application/octet-stream", "cache-control": "no-store, private", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin" });
-      for (const name of ["accept-ranges", "content-range", "content-length"]) {
+      for (const name of ["accept-ranges", "content-range", "content-length", "content-disposition", "content-security-policy"]) {
         if (upstream.headers.has(name)) headers.set(name, upstream.headers.get(name));
       }
       return new Response(upstream.body, { status: upstream.status, headers });

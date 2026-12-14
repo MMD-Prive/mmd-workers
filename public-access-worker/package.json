@@ -3,6 +3,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test:job-board": "node --test test/public-job-board-v2.test.mjs"
+    "test:job-board": "node --test test/public-job-board-v2.test.mjs test/direct-contact-attachments.test.mjs"
   }
 }
