@@ -133,6 +133,42 @@ export function publicBudgetFloorError(input = {}, budget = normalizeBudget(inpu
   return "";
 }
 
+export function publicBookingBudgetError(input = {}) {
+  // Public intake needs an explicit amount or a known legacy band. Empty
+  // numeric controls are normal when an existing client selects a band.
+  const amounts = ["budget_thb", "budget", "budget_max_thb"]
+    .map((field) => input[field])
+    .filter((value) => value !== undefined && value !== null &&
+      !(typeof value === "string" && value.trim() === ""));
+  if (input.budget_band !== undefined && input.budget_band !== null &&
+      typeof input.budget_band !== "string") return "public_budget_invalid";
+  if (!amounts.length) {
+    if (input.budget_band === undefined || input.budget_band === null ||
+        (typeof input.budget_band === "string" && input.budget_band.trim() === "")) return "budget_required";
+    const budget = normalizeBudget(input);
+    if (!budget.provided) return "public_budget_invalid";
+    return publicBudgetFloorError(input, budget);
+  }
+
+  let amount;
+  for (const raw of amounts) {
+    if (typeof raw !== "number" && typeof raw !== "string") return "public_budget_invalid";
+    if (typeof raw === "string" && !/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.0+)?$/.test(raw.trim())) {
+      return "public_budget_invalid";
+    }
+    const value = typeof raw === "number" ? raw : Number(raw.trim().replace(/,/g, ""));
+    if (!Number.isSafeInteger(value)) return "public_budget_invalid";
+    if (value < PUBLIC_MODEL_MIN_BUDGET_THB) return "public_budget_below_minimum";
+    if (amount !== undefined && amount !== value) return "public_budget_invalid";
+    amount = value;
+  }
+  // Keep the existing parser and storage unchanged; aliases may not silently
+  // resolve to a different amount after validation.
+  const budget = normalizeBudget(input);
+  if (!budget.provided || budget.max_thb !== amount) return "public_budget_invalid";
+  return publicBudgetFloorError(input, budget);
+}
+
 export function priceFitsBudget(price, budget = {}) {
   if (!budget?.provided || !Number.isFinite(Number(price))) return true;
   const amount = Number(price);
