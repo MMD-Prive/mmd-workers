@@ -4,6 +4,7 @@ import { verifyImmigrateMutation } from './immigrate-production-gate.mjs';
 
 const ACCOUNT = 'b176eda1172b741fd2e58904cc9d77c5';
 const WORKER = 'immigrate-worker';
+const VERSION_METADATA_BINDING = 'IMMIGRATE_WORKER_VERSION';
 const SECRET_BINDINGS = [
   'AIRTABLE_API_KEY', 'AUTH_SERVICE_IMMIGRATE_TO_PAYMENTS', 'BROWSER_GATE_PASSWORD',
   'CONFIRM_KEY', '/eV6h915fcEk4jqqk8Fb5GlMfxZM8f7VzMplGdENwsE=', 'INTERNAL_TOKEN',
@@ -34,8 +35,10 @@ export function parseImmigrateWorkerConfig(source) {
   }
   const service = source.match(/\[\[services\]\][^\[]*?binding\s*=\s*"([^"]+)"[^\[]*?service\s*=\s*"([^"]+)"/)?.slice(1);
   const assetBinding = source.match(/^binding\s*=\s*"([^"]+)"/m)?.[1];
+  const versionMetadataBinding = source.match(/\[version_metadata\][^\[]*?binding\s*=\s*"([^"]+)"/)?.[1];
   if (!service || !assetBinding) fail('Worker asset or service binding config is incomplete');
-  return { worker, compatibilityDate, vars, service: { name: service[0], service: service[1] }, assetBinding };
+  if (versionMetadataBinding !== VERSION_METADATA_BINDING) fail('Worker version metadata binding must be IMMIGRATE_WORKER_VERSION');
+  return { worker, compatibilityDate, vars, service: { name: service[0], service: service[1] }, assetBinding, versionMetadataBinding };
 }
 
 function expectedBindingSignature(config) {
@@ -44,6 +47,7 @@ function expectedBindingSignature(config) {
     ...Object.entries(expectedVars).map(([name, text]) => ({ name, type: 'plain_text', text })),
     ...SECRET_BINDINGS.map(name => ({ name, type: 'secret_text' })),
     { name: config.assetBinding, type: 'assets' },
+    { name: config.versionMetadataBinding, type: 'version_metadata' },
     { name: config.service.name, type: 'service', service: config.service.service, environment: 'production' },
   ].map(binding => JSON.stringify(binding)).sort();
 }

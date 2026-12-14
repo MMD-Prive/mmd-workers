@@ -1,8 +1,10 @@
 // Standalone participant-scoped presentation on the existing selection route.
 // No member session, account selector or third-party script is loaded here.
+export const CURATED_BANGKOK_EVENING_IMAGE = "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6abe018f9cd0657b75e96242_Bangkok%2027.webp";
 export function curatedPresentationPage(nonce, logo) {
   const attribute = value => String(value).replace(/[&"<>]/g, c => ({'&':'&amp;','"':'&quot;','<':'&lt;','>':'&gt;'}[c]));
   const scriptLogo = JSON.stringify(String(logo)).replace(/</g, '\\u003c');
+  const scriptBangkok = JSON.stringify(CURATED_BANGKOK_EVENING_IMAGE).replace(/</g, '\\u003c');
   return `<!doctype html>
 <html lang="th" data-mmd-presentation="standalone">
 <head>
@@ -24,25 +26,41 @@ export function curatedPresentationPage(nonce, logo) {
 :root{--accent:#8f2636;--brown:#8f2636;--line:#dfcfc4}.top{background:linear-gradient(110deg,#30251f 28%,#762936)}body{background-image:radial-gradient(ellipse at 100% 12%,#8f263608,transparent 52%)}main{padding-top:18px}h1{font-size:28px;margin:4px 0 10px}.person{background:transparent;padding:0;font-size:12px;color:var(--muted)}.role-note{font-size:12px;color:var(--muted);margin:3px 0 14px}.timing{position:relative;margin:12px 0 0;padding:13px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card)}.timing:before{content:"";position:absolute;left:14px;top:-1px;width:40px;border-top:2px solid var(--accent)}.timing>div+div{border-top:1px solid var(--line);margin-top:10px;padding-top:9px}.timing dt{font-size:11px;color:var(--muted)}.timing dd{margin:2px 0 0;font-size:14px;font-weight:600;overflow-wrap:anywhere}.timing .deadline-value{font-size:12px;font-weight:400}.brief{margin:12px 0 16px;padding:0 14px}.brief summary{font-size:13px;font-weight:400;min-height:44px;display:flex;justify-content:space-between;align-items:center;list-style:none}.brief summary:after{content:"+";font-size:18px;color:var(--accent)}.brief[open] summary:after{content:"−"}.brief summary::-webkit-details-marker{display:none}.brief-copy{font-size:14px}.brief[open]{padding-bottom:10px}.brief .muted{font-size:12px}.section-heading{margin:15px 0 3px}.section-heading h2{font-size:19px}.section-heading .muted{font-size:12px}#instructions{font-size:12px;margin:0 0 10px}.grid{gap:10px}.model-media{position:relative}.photo-open{aspect-ratio:4/5}.photo-open img{object-fit:cover}.interest-star{position:absolute;top:7px;right:7px;display:grid;place-items:center;min-width:44px;min-height:44px;padding:0;border-radius:50%;background:#fffdf8eb;border-color:#fffdf8;color:var(--accent);font-size:26px;line-height:1;box-shadow:0 2px 7px #382a2114}.interest-star[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff7e8}.card-body{padding:10px}.card h3{font-size:17px}.metrics{font-size:11px;min-height:18px;margin:3px 0 8px}.choose{min-height:44px;font-size:12px}.card.selected{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}.card.selected .choose,.primary{background:var(--accent);border-color:var(--accent);color:#fff7e8}.section-note{font-size:11px;margin:10px 0 0}.answers{margin-top:20px;padding-top:18px}.answers h2{font-size:20px}.answers .muted{font-size:12px}.answer-note{margin:10px 0}.answer-note summary{font-size:13px;min-height:44px;cursor:pointer;color:var(--muted)}.answer-note textarea{min-height:86px}.no-match{font-size:14px;padding:8px 0}.ranked{margin:8px 0}.ranked li{font-size:14px;padding:6px 0}.workflow{margin:16px 0 0;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:0 14px}.workflow>summary{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:46px;font-size:13px;cursor:pointer;list-style:none}.workflow>summary::-webkit-details-marker{display:none}.workflow>summary:after{content:"+";font-size:18px;color:var(--accent)}.workflow[open]>summary:after{content:"−"}.workflow-body{padding-bottom:14px}.workflow p{font-size:12px;color:var(--muted);overflow-wrap:anywhere}.workflow-buttons{display:grid;gap:8px;margin-top:10px}.workflow-buttons button{font-size:13px}.workflow-count{font-size:11px;color:var(--muted);white-space:nowrap;margin-left:auto}.workflow-status{font-size:12px;color:var(--accent);margin:10px 0;overflow-wrap:anywhere}.review-needed,.deadline-closed{margin:12px 0;padding:10px 12px;border-left:2px solid var(--accent);background:#8f263608;color:var(--accent);font-size:13px}.request-form{padding:18px}.request-form h2{font-size:20px}.request-form p{font-size:13px;color:var(--muted)}.request-form label{font-size:13px;display:block;margin:12px 0 6px}.request-form textarea{min-height:96px}.request-form .form-actions button{font-size:13px}.request-form .status{min-height:0}.share-note{margin-top:12px}.share-note p{font-size:12px}.share-note summary{font-size:13px;min-height:44px;cursor:pointer}.footer{font-size:11px;line-height:1.7;margin-top:20px}.sticky{padding-top:9px;padding-bottom:calc(9px + env(safe-area-inset-bottom))}.sticky-meta strong{font-size:14px}.sticky-meta small{font-size:11px}.sticky-inner{gap:10px}.final-actions{margin-top:14px}.final-actions p{font-size:12px}.final-actions>button{font-size:14px}.payment-panel{padding:16px}.payment-panel h2{font-size:20px}.payment-panel .payment-copy{font-size:13px}
 @media(max-width:350px){.wrap{width:calc(100% - 24px)}h1{font-size:25px}.top img{width:106px}.card-body{padding:9px}.card h3{font-size:16px}.metrics{font-size:10px}.choose{font-size:11px}.timing{padding:12px}.timing dd{font-size:13px}.timing .deadline-value{font-size:11px}.workflow-count{font-size:10px}.sticky button{font-size:12px;padding:10px 12px}}
 @media(prefers-reduced-motion:no-preference){button{transition:background-color .16s ease,border-color .16s ease}.card{transition:border-color .16s ease,box-shadow .16s ease}}
+.curated-intro{margin:3px 0 6px;color:var(--accent);font-size:17px;font-weight:600;line-height:1.55}.brand-signoff{max-width:700px;margin:20px auto 0;padding-top:18px;border-top:1px solid var(--line);text-align:center}.brand-signoff p{margin:0;color:var(--accent);font-size:13px;letter-spacing:.015em}.brand-signoff a{display:inline-flex;align-items:center;min-height:44px;font-size:12px;letter-spacing:.06em;text-decoration:none;text-underline-offset:4px}.brand-signoff a:hover{text-decoration:underline}
 .respondent{margin:14px 0}.respondent label{font-size:13px}.respondent input[type=text]{display:block;width:100%;min-height:46px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-size:16px}.respondent .muted{font-size:11px}.contact-note{margin:8px 0 0}.contact-note>summary{font-size:12px;min-height:44px;cursor:pointer;color:var(--muted)}.contact-permission{display:flex;gap:9px;align-items:flex-start;margin:10px 0;font-size:12px!important;line-height:1.6}.contact-permission input{width:18px;height:18px;margin:2px 0 0;flex-shrink:0;accent-color:var(--accent)}.contact-state{font-size:12px;color:var(--green)}.contact-remove{min-height:44px;font-size:12px;padding:7px 10px;background:transparent}.share-note{border-top:1px solid var(--line);padding-top:4px}.share-slots{display:grid;gap:8px;margin:10px 0}.share-slot{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card)}.share-slot strong{display:block;font-size:13px;overflow-wrap:anywhere}.share-slot small{font-size:11px;color:var(--muted);display:block}.share-slot button{font-size:12px;padding:8px 10px;max-width:145px}.share-ready{padding:12px;border-left:2px solid var(--accent);background:#8f263608}.share-ready p{overflow-wrap:anywhere}.share-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.share-actions button{flex:1;font-size:12px;min-width:115px}.share-manual textarea{min-height:92px;font-size:12px;overflow-wrap:anywhere}.share-note .status{font-size:12px}.share-refresh,.share-retry{min-height:44px;font-size:12px;margin-top:8px}.share-deadline{color:var(--muted)}
+
+body{position:relative;isolation:isolate}.city-backdrop{position:absolute;z-index:-1;inset:68px 0 auto;height:680px;overflow:hidden;pointer-events:none}.city-backdrop img{width:100%;height:100%;object-fit:cover;object-position:center 44%;opacity:.2}.city-backdrop:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#f4efe62e,#f4efe6 92%),linear-gradient(90deg,#f4efe630,#f4efe6dc 28%,#f4efe6f0 72%,#f4efe630)}.city-backdrop:before{content:"";position:absolute;z-index:1;inset:28px 34px 70px;border:1px solid #8f26361c;border-radius:30px}.journey-progress{max-width:700px;margin:0 auto 17px}.journey-progress ol{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));list-style:none;padding:0;margin:0;gap:7px}.journey-progress li{min-width:0;padding:8px 2px;border-bottom:1px solid var(--line);color:var(--muted);font-size:11px;text-align:center;line-height:1.5}.journey-progress li[aria-current=step]{border-bottom:2px solid var(--accent);color:var(--accent);font-weight:600}.journey-step{max-width:760px;margin:auto;scroll-margin-top:16px}.journey-step h1:focus,.journey-step h2:focus{outline:0}.journey-step h1:focus-visible,.journey-step h2:focus-visible{outline:2px solid var(--accent);outline-offset:5px}.journey-step .answers{margin-top:0;padding-top:0;border-top:0}.intro-card{position:relative;isolation:isolate;min-height:440px;overflow:hidden;border:1px solid #d7bda5;border-radius:20px;background:var(--card);display:flex;align-items:flex-end;padding:25px}.intro-art{position:absolute;inset:0;z-index:-1;pointer-events:none}.intro-art img{width:100%;height:100%;object-fit:cover;object-position:61% center}.intro-art:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#f4efe609 8%,#f4efe624 34%,#fffdf8ec 67%,#fffdf8 100%)}.intro-card:after{content:"";position:absolute;inset:12px;border:1px solid #f5e2b590;border-radius:12px;pointer-events:none}.intro-copy{position:relative;z-index:1;width:100%;padding-top:130px}.intro-copy h1{max-width:390px;font-size:27px;line-height:1.45;margin:5px 0 10px;color:var(--ink)}.intro-copy h1 span{display:block}.intro-copy .kicker{color:var(--accent)}.intro-copy>p:not(.kicker){font-size:13px;color:var(--muted);max-width:430px;margin:7px 0}.intro-job{margin-top:17px;padding-top:13px;border-top:1px solid #8f26362b}.intro-job strong{display:block;font-size:15px;font-weight:600;overflow-wrap:anywhere}.intro-job p{font-size:12px;color:var(--muted);margin:4px 0 0}.selection-rules{margin:15px 0 0;padding:13px 15px;border-left:2px solid var(--accent);background:#fffdf8c9}.selection-rules h2{font-size:14px}.selection-rules ul{font-size:12px;color:var(--muted);line-height:1.7;margin:7px 0 0;padding-left:18px}.selection-rules li+li{margin-top:5px}#status,#workflow-retry{max-width:700px;margin-left:auto;margin-right:auto}#status:not(:empty){margin-top:0;margin-bottom:13px}#workflow-retry{margin-bottom:13px;font-size:13px}.sticky-inner #step-back{font-size:12px;min-height:44px;padding:8px 11px}.sticky-inner #review{min-height:44px;font-size:13px}.journey-step .section-heading{margin-top:0}.journey-step .share-note{margin:0 0 12px}.journey-step .payment-panel{margin-top:18px}.journey-step .brand-signoff{margin-top:16px}
+@media(min-width:700px){.intro-card{min-height:420px;padding:32px}.intro-art img{object-position:center 38%}.intro-art:after{background:linear-gradient(90deg,#fffdf8ec 0%,#fffdf8cf 43%,#fffdf818 78%),linear-gradient(0deg,#fffdf8d9,transparent 60%)}.intro-copy{padding-top:100px;max-width:440px}.intro-copy h1{font-size:32px}.intro-card:before{content:"";position:absolute;inset:24px 23px 24px 65%;border-top:1px solid #f5e2b5aa;border-right:1px solid #f5e2b5aa;border-radius:0 9px 0 0}.city-backdrop img{opacity:.32}}
+@media(max-width:350px){.journey-progress ol{gap:4px}.journey-progress li{font-size:10px}.intro-card{min-height:415px;padding:21px}.intro-copy h1{font-size:25px}.intro-copy>p:not(.kicker){font-size:12px}.intro-job strong{font-size:14px}.intro-job p{font-size:11px}.sticky-inner{gap:7px}.sticky-inner #review{font-size:12px;padding:9px 11px}.sticky-meta strong{font-size:12px}.sticky-meta small{font-size:10px}.city-backdrop:before{inset:25px 11px 80px;border-radius:18px}}
+@media(prefers-reduced-motion:no-preference){.journey-step:not([hidden]){animation:journey-in .16s ease-out}@keyframes journey-in{from{opacity:.7;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}}
 </style>
 </head>
 <body>
 <header class="top"><div class="wrap top-row"><img id="brand-logo" width="118" height="44" alt="MMD Privé"><span>CURATED<br>SELECTION</span></div></header>
+<div class="city-backdrop" aria-hidden="true"><img data-bangkok-art alt="" referrerpolicy="no-referrer" decoding="async"></div>
 <main class="wrap">
   <section id="gate" class="gate"><p class="kicker">CURATED SELECTION</p><h1 id="gate-title">กำลังเปิด Presentation</h1><p id="gate-copy" role="status" aria-live="polite">กำลังตรวจลิงก์สำหรับคุณ…</p><button id="retry" type="button" hidden>ลองเปิดอีกครั้ง</button><noscript><p>เปิด JavaScript เพื่อดูโปรไฟล์และส่งคำตอบ</p></noscript></section>
   <div id="workspace" hidden>
-    <p class="kicker">SELECTED FOR YOUR REQUEST</p><h1 id="heading"></h1>
+    <nav class="journey-progress" aria-label="ขั้นตอนการเลือก"><ol><li data-journey-marker="0" aria-current="step">เริ่มต้น</li><li data-journey-marker="1">1 · รายละเอียด</li><li data-journey-marker="2">2 · เลือก</li><li data-journey-marker="3">3 · ส่งคำตอบ</li></ol></nav>
+    <p id="status" class="status" role="status" aria-live="polite"></p><button id="workflow-retry" type="button" hidden>ตรวจและส่งคำขอเดิมอีกครั้ง</button>
+    <p id="deadline-closed" class="deadline-closed" role="status" hidden></p><p id="review-needed" class="review-needed" hidden></p>
+    <section id="journey-intro" class="journey-step" data-journey-step="0" aria-labelledby="intro-heading"><div class="intro-card"><div class="intro-art" aria-hidden="true"><img data-bangkok-art alt="" referrerpolicy="no-referrer" decoding="async"></div><div class="intro-copy"><p class="kicker">CURATED SELECTION · MMD PRIVÉ</p><h1 id="intro-heading" tabindex="-1">คนที่ใช่ <span>สำหรับช่วงเวลาของคุณ</span></h1><p>ดูรายละเอียด แล้วค่อยเลือกคนที่สนใจในแบบของคุณ</p><div class="intro-job"><strong id="intro-job-title"></strong><p id="intro-job-time"></p></div></div></div></section>
+    <section id="journey-details" class="journey-step" data-journey-step="1" aria-labelledby="heading" hidden>
+    <p class="kicker">1 · รายละเอียดและกำหนดเวลา</p><h1 id="heading" tabindex="-1"></h1>
     <p class="person" id="participant-label"></p><p id="role-note" class="role-note"></p>
     <dl class="timing"><div><dt>วัน–เวลางาน</dt><dd id="job-schedule">รอยืนยันวันและเวลา</dd></div><div><dt>เพื่อนส่งตัวเลือกภายใน</dt><dd id="friend-deadline" class="deadline-value"></dd></div><div><dt>ลูกค้าส่งข้อสรุปกลับ MMD ภายใน</dt><dd id="customer-deadline" class="deadline-value"></dd></div></dl>
-    <p id="deadline-closed" class="deadline-closed" role="status" hidden></p><p id="review-needed" class="review-needed" hidden></p>
     <details class="brief"><summary>โจทย์และรายละเอียดงาน</summary><p id="brief-copy" class="brief-copy"></p><div id="personal-brief" class="personal" hidden><strong>สิ่งที่อยากได้สำหรับคุณ</strong><p id="personal-copy" class="brief-copy"></p></div><p class="muted" id="expires"></p></details>
+    <section class="selection-rules" aria-labelledby="rules-heading"><h2 id="rules-heading">กติกาสั้น ๆ</h2><ul><li id="rules-selection"></li><li id="rules-role"></li><li>ความสนใจยังไม่ใช่การยืนยันคิว ราคา หรือการจอง</li></ul></section>
+    </section>
+    <section id="journey-choices" class="journey-step" data-journey-step="2" aria-labelledby="models-heading" hidden>
     <details id="share-guide" class="share-note" hidden><summary>สร้างลิงก์ / แชร์ให้เพื่อน</summary><p>เลือกชื่อเพื่อนเพื่อเตรียมลิงก์เฉพาะของคนนั้น แล้วกดแชร์หรือคัดลอก ลิงก์เดิมใช้ต่อได้</p><p id="share-deadline" class="share-deadline"></p><div id="share-slots" class="share-slots"></div><div id="share-ready" class="share-ready" hidden><p id="share-recipient"></p><div class="share-actions"><button id="share-native" class="primary" type="button">แชร์ให้เพื่อน</button><button id="share-copy" type="button">คัดลอกลิงก์</button></div><div id="share-manual" class="share-manual" hidden><label class="field-label" for="share-url">ลิงก์เฉพาะของเพื่อนคนนี้</label><textarea id="share-url" rows="3" readonly autocomplete="off" aria-describedby="share-manual-help"></textarea><p id="share-manual-help">แตะค้างที่ลิงก์แล้วเลือกคัดลอก เพื่อนใช้ลิงก์นี้ส่งคำตอบของตัวเอง</p></div></div><p id="share-status" class="status" role="status" aria-live="polite"></p><button id="share-refresh" class="share-refresh" type="button">ตรวจลิงก์เพื่อนอีกครั้ง</button><button id="share-retry" class="share-retry" type="button" hidden>ตรวจคำขอสร้างลิงก์เดิมอีกครั้ง</button></details>
-    <div class="section-heading"><h2>ตัวเลือกสำหรับคุณ</h2><p id="model-count" class="muted"></p></div>
+    <div class="section-heading"><h2 id="models-heading" tabindex="-1">ตัวเลือกสำหรับคุณ</h2><p id="model-count" class="muted"></p></div>
     <p id="instructions" class="muted"></p><div id="models" class="grid"></div>
     <p class="section-note">แตะรูปเพื่อเปิดดูทั้งหมด · โปรไฟล์ผ่านการคัดเบื้องต้น ความพร้อมและรายละเอียดงานต้องยืนยันอีกครั้ง</p>
+    </section>
+    <section id="journey-review" class="journey-step" data-journey-step="3" aria-labelledby="answers-heading" hidden>
     <section id="answers" class="answers" aria-labelledby="answers-heading">
-      <div class="answer-title"><h2 id="answers-heading">คำตอบของคุณ</h2><button id="edit" type="button" hidden>แก้ไขคำตอบ</button></div>
+      <div class="answer-title"><h2 id="answers-heading" tabindex="-1">คำตอบของคุณ</h2><button id="edit" type="button" hidden>แก้ไขคำตอบ</button></div>
       <p id="answer-state" class="muted"></p><ol id="ranked" class="ranked" aria-label="อันดับที่สนใจ"></ol>
       <p id="empty-choice" class="empty-choice">ยังไม่ได้เลือกคนที่สนใจ</p>
       <label class="no-match"><input id="no-match" type="checkbox"><span>ยังไม่มีคนที่ตรงโจทย์</span></label>
@@ -54,7 +72,6 @@ export function curatedPresentationPage(nonce, logo) {
       <p id="draft-note" class="muted" hidden>หากบันทึกเป็นร่าง คำตอบเดิมจะพักไว้จนกว่าคุณจะส่งคำตอบอีกครั้ง</p>
       <div id="final-actions" class="final-actions" hidden><p id="final-state" role="status"></p><button id="finalize-open" type="button" class="primary">ยืนยันตัวเลือกสุดท้าย</button><p id="final-help" class="muted">ยืนยันแล้วแก้ไขไม่ได้ และจะปล่อยคิวคนที่ไม่ได้เลือก</p></div>
       <details id="primary-workflow" class="workflow" hidden><summary>ปรับตัวเลือก / ขอเช็กคิว <span id="revision-count" class="workflow-count"></span></summary><div class="workflow-body"><p id="revision-state"></p><div class="workflow-buttons"><button id="revision-open" type="button">ขอปรับหรือเพิ่มตัวเลือก</button><button id="tbc-open" type="button">ขอเช็กคิวคนที่เลือก · TBC</button><button id="tbc-cancel" type="button" hidden>ยกเลิกคำขอ TBC</button></div><p id="tbc-state"></p><p>คำขอ TBC เป็นความสนใจระหว่างตรวจคิว ยังไม่ใช่การยืนยันคิวหรือการจอง</p><p id="workflow-status" class="workflow-status" role="status" aria-live="polite"></p></div></details>
-      <p id="status" class="status" role="status" aria-live="polite"></p><button id="workflow-retry" type="button" hidden>ตรวจและส่งคำขอเดิมอีกครั้ง</button>
     </section>
     <section id="payment-next-step" class="payment-panel" data-curated-payment aria-labelledby="payment-heading" hidden>
       <p class="kicker">YOUR BOOKING</p><h2 id="payment-heading">ขั้นต่อไปของงานคุณ</h2><p id="payment-summary" class="payment-copy" role="status" aria-live="polite"></p>
@@ -63,19 +80,21 @@ export function curatedPresentationPage(nonce, logo) {
       <div class="payment-actions"><button id="payment-continue" class="primary" type="button" hidden>ไปชำระเงิน</button><button id="payment-refresh" type="button">ตรวจสถานะอีกครั้ง</button></div><a id="payment-recovery" class="payment-recovery" rel="noreferrer" hidden>ติดตามงาน / แจ้งปัญหา</a>
     </section>
     <p id="selection-footer" class="footer">คำตอบนี้เป็นของคุณคนเดียว แก้ไขได้จนกว่าลิงก์จะหมดอายุ การเลือกยังไม่ใช่การยืนยันงาน ราคา หรือการชำระเงิน โปรดเก็บลิงก์ รูป และข้อมูลไว้เพื่อการพิจารณางานนี้</p>
+    <footer class="brand-signoff" aria-label="MMD Privé"><p>Discreet by desire, Elegant by choice.</p><a href="https://mmdbkk.com/" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">mmdbkk.com</a></footer>
+    </section>
   </div>
 </main>
-<aside id="sticky" class="sticky" hidden><div class="wrap sticky-inner"><div class="sticky-meta"><strong id="selection-count"></strong><small id="selection-hint"></small></div><button id="review" class="primary" type="button">ตรวจคำตอบ</button></div></aside>
+<aside id="sticky" class="sticky" hidden><div class="wrap sticky-inner"><button id="step-back" type="button" hidden>ย้อนกลับ</button><div class="sticky-meta"><strong id="selection-count"></strong><small id="selection-hint"></small></div><button id="review" class="primary" type="button">ตรวจคำตอบ</button></div></aside>
 <dialog id="photos" aria-labelledby="photos-heading"><div class="dialog-head"><h2 id="photos-heading"></h2><button id="close-photos" type="button" aria-label="ปิดรูปทั้งหมด">×</button></div><div id="gallery" class="gallery"></div><p class="gallery-caption">รูปสำหรับพิจารณางานนี้เท่านั้น</p></dialog>
 <dialog id="final-confirm" aria-labelledby="final-confirm-heading" aria-describedby="final-confirm-copy"><div class="final-confirm-body"><h2 id="final-confirm-heading">ยืนยันตัวเลือกสุดท้าย</h2><p id="final-confirm-choices"></p><p id="final-confirm-copy">เมื่อยืนยันแล้วจะแก้ไขไม่ได้ และคนที่ไม่ได้เลือกจะได้รับแจ้งปล่อยคิว</p><div class="final-confirm-actions"><button id="final-cancel" type="button">กลับไปตรวจ</button><button id="final-confirm-submit" type="button" class="primary">ยืนยันตัวเลือกสุดท้าย</button></div></div></dialog>
 <dialog id="revision-dialog" aria-labelledby="revision-heading"><div class="request-form"><h2 id="revision-heading">ขอปรับหรือเพิ่มตัวเลือก</h2><p id="revision-help"></p><label for="revision-note">อยากปรับหรือเพิ่มแบบไหน</label><textarea id="revision-note" maxlength="2000" placeholder="เช่น อยากได้บุคลิกขี้เล่นขึ้น หรือขอดูคนเพิ่มเติม"></textarea><p id="revision-error" class="status" role="status"></p><div class="form-actions"><button id="revision-cancel" type="button">กลับไปเลือก</button><button id="revision-submit" type="button" class="primary">ส่งคำขอปรับ</button></div></div></dialog>
 <dialog id="tbc-dialog" aria-labelledby="tbc-heading"><div class="request-form"><h2 id="tbc-heading">ขอเช็กคิว · TBC</h2><p id="tbc-choices"></p><p>ส่งความสนใจให้ MMD ตรวจคิวก่อน ยังไม่มีการยืนยันคิวหรือการจองจากคำขอนี้</p><p id="tbc-dialog-status" class="status" role="status"></p><div class="form-actions"><button id="tbc-back" type="button">กลับไปเลือก</button><button id="tbc-submit" type="button" class="primary">ส่งคำขอ TBC</button></div></div></dialog>
 <dialog id="share-replace-dialog" aria-labelledby="share-replace-heading"><div class="request-form"><h2 id="share-replace-heading">ออกลิงก์ใหม่แทนลิงก์เดิม</h2><p id="share-replace-copy"></p><p>เมื่อยืนยัน ลิงก์เก่าของเพื่อนคนนี้จะเปิดไม่ได้ คำตอบเดิมยังอยู่ แล้วคุณเลือกแชร์ลิงก์ใหม่ให้เพื่อนได้</p><div class="form-actions"><button id="share-replace-cancel" type="button">กลับก่อน</button><button id="share-replace-confirm" class="primary" type="button">ยืนยันออกลิงก์ใหม่</button></div></div></dialog>
-<script nonce="${attribute(nonce)}">(${mount.toString()})(${scriptLogo});</script>
+<script nonce="${attribute(nonce)}">(${mount.toString()})(${scriptLogo},${scriptBangkok});</script>
 </body></html>`;
 }
 
-function mount(logo) {
+function mount(logo, bangkok) {
   'use strict';
   const q = id => document.getElementById(id);
   const node = (tag, text) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; return e; };
@@ -101,7 +120,14 @@ function mount(logo) {
     else { address.searchParams.delete('p'); address.searchParams.delete('u'); }
     try { history.replaceState(null, '', address.pathname + address.search); } catch { accessValid = false; }
     q('brand-logo').src = logo;
+    for (const artwork of document.querySelectorAll('[data-bangkok-art]')) artwork.src = bangkok;
   }
+  const journeyStorageKey = storageKey + ':step';
+  let journeyStep = 0;
+  try {
+    if (accessValid && fragment.has('t')) sessionStorage.setItem(journeyStorageKey, '0');
+    else if (accessValid) { const saved = sessionStorage.getItem(journeyStorageKey); if (/^[0-3]$/.test(saved || '')) journeyStep = Number(saved); }
+  } catch {}
   const endpoint = '/v1/partner/model-selections/curated/' + presentationId + '/';
   let view = null, selected = [], dirty = false, editing = true, busy = false, loading = false, ended = false;
   let pendingOperation = null, comparison = null, conflicted = false, generation = 0, expiryTimer = null, suspended = false;
@@ -697,7 +723,27 @@ function mount(logo) {
     if (finalized) { q('selection-hint').textContent = 'ยืนยันตัวเลือกสุดท้ายแล้ว'; q('answer-state').textContent = 'ปิดการแก้ไขหลังยืนยันตัวเลือกสุดท้าย'; }
     else if (deadlinePassed()) { q('selection-hint').textContent = 'ผ่านกำหนดส่งแล้ว · เปิดดูได้'; q('answer-state').textContent = 'เปิดดูคำตอบเดิมได้หลังผ่านกำหนดส่ง'; }
     if (paymentLockReported && dirty) q('answer-state').textContent = 'ตัวเลือกที่แก้ไขยังไม่ได้บันทึก';
-    renderProfile(locked); renderWorkflow(); renderShare(); renderPayment();
+    renderProfile(locked); renderWorkflow(); renderShare(); renderPayment(); renderJourney();
+  }
+  function renderJourney() {
+    for (const panel of document.querySelectorAll('[data-journey-step]')) panel.hidden = Number(panel.dataset.journeyStep) !== journeyStep;
+    for (const marker of document.querySelectorAll('[data-journey-marker]')) {
+      if (Number(marker.dataset.journeyMarker) === journeyStep) marker.setAttribute('aria-current', 'step'); else marker.removeAttribute('aria-current');
+    }
+    q('step-back').hidden = journeyStep === 0; q('step-back').disabled = loading || ended || suspended;
+    q('step-back').textContent = journeyStep === 3 ? 'กลับไปเลือก' : 'ย้อนกลับ';
+    q('review').hidden = journeyStep === 3; q('review').disabled = loading || ended || suspended;
+    q('review').textContent = ['เริ่มดูรายละเอียด', 'ดูตัวเลือก', 'ตรวจคำตอบ', 'ตรวจคำตอบ'][journeyStep];
+    if (journeyStep === 0) { q('selection-count').textContent = 'Curated Selection'; q('selection-hint').textContent = 'เริ่มจากรายละเอียดงาน'; }
+    if (journeyStep === 1) { q('selection-count').textContent = 'รายละเอียดงาน'; q('selection-hint').textContent = 'ตรวจเวลาและกำหนดส่ง'; }
+  }
+  function goToStep(step) {
+    if (!view || ended || suspended || !Number.isInteger(step) || step < 0 || step > 3) return;
+    journeyStep = step;
+    try { sessionStorage.setItem(journeyStorageKey, String(step)); } catch {}
+    renderAnswer();
+    q(['intro-heading', 'heading', 'models-heading', 'answers-heading'][step]).focus({preventScroll: true});
+    document.body.scrollIntoView({behavior: 'auto', block: 'start'});
   }
   function applyView(data, preserveEdits, ownMutation = false) {
     const oldRevision = view?.participant.revision; view = validateView(data);
@@ -717,7 +763,9 @@ function mount(logo) {
     }
     q('heading').textContent = view.brief.title; q('participant-label').textContent = 'คำตอบของ ' + view.participant.label;
     q('role-note').textContent = view.participant.role === 'primary' ? 'ลิงก์ลูกค้า · สรุปตัวเลือกและยืนยันกลับ MMD' : 'ลิงก์สำหรับเพื่อน · ให้ดาวและส่งตัวเลือกของคุณ';
-    q('job-schedule').textContent = scheduleLabel();
+    q('job-schedule').textContent = scheduleLabel(); q('intro-job-title').textContent = view.brief.title; q('intro-job-time').textContent = scheduleLabel();
+    q('rules-selection').textContent = 'ให้ดาวเก็บคนที่สนใจ แล้วเรียงตัวเลือกได้ไม่เกิน ' + view.brief.selection_limit + ' คน';
+    q('rules-role').textContent = view.participant.role === 'primary' ? 'ขอปรับตัวเลือกได้สูงสุด 2 รอบ ส่งคำตอบแล้วตรวจอีกครั้งก่อนยืนยันตัวเลือกสุดท้าย' : 'ส่งความเห็นของคุณก่อนกำหนดของเพื่อน ผู้เลือกหลักเป็นคนสรุปและยืนยันงาน';
     q('friend-deadline').textContent = dateLabel(view.deadlines.friendSelectionAt) + ' น. (เวลาไทย)';
     q('customer-deadline').textContent = dateLabel(view.deadlines.customerReturnAt) + ' น. (เวลาไทย)';
     q('expires').textContent = 'ลิงก์เปิดดูได้ถึง ' + dateLabel(view.expiresAt) + ' น. (เวลาไทย)';
@@ -866,7 +914,7 @@ function mount(logo) {
   q('tbc-cancel').onclick = () => startWorkflow('tbc', {model_ids: []});
   q('workflow-retry').onclick = sendWorkflow;
   for (const id of ['revision-dialog', 'tbc-dialog']) q(id).addEventListener('cancel', event => { if (busy) event.preventDefault(); });
-  q('review').onclick = () => q('answers').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
+  q('review').onclick = () => goToStep(journeyStep + 1); q('step-back').onclick = () => goToStep(journeyStep - 1);
   q('close-photos').onclick = () => q('photos').close(); q('retry').onclick = () => refresh(true);
   q('payment-refresh').onclick = () => loadPayment();
   q('payment-continue').onclick = () => openPayment('checkout');
