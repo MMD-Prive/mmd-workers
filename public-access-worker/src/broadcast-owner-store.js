@@ -1,4 +1,5 @@
 import { resolveJobBoardEntryMode } from "../../shared/job-board-entry-mode.mjs";
+import { withJobBoardTelegramContact } from "./job-board-telegram-contact.js";
 
 const ROOT = "public-job-board/v2";
 const KEY_RE = /^[A-Za-z0-9_-]{16,128}$/;
@@ -137,7 +138,8 @@ export async function handleBroadcastOwnerBridge(request, env, api) {
         const row = await api.getJson(env, key);
         if (row?.schema !== "mmd_public_job_board_v2.application" || row.job_id !== jobId ||
             key !== prefix + row.application_ref + ".json") fail("stored_record_invalid", 503);
-        return api.withCuratedApplication ? api.withCuratedApplication(env, row) : row;
+        const view = api.withCuratedApplication ? await api.withCuratedApplication(env, row) : row;
+        return withJobBoardTelegramContact(env, view);
       }));
       if (page.truncated && !page.cursor) fail("pagination_incomplete", 503);
       return response({ ok: true, job: api.ownerJobView(api.applyOwnerConfirmedJobCorrections(job)),

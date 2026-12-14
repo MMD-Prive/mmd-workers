@@ -219,6 +219,15 @@ test('Private mode remains visibly MY MODEL and the rendered control cannot subm
  }finally{f.dom.window.close();}
 });
 
+test('owner review distinguishes verified Telegram contact from an unbound Model identity',async()=>{
+ const application={schema:'mmd_public_job_board_v2.application',application_ref:'APP-CONTACT-CHECK',submission_status:'submitted',workflow_status:'candidate_pending_owner',identity:{identity_class:'UNVERIFIED_CANDIDATE',verified_model_record_id:null},applicant:{nickname:'Test Applicant',line_id:'test-contact'},uploads:[],notification_contact:{telegram:{verified:true,telegram_user_id:'123456789',telegram_username:'test_model',verified_at:'2026-12-14T12:00:00.000Z'}}};
+ const f=await entrySettingsFixture({candidates:({job})=>Response.json({ok:true,job,candidates:[application]})});try{
+  const note=f.q('.jb-telegram-contact');assert.ok(note);assert.match(note.textContent,/Telegram ยืนยันแล้ว/);
+  assert.equal(note.querySelector('a').href,'https://t.me/test_model');
+  assert.match(f.q('#jb-results').textContent,/ยังไม่ผูก Model/);assert.doesNotMatch(f.q('#jb-results').textContent,/123456789/);
+ }finally{f.dom.window.close();}
+});
+
 test('clearing the selected job hides its mutation control and cancels an older pending read',async()=>{
  let count=0,release;
  const f=await entrySettingsFixture({candidates:({job})=>{

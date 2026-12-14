@@ -18,6 +18,7 @@ import { detectHypeTransactionStart, extractHypeTransactionFields, transactionMi
 import { buildTelegramRouterHealth, HYPE_TELEGRAM_ROUTER_HEALTH_SCHEMA } from "./hype-telegram-router-health.js";
 import { COMPCARD_PHOTO_PATH, COMPCARD_TEXT_PATH, COMPCARD_DESTINATIONS_PATH, handleCompcardPhoto, handleCompcardText, handleCompcardDestinations } from "./compcard-photo.js";
 import { FIRST_CONTACT_LINE_URL, FIRST_CONTACT_PREVIEW_ISSUER, PREVIEW_GENDERS } from "../../shared/first-contact.mjs";
+import { handleJobBoardTelegramStart } from "./job-board-telegram-contact.js";
 
 const LOCK = "telegram-preview-hype-v20260621a-v1-alias";
 const PREVIEW_START = "preview";
@@ -51,6 +52,7 @@ export default {
           ok: true,
           lock: LOCK,
           worker: "telegram",
+          job_board_telegram_contact: { schema: "mmd_job_board_telegram_contact_v1", ready: Boolean(String(env.TELEGRAM_WEBHOOK_SECRET_TOKEN || "").trim()) && typeof env.TELEGRAM_BIND_AUTHORITY?.fetch === "function" },
           preview_channel_configured: Boolean(clean(env.TELEGRAM_PREVIEW_CHANNEL_ID)),
           preview_bot_username: botUsername(env),
           capability_pack: CONCIERGE_CAPABILITY_PACK_VERSION,
@@ -860,6 +862,9 @@ async function handleTelegramWebhook(update, env) {
     };
   }
 
+  if (/^jbt_[A-Za-z0-9_-]{43}$/.test(startArg)) {
+    return handleJobBoardTelegramStart({ update, message, chatId, startArg }, env, sendTelegramMessage);
+  }
   if (/^bind_[A-Za-z0-9_-]{20,60}$/.test(startArg)) {
     return handleTelegramIdentityBindStart({ message, chatId, startArg }, env);
   }
