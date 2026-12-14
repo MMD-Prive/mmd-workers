@@ -131,7 +131,7 @@ test("job board keeps readable short-link headings and moves photo advice to the
   assert.match(landingHtml, /class="mmd-curated-job-board is-public"/);
   assert.ok(landingHtml.includes(MMD_2027_LOGO));
   assert.match(landingHtml, /curated-job-mark/);
-  assert.match(visibleText(landingHtml), /ฝากลงชื่อ และส่งรูปโปรไฟล์/);
+  assert.match(visibleText(landingHtml), /สนใจส่งงานและฝากโปรไฟล์/);
   const board = await call(testEnv, "/public/api/jobs");
   assert.match(visibleText(await board.text()), /5 ชั่วโมง/);
   const detail = await call(testEnv, "/public/api/jobs/" + created.job.id);
@@ -140,14 +140,93 @@ test("job board keeps readable short-link headings and moves photo advice to the
   const detailHtml = await detail.text();
   assert.match(detailHtml, /<dt>ระยะเวลา<\/dt><dd>5 ชั่วโมง<\/dd>/);
   assert.doesNotMatch(visibleText(detailHtml), /รูปที่แนะนำ/);
-  assert.match(visibleText(detailHtml), /ฝากลงชื่อ และส่งรูปโปรไฟล์/);
+  assert.match(visibleText(detailHtml), /สนใจส่งงานและฝากโปรไฟล์/);
   const form = await call(testEnv, "/public/api/jobs/" + created.job.id + "/apply", { headers: { cookie } });
   assert.equal(form.status, 200);
   const formHtml = await form.text();
   assert.match(formHtml, /data-job-photo-guide[^>]*>[^<]*ไม่เกิน 6 รูป/);
   assert.ok(formHtml.indexOf("data-job-photo-guide") < formHtml.indexOf('<div class="jd-photos">'));
   assert.equal((formHtml.match(/data-slot="\d+"/g) || []).length, 10);
-  assert.match(visibleText(formHtml), /ฝากลงชื่อ และส่งรูปโปรไฟล์/);
+  assert.match(visibleText(formHtml), /สนใจส่งงานและฝากโปรไฟล์/);
+});
+
+test("ordinary landing, detail and application use one shared CTA for anonymous and verified Model sessions", async () => {
+  const testEnv = env();
+  const created = await ownerCreate(testEnv, { world: "public", listing_kind: "recruitment", confidentiality: false, brief: "งานอีเวนต์ตามโจทย์ลูกค้า" });
+  const path = "/public/api/jobs/" + created.job.id;
+  const firstDetail = await call(testEnv, path);
+  const visitorCookie = firstDetail.headers.get("set-cookie").split(";", 1)[0];
+  const modelCookie = await anonymousCookie(testEnv);
+  let externalCalls = 0;
+  testEnv.MODEL_AUTH = { fetch: async () => { externalCalls += 1; return Response.json({ ok: false }, { status: 503 }); } };
+  for (const cookie of [visitorCookie, modelCookie]) {
+    const landing = await worker.fetch(new Request(created.job.broadcast_url, { headers: { cookie } }), testEnv);
+    assert.equal(landing.status, 200);
+    const landingHtml = await landing.text();
+    assert.match(landingHtml, /<a href="[^"]+">สนใจส่งงานและฝากโปรไฟล์(?:\s*<span aria-hidden="true">[^<]*<\/span>)?<\/a>/);
+    const detail = await call(testEnv, path, { headers: { cookie } });
+    assert.equal(detail.status, 200);
+    const detailHtml = await detail.text();
+    assert.match(detailHtml, /data-interest-cta[^>]*>สนใจส่งงานและฝากโปรไฟล์<\/a>/);
+    const form = await call(testEnv, path + "/apply", { headers: { cookie } });
+    assert.equal(form.status, 200);
+    const formHtml = await form.text();
+    assert.match(formHtml, /<button class="primary" type="submit">สนใจส่งงานและฝากโปรไฟล์<\/button>/);
+    for (const markup of [landingHtml, detailHtml, formHtml]) {
+      assert.doesNotMatch(markup, /ฝากลงชื่อ และส่งรูปโปรไฟล์|สนใจส่งงานและเพิ่มโปรไฟล์|สนใจส่งงานหรืออัพเดทโปรไฟล์/);
+    }
+  }
+  assert.equal(externalCalls, 0, "rendering the shared CTA does not add a Model lookup or classification request");
+});
+
+test("explicit venue round-trips separately from district and is escaped in job detail and short landing", async () => {
+  const testEnv = env();
+  const venue = 'ห้อง <Garden> & "A"';
+  const escapedVenue = "ห้อง &lt;Garden&gt; &amp; &quot;A&quot;";
+  const created = await ownerCreate(testEnv, {
+    world: "public", listing_kind: "recruitment", confidentiality: false,
+    brief: "งานอีเวนต์ตามโจทย์ลูกค้า", area: "สาทร", venue_name: "  " + venue + "\n ", compensation: "3,500",
+  });
+  assert.equal(created.job.public.area, "สาทร");
+  assert.equal(created.job.public.venue_name, venue);
+  const data = await (await call(testEnv, "/public/api/jobs/data")).json();
+  assert.equal(data.jobs.find(job => job.id === created.job.id).venue_name, venue);
+  const stored = await testEnv.PUBLIC_ACCESS_EVIDENCE.get("public-job-board/v2/jobs/" + created.job.id + ".json");
+  assert.equal(JSON.parse(await stored.text()).public.venue_name, venue);
+  const detail = await call(testEnv, "/public/api/jobs/" + created.job.id);
+  const detailHtml = await detail.text();
+  const landing = await worker.fetch(new Request(created.job.broadcast_url), testEnv);
+  const landingHtml = await landing.text();
+  for (const markup of [detailHtml, landingHtml]) {
+    assert.match(markup, /<dt>เขต<\/dt><dd>สาทร<\/dd>/);
+    assert.ok(markup.includes("<dt>ชื่อสถานที่</dt><dd>" + escapedVenue + "</dd>"));
+    assert.doesNotMatch(markup, /<dt>พื้นที่<\/dt>|<Garden>/);
+  }
+  assert.match(detailHtml, /<dt>ค่าตอบแทน \(ถึงตัว\)<\/dt><dd>3,500<\/dd>/);
+  assert.match(landingHtml, /<span>ค่าตอบแทน \(ถึงตัว\)<\/span><strong>3,500<\/strong>/);
+});
+
+test("missing venue uses an honest fallback for new and pre-existing job records", async () => {
+  for (const legacy of [false, true]) {
+    const testEnv = env();
+    const created = await ownerCreate(testEnv, {
+      world: "public", listing_kind: "recruitment", confidentiality: false,
+      brief: "งานตามโจทย์ลูกค้า ย่านสาทร", area: "สาทร",
+    });
+    assert.equal(created.job.public.venue_name, "");
+    if (legacy) {
+      const job = structuredClone(created.job);
+      delete job.public.venue_name;
+      await testEnv.PUBLIC_ACCESS_EVIDENCE.put("public-job-board/v2/jobs/" + job.id + ".json", JSON.stringify(job));
+    }
+    const detail = await call(testEnv, "/public/api/jobs/" + created.job.id);
+    const landing = await worker.fetch(new Request(created.job.broadcast_url), testEnv);
+    for (const markup of [await detail.text(), await landing.text()]) {
+      assert.match(markup, /<dt>เขต<\/dt><dd>สาทร<\/dd>/);
+      assert.match(markup, /<dt>ชื่อสถานที่<\/dt><dd>แจ้งภายหลัง<\/dd>/);
+      assert.doesNotMatch(markup, /<dt>ชื่อสถานที่<\/dt><dd>สาทร<\/dd>/);
+    }
+  }
 });
 
 test("broadcast recruitment applicant finishes the embedded form and appears in the owner queue", async () => {
@@ -163,7 +242,7 @@ test("broadcast recruitment applicant finishes the embedded form and appears in 
   const landing = await worker.fetch(new Request(created.job.broadcast_url), testEnv);
   assert.equal(landing.status, 200);
   const landingHtml = await landing.text();
-  const href = landingHtml.match(/<a href="([^"]+)">ฝากลงชื่อ และส่งรูปโปรไฟล์/)[1];
+  const href = landingHtml.match(/<a href="([^"]+)">สนใจส่งงานและฝากโปรไฟล์/)[1];
   assert.equal(href, "https://sigil.mmdbkk.com/public/api/jobs/" + id);
   const detail = await worker.fetch(new Request(href), testEnv);
   assert.equal(detail.status, 200);
@@ -185,7 +264,7 @@ test("broadcast recruitment applicant finishes the embedded form and appears in 
     addEventListener(type, handler) { this.events[type] = handler; },
   });
   const status = { textContent: "" };
-  const submit = control({ textContent: "ฝากลงชื่อ และส่งรูปโปรไฟล์" });
+  const submit = control({ textContent: "สนใจส่งงานและฝากโปรไฟล์" });
   const bulk = control();
   const slots = Array.from({ length: 10 }, (_, i) => {
     const preview = { hidden: true };
@@ -397,7 +476,7 @@ test("owner short link renders a Curated job-first landing", async () => {
   assert.equal(short.headers.get("x-mmd-job-short-link"), "v2");
   const page = await short.text();
   assert.match(page, /CURATED · CONFIDENTIAL/);
-  assert.match(page, /ฝากลงชื่อ และส่งรูปโปรไฟล์/);
+  assert.match(page, /สนใจส่งงานและฝากโปรไฟล์/);
   assert.match(page, /อ่านรายละเอียดและเงื่อนไขก่อนส่งความสนใจ/);
   assert.doesNotMatch(page, /t\.me\/per_mmd/);
   assert.doesNotMatch(page, /LINE ใช้ยืนยันตัวตน|ยืนยันตัวตน/);
@@ -490,7 +569,7 @@ test("Model interest opens the compact form while existing fast-lane API remains
   const detail = await call(testEnv, "/public/api/jobs/JOB-20261001-DEMO01", { headers: { cookie: openedCookie } });
   const detailHtml = await detail.text();
   assert.match(detailHtml, /<h1>กินข้าว ลูกค้าเกย์ผู้ใหญ่ ขอหล่อ สูงหุ่นดี มีโปรไฟล์<\/h1>/);
-  assert.match(detailHtml, /data-interest-cta[^>]*>ฝากลงชื่อ และส่งรูปโปรไฟล์<\/a>/);
+  assert.match(detailHtml, /data-interest-cta[^>]*>สนใจส่งงานและฝากโปรไฟล์<\/a>/);
 
   const apply = await call(testEnv, "/public/api/jobs/JOB-20261001-DEMO01/apply", { headers: { cookie: openedCookie } });
   const applyHtml = await apply.text();
@@ -519,7 +598,7 @@ test("Model interest opens the compact form while existing fast-lane API remains
 
 test("Public and Private share one feed while Private teaser leaks no sensitive detail", async () => {
   const testEnv = env();
-  await ownerCreate(testEnv, { budget_disclosure_approved: true, customer_gender: "male" });
+  const { job } = await ownerCreate(testEnv, { budget_disclosure_approved: true, customer_gender: "male", venue_name: "PRIVATE-VENUE-FIXTURE" });
   await ownerCreate(testEnv, { id: "JOB-20261001-PUBLIC1", world: "public", confidentiality: false, brief: "งานอีเวนต์ ขอคนมีโปรไฟล์\n⏳ งาน 4 ชม.\n🏡 ศ 2 ต.ค. 18:00 ย่านสาทร\n💰 6,000 บาท\n🍌 รูปเดี่ยว 1 รูป" });
   const cookie = await anonymousCookie(testEnv);
   const response = await call(testEnv, "/public/api/jobs", { headers: { cookie } });
@@ -530,7 +609,7 @@ test("Public and Private share one feed while Private teaser leaks no sensitive 
   assert.doesNotMatch(visibleText(page), /🔒|🔐/);
   assert.match(page, /ดูรายละเอียดงาน/);
   assert.match(page, /ดูงาน Private · 10,000 ถึงตัว/);
-  assert.doesNotMatch(page, /BUDGET · 10,000|ลูกค้า · ชาย|ลูกค้าเกย์ผู้ใหญ่/);
+  assert.doesNotMatch(page, /BUDGET · 10,000|ลูกค้า · ชาย|ลูกค้าเกย์ผู้ใหญ่|PRIVATE-VENUE-FIXTURE/);
 
   const data = await (await call(testEnv, "/public/api/jobs/data", { headers: { cookie } })).json();
   const privateJob = data.jobs.find((job) => job.world === "private");
@@ -539,8 +618,18 @@ test("Public and Private share one feed while Private teaser leaks no sensitive 
   assert.equal(privateJob.date, "");
   assert.equal(privateJob.time, "");
   assert.equal(privateJob.area, "");
+  assert.equal(privateJob.venue_name, "");
   assert.equal(privateJob.customer_count, null);
   assert.equal(privateJob.customer_gender, "unspecified");
+  const landing = await worker.fetch(new Request(job.broadcast_url), testEnv);
+  assert.doesNotMatch(await landing.text(), /PRIVATE-VENUE-FIXTURE/);
+  const gate = await call(testEnv, "/public/api/jobs/" + job.id, { headers: { cookie } });
+  assert.doesNotMatch(await gate.text(), /PRIVATE-VENUE-FIXTURE/);
+  const reveal = await call(testEnv, "/public/api/jobs/" + job.id + "/reveal", { method: "POST", headers: { cookie } });
+  assert.equal(reveal.status, 303);
+  const revealedCookie = cookie + "; " + reveal.headers.get("set-cookie").split(";", 1)[0];
+  const detail = await call(testEnv, "/public/api/jobs/" + job.id, { headers: { cookie: revealedCookie } });
+  assert.match(await detail.text(), /<dt>ชื่อสถานที่<\/dt><dd>PRIVATE-VENUE-FIXTURE<\/dd>/);
 });
 
 test("Private reveal is server-issued and pause invalidates an opened link immediately", async () => {
@@ -968,6 +1057,8 @@ test("TarT casting keeps the intake on the campaign page with the original submi
   const page = await detail.text();
   assert.match(page, /tart-public-cafe-hero-desktop/);
   assert.match(page, /href="#casting-form"/);
+  assert.match(page, /<button class="primary" type="submit">ส่งโปรไฟล์และแจ้งความพร้อม<\/button>/);
+  assert.doesNotMatch(page, /สนใจส่งงานและฝากโปรไฟล์/);
   for (const field of ["nickname","line_id","phone","age","height_cm","weight_kg","work_province","work_district","work_location_code","available_at","work_scope","referral","share_profile_consent"]) {
     assert.match(page, new RegExp('name="' + field + '"'));
   }
@@ -1020,12 +1111,27 @@ test("discreet inquiry appears only after the main application CTA and saves own
   const detail = await call(testEnv, prefix);
   const cookie = detail.headers.get("set-cookie").split(";",1)[0];
   const html = await detail.text();
-  const mainCTA = html.indexOf(">ฝากลงชื่อ และส่งรูปโปรไฟล์</a>");
+  const mainCTA = html.indexOf(">สนใจส่งงานและฝากโปรไฟล์</a>");
   const inquiry = html.indexOf('id="direct-contact"');
   assert.ok(mainCTA >= 0 && inquiry > mainCTA);
-  assert.match(html, /เฉพาะบุคคลที่มีชื่อเสียง/);
-  assert.match(html, /ต้องการสอบถามเพิ่มเติมเกี่ยวกับงานประเภทดังกล่าว/);
-  assert.match(html, /data-direct-contact-form hidden/);
+  assert.match(html, /<details id="direct-contact" class="direct-contact">/);
+  assert.doesNotMatch(html, /<details[^>]+id="direct-contact"[^>]*\bopen\b/);
+  assert.match(html, /<summary[^>]*data-direct-contact-toggle[^>]*aria-expanded="false"/);
+  assert.match(html, /data-direct-contact-label>สำหรับคนที่มีโปรไฟล์ อยากสอบถามเพิ่มเติมเกี่ยวกับงาน<\/span>/);
+  assert.match(html, /data-contact-symbol aria-hidden="true">\+<\/span>/);
+  assert.ok(html.indexOf('id="direct-contact-panel"') > html.indexOf("</summary>"));
+  assert.match(html, /name="attachments" type="file" multiple data-direct-contact-files/);
+  assert.doesNotMatch(html, /name="attachments"[^>]*(?:\srequired|\saccept=)/);
+  assert.match(html, /ข้อมูลและไฟล์ใช้เพื่อให้พี่เปอร์ติดต่อกลับเป็นการส่วนตัวเท่านั้น/);
+  const messageHint = "เกริ่นคร่าวๆมาก่อนได้ ว่าสะดวกคุยกับพี่ตอนไหน เดี๋ยวติดต่อกลับน้าา :  )";
+  const inquiryMarkup = html.slice(inquiry, html.indexOf("</details>", inquiry));
+  const messageField = inquiryMarkup.match(/<textarea\b([^>]*\bname="message"[^>]*)>([\s\S]*?)<\/textarea>/);
+  assert.ok(messageField, "the message field is inside the collapsed private inquiry");
+  assert.equal(messageField[1].match(/\bplaceholder="([^"]*)"/)[1], messageHint);
+  assert.match(messageField[1], /\brows="4"/);
+  assert.equal(messageField[2], "", "the example remains a placeholder, never a prefilled message");
+  assert.equal(html.split(messageHint).length, 2, "the example appears only in the private textarea placeholder");
+  assert.ok(!html.slice(0, inquiry).includes(messageHint));
   for (const match of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) if(match[1].includes("data-direct-contact-toggle")) assert.doesNotThrow(()=>new Function(match[1]));
   const payload = {contact_requested:true,nickname:"QA Only",line_id:"fixture-contact",message:"Test callback only"};
   const post = (body, headers={cookie}) => call(testEnv,prefix+"/direct-contact",{method:"POST",headers,body});
@@ -1044,6 +1150,9 @@ test("discreet inquiry appears only after the main application CTA and saves own
   assert.equal((await retry.json()).contact_ref,receipt.contact_ref);
   const ordinary = await call(testEnv,prefix+"/apply",{headers:{cookie}});
   assert.equal(ordinary.status,200);
+  const ordinaryHtml = await ordinary.text();
+  assert.ok(!ordinaryHtml.includes(messageHint), "the ordinary application does not acquire the private message prompt");
+  assert.doesNotMatch(ordinaryHtml, /<textarea[^>]*name="message"/);
   const candidates = "/public/api/jobs/internal/jobs/"+job.id+"/candidates";
   assert.equal((await call(testEnv,candidates)).status,403);
   const read = await call(testEnv,candidates,{headers:{"x-internal-token":"owner-test-token"}});

@@ -671,6 +671,11 @@ function normalizeApplication(record, assets) {
       job_id: clean(payload.job_id),
       application_source: clean(payload.application_source || payload.source),
     },
+    ...(payload.application_source === "job_board" && /^jbc_[a-f0-9]{32}$/.test(payload.job_board_transfer_id || "") &&
+        applicationId === `pma_jb_${payload.job_board_transfer_id.slice(4)}` ? {
+      ...(payload.admission_round === "R2" ? { admission_round: "R2" } : {}),
+      curated_continuation: curatedContinuationProjection(payload.curated_continuation),
+    } : {}),
     contact: {
       phone: get(PUBLIC_MODEL_REVIEW_FIELDS.phone, payload.phone),
       line_id: get(PUBLIC_MODEL_REVIEW_FIELDS.lineId, payload.line_id),
@@ -706,6 +711,15 @@ function normalizeAsset(applicationId, record) {
     upload_status: selectName(fields[PUBLIC_MODEL_ASSET_FIELDS.uploadStatus]) || clean(fields[PUBLIC_MODEL_ASSET_FIELDS.uploadStatus]),
     review_status: selectName(fields[PUBLIC_MODEL_ASSET_FIELDS.reviewStatus]),
     url: applicationId && assetId ? `${API_PREFIX}/${encodeURIComponent(applicationId)}/assets/${encodeURIComponent(assetId)}` : "",
+  };
+}
+
+function curatedContinuationProjection(value) {
+  const continuation = parseObject(value), extras = parseObject(continuation.extras);
+  return {
+    future_matching_consent: typeof continuation.future_matching_consent === "boolean" ? continuation.future_matching_consent : null,
+    updated_at: clean(continuation.updated_at).slice(0, 40),
+    extras: Object.fromEntries(Object.entries({ occupation: 160, work_scope: 1500, available_at: 120, note: 1000 }).map(([name, max]) => [name, clean(extras[name]).slice(0, max)])),
   };
 }
 
@@ -758,12 +772,19 @@ const chip=(text,cls='')=>text?'<span class="chip '+cls+'">'+esc(text)+'</span>'
 async function api(path,init){const r=await fetch(path,{credentials:'same-origin',...init});const d=await r.json().catch(()=>({}));if(!r.ok||d.ok===false){const e=new Error(d.error||('HTTP '+r.status));e.data=d;throw e}return d}
 function statusClass(a){return a.intake_status==='approved'?'ok':a.intake_status==='rejected'?'bad':''}
 function mmdExp(a){const y=Number(a.mmd_experience_years||0),m=Number(a.mmd_experience_months||0);return y||m?(y?y+' ปี ':'')+(m?m+' เดือน':''):'—'}
+function curatedContinuation(a){
+ const c=a.curated_continuation;if(!c)return '';
+ const e=c.extras||{},consent=c.future_matching_consent===true?'ยินยอมให้ติดต่อเรื่องงานครั้งต่อไป':c.future_matching_consent===false?'ไม่ยินยอมให้ติดต่อเรื่องงานครั้งต่อไป':'ยังไม่ตอบคำเชิญ';
+ const round2=a.admission_round==='R2';
+ return '<section class="card"><div class="section-title">'+(round2?'Curated · R2 · ผ่านคัดรอบแรกแล้ว':'Curated Application · ข้อมูลเพิ่มเติม')+'</div>'+(round2?'<p class="muted">ไม่ต้องตรวจใบสมัครรอบแรกซ้ำ</p>':'')+'<div class="banner">'+esc(consent)+'</div><div class="grid">'+[['อาชีพ / ประสบการณ์เพิ่มเติม',e.occupation],['ขอบเขตงานเพิ่มเติม',e.work_scope],['เวลาที่สะดวกเพิ่มเติม',e.available_at],['หมายเหตุจากผู้สมัคร',e.note]].map(x=>'<div class="kv"><div class="k">'+esc(x[0])+'</div><div class="v">'+val(x[1])+'</div></div>').join('')+'</div></section>';
+}
 function render(a){
  const assets=a.assets||[], photos=assets.filter(x=>String(x.content_type||'').startsWith('image/')), docs=assets.filter(x=>!String(x.content_type||'').startsWith('image/'));
  const contact=a.contact||{};
  app.className='';
  app.innerHTML=(a.deleted?'<section class="card deletion-banner" role="status"><div class="section-title">ใบสมัครนี้อยู่ในถังขยะ</div><div>ข้อมูลและรูปยังอยู่ครบ กู้คืนก่อนดำเนินการต่อ</div></section>':'')+'<section class="card hero"><div><div class="eyebrow">'+esc(a.application_id)+'</div><div class="name">'+val(a.nickname)+'</div><div class="chips">'+chip(a.public_model_category)+chip(a.status,statusClass(a))+chip(a.review_status)+chip(a.intake_status,statusClass(a))+'</div><div class="muted">ส่งเมื่อ '+val(a.submitted_at)+'</div></div><div class="grid"><div class="kv"><div class="k">Age</div><div class="v">'+val(a.age)+'</div></div><div class="kv"><div class="k">Height / Weight</div><div class="v">'+(a.height_cm?esc(a.height_cm)+' cm':'—')+' / '+(a.weight_kg?esc(a.weight_kg)+' kg':'—')+'</div></div><div class="kv"><div class="k">Location</div><div class="v">'+val(a.location)+'</div></div><div class="kv"><div class="k">Occupation / Background</div><div class="v">'+val(a.occupation)+'</div></div></div></section>'+
  (a.intake_status==='approved'?'<section class="card"><div class="section-title">ขั้นต่อไป · MY MODEL</div><div class="muted">'+(a.handoff_status==='linked'?'ยืนยัน LINE แล้ว · พร้อมเข้า MY MODEL':'เตรียมประวัติ Model และลิงก์ให้เจ้าของใบสมัครยืนยัน LINE')+'</div><button id="prepareOnboarding" class="btn approve" style="margin-top:12px">เตรียมเข้า MY MODEL / ออกลิงก์ LINE</button><div id="onboardingResult"></div></section>':'')+
+ curatedContinuation(a)+
  '<section class="card"><div class="section-title">แนะนำตัว / ภาพรวม</div><div class="lead">'+val(a.intro)+'</div></section>'+
  (a.display_name?'<section class="card"><div class="section-title">MY MODEL · ขอบเขตใบสมัคร</div><div class="grid"><div class="kv"><div class="k">ชื่อที่แสดง</div><div class="v">'+esc(a.display_name)+'</div></div><div class="kv"><div class="k">Public client gender</div><div class="v">'+val(a.public_client_gender)+'</div></div><div class="kv"><div class="k">Private opt in</div><div class="v">'+(a.private_opt_in?'เปิด · '+val(a.private_client_gender):'ปิด')+'</div></div><div class="kv"><div class="k">ภาษา</div><div class="v">'+list(a.languages)+'</div></div><div class="kv"><div class="k">วิดีโอคอล LINE</div><div class="v">'+val(a.video_call_preference)+'</div></div><div class="kv"><div class="k">เวลาที่สะดวก (กรุงเทพ)</div><div class="v">'+val(a.preferred_at_bangkok)+'</div></div></div></section>':'')+
  (a.per_only_remark?'<section class="card"><div class="section-title">หมายเหตุผลงานเดิม · พี่เปอร์เท่านั้น</div><div class="lead">'+esc(a.per_only_remark)+'</div></section>':'')+

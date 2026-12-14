@@ -1,9 +1,12 @@
-import { SHORT_FORM_VERSION, SHORT_MEDIA_LIMIT, shortMediaSlot, shortProfile, shortFormMarkup, shortFormScript } from "./job-interest-short-form.js";
+import { SHORT_FORM_VERSION, SHORT_MEDIA_LIMIT, JOB_INTEREST_CTA, shortMediaSlot, shortProfile, shortFormMarkup, shortFormScript } from "./job-interest-short-form.js";
 import { provinceDistrictsResponse } from "./casting-location.js";
 import { castingPage, isTarTCasting } from "./casting-recruitment.js";
 import { handleBroadcastOwnerBridge } from "./broadcast-owner-store.js";
 import { buildModelJobBoardBroadcastLink, buildModelJobBoardMiniAppLink, resolveModelJobBoardNext } from "../../shared/model-job-board-links.mjs";
 import { MMD_2027_LOGO } from "../../shared/mmd-2027-brand-assets.mjs";
+import { directContactMarkup } from "./job-board-direct-contact-form.js";
+import { handleCuratedFinalization, handleCuratedContinuation, withCuratedApplication } from "./job-board-curated-release.js";
+import { curatedContinuationMarkup, curatedContinuationBootstrap } from "./job-board-curated-continuation.js";
 
 const PREFIX = "/public/api/jobs";
 const SHORT_PREFIX = "/j";
@@ -25,6 +28,9 @@ const CUSTOMER_GENDERS = new Set(["male", "female", "couple", "mixed", "unspecif
 const IMAGE_TYPES = new Map([["image/jpeg", "jpg"], ["image/png", "png"], ["image/webp", "webp"]]);
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const MAX_MEDIA = 12;
+const DIRECT_CONTACT_MAX_ATTACHMENTS = 5;
+const DIRECT_CONTACT_MAX_BYTES = 25 * 1024 * 1024;
+const DIRECT_CONTACT_ATTACHMENT_REF = /^DCA-[a-f0-9]{32}$/;
 const VIEWER_EVENT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const VIEWER_RECORD_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const VIEWER_ACTIONS = new Set(["restrict_private", "suspend_session", "ban_job_link", "unban"]);
@@ -43,9 +49,10 @@ export async function handlePublicJobBoardV2Request(request, env = {}) {
       requireStore(env);
       if (path === "/__internal/job-board/direct-contact-alert/claim") return await claimDirectContactAlert(request, env);
       if (path === "/__internal/job-board/curated-source-check") return await checkCuratedSources(request, env);
+      if (path === "/__internal/job-board/curated-finalize") return await handleCuratedFinalization(request, env, curatedApi(env));
       return await handleBroadcastOwnerBridge(request, env, {
         createJobRecord, ownerJobView, getJson, putJson, jobKey, shortJobKey,
-        reserveShortCode, applyOwnerConfirmedJobCorrections, listApplications,
+        reserveShortCode, applyOwnerConfirmedJobCorrections, listApplications, withCuratedApplication,
       });
     } catch (error) {
       return json({ ok: false, error: safeCode(error), outcome: "uncertain" }, statusFor(error));
@@ -71,6 +78,7 @@ export async function handlePublicJobBoardV2Request(request, env = {}) {
     const parts = rest ? rest.split("/").map(decodeURIComponent) : [];
 
     if (parts[0] === "internal") return await handleOwnerRoute(request, env, parts.slice(1));
+    if (parts[0] === "curated") return await handleCuratedContinuation(request, env, curatedApi(env), parts);
 
     const gate = await enforceModelBoardGate(request, env, parts);
     if (gate instanceof Response) return gate;
@@ -82,6 +90,12 @@ export async function handlePublicJobBoardV2Request(request, env = {}) {
     if (request.method === "GET" && parts.length === 2 && parts[1] === "apply") return await renderApplication(request, env, parts[0]);
     if (request.method === "POST" && parts.length === 2 && parts[1] === "interest") return await createInterest(request, env, parts[0]);
     if (request.method === "POST" && parts.length === 2 && parts[1] === "direct-contact") return await submitDirectContact(request, env, parts[0]);
+    if (request.method === "POST" && parts.length === 3 && parts[1] === "direct-contact" && parts[2] === "upload-grant") {
+      return await createDirectContactUploadGrant(request, env, parts[0]);
+    }
+    if (request.method === "PUT" && parts.length === 4 && parts[1] === "direct-contact" && parts[2] === "uploads") {
+      return await acceptDirectContactUpload(request, env, parts[0], parts[3]);
+    }
     if (request.method === "POST" && parts.length === 4 && parts[1] === "applications" && parts[3] === "upload-grant") {
       return await createUploadGrant(request, env, parts[0], parts[2]);
     }
@@ -194,6 +208,7 @@ export function createJobRecord(input = {}, now = new Date()) {
       date: clean(input.date || parsed.date, 80),
       time: clean(input.time || parsed.time, 80),
       area: clean(input.area || parsed.area, 120),
+      venue_name: clean(input.venue_name, 160),
       compensation: clean(input.compensation || parsed.compensation, 120),
       customer_count: boundedInt(input.customer_count ?? parsed.customer_count, 1, 200, 1),
       customer_gender: normalizeCustomerGender(input.customer_gender ?? parsed.customer_gender),
@@ -277,7 +292,7 @@ async function renderJobDetail(request, env, jobId) {
     const gate = await modelBoardGateFromCookie(request, env);
     return renderCastingApplication(job, gate, setCookie);
   }
-  return html(pageShell(view.title, `<main><a class="back" href="${PREFIX}">← งานทั้งหมด</a><article class="detail${view.world === "private" ? " private-detail" : ""}"><p class="eyebrow">${esc(view.world === "private" ? "SĪGIL · PRIVATE JOB" : "CURATED · " + categoryLabel(view.category))}</p><h1>${esc(view.title)}</h1><p>${view.listing_kind === "recruitment" ? "เปิดรับโมเดลใหม่ ฝากโปรไฟล์และเวลาที่พร้อมให้เราพิจารณา" : "อ่านโจทย์งานและเงื่อนไขก่อนส่งความสนใจ"}</p>${view.listing_description ? `<p>${esc(view.listing_description)}</p>` : ""}${detailRows(view)}<p>${esc(view.safe_customer_description)}</p><p>${esc(view.required_appearance_profile)}</p><a class="primary" data-interest-cta href="${PREFIX}/${encodeURIComponent(job.id)}/apply">ฝากลงชื่อ และส่งรูปโปรไฟล์</a>${directContactMarkup(job.id)}</article></main>${viewerSignalScript(job.id)}`, { world: view.world }), 200, setCookie ? { "Set-Cookie": setCookie } : {});
+  return html(pageShell(view.title, `<main><a class="back" href="${PREFIX}">← งานทั้งหมด</a><article class="detail${view.world === "private" ? " private-detail" : ""}"><p class="eyebrow">${esc(view.world === "private" ? "SĪGIL · PRIVATE JOB" : "CURATED · " + categoryLabel(view.category))}</p><h1>${esc(view.title)}</h1><p>${view.listing_kind === "recruitment" ? "ฝากโปรไฟล์และเวลาที่พร้อมให้เราพิจารณา" : "อ่านโจทย์งานและเงื่อนไขก่อนส่งความสนใจ"}</p>${view.listing_description ? `<p>${esc(view.listing_description)}</p>` : ""}${detailRows(view)}<p>${esc(view.safe_customer_description)}</p><p>${esc(view.required_appearance_profile)}</p><a class="primary" data-interest-cta href="${PREFIX}/${encodeURIComponent(job.id)}/apply">${esc(JOB_INTEREST_CTA)}</a>${directContactMarkup(job.id)}</article></main>${viewerSignalScript(job.id)}`, { world: view.world }), 200, setCookie ? { "Set-Cookie": setCookie } : {});
 }
 
 async function revealPrivateJob(request, env, jobId) {
@@ -338,27 +353,8 @@ function renderCastingApplication(job, gate, setCookie) {
   }), 200, setCookie ? { "Set-Cookie": setCookie } : {});
 }
 
-// A discreet inquiry is separate from a job application and does not grant profile-sharing consent.
-function directContactMarkup(jobId) {
-  const endpoint = `${PREFIX}/${encodeURIComponent(jobId)}/direct-contact`;
-  return `<section id="direct-contact" class="direct-contact" aria-labelledby="direct-contact-title">
-  <style>.direct-contact{margin-top:32px;padding-top:22px;border-top:1px solid #a38a6b55}.direct-contact h2{font-size:17px;line-height:1.5;margin:0 0 8px}.direct-contact p,.direct-contact label{font-size:14px;line-height:1.65}.direct-contact .contact-choice{display:flex;align-items:flex-start;gap:10px;cursor:pointer}.direct-contact input[type=checkbox]{flex:0 0 auto;width:20px!important;height:20px!important;min-height:0;margin:3px 0 0;accent-color:#9b763f}.direct-contact input:not([type=checkbox]),.direct-contact textarea{width:100%;min-width:0;font-size:16px}.direct-contact [hidden]{display:none!important}.direct-contact .contact-send{background:transparent;border:1px solid currentColor;color:inherit;min-height:44px;padding:10px 16px;border-radius:8px;font:inherit;cursor:pointer}.direct-contact .contact-send:disabled{opacity:.6}</style>
-  <h2 id="direct-contact-title">สำหรับผู้ที่ต้องการความเป็นส่วนตัวเป็นพิเศษ</h2>
-  <p>เฉพาะบุคคลที่มีชื่อเสียง หรือผู้ที่มีข้อจำกัดในการเปิดเผยโปรไฟล์และไม่สะดวกส่งรูปผ่านแบบฟอร์มปกติ</p>
-  <label class="contact-choice"><input type="checkbox" data-direct-contact-toggle aria-controls="direct-contact-form" aria-expanded="false"><span>ข้าพเจ้าต้องการสอบถามเพิ่มเติมเกี่ยวกับงานประเภทดังกล่าวกับพี่เปอร์โดยตรง</span></label>
-  <form id="direct-contact-form" method="post" action="${esc(endpoint)}" data-direct-contact-form hidden>
-    <label>ชื่อที่สะดวกให้เรียก<input name="nickname" maxlength="80" required autocomplete="nickname"></label>
-    <label>LINE ID<input name="line_id" maxlength="120" autocomplete="off"></label>
-    <label>เบอร์โทร<input name="phone" type="tel" maxlength="40" autocomplete="tel"></label>
-    <p>ระบุ LINE ID หรือเบอร์โทรอย่างใดอย่างหนึ่ง</p>
-    <label>ข้อความที่ต้องการฝากถึงพี่เปอร์<textarea name="message" maxlength="1000" rows="4" required></textarea></label>
-    <p>ข้อมูลนี้ใช้เพื่อให้พี่เปอร์ติดต่อกลับเป็นการส่วนตัวเท่านั้น ไม่ใช่การสมัครงานหรือการยินยอมให้ส่งโปรไฟล์แก่ลูกค้า</p>
-    <button class="contact-send" type="submit">ฝากข้อความให้พี่เปอร์ติดต่อกลับ</button>
-  </form><p data-direct-contact-status role="status" aria-live="polite"></p>
-  <script>(()=>{const section=document.getElementById("direct-contact"),toggle=section.querySelector("[data-direct-contact-toggle]"),form=section.querySelector("[data-direct-contact-form]"),status=section.querySelector("[data-direct-contact-status]"),submit=form.querySelector("button[type=submit]");let busy=false,finished=false;toggle.addEventListener("change",()=>{form.hidden=!toggle.checked;toggle.setAttribute("aria-expanded",String(toggle.checked))});form.addEventListener("submit",async event=>{event.preventDefault();if(busy||finished||!toggle.checked)return;const data=new FormData(form),body={contact_requested:true,nickname:String(data.get("nickname")||"").trim(),line_id:String(data.get("line_id")||"").trim(),phone:String(data.get("phone")||"").trim(),message:String(data.get("message")||"").trim()};if(!body.nickname||!body.message||(!body.line_id&&!body.phone)){status.textContent="กรุณากรอกชื่อ ช่องทางติดต่อ และข้อความให้ครบ";return}busy=true;submit.disabled=true;status.textContent="กำลังฝากข้อความ…";try{const response=await fetch(form.action,{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify(body)}),result=await response.json();if(!response.ok||result.ok!==true)throw Error("contact_failed");finished=true;form.reset();form.hidden=true;toggle.checked=true;toggle.disabled=true;toggle.setAttribute("aria-expanded","false");status.textContent=result.duplicate?"ได้รับข้อความของคุณไว้แล้วครับ":"ได้รับข้อความแล้วครับ พี่เปอร์จะติดต่อกลับเป็นการส่วนตัว"}catch{status.textContent="ยังฝากข้อความไม่สำเร็จ กรุณาลองอีกครั้ง"}finally{busy=false;submit.disabled=finished}})})();</script></section>`;
-}
-
-async function submitDirectContact(request, env, jobId) {
+// Every attachment step rechecks the same live gates as the inquiry itself.
+async function requireDirectContactAccess(request, env, jobId) {
   requireWriteOrigin(request, env);
   const job = await requireJob(env, jobId, { publicOnly: true });
   if (isTarTCasting(job)) throw httpError(404, "direct_contact_unavailable");
@@ -367,23 +363,168 @@ async function submitDirectContact(request, env, jobId) {
   if (!gate && job.public.world !== "public") throw httpError(401, "model_login_required");
   await enforceViewerAccess(env, anon.id, job);
   if (job.public.world === "private" && !(await hasPrivateReveal(request, env, job.id, anon.id))) throw httpError(403, "job_brief_not_opened");
+  const applicationRef = "APP-CONTACT-" + await sha256(`direct-contact:${job.id}:${anon.id}`);
+  return { job, anon, gate, applicationRef };
+}
+
+async function requireUnsentDirectContact(env, jobId, applicationRef) {
+  if (await getJson(env, applicationKey(jobId, applicationRef))) throw httpError(409, "direct_contact_already_submitted");
+}
+
+function directContactAttachmentName(value) {
+  if (value != null && typeof value !== "string") throw httpError(400, "attachment_name_invalid");
+  return clean(String(value || "attachment").replace(/[\\/]/g, "_").replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, ""), 160).replace(/^\.+/, "_") || "attachment";
+}
+
+function directContactContentType(value) {
+  const type = typeof value === "string" ? value.split(";", 1)[0].trim().toLowerCase() : "";
+  return type.length <= 127 && /^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/.test(type) ? type : "application/octet-stream";
+}
+
+function directContactAttachmentKey(jobId, applicationRef, slot, ref) {
+  return `${STORE_PREFIX}/private-media/${jobId}/${applicationRef}/${slot}-${ref}.bin`;
+}
+
+function directContactUploadKey(kind, jobId, applicationRef, ref) {
+  return `${STORE_PREFIX}/direct-contact-${kind}/${jobId}/${applicationRef}/${ref}.json`;
+}
+
+async function createDirectContactUploadGrant(request, env, jobId) {
+  const { job, applicationRef } = await requireDirectContactAccess(request, env, jobId);
+  await requireUnsentDirectContact(env, job.id, applicationRef);
+  const input = await readJson(request);
+  const slot = boundedInt(input?.slot, 1, DIRECT_CONTACT_MAX_ATTACHMENTS);
+  const size = boundedInt(input?.size, 1, DIRECT_CONTACT_MAX_BYTES);
+  const contentType = directContactContentType(input?.content_type);
+  const name = directContactAttachmentName(input?.name);
+  const ref = "DCA-" + randomHex(16);
+  const exp = Math.floor(Date.now() / 1000) + 10 * 60;
+  const expiresAt = new Date(exp * 1000).toISOString();
+  // The name stays in private storage, never in a signed URL or public response.
+  await putJson(env, directContactUploadKey("grants", job.id, applicationRef, ref), {
+    schema: "mmd_public_job_board_v2.direct_contact_upload_grant", job_id: job.id,
+    application_ref: applicationRef, attachment_ref: ref, slot, name,
+    content_type: contentType, size, expires_at: expiresAt,
+  }, { onlyIfMissing: true });
+  const tokenValue = await signToken(env, { typ: "direct_contact_upload", job_id: job.id, application_ref: applicationRef, attachment_ref: ref, slot, exp });
+  return json({ ok: true, upload: {
+    method: "PUT", url: `${PREFIX}/${encodeURIComponent(job.id)}/direct-contact/uploads/${slot}?token=${encodeURIComponent(tokenValue)}`,
+    content_type: contentType, expires_at: expiresAt,
+  } });
+}
+
+async function readDirectContactUploadBytes(request, limit) {
+  const reader = request.body?.getReader();
+  if (!reader) throw httpError(400, "upload_grant_payload_mismatch");
+  const chunks = []; let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > limit) { await reader.cancel(); throw httpError(413, "attachment_payload_invalid"); }
+    chunks.push(value);
+  }
+  if (total !== limit) throw httpError(400, "upload_grant_payload_mismatch");
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return bytes;
+}
+
+async function directContactStoredFileMatches(env, upload) {
+  const object = typeof env.PUBLIC_ACCESS_EVIDENCE.head === "function"
+    ? await env.PUBLIC_ACCESS_EVIDENCE.head(upload.key) : await env.PUBLIC_ACCESS_EVIDENCE.get(upload.key);
+  return !!object && object.customMetadata?.sha256 === upload.sha256
+    && object.customMetadata?.attachment_ref === upload.attachment_ref
+    && Number(object.customMetadata?.bytes) === upload.bytes
+    && (object.size === undefined || object.size === upload.bytes);
+}
+
+async function acceptDirectContactUpload(request, env, jobId, slotRaw) {
+  const { job, applicationRef } = await requireDirectContactAccess(request, env, jobId);
+  await requireUnsentDirectContact(env, job.id, applicationRef);
+  const slot = boundedInt(slotRaw, 1, DIRECT_CONTACT_MAX_ATTACHMENTS);
+  let grant;
+  try { grant = await verifyToken(env, new URL(request.url).searchParams.get("token") || "", "direct_contact_upload"); }
+  catch (error) { if (Number.isInteger(error?.status)) throw error; throw httpError(401, "signed_token_invalid"); }
+  const ref = grant.attachment_ref;
+  if (grant.job_id !== job.id || grant.application_ref !== applicationRef || Number(grant.slot) !== slot || !DIRECT_CONTACT_ATTACHMENT_REF.test(ref || "")) throw httpError(403, "upload_grant_scope_mismatch");
+  const stored = await getJson(env, directContactUploadKey("grants", job.id, applicationRef, ref));
+  if (stored?.schema !== "mmd_public_job_board_v2.direct_contact_upload_grant" || stored.job_id !== job.id || stored.application_ref !== applicationRef || stored.attachment_ref !== ref || stored.slot !== slot || Date.parse(stored.expires_at) !== Number(grant.exp) * 1000) throw httpError(403, "upload_grant_scope_mismatch");
+  const limit = boundedInt(stored.size, 1, DIRECT_CONTACT_MAX_BYTES);
+  if (directContactContentType(request.headers.get("content-type")) !== stored.content_type) throw httpError(400, "upload_grant_payload_mismatch");
+  const bytes = await readDirectContactUploadBytes(request, limit);
+  // A grant obtained before a job closes or an inquiry sends cannot bypass that change.
+  await requireDirectContactAccess(request, env, job.id);
+  await requireUnsentDirectContact(env, job.id, applicationRef);
+  const digest = await sha256Bytes(bytes);
+  const upload = {
+    slot, kind: "attachment", attachment_ref: ref, name: stored.name,
+    content_type: stored.content_type, bytes: bytes.byteLength, sha256: digest,
+    key: directContactAttachmentKey(job.id, applicationRef, slot, ref),
+  };
+  const saved = await env.PUBLIC_ACCESS_EVIDENCE.put(upload.key, bytes, {
+    onlyIf: { etagDoesNotMatch: "*" }, httpMetadata: { contentType: "application/octet-stream" },
+    customMetadata: { schema: "mmd_public_job_board_v2.private_media", job_id: job.id, application_ref: applicationRef, attachment_ref: ref, slot: String(slot), sha256: digest, bytes: String(upload.bytes) },
+  });
+  if (saved === null && !(await directContactStoredFileMatches(env, upload))) throw httpError(409, "attachment_upload_conflict");
+  const receiptKey = directContactUploadKey("attachments", job.id, applicationRef, ref);
+  const receipt = {
+    schema: "mmd_public_job_board_v2.direct_contact_attachment", job_id: job.id,
+    application_ref: applicationRef, attachment_ref: ref, upload,
+    expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+  };
+  try { await putJson(env, receiptKey, receipt, { onlyIfMissing: true }); }
+  catch (error) {
+    if (error?.message !== "record_already_exists") throw error;
+    const existing = await getJson(env, receiptKey);
+    if (existing?.schema !== receipt.schema || existing.job_id !== job.id || existing.application_ref !== applicationRef || existing.attachment_ref !== ref || JSON.stringify(existing.upload) !== JSON.stringify(upload)) throw httpError(409, "attachment_upload_conflict");
+  }
+  return json({ ok: true, attachment_ref: ref, private: true });
+}
+
+async function resolveDirectContactAttachments(env, jobId, applicationRef, refs) {
+  if (refs === undefined) return [];
+  if (!Array.isArray(refs) || refs.length > DIRECT_CONTACT_MAX_ATTACHMENTS || refs.some(ref => typeof ref !== "string" || !DIRECT_CONTACT_ATTACHMENT_REF.test(ref)) || new Set(refs).size !== refs.length) throw httpError(400, "direct_contact_attachments_invalid");
+  const uploads = [], slots = new Set();
+  for (const ref of refs) {
+    const receipt = await getJson(env, directContactUploadKey("attachments", jobId, applicationRef, ref));
+    if (receipt?.schema !== "mmd_public_job_board_v2.direct_contact_attachment" || receipt.job_id !== jobId || receipt.application_ref !== applicationRef || receipt.attachment_ref !== ref) throw httpError(403, "direct_contact_attachment_unavailable");
+    if (!Number.isFinite(Date.parse(receipt.expires_at)) || Date.parse(receipt.expires_at) <= Date.now()) throw httpError(410, "direct_contact_attachment_expired");
+    const upload = receipt.upload;
+    if (!upload || upload.kind !== "attachment" || upload.attachment_ref !== ref || !Number.isInteger(upload.slot) || upload.slot < 1 || upload.slot > DIRECT_CONTACT_MAX_ATTACHMENTS || slots.has(upload.slot) || upload.key !== directContactAttachmentKey(jobId, applicationRef, upload.slot, ref) || !Number.isInteger(upload.bytes) || upload.bytes < 1 || upload.bytes > DIRECT_CONTACT_MAX_BYTES || !/^[a-f0-9]{64}$/.test(upload.sha256 || "") || directContactAttachmentName(upload.name) !== upload.name || directContactContentType(upload.content_type) !== upload.content_type) throw httpError(400, "direct_contact_attachments_invalid");
+    if (!(await directContactStoredFileMatches(env, upload))) throw httpError(409, "direct_contact_attachment_unavailable");
+    slots.add(upload.slot);
+    uploads.push(upload);
+  }
+  return uploads.sort((a, b) => a.slot - b.slot);
+}
+
+// A discreet inquiry is separate from a job application and does not grant profile-sharing consent.
+async function submitDirectContact(request, env, jobId) {
+  const { job, gate, applicationRef } = await requireDirectContactAccess(request, env, jobId);
   const input = await readJson(request);
   if (input?.contact_requested !== true) throw httpError(400, "direct_contact_confirmation_required");
   for (const field of ["nickname", "line_id", "phone", "message"]) if (input[field] != null && typeof input[field] !== "string") throw httpError(400, "direct_contact_fields_invalid");
   const nickname = clean(input.nickname, 80), lineId = clean(input.line_id, 120), phone = clean(input.phone, 40), message = cleanMultiline(input.message, 1000);
   if (!nickname || (!lineId && !phone) || !message) throw httpError(400, "direct_contact_fields_required");
   // Separate deterministic reference: retries cannot duplicate or overwrite a normal application.
-  const applicationRef = "APP-CONTACT-" + await sha256(`direct-contact:${job.id}:${anon.id}`);
   const key = applicationKey(job.id, applicationRef);
+  const existing = await getJson(env, key);
+  if (existing) {
+    if (existing.schema !== "mmd_public_job_board_v2.application" || existing.job_id !== job.id || existing.application_ref !== applicationRef || existing.application_kind !== "direct_contact") throw httpError(409, "direct_contact_conflict");
+    return json({ ok: true, contact_ref: applicationRef, duplicate: true }, 200);
+  }
+  const uploads = await resolveDirectContactAttachments(env, job.id, applicationRef, input.attachments);
   const now = new Date().toISOString();
   const record = {
     schema: "mmd_public_job_board_v2.application", application_ref: applicationRef, job_id: job.id,
     application_kind: "direct_contact", created_at: now, updated_at: now, submission_status: "submitted",
-    workflow_status: "direct_contact_pending_owner", media_status: "not_requested", owner_decision: null,
+    workflow_status: "direct_contact_pending_owner", media_status: uploads.length ? "media_received" : "not_requested", owner_decision: null,
     owner_notification: { state: "pending", channel: "telegram" },
     identity: { identity_class: gate ? "VERIFIED_LINE_MODEL" : "UNVERIFIED_CANDIDATE", verified_model_record_id: gate?.model_record_id || null, claim: null },
     applicant: { nickname, line_id: lineId, phone, direct_contact_message: message, contact_requested: true, share_profile_consent: false },
-    uploads: [], controls: { auto_bind: false, auto_rate: false, auto_book: false, auto_reply: false },
+    uploads, controls: { auto_bind: false, auto_rate: false, auto_book: false, auto_reply: false },
   };
   try { await putJson(env, key, record, { onlyIfMissing: true }); }
   catch (error) {
@@ -737,7 +878,20 @@ function isOpenPublicJob(job) {
 
 async function listApplications(env, jobId) {
   const listed = await env.PUBLIC_ACCESS_EVIDENCE.list({ prefix: `${STORE_PREFIX}/applications/${jobId}/`, limit: 500 });
-  return (await Promise.all((listed.objects || []).map((item) => getJson(env, item.key)))).filter(Boolean);
+  const rows = (await Promise.all((listed.objects || []).map((item) => getJson(env, item.key)))).filter(Boolean);
+  return Promise.all(rows.map(row => withCuratedApplication(env, row)));
+}
+
+function curatedApi(env) {
+  return {
+    readJson, signToken, verifyToken, requireWriteOrigin, normalizeJob: applyOwnerConfirmedJobCorrections,
+    assertSources: candidates => checkCuratedSources(new Request("https://public-job-board.internal/__internal/job-board/curated-source-check", {
+      method: "POST", headers: {"content-type": "application/json", "x-mmd-service-caller": "partner-shortlist-worker"},
+      body: JSON.stringify({audience: "public", candidates}),
+    }), env),
+    render: id => html(pageShell("Curated Application", curatedContinuationMarkup(id), {world: "public"})
+      .replace("<head>", "<head>" + curatedContinuationBootstrap(id))),
+  };
 }
 
 async function requireJob(env, jobId, { publicOnly }) {
@@ -783,6 +937,7 @@ function publicJobView(job, { detail = false } = {}) {
     view.date = "";
     view.time = "";
     view.area = "";
+    view.venue_name = "";
     view.customer_count = null;
     view.customer_gender = "unspecified";
     view.safe_customer_description = "";
@@ -891,12 +1046,13 @@ function shortJobLandingHtml(job, loginUrl) {
   const ogImage = privateJob ? PRIVATE_JOB_OG_IMAGE : PUBLIC_JOB_OG_IMAGE;
   const ogImageAlt = privateJob ? "HYPE · Private Job" : "HYPE · New Job";
   const recruitment = view.listing_kind === "recruitment" && !privateJob;
-  const button = "ฝากลงชื่อ และส่งรูปโปรไฟล์";
+  const button = JOB_INTEREST_CTA;
   const brand = privateJob ? "SĪGIL" : "MMD";
   const facts = privateJob ? [] : [
     ["วันและเวลา", [view.date, view.time].filter(Boolean).join(" · ")],
     ["ระยะเวลา", displayJobDuration(view.duration)],
-    ["พื้นที่", view.area],
+    ["เขต", view.area],
+    ["ชื่อสถานที่", view.venue_name || "แจ้งภายหลัง"],
   ].filter(([, value]) => value);
 
   return `<!doctype html>
@@ -929,11 +1085,11 @@ function shortJobLandingHtml(job, loginUrl) {
     <div class="landing-body">
       <p class="eyebrow">${esc(label)}</p>
       <h1>${esc(title)}</h1>
-      ${facts.length ? `<dl class="landing-facts">${facts.map(([name, value]) => `<div><dt>${esc(name)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>` : ""}
-      ${compensation ? `<div class="compensation"><span>ค่าตอบแทนที่แจ้ง</span><strong>${esc(compensation)}</strong></div>` : ""}
+      ${facts.length ? `<dl class="landing-facts">${facts.map(([name, value]) => `<div${name === "ชื่อสถานที่" ? ' class="venue-fact"' : ""}><dt>${esc(name)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>` : ""}
+      ${compensation ? `<div class="compensation"><span>ค่าตอบแทน (ถึงตัว)</span><strong>${esc(compensation)}</strong></div>` : ""}
       <p class="landing-note">${privateJob ? "รายละเอียดงานเปิดเฉพาะด้านใน" : recruitment ? "ส่งโปรไฟล์และเวลาที่พร้อม เพื่อให้เราตรวจและจับคู่งาน" : "อ่านรายละเอียดและเงื่อนไขก่อนส่งความสนใจ"}</p>
       <a href="${esc(loginUrl)}">${esc(button)} <span aria-hidden="true">→</span></a>
-      <small>กรุณาอ่านรายละเอียดงานก่อนฝากลงชื่อและส่งรูปโปรไฟล์</small>
+      <small>กรุณาอ่านรายละเอียดงานก่อนส่งงานและฝากโปรไฟล์</small>
     </div>
   </article>
 </main>
@@ -1161,7 +1317,7 @@ async function updateViewerControl(request, env, ref) {
 }
 
 function detailRows(view) {
-  const rows = [["เวลา", [view.date, view.time].filter(Boolean).join(" · ")], ["ระยะเวลา", displayJobDuration(view.duration)], ["พื้นที่", view.area], ["ค่าตอบแทน", view.compensation], ["จำนวนลูกค้า", view.customer_count ? `${view.customer_count} ท่าน` : ""]].filter(([, value]) => value);
+  const rows = [["เวลา", [view.date, view.time].filter(Boolean).join(" · ")], ["ระยะเวลา", displayJobDuration(view.duration)], ["เขต", view.area], ["ชื่อสถานที่", view.venue_name || "แจ้งภายหลัง"], ["ค่าตอบแทน (ถึงตัว)", view.compensation], ["จำนวนลูกค้า", view.customer_count ? `${view.customer_count} ท่าน` : ""]].filter(([, value]) => value);
   return `<dl>${rows.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>`;
 }
 
@@ -1193,6 +1349,15 @@ function curatedJobStyles() {
 .hero{padding:24px;border:1px solid var(--line);border-radius:18px;background:var(--card)}.hero h1{font-size:clamp(28px,5vw,42px);margin:4px 0 10px}.hero p{max-width:720px}.hero .hero-note{font-size:14px}.mmd-curated-job-board .eyebrow{color:var(--brown);font-size:11px;font-weight:600;letter-spacing:.1em;margin:0 0 10px;line-height:1.6}.primary,.job a{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:48px;border:1px solid var(--ink);border-radius:11px;padding:11px 20px;background:var(--ink);color:var(--gold)!important;text-decoration:none;font-weight:600;cursor:pointer;margin-top:16px}.is-private .primary{background:#C9B38B;color:#0B0E10!important;border-color:#C9B38B}.primary:disabled{opacity:.6;cursor:default}.job-world{padding-top:25px}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:14px}.job{min-width:0;padding:18px;border:1px solid var(--line);border-radius:15px;background:var(--card);display:flex;flex-direction:column;align-items:flex-start}.job h2{font-size:21px;margin:3px 0 8px}.job p{font-size:14px;line-height:1.7;margin:6px 0}.job a{margin-top:auto;font-size:14px;width:100%;padding:10px 12px}.job p:last-of-type{margin-bottom:18px}.job .eyebrow{font-size:10px}.private-card{background:#171B1D;border-color:#40423d;color:#F3F0E8}.mmd-curated-job-board .private-card h2{color:#F3F0E8}.mmd-curated-job-board .private-card p{color:#c1b9ad}.mmd-curated-job-board .private-card .eyebrow{color:#C9B38B}.private-card a{background:#C9B38B;border-color:#C9B38B;color:#0B0E10!important}.job-cover-meta{display:flex;flex-wrap:wrap;gap:8px}.cover-chip{border:1px solid var(--line);border-radius:7px;padding:4px 8px;font-size:12px}.empty{padding:24px;color:var(--muted);grid-column:1/-1;border:1px dashed var(--line);border-radius:14px}
 .back{display:inline-flex;align-items:center;min-height:44px;margin:0 0 12px;text-decoration:none;font-size:14px}.detail{max-width:760px;margin:auto;padding:24px;border:1px solid var(--line);border-radius:18px;background:var(--card)}.detail h1{font-size:clamp(26px,5vw,38px);margin:5px 0 14px;line-height:1.4}.detail p{line-height:1.7}.detail dl,.landing-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:19px 0}.detail dl div,.landing-facts div{padding:12px 14px;min-width:0;background:var(--card);border-bottom:1px solid var(--line)}.detail dl div:nth-child(odd),.landing-facts div:nth-child(even){border-right:1px solid var(--line)}.detail dt,.landing-facts dt{font-size:12px;color:var(--muted)}.detail dd,.landing-facts dd{margin:3px 0 0;font-size:16px;line-height:1.65;color:var(--ink);font-weight:600;overflow-wrap:anywhere}.detail dl div:nth-last-child(-n+2){border-bottom:0}.detail label{display:grid;gap:6px;margin:13px 0;color:var(--ink);font-size:15px;font-weight:600}.detail :is(input,select,textarea){min-width:0;max-width:100%;width:100%;min-height:46px;border:1px solid var(--line);border-radius:9px;padding:11px 12px;background:var(--card);color:var(--ink);font-size:16px}.detail textarea{min-height:108px;resize:vertical}.detail input[type=checkbox]{width:21px;height:21px;min-height:21px;accent-color:var(--brown)}.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.mmd-curated-job-board .detail.jd-short{padding:22px;background:var(--card);color:var(--ink);border-color:var(--line);box-shadow:none}.mmd-curated-job-board .jd-short p{font-size:15px}.mmd-curated-job-board .jd-short :is(h1,p,label,legend){color:var(--ink)}.mmd-curated-job-board .jd-short .eyebrow{color:var(--brown)}.mmd-curated-job-board .jd-short fieldset{border:0;padding:0;margin:18px 0}.mmd-curated-job-board .jd-short .primary{width:100%}.mmd-curated-job-board .jd-short .jd-slot{border-color:var(--line)}.mmd-curated-job-board .jd-short .jd-reassurance-trigger{color:var(--brown)}.mmd-curated-job-board .jd-short .jd-bulk{border-color:var(--line)}
 .mmd-curated-job-board main.job-landing{width:min(100% - 28px,540px);padding:20px 0 max(24px,env(safe-area-inset-bottom))}.landing-card{overflow:hidden;border:1px solid var(--line);border-radius:20px;background:var(--card);box-shadow:0 12px 36px #382a210b}.landing-cover{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:100px;padding:16px 20px;background:#30251f}.landing-cover .curated-job-mark{width:78px;height:62px}.landing-body{padding:24px}.landing-body h1{margin:4px 0 0;font-size:clamp(27px,7.5vw,37px);line-height:1.4;color:var(--ink)}.landing-body .eyebrow{margin-bottom:12px}.landing-facts div:first-child{grid-column:1/-1;border-right:0}.landing-facts div:last-child{border-bottom:0}.landing-facts div:nth-last-child(2):not(:first-child){border-bottom:0}.compensation{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 0;border-bottom:1px solid var(--line)}.compensation span{font-size:13px;color:var(--muted)}.compensation strong{font-size:24px;font-weight:600;color:var(--brown);text-align:right;overflow-wrap:anywhere;max-width:65%}.landing-body .landing-note{font-size:15px;margin:17px 0 0;line-height:1.7}.landing-body>a{display:flex;align-items:center;justify-content:center;gap:12px;min-height:50px;margin-top:20px;padding:12px 14px;border-radius:11px;background:var(--ink);color:var(--gold);font-size:15px;font-weight:600;text-decoration:none;text-align:center;line-height:1.55}.is-private .landing-body>a{background:#C9B38B;color:#0B0E10}.landing-body small{display:block;color:var(--muted);font-size:12px;line-height:1.65;text-align:center;margin:12px 0 0}
+.landing-facts div:not(:first-child){border-bottom:0}.landing-facts div.venue-fact{grid-column:1/-1;border-right:0;border-top:1px solid var(--line)}
+.mmd-curated-job-board.is-public{background-color:var(--paper);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 300' fill='none'%3E%3Cg stroke='%238f2636' stroke-opacity='.16' stroke-width='.8'%3E%3Crect x='64' y='44' width='172' height='172' rx='26'/%3E%3Crect x='126' y='10' width='172' height='172' rx='26'/%3E%3Cpath d='M32 130H330M166 0V250M284 230H314V200M48 20H78M48 20V50'/%3E%3C/g%3E%3Ccircle cx='166' cy='130' r='3' fill='%238f2636' fill-opacity='.18'/%3E%3C/svg%3E"),radial-gradient(ellipse at 0 22%,#8f263607,transparent 56%);background-repeat:no-repeat;background-size:360px 300px,100% 100%;background-position:right -84px top 82px,center}
+.is-public .board-header,.is-public .landing-cover{background-color:#382a21;background-image:linear-gradient(112deg,#382a21 0%,#8f2636 125%)}
+.is-public .board-header{box-shadow:inset 0 -1px #f5e2b547}
+.is-public .detail,.is-public .hero,.is-public .job:not(.private-card),.is-public .landing-card{border-color:#8f26362b;box-shadow:0 9px 28px #382a2105}
+.is-public .detail,.is-public .hero,.is-public .job:not(.private-card){background-image:linear-gradient(90deg,#8f2636 0 48px,transparent 48px);background-repeat:no-repeat;background-size:80px 2px;background-position:20px 0}
+.is-public .eyebrow,.is-public .back{color:#8f2636}
+.is-public .detail>.primary,.is-public .hero>.primary,.is-public .job:not(.private-card) a,.is-public .landing-body>a,.is-public .jd-short .primary{background:#8f2636;border-color:#8f2636;color:var(--card)!important}
+.is-public .landing-body{background-image:linear-gradient(90deg,#8f2636 0 48px,transparent 48px);background-repeat:no-repeat;background-size:80px 2px;background-position:24px 0}
 @media(max-width:700px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.job{padding:14px}.job h2{font-size:19px}.job a{font-size:13px}.hero,.detail{padding:20px}.hero .primary,.detail>.primary{width:100%}.detail dl div{padding:11px}.detail h1{font-size:28px}.curated-job-mark{width:66px;height:50px}.board-width{gap:12px}.brand-caption{font-size:8px}.landing-body{padding:22px}.landing-cover{padding:14px 20px}}
 @media(max-width:350px){.brand-lockup{gap:10px}.brand-caption{padding-left:10px;letter-spacing:.08em}.brand-lockup img{width:100px;height:40px}.landing-cover .curated-job-mark{width:60px}.landing-body{padding:19px}.landing-body>a{font-size:14px}.compensation strong{font-size:22px}.mmd-curated-job-board main{width:calc(100% - 24px)}.detail{padding:16px}.job{padding:12px}.job h2{font-size:18px}.fields{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:no-preference){.primary,.job a,.landing-body>a{transition:filter .16s ease,transform .16s ease}.primary:hover,.job a:hover,.landing-body>a:hover{filter:brightness(1.08)}.primary:active,.job a:active,.landing-body>a:active{transform:translateY(1px)}}`;
@@ -1291,8 +1456,9 @@ async function enforceModelBoardGate(request, env, parts = []) {
   if (parts.length >= 2 && parts[0] && !["internal", "events", "data"].includes(parts[0])) {
     const isForm = request.method === "GET" && parts.length === 2 && parts[1] === "apply";
     const isInterest = request.method === "POST" && parts.length === 2 && ["interest", "direct-contact"].includes(parts[1]);
+    const isDirectContactUpload = parts[1] === "direct-contact" && ((request.method === "POST" && parts.length === 3 && parts[2] === "upload-grant") || (request.method === "PUT" && parts.length === 4 && parts[2] === "uploads"));
     const isApplication = parts[1] === "applications" && ((request.method === "POST" && parts.length === 4 && ["upload-grant", "submit"].includes(parts[3])) || (request.method === "PUT" && parts.length === 5 && parts[3] === "uploads"));
-    if (isForm || isInterest || isApplication) {
+    if (isForm || isInterest || isDirectContactUpload || isApplication) {
       const job = await requireJob(env, parts[0], { publicOnly: true });
       if (job.public.world === "public" && await readAnonymousSession(request, env)) {
         if (isApplication) {

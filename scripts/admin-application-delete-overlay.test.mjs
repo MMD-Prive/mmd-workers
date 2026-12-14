@@ -1,16 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import vm from 'node:vm';
-import { BASELINE_VERSION, BASELINE_DEPLOYMENT, BASELINE_SOURCE, REVIEW_PATH, ACTIVATION_PATH,
-  EXPOSED, validateBaseline, validateSources, reviewClosure, mutationHook, patchApplicationDelete, validateReviewReferences } from './admin-application-delete-overlay.mjs';
+import { BASELINE_VERSION, BASELINE_DEPLOYMENT, BASELINE_SOURCE, FEATURE_SOURCE, SOURCE_HASHES, REVIEW_PATH, ACTIVATION_PATH,
+  EXPOSED, digest, validateBaseline, validateSources, reviewClosure, mutationHook, patchApplicationDelete, validateReviewReferences } from './admin-application-delete-overlay.mjs';
 import { readLiveModule } from './admin-application-delete-release.mjs';
-const review = readFileSync(REVIEW_PATH, 'utf8'), activation = readFileSync(ACTIVATION_PATH, 'utf8');
+// This historical overlay accepts only FEATURE_SOURCE bytes. Its correctness
+// fixture must remain pinned when unrelated application features change main.
+// The production release still validates the current checkout without this reader.
+const pinnedSources = new Map(Object.keys(SOURCE_HASHES).map(path => [path,
+  execFileSync('git', ['show', `${FEATURE_SOURCE}:${path}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }),
+]));
+const readPinnedSource = path => { assert.ok(pinnedSources.has(path), 'unknown reviewed source'); return pinnedSources.get(path); };
+const review = readPinnedSource(REVIEW_PATH), activation = readPinnedSource(ACTIVATION_PATH);
 test('exact reviewed source hashes, not arbitrary main source', () => {
-  validateSources();
+  validateSources(readPinnedSource);
   assert.throws(() => reviewClosure(review + '\n'), /unreviewed/);
   assert.throws(() => mutationHook(activation + '\n'), /unreviewed/);
   assert.throws(() => validateSources(() => ''), /drift/);
+});
+test('production source validation still rejects current checkout drift and either modified source file', () => {
+  const matchesReviewedBytes = Object.entries(SOURCE_HASHES).every(([path, hash]) => digest(readFileSync(path, 'utf8')) === hash);
+  if (matchesReviewedBytes) validateSources();
+  else assert.throws(() => validateSources(), /reviewed source drift/);
+  for (const path of Object.keys(SOURCE_HASHES)) {
+    assert.throws(() => validateSources(candidate => readPinnedSource(candidate) + (candidate === path ? '\n// unreviewed change\n' : '')), /reviewed source drift/);
+  }
 });
 test('review closure exports only entrypoints and mutation helper, keeps helpers private', () => {
   const context = { issueModelActivation() {}, resolvePublicCanonicalModel() {}, Response, Request, URL, Headers };

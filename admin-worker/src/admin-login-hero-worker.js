@@ -94,6 +94,7 @@ import {
 import { handleByYourRequestAdmin, isByYourRequestAdminApi, isByYourRequestAdminPage, checkCuratedRequestActive } from "./by-your-request-admin.js";
 import { CURATED_PAYMENT_CHECK_PATH, handleCuratedSelectionPayment } from "./curated-selection-payment.js";
 import { JOB_BOARD_CONTACT_ALERT_PATH, handleJobBoardContactAlert } from "./job-board-owner-publish.js";
+import { JOB_BOARD_CURATED_ADMISSION_PATH, handleJobBoardCuratedAdmission, drainCuratedReleaseNotices } from "./job-board-curated-admission.js";
 import { handleHistoricalImport, isHistoricalImportRequest } from "./by-your-request-historical-import.js";
 
 import {
@@ -292,7 +293,7 @@ const adminLoginHeroWorker = {
     if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(hypeJobDaily);
     else await hypeJobDaily;
     await drainApprovedJobLinkNotifications(runtimeEnv);
-    await Promise.allSettled([drainTravelNotices(runtimeEnv), drainModelCompletionOwner(runtimeEnv), drainOwnerTravelAlerts(runtimeEnv), drainOwnerPayoutInstructions(runtimeEnv)]);
+    await Promise.allSettled([drainTravelNotices(runtimeEnv), drainModelCompletionOwner(runtimeEnv), drainOwnerTravelAlerts(runtimeEnv), drainOwnerPayoutInstructions(runtimeEnv), drainCuratedReleaseNotices(runtimeEnv)]);
     await reconcilePendingMembershipRecoveries(runtimeEnv);
     await observeGenuineLiffAcceptance(runtimeEnv);
     if (typeof worker.scheduled === "function") await worker.scheduled(event, runtimeEnv, ctx);
@@ -302,6 +303,7 @@ const adminLoginHeroWorker = {
     if (new URL(request.url).pathname === "/__internal/admin/curated-request-check") return checkCuratedRequestActive(request, runtimeEnv);
     if (new URL(request.url).pathname === CURATED_PAYMENT_CHECK_PATH) return handleCuratedSelectionPayment(request, runtimeEnv);
     if (new URL(request.url).pathname === JOB_BOARD_CONTACT_ALERT_PATH) return handleJobBoardContactAlert(request, runtimeEnv);
+    if (new URL(request.url).pathname === JOB_BOARD_CURATED_ADMISSION_PATH) return handleJobBoardCuratedAdmission(request, runtimeEnv);
     // Read-only RPC must return before the generic contact backfill scheduler.
     if (new URL(request.url).pathname === CO_MODEL_PATH) return handlePartnerCoModelRead(request, runtimeEnv);
     const consolePath = new URL(request.url).pathname.replace(/\/+$/g, "") || "/";

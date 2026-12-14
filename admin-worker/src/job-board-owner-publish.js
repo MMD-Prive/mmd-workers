@@ -50,7 +50,8 @@ export function normalizePublishInput(body = {}) {
     duration: clean(body.duration, 80) || undefined,
     date: clean(body.date || body.job_date, 80) || undefined,
     time: clean(body.time || body.start_time, 80) || undefined,
-    area: clean(body.area || body.province || body.location_name, 120) || undefined,
+    area: clean(body.area || body.district || body.province || body.location_name, 120) || undefined,
+    venue_name: clean(body.venue_name, 160) || undefined,
     compensation: compensation || undefined,
     customer_count: Number.isInteger(Number(body.customer_count)) && Number(body.customer_count) > 0
       ? Number(body.customer_count)
@@ -97,7 +98,7 @@ async function bridge(request, env, actor, path, body) {
     }));
     if (/^jobs\/[^/]+\/candidates\/[^/]+\/media\/\d+$/.test(path) && upstream.ok) {
       const headers = new Headers({ "content-type": upstream.headers.get("content-type") || "application/octet-stream", "cache-control": "no-store, private", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin" });
-      for (const name of ["accept-ranges", "content-range", "content-length"]) {
+      for (const name of ["accept-ranges", "content-range", "content-length", "content-disposition", "content-security-policy"]) {
         if (upstream.headers.has(name)) headers.set(name, upstream.headers.get(name));
       }
       return new Response(upstream.body, { status: upstream.status, headers });

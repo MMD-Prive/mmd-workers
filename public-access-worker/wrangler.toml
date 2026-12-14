@@ -28,3 +28,8 @@ PUBLIC_ACCESS_ADMIN_URL = "https://sigil.mmdbkk.com/internal/admin/control-room"
 [[services]]
 binding = "MODEL_AUTH"
 service = "admin-worker"
+
+# Read-only proof of the primary customer's committed Final selection.
+[[services]]
+binding = "PARTNER_SHORTLIST"
+service = "partner-shortlist-worker"
