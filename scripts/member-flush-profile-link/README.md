@@ -87,3 +87,13 @@ All four reused CSS/font files match their original bytes. Candidate composition
 preserves 64 Pages modules and 19 Gateway modules byte-for-byte; see
 `candidate-manifest.json` for each changed/new module hash. These are code and
 synthetic-data checks; a real approved Flush photo acceptance case remains pending.
+
+Mobile smoke passed six offline synthetic cases at 390×844: Public/Private
+empty, list and detail; full-screen opening/closing, browser back and language
+navigation retained the same Model/scope. There was no horizontal overflow or
+browser error (`mobile-validation.json`).
+
+The reader is lazy-loaded only on its bounded route in both source entrypoints.
+This avoids pulling the additional discovery graph into unrelated Node 18
+contract tests. The original Attention/payment entrypoint tests passed unchanged
+under strict module resolution (8 cases); runtime policy logic was not changed.

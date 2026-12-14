@@ -1,0 +1,86 @@
+{
+  "synthetic": true,
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "browserVersion": "158.0.8127.0",
+  "network": "offline, all requests intercepted and fulfilled locally",
+  "sourceFiles": {
+    "member-dashboard-chat-worker/src/member-flush-profiles.js": "5bfd7ece80d00484c124b888179903f16a6e6d2fd3637e4d74224ae1ddebb610",
+    "shared/member-flush-gallery.mjs": "e0019cad395d26b15eb4ac25fc6ba156fb1983c45b15480ac45713f19ad49195",
+    "r5/vfinal/presentation.mjs": "a52110fd8db017875aa40b9cb279522d33998679c34b5b7497b02fa9bce632b2"
+  },
+  "cases": [
+    {
+      "name": "public-empty",
+      "scope": "public",
+      "app": "2027",
+      "viewport": 390,
+      "htmlWidth": 390,
+      "bodyWidth": 390,
+      "noHorizontalOverflow": true
+    },
+    {
+      "name": "public-list-synthetic",
+      "scope": "public",
+      "app": "2027",
+      "viewport": 390,
+      "htmlWidth": 390,
+      "bodyWidth": 390,
+      "noHorizontalOverflow": true
+    },
+    {
+      "name": "public-detail-synthetic",
+      "scope": "public",
+      "app": "2027",
+      "viewport": 390,
+      "htmlWidth": 390,
+      "bodyWidth": 390,
+      "noHorizontalOverflow": true,
+      "languageNavigation": {
+        "lang": "en",
+        "sameModel": true,
+        "sameScope": true
+      },
+      "fullscreenOpenedAndClosed": true
+    },
+    {
+      "name": "private-empty",
+      "scope": "private",
+      "app": "2027",
+      "viewport": 390,
+      "htmlWidth": 390,
+      "bodyWidth": 390,
+      "noHorizontalOverflow": true
+    },
+    {
+      "name": "private-list-synthetic",
+      "scope": "private",
+      "app": "2027",
+      "viewport": 390,
+      "htmlWidth": 390,
+      "bodyWidth": 390,
+      "noHorizontalOverflow": true
+    },
+    {
+      "name": "private-detail-synthetic",
+      "scope": "private",
+      "app": "2027",
+      "viewport": 390,
+      "htmlWidth": 390,
+      "bodyWidth": 390,
+      "noHorizontalOverflow": true,
+      "languageNavigation": {
+        "lang": "en",
+        "sameModel": true,
+        "sameScope": true
+      },
+      "fullscreenOpenedAndClosed": true
+    }
+  ],
+  "consoleErrors": [],
+  "pageErrors": [],
+  "passed": true,
+  "livePhotoAcceptance": "pending: approved published Flush release required"
+}

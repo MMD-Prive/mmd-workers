@@ -7,7 +7,7 @@ import {isPersonalMainRequest, handlePersonalMain} from "./member-personal-main.
 import { isMemberAttentionRequest, handleMemberAttention } from "./member-attention.js";
 import { isMemberUpdatesRequest, handleMemberUpdates } from "./member-updates.js";
 import { handleMemberProfiles, isMemberProfilesRequest } from "./member-profiles.js";
-import { handleMemberFlushDiscovery, isMemberFlushDiscoveryRequest } from "./member-flush-discovery.js";
+import { isMemberFlushDiscoveryRequest } from "./member-flush-discovery-route.js";
 import { readMemberAppSession } from "./member-app-api.js";
 import { readEntitlementSnapshot } from "../../auth-worker/src/my-mmd-runtime-index.js";
 import baseWorker from "./index.js";
@@ -131,7 +131,10 @@ const worker = {
     if (isMemberAttentionRequest(request)) return handleMemberAttention(request, env);
     if (isMemberUpdatesRequest(request)) return handleMemberUpdates(request, env, readMemberAppSession, readEntitlementSnapshot);
     if (isMemberProfilesRequest(request)) return handleMemberProfiles(request, env, { readSession: readMemberAppSession, readEntitlement: readEntitlementSnapshot });
-    if (isMemberFlushDiscoveryRequest(request)) return handleMemberFlushDiscovery(request, env, { readSession: readMemberAppSession, readEntitlement: readEntitlementSnapshot });
+    if (isMemberFlushDiscoveryRequest(request)) {
+      const { handleMemberFlushDiscovery } = await import("./member-flush-discovery.js");
+      return handleMemberFlushDiscovery(request, env, { readSession: readMemberAppSession, readEntitlement: readEntitlementSnapshot });
+    }
     request = normalizeCareBackWebViewOrigin(request);
     const runtimeUrl = new URL(request.url);
     const runtimePath = runtimeUrl.pathname.replace(/\/+$/, "") || "/";

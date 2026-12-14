@@ -256,20 +256,29 @@ test('Production Next LV dispatch mounts profiles and injects only mutable Home 
   assert.equal((await routeProductionNextLv(request(ROOT), { ...env, MY_MMD_VFINAL_PREVIEW_RELEASE: 'wrong-release' })).status, 503);
 });
 
-test('both maintained and actual Wrangler entry dispatch Flush before legacy handlers', async () => {
+test('both maintained and actual Wrangler entry lazily dispatch Flush before legacy handlers', async () => {
   const wrangler = await readFile(new URL('../../member-pages-worker/wrangler.toml', import.meta.url), 'utf8');
   assert.match(wrangler, /^main\s*=\s*"src\/model-console-live-entrypoint\.js"/m);
+  const matcher = await readFile(new URL('../../member-pages-worker/src/member-flush-discovery-route.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(matcher, /^\s*import\b|\bfrom\s*['"]/m, 'route matching must not load the reader or policy graph');
   for (const [file, later] of [['model-console-live-entrypoint.js', 'const renewal=await directRenewal'],
     ['runtime-index.js', 'request = normalizeCareBackWebViewOrigin']]) {
     const source = await readFile(new URL('../../member-pages-worker/src/' + file, import.meta.url), 'utf8');
-    assert.match(source, /from\s*['"]\.\/member-flush-discovery\.js['"]/);
-    const guard = /if\s*\(isMemberFlushDiscoveryRequest\(request\)\)\s*return\s+handleMemberFlushDiscovery\(request,\s*env(?:,\s*\{[^}]*\})?\);/.exec(source);
+    assert.match(source, /from\s*['"]\.\/member-flush-discovery-route\.js['"]/);
+    assert.doesNotMatch(source, /^import\s[^;]*from\s*['"]\.\/member-flush-discovery\.js['"]/m);
+    const guard = /if\s*\(isMemberFlushDiscoveryRequest\(request\)\)\s*\{\s*const\s*\{\s*handleMemberFlushDiscovery\s*\}\s*=\s*await import\(['"]\.\/member-flush-discovery\.js['"]\);\s*return\s+handleMemberFlushDiscovery\(request,\s*env(?:,\s*\{[^}]*\})?\);\s*\}/.exec(source);
     assert.ok(guard, file + ' must dispatch the new route');
     assert.ok(source.indexOf(guard[0]) < source.indexOf(later), file + ' must run before legacy resolution');
-    const runGuard = new Function('request', 'env', 'isMemberFlushDiscoveryRequest', 'handleMemberFlushDiscovery',
-      'readMemberAppSession', 'readEntitlementSnapshot', guard[0] + '; return null;');
-    const response = await runGuard(request(API, { method: 'POST' }), {}, isMemberFlushDiscoveryRequest, handleMemberFlushDiscovery);
+    const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
+    const runGuard = new AsyncFunction('request', 'env', 'isMemberFlushDiscoveryRequest', 'loadReader',
+      'readMemberAppSession', 'readEntitlementSnapshot',
+      guard[0].replace(/import\(['"]\.\/member-flush-discovery\.js['"]\)/, 'loadReader()') + '; return null;');
+    let loads = 0;
+    const loadReader = async () => { loads++; return { handleMemberFlushDiscovery }; };
+    assert.equal(await runGuard(request('/other'), {}, isMemberFlushDiscoveryRequest, loadReader), null);
+    assert.equal(loads, 0, 'unrelated routes do not load the reader');
+    const response = await runGuard(request(API, { method: 'POST' }), {}, isMemberFlushDiscoveryRequest, loadReader);
     assert.equal(response.status, 405, 'actual captured dispatch reaches the real read-only handler');
-    assert.equal(runGuard(request('/other'), {}, isMemberFlushDiscoveryRequest, handleMemberFlushDiscovery), null);
+    assert.equal(loads, 1, 'the matching route loads the real handler');
   }
 });

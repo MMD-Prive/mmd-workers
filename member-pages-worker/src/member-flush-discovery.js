@@ -7,8 +7,9 @@ import { CURATED_FLUSH_CATEGORIES, FLUSH_MAIN_PHOTO_CATEGORIES, resolveApprovedF
 import { readMemberAppSession } from './member-app-api-runtime.js';
 import { verifyBookingMemberBinding } from './booking-member-binding.js';
 import { buildVisibilityViewer } from './model-discovery-viewer.js';
+import { MEMBER_FLUSH_DISCOVERY_BASE as BASE, isMemberFlushDiscoveryRequest } from './member-flush-discovery-route.js';
+export { isMemberFlushDiscoveryRequest } from './member-flush-discovery-route.js';
 
-const BASE = '/member/api/liff/flush-profiles';
 const PREFIX = 'new-model-production/v1/';
 const RELEASES = PREFIX + 'main-photo-releases/';
 const RECORD = /^rec[A-Za-z0-9]{14,24}$/;
@@ -27,11 +28,6 @@ const json = (body, status = 200) => Response.json(body, { status, headers: HEAD
 const failure = (code, status) => Object.assign(new Error(code), { code, status });
 const text = (value, limit) => typeof value === 'string' && value.trim().length <= limit
   && !/[\u0000-\u001f\u007f]/.test(value) ? value.trim() : '';
-
-export function isMemberFlushDiscoveryRequest(request) {
-  const path = new URL(request.url).pathname;
-  return path === BASE || path.startsWith(BASE + '/');
-}
 
 // Read-only projection of the persisted Flush approval/release chain. Owner
 // gallery data, staged files and ordinary public photos are never fallbacks.

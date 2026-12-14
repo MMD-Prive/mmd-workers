@@ -3,7 +3,7 @@ name: MY MODEL to MY MMD Flush profiles
 on:
   pull_request:
     paths:
-      - 'member-pages-worker/src/member-flush-discovery.js'
+      - 'member-pages-worker/src/member-flush-discovery*.js'
       - 'member-pages-worker/src/runtime-index.js'
       - 'member-pages-worker/src/model-console-live-entrypoint.js'
       - 'member-pages-worker/test/member-flush-discovery.test.mjs'
