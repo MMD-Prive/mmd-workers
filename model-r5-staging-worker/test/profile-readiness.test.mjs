@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
 import { JSDOM, VirtualConsole } from "jsdom";
 import { attachModelProfileReadiness } from "../../model-dashboard-presentation-worker/src/model-profile-readiness.js";
 import { renderRetainedAccountPage } from "../src/retained-account-pages.js";
@@ -25,14 +27,14 @@ function deferred() {
   return { promise, resolve };
 }
 
-function mount(t, { view = "profile", readProfile = () => response(profileBody()) } = {}) {
+function mount(t, { view = "profile", query = "", html, currentSession = null, readProfile = () => response(profileBody()) } = {}) {
   let profileReader = readProfile;
   const calls = [], errors = [], deadlines = [];
   const virtualConsole = new VirtualConsole();
   virtualConsole.on("jsdomError", error => errors.push(error.message));
-  const html = renderRetainedAccountPage(new Request(origin + stage + "/" + view));
-  const dom = new JSDOM(html, {
-    url: origin + stage + "/" + view,
+  const url = origin + stage + "/" + view + query;
+  const dom = new JSDOM(html ?? renderRetainedAccountPage(new Request(url)), {
+    url,
     // Exercise both original inline scripts, not only an extracted client.
     // Resources stay disabled; every API read/write below is an offline stub.
     runScripts: "dangerously", virtualConsole,
@@ -55,7 +57,9 @@ function mount(t, { view = "profile", readProfile = () => response(profileBody()
           if (init.method === "PATCH") return response(profileBody());
           return profileReader();
         }
-        if (path === "/v1/model/session/current") return response({ ok: false, error: "session_not_found" }, 404);
+        if (path === "/v1/model/session/current") return currentSession
+          ? response({ ok: true, session: currentSession })
+          : response({ ok: false, error: "session_not_found" }, 404);
         if (path === "/v1/model/settings/gps-visibility") return response({ enabled: false });
         if (path === "/v1/model/history") return response({ ok: true, summary: { earned_total_thb: 0, paid_confirmed_total_thb: 0 }, items: [] });
         throw new Error("Unexpected fixture API path " + path);
@@ -125,9 +129,65 @@ test("full retained HTML hydrates saved values before allowing edits using only 
     assert.equal(call.init.method || "GET", "GET");
   }
   assert.equal(result.deadlines[0].active, false);
-  // This pre-existing decoration error is isolated to the first script. The
-  // separate profile client must still populate the actual saved fields.
-  assert.deepEqual(result.errors, ["Uncaught [ReferenceError: __name is not defined]"]);
+  assert.deepEqual(result.errors, []);
+});
+
+test("compiled Stage Jobs and Photos execute every inline script and retain r5 navigation", async t => {
+  const unexpectedNetwork = [];
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = (...args) => { unexpectedNetwork.push(args[0]); throw new Error("compiled account rendering must stay offline"); };
+  t.after(() => { globalThis.fetch = previousFetch; });
+  const bundle = await build({
+    entryPoints: [fileURLToPath(new URL("../src/index.js", import.meta.url))],
+    bundle: true, format: "esm", platform: "browser", target: "es2022",
+    keepNames: true, write: false,
+  });
+  const { default: worker } = await import("data:text/javascript;base64," + Buffer.from(bundle.outputFiles[0].contents).toString("base64"));
+  const currentSession = {
+    session_id: "SYNTHETIC-R5-HELPERS", status: "confirmed", model_work_lane: "public_model",
+    payout_terms: { money_lane: "public_model" }, start_at: "2026-12-15T12:00:00Z", end_at: "2026-12-15T13:00:00Z",
+    location_name: "SYNTHETIC VENUE", pay_model_thb: 7000,
+  };
+  for (const view of ["jobs", "photos"]) await t.test(view, async sub => {
+    const jobId = "JOB-SYNTHETIC-R5-HELPERS";
+    const query = view === "photos" ? "?return_to=job_board&job_id=" + jobId + "&lang=th" : "?lang=th";
+    const rendered = await worker.fetch(new Request(origin + stage + "/" + view + query), { MODEL_R5_FOLD_ENABLED: "true" });
+    assert.equal(rendered.status, 200);
+    const result = mount(sub, { view, query, html: await rendered.text(), currentSession });
+    const d = result.document, root = d.querySelector(".app[data-mmd-app-digital]");
+    assert.deepEqual(result.errors, [], "the serialized decorator executes without Worker globals");
+    const ready = () => d.getElementById("profile-form").dataset.modelProfileReadState === "ready" && root.dataset.lv15World === "public";
+    const deadline = performance.now() + 5000;
+    while (!ready() && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(ready(), "the original decorator and API client finish hydrating the same page");
+    assert.deepEqual(result.errors, []);
+    assert.equal(d.getElementById("identity").textContent, "LINE · VERIFIED");
+    assert.equal(root.dataset.lv15Installed, "1");
+    assert.equal(d.querySelectorAll(".lv15-masthead").length, 1);
+    assert.equal(d.querySelectorAll(".lv15-credits").length, 1);
+    assert.deepEqual([...d.querySelectorAll(".view.active")].map(node => node.id), ["screen-" + view]);
+    assert.equal(result.window.eval("typeof __name"), "undefined", "helpers do not leak into other scripts");
+    assert.equal(result.window.eval("typeof __name2"), "undefined");
+    const home = new URL(d.querySelector('.lv15-wordmark[aria-label="MY MODEL Home"]').href);
+    assert.equal(home.pathname, stage + "/fold");
+    const consoleLink = new URL(d.querySelector("#jobs-current a").href);
+    assert.equal(consoleLink.pathname, stage + "/fold/job");
+    assert.equal(consoleLink.searchParams.get("session_id"), currentSession.session_id);
+    assert.equal(consoleLink.searchParams.get("lang"), "th");
+    const board = new URL(d.querySelector("[data-r5-jobboard-link]").href);
+    assert.equal(board.pathname, stage + "/job-board");
+    assert.equal(board.searchParams.get("job_id"), view === "photos" ? jobId : null);
+    assert.equal(board.searchParams.get("lang"), "th");
+    for (const anchor of d.querySelectorAll("a[href]")) {
+      const target = new URL(anchor.href);
+      if (target.origin === origin && target.pathname.startsWith("/sigil/model/")) {
+        assert.ok(target.pathname.startsWith(stage + "/"), "late generated Model link stays on r5: " + target.pathname);
+      }
+    }
+    assert.deepEqual(result.calls.map(call => call.path).sort(), ["/v1/model/profile", "/v1/model/session/current", "/v1/model/settings/gps-visibility", "/v1/model/history"].sort());
+    assert.ok(result.calls.every(({ init }) => (init.method || "GET") === "GET" && init.credentials === "include" && init.cache === "no-store"));
+  });
+  assert.deepEqual(unexpectedNetwork, []);
 });
 
 for (const [status, error] of [[401, "model_session_expired"], [403, "identity_review_required"], [503, "model_lookup_unavailable"]]) {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { runInNewContext } from "node:vm";
+import { createContext, runInContext } from "node:vm";
 import { JSDOM } from "jsdom";
 import { isRetainedAccountPath, renderRetainedAccountPage } from "../src/retained-account-pages.js";
 import { RETAINED_ACCOUNT_BASELINE, RETAINED_ACCOUNT_TEMPLATES } from "../src/artifacts/retained-account-templates.js";
@@ -124,20 +124,20 @@ async function runMainApi(t, { view = "profile", lang = null, identityStatus = 2
   const dom = new JSDOM(html, { url: ORIGIN + STAGE + "/" + view + query });
   t.after(() => dom.window.close());
   const document = dom.window.document;
-  // The first decoration script is retained verbatim, including the baseline's
-  // unresolved __name/__name2 helpers. Execute only the separate main API client.
+  // Execute the retained decorator and API client in order, as separate
+  // browser scripts. Neither can rely on helpers from the Worker bundle.
   const inline = [...document.querySelectorAll("script:not([src])")];
   assert.equal(inline.length, 2);
-  assert.match(inline[0].textContent, /__name2?\(/);
   const script = inline[1].textContent;
   assert.match(script, /async function loadProfile\(\)/);
   assert.match(script, /Promise\.allSettled\(\[loadProfile\(\),loadSession\(\),loadGps\(\),loadHistory\(\)\]\)/);
   const calls = [], redirects = [];
   const location = { origin: ORIGIN, hash: "", assign: value => redirects.push(value) };
-  const window = { location, setTimeout: () => 1, MMDLv15: { update() {} } };
+  const window = dom.window;
+  window.setTimeout = () => 1;
   Object.defineProperty(window, "liff", { get() { throw new Error("retained pages must not initialize or exchange LINE identity"); } });
   Object.defineProperty(document, "cookie", { get() { throw new Error("client must use canonical credentialed APIs, not inspect cookies"); }, set() { throw new Error("client must not issue cookies"); } });
-  runInNewContext(script, {
+  const context = createContext({
     document, window, location, URL, URLSearchParams, Intl, AbortController,
     setTimeout: () => 1, clearTimeout() {},
     fetch: async (path, init) => {
@@ -161,7 +161,8 @@ async function runMainApi(t, { view = "profile", lang = null, identityStatus = 2
       else throw new Error("unexpected API request " + path);
       return { status, ok: status >= 200 && status < 300, json: async () => body };
     },
-  }, { timeout: 1000 });
+  });
+  for (const node of inline) runInContext(node.textContent, context, { timeout: 1000 });
   await tick(); await tick();
   assert.deepEqual(calls.map(call => call.path).sort(), ["/v1/model/profile", "/v1/model/session/current", "/v1/model/settings/gps-visibility", "/v1/model/history"].sort());
   // Assert outside the client too: its failure handlers intentionally catch

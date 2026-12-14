@@ -18,6 +18,15 @@ export function isRetainedAccountPath(path) {
   return retainedView(path) !== null;
 }
 
+function standaloneRetainedDecorator(html) {
+  const script = /<script>(\(function installModelLv15\([\s\S]*?\}\)\(document\);)<\/script>/g;
+  if ([...html.matchAll(script)].length !== 1) throw new Error("model_r5_retained_decorator_template_mismatch");
+  // The pinned factory serialized a bundled function with two esbuild name
+  // helpers. Keep its body intact and provide those helpers in this script's
+  // own scope, rather than depending on Worker or browser globals.
+  return html.replace(script, (_, body) => '<script>(()=>{const __name=(target,value)=>Object.defineProperty(target,"name",{value,configurable:true});const __name2=__name;\n' + body + '\n})();</script>');
+}
+
 export function renderRetainedAccountPage(request) {
   if (!["GET", "HEAD"].includes(request.method)) return null;
   const url = new URL(request.url);
@@ -36,7 +45,7 @@ export function renderRetainedAccountPage(request) {
   } catch { return null; }
   const query = lang === null ? "" : "?lang=" + lang;
 
-  let html = RETAINED_ACCOUNT_TEMPLATES[view];
+  let html = standaloneRetainedDecorator(RETAINED_ACCOUNT_TEMPLATES[view]);
   const dynamicLink = 'a.href="/sigil/model/console";';
   const dynamicCard = 'href="/sigil/model/console" style=';
   const renderSession = 'function renderSession(){';
