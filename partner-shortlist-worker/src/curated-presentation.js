@@ -18,6 +18,7 @@ const MAX_PHOTOS = 20;
 const MAX_RECEIPTS = 100;
 const MAX_ATTEMPTS = 8;
 const MAX_REVISION_ROUNDS = 2;
+const MAX_PARTICIPANTS = 5;
 const DAY = 86400000;
 const REVIEWABLE = new Set(["candidate_pending_owner", "owner_approved", "bound_after_owner_review", "new_candidate"]);
 const MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -201,7 +202,7 @@ function validateSelectionSettings(value) {
 }
 
 function participantSpecs(input) {
-  if (!Array.isArray(input) || input.length < 3 || input.length > 5) fail("invalid_participant_count");
+  if (!Array.isArray(input) || input.length < 1 || input.length > MAX_PARTICIPANTS) fail("invalid_participant_count");
   const specs = input.map((p, index) => {
     if (!object(p)) fail("invalid_participant");
     const role = p.role === undefined ? (index === 0 ? "primary" : "participant") : p.role;
@@ -259,7 +260,7 @@ async function read(env, h, id, required = true) {
       !Number.isSafeInteger(value.revision) || value.revision < 1 ||
       !object(value.brief) || !Array.isArray(value.models) || !value.models.length ||
       value.models.length > MAX_MODELS || !Array.isArray(value.participants) ||
-      value.participants.length < 3 || value.participants.length > 5 ||
+      value.participants.length < 1 || value.participants.length > MAX_PARTICIPANTS ||
       value.participants.filter(p => p.role === "primary").length !== 1) fail("record_unavailable", 503);
   try {
     brief(value.brief);
@@ -647,6 +648,59 @@ async function shareLink(request, env, h, firstEntry, tokenHash, primaryToken) {
     assertFriendSharing(value, primary);
     const saved = await save(env, h, entry, {...value,
       participants: value.participants.map(p => p.id === primary.id ? changed : p.id === target.id ? target : p)});
+    if (saved) return json({ok: true, ...projection(saved, changed), invitation: invitation(saved, target, token), receipt_id: receipt.id});
+    entry = await read(env, h, value.id);
+  }
+  fail("revision_conflict", 409);
+}
+
+// The primary may add a friend within the already approved group capacity.
+async function addFriend(request, env, h, firstEntry, tokenHash, primaryToken) {
+  const raw = await h.body(request), input = operationInput(raw);
+  if (Object.keys(raw).some(key => !["operation_id", "revision", "selection_version", "label"].includes(key))) fail("invalid_share_link");
+  const label = text(raw.label, 60, "invalid_participant_label");
+  if (/[\r\n\t]/.test(label) || label.length > 60) fail("invalid_participant_label");
+  const fingerprint = await h.hash(JSON.stringify({action: "add-friend", version: input.version, label, issuerHash: tokenHash}));
+  let entry = firstEntry;
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const value = entry.value, primary = await linkedParticipant(value, tokenHash);
+    assertFriendSharing(value, primary);
+    await assertAccessible(env, value);
+    const prior = primary.receipts.find(receipt => receipt.operation === input.operation);
+    if (prior) {
+      if (prior.shareLink && prior.shareLink.issuerHash !== tokenHash) fail("share_link_superseded", 409);
+      if (prior.fingerprint !== fingerprint) fail("idempotency_conflict", 409);
+      const target = value.participants.find(p => p.id === prior.shareLink?.participantId && p.role === "participant");
+      if (!target || prior.shareLink.invitationVersion !== invitationVersion(target) || prior.shareLink.tokenHash !== target.tokenHash) fail("share_link_superseded", 409);
+      const token = await recoverFriendToken(h, value, primary, target, primaryToken);
+      if (!token) fail("share_link_superseded", 409);
+      assertFriendSharing(value, primary);
+      return json({ok: true, ...projection(value, primary), invitation: invitation(value, target, token), receipt_id: prior.id, duplicate: true});
+    }
+    assertVersion(value, input.version);
+    if (primary.revision !== input.revision) fail("revision_conflict", 409);
+    if (value.participants.length >= MAX_PARTICIPANTS) fail("friend_limit_reached", 409);
+    if (primary.receipts.length >= MAX_RECEIPTS) fail("submission_limit", 429);
+    const used = new Set(value.participants.map(p => p.label.toLowerCase()));
+    let chosenLabel = label;
+    if (!chosenLabel) {
+      let n = 1;
+      do { chosenLabel = "เพื่อน " + n++; } while (used.has(chosenLabel.toLowerCase()));
+    }
+    if (used.has(chosenLabel.toLowerCase())) fail("duplicate_participant_label", 409);
+    const id = h.randomId(), nonce = h.randomId(), token = await friendToken(primaryToken, value.id, id, nonce);
+    const createdAt = now(), target = {
+      id, label: chosenLabel, brief: "", role: "participant", tokenHash: await h.hash(token),
+      revision: 0, invitationVersion: 1, delegation: {nonce, issuerHash: tokenHash},
+      status: "pending", response: null, receipts: [], createdAt, starredModelIds: [], queueRequest: null,
+    };
+    const receipt = {id: h.randomId(), operation: input.operation, fingerprint, createdAt,
+      shareLink: {participantId: target.id, invitationVersion: 1, tokenHash: target.tokenHash, issuerHash: tokenHash}};
+    const changed = {...primary, revision: primary.revision + 1, receipts: [...primary.receipts, receipt]};
+    const next = {...value, participants: [...value.participants.map(p => p.id === primary.id ? changed : p), target]};
+    assertFriendSharing(value, primary);
+    validateSelectionSettings(next);
+    const saved = await save(env, h, entry, next);
     if (saved) return json({ok: true, ...projection(saved, changed), invitation: invitation(saved, target, token), receipt_id: receipt.id});
     entry = await read(env, h, value.id);
   }
@@ -1119,7 +1173,7 @@ async function participantAction(request, env, h, parts) {
     action === "share-links" && parts.length === 2 && request.method === "GET" ||
     action === "payment" && parts.length === 2 && request.method === "GET" ||
     action === "media" && parts.length === 3 && request.method === "GET" ||
-    ["save", "finalize", "stars", "tbc", "revision-request", "share-link"].includes(action) && parts.length === 2 && request.method === "POST";
+    ["save", "finalize", "stars", "tbc", "revision-request", "share-link", "add-friend"].includes(action) && parts.length === 2 && request.method === "POST";
   if (!validRoute) fail("not_found", 404);
   const auth = request.headers.get("authorization") || "";
   if (!auth.startsWith("Bearer ") || !TOKEN.test(auth.slice(7))) fail("invalid_link", 401);
@@ -1127,6 +1181,7 @@ async function participantAction(request, env, h, parts) {
   const participant = await linkedParticipant(value, tokenHash);
   if (action === "share-links") return shareLinks(env, h, value, participant, auth.slice(7));
   if (action === "share-link") return shareLink(request, env, h, entry, tokenHash, auth.slice(7));
+  if (action === "add-friend") return addFriend(request, env, h, entry, tokenHash, auth.slice(7));
   if (action === "save") return saveParticipant(request, env, h, entry, tokenHash);
   if (action === "finalize") return finalizeParticipant(request, env, h, entry, tokenHash);
   if (["stars", "tbc", "revision-request"].includes(action)) return updateParticipantSelection(request, env, h, entry, tokenHash, action);
