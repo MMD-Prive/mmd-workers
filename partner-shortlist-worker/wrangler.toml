@@ -11,6 +11,10 @@ binding = "IMAGES"
 binding = "ADMIN"
 service = "admin-worker"
 
+[[services]]
+binding = "PUBLIC_JOB_BOARD_SOURCE"
+service = "public-access-worker"
+
 [[r2_buckets]]
 binding = "SHORTLIST_STORE"
 bucket_name = "mmd-private-model-media"
