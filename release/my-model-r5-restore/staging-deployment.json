@@ -1,23 +1,23 @@
 {
   "worker": "model-r5-staging-worker",
-  "version_id": "5f27a630-ab05-4637-8828-74412dd80224",
-  "deployment_id": "d827b5ec-82d9-49ac-b46f-ee22a57e5318",
-  "deployed_at": "2026-12-14T09:20:37.733022Z",
+  "version_id": "09a4f3a2-4336-4f87-9e5d-ad5826a1c04f",
+  "deployment_id": "0ce90e53-54bd-4cce-9a70-eb1ca09c604c",
+  "deployed_at": "2026-12-14T10:10:51.33491Z",
   "traffic_percentage": 100,
-  "source_sha256": "970977ed02306c778aa85aaaad2ec8015974153f4b2682b65d5955b150cb22eb",
+  "source_sha256": "e5459256e6ecd1106f7103a7dd65745dd3a0771757e49ae039c9d81880841f2b",
   "source_readback_exact": true,
   "routes": [
-    "mmdbkk.com/sigil/model/dashboard/r5-qa",
+    "mmdbkk.com/sigil/model/dashboard/r5-qa*",
     "mmdbkk.com/sigil/model/dashboard/r5-qa/*"
   ],
   "workers_dev": false,
   "preview_urls": false,
   "flag": "MODEL_R5_FOLD_ENABLED=true",
   "operational_api_proxy": false,
-  "real_line": "existing LINE context reaches canonical identity-review gate; user is preparing their existing Model account for Fold acceptance",
+  "real_line": "Account chooser opens actual LINE email/password and fresh QR login. Authentication and linked real Model account Fold/business-data acceptance await owner.",
   "production_changed": false,
   "line_url": "https://miniapp.line.me/2010864854-N34SgCqq/r5-qa?flow=verify",
-  "source_commit": "8f72e877e64d96b94121ea30f156ac89c03cb6c9",
+  "source_commit": "2c42bf1773db5716058df1a36aec7281118ddb43",
   "direct_entry": "https://mmdbkk.com/sigil/model/dashboard/r5-qa",
   "previous_staging_deployments": [
     {
@@ -31,7 +31,32 @@
       "deployment_id": "e84fb2b6-5e42-4631-9306-936d392a6a24",
       "deployed_at": "2026-12-14T09:10:21.620763Z",
       "source_sha256": "a28c9cc9f49f1137320f1afeb059b3600df354b56680f315641dd767f58888b7"
+    },
+    {
+      "version_id": "5f27a630-ab05-4637-8828-74412dd80224",
+      "deployment_id": "d827b5ec-82d9-49ac-b46f-ee22a57e5318",
+      "deployed_at": "2026-12-14T09:20:37.733022Z",
+      "source_sha256": "970977ed02306c778aa85aaaad2ec8015974153f4b2682b65d5955b150cb22eb"
     }
   ],
-  "fixed_line_login_redirect_uri": "https://mmdbkk.com/sigil/model/dashboard/r5-qa?flow=verify"
+  "fixed_line_login_redirect_uri": "https://mmdbkk.com/sigil/model/dashboard/r5-qa?flow=verify",
+  "source_bytes": 60266,
+  "account_chooser": "https://mmdbkk.com/sigil/model/dashboard/r5-qa?account=change",
+  "route_correction": {
+    "before": {
+      "id": "50f6024b710e4e469da5a9fb90b134f5",
+      "pattern": "mmdbkk.com/sigil/model/dashboard/r5-qa",
+      "script": "model-r5-staging-worker",
+      "request_limit_fail_open": false
+    },
+    "after": {
+      "id": "50f6024b710e4e469da5a9fb90b134f5",
+      "pattern": "mmdbkk.com/sigil/model/dashboard/r5-qa*",
+      "script": "model-r5-staging-worker",
+      "request_limit_fail_open": false
+    },
+    "all_other_routes_unchanged": true,
+    "checked_at": "2026-12-14T10:13:07.730Z"
+  },
+  "browser_reset_post": "Explicit same-origin action at Verify root; browser-session cookies only; no backend operations"
 }

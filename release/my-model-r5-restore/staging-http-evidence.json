@@ -166,6 +166,62 @@
     "unsigned_fold": "showed return to LINE verification; no private data",
     "line_entry": "official MY MODEL smartphone QR handoff observed; not authenticated"
   },
-  "actual_line": "pending",
-  "authenticated_data": "not_tested"
+  "actual_line": "Provider email/QR options verified; authenticated real Model data acceptance pending owner",
+  "authenticated_data": "not_tested",
+  "account_recovery": {
+    "recorded_at": "2026-12-14T10:16:03.166103+00:00",
+    "version_id": "09a4f3a2-4336-4f87-9e5d-ad5826a1c04f",
+    "source_sha256": "e5459256e6ecd1106f7103a7dd65745dd3a0771757e49ae039c9d81880841f2b",
+    "source_readback": {
+      "sha256": "e5459256e6ecd1106f7103a7dd65745dd3a0771757e49ae039c9d81880841f2b",
+      "bytes": 60266,
+      "source_readback_exact": true,
+      "checked_at": "2026-12-14T10:11:04.748Z"
+    },
+    "http": {
+      "observed_at": "2026-12-14T10:15:11.806943+00:00",
+      "checks": [
+        {
+          "name": "chooser",
+          "url": "https://mmdbkk.com/sigil/model/dashboard/r5-qa?account=change",
+          "status": 200,
+          "worker": "model-r5-staging-worker",
+          "environment": "staging",
+          "cache_control": "private, no-store",
+          "sha256": "b947dee82ee5c37f13df5e3917f0ba26b50d4c4f34aa59c79cf2e1e6ad4fb4f0",
+          "bytes": 25196,
+          "account_button_present": true,
+          "chooser_enabled": true
+        },
+        {
+          "name": "line_callback",
+          "url": "https://mmdbkk.com/sigil/model/dashboard/r5-qa?flow=verify",
+          "status": 200,
+          "worker": "model-r5-staging-worker",
+          "environment": "staging",
+          "cache_control": "private, no-store",
+          "sha256": "696711d8390d2396fe022c985b86dcc3aae02a40e13103dd573ba3cd6ba18329",
+          "bytes": 25024,
+          "account_button_present": true,
+          "chooser_enabled": false
+        }
+      ]
+    },
+    "browser": {
+      "chooser_button": "ใช้ LINE บัญชีอื่น · อีเมล / QR",
+      "chooser_initial_state": "เลือกบัญชี LINE ที่ต้องการใช้",
+      "button_starts_actual_line_login": true,
+      "provider_origin": "https://access.line.me",
+      "email_form_observed": true,
+      "email_placeholder": "Email address",
+      "password_placeholder": "Password",
+      "qr_login_heading": "QR code login",
+      "fresh_qr_control": "Generate new QR code",
+      "switch_back_control": "Log in with email",
+      "qr_image_observed_in_accessibility_tree": true,
+      "authentication_values_or_qr_bytes_saved": false,
+      "real_model_login_completed": false,
+      "real_model_fold_acceptance": "pending"
+    }
+  }
 }

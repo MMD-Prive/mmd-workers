@@ -74,5 +74,42 @@
     "production_worker_unchanged": true,
     "rationale": "The nested flow=verify and absent boot hint jointly select the existing primary bootstrap. The unchanged SDK then restores the stage path before the stage-owned exchange and Fold navigation.",
     "acceptance_status": "Requires a real browser/LINE round trip; these observations do not mark staging or production acceptance as passed."
+  },
+  "stage_route_query_correction": {
+    "recorded_at": "2026-12-14T10:16:03.166103+00:00",
+    "before_http_status": 302,
+    "before_worker": "model-dashboard-presentation-worker",
+    "before_destination_origin": "https://miniapp.line.me",
+    "before_route_pattern": "mmdbkk.com/sigil/model/dashboard/r5-qa",
+    "after_route_pattern": "mmdbkk.com/sigil/model/dashboard/r5-qa*",
+    "after_http_checks": [
+      {
+        "name": "chooser",
+        "url": "https://mmdbkk.com/sigil/model/dashboard/r5-qa?account=change",
+        "status": 200,
+        "worker": "model-r5-staging-worker",
+        "environment": "staging",
+        "cache_control": "private, no-store",
+        "sha256": "b947dee82ee5c37f13df5e3917f0ba26b50d4c4f34aa59c79cf2e1e6ad4fb4f0",
+        "bytes": 25196,
+        "account_button_present": true,
+        "chooser_enabled": true
+      },
+      {
+        "name": "line_callback",
+        "url": "https://mmdbkk.com/sigil/model/dashboard/r5-qa?flow=verify",
+        "status": 200,
+        "worker": "model-r5-staging-worker",
+        "environment": "staging",
+        "cache_control": "private, no-store",
+        "sha256": "696711d8390d2396fe022c985b86dcc3aae02a40e13103dd573ba3cd6ba18329",
+        "bytes": 25024,
+        "account_button_present": true,
+        "chooser_enabled": false
+      }
+    ],
+    "all_other_routes_unchanged": true,
+    "official_reference": "https://developers.cloudflare.com/workers/configuration/routing/routes/#matching-behavior",
+    "finding": "Cloudflare matches the entire URL including its query. The exact Staging route did not match account=change or flow=verify; the trailing wildcard corrects these query-bearing Stage requests. The Stage handler rejects paths outside its approved roots."
   }
 }
