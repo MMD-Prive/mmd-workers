@@ -2,8 +2,8 @@ import { ADMIN_BROADCAST_READ_PREFIX, handleAdminBroadcastRead } from './job-boa
 
 const reference = /^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/;
 const reviewable = new Set(['candidate_pending_owner', 'owner_approved', 'bound_after_owner_review', 'new_candidate']);
-// Closed recruitment is opt-in and limited to previously reviewed applicants.
-const reviewedForReuse = new Set(['owner_approved', 'bound_after_owner_review']);
+// A saved explicit profile-sharing consent remains eligible for owner curation.
+// Closed recruitment is a search option, not a new applicant-consent or approval requirement.
 const profileNumber = (value, min, max) => Number.isInteger(value) && value >= min && value <= max ? value : null;
 const normalizeArea = value => String(value || '').normalize('NFC').trim().toLowerCase().replace(/\s+/g, ' ');
 
@@ -34,7 +34,7 @@ export function sourcingBrief(payload) {
 export function matchApplication(row, jobId, brief, { historical = false } = {}) {
   const profile = row?.applicant;
   if (row?.job_id !== jobId || !reference.test(row.application_ref || '') ||
-      row.submission_status !== 'submitted' || !(historical ? reviewedForReuse : reviewable).has(row.workflow_status) ||
+      row.submission_status !== 'submitted' || !reviewable.has(row.workflow_status) ||
       profile?.share_profile_consent !== true) return null;
   const ready = bangkokTime(profile.available_at);
   if (!historical && ready !== null && ready > bangkokTime(brief.start)) return null;
