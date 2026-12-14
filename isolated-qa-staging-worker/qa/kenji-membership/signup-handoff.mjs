@@ -4,6 +4,20 @@ const LIFF = "2012247942-w3oDpgpB", CHANNEL = "2012247942";
 const ENTRY = "/member/liff?intent=signup&view=signup&world=private";
 const ROOT = "/qa/kenji-membership/signup";
 const TIERS = ["standard", "premium"];
+const RECEIPT_REF = /^QA-[a-f0-9-]{36}$/;
+const savedText = value => typeof value === "string" && value.length > 0 && value.length <= 240
+  && !/[\u0000-\u001f\u007f]/.test(value) ? value : null;
+// A display projection of the owner-indexed receipt, never a replacement offer.
+function existingSignupReceipt(record, tier) {
+  if (!record) return null;
+  const offer = record.offer;
+  if (record.packageCode !== tier || !RECEIPT_REF.test(record.ref || "")
+      || !Number.isSafeInteger(offer?.amountThb) || offer.amountThb <= 0) throw Error("invalid saved receipt");
+  const total = savedText(offer.total) ?? (Number.isSafeInteger(offer.totalYears) && offer.totalYears > 0 ? offer.totalYears + " ปี" : null);
+  const bonus = savedText(offer.bonus) ?? (Number.isSafeInteger(offer.bonusDays) && offer.bonusDays > 0 ? "เพิ่ม " + offer.bonusDays + " วัน" : null);
+  return {ref:record.ref,amount_thb:offer.amountThb,total,bonus,
+    view_url:"/qa/kenji-cta/private-new/checkout/" + tier + "?ref=" + encodeURIComponent(record.ref) + "&view=receipt"};
+}
 const headers = {"Cache-Control":"no-store", "Referrer-Policy":"no-referrer", "X-Content-Type-Options":"nosniff"};
 const json = (body, status=200) => Response.json(body,{status,headers});
 const fail = (status,stage) => json({ok:false,stage,simulation:true,production_write:false},status);
@@ -30,6 +44,31 @@ const client = [
   "let token,busy=false,recovering=false,leaving=false;",
   "const money=n=>new Intl.NumberFormat(\"th-TH\").format(n)+\" บาท\";",
   "function item(parent,tag,content){const n=document.createElement(tag);n.textContent=content;parent.append(n);return n;}",
+  "function receiptLink(p){",
+  "  const r=p.existing_receipt;if(!r||r.ref!==p.ref||!/^QA-[a-f0-9-]{36}$/.test(r.ref)||![\"standard\",\"premium\"].includes(p.package_code))return null;",
+  "  const expected=\"/qa/kenji-cta/private-new/checkout/\"+p.package_code+\"?ref=\"+encodeURIComponent(r.ref)+\"&view=receipt\";",
+  "  return r.view_url===expected?expected:null;",
+  "}",
+  "function renderPlans(rows){",
+  "  plans.replaceChildren();",
+  "  for(const p of rows){",
+  "    if(![\"standard\",\"premium\"].includes(p.package_code)||!Number.isSafeInteger(p.amount_thb)||p.amount_thb<=0||!Number.isSafeInteger(p.total_years)||p.total_years<1||!Number.isSafeInteger(p.bonus_days)||p.bonus_days<0)throw Error(\"QA_QUOTE\");",
+  "    const card=item(plans,\"section\",\"\");card.className=\"panel\";item(card,\"h2\",p.package_code===\"standard\"?\"Standard\":\"Premium\");",
+  "    item(card,\"p\",\"ข้อเสนอปัจจุบัน · \"+money(p.amount_thb)+\" / \"+p.total_years+\" ปี\"+(p.bonus_days?\" + \"+p.bonus_days+\" วัน\":\"\"));",
+  "    if(p.ref){",
+  "      item(card,\"p\",\"รายการ QA เดิม · \"+p.ref);",
+  "      const r=p.existing_receipt,href=receiptLink(p);",
+  "      if(href&&Number.isSafeInteger(r.amount_thb)&&r.amount_thb>0){",
+  "        const terms=[r.total,r.bonus].filter(v=>typeof v===\"string\"&&v.length>0&&v.length<=240&&!/[\\u0000-\\u001f\\u007f]/.test(v));",
+  "        item(card,\"p\",\"ตามรายการเดิม · \"+money(r.amount_thb)+(terms.length?\" · \"+terms.join(\" · \"):\"\"));",
+  "        const link=item(card,\"a\",\"ดูรายการเดิม\");link.href=href;link.className=\"cta\";",
+  "      }else item(card,\"p\",\"ยังเปิดรายการเดิมไม่ได้\");",
+  "      if(p.review_required)item(card,\"p\",\"เงื่อนไขเดิมรอตรวจสอบ · เปิดดูได้โดยไม่เปลี่ยนรายการ\");",
+  "      continue;",
+  "    }",
+  "    const b=item(card,\"button\",\"สร้างรายการชำระทดสอบ\");b.type=\"button\";b.className=\"cta\";b.disabled=p.review_required===true;b.onclick=()=>start(p.package_code);",
+  "  }",
+  "}",
   "function recoveryState(){try{return sessionStorage.getItem(recoveryKey);}catch{return null;}}",
   "function setRecovery(value){try{if(value===null)sessionStorage.removeItem(recoveryKey);else sessionStorage.setItem(recoveryKey,value);return true;}catch{return false;}}",
   "function isExpired(e){return e?.message===\"QA_TOKEN_EXPIRED\";}",
@@ -77,7 +116,7 @@ const client = [
   "  const q=await post(\"/qa/kenji-membership/signup/quote\",{id_token:token});",
   "  if(!q.simulation||q.production_write!==false||!Array.isArray(q.plans))throw Error(\"QA_QUOTE\");",
   "  setRecovery(null);recovering=false;plans.replaceChildren();status.textContent=\"ยืนยันบัญชีทดสอบแล้วครับ\";",
-  "  for(const p of q.plans){const card=item(plans,\"section\",\"\");card.className=\"panel\";item(card,\"h2\",p.package_code===\"standard\"?\"Standard\":\"Premium\");item(card,\"p\",money(p.amount_thb)+\" / \"+p.total_years+\" ปี\"+(p.bonus_days?\" + \"+p.bonus_days+\" วัน\":\"\"));if(p.ref)item(card,\"p\",\"รายการ QA เดิม · \"+p.ref);const b=item(card,\"button\",p.ref?\"เปิดรายการ QA เดิม\":\"สร้างรายการชำระทดสอบ\");b.type=\"button\";b.className=\"cta\";b.disabled=p.review_required===true;b.onclick=()=>start(p.package_code);if(p.review_required)item(card,\"p\",\"ยอดเดิมต้องตรวจสอบก่อน\");}",
+  "  renderPlans(q.plans);",
   "}",
   "async function start(code){",
   "  if(busy||recovering||!token)return;busy=true;",
@@ -91,7 +130,7 @@ const client = [
   "}",
   "async function refresh(){",
   "  if(recovering||!token)return;",
-  "  try{const q=await post(\"/qa/kenji-membership/signup/quote\",{id_token:token});const bs=plans.querySelectorAll(\"button\");q.plans.forEach((p,i)=>{if(bs[i]){bs[i].disabled=p.review_required===true;if(p.ref)bs[i].textContent=\"เปิดรายการ QA เดิม\";}});}",
+  "  try{const q=await post(\"/qa/kenji-membership/signup/quote\",{id_token:token});if(!q.simulation||q.production_write!==false||!Array.isArray(q.plans))throw Error(\"QA_QUOTE\");renderPlans(q.plans);}",
   "  catch(e){if(isExpired(e))expired();else status.textContent=\"กรุณาเปิดหน้านี้ผ่าน LINE อีกครั้งครับ\";}",
   "}",
   "load().catch(e=>{",
@@ -141,7 +180,9 @@ export function makeKenjiSignupCheckout({receiptStoreForAccount,readReceipt,curr
       if(q.fixture!==true||q.package_code!==tier||!Number.isSafeInteger(q.amount_thb)||q.amount_thb<=0||!Number.isSafeInteger(q.total_years)||q.total_years<1||!Number.isSafeInteger(q.bonus_days)||q.bonus_days<0)throw Error("invalid quote");
       const o=record?.offer;
       const review=!!record&&(o?.amountThb!==q.amount_thb||o?.totalYears!==q.total_years||o?.bonusDays!==q.bonus_days);
-      return {package_code:tier,amount_thb:q.amount_thb,total_years:q.total_years,bonus_days:q.bonus_days,ref:record?.ref??null,review_required:review};
+      const existing = existingSignupReceipt(record,tier);
+      return {package_code:tier,amount_thb:q.amount_thb,total_years:q.total_years,bonus_days:q.bonus_days,
+        ref:existing?.ref??null,review_required:review,existing_receipt:existing};
     }
     if(code===null)return json({ok:true,simulation:true,production_write:false,plans:await Promise.all(TIERS.map(getPlan))});
     if(!TIERS.includes(code))return fail(400,"QA_PACKAGE");
