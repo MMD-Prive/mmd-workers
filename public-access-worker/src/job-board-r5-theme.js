@@ -39,6 +39,13 @@ export const R5_JOB_BOARD_THEME = String.raw`
 .r5-job-flow .r5-job-action{display:grid;gap:4px;margin-top:8px}
 .r5-job-flow .r5-job-action .primary{margin-top:0;min-height:48px;width:100%;font-size:15px;border-radius:11px}
 .r5-job-flow .r5-job-action small{font-size:12px;color:var(--muted)}
+.r5-job-flow .r5-inline-interest{min-width:0}
+.r5-job-flow .r5-inline-interest>summary{display:flex;align-items:center;justify-content:center;cursor:pointer;list-style:none;background:var(--brown);color:var(--card);padding:12px 16px}
+.r5-job-flow .r5-inline-interest>summary::-webkit-details-marker{display:none}
+.r5-job-flow .r5-inline-interest>summary:focus-visible{outline:3px solid var(--brown);outline-offset:3px}
+.r5-job-flow .r5-inline-interest[open]>summary{border-radius:11px 11px 0 0}
+.r5-job-flow .jd-inline-receipt{border:1px solid var(--line);border-radius:13px;padding:14px;background:var(--soft)}
+.r5-job-flow .jd-inline-receipt h2{font-size:20px;color:var(--ink);line-height:1.4;margin:8px 0}
 .r5-job-flow .mmd-ai-info{border-radius:20px;border-color:var(--line);background:var(--card)}
 .r5-job-flow .mmd-ai-info>summary{color:var(--ink)}
 .r5-job-flow .mmd-ai-copy p{font-size:14px;line-height:1.55}
