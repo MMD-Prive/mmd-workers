@@ -1,0 +1,47 @@
+name: MY MODEL to MY MMD Flush profiles
+
+on:
+  pull_request:
+    paths:
+      - 'member-pages-worker/src/member-flush-discovery.js'
+      - 'member-pages-worker/src/runtime-index.js'
+      - 'member-pages-worker/src/model-console-live-entrypoint.js'
+      - 'member-pages-worker/test/member-flush-discovery.test.mjs'
+      - 'member-dashboard-chat-worker/src/member-flush-*.js'
+      - 'member-dashboard-chat-worker/src/my-mmd-production-next-lv.js'
+      - 'member-dashboard-chat-worker/src/artifacts/member-flush-profile-assets.mjs'
+      - 'member-dashboard-chat-worker/test/member-flush-*.test.mjs'
+      - 'shared/member-flush-gallery*'
+      - 'r5/flush/member-page.mjs'
+      - 'r5/flush/curated-hosted-staging-overlay/curated-flush-gallery.mjs'
+      - 'r5/vfinal/**'
+      - 'scripts/build-member-flush-assets.mjs'
+      - 'scripts/member-flush-profile-link/**'
+      - '.github/workflows/member-flush-profile-link-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  existing-profile-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify original skin and focused integration regressions
+        run: |
+          node scripts/build-member-flush-assets.mjs --check
+          node --test \
+            member-pages-worker/test/member-flush-discovery.test.mjs \
+            member-dashboard-chat-worker/test/member-flush-home-link.test.mjs \
+            member-dashboard-chat-worker/test/member-flush-profiles.test.mjs \
+            member-dashboard-chat-worker/test/my-mmd-production-next-lv.test.mjs \
+            shared/member-flush-gallery.test.mjs \
+            r5/flush/flow.test.mjs \
+            r5/vfinal/profiles.test.mjs \
+            scripts/member-flush-profile-link/gateway-compose.test.mjs

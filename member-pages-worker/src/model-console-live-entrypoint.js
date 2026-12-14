@@ -15,6 +15,7 @@ import {handlePublicMembershipPayment,isPublicMembershipPaymentPath} from './pub
 import {isMemberAttentionRequest,handleMemberAttention} from './member-attention.js';
 import {handleFirstContact,isFirstContactPath} from './first-contact.js';
 import {isPreviewHandoffIssuer,issuePreviewHandoff} from './first-contact-preview-handoff.js';
+import {handleMemberFlushDiscovery,isMemberFlushDiscoveryRequest} from './member-flush-discovery.js';
 
 export * from '../live-baseline/member-pages-worker.js';
 export {CustomerRequestMutationCoordinator} from './customer-request-mutation-live.js';
@@ -26,6 +27,7 @@ export default {
   ...live,
   async fetch(request,env={},ctx) {
     const url=new URL(request.url);
+    if(isMemberFlushDiscoveryRequest(request))return handleMemberFlushDiscovery(request,env);
     if(url.hostname==='member-pages-worker.internal'&&url.pathname.startsWith('/__internal/kenji/owned-jobs'))
       return memberJobHistory(request,env,readCouponOwner);
     // Handle the complete route before the frozen baseline or any write-on-read hooks.

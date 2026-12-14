@@ -1,3 +1,5 @@
+import { memberFlushReturnTarget, routeMemberFlushProfiles } from './member-flush-profiles.js';
+
 const HOSTS = new Set(["mmdbkk.com", "www.mmdbkk.com"]);
 const NEXT_ROOT = "/my-mmd/";
 const MEMBERSHIP = "/my-mmd/membership";
@@ -17,7 +19,13 @@ function previewEmpty(status, extra = {}) {
   return new Response(null, { status, headers: { "cache-control": "no-store", ...extra } });
 }
 
-async function previewProxy(request, env, upstreamPath, page, release) {
+export function attachMemberFlushHomeEntry(html) {
+  const end = '</body>';
+  if (html.includes('id="mmd-member-flush-entry"') || html.indexOf(end) < 0 || html.indexOf(end) !== html.lastIndexOf(end)) return html;
+  return html.replace(end, '<script id="mmd-member-flush-entry" src="/my-mmd/profiles/entry.js" defer></script>' + end);
+}
+
+async function previewProxy(request, env, upstreamPath, page, release, homeEntry = false) {
   const upstreamUrl = new URL(PREVIEW_UPSTREAM);
   upstreamUrl.pathname = upstreamPath;
   const headers = new Headers();
@@ -33,7 +41,9 @@ async function previewProxy(request, env, upstreamPath, page, release) {
   if (!upstream.ok) return previewEmpty(upstream.status === 404 ? 404 : 503);
   const contentType = upstream.headers.get("content-type") || "application/octet-stream";
   if (page !== /text\/html/i.test(contentType)) return previewEmpty(503);
-  return new Response(request.method === "HEAD" ? null : upstream.body, {
+  let body = request.method === "HEAD" ? null : upstream.body;
+  if (homeEntry && page && request.method === 'GET') body = attachMemberFlushHomeEntry(await upstream.text());
+  return new Response(body, {
     status: 200,
     headers: {
       "content-type": contentType,
@@ -125,7 +135,7 @@ function routeVFinal(request, env) {
     if (file === "_home" || file === "_membership") {
       const member = file === "_membership";
       if (!COOKIE.test(request.headers.get("cookie") || "")) return verify(member);
-      return previewProxy(request, env, member ? "/membership" : "/", true, VFINAL_RELEASE);
+      return previewProxy(request, env, member ? "/membership" : "/", true, VFINAL_RELEASE, !member);
     }
     const version = url.searchParams.get("v");
     if (url.search && ([...url.searchParams.keys()].length !== 1 || !/^[a-zA-Z0-9_.-]{1,80}$/.test(version || ""))) return previewEmpty(404);
@@ -141,6 +151,12 @@ function routeVFinal(request, env) {
 }
 
 export function routeProductionNextLv(request, env, proxyPage, proxyAsset) {
+  const profiles = routeMemberFlushProfiles(request, env, {
+    enabled: isProductionNextLvEnabled(request, env) && env.MY_MMD_VFINAL_PREVIEW_RELEASE === VFINAL_RELEASE
+      && typeof env.MY_MMD_VFINAL_PREVIEW_ORIGIN?.fetch === 'function',
+    assetBase: PREVIEW_MOUNT + VFINAL_RELEASE,
+  });
+  if (profiles) return profiles;
   if (env?.MY_MMD_VFINAL_PREVIEW_ORIGIN !== undefined || env?.MY_MMD_VFINAL_PREVIEW_RELEASE !== undefined)
     return routeVFinal(request, env);
   if (!isProductionNextLvEnabled(request, env)) return null;
@@ -179,6 +195,8 @@ export function nextLvLiffTarget(request, env, state) {
   if (intent !== "status" || read("campaign") || read("promo_code") || read("code")) return "";
   const view = read("view");
   const target = read("return_to");
+  const profileTarget = memberFlushReturnTarget(target);
+  if (profileTarget && ['', 'home', 'discovery', 'profile'].includes(view)) return profileTarget;
   if (target === PREVIEW || target === PREVIEW + "/") return NEXT_ROOT;
   if (!["", "/", NEXT_ROOT, "/my-mmd/entry", "/my-mmd/home", MEMBERSHIP].includes(target)) return "";
   if (!["", "home", "overview", "my_mmd", "membership"].includes(view)) return "";
@@ -189,11 +207,12 @@ const PROFILE = '      renderProfile(payload.data || {}, response.headers.get("x
 const EXISTING = '        introContinue.setAttribute("aria-expanded", "true");\n        void hydrateMemberHome();';
 
 export function attachProductionNextLvReturn(html, target) {
-  if (target !== NEXT_ROOT && target !== MEMBERSHIP && target !== PREVIEW) return html;
+  const profileTarget = memberFlushReturnTarget(target);
+  if (target !== NEXT_ROOT && target !== MEMBERSHIP && target !== PREVIEW && !profileTarget) return html;
   // The deployed LINE callback verifies the profile before navigating to entryPath.
   const deployedEntry = 'const config = {"liffId":"2010862595-yT4DCEMc","entryPath":"/my-mmd/entry"';
   if (html.indexOf(deployedEntry) >= 0 && html.indexOf(deployedEntry) === html.lastIndexOf(deployedEntry)) {
-    const entry = target === PREVIEW ? PREVIEW : target === MEMBERSHIP ? "/my-mmd/entry?view=membership" : "/my-mmd/entry";
+    const entry = profileTarget || (target === PREVIEW ? PREVIEW : target === MEMBERSHIP ? "/my-mmd/entry?view=membership" : "/my-mmd/entry");
     return html.replace(deployedEntry, deployedEntry.replace('"/my-mmd/entry"', JSON.stringify(entry)));
   }
   if (html.includes("mmd-production-next-lv-return") ||

@@ -1,0 +1,46 @@
+{
+  "purpose": "MY MODEL #3601 to existing MY MMD Flush profiles",
+  "customer_data_writes": false,
+  "workers": {
+    "member-pages-worker": {
+      "baseline_version": "93d9c4d6-afc3-48f0-bf58-1176040d2440",
+      "changes": {
+        "model-console-live-entrypoint.js": {
+          "before_sha256": "5073933513e6ca671b8a64d9e2b94c59d9f5fd65c6e2f6bce32e5a3db158ea66",
+          "after_sha256": "b9c1c5c1073dd8b1cb6242a20c8214c89ce4324f794d0632e2bec7e453e58533"
+        }
+      },
+      "added": {
+        "member-flush-discovery.mjs": {
+          "sha256": "ace9b6ae91ae0ebee68a247c9c08a9dcbce83e57b0d0f712a5e69069a5d7ea2f",
+          "bytes": 519739
+        }
+      },
+      "retained_modules": 64
+    },
+    "member-dashboard-chat-worker": {
+      "baseline_version": "3be3b906-5676-416e-8f76-3cb672baeeac",
+      "changes": {
+        "liff-home-return-shell.mjs": {
+          "before_sha256": "8cde5187628bb3d4184ce295c7b541de8b4287b29c5d281fa7a330dc7a4119cd",
+          "after_sha256": "00c94819453e52d511f28d625a5325a3d81ad7b71a0e6827cd17e18eccb91e2e"
+        },
+        "my-mmd-home-return.mjs": {
+          "before_sha256": "e6fe8ef0978ec9b68a44d6b6dce892e8e3d9ec5267698847059617bcf26581a0",
+          "after_sha256": "350116811944ba13dbc02b53d985741390d1a1b10a3b1ecbacda17025778e416"
+        },
+        "my-mmd-production-next-lv.js": {
+          "before_sha256": "7e308c36eeab5c81695dc53b99e2bd0eb529ac743e2de7f1623ec812a897c364",
+          "after_sha256": "71623bdf31a827266e9df10990f24749ded274dce89bf3441970912b7a74ebdb"
+        }
+      },
+      "added": {
+        "member-flush-presentation.mjs": {
+          "sha256": "6cccc9cf69412b377f5556e9ae4549d85e122cd3a4ac7b3ca5fb7f8abce3ce06",
+          "bytes": 130123
+        }
+      },
+      "retained_modules": 19
+    }
+  }
+}
