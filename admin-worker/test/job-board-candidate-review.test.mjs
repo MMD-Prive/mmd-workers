@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { handleAdminBroadcastRead } from '../src/job-board-owner-publish.js';
+import { handleAdminBroadcastRead, handleJobBoardContactAlert } from '../src/job-board-owner-publish.js';
 import { handlePublicJobBoardV2Request, createJobRecord } from '../../public-access-worker/src/public-job-board-v2.js';
 import { jobBoardCandidateReview } from '../src/job-board-candidate-review.js';
 import { handleSessionCreatorPageRequest } from '../src/session-creator-page-proxy.js';
@@ -66,4 +66,16 @@ test('confidential callback has a separate owner review label, message and no pr
  const html=jobBoardCandidateReview();assert.match(html,/ขอติดต่อส่วนตัว · ไม่ใช่ใบสมัคร/);assert.match(html,/message.textContent=profile.direct_contact_message/);assert.match(html,/ห้ามใช้เพื่อเสนอโปรไฟล์แก่ลูกค้า/);
  assert.doesNotThrow(()=>new Function(html.match(/<script>([\s\S]*)<\/script>/)[1]));
  assert.equal(f.writes(),0);
+});
+
+test('callback alert gateway rejects public and unclaimed requests without sending Telegram', async()=>{
+ let sends=0;const env={AUTH_SERVICE_ADMIN_TO_TELEGRAM:'fixture',TELEGRAM_ROUTER:{fetch:async()=>{sends++;return Response.json({ok:true,telegram:{ok:true}})}},PUBLIC_JOB_BOARD_WORKER:{fetch:async()=>Response.json({ok:false},{status:404})}};
+ const payload={job_id:'JOB-TEST',contact_ref:'APP-CONTACT-'+'a'.repeat(64)};
+ const req=(host,caller,body=payload)=>new Request('https://'+host+'/__internal/job-board/direct-contact-alert',{method:'POST',headers:{'content-type':'application/json','x-mmd-service-caller':caller},body:JSON.stringify(body)});
+ assert.equal((await handleJobBoardContactAlert(req('mmdbkk.com','public-access-worker'),env)).status,403);
+ assert.equal((await handleJobBoardContactAlert(req('model-auth.internal','wrong-caller'),env)).status,403);
+ assert.equal((await handleJobBoardContactAlert(req('model-auth.internal','public-access-worker',{job_id:'bad job',contact_ref:payload.contact_ref}),env)).status,400);
+ assert.equal((await handleJobBoardContactAlert(req('model-auth.internal','public-access-worker'),env)).status,409);
+ assert.equal(sends,0);
+ const html=jobBoardCandidateReview();assert.match(html,/Telegram:/);assert.match(html,/ส่ง Telegram แล้ว/);assert.match(html,/deepLinkJob/);
 });
