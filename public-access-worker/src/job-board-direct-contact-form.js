@@ -42,7 +42,7 @@ export function directContactMarkup(jobId) {
       <label>LINE ID<input name="line_id" maxlength="120" autocomplete="off"></label>
       <label>เบอร์โทร<input name="phone" type="tel" maxlength="40" autocomplete="tel" inputmode="tel"></label>
       <p class="contact-note">ระบุ LINE ID หรือเบอร์โทรอย่างใดอย่างหนึ่ง</p>
-      <label>ข้อความที่ต้องการฝากถึงพี่เปอร์<textarea name="message" maxlength="1000" rows="3" required></textarea></label>
+      <label>ข้อความที่ต้องการฝากถึงพี่เปอร์<textarea name="message" maxlength="1000" rows="4" placeholder="เกริ่นคร่าวๆมาก่อนได้ ว่าสะดวกคุยกับพี่ตอนไหน เดี๋ยวติดต่อกลับน้าา :  )" required></textarea></label>
       <label class="contact-upload"><strong>＋ แนบไฟล์เพิ่มเติม <small>(ไม่บังคับ)</small></strong><small>รูป คลิป เสียง หรือไฟล์ที่อยากให้พี่เปอร์ดู</small><small>สูงสุด ${MAX_FILES} ไฟล์ · ไฟล์ละ 25 MB</small><input name="attachments" type="file" multiple data-direct-contact-files aria-label="แนบไฟล์เพิ่มเติม (ไม่บังคับ)"></label>
       <ul class="contact-files" data-direct-contact-file-list aria-label="ไฟล์ที่เลือก"></ul>
       <p class="contact-note">ข้อมูลและไฟล์ใช้เพื่อให้พี่เปอร์ติดต่อกลับเป็นการส่วนตัวเท่านั้น ไม่ใช่การสมัครงานหรือการยินยอมให้ส่งโปรไฟล์แก่ลูกค้า</p>

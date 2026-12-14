@@ -50,7 +50,8 @@ export function normalizePublishInput(body = {}) {
     duration: clean(body.duration, 80) || undefined,
     date: clean(body.date || body.job_date, 80) || undefined,
     time: clean(body.time || body.start_time, 80) || undefined,
-    area: clean(body.area || body.province || body.location_name, 120) || undefined,
+    area: clean(body.area || body.district || body.province || body.location_name, 120) || undefined,
+    venue_name: clean(body.venue_name, 160) || undefined,
     compensation: compensation || undefined,
     customer_count: Number.isInteger(Number(body.customer_count)) && Number(body.customer_count) > 0
       ? Number(body.customer_count)

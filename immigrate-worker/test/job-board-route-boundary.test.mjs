@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { webcrypto } from "node:crypto";
 
 const sourceUrl = new URL("../src/index.ts", import.meta.url);
 const routesUrl = new URL("../src/internal-routes.ts", import.meta.url);
@@ -69,4 +70,45 @@ test("canonical Job Board renders the existing authenticated candidate review wi
   assert.match(pages, /import \{ jobBoardCandidateReview \} from '\.\.\/\.\.\/admin-worker\/src\/job-board-candidate-review\.js'/);
   const routes = await readFile(routesUrl, "utf8");
   assert.match(routes, /pathname === "\/internal\/admin\/jobs\/job-board"[\s\S]*?requireAdminGate\(request, env\)[\s\S]*?return renderJobBoardPage\(\)/);
+});
+
+test("existing owner composer submits the district and optional venue through separate fields", async () => {
+  const pages = await readFile(pagesUrl, "utf8");
+  const start = pages.indexOf("const jobBoardScript");
+  const renderStart = pages.indexOf("export function renderJobBoardPage");
+  const board = pages.slice(renderStart, pages.indexOf("export function renderCreateJobPage"));
+  assert.match(board, /<span>เขต<\/span><input[^>]+name="area"/);
+  assert.match(board, /<span>ชื่อสถานที่<\/span><input[^>]+name="venue_name"[^>]+placeholder="แจ้งภายหลัง"/);
+  assert.match(board, /<span>ค่าตอบแทน \(ถึงตัว\)<\/span>/);
+  const venueInput = board.match(/<input[^>]+name="venue_name"[^>]*>/)?.[0];
+  assert.ok(venueInput);
+  assert.doesNotMatch(venueInput, /\brequired\b|\bvalue=/);
+  const script = new Function(`return \`${pages.slice(start, renderStart).replace(/^const jobBoardScript = `/, "").replace(/`;\s*$/, "")}\`;`)();
+  const values = new Map([["board_text", "Fixture job"], ["world", "public"], ["area", " สาทร "], ["venue_name", " Fixture Venue "]]);
+  const elements = new Map();
+  const element = id => {
+    if (!elements.has(id)) elements.set(id, { events: {}, dataset: {}, addEventListener(type, handler) { this.events[type] = handler; } });
+    return elements.get(id);
+  };
+  const requests = [], storage = new Map();
+  const fetch = async (url, options) => {
+    assert.equal(url, "/v1/admin/job-board/publish");
+    assert.equal(options.credentials, "include");
+    requests.push(JSON.parse(options.body));
+    return Response.json({ ok: true, broadcast_url: "https://mmdbkk.com/j/ABCDEF123456" });
+  };
+  class FormDataFixture { get(name) { return values.get(name) || null; } }
+  new Function("document", "FormData", "fetch", "crypto", "sessionStorage", script)(
+    { getElementById: element }, FormDataFixture, fetch, webcrypto,
+    { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
+  );
+  await element("job-board-form").events.submit({ preventDefault() {} });
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].area, "สาทร");
+  assert.equal(requests[0].venue_name, "Fixture Venue");
+  values.set("venue_name", "");
+  await element("job-board-form").events.submit({ preventDefault() {} });
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].area, "สาทร");
+  assert.equal(Object.hasOwn(requests[1], "venue_name"), false);
 });

@@ -1,4 +1,4 @@
-import { SHORT_FORM_VERSION, SHORT_MEDIA_LIMIT, shortMediaSlot, shortProfile, shortFormMarkup, shortFormScript } from "./job-interest-short-form.js";
+import { SHORT_FORM_VERSION, SHORT_MEDIA_LIMIT, JOB_INTEREST_CTA, shortMediaSlot, shortProfile, shortFormMarkup, shortFormScript } from "./job-interest-short-form.js";
 import { provinceDistrictsResponse } from "./casting-location.js";
 import { castingPage, isTarTCasting } from "./casting-recruitment.js";
 import { handleBroadcastOwnerBridge } from "./broadcast-owner-store.js";
@@ -204,6 +204,7 @@ export function createJobRecord(input = {}, now = new Date()) {
       date: clean(input.date || parsed.date, 80),
       time: clean(input.time || parsed.time, 80),
       area: clean(input.area || parsed.area, 120),
+      venue_name: clean(input.venue_name, 160),
       compensation: clean(input.compensation || parsed.compensation, 120),
       customer_count: boundedInt(input.customer_count ?? parsed.customer_count, 1, 200, 1),
       customer_gender: normalizeCustomerGender(input.customer_gender ?? parsed.customer_gender),
@@ -287,7 +288,7 @@ async function renderJobDetail(request, env, jobId) {
     const gate = await modelBoardGateFromCookie(request, env);
     return renderCastingApplication(job, gate, setCookie);
   }
-  return html(pageShell(view.title, `<main><a class="back" href="${PREFIX}">← งานทั้งหมด</a><article class="detail${view.world === "private" ? " private-detail" : ""}"><p class="eyebrow">${esc(view.world === "private" ? "SĪGIL · PRIVATE JOB" : "CURATED · " + categoryLabel(view.category))}</p><h1>${esc(view.title)}</h1><p>${view.listing_kind === "recruitment" ? "เปิดรับโมเดลใหม่ ฝากโปรไฟล์และเวลาที่พร้อมให้เราพิจารณา" : "อ่านโจทย์งานและเงื่อนไขก่อนส่งความสนใจ"}</p>${view.listing_description ? `<p>${esc(view.listing_description)}</p>` : ""}${detailRows(view)}<p>${esc(view.safe_customer_description)}</p><p>${esc(view.required_appearance_profile)}</p><a class="primary" data-interest-cta href="${PREFIX}/${encodeURIComponent(job.id)}/apply">ฝากลงชื่อ และส่งรูปโปรไฟล์</a>${directContactMarkup(job.id)}</article></main>${viewerSignalScript(job.id)}`, { world: view.world }), 200, setCookie ? { "Set-Cookie": setCookie } : {});
+  return html(pageShell(view.title, `<main><a class="back" href="${PREFIX}">← งานทั้งหมด</a><article class="detail${view.world === "private" ? " private-detail" : ""}"><p class="eyebrow">${esc(view.world === "private" ? "SĪGIL · PRIVATE JOB" : "CURATED · " + categoryLabel(view.category))}</p><h1>${esc(view.title)}</h1><p>${view.listing_kind === "recruitment" ? "ฝากโปรไฟล์และเวลาที่พร้อมให้เราพิจารณา" : "อ่านโจทย์งานและเงื่อนไขก่อนส่งความสนใจ"}</p>${view.listing_description ? `<p>${esc(view.listing_description)}</p>` : ""}${detailRows(view)}<p>${esc(view.safe_customer_description)}</p><p>${esc(view.required_appearance_profile)}</p><a class="primary" data-interest-cta href="${PREFIX}/${encodeURIComponent(job.id)}/apply">${esc(JOB_INTEREST_CTA)}</a>${directContactMarkup(job.id)}</article></main>${viewerSignalScript(job.id)}`, { world: view.world }), 200, setCookie ? { "Set-Cookie": setCookie } : {});
 }
 
 async function revealPrivateJob(request, env, jobId) {
@@ -919,6 +920,7 @@ function publicJobView(job, { detail = false } = {}) {
     view.date = "";
     view.time = "";
     view.area = "";
+    view.venue_name = "";
     view.customer_count = null;
     view.customer_gender = "unspecified";
     view.safe_customer_description = "";
@@ -1027,12 +1029,13 @@ function shortJobLandingHtml(job, loginUrl) {
   const ogImage = privateJob ? PRIVATE_JOB_OG_IMAGE : PUBLIC_JOB_OG_IMAGE;
   const ogImageAlt = privateJob ? "HYPE · Private Job" : "HYPE · New Job";
   const recruitment = view.listing_kind === "recruitment" && !privateJob;
-  const button = "ฝากลงชื่อ และส่งรูปโปรไฟล์";
+  const button = JOB_INTEREST_CTA;
   const brand = privateJob ? "SĪGIL" : "MMD";
   const facts = privateJob ? [] : [
     ["วันและเวลา", [view.date, view.time].filter(Boolean).join(" · ")],
     ["ระยะเวลา", displayJobDuration(view.duration)],
-    ["พื้นที่", view.area],
+    ["เขต", view.area],
+    ["ชื่อสถานที่", view.venue_name || "แจ้งภายหลัง"],
   ].filter(([, value]) => value);
 
   return `<!doctype html>
@@ -1065,11 +1068,11 @@ function shortJobLandingHtml(job, loginUrl) {
     <div class="landing-body">
       <p class="eyebrow">${esc(label)}</p>
       <h1>${esc(title)}</h1>
-      ${facts.length ? `<dl class="landing-facts">${facts.map(([name, value]) => `<div><dt>${esc(name)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>` : ""}
-      ${compensation ? `<div class="compensation"><span>ค่าตอบแทนที่แจ้ง</span><strong>${esc(compensation)}</strong></div>` : ""}
+      ${facts.length ? `<dl class="landing-facts">${facts.map(([name, value]) => `<div${name === "ชื่อสถานที่" ? ' class="venue-fact"' : ""}><dt>${esc(name)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>` : ""}
+      ${compensation ? `<div class="compensation"><span>ค่าตอบแทน (ถึงตัว)</span><strong>${esc(compensation)}</strong></div>` : ""}
       <p class="landing-note">${privateJob ? "รายละเอียดงานเปิดเฉพาะด้านใน" : recruitment ? "ส่งโปรไฟล์และเวลาที่พร้อม เพื่อให้เราตรวจและจับคู่งาน" : "อ่านรายละเอียดและเงื่อนไขก่อนส่งความสนใจ"}</p>
       <a href="${esc(loginUrl)}">${esc(button)} <span aria-hidden="true">→</span></a>
-      <small>กรุณาอ่านรายละเอียดงานก่อนฝากลงชื่อและส่งรูปโปรไฟล์</small>
+      <small>กรุณาอ่านรายละเอียดงานก่อนส่งงานและฝากโปรไฟล์</small>
     </div>
   </article>
 </main>
@@ -1297,7 +1300,7 @@ async function updateViewerControl(request, env, ref) {
 }
 
 function detailRows(view) {
-  const rows = [["เวลา", [view.date, view.time].filter(Boolean).join(" · ")], ["ระยะเวลา", displayJobDuration(view.duration)], ["พื้นที่", view.area], ["ค่าตอบแทน", view.compensation], ["จำนวนลูกค้า", view.customer_count ? `${view.customer_count} ท่าน` : ""]].filter(([, value]) => value);
+  const rows = [["เวลา", [view.date, view.time].filter(Boolean).join(" · ")], ["ระยะเวลา", displayJobDuration(view.duration)], ["เขต", view.area], ["ชื่อสถานที่", view.venue_name || "แจ้งภายหลัง"], ["ค่าตอบแทน (ถึงตัว)", view.compensation], ["จำนวนลูกค้า", view.customer_count ? `${view.customer_count} ท่าน` : ""]].filter(([, value]) => value);
   return `<dl>${rows.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>`;
 }
 
@@ -1329,6 +1332,7 @@ function curatedJobStyles() {
 .hero{padding:24px;border:1px solid var(--line);border-radius:18px;background:var(--card)}.hero h1{font-size:clamp(28px,5vw,42px);margin:4px 0 10px}.hero p{max-width:720px}.hero .hero-note{font-size:14px}.mmd-curated-job-board .eyebrow{color:var(--brown);font-size:11px;font-weight:600;letter-spacing:.1em;margin:0 0 10px;line-height:1.6}.primary,.job a{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:48px;border:1px solid var(--ink);border-radius:11px;padding:11px 20px;background:var(--ink);color:var(--gold)!important;text-decoration:none;font-weight:600;cursor:pointer;margin-top:16px}.is-private .primary{background:#C9B38B;color:#0B0E10!important;border-color:#C9B38B}.primary:disabled{opacity:.6;cursor:default}.job-world{padding-top:25px}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:14px}.job{min-width:0;padding:18px;border:1px solid var(--line);border-radius:15px;background:var(--card);display:flex;flex-direction:column;align-items:flex-start}.job h2{font-size:21px;margin:3px 0 8px}.job p{font-size:14px;line-height:1.7;margin:6px 0}.job a{margin-top:auto;font-size:14px;width:100%;padding:10px 12px}.job p:last-of-type{margin-bottom:18px}.job .eyebrow{font-size:10px}.private-card{background:#171B1D;border-color:#40423d;color:#F3F0E8}.mmd-curated-job-board .private-card h2{color:#F3F0E8}.mmd-curated-job-board .private-card p{color:#c1b9ad}.mmd-curated-job-board .private-card .eyebrow{color:#C9B38B}.private-card a{background:#C9B38B;border-color:#C9B38B;color:#0B0E10!important}.job-cover-meta{display:flex;flex-wrap:wrap;gap:8px}.cover-chip{border:1px solid var(--line);border-radius:7px;padding:4px 8px;font-size:12px}.empty{padding:24px;color:var(--muted);grid-column:1/-1;border:1px dashed var(--line);border-radius:14px}
 .back{display:inline-flex;align-items:center;min-height:44px;margin:0 0 12px;text-decoration:none;font-size:14px}.detail{max-width:760px;margin:auto;padding:24px;border:1px solid var(--line);border-radius:18px;background:var(--card)}.detail h1{font-size:clamp(26px,5vw,38px);margin:5px 0 14px;line-height:1.4}.detail p{line-height:1.7}.detail dl,.landing-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0;border:1px solid var(--line);border-radius:12px;overflow:hidden;margin:19px 0}.detail dl div,.landing-facts div{padding:12px 14px;min-width:0;background:var(--card);border-bottom:1px solid var(--line)}.detail dl div:nth-child(odd),.landing-facts div:nth-child(even){border-right:1px solid var(--line)}.detail dt,.landing-facts dt{font-size:12px;color:var(--muted)}.detail dd,.landing-facts dd{margin:3px 0 0;font-size:16px;line-height:1.65;color:var(--ink);font-weight:600;overflow-wrap:anywhere}.detail dl div:nth-last-child(-n+2){border-bottom:0}.detail label{display:grid;gap:6px;margin:13px 0;color:var(--ink);font-size:15px;font-weight:600}.detail :is(input,select,textarea){min-width:0;max-width:100%;width:100%;min-height:46px;border:1px solid var(--line);border-radius:9px;padding:11px 12px;background:var(--card);color:var(--ink);font-size:16px}.detail textarea{min-height:108px;resize:vertical}.detail input[type=checkbox]{width:21px;height:21px;min-height:21px;accent-color:var(--brown)}.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.mmd-curated-job-board .detail.jd-short{padding:22px;background:var(--card);color:var(--ink);border-color:var(--line);box-shadow:none}.mmd-curated-job-board .jd-short p{font-size:15px}.mmd-curated-job-board .jd-short :is(h1,p,label,legend){color:var(--ink)}.mmd-curated-job-board .jd-short .eyebrow{color:var(--brown)}.mmd-curated-job-board .jd-short fieldset{border:0;padding:0;margin:18px 0}.mmd-curated-job-board .jd-short .primary{width:100%}.mmd-curated-job-board .jd-short .jd-slot{border-color:var(--line)}.mmd-curated-job-board .jd-short .jd-reassurance-trigger{color:var(--brown)}.mmd-curated-job-board .jd-short .jd-bulk{border-color:var(--line)}
 .mmd-curated-job-board main.job-landing{width:min(100% - 28px,540px);padding:20px 0 max(24px,env(safe-area-inset-bottom))}.landing-card{overflow:hidden;border:1px solid var(--line);border-radius:20px;background:var(--card);box-shadow:0 12px 36px #382a210b}.landing-cover{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:100px;padding:16px 20px;background:#30251f}.landing-cover .curated-job-mark{width:78px;height:62px}.landing-body{padding:24px}.landing-body h1{margin:4px 0 0;font-size:clamp(27px,7.5vw,37px);line-height:1.4;color:var(--ink)}.landing-body .eyebrow{margin-bottom:12px}.landing-facts div:first-child{grid-column:1/-1;border-right:0}.landing-facts div:last-child{border-bottom:0}.landing-facts div:nth-last-child(2):not(:first-child){border-bottom:0}.compensation{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:14px 0;border-bottom:1px solid var(--line)}.compensation span{font-size:13px;color:var(--muted)}.compensation strong{font-size:24px;font-weight:600;color:var(--brown);text-align:right;overflow-wrap:anywhere;max-width:65%}.landing-body .landing-note{font-size:15px;margin:17px 0 0;line-height:1.7}.landing-body>a{display:flex;align-items:center;justify-content:center;gap:12px;min-height:50px;margin-top:20px;padding:12px 14px;border-radius:11px;background:var(--ink);color:var(--gold);font-size:15px;font-weight:600;text-decoration:none;text-align:center;line-height:1.55}.is-private .landing-body>a{background:#C9B38B;color:#0B0E10}.landing-body small{display:block;color:var(--muted);font-size:12px;line-height:1.65;text-align:center;margin:12px 0 0}
+.landing-facts div:not(:first-child){border-bottom:0}.landing-facts div.venue-fact{grid-column:1/-1;border-right:0;border-top:1px solid var(--line)}
 @media(max-width:700px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.job{padding:14px}.job h2{font-size:19px}.job a{font-size:13px}.hero,.detail{padding:20px}.hero .primary,.detail>.primary{width:100%}.detail dl div{padding:11px}.detail h1{font-size:28px}.curated-job-mark{width:66px;height:50px}.board-width{gap:12px}.brand-caption{font-size:8px}.landing-body{padding:22px}.landing-cover{padding:14px 20px}}
 @media(max-width:350px){.brand-lockup{gap:10px}.brand-caption{padding-left:10px;letter-spacing:.08em}.brand-lockup img{width:100px;height:40px}.landing-cover .curated-job-mark{width:60px}.landing-body{padding:19px}.landing-body>a{font-size:14px}.compensation strong{font-size:22px}.mmd-curated-job-board main{width:calc(100% - 24px)}.detail{padding:16px}.job{padding:12px}.job h2{font-size:18px}.fields{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:no-preference){.primary,.job a,.landing-body>a{transition:filter .16s ease,transform .16s ease}.primary:hover,.job a:hover,.landing-body>a:hover{filter:brightness(1.08)}.primary:active,.job a:active,.landing-body>a:active{transform:translateY(1px)}}`;

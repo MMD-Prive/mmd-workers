@@ -294,6 +294,7 @@ const jobBoardScript = `(() => {
       time: text(data.get("time")) || undefined,
       duration: text(data.get("duration")) || undefined,
       area: text(data.get("area")) || undefined,
+      venue_name: text(data.get("venue_name")) || undefined,
       safe_customer_description: text(data.get("safe_customer_description")) || undefined,
       required_appearance_profile: text(data.get("required_appearance_profile")) || undefined,
       owner_note: text(data.get("owner_note")) || undefined
@@ -376,11 +377,12 @@ export function renderJobBoardPage(): Response {
         <label class="field jb-world"><span>Public / Private</span><select name="world"><option value="public">Public · MMD</option><option value="private">Private · SIGIL</option></select></label>
         <label class="field jb-media-count"><span>จำนวนรูปที่ต้องส่ง</span><input class="input" name="media_count" type="number" min="1" max="12" value="8"></label>
         <label class="field jb-title"><span>หัวข้อ</span><input class="input" name="title" maxlength="160" placeholder="งานกินข้าว · สุขุมวิท · งานลับ"></label>
-        <label class="field jb-compensation"><span>ค่าตอบแทนที่แสดง</span><input class="input" name="compensation" maxlength="120" placeholder="12,000 ถึงตัว"></label>
+        <label class="field jb-compensation"><span>ค่าตอบแทน (ถึงตัว)</span><input class="input" name="compensation" maxlength="120" placeholder="12,000"></label>
         <label class="field jb-date"><span>วันที่</span><input class="input" name="date" maxlength="80" placeholder="พฤ 1 ต.ค. 69"></label>
         <label class="field jb-time"><span>เวลา</span><input class="input" name="time" maxlength="80" placeholder="20:00"></label>
         <label class="field jb-duration"><span>ระยะเวลา</span><input class="input" name="duration" maxlength="80" placeholder="3 ชม. / Overnight"></label>
-        <label class="field jb-area"><span>พื้นที่</span><input class="input" name="area" maxlength="120" placeholder="สุขุมวิท / กรุงเทพฯ"></label>
+        <label class="field jb-area"><span>เขต</span><input class="input" name="area" maxlength="120" placeholder="เช่น สาทร"></label>
+        <label class="field wide jb-venue"><span>ชื่อสถานที่</span><input class="input" name="venue_name" maxlength="160" placeholder="แจ้งภายหลัง"></label>
         <label class="field jb-count"><span>จำนวนลูกค้า</span><input class="input" name="customer_count" type="number" min="1" max="20" value="1"></label>
         <label class="field jb-gender"><span>เพศลูกค้า</span><select name="customer_gender"><option value="unspecified">ไม่ระบุ</option><option value="male">ชาย</option><option value="female">หญิง</option><option value="couple">คู่</option><option value="mixed">Mixed</option></select></label>
         <label class="field wide"><span>ลักษณะที่ต้องการ</span><textarea class="textarea" name="required_appearance_profile" maxlength="600" placeholder="เช่น สูง หุ่นดี ลุคสะอาด มีโปรไฟล์"></textarea></label>
