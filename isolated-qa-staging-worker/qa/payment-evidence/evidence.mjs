@@ -28,7 +28,7 @@ const decodeIntents=url=>{
 export function paymentEvidenceCheck(request){
  const u=new URL(request.url), p=u.pathname.replace(/\/+$/,"")||"/", m=request.method;
  if(u.origin!==ORIGIN||!["GET","POST"].includes(m))return null;
- if(m==="GET"&&p==="/member/liff")return ({signup:"signup-entry",renew:"renewal-entry",status:"status-entry",continue_payment:"payment-entry"})[decodeIntents(u)]??null;
+ if(m==="GET"&&p==="/member/liff"){const intent=decodeIntents(u), allowed={signup:"signup-entry",renew:"renewal-entry",status:"status-entry",continue_payment:"payment-entry"};return Object.hasOwn(allowed,intent)?allowed[intent]:null;}
  const routes={
   "POST /member/api/liff/start":"line-login","POST /qa/session":"line-login","POST /qa/sigil-member/session":"sigil-login",
   "POST /qa/kenji-membership/signup/quote":"signup-quote","POST /qa/kenji-membership/signup/start":"signup-start",
@@ -88,7 +88,15 @@ export async function readPaymentEvidence(env){
    const {schema,environment,at,workerVersion,outcome,reason,httpStatus,login,account,refs}=data;
    return {...check,result:{schema,environment,at,workerVersion,outcome,reason,httpStatus,login,account,refs}};
   }));
-  return {ok:true,environment:"isolated_qa",targetPages:TARGET_PAGES,inventoryVerified:false,checkpointCount:CHECKS.length,rows,source:"server_observation",paymentAuthority:false};
+  const recentList=await env.QA_STORAGE.list({prefix:PREFIX+"signup-start/",limit:4});
+  const recentSignup=await Promise.all((recentList.objects||[]).slice(0,4).map(async obj=>{
+   if(!obj.key.startsWith(PREFIX+"signup-start/")||obj.size>4096)throw Error("invalid evidence");
+   const data=await (await env.QA_STORAGE.get(obj.key))?.json();
+   if(!validStored(data,"signup-start"))throw Error("invalid evidence");
+   const {schema,environment,at,workerVersion,outcome,reason,httpStatus,login,account,refs}=data;
+   return {schema,environment,at,workerVersion,outcome,reason,httpStatus,login,account,refs};
+  }));
+  return {ok:true,environment:"isolated_qa",targetPages:TARGET_PAGES,inventoryVerified:false,checkpointCount:CHECKS.length,rows,recentSignup,source:"server_observation",paymentAuthority:false};
  }catch{return {ok:false,error:"qa_evidence_read_unavailable"};}
 }
 async function limitedJson(response){
@@ -111,7 +119,7 @@ function resultFor(check,status,data,account,hasSigilCookie){
   account,login:account==="unknown"?"unknown":"session_verified",refs:[]};
  if(!good){if(status===401||status===403)e.login="not_verified";return e;}
  if(check==="line-login"){return {...e,outcome:account==="unknown"?"blocked":"pass",reason:account==="unknown"?"invalid_contract":"login_verified",login:account==="unknown"?"unknown":"verified"};}
- if(check==="sigil-login"){return {...e,outcome:status===204&&hasSigilCookie?"pass":"blocked",reason:status===204&&hasSigilCookie?"login_verified":"invalid_contract",login:status===204&&hasSigilCookie?"verified":"unknown",account:"verified"};}
+ if(check==="sigil-login"){return {...e,outcome:status===204&&hasSigilCookie?"pass":"blocked",reason:status===204&&hasSigilCookie?"login_verified":"invalid_contract",login:status===204&&hasSigilCookie?"verified":"unknown",account:status===204&&hasSigilCookie?"verified":"unknown"};}
  if(check==="signup-quote"||check==="signup-start"){
   const common=data?.ok===true&&data.simulation===true&&data.production_write===false;
   const plans=check==="signup-quote"?data?.plans:[data?.receipt];
