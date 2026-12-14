@@ -270,7 +270,7 @@ async function renderJobDetail(request, env, jobId) {
     const gate = await modelBoardGateFromCookie(request, env);
     return renderCastingApplication(job, gate, setCookie);
   }
-  return html(pageShell(view.title, `<main><a class="back" href="${PREFIX}">← งานทั้งหมด</a><article class="detail${view.world === "private" ? " private-detail" : ""}"><p class="eyebrow">${esc(view.world === "private" ? "งานลับ 🔐" : categoryLabel(view.category))}</p><h1>${esc(view.title)}</h1><p>${view.listing_kind === "recruitment" ? "เปิดรับโมเดลใหม่ ฝากโปรไฟล์และเวลาที่พร้อมให้เปอร์พิจารณาครับ" : "งานนี้กำลังเปิดรับคนที่สนใจครับ"}</p><p>อ่านรายละเอียดให้ครบก่อนนะ ถ้าตรงกับคุณ กดส่งความสนใจได้เลย</p>${view.listing_description ? `<p>${esc(view.listing_description)}</p>` : ""}${detailRows(view)}<p>${esc(view.safe_customer_description)}</p><p>${esc(view.required_appearance_profile)}</p><a class="primary" data-interest-cta href="${PREFIX}/${encodeURIComponent(job.id)}/apply">${view.listing_kind === "recruitment" ? "ส่งโปรไฟล์ · แจ้งเวลาที่พร้อม" : "สนใจงานนี้"}</a></article></main>${viewerSignalScript(job.id)}`), 200, setCookie ? { "Set-Cookie": setCookie } : {});
+  return html(pageShell(view.title, `<main><a class="back" href="${PREFIX}">← งานทั้งหมด</a><article class="detail${view.world === "private" ? " private-detail" : ""}"><p class="eyebrow">${esc(view.world === "private" ? "งานลับ 🔐" : categoryLabel(view.category))}</p><h1>${esc(view.title)}</h1><p>${view.listing_kind === "recruitment" ? "เปิดรับโมเดลใหม่ ฝากโปรไฟล์และเวลาที่พร้อมให้เปอร์พิจารณาครับ" : "งานนี้กำลังเปิดรับคนที่สนใจครับ"}</p><p>อ่านรายละเอียดให้ครบก่อนนะ ถ้าตรงกับคุณ กดส่งความสนใจได้เลย</p>${view.listing_description ? `<p>${esc(view.listing_description)}</p>` : ""}${detailRows(view)}<p>${esc(view.safe_customer_description)}</p><p>${esc(view.required_appearance_profile)}</p><a class="primary" data-interest-cta href="${PREFIX}/${encodeURIComponent(job.id)}/apply">ฝากลงชื่อ และส่งรูปโปรไฟล์</a></article></main>${viewerSignalScript(job.id)}`), 200, setCookie ? { "Set-Cookie": setCookie } : {});
 }
 
 async function revealPrivateJob(request, env, jobId) {
@@ -306,7 +306,7 @@ async function renderApplication(request, env, jobId) {
   await enforceViewerAccess(env, anon.id, job);
   if (job.public.world === "private" && !(await hasPrivateReveal(request, env, job.id, anon.id))) throw httpError(403, "job_brief_not_opened");
   if (isTarTCasting(job)) return renderCastingApplication(job, gate);
-  const form = shortFormMarkup(job.id, job.public.title, esc, { publicJob: job.public.world === "public" });
+  const form = shortFormMarkup(job.id, job.public.title, esc, { publicJob: job.public.world === "public", recommendedPhotoCount: boundedInt(Number(job.public.media_requirements?.count), 1, 8, 8) });
   const content = gate ? form.replace('</form>', `</form><a class="back" href="https://www.mmdbkk.com/sigil/model/dashboard/photos?source=job_board&job_id=${encodeURIComponent(job.id)}">อัปเดตรูปปัจจุบัน →</a>`) : form;
   return html(pageShell(`สนใจงานนี้ · ${job.public.title}`, content + shortFormScript(job.id)));
 }
@@ -654,8 +654,13 @@ function publicJobView(job, { detail = false } = {}) {
   return view;
 }
 
+function displayJobDuration(value) {
+  const text = String(value ?? "").trim();
+  return /^\d+(?:\.\d+)?$/.test(text) ? `${text} ชั่วโมง` : text;
+}
+
 function jobCard(job) {
-  const meta = [job.date, job.duration, job.area].filter(Boolean).join(" · ") || "ดูรายละเอียดในบรีฟ";
+  const meta = [job.date, displayJobDuration(job.duration), job.area].filter(Boolean).join(" · ") || "ดูรายละเอียดในบรีฟ";
   if (job.world === "private") {
     const budget = job.budget_disclosure_approved === true ? String(job.compensation || "").trim() : "";
     return `<article class="job private-card" data-job-id="${esc(job.id)}" data-job-status="${esc(job.status)}"><p class="eyebrow">PRIVATE JOB · 🔒</p><h2>งาน Private</h2><p>รายละเอียดจะเปิดหลังจากคุณแตะเข้าดูงานนี้</p><a href="${PREFIX}/${encodeURIComponent(job.id)}">${budget ? `ดูงาน Private · ${esc(budget)}` : "แตะเพื่อดูรายละเอียด"}</a></article>`;
@@ -747,7 +752,7 @@ function shortJobLandingHtml(job, loginUrl) {
       ? "MMD JOB · CONFIDENTIAL 🔐"
       : "MMD · JOB BOARD";
   const title = privateJob ? "PRIVATE JOB" : (view.title || "งานที่เปิดรับ");
-  const meta = privateJob ? "" : [view.date, view.time, view.duration, view.area].filter(Boolean).join(" · ");
+  const meta = privateJob ? "" : [view.date, view.time, displayJobDuration(view.duration), view.area].filter(Boolean).join(" · ");
   const compensation = privateJob ? "" : String(view.compensation || "").trim();
   const description = privateJob
     ? "งาน Private · รายละเอียดเปิดเฉพาะด้านใน"
@@ -755,7 +760,7 @@ function shortJobLandingHtml(job, loginUrl) {
   const ogImage = privateJob ? PRIVATE_JOB_OG_IMAGE : PUBLIC_JOB_OG_IMAGE;
   const ogImageAlt = privateJob ? "HYPE · Private Job" : "HYPE · New Job";
   const recruitment = view.listing_kind === "recruitment" && !privateJob;
-  const button = recruitment ? "ฝากโปรไฟล์ · แจ้งเวลาที่พร้อม" : "ส่งรูปและข้อมูลเพิ่มเติมให้พี่เปอร์ดูหน่อยน้า";
+  const button = "ฝากลงชื่อ และส่งรูปโปรไฟล์";
 
   return `<!doctype html>
 <html lang="th">
@@ -784,12 +789,14 @@ body{margin:0;min-height:100svh;background:radial-gradient(circle at 82% 0,rgba(
 main{width:min(100% - 24px,520px);min-height:100svh;margin:auto;display:grid;align-content:center;padding:24px 0 max(28px,env(safe-area-inset-bottom))}
 .card{border:1px solid rgba(220,185,112,.28);border-radius:24px;padding:24px;background:linear-gradient(160deg,rgba(28,25,20,.98),rgba(10,10,9,.98));box-shadow:0 24px 80px rgba(0,0,0,.42)}
 .eyebrow{margin:0 0 14px;color:#ddb970;font-size:11px;font-weight:850;letter-spacing:.15em}
-h1{margin:0;font-size:clamp(30px,9vw,44px);line-height:1.06;letter-spacing:-.035em}
+h1{margin:0;font-size:clamp(30px,9vw,44px);line-height:1.16;letter-spacing:-.035em;overflow-wrap:anywhere}
+ .card[data-job-id] h1,body.mmd-worker-surface.model-surface .card[data-job-id] h1{color:#fff9ef!important}
+ .card[data-job-id] .eyebrow,body.mmd-worker-surface.model-surface .card[data-job-id] .eyebrow{color:#e5c57e!important}
 .meta{margin:18px 0 0;color:#d2c8ba;line-height:1.65}
 .money{margin:12px 0 0;color:#f0cf8a;font-size:22px;font-weight:850}
-.note{margin:20px 0 0;padding-top:18px;border-top:1px solid rgba(255,255,255,.09);color:#989087;font-size:12px;line-height:1.65}
+.note{margin:20px 0 0;padding-top:18px;border-top:1px solid rgba(255,255,255,.09);color:#c5baab;font-size:12px;line-height:1.65}
 a{margin-top:22px;min-height:50px;display:flex;align-items:center;justify-content:center;border-radius:999px;background:#dfbc73;color:#17120b;text-decoration:none;font-weight:850}
-small{display:block;margin-top:12px;color:#a39a8e;text-align:center;line-height:1.6}.text-link{display:inline;margin:0;padding:0;min-height:0;background:none;color:#ddb970;text-decoration:underline;font-weight:750}
+small{display:block;margin-top:12px;color:#c5baab;text-align:center;line-height:1.6}.text-link{display:inline;margin:0;padding:0;min-height:0;background:none;color:#ddb970;text-decoration:underline;font-weight:750}
 </style>
 </head>
 <body>
@@ -1029,7 +1036,7 @@ async function updateViewerControl(request, env, ref) {
 }
 
 function detailRows(view) {
-  const rows = [["เวลา", [view.date, view.time].filter(Boolean).join(" · ")], ["ระยะเวลา", view.duration], ["พื้นที่", view.area], ["ค่าตอบแทน", view.compensation], ["จำนวนลูกค้า", view.customer_count ? `${view.customer_count} ท่าน` : ""], ["รูปที่แนะนำ", `สูงสุด ${view.media_requirements.count} รูป`]].filter(([, value]) => value);
+  const rows = [["เวลา", [view.date, view.time].filter(Boolean).join(" · ")], ["ระยะเวลา", displayJobDuration(view.duration)], ["พื้นที่", view.area], ["ค่าตอบแทน", view.compensation], ["จำนวนลูกค้า", view.customer_count ? `${view.customer_count} ท่าน` : ""]].filter(([, value]) => value);
   return `<dl>${rows.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl>`;
 }
 
