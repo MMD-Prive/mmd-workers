@@ -6,7 +6,7 @@ const config = JSON.parse(await readFile(new URL("./sport-activity-packages-v1.j
 
 test("Sport Activity public prices and payouts are locked", () => {
   assert.deepEqual(config.public_packages.map((item) => [item.key, item.price_thb, item.worker_payout_thb]), [
-    ["move_with_me", 3500, 2100],
+    ["move_with_me", 4000, 2100],
     ["game_day", 5500, 3300],
     ["active_day", 8500, 5100],
   ]);
@@ -29,4 +29,16 @@ test("Sport Activity has explicit public-only extension policy", () => {
   assert.equal(rules.overtime_after_0300_client_thb_per_hour, 1790);
   assert.equal(rules.no_double_charge_same_minute, true);
   assert.match(config.private_money_separation, /never apply automatically/);
+});
+
+test("MOVE WITH ME price agrees across Profiles and Booking", async () => {
+  const price = "฿" + config.public_packages.find((item) => item.key === "move_with_me").price_thb.toLocaleString("en-US");
+  const catalog = await readFile(new URL("./profiles-r2-catalog.js", import.meta.url), "utf8");
+  assert.ok(catalog.includes('>MOVE WITH ME</h4><strong class="mp8-driver-package__price">' + price + '</strong>'));
+  for (const path of ["booking-v4.html", "booking-webflow-base.html"]) {
+    const html = await readFile(new URL("../booking/" + path, import.meta.url), "utf8");
+    const namedPackage = html.match(/move_with_me: \{([\s\S]*?)\n\s*\},/)?.[1];
+    assert.ok(namedPackage?.includes('price: "' + price + '"'), path);
+    assert.match(namedPackage, /3 ชั่วโมง/);
+  }
 });
