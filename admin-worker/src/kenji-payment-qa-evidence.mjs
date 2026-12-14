@@ -29,7 +29,7 @@ export async function readKenjiPaymentQaEvidence(request,actor,env={}){
    if(!ids.has(row.id)||typeof row.label!=="string"||!row.label.trim()||row.label.length>100)throw Error("invalid checkpoint");
    return {id:row.id,label:row.label,result:projectResult(row.result)};
   });
-  const recentSignup=Array.isArray(data.recentSignup)?data.recentSignup.slice(0,4).map(projectResult):[];
+  const recentSignup=Array.isArray(data.recentSignup)?data.recentSignup.slice(0,4).map(v=>{if(!v)throw Error("invalid recent evidence");return projectResult(v);}):[];
   return result({ok:true,environment:"isolated_qa",targetPages:22,inventoryVerified:false,checkpointCount:rows.length,rows,recentSignup,paymentAuthority:false,source:"server_observation"});
  }catch{return result({ok:false,error:"qa_evidence_read_unavailable"},503);}
 }
