@@ -11,8 +11,8 @@ export async function runEvidenceContracts(api,admin){
  const results=[];
  const check=(label,ok)=>{if(!ok)throw Error("FAIL "+label);results.push(label);};
  const auth=async req=>req.headers.get("cookie")?.includes("__Host-mmd-qa=")?{subject:"synthetic-primary",accountKey:"never-store-account-key"}:null;
- let reply;
- const app=withPaymentEvidence({async fetch(){return reply;},async scheduled(){return "original";}},auth);
+ let reply,tick=Date.now();
+ const app=withPaymentEvidence({async fetch(){return reply;},async scheduled(){return "original";}},auth,{clock:()=>++tick});
  const run=async(path,response,method="GET",headers={},over={})=>{
   reply=response;
   const req=new Request(path.startsWith("https://")?path:origin+path,{method,headers});
