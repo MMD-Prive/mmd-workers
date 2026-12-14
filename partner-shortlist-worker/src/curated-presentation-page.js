@@ -32,7 +32,7 @@ export function curatedPresentationPage(nonce, logo) {
 .curated-intro{margin:3px 0 6px;color:var(--accent);font-size:17px;font-weight:600;line-height:1.55}.brand-signoff{max-width:700px;margin:20px auto 0;padding-top:18px;border-top:1px solid var(--line);text-align:center}.brand-signoff p{margin:0;color:var(--accent);font-size:13px;letter-spacing:.015em}.brand-signoff a{display:inline-flex;align-items:center;min-height:44px;font-size:12px;letter-spacing:.06em;text-decoration:none;text-underline-offset:4px}.brand-signoff a:hover{text-decoration:underline}
 .respondent{margin:14px 0}.respondent label{font-size:13px}.respondent input[type=text]{display:block;width:100%;min-height:46px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-size:16px}.respondent .muted{font-size:11px}.contact-note{margin:8px 0 0}.contact-note>summary{font-size:12px;min-height:44px;cursor:pointer;color:var(--muted)}.contact-permission{display:flex;gap:9px;align-items:flex-start;margin:10px 0;font-size:12px!important;line-height:1.6}.contact-permission input{width:18px;height:18px;margin:2px 0 0;flex-shrink:0;accent-color:var(--accent)}.contact-state{font-size:12px;color:var(--green)}.contact-remove{min-height:44px;font-size:12px;padding:7px 10px;background:transparent}.share-note{border-top:1px solid var(--line);padding-top:4px}.share-slots{display:grid;gap:8px;margin:10px 0}.share-slot{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card)}.share-slot strong{display:block;font-size:13px;overflow-wrap:anywhere}.share-slot small{font-size:11px;color:var(--muted);display:block}.share-slot button{font-size:12px;padding:8px 10px;max-width:145px}.share-ready{padding:12px;border-left:2px solid var(--accent);background:#8f263608}.share-ready p{overflow-wrap:anywhere}.share-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.share-actions button{flex:1;font-size:12px;min-width:115px}.share-manual textarea{min-height:92px;font-size:12px;overflow-wrap:anywhere}.share-note .status{font-size:12px}.share-refresh,.share-retry{min-height:44px;font-size:12px;margin-top:8px}.share-deadline{color:var(--muted)}
 
-body{position:relative;isolation:isolate}.city-backdrop{position:absolute;z-index:-1;inset:68px 0 auto;height:680px;overflow:hidden;pointer-events:none}.city-backdrop img{width:100%;height:100%;object-fit:cover;object-position:center 44%;opacity:.2}.city-backdrop:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#f4efe62e,#f4efe6 92%),linear-gradient(90deg,#f4efe630,#f4efe6dc 28%,#f4efe6f0 72%,#f4efe630)}.city-backdrop:before{content:"";position:absolute;z-index:1;inset:28px 34px 70px;border:1px solid #8f26361c;border-radius:30px}.journey-progress{max-width:700px;margin:0 auto 17px}.journey-progress ol{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));list-style:none;padding:0;margin:0;gap:7px}.journey-progress li{min-width:0;padding:8px 2px;border-bottom:1px solid var(--line);color:var(--muted);font-size:11px;text-align:center;line-height:1.5}.journey-progress li[aria-current=step]{border-bottom:2px solid var(--accent);color:var(--accent);font-weight:600}.journey-step{max-width:760px;margin:auto;scroll-margin-top:16px}.journey-step h1:focus,.journey-step h2:focus{outline:0}.journey-step h1:focus-visible,.journey-step h2:focus-visible{outline:2px solid var(--accent);outline-offset:5px}.journey-step .answers{margin-top:0;padding-top:0;border-top:0}.intro-card{position:relative;isolation:isolate;min-height:440px;overflow:hidden;border:1px solid #d7bda5;border-radius:20px;background:var(--card);display:flex;align-items:flex-end;padding:25px}.intro-art{position:absolute;inset:0;z-index:-1;pointer-events:none}.intro-art img{width:100%;height:100%;object-fit:cover;object-position:61% center}.intro-art:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#f4efe609 8%,#f4efe624 34%,#fffdf8ec 67%,#fffdf8 100%)}.intro-card:after{content:"";position:absolute;inset:12px;border:1px solid #f5e2b590;border-radius:12px;pointer-events:none}.intro-copy{position:relative;z-index:1;width:100%;padding-top:130px}.intro-copy h1{max-width:390px;font-size:27px;line-height:1.45;margin:5px 0 10px;color:var(--ink)}.intro-copy h1 span{display:block}.intro-copy .kicker{color:var(--accent)}.intro-copy>p:not(.kicker){font-size:13px;color:var(--muted);max-width:430px;margin:7px 0}.intro-job{margin-top:17px;padding-top:13px;border-top:1px solid #8f26362b}.intro-job strong{display:block;font-size:15px;font-weight:600;overflow-wrap:anywhere}.intro-job p{font-size:12px;color:var(--muted);margin:4px 0 0}.selection-rules{margin:15px 0 0;padding:13px 15px;border-left:2px solid var(--accent);background:#fffdf8c9}.selection-rules h2{font-size:14px}.selection-rules ul{font-size:12px;color:var(--muted);line-height:1.7;margin:7px 0 0;padding-left:18px}.selection-rules li+li{margin-top:5px}#status,#workflow-retry{max-width:700px;margin-left:auto;margin-right:auto}#status:not(:empty){margin-top:0;margin-bottom:13px}#workflow-retry{margin-bottom:13px;font-size:13px}.sticky-inner #step-back{font-size:12px;min-height:44px;padding:8px 11px}.sticky-inner #review{min-height:44px;font-size:13px}.journey-step .section-heading{margin-top:0}.journey-step .share-note{margin:0 0 12px}.journey-step .payment-panel{margin-top:18px}.journey-step .brand-signoff{margin-top:16px}
+#share-add input{display:block;width:100%;min-height:44px;padding:8px 10px;margin:6px 0 9px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font-size:16px}#share-add-submit{width:100%;font-size:13px}body{position:relative;isolation:isolate}.city-backdrop{position:absolute;z-index:-1;inset:68px 0 auto;height:680px;overflow:hidden;pointer-events:none}.city-backdrop img{width:100%;height:100%;object-fit:cover;object-position:center 44%;opacity:.2}.city-backdrop:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#f4efe62e,#f4efe6 92%),linear-gradient(90deg,#f4efe630,#f4efe6dc 28%,#f4efe6f0 72%,#f4efe630)}.city-backdrop:before{content:"";position:absolute;z-index:1;inset:28px 34px 70px;border:1px solid #8f26361c;border-radius:30px}.journey-progress{max-width:700px;margin:0 auto 17px}.journey-progress ol{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));list-style:none;padding:0;margin:0;gap:7px}.journey-progress li{min-width:0;padding:8px 2px;border-bottom:1px solid var(--line);color:var(--muted);font-size:11px;text-align:center;line-height:1.5}.journey-progress li[aria-current=step]{border-bottom:2px solid var(--accent);color:var(--accent);font-weight:600}.journey-step{max-width:760px;margin:auto;scroll-margin-top:16px}.journey-step h1:focus,.journey-step h2:focus{outline:0}.journey-step h1:focus-visible,.journey-step h2:focus-visible{outline:2px solid var(--accent);outline-offset:5px}.journey-step .answers{margin-top:0;padding-top:0;border-top:0}.intro-card{position:relative;isolation:isolate;min-height:440px;overflow:hidden;border:1px solid #d7bda5;border-radius:20px;background:var(--card);display:flex;align-items:flex-end;padding:25px}.intro-art{position:absolute;inset:0;z-index:-1;pointer-events:none}.intro-art img{width:100%;height:100%;object-fit:cover;object-position:61% center}.intro-art:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#f4efe609 8%,#f4efe624 34%,#fffdf8ec 67%,#fffdf8 100%)}.intro-card:after{content:"";position:absolute;inset:12px;border:1px solid #f5e2b590;border-radius:12px;pointer-events:none}.intro-copy{position:relative;z-index:1;width:100%;padding-top:130px}.intro-copy h1{max-width:390px;font-size:27px;line-height:1.45;margin:5px 0 10px;color:var(--ink)}.intro-copy h1 span{display:block}.intro-copy .kicker{color:var(--accent)}.intro-copy>p:not(.kicker){font-size:13px;color:var(--muted);max-width:430px;margin:7px 0}.intro-job{margin-top:17px;padding-top:13px;border-top:1px solid #8f26362b}.intro-job strong{display:block;font-size:15px;font-weight:600;overflow-wrap:anywhere}.intro-job p{font-size:12px;color:var(--muted);margin:4px 0 0}.selection-rules{margin:15px 0 0;padding:13px 15px;border-left:2px solid var(--accent);background:#fffdf8c9}.selection-rules h2{font-size:14px}.selection-rules ul{font-size:12px;color:var(--muted);line-height:1.7;margin:7px 0 0;padding-left:18px}.selection-rules li+li{margin-top:5px}#status,#workflow-retry{max-width:700px;margin-left:auto;margin-right:auto}#status:not(:empty){margin-top:0;margin-bottom:13px}#workflow-retry{margin-bottom:13px;font-size:13px}.sticky-inner #step-back{font-size:12px;min-height:44px;padding:8px 11px}.sticky-inner #review{min-height:44px;font-size:13px}.journey-step .section-heading{margin-top:0}.journey-step .share-note{margin:0 0 12px}.journey-step .payment-panel{margin-top:18px}.journey-step .brand-signoff{margin-top:16px}
 @media(min-width:700px){.intro-card{min-height:420px;padding:32px}.intro-art img{object-position:center 38%}.intro-art:after{background:linear-gradient(90deg,#fffdf8ec 0%,#fffdf8cf 43%,#fffdf818 78%),linear-gradient(0deg,#fffdf8d9,transparent 60%)}.intro-copy{padding-top:100px;max-width:440px}.intro-copy h1{font-size:32px}.intro-card:before{content:"";position:absolute;inset:24px 23px 24px 65%;border-top:1px solid #f5e2b5aa;border-right:1px solid #f5e2b5aa;border-radius:0 9px 0 0}.city-backdrop img{opacity:.32}}
 @media(max-width:350px){.journey-progress ol{gap:4px}.journey-progress li{font-size:10px}.intro-card{min-height:415px;padding:21px}.intro-copy h1{font-size:25px}.intro-copy>p:not(.kicker){font-size:12px}.intro-job strong{font-size:14px}.intro-job p{font-size:11px}.sticky-inner{gap:7px}.sticky-inner #review{font-size:12px;padding:9px 11px}.sticky-meta strong{font-size:12px}.sticky-meta small{font-size:10px}.city-backdrop:before{inset:25px 11px 80px;border-radius:18px}}
 @media(prefers-reduced-motion:no-preference){.journey-step:not([hidden]){animation:journey-in .16s ease-out}@keyframes journey-in{from{opacity:.7;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}}
@@ -56,7 +56,7 @@ body{position:relative;isolation:isolate}.city-backdrop{position:absolute;z-inde
     <section class="selection-rules" aria-labelledby="rules-heading"><h2 id="rules-heading">กติกาสั้น ๆ</h2><ul><li id="rules-selection"></li><li id="rules-role"></li><li>ความสนใจยังไม่ใช่การยืนยันคิว ราคา หรือการจอง</li></ul></section>
     </section>
     <section id="journey-choices" class="journey-step" data-journey-step="2" aria-labelledby="models-heading" hidden>
-    <details id="share-guide" class="share-note" hidden><summary>สร้างลิงก์ / แชร์ให้เพื่อน</summary><p>เลือกชื่อเพื่อนเพื่อเตรียมลิงก์เฉพาะของคนนั้น แล้วกดแชร์หรือคัดลอก ลิงก์เดิมใช้ต่อได้</p><p id="share-deadline" class="share-deadline"></p><div id="share-slots" class="share-slots"></div><div id="share-ready" class="share-ready" hidden><p id="share-recipient"></p><div class="share-actions"><button id="share-native" class="primary" type="button">แชร์ให้เพื่อน</button><button id="share-copy" type="button">คัดลอกลิงก์</button></div><div id="share-manual" class="share-manual" hidden><label class="field-label" for="share-url">ลิงก์เฉพาะของเพื่อนคนนี้</label><textarea id="share-url" rows="3" readonly autocomplete="off" aria-describedby="share-manual-help"></textarea><p id="share-manual-help">แตะค้างที่ลิงก์แล้วเลือกคัดลอก เพื่อนใช้ลิงก์นี้ส่งคำตอบของตัวเอง</p></div></div><p id="share-status" class="status" role="status" aria-live="polite"></p><button id="share-refresh" class="share-refresh" type="button">ตรวจลิงก์เพื่อนอีกครั้ง</button><button id="share-retry" class="share-retry" type="button" hidden>ตรวจคำขอสร้างลิงก์เดิมอีกครั้ง</button></details>
+    <details id="share-guide" class="share-note" hidden><summary>สร้างลิงก์ / แชร์ให้เพื่อน</summary><p>เพิ่มเพื่อนใหม่หรือเลือกลิงก์เดิม แล้วแชร์หรือคัดลอกให้เพื่อนแต่ละคน</p><p id="share-deadline" class="share-deadline"></p><div id="share-slots" class="share-slots"></div><details id="share-add" class="contact-note" hidden><summary>+ เพิ่มเพื่อน</summary><label class="field-label" for="share-add-label">ชื่อเล่นเพื่อน (ไม่บังคับ)</label><input id="share-add-label" type="text" maxlength="60" autocomplete="off" placeholder="ไม่ระบุชื่อก็ได้"><button id="share-add-submit" class="primary" type="button">สร้างลิงก์ให้เพื่อน</button></details><p id="share-capacity" class="muted"></p><div id="share-ready" class="share-ready" hidden><p id="share-recipient"></p><div class="share-actions"><button id="share-native" class="primary" type="button">แชร์ให้เพื่อน</button><button id="share-copy" type="button">คัดลอกลิงก์</button></div><div id="share-manual" class="share-manual" hidden><label class="field-label" for="share-url">ลิงก์เฉพาะของเพื่อนคนนี้</label><textarea id="share-url" rows="3" readonly autocomplete="off" aria-describedby="share-manual-help"></textarea><p id="share-manual-help">แตะค้างที่ลิงก์แล้วเลือกคัดลอก เพื่อนใช้ลิงก์นี้ส่งคำตอบของตัวเอง</p></div></div><p id="share-status" class="status" role="status" aria-live="polite"></p><button id="share-refresh" class="share-refresh" type="button">ตรวจลิงก์เพื่อนอีกครั้ง</button><button id="share-retry" class="share-retry" type="button" hidden>ตรวจคำขอสร้างลิงก์เดิมอีกครั้ง</button></details>
     <div class="section-heading"><h2 id="models-heading" tabindex="-1">ตัวเลือกสำหรับคุณ</h2><p id="model-count" class="muted"></p></div>
     <p id="instructions" class="muted"></p><div id="models" class="grid"></div>
     <p class="section-note">แตะรูปเพื่อเปิดดูทั้งหมด · โปรไฟล์ผ่านการคัดเบื้องต้น ความพร้อมและรายละเอียดงานต้องยืนยันอีกครั้ง</p>
@@ -140,7 +140,10 @@ function mount(logo, bangkok) {
   let shareRoster = null, shareLoading = false, shareActive = null, pendingShare = null, replacementTarget = null, shareHandoff = false;
   try {
     const saved = JSON.parse(sessionStorage.getItem(shareStorageKey) || 'null');
-    if (saved && /^[a-f0-9-]{36}$/i.test(saved.operation_id || '') && Number.isInteger(saved.revision) && saved.revision >= 0 &&
+    if (saved && saved.create === true && /^[a-f0-9-]{36}$/i.test(saved.operation_id || '') && Number.isInteger(saved.revision) && saved.revision >= 0 &&
+        Number.isInteger(saved.selection_version) && saved.selection_version > 0 && typeof saved.label === 'string' && saved.label.length <= 60) {
+      pendingShare = {operation_id: saved.operation_id, revision: saved.revision, selection_version: saved.selection_version, create: true, label: saved.label};
+    } else if (saved && /^[a-f0-9-]{36}$/i.test(saved.operation_id || '') && Number.isInteger(saved.revision) && saved.revision >= 0 &&
         Number.isInteger(saved.selection_version) && saved.selection_version > 0 && idPattern.test(saved.participant_id || '') &&
         saved.participant_id !== participantId && Number.isInteger(saved.invitation_version) && saved.invitation_version > 0 &&
         (saved.replace === undefined || saved.replace === true)) {
@@ -490,7 +493,7 @@ function mount(logo, bangkok) {
     pendingShare = value;
   }
   function safeFriendInvitation(value, expectedId) {
-    if (!value || value.participant_id !== expectedId || expectedId === participantId || typeof value.label !== 'string' ||
+    if (!value || !idPattern.test(expectedId || '') || value.participant_id !== expectedId || expectedId === participantId || typeof value.label !== 'string' ||
         !Number.isInteger(value.invitation_version) || value.invitation_version < 1 || !Number.isFinite(Date.parse(value.expires_at))) throw Error('invalid_friend_link');
     const url = new URL(value.url), params = new URLSearchParams(url.hash.slice(1));
     if (url.origin !== 'https://mmdbkk.com' || url.pathname !== '/partner/models' || url.username || url.password ||
@@ -522,7 +525,11 @@ function mount(logo, bangkok) {
       };
       row.append(label, prepare); q('share-slots').append(row);
     }
-    if (shareRoster && !shareRoster.links.length) q('share-slots').append(node('p', 'ยังไม่มีลิงก์เพื่อนในงานนี้ แจ้ง MMD เพื่อเพิ่มเพื่อนที่ต้องการให้ช่วยเลือก'));
+    const friendCount = shareRoster?.links.length ?? 0;
+    q('share-add').hidden = !available || !shareRoster || friendCount >= 4;
+    q('share-add-label').disabled = locked; q('share-add-submit').disabled = locked || !shareRoster || friendCount >= 4;
+    q('share-capacity').textContent = available && shareRoster ? 'เพื่อน ' + friendCount + ' / 4 คน · รวมลูกค้าหลักได้สูงสุด 5 คน' : '';
+    if (shareRoster && !shareRoster.links.length) q('share-slots').append(node('p', 'ยังไม่มีเพื่อน กด + เพิ่มเพื่อน เพื่อสร้างลิงก์แรก'));
     if (shareActive) { q('share-ready').hidden = false; q('share-recipient').textContent = 'ลิงก์สำหรับ ' + shareActive.label + ' พร้อมแล้ว'; }
   }
   async function loadShareLinks() {
@@ -531,7 +538,7 @@ function mount(logo, bangkok) {
     try {
       const data = await api('share-links');
       if (!Number.isInteger(data.revision) || !Number.isInteger(data.selectionVersion) || !Number.isFinite(Date.parse(data.friendSelectionAt)) ||
-          !Array.isArray(data.links) || data.links.length > 20 || new Set(data.links.map(friend => friend.participant_id)).size !== data.links.length ||
+          !Array.isArray(data.links) || data.links.length > 4 || new Set(data.links.map(friend => friend.participant_id)).size !== data.links.length ||
           data.links.some(friend => !idPattern.test(friend.participant_id || '') || friend.participant_id === participantId || typeof friend.label !== 'string' ||
             !Number.isInteger(friend.invitation_version) || friend.invitation_version < 1 || !['ready', 'replacement_required'].includes(friend.link_state))) throw Error('invalid_friend_links');
       if (data.revision !== view.participant.revision || data.selectionVersion !== view.selectionVersion) applyView(await api('view'), true);
@@ -543,7 +550,7 @@ function mount(logo, bangkok) {
     } finally { shareLoading = false; if (view) renderShare(); }
   }
   function shareError(error) {
-    return ({friend_link_replacement_required: 'ลิงก์เดิมต้องเปลี่ยนก่อนแชร์ กดตรวจลิงก์เพื่อนแล้วเลือกออกลิงก์ใหม่',
+    return ({friend_limit_reached: 'เพิ่มเพื่อนครบ 4 คนแล้ว', duplicate_participant_label: 'ชื่อนี้มีแล้ว เลือกชื่ออื่นหรือเว้นว่าง', invalid_participant_label: 'ใช้ชื่อเล่นสั้น ๆ ไม่เกิน 60 ตัวอักษร', friend_link_replacement_required: 'ลิงก์เดิมต้องเปลี่ยนก่อนแชร์ กดตรวจลิงก์เพื่อนแล้วเลือกออกลิงก์ใหม่',
       invitation_version_conflict: 'ลิงก์ของเพื่อนคนนี้เปลี่ยนแล้ว กดตรวจลิงก์เพื่อนอีกครั้ง', share_link_superseded: 'ลิงก์จากคำขอเดิมถูกเปลี่ยนแล้ว กดตรวจลิงก์เพื่อนเพื่อใช้ลิงก์ล่าสุด',
       revision_conflict: 'ข้อมูลมีการเปลี่ยนแปลง ตรวจลิงก์เพื่อนอีกครั้ง ตัวเลือกที่กำลังแก้ไขยังอยู่'})[error.message] || workflowError(error);
   }
@@ -551,11 +558,18 @@ function mount(logo, bangkok) {
     if (!pendingShare || busy || loading || !canShare()) return;
     const operation = pendingShare; busy = true; clearShareLink(); renderAnswer(); shareStatus('กำลังเตรียมลิงก์เฉพาะของเพื่อน…');
     try {
-      const result = await api('share-link', operation); if (suspended || ended) return;
+      const {create, ...payload} = operation;
+      const result = await api(create ? 'add-friend' : 'share-link', payload); if (suspended || ended) return;
       if (!result.receipt_id) throw Error('unconfirmed_save');
-      const invitation = safeFriendInvitation(result.invitation, operation.participant_id), updated = validateView(result);
+      const invitation = safeFriendInvitation(result.invitation, create ? result.invitation?.participant_id : operation.participant_id), updated = validateView(result);
+      if (create && invitation.invitation_version !== 1) throw Error('invalid_friend_link');
       persistShare(null); applyView(updated, true, true);
-      if (shareRoster) shareRoster.links = shareRoster.links.map(friend => friend.participant_id === invitation.participant_id ? {...friend, invitation_version: invitation.invitation_version, link_state: 'ready'} : friend);
+      if (shareRoster) {
+        if (create && !shareRoster.links.some(friend => friend.participant_id === invitation.participant_id)) {
+          shareRoster.links.push({participant_id: invitation.participant_id, label: invitation.label, status: 'pending', invitation_version: 1, link_state: 'ready'});
+        } else shareRoster.links = shareRoster.links.map(friend => friend.participant_id === invitation.participant_id ? {...friend, invitation_version: invitation.invitation_version, link_state: 'ready'} : friend);
+      }
+      if (create) { q('share-add-label').value = ''; q('share-add').open = false; }
       shareActive = invitation; shareStatus('ลิงก์พร้อมแล้ว กดแชร์หรือคัดลอกเพื่อส่งให้เพื่อน', 'success');
     } catch (error) {
       if (suspended || ended || handleAccessError(error)) return;
@@ -573,6 +587,14 @@ function mount(logo, bangkok) {
     }
     try { persistShare({operation_id: crypto.randomUUID(), revision: view.participant.revision, selection_version: view.selectionVersion,
       participant_id: friend.participant_id, invitation_version: friend.invitation_version, ...(replace ? {replace: true} : {})}); }
+    catch { shareStatus(workflowError(Error('workflow_storage_unavailable')), 'error'); return; }
+    await sendShare();
+  }
+  async function prepareNewFriend() {
+    if (!canShare() || busy || loading || shareLoading || pendingWorkflow || pendingShare || !shareRoster || shareRoster.links.length >= 4) return;
+    const label = q('share-add-label').value.trim();
+    if (label.length > 60) { shareStatus('ใช้ชื่อเล่นสั้น ๆ ไม่เกิน 60 ตัวอักษร', 'error'); return; }
+    try { persistShare({create: true, operation_id: crypto.randomUUID(), revision: view.participant.revision, selection_version: view.selectionVersion, label}); }
     catch { shareStatus(workflowError(Error('workflow_storage_unavailable')), 'error'); return; }
     await sendShare();
   }
@@ -890,7 +912,7 @@ function mount(logo, bangkok) {
     contactEdited = true; contactRemoval = true; q('respondent-contact').value = ''; q('contact-permission').checked = false; changed();
   };
   q('share-guide').addEventListener('toggle', () => { if (q('share-guide').open && !shareRoster && !shareActive && !pendingShare) loadShareLinks(); });
-  q('share-refresh').onclick = loadShareLinks; q('share-retry').onclick = sendShare;
+  q('share-refresh').onclick = () => loadShareLinks(); q('share-retry').onclick = sendShare; q('share-add-submit').onclick = prepareNewFriend;
   q('share-native').onclick = nativeShare; q('share-copy').onclick = copyShare;
   q('share-replace-cancel').onclick = () => { if (!busy) { replacementTarget = null; q('share-replace-dialog').close(); } };
   q('share-replace-confirm').onclick = () => { if (q('share-replace-dialog').open && replacementTarget) prepareShare(replacementTarget, true); };
