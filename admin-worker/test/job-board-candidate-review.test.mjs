@@ -157,15 +157,22 @@ test('actual owner review script renders contact attachments with literal filena
  assert.match(controls['#jb-results'].textContent,/ห้ามใช้เพื่อเสนอโปรไฟล์แก่ลูกค้า/);
 });
 
-async function entrySettingsFixture({ world='public', mode, save, read, candidates, markup=jobBoardCandidateReview() }={}) {
+async function entrySettingsFixture({ world='public', mode, save, briefSave, read, candidates, markup=jobBoardCandidateReview() }={}) {
  const { JSDOM }=await import('jsdom');
  let job={id:'JOB-20261214-4B0C9E512589',updated_at:'2026-12-14T12:00:00.000Z',status:'published',broadcast_url:'https://mmdbkk.com/j/4B0C9E512589',public:{world,listing_kind:'job',title:'งานเดิม',...(mode?{application_entry_mode:mode}:{})}};
  const calls=[];
  const dom=new JSDOM(markup,{url:'https://mmdbkk.com/internal/admin/jobs/job-board?job_id='+job.id,runScripts:'dangerously',beforeParse(window){window.fetch=async(url,options)=>{
   calls.push({url,options});assert.equal(options.credentials,'same-origin');
   if(options.method==='POST'){
-   assert.equal(url,'/v1/admin/jobs/broadcast/'+job.id+'/entry-mode');
-   const body=JSON.parse(options.body);assert.equal(body.expected_updated_at,job.updated_at);
+   const body=JSON.parse(options.body);
+   if(url.endsWith('/brief')){
+     assert.equal(url,'/v1/admin/jobs/broadcast/'+job.id+'/brief');
+     assert.equal(body.expected_updated_at,job.updated_at);
+     const next={...job,updated_at:'2026-12-14T12:02:00.000Z',public:{...job.public,...Object.fromEntries(Object.entries(body.fields).filter(([k])=>k!=='owner_note'&&k!=='media_count')),media_requirements:{count:body.fields.media_count||job.public.media_requirements?.count||8},brief_revision:(job.public.brief_revision||1)+1},protected:{owner_note:body.fields.owner_note||job.protected?.owner_note||''}};
+     if(briefSave)return briefSave({job,next,body,commit:()=>{job=next;}});
+     job=next;return Response.json({ok:true,job});
+   }
+   assert.equal(url,'/v1/admin/jobs/broadcast/'+job.id+'/entry-mode');assert.equal(body.expected_updated_at,job.updated_at);
    const next={...job,updated_at:'2026-12-14T12:01:00.000Z',public:{...job.public,application_entry_mode:body.application_entry_mode}};
    if(save)return save({job,next,commit:()=>{job=next;}});
    job=next;return Response.json({ok:true,job});
@@ -268,6 +275,44 @@ test('a read started during a mode change cannot restore the old mode after the 
   releaseRead();await new Promise(resolve=>setImmediate(resolve));
   assert.equal(f.q('#jb-entry-mode').value,'direct');
   assert.match(f.q('#jb-entry-status').textContent,/บันทึกแล้ว/);
+  assert.equal(f.calls.filter(c=>c.options.method==='POST').length,1);
+ }finally{f.dom.window.close();}
+});
+
+test('per-job owner can edit the r5 brief repeatedly while the broadcast entry and link stay stable',async()=>{
+ const f=await entrySettingsFixture();try{
+  assert.equal(f.q('#jb-brief-settings').hidden,false);
+  assert.equal(f.q('#jb-brief-settings').open,false);
+  const title=f.q('#jb-brief-form [name="title"]'),venue=f.q('#jb-brief-form [name="venue_name"]');
+  title.value='บรีฟแก้ครั้งแรก';venue.value='โรงแรมใหม่';
+  const form=f.q('#jb-brief-form'),approved=f.q('#jb-brief-reviewed');
+  form.dispatchEvent(new f.dom.window.Event('submit',{cancelable:true,bubbles:true}));
+  assert.equal(f.calls.filter(c=>c.options.method==='POST').length,0,'explicit public-copy review is required');
+  approved.checked=true;form.dispatchEvent(new f.dom.window.Event('submit',{cancelable:true,bubbles:true}));
+  for(let n=0;n<70&&!f.q('#jb-brief-status').textContent.includes('บันทึกบรีฟแล้ว');n++)await new Promise(resolve=>setImmediate(resolve));
+  assert.match(f.q('#jb-brief-status').textContent,/บันทึกบรีฟแล้ว/);
+  assert.equal(f.job().public.title,'บรีฟแก้ครั้งแรก');
+  assert.equal(f.job().public.venue_name,'โรงแรมใหม่');
+  assert.equal(f.q('#jb-entry-mode').value,'my_model');
+  assert.equal(f.q('#jb-entry-link').href,'https://mmdbkk.com/j/4B0C9E512589');
+  title.value='บรีฟแก้ครั้งที่สอง';approved.checked=true;
+  form.dispatchEvent(new f.dom.window.Event('submit',{cancelable:true,bubbles:true}));
+  for(let n=0;n<70&&f.job().public.title!=='บรีฟแก้ครั้งที่สอง';n++)await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(f.job().public.title,'บรีฟแก้ครั้งที่สอง');
+  assert.equal(f.calls.filter(c=>c.options.method==='POST').length,2);
+  assert.equal(f.q('#jb-entry-link').href,'https://mmdbkk.com/j/4B0C9E512589');
+ }finally{f.dom.window.close();}
+});
+
+test('brief edit network failure preserves what owner typed and requires re-review',async()=>{
+ const f=await entrySettingsFixture({briefSave:()=>Response.json({ok:false,error:'job_brief_conflict'},{status:409})});try{
+  const title=f.q('#jb-brief-form [name="title"]'),approved=f.q('#jb-brief-reviewed');
+  title.value='ห้ามทำบรีฟที่พิมพ์หาย';approved.checked=true;
+  f.q('#jb-brief-form').dispatchEvent(new f.dom.window.Event('submit',{cancelable:true,bubbles:true}));
+  for(let n=0;n<70&&!f.q('#jb-brief-status').textContent.includes('ข้อความที่พิมพ์ยังอยู่');n++)await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(title.value,'ห้ามทำบรีฟที่พิมพ์หาย');assert.equal(approved.checked,false);
+  assert.match(f.q('#jb-brief-status').textContent,/กรุณาตรวจและยืนยันใหม่/);
+  assert.equal(f.job().public.title,'งานเดิม');
   assert.equal(f.calls.filter(c=>c.options.method==='POST').length,1);
  }finally{f.dom.window.close();}
 });

@@ -86,11 +86,15 @@ export function isAdminJobBoardPublishRequest(path, method) {
 
 export const ADMIN_BROADCAST_READ_PREFIX = "/v1/admin/jobs/broadcast";
 const ENTRY_MODE_PATH = /^\/v1\/admin\/jobs\/broadcast\/([A-Za-z0-9][A-Za-z0-9_-]{2,99})\/entry-mode$/;
+const BRIEF_EDIT_PATH = /^\/v1\/admin\/jobs\/broadcast\/([A-Za-z0-9][A-Za-z0-9_-]{2,99})\/brief$/;
 export function isAdminBroadcastReadRequest(path, method) {
   return method === "GET" && (path === ADMIN_BROADCAST_READ_PREFIX || path.startsWith(`${ADMIN_BROADCAST_READ_PREFIX}/`));
 }
 export function isAdminJobBoardEntryModeRequest(path, method) {
   return method === "POST" && ENTRY_MODE_PATH.test(path);
+}
+export function isAdminJobBoardBriefRequest(path, method) {
+  return method === "POST" && BRIEF_EDIT_PATH.test(path);
 }
 async function ownerScope(actor) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`broadcast-owner:${actor.id}`));
@@ -121,8 +125,9 @@ async function bridge(request, env, actor, path, body) {
     if (!data || typeof data !== "object") throw new Error("invalid_response");
     if (!upstream.ok || data.ok !== true) return json(data, upstream.status >= 400 ? upstream.status : 502);
     if (!body) return json(data);
-    if (path.endsWith("/entry-mode")) {
-      if (data.job?.id !== path.split("/")[1] || data.job.public?.application_entry_mode !== body.application_entry_mode) throw new Error("invalid_response");
+    if (path.endsWith("/entry-mode") || path.endsWith("/brief")) {
+      if (data.job?.id !== path.split("/")[1] || !data.job.public) throw new Error("invalid_response");
+      if (path.endsWith("/entry-mode") && data.job.public.application_entry_mode !== body.application_entry_mode) throw new Error("invalid_response");
       return json(data);
     }
     if (!data.job?.id || !data.job?.broadcast_url) throw new Error("invalid_response");
@@ -183,6 +188,34 @@ export async function handleAdminJobBoardEntryMode(request, env, actor) {
   });
 }
 
+
+export async function handleAdminJobBoardBrief(request, env, actor) {
+  if (!actorAllowed(actor)) return json({ok: false, error: "owner_admin_session_required", outcome: "rejected"}, 401);
+  const url = new URL(request.url), match = BRIEF_EDIT_PATH.exec(url.pathname);
+  if (request.method !== "POST" || !match) return json({ok: false, error: "not_found"}, 404);
+  const origin = request.headers.get("origin");
+  if (origin && origin !== url.origin) return json({ok: false, error: "origin_not_allowed"}, 403);
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body) ||
+      Object.keys(body).some(key => !["expected_updated_at", "reviewed_public_copy", "fields"].includes(key))) {
+    return json({ok: false, error: "job_brief_payload_invalid"}, 400);
+  }
+  if (!body.fields || typeof body.fields !== "object" || Array.isArray(body.fields) ||
+      Object.keys(body.fields).length === 0 || Object.keys(body.fields).length > 14 ||
+      Object.values(body.fields).some(value => value !== null && !["string","number"].includes(typeof value))) {
+    return json({ok: false, error: "job_brief_fields_required"}, 400);
+  }
+  if (body.reviewed_public_copy !== true) return json({ok: false, error: "job_brief_review_required"}, 400);
+  if (typeof body.expected_updated_at !== "string" || body.expected_updated_at.length > 40 ||
+      !Number.isFinite(Date.parse(body.expected_updated_at))) {
+    return json({ok: false, error: "job_updated_at_required"}, 400);
+  }
+  return bridge(request, env, actor, `jobs/${match[1]}/brief`, {
+    expected_updated_at: body.expected_updated_at,
+    reviewed_public_copy: true,
+    fields: body.fields,
+  });
+}
 
 export const JOB_BOARD_CONTACT_ALERT_PATH = "/__internal/job-board/direct-contact-alert";
 

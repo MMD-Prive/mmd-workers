@@ -1,4 +1,5 @@
 import { resolveJobBoardEntryMode } from "../../shared/job-board-entry-mode.mjs";
+import { validateBriefAmendment } from "./job-board-brief-edit.js";
 import { withJobBoardTelegramContact } from "./job-board-telegram-contact.js";
 
 const ROOT = "public-job-board/v2";
@@ -98,6 +99,37 @@ export async function handleBroadcastOwnerBridge(request, env, api) {
     if (written === null) return response({ ok: false, error: "job_entry_mode_conflict", outcome: "rejected" }, 409);
     if (!written) fail("job_update_unavailable", 503);
     return response({ ok: true, job: api.ownerJobView(api.applyOwnerConfirmedJobCorrections(updated)) });
+  }
+  // Repeated brief changes are scoped to one published job and its existing
+  // broadcast alias; never mutate existing candidates, access, Model or money.
+  const briefEdit = /^jobs\/([A-Za-z0-9][A-Za-z0-9_-]{2,99})\/brief$/.exec(action);
+  if (request.method === "POST" && briefEdit) {
+    const input = await request.json().catch(() => null);
+    if (typeof input?.expected_updated_at !== "string" || input.expected_updated_at.length > 40 ||
+        !Number.isFinite(Date.parse(input.expected_updated_at))) fail("job_updated_at_required");
+    const key = api.jobKey(briefEdit[1]);
+    const object = await env.PUBLIC_ACCESS_EVIDENCE.get(key);
+    if (!object) return response({ok: false, error: "job_not_found"}, 404);
+    let job;
+    try { job = JSON.parse(await object.text()); } catch { fail("stored_record_invalid", 503); }
+    if (job?.schema !== "mmd_public_job_board_v2.job" || job.id !== briefEdit[1] ||
+        !["published", "paused", "closed"].includes(job.status) || !job.public || !job.protected) fail("stored_record_invalid", 503);
+    const amendment = validateBriefAmendment(job, input, api.sanitizePublicText, owner);
+    if (!amendment.changed) return response({ok: true, unchanged: true,
+      job: api.ownerJobView(api.applyOwnerConfirmedJobCorrections(job))});
+    if (input.expected_updated_at !== job.updated_at) {
+      return response({ok: false, error: "job_brief_conflict", outcome: "rejected"}, 409);
+    }
+    if (typeof object.etag !== "string" || !object.etag) fail("job_update_unavailable", 503);
+    const updated = await env.PUBLIC_ACCESS_EVIDENCE.put(key, JSON.stringify(amendment.job), {
+      onlyIf: {etagMatches: object.etag},
+      httpMetadata: {...object.httpMetadata, contentType: "application/json"},
+      customMetadata: {...object.customMetadata, schema: job.schema},
+    });
+    if (updated === null) return response({ok: false, error: "job_brief_conflict", outcome: "rejected"}, 409);
+    if (!updated) fail("job_update_unavailable", 503);
+    return response({ok: true, edited_fields: amendment.fields,
+      job: api.ownerJobView(api.applyOwnerConfirmedJobCorrections(amendment.job))});
   }
   if (request.method !== "GET") return response({ ok: false, error: "method_not_allowed" }, 405);
   if (action === "status") {
