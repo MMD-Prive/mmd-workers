@@ -170,3 +170,77 @@ test('admin HTML has distinct customer name statuses and a 50-row default page',
   const html=await r.text();
   for(const expected of ['ชื่อจากไฟล์ LINE · รอยืนยัน','Per Rename ที่ยืนยันแล้ว','id="name-state"','const limit = 50','name-state.pending','name-state.verified']) assert.ok(html.includes(expected),expected);
 });
+
+
+test('inbox read filters request namespace at Airtable rather than paging all note_only rows', async () => {
+  const rows=Array.from({length:46},(_,i)=>requestRow('recArchive'+i,{
+    source:'line_history_import',original_channel:'line_oa',archival:true,
+    canonical_client_id:null,line_user_id:null,
+    historical_provenance:{source_ref:(i+1)+'_20240101_20261025_ชื่อทดสอบ '+i+'.csv row 12',conversation_date:'2026-10-20T00:00:00Z',query:'ข้อความต้นฉบับ '+i}
+  }));
+  const e=storyEnv(rows,[],[]);
+  const originalFetch=e.AIRTABLE_HTTP.fetch;
+  e.AIRTABLE_HTTP.fetch=async(url,init)=>{
+    const u=new URL(url);
+    const formula=u.searchParams.get('filterByFormula')||'';
+    if(!formula.includes('FIND("mmd_customer_request_v1",{payload_json}&"")>0')||!formula.includes('FIND("your_request",{payload_json}&"")>0')) return Response.json({error:'SIMULATED_BROAD_QUEUE_RATE_LIMIT'},{status:429});
+    assert.deepEqual(u.searchParams.getAll('fields[]'),['payload_json']);
+    return originalFetch(url,init);
+  };
+  const body=await listStory(e,'?limit=50');
+  assert.equal(body.total,46);
+  assert.equal(body.items.length,46);
+  assert.equal(e.calls.length,1);
+  assert.ok(body.items.every(item=>item.display_identity.state==='line_export_pending'));
+});
+
+test('authenticated initial page renders all 46 historical names and actual messages without JavaScript', async () => {
+  const rows=Array.from({length:46},(_,i)=>requestRow('recInitial'+i,{
+    source:'line_history_import',archival:true,canonical_client_id:null,line_user_id:null,
+    historical_provenance:{source_ref:(i+1)+'_20240101_20261025_ชื่อทดสอบ '+i+'.csv row 12',conversation_date:'2026-10-20T00:00:00Z',query:'ข้อความต้นฉบับ '+i+' <script>alert(1)</script>'}
+  }));
+  const e=storyEnv(rows,[],[]);
+  const r=await handleByYourRequestAdmin(new Request('https://admin.test/internal/admin/my-mmd/your-request'),e,actor);
+  assert.equal(r.status,200);
+  assert.equal(r.headers.get('cache-control'),'no-store, private');
+  const html=await r.text();
+  const fallback=html.match(/<div id="list">([\s\S]*?)<\/div><nav class="paging"/)[1];
+  assert.equal((fallback.match(/data-initial-request/g)||[]).length,46);
+  assert.ok(fallback.includes('ชื่อทดสอบ 45'));
+  assert.ok(fallback.includes('ข้อความต้นฉบับ 45 &lt;script&gt;alert(1)&lt;/script&gt;'));
+  assert.ok(fallback.includes('ชื่อจากไฟล์ LINE · รอยืนยัน'));
+  assert.ok(!fallback.includes('<script>alert(1)</script>'));
+  const raw=html.match(/<script id="request-initial-data" type="application\/json">([\s\S]*?)<\/script>/)[1];
+  assert.ok(!raw.includes('<'));
+  const initial=JSON.parse(raw);
+  assert.equal(initial.total,46);
+  assert.equal(initial.items.length,46);
+  assert.ok(initial.items.some(item=>item.historical_provenance.query==='ข้อความต้นฉบับ 45 <script>alert(1)</script>'));
+  assert.equal(e.calls.length,1);
+  assert.ok(e.calls.every(call=>call.method==='GET'));
+  assert.doesNotThrow(()=>new Function(html.match(/<script>([\s\S]*)<\/script>/)[1]));
+});
+
+test('initial page and API make rate-limiting explicit instead of displaying an empty request queue', async () => {
+  const e={AIRTABLE_API_KEY:'mock',AIRTABLE_BASE_ID:'appMock',AIRTABLE_HTTP:{fetch:async()=>Response.json({error:'RATE_LIMITED'},{status:429})}};
+  const api=await handleByYourRequestAdmin(new Request('https://admin.test/v1/admin/my-mmd/your-request'),e,actor);
+  assert.equal(api.status,503);
+  assert.equal((await api.json()).error,'REQUEST_QUEUE_RATE_LIMIT');
+  const r=await handleByYourRequestAdmin(new Request('https://admin.test/internal/admin/my-mmd/your-request'),e,actor);
+  const html=await r.text();
+  assert.ok(html.includes('ไม่สามารถโหลดคำขอจาก Airtable ได้'));
+  assert.ok(html.includes('REQUEST_QUEUE_RATE_LIMIT'));
+  assert.ok(!html.includes('data-initial-request><'));
+});
+
+test('unauthenticated initial page and authenticated HEAD do not read or expose customer messages', async () => {
+  let reads=0;
+  const e={AIRTABLE_API_KEY:'mock',AIRTABLE_BASE_ID:'appMock',AIRTABLE_HTTP:{fetch:async()=>{reads++;return Response.json({records:[]});}}};
+  const unauth=await handleByYourRequestAdmin(new Request('https://admin.test/internal/admin/my-mmd/your-request'),e,null);
+  assert.equal(unauth.status,401);
+  assert.equal(reads,0);
+  const head=await handleByYourRequestAdmin(new Request('https://admin.test/internal/admin/my-mmd/your-request',{method:'HEAD'}),e,actor);
+  assert.equal(head.status,200);
+  assert.equal(await head.text(),'');
+  assert.equal(reads,0);
+});

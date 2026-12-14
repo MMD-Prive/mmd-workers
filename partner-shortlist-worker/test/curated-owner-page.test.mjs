@@ -9,7 +9,32 @@ async function until(check) { for(let i=0;i<200;i++){if(check())return;await new
 function field(root,text){const label=[...root.querySelectorAll('label')].find(x=>x.querySelector('span')?.textContent===text);assert.ok(label,text);return label.querySelector('input,textarea,select');}
 function button(root,text){const el=[...root.querySelectorAll('button')].find(x=>x.textContent===text);assert.ok(el,text);return el;}
 async function ownerDom({closed=false,item=null,matches=[{job_id:'JOB-ONE',application_ref:'APP-ONE',nickname:'Model A',media_slots:[1],rank:1}],failOnce=null}={}) {
- const html=await (await handleByYourRequestAdmin(new Request(ORIGIN+'/internal/admin/my-mmd/your-request'),{}, {id:'owner',role:'owner'})).text();
+ // Exercise the real server-rendered bootstrap before hydrating the owner UI.
+ // The former fixture passed an empty environment and relied on the browser
+ // fetching a synthetic queue; that no longer represents the first page.
+ const serverReads=[],browserQueueReads=[];
+ const payload={schema:'mmd_customer_request_v1',request_id:'req_0123456789abcdef',request_type:'your_request',source:'my_mmd_liff',canonical_client_id:CLIENT,created_at:'2030-12-14T00:00:00Z',status:closed?'closed':'received',model:{display_name:'หาโมเดลใหม่ตามสเปก',audience:'public',reason:'คำขอหาโมเดลใหม่ สเปก พิธีกร งบรวม 10,000 บาท วันเวลา 2030-12-15 18:00 (Asia/Bangkok) ย่าน สาทร'},identity_evidence:[],evidence_ids:[]};
+ const env={AIRTABLE_API_KEY:'fixture-key',AIRTABLE_BASE_ID:'appFixture',AIRTABLE_HTTP:{async fetch(url,init={}){
+  assert.equal(init.method||'GET','GET');
+  const u=new URL(url),table=decodeURIComponent(u.pathname.split('/').at(-1));
+  serverReads.push(table);
+  if(table==='MMD — Console Inbox'){
+   assert.match(u.searchParams.get('filterByFormula')||'',/mmd_customer_request_v1/);
+   return Response.json({records:[{id:RECORD,fields:{payload_json:JSON.stringify(payload)}}]});
+  }
+  if(table==='tblwn6I9VWie5d7Ui')return Response.json({records:[]});
+  if(table==='tblVv58TCbwh5j1fS')return Response.json({records:[{id:CLIENT,fields:{'Client Name':'ลูกค้าทดสอบ'}}]});
+  throw Error('unexpected server read '+table);
+ }}};
+ const response=await handleByYourRequestAdmin(new Request(ORIGIN+'/internal/admin/my-mmd/your-request'),env,{id:'owner',role:'owner'});
+ assert.equal(response.status,200);
+ const html=await response.text();
+ const bootstrap=JSON.parse(html.match(/<script id="request-initial-data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+ assert.equal(bootstrap.ok,true,JSON.stringify(bootstrap));
+ assert.equal(bootstrap.items.length,1);
+ assert.equal(bootstrap.items[0].canonical_client_id,CLIENT);
+ assert.equal(Boolean(bootstrap.items[0].sourcing),!closed);
+ assert.equal(serverReads.filter(table=>table==='MMD — Console Inbox').length,1);
  const calls=[],errors=[];let generated=null;
  const console=new VirtualConsole();console.on('jsdomError',error=>errors.push(error.message));
  const dom=new JSDOM(html,{url:ORIGIN+'/internal/admin/my-mmd/your-request',runScripts:'dangerously',virtualConsole:console,beforeParse(window){
@@ -19,7 +44,7 @@ async function ownerDom({closed=false,item=null,matches=[{job_id:'JOB-ONE',appli
    const u=new URL(url,ORIGIN),body=init.body?JSON.parse(init.body):null;
    if(u.pathname==='/v1/admin/jobs/broadcast')return Response.json({ok:true,jobs:[{id:'JOB-ONE',status:'published',public:{world:'public',listing_kind:'recruitment',title:'งานคัดสรร'}}],next_cursor:null});
    if(u.pathname==='/v1/admin/my-mmd/your-request'&&u.searchParams.has('match_record')){assert.equal(u.searchParams.get('match_record'),RECORD);return Response.json({ok:true,matches,next_cursor:null});}
-   if(u.pathname==='/v1/admin/my-mmd/your-request')return Response.json({ok:true,total:1,page:1,limit:25,has_more:false,items:[{record_id:RECORD,request_id:'req_0123456789abcdef',canonical_client_id:CLIENT,audience:'public',model_name:'งานคัดสรร',status:closed?'closed':'received',sourcing:closed?null:{spec:'พิธีกร',budget:10000,start:'2030-12-15T18:00',area:'สาทร'},identity_evidence:[],evidence_ids:[]}]});
+   if(u.pathname==='/v1/admin/my-mmd/your-request'){browserQueueReads.push(u.href);return Response.json(bootstrap);}
    assert.equal(u.pathname,'/v1/admin/model-selections/curated');calls.push(body||{action:'inspect'});
    if(!body)return Response.json({ok:true,item});
    if(failOnce===body.action){failOnce=null;return Response.json({ok:false,error:'temporary_unavailable'},{status:503});}
@@ -47,7 +72,9 @@ async function ownerDom({closed=false,item=null,matches=[{job_id:'JOB-ONE',appli
    throw Error('unexpected mutation');
   };
  }});
- await until(()=>dom.window.document.querySelector('article.card'));
+ await until(()=>dom.window.document.querySelector('article.card:not([data-initial-request])'));
+ assert.equal(browserQueueReads.length,0,'initial hydration must reuse the server data without refetching the inbox');
+ assert.deepEqual(errors,[]);
  return {dom,get document(){return dom.window.document;},calls,errors,get generated(){return generated;},get item(){return item;}};
 }
 
