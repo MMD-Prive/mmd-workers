@@ -19,7 +19,7 @@ async function until(check) {
   }
 }
 
-async function fixture(t, { legacy = true, view = "", qaError = false } = {}) {
+async function fixture(t, { legacy = true, view = "", qaError = false, evidenceSnapshot = null } = {}) {
   const calls = [], errors = [];
   const console = new VirtualConsole();
   console.on("jsdomError", error => errors.push(error));
@@ -38,6 +38,7 @@ async function fixture(t, { legacy = true, view = "", qaError = false } = {}) {
     if (String(url).includes("/qa/line-oa")) {
       if (qaError) return Response.json({ok:false,error:"unauthorized"},{status:401});
       if (request.method === "POST") request.headers.set("origin", win.location.origin);
+      if(new URL(request.url).search==="?view=payment-evidence"&&evidenceSnapshot)return Response.json(evidenceSnapshot);
       return handleMembershipQa(request, {id:"owner-ui-fixture",role:"owner"});
     }
     if (String(url).endsWith("/knowledge/draft")) {
@@ -154,4 +155,22 @@ test("expired session shows a useful error without claiming checks passed", asyn
   assert.equal(doc.getElementById("mqa-source-count").textContent,"ยังไม่ตรวจ");
   assert.equal(doc.getElementById("mqa-live-count").textContent,"0 / 13");
   assert.equal(doc.getElementById("mqa-case").disabled,true);
+});
+
+
+test("Payment QA Evidence shows only unresolved checks by default and reads without writes", async t => {
+ const at="2026-12-14T12:30:00Z";
+ const pass={at,workerVersion:null,outcome:"pass",reason:"receipt_ready",httpStatus:200,login:"verified",account:"primary",refs:["QA#0000000000000001"]};
+ const blocked={...pass,outcome:"blocked",reason:"stale_receipt",refs:[]};
+ const evidenceSnapshot={ok:true,environment:"isolated_qa",targetPages:22,inventoryVerified:false,checkpointCount:3,paymentAuthority:false,rows:[{id:"signup-start",label:"ผ่านแล้ว",result:pass},{id:"signup-quote",label:"ต้องตรวจ",result:blocked},{id:"renewal-read",label:"ยังไม่มีหลักฐาน",result:null}],recentSignup:[pass,pass]};
+ const {win,doc,calls}=await fixture(t,{view:"qa",evidenceSnapshot});
+ const panel=doc.getElementById("mqa-payment-evidence");panel.open=true;
+ await until(()=>panel.textContent.includes("ต้องตรวจ"));
+ assert.match(panel.textContent,/ยังรอเทียบ manifest 22 หน้า/);
+ assert.ok(!panel.textContent.includes("ผ่านแล้ว"));
+ const select=doc.getElementById("mqa-auto-filter");select.value="all";select.dispatchEvent(new win.Event("change"));
+ assert.match(panel.textContent,/ผ่านแล้ว/);assert.match(panel.textContent,/QA#0000000000000001/);
+ assert.equal(doc.getElementById("mqa-live-count").textContent,"0 / 13");
+ assert.ok(calls.every(c=>c.method==="GET"));
+ panel.open=false;
 });
