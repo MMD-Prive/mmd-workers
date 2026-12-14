@@ -180,3 +180,69 @@ test('profile facts remain nullable and are not used to infer rate, appearance o
   assert.equal(match.rank, 3);
   assert.equal('rate' in match, false);
 });
+
+test('the actual request page matches only its bound job, fails closed when missing, and preserves legacy multi-job search', async t => {
+  const { JSDOM, VirtualConsole } = await import('jsdom');
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ records: [] }));
+  const job = jobId => ({ schema: 'mmd_public_job_board_v2.job', id: jobId, status: 'published',
+    public: { world: 'public', listing_kind: 'job', title: jobId } });
+  const sourceJobs = [job('JOB-OTHER'), job(id)];
+  const canonical = { ...payload, request_id: 'req_fixture_owner_123456', canonical_client_id: 'recAAAAAAAAAAAAAA',
+    line_user_id: 'U' + 'a'.repeat(32), created_at: '2026-12-14T12:00:00.000Z' };
+  const bound = { ...canonical, source: 'owner_job_board', source_job_id: id, archival: false, quota_exempt: true, visibility: 'internal_only',
+    owner_assignment: { confirmed: true, actor_id: 'owner-fixture', confirmed_at: canonical.created_at, per_rename: 'Fixture client',
+      identity_index_record_id: 'recBBBBBBBBBBBBBB', identity_source_record_id: 'recCCCCCCCCCCCCCC',
+      job_updated_at: canonical.created_at, job_brief_revision: 1, operation_id: 'fixture-operation-123456', request_fingerprint: 'a'.repeat(64) } };
+  const settle = async check => {
+    // Owner-scope hashing awaits the worker pool; event-loop turns are not a
+    // time budget when CI runs the neighboring suites concurrently.
+    const deadline = performance.now() + 5000;
+    while (!check() && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+    assert.ok(check(), 'request page did not settle');
+  };
+  for (const scenario of [
+    { name: 'bound request ignores other eligible jobs', data: bound, jobs: sourceJobs, expected: [id] },
+    { name: 'missing bound job cannot fall back to another job', data: bound, jobs: [sourceJobs[0]], expected: [] },
+    { name: 'legacy customer request still searches all eligible jobs', data: canonical, jobs: sourceJobs, expected: ['JOB-OTHER', id] },
+  ]) await t.test(scenario.name, async () => {
+    const row = { id: record, fields: { payload_json: JSON.stringify(scenario.data) } }, fetched = [], sourceReads = [], errors = [];
+    const env = { AIRTABLE_API_KEY: 'fixture', AIRTABLE_BASE_ID: 'fixture', AIRTABLE_HTTP: { fetch: async url =>
+      Response.json(new URL(url).pathname.endsWith('/' + record) ? row : { records: [row] }) },
+      PUBLIC_JOB_BOARD_WORKER: { fetch: async request => {
+        const jobId = new URL(request.url).pathname.match(/^\/__internal\/job-board\/jobs\/([^/]+)\/candidates$/)?.[1];
+        assert.ok(jobId); sourceReads.push(jobId);
+        return Response.json({ ok: true, job: job(jobId), next_cursor: null,
+          candidates: [{ ...application, job_id: jobId, application_ref: jobId === id ? 'APP-BOUND' : 'APP-OTHER' }] });
+      } },
+    };
+    const html = await (await handleByYourRequestAdmin(new Request(origin + '/internal/admin/my-mmd/your-request'), env, { id: 'owner', role: 'owner' })).text();
+    const console = new VirtualConsole(); console.on('jsdomError', error => errors.push(error.message));
+    const dom = new JSDOM(html, { url: origin + '/internal/admin/my-mmd/your-request', runScripts: 'dangerously', virtualConsole: console,
+      beforeParse(window) { window.fetch = async value => {
+        const url = new URL(value, origin);
+        if (url.pathname === '/v1/admin/jobs/broadcast') return Response.json({ ok: true, jobs: scenario.jobs, next_cursor: null });
+        assert.equal(url.pathname, path);
+        if (url.searchParams.has('match_record')) fetched.push(url.searchParams.get('job'));
+        return handleByYourRequestAdmin(new Request(url), env, { id: 'owner', role: 'owner' });
+      }; },
+    });
+    try {
+      await settle(() => dom.window.document.querySelector('[data-start]'));
+      const section = dom.window.document.querySelector('[data-matching]'), button = section.querySelector('[data-start]');
+      assert.equal(section.dataset.sourceJob, scenario.data.source_job_id || '');
+      assert.equal(dom.window.document.querySelector('[data-curated-manage]').dataset.sourceJob, scenario.data.source_job_id || '');
+      button.click(); await settle(() => !button.disabled);
+      assert.deepEqual(fetched, scenario.expected); assert.deepEqual(sourceReads, scenario.expected);
+      const panel = section.querySelector('[data-panel]');
+      if (scenario.expected.length) {
+        assert.equal(panel.querySelectorAll('[data-curated-candidate]').length, scenario.expected.length);
+        assert.match(panel.textContent, /APP-BOUND/);
+      } else {
+        assert.match(panel.textContent, /ยังไม่พบงานที่ผูกกับคำขอนี้/);
+        assert.equal(panel.querySelector('[data-curated-candidate]'), null);
+        assert.equal(panel.querySelector('.curated-owner'), null);
+      }
+      assert.deepEqual(errors, []);
+    } finally { dom.window.close(); }
+  });
+});

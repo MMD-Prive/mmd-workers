@@ -1,6 +1,7 @@
 import { sourcingBrief, readApplicantMatches } from './applicant-matching.js';
 import { applicantMatchingScript } from './applicant-matching-page.js';
 import { readRequestCustomerNames } from './per-rename-client-search.js';
+import { handleOwnerJobRequest, ownerJobRequestScope } from './job-board-owner-request-create.js';
 
 const API = 'https://api.airtable.com/v0';
 const PAGE = '/internal/admin/my-mmd/your-request';
@@ -21,6 +22,9 @@ export async function handleByYourRequestAdmin(request, env, actor) {
   const path = new URL(request.url).pathname.replace(/\/+$/, '') || '/';
   if (path === PAGE) return renderPage(request, env);
   if (path === EVIDENCE_PATH) return proxyEvidence(request, env);
+  if (request.method === 'GET' && new URL(request.url).searchParams.has('owner_job')) {
+    return handleOwnerJobRequest(request, env, actor, { inbox: (suffix = '', query = '', init = {}) => airtable(env, suffix, query, init) });
+  }
   // Exact customer-request authority for the authenticated presentation generator.
   if (request.method === 'GET' && new URL(request.url).searchParams.has('presentation_record')) {
     if (actor.role !== 'owner') return json({ok:false,error:'OWNER_REQUIRED'},403);
@@ -31,7 +35,7 @@ export async function handleByYourRequestAdmin(request, env, actor) {
       if (!item || item.record_id !== id || !/^rec[A-Za-z0-9]{14}$/.test(item.canonical_client_id||'') || !/^req_[A-Za-z0-9_-]{12,80}$/.test(item.request_id||'')) return json({ok:false,error:'SOURCING_REQUEST_UNAVAILABLE'},409);
       // Owners can inspect or revoke a closed request's presentation without
       // re-opening it. Creation and participant access still require active scope.
-      return json({ok:true,request:{record_id:id,request_id:item.request_id,canonical_client_id:item.canonical_client_id,audience:item.audience,active:!!item.sourcing}});
+      return json({ok:true,request:{record_id:id,request_id:item.request_id,canonical_client_id:item.canonical_client_id,audience:item.audience,active:!!item.sourcing,source_job_id:item.source_job_id}});
     } catch(error) { return json({ok:false,error:error.code||'REQUEST_QUEUE_UNAVAILABLE'},error.status||503); }
   }
   if (request.method === 'GET' && new URL(request.url).searchParams.has('match_record')) {
@@ -41,11 +45,12 @@ export async function handleByYourRequestAdmin(request, env, actor) {
     try {
       const item = recordToItem(await airtableGet(env, id));
       if (!item?.sourcing) return json({ ok: false, error: 'SOURCING_REQUEST_UNAVAILABLE' }, 409);
+      if (item.source_job_id && new URL(request.url).searchParams.get('job') !== item.source_job_id) return json({ ok: false, error: 'SOURCING_JOB_MISMATCH' }, 409);
       return await readApplicantMatches(request, env, actor, item);
     } catch (error) { return json({ ok: false, error: error.code || 'REQUEST_QUEUE_UNAVAILABLE' }, error.status || 503); }
   }
   if (request.method === 'GET') return listRequests(request, env);
-  if (request.method === 'POST') { const probe = await request.clone().json().catch(() => null); if (probe?.action === 'reconcile') return reconcileMutation(request, env, probe); if (probe?.action === 'inspect') { const result = await mutationLease(env, probe.record_id, '', 'inspect'); return result.ok ? json({ ok: true, lease: result.lease || null }) : json({ ok: false, error: result.error }, result.status || 503); } }
+  if (request.method === 'POST') { const probe = await request.clone().json().catch(() => null); if (probe?.action === 'create_owner_job_request') return handleOwnerJobRequest(request, env, actor, { inbox: (suffix = '', query = '', init = {}) => airtable(env, suffix, query, init) }); if (probe?.action === 'reconcile') return reconcileMutation(request, env, probe); if (probe?.action === 'inspect') { const result = await mutationLease(env, probe.record_id, '', 'inspect'); return result.ok ? json({ ok: true, lease: result.lease || null }) : json({ ok: false, error: result.error }, result.status || 503); } }
   return mutateRequest(request, env, actor);
 }
 
@@ -138,7 +143,7 @@ function validateIdentityNote(input) {
   return { ok: true, value: { name: name || null, source, conversation_date: new Date(date).toISOString(), verification_state: state, quote: clean(input.quote, 1000) || null } };
 }
 
-function recordToItem(record) { const payload = parse(record?.fields?.payload_json); if (!record?.id || payload.schema !== 'mmd_customer_request_v1' || payload.source === 'mms' || payload.request_type !== INTENT) return null; return { sourcing: payload.archival ? null : sourcingBrief(payload), record_id: record.id, request_id: clean(payload.request_id, 100), line_user_id: clean(payload.line_user_id, 80), canonical_client_id: clean(payload.canonical_client_id, 80) || null, created_at: clean(payload.created_at, 80) || null, status: STATES.has(payload.status) ? payload.status : 'reviewing', model_name: clean(payload.model?.display_name, 160) || null, model_social: clean(payload.model?.social, 600) || null, reason: clean(payload.model?.reason, 1800) || null, audience: clean(payload.model?.audience, 20) || null, evidence_ids: Array.isArray(payload.evidence_ids) ? payload.evidence_ids.filter(x => /^evidence_[a-f0-9]{32}$/.test(x)).slice(0, 3) : [], identity_evidence: Array.isArray(payload.identity_evidence) ? payload.identity_evidence.slice(-20) : [], source: clean(payload.source, 80) || SOURCE, original_channel: clean(payload.original_channel, 80) || null, archival: payload.archival === true, historical_provenance: requestProvenance(payload), historical_media: historicalMedia(payload), missing_original: payload.missing_original === true }; }
+function recordToItem(record) { const payload = parse(record?.fields?.payload_json), ownerScope = ownerJobRequestScope(payload); if (!record?.id || payload.schema !== 'mmd_customer_request_v1' || payload.source === 'mms' || payload.request_type !== INTENT || ownerScope === false) return null; return { sourcing: payload.archival ? null : sourcingBrief(payload), source_job_id: ownerScope?.job_id || null, record_id: record.id, request_id: clean(payload.request_id, 100), line_user_id: clean(payload.line_user_id, 80), canonical_client_id: clean(payload.canonical_client_id, 80) || null, created_at: clean(payload.created_at, 80) || null, status: STATES.has(payload.status) ? payload.status : 'reviewing', model_name: clean(payload.model?.display_name, 160) || null, model_social: clean(payload.model?.social, 600) || null, reason: clean(payload.model?.reason, 1800) || null, audience: clean(payload.model?.audience, 20) || null, evidence_ids: Array.isArray(payload.evidence_ids) ? payload.evidence_ids.filter(x => /^evidence_[a-f0-9]{32}$/.test(x)).slice(0, 3) : [], identity_evidence: Array.isArray(payload.identity_evidence) ? payload.identity_evidence.slice(-20) : [], source: clean(payload.source, 80) || SOURCE, original_channel: clean(payload.original_channel, 80) || null, archival: payload.archival === true, historical_provenance: requestProvenance(payload), historical_media: historicalMedia(payload), missing_original: payload.missing_original === true }; }
 // Display labels and identity resolution are separate. A filename, note, or
 // exact text match cannot change an unresolved request into a linked Client.
 function requestDisplayIdentity(item, identity) {
@@ -191,7 +196,7 @@ async function listInbox(env) {
   // Restrict at Airtable, BEFORE paging. The broad note_only queue also
   // contains thousands of unrelated LINE messages. Keep recordToItem as the
   // exact schema/type authority even when these text predicates match.
-  const formula = `AND(OR({source}='${SOURCE}',{source}='line',{source}='import'),OR({intent}='${INTENT}',{intent}='note_only'),FIND("mmd_customer_request_v1",{payload_json}&"")>0,FIND("your_request",{payload_json}&"")>0)`;
+  const formula = `AND(OR({source}='${SOURCE}',{source}='line',{source}='import',{source}='admin_console'),OR({intent}='${INTENT}',{intent}='note_only'),FIND("mmd_customer_request_v1",{payload_json}&"")>0,FIND("your_request",{payload_json}&"")>0)`;
   for (let page = 0; page < 1000; page++) {
     const params = new URLSearchParams({ pageSize: '100', filterByFormula: formula });
     params.append('fields[]','payload_json');
@@ -238,7 +243,7 @@ function initialRequestCards(data) {
     const quote = prov.query || item.reason || 'ยังไม่มีข้อความต้นฉบับ';
     const when = new Date(prov.conversation_date || item.created_at || '');
     const date = Number.isNaN(when.getTime()) ? 'ไม่ทราบวันเวลา' : new Intl.DateTimeFormat('th-TH',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Bangkok'}).format(when)+' น.';
-    const origin = item.archival ? 'LINE OA · ประวัติการสนทนา' : 'MY MMD · คำขอลูกค้า';
+    const origin = item.source === 'owner_job_board' ? 'เปอร์สร้างคำขอจาก Job Board' : item.archival ? 'LINE OA · ประวัติการสนทนา' : 'MY MMD · คำขอลูกค้า';
     return '<article class="card" data-initial-request><div class="eyebrow">ลูกค้า · CUSTOMER</div><h2>'+htmlText(name)+'</h2><span class="name-state '+tone+'">'+htmlText(badge)+'</span><p class="request-date">'+htmlText(date+' · '+origin)+'</p><div class="overview"><div class="eyebrow">คำขอของลูกค้า</div><h3>'+htmlText(item.model_name||'สอบถามโมเดล')+'</h3><p class="quote">'+htmlText(quote)+'</p></div>'+initialMediaSummary(item)+(prov.source_ref?'<p class="muted">อ้างอิงต้นทาง: '+htmlText(prov.source_ref)+'</p>':'')+'</article>';
   }).join('');
 }
@@ -249,6 +254,8 @@ async function renderPage(request, env) {
   // original messages in HTML; client JS progressively adds the full controls.
   const initialUrl = new URL(API_PATH, request.url);
   initialUrl.searchParams.set('limit','50');
+  const requestedQuery = clean(new URL(request.url).searchParams.get('q'), 160);
+  if (requestedQuery) initialUrl.searchParams.set('q', requestedQuery);
   const initial = await (await listRequests(new Request(initialUrl), env)).json();
   const initialCount = initial.ok ? 'พบ '+initial.total.toLocaleString('th-TH')+' คำขอ · เรียงจากล่าสุด' : 'โหลดคำขอไม่สำเร็จ';
   const html = `<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>By Your Request · Admin</title><style>:root{color-scheme:dark;--bg:#11100f;--panel:#1b1917;--line:#403a32;--gold:#dfc39b;--muted:#bcb4a8;--text:#f7f2eb}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.65 system-ui,-apple-system,sans-serif}main{max-width:980px;margin:auto;padding:26px 22px 60px}a{color:var(--gold)}h1{font-size:clamp(29px,5vw,42px);font-weight:550;letter-spacing:-.035em;line-height:1.2;margin:4px 0 8px}h2,h3,p{margin:0 0 9px}h2{font-size:23px;line-height:1.25;overflow-wrap:anywhere}h3{font-size:15px;color:var(--gold);font-weight:650}.eyebrow{font-size:11px;letter-spacing:.14em;color:var(--gold);text-transform:uppercase}.muted,small{color:var(--muted)}.filters{display:grid;grid-template-columns:minmax(0,1fr) 170px 200px auto;gap:8px;margin:22px 0 10px}input,select,textarea,button{font:inherit;color:var(--text);padding:11px;border:1px solid #63594c;border-radius:9px;background:#24211e;min-width:0}input,textarea,select{width:100%}button{cursor:pointer;font-weight:600}button:disabled{opacity:.55;cursor:default}button.primary{background:var(--gold);color:#211a12;border-color:var(--gold)}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible,textarea:focus-visible{outline:2px solid var(--gold);outline-offset:3px}.card{border:1px solid var(--line);border-radius:16px;background:var(--panel);padding:22px;margin:16px 0;overflow-wrap:anywhere}.cardhead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding-bottom:15px;border-bottom:1px solid var(--line)}.state{border:1px solid #766b57;border-radius:20px;padding:4px 10px;color:var(--gold);font-size:12px;white-space:nowrap}.name-state{display:inline-block;border:1px solid #83715a;border-radius:7px;padding:4px 9px;font-size:12px;font-weight:650;line-height:1.5;margin:3px 0 6px;color:var(--gold)}.name-state.pending{border-color:#a77f43;color:#f2ca8d;background:#382b19}.name-state.verified{border-color:#688b74;color:#b9e5c7;background:#23382a}.name-state.neutral{border-color:#625b54;color:var(--muted)}.request-date{color:var(--muted);font-size:12px;margin:8px 0 0}.overview{padding:17px 0 12px;border-bottom:1px solid var(--line)}.overview h3{color:var(--text);font-size:20px;margin-top:4px}.overview .quote{margin-bottom:0}.story{padding:18px 0 2px}.step{border-left:1px solid #7f6c50;padding:0 0 18px 16px;margin-left:4px;position:relative}.step:before{content:'';position:absolute;background:var(--gold);width:7px;height:7px;border-radius:50%;left:-4px;top:8px}.step:last-child{padding-bottom:4px}.quote{white-space:pre-wrap;font-size:16px;color:var(--text);padding:10px 13px;border-radius:8px;background:#25211d}.facts{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:9px 0}.fact{background:#25211d;padding:10px 12px;border-radius:8px}.fact small{display:block}.evidence{display:flex;flex-wrap:wrap;gap:8px}.evidence button{font-size:13px}.preview{margin-top:8px;max-width:100%}.preview img{max-width:100%;max-height:420px;border-radius:8px;object-fit:contain}.media-summary{margin:12px 0 4px}.media-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:10px;margin:12px 0}.media-tile{margin:0;padding:8px;border:1px solid var(--line);border-radius:10px;background:#211f1c;min-width:0}.media-tile img{width:100%;height:auto;aspect-ratio:4/5;object-fit:contain;display:block;border-radius:7px;background:#171613}.media-tile button{width:100%;font-size:13px}.media-tile figcaption{margin-top:5px;font-size:12px;color:var(--muted)}.reference-link{padding:8px 10px;margin:7px 0;background:#25211d;border-radius:7px}.kenji-draft{margin:16px 0;border:1px solid var(--line);border-radius:10px;padding:13px;background:#211f1c}.kenji-draft summary{margin-bottom:8px}.kenji-choices{display:grid;gap:6px;margin:10px 0}.kenji-choice{display:flex;align-items:flex-start;gap:8px;font-size:14px}.kenji-choice input{width:auto;margin:6px 0 0}.kenji-draft textarea{min-height:105px;resize:vertical;margin:8px 0}.kenji-draft button{margin:3px 0}.note{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:12px 0}.note label,.statusfield{display:block;font-size:13px;color:var(--muted)}.note input,.note textarea,.note select,.statusfield select{display:block;margin-top:4px}.wide{grid-column:1/-1}details{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}summary{cursor:pointer;color:var(--gold);font-weight:600}.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}.statusfield{flex:1;min-width:150px}.alert{color:#f1c5a9;white-space:pre-wrap}.paging{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:20px}.empty{padding:30px 0;color:var(--muted)}[data-matching]{padding:12px 0;border-top:1px solid var(--line)}[data-include-closed]{width:auto} @media(max-width:700px){main{padding:20px 15px 40px}.filters{grid-template-columns:1fr 1fr}.filters input,.filters button{grid-column:1/-1}.card{padding:16px}.cardhead{flex-direction:column;gap:6px}.facts,.note{grid-template-columns:1fr}.actions{align-items:stretch}.actions button{width:100%}}</style><main><div class="eyebrow">MY MMD · Internal only</div><h1>By Your Request</h1><p class="muted">อ่านคำขอของลูกค้า ตั้งแต่ที่มา สิ่งที่ต้องการ หลักฐาน และการตรวจสอบ</p><form id="filters" class="filters"><input id="q" aria-label="ค้นคำขอ" placeholder="ค้นชื่อ Per Rename, ชื่อลูกค้า, โมเดล หรือข้อความ"><select id="status" aria-label="สถานะคำขอ"></select><select id="name-state" aria-label="สถานะชื่อลูกค้า"></select><button id="load" class="primary" type="submit">ค้นหา</button></form><p id="count" class="muted" role="status">${htmlText(initialCount)}</p><p id="error" class="alert" role="alert"></p><div id="list">${initialRequestCards(initial)}</div><nav class="paging" aria-label="หน้ารายการ"><button id="prev" type="button" disabled>ก่อนหน้า</button><small id="page"></small><button id="next" type="button" disabled>ถัดไป</button></nav><script id="request-initial-data" type="application/json">${safeBootstrap(initial)}</script><script>(${requestPageClient.toString()})();\n${applicantMatchingScript}</script></main></html>`;
@@ -260,7 +267,7 @@ function requestPageClient() {
   const states = {received:'รับคำขอแล้ว',searching:'กำลังค้นหา',needs_more_info:'รอข้อมูลเพิ่มเติม',reviewing:'กำลังตรวจสอบ',closed:'ปิดคำขอ'};
   const nameLabels = {verified_per_rename:'Per Rename ที่ยืนยันแล้ว',line_export_pending:'ชื่อจากไฟล์ LINE · รอยืนยัน',canonical_only:'ชื่อใน Clients · ยังไม่พบ Per Rename',evidence_only:'ชื่อจากบันทึก · ยังไม่เชื่อม Per Rename',unknown:'ยังไม่ทราบชื่อ'};
   const identityLabels = {per_rename:'เชื่อม Clients แล้ว',canonical_only:'ชื่อใน Clients · ยังไม่พบ Per Rename',not_found:'ยังไม่พบชื่อที่ยืนยันได้',unknown:'ยังไม่มีข้อมูลยืนยันตัวตน',conflict:'ข้อมูลตัวตนขัดแย้ง · ต้องตรวจสอบ',unavailable:'ระบบอ่านชื่อลูกค้าไม่พร้อม'};
-  const sourceLabels = {my_mmd_liff:'MY MMD · LINE LIFF',line_history_import:'LINE OA · ประวัติการสนทนา',line:'LINE',import:'นำเข้าประวัติ',line_oa:'LINE OA'};
+  const sourceLabels = {my_mmd_liff:'MY MMD · LINE LIFF',owner_job_board:'เปอร์สร้างคำขอจาก Job Board',line_history_import:'LINE OA · ประวัติการสนทนา',line:'LINE',import:'นำเข้าประวัติ',line_oa:'LINE OA'};
   const noteStates = {confirmed:'ยืนยันแล้ว',unverified:'ยังไม่ยืนยัน',unknown:'ไม่ทราบ'};
   const limit = 50;
   let page = 1, loadToken = 0;
@@ -475,14 +482,14 @@ function requestPageClient() {
     story.append(step('04 · ประวัติการตรวจสอบ',follow));card.append(story);
     if(item.status!=='closed')card.append(kenjiFollowup(item));
     if(item.sourcing){
-      const section=node('section');section.setAttribute('data-matching','');section.dataset.record=item.record_id;section.dataset.audience=item.audience||'';
+      const section=node('section');section.setAttribute('data-matching','');section.dataset.record=item.record_id;section.dataset.audience=item.audience||'';section.dataset.sourceJob=item.source_job_id||'';
       const checkbox=input('','checkbox');checkbox.setAttribute('data-include-closed','');
       const lbl=node('label');lbl.append(checkbox,document.createTextNode(' รวมโปรไฟล์เก่าที่เคยยินยอมให้คัดสรรและเสนอแก่ลูกค้า'));
       const b=node('button','จับคู่ผู้สมัคร');b.type='button';b.setAttribute('data-start','');
       const panel=node('div');panel.setAttribute('data-panel','');section.append(lbl,node('div'),b,panel);card.append(section);
     }
     if(item.audience==='public'&&item.canonical_client_id){
-      const section=node('section');section.setAttribute('data-curated-manage','');section.dataset.record=item.record_id;section.dataset.audience='public';
+      const section=node('section');section.setAttribute('data-curated-manage','');section.dataset.record=item.record_id;section.dataset.audience='public';section.dataset.sourceJob=item.source_job_id||'';
       const b=node('button','Presentation · ผลการเลือก');b.type='button';b.setAttribute('data-presentation-manage','');
       const panel=node('div');panel.setAttribute('data-curated-panel','');section.append(b,panel);card.append(section);
     }
@@ -543,6 +550,7 @@ function requestPageClient() {
   window.addEventListener('pagehide',revokeAll);
   let initial;
   try { initial=JSON.parse($('request-initial-data')?.textContent||'null'); } catch {}
+  $('q').value=(new URLSearchParams(location.search).get('q')||'').slice(0,160);
   load(initial);
 }
 
@@ -566,6 +574,7 @@ export async function checkCuratedRequestActive(request,env) {
   try{
     const item=recordToItem(await airtableGet(env,body.record_id));
     if(!item?.sourcing||item.record_id!==body.record_id||item.canonical_client_id!==body.canonical_client_id||item.request_id!==body.request_id||item.audience!=="public")return json({ok:false,error:"REQUEST_UNAVAILABLE"},409);
-    return json({ok:true});
+    if(item.source_job_id&&(!Array.isArray(body.source_job_ids)||!body.source_job_ids.length||body.source_job_ids.length>12||body.source_job_ids.some(id=>id!==item.source_job_id)))return json({ok:false,error:"REQUEST_JOB_MISMATCH"},409);
+    return json({ok:true,source_job_id:item.source_job_id});
   }catch(error){return json({ok:false,error:"REQUEST_AUTHORITY_UNAVAILABLE"},error.status===404?404:503);}
 }

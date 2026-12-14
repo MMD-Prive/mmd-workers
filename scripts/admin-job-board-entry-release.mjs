@@ -26,6 +26,14 @@ export const RUNTIME_PATHS = Object.freeze([
 ]);
 const PRIOR_KENJI_PIN = '0caeb7176f642fb4866e9bf7687777271fc49f6a';
 const COMPOSER = 'admin-worker/src/applicant-matching-page.js';
+const CANDIDATE_REVIEW = 'admin-worker/src/job-board-candidate-review.js';
+const OWNER_PANEL_ANCHORS = Object.freeze([
+  Object.freeze({ before: 'export function jobBoardCandidateReview() {',
+    after: "import { jobBoardOwnerRequest } from './job-board-owner-request.js';\nexport function jobBoardCandidateReview() {" }),
+  Object.freeze({ before: '<div id="jb-results"></div>', after: '${jobBoardOwnerRequest()}<div id="jb-results"></div>' }),
+  Object.freeze({ before: 'function showEntry(job){entryJob=job?.id?job:null;',
+    after: "function showEntry(job){entryJob=job?.id?job:null;root.dispatchEvent?.(new CustomEvent('mmd-job-board-selected',{detail:{job:entryJob}}));" }),
+]);
 export const digest = value => createHash('sha256').update(value).digest('hex');
 const blobHash = value => createHash('sha1').update('blob ' + value.byteLength + '\0').update(value).digest('hex');
 const run = (command, args, options = {}) => execFileSync(command, args, { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 32 * 1024 * 1024, ...options });
@@ -60,6 +68,31 @@ function files(directory, prefix = '') {
     ? files(join(directory, item.name), prefix + item.name + '/') : [prefix + item.name]).sort();
 }
 
+// Owner-client binding has its own reviewed release. Keep that panel and its new
+// dependency outside this historical six-module entry/Telegram release scope.
+export function entryReviewSource(bytes) {
+  const original = Buffer.from(bytes), source = original.toString('utf8');
+  assert.ok(Buffer.from(source).equals(original), 'review source must be UTF-8');
+  if (!/jobBoardOwnerRequest|job-board-owner-request|mmd-job-board-selected/.test(source)) return { bytes: original, transformation: null };
+  let stripped = source;
+  for (const anchor of [...OWNER_PANEL_ANCHORS].reverse()) {
+    assert.equal(stripped.split(anchor.after).length, 2, 'partial or ambiguous owner-panel integration');
+    stripped = stripped.replace(anchor.after, anchor.before);
+  }
+  assert.doesNotMatch(stripped, /jobBoardOwnerRequest|job-board-owner-request|mmd-job-board-selected/, 'unknown owner-panel integration');
+  let restored = stripped;
+  for (const anchor of OWNER_PANEL_ANCHORS) {
+    assert.equal(restored.split(anchor.before).length, 2, 'ambiguous entry integration anchor');
+    restored = restored.replace(anchor.before, anchor.after);
+  }
+  assert.equal(restored, source, 'owner-panel exclusion changed unrelated bytes');
+  const result = Buffer.from(stripped);
+  return { bytes: result, transformation: {
+    path: CANDIDATE_REVIEW, operation: 'exclude-owner-client-panel-from-entry-only-scope', integration_anchors: 3,
+    reviewed_sha256: digest(original), entry_scope_sha256: digest(result), reversible: true,
+  } };
+}
+
 // The optional reader is for credential-free test fixtures. The release entry
 // below always reads the reviewed files from the exact approved Git SHA.
 export function prepareEntrySource({ directory, repository = process.cwd(), sourceSha, readRuntime }) {
@@ -69,7 +102,10 @@ export function prepareEntrySource({ directory, repository = process.cwd(), sour
   assert.ok(!existsSync(target), 'isolated directory already exists');
   const entries = treeEntries(repo), baselinePaths = entries.map(entry => entry.path).sort();
   const read = readRuntime || (path => git(repo, 'show', sourceSha + ':' + path));
-  const runtime = RUNTIME_PATHS.map(path => ({ path, bytes: Buffer.from(read(path)) }));
+  const runtime = RUNTIME_PATHS.map(path => {
+    const bytes = Buffer.from(read(path));
+    return { path, ...(path === CANDIDATE_REVIEW ? entryReviewSource(bytes) : { bytes }) };
+  });
   for (const item of runtime) assert.ok(item.bytes.length > 0 && item.bytes.length < 2 * 1024 * 1024);
   mkdirSync(target, { recursive: true });
   const archive = target + '.tar';
@@ -88,6 +124,7 @@ export function prepareEntrySource({ directory, repository = process.cwd(), sour
   return { directory: target, manifest: {
     baseline_source_sha: BASELINE, runtime_source_sha: sourceSha, runtime_paths: [...RUNTIME_PATHS],
     runtime_modules: runtime.map(item => ({ path: item.path, sha256: digest(item.bytes) })),
+    source_transformations: runtime.filter(item => item.transformation).map(item => item.transformation),
     all_other_baseline_files_unchanged: true, source_configuration_unchanged: true,
     curated_composer_sha256: digest(readFileSync(join(target, COMPOSER))),
   } };
@@ -176,6 +213,7 @@ export async function verifyEntryBundle(artifact) {
     assert.equal(ready.status, 200); assert.deepEqual(await ready.json(), { ok: true, ready: true, schema: 'mmd_job_board_telegram_contact_v1' });
     assert.equal(healthReads, 3);
     assert.ok(!readFileSync(artifact, 'utf8').includes('เริ่มจากลูกค้าหลัก 1 คนได้'), 'unreleased Curated composer entered artifact');
+    assert.doesNotMatch(readFileSync(artifact, 'utf8'), /jb-owner-request|create_owner_job_request|mmd-job-board-selected/, 'owner-client feature entered the entry-only artifact');
   } finally { globalThis.fetch = originalFetch; }
 }
 

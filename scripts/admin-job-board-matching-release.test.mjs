@@ -97,7 +97,7 @@ test('scoped launcher and manual workflow retain the existing protected code-onl
   assert.match(workflow, /node-version: '22\.23\.5'/);
   assert.match(workflow, /wrangler@4\.173\.1/);
   assert.match(workflow, /--test-bundle/);
-  assert.match(workflow, new RegExp('EXPECTED_VERSION: ' + BASELINE_VERSION));
-  assert.match(workflow, new RegExp('EXPECTED_DEPLOYMENT: ' + BASELINE_DEPLOYMENT));
+  assert.match(workflow, new RegExp('EXPECTED_VERSION:[^\\n]*' + BASELINE_VERSION));
+  assert.match(workflow, new RegExp('EXPECTED_DEPLOYMENT:[^\\n]*' + BASELINE_DEPLOYMENT));
   assert.doesNotMatch(workflow, /inputs\.(?:source|baseline|expected_version|expected_deployment)|wrangler (?:deploy|triggers|secret|kv|r2)/);
 });

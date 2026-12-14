@@ -255,6 +255,7 @@ async function read(env, h, id, required = true) {
   if (value?.schema !== "mmd_curated_presentation_v2" || value.id !== id ||
       value.audience !== "public" || !REC.test(value.recordId || "") ||
       !REC.test(value.clientId || "") || !REQ.test(value.requestId || "") ||
+      (value.sourceJobId != null && (typeof value.sourceJobId !== "string" || !REF.test(value.sourceJobId))) ||
       !["active", "revoked"].includes(value.state) ||
       !Number.isFinite(Date.parse(value.expiresAt)) ||
       !Number.isSafeInteger(value.revision) || value.revision < 1 ||
@@ -317,7 +318,8 @@ async function assertRequestActive(env, value) {
   const response = await env.ADMIN.fetch(new Request("https://curated-selection-admin.internal/__internal/admin/curated-request-check", {
     method: "POST",
     headers: {"content-type": "application/json", "x-mmd-service-caller": "partner-shortlist-worker"},
-    body: JSON.stringify({record_id: value.recordId, request_id: value.requestId, canonical_client_id: value.clientId}),
+    body: JSON.stringify({record_id: value.recordId, request_id: value.requestId, canonical_client_id: value.clientId,
+      source_job_ids: [...new Set(value.models.map(model => model.jobId))]}),
     signal: AbortSignal.timeout(10000),
   }));
   const data = await response.json().catch(() => null);
@@ -325,6 +327,10 @@ async function assertRequestActive(env, value) {
     const closed = response.status === 409 || response.status === 404;
     fail(closed ? "link_closed" : "request_authority_unavailable", closed ? 410 : 503);
   }
+  const sourceJobId = data.source_job_id ?? null;
+  if (sourceJobId !== null && (typeof sourceJobId !== "string" || !REF.test(sourceJobId))) fail("request_authority_unavailable", 503);
+  if (sourceJobId !== (value.sourceJobId ?? null) ||
+      sourceJobId && value.models.some(model => model.jobId !== sourceJobId)) fail("link_closed", 410);
 }
 
 async function assertAccessible(env, value) {
@@ -342,8 +348,13 @@ async function ownerScope(request, env, h, cookie, recordId) {
   }
   const scope = data.request;
   if (scope.audience !== "public") fail("private_presentation_policy_required", 403);
-  if (!REC.test(scope.canonical_client_id || "") || !REQ.test(scope.request_id || "")) fail("invalid_request_scope", 409);
-  return scope;
+  if (!REC.test(scope.canonical_client_id || "") || !REQ.test(scope.request_id || "") ||
+      scope.source_job_id != null && (typeof scope.source_job_id !== "string" || !REF.test(scope.source_job_id))) fail("invalid_request_scope", 409);
+  return {...scope, source_job_id: scope.source_job_id ?? null};
+}
+
+function assertCandidateJobScope(sourceJobId, candidates) {
+  if (sourceJobId && candidates.some(spec => spec?.job_id !== sourceJobId)) fail("candidate_job_mismatch", 409);
 }
 
 async function candidate(request, env, h, cookie, spec) {
@@ -447,6 +458,7 @@ async function ownerSelectionUpdate(request, env, h, cookie, firstEntry, input) 
       if (input.candidates !== undefined && !Array.isArray(input.candidates) ||
           !(input.candidates || []).length && !revisedBrief) fail("revision_changes_required");
       if ((input.candidates || []).length + value.models.length > MAX_MODELS) fail("invalid_candidates");
+      assertCandidateJobScope(value.sourceJobId, input.candidates || []);
       if (!newModels) {
         newModels = [];
         for (const spec of input.candidates || []) newModels.push(await candidate(request, env, h, cookie, spec));
@@ -547,6 +559,7 @@ function ownerProjection(value, requestActive = true) {
   })).sort((a, b) => b.votes - a.votes || b.first_choices - a.first_choices || a.name.localeCompare(b.name, "th"));
   return {
     request_id: value.requestId, presentation_id: value.id, state: value.state,
+    source_job_id: value.sourceJobId ?? null,
     expires_at: value.expiresAt, request_active: requestActive, revision: value.revision, brief: {...value.brief},
     models: value.models.map(m => ({
       id: m.id, name: m.name, job_id: m.jobId, application_ref: m.applicationRef,
@@ -783,6 +796,7 @@ async function ownerAction(request, env, h) {
   if (!Array.isArray(input.candidates) || !input.candidates.length || input.candidates.length > MAX_MODELS) fail("invalid_candidates");
   const total = input.candidates.reduce((n, x) => n + (Array.isArray(x?.slots) ? x.slots.length : 0), 0);
   if (total > MAX_PHOTOS || new Set(input.candidates.map(x => x?.job_id + ":" + x?.application_ref)).size !== input.candidates.length) fail("invalid_candidates");
+  assertCandidateJobScope(scope.source_job_id, input.candidates);
   const models = [];
   for (const spec of input.candidates) models.push(await candidate(request, env, h, cookie, spec));
   const createdAt = now(), tokens = [], participants = [];
@@ -799,7 +813,7 @@ async function ownerAction(request, env, h) {
   }
   const value = {
     schema: "mmd_curated_presentation_v2", id, recordId: scope.record_id, clientId: scope.canonical_client_id,
-    requestId: scope.request_id, audience: "public", state: "active", revision: 1,
+    requestId: scope.request_id, sourceJobId: scope.source_job_id, audience: "public", state: "active", revision: 1,
     createdAt, updatedAt: createdAt, expiresAt: new Date(Date.now() + 3 * DAY).toISOString(),
     brief: sharedBrief, models, participants,
     paymentLink: null,

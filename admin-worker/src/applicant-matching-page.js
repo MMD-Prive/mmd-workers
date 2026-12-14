@@ -26,13 +26,15 @@ export const applicantMatchingScript = String.raw`
   }
 
   async function matchedApplicants(section,includeClosed,onProgress,isConnected){
-    const jobs=new Map(),rows=[];
+    const jobs=new Map(),rows=[],sourceJob=section.dataset.sourceJob||'';
+    if(sourceJob&&!/^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/.test(sourceJob))throw Error('ข้อมูลอ้างอิงงานของคำขอนี้ไม่พร้อม กรุณาโหลดคำขออีกครั้ง');
     await pages(new URL('/v1/admin/jobs/broadcast?limit=50',location.origin),page=>{
       for(const job of page.jobs){
         const supported=job.public?.listing_kind==='recruitment'||job.public?.world==='public'&&job.public.listing_kind==='job';
-        if((job.status==='published'||(includeClosed&&job.status==='closed'))&&supported&&job.public.world===section.dataset.audience)jobs.set(job.id,job.public.title||job.id);
+        if((!sourceJob||job.id===sourceJob)&&(job.status==='published'||(includeClosed&&job.status==='closed'))&&supported&&job.public.world===section.dataset.audience)jobs.set(job.id,job.public.title||job.id);
       }
     });
+    if(sourceJob&&!jobs.has(sourceJob))throw Error('ยังไม่พบงานที่ผูกกับคำขอนี้ในประกาศที่อนุญาตให้คัดผู้สมัคร');
     for(const [id,title] of jobs){
       if(!isConnected())return{jobs,rows:[]};
       onProgress('กำลังเทียบผู้สมัครจาก '+title);
