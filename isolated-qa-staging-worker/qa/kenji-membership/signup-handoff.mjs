@@ -1,0 +1,99 @@
+// QA-only handoff. Keep the existing LIFF ID, payment assets and checkout owner.
+const ORIGIN = "https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev";
+const LIFF = "2012247942-w3oDpgpB", CHANNEL = "2012247942";
+const ENTRY = "/member/liff?intent=signup&view=signup&world=private";
+const ROOT = "/qa/kenji-membership/signup";
+const TIERS = ["standard", "premium"];
+const headers = {"Cache-Control":"no-store", "Referrer-Policy":"no-referrer", "X-Content-Type-Options":"nosniff"};
+const json = (body, status=200) => Response.json(body,{status,headers});
+const fail = (status,stage) => json({ok:false,stage,simulation:true,production_write:false},status);
+const enabled = env => env.QA_ENABLED==="true" && env.MY_MMD_QA_MEMBER_SESSION==="true" && env.QA_LIFF_ID===LIFF && env.QA_LINE_CHANNEL_ID===CHANNEL;
+const business = ["intent","view","world","next","return_to","campaign","t","enroll","pilot","package_code","amount","ref"];
+export function signupEntry(url) {
+  if (!["/member/liff","/member/liff/"].includes(url.pathname)) return null;
+  const direct = url.searchParams;
+  const state = [...direct.getAll("liff.state"),...direct.getAll("liff_state")];
+  const nested = state.map(s => new URLSearchParams(s.includes("?") ? s.slice(s.indexOf("?")+1) : s));
+  const all = key => [...direct.getAll(key), ...nested.flatMap(p=>p.getAll(key))];
+  if (!all("intent").includes("signup")) return null;
+  if (state.length>1 || state.some(s=>!s.startsWith("?") && !s.startsWith("/?") && !s.startsWith("/member/liff?") && !s.startsWith("/member/liff/?") && !s.startsWith("intent="))) return "invalid";
+  if (!all("intent").every(v=>v==="signup") || !all("view").length || !all("view").every(v=>v==="signup")
+      || business.slice(3).some(k=>all(k).length)) return "invalid";
+  if (all("world").length && all("world").every(v=>v==="public")) return null;
+  if (!all("world").every(v=>v==="private")) return "invalid";
+  return "signup";
+}
+const page = '<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SĪGIL · สมัครสมาชิก QA</title><link rel="stylesheet" href="/liff-payment/member.css"><main class="live-member private" data-mmd-app="2027"><div class="logo-line"><img src="/liff-payment/sigil.svg" alt="SĪGIL"></div><div class="hero"><img class="cover" src="/liff-payment/sigil-hero.webp" alt=""><div><h2>MY SĪGIL</h2></div></div><section class="screen-body"><h1>เลือกแพ็กเกจสมาชิก</h1><p>QA · รายการจำลอง ไม่เรียกเก็บเงินจริง</p><p role="status" id="signup-status">กำลังยืนยัน LINE…</p><div id="signup-plans"></div><div class="panel" id="signup-result" hidden></div><div class="panel"><h2>Black Card</h2><p>ใช้ช่องทางเดิม แยกจากการสมัคร Standard / Premium</p></div></section></main><script defer src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script><script defer src="'+ROOT+'/client.js"></script></html>';
+const client = [
+  'const status=document.querySelector("#signup-status"), plans=document.querySelector("#signup-plans"), result=document.querySelector("#signup-result");',
+  'let token, busy=false;',
+  'const money=n=>new Intl.NumberFormat("th-TH").format(n)+" บาท";',
+  'function item(parent,tag,content){const n=document.createElement(tag);n.textContent=content;parent.append(n);return n;}',
+  'async function post(path,data){const r=await fetch(path,{method:"POST",credentials:"same-origin",cache:"no-store",redirect:"error",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});if(!r.ok)throw Error("QA_HTTP_"+r.status);const j=await r.json();if(j.ok!==true)throw Error("QA_RESPONSE");return j;}',
+  'async function load(){await liff.init({liffId:'+JSON.stringify(LIFF)+'});if(!liff.isLoggedIn()){liff.login({redirectUri:location.origin+'+JSON.stringify(ENTRY)+'});return;}token=liff.getIDToken();if(!token)throw Error("QA_LINE_TOKEN");',
+  'await post("/member/api/liff/start",{id_token:token,liff_intent:"status"});',
+  'const q=await post('+JSON.stringify(ROOT+"/quote")+',{id_token:token});if(!q.simulation||q.production_write!==false||!Array.isArray(q.plans))throw Error("QA_QUOTE");',
+  'plans.replaceChildren();status.textContent="ยืนยันบัญชีทดสอบแล้วครับ";',
+  'for(const p of q.plans){const card=item(plans,"section","");card.className="panel";item(card,"h2",p.package_code==="standard"?"Standard":"Premium");item(card,"p",money(p.amount_thb)+" / "+p.total_years+" ปี"+(p.bonus_days?" + "+p.bonus_days+" วัน":""));if(p.ref)item(card,"p","รายการ QA เดิม · "+p.ref);const b=item(card,"button",p.ref?"เปิดรายการ QA เดิม":"สร้างรายการชำระทดสอบ");b.type="button";b.className="cta";b.disabled=p.review_required===true;b.onclick=()=>start(p.package_code);if(p.review_required)item(card,"p","ยอดเดิมต้องตรวจสอบก่อน");}}',
+  'async function start(code){if(busy)return;busy=true;for(const b of plans.querySelectorAll("button"))b.disabled=true;try{const r=await post('+JSON.stringify(ROOT+"/start")+',{id_token:token,package_code:code});if(!r.simulation||r.production_write!==false||!r.receipt?.ref)throw Error("QA_RECEIPT");result.replaceChildren();item(result,"h2","รายการชำระทดสอบ");item(result,"p",r.receipt.package_code.toUpperCase()+" · "+money(r.receipt.amount_thb));item(result,"p","เลขอ้างอิง "+r.receipt.ref);item(result,"p","ยังไม่ชำระเงินจริง · ไม่เพิ่มสิทธิ์สมาชิก");result.hidden=false;status.textContent="สร้างหรือเปิดรายการ QA เดิมสำเร็จครับ";}catch(e){status.textContent="ยังเปิดรายการไม่ได้ · "+e.message;}finally{busy=false;await refresh();}}',
+  'async function refresh(){try{const q=await post('+JSON.stringify(ROOT+"/quote")+',{id_token:token});const bs=plans.querySelectorAll("button");q.plans.forEach((p,i)=>{if(bs[i]){bs[i].disabled=p.review_required===true;if(p.ref)bs[i].textContent="เปิดรายการ QA เดิม";}});}catch{status.textContent="กรุณาเปิดหน้านี้ผ่าน LINE อีกครั้งครับ";}}',
+  'load().catch(e=>{status.textContent="ยืนยัน LINE หรืออ่านรายการ QA ไม่สำเร็จ · "+e.message;});'
+].join("\n");
+export async function handleKenjiSignupQa(request,env,{verifyLineToken,verifiedHomeAccount,readSmallBody,checkout}) {
+  const url=new URL(request.url);
+  if(url.origin!==ORIGIN)return null;
+  const entry=signupEntry(url), api=[ROOT+"/quote",ROOT+"/start"].includes(url.pathname), js=url.pathname===ROOT+"/client.js";
+  if(!entry&&!api&&!js)return null;
+  if(!enabled(env))return fail(503,"QA_DISABLED");
+  if(entry==="invalid")return fail(400,"QA_ENTRY");
+  if(entry||js){
+    if(request.method!=="GET")return fail(405,"QA_METHOD");
+    return new Response(js?client:page,{headers:{...headers,"Content-Type":js?"text/javascript; charset=utf-8":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'none'; script-src 'self' https://static.line-scdn.net; style-src 'self'; img-src 'self'; connect-src 'self' https://api.line.me https://liff.line.me https://access.line.me https://liffsdk.line-scdn.net; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"}});
+  }
+  if(request.method!=="POST")return fail(405,"QA_METHOD");
+  if(url.search||request.headers.get("Origin")!==ORIGIN||!/^application\/json(?:;|$)/i.test(request.headers.get("Content-Type")||""))return fail(403,"QA_ORIGIN");
+  let data;
+  try {data=JSON.parse(await readSmallBody(request,8192));}catch{return fail(400,"QA_BODY");}
+  const start=url.pathname.endsWith("/start");
+  if(!data||typeof data!=="object"||Array.isArray(data)||Object.keys(data).length!==(start?2:1)||typeof data.id_token!=="string"||!data.id_token||(start&&!TIERS.includes(data.package_code)))return fail(400,"QA_INPUT");
+  try{
+    const verified=await verifyLineToken(data.id_token,CHANNEL);
+    const subject=typeof verified==="string"?verified:verified?.subject;
+    const account=await verifiedHomeAccount(request,env);
+    if(!subject||!account||account.subject!==subject||!account.accountKey)return fail(403,"QA_ACCOUNT");
+    return await checkout(request,env,account,start?data.package_code:null);
+  }catch{return fail(503,"QA_CHECKOUT");}
+}
+// Use the exact deployed QA checkout owner and receipt index, not a new payment ledger.
+// Only the existing server-side simulated checkout can create a ref.
+export function makeKenjiSignupCheckout({receiptStoreForAccount,readReceipt,currentSignupOffer,temporaryCheckout,privateCheckoutResponse}){
+  return async (request,env,verified,code)=>{
+    if(!enabled(env)||new URL(request.url).origin!==ORIGIN||request.method!=="POST"||request.headers.get("Origin")!==ORIGIN)return fail(403,"QA_ORIGIN");
+    const account=await receiptStoreForAccount(request,env);
+    if(!account||account.accountKey!==verified.accountKey||account.subject!==verified.subject)return fail(403,"QA_ACCOUNT");
+    async function getPlan(tier){
+      const {record}=await readReceipt(account,tier,false);
+      if(temporaryCheckout(record))throw Error("temporary receipt");
+      const q=currentSignupOffer(tier);
+      if(q.fixture!==true||q.package_code!==tier||!Number.isSafeInteger(q.amount_thb)||q.amount_thb<=0||!Number.isSafeInteger(q.total_years)||q.total_years<1||!Number.isSafeInteger(q.bonus_days)||q.bonus_days<0)throw Error("invalid quote");
+      const o=record?.offer;
+      const review=!!record&&(o?.amountThb!==q.amount_thb||o?.totalYears!==q.total_years||o?.bonusDays!==q.bonus_days);
+      return {package_code:tier,amount_thb:q.amount_thb,total_years:q.total_years,bonus_days:q.bonus_days,ref:record?.ref??null,review_required:review};
+    }
+    if(code===null)return json({ok:true,simulation:true,production_write:false,plans:await Promise.all(TIERS.map(getPlan))});
+    if(!TIERS.includes(code))return fail(400,"QA_PACKAGE");
+    const plan=await getPlan(code);
+    if(plan.review_required)return fail(409,"QA_STALE_RECEIPT");
+    const path="/qa/kenji-cta/private-new/checkout/"+code;
+    const url=new URL(ORIGIN+path);
+    if(!plan.ref){
+      // Never forward browser body, amount, ref, verify_ref or a redirect destination.
+      const req=new Request(url,{method:"POST",headers:{Origin:ORIGIN,Cookie:request.headers.get("Cookie")||""}});
+      const response=await privateCheckoutResponse(req,url,env,code,"/qa/kenji-cta/private-new");
+      if(response.status!==303||response.headers.get("Location")!==path)return fail(503,"QA_CREATE");
+    }
+    const saved=await getPlan(code);
+    if(!saved.ref||saved.review_required||(plan.ref&&plan.ref!==saved.ref))return fail(409,"QA_RECEIPT");
+    return json({ok:true,simulation:true,production_write:false,receipt:saved});
+  };
+}
