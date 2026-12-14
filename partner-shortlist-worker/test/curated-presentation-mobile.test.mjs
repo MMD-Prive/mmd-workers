@@ -70,6 +70,12 @@ async function uiFixture(t, state = projection(), options = {}) {
             state.participant.profile = {nickname: profile.nickname ?? state.participant.profile?.nickname ?? '', contactProvided: !!contacts.get(state.participant.id),
               contactPermission: !!contacts.get(state.participant.id), purpose: 'this_request', source: 'self_reported', updatedAt: new Date().toISOString()};
           }
+        } else if (action === 'add-friend') {
+          assert.equal(state.participant.role, 'primary');
+          if (links.length >= 4) return Response.json({ok:false,error:'friend_limit_reached'},{status:409});
+          const label = body.label || 'เพื่อน ' + (links.length + 1);
+          const id = String(6 + links.length).repeat(32);
+          links.push({participant_id:id,label,status:'pending',invitation_version:1,link_state:'ready'});
         } else if (action === 'share-link') {
           assert.equal(state.participant.role, 'primary');
           const friend = links.find(value => value.participant_id === body.participant_id);
@@ -92,8 +98,8 @@ async function uiFixture(t, state = projection(), options = {}) {
         } else throw Error('Unexpected action: ' + action);
         state.participant.revision++;
         const result = {ok: true, ...clone(state), receipt_id: 'receipt-' + state.participant.revision};
-        if (action === 'share-link') {
-          const friend = links.find(value => value.participant_id === body.participant_id);
+        if (action === 'share-link' || action === 'add-friend') {
+          const friend = action === 'add-friend' ? links.at(-1) : links.find(value => value.participant_id === body.participant_id);
           result.invitation = {participant_id: friend.participant_id, label: friend.label, invitation_version: friend.invitation_version, expires_at: state.expiresAt, url: friendUrl(friend)};
         }
         receipts.set(body.operation_id, clone(result));
@@ -199,6 +205,24 @@ test('deadline updates preserve local choices and use the new selection version;
   assert.match(ui.q('deadline-closed').textContent, /ส่งข้อสรุปกลับ MMD/); assert.equal(ui.q('workspace').hidden, false);
   ui.q('finalize-open').click(); assert.equal(ui.q('final-confirm').open, false); assert.equal(ui.posts('finalize').length, 0);
   assert.equal(ui.window.document.querySelector('[data-star]').disabled, true); assert.deepEqual(ui.errors, []);
+});
+
+test('primary can create and share a friend link with no preallocated names; lost response retries unchanged', async t => {
+  const state = projection(), links = []; let lose = true;
+  const first = await uiFixture(t, state, {links, loseOnce: action => action === 'add-friend' && lose && (lose=false,true)});
+  first.next(); first.next(); first.q('share-guide').open = true;
+  await until(() => !first.q('share-add').hidden);
+  first.pick(0); first.q('share-add').open = true; first.q('share-add-submit').click();
+  await until(() => !first.q('share-retry').hidden && first.q('share-status').dataset.kind === 'error');
+  const sent = first.posts('add-friend')[0].body, pending = first.window.sessionStorage.getItem(first.key + ':pending-share');
+  assert.equal(sent.label,''); assert.equal(sent.create,undefined); assert.equal(links.length,1);
+  const next = await uiFixture(t, state, {links, receipts:first.receipts, storage:{[first.key+':pending-share']:pending}});
+  next.next(); next.next(); next.q('share-guide').open=true; next.q('share-retry').click();
+  await until(() => !next.q('share-ready').hidden);
+  assert.deepEqual(next.posts('add-friend')[0].body,sent); assert.equal(links.length,1); assert.equal(next.state.revisionRounds.used,0);
+  next.q('share-copy').click(); await until(() => next.clipboardWrites.length === 1);
+  assert.equal(new URLSearchParams(new URL(next.clipboardWrites[0]).hash.slice(1)).get('u'),links[0].participant_id);
+  assert.deepEqual(first.errors,[]); assert.deepEqual(next.errors,[]);
 });
 
 test('primary prepares a stable separate friend link then explicitly shares or copies; unsaved ranking and note survive', async t => {
