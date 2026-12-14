@@ -281,6 +281,16 @@ export class ModelActivationCoordinator {
 
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === "/job-board-curated" && request.method.toUpperCase() === "POST") {
+      const run = async () => {
+        const input = await request.json().catch(() => null);
+        const { handleJobBoardCuratedDurableMutation } = await import("./job-board-curated-admission.js");
+        return handleJobBoardCuratedDurableMutation(this.state, this.env, input);
+      };
+      const pending = (this.jobBoardCuratedQueue || Promise.resolve()).then(run);
+      this.jobBoardCuratedQueue = pending.catch(() => {});
+      return pending;
+    }
     if (url.pathname === "/public-model-review" && request.method.toUpperCase() === "POST") {
       // Promise queue spans awaits without the 30-second blockConcurrencyWhile
       // timeout. These objects are keyed per application, separate from model creation.

@@ -48,8 +48,8 @@ body{background:var(--bg)}
   });
 }
 
-function topbar(title: string): string {
-  return `<header class="mmdop__topbar"><div class="mmdop__brand"><div class="mmdop__logo"><img src="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/68f881dc4d79c18ac98c4140_MMD%20PRIVE%20Logo.png" alt="MMD"></div><div><strong>${esc(title)}</strong><small>Boss Per operator surface</small></div></div><a class="mmdop__ghost" href="/internal/admin/control-room">Control Room</a></header>`;
+function topbar(title: string, logo = "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/68f881dc4d79c18ac98c4140_MMD%20PRIVE%20Logo.png"): string {
+  return `<header class="mmdop__topbar"><div class="mmdop__brand"><div class="mmdop__logo"><img src="${esc(logo)}" alt="MMD"></div><div><strong>${esc(title)}</strong><small>Boss Per operator surface</small></div></div><a class="mmdop__ghost" href="/internal/admin/control-room">Control Room</a></header>`;
 }
 
 const createSessionConfig = `window.MMD_CREATE_SESSION_CONFIG={adminBase:"",mock:new URLSearchParams(location.search).has("mock"),debug:new URLSearchParams(location.search).has("debug"),endpoints:{authMe:"/v1/admin/auth/me",ping:"/v1/admin/ping",clientLookup:"/v1/admin/clients/lineage-lookup",recentClients:"/v1/admin/clients/recent",modelSearch:"/v1/admin/models/search",saveDraft:"/v1/admin/job/draft",createSession:"/v1/admin/create-session",pushLine:"/v1/admin/line/push"}};`;
@@ -294,6 +294,7 @@ const jobBoardScript = `(() => {
       time: text(data.get("time")) || undefined,
       duration: text(data.get("duration")) || undefined,
       area: text(data.get("area")) || undefined,
+      venue_name: text(data.get("venue_name")) || undefined,
       safe_customer_description: text(data.get("safe_customer_description")) || undefined,
       required_appearance_profile: text(data.get("required_appearance_profile")) || undefined,
       owner_note: text(data.get("owner_note")) || undefined
@@ -360,27 +361,28 @@ const jobBoardScript = `(() => {
 
 export function renderJobBoardPage(): Response {
   return page("MMD Job Board", `<section class="mmdop" id="mmd-job-board-workspace" data-job-board-owner="separate-v1"><main class="mmdop__shell">
-    ${topbar("Job Board")}
+    ${topbar("Job Board", "https://cdn.jsdelivr.net/gh/MMD-Prive/mmd-i18n@7878bbf8cc03232ab5321e96c558328243821fe8/assets/brand/mmd-2027-champagne-gold.svg")}
     <section class="hero">
-      <div class="kicker">Recruitment / Open Opportunity</div>
+      <div class="kicker">MMD · Job Board</div>
       <h1>Job Board</h1>
-      <p>ประกาศงาน · แชร์ลิงก์ · ดูผู้สนใจ</p>
-      <div class="steps"><div class="step">01 ข้อมูลงาน</div><div class="step">02 เงื่อนไข</div><div class="step">03 Publish</div><div class="step">04 Copy Link</div></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><a class="btn" href="/internal/admin/jobs/create-job">← Create Job</a><a class="btn soft" href="/internal/admin/control-room">Control Room</a></div>
+      <p>ลงประกาศ · ดูผู้สนใจ · คัดสรรให้ลูกค้า</p>
+      <nav class="jb-navigation" aria-label="จัดการงาน"><a class="btn" href="#jb-review">ดูผู้สนใจ</a><a class="btn soft" href="/internal/admin/my-mmd/your-request">คัดสรรให้ลูกค้า</a><a class="jb-text-link" href="/internal/admin/jobs/create-job">Create Job →</a></nav>
     </section>
 
+    <details class="jb-compose" id="job-board-compose"><summary>สร้างประกาศใหม่</summary>
     <form class="card" id="job-board-form" style="margin-top:12px">
-      <span class="label">Owner Composer</span><h2>สร้างประกาศ</h2>
-      <label class="field"><span>ประเภทประกาศ</span><select name="listing_kind"><option value="job">มีคำขอจากลูกค้า · กำลังเลือกคน</option><option value="recruitment">เปิดรับโมเดลใหม่ · รอจับคู่งาน</option></select></label>
+      <div class="jb-section-heading"><span class="label">ประกาศงาน</span><h2>สร้างประกาศ</h2></div>
       <div class="form">
+        <label class="field wide jb-kind"><span>ประเภทประกาศ</span><select name="listing_kind"><option value="job">มีคำขอจากลูกค้า · กำลังเลือกคน</option><option value="recruitment">เปิดรับโมเดลใหม่ · รอจับคู่งาน</option></select></label>
         <label class="field jb-world"><span>Public / Private</span><select name="world"><option value="public">Public · MMD</option><option value="private">Private · SIGIL</option></select></label>
         <label class="field jb-media-count"><span>จำนวนรูปที่ต้องส่ง</span><input class="input" name="media_count" type="number" min="1" max="12" value="8"></label>
         <label class="field jb-title"><span>หัวข้อ</span><input class="input" name="title" maxlength="160" placeholder="งานกินข้าว · สุขุมวิท · งานลับ"></label>
-        <label class="field jb-compensation"><span>ค่าตอบแทนที่แสดง</span><input class="input" name="compensation" maxlength="120" placeholder="12,000 ถึงตัว"></label>
+        <label class="field jb-compensation"><span>ค่าตอบแทน (ถึงตัว)</span><input class="input" name="compensation" maxlength="120" placeholder="12,000"></label>
         <label class="field jb-date"><span>วันที่</span><input class="input" name="date" maxlength="80" placeholder="พฤ 1 ต.ค. 69"></label>
         <label class="field jb-time"><span>เวลา</span><input class="input" name="time" maxlength="80" placeholder="20:00"></label>
         <label class="field jb-duration"><span>ระยะเวลา</span><input class="input" name="duration" maxlength="80" placeholder="3 ชม. / Overnight"></label>
-        <label class="field jb-area"><span>พื้นที่</span><input class="input" name="area" maxlength="120" placeholder="สุขุมวิท / กรุงเทพฯ"></label>
+        <label class="field jb-area"><span>เขต</span><input class="input" name="area" maxlength="120" placeholder="เช่น สาทร"></label>
+        <label class="field wide jb-venue"><span>ชื่อสถานที่</span><input class="input" name="venue_name" maxlength="160" placeholder="แจ้งภายหลัง"></label>
         <label class="field jb-count"><span>จำนวนลูกค้า</span><input class="input" name="customer_count" type="number" min="1" max="20" value="1"></label>
         <label class="field jb-gender"><span>เพศลูกค้า</span><select name="customer_gender"><option value="unspecified">ไม่ระบุ</option><option value="male">ชาย</option><option value="female">หญิง</option><option value="couple">คู่</option><option value="mixed">Mixed</option></select></label>
         <label class="field wide"><span>ลักษณะที่ต้องการ</span><textarea class="textarea" name="required_appearance_profile" maxlength="600" placeholder="เช่น สูง หุ่นดี ลุคสะอาด มีโปรไฟล์"></textarea></label>
@@ -388,18 +390,18 @@ export function renderJobBoardPage(): Response {
         <label class="field wide"><span>ข้อความลง Job Board</span><textarea class="textarea" name="board_text" maxlength="1000" required placeholder="รายละเอียดงานที่โมเดลเห็น"></textarea></label>
         <details class="wide jb-extra"><summary>เพิ่มโน้ตภายใน</summary><label class="field"><span>Owner Note</span><textarea class="textarea" name="owner_note" maxlength="1200" placeholder="Internal only"></textarea></label></details>
       </div>
-      <div style="display:grid;gap:8px;margin-top:12px">
+      <div class="jb-publish-options">
         <label style="display:flex;align-items:center;gap:8px"><input name="confidentiality" type="checkbox" style="width:auto"> Confidential 🔐 · ไม่เปิดรายละเอียดลูกค้าที่ระบุตัวได้</label>
         <label style="display:flex;align-items:center;gap:8px"><input name="budget_disclosure_approved" type="checkbox" style="width:auto"> Private เท่านั้น · อนุญาตแสดงงบให้โมเดล</label>
       </div>
-      <button class="btn gold" id="job-board-publish" type="submit" style="margin-top:14px">Publish Job Board</button>
+      <button class="btn gold" id="job-board-publish" type="submit" style="margin-top:14px">เผยแพร่ Job Board</button>
       <div class="status" id="job-board-status">ยังไม่ได้ publish</div>
-    </form>
+    </form></details>
 
     <section class="card" id="job-board-result" style="margin-top:12px" hidden>
-      <span class="label">Published</span><h2>Broadcast Link</h2>
+      <span class="label">เผยแพร่แล้ว</span><h2>ลิงก์ประกาศ</h2>
       <div class="links"><div class="linkRow"><div><span>ส่งลิงก์นี้ให้โมเดล</span><a id="job-board-link" href="#" target="_blank" rel="noreferrer"></a></div></div></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn soft" id="job-board-copy" type="button" disabled>Copy Link</button><button class="btn" id="job-board-open" type="button" disabled>เปิดประกาศ</button></div>
+      <div class="jb-navigation"><button class="btn soft" id="job-board-copy" type="button" disabled>คัดลอกลิงก์</button><button class="btn" id="job-board-open" type="button" disabled>เปิดประกาศ</button></div>
     </section>
   ${jobBoardCandidateReview().replace('<form id="jb-search">', '<details class="jb-extra jb-id-search"><summary>ค้นหาด้วย Job ID</summary><form id="jb-search">').replace('</form><p id="jb-status"', '</form></details><p id="jb-status"')}
   <style id="job-board-readable-v1">${JOB_BOARD_READABLE_CSS}</style>

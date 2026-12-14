@@ -10,11 +10,14 @@ const DIGEST = /^[a-f0-9]{64}$/;
 const PREFIX = "partner-shortlists/v1/curated/";
 const OWNER = "/v1/admin/model-selections/curated";
 const PARTICIPANT = "/v1/partner/model-selections/curated";
+const FINAL_INTERNAL = "/__internal/curated-finalization/";
+const DELIVERY_CURSOR = PREFIX + "finalization-delivery-cursor.json";
 const PUBLIC_PAGE = "/partner/models";
 const MAX_MODELS = 12;
 const MAX_PHOTOS = 20;
 const MAX_RECEIPTS = 100;
 const MAX_ATTEMPTS = 8;
+const MAX_REVISION_ROUNDS = 2;
 const DAY = 86400000;
 const REVIEWABLE = new Set(["candidate_pending_owner", "owner_approved", "bound_after_owner_review", "new_candidate"]);
 const MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
@@ -54,6 +57,149 @@ function brief(input) {
   };
 }
 
+const selectionVersion = value => value.selectionVersion ?? 1;
+const invitationVersion = participant => participant.invitationVersion ?? 1;
+const pendingRevision = value => (value.revisionRequests || []).find(item => !item.fulfilledAt) || null;
+const responseVersion = participant => participant.response?.selectionVersion ?? 1;
+const needsReview = (value, participant) => !!participant.response &&
+  (responseVersion(participant) !== selectionVersion(value) || !!pendingRevision(value));
+
+function calendarDate(value) {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    Number.isFinite(Date.parse(value + "T00:00:00Z")) && new Date(value + "T00:00:00Z").toISOString().slice(0, 10) === value;
+}
+
+function timestamp(value, code) {
+  if (typeof value !== "string" || !calendarDate(value.slice(0, 10)) ||
+      !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) ||
+      !Number.isFinite(Date.parse(value))) fail(code);
+  return new Date(value).toISOString();
+}
+
+function deadlineInput(input, expiresAt, future = true) {
+  if (!object(input) || Object.keys(input).some(key => !["friend_selection_at", "customer_return_at"].includes(key))) fail("invalid_deadlines");
+  const friendSelectionAt = timestamp(input.friend_selection_at, "invalid_deadlines");
+  const customerReturnAt = timestamp(input.customer_return_at, "invalid_deadlines");
+  if (Date.parse(friendSelectionAt) >= Date.parse(customerReturnAt) || Date.parse(customerReturnAt) > Date.parse(expiresAt) ||
+      future && Date.parse(friendSelectionAt) <= Date.now()) fail("invalid_deadlines");
+  return {friendSelectionAt, customerReturnAt};
+}
+
+function deadlines(value) {
+  return value.deadlines || {friendSelectionAt: value.expiresAt, customerReturnAt: value.expiresAt};
+}
+
+function assertDeadline(value, participant) {
+  const primary = participant.role === "primary";
+  if (Date.now() >= Date.parse(deadlines(value)[primary ? "customerReturnAt" : "friendSelectionAt"])) {
+    fail(primary ? "customer_return_closed" : "friend_selection_closed", 409);
+  }
+}
+
+function scheduleInput(input, source = "owner") {
+  if (input === null) return null;
+  if (!object(input) || Object.keys(input).some(key => !["date", "time", "end_time"].includes(key)) ||
+      !calendarDate(input.date) || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(input.time || "") ||
+      input.end_time !== undefined && input.end_time !== "" &&
+      (typeof input.end_time !== "string" || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(input.end_time))) fail("invalid_job_schedule");
+  return {date: input.date, time: input.time, endTime: input.end_time || "", timeZone: "Asia/Bangkok", source};
+}
+
+function sourceSchedule(job) {
+  try { return scheduleInput({date: job.public?.date, time: job.public?.time}, "job"); } catch { return null; }
+}
+
+function inferredSchedule(models) {
+  const schedule = models[0]?.sourceSchedule;
+  return schedule && models.every(model => JSON.stringify(model.sourceSchedule) === JSON.stringify(schedule)) ? {...schedule} : null;
+}
+
+function assertVersion(value, version) {
+  if (version !== selectionVersion(value)) fail("selection_version_conflict", 409);
+}
+
+function operationInput(input) {
+  if (!object(input) || !Number.isSafeInteger(input.revision) || input.revision < 0) fail("invalid_revision");
+  const version = input.selection_version ?? 1;
+  if (!Number.isSafeInteger(version) || version < 1) fail("invalid_selection_version");
+  const operation = text(input.operation_id, 100, "invalid_operation_id", true);
+  if (!/^[A-Za-z0-9_-]{16,100}$/.test(operation)) fail("invalid_operation_id");
+  return {revision: input.revision, version, operation};
+}
+
+function profileInput(input) {
+  if (!object(input) || !Object.keys(input).length ||
+      Object.keys(input).some(key => !["nickname", "contact", "contact_permission"].includes(key))) fail("invalid_profile");
+  const result = {};
+  if (Object.prototype.hasOwnProperty.call(input, "nickname")) {
+    if (typeof input.nickname !== "string" || /[\r\n\t]/.test(input.nickname)) fail("invalid_profile_nickname");
+    result.nickname = text(input.nickname, 60, "invalid_profile_nickname");
+    if (result.nickname.length > 60) fail("invalid_profile_nickname");
+  }
+  if (Object.prototype.hasOwnProperty.call(input, "contact")) {
+    if (typeof input.contact !== "string" || /[\r\n\t]/.test(input.contact)) fail("invalid_profile_contact");
+    result.contact = text(input.contact, 160, "invalid_profile_contact");
+    if (result.contact.length > 160) fail("invalid_profile_contact");
+    if (input.contact_permission !== !!result.contact) fail("contact_permission_required");
+    result.contactPermission = input.contact_permission;
+  } else if (Object.prototype.hasOwnProperty.call(input, "contact_permission")) fail("invalid_profile_contact");
+  return result;
+}
+
+function profileProjection(profile, owner) {
+  if (!profile) return null;
+  return {
+    nickname: profile.nickname,
+    // Shared invitations are bearer capabilities. Even the holder never gets
+    // saved contact back; only the authenticated owner can read it.
+    ...(owner ? {contact: profile.contact} : {contactProvided: !!profile.contact}),
+    contactPermission: profile.contactPermission, purpose: "this_request", source: "self_reported", updatedAt: profile.updatedAt,
+  };
+}
+
+function validateSelectionSettings(value) {
+  if (!Number.isSafeInteger(selectionVersion(value)) || selectionVersion(value) < 1 ||
+      !Array.isArray(value.revisionRequests || []) || (value.revisionRequests || []).length > MAX_REVISION_ROUNDS ||
+      !Array.isArray(value.ownerReceipts || []) || (value.ownerReceipts || []).length > MAX_RECEIPTS) fail("record_unavailable", 503);
+  try {
+    if (value.deadlines) deadlineInput({friend_selection_at: value.deadlines.friendSelectionAt, customer_return_at: value.deadlines.customerReturnAt}, value.expiresAt, false);
+    if (value.jobSchedule) {
+      scheduleInput({date: value.jobSchedule.date, time: value.jobSchedule.time, end_time: value.jobSchedule.endTime});
+      if (!["owner", "job"].includes(value.jobSchedule.source) || value.jobSchedule.timeZone !== "Asia/Bangkok") fail("invalid_job_schedule");
+    }
+  } catch { fail("record_unavailable", 503); }
+  const requests = value.revisionRequests || [];
+  if (requests.some((item, index) => !ID.test(item.id || "") || item.round !== index + 1 ||
+      typeof item.note !== "string" || !item.note || item.note.length > 2000 || !Number.isFinite(Date.parse(item.requestedAt)) ||
+      item.fulfilledAt != null && !Number.isFinite(Date.parse(item.fulfilledAt))) ||
+      requests.filter(item => !item.fulfilledAt).length > 1 || requests.some((item, index) => !item.fulfilledAt && index !== requests.length - 1)) fail("record_unavailable", 503);
+  for (const participant of value.participants) {
+    const stars = participant.starredModelIds || [], queue = participant.queueRequest;
+    const delegation = participant.delegation, profile = participant.profile;
+    if (!Number.isSafeInteger(invitationVersion(participant)) || invitationVersion(participant) < 1 ||
+        delegation != null && (participant.role !== "participant" || !object(delegation) ||
+          !ID.test(delegation.nonce || "") || !DIGEST.test(delegation.issuerHash || ""))) fail("record_unavailable", 503);
+    if (profile != null) {
+      try {
+        const normalized = profileInput({nickname: profile.nickname, contact: profile.contact, contact_permission: profile.contactPermission});
+        if (normalized.nickname !== profile.nickname || normalized.contact !== profile.contact ||
+            profile.source !== "self_reported" || profile.purpose !== "this_request" || !Number.isFinite(Date.parse(profile.updatedAt))) fail("invalid_profile");
+      } catch { fail("record_unavailable", 503); }
+    }
+    if (participant.receipts.some(receipt => receipt.shareLink != null && (participant.role !== "primary" ||
+        !object(receipt.shareLink) || !value.participants.some(p => p.id === receipt.shareLink.participantId && p.role === "participant") ||
+        !Number.isSafeInteger(receipt.shareLink.invitationVersion) || receipt.shareLink.invitationVersion < 1 ||
+        !DIGEST.test(receipt.shareLink.tokenHash || "") || !DIGEST.test(receipt.shareLink.issuerHash || "")))) fail("record_unavailable", 503);
+    if (!Array.isArray(stars) || stars.length > MAX_MODELS || new Set(stars).size !== stars.length || stars.some(id => !value.models.some(m => m.id === id)) ||
+        participant.response && (!Number.isSafeInteger(responseVersion(participant)) || responseVersion(participant) < 1 || responseVersion(participant) > selectionVersion(value))) fail("record_unavailable", 503);
+    if (queue != null && (participant.role !== "primary" || queue.state !== "TBC" || queue.confirmed !== false || queue.calendarChanged !== false ||
+        !Number.isSafeInteger(queue.selectionVersion) || queue.selectionVersion < 1 || queue.selectionVersion > selectionVersion(value) ||
+        !Array.isArray(queue.modelIds) || !queue.modelIds.length || queue.modelIds.length > value.brief.selection_limit ||
+        new Set(queue.modelIds).size !== queue.modelIds.length || queue.modelIds.some(id => !value.models.some(m => m.id === id)) ||
+        !Number.isFinite(Date.parse(queue.requestedAt)) || !Number.isFinite(Date.parse(queue.expiresAt)))) fail("record_unavailable", 503);
+  }
+}
+
 function participantSpecs(input) {
   if (!Array.isArray(input) || input.length < 3 || input.length > 5) fail("invalid_participant_count");
   const specs = input.map((p, index) => {
@@ -72,12 +218,13 @@ function participantSpecs(input) {
 }
 
 export function isCuratedPath(path) {
-  return path === OWNER || path.startsWith(OWNER + "/") || path.startsWith(PARTICIPANT + "/");
+  return path === OWNER || path.startsWith(OWNER + "/") || path.startsWith(PARTICIPANT + "/") || path.startsWith(FINAL_INTERNAL);
 }
 
 export async function handleCurated(request, env, h) {
   try {
     const url = new URL(request.url), path = url.pathname.replace(/\/+$/, "");
+    if (path.startsWith(FINAL_INTERNAL)) return await internalFinalization(request, env, h, url, path);
     h.checkOrigin(request);
     if (["t", "token", "g"].some(name => url.searchParams.has(name))) fail("token_header_required");
     if (path === OWNER || path.startsWith(OWNER + "/")) return await ownerAction(request, env, h);
@@ -128,6 +275,8 @@ async function read(env, h, id, required = true) {
         !["pending", "draft", "submitted"].includes(p.status) ||
         !Array.isArray(p.receipts) || p.receipts.length > MAX_RECEIPTS ||
         (p.status === "pending" ? p.response !== null : !object(p.response)))) fail("record_unavailable", 503);
+  validateSelectionSettings(value);
+  if (value.finalization != null) validateFinalization(value);
   return {value, etag: obj.etag};
 }
 
@@ -234,23 +383,140 @@ async function candidate(request, env, h, cookie, spec) {
     id: h.randomId(), jobId: job.id, applicationRef: row.application_ref, name: label,
     age: number(row.applicant.age, 18, 100), height: number(row.applicant.height_cm, 120, 230),
     weight: number(row.applicant.weight_kg, 35, 250), reviewedAt: now(),
-    guestShare: true, guestConsentReference: guestConsent, photos: selected,
+    guestShare: true, guestConsentReference: guestConsent, photos: selected, sourceSchedule: sourceSchedule(job),
   };
+}
+
+async function preparePreviews(request, env, h, cookie, id, models) {
+  for (const model of models) {
+    for (const photo of model.photos) {
+      const path = "/v1/admin/jobs/broadcast/" + encodeURIComponent(model.jobId) + "/candidates/" + encodeURIComponent(model.applicationRef) + "/media/" + photo.slot;
+      const response = await h.adminFetch(request, env, path, cookie);
+      if (!response.ok || (response.headers.get("content-type") || "").split(";")[0] !== photo.sourceType) fail("photo_source_unavailable", 503);
+      const data = await h.bytes(response.body, 10 * 1024 * 1024);
+      if (await h.hash(data) !== photo.sourceHash) fail("photo_source_changed", 409);
+      h.checkImage(data, photo.sourceType);
+      const preview = await h.makePreview(env, data);
+      photo.id = h.randomId(); photo.preview = preview.metadata;
+      if (!await h.store(env).put(photoKey(id, photo.id), preview.data, {
+        onlyIf: {etagDoesNotMatch: "*"}, httpMetadata: {contentType: "image/webp"},
+        customMetadata: {sha256: photo.preview.sha256, presentation_id: id},
+      })) fail("preview_store_conflict", 409);
+    }
+  }
+}
+
+function assertCandidateBounds(models) {
+  if (!models.length || models.length > MAX_MODELS || models.reduce((total, model) => total + model.photos.length, 0) > MAX_PHOTOS ||
+      new Set(models.map(model => model.jobId + ":" + model.applicationRef)).size !== models.length) fail("invalid_candidates");
+}
+
+const canonicalInput = value => Array.isArray(value) ? value.map(canonicalInput) : object(value)
+  ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonicalInput(value[key])])) : value;
+
+async function ownerSelectionUpdate(request, env, h, cookie, firstEntry, input) {
+  if (!firstEntry) fail("not_found", 404);
+  const allowed = ["action", "record_id", "operation_id", "selection_version", "deadlines", "job_schedule"];
+  if (input.action === "fulfill_revision") allowed.push("revision_request_id", "candidates", "brief");
+  if (Object.keys(input).some(key => !allowed.includes(key)) || input.selection_version === undefined) fail("invalid_selection_update");
+  const {operation, version} = operationInput({...input, revision: 0});
+  const fingerprint = await h.hash(JSON.stringify(canonicalInput(Object.fromEntries(Object.entries(input).filter(([key]) => key !== "operation_id")))));
+  const revisedBrief = input.brief === undefined ? undefined : brief(input.brief);
+  const schedule = input.job_schedule === undefined ? undefined : scheduleInput(input.job_schedule);
+  let newModels, entry = firstEntry;
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const value = entry.value;
+    await assertAccessible(env, value);
+    const prior = (value.ownerReceipts || []).find(item => item.operation === operation);
+    if (prior) {
+      if (prior.fingerprint !== fingerprint) fail("idempotency_conflict", 409);
+      return json({ok: true, item: ownerProjection(value), receipt_id: prior.id, duplicate: true});
+    }
+    if (value.finalization) fail("selection_finalized", 409);
+    assertVersion(value, version);
+    if ((value.ownerReceipts || []).length >= MAX_RECEIPTS) fail("submission_limit", 429);
+    const nextDeadlines = input.deadlines === undefined ? value.deadlines || null : deadlineInput(input.deadlines, value.expiresAt);
+    let revisionRequests = value.revisionRequests || [];
+    if (input.action === "fulfill_revision") {
+      const pending = pendingRevision(value);
+      if (!pending || pending.id !== input.revision_request_id) fail("revision_request_conflict", 409);
+      if (input.candidates !== undefined && !Array.isArray(input.candidates) ||
+          !(input.candidates || []).length && !revisedBrief) fail("revision_changes_required");
+      if ((input.candidates || []).length + value.models.length > MAX_MODELS) fail("invalid_candidates");
+      if (!newModels) {
+        newModels = [];
+        for (const spec of input.candidates || []) newModels.push(await candidate(request, env, h, cookie, spec));
+        assertCandidateBounds([...value.models, ...newModels]);
+        await assertSources(env, {...value, models: [...value.models, ...newModels]});
+        await preparePreviews(request, env, h, cookie, value.id, newModels);
+      }
+      assertCandidateBounds([...value.models, ...newModels]);
+      revisionRequests = revisionRequests.map(item => item.id === pending.id ? {...item, fulfilledAt: now()} : item);
+    } else if (input.deadlines === undefined && input.job_schedule === undefined) fail("selection_settings_required");
+    const selectionChanged = input.action === "fulfill_revision" || schedule !== undefined && JSON.stringify(schedule) !== JSON.stringify(value.jobSchedule || null);
+    const changed = selectionChanged || JSON.stringify(nextDeadlines) !== JSON.stringify(value.deadlines || null);
+    if (selectionChanged) await assertPaymentEditable(env, value, value.participants.find(p => p.role === "primary"));
+    const nextVersion = selectionVersion(value) + (changed ? 1 : 0);
+    const next = {
+      ...value, deadlines: nextDeadlines, jobSchedule: schedule === undefined ? value.jobSchedule || null : schedule,
+      brief: revisedBrief || value.brief, models: [...value.models, ...(newModels || [])], revisionRequests,
+      selectionVersion: nextVersion,
+      participants: changed ? value.participants.map(p => ({...p, queueRequest: null,
+        // A deadline edit changes the concurrency token, not the saved choice.
+        // Never promote a response already stale from an earlier model/brief edit.
+        response: !selectionChanged && p.response && responseVersion(p) === selectionVersion(value)
+          ? {...p.response, selectionVersion: nextVersion} : p.response,
+      })) : value.participants,
+    };
+    if (input.action === "fulfill_revision") assertDeadline(next, value.participants.find(p => p.role === "primary"));
+    // A slow media read cannot use a stale source consent or bypass link closure.
+    await assertAccessible(env, next);
+    if (input.deadlines !== undefined) deadlineInput(input.deadlines, value.expiresAt);
+    if (input.action === "fulfill_revision") assertDeadline(next, value.participants.find(p => p.role === "primary"));
+    validateSelectionSettings(next);
+    const receipt = {id: h.randomId(), operation, fingerprint, createdAt: now()};
+    const saved = await save(env, h, entry, {...next, ownerReceipts: [...(value.ownerReceipts || []), receipt]});
+    if (saved) return json({ok: true, item: ownerProjection(saved), receipt_id: receipt.id});
+    entry = await read(env, h, value.id);
+  }
+  fail("revision_conflict", 409);
 }
 
 function responseProjection(response) {
   return response ? {
     modelIds: [...response.modelIds], note: response.note, noMatch: response.noMatch,
-    submittedAt: response.submittedAt, updatedAt: response.updatedAt,
+    submittedAt: response.submittedAt, updatedAt: response.updatedAt, selectionVersion: response.selectionVersion ?? 1,
   } : null;
 }
 
-function participantProjection(participant) {
+function participantProjection(participant, value, owner = false) {
+  const queue = participant.queueRequest;
+  const activeQueue = queue && !value.finalization && !pendingRevision(value) && queue.selectionVersion === selectionVersion(value) && Date.parse(queue.expiresAt) > Date.now();
   return {
     id: participant.id, label: participant.label, brief: participant.brief, role: participant.role,
     revision: participant.revision, status: participant.status,
     response: responseProjection(participant.response),
+    starredModelIds: [...(participant.starredModelIds || [])],
+    queueRequest: activeQueue ? {...queue, modelIds: [...queue.modelIds]} : null,
+    needsReview: needsReview(value, participant),
+    profile: profileProjection(participant.profile, owner),
   };
+}
+
+function selectionProjection(value, includeRevisionNote) {
+  const pending = pendingRevision(value);
+  return {
+    selectionVersion: selectionVersion(value), jobSchedule: value.jobSchedule ? {...value.jobSchedule} : null,
+    deadlines: {...deadlines(value)}, revisionRounds: {
+      used: (value.revisionRequests || []).length, limit: MAX_REVISION_ROUNDS,
+      pending: pending ? {id: pending.id, round: pending.round, requestedAt: pending.requestedAt, note: includeRevisionNote ? pending.note : ""} : null,
+    },
+  };
+}
+
+function finalizationProjection(value) {
+  const final = value.finalization;
+  return final ? {id: final.id, finalizedAt: final.finalizedAt, deliveryStatus: final.delivery.status} : null;
 }
 
 function projection(value, participant) {
@@ -260,16 +526,19 @@ function projection(value, participant) {
       id: m.id, name: m.name, age: m.age, height: m.height, weight: m.weight,
       photos: m.photos.map(p => ({id: p.id})),
     })),
-    participant: participantProjection(participant),
+    participant: participantProjection(participant, value),
+    finalization: finalizationProjection(value),
+    ...selectionProjection(value, participant.role === "primary"),
   };
 }
 
 function ownerProjection(value, requestActive = true) {
-  const submitted = value.participants.filter(p => p.status === "submitted");
+  const submitted = value.participants.filter(p => p.status === "submitted" && !needsReview(value, p));
   const ranking = value.models.map(m => ({
     model_id: m.id, name: m.name,
     votes: submitted.filter(p => p.response.modelIds.includes(m.id)).length,
     first_choices: submitted.filter(p => p.response.modelIds[0] === m.id).length,
+    interest_stars: value.participants.filter(p => (p.starredModelIds || []).includes(m.id)).length,
   })).sort((a, b) => b.votes - a.votes || b.first_choices - a.first_choices || a.name.localeCompare(b.name, "th"));
   return {
     request_id: value.requestId, presentation_id: value.id, state: value.state,
@@ -278,8 +547,15 @@ function ownerProjection(value, requestActive = true) {
       id: m.id, name: m.name, job_id: m.jobId, application_ref: m.applicationRef,
       slots: m.photos.map(p => p.slot), guest_share: m.guestShare,
     })),
-    participants: value.participants.map(participantProjection),
+    participants: value.participants.map(p => participantProjection(p, value, true)),
+    ...selectionProjection(value, true),
     payment: value.paymentLink ? {session_id: value.paymentLink.sessionId, model_ids: [...value.paymentLink.modelIds], reviewed_at: value.paymentLink.reviewedAt} : null,
+    finalization: value.finalization ? {
+      ...finalizationProjection(value), model_ids: [...value.finalization.modelIds], no_match: value.finalization.noMatch,
+      selected: value.finalization.snapshot.selected, released: value.finalization.snapshot.released,
+      delivery: {status: value.finalization.delivery.status, attempts: value.finalization.delivery.attempts,
+        next_attempt_at: value.finalization.delivery.nextAttemptAt, last_error: value.finalization.delivery.lastError || null},
+    } : null,
     summary: {
       total: value.participants.length, submitted: submitted.length,
       pending: value.participants.length - submitted.length, ranking,
@@ -290,8 +566,91 @@ function ownerProjection(value, requestActive = true) {
 function invitation(value, participant, token) {
   return {
     participant_id: participant.id, label: participant.label, expires_at: value.expiresAt,
+    invitation_version: invitationVersion(participant),
     url: "https://mmdbkk.com" + PUBLIC_PAGE + "?curated=selection#p=" + value.id + "&u=" + participant.id + "&t=" + token,
   };
+}
+
+// The primary's raw capability is used only in memory. Storage retains the
+// random nonce and hashes, never a recoverable primary or friend bearer.
+async function friendToken(primaryToken, presentationId, participantId, nonce) {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", encoder.encode(primaryToken), {name: "HMAC", hash: "SHA-256"}, false, ["sign"]);
+  const bytes = new Uint8Array(await crypto.subtle.sign("HMAC", key,
+    encoder.encode("mmd-curated-friend-invitation-v1\n" + presentationId + "\n" + participantId + "\n" + nonce)));
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function recoverFriendToken(h, value, primary, participant, primaryToken) {
+  if (!participant.delegation || !await constantTimeEqual(participant.delegation.issuerHash, primary.tokenHash)) return null;
+  const token = await friendToken(primaryToken, value.id, participant.id, participant.delegation.nonce);
+  return await constantTimeEqual(await h.hash(token), participant.tokenHash) ? token : null;
+}
+
+function assertFriendSharing(value, participant) {
+  if (participant.role !== "primary") fail("primary_participant_required", 403);
+  if (value.finalization) fail("selection_finalized", 409);
+  if (Date.now() >= Date.parse(deadlines(value).friendSelectionAt)) fail("friend_selection_closed", 409);
+}
+
+async function shareLinks(env, h, value, participant, primaryToken) {
+  assertFriendSharing(value, participant);
+  await assertAccessible(env, value);
+  const links = await Promise.all(value.participants.filter(p => p.role === "participant").map(async p => ({
+    participant_id: p.id, label: p.label, status: p.status, invitation_version: invitationVersion(p),
+    link_state: await recoverFriendToken(h, value, participant, p, primaryToken) ? "ready" : "replacement_required",
+  })));
+  assertFriendSharing(value, participant);
+  return json({ok: true, revision: participant.revision, selectionVersion: selectionVersion(value), friendSelectionAt: deadlines(value).friendSelectionAt, links});
+}
+
+async function shareLink(request, env, h, firstEntry, tokenHash, primaryToken) {
+  const raw = await h.body(request), input = operationInput(raw);
+  if (Object.keys(raw).some(key => !["operation_id", "revision", "selection_version", "participant_id", "invitation_version", "replace"].includes(key)) ||
+      !ID.test(raw.participant_id || "") || !Number.isSafeInteger(raw.invitation_version) || raw.invitation_version < 1 ||
+      raw.replace !== undefined && typeof raw.replace !== "boolean") fail("invalid_share_link");
+  const replace = raw.replace === true;
+  const fingerprint = await h.hash(JSON.stringify({action: "share-link", version: input.version,
+    participantId: raw.participant_id, invitationVersion: raw.invitation_version, replace, issuerHash: tokenHash}));
+  let entry = firstEntry;
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const value = entry.value, primary = await linkedParticipant(value, tokenHash);
+    assertFriendSharing(value, primary);
+    const participant = value.participants.find(p => p.id === raw.participant_id && p.role === "participant");
+    if (!participant) fail("friend_participant_required", 400);
+    await assertAccessible(env, value);
+    const prior = primary.receipts.find(receipt => receipt.operation === input.operation);
+    if (prior) {
+      if (prior.shareLink && prior.shareLink.issuerHash !== tokenHash) fail("share_link_superseded", 409);
+      if (prior.fingerprint !== fingerprint) fail("idempotency_conflict", 409);
+      if (!prior.shareLink || prior.shareLink.participantId !== participant.id ||
+          prior.shareLink.invitationVersion !== invitationVersion(participant) || prior.shareLink.tokenHash !== participant.tokenHash) fail("share_link_superseded", 409);
+      const token = await recoverFriendToken(h, value, primary, participant, primaryToken);
+      if (!token) fail("share_link_superseded", 409);
+      assertFriendSharing(value, primary);
+      return json({ok: true, ...projection(value, primary), invitation: invitation(value, participant, token), receipt_id: prior.id, duplicate: true});
+    }
+    assertVersion(value, input.version);
+    if (invitationVersion(participant) !== raw.invitation_version) fail("invitation_version_conflict", 409);
+    if (primary.revision !== input.revision) fail("revision_conflict", 409);
+    if (primary.receipts.length >= MAX_RECEIPTS) fail("submission_limit", 429);
+    let token = await recoverFriendToken(h, value, primary, participant, primaryToken), target = participant;
+    if (replace) {
+      const nonce = h.randomId();
+      token = await friendToken(primaryToken, value.id, participant.id, nonce);
+      target = {...participant, tokenHash: await h.hash(token), invitationVersion: invitationVersion(participant) + 1,
+        delegation: {nonce, issuerHash: tokenHash}};
+    } else if (!token) fail("friend_link_replacement_required", 409);
+    const receipt = {id: h.randomId(), operation: input.operation, fingerprint, createdAt: now(),
+      shareLink: {participantId: target.id, invitationVersion: invitationVersion(target), tokenHash: target.tokenHash, issuerHash: tokenHash}};
+    const changed = {...primary, revision: primary.revision + 1, receipts: [...primary.receipts, receipt]};
+    assertFriendSharing(value, primary);
+    const saved = await save(env, h, entry, {...value,
+      participants: value.participants.map(p => p.id === primary.id ? changed : p.id === target.id ? target : p)});
+    if (saved) return json({ok: true, ...projection(saved, changed), invitation: invitation(saved, target, token), receipt_id: receipt.id});
+    entry = await read(env, h, value.id);
+  }
+  fail("revision_conflict", 409);
 }
 
 async function ownerAction(request, env, h) {
@@ -300,7 +659,7 @@ async function ownerAction(request, env, h) {
   if (url.pathname.replace(/\/+$/, "") !== OWNER) fail("not_found", 404);
   if (!["GET", "POST"].includes(request.method)) fail("method_not_allowed", 405);
   const input = request.method === "GET" ? {action: "inspect", record_id: url.searchParams.get("record_id")} : await h.body(request);
-  if (!["inspect", "generate", "revoke", "rotate_link", "attach_payment"].includes(input.action)) fail("invalid_action");
+  if (!["inspect", "generate", "revoke", "rotate_link", "attach_payment", "configure", "fulfill_revision"].includes(input.action)) fail("invalid_action");
   const scope = await ownerScope(request, env, h, cookie, input.record_id);
   const id = await idFor(h, scope.canonical_client_id, scope.request_id);
   let existing = await read(env, h, id, false);
@@ -319,6 +678,7 @@ async function ownerAction(request, env, h) {
     fail("revision_conflict", 409);
   }
   if (scope.active === false) fail("link_closed", 410);
+  if (["configure", "fulfill_revision"].includes(input.action)) return ownerSelectionUpdate(request, env, h, cookie, existing, input);
   if (input.action === "attach_payment") {
     if (input.reviewed !== true || !/^[-\w]{1,180}$/.test(input.session_id || "") ||
         !Array.isArray(input.payable_model_ids) || !input.payable_model_ids.length ||
@@ -328,6 +688,7 @@ async function ownerAction(request, env, h) {
       if (!existing) fail("not_found", 404);
       await assertAccessible(env, existing.value);
       if (approvedIds.some(id => !existing.value.models.some(m => m.id === id))) fail("invalid_selection");
+      if (existing.value.finalization && !sameModels(approvedIds, existing.value.finalization.modelIds)) fail("selection_finalized", 409);
       if (existing.value.paymentLink && (existing.value.paymentLink.sessionId !== input.session_id ||
           !sameModels(existing.value.paymentLink.modelIds, approvedIds))) fail("payment_already_attached", 409);
       await paymentAuthority(env, existing.value, input.session_id);
@@ -350,9 +711,10 @@ async function ownerAction(request, env, h) {
       if (!participant) fail("participant_not_found", 404);
       const next = await save(env, h, existing, {
         ...existing.value,
-        participants: existing.value.participants.map(p => p.id === participant.id ? {...p, tokenHash} : p),
+        participants: existing.value.participants.map(p => p.id === participant.id
+          ? {...p, tokenHash, invitationVersion: invitationVersion(p) + 1, delegation: null} : p),
       });
-      if (next) return json({ok: true, item: ownerProjection(next), invitations: [invitation(next, participant, token)]});
+      if (next) return json({ok: true, item: ownerProjection(next), invitations: [invitation(next, next.participants.find(p => p.id === participant.id), token)]});
       existing = await read(env, h, id);
     }
     fail("revision_conflict", 409);
@@ -365,12 +727,15 @@ async function ownerAction(request, env, h) {
   const models = [];
   for (const spec of input.candidates) models.push(await candidate(request, env, h, cookie, spec));
   const createdAt = now(), tokens = [], participants = [];
+  const primaryToken = h.randomToken(), primaryHash = await h.hash(primaryToken);
   for (const spec of specs) {
-    const token = h.randomToken();
+    const participantId = h.randomId(), nonce = spec.role === "participant" ? h.randomId() : null;
+    const token = nonce ? await friendToken(primaryToken, id, participantId, nonce) : primaryToken;
     tokens.push(token);
     participants.push({
-      id: h.randomId(), ...spec, tokenHash: await h.hash(token), revision: 0,
-      status: "pending", response: null, receipts: [], createdAt,
+      id: participantId, ...spec, tokenHash: await h.hash(token), revision: 0, invitationVersion: 1,
+      delegation: nonce ? {nonce, issuerHash: primaryHash} : null,
+      status: "pending", response: null, receipts: [], createdAt, starredModelIds: [], queueRequest: null,
     });
   }
   const value = {
@@ -379,25 +744,13 @@ async function ownerAction(request, env, h) {
     createdAt, updatedAt: createdAt, expiresAt: new Date(Date.now() + 3 * DAY).toISOString(),
     brief: sharedBrief, models, participants,
     paymentLink: null,
+    finalization: null,
+    selectionVersion: 1, revisionRequests: [], ownerReceipts: [],
+    jobSchedule: input.job_schedule === undefined ? inferredSchedule(models) : scheduleInput(input.job_schedule),
   };
+  value.deadlines = input.deadlines === undefined ? null : deadlineInput(input.deadlines, value.expiresAt);
   await assertAccessible(env, value);
-  for (const model of models) {
-    for (const photo of model.photos) {
-      const path = "/v1/admin/jobs/broadcast/" + encodeURIComponent(model.jobId) + "/candidates/" + encodeURIComponent(model.applicationRef) + "/media/" + photo.slot;
-      const response = await h.adminFetch(request, env, path, cookie);
-      if (!response.ok || (response.headers.get("content-type") || "").split(";")[0] !== photo.sourceType) fail("photo_source_unavailable", 503);
-      const data = await h.bytes(response.body, 10 * 1024 * 1024);
-      if (await h.hash(data) !== photo.sourceHash) fail("photo_source_changed", 409);
-      h.checkImage(data, photo.sourceType);
-      const preview = await h.makePreview(env, data);
-      photo.id = h.randomId();
-      photo.preview = preview.metadata;
-      if (!await h.store(env).put(photoKey(id, photo.id), preview.data, {
-        onlyIf: {etagDoesNotMatch: "*"}, httpMetadata: {contentType: "image/webp"},
-        customMetadata: {sha256: photo.preview.sha256, presentation_id: id},
-      })) fail("preview_store_conflict", 409);
-    }
-  }
+  await preparePreviews(request, env, h, cookie, id, models);
   await assertAccessible(env, value);
   if (!await h.store(env).put(key(id), JSON.stringify(value), {
     onlyIf: {etagDoesNotMatch: "*"}, httpMetadata: {contentType: "application/json"},
@@ -457,6 +810,187 @@ async function participantPayment(env, value, participant) {
   return json({ok: true, payment: await paymentAuthority(env, value)});
 }
 
+function finalizationSnapshot(value, final) {
+  const sourceCandidates = value.models.map(model => ({
+    job_id: model.jobId, application_ref: model.applicationRef,
+    photos: model.photos.map(photo => ({slot: photo.slot, sha256: photo.sourceHash})),
+  }));
+  const ref = model => ({job_id: model.jobId, application_ref: model.applicationRef});
+  return {
+    presentation_id: value.id, finalization_id: final.id, finalized_at: final.finalizedAt,
+    selected: final.modelIds.map(id => ref(value.models.find(model => model.id === id))),
+    released: value.models.filter(model => !final.modelIds.includes(model.id)).map(ref),
+    source_candidates: sourceCandidates,
+  };
+}
+
+function validateFinalization(value) {
+  const final = value.finalization, participant = value.participants.find(p => p.id === final?.participantId);
+  if (!object(final) || !ID.test(final.id || "") || !participant || participant.role !== "primary" ||
+      participant.status !== "submitted" || final.participantRevision !== participant.revision ||
+      (final.selectionVersion ?? 1) !== selectionVersion(value) || responseVersion(participant) !== selectionVersion(value) || pendingRevision(value) ||
+      !/^[A-Za-z0-9_-]{16,100}$/.test(final.operation || "") ||
+      !Number.isFinite(Date.parse(final.finalizedAt)) || !Array.isArray(final.modelIds) ||
+      JSON.stringify(final.modelIds) !== JSON.stringify(participant.response.modelIds) ||
+      final.noMatch !== participant.response.noMatch || typeof final.noMatch !== "boolean" ||
+      final.modelIds.length > value.brief.selection_limit || new Set(final.modelIds).size !== final.modelIds.length ||
+      final.modelIds.some(id => !value.models.some(model => model.id === id)) ||
+      (final.noMatch ? final.modelIds.length > 0 || !participant.response.note : !final.modelIds.length) ||
+      value.models.some(model => !REF.test(model.jobId || "") || !REF.test(model.applicationRef || "") ||
+        !Number.isFinite(Date.parse(model.reviewedAt)) || model.photos.some(photo =>
+          !Number.isInteger(photo.slot) || photo.slot < 1 || photo.slot > 8 || !DIGEST.test(photo.sourceHash || ""))) ||
+      !object(final.delivery) || !["pending", "delivering", "delivered", "error"].includes(final.delivery.status) ||
+      !Number.isSafeInteger(final.delivery.attempts) || final.delivery.attempts < 0 ||
+      (final.delivery.status === "delivering" && (!ID.test(final.delivery.leaseId || "") || !Number.isFinite(Date.parse(final.delivery.leaseUntil)))) ||
+      (final.delivery.nextAttemptAt != null && !Number.isFinite(Date.parse(final.delivery.nextAttemptAt)))) fail("record_unavailable", 503);
+  if (JSON.stringify(final.snapshot) !== JSON.stringify(finalizationSnapshot(value, final))) fail("record_unavailable", 503);
+}
+
+function finalizationInput(input) {
+  if (!object(input) || Object.keys(input).some(key => !["revision", "operation_id", "confirmed", "selection_version"].includes(key))) fail("invalid_finalization");
+  if (input.confirmed !== true) fail("final_confirmation_required");
+  return operationInput(input);
+}
+
+function deliveryDue(final) {
+  const delivery = final?.delivery;
+  return delivery && delivery.status !== "delivered" &&
+    !(delivery.status === "delivering" && Date.parse(delivery.leaseUntil) > Date.now()) &&
+    (!delivery.nextAttemptAt || Date.parse(delivery.nextAttemptAt) <= Date.now());
+}
+
+// The outbox lives in the same conditional write as Final. Delivery can retry
+// after a lost response or worker shutdown without inventing a second Final.
+async function deliverFinalization(env, h, id, finalId, force = false) {
+  let claimed;
+  const leaseId = h.randomId();
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const entry = await read(env, h, id), final = entry.value.finalization;
+    if (!final || final.id !== finalId) fail("finalization_not_found", 404);
+    if (final.delivery.status === "delivered" ||
+        (final.delivery.status === "delivering" && Date.parse(final.delivery.leaseUntil) > Date.now()) ||
+        (!force && !deliveryDue(final))) return entry.value;
+    const next = await save(env, h, entry, {...entry.value, finalization: {...final, delivery: {
+      ...final.delivery, status: "delivering", attempts: final.delivery.attempts + 1,
+      leaseId, leaseUntil: new Date(Date.now() + 60000).toISOString(),
+      lastAttemptAt: now(), nextAttemptAt: null, lastError: null,
+    }}});
+    if (next) { claimed = next; break; }
+  }
+  if (!claimed) fail("revision_conflict", 409);
+  let outcome;
+  try {
+    if (!env.PUBLIC_JOB_BOARD_SOURCE?.fetch) fail("source_authority_unavailable", 503);
+    const response = await env.PUBLIC_JOB_BOARD_SOURCE.fetch(new Request("https://public-job-board.internal/__internal/job-board/curated-finalize", {
+      method: "POST", headers: {"content-type": "application/json", "x-mmd-service-caller": "partner-shortlist-worker"},
+      body: JSON.stringify(claimed.finalization.snapshot), signal: AbortSignal.timeout(20000),
+    }));
+    const data = await response.json().catch(() => null);
+    if (!response.ok || data?.ok !== true || typeof data.delivery_complete !== "boolean") {
+      fail(typeof data?.error === "string" && /^[a-z0-9_]{1,100}$/.test(data.error) ? data.error : "finalization_delivery_unavailable", 503);
+    }
+    outcome = {
+      status: data.delivery_complete ? "delivered" : "pending", lastError: null,
+      nextAttemptAt: data.delivery_complete ? null : new Date(Date.now() + 60000).toISOString(),
+      deliveredAt: data.delivery_complete ? now() : null,
+      pendingCount: number(data.pending_count, 0, MAX_MODELS), manualFollowupCount: number(data.manual_followup_count, 0, MAX_MODELS),
+    };
+  } catch (error) {
+    outcome = {status: "error", lastError: /^[a-z0-9_]{1,100}$/.test(error.code || "") ? error.code : "finalization_delivery_unavailable",
+      nextAttemptAt: new Date(Date.now() + Math.min(3600000, 60000 * 2 ** Math.min(claimed.finalization.delivery.attempts - 1, 6))).toISOString()};
+  }
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const entry = await read(env, h, id), final = entry.value.finalization;
+    if (final?.id !== finalId || final.delivery.leaseId !== leaseId) return entry.value;
+    const next = await save(env, h, entry, {...entry.value, finalization: {...final,
+      delivery: {...final.delivery, ...outcome, leaseId: null, leaseUntil: null},
+    }});
+    if (next) return next;
+  }
+  return claimed; // A lost acknowledgement is recovered after the lease expires.
+}
+
+async function finalizedResponse(env, h, value, participantId, duplicate) {
+  let latest = value;
+  // Final has already committed. A delivery or acknowledgement failure must
+  // never turn the confirmed selection into an apparent failed submission.
+  try { latest = await deliverFinalization(env, h, value.id, value.finalization.id, true); } catch {}
+  return json({ok: true, participant: participantProjection(latest.participants.find(p => p.id === participantId), latest),
+    finalization: finalizationProjection(latest), ...(duplicate ? {duplicate: true} : {})});
+}
+
+async function finalizeParticipant(request, env, h, firstEntry, tokenHash) {
+  const input = finalizationInput(await h.body(request));
+  let entry = firstEntry;
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const value = entry.value, participant = await linkedParticipant(value, tokenHash);
+    if (participant.role !== "primary") fail("primary_participant_required", 403);
+    if (value.finalization) {
+      const final = value.finalization;
+      if (final.operation !== input.operation) fail("selection_finalized", 409);
+      if (final.participantRevision !== input.revision || (final.selectionVersion ?? 1) !== input.version) fail("idempotency_conflict", 409);
+      return finalizedResponse(env, h, value, participant.id, true);
+    }
+    await assertAccessible(env, value);
+    assertDeadline(value, participant);
+    assertVersion(value, input.version);
+    if (input.revision !== participant.revision) fail("revision_conflict", 409);
+    if (pendingRevision(value)) fail("revision_pending", 409);
+    if (participant.status !== "submitted") fail("submitted_selection_required", 409);
+    if (needsReview(value, participant)) fail("selection_review_required", 409);
+    const final = {
+      id: h.randomId(), participantId: participant.id, participantRevision: participant.revision,
+      operation: input.operation, finalizedAt: now(), modelIds: [...participant.response.modelIds], noMatch: participant.response.noMatch,
+      selectionVersion: selectionVersion(value),
+      delivery: {status: "pending", attempts: 0, nextAttemptAt: now(), lastError: null},
+    };
+    final.snapshot = finalizationSnapshot(value, final);
+    const next = {...value, finalization: final};
+    validateFinalization(next);
+    assertDeadline(value, participant);
+    const saved = await save(env, h, entry, next);
+    if (saved) return finalizedResponse(env, h, saved, participant.id, false);
+    entry = await read(env, h, value.id);
+  }
+  fail("revision_conflict", 409);
+}
+
+async function drainFinalizations(env, h) {
+  const bucket = h.store(env);
+  const position = await bucket.get(DELIVERY_CURSOR).then(row => row?.json()).catch(() => null);
+  const cursor = typeof position?.cursor === "string" ? position.cursor : "";
+  const page = await bucket.list({prefix: PREFIX + "records/", limit: 100, ...(cursor ? {cursor} : {})});
+  const due = [];
+  for (const row of page.objects || []) {
+    const id = row.key.slice((PREFIX + "records/").length).replace(/\.json$/, "");
+    if (!ID.test(id)) continue;
+    const entry = await read(env, h, id).catch(() => null);
+    if (deliveryDue(entry?.value.finalization)) due.push({id, finalId: entry.value.finalization.id});
+  }
+  const batch = due.slice(0, 5);
+  const results = await Promise.allSettled(batch.map(item => deliverFinalization(env, h, item.id, item.finalId)));
+  // When more work remains on this page, revisit it next minute. Otherwise
+  // advance and eventually wrap, including Finals committed after a scan.
+  const nextCursor = due.length > batch.length ? cursor : page.truncated && typeof page.cursor === "string" ? page.cursor : "";
+  await bucket.put(DELIVERY_CURSOR, JSON.stringify({cursor: nextCursor}), {httpMetadata: {contentType: "application/json"}});
+  return {attempted: batch.length, completed: results.filter(result => result.status === "fulfilled" && result.value.finalization.delivery.status === "delivered").length};
+}
+
+async function internalFinalization(request, env, h, url, path) {
+  const caller = path === FINAL_INTERNAL + "proof" ? "public-access-worker" : "partner-shortlist-worker";
+  if (url.hostname !== "curated-selection.internal" || request.method !== "POST" || request.headers.has("origin") ||
+      request.headers.get("x-mmd-service-caller") !== caller) fail("service_auth_required", 403);
+  if (path === FINAL_INTERNAL + "drain") return json({ok: true, ...await drainFinalizations(env, h)});
+  if (path !== FINAL_INTERNAL + "proof") fail("not_found", 404);
+  const input = await h.body(request);
+  if (!ID.test(input.presentation_id || "") || !ID.test(input.finalization_id || "") ||
+      Object.keys(input).some(key => !["presentation_id", "finalization_id"].includes(key))) fail("invalid_finalization");
+  const {value} = await read(env, h, input.presentation_id);
+  if (value.finalization?.id !== input.finalization_id) fail("finalization_not_found", 404);
+  // This is proof of an immutable past event, not access to an expired link.
+  return json({ok: true, finalization: value.finalization.snapshot});
+}
+
 function responseInput(input, value) {
   if (["participant_id", "participantId", "client_id", "request_id"].some(name => Object.prototype.hasOwnProperty.call(input, name))) fail("participant_scope_from_link");
   const ids = input.model_ids;
@@ -468,15 +1002,79 @@ function responseInput(input, value) {
   const noMatch = input.no_match === true, note = text(input.note, 1000, "invalid_note");
   if (noMatch && ids.length) fail("invalid_no_match");
   if (input.status === "submitted" && !ids.length && !(noMatch && note)) fail("selection_or_reason_required");
-  const operation = text(input.operation_id, 100, "invalid_operation_id", true);
-  if (!/^[A-Za-z0-9_-]{16,100}$/.test(operation)) fail("invalid_operation_id");
-  if (!Number.isSafeInteger(input.revision) || input.revision < 0) fail("invalid_revision");
-  return {ids: [...ids], note, noMatch, status: input.status, operation, revision: input.revision};
+  return {ids: [...ids], note, noMatch, status: input.status, ...operationInput(input),
+    ...(Object.prototype.hasOwnProperty.call(input, "profile") ? {profile: profileInput(input.profile)} : {})};
+}
+
+async function assertPaymentEditable(env, value, participant) {
+  if (participant.role === "primary" && value.paymentLink && participant.status === "submitted" &&
+      sameModels(participant.response.modelIds, value.paymentLink.modelIds)) {
+    const payment = await paymentAuthority(env, value);
+    if (payment.verified_paid_thb > 0 || payment.proof_received === true || payment.status === "paid" ||
+        payment.remaining_thb < payment.total_thb) fail("selection_payment_locked", 409);
+  }
+}
+
+async function updateParticipantSelection(request, env, h, firstEntry, tokenHash, action) {
+  const raw = await h.body(request), input = operationInput(raw);
+  const allowed = ["operation_id", "revision", "selection_version", action === "revision-request" ? "note" : "model_ids"];
+  if (Object.keys(raw).some(key => !allowed.includes(key))) fail("invalid_selection_update");
+  let ids = [], note = "";
+  if (action === "revision-request") note = text(raw.note, 2000, "revision_reason_required", true);
+  else {
+    const limit = action === "stars" ? MAX_MODELS : firstEntry.value.brief.selection_limit;
+    if (!Array.isArray(raw.model_ids) || raw.model_ids.length > limit || new Set(raw.model_ids).size !== raw.model_ids.length ||
+        raw.model_ids.some(id => !ID.test(id || "") || !firstEntry.value.models.some(model => model.id === id))) fail("invalid_selection");
+    ids = action === "stars" ? [...raw.model_ids].sort() : [...raw.model_ids];
+  }
+  const fingerprint = await h.hash(JSON.stringify({action, version: input.version, ids, note}));
+  let entry = firstEntry;
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const value = entry.value, participant = await linkedParticipant(value, tokenHash);
+    if (action !== "stars" && participant.role !== "primary") fail("primary_participant_required", 403);
+    await assertAccessible(env, value);
+    const prior = participant.receipts.find(item => item.operation === input.operation);
+    if (prior) {
+      if (prior.fingerprint !== fingerprint) fail("idempotency_conflict", 409);
+      return json({ok: true, ...projection(value, participant), receipt_id: prior.id, duplicate: true});
+    }
+    if (value.finalization) fail("selection_finalized", 409);
+    assertDeadline(value, participant);
+    assertVersion(value, input.version);
+    if (participant.revision !== input.revision) fail("revision_conflict", 409);
+    if (participant.receipts.length >= MAX_RECEIPTS) fail("submission_limit", 429);
+    let revisionRequests = value.revisionRequests || [], queueRequest = participant.queueRequest || null;
+    if (action === "revision-request") {
+      if (pendingRevision(value)) fail("revision_pending", 409);
+      if (revisionRequests.length >= MAX_REVISION_ROUNDS) fail("revision_limit_reached", 409);
+      await assertPaymentEditable(env, value, participant);
+      revisionRequests = [...revisionRequests, {id: h.randomId(), round: revisionRequests.length + 1,
+        note, requestedAt: now(), selectionVersion: selectionVersion(value), fulfilledAt: null}];
+      queueRequest = null;
+    }
+    if (action === "tbc") {
+      if (pendingRevision(value)) fail("revision_pending", 409);
+      await assertPaymentEditable(env, value, participant);
+      queueRequest = ids.length ? {state: "TBC", modelIds: ids, requestedAt: now(), expiresAt: deadlines(value).customerReturnAt,
+        selectionVersion: selectionVersion(value), confirmed: false, calendarChanged: false} : null;
+    }
+    const receipt = {id: h.randomId(), operation: input.operation, fingerprint, createdAt: now()};
+    const changed = {...participant, revision: participant.revision + 1,
+      starredModelIds: action === "stars" ? ids : participant.starredModelIds || [], queueRequest,
+      receipts: [...participant.receipts, receipt]};
+    assertDeadline(value, participant);
+    const next = await save(env, h, entry, {...value, revisionRequests,
+      participants: value.participants.map(p => p.id === participant.id ? changed : p)});
+    if (next) return json({ok: true, ...projection(next, changed), receipt_id: receipt.id});
+    entry = await read(env, h, value.id);
+  }
+  fail("revision_conflict", 409);
 }
 
 async function saveParticipant(request, env, h, firstEntry, tokenHash) {
   const input = responseInput(await h.body(request), firstEntry.value);
-  const fingerprint = await h.hash(JSON.stringify({ids: input.ids, note: input.note, noMatch: input.noMatch, status: input.status}));
+  const fingerprint = await h.hash(JSON.stringify({ids: input.ids, note: input.note, noMatch: input.noMatch, status: input.status,
+    ...(input.version > 1 ? {selectionVersion: input.version} : {}), ...(input.profile ? {profile: input.profile} : {})}));
   let entry = firstEntry;
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const value = entry.value, participant = await linkedParticipant(value, tokenHash);
@@ -486,29 +1084,30 @@ async function saveParticipant(request, env, h, firstEntry, tokenHash) {
     const old = participant.receipts.find(r => r.operation === input.operation);
     if (old) {
       if (old.fingerprint !== fingerprint) fail("idempotency_conflict", 409);
-      return json({ok: true, participant: participantProjection(participant), receipt_id: old.id, duplicate: true});
+      return json({ok: true, ...projection(value, participant), receipt_id: old.id, duplicate: true});
     }
+    if (value.finalization) fail("selection_finalized", 409);
+    assertDeadline(value, participant);
+    assertVersion(value, input.version);
     if (input.revision !== participant.revision) fail("revision_conflict", 409);
-    if (participant.role === "primary" && value.paymentLink && participant.status === "submitted" &&
-        sameModels(participant.response.modelIds, value.paymentLink.modelIds)) {
-      const payment = await paymentAuthority(env, value);
-      if (payment.verified_paid_thb > 0 || payment.proof_received === true || payment.status === "paid" ||
-          payment.remaining_thb < payment.total_thb) fail("selection_payment_locked", 409);
-    }
+    await assertPaymentEditable(env, value, participant);
     if (participant.receipts.length >= MAX_RECEIPTS) fail("submission_limit", 429);
     const updatedAt = now(), receipt = {id: h.randomId(), operation: input.operation, fingerprint, createdAt: updatedAt};
     const changed = {
       ...participant, revision: participant.revision + 1, status: input.status,
       response: {
         modelIds: input.ids, note: input.note, noMatch: input.noMatch,
-        submittedAt: input.status === "submitted" ? updatedAt : null, updatedAt,
+        submittedAt: input.status === "submitted" ? updatedAt : null, updatedAt, selectionVersion: selectionVersion(value),
       },
       receipts: [...participant.receipts, receipt],
+      ...(input.profile ? {profile: {nickname: "", contact: "", contactPermission: false, ...participant.profile,
+        ...input.profile, purpose: "this_request", source: "self_reported", updatedAt}} : {}),
     };
+    assertDeadline(value, participant);
     const next = await save(env, h, entry, {
       ...value, participants: value.participants.map(p => p.id === participant.id ? changed : p),
     });
-    if (next) return json({ok: true, participant: participantProjection(changed), receipt_id: receipt.id});
+    if (next) return json({ok: true, ...projection(next, changed), receipt_id: receipt.id});
     entry = await read(env, h, value.id);
   }
   fail("revision_conflict", 409);
@@ -517,15 +1116,20 @@ async function saveParticipant(request, env, h, firstEntry, tokenHash) {
 async function participantAction(request, env, h, parts) {
   const [id, action, photoId] = parts;
   const validRoute = action === "view" && parts.length === 2 && request.method === "GET" ||
+    action === "share-links" && parts.length === 2 && request.method === "GET" ||
     action === "payment" && parts.length === 2 && request.method === "GET" ||
     action === "media" && parts.length === 3 && request.method === "GET" ||
-    action === "save" && parts.length === 2 && request.method === "POST";
+    ["save", "finalize", "stars", "tbc", "revision-request", "share-link"].includes(action) && parts.length === 2 && request.method === "POST";
   if (!validRoute) fail("not_found", 404);
   const auth = request.headers.get("authorization") || "";
   if (!auth.startsWith("Bearer ") || !TOKEN.test(auth.slice(7))) fail("invalid_link", 401);
   const tokenHash = await h.hash(auth.slice(7)), entry = await read(env, h, id), value = entry.value;
   const participant = await linkedParticipant(value, tokenHash);
+  if (action === "share-links") return shareLinks(env, h, value, participant, auth.slice(7));
+  if (action === "share-link") return shareLink(request, env, h, entry, tokenHash, auth.slice(7));
   if (action === "save") return saveParticipant(request, env, h, entry, tokenHash);
+  if (action === "finalize") return finalizeParticipant(request, env, h, entry, tokenHash);
+  if (["stars", "tbc", "revision-request"].includes(action)) return updateParticipantSelection(request, env, h, entry, tokenHash, action);
   await assertAccessible(env, value);
   if (action === "view") return json({ok: true, ...projection(value, participant)});
   if (action === "payment") return participantPayment(env, value, participant);

@@ -1,6 +1,17 @@
 const ROOT = "public-job-board/v2";
 const KEY_RE = /^[A-Za-z0-9_-]{16,128}$/;
 const HASH_RE = /^[a-f0-9]{64}$/;
+const CONTACT_PREVIEW_TYPES = new Set([
+  "image/jpeg", "image/png", "image/webp", "image/gif",
+  "video/mp4", "video/quicktime", "video/webm",
+  "audio/mpeg", "audio/mp4", "audio/wav", "audio/x-wav", "audio/ogg", "audio/webm",
+]);
+
+function contactFilename(value, slot) {
+  const name = String(value || `attachment-${slot}`).replace(/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069/\\]/g, "_").slice(0, 160).trim();
+  // A stored filename must remain a header value even if malformed Unicode is present.
+  return encodeURIComponent((name || `attachment-${slot}`).replace(/[\ud800-\udfff]/g, "_")).replace(/['()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+}
 
 function response(data, status = 200) {
   return Response.json(data, { status, headers: { "cache-control": "no-store, private" } });
@@ -89,7 +100,7 @@ export async function handleBroadcastOwnerBridge(request, env, api) {
         const row = await api.getJson(env, key);
         if (row?.schema !== "mmd_public_job_board_v2.application" || row.job_id !== jobId ||
             key !== prefix + row.application_ref + ".json") fail("stored_record_invalid", 503);
-        return row;
+        return api.withCuratedApplication ? api.withCuratedApplication(env, row) : row;
       }));
       if (page.truncated && !page.cursor) fail("pagination_incomplete", 503);
       return response({ ok: true, job: api.ownerJobView(api.applyOwnerConfirmedJobCorrections(job)),
@@ -101,8 +112,21 @@ export async function handleBroadcastOwnerBridge(request, env, api) {
     const upload = application.uploads?.find(item => Number(item.slot) === Number(slot));
     const types = new Set(["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif", "video/mp4", "video/quicktime", "video/webm"]);
     const prefix = `${ROOT}/private-media/${jobId}/${applicationRef}/`;
-    if (!upload || !types.has(upload.content_type) || !upload.key?.startsWith(prefix) || !new RegExp(`^${slot}\\.[a-z0-9]+$`).test(upload.key.slice(prefix.length))) return response({ ok: false, error: "media_not_found" }, 404);
-    const headers = new Headers({ "content-type": upload.content_type, "cache-control": "no-store, private", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin", "accept-ranges": "bytes" });
+    const contact = application.application_kind === "direct_contact";
+    const contactKey = upload && /^APP-CONTACT-[a-f0-9]{64}$/.test(applicationRef) && Number(slot) <= 5 &&
+      upload.kind === "attachment" && /^DCA-[a-f0-9]{32}$/.test(upload.attachment_ref || "") &&
+      upload.key === `${prefix}${slot}-${upload.attachment_ref}.bin`;
+    const ordinaryKey = upload && types.has(upload.content_type) && upload.key?.startsWith(prefix) &&
+      new RegExp(`^${slot}\\.[a-z0-9]+$`).test(upload.key.slice(prefix.length));
+    if (!(contact ? contactKey : ordinaryKey)) return response({ ok: false, error: "media_not_found" }, 404);
+    // Callback attachments never become a general-purpose same-origin document host.
+    // Only decoder-safe media can render inline; documents, SVG and other files download.
+    const inline = !contact || CONTACT_PREVIEW_TYPES.has(upload.content_type);
+    const headers = new Headers({ "content-type": inline ? upload.content_type : "application/octet-stream", "cache-control": "no-store, private", "x-content-type-options": "nosniff", "cross-origin-resource-policy": "same-origin", "accept-ranges": "bytes" });
+    if (contact) {
+      headers.set("content-disposition", `${inline ? "inline" : "attachment"}; filename="attachment-${slot}"; filename*=UTF-8''${contactFilename(upload.name, slot)}`);
+      headers.set("content-security-policy", "default-src 'none'; sandbox");
+    }
     const rangeHeader = request.headers.get("range");
     let range;
     if (rangeHeader) {

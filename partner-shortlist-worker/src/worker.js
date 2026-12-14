@@ -7,6 +7,12 @@ import { MMD_2027_LOGO, MMD_2027_TOUCH_ICON } from '../../shared/mmd-2027-brand-
 const OWNER_PAGE = '/internal/admin/model-selections';
 
 export default {
+  async scheduled(_event, env) {
+    const response = await handleShortlist(new Request('https://curated-selection.internal/__internal/curated-finalization/drain', {
+      method: 'POST', headers: {'x-mmd-service-caller': 'partner-shortlist-worker'},
+    }), env);
+    if (!response.ok) throw new Error('curated_finalization_drain_unavailable');
+  },
   async fetch(request, env) {
     const path = new URL(request.url).pathname.replace(/\/+$/, '');
     let response;
