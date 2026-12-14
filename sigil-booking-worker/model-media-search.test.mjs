@@ -343,13 +343,31 @@ function mediaEnv(state = {}) {
     ALLOWED_ORIGINS: "https://mmdbkk.com,https://www.mmdbkk.com,https://sigil-booking.lovable.app,https://mmdprive.webflow.io",
     MMD_MODEL_ASSETS: { get: read, head: read } };
 }
+function mediaConsent(overrides = {}) {
+  return { id: "recMediaConsent001", fields: {
+    fldBPLNmVfbfjsNeN: [modelId], fldY8Jf7H70Tn1S93: "Public One",
+    fld3KMefCywUTNIoQ: "public_model", fldInXMklAz53CiCq: "accepted", fldHk2h9Rf6g5UlZw: "approved",
+    fldEkwim5KmCjA4rg: ["male", "female"], fldz20JiFUK9ubk1c: ["sport_activity"], fldQgqdiVPTMRfawj: ["sport_activity"],
+    fldjo1NpDcB0JXk91: "curated", fldcnCF3KrdAd4cfa: true, fldFm1ouEn5TlyLUo: true,
+    fldFM8T50S1zObdVP: "not_required", fldUMJEUVK3GNmomA: true, fldsD2K6T1UGyggvp: "granted",
+    fld8M8tXWQsDpsouB: "2026-09-22T09:00:00.000Z", fldbI0gUNjwtIUXd2: "mmd-public-promo-consent-v1-20260922",
+    fldB5TqIGAOvF01uj: "mmd_model_authenticated", fld1A7uvWaJIhwjOg: "", ...overrides,
+  } };
+}
 async function withMediaInventory(options, run) {
   const state = { assets: [item(mediaId)], modelFields: { can_work_public: true, status: "active" },
-    storageReads: [], modelReads: 0, registryReads: 0, ...options };
+    applications: [mediaConsent()], applicationReads: 0, storageReads: [], modelReads: 0, registryReads: 0, ...options };
   const original = globalThis.fetch;
   globalThis.fetch = async (input, init = {}) => {
     assert.ok(!init.method || init.method === "GET", "media reads must never mutate records");
     const url = new URL(input);
+    assert.equal(url.origin, "https://api.airtable.com", "media fixture must not contact external services");
+    if (url.pathname.endsWith("/tblwUa8ySWln8OfaJ")) {
+      state.applicationReads++;
+      assert.ok(init.signal instanceof AbortSignal, "consent authority must be time-bounded");
+      if (state.applicationDown) return new Response(null, { status: 503 });
+      return Response.json(state.applicationPayload || { records: state.applications });
+    }
     if (url.pathname.endsWith("/tblrpQXhHnbTU9RhW")) {
       state.registryReads++;
       return state.registryDown ? new Response(null, { status: 503 }) : Response.json({ records: state.assets });
@@ -364,6 +382,138 @@ async function withMediaInventory(options, run) {
   };
   try { await run(state); } finally { globalThis.fetch = original; }
 }
+
+test("known Profiles media URLs recheck withdrawn consent for GET, HEAD and Range before R2", async () => {
+  await withMediaInventory({ assets: [item(mediaId, { media_type: "profile_photo", asset_role: "profile_main" })],
+    inventory: [{ id: modelId, fields: { working_name: "Public One", can_work_public: true, status: "active" } }],
+  }, async state => {
+    const env = mediaEnv(state), headers = { origin: "https://www.mmdbkk.com" };
+    const search = () => worker.fetch(new Request("https://sigil.mmdbkk.com/sigil/api/models/search?scope=public&profile=1&customer_gender=male", { headers }), env);
+    const initial = await (await search()).json();
+    assert.equal(initial.items.length, 1);
+    const url = "https://sigil.mmdbkk.com/sigil/api/models/media/" + initial.items[0].approved_media[0].media_id;
+    const variants = [["GET", {}, 200], ["HEAD", {}, 200], ["GET", { range: "bytes=0-9" }, 206]];
+    for (const [method, extra, status] of variants) {
+      const response = await worker.fetch(new Request(url, { method, headers: { ...headers, ...extra } }), env);
+      assert.equal(response.status, status);
+      await response.arrayBuffer();
+    }
+    assert.equal(state.storageReads.length, 3);
+    Object.assign(state.applications[0].fields, { fldsD2K6T1UGyggvp: "revoked", fld1A7uvWaJIhwjOg: "2026-12-14T12:00:00Z", fldUMJEUVK3GNmomA: false });
+    assert.deepEqual((await (await search()).json()).items, []);
+    const reads = state.applicationReads;
+    for (const [method, extra] of variants) {
+      const response = await worker.fetch(new Request(url, { method, headers: { ...headers, ...extra } }), env);
+      assert.equal(response.status, 404);
+      assert.equal(response.headers.get("cache-control"), "private, no-store");
+      assert.equal(response.headers.get("access-control-allow-origin"), headers.origin);
+      assert.equal(response.headers.get("content-range"), null);
+      assert.equal(response.headers.get("location"), null);
+      if (method === "HEAD") assert.equal((await response.arrayBuffer()).byteLength, 0);
+      else assert.deepEqual(await response.json(), { ok: false, error: "media_not_found" });
+    }
+    assert.equal(state.applicationReads, reads + 3, "each known URL request rechecks current consent");
+    assert.equal(state.storageReads.length, 3, "withdrawal blocks every storage read");
+  });
+});
+
+test("direct media fails closed for missing, stale, mismatched or malformed consent authority", async () => {
+  const stalePayload = JSON.stringify({ mmd_nonmember_profile_image_consent: true,
+    mmd_nonmember_promo_roles: ["sport_activity"], mmd_public_promo_consent_version: "mmd-public-promo-consent-v1-20260922" });
+  const cases = [
+    ["missing application", { applications: [] }],
+    ["missing canonical link cannot use matching name", { applications: [mediaConsent({ fldBPLNmVfbfjsNeN: [] })] }],
+    ["different canonical Model", { applications: [mediaConsent({ fldBPLNmVfbfjsNeN: [secondModelId] })] }],
+    ["ambiguous canonical Model", { applications: [mediaConsent({ fldBPLNmVfbfjsNeN: [modelId, secondModelId] })] }],
+    ["unreviewed application", { applications: [mediaConsent({ fldInXMklAz53CiCq: "pending" })] }],
+    ["disjoint approved and consented roles", { applications: [mediaConsent({ fldQgqdiVPTMRfawj: ["everyday_companion"] })] }],
+    ["old consent version", { applications: [mediaConsent({ fldbI0gUNjwtIUXd2: "retired-version" })] }],
+    ["malformed timestamp", { applications: [mediaConsent({ fld8M8tXWQsDpsouB: "not-a-timestamp" })] }],
+    ["unknown consent source", { applications: [mediaConsent({ fldB5TqIGAOvF01uj: "legacy-import" })] }],
+    ["old payload cannot override withdrawal", { applications: [mediaConsent({ fldJ9ldETtMF2Qbqf: stalePayload,
+      fldsD2K6T1UGyggvp: "revoked", fld1A7uvWaJIhwjOg: "2026-12-14T12:00:00Z", fldUMJEUVK3GNmomA: false })] }],
+    ["consent source unavailable", { applicationDown: true }],
+    ["malformed consent inventory", { applicationPayload: { records: "invalid" } }],
+  ];
+  for (const [name, options] of cases) await withMediaInventory(options, async state => {
+    const response = await worker.fetch(mediaRequest(), mediaEnv(state));
+    assert.equal(response.status, 404, name);
+    assert.deepEqual(await response.json(), { ok: false, error: "media_not_found" }, name);
+    assert.equal(state.storageReads.length, 0, name);
+  });
+});
+
+function mediaViewerService(payload, status = 200) {
+  const state = { payload, status, calls: 0 };
+  return { state, env: {
+    AUTH_SERVICE_SIGIL_BOOKING_TO_MEMBER_PAGES: "s".repeat(32),
+    MEMBER_PAGES_WORKER: { fetch: async request => {
+      state.calls++;
+      const url = new URL(request.url);
+      assert.equal(url.origin + url.pathname, "https://member-pages.internal/__internal/booking/discovery-viewer");
+      assert.equal(url.searchParams.get("context"), "identity");
+      assert.equal(url.searchParams.get("tiers"), "1");
+      assert.equal(request.headers.get("x-mmd-booking-service-secret"), "s".repeat(32));
+      assert.equal(request.headers.get("cookie"), "__Host-mmd_liff_session=opaque");
+      assert.equal(request.headers.get("authorization"), null);
+      assert.equal(request.headers.get("x-member-ref"), null);
+      return Response.json(state.payload, { status: state.status });
+    } },
+  } };
+}
+
+test("media consent exception rejects client membership claims and verified identity without active membership", async () => {
+  await withMediaInventory({ applications: [] }, async state => {
+    const service = mediaViewerService({ ok: true, identity_binding_verified: true, memberRef: allowedViewerRef, tiers: ["public_member"] });
+    const forged = new Request(mediaRequest().url + "?member_ref=" + allowedViewerRef + "&tiers=public_member&membership_status=active", {
+      headers: { "x-member-ref": allowedViewerRef, "x-member-active": "true", authorization: "Bearer forged" },
+    });
+    assert.equal((await worker.fetch(forged, { ...mediaEnv(state), ...service.env })).status, 404);
+    assert.equal(service.state.calls, 0);
+    const identity = { ok: true, identity_binding_verified: true, memberRef: allowedViewerRef };
+    for (const [payload, status] of [
+      [identity, 200], [ { ...identity, tiers: [], membership_status: "active" }, 200],
+      [{ ...identity, tiers: ["unrecognized"] }, 200], [{ ...identity, identity_binding_verified: false, tiers: ["public_member"] }, 200],
+      [{ ...identity, memberRef: "recNotVerified", tiers: ["public_member"] }, 200], [{ ok: false }, 503],
+    ]) {
+      service.state.payload = payload; service.state.status = status;
+      const response = await worker.fetch(mediaRequest({ cookie: "__Host-mmd_liff_session=opaque; unrelated=not-forwarded" }), { ...mediaEnv(state), ...service.env });
+      assert.equal(response.status, 404);
+    }
+    assert.equal(service.state.calls, 6);
+    assert.equal(state.storageReads.length, 0);
+  });
+});
+
+test("verified public member media access preserves current Model and registry restrictions", async () => {
+  await withMediaInventory({ applications: [] }, async state => {
+    const identity = { ok: true, identity_binding_verified: true, memberRef: allowedViewerRef };
+    const service = mediaViewerService({ ...identity, tiers: ["public_member"] });
+    const env = { ...mediaEnv(state), ...service.env };
+    const headers = { cookie: "__Host-mmd_liff_session=opaque" };
+    for (const [method, extra, status] of [["GET", {}, 200], ["HEAD", {}, 200], ["GET", { range: "bytes=0-9" }, 206]]) {
+      const response = await worker.fetch(mediaRequest({ ...headers, ...extra }, method), env);
+      assert.equal(response.status, status);
+      await response.arrayBuffer();
+    }
+    assert.equal(service.state.calls, 3);
+    assert.equal(state.storageReads.length, 3);
+    assert.equal(state.applicationReads, 0, "verified member uses the existing member view rather than nonmember promotion consent");
+    state.modelFields.customer_discovery_policy_json = JSON.stringify({ schema_version: "model_customer_discovery_v1",
+      require_verified_customer: true, blocked_member_refs: [allowedViewerRef] });
+    assert.equal((await worker.fetch(mediaRequest(headers), env)).status, 404);
+    delete state.modelFields.customer_discovery_policy_json;
+    state.assets[0].fields.review_status = "revoked";
+    assert.equal((await worker.fetch(mediaRequest(headers), env)).status, 404);
+    state.assets[0].fields.review_status = "approved";
+    state.modelFields.status = "hidden";
+    assert.equal((await worker.fetch(mediaRequest(headers), env)).status, 404);
+    state.modelFields.status = "active";
+    service.state.payload = { ...identity, tiers: [] };
+    assert.equal((await worker.fetch(mediaRequest(headers), env)).status, 404, "current membership loss removes the exception");
+    assert.equal(state.storageReads.length, 3);
+  });
+});
 
 test("booking intake stores approved MMD media registry provenance and fails closed on unknown sources", async () => {
   const originalFetch = globalThis.fetch;
