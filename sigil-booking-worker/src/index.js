@@ -1,5 +1,6 @@
 import { currentPrivateAccess } from "./current-private-access.js";
 import { customerDiscoveryAllowed, resolveDiscoveryViewer, visibilityRequirements } from "./customer-discovery-policy.js";
+import { loadApprovedEligibility, projectApprovedPublicAudience, PUBLIC_AUDIENCE_POLICY } from "./public-profiles-catalog.js";
 import { buildBookingTelegramReplyMarkup, buildBookingTelegramText } from "./booking-telegram-formatter.js";
 // sigil-booking-worker/src/index.js
 // MMD Booking / SIGIL public booking resolver
@@ -127,6 +128,10 @@ async function handleModelSearch(req, env, url, memberContext = null) {
   const q = str(url.searchParams.get("q") || body.q || body.model_search_query || body.model_id_or_name || intent.preferred_model_name);
   const scopeToken = token(url.searchParams.get("scope") || body.scope || body.model_scope || "public");
   const scope = scopeToken === "private" ? "private" : scopeToken === "booking" ? "booking" : "public";
+  const customerGender = requestedPublicAudience(url, body, scope);
+  if (customerGender && (!env.AIRTABLE_API_KEY || !env.AIRTABLE_BASE_ID)) {
+    throw Object.assign(new Error("public_audience_unavailable"), { status: 503 });
+  }
   if (scope === "private" && (!env.AIRTABLE_API_KEY || !env.AIRTABLE_BASE_ID)) {
     return { ok: true, matched: false, blocked: true, reason: "private_requires_active_member", access_scope: "public_only", member_status: "unknown", items: [] };
   }
@@ -143,6 +148,17 @@ async function handleModelSearch(req, env, url, memberContext = null) {
   }
   // Booking may browse using Create Job's scope filters without a remembered name.
   // The same server access and model projection gates below still apply.
+
+  let audienceByModel = null;
+  if (customerGender) {
+    try {
+      audienceByModel = await loadApprovedEligibility(env, {
+        byModelId: true, strict: true, signal: AbortSignal.timeout(6000),
+      });
+    } catch {
+      throw Object.assign(new Error("public_audience_unavailable"), { status: 503 });
+    }
+  }
 
   const storedAccess = memberContext?.memberRecordId
     ? { member_record_id: memberContext.memberRecordId }
@@ -184,7 +200,8 @@ async function handleModelSearch(req, env, url, memberContext = null) {
     ? await resolveDiscoveryViewer(req, env, requirements) || viewerRef
     : viewerRef;
   const baseModels = records
-    .map((record) => sanitizeModelForBooking(record, {
+    .map((record) => {
+      const model = sanitizeModelForBooking(record, {
       scope,
       privateAllowed,
       viewerRef:policyViewer,
@@ -192,8 +209,12 @@ async function handleModelSearch(req, env, url, memberContext = null) {
       customerLane: intent.customer_lane,
       workLane: intent.work_lane,
       profileFilters: intent.profile_filters,
-      env,
-    }))
+        env,
+      });
+      if (!model || !customerGender) return model;
+      const audience = projectApprovedPublicAudience(audienceByModel.get(record.id));
+      return audience?.accepted_customer_genders.includes(customerGender) ? { ...model, ...audience } : null;
+    })
     .filter(Boolean);
 
   const allowed = [];
@@ -233,7 +254,25 @@ async function handleModelSearch(req, env, url, memberContext = null) {
     discovery_scope: scope,
     search_mode: intent.mode,
     policy_version: SIGIL_CUSTOMER_SEARCH_POLICY_VERSION,
+    ...(customerGender ? {
+      customer_gender: customerGender,
+      customer_gender_enforced: true,
+      public_audience_policy: PUBLIC_AUDIENCE_POLICY,
+    } : {}),
   };
+}
+
+function requestedPublicAudience(url, body, scope) {
+  const values = url.searchParams.getAll("customer_gender");
+  if (Object.hasOwn(body, "customer_gender")) values.push(body.customer_gender);
+  if (!values.length) return "";
+  if (url.searchParams.getAll("customer_gender").length > 1 || values.some((value) => !["male", "female"].includes(value)) || new Set(values).size !== 1) {
+    throw Object.assign(new Error("customer_gender_invalid"), { status: 400 });
+  }
+  if (scope !== "public" || url.searchParams.get("profile") !== "1") {
+    throw Object.assign(new Error("customer_gender_requires_public_profile"), { status: 400 });
+  }
+  return values[0];
 }
 
 async function handleBookingIntake(req, env, ctx, memberContext = null) {
@@ -617,6 +656,10 @@ export function projectPublicSearchModel(model = {}, rules = [], requestedAt = n
     "primary_media_id",
     "approved_media",
     "gallery_media",
+    "accepted_customer_genders",
+    "approved_roles",
+    "booking_mode",
+    "audience_visibility",
   ]) {
     if (Object.hasOwn(model, key)) projected[key] = model[key];
   }
@@ -1060,4 +1103,5 @@ function isRequestStatusSelectFailure(res, fields) { return Object.hasOwn(fields
 function withoutRequestStatus(fields) { const next = { ...fields }; delete next["Request Status"]; return next; }
 function publicUrlFromKey(env, key) { const base = str(env.MODEL_PUBLIC_ASSET_BASE_URL).replace(/\/+$/, ""); const k = str(key).replace(/^\/+/, ""); return base && k ? `${base}/${encodeURI(k)}` : ""; }
 function escHtml(v) { return str(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+
 
