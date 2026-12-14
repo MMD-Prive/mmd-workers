@@ -20,6 +20,17 @@ export async function handleByYourRequestAdmin(request, env, actor) {
   const path = new URL(request.url).pathname.replace(/\/+$/, '') || '/';
   if (path === PAGE) return renderPage(request);
   if (path === EVIDENCE_PATH) return proxyEvidence(request, env);
+  // Exact customer-request authority for the authenticated presentation generator.
+  if (request.method === 'GET' && new URL(request.url).searchParams.has('presentation_record')) {
+    if (actor.role !== 'owner') return json({ok:false,error:'OWNER_REQUIRED'},403);
+    const id = new URL(request.url).searchParams.get('presentation_record');
+    if (!/^rec[A-Za-z0-9]{14}$/.test(id)) return json({ok:false,error:'INVALID_REQUEST'},400);
+    try {
+      const item = recordToItem(await airtableGet(env,id));
+      if (!item || item.record_id !== id || !item.sourcing || !/^rec[A-Za-z0-9]{14}$/.test(item.canonical_client_id||'') || !/^req_[A-Za-z0-9_-]{12,80}$/.test(item.request_id||'')) return json({ok:false,error:'SOURCING_REQUEST_UNAVAILABLE'},409);
+      return json({ok:true,request:{record_id:id,request_id:item.request_id,canonical_client_id:item.canonical_client_id,audience:item.audience}});
+    } catch(error) { return json({ok:false,error:error.code||'REQUEST_QUEUE_UNAVAILABLE'},error.status||503); }
+  }
   if (request.method === 'GET' && new URL(request.url).searchParams.has('match_record')) {
     if (!['owner', 'admin'].includes(actor.role)) return json({ ok: false, error: 'UNAUTHORIZED' }, 403);
     const id = new URL(request.url).searchParams.get('match_record');
