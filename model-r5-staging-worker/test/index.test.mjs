@@ -114,7 +114,8 @@ test("only the dedicated staging documents are served and no backend is called o
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => { throw new Error("staging documents must not proxy APIs or identity"); };
   t.after(() => { globalThis.fetch = originalFetch; });
-  for (const path of [STAGING_ROOT, STAGING_ROOT + "/", STAGING_FOLD_ROOT, STAGING_FOLD_ROOT + "/job", STAGING_FOLD_ROOT + "/tart"]) {
+  for (const path of [STAGING_ROOT, STAGING_ROOT + "/", STAGING_FOLD_ROOT, STAGING_FOLD_ROOT + "/job", STAGING_FOLD_ROOT + "/tart",
+    ...["profile", "jobs", "more", "availability", "photos", "support"].map(view => STAGING_ROOT + "/" + view)]) {
     for (const method of ["GET", "HEAD"]) {
       const response = await worker.fetch(request(path, {
         method,
@@ -144,7 +145,7 @@ test("production routes, APIs and mutations remain closed outside explicit same-
     assert.equal(response.headers.get("set-cookie"), null, path);
   }
   for (const method of ["POST", "PATCH", "PUT", "DELETE", "OPTIONS"]) {
-    for (const path of [STAGING_ROOT, STAGING_FOLD_ROOT, STAGING_ASSET_PREFIX + "r5-home.css"]) {
+    for (const path of [STAGING_ROOT, STAGING_FOLD_ROOT, STAGING_ROOT + "/profile", STAGING_ROOT + "/jobs", STAGING_ROOT + "/more", STAGING_ASSET_PREFIX + "r5-home.css"]) {
       const response = await worker.fetch(request(path, { method }), enabled);
       const accountRestartWithoutOrigin = method === "POST" && path === STAGING_ROOT;
       assert.equal(response.status, accountRestartWithoutOrigin ? 403 : 405, method + " " + path);
@@ -160,12 +161,26 @@ test("Fold uses only staged assets and login while the verified browser retains 
   assert.ok(html.includes('data-r5-fold-root="' + STAGING_FOLD_ROOT + '"'));
   assert.ok(html.includes('data-r5-assets-prefix="' + STAGING_ASSET_PREFIX + '"'));
   assert.ok(html.includes('data-r5-login-path="' + STAGING_ROOT + '"'));
+  assert.ok(html.includes('data-r5-account-root="' + STAGING_ROOT + '"'));
   assert.ok(html.includes('src="' + STAGING_ASSET_PREFIX + 'r5-fold-runtime.js"'));
   assert.doesNotMatch(html, /idToken|model_record_id|line_user_id|__Host-modelqa|\/v1\/model\/session\/action/);
   const csp = response.headers.get("content-security-policy");
   assert.match(csp, /connect-src 'self'/);
   assert.doesNotMatch(csp, /unsafe-inline[^;]*;[^;]*script-src|https:/);
   assert.match(csp, /script-src 'self';/);
+});
+
+test("retained account pages stay gated by Stage configuration and cannot consume identity or job query overrides", async () => {
+  for (const path of ["profile", "jobs", "more", "availability", "photos", "support"].map(view => STAGING_ROOT + "/" + view)) {
+    for (const env of [{}, { MODEL_R5_FOLD_ENABLED: "false" }]) {
+      assert.equal((await worker.fetch(request(path), env)).status, 404);
+    }
+    for (const query of ["?session_id=session_A", "?liff_env=developing", "?lang=th&lang=en", "?lang=unknown", "?model_record_id=recOther"] ) {
+      const response = await worker.fetch(request(path + query), enabled);
+      assert.equal(response.status, 404, path + query);
+      assert.equal(response.headers.get("set-cookie"), null);
+    }
+  }
 });
 
 test("stage assets are hash-checked and fail closed before unapproved or corrupt bytes reach the browser", async () => {

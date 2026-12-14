@@ -659,6 +659,19 @@ export function isModelR5FoldEntry(request, env = {}) {
     || (!selectedJobReturnTo(request) && !selectedJobSessionId(request));
 }
 
+// Public account-page shell only. Canonical APIs still authenticate each data
+// request; a UI response grants no Model identity, permissions or account data.
+export function isModelR5AccountPage(request, env = {}) {
+  if (env?.MODEL_R5_FOLD_ENABLED !== "true") return false;
+  if (!["GET", "HEAD"].includes(request.method.toUpperCase())) return false;
+  const url = new URL(request.url);
+  if (!["https://mmdbkk.com", "https://www.mmdbkk.com"].includes(url.origin)) return false;
+  if (!/^\/sigil\/model\/dashboard\/(?:jobs|profile|availability|photos|support|more)\/?$/.test(url.pathname)) return false;
+  const params = [...url.searchParams];
+  return params.length === 0 || (params.length === 1 && params[0][0] === "lang"
+    && ["th", "en", "zh"].includes(params[0][1]));
+}
+
 export function liffPrimaryBootstrapHtml(request, env = {}) {
   const environment = resolveLiffEnvironmentFromRequest(request);
   const foldAfterVerify = isModelR5FoldEntry(request, env);
@@ -1553,6 +1566,7 @@ export default {
       if (modelConsoleReturnTo(request) && hasLiffPrimaryBootstrapCookie(request)) return liffPrimaryBootstrapResponse(request, env);
       if (resolveJobBoardContextFromRequest(request) && hasModelSessionCookie(request)) return authenticatedJobBoardResumeResponse(request);
       if (shouldResumeSelectedJobAfterBootstrap(request)) return liffPrimaryBootstrapResponse(request, env);
+      if (isModelR5AccountPage(request, env)) return digitalDashboardResponse(request);
       if (shouldHandoffToMiniApp(request)) return miniAppHandoff(request);
       const briefId = boundedParam(new URL(request.url), "brief_id");
       if ((path === `${UI_PREFIX}/briefs` || boundedParam(new URL(request.url), "briefs") === "1" || /^brf_[a-zA-Z0-9-]{10,70}$/.test(briefId)) && !isPwaLaunchRequest(request)) return modelLineBriefsPageResponse(request);
