@@ -42,6 +42,8 @@ test('shows exact authoritative Per Rename and searches customer name without wr
   assert.equal(body.items[0].customer_identity.per_rename,'คุณทดสอบ 8 สค 68');
   assert.equal(body.items[0].customer_identity.state,'per_rename');
   assert.equal(body.items[0].customer_identity.source,'line_ofc_per_rename_linked_client');
+  assert.equal(body.items[0].display_identity.state,'verified_per_rename');
+  assert.equal(body.items[0].display_identity.name,'คุณทดสอบ 8 สค 68');
   assert.ok(e.calls.every(call=>call.method==='GET'));
   assert.equal(e.calls.filter(call=>call.url.includes('tblwn6I9VWie5d7Ui')).length,1);
 });
@@ -79,6 +81,7 @@ test('historical source, quote, filename label and missing evidence survive with
   assert.equal(body.items[0].customer_identity.state,'unknown');
   assert.equal(body.items[0].customer_identity.per_rename,null);
   assert.equal(body.items[0].historical_provenance.export_name_hint,'ชื่อทดสอบ 8 สค 68');
+  assert.deepEqual(body.items[0].display_identity,{name:'ชื่อทดสอบ 8 สค 68',state:'line_export_pending',source:'historical_provenance.source_ref',export_name:'ชื่อทดสอบ 8 สค 68'});
   assert.equal(body.items[0].historical_provenance.query,'ข้อความต้นฉบับ');
   assert.equal(body.items[0].historical_provenance.conversation_date,'2025-07-28T12:36:15Z');
   assert.equal(body.items[0].missing_original,true);
@@ -119,4 +122,51 @@ test('normal browsing resolves only visible client IDs; name search still finds 
   const found=await listStory(e,'?limit=1&q='+encodeURIComponent('ชื่อคนที่สอง'));
   assert.equal(found.total,1);
   assert.equal(found.items[0].customer_identity.per_rename,'ชื่อคนที่สอง');
+});
+
+
+test('all 46 imported LINE requests show original filename names on the first 50-row page without identity lookup or writes', async () => {
+  const rows = Array.from({length:46}, (_,i)=>requestRow('recHistorical'+i, {
+    source:'line_history_import',original_channel:'line_oa',archival:true,
+    canonical_client_id:null,line_user_id:null,
+    historical_provenance:{source_ref:(i+1)+'_20240101_20261025_ชื่อทดสอบ '+i+'.csv parsed CSV row 12',conversation_date:'2026-10-20T00:00:00Z',query:'สอบถามโมเดล'},
+    identity_evidence:i===0?[{name:'ชื่อจากบันทึก',verification_state:'confirmed',source:'LINE message',conversation_date:'2026-10-20T00:00:00Z'}]:[]
+  }));
+  // Even an identical authoritative name is not permission to match a request
+  // lacking a stable LINE or canonical ID.
+  const e=storyEnv(rows,[indexRow('ชื่อทดสอบ 0')],[{id:clientId,fields:{'Client Name':'ชื่อทดสอบ 0','LINE User ID':lineUserId}}]);
+  const body=await listStory(e,'?limit=50');
+  assert.equal(body.total,46);
+  assert.equal(body.items.length,46);
+  assert.equal(body.has_more,false);
+  for(const item of body.items){
+    assert.equal(item.display_identity.state,'line_export_pending');
+    assert.equal(item.display_identity.name,item.historical_provenance.export_name_hint);
+    assert.equal(item.customer_identity.per_rename,null);
+    assert.equal(item.canonical_client_id,null);
+  }
+  assert.equal(e.calls.length,1);
+  assert.equal(e.calls[0].method,'GET');
+  assert.equal((await listStory(e,'?limit=50&name_state=line_export_pending')).total,46);
+  assert.equal((await listStory(e,'?limit=50&name_state=verified_per_rename')).total,0);
+  assert.ok(e.calls.every(call=>call.method==='GET' && new URL(call.url).pathname.endsWith('/MMD%20%E2%80%94%20Console%20Inbox')));
+});
+test('name-state filter distinguishes verified Per Rename from historical name even when texts are identical', async () => {
+  const pending=requestRow('recHistory',{source:'line_history_import',archival:true,canonical_client_id:null,line_user_id:null,historical_provenance:{source_ref:'1_20240101_20261025_ชื่อเดียวกัน.csv row 12',query:'สอบถาม',conversation_date:'2026-10-20T00:00:00Z'}});
+  const verified=requestRow('recVerified',{canonical_client_id:clientId,line_user_id:lineUserId});
+  const e=storyEnv([pending,verified],[indexRow('ชื่อเดียวกัน')],[{id:clientId,fields:{'Client Name':'ชื่อเดียวกัน','LINE User ID':lineUserId}}]);
+  const result=await listStory(e,'?name_state=verified_per_rename');
+  assert.equal(result.total,1);
+  assert.equal(result.items[0].record_id,'recVerified');
+  const archive=await listStory(e,'?name_state=line_export_pending');
+  assert.equal(archive.total,1);
+  assert.equal(archive.items[0].record_id,'recHistory');
+  assert.equal(archive.items[0].display_identity.name,result.items[0].display_identity.name);
+  assert.equal(archive.items[0].canonical_client_id,null);
+  assert.ok(e.calls.every(call=>call.method==='GET'));
+});
+test('admin HTML has distinct customer name statuses and a 50-row default page', async () => {
+  const r=await handleByYourRequestAdmin(new Request('https://admin.test/internal/admin/my-mmd/your-request'),{},actor);
+  const html=await r.text();
+  for(const expected of ['ชื่อจากไฟล์ LINE · รอยืนยัน','Per Rename ที่ยืนยันแล้ว','id="name-state"','const limit = 50','name-state.pending','name-state.verified']) assert.ok(html.includes(expected),expected);
 });
