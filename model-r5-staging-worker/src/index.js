@@ -15,7 +15,8 @@ export const STAGING_LINE_URL = `https://miniapp.line.me/${PUBLISHED_MODEL_LIFF_
 
 const WORKER_NAME = "model-r5-staging-worker";
 const LIFF_SDK = "https://static.line-scdn.net/liff/edge/2/sdk.js";
-const sessionIdPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+// Preserve the selector contract already enforced by the Model API and Fold.
+const sessionIdPattern = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/;
 // Match only the existing host-only navigation hint. Identity and selected-job
 // cookies retain their existing values, paths and authority.
 const CLEAR_PRIMARY_BOOTSTRAP_HINT = "mmd_liff_boot=; Path=/; Max-Age=0; Secure; SameSite=Lax";

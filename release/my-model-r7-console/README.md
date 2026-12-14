@@ -40,3 +40,26 @@ No real job, model profile, payment or identity was mutated.
 Actual LINE mobile acceptance remains required before Production promotion.
 The prior Stage version and both current Production versions are recorded for
 rollback. Deployed Stage readback will be recorded separately after upload.
+
+## Follow-up from live Console inspection
+
+On 14 December 2026 the deployed Stage version
+`b22b2a74-674b-42db-a3d0-23df4d12dd49` was confirmed active at 100%, with the
+original r5 operational Console and Stage-only Model navigation. Both Production
+versions above remained unchanged. The existing browser Verify tab still showed
+`line_connection_failed`; authenticated native LINE acceptance is not claimed.
+
+The live unauthenticated Console exposed a remaining CSS conflict: the original
+skin's important work-layout rule overrode the controller's `hidden` attribute.
+The presentation adapter now hides the actual inactive view without changing
+the locked CSS or original action controller. The adapter also preserves the
+existing API's session-selector grammar (including `.` / `:` and up to 160
+characters) through Jobs, Console and Verify, and destroys travel state on its
+actual work-view owner when leaving the page.
+
+The five affected integration/runtime suites passed **98/98**, with no failures
+or skips, against the saved live baseline. Actions use offline mock APIs only.
+The new source has been built with esbuild 0.25.4; `follow-up-validation.json`
+records its hash and the current Stage rollback target. This follow-up has not
+been deployed. Its CSS behavior still needs a fresh browser check after the
+Stage release; the prior live observation is not evidence for the new bytes.
