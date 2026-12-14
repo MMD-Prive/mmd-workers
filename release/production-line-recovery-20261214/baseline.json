@@ -1,0 +1,66 @@
+{
+  "schema": "mmd-production-line-recovery-readiness-v1",
+  "capturedAt": "2026-12-14T15:45:03.857Z",
+  "sourceCommit": "b9ca3f538997e5f3fbec05584be3481527041cec",
+  "releaseScope": "Production expired LINE token recovery only; not yet approved for activation",
+  "workers": [
+    {
+      "worker": "member-pages-worker",
+      "version": "4d199266-9b74-4f82-b2eb-f87b3450b1df",
+      "number": 622,
+      "deployment": "9d69109d-9a14-42b2-a708-7f35dffb625c",
+      "deployedAt": "2026-12-13T11:07:52.477603Z",
+      "moduleCount": 65,
+      "moduleInventorySha256": "31aa64bae768495f56cb8429b1ba72eb4534228028eb3e041e231381475babd5",
+      "bindingCount": 62,
+      "bindingsSha256": "ef45ff040050988e0377c6f1eaa9770b123c0642773d3cdd4513ea4daf273e15",
+      "runtime": {
+        "migration_tag": "v6-customer-request-quota",
+        "compatibility_date": "2026-06-20",
+        "usage_model": "standard"
+      },
+      "runtimeSha256": "e62dd21615f08004cd45fcc804012955f03a835102e9162abb498c0f47f5f0c4",
+      "handlersSha256": "e0c0620e358be67a0ac2b0597606ce7e4522f53a79da4aa9f30534775d167ed3",
+      "settingsSha256": "64bfe298292f3e431ce454854488e9b3c70db5e6811bcd6679b49fbe49e9a6ff",
+      "routeCount": 0,
+      "routesSha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "targetModule": {
+        "name": "model-console-live-entrypoint.js",
+        "type": "application/javascript+module",
+        "sha256": "dff5f64c9d9df5c33cc47db42c891e0b4248cabafbe85cc77ac90480dc3484ab",
+        "characters": 5472104,
+        "afterSha256": "cf3bb87dfbf2ce0958e08e190cfb93e9caec3e499b1773bcc7b2fb53ecf814a0"
+      },
+      "candidateInventorySha256": "5866b62e36aa2f22dfa317436ba099fe236fd3cb7793c16c8a638acda03f1555"
+    },
+    {
+      "worker": "member-dashboard-chat-worker",
+      "version": "7a929856-c1ad-47f7-af0a-c53fa44068a9",
+      "number": 868,
+      "deployment": "6a204d53-93ac-469e-87b9-f444a3a5e473",
+      "deployedAt": "2026-12-13T11:08:05.893053Z",
+      "moduleCount": 22,
+      "moduleInventorySha256": "a31579e094fbda09bbbdfd7ba5ad92bc37d5e183db746b5f2facc6dfd1257c39",
+      "bindingCount": 119,
+      "bindingsSha256": "e533148010faf3a115109342b14055162df22e205bb4ce75de726b1c25e9bc07",
+      "runtime": {
+        "migration_tag": "v3-svip-photo-reveal-mode-audit",
+        "compatibility_date": "2026-07-02",
+        "usage_model": "standard"
+      },
+      "runtimeSha256": "3efcf713ae804a4aaf3989762211b33ae1e6ca320d6e1c7824eeb0c8c7e3893e",
+      "handlersSha256": "678fca26c22555971d749ba92488d9d1add7b50a3c0278e3d31cdbc3d408cc55",
+      "settingsSha256": "b166a13c58bdd115b0ec2565de10f2aae23749baa2e9844277099d75f8e7623b",
+      "routeCount": 68,
+      "routesSha256": "64bc04ee82e9061cc79a0e8de8f5d15c3885bb1c72a3c46e9bb28eb32a7e832a",
+      "targetModule": {
+        "name": "liff-home-return-shell.mjs",
+        "type": "application/javascript+module",
+        "sha256": "268550a7f9d4d897be21e89f3d24fa959a500368b1fc72027bbf9faf3d72c541",
+        "characters": 107000,
+        "afterSha256": "8cde5187628bb3d4184ce295c7b541de8b4287b29c5d281fa7a330dc7a4119cd"
+      },
+      "candidateInventorySha256": "cfc3c2c143586ccd5fbc50b0c6663683bfbf5c9b40393160097627e9c03a1342"
+    }
+  ]
+}
