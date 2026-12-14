@@ -1,5 +1,6 @@
 import { modelLiffDigitalBootstrapHtml } from "../../model-dashboard-presentation-worker/src/model-liff-digital-shell.js";
 import { isR5FoldPath, renderR5Shell, serveR5Asset } from "../../model-console-page-worker/src/r5-routes.js";
+import { attachModelAccountRecovery, modelAccountResetResponse } from "../../model-dashboard-presentation-worker/src/model-account-recovery.js";
 
 export const STAGING_ORIGIN = "https://mmdbkk.com";
 export const STAGING_ROOT = "/sigil/model/dashboard/r5-qa";
@@ -20,7 +21,7 @@ const FOLD_CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsaf
 // artwork/fonts. The Fold document uses the narrower, same-origin policy above.
 const VERIFY_CSP = "default-src 'none'; script-src 'self' https://static.line-scdn.net 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://s3.amazonaws.com https://cdn.prod.website-files.com; font-src 'self' https://cdn.prod.website-files.com; connect-src 'self' https://*.line.me https://*.line-scdn.net; frame-src https://access.line.me https://liff.line.me https://miniapp.line.me; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
 
-export function stagingVerifyHtml() {
+export function stagingVerifyHtml({ chooseAccount = false } = {}) {
   const html = modelLiffDigitalBootstrapHtml({
     liffId: PUBLISHED_MODEL_LIFF_ID,
     fallback: STAGING_VERIFY_URL,
@@ -29,7 +30,12 @@ export function stagingVerifyHtml() {
     mode: "primary",
     foldAfterVerify: true,
   });
-  return adaptStagingVerifyHtml(html);
+  return attachModelAccountRecovery(adaptStagingVerifyHtml(html), {
+    enabled: true,
+    verifyUrl: STAGING_LOGIN_REDIRECT_URI,
+    resetUrl: STAGING_VERIFY_URL,
+    chooseAccount: chooseAccount === true,
+  });
 }
 
 export function adaptStagingVerifyHtml(html) {
@@ -40,12 +46,14 @@ export function adaptStagingVerifyHtml(html) {
   // carries flow=verify inside liff.state through the configured primary root.
   const initialize = "      await initializeLine();";
   const stageLogin = `${initialize}
+      /* model-r5-staging-external-login */
       if(typeof window.liff.isLoggedIn!=="function"||typeof window.liff.isInClient!=="function")throw new Error("line_sdk_unavailable");
       if(window.liff.isLoggedIn()!==true){
         if(window.liff.isInClient()!==false)throw new Error("line_connection_failed");
         if(typeof window.liff.login!=="function")throw new Error("line_sdk_unavailable");
         window.liff.login({redirectUri:${JSON.stringify(STAGING_LOGIN_REDIRECT_URI)}});return;
-      }`;
+      }
+      /* end-model-r5-staging-external-login */`;
   const destination = 'var dashboard=new URL("/sigil/model/console/fold",window.location.origin);';
   if (html.split(initialize).length !== 2 || html.split(destination).length !== 2) {
     throw new Error("model_r5_verify_template_mismatch");
@@ -85,6 +93,9 @@ export default {
     const fold = isR5FoldPath(url.pathname, STAGING_FOLD_ROOT);
     const asset = url.pathname.startsWith(STAGING_ASSET_PREFIX);
     if (!verify && !fold && !asset) return reply(request, "Not Found", 404);
+    if (verify && request.method.toUpperCase() === "POST") {
+      return modelAccountResetResponse(request, { enabled: true, origin: STAGING_ORIGIN, path: url.pathname });
+    }
     if (!["GET", "HEAD"].includes(request.method)) {
       const response = reply(request, "Method Not Allowed", 405);
       response.headers.set("Allow", "GET, HEAD");
@@ -100,7 +111,7 @@ export default {
       return new Response(request.method === "HEAD" ? null : response.body, { status: response.status, headers });
     }
     if (verify) {
-      const response = reply(request, stagingVerifyHtml(), 200, "text/html; charset=utf-8", VERIFY_CSP);
+      const response = reply(request, stagingVerifyHtml({ chooseAccount: url.searchParams.get("account") === "change" }), 200, "text/html; charset=utf-8", VERIFY_CSP);
       // The unchanged primary root must run liff.init when LINE returns there.
       // Its short navigation hint may survive a previous entry; it is not auth.
       response.headers.set("Set-Cookie", CLEAR_PRIMARY_BOOTSTRAP_HINT);
