@@ -1,8 +1,19 @@
 import { createR5OriginalApi } from "./r5-original-api.js";
+export { prepareR5OriginalEntry } from "./r5-original-entry.js";
 
 const productionRoot = "/sigil/model/console/fold";
 const stagingRoot = "/sigil/model/dashboard/r5-qa/fold";
 const sessionPattern = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/;
+
+// This is the original component's normalized empty VIEW, not a backend job
+// or an eligibility decision. The existing Public palette is the same visual
+// fallback used by the approved Login; SĪGIL still follows an authorized job.
+export function withOriginalNoJobSkin(view) {
+  if (view?.has_active_job !== false || view.session_id !== null || view.state !== null ||
+      view.normalized_state !== null || view.route !== null || view.skin_world !== "neutral" ||
+      !Array.isArray(view.allowed_actions) || view.allowed_actions.length !== 0) return view;
+  return Object.freeze({ ...view, skin_world: "curated" });
+}
 
 // Deployment configuration comes from the Worker shell, never a world,
 // identity, API origin or permission supplied in a query string.
@@ -56,6 +67,9 @@ export function originalVerifyUrl(deployment, location, chooseAccount = false) {
 // Reuse the original React route components. Only their transport and the
 // page/session boundary change; no replacement Home, profile or dock is built.
 export function installR5OriginalBoundary(deployment, bindings, window = globalThis.window) {
+  // Only the original known-no-job sentinel changes its visual preset. All
+  // session IDs, actions, states and backend responses remain unchanged.
+  bindings.setNoJobView(withOriginalNoJobSkin);
   let leaving = false, cleared = false;
   const clear = () => {
     if (cleared) return;
