@@ -54,3 +54,16 @@ test('admin bridge forwards authenticated video range and preserves partial resp
  const r=await handleAdminBroadcastRead(new Request('https://mmdbkk.com/v1/admin/jobs/broadcast/JOB-TEST/candidates/APP-TEST/media/9',{headers:{range:'bytes=1-2'}}),env,{id:'test-admin',role:'admin'});
  assert.equal(r.status,206);assert.equal(r.headers.get('content-range'),'bytes 1-2/4');assert.equal(r.headers.get('content-length'),'2');assert.equal(r.headers.get('cache-control'),'no-store, private');assert.deepEqual([...new Uint8Array(await r.arrayBuffer())],[2,3]);
 });
+
+test('confidential callback has a separate owner review label, message and no profile-sharing implication',async()=>{
+ const f=fixture();
+ const a=structuredClone(f.application);a.application_kind='direct_contact';a.workflow_status='direct_contact_pending_owner';a.applicant.direct_contact_message='callback only';a.applicant.share_profile_consent=false;a.uploads=[];
+ f.rows.set(f.appKey,JSON.stringify(a));
+ const res=await f.read();assert.equal(res.status,200);
+ const row=(await res.json()).candidates[0];
+ assert.equal(row.application_kind,'direct_contact');assert.equal(row.applicant.direct_contact_message,'callback only');assert.equal(row.applicant.share_profile_consent,false);
+ assert.equal((await f.read('/APP-TEST-ONE/media/1')).status,404);
+ const html=jobBoardCandidateReview();assert.match(html,/ขอติดต่อส่วนตัว · ไม่ใช่ใบสมัคร/);assert.match(html,/message.textContent=profile.direct_contact_message/);assert.match(html,/ห้ามใช้เพื่อเสนอโปรไฟล์แก่ลูกค้า/);
+ assert.doesNotThrow(()=>new Function(html.match(/<script>([\s\S]*)<\/script>/)[1]));
+ assert.equal(f.writes(),0);
+});
