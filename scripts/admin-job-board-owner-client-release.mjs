@@ -18,7 +18,7 @@ export const BASELINE_MODULE_SHA256 = '3716cd130922d49e5e98ab59078fed3244b17517d
 export const BASELINE_SOURCE = '7cc51b7b48fa91107627ed5d328e6106cf88492b';
 export const PRESERVED_SOURCE = '691baa4bf885a916ef78bacb6960ba05199e27e4';
 export const BASELINE_RELEASE = '7a45c686955d7b0f4b9d741e3c9b78eac12e03f1';
-export const RUNTIME_PATHS = Object.freeze(['admin-worker/src/by-your-request-admin.js', 'admin-worker/src/job-board-owner-request-create.js']);
+export const RUNTIME_PATHS = Object.freeze(['admin-worker/src/by-your-request-admin.js', 'admin-worker/src/job-board-owner-request-create.js', 'admin-worker/src/applicant-matching-page.js']);
 export const digest = x => createHash('sha256').update(x).digest('hex');
 const run = (command, args, options = {}) => execFileSync(command, args, { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 32 * 1024 * 1024, ...options });
 const git = (repo, ...args) => run('git', args, { cwd: repo });

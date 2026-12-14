@@ -16,16 +16,17 @@ test('the owner overlay requires the exact verified matching deployment', () => 
   assert.throws(() => validateBaseline({ ...version, annotations: { ...version.annotations, 'workers/commit_sha': PRESERVED_SOURCE } }, deployment));
 });
 
-test('two new request modules preserve the prior matching fix and all unrelated source', () => {
+test('request creation and bound matching UI preserve the prior matching backend and all unrelated source', () => {
   const root = mkdtempSync(join(tmpdir(), 'owner-client-source-test-'));
   const sourceSha = execFileSync('git', ['rev-parse', 'HEAD']).toString().trim();
   try {
     const prepared = prepareOwnerClientSource({ directory: join(root, 'source'), sourceSha,
       readRuntime: path => Buffer.from('export const fixture = ' + JSON.stringify(path) + ';\n') });
-    assert.deepEqual(prepared.manifest.runtime_paths, ['admin-worker/src/by-your-request-admin.js', 'admin-worker/src/job-board-owner-request-create.js']);
-    for (const path of ['admin-worker/src/applicant-matching.js', 'admin-worker/src/applicant-matching-page.js']) {
+    assert.deepEqual(prepared.manifest.runtime_paths, ['admin-worker/src/by-your-request-admin.js', 'admin-worker/src/job-board-owner-request-create.js', 'admin-worker/src/applicant-matching-page.js']);
+    for (const path of ['admin-worker/src/applicant-matching.js']) {
       assert.deepEqual(readFileSync(join(prepared.directory, path)), execFileSync('git', ['show', PRESERVED_SOURCE + ':' + path]));
     }
+    assert.equal(readFileSync(join(prepared.directory, 'admin-worker/src/applicant-matching-page.js'), 'utf8'), 'export const fixture = "admin-worker/src/applicant-matching-page.js";\n');
     for (const path of ['admin-worker/wrangler.toml', 'admin-worker/src/admin-login-hero-worker.js', 'admin-worker/src/job-board-candidate-review.js', 'admin-worker/src/credential-bound-admin-session.js']) {
       assert.deepEqual(readFileSync(join(prepared.directory, path)), execFileSync('git', ['show', BASELINE_SOURCE + ':' + path], { maxBuffer: 32 * 1024 * 1024 }));
     }
