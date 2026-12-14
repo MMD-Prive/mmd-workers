@@ -18,7 +18,7 @@ ${smartHeader} :is(.mmdh-header-inner,.mmdg-inner){width:100%!important;max-widt
 ${smartHeader} :is(.mmd5-brand,.bh-mark){border:0!important;border-radius:0!important;padding:0!important;background:transparent!important;box-shadow:none!important}
 ${smartHeader} :is(.mmdh-primary-nav,.mmdg-nav)>a{color:#fff8ed!important;-webkit-text-fill-color:#fff8ed!important}
 ${smartHeader} :is(.mmdh-mobile-menu,.mmdg-mobile-menu){background:#f9f4ee!important}
-${smartHeader} :is(.mmdh-mobile-menu,.mmdg-mobile-menu) :is(a,a span){color:#392833!important;-webkit-text-fill-color:#392833!important}
+${smartHeader} :is(.mmd5-panel,.mmdh-mobile-menu,.mmdg-mobile-menu) :is(a,a span){color:#392833!important;-webkit-text-fill-color:#392833!important}
 ${smartHeader} :is(.mmd5-panel,.mmdh-mobile-menu,.mmdg-mobile-menu){box-sizing:border-box!important;max-height:calc(var(--mmd5-viewport-height,100vh) - var(--mmd5-header-height,58px) - 16px - env(safe-area-inset-bottom,0px))!important;overflow-y:auto!important;overscroll-behavior:contain}
 ${smartHeader} :is(.mmdh-mobile-menu,.mmdg-mobile-menu){position:absolute!important;top:100%!important;left:0!important;right:0!important;width:100%!important}
 ${smartHeader} :is(.mmdh-mobile-menu,.mmdg-mobile-menu)[hidden],${smartHeader} .mmd5-menu:not([open])>.mmd5-panel{display:none!important}
