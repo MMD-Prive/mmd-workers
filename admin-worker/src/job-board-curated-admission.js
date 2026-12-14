@@ -200,7 +200,7 @@ async function copyMedia(env, input, source, upload) {
     return;
   }
   await createRecord(env, ASSETS, {
-    [A.assetId]: assetId, [A.applicationId]: applicationId(input.transfer_id), [A.kind]: upload.kind, [A.role]: upload.role,
+    [A.assetId]: assetId, [A.applicationId]: applicationId(input.transfer_id), [A.kind]: upload.kind === 'clip' ? 'video' : upload.kind, [A.role]: upload.role,
     [A.fileName]: `job-board-${upload.slot}.${upload.ext}`, [A.contentType]: upload.content_type, [A.fileSize]: upload.bytes,
     [A.bucket]: 'mmd-private-public-model-uploads', [A.objectKey]: key, [A.uploadStatus]: 'attached',
     [A.reviewStatus]: source.approvedPhotos.some(photo => photo.slot === upload.slot && photo.sha256 === upload.sha256) ? 'approved' : 'pending_review',

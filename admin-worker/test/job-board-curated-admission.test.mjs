@@ -14,6 +14,8 @@ const EXISTING_MODEL = 'rec00000000000009';
 const LINE = `U${'a'.repeat(32)}`;
 const TABLE = 'tblwUa8ySWln8OfaJ';
 const ASSETS = 'tblEhg3dsFzPERpNQ';
+// PublicModelAssets.kind single-select choices observed in Airtable on 2026-12-15.
+const ASSET_KIND_CHOICES = new Set(['photo', 'document', 'video']);
 const clone = value => JSON.parse(JSON.stringify(value));
 const json = (body, status = 200, headers = {}) => Response.json(body, { status, headers });
 
@@ -38,18 +40,20 @@ function bucket() {
   };
 }
 
-async function fixture({ verified = false, clip = false } = {}) {
+async function fixture({ verified = false, clip = false, compcard = false } = {}) {
   const sourceBucket = bucket(), targetBucket = bucket();
   const transfer = `jbc_${(await notificationDigest(`${JOB}:${APP}`)).slice(0, 32)}`;
   const id = `pma_jb_${transfer.slice(4)}`;
   const original = { schema: 'mmd_public_job_board_v2.application', job_id: JOB, application_ref: APP, submission_status: 'submitted', workflow_status: 'candidate_pending_owner',
     created_at: new Date(Date.now() - 60000).toISOString(), applicant: { nickname: 'Niran', phone: '0812345678', line_id: 'unverified-alias', share_profile_consent: true, age: 25, height_cm: 180, weight_kg: 75, area: 'สาทร', work_scope: 'งานอีเวนต์' },
     identity: { identity_class: verified ? 'VERIFIED_LINE_MODEL' : 'UNVERIFIED_CANDIDATE', verified_model_record_id: verified ? EXISTING_MODEL : null }, uploads: [] };
-  for (const [slot, contentType, ext, data] of [[1, 'image/jpeg', 'jpg', new Uint8Array([255, 216, 255, 32, 42])], ...(clip ? [[9, 'video/mp4', 'mp4', new Uint8Array([0, 0, 0, 20, 102, 116, 121, 112])]] : [])]) {
+  for (const [slot, contentType, ext, data] of [[1, 'image/jpeg', 'jpg', new Uint8Array([255, 216, 255, 32, 42])],
+    ...(clip ? [[9, 'video/mp4', 'mp4', new Uint8Array([0, 0, 0, 20, 102, 116, 121, 112])]] : []),
+    ...(compcard ? [[10, 'image/jpeg', 'jpg', new Uint8Array([255, 216, 255, 51, 61])]] : [])]) {
     const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].map(x => x.toString(16).padStart(2, '0')).join('');
     const key = `public-job-board/v2/private-media/${JOB}/${APP}/${slot}.${ext}`;
     await sourceBucket.put(key, data, { httpMetadata: { contentType } });
-    original.uploads.push({ slot, key, kind: slot === 9 ? 'clip' : 'photo', bytes: data.length, content_type: contentType, sha256: hash });
+    original.uploads.push({ slot, key, kind: slot === 9 ? 'clip' : slot === 10 ? 'document' : 'photo', bytes: data.length, content_type: contentType, sha256: hash });
   }
   const proof = { schema: 'mmd_job_board_curated_finalization_v1', presentation_id: PRESENTATION, finalization_id: FINAL, finalized_at: new Date().toISOString(), selected: [],
     released: [{ job_id: JOB, application_ref: APP }], source_candidates: [{ job_id: JOB, application_ref: APP, photos: [{ slot: 1, sha256: original.uploads[0].sha256 }] }] };
@@ -76,6 +80,7 @@ async function fixture({ verified = false, clip = false } = {}) {
     if (method === 'POST') {
       const input = JSON.parse(init.body); assert.equal(input.typecast, false);
       const fields = clone(input.records[0].fields);
+      if (parts[2] === ASSETS && !ASSET_KIND_CHOICES.has(fields[A.kind])) return json({ error: { type: 'INVALID_MULTIPLE_CHOICE_OPTIONS' } }, 422);
       if (parts[2] === 'Models') { modelCreates++; fields.model_record_id = fields.fldVWbT0gsSe0hn7Q; fields.working_name = fields.fldShiT60bmCxFxRu; }
       const row = { id: `rec${String(record++).padStart(14, '0')}`, fields }; table.set(row.id, row);
       return json({ records: [clone(row)] }, 201);
@@ -141,11 +146,49 @@ test('concurrent retries reuse one accepted application and stable model, with v
     const payload = JSON.parse(f.application.fields[F.payloadJson]); assert.equal(payload.admission_round, 'R2'); assert.equal(payload.shortlist_review.repeat_review_required, false); assert.equal(payload.phone, undefined);
     const assets = [...f.tables.get(ASSETS).values()];
     assert.equal(assets.find(a => a.fields[A.kind] === 'photo').fields[A.reviewStatus], 'approved');
-    assert.equal(assets.find(a => a.fields[A.kind] === 'clip').fields[A.reviewStatus], 'pending_review');
+    assert.equal(assets.find(a => a.fields[A.kind] === 'video').fields[A.reviewStatus], 'pending_review');
     const asset = assets[0];
     const rendered = await review(new Request(`https://mmdbkk.com/v1/admin/model-applications/${f.id}/assets/${asset.fields[A.assetId]}`), f.env, { id: 'per', role: 'owner' });
     assert.equal(rendered.status, 200); assert.match(rendered.headers.get('cache-control'), /private/);
     assert.deepEqual(new Uint8Array(await rendered.arrayBuffer()), new Uint8Array([255, 216, 255, 32, 42]));
+    assert.equal(f.push.length, 0);
+  });
+});
+
+test('a partial photo/clip transfer resumes with the live asset kinds and no duplicate media, application or model', async () => {
+  const f = await fixture({ clip: true, compcard: true });
+  // Reproduce the interrupted transfer: both binaries exist, but only the photo has an asset row.
+  for (const upload of f.original.uploads.filter(upload => upload.slot !== 10)) {
+    const ext = upload.slot === 9 ? 'mp4' : 'jpg';
+    const key = `public-model/v1/job-board/${f.transfer}/${upload.slot}-${upload.sha256}.${ext}`;
+    const source = await f.sourceBucket.get(upload.key);
+    await f.targetBucket.put(key, await source.arrayBuffer(), { httpMetadata: { contentType: upload.content_type } });
+    if (upload.slot === 1) f.tables.get(ASSETS).set('rec00000000000019', { id: 'rec00000000000019', fields: {
+      [A.assetId]: `pmua_jb_${(await notificationDigest(`${f.transfer}:1`)).slice(0, 32)}`, [A.applicationId]: f.id,
+      [A.kind]: 'photo', [A.role]: 'other_photo', [A.objectKey]: key, [A.contentType]: upload.content_type,
+      [A.fileSize]: upload.bytes, [A.bucket]: 'mmd-private-public-model-uploads', [A.uploadStatus]: 'attached', [A.reviewStatus]: 'approved',
+    } });
+  }
+  assert.equal(f.targetBucket.writes, 2); assert.equal(f.tables.get(TABLE).size, 0);
+  await withFetch(f, async () => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await handle(request(f), f.env), result = await response.json();
+      assert.equal(response.status, 200, JSON.stringify(result));
+      assert.equal(result.application_id, f.id); assert.equal(result.admission_round, 'R2');
+      assert.equal(f.tables.get(TABLE).size, 1); assert.equal(f.modelCreates, 1);
+      assert.equal(f.tables.get(ASSETS).size, 3); assert.equal(f.targetBucket.writes, 3);
+    }
+    const assets = [...f.tables.get(ASSETS).values()];
+    assert.deepEqual(assets.map(asset => asset.fields[A.kind]).sort(), ['document', 'photo', 'video']);
+    const video = assets.find(asset => asset.fields[A.kind] === 'video');
+    assert.equal(video.fields[A.role], 'other_clip'); assert.equal(video.fields[A.reviewStatus], 'pending_review');
+    assert.equal(f.original.uploads.find(upload => upload.slot === 9).kind, 'clip');
+    assert.equal(f.prefill.uploads.find(upload => upload.slot === 9).kind, 'clip');
+    const rendered = await review(new Request(`https://mmdbkk.com/v1/admin/model-applications/${f.id}/assets/${video.fields[A.assetId]}`), f.env, { id: 'per', role: 'owner' });
+    assert.equal(rendered.status, 200); assert.equal(rendered.headers.get('content-type'), 'video/mp4');
+    assert.match(rendered.headers.get('cache-control'), /private/);
+    const source = await f.sourceBucket.get(f.original.uploads.find(upload => upload.slot === 9).key);
+    assert.deepEqual(new Uint8Array(await rendered.arrayBuffer()), new Uint8Array(await source.arrayBuffer()));
     assert.equal(f.push.length, 0);
   });
 });
