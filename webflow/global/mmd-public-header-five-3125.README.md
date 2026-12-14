@@ -20,8 +20,8 @@ The script does not read identity/session storage, make API requests, change pay
 
 ## Source and Webflow binding
 
-Immutable LV3 source commit: `60a64ba395189f5cf5d8a88f09151734a8ee06ba`.
-SHA-384: `sha384-CoxFRYVWpiHzXI8o5WdO1Fxw7JorER6dyooX5hMXVGtOh5mbNCit2ZqUC5HIHJ5z`.
+Immutable LV3 source commit: `1781817c22009c459c69ac805f985d7a713b07be`.
+SHA-384: `sha384-KvxFLaLwluKA0hbr1yhrd8Cdb3vfPy8h5Qut5Yf4JdSkBA5IEHoIoDD90yowTIWq`.
 
 Exactly one external script is referenced inside each of the five page Footer blocks, bounded by `MMD_PUBLIC_HEADER_FIVE_3125_START` and `MMD_PUBLIC_HEADER_FIVE_3125_END`. Replace only the source pin and integrity value inside those existing markers. Do not add a second script or overwrite the Site Global Head/Footer. The optional registered-script record is metadata only and is not site-applied.
 
