@@ -8,7 +8,7 @@ Only `/`, `/profiles`, `/booking`, `/pay/membership`, and `/hall` can install it
 
 ## Header color
 
-The owner's 14 December color adjustment uses deep wine-black `#120c10` at 80% background alpha (`rgba(18,12,16,.8)`). The same fill applies in the base and the scoped LV3 override so legacy sticky/open rules cannot replace it. Element opacity stays at 1: the logo, navigation labels and menu button remain opaque. Expanded menus retain opaque ivory backgrounds and dark text.
+The owner's 14 December color adjustment uses deep wine-black `#120c10` at 80% background alpha (`rgba(18,12,16,.8)`). The same fill applies in the base and scoped LV3 override so legacy sticky/open rules cannot replace it. Element opacity stays at 1: logo, navigation and menu button remain opaque. Expanded native/details menus retain opaque ivory backgrounds and dark text; the scoped text rule also overrides Booking's inherited white links.
 
 ## LV3 behavior
 
@@ -24,8 +24,8 @@ The script does not read identity/session storage, make API requests, change pay
 
 ## Source and Webflow binding
 
-Immutable LV3 source commit: `1faa5b943e4fb616bc4e348fdf8b6afe9ca17a88`.
-SHA-384: `sha384-6pdkfK2oAmdysNkfXrnDNOE46Fxm0wM73Glgf3MhQqsU8xmq3iBkfCTOk/ii7upA`.
+Immutable LV3 source commit: `7344bb8a4fed8b06a74bc8c425389ddbf09740af`.
+SHA-384: `sha384-wUTo+zC8NAWscprBY2W/6Z7kHS3qGR3AKHoaABdhvUjKbT1fFZ6UvMEctAQ8j+/+`.
 
 Exactly one external script is referenced inside each of the five page Footer blocks, bounded by `MMD_PUBLIC_HEADER_FIVE_3125_START` and `MMD_PUBLIC_HEADER_FIVE_3125_END`. Replace only the source pin and integrity value inside those existing markers. Do not add a second script or overwrite the Site Global Head/Footer. The optional registered-script record is metadata only and is not site-applied.
 
