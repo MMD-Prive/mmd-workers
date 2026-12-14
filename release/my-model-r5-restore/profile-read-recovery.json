@@ -2,6 +2,20 @@
   "date_bangkok": "2026-12-14",
   "scope": "existing r5 presentation and retained profile read recovery",
   "production_deployed": false,
+  "deployment": {
+    "pull_request": "https://github.com/MMD-Prive/mmd-workers/pull/3582",
+    "code_commit": "6493c543a1f81be052eebb99581421965b11f033",
+    "worker": "model-r5-staging-worker",
+    "version_id": "54dfd253-3211-43ea-90f7-f07bd95d0837",
+    "deployment_id": "00d789eb-2b10-4546-9705-23b61363a4ed",
+    "percentage": 100,
+    "deployed_at_utc": "2026-12-14T12:26:28.837957Z",
+    "deployed_at_bangkok": "2026-12-14T19:26:28.837957+07:00",
+    "readback_at_utc": "2026-12-14T12:26:46.812Z",
+    "source_and_asset_hashes_match": true,
+    "staging_settings_unchanged": true,
+    "production_versions_unchanged": true
+  },
   "observed": {
     "owner_report": "Real LINE user reached r5 Home, saw a blank artwork frame, and reported that You appeared to require profile entry again.",
     "canonical_data": "Read-only review found the existing saved profile and linked media; the recent verified LINE claim points to the same canonical record. No record or binding was changed.",
@@ -18,13 +32,19 @@
   ],
   "validation": {
     "local_tests": { "total": 157, "passed": 157, "failed": 0, "skipped": 0 },
+    "hosted_ci": {
+      "code_commit": "6493c543a1f81be052eebb99581421965b11f033",
+      "successful_checks": 10,
+      "skipped_checks": ["deploy"],
+      "failed_checks": 0
+    },
     "includes_actual_saved_production_baseline": true,
     "fixtures": "synthetic only; no real identity, profile or financial values committed",
     "esbuild": "0.25.4",
     "production_patch": { "declared_edits": 15, "unchanged_surrounding_bytes": true },
     "remaining": [
       "Actual in-client visual check of the updated TarT frame.",
-      "Authenticated readback of the corrected profile controls on the reporting user's device.",
+      "Authenticated readback of the corrected profile controls in native LINE using an authorized existing Model account; the reporting user is unavailable for another capture.",
       "Existing real assigned-job, cross-account and non-empty earnings release acceptance."
     ]
   },

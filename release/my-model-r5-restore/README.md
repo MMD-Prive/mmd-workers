@@ -55,17 +55,18 @@ The owner made Production release conditional on **Staging and actual LINE verif
 | --- | --- |
 | Approved Login/source identity | Verified against saved source and a live public HTTP capture; exact hashes above |
 | Original Production versions and traffic | Captured read-only; refresh before any release |
-| Implementation regression tests | Latest focused suites passed 107/107 locally; pinned live patch passed 11/11. Retained-page suite passed 8/8 and overlaps the focused total. Earlier 70/70 legacy regressions remain recorded. Hosted CI on code head `5a46159…`: 10 successful, deploy skipped, no failures; later evidence-only heads are separate |
-| Staging candidate deployment and readback | Current retained-navigation Stage `53b104c8-5b9a-4c5a-ae1a-e4297e93134e` matches its 688,650-byte source readback. New immutable runtime also matches KV readback; old asset keys remain available |
-| Actual LINE Login → Verify → Dashboard Fold | Owner completed actual LINE authentication. Fold/reopen, Profile, Jobs, More/history, original Console and return to Fold passed in the authenticated browser session |
-| Public / SĪGIL account isolation; jobs, profile and income | Existing API boundary unchanged. Current account displays no assigned job or linked history; positive job/lane/earnings acceptance remains unexercised. Owner confirmation of the visible Model identity and expected empty state is pending |
+| Implementation regression tests | Latest focused suites passed 157/157 locally with the actual saved Production baseline and no skips. Hosted CI on code head `6493c543a1f81be052eebb99581421965b11f033`: 10 successful checks, deploy skipped, no failures. Later evidence-only heads are separate |
+| Staging candidate deployment and readback | Current saved-profile recovery Stage `54dfd253-3211-43ea-90f7-f07bd95d0837` matches its 694,273-byte source readback. Runtime and CSS match their immutable KV hashes. Readback completed at 19:26:46 Bangkok; previous versions and asset keys are retained |
+| Actual LINE Login → Verify → Dashboard Fold | Earlier real LINE authentication and authenticated browser navigation were observed. The updated profile controls and TarT frame have not yet passed a fresh native LINE check; the reporting user is unavailable for another capture |
+| Public / SĪGIL account isolation; jobs, profile and income | Existing API boundary unchanged. Read-only review confirms the saved canonical profile and linked media still exist. Real assigned-job, cross-account and non-empty earnings acceptance remains pending |
 | Production traffic change | Held until the required Staging and actual LINE evidence passes |
 
 The coordinating task should append its completed validation and candidate receipts here without replacing the original baseline or describing mocks as real-account evidence.
 
 ## Staging candidate — 14 December 2026
 
-- Current follow-up PR: https://github.com/MMD-Prive/mmd-workers/pull/3575
+- Current follow-up PR: https://github.com/MMD-Prive/mmd-workers/pull/3582
+- Current code and Stage receipt: `profile-read-recovery.json`. The entries below retain the earlier attempts and their separate evidence.
 - Original restoration #3565 merged at 17:02:44 Bangkok; account-recovery #3571 merged at 17:37:48 Bangkok. The retained-navigation patch was added after those merges and is reviewed separately in #3575.
 - Original Published MY MODEL test entry (failed legacy landing): https://miniapp.line.me/2010864854-N34SgCqq/r5-qa?flow=verify
 - Direct Verify entry for the corrected Staging attempt: https://mmdbkk.com/sigil/model/dashboard/r5-qa
@@ -212,3 +213,16 @@ This supersedes the prepared candidate hashes above, while preserving their
 historical receipts. Production deployment remains separate and pending the
 outstanding real LINE acceptance; no Model record, LINE binding, job or payout
 was changed during this recovery.
+
+At **19:26:28 Bangkok**, code commit
+`6493c543a1f81be052eebb99581421965b11f033` was deployed to the isolated Stage as
+version `54dfd253-3211-43ea-90f7-f07bd95d0837`, deployment
+`00d789eb-2b10-4546-9705-23b61363a4ed`, at 100%. Readback at **19:26:46 Bangkok**
+matched the 694,273-byte Worker, 46,495-byte runtime and 5,854-byte CSS hashes in
+`profile-read-recovery.json`. Stage settings and bindings remain unchanged.
+Both Production targets still serve the original saved versions at 100%.
+Hosted CI on that code commit completed with **10 successful checks, one skipped
+deploy, no failures**. This is a Stage deployment receipt, not evidence that the
+pending native LINE or real job/earnings acceptance has passed. The owner said
+the reporting user is working and cannot provide another capture; a later check
+can use another authorized existing Model account.
