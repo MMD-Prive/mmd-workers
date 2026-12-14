@@ -78,9 +78,8 @@ test("unreviewed, arbitrary fields, private contact and identity changes are rej
   for(const fields of [{world:"private"},{status:"closed"},{application_entry_mode:"direct"},{confidentiality:true},
     {listing_description:"โทร 0812345678"},{safe_customer_description:"https://example.com/contact"},{customer_count:0},
     {media_count:12},{title:""},{owner_note:"x".repeat(1201)}]){
-    const res=await f.update(job.updated_at,fields);assert.equal(res.status,400,JSON.stringify(fields));}
-  const unreviewed=await f.update(job.updated_at,{title:"changed"},{reviewed_public_copy:false});
-  assert.equal(unreviewed.status,400);
+    await assert.rejects(()=>f.update(job.updated_at,fields),e=>e.status===400,JSON.stringify(fields));}
+  await assert.rejects(()=>f.update(job.updated_at,{title:"changed"},{reviewed_public_copy:false}),e=>e.status===400);
   assert.deepEqual(f.b.read(),job);
 });
 test("real R2 etag collision cannot lose the winner",async()=>{
