@@ -32,24 +32,35 @@ Open `https://mmdbkk.com/sigil/model/dashboard/r5-qa` for the direct staging LIN
 test. This existing HTTPS route initializes the Published MY MODEL app using
 the same primary SDK options as the production candidate. After initialization,
 the stage checks `isLoggedIn()`. If the account is logged out in an external
-browser, it calls `liff.login()` with that exact staging HTTPS URL as
+browser, it calls `liff.login()` with
+`https://mmdbkk.com/sigil/model/dashboard/r5-qa?flow=verify` as its fixed
 `redirectUri`, then returns before reading a token or exchanging identity. It
 never starts explicit external login inside the LINE client. Missing SDK methods
 or an unavailable in-client identity show a safe retry state.
 
-After LINE returns to the direct stage URL, the shared generic Fold bootstrap
+The Published Mini App's `concat` redirect mode rewrites that return URI through
+the configured primary Dashboard endpoint, with `/r5-qa?flow=verify` nested in
+`liff.state`. The existing primary route needs both that Verify flow and an
+absent `mmd_liff_boot` navigation hint to run its LINE SDK. Each enabled,
+canonical staging Verify GET or HEAD response expires only that host-only hint
+using its original `Path=/`, `Secure` and `SameSite=Lax` attributes. It does not
+clear authentication or selected-job cookies. Fold, assets, disabled routes,
+errors and other methods do not set cookies. Verify remains `private, no-store`.
+
+The unchanged primary SDK follows the secondary redirect to the stage before
+its initialization resolves. After LINE returns to the stage, the shared Fold bootstrap
 exchanges the LINE ID token at `/v1/model/liff/exchange`. Only a successful
 canonical response allows navigation to the fixed stage Fold. Review-required
 and failed responses retain the existing verification error gates. The retry
 link uses the same direct HTTPS stage root.
 
 The original Published Mini App staging URL,
-`https://miniapp.line.me/2010864854-N34SgCqq/r5-qa?flow=verify`, remains blocked at
-the unchanged production primary endpoint pending its release: existing
-`mmd_liff_boot` navigation state can suppress primary SDK initialization and land
-on the legacy Webflow home. The direct staging entry does not change that
-production behavior and does not establish that the original Mini App link
-passed. Record it as a separate unresolved acceptance check.
+`https://miniapp.line.me/2010864854-N34SgCqq/r5-qa?flow=verify`, starts at the
+unchanged primary endpoint before this Worker can reset the hint. An existing
+hint can therefore still send that entry to the legacy Webflow home pending the
+production release. Start the staging test at the direct HTTPS Verify route;
+passing that route does not establish that the original Mini App link passed.
+Record the original link as a separate unresolved acceptance check.
 
 The Fold browser adapter reads `/v1/model/profile` and
 `/v1/model/session/current` on that same origin. The browser sends the existing
@@ -73,11 +84,12 @@ different destination within the stage Worker.
 ## Acceptance and existing primary-context caveats
 
 The unchanged primary endpoint has `mmd_liff_boot` navigation state for 120
-seconds and selected-job navigation state for 180 seconds. Test the direct stage
-entry in a fresh context and again after reopening it. Record the actual landing
-path after LINE login; a primary endpoint
-redirect to the previous job or normal Dashboard is not a passed stage check.
-The stage itself neither clears nor interprets those cookies.
+seconds and selected-job navigation state for 180 seconds. The stage only
+expires the former on its dedicated Verify response. Test the direct stage
+entry in a fresh context and again after reopening it, including remembered job
+state. Record the actual landing path after LINE login; a redirect to the
+previous job or normal Dashboard is not a passed stage check. The stage never
+interprets remembered job state or uses it to choose a return URI.
 
 Verify the real LINE account reaches the stage Fold, and that its visible lane,
 job, profile and earnings links match the existing account. Check invalid or
@@ -99,6 +111,8 @@ Dashboard route owner; it does not roll back or modify either production Worker.
 node --test model-r5-staging-worker/test/index.test.mjs
 ```
 
-This local check verifies route isolation and canonical bootstrap behavior with
-test doubles. Real LINE, deployed assets and production identity readback remain
-separate release requirements.
+This local check verifies route isolation, cookie scope, callback selection and
+canonical bootstrap behavior with test doubles. Set `MODEL_R5_LIVE_BASELINE` to
+the pinned production `entry.js` to run the same callback transition against the
+downloaded live module. Real LINE, deployed assets and production identity
+readback remain separate release requirements.

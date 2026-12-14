@@ -4,6 +4,7 @@ import { isR5FoldPath, renderR5Shell, serveR5Asset } from "../../model-console-p
 export const STAGING_ORIGIN = "https://mmdbkk.com";
 export const STAGING_ROOT = "/sigil/model/dashboard/r5-qa";
 export const STAGING_VERIFY_URL = `${STAGING_ORIGIN}${STAGING_ROOT}`;
+export const STAGING_LOGIN_REDIRECT_URI = `${STAGING_VERIFY_URL}?flow=verify`;
 export const STAGING_FOLD_ROOT = `${STAGING_ROOT}/fold`;
 export const STAGING_ASSET_PREFIX = `${STAGING_ROOT}/assets/`;
 export const PUBLISHED_MODEL_LIFF_ID = "2010864854-N34SgCqq";
@@ -11,6 +12,9 @@ export const STAGING_LINE_URL = `https://miniapp.line.me/${PUBLISHED_MODEL_LIFF_
 
 const WORKER_NAME = "model-r5-staging-worker";
 const LIFF_SDK = "https://static.line-scdn.net/liff/edge/2/sdk.js";
+// Match only the existing host-only navigation hint. Identity and selected-job
+// cookies retain their existing values, paths and authority.
+const CLEAR_PRIMARY_BOOTSTRAP_HINT = "mmd_liff_boot=; Path=/; Max-Age=0; Secure; SameSite=Lax";
 const FOLD_CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
 // Only the Verify document loads the unchanged LINE SDK and existing Verify
 // artwork/fonts. The Fold document uses the narrower, same-origin policy above.
@@ -32,14 +36,15 @@ export function adaptStagingVerifyHtml(html) {
   // The direct stage entry needs an explicit return URI for external LINE
   // login. Keep primary SDK initialization and never read a token or exchange
   // identity before the SDK reports a logged-in account. The production
-  // generator, primary route, navigation cookies and API authority are unchanged.
+  // generator, primary route and API authority are unchanged. MINIAPP concat
+  // carries flow=verify inside liff.state through the configured primary root.
   const initialize = "      await initializeLine();";
   const stageLogin = `${initialize}
       if(typeof window.liff.isLoggedIn!=="function"||typeof window.liff.isInClient!=="function")throw new Error("line_sdk_unavailable");
       if(window.liff.isLoggedIn()!==true){
         if(window.liff.isInClient()!==false)throw new Error("line_connection_failed");
         if(typeof window.liff.login!=="function")throw new Error("line_sdk_unavailable");
-        window.liff.login({redirectUri:${JSON.stringify(STAGING_VERIFY_URL)}});return;
+        window.liff.login({redirectUri:${JSON.stringify(STAGING_LOGIN_REDIRECT_URI)}});return;
       }`;
   const destination = 'var dashboard=new URL("/sigil/model/console/fold",window.location.origin);';
   if (html.split(initialize).length !== 2 || html.split(destination).length !== 2) {
@@ -94,7 +99,13 @@ export default {
       headers.set("X-Robots-Tag", "noindex, nofollow");
       return new Response(request.method === "HEAD" ? null : response.body, { status: response.status, headers });
     }
-    if (verify) return reply(request, stagingVerifyHtml(), 200, "text/html; charset=utf-8", VERIFY_CSP);
+    if (verify) {
+      const response = reply(request, stagingVerifyHtml(), 200, "text/html; charset=utf-8", VERIFY_CSP);
+      // The unchanged primary root must run liff.init when LINE returns there.
+      // Its short navigation hint may survive a previous entry; it is not auth.
+      response.headers.set("Set-Cookie", CLEAR_PRIMARY_BOOTSTRAP_HINT);
+      return response;
+    }
     return reply(request, renderR5Shell({
       foldRoot: STAGING_FOLD_ROOT,
       assetPrefix: STAGING_ASSET_PREFIX,

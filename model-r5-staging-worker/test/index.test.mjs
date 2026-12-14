@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
+import { CookieJar } from "jsdom";
 
 import worker, {
   PUBLISHED_MODEL_LIFF_ID,
   STAGING_ASSET_PREFIX,
   STAGING_FOLD_ROOT,
   STAGING_LINE_URL,
+  STAGING_LOGIN_REDIRECT_URI,
   STAGING_ORIGIN,
   STAGING_ROOT,
   STAGING_VERIFY_URL,
@@ -15,10 +18,28 @@ import worker, {
   stagingVerifyHtml,
 } from "../src/index.js";
 import { R5_ASSET_MANIFEST } from "../../model-console-page-worker/src/r5-assets-manifest.js";
-import { liffPrimaryBootstrapHtml } from "../../model-dashboard-presentation-worker/src/index.js";
+import * as primarySource from "../../model-dashboard-presentation-worker/src/index.js";
+
+const { liffPrimaryBootstrapHtml } = primarySource;
 
 const enabled = { MODEL_R5_FOLD_ENABLED: "true" };
 const request = (path = STAGING_ROOT, init) => new Request(STAGING_ORIGIN + path, init);
+const clearNavigationHint = "mmd_liff_boot=; Path=/; Max-Age=0; Secure; SameSite=Lax";
+const primaryRoot = `${STAGING_ORIGIN}/sigil/model/dashboard`;
+const browserRequest = (jar, url, method = "GET") => new Request(url, {
+  method,
+  headers: { cookie: jar.getCookieStringSync(url) },
+});
+const responseCookies = response => response.headers.getSetCookie?.()
+  ?? (response.headers.get("set-cookie") || "").split(/,\s*(?=[^;,=]+=[^;,]*)/).filter(Boolean);
+const rememberResponseCookies = (jar, response, url) => {
+  for (const cookie of responseCookies(response)) jar.setCookieSync(cookie, url);
+};
+const primaryCallbackUrl = flow => {
+  const callback = new URL(primaryRoot);
+  callback.searchParams.set("liff.state", "/r5-qa" + (flow ? "?flow=verify" : ""));
+  return callback.href;
+};
 
 async function runVerify(html, {
   status = 200,
@@ -85,6 +106,7 @@ test("staging stays closed without its exact server-side flag and canonical orig
   for (const origin of ["https://www.mmdbkk.com", "http://mmdbkk.com", "https://example.invalid"]) {
     const response = await worker.fetch(new Request(origin + STAGING_ROOT), enabled);
     assert.equal(response.status, 404, origin);
+    assert.equal(response.headers.get("set-cookie"), null, origin);
   }
 });
 
@@ -99,7 +121,7 @@ test("only the dedicated staging documents are served and no backend is called o
         headers: { cookie: "mmd_model_session_v1=SYNTHETIC_MUST_NOT_BE_EMBEDDED" },
       }), enabled);
       assert.equal(response.status, 200, path);
-      assert.equal(response.headers.get("set-cookie"), null);
+      assert.equal(response.headers.get("set-cookie"), [STAGING_ROOT, STAGING_ROOT + "/"].includes(path) ? clearNavigationHint : null);
       assert.equal(response.headers.get("x-mmd-r5-environment"), "staging");
       assert.match(response.headers.get("cache-control"), /private.*no-store/);
       assert.equal(response.headers.get("x-robots-tag"), "noindex, nofollow");
@@ -117,7 +139,9 @@ test("production routes, APIs, unknown paths and mutations remain outside stagin
     "/v1/model/liff/exchange", STAGING_ROOT + "-other", STAGING_ROOT + "/unknown",
     STAGING_FOLD_ROOT + "/private-jobs", STAGING_FOLD_ROOT + "/profile",
   ]) {
-    assert.equal((await worker.fetch(request(path), enabled)).status, 404, path);
+    const response = await worker.fetch(request(path), enabled);
+    assert.equal(response.status, 404, path);
+    assert.equal(response.headers.get("set-cookie"), null, path);
   }
   for (const method of ["POST", "PATCH", "PUT", "DELETE", "OPTIONS"]) {
     for (const path of [STAGING_ROOT, STAGING_FOLD_ROOT, STAGING_ASSET_PREFIX + "r5-home.css"]) {
@@ -154,20 +178,27 @@ test("stage assets are hash-checked and fail closed before unapproved or corrupt
   } } };
   const response = await worker.fetch(request(STAGING_ASSET_PREFIX + name), env);
   assert.equal(response.status, 200);
+  assert.equal(response.headers.get("set-cookie"), null);
   assert.equal(response.headers.get("x-mmd-r5-source-sha256"), asset.sha256);
   assert.equal(response.headers.get("content-type"), asset.contentType);
   assert.deepEqual(calls, [{ key: asset.key, options: { type: "arrayBuffer" } }]);
   assert.equal(await response.text(), bytes.toString().replaceAll("/sigil/model/dashboard-assets/", STAGING_ASSET_PREFIX));
   const head = await worker.fetch(request(STAGING_ASSET_PREFIX + name, { method: "HEAD" }), env);
   assert.equal(head.status, 200);
+  assert.equal(head.headers.get("set-cookie"), null);
   assert.equal(await head.text(), "");
   const cached = await worker.fetch(request(STAGING_ASSET_PREFIX + name, { headers: { "if-none-match": response.headers.get("etag") } }), env);
   assert.equal(cached.status, 304);
+  assert.equal(cached.headers.get("set-cookie"), null);
   assert.equal(await cached.text(), "");
   for (const storage of [undefined, { get: async () => null }, { get: async () => new TextEncoder().encode("modified asset") }, { get: async () => { throw new Error("unavailable"); } }]) {
-    assert.equal((await worker.fetch(request(STAGING_ASSET_PREFIX + name), { ...enabled, MODEL_R5_ASSETS: storage })).status, 503);
+    const unavailable = await worker.fetch(request(STAGING_ASSET_PREFIX + name), { ...enabled, MODEL_R5_ASSETS: storage });
+    assert.equal(unavailable.status, 503);
+    assert.equal(unavailable.headers.get("set-cookie"), null);
   }
-  assert.equal((await worker.fetch(request(STAGING_ASSET_PREFIX + "unapproved.js"), env)).status, 404);
+  const unknown = await worker.fetch(request(STAGING_ASSET_PREFIX + "unapproved.js"), env);
+  assert.equal(unknown.status, 404);
+  assert.equal(unknown.headers.get("set-cookie"), null);
 });
 
 test("Verify consumes the Published MY MODEL SDK and canonical exchange before its fixed stage destination", async () => {
@@ -175,6 +206,7 @@ test("Verify consumes the Published MY MODEL SDK and canonical exchange before i
     headers: { cookie: "mmd_model_selected_job_session=sess_SYNTHETIC_PREVIOUS; mmd_liff_boot=1" },
   }), enabled);
   const html = await response.text();
+  assert.equal(response.headers.get("set-cookie"), clearNavigationHint);
   assert.equal(html, stagingVerifyHtml());
   const result = await runVerify(html);
   assert.deepEqual(result.events, ["init", "ready", "token", "exchange", "redirect"]);
@@ -207,6 +239,7 @@ test("direct stage adds only its external-login gate and fixed Fold destination 
   assert.ok(to > from);
   const loginGate = stage.slice(from, to);
   assert.match(loginGate, /window\.liff\.login\(\{redirectUri:/);
+  assert.ok(loginGate.includes(JSON.stringify(STAGING_LOGIN_REDIRECT_URI)));
   assert.doesNotMatch(loginGate, /getIDToken|fetch\(|document\.cookie|withLoginOnExternalBrowser/);
   const withoutLoginGate = stage.slice(0, from) + stage.slice(to);
   assert.equal(production.split(destination).length, 2);
@@ -233,10 +266,90 @@ test("logged-out external entry starts LINE login with the exact stage redirect 
   assert.deepEqual(result.initCalls, [{ liffId: PUBLISHED_MODEL_LIFF_ID }]);
   assert.deepEqual(result.sdkChecks, ["isLoggedIn", "isInClient"]);
   assert.deepEqual(result.events, ["init", "ready", "login"]);
-  assert.deepEqual(result.loginCalls, [{ redirectUri: STAGING_VERIFY_URL }]);
+  assert.deepEqual(result.loginCalls, [{ redirectUri: STAGING_LOGIN_REDIRECT_URI }]);
+  assert.equal(STAGING_LOGIN_REDIRECT_URI, "https://mmdbkk.com/sigil/model/dashboard/r5-qa?flow=verify");
   assert.deepEqual(result.calls, []);
   assert.deepEqual(result.redirects, []);
-  assert.equal(response.headers.get("set-cookie"), null);
+  assert.equal(response.headers.get("set-cookie"), clearNavigationHint);
+});
+
+test("stage restart selects the existing primary SDK after MINIAPP concat without changing identity or job cookies", async t => {
+  const runtimes = [["source primary with r5 disabled", primarySource]];
+  if (process.env.MODEL_R5_LIVE_BASELINE) {
+    const bytes = await readFile(process.env.MODEL_R5_LIVE_BASELINE);
+    assert.equal(createHash("sha256").update(bytes).digest("hex"), "9c690fb52be4eb8f25d221402ff76c06b799a373f55119d2b89b516aa7cc017b", "use the preserved production module, not a source rebuild");
+    runtimes.push(["preserved live primary module", await import("data:text/javascript;base64," + bytes.toString("base64"))]);
+  }
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("the callback must select the SDK without a Webflow or API request"); };
+  t.after(() => { globalThis.fetch = originalFetch; });
+
+  for (const [name, primary] of runtimes) await t.test(name, async () => {
+    const callbackUrl = primaryCallbackUrl(true);
+    // Seed the actual old primary navigation cookie. No identity token or API
+    // response participates in selecting this presentation route.
+    const firstPrimary = await primary.default.fetch(new Request(callbackUrl), {});
+    assert.equal(firstPrimary.headers.get("x-mmd-model-entry"), "liff-primary-preboot-v1");
+    assert.equal(firstPrimary.headers.get("set-cookie"), "mmd_liff_boot=1; Path=/; Max-Age=120; Secure; SameSite=Lax");
+
+    for (const rememberedJobs of [false, true]) {
+      const jar = new CookieJar();
+      rememberResponseCookies(jar, firstPrimary, callbackUrl);
+      jar.setCookieSync("mmd_model_session_v1=SYNTHETIC_AUTH_UNCHANGED; Path=/v1/model; Secure; HttpOnly; SameSite=Lax", STAGING_ORIGIN + "/v1/model/liff/exchange");
+      if (rememberedJobs) {
+        jar.setCookieSync("mmd_model_selected_job=%2Fsigil%2Fconfirm%2Fjob-model%3Ft%3DSYNTHETIC_JOB; Path=/sigil/model/dashboard; Max-Age=180; Secure; HttpOnly; SameSite=Lax", primaryRoot);
+        jar.setCookieSync("mmd_model_selected_job_session=sess_SYNTHETIC_PREVIOUS; Path=/sigil/model/dashboard; Max-Age=180; Secure; HttpOnly; SameSite=Lax", primaryRoot);
+      }
+      const snapshot = () => jar.serializeSync().cookies
+        .filter(cookie => cookie.key !== "mmd_liff_boot")
+        .map(({ lastAccessed, ...cookie }) => cookie);
+      const protectedCookies = snapshot();
+
+      // Reopening after a primary callback re-arms the hint must work too.
+      for (const method of ["GET", "HEAD"]) {
+        const suppressed = browserRequest(jar, callbackUrl);
+        assert.equal(primary.shouldServeLiffPrimaryBootstrap(suppressed), false);
+        if (!rememberedJobs) assert.equal(primary.shouldServeWebflowDashboard(suppressed), true, "flow alone does not defeat a previous navigation hint");
+
+        const stageRequest = browserRequest(jar, STAGING_VERIFY_URL, method);
+        assert.doesNotMatch(stageRequest.headers.get("cookie"), /mmd_model_session_v1/, "the API-path auth cookie must not reach stage");
+        const stage = await worker.fetch(stageRequest, enabled);
+        assert.equal(stage.status, 200);
+        assert.deepEqual(responseCookies(stage), [clearNavigationHint]);
+        assert.equal(stage.headers.get("cache-control"), "private, no-store");
+        rememberResponseCookies(jar, stage, STAGING_VERIFY_URL);
+        assert.deepEqual(snapshot(), protectedCookies, "stage must preserve auth and selected-job values, paths, flags and expiry");
+        assert.equal(jar.getCookiesSync(STAGING_VERIFY_URL).some(cookie => cookie.key === "mmd_liff_boot"), false);
+
+        if (!rememberedJobs) {
+          const missingFlow = browserRequest(jar, primaryCallbackUrl(false));
+          assert.equal(primary.shouldServeLiffPrimaryBootstrap(missingFlow), true);
+          assert.equal(primary.shouldServeWebflowDashboard(missingFlow), true, "clearing the hint without nested flow still selects Webflow first");
+        }
+        const callback = browserRequest(jar, callbackUrl);
+        assert.equal(primary.shouldServeLiffPrimaryBootstrap(callback), true);
+        assert.equal(primary.shouldServeWebflowDashboard(callback), false);
+        if (rememberedJobs) assert.match(callback.headers.get("cookie"), /mmd_model_selected_job_session=sess_SYNTHETIC_PREVIOUS/);
+        const primaryResponse = await primary.default.fetch(callback, {});
+        assert.equal(primaryResponse.status, 200);
+        assert.equal(primaryResponse.headers.get("x-mmd-model-entry"), "liff-primary-preboot-v1");
+        assert.match(await primaryResponse.text(), /await initializeLine\(\);/);
+        rememberResponseCookies(jar, primaryResponse, callbackUrl);
+        assert.equal(primary.hasLiffPrimaryBootstrapCookie(browserRequest(jar, callbackUrl)), true);
+
+        // The SDK's secondary destination is stage-owned. Its script ignores
+        // remembered jobs and exchanges the logged-in identity before Fold.
+        const secondary = await worker.fetch(browserRequest(jar, STAGING_LOGIN_REDIRECT_URI), enabled);
+        const result = await runVerify(await secondary.text());
+        assert.deepEqual(result.events, ["init", "ready", "token", "exchange", "redirect"]);
+        assert.deepEqual(result.redirects, [STAGING_FOLD_ROOT]);
+        assert.equal(result.calls[0].url, "/v1/model/liff/exchange");
+        assert.deepEqual(responseCookies(secondary), [clearNavigationHint]);
+        // Keep the primary-issued hint in this jar to exercise a subsequent
+        // direct Verify restart, as happens when another entry was opened.
+      }
+    }
+  });
 });
 
 test("LINE in-client entry never starts explicit external login", async () => {

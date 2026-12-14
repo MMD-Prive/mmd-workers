@@ -40,5 +40,39 @@
     }
   ],
   "finding": "The preserved Production router chooses the Webflow dashboard proxy when the primary callback carries the recent mmd_liff_boot navigation hint. That response does not contain the Worker's LIFF bootstrap; the nested staging path cannot be restored by that bootstrap.",
-  "limitation": "The upstream Webflow document is deliberately stubbed. This proves the Worker's routing decision and bootstrap omission, not the contents of the live upstream page or the user's actual phone cookies. The user's screenshot establishes a legacy landing, but does not prove this was the exact causal branch."
+  "limitation": "The upstream Webflow document is deliberately stubbed. This proves the Worker's routing decision and bootstrap omission, not the contents of the live upstream page or the user's actual phone cookies. The user's screenshot establishes a legacy landing, but does not prove this was the exact causal branch.",
+  "public_sdk_source_observation": {
+    "evidence_type": "read_only_public_sdk_source_inspection",
+    "recorded_at_utc": "2026-12-14T09:16:00Z",
+    "source_url": "https://static.line-scdn.net/liff/edge/2/sdk.js",
+    "version": "2.32.1",
+    "source_sha256": "5091f443f56ce1400a8a3dfeea908e89c1e96fc703bb86aac0e494cc53c14178",
+    "source_bytes": 129979,
+    "public_endpoint_url": "https://mmdbkk.com/sigil/model/dashboard",
+    "public_permanent_link_pattern": "concat",
+    "concat_restoration": {
+      "input_liff_state": "/r5-qa?flow=verify",
+      "restored_url": "https://mmdbkk.com/sigil/model/dashboard/r5-qa?flow=verify",
+      "basis": "The SDK decodeState implementation combines the configured endpoint origin/path/query with the nested LIFF state path/query."
+    },
+    "primary_initialization": {
+      "awaits_state_restoration": true,
+      "different_restored_url_uses_location_replace": true,
+      "then_awaits_a_promise_with_no_resolver": true,
+      "consequence": "On the successful primary redirect branch, liff.init does not resolve in that document; the original Worker script cannot continue into its generic exchange/dashboard navigation. A failed or stalled navigation may still hit the existing bootstrap timeout."
+    },
+    "explicit_oauth_redirect_uri_limitation": "SDK login serializes an explicit redirect_uri, but that source fact does not establish that the authorization server returns directly to that subpath. Server-side callback normalization must be assessed from separately recorded live browser evidence.",
+    "cloud_browser_observation_included": false,
+    "real_line_login_proved": false,
+    "production_mutation_performed": false
+  },
+  "stage_only_conditions_under_review": {
+    "fixed_redirect_uri": "https://mmdbkk.com/sigil/model/dashboard/r5-qa?flow=verify",
+    "navigation_hint_expiry_header": "mmd_liff_boot=; Path=/; Max-Age=0; Secure; SameSite=Lax",
+    "expiry_scope": "Enabled staging Verify document GET/HEAD on exact canonical origin/path only.",
+    "other_cookies_unchanged": true,
+    "production_worker_unchanged": true,
+    "rationale": "The nested flow=verify and absent boot hint jointly select the existing primary bootstrap. The unchanged SDK then restores the stage path before the stage-owned exchange and Fold navigation.",
+    "acceptance_status": "Requires a real browser/LINE round trip; these observations do not mark staging or production acceptance as passed."
+  }
 }

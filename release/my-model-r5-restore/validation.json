@@ -13,9 +13,9 @@
       "unsigned_http": "passed",
       "asset_hashes": "20/20 passed",
       "browser_auth_gate": "passed; displayed LINE verification link without private data",
-      "actual_line": "failed expected r5 landing in user-reported attempt 1; screenshot shows legacy Webflow workspace"
+      "actual_line": "attempts 1 and 2 failed expected r5 landing; corrected primary handoff remains under test"
     },
-    "real_line": "failed expected landing; authentication, ownership, permissions, jobs, profile and income remain unverified",
+    "real_line": "failed expected landing; authentication to canonical Model API and protected data acceptance remain pending",
     "production_traffic": "unchanged; both original versions re-read at 100% after staging deployment",
     "ci_code_commit": {
       "sha": "dad548ef4367f4225bdbea9292d28840fbf886d3",
@@ -64,6 +64,30 @@
         "Reopening the same link"
       ],
       "production_release_gate": "held; requires corrected Staging and actual LINE evidence"
+    },
+    {
+      "attempt": 2,
+      "observed_at_utc": "2026-12-14T09:15:46.369783+00:00",
+      "evidence_type": "live cloud browser, actual LINE account login continuation",
+      "entry": "https://mmdbkk.com/sigil/model/dashboard/r5-qa",
+      "staging_version": "5cd5c3ba-df3a-47b7-bcef-28d40078040b",
+      "result": "failed_expected_landing",
+      "observed_callback_origin": "https://mmdbkk.com",
+      "observed_callback_path": "/sigil/model/dashboard",
+      "observed_liff_state": "/r5-qa",
+      "oauth_response_parameter_names_present": [
+        "code",
+        "state",
+        "liffClientId",
+        "liffRedirectUri"
+      ],
+      "oauth_values_recorded": false,
+      "observed_title": "MY MODEL · พื้นที่ของคุณ",
+      "visible_legacy_marker": "Made in Webflow",
+      "model_token_exchange_verified": false,
+      "actual_model_identity_verified": false,
+      "production_changed": false,
+      "finding": "The Published MINIAPP SDK rewrote the explicit stage redirect URI into the configured primary URL with a nested path and no flow=verify. The primary served the legacy Webflow page."
     }
   ],
   "artifacts": {
@@ -103,9 +127,29 @@
       "passed": 10,
       "failed": 0
     },
-    "deployed": false,
-    "actual_line": "pending corrected attempt",
+    "deployed": true,
+    "actual_line": "failed expected landing; MINIAPP SDK converted explicit redirect URI back to configured primary with nested staging path",
     "published_miniapp_primary_changed": false,
+    "production_changed": false,
+    "version_id": "5cd5c3ba-df3a-47b7-bcef-28d40078040b",
+    "source_readback_exact": true
+  },
+  "staging_primary_handoff_correction": {
+    "recorded_at": "2026-12-14T09:19:51.218945+00:00",
+    "scope": "existing Staging Verify GET/HEAD only",
+    "source_sha256": "970977ed02306c778aa85aaaad2ec8015974153f4b2682b65d5955b150cb22eb",
+    "bytes": 48612,
+    "fixed_line_login_redirect_uri": "https://mmdbkk.com/sigil/model/dashboard/r5-qa?flow=verify",
+    "only_expired_navigation_hint": "mmd_liff_boot; Path=/",
+    "auth_and_selected_job_cookies_preserved": true,
+    "local_staging_tests": {
+      "passed": 15,
+      "failed": 0,
+      "skipped": 0,
+      "includes_preserved_live_bundle_cookie_transition": true
+    },
+    "deployed": false,
+    "actual_line": "pending corrected callback attempt",
     "production_changed": false
   }
 }
