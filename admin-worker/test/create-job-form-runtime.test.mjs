@@ -5,8 +5,10 @@ import { handleCreateJobWorkerPage } from '../src/create-job-worker-page.js';
 import { validateJobServicePricing } from '../src/job-service-pricing.js';
 import { run } from './fixtures/create-job-form-runtime.mjs';
 const CLIENT = 'recCLIENT00000001', MODEL = 'recMODEL000000001';
+const VERIFIED_SOURCE = {ok:true,status:'verified',items:[{partner_record_id:'recPARTNER0000001',partner_name:'Fixture Partner',relationship_status:'verified',source_revision:'fixture-revision'}]};
+const DIRECT_SOURCE = {ok:true,status:'unknown',items:[]};
 const settle = async () => { for (let i=0;i<8;i++) await new Promise(resolve=>setImmediate(resolve)); };
-async function page({ create, preflight, privateBackend=false, origin='https://mmdbkk.com' }={}) {
+async function page({ create, preflight, sources=DIRECT_SOURCE, models, privateBackend=false, origin='https://mmdbkk.com' }={}) {
   const calls=[], errors=[];
   let outcome;
   const html=await handleCreateJobWorkerPage(new Request('https://mmdbkk.com/internal/admin/jobs/create-job')).text();
@@ -16,8 +18,11 @@ async function page({ create, preflight, privateBackend=false, origin='https://m
     w.fetch=async(path,opts={})=>{
       calls.push({path,body:opts.body?JSON.parse(opts.body):null});
       if(path==='/v1/admin/clients/lineage-lookup')return Response.json({records:[{client_id:CLIENT,client_name:'Client',canonical_name:'Client',line_user_id:privateBackend?'U11111111111111111111111111111111':'U-client',lineage_source:'canonical_client'}]});
-      if(path.startsWith('/internal/admin/jobs/create-job/model-sources?'))return Response.json({status:'verified',items:[{partner_record_id:'recPARTNER0000001',partner_name:'Fixture Partner',relationship_status:'verified',source_revision:'fixture-revision'}]});
-      if(path.startsWith('/v1/admin/models/search?'))return Response.json({items:[{model_id:MODEL,model_name:'Mira',model_lookup_key:privateBackend?'private/standard/Mira':'public/travel/Mira',visibility:privateBackend?'private':'public',access_folder:privateBackend?'standard':'travel',availability_state:'unknown'}]});
+      if(path.startsWith('/internal/admin/jobs/create-job/model-sources?')){
+        const result=typeof sources==='function'?await sources(new URL(path,origin)):sources;
+        return result instanceof Response?result.clone():Response.json(result);
+      }
+      if(path.startsWith('/v1/admin/models/search?'))return Response.json({items:models||[{model_id:MODEL,model_name:'Mira',model_lookup_key:privateBackend?'private/standard/Mira':'public/travel/Mira',visibility:privateBackend?'private':'public',access_folder:privateBackend?'standard':'travel',availability_state:'unknown'}]});
       if(path==='/internal/admin/jobs/create-job/preflight')return Response.json(await (preflight?.(calls.at(-1).body)||{ok:true,can_create:true,message:'Synthetic readiness passed'}));
       if(path==='/v1/admin/job/create'){
         if(create)return create(calls.at(-1).body);
@@ -30,8 +35,27 @@ async function page({ create, preflight, privateBackend=false, origin='https://m
   const w=dom.window,d=w.document,$=id=>d.getElementById(id);
   const fill=(id,v)=>{$(id).value=v;$(id).dispatchEvent(new w.Event('input',{bubbles:true}));$(id).dispatchEvent(new w.Event('change',{bubbles:true}));};
   const click=async id=>{if(!$(id).disabled)await $(id).onclick.call($(id),new w.MouseEvent('click'));await settle();};
-  async function completeNewForm({visibility='public', addons=[], manualDiscount}={}){
+  async function selectInitialModel({visibility='public',query='Synthetic',index=0}={}){
+    assert.equal(d.querySelector('.step:not(.hide)').dataset.step,'0');
+    fill('initialVisibility',visibility);
+    fill('initialModelQuery',query);await click('initialModelSearch');
+    const result=d.querySelectorAll('#initialModelResults .result')[index];
+    assert.ok(result,'Initial model search must return a selectable model');
+    result.click();await settle();
+    assert.equal($('initialModelNext').disabled,true,'A model result must not silently choose a source');
+  }
+  async function chooseInitialModel({sourceChoice='direct',...options}={}){
+    await selectInitialModel(options);
+    const choice=d.querySelector('#initialModelSources [data-source-choice="'+sourceChoice+'"]');
+    assert.ok(choice,'The owner must be able to explicitly choose the job source: '+sourceChoice);
+    choice.click();await settle();
+    assert.equal($('initialModelNext').disabled,false);
+    await click('initialModelNext');
+    assert.equal(d.querySelector('.step:not(.hide)').dataset.step,'1');
+  }
+  async function completeNewForm({visibility='public', sourceChoice='direct', addons=[], manualDiscount}={}){
     assert.equal($('date').value,'');assert.equal($('amount').value,'');
+    await chooseInitialModel({visibility,sourceChoice});
     fill('cq','Synthetic');await click('cs');d.querySelector('#clients .result').click();await click('next1');
     const radio=d.querySelector('input[name="visibility"][value="'+visibility+'"]');radio.click();
     if(visibility==='public'){fill('publicFormat','event');fill('publicFolder','travel');}
@@ -48,11 +72,23 @@ async function page({ create, preflight, privateBackend=false, origin='https://m
     assert.deepEqual(errors,[]);
     assert.equal(d.querySelector('.step:not(.hide)').dataset.step,'7');
   }
-  return{dom,w,d,$,fill,click,completeNewForm,calls,errors,get outcome(){return outcome;}};
+  return{dom,w,d,$,fill,click,selectInitialModel,chooseInitialModel,completeNewForm,calls,errors,get outcome(){return outcome;}};
+}
+
+function assertDirectPayloads(h){
+  const requests=h.calls.filter(x=>x.path==='/internal/admin/jobs/create-job/preflight'||x.path==='/v1/admin/job/create');
+  assert.ok(requests.some(x=>x.path==='/internal/admin/jobs/create-job/preflight'));
+  assert.ok(requests.some(x=>x.path==='/v1/admin/job/create'));
+  for(const {body} of requests){
+    assert.equal(body.model.model_id,MODEL);
+    assert.equal(body.model_source_choice,'direct');
+    assert.equal(Object.hasOwn(body,'partner_attribution'),false,'Direct jobs must not inherit Partner attribution');
+  }
 }
 
 test('new blank form searches, reviews, persists through canonical workers and displays its payment URL only',async t=>{
   const h=await page();t.after(()=>h.dom.window.close());await h.completeNewForm();assert.equal(h.$('create').disabled,false);await h.click('create');
+  assertDirectPayloads(h);
   assert.equal(h.outcome.status,200,JSON.stringify(h.outcome.data));
   assert.equal(h.outcome.records.get('tblC98mKWbzmPuNzX').length,1);assert.equal(h.outcome.records.get('tblWGGJJOx5eBvBZJ').length,1);assert.equal(h.outcome.records.get('tbl0jxIjN8QYwGABX').length,1);
   assert.equal(h.calls.filter(x=>x.path==='/v1/admin/job/create').length,1);
@@ -107,6 +143,7 @@ for(const url of [undefined,'https://evil.example/sigil/pay?t=abc.def','https://
 
 test('new private form reaches canonical membership/model gates and returns a signed deposit URL',async t=>{
   const h=await page({privateBackend:true});t.after(()=>h.dom.window.close());await h.completeNewForm({visibility:'private'});await h.click('create');
+  assertDirectPayloads(h);
   assert.equal(h.outcome.status,200,JSON.stringify(h.outcome.data));assert.equal(h.outcome.data.amount_due_thb,3000);assert.equal(h.outcome.records.get('tblC98mKWbzmPuNzX').length,1);assert.equal(h.outcome.records.get('tblWGGJJOx5eBvBZJ').length,1);assert.equal(h.outcome.records.get('tbl0jxIjN8QYwGABX').length,1);assert.ok(h.d.querySelector('.payment-url'));
 });
 
@@ -175,11 +212,100 @@ test('manual discount stays exact and completed staging fixture exposes no custo
 });
 
 test('verified Partner appears on the search card without selecting the model', async t => {
-  const h=await page();
+  const h=await page({sources:VERIFIED_SOURCE});
   t.after(()=>h.dom.window.close());
   h.fill('initialModelQuery','Mira');
   await h.click('initialModelSearch');
   assert.match(h.$('initialModelResults').textContent,/Partner: Fixture Partner/);
   assert.equal(h.$('initialModelSources').children.length,0);
   assert.equal(h.$('initialModelNext').disabled,true);
+});
+
+test('a model with no verified Partner can explicitly choose direct and select a customer',async t=>{
+  const h=await page();t.after(()=>h.dom.window.close());
+  await h.selectInitialModel();
+  await h.click('initialModelNext');
+  assert.equal(h.d.querySelector('.step:not(.hide)').dataset.step,'0');
+  const direct=h.d.querySelector('#initialModelSources [data-source-choice="direct"]');
+  assert.ok(direct);
+  assert.equal(h.d.querySelector('#initialModelSources [data-source-choice="partner"]'),null);
+  direct.click();await h.click('initialModelNext');
+  assert.equal(h.d.querySelector('.step:not(.hide)').dataset.step,'1');
+  h.fill('cq','Synthetic');await h.click('cs');
+  h.d.querySelector('#clients .result').click();await h.click('next1');
+  assert.equal(h.d.querySelector('.step:not(.hide)').dataset.step,'2');
+  assert.match(h.$('clientPicked').textContent,/Client/);
+  assert.deepEqual(h.errors,[]);
+});
+
+test('verified Partner selection keeps the Partner and source revision in preflight and create',async t=>{
+  const h=await page({sources:VERIFIED_SOURCE,create:()=>Response.json({ok:true,session_id:'sess_fixture',customer_payment_url:'https://mmdbkk.com/sigil/pay?t=abc.def'})});
+  t.after(()=>h.dom.window.close());
+  await h.completeNewForm({sourceChoice:'partner'});await h.click('create');
+  const requests=h.calls.filter(x=>x.path==='/internal/admin/jobs/create-job/preflight'||x.path==='/v1/admin/job/create');
+  assert.ok(requests.some(x=>x.path==='/v1/admin/job/create'));
+  for(const {body} of requests){
+    assert.equal(body.model.model_id,MODEL);
+    assert.equal(body.model_source_choice,'partner');
+    assert.deepEqual(body.partner_attribution,{partner_record_id:'recPARTNER0000001',source_revision:'fixture-revision'});
+  }
+  assert.deepEqual(h.errors,[]);
+});
+
+for(const [label,sources] of [
+  ['review required',{ok:true,status:'review_required',items:[]}],
+  ['unknown without items',{ok:true,status:'unknown'}],
+  ['unknown with contradictory Partner items',{ok:true,status:'unknown',items:VERIFIED_SOURCE.items}],
+  ['verified without a Partner',{ok:true,status:'verified',items:[]}],
+  ['verified without a source revision',{ok:true,status:'verified',items:[{...VERIFIED_SOURCE.items[0],source_revision:''}]}],
+  ['HTTP 503',()=>Response.json({ok:false,status:'unavailable',error:'model_sources_unavailable'},{status:503})],
+  ['transport failure',()=>{throw new TypeError('Synthetic source lookup failure');}],
+])test('source lookup does not silently become a direct job: '+label,async t=>{
+  const h=await page({sources});t.after(()=>h.dom.window.close());
+  await h.selectInitialModel();
+  assert.equal(h.d.querySelector('#initialModelSources [data-source-choice]'),null);
+  await h.click('initialModelNext');
+  assert.equal(h.d.querySelector('.step:not(.hide)').dataset.step,'0');
+  assert.equal(h.calls.some(x=>x.path==='/v1/admin/clients/lineage-lookup'),false);
+  assert.deepEqual(h.errors,[]);
+});
+
+for(const [id,value] of [
+  ['initialModelQuery','Another model'],['initialVisibility','private'],
+  ['initialFolder','premium'],['initialLane','straight'],
+])test('changing '+id+' clears the chosen model source before continuing',async t=>{
+  const h=await page();t.after(()=>h.dom.window.close());
+  await h.selectInitialModel();
+  h.d.querySelector('#initialModelSources [data-source-choice="direct"]').click();
+  assert.equal(h.$('initialModelNext').disabled,false);
+  h.fill(id,value);
+  assert.equal(h.$('initialModelNext').disabled,true);
+  assert.equal(h.d.querySelector('#initialModelSources [data-source-choice]'),null);
+  await h.click('initialModelNext');
+  assert.equal(h.d.querySelector('.step:not(.hide)').dataset.step,'0');
+});
+
+for(const reselectSameModel of [false,true])test('a late source result cannot replace the chosen source after '+(reselectSameModel?'reselecting the same model':'switching models'),async t=>{
+  const OTHER='recMODEL000000002',counts=new Map();let resolvePrevious;
+  const h=await page({models:[{model_id:MODEL,model_name:'First'},{model_id:OTHER,model_name:'Second'}],sources:url=>{
+    const id=url.searchParams.get('model_record_id'),count=(counts.get(id)||0)+1;counts.set(id,count);
+    // Search-card badge reads complete before the explicit selections below.
+    if(count===1)return DIRECT_SOURCE;
+    if(id===MODEL&&count===2)return new Promise(resolve=>{resolvePrevious=resolve;});
+    return VERIFIED_SOURCE;
+  }});
+  t.after(()=>h.dom.window.close());
+  h.fill('initialModelQuery','Synthetic');await h.click('initialModelSearch');
+  const [first,second]=h.d.querySelectorAll('#initialModelResults .result');
+  first.click();await settle();assert.equal(typeof resolvePrevious,'function');
+  (reselectSameModel?first:second).click();await settle();
+  const partner=h.d.querySelector('#initialModelSources [data-source-choice="partner"]');
+  assert.ok(partner);partner.click();assert.equal(h.$('initialModelNext').disabled,false);
+  resolvePrevious(DIRECT_SOURCE);await settle();
+  assert.equal(h.d.querySelector('#initialModelSources [data-source-choice="partner"]'),partner);
+  assert.equal(h.d.querySelector('#initialModelSources [data-source-choice="direct"]'),null);
+  assert.equal(h.$('initialModelNext').disabled,false);
+  await h.click('initialModelNext');
+  assert.equal(h.d.querySelector('.step:not(.hide)').dataset.step,'1');
+  assert.deepEqual(h.errors,[]);
 });
