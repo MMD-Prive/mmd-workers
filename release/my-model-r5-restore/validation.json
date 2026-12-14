@@ -17,7 +17,7 @@
       "browser_auth_gate": "passed; displayed LINE verification link without private data",
       "actual_line": "Chooser reaches actual LINE email/password and QR login; real Model account authentication and data acceptance pending"
     },
-    "real_line": "pending correct Model account; no bypass or new identity binding",
+    "real_line": "actual LINE sign-in reaches authenticated StageFold and reopens; profile/jobs/income navigation and identity readback remain pending",
     "production_traffic": "unchanged; original Presentation and Console versions re-read at 100% after latest Staging deployment",
     "ci_code_commit": {
       "sha": "dad548ef4367f4225bdbea9292d28840fbf886d3",
@@ -32,7 +32,7 @@
       "scope": "local account-recovery candidate; live provider email/QR options also observed; linked real Model acceptance remains pending"
     },
     "ci_latest_code_commit": {
-      "sha": "8f72e877e64d96b94121ea30f156ac89c03cb6c9",
+      "sha": "0e530080ad6f41f27a1581eaebfa393e17f29d83",
       "success": 10,
       "skipped": 1,
       "failed": 0
@@ -161,6 +161,25 @@
       "authentication_completed": false,
       "linked_model_data_acceptance": "pending",
       "owner_clarification": "The next account is a real Model account already in use, not a test identity. Inspect existing data without submitting business-data changes.",
+      "production_changed": false
+    },
+    {
+      "attempt": 5,
+      "recorded_at": "2026-12-14T10:38:58.731070+00:00",
+      "evidence_type": "live browser after owner completed actual LINE sign-in",
+      "staging_version": "09a4f3a2-4336-4f87-9e5d-ad5826a1c04f",
+      "observed_final_origin": "https://mmdbkk.com",
+      "observed_final_path": "/sigil/model/dashboard/r5-qa/fold",
+      "observed_title": "งานของฉัน · MY MODEL",
+      "visible_state": "ยังไม่มีงานที่ได้รับมอบหมาย",
+      "result": "Authenticated Fold reached and reopened. Retained profile navigation failed by returning to LINE MiniApp navigation QR.",
+      "reopen_fold_passed": true,
+      "profile_link_target": "/sigil/model/dashboard/profile?lang=th",
+      "profile_observed_destination": "https://miniapp.line.me/2010864854-N34SgCqq/?lang=th",
+      "account_identity_name_in_fold_ui": false,
+      "profile_jobs_and_income_acceptance": "pending retained-navigation correction",
+      "business_data_mutations": false,
+      "oauth_values_or_personal_account_values_recorded": false,
       "production_changed": false
     }
   ],
@@ -330,5 +349,13 @@
       "checked_at": "2026-12-14T10:13:07.730Z"
     }
   },
-  "next_required_step": "Owner authenticates their real existing Model account through the prepared LINE QR/email screen. Then inspect Fold, existing Public/SĪGIL permissions, jobs, profile and income; do not create an identity or submit business-data changes. Production remains unchanged."
+  "next_required_step": "Correct retained child-page navigation and history view, then inspect the real signed-in Model profile/jobs/income in the existing browser. Preserve API auth, data and Production rollback versions.",
+  "active_review": {
+    "number": 3571,
+    "head": "0e530080ad6f41f27a1581eaebfa393e17f29d83",
+    "state": "open",
+    "draft": true,
+    "original_pr": 3565,
+    "original_pr_merged_at": "2026-12-14T10:02:44Z"
+  }
 }

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { runInNewContext } from "node:vm";
 
 import { BASELINE_SHA256, OUTPUT_SHA256, buildR5LiveBundle, sha256, writeR5LiveBundle } from "./patch-r5-live-bundle.mjs";
-import sourceWorker, { liffPrimaryBootstrapHtml as sourceBootstrap } from "../src/index.js";
+import sourceWorker, { isModelR5AccountPage as sourceAccountPageGuard, liffPrimaryBootstrapHtml as sourceBootstrap } from "../src/index.js";
 
 // The integration gate requires the actual pinned download, never a reduced
 // fixture or a freshly rebuilt repository bundle. No provider calls are made.
@@ -41,14 +41,15 @@ async function runBootstrap(html, { origin = "https://www.mmdbkk.com", status = 
   return { events, redirects, requests };
 }
 
-test("pinned live build is deterministic and applies exactly twelve replacements", () => {
+test("pinned live build is deterministic and applies exactly thirteen replacements", () => {
   assert.equal(sha256(baseline), BASELINE_SHA256);
   assert.equal(sha256(result.bytes), OUTPUT_SHA256);
   assert.deepEqual(buildR5LiveBundle(baseline), result);
   assert.equal(result.manifest.baseline_bytes, 422441);
-  assert.equal(result.manifest.output_bytes, 436168);
-  assert.equal(result.manifest.edits.length, 12);
-  assert.deepEqual(result.manifest.replacement_counts.map((item) => [item.expected, item.actual]), [[1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [3, 3], [1, 1], [1, 1]]);
+  assert.equal(result.manifest.output_bytes, 436870);
+  assert.equal(result.manifest.edits.length, 13);
+  assert.deepEqual(result.manifest.replacement_counts.map((item) => [item.expected, item.actual]), [[1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [1, 1], [3, 3], [1, 1], [1, 1], [1, 1]]);
+  assert.ok(result.bytes.includes(Buffer.from(sourceAccountPageGuard.toString())), "serialize the source guard identically");
   assert.equal(result.manifest.source_rebuild, false);
   assert.deepEqual(Object.keys(candidate).sort(), Object.keys(original).sort());
 });
@@ -229,6 +230,101 @@ test("flag-off Webflow response and Partner callback remain deployed behavior", 
       assert.equal(newResponse.status, oldResponse.status);
       assert.deepEqual([...newResponse.headers], [...oldResponse.headers]);
       assert.equal(await newResponse.text(), await oldResponse.text());
+    }
+  } finally { globalThis.fetch = oldFetch; }
+});
+
+test("enabled retained account pages reuse the pinned live shell with only a synthetic navigation hint as reference", async () => {
+  const oldFetch = globalThis.fetch;
+  let networkCalls = 0;
+  globalThis.fetch = async () => { networkCalls += 1; throw new Error("account shell must not call a backend"); };
+  try {
+    for (const host of ["mmdbkk.com", "www.mmdbkk.com"]) {
+      for (const view of ["jobs", "profile", "availability", "photos", "support", "more"]) {
+        for (const ending of ["", "/"]) {
+          for (const query of ["", "?lang=th", "?lang=en", "?lang=zh"]) {
+            for (const method of ["GET", "HEAD"]) {
+              const url = `https://${host}/sigil/model/dashboard/${view}${ending}${query}`;
+              // The original needs only this navigation hint to render its
+              // public shell. Neither request contains a Model auth cookie.
+              const reference = await original.default.fetch(new Request(url, { method, headers: { cookie: "mmd_liff_boot=1" } }), {});
+              const response = await candidate.default.fetch(new Request(url, { method }), enabled);
+              assert.equal(response.status, 200, url);
+              assert.equal(response.status, reference.status, url);
+              assert.deepEqual([...response.headers], [...reference.headers], url);
+              assert.equal(response.headers.get("x-mmd-ui-source"), "worker-rendered-liff-digital");
+              assert.equal(response.headers.get("location"), null);
+              assert.equal(response.headers.get("set-cookie"), null);
+              const html = await response.text();
+              assert.equal(html, await reference.text(), "saved live renderer bytes: " + url);
+              if (method === "HEAD") {
+                assert.equal(html, "");
+              } else {
+                assert.match(html, /credentials:"include",cache:"no-store"/);
+                assert.match(html, /if\(e\.status===401\)return reverify\(\)/);
+                assert.match(html, /e\.status===403&&\["identity_review_required","model_not_linked","model_not_found","model_identity_not_ready"\]/);
+              }
+            }
+          }
+        }
+      }
+    }
+    assert.equal(networkCalls, 0);
+  } finally { globalThis.fetch = oldFetch; }
+});
+
+test("account-page default-off and explicit contexts remain byte-identical to the saved live flow", async () => {
+  const oldFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("unexpected backend call in retained-route comparison"); };
+  const sameResponse = async (request, env) => {
+    let expected;
+    try {
+      expected = await original.default.fetch(request.clone(), env);
+    } catch (error) {
+      // The pinned live brief-page response has an existing renamed-variable
+      // error. Preserve that explicit branch; account-page routing cannot fix it.
+      assert.equal(new URL(request.url).searchParams.get("briefs"), "1");
+      assert.equal(error.name, "ReferenceError");
+      assert.equal(error.message, "method is not defined");
+      await assert.rejects(candidate.default.fetch(request, env), { name: error.name, message: error.message });
+      return;
+    }
+    const actual = await candidate.default.fetch(request, env);
+    assert.equal(actual.status, expected.status, request.url);
+    assert.deepEqual([...actual.headers], [...expected.headers], request.url);
+    assert.equal(await actual.text(), await expected.text(), request.url);
+  };
+  try {
+    for (const view of ["jobs", "profile", "availability", "photos", "support", "more"]) {
+      for (const method of ["GET", "HEAD"]) {
+        for (const query of ["", "?lang=th", "?lang=en", "?lang=zh"]) {
+          for (const cookie of ["", "mmd_liff_boot=1"]) {
+            for (const env of [{}, { MODEL_R5_FOLD_ENABLED: "false" }, { MODEL_R5_FOLD_ENABLED: true }]) {
+              await sameResponse(new Request(`${root}/${view}${query}`, { method, headers: { cookie } }), env);
+            }
+          }
+        }
+      }
+    }
+    for (const query of [
+      "?account=change", "?lang=TH", "?lang=", "?lang=en&lang=en", "?lang=en&unknown=", "?unknown=",
+      "?flow=verify", "?flow=apply", "?source=model_login", "?liff_env=review", "?activation=synthetic",
+      "?launch=pwa", "?liff.state=%2F%3Fflow%3Dverify", "?liff_state=", "?code=synthetic&state=synthetic",
+      "?return_to=console", "?intent=job_board&job_id=JOB-SYNTHETIC", "?briefs=1", "?job_id=",
+      "?handoff=job-confirmed&session_id=sess_synthetic1234",
+    ]) {
+      for (const cookie of ["", "mmd_liff_boot=1", "mmd_model_session_v1=SYNTHETIC_HINT_ONLY"]) {
+        await sameResponse(new Request(root + "/profile" + query, { headers: { cookie } }), enabled);
+      }
+    }
+    for (const suffix of ["/profile//", "//profile", "/%70rofile", "/profile%2f", "/profile/child", "/r5-qa/profile", "/history", "/partner-login"]) {
+      await sameResponse(new Request(root + suffix), enabled);
+    }
+    for (const origin of ["http://mmdbkk.com", "https://mmdbkk.com:8443", "https://mmdbkk.com.example.invalid"]) {
+      await sameResponse(new Request(origin + "/sigil/model/dashboard/profile"), enabled);
+    }
+    for (const method of ["POST", "PUT", "DELETE", "OPTIONS"]) {
+      await sameResponse(new Request(root + "/profile", { method }), enabled);
     }
   } finally { globalThis.fetch = oldFetch; }
 });

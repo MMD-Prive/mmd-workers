@@ -79,7 +79,7 @@ test("a selected authorized job keeps the existing Console action URL, profile, 
   assert.match(html, /data-r5-console-link href="\/sigil\/model\/console\?session_id=session_A&amp;lang=en"/);
   assert.match(html, /data-r5-profile-link href="\/sigil\/model\/dashboard\/profile\?lang=en"/);
   assert.match(html, /data-r5-jobs-link href="\/sigil\/model\/dashboard\/jobs\?lang=en"/);
-  assert.match(html, /data-r5-history-link href="\/sigil\/model\/dashboard\/jobs\?lang=en#history"/);
+  assert.match(html, /data-r5-history-link href="\/sigil\/model\/dashboard\/more\?lang=en#history"/);
   assert.match(html, /12,000 THB/);
   assert.match(html, /data-action="start_travel" disabled/);
   assert.doesNotMatch(html, /\/v1\/model\/session\/action|QA preview/);
@@ -265,7 +265,7 @@ test("a mounted no-job dashboard keeps working profile and earnings links withou
     assert.equal(doc.body.dataset.foldWorld, "neutral");
     assert.equal(doc.body.dataset.r5FoldState, "empty");
     assert.equal(doc.querySelector("[data-r5-profile-link]").href, origin + "/sigil/model/dashboard/profile?lang=en");
-    assert.equal(doc.querySelector("[data-r5-history-link]").href, origin + "/sigil/model/dashboard/jobs?lang=en#history");
+    assert.equal(doc.querySelector("[data-r5-history-link]").href, origin + "/sigil/model/dashboard/more?lang=en#history");
     assert.equal(doc.querySelectorAll('link[rel="stylesheet"]').length, 3);
     assert.equal(doc.querySelector("dialog.blend-opening"), null);
     assert.equal(doc.querySelector("[data-r5-console-link]"), null);
@@ -303,6 +303,7 @@ const stagedPaths = {
   "data-r5-fold-root": stagedRoot + "/fold",
   "data-r5-assets-prefix": stagedRoot + "/assets/",
   "data-r5-login-path": stagedRoot,
+  "data-r5-account-root": stagedRoot,
 };
 
 test("trusted shell routes keep staged navigation and assets together while using the real same-origin APIs", async () => {
@@ -322,8 +323,8 @@ test("trusted shell routes keep staged navigation and assets together while usin
     assert.ok([...doc.querySelectorAll('link[rel="stylesheet"], img[src]')].every(el =>
       (el.getAttribute("href") || el.getAttribute("src")).startsWith(stagedRoot + "/assets/")));
     assert.equal(doc.querySelector("[data-r5-console-link]").href, origin + "/sigil/model/console?session_id=session_A&lang=en");
-    assert.equal(doc.querySelector("[data-r5-profile-link]").href, origin + "/sigil/model/dashboard/profile?lang=en");
-    assert.equal(doc.querySelector("[data-r5-history-link]").href, origin + "/sigil/model/dashboard/jobs?lang=en#history");
+    assert.equal(doc.querySelector("[data-r5-profile-link]").href, origin + stagedRoot + "/profile?lang=en");
+    assert.equal(doc.querySelector("[data-r5-history-link]").href, origin + stagedRoot + "/more?lang=en#history");
     assert.doesNotMatch(doc.documentElement.outerHTML, /\/sigil\/model\/console\/fold|\/sigil\/model\/console\/r5-assets\//);
   } finally {
     win.close();
@@ -356,6 +357,7 @@ test("presentation path overrides cannot send resources or login to another orig
     "data-r5-fold-root": "//outside.example/fold",
     "data-r5-assets-prefix": "https://outside.example/assets/",
     "data-r5-login-path": "//outside.example/login",
+    "data-r5-account-root": "//outside.example/account",
   });
   const win = dom.window;
   try {
