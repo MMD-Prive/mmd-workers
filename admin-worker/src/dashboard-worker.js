@@ -50,7 +50,7 @@ export default {
 
     if (path === OA_QA_PATH) {
       const actor = await readCredentialBoundAdminActor(req, env).catch(() => null);
-      return handleMembershipQa(req, actor);
+      return handleMembershipQa(req, actor, env);
     }
 
     // Reuse the canonical Kenji Admin shell; no standalone Board or LIFF.
