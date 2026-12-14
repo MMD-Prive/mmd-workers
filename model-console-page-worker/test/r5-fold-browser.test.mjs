@@ -113,13 +113,13 @@ test("Public, SĪGIL and no-job visuals match the authoritative R7 renderer with
   }
 });
 
-test("a selected authorized job keeps the existing Console action URL, profile, and earnings navigation", async () => {
+test("a selected authorized job stays in the restored Console with profile and earnings navigation", async () => {
   const backend = api();
   const response = await renderProductionFold(origin + root + "/job?session_id=session_A&lang=en", backend.fetch);
   const html = await response.text();
   assert.equal(response.status, 200);
   assert.equal(backend.requests[1].url.search, "?session_id=session_A");
-  assert.match(html, /data-r5-console-link href="\/sigil\/model\/console\?session_id=session_A&amp;lang=en"/);
+  assert.match(html, /data-r5-console-link href="\/sigil\/model\/console\/fold\/job\?session_id=session_A&amp;lang=en"/);
   assert.match(html, /data-r5-profile-link href="\/sigil\/model\/dashboard\/profile\?lang=en"/);
   assert.match(html, /data-r5-jobs-link href="\/sigil\/model\/dashboard\/jobs\?lang=en"/);
   assert.match(html, /data-r5-history-link href="\/sigil\/model\/dashboard\/more\?lang=en#history"/);
@@ -379,7 +379,7 @@ test("trusted shell routes keep staged navigation and assets together while usin
     assert.ok([...doc.querySelectorAll(".r5-lang a")].every(a => a.getAttribute("href").startsWith(stagedRoot + "/fold/job?")));
     assert.ok([...doc.querySelectorAll('link[rel="stylesheet"], img[src]')].every(el =>
       (el.getAttribute("href") || el.getAttribute("src")).startsWith(stagedRoot + "/assets/")));
-    assert.equal(doc.querySelector("[data-r5-console-link]").href, origin + "/sigil/model/console?session_id=session_A&lang=en");
+    assert.equal(doc.querySelector("[data-r5-console-link]").href, origin + stagedRoot + "/fold/job?session_id=session_A&lang=en");
     assert.equal(doc.querySelector("[data-r5-profile-link]").href, origin + stagedRoot + "/profile?lang=en");
     assert.equal(doc.querySelector("[data-r5-history-link]").href, origin + stagedRoot + "/more?lang=en#history");
     assert.equal(doc.querySelector(".r5-dock a:last-child").href, origin + stagedRoot + "/fold?lang=en#account");

@@ -2,6 +2,7 @@ import { modelLiffDigitalBootstrapHtml } from "../../model-dashboard-presentatio
 import { isR5FoldPath, renderR5Shell, serveR5Asset } from "../../model-console-page-worker/src/r5-routes.js";
 import { attachModelAccountRecovery, modelAccountResetResponse } from "../../model-dashboard-presentation-worker/src/model-account-recovery.js";
 import { isRetainedAccountPath, renderRetainedAccountPage } from "./retained-account-pages.js";
+import { isR5ConsolePath, r5ConsoleResponse } from "../../model-console-page-worker/src/r5-console-routes.js";
 
 export const STAGING_ORIGIN = "https://mmdbkk.com";
 export const STAGING_ROOT = "/sigil/model/dashboard/r5-qa";
@@ -14,6 +15,7 @@ export const STAGING_LINE_URL = `https://miniapp.line.me/${PUBLISHED_MODEL_LIFF_
 
 const WORKER_NAME = "model-r5-staging-worker";
 const LIFF_SDK = "https://static.line-scdn.net/liff/edge/2/sdk.js";
+const sessionIdPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 // Match only the existing host-only navigation hint. Identity and selected-job
 // cookies retain their existing values, paths and authority.
 const CLEAR_PRIMARY_BOOTSTRAP_HINT = "mmd_liff_boot=; Path=/; Max-Age=0; Secure; SameSite=Lax";
@@ -44,21 +46,60 @@ function previousFoldDestination(url) {
   return target.pathname + target.search + target.hash;
 }
 
-export function stagingVerifyHtml({ chooseAccount = false } = {}) {
+function verifyReturnOptions(url) {
+  for (const key of ["return_to", "session_id", "lang"]) {
+    if (url.searchParams.getAll(key).length > 1) return null;
+  }
+  const returnTo = url.searchParams.get("return_to");
+  const sessionId = url.searchParams.get("session_id");
+  const lang = url.searchParams.get("lang");
+  if (returnTo !== null && returnTo !== "console" ||
+      sessionId !== null && (returnTo !== "console" || !sessionIdPattern.test(sessionId)) ||
+      lang !== null && !["th", "en", "zh"].includes(lang)) return null;
+  return { returnTo, sessionId, lang };
+}
+
+export function stagingVerifyHtml({ chooseAccount = false, returnTo = null, sessionId = null, lang = null } = {}) {
+  const verify = new URL(STAGING_LOGIN_REDIRECT_URI);
+  const destination = new URL(STAGING_FOLD_ROOT, STAGING_ORIGIN);
+  if (returnTo !== null) verify.searchParams.set("return_to", returnTo);
+  if (sessionId !== null) verify.searchParams.set("session_id", sessionId);
+  if (lang !== null) verify.searchParams.set("lang", lang);
+  if (!verifyReturnOptions(verify)) throw new Error("model_r5_verify_return_invalid");
+  // An explicit account change discards the previous account's navigation
+  // target. Returning to a job never grants access to that job.
+  if (chooseAccount === true) {
+    verify.search = new URL(STAGING_LOGIN_REDIRECT_URI).search;
+  } else {
+    if (returnTo === "console") destination.pathname += "/job";
+    if (sessionId !== null) destination.searchParams.set("session_id", sessionId);
+    if (lang !== null) destination.searchParams.set("lang", lang);
+  }
+  const scoped = chooseAccount !== true && (returnTo !== null || lang !== null);
   const html = modelLiffDigitalBootstrapHtml({
     liffId: PUBLISHED_MODEL_LIFF_ID,
-    fallback: STAGING_VERIFY_URL,
+    fallback: scoped ? verify.href : STAGING_VERIFY_URL,
     sdk: LIFF_SDK,
     environment: "published",
     mode: "primary",
     foldAfterVerify: true,
   });
-  return attachModelAccountRecovery(adaptStagingVerifyHtml(html), {
+  const recovered = attachModelAccountRecovery(adaptStagingVerifyHtml(html), {
     enabled: true,
     verifyUrl: STAGING_LOGIN_REDIRECT_URI,
     resetUrl: STAGING_VERIFY_URL,
     chooseAccount: chooseAccount === true,
   });
+  if (!scoped) return recovered;
+  const login = `window.liff.login({redirectUri:${JSON.stringify(STAGING_LOGIN_REDIRECT_URI)}});`;
+  const target = `var dashboard=new URL(${JSON.stringify(STAGING_FOLD_ROOT)},window.location.origin);`;
+  if (recovered.split(login).length !== 2 || recovered.split(target).length !== 2) {
+    throw new Error("model_r5_verify_template_mismatch");
+  }
+  // Apply the bounded presentation return after the shared account-recovery
+  // template is attached. Its sign-out/restart still returns to fresh Verify.
+  return recovered.replace(login, `window.liff.login({redirectUri:${JSON.stringify(verify.href)}});`)
+    .replace(target, `var dashboard=new URL(${JSON.stringify(destination.pathname + destination.search)},window.location.origin);`);
 }
 
 export function adaptStagingVerifyHtml(html) {
@@ -145,8 +186,23 @@ export default {
       headers.set("X-Robots-Tag", "noindex, nofollow");
       return new Response(request.method === "HEAD" ? null : response.body, { status: response.status, headers });
     }
+    if (isR5ConsolePath(url.pathname, STAGING_FOLD_ROOT)) {
+      const response = await r5ConsoleResponse(request, {
+        foldRoot: STAGING_FOLD_ROOT,
+        assetPrefix: STAGING_ASSET_PREFIX,
+        loginPath: STAGING_ROOT,
+        accountRoot: STAGING_ROOT,
+      });
+      const headers = new Headers(response.headers);
+      headers.set("X-MMD-Worker", WORKER_NAME);
+      headers.set("X-MMD-R5-Environment", "staging");
+      headers.set("X-Robots-Tag", "noindex, nofollow");
+      return new Response(request.method === "HEAD" ? null : response.body, { status: response.status, headers });
+    }
     if (verify) {
-      const response = reply(request, stagingVerifyHtml({ chooseAccount: url.searchParams.get("account") === "change" }), 200, "text/html; charset=utf-8", VERIFY_CSP);
+      const navigation = verifyReturnOptions(url);
+      if (!navigation) return reply(request, "Invalid Verify return", 400);
+      const response = reply(request, stagingVerifyHtml({ ...navigation, chooseAccount: url.searchParams.get("account") === "change" }), 200, "text/html; charset=utf-8", VERIFY_CSP);
       // The unchanged primary root must run liff.init when LINE returns there.
       // Its short navigation hint may survive a previous entry; it is not auth.
       response.headers.set("Set-Cookie", CLEAR_PRIMARY_BOOTSTRAP_HINT);

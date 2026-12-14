@@ -2,6 +2,7 @@ import candidateHtml from "./artifacts/candidate.html";
 import rollbackHtml from "./artifacts/rollback.html";
 import { isR5FoldPath, r5ShellResponse, serveR5Asset } from "./r5-routes.js";
 import { isOriginalR5Path, originalR5Response } from "./r5-original-routes.js";
+import { isR5ConsolePath, r5ConsoleResponse } from "./r5-console-routes.js";
 
 const WEBFLOW_ORIGIN = "https://mmdprive.webflow.io";
 const CANONICAL_PATH = "/sigil/model/console";
@@ -118,6 +119,14 @@ export default {
     }
 
     if (env?.MODEL_R5_FOLD_ENABLED === "true") {
+      if (PRODUCTION_HOSTS.has(url.hostname) && path === CANONICAL_PATH && env.CONSOLE_HTML_RELEASE === "rollback") {
+        return servePinnedPage(method, "rollback");
+      }
+      if (PRODUCTION_HOSTS.has(url.hostname) && (isR5ConsolePath(path) || path === CANONICAL_PATH)) {
+        const consoleUrl = new URL(url);
+        consoleUrl.pathname = "/sigil/model/console/fold/job";
+        return r5ConsoleResponse(new Request(consoleUrl, request));
+      }
       if (env.MODEL_R5_ORIGINAL_ENABLED === "true" && PRODUCTION_HOSTS.has(url.hostname)
         && isOriginalR5Path(path)) return originalR5Response(method);
       if (isR5FoldPath(path)) return r5ShellResponse(method);

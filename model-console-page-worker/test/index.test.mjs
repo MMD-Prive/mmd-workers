@@ -127,11 +127,11 @@ test("the recovered deployed Console is pinned exactly and keeps same-origin ses
   }
 });
 
-test("enabling Fold never changes either pinned Console release or its HEAD response", async (t) => {
+test("disabled Fold keeps pinned releases and explicit rollback remains available when enabled", async (t) => {
   const upstream = t.mock.method(globalThis, "fetch", () => { throw new Error("unexpected upstream"); });
   for (const host of hosts) {
     for (const release of ["candidate", "rollback"]) {
-      const env = { MODEL_R5_FOLD_ENABLED: "true", CONSOLE_HTML_RELEASE: release };
+      const env = { MODEL_R5_FOLD_ENABLED: release === "rollback" ? "true" : "false", CONSOLE_HTML_RELEASE: release };
       const url = "https://" + host + path + "?session_id=existing_job&lang=en";
       const response = await worker.fetch(new Request(url), env);
       assert.equal(response.status, 200);
@@ -163,7 +163,7 @@ test("Fold pages and assets remain absent unless the environment flag is exactly
   assert.equal(upstream.mock.callCount(), 0);
 });
 
-test("the enabled known Fold routes return the private shell for GET and headers only for HEAD", async (t) => {
+test("enabled Fold routes keep the operational Console together with the restored shell", async (t) => {
   const upstream = t.mock.method(globalThis, "fetch", () => { throw new Error("unexpected upstream"); });
   for (const suffix of ["/fold", "/fold/", "/fold/job", "/fold/tart"]) {
     for (const method of ["GET", "HEAD"]) {
@@ -171,13 +171,17 @@ test("the enabled known Fold routes return the private shell for GET and headers
         MODEL_R5_FOLD_ENABLED: "true",
       });
       assert.equal(response.status, 200);
-      assert.equal(response.headers.get("x-mmd-page"), "my-model-r5-fold");
+      assert.equal(response.headers.get("x-mmd-page"), suffix === "/fold/job" ? "my-model-r5-console" : "my-model-r5-fold");
       assert.equal(response.headers.get("cache-control"), "private, no-store");
       assert.match(response.headers.get("content-security-policy"), /connect-src 'self'/);
       assert.equal(response.headers.get("x-mmd-console-html-sha256"), null);
       const body = await response.text();
       if (method === "HEAD") assert.equal(body, "");
-      else {
+      else if (suffix === "/fold/job") {
+        assert.match(body, /data-r5-operational-console="1"/);
+        assert.match(body, /data-current-endpoint="\/v1\/model\/session\/current\?session_id=authorized-by-api"/);
+        assert.doesNotMatch(body, /data-r5-fold-shell/);
+      } else {
         assert.match(body, /data-r5-fold-shell/);
         assert.match(body, /src="\/sigil\/model\/console\/r5-assets\/r5-fold-runtime\.js"/);
         assert.doesNotMatch(body, /authorized-by-api|session_id|mmd_model_session_v1/);
@@ -185,6 +189,19 @@ test("the enabled known Fold routes return the private shell for GET and headers
     }
   }
   assert.equal(upstream.mock.callCount(), 0);
+});
+
+test("the existing Console URL uses the same r5 document only when Fold is enabled", async () => {
+  for (const host of hosts) {
+    const response = await worker.fetch(new Request("https://" + host + path + "?session_id=selected_job&lang=th"), {
+      MODEL_R5_FOLD_ENABLED: "true",
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("x-mmd-page"), "my-model-r5-console");
+    assert.match(await response.text(), /data-current-endpoint="\/v1\/model\/session\/current\?session_id=selected_job"/);
+    const rollback = await worker.fetch(new Request("https://" + host + path), { MODEL_R5_FOLD_ENABLED: "false" });
+    assert.equal(rollback.headers.get("x-mmd-console-html-sha256"), expected.candidate);
+  }
 });
 
 test("enabled assets fail closed without their binding while unknown paths and APIs remain unowned", async () => {
