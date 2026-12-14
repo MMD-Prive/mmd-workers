@@ -91,18 +91,25 @@ test("existing teaching draft, confirmation and QA evidence survive same-page na
 test("guide checks, evidence requirements, CTA payload and QA destination stay distinct", async t => {
   const {win,doc} = await fixture(t,{view:"qa"});
   assert.deepEqual([...doc.querySelectorAll("#kenjiOa3545Qa .mqa__step>span")].map(node => node.textContent),["1","2","3","4"]);
-  const actual = [...doc.querySelectorAll("#mqa-preview code")].map(node => node.textContent);
-  assert.ok(actual.every(url => url.startsWith("https://miniapp.line.me/2010862595-yT4DCEMc/")));
-  const links = [...doc.querySelectorAll("#mqa-preview a")];
-  assert.equal(links.length,2);
-  assert.ok(links.every(link => link.href.startsWith("https://miniapp.line.me/2012247942-w3oDpgpB/")));
+  const select = doc.getElementById("mqa-case");
+  for (const [id,queries] of [
+    ["A1",["?intent=signup&view=signup","?intent=renew&view=package"]],
+    ["A2",["?intent=signup&view=signup&world=private","?intent=renew&view=package"]],
+  ]) {
+    select.value=id;select.dispatchEvent(new win.Event("change"));
+    assert.deepEqual([...doc.querySelectorAll("#mqa-preview code")].map(node => node.textContent),
+      queries.map(query => "https://miniapp.line.me/2010862595-yT4DCEMc/" + query));
+    assert.deepEqual([...doc.querySelectorAll("#mqa-preview a")].map(link => link.href),
+      queries.map(query => "https://liff.line.me/2012247942-w3oDpgpB/" + query));
+  }
+  select.value="A1";select.dispatchEvent(new win.Event("change"));
   const result = doc.getElementById("mqa-evidence-status");result.value="pass";result.dispatchEvent(new win.Event("change"));
   assert.equal(result.value,"blocked");assert.equal(doc.getElementById("mqa-live-count").textContent,"0 / 13");
   const note = doc.getElementById("mqa-note");note.value="A1-02";note.dispatchEvent(new win.Event("input"));
   result.value="pass";result.dispatchEvent(new win.Event("change"));
   note.value="";note.dispatchEvent(new win.Event("input"));
   assert.equal(result.value,"blocked");
-  const select = doc.getElementById("mqa-case");select.value="A5";select.dispatchEvent(new win.Event("change"));
+  select.value="A5";select.dispatchEvent(new win.Event("change"));
   assert.equal(doc.querySelectorAll("#mqa-preview a").length,0);
   assert.match(doc.getElementById("mqa-preview").textContent,/แพ็กเกจบริการยังไม่เปิดซื้อ/);
   select.value="B1";select.dispatchEvent(new win.Event("change"));
