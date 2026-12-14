@@ -4,7 +4,7 @@ import test from "node:test";
 import { JSDOM, VirtualConsole } from "jsdom";
 import { adaptOriginalR5 } from "../scripts/build-r5-original.mjs";
 import { renderOriginalR5Shell, isOriginalR5Path } from "../src/r5-original-routes.js";
-import { readR5OriginalDeployment, installR5OriginalBoundary, originalSelectedSession, originalVerifyUrl } from "../src/r5-original-runtime.js";
+import { readR5OriginalDeployment, installR5OriginalBoundary, originalSelectedSession, originalVerifyUrl, prepareR5OriginalEntry, withOriginalNoJobSkin } from "../src/r5-original-runtime.js";
 import staging, { STAGING_FOLD_ROOT, STAGING_ASSET_PREFIX } from "../../model-r5-staging-worker/src/index.js";
 
 const source = await readFile(new URL("../../r5/original/app.original.js", import.meta.url));
@@ -30,8 +30,9 @@ async function until(check) {
   }
 }
 
-async function originalBrowser(t, { pathname = root, current = session(), profileStatus = 200, profileBody = { ok: true, model: profile } } = {}) {
+async function originalBrowser(t, { pathname = root, current = session(), currentStatus = 404, currentError = "session_not_found", historyState, entryGuard = true, profileStatus = 200, profileBody = { ok: true, model: profile } } = {}) {
   const calls = [], errors = [];
+  let nextProfile = { body: profileBody, status: profileStatus };
   const console = new VirtualConsole();
   console.on("jsdomError", error => { if (!String(error).includes("scrollTo")) errors.push(String(error)); });
   console.on("error", error => errors.push(String(error)));
@@ -49,30 +50,39 @@ async function originalBrowser(t, { pathname = root, current = session(), profil
   window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   window.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new window.Event("close")); };
   window.scrollTo = () => {};
+  if (historyState) window.history.replaceState(historyState, "", window.location.href);
   window.fetch = async (path, init = {}) => {
     calls.push({ path: String(path), method: init.method || "GET" });
     assert.equal(init.method || "GET", "GET", "rendering original pages must not mutate real data");
-    if (path === "/v1/model/profile") return Response.json(profileBody, { status: profileStatus });
+    if (path === "/v1/model/profile") return Response.json(nextProfile.body, { status: nextProfile.status });
     if (String(path).startsWith("/v1/model/session/current")) return current
       ? Response.json({ ok: true, session: current })
-      : Response.json({ ok: false, error: "session_not_found" }, { status: 404 });
+      : Response.json({ ok: false, error: currentError }, { status: currentStatus });
     if (path === "/v1/model/history") return Response.json({ ok: true, summary: { completed_job_count: 1, earned_total_thb: 2500, paid_confirmed_total_thb: 1200 }, items: [{ id: "history_qa", work_type: "Studio QA", work_date: "2026-12-12", earned_amount_thb: 2500, paid_amount_thb: 1200 }] });
     if (path === "/v1/model/media") return Response.json({ ok: true, media: [] });
     if (path === "/v1/model/settings/gps-visibility") return Response.json({ ok: true, data: { enabled: false } });
     return Response.json({ ok: false, error: "unexpected_test_request" }, { status: 503 });
   };
   window.readR5OriginalDeployment = readR5OriginalDeployment;
+  window.prepareR5OriginalEntry = (deployment) => entryGuard && prepareR5OriginalEntry(deployment, window);
   window.installR5OriginalBoundary = (deployment, bindings) => installR5OriginalBoundary(deployment, bindings, window);
   // Execute the generated production entry and retained React components. The
   // test injects only the module exports; it never replaces a route component.
   const executable = adapted.output.toString().replace(/^import[^\n]+\n/, "");
   window.eval(executable);
-  return { window, calls, errors };
+  return { window, calls, errors,
+    refetchProfile: (body, status) => {
+      nextProfile = { body, status };
+      return window.eval("eb").invalidateQueries({ queryKey: ["model", "profile"] });
+    },
+  };
 }
 
-test("original component logic is retained; only ten resource paths and the QA bootstrap are adapted", () => {
-  assert.equal(adapted.receipt.component_logic_unchanged, true);
+test("original components remain pinned with ten resource paths, one declared opening gate and the deployment entry", () => {
+  assert.equal(adapted.receipt.original_components_reused, true);
+  assert.equal(adapted.receipt.component_logic_unchanged, false);
   assert.equal(adapted.receipt.resource_path_edits.length, 10);
+  assert.equal(adapted.receipt.presentation_gate_edits.length, 1);
   assert.equal(adapted.receipt.original_route_count, 8);
   assert.match(source.toString(), /Loopback only/);
   assert.doesNotMatch(adapted.output.toString(), /Loopback only|data-r5-empty-home|function renderEmptyHome/);
@@ -112,7 +122,7 @@ test("deployment and Verify destinations cannot be chosen by world/identity/API 
   dom.window.close();
 });
 
-test("the actual original Home renders the backend Public and SĪGIL worlds without changing components", async t => {
+test("the actual original Home retains backend Public and SĪGIL worlds and original artwork", async t => {
   for (const [lane, world] of [["public_model", "curated"], ["private_model", "sigil"]]) {
     await t.test(world, async t => {
       const { window, calls, errors } = await originalBrowser(t, { current: session(lane) });
@@ -125,19 +135,93 @@ test("the actual original Home renders the backend Public and SĪGIL worlds with
       assert.ok(window.document.querySelector("[data-model-v1-dock]"));
       assert.ok([...window.document.querySelectorAll("a")].some(a => a.pathname === root + "/jobs"));
       assert.ok(calls.some(call => call.path === "/v1/model/profile"));
+      assert.ok(window.document.querySelector('[data-tart-current-job="dashboard"]'));
+      assert.ok([...window.document.querySelectorAll("a")].some(a => new URL(a.href).searchParams.get("session_id") === "sess_original_A"));
       assert.deepEqual(errors, []);
     });
   }
 });
 
-test("the original no-job Home keeps saved identity and its compact empty state, without a fabricated hero", async t => {
+test("known no-job Home keeps the empty job state and opens the existing Public TarT skin", async t => {
   const { window, calls, errors } = await originalBrowser(t, { current: null });
-  await until(() => window.document.body.textContent.includes("ตอนนี้ยังไม่มีงานที่กำลังทำ"));
-  assert.equal(window.document.documentElement.dataset.world, "neutral");
+  await until(() => window.document.body.textContent.includes("ตอนนี้ยังไม่มีงานที่กำลังทำ") && window.document.querySelector("dialog[open]"));
+  assert.equal(window.document.documentElement.dataset.world, "curated");
   assert.match(window.document.body.textContent, /Model QA/);
   assert.equal(window.document.querySelector("[data-r5-empty-home]"), null);
-  assert.equal(window.document.querySelector('img[src*="tart-opening"]'), null);
+  assert.ok(window.document.querySelector('img[src$="tart-opening-public-r5.png"]'));
+  assert.ok(window.document.querySelector(".blend-news"));
+  assert.equal(window.document.querySelector("[data-tart-current-job],.max-job"), null);
+  assert.equal([...window.document.querySelectorAll("a")].some(a => new URL(a.href).searchParams.has("session_id")), false);
   assert.equal(calls.some(call => call.method !== "GET"), false);
+  assert.deepEqual(errors, []);
+});
+
+test("the no-job preset changes only the view skin and never manufactures job authority", () => {
+  const view = { has_active_job: false, session_id: null, state: null, normalized_state: null, route: null,
+    allowed_actions: [], reconfirm: { supported: false }, skin_world: "neutral" };
+  const result = withOriginalNoJobSkin(view);
+  assert.deepEqual(result, { ...view, skin_world: "curated" });
+  assert.equal(view.skin_world, "neutral");
+  for (const changed of [{ has_active_job: true }, { session_id: "selected" }, { state: "pending" },
+    { allowed_actions: ["accept_job"] }, { skin_world: "sigil" }]) {
+    const unsafe = { ...view, ...changed };
+    assert.equal(withOriginalNoJobSkin(unsafe), unsafe);
+  }
+});
+
+test("a failed profile refresh removes the opening even when the query retains an earlier profile", async t => {
+  const { window, refetchProfile, errors } = await originalBrowser(t, { current: null });
+  await until(() => window.document.querySelector("dialog[open]") && window.document.querySelector(".blend-news"));
+  await refetchProfile({ ok: false, error: "model_lookup_unavailable" }, 503);
+  await until(() => window.document.querySelector("dialog[open],.blend-news") === null);
+  assert.equal(window.document.querySelector("[data-tart-current-job],.max-job"), null);
+  assert.deepEqual(errors, []);
+});
+
+test("no-job Photos retains the original logo, Thai-font theme and TarT guide avatar", async t => {
+  const { window, errors } = await originalBrowser(t, { pathname: STAGING_FOLD_ROOT + "/photos", current: null });
+  await until(() => window.document.querySelector('[data-tart-guide="media"] img'));
+  assert.equal(window.document.documentElement.dataset.world, "curated");
+  assert.ok(window.document.querySelector('[data-model-v1-header] img[src$="MMD-2027-Wine-Red.svg"]'));
+  assert.ok(window.document.querySelector('[data-tart-guide="media"] img[src$="tart-avatar-public-r5.png"]'));
+  assert.equal(window.document.querySelector("dialog[open],[data-tart-current-job]"), null);
+  assert.deepEqual(errors, []);
+});
+
+test("session errors never trigger the no-job skin or original opening", async t => {
+  for (const [currentStatus, currentError] of [[503, "model_lookup_unavailable"], [404, "unknown_job_error"], [202, "identity_review_required"]]) {
+    await t.test(String(currentStatus), async t => {
+      const { window } = await originalBrowser(t, { current: null, currentStatus, currentError });
+      await until(() => window.document.body.textContent.includes("ลอง") || window.document.body.textContent.includes("ตรวจสอบ"));
+      assert.equal(window.document.documentElement.dataset.world, "neutral");
+      assert.equal(window.document.querySelector("dialog[open],.blend-news"), null);
+      assert.equal(window.document.body.textContent.includes("ตอนนี้ยังไม่มีงานที่กำลังทำ"), false);
+    });
+  }
+});
+
+test("fresh Stage Home ignores an old masked Photos history while preserving language and intended navigation", async t => {
+  const historyState = { key: "retained-key", __TSR_key: "retained-key", __TSR_index: 2, retained: "kept",
+    __tempLocation: { href: STAGING_FOLD_ROOT + "/photos", pathname: STAGING_FOLD_ROOT + "/photos", search: "", hash: "", state: {} } };
+  const before = await originalBrowser(t, { pathname: STAGING_FOLD_ROOT + "?lang=en", current: null, historyState, entryGuard: false });
+  try {
+    await until(() => before.window.document.querySelector('[data-tart-guide="media"]'));
+  } catch (error) {
+    throw new Error(error.message + ": " + JSON.stringify({ href: before.window.location.href,
+      text: before.window.document.body.textContent.slice(0, 500), errors: before.errors }));
+  }
+  assert.match(before.window.document.body.textContent, /Main Search Photo/i);
+  const { window, errors } = await originalBrowser(t, { pathname: STAGING_FOLD_ROOT + "?lang=en", current: null, historyState });
+  await until(() => window.document.body.textContent.includes("Model QA") && window.document.querySelector("dialog[open]"));
+  assert.equal(window.location.pathname.replace(/\/$/, ""), STAGING_FOLD_ROOT);
+  assert.equal(new URL(window.location.href).searchParams.get("lang"), "en");
+  assert.equal(window.history.state.retained, "kept");
+  assert.equal(window.history.state.__tempLocation, undefined);
+  assert.equal(window.document.querySelector('[data-tart-guide="media"]'), null);
+  const photos = [...window.document.querySelectorAll("a")].find(a => a.pathname === STAGING_FOLD_ROOT + "/photos");
+  assert.ok(photos);
+  photos.click();
+  await until(() => window.location.pathname === STAGING_FOLD_ROOT + "/photos" && window.document.querySelector('[data-tart-guide="media"] img'));
   assert.deepEqual(errors, []);
 });
 
@@ -170,4 +254,5 @@ test("review-pending profile never mounts a blank editable original profile", as
   assert.equal(window.document.querySelector("#height"), null);
   assert.equal(window.document.querySelector("input:not(:disabled),textarea:not(:disabled)"), null);
   assert.equal(window.document.body.textContent.includes("ตอนนี้ยังไม่มีงานที่กำลังทำ"), false);
+  assert.equal(window.document.querySelector("dialog[open],.blend-news"), null);
 });

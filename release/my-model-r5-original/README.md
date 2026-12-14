@@ -14,7 +14,10 @@ source to the existing entry guard. Explicit job/application/Partner destination
 keep their current contracts.
 
 No replacement Home, typography, dock, portrait or empty-state design is created.
-The original no-job Home is neutral and has no job-specific TarT opening hero.
+Mobile feedback identified that the original no-job view selected a neutral skin.
+The deployment now projects only that view's skin onto the existing Public preset,
+and permits the existing Home opening/news after a successful profile read. It
+keeps the no-job message, null job ID and empty actions; the job hero stays job-only.
 
 ## Source receipt
 
@@ -34,9 +37,11 @@ were not found in the available sources. The source claim here is the verified
 compiled r5 artifact preserved in the Login Fold bundle, not that missing archive.
 
 The deterministic build adapts ten asset URL literals and replaces only the QA
-mounting entry with the deployment entry. Reversing the ten recorded URL edits
-must recover the exact original component/runtime prefix. The JSX, route
-components and visual rules are retained. The served CSS also rebases its four
+mounting entry with the deployment entry. One explicitly recorded Home visibility
+gate now mounts the original opening/news without requiring an active job, while
+requiring a successful profile that is not being fetched. Reversing that gate and
+the ten URL edits recovers the exact original component/runtime prefix. The
+original components, markup and visual rules are reused. The served CSS rebases its four
 resource paths; its served bytes therefore differ from the archived CSS by those
 paths only. No global `/assets/*` route is added.
 
@@ -58,6 +63,10 @@ change binding or eligibility, infer a private lane, send messages or transfer m
 - Failed history/media reads cannot become an apparently empty history.
 - Authenticated snapshots and pending reads are cleared on account changes and
   pagehide; a restored bfcache document reloads.
+- A fresh Home document removes only stale router mask keys before constructing
+  the router. Intentional child routes, language and other history state survive.
+- The no-job Public visual preset does not assign a model lane, permission, job,
+  payment amount or action. Authorized active-job Public/SĪGIL skins remain unchanged.
 - Expired sessions return to the existing fixed Verify page. Fold does not start
   a second LINE SDK/token exchange. Published/Review/Developing selection is
   retained on the Production path; the existing Stage Verify stays Published.

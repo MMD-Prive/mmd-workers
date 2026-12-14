@@ -9,8 +9,13 @@ const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 const marker = 'if(location.hostname!==`[::1]`)throw Error(`Loopback only`);';
 const router = '$y=ai({routeTree:Zy.addChildren(Qy)})';
 const mount = '(0,Jy.createRoot)(document.getElementById(`root`)).render';
-const prelude = 'import { readR5OriginalDeployment, installR5OriginalBoundary } from "./r5-original-runtime.js";\nconst __r5Deployment=readR5OriginalDeployment(document,window.location);\n';
-const boundary = 'const __r5MountedRoot=(0,Jy.createRoot)(document.getElementById(`root`));\ninstallR5OriginalBoundary(__r5Deployment,{queryClient:eb,unmount:()=>__r5MountedRoot.unmount(),setRequest:value=>{Wo=value},setLineInitialization:value=>{Ds=value},setLineUrl:value=>{ys=value}});\n';
+const prelude = 'import { readR5OriginalDeployment, installR5OriginalBoundary, prepareR5OriginalEntry } from "./r5-original-runtime.js";\nconst __r5Deployment=readR5OriginalDeployment(document,window.location);\nprepareR5OriginalEntry(__r5Deployment,window);\n';
+const boundary = 'const __r5MountedRoot=(0,Jy.createRoot)(document.getElementById(`root`));\ninstallR5OriginalBoundary(__r5Deployment,{queryClient:eb,unmount:()=>__r5MountedRoot.unmount(),setRequest:value=>{Wo=value},setLineInitialization:value=>{Ds=value},setLineUrl:value=>{ys=value},setNoJobView:project=>{$s=project($s)}});\n';
+const openingGate = {
+  kind: "existing-opening-visibility-only",
+  before: 're&&d.isSuccess&&d.data.has_active_job&&(0,F.jsx)(am,{world:d.data.skin_world},d.data.skin_world)',
+  after: 're&&u.isSuccess&&!u.isFetching&&d.isSuccess&&d.data.skin_world!==`neutral`&&(0,F.jsx)(am,{world:d.data.skin_world},d.data.skin_world)',
+};
 
 export function adaptOriginalR5(source, lock) {
   assert.equal(digest(source), lock.source_sha256, "original r5 source changed");
@@ -35,16 +40,22 @@ export function adaptOriginalR5(source, lock) {
   }
   assert.equal(edits.length, 10, "original app must retain all ten brand/portrait references");
   assert.doesNotMatch(components, /[`"]\/assets\//, "unmapped original asset");
+  // Mount the existing opening/news component for the authenticated no-job
+  // view too. Its markup, copy, artwork, animation and job-only hero stay intact.
+  assert.equal(components.split(openingGate.before).length, 2, "original opening gate must be unique");
+  components = components.replace(openingGate.before, openingGate.after);
   let restored = components;
+  restored = restored.replace(openingGate.after, openingGate.before);
   for (const edit of [...edits].reverse()) restored = restored.replace(edit.after, edit.before);
-  assert.equal(restored, prefix, "component bytes outside declared asset paths must remain exact");
+  assert.equal(restored, prefix, "component bytes outside declared resource and opening-gate edits must remain exact");
   const entry = suffixBody.replace(router, '$y=ai({routeTree:Zy.addChildren(Qy),basepath:__r5Deployment.root})')
     .replace(mount, boundary + '__r5MountedRoot.render');
   const output = Buffer.from(prelude + components + entry);
   return { output, receipt: {
     source_sha256: lock.source_sha256, source_bytes: source.length,
     component_prefix_sha256: lock.component_prefix_sha256,
-    component_logic_unchanged: true, resource_path_edits: edits,
+    component_logic_unchanged: false, original_components_reused: true,
+    resource_path_edits: edits, presentation_gate_edits: [openingGate],
     replaced_qa_bootstrap_sha256: lock.qa_bootstrap_sha256,
     original_route_count: 8, output_sha256: digest(output), output_bytes: output.length,
   }};

@@ -127,15 +127,15 @@ export const R5_ASSET_MANIFEST = Object.freeze({
     "contentType": "text/javascript; charset=utf-8"
   },
   "r5-original-app.js": {
-    "key": "r5/4670b018f78ce34957398c6ad35c8119e5cd456b3d930b9d20ced30b307a6e8a",
-    "sha256": "4670b018f78ce34957398c6ad35c8119e5cd456b3d930b9d20ced30b307a6e8a",
-    "bytes": 601090,
+    "key": "r5/14cd88f35090c2a4bf0330e701cb421b2cd3846c5e3597ecb5b7ea891fd2c028",
+    "sha256": "14cd88f35090c2a4bf0330e701cb421b2cd3846c5e3597ecb5b7ea891fd2c028",
+    "bytes": 601236,
     "contentType": "text/javascript; charset=utf-8"
   },
   "r5-original-runtime.js": {
-    "key": "r5/dbbaab946e5dbba34482c0c8dfacc3b53eb00b61915a0446fe1a63c756add3ab",
-    "sha256": "dbbaab946e5dbba34482c0c8dfacc3b53eb00b61915a0446fe1a63c756add3ab",
-    "bytes": 15694,
+    "key": "r5/3bef682b0e2b4d9cba62f3ba0b5c2b5f2bc893a572d240a5dcce2d31a7054634",
+    "sha256": "3bef682b0e2b4d9cba62f3ba0b5c2b5f2bc893a572d240a5dcce2d31a7054634",
+    "bytes": 16827,
     "contentType": "text/javascript; charset=utf-8"
   }
 });
