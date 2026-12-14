@@ -119,6 +119,33 @@ test("public recruitment short link opens a labelled intake without automatic Mo
   assert.match(await form.text(), /name="available_at"/);
 });
 
+test("job board keeps readable short-link headings and moves photo advice to the existing picker", async () => {
+  const testEnv = env();
+  const created = await ownerCreate(testEnv, { world: "public", listing_kind: "recruitment", confidentiality: false, duration: "5", media_requirements: { count: 6 }, title: "งานทดสอบ", brief: "งานทดสอบ" });
+  const landing = await worker.fetch(new Request(created.job.broadcast_url), testEnv);
+  const landingHtml = await landing.text();
+  assert.match(visibleText(landingHtml), /5 ชั่วโมง/);
+  assert.match(landingHtml, /\.card\[data-job-id\] h1\{color:#fff9ef!important\}/);
+  assert.match(landingHtml, /\.card\[data-job-id\] \.eyebrow\{color:#e5c57e!important\}/);
+  assert.match(visibleText(landingHtml), /ฝากลงชื่อ และส่งรูปโปรไฟล์/);
+  const board = await call(testEnv, "/public/api/jobs");
+  assert.match(visibleText(await board.text()), /5 ชั่วโมง/);
+  const detail = await call(testEnv, "/public/api/jobs/" + created.job.id);
+  assert.equal(detail.status, 200);
+  const cookie = detail.headers.get("set-cookie").split(";", 1)[0];
+  const detailHtml = await detail.text();
+  assert.match(detailHtml, /<dt>ระยะเวลา<\/dt><dd>5 ชั่วโมง<\/dd>/);
+  assert.doesNotMatch(visibleText(detailHtml), /รูปที่แนะนำ/);
+  assert.match(visibleText(detailHtml), /ฝากลงชื่อ และส่งรูปโปรไฟล์/);
+  const form = await call(testEnv, "/public/api/jobs/" + created.job.id + "/apply", { headers: { cookie } });
+  assert.equal(form.status, 200);
+  const formHtml = await form.text();
+  assert.match(formHtml, /data-job-photo-guide[^>]*>[^<]*ไม่เกิน 6 รูป/);
+  assert.ok(formHtml.indexOf("data-job-photo-guide") < formHtml.indexOf('<div class="jd-photos">'));
+  assert.equal((formHtml.match(/data-slot="\d+"/g) || []).length, 10);
+  assert.match(visibleText(formHtml), /ฝากลงชื่อ และส่งรูปโปรไฟล์/);
+});
+
 test("validated exact-job model handoff writes a durable privacy-safe receipt", async () => {
   const testEnv = env();
   await ownerCreate(testEnv, { id: "JOB-20261001-HANDOFF1", world: "public", confidentiality: false });
@@ -239,7 +266,7 @@ test("owner short link renders a Per-led job-first landing", async () => {
   assert.equal(short.headers.get("x-mmd-job-short-link"), "v2");
   const page = await short.text();
   assert.match(page, /MMD JOB · CONFIDENTIAL/);
-  assert.match(page, /ส่งรูปและข้อมูลเพิ่มเติมให้พี่เปอร์ดูหน่อยน้า/);
+  assert.match(page, /ฝากลงชื่อ และส่งรูปโปรไฟล์/);
   assert.match(page, /ที่นี่พี่เปอร์ดูแลงานให้ครับ/);
   assert.match(page, /t\.me\/per_mmd/);
   assert.doesNotMatch(page, /LINE ใช้ยืนยันตัวตน|ยืนยันตัวตน/);
