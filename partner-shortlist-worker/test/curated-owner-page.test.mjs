@@ -240,3 +240,57 @@ test('owner renders self-entered names and permitted contact as unverified reque
   assert.equal(f.calls.filter(c=>c.action!=='inspect').length,0);assert.deepEqual(f.errors,[]);
  }finally{f.dom.window.close();}
 });
+
+
+test('request page shows uploaded images when visible and prepares Kenji questions without sending LINE',async()=>{
+ const evidenceId='evidence_'+'b'.repeat(32);
+ const fixture=(id,data)=>({id,fields:{payload_json:JSON.stringify({schema:'mmd_customer_request_v1',request_type:'your_request',request_id:'req_'+id,created_at:'2030-12-14T00:00:00Z',status:'received',model:{display_name:'ทดสอบ',audience:'public',reason:'สอบถามรายละเอียด'},evidence_ids:[],identity_evidence:[],...data})}});
+ const rows=[
+  fixture(RECORD,{canonical_client_id:CLIENT,line_user_id:'U'+'b'.repeat(32),evidence_ids:[evidenceId]}),
+  fixture('recCCCCCCCCCCCCCC',{source:'line_history_import',archival:true,canonical_client_id:null,missing_original:true,historical_provenance:{source_ref:'1_20240101_20261025_ชื่อเก่า.csv row 12',conversation_date:'2026-10-20T00:00:00Z',query:'สอบถามคนนี้'},evidence:[{type:'image',retrieval_status:'missing_from_export',source_row:12}]})
+ ];
+ const env={AIRTABLE_API_KEY:'fixture-key',AIRTABLE_BASE_ID:'appFixture',AIRTABLE_HTTP:{async fetch(url){
+  const table=decodeURIComponent(new URL(url).pathname.split('/').at(-1));
+  if(table==='MMD — Console Inbox')return Response.json({records:rows});
+  if(table==='tblwn6I9VWie5d7Ui')return Response.json({records:[]});
+  if(table==='tblVv58TCbwh5j1fS')return Response.json({records:[{id:CLIENT,fields:{'Client Name':'ลูกค้าทดสอบ'}}]});
+  throw Error('unexpected server read');
+ }}};
+ const html=await (await handleByYourRequestAdmin(new Request(ORIGIN+'/internal/admin/my-mmd/your-request'),env,{id:'owner',role:'owner'})).text();
+ const calls=[],errors=[];
+ const console=new VirtualConsole();console.on('jsdomError',error=>errors.push(error.message));
+ const dom=new JSDOM(html,{url:ORIGIN+'/internal/admin/my-mmd/your-request',runScripts:'dangerously',virtualConsole:console,beforeParse(window){
+  window.URL.createObjectURL=()=> 'blob:'+ORIGIN+'/fixture-image';
+  window.URL.revokeObjectURL=()=>{};
+  window.IntersectionObserver=class {constructor(callback){this.callback=callback;}observe(tile){queueMicrotask(()=>this.callback([{isIntersecting:true,target:tile}]));}unobserve(){}disconnect(){}};
+  window.fetch=async(url,init={})=>{
+   const u=new URL(url,ORIGIN);
+   calls.push({url:u.pathname,method:init.method,body:init.body?JSON.parse(init.body):null});
+   assert.equal(u.pathname,'/v1/admin/my-mmd/your-request/evidence');
+   return new Response(new Uint8Array([137,80,78,71]),{headers:{'content-type':'image/png'}});
+  };
+ }});
+ try{
+  await until(()=>dom.window.document.querySelector('.media-tile img'));
+  const document=dom.window.document;
+  assert.equal(document.querySelectorAll('.media-tile img').length,1);
+  assert.equal(document.querySelector('.media-tile img').getAttribute('src'),'blob:'+ORIGIN+'/fixture-image');
+  assert.deepEqual(calls,[{url:'/v1/admin/my-mmd/your-request/evidence',method:'POST',body:{record_id:RECORD,evidence_id:evidenceId}}]);
+  const cards=[...document.querySelectorAll('article.card')];
+  const archive=cards.find(card=>card.textContent.includes('ชื่อเก่า'));
+  assert.ok(archive);
+  assert.ok(archive.textContent.includes('ไม่มีไฟล์ต้นฉบับ'));
+  assert.equal(archive.querySelector('img'),null);
+  const draft=archive.querySelector('[data-kenji-draft]');
+  assert.ok(draft.textContent.includes('ยังไม่ยืนยันผู้รับ'));
+  const text=draft.querySelector('[data-kenji-text]');
+  assert.match(text.value,/คำขอเดิม/);
+  assert.match(text.value,/IG\/TikTok/);
+  const date=draft.querySelector('[data-followup-topic=date]');
+  date.checked=true;date.dispatchEvent(new dom.window.Event('change'));
+  assert.match(text.value,/สะดวกวันไหน/);
+  assert.ok(!text.value.includes('ชื่อเก่า'));
+  assert.equal(calls.length,1,'drafting must not send LINE or mutate Airtable');
+  assert.deepEqual(errors,[]);
+ }finally{dom.window.close();}
+});

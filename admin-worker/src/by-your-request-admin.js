@@ -138,7 +138,7 @@ function validateIdentityNote(input) {
   return { ok: true, value: { name: name || null, source, conversation_date: new Date(date).toISOString(), verification_state: state, quote: clean(input.quote, 1000) || null } };
 }
 
-function recordToItem(record) { const payload = parse(record?.fields?.payload_json); if (!record?.id || payload.schema !== 'mmd_customer_request_v1' || payload.source === 'mms' || payload.request_type !== INTENT) return null; return { sourcing: payload.archival ? null : sourcingBrief(payload), record_id: record.id, request_id: clean(payload.request_id, 100), line_user_id: clean(payload.line_user_id, 80), canonical_client_id: clean(payload.canonical_client_id, 80) || null, created_at: clean(payload.created_at, 80) || null, status: STATES.has(payload.status) ? payload.status : 'reviewing', model_name: clean(payload.model?.display_name, 160) || null, model_social: clean(payload.model?.social, 600) || null, reason: clean(payload.model?.reason, 1800) || null, audience: clean(payload.model?.audience, 20) || null, evidence_ids: Array.isArray(payload.evidence_ids) ? payload.evidence_ids.filter(x => /^evidence_[a-f0-9]{32}$/.test(x)).slice(0, 3) : [], identity_evidence: Array.isArray(payload.identity_evidence) ? payload.identity_evidence.slice(-20) : [], source: clean(payload.source, 80) || SOURCE, original_channel: clean(payload.original_channel, 80) || null, archival: payload.archival === true, historical_provenance: requestProvenance(payload), missing_original: payload.missing_original === true }; }
+function recordToItem(record) { const payload = parse(record?.fields?.payload_json); if (!record?.id || payload.schema !== 'mmd_customer_request_v1' || payload.source === 'mms' || payload.request_type !== INTENT) return null; return { sourcing: payload.archival ? null : sourcingBrief(payload), record_id: record.id, request_id: clean(payload.request_id, 100), line_user_id: clean(payload.line_user_id, 80), canonical_client_id: clean(payload.canonical_client_id, 80) || null, created_at: clean(payload.created_at, 80) || null, status: STATES.has(payload.status) ? payload.status : 'reviewing', model_name: clean(payload.model?.display_name, 160) || null, model_social: clean(payload.model?.social, 600) || null, reason: clean(payload.model?.reason, 1800) || null, audience: clean(payload.model?.audience, 20) || null, evidence_ids: Array.isArray(payload.evidence_ids) ? payload.evidence_ids.filter(x => /^evidence_[a-f0-9]{32}$/.test(x)).slice(0, 3) : [], identity_evidence: Array.isArray(payload.identity_evidence) ? payload.identity_evidence.slice(-20) : [], source: clean(payload.source, 80) || SOURCE, original_channel: clean(payload.original_channel, 80) || null, archival: payload.archival === true, historical_provenance: requestProvenance(payload), historical_media: historicalMedia(payload), missing_original: payload.missing_original === true }; }
 // Display labels and identity resolution are separate. A filename, note, or
 // exact text match cannot change an unresolved request into a linked Client.
 function requestDisplayIdentity(item, identity) {
@@ -151,6 +151,26 @@ function requestDisplayIdentity(item, identity) {
   const confirmedNames = [...new Set((item.identity_evidence || []).filter(n => n?.verification_state === 'confirmed' && n.name).map(n => clean(n.name,160)).filter(Boolean))];
   if (confirmedNames.length === 1) return { name: confirmedNames[0], state: 'evidence_only', source: 'identity_evidence', export_name: null };
   return { name: null, state: 'unknown', source: null, export_name: null };
+}
+function historicalMedia(payload) {
+  const links = [];
+  let missingImages = 0;
+  // Historical references are not verified media. Never resolve a social
+  // profile, scrape an external URL or infer a photo from its text.
+  if (payload.archival === true && Array.isArray(payload.evidence)) {
+    for (const entry of payload.evidence.slice(0,30)) {
+      if (!entry || typeof entry !== 'object') continue;
+      if (entry.type === 'image' && entry.retrieval_status === 'missing_from_export') missingImages++;
+      if (entry.type !== 'external_url') continue;
+      try {
+        const url = new URL(clean(entry.url,1000));
+        if (url.protocol !== 'https:' || url.username || url.password) continue;
+        if (links.some(link=>link.url===url.href)) continue;
+        links.push({url:url.href,host:url.hostname,source_row:Number.isSafeInteger(entry.source_row)&&entry.source_row>0?entry.source_row:null});
+      } catch {}
+    }
+  }
+  return { links, missing_images: missingImages };
 }
 function requestProvenance(payload) {
   const raw = payload.historical_provenance;
@@ -196,6 +216,16 @@ function htmlText(value) {
 function safeBootstrap(value) {
   return JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, ch => '\\u'+ch.charCodeAt(0).toString(16).padStart(4,'0'));
 }
+function initialMediaSummary(item) {
+  const history = item.historical_media || {};
+  const ids = item.evidence_ids || [];
+  const links = history.links || [];
+  const text = ids.length ? 'มีภาพที่ผูกกับคำขอ '+ids.length+' รายการ · โหลดเมื่อเปิดหน้า' :
+    history.missing_images || item.missing_original ? 'มีข้อมูลอ้างอิง แต่ไม่มีไฟล์รูปต้นฉบับ' :
+    links.length ? 'มีลิงก์อ้างอิง · ไม่ใช่ไฟล์ภาพที่ยืนยันแล้ว' : 'ยังไม่มีภาพที่ผูกกับคำขอ';
+  return '<section class="media-summary"><h3>ภาพอ้างอิง / หลักฐาน</h3><p class="muted">'+htmlText(text)+'</p>'+
+    links.map(link=>'<p><a href="'+htmlText(link.url)+'" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">เปิดต้นทาง '+htmlText(link.host)+'</a> · ลิงก์จากประวัติ</p>').join('')+'</section>';
+}
 function initialRequestCards(data) {
   if (!data?.ok || !Array.isArray(data.items)) return '<p class="alert">ไม่สามารถโหลดคำขอจาก Airtable ได้ กรุณากดค้นหาอีกครั้ง</p>';
   if (!data.items.length) return '<p class="empty">ไม่พบคำขอ</p>';
@@ -209,7 +239,7 @@ function initialRequestCards(data) {
     const when = new Date(prov.conversation_date || item.created_at || '');
     const date = Number.isNaN(when.getTime()) ? 'ไม่ทราบวันเวลา' : new Intl.DateTimeFormat('th-TH',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Bangkok'}).format(when)+' น.';
     const origin = item.archival ? 'LINE OA · ประวัติการสนทนา' : 'MY MMD · คำขอลูกค้า';
-    return '<article class="card" data-initial-request><div class="eyebrow">ลูกค้า · CUSTOMER</div><h2>'+htmlText(name)+'</h2><span class="name-state '+tone+'">'+htmlText(badge)+'</span><p class="request-date">'+htmlText(date+' · '+origin)+'</p><div class="overview"><div class="eyebrow">คำขอของลูกค้า</div><h3>'+htmlText(item.model_name||'สอบถามโมเดล')+'</h3><p class="quote">'+htmlText(quote)+'</p></div>'+(prov.source_ref?'<p class="muted">อ้างอิงต้นทาง: '+htmlText(prov.source_ref)+'</p>':'')+'</article>';
+    return '<article class="card" data-initial-request><div class="eyebrow">ลูกค้า · CUSTOMER</div><h2>'+htmlText(name)+'</h2><span class="name-state '+tone+'">'+htmlText(badge)+'</span><p class="request-date">'+htmlText(date+' · '+origin)+'</p><div class="overview"><div class="eyebrow">คำขอของลูกค้า</div><h3>'+htmlText(item.model_name||'สอบถามโมเดล')+'</h3><p class="quote">'+htmlText(quote)+'</p></div>'+initialMediaSummary(item)+(prov.source_ref?'<p class="muted">อ้างอิงต้นทาง: '+htmlText(prov.source_ref)+'</p>':'')+'</article>';
   }).join('');
 }
 async function renderPage(request, env) {
@@ -221,7 +251,7 @@ async function renderPage(request, env) {
   initialUrl.searchParams.set('limit','50');
   const initial = await (await listRequests(new Request(initialUrl), env)).json();
   const initialCount = initial.ok ? 'พบ '+initial.total.toLocaleString('th-TH')+' คำขอ · เรียงจากล่าสุด' : 'โหลดคำขอไม่สำเร็จ';
-  const html = `<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>By Your Request · Admin</title><style>:root{color-scheme:dark;--bg:#11100f;--panel:#1b1917;--line:#403a32;--gold:#dfc39b;--muted:#bcb4a8;--text:#f7f2eb}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.65 system-ui,-apple-system,sans-serif}main{max-width:980px;margin:auto;padding:26px 22px 60px}a{color:var(--gold)}h1{font-size:clamp(29px,5vw,42px);font-weight:550;letter-spacing:-.035em;line-height:1.2;margin:4px 0 8px}h2,h3,p{margin:0 0 9px}h2{font-size:23px;line-height:1.25;overflow-wrap:anywhere}h3{font-size:15px;color:var(--gold);font-weight:650}.eyebrow{font-size:11px;letter-spacing:.14em;color:var(--gold);text-transform:uppercase}.muted,small{color:var(--muted)}.filters{display:grid;grid-template-columns:minmax(0,1fr) 170px 200px auto;gap:8px;margin:22px 0 10px}input,select,textarea,button{font:inherit;color:var(--text);padding:11px;border:1px solid #63594c;border-radius:9px;background:#24211e;min-width:0}input,textarea,select{width:100%}button{cursor:pointer;font-weight:600}button:disabled{opacity:.55;cursor:default}button.primary{background:var(--gold);color:#211a12;border-color:var(--gold)}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible,textarea:focus-visible{outline:2px solid var(--gold);outline-offset:3px}.card{border:1px solid var(--line);border-radius:16px;background:var(--panel);padding:22px;margin:16px 0;overflow-wrap:anywhere}.cardhead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding-bottom:15px;border-bottom:1px solid var(--line)}.state{border:1px solid #766b57;border-radius:20px;padding:4px 10px;color:var(--gold);font-size:12px;white-space:nowrap}.name-state{display:inline-block;border:1px solid #83715a;border-radius:7px;padding:4px 9px;font-size:12px;font-weight:650;line-height:1.5;margin:3px 0 6px;color:var(--gold)}.name-state.pending{border-color:#a77f43;color:#f2ca8d;background:#382b19}.name-state.verified{border-color:#688b74;color:#b9e5c7;background:#23382a}.name-state.neutral{border-color:#625b54;color:var(--muted)}.request-date{color:var(--muted);font-size:12px;margin:8px 0 0}.overview{padding:17px 0 12px;border-bottom:1px solid var(--line)}.overview h3{color:var(--text);font-size:20px;margin-top:4px}.overview .quote{margin-bottom:0}.story{padding:18px 0 2px}.step{border-left:1px solid #7f6c50;padding:0 0 18px 16px;margin-left:4px;position:relative}.step:before{content:'';position:absolute;background:var(--gold);width:7px;height:7px;border-radius:50%;left:-4px;top:8px}.step:last-child{padding-bottom:4px}.quote{white-space:pre-wrap;font-size:16px;color:var(--text);padding:10px 13px;border-radius:8px;background:#25211d}.facts{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:9px 0}.fact{background:#25211d;padding:10px 12px;border-radius:8px}.fact small{display:block}.evidence{display:flex;flex-wrap:wrap;gap:8px}.evidence button{font-size:13px}.preview{margin-top:8px;max-width:100%}.preview img{max-width:100%;max-height:420px;border-radius:8px;object-fit:contain}.note{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:12px 0}.note label,.statusfield{display:block;font-size:13px;color:var(--muted)}.note input,.note textarea,.note select,.statusfield select{display:block;margin-top:4px}.wide{grid-column:1/-1}details{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}summary{cursor:pointer;color:var(--gold);font-weight:600}.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}.statusfield{flex:1;min-width:150px}.alert{color:#f1c5a9;white-space:pre-wrap}.paging{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:20px}.empty{padding:30px 0;color:var(--muted)}[data-matching]{padding:12px 0;border-top:1px solid var(--line)}[data-include-closed]{width:auto} @media(max-width:700px){main{padding:20px 15px 40px}.filters{grid-template-columns:1fr 1fr}.filters input,.filters button{grid-column:1/-1}.card{padding:16px}.cardhead{flex-direction:column;gap:6px}.facts,.note{grid-template-columns:1fr}.actions{align-items:stretch}.actions button{width:100%}}</style><main><div class="eyebrow">MY MMD · Internal only</div><h1>By Your Request</h1><p class="muted">อ่านคำขอของลูกค้า ตั้งแต่ที่มา สิ่งที่ต้องการ หลักฐาน และการตรวจสอบ</p><form id="filters" class="filters"><input id="q" aria-label="ค้นคำขอ" placeholder="ค้นชื่อ Per Rename, ชื่อลูกค้า, โมเดล หรือข้อความ"><select id="status" aria-label="สถานะคำขอ"></select><select id="name-state" aria-label="สถานะชื่อลูกค้า"></select><button id="load" class="primary" type="submit">ค้นหา</button></form><p id="count" class="muted" role="status">${htmlText(initialCount)}</p><p id="error" class="alert" role="alert"></p><div id="list">${initialRequestCards(initial)}</div><nav class="paging" aria-label="หน้ารายการ"><button id="prev" type="button" disabled>ก่อนหน้า</button><small id="page"></small><button id="next" type="button" disabled>ถัดไป</button></nav><script id="request-initial-data" type="application/json">${safeBootstrap(initial)}</script><script>(${requestPageClient.toString()})();\n${applicantMatchingScript}</script></main></html>`;
+  const html = `<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>By Your Request · Admin</title><style>:root{color-scheme:dark;--bg:#11100f;--panel:#1b1917;--line:#403a32;--gold:#dfc39b;--muted:#bcb4a8;--text:#f7f2eb}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.65 system-ui,-apple-system,sans-serif}main{max-width:980px;margin:auto;padding:26px 22px 60px}a{color:var(--gold)}h1{font-size:clamp(29px,5vw,42px);font-weight:550;letter-spacing:-.035em;line-height:1.2;margin:4px 0 8px}h2,h3,p{margin:0 0 9px}h2{font-size:23px;line-height:1.25;overflow-wrap:anywhere}h3{font-size:15px;color:var(--gold);font-weight:650}.eyebrow{font-size:11px;letter-spacing:.14em;color:var(--gold);text-transform:uppercase}.muted,small{color:var(--muted)}.filters{display:grid;grid-template-columns:minmax(0,1fr) 170px 200px auto;gap:8px;margin:22px 0 10px}input,select,textarea,button{font:inherit;color:var(--text);padding:11px;border:1px solid #63594c;border-radius:9px;background:#24211e;min-width:0}input,textarea,select{width:100%}button{cursor:pointer;font-weight:600}button:disabled{opacity:.55;cursor:default}button.primary{background:var(--gold);color:#211a12;border-color:var(--gold)}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible,textarea:focus-visible{outline:2px solid var(--gold);outline-offset:3px}.card{border:1px solid var(--line);border-radius:16px;background:var(--panel);padding:22px;margin:16px 0;overflow-wrap:anywhere}.cardhead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding-bottom:15px;border-bottom:1px solid var(--line)}.state{border:1px solid #766b57;border-radius:20px;padding:4px 10px;color:var(--gold);font-size:12px;white-space:nowrap}.name-state{display:inline-block;border:1px solid #83715a;border-radius:7px;padding:4px 9px;font-size:12px;font-weight:650;line-height:1.5;margin:3px 0 6px;color:var(--gold)}.name-state.pending{border-color:#a77f43;color:#f2ca8d;background:#382b19}.name-state.verified{border-color:#688b74;color:#b9e5c7;background:#23382a}.name-state.neutral{border-color:#625b54;color:var(--muted)}.request-date{color:var(--muted);font-size:12px;margin:8px 0 0}.overview{padding:17px 0 12px;border-bottom:1px solid var(--line)}.overview h3{color:var(--text);font-size:20px;margin-top:4px}.overview .quote{margin-bottom:0}.story{padding:18px 0 2px}.step{border-left:1px solid #7f6c50;padding:0 0 18px 16px;margin-left:4px;position:relative}.step:before{content:'';position:absolute;background:var(--gold);width:7px;height:7px;border-radius:50%;left:-4px;top:8px}.step:last-child{padding-bottom:4px}.quote{white-space:pre-wrap;font-size:16px;color:var(--text);padding:10px 13px;border-radius:8px;background:#25211d}.facts{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:9px 0}.fact{background:#25211d;padding:10px 12px;border-radius:8px}.fact small{display:block}.evidence{display:flex;flex-wrap:wrap;gap:8px}.evidence button{font-size:13px}.preview{margin-top:8px;max-width:100%}.preview img{max-width:100%;max-height:420px;border-radius:8px;object-fit:contain}.media-summary{margin:12px 0 4px}.media-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:10px;margin:12px 0}.media-tile{margin:0;padding:8px;border:1px solid var(--line);border-radius:10px;background:#211f1c;min-width:0}.media-tile img{width:100%;height:auto;aspect-ratio:4/5;object-fit:contain;display:block;border-radius:7px;background:#171613}.media-tile button{width:100%;font-size:13px}.media-tile figcaption{margin-top:5px;font-size:12px;color:var(--muted)}.reference-link{padding:8px 10px;margin:7px 0;background:#25211d;border-radius:7px}.kenji-draft{margin:16px 0;border:1px solid var(--line);border-radius:10px;padding:13px;background:#211f1c}.kenji-draft summary{margin-bottom:8px}.kenji-choices{display:grid;gap:6px;margin:10px 0}.kenji-choice{display:flex;align-items:flex-start;gap:8px;font-size:14px}.kenji-choice input{width:auto;margin:6px 0 0}.kenji-draft textarea{min-height:105px;resize:vertical;margin:8px 0}.kenji-draft button{margin:3px 0}.note{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:12px 0}.note label,.statusfield{display:block;font-size:13px;color:var(--muted)}.note input,.note textarea,.note select,.statusfield select{display:block;margin-top:4px}.wide{grid-column:1/-1}details{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}summary{cursor:pointer;color:var(--gold);font-weight:600}.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}.statusfield{flex:1;min-width:150px}.alert{color:#f1c5a9;white-space:pre-wrap}.paging{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:20px}.empty{padding:30px 0;color:var(--muted)}[data-matching]{padding:12px 0;border-top:1px solid var(--line)}[data-include-closed]{width:auto} @media(max-width:700px){main{padding:20px 15px 40px}.filters{grid-template-columns:1fr 1fr}.filters input,.filters button{grid-column:1/-1}.card{padding:16px}.cardhead{flex-direction:column;gap:6px}.facts,.note{grid-template-columns:1fr}.actions{align-items:stretch}.actions button{width:100%}}</style><main><div class="eyebrow">MY MMD · Internal only</div><h1>By Your Request</h1><p class="muted">อ่านคำขอของลูกค้า ตั้งแต่ที่มา สิ่งที่ต้องการ หลักฐาน และการตรวจสอบ</p><form id="filters" class="filters"><input id="q" aria-label="ค้นคำขอ" placeholder="ค้นชื่อ Per Rename, ชื่อลูกค้า, โมเดล หรือข้อความ"><select id="status" aria-label="สถานะคำขอ"></select><select id="name-state" aria-label="สถานะชื่อลูกค้า"></select><button id="load" class="primary" type="submit">ค้นหา</button></form><p id="count" class="muted" role="status">${htmlText(initialCount)}</p><p id="error" class="alert" role="alert"></p><div id="list">${initialRequestCards(initial)}</div><nav class="paging" aria-label="หน้ารายการ"><button id="prev" type="button" disabled>ก่อนหน้า</button><small id="page"></small><button id="next" type="button" disabled>ถัดไป</button></nav><script id="request-initial-data" type="application/json">${safeBootstrap(initial)}</script><script>(${requestPageClient.toString()})();\n${applicantMatchingScript}</script></main></html>`;
   return new Response(html, { headers });
 }
 
@@ -235,6 +265,9 @@ function requestPageClient() {
   const limit = 50;
   let page = 1, loadToken = 0;
   const objectURLs = new Set();
+  const mediaPending = [];
+  let mediaActive = 0, mediaGeneration = 0, mediaObserver;
+  const mediaCallbacks = new Map();
   const node = (tag, text, className) => {
     const el = document.createElement(tag);
     if (text !== undefined && text !== null) el.textContent = text;
@@ -256,7 +289,116 @@ function requestPageClient() {
   const label = (text, control, cls) => {const el=node('label',text,cls);el.append(control);return el;};
   const step = (title, ...children) => {const el=node('section',null,'step');el.append(node('h3',title),...children);return el;};
   const fact = (title,value) => {const el=node('div',null,'fact');el.append(node('small',title),node('div',value||'ไม่ระบุ'));return el;};
-  const revokeAll = () => {for(const url of objectURLs)URL.revokeObjectURL(url);objectURLs.clear();};
+  const revokeAll = () => {
+    mediaGeneration++;
+    mediaObserver?.disconnect();
+    mediaCallbacks.clear();
+    mediaPending.length=0;
+    for(const url of objectURLs)URL.revokeObjectURL(url);
+    objectURLs.clear();
+  };
+  // At most two protected reads at once, only for visible images or explicit
+  // clicks; avoid issuing 150 Airtable reads when opening a 50-request list.
+  const drainMedia = () => {
+    while(mediaActive<2 && mediaPending.length){
+      const job=mediaPending.shift();
+      if(!job.tile.isConnected||job.generation!==mediaGeneration)continue;
+      mediaActive++;
+      Promise.resolve(job.run()).finally(()=>{mediaActive--;drainMedia();});
+    }
+  };
+  function evidenceTile(item,id,index) {
+    const tile=node('figure',null,'media-tile');
+    const button=node('button','โหลดรูป '+(index+1));
+    button.type='button';
+    const caption=node('figcaption','ภาพที่ผูกกับคำขอ '+(index+1));
+    const imageArea=node('div');
+    tile.append(imageArea,button,caption);
+    const generation=mediaGeneration;
+    let queued=false;
+    const enqueue=()=>{
+      if(queued||generation!==mediaGeneration)return;
+      queued=true;button.disabled=true;caption.textContent='กำลังโหลดภาพ…';
+      mediaObserver?.unobserve(tile);mediaCallbacks.delete(tile);
+      mediaPending.push({tile,generation,run:async()=>{
+        try{
+          const response=await fetch('/v1/admin/my-mmd/your-request/evidence',{method:'POST',headers:{'content-type':'application/json'},credentials:'same-origin',cache:'no-store',body:JSON.stringify({record_id:item.record_id,evidence_id:id})});
+          if(!response.ok||response.redirected)throw Error('เปิดรูปไม่ได้');
+          const blob=await response.blob();
+          if(!/^image\/(jpeg|png|webp|gif|avif|bmp)$/i.test(blob.type))throw Error('ไฟล์นี้ไม่ใช่รูปที่รองรับ');
+          if(!tile.isConnected||generation!==mediaGeneration)return;
+          const objectURL=URL.createObjectURL(blob);objectURLs.add(objectURL);
+          const image=node('img');image.src=objectURL;image.alt='ภาพอ้างอิงคำขอ '+(index+1);image.decoding='async';
+          const open=node('a');open.href=objectURL;open.target='_blank';open.rel='noopener noreferrer';open.append(image);
+          image.onerror=()=>{if(generation!==mediaGeneration)return;URL.revokeObjectURL(objectURL);objectURLs.delete(objectURL);imageArea.replaceChildren();button.hidden=false;button.disabled=false;caption.textContent='ภาพเปิดไม่ได้ · กดลองใหม่';};
+          imageArea.replaceChildren(open);button.hidden=true;caption.textContent='ภาพจากคำขอ · แตะเพื่อดูเต็ม';
+        }catch(e){if(generation===mediaGeneration&&tile.isConnected){caption.textContent='ยังเปิดภาพไม่ได้ · กดลองใหม่';button.disabled=false;}}
+        finally{queued=false;}
+      }});
+      drainMedia();
+    };
+    button.onclick=enqueue;
+    mediaCallbacks.set(tile,enqueue);
+    return tile;
+  }
+  function watchMedia(){
+    if(typeof IntersectionObserver!=='function')return; // explicit button remains
+    mediaObserver=new IntersectionObserver(entries=>{
+      for(const entry of entries)if(entry.isIntersecting)mediaCallbacks.get(entry.target)?.();
+    },{rootMargin:'100px'});
+    for(const tile of mediaCallbacks.keys())mediaObserver.observe(tile);
+  }
+  function safeReference(value){
+    try{const url=new URL(value);return url.protocol==='https:'&&!url.username&&!url.password?url:null;}catch{return null;}
+  }
+  function referenceLink(entry){
+    const url=safeReference(entry.url);if(!url)return null;
+    const div=node('div',null,'reference-link');
+    const a=node('a','เปิดต้นทาง · '+url.hostname);
+    a.href=url.href;a.target='_blank';a.rel='noopener noreferrer';a.referrerPolicy='no-referrer';
+    div.append(a,node('small',entry.source_row?' LINE row '+entry.source_row+' · ยังไม่ยืนยันภาพ':' · ลิงก์อ้างอิง ยังไม่ยืนยันภาพ'));
+    return div;
+  }
+  function kenjiFollowup(item){
+    const section=node('details',null,'kenji-draft');section.setAttribute('data-kenji-draft','');
+    section.append(node('summary','Kenji · ขอรายละเอียดเพิ่มเติม'));
+    section.append(node('p','เลือกเฉพาะข้อมูลที่ยังขาดจากคำขอนี้ เพื่อไม่ถามลูกค้าซ้ำ','muted'));
+    const linked=item.display_identity?.state==='verified_per_rename'&&/^rec[A-Za-z0-9]{14}$/.test(item.canonical_client_id||'')&&/^U[0-9a-f]{32}$/i.test(item.line_user_id||'');
+    section.append(node('p',linked?'พบตัวตนที่เชื่อมแล้ว · ยังต้องตรวจข้อความก่อนส่ง':'ยังไม่ยืนยันผู้รับสำหรับคำขอนี้ · ห้ามส่งอัตโนมัติ','muted'));
+    const choices=node('div',null,'kenji-choices');
+    const options=[
+      ['photo','รูปหรือ IG/TikTok ของคนที่สนใจ','ขอรูปที่เห็นชัด หรือ IG/TikTok ของคนที่สนใจเพิ่มเติมได้ไหมครับ',!(item.evidence_ids||[]).length&&!safeReference(item.model_social)&&!(item.historical_media?.links||[]).length],
+      ['scope','รูปแบบงาน / สิ่งที่ต้องการ','อยากให้ช่วยดูงานลักษณะไหน หรือมีรายละเอียดที่ต้องการเป็นพิเศษไหมครับ',false],
+      ['date','วันและเวลา','สะดวกวันไหน ช่วงเวลาไหนครับ',false],
+      ['place','สถานที่ / ย่าน','สถานที่หรือย่านที่สะดวกเป็นที่ไหนครับ',false],
+      ['budget','งบประมาณรวม','มีงบประมาณรวมที่อยากให้ผมช่วยคัดสรรภายในเท่าไรครับ',false],
+      ['count','จำนวนคน / สเปกเพิ่มเติม','ต้องการกี่คน และมีสเปกเพิ่มเติมที่อยากให้ผมช่วยดูไหมครับ',false]
+    ];
+    const selected=[];
+    for(const [key,title,question,checked] of options){
+      const control=input('','checkbox');control.checked=checked;control.dataset.followupTopic=key;
+      const lbl=node('label',null,'kenji-choice');lbl.append(control,node('span',title));choices.append(lbl);
+      selected.push({control,question});
+    }
+    section.append(choices);
+    const draft=node('textarea');draft.rows=5;draft.setAttribute('aria-label','ร่างข้อความ Kenji');draft.setAttribute('data-kenji-text','');
+    const copy=node('button','คัดลอกร่างข้อความ');copy.type='button';copy.setAttribute('data-kenji-copy','');
+    const status=node('p','ร่างเท่านั้น · ยังไม่ได้ส่ง LINE หรือเปลี่ยนสถานะคำขอ','muted');status.setAttribute('role','status');
+    function refresh(){
+      const questions=selected.filter(x=>x.control.checked).map(x=>x.question);
+      const intro=item.archival?'ผมขอสอบถามเพิ่มเติมครับ ยังสนใจให้ผมช่วยดูคำขอเดิมอยู่ไหมครับ':'ผมขอรายละเอียดเพิ่มเล็กน้อย เพื่อช่วยดูให้ตรงกับที่คุณต้องการครับ';
+      draft.value=questions.length?[intro,...questions,'หากรายละเอียดเดิมเปลี่ยนไป แจ้งผมได้เลยครับ'].join('\n\n'):'';
+      copy.disabled=!draft.value.trim();
+    }
+    for(const x of selected)x.control.onchange=refresh;
+    draft.oninput=()=>{copy.disabled=!draft.value.trim();};
+    copy.onclick=async()=>{
+      try{await navigator.clipboard.writeText(draft.value);status.textContent='คัดลอกร่างแล้ว · ยังไม่ได้ส่ง';}
+      catch{draft.focus();draft.select();status.textContent='เลือกข้อความแล้ว · คัดลอกได้จากช่องร่าง';}
+    };
+    section.append(draft,copy,status);refresh();
+    return section;
+  }
   function render(item) {
     const card=node('article',null,'card');
     const identity=item.customer_identity||{};
@@ -303,29 +445,23 @@ function requestPageClient() {
       ask.append(p);
     }
     story.append(step('02 · ข้อมูลประกอบคำขอ',ask));
-    const media=node('div'), buttons=node('div',null,'evidence'), preview=node('div',null,'preview');
-    const ids=item.evidence_ids||[];
-    media.append(node('p',item.missing_original?'ต้นฉบับรูปหรือสื่อจากประวัติไม่ครบ':ids.length?'มีหลักฐานที่บันทึกไว้ '+ids.length+' รายการ':'ไม่มีไฟล์หลักฐานที่บันทึกไว้','muted'));
-    let previewURL;
-    for(const [i,id] of ids.entries()) {
-      const b=node('button','เปิดหลักฐาน '+(i+1));b.type='button';
-      b.onclick=async()=>{
-        b.disabled=true;preview.textContent='กำลังโหลดหลักฐาน…';
-        try{
-          const r=await fetch('/v1/admin/my-mmd/your-request/evidence',{method:'POST',headers:{'content-type':'application/json'},credentials:'same-origin',body:JSON.stringify({record_id:item.record_id,evidence_id:id})});
-          if(!r.ok)throw Error('เปิดหลักฐานไม่สำเร็จ');
-          const blob=await r.blob();
-          if(!preview.isConnected)return;
-          if(previewURL){URL.revokeObjectURL(previewURL);objectURLs.delete(previewURL);}
-          previewURL=URL.createObjectURL(blob);objectURLs.add(previewURL);
-          preview.replaceChildren();
-          if(/^image\/(jpeg|png|webp|gif|avif|bmp)$/i.test(blob.type)){const img=node('img');img.src=previewURL;img.alt='หลักฐานคำขอ '+(i+1);preview.append(img);}
-          else{const link=node('a','เปิดไฟล์หลักฐาน');link.href=previewURL;link.download='request-evidence-'+(i+1);preview.append(link);}
-        }catch(e){preview.textContent=e.message||'เปิดหลักฐานไม่สำเร็จ';}finally{b.disabled=false;}
-      };
-      buttons.append(b);
+    const media=node('div');
+    const ids=Array.isArray(item.evidence_ids)?item.evidence_ids:[];
+    const history=item.historical_media||{};
+    const links=Array.isArray(history.links)?history.links:[];
+    if(ids.length){
+      media.append(node('p','ภาพที่ผูกกับคำขอ '+ids.length+' รายการ · โหลดเมื่อเลื่อนถึง','muted'));
+      const gallery=node('div',null,'media-grid');
+      for(const [i,id] of ids.entries())gallery.append(evidenceTile(item,id,i));
+      media.append(gallery);
     }
-    media.append(buttons,preview);story.append(step('03 · รูป / หลักฐาน',media));
+    if(history.missing_images||item.missing_original)media.append(node('p','ภาพจากประวัติ LINE: ไม่มีไฟล์ต้นฉบับในข้อมูลที่นำเข้า','alert'));
+    if(links.length){
+      media.append(node('p','ลิงก์ต้นทางจากบทสนทนา · ไม่ใช่ภาพที่ยืนยันแล้ว','muted'));
+      for(const entry of links){const link=referenceLink(entry);if(link)media.append(link);}
+    }
+    if(!ids.length&&!links.length&&!history.missing_images&&!item.missing_original)media.append(node('p','ยังไม่มีไฟล์ภาพที่ผูกกับคำขอ','muted'));
+    story.append(step('03 · รูป / หลักฐาน',media));
     const follow=node('div');
     if(!notes.length)follow.append(node('p','ยังไม่มีบันทึกตรวจสอบตัวตนหรือที่มาเพิ่มเติม','muted'));
     for(const note of [...notes].sort((a,b)=>(Date.parse(a.conversation_date)||0)-(Date.parse(b.conversation_date)||0))){
@@ -337,6 +473,7 @@ function requestPageClient() {
       follow.append(event);
     }
     story.append(step('04 · ประวัติการตรวจสอบ',follow));card.append(story);
+    if(item.status!=='closed')card.append(kenjiFollowup(item));
     if(item.sourcing){
       const section=node('section');section.setAttribute('data-matching','');section.dataset.record=item.record_id;section.dataset.audience=item.audience||'';
       const checkbox=input('','checkbox');checkbox.setAttribute('data-include-closed','');
@@ -391,7 +528,7 @@ function requestPageClient() {
       if(d.ok!==true)throw Error(d.error==='REQUEST_QUEUE_RATE_LIMIT'?'Airtable จำกัดจำนวนคำขอชั่วคราว กรุณากดค้นหาอีกครั้ง':d.error||'โหลดรายการไม่สำเร็จ');
       if(!Array.isArray(d.items)||!Number.isFinite(d.total))throw Error('ข้อมูลคำขอไม่ครบ กรุณากดค้นหาอีกครั้ง');
       if(!d.items.length&&page>1){page--;return load();}
-      revokeAll();$('list').replaceChildren(...d.items.map(render));
+      revokeAll();$('list').replaceChildren(...d.items.map(render));watchMedia();
       if(!d.items.length)$('list').append(node('p','ไม่พบคำขอตามเงื่อนไข','empty'));
       $('count').textContent='พบ '+d.total.toLocaleString('th-TH')+' คำขอ · เรียงจากล่าสุด';
       $('page').textContent='หน้า '+page+' / '+Math.max(1,Math.ceil(d.total/limit));
