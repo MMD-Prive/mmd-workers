@@ -1,0 +1,167 @@
+{
+  "status": "STAGING_DEPLOYED_NATIVE_LINE_PENDING",
+  "source_commit": "faf0b85126270b601fb65aeb8dda4927b32ee415",
+  "pull_request": "https://github.com/MMD-Prive/mmd-workers/pull/3601",
+  "archive_sha256": "1e416a53457932b68162f7315261f380017aa679876530cb40dfe721cbfe3f85",
+  "stage": {
+    "worker": "model-r5-staging-worker",
+    "deployment_id": "43014c1b-29fe-41ac-920c-b193bcf70c24",
+    "created_on": "2026-12-14T15:45:19.056175Z",
+    "versions": [
+      {
+        "version_id": "b4d42054-b64b-4fed-b321-3bd2bc71b0f0",
+        "percentage": 100
+      }
+    ],
+    "routes": [
+      {
+        "pattern": "mmdbkk.com/sigil/model/dashboard/r5-qa*",
+        "script": "model-r5-staging-worker"
+      },
+      {
+        "pattern": "mmdbkk.com/sigil/model/dashboard/r5-qa/*",
+        "script": "model-r5-staging-worker"
+      }
+    ],
+    "fold_enabled": true,
+    "former_react_override_enabled": false
+  },
+  "module_readback": {
+    "modules": [
+      {
+        "filename": "entry.mjs",
+        "bytes": 698603,
+        "sha256": "ac2a6b98863bdd165052f6457bb7ef2a81ac46b3386729a262205519ee076a91",
+        "match": true
+      }
+    ]
+  },
+  "new_asset_readback": [
+    {
+      "name": "r5-language.css",
+      "sha256": "2bddca2151a4095e8e941891694b65a4465cbe8ff6d1612f898d59fa43f92207",
+      "match": true
+    },
+    {
+      "name": "fold-ui.css",
+      "sha256": "162cc238118fa5b4066f93338d340f942dd54cb74c1569553aa73ce541f877c1",
+      "match": true
+    },
+    {
+      "name": "fold-brand-public.webp",
+      "sha256": "e795d2e7b8ee5ccc071bd1ad32aed08ddde3c00e000d4c0188d5a91acc0dcfa5",
+      "match": true
+    },
+    {
+      "name": "fold-brand-sigil.webp",
+      "sha256": "3ce6639f37a2c233921230ec0e9d1310d2a91df147229b8f20d743a6cf11402a",
+      "match": true
+    },
+    {
+      "name": "tart-dash-public.webp",
+      "sha256": "879d3c9bb863be804209915bb53743b6f405c612e7184f1819502dcd78b5b83a",
+      "match": true
+    },
+    {
+      "name": "tart-dash-sigil.webp",
+      "sha256": "06df730e25d7f2dddb77dafca8949fda2f0d45a5c956d4a5faf7d3c326584711",
+      "match": true
+    },
+    {
+      "name": "tart-ask-public.webp",
+      "sha256": "0a64a26d015bfc5165e89251d0a27512548a7274a10547baefaf39b37b084257",
+      "match": true
+    },
+    {
+      "name": "tart-ask-sigil.webp",
+      "sha256": "6cb1f50fdbacbbb082293f46e354faeb004f1b6526e40c99207d91e1a3dc90b1",
+      "match": true
+    },
+    {
+      "name": "tart-console-public.webp",
+      "sha256": "d2b4877c56e310d8ccb25d0770e232a82c786e30417796c769d659d5416d2fc0",
+      "match": true
+    },
+    {
+      "name": "tart-console-sigil.webp",
+      "sha256": "1d46f49d164b39d17bb8b4500eceb2cb23cc1e609b66139d2d93f6edae3f687b",
+      "match": true
+    },
+    {
+      "name": "r5-fold-runtime.js",
+      "sha256": "dd5c239b4f3b08a43def9fc7aaf9a6b6c11246075cc4a6e0c143ac725ce42e48",
+      "match": true
+    }
+  ],
+  "tests": {
+    "local_passed": 189,
+    "failed": 0,
+    "skipped": 0,
+    "ci": [
+      {
+        "name": "build (20.x)",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "name": "build (18.x)",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "name": "console-page-worker",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "name": "build (22.x)",
+        "status": "completed",
+        "conclusion": "success"
+      }
+    ]
+  },
+  "production_preserved": [
+    {
+      "worker": "model-dashboard-presentation-worker",
+      "deployment_id": "28a1b402-0aca-4715-84b3-b78a8aa0c4ed",
+      "versions": [
+        {
+          "version_id": "55cbd82c-e517-427d-8714-8aecf1c0fab2",
+          "percentage": 100
+        }
+      ],
+      "created_on": "2026-12-14T12:45:47.823558Z"
+    },
+    {
+      "worker": "model-console-page-worker",
+      "deployment_id": "6ae66b87-0757-4ede-b6ef-cb11ec7b324e",
+      "versions": [
+        {
+          "version_id": "d1b856e0-fe27-47c9-9746-039abac5fb40",
+          "percentage": 100
+        }
+      ],
+      "created_on": "2026-12-14T12:45:32.188668Z"
+    }
+  ],
+  "cloud_browser_check": {
+    "verify_page_observed": true,
+    "scope": "Published Verify page after Stage deployment",
+    "signed_in_dashboard_verified": false,
+    "observed_error": "line_connection_failed",
+    "automatic_retry_count": 1,
+    "manual_reauthentication_needed": true,
+    "changes_to_real_model_data": false
+  },
+  "native_line": {
+    "passed": false,
+    "status": "pending actual mobile test after fresh sign-in"
+  },
+  "source_visual_reference": {
+    "scope": "Original R7 supplied mock PNGs; not current Stage or native LINE acceptance",
+    "width": 390,
+    "height": 844
+  },
+  "rollback_stage_version": "5eac1ad5-1843-4ac3-a3aa-0b882a8af6d6",
+  "promotion_allowed_by_evidence": false
+}

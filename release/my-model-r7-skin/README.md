@@ -36,4 +36,21 @@ The opening remains unchanged: a 3.2-second dialog using `tart.r5.opening.{world
 
 ## Verification scope
 
-This receipt records archive integrity and exact source restoration only. The exact `admin-welcome-lane.mjs` module supplies the pure predicate; this task does not wire its QA resolver factories or change runtime authority. No R7 QA Worker or mock service entrypoint, binding or migration was added. No generated asset manifest, build, functional test, commit, push or deployment was performed by this source-restoration task. Runtime, Staging, real LINE and release evidence must be recorded by the integration work before Production release.
+The source receipt records archive integrity and exact copying. The exact `admin-welcome-lane.mjs` module supplies the pure predicate; the integration does not wire its QA resolver factories or change runtime authority. No R7 QA Worker or mock service entrypoint, binding or migration was added.
+
+The integration gate passes **189/189**, with no failures or skips, including reproduction of the saved live account factory. Source commit `faf0b85126270b601fb65aeb8dda4927b32ee415` also passes all four CI checks. Direct comparisons against the R7 renderer cover Public, SĪGIL and the neutral no-job view. The browser bridge retains canonical account/history links and the real Console for actions; it does not infer a work lane from history or query parameters.
+
+## Dedicated Stage release
+
+- PR: [#3601](https://github.com/MMD-Prive/mmd-workers/pull/3601)
+- Worker: `model-r5-staging-worker` only
+- Version: `b4d42054-b64b-4fed-b321-3bd2bc71b0f0`
+- Deployed: **14 December 2026, 22:45:19 Asia/Bangkok**
+- Source bundle readback: exact SHA256 `ac2a6b98863bdd165052f6457bb7ef2a81ac46b3386729a262205519ee076a91`
+- Newly uploaded immutable assets: **11/11** readback hashes match; previous keys are retained
+- Verify: <https://mmdbkk.com/sigil/model/dashboard/r5-qa>
+- Published LINE entry: <https://miniapp.line.me/2010864854-N34SgCqq/r5-qa?flow=verify>
+
+Current status: **STAGING_DEPLOYED_NATIVE_LINE_PENDING**. The cloud-browser Verify page reports `line_connection_failed` after one automatic retry. A fresh user LINE sign-in is required; the signed-in Dashboard and native mobile LINE were not accepted in this run. Supplied 390px screenshots remain source mock references, not current live acceptance.
+
+Production Dashboard and Console deployments remain unchanged. Their exact version IDs and the previous Stage version are retained in [production-baseline.json](production-baseline.json). The deployed module, asset hashes, route readback and test status are in [staging-readback.json](staging-readback.json). Do not promote Production until the requested Stage and native LINE checks pass.
