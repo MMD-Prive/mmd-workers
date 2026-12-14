@@ -1,0 +1,93 @@
+{
+  "ok": true,
+  "schema": "mmd.profiles.media-consent.composed-runtime-qa.v1",
+  "baseline_main_sha256": "5073933513e6ca671b8a64d9e2b94c59d9f5fd65c6e2f6bce32e5a3db158ea66",
+  "candidate_main_sha256": "145707f608cbc092428d5b99add55157c3334c4cd2f650d054214595fd1c7fed",
+  "immutable_reader_sha256": "f1c654401f3378eff1a6fdb15d9fb47e80cf61497504ef179bc12130840f6000",
+  "sigil_candidate_sha256": "b1cf8191d78007e9c76f30307f451f470c714a08a3b39d58b5ec2549474f1482",
+  "original_modules_verified": 65,
+  "executable_member_modules": 64,
+  "harness_sha256": "e50a73ad4bba9e48cb954f4c8b8bc5df35be6cfdf28a1de1afe179b072265eee",
+  "member_active": {
+    "status": 200,
+    "marker": true,
+    "tiers": [
+      "public_member"
+    ],
+    "reader": 1
+  },
+  "current_membership_loss": [
+    {
+      "mode": "empty",
+      "status": 200,
+      "tiers": []
+    },
+    {
+      "mode": "expired",
+      "status": 200,
+      "tiers": []
+    },
+    {
+      "mode": "revoked",
+      "status": 200,
+      "tiers": []
+    }
+  ],
+  "legacy_identity_unchanged": true,
+  "legacy_identity_reader_calls": 0,
+  "unauthorized_status": 401,
+  "unauthorized_session_reads": 0,
+  "adjacent_unchanged": [
+    {
+      "suffix": "?context=identity&points=1",
+      "method": "GET",
+      "status": 401,
+      "reader": 0
+    },
+    {
+      "suffix": "?context=identity&tiers=0",
+      "method": "GET",
+      "status": 401,
+      "reader": 0
+    },
+    {
+      "suffix": "?context=booking&tiers=1",
+      "method": "GET",
+      "status": 401,
+      "reader": 0
+    },
+    {
+      "suffix": "?context=identity&tiers=1",
+      "method": "POST",
+      "status": 405,
+      "reader": 0
+    }
+  ],
+  "baseline_composed_media": {
+    "status_active_get_head_range": [
+      404,
+      404,
+      404
+    ],
+    "status_after_loss": 404,
+    "r2": 0,
+    "applications": 0,
+    "memberCalls": 4
+  },
+  "candidate_composed_media": {
+    "status_active_get_head_range": [
+      200,
+      200,
+      206
+    ],
+    "status_after_loss": 404,
+    "r2": 3,
+    "applications": 1,
+    "memberCalls": 4
+  },
+  "external_network_calls": 0,
+  "production_records_or_notifications": false,
+  "kv_or_airtable_writes": 0,
+  "source_imports": 0,
+  "service_response_mocks": 0
+}

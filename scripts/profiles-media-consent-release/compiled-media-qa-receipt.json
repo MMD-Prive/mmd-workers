@@ -1,0 +1,37 @@
+{
+  "schema": "mmd.profiles.media.consent.compiled_qa.v1",
+  "approved_merge": "1354f7967b57144cfef5f2eb33e74edb5435fd20",
+  "source_fixture_git_blob": "f083d3d76924a6cd299eb4ffbb90de2a9b020bc1",
+  "candidate": {
+    "path": "candidate.mjs",
+    "sha256": "b1cf8191d78007e9c76f30307f451f470c714a08a3b39d58b5ec2549474f1482",
+    "bytes": 258435,
+    "entry": "actual default.fetch"
+  },
+  "tester": {
+    "path": "compiled-media-consent.test.mjs",
+    "sha256": "9f9f702349eabe5153a01d73a3d9698a247373ee0c0fe229dc6626baebad67d2",
+    "product_source_imports": 0
+  },
+  "tests": {
+    "tests": 3,
+    "pass": 3,
+    "fail": 0,
+    "skipped": 0
+  },
+  "runs_for_this_artifact": 1,
+  "duration_ms": 237.345928,
+  "cases": [
+    "Actual emitted approved media URL GET/HEAD/Range allowed before withdrawal and 404 before R2 after withdrawal",
+    "Client claims, identity-only/empty/invalid tiers, invalid verified binding and unavailable service denied; one expanded read per authenticated request",
+    "Fictional trusted current public_member allowed while canonical Model/registry restrictions and subsequent membership loss deny"
+  ],
+  "membership_fixture": "Existing fictional service-response fixtures; real Member runtime integration is outside this tester",
+  "external_fetch": "blocked; synthetic Airtable/R2/private member service only",
+  "production_records_or_notifications": false,
+  "candidate_modified": false,
+  "tap": {
+    "path": "compiled-media-tests.tap",
+    "sha256": "195e1afe941ac5da0738ca66d74b860af464bb8d0a883858eea289d08c89004a"
+  }
+}

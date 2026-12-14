@@ -1,0 +1,28 @@
+TAP version 13
+# Subtest: known Profiles media URLs recheck withdrawn consent for GET, HEAD and Range before R2
+ok 1 - known Profiles media URLs recheck withdrawn consent for GET, HEAD and Range before R2
+  ---
+  duration_ms: 42.426251
+  type: 'test'
+  ...
+# Subtest: media consent exception rejects client membership claims and verified identity without active membership
+ok 2 - media consent exception rejects client membership claims and verified identity without active membership
+  ---
+  duration_ms: 14.133765
+  type: 'test'
+  ...
+# Subtest: verified public member media access preserves current Model and registry restrictions
+ok 3 - verified public member media access preserves current Model and registry restrictions
+  ---
+  duration_ms: 5.39268
+  type: 'test'
+  ...
+1..3
+# tests 3
+# suites 0
+# pass 3
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 237.345928
