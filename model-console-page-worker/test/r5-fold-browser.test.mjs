@@ -104,7 +104,12 @@ for (const error of ["session_not_found", "active_session_not_found"]) {
     assert.match(html, /data-r5-profile-link/);
     assert.match(html, /data-r5-jobs-link/);
     assert.match(html, /data-r5-history-link/);
-    assert.doesNotMatch(html, /tart-dash|data-fold-world="public"|data-fold-world="sigil"/);
+    assert.match(html, /data-r5-empty-home/);
+    assert.match(html, /class="r5-bar"/);
+    assert.match(html, /class="r5-dock"/);
+    assert.match(html, /Model &lt;A&gt;/);
+    assert.ok(html.includes(R5_FOLD_ASSET_PREFIX + "tart-opening-public-r5.png"));
+    assert.doesNotMatch(html, /tart-dash|tart-opening-sigil|data-fold-world="public"|data-fold-world="sigil"|session_A|Client A/);
   });
 }
 
@@ -269,6 +274,15 @@ test("a mounted no-job dashboard keeps working profile and earnings links withou
     assert.equal(doc.querySelectorAll('link[rel="stylesheet"]').length, 3);
     assert.equal(doc.querySelector("dialog.blend-opening"), null);
     assert.equal(doc.querySelector("[data-r5-console-link]"), null);
+    assert.ok(doc.querySelector("[data-r5-empty-home] .r5-bar"));
+    assert.ok(doc.querySelector("[data-r5-brand-art] img"));
+    assert.deepEqual([...doc.querySelectorAll(".r5-dock a")].map(a => a.href), [
+      origin + root + "?lang=en",
+      origin + "/sigil/model/dashboard/jobs?lang=en",
+      origin + "/sigil/model/console?lang=en",
+      origin + "/sigil/model/dashboard/profile?lang=en",
+    ]);
+    assert.equal(doc.querySelector(".r5-dock a[aria-current=page]").textContent, "Home");
     assert.doesNotMatch(doc.body.textContent, /Dinner|Client A|12,000|THB/);
   } finally {
     win.close();
@@ -369,4 +383,36 @@ test("presentation path overrides cannot send resources or login to another orig
   } finally {
     win.close();
   }
+});
+
+test("a staged empty Home keeps all r5 navigation and shared brand assets on the correct routes without granting a lane", async () => {
+  const dom = shell(stagedRoot + "/fold?lang=zh&world=sigil", stagedPaths);
+  const win = dom.window;
+  try {
+    win.fetch = api({ currentStatus: 404, current: { ok: false, error: "active_session_not_found" } }).fetch;
+    await bootProductionFold(win);
+    const doc = win.document;
+    assert.equal(doc.body.dataset.foldWorld, "neutral");
+    assert.equal(doc.body.dataset.r5FoldState, "empty");
+    assert.equal(doc.documentElement.lang, "zh-Hans");
+    assert.ok(doc.querySelector("[data-r5-empty-home]"));
+    assert.deepEqual([...doc.querySelectorAll(".r5-dock a")].map(a => a.href), [
+      origin + stagedRoot + "/fold?lang=zh",
+      origin + stagedRoot + "/jobs?lang=zh",
+      origin + "/sigil/model/console?lang=zh",
+      origin + stagedRoot + "/profile?lang=zh",
+    ]);
+    assert.equal(doc.querySelector("[data-r5-history-link]").href, origin + stagedRoot + "/more?lang=zh#history");
+    assert.ok([...doc.querySelectorAll(".r5-lang a")].every(a => a.href.startsWith(origin + stagedRoot + "/fold?lang=")));
+    assert.ok([...doc.querySelectorAll('link[rel="stylesheet"], img[src]')].every(el => (el.getAttribute("href") || el.getAttribute("src")).startsWith(stagedRoot + "/assets/")));
+    assert.doesNotMatch(doc.documentElement.outerHTML, /private-jobs|tart-opening-sigil|session_id=|data-tart-current-job/);
+  } finally {
+    win.close();
+  }
+});
+test("an empty selected job is not silently converted into the Home screen", async () => {
+  const backend = api({ currentStatus: 404, current: { ok: false, error: "session_not_found" } });
+  const response = await renderProductionFold(origin + root + "/job?session_id=session_B", backend.fetch);
+  assert.equal(response.status, 404);
+  assert.doesNotMatch(await response.text(), /data-r5-empty-home|session_A|Client A/);
 });
