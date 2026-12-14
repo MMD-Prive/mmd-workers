@@ -58,6 +58,7 @@ function brief(input) {
 }
 
 const selectionVersion = value => value.selectionVersion ?? 1;
+const invitationVersion = participant => participant.invitationVersion ?? 1;
 const pendingRevision = value => (value.revisionRequests || []).find(item => !item.fulfilledAt) || null;
 const responseVersion = participant => participant.response?.selectionVersion ?? 1;
 const needsReview = (value, participant) => !!participant.response &&
@@ -126,6 +127,36 @@ function operationInput(input) {
   return {revision: input.revision, version, operation};
 }
 
+function profileInput(input) {
+  if (!object(input) || !Object.keys(input).length ||
+      Object.keys(input).some(key => !["nickname", "contact", "contact_permission"].includes(key))) fail("invalid_profile");
+  const result = {};
+  if (Object.prototype.hasOwnProperty.call(input, "nickname")) {
+    if (typeof input.nickname !== "string" || /[\r\n\t]/.test(input.nickname)) fail("invalid_profile_nickname");
+    result.nickname = text(input.nickname, 60, "invalid_profile_nickname");
+    if (result.nickname.length > 60) fail("invalid_profile_nickname");
+  }
+  if (Object.prototype.hasOwnProperty.call(input, "contact")) {
+    if (typeof input.contact !== "string" || /[\r\n\t]/.test(input.contact)) fail("invalid_profile_contact");
+    result.contact = text(input.contact, 160, "invalid_profile_contact");
+    if (result.contact.length > 160) fail("invalid_profile_contact");
+    if (input.contact_permission !== !!result.contact) fail("contact_permission_required");
+    result.contactPermission = input.contact_permission;
+  } else if (Object.prototype.hasOwnProperty.call(input, "contact_permission")) fail("invalid_profile_contact");
+  return result;
+}
+
+function profileProjection(profile, owner) {
+  if (!profile) return null;
+  return {
+    nickname: profile.nickname,
+    // Shared invitations are bearer capabilities. Even the holder never gets
+    // saved contact back; only the authenticated owner can read it.
+    ...(owner ? {contact: profile.contact} : {contactProvided: !!profile.contact}),
+    contactPermission: profile.contactPermission, purpose: "this_request", source: "self_reported", updatedAt: profile.updatedAt,
+  };
+}
+
 function validateSelectionSettings(value) {
   if (!Number.isSafeInteger(selectionVersion(value)) || selectionVersion(value) < 1 ||
       !Array.isArray(value.revisionRequests || []) || (value.revisionRequests || []).length > MAX_REVISION_ROUNDS ||
@@ -144,6 +175,21 @@ function validateSelectionSettings(value) {
       requests.filter(item => !item.fulfilledAt).length > 1 || requests.some((item, index) => !item.fulfilledAt && index !== requests.length - 1)) fail("record_unavailable", 503);
   for (const participant of value.participants) {
     const stars = participant.starredModelIds || [], queue = participant.queueRequest;
+    const delegation = participant.delegation, profile = participant.profile;
+    if (!Number.isSafeInteger(invitationVersion(participant)) || invitationVersion(participant) < 1 ||
+        delegation != null && (participant.role !== "participant" || !object(delegation) ||
+          !ID.test(delegation.nonce || "") || !DIGEST.test(delegation.issuerHash || ""))) fail("record_unavailable", 503);
+    if (profile != null) {
+      try {
+        const normalized = profileInput({nickname: profile.nickname, contact: profile.contact, contact_permission: profile.contactPermission});
+        if (normalized.nickname !== profile.nickname || normalized.contact !== profile.contact ||
+            profile.source !== "self_reported" || profile.purpose !== "this_request" || !Number.isFinite(Date.parse(profile.updatedAt))) fail("invalid_profile");
+      } catch { fail("record_unavailable", 503); }
+    }
+    if (participant.receipts.some(receipt => receipt.shareLink != null && (participant.role !== "primary" ||
+        !object(receipt.shareLink) || !value.participants.some(p => p.id === receipt.shareLink.participantId && p.role === "participant") ||
+        !Number.isSafeInteger(receipt.shareLink.invitationVersion) || receipt.shareLink.invitationVersion < 1 ||
+        !DIGEST.test(receipt.shareLink.tokenHash || "") || !DIGEST.test(receipt.shareLink.issuerHash || "")))) fail("record_unavailable", 503);
     if (!Array.isArray(stars) || stars.length > MAX_MODELS || new Set(stars).size !== stars.length || stars.some(id => !value.models.some(m => m.id === id)) ||
         participant.response && (!Number.isSafeInteger(responseVersion(participant)) || responseVersion(participant) < 1 || responseVersion(participant) > selectionVersion(value))) fail("record_unavailable", 503);
     if (queue != null && (participant.role !== "primary" || queue.state !== "TBC" || queue.confirmed !== false || queue.calendarChanged !== false ||
@@ -443,7 +489,7 @@ function responseProjection(response) {
   } : null;
 }
 
-function participantProjection(participant, value) {
+function participantProjection(participant, value, owner = false) {
   const queue = participant.queueRequest;
   const activeQueue = queue && !value.finalization && !pendingRevision(value) && queue.selectionVersion === selectionVersion(value) && Date.parse(queue.expiresAt) > Date.now();
   return {
@@ -453,6 +499,7 @@ function participantProjection(participant, value) {
     starredModelIds: [...(participant.starredModelIds || [])],
     queueRequest: activeQueue ? {...queue, modelIds: [...queue.modelIds]} : null,
     needsReview: needsReview(value, participant),
+    profile: profileProjection(participant.profile, owner),
   };
 }
 
@@ -500,7 +547,7 @@ function ownerProjection(value, requestActive = true) {
       id: m.id, name: m.name, job_id: m.jobId, application_ref: m.applicationRef,
       slots: m.photos.map(p => p.slot), guest_share: m.guestShare,
     })),
-    participants: value.participants.map(p => participantProjection(p, value)),
+    participants: value.participants.map(p => participantProjection(p, value, true)),
     ...selectionProjection(value, true),
     payment: value.paymentLink ? {session_id: value.paymentLink.sessionId, model_ids: [...value.paymentLink.modelIds], reviewed_at: value.paymentLink.reviewedAt} : null,
     finalization: value.finalization ? {
@@ -519,8 +566,91 @@ function ownerProjection(value, requestActive = true) {
 function invitation(value, participant, token) {
   return {
     participant_id: participant.id, label: participant.label, expires_at: value.expiresAt,
+    invitation_version: invitationVersion(participant),
     url: "https://mmdbkk.com" + PUBLIC_PAGE + "?curated=selection#p=" + value.id + "&u=" + participant.id + "&t=" + token,
   };
+}
+
+// The primary's raw capability is used only in memory. Storage retains the
+// random nonce and hashes, never a recoverable primary or friend bearer.
+async function friendToken(primaryToken, presentationId, participantId, nonce) {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", encoder.encode(primaryToken), {name: "HMAC", hash: "SHA-256"}, false, ["sign"]);
+  const bytes = new Uint8Array(await crypto.subtle.sign("HMAC", key,
+    encoder.encode("mmd-curated-friend-invitation-v1\n" + presentationId + "\n" + participantId + "\n" + nonce)));
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function recoverFriendToken(h, value, primary, participant, primaryToken) {
+  if (!participant.delegation || !await constantTimeEqual(participant.delegation.issuerHash, primary.tokenHash)) return null;
+  const token = await friendToken(primaryToken, value.id, participant.id, participant.delegation.nonce);
+  return await constantTimeEqual(await h.hash(token), participant.tokenHash) ? token : null;
+}
+
+function assertFriendSharing(value, participant) {
+  if (participant.role !== "primary") fail("primary_participant_required", 403);
+  if (value.finalization) fail("selection_finalized", 409);
+  if (Date.now() >= Date.parse(deadlines(value).friendSelectionAt)) fail("friend_selection_closed", 409);
+}
+
+async function shareLinks(env, h, value, participant, primaryToken) {
+  assertFriendSharing(value, participant);
+  await assertAccessible(env, value);
+  const links = await Promise.all(value.participants.filter(p => p.role === "participant").map(async p => ({
+    participant_id: p.id, label: p.label, status: p.status, invitation_version: invitationVersion(p),
+    link_state: await recoverFriendToken(h, value, participant, p, primaryToken) ? "ready" : "replacement_required",
+  })));
+  assertFriendSharing(value, participant);
+  return json({ok: true, revision: participant.revision, selectionVersion: selectionVersion(value), friendSelectionAt: deadlines(value).friendSelectionAt, links});
+}
+
+async function shareLink(request, env, h, firstEntry, tokenHash, primaryToken) {
+  const raw = await h.body(request), input = operationInput(raw);
+  if (Object.keys(raw).some(key => !["operation_id", "revision", "selection_version", "participant_id", "invitation_version", "replace"].includes(key)) ||
+      !ID.test(raw.participant_id || "") || !Number.isSafeInteger(raw.invitation_version) || raw.invitation_version < 1 ||
+      raw.replace !== undefined && typeof raw.replace !== "boolean") fail("invalid_share_link");
+  const replace = raw.replace === true;
+  const fingerprint = await h.hash(JSON.stringify({action: "share-link", version: input.version,
+    participantId: raw.participant_id, invitationVersion: raw.invitation_version, replace, issuerHash: tokenHash}));
+  let entry = firstEntry;
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
+    const value = entry.value, primary = await linkedParticipant(value, tokenHash);
+    assertFriendSharing(value, primary);
+    const participant = value.participants.find(p => p.id === raw.participant_id && p.role === "participant");
+    if (!participant) fail("friend_participant_required", 400);
+    await assertAccessible(env, value);
+    const prior = primary.receipts.find(receipt => receipt.operation === input.operation);
+    if (prior) {
+      if (prior.shareLink && prior.shareLink.issuerHash !== tokenHash) fail("share_link_superseded", 409);
+      if (prior.fingerprint !== fingerprint) fail("idempotency_conflict", 409);
+      if (!prior.shareLink || prior.shareLink.participantId !== participant.id ||
+          prior.shareLink.invitationVersion !== invitationVersion(participant) || prior.shareLink.tokenHash !== participant.tokenHash) fail("share_link_superseded", 409);
+      const token = await recoverFriendToken(h, value, primary, participant, primaryToken);
+      if (!token) fail("share_link_superseded", 409);
+      assertFriendSharing(value, primary);
+      return json({ok: true, ...projection(value, primary), invitation: invitation(value, participant, token), receipt_id: prior.id, duplicate: true});
+    }
+    assertVersion(value, input.version);
+    if (invitationVersion(participant) !== raw.invitation_version) fail("invitation_version_conflict", 409);
+    if (primary.revision !== input.revision) fail("revision_conflict", 409);
+    if (primary.receipts.length >= MAX_RECEIPTS) fail("submission_limit", 429);
+    let token = await recoverFriendToken(h, value, primary, participant, primaryToken), target = participant;
+    if (replace) {
+      const nonce = h.randomId();
+      token = await friendToken(primaryToken, value.id, participant.id, nonce);
+      target = {...participant, tokenHash: await h.hash(token), invitationVersion: invitationVersion(participant) + 1,
+        delegation: {nonce, issuerHash: tokenHash}};
+    } else if (!token) fail("friend_link_replacement_required", 409);
+    const receipt = {id: h.randomId(), operation: input.operation, fingerprint, createdAt: now(),
+      shareLink: {participantId: target.id, invitationVersion: invitationVersion(target), tokenHash: target.tokenHash, issuerHash: tokenHash}};
+    const changed = {...primary, revision: primary.revision + 1, receipts: [...primary.receipts, receipt]};
+    assertFriendSharing(value, primary);
+    const saved = await save(env, h, entry, {...value,
+      participants: value.participants.map(p => p.id === primary.id ? changed : p.id === target.id ? target : p)});
+    if (saved) return json({ok: true, ...projection(saved, changed), invitation: invitation(saved, target, token), receipt_id: receipt.id});
+    entry = await read(env, h, value.id);
+  }
+  fail("revision_conflict", 409);
 }
 
 async function ownerAction(request, env, h) {
@@ -581,9 +711,10 @@ async function ownerAction(request, env, h) {
       if (!participant) fail("participant_not_found", 404);
       const next = await save(env, h, existing, {
         ...existing.value,
-        participants: existing.value.participants.map(p => p.id === participant.id ? {...p, tokenHash} : p),
+        participants: existing.value.participants.map(p => p.id === participant.id
+          ? {...p, tokenHash, invitationVersion: invitationVersion(p) + 1, delegation: null} : p),
       });
-      if (next) return json({ok: true, item: ownerProjection(next), invitations: [invitation(next, participant, token)]});
+      if (next) return json({ok: true, item: ownerProjection(next), invitations: [invitation(next, next.participants.find(p => p.id === participant.id), token)]});
       existing = await read(env, h, id);
     }
     fail("revision_conflict", 409);
@@ -596,11 +727,14 @@ async function ownerAction(request, env, h) {
   const models = [];
   for (const spec of input.candidates) models.push(await candidate(request, env, h, cookie, spec));
   const createdAt = now(), tokens = [], participants = [];
+  const primaryToken = h.randomToken(), primaryHash = await h.hash(primaryToken);
   for (const spec of specs) {
-    const token = h.randomToken();
+    const participantId = h.randomId(), nonce = spec.role === "participant" ? h.randomId() : null;
+    const token = nonce ? await friendToken(primaryToken, id, participantId, nonce) : primaryToken;
     tokens.push(token);
     participants.push({
-      id: h.randomId(), ...spec, tokenHash: await h.hash(token), revision: 0,
+      id: participantId, ...spec, tokenHash: await h.hash(token), revision: 0, invitationVersion: 1,
+      delegation: nonce ? {nonce, issuerHash: primaryHash} : null,
       status: "pending", response: null, receipts: [], createdAt, starredModelIds: [], queueRequest: null,
     });
   }
@@ -868,7 +1002,8 @@ function responseInput(input, value) {
   const noMatch = input.no_match === true, note = text(input.note, 1000, "invalid_note");
   if (noMatch && ids.length) fail("invalid_no_match");
   if (input.status === "submitted" && !ids.length && !(noMatch && note)) fail("selection_or_reason_required");
-  return {ids: [...ids], note, noMatch, status: input.status, ...operationInput(input)};
+  return {ids: [...ids], note, noMatch, status: input.status, ...operationInput(input),
+    ...(Object.prototype.hasOwnProperty.call(input, "profile") ? {profile: profileInput(input.profile)} : {})};
 }
 
 async function assertPaymentEditable(env, value, participant) {
@@ -939,7 +1074,7 @@ async function updateParticipantSelection(request, env, h, firstEntry, tokenHash
 async function saveParticipant(request, env, h, firstEntry, tokenHash) {
   const input = responseInput(await h.body(request), firstEntry.value);
   const fingerprint = await h.hash(JSON.stringify({ids: input.ids, note: input.note, noMatch: input.noMatch, status: input.status,
-    ...(input.version > 1 ? {selectionVersion: input.version} : {})}));
+    ...(input.version > 1 ? {selectionVersion: input.version} : {}), ...(input.profile ? {profile: input.profile} : {})}));
   let entry = firstEntry;
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const value = entry.value, participant = await linkedParticipant(value, tokenHash);
@@ -965,6 +1100,8 @@ async function saveParticipant(request, env, h, firstEntry, tokenHash) {
         submittedAt: input.status === "submitted" ? updatedAt : null, updatedAt, selectionVersion: selectionVersion(value),
       },
       receipts: [...participant.receipts, receipt],
+      ...(input.profile ? {profile: {nickname: "", contact: "", contactPermission: false, ...participant.profile,
+        ...input.profile, purpose: "this_request", source: "self_reported", updatedAt}} : {}),
     };
     assertDeadline(value, participant);
     const next = await save(env, h, entry, {
@@ -979,14 +1116,17 @@ async function saveParticipant(request, env, h, firstEntry, tokenHash) {
 async function participantAction(request, env, h, parts) {
   const [id, action, photoId] = parts;
   const validRoute = action === "view" && parts.length === 2 && request.method === "GET" ||
+    action === "share-links" && parts.length === 2 && request.method === "GET" ||
     action === "payment" && parts.length === 2 && request.method === "GET" ||
     action === "media" && parts.length === 3 && request.method === "GET" ||
-    ["save", "finalize", "stars", "tbc", "revision-request"].includes(action) && parts.length === 2 && request.method === "POST";
+    ["save", "finalize", "stars", "tbc", "revision-request", "share-link"].includes(action) && parts.length === 2 && request.method === "POST";
   if (!validRoute) fail("not_found", 404);
   const auth = request.headers.get("authorization") || "";
   if (!auth.startsWith("Bearer ") || !TOKEN.test(auth.slice(7))) fail("invalid_link", 401);
   const tokenHash = await h.hash(auth.slice(7)), entry = await read(env, h, id), value = entry.value;
   const participant = await linkedParticipant(value, tokenHash);
+  if (action === "share-links") return shareLinks(env, h, value, participant, auth.slice(7));
+  if (action === "share-link") return shareLink(request, env, h, entry, tokenHash, auth.slice(7));
   if (action === "save") return saveParticipant(request, env, h, entry, tokenHash);
   if (action === "finalize") return finalizeParticipant(request, env, h, entry, tokenHash);
   if (["stars", "tbc", "revision-request"].includes(action)) return updateParticipantSelection(request, env, h, entry, tokenHash, action);

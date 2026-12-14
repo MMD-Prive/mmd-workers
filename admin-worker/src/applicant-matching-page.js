@@ -248,6 +248,14 @@ export const applicantMatchingScript = String.raw`
       for(const person of item.participants||[]){
         const box=node('section');box.className='curated-person';
         box.append(node('h4',person.label+(person.role==='primary'?' · ลูกค้าหลัก':'')),node('p',({pending:'ยังไม่เริ่มส่ง',draft:'บันทึกร่างแล้ว · ยังไม่ส่ง',submitted:'ส่งคำตอบแล้ว'})[person.status]||'รอคำตอบ'));
+        const profile=person.profile,reportedName=typeof profile?.nickname==='string'?profile.nickname.trim():'',reportedContact=profile?.contactPermission===true&&typeof profile.contact==='string'?profile.contact.trim():'';
+        if(profile?.source==='self_reported'&&profile.purpose==='this_request'&&(reportedName||reportedContact)){
+          const reported=node('div');reported.dataset.curatedProfile=person.id;
+          if(reportedName)reported.append(node('p','ชื่อที่แจ้ง · '+reportedName));
+          reported.append(node('small',(person.role==='primary'?'ลูกค้าหลัก':'เพื่อนของลูกค้า')+'ใน Presentation นี้ · กรอกเอง ยังไม่ยืนยันตัวตน / ไม่ใช่ Per Rename · ใช้เฉพาะคำขอนี้'));
+          if(reportedContact)reported.append(node('p','ติดต่อเรื่องคำขอนี้ · '+reportedContact));
+          box.append(reported);
+        }
         if(person.needsReview){const changed=node('p','มีตัวเลือกหรือวันงานใหม่ · รอทบทวนและส่งคำตอบอีกครั้ง');changed.className='curated-review-needed';box.append(changed);}
         if(person.brief)box.append(node('p','โจทย์ส่วนตัว · '+person.brief));
         const starred=(person.starredModelIds||[]).map(id=>item.models.find(m=>m.id===id)?.name).filter(Boolean);

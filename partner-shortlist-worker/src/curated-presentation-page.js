@@ -24,6 +24,7 @@ export function curatedPresentationPage(nonce, logo) {
 :root{--accent:#8f2636;--brown:#8f2636;--line:#dfcfc4}.top{background:linear-gradient(110deg,#30251f 28%,#762936)}body{background-image:radial-gradient(ellipse at 100% 12%,#8f263608,transparent 52%)}main{padding-top:18px}h1{font-size:28px;margin:4px 0 10px}.person{background:transparent;padding:0;font-size:12px;color:var(--muted)}.role-note{font-size:12px;color:var(--muted);margin:3px 0 14px}.timing{position:relative;margin:12px 0 0;padding:13px 14px;border:1px solid var(--line);border-radius:12px;background:var(--card)}.timing:before{content:"";position:absolute;left:14px;top:-1px;width:40px;border-top:2px solid var(--accent)}.timing>div+div{border-top:1px solid var(--line);margin-top:10px;padding-top:9px}.timing dt{font-size:11px;color:var(--muted)}.timing dd{margin:2px 0 0;font-size:14px;font-weight:600;overflow-wrap:anywhere}.timing .deadline-value{font-size:12px;font-weight:400}.brief{margin:12px 0 16px;padding:0 14px}.brief summary{font-size:13px;font-weight:400;min-height:44px;display:flex;justify-content:space-between;align-items:center;list-style:none}.brief summary:after{content:"+";font-size:18px;color:var(--accent)}.brief[open] summary:after{content:"−"}.brief summary::-webkit-details-marker{display:none}.brief-copy{font-size:14px}.brief[open]{padding-bottom:10px}.brief .muted{font-size:12px}.section-heading{margin:15px 0 3px}.section-heading h2{font-size:19px}.section-heading .muted{font-size:12px}#instructions{font-size:12px;margin:0 0 10px}.grid{gap:10px}.model-media{position:relative}.photo-open{aspect-ratio:4/5}.photo-open img{object-fit:cover}.interest-star{position:absolute;top:7px;right:7px;display:grid;place-items:center;min-width:44px;min-height:44px;padding:0;border-radius:50%;background:#fffdf8eb;border-color:#fffdf8;color:var(--accent);font-size:26px;line-height:1;box-shadow:0 2px 7px #382a2114}.interest-star[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff7e8}.card-body{padding:10px}.card h3{font-size:17px}.metrics{font-size:11px;min-height:18px;margin:3px 0 8px}.choose{min-height:44px;font-size:12px}.card.selected{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}.card.selected .choose,.primary{background:var(--accent);border-color:var(--accent);color:#fff7e8}.section-note{font-size:11px;margin:10px 0 0}.answers{margin-top:20px;padding-top:18px}.answers h2{font-size:20px}.answers .muted{font-size:12px}.answer-note{margin:10px 0}.answer-note summary{font-size:13px;min-height:44px;cursor:pointer;color:var(--muted)}.answer-note textarea{min-height:86px}.no-match{font-size:14px;padding:8px 0}.ranked{margin:8px 0}.ranked li{font-size:14px;padding:6px 0}.workflow{margin:16px 0 0;border:1px solid var(--line);border-radius:12px;background:var(--card);padding:0 14px}.workflow>summary{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:46px;font-size:13px;cursor:pointer;list-style:none}.workflow>summary::-webkit-details-marker{display:none}.workflow>summary:after{content:"+";font-size:18px;color:var(--accent)}.workflow[open]>summary:after{content:"−"}.workflow-body{padding-bottom:14px}.workflow p{font-size:12px;color:var(--muted);overflow-wrap:anywhere}.workflow-buttons{display:grid;gap:8px;margin-top:10px}.workflow-buttons button{font-size:13px}.workflow-count{font-size:11px;color:var(--muted);white-space:nowrap;margin-left:auto}.workflow-status{font-size:12px;color:var(--accent);margin:10px 0;overflow-wrap:anywhere}.review-needed,.deadline-closed{margin:12px 0;padding:10px 12px;border-left:2px solid var(--accent);background:#8f263608;color:var(--accent);font-size:13px}.request-form{padding:18px}.request-form h2{font-size:20px}.request-form p{font-size:13px;color:var(--muted)}.request-form label{font-size:13px;display:block;margin:12px 0 6px}.request-form textarea{min-height:96px}.request-form .form-actions button{font-size:13px}.request-form .status{min-height:0}.share-note{margin-top:12px}.share-note p{font-size:12px}.share-note summary{font-size:13px;min-height:44px;cursor:pointer}.footer{font-size:11px;line-height:1.7;margin-top:20px}.sticky{padding-top:9px;padding-bottom:calc(9px + env(safe-area-inset-bottom))}.sticky-meta strong{font-size:14px}.sticky-meta small{font-size:11px}.sticky-inner{gap:10px}.final-actions{margin-top:14px}.final-actions p{font-size:12px}.final-actions>button{font-size:14px}.payment-panel{padding:16px}.payment-panel h2{font-size:20px}.payment-panel .payment-copy{font-size:13px}
 @media(max-width:350px){.wrap{width:calc(100% - 24px)}h1{font-size:25px}.top img{width:106px}.card-body{padding:9px}.card h3{font-size:16px}.metrics{font-size:10px}.choose{font-size:11px}.timing{padding:12px}.timing dd{font-size:13px}.timing .deadline-value{font-size:11px}.workflow-count{font-size:10px}.sticky button{font-size:12px;padding:10px 12px}}
 @media(prefers-reduced-motion:no-preference){button{transition:background-color .16s ease,border-color .16s ease}.card{transition:border-color .16s ease,box-shadow .16s ease}}
+.respondent{margin:14px 0}.respondent label{font-size:13px}.respondent input[type=text]{display:block;width:100%;min-height:46px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-size:16px}.respondent .muted{font-size:11px}.contact-note{margin:8px 0 0}.contact-note>summary{font-size:12px;min-height:44px;cursor:pointer;color:var(--muted)}.contact-permission{display:flex;gap:9px;align-items:flex-start;margin:10px 0;font-size:12px!important;line-height:1.6}.contact-permission input{width:18px;height:18px;margin:2px 0 0;flex-shrink:0;accent-color:var(--accent)}.contact-state{font-size:12px;color:var(--green)}.contact-remove{min-height:44px;font-size:12px;padding:7px 10px;background:transparent}.share-note{border-top:1px solid var(--line);padding-top:4px}.share-slots{display:grid;gap:8px;margin:10px 0}.share-slot{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card)}.share-slot strong{display:block;font-size:13px;overflow-wrap:anywhere}.share-slot small{font-size:11px;color:var(--muted);display:block}.share-slot button{font-size:12px;padding:8px 10px;max-width:145px}.share-ready{padding:12px;border-left:2px solid var(--accent);background:#8f263608}.share-ready p{overflow-wrap:anywhere}.share-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.share-actions button{flex:1;font-size:12px;min-width:115px}.share-manual textarea{min-height:92px;font-size:12px;overflow-wrap:anywhere}.share-note .status{font-size:12px}.share-refresh,.share-retry{min-height:44px;font-size:12px;margin-top:8px}.share-deadline{color:var(--muted)}
 </style>
 </head>
 <body>
@@ -36,6 +37,7 @@ export function curatedPresentationPage(nonce, logo) {
     <dl class="timing"><div><dt>วัน–เวลางาน</dt><dd id="job-schedule">รอยืนยันวันและเวลา</dd></div><div><dt>เพื่อนส่งตัวเลือกภายใน</dt><dd id="friend-deadline" class="deadline-value"></dd></div><div><dt>ลูกค้าส่งข้อสรุปกลับ MMD ภายใน</dt><dd id="customer-deadline" class="deadline-value"></dd></div></dl>
     <p id="deadline-closed" class="deadline-closed" role="status" hidden></p><p id="review-needed" class="review-needed" hidden></p>
     <details class="brief"><summary>โจทย์และรายละเอียดงาน</summary><p id="brief-copy" class="brief-copy"></p><div id="personal-brief" class="personal" hidden><strong>สิ่งที่อยากได้สำหรับคุณ</strong><p id="personal-copy" class="brief-copy"></p></div><p class="muted" id="expires"></p></details>
+    <details id="share-guide" class="share-note" hidden><summary>สร้างลิงก์ / แชร์ให้เพื่อน</summary><p>เลือกชื่อเพื่อนเพื่อเตรียมลิงก์เฉพาะของคนนั้น แล้วกดแชร์หรือคัดลอก ลิงก์เดิมใช้ต่อได้</p><p id="share-deadline" class="share-deadline"></p><div id="share-slots" class="share-slots"></div><div id="share-ready" class="share-ready" hidden><p id="share-recipient"></p><div class="share-actions"><button id="share-native" class="primary" type="button">แชร์ให้เพื่อน</button><button id="share-copy" type="button">คัดลอกลิงก์</button></div><div id="share-manual" class="share-manual" hidden><label class="field-label" for="share-url">ลิงก์เฉพาะของเพื่อนคนนี้</label><textarea id="share-url" rows="3" readonly autocomplete="off" aria-describedby="share-manual-help"></textarea><p id="share-manual-help">แตะค้างที่ลิงก์แล้วเลือกคัดลอก เพื่อนใช้ลิงก์นี้ส่งคำตอบของตัวเอง</p></div></div><p id="share-status" class="status" role="status" aria-live="polite"></p><button id="share-refresh" class="share-refresh" type="button">ตรวจลิงก์เพื่อนอีกครั้ง</button><button id="share-retry" class="share-retry" type="button" hidden>ตรวจคำขอสร้างลิงก์เดิมอีกครั้ง</button></details>
     <div class="section-heading"><h2>ตัวเลือกสำหรับคุณ</h2><p id="model-count" class="muted"></p></div>
     <p id="instructions" class="muted"></p><div id="models" class="grid"></div>
     <p class="section-note">แตะรูปเพื่อเปิดดูทั้งหมด · โปรไฟล์ผ่านการคัดเบื้องต้น ความพร้อมและรายละเอียดงานต้องยืนยันอีกครั้ง</p>
@@ -45,13 +47,13 @@ export function curatedPresentationPage(nonce, logo) {
       <p id="empty-choice" class="empty-choice">ยังไม่ได้เลือกคนที่สนใจ</p>
       <label class="no-match"><input id="no-match" type="checkbox"><span>ยังไม่มีคนที่ตรงโจทย์</span></label>
       <details id="note-details" class="answer-note"><summary>ฝากความเห็นเพิ่มเติม</summary><label id="note-label" class="field-label" for="note">สิ่งที่อยากให้เราเช็กเพิ่มเติม (ถ้ามี)</label><textarea id="note" maxlength="1000" aria-describedby="note-help"></textarea><p id="note-help" class="muted">แจ้งความชอบหรือเงื่อนไขเพิ่มเติมได้ไม่เกิน 1,000 ตัวอักษร</p></details>
+      <div id="respondent" class="respondent" hidden><label class="field-label" for="respondent-nickname">ชื่อเล่นของคุณ</label><input id="respondent-nickname" type="text" maxlength="60" autocomplete="nickname" aria-describedby="nickname-help"><p id="nickname-help" class="muted">ใส่ตอนส่งคำตอบ เพื่อให้รู้ว่าตัวเลือกนี้เป็นของใคร</p><details id="contact-details" class="contact-note"><summary>ฝากช่องทางติดต่อกับ MMD (ไม่บังคับ)</summary><label class="field-label" for="respondent-contact">LINE หรือเบอร์โทร</label><input id="respondent-contact" type="text" maxlength="160" autocomplete="off" aria-describedby="contact-help"><p id="contact-help" class="muted">ช่องทางติดต่อส่งให้ MMD เพื่อประสานงานนี้เท่านั้น ไม่ใช้เพื่อการตลาดหรือสมัครสมาชิก และไม่แสดงให้ผู้แชร์ลิงก์หรือเพื่อนคนอื่น</p><label class="contact-permission"><input id="contact-permission" type="checkbox"><span>ให้ MMD ใช้ช่องทางนี้ติดต่อเรื่องงานนี้ได้</span></label><p id="contact-state" class="contact-state" role="status" hidden></p><button id="contact-remove" class="contact-remove" type="button" hidden>ลบช่องทางที่ฝากไว้เมื่อบันทึกคำตอบ</button></details></div>
       <div id="conflict" class="conflict" hidden><h3>มีคำตอบใหม่จากลิงก์นี้</h3><p>ตัวเลือกที่คุณกำลังแก้ไขยังอยู่ ตรวจคำตอบล่าสุดก่อนส่งอีกครั้ง</p><button id="compare" type="button">เปรียบเทียบคำตอบล่าสุด</button><div id="comparison" hidden><pre id="latest-answer"></pre><div class="conflict-actions"><button id="use-latest" type="button">ใช้คำตอบล่าสุด</button><button id="keep-local" type="button">ใช้ที่เลือกในหน้านี้</button></div></div></div>
       <div id="selection-locked" class="selection-locked" hidden><p>งานนี้มีรายการชำระเงินหรือรับหลักฐานแล้ว ตัวเลือกที่แก้ไขยังไม่ได้บันทึก หากต้องการเปลี่ยนตัวเลือก ให้แจ้งผ่านหน้าติดตามงาน</p><a id="locked-recovery" rel="noreferrer" hidden>ติดตามงาน / แจ้งปัญหา</a><div><button id="locked-payment-retry" type="button">ตรวจลิงก์ติดตามงาน</button><button id="reload-locked-answer" type="button">ดูคำตอบที่ยืนยันไว้</button></div></div>
       <div id="save-actions" class="form-actions"><button id="draft" type="button">บันทึกร่าง</button><button id="submit" type="button" class="primary">ส่งคำตอบของฉัน</button></div>
       <p id="draft-note" class="muted" hidden>หากบันทึกเป็นร่าง คำตอบเดิมจะพักไว้จนกว่าคุณจะส่งคำตอบอีกครั้ง</p>
       <div id="final-actions" class="final-actions" hidden><p id="final-state" role="status"></p><button id="finalize-open" type="button" class="primary">ยืนยันตัวเลือกสุดท้าย</button><p id="final-help" class="muted">ยืนยันแล้วแก้ไขไม่ได้ และจะปล่อยคิวคนที่ไม่ได้เลือก</p></div>
       <details id="primary-workflow" class="workflow" hidden><summary>ปรับตัวเลือก / ขอเช็กคิว <span id="revision-count" class="workflow-count"></span></summary><div class="workflow-body"><p id="revision-state"></p><div class="workflow-buttons"><button id="revision-open" type="button">ขอปรับหรือเพิ่มตัวเลือก</button><button id="tbc-open" type="button">ขอเช็กคิวคนที่เลือก · TBC</button><button id="tbc-cancel" type="button" hidden>ยกเลิกคำขอ TBC</button></div><p id="tbc-state"></p><p>คำขอ TBC เป็นความสนใจระหว่างตรวจคิว ยังไม่ใช่การยืนยันคิวหรือการจอง</p><p id="workflow-status" class="workflow-status" role="status" aria-live="polite"></p></div></details>
-      <details id="share-guide" class="share-note" hidden><summary>ให้เพื่อนช่วยเลือก</summary><p>ส่งลิงก์เฉพาะของเพื่อนแต่ละคนที่ได้รับจาก MMD เพื่อนจะเห็นชุดนี้และส่งความเห็นของตัวเองได้ถึงกำหนดข้างต้น</p><p>เก็บลิงก์ลูกค้าของคุณไว้ใช้สรุปตัวเลือกและยืนยันงาน</p></details>
       <p id="status" class="status" role="status" aria-live="polite"></p><button id="workflow-retry" type="button" hidden>ตรวจและส่งคำขอเดิมอีกครั้ง</button>
     </section>
     <section id="payment-next-step" class="payment-panel" data-curated-payment aria-labelledby="payment-heading" hidden>
@@ -68,6 +70,7 @@ export function curatedPresentationPage(nonce, logo) {
 <dialog id="final-confirm" aria-labelledby="final-confirm-heading" aria-describedby="final-confirm-copy"><div class="final-confirm-body"><h2 id="final-confirm-heading">ยืนยันตัวเลือกสุดท้าย</h2><p id="final-confirm-choices"></p><p id="final-confirm-copy">เมื่อยืนยันแล้วจะแก้ไขไม่ได้ และคนที่ไม่ได้เลือกจะได้รับแจ้งปล่อยคิว</p><div class="final-confirm-actions"><button id="final-cancel" type="button">กลับไปตรวจ</button><button id="final-confirm-submit" type="button" class="primary">ยืนยันตัวเลือกสุดท้าย</button></div></div></dialog>
 <dialog id="revision-dialog" aria-labelledby="revision-heading"><div class="request-form"><h2 id="revision-heading">ขอปรับหรือเพิ่มตัวเลือก</h2><p id="revision-help"></p><label for="revision-note">อยากปรับหรือเพิ่มแบบไหน</label><textarea id="revision-note" maxlength="2000" placeholder="เช่น อยากได้บุคลิกขี้เล่นขึ้น หรือขอดูคนเพิ่มเติม"></textarea><p id="revision-error" class="status" role="status"></p><div class="form-actions"><button id="revision-cancel" type="button">กลับไปเลือก</button><button id="revision-submit" type="button" class="primary">ส่งคำขอปรับ</button></div></div></dialog>
 <dialog id="tbc-dialog" aria-labelledby="tbc-heading"><div class="request-form"><h2 id="tbc-heading">ขอเช็กคิว · TBC</h2><p id="tbc-choices"></p><p>ส่งความสนใจให้ MMD ตรวจคิวก่อน ยังไม่มีการยืนยันคิวหรือการจองจากคำขอนี้</p><p id="tbc-dialog-status" class="status" role="status"></p><div class="form-actions"><button id="tbc-back" type="button">กลับไปเลือก</button><button id="tbc-submit" type="button" class="primary">ส่งคำขอ TBC</button></div></div></dialog>
+<dialog id="share-replace-dialog" aria-labelledby="share-replace-heading"><div class="request-form"><h2 id="share-replace-heading">ออกลิงก์ใหม่แทนลิงก์เดิม</h2><p id="share-replace-copy"></p><p>เมื่อยืนยัน ลิงก์เก่าของเพื่อนคนนี้จะเปิดไม่ได้ คำตอบเดิมยังอยู่ แล้วคุณเลือกแชร์ลิงก์ใหม่ให้เพื่อนได้</p><div class="form-actions"><button id="share-replace-cancel" type="button">กลับก่อน</button><button id="share-replace-confirm" class="primary" type="button">ยืนยันออกลิงก์ใหม่</button></div></div></dialog>
 <script nonce="${attribute(nonce)}">(${mount.toString()})(${scriptLogo});</script>
 </body></html>`;
 }
@@ -103,6 +106,19 @@ function mount(logo) {
   let view = null, selected = [], dirty = false, editing = true, busy = false, loading = false, ended = false;
   let pendingOperation = null, comparison = null, conflicted = false, generation = 0, expiryTimer = null, suspended = false;
   let pendingFinalOperation = null;
+  let contactEdited = false, contactRemoval = false;
+  const shareStorageKey = storageKey + ':pending-share';
+  let shareRoster = null, shareLoading = false, shareActive = null, pendingShare = null, replacementTarget = null, shareHandoff = false;
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(shareStorageKey) || 'null');
+    if (saved && /^[a-f0-9-]{36}$/i.test(saved.operation_id || '') && Number.isInteger(saved.revision) && saved.revision >= 0 &&
+        Number.isInteger(saved.selection_version) && saved.selection_version > 0 && idPattern.test(saved.participant_id || '') &&
+        saved.participant_id !== participantId && Number.isInteger(saved.invitation_version) && saved.invitation_version > 0 &&
+        (saved.replace === undefined || saved.replace === true)) {
+      pendingShare = {operation_id: saved.operation_id, revision: saved.revision, selection_version: saved.selection_version,
+        participant_id: saved.participant_id, invitation_version: saved.invitation_version, ...(saved.replace ? {replace: true} : {})};
+    }
+  } catch {}
   const workflowStorageKey = storageKey + ':pending-action';
   let pendingWorkflow = null;
   try {
@@ -127,7 +143,7 @@ function mount(logo) {
   const deadlinePassed = () => !!view && Date.parse(deadline()) <= Date.now();
   const canMutate = () => current() && !view.finalization && !deadlinePassed();
   function closeDialogs() {
-    for (const id of ['photos', 'final-confirm', 'revision-dialog', 'tbc-dialog']) if (q(id).open) q(id).close();
+    for (const id of ['photos', 'final-confirm', 'revision-dialog', 'tbc-dialog', 'share-replace-dialog']) if (q(id).open) q(id).close();
   }
 
   function gate(title, copy, retry) {
@@ -146,6 +162,7 @@ function mount(logo) {
   }
   function closeLink(message, terminal = true) {
     if (terminal) { ended = true; try { sessionStorage.removeItem(storageKey); } catch {} }
+    clearShareLink(); q('respondent-contact').value = ''; q('contact-permission').checked = false;
     clearTimeout(expiryTimer); releaseImages();
     gate('ยังเปิด Presentation นี้ไม่ได้', message, !terminal);
   }
@@ -208,7 +225,10 @@ function mount(logo) {
     if (queue && (queue.state !== 'TBC' || queue.confirmed !== false || queue.calendarChanged !== false ||
         !Array.isArray(queue.modelIds) || queue.modelIds.some(id => !data.models.some(model => model.id === id)) ||
         !Number.isFinite(Date.parse(queue.expiresAt)))) throw Error('invalid_presentation');
-    return {...data, selectionVersion, deadlines, revisionRounds, participant: {...data.participant, starredModelIds: stars}};
+    const profile = data.participant.profile ?? null;
+    if (profile && (typeof profile.nickname !== 'string' || profile.nickname.length > 60 || typeof profile.contactProvided !== 'boolean' ||
+        typeof profile.contactPermission !== 'boolean' || Object.prototype.hasOwnProperty.call(profile, 'contact'))) throw Error('invalid_presentation');
+    return {...data, selectionVersion, deadlines, revisionRounds, participant: {...data.participant, starredModelIds: stars, profile}};
   }
   function canReadPayment() {
     return !ended && !suspended && view?.participant.role === 'primary' && view.participant.status === 'submitted' &&
@@ -393,7 +413,7 @@ function mount(logo) {
   }
   function changed() { dirty = true; pendingOperation = null; status('มีการแก้ไขที่ยังไม่ได้บันทึก'); renderAnswer(); }
   function toggle(id) {
-    if (busy || loading || pendingWorkflow || !editing || !canMutate()) return;
+    if (busy || loading || pendingWorkflow || pendingShare || !editing || !canMutate()) return;
     if (selected.includes(id)) selected = selected.filter(value => value !== id);
     else {
       if (selected.length >= view.brief.selection_limit) { status('เลือกได้ไม่เกิน ' + view.brief.selection_limit + ' คนตามโจทย์นี้ ลบตัวเลือกก่อนเพิ่มคนใหม่', 'error'); return; }
@@ -412,9 +432,139 @@ function mount(logo) {
   }
   function armDeadlines() {
     clearTimeout(expiryTimer);
-    const next = [Date.parse(view.expiresAt), Date.parse(deadline())].filter(time => time > Date.now());
+    const next = [Date.parse(view.expiresAt), Date.parse(deadline()), Date.parse(view.deadlines.friendSelectionAt)].filter(time => time > Date.now());
     if (!next.length) return;
     expiryTimer = setTimeout(() => { if (current()) { renderAnswer(); armDeadlines(); } }, Math.min(2147483647, Math.max(1, Math.min(...next) - Date.now() + 20)));
+  }
+  function syncProfile() {
+    q('respondent-nickname').value = view.participant.profile?.nickname || '';
+    q('respondent-contact').value = ''; q('contact-permission').checked = false;
+    contactEdited = false; contactRemoval = false;
+  }
+  function renderProfile(locked) {
+    const friend = view.participant.role === 'participant', provided = view.participant.profile?.contactProvided === true;
+    q('respondent').hidden = !friend;
+    for (const id of ['respondent-nickname', 'respondent-contact', 'contact-permission', 'contact-remove']) q(id).disabled = locked;
+    q('contact-state').hidden = !provided && !contactRemoval;
+    q('contact-state').textContent = contactRemoval ? 'ช่องทางเดิมจะถูกลบเมื่อบันทึกคำตอบ' : 'ฝากช่องทางติดต่อไว้กับ MMD แล้ว · เว้นช่องว่างเพื่อเก็บช่องทางเดิม';
+    q('contact-remove').hidden = !provided || contactRemoval;
+  }
+  function clearShareLink() {
+    shareActive = null; q('share-ready').hidden = true; q('share-manual').hidden = true; q('share-url').value = '';
+  }
+  const shareStatus = (copy, kind = '') => { q('share-status').textContent = copy; q('share-status').dataset.kind = kind; };
+  const canShare = () => current() && view.participant.role === 'primary' && !view.finalization && Date.parse(view.deadlines.friendSelectionAt) > Date.now();
+  function persistShare(value) {
+    if (!value) { pendingShare = null; try { sessionStorage.removeItem(shareStorageKey); } catch {} return; }
+    const serialized = JSON.stringify(value); sessionStorage.setItem(shareStorageKey, serialized);
+    if (sessionStorage.getItem(shareStorageKey) !== serialized) throw Error('workflow_storage_unavailable');
+    pendingShare = value;
+  }
+  function safeFriendInvitation(value, expectedId) {
+    if (!value || value.participant_id !== expectedId || expectedId === participantId || typeof value.label !== 'string' ||
+        !Number.isInteger(value.invitation_version) || value.invitation_version < 1 || !Number.isFinite(Date.parse(value.expires_at))) throw Error('invalid_friend_link');
+    const url = new URL(value.url), params = new URLSearchParams(url.hash.slice(1));
+    if (url.origin !== 'https://mmdbkk.com' || url.pathname !== '/partner/models' || url.username || url.password ||
+        [...url.searchParams.keys()].length !== 1 || url.searchParams.get('curated') !== 'selection' || [...params.keys()].length !== 3 ||
+        params.get('p') !== presentationId || params.get('u') !== expectedId || !tokenPattern.test(params.get('t') || '') || params.get('t') === token) throw Error('invalid_friend_link');
+    return {...value, url: url.href};
+  }
+  function renderShare() {
+    const primary = view.participant.role === 'primary', available = primary && !view.finalization && Date.parse(view.deadlines.friendSelectionAt) > Date.now();
+    const locked = !available || busy || loading || shareLoading || !!pendingWorkflow || !!pendingShare || ended || suspended;
+    q('share-guide').hidden = !primary;
+    q('share-deadline').textContent = available ? 'เพื่อนส่งคำตอบได้ถึง ' + dateLabel(view.deadlines.friendSelectionAt) + ' น. (เวลาไทย)' : 'ปิดการสร้างและแชร์ลิงก์หลังพ้นกำหนดของเพื่อนหรือยืนยันตัวเลือกสุดท้าย';
+    if (!available) clearShareLink();
+    q('share-refresh').disabled = locked; q('share-retry').hidden = !pendingShare;
+    q('share-retry').disabled = !available || busy || loading || shareLoading || ended || suspended;
+    q('share-native').disabled = locked || shareHandoff || !shareActive; q('share-copy').disabled = locked || shareHandoff || !shareActive;
+    q('share-replace-confirm').disabled = locked; q('share-replace-cancel').disabled = busy;
+    q('share-slots').replaceChildren();
+    for (const friend of shareRoster?.links || []) {
+      const row = node('div'); row.className = 'share-slot'; const label = node('div');
+      label.append(node('strong', friend.label), node('small', ({pending: 'ยังไม่ส่งคำตอบ', draft: 'บันทึกร่างไว้แล้ว', submitted: 'ส่งคำตอบแล้ว'})[friend.status] || 'เปิดให้เพื่อนตอบ'));
+      const prepare = node('button', friend.link_state === 'replacement_required' ? 'ออกลิงก์ใหม่แทนเดิม' : 'เตรียมลิงก์'); prepare.type = 'button';
+      prepare.dataset.shareParticipant = friend.participant_id; prepare.disabled = locked;
+      prepare.onclick = () => {
+        if (!canShare() || busy || loading || pendingShare || pendingWorkflow) return;
+        if (friend.link_state === 'replacement_required') {
+          replacementTarget = friend; q('share-replace-copy').textContent = 'ลิงก์เดิมของ ' + friend.label + ' ต้องเปลี่ยนก่อนแชร์จากหน้านี้'; q('share-replace-dialog').showModal();
+        } else prepareShare(friend, false);
+      };
+      row.append(label, prepare); q('share-slots').append(row);
+    }
+    if (shareRoster && !shareRoster.links.length) q('share-slots').append(node('p', 'ยังไม่มีลิงก์เพื่อนในงานนี้ แจ้ง MMD เพื่อเพิ่มเพื่อนที่ต้องการให้ช่วยเลือก'));
+    if (shareActive) { q('share-ready').hidden = false; q('share-recipient').textContent = 'ลิงก์สำหรับ ' + shareActive.label + ' พร้อมแล้ว'; }
+  }
+  async function loadShareLinks() {
+    if (!canShare() || busy || loading || shareLoading || pendingShare) return;
+    shareLoading = true; clearShareLink(); renderShare(); shareStatus('กำลังตรวจลิงก์เพื่อน…');
+    try {
+      const data = await api('share-links');
+      if (!Number.isInteger(data.revision) || !Number.isInteger(data.selectionVersion) || !Number.isFinite(Date.parse(data.friendSelectionAt)) ||
+          !Array.isArray(data.links) || data.links.length > 20 || new Set(data.links.map(friend => friend.participant_id)).size !== data.links.length ||
+          data.links.some(friend => !idPattern.test(friend.participant_id || '') || friend.participant_id === participantId || typeof friend.label !== 'string' ||
+            !Number.isInteger(friend.invitation_version) || friend.invitation_version < 1 || !['ready', 'replacement_required'].includes(friend.link_state))) throw Error('invalid_friend_links');
+      if (data.revision !== view.participant.revision || data.selectionVersion !== view.selectionVersion) applyView(await api('view'), true);
+      if (suspended || ended || !canShare()) return;
+      shareRoster = data; shareStatus('เลือกลิงก์ของเพื่อนที่ต้องการแชร์');
+    } catch (error) {
+      if (suspended || ended || handleAccessError(error)) return;
+      shareRoster = null; shareStatus(['friend_selection_closed', 'selection_finalized'].includes(error.message) ? workflowError(error) : 'ยังอ่านลิงก์เพื่อนไม่ได้ กดตรวจลิงก์เพื่อนอีกครั้ง', 'error');
+    } finally { shareLoading = false; if (view) renderShare(); }
+  }
+  function shareError(error) {
+    return ({friend_link_replacement_required: 'ลิงก์เดิมต้องเปลี่ยนก่อนแชร์ กดตรวจลิงก์เพื่อนแล้วเลือกออกลิงก์ใหม่',
+      invitation_version_conflict: 'ลิงก์ของเพื่อนคนนี้เปลี่ยนแล้ว กดตรวจลิงก์เพื่อนอีกครั้ง', share_link_superseded: 'ลิงก์จากคำขอเดิมถูกเปลี่ยนแล้ว กดตรวจลิงก์เพื่อนเพื่อใช้ลิงก์ล่าสุด',
+      revision_conflict: 'ข้อมูลมีการเปลี่ยนแปลง ตรวจลิงก์เพื่อนอีกครั้ง ตัวเลือกที่กำลังแก้ไขยังอยู่'})[error.message] || workflowError(error);
+  }
+  async function sendShare() {
+    if (!pendingShare || busy || loading || !canShare()) return;
+    const operation = pendingShare; busy = true; clearShareLink(); renderAnswer(); shareStatus('กำลังเตรียมลิงก์เฉพาะของเพื่อน…');
+    try {
+      const result = await api('share-link', operation); if (suspended || ended) return;
+      if (!result.receipt_id) throw Error('unconfirmed_save');
+      const invitation = safeFriendInvitation(result.invitation, operation.participant_id), updated = validateView(result);
+      persistShare(null); applyView(updated, true, true);
+      if (shareRoster) shareRoster.links = shareRoster.links.map(friend => friend.participant_id === invitation.participant_id ? {...friend, invitation_version: invitation.invitation_version, link_state: 'ready'} : friend);
+      shareActive = invitation; shareStatus('ลิงก์พร้อมแล้ว กดแชร์หรือคัดลอกเพื่อส่งให้เพื่อน', 'success');
+    } catch (error) {
+      if (suspended || ended || handleAccessError(error)) return;
+      if (error.status >= 400 && error.status < 500) {
+        persistShare(null); shareRoster = null;
+        try { applyView(await api('view'), true); } catch (refreshError) { if (handleAccessError(refreshError)) return; }
+      }
+      shareStatus(pendingShare ? 'ยังยืนยันการสร้างลิงก์ไม่ได้ กดตรวจคำขอเดิมอีกครั้ง ระบบจะไม่ออกลิงก์ซ้ำ' : shareError(error), 'error');
+    } finally { busy = false; if (q('share-replace-dialog').open) q('share-replace-dialog').close(); renderAnswer(); }
+  }
+  async function prepareShare(friend, replace) {
+    if (!canShare() || busy || loading || pendingWorkflow || pendingShare) return;
+    if (!replace && shareActive?.participant_id === friend.participant_id && shareActive.invitation_version === friend.invitation_version) {
+      shareStatus('ลิงก์เดิมพร้อมแชร์ให้ ' + friend.label, 'success'); renderShare(); return;
+    }
+    try { persistShare({operation_id: crypto.randomUUID(), revision: view.participant.revision, selection_version: view.selectionVersion,
+      participant_id: friend.participant_id, invitation_version: friend.invitation_version, ...(replace ? {replace: true} : {})}); }
+    catch { shareStatus(workflowError(Error('workflow_storage_unavailable')), 'error'); return; }
+    await sendShare();
+  }
+  function manualShare(copy) {
+    if (!shareActive || !canShare()) return;
+    q('share-url').value = shareActive.url; q('share-manual').hidden = false; q('share-url').focus(); q('share-url').select(); shareStatus(copy);
+  }
+  async function nativeShare() {
+    if (!shareActive || !canShare() || busy || loading || pendingShare || pendingWorkflow || shareHandoff) return;
+    const data = {title: 'ช่วยเลือกตัวเลือกสำหรับงานนี้', text: 'ช่วยเลือกตัวเลือกสำหรับงานนี้ · ' + scheduleLabel() + '\nเพื่อนส่งภายใน ' + dateLabel(view.deadlines.friendSelectionAt) + ' น.\nลูกค้าส่ง MMD ภายใน ' + dateLabel(view.deadlines.customerReturnAt) + ' น. (เวลาไทย)', url: shareActive.url};
+    if (typeof navigator.share !== 'function' || (typeof navigator.canShare === 'function' && !navigator.canShare(data))) { manualShare('อุปกรณ์นี้ยังเปิดเมนูแชร์ไม่ได้ ใช้ปุ่มคัดลอกหรือคัดลอกลิงก์ด้านล่างได้'); return; }
+    shareHandoff = true; renderShare();
+    try { await navigator.share(data); if (!suspended && !ended) shareStatus('ส่งลิงก์ไปยังตัวเลือกแชร์ของอุปกรณ์แล้ว', 'success'); }
+    catch (error) { if (error.name === 'AbortError') shareStatus('ปิดเมนูแชร์แล้ว ลิงก์เดิมยังใช้ได้'); else manualShare('ยังเปิดเมนูแชร์ไม่ได้ ใช้ปุ่มคัดลอกหรือคัดลอกลิงก์ด้านล่างได้'); }
+    finally { shareHandoff = false; if (view) renderShare(); }
+  }
+  async function copyShare() {
+    if (!shareActive || !canShare() || busy || loading || pendingShare || pendingWorkflow || shareHandoff) return;
+    if (typeof navigator.clipboard?.writeText !== 'function') { manualShare('คัดลอกอัตโนมัติไม่ได้ แตะค้างที่ลิงก์ด้านล่างแล้วเลือกคัดลอก'); return; }
+    try { await navigator.clipboard.writeText(shareActive.url); shareStatus('คัดลอกลิงก์เพื่อนคนนี้แล้ว', 'success'); }
+    catch { manualShare('คัดลอกอัตโนมัติไม่ได้ แตะค้างที่ลิงก์ด้านล่างแล้วเลือกคัดลอก'); }
   }
   function renderWorkflow() {
     const primary = view.participant.role === 'primary', rounds = view.revisionRounds, queue = view.participant.queueRequest;
@@ -422,9 +572,9 @@ function mount(logo) {
     q('primary-workflow').hidden = !primary; q('share-guide').hidden = !primary;
     q('revision-count').textContent = 'ปรับแล้ว ' + rounds.used + ' / 2';
     q('revision-state').textContent = rounds.pending ? 'รอปรับรอบ ' + rounds.pending.round + ' · ' + dateLabel(rounds.pending.requestedAt) + ' น.' : rounds.used >= 2 ? 'ใช้สิทธิ์ปรับตัวเลือกครบ 2 รอบแล้ว' : 'ขอปรับหรือเพิ่มตัวเลือกได้อีก ' + (2 - rounds.used) + ' รอบ จากทั้งหมด 2 รอบ';
-    q('revision-open').disabled = locked || !!pendingWorkflow || !!rounds.pending || rounds.used >= 2;
-    q('tbc-open').disabled = locked || !!pendingWorkflow || !selected.length || q('no-match').checked;
-    q('tbc-cancel').hidden = !queue; q('tbc-cancel').disabled = locked || !!pendingWorkflow;
+    q('revision-open').disabled = locked || !!pendingWorkflow || !!pendingShare || !!rounds.pending || rounds.used >= 2;
+    q('tbc-open').disabled = locked || !!pendingWorkflow || !!pendingShare || !selected.length || q('no-match').checked;
+    q('tbc-cancel').hidden = !queue; q('tbc-cancel').disabled = locked || !!pendingWorkflow || !!pendingShare;
     if (queue) {
       const names = queue.modelIds.map(id => view.models.find(model => model.id === id)?.name).filter(Boolean).join(', ');
       q('tbc-state').textContent = Date.parse(queue.expiresAt) <= Date.now() || queue.selectionVersion !== view.selectionVersion
@@ -483,7 +633,7 @@ function mount(logo) {
     } finally { busy = false; renderAnswer(); }
   }
   async function startWorkflow(action, fields) {
-    if (busy || loading || pendingWorkflow || !canMutate()) return;
+    if (busy || loading || pendingWorkflow || pendingShare || !canMutate()) return;
     if (action !== 'stars' && view.participant.role !== 'primary') return;
     try { persistWorkflow({action, payload: {operation_id: crypto.randomUUID(), revision: view.participant.revision, selection_version: view.selectionVersion, ...fields}}); }
     catch { status(workflowError(Error('workflow_storage_unavailable')), 'error'); return; }
@@ -503,14 +653,14 @@ function mount(logo) {
   function renderAnswer() {
     if (!view) return;
     const finalized = !!view.finalization;
-    const locked = finalized || busy || loading || pendingWorkflow || !editing || ended || suspended || deadlinePassed() || paymentLockReported || paymentLocks(payment);
+    const locked = finalized || busy || loading || pendingWorkflow || pendingShare || !editing || ended || suspended || deadlinePassed() || paymentLockReported || paymentLocks(payment);
     for (const card of q('models').querySelectorAll('[data-model]')) {
       const rank = selected.indexOf(card.dataset.model), button = card.querySelector('[data-choose]');
       card.classList.toggle('selected', rank >= 0); button.setAttribute('aria-pressed', String(rank >= 0));
       button.textContent = rank >= 0 ? 'เลือกแล้ว · อันดับ ' + (rank + 1) : 'เลือกคนนี้'; button.disabled = locked;
       const star = card.querySelector('[data-star]'), interested = view.participant.starredModelIds.includes(card.dataset.model);
       star.textContent = interested ? '★' : '☆'; star.setAttribute('aria-pressed', String(interested));
-      star.disabled = finalized || busy || loading || !!pendingWorkflow || ended || suspended || deadlinePassed();
+      star.disabled = finalized || busy || loading || !!pendingWorkflow || !!pendingShare || ended || suspended || deadlinePassed();
     }
     q('ranked').replaceChildren();
     for (const [index, id] of selected.entries()) {
@@ -520,7 +670,7 @@ function mount(logo) {
       for (const [text, title, move] of [['↑', 'เลื่อน ' + model.name + ' ขึ้น', -1], ['↓', 'เลื่อน ' + model.name + ' ลง', 1], ['×', 'นำ ' + model.name + ' ออกจากตัวเลือก', 0]]) {
         const button = node('button', text); button.type = 'button'; button.setAttribute('aria-label', title);
         button.disabled = locked || (move === -1 && index === 0) || (move === 1 && index === selected.length - 1);
-        button.onclick = () => { if (busy || pendingWorkflow || !editing || !canMutate()) return; if (!move) selected.splice(index, 1); else [selected[index], selected[index + move]] = [selected[index + move], selected[index]]; changed(); };
+        button.onclick = () => { if (busy || pendingWorkflow || pendingShare || !editing || !canMutate()) return; if (!move) selected.splice(index, 1); else [selected[index], selected[index + move]] = [selected[index + move], selected[index]]; changed(); };
         actions.append(button);
       }
       row.append(rank, label, actions); q('ranked').append(row);
@@ -530,7 +680,7 @@ function mount(logo) {
     q('no-match').disabled = locked; q('note').disabled = locked;
     q('note-label').textContent = noMatch ? 'อะไรที่ยังไม่ตรงโจทย์' : 'สิ่งที่อยากให้เราเช็กเพิ่มเติม (ถ้ามี)';
     q('note-help').textContent = noMatch ? 'กรอกเหตุผลสั้น ๆ ก่อนส่ง เพื่อให้เราปรับตัวเลือกได้ตรงขึ้น' : 'แจ้งความชอบหรือเงื่อนไขเพิ่มเติมได้ไม่เกิน 1,000 ตัวอักษร';
-    q('edit').hidden = finalized || editing || view.participant.status !== 'submitted'; q('edit').disabled = busy || loading || !!pendingWorkflow || ended || deadlinePassed() || paymentBusy || paymentLockReported || paymentLocks(payment);
+    q('edit').hidden = finalized || editing || view.participant.status !== 'submitted'; q('edit').disabled = busy || loading || !!pendingWorkflow || !!pendingShare || ended || deadlinePassed() || paymentBusy || paymentLockReported || paymentLocks(payment);
     q('save-actions').hidden = finalized;
     q('draft').disabled = locked || conflicted; q('submit').disabled = locked || conflicted;
     q('submit').textContent = busy ? 'กำลังบันทึก…' : !editing && view.participant.status === 'submitted' ? 'ส่งคำตอบแล้ว' : view.participant.status === 'submitted' ? 'ส่งคำตอบใหม่' : 'ส่งคำตอบของฉัน';
@@ -538,7 +688,7 @@ function mount(logo) {
     const finalReady = view.participant.role === 'primary' && view.participant.status === 'submitted' && !editing && !dirty && !conflicted && !view.participant.needsReview && !view.revisionRounds.pending && !deadlinePassed();
     q('final-actions').hidden = !finalized && !finalReady;
     q('finalize-open').hidden = finalized; q('final-help').hidden = finalized;
-    q('finalize-open').disabled = !finalReady || busy || loading || !!pendingWorkflow || ended || suspended;
+    q('finalize-open').disabled = !finalReady || busy || loading || !!pendingWorkflow || !!pendingShare || ended || suspended;
     q('final-state').textContent = finalized ? (view.participant.role === 'primary' ? 'ยืนยันตัวเลือกสุดท้ายแล้ว' : 'ผู้เลือกหลักยืนยันตัวเลือกสุดท้ายแล้ว') + ' · ' + dateLabel(view.finalization.finalizedAt) : '';
     q('final-confirm-submit').disabled = busy || loading; q('final-cancel').disabled = busy;
     q('selection-count').textContent = noMatch ? 'ยังไม่มีคนที่ตรงโจทย์' : 'เลือกแล้ว ' + selected.length + ' / ' + view.brief.selection_limit + ' คน';
@@ -547,7 +697,7 @@ function mount(logo) {
     if (finalized) { q('selection-hint').textContent = 'ยืนยันตัวเลือกสุดท้ายแล้ว'; q('answer-state').textContent = 'ปิดการแก้ไขหลังยืนยันตัวเลือกสุดท้าย'; }
     else if (deadlinePassed()) { q('selection-hint').textContent = 'ผ่านกำหนดส่งแล้ว · เปิดดูได้'; q('answer-state').textContent = 'เปิดดูคำตอบเดิมได้หลังผ่านกำหนดส่ง'; }
     if (paymentLockReported && dirty) q('answer-state').textContent = 'ตัวเลือกที่แก้ไขยังไม่ได้บันทึก';
-    renderWorkflow(); renderPayment();
+    renderProfile(locked); renderWorkflow(); renderShare(); renderPayment();
   }
   function applyView(data, preserveEdits, ownMutation = false) {
     const oldRevision = view?.participant.revision; view = validateView(data);
@@ -559,7 +709,7 @@ function mount(logo) {
     if (!(preserveEdits && dirty)) {
       selected = [...(view.participant.response?.modelIds || [])]; q('note').value = view.participant.response?.note || ''; q('no-match').checked = view.participant.response?.noMatch === true;
       dirty = false; editing = !view.finalization && (view.participant.status !== 'submitted' || view.participant.needsReview === true); pendingOperation = null;
-      q('selection-locked').hidden = true;
+      q('selection-locked').hidden = true; syncProfile();
     } else if (!ownMutation && oldRevision !== undefined && oldRevision !== view.participant.revision) {
       // The user's inputs survive a refresh. Replacing a newer response needs
       // an explicit choice from the comparison panel before another save.
@@ -597,19 +747,31 @@ function mount(logo) {
     if (comparison) q('latest-answer').textContent = answerSummary(comparison.participant, comparison.models);
   }
   async function save(targetStatus) {
-    if (busy || loading || pendingWorkflow || !editing || conflicted || !canMutate()) return;
+    if (busy || loading || pendingWorkflow || pendingShare || !editing || conflicted || !canMutate()) return;
     const note = q('note').value.trim(), noMatch = q('no-match').checked;
+    let profile;
+    if (view.participant.role === 'participant') {
+      const nickname = q('respondent-nickname').value.trim(), contact = q('respondent-contact').value.trim();
+      if ((targetStatus === 'submitted' && !nickname) || nickname.length > 60) { status('ใส่ชื่อเล่นสั้น ๆ เพื่อให้รู้ว่าคำตอบนี้เป็นของใคร', 'error'); q('respondent-nickname').focus(); return; }
+      if (contact.length > 160 || (contact && !q('contact-permission').checked)) {
+        q('contact-details').open = true; status(contact.length > 160 ? 'ใส่ LINE หรือเบอร์โทรไม่เกิน 160 ตัวอักษร' : 'หากฝากช่องทางติดต่อ กรุณาเลือกให้ MMD ติดต่อเรื่องงานนี้ได้', 'error');
+        q(contact.length > 160 ? 'respondent-contact' : 'contact-permission').focus(); return;
+      }
+      profile = {nickname};
+      if (contactRemoval) Object.assign(profile, {contact: '', contact_permission: false});
+      else if (contactEdited && contact) Object.assign(profile, {contact, contact_permission: true});
+    }
     if (targetStatus === 'submitted' && ((!noMatch && !selected.length) || (noMatch && !note))) {
       status(noMatch ? 'บอกเหตุผลที่ยังไม่ตรงโจทย์ก่อนส่ง' : 'เลือกคนที่สนใจ หรือเลือก “ยังไม่มีคนที่ตรงโจทย์”', 'error'); if (noMatch) { q('note-details').open = true; q('note').focus(); } return;
     }
-    const fields = { revision: view.participant.revision, selection_version: view.selectionVersion, model_ids: [...selected], note, no_match: noMatch, status: targetStatus }, signature = JSON.stringify(fields);
+    const fields = { revision: view.participant.revision, selection_version: view.selectionVersion, model_ids: [...selected], note, no_match: noMatch, status: targetStatus, ...(profile ? {profile} : {}) }, signature = JSON.stringify(fields);
     if (!pendingOperation || pendingOperation.signature !== signature) pendingOperation = { signature, payload: { ...fields, operation_id: crypto.randomUUID() } };
     busy = true; renderAnswer(); status(targetStatus === 'submitted' ? 'กำลังส่งคำตอบ…' : 'กำลังบันทึกร่าง…');
     try {
       const result = await api('save', pendingOperation.payload); if (suspended || ended) return;
       if (result.participant?.id !== participantId || !Number.isInteger(result.participant.revision) || !result.receipt_id) throw Error('unconfirmed_save');
       view = validateView({ ...view, ...result, participant: result.participant, finalization: result.finalization || view.finalization }); selected = [...(result.participant.response?.modelIds || [])]; q('note').value = result.participant.response?.note || '';
-      q('no-match').checked = result.participant.response?.noMatch === true; dirty = false; pendingOperation = null; editing = !view.finalization && result.participant.status !== 'submitted';
+      q('no-match').checked = result.participant.response?.noMatch === true; syncProfile(); dirty = false; pendingOperation = null; editing = !view.finalization && result.participant.status !== 'submitted';
       status(result.participant.status === 'submitted' ? 'รับคำตอบของ ' + view.participant.label + ' แล้ว' : 'บันทึกร่างแล้ว กลับมาเลือกต่อได้จากลิงก์เดิม', 'success');
       invalidatePayment();
       if (canPresentPayment()) loadPayment();
@@ -633,7 +795,7 @@ function mount(logo) {
     } finally { busy = false; renderAnswer(); }
   }
   function openFinalConfirmation() {
-    if (busy || loading || pendingWorkflow || editing || dirty || conflicted || !canMutate() || view.participant.needsReview || view.revisionRounds.pending ||
+    if (busy || loading || pendingWorkflow || pendingShare || editing || dirty || conflicted || !canMutate() || view.participant.needsReview || view.revisionRounds.pending ||
         view.participant.role !== 'primary' || view.participant.status !== 'submitted') return;
     if (!pendingFinalOperation || pendingFinalOperation.revision !== view.participant.revision || pendingFinalOperation.selection_version !== view.selectionVersion) {
       pendingFinalOperation = {revision: view.participant.revision, selection_version: view.selectionVersion, operation_id: crypto.randomUUID(), confirmed: true};
@@ -643,7 +805,7 @@ function mount(logo) {
     q('final-confirm').showModal();
   }
   async function confirmFinalization() {
-    if (!q('final-confirm').open || busy || loading || pendingWorkflow || !canMutate() || view.participant.needsReview || view.revisionRounds.pending || !pendingFinalOperation) return;
+    if (!q('final-confirm').open || busy || loading || pendingWorkflow || pendingShare || !canMutate() || view.participant.needsReview || view.revisionRounds.pending || !pendingFinalOperation) return;
     if (editing || dirty || conflicted || pendingFinalOperation.revision !== view.participant.revision || pendingFinalOperation.selection_version !== view.selectionVersion) {
       q('final-confirm').close(); status('คำตอบเปลี่ยนแล้ว กรุณาตรวจตัวเลือกอีกครั้งก่อนยืนยัน', 'error'); return;
     }
@@ -664,14 +826,27 @@ function mount(logo) {
     }
   }
   q('draft').onclick = () => save('draft'); q('submit').onclick = () => save('submitted');
-  q('edit').onclick = () => { if (!busy && !pendingWorkflow && !paymentBusy && !paymentLockReported && !paymentLocks(payment) && canMutate()) { editing = true; status('แก้ไขแล้วส่งคำตอบใหม่ได้ ก่อนกำหนดส่งของคุณ'); renderAnswer(); } };
+  q('edit').onclick = () => { if (!busy && !pendingWorkflow && !pendingShare && !paymentBusy && !paymentLockReported && !paymentLocks(payment) && canMutate()) { editing = true; status('แก้ไขแล้วส่งคำตอบใหม่ได้ ก่อนกำหนดส่งของคุณ'); renderAnswer(); } };
   q('finalize-open').onclick = openFinalConfirmation; q('final-confirm-submit').onclick = confirmFinalization;
   q('final-cancel').onclick = () => { if (!busy) q('final-confirm').close(); };
   q('final-confirm').addEventListener('cancel', event => { if (busy) event.preventDefault(); });
-  q('note').addEventListener('input', () => { if (!busy && !pendingWorkflow && editing && canMutate()) changed(); });
-  q('no-match').addEventListener('change', () => { if (!busy && !pendingWorkflow && editing && canMutate()) { if (q('no-match').checked) { selected = []; q('note-details').open = true; } changed(); } });
+  q('note').addEventListener('input', () => { if (!busy && !pendingWorkflow && !pendingShare && editing && canMutate()) changed(); });
+  q('respondent-nickname').addEventListener('input', () => { if (!busy && !pendingWorkflow && !pendingShare && editing && canMutate()) changed(); });
+  q('respondent-contact').addEventListener('input', () => { if (!busy && !pendingWorkflow && !pendingShare && editing && canMutate()) { contactEdited = true; contactRemoval = false; changed(); } });
+  q('contact-permission').addEventListener('change', () => { if (!busy && !pendingWorkflow && !pendingShare && editing && canMutate()) changed(); });
+  q('contact-remove').onclick = () => {
+    if (busy || pendingWorkflow || pendingShare || !editing || !canMutate() || !view.participant.profile?.contactProvided) return;
+    contactEdited = true; contactRemoval = true; q('respondent-contact').value = ''; q('contact-permission').checked = false; changed();
+  };
+  q('share-guide').addEventListener('toggle', () => { if (q('share-guide').open && !shareRoster && !shareActive && !pendingShare) loadShareLinks(); });
+  q('share-refresh').onclick = loadShareLinks; q('share-retry').onclick = sendShare;
+  q('share-native').onclick = nativeShare; q('share-copy').onclick = copyShare;
+  q('share-replace-cancel').onclick = () => { if (!busy) { replacementTarget = null; q('share-replace-dialog').close(); } };
+  q('share-replace-confirm').onclick = () => { if (q('share-replace-dialog').open && replacementTarget) prepareShare(replacementTarget, true); };
+  q('share-replace-dialog').addEventListener('cancel', event => { if (busy) event.preventDefault(); else replacementTarget = null; });
+  q('no-match').addEventListener('change', () => { if (!busy && !pendingWorkflow && !pendingShare && editing && canMutate()) { if (q('no-match').checked) { selected = []; q('note-details').open = true; } changed(); } });
   q('revision-open').onclick = () => {
-    if (busy || pendingWorkflow || !canMutate() || view.participant.role !== 'primary' || view.revisionRounds.pending || view.revisionRounds.used >= 2) return;
+    if (busy || pendingWorkflow || pendingShare || !canMutate() || view.participant.role !== 'primary' || view.revisionRounds.pending || view.revisionRounds.used >= 2) return;
     q('revision-help').textContent = 'คำขอครั้งนี้เป็นรอบ ' + (view.revisionRounds.used + 1) + ' จากสูงสุด 2 รอบ เพิ่มเติมเฉพาะคนที่ผ่านการคัดและตรวจรูปแล้ว';
     q('revision-error').textContent = ''; q('revision-dialog').showModal();
   };
@@ -682,7 +857,7 @@ function mount(logo) {
   };
   q('revision-cancel').onclick = () => { if (!busy) q('revision-dialog').close(); };
   q('tbc-open').onclick = () => {
-    if (busy || pendingWorkflow || !canMutate() || view.participant.role !== 'primary' || !selected.length || selected.length > view.brief.selection_limit) return;
+    if (busy || pendingWorkflow || pendingShare || !canMutate() || view.participant.role !== 'primary' || !selected.length || selected.length > view.brief.selection_limit) return;
     q('tbc-choices').textContent = 'ขอเช็กคิว: ' + selected.map(id => view.models.find(model => model.id === id)?.name).filter(Boolean).join(', ');
     q('tbc-dialog-status').textContent = ''; q('tbc-dialog').showModal();
   };
@@ -717,12 +892,17 @@ function mount(logo) {
     renderAnswer(); status('เก็บตัวเลือกในหน้านี้ไว้แล้ว ตรวจแล้วกดส่งคำตอบอีกครั้ง');
   };
   addEventListener('pagehide', () => {
-    suspended = true; clearTimeout(expiryTimer); releaseImages(); q('workspace').hidden = true; q('sticky').hidden = true; closeDialogs();
+    suspended = true; clearTimeout(expiryTimer); releaseImages(); clearShareLink(); shareRoster = null; q('workspace').hidden = true; q('sticky').hidden = true; closeDialogs();
   });
   addEventListener('pageshow', event => {
     if (event.persisted && accessValid && !ended) { suspended = false; busy = false; loading = false; gate('กำลังเปิด Presentation', 'กำลังตรวจข้อมูลล่าสุด…', false); refresh(true); }
   });
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && view && !suspended && !busy && !loading && current()) refresh(true); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && view && !suspended && !busy && !loading && !shareHandoff && current()) {
+      clearShareLink(); shareRoster = null;
+      refresh(true).then(() => { if (q('share-guide').open && !pendingShare) loadShareLinks(); });
+    }
+  });
   if (!accessValid) { gate('กรุณาเปิดลิงก์สำหรับคุณ', 'เปิดลิงก์ฉบับเต็มที่ได้รับ เพื่อดูโปรไฟล์และส่งคำตอบของคุณ', false); return; }
   refresh(false);
 }

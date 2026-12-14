@@ -220,3 +220,23 @@ test('Final keeps owner results readable but hides schedule and revision mutatio
   assert.equal(f.calls.filter(c=>c.action!=='inspect').length,0);assert.deepEqual(f.errors,[]);
  }finally{f.dom.window.close();}
 });
+
+test('owner renders self-entered names and permitted contact as unverified request-only text without replacing invitation labels',async()=>{
+ const primary={id:'3'.repeat(32),label:'ลูกค้า 1',role:'primary',status:'pending',response:null,profile:{nickname:'ชื่อที่ลูกค้าแจ้ง',contact:'LINE: customer-fixture',contactPermission:true,purpose:'this_request',source:'self_reported',updatedAt:'2030-12-15T05:00:00Z'}};
+ const nickname='<img src=x onerror="unsafe()">',contact='<a href="javascript:unsafe()">LINE</a> https://example.invalid/contact';
+ const friend={id:'4'.repeat(32),label:'เพื่อนช่อง 2',role:'participant',status:'pending',response:null,profile:{nickname,contact,contactPermission:true,purpose:'this_request',source:'self_reported',updatedAt:'2030-12-15T05:00:00Z'}};
+ const noContact={id:'5'.repeat(32),label:'เพื่อนช่อง 3',role:'participant',status:'pending',response:null,profile:{nickname:'เพื่อนที่ยังไม่ให้ช่องทางติดต่อ',contact:'not-permitted@example.invalid',contactPermission:false,purpose:'this_request',source:'self_reported',updatedAt:'2030-12-15T05:00:00Z'}};
+ const noProfile={id:'6'.repeat(32),label:'เพื่อนช่อง 4',role:'participant',status:'pending',response:null,profile:null};
+ const f=await ownerDom({item:existingSelection({participants:[primary,friend,noContact,noProfile],revisionRounds:{used:0,limit:2,pending:null},summary:{total:4,submitted:0,pending:4,ranking:[]}})});try{
+  button(f.document,'Presentation · ผลการเลือก').click();await until(()=>f.document.querySelectorAll('[data-curated-profile]').length===3);
+  const panel=f.document.querySelector('.curated-owner'),reported=panel.querySelector('[data-curated-profile="'+friend.id+'"]');
+  assert.equal(reported.parentElement.querySelector('h4').textContent,'เพื่อนช่อง 2');
+  assert.equal(reported.querySelector('p').textContent,'ชื่อที่แจ้ง · '+nickname);assert.equal(reported.querySelectorAll('p')[1].textContent,'ติดต่อเรื่องคำขอนี้ · '+contact);
+  assert.match(reported.textContent,/เพื่อนของลูกค้าใน Presentation นี้/);assert.match(reported.textContent,/กรอกเอง ยังไม่ยืนยันตัวตน \/ ไม่ใช่ Per Rename · ใช้เฉพาะคำขอนี้/);
+  assert.equal(reported.querySelector('a,img,script'),null,'self-entered data must stay text, including URL-looking contact');
+  const owner=panel.querySelector('[data-curated-profile="'+primary.id+'"]');assert.match(owner.textContent,/ลูกค้าหลักใน Presentation นี้/);assert.match(owner.textContent,/LINE: customer-fixture/);
+  assert.equal(owner.parentElement.querySelector('h4').textContent,'ลูกค้า 1 · ลูกค้าหลัก');
+  assert.doesNotMatch(panel.textContent,/not-permitted@example\.invalid/);assert.equal(panel.querySelector('[data-curated-profile="'+noProfile.id+'"]'),null);
+  assert.equal(f.calls.filter(c=>c.action!=='inspect').length,0);assert.deepEqual(f.errors,[]);
+ }finally{f.dom.window.close();}
+});
