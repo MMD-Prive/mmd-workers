@@ -124,10 +124,15 @@ export function mountShortInterest(jobId, version, maxBytes) {
   let finished = false;
   const say = (message) => { status.textContent = message; };
   const base = "/public/api/jobs/" + encodeURIComponent(jobId);
+  function reportAuthFailure(response, data) {
+    if ([401, 403].includes(response.status) && ["model_login_required", "application_model_mismatch"].includes(data?.error)) {
+      form.dispatchEvent(new CustomEvent("job-board-auth-required", { detail: { status: response.status, error: data.error } }));
+    }
+  }
   async function jsonRequest(path, body) {
     const response = await fetch(path, { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "request_failed");
+    if (!response.ok) { reportAuthFailure(response, data); throw new Error(data.error || "request_failed"); }
     return data;
   }
   function select(slot, file) {
@@ -172,7 +177,7 @@ export function mountShortInterest(jobId, version, maxBytes) {
       for (const [slot, file] of files) {
         const grant = await jsonRequest(base + "/applications/" + encodeURIComponent(applicationRef) + "/upload-grant", { slot, content_type: file.type, size: file.size });
         const response = await fetch(grant.upload.url, { method: "PUT", credentials: "same-origin", headers: { "content-type": file.type }, body: file });
-        if (!response.ok) throw new Error("upload_failed");
+        if (!response.ok) { reportAuthFailure(response, await response.json().catch(() => ({}))); throw new Error("upload_failed"); }
       }
       const receipt = await jsonRequest(base + "/applications/" + encodeURIComponent(applicationRef) + "/submit", { ...profile, form_version: version });
       if (receipt.ok !== true || receipt.application_ref !== applicationRef) throw Error("submission_unconfirmed");

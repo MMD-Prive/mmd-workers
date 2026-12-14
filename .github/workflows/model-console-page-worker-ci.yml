@@ -5,6 +5,8 @@ on:
     paths:
       - "model-console-page-worker/**"
       - "model-r5-staging-worker/**"
+      - "shared/model-r5-job-board-navigation.mjs"
+      - "shared/model-work-lane.mjs"
       - "model-dashboard-presentation-worker/src/model-liff-digital-shell.js"
       - "model-dashboard-presentation-worker/src/model-account-recovery.js"
       - "model-dashboard-presentation-worker/src/model-profile-readiness.js"
@@ -22,6 +24,8 @@ on:
     paths:
       - "model-console-page-worker/**"
       - "model-r5-staging-worker/**"
+      - "shared/model-r5-job-board-navigation.mjs"
+      - "shared/model-work-lane.mjs"
       - "model-dashboard-presentation-worker/src/model-liff-digital-shell.js"
       - "model-dashboard-presentation-worker/src/model-account-recovery.js"
       - "model-dashboard-presentation-worker/src/model-profile-readiness.js"

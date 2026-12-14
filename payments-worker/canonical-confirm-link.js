@@ -1,4 +1,5 @@
 import { CURATED_DEPOSIT_POLICY, validateCuratedPaymentTerms } from "../shared/curated-payment-terms.mjs";
+import { validateModelWorkLane, modelWorkLaneForWrite } from "../shared/model-work-lane.mjs";
 import {
   createConfirmTokenRecord,
   getConfirmTokenTtlSeconds,
@@ -26,6 +27,7 @@ const SESSION_FIELDS = Object.freeze({
   paymentStatus: "fldTY5lE6m0kQf72n",
   clientName: "fldMvnQ0BzDfHUYjT",
   modelName: "flddVz6eoWRHrzIQr",
+  modelWorkLane: "fldzYGziqLqTQaoaK",
   jobType: "fldjK3U9bghnj7xUe",
   jobDate: "fldpnqoIsUMfN7y3c",
   startTime: "fldBeG0FkWwa8kgnp",
@@ -111,6 +113,7 @@ export async function handleCanonicalConfirmLink(request, env) {
     const paymentRef = held ? null : text(body.payment_ref || makeId("pay"), 180);
     const clientName = requiredText(body.client_name, "client_name", 240);
     const modelName = requiredText(body.model_name, "model_name", 240);
+    const modelWorkLane = validateModelWorkLane(body.model_work_lane);
     const jobType = requiredText(body.job_type, "job_type", 180);
     const jobDate = canonicalDate(body.job_date, "job_date");
     const startRaw = requiredText(body.start_time, "start_time", 80);
@@ -292,6 +295,7 @@ export async function handleCanonicalConfirmLink(request, env) {
       [SESSION_FIELDS.modelTravelFeeThb]: modelTravelFeeThb,
       [SESSION_FIELDS.clientName]: clientName,
       [SESSION_FIELDS.modelName]: modelName,
+      [field(env.AT_SESSIONS__MODEL_WORK_LANE, SESSION_FIELDS.modelWorkLane)]: modelWorkLane,
       [SESSION_FIELDS.jobType]: jobType,
       [SESSION_FIELDS.jobDate]: jobDate,
       [SESSION_FIELDS.startTime]: startAt,
@@ -416,6 +420,18 @@ function paymentsTable(env) {
 
 async function upsertRecord(env, { table, lookupFieldName, lookupValue, fields }) {
   const existing = await findOne(env, table, lookupFieldName, lookupValue);
+  if (table === sessionsTable(env)) {
+    const laneField = field(env.AT_SESSIONS__MODEL_WORK_LANE, SESSION_FIELDS.modelWorkLane);
+    if (existing?.id) {
+      const current = existing.fields?.[laneField] ?? existing.fields?.model_work_lane;
+      const lane = modelWorkLaneForWrite(fields[laneField], current);
+      if (lane === undefined) delete fields[laneField];
+      else fields[laneField] = lane;
+    } else if (fields[laneField] === undefined) {
+      // Preserve old callers without classifying them as Public by default.
+      fields[laneField] = "needs_review";
+    }
+  }
   if (existing?.id) {
     let discountLane;
     if (table === sessionsTable(env)) {
