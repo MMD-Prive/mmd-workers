@@ -111,12 +111,12 @@ for (const [code,httpStatus,label] of [['login_required',401,'เข้าสู
   }finally{dom.window.close();}
  });
 }
-test('budget requires an explicit customer maximum of at least 5000 and embeds stay in sync',async()=>{
+test('budget requires an explicit customer maximum of at least 4000 and embeds stay in sync',async()=>{
  let calls=0;const {dom,d}=setup(async()=>{calls++;throw Error('unexpected request');});
  try {
-  const input=d.querySelector('[name=budget_thb]');assert.equal(input.min,'5000');assert.equal(input.required,true);
-  for(const value of ['', '4499', '4999']){input.value=value;d.querySelector('[data-public-search]').click();await pause();assert.equal(calls,0);assert.equal(input.checkValidity(),false);}
-  input.value='5000';assert.equal(input.checkValidity(),true);
+  const input=d.querySelector('[name=budget_thb]');assert.equal(input.min,'4000');assert.equal(input.required,true);
+  for(const value of ['', '3999']){input.value=value;d.querySelector('[data-public-search]').click();await pause();assert.equal(calls,0);assert.equal(input.checkValidity(),false);}
+  for(const value of ['4000','4499','4999','5000']){input.value=value;assert.equal(input.checkValidity(),true);}
   assert.ok(source('booking-webflow-head.html').includes(source('booking-api-bridge.js')));
  }finally{dom.window.close();}
 });
