@@ -111,5 +111,22 @@
     "all_other_routes_unchanged": true,
     "official_reference": "https://developers.cloudflare.com/workers/configuration/routing/routes/#matching-behavior",
     "finding": "Cloudflare matches the entire URL including its query. The exact Staging route did not match account=change or flow=verify; the trailing wildcard corrects these query-bearing Stage requests. The Stage handler rejects paths outside its approved roots."
+  },
+  "retained_child_navigation": {
+    "recorded_at": "2026-12-14T10:53:16Z",
+    "basis": [
+      "saved Production source inspection and replay",
+      "live authenticated browser before and after the Stage patch"
+    ],
+    "original_failure": "The legacy presentation handoff redirected /dashboard/profile to the generic Mini App root, losing the child view. The Model authentication cookie correctly remains scoped to /v1/model and is not a page navigation cookie.",
+    "income_target_correction": {
+      "before": "/sigil/model/dashboard/jobs#history",
+      "after": "/sigil/model/dashboard/more#history"
+    },
+    "production_candidate": "Feature-flagged exact allowlist of six existing static account shells. Existing client API authentication and 401/403 behavior preserved. No cookie widening or server-side API proxy.",
+    "stage_fix": "Render exact public shells captured from the pinned Production factory, rewriting only fixed page and reverify destinations to isolated Stage paths.",
+    "runtime_fix": "Map account links through the fixed Stage accountRoot and select More/history for earnings.",
+    "observed_result": "authenticated retained-page navigation passed; owner confirmation of displayed Model identity remains pending",
+    "production_modified": false
   }
 }

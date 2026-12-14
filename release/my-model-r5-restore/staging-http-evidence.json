@@ -166,8 +166,8 @@
     "unsigned_fold": "showed return to LINE verification; no private data",
     "line_entry": "official MY MODEL smartphone QR handoff observed; not authenticated"
   },
-  "actual_line": "Provider email/QR options verified; authenticated real Model data acceptance pending owner",
-  "authenticated_data": "not_tested",
+  "actual_line": "authenticated retained-page navigation passed; owner confirmation of displayed Model identity remains pending",
+  "authenticated_data": "Retained account UI successfully read with the real signed-in session; only empty jobs/history states observed. No personal field values recorded.",
   "account_recovery": {
     "recorded_at": "2026-12-14T10:16:03.166103+00:00",
     "version_id": "09a4f3a2-4336-4f87-9e5d-ad5826a1c04f",
@@ -222,6 +222,40 @@
       "authentication_values_or_qr_bytes_saved": false,
       "real_model_login_completed": false,
       "real_model_fold_acceptance": "pending"
+    }
+  },
+  "retained_navigation": {
+    "recorded_at": "2026-12-14T10:53:16Z",
+    "version_id": "53b104c8-5b9a-4c5a-ae1a-e4297e93134e",
+    "source_readback": {
+      "sha256": "61d3723591f692bb13887fc3e669dfd8b74d6d7033ff3ed16cd218ea3f965364",
+      "bytes": 688650,
+      "exact": true,
+      "checked_at": "2026-12-14T10:45:15.225Z"
+    },
+    "runtime_kv_readback": {
+      "name": "r5-fold-runtime.js",
+      "key": "r5/b0d6073098af3c3b99f413f2d748614960045531f9a8969390095a397a906294",
+      "sha256": "b0d6073098af3c3b99f413f2d748614960045531f9a8969390095a397a906294",
+      "bytes": 40977,
+      "kv_readback_exact": true,
+      "old_keys_retained": true
+    },
+    "browser_checks": {
+      "fold_reload": "passed; authenticated empty assigned-job state",
+      "profile": "opened retained Stage profile and displayed LINE VERIFIED without returning to the Mini App login",
+      "more_history": "opened retained Stage More/history, displayed a Model account name and no linked history",
+      "jobs": "opened retained Stage Jobs and displayed LINE VERIFIED with no active verified job",
+      "home_return": "returned to Stage Fold with the same session",
+      "direct_fold_history_link": "opened /sigil/model/dashboard/r5-qa/more?lang=th#history",
+      "original_console": "opened /sigil/model/console?lang=th and displayed its existing no-active-job state; returned to Stage Fold"
+    },
+    "executor_http_probe": {
+      "result": "HTTP 403 on first request; later requests not reached",
+      "path": "/sigil/model/dashboard/r5-qa/assets/r5-fold-runtime.js",
+      "passed": false,
+      "cause": "not established; no workaround attempted",
+      "browser_authenticated_ui_evidence_recorded_separately": true
     }
   }
 }

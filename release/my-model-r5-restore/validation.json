@@ -11,14 +11,14 @@
       "rerun_for_account_recovery": true
     },
     "staging_live": {
-      "scope": "Current account-recovery Stage plus separately dated original asset evidence",
+      "scope": "Current retained-navigation Stage with authenticated browser evidence; previous HTTP captures remain separately dated",
       "unsigned_http": "passed",
-      "asset_hashes": "20/20 passed",
+      "asset_hashes": "19 unchanged assets retain prior HTTP evidence; new runtime matches immutable KV readback; fresh executor HTTP probe returned 403 and is not a passed served-byte check",
       "browser_auth_gate": "passed; displayed LINE verification link without private data",
-      "actual_line": "Chooser reaches actual LINE email/password and QR login; real Model account authentication and data acceptance pending"
+      "actual_line": "Owner completed actual LINE authentication. Fold, Profile, Jobs, More/history, original Console and return navigation passed for the observed empty-work account. Expected Model identity confirmation pending."
     },
-    "real_line": "actual LINE sign-in reaches authenticated StageFold and reopens; profile/jobs/income navigation and identity readback remain pending",
-    "production_traffic": "unchanged; original Presentation and Console versions re-read at 100% after latest Staging deployment",
+    "real_line": "authenticated retained-page navigation passed; owner confirmation of displayed Model identity remains pending",
+    "production_traffic": "Original Presentation and Console versions unchanged at 100%; re-read 2026-12-14T10:45:15.225Z after latest Stage deployment",
     "ci_code_commit": {
       "sha": "dad548ef4367f4225bdbea9292d28840fbf886d3",
       "success": 10,
@@ -39,16 +39,36 @@
     },
     "account_recovery": "passed local suites, pinned build and Stage source readback; corrected query routing; actual LINE email/QR options observed",
     "focused_ci_command_local": {
-      "passed": 90,
+      "passed": 107,
       "failed": 0,
-      "suites": {
-        "console": 47,
-        "production_entry": 12,
-        "staging": 17,
-        "recovery_helper": 14
-      },
+      "skipped": 0,
+      "scope": "Console, Stage, Fold entry, account recovery and account-page routing suites with the exact saved live baseline",
       "hosted_ci_result": false,
-      "workflow_includes_recovery_helper_and_path_filters": true
+      "source_commit": "f242bc5c55709f053ef3232ccf70ca62e914cc89"
+    },
+    "pinned_live_patch_latest": {
+      "passed": 11,
+      "failed": 0,
+      "skipped": 0,
+      "source_pin": "9c690fb52be4eb8f25d221402ff76c06b799a373f55119d2b89b516aa7cc017b"
+    },
+    "retained_account_pages": {
+      "passed": 8,
+      "failed": 0,
+      "skipped": 0,
+      "test_sha256": "255522aaff4e9350a0901ce34860ea00eb4c38d3efc8d1929fd97791163e374f",
+      "overlaps_focused_local": true
+    },
+    "hosted_ci_navigation_followup": {
+      "pr": 3575,
+      "sha": "5a46159df69550a544091b1fd664c4f2365d17f1",
+      "observed_at": "2026-12-14T10:55:05Z",
+      "success": 10,
+      "skipped": 1,
+      "failed": 0,
+      "pending": 0,
+      "deployment_job": "skipped",
+      "scope": "Exact code head; a later evidence-only head must be checked separately"
     }
   },
   "actual_line_attempts": [
@@ -181,16 +201,53 @@
       "business_data_mutations": false,
       "oauth_values_or_personal_account_values_recorded": false,
       "production_changed": false
+    },
+    {
+      "attempt": 6,
+      "recorded_at": "2026-12-14T10:53:16Z",
+      "evidence_type": "live cloud browser continuing the owner-completed actual LINE authentication",
+      "staging_version": "53b104c8-5b9a-4c5a-ae1a-e4297e93134e",
+      "source_commit": "f242bc5c55709f053ef3232ccf70ca62e914cc89",
+      "result": "authenticated retained-page navigation passed; owner confirmation of displayed Model identity remains pending",
+      "checks": {
+        "fold_reload": "passed; authenticated empty assigned-job state",
+        "profile": "opened retained Stage profile and displayed LINE VERIFIED without returning to the Mini App login",
+        "more_history": "opened retained Stage More/history, displayed a Model account name and no linked history",
+        "jobs": "opened retained Stage Jobs and displayed LINE VERIFIED with no active verified job",
+        "home_return": "returned to Stage Fold with the same session",
+        "direct_fold_history_link": "opened /sigil/model/dashboard/r5-qa/more?lang=th#history",
+        "original_console": "opened /sigil/model/console?lang=th and displayed its existing no-active-job state; returned to Stage Fold"
+      },
+      "identity_display_name_observed": true,
+      "expected_model_identity_owner_confirmation": "pending; question sent privately to owner",
+      "business_data_mutations": false,
+      "identity_binding_changes": false,
+      "oauth_values_personal_names_contacts_ids_or_financial_values_committed": false,
+      "unexercised": [
+        "positive assigned Public job",
+        "positive assigned SĪGIL job",
+        "real cross-account job isolation using two sessions",
+        "job detail and operational action states",
+        "non-empty linked history and actual earnings totals",
+        "fresh mobile in-client round trip on this navigation revision"
+      ],
+      "production_changed": false
     }
   ],
   "artifacts": {
     "staging-entry.mjs": {
-      "sha256": "e5459256e6ecd1106f7103a7dd65745dd3a0771757e49ae039c9d81880841f2b",
-      "bytes": 60266
+      "path": ".build-r5/staging-entry.mjs",
+      "sha256": "61d3723591f692bb13887fc3e669dfd8b74d6d7033ff3ed16cd218ea3f965364",
+      "bytes": 688650,
+      "built": true,
+      "production_deployed": false
     },
     "console-entry.mjs": {
-      "sha256": "fde805edfd50ca331d2db9a4705f90af5baf9d1896792663904063a9a442a1f8",
-      "bytes": 604615
+      "path": ".build-r5/console-entry.mjs",
+      "sha256": "040fc81884a930e0e070ae80359c22c7d9e1d8ef016a8ebfb94c5b655f3976af",
+      "bytes": 604706,
+      "built": true,
+      "production_deployed": false
     },
     "dashboard-entry.mjs": {
       "sha256": "9d864568b51f780205658fba057afc1c28fd14be262318e37cfe060b2bbced73",
@@ -208,15 +265,29 @@
       "baseline_bytes": 422441,
       "all_other_bytes_and_live_outer_fold_overlay_preserved": true,
       "production_deployed": false
+    },
+    "dashboard-entry-retained-pages.mjs": {
+      "path": ".build-r5/dashboard-entry-retained-pages.mjs",
+      "sha256": "cb15c6d4ccba87e27444402f9aed833086c51c1831f7ae968ed09878e9ed9a10",
+      "bytes": 436870,
+      "built": true,
+      "production_deployed": false,
+      "method": "13 declared byte edits to pinned live Production source; no rebuild from repository entrypoint",
+      "declared_byte_edits": 13,
+      "baseline_sha256": "9c690fb52be4eb8f25d221402ff76c06b799a373f55119d2b89b516aa7cc017b",
+      "baseline_bytes": 422441,
+      "all_other_bytes_and_live_outer_fold_overlay_preserved": true
     }
   },
   "r5_asset_count": 20,
-  "r5_asset_bytes": 15372198,
+  "r5_asset_bytes": 15372417,
   "runtime_asset": {
     "name": "r5-fold-runtime.js",
-    "key": "r5/840a83414f7d64e54a3d4dfd03d2e429167ad4b8c942d30192b5391a8cae6415",
-    "sha256": "840a83414f7d64e54a3d4dfd03d2e429167ad4b8c942d30192b5391a8cae6415",
-    "bytes": 40758
+    "key": "r5/b0d6073098af3c3b99f413f2d748614960045531f9a8969390095a397a906294",
+    "sha256": "b0d6073098af3c3b99f413f2d748614960045531f9a8969390095a397a906294",
+    "bytes": 40977,
+    "kv_readback_exact": true,
+    "old_keys_retained": true
   },
   "staging_entry_correction": {
     "recorded_at": "2026-12-14T09:08:02.243395+00:00",
@@ -349,13 +420,83 @@
       "checked_at": "2026-12-14T10:13:07.730Z"
     }
   },
-  "next_required_step": "Correct retained child-page navigation and history view, then inspect the real signed-in Model profile/jobs/income in the existing browser. Preserve API auth, data and Production rollback versions.",
+  "next_required_step": "Confirm that the visible Model account is the owner-intended account and its empty work/history state is expected. Review current PR hosted CI. Keep unexercised positive job/lane/income checks explicit; do not create or relink data to make acceptance pass. Production remains held.",
   "active_review": {
-    "number": 3571,
-    "head": "0e530080ad6f41f27a1581eaebfa393e17f29d83",
+    "number": 3575,
     "state": "open",
     "draft": true,
-    "original_pr": 3565,
-    "original_pr_merged_at": "2026-12-14T10:02:44Z"
-  }
+    "previous_reviews": [
+      {
+        "number": 3565,
+        "merged_at": "2026-12-14T10:02:44Z"
+      },
+      {
+        "number": 3571,
+        "merged_at": "2026-12-14T10:37:48Z",
+        "merged_head": "0e530080ad6f41f27a1581eaebfa393e17f29d83"
+      }
+    ],
+    "stage_source_commit": "f242bc5c55709f053ef3232ccf70ca62e914cc89",
+    "followup_scope": "Exact navigation patch rebased onto main; all 16 file blobs match the staged source commit",
+    "code_head": "5a46159df69550a544091b1fd664c4f2365d17f1",
+    "observed_at": "2026-12-14T10:55:05Z"
+  },
+  "updated_at": "2026-12-14T10:53:16Z",
+  "artifact_history": [
+    {
+      "recorded_before": "2026-12-14T10:53:16Z",
+      "artifacts": {
+        "staging-entry.mjs": {
+          "path": ".build-r5/staging-entry.mjs",
+          "sha256": "61d3723591f692bb13887fc3e669dfd8b74d6d7033ff3ed16cd218ea3f965364",
+          "bytes": 688650,
+          "built": true,
+          "production_deployed": false
+        },
+        "console-entry.mjs": {
+          "path": ".build-r5/console-entry.mjs",
+          "sha256": "040fc81884a930e0e070ae80359c22c7d9e1d8ef016a8ebfb94c5b655f3976af",
+          "bytes": 604706,
+          "built": true,
+          "production_deployed": false
+        },
+        "dashboard-entry.mjs": {
+          "sha256": "9d864568b51f780205658fba057afc1c28fd14be262318e37cfe060b2bbced73",
+          "bytes": 424358
+        },
+        "dashboard-entry-account-recovery.mjs": {
+          "path": ".build-r5/dashboard-entry-account-recovery.mjs",
+          "sha256": "c38c8b11e75f2be3e6d1a38f293869a7f1edf79961174ec59f74d591a32fa164",
+          "bytes": 436168,
+          "built": true,
+          "local_hash_and_size_verified_at": "2026-12-14T10:11:25.842772+00:00",
+          "method": "12 declared byte edits to pinned live Production source; no rebuild from repository entrypoint",
+          "declared_byte_edits": 12,
+          "baseline_sha256": "9c690fb52be4eb8f25d221402ff76c06b799a373f55119d2b89b516aa7cc017b",
+          "baseline_bytes": 422441,
+          "all_other_bytes_and_live_outer_fold_overlay_preserved": true,
+          "production_deployed": false
+        },
+        "dashboard-entry-retained-pages.mjs": {
+          "path": ".build-r5/dashboard-entry-retained-pages.mjs",
+          "sha256": "cb15c6d4ccba87e27444402f9aed833086c51c1831f7ae968ed09878e9ed9a10",
+          "bytes": 436870,
+          "built": true,
+          "production_deployed": false,
+          "method": "13 declared byte edits to pinned live Production source; no rebuild from repository entrypoint",
+          "declared_byte_edits": 13,
+          "baseline_sha256": "9c690fb52be4eb8f25d221402ff76c06b799a373f55119d2b89b516aa7cc017b",
+          "baseline_bytes": 422441,
+          "all_other_bytes_and_live_outer_fold_overlay_preserved": true
+        }
+      },
+      "runtime_asset": {
+        "name": "r5-fold-runtime.js",
+        "key": "r5/840a83414f7d64e54a3d4dfd03d2e429167ad4b8c942d30192b5391a8cae6415",
+        "sha256": "840a83414f7d64e54a3d4dfd03d2e429167ad4b8c942d30192b5391a8cae6415",
+        "bytes": 40758
+      },
+      "r5_asset_bytes": 15372198
+    }
+  ]
 }

@@ -55,21 +55,22 @@ The owner made Production release conditional on **Staging and actual LINE verif
 | --- | --- |
 | Approved Login/source identity | Verified against saved source and a live public HTTP capture; exact hashes above |
 | Original Production versions and traffic | Captured read-only; refresh before any release |
-| Implementation regression tests | Original 73/73 restoration checks retained. Account-recovery suites: helper 14/14, entry 12/12, Staging 17/17 and pinned patch 9/9. The focused CI command passed 90/90 locally; 70/70 legacy regressions also passed. Local/fixture evidence only |
-| Staging candidate deployment and readback | Current account recovery `09a4f3a2-4336-4f87-9e5d-ad5826a1c04f` matches its source readback. Query-bearing chooser and callback routes return Staging HTTP 200; actual LINE email/QR options verified. Real Model account acceptance remains pending |
-| Actual LINE Login → Verify → Dashboard Fold | First two attempts reached legacy Webflow. Latest direct Staging attempt reaches the identity-review gate with the existing browser account. Owner is preparing their existing MY MODEL account; Fold acceptance remains pending |
-| Public / SĪGIL account isolation; jobs, profile and income | Pending Staging/actual-account evidence; retain existing backend authority |
+| Implementation regression tests | Latest focused suites passed 107/107 locally; pinned live patch passed 11/11. Retained-page suite passed 8/8 and overlaps the focused total. Earlier 70/70 legacy regressions remain recorded. Hosted CI on code head `5a46159…`: 10 successful, deploy skipped, no failures; later evidence-only heads are separate |
+| Staging candidate deployment and readback | Current retained-navigation Stage `53b104c8-5b9a-4c5a-ae1a-e4297e93134e` matches its 688,650-byte source readback. New immutable runtime also matches KV readback; old asset keys remain available |
+| Actual LINE Login → Verify → Dashboard Fold | Owner completed actual LINE authentication. Fold/reopen, Profile, Jobs, More/history, original Console and return to Fold passed in the authenticated browser session |
+| Public / SĪGIL account isolation; jobs, profile and income | Existing API boundary unchanged. Current account displays no assigned job or linked history; positive job/lane/earnings acceptance remains unexercised. Owner confirmation of the visible Model identity and expected empty state is pending |
 | Production traffic change | Held until the required Staging and actual LINE evidence passes |
 
 The coordinating task should append its completed validation and candidate receipts here without replacing the original baseline or describing mocks as real-account evidence.
 
 ## Staging candidate — 14 December 2026
 
-- PR: https://github.com/MMD-Prive/mmd-workers/pull/3565
+- Current follow-up PR: https://github.com/MMD-Prive/mmd-workers/pull/3575
+- Original restoration #3565 merged at 17:02:44 Bangkok; account-recovery #3571 merged at 17:37:48 Bangkok. The retained-navigation patch was added after those merges and is reviewed separately in #3575.
 - Original Published MY MODEL test entry (failed legacy landing): https://miniapp.line.me/2010864854-N34SgCqq/r5-qa?flow=verify
 - Direct Verify entry for the corrected Staging attempt: https://mmdbkk.com/sigil/model/dashboard/r5-qa
 - Fold: https://mmdbkk.com/sigil/model/dashboard/r5-qa/fold
-- Stage is a separate Worker on the reserved `/sigil/model/dashboard/r5-qa*` prefix; its handler allows only its Verify, Fold and asset paths. Production Login, Dashboard, Console and API route owners remain unchanged.
+- Stage is a separate Worker on the reserved `/sigil/model/dashboard/r5-qa*` prefix; its handler allows only its Verify, Fold, asset paths and six captured existing account views. Production Login, Dashboard, Console and API route owners remain unchanged.
 - The earlier Staging handoff correction source SHA-256 `970977ed02306c778aa85aaaad2ec8015974153f4b2682b65d5955b150cb22eb` (48,612 bytes) matched its deployed readback. The 20 KV assets are unchanged from the previous successful served-byte checks (CSS path relocation verified).
 - The official LINE endpoint displayed its smartphone QR handoff. The user then reported scanning that entry in LINE and supplied the screenshot described below. The expected r5 Fold landing failed; Public/SĪGIL work, profile and income acceptance remains pending. Do not promote based on the unsigned checks.
 - Ten CI checks passed on implementation commit `dad548ef4367f4225bdbea9292d28840fbf886d3` and evidence commit `f01baece404f224a81a57e69306efd3bedf16eee`; the deployment job was skipped. The later Staging entry correction below requires its own readback and actual LINE evidence.
@@ -132,3 +133,56 @@ The first query-bearing chooser request selected the Production parent route bec
 The owner clarified that the next account is a **real Model account already in use**, not a test identity. After the owner authenticates, inspect its existing Fold, permissions, jobs, profile and income without submitting business-data changes. Production release remains held until these checks pass. All earlier actual LINE observations are retained as historical evidence.
 
 To remove this staging surface, remove only its two exact route records after verifying their current Worker owner. Do not remove or repoint the existing Dashboard wildcard. Preserve both original Production version IDs above.
+
+## Latest retained-navigation acceptance — 14 December 2026, 17:53 Bangkok
+
+The owner completed actual LINE authentication. The authenticated browser reached
+r5 Fold and reopened it. Initial Profile navigation returned to the generic Mini
+App QR handoff; the original income link also pointed to Jobs instead of the
+existing More/history view. Those failures remain recorded in attempt 5.
+
+Stage **`53b104c8-5b9a-4c5a-ae1a-e4297e93134e`** corrects the presentation paths
+using the existing UI. Its source is **688,650 bytes**, SHA-256
+`61d3723591f692bb13887fc3e669dfd8b74d6d7033ff3ed16cd218ea3f965364`, and matches
+Cloudflare source readback. No route was changed in this deployment.
+
+The same signed-in real account then opened Profile, Jobs, More/history and the
+original Console, and returned to Fold. Profile and Jobs displayed LINE VERIFIED;
+More displayed a Model account name. Both jobs and linked history were empty.
+The private identity label and financial fields are not committed here. A private
+question asks the owner to confirm the expected identity and empty state before
+release. No profile save, availability change, account relink, job action or payout
+was submitted.
+
+The production candidate bypasses only the legacy presentation handoff for six
+exact static account shells when the r5 feature flag is enabled. It retains the
+existing API session scope and 401/403 behavior. Stage serves public HTML captured
+from the pinned live factory; it does not impersonate a LINE client or forward
+sessions. Fold now points income to `/more#history` and maps account links through
+its fixed Stage account root.
+
+| Prepared item | Exact receipt |
+| --- | --- |
+| Dashboard pinned candidate | 436,870 bytes; SHA-256 `cb15c6d4ccba87e27444402f9aed833086c51c1831f7ae968ed09878e9ed9a10`; 13 declared edits; surrounding live bytes retained |
+| Console candidate | 604,706 bytes; SHA-256 `040fc81884a930e0e070ae80359c22c7d9e1d8ef016a8ebfb94c5b655f3976af`; existing Console HTML retained |
+| New Fold runtime | 40,977 bytes; SHA-256 `b0d6073098af3c3b99f413f2d748614960045531f9a8969390095a397a906294`; immutable KV readback exact; old key retained |
+| Retained shell snapshot | SHA-256 `a6d331df44dc4bcdc519359e4a0201f6518a65469bb21b0ee39bdc5608dc2540`; six original public views; no account data |
+| Current review | #3575; exact navigation blobs from source commit `f242bc5c55709f053ef3232ccf70ca62e914cc89` applied onto current main |
+
+Hosted CI for code head **`5a46159df69550a544091b1fd664c4f2365d17f1`** completed
+at **17:55:05 Bangkok**: **10 successful checks, deployment skipped, no failures**.
+The PR remained open/draft with auto-merge unset. These results apply to that
+code head, not automatically to a later evidence-only commit.
+
+The focused local suites passed **107/107**, with **11/11** pinned patch checks
+separately. The retained-page **8/8** suite is included in the focused total. A
+fresh unsigned executor HTTP probe returned 403 on its first asset request; it is
+recorded as incomplete, not as a successful served-byte test. The authenticated
+browser navigation and Cloudflare/KV readbacks are separate evidence.
+
+Production Presentation and Console were re-read after the Stage deployment at
+**17:45:15 Bangkok** and still serve the original rollback versions at 100%.
+Production release remains held pending owner identity confirmation and final
+hosted CI. Assigned Public/SĪGIL jobs, real cross-account job isolation, non-empty
+history/earnings and a fresh mobile in-client round trip have not been exercised
+on this navigation revision; do not report these as passed from an empty account.

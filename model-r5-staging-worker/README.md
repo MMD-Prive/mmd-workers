@@ -3,17 +3,19 @@
 This Worker serves the original r5 presentation under a dedicated child path of
 the existing Published MY MODEL LIFF endpoint. It uses the existing LINE SDK and
 canonical Model exchange. It contains no QA identity adapter, API proxy, session
-issuer, action endpoint, database binding or permission override.
+issuer, operational action endpoint, database binding or permission override.
+An explicit same-origin account-change POST resets browser-session cookies only.
 
 ## Release metadata
 
 | Setting | Value |
 | --- | --- |
 | Worker | `model-r5-staging-worker` |
-| Staging routes | `mmdbkk.com/sigil/model/dashboard/r5-qa` and `mmdbkk.com/sigil/model/dashboard/r5-qa/*` |
+| Staging routes | `mmdbkk.com/sigil/model/dashboard/r5-qa*` and `mmdbkk.com/sigil/model/dashboard/r5-qa/*` |
 | Verify root | `https://mmdbkk.com/sigil/model/dashboard/r5-qa` |
 | Fold root | `/sigil/model/dashboard/r5-qa/fold` |
 | Fold views | root, `/job`, `/tart` |
+| Retained account views | `/jobs`, `/profile`, `/availability`, `/photos`, `/support`, `/more` |
 | Asset prefix | `/sigil/model/dashboard/r5-qa/assets/` |
 | Enable variable | `MODEL_R5_FOLD_ENABLED="true"` |
 | Asset binding | `MODEL_R5_ASSETS`, the reviewed r5 KV asset namespace |
@@ -83,6 +85,29 @@ different destination within the stage Worker.
 
 ## Acceptance and existing primary-context caveats
 
+### Retained account pages
+
+The six account views reuse public HTML captured from the exact saved Production
+`digitalDashboardResponse` factory, SHA-256
+`9c690fb52be4eb8f25d221402ff76c06b799a373f55119d2b89b516aa7cc017b`.
+`scripts/build-retained-account-pages.mjs` pins that input and records each view's
+hash. It does not request a backend or include account data. The Stage renderer
+changes only fixed presentation links and the expired-session reverify path.
+The canonical `/v1/model/*` scripts and authorization stay unchanged.
+
+Fold uses a fixed Stage account root for these links. Work history and earnings
+open the existing `/more#history` view. The original operational Console remains
+at `/sigil/model/console`. Ordinary document requests are GET/HEAD, with only an
+absent query or one bounded `lang=th|en|zh`; unsupported paths and queries fail
+closed. The separate Verify account-change POST is not an operational API proxy.
+
+On 14 December 2026, the real owner-provided LINE session opened Fold, Profile,
+Jobs, More/history and the original Console, and returned to Fold. The visible
+account had no assigned job or linked history. The expected Model identity still
+requires owner confirmation; these empty states do not establish positive job,
+Public/SĪGIL lane or income acceptance. Current receipts and PR #3575 are in
+`release/my-model-r5-restore/`.
+
 The unchanged primary endpoint has `mmd_liff_boot` navigation state for 120
 seconds and selected-job navigation state for 180 seconds. The stage only
 expires the former on its dedicated Verify response. Test the direct stage
@@ -101,14 +126,14 @@ operational job or payout actions merely to test the presentation.
 
 Before any production promotion, keep the production Worker version IDs,
 deployment IDs, source artifacts and binding metadata from the release baseline.
-Console candidate bytes must match the saved live `e7fb0ace…` artifact, not the
-older repository candidate. Removing the exact stage route restores its prior
+The existing Console HTML must remain byte-identical to its saved live artifact;
+only the reviewed r5 wrapper and assets may be added. Removing the exact stage route restores its prior
 Dashboard route owner; it does not roll back or modify either production Worker.
 
 ## Focused local check
 
 ```sh
-node --test model-r5-staging-worker/test/index.test.mjs
+node --test model-r5-staging-worker/test/*.test.mjs
 ```
 
 This local check verifies route isolation, cookie scope, callback selection and
