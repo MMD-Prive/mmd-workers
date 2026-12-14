@@ -1,5 +1,6 @@
 import {oaMembershipChoice,oaMembershipDecision,oaMembershipGrant,oaMembershipMessage} from "../../member-dashboard-chat-worker/src/kenji-oa-membership.mjs";
 
+import {readKenjiPaymentQaEvidence} from "./kenji-payment-qa-evidence.mjs";
 import { KENJI_OA_QA_CSS, KENJI_OA_QA_SCRIPT } from "./kenji-oa-3545-qa-ui.mjs";
 
 export const OA_QA_PATH="/v1/admin/kenji/qa/line-oa";
@@ -59,7 +60,8 @@ export function membershipQaSuite(){
 }
 
 const json=(body,status=200)=>Response.json(body,{status,headers:{"cache-control":"private, no-store","referrer-policy":"no-referrer"}});
-export async function handleMembershipQa(req,actor){
+export async function handleMembershipQa(req,actor,env={}){
+ if(new URL(req.url).searchParams.has("view"))return readKenjiPaymentQaEvidence(req,actor,env);
  if(!actor?.id) return json({ok:false,error:"unauthorized"},401);
  if(String(actor.role||"").trim().toLowerCase()!=="owner") return json({ok:false,error:"owner_required"},403);
  if(req.method==="GET") return json({ok:true,mode:"source_preview",send_enabled:false,production_write:false,cases:membershipQaSuite()});
