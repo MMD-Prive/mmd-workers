@@ -99,7 +99,24 @@ test('existing admin page renders narrative sections and preserves applicant mat
   const response=await handleByYourRequestAdmin(new Request('https://admin.test/internal/admin/my-mmd/your-request'),{},actor);
   const html=await response.text();
   assert.equal(response.headers.get('cache-control'),'no-store, private');
-  for (const text of ['Per Rename','ที่มาของคำขอ','ลูกค้าต้องการอะไร','รูป / หลักฐาน','ประวัติการตรวจสอบ','data-matching','data-start','ยังไม่ยืนยันตัวตน']) assert.ok(html.includes(text),text);
+  for (const text of ['Per Rename','ที่มาของคำขอ','คำขอของลูกค้า','รูป / หลักฐาน','ประวัติการตรวจสอบ','data-matching','data-start','ยังไม่ยืนยันตัวตน']) assert.ok(html.includes(text),text);
   const script=html.match(/<script>([\s\S]*)<\/script>/)[1];
   assert.doesNotThrow(()=>new Function(script));
+});
+
+
+test('normal browsing resolves only visible client IDs; name search still finds other pages', async () => {
+  const recent = requestRow('recRecent', {canonical_client_id:clientId,line_user_id:lineUserId,created_at:'2026-12-14T00:00:00Z'});
+  const older = requestRow('recOlder', {canonical_client_id:clientId2,line_user_id:otherLineId,created_at:'2026-12-13T00:00:00Z'});
+  const e=storyEnv([older,recent],[indexRow('ชื่อคนแรก'),indexRow('ชื่อคนที่สอง',clientId2,otherLineId)],[{id:clientId,fields:{'Client Name':'First','LINE User ID':lineUserId}},{id:clientId2,fields:{'Client Name':'Second','LINE User ID':otherLineId}}]);
+  const first=await listStory(e,'?limit=1');
+  assert.equal(first.total,2);
+  assert.equal(first.items[0].customer_identity.per_rename,'ชื่อคนแรก');
+  const read=e.calls.find(call=>new URL(call.url).pathname.endsWith('/tblVv58TCbwh5j1fS'));
+  const formula=new URL(read.url).searchParams.get('filterByFormula');
+  assert.ok(formula.includes(clientId));
+  assert.ok(!formula.includes(clientId2));
+  const found=await listStory(e,'?limit=1&q='+encodeURIComponent('ชื่อคนที่สอง'));
+  assert.equal(found.total,1);
+  assert.equal(found.items[0].customer_identity.per_rename,'ชื่อคนที่สอง');
 });
