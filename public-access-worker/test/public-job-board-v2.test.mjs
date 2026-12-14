@@ -358,7 +358,7 @@ test("Model interest opens the compact form while existing fast-lane API remains
   const detail = await call(testEnv, "/public/api/jobs/JOB-20261001-DEMO01", { headers: { cookie: openedCookie } });
   const detailHtml = await detail.text();
   assert.match(detailHtml, /งานนี้กำลังเปิดรับคนที่สนใจครับ/);
-  assert.match(detailHtml, /สนใจงานนี้/);
+  assert.match(detailHtml, /data-interest-cta[^>]*>ฝากลงชื่อ และส่งรูปโปรไฟล์<\/a>/);
 
   const apply = await call(testEnv, "/public/api/jobs/JOB-20261001-DEMO01/apply", { headers: { cookie: openedCookie } });
   const applyHtml = await apply.text();
