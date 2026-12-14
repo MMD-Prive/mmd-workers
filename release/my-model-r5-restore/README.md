@@ -56,9 +56,24 @@ The owner made Production release conditional on **Staging and actual LINE verif
 | Approved Login/source identity | Verified against saved source and a live public HTTP capture; exact hashes above |
 | Original Production versions and traffic | Captured read-only; refresh before any release |
 | Implementation regression tests | LOCAL: 73/73 focused restoration tests and 70/70 existing presentation regressions passed; fixture evidence only |
-| Staging candidate deployment and readback | Pending recorded evidence |
+| Staging candidate deployment and readback | Deployed `58c79f5a-0691-4dfb-b212-1673f53ff5c5`; source bytes matched; 20/20 assets and unsigned HTTP/browser gate passed |
 | Actual LINE Login → Verify → Dashboard Fold | Pending recorded evidence; not claimed as passed |
 | Public / SĪGIL account isolation; jobs, profile and income | Pending Staging/actual-account evidence; retain existing backend authority |
 | Production traffic change | Held until the required Staging and actual LINE evidence passes |
 
 The coordinating task should append its completed validation and candidate receipts here without replacing the original baseline or describing mocks as real-account evidence.
+
+## Staging candidate — 14 December 2026
+
+- PR: https://github.com/MMD-Prive/mmd-workers/pull/3565
+- Published MY MODEL LINE entry: https://miniapp.line.me/2010864854-N34SgCqq/r5-qa?flow=verify
+- Verify: https://mmdbkk.com/sigil/model/dashboard/r5-qa
+- Fold: https://mmdbkk.com/sigil/model/dashboard/r5-qa/fold
+- Stage is a separate Worker on only the exact root and its child paths. Production Login, Dashboard, Console and API route owners remain unchanged.
+- Stage source and KV assets were read back; all 20 served assets match the pinned source bytes (CSS path relocation verified). Unsigned browser entry showed the existing LINE verification gate without account/job data.
+- The official LINE endpoint displayed its smartphone QR handoff. A real account has not yet completed this candidate in LINE; Public/SĪGIL work, profile and income acceptance remains pending. Do not promote based on the unsigned checks.
+- Ten CI checks passed on implementation commit `dad548ef4367f4225bdbea9292d28840fbf886d3`; the deployment job was skipped. The release-evidence update does not change implementation.
+
+Acceptance after opening the link in the mobile LINE app: verify the same model account reaches Fold, confirm its current Public/SĪGIL job lane and job details, open the original Console, all-jobs list, Profile, and work history/earnings, and reopen the link. Keep evidence of the actual account and observed landing paths privately; do not add credentials or customer details to this public repository. Canonical operational actions need not be submitted just to inspect the presentation.
+
+To remove this staging surface, remove only its two exact route records after verifying their current Worker owner. Do not remove or repoint the existing Dashboard wildcard. Preserve both original Production version IDs above.

@@ -1,0 +1,20 @@
+{
+  "worker": "model-r5-staging-worker",
+  "version_id": "58c79f5a-0691-4dfb-b212-1673f53ff5c5",
+  "deployment_id": "464c483d-f12d-451d-8386-0a0a0928210f",
+  "deployed_at": "2026-12-14T08:46:56.724865Z",
+  "traffic_percentage": 100,
+  "source_sha256": "71dec88a07edec3dbb0a825d5b494d0e59a70d12d4c48c6a60a2d404fa83dd3c",
+  "source_readback_exact": true,
+  "routes": [
+    "mmdbkk.com/sigil/model/dashboard/r5-qa",
+    "mmdbkk.com/sigil/model/dashboard/r5-qa/*"
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  "flag": "MODEL_R5_FOLD_ENABLED=true",
+  "operational_api_proxy": false,
+  "real_line": "pending",
+  "production_changed": false,
+  "line_url": "https://miniapp.line.me/2010864854-N34SgCqq/r5-qa?flow=verify"
+}

@@ -9,9 +9,20 @@
       "passed": 70,
       "failed": 0
     },
-    "staging_live": "pending",
+    "staging_live": {
+      "unsigned_http": "passed",
+      "asset_hashes": "20/20 passed",
+      "browser_auth_gate": "passed; displayed LINE verification link without private data",
+      "actual_line": "pending; official smartphone QR handoff observed"
+    },
     "real_line": "pending",
-    "production_traffic": "unchanged"
+    "production_traffic": "unchanged; both original versions re-read at 100% after staging deployment",
+    "ci_code_commit": {
+      "sha": "dad548ef4367f4225bdbea9292d28840fbf886d3",
+      "success": 10,
+      "skipped": 1,
+      "failed": 0
+    }
   },
   "artifacts": {
     "staging-entry.mjs": {
