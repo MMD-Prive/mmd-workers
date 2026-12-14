@@ -115,7 +115,7 @@ test('budget requires an explicit customer maximum of at least 3500 and embeds s
  let calls=0;const {dom,d}=setup(async()=>{calls++;throw Error('unexpected request');});
  try {
   const input=d.querySelector('[name=budget_thb]');assert.equal(input.min,'3500');assert.equal(input.required,true);
-  assert.equal(input.placeholder,'เริ่มต้น 3,500 บาท');
+  assert.equal(input.placeholder,'เช่น 5,000');
   for(const value of ['', '3499', '3500.5']){input.value=value;d.querySelector('[data-public-search]').click();await pause();assert.equal(calls,0);assert.equal(input.checkValidity(),false);}
   for(const value of ['3500','3501','3999','4000','4499','4999','5000']){input.value=value;assert.equal(input.checkValidity(),true);}
   input.value='3500';d.querySelector('[data-service="Dinner"]').click();d.querySelector('[data-skip-model]').click();
