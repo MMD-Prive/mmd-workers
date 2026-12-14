@@ -172,13 +172,14 @@ export async function handleCuratedFinalization(request, env, h) {
   for (let offset = 0; offset < prefills.length; offset += 3) {
     await Promise.all(prefills.slice(offset, offset + 3).map(async (prefill, index) => {
       const notice = notices[offset + index];
-      if (notice.status === "fulfilled" && notice.value.delivery === "selected_in_final") return;
+      if (notice.status !== "fulfilled") { pending++; return; }
+      if (notice.value.delivery === "selected_in_final") return;
       const [prepared] = await Promise.allSettled([prepareAdmission(env, prefill)]);
-      if (notice.status !== "fulfilled" || notice.value.delivery === "pending" || prepared.status !== "fulfilled") pending++;
+      if (notice.value.delivery === "pending" || prepared.status !== "fulfilled") pending++;
     }));
   }
-  const suppressed = notices.filter(x => x.status === "fulfilled" && x.value.delivery === "selected_in_final").length;
-  return json({ok: true, finalization_id: proof.finalization_id, released_count: prefills.length - suppressed,
+  const released = notices.filter(x => x.status === "fulfilled" && x.value.delivery !== "selected_in_final").length;
+  return json({ok: true, finalization_id: proof.finalization_id, released_count: released,
     delivery_complete: pending === 0, pending_count: pending, manual_followup_count: manual}, pending ? 202 : 200);
 }
 
@@ -195,7 +196,9 @@ async function authorizedPrefill(request, env, h, id) {
   await source(env, prefill, h);
   const proof = await read(env, FINAL_KEY(prefill.source.finalization_id));
   if (proof?.schema !== FINAL_SCHEMA || !proof.released?.some(x => sameRef(x, prefill))) fail("curated_link_invalid", 401);
-  if ((await read(env, DELIVERY_KEY(prefill.source.finalization_id, id)))?.delivery === "selected_in_final") fail("curated_selected_elsewhere", 409);
+  const delivered = await read(env, DELIVERY_KEY(prefill.source.finalization_id, id));
+  if (delivered?.delivery === "selected_in_final") fail("curated_selected_elsewhere", 409);
+  if (!["sent", "contact_unverified", "manual_review"].includes(delivered?.delivery)) fail("curated_release_pending", 503);
   return prefill;
 }
 function completionInput(input) {
@@ -252,6 +255,7 @@ export async function withCuratedApplication(env, row) {
   const [prepared, delivered, completed] = await Promise.all([
     read(env, ADMISSION_KEY(id)), read(env, DELIVERY_KEY(prefill.source.finalization_id, id)), read(env, COMPLETE_RESULT_KEY(id)),
   ]);
+  if (!["sent", "contact_unverified", "manual_review", "selected_in_final"].includes(delivered?.delivery)) return row;
   return {...row, curated_application: {
     transfer_id: id, queue_state: delivered?.delivery === "selected_in_final" ? "selected" : "released", released_at: prefill.source.finalized_at,
     application_id: prepared?.application_id || null, model_id: prepared?.model_id || null, admission_round: prepared?.admission_round || null,

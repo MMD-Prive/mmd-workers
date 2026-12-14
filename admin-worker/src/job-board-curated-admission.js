@@ -222,6 +222,8 @@ async function prepareAdmission(env, input, source) {
   ensure(linked === undefined || Array.isArray(linked) && linked.length <= 1 && linked.every(value => REC.test(value)), 'curated_model_ambiguous');
   const verified = sourceModelId(source.row);
   if (linked?.length && verified) ensure(linked[0] === verified, 'curated_identity_changed');
+  const knownModel = linked?.[0] || verified;
+  const checkedModel = knownModel ? await assertUnselectedModel(env, source, knownModel) : null;
   // Numeric GWs/EMs working names remain reserved; a known canonical identity is reused as-is.
   if (!linked?.length && !verified) ensure(!/^(?:gws|ems)\s*-?\s*\d{1,6}$/i.test(clean(source.prefill.profile.nickname, 80)), 'reserved_working_name');
   // Recheck bytes even on a retry; an accepted record is never proof of a successful copy.
@@ -254,7 +256,7 @@ async function prepareAdmission(env, input, source) {
     } });
   }
   let model, created = false;
-  if (linked?.length || verified) model = await readModel(env, linked?.[0] || verified);
+  if (checkedModel) model = checkedModel;
   else {
     const resolved = await resolvePublicCanonicalModel(env, { model_key: modelKey(input.transfer_id), working_name: clean(source.prefill.profile.nickname, 80) });
     ensure(resolved.ok && REC.test(resolved.model_record_id || ''), resolved.error || 'curated_model_unavailable', resolved.status || 503);
@@ -274,6 +276,9 @@ async function completeAdmission(state, env, input, source) {
   ensure(application, 'curated_admission_not_ready');
   const payload = assertApplicationSource(application, input, source);
   ensure(Array.isArray(application.fields[F.canonicalModel]) && application.fields[F.canonicalModel].length === 1 && REC.test(application.fields[F.canonicalModel][0]), 'curated_admission_not_ready');
+  const verified = sourceModelId(source.row), linked = application.fields[F.canonicalModel][0];
+  if (verified) ensure(linked === verified, 'curated_identity_changed');
+  await assertUnselectedModel(env, source, linked);
   const extras = Object.fromEntries(Object.keys(input.extras).sort().map(key => [key, input.extras[key].trim()]));
   const hash = await notificationDigest(JSON.stringify({ extras, future_matching_consent: input.future_matching_consent }));
   const receiptKey = `curated-completion:${input.operation_id}`;
@@ -334,6 +339,12 @@ async function selectedRecipient(env, proof, modelId, lineId) {
     if (/^U[0-9a-f]{32}$/i.test(lineId) && modelLineId(env, await readModel(env, selectedModelId)) === lineId) return true;
   }
   return false;
+}
+
+async function assertUnselectedModel(env, source, id) {
+  const model = await readModel(env, id);
+  ensure(!await selectedRecipient(env, source.proof, id, modelLineId(env, model)), 'curated_selected_elsewhere');
+  return model;
 }
 
 async function deliverRelease(env, journal) {
