@@ -1,6 +1,5 @@
 import { sourcingBrief, readApplicantMatches } from './applicant-matching.js';
 import { applicantMatchingScript } from './applicant-matching-page.js';
-import { readRequestCustomerNames } from './per-rename-client-search.js';
 
 const API = 'https://api.airtable.com/v0';
 const PAGE = '/internal/admin/my-mmd/your-request';
@@ -47,16 +46,8 @@ async function listRequests(request, env) {
   const url = new URL(request.url); const q = clean(url.searchParams.get('q'), 160).toLowerCase(); const status = clean(url.searchParams.get('status'), 40);
   try {
   const records = await listInbox(env);
-    const candidates = records.map(recordToItem).filter(Boolean)
-      .filter(item => !status || item.status === status)
-      .sort((a,b) => (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0) || a.record_id.localeCompare(b.record_id));
-    const names = await readRequestCustomerNames(env, candidates);
-    const matched = candidates.map((item,i) => ({ ...item, customer_identity: names[i] }))
-      .filter(item => !q || JSON.stringify(item).toLowerCase().includes(q));
-    const page = Math.max(1, Math.min(10000, Number.parseInt(url.searchParams.get('page'), 10) || 1));
-    const limit = Math.max(1, Math.min(100, Number.parseInt(url.searchParams.get('limit'), 10) || 100));
-    const items = matched.slice((page - 1) * limit, page * limit);
-    return json({ ok: true, authority: 'mmd.admin.by_your_request.v1', items, total: matched.length, page, limit, has_more: page * limit < matched.length });
+    const items = records.map(recordToItem).filter(Boolean).filter(item => !status || item.status === status).filter(item => !q || JSON.stringify(item).toLowerCase().includes(q)).slice(0, 100);
+    return json({ ok: true, authority: 'mmd.admin.by_your_request.v1', items });
   } catch (error) { return json({ ok: false, error: error.code || 'REQUEST_QUEUE_UNAVAILABLE' }, error.status || 503); }
 }
 
@@ -118,186 +109,15 @@ function validateIdentityNote(input) {
   return { ok: true, value: { name: name || null, source, conversation_date: new Date(date).toISOString(), verification_state: state, quote: clean(input.quote, 1000) || null } };
 }
 
-function recordToItem(record) { const payload = parse(record?.fields?.payload_json); if (!record?.id || payload.schema !== 'mmd_customer_request_v1' || payload.source === 'mms' || payload.request_type !== INTENT) return null; return { sourcing: payload.archival ? null : sourcingBrief(payload), record_id: record.id, request_id: clean(payload.request_id, 100), line_user_id: clean(payload.line_user_id, 80), canonical_client_id: clean(payload.canonical_client_id, 80) || null, created_at: clean(payload.created_at, 80) || null, status: STATES.has(payload.status) ? payload.status : 'reviewing', model_name: clean(payload.model?.display_name, 160) || null, model_social: clean(payload.model?.social, 600) || null, reason: clean(payload.model?.reason, 1800) || null, audience: clean(payload.model?.audience, 20) || null, evidence_ids: Array.isArray(payload.evidence_ids) ? payload.evidence_ids.filter(x => /^evidence_[a-f0-9]{32}$/.test(x)).slice(0, 3) : [], identity_evidence: Array.isArray(payload.identity_evidence) ? payload.identity_evidence.slice(-20) : [], source: clean(payload.source, 80) || SOURCE, original_channel: clean(payload.original_channel, 80) || null, archival: payload.archival === true, historical_provenance: requestProvenance(payload), missing_original: payload.missing_original === true }; }
-function requestProvenance(payload) {
-  const raw = payload.historical_provenance;
-  if (!raw || typeof raw !== 'object') return null;
-  const source_ref = clean(raw.source_ref, 500) || null;
-  // Export labels are historical context only; never use them as a binding.
-  const exported = source_ref?.match(/(?:^|[\\/])\d+_\d{8}_\d{8}_(.+?)\.csv(?:\s|$)/i);
-  return {
-    source_ref,
-    conversation_date: clean(raw.conversation_date, 80) || null,
-    query: clean(raw.query, 1800) || null,
-    export_name_hint: clean(exported?.[1], 160) || null,
-  };
-}
-
+function recordToItem(record) { const payload = parse(record?.fields?.payload_json); if (!record?.id || payload.schema !== 'mmd_customer_request_v1' || payload.source === 'mms' || payload.request_type !== INTENT) return null; return { sourcing: payload.archival ? null : sourcingBrief(payload), record_id: record.id, request_id: clean(payload.request_id, 100), line_user_id: clean(payload.line_user_id, 80), canonical_client_id: clean(payload.canonical_client_id, 80) || null, created_at: clean(payload.created_at, 80) || null, status: STATES.has(payload.status) ? payload.status : 'reviewing', model_name: clean(payload.model?.display_name, 160) || null, model_social: clean(payload.model?.social, 600) || null, reason: clean(payload.model?.reason, 1800) || null, audience: clean(payload.model?.audience, 20) || null, evidence_ids: Array.isArray(payload.evidence_ids) ? payload.evidence_ids.filter(x => /^evidence_[a-f0-9]{32}$/.test(x)).slice(0, 3) : [], identity_evidence: Array.isArray(payload.identity_evidence) ? payload.identity_evidence.slice(-20) : [], source: clean(payload.source, 80) || SOURCE, missing_original: payload.missing_original === true }; }
 async function listInbox(env) { const out = []; let offset = ''; for (let page = 0; page < 1000; page++) { const params = new URLSearchParams({ pageSize: '100', filterByFormula: `AND(OR({source}='${SOURCE}',{source}='my_mmd_liff',{source}='line',{source}='import'),OR({intent}='${INTENT}',{intent}='note_only'))` }); if (offset) params.set('offset', offset); const data = await airtable(env, '', `?${params}`); out.push(...(data.records || [])); offset = data.offset || ''; if (!offset) break; } if (offset) throw Object.assign(new Error('pagination_incomplete'), { code: 'REQUEST_QUEUE_UNAVAILABLE', status: 503 }); return out; }
 async function airtableGet(env, id) { return airtable(env, `/${encodeURIComponent(id)}`); }
 async function airtablePatch(env, id, fields) { return airtable(env, `/${encodeURIComponent(id)}`, '?', { method: 'PATCH', body: JSON.stringify({ fields, typecast: false }) }); }
 async function airtable(env, suffix = '', query = '', init = {}) { const key = clean(env.AIRTABLE_API_KEY, 2000); const base = clean(env.AIRTABLE_BASE_ID, 100); const table = clean(env.AIRTABLE_TABLE_CONSOLE_INBOX, 180) || TABLE_DEFAULT; if (!key || !base) throw Object.assign(new Error('airtable_not_configured'), { code: 'REQUEST_QUEUE_UNAVAILABLE', status: 503 }); const fetcher = env.AIRTABLE_HTTP?.fetch ? env.AIRTABLE_HTTP.fetch.bind(env.AIRTABLE_HTTP) : fetch; const response = await fetcher(`${API}/${encodeURIComponent(base)}/${encodeURIComponent(table)}${suffix}${query}`, { ...init, headers: { authorization: `Bearer ${key}`, accept: 'application/json', 'content-type': 'application/json', ...(init.headers || {}) } }).catch(() => null); if (!response) throw Object.assign(new Error('airtable_unreachable'), { code: 'REQUEST_QUEUE_UNAVAILABLE', status: 503 }); const data = await response.json().catch(() => null); if (!response.ok) throw Object.assign(new Error('airtable_failed'), { code: response.status >= 500 ? 'REQUEST_QUEUE_UNAVAILABLE' : 'REQUEST_FAILED', status: response.status >= 500 ? 503 : response.status }); return data || {}; }
 function renderPage(request) {
-  const html = `<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>By Your Request · Admin</title><style>:root{color-scheme:dark;--bg:#11100f;--panel:#1b1917;--line:#403a32;--gold:#dfc39b;--muted:#bcb4a8;--text:#f7f2eb}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.65 system-ui,-apple-system,sans-serif}main{max-width:980px;margin:auto;padding:26px 22px 60px}a{color:var(--gold)}h1{font-size:clamp(29px,5vw,42px);font-weight:550;letter-spacing:-.035em;line-height:1.2;margin:4px 0 8px}h2,h3,p{margin:0 0 9px}h2{font-size:23px;line-height:1.25;overflow-wrap:anywhere}h3{font-size:15px;color:var(--gold);font-weight:650}.eyebrow{font-size:11px;letter-spacing:.14em;color:var(--gold);text-transform:uppercase}.muted,small{color:var(--muted)}.filters{display:grid;grid-template-columns:minmax(0,1fr) 190px auto;gap:8px;margin:22px 0 10px}input,select,textarea,button{font:inherit;color:var(--text);padding:11px;border:1px solid #63594c;border-radius:9px;background:#24211e;min-width:0}input,textarea,select{width:100%}button{cursor:pointer;font-weight:600}button:disabled{opacity:.55;cursor:default}button.primary{background:var(--gold);color:#211a12;border-color:var(--gold)}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible,textarea:focus-visible{outline:2px solid var(--gold);outline-offset:3px}.card{border:1px solid var(--line);border-radius:16px;background:var(--panel);padding:22px;margin:16px 0;overflow-wrap:anywhere}.cardhead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding-bottom:15px;border-bottom:1px solid var(--line)}.state{border:1px solid #766b57;border-radius:20px;padding:4px 10px;color:var(--gold);font-size:12px;white-space:nowrap}.story{padding:18px 0 2px}.step{border-left:1px solid #7f6c50;padding:0 0 18px 16px;margin-left:4px;position:relative}.step:before{content:'';position:absolute;background:var(--gold);width:7px;height:7px;border-radius:50%;left:-4px;top:8px}.step:last-child{padding-bottom:4px}.quote{white-space:pre-wrap;font-size:16px;color:var(--text);padding:10px 13px;border-radius:8px;background:#25211d}.facts{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:9px 0}.fact{background:#25211d;padding:10px 12px;border-radius:8px}.fact small{display:block}.evidence{display:flex;flex-wrap:wrap;gap:8px}.evidence button{font-size:13px}.preview{margin-top:8px;max-width:100%}.preview img{max-width:100%;max-height:420px;border-radius:8px;object-fit:contain}.note{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:12px 0}.note label,.statusfield{display:block;font-size:13px;color:var(--muted)}.note input,.note textarea,.note select,.statusfield select{display:block;margin-top:4px}.wide{grid-column:1/-1}details{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}summary{cursor:pointer;color:var(--gold);font-weight:600}.actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}.statusfield{flex:1;min-width:150px}.alert{color:#f1c5a9;white-space:pre-wrap}.paging{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:20px}.empty{padding:30px 0;color:var(--muted)}[data-matching]{padding:12px 0;border-top:1px solid var(--line)}[data-include-closed]{width:auto} @media(max-width:700px){main{padding:20px 15px 40px}.filters{grid-template-columns:1fr 1fr}.filters input{grid-column:1/-1}.card{padding:16px}.cardhead{flex-direction:column;gap:6px}.facts,.note{grid-template-columns:1fr}.actions{align-items:stretch}.actions button{width:100%}}</style><main><div class="eyebrow">MY MMD · Internal only</div><h1>By Your Request</h1><p class="muted">อ่านคำขอของลูกค้า ตั้งแต่ที่มา สิ่งที่ต้องการ หลักฐาน และการตรวจสอบ</p><form id="filters" class="filters"><input id="q" aria-label="ค้นคำขอ" placeholder="ค้นชื่อ Per Rename, ชื่อลูกค้า, โมเดล หรือข้อความ"><select id="status" aria-label="สถานะ"></select><button id="load" class="primary" type="submit">ค้นหา</button></form><p id="count" class="muted" role="status"></p><p id="error" class="alert" role="alert"></p><div id="list"></div><nav class="paging" aria-label="หน้ารายการ"><button id="prev" type="button" disabled>ก่อนหน้า</button><small id="page"></small><button id="next" type="button" disabled>ถัดไป</button></nav><script>(${requestPageClient.toString()})();\n${applicantMatchingScript}</script></main></html>`;
+  const html = `<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>By Your Request · Admin</title><style>body{font:15px system-ui;margin:0;background:#111;color:#eee}main{max-width:1100px;margin:auto;padding:24px}input,select,textarea,button{font:inherit;padding:8px;border-radius:7px;border:1px solid #555;background:#222;color:#eee}input,textarea{width:100%;box-sizing:border-box}.card{border:1px solid #444;border-radius:10px;padding:14px;margin:12px 0}.muted{color:#aaa}.note{display:grid;grid-template-columns:1fr 2fr 1fr 1fr;gap:6px;margin-top:10px}.evidence{margin-top:8px}@media(max-width:700px){.note{grid-template-columns:1fr}}</style><main><p class="muted">MY MMD · Internal only</p><h1>By Your Request</h1><p>ค้นคำขอรูป / IG / TikTok และเก็บหลักฐาน identity แบบมีที่มา</p><p id="error"></p><input id="q" placeholder="ค้นชื่อโมเดล, request id, canonical client"><button id="load">ค้นหา</button><div id="list">กำลังโหลด…</div><script>(async()=>{const $=id=>document.getElementById(id),esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));async function load(){try{const u=new URL('/v1/admin/my-mmd/your-request',location.origin);if($('q').value)u.searchParams.set('q',$('q').value);const r=await fetch(u,{credentials:'include'}),d=await r.json();if(!r.ok||d.ok!==true)throw Error(d.error||'โหลดรายการไม่สำเร็จ');$('error').textContent='';$('list').innerHTML=(d.items||[]).map(x=>'<article class="card"><b>'+esc(x.model_name||'未ระบุ')+'</b><div class="muted">'+esc(x.request_id)+' · '+esc(x.created_at||'')+' · '+esc(x.status)+' · '+esc(x.canonical_client_id||'identity unknown')+'</div><p>'+(x.sourcing?'สเปก '+esc(x.sourcing.spec)+'<br>งบรวม '+esc(x.sourcing.budget.toLocaleString('th-TH'))+' บาท · '+esc(x.sourcing.start.slice(0,16).replace('T',' '))+' น. (ไทย)<br>ย่าน / หมายเหตุ '+esc(x.sourcing.area):esc(x.reason||''))+'</p>'+(x.sourcing?'<section data-matching data-record="'+esc(x.record_id)+'" data-audience="'+esc(x.audience)+'"><label style="display:flex;align-items:center;gap:8px;margin:8px 0"><input style="width:auto" type="checkbox" data-include-closed> รวมโปรไฟล์เก่าที่เคยยินยอมให้คัดสรรและเสนอแก่ลูกค้า</label><button type="button" data-start>จับคู่ผู้สมัคร</button><div data-panel></div></section>':'')+'<p>Source: '+esc(x.source)+' · '+(x.missing_original?'missing_original':'no original media recorded')+'</p><p>Social: '+esc(x.model_social||'—')+' · identity notes: '+x.identity_evidence.length+'</p><div class="evidence">'+x.evidence_ids.map(id=>'<button data-evidence="'+esc(x.record_id)+'" data-id="'+esc(id)+'">เปิดหลักฐาน</button>').join(' ')+'</div><select data-status="'+esc(x.record_id)+'"><option>received</option><option>searching</option><option>needs_more_info</option><option>reviewing</option><option>closed</option></select><div class="note"><input data-name="'+esc(x.record_id)+'" placeholder="ชื่อจากบทสนทนา"><input data-source="'+esc(x.record_id)+'" placeholder="LINE row/message หรือ exact source"><input data-date="'+esc(x.record_id)+'" type="datetime-local"><select data-state="'+esc(x.record_id)+'"><option>unknown</option><option>unverified</option><option>confirmed</option></select></div><textarea data-quote="'+esc(x.record_id)+'" placeholder="ข้อความอ้างอิง"></textarea><button data-save="'+esc(x.record_id)+'">บันทึก</button></article>').join('')||'<p>ไม่พบรายการ</p>';document.querySelectorAll('[data-save]').forEach(b=>b.onclick=async()=>{const id=b.dataset.save,source=document.querySelector('[data-source="'+id+'"]').value,date=document.querySelector('[data-date="'+id+'"]').value;const note=source&&date?{name:document.querySelector('[data-name="'+id+'"]').value,source,conversation_date:new Date(date).toISOString(),verification_state:document.querySelector('[data-state="'+id+'"]').value,quote:document.querySelector('[data-quote="'+id+'"]').value}:undefined;const r=await fetch('/v1/admin/my-mmd/your-request',{method:'POST',headers:{'content-type':'application/json'},credentials:'include',body:JSON.stringify({record_id:id,status:document.querySelector('[data-status="'+id+'"]').value,identity_note:note})});if(!r.ok)alert('บันทึกไม่สำเร็จ');else load()});document.querySelectorAll('[data-evidence]').forEach(b=>b.onclick=async()=>{const r=await fetch('/v1/admin/my-mmd/your-request/evidence',{method:'POST',headers:{'content-type':'application/json'},credentials:'include',body:JSON.stringify({record_id:b.dataset.evidence,evidence_id:b.dataset.id})});if(!r.ok)alert('เปิดหลักฐานไม่สำเร็จ');else window.open(URL.createObjectURL(await r.blob()),'_blank')})}catch(e){$('list').textContent='';$('error').textContent=e.message||'โหลดรายการไม่สำเร็จ'}}$('load').onclick=load;load()})();
+${applicantMatchingScript}</script></main></html>`;
   return new Response(request.method === 'HEAD' ? null : html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store, private', 'x-mmd-admin-surface': 'by-your-request' } });
-}
-
-function requestPageClient() {
-  const $ = id => document.getElementById(id);
-  const states = {received:'รับคำขอแล้ว',searching:'กำลังค้นหา',needs_more_info:'รอข้อมูลเพิ่มเติม',reviewing:'กำลังตรวจสอบ',closed:'ปิดคำขอ'};
-  const identityLabels = {per_rename:'Per Rename · เชื่อม Clients แล้ว',canonical_only:'ชื่อใน Clients · ยังไม่พบ Per Rename',not_found:'ยังไม่พบชื่อที่ยืนยันได้',unknown:'ยังไม่มีข้อมูลยืนยันตัวตน',conflict:'ข้อมูลตัวตนขัดแย้ง · ต้องตรวจสอบ',unavailable:'ระบบอ่านชื่อลูกค้าไม่พร้อม'};
-  const sourceLabels = {my_mmd_liff:'MY MMD · LINE LIFF',line_history_import:'LINE OA · ประวัติการสนทนา',line:'LINE',import:'นำเข้าประวัติ',line_oa:'LINE OA'};
-  const noteStates = {confirmed:'ยืนยันแล้ว',unverified:'ยังไม่ยืนยัน',unknown:'ไม่ทราบ'};
-  const limit = 25;
-  let page = 1, loadToken = 0;
-  const objectURLs = new Set();
-  const node = (tag, text, className) => {
-    const el = document.createElement(tag);
-    if (text !== undefined && text !== null) el.textContent = text;
-    if (className) el.className = className;
-    return el;
-  };
-  const time = value => {
-    const date = new Date(value || '');
-    return Number.isNaN(date.getTime()) ? 'ไม่ทราบวันเวลา' : new Intl.DateTimeFormat('th-TH',{dateStyle:'medium',timeStyle:'short',timeZone:'Asia/Bangkok'}).format(date)+' น.';
-  };
-  const select = (options, value, all) => {
-    const el = node('select');
-    if (all) {const opt = node('option',all);opt.value='';el.append(opt);}
-    for (const [key,label] of Object.entries(options)) {const opt=node('option',label);opt.value=key;el.append(opt);}
-    el.value=value;
-    return el;
-  };
-  const input = (placeholder,type='text') => {const el=node('input');el.placeholder=placeholder;el.type=type;return el;};
-  const label = (text, control, cls) => {const el=node('label',text,cls);el.append(control);return el;};
-  const step = (title, ...children) => {const el=node('section',null,'step');el.append(node('h3',title),...children);return el;};
-  const fact = (title,value) => {const el=node('div',null,'fact');el.append(node('small',title),node('div',value||'ไม่ระบุ'));return el;};
-  const revokeAll = () => {for(const url of objectURLs)URL.revokeObjectURL(url);objectURLs.clear();};
-  function render(item) {
-    const card=node('article',null,'card');
-    const identity=item.customer_identity||{};
-    const provenance=item.historical_provenance||{};
-    const notes=Array.isArray(item.identity_evidence)?item.identity_evidence:[];
-    const confirmedNames=[...new Set(notes.filter(n=>n.verification_state==='confirmed'&&n.name).map(n=>n.name))];
-    const evidenceName=confirmedNames.length===1?confirmedNames[0]:null;
-    const title=identity.per_rename||identity.client_name||evidenceName||provenance.export_name_hint||'ยังไม่ยืนยันชื่อลูกค้า';
-    const head=node('div',null,'cardhead'), titleBox=node('div');
-    titleBox.append(node('div','ลูกค้า · CUSTOMER','eyebrow'),node('h2',title));
-    if(!identity.per_rename&&!identity.client_name&&evidenceName)titleBox.append(node('p','ชื่อจากบันทึกยืนยัน · ยังไม่เชื่อม Per Rename','muted'));
-    else if(!identity.per_rename&&!identity.client_name&&provenance.export_name_hint)titleBox.append(node('p','ชื่อในไฟล์ LINE · ยังไม่ยืนยันตัวตน','muted'));
-    titleBox.append(node('small',identityLabels[identity.state]||identityLabels.unknown));
-    if(provenance.export_name_hint&&title!==provenance.export_name_hint) titleBox.append(node('p','ชื่อในไฟล์ LINE (ยังไม่ยืนยัน): '+provenance.export_name_hint,'muted'));
-    head.append(titleBox,node('span',states[item.status]||item.status,'state'));
-    card.append(head);
-    const story=node('div',null,'story');
-    const origin=sourceLabels[item.source]||sourceLabels[item.original_channel]||item.source||'ไม่ระบุช่องทาง';
-    const originText=node('div');
-    originText.append(node('p',time(provenance.conversation_date||item.created_at)+' · '+origin));
-    if(provenance.source_ref)originText.append(node('small','อ้างอิงต้นทาง: '+provenance.source_ref));
-    story.append(step('01 · ที่มาของคำขอ',originText));
-    const ask=node('div');
-    ask.append(node('p',item.model_name?'เรื่อง / โมเดลที่สนใจ: '+item.model_name:'เรื่อง / โมเดลที่สนใจ: ยังไม่ระบุ'));
-    const quote=provenance.query||item.reason;
-    if(quote)ask.append(node('p',quote,'quote'));else ask.append(node('p','ยังไม่มีข้อความต้นฉบับ','muted'));
-    if(item.sourcing) {
-      const facts=node('div',null,'facts');
-      facts.append(fact('สเปก',item.sourcing.spec),fact('งบรวม',item.sourcing.budget.toLocaleString('th-TH')+' บาท'),fact('วันเวลา (ไทย)',time(item.sourcing.start)),fact('ย่าน / หมายเหตุ',item.sourcing.area));
-      ask.append(facts);
-    }
-    if(item.model_social) {
-      const p=node('p','Social: ');
-      try {const url=new URL(item.model_social);if(url.protocol!=='https:')throw Error();const a=node('a',item.model_social);a.href=url.href;a.target='_blank';a.rel='noopener noreferrer';p.append(a);}catch{p.append(document.createTextNode(item.model_social));}
-      ask.append(p);
-    }
-    story.append(step('02 · ลูกค้าต้องการอะไร',ask));
-    const media=node('div'), buttons=node('div',null,'evidence'), preview=node('div',null,'preview');
-    const ids=item.evidence_ids||[];
-    media.append(node('p',item.missing_original?'ต้นฉบับรูปหรือสื่อจากประวัติไม่ครบ':ids.length?'มีหลักฐานที่บันทึกไว้ '+ids.length+' รายการ':'ไม่มีไฟล์หลักฐานที่บันทึกไว้','muted'));
-    let previewURL;
-    for(const [i,id] of ids.entries()) {
-      const b=node('button','เปิดหลักฐาน '+(i+1));b.type='button';
-      b.onclick=async()=>{
-        b.disabled=true;preview.textContent='กำลังโหลดหลักฐาน…';
-        try{
-          const r=await fetch('/v1/admin/my-mmd/your-request/evidence',{method:'POST',headers:{'content-type':'application/json'},credentials:'same-origin',body:JSON.stringify({record_id:item.record_id,evidence_id:id})});
-          if(!r.ok)throw Error('เปิดหลักฐานไม่สำเร็จ');
-          const blob=await r.blob();
-          if(!preview.isConnected)return;
-          if(previewURL){URL.revokeObjectURL(previewURL);objectURLs.delete(previewURL);}
-          previewURL=URL.createObjectURL(blob);objectURLs.add(previewURL);
-          preview.replaceChildren();
-          if(/^image\/(jpeg|png|webp|gif|avif|bmp)$/i.test(blob.type)){const img=node('img');img.src=previewURL;img.alt='หลักฐานคำขอ '+(i+1);preview.append(img);}
-          else{const link=node('a','เปิดไฟล์หลักฐาน');link.href=previewURL;link.download='request-evidence-'+(i+1);preview.append(link);}
-        }catch(e){preview.textContent=e.message||'เปิดหลักฐานไม่สำเร็จ';}finally{b.disabled=false;}
-      };
-      buttons.append(b);
-    }
-    media.append(buttons,preview);story.append(step('03 · รูป / หลักฐาน',media));
-    const follow=node('div');
-    if(!notes.length)follow.append(node('p','ยังไม่มีบันทึกตรวจสอบตัวตนหรือที่มาเพิ่มเติม','muted'));
-    for(const note of [...notes].sort((a,b)=>(Date.parse(a.conversation_date)||0)-(Date.parse(b.conversation_date)||0))){
-      const event=node('div',null,'fact');
-      event.append(node('strong',(note.name||'ไม่ระบุชื่อ')+' · '+(noteStates[note.verification_state]||'ไม่ทราบ')),node('p',time(note.conversation_date),'muted'));
-      if(note.quote)event.append(node('p',note.quote,'quote'));
-      if(note.source)event.append(node('small','อ้างอิง: '+note.source));
-      if(note.noted_at)event.append(node('small','บันทึก: '+time(note.noted_at)));
-      follow.append(event);
-    }
-    story.append(step('04 · ประวัติการตรวจสอบ',follow));card.append(story);
-    if(item.sourcing){
-      const section=node('section');section.setAttribute('data-matching','');section.dataset.record=item.record_id;section.dataset.audience=item.audience||'';
-      const checkbox=input('','checkbox');checkbox.setAttribute('data-include-closed','');
-      const lbl=node('label');lbl.append(checkbox,document.createTextNode(' รวมโปรไฟล์เก่าที่เคยยินยอมให้คัดสรรและเสนอแก่ลูกค้า'));
-      const b=node('button','จับคู่ผู้สมัคร');b.type='button';b.setAttribute('data-start','');
-      const panel=node('div');panel.setAttribute('data-panel','');section.append(lbl,node('div'),b,panel);card.append(section);
-    }
-    const details=node('details'), summary=node('summary','บันทึกเพิ่มเติม / ข้อมูลอ้างอิง');
-    const refs=node('p','Request ID: '+item.request_id+' · Client ID: '+(item.canonical_client_id||'ยังไม่เชื่อม'),'muted');
-    const form=node('div',null,'note');
-    const name=input('ชื่อจากบทสนทนา'),source=input('LINE row/message หรือแหล่งอ้างอิง'),date=input('','datetime-local'),verification=select(noteStates,'unknown'),quoteInput=node('textarea');
-    quoteInput.rows=3;quoteInput.placeholder='ข้อความอ้างอิงตามต้นฉบับ';
-    form.append(label('ชื่อที่พบ',name),label('แหล่งที่มา',source),label('วันเวลาจากบทสนทนา (ไทย)',date),label('การยืนยัน',verification),label('ข้อความอ้างอิง',quoteInput,'wide'));
-    details.append(summary,refs,form);card.append(details);
-    const actions=node('div',null,'actions'), status=select(states,item.status), save=node('button','บันทึก','primary'), message=node('p',null,'alert');message.setAttribute('role','status');
-    save.type='button';actions.append(label('สถานะปัจจุบัน',status,'statusfield'),save);card.append(actions,message);
-    save.onclick=async()=>{
-      const hasNote=Boolean(name.value.trim()||source.value.trim()||date.value||quoteInput.value.trim()||verification.value!=='unknown');
-      if(hasNote&&(!source.value.trim()||!date.value)){details.open=true;message.textContent='กรุณาระบุแหล่งอ้างอิงและวันเวลาของบทสนทนาให้ครบ';return;}
-      if(!hasNote&&status.value===item.status){message.textContent='ยังไม่มีการเปลี่ยนแปลง';return;}
-      const body={record_id:item.record_id};
-      if(status.value!==item.status)body.status=status.value;
-      if(hasNote)body.identity_note={name:name.value,source:source.value,conversation_date:new Date(date.value+'+07:00').toISOString(),verification_state:verification.value,quote:quoteInput.value};
-      save.disabled=true;message.textContent='กำลังบันทึก…';
-      try {const r=await fetch('/v1/admin/my-mmd/your-request',{method:'POST',headers:{'content-type':'application/json'},credentials:'same-origin',body:JSON.stringify(body)});const d=await r.json();if(!r.ok||!d.ok)throw Error(d.error||'บันทึกไม่สำเร็จ');await load();}
-      catch(e){message.textContent='บันทึกไม่สำเร็จ: '+e.message;}finally{save.disabled=false;}
-    };
-    return card;
-  }
-  async function load() {
-    const token=++loadToken;
-    $('load').disabled=true;$('error').textContent='';$('count').textContent='กำลังโหลดรายการ…';
-    try{
-      const u=new URL('/v1/admin/my-mmd/your-request',location.origin);
-      u.searchParams.set('page',page);u.searchParams.set('limit',limit);
-      if($('q').value.trim())u.searchParams.set('q',$('q').value.trim());
-      if($('status').value)u.searchParams.set('status',$('status').value);
-      const r=await fetch(u,{credentials:'same-origin',cache:'no-store'}),d=await r.json();
-      if(token!==loadToken)return;
-      if(!r.ok||d.ok!==true)throw Error(d.error||'โหลดรายการไม่สำเร็จ');
-      if(!d.items.length&&page>1){page--;return load();}
-      revokeAll();$('list').replaceChildren(...d.items.map(render));
-      if(!d.items.length)$('list').append(node('p','ไม่พบคำขอตามเงื่อนไข','empty'));
-      $('count').textContent='พบ '+d.total.toLocaleString('th-TH')+' คำขอ · เรียงจากล่าสุด';
-      $('page').textContent='หน้า '+page+' / '+Math.max(1,Math.ceil(d.total/limit));
-      $('prev').disabled=page===1;$('next').disabled=!d.has_more;
-    }catch(e){if(token===loadToken){$('count').textContent='';$('error').textContent=e.message||'โหลดรายการไม่สำเร็จ';}}finally{if(token===loadToken)$('load').disabled=false;}
-  }
-  $('status').replaceWith(Object.assign(select(states,'','ทุกสถานะ'),{id:'status'}));
-  $('filters').onsubmit=e=>{e.preventDefault();page=1;load();};
-  $('prev').onclick=()=>{if(page>1){page--;load();}};
-  $('next').onclick=()=>{page++;load();};
-  window.addEventListener('pagehide',revokeAll);
-  load();
 }
 
 function renderLegacyPage(request) {
