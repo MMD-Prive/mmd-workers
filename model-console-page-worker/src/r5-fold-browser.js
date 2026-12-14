@@ -132,7 +132,7 @@ function productionNavigation(html, url, session, model) {
   else html = html.replace('</main>', '<div class="r5-panel">' + accountLinks(lang, model) + '</div></main>');
   if (url.pathname === root + "/job" && session) {
     const action = '<a class="max-cta" data-r5-console-link href="' +
-      link("/sigil/model/console", lang, session.session_id) + '">' + copy.console + '</a>';
+      link(root + "/job", lang, session.session_id) + '">' + copy.console + '</a>';
     html = html.replace('<a class="r5-return"', action + '<a class="r5-return"');
   }
   return html;

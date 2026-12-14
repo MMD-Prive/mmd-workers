@@ -92,8 +92,8 @@ test("public-shell rendering reads no headers, cookies, body or backend", t => {
   assert.ok(html.includes('id="profile-form"'));
 });
 
-test("profile, jobs and earnings retain their correct views, stage navigation and unchanged API/assets/Console/Rules", t => {
-  for (const view of ["profile", "jobs", "more"]) for (const lang of [null, "th", "en", "zh"]) {
+test("all retained pages keep Stage Console navigation and unchanged API/assets/Rules", t => {
+  for (const view of VIEWS) for (const lang of [null, "th", "en", "zh"]) {
     const query = lang === null ? "" : "?lang=" + lang;
     const html = renderRetainedAccountPage(request(`${STAGE}/${view}${query}`));
     const dom = new JSDOM(html, { url: ORIGIN + STAGE + "/" + view + query });
@@ -104,7 +104,8 @@ test("profile, jobs and earnings retain their correct views, stage navigation an
     const hrefs = [...doc.querySelectorAll("a[href]")].map(node => node.getAttribute("href"));
     for (const destination of VIEWS) assert.ok(hrefs.includes(`${STAGE}/${destination}${query}`), view + " → " + destination);
     assert.ok(hrefs.includes(STAGE + "/fold" + query));
-    assert.ok(hrefs.includes("/sigil/model/console" + query));
+    assert.ok(hrefs.includes(STAGE + "/fold/job" + query));
+    assert.doesNotMatch(html, /["']\/sigil\/model\/console(?=[?"'#])/);
     assert.ok(hrefs.includes("/rules/model"));
     assert.ok(hrefs.includes("/rules/model/private/job-day"));
     assert.equal(hrefs.some(href => new RegExp("^" + CANONICAL + "(?:/(?:" + VIEWS.join("|") + "))?(?:[?#]|$)").test(href)), false);
@@ -117,9 +118,10 @@ test("profile, jobs and earnings retain their correct views, stage navigation an
   assert.ok(photos.includes('src="/sigil/model/dashboard-assets/model-media-upload-v1.js"'));
 });
 
-async function runMainApi(t, { view = "profile", identityStatus = 200, identityError = "", currentSession = null, historyResponse = null, historyStatus = 200 } = {}) {
-  const html = renderRetainedAccountPage(request(STAGE + "/" + view));
-  const dom = new JSDOM(html, { url: ORIGIN + STAGE + "/" + view });
+async function runMainApi(t, { view = "profile", lang = null, identityStatus = 200, identityError = "", currentSession = null, historyResponse = null, historyStatus = 200 } = {}) {
+  const query = lang === null ? "" : "?lang=" + lang;
+  const html = renderRetainedAccountPage(request(STAGE + "/" + view + query));
+  const dom = new JSDOM(html, { url: ORIGIN + STAGE + "/" + view + query });
   t.after(() => dom.window.close());
   const document = dom.window.document;
   // The first decoration script is retained verbatim, including the baseline's
@@ -202,16 +204,27 @@ test("403 identity-review failures retain the existing hold and never start a ne
 
 // Offline fixtures only. No real model identity, production writes or payments.
 test("retained Jobs renders a backend-confirmed job and preserves Console navigation", async t => {
-  const result = await runMainApi(t, {
-    view: "jobs",
-    currentSession: { session_id: "synthetic-r5-session", normalized_state: "confirmed", allowed_actions: [] },
-  });
-  assert.deepEqual(result.redirects, []);
-  assert.equal(result.document.getElementById("identity").textContent, "LINE · VERIFIED");
-  assert.equal(result.document.getElementById("active").hidden, false);
-  const jobs = result.document.getElementById("jobs-current");
-  assert.match(jobs.textContent, /ยืนยันงานแล้ว/);
-  assert.equal(jobs.querySelector("a").getAttribute("href"), "/sigil/model/console");
+  for (const lang of [null, "th", "en", "zh"]) {
+    const result = await runMainApi(t, {
+      view: "jobs", lang,
+      currentSession: { session_id: "synthetic-r5-session_A", normalized_state: "confirmed", allowed_actions: [] },
+    });
+    assert.deepEqual(result.redirects, []);
+    assert.equal(result.document.getElementById("identity").textContent, "LINE · VERIFIED");
+    assert.equal(result.document.getElementById("active").hidden, false);
+    const jobs = result.document.getElementById("jobs-current");
+    assert.match(jobs.textContent, /ยืนยันงานแล้ว/);
+    const expected = new URL(STAGE + "/fold/job", ORIGIN);
+    expected.searchParams.set("session_id", "synthetic-r5-session_A");
+    if (lang !== null) expected.searchParams.set("lang", lang);
+    for (const selector of ["#jobs-current a", "#needs a", "#jobs-needs a", "#active a"]) {
+      assert.equal(result.document.querySelector(selector).getAttribute("href"), expected.pathname + expected.search, selector);
+    }
+    const consoleLinks = [...result.document.querySelectorAll("a[href]")].filter(a => a.pathname === STAGE + "/fold/job");
+    assert.ok(consoleLinks.length >= 7, "static menu/dock and both generated cards retain the displayed job");
+    assert.equal(consoleLinks.every(a => a.href === expected.href), true);
+    assert.equal([...result.document.querySelectorAll("a[href]")].some(a => a.pathname === "/sigil/model/console"), false);
+  }
 });
 
 test("retained History displays non-empty approved records and distinct earned and paid totals", async t => {

@@ -155,9 +155,9 @@ test("production routes, APIs and mutations remain closed outside explicit same-
   }
 });
 
-test("all R7 Fold views use the canonical bridge even when the previous React flag remains enabled", async () => {
+test("R7 Dashboard and TarT use the canonical bridge even when the previous React flag remains enabled", async () => {
   for (const env of [enabled, { ...enabled, MODEL_R5_ORIGINAL_ENABLED: "true" }]) {
-    for (const view of ["", "/job", "/tart"]) for (const suffix of ["", "/"]) {
+    for (const view of ["", "/tart"]) for (const suffix of ["", "/"]) {
       const path = STAGING_FOLD_ROOT + view + suffix;
       const response = await worker.fetch(request(path), env);
       assert.equal(response.status, 200, path);
@@ -177,6 +177,37 @@ test("all R7 Fold views use the canonical bridge even when the previous React fl
       assert.equal(await head.text(), "");
     }
   }
+});
+
+test("Stage Fold/job serves the original operational Console directly with the same route and method gates", async t => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => { throw new Error("the Console document must not fetch identity or change a job"); };
+  t.after(() => { globalThis.fetch = originalFetch; });
+  for (const env of [enabled, { ...enabled, MODEL_R5_ORIGINAL_ENABLED: "true" }]) {
+    for (const suffix of ["", "/"]) for (const method of ["GET", "HEAD"]) {
+      const response = await worker.fetch(request(STAGING_FOLD_ROOT + "/job" + suffix + "?session_id=synthetic-stage-console&lang=en", { method }), env);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("x-mmd-r5-environment"), "staging");
+      assert.equal(response.headers.get("set-cookie"), null);
+      assert.match(response.headers.get("cache-control"), /no-store/);
+      assert.match(response.headers.get("content-security-policy"), /connect-src 'self'/);
+      const html = await response.text();
+      if (method === "HEAD") assert.equal(html, "");
+      else {
+        assert.match(html, /id=["']sigil-model-console-v3["']/);
+        assert.match(html, /\/v1\/model\/session\/current/);
+        assert.match(html, /\/v1\/model\/session\/action/);
+        assert.doesNotMatch(html, /r5-fold-runtime\.js|r5-original-app\.js|data-r5-fold-shell/);
+      }
+    }
+  }
+  for (const method of ["POST", "PATCH", "DELETE", "OPTIONS"]) {
+    const response = await worker.fetch(request(STAGING_FOLD_ROOT + "/job", { method }), enabled);
+    assert.equal(response.status, 405);
+    assert.equal(response.headers.get("allow"), "GET, HEAD");
+  }
+  assert.equal((await worker.fetch(request(STAGING_FOLD_ROOT + "/job"), {})).status, 404);
+  assert.equal((await worker.fetch(new Request("https://www.mmdbkk.com" + STAGING_FOLD_ROOT + "/job"), enabled)).status, 404);
 });
 
 test("previous React account bookmarks redirect to retained pages or the R7 account anchor", async t => {
@@ -278,7 +309,7 @@ test("stage assets are hash-checked and fail closed before unapproved or corrupt
 });
 
 test("Verify consumes the Published MY MODEL SDK and canonical exchange before its fixed stage destination", async () => {
-  const response = await worker.fetch(request(STAGING_ROOT + "?return_to=https%3A%2F%2Fexample.invalid&next=%2Fsigil%2Fmodel%2Fdashboard&liff_env=developing&world=sigil", {
+  const response = await worker.fetch(request(STAGING_ROOT + "?next=https%3A%2F%2Fexample.invalid&liff_env=developing&world=sigil", {
     headers: { cookie: "mmd_model_selected_job_session=sess_SYNTHETIC_PREVIOUS; mmd_liff_boot=1" },
   }), enabled);
   const html = await response.text();
@@ -300,6 +331,84 @@ test("Verify consumes the Published MY MODEL SDK and canonical exchange before i
   assert.ok(html.includes('id="fallback" href="' + STAGING_VERIFY_URL + '"'));
   assert.equal(html.includes(STAGING_LINE_URL), false);
   assert.doesNotMatch(html, /example\.invalid|sess_SYNTHETIC_PREVIOUS|2012247942-w3oDpgpB|__Host-modelqa/);
+});
+
+test("scoped Console Verify preserves only its selected session and language through login and successful exchange", async () => {
+  for (const lang of [null, "th", "en", "zh"]) for (const sessionId of [null, "synthetic-stage-console_A"]) {
+    const verify = new URL(STAGING_LOGIN_REDIRECT_URI);
+    verify.searchParams.set("return_to", "console");
+    if (sessionId !== null) verify.searchParams.set("session_id", sessionId);
+    if (lang !== null) verify.searchParams.set("lang", lang);
+    const destination = new URL(STAGING_FOLD_ROOT + "/job", STAGING_ORIGIN);
+    if (sessionId !== null) destination.searchParams.set("session_id", sessionId);
+    if (lang !== null) destination.searchParams.set("lang", lang);
+    const response = await worker.fetch(new Request(verify.href + "&next=https%3A%2F%2Fexample.invalid&liff_env=developing"), enabled);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("set-cookie"), clearNavigationHint);
+    const html = await response.text();
+    assert.doesNotMatch(html, /example\.invalid|2010864852-MuzunIKU/);
+    const external = await runVerify(html, { loggedIn: false });
+    assert.deepEqual(external.events, ["init", "ready", "login"]);
+    assert.deepEqual(external.loginCalls, [{ redirectUri: verify.href }]);
+    assert.deepEqual(external.calls, []);
+    const ready = await runVerify(html);
+    assert.deepEqual(ready.initCalls, [{ liffId: PUBLISHED_MODEL_LIFF_ID }]);
+    assert.deepEqual(ready.events, ["init", "ready", "token", "exchange", "redirect"]);
+    assert.deepEqual(ready.redirects, [destination.pathname + destination.search]);
+    const returned = await worker.fetch(new Request(destination), enabled);
+    assert.equal(returned.status, 200, "the verified return must reach the operational Console");
+    assert.equal(returned.headers.get("x-mmd-page"), "my-model-r5-console");
+    assert.equal(ready.calls[0].url, "/v1/model/liff/exchange");
+    assert.deepEqual(JSON.parse(ready.calls[0].options.body), {
+      idToken: "SYNTHETIC_MODEL_IDENTITY_FOR_OFFLINE_TEST_ONLY", environment: "published",
+    });
+    // Published MINIAPP concat returns through the unchanged primary route.
+    // The nested flow must still select the SDK before the Stage secondary.
+    const callback = new URL(primaryRoot);
+    callback.searchParams.set("liff.state", "/r5-qa" + verify.search);
+    assert.equal(primarySource.shouldServeLiffPrimaryBootstrap(new Request(callback)), true);
+    assert.equal(primarySource.shouldServeWebflowDashboard(new Request(callback)), false);
+  }
+});
+
+test("Console Verify rejects ambiguous or invalid targets before loading the SDK or clearing navigation", async () => {
+  for (const query of [
+    "return_to=https%3A%2F%2Fexample.invalid", "return_to=%2Fsigil%2Fmodel%2Fconsole",
+    "return_to=console&return_to=console", "return_to=console&return_to=other",
+    "session_id=synthetic-session", "return_to=console&session_id=", "return_to=console&session_id=%3Cscript%3E",
+    "return_to=console&session_id=A&session_id=B", "return_to=console&session_id=A&session_id=A",
+    "return_to=console&session_id=" + "x".repeat(129), "return_to=console&session_id=synthetic:other",
+    "return_to=console&lang=TH", "return_to=console&lang=en&lang=en", "return_to=console&lang=en&lang=zh",
+  ]) for (const method of ["GET", "HEAD"]) {
+    const response = await worker.fetch(request(STAGING_ROOT + "?" + query, { method }), enabled);
+    assert.equal(response.status, 400, query);
+    assert.equal(response.headers.get("set-cookie"), null);
+    assert.doesNotMatch(await response.text(), /liff|<script|example\.invalid/);
+  }
+  assert.throws(() => stagingVerifyHtml({ returnTo: "https://example.invalid" }), /model_r5_verify_return_invalid/);
+});
+
+test("scoped Console returns require a successful exchange and account changes discard the old target", async () => {
+  const url = STAGING_ROOT + "?return_to=console&session_id=synthetic-old-session&lang=en";
+  const response = await worker.fetch(request(url), enabled);
+  const html = await response.text();
+  for (const reply of [
+    { status: 401, body: { ok: false, error: "model_session_expired" } },
+    { status: 202, body: { ok: true } },
+    { status: 409, body: { ok: false, error: "identity_review_required" } },
+    { invalidJson: true },
+  ]) {
+    const result = await runVerify(html, reply);
+    assert.deepEqual(result.redirects, []);
+  }
+  const chooser = await worker.fetch(request(url + "&account=change"), enabled);
+  const chooserHtml = await chooser.text();
+  assert.doesNotMatch(chooserHtml, /synthetic-old-session/);
+  const result = await runVerify(chooserHtml);
+  assert.deepEqual(result.events, []);
+  assert.deepEqual(result.calls, []);
+  assert.deepEqual(result.redirects, []);
+  assert.match(result.nodes.status.textContent, /เลือกบัญชี LINE/);
 });
 
 test("direct stage retains the shared recovery script with only fixed stage URLs and its external-login gate", () => {

@@ -24,7 +24,7 @@ const upload = [];
 const generated = new Set(["r5-fold-runtime.js", "r5-original-app.js", "r5-original-runtime.js"]);
 // Include the exact R7 renderer's full asset list, including its language
 // overlay. Keep legacy account/React resources addressable during transition.
-for (const name of [...new Set([...foldAssets, "r5-profile.css", "r5-original.css", ...generated])]) {
+for (const name of [...new Set([...foldAssets, "r5-profile.css", "r5-original.css", "r5-console-fold.css", "r5-console-labels.js", ...generated])]) {
   const source = generated.has(name) ? ".build-r5/" + name : "r5/worker/assets/" + name;
   const bytes = await readFile(resolve(repo, source));
   const sha256 = createHash("sha256").update(bytes).digest("hex");
