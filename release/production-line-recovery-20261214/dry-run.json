@@ -1,6 +1,6 @@
 {
-  "checkedAt": "2026-12-14T15:59:17.846Z",
-  "mode": "read-only-composition",
+  "checkedAt": "2026-12-14T16:16:10.940Z",
+  "mode": "read-only-production-recovery-and-history-composition",
   "workers": [
     {
       "worker": "member-pages-worker",
@@ -13,8 +13,8 @@
       "bindingCount": 62,
       "routeCount": 0,
       "beforeInventory": "31aa64bae768495f56cb8429b1ba72eb4534228028eb3e041e231381475babd5",
-      "candidateInventory": "5866b62e36aa2f22dfa317436ba099fe236fd3cb7793c16c8a638acda03f1555",
-      "candidateModuleSha256": "cf3bb87dfbf2ce0958e08e190cfb93e9caec3e499b1773bcc7b2fb53ecf814a0"
+      "candidateInventory": "f246155ffec8c277976ec64c1378af146d70989a9d3ae138089eb0f677a3bded",
+      "candidateModuleSha256": "8fa5a6464001319ca3270d676466f8c53bb0263da339a65f3360ba3e302dd438"
     },
     {
       "worker": "member-dashboard-chat-worker",
@@ -31,6 +31,24 @@
       "candidateModuleSha256": "8cde5187628bb3d4184ce295c7b541de8b4287b29c5d281fa7a330dc7a4119cd"
     }
   ],
+  "dependencies": [
+    {
+      "worker": "my-mmd-next-lv-prod-cfc4d4d3160f9ae8",
+      "version": "44805950-3c05-4e08-9762-c38b73ebfc01",
+      "unchanged": true
+    },
+    {
+      "worker": "payments-worker",
+      "version": "1d17c9e7-7074-4049-87a9-9130ccf80b18",
+      "unchanged": true
+    },
+    {
+      "worker": "mmd-auth-worker",
+      "version": "2324bb8a-29bd-487d-b0bf-ec9e21d36395",
+      "unchanged": true
+    }
+  ],
+  "historyHelpersSha256": "ab1f4b9b1700df3612c54a71bbf5025e219e2015dabbb3d10ea3470c935eccba",
   "uploaded": false,
   "activated": false
 }

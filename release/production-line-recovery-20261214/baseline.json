@@ -2,7 +2,7 @@
   "schema": "mmd-production-line-recovery-readiness-v1",
   "capturedAt": "2026-12-14T15:45:03.857Z",
   "sourceCommit": "b9ca3f538997e5f3fbec05584be3481527041cec",
-  "releaseScope": "Production expired LINE token recovery only; not yet approved for activation",
+  "releaseScope": "Prepared Production expired LINE token recovery and owner-bound stored-term history; not approved for activation",
   "workers": [
     {
       "worker": "member-pages-worker",
@@ -29,9 +29,10 @@
         "type": "application/javascript+module",
         "sha256": "dff5f64c9d9df5c33cc47db42c891e0b4248cabafbe85cc77ac90480dc3484ab",
         "characters": 5472104,
-        "afterSha256": "cf3bb87dfbf2ce0958e08e190cfb93e9caec3e499b1773bcc7b2fb53ecf814a0"
+        "afterSha256": "8fa5a6464001319ca3270d676466f8c53bb0263da339a65f3360ba3e302dd438"
       },
-      "candidateInventorySha256": "5866b62e36aa2f22dfa317436ba099fe236fd3cb7793c16c8a638acda03f1555"
+      "candidateInventorySha256": "f246155ffec8c277976ec64c1378af146d70989a9d3ae138089eb0f677a3bded",
+      "authIntermediateModuleSha256": "cf3bb87dfbf2ce0958e08e190cfb93e9caec3e499b1773bcc7b2fb53ecf814a0"
     },
     {
       "worker": "member-dashboard-chat-worker",
@@ -60,7 +61,28 @@
         "characters": 107000,
         "afterSha256": "8cde5187628bb3d4184ce295c7b541de8b4287b29c5d281fa7a330dc7a4119cd"
       },
-      "candidateInventorySha256": "cfc3c2c143586ccd5fbc50b0c6663683bfbf5c9b40393160097627e9c03a1342"
+      "candidateInventorySha256": "cfc3c2c143586ccd5fbc50b0c6663683bfbf5c9b40393160097627e9c03a1342",
+      "authIntermediateModuleSha256": "8cde5187628bb3d4184ce295c7b541de8b4287b29c5d281fa7a330dc7a4119cd"
     }
-  ]
+  ],
+  "repositoryBaseCommit": "cb44520121cced3a20bdc12aadccfae66775ed48",
+  "historyHelpersSha256": "ab1f4b9b1700df3612c54a71bbf5025e219e2015dabbb3d10ea3470c935eccba",
+  "dependencies": [
+    {
+      "worker": "my-mmd-next-lv-prod-cfc4d4d3160f9ae8",
+      "version": "44805950-3c05-4e08-9762-c38b73ebfc01",
+      "unchanged": true
+    },
+    {
+      "worker": "payments-worker",
+      "version": "1d17c9e7-7074-4049-87a9-9130ccf80b18",
+      "unchanged": true
+    },
+    {
+      "worker": "mmd-auth-worker",
+      "version": "2324bb8a-29bd-487d-b0bf-ec9e21d36395",
+      "unchanged": true
+    }
+  ],
+  "includesMergedAuthPullRequest": 3603
 }

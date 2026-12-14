@@ -11,12 +11,13 @@ const COMMITTED_LINE_DECISION = "link_existing_client";
 const COMMITTED_LINE_REVIEW_STATUS = "committed";
 
 import { consoleInboxCandidate } from "./member-history-recovery.js";
+import { enrichStoredMembershipPaymentHistory } from "./member-history-receipt-detail.js";
 
 export async function readClientBackedHistory(env = {}, lineUserId = "", now = new Date()) {
   return (await readClientBackedHistoryResult(env, lineUserId, now)).items;
 }
 
-export async function readClientBackedHistoryResult(env = {}, lineUserId = "", now = new Date(), { requireLinkedClient = false } = {}) {
+export async function readClientBackedHistoryResult(env = {}, lineUserId = "", now = new Date(), { requireLinkedClient = false, memberId = null } = {}) {
   const lineId = canonicalLineId(lineUserId);
   if (!lineId || !env.AIRTABLE_API_KEY || !env.AIRTABLE_BASE_ID) {
     return { state: "checking", source: "canonical_client_history", items: [], summary: emptyHistorySummary() };
@@ -51,9 +52,11 @@ export async function readClientBackedHistoryResult(env = {}, lineUserId = "", n
     const [sessionGroups, paymentGroups] = await Promise.all([Promise.all(sessionQueries), Promise.all(paymentQueries)]);
     const sessions = dedupeRecords(sessionGroups.flat()).filter((record) => !requireLinkedClient || linkedIds(record?.fields?.Client).includes(String(client.id)));
     const payments = dedupeRecords(paymentGroups.flat());
-    const items = lineOfcRows.length
+    const historyItems = lineOfcRows.length
       ? mergeHistoryItems(lineOfcItems, buildHistoryItems({ sessions: [], payments, now }))
       : buildHistoryItems({ sessions, payments, now });
+    const items = await enrichStoredMembershipPaymentHistory(historyItems, memberId, params =>
+      airtableList(env, env.AIRTABLE_TABLE_MEMBER_ENTITLEMENTS || "MMD — Member Entitlements", params));
     return { state: "resolved", source: lineOfcRows.length ? "line_ofc_history" : "canonical_client_history", clientId: String(client?.id || "") || null, items, summary: buildHistorySummary(items) };
   } catch (error) {
     console.warn({ event: "my_mmd_client_history_lookup_failed", failure_class: safeFailure(error) });
