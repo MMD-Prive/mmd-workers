@@ -10,6 +10,8 @@ import worker, {
   STAGING_LINE_URL,
   STAGING_ORIGIN,
   STAGING_ROOT,
+  STAGING_VERIFY_URL,
+  adaptStagingVerifyHtml,
   stagingVerifyHtml,
 } from "../src/index.js";
 import { R5_ASSET_MANIFEST } from "../../model-console-page-worker/src/r5-assets-manifest.js";
@@ -25,26 +27,34 @@ async function runVerify(html, {
   invalidJson = false,
   networkError = false,
   initError = false,
+  loggedIn = true,
+  inClient = false,
+  missingSdkMethods = [],
 } = {}) {
   const nodes = Object.fromEntries(["status", "session-pill", "fallback", "detail", "loading-meter"]
     .map(id => [id, { hidden: false, textContent: "", addEventListener() {} }]));
-  const events = [], calls = [], redirects = [], initCalls = [];
+  const events = [], calls = [], redirects = [], initCalls = [], loginCalls = [], sdkChecks = [];
+  const sdk = {
+    init: async options => {
+      initCalls.push({ ...options });
+      events.push("init");
+      if (initError) throw new Error("synthetic initialization failure");
+      await Promise.resolve();
+      events.push("ready");
+    },
+    isLoggedIn: () => { sdkChecks.push("isLoggedIn"); return loggedIn; },
+    isInClient: () => { sdkChecks.push("isInClient"); return inClient; },
+    login: options => { events.push("login"); loginCalls.push({ ...options }); },
+    getIDToken: () => { events.push("token"); return idToken; },
+  };
+  for (const method of missingSdkMethods) delete sdk[method];
   const script = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
   assert.ok(script, "the returned Verify document must contain its canonical bootstrap");
   await runInNewContext(script, {
     URL, URLSearchParams, AbortController, setTimeout, clearTimeout,
     document: { getElementById: id => nodes[id] },
     window: {
-      liff: {
-        init: async options => {
-          initCalls.push({ ...options });
-          events.push("init");
-          if (initError) throw new Error("synthetic initialization failure");
-          await Promise.resolve();
-          events.push("ready");
-        },
-        getIDToken: () => { events.push("token"); return idToken; },
-      },
+      liff: sdk,
       location: { origin: STAGING_ORIGIN, replace: url => { events.push("redirect"); redirects.push(url); } },
     },
     fetch: async (url, options) => {
@@ -61,7 +71,7 @@ async function runVerify(html, {
       };
     },
   });
-  return { nodes, events, calls, redirects, initCalls };
+  return { nodes, events, calls, redirects, initCalls, loginCalls, sdkChecks };
 }
 
 test("staging stays closed without its exact server-side flag and canonical origin", async () => {
@@ -169,6 +179,7 @@ test("Verify consumes the Published MY MODEL SDK and canonical exchange before i
   const result = await runVerify(html);
   assert.deepEqual(result.events, ["init", "ready", "token", "exchange", "redirect"]);
   assert.deepEqual(result.initCalls, [{ liffId: PUBLISHED_MODEL_LIFF_ID }]);
+  assert.deepEqual(result.loginCalls, []);
   assert.deepEqual(result.redirects, [STAGING_FOLD_ROOT]);
   assert.equal(result.calls.length, 1);
   const { url, options } = result.calls[0];
@@ -178,17 +189,78 @@ test("Verify consumes the Published MY MODEL SDK and canonical exchange before i
   assert.equal(options.cache, "no-store");
   assert.ok(options.signal instanceof AbortSignal);
   assert.deepEqual(JSON.parse(options.body), { idToken: "SYNTHETIC_MODEL_IDENTITY_FOR_OFFLINE_TEST_ONLY", environment: "published" });
-  assert.ok(html.includes(STAGING_LINE_URL));
+  assert.ok(html.includes('id="fallback" href="' + STAGING_VERIFY_URL + '"'));
+  assert.equal(html.includes(STAGING_LINE_URL), false);
   assert.doesNotMatch(html, /example\.invalid|sess_SYNTHETIC_PREVIOUS|2012247942-w3oDpgpB|__Host-modelqa/);
 });
 
-test("staging executes the identical enabled production Verify script except for its fixed Fold destination", () => {
+test("direct stage adds only its external-login gate and fixed Fold destination to the production script", () => {
   const scriptOf = html => html.match(/<script>([\s\S]*?)<\/script>/)[1];
   const production = scriptOf(liffPrimaryBootstrapHtml(new Request(STAGING_ORIGIN + "/sigil/model/dashboard?flow=verify"), enabled));
   const stage = scriptOf(stagingVerifyHtml());
   const destination = 'var dashboard=new URL("/sigil/model/console/fold",window.location.origin);';
+  const afterInit = "      await initializeLine();\n";
+  const nextStatement = "      pill.textContent=";
+  assert.equal(stage.split(afterInit).length, 2);
+  const from = stage.indexOf(afterInit) + afterInit.length;
+  const to = stage.indexOf(nextStatement, from);
+  assert.ok(to > from);
+  const loginGate = stage.slice(from, to);
+  assert.match(loginGate, /window\.liff\.login\(\{redirectUri:/);
+  assert.doesNotMatch(loginGate, /getIDToken|fetch\(|document\.cookie|withLoginOnExternalBrowser/);
+  const withoutLoginGate = stage.slice(0, from) + stage.slice(to);
   assert.equal(production.split(destination).length, 2);
-  assert.equal(stage, production.replace(destination, `var dashboard=new URL(${JSON.stringify(STAGING_FOLD_ROOT)},window.location.origin);`));
+  assert.equal(withoutLoginGate, production.replace(destination, `var dashboard=new URL(${JSON.stringify(STAGING_FOLD_ROOT)},window.location.origin);`));
+});
+
+test("staging refuses a changed template when either insertion anchor is absent or duplicated", () => {
+  const production = liffPrimaryBootstrapHtml(new Request(STAGING_ORIGIN + "/sigil/model/dashboard?flow=verify"), enabled);
+  for (const anchor of [
+    "      await initializeLine();",
+    'var dashboard=new URL("/sigil/model/console/fold",window.location.origin);',
+  ]) {
+    assert.equal(production.split(anchor).length, 2);
+    assert.throws(() => adaptStagingVerifyHtml(production.replace(anchor, "")), /model_r5_verify_template_mismatch/);
+    assert.throws(() => adaptStagingVerifyHtml(production + anchor), /model_r5_verify_template_mismatch/);
+  }
+});
+
+test("logged-out external entry starts LINE login with the exact stage redirect and stops before reading a token", async () => {
+  const response = await worker.fetch(request(STAGING_ROOT + "?redirectUri=https%3A%2F%2Fexample.invalid&next=%2Fsigil%2Fmodel%2Fdashboard", {
+    headers: { cookie: "mmd_liff_boot=1; mmd_model_selected_job_session=sess_SYNTHETIC_PREVIOUS" },
+  }), enabled);
+  const result = await runVerify(await response.text(), { loggedIn: false, inClient: false });
+  assert.deepEqual(result.initCalls, [{ liffId: PUBLISHED_MODEL_LIFF_ID }]);
+  assert.deepEqual(result.sdkChecks, ["isLoggedIn", "isInClient"]);
+  assert.deepEqual(result.events, ["init", "ready", "login"]);
+  assert.deepEqual(result.loginCalls, [{ redirectUri: STAGING_VERIFY_URL }]);
+  assert.deepEqual(result.calls, []);
+  assert.deepEqual(result.redirects, []);
+  assert.equal(response.headers.get("set-cookie"), null);
+});
+
+test("LINE in-client entry never starts explicit external login", async () => {
+  const loggedIn = await runVerify(stagingVerifyHtml(), { loggedIn: true, inClient: true });
+  assert.deepEqual(loggedIn.loginCalls, []);
+  assert.equal(loggedIn.calls.length, 1);
+  assert.deepEqual(loggedIn.redirects, [STAGING_FOLD_ROOT]);
+
+  const unavailable = await runVerify(stagingVerifyHtml(), { loggedIn: false, inClient: true });
+  assert.deepEqual(unavailable.loginCalls, []);
+  assert.deepEqual(unavailable.calls, []);
+  assert.deepEqual(unavailable.redirects, []);
+  assert.equal(unavailable.events.includes("token"), false);
+  assert.equal(unavailable.nodes.fallback.hidden, false);
+});
+
+test("missing SDK identity or login methods fail safely without a token exchange", async () => {
+  for (const [method, loggedIn] of [["isLoggedIn", true], ["isInClient", true], ["login", false], ["getIDToken", true]]) {
+    const result = await runVerify(stagingVerifyHtml(), { loggedIn, inClient: false, missingSdkMethods: [method] });
+    assert.deepEqual(result.loginCalls, [], method);
+    assert.deepEqual(result.calls, [], method);
+    assert.deepEqual(result.redirects, [], method);
+    assert.equal(result.nodes.fallback.hidden, false, method);
+  }
 });
 
 test("Verify never redirects after missing identity, rejected/review-only exchanges or unavailable services", async () => {

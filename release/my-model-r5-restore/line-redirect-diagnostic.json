@@ -1,0 +1,44 @@
+{
+  "evidence_type": "offline_saved_production_source_replay",
+  "baseline_worker": "model-dashboard-presentation-worker",
+  "baseline_version": "2da317d0-e3c3-40f4-b66f-44ce4aa8297f",
+  "baseline_source_sha256": "9c690fb52be4eb8f25d221402ff76c06b799a373f55119d2b89b516aa7cc017b",
+  "baseline_source_bytes": 422441,
+  "network_requests_performed": false,
+  "real_account_or_session_used": false,
+  "production_modified": false,
+  "request_path": "/sigil/model/dashboard",
+  "liff_state": "/r5-qa?flow=verify",
+  "cases": [
+    {
+      "name": "fresh_navigation",
+      "synthetic_cookie": null,
+      "should_serve_liff_primary_bootstrap": true,
+      "should_serve_webflow_dashboard": false,
+      "response_status": 200,
+      "x_mmd_model_entry": "liff-primary-preboot-v1",
+      "x_mmd_ui_source": null,
+      "sdk_init_present_in_worker_response": true,
+      "worker_response_has_stage_path": false,
+      "worker_response_has_legacy_generic_destination": true,
+      "sets_boot_hint_cookie": true,
+      "offline_stub_upstream_calls": 0
+    },
+    {
+      "name": "recent_boot_hint",
+      "synthetic_cookie": "mmd_liff_boot=1",
+      "should_serve_liff_primary_bootstrap": false,
+      "should_serve_webflow_dashboard": true,
+      "response_status": 200,
+      "x_mmd_model_entry": null,
+      "x_mmd_ui_source": "webflow-dashboard-proxy",
+      "sdk_init_present_in_worker_response": false,
+      "worker_response_has_stage_path": false,
+      "worker_response_has_legacy_generic_destination": false,
+      "sets_boot_hint_cookie": false,
+      "offline_stub_upstream_calls": 1
+    }
+  ],
+  "finding": "The preserved Production router chooses the Webflow dashboard proxy when the primary callback carries the recent mmd_liff_boot navigation hint. That response does not contain the Worker's LIFF bootstrap; the nested staging path cannot be restored by that bootstrap.",
+  "limitation": "The upstream Webflow document is deliberately stubbed. This proves the Worker's routing decision and bootstrap omission, not the contents of the live upstream page or the user's actual phone cookies. The user's screenshot establishes a legacy landing, but does not prove this was the exact causal branch."
+}

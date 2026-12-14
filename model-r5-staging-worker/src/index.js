@@ -3,6 +3,7 @@ import { isR5FoldPath, renderR5Shell, serveR5Asset } from "../../model-console-p
 
 export const STAGING_ORIGIN = "https://mmdbkk.com";
 export const STAGING_ROOT = "/sigil/model/dashboard/r5-qa";
+export const STAGING_VERIFY_URL = `${STAGING_ORIGIN}${STAGING_ROOT}`;
 export const STAGING_FOLD_ROOT = `${STAGING_ROOT}/fold`;
 export const STAGING_ASSET_PREFIX = `${STAGING_ROOT}/assets/`;
 export const PUBLISHED_MODEL_LIFF_ID = "2010864854-N34SgCqq";
@@ -18,17 +19,34 @@ const VERIFY_CSP = "default-src 'none'; script-src 'self' https://static.line-sc
 export function stagingVerifyHtml() {
   const html = modelLiffDigitalBootstrapHtml({
     liffId: PUBLISHED_MODEL_LIFF_ID,
-    fallback: STAGING_LINE_URL,
+    fallback: STAGING_VERIFY_URL,
     sdk: LIFF_SDK,
     environment: "published",
     mode: "primary",
     foldAfterVerify: true,
   });
-  // Exercise the same generic Verify branch as production. The only script
-  // difference is this fixed same-origin destination, never a caller's URL.
+  return adaptStagingVerifyHtml(html);
+}
+
+export function adaptStagingVerifyHtml(html) {
+  // The direct stage entry needs an explicit return URI for external LINE
+  // login. Keep primary SDK initialization and never read a token or exchange
+  // identity before the SDK reports a logged-in account. The production
+  // generator, primary route, navigation cookies and API authority are unchanged.
+  const initialize = "      await initializeLine();";
+  const stageLogin = `${initialize}
+      if(typeof window.liff.isLoggedIn!=="function"||typeof window.liff.isInClient!=="function")throw new Error("line_sdk_unavailable");
+      if(window.liff.isLoggedIn()!==true){
+        if(window.liff.isInClient()!==false)throw new Error("line_connection_failed");
+        if(typeof window.liff.login!=="function")throw new Error("line_sdk_unavailable");
+        window.liff.login({redirectUri:${JSON.stringify(STAGING_VERIFY_URL)}});return;
+      }`;
   const destination = 'var dashboard=new URL("/sigil/model/console/fold",window.location.origin);';
-  if (html.split(destination).length !== 2) throw new Error("model_r5_verify_destination_mismatch");
-  return html.replace(destination, `var dashboard=new URL(${JSON.stringify(STAGING_FOLD_ROOT)},window.location.origin);`)
+  if (html.split(initialize).length !== 2 || html.split(destination).length !== 2) {
+    throw new Error("model_r5_verify_template_mismatch");
+  }
+  return html.replace(initialize, stageLogin)
+    .replace(destination, `var dashboard=new URL(${JSON.stringify(STAGING_FOLD_ROOT)},window.location.origin);`)
     .replace("<body>", '<body data-model-r5-staging="verify">');
 }
 

@@ -57,7 +57,7 @@ The owner made Production release conditional on **Staging and actual LINE verif
 | Original Production versions and traffic | Captured read-only; refresh before any release |
 | Implementation regression tests | LOCAL: 73/73 focused restoration tests and 70/70 existing presentation regressions passed; fixture evidence only |
 | Staging candidate deployment and readback | Deployed `58c79f5a-0691-4dfb-b212-1673f53ff5c5`; source bytes matched; 20/20 assets and unsigned HTTP/browser gate passed |
-| Actual LINE Login → Verify → Dashboard Fold | Pending recorded evidence; not claimed as passed |
+| Actual LINE Login → Verify → Dashboard Fold | Failed expected landing in the first user-reported LINE attempt: screenshot shows the legacy Webflow workspace, not r5 Fold; identity exchange and full landing URL remain unverified |
 | Public / SĪGIL account isolation; jobs, profile and income | Pending Staging/actual-account evidence; retain existing backend authority |
 | Production traffic change | Held until the required Staging and actual LINE evidence passes |
 
@@ -66,14 +66,32 @@ The coordinating task should append its completed validation and candidate recei
 ## Staging candidate — 14 December 2026
 
 - PR: https://github.com/MMD-Prive/mmd-workers/pull/3565
-- Published MY MODEL LINE entry: https://miniapp.line.me/2010864854-N34SgCqq/r5-qa?flow=verify
-- Verify: https://mmdbkk.com/sigil/model/dashboard/r5-qa
+- Original Published MY MODEL test entry (failed legacy landing): https://miniapp.line.me/2010864854-N34SgCqq/r5-qa?flow=verify
+- Direct Verify entry for the corrected Staging attempt: https://mmdbkk.com/sigil/model/dashboard/r5-qa
 - Fold: https://mmdbkk.com/sigil/model/dashboard/r5-qa/fold
 - Stage is a separate Worker on only the exact root and its child paths. Production Login, Dashboard, Console and API route owners remain unchanged.
 - Stage source and KV assets were read back; all 20 served assets match the pinned source bytes (CSS path relocation verified). Unsigned browser entry showed the existing LINE verification gate without account/job data.
-- The official LINE endpoint displayed its smartphone QR handoff. A real account has not yet completed this candidate in LINE; Public/SĪGIL work, profile and income acceptance remains pending. Do not promote based on the unsigned checks.
-- Ten CI checks passed on implementation commit `dad548ef4367f4225bdbea9292d28840fbf886d3`; the deployment job was skipped. The release-evidence update does not change implementation.
+- The official LINE endpoint displayed its smartphone QR handoff. The user then reported scanning that entry in LINE and supplied the screenshot described below. The expected r5 Fold landing failed; Public/SĪGIL work, profile and income acceptance remains pending. Do not promote based on the unsigned checks.
+- Ten CI checks passed on implementation commit `dad548ef4367f4225bdbea9292d28840fbf886d3` and evidence commit `f01baece404f224a81a57e69306efd3bedf16eee`; the deployment job was skipped. The later Staging entry correction below requires its own readback and actual LINE evidence.
 
 Acceptance after opening the link in the mobile LINE app: verify the same model account reaches Fold, confirm its current Public/SĪGIL job lane and job details, open the original Console, all-jobs list, Profile, and work history/earnings, and reopen the link. Keep evidence of the actual account and observed landing paths privately; do not add credentials or customer details to this public repository. Canonical operational actions need not be submitted just to inspect the presentation.
+
+### Actual LINE attempt 1 — incorrect landing
+
+On 14 December 2026 the user reported scanning the official Staging miniapp entry and supplied a mobile screenshot. It shows `mmdbkk.com`, the title **MY MODEL · พื้นที่ของคุณ**, a cream **DIGITAL MODEL WORKSPACE** page and a **Made in Webflow** badge. This is the legacy workspace presentation, not the expected r5 Fold. Record the landing check as **failed** and keep Production release held.
+
+The screenshot is WebP, **591 × 1,280 px**, **37,350 bytes**, SHA-256 `a4ef85dc1ad65648725f9e48a2b08c4954e02e439542bce41eaa0f6fae81b11f`. The visible device clock reads `15:59`; the screenshot itself does not establish its capture date or timezone. Only this metadata and observation are recorded here; the raw user screenshot remains outside the public repository.
+
+The full URL, candidate version, model identity, token exchange and API responses are not visible. The on-screen account-connected message does not independently verify authentication or ownership. Do not count LINE verification, Public/SĪGIL permissions, cross-account isolation, job access, profile or income checks as passed from this image. Those checks remain pending a corrected end-to-end attempt with suitable evidence. The image alone does not identify the redirect or cache mechanism responsible for the wrong landing.
+
+### Staging entry correction after attempt 1
+
+The saved Production source reproduces a routing defect: a primary callback with `liff.state=/r5-qa?flow=verify` and the short-lived `mmd_liff_boot` navigation hint selects the Webflow proxy without the LIFF bootstrap. The same synthetic request without that hint selects the bootstrap. `line-redirect-diagnostic.json` records this offline source replay. It proves the router behavior, not the exact cookies or full path on the user's phone.
+
+The correction is scoped to the existing Staging Verify document. Open its direct HTTPS URL. After the existing SDK initialization resolves, a logged-out external browser calls `liff.login` with the fixed Staging URL as `redirectUri`, then stops before reading a token or exchanging identity. An already logged-in LINE client proceeds through the unchanged canonical exchange and fixed Staging Fold destination. The retry link also stays at Staging. No Production route, Worker version, identity cookie or API is changed.
+
+Automatic external login alone is insufficient: LINE documents that the default login return URI is the configured endpoint, which would lead back through the old root. The explicit Staging URI is at a lower path of that endpoint. References: [LINE login redirect URI](https://developers.line.biz/en/reference/liff/#login) and [primary/secondary redirects](https://developers.line.biz/en/docs/liff/opening-liff-app/).
+
+Twelve focused Staging tests pass, including external login, in-client handling, fixed redirect enforcement, denied/review responses and exact generic-script parity outside the Staging login gate and destination. Ten existing candidate entry tests also pass, including generic callbacks with the navigation hint. These are local fixture checks. The Published miniapp's Staging primary hop remains unchanged; direct Staging LINE acceptance and the Production entry release must be recorded separately.
 
 To remove this staging surface, remove only its two exact route records after verifying their current Worker owner. Do not remove or repoint the existing Dashboard wildcard. Preserve both original Production version IDs above.

@@ -13,9 +13,9 @@
       "unsigned_http": "passed",
       "asset_hashes": "20/20 passed",
       "browser_auth_gate": "passed; displayed LINE verification link without private data",
-      "actual_line": "pending; official smartphone QR handoff observed"
+      "actual_line": "failed expected r5 landing in user-reported attempt 1; screenshot shows legacy Webflow workspace"
     },
-    "real_line": "pending",
+    "real_line": "failed expected landing; authentication, ownership, permissions, jobs, profile and income remain unverified",
     "production_traffic": "unchanged; both original versions re-read at 100% after staging deployment",
     "ci_code_commit": {
       "sha": "dad548ef4367f4225bdbea9292d28840fbf886d3",
@@ -24,6 +24,48 @@
       "failed": 0
     }
   },
+  "actual_line_attempts": [
+    {
+      "attempt": 1,
+      "reported_attempt_date": "2026-12-14",
+      "entry_context": "User reported scanning the official Staging miniapp entry in LINE.",
+      "reported_entry": "https://miniapp.line.me/2010864854-N34SgCqq/r5-qa?flow=verify",
+      "expected_landing": "/sigil/model/dashboard/r5-qa/fold",
+      "result": "failed_expected_landing",
+      "evidence_type": "user-supplied mobile screenshot",
+      "screenshot": {
+        "format": "webp",
+        "width": 591,
+        "height": 1280,
+        "bytes": 37350,
+        "sha256": "a4ef85dc1ad65648725f9e48a2b08c4954e02e439542bce41eaa0f6fae81b11f",
+        "raw_image_committed": false,
+        "visible_device_clock": "15:59",
+        "capture_date_and_timezone_proven": false
+      },
+      "visible_observations": [
+        "Host label mmdbkk.com",
+        "Title MY MODEL · พื้นที่ของคุณ",
+        "Legacy cream DIGITAL MODEL WORKSPACE presentation",
+        "Made in Webflow badge",
+        "Account-connected message displayed; this alone does not prove authentication or ownership"
+      ],
+      "full_landing_url_visible": false,
+      "candidate_version_proven": false,
+      "root_cause": "Not established by this screenshot",
+      "acceptance_pending": [
+        "Successful LINE identity/token exchange",
+        "Same model account and owner binding",
+        "Correct r5 Fold landing",
+        "Public / SĪGIL entitlements and cross-account isolation",
+        "Jobs and operational Console access",
+        "Profile access",
+        "Work history and income access",
+        "Reopening the same link"
+      ],
+      "production_release_gate": "held; requires corrected Staging and actual LINE evidence"
+    }
+  ],
   "artifacts": {
     "staging-entry.mjs": {
       "sha256": "71dec88a07edec3dbb0a825d5b494d0e59a70d12d4c48c6a60a2d404fa83dd3c",
@@ -45,5 +87,25 @@
     "key": "r5/840a83414f7d64e54a3d4dfd03d2e429167ad4b8c942d30192b5391a8cae6415",
     "sha256": "840a83414f7d64e54a3d4dfd03d2e429167ad4b8c942d30192b5391a8cae6415",
     "bytes": 40758
+  },
+  "staging_entry_correction": {
+    "recorded_at": "2026-12-14T09:08:02.243395+00:00",
+    "scope": "existing Staging Verify document only",
+    "source_sha256": "a28c9cc9f49f1137320f1afeb059b3600df354b56680f315641dd767f58888b7",
+    "bytes": 48291,
+    "direct_entry": "https://mmdbkk.com/sigil/model/dashboard/r5-qa",
+    "explicit_line_login_redirect_uri": "https://mmdbkk.com/sigil/model/dashboard/r5-qa",
+    "local_staging_tests": {
+      "passed": 12,
+      "failed": 0
+    },
+    "candidate_primary_entry_regressions": {
+      "passed": 10,
+      "failed": 0
+    },
+    "deployed": false,
+    "actual_line": "pending corrected attempt",
+    "published_miniapp_primary_changed": false,
+    "production_changed": false
   }
 }

@@ -28,13 +28,28 @@ preview deliberately accepts only the apex origin.
 
 ## LINE and identity
 
-Open `https://miniapp.line.me/2010864854-N34SgCqq/r5-qa?flow=verify` for the LINE
-test. The existing primary endpoint receives `liff.state`. Its SDK initialization
-performs the secondary redirect to the stage root. The stage initializes the
-same Published app and runs the generic primary Fold bootstrap to exchange the
-LINE ID token at `/v1/model/liff/exchange`. Only a successful canonical response
-allows navigation to the stage Fold. Review-required and failed responses keep
-the existing verification error gates.
+Open `https://mmdbkk.com/sigil/model/dashboard/r5-qa` for the direct staging LINE
+test. This existing HTTPS route initializes the Published MY MODEL app using
+the same primary SDK options as the production candidate. After initialization,
+the stage checks `isLoggedIn()`. If the account is logged out in an external
+browser, it calls `liff.login()` with that exact staging HTTPS URL as
+`redirectUri`, then returns before reading a token or exchanging identity. It
+never starts explicit external login inside the LINE client. Missing SDK methods
+or an unavailable in-client identity show a safe retry state.
+
+After LINE returns to the direct stage URL, the shared generic Fold bootstrap
+exchanges the LINE ID token at `/v1/model/liff/exchange`. Only a successful
+canonical response allows navigation to the fixed stage Fold. Review-required
+and failed responses retain the existing verification error gates. The retry
+link uses the same direct HTTPS stage root.
+
+The original Published Mini App staging URL,
+`https://miniapp.line.me/2010864854-N34SgCqq/r5-qa?flow=verify`, remains blocked at
+the unchanged production primary endpoint pending its release: existing
+`mmd_liff_boot` navigation state can suppress primary SDK initialization and land
+on the legacy Webflow home. The direct staging entry does not change that
+production behavior and does not establish that the original Mini App link
+passed. Record it as a separate unresolved acceptance check.
 
 The Fold browser adapter reads `/v1/model/profile` and
 `/v1/model/session/current` on that same origin. The browser sends the existing
@@ -43,8 +58,12 @@ Worker does not receive or forward that cookie, read its value, alter its domain
 or path, or change the API Origin allowlist. Normal canonical login can record
 its existing identity audit; this staging presentation adds no writes.
 
-The stage executes the same generic primary Verify script as the production
-candidate; its only script difference is the fixed staging Fold destination.
+The stage keeps the generic primary Verify script from the production candidate.
+Its only script changes are the stage-owned external-login guard immediately
+after SDK initialization and the fixed staging Fold destination. Both insertion
+anchors must occur exactly once; an unexpected template fails closed. The
+production generator and primary routing remain unchanged. Neither query
+parameters nor cookies supply the login return URI.
 The existing bounded-fetch helper limits headers and JSON parsing to 15 seconds.
 Review-required and all 202 responses remain blocked, including conflicting
 `ok:true` replies. Late responses cannot navigate after a timeout. Query
@@ -54,9 +73,9 @@ different destination within the stage Worker.
 ## Acceptance and existing primary-context caveats
 
 The unchanged primary endpoint has `mmd_liff_boot` navigation state for 120
-seconds and selected-job navigation state for 180 seconds. Start the first LINE
-check in a fresh context or after those existing navigation hints expire, then
-test reopening the link. Record the actual landing path; a primary endpoint
+seconds and selected-job navigation state for 180 seconds. Test the direct stage
+entry in a fresh context and again after reopening it. Record the actual landing
+path after LINE login; a primary endpoint
 redirect to the previous job or normal Dashboard is not a passed stage check.
 The stage itself neither clears nor interprets those cookies.
 
