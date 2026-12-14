@@ -1,0 +1,36 @@
+{
+  "checkedAt": "2026-12-14T15:59:17.846Z",
+  "mode": "read-only-composition",
+  "workers": [
+    {
+      "worker": "member-pages-worker",
+      "version": "4d199266-9b74-4f82-b2eb-f87b3450b1df",
+      "number": 622,
+      "modules": 65,
+      "changedModule": "model-console-live-entrypoint.js",
+      "changedModules": 1,
+      "unchangedModules": 64,
+      "bindingCount": 62,
+      "routeCount": 0,
+      "beforeInventory": "31aa64bae768495f56cb8429b1ba72eb4534228028eb3e041e231381475babd5",
+      "candidateInventory": "5866b62e36aa2f22dfa317436ba099fe236fd3cb7793c16c8a638acda03f1555",
+      "candidateModuleSha256": "cf3bb87dfbf2ce0958e08e190cfb93e9caec3e499b1773bcc7b2fb53ecf814a0"
+    },
+    {
+      "worker": "member-dashboard-chat-worker",
+      "version": "7a929856-c1ad-47f7-af0a-c53fa44068a9",
+      "number": 868,
+      "modules": 22,
+      "changedModule": "liff-home-return-shell.mjs",
+      "changedModules": 1,
+      "unchangedModules": 21,
+      "bindingCount": 119,
+      "routeCount": 68,
+      "beforeInventory": "a31579e094fbda09bbbdfd7ba5ad92bc37d5e183db746b5f2facc6dfd1257c39",
+      "candidateInventory": "cfc3c2c143586ccd5fbc50b0c6663683bfbf5c9b40393160097627e9c03a1342",
+      "candidateModuleSha256": "8cde5187628bb3d4184ce295c7b541de8b4287b29c5d281fa7a330dc7a4119cd"
+    }
+  ],
+  "uploaded": false,
+  "activated": false
+}
