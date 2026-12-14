@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { runInNewContext } from "node:vm";
 import worker from "../src/index.js";
 import { createJobRecord, parsePublicJobBriefV2 } from "../src/public-job-board-v2.js";
 
@@ -144,6 +145,133 @@ test("job board keeps readable short-link headings and moves photo advice to the
   assert.ok(formHtml.indexOf("data-job-photo-guide") < formHtml.indexOf('<div class="jd-photos">'));
   assert.equal((formHtml.match(/data-slot="\d+"/g) || []).length, 10);
   assert.match(visibleText(formHtml), /ฝากลงชื่อ และส่งรูปโปรไฟล์/);
+});
+
+test("broadcast recruitment applicant finishes the embedded form and appears in the owner queue", async () => {
+  const testEnv = env();
+  const id = "JOB-20261214-F7CC26695601";
+  const created = await ownerCreate(testEnv, {
+    id, world: "public", listing_kind: "recruitment", confidentiality: true,
+    title: "งานทดสอบ", brief: "งานทดสอบ", date: "ศุกร์ 18 ธค 69", time: "20.00",
+    duration: "5", area: "สาทร", compensation: "3,500", customer_count: 3,
+    media_requirements: { count: 6 },
+  });
+  assert.equal(created.job.broadcast_url, "https://mmdbkk.com/j/F7CC26695601");
+  const landing = await worker.fetch(new Request(created.job.broadcast_url), testEnv);
+  assert.equal(landing.status, 200);
+  const landingHtml = await landing.text();
+  const href = landingHtml.match(/<a href="([^"]+)">ฝากลงชื่อ และส่งรูปโปรไฟล์/)[1];
+  assert.equal(href, "https://sigil.mmdbkk.com/public/api/jobs/" + id);
+  const detail = await worker.fetch(new Request(href), testEnv);
+  assert.equal(detail.status, 200);
+  const cookie = detail.headers.get("set-cookie").split(";", 1)[0];
+  const detailHtml = await detail.text();
+  const applyPath = detailHtml.match(/data-interest-cta href="([^"]+)"/)[1];
+  assert.equal(applyPath, "/public/api/jobs/" + id + "/apply");
+  const apply = await call(testEnv, applyPath, { headers: { cookie } });
+  assert.equal(apply.status, 200);
+  const formHtml = await apply.text();
+  const script = [...formHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)]
+    .map(match => match[1]).find(value => value.includes("function mountShortInterest"));
+  assert.ok(script, "actual embedded form submit script is present");
+
+  // Minimal DOM event harness, running the actual embedded client script
+  // against the Worker, without LINE accounts, external network, or real data.
+  const control = extra => ({
+    disabled: false, events: {}, ...extra,
+    addEventListener(type, handler) { this.events[type] = handler; },
+  });
+  const status = { textContent: "" };
+  const submit = control({ textContent: "ฝากลงชื่อ และส่งรูปโปรไฟล์" });
+  const bulk = control();
+  const slots = Array.from({ length: 10 }, (_, i) => {
+    const preview = { hidden: true };
+    return control({
+      dataset: { slot: String(i + 1) }, files: [], preview,
+      parentElement: { querySelector: () => preview },
+    });
+  });
+  const form = control({
+    querySelector(selector) {
+      if (selector === "button[type=submit]") return submit;
+      if (selector === "[data-bulk]") return bulk;
+      const match = selector.match(/^\[data-slot="(\d+)"\]$/);
+      return match ? slots[Number(match[1]) - 1] : null;
+    },
+    querySelectorAll(selector) {
+      if (selector === "[data-slot]") return slots;
+      if (selector === "input, select") return [...slots, bulk];
+      return [];
+    },
+  });
+  const values = {
+    nickname: "QA Broadcast", line_id: "qa-broadcast", phone: "",
+    age: "27", height_cm: "180", weight_kg: "72", area: "สาทร",
+    available_at: "2026-12-18T20:00", work_scope: "งานอีเวนต์",
+    referral: "", share_profile_consent: "on",
+  };
+  const requests = [];
+  const context = {
+    document: { querySelector: selector => selector === "[data-short-interest]" ? form : status },
+    FormData: class { get(key) { return values[key] ?? null; } },
+    URL: { createObjectURL: () => "blob:qa-photo", revokeObjectURL() {} },
+    addEventListener() {},
+    fetch: async (url, options) => {
+      const target = new URL(url, "https://sigil.mmdbkk.com");
+      const headers = new Headers(options.headers);
+      headers.set("cookie", cookie);
+      const response = await worker.fetch(new Request(target, { ...options, headers }), testEnv);
+      requests.push({ method: options.method, path: target.pathname, status: response.status });
+      return response;
+    },
+  };
+  runInNewContext(script, context);
+  const click = () => form.events.submit({ preventDefault() {} });
+  await click();
+  assert.match(status.textContent, /เพิ่มรูปปัจจุบัน/);
+  assert.equal(requests.length, 0);
+  const photo = new Blob([Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X4dsAAAAASUVORK5CYII=", "base64")], { type: "image/png" });
+  bulk.files = [photo, photo];
+  bulk.events.change({ target: bulk });
+  assert.equal(slots[0].preview.hidden, false);
+  assert.equal(slots[1].preview.hidden, false);
+  await click();
+  assert.match(status.textContent, /ได้รับโปรไฟล์และเวลาที่พร้อมแล้วครับ/);
+  assert.equal(submit.textContent, "ส่งข้อมูลแล้ว");
+  assert.equal(submit.disabled, true);
+  assert.deepEqual(requests.map(item => item.status), [201, 200, 200, 200, 200, 200]);
+  await click();
+  assert.equal(requests.length, 6, "completed form cannot submit twice");
+
+  const ownerPath = "/public/api/jobs/internal/jobs/" + id + "/candidates";
+  assert.equal((await call(testEnv, ownerPath)).status, 403);
+  const ownerHeaders = { "x-internal-token": "owner-test-token" };
+  const response = await call(testEnv, ownerPath, { headers: ownerHeaders });
+  assert.equal(response.status, 200);
+  const { candidates } = await response.json();
+  assert.equal(candidates.length, 1);
+  const candidate = candidates[0];
+  assert.equal(candidate.job_id, id);
+  assert.equal(candidate.applicant.nickname, "QA Broadcast");
+  assert.equal(candidate.applicant.line_id, "qa-broadcast");
+  assert.equal(candidate.applicant.available_at, "2026-12-18T20:00+07:00");
+  assert.equal(candidate.applicant.share_profile_consent, true);
+  assert.equal(candidate.submission_status, "submitted");
+  assert.equal(candidate.workflow_status, "candidate_pending_owner");
+  assert.equal(candidate.media_status, "media_received");
+  assert.equal(candidate.uploads.length, 2);
+  assert.equal([...testEnv.PUBLIC_ACCESS_EVIDENCE.rows.keys()].filter(key => key.includes("/private-media/")).length, 2);
+  const duplicate = await call(testEnv, "/public/api/jobs/" + id + "/interest", {
+    method: "POST", headers: { cookie }, body: { form_version: "job-interest-short-v1" },
+  });
+  assert.equal(duplicate.status, 409);
+  const decision = await call(testEnv, ownerPath + "/" + candidate.application_ref + "/decision", {
+    method: "POST", headers: ownerHeaders, body: { decision: "approve" },
+  });
+  assert.equal(decision.status, 200);
+  const outcome = await decision.json();
+  assert.equal(outcome.application.workflow_status, "owner_approved");
+  assert.deepEqual(outcome.side_effects, { model_created: false, booked: false, rated: false, customer_replied: false });
 });
 
 test("validated exact-job model handoff writes a durable privacy-safe receipt", async () => {
