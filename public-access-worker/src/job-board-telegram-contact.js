@@ -188,9 +188,17 @@ export async function syncJobBoardTelegramContact(env, context) {
 // Owner/backend projection only; never include this object in public job data.
 export async function withJobBoardTelegramContact(env, application) {
   if (!REF.test(application?.job_id || "") || !REF.test(application?.application_ref || "")) return application;
-  const saved = (await read(env, contactKey(application.job_id, application.application_ref)))?.data;
-  if (!saved) return application;
-  if (!validContact(saved, application.job_id, application.application_ref)) fail("telegram_contact_record_invalid", 503);
+  // This optional display must not make legacy applicant reads depend on a
+  // writable Telegram store. Missing or unreadable proof adds no verified label;
+  // the start/status/consume paths above keep their strict ownership checks.
+  const store = env?.PUBLIC_ACCESS_EVIDENCE;
+  if (typeof store?.get !== "function") return application;
+  let saved;
+  try {
+    const object = await store.get(contactKey(application.job_id, application.application_ref));
+    saved = object ? JSON.parse(await object.text()) : null;
+  } catch { return application; }
+  if (!validContact(saved, application.job_id, application.application_ref)) return application;
   return { ...application, notification_contact: { ...application.notification_contact, telegram: {
     verified: true, telegram_user_id: saved.telegram_user_id, telegram_username: username(saved.telegram_username) || null,
     verified_at: saved.verified_at, verification: saved.verification,

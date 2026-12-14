@@ -828,7 +828,10 @@ test("client preserves local edits on conflict and requires a deliberate choice 
   await until(() => ui.q("status").dataset.kind === "success");
   assert.equal((await viewFor(f, created.links[0])).participant.response.note, "ตัวเลือกในหน้านี้");
 
+  // Save success is shown before the payment refresh unlocks editing.
+  await until(() => !ui.q("edit").hidden && !ui.q("edit").disabled, "Edit did not become available after payment refresh");
   ui.q("edit").click();
+  assert.equal(ui.q("note").disabled, false);
   typeNote(ui, "การแก้ไขที่ยอมทิ้ง");
   const beforeNewer = await viewFor(f, created.links[0]);
   await jsonResponse(await saveFor(f, created.links[0], beforeNewer, {operation_id: "fixture-other-tab-response-two", note: "เลือกใช้คำตอบใหม่จากอีกแท็บ"}));

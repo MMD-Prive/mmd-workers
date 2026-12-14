@@ -232,3 +232,43 @@ test("pending links recheck deployment readiness while verified contact reads su
   assert.equal((await api(env, context, "status")).telegram_verified, true);
   assert.equal((await api(env, context)).connect_url, null);
 });
+
+test("optional owner contact projection never blocks legacy applicant reads when sidecar storage is absent or unreadable", async () => {
+  const { row } = await fixture();
+  for (const store of [
+    undefined,
+    { list: async () => ({ objects: [] }) },
+    { get: async () => null },
+    { get: async () => { throw Error("optional sidecar unavailable"); } },
+    { get: async () => ({ text: async () => "{malformed" }) },
+    { get: async () => ({ text: async () => JSON.stringify({ verified: true, telegram_user_id: "123456789" }) }) },
+  ]) {
+    const projected = await withJobBoardTelegramContact({ PUBLIC_ACCESS_EVIDENCE: store }, row);
+    assert.equal(projected, row);
+    assert.equal(projected.notification_contact, undefined);
+  }
+});
+
+test("a valid owner projection needs only a read binding and no signing secret or application rewrite", async () => {
+  const { env, context, bucket, row } = await fixture();
+  await consume(env, tokenOf(await api(env, context)));
+  const readOnly = { PUBLIC_ACCESS_EVIDENCE: { get: key => bucket.get(key) } };
+  const projected = await withJobBoardTelegramContact(readOnly, row);
+  assert.equal(projected.notification_contact.telegram.verified, true);
+  assert.equal(projected.notification_contact.telegram.telegram_user_id, "123456789");
+  assert.equal(row.notification_contact, undefined);
+  assert.equal(projected.identity, row.identity);
+  assert.equal(projected.uploads, row.uploads);
+});
+
+test("ignoring invalid owner display proof never relaxes applicant status or bot consumption checks", async () => {
+  const { env, context, bucket, row } = await fixture();
+  const token = tokenOf(await api(env, context));
+  await consume(env, token);
+  const key = `${ROOT}/telegram-contacts/${context.jobId}/${context.applicationRef}.json`;
+  await bucket.put(key, JSON.stringify({ ...bucket.data(key), job_id: "JOB-OTHER" }));
+  assert.equal(await withJobBoardTelegramContact(env, row), row);
+  await rejects(() => api(env, context, "status"), "telegram_contact_conflict", 409);
+  await rejects(() => api(env, context), "telegram_contact_conflict", 409);
+  await rejects(() => consume(env, token), "telegram_contact_conflict", 409);
+});

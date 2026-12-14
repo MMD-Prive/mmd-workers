@@ -185,7 +185,28 @@ test('actual canonical public20percent mint fields produce a ready checkout afte
   assert.equal(body.payment.deposit_thb, 2000); assert.equal(body.payment.balance_thb, 8000);
   assert.equal(body.payment.balance_due_when, null, 'public policy alone must not invent due terms');
   assert.equal(body.payment.checkout_url, issued.customer_payment_url);
-  assert.doesNotMatch(JSON.stringify(body), /3500|Fixture customer|Fixture model|pay_model/);
+  const {checkout_url, recovery_url, ...paymentProjection} = body.payment;
+  assert.doesNotMatch(JSON.stringify({...body, payment: paymentProjection}), /3500|Fixture customer|Fixture model|pay_model/);
+  // HMAC hex can contain "3500" by chance. Inspect the actual link claims,
+  // while keeping all non-token projection fields covered by the leak check.
+  for (const [link, path] of [[checkout_url, '/sigil/pay'], [recovery_url, '/sigil/recovery']]) {
+    const url = new URL(link);
+    assert.equal(url.origin, 'https://mmdbkk.com');
+    assert.equal(url.pathname, path);
+    assert.equal(url.hash, '');
+    assert.deepEqual([...url.searchParams.keys()], ['t']);
+    assert.equal(url.searchParams.get('t'), issued.customer_t);
+    const parts = url.searchParams.get('t').split('.');
+    assert.equal(parts.length, 2);
+    assert.match(parts[1], /^[a-f0-9]{64}$/);
+    const claims = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+    const {iat, exp, ...publicClaims} = claims;
+    assert.equal(Number.isInteger(iat), true);
+    assert.equal(Number.isInteger(exp) && exp > iat, true);
+    assert.deepEqual(publicClaims, {kind: 'customer_confirm', role: 'customer',
+      session_id: SID, payment_ref: REF, payment_type: 'deposit'});
+    assert.doesNotMatch(JSON.stringify(publicClaims), /3500|Fixture customer|Fixture model|pay_model/);
+  }
 });
 
 test('public endpoint, wrong service caller and browser amount fields are rejected before any source read', async () => {
