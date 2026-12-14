@@ -240,7 +240,8 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
     button(evidenceControls,"อัปเดตหลักฐาน",loadAutoEvidence);
     evidenceFilter.addEventListener("change",renderAutoEvidence);
     function stopAutoEvidence(){if(autoTimer!==null){clearInterval(autoTimer);autoTimer=null;}}
-    autoEvidence.addEventListener("toggle",()=>{stopAutoEvidence();if(autoEvidence.open){loadAutoEvidence();autoTimer=setInterval(()=>{if(!autoEvidence.isConnected||!autoEvidence.open||(dialog&&!dialog.open)){stopAutoEvidence();return;}if(document.visibilityState==="visible")loadAutoEvidence();},15000);}});
+    function startAutoEvidence(){stopAutoEvidence();if(!autoEvidence.open)return;loadAutoEvidence();autoTimer=setInterval(()=>{if(!autoEvidence.isConnected||!autoEvidence.open||(dialog&&!dialog.open)){stopAutoEvidence();return;}if(document.visibilityState==="visible")loadAutoEvidence();},15000);}
+    autoEvidence.addEventListener("toggle",startAutoEvidence);
     if(dialog)dialog.addEventListener("close",stopAutoEvidence);
 
     const grid = add(box, "div", undefined, "mqa__grid");
@@ -293,6 +294,7 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
         if (trigger) trigger.setAttribute("aria-current", "page");
       }
       if (!suite.length && !busy) run();
+      if(autoEvidence.open)startAutoEvidence();
     }
     async function call(options) {
       const response = await fetch(api, {credentials:"same-origin",cache:"no-store",...options});
