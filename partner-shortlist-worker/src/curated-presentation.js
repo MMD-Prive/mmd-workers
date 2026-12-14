@@ -56,7 +56,7 @@ async function read(env,h,id,required=true){
   const obj=await h.store(env).get(key(id));
   if(!obj){if(required)fail("not_found",404);return null;}
   const value=await obj.json();
-  if(value?.schema!=="mmd_curated_presentation_v1"||value.id!==id||value.audience!=="public"||!REC.test(value.clientId||"")||!REQ.test(value.requestId||"")||!Array.isArray(value.models)||!Array.isArray(value.guests)||!Array.isArray(value.receipts)||!Number.isInteger(value.revision))fail("record_unavailable",503);
+  if(value?.schema!=="mmd_curated_presentation_v1"||value.id!==id||value.audience!=="public"||!REC.test(value.recordId||"")||!REC.test(value.clientId||"")||!REQ.test(value.requestId||"")||!Array.isArray(value.models)||!Array.isArray(value.guests)||!Array.isArray(value.receipts)||!Number.isInteger(value.revision))fail("record_unavailable",503);
   return {value,etag:obj.etag};
 }
 async function save(env,h,entry,next){
@@ -72,6 +72,15 @@ async function assertSources(env,value,models=value.models){
   }));
   const data=await response.json().catch(()=>null);
   if(!response.ok||data?.ok!==true)fail(response.status===409?"source_review_required":"source_authority_unavailable",response.status===409?409:503);
+}
+async function assertRequestActive(env,value){
+  if(!env.ADMIN?.fetch)fail("request_authority_unavailable",503);
+  const response=await env.ADMIN.fetch(new Request("https://curated-selection-admin.internal/__internal/admin/curated-request-check",{
+    method:"POST",headers:{"content-type":"application/json","x-mmd-service-caller":"partner-shortlist-worker"},
+    body:JSON.stringify({record_id:value.recordId,request_id:value.requestId,canonical_client_id:value.clientId}),signal:AbortSignal.timeout(10000)
+  }));
+  const data=await response.json().catch(()=>null);
+  if(!response.ok||data?.ok!==true)fail(response.status===409||response.status===404?"link_closed":"request_authority_unavailable",response.status===409||response.status===404?410:503);
 }
 async function ownerScope(request,env,h,cookie,recordId){
   if(!REC.test(recordId||""))fail("invalid_request_scope");
@@ -150,7 +159,8 @@ async function ownerAction(request,env,h){
   if(total>MAX_PHOTOS||new Set(input.candidates.map(x=>x?.job_id+":"+x?.application_ref)).size!==input.candidates.length)fail("invalid_candidates");
   const models=[];
   for(const spec of input.candidates)models.push(await candidate(request,env,h,cookie,spec));
-  const value={schema:"mmd_curated_presentation_v1",id,clientId:scope.canonical_client_id,requestId:scope.request_id,audience:"public",state:"active",revision:1,createdAt:now(),updatedAt:now(),expiresAt:new Date(Date.now()+3*DAY).toISOString(),models,guests:[],selection:null,receipts:[]};
+  const value={schema:"mmd_curated_presentation_v1",id,recordId:scope.record_id,clientId:scope.canonical_client_id,requestId:scope.request_id,audience:"public",state:"active",revision:1,createdAt:now(),updatedAt:now(),expiresAt:new Date(Date.now()+3*DAY).toISOString(),models,guests:[],selection:null,receipts:[]};
+  await assertRequestActive(env,value);
   await assertSources(env,value);
   for(const m of models){
     for(const p of m.photos){
@@ -165,6 +175,7 @@ async function ownerAction(request,env,h){
       if(!await h.store(env).put(photoKey(id,p.id),preview.data,{onlyIf:{etagDoesNotMatch:"*"},httpMetadata:{contentType:"image/webp"},customMetadata:{sha256:p.preview.sha256,presentation_id:id}}))fail("preview_store_conflict",409);
     }
   }
+  await assertRequestActive(env,value);
   await assertSources(env,value);
   if(!await h.store(env).put(key(id),JSON.stringify(value),{onlyIf:{etagDoesNotMatch:"*"},httpMetadata:{contentType:"application/json"}}))fail("presentation_already_exists",409);
   return json({ok:true,item:ownerProjection(value)},201);
@@ -185,15 +196,24 @@ async function memberAction(input,env,h){
     const items=[];
     for(const requestId of [...new Set(input.request_ids)]){
       const entry=await read(env,h,await idFor(h,input.client_id,requestId),false);
-      if(entry&&active(entry.value)&&entry.value.clientId===input.client_id&&entry.value.requestId===requestId)items.push(summary(entry.value));
+      if(entry&&active(entry.value)&&entry.value.clientId===input.client_id&&entry.value.requestId===requestId){
+        // A stale or withdrawn photo must not be projected as a ready option.
+        try{await assertSources(env,entry.value);items.push(summary(entry.value));}
+        catch(error){if(error.status!==409)throw error;items.push({request_id:requestId,state:"review_required",selected_count:0,friend_feedback_count:0});}
+      }
     }
     return json({ok:true,items});
   }
   const id=await idFor(h,input.client_id,input.request_id),entry=await read(env,h,id),value=entry.value;
   if(value.clientId!==input.client_id||value.requestId!==input.request_id||!active(value))fail("link_closed",410);
+  await assertRequestActive(env,value);
   await assertSources(env,value);
-  if(input.action==="view")return json({ok:true,...projection(value),selection:value.selection,
-    canShare:value.models.some(m=>m.guestShare),friendFeedback:value.guests.filter(g=>g.feedback).map(g=>g.feedback)});
+  if(input.action==="view"){
+    const view=projection(value);
+    view.models=view.models.map(m=>({...m,guestShare:value.models.find(x=>x.id===m.id).guestShare===true}));
+    return json({ok:true,...view,selection:value.selection,canShare:value.models.some(m=>m.guestShare),
+      friendFeedback:value.guests.filter(g=>g.feedback).map(g=>({modelIds:g.feedback.modelIds,note:g.feedback.note,submittedAt:g.feedback.submittedAt}))});
+  }
   if(input.action==="media")return media(env,h,value,value.models,input.photo_id);
   if(input.action==="select"){
     const ids=safeIds(input.model_ids,MAX_MODELS),note=clean(input.note,1000),operation=clean(input.operation_id,100);
@@ -226,6 +246,7 @@ async function guestAction(request,env,h,parts){
   if(!active(value)||!guest||Date.parse(guest.expiresAt)<=Date.now())fail("link_closed",410);
   const models=value.models.filter(m=>m.guestShare&&guest.modelIds.includes(m.id));
   if(!models.length)fail("link_closed",410);
+  await assertRequestActive(env,value);
   await assertSources(env,value,models);
   if(action==="view"&&parts.length===2&&request.method==="GET")return json({ok:true,...projection(value,models),expiresAt:guest.expiresAt,feedback:guest.feedback});
   if(action==="media"&&parts.length===3&&request.method==="GET")return media(env,h,value,models,photoId);
