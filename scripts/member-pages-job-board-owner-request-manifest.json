@@ -1,8 +1,8 @@
 {
   "schema": "member_pages_owner_job_request_delta_v1",
   "worker": "member-pages-worker",
-  "baseline_version": "0ccc9f60-e9c2-49c9-8198-5ee85dac4a44",
-  "baseline_deployment": "eb89d18d-bdfc-48f2-8e46-77cc24caebf8",
+  "baseline_version": "430da318-25b4-4e31-acb6-3f1efd96b095",
+  "baseline_deployment": "1a74333d-1eb8-4df7-a905-b6ae0d0e84cb",
   "main_module": "model-console-live-entrypoint.js",
   "binding_count": 62,
   "source": {
@@ -10,12 +10,17 @@
     "function": "handleAdminMutationLease",
     "sha256": "66b44d7bd0639f1daeb249c06f56259dbdec97f87d4f3e2241b1978ab61b6b0a"
   },
-  "patch": {
+  "lease_handler": {
     "module": "member-reads-3522.mjs",
-    "before": "async function handleAdminMutationLease(request, env) {\n  if (!internalAuthorized(request) || !env.CUSTOMER_REQUEST_MUTATION?.idFromName || !env.CUSTOMER_REQUEST_MUTATION?.get) return fail5(404, \"NOT_FOUND\");\n  const body = await request.json().catch(() => null);\n  const recordId5 = safeText3(body?.record_id, 40);\n  const operationId = safeText3(body?.operation_id, 100);\n  if (!/^rec[A-Za-z0-9]{10,32}$/.test(recordId5) || body?.action !== \"inspect\" && !operationId || ![\"begin\", \"prepare\", \"write_started\", \"resume\", \"item_started\", \"mark_item\", \"reconcile_item\", \"finish\", \"inspect\", \"reconcile\"].includes(body?.action)) return fail5(400, \"INVALID_REQUEST\");\n  const id = env.CUSTOMER_REQUEST_MUTATION.idFromName(recordId5);\n  const response4 = await env.CUSTOMER_REQUEST_MUTATION.get(id).fetch(\"https://mutation/\" + body.action, { method: \"POST\", body: JSON.stringify({ action: body.action, operation_id: operationId, status: body.status, mutation_fingerprint: body.mutation_fingerprint, readback_verified: body.readback_verified === true, item_key: safeText3(body.item_key, 200) }) }).catch(() => null);\n  if (!response4) return fail5(503, \"REQUEST_MUTATION_UNAVAILABLE\");\n  return new Response(response4.body, { status: response4.status, headers: response4.headers });\n}",
-    "after": "async function handleAdminMutationLease(request, env) {\n  if (!internalAuthorized(request) || !env.CUSTOMER_REQUEST_MUTATION?.idFromName || !env.CUSTOMER_REQUEST_MUTATION?.get) return fail5(404, \"NOT_FOUND\");\n  const body = await request.json().catch(() => null); const recordId = safeText3(body?.record_id, 40); const operationId = safeText3(body?.operation_id, 100);\n  const ownerJobScope = body?.scope?.type === \"owner_job_request\" && typeof body.scope.job_id === \"string\" && /^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/.test(body.scope.job_id) && body.record_id === undefined;\n  if (body?.scope !== undefined && (!ownerJobScope || Object.keys(body.scope).some(key => ![\"type\", \"job_id\"].includes(key)))) return fail5(400, \"INVALID_REQUEST\");\n  if ((!ownerJobScope && !/^rec[A-Za-z0-9]{10,32}$/.test(recordId)) || (body?.action !== \"inspect\" && !operationId) || ![\"begin\", \"prepare\", \"write_started\", \"resume\", \"item_started\", \"mark_item\", \"reconcile_item\", \"finish\", \"inspect\", \"reconcile\"].includes(body?.action)) return fail5(400, \"INVALID_REQUEST\");\n  if (ownerJobScope && (![\"begin\", \"prepare\", \"write_started\", \"finish\", \"inspect\", \"reconcile\"].includes(body.action) ||\n      (body.action !== \"inspect\" && (!/^[A-Za-z0-9_-]{16,100}$/.test(operationId) || !/^[a-f0-9]{64}$/.test(body.mutation_fingerprint || \"\"))))) return fail5(400, \"INVALID_REQUEST\");\n  const id = env.CUSTOMER_REQUEST_MUTATION.idFromName(ownerJobScope ? \"owner_job_request:\" + body.scope.job_id : recordId);\n  const response = await env.CUSTOMER_REQUEST_MUTATION.get(id).fetch(\"https://mutation/\" + body.action, { method: \"POST\", body: JSON.stringify({ action: body.action, operation_id: operationId, status: body.status, mutation_fingerprint: body.mutation_fingerprint, readback_verified: body.readback_verified === true, item_key: safeText3(body.item_key, 200) }) }).catch(() => null);\n  if (!response) return fail5(503, \"REQUEST_MUTATION_UNAVAILABLE\");\n  return new Response(response.body, { status: response.status, headers: response.headers });\n}",
-    "before_sha256": "6071ba1f47b0f6d300abfbc24f521b3ff5aa10a597c5a4a2a1451554523e8724",
-    "after_sha256": "5cc166f2bd2fa65f932f4f2a12769ad5a9244cc37dcb0f629bc8704c4bca0aad"
+    "content": "async function handleAdminMutationLease(request, env) {\n  if (!internalAuthorized(request) || !env.CUSTOMER_REQUEST_MUTATION?.idFromName || !env.CUSTOMER_REQUEST_MUTATION?.get) return fail5(404, \"NOT_FOUND\");\n  const body = await request.json().catch(() => null); const recordId = safeText3(body?.record_id, 40); const operationId = safeText3(body?.operation_id, 100);\n  const ownerJobScope = body?.scope?.type === \"owner_job_request\" && typeof body.scope.job_id === \"string\" && /^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/.test(body.scope.job_id) && body.record_id === undefined;\n  if (body?.scope !== undefined && (!ownerJobScope || Object.keys(body.scope).some(key => ![\"type\", \"job_id\"].includes(key)))) return fail5(400, \"INVALID_REQUEST\");\n  if ((!ownerJobScope && !/^rec[A-Za-z0-9]{10,32}$/.test(recordId)) || (body?.action !== \"inspect\" && !operationId) || ![\"begin\", \"prepare\", \"write_started\", \"resume\", \"item_started\", \"mark_item\", \"reconcile_item\", \"finish\", \"inspect\", \"reconcile\"].includes(body?.action)) return fail5(400, \"INVALID_REQUEST\");\n  if (ownerJobScope && (![\"begin\", \"prepare\", \"write_started\", \"finish\", \"inspect\", \"reconcile\"].includes(body.action) ||\n      (body.action !== \"inspect\" && (!/^[A-Za-z0-9_-]{16,100}$/.test(operationId) || !/^[a-f0-9]{64}$/.test(body.mutation_fingerprint || \"\"))))) return fail5(400, \"INVALID_REQUEST\");\n  const id = env.CUSTOMER_REQUEST_MUTATION.idFromName(ownerJobScope ? \"owner_job_request:\" + body.scope.job_id : recordId);\n  const response = await env.CUSTOMER_REQUEST_MUTATION.get(id).fetch(\"https://mutation/\" + body.action, { method: \"POST\", body: JSON.stringify({ action: body.action, operation_id: operationId, status: body.status, mutation_fingerprint: body.mutation_fingerprint, readback_verified: body.readback_verified === true, item_key: safeText3(body.item_key, 200) }) }).catch(() => null);\n  if (!response) return fail5(503, \"REQUEST_MUTATION_UNAVAILABLE\");\n  return new Response(response.body, { status: response.status, headers: response.headers });\n}",
+    "sha256": "5cc166f2bd2fa65f932f4f2a12769ad5a9244cc37dcb0f629bc8704c4bca0aad"
+  },
+  "patch": {
+    "module": "model-console-live-entrypoint.js",
+    "before": "      const handler3522 = path === '/v1/member/payments/care-back-renewal' || request.method === 'GET' && ['/member/api/liff/profile','/api/member/app/profile','/api/member/app/dashboard','/api/member/app/membership'].includes(path) ? (await import(\"./member-reads-3522.mjs\")).default : runtime_index_default2;",
+    "after": "      const handler3522 = request.method === 'POST' && url2.hostname === 'member-pages-worker.internal' && url2.pathname === '/__internal/admin/my-mmd/customer-request-mutation' || path === '/v1/member/payments/care-back-renewal' || request.method === 'GET' && ['/member/api/liff/profile','/api/member/app/profile','/api/member/app/dashboard','/api/member/app/membership'].includes(path) ? (await import(\"./member-reads-3522.mjs\")).default : runtime_index_default2;",
+    "before_sha256": "81fc254b5ba5ad419f8f40abcaa1d0286b123504b8931ec015281fc9c56576b6",
+    "after_sha256": "6f7672b23e46f6c236b78b062f4865ba39e8d9149645c35d917cc884b5524ed5"
   },
   "modules": [
     {
@@ -325,18 +330,18 @@
     {
       "name": "member-reads-3522.mjs",
       "content_type": "application/javascript+module",
-      "before_bytes": 2570302,
+      "before_bytes": 2571043,
       "after_bytes": 2571043,
-      "before_sha256": "e33137803dbf22e7b40365d8ceff520d8b6d97bd28c1d8345f865b8c9c7162f7",
+      "before_sha256": "f1c654401f3378eff1a6fdb15d9fb47e80cf61497504ef179bc12130840f6000",
       "after_sha256": "f1c654401f3378eff1a6fdb15d9fb47e80cf61497504ef179bc12130840f6000"
     },
     {
       "name": "model-console-live-entrypoint.js",
       "content_type": "application/javascript+module",
       "before_bytes": 5487026,
-      "after_bytes": 5487026,
+      "after_bytes": 5487181,
       "before_sha256": "8fa5a6464001319ca3270d676466f8c53bb0263da339a65f3360ba3e302dd438",
-      "after_sha256": "8fa5a6464001319ca3270d676466f8c53bb0263da339a65f3360ba3e302dd438"
+      "after_sha256": "5073933513e6ca671b8a64d9e2b94c59d9f5fd65c6e2f6bce32e5a3db158ea66"
     },
     {
       "name": "model-console-live-entrypoint.js.map",

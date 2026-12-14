@@ -35,7 +35,7 @@ test('manifest fixes the reviewed live artifact and the raw source maps exactly 
   assert.equal(pinned.modules.filter(p => p.before_sha256 !== p.after_sha256).length, 1);
   const part = pinned.modules.find(p => p.name === PATCH_MODULE);
   assert.equal(part.before_sha256, BASE_MODULE_SHA256); assert.equal(part.after_sha256, CANDIDATE_MODULE_SHA256);
-  assert.equal(mapReviewedSource(source), pinned.patch.after);
+  assert.equal(mapReviewedSource(source), pinned.lease_handler.content);
   assert.throws(() => mapReviewedSource(source.replace('owner_job_request', 'other_job_request')), /source function drift/);
   assert.throws(() => readOwnerJobRequestManifest(Buffer.from(JSON.stringify({ ...pinned, binding_count: 61 }))), /manifest drift/);
 });
