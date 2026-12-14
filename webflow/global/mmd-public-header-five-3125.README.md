@@ -14,14 +14,14 @@ Only `/`, `/profiles`, `/booking`, `/pay/membership`, and `/hall` can install it
 - Keep the header visible while a menu is open or a header control has keyboard-visible focus. Pointer focus on a closed menu does not disable auto-hide.
 - Reveal on keyboard focus. Escape closes and returns focus; outside pointer interaction or a menu link closes the menu using its existing handler.
 - Bound all menu panels to the visual viewport, with internal scrolling and safe-area allowance. Respect reduced-motion preference.
-- Apply a route-gated document scroll offset using the actual compact height. Header stacking stays below ordinary page overlays and native modal dialogs.
+- Apply a route-gated document scroll offset using the actual compact height. The Booking header anchor uses an explicit measured scroll destination and focuses the request section, avoiding the older Webflow delegated smooth-scroll conflict. Protect header and menu text from the Membership page's inherited colors. Header stacking stays below ordinary page overlays and native modal dialogs.
 
 The script does not read identity/session storage, make API requests, change payment or booking authority, or modify Worker routing.
 
 ## Source and Webflow binding
 
-Immutable LV3 source commit: `c7a2757a324503fac60f58ab067b98e14f7ef9a0`.
-SHA-384: `sha384-5qi5ynJ+0qDOVScTVSct4h8MUOM2wHTrUxm5t5fXAimZ/Wy06w+ooSNa1Ap/g285`.
+Immutable LV3 source commit: `60a64ba395189f5cf5d8a88f09151734a8ee06ba`.
+SHA-384: `sha384-CoxFRYVWpiHzXI8o5WdO1Fxw7JorER6dyooX5hMXVGtOh5mbNCit2ZqUC5HIHJ5z`.
 
 Exactly one external script is referenced inside each of the five page Footer blocks, bounded by `MMD_PUBLIC_HEADER_FIVE_3125_START` and `MMD_PUBLIC_HEADER_FIVE_3125_END`. Replace only the source pin and integrity value inside those existing markers. Do not add a second script or overwrite the Site Global Head/Footer. The optional registered-script record is metadata only and is not site-applied.
 
