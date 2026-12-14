@@ -77,7 +77,8 @@ function startSmartHeader(bar){
  menuObserver.observe(details||trigger||bar,{attributes:true,attributeFilter:["aria-expanded","open"]});
  bar.addEventListener("focusin",()=>{show();reset()});
  bar.addEventListener("click",event=>{
-  const link=event.target.closest("a[href]");if(!link)return;
+  const link=event.target.closest("a[href]");
+  if(!link||event.defaultPrevented||event.button>0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
   closeMenu();
   // Webflow's delegated smooth-scroll handler conflicts with the fixed Booking nav.
   if(p==="/booking"&&link.getAttribute("href")==="#mmd-request"){
