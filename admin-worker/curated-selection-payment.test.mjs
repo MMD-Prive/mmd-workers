@@ -156,6 +156,9 @@ test('actual canonical public20percent mint fields produce a ready checkout afte
   const result = await handleCanonicalConfirmLink(new Request('https://payments.internal/v1/confirm/link', {
     method: 'POST', headers: {'content-type': 'application/json', 'x-internal-token': 'synthetic-mint-service'},
     body: JSON.stringify({session_id: SID, payment_ref: REF, client_name: 'Fixture customer', model_name: 'Fixture model',
+      // The owner explicitly selected Public Money in Create Job. Deposit
+      // pricing is independent and must not assign this compensation lane.
+      model_work_lane: 'public_model',
       job_type: 'dinner', job_date: '2026-12-14', start_time: '19:00', end_time: '22:00', location_name: 'Bangkok',
       amount_thb: 10000, pay_model_thb: 3500, payment_type: 'deposit', deposit_policy: 'public_model_v1'}),
   }), mintEnv);
@@ -168,6 +171,7 @@ test('actual canonical public20percent mint fields produce a ready checkout afte
   f.state.session = writes.get('sessions');
   f.state.payments = [writes.get('payments')];
   f.state.token = issued.customer_t;
+  assert.equal(f.state.session.fields.fldzYGziqLqTQaoaK, 'public_model');
   assert.equal(f.state.session.fields[F.sessionStatus], 'Pending');
   assert.equal(f.state.session.fields.fldTY5lE6m0kQf72n, 'pending');
   assert.equal(f.state.session.fields.fldEcDkF7CH9VixWM, f.state.session.fields.fldwl9Gs5tYlXG5ls);
@@ -245,14 +249,16 @@ test('unbound and ambiguous Sessions never receive a checkout', async () => {
   }
 });
 
-test('30percent, travel/gross-basis mismatch, held/private or cancelled quotes cannot be labelled20/80', async () => {
-  for (const kind of ['30percent', 'total-mismatch', 'held', 'cancelled', 'private', 'unsafe-link', 'model-link']) {
+test('30percent, travel/gross-basis mismatch, held/private, review-required or cancelled quotes cannot be labelled20/80', async () => {
+  for (const kind of ['30percent', 'total-mismatch', 'held', 'cancelled', 'private', 'needs-review', 'unknown-lane', 'unsafe-link', 'model-link']) {
     const f = await fixture();
     if (kind === '30percent') {f.state.quote.deposit_due_thb = 3000; f.state.quote.balance_thb = 7000; f.state.syncQuote();}
     if (kind === 'total-mismatch') f.state.session.fields[F.total] = 10500;
     if (kind === 'held') for (const field of ['fldEcDkF7CH9VixWM', 'fldwl9Gs5tYlXG5ls']) f.state.session.fields[field] += '\n[MMD_JOB_HOLD_V1] {}';
     if (kind === 'cancelled') f.state.session.fields[F.sessionStatus] = 'Cancelled';
     if (kind === 'private') f.state.session.fields.fldzYGziqLqTQaoaK = 'private_model';
+    if (kind === 'needs-review') f.state.session.fields.fldzYGziqLqTQaoaK = 'needs_review';
+    if (kind === 'unknown-lane') f.state.session.fields.fldzYGziqLqTQaoaK = 'unrecognized';
     if (kind === 'unsafe-link') f.state.session.fields.fldi9ZdoiUXzSv1rI = 'https://example.com/sigil/confirm/job-confirmation?t=' + TOKEN;
     if (kind === 'model-link') f.state.session.fields.fldi9ZdoiUXzSv1rI = 'https://mmdbkk.com/sigil/confirm/job-model?t=' + TOKEN;
     const res = await f.check(); assert.equal(res.status, 409, kind);

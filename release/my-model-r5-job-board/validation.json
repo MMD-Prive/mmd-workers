@@ -39,6 +39,20 @@
       "failed": 0,
       "skipped": 0,
       "command": "node --test model-r5-staging-worker/test/job-board-to-console.test.mjs public-access-worker/test/model-r5-navigation.test.mjs"
+    },
+    {
+      "name": "curated_checkout_lane_follow_up",
+      "passed": 23,
+      "failed": 0,
+      "skipped": 0,
+      "command": "node --experimental-global-webcrypto --test admin-worker/curated-selection-payment.test.mjs payments-worker/model-work-lane.test.mjs"
+    },
+    {
+      "name": "existing_workerd_r2_runtime",
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "command": "npm test --prefix public-access-worker/test-runtime"
     }
   ],
   "build": {

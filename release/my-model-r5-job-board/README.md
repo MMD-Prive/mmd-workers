@@ -22,6 +22,8 @@ The original r5 images, fonts, four-item dock and operational Console are reused
 | Canonical Create Job and Payments contracts | 130 / 130, no skips | `npm run test:create-job-runtime` |
 | Public Job Board, forms, attachments, Curated, Telegram and handoff contracts | 122 / 122, no skips | Public suite plus Admin handoff and shared Board links tests |
 | Integration and r5 Public tests after rebasing onto Curated #3618 (`ef949e6b`) | 14 / 14, no skips | `job-board-to-console.test.mjs` and `model-r5-navigation.test.mjs` |
+| Curated checkout and compensation-lane follow-up | 23 / 23, no skips | Explicit approved-lane mint fixture plus rejection of review-required/unknown lanes |
+| Existing workerd/R2 runtime | 1 / 1, no skips | Runtime module manifest includes the two new navigation modules |
 
 These suites overlap; their counts are not a claim of distinct end-to-end cases. Test commands and build digests are recorded in `validation.json`.
 
