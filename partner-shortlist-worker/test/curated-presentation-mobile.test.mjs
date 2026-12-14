@@ -28,7 +28,7 @@ async function uiFixture(t, state = projection(), options = {}) {
   const key = 'mmd-curated-selection:' + ID + ':' + state.participant.id;
   const console = new VirtualConsole(); console.on('jsdomError', error => errors.push(error));
   const dom = new JSDOM(curatedPresentationPage('test-nonce', 'https://approved.example/logo.svg'), {
-    url: ORIGIN + '/partner/models?curated=selection#p=' + ID + '&u=' + state.participant.id + '&t=' + token,
+    url: options.hashless ? ORIGIN + '/partner/models?curated=selection&p=' + ID + '&u=' + state.participant.id : ORIGIN + '/partner/models?curated=selection#p=' + ID + '&u=' + state.participant.id + '&t=' + token,
     runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: console,
     beforeParse(window) {
       Object.defineProperty(window, 'crypto', {value: globalThis.crypto}); window.AbortController = AbortController;
@@ -49,7 +49,7 @@ async function uiFixture(t, state = projection(), options = {}) {
           assert.equal(state.participant.role, 'primary');
           return Response.json({ok: true, revision: state.participant.revision, selectionVersion: state.selectionVersion, friendSelectionAt: state.deadlines.friendSelectionAt, links: clone(links)});
         }
-        if (action === 'payment') return Response.json({ok: true, payment: {status: 'awaiting_quote', can_pay: false}});
+        if (action === 'payment') return Response.json({ok: true, payment: options.payment || {status: 'awaiting_quote', can_pay: false}});
         assert.ok(body); assert.equal(body.selection_version, state.selectionVersion);
         if (receipts.has(body.operation_id)) {
           const receipt = receipts.get(body.operation_id);
@@ -101,13 +101,15 @@ async function uiFixture(t, state = projection(), options = {}) {
     },
   });
   const q = id => dom.window.document.getElementById(id);
-  await until(() => !q('workspace').hidden);
+  await until(() => options.gated ? q('gate-copy').textContent.includes('หมดอายุ') : !q('workspace').hidden);
   t.after(async () => { dom.window.dispatchEvent(new dom.window.PageTransitionEvent('pagehide')); await new Promise(resolve => setImmediate(resolve)); dom.window.close(); });
-  return {dom, window: dom.window, q, calls, errors, state, key, receipts, links, contacts, nativeShares, clipboardWrites,
+  return {dom, window: dom.window, q, calls, errors, state, key, token, receipts, links, contacts, nativeShares, clipboardWrites,
     posts: action => calls.filter(call => call.body && (!action || call.action === action)),
     pick: index => dom.window.document.querySelector('[data-choose="' + MODEL[index] + '"]').click(),
     star: index => dom.window.document.querySelector('[data-star="' + MODEL[index] + '"]').click(),
     fill: (id, value) => { q(id).value = value; q(id).dispatchEvent(new dom.window.Event('input', {bubbles: true})); },
+    step: () => Number(dom.window.document.querySelector('[data-journey-step]:not([hidden])')?.dataset.journeyStep),
+    next: () => q('review').click(), back: () => q('step-back').click(),
     refresh: () => dom.window.document.dispatchEvent(new dom.window.Event('visibilitychange'))};
 }
 
@@ -304,4 +306,62 @@ test('unknown profile save keeps an in-memory retry with the same operation, the
   ui.q('submit').click(); await until(() => ui.q('status').dataset.kind === 'success');
   assert.deepEqual(ui.posts('save')[1].body, ui.posts('save')[0].body); assert.equal(ui.state.participant.revision, 1); assert.equal(ui.q('respondent-contact').value, '');
   assert.deepEqual(ui.errors, []);
+});
+
+test('one-panel journey navigates without mutations and preserves dirty rankings and private profile edits', async t => {
+  const ui = await uiFixture(t, projection('participant'));
+  const shown = () => [...ui.window.document.querySelectorAll('[data-journey-step]')].filter(panel => !panel.hidden);
+  assert.equal(ui.step(), 0); assert.equal(shown().length, 1); assert.equal(ui.q('step-back').hidden, true);
+  ui.next(); assert.equal(ui.step(), 1); assert.equal(ui.window.document.activeElement.id, 'heading');
+  ui.next(); assert.equal(ui.step(), 2); assert.equal(ui.window.document.activeElement.id, 'models-heading');
+  assert.equal(ui.posts().length, 0); ui.pick(0); assert.equal(ui.step(), 2);
+  ui.next(); assert.equal(ui.step(), 3); assert.equal(ui.window.document.activeElement.id, 'answers-heading');
+  ui.fill('note', 'ความเห็นที่ยังไม่ส่ง'); ui.fill('respondent-nickname', 'เพื่อนสาธิต'); ui.fill('respondent-contact', '@journey_private');
+  ui.q('contact-permission').checked = true; ui.q('contact-permission').dispatchEvent(new ui.window.Event('change'));
+  ui.back(); assert.equal(ui.step(), 2); ui.pick(1); ui.next();
+  assert.equal(ui.q('note').value, 'ความเห็นที่ยังไม่ส่ง'); assert.equal(ui.q('respondent-contact').value, '@journey_private'); assert.equal(ui.q('contact-permission').checked, true);
+  assert.match(ui.q('ranked').textContent, /ตัวอย่าง 1/); assert.match(ui.q('ranked').textContent, /ตัวอย่าง 2/);
+  ui.refresh(); await until(() => ui.calls.filter(call => call.action === 'view').length === 2 && !ui.q('submit').disabled);
+  assert.equal(ui.step(), 3); assert.equal(shown().length, 1); assert.equal(ui.posts().length, 0);
+  assert.equal(ui.window.sessionStorage.getItem(ui.key + ':step'), '3');
+  for (let index = 0; index < ui.window.sessionStorage.length; index++) assert.equal(ui.window.sessionStorage.getItem(ui.window.sessionStorage.key(index)).includes('@journey_private'), false);
+  ui.q('submit').click(); await until(() => ui.q('status').dataset.kind === 'success');
+  assert.equal(ui.step(), 3); assert.deepEqual(ui.posts('save')[0].body.model_ids, MODEL.slice(0, 2)); assert.equal(ui.q('respondent-contact').value, '');
+  assert.deepEqual(ui.errors, []);
+});
+
+test('scoped step restores on hashless reload; fresh invitations start Intro and pending star retry stays reachable', async t => {
+  const state = projection('participant'); let lose = true;
+  const first = await uiFixture(t, state, {loseOnce: action => action === 'stars' && lose && (lose = false, true)});
+  first.next(); first.next(); first.star(0); await until(() => first.q('status').dataset.kind === 'error');
+  assert.equal(first.step(), 2); assert.equal(first.q('workflow-retry').closest('[data-journey-step]'), null);
+  const sent = first.posts('stars')[0].body, storage = Object.fromEntries(Array.from({length: first.window.sessionStorage.length}, (_, index) => {const key=first.window.sessionStorage.key(index);return [key,first.window.sessionStorage.getItem(key)];}));
+  const reloaded = await uiFixture(t, state, {hashless: true, storage, receipts: first.receipts});
+  assert.equal(reloaded.step(), 2); assert.equal(reloaded.posts().length, 0);
+  reloaded.next(); assert.equal(reloaded.step(), 3); reloaded.back(); assert.equal(reloaded.step(), 2);
+  reloaded.q('workflow-retry').click(); await until(() => reloaded.q('status').dataset.kind === 'success');
+  assert.deepEqual(reloaded.posts('stars')[0].body, sent); assert.equal(reloaded.step(), 2);
+  const fresh = await uiFixture(t, state, {storage}); assert.equal(fresh.step(), 0); assert.equal(fresh.window.sessionStorage.getItem(fresh.key + ':step'), '0');
+  const other = await uiFixture(t, projection(), {storage}); assert.equal(other.step(), 0);
+  assert.deepEqual(first.errors, []); assert.deepEqual(reloaded.errors, []); assert.deepEqual(fresh.errors, []); assert.deepEqual(other.errors, []);
+});
+
+test('step navigation remains available for deadline, Final and payment-locked read-only views without bypassing access', async t => {
+  for (const mode of ['deadline', 'final', 'payment']) {
+    const state = projection(); state.participant.status = 'submitted';
+    state.participant.response = {modelIds:[MODEL[0]],noMatch:false,note:'',selectionVersion:1,submittedAt:new Date().toISOString()};
+    if (mode === 'deadline') state.deadlines.customerReturnAt = new Date(Date.now()-1000).toISOString();
+    if (mode === 'final') state.finalization = {id:'e'.repeat(32),finalizedAt:new Date().toISOString(),deliveryStatus:'delivered'};
+    const payment = {status:'paid',stage:'paid',currency:'THB',session_id:'demo-session',total_thb:10000,deposit_thb:2000,balance_thb:8000,remaining_thb:0,verified_paid_thb:10000,balance_due_when:null,can_pay:false,recovery_url:ORIGIN+'/sigil/recovery?t=demo-recovery',checkout_url:null};
+    const ui = await uiFixture(t,state,mode === 'payment' ? {payment} : {});
+    if (mode === 'payment') await until(()=>ui.q('payment-summary').textContent.includes('ยอดงานครบแล้ว'));
+    ui.next();ui.next();ui.next();assert.equal(ui.step(),3);assert.equal(ui.q('submit').disabled,true);
+    assert.equal(ui.q('edit').disabled || ui.q('edit').hidden,true);
+    if (mode === 'payment') {assert.equal(ui.q('payment-recovery').hidden,false);assert.equal(ui.q('payment-recovery').getAttribute('href'),payment.recovery_url);}
+    if (mode === 'final') assert.match(ui.q('final-state').textContent,/ยืนยันตัวเลือกสุดท้ายแล้ว/);
+    ui.back();assert.equal(ui.step(),2);ui.back();assert.equal(ui.step(),1);ui.back();assert.equal(ui.step(),0);assert.equal(ui.posts().length,0);assert.deepEqual(ui.errors,[]);
+  }
+  const expired = projection();expired.expiresAt = new Date(Date.now()-1000).toISOString();
+  const blocked = await uiFixture(t,expired,{gated:true});blocked.next();blocked.back();
+  assert.equal(blocked.q('workspace').hidden,true);assert.equal(blocked.q('sticky').hidden,true);assert.equal(blocked.posts().length,0);assert.deepEqual(blocked.errors,[]);
 });
