@@ -156,3 +156,125 @@ test('actual owner review script renders contact attachments with literal filena
  assert.equal(created.some(n=>n.innerHTML.includes('<img src=x')),false);
  assert.match(controls['#jb-results'].textContent,/ห้ามใช้เพื่อเสนอโปรไฟล์แก่ลูกค้า/);
 });
+
+async function entrySettingsFixture({ world='public', mode, save, read, candidates, markup=jobBoardCandidateReview() }={}) {
+ const { JSDOM }=await import('jsdom');
+ let job={id:'JOB-20261214-4B0C9E512589',updated_at:'2026-12-14T12:00:00.000Z',status:'published',broadcast_url:'https://mmdbkk.com/j/4B0C9E512589',public:{world,listing_kind:'job',title:'งานเดิม',...(mode?{application_entry_mode:mode}:{})}};
+ const calls=[];
+ const dom=new JSDOM(markup,{url:'https://mmdbkk.com/internal/admin/jobs/job-board?job_id='+job.id,runScripts:'dangerously',beforeParse(window){window.fetch=async(url,options)=>{
+  calls.push({url,options});assert.equal(options.credentials,'same-origin');
+  if(options.method==='POST'){
+   assert.equal(url,'/v1/admin/jobs/broadcast/'+job.id+'/entry-mode');
+   const body=JSON.parse(options.body);assert.equal(body.expected_updated_at,job.updated_at);
+   const next={...job,updated_at:'2026-12-14T12:01:00.000Z',public:{...job.public,application_entry_mode:body.application_entry_mode}};
+   if(save)return save({job,next,commit:()=>{job=next;}});
+   job=next;return Response.json({ok:true,job});
+  }
+  if(url.endsWith('/candidates'))return candidates?candidates({job}):Response.json({ok:true,job,candidates:[]});
+  assert.equal(url,'/v1/admin/jobs/broadcast/'+job.id);
+  if(read)return read({job});
+  return Response.json({ok:true,job});
+ }}});
+ const q=selector=>dom.window.document.querySelector(selector);
+ for(let n=0;n<50&&q('#jb-entry-settings').hidden;n++)await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(q('#jb-entry-settings').hidden,false);
+ const choose=mode=>{q('#jb-entry-mode').value=mode;q('#jb-entry-mode').dispatchEvent(new dom.window.Event('change'));};
+ return {dom,q,calls,choose,job:()=>job};
+}
+
+test('owner can switch an existing broadcast to backup and back through the rendered control without replacing its link',async()=>{
+ const f=await entrySettingsFixture();try{
+  assert.equal(f.q('#jb-entry-mode').value,'my_model');assert.equal(f.q('#jb-entry-save').disabled,true);
+  assert.equal(f.q('#jb-entry-settings').open,false);
+  f.choose('direct');assert.equal(f.q('#jb-entry-save').disabled,false);await f.q('#jb-entry-save').onclick();
+  assert.equal(f.job().public.application_entry_mode,'direct');assert.equal(f.q('#jb-entry-link').href,'https://mmdbkk.com/j/4B0C9E512589');
+  assert.match(f.q('#jb-entry-status').textContent,/บันทึกแล้ว/);assert.match(f.q('#jb-entry-current').textContent,/ส่งตรงผ่าน Job Board/);
+  f.choose('my_model');await f.q('#jb-entry-save').onclick();
+  assert.equal(f.job().public.application_entry_mode,'my_model');assert.equal(f.calls.filter(c=>c.options.method==='POST').length,2);
+ }finally{f.dom.window.close();}
+});
+
+test('owner recovers an ambiguous saved mode by readback and never automatically resends the mutation',async()=>{
+ const f=await entrySettingsFixture({save:({commit})=>{commit();throw Error('connection_lost');}});try{
+  f.choose('direct');await f.q('#jb-entry-save').onclick();
+  assert.equal(f.calls.filter(c=>c.options.method==='POST').length,1);
+  assert.equal(f.q('#jb-entry-mode').value,'direct');assert.match(f.q('#jb-entry-status').textContent,/บันทึกแล้ว/);
+ }finally{f.dom.window.close();}
+});
+
+test('owner refreshes a conflicting mode instead of silently overwriting another update',async()=>{
+ const f=await entrySettingsFixture({save:()=>Response.json({ok:false,error:'job_entry_mode_conflict'},{status:409})});try{
+  f.choose('direct');await f.q('#jb-entry-save').onclick();
+  assert.equal(f.q('#jb-entry-mode').value,'my_model');assert.match(f.q('#jb-entry-status').textContent,/แก้ไขล่าสุด/);
+  assert.equal(f.calls.filter(c=>c.options.method==='POST').length,1);
+ }finally{f.dom.window.close();}
+});
+
+test('Private mode remains visibly MY MODEL and the rendered control cannot submit a direct switch',async()=>{
+ const f=await entrySettingsFixture({world:'private'});try{
+  assert.equal(f.q('#jb-entry-mode').disabled,true);assert.equal(f.q('#jb-entry-save').disabled,true);
+  assert.match(f.q('#jb-entry-hint').textContent,/ยืนยันตัวตน/);
+  f.choose('direct');await f.q('#jb-entry-save').onclick();
+  assert.equal(f.calls.filter(c=>c.options.method==='POST').length,0);
+ }finally{f.dom.window.close();}
+});
+
+test('clearing the selected job hides its mutation control and cancels an older pending read',async()=>{
+ let count=0,release;
+ const f=await entrySettingsFixture({candidates:({job})=>{
+  if(++count===1)return Response.json({ok:true,job,candidates:[]});
+  return new Promise(resolve=>{release=()=>resolve(Response.json({ok:true,job,candidates:[]}));});
+ }});try{
+  f.choose('direct');
+  f.q('#jb-select').value='';f.q('#jb-select').onchange();
+  assert.equal(f.q('#jb-entry-settings').hidden,true);
+  await f.q('#jb-entry-save').onclick();
+  assert.equal(f.calls.filter(c=>c.options.method==='POST').length,0);
+  f.q('#jb-id').value=f.job().id;f.q('#jb-search').onsubmit({preventDefault(){}});
+  assert.equal(typeof release,'function');
+  f.q('#jb-select').value='';f.q('#jb-select').onchange();
+  release();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(f.q('#jb-entry-settings').hidden,true);
+  assert.match(f.q('#jb-status').textContent,/เลือกงาน/);
+  await f.q('#jb-entry-save').onclick();
+  assert.equal(f.calls.filter(c=>c.options.method==='POST').length,0);
+ }finally{f.dom.window.close();}
+});
+
+test('a read started during a mode change cannot restore the old mode after the save completes',async()=>{
+ let count=0,releaseRead,releaseSave;
+ const f=await entrySettingsFixture({
+  candidates:({job})=>{
+   if(++count!==2)return Response.json({ok:true,job,candidates:[]});
+   return new Promise(resolve=>{releaseRead=()=>resolve(Response.json({ok:true,job,candidates:[]}));});
+  },
+  save:({next,commit})=>new Promise(resolve=>{releaseSave=()=>{commit();resolve(Response.json({ok:true,job:next}));};}),
+ });try{
+  f.choose('direct');const saving=f.q('#jb-entry-save').onclick();
+  f.q('#jb-search').onsubmit({preventDefault(){}});
+  assert.equal(typeof releaseRead,'function');assert.equal(typeof releaseSave,'function');
+  releaseSave();await saving;
+  assert.equal(count,3,'refresh the selected job after its concurrent save');
+  assert.equal(f.q('#jb-entry-mode').value,'direct');
+  releaseRead();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(f.q('#jb-entry-mode').value,'direct');
+  assert.match(f.q('#jb-entry-status').textContent,/บันทึกแล้ว/);
+  assert.equal(f.calls.filter(c=>c.options.method==='POST').length,1);
+ }finally{f.dom.window.close();}
+});
+
+test('bundled Internal Job Board mounts both mode controls and saves through the emitted review script',async()=>{
+ const {build}=await import('esbuild');const {fileURLToPath}=await import('node:url');
+ const built=await build({entryPoints:[fileURLToPath(new URL('../../immigrate-worker/src/internal-pages.ts',import.meta.url))],bundle:true,format:'esm',platform:'browser',target:'es2022',keepNames:true,write:false});
+ const compiled=await import('data:text/javascript;base64,'+Buffer.from(built.outputFiles[0].text).toString('base64'));
+ const markup=await compiled.renderJobBoardPage().text();
+ const f=await entrySettingsFixture({markup});try{
+  assert.equal(f.q('#job-board-entry-mode').value,'my_model');
+  assert.equal(f.q('#jb-entry-mode').value,'my_model');
+  f.choose('direct');await f.q('#jb-entry-save').onclick();
+  assert.equal(f.q('#jb-entry-mode').value,'direct');
+  assert.equal(f.q('#jb-entry-link').href,'https://mmdbkk.com/j/4B0C9E512589');
+  assert.equal(f.q('#job-board-entry-mode').value,'my_model','existing-job control does not change the new-job composer');
+  assert.match(f.q('#jb-entry-status').textContent,/บันทึกแล้ว/);
+ }finally{f.dom.window.close();}
+});

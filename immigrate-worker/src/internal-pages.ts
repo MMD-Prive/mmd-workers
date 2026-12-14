@@ -253,6 +253,10 @@ const jobBoardScript = `(() => {
   const publishButton = $("job-board-publish");
   const copyButton = $("job-board-copy");
   const openButton = $("job-board-open");
+  const entryMode = $("job-board-entry-mode");
+  const worldSelect = $("job-board-world");
+  const listingKind = $("job-board-kind");
+  let entryModeChosen = false;
   let broadcastLink = "";
   let boardDestination = "";
 
@@ -263,7 +267,18 @@ const jobBoardScript = `(() => {
     if (raw === "job_board_text_required") return "ใส่รายละเอียดงานก่อน";
     if (raw === "job_board_text_too_long") return "รายละเอียดงานยาวเกิน 1,000 ตัวอักษร";
     if (raw === "owner_admin_session_required") return "Session เจ้าของหมดอายุ · Login ใหม่";
+    if (raw === "job_entry_mode_private_requires_my_model") return "งาน Private ใช้ MY MODEL เพื่อยืนยันตัวตน";
     return raw || "job board unavailable";
+  }
+
+  function refreshEntryMode() {
+    const privateJob = worldSelect.value === "private";
+    entryMode.disabled = privateJob;
+    if (privateJob) entryMode.value = "my_model";
+    else if (!entryModeChosen) entryMode.value = listingKind.value === "recruitment" ? "direct" : "my_model";
+    $("job-board-entry-hint").textContent = privateJob
+      ? "งาน Private ใช้ MY MODEL เพื่อยืนยันตัวตน"
+      : entryMode.value === "direct" ? "รับข้อมูลและรูปผ่านหน้า Job Board เข้าคิวผู้สนใจงานนี้" : "เปิดผ่าน MY MODEL ตามเส้นทางเดิม";
   }
 
   async function publishBoard(event) {
@@ -285,6 +300,7 @@ const jobBoardScript = `(() => {
       category: "owner_broadcast",
       board_text: boardText,
       listing_kind: text(data.get("listing_kind")) === "recruitment" ? "recruitment" : "job",
+      application_entry_mode: world === "private" ? "my_model" : entryMode.value === "direct" ? "direct" : "my_model",
       customer_gender: text(data.get("customer_gender")) || "unspecified",
       customer_count: Math.max(1, Number(data.get("customer_count")) || 1),
       budget_disclosure_approved: world === "private" && data.get("budget_disclosure_approved") === "on",
@@ -331,6 +347,10 @@ const jobBoardScript = `(() => {
   }
 
   form.addEventListener("submit", publishBoard);
+  entryMode.addEventListener("change", function() { entryModeChosen = true; refreshEntryMode(); });
+  worldSelect.addEventListener("change", refreshEntryMode);
+  listingKind.addEventListener("change", refreshEntryMode);
+  refreshEntryMode();
   copyButton.addEventListener("click", async function() {
     if (!broadcastLink) return;
     const originalLabel = copyButton.dataset.copyLabel || copyButton.textContent || "Copy Link";
@@ -373,9 +393,10 @@ export function renderJobBoardPage(): Response {
     <form class="card" id="job-board-form" style="margin-top:12px">
       <div class="jb-section-heading"><span class="label">ประกาศงาน</span><h2>สร้างประกาศ</h2></div>
       <div class="form">
-        <label class="field wide jb-kind"><span>ประเภทประกาศ</span><select name="listing_kind"><option value="job">มีคำขอจากลูกค้า · กำลังเลือกคน</option><option value="recruitment">เปิดรับโมเดลใหม่ · รอจับคู่งาน</option></select></label>
-        <label class="field jb-world"><span>Public / Private</span><select name="world"><option value="public">Public · MMD</option><option value="private">Private · SIGIL</option></select></label>
+        <label class="field wide jb-kind"><span>ประเภทประกาศ</span><select id="job-board-kind" name="listing_kind"><option value="job">มีคำขอจากลูกค้า · กำลังเลือกคน</option><option value="recruitment">เปิดรับโมเดลใหม่ · รอจับคู่งาน</option></select></label>
+        <label class="field jb-world"><span>Public / Private</span><select id="job-board-world" name="world"><option value="public">Public · MMD</option><option value="private">Private · SIGIL</option></select></label>
         <label class="field jb-media-count"><span>จำนวนรูปที่แนะนำ</span><input class="input" name="media_count" type="number" min="1" max="8" value="8"></label>
+        <label class="field wide jb-entry-mode"><span>ช่องทางส่งงานจากลิงก์ Broadcast</span><select id="job-board-entry-mode" name="application_entry_mode" aria-describedby="job-board-entry-hint"><option value="my_model">ผ่าน MY MODEL</option><option value="direct">Job Board โดยตรง (สำรอง)</option></select><small class="hint" id="job-board-entry-hint">เปิดผ่าน MY MODEL ตามเส้นทางเดิม</small></label>
         <label class="field jb-title"><span>หัวข้อ</span><input class="input" name="title" maxlength="160" placeholder="งานกินข้าว · สุขุมวิท · งานลับ"></label>
         <label class="field jb-compensation"><span>ค่าตอบแทน (ถึงตัว)</span><input class="input" name="compensation" maxlength="120" placeholder="12,000"></label>
         <label class="field jb-date"><span>วันที่</span><input class="input" name="date" maxlength="80" placeholder="พฤ 1 ต.ค. 69"></label>

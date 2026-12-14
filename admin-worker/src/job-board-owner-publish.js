@@ -1,3 +1,5 @@
+import { resolveJobBoardEntryMode } from "../../shared/job-board-entry-mode.mjs";
+
 export const ADMIN_JOB_BOARD_PUBLISH_PATH = "/v1/admin/job-board/publish";
 const CUSTOMER_GENDERS = new Set(["male", "female", "couple", "mixed", "unspecified"]);
 
@@ -38,11 +40,18 @@ export function normalizePublishInput(body = {}) {
     : /🔐|ความลับ|confidential/i.test(boardText);
   const compensation = clean(body.compensation || body.budget_text || "", 120);
   const customerGender = normalizeGender(body.customer_gender);
+  const listingKind = body.listing_kind === "recruitment" ? "recruitment" : "job";
+  // Preserve the fingerprint of older publish retries that did not include this
+  // option. The canonical worker resolves their historical default on creation.
+  const entryMode = body.application_entry_mode === undefined ? undefined : resolveJobBoardEntryMode({
+    application_entry_mode: body.application_entry_mode, world, listing_kind: listingKind,
+  });
 
   return {
     id: clean(body.job_id || body.id, 128) || undefined,
     status: "published",
-    listing_kind: body.listing_kind === "recruitment" ? "recruitment" : "job",
+    listing_kind: listingKind,
+    application_entry_mode: entryMode,
     brief: boardText,
     listing_description: boardText,
     title: clean(body.title, 160) || undefined,
@@ -76,8 +85,12 @@ export function isAdminJobBoardPublishRequest(path, method) {
 }
 
 export const ADMIN_BROADCAST_READ_PREFIX = "/v1/admin/jobs/broadcast";
+const ENTRY_MODE_PATH = /^\/v1\/admin\/jobs\/broadcast\/([A-Za-z0-9][A-Za-z0-9_-]{2,99})\/entry-mode$/;
 export function isAdminBroadcastReadRequest(path, method) {
   return method === "GET" && (path === ADMIN_BROADCAST_READ_PREFIX || path.startsWith(`${ADMIN_BROADCAST_READ_PREFIX}/`));
+}
+export function isAdminJobBoardEntryModeRequest(path, method) {
+  return method === "POST" && ENTRY_MODE_PATH.test(path);
 }
 async function ownerScope(actor) {
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`broadcast-owner:${actor.id}`));
@@ -91,7 +104,8 @@ async function bridge(request, env, actor, path, body) {
     if (request.headers.has("range")) headers.range = request.headers.get("range");
     if (body) {
       headers["content-type"] = "application/json";
-      headers["idempotency-key"] = request.headers.get("idempotency-key");
+      const idempotencyKey = request.headers.get("idempotency-key");
+      if (idempotencyKey) headers["idempotency-key"] = idempotencyKey;
     }
     const upstream = await env.PUBLIC_JOB_BOARD_WORKER.fetch(new Request(`https://public-job-board.internal/__internal/job-board/${path}`, {
       method: body ? "POST" : "GET", headers, ...(body ? { body: JSON.stringify(body) } : {}),
@@ -107,6 +121,10 @@ async function bridge(request, env, actor, path, body) {
     if (!data || typeof data !== "object") throw new Error("invalid_response");
     if (!upstream.ok || data.ok !== true) return json(data, upstream.status >= 400 ? upstream.status : 502);
     if (!body) return json(data);
+    if (path.endsWith("/entry-mode")) {
+      if (data.job?.id !== path.split("/")[1] || data.job.public?.application_entry_mode !== body.application_entry_mode) throw new Error("invalid_response");
+      return json(data);
+    }
     if (!data.job?.id || !data.job?.broadcast_url) throw new Error("invalid_response");
     const broadcastUrl = data.job.broadcast_url;
     if (!/^https:\/\/(?:www\.)?mmdbkk\.com\/j\/[A-F0-9]{12}$/i.test(broadcastUrl)) throw new Error("invalid_response");
@@ -142,6 +160,27 @@ export async function handleAdminJobBoardPublish(request, env, actor) {
   try { input = normalizePublishInput(body); }
   catch (error) { return json({ ok: false, error: clean(error?.message, 120) || "job_board_publish_invalid", outcome: "rejected" }, error?.status || 400); }
   return bridge(request, env, actor, "publish", input);
+}
+
+export async function handleAdminJobBoardEntryMode(request, env, actor) {
+  if (!actorAllowed(actor)) return json({ ok: false, error: "owner_admin_session_required", outcome: "rejected" }, 401);
+  const url = new URL(request.url);
+  const match = ENTRY_MODE_PATH.exec(url.pathname);
+  if (request.method !== "POST" || !match) return json({ ok: false, error: "not_found" }, 404);
+  const origin = request.headers.get("origin");
+  if (origin && origin !== url.origin) return json({ ok: false, error: "origin_not_allowed", outcome: "rejected" }, 403);
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({ ok: false, error: "invalid_json", outcome: "rejected" }, 400);
+  if (!["my_model", "direct"].includes(body.application_entry_mode)) return json({ ok: false, error: "job_entry_mode_invalid", outcome: "rejected" }, 400);
+  if (typeof body.expected_updated_at !== "string" || body.expected_updated_at.length > 40 || !Number.isFinite(Date.parse(body.expected_updated_at))) {
+    return json({ ok: false, error: "job_updated_at_required", outcome: "rejected" }, 400);
+  }
+  // Only this narrow setting crosses the owner bridge; supplied job fields and
+  // owner-scope headers can never alter the existing listing or identity.
+  return bridge(request, env, actor, `jobs/${match[1]}/entry-mode`, {
+    application_entry_mode: body.application_entry_mode,
+    expected_updated_at: body.expected_updated_at,
+  });
 }
 
 

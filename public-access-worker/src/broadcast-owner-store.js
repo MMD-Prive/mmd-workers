@@ -1,3 +1,5 @@
+import { resolveJobBoardEntryMode } from "../../shared/job-board-entry-mode.mjs";
+
 const ROOT = "public-job-board/v2";
 const KEY_RE = /^[A-Za-z0-9_-]{16,128}$/;
 const HASH_RE = /^[a-f0-9]{64}$/;
@@ -60,6 +62,41 @@ export async function handleBroadcastOwnerBridge(request, env, api) {
     const stored = await api.getJson(env, api.jobKey(job.id));
     if (!stored || stored.broadcast_operation !== operation || stored.short_code !== alias.code) fail("publish_job_integrity_failed", 503);
     return response({ ok: true, state: "published", job: api.ownerJobView(api.applyOwnerConfirmedJobCorrections(stored)) });
+  }
+  const entryMode = /^jobs\/([A-Za-z0-9][A-Za-z0-9_-]{2,99})\/entry-mode$/.exec(action);
+  if (request.method === "POST" && entryMode) {
+    const input = await request.json().catch(() => null);
+    if (!input || typeof input !== "object" || Array.isArray(input)) fail("invalid_json");
+    if (!["my_model", "direct"].includes(input.application_entry_mode)) fail("job_entry_mode_invalid");
+    if (typeof input.expected_updated_at !== "string" || input.expected_updated_at.length > 40 || !Number.isFinite(Date.parse(input.expected_updated_at))) fail("job_updated_at_required");
+    const key = api.jobKey(entryMode[1]);
+    const object = await env.PUBLIC_ACCESS_EVIDENCE.get(key);
+    if (!object) return response({ ok: false, error: "job_not_found" }, 404);
+    let job;
+    try { job = JSON.parse(await object.text()); } catch { fail("stored_record_invalid", 503); }
+    if (job?.schema !== "mmd_public_job_board_v2.job" || job.id !== entryMode[1] || !job.public || typeof job.public !== "object" || Array.isArray(job.public)) fail("stored_record_invalid", 503);
+    const effective = api.applyOwnerConfirmedJobCorrections(job);
+    const mode = resolveJobBoardEntryMode({ ...effective.public, application_entry_mode: input.application_entry_mode });
+    // A retry after a lost response is a read, even when another field has since
+    // changed. It must never overwrite that newer record to replay this setting.
+    if (resolveJobBoardEntryMode(effective.public) === mode) {
+      return response({ ok: true, unchanged: true, job: api.ownerJobView(effective) });
+    }
+    if (input.expected_updated_at !== job.updated_at) return response({ ok: false, error: "job_entry_mode_conflict", outcome: "rejected" }, 409);
+    if (typeof object.etag !== "string" || !object.etag) fail("job_update_unavailable", 503);
+    const updated = {
+      ...job,
+      public: { ...job.public, application_entry_mode: mode },
+      updated_at: new Date(Math.max(Date.now(), Date.parse(job.updated_at) + 1)).toISOString(),
+    };
+    const written = await env.PUBLIC_ACCESS_EVIDENCE.put(key, JSON.stringify(updated), {
+      onlyIf: { etagMatches: object.etag },
+      httpMetadata: { ...object.httpMetadata, contentType: "application/json" },
+      customMetadata: { ...object.customMetadata, schema: job.schema },
+    });
+    if (written === null) return response({ ok: false, error: "job_entry_mode_conflict", outcome: "rejected" }, 409);
+    if (!written) fail("job_update_unavailable", 503);
+    return response({ ok: true, job: api.ownerJobView(api.applyOwnerConfirmedJobCorrections(updated)) });
   }
   if (request.method !== "GET") return response({ ok: false, error: "method_not_allowed" }, 405);
   if (action === "status") {

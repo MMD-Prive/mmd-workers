@@ -6,9 +6,9 @@ import assert from "node:assert/strict";
 import { createJobRecord } from "../src/public-job-board-v2.js";
 import { createHash } from "node:crypto";
 
-test("workerd R2 conditional writes deduplicate concurrent publish and resume a durable reservation", async () => {
+test("workerd R2 preserves publish recovery, entry-mode conditional writes and private media", async () => {
   const root = fileURLToPath(new URL("../../", import.meta.url));
-  const files = ["public-access-worker/src/public-job-board-v2.js", "public-access-worker/src/job-board-direct-contact-form.js", "public-access-worker/src/job-board-curated-release.js", "public-access-worker/src/job-board-curated-continuation.js", "public-access-worker/src/job-interest-short-form.js", "public-access-worker/src/job-interest-reassurance.js", "public-access-worker/src/casting-recruitment.js", "public-access-worker/src/casting-location.js", "public-access-worker/src/thai-localities.js", "public-access-worker/src/broadcast-owner-store.js", "shared/model-job-board-links.mjs", "shared/mmd-2027-brand-assets.mjs"];
+  const files = ["public-access-worker/src/public-job-board-v2.js", "public-access-worker/src/job-board-direct-contact-form.js", "public-access-worker/src/job-board-curated-release.js", "public-access-worker/src/job-board-curated-continuation.js", "public-access-worker/src/job-interest-short-form.js", "public-access-worker/src/job-interest-reassurance.js", "public-access-worker/src/casting-recruitment.js", "public-access-worker/src/casting-location.js", "public-access-worker/src/thai-localities.js", "public-access-worker/src/broadcast-owner-store.js", "shared/model-job-board-links.mjs", "shared/job-board-entry-mode.mjs", "shared/mmd-2027-brand-assets.mjs"];
   const modules = await Promise.all(files.map(async path => ({ type: "ESModule", path, contents: await readFile(root + path, "utf8") })));
   const mf = new Miniflare({ modulesRoot: root, modules: [{ type: "ESModule", path: "public-access-worker/test-runtime/entry.js", contents: `import { handlePublicJobBoardV2Request } from '../src/public-job-board-v2.js'; export default { fetch: handlePublicJobBoardV2Request };` }, ...modules], compatibilityDate: "2026-07-18", r2Buckets: ["PUBLIC_ACCESS_EVIDENCE"] });
   try {
@@ -64,6 +64,38 @@ test("workerd R2 conditional writes deduplicate concurrent publish and resume a 
     assert.deepEqual([...new Uint8Array(await suffix.arrayBuffer())], [3, 4]);
     assert.equal((await mf.dispatchFetch(reviewUrl + `/${applicationRef}/media/9`, { headers: { ...headers, range: "bytes=99-100" } })).status, 416);
     assert.equal((await mf.dispatchFetch(reviewUrl + `/${applicationRef}/media/9`)).status, 401);
+    assert.deepEqual(await (await bucket.get(applicationKey)).json(), application);
+
+    // The new setting replaces only the selected job field under the R2 etag.
+    // Concurrent requests and response recovery must leave its alias intact.
+    const publicJob = await mf.dispatchFetch("https://public-job-board.internal/__internal/job-board/publish", {
+      method: "POST", headers: { ...headers, "idempotency-key": "runtime-entry-mode-0001" },
+      body: JSON.stringify({ brief: "Public entry fixture", world: "public", status: "published", application_entry_mode: "my_model" }),
+    }).then(r => r.json());
+    assert.equal(publicJob.ok, true);
+    const entryUrl = `https://public-job-board.internal/__internal/job-board/jobs/${publicJob.job.id}/entry-mode`;
+    const entryKey = `public-job-board/v2/jobs/${publicJob.job.id}.json`;
+    const before = await (await bucket.get(entryKey)).json();
+    const setMode = (mode, expected) => mf.dispatchFetch(entryUrl, {
+      method: "POST", headers, body: JSON.stringify({ application_entry_mode: mode, expected_updated_at: expected }),
+    });
+    const updates = await Promise.all(Array.from({ length: 8 }, () => setMode("direct", before.updated_at)));
+    assert.ok(updates.some(r => r.status === 200));
+    assert.ok(updates.every(r => r.status === 200 || r.status === 409));
+    const changed = await (await bucket.get(entryKey)).json();
+    assert.ok(Date.parse(changed.updated_at) > Date.parse(before.updated_at));
+    assert.deepEqual(changed, { ...before, public: { ...before.public, application_entry_mode: "direct" }, updated_at: changed.updated_at });
+    const retry = await (await setMode("direct", before.updated_at)).json();
+    assert.equal(retry.unchanged, true);
+    assert.equal(retry.job.broadcast_url, publicJob.job.broadcast_url);
+    assert.deepEqual(await (await bucket.get(entryKey)).json(), changed);
+    assert.equal((await setMode("my_model", changed.updated_at)).status, 200);
+    const current = await (await bucket.get(entryKey)).json();
+    assert.equal((await setMode("direct", before.updated_at)).status, 409);
+    assert.deepEqual(await (await bucket.get(entryKey)).json(), current);
+    assert.equal((await mf.dispatchFetch(`https://public-job-board.internal/__internal/job-board/jobs/${jobId}/entry-mode`, {
+      method: "POST", headers, body: JSON.stringify({ application_entry_mode: "direct", expected_updated_at: results[0].job.updated_at }),
+    })).status, 400);
     assert.deepEqual(await (await bucket.get(applicationKey)).json(), application);
 
   } finally { await mf.dispose(); }

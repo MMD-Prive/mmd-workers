@@ -3,6 +3,7 @@ import { provinceDistrictsResponse } from "./casting-location.js";
 import { castingPage, isTarTCasting } from "./casting-recruitment.js";
 import { handleBroadcastOwnerBridge } from "./broadcast-owner-store.js";
 import { buildModelJobBoardBroadcastLink, buildModelJobBoardMiniAppLink, resolveModelJobBoardNext } from "../../shared/model-job-board-links.mjs";
+import { resolveJobBoardEntryMode } from "../../shared/job-board-entry-mode.mjs";
 import { MMD_2027_LOGO } from "../../shared/mmd-2027-brand-assets.mjs";
 import { directContactMarkup } from "./job-board-direct-contact-form.js";
 import { handleCuratedFinalization, handleCuratedContinuation, withCuratedApplication } from "./job-board-curated-release.js";
@@ -146,6 +147,7 @@ async function handleOwnerRoute(request, env, parts) {
       const world = token(input.world);
       if (!JOB_WORLDS.has(world)) throw httpError(400, "job_world_invalid");
       job.public.world = world;
+      if (world === "private") job.public.application_entry_mode = "my_model";
       if (world !== "private") job.public.budget_disclosure_approved = false;
     }
     if (typeof input.confidentiality === "boolean") {
@@ -193,6 +195,8 @@ export function createJobRecord(input = {}, now = new Date()) {
   const confidentiality = Boolean(input.confidentiality ?? parsed.confidentiality);
   const requestedWorld = token(input.world || input.job_visibility || "public");
   const world = requestedWorld === "private" ? "private" : "public";
+  const listingKind = input.listing_kind === "recruitment" ? "recruitment" : "job";
+  const entryMode = resolveJobBoardEntryMode({ world, listing_kind: listingKind, application_entry_mode: input.application_entry_mode });
   return {
     schema: "mmd_public_job_board_v2.job",
     id,
@@ -200,7 +204,8 @@ export function createJobRecord(input = {}, now = new Date()) {
     created_at: now.toISOString(),
     updated_at: now.toISOString(),
     public: {
-      listing_kind: input.listing_kind === "recruitment" ? "recruitment" : "job",
+      listing_kind: listingKind,
+      application_entry_mode: entryMode,
       title: clean(input.title || parsed.title, 160),
       listing_description: sanitizePublicText(input.listing_description || input.brief || parsed.deeper_interest_detail, 1000),
       category: token(input.category || parsed.category || "other"),
@@ -329,6 +334,8 @@ function shortRecommendedPhotoCount(job) {
 
 async function renderApplication(request, env, jobId) {
   const job = await requireJob(env, jobId, { publicOnly: true });
+  if (job.public.world === "public" && resolveJobBoardEntryMode(job.public) === "direct" &&
+      !(await readAnonymousSession(request, env))) return returnToJobDetail(job.id);
   const anon = await requireAnonymousSession(request, env);
   const gate = await modelBoardGateFromCookie(request, env);
   if (!gate && job.public.world !== "public") throw httpError(401, "model_login_required");
@@ -1024,7 +1031,7 @@ async function handleJobShortLink(request, env, path) {
   }
 
   const job = await requireJob(env, alias.job_id, { publicOnly: true });
-  const location = job.public.listing_kind === "recruitment" && job.public.world === "public"
+  const location = resolveJobBoardEntryMode(job.public) === "direct"
     ? `https://sigil.mmdbkk.com${PREFIX}/${encodeURIComponent(job.id)}`
     : buildModelJobBoardMiniAppLink({ source: "line_model_group", job_id: job.id });
   const body = isTarTCasting(job)
@@ -1053,6 +1060,7 @@ function shortJobLandingHtml(job, loginUrl) {
   const ogImage = privateJob ? PRIVATE_JOB_OG_IMAGE : PUBLIC_JOB_OG_IMAGE;
   const ogImageAlt = privateJob ? "HYPE · Private Job" : "HYPE · New Job";
   const recruitment = view.listing_kind === "recruitment" && !privateJob;
+  const directEntry = resolveJobBoardEntryMode(job.public) === "direct";
   const button = JOB_INTEREST_CTA;
   const brand = privateJob ? "SĪGIL" : "MMD";
   const facts = privateJob ? [] : [
@@ -1102,7 +1110,7 @@ function shortJobLandingHtml(job, loginUrl) {
 </main>
 <script data-mmd-job-miniapp-handoff="v1">
 (function(){
-  if (${JSON.stringify(recruitment)}) return;
+  if (${JSON.stringify(directEntry)}) return;
   var target=${JSON.stringify(loginUrl)};
   window.setTimeout(function(){
     window.location.replace(target);
@@ -1140,6 +1148,7 @@ function makeShortCode() {
 
 function ownerJobView(job) {
   const view = structuredClone(job);
+  view.public.application_entry_mode = resolveJobBoardEntryMode(view.public);
   const code = normalizeShortCode(job.short_code) || canonicalShortCode(job.id);
   view.broadcast_url = code
     ? `https://mmdbkk.com/j/${code}`
@@ -1467,7 +1476,11 @@ async function enforceModelBoardGate(request, env, parts = []) {
     const isApplication = parts[1] === "applications" && ((request.method === "POST" && parts.length === 4 && ["upload-grant", "submit"].includes(parts[3])) || (request.method === "PUT" && parts.length === 5 && parts[3] === "uploads"));
     if (isForm || isInterest || isDirectContactUpload || isApplication) {
       const job = await requireJob(env, parts[0], { publicOnly: true });
-      if (job.public.world === "public" && await readAnonymousSession(request, env)) {
+      const anon = job.public.world === "public" ? await readAnonymousSession(request, env) : null;
+      if (isForm && job.public.world === "public" && !anon && resolveJobBoardEntryMode(job.public) === "direct") {
+        return returnToJobDetail(job.id);
+      }
+      if (anon) {
         if (isApplication) {
           const { application } = await requireOwnedApplication(request, env, job.id, parts[2]);
           if (application.form_version !== SHORT_FORM_VERSION || application.identity?.identity_class !== "UNVERIFIED_CANDIDATE") throw httpError(401, "model_login_required");
@@ -1491,6 +1504,14 @@ async function enforceModelBoardGate(request, env, parts = []) {
     return new Response(null, { status: 302, headers: { location: loginUrl, "cache-control": "no-store" } });
   }
   return json({ ok: false, error: "model_login_required", login_url: loginUrl }, 401);
+}
+
+function returnToJobDetail(jobId) {
+  // Reuse the existing first-party session setup if a form is opened afresh.
+  // This never grants a Model gate or recovers another session's application.
+  return new Response(null, { status: 302, headers: {
+    location: `${PREFIX}/${encodeURIComponent(jobId)}`, "cache-control": "no-store",
+  } });
 }
 
 async function ensureAnonymousSession(request, env) {

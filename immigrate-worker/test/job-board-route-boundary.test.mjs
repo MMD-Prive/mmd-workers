@@ -108,6 +108,7 @@ test("existing owner composer submits the district and optional venue through se
   assert.equal(requests[0].area, "สาทร");
   assert.equal(requests[0].venue_name, "Fixture Venue");
   assert.equal(requests[0].media_count, 8);
+  assert.equal(requests[0].application_entry_mode, "my_model");
   values.set("venue_name", "");
   values.set("media_count", "1");
   await element("job-board-form").events.submit({ preventDefault() {} });
@@ -119,6 +120,16 @@ test("existing owner composer submits the district and optional venue through se
   await element("job-board-form").events.submit({ preventDefault() {} });
   assert.equal(requests.length, 3);
   assert.equal(requests[2].media_count, 8);
+  element("job-board-entry-mode").value = "direct";
+  element("job-board-entry-mode").events.change();
+  await element("job-board-form").events.submit({ preventDefault() {} });
+  assert.equal(requests[3].application_entry_mode, "direct");
+  values.set("world", "private");
+  element("job-board-world").value = "private";
+  element("job-board-world").events.change();
+  assert.equal(element("job-board-entry-mode").disabled, true);
+  await element("job-board-form").events.submit({ preventDefault() {} });
+  assert.equal(requests[4].application_entry_mode, "my_model");
 });
 
 test("actual Job Board keeps creation folded, shows existing review and Curated entry, and scopes the 2027 logo", async () => {
