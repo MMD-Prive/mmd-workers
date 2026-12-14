@@ -84,6 +84,12 @@
 @media(min-width:1050px){#mmdProfilesTravelDraft .pmx-grid{grid-template-columns:repeat(4,minmax(0,1fr))}#mmdProfilesTravelDraft .pmx-hero:after{background:linear-gradient(90deg,#171018ba,transparent 75%),linear-gradient(180deg,transparent 25%,#171018d9 100%)}}
 @media(max-width:359px){#mmdProfilesTravelDraft .pmx-navlinks>a{display:none}#mmdProfilesTravelDraft .pmx-grid{grid-auto-columns:82vw}}
 @media(prefers-reduced-motion:reduce){#mmdProfilesTravelDraft *,#mmdProfilesTravelDraft *:before,#mmdProfilesTravelDraft *:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* Profiles activity art 2026-12-14 */
+#mmdProfilesTravelDraft button[data-role]{display:flex;align-items:center;gap:8px;flex:1 1 calc(50% - 4px);min-width:0;padding:5px 8px;text-align:left;line-height:1.3}
+#mmdProfilesTravelDraft button[data-role]::before{content:"";width:44px;height:55px;flex:none;border-radius:9px;background:var(--pmx-art) center 20%/cover no-repeat;pointer-events:none}
+#mmdProfilesTravelDraft button[data-role=""]{flex:0 0 100%}
+@media(min-width:720px){#mmdProfilesTravelDraft button[data-role]:not([data-role=""]){flex-basis:calc(25% - 6px)}}
 </style>
 <style data-profiles-package-style>
 #mmdProfilesTravelDraft .pmx-api-packages{margin:16px 0;background:var(--pmx-white)}
@@ -123,7 +129,7 @@
       <div class="pmx-guide">
         <label data-t="genderLabel">สำหรับลูกค้า</label>
         <div class="pmx-choices" role="group" aria-label="Customer gender"><button type="button" data-gender="male" aria-pressed="false" data-t="genderMale">ผู้ชาย</button><button type="button" data-gender="female" aria-pressed="false" data-t="genderFemale">ผู้หญิง</button></div>
-        <div class="pmx-role-area"><label data-t="activityLabel">กิจกรรมที่สนใจ</label><p data-t="activityNote">ใช้ประกอบคำขอ Booking เท่านั้น MMD จะยืนยันความเหมาะสมของแต่ละคน</p><div class="pmx-role-list"><button type="button" data-role="" aria-pressed="true" data-t="activityAll">ยังไม่ระบุ</button><button type="button" data-role="nightlife_companion" aria-pressed="false">Dinner / Night Out</button><button type="button" data-role="everyday_companion" aria-pressed="false">Day Off</button><button type="button" data-role="bangkok_companion" aria-pressed="false">Bangkok / Travel</button><button type="button" data-role="sport_activity" aria-pressed="false">Sport / Activity</button></div></div>
+        <div class="pmx-role-area"><label data-t="activityLabel">กิจกรรมที่สนใจ</label><p data-t="activityNote">ใช้ประกอบคำขอ Booking เท่านั้น MMD จะยืนยันความเหมาะสมของแต่ละคน</p><div class="pmx-role-list"><button style="--pmx-art:url('https://s3.amazonaws.com/webflow-prod-assets/68f879d546d2f4e2ab186e90/6b206c08ecdb87d48c390d1c_kenji04-profiles-explore-expression-p-500.png')" type="button" data-role="" aria-pressed="true" data-t="activityAll">ยังไม่ระบุ</button><button style="--pmx-art:url('https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b20689ef0b8174b974f0663_profiles-dinner-night-out-261214.webp')" type="button" data-role="nightlife_companion" aria-pressed="false">Dinner / Night Out</button><button style="--pmx-art:url('https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b2068a267d36ee6107402d3_profiles-day-off-261214.webp')" type="button" data-role="everyday_companion" aria-pressed="false">Day Off</button><button style="--pmx-art:url('https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b20689bfedb15817b205cb4_profiles-bangkok-travel-261214.webp')" type="button" data-role="bangkok_companion" aria-pressed="false">Bangkok / Travel</button><button style="--pmx-art:url('https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b2068a0b71108864c035830_profiles-sport-activity-261214.webp')" type="button" data-role="sport_activity" aria-pressed="false">Sport / Activity</button></div></div>
       </div>
       <details class="pmx-more pmx-api-packages" data-package-disclosure hidden>
         <summary data-package-summary>แพ็กเกจ</summary>
@@ -154,7 +160,7 @@
         <p class="mp8-driver-packages__rules">DAY OFF แนะนำ 10:00–20:00 · OT ก่อน 00:00 ฿990/ชม. · เวลาที่จองไว้ล่วงหน้าหลัง 00:00 +฿500/ชม. · OT หลัง 00:00 ฿1,490/ชม. · หลัง 03:00 ฿1,790/ชม. · หลัง 06:00 ต้องให้ MMD review ใหม่ · Premium กับ OT ไม่คิดซ้อนในนาทีเดียวกัน · ต่อเวลาต้อง Request ใน MY MMD → Model Approve ใน MY MODEL → MMD ยืนยัน · ค่าอาหาร/เครื่องดื่ม/Ticket/Activity/เดินทาง/Parking คิดตามจริง</p>
       </section>
       <section class="mp8-driver-packages" data-bangkok-packages hidden aria-labelledby="mp8-bangkok-packages-title">
-        <div class="mp8-driver-packages__head">
+        <div class="mp8-driver-packages__head" style="padding-right:76px;min-height:80px;background:url('https://s3.amazonaws.com/webflow-prod-assets/68f879d546d2f4e2ab186e90/6b206c02a264feeb2a905559_kenji04-profiles-bangkok-travel-expression-p-500.png') right top/64px 80px no-repeat">
           <p class="mp8-driver-packages__kicker">MMD LOCAL · BANGKOK COMPANION</p>
           <h3 id="mp8-bangkok-packages-title">Bangkok is the destination. เขาคือคนที่ไปด้วย</h3>
           <p>Local Companion สำหรับคนที่อยากใช้กรุงเทพแบบมีคนรู้จังหวะเมืองไปด้วย — MMD ช่วยวาง route, match personality และดู continuity หลายจุด โดยไม่ขายเป็นบริการมัคคุเทศก์ เว้นแต่ MMD ยืนยันผู้มีใบอนุญาตโดยเฉพาะ</p>
