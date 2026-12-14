@@ -14,6 +14,13 @@ export function createAdminWelcomeLane({ readVerifiedLineBinding, readApprovedLa
   };
 }
 
+// This evidence may exclude a Private lane. It never grants a job.
+export function verifiedPublicOnly(proof) {
+  return proof?.authority==='admin-worker' && proof.version==='model_welcome_v2' &&
+    proof.resolved===true && proof.subject_bound===true &&
+    proof.model_lane==='public' && proof.primary_welcome_lane==='public';
+}
+
 export async function readAdminWelcomeContext(service, { modelId, accountRef }) {
   try {
     return await service?.resolve(modelId, accountRef);
@@ -40,3 +47,4 @@ export function createAdminWelcomeLaneFromRegistry({ qaSessionKey, readCurrentBi
     readApprovedLane,
   });
 }
+

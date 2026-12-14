@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { JSDOM } from "jsdom";
 import { bootProductionFold, renderProductionFold, R5_FOLD_ASSET_PREFIX } from "../src/r5-fold-browser.js";
+import { foldJobPage } from "../../r5/worker/fold-job-pages.mjs";
 
 const origin = "https://mmdbkk.com";
 const root = "/sigil/model/console/fold";
@@ -70,6 +71,48 @@ test("SĪGIL presentation requires the current backend job lane and ignores URL 
   assert.doesNotMatch(html, /href="\/sigil\/model\/console\/private-jobs/);
 });
 
+test("Public, SĪGIL and no-job visuals match the authoritative R7 renderer without a replacement Home", async () => {
+  for (const lane of ["public_model", "private_model", null]) {
+    const session = lane ? { ...job, model_work_lane: lane, payout_terms: { money_lane: lane } } : null;
+    const url = origin + root + "?lang=en";
+    const baseline = await foldJobPage(new Request(url), {}, {
+      fetch: async () => Response.json({ ok: true, model: {
+        working_name: model.working_name, jobs: session ? [session] : [], private_jobs_enabled: false,
+      } }),
+    });
+    const backend = api(session ? { current: { ok: true, session } } : {
+      currentStatus: 404, current: { ok: false, error: "active_session_not_found" },
+    });
+    const expected = new JSDOM((await baseline.text()).replaceAll("/sigil/model/dashboard-assets/", R5_FOLD_ASSET_PREFIX), { url });
+    const actual = new JSDOM(await (await renderProductionFold(url, backend.fetch)).text(), { url });
+    try {
+      const before = expected.window.document;
+      const after = actual.window.document;
+      assert.equal(after.head.outerHTML, before.head.outerHTML);
+      const selectors = session
+        ? ["dialog.blend-opening", ".r5-bar", ".max-greeting", '[data-view="dashboard"]', "#account > summary"]
+        : [".r5-bar.neutral-top", ".neutral"];
+      for (const selector of selectors) {
+        assert.ok(before.querySelector(selector), "R7 reference must contain " + selector);
+        assert.equal(after.querySelector(selector)?.outerHTML, before.querySelector(selector).outerHTML, lane + ": " + selector);
+      }
+      if (session) {
+        // Jobs alone goes to its retained canonical page. You must still open
+        // the original account Fold, whose summary and controls remain present.
+        before.querySelector(".r5-dock a:nth-child(2)").setAttribute("href", "/sigil/model/dashboard/jobs?lang=en");
+        assert.equal(after.querySelector(".r5-dock").outerHTML, before.querySelector(".r5-dock").outerHTML);
+        assert.equal(after.querySelector(".r5-dock a:last-child").hash, "#account");
+        assert.ok(after.querySelector("#account [data-r5-profile-link]"));
+        assert.ok(after.querySelector("#account [data-r5-history-link]"));
+      }
+      assert.deepEqual(backend.requests.map(x => x.url.pathname), ["/v1/model/profile", "/v1/model/session/current"]);
+    } finally {
+      expected.window.close();
+      actual.window.close();
+    }
+  }
+});
+
 test("a selected authorized job keeps the existing Console action URL, profile, and earnings navigation", async () => {
   const backend = api();
   const response = await renderProductionFold(origin + root + "/job?session_id=session_A&lang=en", backend.fetch);
@@ -104,17 +147,15 @@ for (const error of ["session_not_found", "active_session_not_found"]) {
     assert.match(html, /data-r5-profile-link/);
     assert.match(html, /data-r5-jobs-link/);
     assert.match(html, /data-r5-history-link/);
-    assert.match(html, /data-r5-empty-home/);
-    assert.match(html, /class="r5-bar"/);
-    assert.match(html, /class="r5-dock"/);
-    assert.match(html, /Model &lt;A&gt;/);
-    assert.ok(html.includes(R5_FOLD_ASSET_PREFIX + "tart-opening-public-r5.png"));
-    assert.doesNotMatch(html, /tart-dash|tart-opening-sigil|data-fold-world="public"|data-fold-world="sigil"|session_A|Client A/);
+    assert.match(html, /data-job-status="no_jobs" data-visible-count="0"/);
+    assert.match(html, /class="r5-bar neutral-top"/);
+    assert.doesNotMatch(html, /data-r5-empty-home|data-r5-brand-art|class="r5-dock"|data-portrait=|blend-opening|data-fold-world="public"|data-fold-world="sigil"|session_A|Client A/);
   });
 }
 
 for (const [status, error, expectedState] of [
   [404, "route_not_found", "unavailable"],
+  [202, "identity_review_required", "review_required"],
   [409, "current_session_review_required", "review_required"],
   [503, "schema_not_ready", "unavailable"],
   [503, "session_lookup_unavailable", "unavailable"],
@@ -199,7 +240,9 @@ test("duplicate or invalid session selectors and unregistered paths do not make 
   for (const path of [root + "/job?session_id=A&session_id=B", root + "?session_id=", root + "?session_id=%3Cscript%3E"]) {
     assert.equal((await renderProductionFold(origin + path, fetcher)).status, 400);
   }
-  assert.equal((await renderProductionFold(origin + root + "/unknown", fetcher)).status, 404);
+  for (const path of [root + "/unknown", "/sigil/model/console/private-jobs", "/qa/admin/verify-fold"]) {
+    assert.equal((await renderProductionFold(origin + path, fetcher)).status, 404);
+  }
 });
 
 test("network failure and non-JSON responses show unavailable without model data", async () => {
@@ -236,9 +279,11 @@ test("mounting restores the approved styles and opening script after inserting t
     assert.equal(doc.body.dataset.r5FoldState, "ready");
     assert.ok(doc.body.textContent.includes(model.working_name));
     assert.deepEqual([...doc.querySelectorAll('link[rel="stylesheet"]')].map(el => el.getAttribute("href")), [
-      "r5-home.css", "r5-console.css", "r5-worker.css",
+      "r5-home.css", "r5-console.css", "r5-worker.css", "r5-language.css",
     ].map(file => R5_FOLD_ASSET_PREFIX + file));
     assert.deepEqual([...doc.scripts].map(el => el.getAttribute("src")), [R5_FOLD_ASSET_PREFIX + "r5-opening.js"]);
+    assert.equal(doc.querySelector(".r5-dock a:last-child").href, origin + root + "?lang=en#account");
+    assert.equal(doc.querySelectorAll("dialog.blend-opening .opening-lang a").length, 3);
 
     // JSDOM does not implement modal dialogs or load external scripts. Execute
     // the unchanged approved script with just those browser facilities stubbed.
@@ -271,18 +316,16 @@ test("a mounted no-job dashboard keeps working profile and earnings links withou
     assert.equal(doc.body.dataset.r5FoldState, "empty");
     assert.equal(doc.querySelector("[data-r5-profile-link]").href, origin + "/sigil/model/dashboard/profile?lang=en");
     assert.equal(doc.querySelector("[data-r5-history-link]").href, origin + "/sigil/model/dashboard/more?lang=en#history");
-    assert.equal(doc.querySelectorAll('link[rel="stylesheet"]').length, 3);
+    assert.equal(doc.querySelectorAll('link[rel="stylesheet"]').length, 4);
     assert.equal(doc.querySelector("dialog.blend-opening"), null);
     assert.equal(doc.querySelector("[data-r5-console-link]"), null);
-    assert.ok(doc.querySelector("[data-r5-empty-home] .r5-bar"));
-    assert.ok(doc.querySelector("[data-r5-brand-art] img"));
-    assert.deepEqual([...doc.querySelectorAll(".r5-dock a")].map(a => a.href), [
-      origin + root + "?lang=en",
-      origin + "/sigil/model/dashboard/jobs?lang=en",
-      origin + "/sigil/model/console?lang=en",
-      origin + "/sigil/model/dashboard/profile?lang=en",
-    ]);
-    assert.equal(doc.querySelector(".r5-dock a[aria-current=page]").textContent, "Home");
+    assert.ok(doc.querySelector(".r5-bar.neutral-top"));
+    assert.equal(doc.querySelector('[data-job-status="no_jobs"]').dataset.visibleCount, "0");
+    assert.equal(doc.querySelector(".r5-dock"), null);
+    assert.equal(doc.querySelector("[data-portrait], [data-r5-empty-home], [data-r5-brand-art]"), null);
+    assert.equal(doc.scripts.length, 0);
+    assert.equal(doc.querySelector("[data-r5-photos-link]").href, origin + "/sigil/model/dashboard/photos?lang=en");
+    assert.equal(doc.querySelector("[data-r5-availability-link]").href, origin + "/sigil/model/dashboard/availability?lang=en");
     assert.doesNotMatch(doc.body.textContent, /Dinner|Client A|12,000|THB/);
   } finally {
     win.close();
@@ -339,6 +382,7 @@ test("trusted shell routes keep staged navigation and assets together while usin
     assert.equal(doc.querySelector("[data-r5-console-link]").href, origin + "/sigil/model/console?session_id=session_A&lang=en");
     assert.equal(doc.querySelector("[data-r5-profile-link]").href, origin + stagedRoot + "/profile?lang=en");
     assert.equal(doc.querySelector("[data-r5-history-link]").href, origin + stagedRoot + "/more?lang=en#history");
+    assert.equal(doc.querySelector(".r5-dock a:last-child").href, origin + stagedRoot + "/fold?lang=en#account");
     assert.doesNotMatch(doc.documentElement.outerHTML, /\/sigil\/model\/console\/fold|\/sigil\/model\/console\/r5-assets\//);
   } finally {
     win.close();
@@ -385,7 +429,7 @@ test("presentation path overrides cannot send resources or login to another orig
   }
 });
 
-test("a staged empty Home keeps all r5 navigation and shared brand assets on the correct routes without granting a lane", async () => {
+test("a staged no-job page keeps the exact R7 diagnostic and existing account destinations without granting a lane", async () => {
   const dom = shell(stagedRoot + "/fold?lang=zh&world=sigil", stagedPaths);
   const win = dom.window;
   try {
@@ -395,26 +439,26 @@ test("a staged empty Home keeps all r5 navigation and shared brand assets on the
     assert.equal(doc.body.dataset.foldWorld, "neutral");
     assert.equal(doc.body.dataset.r5FoldState, "empty");
     assert.equal(doc.documentElement.lang, "zh-Hans");
-    assert.ok(doc.querySelector("[data-r5-empty-home]"));
-    assert.deepEqual([...doc.querySelectorAll(".r5-dock a")].map(a => a.href), [
-      origin + stagedRoot + "/fold?lang=zh",
-      origin + stagedRoot + "/jobs?lang=zh",
-      origin + "/sigil/model/console?lang=zh",
-      origin + stagedRoot + "/profile?lang=zh",
-    ]);
+    assert.equal(doc.querySelector('[data-job-status="no_jobs"]').dataset.visibleCount, "0");
+    assert.equal(doc.querySelector(".r5-dock"), null);
+    assert.equal(doc.querySelector("[data-r5-jobs-link]").href, origin + stagedRoot + "/jobs?lang=zh");
+    assert.equal(doc.querySelector("[data-r5-profile-link]").href, origin + stagedRoot + "/profile?lang=zh");
     assert.equal(doc.querySelector("[data-r5-history-link]").href, origin + stagedRoot + "/more?lang=zh#history");
     assert.ok([...doc.querySelectorAll(".r5-lang a")].every(a => a.href.startsWith(origin + stagedRoot + "/fold?lang=")));
     assert.ok([...doc.querySelectorAll('link[rel="stylesheet"], img[src]')].every(el => (el.getAttribute("href") || el.getAttribute("src")).startsWith(stagedRoot + "/assets/")));
-    assert.doesNotMatch(doc.documentElement.outerHTML, /private-jobs|tart-opening-sigil|session_id=|data-tart-current-job/);
+    assert.doesNotMatch(doc.documentElement.outerHTML, /private-jobs|data-portrait|data-r5-empty-home|data-r5-brand-art|session_id=|data-tart-current-job/);
   } finally {
     win.close();
   }
 });
 test("an empty selected job is not silently converted into the Home screen", async () => {
-  const backend = api({ currentStatus: 404, current: { ok: false, error: "session_not_found" } });
-  const response = await renderProductionFold(origin + root + "/job?session_id=session_B", backend.fetch);
-  assert.equal(response.status, 404);
-  assert.doesNotMatch(await response.text(), /data-r5-empty-home|session_A|Client A/);
+  for (const path of [root, root + "/job", root + "/tart"]) {
+    const backend = api({ currentStatus: 404, current: { ok: false, error: "session_not_found" } });
+    const response = await renderProductionFold(origin + path + "?session_id=session_B", backend.fetch);
+    assert.equal(response.status, 404);
+    assert.equal(response.headers.get("X-MMD-Fold-State"), "not_found");
+    assert.doesNotMatch(await response.text(), /data-job-status="no_jobs"|data-r5-empty-home|session_A|Client A/);
+  }
 });
 
 test("saved profile details survive no-job, Public and SĪGIL Home without a second profile or write", async () => {

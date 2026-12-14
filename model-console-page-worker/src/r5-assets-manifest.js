@@ -97,15 +97,9 @@ export const R5_ASSET_MANIFEST = Object.freeze({
     "contentType": "text/css; charset=utf-8"
   },
   "r5-worker.css": {
-    "key": "r5/205e1c726b59f65200ec3702868ee848698a9708e67fa1b6d1af2b1e8f1fca2d",
-    "sha256": "205e1c726b59f65200ec3702868ee848698a9708e67fa1b6d1af2b1e8f1fca2d",
-    "bytes": 5854,
-    "contentType": "text/css; charset=utf-8"
-  },
-  "r5-profile.css": {
-    "key": "r5/280b8b457514afcc865ce10fa0fd1efae47305a1ab8b2c02ad68b8086ce6fb10",
-    "sha256": "280b8b457514afcc865ce10fa0fd1efae47305a1ab8b2c02ad68b8086ce6fb10",
-    "bytes": 2613,
+    "key": "r5/48f9eccbc8bac1cad654e4c75fb3045798b1e21542ce4700e69e5e6457b78ac4",
+    "sha256": "48f9eccbc8bac1cad654e4c75fb3045798b1e21542ce4700e69e5e6457b78ac4",
+    "bytes": 5716,
     "contentType": "text/css; charset=utf-8"
   },
   "r5-opening.js": {
@@ -114,6 +108,72 @@ export const R5_ASSET_MANIFEST = Object.freeze({
     "bytes": 633,
     "contentType": "text/javascript; charset=utf-8"
   },
+  "r5-language.css": {
+    "key": "r5/2bddca2151a4095e8e941891694b65a4465cbe8ff6d1612f898d59fa43f92207",
+    "sha256": "2bddca2151a4095e8e941891694b65a4465cbe8ff6d1612f898d59fa43f92207",
+    "bytes": 5590,
+    "contentType": "text/css; charset=utf-8"
+  },
+  "fold-ui.css": {
+    "key": "r5/162cc238118fa5b4066f93338d340f942dd54cb74c1569553aa73ce541f877c1",
+    "sha256": "162cc238118fa5b4066f93338d340f942dd54cb74c1569553aa73ce541f877c1",
+    "bytes": 9763,
+    "contentType": "text/css; charset=utf-8"
+  },
+  "fold-brand-public.webp": {
+    "key": "r5/e795d2e7b8ee5ccc071bd1ad32aed08ddde3c00e000d4c0188d5a91acc0dcfa5",
+    "sha256": "e795d2e7b8ee5ccc071bd1ad32aed08ddde3c00e000d4c0188d5a91acc0dcfa5",
+    "bytes": 6803,
+    "contentType": "image/svg+xml"
+  },
+  "fold-brand-sigil.webp": {
+    "key": "r5/3ce6639f37a2c233921230ec0e9d1310d2a91df147229b8f20d743a6cf11402a",
+    "sha256": "3ce6639f37a2c233921230ec0e9d1310d2a91df147229b8f20d743a6cf11402a",
+    "bytes": 56486,
+    "contentType": "image/webp"
+  },
+  "tart-dash-public.webp": {
+    "key": "r5/879d3c9bb863be804209915bb53743b6f405c612e7184f1819502dcd78b5b83a",
+    "sha256": "879d3c9bb863be804209915bb53743b6f405c612e7184f1819502dcd78b5b83a",
+    "bytes": 275902,
+    "contentType": "image/webp"
+  },
+  "tart-dash-sigil.webp": {
+    "key": "r5/06df730e25d7f2dddb77dafca8949fda2f0d45a5c956d4a5faf7d3c326584711",
+    "sha256": "06df730e25d7f2dddb77dafca8949fda2f0d45a5c956d4a5faf7d3c326584711",
+    "bytes": 246068,
+    "contentType": "image/webp"
+  },
+  "tart-ask-public.webp": {
+    "key": "r5/0a64a26d015bfc5165e89251d0a27512548a7274a10547baefaf39b37b084257",
+    "sha256": "0a64a26d015bfc5165e89251d0a27512548a7274a10547baefaf39b37b084257",
+    "bytes": 263906,
+    "contentType": "image/webp"
+  },
+  "tart-ask-sigil.webp": {
+    "key": "r5/6cb1f50fdbacbbb082293f46e354faeb004f1b6526e40c99207d91e1a3dc90b1",
+    "sha256": "6cb1f50fdbacbbb082293f46e354faeb004f1b6526e40c99207d91e1a3dc90b1",
+    "bytes": 238306,
+    "contentType": "image/webp"
+  },
+  "tart-console-public.webp": {
+    "key": "r5/d2b4877c56e310d8ccb25d0770e232a82c786e30417796c769d659d5416d2fc0",
+    "sha256": "d2b4877c56e310d8ccb25d0770e232a82c786e30417796c769d659d5416d2fc0",
+    "bytes": 67986,
+    "contentType": "image/webp"
+  },
+  "tart-console-sigil.webp": {
+    "key": "r5/1d46f49d164b39d17bb8b4500eceb2cb23cc1e609b66139d2d93f6edae3f687b",
+    "sha256": "1d46f49d164b39d17bb8b4500eceb2cb23cc1e609b66139d2d93f6edae3f687b",
+    "bytes": 24522,
+    "contentType": "image/webp"
+  },
+  "r5-profile.css": {
+    "key": "r5/280b8b457514afcc865ce10fa0fd1efae47305a1ab8b2c02ad68b8086ce6fb10",
+    "sha256": "280b8b457514afcc865ce10fa0fd1efae47305a1ab8b2c02ad68b8086ce6fb10",
+    "bytes": 2613,
+    "contentType": "text/css; charset=utf-8"
+  },
   "r5-original.css": {
     "key": "r5/e42963e6d467cf75a0ea33baf078bc3d5683b7c05d3e1a4194a7f8701916c747",
     "sha256": "e42963e6d467cf75a0ea33baf078bc3d5683b7c05d3e1a4194a7f8701916c747",
@@ -121,9 +181,9 @@ export const R5_ASSET_MANIFEST = Object.freeze({
     "contentType": "text/css; charset=utf-8"
   },
   "r5-fold-runtime.js": {
-    "key": "r5/cb24eaabf533e0340d3a77b7fb0841256689c63b00e7467fb7b8dd46b214b5e7",
-    "sha256": "cb24eaabf533e0340d3a77b7fb0841256689c63b00e7467fb7b8dd46b214b5e7",
-    "bytes": 46495,
+    "key": "r5/dd5c239b4f3b08a43def9fc7aaf9a6b6c11246075cc4a6e0c143ac725ce42e48",
+    "sha256": "dd5c239b4f3b08a43def9fc7aaf9a6b6c11246075cc4a6e0c143ac725ce42e48",
+    "bytes": 53191,
     "contentType": "text/javascript; charset=utf-8"
   },
   "r5-original-app.js": {

@@ -1,0 +1,34 @@
+{
+  "purpose": "Rollback references read before authentic R7 presentation restoration on dedicated Stage only",
+  "observed_date_bangkok": "2026-12-14",
+  "source": "Cloudflare deployments API, current deployment readback",
+  "production": [
+    {
+      "worker": "model-dashboard-presentation-worker",
+      "version_id": "55cbd82c-e517-427d-8714-8aecf1c0fab2",
+      "deployment_id": "28a1b402-0aca-4715-84b3-b78a8aa0c4ed",
+      "created_on": "2026-12-14T12:45:47.823558Z",
+      "percentage": 100
+    },
+    {
+      "worker": "model-console-page-worker",
+      "version_id": "d1b856e0-fe27-47c9-9746-039abac5fb40",
+      "deployment_id": "6ae66b87-0757-4ede-b6ef-cb11ec7b324e",
+      "created_on": "2026-12-14T12:45:32.188668Z",
+      "percentage": 100
+    }
+  ],
+  "stage_before": {
+    "worker": "model-r5-staging-worker",
+    "version_id": "5eac1ad5-1843-4ac3-a3aa-0b882a8af6d6",
+    "deployment_id": "9ce6ddb0-7813-4ec9-810b-143c5259b3cb",
+    "created_on": "2026-12-14T14:37:29.820893Z",
+    "percentage": 100
+  },
+  "preservation": [
+    "Do not mutate production Workers, shared Admin APIs, LINE bindings, records, or mmd-isolated-qa-staging for this presentation change.",
+    "Immutable KV assets use content-addressed keys; retain old keys so prior Worker versions remain usable.",
+    "Stage rollback restores the exact previous Stage version at 100 percent on its existing two routes.",
+    "Production promotion requires the agreed Stage and native LINE visual acceptance of this source."
+  ]
+}

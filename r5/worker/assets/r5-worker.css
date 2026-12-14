@@ -18,8 +18,6 @@ body{margin:0;color:var(--foreground);background:var(--background)}
 .qa-r5 .preview-tart--dashboard{width:calc(100% + 32px);display:block;margin:0 -16px -22px;position:relative;overflow:hidden}
 .qa-r5 [data-portrait]{display:block;object-fit:cover;object-position:center top}
 .qa-r5 .preview-tart--dashboard img,.qa-r5 .ask-hero img{width:100%;height:100%}
-/* Keep the no-job artwork inside its existing aspect-ratio frame on mobile. */
-.qa-r5 [data-r5-brand-art]>img{position:absolute;inset:0}
 .qa-r5 .preview-tart-copy{bottom:40px;color:white;max-height:106px}
 .qa-r5 .preview-tart-copy small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .qa-r5 .max-cta,.qa-r5 .max-job-meta{display:flex;align-items:center;justify-content:space-between}

@@ -2,7 +2,6 @@ import { modelLiffDigitalBootstrapHtml } from "../../model-dashboard-presentatio
 import { isR5FoldPath, renderR5Shell, serveR5Asset } from "../../model-console-page-worker/src/r5-routes.js";
 import { attachModelAccountRecovery, modelAccountResetResponse } from "../../model-dashboard-presentation-worker/src/model-account-recovery.js";
 import { isRetainedAccountPath, renderRetainedAccountPage } from "./retained-account-pages.js";
-import { isOriginalR5Path, renderOriginalR5Shell, ORIGINAL_R5_CSP } from "../../model-console-page-worker/src/r5-original-routes.js";
 
 export const STAGING_ORIGIN = "https://mmdbkk.com";
 export const STAGING_ROOT = "/sigil/model/dashboard/r5-qa";
@@ -25,6 +24,25 @@ const VERIFY_CSP = "default-src 'none'; script-src 'self' https://static.line-sc
 // Retained public presentation only. Its unchanged client calls the existing
 // authenticated Model APIs; no identity or job data is rendered by this Worker.
 const ACCOUNT_CSP = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob: https:; font-src 'self' https://cdn.prod.website-files.com https://fonts.gstatic.com; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'";
+// Previous React bookmarks keep their existing account destinations. The R7
+// Fold owns only Dashboard, Console and TarT; it does not replace those APIs.
+const previousFoldPages = new Map([
+  ...["jobs", "profile", "availability", "photos", "support", "more"]
+    .map(view => [`${STAGING_FOLD_ROOT}/${view}`, `${STAGING_ROOT}/${view}`]),
+  [`${STAGING_FOLD_ROOT}/my-card`, `${STAGING_FOLD_ROOT}#account`],
+]);
+
+function previousFoldDestination(url) {
+  const destination = previousFoldPages.get(url.pathname.replace(/\/$/, ""));
+  if (!destination) return null;
+  const languages = url.searchParams.getAll("lang");
+  if (languages.length > 1 || languages.length === 1 && !["th", "en", "zh"].includes(languages[0])) return null;
+  const target = new URL(destination, STAGING_ORIGIN);
+  if (languages.length) target.searchParams.set("lang", languages[0]);
+  // Identity, job, environment and return URLs from an old bookmark cannot
+  // change the retained page's authority or choose a different destination.
+  return target.pathname + target.search + target.hash;
+}
 
 export function stagingVerifyHtml({ chooseAccount = false } = {}) {
   const html = modelLiffDigitalBootstrapHtml({
@@ -96,16 +114,21 @@ export default {
     }
     const verify = url.pathname === STAGING_ROOT || url.pathname === `${STAGING_ROOT}/`;
     const fold = isR5FoldPath(url.pathname, STAGING_FOLD_ROOT);
-    const original = env.MODEL_R5_ORIGINAL_ENABLED === "true" && isOriginalR5Path(url.pathname, STAGING_FOLD_ROOT);
+    const previousFold = previousFoldDestination(url);
     const asset = url.pathname.startsWith(STAGING_ASSET_PREFIX);
     const account = isRetainedAccountPath(url.pathname);
-    if (!verify && !fold && !original && !asset && !account) return reply(request, "Not Found", 404);
+    if (!verify && !fold && !previousFold && !asset && !account) return reply(request, "Not Found", 404);
     if (verify && request.method.toUpperCase() === "POST") {
       return modelAccountResetResponse(request, { enabled: true, origin: STAGING_ORIGIN, path: url.pathname });
     }
     if (!["GET", "HEAD"].includes(request.method)) {
       const response = reply(request, "Method Not Allowed", 405);
       response.headers.set("Allow", "GET, HEAD");
+      return response;
+    }
+    if (previousFold) {
+      const response = reply(request, null, 302);
+      response.headers.set("Location", previousFold);
       return response;
     }
     if (account) {
@@ -129,9 +152,6 @@ export default {
       response.headers.set("Set-Cookie", CLEAR_PRIMARY_BOOTSTRAP_HINT);
       return response;
     }
-    if (original) return reply(request, renderOriginalR5Shell({
-      root: STAGING_FOLD_ROOT, assets: STAGING_ASSET_PREFIX,
-    }), 200, "text/html; charset=utf-8", ORIGINAL_R5_CSP);
     return reply(request, renderR5Shell({
       foldRoot: STAGING_FOLD_ROOT,
       assetPrefix: STAGING_ASSET_PREFIX,
