@@ -1,0 +1,86 @@
+import { modelLiffDigitalBootstrapHtml } from "../../model-dashboard-presentation-worker/src/model-liff-digital-shell.js";
+import { isR5FoldPath, renderR5Shell, serveR5Asset } from "../../model-console-page-worker/src/r5-routes.js";
+
+export const STAGING_ORIGIN = "https://mmdbkk.com";
+export const STAGING_ROOT = "/sigil/model/dashboard/r5-qa";
+export const STAGING_FOLD_ROOT = `${STAGING_ROOT}/fold`;
+export const STAGING_ASSET_PREFIX = `${STAGING_ROOT}/assets/`;
+export const PUBLISHED_MODEL_LIFF_ID = "2010864854-N34SgCqq";
+export const STAGING_LINE_URL = `https://miniapp.line.me/${PUBLISHED_MODEL_LIFF_ID}/r5-qa?flow=verify`;
+
+const WORKER_NAME = "model-r5-staging-worker";
+const LIFF_SDK = "https://static.line-scdn.net/liff/edge/2/sdk.js";
+const FOLD_CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
+// Only the Verify document loads the unchanged LINE SDK and existing Verify
+// artwork/fonts. The Fold document uses the narrower, same-origin policy above.
+const VERIFY_CSP = "default-src 'none'; script-src 'self' https://static.line-scdn.net 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://s3.amazonaws.com https://cdn.prod.website-files.com; font-src 'self' https://cdn.prod.website-files.com; connect-src 'self' https://*.line.me https://*.line-scdn.net; frame-src https://access.line.me https://liff.line.me https://miniapp.line.me; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
+
+export function stagingVerifyHtml() {
+  const html = modelLiffDigitalBootstrapHtml({
+    liffId: PUBLISHED_MODEL_LIFF_ID,
+    fallback: STAGING_LINE_URL,
+    sdk: LIFF_SDK,
+    environment: "published",
+    mode: "primary",
+    foldAfterVerify: true,
+  });
+  // Exercise the same generic Verify branch as production. The only script
+  // difference is this fixed same-origin destination, never a caller's URL.
+  const destination = 'var dashboard=new URL("/sigil/model/console/fold",window.location.origin);';
+  if (html.split(destination).length !== 2) throw new Error("model_r5_verify_destination_mismatch");
+  return html.replace(destination, `var dashboard=new URL(${JSON.stringify(STAGING_FOLD_ROOT)},window.location.origin);`)
+    .replace("<body>", '<body data-model-r5-staging="verify">');
+}
+
+function responseHeaders(type = "text/plain; charset=utf-8", csp = FOLD_CSP) {
+  return new Headers({
+    "Content-Type": type,
+    "Cache-Control": "private, no-store",
+    "Content-Security-Policy": csp,
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "X-Robots-Tag": "noindex, nofollow",
+    "X-MMD-Worker": WORKER_NAME,
+    "X-MMD-R5-Environment": "staging",
+  });
+}
+
+function reply(request, body, status = 200, type, csp) {
+  return new Response(request.method === "HEAD" ? null : body, {
+    status,
+    headers: responseHeaders(type, csp),
+  });
+}
+
+export default {
+  async fetch(request, env = {}) {
+    const url = new URL(request.url);
+    if (env.MODEL_R5_FOLD_ENABLED !== "true" || url.origin !== STAGING_ORIGIN) {
+      return reply(request, "Not Found", 404);
+    }
+    const verify = url.pathname === STAGING_ROOT || url.pathname === `${STAGING_ROOT}/`;
+    const fold = isR5FoldPath(url.pathname, STAGING_FOLD_ROOT);
+    const asset = url.pathname.startsWith(STAGING_ASSET_PREFIX);
+    if (!verify && !fold && !asset) return reply(request, "Not Found", 404);
+    if (!["GET", "HEAD"].includes(request.method)) {
+      const response = reply(request, "Method Not Allowed", 405);
+      response.headers.set("Allow", "GET, HEAD");
+      return response;
+    }
+    if (asset) {
+      const response = await serveR5Asset(request, env, { assetPrefix: STAGING_ASSET_PREFIX });
+      if (!response) return reply(request, "Not Found", 404);
+      const headers = new Headers(response.headers);
+      headers.set("X-MMD-Worker", WORKER_NAME);
+      headers.set("X-MMD-R5-Environment", "staging");
+      headers.set("X-Robots-Tag", "noindex, nofollow");
+      return new Response(request.method === "HEAD" ? null : response.body, { status: response.status, headers });
+    }
+    if (verify) return reply(request, stagingVerifyHtml(), 200, "text/html; charset=utf-8", VERIFY_CSP);
+    return reply(request, renderR5Shell({
+      foldRoot: STAGING_FOLD_ROOT,
+      assetPrefix: STAGING_ASSET_PREFIX,
+      loginPath: STAGING_ROOT,
+    }), 200, "text/html; charset=utf-8");
+  },
+};

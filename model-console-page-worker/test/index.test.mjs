@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import test from "node:test";
-import { MMD_2027_LOGO } from "../../shared/mmd-2027-brand-assets.mjs";
+import { JSDOM } from "jsdom";
 
 // Load HTML the same way as Wrangler's Text module rule.
 const hooks = registerHooks({
@@ -23,7 +23,7 @@ const { default: worker } = await import("../src/index.js");
 hooks.deregister();
 
 const expected = {
-  candidate: "115fd0024829a53fa9a4344c36922dbca41b5fdebab1afd5d17d0f0fb353b928",
+  candidate: "e7fb0ace722b8b4215617bbfc7fdc3a4523a81aa85976b90de6882c30356f493",
   rollback: "7dd6e42b4a4dcb292fb4830c8abd134b94ca356a8a9a3d4b5dba51128eae8965",
 };
 const hosts = ["mmdbkk.com", "www.mmdbkk.com"];
@@ -101,22 +101,115 @@ test("non-page methods and other paths remain guarded", async () => {
   }
 });
 
-test("TarT additions preserve baseline Console JavaScript and same-origin session API paths", () => {
-  const read = (release) => readFileSync(new URL("../src/artifacts/" + release + ".html", import.meta.url), "utf8");
-  const candidate = read("candidate");
-  const scripts = (html) => [...html.matchAll(/<script\b[^>]*>[\s\S]*?<\/script>/g)].map((m) => m[0]);
-  assert.equal(scripts(candidate).length, 37);
-  const withoutTart = scripts(candidate).map((script) => script
-    .replace(/\n\/\/ TarT reads the active view[\s\S]*?(?=function T\(\)\{)/, "")
-    .replace('if(t!=="work")clearTartCurrentJob();', "")
-    .replace(';renderTartCurrentJob(a[2])', ""));
-  assert.equal(candidate.split(MMD_2027_LOGO).length, 2);
-  const baselineScripts = withoutTart.map((script) => script.replace(MMD_2027_LOGO,
-    "https://s3.amazonaws.com/webflow-prod-assets/68f879d546d2f4e2ab186e90/6a8ea257c27c93043f03e65c_04-mmd-prive-compact-m-symbol-gold.webp"));
-  assert.deepEqual(baselineScripts, scripts(read("rollback")));
-  assert.match(candidate, /<details data-console-tart hidden/);
-  assert.match(candidate, /k\("\[data-tart-summary\]",/);
-  assert.match(candidate, /data-current-endpoint="\/v1\/model\/session\/current"/);
-  assert.match(candidate, /data-action-endpoint="\/v1\/model\/session\/action"/);
-  assert.match(candidate, /allowed_actions\.includes\(/);
+test("the recovered deployed Console is pinned exactly and keeps same-origin session and guarded action contracts", () => {
+  const candidate = readFileSync(new URL("../src/artifacts/candidate.html", import.meta.url));
+  assert.equal(digest(candidate), expected.candidate);
+  const dom = new JSDOM(candidate.toString("utf8"), { url: "https://mmdbkk.com" + path });
+  try {
+    const consoleRoot = dom.window.document.querySelector("#sigil-model-console-v3");
+    assert.ok(consoleRoot);
+    assert.equal(consoleRoot.dataset.currentEndpoint, "/v1/model/session/current");
+    assert.equal(consoleRoot.dataset.actionEndpoint, "/v1/model/session/action");
+    for (const endpoint of [consoleRoot.dataset.currentEndpoint, consoleRoot.dataset.actionEndpoint]) {
+      assert.equal(new URL(endpoint, dom.window.location.href).origin, dom.window.location.origin);
+    }
+    const runtime = [...dom.window.document.scripts].map(script => script.textContent)
+      .find(script => script.includes("n.allowed_actions.includes(e)"));
+    assert.ok(runtime, "the deployed action runtime remains in the pinned artifact");
+    assert.match(runtime, /fetch\(t\.dataset\.currentEndpoint,\{credentials:"include"/);
+    assert.match(runtime, /fetch\(t\.dataset\.actionEndpoint,\{method:"POST",credentials:"include"/);
+    assert.match(runtime, /!Array\.isArray\(n\.allowed_actions\)\|\|!n\.allowed_actions\.includes\(e\)\)return!1/);
+    assert.match(runtime, /session_id:_\(n,\["session_id","id"\],""\)/);
+    assert.match(runtime, /addEventListener\("pagehide"/);
+    assert.ok(consoleRoot.querySelector("[data-console-tart]"));
+  } finally {
+    dom.window.close();
+  }
+});
+
+test("enabling Fold never changes either pinned Console release or its HEAD response", async (t) => {
+  const upstream = t.mock.method(globalThis, "fetch", () => { throw new Error("unexpected upstream"); });
+  for (const host of hosts) {
+    for (const release of ["candidate", "rollback"]) {
+      const env = { MODEL_R5_FOLD_ENABLED: "true", CONSOLE_HTML_RELEASE: release };
+      const url = "https://" + host + path + "?session_id=existing_job&lang=en";
+      const response = await worker.fetch(new Request(url), env);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("x-mmd-console-html-sha256"), expected[release]);
+      assert.equal(response.headers.get("x-mmd-page"), "sigil-model-console");
+      assert.equal(digest(Buffer.from(await response.arrayBuffer())), expected[release]);
+      const head = await worker.fetch(new Request(url, { method: "HEAD" }), env);
+      assert.equal(head.status, 200);
+      assert.equal(head.headers.get("x-mmd-console-html-sha256"), expected[release]);
+      assert.equal(await head.text(), "");
+    }
+  }
+  assert.equal(upstream.mock.callCount(), 0);
+});
+
+test("Fold pages and assets remain absent unless the environment flag is exactly the string true", async (t) => {
+  const upstream = t.mock.method(globalThis, "fetch", () => { throw new Error("unexpected upstream"); });
+  let assetReads = 0;
+  const binding = { get() { assetReads++; throw new Error("disabled assets must not be read"); } };
+  for (const flag of [undefined, "false", false, true, "TRUE", 1, "1"]) {
+    for (const suffix of ["/fold", "/fold/job", "/fold/tart", "/r5-assets/r5-home.css"]) {
+      const response = await worker.fetch(new Request("https://mmdbkk.com" + path + suffix + "?MODEL_R5_FOLD_ENABLED=true"), {
+        MODEL_R5_FOLD_ENABLED: flag, MODEL_R5_ASSETS: binding,
+      });
+      assert.equal(response.status, 404);
+    }
+  }
+  assert.equal(assetReads, 0);
+  assert.equal(upstream.mock.callCount(), 0);
+});
+
+test("the enabled known Fold routes return the private shell for GET and headers only for HEAD", async (t) => {
+  const upstream = t.mock.method(globalThis, "fetch", () => { throw new Error("unexpected upstream"); });
+  for (const suffix of ["/fold", "/fold/", "/fold/job", "/fold/tart"]) {
+    for (const method of ["GET", "HEAD"]) {
+      const response = await worker.fetch(new Request("https://mmdbkk.com" + path + suffix + "?session_id=authorized-by-api&lang=en", { method }), {
+        MODEL_R5_FOLD_ENABLED: "true",
+      });
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("x-mmd-page"), "my-model-r5-fold");
+      assert.equal(response.headers.get("cache-control"), "private, no-store");
+      assert.match(response.headers.get("content-security-policy"), /connect-src 'self'/);
+      assert.equal(response.headers.get("x-mmd-console-html-sha256"), null);
+      const body = await response.text();
+      if (method === "HEAD") assert.equal(body, "");
+      else {
+        assert.match(body, /data-r5-fold-shell/);
+        assert.match(body, /src="\/sigil\/model\/console\/r5-assets\/r5-fold-runtime\.js"/);
+        assert.doesNotMatch(body, /authorized-by-api|session_id|mmd_model_session_v1/);
+      }
+    }
+  }
+  assert.equal(upstream.mock.callCount(), 0);
+});
+
+test("enabled assets fail closed without their binding while unknown paths and APIs remain unowned", async () => {
+  const env = { MODEL_R5_FOLD_ENABLED: "true" };
+  const asset = await worker.fetch(new Request("https://mmdbkk.com" + path + "/r5-assets/r5-home.css"), env);
+  assert.equal(asset.status, 503);
+  for (const otherPath of [
+    path + "/fold/unknown", path + "/fold/job/more", path + "/fold-other", path + "/r5-assets/unknown.js",
+    "/v1/model/profile", "/v1/model/history", "/v1/model/session/current", "/v1/model/session/action",
+  ]) {
+    const response = await worker.fetch(new Request("https://mmdbkk.com" + otherPath), env);
+    assert.equal(response.status, 404, otherPath);
+  }
+});
+
+test("the enabled Fold routes preserve the original method guard and legacy redirect", async () => {
+  const env = { MODEL_R5_FOLD_ENABLED: "true" };
+  for (const suffix of ["", "/fold", "/fold/job", "/fold/tart", "/r5-assets/r5-home.css"]) {
+    for (const method of ["POST", "PUT", "DELETE", "OPTIONS"]) {
+      const response = await worker.fetch(new Request("https://mmdbkk.com" + path + suffix, { method }), env);
+      assert.equal(response.status, 405);
+      assert.equal(response.headers.get("allow"), "GET, HEAD");
+    }
+  }
+  const redirect = await worker.fetch(new Request("https://www.mmdbkk.com/model/console?session_id=existing_job"), env);
+  assert.equal(redirect.status, 301);
+  assert.equal(redirect.headers.get("location"), "https://mmdbkk.com/sigil/model/console?session_id=existing_job");
 });

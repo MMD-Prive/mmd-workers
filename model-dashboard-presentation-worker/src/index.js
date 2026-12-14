@@ -641,7 +641,23 @@ function safeMiniAppUrlForBootstrap(request) {
   return miniAppPermanentLink(MODEL_LIFF_IDS[environment], params);
 }
 
-export function liffPrimaryBootstrapHtml(request) {
+// Enable only the generic Model entry. Explicit work/application destinations
+// keep their existing contracts, including contexts remembered during LIFF init.
+export function isModelR5FoldEntry(request, env = {}) {
+  if (env.MODEL_R5_FOLD_ENABLED !== "true") return false;
+  if (!["GET", "HEAD"].includes(request.method.toUpperCase())) return false;
+  const url = new URL(request.url);
+  if (normalizePath(url.pathname).replace(/\/$/, "") !== UI_PREFIX) return false;
+  if (!["", "verify"].includes(boundedParam(url, "flow"))) return false;
+  if (!["", "model_login", "model_verify"].includes(boundedParam(url, "source"))) return false;
+  if (["activation", "intent", "handoff", "brief_id", "briefs", "return_to", "next", "job_id", "session_id", "launch"]
+    .some((name) => Boolean(boundedParam(url, name)))) return false;
+  const states = [...url.searchParams.getAll("liff.state"), ...url.searchParams.getAll("liff_state")];
+  if (states.length > 1 || states.some((state) => !["", "/"].includes(state.split(/[?#]/, 1)[0]))) return false;
+  return !selectedJobReturnTo(request) && !selectedJobSessionId(request);
+}
+
+export function liffPrimaryBootstrapHtml(request, env = {}) {
   const environment = resolveLiffEnvironmentFromRequest(request);
   const jobBoard = resolveJobBoardContextFromRequest(request);
   return modelLiffDigitalBootstrapHtml({
@@ -653,6 +669,7 @@ export function liffPrimaryBootstrapHtml(request) {
     jobBoard,
     environment,
     mode: "primary",
+    foldAfterVerify: isModelR5FoldEntry(request, env),
   });
 }
 
@@ -677,7 +694,7 @@ export function liffPwaBootstrapHtml(request) {
   });
 }
 
-function liffPrimaryBootstrapResponse(request) {
+function liffPrimaryBootstrapResponse(request, env) {
   const headers = new Headers({
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-store, no-cache, must-revalidate, max-age=0",
@@ -695,7 +712,7 @@ function liffPrimaryBootstrapResponse(request) {
   if (selectedSession) {
     headers.append("set-cookie", `${MODEL_SELECTED_JOB_SESSION_COOKIE}=${encodeURIComponent(selectedSession)}; Path=${UI_PREFIX}; Max-Age=${MODEL_SELECTED_JOB_INTENT_TTL_SECONDS}; HttpOnly; Secure; SameSite=Lax`);
   }
-  return new Response(request.method.toUpperCase() === "HEAD" ? null : liffPrimaryBootstrapHtml(request), {
+  return new Response(request.method.toUpperCase() === "HEAD" ? null : liffPrimaryBootstrapHtml(request, env), {
     status: 200,
     headers,
   });
@@ -1492,16 +1509,26 @@ export default {
     if (isModelMediaUploadAssetPath(path)) return modelMediaUploadAssetResponse(path, request.method);
     if (isPresentationAssetPath(path) || isPresentationRootRuntimePath(path)) return proxyRuntime(request);
     if (isPresentationUiPath(path)) {
+      if (isModelR5FoldEntry(request, env)) {
+        // Let the SDK consume the primary callback before exchanging identity.
+        // Cookie presence and LINE user-agent are navigation hints, never proof.
+        if (hasLineRedirectContext(request) || isLineInAppBrowser(request) || hasLiffPrimaryBootstrapCookie(request)) {
+          return liffPrimaryBootstrapResponse(request, env);
+        }
+        const handoff = miniAppHandoff(request);
+        handoff.headers.set("location", safeMiniAppUrlForBootstrap(request));
+        return handoff;
+      }
       if (shouldServeWebflowDashboard(request)) return proxyWebflowDashboard(request);
       if (isModelOnboardingPhaseARequest(request)) {
         if (!hasLineRedirectContext(request) && !hasLiffPrimaryBootstrapCookie(request) && !hasModelSessionCookie(request)) return miniAppHandoff(request);
         return modelOnboardingPhaseAResponse(request);
       }
-      if (shouldServeLiffPrimaryBootstrap(request)) return liffPrimaryBootstrapResponse(request);
+      if (shouldServeLiffPrimaryBootstrap(request)) return liffPrimaryBootstrapResponse(request, env);
       if (shouldServePwaLiffBootstrap(request)) return liffPwaBootstrapResponse(request);
-      if (modelConsoleReturnTo(request) && hasLiffPrimaryBootstrapCookie(request)) return liffPrimaryBootstrapResponse(request);
+      if (modelConsoleReturnTo(request) && hasLiffPrimaryBootstrapCookie(request)) return liffPrimaryBootstrapResponse(request, env);
       if (resolveJobBoardContextFromRequest(request) && hasModelSessionCookie(request)) return authenticatedJobBoardResumeResponse(request);
-      if (shouldResumeSelectedJobAfterBootstrap(request)) return liffPrimaryBootstrapResponse(request);
+      if (shouldResumeSelectedJobAfterBootstrap(request)) return liffPrimaryBootstrapResponse(request, env);
       if (shouldHandoffToMiniApp(request)) return miniAppHandoff(request);
       const briefId = boundedParam(new URL(request.url), "brief_id");
       if ((path === `${UI_PREFIX}/briefs` || boundedParam(new URL(request.url), "briefs") === "1" || /^brf_[a-zA-Z0-9-]{10,70}$/.test(briefId)) && !isPwaLaunchRequest(request)) return modelLineBriefsPageResponse(request);

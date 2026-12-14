@@ -1,0 +1,231 @@
+import { foldJobPage } from "../../r5/worker/fold-job-pages.mjs";
+import { foldCopy } from "../../r5/worker/fold-copy.mjs";
+import { assets, root, esc, link, strings } from "../../r5/worker/r5-ui.mjs";
+
+// Presentation bridge only. The existing /v1/model cookie, LINE exchange,
+// ownership checks, actions, profile and payout authorities remain unchanged.
+export const R5_FOLD_ASSET_PREFIX = "/sigil/model/console/r5-assets/";
+const views = new Map([[root, 0], [root + "/job", 1], [root + "/tart", 2]]);
+const sessionIdPattern = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/;
+const noJobCodes = new Set(["session_not_found", "active_session_not_found"]);
+const labels = {
+  th: { jobs: "งานทั้งหมด", profile: "โปรไฟล์ของฉัน", history: "ประวัติงานและรายได้", console: "เปิด Console เพื่ออัปเดตงาน", retry: "ลองอีกครั้ง", review: "กำลังตรวจสอบข้อมูลงาน" },
+  en: { jobs: "All jobs", profile: "My profile", history: "Work history and earnings", console: "Open Console to update this job", retry: "Try again", review: "Your job information needs review" },
+  zh: { jobs: "全部工作", profile: "我的资料", history: "工作记录和收入", console: "打开控制台更新工作", retry: "重试", review: "工作资料需要核查" },
+};
+
+function pageResponse(html, status, state) {
+  return new Response(html.replaceAll(assets, R5_FOLD_ASSET_PREFIX), {
+    status,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "private, no-store",
+      "X-MMD-Fold-State": state,
+    },
+  });
+}
+
+function accountLinks(lang) {
+  const copy = labels[lang];
+  return '<a data-r5-jobs-link href="' + link("/sigil/model/dashboard/jobs", lang) + '">' + copy.jobs + '</a>' +
+    '<a data-r5-profile-link href="' + link("/sigil/model/dashboard/profile", lang) + '">' + copy.profile + '</a>' +
+    '<a data-r5-history-link href="' + link("/sigil/model/dashboard/jobs", lang) + '#history">' + copy.history + '</a>';
+}
+
+function problem(url, status, state = "unavailable", verified = false) {
+  const { lang, htmlLang, text } = foldCopy(url.searchParams.get("lang"));
+  const view = views.get(url.pathname) ?? 0;
+  const needsLogin = state === "auth_required";
+  const message = needsLogin ? text.verify : state === "review_required" ? labels[lang].review :
+    state === "not_found" ? text.missing : text.failed;
+  const back = needsLogin ? link("/sigil/model/login", lang) : link(root, lang);
+  const styles = ["r5-home.css", "r5-console.css", "r5-worker.css"].map(file =>
+    '<link rel="stylesheet" href="' + assets + file + '">').join("");
+  return pageResponse('<!doctype html><html lang="' + htmlLang + '" data-world="neutral"><head><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width, initial-scale=1"><title>' + text.title[view] + ' · MY MODEL</title>' + styles +
+    '</head><body data-fold-world="neutral"><main class="model-v1-app qa-r5"><div class="neutral"><h1>' + text.title[view] +
+    '</h1><p class="error" role="status">' + message + '</p><a' + (needsLogin ? ' data-r5-login-link' : '') +
+    ' href="' + back + '">' + (needsLogin ? text.verify : labels[lang].retry) + '</a>' +
+    (verified ? accountLinks(lang) : '') + '</div></main></body></html>', status, state);
+}
+
+async function readJson(url, fetcher) {
+  const abort = new AbortController();
+  const deadline = setTimeout(() => abort.abort(), 15000);
+  try {
+    const response = await fetcher(url.toString(), {
+      method: "GET",
+      credentials: "include",
+      cache: "no-store",
+      redirect: "error",
+      headers: { Accept: "application/json" },
+      signal: abort.signal,
+    });
+    const data = await response.json();
+    return { status: response.status, data };
+  } catch {
+    return { status: 503, data: { ok: false, error: "unavailable" } };
+  } finally {
+    clearTimeout(deadline);
+  }
+}
+
+function failureState(result) {
+  if (result.status === 401 || result.status === 403 &&
+      /^model_session_(required|invalid|expired)$/.test(String(result.data?.error || ""))) return "auth_required";
+  if (result.status === 202 || result.status === 409 || result.status === 403) return "review_required";
+  return "unavailable";
+}
+
+function validSession(session) {
+  if (!session || typeof session !== "object" || Array.isArray(session) ||
+      typeof session.session_id !== "string" || !sessionIdPattern.test(session.session_id)) return false;
+  if (session.model_work_lane !== "public_model" && session.model_work_lane !== "private_model") return false;
+  if (session.payout_terms != null && (typeof session.payout_terms !== "object" ||
+      Array.isArray(session.payout_terms) || session.payout_terms.money_lane !== session.model_work_lane)) return false;
+  if (!Array.isArray(session.allowed_actions) || session.allowed_actions.some(action => typeof action !== "string")) return false;
+  if (session.pay_model_thb != null && (typeof session.pay_model_thb !== "number" ||
+      !Number.isFinite(session.pay_model_thb) || session.pay_model_thb < 0)) return false;
+  return typeof (session.normalized_state || session.state) === "string" &&
+    Boolean((session.normalized_state || session.state).trim());
+}
+
+function productionNavigation(html, url, session) {
+  const { lang } = foldCopy(url.searchParams.get("lang"));
+  const copy = labels[lang];
+  // Keep the approved r5 structure and pictures. Existing operational pages
+  // continue to own edits, actions and history; this bridge does not create them.
+  html = html.replaceAll(esc(strings(lang).readonly), esc(copy.console));
+  // The Fold previews the current authorized job; all-jobs links keep the
+  // existing complete list and its Public/SĪGIL permission checks reachable.
+  html = html.replaceAll('href="' + link(root, lang) + '#jobs"',
+    'href="' + link("/sigil/model/dashboard/jobs", lang) + '"');
+  html = html.replaceAll('href="#jobs"',
+    'href="' + link("/sigil/model/dashboard/jobs", lang) + '"');
+  html = html.replace('href="' + link(root, lang) + '#account"',
+    'href="' + link("/sigil/model/dashboard/profile", lang) + '"');
+  const account = /(<details class="model-fold" id="account">[\s\S]*?<div class="r5-panel">)[\s\S]*?(<\/div><\/details>)/;
+  if (account.test(html)) html = html.replace(account, (_, start, end) => start + accountLinks(lang) + end);
+  else html = html.replace('</main>', '<div class="r5-panel">' + accountLinks(lang) + '</div></main>');
+  if (url.pathname === root + "/job" && session) {
+    const action = '<a class="max-cta" data-r5-console-link href="' +
+      link("/sigil/model/console", lang, session.session_id) + '">' + copy.console + '</a>';
+    html = html.replace('<a class="r5-return"', action + '<a class="r5-return"');
+  }
+  return html;
+}
+
+export async function renderProductionFold(inputUrl, fetcher = globalThis.fetch) {
+  const url = new URL(inputUrl);
+  url.pathname = url.pathname.replace(/\/+$/, "");
+  if (!views.has(url.pathname)) return problem(url, 404, "not_found");
+  const selected = url.searchParams.get("session_id");
+  if (url.searchParams.getAll("session_id").length > 1 || selected !== null && !sessionIdPattern.test(selected)) {
+    return problem(url, 400, "not_found");
+  }
+
+  // Browser fetches send the host-only, /v1/model-scoped cookie to its existing
+  // API path. A server-side fetch from /sigil/model/console/fold cannot do that.
+  const profile = await readJson(new URL("/v1/model/profile", url), fetcher);
+  if (profile.status !== 200) return problem(url, profile.status, failureState(profile));
+  if (profile.data?.ok !== true || !/^rec[A-Za-z0-9]+$/.test(profile.data.model?.id || "")) {
+    return problem(url, 503);
+  }
+  const currentUrl = new URL("/v1/model/session/current", url);
+  if (selected !== null) currentUrl.searchParams.set("session_id", selected);
+  const current = await readJson(currentUrl, fetcher);
+  const empty = current.status === 404 && noJobCodes.has(current.data?.error);
+  if (current.status !== 200 && !empty) return problem(url, current.status, failureState(current), true);
+  const session = empty ? null : current.data?.session;
+  if (!empty && (current.data?.ok !== true || !validSession(session))) return problem(url, 409, "review_required", true);
+  if (session && selected !== null && session.session_id !== selected) return problem(url, 404, "not_found", true);
+
+  // The singleton is the job selected and authorized by the existing backend.
+  // Never merge browser-supplied jobs, profile.jobs, history, or QA permissions.
+  const profileWorker = { fetch: async () => Response.json({
+    ok: true,
+    model: {
+      working_name: typeof profile.data.model.working_name === "string" ? profile.data.model.working_name : "",
+      jobs: session ? [session] : [],
+      private_jobs_enabled: false,
+    },
+  }) };
+  const rendered = await foldJobPage(new Request(url), {}, profileWorker);
+  const html = productionNavigation(await rendered.text(), url, session);
+  return pageResponse(html, rendered.status, rendered.status === 200 ? (empty ? "empty" : "ready") : "not_found");
+}
+
+function shellPath(shell, attribute, fallback, assetDirectory = false) {
+  const value = shell.getAttribute(attribute);
+  // The Worker supplies these presentation paths. Keep every override relative
+  // to the current origin; query parameters cannot select a route or authority.
+  if (!value || !/^\/[A-Za-z0-9_/-]+$/.test(value) || value.includes("//")) return fallback;
+  const path = value.replace(/\/+$/, "");
+  return path ? path + (assetDirectory ? "/" : "") : fallback;
+}
+
+function rewritePresentationPaths(parsed, paths) {
+  const rewriteRoute = (value, from, to) => value === from ||
+    ["/", "?", "#"].some(separator => value.startsWith(from + separator)) ? to + value.slice(from.length) : value;
+  for (const element of parsed.querySelectorAll("[href], [src]")) {
+    for (const attribute of ["href", "src"]) {
+      const current = element.getAttribute(attribute);
+      if (!current) continue;
+      let next = current.startsWith(R5_FOLD_ASSET_PREFIX) ? paths.assets + current.slice(R5_FOLD_ASSET_PREFIX.length) : current;
+      if (attribute === "href") {
+        next = rewriteRoute(next, root, paths.fold);
+        next = rewriteRoute(next, "/sigil/model/login", paths.login);
+      }
+      if (next !== current) element.setAttribute(attribute, next);
+    }
+  }
+}
+
+export async function bootProductionFold(win = globalThis.window) {
+  const shell = win?.document?.querySelector("[data-r5-fold-shell]");
+  if (!shell) return;
+  const paths = {
+    fold: shellPath(shell, "data-r5-fold-root", root),
+    assets: shellPath(shell, "data-r5-assets-prefix", R5_FOLD_ASSET_PREFIX, true),
+    login: shellPath(shell, "data-r5-login-path", "/sigil/model/login"),
+  };
+  const renderUrl = new URL(win.location.href);
+  if (renderUrl.pathname === paths.fold || renderUrl.pathname.startsWith(paths.fold + "/")) {
+    renderUrl.pathname = root + renderUrl.pathname.slice(paths.fold.length);
+  }
+  let leaving = false;
+  win.addEventListener("pagehide", () => {
+    leaving = true;
+    // Do not keep an authenticated job snapshot in the back-forward cache.
+    win.document.body.replaceChildren();
+  }, { once: true });
+  win.addEventListener("pageshow", event => {
+    if (event.persisted) win.location.reload();
+  });
+  const response = await renderProductionFold(renderUrl, win.fetch.bind(win));
+  const html = await response.text();
+  if (leaving) return;
+  const parsed = new win.DOMParser().parseFromString(html, "text/html");
+  rewritePresentationPaths(parsed, paths);
+  const scripts = [...parsed.querySelectorAll("script")];
+  scripts.forEach(script => script.remove());
+  win.document.documentElement.lang = parsed.documentElement.lang;
+  win.document.documentElement.dataset.world = parsed.documentElement.dataset.world;
+  win.document.head.replaceChildren(...parsed.head.childNodes);
+  win.document.body.dataset.foldWorld = parsed.body.dataset.foldWorld;
+  win.document.body.dataset.r5FoldState = response.headers.get("X-MMD-Fold-State");
+  win.document.body.replaceChildren(...parsed.body.childNodes);
+  // DOMParser intentionally leaves scripts inert. Restart only the existing
+  // approved opening animation after the rendered dashboard has been mounted.
+  for (const script of scripts) {
+    if (script.getAttribute("src") !== paths.assets + "r5-opening.js") continue;
+    const live = win.document.createElement("script");
+    live.src = script.getAttribute("src");
+    live.defer = true;
+    win.document.body.append(live);
+  }
+}
+
+if (typeof window !== "undefined" && window.document?.querySelector("[data-r5-fold-shell]")) {
+  void bootProductionFold(window);
+}

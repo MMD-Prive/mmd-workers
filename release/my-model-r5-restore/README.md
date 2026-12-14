@@ -1,0 +1,64 @@
+# MY MODEL r5 restoration
+
+Owner request: reconnect the existing r5 FINAL presentation to the Production Worker, preserve LINE identity and Public / SĪGIL access, jobs, profile and income, verify Staging and actual LINE first, and retain the current Production versions for rollback.
+
+## What needs restoration
+
+Production `/sigil/model/login` already serves the approved **Login r5 Fold**. The live response captured on **14 December 2026, 15:36:11 Bangkok** contains all four current approved Webflow fragments byte for byte: `webflow/head.html`, `footer.html`, `guide-a.html` and `guide-b.html`. The embedded 57,007-byte PDF also matches its approved hash. Preserve the existing Webflow proxy and Login design.
+
+The approved Login runtime sends unauthenticated users to Published MY MODEL LIFF `2010864854-N34SgCqq`, reads `/v1/model/profile`, and points a verified user to `/sigil/model/dashboard?lang=…`. Restoration belongs at that Worker destination and its existing r5 Fold routes. Reuse the original r5 assets and layout; this is not a new design version.
+
+Identity and business data remain owned by the existing backend. `/v1/model/liff/exchange` and `/v1/model/liff/activate` remain routed to `admin-worker`. Public / SĪGIL presentation follows server-resolved, subject-bound account/job context. Preserve existing operational console actions, profile/media updates, income and history endpoints, and their authorization. This restoration does not require an Admin deployment, credential changes, data migration, Webflow publish or changes to customer MY MMD LIFF IDs.
+
+## Original Production rollback references
+
+The read-only deployment snapshot was captured on **14 December 2026, 15:31:42 Bangkok** (`2026-12-14T08:31:42.986Z`). These are the original saved references, not a guarantee that traffic remains unchanged later.
+
+| Worker | Saved version | Traffic | Purpose |
+| --- | --- | ---: | --- |
+| `model-dashboard-presentation-worker` | `2da317d0-e3c3-40f4-b66f-44ce4aa8297f` | 100% | Production presentation rollback |
+| `model-console-page-worker` | `d93af1c0-4537-4b10-9ea9-c221285fd754` | 100% | Production console rollback |
+| `admin-worker` | `d8f02cc3-bd4f-42d7-9c60-e40b2c4de711` | 100% | Reference only; do not roll back for this presentation change |
+| `my-model-developing-console-qa` | `34b4e651-4756-4059-9cd5-8a6d9fb17d8d` | 100% | Existing QA reference only |
+| `mmd-isolated-qa-staging` | `a5a0c8dd-42e1-4a4b-b8ed-5bbe68bf8183` | 100% | Existing shared Staging reference only |
+
+`production-baseline.json` records deployment IDs, compatibility settings, service bindings and the observed route mappings. Account IDs, route IDs, secret values and personal identifiers are omitted.
+
+### Rollback procedure — recorded, not executed
+
+1. Re-read both Production targets immediately before a release or rollback. If another deployment has changed either target, record it and reconcile that change before replacing traffic; do not undo unrelated work.
+2. For a rollback of this restoration, set `model-dashboard-presentation-worker` to **100%** of saved version `2da317d0-e3c3-40f4-b66f-44ce4aa8297f` using the existing deployment mechanism. This returns new entries to the original routing.
+3. Set `model-console-page-worker` to **100%** of saved version `d93af1c0-4537-4b10-9ea9-c221285fd754`.
+4. Read back the active deployment versions and percentages. Check Login, Dashboard, Console and authentication failure behavior against the saved route inventory. Preserve any more-specific Partner routes.
+5. Record and restore only route/binding changes made by this restoration. Version rollback does not reverse route changes or external data writes. Shared Admin, auth and other applications are outside this rollback.
+
+Retain these original versions until the release has passed its agreed checks. Hash receipts for the original live Worker modules are in `source-receipt.json`; the raw live sources are not added to this release folder.
+
+## Source provenance
+
+| Reference | Verification |
+| --- | --- |
+| `MY-MODEL-Login-r5-Fold.zip`, saved revision 1 | 23,388,999 bytes; SHA-256 `a1e08922268b723d54b5d70627819174843a836bf10af219f4e73c12ba0c7d0c`; all 47 manifest entries matched |
+| Live Login HTML | 218,384 bytes; SHA-256 `b6b2d7e642de757d4faa6afa2867c2336240585db23b57322b88c70587f94a8c`; all four approved Webflow fragments embedded unchanged |
+| Live embedded guide PDF | 57,007 bytes; SHA-256 `c29a0f02110b95027f2e5f5999a36913a76ead3428deee1734a2d3d20c7f6a4b` |
+| `r5/r5-lock.json` | References `MY_MODEL_LV_MAX_COMPLETE_TarT_r5_FINAL.zip`, SHA-256 `19d4d2b5c9849f993c00f8865b6962bf51b715ffcf58fdf72508f21b46061574` |
+| `r5/worker/assets/` | All eight TarT r5 portraits and both brand assets matched that lock |
+| Existing Fold source | Reused from `r5/worker/r5-ui.mjs`, `fold-job-pages.mjs` and `fold-layout.mjs`; the full referenced archive was not independently materialized in this session |
+
+The Login bundle's `preview/` pages show offline dashboard screenshots. Its `qa/mock.mjs` uses invented accounts and in-memory jobs; `qa/dist` has an explicit loopback-only guard. They are reference material, not Production artifacts. Keep those guards intact. The original server Fold includes read-only presentation controls; operational work must remain connected to the existing server-validated services.
+
+## Release evidence and current status
+
+The owner made Production release conditional on **Staging and actual LINE verification**. Record the deployed candidate version, Bangkok timestamp, account role and observed result for each check. Local or fixture success does not satisfy the actual LINE gate.
+
+| Check | Status in this handoff |
+| --- | --- |
+| Approved Login/source identity | Verified against saved source and a live public HTTP capture; exact hashes above |
+| Original Production versions and traffic | Captured read-only; refresh before any release |
+| Implementation regression tests | LOCAL: 73/73 focused restoration tests and 70/70 existing presentation regressions passed; fixture evidence only |
+| Staging candidate deployment and readback | Pending recorded evidence |
+| Actual LINE Login → Verify → Dashboard Fold | Pending recorded evidence; not claimed as passed |
+| Public / SĪGIL account isolation; jobs, profile and income | Pending Staging/actual-account evidence; retain existing backend authority |
+| Production traffic change | Held until the required Staging and actual LINE evidence passes |
+
+The coordinating task should append its completed validation and candidate receipts here without replacing the original baseline or describing mocks as real-account evidence.

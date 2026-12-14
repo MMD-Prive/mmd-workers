@@ -105,6 +105,7 @@ export function modelLiffDigitalBootstrapHtml({
   jobBoard = null,
   environment = "published",
   mode = "primary",
+  foldAfterVerify = false,
 } = {}) {
   const safeId = JSON.stringify(String(liffId || ""));
   const safeFallback = JSON.stringify(String(fallback || ""));
@@ -316,10 +317,10 @@ ${MODEL_JSON_DEADLINE_RUNTIME}
       ${selectedSessionScript || returnScript}
       ${!jobBoardScript && !selectedSessionScript && !returnScript ? `var idToken=typeof window.liff.getIDToken==="function"?window.liff.getIDToken():"";
       if(!idToken)throw new Error("id_token_missing");
-      var exchange=await fetch("/v1/model/liff/exchange",{method:"POST",credentials:"include",cache:"no-store",headers:{accept:"application/json","content-type":"application/json"},body:JSON.stringify({idToken:idToken,environment:${safeEnvironment}})});
+      var exchange=await ${foldAfterVerify === true ? "boundedFetch" : "fetch"}("/v1/model/liff/exchange",{method:"POST",credentials:"include",cache:"no-store",headers:{accept:"application/json","content-type":"application/json"},body:JSON.stringify({idToken:idToken,environment:${safeEnvironment}})}${foldAfterVerify === true ? ",15000" : ""});
       var exchangeBody=await exchange.json().catch(function(){return null});
-      if(!exchange.ok||!exchangeBody||exchangeBody.ok!==true)throw new Error("model_session_exchange_failed");
-      var dashboard=new URL("/sigil/model/dashboard",window.location.origin);
+      ${foldAfterVerify === true ? 'if(exchangeBody&&(exchangeBody.state==="identity_review_required"||exchangeBody.error==="identity_review_required"))throw new Error("identity_review_required");\n      if(exchange.status===202||!exchange.ok||!exchangeBody||exchangeBody.ok!==true)' : 'if(!exchange.ok||!exchangeBody||exchangeBody.ok!==true)'}throw new Error("model_session_exchange_failed");
+      var dashboard=new URL(${JSON.stringify(foldAfterVerify === true ? "/sigil/model/console/fold" : "/sigil/model/dashboard")},window.location.origin);
       if(${safeEnvironment}!=="published")dashboard.searchParams.set("liff_env",${safeEnvironment});
       window.location.replace(dashboard.pathname+dashboard.search);return;` : ""}
     }catch(error){
