@@ -8,6 +8,8 @@ on:
     paths:
       - 'my-mmd-vfinal-origin/**'
       - 'member-dashboard-chat-worker/src/my-mmd-production-next-lv.js'
+      - 'member-dashboard-chat-worker/test/my-mmd-previous-release-entry.test.mjs'
+      - 'scripts/member-connection-release-20261215/retry/candidate-release.json'
       - 'member-pages-worker/src/vfinal-care-back.js'
       - 'my-status-care-back-evidence-worker/index.mjs'
       - 'isolated-qa-staging-worker/next-lv/**'
@@ -28,7 +30,7 @@ jobs:
         with:
           node-version: '22'
       - name: Offline contracts
-        run: node --test my-mmd-vfinal-origin/build.test.mjs my-mmd-vfinal-origin/care-back.test.mjs
+        run: node --test my-mmd-vfinal-origin/build.test.mjs my-mmd-vfinal-origin/care-back.test.mjs member-dashboard-chat-worker/test/my-mmd-previous-release-entry.test.mjs
       - name: Build from staging V Final
         run: |
           set -o pipefail
@@ -52,3 +54,4 @@ jobs:
           path: ${{ runner.temp }}/vfinal
           retention-days: 30
           if-no-files-found: error
+

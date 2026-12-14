@@ -12,14 +12,16 @@ import evidence from '../my-status-care-back-evidence-worker/index.mjs';
 import {CAMPAIGN, PHASE2_CONFIRMED_BEFORE_MS as cutoff} from '../scripts/care-back-phase2-premium-preview.mjs';
 
 const {release,files,skin} = buildOrigin();
+// The production Gateway pin is sealed separately from buildOrigin's artifact fixture.
+const gatewayRelease = JSON.parse(readFileSync(new URL('../scripts/member-connection-release-20261215/retry/candidate-release.json', import.meta.url), 'utf8')).release;
 const base = 'https://mmdbkk.com';
 const sent = [];
 const gateway = {
   MY_MMD_PRODUCTION_NEXT_LV_ENABLED:'true',
-  MY_MMD_VFINAL_PREVIEW_RELEASE:release,
+  MY_MMD_VFINAL_PREVIEW_RELEASE:gatewayRelease,
   MY_MMD_VFINAL_PREVIEW_ORIGIN:{fetch:async req=>{
     sent.push(req);
-    return new Response('<main></main>',{headers:{'content-type':'text/html','x-mmd-next-lv-release':release}});
+    return new Response('<main></main>',{headers:{'content-type':'text/html','x-mmd-next-lv-release':gatewayRelease}});
   }}
 };
 const route=(path,env=gateway,host=base)=>routeProductionNextLv(new Request(new URL(path,host),{
@@ -33,7 +35,7 @@ test('Gateway keeps exactly one reference on both hosts and sends no identifiers
     assert.equal(response.status,303);
     assert.equal(response.headers.get('referrer-policy'),'no-referrer');
     const target=response.headers.get('location');
-    assert.equal(target,'/my-mmd/_vfinal/'+release+'/_home?view=coupon&ref='+id);
+    assert.equal(target,'/my-mmd/_vfinal/'+gatewayRelease+'/_home?view=coupon&ref='+id);
     assert.equal((await route(target,gateway,host)).status,200);
     const upstream=sent.at(-1);
     assert.equal(new URL(upstream.url).search,'');
@@ -203,3 +205,4 @@ test('rollback uses the serving origin even alongside NEXT_LV, rejecting drift, 
   await assert.rejects(rollbackSnapshot(version,async(w,p)=>w===origin&&++n===2?
     {deployments:[{versions:[{version_id:version,percentage:100}]}]}:get(w,p)));
 });
+
