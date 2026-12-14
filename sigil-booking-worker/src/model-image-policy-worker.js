@@ -1,7 +1,7 @@
 import { normalizeCustomerLane } from "./customer-search-policy.js";
 import { derivePrivateServiceLevel, privateWorkCapabilities } from "../../shared/private-model-work-capabilities.mjs";
 import { customerDiscoveryAllowed, resolveDiscoveryViewer, visibilityRequirements } from "./customer-discovery-policy.js";
-import { loadApprovedEligibility, allowsWomenTravelPublication } from "./public-profiles-catalog.js";
+import { loadApprovedEligibility, allowsWomenTravelPublication, PUBLIC_AUDIENCE_POLICY } from "./public-profiles-catalog.js";
 import bookingWorker, { sanitizeModelForBooking } from "./index.js";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
@@ -17,6 +17,7 @@ const SEARCH_FIELDS = [
   "height_cm", "weight_kg", "body_type", "skin_tone", "preview_approved", "scope", "access_folder",
   "duration_options", "private_service_level", "private_work_capabilities", "work_lane", "booking_discovery",
   "sales_control", "offer",
+  "accepted_customer_genders", "approved_roles", "booking_mode", "audience_visibility",
 ];
 
 export default {
@@ -62,7 +63,8 @@ function jsonWithHeaders(payload, response) {
 export async function hydrateModelAssetPolicy(env, payload, viewerRef = "", {profile = false} = {}) {
   if (!env.AIRTABLE_API_KEY || !env.AIRTABLE_BASE_ID) return projectModelsWithoutMedia(payload);
   const models = collectModels(payload);
-  if (!models.length) return payload;
+  if (!models.length) return payload.customer_gender_enforced === true && payload.public_audience_policy === PUBLIC_AUDIENCE_POLICY
+    ? projectModelsWithoutMedia(payload) : payload;
 
   // The search result is already audience-filtered. Re-read canonical Model
   // state before attaching public media; never grant public access from a name.
@@ -354,3 +356,4 @@ function json(payload, status = 200) { return Response.json(payload, { status, h
 function collectModels(payload) { return [payload.model, ...(Array.isArray(payload.items) ? payload.items : [])].filter((model) => model && typeof model === "object"); }
 function normalizePath(pathname = "/") { return pathname.replace(/\/{2,}/g, "/").replace(/\/+$/, "") || "/"; }
 function clean(value) { return String(value ?? "").trim(); }
+

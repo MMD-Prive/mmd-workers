@@ -1,0 +1,256 @@
+<!-- MMD /profiles · LV Max Public Directory · authoritative public search only -->
+<style>
+#mmdProfilesTravelDraft.pmx-root,#mmdProfilesTravelDraft.pmx-root *{box-sizing:border-box}
+#mmdProfilesTravelDraft.pmx-root{--pmx-paper:#f8f5ef;--pmx-white:#fffefa;--pmx-ink:#251e20;--pmx-wine:#75253a;--pmx-gold:#cfad77;--pmx-muted:#766b68;--pmx-line:#e8dcd1;background:var(--pmx-paper);color:var(--pmx-ink);width:100%;min-height:100dvh;overflow-x:hidden;font:400 15px/1.65 "LINE Seed Sans TH","Noto Sans Thai",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+#mmdProfilesTravelDraft.pmx-root button,#mmdProfilesTravelDraft.pmx-root input{font:inherit}
+#mmdProfilesTravelDraft.pmx-root a{text-decoration:none}
+#mmdProfilesTravelDraft .pmx-wrap{width:min(calc(100% - 32px),1180px);margin:0 auto}
+#mmdProfilesTravelDraft .pmx-nav{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:13px 0;min-height:67px}
+#mmdProfilesTravelDraft .pmx-mark{display:flex;align-items:center;min-width:0}
+#mmdProfilesTravelDraft .pmx-mark img{width:106px;height:40px;object-fit:contain;display:block}
+#mmdProfilesTravelDraft .pmx-navlinks{display:flex;align-items:center;gap:11px}
+#mmdProfilesTravelDraft .pmx-navlinks a{font-size:12px;font-weight:700;color:#4a3237}
+#mmdProfilesTravelDraft .pmx-langs{display:flex;padding:3px;border:1px solid var(--pmx-line);border-radius:99px;background:#fff}
+#mmdProfilesTravelDraft .pmx-langs button{padding:6px 8px;min-width:32px;min-height:32px;border:0;border-radius:99px;background:transparent;color:#60565b;font-size:11px;font-weight:700;cursor:pointer}
+#mmdProfilesTravelDraft .pmx-langs button[aria-pressed=true]{background:var(--pmx-wine);color:#fff}
+#mmdProfilesTravelDraft .pmx-hero{position:relative;isolation:isolate;background:#201a1d;min-height:590px;display:flex;align-items:flex-end;overflow:hidden;color:#fff}
+#mmdProfilesTravelDraft .pmx-hero picture,#mmdProfilesTravelDraft .pmx-hero picture img{position:absolute;inset:0;width:100%;height:100%}
+#mmdProfilesTravelDraft .pmx-hero picture{z-index:-2}
+#mmdProfilesTravelDraft .pmx-hero picture img{object-fit:cover;object-position:50% 33%}
+#mmdProfilesTravelDraft .pmx-hero:after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,#140e1400 24%,#17101844 46%,#171018e8 100%)}
+#mmdProfilesTravelDraft .pmx-hero-content{width:min(100% - 36px,1180px);margin:0 auto;padding:170px 0 36px}
+#mmdProfilesTravelDraft .pmx-overline{display:block;color:#f1d1a1;font:700 11px/1.5 Outfit,Inter,sans-serif;letter-spacing:.17em;text-transform:uppercase}
+#mmdProfilesTravelDraft .pmx-hero h1{margin:12px 0 11px;font:600 clamp(33px,8.7vw,72px)/1.09 "Noto Sans Thai",system-ui,sans-serif;letter-spacing:-.035em;color:#fff!important;-webkit-text-fill-color:#fff!important;max-width:19ch;text-shadow:0 3px 18px #1009105c}
+#mmdProfilesTravelDraft .pmx-hero p{margin:0 0 17px;max-width:480px;font-size:14px;line-height:1.75;color:#fff!important;-webkit-text-fill-color:#fff!important}
+#mmdProfilesTravelDraft .pmx-btn{display:inline-flex;align-items:center;justify-content:center;min-height:48px;gap:9px;padding:11px 19px;border:1px solid transparent;border-radius:13px;background:var(--pmx-wine);color:#fff!important;-webkit-text-fill-color:#fff!important;font-weight:700;text-align:center}
+#mmdProfilesTravelDraft .pmx-btn--light{background:#f0dbb7;color:#281e1d!important;-webkit-text-fill-color:#281e1d!important}
+#mmdProfilesTravelDraft .pmx-section{padding:42px 0 32px}
+#mmdProfilesTravelDraft .pmx-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;margin-bottom:19px}
+#mmdProfilesTravelDraft .pmx-kicker{display:block;color:#8b2c43;font:800 10px/1.5 Outfit,Inter,sans-serif;letter-spacing:.14em;text-transform:uppercase}
+#mmdProfilesTravelDraft .pmx-head h2{margin:5px 0 4px;color:#271c1f!important;-webkit-text-fill-color:#271c1f!important;font:650 clamp(27px,6vw,43px)/1.2 "Noto Sans Thai",system-ui,sans-serif;letter-spacing:-.035em}
+#mmdProfilesTravelDraft .pmx-head p{margin:0;color:var(--pmx-muted);font-size:13px}
+#mmdProfilesTravelDraft .pmx-guide{border:1px solid var(--pmx-line);border-radius:22px;background:#fffdf9;padding:18px;box-shadow:0 12px 36px #3e1e1809}
+#mmdProfilesTravelDraft .pmx-guide label{display:block;font-size:14px;font-weight:700;color:#3d2d31}
+#mmdProfilesTravelDraft .pmx-choices{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+#mmdProfilesTravelDraft .pmx-choices button{min-height:52px;border:1px solid #d8c7c3;border-radius:13px;background:#fff;color:#432e35;text-align:center;font-weight:700;cursor:pointer}
+#mmdProfilesTravelDraft .pmx-choices button[aria-pressed=true]{background:#75253a;color:#fff;border-color:#75253a;box-shadow:0 7px 20px #75253a24}
+#mmdProfilesTravelDraft .pmx-role-area{margin-top:17px;padding-top:15px;border-top:1px solid var(--pmx-line)}
+#mmdProfilesTravelDraft .pmx-role-area p{margin:0 0 9px;color:#6f5e5f;font-size:12px}
+#mmdProfilesTravelDraft .pmx-role-list{display:flex;flex-wrap:wrap;gap:8px}
+#mmdProfilesTravelDraft .pmx-role-list button{min-height:36px;padding:7px 11px;border:1px solid #e1d6d0;border-radius:99px;background:#faf7f2;color:#553e44;cursor:pointer;font-size:12px}
+#mmdProfilesTravelDraft .pmx-role-list button[aria-pressed=true]{border-color:#79293f;background:#f7e8ed;color:#79293f;font-weight:700}
+#mmdProfilesTravelDraft .pmx-tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:17px 0 18px}
+#mmdProfilesTravelDraft .pmx-search{display:flex;align-items:center;gap:8px;flex:1 1 230px;max-width:520px;padding:4px 4px 4px 15px;background:#fff;border:1px solid #dbcac6;border-radius:13px}
+#mmdProfilesTravelDraft .pmx-search input{width:100%;min-width:0;min-height:42px;outline:0;border:0;background:#fff;color:#2c2427;font-size:15px}
+#mmdProfilesTravelDraft .pmx-search button{flex:none;min-height:40px;padding:7px 15px;border:0;border-radius:10px;background:var(--pmx-wine);color:#fff;cursor:pointer;font-weight:700}
+#mmdProfilesTravelDraft .pmx-more{border:1px solid #e4d8d2;border-radius:12px;background:#fffdf8}
+#mmdProfilesTravelDraft .pmx-more summary{cursor:pointer;padding:10px 13px;min-height:46px;color:#63283d;font-weight:700;list-style-position:inside}
+#mmdProfilesTravelDraft .pmx-filter-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:4px 14px 17px}
+#mmdProfilesTravelDraft .pmx-filter-grid label{font-size:12px;color:#5b4c4e}
+#mmdProfilesTravelDraft .pmx-filter-grid input{display:block;width:100%;min-height:43px;padding:9px 11px;border:1px solid #d9cbc7;border-radius:10px;background:#fff;color:#302329;font-size:16px}
+#mmdProfilesTravelDraft .pmx-state{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:15px 0;color:#6f5b61;font-size:13px}
+#mmdProfilesTravelDraft .pmx-state button{border:0;background:none;color:#78283e;font-weight:700;cursor:pointer}
+#mmdProfilesTravelDraft .pmx-grid{display:grid;grid-auto-flow:column;grid-auto-columns:min(77vw,312px);gap:14px;overflow-x:auto;padding:5px 2px 20px;scroll-snap-type:x mandatory;scroll-padding:16px;overscroll-behavior-x:contain;scrollbar-width:thin}
+#mmdProfilesTravelDraft .pmx-card{min-width:0;overflow:hidden;scroll-snap-align:start;border:1px solid #e4d8ce;border-radius:20px;background:#fffefa;box-shadow:0 16px 30px #36232112}
+#mmdProfilesTravelDraft .pmx-photo{position:relative;aspect-ratio:4/5;display:flex;align-items:center;justify-content:center;overflow:hidden;background:linear-gradient(145deg,#e7dbd0,#ccb9ab);color:#695657}
+#mmdProfilesTravelDraft .pmx-photo img{width:100%;height:100%;object-fit:contain;object-position:center top;display:block;background:#e6ded5}
+#mmdProfilesTravelDraft .pmx-photo span{padding:20px;text-align:center;font-size:13px}
+#mmdProfilesTravelDraft .pmx-card-info{padding:17px}
+#mmdProfilesTravelDraft .pmx-card h3{margin:0;color:#281e21;font-size:24px;line-height:1.2;font-weight:700;overflow-wrap:anywhere}
+#mmdProfilesTravelDraft .pmx-card-meta{margin:6px 0 13px;color:#726265;font-size:12px;min-height:20px}
+#mmdProfilesTravelDraft .pmx-card-actions{display:grid;grid-template-columns:1fr auto;gap:8px}
+#mmdProfilesTravelDraft .pmx-card-actions a,#mmdProfilesTravelDraft .pmx-card-actions button{min-height:43px;padding:9px 12px;border-radius:11px;font-size:13px;font-weight:700;cursor:pointer}
+#mmdProfilesTravelDraft .pmx-card-actions a{display:flex;align-items:center;justify-content:center;background:#76263d;color:#fff!important}
+#mmdProfilesTravelDraft .pmx-card-actions button{border:1px solid #d8c6c1;background:#fff;color:#5a3040}
+#mmdProfilesTravelDraft .pmx-empty{grid-column:1/-1;min-height:185px;padding:24px;border:1px dashed #cab6b3;border-radius:18px;background:#fffdf9;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:9px;color:#5b4b4e}
+#mmdProfilesTravelDraft .pmx-empty strong{color:#321c25}
+#mmdProfilesTravelDraft .pmx-empty a{color:#85263e;font-weight:700}
+#mmdProfilesTravelDraft .pmx-bottom{padding:27px 0 40px}
+#mmdProfilesTravelDraft .pmx-next{display:grid;gap:18px;padding:24px;border-radius:22px;background:radial-gradient(circle at 90% 0,#694351,transparent 43%),#2a2026;color:#fff}
+#mmdProfilesTravelDraft .pmx-next h2{margin:6px 0 5px;font-size:clamp(25px,6vw,36px);line-height:1.2;color:#fff!important;-webkit-text-fill-color:#fff!important}
+#mmdProfilesTravelDraft .pmx-next p{margin:0;color:#eadedc;font-size:13px}
+#mmdProfilesTravelDraft .pmx-next-actions{display:flex;flex-wrap:wrap;gap:10px}
+#mmdProfilesTravelDraft .pmx-note{margin:16px 0 0;color:#766562;font-size:12px;line-height:1.7}
+#mmdProfilesTravelDraft .pmx-footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:18px 0 38px;border-top:1px solid #dfd3c9;color:#776b69;font-size:12px}
+#mmdProfilesTravelDraft .pmx-modal{width:min(calc(100% - 20px),560px);max-height:min(90dvh,800px);padding:0;border:0;border-radius:18px;background:#fffdfa;box-shadow:0 35px 90px #140c136b;color:#2e2529}
+#mmdProfilesTravelDraft .pmx-modal::backdrop{background:#130b12ba}
+#mmdProfilesTravelDraft .pmx-modal-head{display:flex;justify-content:space-between;align-items:center;padding:17px 20px;border-bottom:1px solid #e7d9d1}
+#mmdProfilesTravelDraft .pmx-modal-head h3{margin:0;font-size:20px}
+#mmdProfilesTravelDraft .pmx-modal-head button{min-width:36px;min-height:36px;border:0;border-radius:10px;background:#f2e9e3;color:#60283e;cursor:pointer}
+#mmdProfilesTravelDraft .pmx-modal-body{display:grid;grid-template-columns:1fr 1fr;gap:9px;padding:14px}
+#mmdProfilesTravelDraft .pmx-modal-body img{width:100%;aspect-ratio:4/5;object-fit:contain;background:#ebe2d9;border-radius:11px}
+#mmdProfilesTravelDraft :is(button,input,a,summary):focus-visible{outline:3px solid #c29a69;outline-offset:3px}
+@media(min-width:720px){#mmdProfilesTravelDraft .pmx-hero{min-height:clamp(520px,55vw,690px)}#mmdProfilesTravelDraft .pmx-hero picture img{object-position:50% 38%}#mmdProfilesTravelDraft .pmx-hero-content{padding:160px 0 50px}#mmdProfilesTravelDraft .pmx-guide{padding:24px}#mmdProfilesTravelDraft .pmx-grid{grid-auto-flow:row;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-columns:auto;overflow:visible}#mmdProfilesTravelDraft .pmx-next{grid-template-columns:1fr auto;align-items:center;padding:32px}}
+@media(min-width:1050px){#mmdProfilesTravelDraft .pmx-grid{grid-template-columns:repeat(4,minmax(0,1fr))}#mmdProfilesTravelDraft .pmx-hero:after{background:linear-gradient(90deg,#171018ba,transparent 75%),linear-gradient(180deg,transparent 25%,#171018d9 100%)}}
+@media(max-width:359px){#mmdProfilesTravelDraft .pmx-navlinks>a{display:none}#mmdProfilesTravelDraft .pmx-grid{grid-auto-columns:82vw}}
+@media(prefers-reduced-motion:reduce){#mmdProfilesTravelDraft *,#mmdProfilesTravelDraft *:before,#mmdProfilesTravelDraft *:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+<main id="mmdProfilesTravelDraft" class="pmx-root" data-live-catalog="public-safe">
+  <div class="pmx-wrap">
+    <nav class="pmx-nav" aria-label="Profiles navigation">
+      <a class="pmx-mark" href="/" aria-label="MMD Privé home"><img src="https://cdn.jsdelivr.net/gh/MMD-Prive/mmd-i18n@7878bbf8cc03232ab5321e96c558328243821fe8/assets/brand/mmd-2027-champagne-gold.svg" alt="MMD Privé" width="106" height="40"></a>
+      <div class="pmx-navlinks"><a href="/booking?from=profiles" data-t="navBook">ส่งคำขอ</a><div class="pmx-langs" role="group" aria-label="Language"><button type="button" data-lang="th" aria-pressed="true">TH</button><button type="button" data-lang="en" aria-pressed="false">EN</button><button type="button" data-lang="zh" aria-pressed="false">中</button></div></div>
+    </nav>
+  </div>
+  <section class="pmx-hero" aria-labelledby="pmx-title">
+    <picture><source media="(max-width:719px)" srcset="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6ac00a78076b831d6ac760e8_Bangkok%20Blue%20Hour%2C%20Four%20Connected%20Lives.webp"><img src="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6abdaba7ff4a76b0a2e3816e_009d45242c3e0908be47b2eb5d9e04c2_Golden-Hour%20Penthouse%20Quartet.webp" alt="MMD Privé Bangkok — Curated Profiles" fetchpriority="high"></picture>
+    <div class="pmx-hero-content"><span class="pmx-overline">MMD PRIVÉ · BANGKOK</span><h1 id="pmx-title" data-t="heroTitle">คนที่ใช่ สำหรับช่วงเวลาของคุณ</h1><p data-t="heroCopy">ทำความรู้จัก Curated Models ผ่านโปรไฟล์ที่ MMD อนุมัติ แล้วส่งคำขอให้ MMD ตรวจคน วัน เวลา และรายละเอียดก่อนยืนยัน</p><a class="pmx-btn pmx-btn--light" href="#pmx-directory"><span data-t="heroAction">เลือกโปรไฟล์</span> ↓</a></div>
+  </section>
+  <section class="pmx-section" id="pmx-directory">
+    <div class="pmx-wrap">
+      <div class="pmx-head"><div><span class="pmx-kicker">CURATED MODELS</span><h2 data-t="directoryTitle">ค้นคนที่สนใจ</h2><p data-t="directoryCopy">เลือกเพศลูกค้าเพื่อดูรายชื่อที่ระบบอนุญาตให้แสดง</p></div></div>
+      <div class="pmx-guide">
+        <label data-t="genderLabel">สำหรับลูกค้า</label>
+        <div class="pmx-choices" role="group" aria-label="Customer gender"><button type="button" data-gender="male" aria-pressed="false" data-t="genderMale">ผู้ชาย</button><button type="button" data-gender="female" aria-pressed="false" data-t="genderFemale">ผู้หญิง</button></div>
+        <div class="pmx-role-area"><label data-t="activityLabel">กิจกรรมที่สนใจ</label><p data-t="activityNote">ใช้ประกอบคำขอ Booking เท่านั้น MMD จะยืนยันความเหมาะสมของแต่ละคน</p><div class="pmx-role-list"><button type="button" data-role="" aria-pressed="true" data-t="activityAll">ยังไม่ระบุ</button><button type="button" data-role="nightlife_companion" aria-pressed="false">Dinner / Night Out</button><button type="button" data-role="everyday_companion" aria-pressed="false">Day Off</button><button type="button" data-role="bangkok_companion" aria-pressed="false">Bangkok / Travel</button><button type="button" data-role="sport_activity" aria-pressed="false">Sport / Activity</button></div></div>
+      </div>
+      <div class="pmx-tools">
+        <form class="pmx-search" data-search-form role="search"><input type="search" name="q" autocomplete="off" maxlength="80" data-t-placeholder="searchPlaceholder" placeholder="ค้นหาชื่อ Model" aria-label="Search public models"><button type="submit" data-t="searchAction">ค้นหา</button></form>
+        <details class="pmx-more"><summary data-t="filtersTitle">ตัวกรองเพิ่มเติม</summary><div class="pmx-filter-grid"><label><span data-t="minHeight">ส่วนสูงตั้งแต่ (ซม.)</span><input type="number" data-filter="min_height_cm" min="100" max="230" inputmode="numeric"></label><label><span data-t="maxHeight">ส่วนสูงไม่เกิน (ซม.)</span><input type="number" data-filter="max_height_cm" min="100" max="230" inputmode="numeric"></label><label><span data-t="minWeight">น้ำหนักตั้งแต่ (กก.)</span><input type="number" data-filter="min_weight_kg" min="30" max="200" inputmode="numeric"></label><label><span data-t="maxWeight">น้ำหนักไม่เกิน (กก.)</span><input type="number" data-filter="max_weight_kg" min="30" max="200" inputmode="numeric"></label></div></details>
+      </div>
+      <div class="pmx-state"><span data-status role="status" aria-live="polite">เลือกเพศลูกค้าเพื่อเริ่มดูโปรไฟล์</span><button type="button" data-retry hidden data-t="retry">ลองอีกครั้ง</button></div>
+      <div class="pmx-grid" data-results aria-live="polite"><div class="pmx-empty"><strong data-t="emptyTitle">เลือกจากคนที่คุณสนใจ</strong><span data-t="emptyNote">แสดงเฉพาะโปรไฟล์ Public ที่ผ่านระบบอนุมัติ</span></div></div>
+      <p class="pmx-note" data-t="disclaimer">รายชื่อและรูปแสดงตามข้อมูลที่ได้รับอนุญาตจากระบบจริง คิว เรท และการยืนยันงานต้องผ่าน MMD อีกครั้ง ไม่มีการแสดงข้อมูล Private บนหน้านี้</p>
+    </div>
+  </section>
+  <section class="pmx-bottom" id="pmx-next"><div class="pmx-wrap"><div class="pmx-next"><div><span class="pmx-overline">YOUR NEXT MOMENT</span><h2 data-t="nextTitle">มีคนในใจแล้วหรือยัง?</h2><p data-t="nextCopy">เลือกคนที่สนใจ หรือให้ MMD ช่วยคัดคนที่เหมาะกับแผนของคุณ</p></div><div class="pmx-next-actions"><a class="pmx-btn pmx-btn--light" data-book-link href="/booking?from=profiles" data-t="bookCTA">ส่ง Booking Request</a><a class="pmx-btn" href="/public/access?from=profiles" data-t="assistCTA">ให้ MMD ช่วยเลือก</a></div></div></div></section>
+  <footer class="pmx-wrap pmx-footer"><span>MMD PRIVÉ · BANGKOK</span><span>© 2026 MMD PRIVÉ</span></footer>
+  <dialog class="pmx-modal" data-gallery><div class="pmx-modal-head"><h3 data-gallery-name></h3><button type="button" data-close aria-label="Close">✕</button></div><div class="pmx-modal-body" data-gallery-body></div></dialog>
+</main>
+<script>
+(function(){
+"use strict";
+const root=document.getElementById("mmdProfilesTravelDraft");if(!root||root.dataset.liveBoot==="1")return;root.dataset.liveBoot="1";
+const API="https://sigil.mmdbkk.com";
+const ENDPOINT="/sigil/api/models/search";
+const AUDIENCE_POLICY="approved_public_service_matrix_v1";
+const REQUEST_TIMEOUT_MS=25000;
+const dict={
+ th:{navBook:"ส่งคำขอ",heroTitle:"คนที่ใช่ สำหรับช่วงเวลาของคุณ",heroCopy:"ทำความรู้จัก Curated Models ผ่านโปรไฟล์ที่ MMD อนุมัติ แล้วส่งคำขอให้ MMD ตรวจคน วัน เวลา และรายละเอียดก่อนยืนยัน",heroAction:"เลือกโปรไฟล์",directoryTitle:"ค้นคนที่สนใจ",directoryCopy:"เลือกเพศลูกค้าเพื่อดูรายชื่อที่ระบบอนุญาตให้แสดง",genderLabel:"สำหรับลูกค้า",genderMale:"ผู้ชาย",genderFemale:"ผู้หญิง",activityLabel:"กิจกรรมที่สนใจ",activityNote:"ใช้ประกอบคำขอ Booking เท่านั้น MMD จะยืนยันความเหมาะสมของแต่ละคน",activityAll:"ยังไม่ระบุ",searchPlaceholder:"ค้นหาชื่อ Model",searchAction:"ค้นหา",filtersTitle:"ตัวกรองเพิ่มเติม",minHeight:"ส่วนสูงตั้งแต่ (ซม.)",maxHeight:"ส่วนสูงไม่เกิน (ซม.)",minWeight:"น้ำหนักตั้งแต่ (กก.)",maxWeight:"น้ำหนักไม่เกิน (กก.)",retry:"ลองอีกครั้ง",emptyTitle:"เลือกจากคนที่คุณสนใจ",emptyNote:"แสดงเฉพาะโปรไฟล์ Public ที่ผ่านระบบอนุมัติ",disclaimer:"รายชื่อและรูปแสดงตามข้อมูลที่ได้รับอนุญาตจากระบบจริง คิว เรท และการยืนยันงานต้องผ่าน MMD อีกครั้ง ไม่มีการแสดงข้อมูล Private บนหน้านี้",nextTitle:"มีคนในใจแล้วหรือยัง?",nextCopy:"เลือกคนที่สนใจ หรือให้ MMD ช่วยคัดคนที่เหมาะกับแผนของคุณ",bookCTA:"ส่ง Booking Request",assistCTA:"ให้ MMD ช่วยเลือก",selectFirst:"เลือกเพศลูกค้าเพื่อเริ่มดูโปรไฟล์",loading:"กำลังตรวจรายชื่อจากระบบ MMD",shown:"รายชื่อที่ระบบอนุมัติ",noResult:"ไม่มีโปรไฟล์ที่ตรงกับเงื่อนไขนี้",noPhoto:"ยังไม่มีรูปที่อนุมัติสำหรับแสดง",choose:"เลือกคนนี้",gallery:"ดูรูป",unavailable:"ยังไม่สามารถดึงข้อมูลล่าสุดได้",login:"เข้าสู่ระบบเพื่อค้นหาโปรไฟล์",visit:"ไปหน้า Booking",height:"สูง",weight:"หนัก",starting:"ราคาเริ่มต้นตามระบบ",check:"รอ MMD ยืนยัน"},
+ en:{navBook:"Booking",heroTitle:"The right person, for your moment.",heroCopy:"Explore MMD-approved Curated Profiles. MMD will review the person, time and brief before any booking is confirmed.",heroAction:"Browse profiles",directoryTitle:"Explore profiles",directoryCopy:"Select the customer audience to see authorized Public profiles.",genderLabel:"Customer",genderMale:"Male",genderFemale:"Female",activityLabel:"Your occasion",activityNote:"This only informs the Booking request. MMD confirms every match.",activityAll:"Not decided",searchPlaceholder:"Search model name",searchAction:"Search",filtersTitle:"More filters",minHeight:"Min. height (cm)",maxHeight:"Max. height (cm)",minWeight:"Min. weight (kg)",maxWeight:"Max. weight (kg)",retry:"Try again",emptyTitle:"Find your fit",emptyNote:"Only approved Public profiles are shown.",disclaimer:"Names and images come from authorized live data. Rates, availability and confirmation remain subject to MMD review. No Private material is shown here.",nextTitle:"Someone caught your eye?",nextCopy:"Choose a profile or let MMD find someone fitting your plan.",bookCTA:"Booking request",assistCTA:"Ask MMD",selectFirst:"Choose the customer audience to browse.",loading:"Checking approved profiles…",shown:"Approved profiles shown",noResult:"No approved profiles match these options.",noPhoto:"No approved public image",choose:"Choose model",gallery:"View photos",unavailable:"Live profiles cannot be verified right now.",login:"Sign in to browse profiles",visit:"Continue to Booking",height:"Height",weight:"Weight",starting:"Starting rate",check:"MMD to confirm"},
+ zh:{navBook:"预约",heroTitle:"找到适合此刻的他",heroCopy:"浏览经过 MMD 审核的精选人物档案。所有预约均须由 MMD 核实时间、人员与详情。",heroAction:"浏览人物",directoryTitle:"浏览人物档案",directoryCopy:"请选择客户性别，以查看允许公开的资料。",genderLabel:"客户",genderMale:"男士",genderFemale:"女士",activityLabel:"活动类型",activityNote:"仅作为预约偏好。最终是否合适由 MMD 确认。",activityAll:"暂未决定",searchPlaceholder:"搜索名字",searchAction:"搜索",filtersTitle:"更多筛选",minHeight:"最低身高 (cm)",maxHeight:"最高身高 (cm)",minWeight:"最低体重 (kg)",maxWeight:"最高体重 (kg)",retry:"重试",emptyTitle:"挑选心仪人物",emptyNote:"仅显示已批准的公开档案。",disclaimer:"姓名与照片来自经授权的实时数据。价格、档期与预约均需 MMD 确认。此处不会展示 Private 内容。",nextTitle:"有心仪的人选了吗？",nextCopy:"选择人物，或请 MMD 协助推荐。",bookCTA:"发送预约申请",assistCTA:"请 MMD 协助",selectFirst:"请选择客户性别",loading:"正在查询审核名单…",shown:"已审核人物",noResult:"当前没有符合条件的公开档案",noPhoto:"暂无获准展示的照片",choose:"选择此人",gallery:"查看照片",unavailable:"暂时无法确认最新资料",login:"登录后查看",visit:"继续预约",height:"身高",weight:"体重",starting:"起步价格",check:"等待 MMD 确认"}
+};
+
+Object.assign(dict.th,{timeout:"ระบบใช้เวลานานกว่าปกติ ลองค้นหาอีกครั้ง",invalidFilters:"ตรวจช่วงส่วนสูงและน้ำหนัก แล้วค้นหาอีกครั้ง",invalidRange:"ค่าสูงสุดต้องไม่น้อยกว่าค่าต่ำสุด"});
+Object.assign(dict.en,{timeout:"This is taking longer than expected. Please try again.",invalidFilters:"Check the height and weight ranges, then search again.",invalidRange:"The maximum must not be below the minimum."});
+Object.assign(dict.zh,{timeout:"查询时间较长，请重试。",invalidFilters:"请检查身高和体重范围后重新查询。",invalidRange:"最高值不能低于最低值。"});
+const results=root.querySelector("[data-results]"),status=root.querySelector("[data-status]"),retry=root.querySelector("[data-retry]"),gallery=root.querySelector("[data-gallery]"),galleryBody=root.querySelector("[data-gallery-body]");
+let gender="",role="",lang="th",sequence=0,controller=null;
+let state={kind:"idle",items:[],access:false};
+function T(k){return (dict[lang]&&dict[lang][k])||dict.th[k]||k;}
+function localize(){root.querySelectorAll("[data-t]").forEach(n=>{n.textContent=T(n.dataset.t)});root.querySelectorAll("[data-t-placeholder]").forEach(n=>{n.placeholder=T(n.dataset.tPlaceholder)});root.querySelectorAll("[data-lang]").forEach(n=>n.setAttribute("aria-pressed",String(n.dataset.lang===lang)));root.lang=lang;renderState();updateBookLink();}
+function bookingUrl(model){const url=new URL("/booking",location.origin);url.searchParams.set("from","profiles");if(model)url.searchParams.set("model",model.display_name);if(role)url.searchParams.set("role",role);if(lang!=="th")url.searchParams.set("lang",lang);return url.pathname+url.search;}
+function updateBookLink(){const link=root.querySelector("[data-book-link]");if(link)link.href=bookingUrl(null);}
+function validMedia(m){return m&&m.media_source==="mmd_model_media_assets"&&m.kind==="photo"&&/^media_[a-z0-9_-]{8,100}$/i.test(m.media_id||"");}
+function photos(model){if(model.media_source!=="mmd_model_media_assets")return [];const approved=Array.isArray(model.approved_media)?model.approved_media.filter(validMedia):[];const published=Array.isArray(model.gallery_media)?model.gallery_media.filter(validMedia):[];const cover=approved.find(m=>m.media_id===model.primary_media_id)||null;const seen=new Set();return [cover,...approved,...published].filter(m=>{if(!m||seen.has(m.media_id))return false;seen.add(m.media_id);return true;}).slice(0,12);}
+function safeItems(data,requestedGender){
+  if(!data||data.ok!==true||data.blocked===true||data.discovery_scope!=="public"||data.visibility_enforced!==true||data.asset_policy!=="approved_media_registry_v1"||!Array.isArray(data.items)||data.customer_gender!==requestedGender||data.customer_gender_enforced!==true||data.public_audience_policy!==AUDIENCE_POLICY)throw Error("unverified");
+  const seen=new Set();
+  return data.items.filter(model=>{
+    if(!model||model.scope!=="public"||model.audience_visibility!=="non_member_consented"||!/^rec[A-Za-z0-9]{14,24}$/.test(model.model_id||"")||typeof model.display_name!=="string"||!model.display_name.trim()||seen.has(model.model_id)||!Array.isArray(model.accepted_customer_genders)||!model.accepted_customer_genders.includes(requestedGender))return false;
+    seen.add(model.model_id);
+    return true;
+  });
+}
+function el(type,cls,text){const n=document.createElement(type);if(cls)n.className=cls;if(text!=null)n.textContent=text;return n;}
+function showEmpty(message,access){results.replaceChildren();const box=el("div","pmx-empty");box.append(el("strong","",message));box.append(el("span","",T("emptyNote")));const a=el("a","",access?T("login"):T("visit"));a.href=access?"/public/access?from=profiles":bookingUrl(null);box.append(a);results.append(box);}
+function mediaUrl(m){return API+"/sigil/api/models/media/"+encodeURIComponent(m.media_id);}
+function openGallery(model){galleryBody.replaceChildren();root.querySelector("[data-gallery-name]").textContent=model.display_name;photos(model).forEach(m=>{const im=el("img");im.src=mediaUrl(m);im.alt=model.display_name;im.loading="lazy";im.addEventListener("error",()=>im.remove(),{once:true});galleryBody.append(im)});if(galleryBody.children.length&&typeof gallery.showModal==="function")gallery.showModal();}
+function profileCard(model){const card=el("article","pmx-card");const frame=el("div","pmx-photo"),list=photos(model);if(list.length){const img=el("img");img.src=mediaUrl(list[0]);img.alt=model.display_name+" — MMD Curated Model";img.loading="lazy";img.decoding="async";img.addEventListener("error",()=>{frame.replaceChildren(el("span","",T("noPhoto")));},{once:true});frame.append(img);}else frame.append(el("span","",T("noPhoto")));
+const body=el("div","pmx-card-info"),title=el("h3","",model.display_name.trim()),meta=el("p","pmx-card-meta");const tags=[];if(Number.isFinite(model.height_cm))tags.push(T("height")+" "+model.height_cm+" cm");if(Number.isFinite(model.weight_kg))tags.push(T("weight")+" "+model.weight_kg+" kg");const rate=model.sales_control&&model.sales_control.public_starting_price_thb;if(Number.isFinite(rate)&&rate>0)tags.push(T("starting")+" ฿"+Number(rate).toLocaleString("en-US"));meta.textContent=tags.join(" · ")||T("check");const acts=el("div","pmx-card-actions");const link=el("a","",T("choose"));link.href=bookingUrl(model);acts.append(link);if(list.length>1){const view=el("button","",T("gallery")+" · "+list.length);view.type="button";view.addEventListener("click",()=>openGallery(model));acts.append(view);}body.append(title,meta,acts);card.append(frame,body);return card;}
+function renderState(){
+  retry.hidden=state.kind!=="error";
+  results.setAttribute("aria-busy",String(state.kind==="loading"));
+  if(state.kind==="idle"){
+    status.textContent="";
+    showEmpty(T("selectFirst"),false);
+    return;
+  }
+  if(state.kind==="loading"){
+    status.textContent=T("loading");
+    results.replaceChildren();
+    return;
+  }
+  if(state.kind==="error"||state.kind==="invalid"){
+    const message=T(state.message||"unavailable");
+    status.textContent=message;
+    showEmpty(message,state.access);
+    return;
+  }
+  if(!state.items.length){
+    status.textContent=T("noResult");
+    showEmpty(T("noResult"),false);
+    return;
+  }
+  const frag=document.createDocumentFragment();
+  state.items.forEach(item=>frag.append(profileCard(item)));
+  results.replaceChildren(frag);
+  status.textContent=T("shown")+" · "+state.items.length;
+}
+function validateFilters(){
+  root.querySelectorAll("[data-filter]").forEach(field=>field.setCustomValidity(""));
+  for(const key of ["height_cm","weight_kg"]){
+    const lo=root.querySelector('[data-filter="min_'+key+'"]'),hi=root.querySelector('[data-filter="max_'+key+'"]');
+    if(!lo.reportValidity()||!hi.reportValidity())return false;
+    if(lo.value&&hi.value&&Number(lo.value)>Number(hi.value)){
+      hi.setCustomValidity(T("invalidRange"));
+      hi.reportValidity();
+      return false;
+    }
+  }
+  return true;
+}
+async function load(){
+  const serial=++sequence;
+  if(controller)controller.abort();
+  controller=null;
+  if(gallery.open)gallery.close();
+  galleryBody.replaceChildren();
+  state={kind:gender?"loading":"idle",items:[],access:false};
+  renderState();
+  if(!gender)return;
+  if(!validateFilters()){
+    state={kind:"invalid",items:[],access:false,message:"invalidFilters"};
+    renderState();
+    return;
+  }
+  const requestedGender=gender;
+  const requestController=new AbortController();
+  controller=requestController;
+  let timedOut=false;
+  const timeout=setTimeout(()=>{timedOut=true;requestController.abort();},REQUEST_TIMEOUT_MS);
+  const qs=new URLSearchParams({scope:"public",profile:"1",customer_gender:requestedGender});
+  const q=root.querySelector('[name="q"]').value.trim();
+  if(q)qs.set("q",q);
+  root.querySelectorAll("[data-filter]").forEach(field=>{if(field.value.trim())qs.set(field.dataset.filter,field.value.trim())});
+  try{
+    const response=await fetch(API+ENDPOINT+"?"+qs.toString(),{method:"GET",mode:"cors",credentials:"include",cache:"no-store",headers:{Accept:"application/json"},signal:requestController.signal});
+    if(!response.ok)throw Error(response.status===401||response.status===403?"auth":"unavailable");
+    const data=await response.json();
+    if(serial!==sequence)return;
+    if(timedOut)throw Error("timeout");
+    state={kind:"ready",items:safeItems(data,requestedGender),access:false};
+    renderState();
+  }catch(error){
+    if(serial!==sequence)return;
+    state={kind:"error",items:[],access:error.message==="auth",message:timedOut?"timeout":"unavailable"};
+    renderState();
+  }finally{
+    clearTimeout(timeout);
+    if(controller===requestController)controller=null;
+  }
+}
+root.querySelectorAll("[data-gender]").forEach(btn=>btn.addEventListener("click",()=>{gender=btn.dataset.gender;root.querySelectorAll("[data-gender]").forEach(b=>b.setAttribute("aria-pressed",String(b===btn)));load();}));
+root.querySelectorAll("[data-role]").forEach(btn=>btn.addEventListener("click",()=>{role=btn.dataset.role;root.querySelectorAll("[data-role]").forEach(b=>b.setAttribute("aria-pressed",String(b===btn)));renderState();updateBookLink();}));
+root.querySelectorAll("[data-lang]").forEach(btn=>btn.addEventListener("click",()=>{lang=btn.dataset.lang;localize();}));
+root.querySelector("[data-search-form]").addEventListener("submit",e=>{e.preventDefault();load()});
+root.querySelectorAll("[data-filter]").forEach(field=>{
+  field.addEventListener("input",()=>root.querySelectorAll("[data-filter]").forEach(n=>n.setCustomValidity("")));
+  field.addEventListener("change",()=>{if(gender)load()});
+});
+retry.addEventListener("click",load);
+root.querySelector("[data-close]").addEventListener("click",()=>gallery.close());
+gallery.addEventListener("close",()=>galleryBody.replaceChildren());
+const params=new URLSearchParams(location.search);const g=params.get("gender");const l=params.get("lang");if(["th","en","zh"].includes(l))lang=l;localize();if(["male","female"].includes(g)){root.querySelector('[data-gender="'+g+'"]').click();}
+})();
+</script>

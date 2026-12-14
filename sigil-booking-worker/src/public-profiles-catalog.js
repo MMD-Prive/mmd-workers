@@ -4,6 +4,7 @@ const IMAGE_EXTENSION = /\.(?:avif|jpe?g|png|webp)$/i;
 const PREFERRED_IMAGE = /(?:^|[-_. ])(?:card|cover|hero|main|primary|profile|01)(?:[-_. ]|$)/i;
 const BLOCKED_SEGMENTS = new Set(["private", "evidence", "slips", "line-notes", "line_notes", "sigil", "internal"]);
 const PUBLIC_CATALOG_PATH = "/sigil/api/models/search/public-catalog";
+export const PUBLIC_AUDIENCE_POLICY = "approved_public_service_matrix_v1";
 const MODEL_APPLICATIONS_TABLE_ID = "tblwUa8ySWln8OfaJ";
 const MODEL_MEDIA_TABLE_ID = "tblrpQXhHnbTU9RhW";
 const MODELS_TABLE_ID = "tblI4B0bI446vp9GX";
@@ -132,7 +133,8 @@ export function buildPublicCatalog(objects, { prefixes = [DEFAULT_CATALOG_PREFIX
     // A public folder is storage only. A card may exist only when the complete
     // service matrix has a role, audience, explicit booking route, profile
     // approval and an approved public-safe image.
-    if (!eligibility || !hasCompletePublicServiceMatrix(eligibility) || !validPublicPromoConsent(eligibility)) return null;
+    const audience = projectApprovedPublicAudience(eligibility);
+    if (!audience) return null;
     // A per-application allowlist is optional for backwards compatibility, but
     // when present it is authoritative. This lets MMD promote an exact reviewed
     // set inside a legacy model folder without exposing every historical asset.
@@ -142,21 +144,8 @@ export function buildPublicCatalog(objects, { prefixes = [DEFAULT_CATALOG_PREFIX
       : group.photos;
     const photos = approvedPhotos.slice(0, 6).map((photo) => photo.url);
     if (!photos.length) return null;
-    const acceptedCustomerGenders = normalizeCustomerGenders(eligibility.genders);
-    const approvedRoles = normalizeRoleKeys(eligibility.roles);
-    const promoRoles = normalizeRoleKeys(eligibility.promo_roles);
-    let publicRoles = approvedRoles.filter((role) => promoRoles.includes(role));
-    // Medical Professional is a regulated request-only lane.  Do not publish
-    // its role hint unless the credential is verified and the operational
-    // booking mode is explicitly brief_only.  A mixed-role profile may still
-    // appear for its separately approved non-medical roles.
-    if (publicRoles.includes("medical_professional") && (
-      clean(eligibility.credential_status).toLowerCase() !== "verified" ||
-      clean(eligibility.booking_mode).toLowerCase() !== "brief_only"
-    )) {
-      publicRoles = publicRoles.filter((role) => role !== "medical_professional");
-    }
-    if (!acceptedCustomerGenders.length || !publicRoles.length) return null;
+    const acceptedCustomerGenders = audience.accepted_customer_genders;
+    const publicRoles = audience.approved_roles;
     return {
       slug: group.slug,
       display_name: group.display_name,
@@ -176,13 +165,23 @@ export function buildPublicCatalog(objects, { prefixes = [DEFAULT_CATALOG_PREFIX
   }).filter(Boolean).sort((a, b) => a.display_name.localeCompare(b.display_name, "en"));
 }
 
-export async function loadApprovedEligibility(env, { byModelId = false } = {}) {
+export async function loadApprovedEligibility(env, { byModelId = false, strict = false, signal } = {}) {
   const index = new Map();
-  if (!clean(env.AIRTABLE_API_KEY) || !clean(env.AIRTABLE_BASE_ID)) return index;
+  if (!clean(env.AIRTABLE_API_KEY) || !clean(env.AIRTABLE_BASE_ID)) {
+    if (strict) throw new Error("public_eligibility_unavailable");
+    return index;
+  }
   try {
     let offset = "";
     let seen = 0;
+    let pages = 0;
+    const visitedOffsets = new Set();
     do {
+      // Strict audience reads must be complete and bounded. Legacy callers keep
+      // their existing behavior; no partial inventory grants an audience match.
+      if (strict && (pages >= 5 || visitedOffsets.has(offset))) throw new Error("public_eligibility_incomplete");
+      pages += 1;
+      visitedOffsets.add(offset);
       const url = new URL(`https://api.airtable.com/v0/${encodeURIComponent(env.AIRTABLE_BASE_ID)}/${MODEL_APPLICATIONS_TABLE_ID}`);
       url.searchParams.set("pageSize", "100");
       url.searchParams.set("returnFieldsByFieldId", "true");
@@ -193,9 +192,12 @@ export async function loadApprovedEligibility(env, { byModelId = false } = {}) {
         if (byModelId || name !== "canonicalModel") url.searchParams.append("fields[]", field);
       });
       if (offset) url.searchParams.set("offset", offset);
-      const response = await fetch(url, { headers: { Authorization: `Bearer ${env.AIRTABLE_API_KEY}` } });
+      const response = await fetch(url, { headers: { Authorization: `Bearer ${env.AIRTABLE_API_KEY}` }, ...(signal ? { signal } : {}) });
       if (!response.ok) throw new Error(`airtable_${response.status}`);
       const data = await response.json();
+      if (strict && (!Array.isArray(data.records) || data.records.length > 100 || data.offset != null && typeof data.offset !== "string")) {
+        throw new Error("public_eligibility_invalid");
+      }
       const records = Array.isArray(data.records) ? data.records : [];
       seen += records.length;
       for (const record of records) {
@@ -251,8 +253,12 @@ export async function loadApprovedEligibility(env, { byModelId = false } = {}) {
       }
       offset = clean(data.offset);
     } while (offset && seen < 500);
-    if (byModelId && offset) return new Map();
+    if (byModelId && offset) {
+      if (strict) throw new Error("public_eligibility_incomplete");
+      return new Map();
+    }
   } catch (error) {
+    if (strict) throw error;
     if (byModelId) return new Map();
     console.warn(JSON.stringify({ worker: "sigil-booking-worker", route: PUBLIC_CATALOG_PATH, warning: "public_eligibility_unavailable", error: String(error?.message || error) }));
   }
@@ -347,6 +353,25 @@ function hasCompletePublicServiceMatrix(value = {}) {
   if (!normalizeCustomerGenders(value.genders).length) return false;
   if (!normalizeRoleKeys(value.roles).length || !normalizeRoleKeys(value.promo_roles).length) return false;
   return ["direct", "curated", "brief_only"].includes(clean(value.booking_mode).toLowerCase());
+}
+
+// Shared publication policy for the retired catalogue and canonical Profiles.
+// The requested audience never substitutes for verified viewer authorization.
+export function projectApprovedPublicAudience(eligibility) {
+  if (!eligibility || !hasCompletePublicServiceMatrix(eligibility) || !validPublicPromoConsent(eligibility)) return null;
+  const genders = normalizeCustomerGenders(eligibility.genders);
+  const promoRoles = normalizeRoleKeys(eligibility.promo_roles);
+  let roles = normalizeRoleKeys(eligibility.roles).filter((role) => promoRoles.includes(role));
+  if (clean(eligibility.credential_status).toLowerCase() !== "verified" || clean(eligibility.booking_mode).toLowerCase() !== "brief_only") {
+    roles = roles.filter((role) => role !== "medical_professional");
+  }
+  if (!genders.length || !roles.length) return null;
+  return {
+    accepted_customer_genders: genders,
+    approved_roles: roles,
+    booking_mode: eligibility.booking_mode,
+    audience_visibility: "non_member_consented",
+  };
 }
 
 export function allowsWomenTravelPublication(eligibility, key) {
@@ -474,3 +499,4 @@ function corsHeaders(request, env) {
 function json(payload, status, headers, method) {
   return new Response(method === "HEAD" ? null : JSON.stringify(payload), { status, headers });
 }
+
