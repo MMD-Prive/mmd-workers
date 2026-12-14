@@ -204,10 +204,10 @@ test("403 identity-review failures retain the existing hold and never start a ne
 
 // Offline fixtures only. No real model identity, production writes or payments.
 test("retained Jobs renders a backend-confirmed job and preserves Console navigation", async t => {
-  for (const lang of [null, "th", "en", "zh"]) {
+  for (const lang of [null, "th", "en", "zh"]) for (const sessionId of ["synthetic-r5-session_A", "synthetic.session:A-1", "s".repeat(160)]) {
     const result = await runMainApi(t, {
       view: "jobs", lang,
-      currentSession: { session_id: "synthetic-r5-session_A", normalized_state: "confirmed", allowed_actions: [] },
+      currentSession: { session_id: sessionId, normalized_state: "confirmed", allowed_actions: [] },
     });
     assert.deepEqual(result.redirects, []);
     assert.equal(result.document.getElementById("identity").textContent, "LINE · VERIFIED");
@@ -215,7 +215,7 @@ test("retained Jobs renders a backend-confirmed job and preserves Console naviga
     const jobs = result.document.getElementById("jobs-current");
     assert.match(jobs.textContent, /ยืนยันงานแล้ว/);
     const expected = new URL(STAGE + "/fold/job", ORIGIN);
-    expected.searchParams.set("session_id", "synthetic-r5-session_A");
+    expected.searchParams.set("session_id", sessionId);
     if (lang !== null) expected.searchParams.set("lang", lang);
     for (const selector of ["#jobs-current a", "#needs a", "#jobs-needs a", "#active a"]) {
       assert.equal(result.document.querySelector(selector).getAttribute("href"), expected.pathname + expected.search, selector);

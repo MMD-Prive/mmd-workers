@@ -334,7 +334,7 @@ test("Verify consumes the Published MY MODEL SDK and canonical exchange before i
 });
 
 test("scoped Console Verify preserves only its selected session and language through login and successful exchange", async () => {
-  for (const lang of [null, "th", "en", "zh"]) for (const sessionId of [null, "synthetic-stage-console_A"]) {
+  for (const lang of [null, "th", "en", "zh"]) for (const sessionId of [null, "synthetic-stage-console_A", "synthetic.session:A-1", "s".repeat(160)]) {
     const verify = new URL(STAGING_LOGIN_REDIRECT_URI);
     verify.searchParams.set("return_to", "console");
     if (sessionId !== null) verify.searchParams.set("session_id", sessionId);
@@ -377,7 +377,7 @@ test("Console Verify rejects ambiguous or invalid targets before loading the SDK
     "return_to=console&return_to=console", "return_to=console&return_to=other",
     "session_id=synthetic-session", "return_to=console&session_id=", "return_to=console&session_id=%3Cscript%3E",
     "return_to=console&session_id=A&session_id=B", "return_to=console&session_id=A&session_id=A",
-    "return_to=console&session_id=" + "x".repeat(129), "return_to=console&session_id=synthetic:other",
+    "return_to=console&session_id=" + "x".repeat(161), "return_to=console&session_id=synthetic%2Fother",
     "return_to=console&lang=TH", "return_to=console&lang=en&lang=en", "return_to=console&lang=en&lang=zh",
   ]) for (const method of ["GET", "HEAD"]) {
     const response = await worker.fetch(request(STAGING_ROOT + "?" + query, { method }), enabled);

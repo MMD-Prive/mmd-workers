@@ -128,7 +128,7 @@ test("only the Console child matches; malformed selectors and non-read methods c
       assert.equal(isR5ConsolePath(path, config.foldRoot), false);
       assert.equal(await r5ConsoleResponse(new Request(origin + path), config), null);
     }
-    for (const query of ["?session_id=A&session_id=B", "?session_id=", "?session_id=%3Cscript%3E", "?lang=en&lang=th", "?lang=other"]) {
+    for (const query of ["?session_id=A&session_id=B", "?session_id=", "?session_id=%3Cscript%3E", "?session_id=A%2FB", "?session_id=" + "s".repeat(161), "?lang=en&lang=th", "?lang=other"]) {
       const response = await r5ConsoleResponse(new Request(origin + config.foldRoot + "/job" + query), config);
       assert.equal(response.status, 400);
       assert.equal(response.headers.has("set-cookie"), false);
@@ -138,6 +138,66 @@ test("only the Console child matches; malformed selectors and non-read methods c
     assert.equal(response.status, 405);
     assert.equal(response.headers.has("set-cookie"), false);
   }
+});
+
+test("existing canonical session selectors survive Console reads and a permitted action unchanged", async () => {
+  for (const sessionId of ["synthetic.session:A-1", "s".repeat(129), "s".repeat(160)]) {
+    const backend = fixture({ session: { ...baseJob, session_id: sessionId } });
+    const query = "?" + new URLSearchParams({ session_id: sessionId, lang: "en" });
+    const page = await mount(backend, { query });
+    try {
+      assert.ok(enabledActions(page.root).includes("start_travel"));
+      page.root.querySelector('[data-action="start_travel"]').click();
+      await settle();
+      assert.equal(posts(backend).length, 1);
+      assert.equal(posts(backend)[0].body.session_id, sessionId);
+      const reads = backend.requests.filter(request => request.url.pathname === "/v1/model/session/current");
+      assert.ok(reads.length >= 2);
+      assert.ok(reads.every(request => request.url.searchParams.get("session_id") === sessionId));
+      assert.equal(page.win.location.pathname, staging.foldRoot + "/job");
+    } finally { page.close(); }
+  }
+});
+
+test("the restored skin explicitly hides the inactive work view during loading, LINE failure and no-job states", async () => {
+  const loading = fixture();
+  let release;
+  loading.currentWait = new Promise(resolve => { release = resolve; });
+  for (const [backend, query] of [
+    [loading, "?lang=en"],
+    [fixture({ currentStatus: 401, currentBody: { ok: false, error: "model_session_expired" } }), "?lang=en"],
+    [fixture({ currentStatus: 404, currentBody: { ok: false, error: "session_not_found" } }), "?lang=en"],
+  ]) {
+    const page = await mount(backend, { query });
+    try {
+      const work = page.root.querySelector('[data-view="work"]');
+      assert.equal(work.hidden, true);
+      const rules = [...page.doc.getElementById("r5-console-state-visibility").sheet.cssRules];
+      assert.ok(rules.some(rule => work.matches(rule.selectorText) && rule.style.display === "none" &&
+        rule.style.getPropertyPriority("display") === "important"),
+      "the authored skin must honor the controller's actual hidden attribute despite its important work layout");
+      assert.equal(page.win.getComputedStyle(work).display, "none");
+      assert.equal(posts(backend).length, 0);
+    } finally { page.close(); }
+  }
+  release();
+});
+
+test("leaving the operational Console destroys the work view travel controller and aborts its reads", async () => {
+  const backend = fixture({ state: "en_route" });
+  const page = await mount(backend);
+  try {
+    const work = page.root.querySelector('[data-view="work"]');
+    assert.ok(work._mmdTravel, "the original runtime owns travel state on the work view");
+    const travel = backend.requests.filter(request => request.url.pathname === "/v1/model/session/travel");
+    assert.ok(travel.length > 0);
+    assert.ok(travel.every(request => request.init.signal?.aborted === false));
+    page.win.dispatchEvent(new page.win.PageTransitionEvent("pagehide"));
+    assert.equal(work._mmdTravel, undefined);
+    assert.ok(travel.every(request => request.init.signal.aborted));
+    assert.equal(page.doc.getElementById("sigil-model-console-v3"), null);
+    assert.equal(posts(backend).length, 0);
+  } finally { page.close(); }
 });
 
 test("served Production and Stage preserve the original operational tail, forms and styles with fixed presentation routes", async () => {

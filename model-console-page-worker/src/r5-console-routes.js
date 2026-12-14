@@ -40,7 +40,7 @@ export async function r5ConsoleResponse(request, {
   const sessionId = params.get("session_id");
   const lang = params.get("lang") || "th";
   if (params.getAll("session_id").length > 1 || params.getAll("lang").length > 1 ||
-      (params.has("session_id") && !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(sessionId || "")) ||
+      (params.has("session_id") && !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(sessionId || "")) ||
       (params.has("lang") && !["th", "en", "zh"].includes(params.get("lang")))) {
     return fail(400, "invalid_console_context", request.method);
   }
@@ -85,11 +85,11 @@ export async function r5ConsoleResponse(request, {
     // CSS in the original footer can arrive after inline scripts. Preload its
     // same URL in the head so the first rendered state uses the restored skin.
     html = replaceOnce(html, "</head>", '<link rel="stylesheet" href="' + escape(assetPrefix) + 'r5-console.css">' +
-      '<style id="r5-console-state-visibility">#sigil-model-console-v3#sigil-model-console-v3[data-fold-side] [data-view].smcv3-hidden{display:none!important}</style></head>');
+      '<style id="r5-console-state-visibility">#sigil-model-console-v3#sigil-model-console-v3[data-fold-side] [data-view]:is([hidden],.smcv3-hidden){display:none!important}</style></head>');
     // A late POST response in the archived controller can trigger another GET.
     // Detach its view when leaving and obtain fresh state on BFCache return;
     // never replay an action, keep a stale job visible or change its handler.
-    html = replaceOnce(html, "</body>", '<script id="r5-console-lifecycle">(()=>{"use strict";const root=document.getElementById("sigil-model-console-v3");if(!root)return;let left=false;window.addEventListener("pagehide",()=>{left=true;root._mmdTravel?.destroy();root.replaceChildren();root.remove()});window.addEventListener("pageshow",event=>{if(event.persisted&&left)window.location.reload()})})();</script></body>');
+    html = replaceOnce(html, "</body>", '<script id="r5-console-lifecycle">(()=>{"use strict";const root=document.getElementById("sigil-model-console-v3");if(!root)return;let left=false;window.addEventListener("pagehide",()=>{left=true;(root.querySelector("[data-view=work]")||root)._mmdTravel?.destroy();root.replaceChildren();root.remove()});window.addEventListener("pageshow",event=>{if(event.persisted&&left)window.location.reload()})})();</script></body>');
   } catch {
     return fail(503, "console_unavailable", request.method);
   }

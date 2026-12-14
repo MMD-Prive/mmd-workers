@@ -37,7 +37,7 @@ export function renderRetainedAccountPage(request) {
   }
   // The existing authenticated current-session response is the only source of
   // the job target. The destination and language are bounded Stage values.
-  const consoleHref = `function stageConsoleHref(){var u=new URL(${JSON.stringify(stageConsole)},location.origin);var id=current&&current.session_id;if(typeof id==="string"&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(id))u.searchParams.set("session_id",id);${lang === null ? "" : `u.searchParams.set("lang",${JSON.stringify(lang)});`}return u.pathname+u.search}`;
+  const consoleHref = `function stageConsoleHref(){var u=new URL(${JSON.stringify(stageConsole)},location.origin);var id=current&&current.session_id;if(typeof id==="string"&&/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(id))u.searchParams.set("session_id",id);${lang === null ? "" : `u.searchParams.set("lang",${JSON.stringify(lang)});`}return u.pathname+u.search}`;
   const staticLinks = `document.querySelectorAll('a[href="${stageConsole}"],a[href^="${stageConsole}?"]').forEach(function(a){a.href=stageConsoleHref()});`;
   html = html.replace(dynamicLink, 'a.href=stageConsoleHref();')
     .replace(dynamicCard, 'href="\'+stageConsoleHref()+\'" style=')
