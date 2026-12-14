@@ -3,6 +3,9 @@ import { isR5FoldPath, renderR5Shell, serveR5Asset } from "../../model-console-p
 import { attachModelAccountRecovery, modelAccountResetResponse } from "../../model-dashboard-presentation-worker/src/model-account-recovery.js";
 import { isRetainedAccountPath, renderRetainedAccountPage } from "./retained-account-pages.js";
 import { isR5ConsolePath, r5ConsoleResponse } from "../../model-console-page-worker/src/r5-console-routes.js";
+import { cleanModelJobBoardJobId } from "../../shared/model-job-board-links.mjs";
+import { MODEL_R5_JOB_BOARD_PATH, r5JobBoardPhotosUrl } from "../../shared/model-r5-job-board-navigation.mjs";
+import { isStagingJobBoardPath, stagingJobBoardOptions, stagingJobBoardHtml } from "./job-board.js";
 
 export const STAGING_ORIGIN = "https://mmdbkk.com";
 export const STAGING_ROOT = "/sigil/model/dashboard/r5-qa";
@@ -48,35 +51,48 @@ function previousFoldDestination(url) {
 }
 
 function verifyReturnOptions(url) {
-  for (const key of ["return_to", "session_id", "lang"]) {
+  for (const key of ["return_to", "session_id", "job_id", "lang"]) {
     if (url.searchParams.getAll(key).length > 1) return null;
   }
   const returnTo = url.searchParams.get("return_to");
   const sessionId = url.searchParams.get("session_id");
+  const jobId = url.searchParams.get("job_id");
   const lang = url.searchParams.get("lang");
-  if (returnTo !== null && returnTo !== "console" ||
+  if (returnTo !== null && !["console", "job_board", "job_board_photos"].includes(returnTo) ||
       sessionId !== null && (returnTo !== "console" || !sessionIdPattern.test(sessionId)) ||
+      jobId !== null && (!["job_board", "job_board_photos"].includes(returnTo) || !jobId || cleanModelJobBoardJobId(jobId) !== jobId) ||
       lang !== null && !["th", "en", "zh"].includes(lang)) return null;
-  return { returnTo, sessionId, lang };
+  return { returnTo, sessionId, jobId, lang };
 }
 
-export function stagingVerifyHtml({ chooseAccount = false, returnTo = null, sessionId = null, lang = null } = {}) {
+export function stagingVerifyHtml({ chooseAccount = false, returnTo = null, sessionId = null, jobId = null, lang = null } = {}) {
   const verify = new URL(STAGING_LOGIN_REDIRECT_URI);
   const destination = new URL(STAGING_FOLD_ROOT, STAGING_ORIGIN);
   if (returnTo !== null) verify.searchParams.set("return_to", returnTo);
   if (sessionId !== null) verify.searchParams.set("session_id", sessionId);
+  if (jobId !== null) verify.searchParams.set("job_id", jobId);
   if (lang !== null) verify.searchParams.set("lang", lang);
   if (!verifyReturnOptions(verify)) throw new Error("model_r5_verify_return_invalid");
+  const boardReturn = returnTo === "job_board" || returnTo === "job_board_photos";
   // An explicit account change discards the previous account's navigation
   // target. Returning to a job never grants access to that job.
-  if (chooseAccount === true) {
+  if (chooseAccount === true && !boardReturn) {
     verify.search = new URL(STAGING_LOGIN_REDIRECT_URI).search;
   } else {
     if (returnTo === "console") destination.pathname += "/job";
+    if (returnTo === "job_board") {
+      destination.pathname = MODEL_R5_JOB_BOARD_PATH;
+      if (jobId !== null) destination.searchParams.set("job_id", jobId);
+    }
+    if (returnTo === "job_board_photos") {
+      const photos = new URL(r5JobBoardPhotosUrl({ jobId: jobId || "", lang: lang || "th" }));
+      destination.pathname = photos.pathname;
+      destination.search = photos.search;
+    }
     if (sessionId !== null) destination.searchParams.set("session_id", sessionId);
     if (lang !== null) destination.searchParams.set("lang", lang);
   }
-  const scoped = chooseAccount !== true && (returnTo !== null || lang !== null);
+  const scoped = (chooseAccount !== true || boardReturn) && (returnTo !== null || lang !== null);
   const html = modelLiffDigitalBootstrapHtml({
     liffId: PUBLISHED_MODEL_LIFF_ID,
     fallback: scoped ? verify.href : STAGING_VERIFY_URL,
@@ -99,8 +115,25 @@ export function stagingVerifyHtml({ chooseAccount = false, returnTo = null, sess
   }
   // Apply the bounded presentation return after the shared account-recovery
   // template is attached. Its sign-out/restart still returns to fresh Verify.
-  return recovered.replace(login, `window.liff.login({redirectUri:${JSON.stringify(verify.href)}});`)
+  let scopedHtml = recovered.replace(login, `window.liff.login({redirectUri:${JSON.stringify(verify.href)}});`)
     .replace(target, `var dashboard=new URL(${JSON.stringify(destination.pathname + destination.search)},window.location.origin);`);
+  if (boardReturn) {
+    const reset = JSON.stringify({ verifyUrl: STAGING_LOGIN_REDIRECT_URI, resetUrl: STAGING_VERIFY_URL, chooseAccount: chooseAccount === true });
+    const contextualReset = JSON.stringify({ verifyUrl: verify.href, resetUrl: STAGING_VERIFY_URL, chooseAccount: chooseAccount === true });
+    if (scopedHtml.split(reset).length !== 2) throw new Error("model_r5_job_board_recovery_template_mismatch");
+    // A public opportunity remains the navigation target after an explicit
+    // account switch. No Model or confirmed-Session selector crosses it.
+    scopedHtml = scopedHtml.replace(reset, contextualReset);
+  }
+  if (returnTo === "job_board") {
+    const exchange = 'body:JSON.stringify({idToken:idToken,environment:"published"})';
+    if (scopedHtml.split(exchange).length !== 2) throw new Error("model_r5_job_board_verify_template_mismatch");
+    // Keep the existing identity-review hold. Opening the other origin without
+    // a verified fresh handoff could reuse a previous account's Board cookie.
+    // Public direct applications retain their original entry outside r5.
+    scopedHtml = scopedHtml.replace(exchange, 'body:JSON.stringify({idToken:idToken,environment:"published",intent:"job_board",job_id:' + JSON.stringify(jobId || "") + '})');
+  }
+  return scopedHtml;
 }
 
 export function adaptStagingVerifyHtml(html) {
@@ -159,7 +192,8 @@ export default {
     const previousFold = previousFoldDestination(url);
     const asset = url.pathname.startsWith(STAGING_ASSET_PREFIX);
     const account = isRetainedAccountPath(url.pathname);
-    if (!verify && !fold && !previousFold && !asset && !account) return reply(request, "Not Found", 404);
+    const jobBoard = isStagingJobBoardPath(url.pathname);
+    if (!verify && !fold && !previousFold && !asset && !account && !jobBoard) return reply(request, "Not Found", 404);
     if (verify && request.method.toUpperCase() === "POST") {
       return modelAccountResetResponse(request, { enabled: true, origin: STAGING_ORIGIN, path: url.pathname });
     }
@@ -172,6 +206,11 @@ export default {
       const response = reply(request, null, 302);
       response.headers.set("Location", previousFold);
       return response;
+    }
+    if (jobBoard) {
+      const options = stagingJobBoardOptions(url);
+      return options ? reply(request, stagingJobBoardHtml(options), 200, "text/html; charset=utf-8", ACCOUNT_CSP)
+        : reply(request, "Invalid Job Board return", 400);
     }
     if (account) {
       const html = renderRetainedAccountPage(request);
@@ -214,6 +253,7 @@ export default {
       assetPrefix: STAGING_ASSET_PREFIX,
       loginPath: STAGING_ROOT,
       accountRoot: STAGING_ROOT,
+      jobBoardPath: MODEL_R5_JOB_BOARD_PATH,
     }), 200, "text/html; charset=utf-8");
   },
 };

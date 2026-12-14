@@ -1,4 +1,5 @@
 import { CURATED_DEPOSIT_POLICY, readCuratedPaymentTerms, validateCuratedPaymentTerms } from "../../shared/curated-payment-terms.mjs";
+import { validateModelWorkLane } from "../../shared/model-work-lane.mjs";
 import { privateThirtyPercentDeposit, privateDepositConfirmationPending, jobAcknowledgements } from "../../shared/sigil-deposit-start.mjs";
 import { readVerifiedSessionBalance } from "../../payments-worker/verified-session-balance.js";
 import { readSigilAftercareInput, readSigilParticipantAftercare, sigilAftercareError, sigilAftercareJson, sigilAftercareSessionId, submitSigilAftercare } from "../../shared/sigil-aftercare.mjs";
@@ -6426,6 +6427,11 @@ async function createAdminJob(env, body) {
   let servicePricing, customerDiscount, modelRate;
   try { servicePricing = validateJobServicePricing(body); customerDiscount = validateJobCustomerDiscount(body); modelRate = servicePricing ? null : validateJobModelRate(body); }
   catch (error) { throw new CreateSessionAccessError(error.code, error.message, error.status); }
+  // The owner chooses money policy independently of privacy/profile scope.
+  // Legacy callers without an explicit choice remain unassigned for review.
+  let modelWorkLane;
+  try { modelWorkLane = validateModelWorkLane(body.model_work_lane); }
+  catch (error) { throw new CreateSessionAccessError(error.code, error.message, error.status); }
   const work = body?.work || {};
   const model = body?.model || {};
   const jobDetails = body?.job_details || {};
@@ -6533,6 +6539,7 @@ async function createAdminJob(env, body) {
   const payload = {
     client_name,
     model_name,
+    model_work_lane: modelWorkLane,
     job_type,
     job_date,
     start_time,

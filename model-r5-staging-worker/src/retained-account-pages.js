@@ -1,5 +1,6 @@
 import { RETAINED_ACCOUNT_TEMPLATES } from "./artifacts/retained-account-templates.js";
 import { attachModelProfileReadiness } from "../../model-dashboard-presentation-worker/src/model-profile-readiness.js";
+import { r5JobBoardOptions, r5JobBoardEntryUrl, r5JobBoardVerifyUrl } from "../../shared/model-r5-job-board-navigation.mjs";
 
 const origin = "https://mmdbkk.com";
 const canonicalRoot = "/sigil/model/dashboard";
@@ -23,9 +24,16 @@ export function renderRetainedAccountPage(request) {
   const view = retainedView(url.pathname);
   if (url.origin !== origin || !view) return null;
   const keys = [...url.searchParams.keys()];
-  if (keys.length > 1 || keys.some(key => key !== "lang")) return null;
+  const boardReturn = view === "photos" && url.searchParams.get("return_to") === "job_board";
+  const allowed = boardReturn ? ["lang", "return_to", "job_id"] : ["lang"];
+  if (keys.some(key => !allowed.includes(key) || url.searchParams.getAll(key).length !== 1)) return null;
   const lang = url.searchParams.get("lang");
   if (lang !== null && !["th", "en", "zh"].includes(lang)) return null;
+  let boardOptions;
+  try {
+    if (boardReturn && url.searchParams.has("job_id") && !url.searchParams.get("job_id")) return null;
+    boardOptions = r5JobBoardOptions({ jobId: boardReturn ? url.searchParams.get("job_id") || "" : "", lang: lang || "th" });
+  } catch { return null; }
   const query = lang === null ? "" : "?lang=" + lang;
 
   let html = RETAINED_ACCOUNT_TEMPLATES[view];
@@ -57,7 +65,18 @@ export function renderRetainedAccountPage(request) {
     (_, quote, path) => quote + (path === canonicalRoot ? stageRoot + "/fold" : stageRoot + path.slice(canonicalRoot.length)),
   );
   html = html.replace(/(["'])\/sigil\/model\/console(?=[?"'#])/g, (_, quote) => quote + stageConsole);
+  if (view === "jobs" || boardReturn) {
+    const marker = new RegExp('(<section id="screen-' + view + '" class="[^"]*">)');
+    if (!marker.test(html)) throw new Error("model_r5_retained_job_board_template_mismatch");
+    const label = boardReturn ? { th: "← กลับไปงานที่สนใจ", en: "← Back to this opportunity", zh: "← 返回此工作" }[boardOptions.lang]
+      : { th: "Job Board · งานเปิดรับ", en: "Job Board · Open opportunities", zh: "工作看板 · 招募机会" }[boardOptions.lang];
+    const boardHref = new URL(r5JobBoardEntryUrl(boardOptions));
+    if (lang === null) boardHref.searchParams.delete("lang");
+    html = html.replace(marker, '$1<a class="primary" data-r5-jobboard-link href="' + (boardHref.pathname + boardHref.search).replaceAll("&", "&amp;") + '">' + label + '</a>');
+  }
   const reverify = 'function reverify(){var u=new URL(MINI);u.searchParams.set("source","model_dashboard_reverify");location.assign(u.toString())}';
   if (html.split(reverify).length !== 2) throw new Error("model_r5_retained_reverify_template_mismatch");
-  return attachModelProfileReadiness(html.replace(reverify, 'function reverify(){location.assign("' + stageRoot + '")}'));
+  const verify = new URL(boardReturn ? r5JobBoardVerifyUrl(boardOptions) : stageRoot, origin);
+  if (boardReturn) verify.searchParams.set("return_to", "job_board_photos");
+  return attachModelProfileReadiness(html.replace(reverify, 'function reverify(){location.assign(' + JSON.stringify(boardReturn ? verify.href : stageRoot) + ')}'));
 }

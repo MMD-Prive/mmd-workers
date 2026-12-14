@@ -53,8 +53,8 @@ async function page({ create, preflight, sources=DIRECT_SOURCE, models, privateB
     await click('initialModelNext');
     assert.equal(d.querySelector('.step:not(.hide)').dataset.step,'1');
   }
-  async function completeNewForm({visibility='public', sourceChoice='direct', addons=[], manualDiscount}={}){
-    assert.equal($('date').value,'');assert.equal($('amount').value,'');
+  async function completeNewForm({visibility='public', sourceChoice='direct', addons=[], manualDiscount, moneyLane}={}){
+    assert.equal($('date').value,'');assert.equal($('amount').value,'');assert.equal($('modelWorkLane').value,'');
     await chooseInitialModel({visibility,sourceChoice});
     fill('cq','Synthetic');await click('cs');d.querySelector('#clients .result').click();await click('next1');
     const radio=d.querySelector('input[name="visibility"][value="'+visibility+'"]');radio.click();
@@ -65,7 +65,7 @@ async function page({ create, preflight, sources=DIRECT_SOURCE, models, privateB
     await click('next2');fill('mq','Synthetic');await click('ms');d.querySelector('#models .result').click();await click('next3');
     fill('date','2026-11-20');fill('time','19:00');fill('duration','120');fill('location','Synthetic fixture location');
     if(visibility==='public'){fill('duties','Synthetic event hosting');fill('customerCount','2');}
-    await click('next4');fill('amount','10000');fill('payout','7000');
+    await click('next4');fill('modelWorkLane',moneyLane||(visibility==='private'?'private_model':'public_model'));fill('amount','10000');fill('payout','7000');
     for (const key of addons) { fill('client_'+key,'500'); fill('model_'+key,'200'); }
     if (manualDiscount) { fill('discType','manual'); fill('discManual',manualDiscount); fill('discKind','discount'); fill('discReason','Fixture discount'); }
     await click('next5');fill('brief','Synthetic model brief');fill('note','Synthetic internal note');await click('next6');
@@ -96,7 +96,7 @@ test('new blank form searches, reviews, persists through canonical workers and d
   assert.equal(url.searchParams.get('t'),new URL(h.outcome.data.customer_payment_url).searchParams.get('t'));
   assert.equal(h.outcome.data.amount_due_thb,2000);assert.equal(h.outcome.data.confirmation_release_state,'held_until_payment_approved');
   assert.doesNotMatch(h.$('notice').textContent,/job-confirmation\?t=|job-model\?t=/);
-  assert.equal(h.outcome.issuances[0].payment_method,'');assert.equal(h.$('create').disabled,true);
+  assert.equal(h.outcome.issuances[0].model_work_lane,'public_model');assert.equal(h.outcome.records.get('tblC98mKWbzmPuNzX')[0].fields.fldzYGziqLqTQaoaK,'public_model');assert.equal(h.outcome.issuances[0].payment_method,'');assert.equal(h.$('create').disabled,true);
 });
 
 test('preflight failure preserves the new form and does not send create until recheck succeeds',async t=>{
@@ -144,7 +144,29 @@ for(const url of [undefined,'https://evil.example/sigil/pay?t=abc.def','https://
 test('new private form reaches canonical membership/model gates and returns a signed deposit URL',async t=>{
   const h=await page({privateBackend:true});t.after(()=>h.dom.window.close());await h.completeNewForm({visibility:'private'});await h.click('create');
   assertDirectPayloads(h);
+  assert.equal(h.outcome.issuances[0].model_work_lane,'private_model');
+  assert.equal(h.outcome.records.get('tblC98mKWbzmPuNzX')[0].fields.fldzYGziqLqTQaoaK,'private_model');
   assert.equal(h.outcome.status,200,JSON.stringify(h.outcome.data));assert.equal(h.outcome.data.amount_due_thb,3000);assert.equal(h.outcome.records.get('tblC98mKWbzmPuNzX').length,1);assert.equal(h.outcome.records.get('tblWGGJJOx5eBvBZJ').length,1);assert.equal(h.outcome.records.get('tbl0jxIjN8QYwGABX').length,1);assert.ok(h.d.querySelector('.payment-url'));
+});
+
+test('money policy is an explicit price-step choice independent of the job visibility', async t => {
+  const h=await page();t.after(()=>h.dom.window.close());
+  await h.completeNewForm({visibility:'public',moneyLane:'private_model'});
+  assert.match(h.$('review').textContent,/Private Money · ราคาเฉพาะงาน/);
+  await h.click('create');
+  const payload=h.calls.find(call=>call.path==='/v1/admin/job/create').body;
+  assert.equal(payload.job_visibility,'public');
+  assert.equal(payload.model_work_lane,'private_model');
+  assert.equal(h.outcome.records.get('tblC98mKWbzmPuNzX')[0].fields.fldzYGziqLqTQaoaK,'private_model');
+});
+
+test('removing the explicit money policy blocks create without replacing it from Public scope', async t => {
+  const h=await page();t.after(()=>h.dom.window.close());await h.completeNewForm();
+  h.fill('modelWorkLane','');await h.click('recheck');
+  assert.equal(h.$('create').disabled,true);
+  assert.equal(h.calls.filter(call=>call.path==='/v1/admin/job/create').length,0);
+  assert.match(h.$('priceNotice').textContent,/เลือกรูปแบบค่าตอบแทนโมเดล/);
+  assert.equal(h.$('amount').value,'10000');
 });
 
 for(const [body,status] of [[{ok:false,error:'not_created',creation_outcome:'not_created'},503],[{ok:false,error:'unknown',creation_outcome:'unknown',session_id:'sess_fixture',payment_ref:'pay_fixture'},400],[{ok:false,error:'indeterminate',creation_outcome:'indeterminate'},500],[{ok:false,error:'backend_failure'},500]])test('resubmission follows explicit outcome, not only HTTP status: '+body.error,async t=>{

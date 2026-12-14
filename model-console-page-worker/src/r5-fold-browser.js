@@ -216,6 +216,7 @@ export async function bootProductionFold(win = globalThis.window) {
     assets: shellPath(shell, "data-r5-assets-prefix", R5_FOLD_ASSET_PREFIX, true),
     login: shellPath(shell, "data-r5-login-path", "/sigil/model/login"),
     account: shellPath(shell, "data-r5-account-root", "/sigil/model/dashboard"),
+    board: shellPath(shell, "data-r5-job-board-path", ""),
   };
   const renderUrl = new URL(win.location.href);
   if (renderUrl.pathname === paths.fold || renderUrl.pathname.startsWith(paths.fold + "/")) {
@@ -235,6 +236,19 @@ export async function bootProductionFold(win = globalThis.window) {
   if (leaving) return;
   const parsed = new win.DOMParser().parseFromString(html, "text/html");
   rewritePresentationPaths(parsed, paths);
+  // Only a server-supplied Stage shell opts in. Reuse the approved account
+  // links and leave the original four-item dock and job actions intact.
+  const jobsLink = parsed.querySelector("[data-r5-jobs-link]");
+  if (paths.board && jobsLink) {
+    const lang = ["th", "en", "zh"].includes(renderUrl.searchParams.get("lang")) ? renderUrl.searchParams.get("lang") : "th";
+    const copy = { th: ["Job Board · งานเปิดรับ", "งานที่ได้รับมอบหมาย"], en: ["Job Board · Open opportunities", "Assigned jobs"], zh: ["工作看板 · 招募机会", "已分配工作"] }[lang];
+    const board = parsed.createElement("a");
+    board.setAttribute("data-r5-jobboard-link", "");
+    board.setAttribute("href", paths.board + "?lang=" + lang);
+    board.textContent = copy[0];
+    jobsLink.before(board);
+    jobsLink.textContent = copy[1];
+  }
   const scripts = [...parsed.querySelectorAll("script")];
   scripts.forEach(script => script.remove());
   win.document.documentElement.lang = parsed.documentElement.lang;
