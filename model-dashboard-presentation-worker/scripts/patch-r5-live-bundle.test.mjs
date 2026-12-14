@@ -77,7 +77,7 @@ test("unknown, modified, truncated and already patched baselines fail closed", (
 });
 
 test("default-off bootstrap and protected explicit contexts match the deployed module exactly", () => {
-  for (const suffix of ["", "?flow=verify", "?liff.state=%3Fflow%3Dverify", "?MODEL_R5_FOLD_ENABLED=true", "?account=change", "?flow=verify&account=change", "?liff.state=%3Faccount%3Dchange"]) {
+  for (const suffix of ["", "?flow=verify", "?liff.state=%3Fflow%3Dverify", "?MODEL_R5_FOLD_ENABLED=true", "?account=change", "?flow=verify&account=change", "?liff.state=%3Faccount%3Dchange", "?source=model_dashboard_reverify", "?liff.state=%2F%3Fsource%3Dmodel_dashboard_reverify"]) {
     const request = new Request(root + suffix);
     for (const env of [undefined, {}, { MODEL_R5_FOLD_ENABLED: "false" }, { MODEL_R5_FOLD_ENABLED: true }]) {
       assert.equal(candidate.liffPrimaryBootstrapHtml(request, env), original.liffPrimaryBootstrapHtml(request));
@@ -85,6 +85,9 @@ test("default-off bootstrap and protected explicit contexts match the deployed m
   }
   for (const suffix of [
     "?intent=job_board&job_id=JOB-123", "?activation=signed", "?flow=apply", "?source=model_wish", "?launch=pwa",
+    "?source=unknown", "?source=model_dashboard_reverify&intent=job_board&job_id=JOB-123",
+    "?source=model_dashboard_reverify&return_to=console",
+    "?liff.state=%2F%3Fsource%3Dmodel_dashboard_reverify%26intent%3Djob_board%26job_id%3DJOB-123",
     "?return_to=console", "?return_to=%2Fsigil%2Fconfirm%2Fjob-model%3Ft%3Dsynthetic", "?next=%2Fprofile",
     "?handoff=job-confirmed&session_id=sess_synthetic1234", "?briefs=1", "/jobs", "/wish",
     "?liff.state=%2Fpartner-login%3Fflow%3Dverify", "?liff_state=%2Fprofile", "?liff.state=%3Fnext%3D%252Fprofile",
@@ -104,29 +107,42 @@ test("default-off bootstrap and protected explicit contexts match the deployed m
   }
 });
 
-test("actual patched callback executes the SDK and successful exchange before Fold, matching source", async () => {
+test("actual patched login and dashboard reverify callbacks execute SDK and exchange before Fold, matching source", async () => {
   const oldFetch = globalThis.fetch;
   globalThis.fetch = async () => { throw new Error("unexpected Webflow request before verification"); };
   try {
     for (const host of ["mmdbkk.com", "www.mmdbkk.com"]) {
       for (const environment of ["published", "review", "developing"]) {
         for (const cookie of ["", "mmd_liff_boot=1; mmd_model_session_v1=SYNTHETIC_HINT_ONLY"]) {
-          const url = new URL(`https://${host}/sigil/model/dashboard`);
-          url.searchParams.set("liff.state", `/?flow=verify&source=model_login&liff_env=${environment}`);
-          const request = new Request(url, { headers: { cookie, "user-agent": "Line/15.0.0" } });
-          const response = await candidate.default.fetch(request, enabled);
-          assert.equal(response.status, 200);
-          assert.equal(response.headers.get("location"), null);
-          assert.equal(response.headers.get("x-mmd-model-entry"), "liff-primary-preboot-v1");
-          const html = await response.text();
-          assert.equal(html, sourceBootstrap(request, enabled));
-          const run = await runBootstrap(html, { origin: url.origin });
-          assert.deepEqual(run.events, ["init", "ready", "token", "exchange", "redirect"]);
-          assert.equal(run.requests[0].url, "/v1/model/liff/exchange");
-          assert.equal(run.requests[0].options.credentials, "include");
-          assert.ok(run.requests[0].options.signal instanceof AbortSignal);
-          assert.deepEqual(run.redirects, ["/sigil/model/console/fold" + (environment === "published" ? "" : `?liff_env=${environment}`)]);
-          assert.equal(new URL(run.redirects[0], url).origin, url.origin);
+          for (const query of [
+            "liff.state=" + encodeURIComponent("/?flow=verify&source=model_login"),
+            "source=model_dashboard_reverify", "flow=verify&source=model_dashboard_reverify",
+            "liff.state=" + encodeURIComponent("/?source=model_dashboard_reverify"),
+            "liff.state=" + encodeURIComponent("/?flow=verify&source=model_dashboard_reverify"),
+          ]) {
+            const url = new URL(`https://${host}/sigil/model/dashboard`);
+            url.search = query;
+            if (url.searchParams.has("liff.state")) {
+              url.searchParams.set("liff.state", url.searchParams.get("liff.state") + `&liff_env=${environment}`);
+            } else {
+              url.searchParams.set("liff_env", environment);
+            }
+            const request = new Request(url, { headers: { cookie, "user-agent": "Line/15.0.0" } });
+            const response = await candidate.default.fetch(request, enabled);
+            assert.equal(response.status, 200);
+            assert.equal(response.headers.get("location"), null);
+            assert.equal(response.headers.get("x-mmd-model-entry"), "liff-primary-preboot-v1");
+            const html = await response.text();
+            assert.equal(html, sourceBootstrap(request, enabled));
+            const run = await runBootstrap(html, { origin: url.origin });
+            assert.deepEqual(run.events, ["init", "ready", "token", "exchange", "redirect"]);
+            assert.equal(run.requests[0].url, "/v1/model/liff/exchange");
+            assert.equal(run.requests[0].options.credentials, "include");
+            assert.ok(run.requests[0].options.signal instanceof AbortSignal);
+            assert.deepEqual(run.redirects, ["/sigil/model/console/fold" + (environment === "published" ? "" : `?liff_env=${environment}`)]);
+            assert.equal(new URL(run.redirects[0], url).origin, url.origin);
+            assert.deepEqual((await runBootstrap(html, { status: 401, body: { ok: false } })).redirects, []);
+          }
         }
       }
     }

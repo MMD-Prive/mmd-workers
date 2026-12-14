@@ -10,6 +10,7 @@ routes = []
 # This file deliberately does not create a namespace or attach a live route.
 [vars]
 MODEL_R5_FOLD_ENABLED = "false"
+MODEL_R5_ORIGINAL_ENABLED = "false"
 
 # The only stage routes considered by this release:
 #   mmdbkk.com/sigil/model/dashboard/r5-qa*

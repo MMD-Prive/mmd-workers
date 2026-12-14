@@ -2,6 +2,7 @@ import { modelLiffDigitalBootstrapHtml } from "../../model-dashboard-presentatio
 import { isR5FoldPath, renderR5Shell, serveR5Asset } from "../../model-console-page-worker/src/r5-routes.js";
 import { attachModelAccountRecovery, modelAccountResetResponse } from "../../model-dashboard-presentation-worker/src/model-account-recovery.js";
 import { isRetainedAccountPath, renderRetainedAccountPage } from "./retained-account-pages.js";
+import { isOriginalR5Path, renderOriginalR5Shell, ORIGINAL_R5_CSP } from "../../model-console-page-worker/src/r5-original-routes.js";
 
 export const STAGING_ORIGIN = "https://mmdbkk.com";
 export const STAGING_ROOT = "/sigil/model/dashboard/r5-qa";
@@ -95,9 +96,10 @@ export default {
     }
     const verify = url.pathname === STAGING_ROOT || url.pathname === `${STAGING_ROOT}/`;
     const fold = isR5FoldPath(url.pathname, STAGING_FOLD_ROOT);
+    const original = env.MODEL_R5_ORIGINAL_ENABLED === "true" && isOriginalR5Path(url.pathname, STAGING_FOLD_ROOT);
     const asset = url.pathname.startsWith(STAGING_ASSET_PREFIX);
     const account = isRetainedAccountPath(url.pathname);
-    if (!verify && !fold && !asset && !account) return reply(request, "Not Found", 404);
+    if (!verify && !fold && !original && !asset && !account) return reply(request, "Not Found", 404);
     if (verify && request.method.toUpperCase() === "POST") {
       return modelAccountResetResponse(request, { enabled: true, origin: STAGING_ORIGIN, path: url.pathname });
     }
@@ -127,6 +129,9 @@ export default {
       response.headers.set("Set-Cookie", CLEAR_PRIMARY_BOOTSTRAP_HINT);
       return response;
     }
+    if (original) return reply(request, renderOriginalR5Shell({
+      root: STAGING_FOLD_ROOT, assets: STAGING_ASSET_PREFIX,
+    }), 200, "text/html; charset=utf-8", ORIGINAL_R5_CSP);
     return reply(request, renderR5Shell({
       foldRoot: STAGING_FOLD_ROOT,
       assetPrefix: STAGING_ASSET_PREFIX,

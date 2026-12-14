@@ -51,6 +51,8 @@ export async function serveR5Asset(request, env, { assetPrefix = R5_ASSET_PREFIX
   if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
   // Preserve source CSS and resolve its existing absolute resource references
   // at the deployed route, including the isolated staging route.
-  const body = name.endsWith(".css") ? new TextDecoder().decode(bytes).replaceAll("/sigil/model/dashboard-assets/", assetPrefix) : bytes;
+  const body = name.endsWith(".css") ? new TextDecoder().decode(bytes)
+    .replaceAll("/assets/", assetPrefix)
+    .replaceAll("/sigil/model/dashboard-assets/", assetPrefix) : bytes;
   return new Response(request.method === "HEAD" ? null : body, { headers });
 }
