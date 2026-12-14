@@ -91,7 +91,7 @@ import {
   handleClientProfilePhotoSync,
   isClientProfilePhotoSyncRequest,
 } from "./client-profile-photo-history.js";
-import { handleByYourRequestAdmin, isByYourRequestAdminApi, isByYourRequestAdminPage } from "./by-your-request-admin.js";
+import { handleByYourRequestAdmin, isByYourRequestAdminApi, isByYourRequestAdminPage, checkCuratedRequestActive } from "./by-your-request-admin.js";
 import { JOB_BOARD_CONTACT_ALERT_PATH, handleJobBoardContactAlert } from "./job-board-owner-publish.js";
 import { handleHistoricalImport, isHistoricalImportRequest } from "./by-your-request-historical-import.js";
 
@@ -298,6 +298,7 @@ const adminLoginHeroWorker = {
   },
   async fetch(request, env, ctx) {
     const runtimeEnv = modelMoneyRuntimeEnv(env);
+    if (new URL(request.url).pathname === "/__internal/admin/curated-request-check") return checkCuratedRequestActive(request, runtimeEnv);
     if (new URL(request.url).pathname === JOB_BOARD_CONTACT_ALERT_PATH) return handleJobBoardContactAlert(request, runtimeEnv);
     // Read-only RPC must return before the generic contact backfill scheduler.
     if (new URL(request.url).pathname === CO_MODEL_PATH) return handlePartnerCoModelRead(request, runtimeEnv);
