@@ -85,6 +85,27 @@
 @media(max-width:359px){#mmdProfilesTravelDraft .pmx-navlinks>a{display:none}#mmdProfilesTravelDraft .pmx-grid{grid-auto-columns:82vw}}
 @media(prefers-reduced-motion:reduce){#mmdProfilesTravelDraft *,#mmdProfilesTravelDraft *:before,#mmdProfilesTravelDraft *:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 </style>
+<style data-profiles-package-style>
+#mmdProfilesTravelDraft .pmx-api-packages{margin:16px 0;background:var(--pmx-white)}
+#mmdProfilesTravelDraft .pmx-api-packages[hidden],#mmdProfilesTravelDraft .pmx-api-packages [hidden]{display:none!important}
+#mmdProfilesTravelDraft .pmx-api-packages>summary{color:var(--pmx-wine);font-size:15px}
+#mmdProfilesTravelDraft .pmx-api-packages .mp8-driver-packages{padding:4px 14px 18px;color:var(--pmx-ink)}
+#mmdProfilesTravelDraft .pmx-api-packages .mp8-driver-packages__head{margin:8px 0 16px}
+#mmdProfilesTravelDraft .pmx-api-packages .mp8-driver-packages__kicker{color:var(--pmx-wine);font-size:11px;font-weight:800;letter-spacing:.08em}
+#mmdProfilesTravelDraft .pmx-api-packages h3{margin:8px 0;color:var(--pmx-ink);font-size:22px;line-height:1.4}
+#mmdProfilesTravelDraft .pmx-api-packages .mp8-driver-packages__head>p:last-child{margin:8px 0;color:var(--pmx-muted);font-size:15px}
+#mmdProfilesTravelDraft .pmx-api-packages .mp8-driver-package-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+#mmdProfilesTravelDraft .pmx-api-packages .mp8-driver-package{display:flex;flex-direction:column;min-width:0;padding:16px;border:1px solid var(--pmx-line);border-radius:13px;background:var(--pmx-white)}
+#mmdProfilesTravelDraft .pmx-api-packages .mp8-driver-package__top{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px}
+#mmdProfilesTravelDraft .pmx-api-packages .mp8-driver-package__name{margin:0;color:var(--pmx-ink);font-size:16px;line-height:1.4;overflow-wrap:anywhere}
+#mmdProfilesTravelDraft .pmx-api-packages .mp8-driver-package__price{color:var(--pmx-wine);font-size:20px;white-space:nowrap}
+#mmdProfilesTravelDraft .pmx-api-packages .mp8-driver-package__line{margin:12px 0;color:var(--pmx-ink);font-size:15px;line-height:1.65}
+#mmdProfilesTravelDraft .pmx-api-packages .mp8-driver-package__meta{display:flex;flex-wrap:wrap;gap:6px 12px;margin:0 0 14px;color:var(--pmx-muted);font-size:13px}
+#mmdProfilesTravelDraft .pmx-api-packages .mp8-driver-package__cta{display:flex;align-items:center;justify-content:center;min-height:44px;margin-top:auto;padding:9px 12px;border-radius:11px;background:var(--pmx-wine);color:#fff!important;-webkit-text-fill-color:#fff!important;font-size:14px;font-weight:700;text-align:center}
+#mmdProfilesTravelDraft .pmx-api-packages .mp8-driver-packages__rules{margin:16px 0 0;padding-top:14px;border-top:1px solid var(--pmx-line);color:var(--pmx-muted);font-size:13px;line-height:1.75}
+@media(min-width:720px){#mmdProfilesTravelDraft .pmx-api-packages .mp8-driver-package-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:1050px){#mmdProfilesTravelDraft .pmx-api-packages .mp8-driver-package-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+</style>
 <main id="mmdProfilesTravelDraft" class="pmx-root" data-live-catalog="public-safe">
   <div class="pmx-wrap">
     <nav class="pmx-nav" aria-label="Profiles navigation">
@@ -104,6 +125,62 @@
         <div class="pmx-choices" role="group" aria-label="Customer gender"><button type="button" data-gender="male" aria-pressed="false" data-t="genderMale">ผู้ชาย</button><button type="button" data-gender="female" aria-pressed="false" data-t="genderFemale">ผู้หญิง</button></div>
         <div class="pmx-role-area"><label data-t="activityLabel">กิจกรรมที่สนใจ</label><p data-t="activityNote">ใช้ประกอบคำขอ Booking เท่านั้น MMD จะยืนยันความเหมาะสมของแต่ละคน</p><div class="pmx-role-list"><button type="button" data-role="" aria-pressed="true" data-t="activityAll">ยังไม่ระบุ</button><button type="button" data-role="nightlife_companion" aria-pressed="false">Dinner / Night Out</button><button type="button" data-role="everyday_companion" aria-pressed="false">Day Off</button><button type="button" data-role="bangkok_companion" aria-pressed="false">Bangkok / Travel</button><button type="button" data-role="sport_activity" aria-pressed="false">Sport / Activity</button></div></div>
       </div>
+      <details class="pmx-more pmx-api-packages" data-package-disclosure hidden>
+        <summary data-package-summary>แพ็กเกจ</summary>
+      <section class="mp8-driver-packages" data-nightlife-packages hidden aria-labelledby="mp8-nightlife-packages-title">
+        <div class="mp8-driver-packages__head">
+          <p class="mp8-driver-packages__kicker">MMD COMPANION · NIGHT LIFE</p>
+          <h3 id="mp8-nightlife-packages-title">คืนนี้ จะให้จบแค่ Dinner หรือไปต่อ?</h3>
+          <p>สำหรับ Dinner, Bar, Concert, Club, Celebration และคืนที่ต้องการคนเดิมอยู่ด้วยตามช่วงเวลาที่จอง</p>
+        </div>
+        <div class="mp8-driver-package-grid">
+          <article class="mp8-driver-package"><div class="mp8-driver-package__top"><h4 class="mp8-driver-package__name">NIGHT OUT</h4><strong class="mp8-driver-package__price">฿4,500</strong></div><p class="mp8-driver-package__line">Dinner + Drink, Concert + Late Supper หรือ Event + After spot แบบไม่ต้องยาวทั้งคืน</p><div class="mp8-driver-package__meta"><span>3 ชั่วโมง</span><span>Night Life</span></div><a class="mp8-driver-package__cta" href="/booking?from=profiles&role=nightlife_companion&package=night_out">จองแพ็กเกจนี้ ↗</a></article>
+          <article class="mp8-driver-package"><div class="mp8-driver-package__top"><h4 class="mp8-driver-package__name">DINNER TO MIDNIGHT</h4><strong class="mp8-driver-package__price">฿6,500</strong></div><p class="mp8-driver-package__line">Dinner → Cocktail Bar → Night Spot สำหรับคืนที่อยากให้จังหวะต่อเนื่องและไม่ต้องเปลี่ยนคนกลางทาง</p><div class="mp8-driver-package__meta"><span>5 ชั่วโมง</span><span>Dinner → Night</span></div><a class="mp8-driver-package__cta" href="/booking?from=profiles&role=nightlife_companion&package=dinner_to_midnight">จองแพ็กเกจนี้ ↗</a></article>
+          <article class="mp8-driver-package"><div class="mp8-driver-package__top"><h4 class="mp8-driver-package__name">OWN THE NIGHT</h4><strong class="mp8-driver-package__price">฿8,900</strong></div><p class="mp8-driver-package__line">Dinner → Bar → Club / Concert → Late Supper สำหรับคืนที่ตั้งใจออกไปใช้จริง ๆ</p><div class="mp8-driver-package__meta"><span>7 ชั่วโมง</span><span>Full Night</span></div><a class="mp8-driver-package__cta" href="/booking?from=profiles&role=nightlife_companion&package=own_the_night">จองแพ็กเกจนี้ ↗</a></article>
+        </div>
+        <p class="mp8-driver-packages__rules">NIGHT LIFE เริ่มได้ตั้งแต่ช่วงเย็น · OT ก่อน 00:00 ฿990/ชม. · เวลาที่จองไว้ล่วงหน้าหลัง 00:00 +฿500/ชม. · OT หลัง 00:00 ฿1,490/ชม. · OT หลัง 03:00 ฿1,790/ชม. · หลัง 06:00 ต้องให้ MMD review ใหม่ · Premium กับ OT ไม่คิดซ้อนในนาทีเดียวกัน · ต่อเวลาต้อง Request ใน MY MMD → Model Approve ใน MY MODEL → MMD ยืนยัน · ค่าอาหาร/เครื่องดื่ม/Table minimum/Ticket/Club/Concert/Taxi/Parking คิดตามจริง</p>
+      </section>
+      <section class="mp8-driver-packages" data-dayoff-packages hidden aria-labelledby="mp8-dayoff-packages-title">
+        <div class="mp8-driver-packages__head">
+          <p class="mp8-driver-packages__kicker">MMD COMPANION · DAY OFF</p>
+          <h3 id="mp8-dayoff-packages-title">วันหยุดนี้ ไม่ต้องไปคนเดียว</h3>
+          <p>ไม่ใช่แพ็กเกจกาแฟ แต่เป็นช่วงเวลาที่มีแผนจริง เลือกคนที่เหมาะกับกิจกรรม แล้วให้ MMD ช่วยดูความลงตัวของวันนั้น</p>
+        </div>
+        <div class="mp8-driver-package-grid">
+          <article class="mp8-driver-package"><div class="mp8-driver-package__top"><h4 class="mp8-driver-package__name">DAY OFF — SHORT</h4><strong class="mp8-driver-package__price">฿3,500</strong></div><p class="mp8-driver-package__line">หนึ่งกิจกรรมหลัก + อีกหนึ่งจุด เช่น Exhibition + Dinner, Movie + Supper หรือ Shopping + Dessert</p><div class="mp8-driver-package__meta"><span>3 ชั่วโมง</span><span>สูงสุด 2 stops</span></div><a class="mp8-driver-package__cta" href="/booking?from=profiles&role=everyday_companion&package=day_off_short">จองแพ็กเกจนี้ ↗</a></article>
+          <article class="mp8-driver-package"><div class="mp8-driver-package__top"><h4 class="mp8-driver-package__name">DAY OFF — HALF DAY</h4><strong class="mp8-driver-package__price">฿5,500</strong></div><p class="mp8-driver-package__line">หลายกิจกรรมในครึ่งวัน เช่น Lunch → Gallery → Shopping → Dessert พร้อม Mini Plan จาก MMD ได้</p><div class="mp8-driver-package__meta"><span>5 ชั่วโมง</span><span>2–3 activities</span></div><a class="mp8-driver-package__cta" href="/booking?from=profiles&role=everyday_companion&package=day_off_half_day">จองแพ็กเกจนี้ ↗</a></article>
+          <article class="mp8-driver-package"><div class="mp8-driver-package__top"><h4 class="mp8-driver-package__name">DAY OFF — FULL DAY</h4><strong class="mp8-driver-package__price">฿8,500</strong></div><p class="mp8-driver-package__line">ให้ MMD ช่วยวางวันทั้งวันจาก mood และสิ่งที่คุณชอบ สำหรับวันหยุดที่อยากเปลี่ยน routine จริง ๆ</p><div class="mp8-driver-package__meta"><span>8 ชั่วโมง</span><span>Full day plan</span></div><a class="mp8-driver-package__cta" href="/booking?from=profiles&role=everyday_companion&package=day_off_full_day">จองแพ็กเกจนี้ ↗</a></article>
+        </div>
+        <p class="mp8-driver-packages__rules">DAY OFF แนะนำ 10:00–20:00 · OT ก่อน 00:00 ฿990/ชม. · เวลาที่จองไว้ล่วงหน้าหลัง 00:00 +฿500/ชม. · OT หลัง 00:00 ฿1,490/ชม. · หลัง 03:00 ฿1,790/ชม. · หลัง 06:00 ต้องให้ MMD review ใหม่ · Premium กับ OT ไม่คิดซ้อนในนาทีเดียวกัน · ต่อเวลาต้อง Request ใน MY MMD → Model Approve ใน MY MODEL → MMD ยืนยัน · ค่าอาหาร/เครื่องดื่ม/Ticket/Activity/เดินทาง/Parking คิดตามจริง</p>
+      </section>
+      <section class="mp8-driver-packages" data-bangkok-packages hidden aria-labelledby="mp8-bangkok-packages-title">
+        <div class="mp8-driver-packages__head">
+          <p class="mp8-driver-packages__kicker">MMD LOCAL · BANGKOK COMPANION</p>
+          <h3 id="mp8-bangkok-packages-title">Bangkok is the destination. เขาคือคนที่ไปด้วย</h3>
+          <p>Local Companion สำหรับคนที่อยากใช้กรุงเทพแบบมีคนรู้จังหวะเมืองไปด้วย — MMD ช่วยวาง route, match personality และดู continuity หลายจุด โดยไม่ขายเป็นบริการมัคคุเทศก์ เว้นแต่ MMD ยืนยันผู้มีใบอนุญาตโดยเฉพาะ</p>
+        </div>
+        <div class="mp8-driver-package-grid">
+          <article class="mp8-driver-package"><div class="mp8-driver-package__top"><h4 class="mp8-driver-package__name">BANGKOK WITH ME</h4><strong class="mp8-driver-package__price">฿5,900</strong></div><p class="mp8-driver-package__line">เลือก 2–3 จุดในโซนเดียวกัน เช่น Old Town, Riverside, Siam หรือ Ari แล้วใช้เมืองไปด้วยกันแบบไม่รีบ</p><div class="mp8-driver-package__meta"><span>4 ชั่วโมง</span><span>2–3 stops</span><span>Bangkok city</span></div><a class="mp8-driver-package__cta" href="/booking?from=profiles&role=bangkok_companion&package=bangkok_with_me">จองแพ็กเกจนี้ ↗</a></article>
+          <article class="mp8-driver-package"><div class="mp8-driver-package__top"><h4 class="mp8-driver-package__name">LOCAL BANGKOK</h4><strong class="mp8-driver-package__price">฿7,900</strong></div><p class="mp8-driver-package__line">ครึ่งวันที่มีหลาย mood เช่น Neighborhood → Food → River → Sunset โดย MMD ช่วยจัด route ให้เข้ากับสิ่งที่คุณชอบ</p><div class="mp8-driver-package__meta"><span>6 ชั่วโมง</span><span>3–4 stops</span><span>Local plan</span></div><a class="mp8-driver-package__cta" href="/booking?from=profiles&role=bangkok_companion&package=local_bangkok">จองแพ็กเกจนี้ ↗</a></article>
+          <article class="mp8-driver-package"><div class="mp8-driver-package__top"><h4 class="mp8-driver-package__name">YOUR BANGKOK DAY</h4><strong class="mp8-driver-package__price">฿10,500</strong></div><p class="mp8-driver-package__line">หนึ่งวันเต็มในกรุงเทพจาก mood ของคุณ — MMD ช่วยเรียง route, timing และคนที่เหมาะกับ day plan นั้น</p><div class="mp8-driver-package__meta"><span>8 ชั่วโมง</span><span>Full Bangkok day</span><span>Curated route</span></div><a class="mp8-driver-package__cta" href="/booking?from=profiles&role=bangkok_companion&package=your_bangkok_day">จองแพ็กเกจนี้ ↗</a></article>
+          <article class="mp8-driver-package"><div class="mp8-driver-package__top"><h4 class="mp8-driver-package__name">LICENSED GUIDE</h4><strong class="mp8-driver-package__price">QUOTE</strong></div><p class="mp8-driver-package__line">หากต้องการบริการมัคคุเทศก์เชิงประวัติศาสตร์ วัฒนธรรม หรือการนำเที่ยวอย่างเป็นทางการ MMD จะจัดเฉพาะผู้ที่ตรวจใบอนุญาตแล้วและ quote แยก</p><div class="mp8-driver-package__meta"><span>License verified</span><span>Guide scope</span><span>Request only</span></div><a class="mp8-driver-package__cta" href="/public/access?from=profiles&role=bangkok_companion&brief=licensed_guide">ขอ Licensed Guide ↗</a></article>
+        </div>
+        <p class="mp8-driver-packages__rules">Bangkok city only · OT ก่อน 00:00 ฿1,190/ชม. · เวลาที่จองไว้ล่วงหน้าหลัง 00:00 +฿500/ชม. · OT หลัง 00:00 ฿1,690/ชม. · OT หลัง 03:00 ฿1,990/ชม. · หลัง 06:00 ต้อง MMD review · ถ้า activity เปลี่ยนเป็น Night Life ให้ Change Plan / re-quote · ออกนอกกรุงเทพต้อง re-quote · ต่อเวลาต้อง Request ใน MY MMD → Model Approve ใน MY MODEL → MMD ยืนยัน · ค่าอาหาร/เครื่องดื่ม/ตั๋ว/กิจกรรม/BTS-MRT/Taxi/Boat/Parking คิดตามจริง · Companion ทั่วไปไม่ใช่ Licensed Tour Guide</p>
+      </section>
+      <section class="mp8-driver-packages" data-sport-packages hidden aria-labelledby="mp8-sport-packages-title">
+        <div class="mp8-driver-packages__head">
+          <p class="mp8-driver-packages__kicker">MMD COMPANION · SPORT ACTIVITY</p>
+          <h3 id="mp8-sport-packages-title">กิจกรรมที่อยากทำ สนุกขึ้นเมื่อมีคนไปด้วย</h3>
+          <p>Running, Tennis, Badminton, Gym buddy หรือ Outdoor activity ที่อยากมี Companion ที่เข้ากับจังหวะของคุณ — MMD จะยืนยัน activity fit และ availability ก่อนทุกงาน</p>
+        </div>
+        <div class="mp8-driver-package-grid">
+          <article class="mp8-driver-package"><div class="mp8-driver-package__top"><h4 class="mp8-driver-package__name">MOVE WITH ME</h4><strong class="mp8-driver-package__price">฿4,000</strong></div><p class="mp8-driver-package__line">หนึ่งกิจกรรมหลัก เช่น Tennis, Badminton, Gym buddy หรือ Run + Coffee หลังจบกิจกรรม</p><div class="mp8-driver-package__meta"><span>3 ชั่วโมง</span><span>One activity</span></div><a class="mp8-driver-package__cta" href="/booking?from=profiles&role=sport_activity&package=move_with_me">จองแพ็กเกจนี้ ↗</a></article>
+          <article class="mp8-driver-package"><div class="mp8-driver-package__top"><h4 class="mp8-driver-package__name">GAME DAY</h4><strong class="mp8-driver-package__price">฿5,500</strong></div><p class="mp8-driver-package__line">วันกิจกรรมที่มีเวลาเต็มขึ้น เช่น Court time → Lunch หรือสอง activity blocks ในโซนเดียวกัน</p><div class="mp8-driver-package__meta"><span>5 ชั่วโมง</span><span>1–2 activity blocks</span></div><a class="mp8-driver-package__cta" href="/booking?from=profiles&role=sport_activity&package=game_day">จองแพ็กเกจนี้ ↗</a></article>
+          <article class="mp8-driver-package"><div class="mp8-driver-package__top"><h4 class="mp8-driver-package__name">ACTIVE DAY</h4><strong class="mp8-driver-package__price">฿8,500</strong></div><p class="mp8-driver-package__line">ใช้วันหยุดแบบ active ตั้งแต่กิจกรรมเช้า ไปจนถึงจุดพักหรือมื้ออาหารที่วางไว้ด้วยกัน</p><div class="mp8-driver-package__meta"><span>8 ชั่วโมง</span><span>Full day plan</span></div><a class="mp8-driver-package__cta" href="/booking?from=profiles&role=sport_activity&package=active_day">จองแพ็กเกจนี้ ↗</a></article>
+        </div>
+        <p class="mp8-driver-packages__rules">Sport Activity คือ Companion สำหรับทำกิจกรรมร่วมกัน ไม่ใช่ Personal Trainer, Therapist หรือผู้ให้คำแนะนำทางการแพทย์ · MMD จะยืนยันความเหมาะสมของ Model กับกิจกรรมก่อนทุกครั้ง · ค่า venue/court/class/equipment/ticket/เดินทาง/Parking/อาหารและเครื่องดื่มคิดตามจริง · OT ก่อน 00:00 ฿990/ชม. · OT หลัง 00:00 ฿1,490/ชม. · หลัง 03:00 ฿1,790/ชม. · หลัง 06:00 ต้อง MMD review · ต่อเวลาต้อง Request ใน MY MMD → Model Approve ใน MY MODEL → MMD ยืนยัน</p>
+      </section>
+      </details>
       <div class="pmx-tools">
         <form class="pmx-search" data-search-form role="search"><input type="search" name="q" autocomplete="off" maxlength="80" data-t-placeholder="searchPlaceholder" placeholder="ค้นหาชื่อ Model" aria-label="Search public models"><button type="submit" data-t="searchAction">ค้นหา</button></form>
         <details class="pmx-more"><summary data-t="filtersTitle">ตัวกรองเพิ่มเติม</summary><div class="pmx-filter-grid"><label><span data-t="minHeight">ส่วนสูงตั้งแต่ (ซม.)</span><input type="number" data-filter="min_height_cm" min="100" max="230" inputmode="numeric"></label><label><span data-t="maxHeight">ส่วนสูงไม่เกิน (ซม.)</span><input type="number" data-filter="max_height_cm" min="100" max="230" inputmode="numeric"></label><label><span data-t="minWeight">น้ำหนักตั้งแต่ (กก.)</span><input type="number" data-filter="min_weight_kg" min="30" max="200" inputmode="numeric"></label><label><span data-t="maxWeight">น้ำหนักไม่เกิน (กก.)</span><input type="number" data-filter="max_weight_kg" min="30" max="200" inputmode="numeric"></label></div></details>
@@ -252,5 +329,42 @@ retry.addEventListener("click",load);
 root.querySelector("[data-close]").addEventListener("click",()=>gallery.close());
 gallery.addEventListener("close",()=>galleryBody.replaceChildren());
 const params=new URLSearchParams(location.search);const g=params.get("gender");const l=params.get("lang");if(["th","en","zh"].includes(l))lang=l;localize();if(["male","female"].includes(g)){root.querySelector('[data-gender="'+g+'"]').click();}
+})();
+</script>
+
+<script data-profiles-package-adapter>
+(function(){
+"use strict";
+const root=document.getElementById("mmdProfilesTravelDraft");
+const disclosure=root&&root.querySelector("[data-package-disclosure]");
+if(!disclosure||root.dataset.packageBoot==="1")return;
+root.dataset.packageBoot="1";
+const groups=new Map([
+  ["nightlife_companion",disclosure.querySelector("[data-nightlife-packages]")],
+  ["everyday_companion",disclosure.querySelector("[data-dayoff-packages]")],
+  ["bangkok_companion",disclosure.querySelector("[data-bangkok-packages]")],
+  ["sport_activity",disclosure.querySelector("[data-sport-packages]")]
+]);
+const labels={th:"แพ็กเกจ",en:"Packages",zh:"套餐"};
+function sync(openOnSelection){
+  const selected=root.querySelector('[data-role][aria-pressed="true"]');
+  const group=selected&&groups.get(selected.dataset.role);
+  const lang=Object.hasOwn(labels,root.lang)?root.lang:"th";
+  groups.forEach(section=>{if(section)section.hidden=section!==group;});
+  disclosure.hidden=!group;
+  if(!group){disclosure.open=false;return;}
+  if(openOnSelection)disclosure.open=true;
+  disclosure.querySelector("[data-package-summary]").textContent=labels[lang]+" · "+selected.textContent.trim();
+  disclosure.querySelectorAll("a[href]").forEach(link=>{
+    const target=new URL(link.getAttribute("href"),location.origin);
+    target.searchParams.set("lang",lang);
+    link.setAttribute("href",target.pathname+target.search);
+  });
+}
+root.addEventListener("click",event=>{
+  const control=event.target.closest?.("[data-role],[data-lang]");
+  if(control&&root.contains(control))sync(control.hasAttribute("data-role"));
+});
+sync(false);
 })();
 </script>
