@@ -421,6 +421,8 @@ test("Public job details add the MMD × AI information beside the unchanged appl
     assert.match(markup, /<details class="mmd-ai-info" data-mmd-ai-info>/, "informational details start collapsed without JS");
     assert.match(markup, /<img class="mmd-ai-tart" src="data:image\/webp;base64,UklGR[^"]+" alt="" aria-hidden="true"/);
     assert.match(markup, /\.mmd-ai-tart\{[^}]*pointer-events:none/);
+    assert.match(markup, /\.mmd-ai-info\[open\] \.mmd-ai-tart\{[^}]*bottom:0;width:min\(280px,calc\(50vw - 470px\)\);height:auto/, "wide-screen TarT must be grounded at the panel base");
+    assert.doesNotMatch(markup, /right:-114px;bottom:auto;top:0;width:118px/, "no detached miniature portrait");
     assert.match(markup, /หลังส่งงาน ยืนยัน Telegram ไว้เป็นช่องทางรับแจ้งผลการคัดเลือก/);
     assert.match(markup, /หากเลือกให้เราช่วยดูงานต่อ/);
     assert.match(markup, /ผู้ที่มีโปรไฟล์ใน MY MODEL แล้ว/);
