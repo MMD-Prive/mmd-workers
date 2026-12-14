@@ -117,7 +117,7 @@ test("profile, jobs and earnings retain their correct views, stage navigation an
   assert.ok(photos.includes('src="/sigil/model/dashboard-assets/model-media-upload-v1.js"'));
 });
 
-async function runMainApi(t, { view = "profile", identityStatus = 200, identityError = "" } = {}) {
+async function runMainApi(t, { view = "profile", identityStatus = 200, identityError = "", currentSession = null, historyResponse = null, historyStatus = 200 } = {}) {
   const html = renderRetainedAccountPage(request(STAGE + "/" + view));
   const dom = new JSDOM(html, { url: ORIGIN + STAGE + "/" + view });
   t.after(() => dom.window.close());
@@ -149,10 +149,13 @@ async function runMainApi(t, { view = "profile", identityStatus = 200, identityE
         status = identityStatus;
         body = status === 200 ? { ok: true, model: { working_name: "SYNTHETIC TEST MODEL", availability_status: "busy", languages: [] } } : { ok: false, error: identityError };
       } else if (path === "/v1/model/session/current") {
-        status = identityStatus === 200 ? 404 : identityStatus;
-        body = { ok: false, error: identityError || "no_current_session" };
+        status = identityStatus === 200 ? (currentSession ? 200 : 404) : identityStatus;
+        body = status === 200 ? { ok: true, session: currentSession } : { ok: false, error: identityError || "no_current_session" };
       } else if (path === "/v1/model/settings/gps-visibility") body = { enabled: false };
-      else if (path === "/v1/model/history") body = { ok: true, summary: { earned_total_thb: 0, paid_confirmed_total_thb: 0 }, items: [] };
+      else if (path === "/v1/model/history") {
+        status = historyStatus;
+        body = historyResponse || { ok: true, summary: { earned_total_thb: 0, paid_confirmed_total_thb: 0 }, items: [] };
+      }
       else throw new Error("unexpected API request " + path);
       return { status, ok: status >= 200 && status < 300, json: async () => body };
     },
@@ -194,4 +197,49 @@ test("403 identity-review failures retain the existing hold and never start a ne
     assert.equal(result.document.getElementById("needs").hidden, false);
     assert.match(result.document.getElementById("needs").textContent, /IDENTITY REVIEW/);
   }
+});
+
+
+// Offline fixtures only. No real model identity, production writes or payments.
+test("retained Jobs renders a backend-confirmed job and preserves Console navigation", async t => {
+  const result = await runMainApi(t, {
+    view: "jobs",
+    currentSession: { session_id: "synthetic-r5-session", normalized_state: "confirmed", allowed_actions: [] },
+  });
+  assert.deepEqual(result.redirects, []);
+  assert.equal(result.document.getElementById("identity").textContent, "LINE · VERIFIED");
+  assert.equal(result.document.getElementById("active").hidden, false);
+  const jobs = result.document.getElementById("jobs-current");
+  assert.match(jobs.textContent, /ยืนยันงานแล้ว/);
+  assert.equal(jobs.querySelector("a").getAttribute("href"), "/sigil/model/console");
+});
+
+test("retained History displays non-empty approved records and distinct earned and paid totals", async t => {
+  const result = await runMainApi(t, {
+    view: "more",
+    historyResponse: {
+      ok: true,
+      summary: { earned_total_thb: 12500, paid_confirmed_total_thb: 5000 },
+      items: [
+        { id: "session:synthetic-r5-one", work_date: "2026-11-01", work_type: "SYNTHETIC PUBLIC", earned_amount_thb: 7500, source: "canonical_session" },
+        { id: "synthetic-r5-import", work_date: "2026-11-02", work_type: "SYNTHETIC HISTORY", earned_amount_thb: 5000, source: "approved_historical_import" },
+      ],
+    },
+  });
+  assert.deepEqual(result.redirects, []);
+  const box = result.document.getElementById("history");
+  assert.deepEqual([...box.querySelectorAll(".value")].map(node => node.textContent), ["12,500 บาท", "5,000 บาท"]);
+  const rows = [...box.querySelectorAll("article")];
+  assert.equal(rows.length, 2);
+  assert.match(rows[0].textContent, /2026-11-01.*SYNTHETIC PUBLIC.*7,500 บาท/);
+  assert.match(rows[1].textContent, /2026-11-02.*SYNTHETIC HISTORY.*5,000 บาท/);
+  assert.match(rows[1].textContent, /ประวัติที่ MMD รับรอง/);
+  assert.doesNotMatch(box.textContent, /17,500 บาท|ยังไม่มีประวัติงาน/);
+});
+
+test("retained History shows an unavailable state rather than zero earnings when its API fails", async t => {
+  const result = await runMainApi(t, { view: "more", historyStatus: 503, historyResponse: { ok: false, error: "service_unavailable" } });
+  const box = result.document.getElementById("history");
+  assert.match(box.textContent, /ยังตรวจสอบประวัติงานไม่ได้/);
+  assert.doesNotMatch(box.textContent, /0 บาท|ยังไม่มีประวัติงาน/);
 });
