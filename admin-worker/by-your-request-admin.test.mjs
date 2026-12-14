@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handleByYourRequestAdmin, isByYourRequestAdminApi, isByYourRequestAdminPage } from './src/by-your-request-admin.js';
+import { verifyByYourRequestBrowser } from '../scripts/admin-by-your-request-browser-proof.mjs';
 
 const payload = (extra = {}) => ({ schema: 'mmd_customer_request_v1', request_id: 'req_abcdefghijkl', request_type: 'your_request', canonical_client_id: 'recClientA', line_user_id: 'U12345678901234567890123456789012', created_at: '2026-11-02T01:00:00.000Z', status: 'received', model: { display_name: 'โมเดลทดสอบ', social: 'https://instagram.com/example', reason: 'ถามว่ารับงานไหม', audience: 'public' }, evidence_ids: [], ...extra });
 function env(record) { return { AIRTABLE_API_KEY: 'key', AIRTABLE_BASE_ID: 'app', MEMBER_PAGES_REQUESTS: { async fetch() { return Response.json({ ok: true }); } }, AIRTABLE_HTTP: { async fetch(url, init = {}) { if (init.method === 'PATCH') { record.fields = { ...record.fields, ...JSON.parse(init.body).fields }; return Response.json({ id: record.id, fields: record.fields }); } if (String(url).endsWith('/' + record.id)) return Response.json(record); return Response.json({ records: [record] }); } } }; }
@@ -243,6 +244,47 @@ test('unauthenticated initial page and authenticated HEAD do not read or expose 
   assert.equal(head.status,200);
   assert.equal(await head.text(),'');
   assert.equal(reads,0);
+});
+
+test('compiled authenticated request page hydrates matching and Curated controls without Worker naming helpers', async t => {
+  const { build } = await import('esbuild');
+  const { fileURLToPath } = await import('node:url');
+  const { createCredentialBoundAdminSession } = await import('./src/credential-bound-admin-session.js');
+  t.mock.method(globalThis, 'fetch', async () => { throw Error('network forbidden in bundled browser test'); });
+  const built = await build({
+    entryPoints: [fileURLToPath(new URL('./src/admin-login-hero-worker.js', import.meta.url))],
+    bundle: true, write: false, format: 'esm', platform: 'browser', target: 'es2022',
+    keepNames: true, minifySyntax: true, logLevel: 'silent',
+  });
+  const worker = (await import('data:text/javascript;base64,' + Buffer.from(built.outputFiles[0].text).toString('base64'))).default;
+  const jobId = 'JOB-BROWSER-FIXTURE', recordId = 'recDDDDDDDDDDDDDD', requestId = 'req_fixture_owner_serialized';
+  const createdAt = '2026-12-14T12:00:00.000Z';
+  const row = requestRow(recordId, {
+    request_id: requestId, canonical_client_id: clientId, line_user_id: lineUserId, created_at: createdAt,
+    source: 'owner_job_board', source_job_id: jobId, archival: false, quota_exempt: true, visibility: 'internal_only',
+    model: { display_name: 'หาโมเดลใหม่ตามสเปก', audience: 'public', social: '',
+      reason: 'คำขอหาโมเดลใหม่ สเปก EN 3 คน งบรวม 15000 บาท วันเวลา 2030-12-18 20:00 (Asia/Bangkok) ย่าน สาทร' },
+    owner_assignment: { confirmed: true, actor_id: actor.id, confirmed_at: createdAt, per_rename: 'Fixture client',
+      identity_index_record_id: 'recBBBBBBBBBBBBBB', identity_source_record_id: 'recCCCCCCCCCCCCCC',
+      job_updated_at: createdAt, job_brief_revision: 1, operation_id: 'fixture-operation-123456', request_fingerprint: 'a'.repeat(64) },
+  });
+  row.fields.source = 'admin_console'; row.fields.intent = 'note_only';
+  const e = { ...storyEnv([row], [indexRow('Fixture client')], [{ id: clientId, fields: { 'Client Name': 'Fixture client', 'LINE User ID': lineUserId } }]),
+    ADMIN_LOGIN_CREDENTIAL: 'fixture', ADMIN_SESSION_SECRET: 'fixture-session' };
+  const url = 'https://www.mmdbkk.com/internal/admin/my-mmd/your-request?q=' + requestId;
+  const unauthenticated = await worker.fetch(new Request(url), e, {});
+  assert.equal(unauthenticated.status, 303);
+  assert.match(unauthenticated.headers.get('location'), /\/internal\/admin\/login/);
+  assert.equal(e.calls.length, 0);
+  const token = await createCredentialBoundAdminSession(new Request(url), actor, e);
+  const response = await worker.fetch(new Request(url, { headers: { cookie: 'mmd_admin_gate_v1=' + token } }), e, {});
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.match(html, /__name\(/, 'exercise compiled callbacks rather than the original function source');
+  assert.deepEqual(await verifyByYourRequestBrowser(html, {
+    url, expectedRecordId: recordId, expectedSourceJobId: jobId, expectedQuery: requestId,
+  }), { hydrated: true, matching: true, presentation: true, read_calls: 2, write_calls: 0, browser_errors: 0 });
+  assert.ok(e.calls.length > 0 && e.calls.every(call => call.method === 'GET'));
 });
 
 

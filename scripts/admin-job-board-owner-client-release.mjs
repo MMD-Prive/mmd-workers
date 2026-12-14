@@ -1,4 +1,4 @@
-// Fixed owner-request overlay over the observed Admin artifact. No calls on import.
+// Fixed request-page bootstrap overlay over the observed Admin artifact. No calls on import.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -11,16 +11,21 @@ import { releaseCurrentSession, createTransport, uploadMetadata, validateSourceS
 import { verifyProductionApproval } from './admin-production-approval.mjs';
 import { inspectEnvironment } from './admin-production-validation.mjs';
 import { createCredentialBoundAdminSession } from '../admin-worker/src/credential-bound-admin-session.js';
+import { verifyByYourRequestBrowser } from './admin-by-your-request-browser-proof.mjs';
 
-export const BASELINE_VERSION = '7e928312-b474-428a-9fa7-2bf72355f1f7';
-export const BASELINE_DEPLOYMENT = 'f61f8776-1bca-4c9f-97b6-ff6a5c02f85b';
-export const BASELINE_MODULE_SHA256 = '41f745b9cedd00b1d343c8ecce2cab80752b7f2999513e590a8d219a5b93d645';
+export const BASELINE_VERSION = '7ca5981a-6e1a-48ac-920e-124e346ac3a9';
+export const BASELINE_DEPLOYMENT = 'b80e6a44-175d-438f-b49b-fcc6b4081211';
+export const BASELINE_MODULE_SHA256 = '152f796b12ae84e089f067904337b5cc17fb430f3316129e971c3fc3edb44785';
 export const BASELINE_SOURCE = '7cc51b7b48fa91107627ed5d328e6106cf88492b';
 export const PRESERVED_SOURCE = '691baa4bf885a916ef78bacb6960ba05199e27e4';
-export const BASELINE_RELEASE = '7a45c686955d7b0f4b9d741e3c9b78eac12e03f1';
+export const BASELINE_RELEASE = '98399bfd207ee9a4194a889e2c1c57da6c42118d';
+export const PRESERVED_IDENTITY_SOURCE = '7a45c686955d7b0f4b9d741e3c9b78eac12e03f1';
 export const PRESERVED_IDENTITY_PATH = 'admin-worker/src/job-board-curated-admission.js';
-export const BASELINE_MESSAGE = 'Curated #3610 identity guard only; preserved Admin baseline 4a1c84e7-4512-45d8-bcc1-1200a1e9b40d and #3609 matching; artifact=' + BASELINE_MODULE_SHA256;
-export const RUNTIME_PATHS = Object.freeze(['admin-worker/src/by-your-request-admin.js', 'admin-worker/src/job-board-owner-request-create.js', 'admin-worker/src/applicant-matching-page.js']);
+export const BASELINE_MESSAGE = 'Job Board owner client binding; baseline=7e928312-b474-428a-9fa7-2bf72355f1f7; runtime=' + BASELINE_RELEASE;
+export const PRESERVED_OWNER_PATHS = Object.freeze(['admin-worker/src/by-your-request-admin.js', 'admin-worker/src/job-board-owner-request-create.js', 'admin-worker/src/applicant-matching-page.js']);
+export const RUNTIME_PATHS = Object.freeze(['admin-worker/src/by-your-request-admin.js']);
+export const BOOTSTRAP_BEFORE = '<script>(${requestPageClient.toString()})();';
+export const BOOTSTRAP_AFTER = '<script>(()=>{const __name=(target,value)=>{Object.defineProperty(target,"name",{value,configurable:true});return target;};(${requestPageClient.toString().replace(/\\b__name\\d+(?=\\s*\\()/g, "__name")})();})();';
 export const digest = x => createHash('sha256').update(x).digest('hex');
 const run = (command, args, options = {}) => execFileSync(command, args, { stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 32 * 1024 * 1024, ...options });
 const git = (repo, ...args) => run('git', args, { cwd: repo });
@@ -39,8 +44,7 @@ export function validateBaseline(version, deployment) {
   assert.deepEqual(deployment.versions, [{ version_id: BASELINE_VERSION, percentage: 100 }]);
   assert.equal(version.annotations?.['workers/commit_sha'], BASELINE_RELEASE, 'baseline release drift');
   assert.equal(version.annotations?.['workers/message'], BASELINE_MESSAGE, 'baseline source drift');
-  assert.equal(version.annotations?.['workers/pull_request_number'], '3610', 'baseline identity review drift');
-  assert.equal(version.annotations?.['workers/pull_request_url'], 'https://github.com/MMD-Prive/mmd-workers/pull/3610', 'baseline identity review drift');
+  assert.equal(version.annotations?.['workers/triggered_by'], 'version_upload', 'baseline upload provenance drift');
 }
 function validatePreservedSource(prepared) {
   assert.equal(prepared.manifest.baseline_source_sha, BASELINE_SOURCE);
@@ -49,8 +53,13 @@ function validatePreservedSource(prepared) {
   assert.deepEqual(snapshot(prepared.directory), prepared.expected, 'isolated source or configuration drift');
   const identity = prepared.manifest.preserved_identity_guard;
   assert.equal(identity?.path, PRESERVED_IDENTITY_PATH);
-  assert.equal(identity?.source_sha, BASELINE_RELEASE);
+  assert.equal(identity?.source_sha, PRESERVED_IDENTITY_SOURCE);
   assert.equal(digest(bytes(join(prepared.directory, PRESERVED_IDENTITY_PATH))), identity.sha256, 'preserved identity guard drift');
+  assert.equal(prepared.manifest.preserved_owner_source_sha, BASELINE_RELEASE);
+  assert.deepEqual(prepared.manifest.preserved_owner_runtime_modules.map(item => item.path), [...PRESERVED_OWNER_PATHS]);
+  for (const item of prepared.manifest.preserved_owner_runtime_modules) {
+    if (!RUNTIME_PATHS.includes(item.path)) assert.equal(digest(bytes(join(prepared.directory, item.path))), item.sha256, 'preserved owner binding drift');
+  }
 }
 export function validatePreparedSource(prepared) {
   validatePreservedSource(prepared);
@@ -64,12 +73,18 @@ export function validatePreparedSource(prepared) {
 }
 function preparePreservedSource({ directory, repository }) {
   const prepared = prepareMatchingSource({ directory, repository });
-  const identity = git(repository, 'show', BASELINE_RELEASE + ':' + PRESERVED_IDENTITY_PATH);
+  const identity = git(repository, 'show', PRESERVED_IDENTITY_SOURCE + ':' + PRESERVED_IDENTITY_PATH);
   writeFileSync(join(directory, PRESERVED_IDENTITY_PATH), identity);
+  const ownerModules = PRESERVED_OWNER_PATHS.map(path => {
+    const content = git(repository, 'show', BASELINE_RELEASE + ':' + path);
+    writeFileSync(join(directory, path), content, { mode: 0o644 });
+    return { path, sha256: digest(content) };
+  });
   const result = { directory, expected: snapshot(directory), manifest: {
     baseline_source_sha: BASELINE_SOURCE, baseline_version: BASELINE_VERSION,
     preserved_source_sha: PRESERVED_SOURCE, preserved_runtime_modules: prepared.manifest.runtime_modules,
-    preserved_identity_guard: { path: PRESERVED_IDENTITY_PATH, source_sha: BASELINE_RELEASE, sha256: digest(identity) },
+    preserved_identity_guard: { path: PRESERVED_IDENTITY_PATH, source_sha: PRESERVED_IDENTITY_SOURCE, sha256: digest(identity) },
+    preserved_owner_source_sha: BASELINE_RELEASE, preserved_owner_runtime_modules: ownerModules,
   } };
   validatePreservedSource(result);
   return result;
@@ -121,6 +136,20 @@ export function validateReconstructedBaseline(code) {
   assert.equal(sha256, BASELINE_MODULE_SHA256, 'reconstructed baseline differs from the observed live artifact');
   return { baseline_version: BASELINE_VERSION, sha256, byte_identical_to_live_baseline: true };
 }
+export function validateBootstrapArtifactDelta(baseline, candidate) {
+  validateReconstructedBaseline(baseline);
+  const before = Buffer.from(baseline).toString('utf8'), after = Buffer.from(candidate).toString('utf8');
+  assert.deepEqual(Buffer.from(before), Buffer.from(baseline), 'baseline is not UTF-8');
+  assert.deepEqual(Buffer.from(after), Buffer.from(candidate), 'candidate is not UTF-8');
+  assert.equal(before.split(BOOTSTRAP_BEFORE).length, 2, 'ambiguous baseline browser bootstrap');
+  assert.equal(before.includes(BOOTSTRAP_AFTER), false, 'baseline already patched');
+  assert.equal(after.split(BOOTSTRAP_AFTER).length, 2, 'ambiguous candidate browser bootstrap');
+  assert.equal(after, before.replace(BOOTSTRAP_BEFORE, BOOTSTRAP_AFTER), 'unrelated compiled Admin bytes changed');
+  assert.equal(after.replace(BOOTSTRAP_AFTER, BOOTSTRAP_BEFORE), before, 'reverse bootstrap patch changed baseline');
+  return { baseline_sha256: digest(baseline), candidate_sha256: digest(candidate),
+    before_bytes: baseline.byteLength, after_bytes: candidate.byteLength,
+    replacements: 1, reverse_restores_live_baseline: true, all_other_artifact_bytes_unchanged: true };
+}
 export function verifyBaselineReconstruction({ directory, repository = process.cwd(), wrangler = 'wrangler' }) {
   const prepared = preparePreservedSource({ directory: join(directory, 'source'), repository });
   const built = buildIsolatedBundle({ prepared, directory: join(directory, 'build'), wrangler });
@@ -132,9 +161,25 @@ export async function verifyOwnerClientBundle(artifact) {
   try {
     const worker = (await import(pathToFileURL(artifact))).default;
     const origin = 'https://www.mmdbkk.com', id = 'JOB-RELEASE', url = origin + '/v1/admin/my-mmd/your-request?owner_job=' + id;
-    let reads = 0;
+    let reads = 0, renderFixture = false;
+    const recordId = 'recDDDDDDDDDDDDDD', clientId = 'rec12345678901234', createdAt = '2026-12-14T12:00:00.000Z';
+    const row = { id: recordId, fields: { source: 'admin_console', intent: 'note_only', status: 'new', payload_json: JSON.stringify({
+      schema: 'mmd_customer_request_v1', request_type: 'your_request', request_id: 'req_fixture_owner_serialized',
+      canonical_client_id: clientId, line_user_id: 'U' + '1'.repeat(32), created_at: createdAt,
+      status: 'received', source: 'owner_job_board', source_job_id: id, archival: false, quota_exempt: true, visibility: 'internal_only',
+      model: { display_name: 'หาโมเดลใหม่ตามสเปก', audience: 'public', reason: 'คำขอหาโมเดลใหม่ สเปก EN 3 คน งบรวม 15000 บาท วันเวลา 2030-12-18 20:00 (Asia/Bangkok) ย่าน สาทร' },
+      evidence_ids: [], owner_assignment: { confirmed: true, actor_id: 'fixture', confirmed_at: createdAt, per_rename: 'Fixture client',
+        identity_index_record_id: 'recBBBBBBBBBBBBBB', identity_source_record_id: 'recCCCCCCCCCCCCCC', job_updated_at: createdAt,
+        job_brief_revision: 1, operation_id: 'fixture-operation-123456', request_fingerprint: 'a'.repeat(64) },
+    }) } };
     const env = { ADMIN_LOGIN_CREDENTIAL: 'fixture', ADMIN_SESSION_SECRET: 'fixture-secret', AIRTABLE_API_KEY: 'fixture', AIRTABLE_BASE_ID: 'fixture',
-      AIRTABLE_HTTP: { async fetch(_url, init = {}) { assert.equal(init.method || 'GET', 'GET'); reads++; return Response.json({ records: [] }); } },
+      AIRTABLE_TABLE_CONSOLE_INBOX: 'tblInboxFixture',
+      AIRTABLE_HTTP: { async fetch(input, init = {}) {
+        assert.equal(init.method || 'GET', 'GET'); reads++;
+        const table = new URL(input.url || input).pathname.split('/').at(-1);
+        assert.ok(['tblInboxFixture', 'tblwn6I9VWie5d7Ui', 'tblVv58TCbwh5j1fS'].includes(table), 'unexpected fixture source read');
+        return Response.json({ records: renderFixture && table === 'tblInboxFixture' ? [row] : [] });
+      } },
       PUBLIC_JOB_BOARD_WORKER: { async fetch(request) {
         assert.equal(request.method, 'GET'); assert.equal(new URL(request.url).pathname, '/__internal/job-board/jobs/' + id); reads++;
         return Response.json({ ok: true, job: { schema: 'mmd_public_job_board_v2.job', id, updated_at: '2030-12-15T10:00:00.000Z', status: 'published', public: { world: 'public', listing_kind: 'job', title: 'Fixture', area: 'สาทร' } } });
@@ -149,6 +194,14 @@ export async function verifyOwnerClientBundle(artifact) {
     assert.equal(result.binding, null); assert.equal(result.defaults.budget_thb, null); assert.equal(result.defaults.starts_at, null);
     const rejected = await worker.fetch(new Request(origin + '/v1/admin/my-mmd/your-request', { method: 'POST', headers: { ...headers, 'content-type': 'application/json', origin: 'https://untrusted.example' }, body: JSON.stringify({ action: 'create_owner_job_request' }) }), env, {});
     assert.equal(rejected.status, 403);
+    renderFixture = true;
+    const pageUrl = origin + '/internal/admin/my-mmd/your-request?q=' + id;
+    const page = await worker.fetch(new Request(pageUrl, { headers }), env, {});
+    assert.equal(page.status, 200, 'actual compiled Admin page must render');
+    const browser = await verifyByYourRequestBrowser(await page.text(), {
+      url: pageUrl, expectedRecordId: recordId, expectedSourceJobId: id, expectedQuery: id,
+    });
+    return { compiled_ingress: 'passed', browser };
   } finally { globalThis.fetch = original; }
 }
 async function main() {
@@ -159,8 +212,11 @@ async function main() {
       verifyBaselineReconstruction({ directory: join(directory, 'baseline') });
       const prepared = prepareOwnerClientSource({ directory: join(directory, 'source'), sourceSha: sha });
       const built = buildOwnerClientBundle({ prepared, directory: join(directory, 'build') });
-      await verifyOwnerClientBundle(built.artifact);
-      console.log('Owner client compiled ingress passed; no production requests.');
+      const baseline = readFileSync(join(directory, 'baseline/build/owner-client-candidate.mjs'));
+      const artifactDelta = validateBootstrapArtifactDelta(baseline, built.code);
+      assert.throws(() => validateBootstrapArtifactDelta(baseline, Buffer.concat([built.code, Buffer.from('\n// unrelated drift')])), /unrelated compiled Admin bytes changed/);
+      const proof = await verifyOwnerClientBundle(built.artifact);
+      console.log(JSON.stringify({ ...proof, artifact_delta: artifactDelta, production_requests: false }));
     } finally { rmSync(directory, { recursive: true, force: true }); }
     return;
   }
@@ -182,7 +238,7 @@ async function main() {
   const scriptCall = createTransport(process.env.CLOUDFLARE_API_TOKEN), routeCall = createTransport(process.env.CLOUDFLARE_ROUTES_API_TOKEN);
   const baseCall = (path, options) => (path === '/zones/' + ZONE + '/workers/routes' ? routeCall : scriptCall)(path, options);
   const readModule = async id => decodeVersionModule(await baseCall('/accounts/' + ACCOUNT + '/workers/workers/admin-worker/versions/' + id + '?include=modules,sourcemaps'), id, 'worker.js');
-  let prepared, built, baselineReconstruction;
+  let prepared, built, baselineReconstruction, artifactDelta, browserProof;
   const call = async (path, options) => {
     const result = await baseCall(path, options);
     if (options?.method === 'POST' && path === ROOT + '/versions?bindings_inherit=strict') assert.equal(digest(await readModule(result.id)), digest(built.code), 'uploaded artifact bytes differ');
@@ -195,11 +251,16 @@ async function main() {
       validateBaseline(version, deployment); assert.equal(digest(await readModule(BASELINE_VERSION)), BASELINE_MODULE_SHA256);
       baselineReconstruction = verifyBaselineReconstruction({ directory: join(directory, 'baseline') });
       prepared = prepareOwnerClientSource({ directory: join(directory, 'source'), sourceSha: sha });
-      return { commit_sha: sha, dirty_tree: false, method: 'owner-client-overlay-over-reviewed-identity-and-matching-artifact', ...prepared.manifest, baseline_module_sha256: BASELINE_MODULE_SHA256, baseline_reconstruction: baselineReconstruction };
+      return { commit_sha: sha, dirty_tree: false, method: 'request-page-bootstrap-only-over-reviewed-owner-binding-artifact', ...prepared.manifest, baseline_module_sha256: BASELINE_MODULE_SHA256, baseline_reconstruction: baselineReconstruction };
     },
-    metadataFactory: (version, commit) => ({ ...uploadMetadata(version, commit), annotations: { 'workers/commit_sha': commit, 'workers/message': 'Job Board owner client binding; baseline=' + BASELINE_VERSION + '; runtime=' + commit } }),
-    bundle: async () => { built = buildOwnerClientBundle({ prepared, directory: join(directory, 'build') }); await verifyOwnerClientBundle(built.artifact); return built.code; },
-    buildEvidence: code => ({ release_id: releaseId, toolchain: { node: process.version, wrangler: WRANGLER_VERSION }, artifact: { digest: { algorithm: 'sha256', value: digest(code) } }, preservation: prepared.manifest, baseline_reconstruction: baselineReconstruction, kenji_shell_asset_pin: BASELINE_SOURCE, configuration: 'inherit-live-strict', delivered_artifact_contracts: 'passed' }),
+    metadataFactory: (version, commit) => ({ ...uploadMetadata(version, commit), annotations: { 'workers/commit_sha': commit, 'workers/message': 'By Your Request browser bootstrap only; baseline=' + BASELINE_VERSION + '; runtime=' + commit } }),
+    bundle: async () => {
+      built = buildOwnerClientBundle({ prepared, directory: join(directory, 'build') });
+      artifactDelta = validateBootstrapArtifactDelta(readFileSync(join(directory, 'baseline/build/owner-client-candidate.mjs')), built.code);
+      browserProof = await verifyOwnerClientBundle(built.artifact);
+      return built.code;
+    },
+    buildEvidence: code => ({ release_id: releaseId, toolchain: { node: process.version, wrangler: WRANGLER_VERSION }, artifact: { digest: { algorithm: 'sha256', value: digest(code) } }, preservation: prepared.manifest, baseline_reconstruction: baselineReconstruction, artifact_delta: artifactDelta, rendered_browser_proof: browserProof, kenji_shell_asset_pin: BASELINE_SOURCE, configuration: 'inherit-live-strict', delivered_artifact_contracts: 'passed' }),
     now: () => new Date().toISOString(), save,
   });
   assert.equal(released.phase, 'complete');
