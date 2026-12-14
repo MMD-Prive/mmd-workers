@@ -215,7 +215,11 @@ test("private legacy photo guidance still requires the existing verified Model a
   const path = "/public/api/jobs/" + job.id;
   const detail = await call(testEnv, path);
   const anonymous = detail.headers.get("set-cookie").split(";", 1)[0];
-  assert.equal((await call(testEnv, path + "/apply", { headers: { cookie: anonymous } })).status, 401);
+  const blocked = await call(testEnv, path + "/apply", { headers: { cookie: anonymous } });
+  assert.equal(blocked.status, 302);
+  const login = new URL(blocked.headers.get("location"));
+  assert.equal(login.origin, "https://www.mmdbkk.com");
+  assert.match(login.pathname, /^\/sigil\/model\/login/);
   const cookie = await anonymousCookie(testEnv);
   assert.equal((await call(testEnv, path + "/apply", { headers: { cookie } })).status, 403);
   const reveal = await call(testEnv, path + "/reveal", { method: "POST", headers: { cookie } });
