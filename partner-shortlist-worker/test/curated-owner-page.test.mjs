@@ -67,6 +67,13 @@ async function ownerDom({closed=false,item=null,matches=[{job_id:'JOB-ONE',appli
     generated=body;item={presentation_id:PID,state:'active',request_active:true,can_prepare_candidates:true,expires_at:'2030-12-18T05:00:00Z',selectionVersion:1,jobSchedule:body.job_schedule?{date:body.job_schedule.date,time:body.job_schedule.time,endTime:body.job_schedule.end_time||null,timeZone:'Asia/Bangkok',source:'owner'}:null,deadlines:{friendSelectionAt:body.deadlines?.friend_selection_at,customerReturnAt:body.deadlines?.customer_return_at},revisionRounds:{used:0,limit:2,pending:null},brief:body.brief,models:body.candidates.map((c,i)=>({id:(i+1).toString(16).repeat(32),name:c.display_name,job_id:c.job_id,application_ref:c.application_ref,slots:c.slots})),participants:body.participants.map((p,i)=>({id:String(i+3).repeat(32),...p,status:'pending',revision:0,response:null})),summary:{total:body.participants.length,submitted:0,pending:body.participants.length,ranking:[]}};
     return Response.json({ok:true,item,invitations:item.participants.map((p,i)=>({participant_id:p.id,label:p.label,url:ORIGIN+'/partner/models?curated=selection#p='+PID+'&u='+p.id+'&t='+String.fromCharCode(65+i).repeat(43)}))});
    }
+   if(body.action==='append_volume'){
+    assert.equal(body.selection_version,item.selectionVersion);
+    assert.equal(item.can_append_volume,true);
+    assert.equal(body.remove_model_ids,undefined);
+    item={...item,can_append_volume:false,selectionVersion:item.selectionVersion+1,models:[...item.models,...body.candidates.map(c=>({volume:2,id:'9'.repeat(32),name:c.display_name,job_id:c.job_id,application_ref:c.application_ref,slots:c.slots}))]};
+    return Response.json({ok:true,item,receipt_id:'appended'});
+   }
    if(body.action==='prepare_candidates'){
     assert.equal(body.selection_version,item.selectionVersion);assert.match(body.operation_id,/^[a-f0-9-]{36}$/);
     assert.equal(item.can_prepare_candidates,true);
@@ -593,5 +600,13 @@ test('Vol. 2 starts with new Job Board picks only and no preapproved consent',as
   assert.deepEqual([...panel.querySelectorAll('[data-curated-candidate]')].map(c=>c.dataset.application),['APP-THREE']);
   panel.querySelector('.curated-primary').click();
   assert.deepEqual(f.calls,[{action:'inspect'}]);
+  approveCandidate(panel.querySelector('[data-curated-candidate]'));
+  button(panel,'เผยแพร่ Vol. 2 บนลิงก์เดิม').click();
+  await until(()=>f.document.body.textContent.includes('คัดลอกข้อความส่ง Vol. 2'));
+  assert.deepEqual(f.calls.map(c=>c.action),['inspect','append_volume']);
+  assert.equal(f.item.models[0].id,MID);
+  assert.equal(f.item.models[1].application_ref,'APP-THREE');
+  assert.equal(f.item.models[1].volume,2);
+  assert.deepEqual(f.errors,[]);
  }finally{f.dom.window.close();}
 });
