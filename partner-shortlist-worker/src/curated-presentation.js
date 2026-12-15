@@ -337,7 +337,8 @@ async function assertRequestActive(env, value) {
 
 async function assertAccessible(env, value) {
   if (!active(value)) fail("link_closed", 410);
-  await Promise.all([assertRequestActive(env, value), assertSources(env, value)]);
+  await assertRequestActive(env, value);
+  await assertSources(env, value);
   if (!active(value)) fail("link_closed", 410);
 }
 
