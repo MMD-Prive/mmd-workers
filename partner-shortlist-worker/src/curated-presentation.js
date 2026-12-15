@@ -1019,13 +1019,13 @@ async function finalizeParticipant(request, env, h, firstEntry, tokenHash) {
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const value = entry.value, participant = await linkedParticipant(value, tokenHash);
     if (participant.role !== "primary") fail("primary_participant_required", 403);
+    await assertAccessible(env, value);
     if (value.finalization) {
       const final = value.finalization;
       if (final.operation !== input.operation) fail("selection_finalized", 409);
       if (final.participantRevision !== input.revision || (final.selectionVersion ?? 1) !== input.version) fail("idempotency_conflict", 409);
       return finalizedResponse(env, h, value, participant.id, true);
     }
-    await assertAccessible(env, value);
     assertDeadline(value, participant);
     assertVersion(value, input.version);
     if (input.revision !== participant.revision) fail("revision_conflict", 409);

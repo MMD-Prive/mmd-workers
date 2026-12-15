@@ -16,6 +16,9 @@ const sha = process.env.GITHUB_SHA;
 const digest = s => createHash('sha256').update(s).digest('hex');
 const read = path => readFileSync(path, 'utf8');
 const publicCode = read('public-access-worker/src/public-job-board-v2.js');
+const continuation = read('public-access-worker/src/job-board-curated-continuation.js').replace(/^export /gm,'');
+assert.ok(continuation.includes('data-continuation-ack') && continuation.includes('future_matching_consent'));
+
 const page = read('partner-shortlist-worker/src/curated-presentation-page.js').replace(/^export /gm,'');
 const binding = read('admin-worker/src/job-board-owner-request-create.js').match(/^function binding\([^]*?^\}/m)[0];
 const nav = read('immigrate-worker/src/internal-pages.ts').match(/<nav class="jb-navigation".*?<\/nav>/)[0];
@@ -38,12 +41,18 @@ function patch(name, s) {
   switch (name) {
     case 'public-access-worker': {
       const marker = 'const reviewed = /* @__PURE__ */ new Set(["candidate_pending_owner"';
-      return once(s, marker, check + marker);
+      s = once(s, marker, check + marker);
+      s = once(s, 'for (const [name, max] of Object.entries(limits)) {\n    const value = input.extras[name] ?? "";',
+        'if (Object.keys(input.extras).length === 0) return {operation_id: input.operation_id, future_matching_consent: input.future_matching_consent, extras};\n  for (const [name, max] of Object.entries(limits)) {\n    const value = input.extras[name] ?? "";');
+      const names = '{curatedContinuationBootstrap,curatedContinuationMarkup}';
+      return span(s, '// src/job-board-curated-continuation.js', '__name(mountCuratedContinuation, "mountCuratedContinuation");', 'const '+names+' = (()=>{\n'+continuation+'\nreturn '+names+';})();');
     }
     case 'partner-shortlist-worker': {
       s = once(s, 'audience: value.audience,', 'audience: value.audience, ...(value.sourceJobId ? {source_job_id:value.sourceJobId} : {}),');
       s = once(s, 'fail(response.status === 409', 'if (response.status === 410 && data?.error === "curated_job_completed") fail("session_expired", 410);\n    fail(response.status === 409');
       s = once(s, 'await Promise.all([assertRequestActive(env, value), assertSources(env, value)]);', 'await assertRequestActive(env, value); await assertSources(env, value);');
+      s = once(s, 'return finalizedResponse(env, h, value, participant.id, true);\n    }\n    await assertAccessible(env, value);', 'return finalizedResponse(env, h, value, participant.id, true);\n    }');
+      s = once(s, 'if (participant.role !== "primary") fail("primary_participant_required", 403);\n    if (value.finalization) {', 'if (participant.role !== "primary") fail("primary_participant_required", 403);\n    await assertAccessible(env, value);\n    if (value.finalization) {');
       const names = '{curatedPresentationPage, CURATED_BANGKOK_EVENING_IMAGE, CURATED_PRESENT_HERO, CURATED_SELECTION_HERO}';
       s = span(s, 'var CURATED_BANGKOK_EVENING_IMAGE =', '__name(mount, "mount");', 'const '+names+' = (()=>{\n'+page+'\nreturn '+names+';})();');
       return once(s, ' + CURATED_BANGKOK_EVENING_IMAGE + ', ' + CURATED_BANGKOK_EVENING_IMAGE + " " + CURATED_PRESENT_HERO + " " + CURATED_SELECTION_HERO + ');
@@ -195,5 +204,6 @@ if(process.argv[2]==='--execute-approved') await release();
 else {
   assert.equal(process.argv[2],'--test-bundle');
   execFileSync(process.execPath,['--input-type=module','--check'],{input:page});
+  execFileSync(process.execPath,['--input-type=module','--check'],{input:continuation});
   console.log('Job Board participant page, owner binding and embedded matching controls verified.');
 }
