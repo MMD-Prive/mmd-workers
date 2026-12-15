@@ -1,0 +1,29 @@
+name: Immigrate Job Board shortlist bundle proof
+on:
+  pull_request:
+    paths:
+      - 'scripts/prepare-immigrate-job-board-shortlist.mjs'
+      - '.github/workflows/deploy-immigrate-worker-code-only.yml'
+      - '.github/workflows/immigrate-job-board-shortlist-proof.yml'
+permissions:
+  contents: read
+jobs:
+  shortlist-contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: npm install --global wrangler@4.128.0 --no-audit --no-fund
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix immigrate-worker --ignore-scripts --no-audit --no-fund
+      - run: node --test admin-worker/test/job-board-candidate-review.test.mjs admin-worker/test/job-board-owner-request-ui.test.mjs
+      - run: node immigrate-worker/test/internal-admin-gate-bridge.test.mjs
+      - run: node scripts/prepare-immigrate-job-board-shortlist.mjs --test-bundle
+        env:
+          WRANGLER_SEND_METRICS: 'false'

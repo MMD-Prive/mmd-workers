@@ -1,4 +1,4 @@
-// Display-only Per Rename overlay over the exact live Curated preparation artifact.
+// Display-only Per Rename overlay over the exact live shortlist artifact.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -6,18 +6,18 @@ import { lstatSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { prepareCuratedAutoSource, buildCuratedAutoBundle } from './admin-job-board-curated-auto-release.mjs';
+import { prepareShortlistSource, buildShortlistBundle } from './admin-job-board-shortlist-release.mjs';
 import { verifyOwnerCloseBundle } from './admin-job-board-owner-close-release.mjs';
 import { decodeVersionModule, WRANGLER_VERSION } from './admin-job-board-matching-release.mjs';
 import { releaseCurrentSession, createTransport, uploadMetadata, validateSourceState, ROOT, ZONE, ACCOUNT } from './admin-current-session-code-only.mjs';
 import { verifyProductionApproval } from './admin-production-approval.mjs';
 import { inspectEnvironment } from './admin-production-validation.mjs';
 
-export const BASELINE_VERSION = 'f08d2d8c-5edd-4846-b1a4-523dd81a1f66';
-export const BASELINE_DEPLOYMENT = 'db038a0f-9e8e-49a5-b3c9-29ddd12e9571';
-export const BASELINE_SOURCE = '84ce694c21150d348e61f31e4f03c7102bcde741';
-export const BASELINE_MODULE_SHA256 = '87bc59f3e64175b52533af9b9ac84426f9a69dbef27cf35b7d68cad2f2d0f894';
-export const EXPECTED_CANDIDATE_SHA256 = '4db594b6ddf01d36281f7a0e7ff0027deb56080126f626983a32e8aad0993e55';
+export const BASELINE_VERSION = 'eb2c96e4-a01b-42ce-b0db-eb8a7d7a6a91';
+export const BASELINE_DEPLOYMENT = 'e77f0c9e-f822-4bf9-9065-88e30aed18dc';
+export const BASELINE_SOURCE = 'c72c494e4d970dd2ad4c6ad2cac012be5e86b64f';
+export const BASELINE_MODULE_SHA256 = '3871c6745011b3f4bf27301d59261cea4174b5be9474866577002516921eb5e0';
+export const EXPECTED_CANDIDATE_SHA256 = 'abf7df0617929eee002f843eddc2af661aed83c7ee69fbd06c303e2ba0ef6b8e';
 export const EXPECTED_BINDING_COUNT = 153;
 export const RUNTIME_PATHS = Object.freeze(['admin-worker/src/by-your-request-admin.js']);
 const BLOCKS = Object.freeze([
@@ -49,7 +49,7 @@ export function validateBaseline(version, deployment) {
 
 export function preparePerRenameDisplaySource({ directory, repository = process.cwd(), sourceSha, readRuntime }) {
   assert.match(sourceSha || '', /^[a-f0-9]{40}$/);
-  const preserved = prepareCuratedAutoSource({ directory, repository, sourceSha: BASELINE_SOURCE });
+  const preserved = prepareShortlistSource({ directory, repository, sourceSha: BASELINE_SOURCE });
   const expected = snapshot(directory);
   const path = RUNTIME_PATHS[0], before = bytes(join(directory, path));
   const content = Buffer.from(readRuntime ? readRuntime(path) : git(repository, 'show', sourceSha + ':' + path));
@@ -66,15 +66,15 @@ export function preparePerRenameDisplaySource({ directory, repository = process.
 }
 
 export function buildPerRenameDisplayBundle({ prepared, directory, wrangler = 'wrangler' }) {
-  const built = buildCuratedAutoBundle({ prepared, directory, wrangler });
+  const built = buildShortlistBundle({ prepared, directory, wrangler });
   const artifact = join(directory, 'per-rename-display-candidate.mjs');
   writeFileSync(artifact, built.code);
   return { ...built, artifact };
 }
 
 export function reconstructBaseline({ directory, repository = process.cwd(), wrangler = 'wrangler' }) {
-  const prepared = prepareCuratedAutoSource({ directory: join(directory, 'source'), repository, sourceSha: BASELINE_SOURCE });
-  const built = buildCuratedAutoBundle({ prepared, directory: join(directory, 'build'), wrangler });
+  const prepared = prepareShortlistSource({ directory: join(directory, 'source'), repository, sourceSha: BASELINE_SOURCE });
+  const built = buildShortlistBundle({ prepared, directory: join(directory, 'build'), wrangler });
   assert.equal(digest(built.code), BASELINE_MODULE_SHA256, 'baseline reconstruction mismatch');
   return built;
 }
