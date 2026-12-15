@@ -197,19 +197,6 @@ export async function handleBroadcastOwnerBridge(request, env, api) {
     if (!jobBoardCloseWritten) fail("job_update_unavailable", 503);
     return response({ ok: true, job: api.ownerJobView(api.applyOwnerConfirmedJobCorrections(jobBoardClosedJob)) });
   }
-  if (request.method !== "GET") return response({ ok: false, error: "method_not_allowed" }, 405);
-  if (action === "status") {
-    const key = await reservationKey(owner, url.searchParams.get("idempotency_key"));
-    const reservation = await api.getJson(env, key);
-    if (!reservation) return response({ ok: true, state: "not_found", retry_safe: true });
-    if (reservation.schema !== "mmd_broadcast_publish_v1" || !reservation.job?.id) fail("publish_reservation_invalid", 503);
-    const job = await api.getJson(env, api.jobKey(reservation.job.id));
-    if (!job) return response({ ok: true, state: "pending", retry_safe: true, job_id: reservation.job.id });
-    if (job.schema !== "mmd_public_job_board_v2.job" || job.broadcast_operation !== await hash(key)) fail("publish_job_integrity_failed", 503);
-    const alias = await api.getJson(env, api.shortJobKey(job.short_code));
-    if (alias?.job_id !== job.id) fail("publish_short_link_integrity_failed", 503);
-    return response({ ok: true, state: "published", retry_safe: false, job: api.ownerJobView(api.applyOwnerConfirmedJobCorrections(job)), job_id: job.id, broadcast_url: api.ownerJobView(job).broadcast_url });
-  }
   const reviewUpdate = /^jobs\/([A-Za-z0-9][A-Za-z0-9_-]{2,99})\/owner-review$/.exec(action);
   if (request.method === "POST" && reviewUpdate) {
     const id = reviewUpdate[1], job = await api.getJson(env, api.jobKey(id));
@@ -225,6 +212,19 @@ export async function handleBroadcastOwnerBridge(request, env, api) {
     const saved = await env.PUBLIC_ACCESS_EVIDENCE.put(reviewKey(id), JSON.stringify(next), { onlyIf: state ? { etagMatches: etag } : { etagDoesNotMatch: "*" }, httpMetadata: { contentType: "application/json" } });
     if (!saved) return response({ ok: false, error: "owner_review_conflict" }, 409);
     return response({ ok: true, job_id: id, owner_review: next });
+  }
+  if (request.method !== "GET") return response({ ok: false, error: "method_not_allowed" }, 405);
+  if (action === "status") {
+    const key = await reservationKey(owner, url.searchParams.get("idempotency_key"));
+    const reservation = await api.getJson(env, key);
+    if (!reservation) return response({ ok: true, state: "not_found", retry_safe: true });
+    if (reservation.schema !== "mmd_broadcast_publish_v1" || !reservation.job?.id) fail("publish_reservation_invalid", 503);
+    const job = await api.getJson(env, api.jobKey(reservation.job.id));
+    if (!job) return response({ ok: true, state: "pending", retry_safe: true, job_id: reservation.job.id });
+    if (job.schema !== "mmd_public_job_board_v2.job" || job.broadcast_operation !== await hash(key)) fail("publish_job_integrity_failed", 503);
+    const alias = await api.getJson(env, api.shortJobKey(job.short_code));
+    if (alias?.job_id !== job.id) fail("publish_short_link_integrity_failed", 503);
+    return response({ ok: true, state: "published", retry_safe: false, job: api.ownerJobView(api.applyOwnerConfirmedJobCorrections(job)), job_id: job.id, broadcast_url: api.ownerJobView(job).broadcast_url });
   }
   if (action === "jobs") {
     const limit = Number(url.searchParams.get("limit") || 20);
