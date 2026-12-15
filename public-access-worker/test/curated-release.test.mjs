@@ -389,3 +389,32 @@ for (const choice of [true,false]) test("TBC stores signed availability "+choice
   expired=true;
   assert.equal((await call(env,path,{headers})).status,410);
 });
+
+test("owner can repeat only the latest final to a newly verified personal Telegram without changing automatic delivery",async()=>{
+  const env=await fixture({contactUnverified:true});
+  env.proof.notify_status=true;
+  const original=env.MODEL_AUTH.fetch;
+  env.MODEL_AUTH.fetch=async request=>(await request.clone().json()).action==="notify_status" ?
+    Response.json({ok:true,delivery:"manual_review",manual_followup_required:true}):original(request);
+  assert.equal((await finalize(env)).status,200);
+  const authority=body=>call(env,"/__internal/job-board/curated-status-authority",{method:"POST",internal:true,headers:{"x-mmd-service-caller":"admin-worker"},body});
+  const body={action:"resend_final",kind:"selected",event_id:FINAL,...selected};
+  assert.equal((await authority(body)).status,409);
+  const actor="d".repeat(64), telegram="123456789";
+  const bind=async(ref,key)=>{
+    await env.PUBLIC_ACCESS_EVIDENCE.put(ROOT+"/telegram-contacts/"+JOB+"/"+ref.application_ref+".json",JSON.stringify({
+      schema:"mmd_job_board_telegram_contact_v1",verified:true,notification_scope:"job_result",...ref,actor_hash:key,
+      telegram_user_id:telegram,verification:"telegram_bot_private_start",verified_at:new Date().toISOString()}));
+    await env.PUBLIC_ACCESS_EVIDENCE.put(ROOT+"/dedupe/"+JOB+"/"+key+".json",JSON.stringify({application_ref:ref.application_ref}));
+  };
+  await bind(selected,actor);
+  assert.equal((await authority({...body,event_id:"f".repeat(32)})).status,409);
+  assert.equal((await authority({...body,kind:"released"})).status,409);
+  const ok=await authority(body);
+  assert.equal(ok.status,200,await ok.clone().text());
+  assert.equal((await ok.json()).telegram.id,telegram);
+  const transfer_id="jbc_"+hash(JOB+":"+selected.application_ref).slice(0,32);
+  assert.equal((await authority({event_id:FINAL,transfer_id})).status,409);
+  await bind(released,"e".repeat(64));
+  assert.equal((await authority({...body,...released,kind:"released"})).status,409);
+});

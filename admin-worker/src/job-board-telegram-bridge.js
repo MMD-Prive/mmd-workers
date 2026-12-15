@@ -62,6 +62,19 @@ export async function handleJobBoardTelegramBridge(request, env, input, { readMo
     }
     const notifyTeam = result.newly_verified === true && result.state === "verified" &&
       /^JOB-[A-Za-z0-9_-]{3,90}$/.test(result.job_id || "") && /^APP-[A-Za-z0-9_-]{3,90}$/.test(result.application_ref || "");
+    const per = String(env.PRICING_REVIEW_TELEGRAM_PER_ID || "").trim();
+    if (notifyTeam && TELEGRAM_ID.test(per) && per !== input.telegram_user_id && env.TELEGRAM_ROUTER?.fetch && env.AUTH_SERVICE_ADMIN_TO_TELEGRAM) {
+      // A private owner reminder is independent of the original team notice and the applicant receipt.
+      try {
+        await env.TELEGRAM_ROUTER.fetch(new Request("https://telegram-worker/telegram/internal/send",{
+          method:"POST",headers:{"content-type":"application/json","x-internal-token":env.AUTH_SERVICE_ADMIN_TO_TELEGRAM},
+          body:JSON.stringify({chat_id:per,disable_web_page_preview:true,
+            text:"เปอร์ครับ · Model เชื่อม Telegram แล้ว\n"+result.job_id+" · "+result.application_ref+
+              "\nตรวจผลและเลือกส่งซ้ำได้ที่ Job Board\nhttps://mmdbkk.com/internal/admin/jobs/job-board?job_id="+result.job_id+"&application_ref="+result.application_ref}),
+          signal:AbortSignal.timeout(3000)
+        }));
+      } catch { /* Do not fail a verified Start when the owner cannot be reached. */ }
+    }
     return json({ ok: true, state: result.state, telegram_verified: true, newly_verified: result.newly_verified === true,
       ...(notifyTeam ? { job_id:result.job_id, application_ref:result.application_ref } : {}) });
   } catch { return json({ ok: false, error: "telegram_verification_unavailable" }, 503); }

@@ -552,3 +552,24 @@ test('Job Board screening button hides the applicant in a collapsed tray and res
   assert.deepEqual(calls.map(c=>c.excluded),[true,false]);assert.equal(calls[0].expected_revision,null);assert.match(calls[1].expected_revision,/^[a-f0-9-]{36}$/);
  }finally{dom.window.close();}
 });
+
+test('invite and resend are per applicant, require confirmation and suppress double clicks',async()=>{
+ const f=await entrySettingsFixture({candidates:({job})=>Response.json({ok:true,job,candidates:[1,2,3].map(i=>({
+   job_id:job.id,application_ref:'APP-TEST-'+i,submission_status:'submitted',applicant:{nickname:'Fixture '+i},
+   identity:i===1?{identity_class:'VERIFIED_LINE_MODEL',verified_model_record_id:'recABCDEFGHIJKLMN'}:{},
+   ...(i===3?{notification_contact:{telegram:{verified:true}},curated_job_status:{kind:'selected',event_id:'a'.repeat(32),delivery:'manual_review'}}:{})
+ }))})});
+ try {
+  const wnd=f.dom.window,got=[];
+  wnd.fetch=async(url,options)=>{got.push(JSON.parse(options.body));return Response.json({ok:true,state:'accepted'})};
+  const buttons=[...f.q('#jb-results').querySelectorAll('button')];
+  const invites=buttons.filter(b=>b.textContent==='ส่งคำเชิญเชื่อม Telegram ผ่าน LINE');
+  assert.equal(invites.length,2);
+  assert.equal(invites.filter(b=>b.disabled).length,1);
+  const invite=invites.find(b=>!b.disabled), resend=buttons.find(b=>b.textContent.includes('ส่งผลคัดเลือกอีกครั้ง'));
+  wnd.confirm=()=>false;invite.click();resend.click();assert.equal(got.length,0);
+  wnd.confirm=()=>true;invite.click();invite.click();resend.click();resend.click();
+  assert.deepEqual(got.map(b=>[b.action,b.application_ref]),[['invite_telegram','APP-TEST-1'],['resend_final','APP-TEST-3']]);
+  assert.equal(got[1].event_id,'a'.repeat(32));
+ } finally {f.dom.window.close()}
+});

@@ -91,7 +91,7 @@ const JOB_BOARD_CLOSE_PATH = /^\/v1\/admin\/jobs\/broadcast\/([A-Za-z0-9][A-Za-z
 const OWNER_REVIEW_PATH = /^\/v1\/admin\/jobs\/broadcast\/([A-Za-z0-9][A-Za-z0-9_-]{2,99})\/owner-review$/;
 const SCREENING_PATH = /^\/v1\/admin\/jobs\/broadcast\/([A-Za-z0-9][A-Za-z0-9_-]{2,99})\/candidates\/([A-Za-z0-9][A-Za-z0-9_-]{2,99})\/screening$/;
 export function isAdminBroadcastReadRequest(path, method) {
-  return method === "POST" && (path === ADMIN_BROADCAST_READ_PREFIX + "/channel-check" || OWNER_REVIEW_PATH.test(path) || SCREENING_PATH.test(path)) || method === "GET" && (path === ADMIN_BROADCAST_READ_PREFIX || path.startsWith(`${ADMIN_BROADCAST_READ_PREFIX}/`));
+  return method === "POST" && (path === ADMIN_BROADCAST_READ_PREFIX + "/candidate-notice" || path === ADMIN_BROADCAST_READ_PREFIX + "/channel-check" || OWNER_REVIEW_PATH.test(path) || SCREENING_PATH.test(path)) || method === "GET" && (path === ADMIN_BROADCAST_READ_PREFIX || path.startsWith(`${ADMIN_BROADCAST_READ_PREFIX}/`));
 }
 export function isAdminJobBoardEntryModeRequest(path, method) {
   return method === "POST" && ENTRY_MODE_PATH.test(path);
@@ -162,6 +162,7 @@ export async function handleAdminBroadcastRead(request, env, actor) {
   const url = new URL(request.url);
   const suffix = url.pathname.slice(ADMIN_BROADCAST_READ_PREFIX.length);
   if (request.method === "POST") {
+    if (suffix === "/candidate-notice") return candidateNotice(request,env,actor);
     if (suffix === "/channel-check") return runChannelCheck(request, env, actor);
     const match = OWNER_REVIEW_PATH.exec(url.pathname);
     const screening = SCREENING_PATH.exec(url.pathname);
@@ -371,6 +372,9 @@ export async function runChannelCheck(request,env,actor) {
 // Owner action only. Events verifies the same binding independently and owns
 // the fixed no-job message. Neither a LINE destination nor text is accepted.
 export async function sendJobBoardLineTest(env, input) {
+  return sendBoundLine(env,input,null);
+}
+async function sendBoundLine(env,input,invite) {
   const unavailable = {ok:false,status:'line_runtime_unavailable'};
   const unverified = {ok:false,status:'contact_unverified'};
   const model = input?.model_record_id, operation = input?.operation_id;
@@ -398,7 +402,7 @@ export async function sendJobBoardLineTest(env, input) {
     const res = await env.EVENTS_WORKER.fetch(new Request('https://events-worker.internal/__internal/model/job-board/line', {
       method:'POST', redirect:'error', signal:AbortSignal.timeout(16000),
       headers:{'content-type':'application/json','x-mmd-service-caller':'admin-worker','x-internal-token':auth},
-      body:JSON.stringify({kind:'qa',model_record_id:model,operation_id:operation,recipient_hash:recipient}),
+      body:JSON.stringify({...(invite || {kind:'qa'}),model_record_id:model,operation_id:operation,recipient_hash:recipient}),
     }));
     const data = await res.json().catch(()=>null);
     if (res.ok && data?.ok === true && data.status === 'sent') return {ok:true,status:'sent'};
@@ -408,4 +412,73 @@ export async function sendJobBoardLineTest(env, input) {
     if ([401,403,404].includes(res.status)) return unavailable;
   } catch { /* Transport may have completed. Reuse the operation ID on retry. */ }
   return {ok:false,status:'line_uncertain'};
+}
+
+async function candidateNotice(request,env,actor) {
+  if (!actor?.id || actor.role!=="owner" || request.method!=="POST" || request.headers.get("origin")!==new URL(request.url).origin ||
+      request.headers.get("content-type")?.split(";")[0]!=="application/json") return channelReply("owner_required",403);
+  const input=await request.json().catch(()=>null);
+  const {action,job_id,application_ref,operation_id,event_id,kind}=input||{};
+  const invite=action==="invite_telegram";
+  const keys=invite?["action","job_id","application_ref","operation_id"]:["action","job_id","application_ref","operation_id","event_id","kind"];
+  if (!input || Object.keys(input).length!==keys.length || !keys.every(k=>typeof input[k]==="string") ||
+      !/^JOB-\d{8}-[A-F0-9]{12}$/.test(job_id) || !/^APP-[A-Za-z0-9_-]{3,90}$/.test(application_ref) ||
+      !/^[a-f0-9-]{36}$/.test(operation_id) || (!invite && (action!=="resend_final" || !/^[a-f0-9]{32}$/.test(event_id) ||
+      !["selected","released"].includes(kind)))) return channelReply("invalid",400);
+  const store=env.JOB_BOARD_COMPCARDS;
+  if (!store?.put || !env.PUBLIC_JOB_BOARD_WORKER?.fetch) return channelReply("unavailable",503);
+  try {
+    const result=await env.PUBLIC_JOB_BOARD_WORKER.fetch(new Request("https://public-job-board.internal/__internal/job-board/curated-status-authority",{
+      method:"POST",headers:{"content-type":"application/json","x-mmd-service-caller":"admin-worker"},
+      body:JSON.stringify(input),signal:AbortSignal.timeout(12000)}));
+    const data=await result.json();
+    if(!result.ok || data.ok!==true || data.reference?.job_id!==job_id || data.reference?.application_ref!==application_ref ||
+      data.kind!==(invite?action:kind) || (!invite && data.event_id!==event_id))return channelReply("refresh_required",409);
+    let payload;
+    if(invite){
+      if(!/^rec[A-Za-z0-9]{14,24}$/.test(data.model_record_id||""))return channelReply("contact_unverified",409);
+    }else{
+      const to=data.telegram?.id;
+      if(!/^[1-9][0-9]{4,19}$/.test(to||"") || !["telegram_bot_private_start","canonical_model_binding"].includes(data.telegram.verification))
+        return channelReply("contact_unverified",409);
+      if(data.telegram.verification==="canonical_model_binding"){
+        if(!/^rec[A-Za-z0-9]{14,24}$/.test(data.model_record_id||"")||!env.AIRTABLE_API_KEY)return channelReply("contact_unverified",409);
+        const base=env.AIRTABLE_BASE_ID||"appsV1ILPRfIjkaYg",table=env.AIRTABLE_TABLE_MODELS_ID||env.AIRTABLE_TABLE_MODELS||"Models";
+        const r=await (env.AIRTABLE_FETCH||fetch)("https://api.airtable.com/v0/"+encodeURIComponent(base)+"/"+encodeURIComponent(table)+"/"+data.model_record_id,
+          {headers:{authorization:"Bearer "+env.AIRTABLE_API_KEY},redirect:"error",signal:AbortSignal.timeout(6000)});
+        const m=await r.json(),f=m.fields||{};
+        if(!r.ok || m.id!==data.model_record_id || String(f.telegram_user_id)!==to || String(f.telegram_verification_status).toLowerCase()!=="verified" ||
+          !Number.isFinite(Date.parse(f.telegram_verified_at)))return channelReply("contact_unverified",409);
+      }
+      const title=String(data.job?.title||job_id).replace(/[\r\n]/g," ").slice(0,160);
+      const header="MMD · แจ้งผลอีกครั้ง · "+title+"\n";
+      let text=header+"ลูกค้าเลือกโปรไฟล์ของคุณแล้วครับ กรุณารอ MMD ยืนยันรายละเอียดและคิวอีกครั้ง ยังไม่ใช่การยืนยันงาน";
+      if(kind==="released"){
+        const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(job_id+":"+application_ref));
+        const transfer=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("").slice(0,32);
+        const prefix="https://sigil.mmdbkk.com/public/api/jobs/curated/jbc_"+transfer+"#t=";
+        if(!data.url?.startsWith(prefix)||!/^[\w.-]+$/.test(data.url.slice(prefix.length)))return channelReply("refresh_required",409);
+        text=header+"รอบนี้ลูกค้าไม่ได้เลือกคุณ ไม่ต้องกันคิวสำหรับงานนี้แล้วครับ กดรับทราบได้ที่\n"+data.url;
+      }
+      if(!env.TELEGRAM_ROUTER?.fetch||!env.AUTH_SERVICE_ADMIN_TO_TELEGRAM)return channelReply("unavailable",503);
+      payload={chat_id:to,text:text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"),parse_mode:"HTML",disable_web_page_preview:true};
+    }
+    const key="job-board-notices/v1/"+job_id+"/"+application_ref+"/"+action+"/"+operation_id+".json";
+    const audit={action,kind,event_id,at:new Date().toISOString()};
+    if(!await store.put(key,JSON.stringify({...audit,state:"attempted"}),{onlyIf:{etagDoesNotMatch:"*"}}))return channelReply("already_attempted",409);
+    let accepted=false;
+    if(invite){
+      const sent=await sendBoundLine(env,{model_record_id:data.model_record_id,operation_id},{kind:action,job_id,application_ref});
+      accepted=sent.ok===true && sent.status==="sent";
+    }else{
+      const reply=await env.TELEGRAM_ROUTER.fetch(new Request("https://telegram-worker/telegram/internal/send",{
+        method:"POST",headers:{"content-type":"application/json","x-internal-token":env.AUTH_SERVICE_ADMIN_TO_TELEGRAM},
+        body:JSON.stringify(payload),signal:AbortSignal.timeout(10000)}));
+      const sent=await reply.json();
+      accepted=reply.ok && sent.ok===true && sent.telegram?.ok===true;
+    }
+    const state=accepted?"accepted":"unconfirmed";
+    await store.put(key,JSON.stringify({...audit,state}));
+    return channelReply(state,accepted?200:502);
+  } catch {return channelReply("unconfirmed",503);}
 }

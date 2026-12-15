@@ -283,7 +283,7 @@ export async function withCuratedApplication(env, row) {
     const [status, receipt, availability] = await Promise.all([read(env, STATUS_KEY(index.event_id, id)),
       read(env, STATUS_RECEIPT(index.event_id, id)), read(env, AVAILABILITY_KEY(index.event_id, id))]);
     if (status?.schema === "mmd_curated_status_event_v1" && sameRef(status.reference, row)) row = {...row, curated_job_status: {
-      kind: status.kind, expires_at: status.expires_at || null, delivery: receipt?.delivery || "pending",
+      event_id: index.event_id, kind: status.kind, expires_at: status.expires_at || null, delivery: receipt?.delivery || "pending",
       line_status: receipt?.line_status || null, telegram_status: receipt?.telegram_status || null, model_telegram_status: receipt?.model_telegram_status || null,
       available: availability?.available ?? null, response_received_at: availability?.received_at || null,
     }};
@@ -347,7 +347,7 @@ async function latestStatus(env, event) {
   fail("curated_status_index_conflict",503);
 }
 
-async function statusAuthority(env, h, event, transfer) {
+async function statusAuthority(env, h, event, transfer, manualFinal = false) {
   if (!ID.test(event || "") || !TRANSFER.test(transfer || "")) fail("invalid_status_reference", 400);
   const saved = await read(env, STATUS_KEY(event, transfer));
   if (saved?.schema !== "mmd_curated_status_event_v1" || saved.event_id !== event || saved.transfer_id !== transfer ||
@@ -364,7 +364,7 @@ async function statusAuthority(env, h, event, transfer) {
   }
   const {job, row} = await source(env, ref, h);
   const telegram = await verifiedJobTelegram(env, row);
-  if ((telegram ? await hash(telegram.id) : null) !== (saved.telegram_hash || null)) fail("curated_identity_changed",409);
+  if (!(manualFinal && saved.telegram_hash === null && telegram && saved.kind !== "tbc") && (telegram ? await hash(telegram.id) : null) !== (saved.telegram_hash || null)) fail("curated_identity_changed",409);
   const result = await read(env, STATUS_RECEIPT(event, transfer));
   const availability = saved.kind === "tbc" ? await read(env, AVAILABILITY_KEY(event, transfer)) : null;
   // No customer name, address, rates, credentials or photos go to notification transport.
@@ -432,11 +432,37 @@ export async function handleCuratedStatusAuthority(request, env, h) {
   if (new URL(request.url).hostname !== "public-job-board.internal" || request.method !== "POST" ||
       request.headers.get("x-mmd-service-caller") !== "admin-worker") fail("service_auth_required", 403);
   const input = await h.readJson(request);
-  const {event, row, job, availability, telegram} = await statusAuthority(env, h, input.event_id, input.transfer_id);
+  const manual = input.action === "resend_final";
+  if (manual || input.action === "invite_telegram") {
+    const ref = {job_id:input.job_id, application_ref:input.application_ref};
+    if (!REF.test(ref.job_id || "") || !REF.test(ref.application_ref || "")) fail("invalid_status_reference",400);
+    const {row: candidate} = await source(env,ref,h);
+    const model = verifiedModelId(candidate);
+    if (input.action === "invite_telegram") {
+      if (candidate.form_version !== "job-interest-short-v1" || !model || await verifiedJobTelegram(env,candidate)) fail("invite_unavailable",409);
+      return json({ok:true,kind:"invite_telegram",reference:ref,model_record_id:model});
+    }
+    input.transfer_id = "jbc_" + (await hash(refKey(ref))).slice(0,32);
+    const latest = await read(env, STATUS_INDEX(input.transfer_id));
+    if (!latest || latest.event_id !== input.event_id) fail("selection_changed",409);
+  }
+  const {event, row, job, availability, telegram, receipt} = await statusAuthority(env, h, input.event_id, input.transfer_id, manual);
+  if (manual) {
+    if (!telegram || !receipt || event.kind === "tbc" || event.kind !== input.kind || !sameRef(event.reference,input)) fail("resend_unavailable",409);
+    if (event.kind === "released") {
+      const proof = await read(env, FINAL_KEY(event.event_id));
+      for(const ref of proof.selected) {
+        const {row: chosen} = await source(env,ref,h);
+        if ((await verifiedJobTelegram(env,chosen))?.id === telegram.id ||
+            (event.model_record_id && verifiedModelId(chosen) === event.model_record_id)) fail("recipient_conflict",409);
+      }
+    }
+  }
   if (event.model_record_id !== verifiedModelId(row)) fail("curated_identity_changed", 409);
   const release = event.kind === "released" ? await read(env, DELIVERY_KEY(event.event_id, event.transfer_id)) : null;
   const prefill = release && release.delivery !== "selected_in_final" ? await read(env, PREFILL_KEY(event.transfer_id)) : null;
   const releaseUrl = prefill && Date.parse(prefill.continuation?.expires_at) > Date.now() && sameRef(prefill, event.reference) ? prefill.continuation.url : null;
+  if (manual && event.kind === "released" && (!releaseUrl || prefill.source?.finalization_id !== event.event_id)) fail("release_link_expired",410);
   return json({ok: true, kind: event.kind, reference: event.reference, event_id: event.event_id, model_record_id: event.model_record_id,
     nickname: String(row.applicant?.nickname || "").slice(0, 80), job: {title:job.title,date:job.date,time:job.time}, telegram, url: event.url || releaseUrl || null, release_delivery: release?.delivery || null, available: availability?.available ?? null});
 }

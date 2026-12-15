@@ -16,6 +16,13 @@ const testMessage = 'MMD · ทดสอบช่องทาง LINE\nรบก
 async function template(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body) || !/^rec[A-Za-z0-9]{14,24}$/.test(body.model_record_id) ||
       !/^[a-f0-9]{64}$/.test(body.recipient_hash)) return null;
+  if (body.kind === 'invite_telegram') {
+    if (!exact(body,[...common,'job_id','application_ref','operation_id']) || !/^JOB-[0-9]{8}-[A-F0-9]{12}$/.test(body.job_id) ||
+        !ref(body.application_ref) || !/^[a-f0-9-]{36}$/.test(body.operation_id)) return null;
+    const link = 'https://mmdbkk.com/j/' + body.job_id.slice(-12);
+    return {key:'job-board-invite:'+body.job_id+':'+body.application_ref+':'+body.operation_id,
+      message:'MMD · เชื่อม Telegram เพื่อรับผลคัดเลือกครับ\nเปิดลิงก์ในเบราว์เซอร์เดิมที่ส่งใบสมัคร กด “ยืนยัน Telegram” แล้วกด Start ในแชตบอตภายใน 15 นาที ไม่ต้องสมัครใหม่ครับ\n'+link};
+  }
   if (body.kind === 'qa') {
     if (!exact(body, [...common, 'operation_id']) || !/^[A-Za-z0-9_-]{16,128}$/.test(body.operation_id)) return null;
     return {message:testMessage, key:'job-board-line-test:' + body.model_record_id + ':' + body.operation_id};
