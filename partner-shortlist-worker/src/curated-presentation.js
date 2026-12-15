@@ -13,6 +13,8 @@ const PARTICIPANT = "/v1/partner/model-selections/curated";
 const FINAL_INTERNAL = "/__internal/curated-finalization/";
 const DELIVERY_CURSOR = PREFIX + "finalization-delivery-cursor.json";
 const PUBLIC_PAGE = "/partner/models";
+// Same upper bound as short-form Job Board photo uploads. Process one image at a time.
+const MAX_SOURCE_PHOTO_BYTES = 25 * 1024 * 1024;
 const MAX_MODELS = 12;
 const MAX_PHOTOS = 20;
 const MAX_RECEIPTS = 100;
@@ -411,7 +413,7 @@ async function preparePreviews(request, env, h, cookie, id, models) {
       const path = "/v1/admin/jobs/broadcast/" + encodeURIComponent(model.jobId) + "/candidates/" + encodeURIComponent(model.applicationRef) + "/media/" + photo.slot;
       const response = await h.adminFetch(request, env, path, cookie);
       if (!response.ok || (response.headers.get("content-type") || "").split(";")[0] !== photo.sourceType) fail("photo_source_unavailable", 503);
-      const data = await h.bytes(response.body, 10 * 1024 * 1024);
+      const data = await h.bytes(response.body, MAX_SOURCE_PHOTO_BYTES);
       if (await h.hash(data) !== photo.sourceHash) fail("photo_source_changed", 409);
       h.checkImage(data, photo.sourceType);
       const preview = await h.makePreview(env, data);
