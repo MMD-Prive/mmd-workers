@@ -4,6 +4,12 @@ on:
   pull_request:
     paths:
       - 'scripts/job-board-presentation-release.mjs'
+      - 'admin-worker/src/job-board-candidate-review.js'
+      - 'partner-shortlist-worker/src/curated-presentation.js'
+      - 'partner-shortlist-worker/test/curated-presentation.test.mjs'
+      - 'public-access-worker/src/job-board-curated-release.js'
+      - 'public-access-worker/src/public-job-board-v2.js'
+      - 'public-access-worker/test/curated-release.test.mjs'
       - 'scripts/admin-job-board-matching-release*'
       - 'scripts/admin-job-board-owner-client-release*'
       - 'scripts/admin-job-board-owner-close-release*'
@@ -99,8 +105,9 @@ jobs:
           node --test admin-worker/by-your-request-admin.test.mjs
           node scripts/admin-job-board-owner-client-release.mjs --test-bundle
           node scripts/admin-job-board-owner-close-release.mjs --test-bundle
-          node --test admin-worker/test/job-board-curated-admission.test.mjs
-          node scripts/admin-job-board-curated-media-release.mjs --test-bundle
+          node --test admin-worker/test/job-board-curated-admission.test.mjs admin-worker/test/job-board-candidate-review.test.mjs public-access-worker/test/curated-release.test.mjs partner-shortlist-worker/test/curated-presentation.test.mjs
+          # This historical release proves the video-kind change alone. Test the current admission and notification flows above.
+          GITHUB_SHA=b12eb545d5cb406b51118257dcaf3a0122ab4013 node scripts/admin-job-board-curated-media-release.mjs --test-bundle
           node --test admin-worker/applicant-matching.test.mjs partner-shortlist-worker/test/curated-owner-page.test.mjs
           node --test admin-worker/test/job-board-owner-request-ui.test.mjs immigrate-worker/test/job-board-route-boundary.test.mjs
           # Historical scoped releases retain their reviewed BYR presentation placement.
