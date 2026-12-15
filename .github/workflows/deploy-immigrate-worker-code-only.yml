@@ -2,6 +2,10 @@ name: Release immigrate-worker code only
 run-name: 'Deploy immigrate-worker code at ${{ inputs.approved_sha }}'
 
 on:
+  pull_request:
+    paths:
+      - 'scripts/prepare-immigrate-job-board-shortlist.mjs'
+      - '.github/workflows/deploy-immigrate-worker-code-only.yml'
   workflow_dispatch:
     inputs:
       production_approved:
@@ -25,6 +29,7 @@ on:
           - job_board_customer_message
           - job_board_owner_client
           - job_board_owner_close
+          - job_board_shortlist
         required: true
         default: full
       expected_version:
@@ -41,10 +46,30 @@ permissions:
   actions: read
 
 concurrency:
-  group: deploy-immigrate-worker-production
+  group: ${{ github.event_name == 'workflow_dispatch' && 'deploy-immigrate-worker-production' || format('immigrate-job-board-shortlist-{0}', github.ref) }}
   cancel-in-progress: false
 
 jobs:
+  shortlist-contracts:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: npm install --global wrangler@4.128.0 --no-audit --no-fund
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm ci --prefix immigrate-worker --ignore-scripts --no-audit --no-fund
+      - run: node --test admin-worker/test/job-board-candidate-review.test.mjs admin-worker/test/job-board-owner-request-ui.test.mjs
+      - run: node scripts/prepare-immigrate-job-board-shortlist.mjs --test-bundle
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+
   approval-policy:
     if: github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha
     uses: ./.github/workflows/admin-production-approval.yml
@@ -110,6 +135,12 @@ jobs:
           npm ci --prefix .. --ignore-scripts --no-audit --no-fund
           node --test ../admin-worker/test/job-board-candidate-review.test.mjs ../scripts/prepare-immigrate-job-board-owner-close.test.mjs
 
+      - name: Validate the isolated shortlist UI
+        if: inputs.scope == 'job_board_shortlist'
+        run: |
+          npm ci --prefix .. --ignore-scripts --no-audit --no-fund
+          node --test ../admin-worker/test/job-board-candidate-review.test.mjs ../admin-worker/test/job-board-owner-request-ui.test.mjs
+
       - name: Verify the active version, bindings and config before upload
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.IMMIGRATE_CODE_DEPLOY_TOKEN }}
@@ -123,6 +154,8 @@ jobs:
             node ../scripts/prepare-immigrate-job-board-owner-client.mjs
           elif [[ "$RELEASE_SCOPE" == 'job_board_owner_close' ]]; then
             node ../scripts/prepare-immigrate-job-board-owner-close.mjs
+          elif [[ "$RELEASE_SCOPE" == 'job_board_shortlist' ]]; then
+            node ../scripts/prepare-immigrate-job-board-shortlist.mjs
           else
             node ../scripts/prepare-immigrate-job-board-message.mjs
           fi
@@ -155,6 +188,15 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.IMMIGRATE_CODE_DEPLOY_TOKEN }}
           UPLOADED_VERSION: ${{ steps.upload.outputs.version_id }}
         run: node ../scripts/immigrate-worker-code-only-release.mjs --promote "$UPLOADED_VERSION"
+
+      - name: Save scoped source proof
+        if: always() && inputs.scope == 'job_board_shortlist'
+        uses: actions/upload-artifact@v4
+        with:
+          name: immigrate-job-board-shortlist-${{ github.run_id }}
+          path: ${{ runner.temp }}/job-board-shortlist-source-receipt.json
+          if-no-files-found: ignore
+          retention-days: 90
 
       - name: Record sanitized deployment receipt
         if: success()
