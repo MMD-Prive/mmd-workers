@@ -251,6 +251,53 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
 
     const grid = add(box, "div", undefined, "mqa__grid");
     const choose = step(grid, "1", "เลือกคำสั่งที่จะตรวจ");
+    const trial = add(choose,"details");
+    add(trial,"summary","จำลองเลือกงาน A / C · #3552");
+    add(trial,"p","ใช้หลักฐานล่าสุดของบัญชี QA หลัก ไม่ใช่ยอดสด · ไม่ส่ง LINE ไม่รับเงินจริง ไม่นับใน 13 เคส","mqa__hint");
+    const jobButtons = add(trial,"div");
+    const jobLog = add(trial,"div");
+    jobLog.setAttribute("aria-live","polite");
+    const reports = new Map();
+    let sequence = 0;
+    function resetTrial(){
+      sequence++; reports.clear(); jobLog.replaceChildren();
+      for(const b of jobButtons.children)b.disabled=false;
+    }
+    if(dialog)dialog.addEventListener("close",resetTrial);
+    async function jobTurn(qaJob,text) {
+      const turn = ++sequence;
+      for(const b of jobButtons.children)b.disabled=true;
+      jobLog.replaceChildren();
+      add(jobLog,"p","กำลังตรวจหลักฐาน QA-" + qaJob);
+      try {
+        const data = await call({method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({qaJob,text,reportedAt:reports.get(qaJob)??null})});
+        if(turn!==sequence)return;
+        if(data.mode!=="job_simulation"||data.qaJob!==qaJob||data.send_enabled!==false||
+            data.production_write!==false||!data.answer)throw Error();
+        reports.set(qaJob,data.reportedAt);
+        jobLog.replaceChildren();
+        const command = qaJob==="A"?"ชำระส่วนที่เหลือ":"มัดจำงาน";
+        const stage = {qa_job_due:"รอชำระ",qa_job_review:"รอตรวจสลิป",qa_job_confirmed:"ตรวจแล้ว"};
+        add(jobLog,"strong","QA-"+qaJob+" · "+command);
+        add(jobLog,"p","หลักฐานจำลอง: "+stage[data.reason]+" · "+new Date(data.at).toLocaleString("th-TH",{timeZone:"Asia/Bangkok"})+" น. ไทย","mqa__hint");
+        add(jobLog,"p","คุณ: "+text);
+        add(jobLog,"p","Kenji: "+data.answer,"mqa__bubble");
+        add(jobLog,"p",data.action?"ปุ่มตัวอย่าง: "+data.action:"ไม่มีปุ่มชำระเงิน");
+        if(data.action){
+          button(jobLog,"ส่งสลิปแล้ว",()=>jobTurn(qaJob,"ส่งสลิปแล้ว"));
+          button(jobLog,"โอนแล้ว",()=>jobTurn(qaJob,"โอนแล้ว"));
+        }
+        button(jobLog,"ถามยอดงานนี้อีกครั้ง",()=>jobTurn(qaJob,command));
+      } catch {
+        if(turn===sequence)jobLog.textContent="ยังยืนยันหลักฐาน QA-"+qaJob+" ไม่ได้ · งดแสดงยอดและปุ่มชำระ";
+      } finally {
+        if(turn===sequence)for(const b of jobButtons.children)b.disabled=false;
+      }
+    }
+    button(jobButtons,"A · ยอดคงเหลือ",()=>jobTurn("A","ชำระส่วนที่เหลือ"));
+    button(jobButtons,"C · มัดจำ",()=>jobTurn("C","มัดจำงาน"));
+    button(trial,"เริ่มจำลองใหม่",resetTrial);
     const caseLabel = add(choose, "label", "เคสจากคู่มือ");caseLabel.htmlFor = "mqa-case";
     const caseSelect = add(choose, "select");caseSelect.id = "mqa-case";caseSelect.disabled = true;
     add(caseSelect, "option", "กำลังเตรียมชุดทดสอบ…");
