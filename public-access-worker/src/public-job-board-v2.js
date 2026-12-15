@@ -2,7 +2,7 @@ import { SHORT_FORM_VERSION, SHORT_MEDIA_LIMIT, JOB_INTEREST_CTA, shortMediaSlot
 import { R5_JOB_BOARD_THEME } from "./job-board-r5-theme.js";
 import { provinceDistrictsResponse } from "./casting-location.js";
 import { castingPage, isTarTCasting } from "./casting-recruitment.js";
-import { handleBroadcastOwnerBridge } from "./broadcast-owner-store.js";
+import { handleBroadcastOwnerBridge, readOwnerReview } from "./broadcast-owner-store.js";
 import { buildModelJobBoardBroadcastLink, buildModelJobBoardMiniAppLink, resolveModelJobBoardNext } from "../../shared/model-job-board-links.mjs";
 import { resolveJobBoardEntryMode } from "../../shared/job-board-entry-mode.mjs";
 import { MMD_2027_LOGO } from "../../shared/mmd-2027-brand-assets.mjs";
@@ -738,6 +738,14 @@ async function checkCuratedSources(request, env) {
   if (request.method !== "POST" || request.headers.get("x-mmd-service-caller") !== "partner-shortlist-worker") throw httpError(403, "service_auth_required");
   const input = await readJson(request);
   if (input?.audience !== "public" || !Array.isArray(input.candidates) || !input.candidates.length || input.candidates.length > 12) throw httpError(400, "invalid_curated_scope");
+  // Only Job Board presentations carry a server-validated single job binding.
+  // Closing recruitment does not mean that the commissioned work is complete.
+  if (input.source_job_id != null) {
+    const id = cleanId(input.source_job_id);
+    if (!id || id !== input.source_job_id || input.candidates.some(item => item?.job_id !== id)) throw httpError(400, "invalid_curated_scope");
+    const { state } = await readOwnerReview(env, id);
+    if (state?.completion === "completed") throw httpError(410, "curated_job_completed");
+  }
   const reviewed = new Set(["candidate_pending_owner","owner_approved","bound_after_owner_review","new_candidate"]);
   let count = 0;
   for (const item of input.candidates) {

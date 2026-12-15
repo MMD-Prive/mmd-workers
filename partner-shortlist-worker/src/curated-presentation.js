@@ -300,6 +300,7 @@ async function assertSources(env, value) {
     headers: {"content-type": "application/json", "x-mmd-service-caller": "partner-shortlist-worker"},
     body: JSON.stringify({
       audience: value.audience,
+      ...(value.sourceJobId ? {source_job_id: value.sourceJobId} : {}),
       candidates: value.models.map(m => ({
         job_id: m.jobId, application_ref: m.applicationRef,
         photos: m.photos.map(p => ({slot: p.slot, sha256: p.sourceHash})),
@@ -309,6 +310,7 @@ async function assertSources(env, value) {
   }));
   const data = await response.json().catch(() => null);
   if (!response.ok || data?.ok !== true) {
+    if (response.status === 410 && data?.error === "curated_job_completed") fail("session_expired", 410);
     fail(response.status === 409 ? "source_review_required" : "source_authority_unavailable", response.status === 409 ? 409 : 503);
   }
 }

@@ -41,13 +41,14 @@ export function curatedPresentationPage(nonce, logo) {
 @media(max-width:350px){.journey-progress ol{gap:4px}.journey-progress li{font-size:10px} .intro-copy{padding:16px 18px 20px}.intro-copy h1{font-size:23px}.intro-copy>p:not(.kicker){font-size:12px}.intro-job strong{font-size:14px}.intro-job p{font-size:11px}.sticky-inner{gap:7px}.sticky-inner #review{font-size:12px;padding:9px 11px}.sticky-meta strong{font-size:12px}.sticky-meta small{font-size:10px}.city-backdrop:before{inset:25px 11px 80px;border-radius:18px}}
 @media(prefers-reduced-motion:no-preference){.journey-step:not([hidden]){animation:journey-in .16s ease-out}@keyframes journey-in{from{opacity:.7;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}}
 .model-message{margin:10px 0 12px;padding-top:9px;border-top:1px solid var(--line);font-size:14px;line-height:1.65}.model-message summary{cursor:pointer;font-weight:600}.model-message p{margin:9px 0 0}
+#curated-offer{margin-top:24px;padding-top:20px;border-top:1px solid var(--line)}#curated-offer h2{margin:0}#curated-offer a{display:block;margin-top:18px;padding:14px 10px;border-radius:12px;text-align:center;font-weight:700;text-decoration:none}
 </style>
 </head>
 <body>
 <header class="top"><div class="wrap top-row"><img id="brand-logo" width="118" height="44" alt="MMD Privé"><span>CURATED<br>SELECTION</span></div></header>
 <div class="city-backdrop" aria-hidden="true"><img data-bangkok-art alt="" referrerpolicy="no-referrer" decoding="async"></div>
 <main class="wrap">
-  <section id="gate" class="gate"><p class="kicker">CURATED SELECTION</p><h1 id="gate-title">กำลังเปิด Presentation</h1><p id="gate-copy" role="status" aria-live="polite">กำลังตรวจลิงก์สำหรับคุณ…</p><button id="retry" type="button" hidden>ลองเปิดอีกครั้ง</button><noscript><p>เปิด JavaScript เพื่อดูโปรไฟล์และส่งคำตอบ</p></noscript></section>
+  <section id="gate" class="gate"><p class="kicker">CURATED SELECTION</p><h1 id="gate-title">กำลังเปิด Presentation</h1><p id="gate-copy" role="status" aria-live="polite">กำลังตรวจลิงก์สำหรับคุณ…</p><button id="retry" type="button" hidden>ลองเปิดอีกครั้ง</button><div id="curated-offer" hidden><h2>MMD Curated</h2><p>โอกาสพิเศษครั้งหน้า ให้ MMD ช่วยคัดคนที่เข้ากับคุณ ทั้งมื้ออาหาร ทริป และงานสังสรรค์</p><strong>ค่าบริการเริ่มต้นปีละ 690 บาท</strong><a class="primary" rel="noreferrer" referrerpolicy="no-referrer" href="https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&amp;return_to=%2Fpay%2Fmembership%3Fpackage%3Dmmd_member">สนใจสมัครผ่าน LINE</a></div><noscript><p>เปิด JavaScript เพื่อดูโปรไฟล์และส่งคำตอบ</p></noscript></section>
   <div id="workspace" hidden>
     <nav class="journey-progress" aria-label="ขั้นตอนการเลือก"><ol><li data-journey-marker="0" aria-current="step">เริ่มต้น</li><li data-journey-marker="1">1 · รายละเอียด</li><li data-journey-marker="2">2 · เลือก</li><li data-journey-marker="3">3 · ส่งคำตอบ</li></ol></nav>
     <p id="status" class="status" role="status" aria-live="polite"></p><button id="workflow-retry" type="button" hidden>ตรวจและส่งคำขอเดิมอีกครั้ง</button>
@@ -197,13 +198,36 @@ function mount(logo, bangkok, heroes) {
     objects.clear(); imageRequests.clear(); imageQueue = [];
     q('models').replaceChildren(); q('gallery').replaceChildren();
   }
-  function closeLink(message, terminal = true) {
+  let sessionTimer;
+  function watchSession() {
+    clearTimeout(sessionTimer);
+    if (ended || suspended || q('workspace').hidden) return;
+    sessionTimer = setTimeout(async () => {
+      if (!current()) return;
+      if (!document.hidden) {
+        try { await api('view'); } // Recheck access without overwriting unsaved edits.
+        catch (error) { if (!suspended && !ended && handleAccessError(error)) return; }
+      }
+      watchSession();
+    }, 60000);
+  }
+  function closeLink(message, terminal = true, expired = false) {
+    clearTimeout(sessionTimer);
     if (terminal) { ended = true; try { sessionStorage.removeItem(storageKey); } catch {} }
     clearShareLink(); q('respondent-contact').value = ''; q('contact-permission').checked = false;
     clearTimeout(expiryTimer); releaseImages();
-    gate('ยังเปิด Presentation นี้ไม่ได้', message, !terminal);
+    q('curated-offer').hidden = !expired;
+    if (expired) {
+      document.title = 'Expired Session · MMD Curated';
+      q('presentation-hero').removeAttribute('src');
+      q('note').value = ''; selected = []; shareRoster = null;
+    }
+    gate(expired ? 'Expired Session' : 'ยังเปิด Presentation นี้ไม่ได้', message, !terminal);
   }
   function handleAccessError(error) {
+    if (error.status === 410 && error.message === 'session_expired') {
+      closeLink('งานนี้เสร็จสิ้นแล้ว ลิงก์หมดอายุและปิดการดูรูปกับตัวเลือกทั้งหมดแล้ว', true, true); return true;
+    }
     if (error.status === 401 || error.status === 410 || error.status === 404) {
       closeLink('ลิงก์นี้หมดอายุ ถูกปิด หรือเปลี่ยนแล้ว กรุณาขอลิงก์ใหม่สำหรับคุณ'); return true;
     }
@@ -214,7 +238,7 @@ function mount(logo, bangkok, heroes) {
   }
   function current() {
     if (ended || !view || suspended) return false;
-    if (Date.parse(view.expiresAt) <= Date.now()) { closeLink('ลิงก์นี้หมดอายุแล้ว กรุณาขอลิงก์ใหม่สำหรับคุณ'); return false; }
+    if (Date.parse(view.expiresAt) <= Date.now()) { closeLink('ลิงก์นี้หมดอายุแล้ว จึงเปิดดูรูปและตัวเลือกไม่ได้', true, true); return false; }
     return true;
   }
   async function api(action, payload, photoId) {
@@ -821,7 +845,7 @@ function mount(logo, bangkok, heroes) {
       : 'ความเห็นนี้เป็นของคุณ ส่งได้ถึงกำหนดของเพื่อน ผู้เลือกหลักเป็นคนยืนยันตัวเลือกสุดท้าย ขอเช็กคิว และดำเนินการชำระเงิน โปรดเก็บลิงก์ รูป และข้อมูลไว้สำหรับงานนี้';
     q('gate').hidden = true; q('workspace').hidden = false; q('sticky').hidden = false;
     invalidatePayment();
-    armDeadlines(); renderModels();
+    armDeadlines(); watchSession(); renderModels();
     if (pendingWorkflow) status('มีคำขอเดิมรอยืนยัน กดตรวจและส่งคำขอเดิมอีกครั้งได้');
     if (canPresentPayment()) loadPayment();
   }
@@ -985,7 +1009,7 @@ function mount(logo, bangkok, heroes) {
     renderAnswer(); status('เก็บตัวเลือกในหน้านี้ไว้แล้ว ตรวจแล้วกดส่งคำตอบอีกครั้ง');
   };
   addEventListener('pagehide', () => {
-    suspended = true; clearTimeout(expiryTimer); releaseImages(); clearShareLink(); shareRoster = null; q('workspace').hidden = true; q('sticky').hidden = true; closeDialogs();
+    suspended = true; clearTimeout(sessionTimer); clearTimeout(expiryTimer); releaseImages(); clearShareLink(); shareRoster = null; q('workspace').hidden = true; q('sticky').hidden = true; closeDialogs();
   });
   addEventListener('pageshow', event => {
     if (event.persisted && accessValid && !ended) { suspended = false; busy = false; loading = false; gate('กำลังเปิด Presentation', 'กำลังตรวจข้อมูลล่าสุด…', false); refresh(true); }

@@ -2406,3 +2406,26 @@ test("profile omissions preserve contact, explicit removal clears it, and retrie
   assert.equal(owner.participants[2].profile.contact, "two-private");
   assert.equal(owner.participants[0].profile, null);
 });
+
+test("Job Board completion expires all four participants, independently of intake closure", async () => {
+  const f = await fixture(); bindOwnerRequest(f);
+  const {links} = await create(f, {participants: [...f.participants, {label: "เพื่อนคนที่ 3"}]});
+  const review = completion => f.source.put("public-job-board/v2/owner-review/" + f.job.id + ".json", JSON.stringify({
+    schema: "mmd_job_board_owner_review_v1", job_id: f.job.id, kind: "real", completion, revision: "fixture"
+  }));
+  f.job.status = "closed";
+  await f.source.put("public-job-board/v2/jobs/" + f.job.id + ".json", JSON.stringify(f.job));
+  await review("in_progress");
+  assert.equal(links.length, 4);
+  const views = await Promise.all(links.map(link => viewFor(f, link)));
+  await review("completed");
+  for (const [i, link] of links.entries()) {
+    for (const action of ["view", "media/" + views[i].models[0].photos[0].id]) {
+      const body = await jsonResponse(await f.participant(link.id, link.token, action), 410);
+      assert.equal(body.error, "session_expired");
+      assert.equal(body.models, undefined);
+    }
+    assert.equal((await saveFor(f, link, views[i])).status, 410);
+  }
+  assert.equal((await f.participant(links[0].id, links[0].token, "share-links")).status, 410);
+});

@@ -46,6 +46,7 @@ async function uiFixture(t, state = projection(), options = {}) {
         calls.push({action, body, authorization: new Headers(init.headers).get('authorization')});
         assert.equal(init.credentials, 'omit'); assert.equal(new Headers(init.headers).get('authorization'), 'Bearer ' + token);
         if (action === 'media') return new Response('RIFF0000WEBPfixture', {headers: {'content-type': 'image/webp'}});
+        if (action === 'view' && options.completed) return Response.json({error: 'session_expired'}, {status: 410});
         if (action === 'view') return Response.json({ok: true, ...clone(state)});
         if (action === 'share-links') {
           assert.equal(state.participant.role, 'primary');
@@ -465,5 +466,24 @@ test('compiled Worker serves a self-contained browser runtime for the gate and e
     assert.equal(ui.posts('save').length,1); assert.deepEqual(ui.posts('save')[0].body.model_ids,[MODEL[0]]);
     assert.equal(ui.posts('save')[0].body.note,'คำตอบจากไฟล์ที่ build แล้ว');
     assert.equal(ui.posts('finalize').length,0); assert.equal(ui.nativeShares.length,0); assert.deepEqual(ui.errors,[]);
+  }
+});
+
+test("completion clears open galleries and offers only the public annual membership through LINE", async t => {
+  for (const role of ['primary', 'participant']) {
+    const state = projection(); state.participant.role = role;
+    const options = {}, ui = await uiFixture(t, state, options);
+    assert.equal(ui.q('curated-offer').hidden, true);
+    options.completed = true;
+    ui.window.document.dispatchEvent(new ui.window.Event('visibilitychange'));
+    await until(() => !ui.q('curated-offer').hidden);
+    assert.equal(ui.q('gate-title').textContent, 'Expired Session');
+    assert.equal(ui.q('workspace').hidden, true);
+    assert.equal(ui.q('models').childElementCount + ui.q('gallery').childElementCount, 0);
+    assert.match(ui.q('curated-offer').textContent, /MMD Curated.*690 บาท/);
+    const cta = new URL(ui.q('curated-offer').querySelector('a').href);
+    assert.equal(cta.origin, 'https://miniapp.line.me');
+    assert.equal(cta.searchParams.get('return_to'), '/pay/membership?package=mmd_member');
+    assert.deepEqual(ui.errors, []);
   }
 });
