@@ -572,3 +572,42 @@ test('LINE transport failure remains independent of valid R2 admission and recov
     assert.equal((await b.finalize()).status, 200); assert.equal(f.push.length, 2);
   });
 });
+
+test('selected / TBC notices reuse exact verified contacts and never create a job or bind a Model', async () => {
+  const f = await fixture({verified:true});
+  const team = [], status = {ok:true,event_id:FINAL,kind:'selected',reference:{job_id:JOB,application_ref:APP},
+    model_record_id:EXISTING_MODEL,nickname:'Fixture',job:{title:'Fixture job',date:'2026-12-18',time:'18:00'},telegram:null};
+  f.env.PUBLIC_JOB_BOARD_WORKER={fetch:async req=>{
+    assert.equal(new URL(req.url).pathname,'/__internal/job-board/curated-status-authority');
+    assert.deepEqual(await req.json(),{event_id:FINAL,transfer_id:f.transfer});
+    return json(status);
+  }};
+  f.env.TELEGRAM_CHAT_ID='-1001234567890';
+  f.env.TG_THREAD_CONFIRM='22';
+  f.env.AUTH_SERVICE_ADMIN_TO_TELEGRAM='fixture';
+  f.env.TELEGRAM_ROUTER={fetch:async req=>{const data=await req.json();team.push(data);return json({ok:true,telegram:{ok:true}})}};
+  await withFetch(f,async()=>{
+    const first=await (await handle(request(f,'notify_status'),f.env)).json();
+    assert.equal(first.delivery,'sent'); assert.equal(f.push.length,1); assert.equal(team.length,1);
+    assert.equal(f.push[0].to,LINE); assert.match(f.push[0].messages[0].text,/ลูกค้าเลือกโปรไฟล์/);
+    assert.match(team[0].text,/ลูกค้าเลือกแล้ว/);
+    assert.equal((await (await handle(request(f,'notify_status'),f.env)).json()).delivery,'sent');
+    assert.equal(f.push.length,1); assert.equal(team.length,1);
+    assert.equal(f.modelCreates,0); assert.equal(f.patches,0);
+  });
+  const fallback=await fixture(); const sends=[];
+  delete fallback.env.MODEL_LINE_CHANNEL_ACCESS_TOKEN;
+  fallback.env.TELEGRAM_CHAT_ID='-1001234567890';fallback.env.TG_THREAD_CONFIRM='22';fallback.env.AUTH_SERVICE_ADMIN_TO_TELEGRAM='fixture';
+  const url=`https://sigil.mmdbkk.com/public/api/jobs/curated-queue/${FINAL}/${fallback.transfer}#t=private-fixture`;
+  fallback.env.PUBLIC_JOB_BOARD_WORKER={fetch:async()=>json({...status,kind:'tbc',model_record_id:null,telegram:{id:'123456789',verification:'telegram_bot_private_start'},url})};
+  fallback.env.TELEGRAM_ROUTER={fetch:async req=>{sends.push(await req.json());return json({ok:true,telegram:{ok:true}})}};
+  await withFetch(fallback,async()=>{
+    const first=await (await handle(request(fallback,'notify_status'),fallback.env)).json();
+    assert.equal(first.delivery,'sent'); assert.equal(first.model_telegram_status,'sent');
+    assert.equal(sends.length,2); assert.equal(sends[0].chat_id,'123456789');
+    assert.match(sends[0].text,/ขอเช็กคิว/); assert.ok(sends[0].text.includes(url));
+    assert.equal(sends[1].chat_id,'-1001234567890');assert.ok(!sends[1].text.includes(url));
+    assert.equal(fallback.push.length,0);assert.equal(fallback.modelCreates,0);
+    await handle(request(fallback,'notify_status'),fallback.env); assert.equal(sends.length,2);
+  });
+});
