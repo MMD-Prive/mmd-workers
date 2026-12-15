@@ -223,7 +223,7 @@ export const applicantMatchingScript = String.raw`
       return{...value,operation_id:operationIds.get(key)};
     }
     const invitationMap=new Map();
-    const messages={presentation_already_exists:'มี Presentation ของคำขอนี้แล้ว กดอัปเดตผลการเลือก',group_consent_required:'ตรวจสิทธิ์เสนอรูปแก่ผู้เลือกทุกคนก่อนสร้างลิงก์',guest_consent_required:'ตรวจสิทธิ์เสนอรูปแก่ผู้เลือกทุกคนก่อนสร้างลิงก์',guest_consent_reference_required:'กรอกหลักฐานสิทธิ์เสนอรูปแก่กลุ่ม',revision_conflict:'มีการอัปเดตพร้อมกัน กรุณาอัปเดตผลแล้วลองอีกครั้ง',selection_version_conflict:'รายการเปลี่ยนแล้ว กรุณาอัปเดตผลก่อนส่ง',link_closed:'Presentation ปิดหรือหมดอายุแล้ว',source_review_required:'ข้อมูลผู้สมัครเปลี่ยนแล้ว กรุณาตรวจสิทธิ์และรูปอีกครั้ง',request_scope_unavailable:'คำขอนี้ไม่พร้อมสร้าง Presentation',preparation_closed:'ชุดนี้เริ่มใช้งานแล้ว ให้ลูกค้าหลักขอปรับตัวเลือกผ่าน Presentation เดิม',revision_request_required:'ยังไม่มีคำขอปรับรอบใหม่จากลูกค้าหลัก',revision_limit_reached:'ใช้สิทธิ์ขอปรับครบ 2 รอบแล้ว',presentation_finalized:'ลูกค้า Final แล้ว แก้รายการนี้ไม่ได้',invalid_deadlines:'ตรวจวันกำหนดส่งเพื่อนและลูกค้าภายในอายุลิงก์',invalid_job_schedule:'ตรวจวันและเวลางานอีกครั้ง'};
+    const messages={volume_closed:'เพิ่ม Vol. 2 ไม่ได้แล้ว กรุณาอัปเดตผลการเลือก',presentation_already_exists:'มี Presentation ของคำขอนี้แล้ว กดอัปเดตผลการเลือก',group_consent_required:'ตรวจสิทธิ์เสนอรูปแก่ผู้เลือกทุกคนก่อนสร้างลิงก์',guest_consent_required:'ตรวจสิทธิ์เสนอรูปแก่ผู้เลือกทุกคนก่อนสร้างลิงก์',guest_consent_reference_required:'กรอกหลักฐานสิทธิ์เสนอรูปแก่กลุ่ม',revision_conflict:'มีการอัปเดตพร้อมกัน กรุณาอัปเดตผลแล้วลองอีกครั้ง',selection_version_conflict:'รายการเปลี่ยนแล้ว กรุณาอัปเดตผลก่อนส่ง',link_closed:'Presentation ปิดหรือหมดอายุแล้ว',source_review_required:'ข้อมูลผู้สมัครเปลี่ยนแล้ว กรุณาตรวจสิทธิ์และรูปอีกครั้ง',request_scope_unavailable:'คำขอนี้ไม่พร้อมสร้าง Presentation',preparation_closed:'ชุดนี้เริ่มใช้งานแล้ว ให้ลูกค้าหลักขอปรับตัวเลือกผ่าน Presentation เดิม',revision_request_required:'ยังไม่มีคำขอปรับรอบใหม่จากลูกค้าหลัก',revision_limit_reached:'ใช้สิทธิ์ขอปรับครบ 2 รอบแล้ว',presentation_finalized:'ลูกค้า Final แล้ว แก้รายการนี้ไม่ได้',invalid_deadlines:'ตรวจวันกำหนดส่งเพื่อนและลูกค้าภายในอายุลิงก์',invalid_job_schedule:'ตรวจวันและเวลางานอีกครั้ง'};
     async function call(action,payload={}){
       const res=await fetch(action==='inspect'?endpoint+'?record_id='+encodeURIComponent(record_id):endpoint,{
         method:action==='inspect'?'GET':'POST',credentials:'same-origin',cache:'no-store',redirect:'error',...(action==='inspect'?{}:{headers:{'content-type':'application/json'},body:JSON.stringify({action,record_id,...payload})})
@@ -274,6 +274,33 @@ export const applicantMatchingScript = String.raw`
       configure.append(node('summary','แก้วันงาน / กำหนดส่ง'),timing.box,node('p','เมื่อวันงานเปลี่ยน ผู้เลือกต้องทบทวนแล้วส่งคำตอบใหม่ · คำขอคิว TBC เดิมจะหมดสถานะ'));
       save.onclick=()=>{try{const payload=timing.read();if(!Object.keys(payload).length){status.textContent='ยังไม่มีการเปลี่ยนแปลงวันงานหรือกำหนดส่ง';return;}perform('configure',operation('configure',payload));}catch(error){status.textContent=error.message;}};
       configure.append(save);result.append(configure);
+      const additions=item.models.filter(m=>m.volume===2);
+      if(additions.length){
+        const copy=node('button','คัดลอกข้อความส่ง Vol. 2');
+        copy.type='button';copy.onclick=async()=>{
+          const primary=item.participants.find(p=>p.role==='primary'),url=invitationMap.get(primary?.id)?.url;
+          const message='มีตัวเลือกเพิ่มเติมใน Presentation Vol. 2 อีก '+additions.length+' คนครับ เปิดลิงก์เดิมเพื่อเลือกจากทั้งสองชุดได้เลยครับ'+(url?'\n'+url:'');
+          try{await navigator.clipboard.writeText(message);status.textContent=url?'คัดลอกข้อความพร้อมลิงก์ลูกค้าหลักแล้ว':'คัดลอกข้อความแล้ว · ส่งตอบกลับข้อความที่มีลิงก์เดิมของลูกค้า';}
+          catch{status.textContent=message;}
+        };
+        result.append(node('p','Vol. 2 · เพิ่ม '+additions.length+' คนแล้ว · ลูกค้าและเพื่อนเปิดลิงก์เดิมได้'),copy);
+      }
+      if(item.can_append_volume===true && item.source_job_id===section.dataset.sourceJob){
+        const volume=node('details'),send=node('button','เผยแพร่ Vol. 2 บนลิงก์เดิม');
+        volume.className='curated-revision';volume.dataset.curatedVolume='2';
+        const {extra,load,includeLabel}=additionalCandidates(item,volume,()=>[],true);
+        send.type='button';send.className='curated-primary';
+        volume.append(node('summary','เพิ่ม Presentation Vol. 2'),node('p','เลือกเพิ่มได้อีก 12 คน · ไม่เกิน 20 รูป · คงรายชื่อและผลเลือก Vol. 1 ไม่หักรอบปรับ · ทุกคนที่มีลิงก์จะเห็นทันทีเมื่อเผยแพร่'),includeLabel,load,extra,send);
+        send.onclick=()=>{
+          const candidates=selectedCandidates(extra),error=candidateError(candidates);
+          if(error||!candidates.length){status.textContent=error||'เลือกคนเพิ่มสำหรับ Vol. 2 ก่อนเผยแพร่';return;}
+          perform('append_volume',operation('append_volume',{candidates}));
+        };
+        result.append(volume);
+        if(autoAddPending&&(!item.can_prepare_candidates||item.models.length>=12)){
+          autoAddPending=false;volume.open=true;queueMicrotask(()=>{if(volume.isConnected)load.click();});
+        }
+      }
       if(item.can_prepare_candidates===true){
         const preparation=node('details'),send=node('button','บันทึกการแก้ไข Presentation');
         preparation.className='curated-revision';preparation.dataset.curatedPreparation='true';send.type='button';send.className='curated-primary';
@@ -298,11 +325,11 @@ export const applicantMatchingScript = String.raw`
       if(!rounds.pending)return;
       const revision=node('section'),note=node('textarea'),send=node('button','ส่งตัวเลือก / โจทย์รอบใหม่');
       revision.className='curated-revision';revision.dataset.curatedRevision=rounds.pending.id;
-      const {extra,load,includeLabel}=additionalCandidates(item,revision);
+      const {extra,load,includeLabel}=additionalCandidates(item,revision,()=>additions.length?additions:item.models);
       note.maxLength=2000;note.value=item.brief?.details||'';send.type='button';send.className='curated-primary';
       revision.append(node('h4','คำขอปรับรอบที่ '+rounds.pending.round+' / '+rounds.limit),node('p',rounds.pending.note||'ลูกค้าขอให้ปรับตัวเลือก'),node('small','เพิ่มเฉพาะรูปและชื่อที่ตรวจแล้วพร้อมสิทธิ์แชร์ทั้งกลุ่ม · ตัวเลือกเดิมยังอยู่'),includeLabel,load,extra,field('ปรับโจทย์รอบนี้ (ถ้าต้องการ)',note));
       send.onclick=()=>{
-        const candidates=selectedCandidates(extra),error=candidateError(candidates,item.models),briefChanged=note.value.trim()!==(item.brief?.details||'');
+        const candidates=selectedCandidates(extra),error=candidateError(candidates,additions.length?additions:item.models),briefChanged=note.value.trim()!==(item.brief?.details||'');
         if(error){status.textContent=error;return;}
         if((!candidates.length&&!briefChanged)||!note.value.trim()){status.textContent='เลือกโมเดลเพิ่มหรือปรับโจทย์ก่อนส่งรอบใหม่';return;}
         const payload={revision_request_id:rounds.pending.id,candidates,...(briefChanged?{brief:{...item.brief,details:note.value.trim()}}:{})};
@@ -334,7 +361,7 @@ export const applicantMatchingScript = String.raw`
       const total=item.summary?.total||item.participants?.length||0,submitted=item.summary?.submitted||0;
       result.append(node('h4',item.brief?.title||'ผลการเลือก'),node('p','ส่งแล้ว '+submitted+' / '+total+' คน · ยังรอ '+(total-submitted)+' คน'),node('small','ลิงก์หมดอายุ '+when(item.expires_at)+' (เวลาไทย)'));
       const models=node('details'),modelList=node('ol');models.dataset.curatedModels='true';
-      for(const model of item.models)modelList.append(node('li',model.name));
+      for(const model of item.models)modelList.append(node('li',(item.models.some(m=>m.volume===2)?(model.volume===2?'Vol. 2 · ':'Vol. 1 · '):'')+model.name));
       models.append(node('summary','โมเดลในชุดนี้ · '+item.models.length+' โมเดล'),modelList);result.append(models);
       showSettings(item,open&&!item.finalization);
       const brief=node('details');brief.append(node('summary','ดูโจทย์ที่ใช้เลือก'),node('pre',item.brief?.details||''));result.append(brief);

@@ -583,3 +583,15 @@ test('reissue requires the full reviewed Job Board selection and never resubmits
   assert.deepEqual(f.errors,[]);
  }finally{f.dom.window.close();}
 });
+
+test('Vol. 2 starts with new Job Board picks only and no preapproved consent',async()=>{
+ const item=existingSelection({source_job_id:'JOB-ONE',can_append_volume:true,revisionRounds:{used:0,limit:2,pending:null}});
+ const hash='#'+new URLSearchParams([['jb_job','JOB-ONE'],['jb_record',RECORD],['jb_ref','APP-ONE'],['jb_ref','APP-THREE']]);
+ const f=await ownerDom({sourceJob:'JOB-ONE',matches:threeMatches,hash,item});try{
+  await until(()=>f.document.querySelector('[data-curated-volume] [data-curated-candidate]'));
+  const panel=f.document.querySelector('[data-curated-volume]');
+  assert.deepEqual([...panel.querySelectorAll('[data-curated-candidate]')].map(c=>c.dataset.application),['APP-THREE']);
+  panel.querySelector('.curated-primary').click();
+  assert.deepEqual(f.calls,[{action:'inspect'}]);
+ }finally{f.dom.window.close();}
+});

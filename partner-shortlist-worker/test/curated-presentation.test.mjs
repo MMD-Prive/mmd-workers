@@ -2597,3 +2597,34 @@ test("reviewed compcard numbers are job-scoped, additive and never persist parti
   assert.deepEqual(await storedFor(f,link.id),original);
   assert.equal(JSON.stringify(result).includes(card.application_ref),false);
 });
+
+test("Vol. 2 preserves submitted answers, links and stars and finalizes all 24 together", async () => {
+  const f = await fixture(); bindOwnerRequest(f);
+  const specs = [...f.specs];
+  for (let i = 2; i < 24; i++) specs.push(await addCandidate(f, i));
+  const {links} = await create(f, {candidates: specs.slice(0,12)});
+  const primary = links[0], friend = links[1];
+  await jsonResponse(await selectionAction(f,friend,await viewFor(f,friend),"stars"));
+  const before = await jsonResponse(await saveFor(f,primary,await viewFor(f,primary)));
+  const item = (await f.inspect()).item;
+  assert.equal(item.can_append_volume,true);
+  const append = candidates => ownerUpdate(f,item,"append_volume",{candidates});
+  assert.equal((await append([specs[0]])).status,400);
+  assert.equal((await append([{...specs[12],guest_share:false}])).status,403);
+  const added = (await jsonResponse(await append(specs.slice(12)))).item;
+  assert.equal(added.can_prepare_candidates,false);
+  assert.equal(added.can_append_volume,false);
+  assert.deepEqual(added.revisionRounds,item.revisionRounds);
+  assert.equal((await jsonResponse(await append(specs.slice(12)))).duplicate,true);
+  assert.equal((await finalizeFor(f,primary,before)).status,409);
+  const after = await viewFor(f,primary);
+  assert.deepEqual(after.participant.response.modelIds,before.participant.response.modelIds);
+  assert.equal(after.participant.needsReview,false);
+  assert.equal(after.models.filter(m=>m.volume===2).length,12);
+  assert.deepEqual((await viewFor(f,friend)).participant.starredModelIds,[after.models[0].id]);
+  const chosen = await jsonResponse(await saveFor(f,primary,after,{operation_id:"fixture-mixed-selection",model_ids:[after.models[0].id,after.models[23].id]}));
+  await jsonResponse(await finalizeFor(f,primary,chosen));
+  const snapshot = f.finalizationAuthority.requests[0];
+  assert.equal(snapshot.selected.length,2);
+  assert.equal(snapshot.released.length,22);
+});

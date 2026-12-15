@@ -747,7 +747,7 @@ async function claimDirectContactAlert(request, env) {
 async function checkCuratedSources(request, env) {
   if (request.method !== "POST" || request.headers.get("x-mmd-service-caller") !== "partner-shortlist-worker") throw httpError(403, "service_auth_required");
   const input = await readJson(request);
-  if (input?.audience !== "public" || !Array.isArray(input.candidates) || !input.candidates.length || input.candidates.length > 12) throw httpError(400, "invalid_curated_scope");
+  if (input?.audience !== "public" || !Array.isArray(input.candidates) || !input.candidates.length || input.candidates.length > 24) throw httpError(400, "invalid_curated_scope");
   // Only Job Board presentations carry a server-validated single job binding.
   // Closing recruitment does not mean that the commissioned work is complete.
   if (input.source_job_id != null) {
@@ -762,7 +762,7 @@ async function checkCuratedSources(request, env) {
     const jobId = cleanId(item?.job_id), ref = cleanId(item?.application_ref);
     if (!jobId || !ref || jobId !== item.job_id || ref !== item.application_ref || !Array.isArray(item.photos) || !item.photos.length || item.photos.length > 4) throw httpError(400, "invalid_curated_scope");
     count += item.photos.length;
-    if (count > 20) throw httpError(400, "invalid_curated_scope");
+    if (count > 40) throw httpError(400, "invalid_curated_scope");
     const rawJob = await getJson(env, jobKey(jobId));
     const job = applyOwnerConfirmedJobCorrections(rawJob);
     const row = await getJson(env, applicationKey(jobId, ref));

@@ -51,7 +51,7 @@ async function createOnce(env, key, value) {
   return stored;
 }
 function refs(input) {
-  if (!Array.isArray(input) || input.length > 12) fail("invalid_final_scope");
+  if (!Array.isArray(input) || input.length > 24) fail("invalid_final_scope");
   const rows = input.map(row => {
     if (!object(row) || !REF.test(row.job_id || "") || !REF.test(row.application_ref || "")) fail("invalid_final_scope");
     return {job_id: row.job_id, application_ref: row.application_ref};
@@ -64,7 +64,7 @@ function finalInput(input) {
       typeof input.finalized_at !== "string" || !Number.isFinite(Date.parse(input.finalized_at))) fail("invalid_final_scope");
   const selected = refs(input.selected), released = refs(input.released);
   const all = [...selected, ...released];
-  if (!all.length || all.length > 12 || new Set(all.map(refKey)).size !== all.length) fail("invalid_final_scope");
+  if (!all.length || all.length > 24 || new Set(all.map(refKey)).size !== all.length) fail("invalid_final_scope");
   if (!Array.isArray(input.source_candidates) || input.source_candidates.length !== all.length) fail("invalid_final_scope");
   const sources = input.source_candidates.map(row => {
     const ref = refs([row])[0];
@@ -73,7 +73,7 @@ function finalInput(input) {
         new Set(row.photos.map(p => p.slot)).size !== row.photos.length) fail("invalid_final_scope");
     return {...ref, photos: row.photos.map(p => ({slot: p.slot, sha256: p.sha256}))};
   });
-  if (new Set(sources.map(refKey)).size !== sources.length || sources.reduce((n, x) => n + x.photos.length, 0) > 20) fail("invalid_final_scope");
+  if (new Set(sources.map(refKey)).size !== sources.length || sources.reduce((n, x) => n + x.photos.length, 0) > 40) fail("invalid_final_scope");
   return {presentation_id: input.presentation_id, finalization_id: input.finalization_id,
     finalized_at: input.finalized_at, selected, released, source_candidates: sources,
     ...(input.notify_status === true ? {notify_status: true} : {})};
