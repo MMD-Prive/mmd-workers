@@ -79,7 +79,7 @@ export function shortFormMarkup(jobId, title, escape, { publicJob = true, castin
   <fieldset><legend>รูปปัจจุบัน</legend>${casting ? "<p>แนบอย่างน้อย 1 รูปที่เห็นหน้าชัดเจนครับ</p>" : photoGuide}<div class="jd-photos">${Array.from({ length: 8 }, (_, i) => `<label class="jd-slot"><span>รูป ${i + 1}</span><img hidden alt="พรีวิวรูป ${i + 1}"><input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" data-slot="${i + 1}" aria-label="เลือกรูป ${i + 1}"></label>`).join("")}</div>
   <label class="jd-bulk">เลือกรูปพร้อมกัน<input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif" multiple data-bulk></label>
   <p>กรุณาไม่ใช้รูปที่สวมแว่นดำ หมวก</p><p>กรุณาเลือกรูปที่เห็นหน้าชัดเจน ไม่เซลฟี่ ไม่แต่งสีภาพจนไม่ตรงกับปก</p></fieldset>
-  ${supportingMedia}${embedded ? `<label>ต้องการเขียนบอกอะไรกับลูกค้าที่กำลังดูรูปคุณอยู่<textarea name="customer_message" rows="3" maxlength="500" placeholder="แนะนำตัว หรือฝากข้อความสั้น ๆ ถึงลูกค้าได้เลย (ไม่บังคับ)"></textarea></label><label>หมายเหตุสำหรับงานนี้ (ถ้ามี)<input name="work_scope" maxlength="500"></label>` : ""}<label${casting ? ' class="casting-consent"' : embedded ? ' class="jd-inline-consent"' : ""}><input type="checkbox" name="share_profile_consent" required> ${embedded ? "ยินยอมให้ส่งข้อมูลและรูปนี้ให้ลูกค้าพิจารณาสำหรับงานนี้" : "ยินยอมให้เปอร์ตรวจและส่งโปรไฟล์นี้ให้ลูกค้าเลือกสำหรับการจัดหางาน"}</label>${embedded ? "" : "<p>เมื่อมีงานตรงกัน เปอร์จะแจ้งรายละเอียด ค่าตอบแทน และเวลาจ่ายให้ตกลงก่อนครับ</p>"}<button class="primary" type="submit">${casting ? "ส่งโปรไฟล์และแจ้งความพร้อม" : JOB_INTEREST_CTA}</button><p data-short-status role="status" aria-live="polite"></p></form>${jobBoardTelegramMarkup()}${reassurance ? jobInterestReassurance(`/public/api/jobs/${encodeURIComponent(jobId)}`) : ""}</section>${embedded ? INLINE_FORM_STYLES : casting ? "" : `</main>
+  ${supportingMedia}${embedded ? `<label>ต้องการเขียนบอกอะไรกับลูกค้าที่กำลังดูรูปคุณอยู่<textarea name="customer_message" rows="3" maxlength="500" placeholder="แนะนำตัว หรือฝากข้อความสั้น ๆ ถึงลูกค้าได้เลย (ไม่บังคับ)"></textarea></label><label>หมายเหตุสำหรับงานนี้ (ถ้ามี)<input name="work_scope" maxlength="500"></label>` : ""}<label${casting ? ' class="casting-consent"' : embedded ? ' class="jd-inline-consent"' : ""}><input type="checkbox" name="share_profile_consent" required> ${embedded ? "ยินยอมให้ส่งข้อมูลและรูปนี้ให้ลูกค้าพิจารณาสำหรับงานนี้" : "ยินยอมให้เปอร์ตรวจและส่งโปรไฟล์นี้ให้ลูกค้าเลือกสำหรับการจัดหางาน"}</label>${embedded ? "" : "<p>เมื่อมีงานตรงกัน เปอร์จะแจ้งรายละเอียด ค่าตอบแทน และเวลาจ่ายให้ตกลงก่อนครับ</p>"}<button class="primary" type="submit">${casting ? "ส่งโปรไฟล์และแจ้งความพร้อม" : JOB_INTEREST_CTA}</button><progress data-upload-progress hidden max="100" aria-label="ความคืบหน้าไฟล์ที่กำลังส่ง" style="width:100%;height:10px;accent-color:#98213d"></progress><p data-short-status role="status" aria-live="polite"></p></form>${jobBoardTelegramMarkup()}${reassurance ? jobInterestReassurance(`/public/api/jobs/${encodeURIComponent(jobId)}`) : ""}</section>${embedded ? INLINE_FORM_STYLES : casting ? "" : `</main>
   <style>body.mmd-worker-surface .detail.jd-short{background:#faf6ed!important;color:#26201c!important;border-color:#ded4c4!important;box-shadow:none!important;padding:22px!important}body.mmd-worker-surface .detail.jd-short h1{font-size:24px!important;line-height:1.4!important;color:#26201c!important;letter-spacing:normal!important}body.mmd-worker-surface .detail.jd-short :is(p,label,legend){color:#655a50!important}body.mmd-worker-surface .detail.jd-short input{background:#fffdf7!important;color:#26201c!important;border-color:#cfc3b3!important}body.mmd-worker-surface .detail.jd-short .primary{background:#8f2636!important;color:#fff!important}body.mmd-worker-surface .detail.jd-short .eyebrow{color:#8f2636!important}.jd-bulk{position:relative;min-height:44px;display:flex;justify-content:center;border:1px solid #cfc3b3;border-radius:8px;cursor:pointer}.jd-bulk input{position:absolute;inset:0;opacity:0;cursor:pointer}.jd-short{max-width:680px;margin:auto}.jd-short h1{font-size:clamp(24px,5vw,38px)!important;line-height:1.4!important}.jd-short p{font-size:13px;margin:8px 0}.jd-contact,.jd-support{display:grid;grid-template-columns:1fr 1fr;gap:12px}.jd-short fieldset{border:0;padding:0;margin:20px 0}.jd-photos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.jd-slot{min-width:0;position:relative;border:1px solid #89745d;border-radius:8px;padding:8px;overflow:hidden}.jd-photos .jd-slot{aspect-ratio:1;display:flex;align-items:center;justify-content:center;margin:0}.jd-slot input{position:absolute;inset:0;opacity:0;cursor:pointer;min-height:44px}.jd-slot:focus-within{outline:2px solid #c9a14a;outline-offset:2px}.jd-slot img,.jd-slot video{width:100%;max-height:180px;object-fit:contain}.jd-photos img{position:absolute;inset:0;height:100%;object-fit:cover}.jd-short input{min-height:44px;min-width:0;font-size:16px}.jd-support .jd-slot{min-height:100px}.jd-short button:disabled{opacity:.6}</style>`}`;
 }
 
@@ -118,6 +118,9 @@ export function mountShortInterest(jobId, version, maxBytes) {
   const status = document.querySelector("[data-short-status]");
   const submit = form.querySelector("button[type=submit]");
   const jobReply = form.dataset?.jobReply === "true";
+  const meter = form.querySelector("[data-upload-progress]");
+  const originalLabel = submit.textContent;
+  const saved = new Map();
   const files = new Map();
   const urls = new Map();
   let applicationRef = "";
@@ -136,12 +139,41 @@ export function mountShortInterest(jobId, version, maxBytes) {
     if (!response.ok) { reportAuthFailure(response, data); throw new Error(data.error || "request_failed"); }
     return data;
   }
+  async function uploadFile(url, file, slot, update) {
+    const confirm = (response, body) => {
+      reportAuthFailure(response, body);
+      if (response.status < 200 || response.status >= 300 || body?.ok !== true ||
+          body.upload_ref !== applicationRef + ":" + slot) throw Error("upload_failed");
+    };
+    if (typeof XMLHttpRequest === "undefined") {
+      const response = await fetch(url, { method: "PUT", credentials: "same-origin", headers: { "content-type": file.type }, body: file });
+      confirm(response, await response.json().catch(() => null));
+      return;
+    }
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", url);
+    xhr.setRequestHeader("content-type", file.type);
+    xhr.responseType = "json";
+    xhr.timeout = 10 * 60 * 1000;
+    await new Promise((resolve, reject) => {
+      xhr.upload.onprogress = event => {
+        const total = event.lengthComputable && event.total ? event.total : file.size;
+        update(Math.min(100, Math.floor(event.loaded * 100 / total)));
+      };
+      xhr.upload.onload = () => update(100);
+      xhr.onerror = xhr.onabort = xhr.ontimeout = () => reject(Error("upload_failed"));
+      xhr.onload = () => resolve();
+      xhr.send(file);
+    });
+    confirm(xhr, xhr.response);
+  }
   function select(slot, file) {
-    if (!file || finished) return;
+    if (!file || busy || finished) return;
     const isClip = slot === 9;
     const allowed = isClip ? ["video/mp4", "video/quicktime", "video/webm"] : ["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"];
     if (!allowed.includes(file.type) || file.size < 1 || file.size > maxBytes) { say("เลือกชนิดไฟล์ให้ตรงช่อง และไฟล์ละไม่เกิน 25 MB ครับ"); return; }
     if (urls.has(slot)) URL.revokeObjectURL(urls.get(slot));
+    saved.delete(slot);
     files.set(slot, file);
     const url = URL.createObjectURL(file); urls.set(slot, url);
     const input = form.querySelector('[data-slot="' + slot + '"]');
@@ -172,15 +204,37 @@ export function mountShortInterest(jobId, version, maxBytes) {
     if (!profile.line_id && !profile.phone) return say("ฝาก LINE หรือเบอร์โทรอย่างใดอย่างหนึ่งครับ");
     if (![...files.keys()].some(slot => slot <= 8)) return say("เพิ่มรูปปัจจุบันที่เห็นหน้าชัดเจนก่อนครับ");
     busy = true; submit.disabled = true;
+    let current = "";
+    submit.textContent = "กำลังเตรียมส่ง…";
     for (const input of form.querySelectorAll("input, select, textarea")) input.disabled = true;
     try {
       say("กำลังส่งข้อมูล…");
       if (!applicationRef) applicationRef = (await jsonRequest(base + "/interest", { form_version: version })).application_ref;
+      let index = 0;
       for (const [slot, file] of files) {
+        index++;
+        if (saved.get(slot) === file) continue;
+        current = slot === 9 ? "คลิป" : slot === 10 ? "คอมการ์ด" : "รูปที่ " + slot;
+        const label = current + " · ไฟล์ " + index + "/" + files.size;
+        const show = percent => {
+          if (meter) {
+            meter.hidden = false;
+            if (percent == null) meter.removeAttribute("value");
+            else meter.value = percent;
+          }
+          submit.textContent = current + " · " + (percent == null ? "กำลังส่ง…" : percent + "%");
+          const hint = label + (percent === 100 ? " · รอระบบบันทึก…" : " · กรุณาเปิดหน้านี้ไว้");
+          if (status.textContent !== hint) say(hint);
+        };
+        show(null);
         const grant = await jsonRequest(base + "/applications/" + encodeURIComponent(applicationRef) + "/upload-grant", { slot, content_type: file.type, size: file.size });
-        const response = await fetch(grant.upload.url, { method: "PUT", credentials: "same-origin", headers: { "content-type": file.type }, body: file });
-        if (!response.ok) { reportAuthFailure(response, await response.json().catch(() => ({}))); throw new Error("upload_failed"); }
+        await uploadFile(grant.upload.url, file, slot, show);
+        saved.set(slot, file);
+        current = "";
       }
+      if (meter) meter.hidden = true;
+      submit.textContent = "กำลังยืนยันใบสมัคร…";
+      say("บันทึกครบ " + files.size + " ไฟล์แล้ว · กำลังยืนยันใบสมัคร กรุณาเปิดหน้านี้ไว้");
       const receipt = await jsonRequest(base + "/applications/" + encodeURIComponent(applicationRef) + "/submit", { ...profile, form_version: version });
       if (receipt.ok !== true || receipt.application_ref !== applicationRef) throw Error("submission_unconfirmed");
       finished = true;
@@ -190,7 +244,12 @@ export function mountShortInterest(jobId, version, maxBytes) {
       submit.textContent = jobReply ? "ส่งงานแล้ว" : "ส่งข้อมูลแล้ว";
       const telegram = document.querySelector("[data-job-telegram-contact]");
       if (telegram && typeof telegram.dispatchEvent === "function") telegram.dispatchEvent(new CustomEvent("job-interest-submitted", { detail: { applicationRef } }));
-    } catch (error) { say(error.message === "job_interest_already_exists" ? "คุณมีข้อมูลความสนใจงานนี้อยู่แล้วครับ" : "ยังยืนยันการส่งไม่สำเร็จ ข้อมูลยังอยู่ กดลองอีกครั้งได้ครับ"); }
+    } catch (error) {
+      submit.textContent = originalLabel;
+      if (meter) meter.hidden = true;
+      if (current) say("ยังยืนยันการบันทึก" + current + " ไม่ได้ · บันทึกแล้ว " + saved.size + "/" + files.size + " ไฟล์ กดส่งอีกครั้งในหน้านี้เพื่อส่งต่อครับ");
+      else say(error.message === "job_interest_already_exists" ? "คุณมีข้อมูลความสนใจงานนี้อยู่แล้วครับ" : "ยังยืนยันการส่งไม่สำเร็จ ข้อมูลยังอยู่ กดลองอีกครั้งได้ครับ");
+    }
     finally { busy = false; submit.disabled = finished; for (const input of form.querySelectorAll("input, select, textarea")) input.disabled = finished; }
   });
 }
