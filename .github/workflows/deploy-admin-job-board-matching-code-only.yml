@@ -10,6 +10,8 @@ on:
       - 'scripts/admin-job-board-curated-auto-release*'
       - 'scripts/admin-job-board-shortlist-release*'
       - 'scripts/admin-per-rename-display-release*'
+      - 'scripts/admin-kenji-your-request-qa-release.mjs'
+      - 'isolated-qa-staging-worker/qa/your-request/**'
       - 'scripts/admin-job-board-owner-close-preserved-lane.json'
       - 'scripts/admin-by-your-request-browser-proof.mjs'
       - '.github/workflows/deploy-admin-job-board-matching-code-only.yml'
@@ -39,6 +41,7 @@ on:
           - curated_auto
           - shortlist
           - per_rename_display
+          - kenji_your_request_qa
       production_approved:
         description: 'Owner approval for the selected Job Board scope; preserve live Admin configuration'
         type: boolean
@@ -91,7 +94,12 @@ jobs:
           node --test admin-worker/applicant-matching.test.mjs partner-shortlist-worker/test/curated-owner-page.test.mjs
           node scripts/admin-job-board-curated-auto-release.mjs --test-bundle
           node scripts/admin-job-board-shortlist-release.mjs --test-bundle
-          node scripts/admin-per-rename-display-release.mjs --test-bundle
+          GITHUB_SHA=69b5b56679197ed6b7052ce2d84e5c3f2cadd7f2 node scripts/admin-per-rename-display-release.mjs --test-bundle
+          node scripts/admin-kenji-your-request-qa-release.mjs --test-bundle
+          mkdir -p "$RUNNER_TEMP/kenji-your-request-qa/private-handoff"
+          cp isolated-qa-staging-worker/qa/your-request/your-request-qa.mjs "$RUNNER_TEMP/kenji-your-request-qa/"
+          cp isolated-qa-staging-worker/private-handoff/customer-identity.mjs "$RUNNER_TEMP/kenji-your-request-qa/private-handoff/"
+          QA_MODULES="$RUNNER_TEMP/kenji-your-request-qa" node --test isolated-qa-staging-worker/qa/your-request/contracts.mjs
 
   production-approval:
     if: github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha
@@ -128,12 +136,12 @@ jobs:
           PRODUCTION_ENVIRONMENT_NAME: mmd-production-mutation
           APPROVAL_REF: ${{ inputs.approval_ref }}
           APPROVED_SHA: ${{ inputs.approved_sha }}
-          EXPECTED_VERSION: ${{ inputs.scope == 'per_rename_display' && 'eb2c96e4-a01b-42ce-b0db-eb8a7d7a6a91' || inputs.scope == 'shortlist' && 'f08d2d8c-5edd-4846-b1a4-523dd81a1f66' || inputs.scope == 'curated_auto' && '018faedb-8782-4eb4-b707-147b8de4c7cf' || inputs.scope == 'curated_media' && '9a6ea725-196b-471b-b5d6-5bed892dfccd' || inputs.scope == 'owner_close' && 'e566add0-dd30-46f7-996e-7489ab4f9f26' || inputs.scope == 'owner_client_binding' && 'a3cc7745-6ca3-4faf-b4af-327091c5b631' || 'c09ae622-b5c3-484a-b898-a5dbc6556e43' }}
-          EXPECTED_DEPLOYMENT: ${{ inputs.scope == 'per_rename_display' && 'e77f0c9e-f822-4bf9-9065-88e30aed18dc' || inputs.scope == 'shortlist' && 'db038a0f-9e8e-49a5-b3c9-29ddd12e9571' || inputs.scope == 'curated_auto' && '28d7b101-459a-49a1-9f15-987e0b49f0d4' || inputs.scope == 'curated_media' && '3ff0b8d7-8ce5-4b16-8210-4566ad0250fc' || inputs.scope == 'owner_close' && '33369c1d-ce9b-41ae-8c5c-0a9bd2b4d766' || inputs.scope == 'owner_client_binding' && '64bf4792-cd60-4a70-ab72-1ec8741c894e' || '8fc31cca-f355-4d31-ac15-7753cc1096bd' }}
+          EXPECTED_VERSION: ${{ inputs.scope == 'kenji_your_request_qa' && 'af6af555-4412-44bc-989f-7c3b5240b9b6' || inputs.scope == 'per_rename_display' && 'eb2c96e4-a01b-42ce-b0db-eb8a7d7a6a91' || inputs.scope == 'shortlist' && 'f08d2d8c-5edd-4846-b1a4-523dd81a1f66' || inputs.scope == 'curated_auto' && '018faedb-8782-4eb4-b707-147b8de4c7cf' || inputs.scope == 'curated_media' && '9a6ea725-196b-471b-b5d6-5bed892dfccd' || inputs.scope == 'owner_close' && 'e566add0-dd30-46f7-996e-7489ab4f9f26' || inputs.scope == 'owner_client_binding' && 'a3cc7745-6ca3-4faf-b4af-327091c5b631' || 'c09ae622-b5c3-484a-b898-a5dbc6556e43' }}
+          EXPECTED_DEPLOYMENT: ${{ inputs.scope == 'kenji_your_request_qa' && 'c3adb389-5aac-4ad2-b860-660bdd67dd6f' || inputs.scope == 'per_rename_display' && 'e77f0c9e-f822-4bf9-9065-88e30aed18dc' || inputs.scope == 'shortlist' && 'db038a0f-9e8e-49a5-b3c9-29ddd12e9571' || inputs.scope == 'curated_auto' && '28d7b101-459a-49a1-9f15-987e0b49f0d4' || inputs.scope == 'curated_media' && '3ff0b8d7-8ce5-4b16-8210-4566ad0250fc' || inputs.scope == 'owner_close' && '33369c1d-ce9b-41ae-8c5c-0a9bd2b4d766' || inputs.scope == 'owner_client_binding' && '64bf4792-cd60-4a70-ab72-1ec8741c894e' || '8fc31cca-f355-4d31-ac15-7753cc1096bd' }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ROUTES_API_TOKEN: ${{ secrets.CLOUDFLARE_ROUTES_API_TOKEN }}
           WRANGLER_SEND_METRICS: 'false'
-        run: node scripts/${{ inputs.scope == 'per_rename_display' && 'admin-per-rename-display-release.mjs' || inputs.scope == 'shortlist' && 'admin-job-board-shortlist-release.mjs' || inputs.scope == 'curated_auto' && 'admin-job-board-curated-auto-release.mjs' || inputs.scope == 'curated_media' && 'admin-job-board-curated-media-release.mjs' || inputs.scope == 'owner_close' && 'admin-job-board-owner-close-release.mjs' || inputs.scope == 'owner_client_binding' && 'admin-job-board-owner-client-release.mjs' || 'admin-job-board-matching-release.mjs' }} --execute-approved
+        run: node scripts/${{ inputs.scope == 'kenji_your_request_qa' && 'admin-kenji-your-request-qa-release.mjs' || inputs.scope == 'per_rename_display' && 'admin-per-rename-display-release.mjs' || inputs.scope == 'shortlist' && 'admin-job-board-shortlist-release.mjs' || inputs.scope == 'curated_auto' && 'admin-job-board-curated-auto-release.mjs' || inputs.scope == 'curated_media' && 'admin-job-board-curated-media-release.mjs' || inputs.scope == 'owner_close' && 'admin-job-board-owner-close-release.mjs' || inputs.scope == 'owner_client_binding' && 'admin-job-board-owner-client-release.mjs' || 'admin-job-board-matching-release.mjs' }} --execute-approved
       - name: Save sanitized scoped release receipt
         if: always()
         uses: actions/upload-artifact@v4
@@ -147,5 +155,6 @@ jobs:
             ${{ runner.temp }}/admin-job-board-curated-auto-receipt.json
             ${{ runner.temp }}/admin-job-board-shortlist-receipt.json
             ${{ runner.temp }}/admin-per-rename-display-receipt.json
+            ${{ runner.temp }}/admin-kenji-your-request-qa-receipt.json
           if-no-files-found: ignore
           retention-days: 90
