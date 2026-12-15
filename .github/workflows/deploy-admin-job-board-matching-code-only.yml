@@ -103,7 +103,8 @@ jobs:
           # Historical scoped releases retain their reviewed BYR presentation placement.
           # Current Job Board placement is verified above against the current source.
           GITHUB_SHA=fef52aa54e8e424ff7feb6324f3e0c465dabadaa node scripts/admin-job-board-curated-auto-release.mjs --test-bundle
-          node scripts/admin-job-board-shortlist-release.mjs --test-bundle
+          # The #3635 shortlist proof enforces exact historical reviewed bytes.
+          GITHUB_SHA=ad4a67b13bf187d0bd504fa0f4f182934abc2fbc node scripts/admin-job-board-shortlist-release.mjs --test-bundle
           GITHUB_SHA=69b5b56679197ed6b7052ce2d84e5c3f2cadd7f2 node scripts/admin-per-rename-display-release.mjs --test-bundle
           GITHUB_SHA=fef52aa54e8e424ff7feb6324f3e0c465dabadaa node scripts/admin-kenji-your-request-qa-release.mjs --test-bundle
           node scripts/admin-job-board-overview-release.mjs --test-bundle

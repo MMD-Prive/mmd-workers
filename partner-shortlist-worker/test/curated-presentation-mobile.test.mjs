@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { JSDOM, VirtualConsole } from 'jsdom';
-import { curatedPresentationPage } from '../src/curated-presentation-page.js';
+import { curatedPresentationPage, CURATED_PRESENT_HERO, CURATED_SELECTION_HERO } from '../src/curated-presentation-page.js';
 
 const ORIGIN = 'https://mmdbkk.com', ID = 'a'.repeat(32), PRIMARY = 'b'.repeat(32), FRIEND = 'c'.repeat(32);
 const MODEL = ['1', '2', '3'].map(character => character.repeat(32));
@@ -120,6 +120,25 @@ async function uiFixture(t, state = projection(), options = {}) {
     next: () => q('review').click(), back: () => q('step-back').click(),
     refresh: () => dom.window.document.dispatchEvent(new dom.window.Event('visibilitychange'))};
 }
+
+test('customer and friend hero use the authenticated role and exact approved artwork', async t => {
+  assert.equal(CURATED_PRESENT_HERO, 'https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b2106757e7c500f1a6d0ff1_MMD%20Present.webp');
+  assert.equal(CURATED_SELECTION_HERO, 'https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b2106758cf83d2413bf5c7d_MMD%20Your%20selection.webp');
+  for (const role of ['primary','participant']) {
+    const state = projection(role), ui = await uiFixture(t,state);
+    const hero = ui.q('presentation-hero'), title = role === 'primary' ? 'MMD Present' : 'MMD Your Selection';
+    assert.equal(hero.getAttribute('src'),role === 'primary' ? CURATED_PRESENT_HERO : CURATED_SELECTION_HERO);
+    assert.equal(hero.closest('.intro-card').dataset.role,role);
+    assert.equal(hero.getAttribute('referrerpolicy'),'no-referrer');
+    assert.equal(ui.q('intro-heading').textContent,title);
+    assert.equal(ui.window.document.title,title + ' · MMD Privé');
+    assert.equal(ui.step(),0); assert.equal(ui.posts().length,0);
+    assert.deepEqual(ui.errors,[]);
+  }
+  const invalid = await uiFixture(t,projection('unknown'),{gated:true,gateCopy:'การเชื่อมต่อขัดข้อง'});
+  assert.equal(invalid.q('presentation-hero').hasAttribute('src'),false);
+  assert.equal(invalid.q('workspace').hidden,true); assert.equal(invalid.posts().length,0);
+});
 
 test('mobile presentation shows job and distinct deadlines, folds details, and stars preserve unsaved choices', async t => {
   const ui = await uiFixture(t);
@@ -420,13 +439,20 @@ test('compiled Worker serves a self-contained browser runtime for the gate and e
   const {default: worker} = await import('data:text/javascript;base64,' + Buffer.from(bundled.outputFiles[0].text).toString('base64'));
   const response = await worker.fetch(new Request(ORIGIN + '/partner/models?curated=selection'), {});
   assert.equal(response.status, 200);
+  const csp = response.headers.get('content-security-policy');
+  const allowedImages = csp.split(';').find(part => part.trim().startsWith('img-src ')).trim().split(/\s+/);
+  assert.ok(allowedImages.includes(CURATED_PRESENT_HERO)); assert.ok(allowedImages.includes(CURATED_SELECTION_HERO));
+  assert.ok(!allowedImages.includes('https:'));
   const html = await response.text();
   const gated = await uiFixture(t,projection(),{html,hashless:true,gated:true,gateCopy:'เปิดลิงก์ฉบับเต็ม'});
   assert.equal(gated.q('workspace').hidden,true); assert.equal(gated.calls.length,0);
+  assert.equal(gated.q('presentation-hero').hasAttribute('src'),false);
   assert.equal(gated.window.__name,undefined); assert.deepEqual(gated.errors,[]);
   for (const role of ['primary','participant']) {
     const ui = await uiFixture(t,projection(role),{html});
     assert.equal(ui.window.__name,undefined); assert.equal(ui.window.location.hash,''); assert.equal(ui.step(),0);
+    assert.equal(ui.q('presentation-hero').src, role === 'primary' ? CURATED_PRESENT_HERO : CURATED_SELECTION_HERO);
+    assert.equal(ui.q('intro-heading').textContent,role === 'primary' ? 'MMD Present' : 'MMD Your Selection');
     ui.next(); assert.equal(ui.step(),1); ui.next(); assert.equal(ui.step(),2);
     assert.equal(ui.posts().length,0); ui.pick(0); ui.star(1);
     await until(() => ui.q('status').dataset.kind === 'success');
