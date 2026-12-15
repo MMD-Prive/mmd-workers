@@ -116,6 +116,6 @@ if (process.argv[2]==='--test-bundle') {
   }
   assert.throws(()=>patch('public-access-worker',''));
 } else {
-  assert.equal(process.argv.length,2);
+  assert.deepEqual(process.argv.slice(2),['--execute-approved']);
   await release({pins,patch,message:'Job Board #3669 Presentation Vol. 2',receiptName:'job-board-volume-receipt.json'});
 }

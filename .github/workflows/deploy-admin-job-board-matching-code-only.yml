@@ -113,6 +113,15 @@ jobs:
           node scripts/job-board-screening-release.mjs --test-bundle
           node scripts/job-board-reissue-release.mjs --test-bundle
           node scripts/job-board-volume-release.mjs --test-bundle
+          # Exercise the exact dispatch command without credentials. It must reach the approval guard and stop.
+          node --input-type=module <<'NODE'
+          import {spawnSync} from 'node:child_process';
+          import assert from 'node:assert/strict';
+          const result=spawnSync(process.execPath,['scripts/job-board-volume-release.mjs','--execute-approved'],
+            {encoding:'utf8',env:{PATH:process.env.PATH,PRODUCTION_APPROVED:'false'}});
+          assert.equal(result.status,1);
+          assert.match(result.stderr,/at approve .*job-board-coordinated-release\.mjs/);
+          NODE
           node scripts/job-board-notifications-release.mjs --test-bundle
           node --test scripts/admin-job-board-matching-release.test.mjs scripts/admin-current-session-code-only.test.mjs scripts/admin-production-approval.test.mjs
           node scripts/admin-job-board-matching-release.mjs --test-bundle
