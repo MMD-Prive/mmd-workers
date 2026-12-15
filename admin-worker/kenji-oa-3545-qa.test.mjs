@@ -179,3 +179,56 @@ test("isolated buttons: A report holds A, not C; reset never records LINE eviden
  assert.ok(!nodes().some(n=>n.tag==="a"));
 });
 
+for(const [qaJob,text,confirmed] of [["A","ชำระส่วนที่เหลือ","settled"],["C","มัดจำงาน","deposit"]]){
+ const input={qaJob,text,reportedAt:null};
+ for(const [reason,outcome,state] of [["qa_job_due","observed","reported"],["qa_job_review","observed","received"],["qa_job_confirmed","pass",confirmed]]){
+  test(qaJob+" slip status "+state+" stays locked on repeat",async()=>{
+   const call=trial({reason,outcome});
+   for(const phrase of ["ส่งสลิปแล้ว","โอนแล้ว"]){
+    const first=await (await call({...input,text:phrase})).json();
+    const repeat=await (await call({...input,reportedAt:first.reportedAt})).json();
+    for(const item of [first,repeat]){
+     assert.deepEqual([item.state,item.action,item.mode,item.send_enabled,item.production_write],[state,null,"job_simulation",false,false]);
+     assert.doesNotMatch(item.answer,/Kenji|เคนจิ|บาท|https?:|QA#/);
+     if(state==="reported"){
+      assert.match(item.answer,/ไม่ต้องโอนซ้ำ/);
+      assert.doesNotMatch(item.answer,/ได้รับ|เรียบร้อย|ครบ/);
+     }else if(state==="received"){
+      assert.match(item.answer,/ได้รับสลิปแล้ว.*ตรวจยอด/);
+      assert.doesNotMatch(item.answer,/ชำระครบ|เรียบร้อย/);
+     }else if(state==="deposit"){
+      assert.match(item.answer,/มัดจำเรียบร้อย.*ยอดคงเหลือ.*MY MMD/);
+      assert.doesNotMatch(item.answer,/ชำระครบ/);
+     }else{
+      assert.match(item.answer,/งานนี้ชำระครบแล้ว/);
+      assert.doesNotMatch(item.answer,/รอผล|มัดจำ/);
+     }
+    }
+    assert.equal(repeat.answer,first.answer);
+   }
+  });
+ }
+ test(qaJob+" never confirms based on a user report, stale evidence or a mismatched owner",async()=>{
+  const pause=await (await trial()({...input,reportedAt:Date.now()-31*60000})).json();
+  assert.equal(pause.action,null);assert.equal(pause.state,"reported");
+  for(const change of [{account:qaJob==="A"?"primary":"secondary"},{outcome:"observed"},{at:new Date(Date.now()-1800001).toISOString()},{refs:[]}]){
+   const res=await trial({reason:"qa_job_confirmed",outcome:"pass",...change})(input);
+   assert.equal(res.status,409);
+   assert.equal((await res.json()).answer,undefined);
+  }
+  for(const change of [{state:"settled"},{reason:"qa_job_confirmed"},{qaJob:null},{reportedAt:Date.now()+60000}]){
+   assert.equal((await trial()({...input,...change})).status,400);
+  }
+ });
+}
+test("no selected job prompts for a choice without reading an account",async()=>{
+ let reads=0;
+ const env={KENJI_PAYMENT_QA_EVIDENCE:{read:()=>{reads++;throw Error()}}};
+ for(const text of ["ส่งสลิปแล้ว","โอนแล้วครับ","ชำระเงินเรียบร้อยครับ"]){
+  const res=await handleMembershipQa(new Request(base,{method:"POST",headers:{origin:new URL(base).origin,"content-type":"application/json"},body:JSON.stringify({text})}),owner,env);
+  const d=await res.json();
+  assert.deepEqual([d.result.scope,d.send_enabled,d.production_write],["unassigned_job_preview",false,false]);
+  assert.match(d.result.message.text,/เลือกงาน/);assert.equal(d.result.message.type,"text");
+ }
+ assert.equal(reads,0);
+});

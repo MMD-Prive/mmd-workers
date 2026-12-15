@@ -64,6 +64,9 @@ html body :is(#kenjiOa3545Qa#kenjiOa3545Qa,#kenjiQaEntry#kenjiQaEntry,#kenjiQaRe
 }
 html body :is(#kenjiOa3545Qa#kenjiOa3545Qa,#kenjiQaEntry#kenjiQaEntry) button.mqa__primary {background:var(--mqa-action)!important;border-color:#c47a38!important}
 html body :is(#kenjiOa3545Qa#kenjiOa3545Qa,#kenjiQaEntry#kenjiQaEntry,#kenjiQaReceipt#kenjiQaReceipt) :is(button,a):hover {background:#fff7ed!important;border-color:var(--mqa-accent)!important}
+html body #kenjiOa3545Qa#kenjiOa3545Qa #mqa-job-trial {margin-bottom:16px}
+html body #kenjiOa3545Qa#kenjiOa3545Qa #mqa-job-trial button[aria-pressed="true"] {background:var(--mqa-action)!important;border-color:var(--mqa-accent)!important}
+html body #kenjiOa3545Qa#kenjiOa3545Qa #mqa-job-trial [aria-live]:not(:empty) {margin:12px 0}
 html body #kenjiOa3545Qa#kenjiOa3545Qa button:disabled {background:var(--mqa-soft)!important;color:var(--mqa-muted)!important;cursor:wait;opacity:1}
 html body :is(#kenjiOa3545Qa#kenjiOa3545Qa,#kenjiQaEntry#kenjiQaEntry,#kenjiQaReceipt#kenjiQaReceipt) :focus-visible {outline:3px solid var(--mqa-accent)!important;outline-offset:3px}
 html body #kenjiOa3545Qa#kenjiOa3545Qa .mqa__actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}
@@ -252,9 +255,16 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
     const grid = add(box, "div", undefined, "mqa__grid");
     const choose = step(grid, "1", "เลือกคำสั่งที่จะตรวจ");
     const trial = add(choose,"details");
-    add(trial,"summary","จำลองเลือกงาน A / C · #3552");
-    add(trial,"p","C มัดจำ · บัญชีหลัก / A ยอดคงเหลือ · บัญชีที่สอง · หลักฐาน QA อายุไม่ถึง 30 นาที · ไม่ส่ง LINE ไม่รับเงินจริง ไม่นับใน 13 เคส","mqa__hint");
-    const jobButtons = add(trial,"div");
+    trial.open=true;
+    trial.id="mqa-job-trial";
+    add(trial,"summary","เลือกงาน A / C · ทดสอบหลังแจ้งโอน");
+    add(trial,"p","A ใช้บัญชีที่สอง · C ใช้บัญชีหลัก · ใช้หลักฐาน QA อายุไม่ถึง 30 นาที · SEND_LOCKED · ไม่ส่ง LINE หรือบันทึกยอด","mqa__hint");
+    const jobButtons = add(trial,"div",undefined,"mqa__actions");
+    const stages = {due:"รอชำระ",reported:"แจ้งโอนแล้ว ยังไม่พบสลิป",received:"ได้รับสลิป รอตรวจยอด",
+      deposit:"ยืนยันมัดจำแล้ว",settled:"ชำระครบแล้ว",unassigned:"ยังไม่ทราบงาน"};
+    function highlight(job){
+      for(const b of jobButtons.children)b.setAttribute("aria-pressed",String(b.value===job));
+    }
     const jobLog = add(trial,"div");
     jobLog.setAttribute("aria-live","polite");
     const reports = new Map();
@@ -266,12 +276,15 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
     }
     function resetTrial(){
       clearExpiry();
-      sequence++; reports.clear(); jobLog.replaceChildren();
+      sequence++; reports.clear(); jobLog.replaceChildren(); highlight(null);
+      examples.open=false;exampleLog.replaceChildren();
       for(const b of jobButtons.children)b.disabled=false;
     }
     if(dialog)dialog.addEventListener("close",resetTrial);
     async function jobTurn(qaJob,text) {
       const turn = ++sequence;
+      highlight(qaJob);
+      examples.open=false;exampleLog.replaceChildren();
       clearExpiry();
       const started = Date.now();
       for(const b of jobButtons.children)b.disabled=true;
@@ -282,7 +295,9 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
           body:JSON.stringify({qaJob,text,reportedAt:reports.get(qaJob)??null})});
         if(turn!==sequence)return;
         if(data.mode!=="job_simulation"||data.qaJob!==qaJob||data.send_enabled!==false||
-            data.production_write!==false||!data.answer)throw Error();
+            data.production_write!==false||!data.answer||!Object.hasOwn(stages,data.state)||
+            (data.state==="settled"&&qaJob!=="A")||(data.state==="deposit"&&qaJob!=="C")||
+            (data.state==="due"?data.action!=="ดูยอดงานจอง":data.action!==null))throw Error();
         const remaining = data.remainingMs - Math.max(0,Date.now()-started);
         if(!Number.isSafeInteger(data.remainingMs)||data.remainingMs>1800000||remaining<=0)throw Error();
         reports.set(qaJob,data.reportedAt);
@@ -294,26 +309,52 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
         expiryTimer?.unref?.();
         jobLog.replaceChildren();
         const command = qaJob==="A"?"ชำระส่วนที่เหลือ":"มัดจำงาน";
-        const stage = {qa_job_due:"รอชำระ",qa_job_review:"รอตรวจสลิป",qa_job_confirmed:"ตรวจแล้ว"};
         add(jobLog,"strong","QA-"+qaJob+" · "+command);
-        add(jobLog,"p","หลักฐานจำลอง: "+stage[data.reason]+" · "+new Date(data.at).toLocaleString("th-TH",{timeZone:"Asia/Bangkok"})+" น. ไทย","mqa__hint");
+        add(jobLog,"p","สถานการณ์ QA · "+stages[data.state]+" · "+new Date(data.at).toLocaleString("th-TH",{timeZone:"Asia/Bangkok"})+" น. ไทย","mqa__hint");
         add(jobLog,"p","คุณ: "+text);
-        add(jobLog,"p","Kenji: "+data.answer,"mqa__bubble");
+        add(jobLog,"p",data.answer,"mqa__bubble");
         add(jobLog,"p",data.action?"ปุ่มตัวอย่าง: "+data.action:"ไม่มีปุ่มชำระเงิน");
         if(data.action){
           button(jobLog,"ส่งสลิปแล้ว",()=>jobTurn(qaJob,"ส่งสลิปแล้ว"));
           button(jobLog,"โอนแล้ว",()=>jobTurn(qaJob,"โอนแล้ว"));
         }
         button(jobLog,"ถามยอดงานนี้อีกครั้ง",()=>jobTurn(qaJob,command));
-      } catch {
-        if(turn===sequence)jobLog.textContent="ยังยืนยันหลักฐาน QA-"+qaJob+" ไม่ได้ · งดแสดงยอดและปุ่มชำระ";
+      } catch (error) {
+        if(turn!==sequence)return;
+        jobLog.replaceChildren();
+        add(jobLog,"p","ยังยืนยันหลักฐาน QA-"+qaJob+" ไม่ได้ · งดแสดงยอดและปุ่มชำระ","mqa__status");
+        if(error.message)add(jobLog,"p",error.message,"mqa__hint");
       } finally {
         if(turn===sequence)for(const b of jobButtons.children)b.disabled=false;
       }
     }
-    button(jobButtons,"A · ยอดคงเหลือ",()=>jobTurn("A","ชำระส่วนที่เหลือ"));
-    button(jobButtons,"C · มัดจำ",()=>jobTurn("C","มัดจำงาน"));
+    button(jobButtons,"A · ยอดคงเหลือ",()=>jobTurn("A","ชำระส่วนที่เหลือ")).value="A";
+    button(jobButtons,"C · มัดจำ",()=>jobTurn("C","มัดจำงาน")).value="C";
+    highlight(null);
     button(trial,"เริ่มจำลองใหม่",resetTrial);
+
+    // Explicit examples, kept separate from the evidence-backed view and its report history.
+    const examples=add(trial,"details");
+    examples.hidden=true;
+    add(examples,"summary","ลองดูตัวอย่าง 5 สถานะโดยไม่อ่านหลักฐาน");
+    add(examples,"p","ตัวอย่างข้อความเท่านั้น ไม่ใช่ผลตรวจงานและไม่นับเป็นผล LINE","mqa__hint");
+    const exampleButtons=add(examples,"div",undefined,"mqa__actions");
+    const exampleLog=add(examples,"div");
+    exampleLog.setAttribute("aria-live","polite");
+    function loadExamples(replies){
+      examples.hidden=true;
+      exampleButtons.replaceChildren();exampleLog.replaceChildren();
+      const labels={reported:"แจ้งโอน",received:"พบสลิป",deposit:"C · ยืนยันมัดจำ",settled:"A · ชำระครบ",unassigned:"ไม่ระบุงาน"};
+      if(!replies||Object.keys(labels).some(key=>typeof replies[key]!=="string"||!replies[key]))return;
+      for(const [key,label] of Object.entries(labels)){
+        button(exampleButtons,label,()=>{
+          exampleLog.replaceChildren();
+          add(exampleLog,"strong","ตัวอย่าง · "+stages[key]);
+          add(exampleLog,"p",replies[key],"mqa__bubble");
+        });
+      }
+      examples.hidden=false;
+    }
     const caseLabel = add(choose, "label", "เคสจากคู่มือ");caseLabel.htmlFor = "mqa-case";
     const caseSelect = add(choose, "select");caseSelect.id = "mqa-case";caseSelect.disabled = true;
     add(caseSelect, "option", "กำลังเตรียมชุดทดสอบ…");
@@ -370,6 +411,9 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
       if (response.status === 403) throw Error("ต้องใช้บัญชี Owner เพื่อตรวจคำตอบ");
       let data;
       try {data = await response.json();} catch {throw Error("ยังอ่านผลไม่ได้ กรุณาลองอีกครั้ง");}
+      if (response.status===409 && data.error==="qa_job_not_proven") throw Error("ตรวจบัญชีและงานที่เลือก แล้วเปิดงานใน QA ใหม่เพื่ออัปเดตหลักฐานภายใน 30 นาที");
+      if (response.status===503 && data.error==="qa_evidence_binding_unavailable") throw Error("ยังไม่ได้เชื่อมแหล่งหลักฐาน QA");
+      if (response.status===503 && data.error==="qa_evidence_read_unavailable") throw Error("อ่านหลักฐาน QA ไม่สำเร็จ กรุณาลองใหม่");
       if (!response.ok || !data.ok) throw Error("ยังตรวจคำสั่งไม่ได้ กรุณาลองอีกครั้ง");
       return data;
     }
@@ -377,7 +421,7 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
       if (busy) return;busy = true;refresh.disabled = true;box.setAttribute("aria-busy", "true");
       reportStatus("กำลังตรวจชุดคำสั่ง…");
       try {
-        const data = await call();suite = data.cases;loadedAt = new Date().toISOString();
+        const data = await call();loadExamples(data.slipExamples);suite = data.cases;loadedAt = new Date().toISOString();
         caseSelect.replaceChildren();
         suite.forEach(item => {const option = add(caseSelect, "option", item.id + " · " + item.title);option.value = item.id;});
         if (!currentCase()) selectedId = suite[0].id;
