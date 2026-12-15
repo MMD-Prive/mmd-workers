@@ -93,67 +93,127 @@ export function bookingMembership(check,env,readSession) {
   return readQaPage(check,env,readSession, null);
 }
 
+// Diagnostic only: the decision logic below is unchanged. Emits a non-secret trace
+// (route, branch, reason code, status, timing, booleans) for the LINE QA Home check.
+// No LINE user id, member key, binding or receipt value is ever written here.
 export async function readQaPage(request,env,readSession,next) {
+  const trace={branch:'none',reason:'entry',flags:{}};
+  const started=Date.now();
+  const response=await readQaPageTraced(request,env,readSession,next,trace);
+  if (!trace.scoped || !enabled(env)) return response;
+  try {
+    return withDiag(response,trace,started);
+  } catch {
+    return response;
+  }
+}
+
+function deny(trace,reason,status) {
+  trace.reason=reason;
+  return fail(status);
+}
+
+function withDiag(response,trace,started) {
+  const headers=new Headers(response.headers);
+  headers.set('x-mmd-qa-diag',JSON.stringify({route:PROFILE,status:response.status,
+    branch:trace.branch,reason:trace.reason,ms:Date.now()-started,flags:trace.flags}));
+  return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
+}
+
+async function readQaPageTraced(request,env,readSession,next,trace) {
   const url = new URL(request.url);
-  if (url.origin !== QA) return fail(404);
+  if (url.origin !== QA) return deny(trace,'origin_mismatch',404);
   const path = url.pathname;
-  if (!READS.has(path)) return next ? next() : fail(403);
-  if (request.method !== 'GET') return fail(405);
+  if (!READS.has(path)) { if (next) return next(); return deny(trace,'path_not_read',403); }
+  if (request.method !== 'GET') return deny(trace,'method_not_get',405);
   if (url.search || request.headers.get('sec-fetch-site') === 'cross-site' ||
-      (request.headers.has('origin') && request.headers.get('origin') !== QA)) return fail(403);
+      (request.headers.has('origin') && request.headers.get('origin') !== QA)) return deny(trace,'scope_check',403);
+  trace.scoped = path === PROFILE;
+  trace.flags.homeCheckHeader = request.headers.has('x-mmd-home-check');
   try {
     const cookies = (request.headers.get('cookie') || '').split(';').filter(v=>v.trim().startsWith('__Host-mmd_liff_session='));
-    if (cookies.length !== 1) return fail(401);
+    if (cookies.length !== 1) return deny(trace,'session_cookie_count',401);
     const session = await readSession(request, {LIFF_IDENTITY_KV:env.VFINAL_QA_SESSIONS,
       LIFF_SESSION_SECRET:env.VFINAL_QA_LINE_SESSION_SECRET}, {throwOnUnavailable:true});
-    if (!session?.lineUserId) return fail(401);
+    if (!session?.lineUserId) return deny(trace,'session_missing_line',401);
     const id = session.lineUserId, authority = env.VFINAL_QA_AUTHORITY;
-    if (await authority.isApprovedLineSubject(id) !== true) return fail(403);
+    trace.flags.qaFixtureEnabled = enabled(env);
+    if (await authority.isApprovedLineSubject(id) !== true) return deny(trace,'line_not_approved',403);
     if (await authority.allowsCuratedSubject(id) === true) {
-      if (!next || session.memberId?.startsWith('qa-sigil-') || path === HISTORY) return fail(403);
-      return next();
+      trace.branch='curated';
+      if (!next) return deny(trace,'curated_no_next',403);
+      if (session.memberId?.startsWith('qa-sigil-')) return deny(trace,'curated_sigil_member',403);
+      if (path === HISTORY) return deny(trace,'curated_history',403);
+      const passed = next();
+      trace.reason='curated_passthrough';
+      return passed;
     }
+    trace.branch='sigil';
     const row = await authority.readSigilReceipt(id);
     const profile = session.memberProfile;
-    if (!enabled(env) || !valid(row) || session.readGraceOnly || !session.memberExists ||
-        session.memberId !== row.memberKey || profile?.membership_status !== row.state ||
-        profile.membership_worlds?.sigil?.tier !== row.tier ||
+    if (!enabled(env)) return deny(trace,'fixture_disabled',403);
+    trace.flags.receiptValid = valid(row);
+    trace.flags.readGraceOnly = session.readGraceOnly === true;
+    trace.flags.memberExists = session.memberExists === true;
+    trace.flags.memberIdMatches = Boolean(row) && session.memberId === row.memberKey;
+    trace.flags.profileStatusMatches = profile?.membership_status === row?.state;
+    trace.flags.identityLinked = !session.identityRecoveryState || session.identityRecoveryState === 'linked';
+    if (!trace.flags.receiptValid) return deny(trace,'receipt_invalid',403);
+    if (session.readGraceOnly) return deny(trace,'read_grace_only',403);
+    if (!session.memberExists) return deny(trace,'member_not_exists',403);
+    if (session.memberId !== row.memberKey) return deny(trace,'member_id_mismatch',403);
+    if (profile?.membership_status !== row.state) return deny(trace,'profile_status_mismatch',403);
+    if (profile.membership_worlds?.sigil?.tier !== row.tier ||
         profile.membership_worlds.sigil.expiresAt !== row.expiresAt ||
-        profile.membership_worlds.sigil.state !== row.state ||
-        (session.identityRecoveryState && session.identityRecoveryState !== 'linked')) return fail(403);
-    if (path === HISTORY) return paymentHistory(row);
-    if (!next) return path === MEMBER ? Response.json(membership(row)) : fail(403);
+        profile.membership_worlds.sigil.state !== row.state) return deny(trace,'profile_worlds_mismatch',403);
+    if (session.identityRecoveryState && session.identityRecoveryState !== 'linked') return deny(trace,'identity_not_linked',403);
+    if (path === HISTORY) { trace.reason='history_receipt'; return paymentHistory(row); }
+    if (!next) {
+      if (path === MEMBER) { trace.reason='membership_fixture'; return Response.json(membership(row)); }
+      return deny(trace,'no_next_non_member',403);
+    }
 
     // Keep native home challenge, session rotation, denial and pending-review behavior intact.
     const response = await next();
-    if (response.status !== 200 || path === '/api/member/app/profile') return response;
+    trace.flags.nextStatus = response.status;
+    if (response.status !== 200 || path === '/api/member/app/profile') { trace.reason='native_passthrough'; return response; }
     const body = await response.json();
     const data = body?.data ?? body;
     const state = data?.membership ?? data;
-    if (!data || body.ok === false || state.identity_recovery?.state && state.identity_recovery.state !== 'linked' ||
-        [state.status,state.membership_status,state.access].some(s=>s && !['active','checking','granted','unknown','none'].includes(s)))
-      return fail(403);
+    if (!data || body.ok === false) return deny(trace,'native_body_not_ok',403);
+    if (state.identity_recovery?.state && state.identity_recovery.state !== 'linked') return deny(trace,'native_identity_not_linked',403);
+    if ([state.status,state.membership_status,state.access].some(s=>s && !['active','checking','granted','unknown','none'].includes(s)))
+      return deny(trace,'native_status_unexpected',403);
     const headers = new Headers(response.headers);
     for (const h of ['content-length','content-encoding','etag']) headers.delete(h);
     headers.set('cache-control','private, no-store');
     headers.set('x-mmd-qa-source',QA_SOURCE);
     let result;
     if (path === PROFILE) {
-      if (body.ok !== true || !body.data?.member_binding || (request.headers.has('x-mmd-home-check') && !data.home_checked)) return fail(403);
+      trace.flags.hasMemberBinding = Boolean(body.data?.member_binding);
+      trace.flags.bindingValid = typeof body.data?.member_binding === 'string' &&
+        /^[0-9a-f]{64}$/.test(body.data.member_binding);
+      trace.flags.nativeHomeChecked = data.home_checked === true;
+      if (body.ok !== true || !body.data?.member_binding) return deny(trace,'profile_no_binding',403);
+      if (request.headers.has('x-mmd-home-check') && !data.home_checked) return deny(trace,'profile_home_check_missing',403);
       // This is the existing V Final brand signal, independent of service access.
       headers.set('x-mmd-brand-authority','canonical_member_account_v1');
       result = {...tag,member_binding:data.member_binding, ...(data.home_checked ? {home_checked:true} : {}),
         brand_audience:'sigil',membership_worlds:worlds(row),membership_status:row.state,
         tier:row.tier,membership_expires_at:row.expiresAt,actual_access:'checking'};
+      trace.reason = !trace.flags.bindingValid ? 'binding_format_invalid' :
+        !trace.flags.nativeHomeChecked ? 'home_unconfirmed' : 'profile_ok';
     } else {
       const member = membership(row);
       result = path === MEMBER ? member : {...tag,membership:member,lifecycle:row.state,
         nextAction:member.nextAction,homeFeed:{authority:'member_app_dashboard_v1',state:'resolved',
           items:[{id:'qa-premium',category:'SĪGIL QA',title:'Premium · รายการทดสอบ',detail:'ดูประวัติชำระเงิน',
             occurredAt:row.verifiedAt,view:'history',source:QA_SOURCE,priority:20}]}};
+      trace.reason='dashboard_or_member_ok';
     }
     return Response.json(body.data ? {ok:true,data:result} : result,{headers});
   } catch {
+    trace.reason='exception';
     return fail(503);
   }
 }
