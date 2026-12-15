@@ -253,7 +253,7 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
     const choose = step(grid, "1", "เลือกคำสั่งที่จะตรวจ");
     const trial = add(choose,"details");
     add(trial,"summary","จำลองเลือกงาน A / C · #3552");
-    add(trial,"p","ใช้หลักฐานล่าสุดของบัญชี QA หลัก ไม่ใช่ยอดสด · ไม่ส่ง LINE ไม่รับเงินจริง ไม่นับใน 13 เคส","mqa__hint");
+    add(trial,"p","C มัดจำ · บัญชีหลัก / A ยอดคงเหลือ · บัญชีที่สอง · ใช้หลักฐาน QA · ไม่ส่ง LINE ไม่รับเงินจริง ไม่นับใน 13 เคส","mqa__hint");
     const jobButtons = add(trial,"div");
     const jobLog = add(trial,"div");
     jobLog.setAttribute("aria-live","polite");
@@ -501,3 +501,4 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded",mount,{once:true});else mount();
 })();
 `;
+
