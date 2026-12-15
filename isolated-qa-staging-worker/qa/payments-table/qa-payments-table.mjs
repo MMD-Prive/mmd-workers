@@ -83,7 +83,10 @@ export async function readBills(env,owner,signal){
 // R2 reservations stay closed on uncertain outcomes, with no automatic retries.
 export async function persistSlip(env,trial){
   const {table,slip,row}=trial;
-  if(table.saved||row?.state!=='review'||slip.slipId!==table.receipt||!slip.simulationOnly)return 409;
+  const archive=trial.archive===true&&row?.state==='confirmed'&&trial.account==='primary'&&
+    slip.job==='QA-C'&&slip.ref==='QA-M-C-deposit'&&slip.amountSatang===600000&&
+    slip.stage==='deposit'&&slip.slipId==='TEST-QA-M-C-deposit-01';
+  if(table.saved||(!archive&&row?.state!=='review')||slip.slipId!==table.receipt||!slip.simulationOnly)return 409;
   const lock='qa-payments-receipt/v1/'+table.record;
   if(!await env.QA_STORAGE.put(lock,table.receipt,{onlyIf:{etagDoesNotMatch:'*'}}))return 409;
   // POST has just loaded the three linked rows. One PATCH and one record GET

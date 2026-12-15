@@ -118,3 +118,31 @@ test('missing review slip blocks the form even for a valid bill',async t=>{
  assert.match(await res.text(),/QA-SLIP/);
  assert.deepEqual(writes,[]);
 });
+test('confirmed Modeling evidence links once without counting a payment or accepting an old form',async t=>{
+ const {storage,run,db,writes}=setup(t);
+ const obj=[...storage.values()][0],row=await obj.json();
+ Object.assign(row,{state:'confirmed',confirmedAt:'2026-12-15T05:05:00.000Z',receipt:'QA-R-C-'+row.owner.slice(0,10)});
+ const original=structuredClone(row),before=structuredClone(db);
+ const html=await (await run(m,'C')).text();
+ assert.match(html,/ระบบจำลองเดิมยืนยันมัดจำแล้ว/);
+ assert.match(html,/Payments QA รอตรวจสอบ/);
+ assert.match(html,/คงเหลือ <strong>20,000.00 บาท/);
+ assert.doesNotMatch(html,/14,000.00|value="save_qa"/);
+ const post=action=>new URLSearchParams({action,fixture:html.match(/name="fixture" value="([^"]+)"/)[1]});
+ assert.equal((await run(m,'C',post('save_qa'))).status,400);
+ assert.equal((await run(h,'C',post('link_existing_qa'))).status,403);
+ assert.equal(writes.length,0);
+ const results=await Promise.all([1,2].map(()=>run(m,'C',post('link_existing_qa'))));
+ assert.deepEqual(results.map(r=>r.status).sort(),[303,409]);
+ assert.deepEqual(writes,['TEST-QA-M-C-deposit-01']);
+ before[payments].find(r=>r.fields.job_id==='QA-C').fields.qa_slip_receipt=writes[0];
+ assert.deepEqual(db,before);assert.deepEqual(row,original);
+ assert.doesNotMatch(await (await run(m,'C')).text(),/<form/);
+});
+test('unmatched legacy receipt cannot be linked',async t=>{
+ const {storage,run,writes}=setup(t);
+ const row=await [...storage.values()][0].json();
+ Object.assign(row,{state:'confirmed',confirmedAt:'2026-12-15T05:05:00.000Z',receipt:'QA-R-C-wrong'});
+ assert.equal((await run(m,'C')).status,503);
+ assert.deepEqual(writes,[]);
+});
