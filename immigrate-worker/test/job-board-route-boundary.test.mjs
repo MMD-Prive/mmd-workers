@@ -141,8 +141,9 @@ test("actual Job Board keeps creation folded, shows existing review and Curated 
   assert.match(html, /id="job-board-compose"><summary>สร้างประกาศใหม่<\/summary>\s*<form[^>]+id="job-board-form"/);
   assert.equal((html.match(/id="job-board-form"/g) || []).length, 1);
   assert.match(html, /id="jb-review"/);
-  assert.match(html, /href="\/internal\/admin\/my-mmd\/your-request">คัดสรรให้ลูกค้า<\/a>/);
-  assert.match(html, /href="#jb-review">ดูผู้สนใจ<\/a>/);
+  assert.doesNotMatch(html, /href="\/internal\/admin\/my-mmd\/your-request"/);
+  assert.match(html, /href="#jb-review">ดูผู้สนใจ \/ Presentation<\/a>/);
+  assert.match(html, /id="jb-curated-list"/);
   assert.match(html, /mmd-i18n@7878bbf8cc03232ab5321e96c558328243821fe8\/assets\/brand\/mmd-2027-champagne-gold\.svg/);
   assert.doesNotMatch(html, /68f881dc4d79c18ac98c4140_MMD/);
   const create = await renderCreateJobPage().text();

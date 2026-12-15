@@ -386,7 +386,7 @@ export function renderJobBoardPage(): Response {
       <div class="kicker">MMD · Job Board</div>
       <h1>Job Board</h1>
       <p>ลงประกาศ · ดูผู้สนใจ · คัดสรรให้ลูกค้า</p>
-      <nav class="jb-navigation" aria-label="จัดการงาน"><a class="btn" href="#jb-review">ดูผู้สนใจ</a><a class="btn soft" href="/internal/admin/my-mmd/your-request">คัดสรรให้ลูกค้า</a><a class="jb-text-link" href="/internal/admin/jobs/create-job">Create Job →</a></nav>
+      <nav class="jb-navigation" aria-label="จัดการงาน"><a class="btn" href="#jb-review">ดูผู้สนใจ / Presentation</a><a class="jb-text-link" href="/internal/admin/jobs/create-job">Create Job →</a></nav>
     </section>
 
     <details class="jb-compose" id="job-board-compose"><summary>สร้างประกาศใหม่</summary>

@@ -1,9 +1,19 @@
-// Installed on the internal request queue. Event delegation survives its search refresh.
+// Shared owner-side curation controls. Job Board mounts them in its selected job; the request queue keeps its independent customer-origin flow.
 export const applicantMatchingScript = String.raw`
 (() => {
-  const list = document.getElementById('list');
-  const handoff=(()=>{const params=new URLSearchParams(location.hash?.slice(1)||''),job=params.get('jb_job'),record=params.get('jb_record'),refs=params.getAll('jb_ref'),valid=/^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/;if(!valid.test(job||'')||!/^rec[A-Za-z0-9]{14}$/.test(record||'')||!refs.length||refs.length>12||new Set(refs).size!==refs.length||refs.some(ref=>!valid.test(ref)))return null;return{job,record,refs:new Set(refs)};})();
-  const handoffFor=section=>handoff&&section.dataset.sourceJob===handoff.job&&section.dataset.record===handoff.record&&section.dataset.audience==='public'?handoff:null;
+  const list = document.getElementById('jb-curated-list') || document.getElementById('list');
+  if(!list)return;
+  const jobBoard=list.id==='jb-curated-list';
+  const handoff=jobBoard?null:(()=>{const params=new URLSearchParams(location.hash?.slice(1)||''),job=params.get('jb_job'),record=params.get('jb_record'),refs=params.getAll('jb_ref'),valid=/^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/;if(!valid.test(job||'')||!/^rec[A-Za-z0-9]{14}$/.test(record||'')||!refs.length||refs.length>12||new Set(refs).size!==refs.length||refs.some(ref=>!valid.test(ref)))return null;return{job,record,refs:new Set(refs)};})();
+  function handoffFor(section){
+    if(jobBoard){
+      if(section.dataset.audience!=='public'||!/^rec[A-Za-z0-9]{14}$/.test(section.dataset.record||'')||!/^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/.test(section.dataset.sourceJob||''))return null;
+      let refs;try{refs=JSON.parse(section.dataset.jbRefs||'[]')}catch{return null}
+      if(!Array.isArray(refs)||!refs.length||refs.length>12||new Set(refs).size!==refs.length||refs.some(ref=>typeof ref!=='string'||!/^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/.test(ref)))return null;
+      return{job:section.dataset.sourceJob,record:section.dataset.record,refs:new Set(refs)};
+    }
+    return handoff&&section.dataset.sourceJob===handoff.job&&section.dataset.record===handoff.record&&section.dataset.audience==='public'?handoff:null;
+  }
   const node = (tag, text) => {
     const element = document.createElement(tag);
     if (text) element.textContent = text;
@@ -12,6 +22,7 @@ export const applicantMatchingScript = String.raw`
   const presentationStyle = node('style');
   presentationStyle.textContent = '.curated-owner{font-size:16px;line-height:1.55;margin-top:18px;padding-top:16px;border-top:1px solid #555;overflow-wrap:anywhere}.curated-owner h3,.curated-owner h4{margin:12px 0 8px}.curated-owner label{display:block;margin:10px 0}.curated-owner label>span{display:block;margin-bottom:4px}.curated-owner textarea{min-height:92px;resize:vertical}.curated-owner button,.curated-owner a{min-height:44px}.curated-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.curated-people{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px}.curated-person{padding:12px;border:1px solid #555;border-radius:8px;min-width:0}.curated-person p{margin:8px 0}.curated-owner [data-link]{display:block;word-break:break-all}.curated-candidate label{display:flex;gap:8px;align-items:flex-start;margin:10px 0}.curated-candidate input[type=checkbox]{width:auto;flex:0 0 auto;min-height:22px}.curated-owner input,.curated-owner select,.curated-owner textarea{font-size:16px;max-width:100%}.curated-owner pre{white-space:pre-wrap;font:inherit}.curated-primary{font-weight:700;border-color:#c9b38b}';
   presentationStyle.textContent += '.curated-owner{color-scheme:light;color:#26201c;background:#faf6ed;border:1px solid #ded4c4;border-top:3px solid #8f2636;border-radius:14px;padding:16px}.curated-owner :is(p,small,label,legend,summary,pre){color:#655a50}.curated-owner :is(h3,h4,strong){color:#26201c}.curated-owner h3{margin-top:0}.curated-owner .curated-person,.curated-owner .curated-timing,.curated-owner .curated-revision{background:#fffdf7;border:1px solid #ded4c4;border-radius:10px;padding:12px;margin:12px 0;min-width:0}.curated-owner :is(input,select,textarea){color:#26201c;background:#fffdf7;border:1px solid #cfc3b3;border-radius:8px;font:inherit;min-width:0;padding:9px;box-sizing:border-box}.curated-owner input:not([type=checkbox]):not([type=radio]),.curated-owner select,.curated-owner textarea{width:100%;min-height:44px}.curated-owner input:is([type=checkbox],[type=radio]){accent-color:#8f2636}.curated-owner :is(button,a){font:inherit;color:#8f2636;max-width:100%;white-space:normal;overflow-wrap:anywhere}.curated-owner button{border:1px solid #c89da3;background:#fff5f3;border-radius:8px;padding:9px 12px;cursor:pointer}.curated-owner button.curated-primary{background:#8f2636;color:#fff;border-color:#8f2636}.curated-owner button:disabled{opacity:.6;cursor:not-allowed}.curated-owner :is(button,input,select,textarea,a):focus-visible{outline:2px solid #8f2636;outline-offset:3px}.curated-owner [hidden]{display:none!important}.curated-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}.curated-wide{grid-column:1/-1}.curated-owner .curated-grid label{min-width:0}.curated-owner summary{cursor:pointer;min-height:44px;padding:8px 0}.curated-owner .curated-meta{display:grid;gap:6px;margin:12px 0;padding:12px;border:1px solid #ded4c4;border-radius:10px;background:#fffdf7}.curated-owner .curated-meta p{margin:0}.curated-owner .curated-tbc{border-left:3px solid #a66a22;padding:8px 10px;background:#fff4df}.curated-owner .curated-review-needed{color:#8f2636;font-weight:600}.curated-owner .curated-matches{padding-left:20px}.curated-owner .curated-matches>li{margin:16px 0}.curated-owner .curated-candidate{margin:10px 0;padding:12px;border:1px solid #ded4c4;border-radius:8px;min-width:0}.curated-owner .curated-candidate input[type=checkbox]{width:20px;min-height:20px}.curated-owner .curated-person>label:has(input[type=radio]){display:flex;gap:8px;align-items:flex-start}@media(max-width:520px){.curated-owner{padding:12px}.curated-owner .curated-actions button{flex:1 1 140px}.curated-owner .curated-grid .curated-deadline{grid-column:1/-1}.curated-owner .curated-people{grid-template-columns:1fr}}';
+  if(jobBoard)presentationStyle.textContent += '#jb-review .curated-owner :is(input,select,textarea){color:#26201c;background:#fffdf7;border-color:#cfc3b3}#jb-review .curated-owner :is(button,a){color:#8f2636}#jb-review .curated-owner button{background:#fff5f3;border-color:#c89da3}#jb-review .curated-owner button.curated-primary{background:#8f2636;color:#fff}#jb-review .curated-owner input:not([type=checkbox]):not([type=radio]){width:100%;max-width:100%}#jb-review .curated-owner input:is([type=checkbox],[type=radio]){width:20px;min-height:20px}';
   document.head.append(presentationStyle);
   async function pages(url, consume) {
     const seen = new Set();
@@ -237,7 +248,7 @@ export const applicantMatchingScript = String.raw`
       load.onclick=async()=>{
         if(busy)return;busy=true;load.disabled=true;extra.replaceChildren(node('p','กำลังค้นหาผู้สมัคร…'));
         try{
-          const selected=handoffFor(section);const {rows}=await matchedApplicants(section,include.checked||!!selected,text=>{extra.replaceChildren(node('p',text));},()=>container.isConnected);
+          const selected=handoffFor(section);if(jobBoard&&!selected){extra.replaceChildren(node('p','กลับไปเลือกคนผ่านเข้ารอบใน Job Board แล้วกดเตรียม Presentation เพื่อเพิ่มชุดเดิม'));return;}const {rows}=await matchedApplicants(section,include.checked||!!selected,text=>{extra.replaceChildren(node('p',text));},()=>container.isConnected);
           if(!container.isConnected)return;
           const present=new Set(item.models.map(model=>model.job_id+':'+model.application_ref)),available=rows.filter(row=>!present.has(row.job_id+':'+row.application_ref)&&(!selected||selected.refs.has(row.application_ref)));
           const matches=node('ol');matches.className='curated-matches';for(const row of available)matches.append(renderMatch(row,true));
@@ -393,6 +404,7 @@ export const applicantMatchingScript = String.raw`
     const section = start.closest('[data-matching]');
     const panel = section.querySelector('[data-panel]');
     const selected=handoffFor(section);
+    if(jobBoard&&!selected)return;
     const includeClosed = section.querySelector('[data-include-closed]')?.checked === true||!!selected;
     const status = node('p', 'กำลังค้นหาประกาศรับสมัคร…');
     status.setAttribute('role', 'status');
@@ -408,12 +420,12 @@ export const applicantMatchingScript = String.raw`
         : 'ตรวจแล้ว ' + jobs.size + ' ประกาศ ยังไม่มีใบสมัครที่เข้าเงื่อนไข';
       if (rows.length) {
         const results = node('ol');
-        const allowPresentation=section.dataset.audience==='public';
+        const allowPresentation=section.dataset.audience==='public'&&(!jobBoard||!!selected);
         for (const row of rows) results.append(renderMatch(row,allowPresentation));
         panel.append(node('p', 'ตรวจสเปก รูป ขอบเขตงาน ความพร้อม และยืนยันเรทกับผู้สมัครก่อนเสนอให้ลูกค้า โปรไฟล์เก่าไม่ถือว่ายังว่างโดยอัตโนมัติ'), results);
         if(selected){status.textContent='ผ่านเข้ารอบจาก Job Board '+rows.length+' / '+selected.refs.size+' คน · '+prepareCandidateSet(panel)+' · ตรวจชื่อ รูป และสิทธิ์ก่อนสร้างลิงก์';}
         if(allowPresentation) presentationControls(section,panel,false,linkedJob);
-      }
+      } else if(jobBoard&&selected) presentationControls(section,panel,true,linkedJob);
     } catch (error) {
       status.textContent = error.message;
     } finally {

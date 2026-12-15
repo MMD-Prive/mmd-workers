@@ -112,8 +112,10 @@ function recordPayload(record) {
 }
 
 function binding(record, payload = recordPayload(record)) {
+  const brief = sourcingBrief({ ...payload, status: 'received' });
   return { record_id: record.id, request_id: payload.request_id, canonical_client_id: payload.canonical_client_id,
     per_rename: payload.owner_assignment.per_rename, source_job_id: payload.source_job_id, status: payload.status,
+    curated_source: brief ? { spec: brief.spec, budget: brief.budget, start: brief.start, area: brief.area } : null,
     url: '/internal/admin/my-mmd/your-request?q=' + encodeURIComponent(payload.request_id) };
 }
 
