@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-// Job Board #3648 + #3650. Apply only the reviewed presentation changes to four pinned live modules.
+// Job Board #3648 + #3650. Apply only the reviewed presentation changes to three modules after checking the live #3650 Public Access deployment.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -73,15 +73,6 @@ function replaceModule(s,start,end,code) {
 }
 function patch(name, s) {
   switch (name) {
-    case 'public-access-worker': {
-      // 008eb4ef already serves #3648 completion checks and the one-checkbox page.
-      assert.ok(s.includes('data-continuation-ack') && s.includes('"curated_job_completed"'));
-      s = replaceModule(s,'// src/job-board-curated-release.js','// src/job-board-curated-continuation.js',wrap(publicNames,publicRelease));
-      const finalize = '      if (path === "/__internal/job-board/curated-finalize")';
-      const resume = '    if (parts[0] === "curated")';
-      s = once(s,finalize,routes.slice(0,2).join('\n')+'\n'+finalize);
-      return once(s,resume,routes[2]+'\n'+resume);
-    }
     case 'partner-shortlist-worker': {
       assert.ok(s.includes('async function constantTimeEqual('));
       s = replaceModule(s,'// src/curated-presentation.js','// src/index.js',wrap(partnerNames,selection));
@@ -133,13 +124,12 @@ const pins = [
   },
   {
     "name": "public-access-worker",
-    "expected": "404e34ed2d231cb0ea6adcce30c10e55fc359bd646eb17f3db3de22e9d482a91",
-    "deploy": "dcc8ac86-cc15-41db-b74d-ad18397aa87a",
-    "base": "008eb4ef-1cdd-47e6-a933-1f2ae967b64f",
+    "deploy": "1cd24129-9e68-4607-ba61-1415f7aeba14",
+    "base": "06a4558c-c185-42b9-aae6-caf55c35f06c",
     "entry": "index.js",
-    "hash": "f5f393a132ac09a1acaf52c969344472eb5a1f83996779761fe2eacc79a3d8c2",
-    "count": 12,
-    "latest": "008eb4ef-1cdd-47e6-a933-1f2ae967b64f"
+    "hash": "e43b5a6139031a46f3664bfefeb351aad9d6224f7f8bc59aa454154db0187937",
+    "latest": "06a4558c-c185-42b9-aae6-caf55c35f06c",
+    "count": 12
   },
   {
     "name": "partner-shortlist-worker",
@@ -209,6 +199,11 @@ async function release() {
     assert.equal(version.resources.bindings.length,count);
     const original = await moduleFor(base);
     assert.equal(digest(original),hash);
+    if (name === 'public-access-worker') {
+      // #3650 push run 49530324431 already deployed these bytes. Never overwrite them.
+      receipts.push({...pin, verified_existing:true});
+      continue;
+    }
     const code = patch(name,original.toString('utf8'));
     assert.notEqual(digest(code),hash);
     assert.equal(digest(code),pin.expected,name+' differs from tested Job Board candidate');
@@ -228,7 +223,11 @@ async function release() {
   }
   save();
   await approve();
-  // Upload and read back ALL four immutable versions before moving any traffic.
+  assert.equal(jobs.length,3);
+  const publicPin = pins.find(p => p.name === 'public-access-worker');
+  const checkPublic = () => client(publicPin).verify(publicPin.deploy,publicPin.base,publicPin.latest);
+  await checkPublic();
+  // Upload and read back all three remaining immutable versions before moving traffic.
   for (const {pin,api,verify,moduleFor,version,code,metadata,receipt} of jobs) {
     await verify(pin.deploy,pin.base,pin.latest);
     const form = new FormData();
@@ -245,12 +244,14 @@ async function release() {
   for (const {pin,verify,receipt} of jobs) await verify(pin.deploy,pin.base,receipt.uploaded);
   for (const {pin,api,verify,moduleFor,receipt} of jobs) {
     await verify(pin.deploy,pin.base,receipt.uploaded);
+    await checkPublic();
     const response = await api('/deployments',JSON.stringify({strategy:'percentage',versions:[{version_id:receipt.uploaded,percentage:100}]}));
     receipt.deployment=response.id; save();
     await verify(response.id,receipt.uploaded,receipt.uploaded);
     assert.equal(digest(await moduleFor(receipt.uploaded)),receipt.candidate);
     console.log(pin.name+' verified '+receipt.uploaded);
   }
+  await checkPublic();
 }
 if(process.argv[2]==='--execute-approved') await release();
 else {
