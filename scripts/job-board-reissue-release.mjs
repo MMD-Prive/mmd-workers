@@ -57,6 +57,7 @@ export const pins = [
     "expected": "3341b4a3a9380c8b49760bdef13a28e6074416c33aeee7ce8afc38768bc208fe"
   },
   {
+    // #3661 retained the exact #3662 applicant matching script. Verify its new full module read-only.
     "name": "admin-worker",
     "deploy": "c6e2d5f9-aa10-4362-bfc0-43454e6a8495",
     "base": "45fe6bda-8f0e-40f7-81df-ebfc316508a6",
@@ -64,7 +65,7 @@ export const pins = [
     "entry": "worker.js",
     "hash": "f6226f9a00411c9b9af7c7e5415c6f633adb078414a7df95ea2aa59a91a11429",
     "count": 153,
-    "expected": "5287ed1353bd51ade5ff708d58edbe1253dfbd3eebfc68e55da1055d805651b3"
+    "expected": "c6ec4b2b8180456653d8fd3c1785472f1b43211db6bdb9c5370d3dce0448912b"
   },
   {
     "name": "immigrate-worker",
