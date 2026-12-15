@@ -165,8 +165,8 @@ function curatedStatus(el,application){const info=application.curated_applicatio
 function addScreeningButton(el,job,a){
  const excluded=a.owner_screening?.excluded===true;
  if(a.application_kind==='direct_contact'||a.application_ref.startsWith('APP-CONTACT-')||(!excluded&&(a.curated_job_status||a.curated_application)))return;
- const button=document.createElement('button');button.type='button';button.dataset.jbScreening=a.application_ref;button.textContent=excluded?'กู้คืนผู้สมัคร':'✕ คัดออก';button.style.borderColor='#a94b55';button.style.color='#8f2636';
- const note=document.createElement('small');note.textContent=excluded?'คัดออกจากการเตรียมชุดใหม่ · ข้อมูลและรูปยังอยู่':'คัดออกเฉพาะงานนี้ · ถ้าอยู่ใน Presentation เดิม ให้แก้ชุดนั้นด้วย';
+ const button=document.createElement('button');button.type='button';button.dataset.jbScreening=a.application_ref;button.textContent=excluded?'กู้คืนผู้สมัคร':'✕ คัดออก';button.style.borderColor='#c07780';button.style.color='#f5b8be';button.style.minHeight='44px';
+ const note=document.createElement('small');note.setAttribute('role','status');note.textContent=excluded?'คัดออกจากการเตรียมชุดใหม่ · ข้อมูลและรูปยังอยู่':'คัดออกเฉพาะงานนี้ · ถ้าอยู่ใน Presentation เดิม ให้แก้ชุดนั้นด้วย';
  button.onclick=async()=>{const sequence=loadSequence;button.disabled=true;note.textContent='กำลังบันทึก…';try{
   const res=await fetch(base+'/'+encodeURIComponent(job.id)+'/candidates/'+encodeURIComponent(a.application_ref)+'/screening',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json',accept:'application/json'},body:JSON.stringify({excluded:!excluded,expected_revision:a.owner_screening?.revision??null})});
   const data=await res.json();
