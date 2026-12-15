@@ -533,7 +533,8 @@ function participantProjection(participant, value, owner = false) {
     revision: participant.revision, status: participant.status,
     response: responseProjection(participant.response),
     starredModelIds: [...(participant.starredModelIds || [])],
-    queueRequest: activeQueue ? {...queue, modelIds: [...queue.modelIds]} : null,
+    queueRequest: activeQueue ? {state: queue.state, modelIds: [...queue.modelIds], requestedAt: queue.requestedAt,
+      expiresAt: queue.expiresAt, selectionVersion: queue.selectionVersion, confirmed: false, calendarChanged: false} : null,
     needsReview: needsReview(value, participant),
     profile: profileProjection(participant.profile, owner),
   };
@@ -912,6 +913,7 @@ function finalizationSnapshot(value, final) {
   const ref = model => ({job_id: model.jobId, application_ref: model.applicationRef});
   return {
     presentation_id: value.id, finalization_id: final.id, finalized_at: final.finalizedAt,
+    ...(final.notifyStatus === true ? {notify_status: true} : {}),
     selected: final.modelIds.map(id => ref(value.models.find(model => model.id === id))),
     released: value.models.filter(model => !final.modelIds.includes(model.id)).map(ref),
     source_candidates: sourceCandidates,
@@ -1035,7 +1037,7 @@ async function finalizeParticipant(request, env, h, firstEntry, tokenHash) {
     const final = {
       id: h.randomId(), participantId: participant.id, participantRevision: participant.revision,
       operation: input.operation, finalizedAt: now(), modelIds: [...participant.response.modelIds], noMatch: participant.response.noMatch,
-      selectionVersion: selectionVersion(value),
+      selectionVersion: selectionVersion(value), notifyStatus: Boolean(value.sourceJobId),
       delivery: {status: "pending", attempts: 0, nextAttemptAt: now(), lastError: null},
     };
     final.snapshot = finalizationSnapshot(value, final);
@@ -1054,27 +1056,70 @@ async function drainFinalizations(env, h) {
   const position = await bucket.get(DELIVERY_CURSOR).then(row => row?.json()).catch(() => null);
   const cursor = typeof position?.cursor === "string" ? position.cursor : "";
   const page = await bucket.list({prefix: PREFIX + "records/", limit: 100, ...(cursor ? {cursor} : {})});
-  const due = [];
+  const due = [], queueDue = [];
   for (const row of page.objects || []) {
     const id = row.key.slice((PREFIX + "records/").length).replace(/\.json$/, "");
     if (!ID.test(id)) continue;
     const entry = await read(env, h, id).catch(() => null);
     if (deliveryDue(entry?.value.finalization)) due.push({id, finalId: entry.value.finalization.id});
+    const queue = entry && queueNoticeProof(entry.value);
+    if (queue && !await bucket.get(PREFIX + "queue-notice-receipts/" + queue.event_id + ".json")) queueDue.push(entry.value);
   }
   const batch = due.slice(0, 5);
   const results = await Promise.allSettled(batch.map(item => deliverFinalization(env, h, item.id, item.finalId)));
   // When more work remains on this page, revisit it next minute. Otherwise
   // advance and eventually wrap, including Finals committed after a scan.
-  const nextCursor = due.length > batch.length ? cursor : page.truncated && typeof page.cursor === "string" ? page.cursor : "";
+  await Promise.allSettled(queueDue.slice(0, 3).map(value => deliverQueueNotice(env, h, value)));
+  const nextCursor = due.length > batch.length || queueDue.length > 3 ? cursor : page.truncated && typeof page.cursor === "string" ? page.cursor : "";
   await bucket.put(DELIVERY_CURSOR, JSON.stringify({cursor: nextCursor}), {httpMetadata: {contentType: "application/json"}});
   return {attempted: batch.length, completed: results.filter(result => result.status === "fulfilled" && result.value.finalization.delivery.status === "delivered").length};
 }
 
+function queueNoticeProof(value) {
+  const queue = value.participants.find(p => p.role === "primary")?.queueRequest;
+  if (!value.sourceJobId || value.state !== "active" || value.finalization || pendingRevision(value) ||
+      !ID.test(queue?.noticeEvent || "") || queue.selectionVersion !== selectionVersion(value) ||
+      Date.parse(queue.expiresAt) <= Date.now() || Date.parse(value.expiresAt) <= Date.now()) return null;
+  return {presentation_id: value.id, event_id: queue.noticeEvent, expires_at: queue.expiresAt,
+    source_candidates: queue.modelIds.map(id => {
+      const model = value.models.find(m => m.id === id);
+      return {job_id: model.jobId, application_ref: model.applicationRef,
+        photos: model.photos.map(photo => ({slot: photo.slot, sha256: photo.sourceHash}))};
+    })};
+}
+
+async function deliverQueueNotice(env, h, value) {
+  const proof = queueNoticeProof(value);
+  if (!proof || !env.PUBLIC_JOB_BOARD_SOURCE?.fetch) return false;
+  try {
+    const response = await env.PUBLIC_JOB_BOARD_SOURCE.fetch(new Request("https://public-job-board.internal/__internal/job-board/curated-queue-notice", {
+      method: "POST", headers: {"content-type": "application/json", "x-mmd-service-caller": "partner-shortlist-worker"},
+      body: JSON.stringify(proof), signal: AbortSignal.timeout(20000),
+    }));
+    const result = await response.json().catch(() => null);
+    if (!response.ok || result?.delivery_complete !== true) return false;
+    // A receipt only records notifications. It never confirms a model or changes the calendar.
+    await h.store(env).put(PREFIX + "queue-notice-receipts/" + proof.event_id + ".json", JSON.stringify({done: true}),
+      {httpMetadata: {contentType: "application/json"}});
+    return true;
+  } catch { return false; }
+}
+
 async function internalFinalization(request, env, h, url, path) {
-  const caller = path === FINAL_INTERNAL + "proof" ? "public-access-worker" : "partner-shortlist-worker";
+  const caller = [FINAL_INTERNAL + "proof", FINAL_INTERNAL + "queue-proof"].includes(path) ? "public-access-worker" : "partner-shortlist-worker";
   if (url.hostname !== "curated-selection.internal" || request.method !== "POST" || request.headers.has("origin") ||
       request.headers.get("x-mmd-service-caller") !== caller) fail("service_auth_required", 403);
   if (path === FINAL_INTERNAL + "drain") return json({ok: true, ...await drainFinalizations(env, h)});
+  if (path === FINAL_INTERNAL + "queue-proof") {
+    const input = await h.body(request);
+    if (!ID.test(input.presentation_id || "") || !ID.test(input.event_id || "") ||
+        Object.keys(input).some(k => !["presentation_id", "event_id"].includes(k))) fail("invalid_queue_notice");
+    const {value} = await read(env, h, input.presentation_id);
+    const proof = queueNoticeProof(value);
+    if (!proof || proof.event_id !== input.event_id) fail("queue_notice_expired", 410);
+    await assertAccessible(env, value);
+    return json({ok: true, queue: proof});
+  }
   if (path !== FINAL_INTERNAL + "proof") fail("not_found", 404);
   const input = await h.body(request);
   if (!ID.test(input.presentation_id || "") || !ID.test(input.finalization_id || "") ||
@@ -1149,8 +1194,9 @@ async function updateParticipantSelection(request, env, h, firstEntry, tokenHash
     if (action === "tbc") {
       if (pendingRevision(value)) fail("revision_pending", 409);
       await assertPaymentEditable(env, value, participant);
-      queueRequest = ids.length ? {state: "TBC", modelIds: ids, requestedAt: now(), expiresAt: deadlines(value).customerReturnAt,
-        selectionVersion: selectionVersion(value), confirmed: false, calendarChanged: false} : null;
+      queueRequest = ids.length ? (queueRequest?.noticeEvent && queueRequest.selectionVersion === selectionVersion(value) && Date.parse(queueRequest.expiresAt) > Date.now() && JSON.stringify(queueRequest.modelIds) === JSON.stringify(ids) ? queueRequest : {state: "TBC", modelIds: ids, requestedAt: now(), expiresAt: deadlines(value).customerReturnAt,
+        selectionVersion: selectionVersion(value), confirmed: false, calendarChanged: false,
+        ...(value.sourceJobId ? {noticeEvent: h.randomId()} : {})}) : null;
     }
     const receipt = {id: h.randomId(), operation: input.operation, fingerprint, createdAt: now()};
     const changed = {...participant, revision: participant.revision + 1,
@@ -1159,7 +1205,10 @@ async function updateParticipantSelection(request, env, h, firstEntry, tokenHash
     assertDeadline(value, participant);
     const next = await save(env, h, entry, {...value, revisionRequests,
       participants: value.participants.map(p => p.id === participant.id ? changed : p)});
-    if (next) return json({ok: true, ...projection(next, changed), receipt_id: receipt.id});
+    if (next) {
+      if (action === "tbc" && queueRequest?.noticeEvent) await deliverQueueNotice(env, h, next);
+      return json({ok: true, ...projection(next, changed), receipt_id: receipt.id});
+    }
     entry = await read(env, h, value.id);
   }
   fail("revision_conflict", 409);
