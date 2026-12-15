@@ -154,7 +154,7 @@ let reviewJob=null,reviewBusy=false;
 function renderOwnerReview(job){const panel=q('#jb-owner-review');if(!panel)return;reviewJob=job;panel.hidden=!job;if(!job)return;const r=job.owner_review;q('#jb-review-kind').value=r?.kind||'unknown';q('#jb-review-completion').value=r?.completion||'unknown';q('#jb-review-current').textContent=kindLabel(job)+' · '+completionLabel(job);const readable=reviewReadable(job);q('#jb-review-note').textContent=readable?'':'อ่านสถานะไม่สำเร็จ · เปิดงานใหม่ก่อนแก้ไข';q('#jb-review-kind').disabled=!readable;q('#jb-review-completion').disabled=!readable;q('#jb-review-save').disabled=reviewBusy||!readable;panel.open=false;}
 async function saveReview(){if(reviewBusy||!reviewReadable(reviewJob)||reviewJob.id!==entryJob?.id)return;const job=reviewJob,sequence=loadSequence,body={kind:q('#jb-review-kind').value,completion:q('#jb-review-completion').value,expected_revision:job.owner_review?.revision??null};reviewBusy=true;q('#jb-review-save').disabled=true;q('#jb-review-note').textContent='กำลังบันทึก…';try{const res=await fetch(base+'/'+encodeURIComponent(job.id)+'/owner-review',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json',accept:'application/json'},body:JSON.stringify(body)});const data=await res.json();if(!res.ok||data.ok!==true||data.job_id!==job.id||data.owner_review?.kind!==body.kind||data.owner_review?.completion!==body.completion||!data.owner_review?.revision)throw Error(data.error||'review_unconfirmed');const saved={...(boardRows.get(job.id)||job),owner_review:data.owner_review};boardRows.set(job.id,saved);if(sequence===loadSequence){renderOwnerReview(saved);q('#jb-owner-review').open=true;q('#jb-review-note').textContent='บันทึกแล้ว · ไม่เปลี่ยนประกาศ';}}catch(e){if(sequence===loadSequence)q('#jb-review-note').textContent=e.message==='owner_review_conflict'?'มีคนแก้ไขสถานะแล้ว · กลับรายการและเปิดงานใหม่':'ยังยืนยันการบันทึกไม่ได้ · เปิดงานใหม่เพื่อตรวจสอบ';}finally{reviewBusy=false;if(q('#jb-review-save'))q('#jb-review-save').disabled=!reviewReadable(reviewJob);}}
 function refreshPeople(){const nav=q('#jb-person-nav');if(!nav||!boardPeople.length)return;const select=q('#jb-person-select'),index=Number(select.value);boardPeople.forEach((p,i)=>p.element.hidden=index>=0&&i!==index);q('#jb-person-prev').disabled=index<=0;q('#jb-person-next').disabled=index>=boardPeople.length-1;}
-function peopleNav(rows){const nav=q('#jb-person-nav');if(!nav)return;boardPeople=rows;nav.hidden=rows.length<2;const select=q('#jb-person-select');select.replaceChildren();const all=document.createElement('option');all.value='-1';all.textContent='ทุกคน / ทุกข้อความ';select.append(all);rows.forEach((p,i)=>{const o=document.createElement('option');o.value=String(i);o.textContent=(i+1)+'. '+(p.application.applicant?.nickname||'ไม่ระบุชื่อ')+(qaCandidate(entryJob.id,p.application)?' · QA':p.application.application_kind==='direct_contact'?' · ติดต่อส่วนตัว':'');select.append(o);});select.value='-1';refreshPeople();}
+function peopleNav(rows){const nav=q('#jb-person-nav');if(!nav)return;boardPeople=rows;nav.hidden=rows.length<2;const select=q('#jb-person-select');select.replaceChildren();const all=document.createElement('option');all.value='-1';all.textContent='ทุกคน / ทุกข้อความ';select.append(all);rows.forEach((p,i)=>{const o=document.createElement('option');o.value=String(i);o.textContent=(i+1)+'. '+(p.application.applicant?.nickname||'ไม่ระบุชื่อ')+(qaCandidate(entryJob.id,p.application)?' · QA':p.application.application_kind==='direct_contact'?' · ติดต่อส่วนตัว':'');select.append(o);});const focus=new URLSearchParams(location.search).get('application_ref');select.value=String(rows.findIndex(p=>p.application.application_ref===focus));refreshPeople();}
 function contactAttachments(media,id,application){for(const u of application.uploads||[]){const slot=Number(u.slot);if(!Number.isInteger(slot)||slot<1||slot>5||u.kind!=='attachment')continue;const url=base+'/'+encodeURIComponent(id)+'/candidates/'+encodeURIComponent(application.application_ref)+'/media/'+slot;
 const name=String(u.name||'ไฟล์แนบ '+slot),type=String(u.content_type||'');const tag=['image/jpeg','image/png','image/webp','image/gif'].includes(type)?'img':['video/mp4','video/quicktime','video/webm'].includes(type)?'video':['audio/mpeg','audio/mp4','audio/wav','audio/x-wav','audio/ogg','audio/webm'].includes(type)?'audio':null;
 const figure=document.createElement('figure');figure.className='jb-attachment';const label=document.createElement('figcaption');label.textContent=name;
@@ -182,6 +182,39 @@ function telegramContact(el,application){const contact=application.notification_
  const line=document.createElement('p');line.className='jb-line-readiness';
  line.textContent=application.identity?.verified_model_record_id?'LINE · ตรวจบัญชีที่ผูกกับ Model ก่อนส่ง':application.applicant?.line_id?'LINE ID ที่ฝากไว้ · ติดต่อเองเท่านั้น':'LINE · ยังไม่มีบัญชีที่ยืนยันสำหรับส่งอัตโนมัติ';
  el.append(line)
+}
+function noticeActions(el,a,job_id){
+ if(qaCandidate(job_id,a)||a.application_kind==='direct_contact'||a.submission_status!=='submitted'||a.owner_screening?.excluded||!/^JOB-[0-9]{8}-[A-F0-9]{12}$/.test(job_id))return;
+ const verified=tgStage(a)==='verified',info=a.curated_job_status,application_ref=a.application_ref;
+ const final=info&&['selected','released'].includes(info.kind)&&info.event_id;
+ if(verified&&!final)return;
+ const wrap=document.createElement('div'),output=document.createElement('p'),button=document.createElement('button');
+ wrap.className='jb-attachment';output.setAttribute('role','status');button.type='button';
+ const model=a.identity?.verified_model_record_id;
+ const automatic=!!model&&(['VERIFIED_LINE_MODEL','APPROVED_LINKED_MODEL'].includes(a.identity.identity_class)||a.identity.binding_source==='owner_decision'&&a.owner_decision?.decision==='bind_to_existing_model');
+ const action=verified?'resend_final':'invite_telegram',label=verified?'ส่งผลคัดเลือกอีกครั้งทาง Telegram':'ส่งคำเชิญเชื่อม Telegram ผ่าน LINE';
+ button.textContent=label;button.disabled=!verified&&!automatic;wrap.append(button);
+ if(!verified){
+   const copy=document.createElement('button');copy.type='button';copy.textContent='คัดลอกคำเชิญสำหรับ LINE';
+   const message='MMD · เชื่อม Telegram เพื่อรับผลคัดเลือกครับ\\nเปิดลิงก์ในเบราว์เซอร์เดิมที่ส่งใบสมัคร กด “ยืนยัน Telegram” แล้วกด Start ในแชตบอตภายใน 15 นาที ไม่ต้องสมัครใหม่ครับ\\nhttps://mmdbkk.com/j/'+job_id.slice(-12);
+   copy.onclick=async()=>{try{await navigator.clipboard.writeText(message);output.textContent='คัดลอกแล้ว · วางในแชต LINE ของผู้สมัครคนนี้'}catch{output.textContent=message}};
+   wrap.append(copy);
+   if(!automatic)output.textContent='ยังไม่ผูกบัญชี LINE ที่ยืนยันแล้ว · คัดลอกไปส่งในแชตเดิมได้';
+ }
+ button.onclick=async()=>{
+   if(button.disabled)return;
+   const name=a.applicant?.nickname||application_ref;
+   if(!window.confirm(label+' ให้ '+name+' เท่านั้น'+(verified?' · '+(info.kind==='selected'?'ลูกค้าเลือกแล้ว ยังไม่ยืนยันงาน':'ไม่ได้รับเลือกและคืนคิว'):'')+'?'))return;
+   button.disabled=true;output.textContent='กำลังตรวจบัญชีและสถานะล่าสุด…';
+   try{
+     const body={action,job_id,application_ref,operation_id:crypto.randomUUID(),...(verified?{kind:info.kind,event_id:info.event_id}:{})};
+     const response=await fetch(base+'/candidate-notice',{method:'POST',credentials:'same-origin',redirect:'error',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+     const data=await response.json();
+     output.textContent=response.ok&&data.ok&&data.state==='accepted'?(verified?'Telegram':'LINE')+' รับคำขอส่งแล้ว · ยังไม่ยืนยันว่าอ่านแล้ว':
+       data.state==='refresh_required'?'ส่งไม่ได้ · ตรวจผลล่าสุดหรือเปิดงานใหม่อีกครั้ง':'ยังยืนยันการส่งไม่ได้ · ตรวจแชตก่อนลองอีกครั้ง';
+   }catch{output.textContent='ยังยืนยันการส่งไม่ได้ · ตรวจแชตก่อนลองอีกครั้ง'}
+ };
+ wrap.append(output);el.append(wrap);
 }
 function selectionNotice(el,application){
  const info=application.curated_job_status;if(!info)return;
@@ -216,7 +249,7 @@ if(a.application_kind==='direct_contact'){const label=document.createElement('st
 const facts=[profile.age&&'อายุ '+profile.age+' ปี',profile.height_cm&&'สูง '+profile.height_cm+' ซม.',profile.weight_kg&&'หนัก '+profile.weight_kg+' กก.',profile.area&&'ย่าน '+profile.area,profile.available_at&&'พร้อม '+profile.available_at.replace('T',' ').replace('+07:00',' เวลาไทย'),profile.work_scope&&'ขอบเขตงาน '+profile.work_scope,profile.referral&&'ผู้แนะนำ '+profile.referral,profile.share_profile_consent===true?'ยินยอมให้เสนอโปรไฟล์แล้ว':'ตรวจความยินยอมก่อนเสนอโปรไฟล์'].filter(Boolean);
 const readiness=document.createElement('p');readiness.textContent=facts.join(' · ');el.append(readiness);
 if(typeof profile.customer_message==='string'&&profile.customer_message.trim()){const message=document.createElement('section');message.className='jb-customer-message';const label=document.createElement('strong');label.textContent='ข้อความถึงลูกค้า';const text=document.createElement('p');text.textContent=profile.customer_message;text.style.whiteSpace='pre-wrap';message.append(label,text);el.append(message)}
-telegramContact(el,a);selectionNotice(el,a);curatedStatus(el,a);
+telegramContact(el,a);selectionNotice(el,a);noticeActions(el,a,id);curatedStatus(el,a);
 const media=el.querySelector('.jb-media');for(const u of a.uploads||[]){const slot=Number(u.slot);if(!Number.isInteger(slot)||slot<1||slot>10)continue;const url=base+'/'+encodeURIComponent(id)+'/candidates/'+encodeURIComponent(a.application_ref)+'/media/'+slot;const caption=u.kind==='clip'?'คลิป':u.kind==='compcard'?'คอมการ์ด':'รูป '+slot;const figure=document.createElement('figure'),label=document.createElement('figcaption');label.textContent=caption;const node=document.createElement(u.kind==='clip'?'video':'img');if(u.kind==='clip'){node.controls=true;node.preload='metadata'}else{node.alt=caption;node.loading='lazy'}node.src=url;node.addEventListener('error',()=>{label.textContent=caption+' · เปิดไฟล์ไม่ได้ กรุณาลองใหม่หรือเข้าสู่ระบบอีกครั้ง'});const link=document.createElement('a');link.href=url;link.target='_blank';link.rel='noopener';link.textContent='เปิด'+caption+'ขนาดเต็ม';figure.append(node,label,link);media.append(figure)}addScreeningButton(el,d.job,a);if(hidden)excludedCards.push(el);else box.append(el);cards.push({element:el,application:a})}if(excludedCards.length){const tray=document.createElement('details'),summary=document.createElement('summary');tray.className='jb-attachment';tray.dataset.jbExcluded='true';summary.textContent='คัดออกแล้ว · '+excludedCards.length+' คน';tray.append(summary,...excludedCards);box.append(tray)}peopleNav(people);root.dispatchEvent?.(new CustomEvent('mmd-job-board-candidates-ready',{detail:{job:d.job,cards}}));if(!submitted.length)box.textContent='ยังไม่มีผู้ส่งข้อมูลสำหรับงานนี้'}catch(e){if(sequence===loadSequence)q('#jb-status').textContent=e.message}}
 if(q('#jb-brief-form'))q('#jb-brief-form').onsubmit=saveBrief;
 if(q('#jb-close'))q('#jb-close').onclick=closeJob;
