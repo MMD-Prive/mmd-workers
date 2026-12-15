@@ -142,7 +142,7 @@ test('actual owner review script renders contact attachments with literal filena
  const controls=Object.fromEntries(['#jb-jobs','#jb-status','#jb-select','#jb-more','#jb-search','#jb-id','#jb-results','#jb-shortlist','#jb-shortlist-status','#jb-shortlist-next','#jb-shortlist-count'].map(id=>[id,new Node('div')]));
  controls['#jb-results'].onAppend=()=>{if(controls['#jb-results'].children.length)complete();};
  const root={querySelector:selector=>controls[selector]},document={getElementById:id=>id==='jb-review'?root:null,createElement:tag=>new Node(tag)};
- const fetch=async(url,options)=>{assert.equal(url,'/v1/admin/jobs/broadcast/JOB-TEST-ONE/candidates?page=1');assert.equal(options.credentials,'same-origin');assert.equal(options.cache,'no-store');return Response.json({ok:true,job:{id:'JOB-TEST-ONE',public:{title:'Test job'}},candidates:[f.application],next_cursor:null});};
+ const fetch=async(url,options)=>{assert.equal(url,'/v1/admin/jobs/broadcast/JOB-TEST-ONE/candidates?page=1&owner_review=1');assert.equal(options.credentials,'same-origin');assert.equal(options.cache,'no-store');return Response.json({ok:true,job:{id:'JOB-TEST-ONE',public:{title:'Test job'}},candidates:[f.application],next_cursor:null});};
  const script=jobBoardCandidateReview().match(/<script>([\s\S]*)<\/script>/)[1];
  new Function('document','fetch','location',script)(document,fetch,{search:'?job_id=JOB-TEST-ONE'});
  await rendered;
@@ -456,10 +456,10 @@ test('owner review labels are persisted separately from listing, protected from 
  assert.equal((await post({...body,status:'closed'})).status,400);
  const result=await (await post(body)).json();assert.equal(result.ok,true);assert.equal(result.owner_review.kind,'qa');
  assert.equal((await post(body)).status,409);
- const list=await (await handleAdminBroadcastRead(new Request('https://mmdbkk.com/v1/admin/jobs/broadcast?limit=50'),admin,actor)).json();
+ const list=await (await handleAdminBroadcastRead(new Request('https://mmdbkk.com/v1/admin/jobs/broadcast?limit=50&owner_review=1'),admin,actor)).json();
  assert.equal(list.jobs[0].owner_review.completion,'completed');
  assert.equal(list.jobs[0].status,'published');assert.equal(f.rows.get('public-job-board/v2/jobs/JOB-TEST-ONE.json'),original);
- const data=await (await f.read('?page=1')).json();assert.equal(data.job.owner_review.revision,result.owner_review.revision);
+ const data=await (await f.read('?page=1&owner_review=1')).json();assert.equal(data.job.owner_review.revision,result.owner_review.revision);
  const changed=await (await post({kind:'real',completion:'in_progress',expected_revision:result.owner_review.revision})).json();
  assert.equal(changed.owner_review.kind,'real');assert.equal(changed.owner_review.completion,'in_progress');
 });
@@ -491,4 +491,16 @@ test('overview opens automatically, shows scoped counts and test filter, then op
   assert.equal(q('#jb-overview').hidden,true);assert.equal(q('#jb-review-kind').value,'real');assert.equal(q('#jb-review-completion').value,'in_progress');
   q('#jb-back').click();assert.equal(q('#jb-overview').hidden,false);assert.equal(errors.length,0);
  }finally{dom.window.close();}
+});
+
+test('dashboard metadata opt-in does not change matching reads; inaccessible metadata cannot block applicants',async()=>{
+ const f=fixture(),bucket=f.env.PUBLIC_ACCESS_EVIDENCE,original=bucket.get;let reviewReads=0;
+ bucket.get=async(key,...args)=>{if(key.includes('/owner-review/')){reviewReads++;throw Error('fixture metadata unavailable');}return original(key,...args);};
+ const admin={PUBLIC_JOB_BOARD_WORKER:{fetch:r=>handlePublicJobBoardV2Request(r,f.env)}};
+ const actor={id:'owner',role:'owner'},list=async(query)=>handleAdminBroadcastRead(new Request('https://mmdbkk.com/v1/admin/jobs/broadcast?limit=50'+query),admin,actor);
+ const legacy=await (await f.read('?page=1')).json();assert.equal(legacy.ok,true);assert.equal(legacy.candidates.length,1);assert.equal(Object.hasOwn(legacy.job,'owner_review'),false);
+ const listing=await (await list('')).json();assert.equal(listing.ok,true);assert.equal(Object.hasOwn(listing.jobs[0],'owner_review'),false);
+ const summary=await (await f.read('?page=1&summary=1')).json();assert.equal(summary.counts.applications,1);assert.equal(reviewReads,0);
+ const dashboard=await (await f.read('?page=1&owner_review=1')).json();assert.equal(dashboard.ok,true);assert.equal(dashboard.candidates.length,1);assert.equal(dashboard.job.owner_review_unavailable,true);assert.equal(Object.hasOwn(dashboard.job,'owner_review'),false);
+ const board=await (await list('&owner_review=1')).json();assert.equal(board.ok,true);assert.equal(board.jobs[0].owner_review_unavailable,true);assert.equal(reviewReads,2);assert.equal(f.writes(),0);
 });
