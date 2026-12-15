@@ -253,19 +253,27 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
     const choose = step(grid, "1", "เลือกคำสั่งที่จะตรวจ");
     const trial = add(choose,"details");
     add(trial,"summary","จำลองเลือกงาน A / C · #3552");
-    add(trial,"p","C มัดจำ · บัญชีหลัก / A ยอดคงเหลือ · บัญชีที่สอง · ใช้หลักฐาน QA · ไม่ส่ง LINE ไม่รับเงินจริง ไม่นับใน 13 เคส","mqa__hint");
+    add(trial,"p","C มัดจำ · บัญชีหลัก / A ยอดคงเหลือ · บัญชีที่สอง · หลักฐาน QA อายุไม่ถึง 30 นาที · ไม่ส่ง LINE ไม่รับเงินจริง ไม่นับใน 13 เคส","mqa__hint");
     const jobButtons = add(trial,"div");
     const jobLog = add(trial,"div");
     jobLog.setAttribute("aria-live","polite");
     const reports = new Map();
     let sequence = 0;
+    let expiryTimer;
+    function clearExpiry(){
+      clearTimeout(expiryTimer);
+      expiryTimer=undefined;
+    }
     function resetTrial(){
+      clearExpiry();
       sequence++; reports.clear(); jobLog.replaceChildren();
       for(const b of jobButtons.children)b.disabled=false;
     }
     if(dialog)dialog.addEventListener("close",resetTrial);
     async function jobTurn(qaJob,text) {
       const turn = ++sequence;
+      clearExpiry();
+      const started = Date.now();
       for(const b of jobButtons.children)b.disabled=true;
       jobLog.replaceChildren();
       add(jobLog,"p","กำลังตรวจหลักฐาน QA-" + qaJob);
@@ -275,7 +283,15 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
         if(turn!==sequence)return;
         if(data.mode!=="job_simulation"||data.qaJob!==qaJob||data.send_enabled!==false||
             data.production_write!==false||!data.answer)throw Error();
+        const remaining = data.remainingMs - Math.max(0,Date.now()-started);
+        if(!Number.isSafeInteger(data.remainingMs)||data.remainingMs>1800000||remaining<=0)throw Error();
         reports.set(qaJob,data.reportedAt);
+        expiryTimer=setTimeout(()=>{
+          if(turn!==sequence)return;
+          jobLog.replaceChildren();
+          add(jobLog,"p","หลักฐาน QA-"+qaJob+" หมดอายุแล้ว กรุณาเลือกงานอีกครั้งเพื่อตรวจหลักฐานใหม่");
+        },remaining);
+        expiryTimer?.unref?.();
         jobLog.replaceChildren();
         const command = qaJob==="A"?"ชำระส่วนที่เหลือ":"มัดจำงาน";
         const stage = {qa_job_due:"รอชำระ",qa_job_review:"รอตรวจสลิป",qa_job_confirmed:"ตรวจแล้ว"};

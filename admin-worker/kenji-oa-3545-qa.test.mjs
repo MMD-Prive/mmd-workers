@@ -118,14 +118,37 @@ test("refuse wrong actor, mismatched jobs, incomplete evidence and extraneous in
   assert.equal((await trial(bad)(input)).status,409);
 });
 
-test("isolated buttons: A report holds A, not C; reset never records LINE evidence",async()=>{
+for(const [qaJob,text] of [["A","ชำระส่วนที่เหลือ"],["C","มัดจำงาน"]]){
+ test(qaJob+" server evidence TTL: [0, 30min), independent of reportedAt",async t=>{
+   const now=Date.now();
+   t.mock.method(Date,"now",()=>now);
+   const input={qaJob,text,reportedAt:null};
+   for(const age of [0,1799999,-1,1800000,1800001]){
+     const call=trial({at:new Date(now-age).toISOString()});
+     const res=await call(input),data=await res.json();
+     if(age>=0&&age<1800000){
+       assert.equal(res.status,200);assert.equal(data.action,"ดูยอดงานจอง");
+       assert.equal(data.remainingMs,1800000-age);
+     }else{
+       assert.equal(res.status,409);assert.deepEqual(data,{ok:false,error:"qa_job_not_proven"});
+       assert.equal((await call({...input,text:"ส่งสลิปแล้ว",reportedAt:now})).status,409);
+     }
+   }
+   for(const at of [null,"invalid",undefined])assert.equal((await trial({at})(input)).status,503);
+ });
+}
+test("isolated buttons: A report holds A, not C; reset never records LINE evidence",async t=>{
+ const now=Date.now();t.mock.method(Date,"now",()=>now);
+ let expiry;
+ t.mock.method(globalThis,"setTimeout",(fn,delay)=>{expiry={fn,delay};return expiry});
+ t.mock.method(globalThis,"clearTimeout",()=>{expiry=null});
  const root={children:[]};
  function add(parent,tag,text){
   const node={tag,text,children:[],setAttribute(){},replaceChildren(){this.children=[]}};
   parent.children.push(node);return node;
  }
  const button=(parent,text,click)=>Object.assign(add(parent,"button",text),{click});
- const post=trial();
+ const post=trial({at:new Date(now-1799999).toISOString()});
  const call=async options=>(await post(JSON.parse(options.body))).json();
  // Execute only the static, local trial UI with a minimal DOM and no network.
  new Function(KENJI_OA_QA_SCRIPT);
@@ -134,6 +157,14 @@ test("isolated buttons: A report holds A, not C; reset never records LINE eviden
  const nodes=()=>root.children.flatMap(function walk(n){return [n,...n.children.flatMap(walk)]});
  const click=async label=>nodes().find(n=>n.text===label).click();
  const seen=label=>nodes().some(n=>n.text===label);
+ await click("A · ยอดคงเหลือ");
+ assert.equal(expiry.delay,1);
+ const oldTimer=expiry;
+ await click("C · มัดจำ");
+ oldTimer.fn();
+ assert.ok(seen("ส่งสลิปแล้ว"));
+ expiry.fn();
+ assert.ok(!seen("ส่งสลิปแล้ว")&&!seen("ปุ่มตัวอย่าง: ดูยอดงานจอง"));
  await click("A · ยอดคงเหลือ");
  await click("ส่งสลิปแล้ว");
  await click("ถามยอดงานนี้อีกครั้ง");

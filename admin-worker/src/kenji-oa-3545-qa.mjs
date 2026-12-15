@@ -76,9 +76,11 @@ async function previewJob(req,actor,env,input) {
  const row=(await evidence.json()).rows.find(r=>r.id===id)?.result;
  const now=Date.now();
  // maskRef("QA-H-A-final" / "QA-M-C-deposit") from isolated QA evidence v1.
+ const observedAt=Date.parse(row?.at);
+ const remainingMs=30*60*1000-(now-observedAt);
  const expectedRef=qaJob==="A"?"QA#933528cbffed49dd":"QA#f81da2fd78d3c46b";
  if(!row||row.account!==(qaJob==="A"?"secondary":"primary")||row.login!=="session_verified"||row.httpStatus!==200||
-    row.refs.length!==1||row.refs[0]!==expectedRef||Date.parse(row.at)>now||
+    row.refs.length!==1||row.refs[0]!==expectedRef||!Number.isFinite(observedAt)||observedAt>now||remainingMs<=0||
     !["qa_job_due","qa_job_review","qa_job_confirmed"].includes(row.reason)||
     row.outcome!==(row.reason==="qa_job_confirmed"?"pass":"observed"))
    return json({ok:false,error:"qa_job_not_proven"},409);
@@ -92,7 +94,7 @@ async function previewJob(req,actor,env,input) {
  if(!["job_history","reported"].includes(result.choice)||!result.message)return json({ok:false},409);
  const message=result.message;
  return json({ok:true,mode:"job_simulation",send_enabled:false,production_write:false,
-   qaJob,at:row.at,reason:row.reason,reportedAt:text===command?reportedAt:now,
+   qaJob,at:row.at,remainingMs,reason:row.reason,reportedAt:text===command?reportedAt:now,
    answer:message.type==="text"?message.text:message.contents.body.contents[1].text,
    action:message.type==="text"?null:message.contents.footer.contents[0].action.label});
 }
