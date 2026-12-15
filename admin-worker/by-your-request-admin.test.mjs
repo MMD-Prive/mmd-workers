@@ -35,16 +35,16 @@ async function listStory(e, query = '') {
   assert.equal(response.status, 200);
   return response.json();
 }
-test('shows exact authoritative Per Rename and searches customer name without writing identity', async () => {
+test('shows Per Rename without its date suffix and preserves searchable raw identity', async () => {
   const row = requestRow('recRequest1', {canonical_client_id:clientId,line_user_id:lineUserId});
   const e = storyEnv([row], [indexRow('คุณทดสอบ 8 สค 68')], [{id:clientId,fields:{'Client Name':'Canonical fixture','LINE User ID':lineUserId}}]);
-  const body = await listStory(e,'?q='+encodeURIComponent('คุณทดสอบ'));
+  const body = await listStory(e,'?q='+encodeURIComponent('คุณทดสอบ 8 สค 68'));
   assert.equal(body.total,1);
   assert.equal(body.items[0].customer_identity.per_rename,'คุณทดสอบ 8 สค 68');
   assert.equal(body.items[0].customer_identity.state,'per_rename');
   assert.equal(body.items[0].customer_identity.source,'line_ofc_per_rename_linked_client');
   assert.equal(body.items[0].display_identity.state,'verified_per_rename');
-  assert.equal(body.items[0].display_identity.name,'คุณทดสอบ 8 สค 68');
+  assert.equal(body.items[0].display_identity.name,'คุณทดสอบ');
   assert.ok(e.calls.every(call=>call.method==='GET'));
   assert.equal(e.calls.filter(call=>call.url.includes('tblwn6I9VWie5d7Ui')).length,1);
 });
@@ -82,7 +82,7 @@ test('historical source, quote, filename label and missing evidence survive with
   assert.equal(body.items[0].customer_identity.state,'unknown');
   assert.equal(body.items[0].customer_identity.per_rename,null);
   assert.equal(body.items[0].historical_provenance.export_name_hint,'ชื่อทดสอบ 8 สค 68');
-  assert.deepEqual(body.items[0].display_identity,{name:'ชื่อทดสอบ 8 สค 68',state:'line_export_pending',source:'historical_provenance.source_ref',export_name:'ชื่อทดสอบ 8 สค 68'});
+  assert.deepEqual(body.items[0].display_identity,{name:'ชื่อทดสอบ',state:'line_export_pending',source:'historical_provenance.source_ref',export_name:'ชื่อทดสอบ 8 สค 68',export_display_name:'ชื่อทดสอบ'});
   assert.equal(body.items[0].historical_provenance.query,'ข้อความต้นฉบับ');
   assert.equal(body.items[0].historical_provenance.conversation_date,'2025-07-28T12:36:15Z');
   assert.equal(body.items[0].missing_original,true);
