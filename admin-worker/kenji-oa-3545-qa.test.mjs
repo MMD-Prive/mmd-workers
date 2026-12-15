@@ -43,3 +43,77 @@ test("QA enhances the existing shell, preserves route identity and skips non-HTM
  const original=new Response("{}",{headers:{"content-type":"application/json"}});
  assert.equal(await attachMembershipQa(original),original);
 });
+
+import { KENJI_OA_QA_SCRIPT } from "./src/kenji-oa-3545-qa-ui.mjs";
+const slots="signup-entry line-login sigil-login signup-quote signup-start renewal-entry renewal-read renewal-sample status-entry status-page membership-read renewal-offer payment-entry payment-center job-deposit job-final blackcard-status blackcard-choice coupons renewal-tracking".split(" ");
+function trial(change={}) {
+ const rows=slots.map(id=>({id,label:id,result:id.startsWith("job-")?{
+  schema:"kenji-payment-qa-evidence-v1",environment:"isolated_qa",at:new Date().toISOString(),
+  workerVersion:null,account:"primary",login:"session_verified",outcome:"observed",reason:"qa_job_due",
+  refs:[id==="job-final"?"QA#89dd7426fb6bccce":"QA#144685e3fd4b4460"],httpStatus:200,...change
+ }:null}));
+ const env={KENJI_PAYMENT_QA_EVIDENCE:{read:async()=>({ok:true,environment:"isolated_qa",source:"server_observation",
+ paymentAuthority:false,targetPages:22,inventoryVerified:false,rows,checkpointCount:rows.length})}};
+ return async (body,actor=owner)=>handleMembershipQa(new Request(base,{method:"POST",
+ headers:{origin:"https://mmdbkk.com","content-type":"application/json"},body:JSON.stringify(body)}),actor,env);
+}
+for(const [qaJob,text] of [["A","ชำระส่วนที่เหลือ"],["C","มัดจำงาน"]]){
+ test(qaJob+" selection, report, repeat and pending evidence",async()=>{
+  const call=trial(),input={qaJob,text,reportedAt:null};
+  const first=await (await call(input)).json();
+  assert.equal(first.action,"ดูยอดงานจอง");
+  assert.equal(previewMembershipSource(text).choice,"wait_job");
+  assert.match(previewMembershipSource(text,{canReviewJobs:true}).message.contents.footer.contents[0].action.uri,/view=job_history$/);
+  for(const phrase of ["ส่งสลิปแล้ว","โอนแล้ว"]){
+   const receipt=await (await call({...input,text:phrase})).json();
+   const next=await (await call({...input,reportedAt:receipt.reportedAt})).json();
+   for(const item of [receipt,next]){
+    assert.equal(item.action,null);
+    assert.match(item.answer,/ไม่ต้องโอนซ้ำ/);
+    assert.deepEqual([item.mode,item.send_enabled,item.production_write],["job_simulation",false,false]);
+    assert.doesNotMatch(JSON.stringify(item),/https?:|QA#|บาท|payment_ref/);
+   }
+  }
+  const pending=trial({reason:"qa_job_review"});
+  assert.equal((await (await pending({...input,reportedAt:Date.now()-1900000})).json()).action,null);
+  assert.equal((await (await trial({reason:"qa_job_confirmed",outcome:"pass"})(input)).json()).action,null);
+ });
+}
+test("refuse wrong actor, mismatched jobs, incomplete evidence and extraneous input",async()=>{
+ const input={qaJob:"A",text:"ชำระส่วนที่เหลือ",reportedAt:null};
+ assert.equal((await trial()(input,{id:"staff",role:"staff"})).status,403);
+ for(const bad of [{qaJob:"C"},{qaJob:"Z"},{amount:10},{reportedAt:1e16},{text:"ยังไม่โอน"}])
+  assert.equal((await trial()({...input,...bad})).status,400);
+ for(const bad of [{account:"secondary"},{refs:[]},{refs:["QA#144685e3fd4b4460"]},{login:"unknown"},{outcome:"blocked"},{httpStatus:403}])
+  assert.equal((await trial(bad)(input)).status,409);
+});
+
+test("isolated buttons: A report holds A, not C; reset never records LINE evidence",async()=>{
+ const root={children:[]};
+ function add(parent,tag,text){
+  const node={tag,text,children:[],setAttribute(){},replaceChildren(){this.children=[]}};
+  parent.children.push(node);return node;
+ }
+ const button=(parent,text,click)=>Object.assign(add(parent,"button",text),{click});
+ const post=trial();
+ const call=async options=>(await post(JSON.parse(options.body))).json();
+ // Execute only the static, local trial UI with a minimal DOM and no network.
+ new Function(KENJI_OA_QA_SCRIPT);
+ const script=KENJI_OA_QA_SCRIPT.slice(KENJI_OA_QA_SCRIPT.indexOf("const trial ="),KENJI_OA_QA_SCRIPT.indexOf("const caseLabel ="));
+ new Function("choose","add","button","dialog","call",script)(root,add,button,null,call);
+ const nodes=()=>root.children.flatMap(function walk(n){return [n,...n.children.flatMap(walk)]});
+ const click=async label=>nodes().find(n=>n.text===label).click();
+ const seen=label=>nodes().some(n=>n.text===label);
+ await click("A · ยอดคงเหลือ");
+ await click("ส่งสลิปแล้ว");
+ await click("ถามยอดงานนี้อีกครั้ง");
+ assert.ok(seen("ไม่มีปุ่มชำระเงิน"));
+ await click("C · มัดจำ");
+ assert.ok(seen("ปุ่มตัวอย่าง: ดูยอดงานจอง"));
+ await click("A · ยอดคงเหลือ");
+ assert.ok(seen("ไม่มีปุ่มชำระเงิน"));
+ await click("เริ่มจำลองใหม่");
+ await click("A · ยอดคงเหลือ");
+ assert.ok(seen("ส่งสลิปแล้ว"));
+ assert.ok(!nodes().some(n=>n.tag==="a"));
+});

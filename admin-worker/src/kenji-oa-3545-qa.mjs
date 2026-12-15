@@ -1,4 +1,4 @@
-import {oaMembershipChoice,oaMembershipDecision,oaMembershipGrant,oaMembershipMessage} from "../../member-dashboard-chat-worker/src/kenji-oa-membership.mjs";
+import {oaMembershipChoice,oaMembershipDecision,oaMembershipGrant,oaMembershipMessage,hasPaymentReport} from "../../member-dashboard-chat-worker/src/kenji-oa-membership.mjs";
 
 import {readKenjiPaymentQaEvidence} from "./kenji-payment-qa-evidence.mjs";
 import { KENJI_OA_QA_CSS, KENJI_OA_QA_SCRIPT } from "./kenji-oa-3545-qa-ui.mjs";
@@ -32,9 +32,12 @@ const cases=[
  ["C4","คำตอบซ้ำและจำนวนปุ่ม",[],"ข้อความใหม่ได้หนึ่งคำตอบ ไม่ส่งซ้ำต่อ webhook เดิม; ปุ่มตรง URL ไม่ไป QA/checkout โดยตรง"]
 ];
 
-export function previewMembershipSource(text) {
+export function previewMembershipSource(text, simulation=null) {
   const event={type:"message",source:{type:"user"},message:{type:"text",text}};
-  const choice=oaMembershipChoice(event,fixtureEnv);
+  let choice=oaMembershipChoice(event,fixtureEnv);
+  if (["deposit","balance"].includes(choice)) {
+    choice=simulation?.hold ? "reported" : simulation?.canReviewJobs===true ? "job_history" : "wait_job";
+  }
   const decision=choice?oaMembershipDecision(choice):null;
   const grant=decision?oaMembershipGrant(fixtureEnv,decision):"";
   const message=grant?oaMembershipMessage(fixtureEnv,{membershipChoice:grant,text:decision.text},decision.text):null;
@@ -60,6 +63,39 @@ export function membershipQaSuite(){
 }
 
 const json=(body,status=200)=>Response.json(body,{status,headers:{"cache-control":"private, no-store","referrer-policy":"no-referrer"}});
+// A read-only replay of an Owner-visible QA observation, never a payment authority.
+async function previewJob(req,actor,env,input) {
+ const {qaJob,text,reportedAt}=input;
+ if(!["A","C"].includes(qaJob)||Object.keys(input).length!==3||
+    !(reportedAt===null||Number.isSafeInteger(reportedAt)))return json({ok:false},400);
+ const command=qaJob==="A"?"ชำระส่วนที่เหลือ":"มัดจำงาน";
+ if(![command,"ส่งสลิปแล้ว","โอนแล้ว"].includes(text))return json({ok:false},400);
+ const evidence=await readKenjiPaymentQaEvidence(new Request(new URL("?view=payment-evidence",req.url)),actor,env);
+ if(!evidence.ok)return evidence;
+ const id=qaJob==="A"?"job-final":"job-deposit";
+ const row=(await evidence.json()).rows.find(r=>r.id===id)?.result;
+ const now=Date.now();
+ // maskRef("QA-A-final" / "QA-C-deposit") from isolated QA evidence v1.
+ const expectedRef=qaJob==="A"?"QA#89dd7426fb6bccce":"QA#144685e3fd4b4460";
+ if(!row||row.account!=="primary"||row.login!=="session_verified"||row.httpStatus!==200||
+    row.refs.length!==1||row.refs[0]!==expectedRef||Date.parse(row.at)>now||
+    !["qa_job_due","qa_job_review","qa_job_confirmed"].includes(row.reason)||
+    row.outcome!==(row.reason==="qa_job_confirmed"?"pass":"observed"))
+   return json({ok:false,error:"qa_job_not_proven"},409);
+ // An untrusted timestamp can only suppress a simulated action, never enable one.
+ if(reportedAt!==null&&(reportedAt<0||reportedAt>now))return json({ok:false},400);
+ const report=oaMembershipDecision("reported",reportedAt??now);
+ const matrix={conversation_stage:row.reason==="qa_job_review"?"awaiting_payment_verification":"",
+   payload_json:{rich_menu_v1:reportedAt===null?null:report.rich_menu_state}};
+ const hold=row.reason==="qa_job_confirmed"||hasPaymentReport({matrix},now);
+ const result=previewMembershipSource(text,{hold,canReviewJobs:true});
+ if(!["job_history","reported"].includes(result.choice)||!result.message)return json({ok:false},409);
+ const message=result.message;
+ return json({ok:true,mode:"job_simulation",send_enabled:false,production_write:false,
+   qaJob,at:row.at,reason:row.reason,reportedAt:text===command?reportedAt:now,
+   answer:message.type==="text"?message.text:message.contents.body.contents[1].text,
+   action:message.type==="text"?null:message.contents.footer.contents[0].action.label});
+}
 export async function handleMembershipQa(req,actor,env={}){
  if(new URL(req.url).searchParams.has("view"))return readKenjiPaymentQaEvidence(req,actor,env);
  if(!actor?.id) return json({ok:false,error:"unauthorized"},401);
@@ -69,6 +105,7 @@ export async function handleMembershipQa(req,actor,env={}){
  if(req.headers.get("origin")!==new URL(req.url).origin || !/^application\/json(?:;|$)/i.test(req.headers.get("content-type")||"")) return json({ok:false,error:"same_origin_json_required"},403);
  let payload;
  try{const body=await req.text();if(body.length>1024) return json({ok:false,error:"input_too_long"},400);payload=JSON.parse(body);}catch{return json({ok:false,error:"invalid_json"},400);}
+ if(payload && Object.hasOwn(payload,"qaJob"))return previewJob(req,actor,env,payload);
  if(!payload || typeof payload.text!=="string" || !payload.text.trim() || payload.text.length>80 || Object.keys(payload).some(k=>k!=="text")) return json({ok:false,error:"invalid_text"},400);
  return json({ok:true,mode:"source_preview",send_enabled:false,production_write:false,result:previewMembershipSource(payload.text)});
 }
