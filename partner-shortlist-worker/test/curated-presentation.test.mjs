@@ -2548,3 +2548,28 @@ test("revoking after customer activity never offers reissue", async () => {
   assert.equal(revoked.item.can_reissue,undefined);
   assert.equal((await f.owner({action:"reissue",record_id:RECORD,expected_revision:revoked.item.revision,candidates:f.specs})).status,409);
 });
+
+test("curated reissue accepts large short-form originals up to 25 MiB, checks digests and rejects larger streams", async () => {
+  for (const [size, expected] of [[13*1024*1024,201],[25*1024*1024,201],[25*1024*1024+1,413],[11*1024*1024,409]]) {
+    const f=await fixture(); bindOwnerRequest(f);
+    const first=await create(f,{participants:f.participants.slice(0,1), candidates:f.specs.slice(0,1)});
+    await jsonResponse(await f.owner({action:"revoke",record_id:RECORD}));
+    const image=new Uint8Array(size); image.set(jpeg);
+    const row=f.rows[1];
+    if(expected!==409) row.uploads[0].sha256=await hash(image);
+    await f.saveRow(row);
+    const fetchAdmin=f.env.ADMIN.fetch;
+    f.env.ADMIN.fetch=async request=>new URL(request.url).pathname.endsWith("/media/1")
+      ? new Response(image,{headers:{"content-type":"image/jpeg"}}) : fetchAdmin(request);
+    const result=await f.owner({action:"reissue",record_id:RECORD,expected_revision:2,candidates:f.specs.slice(1,2)});
+    const body=await jsonResponse(result,expected);
+    if(expected===201) {
+      assert.equal(body.item.models[0].application_ref,row.application_ref);
+      assert.deepEqual(body.item.models[0].slots,[1]);
+      await viewFor(f,invitationDetails(body.invitations[0]));
+    } else {
+      assert.equal(body.error,expected===413?"body_too_large":"photo_source_changed");
+      assert.equal((await storedFor(f,first.links[0].id)).state,"revoked");
+    }
+  }
+});
