@@ -30,13 +30,24 @@ function setup(t){
    storage.set('qa-job-simulation/v1/'+owner+'/'+ref+'.json',{size:500,etag:'sample',json:async()=>row});
  }
  t.mock.method(globalThis,'fetch',async(url,opts)=>{
-   assert.ok(url.startsWith(base));assert.equal(opts.redirect,'error');
+   assert.ok(url.startsWith(base));assert.equal(opts.redirect,'manual');
    const [table,record]=url.slice(base.length).split('?')[0].split('/');
    if(opts.method==='GET'){
     if(record)return Response.json(db[table].find(r=>r.id===record));
-    const formula=new URL(url).searchParams.get('filterByFormula');
-    const [,key,value]=formula.match(/^\{([^}]+)\}='([^']+)'$/);
-    return Response.json({records:db[table].filter(x=>x.fields[key]===value)});
+    const params=new URL(url).searchParams;
+    const formula=params.get('filterByFormula');
+    assert.ok(!('cache' in opts));
+    assert.ok(!opts.body);
+    const fields=params.getAll('fields[]');
+    assert.ok(fields.length>0);
+    const max=Number(params.get('maxRecords'));
+    assert.ok(max===2||max===3);
+    if(db.block===table)return new Response('private detail',{status:403});
+    if(db.redirect===table)return new Response(null,{status:302});
+    const [,key,value]=formula.match(/^\{([^}]+)\}="([^"]+)"$/);
+    return Response.json({records:db[table].filter(x=>x.fields[key]===value).slice(0,max).map(x=>({
+      id:x.id,fields:Object.fromEntries(Object.entries(x.fields).filter(([k])=>fields.includes(k)))
+    }))});
    }
    assert.equal(table,payments);assert.equal(opts.method,'PATCH');
    const {fields}=JSON.parse(opts.body);
@@ -78,3 +89,32 @@ for(const change of [{Amount:1},{'QA Member':[]},{'Job Session':[]},{environment
   Object.assign(db[payments].find(x=>x.fields.job_id==='QA-C').fields,change);
   assert.equal((await run(m,'C')).status,503);assert.equal(writes.length,0);
  });
+for(const [table,code] of [['tblRxTSGFu6QZsZge','M'],['tblZU6gaBh7FDaCeB','S'],[payments,'P']]){
+ test('no write or response leak on '+code+' refusal',async t=>{
+  const {db,run,writes}=setup(t);
+  db.block=table;
+  const res=await run(m,'C');
+  assert.equal(res.status,503);
+  const html=await res.text();
+  assert.ok(html.includes('QA-'+code+'-403'));
+  assert.doesNotMatch(html,/private detail|<form|recTest/);
+  assert.deepEqual(writes,[]);
+ });
+}
+test('duplicate final rows and redirects fail closed',async t=>{
+ const {db,run,writes}=setup(t);
+ db.redirect=payments;
+ assert.match(await (await run(h,'A')).text(),/QA-P-HTTP/);
+ delete db.redirect;
+ db[payments].push(db[payments].find(x=>x.fields.payment_stage==='final'));
+ assert.match(await (await run(h,'A')).text(),/QA-P-ROWS/);
+ assert.deepEqual(writes,[]);
+});
+test('missing review slip blocks the form even for a valid bill',async t=>{
+ const {run,storage,writes}=setup(t);
+ storage.clear();
+ const res=await run(h,'A');
+ assert.equal(res.status,503);
+ assert.match(await res.text(),/QA-SLIP/);
+ assert.deepEqual(writes,[]);
+});
