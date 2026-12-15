@@ -50,7 +50,7 @@ export function assemble(base,p,raw=read('delta.json')){
   execFileSync(process.execPath,['--input-type=module','--check'],{input:code,stdio:['pipe','ignore','ignore']});
   return {code,map};
 }
-function modules(a,id,withMap){
+export function modules(a,id,withMap){
   assert.equal(a.id,id);assert.equal(a.main_module,'worker.js');
   assert.equal(a.modules.length,withMap?2:1);
   assert(!a.sourcemaps?.length);
@@ -58,6 +58,17 @@ function modules(a,id,withMap){
   assert.equal(parts.get('worker.js')?.content_type,'application/javascript+module');
   if(withMap)assert.equal(parts.get(mapName)?.content_type,'application/source-map');
   return name=>Buffer.from(parts.get(name).content_base64,'base64');
+}
+// Only the top-level empty array added by the version readback is optional.
+export function mapReadback(bytes){
+  const map=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+  assert(map && typeof map==='object' && !Array.isArray(map));
+  const raw=sha(bytes), original=sha(canonical(map));
+  if(Object.hasOwn(map,'sourcesContent')){
+    assert.deepEqual(map.sourcesContent,[]);
+    delete map.sourcesContent;
+  }
+  return {map_raw_sha256:raw,map_original_canonical_sha256:original,map_canonical_sha256:sha(canonical(map))};
 }
 export function checkContext(e){
   assert.equal(e.GITHUB_REPOSITORY,'MMD-Prive/mmd-workers');
@@ -119,7 +130,7 @@ export async function run(p,{call,approve,save,delta}){
   receipt.map_raw_sha256=sha(after(mapName));
   stage('readback-unverified');
   assert.equal(receipt.entry_sha256,p.candidate_sha256);
-  receipt.map_canonical_sha256=sha(canonical(JSON.parse(after(mapName))));
+  Object.assign(receipt,mapReadback(after(mapName)));
   assert.equal(receipt.map_canonical_sha256,p.source_map.canonical_sha256);
   await checkActive(uploaded.id);await config(v);
   stage('verified-not-promoted');
