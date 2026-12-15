@@ -1,0 +1,203 @@
+{
+  "schema": "mmd.owned_job_3552.reviewed_source.v1",
+  "base_main": "cfff7ffcd5fbe3ae1484e7a98fe2eece315bc67c",
+  "base_tree": "50b911323a138f954fd84a70aa429738f8a84e6b",
+  "upstream_pr": 3552,
+  "upstream_base": "15062dff43c808b9cd48e617ae8da05e8349c8b0",
+  "upstream_head": "0bdb9b389f366cdee98a408ae878b63561ba216d",
+  "files": [
+    {
+      "path": "member-dashboard-chat-worker/src/kenji-category-turn.mjs",
+      "baseline_blob": "37aa225485d40c70383c3f56047a8dda1b671879",
+      "git_blob": "a52d2f611033765b2ad21b0be63c7e9ca0ac0137",
+      "sha256": "d6cb5ca0765e70d701d6ede4e090ef688c060530d695d5487776442e62b12e03",
+      "bytes": 16520,
+      "upstream_3552_blob": "a52d2f611033765b2ad21b0be63c7e9ca0ac0137",
+      "exact_upstream_3552": true
+    },
+    {
+      "path": "member-dashboard-chat-worker/src/kenji-line-continuity-runtime.mjs",
+      "baseline_blob": "94f26b75e747d167124eee785852e69caeec074b",
+      "git_blob": "69f5f1961b1250b165c74b4bb499b305df107c65",
+      "sha256": "16c565e3e538215bcc8897c257a1d30f9556da97b35d09d4ad909da6b2d54ae2",
+      "bytes": 36684,
+      "upstream_3552_blob": "69f5f1961b1250b165c74b4bb499b305df107c65",
+      "exact_upstream_3552": true
+    },
+    {
+      "path": "member-dashboard-chat-worker/src/kenji-oa-membership.mjs",
+      "baseline_blob": "3693b91f84d90ec18f7fe2a42e064cd3ccbdffe0",
+      "git_blob": "5aae2b5b8b9aba7545abf92373aae491d8562f15",
+      "sha256": "b80960f889322f0937b99cea609caea07e74d9c7c1e2771dfd75007a15f30298",
+      "bytes": 12699,
+      "upstream_3552_blob": "5aae2b5b8b9aba7545abf92373aae491d8562f15",
+      "exact_upstream_3552": true
+    },
+    {
+      "path": "member-dashboard-chat-worker/src/kenji-reply-category-gate.mjs",
+      "baseline_blob": "681c43dc6766764ed0338dff36a970f60b69c53b",
+      "git_blob": "04a3f0a2869f922a85e9957123cef4e49c2f57d9",
+      "sha256": "fc22ae17bf3da034f67f9e5a7ca0ad4d6a4507dc4d8592a8d93c7156acf7fa41",
+      "bytes": 10446,
+      "upstream_3552_blob": "04a3f0a2869f922a85e9957123cef4e49c2f57d9",
+      "exact_upstream_3552": true
+    },
+    {
+      "path": "member-dashboard-chat-worker/src/kenji-seed-line-runtime.mjs",
+      "baseline_blob": "9fc23bdbadab9f72f17eb4488c365f7e633ecb66",
+      "git_blob": "0ff70e3124f0f9785b6fed926070e2660f70dd07",
+      "sha256": "a7e2e051a7aaa6e01abe70cce78fa83fe554fa2ee68a1eb71de8a9ec1e8b320d",
+      "bytes": 67531,
+      "upstream_3552_blob": "0ff70e3124f0f9785b6fed926070e2660f70dd07",
+      "exact_upstream_3552": true
+    },
+    {
+      "path": "member-dashboard-chat-worker/src/my-mmd-lovable-app-front-gate.js",
+      "baseline_blob": "354ccd6dba1ffef336743666ccebbc744151fe6c",
+      "git_blob": "cf862f2b183bb3f210c774157d7767b6a18adad5",
+      "sha256": "1ed970055df86e9e4f1b4459001ef555c46c88a99816a067d1d471c71944f388",
+      "bytes": 41283,
+      "upstream_3552_blob": "cf862f2b183bb3f210c774157d7767b6a18adad5",
+      "exact_upstream_3552": true
+    },
+    {
+      "path": "member-dashboard-chat-worker/src/owned-job-history.mjs",
+      "baseline_blob": "ea8baa03e1294ccc325763bf6c49f3d28f8fc475",
+      "git_blob": "f0bf93ed2a5cba0f313a045a99f237f999f5d0ad",
+      "sha256": "36908b66263233b8d338302461ef822aa925d465d9392240ffd5d9b1836cf98f",
+      "bytes": 8370,
+      "upstream_3552_blob": "f0bf93ed2a5cba0f313a045a99f237f999f5d0ad",
+      "exact_upstream_3552": true
+    },
+    {
+      "path": "member-dashboard-chat-worker/test/kenji-phase2-line-payload.test.mjs",
+      "baseline_blob": "b8a73926724bec01943406b8f4ba80e9336c14b6",
+      "git_blob": "9d80f3803ee05a329bcd09fbf8ca1ca1f7e045eb",
+      "sha256": "a346db31ecb2cb461ee084ebf94b57b142f8e403f3d3ee4e3075035434d9e531",
+      "bytes": 8136,
+      "upstream_3552_blob": "9d80f3803ee05a329bcd09fbf8ca1ca1f7e045eb",
+      "exact_upstream_3552": true
+    },
+    {
+      "path": "member-dashboard-chat-worker/test/kenji-phase2-status-cta.test.mjs",
+      "baseline_blob": "54b5f8cd2dc3f817e8b3538dc7356d7fca978e66",
+      "git_blob": "0f97f1ed82f04775f64fcb1e025db6c12bb4f8a4",
+      "sha256": "42567f7eff50c0571b96e5df25b74a95624838b548cf33d937670295b91ad223",
+      "bytes": 3343,
+      "upstream_3552_blob": "0f97f1ed82f04775f64fcb1e025db6c12bb4f8a4",
+      "exact_upstream_3552": true
+    },
+    {
+      "path": "member-dashboard-chat-worker/test/payment-continuity.test.mjs",
+      "baseline_blob": "7c978eed448c2559a2f9e1ce47bd1e064783de36",
+      "git_blob": "b586abb1f0ebe8b7f9ec9b5d52ebdb77ffb8a902",
+      "sha256": "b61b61860d676e08a381bc5afffa2e412bc0da3f7f76fda48e74c0ead4b4ff71",
+      "bytes": 17530,
+      "upstream_3552_blob": "b586abb1f0ebe8b7f9ec9b5d52ebdb77ffb8a902",
+      "exact_upstream_3552": true
+    },
+    {
+      "path": "member-pages-worker/src/owned-job-history.js",
+      "baseline_blob": "8212a6e3ad4445afe7fc8f5fb92baa6bfc341e14",
+      "git_blob": "bf2a750257ee308aa20ead712b4ea014307d1c4f",
+      "sha256": "f6f036dcb747043e34b3d4b7599b141a4ae3cb053cd31c2bc2e27202f05ae1bb",
+      "bytes": 2635,
+      "upstream_3552_blob": "bf2a750257ee308aa20ead712b4ea014307d1c4f",
+      "exact_upstream_3552": true
+    },
+    {
+      "path": "payments-worker/owned-job-continue.js",
+      "baseline_blob": null,
+      "git_blob": "6020461cd4833d707c1b4338dfcd7687b35abb18",
+      "sha256": "104fbd724b58484db784aaa4487d6c152e65907db20638ca8e02f1b3ac6226f6",
+      "bytes": 6204,
+      "upstream_3552_blob": "7b8d0cf24648040351becbefe2199d37cf0cb7c5",
+      "exact_upstream_3552": false
+    },
+    {
+      "path": "payments-worker/owned-job-history.js",
+      "baseline_blob": "90a25cdec075f096e72dfae5e2b38422e0f4ba88",
+      "git_blob": "f4eb1cbd56024c329e255885dd4a3cada68b3ddb",
+      "sha256": "42be1dd905aa2524519055b7f3c8e41926dc46372ca00706e629dd11b5578fbb",
+      "bytes": 9055,
+      "upstream_3552_blob": "f4eb1cbd56024c329e255885dd4a3cada68b3ddb",
+      "exact_upstream_3552": true
+    },
+    {
+      "path": "payments-worker/owned-job-history.test.mjs",
+      "baseline_blob": "23db9dcdb4b06d2f3628a8cb0a733ef9157f6d4c",
+      "git_blob": "b6ad8cb822fe5ef74e20121fe286225ae86638c1",
+      "sha256": "3221fbdbb95f4d69abbc21c24a42f1d9225deec768f6ac58af0a166ebce420c8",
+      "bytes": 29675,
+      "upstream_3552_blob": "e6eabe19bef73d7e6a4516ce051e2b0c0465264c",
+      "exact_upstream_3552": false
+    },
+    {
+      "path": "payments-worker/unified-payment-proof.js",
+      "baseline_blob": "be4c0b7f55780aa370d4c75085beaa7fb7b5caa9",
+      "git_blob": "3bbb793816b869a386a5622deccc67e8364edd61",
+      "sha256": "43adb9eabfdc076e6391c6ab0b9bd0b9bceec527aa37c75836616b6a9c0a5203",
+      "bytes": 49501,
+      "upstream_3552_blob": "903718e6a49d4e8cda47c3ef6a8ad5ef48ee75a5",
+      "exact_upstream_3552": false
+    },
+    {
+      "path": "shared/create-job-payment-view.mjs",
+      "baseline_blob": "ceadec848c7a5b2486ab65f5f6eee7e979f0cd94",
+      "git_blob": "8eb12666f9dade02ed0218dabc875b965ee5d073",
+      "sha256": "d0a60f61edd47a30ba62cbd65ff8ab0a4efd63f89786e11070cfc46889266049",
+      "bytes": 3585,
+      "upstream_3552_blob": "8eb12666f9dade02ed0218dabc875b965ee5d073",
+      "exact_upstream_3552": true
+    },
+    {
+      "path": "payments-worker/confirmation-details.js",
+      "baseline_blob": "01dd40986dcc8eeb5bb685a063d40a37eb92ca4b",
+      "git_blob": "2147afdbe93961a44d5ec9abf878d2e10ee4cfa2",
+      "sha256": "dc87491cb59da97454ded9fb741d90a60e9e8999efc4fa3fd580a5d0cf1ce4d4",
+      "bytes": 38562,
+      "upstream_3552_blob": null,
+      "exact_upstream_3552": false
+    },
+    {
+      "path": "payments-worker/index.with-slip-evidence.js",
+      "baseline_blob": "c164c6fce90f3fda3fd17d5cbd1f2fb259b49c75",
+      "git_blob": "c83dcd5c3980c4f3f78791b02c0092a1bdb82882",
+      "sha256": "8a9802120503a79995d88ed40138619a143bc2b811541b7aae9b32bc8e4089f4",
+      "bytes": 15584,
+      "upstream_3552_blob": null,
+      "exact_upstream_3552": false
+    },
+    {
+      "path": "payments-worker/cross-channel-proof-flow.test.mjs",
+      "baseline_blob": "3715a3ddb72045bbf0cd9ed7fd5ff0b3e0c360c7",
+      "git_blob": "484580f8b531abffa773c76c286d6143cf8ca542",
+      "sha256": "db0e3cdbc1e4a1ef7db0c4e0d1cb2f048bcec18c33e07c86839a1b71230fa3b8",
+      "bytes": 31996,
+      "upstream_3552_blob": null,
+      "exact_upstream_3552": false
+    },
+    {
+      "path": "payments-worker/verified-balance.integration.test.mjs",
+      "baseline_blob": "bbc9ce6d08184fca491dd8004a67d69eb5425b76",
+      "git_blob": "5e41114a95310ca7abde075a56509314c416d2bc",
+      "sha256": "3a1ea3ffde0a292c2a5ead02b54795a36cdd6f19abd0b3987339dd74cf5cbf62",
+      "bytes": 10815,
+      "upstream_3552_blob": null,
+      "exact_upstream_3552": false
+    },
+    {
+      "path": "payments-worker/owned-job-checkout-test-scope.md",
+      "baseline_blob": null,
+      "git_blob": "8238327698e38e423fdb565b92411e30b30b8890",
+      "sha256": "d09153fe2b3524d371a0a4b76aa7c9db5558dfa1381b76dcb763abb0a29fcaea",
+      "bytes": 2634,
+      "upstream_3552_blob": null,
+      "exact_upstream_3552": false
+    }
+  ],
+  "unchanged_materialized_files": 3036,
+  "unexpected_product_changes": [],
+  "production_flags_activated": false,
+  "validation_scope": "Pinned source and exact offline artifacts; real LINE acceptance remains separate"
+}

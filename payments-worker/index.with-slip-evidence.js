@@ -3,6 +3,18 @@ import baseWorker from "./index.js";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const SLIP_EVIDENCE_PATH = "/v1/pay/slip/evidence";
+const canonicalProofRequests = new WeakSet();
+
+// In-process provenance, not a browser header. Unified intake calls this only
+// after customer-token validation and canonical Payment lookup have succeeded.
+export async function withCanonicalProofRequest(request, downstream) {
+  canonicalProofRequests.add(request);
+  try {
+    return await downstream(request);
+  } finally {
+    canonicalProofRequests.delete(request);
+  }
+}
 
 function toStr(value) {
   return value == null ? "" : String(value).trim();
@@ -360,10 +372,12 @@ function methodNotAllowed(req, env) {
 async function handleSlipEvidence(req, env) {
   try {
     const payload = await readSlipEvidenceForm(req);
-    const airtable_write = await writeEvidencePendingReview(env, payload).catch((err) => ({
-      ok: false,
-      error: String(err?.message || err),
-    }));
+    const airtable_write = canonicalProofRequests.has(req)
+      ? { ok: true, skipped: true, reason: "canonical_unified_proof_only" }
+      : await writeEvidencePendingReview(env, payload).catch((err) => ({
+          ok: false,
+          error: String(err?.message || err),
+        }));
 
     const unifiedWrapped = req.headers.get("x-mmd-unified-slip-evidence") === "1";
     const telegram_notify = unifiedWrapped

@@ -186,12 +186,9 @@ export async function handleConfirmationDetails(request, env = {}) {
           balance_thb: summary.remaining_amount_thb,
         };
       }
-      try {
-        proofRecord = await findProofEvidence(env, activePaymentRef);
-      } catch (error) {
-        // A failed proof lookup must not reopen a balance already awaiting review.
-        if (balanceProjection) throw error;
-      }
+      // A failed proof lookup must not reopen either an initial deposit or a
+      // balance that may already have evidence awaiting review.
+      proofRecord = await findProofEvidence(env, activePaymentRef);
       const customerAmountDue = numberOrNull(fields[SESSION_FIELDS.customerAmountDueThb]);
       const display = customerPaymentDisplay({
         paymentRecord, pricing: safePricing, customerAmountDue,
@@ -616,6 +613,39 @@ export async function findSession(env, sessionId) {
   return records[0] || null;
 }
 
+// The original customer token remains valid when its verified deposit advances
+// to an existing final bill. Reuse the same read-only balance authority as
+// Details, without its display-only ambiguity check on supplemental proofs.
+export async function readOriginalCheckoutFinalPayment(env, claims, paymentRef) {
+  const sessionId = text(claims?.session_id, 200);
+  const originalRef = text(claims?.payment_ref, 200);
+  const finalRef = await stablePaymentRef(sessionId, "final");
+  if (claims?.role !== "customer" || claims?.payment_type !== "deposit" || !originalRef ||
+      text(paymentRef, 200) !== finalRef || originalRef === finalRef) {
+    throw httpError(409, "confirmation_payment_ref_mismatch");
+  }
+  const session = await findSession(env, sessionId);
+  if (!session?.id) throw httpError(404, "session_not_found");
+  const fields = session.fields || {};
+  const storedSessionId = text(fields[field(env.AT_SESSIONS__SESSION_ID, SESSION_FIELDS.sessionId)], 200);
+  const sessionPaymentRef = text(fields[field(env.AT_SESSIONS__PAYMENT_REF, SESSION_FIELDS.paymentRef)], 200);
+  if (storedSessionId !== sessionId || (sessionPaymentRef && !new Set([originalRef, finalRef]).has(sessionPaymentRef))) {
+    throw httpError(409, "confirmation_session_mismatch");
+  }
+  const payment = await findPayment(env, finalRef, sessionId);
+  if (!payment?.id) throw httpError(409, "canonical_payment_not_found");
+  const summary = await readVerifiedSessionBalance(env, session);
+  const current = customerBalanceProjection(summary, payment, finalRef, env);
+  if (!(summary.verified_deposit_thb > 0) || current.payment_ref !== finalRef || current.payment_type !== "final") {
+    throw httpError(409, "verified_deposit_required");
+  }
+  const terms = readCuratedPaymentTerms(fields);
+  if (terms?.balance_due_when === "after_work" && !hasFinishedCuratedWork(fields, env) && !current.verified) {
+    throw httpError(409, "payment_collection_pending");
+  }
+  return payment;
+}
+
 async function findProofEvidence(env, paymentRef) {
   const ref = text(paymentRef, 200);
   if (!ref) return null;
@@ -623,7 +653,7 @@ async function findProofEvidence(env, paymentRef) {
   const baseId = clean(env.AIRTABLE_BASE_ID, 100);
   const tableId = clean(env.AIRTABLE_TABLE_PAYMENT_PROOFS || "tblfJfM4Sqag9zrLi", 100);
   const apiKey = clean(env.AIRTABLE_API_KEY, 5000);
-  if (!baseId || !tableId || !apiKey) return null;
+  if (!baseId || !tableId || !apiKey) throw httpError(503, "airtable_not_ready");
 
   const formula = `{payment_ref}='${formulaValue(ref)}'`;
   const query = new URLSearchParams({
@@ -637,7 +667,8 @@ async function findProofEvidence(env, paymentRef) {
   const response = env.AIRTABLE_HTTP?.fetch ? await env.AIRTABLE_HTTP.fetch(req) : await fetch(req);
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw httpError(response.status >= 500 ? 503 : 500, "airtable_proof_request_failed");
-  const records = Array.isArray(data?.records) ? data.records : [];
+  if (data?.offset || !Array.isArray(data?.records)) throw httpError(503, "airtable_proof_response_incomplete");
+  const records = data.records;
   if (records.length > 1) throw httpError(409, "payment_evidence_ambiguous");
   return records[0] || null;
 }

@@ -1,0 +1,63 @@
+{
+  "schema": "mmd.owned_job_3552.offline_composition.v1",
+  "workers": [
+    {
+      "worker": "payments-worker",
+      "baseline_version": "c94fc08d-4f3a-4392-b28f-5c8e187034b5",
+      "main_module": "index.session-paid-projection-wrapper.js",
+      "module_count": 1,
+      "changed": [
+        {
+          "name": "index.session-paid-projection-wrapper.js",
+          "patches": 12,
+          "before_sha256": "cb29e890608e679fc54c235e28230375a610484cd007629d8d22372ec9abb931",
+          "after_sha256": "05c5f0de01ab575fee8576767ed1d6e20c2955e8c5e151c0902f960a7040d243",
+          "inverse_sha256": "cb29e890608e679fc54c235e28230375a610484cd007629d8d22372ec9abb931"
+        }
+      ],
+      "unchanged_modules": 0
+    },
+    {
+      "worker": "member-pages-worker",
+      "baseline_version": "2953c5db-1fc9-48b5-b42c-f704ba9d49fd",
+      "main_module": "model-console-live-entrypoint.js",
+      "module_count": 66,
+      "changed": [
+        {
+          "name": "model-console-live-entrypoint.js",
+          "patches": 1,
+          "before_sha256": "471840fa4b9bb5ebfdde4c2beee9799b8f4876e1931bd05689235491d96b11db",
+          "after_sha256": "fe74f9c36aaa0c802f993f24eeea3bf2f4692f30ae62229bf675069a9e4e971b",
+          "inverse_sha256": "471840fa4b9bb5ebfdde4c2beee9799b8f4876e1931bd05689235491d96b11db"
+        }
+      ],
+      "unchanged_modules": 65
+    },
+    {
+      "worker": "member-dashboard-chat-worker",
+      "baseline_version": "99d29b5b-1be8-4f00-96db-fb98bde257ac",
+      "main_module": "guide-notification-entry.js",
+      "module_count": 23,
+      "changed": [
+        {
+          "name": "guide-notification-entry.js",
+          "patches": 8,
+          "before_sha256": "cf9f452a1602f4e885da18485478fabf03508493c6d77dc8bd2cab1df0394113",
+          "after_sha256": "0003353bff9aceb6558f7d8d512918a4e44a83b22c585ca8c108e072b7975dee",
+          "inverse_sha256": "cf9f452a1602f4e885da18485478fabf03508493c6d77dc8bd2cab1df0394113"
+        },
+        {
+          "name": "kenji-oa-membership.mjs",
+          "patches": 1,
+          "before_sha256": "89a862f969a624c4bcbe84d3107fe62f834f4b6058abf079383963e51353c050",
+          "after_sha256": "b80960f889322f0937b99cea609caea07e74d9c7c1e2771dfd75007a15f30298",
+          "inverse_sha256": "89a862f969a624c4bcbe84d3107fe62f834f4b6058abf079383963e51353c050"
+        }
+      ],
+      "unchanged_modules": 21
+    }
+  ],
+  "source_files_verified": 21,
+  "external_requests": 0,
+  "settings_modified": false
+}

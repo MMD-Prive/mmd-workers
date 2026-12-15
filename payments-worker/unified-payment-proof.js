@@ -9,6 +9,8 @@ import { dispatchPaymentNotification, drainPaymentNotifications } from "../share
 import { formulaValue } from "./lib/payment-primitives.js";
 import { webProofTelegramCaption, proofDocumentDisplayName, paymentProductOpsDetails } from "./proof-notification-caption.mjs";
 import { syncLiffProofProjection } from "./liff-proof-projection.mjs";
+import { readOriginalCheckoutFinalPayment } from "./confirmation-details.js";
+import { withCanonicalProofRequest } from "./index.with-slip-evidence.js";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const PAY_INTENT_PATH = "/v1/pay/verify";
@@ -245,7 +247,7 @@ async function airtableFetch(env, url, init = {}) {
   });
   const response = env.AIRTABLE_HTTP?.fetch ? await env.AIRTABLE_HTTP.fetch(request) : await fetch(request);
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
+  if (!response.ok || (init.redirect === "manual" && response.redirected)) {
     const error = new Error(`airtable_${response.status}`);
     error.status = response.status;
     throw error;
@@ -273,12 +275,12 @@ async function findPayment(env, paymentRef) {
   return findFirstByFields(env, airtableTable(env, "payments"), ["payment_ref", "Payment Reference"], paymentRef);
 }
 
-async function findProofsForUpload(env, paymentRef) {
-  if (!airtableReady(env)) return [];
+export async function findProofsForUpload(env, paymentRef) {
+  if (!airtableReady(env)) throw Object.assign(new Error("payment_proof_lookup_unavailable"), { status: 503 });
   const url = new URL(`${AIRTABLE_API}/${encodeURIComponent(clean(env.AIRTABLE_BASE_ID))}/${encodeURIComponent(airtableTable(env, "proofs"))}`);
   url.searchParams.set("filterByFormula", `{payment_ref}='${formulaValue(paymentRef)}'`);
   url.searchParams.set("pageSize", "20");
-  const data = await airtableFetch(env, url.toString(), { method: "GET" });
+  const data = await airtableFetch(env, url.toString(), { method: "GET", redirect: "manual" });
   if (data.offset || !Array.isArray(data.records)) throw Object.assign(new Error("payment_proof_candidates_incomplete"), { status: 503 });
   return data.records;
 }
@@ -766,6 +768,7 @@ async function handleSlipEvidenceIntake(request, env, downstream) {
   const source = code(form.get("source_page") || "");
   let authenticatedWeb = false;
   let authenticatedSession = "";
+  let finalCheckoutClaims = null;
   const failAfterAuth = async (error, status) => {
     if (authenticatedWeb) {
       await notifyTelegramSlipFailure(env, {
@@ -800,22 +803,28 @@ async function handleSlipEvidenceIntake(request, env, downstream) {
       const claimStage = code(claims?.payment_type);
       const formSession = clean(form.get("session_id"), 220);
       const formStage = code(form.get("payment_stage") || form.get("payment_type"));
-      if (claimRef !== paymentRef) {
+      const finalCheckout = claimRef !== paymentRef && claimStage === "deposit" && formStage === "final"
+        && formSession === claimSession && Boolean(claimSession)
+        && paymentRef === await stablePaymentRef(claimSession, "final");
+      if (claimRef !== paymentRef && !finalCheckout) {
         return await failAfterAuth("confirmation_payment_ref_mismatch", 409);
       }
       if (formSession && claimSession && formSession !== claimSession) {
         return await failAfterAuth("confirmation_session_mismatch", 409);
       }
-      if (formStage && claimStage && formStage !== claimStage) {
+      if (formStage && claimStage && formStage !== claimStage && !finalCheckout) {
         return await failAfterAuth("confirmation_payment_stage_mismatch", 409);
       }
+      if (finalCheckout) finalCheckoutClaims = claims;
     }
 
     return await withPaymentEvidenceLock(env.PAYMENT_SLIP_EVIDENCE, paymentRef, async () => {
+      const currentFinalPayment = finalCheckoutClaims
+        ? await readOriginalCheckoutFinalPayment(env, finalCheckoutClaims, paymentRef) : null;
       const file = fileFromForm(form);
       if (file && file.size > MAX_FILE_BYTES) return failAfterAuth("slip_file_too_large", 413);
       const imageHash = file ? bytesToHex(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())) : "";
-      const priorProofs = await findProofsForUpload(env, paymentRef);
+      const priorProofs = airtableReady(env) ? await findProofsForUpload(env, paymentRef) : [];
       const existing = imageHash ? priorProofs.find(proof => paymentProofIdentity(proof).hash === imageHash) : priorProofs[0];
       if (existing) {
         const proof = proofSnapshot(existing);
@@ -823,7 +832,7 @@ async function handleSlipEvidenceIntake(request, env, downstream) {
         await dispatchWebDuplicateNotice(env, existing, fileFromForm(form)).catch(() => null);
         let notification = null;
         if (existing.fields?.channel === "web_pay" && !/telegram_delivered=true/.test(existing.fields?.note || "")) {
-          const payment = await findPayment(env, paymentRef);
+          const payment = currentFinalPayment || await findPayment(env, paymentRef);
           if (payment) {
             const snapshot = paymentSnapshot(payment);
             const session = await findSession(env, snapshot.session_id);
@@ -851,7 +860,7 @@ async function handleSlipEvidenceIntake(request, env, downstream) {
         });
       }
 
-      const payment = await findPayment(env, paymentRef);
+      const payment = currentFinalPayment || await findPayment(env, paymentRef);
       if (!payment && CANONICAL_WEB_SOURCES.has(source)) {
         return await failAfterAuth("canonical_payment_not_found", 409);
       }
@@ -869,7 +878,10 @@ async function handleSlipEvidenceIntake(request, env, downstream) {
 
       const downstreamHeaders = new Headers(request.headers);
       downstreamHeaders.set("x-mmd-unified-slip-evidence", "1");
-      const downstreamResponse = await downstream(new Request(request, { headers: downstreamHeaders }));
+      const downstreamRequest = new Request(request, { headers: downstreamHeaders });
+      const downstreamResponse = authenticatedWeb
+        ? await withCanonicalProofRequest(downstreamRequest, downstream)
+        : await downstream(downstreamRequest);
       if (!downstreamResponse.ok) {
         await notifyTelegramSlipFailure(env, {
           paymentRef, sessionId: authenticatedSession || proofBundle?.snapshot?.session_id || "",
