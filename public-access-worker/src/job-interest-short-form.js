@@ -48,7 +48,7 @@ export function shortProfile(input) {
   return { profile };
 }
 
-export function shortFormMarkup(jobId, title, escape, { publicJob = true, casting = false, castingDetails = "", recommendedPhotoCount = null, inline = false } = {}) {
+export function shortFormMarkup(jobId, title, escape, { publicJob = true, casting = false, castingDetails = "", recommendedPhotoCount = null, lineMarkup = "", inline = false } = {}) {
   const embedded = inline === true && publicJob && !casting;
   const reassurance = publicJob && !embedded;
   const group = (title) => casting ? `<fieldset><legend>${title}</legend>` : "";
@@ -68,6 +68,7 @@ export function shortFormMarkup(jobId, title, escape, { publicJob = true, castin
       ? '<section class="jd-short jd-inline-form" aria-label="ส่งข้อมูลและรูปสำหรับงานนี้">'
       : `<main><a class="back" href="/public/api/jobs/${encodeURIComponent(jobId)}">← กลับไปอ่านบรีฟ</a><section class="detail jd-short"><p class="eyebrow">Jobs:</p><h1>${escape(title)}</h1>`;
   return `${intro}<form data-short-interest${embedded ? ' data-job-reply="true"' : ""}>
+  ${lineMarkup}
   ${group("ข้อมูลติดต่อ")}
   <label>ชื่อเล่น<input name="nickname" autocomplete="nickname" required maxlength="80"></label>
   <div class="jd-contact"><label>LINE<input name="line_id" maxlength="120"></label><label>เบอร์โทร<input name="phone" type="tel" autocomplete="tel" maxlength="40"></label></div>
@@ -165,6 +166,7 @@ export function mountShortInterest(jobId, version, maxBytes) {
     if (workLocation != null) profile.work_location_code = workLocation;
     const availableAt = String(data.get("available_at") || "").trim();
     profile.available_at = availableAt ? availableAt + "+07:00" : "";
+    if (data.get("line_invite")) profile.line_invite = data.get("line_invite");
     profile.share_profile_consent = data.get("share_profile_consent") === "on";
     if (!profile.nickname) return say("กรอกชื่อเล่นก่อนครับ");
     if (!profile.line_id && !profile.phone) return say("ฝาก LINE หรือเบอร์โทรอย่างใดอย่างหนึ่งครับ");
@@ -182,7 +184,9 @@ export function mountShortInterest(jobId, version, maxBytes) {
       const receipt = await jsonRequest(base + "/applications/" + encodeURIComponent(applicationRef) + "/submit", { ...profile, form_version: version });
       if (receipt.ok !== true || receipt.application_ref !== applicationRef) throw Error("submission_unconfirmed");
       finished = true;
-      say(jobReply ? "ได้รับข้อมูลและรูปสำหรับงานนี้แล้ว รอแจ้งผลการพิจารณา" : "ได้รับโปรไฟล์และเวลาที่พร้อมแล้วครับ รอเปอร์ตรวจและติดต่อกลับ");
+      if (receipt.line_invitation === "accepted") say("รับใบสมัครแล้วครับ เปิด LINE แล้วกด Start ใน Telegram ภายใน 15 นาที หากไม่ได้รับให้กดเชื่อมด้านล่าง");
+      else if (receipt.line_invitation === "manual") say("รับใบสมัครแล้วครับ ยังยืนยันการส่ง LINE ไม่ได้ กดเชื่อม Telegram ด้านล่างได้เลย");
+      else say(jobReply ? "ได้รับข้อมูลและรูปสำหรับงานนี้แล้ว รอแจ้งผลการพิจารณา" : "ได้รับโปรไฟล์และเวลาที่พร้อมแล้วครับ รอเปอร์ตรวจและติดต่อกลับ");
       submit.textContent = jobReply ? "ส่งงานแล้ว" : "ส่งข้อมูลแล้ว";
       const telegram = document.querySelector("[data-job-telegram-contact]");
       if (telegram && typeof telegram.dispatchEvent === "function") telegram.dispatchEvent(new CustomEvent("job-interest-submitted", { detail: { applicationRef } }));

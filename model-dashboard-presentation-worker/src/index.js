@@ -1565,6 +1565,7 @@ export default {
       if (shouldServeLiffPrimaryBootstrap(request)) return liffPrimaryBootstrapResponse(request, env);
       if (shouldServePwaLiffBootstrap(request)) return liffPwaBootstrapResponse(request);
       if (modelConsoleReturnTo(request) && hasLiffPrimaryBootstrapCookie(request)) return liffPrimaryBootstrapResponse(request, env);
+      if (resolveJobBoardContextFromRequest(request)?.source === "job_application_line") return liffPrimaryBootstrapResponse(request, env);
       if (resolveJobBoardContextFromRequest(request) && hasModelSessionCookie(request)) return authenticatedJobBoardResumeResponse(request);
       if (shouldResumeSelectedJobAfterBootstrap(request)) return liffPrimaryBootstrapResponse(request, env);
       if (isModelR5AccountPage(request, env)) return digitalDashboardResponse(request, true);

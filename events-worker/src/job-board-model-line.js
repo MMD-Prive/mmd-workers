@@ -59,6 +59,19 @@ export async function handleJobBoardModelLine(request, env, requireAdminServiceA
   const auth = requireAdminServiceAuth(request,env);
   if (!auth.ok) return response('service_auth_required',auth.status);
   const body = await request.json().catch(()=>null);
+  if (body?.kind === 'application_invite') {
+    // Private Admin transport only. Never accept a destination from the public form.
+    if (!exact(body,['kind','job_id','application_ref','connect_url','verified_line']) ||
+        !/^JOB-\d{8}-[A-F0-9]{12}$/.test(body.job_id) || !/^APP-\d{8}-[A-F0-9]{12}$/.test(body.application_ref) ||
+        !/^U[0-9a-f]{32}$/i.test(body.verified_line) ||
+        !/^https:\/\/t\.me\/[a-zA-Z0-9_]{5,64}\?start=jbt_[a-zA-Z0-9_-]{43}$/.test(body.connect_url)) return response('invalid_notice',400);
+    const token = text(env.MODEL_LINE_CHANNEL_ACCESS_TOKEN);
+    if (!token) return response('line_runtime_unavailable',503);
+    return pushJobLine(token,body.verified_line,{
+      key:'job-application:'+body.job_id+':'+body.application_ref,
+      message:'ได้รับใบสมัครแล้วครับ เปิด Telegram แล้วกด Start ภายใน 15 นาทีเพื่อรับผลคัดเลือก ลิงก์นี้สำหรับคุณเท่านั้น กรุณาอย่าส่งต่อครับ\n'+body.connect_url
+    });
+  }
   const notice = await template(body);
   if (!notice) return response('invalid_notice',400);
   const token = text(env.MODEL_LINE_CHANNEL_ACCESS_TOKEN);
@@ -76,6 +89,9 @@ export async function handleJobBoardModelLine(request, env, requireAdminServiceA
   const to = text(model?.fields?.[text(env.AT_MODELS__LINE_USER_ID) || 'line_user_id']);
   if (model?.id !== body.model_record_id || !/^U[0-9a-f]{32}$/i.test(to) ||
       await digest(to) !== body.recipient_hash) return response('contact_unverified',409);
+  return pushJobLine(token,to,notice);
+}
+async function pushJobLine(token,to,notice) {
   const hash = await digest(notice.key);
   const retryKey = hash.slice(0,8)+'-'+hash.slice(8,12)+'-4'+hash.slice(13,16)+'-8'+hash.slice(17,20)+'-'+hash.slice(20,32);
   try {

@@ -13,6 +13,32 @@ export async function handleJobBoardTelegramBridge(request, env, input, { readMo
   if (request.method !== "POST" || url.hostname !== "admin-worker.internal" || url.pathname !== AUTHORITY_PATH) {
     return json({ ok: false, error: "internal_only" }, 403);
   }
+  if (input?.operation === "job_application_line" && caller === "public-access-worker") {
+    const auth=String(env.AUTH_SERVICE_ADMIN_TO_EVENTS || env.CONFIRM_KEY || "").trim();
+    const {job_id,application_ref,connect_url,model_record_id,line_user_id}=input;
+    if (!auth || !env.EVENTS_WORKER?.fetch || !/^JOB-\d{8}-[A-F0-9]{12}$/.test(job_id) ||
+        !/^APP-\d{8}-[A-F0-9]{12}$/.test(application_ref) ||
+        !/^https:\/\/t\.me\/[a-zA-Z0-9_]{5,64}\?start=jbt_[a-zA-Z0-9_-]{43}$/.test(connect_url))
+      return json({ok:false},400);
+    try {
+      let uid=line_user_id;
+      if (model_record_id) {
+        if (!/^rec[A-Za-z0-9]{14,24}$/.test(model_record_id)) return json({ok:false},409);
+        const lookup=await readModel(model_record_id),fields=lookup?.record?.fields;
+        const bound=String(fields?.[env.AT_MODELS__LINE_USER_ID || "line_user_id"] || "").trim();
+        if (!lookup?.ok || lookup.record?.id!==model_record_id || String(fields?.status||fields?.Status||"").toLowerCase()!=="active" ||
+            (uid && uid!==bound)) return json({ok:false},409);
+        uid=bound;
+      }
+      if (typeof uid!=="string" || !/^U[0-9a-f]{32}$/i.test(uid)) return json({ok:false},409);
+      const reply=await env.EVENTS_WORKER.fetch(new Request("https://events-worker.internal/__internal/model/job-board/line",{
+        method:"POST",headers:{"content-type":"application/json","x-internal-token":auth,"x-mmd-service-caller":"admin-worker"},
+        body:JSON.stringify({kind:"application_invite",job_id,application_ref,connect_url,verified_line:uid}),signal:AbortSignal.timeout(10000)}));
+      const data=await reply.json();
+      if (reply.ok && data.ok===true && data.status==="sent") return json({ok:true});
+    } catch { /* The applicant still has the on-page Telegram action. */ }
+    return json({ok:false},502);
+  }
   if (input?.operation === "job_board_telegram_ready" && caller === "public-access-worker") {
     if (!env.TELEGRAM_ROUTER?.fetch) return json({ ok: false, error: "telegram_verification_unavailable" }, 503);
     try {
