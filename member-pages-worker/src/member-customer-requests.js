@@ -154,6 +154,85 @@ async function appendEvidenceToRequest(body, env, identity) {
     return fail(503, error?.code === "REQUEST_QUEUE_UNAVAILABLE" ? error.code : "REQUEST_QUEUE_WRITE_UNCERTAIN");
   } finally { await finishRequestMutation(env, record.id, mutation.operation_id, outcome, mutationFingerprint); }
 }
+// QA candidate only. No HTTP route, LINE sender, or production call site.
+// The caller must pass the result of the existing Kenji canonical identity
+// resolver AFTER validating the LINE webhook. The isolated fixture also
+// re-reads Clients and the original request under its existing mutation lease.
+// Never use this export with real customer data; live ingress, prompt delivery
+// proof and the Admin answer readback still need separately approved wiring.
+export async function qaCaptureKenjiYourRequestAnswer({ env = {}, event = {}, resolvedIdentity, requestId, followupId, now = Date.now() } = {}) {
+  if (env.KENJI_YOUR_REQUEST_QA !== "1" || env.AIRTABLE_BASE_ID !== "app-kenji-followup-fixture" || !env.AIRTABLE_HTTP?.fetch) return fail(403, "SEND_LOCKED");
+  const sender = event.source?.type === "user" ? lineId(event.source.userId) : "";
+  const messageId = safeText(event.message?.id, 80);
+  const answer = typeof event.message?.text === "string" ? event.message.text.trim() : "";
+  if (!sender || event.type !== "message" || event.message?.type !== "text" || !/^\d{1,40}$/.test(messageId) ||
+      !answer || answer.length > 1800 || !safeRequestId(requestId) || !/^qa_followup_[a-zA-Z0-9_-]{8,80}$/.test(followupId || "")) return fail(400, "FOLLOWUP_EVENT_INVALID");
+  if (resolvedIdentity?.resolved !== true || !resolvedIdentity.client_record_id) return fail(403, "RECIPIENT_UNVERIFIED");
+  const clientId = resolvedIdentity.client_record_id;
+  const checkOwner = async () => {
+    const client = await resolveCanonicalClientForLine(env, sender).catch(() => null);
+    return client?.id === clientId && client.fields?.line_user_id === sender;
+  };
+  const matching = (rows) => rows.filter(row => parsePayload(row.fields?.payload_json).request_id === requestId);
+  const owns = (row, data) => data.schema === "mmd_customer_request_v1" && data.request_type === "your_request" &&
+    data.archival !== true && data.request_id === requestId && data.canonical_client_id === clientId &&
+    data.line_user_id === sender && row.fields?.line_user_id === sender &&
+    Array.isArray(row.fields?.[CANONICAL_CLIENT_FIELD]) && row.fields[CANONICAL_CLIENT_FIELD].length === 1 &&
+    row.fields[CANONICAL_CLIENT_FIELD][0] === clientId;
+  if (!await checkOwner()) return fail(403, "RECIPIENT_UNVERIFIED");
+  const rows = await listInbox(env, sender, clientId).catch(() => null);
+  if (!rows) return fail(503, "REQUEST_QUEUE_UNAVAILABLE");
+  const found = matching(rows);
+  if (found.length !== 1 || !owns(found[0], parsePayload(found[0].fields?.payload_json))) return fail(404, "REQUEST_NOT_FOUND");
+  const recordId = found[0].id;
+  const mutation = await beginRequestMutation(env, recordId);
+  if (!mutation.ok) return fail(mutation.status || 503, mutation.error || "REQUEST_MUTATION_UNAVAILABLE");
+  let outcome = "aborted", fingerprint = "";
+  try {
+    if (!await checkOwner()) return fail(403, "RECIPIENT_UNVERIFIED");
+    const lockedRows = await listInbox(env, sender, clientId);
+    if (!lockedRows) return fail(503, "REQUEST_QUEUE_UNAVAILABLE");
+    const locked = matching(lockedRows);
+    const row = locked[0], data = parsePayload(row?.fields?.payload_json);
+    if (locked.length !== 1 || row.id !== recordId || !owns(row, data)) return fail(404, "REQUEST_NOT_FOUND");
+    const prompt = data.kenji_followup;
+    // This is a synthetic, request-bound prompt, not a real delivery receipt.
+    if (!prompt || prompt.mode !== "fixture" || prompt.followup_id !== followupId ||
+      prompt.line_user_id !== sender || prompt.canonical_client_id !== clientId ||
+      prompt.request_id !== requestId) return fail(409, "FOLLOWUP_NOT_BOUND");
+    // A retry must match the same message and exact original answer. Never
+    // overwrite a captured answer or claim a different event as a retry.
+    if (prompt.state === "answered") {
+      if (prompt.answer?.message_id === messageId && prompt.answer?.text === answer) return json({ ok: true, idempotent: true, request_id: requestId, send_locked: true });
+      return fail(409, "FOLLOWUP_ALREADY_ANSWERED");
+    }
+    if (!REQUEST_STATES.has(data.status) || data.status === "closed" || prompt.state !== "awaiting_answer" ||
+        !Number.isFinite(Date.parse(prompt.expires_at)) || Date.parse(prompt.expires_at) <= now ||
+        !Number.isFinite(Date.parse(prompt.created_at)) || !Number.isFinite(event.timestamp) || event.timestamp < Date.parse(prompt.created_at) || event.timestamp > now) return fail(409, "FOLLOWUP_NOT_ACTIVE");
+    // QA uses an explicit reference in the answer so an unrelated turn
+    // (including MY STATUS or promotions) cannot accidentally be captured.
+    if (!answer.startsWith(followupId + " ") || !answer.slice(followupId.length + 1).trim()) return fail(409, "FOLLOWUP_REFERENCE_REQUIRED");
+    data.kenji_followup = { ...prompt, state: "answered", answer: { message_id: messageId, text: answer, received_at: new Date(event.timestamp).toISOString() } };
+    data.updated_at = new Date(now).toISOString();
+    data.last_mutation_id = mutation.operation_id;
+    fingerprint = await fullHash(stableStringify(data, new Set(["last_mutation_id", "mutation_fingerprint"])));
+    data.mutation_fingerprint = fingerprint;
+    if (!await prepareRequestMutation(env, recordId, mutation.operation_id, fingerprint)) return fail(409, "REQUEST_MUTATION_LEASE_LOST");
+    if (!await markRequestMutationWriteStarted(env, recordId, mutation.operation_id, fingerprint)) return fail(409, "REQUEST_MUTATION_LEASE_LOST");
+    outcome = "uncertain";
+    if (!await updateInbox(env, recordId, { payload_json: JSON.stringify(data) })) return fail(503, "REQUEST_QUEUE_WRITE_UNCERTAIN");
+    const readback = await listInbox(env, sender, clientId);
+    const persistedRows = readback && matching(readback);
+    const persisted = parsePayload(persistedRows?.[0]?.fields?.payload_json);
+    if (persistedRows?.length !== 1 || persistedRows[0].id !== recordId || !owns(persistedRows[0], persisted) ||
+      persisted.mutation_fingerprint !== fingerprint ||
+      await fullHash(stableStringify(persisted, new Set(["last_mutation_id", "mutation_fingerprint"]))) !== fingerprint) return fail(503, "REQUEST_QUEUE_WRITE_UNCERTAIN");
+    outcome = "committed";
+    return json({ ok: true, idempotent: false, request_id: requestId, send_locked: true });
+  } catch {
+    return fail(503, outcome === "uncertain" ? "REQUEST_QUEUE_WRITE_UNCERTAIN" : "REQUEST_QUEUE_UNAVAILABLE");
+  } finally { await finishRequestMutation(env, recordId, mutation.operation_id, outcome, fingerprint); }
+}
 async function beginRequestMutation(env, recordId) { if (!env.CUSTOMER_REQUEST_MUTATION?.idFromName || !env.CUSTOMER_REQUEST_MUTATION?.get) return { ok: false, status: 503, error: "REQUEST_MUTATION_UNAVAILABLE" }; const operation_id = crypto.randomUUID(); const id = env.CUSTOMER_REQUEST_MUTATION.idFromName(recordId); const response = await env.CUSTOMER_REQUEST_MUTATION.get(id).fetch("https://mutation/begin", { method: "POST", body: JSON.stringify({ action: "begin", operation_id }) }).catch(() => null); const body = await response?.json().catch(() => null); return response?.ok ? { ok: true, operation_id } : { ok: false, status: response?.status || 503, error: body?.error || "REQUEST_MUTATION_UNAVAILABLE" }; }
 async function prepareRequestMutation(env, recordId, operation_id, mutation_fingerprint) { const id = env.CUSTOMER_REQUEST_MUTATION.idFromName(recordId); const response = await env.CUSTOMER_REQUEST_MUTATION.get(id).fetch("https://mutation/prepare", { method: "POST", body: JSON.stringify({ action: "prepare", operation_id, mutation_fingerprint }) }).catch(() => null); return response?.ok === true; }
 async function markRequestMutationWriteStarted(env, recordId, operation_id, mutation_fingerprint) { const id = env.CUSTOMER_REQUEST_MUTATION.idFromName(recordId); const response = await env.CUSTOMER_REQUEST_MUTATION.get(id).fetch("https://mutation/write_started", { method: "POST", body: JSON.stringify({ action: "write_started", operation_id, mutation_fingerprint }) }).catch(() => null); return response?.ok === true; }
