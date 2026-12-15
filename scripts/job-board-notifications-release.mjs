@@ -11,6 +11,7 @@ import { decodeVersionModule } from './admin-job-board-matching-release.mjs';
 
 const sha = process.env.GITHUB_SHA;
 const digest = s => createHash('sha256').update(s).digest('hex');
+const publicMarkers=['job_application_line','invite_v1','application-line','line_invitation'];
 const PUBLIC = 'public-access-worker';
 const TARGETS = ["events-worker","admin-worker","model-dashboard-presentation-worker"];
 const SHA256 = /^[a-f0-9]{64}$/;
@@ -153,7 +154,7 @@ async function deploy(){
     assert.equal(state.latest,state.base);
     const live=await transport.api('/versions/'+state.base+'?include=modules,sourcemaps');
     const code=decodeVersionModule(live,state.base,pin.entry).toString('utf8');
-    for(const marker of ['job_application_line','invite_v1','/application-line','line_invitation'])assert.ok(code.includes(marker),'public build missing '+marker);
+    for(const marker of publicMarkers)assert.ok(code.includes(marker),'public build missing '+marker);
     workers.push({pin,transport,state});
   }
   for(const name of TARGETS){
@@ -217,6 +218,8 @@ for (const p of pins) {
     assert.deepEqual(metadata.bindings,[{name:"FIXTURE",type:"inherit"}]);
     assert.equal(metadata.annotations["workers/commit_sha"],"a".repeat(40));
   }
+  const publicSource=['public-job-board-v2','job-application-line','job-interest-short-form'].map(name=>source('public-access-worker/src/'+name+'.js')).join('\n');
+  for(const marker of publicMarkers)assert.ok(publicSource.includes(marker),'public source missing '+marker);
   assert.deepEqual(pins.map(p=>p.name),TARGETS);
   const fixtures=[
     'async function send(){\n'+notice+'\n'+hashLine+'\n}',
