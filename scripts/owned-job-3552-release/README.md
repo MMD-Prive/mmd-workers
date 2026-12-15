@@ -4,9 +4,9 @@ This release ports the approved #3552 delta from its actual stacked base onto
 main `cfff7ffcd5fbe3ae1484e7a98fe2eece315bc67c`. It does not merge the old branch or
 rebuild the current hybrid Workers from main.
 
-The source manifest identifies all 21 changed product, test and documentation
+The source manifest identifies all 22 changed product, test and documentation
 files. Thirteen retain the exact #3552 blob. Three upstream files also contain
-the reviewed checkout corrections or scoped pilot gate; five additional files
+the reviewed checkout corrections or scoped pilot gate; six additional files
 contain the corresponding fixes, regressions and pilot documentation.
 
 ## Exact runtime composition

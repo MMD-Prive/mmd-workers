@@ -22,7 +22,7 @@ async function fixture() {
       fldLTq2kZbyRv22IA: "sess-shared", fldojgjSQLaO0uQLX: paymentRef, fldhwC79ndbnEXSZz: 15000, fldvJowquu8RrsOMc: 7500, fldTY5lE6m0kQf72n: "pending",
     } }],
   };
-  const calls = { downstream: 0, proofCreates: 0, telegramDocuments: 0, telegramMessages: 0, telegramPayloads: [] };
+  const calls = { downstream: 0, proofCreates: 0, financialWrites: [], telegramDocuments: 0, telegramMessages: 0, telegramPayloads: [] };
   let telegramHealthy = true;
   const airtable = async (request) => {
     const url = new URL(request.url);
@@ -42,6 +42,7 @@ async function fixture() {
       assert.ok(clauses.length, "expected exact filter");
       return Response.json({ records: rows.filter((r) => clauses.every(([, field, value]) => r.fields[field] === value)) });
     }
+    if (["Payments", "Sessions"].includes(table)) calls.financialWrites.push({ table, method: request.method });
     const body = await request.json();
     if (request.method === "POST") {
       if (table === "Payments") { const row = { id: "recLegacyPayment", fields: body.fields || body.records[0].fields }; rows.push(row); calls.legacyPaymentCreates = (calls.legacyPaymentCreates || 0) + 1; return Response.json({ records: [row] }); }
@@ -102,6 +103,7 @@ for (const scenario of scenarios) {
   test(`SIGIL V21 production review wrapper: ${scenario.name}`, async () => {
     const h = await fixture();
     if (scenario.noPayment) h.records.Payments.length = 0;
+    const moneyBefore = structuredClone({ payments: h.records.Payments, sessions: h.records.Sessions });
     const original = globalThis.fetch;
     const externalCalls = [];
     globalThis.fetch = async (input, init) => {
@@ -129,6 +131,9 @@ for (const scenario of scenarios) {
       assert.equal(response.status, scenario.status, JSON.stringify({ body, calls: h.calls }));
       if (scenario.error) assert.equal(body.error, scenario.error);
       assert.ok(externalCalls.every(call => call.host === "api.airtable.com"));
+      assert.deepEqual(h.calls.financialWrites, [], "proof intake must not attempt Payment or Session writes");
+      assert.deepEqual({ payments: h.records.Payments, sessions: h.records.Sessions }, moneyBefore,
+        "proof intake must preserve all canonical financial rows and values");
       if (scenario.status !== 200) {
         assert.equal(h.calls.proofCreates, 0);
         assert.equal(h.calls.legacyPaymentCreates || 0, 0);
@@ -147,7 +152,6 @@ for (const scenario of scenarios) {
         assert.equal(h.calls.telegramDocuments, 1);
         assert.equal(h.records.Proofs[0].fields.status, "pending");
         assert.equal(h.records.Payments.length, 1);
-        assert.equal(h.records.Payments[0].fields.fldEJ1hmm7KwWuI6q, "Pending");
         assert.equal(body.customer_confirmation_url, undefined);
         assert.equal(body.model_confirmation_url, undefined);
       }

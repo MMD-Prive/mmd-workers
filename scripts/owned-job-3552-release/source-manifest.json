@@ -194,9 +194,18 @@
       "bytes": 2634,
       "upstream_3552_blob": null,
       "exact_upstream_3552": false
+    },
+    {
+      "path": "payments-worker/sigil-v21-proof-regression.test.mjs",
+      "baseline_blob": "5529704199cb7156541ea2970f67db96f84757cd",
+      "git_blob": "fabaa1b7b46791779b6fae444c8eb1f27bb6fa5d",
+      "sha256": "5ac93d96c6f27a59fc7db872042d107499bd0dd189f876eb313ba9911510f9f1",
+      "bytes": 9787,
+      "upstream_3552_blob": null,
+      "exact_upstream_3552": false
     }
   ],
-  "unchanged_materialized_files": 3036,
+  "unchanged_materialized_files": 3035,
   "unexpected_product_changes": [],
   "production_flags_activated": false,
   "validation_scope": "Pinned source and exact offline artifacts; real LINE acceptance remains separate"
