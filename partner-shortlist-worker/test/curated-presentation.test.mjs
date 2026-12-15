@@ -2450,3 +2450,29 @@ test("completed Job Board session hides Final retries while the internal R2 deli
   await worker.scheduled({}, f.env);
   assert.equal((await storedFor(f,primary.id)).finalization.delivery.status,"delivered");
 });
+
+test("Job Board TBC proof is primary-only and current; repeating the same TBC does not make a new notification event", async () => {
+  const f=await fixture();bindOwnerRequest(f);
+  const created=await create(f), primary=created.links[0];
+  const calls=[], original=f.env.PUBLIC_JOB_BOARD_SOURCE.fetch;
+  f.env.PUBLIC_JOB_BOARD_SOURCE.fetch=async request=>{
+    if(!request.url.endsWith("/curated-queue-notice")) return original(request);
+    const body=await request.json(); calls.push(body);
+    const verified=await handleShortlist(new Request("https://curated-selection.internal/__internal/curated-finalization/queue-proof",{
+      method:"POST",headers:{"content-type":"application/json","x-mmd-service-caller":"public-access-worker"},
+      body:JSON.stringify({presentation_id:body.presentation_id,event_id:body.event_id})
+    }),f.env);
+    assert.equal(verified.status,200,await verified.clone().text());assert.deepEqual((await verified.json()).queue,body);
+    return Response.json({ok:true,delivery_complete:true});
+  };
+  const view=await viewFor(f,primary);
+  const first=await jsonResponse(await selectionAction(f,primary,view,"tbc"));
+  assert.equal(calls.length,1);assert.equal(first.participant.queueRequest.confirmed,false);assert.equal(first.participant.queueRequest.calendarChanged,false);
+  const again=await jsonResponse(await selectionAction(f,primary,first,"tbc",{operation_id:"fixture-tbc-repeat-00002"}));
+  assert.equal(calls[0].event_id,calls[1].event_id);
+  await jsonResponse(await selectionAction(f,primary,again,"tbc",{operation_id:"fixture-tbc-clear-00003",model_ids:[]}));
+  const proof=await handleShortlist(new Request("https://curated-selection.internal/__internal/curated-finalization/queue-proof",{
+    method:"POST",headers:{"content-type":"application/json","x-mmd-service-caller":"public-access-worker"},body:JSON.stringify({presentation_id:primary.id,event_id:calls[0].event_id})
+  }),f.env);
+  assert.equal(proof.status,410);
+});
