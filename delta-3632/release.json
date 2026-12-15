@@ -1,0 +1,27 @@
+{
+  "worker": "admin-worker",
+  "operation": "upload-only",
+  "release_ready": false,
+  "source_merge_sha": "77a7ee61d5d9ba93556dda5eafce0765eb650dda",
+  "qa_source_sha": "a78ec31183d3958cabf1148591a71a7c71ba3483",
+  "baseline_deployment": "db038a0f-9e8e-49a5-b3c9-29ddd12e9571",
+  "baseline_version": "f08d2d8c-5edd-4846-b1a4-523dd81a1f66",
+  "baseline_sha256": "87bc59f3e64175b52533af9b9ac84426f9a69dbef27cf35b7d68cad2f2d0f894",
+  "configuration_sha256": "8e7eba9689de9ef67bb1652a49a7fa7cfbf2200b4902f6f10e4d40bd165a735f",
+  "delta_sha256": "c52e9998314d28995f05307d79e7406fa1f8a50eb8fd807ed35075cf4a08b3db",
+  "entry": "worker.js",
+  "candidate_sha256": "7089bbb787c1a37891f54728c2e661f8ad03fb8c81e6fb8fbf8f46c907bfe6f6",
+  "source_map": {
+    "name": "admin-login-hero-worker.js.map",
+    "sha256": "ccac6b55f976c4f35adf04dec893e5582db41ebaeebb762d6a48ceb9c392dfae",
+    "canonical_sha256": "5cdbbec1f954614376ca54eea74bc3ccfd4e234a404275368f2dc3d056b3ae68",
+    "mapped_lines": 96674,
+    "total_lines": 96796
+  },
+  "source_files": [
+    "admin-worker/src/kenji-oa-3545-qa-ui.mjs",
+    "admin-worker/src/kenji-oa-3545-qa.mjs",
+    "admin-worker/kenji-oa-3545-qa.test.mjs",
+    "admin-worker/kenji-oa-3545-qa-ui.test.mjs"
+  ]
+}
