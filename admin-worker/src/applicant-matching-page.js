@@ -253,7 +253,7 @@ export const applicantMatchingScript = String.raw`
           const present=new Set(item.models.map(model=>model.job_id+':'+model.application_ref)),available=rows.filter(row=>!present.has(row.job_id+':'+row.application_ref)&&(!selected||selected.refs.has(row.application_ref)));
           const matches=node('ol');matches.className='curated-matches';for(const row of available)matches.append(renderMatch(row,true));
           const auto=node('button','เตรียมชุดอัตโนมัติ');auto.type='button';auto.onclick=()=>{status.textContent=prepareCandidateSet(extra,item.models);};
-          extra.replaceChildren(node('p',available.length?'เลือกเพิ่มจาก '+available.length+' ใบสมัคร · ไม่นับผู้ที่มีในชุดเดิม':'ยังไม่มีผู้สมัครใหม่ที่เข้าเงื่อนไข'),...(available.length?[auto]:[]),matches);if(selected){status.textContent=prepareCandidateSet(extra,item.models)+' · เฉพาะคนที่ผ่านเข้ารอบจาก Job Board · ตรวจชื่อ รูป และสิทธิ์ก่อนเพิ่ม';}
+          extra.replaceChildren(node('p',available.length?'เลือกเพิ่มจาก '+available.length+' ใบสมัคร · ไม่นับผู้ที่มีในชุดเดิม':'ยังไม่มีผู้สมัครใหม่ที่เข้าเงื่อนไข'),...(available.length?[auto]:[]),matches);if(selected){status.textContent='ชุดเสนอ '+item.models.length+' โมเดล · '+prepareCandidateSet(extra,item.models)+' · เฉพาะคนที่ผ่านเข้ารอบจาก Job Board · ตรวจชื่อ รูป และสิทธิ์ก่อนเพิ่ม';}
         }catch(error){extra.replaceChildren(node('p',error.message));}finally{busy=false;load.disabled=false;}
       };
       return{extra,load,includeLabel};
