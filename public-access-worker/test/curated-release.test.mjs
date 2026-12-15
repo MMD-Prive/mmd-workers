@@ -316,3 +316,76 @@ test("completion of the job does not block its previously committed Final outbox
   assert.equal((await read(env,sourceKey(released))).applicant.work_scope,"งานอีเวนต์");
   assert.equal(env.notices.size,1);
 });
+
+test("new Job Board Final emits selected and released notification events without creating jobs or admitting selected people", async () => {
+  const env = await fixture();
+  const original = env.MODEL_AUTH.fetch, events = [];
+  env.proof.notify_status = true;
+  env.MODEL_AUTH.fetch = async request => {
+    const input = await request.clone().json();
+    if (input.action !== "notify_status") return original(request);
+    events.push(input);
+    const auth = await call(env,"/__internal/job-board/curated-status-authority",{method:"POST",internal:true,headers:{"x-mmd-service-caller":"admin-worker"},body:{event_id:input.finalization_id,transfer_id:input.transfer_id}});
+    assert.equal(auth.status,200,await auth.clone().text());
+    const data=await auth.json();
+    assert.equal(data.event_id,FINAL);
+    assert.ok(["selected","released"].includes(data.kind));
+    assert.equal(data.model_record_id,null);
+    return Response.json({ok:true,delivery:"manual_review",manual_followup_required:true,telegram_status:"sent",line_status:"contact_unverified"});
+  };
+  const response = await finalize(env);
+  assert.equal(response.status,200,await response.clone().text());
+  assert.equal(events.length,2);
+  assert.equal((await response.json()).manual_followup_count,2,"count each person once across LINE and Telegram");
+  assert.equal((await finalize(env)).status,200);
+  assert.equal(events.length,2,"status receipts dedup retry");
+  const owner=await call(env,`/public/api/jobs/internal/jobs/${JOB}/candidates`,{headers:{"x-internal-token":"owner-test-token"}});
+  const rows=(await owner.json()).candidates;
+  assert.equal(rows.find(x=>x.application_ref===selected.application_ref).curated_job_status.kind,"selected");
+  assert.equal(rows.find(x=>x.application_ref===released.application_ref).curated_job_status.kind,"released");
+  assert.equal(rows.find(x=>x.application_ref===selected.application_ref).curated_application,undefined);
+});
+
+for (const choice of [true,false]) test("TBC stores signed availability "+choice+" for a verified Telegram applicant until superseded", async () => {
+  const env=await fixture();
+  const event="c".repeat(32), presentation=env.proof.presentation_id, actor="d".repeat(64), telegram="123456789";
+  const transfer="jbc_"+hash(JOB+":"+selected.application_ref).slice(0,32);
+  await env.PUBLIC_ACCESS_EVIDENCE.put(`${ROOT}/telegram-contacts/${JOB}/${selected.application_ref}.json`,JSON.stringify({
+    schema:"mmd_job_board_telegram_contact_v1",verified:true,notification_scope:"job_result",...selected,actor_hash:actor,
+    telegram_user_id:telegram,verification:"telegram_bot_private_start",verified_at:new Date().toISOString()}));
+  await env.PUBLIC_ACCESS_EVIDENCE.put(`${ROOT}/dedupe/${JOB}/${actor}.json`,JSON.stringify({application_ref:selected.application_ref}));
+  const queue={presentation_id:presentation,event_id:event,expires_at:new Date(Date.now()+600000).toISOString(),source_candidates:[env.proof.source_candidates[0]]};
+  let expired=false, link, calls=0;
+  const original=env.PARTNER_SHORTLIST.fetch;
+  env.PARTNER_SHORTLIST.fetch=async request=>request.url.endsWith("/queue-proof")?
+    expired?Response.json({ok:false,error:"queue_notice_expired"},{status:410}):Response.json({ok:true,queue}):original(request);
+  env.MODEL_AUTH.fetch=async request=>{
+    const input=await request.json(); calls++;
+    assert.equal(input.transfer_id,transfer);
+    const data=await (await call(env,"/__internal/job-board/curated-status-authority",{method:"POST",internal:true,headers:{"x-mmd-service-caller":"admin-worker"},body:{event_id:event,transfer_id:transfer}})).json();
+    assert.equal(data.telegram.id,telegram);
+    assert.equal(data.kind,"tbc");
+    link=new URL(data.url);
+    return Response.json({ok:true,delivery:"sent",model_telegram_status:"sent",telegram_status:"sent"});
+  };
+  const notice=()=>call(env,"/__internal/job-board/curated-queue-notice",{method:"POST",internal:true,headers:{"x-mmd-service-caller":"partner-shortlist-worker"},body:queue});
+  assert.equal((await notice()).status,200);
+  const page = await call(env, link.pathname), html = await page.text();
+  assert.equal(page.status,200);assert.ok(html.includes("ว่างและสะดวกรับงาน"));
+  assert.doesNotThrow(()=>new Function(html.match(/<script>([\s\S]*?)<\/script>/)[1]));
+  assert.ok(!html.includes(telegram));assert.ok(!html.includes(link.hash));
+  const path=link.pathname+"/response", headers={authorization:"Bearer "+new URLSearchParams(link.hash.slice(1)).get("t")};
+  assert.equal((await call(env,path)).status,401);
+  assert.equal((await call(env,path,{headers})).status,200);
+  assert.equal((await notice()).status,200); assert.equal(calls,1);
+  const response=await call(env,path,{method:"POST",headers,body:{available:choice}});
+  assert.equal(response.status,200,await response.clone().text());
+  assert.deepEqual((await response.json()).availability,{available:choice});
+  assert.equal((await call(env,path,{method:"POST",headers,body:{available:!choice}})).status,409);
+  const owner=await call(env,`/public/api/jobs/internal/jobs/${JOB}/candidates`,{headers:{"x-internal-token":"owner-test-token"}});
+  const info=(await owner.json()).candidates.find(x=>x.application_ref===selected.application_ref).curated_job_status;
+  assert.equal(info.available,choice); assert.equal(info.kind,"tbc");
+  assert.equal(JSON.stringify(info).includes(link.hash),false);
+  expired=true;
+  assert.equal((await call(env,path,{headers})).status,410);
+});

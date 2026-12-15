@@ -27,7 +27,7 @@ const parse = value => { try { const result = typeof value === 'string' ? JSON.p
 
 function validateReference(input) {
   ensure(object(input) && TRANSFER.test(input.transfer_id || '') && FINAL.test(input.finalization_id || ''), 'invalid_curated_reference', 400);
-  ensure(['prepare', 'notify_release', 'complete'].includes(input.action), 'invalid_curated_action', 400);
+  ensure(['prepare', 'notify_release', 'notify_status', 'notify_availability', 'complete'].includes(input.action), 'invalid_curated_action', 400);
   const allowed = input.action === 'complete'
     ? ['action', 'transfer_id', 'finalization_id', 'operation_id', 'extras', 'future_matching_consent']
     : ['action', 'transfer_id', 'finalization_id'];
@@ -48,6 +48,7 @@ export async function handleJobBoardCuratedAdmission(request, env) {
   }
   try {
     const input = validateReference(await request.json().catch(() => null));
+    if (input.action === 'notify_status' || input.action === 'notify_availability') return json(await notifyStatus(env, input));
     const namespace = env.MODEL_ACTIVATION_COORDINATOR;
     ensure(namespace?.idFromName && namespace?.get, 'activation_coordinator_not_ready', 503);
     // Notification delivery has its own lane: copying media never holds a queue-release notice.
@@ -314,6 +315,7 @@ async function notifyRelease(env, input, source) {
   const model = await readModel(env, id), lineId = modelLineId(env, model);
   if (await selectedRecipient(env, source.proof, id, lineId)) return { ok: true, delivery: 'selected_in_final', manual_followup_required: false };
   if (!/^U[0-9a-f]{32}$/i.test(lineId)) return { ok: true, delivery: 'contact_unverified', manual_followup_required: true };
+  if (!clean(env.MODEL_LINE_CHANNEL_ACCESS_TOKEN || env.LINE_CHANNEL_ACCESS_TOKEN,5000)) return {ok:true,delivery:'manual_review',manual_followup_required:true,reason:'model_line_transport_unavailable'};
   const url = continuationUrl(source);
   const payload = { transfer_id: input.transfer_id, finalization_id: input.finalization_id, model_record_id: id,
     recipient_hash: await notificationDigest(lineId), continuation_url_hash: await notificationDigest(url) };
@@ -364,7 +366,7 @@ async function deliverRelease(env, journal) {
   const title = clean(source.prefill.job_title, 160);
   const schedule = [clean(source.prefill.job_date, 80), clean(source.prefill.job_time, 80)].filter(Boolean).join(' ');
   const job = `งาน «${title || source.prefill.job_id}»${schedule ? ` · ${schedule}` : ''}${title && !schedule ? `\nอ้างอิง ${source.prefill.job_id}` : ''}`;
-  const text = `${job}\nลูกค้าเลือกเรียบร้อยแล้ว รอบนี้ไม่ได้เลือกคุณครับ\nไม่ต้องกันคิวสำหรับงานนี้แล้ว ขอบคุณที่ส่งโปรไฟล์มาครับ\n\nอยากให้พี่ช่วยดูงานอื่นต่อไหม? เติมข้อมูลเพิ่มจากลิงก์นี้ได้ครับ รูปและข้อมูลเดิมอยู่ครบ ไม่ต้องส่งใหม่หรือผ่านการพิจารณาซ้ำ\n${url}`;
+  const text = `${job}\nลูกค้าเลือกเรียบร้อยแล้ว รอบนี้ไม่ได้เลือกคุณครับ\nไม่ต้องกันคิวสำหรับงานนี้แล้ว ขอบคุณที่ส่งโปรไฟล์มาครับ\n\nหากอยากให้ MMD ช่วยดูงานอื่นต่อ เปิดลิงก์นี้เพื่อติ๊กความยินยอมและกดรับทราบได้ครับ รูปและข้อมูลเดิมอยู่ครบ ไม่ต้องส่งใหม่\n${url}`;
   const response = await fetch('https://api.line.me/v2/bot/message/push', { method: 'POST', headers: {
     authorization: `Bearer ${token}`, 'content-type': 'application/json', 'x-line-retry-key': retryKey,
   }, body: JSON.stringify({ to: lineId, messages: [{ type: 'text', text }] }), signal: AbortSignal.timeout(8000) });
@@ -372,6 +374,147 @@ async function deliverRelease(env, journal) {
   return { ok: accepted, error: accepted ? null : `line_http_${response.status}` };
 }
 
-export function drainCuratedReleaseNotices(env, now = Date.now()) {
-  return drainPaymentNotifications({ bucket: env.JOB_BOARD_COMPCARDS, lane: LANE, deliver: journal => deliverRelease(env, journal), now, limit: 5 });
+export async function drainCuratedReleaseNotices(env, now = Date.now()) {
+  const release = await drainPaymentNotifications({ bucket: env.JOB_BOARD_COMPCARDS, lane: LANE, deliver: journal => deliverRelease(env, journal), now, limit: 5 });
+  await drainPaymentNotifications({bucket: env.JOB_BOARD_COMPCARDS, lane: STATUS_LANE, deliver: (journal, checkpoint) => deliverStatus(env, journal, checkpoint), now, limit: 5});
+  return release;
+}
+
+const STATUS_LANE = 'job-board-curated-status';
+async function readStatusAuthority(env, input) {
+  ensure(env.PUBLIC_JOB_BOARD_WORKER?.fetch, 'curated_status_authority_unavailable', 503);
+  const res = await env.PUBLIC_JOB_BOARD_WORKER.fetch(new Request('https://public-job-board.internal/__internal/job-board/curated-status-authority', {
+    method: 'POST', headers: {'content-type':'application/json','x-mmd-service-caller':'admin-worker'},
+    body: JSON.stringify({event_id: input.finalization_id, transfer_id: input.transfer_id}), signal: AbortSignal.timeout(20000),
+  }));
+  const data = await res.json().catch(() => null);
+  ensure(res.ok && data?.ok === true && data.event_id === input.finalization_id && ['selected','released','tbc'].includes(data.kind),
+    res.status === 410 ? 'curated_queue_expired' : 'curated_status_authority_unavailable', res.status === 410 ? 410 : 503);
+  return data;
+}
+
+async function notifyStatus(env, input) {
+  const source = await readStatusAuthority(env, input);
+  if (input.action === 'notify_availability') ensure(source.kind === 'tbc' && typeof source.available === 'boolean', 'curated_availability_required');
+  const eventKey = input.finalization_id + ':' + input.transfer_id + ':' + input.action;
+  const result = await dispatchPaymentNotification({bucket: env.JOB_BOARD_COMPCARDS, lane: STATUS_LANE, eventKey,
+    payload: {transfer_id: input.transfer_id, finalization_id: input.finalization_id, action: input.action},
+    deliver: (journal, checkpoint) => deliverStatus(env, journal, checkpoint)});
+  if (result.result?.delivery) return {ok:true, ...result.result};
+  return {ok:true, delivery: result.status === 'manual_review' ? 'manual_review' : 'pending', manual_followup_required: result.status === 'manual_review'};
+}
+
+function statusLineText(source) {
+  const title = clean(source.job?.title, 160), schedule = [clean(source.job?.date, 80), clean(source.job?.time, 80)].filter(Boolean).join(' ');
+  const job = 'งาน «' + (title || source.reference.job_id) + '»' + (schedule ? ' · ' + schedule : '');
+  if (source.kind === 'selected') return job + '\nลูกค้าเลือกโปรไฟล์ของคุณแล้วครับ MMD กำลังตรวจสอบรายละเอียดและคิว กรุณารอการยืนยันงานอีกครั้ง ยังไม่ถือว่าล็อกคิวหรือยืนยันรับงาน';
+  if (source.kind === 'released') return job + '\nลูกค้าเลือกเรียบร้อยแล้ว รอบนี้ไม่ได้เลือกคุณครับ ไม่ต้องกันคิวสำหรับงานนี้แล้ว\nหากอยากให้ MMD ช่วยดูงานอื่นต่อ ติ๊กความยินยอมและกดรับทราบได้ที่\n' + source.url;
+  return job + '\nลูกค้าขอเช็กคิวของคุณครับ กรุณาแจ้งว่าสะดวกหรือไม่จากลิงก์นี้ ยังไม่ใช่การล็อกคิวหรือยืนยันงาน\n' + source.url;
+}
+
+const escapeStatusText = value => String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+async function statusOps(env, source, lineStatus, action, modelTelegram) {
+  const router = env.TELEGRAM_ROUTER;
+  const token = clean(env.AUTH_SERVICE_ADMIN_TO_TELEGRAM, 5000);
+  const chat = clean(env.TELEGRAM_CHAT_ID, 120);
+  const thread = Number(env.TG_THREAD_CONFIRM || env.TG_THREAD_ALERTS_EXCEPTIONS);
+  if (!router?.fetch || !token || !/^-?\d+$/.test(chat) || !Number.isSafeInteger(thread) || thread <= 0) return {ok:false, status:'telegram_not_configured'};
+  const label = action === 'notify_availability' ? (source.available ? 'แจ้งว่าง' : 'แจ้งไม่สะดวก') :
+    {selected:'ลูกค้าเลือกแล้ว · รอตรวจคิว', released:'คืนคิว · ไม่ได้รับเลือก', tbc:'TBC · ขอเช็กคิว'}[source.kind];
+  const text = ['JOB BOARD · ' + label, 'งาน: ' + clean(source.job?.title || source.reference.job_id,160),
+    'Model: ' + clean(source.nickname, 80), 'Ref: ' + source.reference.application_ref,
+    'LINE: ' + lineStatus, 'Telegram Model: ' + (modelTelegram || 'not_attempted'), 'ยังไม่ใช่การยืนยันงานหรือเปลี่ยนปฏิทิน', 'ตรวจที่ Job Board (Owner)'].join('\n');
+  // No personal link, customer data or HTML in the team channel.
+  try {
+    const result = await router.fetch(new Request('https://telegram-worker/telegram/internal/send', {method:'POST',
+      headers:{'content-type':'application/json','x-internal-token':token},
+      body:JSON.stringify({chat_id:chat, message_thread_id:thread, text:escapeStatusText(text), parse_mode:"HTML", disable_web_page_preview:true}),signal:AbortSignal.timeout(15000)}));
+    const data = await result.json().catch(()=>null);
+    return {ok: result.ok && data?.ok === true && data?.telegram?.ok === true, status:'telegram_http_' + result.status};
+  } catch { return {ok:false,status:'telegram_uncertain',uncertain:true}; }
+}
+
+async function statusTelegramModel(env, source) {
+  const id = clean(source.telegram?.id, 40);
+  if (!/^[1-9][0-9]{4,19}$/.test(id) || !['telegram_bot_private_start','canonical_model_binding'].includes(source.telegram?.verification)) return 'contact_unverified';
+  if (source.telegram.verification === 'canonical_model_binding') {
+    if (!source.model_record_id) return 'contact_unverified';
+    const model = await readModel(env,source.model_record_id), fields = model.fields;
+    if (clean(fields.telegram_user_id,40) !== id || clean(fields.telegram_verification_status,40).toLowerCase() !== 'verified' ||
+        !Number.isFinite(Date.parse(fields.telegram_verified_at))) return 'contact_unverified';
+  }
+  if (source.kind !== 'selected') {
+    let url; try { url=new URL(source.url); } catch {return 'link_unavailable';}
+    const target = source.kind === 'tbc' ? '/public/api/jobs/curated-queue/' + source.event_id + '/' : '/public/api/jobs/curated/';
+    if (url.origin !== 'https://sigil.mmdbkk.com' || !url.pathname.startsWith(target) || !url.hash.startsWith('#t=')) return 'link_unavailable';
+  }
+  const router=env.TELEGRAM_ROUTER, token=clean(env.AUTH_SERVICE_ADMIN_TO_TELEGRAM,5000);
+  if (!router?.fetch || !token) return 'telegram_not_configured';
+  try {
+    const response=await router.fetch(new Request('https://telegram-worker/telegram/internal/send',{method:'POST',
+      headers:{'content-type':'application/json','x-internal-token':token},
+      body:JSON.stringify({chat_id:id,text:escapeStatusText(statusLineText(source)),parse_mode:"HTML",disable_web_page_preview:true}),signal:AbortSignal.timeout(15000)}));
+    const data=await response.json().catch(()=>null);
+    return response.ok&&data?.ok===true&&data?.telegram?.ok===true?'sent':'telegram_http_'+response.status;
+  } catch {return 'telegram_uncertain';}
+}
+
+async function deliverStatus(env, journal, checkpoint) {
+  const input = journal.payload;
+  let source;
+  try { source = await readStatusAuthority(env, input); }
+  catch (error) { if (error.status === 410) return {ok:true,result:{delivery:'expired',manual_followup_required:false}};
+    return {ok:false,error:error.code || 'curated_status_authority_unavailable'}; }
+  let line = journal.state?.line || null;
+  if (!line) {
+    if (input.action === 'notify_availability') line = 'response_recorded';
+    else if (source.kind === 'released') {
+      if (source.release_delivery === 'selected_in_final') return {ok:true,result:{delivery:'expired',manual_followup_required:false}};
+      if (!source.release_delivery || source.release_delivery === 'pending') return {ok:false,error:'curated_release_pending'};
+      line = source.release_delivery;
+    } else if (!source.model_record_id) line = 'contact_unverified';
+    else {
+      const model = await readModel(env, source.model_record_id), to = modelLineId(env, model);
+      const token = clean(env.MODEL_LINE_CHANNEL_ACCESS_TOKEN || env.LINE_CHANNEL_ACCESS_TOKEN,5000);
+      if (!/^U[0-9a-f]{32}$/i.test(to)) line = 'contact_unverified';
+      else if (!token) line = 'line_runtime_unavailable';
+      else {
+        if (source.kind === 'tbc') {
+          const url = new URL(source.url || 'https://invalid.invalid');
+          if (url.origin !== 'https://sigil.mmdbkk.com' || url.pathname !== '/public/api/jobs/curated-queue/' + input.finalization_id + '/' + input.transfer_id ||
+              !url.hash.startsWith('#t=')) return {ok:false,retryable:false,error:'curated_status_link_invalid'};
+        }
+        const recipient = await notificationDigest(to);
+        if (journal.state?.recipient && journal.state.recipient !== recipient) return {ok:false,retryable:false,error:'curated_recipient_changed'};
+        await checkpoint({...journal.state,recipient});
+        journal.state = {...journal.state,recipient};
+        const hash = journal.id, retryKey = hash.slice(0,8)+'-'+hash.slice(8,12)+'-4'+hash.slice(13,16)+'-8'+hash.slice(17,20)+'-'+hash.slice(20,32);
+        const response = await fetch('https://api.line.me/v2/bot/message/push',{method:'POST',
+          headers:{authorization:'Bearer '+token,'content-type':'application/json','x-line-retry-key':retryKey},
+          body:JSON.stringify({to,messages:[{type:'text',text:statusLineText(source)}]}),signal:AbortSignal.timeout(8000)});
+        if (response.ok || response.status === 409 && response.headers.has('x-line-accepted-request-id')) line = 'sent';
+        else if (response.status >= 400 && response.status < 500 && response.status !== 429) line = 'line_http_'+response.status;
+        else return {ok:false,error:'line_http_'+response.status};
+      }
+    }
+    await checkpoint({...journal.state,line});
+    journal.state = {...journal.state,line};
+  }
+  let modelTelegram=journal.state?.modelTelegram;
+  if (!modelTelegram) {
+    // Telegram has no retry key. Checkpoint before attempting; uncertain sends go to Owner review, not duplicate DMs.
+    if (!['sent','response_recorded'].includes(line) && source.telegram) {
+      await checkpoint({...journal.state,modelTelegram:'telegram_uncertain'});
+      modelTelegram=await statusTelegramModel(env,source);
+    } else modelTelegram='not_attempted';
+    await checkpoint({...journal.state,modelTelegram});
+    journal.state={...journal.state,modelTelegram};
+  }
+  if (!journal.state?.telegram) {
+    const ops = await statusOps(env, source, line, input.action, modelTelegram);
+    if (!ops.ok) return {ok:false,error:ops.status,retryable:!ops.uncertain};
+    await checkpoint({...journal.state,telegram:'sent'});
+  }
+  const manual = !['sent','response_recorded'].includes(line) && modelTelegram!=='sent';
+  return {ok:true,result:{delivery:manual?'manual_review':'sent',manual_followup_required:manual,line_status:line,telegram_status:'sent',model_telegram_status:modelTelegram}};
 }

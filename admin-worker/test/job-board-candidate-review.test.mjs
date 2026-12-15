@@ -504,3 +504,17 @@ test('dashboard metadata opt-in does not change matching reads; inaccessible met
  const dashboard=await (await f.read('?page=1&owner_review=1')).json();assert.equal(dashboard.ok,true);assert.equal(dashboard.candidates.length,1);assert.equal(dashboard.job.owner_review_unavailable,true);assert.equal(Object.hasOwn(dashboard.job,'owner_review'),false);
  const board=await (await list('&owner_review=1')).json();assert.equal(board.ok,true);assert.equal(board.jobs[0].owner_review_unavailable,true);assert.equal(reviewReads,2);assert.equal(f.writes(),0);
 });
+
+test('released applicant shows the Telegram result once even if LINE was unavailable', async()=>{
+ const f=await entrySettingsFixture({candidates:({job})=>Response.json({ok:true,job,candidates:[{
+  job_id:job.id,application_ref:'APP-TELEGRAM-1',submission_status:'submitted',applicant:{nickname:'Fixture'},
+  curated_job_status:{kind:'released',delivery:'sent',line_status:'manual_review',model_telegram_status:'sent',telegram_status:'sent'},
+  curated_application:{delivery:'manual_review',queue_state:'released',completion:'completed',admission_round:'R2'}
+ }]})});
+ try {
+  const text=f.q('#jb-results').textContent;
+  assert.match(text,/Telegram Model ส่งแล้ว/);
+  assert.match(text,/รับทราบแล้ว · ให้ช่วยดูงานอื่นต่อ/);
+  assert.doesNotMatch(text,/ต้องติดต่อต่อเอง|ต้องตรวจสอบและติดต่อเอง/);
+ } finally {f.dom.window.close();}
+});
