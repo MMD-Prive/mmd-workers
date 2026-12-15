@@ -24,7 +24,7 @@ export async function handleTelegramBindAuthorityRpc(request, env = {}) {
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object") return json({ ok:false, error:"invalid_json" }, 400);
 
-  if (["consume_job_board_contact", "job_board_model_contact", "job_board_telegram_ready"].includes(body.operation)) {
+  if (["consume_job_board_contact", "job_board_model_contact", "job_board_telegram_ready", "job_application_line"].includes(body.operation)) {
     return handleJobBoardTelegramBridge(request, env, body, {
       readModel: recordId => airtableGet(env, modelsTable(env), recordId),
     });

@@ -12,7 +12,7 @@ import { decodeVersionModule } from './admin-job-board-matching-release.mjs';
 const sha = process.env.GITHUB_SHA;
 const digest = s => createHash('sha256').update(s).digest('hex');
 const PUBLIC = 'public-access-worker';
-const TARGETS = ["events-worker","admin-worker","immigrate-worker"];
+const TARGETS = ["events-worker","admin-worker","model-dashboard-presentation-worker"];
 const SHA256 = /^[a-f0-9]{64}$/;
 
 async function approve() {
@@ -55,75 +55,71 @@ export async function recheck(workers) {
 }
 
 import {readFileSync} from 'node:fs';
-import {jobBoardCandidateReview} from '../admin-worker/src/job-board-candidate-review.js';
-import {applicantMatchingScript} from '../admin-worker/src/applicant-matching-page.js';
 const source = path=>readFileSync(path,'utf8');
-const plain = path=>source(path).replace(/^import .*;\n/gm,'').replace(/^export /gm,'');
-const html = jobBoardCandidateReview();
-assert.ok(html.includes('data-test-channel') && html.includes(applicantMatchingScript));
 function once(s,a,b) {
   assert.equal(s.split(a).length,2,'expected exactly one '+a.slice(0,55));
   return s.replace(a,()=>b);
-}
-function span(s,a,b,value) {
-  const i=s.indexOf(a),j=s.indexOf(b,i+a.length);
-  assert.ok(i>=0&&j>i&&i===s.lastIndexOf(a));
-  return s.slice(0,i)+value+s.slice(j);
 }
 function section(s,start,end){
   const i=s.indexOf(start), j=s.indexOf(end,i+start.length);
   assert.ok(i>=0 && j>i && i===s.lastIndexOf(start),start);
   return s.slice(i,j);
 }
+const ready='if (input?.operation === "job_board_telegram_ready"';
+const operations='"job_board_model_contact", "job_board_telegram_ready"';
+const resume='if (resolveJobBoardContextFromRequest(request) && hasModelSessionCookie(request))';
+const exchange='    var exchange=await fetch';
+const notice='  const notice = await template(body);';
+const hashLine='  const hash = await digest(notice.key);';
 function patch(name,s){
   assert.ok(TARGETS.includes(name));
   if(name==='events-worker'){
-    const qa="  if (body.kind === 'qa') {";
-    return once(s,qa,section(source('events-worker/src/job-board-model-line.js'),"  if (body.kind === 'invite_telegram') {",qa)+qa);
+    const events=source('events-worker/src/job-board-model-line.js');
+    s=once(s,notice,section(events,"  if (body?.kind === 'application_invite')",notice)+notice);
+    return once(s,hashLine,section(events,'  return pushJobLine(token,to,notice);',hashLine)+hashLine);
   }
-  assert.ok(html.includes('noticeActions'));
-  s=span(s,'function jobBoardCandidateReview(){return ','\n','function jobBoardCandidateReview(){return '+JSON.stringify(html)+';}');
-  if(name==='immigrate-worker')return s;
-  const publish=source('admin-worker/src/job-board-owner-publish.js');
-  assert.ok(publish.includes('const channelReply ='));
-  const route='path === ADMIN_BROADCAST_READ_PREFIX + "/channel-check"';
-  s=once(s,route,route+' || path === ADMIN_BROADCAST_READ_PREFIX + "/candidate-notice"');
-  s=span(s,'if(suffix==="/channel-check"){','const match = OWNER_REVIEW_PATH.exec(url.pathname);',
-    'if(suffix==="/channel-check"||suffix==="/candidate-notice"){\nconst clean = value=>String(value??"").trim();\n'+
-    publish.slice(publish.indexOf('const channelReply =')).replace(/^export /gm,'')+
-    '\nreturn suffix==="/channel-check"?runChannelCheck(request,env,actor):candidateNotice(request,env,actor);\n}\n');
-  const notice=section(source('admin-worker/src/job-board-telegram-bridge.js'),'const per =','return json({ ok: true, state: result.state')
-    .replace(/\bresult\./g,'result4.').replace('TELEGRAM_ID.test(per)','/^[1-9][0-9]{4,19}$/.test(per)');
-  const marker='return json12({ ok: true, state: result4.state, telegram_verified: true,';
-  return once(s,marker,notice+marker);
+  if(name==='admin-worker'){
+    const bridge=source('admin-worker/src/job-board-telegram-bridge.js');
+    const block=section(bridge,'if (input?.operation === "job_application_line"',ready)
+      .replace(/return json\(/g,'return json12(').replace('await readModel(','await readModel3(');
+    assert.ok(s.includes('readModel: readModel3'));
+    s=once(s,operations,operations+', "job_application_line"');
+    return once(s,ready,block+ready);
+  }
+  const shell=source('model-dashboard-presentation-worker/src/model-liff-digital-shell.js');
+  const entry=source('model-dashboard-presentation-worker/src/index.js');
+  const send=section(shell,'    if(${JSON.stringify(jobBoard.source===',exchange);
+  const route=section(entry,'if (resolveJobBoardContextFromRequest(request)?.source === "job_application_line")',resume);
+  s=once(s,resume,route+resume);
+  return once(s,exchange,send+exchange);
 }
 const pins=[
   {
     "name": "events-worker",
-    "base": "c6e13887-2f1f-4f8b-aabe-88dfd035e8a4",
-    "deploy": "51af6c2b-3ec7-40b6-a177-b25509d53ade",
+    "base": "56f6f6c8-efdf-4819-9d87-dab1f4deccf5",
+    "deploy": "914990a4-35b8-419b-ae02-e48ded8ae6a9",
     "entry": "model-eta-wrapper.js",
-    "hash": "6e899b9800a900e2def16d74d6464908d69ed25d4d66aeade00a7aebba9921f2",
-    "latest": "c6e13887-2f1f-4f8b-aabe-88dfd035e8a4",
+    "hash": "dc8ba51e27314df0bbfd770d5e2cbfcd6b024fd3daf542155841d6b4a7807126",
+    "latest": "56f6f6c8-efdf-4819-9d87-dab1f4deccf5",
     "count": 35
   },
   {
     "name": "admin-worker",
-    "base": "fc3a70f5-aa88-466e-b1a6-5afd10bdee6e",
-    "deploy": "46acbfe4-0918-4504-ab3b-75ce6ae0b806",
+    "base": "5e76d184-616a-4bca-97f3-287a8e5fd35e",
+    "deploy": "50b1f692-961e-442c-834f-1fef100d7918",
     "entry": "worker.js",
-    "hash": "a7d354ed7cf0a0e4ba8618080315c355715abaf75aadba164eb1f5fe935d2073",
-    "latest": "fc3a70f5-aa88-466e-b1a6-5afd10bdee6e",
+    "hash": "ffd4f859d3e0b80a8a7cc9bb51ace0e2736db5a1c49d7104ff65580b657e664b",
+    "latest": "5e76d184-616a-4bca-97f3-287a8e5fd35e",
     "count": 153
   },
   {
-    "name": "immigrate-worker",
-    "base": "8ec5f8bf-f25b-4cfd-b468-6bcb740c24ea",
-    "deploy": "1ef76f8d-47b1-4360-857b-a1502828dac2",
-    "entry": "customer-360-live-ingress-wrapper.js",
-    "hash": "33cfaac4ada5c773cdc9e072884d55b0baa28a6bf01acfa5f182d174c4ae2e96",
-    "latest": "8ec5f8bf-f25b-4cfd-b468-6bcb740c24ea",
-    "count": 36
+    "name": "model-dashboard-presentation-worker",
+    "base": "6052a123-9d95-478e-a64d-cfaef6f6096e",
+    "deploy": "168548ea-7b11-439f-88c9-7bf612189534",
+    "entry": "entry.mjs",
+    "hash": "d0e0d312b87542ff9e0bdd9170559e165d818469d55e641e17f8203e2c129e13",
+    "latest": "6052a123-9d95-478e-a64d-cfaef6f6096e",
+    "count": 2
   }
 ];
 async function modules(pin,transport,id,expected){
@@ -138,12 +134,12 @@ function prepareMetadata(version,name,pin,sha){
     const copy = structuredClone(version);
     const assets = copy.resources.script_runtime.assets;
     if (assets) {
-      assert.equal(name,'immigrate-worker');
+      assert.equal(name,'model-dashboard-presentation-worker');
       assert.ok(copy.resources.bindings.some(b=>b.name==='ASSETS'&&b.type==='assets'));
       delete copy.resources.script_runtime.assets;
     }
     const metadata = {...uploadMetadata(copy,sha),main_module:pin.entry,...(assets?{keep_assets:true}:{})};
-    metadata.annotations['workers/message'] =  'Job Board individual notices'+'; baseline='+pin.base;
+    metadata.annotations['workers/message'] =  'Job Board LINE login'+'; baseline='+pin.base;
 
     return metadata;
 }
@@ -157,7 +153,7 @@ async function deploy(){
     assert.equal(state.latest,state.base);
     const live=await transport.api('/versions/'+state.base+'?include=modules,sourcemaps');
     const code=decodeVersionModule(live,state.base,pin.entry).toString('utf8');
-    for(const marker of ['invite_telegram','resend_final','selection_changed','recipient_conflict'])assert.ok(code.includes(marker),'public build missing '+marker);
+    for(const marker of ['job_application_line','invite_v1','/application-line','line_invitation'])assert.ok(code.includes(marker),'public build missing '+marker);
     workers.push({pin,transport,state});
   }
   for(const name of TARGETS){
@@ -222,13 +218,16 @@ for (const p of pins) {
     assert.equal(metadata.annotations["workers/commit_sha"],"a".repeat(40));
   }
   assert.deepEqual(pins.map(p=>p.name),TARGETS);
-  const fixture=['function jobBoardCandidateReview(){return "";}','path === ADMIN_BROADCAST_READ_PREFIX + "/channel-check";',
-    'if(suffix==="/channel-check"){','}','const match = OWNER_REVIEW_PATH.exec(url.pathname);',
-    'return json12({ ok: true, state: result4.state, telegram_verified: true, });'].join('\n');
-  for(const name of TARGETS){
-    const code=patch(name,name==='events-worker'?"  if (body.kind === 'qa') {}":fixture);
-    execFileSync(process.execPath,['--input-type=module','--check'],{input:'async function fixture(){\n'+code+'\n}'});
+  const fixtures=[
+    'async function send(){\n'+notice+'\n'+hashLine+'\n}',
+    'async function bridge({readModel: readModel3}){const ops=['+operations+'];'+ready+'){} }',
+    'const shell=`\n'+exchange+'("url");`;function run(){'+resume+'return 1;}'
+  ];
+  for(const [i,name] of TARGETS.entries()){
+    const code=patch(name,fixtures[i]);
+    execFileSync(process.execPath,['--input-type=module','--check'],{input:code});
+    assert.throws(()=>patch(name,'missing'));
   }
-for(const path of ['admin-worker/src/job-board-curated-admission.js','events-worker/src/job-board-model-line.js'])execFileSync(process.execPath,['--input-type=module','--check'],{input:plain(path)});
+  execFileSync(process.execPath,['--test','public-access-worker/test/job-application-line.test.mjs'],{stdio:'inherit'});
 }
 export {patch};
