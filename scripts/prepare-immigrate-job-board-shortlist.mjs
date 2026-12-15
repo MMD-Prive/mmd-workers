@@ -90,7 +90,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
     assert.equal(process.env.EXPECTED_VERSION,BASELINE_VERSION);assert.equal(process.env.EXPECTED_DEPLOYMENT,BASELINE_DEPLOYMENT);
     assert.ok(process.env.GITHUB_ENV&&process.env.RUNNER_TEMP);
   }
-  const sha=process.env.GITHUB_SHA||git(repo,'rev-parse','HEAD').toString().trim(),parent=mkdtempSync(join(process.env.RUNNER_TEMP||tmpdir(),'job-board-shortlist-'));
+  const sha=test?FEATURE_SOURCE:(process.env.GITHUB_SHA||git(repo,'rev-parse','HEAD').toString().trim()),parent=mkdtempSync(join(process.env.RUNNER_TEMP||tmpdir(),'job-board-shortlist-'));
   try{
     const result=prepareShortlistSource({repository:repo,directory:join(parent,'source'),sourceSha:sha,
       baselineBuild:config=>buildArtifact(config,join(parent,'baseline-build')),

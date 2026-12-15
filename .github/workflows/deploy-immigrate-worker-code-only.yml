@@ -26,6 +26,7 @@ on:
           - job_board_owner_client
           - job_board_owner_close
           - job_board_shortlist
+          - job_board_overview
         required: true
         default: full
       expected_version:
@@ -112,7 +113,7 @@ jobs:
           node --test ../admin-worker/test/job-board-candidate-review.test.mjs ../scripts/prepare-immigrate-job-board-owner-close.test.mjs
 
       - name: Validate the isolated shortlist UI
-        if: inputs.scope == 'job_board_shortlist'
+        if: inputs.scope == 'job_board_shortlist' || inputs.scope == 'job_board_overview'
         run: |
           npm ci --prefix .. --ignore-scripts --no-audit --no-fund
           node --test ../admin-worker/test/job-board-candidate-review.test.mjs ../admin-worker/test/job-board-owner-request-ui.test.mjs
@@ -122,6 +123,12 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.IMMIGRATE_CODE_DEPLOY_TOKEN }}
         run: node ../scripts/immigrate-worker-code-only-release.mjs --preflight
 
+      - name: Verify exact scoped live artifact
+        if: inputs.scope == 'job_board_overview'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.IMMIGRATE_CODE_DEPLOY_TOKEN }}
+        run: node ../scripts/prepare-immigrate-job-board-overview.mjs --verify-live
+
       - name: Prepare the selected source scope without changing the approved checkout
         env:
           RELEASE_SCOPE: ${{ inputs.scope }}
@@ -130,6 +137,8 @@ jobs:
             node ../scripts/prepare-immigrate-job-board-owner-client.mjs
           elif [[ "$RELEASE_SCOPE" == 'job_board_owner_close' ]]; then
             node ../scripts/prepare-immigrate-job-board-owner-close.mjs
+          elif [[ "$RELEASE_SCOPE" == 'job_board_overview' ]]; then
+            node ../scripts/prepare-immigrate-job-board-overview.mjs --prepare
           elif [[ "$RELEASE_SCOPE" == 'job_board_shortlist' ]]; then
             node ../scripts/prepare-immigrate-job-board-shortlist.mjs
           else
@@ -159,6 +168,13 @@ jobs:
           fi
           echo "version_id=$version_id" >> "$GITHUB_OUTPUT"
 
+      - name: Verify exact scoped uploaded artifact
+        if: inputs.scope == 'job_board_overview'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.IMMIGRATE_CODE_DEPLOY_TOKEN }}
+          UPLOADED_VERSION: ${{ steps.upload.outputs.version_id }}
+        run: node ../scripts/prepare-immigrate-job-board-overview.mjs --verify-upload "$UPLOADED_VERSION"
+
       - name: Promote the exact uploaded version after a fresh baseline check
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.IMMIGRATE_CODE_DEPLOY_TOKEN }}
@@ -166,11 +182,13 @@ jobs:
         run: node ../scripts/immigrate-worker-code-only-release.mjs --promote "$UPLOADED_VERSION"
 
       - name: Save scoped source proof
-        if: always() && inputs.scope == 'job_board_shortlist'
+        if: always() && (inputs.scope == 'job_board_shortlist' || inputs.scope == 'job_board_overview')
         uses: actions/upload-artifact@v4
         with:
           name: immigrate-job-board-shortlist-${{ github.run_id }}
-          path: ${{ runner.temp }}/job-board-shortlist-source-receipt.json
+          path: |
+            ${{ runner.temp }}/job-board-shortlist-source-receipt.json
+            ${{ runner.temp }}/job-board-overview-source-receipt.json
           if-no-files-found: ignore
           retention-days: 90
 

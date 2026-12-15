@@ -52,7 +52,7 @@ async function fixture({ listing = job, context, lookup, create, candidatePages,
 test('owner binding stays collapsed and read-only until opened; customer money and time never come from applicant compensation', async () => {
   const f = await fixture(); try {
     assert.equal(f.q('#jb-owner-request').hidden, false); assert.equal(f.q('#jb-owner-request').open, false);
-    assert.equal(f.calls.length, 1); assert.match(f.calls[0].url, /\/candidates\?page=1$/);
+    assert.equal(f.calls.length, 1); assert.match(f.calls[0].url, /\/candidates\?page=1&owner_review=1$/);
     await f.open(); assert.equal(f.calls.length, 2);
     assert.equal(f.q('[name=spec]').value, 'พิธีกร'); assert.equal(f.q('[name=area]').value, 'สาทร');
     assert.equal(f.q('[name=budget_thb]').value, ''); assert.equal(f.q('[name=starts_at]').value, '');
@@ -178,7 +178,7 @@ test('Job Board scans all pages, distinguishes unsubmitted drafts and lets owner
   const row=(ref,status='submitted',kind='ordinary')=>({application_ref:ref,job_id:JOB,submission_status:status,application_kind:kind,workflow_status:'candidate_pending_owner',applicant:{nickname:ref,share_profile_consent:true},uploads:[photo]});
   const f=await fixture({candidatePages:cursor=>cursor?{candidates:[row('APP-SECOND'),row('APP-DRAFT','draft')],next_cursor:null}:{candidates:[row('APP-FIRST'),row('APP-20261214-B45593E69F93'),row('APP-CONTACT-TEST','submitted','direct_contact')],next_cursor:'page-2'}});
   try{
-    assert.match(f.q('#jb-status').textContent,/ใบสมัครส่งสำเร็จ 3 · ติดต่อส่วนตัว 1 · ร่างยังไม่ส่ง 1 · ตรวจครบทุกหน้า/);
+    assert.match(f.q('#jb-status').textContent,/2 ใบสมัคร · ติดต่อ 1 · ร่าง 1 · QA 1 · ตรวจครบทุกหน้า/);
     assert.equal(f.calls.filter(c=>c.url.includes('/candidates')).length,2);
     assert.equal(f.q('[data-jb-shortlist="APP-20261214-B45593E69F93"]'),null);
     assert.equal(f.q('[data-jb-shortlist="APP-CONTACT-TEST"]'),null);
