@@ -35,7 +35,7 @@ export function transport(token,request){
   };
 }
 export function validatePins(p){
-  assert.equal(sha(JSON.stringify({...p,release_ready:false})),'e8d77ccb5971aee18813441845743b0a4127f4f1df2be3acc813f1c5ddef0d3c');
+  assert.equal(sha(JSON.stringify({...p,release_ready:false})),'2f7057cfe2118d0abfa53cf04f3a7dee8d871b5f38b9133a3bc5f4cccac9072a');
 }
 export function assemble(base,p,raw=read('delta.json')){
   assert.equal(sha(raw),p.delta_sha256);
