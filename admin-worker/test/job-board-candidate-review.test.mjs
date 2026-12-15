@@ -142,7 +142,7 @@ test('actual owner review script renders contact attachments with literal filena
  const controls=Object.fromEntries(['#jb-jobs','#jb-status','#jb-select','#jb-more','#jb-search','#jb-id','#jb-results','#jb-shortlist','#jb-shortlist-status','#jb-shortlist-next','#jb-shortlist-count'].map(id=>[id,new Node('div')]));
  controls['#jb-results'].onAppend=()=>{if(controls['#jb-results'].children.length)complete();};
  const root={querySelector:selector=>controls[selector]},document={getElementById:id=>id==='jb-review'?root:null,createElement:tag=>new Node(tag)};
- const fetch=async(url,options)=>{assert.equal(url,'/v1/admin/jobs/broadcast/JOB-TEST-ONE/candidates?page=1');assert.equal(options.credentials,'same-origin');assert.equal(options.cache,'no-store');return Response.json({ok:true,job:{id:'JOB-TEST-ONE',public:{title:'Test job'}},candidates:[f.application],next_cursor:null});};
+ const fetch=async(url,options)=>{assert.equal(url,'/v1/admin/jobs/broadcast/JOB-TEST-ONE/candidates?page=1&owner_review=1');assert.equal(options.credentials,'same-origin');assert.equal(options.cache,'no-store');return Response.json({ok:true,job:{id:'JOB-TEST-ONE',public:{title:'Test job'}},candidates:[f.application],next_cursor:null});};
  const script=jobBoardCandidateReview().match(/<script>([\s\S]*)<\/script>/)[1];
  new Function('document','fetch','location',script)(document,fetch,{search:'?job_id=JOB-TEST-ONE'});
  await rendered;
@@ -429,4 +429,78 @@ test('bundled Internal Job Board changes mode and closes the existing job while 
   assert.ok([...f.q('#jb-results').querySelectorAll('a')].some(a=>a.textContent==='เปิดใบสมัครต่อ'));
   await f.q('#jb-close').onclick();assert.equal(f.calls.filter(call=>call.url.endsWith('/close')).length,1);
  }finally{f.dom.window.close();}
+});
+
+
+test('owner overview summaries count submitted applications separately from drafts and contacts without returning applicant details',async()=>{
+ const f=fixture();const prefix='public-job-board/v2/applications/JOB-TEST-ONE/';
+ for(const [ref,kind,status] of [['APP-CONTACT-fixture','direct_contact','submitted'],['APP-DRAFT','application','draft']]){
+   f.rows.set(prefix+ref+'.json',JSON.stringify({...f.application,application_ref:ref,application_kind:kind,submission_status:status}));
+ }
+ const data=await (await f.read('?page=1&summary=1')).json();
+ assert.deepEqual(data,{ok:true,job:{id:'JOB-TEST-ONE'},counts:{applications:1,contacts:1,drafts:1,qa:0},next_cursor:null});
+ assert.equal(f.writes(),0);assert.equal((await f.read('?page=1&summary=1',{id:'model',role:'model'})).status,401);
+});
+
+test('owner review labels are persisted separately from listing, protected from cross-origin and stale writes',async()=>{
+ const f=fixture(),bucket=f.env.PUBLIC_ACCESS_EVIDENCE,key='public-job-board/v2/owner-review/JOB-TEST-ONE.json',original=f.rows.get('public-job-board/v2/jobs/JOB-TEST-ONE.json');
+ const get=bucket.get;let etag='0';
+ bucket.get=async k=>{const obj=await get(k);return k===key&&obj?{...obj,etag}:obj};
+ bucket.put=async(k,value,options)=>{assert.equal(k,key);if(f.rows.has(k)?options.onlyIf.etagMatches!==etag:options.onlyIf.etagDoesNotMatch!=='*')return null;f.rows.set(k,value);etag=String(Number(etag)+1);return {etag}};
+ const admin={PUBLIC_JOB_BOARD_WORKER:{fetch:r=>handlePublicJobBoardV2Request(r,f.env)}};
+ const url='https://mmdbkk.com/v1/admin/jobs/broadcast/JOB-TEST-ONE/owner-review',actor={id:'owner',role:'owner'};
+ const post=(body,who=actor,origin='https://mmdbkk.com')=>handleAdminBroadcastRead(new Request(url,{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body)}),admin,who);
+ const body={kind:'qa',completion:'completed',expected_revision:null};
+ assert.equal((await post(body,{id:'model',role:'model'})).status,401);
+ assert.equal((await post(body,actor,'https://example.org')).status,403);
+ assert.equal((await post({...body,status:'closed'})).status,400);
+ const result=await (await post(body)).json();assert.equal(result.ok,true);assert.equal(result.owner_review.kind,'qa');
+ assert.equal((await post(body)).status,409);
+ const list=await (await handleAdminBroadcastRead(new Request('https://mmdbkk.com/v1/admin/jobs/broadcast?limit=50&owner_review=1'),admin,actor)).json();
+ assert.equal(list.jobs[0].owner_review.completion,'completed');
+ assert.equal(list.jobs[0].status,'published');assert.equal(f.rows.get('public-job-board/v2/jobs/JOB-TEST-ONE.json'),original);
+ const data=await (await f.read('?page=1&owner_review=1')).json();assert.equal(data.job.owner_review.revision,result.owner_review.revision);
+ const changed=await (await post({kind:'real',completion:'in_progress',expected_revision:result.owner_review.revision})).json();
+ assert.equal(changed.owner_review.kind,'real');assert.equal(changed.owner_review.completion,'in_progress');
+});
+
+test('overview opens automatically, shows scoped counts and test filter, then opens one job and returns',async()=>{
+ const {JSDOM}=await import('jsdom');const calls=[],errors=[];
+ const jobs=[
+ {id:'JOB-20261214-4B0C9E512589',status:'published',public:{title:'EN casting',world:'public'},created_at:'2026-12-14T12:00:00Z',owner_review:{kind:'real',completion:'in_progress',revision:'r1'}},
+ {id:'JOB-OTHER',status:'closed',public:{title:'Closed intake'},owner_review:{kind:'real',completion:'completed',revision:'r2'}},
+ {id:'JOB-QA-FIXTURE',status:'draft',public:{title:'QA fixture'},owner_review:null}];
+ const dom=new JSDOM(jobBoardCandidateReview(),{url:'https://mmdbkk.com/internal/admin/jobs/job-board',runScripts:'dangerously',beforeParse(window){window.fetch=async(url,opts)=>{
+  calls.push(url);assert.equal(opts.credentials,'same-origin');const u=new URL(url,'https://mmdbkk.com');
+  if(u.pathname==='/v1/admin/jobs/broadcast')return Response.json({ok:true,jobs,next_cursor:null});
+  const job=jobs.find(j=>u.pathname.includes('/'+j.id+'/'));assert.ok(job);
+  if(u.searchParams.get('summary'))return Response.json({ok:true,job:{id:job.id},counts:{applications:job.id===jobs[0].id?18:0,contacts:1,drafts:2,qa:1},next_cursor:null});
+  return Response.json({ok:true,job,candidates:[],next_cursor:null});
+ };window.addEventListener('error',event=>errors.push(event.message));}});
+ const q=s=>dom.window.document.querySelector(s);const tick=async fn=>{for(let i=0;i<100&&!fn();i++)await new Promise(r=>setImmediate(r));assert.ok(fn());};
+ try{
+  await tick(()=>q('[data-count="'+jobs[0].id+'"]')?.textContent.includes('18'));
+  assert.equal(dom.window.document.querySelectorAll('.jb-board-card').length,2);
+  assert.match(q('[data-job-id="JOB-OTHER"]').textContent,/งานจบแล้ว/);
+  assert.match(q('#jb-board-summary').textContent,/ระบุ QA 1/);
+  q('#jb-board-filter').value='qa';q('#jb-board-filter').dispatchEvent(new dom.window.Event('change'));
+  assert.equal(dom.window.document.querySelectorAll('.jb-board-card').length,1);assert.match(q('.jb-board-card').textContent,/QA fixture/);
+  q('#jb-board-filter').value='all';q('#jb-board-filter').dispatchEvent(new dom.window.Event('change'));
+  q('[data-job-id="'+jobs[0].id+'"]').click();
+  await tick(()=>!q('#jb-owner-review').hidden&&q('#jb-status').textContent.includes('ตรวจครบทุกหน้า'));
+  assert.equal(q('#jb-overview').hidden,true);assert.equal(q('#jb-review-kind').value,'real');assert.equal(q('#jb-review-completion').value,'in_progress');
+  q('#jb-back').click();assert.equal(q('#jb-overview').hidden,false);assert.equal(errors.length,0);
+ }finally{dom.window.close();}
+});
+
+test('dashboard metadata opt-in does not change matching reads; inaccessible metadata cannot block applicants',async()=>{
+ const f=fixture(),bucket=f.env.PUBLIC_ACCESS_EVIDENCE,original=bucket.get;let reviewReads=0;
+ bucket.get=async(key,...args)=>{if(key.includes('/owner-review/')){reviewReads++;throw Error('fixture metadata unavailable');}return original(key,...args);};
+ const admin={PUBLIC_JOB_BOARD_WORKER:{fetch:r=>handlePublicJobBoardV2Request(r,f.env)}};
+ const actor={id:'owner',role:'owner'},list=async(query)=>handleAdminBroadcastRead(new Request('https://mmdbkk.com/v1/admin/jobs/broadcast?limit=50'+query),admin,actor);
+ const legacy=await (await f.read('?page=1')).json();assert.equal(legacy.ok,true);assert.equal(legacy.candidates.length,1);assert.equal(Object.hasOwn(legacy.job,'owner_review'),false);
+ const listing=await (await list('')).json();assert.equal(listing.ok,true);assert.equal(Object.hasOwn(listing.jobs[0],'owner_review'),false);
+ const summary=await (await f.read('?page=1&summary=1')).json();assert.equal(summary.counts.applications,1);assert.equal(reviewReads,0);
+ const dashboard=await (await f.read('?page=1&owner_review=1')).json();assert.equal(dashboard.ok,true);assert.equal(dashboard.candidates.length,1);assert.equal(dashboard.job.owner_review_unavailable,true);assert.equal(Object.hasOwn(dashboard.job,'owner_review'),false);
+ const board=await (await list('&owner_review=1')).json();assert.equal(board.ok,true);assert.equal(board.jobs[0].owner_review_unavailable,true);assert.equal(reviewReads,2);assert.equal(f.writes(),0);
 });
