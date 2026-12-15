@@ -1,6 +1,7 @@
 import { sourcingBrief, readApplicantMatches } from './applicant-matching.js';
 import { applicantMatchingScript } from './applicant-matching-page.js';
 import { readRequestCustomerNames } from './per-rename-client-search.js';
+import { parsePerRenameDateSuffix } from './per-rename-date-suffix.js';
 import { handleOwnerJobRequest, ownerJobRequestScope } from './job-board-owner-request-create.js';
 
 const API = 'https://api.airtable.com/v0';
@@ -146,12 +147,14 @@ function validateIdentityNote(input) {
 function recordToItem(record) { const payload = parse(record?.fields?.payload_json), ownerScope = ownerJobRequestScope(payload); if (!record?.id || payload.schema !== 'mmd_customer_request_v1' || payload.source === 'mms' || payload.request_type !== INTENT || ownerScope === false) return null; return { sourcing: payload.archival ? null : sourcingBrief(payload), source_job_id: ownerScope?.job_id || null, record_id: record.id, request_id: clean(payload.request_id, 100), line_user_id: clean(payload.line_user_id, 80), canonical_client_id: clean(payload.canonical_client_id, 80) || null, created_at: clean(payload.created_at, 80) || null, status: STATES.has(payload.status) ? payload.status : 'reviewing', model_name: clean(payload.model?.display_name, 160) || null, model_social: clean(payload.model?.social, 600) || null, reason: clean(payload.model?.reason, 1800) || null, audience: clean(payload.model?.audience, 20) || null, evidence_ids: Array.isArray(payload.evidence_ids) ? payload.evidence_ids.filter(x => /^evidence_[a-f0-9]{32}$/.test(x)).slice(0, 3) : [], identity_evidence: Array.isArray(payload.identity_evidence) ? payload.identity_evidence.slice(-20) : [], source: clean(payload.source, 80) || SOURCE, original_channel: clean(payload.original_channel, 80) || null, archival: payload.archival === true, historical_provenance: requestProvenance(payload), historical_media: historicalMedia(payload), missing_original: payload.missing_original === true }; }
 // Display labels and identity resolution are separate. A filename, note, or
 // exact text match cannot change an unresolved request into a linked Client.
+// Omit date suffixes from Per Rename labels; retain the raw identity and source.
 function requestDisplayIdentity(item, identity) {
   const exportName = item.historical_provenance?.export_name_hint || null;
+  const exportDisplayName = exportName ? parsePerRenameDateSuffix(exportName).base_name : null;
   if (identity?.state === 'per_rename' && identity.source === 'line_ofc_per_rename_linked_client' && identity.per_rename) {
-    return { name: identity.per_rename, state: 'verified_per_rename', source: identity.source, export_name: exportName };
+    return { name: parsePerRenameDateSuffix(identity.per_rename).base_name, state: 'verified_per_rename', source: identity.source, export_name: exportName, export_display_name: exportDisplayName };
   }
-  if (exportName) return { name: exportName, state: 'line_export_pending', source: 'historical_provenance.source_ref', export_name: exportName };
+  if (exportName) return { name: exportDisplayName, state: 'line_export_pending', source: 'historical_provenance.source_ref', export_name: exportName, export_display_name: exportDisplayName };
   if (identity?.state === 'canonical_only' && identity.client_name) return { name: identity.client_name, state: 'canonical_only', source: 'clients', export_name: null };
   const confirmedNames = [...new Set((item.identity_evidence || []).filter(n => n?.verification_state === 'confirmed' && n.name).map(n => clean(n.name,160)).filter(Boolean))];
   if (confirmedNames.length === 1) return { name: confirmedNames[0], state: 'evidence_only', source: 'identity_evidence', export_name: null };
@@ -421,7 +424,7 @@ function requestPageClient() {
     if(display.state==='line_export_pending') titleBox.append(node('p','ชื่อจากหลักฐานต้นทาง · ยังไม่ยืนยันตัวตน และไม่ได้ผูกบัญชีด้วยชื่อนี้','muted'));
     if(identity.state==='conflict'||identity.state==='unavailable') titleBox.append(node('p',identityLabels[identity.state],'alert'));
     else if(display.state!=='line_export_pending')titleBox.append(node('p',identityLabels[identity.state]||identityLabels.unknown,'muted'));
-    if(provenance.export_name_hint&&title!==provenance.export_name_hint) titleBox.append(node('p','ชื่อเดิมในไฟล์ LINE: '+provenance.export_name_hint,'muted'));
+    if(display.export_display_name&&title!==display.export_display_name) titleBox.append(node('p','ชื่อเดิมในไฟล์ LINE: '+display.export_display_name,'muted'));
     const origin=sourceLabels[item.source]||sourceLabels[item.original_channel]||item.source||'ไม่ระบุช่องทาง';
     titleBox.append(node('p',time(provenance.conversation_date||item.created_at)+' · '+origin,'request-date'));
     head.append(titleBox,node('span',states[item.status]||item.status,'state'));

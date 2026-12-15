@@ -27,7 +27,11 @@ const BLOCKS = Object.freeze([
     end: '\n// ../source/admin-worker/src/applicant-matching-page.js\n' },
   { path: RUNTIME_PATHS[1], start: '\n// ../source/admin-worker/src/applicant-matching-page.js\n',
     end: '\n// ../source/admin-worker/src/by-your-request-admin.js\ninit_per_rename_client_search();\n' },
-  // The preceding initialization shim belongs to the same module but is unchanged.
+  // This module's initialization shim is separated from its body by the
+  // unchanged owner-request module. Permit only the existing parser initializer.
+  { path: RUNTIME_PATHS[2], start: '\n// ../source/admin-worker/src/by-your-request-admin.js\ninit_per_rename_client_search();',
+    end: '\n// ../source/admin-worker/src/job-board-owner-request-create.js\n',
+    allowedText: ['\n', '\ninit_per_rename_date_suffix();\n'] },
   { path: RUNTIME_PATHS[2], start: '\n// ../source/admin-worker/src/by-your-request-admin.js\nvar API10 = "https://api.airtable.com/v0";\n',
     end: '\n// ../source/admin-worker/src/curated-selection-payment.js\ninit_double_moment_balance();\ninit_verified_session_balance();\n' },
 ]);
@@ -88,7 +92,9 @@ function compiledBlocks(code) {
     assert.equal(source.split(block.end).length, 2, 'missing or ambiguous compiled end: ' + block.path);
     const start = source.indexOf(block.start) + block.start.length, end = source.indexOf(block.end);
     assert.ok(end > start, 'invalid compiled block: ' + block.path);
-    return { path: block.path, start, end, text: source.slice(start, end) };
+    const text = source.slice(start, end);
+    if (block.allowedText) assert.ok(block.allowedText.includes(text), 'unexpected compiled initialization: ' + block.path);
+    return { path: block.path, start, end, text };
   });
   for (let i = 1; i < blocks.length; i++) assert.ok(blocks[i - 1].end < blocks[i].start, 'overlapping compiled blocks');
   return { source, blocks };
@@ -97,8 +103,8 @@ function compiledBlocks(code) {
 export function validateCuratedAutoDelta(baseline, candidate) {
   assert.equal(digest(baseline), BASELINE_MODULE_SHA256, 'baseline differs from live Admin');
   const before = compiledBlocks(baseline), after = compiledBlocks(candidate);
-  const changed = after.blocks.filter((block, i) => block.text !== before.blocks[i].text);
-  assert.equal(changed.length, RUNTIME_PATHS.length, 'each reviewed Curated module must have its expected delta');
+  const changedPaths = [...new Set(after.blocks.filter((block, i) => block.text !== before.blocks[i].text).map(block => block.path))];
+  assert.deepEqual(changedPaths, [...RUNTIME_PATHS], 'each reviewed Curated module must have its expected delta');
   let restored = after.source;
   for (let i = after.blocks.length - 1; i >= 0; i--) {
     const block = after.blocks[i];
@@ -121,6 +127,11 @@ async function main() {
       const delta = validateCuratedAutoDelta(baseline.code, built.code);
       assert.throws(() => validateCuratedAutoDelta(baseline.code, Buffer.concat([built.code, Buffer.from('\n// unrelated')])), /unrelated compiled/);
       assert.throws(() => validateCuratedAutoDelta(baseline.code, baseline.code), /expected delta/);
+      const candidate = Buffer.from(built.code).toString('utf8'), initialization = BLOCKS[2];
+      assert.throws(() => validateCuratedAutoDelta(baseline.code, Buffer.from(candidate.replace(initialization.start,
+        initialization.start + '\ninit_unreviewed_dependency();'))), /unexpected compiled initialization/);
+      assert.throws(() => validateCuratedAutoDelta(baseline.code, Buffer.from(candidate.replace(initialization.end,
+        initialization.end + '// unrelated owner-request change\n'))), /unrelated compiled/);
       console.log(JSON.stringify({ delta, proof: await verifyOwnerCloseBundle(built.artifact) }));
     } finally { rmSync(directory, { recursive: true, force: true }); }
     return;
