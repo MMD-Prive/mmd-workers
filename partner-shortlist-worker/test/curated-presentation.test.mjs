@@ -2573,3 +2573,27 @@ test("curated reissue accepts large short-form originals up to 25 MiB, checks di
     }
   }
 });
+
+test("reviewed compcard numbers are job-scoped, additive and never persist participant changes",async()=>{
+  const f=await fixture();
+  bindOwnerRequest(f);
+  delete f.rows[0].applicant.height_cm;
+  delete f.rows[0].applicant.weight_kg;
+  const {links:[link]}=await create(f);
+  const original=await storedFor(f,link.id);
+  const card={application_ref:original.models[0].applicationRef,height_cm:177,weight_kg:71,reviewed:true};
+  const put=(rows,job_id=f.job.id)=>f.bucket.put("partner-shortlists/v1/curated/measurements/"+f.job.id+".json",JSON.stringify({schema:"compcard_measurements_v1",job_id,rows}));
+  const initial=await viewFor(f,link);
+  assert.equal(initial.models[0].height,null);
+  for (const rows of [[{...card,reviewed:false}],[card,card],[{...card,application_ref:"APP-OTHER"}],[{...card,height_cm:501}]]) {
+    await put(rows);
+    assert.equal((await viewFor(f,link)).models[0].height,null);
+  }
+  await put([card],"JOB-OTHER");
+  assert.deepEqual((await viewFor(f,link)).models,initial.models);
+  await put([card]);
+  const result=await viewFor(f,link);
+  assert.deepEqual(result.models,[{...initial.models[0],height:177,weight:71},...initial.models.slice(1)]);
+  assert.deepEqual(await storedFor(f,link.id),original);
+  assert.equal(JSON.stringify(result).includes(card.application_ref),false);
+});

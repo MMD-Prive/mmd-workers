@@ -566,6 +566,27 @@ function finalizationProjection(value) {
   return final ? {id: final.id, finalizedAt: final.finalizedAt, deliveryStatus: final.delivery.status} : null;
 }
 
+// Measurements reviewed from a compcard are separate from participants' answers.
+async function measuredProjection(env, h, value, participant) {
+  const job = value.sourceJobId;
+  if (!job || !REF.test(job)) return projection(value, participant);
+  try {
+    const file = await h.store(env).get(PREFIX + "measurements/" + job + ".json");
+    const data = await file?.json();
+    if (data?.schema !== "compcard_measurements_v1" || data.job_id !== job || !Array.isArray(data.rows)) return projection(value, participant);
+    const models = value.models.map(model => {
+      if (model.jobId !== job || !REF.test(model.applicationRef || "")) return model;
+      const matches = data.rows.filter(r => r?.application_ref === model.applicationRef);
+      if (matches.length !== 1 || matches[0].reviewed !== true) return model;
+      const {height_cm, weight_kg} = matches[0];
+      return {...model,
+        height: model.height ?? (Number.isInteger(height_cm) && height_cm >= 120 && height_cm <= 230 ? height_cm : null),
+        weight: model.weight ?? (Number.isInteger(weight_kg) && weight_kg >= 35 && weight_kg <= 250 ? weight_kg : null)};
+    });
+    return projection({...value, models}, participant);
+  } catch { return projection(value, participant); }
+}
+
 function projection(value, participant) {
   return {
     id: value.id, expiresAt: value.expiresAt, brief: {...value.brief},
@@ -700,7 +721,7 @@ async function shareLink(request, env, h, firstEntry, tokenHash, primaryToken) {
       const token = await recoverFriendToken(h, value, primary, participant, primaryToken);
       if (!token) fail("share_link_superseded", 409);
       assertFriendSharing(value, primary);
-      return json({ok: true, ...projection(value, primary), invitation: invitation(value, participant, token), receipt_id: prior.id, duplicate: true});
+      return json({ok: true, ...await measuredProjection(env, h, value, primary), invitation: invitation(value, participant, token), receipt_id: prior.id, duplicate: true});
     }
     assertVersion(value, input.version);
     if (invitationVersion(participant) !== raw.invitation_version) fail("invitation_version_conflict", 409);
@@ -719,7 +740,7 @@ async function shareLink(request, env, h, firstEntry, tokenHash, primaryToken) {
     assertFriendSharing(value, primary);
     const saved = await save(env, h, entry, {...value,
       participants: value.participants.map(p => p.id === primary.id ? changed : p.id === target.id ? target : p)});
-    if (saved) return json({ok: true, ...projection(saved, changed), invitation: invitation(saved, target, token), receipt_id: receipt.id});
+    if (saved) return json({ok: true, ...await measuredProjection(env, h, saved, changed), invitation: invitation(saved, target, token), receipt_id: receipt.id});
     entry = await read(env, h, value.id);
   }
   fail("revision_conflict", 409);
@@ -746,7 +767,7 @@ async function addFriend(request, env, h, firstEntry, tokenHash, primaryToken) {
       const token = await recoverFriendToken(h, value, primary, target, primaryToken);
       if (!token) fail("share_link_superseded", 409);
       assertFriendSharing(value, primary);
-      return json({ok: true, ...projection(value, primary), invitation: invitation(value, target, token), receipt_id: prior.id, duplicate: true});
+      return json({ok: true, ...await measuredProjection(env, h, value, primary), invitation: invitation(value, target, token), receipt_id: prior.id, duplicate: true});
     }
     assertVersion(value, input.version);
     if (primary.revision !== input.revision) fail("revision_conflict", 409);
@@ -772,7 +793,7 @@ async function addFriend(request, env, h, firstEntry, tokenHash, primaryToken) {
     assertFriendSharing(value, primary);
     validateSelectionSettings(next);
     const saved = await save(env, h, entry, next);
-    if (saved) return json({ok: true, ...projection(saved, changed), invitation: invitation(saved, target, token), receipt_id: receipt.id});
+    if (saved) return json({ok: true, ...await measuredProjection(env, h, saved, changed), invitation: invitation(saved, target, token), receipt_id: receipt.id});
     entry = await read(env, h, value.id);
   }
   fail("revision_conflict", 409);
@@ -1222,7 +1243,7 @@ async function updateParticipantSelection(request, env, h, firstEntry, tokenHash
     const prior = participant.receipts.find(item => item.operation === input.operation);
     if (prior) {
       if (prior.fingerprint !== fingerprint) fail("idempotency_conflict", 409);
-      return json({ok: true, ...projection(value, participant), receipt_id: prior.id, duplicate: true});
+      return json({ok: true, ...await measuredProjection(env, h, value, participant), receipt_id: prior.id, duplicate: true});
     }
     if (value.finalization) fail("selection_finalized", 409);
     assertDeadline(value, participant);
@@ -1254,7 +1275,7 @@ async function updateParticipantSelection(request, env, h, firstEntry, tokenHash
       participants: value.participants.map(p => p.id === participant.id ? changed : p)});
     if (next) {
       if (action === "tbc" && queueRequest?.noticeEvent) await deliverQueueNotice(env, h, next);
-      return json({ok: true, ...projection(next, changed), receipt_id: receipt.id});
+      return json({ok: true, ...await measuredProjection(env, h, next, changed), receipt_id: receipt.id});
     }
     entry = await read(env, h, value.id);
   }
@@ -1274,7 +1295,7 @@ async function saveParticipant(request, env, h, firstEntry, tokenHash) {
     const old = participant.receipts.find(r => r.operation === input.operation);
     if (old) {
       if (old.fingerprint !== fingerprint) fail("idempotency_conflict", 409);
-      return json({ok: true, ...projection(value, participant), receipt_id: old.id, duplicate: true});
+      return json({ok: true, ...await measuredProjection(env, h, value, participant), receipt_id: old.id, duplicate: true});
     }
     if (value.finalization) fail("selection_finalized", 409);
     assertDeadline(value, participant);
@@ -1297,7 +1318,7 @@ async function saveParticipant(request, env, h, firstEntry, tokenHash) {
     const next = await save(env, h, entry, {
       ...value, participants: value.participants.map(p => p.id === participant.id ? changed : p),
     });
-    if (next) return json({ok: true, ...projection(next, changed), receipt_id: receipt.id});
+    if (next) return json({ok: true, ...await measuredProjection(env, h, next, changed), receipt_id: receipt.id});
     entry = await read(env, h, value.id);
   }
   fail("revision_conflict", 409);
@@ -1322,7 +1343,7 @@ async function participantAction(request, env, h, parts) {
   if (action === "finalize") return finalizeParticipant(request, env, h, entry, tokenHash);
   if (["stars", "tbc", "revision-request"].includes(action)) return updateParticipantSelection(request, env, h, entry, tokenHash, action);
   await assertAccessible(env, value);
-  if (action === "view") return json({ok: true, ...projection(value, participant)});
+  if (action === "view") return json({ok: true, ...await measuredProjection(env, h, value, participant)});
   if (action === "payment") return participantPayment(env, value, participant);
   return media(env, h, value, photoId);
 }

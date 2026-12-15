@@ -12,7 +12,7 @@ import { decodeVersionModule } from './admin-job-board-matching-release.mjs';
 const sha = process.env.GITHUB_SHA;
 const digest = s => createHash('sha256').update(s).digest('hex');
 const PUBLIC = 'public-access-worker';
-const TARGETS = ['events-worker','admin-worker','telegram-worker','immigrate-worker'];
+const TARGETS = ['events-worker','admin-worker','telegram-worker','immigrate-worker','partner-shortlist-worker'];
 const SHA256 = /^[a-f0-9]{64}$/;
 
 async function approve() {
@@ -71,6 +71,13 @@ function span(s,a,b,value) {
   return s.slice(0,i)+value+s.slice(j);
 }
 function patch(name,s){
+  if(name==='partner-shortlist-worker'){
+    const file=source('partner-shortlist-worker/src/curated-presentation.js');
+    const start=file.indexOf('async function measuredProjection('),end=file.indexOf('function projection(value, participant) {');
+    assert.ok(start>=0&&end>start);
+    assert.equal(s.split('...projection(').length,10);
+    return once(s.replaceAll('...projection(','...await measuredProjection(env, h, '),'function projection(value, participant) {',file.slice(start,end)+'function projection(value, participant) {');
+  }
   const panel='function jobBoardCandidateReview(){return '+JSON.stringify(html)+';}\n';
   if(name==='immigrate-worker')return span(s,'function jobBoardCandidateReview(){','// src/internal-pages.ts',panel);
   if(name==='events-worker'){
@@ -94,7 +101,7 @@ function patch(name,s){
   return span(s,'function jobBoardCandidateReview() {','__name(jobBoardCandidateReview,',panel);
 }
 
-const pins=[
+const pins=[{"name":"partner-shortlist-worker","base":"98371129-7af0-4278-be1d-d9b0bb47854a","deploy":"35015386-0770-4319-a45d-472ab392b9cd","entry":"worker.js","hash":"3341b4a3a9380c8b49760bdef13a28e6074416c33aeee7ce8afc38768bc208fe","latest":"98371129-7af0-4278-be1d-d9b0bb47854a","count":5},
   {
     "name": "public-access-worker",
     "base": "f2e07ac4-e2cd-4348-8649-944b58e802ef",
@@ -160,6 +167,20 @@ async function modules(pin,transport,id,expected){
     return [file,type,bytes];
   });
 }
+function prepareMetadata(version,name,pin,sha){
+
+    const copy = structuredClone(version);
+    const assets = copy.resources.script_runtime.assets;
+    if (assets) {
+      assert.equal(name,'immigrate-worker');
+      assert.ok(copy.resources.bindings.some(b=>b.name==='ASSETS'&&b.type==='assets'));
+      delete copy.resources.script_runtime.assets;
+    }
+    const metadata = {...uploadMetadata(copy,sha),main_module:pin.entry,...(assets?{keep_assets:true}:{})};
+    metadata.annotations['workers/message'] =  'Job Board #3664'+'; baseline='+pin.base;
+
+    return metadata;
+}
 async function deploy(){
   await approve();
   const workers=[],jobs=[],receipts=[];
@@ -180,15 +201,7 @@ async function deploy(){
     const receipt={...pin,candidate:digest(code)};
     receipts.push(receipt);
     execFileSync(process.execPath,['--input-type=module','--check'],{input:code,stdio:['pipe','ignore','ignore']});
-    const copy = structuredClone(version);
-    const assets = copy.resources.script_runtime.assets;
-    if (assets) {
-      assert.equal(name,'immigrate-worker');
-      assert.ok(copy.resources.bindings.some(b=>b.name==='ASSETS'&&b.type==='assets'));
-      delete copy.resources.script_runtime.assets;
-    }
-    const metadata = {...uploadMetadata(copy,sourceSha),main_module:pin.entry,...(assets?{keep_assets:true}:{})};
-    metadata.annotations['workers/message'] =  'Job Board #3664'+'; baseline='+pin.base;
+    const metadata = prepareMetadata(version,name,pin,sha);
     jobs.push({pin,transport,state,version,files,metadata,receipt});
   }
   save();
@@ -228,7 +241,13 @@ async function deploy(){
 
 if(process.argv[2]==='--execute-approved')await deploy();
 else if(process.argv[2]==='--test-bundle'){
-assert.equal(pins.length,5);assert.equal(telegram.length,4);assert.ok(source('telegram-worker/src/'+contact).includes('team_notified'));
+for (const p of pins.slice(1)) {
+    const metadata=prepareMetadata({resources:{script:{},script_runtime:{compatibility_date:"2026-01-01"},bindings:[{type:"secret_text",name:"FIXTURE"}]}},p.name,p,"a".repeat(40));
+    assert.equal(metadata.main_module,p.entry);
+    assert.deepEqual(metadata.bindings,[{name:"FIXTURE",type:"inherit"}]);
+    assert.equal(metadata.annotations["workers/commit_sha"],"a".repeat(40));
+  }
+  assert.equal(pins.length,6);assert.equal(telegram.length,4);assert.ok(source('telegram-worker/src/'+contact).includes('team_notified'));
 for(const path of ['admin-worker/src/job-board-curated-admission.js','events-worker/src/job-board-model-line.js'])execFileSync(process.execPath,['--input-type=module','--check'],{input:plain(path)});
 }
 export {patch};
