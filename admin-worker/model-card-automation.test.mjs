@@ -58,6 +58,10 @@ function harness(t) {
     if (!instances.has(key)) instances.set(key, new ModelCardCoordinator({ storage: new Storage() }, env));
     return instances.get(key);
   } };
+  records.applications = [{ fields: {
+    fld3KMefCywUTNIoQ: "public_model", fldBPLNmVfbfjsNeN: [modelId],
+    fldInXMklAz53CiCq: "accepted", fldHk2h9Rf6g5UlZw: "approved",
+  } }];
   const original = globalThis.fetch;
   globalThis.fetch = async (request, options = {}) => {
     const url = new URL(typeof request === "string" ? request : request.url);
@@ -75,6 +79,7 @@ function harness(t) {
       const body = JSON.parse(options.body); Object.assign(records.media.fields, body.records[0].fields);
       return Response.json({ records: [records.media] });
     }
+    if (url.pathname.endsWith("/tblwUa8ySWln8OfaJ")) return Response.json({ records: records.applications });
     if (url.pathname.endsWith(modelId)) return Response.json(records.model);
     if (url.pathname.endsWith(mediaId)) return Response.json(records.media);
     return Response.json({ records: [records.media] });
@@ -250,6 +255,18 @@ test("daily budget is atomic across models", async (t) => {
   const results = await Promise.all(Array.from({ length: 5 }, (_, i) => budget.fetch(new Request("https://card.internal/budget", { method: "POST", body: JSON.stringify({ job_id: `card_${String(i).padStart(32, "0")}` }) }))));
   assert.equal(results.filter((r) => r.ok).length, 2);
 });
+for (const scenario of ["private only", "no linked approval"]) {
+  test("set-main denies public card generation for " + scenario, async (t) => {
+    const h = harness(t);
+    if (scenario === "private only") h.records.applications[0].fields.fld3KMefCywUTNIoQ = "private_model";
+    else h.records.applications = [];
+    const response = await modelWorker.fetch(modelRequest(`/v1/model/media/${mediaRef}/set-main`, "POST"), h.env, {});
+    assert.equal(response.status, 403);
+    assert.equal((await response.json()).error, "media_unavailable");
+    assert.equal(h.calls.dbWrites, 0);
+    assert.equal(h.instances.size, 0);
+  });
+}
 test("actual set-main handler queues only after approved owned image is saved", async (t) => {
   const h = harness(t);
   h.records.media.fields.asset_role = "gallery_candidate";
