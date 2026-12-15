@@ -31,7 +31,7 @@ export function jobBoardCandidateReview() {
 <button id="jb-brief-save" type="submit">บันทึกบรีฟลงประกาศเดิม</button>
 <p id="jb-brief-status" role="status" aria-live="polite"></p>
 </form></details>
-${jobBoardOwnerRequest()}<div id="jb-person-nav" hidden><button type="button" id="jb-person-prev">ก่อนหน้า</button><select id="jb-person-select" aria-label="เลือกผู้สมัคร"></select><button type="button" id="jb-person-next">ถัดไป</button></div><div id="jb-results"></div></section><script>
+<div id="jb-person-nav" hidden><button type="button" id="jb-person-prev">ก่อนหน้า</button><select id="jb-person-select" aria-label="เลือกผู้สมัคร"></select><button type="button" id="jb-person-next">ถัดไป</button></div>${jobBoardOwnerRequest()}<div id="jb-results"></div></section><script>
 (()=>{
 const root=document.getElementById('jb-review'),q=s=>root.querySelector(s),base='/v1/admin/jobs/broadcast';
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -108,7 +108,7 @@ function entryMode(job){return job.public?.application_entry_mode||(job.public?.
 function entryHint(){if(!entryJob)return;const privateJob=entryJob.public?.world==='private',mode=q('#jb-entry-mode').value;
 q('#jb-entry-mode').disabled=entryBusy||privateJob;q('#jb-entry-save').disabled=entryBusy||privateJob||mode===entryMode(entryJob);
 q('#jb-entry-hint').textContent=privateJob?'งาน Private ใช้ MY MODEL เพื่อยืนยันตัวตน':mode==='direct'?'รับข้อมูลและรูปผ่าน Job Board เข้าคิวผู้สนใจงานนี้ · ใช้ลิงก์เดิมได้':'เปิดผ่าน MY MODEL ตามเส้นทางเดิม · ใช้ลิงก์เดิมได้'}
-function showEntry(job){entryJob=job?.id?job:null;if(entryJob&&q('#jb-overview')&&boardRows.has(entryJob.id)){const old=boardRows.get(entryJob.id);boardRows.set(entryJob.id,{...entryJob,owner_review:entryJob.owner_review??old.owner_review});}root.dispatchEvent?.(new CustomEvent('mmd-job-board-selected',{detail:{job:entryJob}}));showBrief(entryJob);showClose(entryJob);const box=q('#jb-entry-settings');if(!box)return;box.hidden=!entryJob;if(!entryJob)return;
+function showEntry(job){entryJob=job?.id?job:null;root.dispatchEvent?.(new CustomEvent('mmd-job-board-selected',{detail:{job:entryJob}}));if(entryJob&&q('#jb-overview')&&boardRows.has(entryJob.id)){const old=boardRows.get(entryJob.id);boardRows.set(entryJob.id,{...entryJob,owner_review:entryJob.owner_review??old.owner_review});}showBrief(entryJob);showClose(entryJob);const box=q('#jb-entry-settings');if(!box)return;box.hidden=!entryJob;if(!entryJob)return;
 q('#jb-entry-mode').value=entryMode(job);q('#jb-entry-current').textContent=entryMode(job)==='direct'?'ส่งตรงผ่าน Job Board':'ผ่าน MY MODEL';q('#jb-entry-status').textContent='';
 const link=q('#jb-entry-link');try{const url=new URL(job.broadcast_url);if(!['mmdbkk.com','www.mmdbkk.com'].includes(url.hostname)||url.protocol!=='https:'||!/^\\/j\\/[A-F0-9]{12}$/.test(url.pathname)||url.username||url.password||url.port||url.search||url.hash)throw Error();link.href=url.href;link.hidden=false}catch{link.removeAttribute('href');link.hidden=true}entryHint()}
 async function saveEntry(){if(entryBusy||!entryJob)return;const job=entryJob,mode=q('#jb-entry-mode').value,sequence=loadSequence;if(job.public?.world==='private'||mode===entryMode(job))return;
