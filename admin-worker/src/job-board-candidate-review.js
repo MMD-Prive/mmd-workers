@@ -60,7 +60,7 @@ export function jobBoardCandidateReview() {
 #jb-review .jb-person-info summary{cursor:pointer;min-height:44px;line-height:44px}
 #jb-review #jb-results[data-single] article:not([hidden]) > [data-jb-shortlist]{display:none!important}
 @media(max-height:480px){#jb-review #jb-person-nav{position:static}}
-</style><section hidden id="jb-channel-summary" aria-live="polite"></section>${jobBoardOwnerRequest()}
+</style><section hidden id="jb-channel-summary" aria-live="polite"></section>
 <div id="jb-person-anchor"></div>
 <div id="jb-person-nav" hidden>
 <select id="jb-person-select" aria-label="เลือกผู้สมัคร"></select>
@@ -71,7 +71,7 @@ export function jobBoardCandidateReview() {
 <button type="button" id="jb-person-next">ถัดไป</button>
 </div>
 <div id="jb-person-note" role="status"></div>
-</div><div id="jb-results"></div></section><script>
+</div>${jobBoardOwnerRequest()}<div id="jb-results"></div></section><script>
 (()=>{
 const root=document.getElementById('jb-review'),q=s=>root.querySelector(s),base='/v1/admin/jobs/broadcast';
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -202,10 +202,10 @@ function refreshPeople(message=''){
   button.disabled=!chosen&&count>=12;
   button.setAttribute('aria-pressed',String(chosen));
   button.textContent=chosen?'✓ เอาออก':count>=12?'ชุดเต็ม':index===boardPeople.length-1?'+ ADD':'+ ADD แล้วถัดไป';
-  q('#jb-person-draft').hidden=q('#jb-shortlist').hidden;
+  q('#jb-person-draft').hidden=!q('#jb-shortlist')||q('#jb-shortlist').hidden;
   q('#jb-person-draft').textContent='ชุดร่าง '+count+'/12';
   const reason=button.hidden&&person?(person.application.application_kind==='direct_contact'?'ติดต่อเท่านั้น':qaCandidate(entryJob.id,person.application)?'ข้อมูลทดสอบ':person.application.applicant?.share_profile_consent!==true?'ยังไม่ยินยอมให้เสนอโปรไฟล์':'ยังเพิ่มเข้าชุดไม่ได้'):'';
-  q('#jb-person-note').textContent=[person?(index+1)+' / '+boardPeople.length:'ดูทั้งหมด',message,q('#jb-shortlist-hint').textContent.startsWith('บันทึกรายชื่อไม่ได้')?'บันทึกไม่ได้ อย่าเพิ่งรีเฟรช':'',reason||(!chosen&&count>=12?'ชุดเต็ม · เอาออกก่อนเพิ่มคนใหม่':'')].filter(Boolean).join(' · ');
+  q('#jb-person-note').textContent=[person?(index+1)+' / '+boardPeople.length:'ดูทั้งหมด',message,q('#jb-shortlist-hint')?.textContent.startsWith('บันทึกรายชื่อไม่ได้')?'บันทึกไม่ได้ อย่าเพิ่งรีเฟรช':'',reason||(!chosen&&count>=12?'ชุดเต็ม · เอาออกก่อนเพิ่มคนใหม่':'')].filter(Boolean).join(' · ');
 }
 function visitPerson(index,message){
   if(index!==-1&&!boardPeople[index])return;
@@ -349,6 +349,8 @@ if(q('#jb-brief-form'))q('#jb-brief-form').onsubmit=saveBrief;
 if(q('#jb-close'))q('#jb-close').onclick=closeJob;
 if(q('#jb-entry-mode'))q('#jb-entry-mode').onchange=entryHint;if(q('#jb-entry-save'))q('#jb-entry-save').onclick=saveEntry;
 if(q('#jb-overview')){q('#jb-review-save').onclick=saveReview;q('#jb-board-query').oninput=q('#jb-board-filter').onchange=()=>{boardLimit=12;renderBoard()};q('#jb-board-next').onclick=()=>{boardLimit+=12;renderBoard()};q('#jb-back').onclick=()=>{q('#jb-id').value='';q('#jb-select').value='';load();if(boardRows.size)renderBoard();else jobs()};
+// Keep the optional owner panel independent of the standalone entry release.
+q('#jb-results').before(q('#jb-person-anchor'),q('#jb-person-nav'));
 const topbar=document.querySelector?.('#mmd-job-board-workspace .mmdop__topbar');
 if(topbar&&typeof ResizeObserver==='function'){
   const alignReview=()=>root.style.setProperty('--jb-top-offset',getComputedStyle(topbar).position==='sticky'?topbar.offsetHeight+'px':'0px');
