@@ -388,7 +388,7 @@ async function candidate(request, env, h, cookie, spec) {
   }
   if (!row || job.public?.world !== "public" || !["job", "recruitment"].includes(job.public?.listing_kind) ||
       !["published", "closed"].includes(job.status) || row.job_id !== job.id ||
-      row.application_kind === "direct_contact" || row.submission_status !== "submitted" ||
+      row.owner_screening?.excluded === true || row.application_kind === "direct_contact" || row.submission_status !== "submitted" ||
       !REVIEWABLE.has(row.workflow_status) || row.applicant?.share_profile_consent !== true) fail("candidate_not_eligible", 409);
   const selected = spec.slots.map(slot => {
     const upload = row.uploads?.find(x => x.slot === slot);
@@ -448,7 +448,7 @@ function canPrepareCandidates(value) {
 async function ownerSelectionUpdate(request, env, h, cookie, firstEntry, input) {
   if (!firstEntry) fail("not_found", 404);
   const preparing = input.action === "prepare_candidates";
-  const allowed = ["action", "record_id", "operation_id", "selection_version", ...(preparing ? ["candidates"] : ["deadlines", "job_schedule"])];
+  const allowed = ["action", "record_id", "operation_id", "selection_version", ...(preparing ? ["candidates", "remove_model_ids"] : ["deadlines", "job_schedule"])];
   if (input.action === "fulfill_revision") allowed.push("revision_request_id", "candidates", "brief");
   if (Object.keys(input).some(key => !allowed.includes(key)) || input.selection_version === undefined) fail("invalid_selection_update");
   const {operation, version} = operationInput({...input, revision: 0});
@@ -469,23 +469,31 @@ async function ownerSelectionUpdate(request, env, h, cookie, firstEntry, input) 
     assertVersion(value, version);
     if ((value.ownerReceipts || []).length >= MAX_RECEIPTS) fail("submission_limit", 429);
     const nextDeadlines = input.deadlines === undefined ? value.deadlines || null : deadlineInput(input.deadlines, value.expiresAt);
-    let revisionRequests = value.revisionRequests || [];
+    let revisionRequests = value.revisionRequests || [], retainedModels = value.models;
     if (preparing || input.action === "fulfill_revision") {
       const pending = pendingRevision(value);
       if (!preparing && (!pending || pending.id !== input.revision_request_id)) fail("revision_request_conflict", 409);
-      if (preparing && (!Array.isArray(input.candidates) || !input.candidates.length)) fail("invalid_candidates");
-      if (input.candidates !== undefined && !Array.isArray(input.candidates) ||
-          !(input.candidates || []).length && !revisedBrief) fail("revision_changes_required");
-      if ((input.candidates || []).length + value.models.length > MAX_MODELS) fail("invalid_candidates");
+      if (preparing) {
+        const removals = input.remove_model_ids === undefined ? [] : input.remove_model_ids;
+        if (!Array.isArray(removals) || removals.length > MAX_MODELS ||
+            removals.some(id => !ID.test(id || "") || !value.models.some(model => model.id === id)) ||
+            new Set(removals).size !== removals.length || !Array.isArray(input.candidates) ||
+            (!input.candidates.length && !removals.length)) fail("invalid_candidates");
+        retainedModels = value.models.filter(model => !removals.includes(model.id));
+        if (retainedModels.length + input.candidates.length === 0) fail("invalid_candidates");
+      }
+      if (!preparing && (input.candidates !== undefined && !Array.isArray(input.candidates) ||
+          !(input.candidates || []).length && !revisedBrief)) fail("revision_changes_required");
+      if ((input.candidates || []).length + retainedModels.length > MAX_MODELS) fail("invalid_candidates");
       assertCandidateJobScope(value.sourceJobId, input.candidates || []);
       if (!newModels) {
         newModels = [];
         for (const spec of input.candidates || []) newModels.push(await candidate(request, env, h, cookie, spec));
-        assertCandidateBounds([...value.models, ...newModels]);
-        await assertSources(env, {...value, models: [...value.models, ...newModels]});
+        assertCandidateBounds([...retainedModels, ...newModels]);
+        await assertSources(env, {...value, models: [...retainedModels, ...newModels]});
         await preparePreviews(request, env, h, cookie, value.id, newModels);
       }
-      assertCandidateBounds([...value.models, ...newModels]);
+      assertCandidateBounds([...retainedModels, ...newModels]);
       if (!preparing) revisionRequests = revisionRequests.map(item => item.id === pending.id ? {...item, fulfilledAt: now()} : item);
     } else if (input.deadlines === undefined && input.job_schedule === undefined) fail("selection_settings_required");
     const selectionChanged = preparing || input.action === "fulfill_revision" || schedule !== undefined && JSON.stringify(schedule) !== JSON.stringify(value.jobSchedule || null);
@@ -494,7 +502,7 @@ async function ownerSelectionUpdate(request, env, h, cookie, firstEntry, input) 
     const nextVersion = selectionVersion(value) + (changed ? 1 : 0);
     const next = {
       ...value, ...(preparing ? {} : {deadlines: nextDeadlines, jobSchedule: schedule === undefined ? value.jobSchedule || null : schedule, brief: revisedBrief || value.brief}),
-      models: [...value.models, ...(newModels || [])], revisionRequests,
+      models: [...retainedModels, ...(newModels || [])], revisionRequests,
       selectionVersion: nextVersion,
       participants: !preparing && changed ? value.participants.map(p => ({...p, queueRequest: null,
         // A deadline edit changes the concurrency token, not the saved choice.

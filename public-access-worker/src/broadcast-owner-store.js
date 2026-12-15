@@ -37,6 +37,23 @@ async function jobWithReview(env, api, job, includeReview) {
     return { ...view, owner_review_unavailable: true };
   }
 }
+// Screening is owner-only, per application and reversible. Keep it outside the
+// source record so retries, Model uploads and Curated handoffs cannot erase it.
+const screeningKey = (jobId, ref) => `${ROOT}/owner-screening/${jobId}/${ref}.json`;
+const screenable = row => row?.submission_status === "submitted" && row.application_kind !== "direct_contact" && typeof row.application_ref === "string" && !row.application_ref.startsWith("APP-CONTACT-");
+async function readScreening(env, jobId, ref) {
+  const stored = await env.PUBLIC_ACCESS_EVIDENCE.get(screeningKey(jobId, ref));
+  if (!stored) return { state: null, etag: null };
+  const state = JSON.parse(await stored.text());
+  if (state?.schema !== "mmd_job_board_owner_screening_v1" || state.job_id !== jobId ||
+      state.application_ref !== ref || typeof state.excluded !== "boolean" || !/^[a-f0-9-]{36}$/.test(state.revision || "")) fail("owner_screening_invalid", 503);
+  return { state, etag: stored.etag };
+}
+async function withScreening(env, row) {
+  if (!screenable(row)) return row;
+  const { state } = await readScreening(env, row.job_id, row.application_ref);
+  return state ? { ...row, owner_screening: state } : row;
+}
 function countCandidatePage(jobId, rows) {
   const counts = { applications: 0, contacts: 0, drafts: 0, qa: 0 };
   for (const row of rows) {
@@ -205,6 +222,34 @@ export async function handleBroadcastOwnerBridge(request, env, api) {
     if (!jobBoardCloseWritten) fail("job_update_unavailable", 503);
     return response({ ok: true, job: api.ownerJobView(api.applyOwnerConfirmedJobCorrections(jobBoardClosedJob)) });
   }
+  const screening = /^jobs\/([A-Za-z0-9][A-Za-z0-9_-]{2,99})\/candidates\/([A-Za-z0-9][A-Za-z0-9_-]{2,99})\/screening$/.exec(action);
+  if (request.method === "POST" && screening) {
+    const [,jobId,ref] = screening;
+    const input = await request.json().catch(()=>null);
+    if (!input || typeof input.excluded !== "boolean" ||
+        !(input.expected_revision === null || typeof input.expected_revision === "string" && /^[a-f0-9-]{36}$/.test(input.expected_revision)) ||
+        Object.keys(input).some(k=>!["excluded","expected_revision"].includes(k))) fail("owner_screening_invalid");
+    const job = await api.getJson(env, api.jobKey(jobId));
+    if (job?.schema !== "mmd_public_job_board_v2.job" || job.id !== jobId) fail("job_not_found",404);
+    const row = await api.getJson(env, `${ROOT}/applications/${jobId}/${ref}.json`);
+    if (row?.schema !== "mmd_public_job_board_v2.application" || row.job_id !== jobId ||
+        row.application_ref !== ref || !screenable(row)) fail("application_not_found",404);
+    const {state, etag} = await readScreening(env,jobId,ref);
+    if ((state?.revision ?? null) !== input.expected_revision) fail("owner_screening_conflict",409);
+    if (state && !etag) fail("owner_screening_version_unavailable",503);
+    // Do not hide selections, TBC requests, or released applicants that need
+    // operational follow-up. Restore is always available.
+    if (input.excluded && api.withCuratedApplication) {
+      const view = await api.withCuratedApplication(env,row);
+      if (view.curated_application || view.curated_job_status) fail("owner_screening_locked",409);
+    }
+    const next = {schema:"mmd_job_board_owner_screening_v1", job_id:jobId, application_ref:ref,
+      excluded:input.excluded,revision:crypto.randomUUID(),updated_at:new Date().toISOString()};
+    const saved = await env.PUBLIC_ACCESS_EVIDENCE.put(screeningKey(jobId,ref),JSON.stringify(next),{
+      onlyIf:state ? {etagMatches:etag} : {etagDoesNotMatch:"*"},httpMetadata:{contentType:"application/json"}});
+    if (!saved) fail("owner_screening_conflict",409);
+    return response({ok:true,job_id:jobId,application_ref:ref,owner_screening:next});
+  }
   const reviewUpdate = /^jobs\/([A-Za-z0-9][A-Za-z0-9_-]{2,99})\/owner-review$/.exec(action);
   if (request.method === "POST" && reviewUpdate) {
     const id = reviewUpdate[1], job = await api.getJson(env, api.jobKey(id));
@@ -263,13 +308,13 @@ export async function handleBroadcastOwnerBridge(request, env, api) {
             key !== prefix + row.application_ref + ".json") fail("stored_record_invalid", 503);
         if (summary) return row;
         const view = api.withCuratedApplication ? await api.withCuratedApplication(env, row) : row;
-        return withJobBoardTelegramContact(env, view);
+        return withJobBoardTelegramContact(env, await withScreening(env, view));
       }));
       if (page.truncated && !page.cursor) fail("pagination_incomplete", 503);
       return response({ ok: true, job: summary ? { id: jobId } : await jobWithReview(env, api, job, url.searchParams.get("owner_review") === "1"),
         ...(summary ? { counts: countCandidatePage(jobId, candidates) } : { candidates }), next_cursor: page.truncated ? page.cursor : null });
     }
-    if (!applicationRef) return response({ ok: true, job: api.ownerJobView(api.applyOwnerConfirmedJobCorrections(job)), candidates: await api.listApplications(env, jobId) });
+    if (!applicationRef) return response({ ok: true, job: api.ownerJobView(api.applyOwnerConfirmedJobCorrections(job)), candidates: await Promise.all((await api.listApplications(env, jobId)).map(row => withScreening(env, row))) });
     const application = await api.getJson(env, `${ROOT}/applications/${jobId}/${applicationRef}.json`);
     if (application?.schema !== "mmd_public_job_board_v2.application" || application?.job_id !== jobId || application?.application_ref !== applicationRef || application.submission_status !== "submitted") return response({ ok: false, error: "application_not_found" }, 404);
     const upload = application.uploads?.find(item => Number(item.slot) === Number(slot));

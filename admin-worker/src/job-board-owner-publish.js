@@ -89,8 +89,9 @@ const ENTRY_MODE_PATH = /^\/v1\/admin\/jobs\/broadcast\/([A-Za-z0-9][A-Za-z0-9_-
 const BRIEF_EDIT_PATH = /^\/v1\/admin\/jobs\/broadcast\/([A-Za-z0-9][A-Za-z0-9_-]{2,99})\/brief$/;
 const JOB_BOARD_CLOSE_PATH = /^\/v1\/admin\/jobs\/broadcast\/([A-Za-z0-9][A-Za-z0-9_-]{2,99})\/close$/;
 const OWNER_REVIEW_PATH = /^\/v1\/admin\/jobs\/broadcast\/([A-Za-z0-9][A-Za-z0-9_-]{2,99})\/owner-review$/;
+const SCREENING_PATH = /^\/v1\/admin\/jobs\/broadcast\/([A-Za-z0-9][A-Za-z0-9_-]{2,99})\/candidates\/([A-Za-z0-9][A-Za-z0-9_-]{2,99})\/screening$/;
 export function isAdminBroadcastReadRequest(path, method) {
-  return method === "POST" && OWNER_REVIEW_PATH.test(path) || method === "GET" && (path === ADMIN_BROADCAST_READ_PREFIX || path.startsWith(`${ADMIN_BROADCAST_READ_PREFIX}/`));
+  return method === "POST" && (OWNER_REVIEW_PATH.test(path) || SCREENING_PATH.test(path)) || method === "GET" && (path === ADMIN_BROADCAST_READ_PREFIX || path.startsWith(`${ADMIN_BROADCAST_READ_PREFIX}/`));
 }
 export function isAdminJobBoardEntryModeRequest(path, method) {
   return method === "POST" && ENTRY_MODE_PATH.test(path);
@@ -130,6 +131,12 @@ async function bridge(request, env, actor, path, body) {
     if (!data || typeof data !== "object") throw new Error("invalid_response");
     if (!upstream.ok || data.ok !== true) return json(data, upstream.status >= 400 ? upstream.status : 502);
     if (!body) return json(data);
+    if (path.endsWith("/screening")) {
+      const [, jobId, , applicationRef] = path.split("/");
+      if (data.job_id !== jobId || data.application_ref !== applicationRef ||
+          data.owner_screening?.excluded !== body.excluded || !data.owner_screening.revision) throw new Error("invalid_response");
+      return json(data);
+    }
     if (path.endsWith("/owner-review")) {
       if (data.job_id !== path.split("/")[1] || data.owner_review?.kind !== body.kind || data.owner_review?.completion !== body.completion || !data.owner_review?.revision) throw new Error("invalid_response");
       return json(data);
@@ -156,11 +163,17 @@ export async function handleAdminBroadcastRead(request, env, actor) {
   const suffix = url.pathname.slice(ADMIN_BROADCAST_READ_PREFIX.length);
   if (request.method === "POST") {
     const match = OWNER_REVIEW_PATH.exec(url.pathname);
-    if (!match) return json({ok:false,error:"not_found"},404);
+    const screening = SCREENING_PATH.exec(url.pathname);
+    if (!match && !screening) return json({ok:false,error:"not_found"},404);
     if (!actorAllowed(actor)) return json({ok:false,error:"owner_admin_session_required"},401);
     const origin = request.headers.get("origin");
     if (origin && origin !== url.origin) return json({ok:false,error:"origin_not_allowed"},403);
     const body = await request.json().catch(()=>null);
+    if (screening) {
+      if (!body || typeof body.excluded !== "boolean" || !(body.expected_revision === null || typeof body.expected_revision === "string" && /^[a-f0-9-]{36}$/.test(body.expected_revision)) ||
+          Object.keys(body).some(k=>!["excluded","expected_revision"].includes(k))) return json({ok:false,error:"owner_screening_invalid"},400);
+      return bridge(request,env,actor,`jobs/${screening[1]}/candidates/${screening[2]}/screening`,body);
+    }
     if (!body || !["unknown","real","qa"].includes(body.kind) || !["unknown","in_progress","completed","cancelled"].includes(body.completion) || !(body.expected_revision === null || typeof body.expected_revision === "string" && /^[a-f0-9-]{36}$/.test(body.expected_revision)) || Object.keys(body).some(k=>!["kind","completion","expected_revision"].includes(k))) return json({ok:false,error:"owner_review_invalid"},400);
     return bridge(request,env,actor,`jobs/${match[1]}/owner-review`,body);
   }

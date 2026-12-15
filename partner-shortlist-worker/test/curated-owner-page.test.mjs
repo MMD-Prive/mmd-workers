@@ -69,7 +69,7 @@ async function ownerDom({closed=false,item=null,matches=[{job_id:'JOB-ONE',appli
    if(body.action==='prepare_candidates'){
     assert.equal(body.selection_version,item.selectionVersion);assert.match(body.operation_id,/^[a-f0-9-]{36}$/);
     assert.equal(item.can_prepare_candidates,true);
-    item={...item,selectionVersion:item.selectionVersion+1,models:[...item.models,...body.candidates.map((c,i)=>({id:(item.models.length+i+1).toString(16).repeat(32),name:c.display_name,job_id:c.job_id,application_ref:c.application_ref,slots:c.slots}))]};
+    item={...item,selectionVersion:item.selectionVersion+1,models:[...item.models.filter(m=>!(body.remove_model_ids||[]).includes(m.id)),...body.candidates.map((c,i)=>({id:(item.models.length+i+1).toString(16).repeat(32),name:c.display_name,job_id:c.job_id,application_ref:c.application_ref,slots:c.slots}))]};
     return Response.json({ok:true,item,receipt_id:'prepared'});
    }
    if(body.action==='rotate_link'){
@@ -263,7 +263,7 @@ test('owner adds two reviewed same-job models to the existing Presentation witho
   approveCandidate(initial[0]);
   button(panel,'สร้าง Presentation และลิงก์รายคน').click();await until(()=>panel.querySelectorAll('a[data-link]').length===4);
   const before=structuredClone(f.item),links=[...panel.querySelectorAll('a[data-link]')].map(a=>a.href),preparation=panel.querySelector('[data-curated-preparation]');
-  assert.ok(preparation);assert.equal(preparation.tagName,'DETAILS');assert.equal(preparation.open,true);assert.equal(preparation.querySelector('summary').textContent,'จัดชุดตัวเลือก');
+  assert.ok(preparation);assert.equal(preparation.tagName,'DETAILS');assert.equal(preparation.open,true);assert.equal(preparation.querySelector('summary').textContent,'แก้รายชื่อ Presentation');
   assert.match(panel.querySelector('[role=status]').textContent,/ชุดเสนอ 1 โมเดล/);assert.doesNotMatch(panel.querySelector('[role=status]').textContent,/พร้อมให้เลือก/);
   assert.equal(panel.querySelector('[data-curated-revision]'),null);
   await until(()=>preparation.querySelectorAll('[data-curated-candidate]').length===2);
@@ -272,11 +272,11 @@ test('owner adds two reviewed same-job models to the existing Presentation witho
   assert.deepEqual(candidates.map(c=>c.dataset.application),['APP-TWO','APP-THREE'],'the existing model is excluded');
   button(preparation,'เตรียมชุดอัตโนมัติ').click();
   assert.equal(f.item.models.length,1);assert.equal(f.calls.some(c=>c.action==='prepare_candidates'),false);
-  button(preparation,'เพิ่มเข้า Presentation เดิม').click();assert.equal(f.calls.some(c=>c.action==='prepare_candidates'),false);
+  button(preparation,'บันทึกการแก้ไข Presentation').click();assert.equal(f.calls.some(c=>c.action==='prepare_candidates'),false);
   assert.match(panel.querySelector('[role=status]').textContent,/ตรวจชื่อ.*หลักฐานสิทธิ์/);
   for(const candidate of candidates)approveCandidate(candidate,'group permission');
-  button(preparation,'เพิ่มเข้า Presentation เดิม').click();await until(()=>panel.querySelector('[role=status]').textContent==='temporary_unavailable');
-  button(preparation,'เพิ่มเข้า Presentation เดิม').click();await until(()=>panel.querySelectorAll('[data-curated-models] li').length===3);
+  button(preparation,'บันทึกการแก้ไข Presentation').click();await until(()=>panel.querySelector('[role=status]').textContent==='temporary_unavailable');
+  button(preparation,'บันทึกการแก้ไข Presentation').click();await until(()=>panel.querySelectorAll('[data-curated-models] li').length===3);
   const changes=f.calls.filter(c=>c.action==='prepare_candidates'),sent=changes.at(-1);
   assert.equal(changes.length,2);assert.equal(changes[0].operation_id,sent.operation_id);assert.match(sent.operation_id,/^[a-f0-9-]{36}$/);
   assert.deepEqual(Object.keys(sent).sort(),['action','record_id','candidates','selection_version','operation_id'].sort());
@@ -355,7 +355,7 @@ test('owner sees the normal customer revision route when preparation closes duri
   const panel=f.document.querySelector('.curated-owner'),preparation=panel.querySelector('[data-curated-preparation]');
   preparation.open=true;button(preparation,'เลือกโมเดลเพิ่มจากผู้สมัคร').click();await until(()=>preparation.querySelector('[data-curated-candidate]'));
   approveCandidate(preparation.querySelector('[data-curated-candidate]'));
-  button(preparation,'เพิ่มเข้า Presentation เดิม').click();await until(()=>panel.querySelector('[role=status]').textContent.includes('ให้ลูกค้าหลักขอปรับตัวเลือก'));
+  button(preparation,'บันทึกการแก้ไข Presentation').click();await until(()=>panel.querySelector('[role=status]').textContent.includes('ให้ลูกค้าหลักขอปรับตัวเลือก'));
   assert.match(panel.querySelector('[role=status]').textContent,/Presentation เดิม/);assert.deepEqual(f.item,item);
   assert.equal(f.calls.filter(c=>c.action==='prepare_candidates').length,1);assert.equal(f.calls.some(c=>c.action==='fulfill_revision'),false);assert.deepEqual(f.errors,[]);
  }finally{f.dom.window.close();}
@@ -368,7 +368,7 @@ test('owner additions reuse the authenticated applicant list, require reviewed s
  ]});try{
   button(f.document,'Presentation · ผลการเลือก').click();await until(()=>f.document.querySelector('[data-curated-revision]'));
   const panel=f.document.querySelector('.curated-owner'),revision=panel.querySelector('[data-curated-revision]');
-  assert.equal(panel.querySelector('[data-curated-preparation]'),null);assert.equal([...panel.querySelectorAll('button')].some(b=>b.textContent==='เพิ่มเข้า Presentation เดิม'),false);
+  assert.equal(panel.querySelector('[data-curated-preparation]'),null);assert.equal([...panel.querySelectorAll('button')].some(b=>b.textContent==='บันทึกการแก้ไข Presentation'),false);
   assert.match(panel.textContent,/ขอปรับแล้ว 1 \/ 2 รอบ/);assert.match(panel.textContent,/★ สนใจ · Model A · ยังไม่ใช่ผล Final/);
   assert.match(panel.querySelector('.curated-tbc').textContent,/TBC · ขอเช็กคิว Model A · รอยืนยัน ไม่ใช่การจอง/);
   assert.equal(panel.querySelectorAll('script').length,0);assert.match(revision.textContent,/<script>unsafe\(\)<\/script>/);
@@ -543,5 +543,22 @@ test('Job Board inline shortlist appends only chosen new candidates to the exist
   assert.equal(panel.open,true);assert.deepEqual([...panel.querySelectorAll('[data-curated-candidate]')].map(c=>c.dataset.application),['APP-THREE']);
   assert.ok(panel.querySelector('[data-curated-slot]:checked'));assert.equal(panel.querySelector('[data-curated-reviewed]').checked,false);
   assert.deepEqual(f.calls,[{action:'inspect'}]);assert.equal(f.item.models.length,1);assert.deepEqual(f.errors,[]);
+ }finally{f.dom.window.close();}
+});
+
+test('existing Job Board Presentation allows replacing a prior model without a new link or shortlist handoff',async()=>{
+ const item=existingSelection({can_prepare_candidates:true,revisionRounds:{used:0,limit:2,pending:null},participants:[{id:'3'.repeat(32),label:'ลูกค้า',role:'primary',status:'pending',revision:0,response:null}],summary:{total:1,submitted:0,pending:1,ranking:[]}});
+ const f=await ownerDom({sourceJob:'JOB-ONE',item,matches:threeMatches});try{
+  await until(()=>!f.document.querySelector('#jb-shortlist').hidden);await button(f.document,'Presentation / ผลการเลือก').onclick();
+  await until(()=>f.document.querySelector('[data-curated-preparation]'));const prep=f.document.querySelector('[data-curated-preparation]');
+  prep.open=true;prep.querySelector('[data-curated-remove]').click();
+  button(prep,'บันทึกการแก้ไข Presentation').click();assert.equal(f.calls.some(c=>c.action==='prepare_candidates'),false);
+  button(prep,'เลือกโมเดลเพิ่มจากผู้สมัคร').click();await until(()=>prep.querySelector('[data-curated-candidate]'));
+  const added=prep.querySelector('[data-curated-candidate]');approveCandidate(added,'permission');
+  button(prep,'บันทึกการแก้ไข Presentation').click();
+  await until(()=>f.calls.some(c=>c.action==='prepare_candidates'));const body=f.calls.find(c=>c.action==='prepare_candidates');
+  assert.deepEqual(body.remove_model_ids,[MID]);assert.equal(body.candidates.length,1);
+  assert.equal(f.item.presentation_id,PID);assert.equal(f.item.models.length,1);assert.notEqual(f.item.models[0].id,MID);
+  assert.equal(f.calls.some(c=>c.action==='generate'),false);assert.deepEqual(f.errors,[]);
  }finally{f.dom.window.close();}
 });

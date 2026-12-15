@@ -2476,3 +2476,32 @@ test("Job Board TBC proof is primary-only and current; repeating the same TBC do
   }),f.env);
   assert.equal(proof.status,410);
 });
+
+test("owner swaps or removes models from the same unstarted presentation; links, R2 source and revision rounds remain intact", async()=>{
+  const f=await fixture();bindOwnerRequest(f);
+  const extra=await addCandidate(f,"replacement"),created=await create(f),item=created.item,link=created.links[0];
+  const before=await storedFor(f,link.id),removed=item.models[0].id,oldPhoto=(await viewFor(f,link)).models[0].photos[0].id;
+  assert.equal((await f.participant(link.id,link.token,"media/"+oldPhoto)).status,200);
+  for(const remove_model_ids of [[],["f".repeat(32)],[removed,removed],item.models.map(m=>m.id)]){
+    assert.equal((await jsonResponse(await ownerUpdate(f,item,"prepare_candidates",{candidates:[],remove_model_ids}),400)).error,"invalid_candidates");
+  }
+  f.rows[2].owner_screening={excluded:true};
+  assert.equal((await jsonResponse(await ownerUpdate(f,item,"prepare_candidates",{candidates:[extra],remove_model_ids:[removed]}),409)).error,"candidate_not_eligible");
+  assert.deepEqual(await storedFor(f,link.id),before);
+  f.rows[2].owner_screening={excluded:false};
+  const payload={candidates:[extra],remove_model_ids:[removed]};
+  const result=await jsonResponse(await ownerUpdate(f,item,"prepare_candidates",payload));
+  assert.equal(result.item.selectionVersion,item.selectionVersion+1);
+  assert.equal(result.item.presentation_id,item.presentation_id);
+  assert.deepEqual(result.item.models.map(m=>m.application_ref),[f.specs[1].application_ref,extra.application_ref]);
+  assert.equal((await jsonResponse(await ownerUpdate(f,item,"prepare_candidates",payload))).duplicate,true);
+  for(const token of created.links){const view=await viewFor(f,token);assert.equal(view.models.length,2);assert.ok(view.models.every(m=>m.id!==removed));assert.equal(view.revisionRounds.used,0);}
+  assert.equal((await f.participant(link.id,link.token,"media/"+oldPhoto)).status,404);
+  const after=await storedFor(f,link.id);for(const field of ["participants","brief","revisionRequests","deadlines","paymentLink","finalization"])assert.deepEqual(after[field],before[field]);
+  assert.ok(await f.source.get("public-job-board/v2/applications/"+f.job.id+"/"+f.specs[0].application_ref+".json"));
+  const updated=await jsonResponse(await ownerUpdate(f,result.item,"prepare_candidates",{operation_id:"fixture-remove-only",candidates:[],remove_model_ids:[result.item.models[1].id]}));
+  assert.equal(updated.item.models.length,1);
+  await jsonResponse(await selectionAction(f,link,await viewFor(f,link),"stars"));
+  assert.equal((await jsonResponse(await ownerUpdate(f,updated.item,"prepare_candidates",{operation_id:"fixture-locked-removal",candidates:[extra],remove_model_ids:[updated.item.models[0].id]}),409)).error,"preparation_closed");
+  assert.equal(f.finalizationAuthority.requests.length,0);assert.equal(f.paymentAuthority.requests.length,0);
+});

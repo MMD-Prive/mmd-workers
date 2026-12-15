@@ -38,7 +38,7 @@ export function matchApplication(row, jobId, brief, { historical = false } = {})
   const profile = row?.applicant;
   if (row?.job_id !== jobId || !reference.test(row.application_ref || '') ||
       excludedCustomerCuration.has(jobId + ':' + row.application_ref) ||
-      row.application_kind === 'direct_contact' || String(row.application_ref).startsWith('APP-CONTACT-') ||
+      row.owner_screening?.excluded === true || row.application_kind === 'direct_contact' || String(row.application_ref).startsWith('APP-CONTACT-') ||
       row.submission_status !== 'submitted' || !reviewable.has(row.workflow_status) ||
       profile?.share_profile_consent !== true) return null;
   const ready = bangkokTime(profile.available_at);
