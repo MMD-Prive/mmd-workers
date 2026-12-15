@@ -100,10 +100,12 @@ jobs:
           node scripts/admin-job-board-curated-media-release.mjs --test-bundle
           node --test admin-worker/applicant-matching.test.mjs partner-shortlist-worker/test/curated-owner-page.test.mjs
           node --test admin-worker/test/job-board-owner-request-ui.test.mjs immigrate-worker/test/job-board-route-boundary.test.mjs
-          node scripts/admin-job-board-curated-auto-release.mjs --test-bundle
+          # Historical scoped releases retain their reviewed BYR presentation placement.
+          # Current Job Board placement is verified above against the current source.
+          GITHUB_SHA=fef52aa54e8e424ff7feb6324f3e0c465dabadaa node scripts/admin-job-board-curated-auto-release.mjs --test-bundle
           node scripts/admin-job-board-shortlist-release.mjs --test-bundle
           GITHUB_SHA=69b5b56679197ed6b7052ce2d84e5c3f2cadd7f2 node scripts/admin-per-rename-display-release.mjs --test-bundle
-          node scripts/admin-kenji-your-request-qa-release.mjs --test-bundle
+          GITHUB_SHA=fef52aa54e8e424ff7feb6324f3e0c465dabadaa node scripts/admin-kenji-your-request-qa-release.mjs --test-bundle
           node scripts/admin-job-board-overview-release.mjs --test-bundle
           mkdir -p "$RUNNER_TEMP/kenji-your-request-qa/private-handoff"
           cp isolated-qa-staging-worker/qa/your-request/your-request-qa.mjs "$RUNNER_TEMP/kenji-your-request-qa/"
