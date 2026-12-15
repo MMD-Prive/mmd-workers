@@ -14,13 +14,13 @@ async function until(check) {
   for (let n = 0; n < 100; n++) { if (check()) return; await new Promise(resolve => setImmediate(resolve)); }
   assert.ok(check(), 'DOM state did not settle');
 }
-async function fixture({ listing = job, context, lookup, create, markup = jobBoardCandidateReview() } = {}) {
+async function fixture({ listing = job, context, lookup, create, candidatePages, markup = jobBoardCandidateReview() } = {}) {
   const calls = [], errors = [], console = new VirtualConsole(); console.on('jsdomError', error => errors.push(error.message));
   const dom = new JSDOM(markup, { url: ORIGIN + '/internal/admin/jobs/job-board?job_id=' + listing.id, runScripts: 'dangerously', virtualConsole: console,
     beforeParse(window) { window.fetch = async (url, options = {}) => {
       assert.equal(options.credentials, 'same-origin'); const u = new URL(url, ORIGIN), body = options.body ? JSON.parse(options.body) : null;
       calls.push({ url: u.href, method: options.method || 'GET', body, serialized: options.body });
-      if (u.pathname === '/v1/admin/jobs/broadcast/' + listing.id + '/candidates') return Response.json({ ok: true, job: listing, candidates: [] });
+      if (u.pathname === '/v1/admin/jobs/broadcast/' + listing.id + '/candidates') { assert.equal(u.searchParams.get('page'),'1'); return Response.json({ ok: true, job: listing, ...(candidatePages?candidatePages(u.searchParams.get('cursor')):{candidates:[],next_cursor:null}) }); }
       if (u.pathname === '/v1/admin/my-mmd/your-request' && options.method !== 'POST') {
         assert.equal(u.searchParams.get('owner_job'), listing.id);
         return context ? context({ calls, job: listing }) : Response.json({ ok: true, job: { ...listing, eligible: true }, binding: null,
@@ -52,7 +52,7 @@ async function fixture({ listing = job, context, lookup, create, markup = jobBoa
 test('owner binding stays collapsed and read-only until opened; customer money and time never come from applicant compensation', async () => {
   const f = await fixture(); try {
     assert.equal(f.q('#jb-owner-request').hidden, false); assert.equal(f.q('#jb-owner-request').open, false);
-    assert.equal(f.calls.length, 1); assert.match(f.calls[0].url, /\/candidates$/);
+    assert.equal(f.calls.length, 1); assert.match(f.calls[0].url, /\/candidates\?page=1$/);
     await f.open(); assert.equal(f.calls.length, 2);
     assert.equal(f.q('[name=spec]').value, 'พิธีกร'); assert.equal(f.q('[name=area]').value, 'สาทร');
     assert.equal(f.q('[name=budget_thb]').value, ''); assert.equal(f.q('[name=starts_at]').value, '');
@@ -170,4 +170,26 @@ test('the actual bundled Internal Job Board runs the isolated panel without bund
     assert.equal(f.creations().length, 1); assert.equal(f.q('[data-bound-link]').getAttribute('href'), binding.url);
     assert.deepEqual(f.errors, []);
   } finally { f.dom.window.close(); }
+});
+
+
+test('Job Board scans all pages, distinguishes unsubmitted drafts and lets owner select exactly one candidate at a time',async()=>{
+  const photo={slot:1,kind:'photo',content_type:'image/webp',sha256:'a'.repeat(64)};
+  const row=(ref,status='submitted',kind='ordinary')=>({application_ref:ref,job_id:JOB,submission_status:status,application_kind:kind,workflow_status:'candidate_pending_owner',applicant:{nickname:ref,share_profile_consent:true},uploads:[photo]});
+  const f=await fixture({candidatePages:cursor=>cursor?{candidates:[row('APP-SECOND'),row('APP-DRAFT','draft')],next_cursor:null}:{candidates:[row('APP-FIRST'),row('APP-20261214-B45593E69F93'),row('APP-CONTACT-TEST','submitted','direct_contact')],next_cursor:'page-2'}});
+  try{
+    assert.match(f.q('#jb-status').textContent,/ใบสมัครส่งสำเร็จ 3 · ติดต่อส่วนตัว 1 · ร่างยังไม่ส่ง 1 · ตรวจครบทุกหน้า/);
+    assert.equal(f.calls.filter(c=>c.url.includes('/candidates')).length,2);
+    assert.equal(f.q('[data-jb-shortlist="APP-20261214-B45593E69F93"]'),null);
+    assert.equal(f.q('[data-jb-shortlist="APP-CONTACT-TEST"]'),null);
+    assert.equal(f.q('[data-jb-shortlist="APP-DRAFT"]'),null);
+    assert.equal(f.q('#jb-shortlist-next').disabled,true);
+    f.q('[data-jb-shortlist="APP-FIRST"]').click();f.q('[data-jb-shortlist="APP-SECOND"]').click();
+    assert.match(f.q('#jb-shortlist-count').textContent,/2 \/ 12/);
+    f.q('[data-jb-shortlist="APP-FIRST"]').click();assert.match(f.q('#jb-shortlist-count').textContent,/1 \/ 12/);
+    assert.equal(f.q('[data-jb-shortlist="APP-SECOND"]').getAttribute('aria-pressed'),'true');
+    assert.equal(f.q('#jb-shortlist-next').disabled,false);
+    f.q('#jb-shortlist-next').click();assert.equal(f.q('#jb-owner-request').open,true);
+    assert.equal(f.calls.some(c=>c.method==='POST'),false);assert.deepEqual(f.errors,[]);
+  }finally{f.dom.window.close();}
 });
