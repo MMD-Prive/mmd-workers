@@ -1,4 +1,6 @@
 import test from 'node:test';
+import { sendJobBoardLineTest } from '../src/job-board-owner-publish.js';
+import { handleJobBoardModelLine, JOB_BOARD_MODEL_LINE_PATH } from '../../events-worker/src/job-board-model-line.js';
 import assert from 'node:assert/strict';
 import { handleJobBoardCuratedAdmission as handle, drainCuratedReleaseNotices } from '../src/job-board-curated-admission.js';
 import { ModelActivationCoordinator } from '../src/model-first-time-activation.js';
@@ -609,5 +611,120 @@ test('selected / TBC notices reuse exact verified contacts and never create a jo
     assert.equal(sends[1].chat_id,'-1001234567890');assert.ok(!sends[1].text.includes(url));
     assert.equal(fallback.push.length,0);assert.equal(fallback.modelCreates,0);
     await handle(request(fallback,'notify_status'),fallback.env); assert.equal(sends.length,2);
+  });
+});
+
+function modelEvents(f, kind='selected') {
+  const notices=[], chats=[];
+  const auth='fixture-service';
+  const events={...f.env, AIRTABLE_TABLE_MODELS:'Models', AUTH_SERVICE_ADMIN_TO_EVENTS:auth};
+  const receive = req => handleJobBoardModelLine(req, events, (r,env)=>({
+    ok:r.headers.get('x-internal-token') === env.AUTH_SERVICE_ADMIN_TO_EVENTS, status:401,
+  }));
+  const status={ok:true,event_id:FINAL,kind,reference:{job_id:JOB,application_ref:APP},
+    model_record_id:EXISTING_MODEL,nickname:'Fixture',job:{title:'Fixture job',date:'2026-12-18',time:'18:00'},
+    telegram:{id:'123456789',verification:'telegram_bot_private_start'}};
+  const suffix = '#t=fixture.' + 'a'.repeat(43);
+  if(kind==='tbc') status.url='https://sigil.mmdbkk.com/public/api/jobs/curated-queue/'+FINAL+'/'+f.transfer+suffix;
+  if(kind==='released') status.url='https://sigil.mmdbkk.com/public/api/jobs/curated/'+f.transfer+suffix;
+  delete f.env.MODEL_LINE_CHANNEL_ACCESS_TOKEN;
+  Object.assign(f.env, {
+    AUTH_SERVICE_ADMIN_TO_EVENTS:auth, LINE_CHANNEL_ACCESS_TOKEN:'customer-only',
+    EVENTS_WORKER:{fetch:async req=>{notices.push(await req.clone().json()); return receive(req)}},
+    PUBLIC_JOB_BOARD_WORKER:{fetch:async()=>json(status)},
+    TELEGRAM_CHAT_ID:'-1001234567890',TG_THREAD_CONFIRM:'22',AUTH_SERVICE_ADMIN_TO_TELEGRAM:'fixture',
+    TELEGRAM_ROUTER:{fetch:async req=>{chats.push(await req.json());return json({ok:true,telegram:{ok:true}})}},
+  });
+  return {notices,chats,status,events,receive};
+}
+
+test('verified Telegram DM accompanies successful Model LINE and is never repeated by the outbox', async()=>{
+  const f=await fixture({verified:true}), {notices,chats}=modelEvents(f);
+  await withFetch(f,async()=>{
+    for (let i=0;i<2;i++) {
+      const result=await (await handle(request(f,'notify_status'),f.env)).json();
+      assert.equal(result.line_status,'sent'); assert.equal(result.model_telegram_status,'sent');
+    }
+    assert.deepEqual(chats.map(x=>x.chat_id),['123456789',f.env.TELEGRAM_CHAT_ID]);
+    assert.equal(notices.length,1); assert.equal(notices[0].kind,'selected');
+    assert.equal(notices[0].recipient_hash,await notificationDigest(LINE));
+    assert.ok(!JSON.stringify(notices).includes(LINE)); assert.ok(!('text' in notices[0]));
+    assert.equal(f.push.length,1); assert.equal(f.push[0].to,LINE);
+    assert.match(f.push[0].messages[0].text,/ลูกค้าเลือกโปรไฟล์/);
+  });
+});
+
+test('TBC Telegram is checkpointed before a LINE retry, availability updates go only to the team',async()=>{
+  const f=await fixture({verified:true}), {status,chats}=modelEvents(f,'tbc');
+  f.responseQueue.push(json({},503),json({},409,{'x-line-accepted-request-id':'fixture'}));
+  await withFetch(f,async()=>{
+    const first=await (await handle(request(f,'notify_status'),f.env)).json();
+    assert.equal(first.delivery,'pending'); assert.deepEqual(chats.map(x=>x.chat_id),['123456789']);
+    assert.ok(chats[0].text.includes(status.url)); assert.ok(f.push[0].messages[0].text.includes(status.url));
+    await drainCuratedReleaseNotices(f.env, Date.now()+61000);
+    assert.equal(f.push.length,2); assert.equal(f.push[1].retryKey,f.push[0].retryKey);
+    const result=await (await handle(request(f,'notify_status'),f.env)).json();
+    assert.equal(result.line_status,'sent'); assert.equal(result.model_telegram_status,'sent');
+    status.available=true;
+    const response=await (await handle(request(f,'notify_availability'),f.env)).json();
+    assert.equal(response.line_status,'response_recorded'); assert.equal(response.model_telegram_status,'not_attempted');
+    assert.deepEqual(chats.map(x=>x.chat_id),['123456789',f.env.TELEGRAM_CHAT_ID,f.env.TELEGRAM_CHAT_ID]);
+    assert.equal(f.push.length,2);
+  });
+});
+
+test('release uses the scoped Model LINE service, Telegram only after release eligibility settles',async()=>{
+  const f=await fixture({verified:true}), {status,chats,notices}=modelEvents(f,'released');
+  f.prefill.continuation.url=status.url; await f.seed();
+  await withFetch(f,async()=>{
+    const release=await (await handle(request(f,'notify_release'),f.env)).json();
+    assert.equal(release.delivery,'sent'); status.release_delivery=release.delivery;
+    const result=await (await handle(request(f,'notify_status'),f.env)).json();
+    assert.equal(result.model_telegram_status,'sent'); assert.ok(chats[0].text.includes(status.url));
+    assert.equal(f.push.length,1); assert.equal(notices[0].kind,'released');
+    assert.ok(f.push[0].messages[0].text.includes(status.url)); assert.match(f.push[0].messages[0].text,/ไม่ต้องกันคิว/);
+    assert.ok(!chats[1].text.includes(status.url));
+  });
+  const g=await fixture({verified:true}), blocked=modelEvents(g,'released');
+  blocked.status.release_delivery='selected_in_final';
+  await withFetch(g,async()=>{
+    assert.equal((await (await handle(request(g,'notify_status'),g.env)).json()).delivery,'expired');
+    assert.equal(blocked.chats.length,0); assert.equal(g.push.length,0);
+  });
+});
+
+test('owner LINE check accepts only a bound model and a stable operation, no job or arbitrary recipient',async()=>{
+  const f=await fixture({verified:true}), {events,notices}=modelEvents(f);
+  const input={model_record_id:EXISTING_MODEL,operation_id:'channel-check-attempt-001'};
+  await withFetch(f,async()=>{
+    for(let i=0;i<2;i++) assert.deepEqual(await sendJobBoardLineTest(f.env,input),{ok:true,status:'sent'});
+    assert.equal(f.push[0].retryKey,f.push[1].retryKey); assert.equal(f.push[0].to,LINE);
+    assert.match(f.push[0].messages[0].text,/ได้รับ LINE/);assert.ok(!f.push[0].messages[0].text.includes(JOB));
+    assert.deepEqual(Object.keys(notices[0]).sort(),['kind','model_record_id','operation_id','recipient_hash']);
+    assert.equal((await sendJobBoardLineTest(f.env,{...input,to:LINE})).ok,false);
+    delete events.MODEL_LINE_CHANNEL_ACCESS_TOKEN;
+    events.LINE_CHANNEL_ACCESS_TOKEN='customer-only';
+    assert.equal((await sendJobBoardLineTest(f.env,input)).status,'line_runtime_unavailable');
+    assert.equal(f.push.length,2);assert.equal(f.patches,0);assert.equal(f.modelCreates,0);
+  });
+});
+
+test('Model LINE transport rejects untrusted callers, stale bindings, extra fields and mismatched links',async()=>{
+  const f=await fixture({verified:true}), {status,receive}=modelEvents(f,'tbc');
+  const body={kind:'tbc',model_record_id:EXISTING_MODEL,recipient_hash:await notificationDigest(LINE),
+    event_id:FINAL,transfer_id:f.transfer,job_id:JOB,application_ref:APP,...status.job,url:status.url};
+  const send=(change,auth='fixture-service',origin='https://events-worker.internal')=>receive(new Request(origin+JOB_BOARD_MODEL_LINE_PATH,
+    {method:'POST',headers:{'x-internal-token':auth,'x-mmd-service-caller':'admin-worker'},body:JSON.stringify({...body,...change})}));
+  await withFetch(f,async()=>{
+    assert.equal((await send({},'untrusted')).status,401);
+    assert.equal((await send({},'fixture-service','https://example.test')).status,403);
+    for(const change of [{to:LINE},{text:'custom'},{kind:'other'},{title:'https://example.test'},
+      {url:status.url.replace(f.transfer,'another-transfer')},{url:status.url.replace('sigil.mmdbkk.com','example.test')},
+      {application_ref:'OTHER'},{kind:'qa',operation_id:'channel-check-attempt-001'}]) {
+      assert.equal((await send(change)).status,400);
+    }
+    f.tables.get('Models').get(EXISTING_MODEL).fields.line_user_id='U'+'b'.repeat(32);
+    assert.equal((await send({})).status,409);
+    assert.equal(f.push.length,0);
   });
 });

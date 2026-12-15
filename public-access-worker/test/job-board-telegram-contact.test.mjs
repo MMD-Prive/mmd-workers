@@ -272,3 +272,23 @@ test("ignoring invalid owner display proof never relaxes applicant status or bot
   await rejects(() => api(env, context), "telegram_contact_conflict", 409);
   await rejects(() => consume(env, token), "telegram_contact_conflict", 409);
 });
+
+test("owner sees a pending or expired attempt without exposing the challenge, then verified wins",async()=>{
+  const {env,bucket,context,row}=await fixture();
+  bucket.list=async({prefix})=>({objects:[...bucket.rows.keys()].filter(k=>k.startsWith(prefix)).map(key=>({key}))});
+  const start=await api(env,context);
+  const get=async()=> (await withJobBoardTelegramContact(env,row)).notification_contact.telegram;
+  const p=await get();
+  assert.equal(p.state,"pending");assert.equal(p.verified,false);
+  assert.deepEqual(Object.keys(p).sort(),["expires_at","started_at","state","verified"]);
+  const key=[...bucket.rows.keys()].find(k=>k.includes('/telegram-contact-sessions/'));
+  const old=bucket.data(key);
+  await bucket.put(key,JSON.stringify({...old,expires_at:new Date(Date.now()-1000).toISOString()}));
+  assert.equal((await get()).state,"expired");
+  await bucket.put(key,JSON.stringify(old));
+  const result=await consume(env,tokenOf(start));
+  assert.equal(result.job_id,context.jobId);assert.equal(result.application_ref,context.applicationRef);
+  assert.equal((await get()).verified,true);
+  const replay=await consume(env,tokenOf(start));
+  assert.equal(replay.application_ref,undefined);
+});

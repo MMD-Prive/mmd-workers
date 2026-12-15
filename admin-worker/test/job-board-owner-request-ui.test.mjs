@@ -62,7 +62,7 @@ test('owner binding stays collapsed and read-only until opened; customer money a
     assert.equal(f.q('#jb-owner-request').hidden, false); assert.equal(f.q('#jb-owner-request').open, false);
     assert.equal(f.calls.length, 1); assert.match(f.calls[0].url, /\/candidates\?page=1&owner_review=1$/);
     await f.open(); assert.equal(f.calls.length, 2);
-    assert.equal(f.q('[name=spec]').value, 'พิธีกร'); assert.equal(f.q('[name=area]').value, 'สาทร');
+    assert.equal(f.q('[name=spec]').value, 'พิธีกร'); assert.equal(f.q('#jb-owner-request [name=area]').value, 'สาทร');
     assert.equal(f.q('[name=budget_thb]').value, ''); assert.equal(f.q('[name=starts_at]').value, '');
     assert.equal(f.q('[data-owner-confirmed]').checked, false); assert.equal(f.q('[data-owner-save]').disabled, true);
     assert.equal(f.creations().length, 0); assert.deepEqual(f.errors, []);
@@ -262,4 +262,108 @@ test('owner reads group labels only from the selected brief, never from names, n
       assert.deepEqual(f.errors,[]);
     }finally{f.dom.window.close()}
   }
+});
+
+test('owner reuses explicit Thai time and the approved brief without inferring the quote from applicant pay or customer count', async () => {
+  const listing = { ...job, public: { ...job.public, date: 'ศุกร์ 18 ธค 69', time: '20.00', customer_count: 3 },
+    protected: { owner_note: 'internal notes', source_brief: 'private contact' } };
+  const f = await fixture({ listing, context: () => Response.json({ ok: true,
+    job: { id: JOB, updated_at: job.updated_at, eligible: true }, defaults: { spec: 'พิธีกร', area: 'สาทร' } }) });
+  try {
+    await f.open(); await f.search(); f.q('[name=jb-owner-client]').click();
+    assert.equal(f.q('[name=starts_at]').value, '2026-12-18T20:00');
+    assert.equal(f.q('[data-terms]').open, false);
+    assert.equal(f.q('[name=budget_thb]').value, '');
+    assert.doesNotMatch(f.q('[data-owner-summary]').textContent, /internal notes|private contact|8,000|บาทถึงตัว/);
+    f.input('[name=budget_thb]', '15000');
+    assert.match(f.q('[data-owner-summary]').textContent, /15,000 บาท/);
+    f.q('[data-owner-confirmed]').click(); await f.submit('[data-owner-form]');
+    assert.deepEqual(f.creations()[0].body.brief,
+      { spec:'พิธีกร', area:'สาทร', starts_at:'2026-12-18T20:00+07:00', budget_thb:15000 });
+    assert.deepEqual(f.errors, []);
+  } finally { f.dom.window.close(); }
+});
+
+test('date and time require unambiguous explicit values for this revision',async()=>{
+  for (const [date,time,expected] of [
+    ['๑๘ ธ.ค. ๒๕๖๙','๒๐:๐๐ น.','2026-12-18T20:00'],['2026-12-18','09:05','2026-12-18T09:05'],
+    ['2026-02-30','19:00',''], ['18 ธ.ค.','19:00',''],['อังคาร 18 ธ.ค. 69','20:00',''],['18 ธ.ค. 2569','19:00 ถึง 20:00','']
+  ]) {
+    const f=await fixture({listing:{...job,public:{...job.public,date,time}}});
+    try {
+      await f.open();
+      assert.equal(f.q('[name=starts_at]').value,expected,date+' '+time);
+      assert.equal(f.q('[data-terms]').open,!expected);
+      assert.deepEqual(f.errors,[]);
+    } finally { f.dom.window.close(); }
+  }
+  const f=await fixture({listing:{...job,public:{...job.public,date:'2026-12-18'}},
+    context:()=>Response.json({ok:true,job:{id:JOB,eligible:true,updated_at:'2026-12-15T12:00:00Z',title:'ชื่อปัจจุบัน'},defaults:{area:'ย่านใหม่'}})});
+  try {
+    await f.open();
+    assert.equal(f.q('[name=starts_at]').value,'');
+    assert.equal(f.q('[name=spec]').value,'ชื่อปัจจุบัน');
+    assert.equal(f.q('#jb-owner-request [name=area]').value,'ย่านใหม่');
+  } finally { f.dom.window.close(); }
+});
+
+test('draft chips remove individual choices and resume the selected draft only after binding, with no automatic customer link', async()=>{
+  const photo = { slot:1, kind:'photo', content_type:'image/webp', sha256:'a'.repeat(64) };
+  const candidates=['APP-FIRST','APP-SECOND'].map(ref=>({application_ref:ref,job_id:JOB,submission_status:'submitted',
+    workflow_status:'candidate_pending_owner',applicant:{nickname:'<img src=x> '+ref,share_profile_consent:true},uploads:[photo]}));
+  const matches=candidates.map(a=>({application_ref:a.application_ref,nickname:a.applicant.nickname,rank:1,media_slots:[1],presentation_photo_slots:[1]}));
+  const defaults={spec:'พิธีกร',area:'สาทร',budget_thb:20000,model_count:4,rate_thb:5000,starts_at:'2030-12-15T18:00+07:00'};
+  const f=await fixture({candidatePages:()=>({candidates,next_cursor:null}),matches,
+    context:()=>Response.json({ok:true,job:{...job,eligible:true},defaults})});
+  try {
+    f.q('[data-jb-shortlist="APP-FIRST"]').click();
+    f.q('[data-jb-shortlist="APP-SECOND"]').click();
+    const chips=f.q('#jb-shortlist-chips');
+    assert.equal(chips.querySelectorAll('img').length,0);
+    assert.equal(chips.querySelectorAll('button').length,2);
+    chips.querySelector('button').click();
+    assert.equal(f.q('[data-jb-shortlist="APP-FIRST"]').getAttribute('aria-pressed'),'false');
+    assert.match(f.q('#jb-shortlist-hint').textContent,/เฉพาะแท็บนี้/);
+    await f.q('#jb-shortlist-next').onclick();
+    assert.equal(f.q('#jb-curated-list').hidden,true);
+    await f.search();f.q('[name=jb-owner-client]').click();
+    assert.match(f.q('[data-owner-summary]').textContent,/5,000 × 4 คน = 20,000 บาท/);
+    assert.equal(f.q('[data-owner-save]').disabled,true);
+    f.q('[data-owner-confirmed]').click();await f.submit('[data-owner-form]');
+    await until(()=>f.q('#jb-curated-list [data-curated-candidate]'));
+    const section=f.q('#jb-curated-list [data-matching]');
+    assert.deepEqual(JSON.parse(section.dataset.jbRefs),['APP-SECOND']);
+    assert.deepEqual(JSON.parse(section.dataset.curatedSource),{...binding.curated_source,model_count:4,rate_thb:5000});
+    assert.equal(f.q('[data-curated-reviewed]').checked,false);
+    assert.equal(f.calls.filter(c=>c.url.includes('/model-selections/')&&c.method==='POST').length,0);
+    assert.deepEqual(f.errors,[]);
+  } finally { f.dom.window.close(); }
+});
+
+test('reserve names are private to one tab and job, never selected, sent, or included in the draft', async()=>{
+  const f=await fixture();
+  try {
+    const note=async name=>{f.q('[data-reserve-name]').value=name;await f.submit('#jb-reserves form');};
+    for (const invalid of ['user@example.com','@somebody','099-000-0000','<img src=x>'])await note(invalid);
+    assert.equal(f.q('[data-reserve-list]').childElementCount,0);
+    await note('Model A');await note('model a');
+    assert.equal(f.q('[data-reserve-list]').childElementCount,1);
+    assert.equal(f.q('#jb-shortlist-next').disabled,true);
+    assert.equal(f.q('#jb-shortlist-chips').childElementCount,0);
+    assert.equal(f.dom.window.localStorage.length,0);
+    assert.equal(f.dom.window.sessionStorage.getItem('mmd-owner-job-shortlist:'+JOB),'[]');
+    assert.equal(f.dom.window.sessionStorage.getItem('mmd-owner-job-reserves:'+JOB),'["Model A"]');
+    const open=listing=>{
+      const emit=(name,detail)=>f.q('#jb-review').dispatchEvent(new f.dom.window.CustomEvent(name,{detail}));
+      emit('mmd-job-board-selected',{job:listing});
+      emit('mmd-job-board-candidates-ready',{job:listing,cards:[]});
+    };
+    open({...job,id:'JOB-OTHER'});
+    assert.equal(f.q('[data-reserve-list]').childElementCount,0);
+    open(job);
+    assert.match(f.q('[data-reserve-list]').textContent,/Model A/);
+    f.q('[data-reserve-list] button').click();
+    assert.equal(f.q('[data-reserve-list]').childElementCount,0);
+    assert.equal(f.calls.length,1);assert.deepEqual(f.errors,[]);
+  } finally { f.dom.window.close(); }
 });

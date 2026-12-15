@@ -1,3 +1,4 @@
+import { JOB_BOARD_MODEL_LINE_PATH, handleJobBoardModelLine } from "./job-board-model-line.js";
 import baseWorker from "./index.js";
 import {drainAftercareOwner} from './owner-aftercare-notification.js';
 import { runModelReconfirmSweep, runShortNoticeModelReconfirm, sendModelNewJobNotification } from "../../admin-worker/src/model-reconfirm-runtime.js";
@@ -47,6 +48,10 @@ const worker = {
 
     if (path === MODEL_AVAILABILITY_REMINDER_PATH) {
       return handleModelAvailabilityReminder(request, env);
+    }
+
+    if (path === JOB_BOARD_MODEL_LINE_PATH) {
+      return handleJobBoardModelLine(request, env, requireAdminServiceAuth);
     }
 
     if (path === MODEL_NEW_JOB_NOTIFICATION_PATH) {

@@ -91,7 +91,7 @@ const JOB_BOARD_CLOSE_PATH = /^\/v1\/admin\/jobs\/broadcast\/([A-Za-z0-9][A-Za-z
 const OWNER_REVIEW_PATH = /^\/v1\/admin\/jobs\/broadcast\/([A-Za-z0-9][A-Za-z0-9_-]{2,99})\/owner-review$/;
 const SCREENING_PATH = /^\/v1\/admin\/jobs\/broadcast\/([A-Za-z0-9][A-Za-z0-9_-]{2,99})\/candidates\/([A-Za-z0-9][A-Za-z0-9_-]{2,99})\/screening$/;
 export function isAdminBroadcastReadRequest(path, method) {
-  return method === "POST" && (OWNER_REVIEW_PATH.test(path) || SCREENING_PATH.test(path)) || method === "GET" && (path === ADMIN_BROADCAST_READ_PREFIX || path.startsWith(`${ADMIN_BROADCAST_READ_PREFIX}/`));
+  return method === "POST" && (path === ADMIN_BROADCAST_READ_PREFIX + "/channel-check" || OWNER_REVIEW_PATH.test(path) || SCREENING_PATH.test(path)) || method === "GET" && (path === ADMIN_BROADCAST_READ_PREFIX || path.startsWith(`${ADMIN_BROADCAST_READ_PREFIX}/`));
 }
 export function isAdminJobBoardEntryModeRequest(path, method) {
   return method === "POST" && ENTRY_MODE_PATH.test(path);
@@ -162,6 +162,7 @@ export async function handleAdminBroadcastRead(request, env, actor) {
   const url = new URL(request.url);
   const suffix = url.pathname.slice(ADMIN_BROADCAST_READ_PREFIX.length);
   if (request.method === "POST") {
+    if (suffix === "/channel-check") return runChannelCheck(request, env, actor);
     const match = OWNER_REVIEW_PATH.exec(url.pathname);
     const screening = SCREENING_PATH.exec(url.pathname);
     if (!match && !screening) return json({ok:false,error:"not_found"},404);
@@ -315,4 +316,96 @@ export async function handleJobBoardContactAlert(request, env) {
     // Do not automatically re-send an ambiguous Telegram delivery.
     return json({ ok: false, delivery: "unconfirmed" }, 503);
   }
+}
+
+
+const channelReply = (state, status=200) => Response.json({ok:status===200,state}, {status,headers:{"cache-control":"no-store, private"}});
+
+// One intentionally selected recipient per check, separate from customer decisions.
+export async function runChannelCheck(request,env,actor) {
+  if (!actor?.id || actor.role !== "owner" || request.method !== "POST" ||
+      request.headers.get("origin") !== new URL(request.url).origin ||
+      request.headers.get("content-type")?.split(";")[0] !== "application/json") return channelReply("owner_required",403);
+  const body=await request.json().catch(()=>null);
+  if (!body || typeof body.model_record_id!=="string" || !/^rec[A-Za-z0-9]{14,24}$/.test(body.model_record_id) ||
+      !["line","telegram"].includes(body.channel) || typeof body.name!=="string" || !body.name.trim() ||
+      typeof body.operation_id!=="string" || !/^[a-f0-9-]{36}$/i.test(body.operation_id) ||
+      Object.keys(body).some(k=>!["model_record_id","channel","operation_id","name"].includes(k))) return channelReply("invalid",400);
+  const {model_record_id:id,channel,operation_id:operation}=body;
+  if (!env.AIRTABLE_API_KEY || !env.JOB_BOARD_COMPCARDS?.put) return channelReply("unavailable",503);
+  try {
+    const base=env.AIRTABLE_BASE_ID||"appsV1ILPRfIjkaYg", table=env.AIRTABLE_TABLE_MODELS_ID||env.AIRTABLE_TABLE_MODELS||"Models";
+    const r=await (env.AIRTABLE_FETCH||fetch)("https://api.airtable.com/v0/"+encodeURIComponent(base)+"/"+encodeURIComponent(table)+"/"+id,{
+      headers:{authorization:"Bearer "+env.AIRTABLE_API_KEY},redirect:"error",signal:AbortSignal.timeout(6000)});
+    if(!r.ok) return channelReply("lookup_failed",409);
+    const record=await r.json(), f=record.fields||{};
+    if(record.id!==id || clean(f.working_name)!==body.name.trim() || clean(f.status||f.Status).toLowerCase()!=="active")return channelReply("mismatch",409);
+    const to=clean(f.telegram_user_id);
+    if(channel==="telegram"){
+      if (!/^[1-9][0-9]{4,19}$/.test(to) || clean(f.telegram_verification_status).toLowerCase()!=="verified" ||
+          !Number.isFinite(Date.parse(f.telegram_verified_at)))return channelReply("contact_unverified",409);
+      if (!env.TELEGRAM_ROUTER?.fetch || !env.AUTH_SERVICE_ADMIN_TO_TELEGRAM)return channelReply("unavailable",503);
+    } else if(!/^U[0-9a-f]{32}$/i.test(clean(f[env.AT_MODELS__LINE_USER_ID||"line_user_id"])))return channelReply("contact_unverified",409);
+    // An interrupted request may already have been accepted. Never implicitly resend.
+    const key="job-board-channel-check/v1/"+id+"/"+channel+"/"+operation+".json";
+    const store=env.JOB_BOARD_COMPCARDS;
+    if(!await store.put(key,JSON.stringify({state:"attempted",at:new Date().toISOString()}),{onlyIf:{etagDoesNotMatch:"*"}}))return channelReply("already_attempted",409);
+    let accepted;
+    if(channel==="line"){
+      const sent=await sendJobBoardLineTest(env,{model_record_id:id,operation_id:operation});
+      accepted=sent.ok===true&&sent.status==="sent";
+    }else{
+      const response=await env.TELEGRAM_ROUTER.fetch(new Request("https://telegram-worker/telegram/internal/send",{
+        method:"POST",headers:{"content-type":"application/json","x-internal-token":env.AUTH_SERVICE_ADMIN_TO_TELEGRAM},
+        body:JSON.stringify({chat_id:to,text:"MMD · ทดสอบช่องทาง Telegram\nรบกวนตอบ «ได้รับ Telegram» เพื่อยืนยันครับ ข้อความนี้เป็นการทดสอบ ไม่มีการเสนองานหรือเปลี่ยนคิวครับ",disable_web_page_preview:true}),
+        signal:AbortSignal.timeout(10000)}));
+      const result=await response.json();
+      accepted=response.ok&&result.ok===true&&result.telegram?.ok===true;
+    }
+    const state=accepted?"accepted":"unconfirmed";
+    await store.put(key,JSON.stringify({state,at:new Date().toISOString()}));
+    return channelReply(state,accepted?200:502);
+  }catch{return channelReply("unconfirmed",503);}
+}
+
+// Owner action only. Events verifies the same binding independently and owns
+// the fixed no-job message. Neither a LINE destination nor text is accepted.
+export async function sendJobBoardLineTest(env, input) {
+  const unavailable = {ok:false,status:'line_runtime_unavailable'};
+  const unverified = {ok:false,status:'contact_unverified'};
+  const model = input?.model_record_id, operation = input?.operation_id;
+  if (typeof model !== 'string' || !/^rec[A-Za-z0-9]{14,24}$/.test(model) ||
+      typeof operation !== 'string' || !/^[A-Za-z0-9_-]{16,128}$/.test(operation) ||
+      Object.keys(input).length !== 2) return unverified;
+  const auth = String(env.AUTH_SERVICE_ADMIN_TO_EVENTS || env.CONFIRM_KEY || '').trim();
+  if (!env.EVENTS_WORKER?.fetch || !auth || !env.AIRTABLE_API_KEY) return unavailable;
+  const base = env.AIRTABLE_BASE_ID || 'appsV1ILPRfIjkaYg';
+  const table = env.AIRTABLE_TABLE_MODELS_ID || env.AIRTABLE_TABLE_MODELS || 'Models';
+  let row;
+  try {
+    const res = await (env.AIRTABLE_FETCH || fetch)('https://api.airtable.com/v0/' + encodeURIComponent(base) +
+      '/' + encodeURIComponent(table) + '/' + model, {
+      headers:{authorization:'Bearer ' + env.AIRTABLE_API_KEY}, redirect:'error', signal:AbortSignal.timeout(6000),
+    });
+    if (!res.ok) return res.status === 404 ? unverified : unavailable;
+    row = await res.json();
+  } catch { return unavailable; }
+  const to = row?.fields?.[env.AT_MODELS__LINE_USER_ID || 'line_user_id'];
+  if (row?.id !== model || typeof to !== 'string' || !/^U[0-9a-f]{32}$/i.test(to.trim())) return unverified;
+  const recipient = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(to.trim()))),
+    byte => byte.toString(16).padStart(2,'0')).join('');
+  try {
+    const res = await env.EVENTS_WORKER.fetch(new Request('https://events-worker.internal/__internal/model/job-board/line', {
+      method:'POST', redirect:'error', signal:AbortSignal.timeout(16000),
+      headers:{'content-type':'application/json','x-mmd-service-caller':'admin-worker','x-internal-token':auth},
+      body:JSON.stringify({kind:'qa',model_record_id:model,operation_id:operation,recipient_hash:recipient}),
+    }));
+    const data = await res.json().catch(()=>null);
+    if (res.ok && data?.ok === true && data.status === 'sent') return {ok:true,status:'sent'};
+    if (data?.ok === false && /^(contact_unverified|line_runtime_unavailable|line_http_[45][0-9]{2})$/.test(data.status)) {
+      return {ok:false,status:data.status};
+    }
+    if ([401,403,404].includes(res.status)) return unavailable;
+  } catch { /* Transport may have completed. Reuse the operation ID on retry. */ }
+  return {ok:false,status:'line_uncertain'};
 }
