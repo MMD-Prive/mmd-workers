@@ -1,0 +1,79 @@
+{
+  "worker": "admin-worker",
+  "deployment": "db038a0f-9e8e-49a5-b3c9-29ddd12e9571",
+  "version": "f08d2d8c-5edd-4846-b1a4-523dd81a1f66",
+  "source": "a78ec31183d3958cabf1148591a71a7c71ba3483",
+  "entry": "worker.js",
+  "candidate_sha256": "7089bbb787c1a37891f54728c2e661f8ad03fb8c81e6fb8fbf8f46c907bfe6f6",
+  "baseline": {
+    "size": 7106852,
+    "split": 3,
+    "full": "87bc59f3e64175b52533af9b9ac84426f9a69dbef27cf35b7d68cad2f2d0f894",
+    "start": 1828122,
+    "sizeSec": 76152,
+    "section": "2338c227343267c3db46541d60106c70a71311f307a55bb9e892ef95606032d1",
+    "last": "\n// ../source/admin-worker/src/partner-announcements-console.js\nvar ANNOUNCEMENTS_OWNER_",
+    "markers": [
+      "function oaMembershipChoice(event, env) {",
+      "  const text33 = normalize(raw);",
+      "  if (paymentChoices.has(text33)) return paymentChoices.get(text33);",
+      "function oaMembershipDecision(choice, now = Date.now()) {",
+      "function oaMembershipGrant(env, decision2) {",
+      "function oaMembershipMessage(env, grant, answer) {",
+      "var app, signup, plans, renew, payment, paymentChoices, cardWindow, normalize, s",
+      "var init_kenji_oa_membership = __esm({",
+      "function projectResult(v) {",
+      "async function readKenjiPaymentQaEvidence(request, actor, env = {}) {",
+      "var result3, outcomes, logins, accounts, reasons, ids8;",
+      "var init_kenji_payment_qa_evidence = __esm({",
+      "var KENJI_OA_QA_CSS, KENJI_OA_QA_SCRIPT;",
+      "var init_kenji_oa_3545_qa_ui = __esm({",
+      "function previewMembershipSource(text33) {",
+      "function matches3(result4, want) {",
+      "function membershipQaSuite() {",
+      "async function handleMembershipQa(req, actor, env = {}) {",
+      "  if (!payload || typeof payload.text !== \"string\" || !payload.text.trim() || pa",
+      "async function attachMembershipQa(response2) {",
+      "var OA_QA_PATH, fixtureEnv, app2, signup2, plans2, renew2, expected, cases, json",
+      "var init_kenji_oa_3545_qa = __esm({"
+    ]
+  },
+  "release_ready": false,
+  "edits": [
+    {
+      "offset": 1828511,
+      "before": "  const text33 = normalize(raw);",
+      "after": "  const text33 = normalize(raw);\n  const paymentReport = /^(?:ผม|ฉัน|ดิฉัน)?(?:(?:โอน|ชำระ|จ่าย)(?:เงิน)?|(?:ส่ง|แนบ)สลิป|ส่งหลักฐานการโอน)(?:ให้)?(?:แล้ว|เรียบร้อย(?:แล้ว)?)(?:นะ|จ้า|จ้ะ|ครับผม)?$/u;\n  if (!raw.includes('?') && paymentReport.test(text33)) return 'reported';"
+    },
+    {
+      "offset": 1833023,
+      "before": "      [\"\\u0E0A\\u0E33\\u0E23\\u0E30\\u0E40\\u0E07\\u0E34\\u0E19\\u0E40\\u0E23\\u0E35\\u0E22\\u0E1A\\u0E23\\u0E49\\u0E2D\\u0E22\", \"reported\"],\n",
+      "after": ""
+    },
+    {
+      "offset": 1869777,
+      "before": "        const response=await fetch(api+\"?view=payment-evidence\",{credentials:\"same-origin\",cache:\"no-store\"});",
+      "after": "        const response=await fetch(api,{method:\"GET\",headers:{\"X-Kenji-QA-View\":\"payment-evidence\"},credentials:\"same-origin\",cache:\"no-store\"});"
+    },
+    {
+      "offset": 1871173,
+      "before": "    const choose = step(grid, \"1\", \"เลือกคำสั่งที่จะตรวจ\");\n",
+      "after": "    const choose = step(grid, \"1\", \"เลือกคำสั่งที่จะตรวจ\");\n    const trial = add(choose,\"details\");\n    add(trial,\"summary\",\"จำลองเลือกงาน A / C · #3552\");\n    add(trial,\"p\",\"ใช้หลักฐานล่าสุดของบัญชี QA หลัก ไม่ใช่ยอดสด · ไม่ส่ง LINE ไม่รับเงินจริง ไม่นับใน 13 เคส\",\"mqa__hint\");\n    const jobButtons = add(trial,\"div\");\n    const jobLog = add(trial,\"div\");\n    jobLog.setAttribute(\"aria-live\",\"polite\");\n    const reports = new Map();\n    let sequence = 0;\n    function resetTrial(){\n      sequence++; reports.clear(); jobLog.replaceChildren();\n      for(const b of jobButtons.children)b.disabled=false;\n    }\n    if(dialog)dialog.addEventListener(\"close\",resetTrial);\n    async function jobTurn(qaJob,text) {\n      const turn = ++sequence;\n      for(const b of jobButtons.children)b.disabled=true;\n      jobLog.replaceChildren();\n      add(jobLog,\"p\",\"กำลังตรวจหลักฐาน QA-\" + qaJob);\n      try {\n        const data = await call({method:\"POST\",headers:{\"Content-Type\":\"application/json\"},\n          body:JSON.stringify({qaJob,text,reportedAt:reports.get(qaJob)??null})});\n        if(turn!==sequence)return;\n        if(data.mode!==\"job_simulation\"||data.qaJob!==qaJob||data.send_enabled!==false||\n            data.production_write!==false||!data.answer)throw Error();\n        reports.set(qaJob,data.reportedAt);\n        jobLog.replaceChildren();\n        const command = qaJob===\"A\"?\"ชำระส่วนที่เหลือ\":\"มัดจำงาน\";\n        const stage = {qa_job_due:\"รอชำระ\",qa_job_review:\"รอตรวจสลิป\",qa_job_confirmed:\"ตรวจแล้ว\"};\n        add(jobLog,\"strong\",\"QA-\"+qaJob+\" · \"+command);\n        add(jobLog,\"p\",\"หลักฐานจำลอง: \"+stage[data.reason]+\" · \"+new Date(data.at).toLocaleString(\"th-TH\",{timeZone:\"Asia/Bangkok\"})+\" น. ไทย\",\"mqa__hint\");\n        add(jobLog,\"p\",\"คุณ: \"+text);\n        add(jobLog,\"p\",\"Kenji: \"+data.answer,\"mqa__bubble\");\n        add(jobLog,\"p\",data.action?\"ปุ่มตัวอย่าง: \"+data.action:\"ไม่มีปุ่มชำระเงิน\");\n        if(data.action){\n          button(jobLog,\"ส่งสลิปแล้ว\",()=>jobTurn(qaJob,\"ส่งสลิปแล้ว\"));\n          button(jobLog,\"โอนแล้ว\",()=>jobTurn(qaJob,\"โอนแล้ว\"));\n        }\n        button(jobLog,\"ถามยอดงานนี้อีกครั้ง\",()=>jobTurn(qaJob,command));\n      } catch {\n        if(turn===sequence)jobLog.textContent=\"ยังยืนยันหลักฐาน QA-\"+qaJob+\" ไม่ได้ · งดแสดงยอดและปุ่มชำระ\";\n      } finally {\n        if(turn===sequence)for(const b of jobButtons.children)b.disabled=false;\n      }\n    }\n    button(jobButtons,\"A · ยอดคงเหลือ\",()=>jobTurn(\"A\",\"ชำระส่วนที่เหลือ\"));\n    button(jobButtons,\"C · มัดจำ\",()=>jobTurn(\"C\",\"มัดจำงาน\"));\n    button(trial,\"เริ่มจำลองใหม่\",resetTrial);\n"
+    },
+    {
+      "offset": 1889311,
+      "before": "function previewMembershipSource(text33) {\n  const event = { type: \"message\", source: { type: \"user\" }, message: { type: \"text\", text: text33 } };\n  const choice = oaMembershipChoice(event, fixtureEnv);\n  const decision2 = choice ? oaMembershipDecision(choice) : null;\n  const grant = decision2 ? oaMembershipGrant(fixtureEnv, decision2) : \"\";\n  const message = grant ? oaMembershipMessage(fixtureEnv, { membershipChoice: grant, text: decision2.text }, decision2.text) : null;\n  return { text: text33, choice: choice || \"\", message, scope: \"membership_source_only\" };\n}\n",
+      "after": "function previewMembershipSource(text, simulation=null) {\n  const event={type:\"message\",source:{type:\"user\"},message:{type:\"text\",text}};\n  let choice=oaMembershipChoice(event,fixtureEnv);\n  if ([\"deposit\",\"balance\"].includes(choice)) {\n    choice=simulation?.hold ? \"reported\" : simulation?.canReviewJobs===true ? \"job_history\" : \"wait_job\";\n  }\n  const decision=choice?oaMembershipDecision(choice):null;\n  const grant=decision?oaMembershipGrant(fixtureEnv,decision):\"\";\n  const message=grant?oaMembershipMessage(fixtureEnv,{membershipChoice:grant,text:decision.text},decision.text):null;\n  return {text,choice:choice||\"\",message,scope:\"membership_source_only\"};\n}\n\n"
+    },
+    {
+      "offset": 1890864,
+      "before": "async function handleMembershipQa(req, actor, env = {}) {",
+      "after": "async function handleMembershipQa(req, actor, env = {}) {\n  if (req.headers.has(\"X-Kenji-QA-View\")) {\n    const url = new URL(req.url);\n    if (req.method !== \"GET\") return json30({ok:false,error:\"method_not_allowed\"},405);\n    if (url.pathname !== OA_QA_PATH || url.search || req.headers.get(\"X-Kenji-QA-View\") !== \"payment-evidence\") return json30({ok:false,error:\"invalid_query\"},400);\n    url.search = \"?view=payment-evidence\";\n    const origin = req.headers.get(\"origin\");\n    return readKenjiPaymentQaEvidence(new Request(url,{headers:origin === null ? {} : {origin}}),actor,env);\n  }"
+    },
+    {
+      "offset": 1891937,
+      "before": "  if (!payload || typeof payload.text",
+      "after": "  if (payload && Object.hasOwn(payload,\"qaJob\")) {\n    const json = json30;\n    function hasPaymentReport(continuity, now) {\n  const m = continuity?.matrix;\n  const state = m?.payload_json?.rich_menu_v1;\n  const expiry = Date.parse(state?.expires_at);\n  return m?.conversation_stage === 'awaiting_payment_verification' ||\n    (Array.isArray(m?.do_not_ask_again) && m.do_not_ask_again.includes('payment_proof')) ||\n    (state?.entry === 'oa_membership_card_v1' && ['reported','job_history_after_report'].includes(state.topic) && expiry > now && expiry <= now + cardWindow);\n}\n\n    async function previewJob(req,actor,env,input) {\n const {qaJob,text,reportedAt}=input;\n if(![\"A\",\"C\"].includes(qaJob)||Object.keys(input).length!==3||\n    !(reportedAt===null||Number.isSafeInteger(reportedAt)))return json({ok:false},400);\n const command=qaJob===\"A\"?\"ชำระส่วนที่เหลือ\":\"มัดจำงาน\";\n if(![command,\"ส่งสลิปแล้ว\",\"โอนแล้ว\"].includes(text))return json({ok:false},400);\n const evidence=await readKenjiPaymentQaEvidence(new Request(new URL(\"?view=payment-evidence\",req.url)),actor,env);\n if(!evidence.ok)return evidence;\n const id=qaJob===\"A\"?\"job-final\":\"job-deposit\";\n const row=(await evidence.json()).rows.find(r=>r.id===id)?.result;\n const now=Date.now();\n // maskRef(\"QA-A-final\" / \"QA-C-deposit\") from isolated QA evidence v1.\n const expectedRef=qaJob===\"A\"?\"QA#89dd7426fb6bccce\":\"QA#144685e3fd4b4460\";\n if(!row||row.account!==\"primary\"||row.login!==\"session_verified\"||row.httpStatus!==200||\n    row.refs.length!==1||row.refs[0]!==expectedRef||Date.parse(row.at)>now||\n    ![\"qa_job_due\",\"qa_job_review\",\"qa_job_confirmed\"].includes(row.reason)||\n    row.outcome!==(row.reason===\"qa_job_confirmed\"?\"pass\":\"observed\"))\n   return json({ok:false,error:\"qa_job_not_proven\"},409);\n // An untrusted timestamp can only suppress a simulated action, never enable one.\n if(reportedAt!==null&&(reportedAt<0||reportedAt>now))return json({ok:false},400);\n const report=oaMembershipDecision(\"reported\",reportedAt??now);\n const matrix={conversation_stage:row.reason===\"qa_job_review\"?\"awaiting_payment_verification\":\"\",\n   payload_json:{rich_menu_v1:reportedAt===null?null:report.rich_menu_state}};\n const hold=row.reason===\"qa_job_confirmed\"||hasPaymentReport({matrix},now);\n const result=previewMembershipSource(text,{hold,canReviewJobs:true});\n if(![\"job_history\",\"reported\"].includes(result.choice)||!result.message)return json({ok:false},409);\n const message=result.message;\n return json({ok:true,mode:\"job_simulation\",send_enabled:false,production_write:false,\n   qaJob,at:row.at,reason:row.reason,reportedAt:text===command?reportedAt:now,\n   answer:message.type===\"text\"?message.text:message.contents.body.contents[1].text,\n   action:message.type===\"text\"?null:message.contents.footer.contents[0].action.label});\n}\n\n    return previewJob(req,actor,env,payload);\n  }\n  if (!payload || typeof payload.text"
+    }
+  ]
+}
