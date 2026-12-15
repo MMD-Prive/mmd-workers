@@ -270,7 +270,7 @@ function mount(logo, bangkok, heroes) {
         typeof data.participant.label !== 'string' || typeof data.brief?.title !== 'string' ||
         typeof data.brief.details !== 'string' || !Number.isInteger(data.brief.selection_limit) ||
         data.brief.selection_limit < 1 || data.brief.selection_limit > 5 || !Number.isFinite(Date.parse(data.expiresAt)) ||
-        !Array.isArray(data.models) || !data.models.length || data.models.length > 12 ||
+        !Array.isArray(data.models) || !data.models.length || data.models.length > 24 ||
         data.models.some(m => !idPattern.test(m.id) || typeof m.name !== 'string' ||
           m.customer_message != null && (typeof m.customer_message !== 'string' || m.customer_message.length > 500) ||
           !Array.isArray(m.photos) || !m.photos.length || m.photos.some(p => !idPattern.test(p.id))) ||
@@ -283,7 +283,7 @@ function mount(logo, bangkok, heroes) {
     const stars = data.participant.starredModelIds || [];
     if (!Number.isInteger(selectionVersion) || selectionVersion < 1 || !Number.isFinite(Date.parse(deadlines.friendSelectionAt)) ||
         !Number.isFinite(Date.parse(deadlines.customerReturnAt)) || !Number.isInteger(revisionRounds.used) || revisionRounds.used < 0 ||
-        revisionRounds.used > 2 || revisionRounds.limit !== 2 || !Array.isArray(stars) || stars.length > 12 ||
+        revisionRounds.used > 2 || revisionRounds.limit !== 2 || !Array.isArray(stars) || stars.length > 24 ||
         stars.some(id => !data.models.some(model => model.id === id))) throw Error('invalid_presentation');
     const queue = data.participant.queueRequest;
     if (queue && (queue.state !== 'TBC' || queue.confirmed !== false || queue.calendarChanged !== false ||
@@ -459,7 +459,15 @@ function mount(logo, bangkok, heroes) {
   function renderModels() {
     if (imageObserver) imageObserver.disconnect(); observedImages.clear();
     q('models').replaceChildren();
-    for (const model of view.models) {
+    const additions = view.models.filter(m => m.volume === 2);
+    q('models-heading').textContent = additions.length ? 'Vol. 2 · เพิ่ม ' + additions.length + ' คน' : 'ตัวเลือกสำหรับคุณ';
+    if (additions.length) q('instructions').textContent = 'เลือกข้ามทั้งสองชุดได้ · ' + q('instructions').textContent;
+    const ordered = additions.length ? [...additions, ...view.models.filter(m => m.volume !== 2)] : view.models;
+    for (const model of ordered) {
+      if (additions.length && model === ordered[additions.length]) {
+        const heading = node('h3', 'Vol. 1 · ตัวเลือกเดิม');
+        heading.style.gridColumn = '1 / -1'; q('models').append(heading);
+      }
       const card = node('article'); card.className = 'card'; card.dataset.model = model.id;
       const photo = node('button'); photo.type = 'button'; photo.className = 'photo-open'; photo.setAttribute('aria-label', 'ดูรูปทั้งหมดของ ' + model.name);
       photo.addEventListener('click', () => openPhotos(model));

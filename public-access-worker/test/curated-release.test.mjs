@@ -418,3 +418,29 @@ test("owner can repeat only the latest final to a newly verified personal Telegr
   await bind(released,"e".repeat(64));
   assert.equal((await authority({...body,...released,kind:"released"})).status,409);
 });
+
+test("Job Board Vol. 2 validates all 24 sources and releases only the unselected applications", async () => {
+  const env = await fixture({listingKind:"job"});
+  const transfers = new Set();
+  env.MODEL_AUTH = {fetch: async request => {
+    const {transfer_id, finalization_id, action} = await request.json();
+    assert.equal(finalization_id, FINAL);
+    assert.ok(transfers.has(transfer_id));
+    if (action === "notify_release") env.notices.add(transfer_id);
+    else assert.equal(action,"prepare");
+    return Response.json({ok:true, delivery:"sent",application_id:"pma_jb_"+"c".repeat(32),model_id:"mdl_pub_app_jb_"+"c".repeat(32),model_record_id:"rec12345678901234",admission_round:"R2",reused:false});
+  }};
+  const template = await read(env,sourceKey(released));
+  for (let i=2; i<24; i++) {
+    const ref = {job_id:JOB, application_ref:"APP-VOLUME-"+i};
+    const row = {...template,...ref,applicant:{...template.applicant,line_id:"fixture-person-"+i}};
+    await env.PUBLIC_ACCESS_EVIDENCE.put(sourceKey(ref),JSON.stringify(row));
+    env.proof[i===23?"selected":"released"].push(ref);
+    env.proof.source_candidates.push({...ref,photos:env.proof.source_candidates[0].photos});
+  }
+  for (const ref of env.proof.released) transfers.add("jbc_"+hash(JOB+":"+ref.application_ref).slice(0,32));
+  const response = await finalize(env);
+  assert.equal(response.status,200,await response.clone().text());
+  assert.equal((await response.json()).released_count,22);
+  assert.equal(env.notices.size,22);
+});

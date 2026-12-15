@@ -15,7 +15,16 @@ const DELIVERY_CURSOR = PREFIX + "finalization-delivery-cursor.json";
 const PUBLIC_PAGE = "/partner/models";
 // Same upper bound as short-form Job Board photo uploads. Process one image at a time.
 const MAX_SOURCE_PHOTO_BYTES = 25 * 1024 * 1024;
-const MAX_MODELS = 12;
+const PER_VOLUME = 12;
+const MAX_MODELS = PER_VOLUME * 2;
+const hasSecondVolume = value => value.models.some(m => m.volume === 2);
+function canAppendVolume(value) {
+  return active(value) && REF.test(value.sourceJobId || "") && !hasSecondVolume(value) &&
+    value.models.every(m => m.jobId === value.sourceJobId) &&
+    !value.paymentLink && !value.finalization && !pendingRevision(value) &&
+    Date.now() < Date.parse(deadlines(value).customerReturnAt) &&
+    !value.participants.some(p => participantProjection(p, value, true).queueRequest);
+}
 const MAX_PHOTOS = 20;
 const MAX_RECEIPTS = 100;
 const MAX_ATTEMPTS = 8;
@@ -427,7 +436,10 @@ async function preparePreviews(request, env, h, cookie, id, models) {
 }
 
 function assertCandidateBounds(models) {
-  if (!models.length || models.length > MAX_MODELS || models.reduce((total, model) => total + model.photos.length, 0) > MAX_PHOTOS ||
+  if (!models.length || [1, 2].some(volume => {
+    const group = models.filter(m => (m.volume ?? 1) === volume);
+    return group.length > PER_VOLUME || group.reduce((n, m) => n + m.photos.length, 0) > MAX_PHOTOS;
+  }) ||
       new Set(models.map(model => model.jobId + ":" + model.applicationRef)).size !== models.length) fail("invalid_candidates");
 }
 
@@ -435,7 +447,7 @@ const canonicalInput = value => Array.isArray(value) ? value.map(canonicalInput)
   ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonicalInput(value[key])])) : value;
 
 function canPrepareCandidates(value) {
-  return active(value) && REF.test(value.sourceJobId || "") &&
+  return !hasSecondVolume(value) && active(value) && REF.test(value.sourceJobId || "") &&
     value.models.every(model => model.jobId === value.sourceJobId) &&
     !value.paymentLink && !value.finalization && !(value.revisionRequests || []).length &&
     Date.now() < Date.parse(deadlines(value).customerReturnAt) &&
@@ -449,8 +461,9 @@ function canPrepareCandidates(value) {
 
 async function ownerSelectionUpdate(request, env, h, cookie, firstEntry, input) {
   if (!firstEntry) fail("not_found", 404);
+  const appending = input.action === "append_volume";
   const preparing = input.action === "prepare_candidates";
-  const allowed = ["action", "record_id", "operation_id", "selection_version", ...(preparing ? ["candidates", "remove_model_ids"] : ["deadlines", "job_schedule"])];
+  const allowed = ["action", "record_id", "operation_id", "selection_version", ...(appending ? ["candidates"] : preparing ? ["candidates", "remove_model_ids"] : ["deadlines", "job_schedule"])];
   if (input.action === "fulfill_revision") allowed.push("revision_request_id", "candidates", "brief");
   if (Object.keys(input).some(key => !allowed.includes(key)) || input.selection_version === undefined) fail("invalid_selection_update");
   const {operation, version} = operationInput({...input, revision: 0});
@@ -466,15 +479,16 @@ async function ownerSelectionUpdate(request, env, h, cookie, firstEntry, input) 
       if (prior.fingerprint !== fingerprint) fail("idempotency_conflict", 409);
       return json({ok: true, item: ownerProjection(value), receipt_id: prior.id, duplicate: true});
     }
+    if (appending && !canAppendVolume(value)) fail("volume_closed", 409);
     if (preparing && !canPrepareCandidates(value)) fail("preparation_closed", 409);
     if (value.finalization) fail("selection_finalized", 409);
     assertVersion(value, version);
     if ((value.ownerReceipts || []).length >= MAX_RECEIPTS) fail("submission_limit", 429);
     const nextDeadlines = input.deadlines === undefined ? value.deadlines || null : deadlineInput(input.deadlines, value.expiresAt);
     let revisionRequests = value.revisionRequests || [], retainedModels = value.models;
-    if (preparing || input.action === "fulfill_revision") {
+    if (appending || preparing || input.action === "fulfill_revision") {
       const pending = pendingRevision(value);
-      if (!preparing && (!pending || pending.id !== input.revision_request_id)) fail("revision_request_conflict", 409);
+      if (!appending && !preparing && (!pending || pending.id !== input.revision_request_id)) fail("revision_request_conflict", 409);
       if (preparing) {
         const removals = input.remove_model_ids === undefined ? [] : input.remove_model_ids;
         if (!Array.isArray(removals) || removals.length > MAX_MODELS ||
@@ -486,20 +500,22 @@ async function ownerSelectionUpdate(request, env, h, cookie, firstEntry, input) 
       }
       if (!preparing && (input.candidates !== undefined && !Array.isArray(input.candidates) ||
           !(input.candidates || []).length && !revisedBrief)) fail("revision_changes_required");
-      if ((input.candidates || []).length + retainedModels.length > MAX_MODELS) fail("invalid_candidates");
+      const second = appending || hasSecondVolume(value);
+      if ((input.candidates || []).length + retainedModels.filter(m => (m.volume === 2) === second).length > PER_VOLUME) fail("invalid_candidates");
       assertCandidateJobScope(value.sourceJobId, input.candidates || []);
       if (!newModels) {
         newModels = [];
         for (const spec of input.candidates || []) newModels.push(await candidate(request, env, h, cookie, spec));
+        if (second) for (const model of newModels) model.volume = 2;
         assertCandidateBounds([...retainedModels, ...newModels]);
         await assertSources(env, {...value, models: [...retainedModels, ...newModels]});
         await preparePreviews(request, env, h, cookie, value.id, newModels);
       }
       assertCandidateBounds([...retainedModels, ...newModels]);
-      if (!preparing) revisionRequests = revisionRequests.map(item => item.id === pending.id ? {...item, fulfilledAt: now()} : item);
+      if (!preparing && !appending) revisionRequests = revisionRequests.map(item => item.id === pending.id ? {...item, fulfilledAt: now()} : item);
     } else if (input.deadlines === undefined && input.job_schedule === undefined) fail("selection_settings_required");
     const selectionChanged = preparing || input.action === "fulfill_revision" || schedule !== undefined && JSON.stringify(schedule) !== JSON.stringify(value.jobSchedule || null);
-    const changed = selectionChanged || JSON.stringify(nextDeadlines) !== JSON.stringify(value.deadlines || null);
+    const changed = appending || selectionChanged || JSON.stringify(nextDeadlines) !== JSON.stringify(value.deadlines || null);
     if (selectionChanged) await assertPaymentEditable(env, value, value.participants.find(p => p.role === "primary"));
     const nextVersion = selectionVersion(value) + (changed ? 1 : 0);
     const next = {
@@ -516,6 +532,7 @@ async function ownerSelectionUpdate(request, env, h, cookie, firstEntry, input) 
     if (input.action === "fulfill_revision") assertDeadline(next, value.participants.find(p => p.role === "primary"));
     // A slow media read cannot use a stale source consent or bypass link closure.
     await assertAccessible(env, next);
+    if (appending && !canAppendVolume(value)) fail("volume_closed", 409);
     if (preparing && !canPrepareCandidates(next)) fail("preparation_closed", 409);
     if (input.deadlines !== undefined) deadlineInput(input.deadlines, value.expiresAt);
     if (input.action === "fulfill_revision") assertDeadline(next, value.participants.find(p => p.role === "primary"));
@@ -591,7 +608,7 @@ function projection(value, participant) {
   return {
     id: value.id, expiresAt: value.expiresAt, brief: {...value.brief},
     models: value.models.map(m => ({
-      id: m.id, name: m.name, age: m.age, height: m.height, weight: m.weight,
+      ...(m.volume === 2 ? {volume: 2} : {}), id: m.id, name: m.name, age: m.age, height: m.height, weight: m.weight,
       ...(m.customerMessage ? {customer_message: m.customerMessage} : {}),
       photos: m.photos.map(p => ({id: p.id})),
     })),
@@ -633,10 +650,11 @@ function ownerProjection(value, requestActive = true) {
     request_id: value.requestId, presentation_id: value.id, state: value.state,
     source_job_id: value.sourceJobId ?? null,
     ...(requestActive && canReissue(value) ? {can_reissue: true} : {}),
+    can_append_volume: requestActive && canAppendVolume(value),
     can_prepare_candidates: requestActive && canPrepareCandidates(value),
     expires_at: value.expiresAt, request_active: requestActive, revision: value.revision, brief: {...value.brief},
     models: value.models.map(m => ({
-      id: m.id, name: m.name, job_id: m.jobId, application_ref: m.applicationRef,
+      ...(m.volume === 2 ? {volume: 2} : {}), id: m.id, name: m.name, job_id: m.jobId, application_ref: m.applicationRef,
       ...(m.customerMessage ? {customer_message: m.customerMessage} : {}),
       slots: m.photos.map(p => p.slot), guest_share: m.guestShare,
     })),
@@ -805,7 +823,7 @@ async function ownerAction(request, env, h) {
   if (url.pathname.replace(/\/+$/, "") !== OWNER) fail("not_found", 404);
   if (!["GET", "POST"].includes(request.method)) fail("method_not_allowed", 405);
   const input = request.method === "GET" ? {action: "inspect", record_id: url.searchParams.get("record_id")} : await h.body(request);
-  if (!["inspect", "generate", "reissue", "revoke", "rotate_link", "attach_payment", "configure", "fulfill_revision", "prepare_candidates"].includes(input.action)) fail("invalid_action");
+  if (!["inspect", "generate", "reissue", "revoke", "rotate_link", "attach_payment", "configure", "fulfill_revision", "prepare_candidates", "append_volume"].includes(input.action)) fail("invalid_action");
   const scope = await ownerScope(request, env, h, cookie, input.record_id);
   const id = await idFor(h, scope.canonical_client_id, scope.request_id);
   let existing = await read(env, h, id, false);
@@ -824,7 +842,7 @@ async function ownerAction(request, env, h) {
     fail("revision_conflict", 409);
   }
   if (scope.active === false) fail("link_closed", 410);
-  if (["configure", "fulfill_revision", "prepare_candidates"].includes(input.action)) return ownerSelectionUpdate(request, env, h, cookie, existing, input);
+  if (["configure", "fulfill_revision", "prepare_candidates", "append_volume"].includes(input.action)) return ownerSelectionUpdate(request, env, h, cookie, existing, input);
   if (input.action === "attach_payment") {
     if (input.reviewed !== true || !/^[-\w]{1,180}$/.test(input.session_id || "") ||
         !Array.isArray(input.payable_model_ids) || !input.payable_model_ids.length ||
@@ -873,7 +891,7 @@ async function ownerAction(request, env, h) {
   } else if (existing) fail("presentation_already_exists", 409);
   const sharedBrief = brief(prior ? prior.brief : input.brief);
   const specs = participantSpecs(prior ? prior.participants : input.participants);
-  if (!Array.isArray(input.candidates) || !input.candidates.length || input.candidates.length > MAX_MODELS) fail("invalid_candidates");
+  if (!Array.isArray(input.candidates) || !input.candidates.length || input.candidates.length > PER_VOLUME) fail("invalid_candidates");
   const total = input.candidates.reduce((n, x) => n + (Array.isArray(x?.slots) ? x.slots.length : 0), 0);
   if (total > MAX_PHOTOS || new Set(input.candidates.map(x => x?.job_id + ":" + x?.application_ref)).size !== input.candidates.length) fail("invalid_candidates");
   assertCandidateJobScope(scope.source_job_id, input.candidates);

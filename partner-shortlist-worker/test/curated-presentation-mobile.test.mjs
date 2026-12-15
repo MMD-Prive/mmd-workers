@@ -487,3 +487,12 @@ test("completion clears open galleries and offers only the public annual members
     assert.deepEqual(ui.errors, []);
   }
 });
+
+test('Vol. 2 appears before the original choices under the same selection limit',async t=>{
+ const state=projection();state.models[1].volume=2;
+ const ui=await uiFixture(t,state);
+ assert.match(ui.q('models-heading').textContent,/Vol\. 2/);
+ assert.equal(ui.q('models').querySelector('[data-model]').dataset.model,state.models[1].id);
+ assert.match(ui.q('models').textContent,/Vol\. 1/);
+ assert.deepEqual(ui.posts(),[]);
+});
