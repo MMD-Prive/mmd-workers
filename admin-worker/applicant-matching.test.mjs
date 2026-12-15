@@ -23,7 +23,7 @@ function fixture({ data = payload, job = {}, row = application } = {}) {
   const listing = { schema: 'mmd_public_job_board_v2.job', id, status: 'published',
     public: { listing_kind: 'recruitment', world: 'public' }, ...job };
   const cursors = [];
-  const store = { PUBLIC_ACCESS_EVIDENCE: { async list({ prefix, cursor, limit }) {
+  const store = { PUBLIC_ACCESS_EVIDENCE: { async get(){return null;}, async list({ prefix, cursor, limit }) {
     assert.equal(limit, 32);
     cursors.push(cursor);
     return { objects: [{ key: prefix + 'APP-ONE.json' }], truncated: !cursor, cursor: 'page/2+=' };
@@ -63,7 +63,7 @@ test('time and area order with deterministic readiness groups and an inclusive B
   assert.equal(score({ share_profile_consent: false }), null);
   assert.equal(score({ share_profile_consent: undefined }), null);
   assert.equal(matchApplication(application, id, { ...brief, area: 'สาทร หมายเหตุจากลูกค้า' }).area_matches, false);
-  for (const change of [{ submission_status: 'draft' }, { job_id: 'JOB-OTHER' }, { workflow_status: 'owner_rejected' }]) {
+  for (const change of [{ submission_status: 'draft' }, { job_id: 'JOB-OTHER' }, { workflow_status: 'owner_rejected' }, { owner_screening: {excluded:true} }]) {
     assert.equal(matchApplication({ ...application, ...change }, id, brief), null);
   }
   for (const change of [{ application_kind: 'direct_contact' }, { application_ref: 'APP-CONTACT-PRIVATE' }]) {

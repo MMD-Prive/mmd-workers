@@ -241,19 +241,19 @@ export const applicantMatchingScript = String.raw`
         row.append(link,copy);links.append(row);
       }
     }
-    function additionalCandidates(item,container){
+    function additionalCandidates(item,container,retained=()=>item.models,preparing=false){
       const extra=node('div'),load=node('button','เลือกโมเดลเพิ่มจากผู้สมัคร'),include=node('input'),includeLabel=node('label');
       load.type='button';include.type='checkbox';include.style.width='auto';
       includeLabel.append(include,document.createTextNode(' รวมโปรไฟล์จากประกาศที่ปิดแล้ว · ต้องยืนยันความพร้อมใหม่'));
       load.onclick=async()=>{
         if(busy)return;busy=true;load.disabled=true;extra.replaceChildren(node('p','กำลังค้นหาผู้สมัคร…'));
         try{
-          const selected=handoffFor(section);if(jobBoard&&!selected){extra.replaceChildren(node('p','กลับไปเลือกคนผ่านเข้ารอบใน Job Board แล้วกดเตรียม Presentation เพื่อเพิ่มชุดเดิม'));return;}const {rows}=await matchedApplicants(section,include.checked||!!selected,text=>{extra.replaceChildren(node('p',text));},()=>container.isConnected);
+          const selected=handoffFor(section);if(jobBoard&&!selected&&!preparing){extra.replaceChildren(node('p','กลับไปเลือกคนผ่านเข้ารอบใน Job Board แล้วกดเตรียม Presentation เพื่อเพิ่มชุดเดิม'));return;}const {rows}=await matchedApplicants(section,include.checked||!!selected,text=>{extra.replaceChildren(node('p',text));},()=>container.isConnected);
           if(!container.isConnected)return;
           const present=new Set(item.models.map(model=>model.job_id+':'+model.application_ref)),available=rows.filter(row=>!present.has(row.job_id+':'+row.application_ref)&&(!selected||selected.refs.has(row.application_ref)));
           const matches=node('ol');matches.className='curated-matches';for(const row of available)matches.append(renderMatch(row,true));
-          const auto=node('button','เตรียมชุดอัตโนมัติ');auto.type='button';auto.onclick=()=>{status.textContent=prepareCandidateSet(extra,item.models);};
-          extra.replaceChildren(node('p',available.length?'เลือกเพิ่มจาก '+available.length+' ใบสมัคร · ไม่นับผู้ที่มีในชุดเดิม':'ยังไม่มีผู้สมัครใหม่ที่เข้าเงื่อนไข'),...(available.length?[auto]:[]),matches);if(selected){status.textContent='ชุดเสนอ '+item.models.length+' โมเดล · '+prepareCandidateSet(extra,item.models)+' · เฉพาะคนที่ผ่านเข้ารอบจาก Job Board · ตรวจชื่อ รูป และสิทธิ์ก่อนเพิ่ม';}
+          const auto=node('button','เตรียมชุดอัตโนมัติ');auto.type='button';auto.onclick=()=>{status.textContent=prepareCandidateSet(extra,retained());};
+          extra.replaceChildren(node('p',available.length?'เลือกเพิ่มจาก '+available.length+' ใบสมัคร · ไม่นับผู้ที่มีในชุดเดิม':'ยังไม่มีผู้สมัครใหม่ที่เข้าเงื่อนไข'),...(available.length?[auto]:[]),matches);if(selected){status.textContent='ชุดเสนอ '+item.models.length+' โมเดล · '+prepareCandidateSet(extra,retained())+' · เฉพาะคนที่ผ่านเข้ารอบจาก Job Board · ตรวจชื่อ รูป และสิทธิ์ก่อนเพิ่ม';}
         }catch(error){extra.replaceChildren(node('p',error.message));}finally{busy=false;load.disabled=false;}
       };
       return{extra,load,includeLabel};
@@ -273,14 +273,22 @@ export const applicantMatchingScript = String.raw`
       save.onclick=()=>{try{const payload=timing.read();if(!Object.keys(payload).length){status.textContent='ยังไม่มีการเปลี่ยนแปลงวันงานหรือกำหนดส่ง';return;}perform('configure',operation('configure',payload));}catch(error){status.textContent=error.message;}};
       configure.append(save);result.append(configure);
       if(item.can_prepare_candidates===true){
-        const preparation=node('details'),send=node('button','เพิ่มเข้า Presentation เดิม');
+        const preparation=node('details'),send=node('button','บันทึกการแก้ไข Presentation');
         preparation.className='curated-revision';preparation.dataset.curatedPreparation='true';send.type='button';send.className='curated-primary';
-        const {extra,load,includeLabel}=additionalCandidates(item,preparation);
-        preparation.append(node('summary','จัดชุดตัวเลือก'),node('p','เพิ่มโมเดลที่ตรวจแล้วก่อนเริ่มมีการเลือก · ใช้ Presentation และลิงก์เดิม · ไม่ใช้รอบขอปรับของลูกค้า'),includeLabel,load,extra,send);
+        const remove=new Set(),retained=()=>item.models.filter(model=>!remove.has(model.id));
+        const existing=node('div'),remaining=node('p');remaining.textContent='เก็บไว้ '+item.models.length+' โมเดล';
+        for(const model of item.models){
+          const label=node('label'),check=node('input');check.type='checkbox';check.dataset.curatedRemove=model.id;
+          check.onchange=()=>{if(check.checked)remove.add(model.id);else remove.delete(model.id);remaining.textContent='เก็บไว้ '+retained().length+' โมเดล · นำออก '+remove.size+' โมเดล';};
+          label.append(check,document.createTextNode(' นำออก · '+model.name));existing.append(label);
+        }
+        const {extra,load,includeLabel}=additionalCandidates(item,preparation,retained,true);
+        preparation.append(node('summary','แก้รายชื่อ Presentation'),node('p','ติ๊กคนที่จะนำออก หรือเลือกคนใหม่เพิ่ม แล้วบันทึก · ใช้ลิงก์เดิม · ไม่ใช้รอบขอปรับของลูกค้า'),existing,remaining,includeLabel,load,extra,send);
         send.onclick=()=>{
-          const candidates=selectedCandidates(extra),error=candidateError(candidates,item.models);
-          if(!candidates.length||error){status.textContent=error||'เลือกโมเดลที่จะเพิ่ม พร้อมตรวจชื่อ รูป และหลักฐานสิทธิ์แชร์';return;}
-          perform('prepare_candidates',operation('prepare_candidates',{candidates}));
+          const candidates=selectedCandidates(extra),error=candidateError(candidates,retained());
+          if(error||(!candidates.length&&!remove.size)){status.textContent=error||'เลือกคนที่จะนำออกหรือเพิ่มคนใหม่ก่อนบันทึก';return;}
+          if(!retained().length&&!candidates.length){status.textContent='ต้องเหลืออย่างน้อย 1 โมเดลใน Presentation';return;}
+          perform('prepare_candidates',operation('prepare_candidates',{candidates,...(remove.size?{remove_model_ids:[...remove]}:{})}));
         };
         result.append(preparation);
         if(autoAddPending){autoAddPending=false;preparation.open=true;queueMicrotask(()=>{if(preparation.isConnected)load.click();});}
@@ -304,7 +312,7 @@ export const applicantMatchingScript = String.raw`
       currentItem=item;result.replaceChildren();
       if(!item){status.textContent='ยังไม่ได้สร้าง Presentation';return;}
       const open=item.state==='active'&&item.request_active!==false&&Date.parse(item.expires_at)>Date.now();
-      status.textContent=item.finalization?'ลูกค้า Final แล้ว · ดูผลการเลือกที่ยืนยันแล้ว':open?'ชุดเสนอ '+item.models.length+' โมเดล'+(item.can_prepare_candidates===true?' · จัดชุดตัวเลือกเพิ่มได้':''):'ปิดหรือหมดอายุแล้ว · ยังดูคำตอบที่ได้รับได้';
+      status.textContent=item.finalization?'ลูกค้า Final แล้ว · ดูผลการเลือกที่ยืนยันแล้ว':open?'ชุดเสนอ '+item.models.length+' โมเดล'+(item.can_prepare_candidates===true?' · แก้รายชื่อได้ก่อนเริ่มเลือก':''):'ปิดหรือหมดอายุแล้ว · ยังดูคำตอบที่ได้รับได้';
       form.hidden=true;prepare.hidden=true;generate.hidden=true;
       const total=item.summary?.total||item.participants?.length||0,submitted=item.summary?.submitted||0;
       result.append(node('h4',item.brief?.title||'ผลการเลือก'),node('p','ส่งแล้ว '+submitted+' / '+total+' คน · ยังรอ '+(total-submitted)+' คน'),node('small','ลิงก์หมดอายุ '+when(item.expires_at)+' (เวลาไทย)'));

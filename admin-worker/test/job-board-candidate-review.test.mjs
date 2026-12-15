@@ -518,3 +518,37 @@ test('released applicant shows the Telegram result once even if LINE was unavail
   assert.doesNotMatch(text,/ต้องติดต่อต่อเอง|ต้องตรวจสอบและติดต่อเอง/);
  } finally {f.dom.window.close();}
 });
+
+test('screening is owner-only, reversible, scoped and independent of the application and R2 media',async()=>{
+ const f=fixture(),bucket=f.env.PUBLIC_ACCESS_EVIDENCE,ref=f.application.application_ref,job=f.application.job_id,key='public-job-board/v2/owner-screening/'+job+'/'+ref+'.json';
+ const before=f.rows.get(f.appKey),get=bucket.get;let etag='0';
+ bucket.get=async k=>{const result=await get(k);return k===key&&result?{...result,etag}:result;};
+ bucket.put=async(k,value,options)=>{assert.equal(k,key);if(f.rows.has(k)?options.onlyIf.etagMatches!==etag:options.onlyIf.etagDoesNotMatch!=='*')return null;f.rows.set(k,value);etag=String(Number(etag)+1);return{etag};};
+ const admin={PUBLIC_JOB_BOARD_WORKER:{fetch:r=>handlePublicJobBoardV2Request(r,f.env)}},actor={id:'owner',role:'owner'};
+ const post=(body,who=actor,origin='https://mmdbkk.com',target=ref)=>handleAdminBroadcastRead(new Request('https://mmdbkk.com/v1/admin/jobs/broadcast/'+job+'/candidates/'+target+'/screening',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body)}),admin,who);
+ const body={excluded:true,expected_revision:null};
+ assert.equal((await post(body,null)).status,401);assert.equal((await post(body,actor,'https://example.org')).status,403);
+ assert.equal((await post({...body,remove:true})).status,400);assert.equal((await post(body,actor,'https://mmdbkk.com','APP-OTHER')).status,404);
+ const saved=await (await post(body)).json();assert.equal(saved.ok,true);assert.equal(saved.owner_screening.excluded,true);
+ assert.equal((await post(body)).status,409);
+ for(const suffix of ['', '?page=1']){const data=await (await f.read(suffix)).json();assert.equal(data.candidates[0].owner_screening.excluded,true);assert.equal(data.candidates[0].workflow_status,'candidate_pending_owner');}
+ assert.equal(f.rows.get(f.appKey),before);assert.deepEqual([...new Uint8Array(await (await f.read('/'+ref+'/media/1')).arrayBuffer())],[1,7,8]);
+ const restored=await (await post({excluded:false,expected_revision:saved.owner_screening.revision})).json();assert.equal(restored.owner_screening.excluded,false);
+ assert.equal((await (await f.read('?page=1')).json()).candidates[0].owner_screening.excluded,false);assert.equal(f.rows.get(f.appKey),before);
+});
+
+test('Job Board screening button hides the applicant in a collapsed tray and restores after a fresh server read',async()=>{
+ const {JSDOM}=await import('jsdom'),f=fixture(),job=JSON.parse(f.rows.get('public-job-board/v2/jobs/JOB-TEST-ONE.json')),row=structuredClone(f.application),calls=[];
+ const dom=new JSDOM(jobBoardCandidateReview(),{url:'https://mmdbkk.com/internal/admin/jobs/job-board?job_id='+job.id,runScripts:'dangerously',beforeParse(window){window.fetch=async(url,opts)=>{
+  if(opts.method==='POST'){const body=JSON.parse(opts.body);calls.push(body);row.owner_screening={excluded:body.excluded,revision:crypto.randomUUID()};return Response.json({ok:true,job_id:job.id,application_ref:row.application_ref,owner_screening:row.owner_screening});}
+  return Response.json({ok:true,job,candidates:[row],next_cursor:null});
+ };}});
+ const q=s=>dom.window.document.querySelector(s),tick=async check=>{for(let i=0;i<100&&!check();i++)await new Promise(r=>setImmediate(r));assert.ok(check());};
+ try{await tick(()=>q('[data-jb-screening]'));q('[data-jb-screening]').click();await tick(()=>q('[data-jb-excluded]'));
+  assert.equal(q('[data-jb-excluded]').open,false);assert.match(q('[data-jb-excluded]').textContent,/คัดออกแล้ว · 1 คน/);
+  assert.equal(q('[data-jb-excluded] [data-jb-screening]').textContent,'กู้คืนผู้สมัคร');
+  q('[data-jb-excluded]').open=true;q('[data-jb-excluded] [data-jb-screening]').click();
+  await tick(()=>!q('[data-jb-excluded]')&&q('[data-jb-screening]')?.textContent==='✕ คัดออก');
+  assert.deepEqual(calls.map(c=>c.excluded),[true,false]);assert.equal(calls[0].expected_revision,null);assert.match(calls[1].expected_revision,/^[a-f0-9-]{36}$/);
+ }finally{dom.window.close();}
+});
