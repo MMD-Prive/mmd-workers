@@ -32,6 +32,7 @@ async function harness({final='absent',proof=false,depositProof=false}={}){
       }
       if(table===PROOFS){
         if(env.failProof)return new Response('',{status:503});
+        if(env.proofPayload)return Response.json(env.proofPayload);
         const ref=formula.match(/\{payment_ref\}='([^']+)'/)?.[1];return Response.json({records:proofRows.filter(p=>p.fields.payment_ref===ref)});
       }
       if(table===CONFIG)return Response.json({records:[{id:'recSyntheticInstructions',fields:{'Instruction ID':'mmd_job_v1',Status:'active',Version:1,Methods:['promptpay','bank_transfer','paypal_card'],'PromptPay Ref':'0899999999','QR Strategy':'dynamic_amount','Bank Provider':'fixture','Bank Name TH':'ธนาคารทดสอบ','Account Name TH':'บัญชีทดสอบ','Account Number':'0000000000','PayPal URL':'https://www.paypal.com/example','Effective From':'2026-01-01T00:00:00.000Z'}}]});
@@ -84,6 +85,17 @@ test('ledger outage cannot fall back to stale full-price collection',async()=>{
 });
 test('proof lookup outage cannot reopen payment destinations',async()=>{
   const h=await harness();h.env.failProof=true;const r=await h.instructions(),d=await r.json();assert.equal(r.status,503);assert.equal(d.instructions,undefined);
+});
+test('initial unverified deposit also holds when proof lookup fails or is incomplete',async()=>{
+  for(const failure of ['unavailable','malformed','truncated']){
+    const h=await harness();
+    Object.assign(h.rows[0].fields,{[F.verification]:'pending_review',[F.status]:'Pending',[F.intent]:'Pending Confirmation'});
+    if(failure==='unavailable')h.env.failProof=true;
+    else h.env.proofPayload=failure==='malformed'?{}:{records:[],offset:'more-proofs'};
+    const before=JSON.stringify([h.session,h.rows]),r=await h.instructions(),d=await r.json();
+    assert.equal(r.status,503,failure);assert.equal(d.instructions,undefined);assert.notEqual(d.available,true);
+    assert.equal(JSON.stringify([h.session,h.rows]),before);assert.ok(h.calls.every(c=>c.method==='GET'));
+  }
 });
 test('expired and cross-role tokens cannot reach bank/QR configuration',async()=>{
   const h=await harness(),model=await h.token('model'),expired=await h.token('customer',{iat:1,exp:2});h.calls.length=0;

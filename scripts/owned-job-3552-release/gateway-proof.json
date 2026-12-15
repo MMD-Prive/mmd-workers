@@ -1,0 +1,165 @@
+{
+  "schema": "mmd.liff3552.gateway-proof.v1",
+  "baseline_version": "99d29b5b-1be8-4f00-96db-fb98bde257ac",
+  "baseline_deployment": "c65e5618-b80d-4980-a1c6-def45d74e5d2",
+  "main_module": "guide-notification-entry.js",
+  "baseline_sha256": "cf9f452a1602f4e885da18485478fabf03508493c6d77dc8bd2cab1df0394113",
+  "candidate_sha256": "0003353bff9aceb6558f7d8d512918a4e44a83b22c585ca8c108e072b7975dee",
+  "candidate_bytes": 9193325,
+  "inverse_sha256": "cf9f452a1602f4e885da18485478fabf03508493c6d77dc8bd2cab1df0394113",
+  "changed_modules": [
+    "guide-notification-entry.js",
+    "kenji-oa-membership.mjs"
+  ],
+  "unchanged_modules": 21,
+  "module_count": 23,
+  "unchanged_outside_patches": true,
+  "native_care_back_unchanged": true,
+  "status_recovery_unchanged": true,
+  "home_gallery_companions_unchanged": true,
+  "dependencyProof": [
+    {
+      "source": "kenji-line-continuity-runtime.mjs",
+      "function": "airtableList",
+      "live_function": "airtableList2",
+      "ast_equal_after_compiler_renames": true,
+      "mapping": {
+        "apiKey": [
+          "apiKey"
+        ],
+        "env": [
+          "env"
+        ],
+        "text": [
+          "text5"
+        ],
+        "baseId": [
+          "baseId"
+        ],
+        "tableId": [
+          "tableId"
+        ],
+        "table": [
+          "table2"
+        ],
+        "controller": [
+          "controller"
+        ],
+        "AbortController": [
+          "AbortController"
+        ],
+        "timer": [
+          "timer"
+        ],
+        "timeoutMs": [
+          "timeoutMs"
+        ],
+        "setTimeout": [
+          "setTimeout"
+        ],
+        "url": [
+          "url"
+        ],
+        "encodeURIComponent": [
+          "encodeURIComponent"
+        ],
+        "URL": [
+          "URL"
+        ],
+        "key": [
+          "key"
+        ],
+        "value": [
+          "value2"
+        ],
+        "String": [
+          "String"
+        ],
+        "params": [
+          "params"
+        ],
+        "Object": [
+          "Object"
+        ],
+        "response": [
+          "response"
+        ],
+        "fetch": [
+          "fetch"
+        ],
+        "payload": [
+          "payload"
+        ],
+        "Array": [
+          "Array"
+        ],
+        "clearTimeout": [
+          "clearTimeout"
+        ],
+        "_": [
+          "_"
+        ],
+        "airtableList": [
+          "airtableList2"
+        ],
+        "AIRTABLE_READ_TIMEOUT_MS": [
+          "AIRTABLE_READ_TIMEOUT_MS"
+        ]
+      }
+    },
+    {
+      "source": "kenji-line-continuity-runtime.mjs",
+      "function": "matrixTable",
+      "live_function": "matrixTable2",
+      "ast_equal_after_compiler_renames": true,
+      "mapping": {
+        "env": [
+          "env"
+        ],
+        "MATRIX_TABLE_FALLBACK": [
+          "MATRIX_TABLE_FALLBACK2"
+        ],
+        "text": [
+          "text5"
+        ],
+        "matrixTable": [
+          "matrixTable2"
+        ]
+      }
+    },
+    {
+      "source": "kenji-line-continuity-runtime.mjs",
+      "function": "mapMatrixRecord",
+      "live_function": "mapMatrixRecord",
+      "ast_equal_after_compiler_renames": true,
+      "mapping": {
+        "row": [
+          "row"
+        ],
+        "x": [
+          "x"
+        ],
+        "matrix": [
+          "matrix"
+        ],
+        "F": [
+          "F"
+        ],
+        "Array": [
+          "Array"
+        ],
+        "buildConversationMatrixV1": [
+          "buildConversationMatrixV1"
+        ],
+        "parseObject": [
+          "parseObject"
+        ],
+        "mapMatrixRecord": [
+          "mapMatrixRecord"
+        ]
+      }
+    }
+  ],
+  "settings_changed": false,
+  "global_checkout_not_enabled": true
+}

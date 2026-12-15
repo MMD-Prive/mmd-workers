@@ -7,6 +7,8 @@ import { LINE_GROUP_INGRESS_INTERNALS } from "../member-dashboard-chat-worker/sr
 import { memoryR2 } from "../shared/test/payment-memory-r2.mjs";
 import { handlePaymentReviewRequest } from "../admin-worker/src/payment-review-runtime.js";
 import { handleReviewedProof } from "./reviewed-proof.js";
+import phase1Worker from "./index.phase1.js";
+import { BALANCE_FIELDS as F } from "./verified-session-balance.js";
 
 async function fixture({ renewal = false } = {}) {
   const sessionId = renewal ? "liff-renewal-fixture" : "sess-shared";
@@ -156,6 +158,147 @@ async function fixture({ renewal = false } = {}) {
     },
   };
 }
+
+async function finalCheckoutFixture() {
+  const h = await fixture();
+  const finalRef = await stablePaymentRef("sess-shared", "final");
+  Object.assign(h.records.Payments[0].fields, {
+    amount_thb: 6000, [F.amount]: 6000, [F.status]: "Paid", [F.verification]: "verified", [F.intent]: "Confirmed",
+  });
+  Object.assign(h.records.Sessions[0].fields, {
+    [F.total]: 20000, [F.customerDue]: 20000,
+    fldwl9Gs5tYlXG5ls: '[SIGIL Pricing v1] {"net_price_thb":20000,"deposit_due_thb":6000,"deposit_received_thb":0,"balance_thb":20000}',
+  });
+  const final = { id: "recFinal", fields: {
+    payment_ref: finalRef, "Payment Reference": finalRef, session_id: "sess-shared", payment_stage: "final", amount_thb: 14000, Client: ["recClient"],
+    [F.ref]: finalRef, [F.paymentSession]: "sess-shared", [F.stage]: "final", [F.amount]: 14000,
+    [F.status]: "Pending", [F.verification]: "pending_review", [F.intent]: "Pending Confirmation",
+  } };
+  h.records.Payments.push(final);
+  h.calls.moneyWrites = 0;
+  const transport = async (input, init) => {
+    const request = input instanceof Request ? input : new Request(input, init), url = new URL(request.url);
+    if (url.pathname.includes("/Payments") && request.method !== "GET") {
+      h.calls.moneyWrites++;
+      return Response.json({ error: "fixture_forbids_financial_writes" }, { status: 500 });
+    }
+    if (h.failLedger && url.pathname.endsWith("/Payments") && url.searchParams.has("pageSize")) return new Response("", { status: 503 });
+    if (h.failProof && url.pathname.endsWith("/Proofs") && request.method === "GET") return new Response("", { status: 503 });
+    return h.airtable(request);
+  };
+  h.env.AIRTABLE_HTTP.fetch = transport;
+  h.env.PAY_SESSIONS_KV.put = async () => assert.fail("continuing checkout must not issue new authorization");
+  async function upload(content = "synthetic final proof", extra = {}) {
+    const form = new FormData();
+    for (const [key, value] of Object.entries({ payment_ref: finalRef, session_id: "sess-shared", payment_stage: "final", source_page: "sigil_pay_v22", t: h.token, ...extra })) form.append(key, value);
+    form.append("file", new File([content], "final.png", { type: "image/png" }));
+    return handleUnifiedSlipEvidence(new Request("https://sigil.mmdbkk.com/v1/pay/slip/evidence", {
+      method: "POST", headers: { origin: "https://www.mmdbkk.com" }, body: form,
+    }), h.env, request => {
+      h.calls.downstream++;
+      return phase1Worker.fetch(request, h.env, {});
+    });
+  }
+  return Object.assign(h, { finalRef, final, transport, upload });
+}
+
+test("original deposit checkout uploads the current final balance through the real downstream without changing money", async () => {
+  const h = await finalCheckoutFixture(), original = globalThis.fetch;
+  globalThis.fetch = h.transport;
+  try {
+    const details = await h.details();
+    assert.equal(details.payment_ref, h.finalRef); assert.equal(details.payment.stage, "final"); assert.equal(details.payment.amount_due_thb, 14000);
+    const before = JSON.stringify([h.records.Payments, h.records.Sessions]);
+    async function send(content) {
+      const response = await h.upload(content, { payment_ref: details.payment_ref, payment_stage: details.payment.stage, session_id: details.session_id });
+      const body = await response.json();
+      assert.equal(response.status, 200, JSON.stringify(body));
+      return body;
+    }
+    const first = await send("final image one");
+    assert.equal(first.duplicate, false); assert.equal(first.airtable_write.skipped, true);
+    assert.equal((await send("final image one")).duplicate, true);
+    assert.equal((await send("final image two")).duplicate, false);
+    assert.equal((await send("final image two")).duplicate, true);
+    assert.equal(h.calls.downstream, 2); assert.equal(h.calls.proofCreates, 2); assert.equal(h.calls.moneyWrites, 0);
+    assert.equal(JSON.stringify([h.records.Payments, h.records.Sessions]), before);
+    assert.ok(h.records.Proofs.every(row => row.fields.payment_ref === h.finalRef && row.fields.status === "pending"));
+    assert.ok(h.records.Proofs.every(row => JSON.stringify(row.fields.payment) === JSON.stringify([h.final.id])));
+
+    // Official verification is an independent fixture event. Supplemental evidence
+    // must not downgrade its receipt or create another Payment.
+    Object.assign(h.final.fields, { [F.status]: "Paid", [F.verification]: "verified", [F.intent]: "Confirmed" });
+    const verified = JSON.stringify([h.records.Payments, h.records.Sessions]);
+    assert.equal((await send("late supplemental image")).duplicate, false);
+    assert.equal(JSON.stringify([h.records.Payments, h.records.Sessions]), verified);
+    assert.equal(h.calls.moneyWrites, 0); assert.equal(h.records.Payments.length, 2);
+  } finally { globalThis.fetch = original; }
+});
+
+test("original checkout cannot change the final job or bypass current ledger and collection holds", async () => {
+  const cases = [
+    ["other session", h => ({ session_id: "sess-other" }), 409],
+    ["other payment", h => ({ payment_ref: "pay_some_other_final" }), 409],
+    ["wrong stage", h => ({ payment_stage: "deposit" }), 409],
+    ["invalid signature", h => ({ t: h.token + "x" }), 401],
+    ["unverified deposit", h => { Object.assign(h.records.Payments[0].fields, { [F.status]: "Pending", [F.verification]: "pending_review" }); }, 409],
+    ["missing final", h => { h.records.Payments.pop(); }, 409],
+    ["final belongs to another session", h => { h.final.fields[F.paymentSession] = "sess-other"; }, 409],
+    ["changed final amount", h => { h.final.fields[F.amount] = 13999; }, 409],
+    ["ledger outage", h => { h.failLedger = true; }, 503],
+    ["proof outage", h => { h.failProof = true; }, 503],
+    ["before finished work", h => { h.records.Sessions[0].fields.fldwl9Gs5tYlXG5ls = '[SIGIL Pricing v1] {"deposit_policy":"curated_agreed_v1","net_price_thb":20000,"deposit_due_thb":6000,"balance_due_when":"after_work"}'; }, 409],
+  ];
+  for (const [name, change, status] of cases) {
+    const h = await finalCheckoutFixture(), extra = change(h) || {}, original = globalThis.fetch;
+    globalThis.fetch = h.transport;
+    try {
+      const before = JSON.stringify([h.records.Payments, h.records.Sessions]);
+      const response = await h.upload("denied image", extra), body = await response.json();
+      assert.equal(response.status, status, `${name}: ${JSON.stringify(body)}`);
+      assert.equal(h.calls.downstream, 0, name); assert.equal(h.calls.proofCreates, 0, name); assert.equal(h.calls.moneyWrites, 0, name);
+      assert.equal(JSON.stringify([h.records.Payments, h.records.Sessions]), before, name);
+      assert.ok([...h.bucket.objects.keys()].every(key => !key.startsWith("web-payment-proofs/") && !key.startsWith("mmd-shop-payment-proofs/")), name);
+    } finally { globalThis.fetch = original; }
+  }
+});
+
+test("canonical deposit proof bypasses the actual legacy money writer only after authentication", async () => {
+  const h = await finalCheckoutFixture(), original = globalThis.fetch;
+  globalThis.fetch = h.transport;
+  try {
+    const before = JSON.stringify([h.records.Payments, h.records.Sessions]);
+    const response = await h.upload("deposit supplement", { payment_ref: h.paymentRef, payment_stage: "deposit" });
+    const body = await response.json();
+    assert.equal(response.status, 200, JSON.stringify(body));
+    assert.equal(h.calls.moneyWrites, 0, "legacy downstream must not write or recreate a canonical Payment");
+    assert.equal(body.airtable_write.skipped, true); assert.equal(h.calls.proofCreates, 1);
+    assert.equal(JSON.stringify([h.records.Payments, h.records.Sessions]), before);
+  } finally { globalThis.fetch = original; }
+});
+
+test("a client supplied unified marker cannot skip the legacy Payment writer", async () => {
+  const h = await fixture(), original = globalThis.fetch;
+  let paymentWrites = 0;
+  globalThis.fetch = async (input, init) => {
+    const request = input instanceof Request ? input : new Request(input, init);
+    if (request.method === "PATCH" && new URL(request.url).pathname.endsWith("/Payments/recPayment")) {
+      paymentWrites++;
+      return Response.json(h.records.Payments[0]);
+    }
+    return h.airtable(request);
+  };
+  try {
+    const form = new FormData();
+    form.set("payment_ref", h.paymentRef); form.set("session_id", "sess-shared"); form.set("payment_stage", "deposit");
+    const response = await phase1Worker.fetch(new Request("https://sigil.mmdbkk.com/v1/pay/slip/evidence", {
+      method: "POST", headers: { "x-mmd-unified-slip-evidence": "1" }, body: form,
+    }), h.env, {});
+    const body = await response.json();
+    assert.equal(response.status, 200); assert.equal(paymentWrites, 1);
+    assert.equal(body.airtable_write.mode, "update"); assert.notEqual(body.airtable_write.skipped, true);
+  } finally { globalThis.fetch = original; }
+});
 
 test("LIFF renewal checkout shares one proof from web upload and Telegram retry through Admin verification", async () => {
   const h = await fixture({ renewal: true });
