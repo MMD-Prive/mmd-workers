@@ -40,6 +40,26 @@ export function validateShortlistDelta(baseline,candidate) {
   return {baseline_sha256:digest(baseline),candidate_sha256:digest(candidate),only_two_compiled_modules_changed:true,reverse_restores_live_baseline:true};
 }
 
+
+// Three reviewed anchors preserve older live UI rather than replacing its whole module.
+export function shortlistReviewOnly(live, original, reviewed) {
+  const text = bytes => {const s=bytes.toString('utf8');assert.deepEqual(Buffer.from(s),bytes);return s;};
+  const before=text(original),after=text(reviewed),baseline=text(live);
+  const marker='loadSequence=0;\n';
+  const from=after.indexOf(marker)+marker.length,end=after.indexOf('const briefFields=',from);
+  assert.equal(after.split(marker).length,2);assert.ok(end>from&&end-from<4096);
+  const block=after.slice(from,end);
+  assert.match(block,/^const candidateRef=/);assert.match(block,/async function readAllCandidates/);
+  const line=(source,prefix)=>{const hits=source.split('\n').filter(s=>s.startsWith(prefix));assert.equal(hits.length,1);return hits[0];};
+  const anchors=[{before:marker,after:marker+block},...["async function load()","const media=el.querySelector('.jb-media');for"].map(prefix=>({before:line(before,prefix),after:line(after,prefix)}))];
+  function replace(source,oldValue,newValue){assert.equal(source.split(oldValue).length,2,'ambiguous shortlist anchor');return source.replace(oldValue,newValue);}
+  const apply=source=>anchors.reduce((s,a)=>replace(s,a.before,a.after),source);
+  const undo=source=>[...anchors].reverse().reduce((s,a)=>replace(s,a.after,a.before),source);
+  assert.equal(apply(before),after,'unrelated reviewed changes');
+  const candidate=apply(baseline);assert.equal(undo(candidate),baseline,'unrelated live source changes');
+  return Buffer.from(candidate);
+}
+
 export function prepareShortlistSource({repository,directory,sourceSha,baselineBuild,candidateBuild}) {
   const repo=resolve(repository),target=resolve(directory);
   assert.match(sourceSha||'',/^[a-f0-9]{40}$/);
@@ -49,9 +69,11 @@ export function prepareShortlistSource({repository,directory,sourceSha,baselineB
   assert.equal(digest(baseline),BASELINE_MODULE_SHA256,'reconstructed live code mismatch');
   const paths=[REVIEW_PATH,PANEL_PATH],modules=paths.map(path=>{
     const live=readFileSync(join(target,path)),reviewed=git(repo,'show',FEATURE_SOURCE+':'+path);
-    assert.deepEqual(live,git(repo,'show',FEATURE_BASE+':'+path),'live source differs from #3635 base: '+path);
+    const original=git(repo,'show',FEATURE_BASE+':'+path);
     assert.deepEqual(reviewed,git(repo,'show',sourceSha+':'+path),'approved main changed the reviewed source: '+path);
-    writeFileSync(join(target,path),reviewed);return {path,before_sha256:digest(live),sha256:digest(reviewed)};
+    const candidate=path===REVIEW_PATH?shortlistReviewOnly(live,original,reviewed):reviewed;
+    if(path!==REVIEW_PATH)assert.deepEqual(live,original,'live panel differs from #3635 base');
+    writeFileSync(join(target,path),candidate);return {path,before_sha256:digest(live),sha256:digest(candidate)};
   });
   validateOwnerClientSource({repository:repo,directory:target,candidate:readFileSync(join(target,REVIEW_PATH)),panel:readFileSync(join(target,PANEL_PATH))});
   assert.deepEqual(readFileSync(reconstructed.config),git(repo,'show',BASELINE_SOURCE+':immigrate-worker/wrangler.toml'),'live config drift');
