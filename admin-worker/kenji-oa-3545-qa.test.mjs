@@ -49,8 +49,8 @@ const slots="signup-entry line-login sigil-login signup-quote signup-start renew
 function trialEnv(change={}) {
  const rows=slots.map(id=>({id,label:id,result:id.startsWith("job-")?{
   schema:"kenji-payment-qa-evidence-v1",environment:"isolated_qa",at:new Date().toISOString(),
-  workerVersion:null,account:"primary",login:"session_verified",outcome:"observed",reason:"qa_job_due",
-  refs:[id==="job-final"?"QA#89dd7426fb6bccce":"QA#144685e3fd4b4460"],httpStatus:200,...change
+  workerVersion:null,account:id==="job-final"?"secondary":"primary",login:"session_verified",outcome:"observed",reason:"qa_job_due",
+  refs:[id==="job-final"?"QA#933528cbffed49dd":"QA#f81da2fd78d3c46b"],httpStatus:200,...change
  }:null}));
  const env={KENJI_PAYMENT_QA_EVIDENCE:{read:async()=>({ok:true,environment:"isolated_qa",source:"server_observation",
  paymentAuthority:false,targetPages:22,inventoryVerified:false,rows,checkpointCount:rows.length})}};
@@ -110,10 +110,11 @@ for(const [qaJob,text] of [["A","ชำระส่วนที่เหลื�
 }
 test("refuse wrong actor, mismatched jobs, incomplete evidence and extraneous input",async()=>{
  const input={qaJob:"A",text:"ชำระส่วนที่เหลือ",reportedAt:null};
+ assert.equal((await trial({account:"secondary"})({qaJob:"C",text:"มัดจำงาน",reportedAt:null})).status,409);
  assert.equal((await trial()(input,{id:"staff",role:"staff"})).status,403);
  for(const bad of [{qaJob:"C"},{qaJob:"Z"},{amount:10},{reportedAt:1e16},{text:"ยังไม่โอน"}])
   assert.equal((await trial()({...input,...bad})).status,400);
- for(const bad of [{account:"secondary"},{refs:[]},{refs:["QA#144685e3fd4b4460"]},{login:"unknown"},{outcome:"blocked"},{httpStatus:403}])
+ for(const bad of [{account:"primary"},{refs:[]},{refs:["QA#f81da2fd78d3c46b"]},{login:"unknown"},{outcome:"blocked"},{httpStatus:403}])
   assert.equal((await trial(bad)(input)).status,409);
 });
 
@@ -146,3 +147,4 @@ test("isolated buttons: A report holds A, not C; reset never records LINE eviden
  assert.ok(seen("ส่งสลิปแล้ว"));
  assert.ok(!nodes().some(n=>n.tag==="a"));
 });
+
