@@ -79,10 +79,10 @@ const ownerRequestScript = String.raw`(() => {
     q('[data-create]').hidden = !state.loaded || !state.eligible || !!state.binding;
     q('[data-bound]').hidden = !state.binding;
     q('[data-context-retry]').hidden = !state.refresh;
-    const link = q('[data-bound-link]'); link.removeAttribute('href');
+    const link = q('[data-bound-link]'); link.removeAttribute('href'); delete link.dataset.record;
     if (state.binding) {
       q('[data-bound-name]').textContent = 'ผูกไว้กับ ' + state.binding.per_rename;
-      link.setAttribute('href', bindingUrl(state.binding, state.id));
+      link.setAttribute('href', bindingUrl(state.binding, state.id)); link.dataset.record=state.binding.record_id;
     }
     q('[name=client_query]').value = state.query;
     for (const key of fields) field(key).value = state.values[key];
