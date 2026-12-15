@@ -23,11 +23,19 @@ async function readOwnerReview(env, id) {
       typeof state.revision !== "string") fail("owner_review_invalid", 503);
   return { state, etag: object.etag };
 }
-async function jobWithReview(env, api, job) {
+// Dashboard-only metadata must not introduce new storage reads or fields
+// into existing matching, shortlist, or other owner ingress consumers.
+async function jobWithReview(env, api, job, includeReview) {
   const view = api.ownerJobView(api.applyOwnerConfirmedJobCorrections(job));
-  const { state } = await readOwnerReview(env, job.id);
-  view.owner_review = state;
-  return view;
+  if (!includeReview) return view;
+  try {
+    const { state } = await readOwnerReview(env, job.id);
+    return { ...view, owner_review: state };
+  } catch {
+    // Keep the authoritative job/applicants available. Never imply that a
+    // failed read is a confirmed empty state or permit writes from it.
+    return { ...view, owner_review_unavailable: true };
+  }
 }
 function countCandidatePage(jobId, rows) {
   const counts = { applications: 0, contacts: 0, drafts: 0, qa: 0 };
@@ -234,7 +242,7 @@ export async function handleBroadcastOwnerBridge(request, env, api) {
     const jobs = await Promise.all(page.objects.map(async object => {
       const row = await api.getJson(env, object.key);
       if (row?.schema !== "mmd_public_job_board_v2.job") fail("stored_record_invalid", 503);
-      return jobWithReview(env, api, row);
+      return jobWithReview(env, api, row, url.searchParams.get("owner_review") === "1");
     }));
     return response({ ok: true, jobs, next_cursor: page.truncated ? page.cursor : null });
   }
@@ -258,7 +266,7 @@ export async function handleBroadcastOwnerBridge(request, env, api) {
         return withJobBoardTelegramContact(env, view);
       }));
       if (page.truncated && !page.cursor) fail("pagination_incomplete", 503);
-      return response({ ok: true, job: summary ? { id: jobId } : await jobWithReview(env, api, job),
+      return response({ ok: true, job: summary ? { id: jobId } : await jobWithReview(env, api, job, url.searchParams.get("owner_review") === "1"),
         ...(summary ? { counts: countCandidatePage(jobId, candidates) } : { candidates }), next_cursor: page.truncated ? page.cursor : null });
     }
     if (!applicationRef) return response({ ok: true, job: api.ownerJobView(api.applyOwnerConfirmedJobCorrections(job)), candidates: await api.listApplications(env, jobId) });
@@ -307,7 +315,7 @@ export async function handleBroadcastOwnerBridge(request, env, api) {
     const job = await api.getJson(env, api.jobKey(id));
     if (!job) return response({ ok: false, error: "job_not_found" }, 404);
     if (job.schema !== "mmd_public_job_board_v2.job") fail("stored_record_invalid", 503);
-    return response({ ok: true, job: await jobWithReview(env, api, job) });
+    return response({ ok: true, job: api.ownerJobView(api.applyOwnerConfirmedJobCorrections(job)) });
   }
   return response({ ok: false, error: "not_found" }, 404);
 }
