@@ -26,7 +26,7 @@ async function settle(predicate) {
   }
   assert.ok(predicate(), "client action settled");
 }
-async function fixture({ startResponse, statusResponse, submissionResponse, receiptOnly = false } = {}) {
+async function fixture({ holdUploads = false, startResponse, statusResponse, submissionResponse, receiptOnly = false } = {}) {
   const code = await formCode(), calls = [], errors = [], nav = [];
   const markup = receiptOnly ? jobBoardTelegramMarkup(APP) + jobBoardTelegramScript(JOB)
     : code.shortFormMarkup(JOB, "Fixture job", String) + code.shortFormScript(JOB);
@@ -37,12 +37,26 @@ async function fixture({ startResponse, statusResponse, submissionResponse, rece
       window.URL.createObjectURL = () => "blob:fixture";
       window.URL.revokeObjectURL = () => {};
       window.open = (...args) => { nav.push(args); };
+      window.XMLHttpRequest = class {
+        upload = {};
+        open(method,url) { this.method=method; this.url=url; }
+        setRequestHeader(name,value) { this.type=value; }
+        send(file) {
+          assert.equal(this.method,"PUT");
+          assert.equal(this.type,file.type);
+          const slot = this.url.match(/uploads\/(\d+)/)[1];
+          calls.push({url:this.url,options:{method:this.method,body:file},xhr:this,slot});
+          if (!holdUploads) this.finish(slot);
+        }
+        finish(slot) {
+          this.status=200; this.response={ok:true, upload_ref: APP+":"+slot}; this.onload();
+        }
+      };
       window.fetch = async (url, options) => {
         calls.push({ url, options });
         assert.equal(options.credentials, "same-origin");
         if (url === BASE + "/interest") return Response.json({ ok: true, application_ref: APP });
-        if (url.endsWith("/upload-grant")) return Response.json({ ok: true, upload: { url: BASE + "/applications/" + APP + "/uploads/1?token=fixture" } });
-        if (options.method === "PUT") return Response.json({ ok: true });
+        if (url.endsWith("/upload-grant")) return Response.json({ ok: true, upload: { url: BASE + "/applications/" + APP + "/uploads/" + JSON.parse(options.body).slot + "?token=fixture" } });
         if (url.endsWith("/submit")) return submissionResponse ? submissionResponse() : Response.json({ ok: true, application_ref: APP });
         assert.equal(options.cache, "no-store");
         if (url === BASE + "/telegram/start") {
@@ -67,6 +81,7 @@ async function fixture({ startResponse, statusResponse, submissionResponse, rece
     Object.defineProperty(input, "files", { value: [new dom.window.File(["fixture photo"], "photo.jpg", { type: "image/jpeg" })] });
     input.dispatchEvent(new dom.window.Event("change", { bubbles: true }));
     form.dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true }));
+    if (holdUploads) return;
     await settle(() => calls.some(call => call.url.endsWith("/submit")) && /ได้รับโปรไฟล์|ยังยืนยัน/.test(q("[data-short-status]").textContent));
     await settle(() => !q("[data-job-telegram-contact]").hidden || /ยังยืนยัน/.test(q("[data-short-status]").textContent));
   }
@@ -163,5 +178,65 @@ test("server-rendered submission receipt restores contact status with a read and
     assert.deepEqual(f.calls.map(call => call.options.method), ["GET"]);
     assert.match(f.q("[data-telegram-status]").textContent, /ยืนยันช่องทาง Telegram แล้ว/);
     assert.deepEqual(f.errors, []);
+  } finally { f.dom.window.close(); }
+});
+
+test("photo progress shows actual bytes and waits for storage", async () => {
+  const f = await fixture({holdUploads:true});
+  try {
+    const {q,dom,calls} = f, meter = q("[data-upload-progress]"), button=q("button[type=submit]");
+    const uploads = () => calls.filter(c=>c.xhr);
+    await f.submit();
+    await settle(()=>uploads().length===1);
+    const first=uploads()[0].xhr;
+    first.upload.onprogress({lengthComputable:true,loaded:3,total:12});
+    assert.equal(meter.value,25);
+    assert.equal(meter.hidden,false);
+    first.upload.onload();
+    assert.match(q("[data-short-status]").textContent,/รอระบบบันทึก/);
+    assert.equal(calls.some(c=>c.url.endsWith("/submit")),false);
+    first.finish("1");
+    await settle(()=>button.textContent==="ส่งข้อมูลแล้ว");
+    assert.equal(meter.hidden,true);
+  } finally { f.dom.window.close(); }
+});
+
+test("clip progress and retry keep a saved photo and do not submit on a mismatched receipt",async()=>{
+  const f=await fixture({holdUploads:true});
+  try {
+    const {q,dom,calls}=f;
+    const uploads=()=>calls.filter(c=>c.xhr);
+    const retry=()=>q("[data-short-interest]").dispatchEvent(new dom.window.Event("submit",{cancelable:true}));
+    const clip=q('[data-slot="9"]');
+    await f.submit();
+    await settle(()=>uploads().length===1);
+    uploads()[0].xhr.onerror();
+    const button=q("button[type=submit]");
+    await settle(()=>!button.disabled);
+    Object.defineProperty(clip,"files",{value:[new dom.window.File(["1234567890"],"clip.mp4",{type:"video/mp4"})]});
+    clip.dispatchEvent(new dom.window.Event("change"));
+    retry();
+    await settle(()=>uploads().length===2);
+    uploads()[1].xhr.finish("1");
+    await settle(()=>uploads().length===3);
+    const xhr=uploads()[2].xhr;
+    xhr.upload.onprogress({lengthComputable:false,loaded:7,total:0});
+    assert.match(button.textContent,/คลิป.*70%/);
+    assert.match(q("[data-short-status]").textContent,/ไฟล์ 2\/2/);
+    xhr.upload.onload();
+    assert.equal(button.disabled,true);
+    assert.equal(q("[data-upload-progress]").value,100);
+    retry();
+    xhr.finish("1");
+    await settle(()=>!button.disabled);
+    assert.match(q("[data-short-status]").textContent,/บันทึกแล้ว 1\/2/);
+    assert.equal(calls.some(c=>c.url.endsWith("/submit")),false);
+    retry();
+    await settle(()=>uploads().length===4);
+    assert.deepEqual(uploads().map(c=>c.slot),["1","1","9","9"]);
+    uploads()[3].xhr.finish("9");
+    await settle(()=>button.textContent==="ส่งข้อมูลแล้ว");
+    assert.equal(calls.filter(c=>c.url.endsWith("/submit")).length,1);
+    assert.deepEqual(f.errors,[]);
   } finally { f.dom.window.close(); }
 });
