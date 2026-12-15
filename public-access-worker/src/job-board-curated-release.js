@@ -369,7 +369,8 @@ async function statusAuthority(env, h, event, transfer) {
   // No customer name, address, rates, credentials or photos go to notification transport.
   return {event: saved, row, receipt: result, availability, telegram,
     job: {title: String(job.public.title || ref.job_id), date: String(job.public.date || ""), time: String(job.public.time || ""),
-      area: String(job.public.area || ""), brief: String(job.public.brief || "").slice(0, 2000)}};
+      area: String(job.public.area || ""), duration: String(job.public.duration || ""), compensation: String(job.public.compensation || ""),
+      brief: String(job.public.listing_description || "").slice(0, 1000)}};
 }
 
 async function dispatchStatus(env, h, {presentation_id, event_id, kind, reference, expires_at}) {
@@ -447,7 +448,7 @@ function queuePage(event, transfer) {
 (()=>{const path=${JSON.stringify(path)},key="mmd.queue."+path,q=id=>document.getElementById(id);let token;
 try{const hash=new URLSearchParams(location.hash.slice(1));token=hash.get("t")||sessionStorage.getItem(key);history.replaceState(null,"",location.pathname);if(!token)throw Error();sessionStorage.setItem(key,token)}catch{q("status").textContent="ลิงก์ไม่สมบูรณ์ กรุณาขอลิงก์ใหม่";return}
 const api=async(body)=>{const r=await fetch(path+"/response",{method:body?"POST":"GET",headers:{authorization:"Bearer "+token,"content-type":"application/json"},...(body?{body:JSON.stringify(body)}:{})});if(!r.ok)throw Error();return r.json()};
-const show=data=>{q("status").textContent=data.availability?"รับทราบแล้ว · รอ MMD ติดต่อกลับ":"กรุณาตรวจวันและเวลางาน";q("job").textContent=[data.job.title,data.job.date,data.job.time,data.job.area].filter(Boolean).join(" · ");q("brief").textContent=data.job.brief?"บรีฟจากประกาศงาน\\n"+data.job.brief:"";q("brief").hidden=!data.job.brief;q("details").hidden=!!data.availability;};
+const show=data=>{q("status").textContent=data.availability?"รับทราบแล้ว · รอ MMD ติดต่อกลับ":"กรุณาตรวจวันและเวลางาน";q("job").textContent=[data.job.title,data.job.date,data.job.time,data.job.duration,data.job.area,data.job.compensation?"ค่าตอบแทนตามประกาศ "+data.job.compensation:""].filter(Boolean).join(" · ");q("brief").textContent=data.job.brief?"บรีฟจากประกาศงาน\\n"+data.job.brief:"";q("brief").hidden=!data.job.brief;q("details").hidden=!!data.availability;};
 api().then(show).catch(()=>q("status").textContent="ลิงก์หมดอายุหรือเปิดไม่ได้ กรุณาติดต่อ MMD");
 for(const [id,value] of [["yes",true],["no",false]])q(id).onclick=async()=>{q("yes").disabled=q("no").disabled=true;try{show(await api({available:value}))}catch{q("status").textContent="ยังบันทึกไม่ได้ กรุณาตรวจลิงก์อีกครั้ง";q("yes").disabled=q("no").disabled=false}};
 })();</script></body></html>`;
