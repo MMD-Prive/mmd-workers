@@ -208,10 +208,13 @@ test('Job Board opens the original Presentation for the bound job, even with zer
     models:[{id:'model-1',name:'BOY',job_id:JOB,application_ref:'APP-FIRST',slots:[1]}],
     participants:[{id:'p-1',label:'คุณโอม',role:'primary',status:'pending'},...Array.from({length:3},(_,i)=>({id:'p-'+(i+2),label:'เพื่อน '+(i+1),role:'participant',status:'pending'}))],
     brief:{title:'งาน EN เดิม',details:'โจทย์เดิม'},summary:{total:4,submitted:0}};
-  const f=await fixture({context:()=>Response.json({ok:true,job:{...job,eligible:true},binding}),curatedItem:item});
+  const listing={...job,public:{...job.public,customer_gender:'female',customer_count:3}};
+  const f=await fixture({listing,context:()=>Response.json({ok:true,job:{...listing,eligible:true},binding}),curatedItem:item});
   try{
     await f.q('#jb-presentation-open').onclick();
     await until(()=>f.q('#jb-curated-list [data-curated-models]'));
+    assert.equal(f.q('[data-jb-customer-group]').textContent,'เพศลูกค้าตามบรีฟงาน · หญิง');
+    assert.equal(f.q('#jb-curated-list [name=customer_gender]'),null);
     assert.match(f.q('#jb-curated-list').textContent,/งาน EN เดิม/);
     assert.match(f.q('#jb-curated-list').textContent,/BOY/);
     assert.match(f.q('#jb-curated-list').textContent,/เพื่อน 3/);
@@ -235,6 +238,7 @@ test('Job Board prepares only explicitly shortlisted applicants in-place with th
     await until(()=>f.q('#jb-curated-list [data-curated-candidate]')&&f.q('#jb-curated-list .curated-owner'));
     const root=f.q('#jb-curated-list'),section=root.firstElementChild;
     assert.equal(section.dataset.record,binding.record_id);assert.equal(section.dataset.sourceJob,JOB);
+    assert.equal(root.querySelector('[data-jb-customer-group]'),null);
     assert.equal(root.querySelectorAll('[data-curated-candidate]').length,1);
     assert.equal(root.querySelector('[data-curated-candidate]').dataset.application,'APP-SECOND');
     assert.equal(root.querySelector('[data-curated-slot]').checked,true);
@@ -244,4 +248,18 @@ test('Job Board prepares only explicitly shortlisted applicants in-place with th
     assert.equal(f.dom.window.location.pathname,'/internal/admin/jobs/job-board');
     assert.deepEqual(f.errors,[]);
   }finally{f.dom.window.close()}
+});
+
+test('owner reads group labels only from the selected brief, never from names, notes or a participant',async()=>{
+  for(const [gender,label] of [['male','ชาย'],['couple','คู่'],['mixed','หลายเพศ'],['unspecified',null],['unknown',null],['<img src=x>',null]]){
+    const listing={...job,public:{...job.public,title:'กลุ่มลูกค้าหญิง',customer_gender:gender}};
+    const f=await fixture({listing,context:()=>Response.json({ok:true,job:{...listing,eligible:true},binding})});
+    try{
+      await f.q('#jb-presentation-open').onclick();
+      const line=f.q('#jb-curated-list [data-jb-customer-group]');
+      assert.equal(line?.textContent??null,label?'เพศลูกค้าตามบรีฟงาน · '+label:null);
+      assert.equal(f.calls.some(c=>c.method==='POST'||c.url.includes('customer_gender')),false);
+      assert.deepEqual(f.errors,[]);
+    }finally{f.dom.window.close()}
+  }
 });

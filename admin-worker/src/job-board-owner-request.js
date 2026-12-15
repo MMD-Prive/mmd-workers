@@ -57,6 +57,18 @@ async function openPresentation(useShortlist){
     const host=shortQ('#jb-curated-list');
     const section=document.createElement('section'), trigger=document.createElement('button'), output=document.createElement('div');
     section.dataset.record=state.binding.record_id;section.dataset.audience='public';section.dataset.sourceJob=job.id;
+    // The saved brief describes this job's customer group, never an individual
+    // participant. Keep this read-only label out of the shared brief and links.
+    const group = job.public?.customer_gender;
+    const label = typeof group === 'string' && new Map([
+      ['male','ชาย'],['female','หญิง'],['couple','คู่'],['mixed','หลายเพศ']
+    ]).get(group);
+    if (job.public?.world === 'public' && label) {
+      const info = document.createElement('p');
+      info.dataset.jbCustomerGroup = '';
+      info.textContent = 'เพศลูกค้าตามบรีฟงาน · ' + label;
+      section.append(info);
+    }
     if(useShortlist){
       section.dataset.matching='';section.dataset.jbRefs=JSON.stringify(refs);section.dataset.curatedSource=JSON.stringify(state.binding.curated_source||{});
       trigger.dataset.start='';output.dataset.panel='';
