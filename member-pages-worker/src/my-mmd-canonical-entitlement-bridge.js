@@ -186,7 +186,7 @@ export async function applyMyMmdCanonicalEntitlementResponse(request, response, 
   headers.delete("content-length");
   if (/^\/member\/api\/liff\/profile\/?$/.test(path)) {
     headers.delete("x-mmd-brand-authority");
-    if (patched.data?.brand_audience === "sigil" && payload.ok === true && context.profileRefreshed === true && (context.brandAudience === "sigil" || context.premiumGraceDisplay)) {
+    if (["sigil", "public"].includes(patched.data?.brand_audience) && payload.ok === true && context.profileRefreshed === true && (context.brandAudience === patched.data.brand_audience || context.premiumGraceDisplay)) {
       headers.set("x-mmd-brand-authority", "canonical_member_account_v1");
     }
   }
@@ -208,7 +208,9 @@ export function projectVerifiedMemberBrand(resolved = {}) {
   }
   if (!["active", "grace", "expired"].includes(member.membership_status || profile.membership_status)) return "unresolved";
   const tier = String(member.tier || profile.tier || "").trim().toLowerCase().replace(/[ _-]/g, "");
-  return ["standard", "premium", "vip", "svip", "blackcard"].includes(tier) ? "sigil" : "unresolved";
+  if (["standard", "premium", "vip", "svip", "blackcard"].includes(tier)) return "sigil";
+  if (["mmdmember", "elite", "redcard"].includes(tier)) return "public";
+  return "unresolved";
 }
 
 // Display only. The snapshot comes from the internal lookup for the current LINE session.
@@ -232,10 +234,10 @@ function patchLiffProfilePayload(payload, context) {
   const patched = {
     ...data,
     brand_audience: payload.ok === true && context.profileRefreshed === true
-      && context.brandAudience === "sigil" && safeIdentifier(context.memberId)
+      && (context.brandAudience === "sigil" || context.brandAudience === "public") && safeIdentifier(context.memberId)
       && data.member_id === context.memberId
       && (!data.customer_360?.member?.member_id || data.customer_360.member.member_id === context.memberId)
-      ? "sigil" : "unresolved",
+      ? context.brandAudience : "unresolved",
     ...(context.lineConnected === true ? { line_connected: true } : {}),
     ...(context.membershipStart && !safeCalendarDate(data.membership_start) ? { membership_start: context.membershipStart } : {}),
     ...(context.membershipExpiresAt && !safeCalendarDate(data.membership_expires_at) ? { membership_expires_at: context.membershipExpiresAt } : {}),
