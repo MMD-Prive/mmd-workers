@@ -414,3 +414,13 @@ test("matching Premium grace is displayed on the LINE profile without changing s
     assert.equal(data.actual_access, "restricted");
   }
 });
+
+test("verified public tiers (MMD Member, Elite, Red Card) project to public brand; unknown tiers stay unresolved", async () => {
+  const { projectVerifiedMemberBrand } = await import("../src/my-mmd-canonical-entitlement-bridge.js");
+  for (const tier of ["MMD Member", "Elite", "Red Card"]) {
+    const profile = { member_id: "recMemberA", membership_status: "active", tier };
+    assert.equal(projectVerifiedMemberBrand({ memberId: "recMemberA", profile }), "public", tier);
+  }
+  assert.equal(projectVerifiedMemberBrand({ memberId: "recMemberA", profile: { member_id: "recMemberA", membership_status: "active", tier: "Unknown Tier" } }), "unresolved");
+  assert.equal(projectVerifiedMemberBrand({ memberId: "recMemberB", profile: { member_id: "recMemberA", membership_status: "active", tier: "Elite" } }), "unresolved");
+});
