@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-// #3648. Apply only the reviewed presentation changes to four pinned live modules.
+// Job Board #3648 + #3650. Apply only the reviewed presentation changes to four pinned live modules.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -11,6 +11,8 @@ import { inspectEnvironment } from './admin-production-validation.mjs';
 import { decodeVersionModule } from './admin-job-board-matching-release.mjs';
 import { jobBoardOwnerRequest } from '../admin-worker/src/job-board-owner-request.js';
 import { applicantMatchingScript } from '../admin-worker/src/applicant-matching-page.js';
+
+import { jobBoardCandidateReview } from '../admin-worker/src/job-board-candidate-review.js';
 
 const sha = process.env.GITHUB_SHA;
 const digest = s => createHash('sha256').update(s).digest('hex');
@@ -37,27 +39,65 @@ function span(s, start, end, replacement) {
   assert.ok(at >= 0 && until > at && at === s.lastIndexOf(start));
   return s.slice(0,at) + replacement + s.slice(until+end.length);
 }
+
+function scopedSource(path, imports, names) {
+  let code = read(path);
+  const lines = code.match(/^import .*$/gm) || [];
+  assert.deepEqual(lines, imports, path + ' imports changed');
+  const exports = [...code.matchAll(/^export (?:async )?(?:function|const) (\w+)/gm)].map(m=>m[1]);
+  assert.deepEqual(exports, names, path + ' exports changed');
+  return code.replace(/^import .*$/gm,'').replace(/^export /gm,'');
+}
+const publicNames = ['handleCuratedFinalization','handleCuratedContinuation','withCuratedApplication',
+  'curatedReleaseTestInternals','handleCuratedQueueNotice','handleCuratedStatusAuthority','handleCuratedQueueResponse'];
+const publicRelease = scopedSource('public-access-worker/src/job-board-curated-release.js', [], publicNames);
+const partnerNames = ['isCuratedPath','handleCurated'];
+const selection = scopedSource('partner-shortlist-worker/src/curated-presentation.js', [
+  'import {constantTimeEqual} from "../../payments-worker/lib/payment-primitives.js";'
+], partnerNames);
+const adminNames = ['JOB_BOARD_CURATED_ADMISSION_PATH','handleJobBoardCuratedAdmission',
+  'handleJobBoardCuratedDurableMutation','drainCuratedReleaseNotices'];
+const admission = scopedSource('admin-worker/src/job-board-curated-admission.js', [
+  "import { resolvePublicCanonicalModel } from './model-first-time-activation.js';",
+  "import { PUBLIC_MODEL_REVIEW_FIELDS as F, PUBLIC_MODEL_ASSET_FIELDS as A } from './public-model-application-review.js';",
+  "import { dispatchPaymentNotification, drainPaymentNotifications, readPaymentNotification, notificationDigest } from '../../shared/payment-notification-outbox.mjs';"
+], adminNames);
+const wrap = (names, source) => 'const {' + names + '} = (()=>{\n' + source + '\nreturn {' + names + '};})();\n';
+const reviewHtml = jobBoardCandidateReview();
+assert.ok(reviewHtml.includes(ownerHtml) && reviewHtml.includes('id="jb-brief-form"') && reviewHtml.includes('model_telegram_status'));
+const routes = publicCode.split('\n').filter(line=>/return await handleCuratedQueueNotice\(|return await handleCuratedStatusAuthority\(|return await handleCuratedQueueResponse\(/.test(line));
+assert.equal(routes.length,3);
+function replaceModule(s,start,end,code) {
+  assert.equal(s.split(end).length,2);
+  return span(s,start,end,start+'\n'+code+'\n'+end);
+}
 function patch(name, s) {
   switch (name) {
     case 'public-access-worker': {
-      const marker = 'const reviewed = /* @__PURE__ */ new Set(["candidate_pending_owner"';
-      s = once(s, marker, check + marker);
-      s = once(s, 'for (const [name, max] of Object.entries(limits)) {\n    const value = input.extras[name] ?? "";',
-        'if (Object.keys(input.extras).length === 0) return {operation_id: input.operation_id, future_matching_consent: input.future_matching_consent, extras};\n  for (const [name, max] of Object.entries(limits)) {\n    const value = input.extras[name] ?? "";');
-      const names = '{curatedContinuationBootstrap,curatedContinuationMarkup}';
-      return span(s, '// src/job-board-curated-continuation.js', '__name(mountCuratedContinuation, "mountCuratedContinuation");', 'const '+names+' = (()=>{\n'+continuation+'\nreturn '+names+';})();');
+      // 008eb4ef already serves #3648 completion checks and the one-checkbox page.
+      assert.ok(s.includes('data-continuation-ack') && s.includes('"curated_job_completed"'));
+      s = replaceModule(s,'// src/job-board-curated-release.js','// src/job-board-curated-continuation.js',wrap(publicNames,publicRelease));
+      const finalize = '      if (path === "/__internal/job-board/curated-finalize")';
+      const resume = '    if (parts[0] === "curated")';
+      s = once(s,finalize,routes.slice(0,2).join('\n')+'\n'+finalize);
+      return once(s,resume,routes[2]+'\n'+resume);
     }
     case 'partner-shortlist-worker': {
-      s = once(s, 'audience: value.audience,', 'audience: value.audience, ...(value.sourceJobId ? {source_job_id:value.sourceJobId} : {}),');
-      s = once(s, 'fail(response.status === 409', 'if (response.status === 410 && data?.error === "curated_job_completed") fail("session_expired", 410);\n    fail(response.status === 409');
-      s = once(s, 'await Promise.all([assertRequestActive(env, value), assertSources(env, value)]);', 'await assertRequestActive(env, value); await assertSources(env, value);');
-      s = once(s, 'return finalizedResponse(env, h, value, participant.id, true);\n    }\n    await assertAccessible(env, value);', 'return finalizedResponse(env, h, value, participant.id, true);\n    }');
-      s = once(s, 'if (participant.role !== "primary") fail("primary_participant_required", 403);\n    if (value.finalization) {', 'if (participant.role !== "primary") fail("primary_participant_required", 403);\n    await assertAccessible(env, value);\n    if (value.finalization) {');
+      assert.ok(s.includes('async function constantTimeEqual('));
+      s = replaceModule(s,'// src/curated-presentation.js','// src/index.js',wrap(partnerNames,selection));
       const names = '{curatedPresentationPage, CURATED_BANGKOK_EVENING_IMAGE, CURATED_PRESENT_HERO, CURATED_SELECTION_HERO}';
       s = span(s, 'var CURATED_BANGKOK_EVENING_IMAGE =', '__name(mount, "mount");', 'const '+names+' = (()=>{\n'+page+'\nreturn '+names+';})();');
       return once(s, ' + CURATED_BANGKOK_EVENING_IMAGE + ', ' + CURATED_BANGKOK_EVENING_IMAGE + " " + CURATED_PRESENT_HERO + " " + CURATED_SELECTION_HERO + ');
     }
     case 'admin-worker': {
+      // Preserve the compiled export table and lazy initialization, including the coordinator's circular import.
+      const init = 'var ' + adminNames + ';\nvar init_job_board_curated_admission = __esm({\n' +
+        '  "../source/admin-worker/src/job-board-curated-admission.js"() {\n' +
+        '    init_model_first_time_activation(); init_public_model_application_review(); init_payment_notification_outbox();\n' +
+        '    ({' + adminNames + '} = (()=>{\nconst F=PUBLIC_MODEL_REVIEW_FIELDS, A=PUBLIC_MODEL_ASSET_FIELDS;\n' +
+        admission + '\nreturn {' + adminNames + '};})());\n  }\n});\n';
+      const next = '// ../source/admin-worker/src/model-first-time-activation.js';
+      s = span(s,'function validateReference(input) {',next,init+'\n'+next);
       s = span(s, 'function binding(record, payload = recordPayload(record)) {', '__name(binding, "binding");', binding);
       s = span(s, 'var applicantMatchingScript = String.raw\u0060', '\u0060;', 'var applicantMatchingScript = '+JSON.stringify(applicantMatchingScript)+';');
       s = once(s, 'card.append(kenjiFollowup(item3));\n    if (item3.sourcing) {', `card.append(kenjiFollowup(item3));\n    if (item3.source_job_id) {
@@ -68,47 +108,58 @@ function patch(name, s) {
       if (item3.sourcing && !item3.source_job_id) {`);
       return once(s, 'if (item3.audience === "public" && item3.canonical_client_id) {', 'if (item3.audience === "public" && item3.canonical_client_id && !item3.source_job_id) {');
     }
-    case 'immigrate-worker':
-      s = once(s, s.match(/<p>[^<>]+<\/p>(?=<button type="button" id="jb-review-save">)/)[0],
-        read('admin-worker/src/job-board-candidate-review.js').match(/<p>[^<>]+<\/p>(?=<button type="button" id="jb-review-save">)/)[0]);
-      s = span(s, 'function jobBoardOwnerRequest() {', '__name(jobBoardOwnerRequest, "jobBoardOwnerRequest");', 'function jobBoardOwnerRequest(){ return '+JSON.stringify(ownerHtml)+'; }');
+    case 'immigrate-worker': {
+      // Render the reviewed owner panel, including its existing brief editor and per-applicant notices.
+      // The upstream Admin and Public brief handlers are present on the pinned versions.
+      s = span(s, 'function jobBoardCandidateReview() {', '__name(jobBoardCandidateReview, "jobBoardCandidateReview");',
+        'function jobBoardCandidateReview(){return '+JSON.stringify(reviewHtml)+';}');
       return span(s, '<nav class="jb-navigation"', '</nav>', nav);
+    }
     default: throw Error('unapproved worker');
   }
 }
 
+// The newer Admin upload is Kenji QA only. Keep the active code as the baseline.
 const pins = [
   {
-    "name": "public-access-worker",
-    "deploy": "fd8bd1cb-6458-475b-9964-514290413b0d",
-    "base": "d45801bf-a2a3-4182-ac72-82f21131b8e5",
-    "entry": "index.js",
-    "hash": "f4866d8be5c748eccd21225e4c6b8ae2f2c8bdb2ebf8ad3573ed3a556368a6bb",
-    "count": 12
-  },
-  {
-    "name": "partner-shortlist-worker",
-    "deploy": "52348d7d-cf11-430c-90c6-ae824a88a301",
-    "base": "23562235-92e1-4ce8-8836-1b46353e909b",
-    "entry": "worker.js",
-    "hash": "7c0c1a4914244c60919956bd5054e4bbf61ffedd168dd696b189e0995f46c257",
-    "count": 5
-  },
-  {
     "name": "admin-worker",
+    "expected": "cc476f56970b050cab4336408622bada80c7056198062131bd497f6f42d24575",
     "deploy": "fe8f43f4-3605-425c-8907-01e3367c7d03",
     "base": "bc51492f-e621-40cd-b457-ef617d0003a4",
     "entry": "worker.js",
     "hash": "13ed19d5927802b665b01bb8d67cbbdbb5bc8aed31fb1da2d3649335cbd08e9b",
-    "count": 153
+    "count": 153,
+    "latest": "65060882-adf0-4896-97a4-ffcbf83191b6"
+  },
+  {
+    "name": "public-access-worker",
+    "expected": "404e34ed2d231cb0ea6adcce30c10e55fc359bd646eb17f3db3de22e9d482a91",
+    "deploy": "dcc8ac86-cc15-41db-b74d-ad18397aa87a",
+    "base": "008eb4ef-1cdd-47e6-a933-1f2ae967b64f",
+    "entry": "index.js",
+    "hash": "f5f393a132ac09a1acaf52c969344472eb5a1f83996779761fe2eacc79a3d8c2",
+    "count": 12,
+    "latest": "008eb4ef-1cdd-47e6-a933-1f2ae967b64f"
+  },
+  {
+    "name": "partner-shortlist-worker",
+    "expected": "583df4cab8638afcfe6c5aba11a417a22ab5b0aedf888d68e8a3cde156f36967",
+    "deploy": "52348d7d-cf11-430c-90c6-ae824a88a301",
+    "base": "23562235-92e1-4ce8-8836-1b46353e909b",
+    "entry": "worker.js",
+    "hash": "7c0c1a4914244c60919956bd5054e4bbf61ffedd168dd696b189e0995f46c257",
+    "count": 5,
+    "latest": "23562235-92e1-4ce8-8836-1b46353e909b"
   },
   {
     "name": "immigrate-worker",
+    "expected": "4d2d2774f9ad62a049794ea70d0958d000ca3c4adc8488d23cd966bb60794280",
     "deploy": "f6866d06-04ba-4af8-b4a8-707319e8ae53",
     "base": "8222041d-94b9-421f-aea0-81c3a1a1006a",
     "entry": "customer-360-live-ingress-wrapper.js",
     "hash": "5fa3692e8db61124352a381952906704c83041e8a5bccd35f6e6eebfc14d9b04",
-    "count": 36
+    "count": 36,
+    "latest": "8222041d-94b9-421f-aea0-81c3a1a1006a"
   }
 ];
 async function approve() {
@@ -152,7 +203,7 @@ async function release() {
   for (const pin of pins) {
     const {name,base,entry,deploy,hash,count} = pin;
     const {api,moduleFor,verify} = client(pin);
-    await verify(deploy,base,base);
+    await verify(deploy,base,pin.latest);
     const version = await api('/versions/'+base);
     assert.equal(version.id,base);
     assert.equal(version.resources.bindings.length,count);
@@ -160,6 +211,7 @@ async function release() {
     assert.equal(digest(original),hash);
     const code = patch(name,original.toString('utf8'));
     assert.notEqual(digest(code),hash);
+    assert.equal(digest(code),pin.expected,name+' differs from tested Job Board candidate');
     execFileSync(process.execPath,['--input-type=module','--check'],{input:code,stdio:['pipe','ignore','ignore']});
     const copy = structuredClone(version);
     const assets = copy.resources.script_runtime.assets;
@@ -169,7 +221,7 @@ async function release() {
       delete copy.resources.script_runtime.assets;
     }
     const metadata = {...uploadMetadata(copy,sha),main_module:entry,...(assets?{keep_assets:true}:{})};
-    metadata.annotations['workers/message']='Job Board presentation #3648 only; baseline='+base;
+    metadata.annotations['workers/message']='Job Board presentation #3648 + model notices #3650; baseline='+base;
     const receipt = {...pin, candidate:digest(code)};
     receipts.push(receipt);
     jobs.push({pin,api,verify,moduleFor,version,code,metadata,receipt});
@@ -178,7 +230,7 @@ async function release() {
   await approve();
   // Upload and read back ALL four immutable versions before moving any traffic.
   for (const {pin,api,verify,moduleFor,version,code,metadata,receipt} of jobs) {
-    await verify(pin.deploy,pin.base,pin.base);
+    await verify(pin.deploy,pin.base,pin.latest);
     const form = new FormData();
     form.set('metadata', JSON.stringify(metadata));
     form.set(pin.entry,new Blob([code],{type:'application/javascript+module'}),pin.entry);
@@ -205,5 +257,7 @@ else {
   assert.equal(process.argv[2],'--test-bundle');
   execFileSync(process.execPath,['--input-type=module','--check'],{input:page});
   execFileSync(process.execPath,['--input-type=module','--check'],{input:continuation});
+  for (const src of [wrap(publicNames,publicRelease),wrap(partnerNames,selection),wrap(adminNames,admission)])
+    execFileSync(process.execPath,['--input-type=module','--check'],{input:src});
   console.log('Job Board participant page, owner binding and embedded matching controls verified.');
 }

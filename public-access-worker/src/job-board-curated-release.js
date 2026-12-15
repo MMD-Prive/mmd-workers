@@ -173,7 +173,8 @@ export async function handleCuratedFinalization(request, env, h) {
   // Start every notice before copying any applicant's media. A slow profile
   // transfer must not hold the remaining finalists' queue-release notices.
   const notices = await Promise.allSettled(prefills.map(prefill => deliverRelease(env, proof, prefill)));
-  let pending = 0, manual = notices.filter(x => x.status === "fulfilled" && ["contact_unverified", "manual_review"].includes(x.value.delivery)).length;
+  // New Finals use the combined receipt after Telegram fallback, once per applicant.
+  let pending = 0, manual = proof.notify_status === true ? 0 : notices.filter(x => x.status === "fulfilled" && ["contact_unverified", "manual_review"].includes(x.value.delivery)).length;
   for (let offset = 0; offset < prefills.length; offset += 3) {
     await Promise.all(prefills.slice(offset, offset + 3).map(async (prefill, index) => {
       const notice = notices[offset + index];
@@ -448,7 +449,7 @@ function queuePage(event, transfer) {
 (()=>{const path=${JSON.stringify(path)},key="mmd.queue."+path,q=id=>document.getElementById(id);let token;
 try{const hash=new URLSearchParams(location.hash.slice(1));token=hash.get("t")||sessionStorage.getItem(key);history.replaceState(null,"",location.pathname);if(!token)throw Error();sessionStorage.setItem(key,token)}catch{q("status").textContent="ลิงก์ไม่สมบูรณ์ กรุณาขอลิงก์ใหม่";return}
 const api=async(body)=>{const r=await fetch(path+"/response",{method:body?"POST":"GET",headers:{authorization:"Bearer "+token,"content-type":"application/json"},...(body?{body:JSON.stringify(body)}:{})});if(!r.ok)throw Error();return r.json()};
-const show=data=>{q("status").textContent=data.availability?"รับทราบแล้ว · รอ MMD ติดต่อกลับ":"กรุณาตรวจวันและเวลางาน";q("job").textContent=[data.job.title,data.job.date,data.job.time,data.job.duration,data.job.area,data.job.compensation?"ค่าตอบแทนตามประกาศ "+data.job.compensation:""].filter(Boolean).join(" · ");q("brief").textContent=data.job.brief?"บรีฟจากประกาศงาน\\n"+data.job.brief:"";q("brief").hidden=!data.job.brief;q("details").hidden=!!data.availability;};
+const show=data=>{q("status").textContent=data.availability?(data.availability.available?"รับทราบว่าสะดวกแล้วครับ กรุณารอ MMD ยืนยันงานอีกครั้ง":"รับทราบว่าไม่สะดวกแล้วครับ ขอบคุณที่แจ้ง MMD"):"กรุณาตรวจวันและเวลางาน";q("job").textContent=[data.job.title,data.job.date,data.job.time,data.job.duration,data.job.area,data.job.compensation?"ค่าตอบแทนตามประกาศ "+data.job.compensation:""].filter(Boolean).join(" · ");q("brief").textContent=data.job.brief?"บรีฟจากประกาศงาน\\n"+data.job.brief:"";q("brief").hidden=!data.job.brief;q("details").hidden=!!data.availability;};
 api().then(show).catch(()=>q("status").textContent="ลิงก์หมดอายุหรือเปิดไม่ได้ กรุณาติดต่อ MMD");
 for(const [id,value] of [["yes",true],["no",false]])q(id).onclick=async()=>{q("yes").disabled=q("no").disabled=true;try{show(await api({available:value}))}catch{q("status").textContent="ยังบันทึกไม่ได้ กรุณาตรวจลิงก์อีกครั้ง";q("yes").disabled=q("no").disabled=false}};
 })();</script></body></html>`;

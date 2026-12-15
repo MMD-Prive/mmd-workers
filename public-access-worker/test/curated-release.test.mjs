@@ -336,6 +336,7 @@ test("new Job Board Final emits selected and released notification events withou
   const response = await finalize(env);
   assert.equal(response.status,200,await response.clone().text());
   assert.equal(events.length,2);
+  assert.equal((await response.json()).manual_followup_count,2,"count each person once across LINE and Telegram");
   assert.equal((await finalize(env)).status,200);
   assert.equal(events.length,2,"status receipts dedup retry");
   const owner=await call(env,`/public/api/jobs/internal/jobs/${JOB}/candidates`,{headers:{"x-internal-token":"owner-test-token"}});
@@ -345,7 +346,7 @@ test("new Job Board Final emits selected and released notification events withou
   assert.equal(rows.find(x=>x.application_ref===selected.application_ref).curated_application,undefined);
 });
 
-test("TBC is a signed availability-only response, bound to one verified Telegram applicant and invalidated when superseded", async () => {
+for (const choice of [true,false]) test("TBC stores signed availability "+choice+" for a verified Telegram applicant until superseded", async () => {
   const env=await fixture();
   const event="c".repeat(32), presentation=env.proof.presentation_id, actor="d".repeat(64), telegram="123456789";
   const transfer="jbc_"+hash(JOB+":"+selected.application_ref).slice(0,32);
@@ -377,13 +378,13 @@ test("TBC is a signed availability-only response, bound to one verified Telegram
   assert.equal((await call(env,path)).status,401);
   assert.equal((await call(env,path,{headers})).status,200);
   assert.equal((await notice()).status,200); assert.equal(calls,1);
-  const response=await call(env,path,{method:"POST",headers,body:{available:true}});
+  const response=await call(env,path,{method:"POST",headers,body:{available:choice}});
   assert.equal(response.status,200,await response.clone().text());
-  assert.deepEqual((await response.json()).availability,{available:true});
-  assert.equal((await call(env,path,{method:"POST",headers,body:{available:false}})).status,409);
+  assert.deepEqual((await response.json()).availability,{available:choice});
+  assert.equal((await call(env,path,{method:"POST",headers,body:{available:!choice}})).status,409);
   const owner=await call(env,`/public/api/jobs/internal/jobs/${JOB}/candidates`,{headers:{"x-internal-token":"owner-test-token"}});
   const info=(await owner.json()).candidates.find(x=>x.application_ref===selected.application_ref).curated_job_status;
-  assert.equal(info.available,true); assert.equal(info.kind,"tbc");
+  assert.equal(info.available,choice); assert.equal(info.kind,"tbc");
   assert.equal(JSON.stringify(info).includes(link.hash),false);
   expired=true;
   assert.equal((await call(env,path,{headers})).status,410);
