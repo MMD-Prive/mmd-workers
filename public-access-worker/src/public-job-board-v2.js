@@ -9,7 +9,7 @@ import { resolveJobBoardEntryMode } from "../../shared/job-board-entry-mode.mjs"
 import { MMD_2027_LOGO } from "../../shared/mmd-2027-brand-assets.mjs";
 import { directContactMarkup } from "./job-board-direct-contact-form.js";
 import { handleCuratedFinalization, handleCuratedContinuation, withCuratedApplication, handleCuratedQueueNotice, handleCuratedStatusAuthority, handleCuratedQueueResponse } from "./job-board-curated-release.js";
-import { curatedContinuationMarkup, curatedContinuationBootstrap } from "./job-board-curated-continuation.js";
+import { curatedContinuationMarkup, curatedContinuationBootstrap, queuePage } from "./job-board-curated-continuation.js";
 import { handleJobBoardTelegramContact, handleJobBoardTelegramConsume, syncJobBoardTelegramContact, withJobBoardTelegramContact } from "./job-board-telegram-contact.js";
 import { jobBoardTelegramMarkup, jobBoardTelegramScript } from "./job-board-telegram-form.js";
 import { modelR5BoardLoginUrl, withModelR5Navigation } from "./model-r5-navigation.js";
@@ -1073,7 +1073,8 @@ function curatedApi(env) {
       method: "POST", headers: {"content-type": "application/json", "x-mmd-service-caller": "partner-shortlist-worker"},
       body: JSON.stringify({audience: "public", candidates}),
     }), env),
-    render: id => html(pageShell("Curated Application", curatedContinuationMarkup(id), {world: "public"})
+    renderQueue: queuePage,
+    render: id => html(pageShell("MY - MODEL · คืนคิว", curatedContinuationMarkup(id), {world: "public"})
       .replace("<head>", "<head>" + curatedContinuationBootstrap(id))),
   };
 }
