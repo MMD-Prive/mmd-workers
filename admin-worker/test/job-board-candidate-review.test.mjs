@@ -139,10 +139,10 @@ test('actual owner review script renders contact attachments with literal filena
   get textContent(){return this._text+this.children.map(x=>x.textContent).join('');}
   querySelector(selector){return this.children.find(x=>selector==='.jb-media'&&x.className==='jb-media')||null;}
  }
- const controls=Object.fromEntries(['#jb-jobs','#jb-status','#jb-select','#jb-more','#jb-search','#jb-id','#jb-results'].map(id=>[id,new Node('div')]));
+ const controls=Object.fromEntries(['#jb-jobs','#jb-status','#jb-select','#jb-more','#jb-search','#jb-id','#jb-results','#jb-shortlist','#jb-shortlist-status','#jb-shortlist-next','#jb-shortlist-count'].map(id=>[id,new Node('div')]));
  controls['#jb-results'].onAppend=()=>{if(controls['#jb-results'].children.length)complete();};
  const root={querySelector:selector=>controls[selector]},document={getElementById:id=>id==='jb-review'?root:null,createElement:tag=>new Node(tag)};
- const fetch=async(url,options)=>{assert.equal(url,'/v1/admin/jobs/broadcast/JOB-TEST-ONE/candidates');assert.equal(options.credentials,'same-origin');assert.equal(options.cache,'no-store');return Response.json({ok:true,job:{public:{title:'Test job'}},candidates:[f.application]});};
+ const fetch=async(url,options)=>{assert.equal(url,'/v1/admin/jobs/broadcast/JOB-TEST-ONE/candidates?page=1');assert.equal(options.credentials,'same-origin');assert.equal(options.cache,'no-store');return Response.json({ok:true,job:{id:'JOB-TEST-ONE',public:{title:'Test job'}},candidates:[f.application],next_cursor:null});};
  const script=jobBoardCandidateReview().match(/<script>([\s\S]*)<\/script>/)[1];
  new Function('document','fetch','location',script)(document,fetch,{search:'?job_id=JOB-TEST-ONE'});
  await rendered;
@@ -184,7 +184,7 @@ async function entrySettingsFixture({ world='public', mode, save, briefSave, clo
    if(save)return save({job,next,commit:()=>{job=next;}});
    job=next;return Response.json({ok:true,job});
   }
-  if(url.endsWith('/candidates'))return candidates?candidates({job}):Response.json({ok:true,job,candidates:[]});
+  if(url.includes('/candidates?page=1')){const response=await (candidates?candidates({job}):Response.json({ok:true,job,candidates:[]}));const data=await response.json();return Response.json({...data,next_cursor:data.next_cursor??null},{status:response.status});}
   assert.equal(url,'/v1/admin/jobs/broadcast/'+job.id);
   if(read)return read({job});
   return Response.json({ok:true,job});

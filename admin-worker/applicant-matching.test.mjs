@@ -71,6 +71,17 @@ test('time and area order with deterministic readiness groups and an inclusive B
   }
 });
 
+
+test('known #3609 synthetic EN submission stays in owner intake but never matches a customer request', () => {
+  const qaJob = 'JOB-20261214-4B0C9E512589';
+  const qa = { ...application, job_id: qaJob, application_ref: 'APP-20261214-B45593E69F93',
+    applicant: { ...application.applicant, nickname: 'QA sample' } };
+  assert.equal(matchApplication(qa, qaJob, brief), null);
+  assert.equal(matchApplication(qa, qaJob, brief, { historical: true }), null);
+  assert.ok(matchApplication({ ...qa, application_ref: 'APP-REAL-OTHER' }, qaJob, brief));
+  assert.ok(matchApplication({ ...qa, job_id: id }, id, brief));
+});
+
 test('authenticated request to actual owner bridge returns scoped, paged, stripped results', async () => {
   const f = fixture();
   const first = await f.get();

@@ -8,7 +8,7 @@ const MID='1'.repeat(32), PID='a'.repeat(32), NOW=Date.parse('2030-12-15T05:00:0
 async function until(check) { for(let i=0;i<200;i++){if(check())return;await new Promise(r=>setTimeout(r,5));}assert.ok(check(),'DOM state did not settle'); }
 function field(root,text){const label=[...root.querySelectorAll('label')].find(x=>x.querySelector('span')?.textContent===text);assert.ok(label,text);return label.querySelector('input,textarea,select');}
 function button(root,text){const el=[...root.querySelectorAll('button')].find(x=>x.textContent===text);assert.ok(el,text);return el;}
-async function ownerDom({closed=false,item=null,matches=[{job_id:'JOB-ONE',application_ref:'APP-ONE',nickname:'Model A',media_slots:[1],rank:1}],jobs=null,sourceJob=null,sourceReason=null,failOnce=null}={}) {
+async function ownerDom({closed=false,item=null,matches=[{job_id:'JOB-ONE',application_ref:'APP-ONE',nickname:'Model A',media_slots:[1],rank:1}],jobs=null,sourceJob=null,sourceReason=null,failOnce=null,hash=''}={}) {
  // Exercise the real server-rendered bootstrap before hydrating the owner UI.
  // The former fixture passed an empty environment and relied on the browser
  // fetching a synthetic queue; that no longer represents the first page.
@@ -41,7 +41,7 @@ async function ownerDom({closed=false,item=null,matches=[{job_id:'JOB-ONE',appli
  assert.equal(serverReads.filter(table=>table==='MMD — Console Inbox').length,1);
  const calls=[],errors=[],matchReads=[];let generated=null;
  const console=new VirtualConsole();console.on('jsdomError',error=>errors.push(error.message));
- const dom=new JSDOM(html,{url:ORIGIN+'/internal/admin/my-mmd/your-request',runScripts:'dangerously',virtualConsole:console,beforeParse(window){
+ const dom=new JSDOM(html,{url:ORIGIN+'/internal/admin/my-mmd/your-request'+hash,runScripts:'dangerously',virtualConsole:console,beforeParse(window){
   window.confirm=()=>true;
   window.Date.now=()=>NOW;
   window.fetch=async (url,init={})=>{
@@ -493,4 +493,29 @@ test('request page shows uploaded images when visible and prepares Kenji questio
   assert.equal(calls.length,1,'drafting must not send LINE or mutate Airtable');
   assert.deepEqual(errors,[]);
  }finally{dom.window.close();}
+});
+
+
+test('Job Board handoff auto prepares only owner-picked model refs and never auto-attests or sends',async()=>{
+ const hash='#'+new URLSearchParams([['jb_job','JOB-ONE'],['jb_record',RECORD],['jb_ref','APP-TWO'],['jb_ref','APP-THREE']]);
+ const f=await ownerDom({sourceJob:'JOB-ONE',matches:threeMatches,hash});try{
+  await until(()=>f.document.querySelector('.curated-owner')&&f.calls.some(c=>c.action==='inspect'));
+  const candidates=[...f.document.querySelectorAll('[data-curated-candidate]')];
+  assert.deepEqual(candidates.map(c=>c.dataset.application),['APP-TWO','APP-THREE']);
+  assert.ok(candidates.every(c=>c.querySelector('[data-curated-slot]:checked')&&!c.querySelector('[data-curated-reviewed]').checked&&!c.querySelector('[data-curated-guest]').checked));
+  assert.deepEqual(f.calls,[{action:'inspect'}]);
+  assert.deepEqual(f.errors,[]);
+ }finally{f.dom.window.close();}
+});
+
+test('Job Board handoff appends only chosen new candidates to the existing presentation draft',async()=>{
+ const item=existingSelection({can_prepare_candidates:true,revisionRounds:{used:0,limit:2,pending:null},models:[{id:MID,name:'Model A',job_id:'JOB-ONE',application_ref:'APP-ONE',slots:[1],guest_share:true}],participants:[{id:'3'.repeat(32),label:'ลูกค้า',role:'primary',status:'pending',revision:0,response:null}],summary:{total:1,submitted:0,pending:1,ranking:[]}});
+ const hash='#'+new URLSearchParams([['jb_job','JOB-ONE'],['jb_record',RECORD],['jb_ref','APP-ONE'],['jb_ref','APP-THREE']]);
+ const f=await ownerDom({sourceJob:'JOB-ONE',matches:threeMatches,hash,item});try{
+  await until(()=>f.document.querySelector('[data-curated-preparation] [data-curated-candidate]'));
+  const panel=f.document.querySelector('[data-curated-preparation]');
+  assert.equal(panel.open,true);assert.deepEqual([...panel.querySelectorAll('[data-curated-candidate]')].map(c=>c.dataset.application),['APP-THREE']);
+  assert.ok(panel.querySelector('[data-curated-slot]:checked'));assert.equal(panel.querySelector('[data-curated-reviewed]').checked,false);
+  assert.deepEqual(f.calls,[{action:'inspect'}]);assert.equal(f.item.models.length,1);assert.deepEqual(f.errors,[]);
+ }finally{f.dom.window.close();}
 });

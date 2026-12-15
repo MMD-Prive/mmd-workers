@@ -2,6 +2,9 @@ import { ADMIN_BROADCAST_READ_PREFIX, handleAdminBroadcastRead } from './job-boa
 
 const reference = /^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/;
 const reviewable = new Set(['candidate_pending_owner', 'owner_approved', 'bound_after_owner_review', 'new_candidate']);
+// #3609 submitted this explicitly labelled synthetic upload to a real EN listing.
+// Preserve its owner-board evidence, but never present it as a customer candidate.
+const excludedCustomerCuration = new Set(['JOB-20261214-4B0C9E512589:APP-20261214-B45593E69F93']);
 // A saved explicit profile-sharing consent remains eligible for owner curation.
 // Closed listings are a search option, not a new applicant-consent or approval requirement.
 const profileNumber = (value, min, max) => Number.isInteger(value) && value >= min && value <= max ? value : null;
@@ -34,6 +37,7 @@ export function sourcingBrief(payload) {
 export function matchApplication(row, jobId, brief, { historical = false } = {}) {
   const profile = row?.applicant;
   if (row?.job_id !== jobId || !reference.test(row.application_ref || '') ||
+      excludedCustomerCuration.has(jobId + ':' + row.application_ref) ||
       row.application_kind === 'direct_contact' || String(row.application_ref).startsWith('APP-CONTACT-') ||
       row.submission_status !== 'submitted' || !reviewable.has(row.workflow_status) ||
       profile?.share_profile_consent !== true) return null;

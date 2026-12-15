@@ -2,6 +2,8 @@
 export const applicantMatchingScript = String.raw`
 (() => {
   const list = document.getElementById('list');
+  const handoff=(()=>{const params=new URLSearchParams(location.hash?.slice(1)||''),job=params.get('jb_job'),record=params.get('jb_record'),refs=params.getAll('jb_ref'),valid=/^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/;if(!valid.test(job||'')||!/^rec[A-Za-z0-9]{14}$/.test(record||'')||!refs.length||refs.length>12||new Set(refs).size!==refs.length||refs.some(ref=>!valid.test(ref)))return null;return{job,record,refs:new Set(refs)};})();
+  const handoffFor=section=>handoff&&section.dataset.sourceJob===handoff.job&&section.dataset.record===handoff.record&&section.dataset.audience==='public'?handoff:null;
   const node = (tag, text) => {
     const element = document.createElement(tag);
     if (text) element.textContent = text;
@@ -200,7 +202,7 @@ export const applicantMatchingScript = String.raw`
     if(!manageOnly)area.append(node('small','ใช้เฉพาะชื่อและรูปที่ตรวจแล้ว พร้อมสิทธิ์เสนอแก่ทั้งกลุ่ม · สูงสุด 4 รูปต่อโมเดล / 20 รูปรวม'));
     panel.append(area);
     const endpoint='/v1/admin/model-selections/curated',record_id=section.dataset.record;
-    let busy=false,currentItem=null;
+    let busy=false,currentItem=null,autoAddPending=!!handoffFor(section);
     const operationIds=new Map();
     function operation(action,payload){
       const value={...payload,selection_version:currentItem.selectionVersion||1},key=JSON.stringify({action,...value});
@@ -235,12 +237,12 @@ export const applicantMatchingScript = String.raw`
       load.onclick=async()=>{
         if(busy)return;busy=true;load.disabled=true;extra.replaceChildren(node('p','กำลังค้นหาผู้สมัคร…'));
         try{
-          const {rows}=await matchedApplicants(section,include.checked,text=>{extra.replaceChildren(node('p',text));},()=>container.isConnected);
+          const selected=handoffFor(section);const {rows}=await matchedApplicants(section,include.checked||!!selected,text=>{extra.replaceChildren(node('p',text));},()=>container.isConnected);
           if(!container.isConnected)return;
-          const present=new Set(item.models.map(model=>model.job_id+':'+model.application_ref)),available=rows.filter(row=>!present.has(row.job_id+':'+row.application_ref));
+          const present=new Set(item.models.map(model=>model.job_id+':'+model.application_ref)),available=rows.filter(row=>!present.has(row.job_id+':'+row.application_ref)&&(!selected||selected.refs.has(row.application_ref)));
           const matches=node('ol');matches.className='curated-matches';for(const row of available)matches.append(renderMatch(row,true));
           const auto=node('button','เตรียมชุดอัตโนมัติ');auto.type='button';auto.onclick=()=>{status.textContent=prepareCandidateSet(extra,item.models);};
-          extra.replaceChildren(node('p',available.length?'เลือกเพิ่มจาก '+available.length+' ใบสมัคร · ไม่นับผู้ที่มีในชุดเดิม':'ยังไม่มีผู้สมัครใหม่ที่เข้าเงื่อนไข'),...(available.length?[auto]:[]),matches);
+          extra.replaceChildren(node('p',available.length?'เลือกเพิ่มจาก '+available.length+' ใบสมัคร · ไม่นับผู้ที่มีในชุดเดิม':'ยังไม่มีผู้สมัครใหม่ที่เข้าเงื่อนไข'),...(available.length?[auto]:[]),matches);if(selected){status.textContent=prepareCandidateSet(extra,item.models)+' · เฉพาะคนที่ผ่านเข้ารอบจาก Job Board · ตรวจชื่อ รูป และสิทธิ์ก่อนเพิ่ม';}
         }catch(error){extra.replaceChildren(node('p',error.message));}finally{busy=false;load.disabled=false;}
       };
       return{extra,load,includeLabel};
@@ -270,6 +272,7 @@ export const applicantMatchingScript = String.raw`
           perform('prepare_candidates',operation('prepare_candidates',{candidates}));
         };
         result.append(preparation);
+        if(autoAddPending){autoAddPending=false;preparation.open=true;queueMicrotask(()=>{if(preparation.isConnected)load.click();});}
       }
       if(!rounds.pending)return;
       const revision=node('section'),note=node('textarea'),send=node('button','ส่งตัวเลือก / โจทย์รอบใหม่');
@@ -376,7 +379,7 @@ export const applicantMatchingScript = String.raw`
     };
     inspect.onclick=()=>perform('inspect');
     revoke.onclick=()=>{if(window.confirm('ปิดลิงก์ของผู้เลือกทุกคน? คำตอบที่ได้รับยังเก็บไว้'))perform('revoke');};
-    if(manageOnly)perform('inspect');
+    if(manageOnly||handoffFor(section))perform('inspect');
   }
 
   list.addEventListener('click', async event => {
@@ -389,13 +392,15 @@ export const applicantMatchingScript = String.raw`
     if (!start) return;
     const section = start.closest('[data-matching]');
     const panel = section.querySelector('[data-panel]');
-    const includeClosed = section.querySelector('[data-include-closed]')?.checked === true;
+    const selected=handoffFor(section);
+    const includeClosed = section.querySelector('[data-include-closed]')?.checked === true||!!selected;
     const status = node('p', 'กำลังค้นหาประกาศรับสมัคร…');
     status.setAttribute('role', 'status');
     panel.replaceChildren(status);
     start.disabled = true;
     try {
-      const {jobs,rows,linkedJob}=await matchedApplicants(section,includeClosed,text=>{status.textContent=text;},()=>panel.isConnected);
+      const {jobs,rows:allRows,linkedJob}=await matchedApplicants(section,includeClosed,text=>{status.textContent=text;},()=>panel.isConnected);
+      const rows=selected?allRows.filter(row=>row.job_id===selected.job&&selected.refs.has(row.application_ref)):allRows;
       if (!panel.isConnected) return;
       if (!jobs.size) { status.textContent = 'ยังไม่มีประกาศรับสมัครที่เข้าเงื่อนไขสำหรับคำขอประเภทนี้'; return; }
       status.textContent = rows.length
@@ -406,6 +411,7 @@ export const applicantMatchingScript = String.raw`
         const allowPresentation=section.dataset.audience==='public';
         for (const row of rows) results.append(renderMatch(row,allowPresentation));
         panel.append(node('p', 'ตรวจสเปก รูป ขอบเขตงาน ความพร้อม และยืนยันเรทกับผู้สมัครก่อนเสนอให้ลูกค้า โปรไฟล์เก่าไม่ถือว่ายังว่างโดยอัตโนมัติ'), results);
+        if(selected){status.textContent='ผ่านเข้ารอบจาก Job Board '+rows.length+' / '+selected.refs.size+' คน · '+prepareCandidateSet(panel)+' · ตรวจชื่อ รูป และสิทธิ์ก่อนสร้างลิงก์';}
         if(allowPresentation) presentationControls(section,panel,false,linkedJob);
       }
     } catch (error) {
@@ -414,4 +420,5 @@ export const applicantMatchingScript = String.raw`
       start.disabled = false;
     }
   });
+  if(handoff){const launch=()=>{const sections=[...list.querySelectorAll('[data-matching]')].filter(section=>handoffFor(section));if(sections.length!==1)return false;sections[0].querySelector('[data-start]')?.click();return true;};if(!launch()){const observer=new MutationObserver(()=>{if(launch())observer.disconnect();});observer.observe(list,{childList:true,subtree:true});}}
 })();`;
