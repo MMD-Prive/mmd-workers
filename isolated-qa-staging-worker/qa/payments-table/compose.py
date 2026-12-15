@@ -31,8 +31,11 @@ export async function trialLedger(env,subject,signal){
 """
 (out/ledger).write_text(s)
 s=(source/history).read_text().replace('=trialLedger(env,subject);','=await trialLedger(env,subject,signal);')
+s=s.replace('  const item=await projectBalance(job,db,signal,true);','''  let item;
+  try{item=await projectBalance(job,db,signal,true)}
+  catch{throw Error('qa_balance_check')}''')
 (out/history).write_text(s)
-s="import {persistSlip} from './qa-payments-table.mjs';\n"+(source/trial).read_text()
+s="import {persistSlip,readCode} from './qa-payments-table.mjs';\n"+(source/trial).read_text()
 s=s.replace("bill.intent==='pending_confirmation'","bill.intent==='pending_review'").replace('!item.review.hasProof&&item.review.due===spec.amount','item.review.hasProof&&item.review.due===0')
 s=s.replace('return {account:who.account,row,view',"""insist(row?.state==='review'&&data.table.receipt===slip.slipId);
   view.trialLabel=data.table.saved?'ดูสลิปที่บันทึกใน Payments QA':'ตรวจสลิปเดิมกับ Payments QA';
@@ -49,4 +52,8 @@ s=s.replace("(done?'':'<form","(trial.table.saved?'<p>Payments QA · บัน�
 s=s[:s.index("        '<button type=")]+"""        '<button type="submit" class="primary" name="action" value="save_qa">บันทึกสลิปเดิมใน Payments QA</button></form>')+
 """+s[s.index("      '<a class="):]
 s=s.replace('allowPaymentForm:!done','allowPaymentForm:!trial.table.saved')
+s=s.replace('const reply=status=>new Response(', "const reply=(status,code='')=>new Response(")
+s=s.replace("กรุณาตรวจรายการเดิม',{status", "กรุณาตรวจรายการเดิม'+(code?' · '+code:''),{status")
+s=s.replace('}catch{return reply(503)}','}catch(e){return reply(503,readCode(e))}')
+assert 'reply(503,readCode(e))' in s and "code?' · '" in s
 (out/trial).write_text(s)
