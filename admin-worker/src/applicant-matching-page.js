@@ -96,9 +96,11 @@ export const applicantMatchingScript = String.raw`
     const validStart=typeof source.start==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}\+07:00$/.test(source.start)&&Number.isFinite(Date.parse(source.start));
     const date=validStart?source.start.slice(0,10):job?.date,time=validStart?source.start.slice(11,16):job?.time;
     const schedule=typeof date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&typeof time==='string'&&/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time)&&Number.isFinite(Date.parse(date+'T'+time+':00+07:00'))?{date,time}:null;
+    const count=source.model_count, rate=source.rate_thb;
+    const quoted=Number.isSafeInteger(count)&&count>0&&count<=5&&Number.isSafeInteger(rate)&&rate>0&&rate*count===source.budget;
     const lines=[spec&&'สเปก · '+spec,schedule&&'วันงาน · '+schedule.date+' '+schedule.time+' (เวลาไทย)',area&&'พื้นที่ · '+area,
-      Number.isSafeInteger(source.budget)&&source.budget>0?'งบรวมลูกค้า · '+source.budget.toLocaleString('th-TH')+' บาท':''].filter(Boolean);
-    return{title:(typeof job?.title==='string'&&job.title.trim()||spec||'Selection สำหรับกลุ่มของคุณ').slice(0,120),details:lines.join('\n').slice(0,2000),schedule};
+      quoted?rate.toLocaleString('th-TH')+' บาท × '+count+' คน = '+source.budget.toLocaleString('th-TH')+' บาท':Number.isSafeInteger(source.budget)&&source.budget>0?'งบรวมลูกค้า · '+source.budget.toLocaleString('th-TH')+' บาท':''].filter(Boolean);
+    return{title:(typeof job?.title==='string'&&job.title.trim()||spec||'Selection สำหรับกลุ่มของคุณ').slice(0,120),details:lines.join('\n').slice(0,2000),schedule,selectionLimit:quoted?count:3};
   }
   const when=value=>value&&Number.isFinite(Date.parse(value))?new Date(value).toLocaleString('th-TH',{timeZone:'Asia/Bangkok',dateStyle:'medium',timeStyle:'short'}):'ยังไม่ระบุ';
   const localTime=value=>value&&Number.isFinite(Date.parse(value))?new Date(Date.parse(value)+7*60*60*1000).toISOString().slice(0,16):'';
@@ -191,7 +193,7 @@ export const applicantMatchingScript = String.raw`
     const initial=preparationBrief(section,linkedJob);
     const title=node('input');title.maxLength=120;title.value=initial.title;
     const details=node('textarea');details.maxLength=2000;details.value=initial.details;details.placeholder='สเปก · จำนวนคนที่ต้องการ · วันเวลา · พื้นที่ · งบประมาณ · เงื่อนไขที่ทุกคนต้องใช้เลือก';
-    const limit=node('select');for(let n=1;n<=5;n++){const opt=node('option',String(n)+' คนต่อผู้เลือก');opt.value=String(n);opt.selected=n===3;limit.append(opt);}
+    const limit=node('select');for(let n=1;n<=5;n++){const opt=node('option',String(n)+' คนต่อผู้เลือก');opt.value=String(n);opt.selected=n===initial.selectionLimit;limit.append(opt);}
     const count=node('select');for(let n=1;n<=5;n++){const opt=node('option',String(n)+' คน');opt.value=String(n);count.append(opt);}
     const people=node('div');people.className='curated-people';
     const primaryGroup='curated-primary-'+crypto.randomUUID();
@@ -233,7 +235,7 @@ export const applicantMatchingScript = String.raw`
       for(const invite of invitations){
         if(/^https:\/\/mmdbkk\.com\/partner\/models\?curated=selection#p=[a-f0-9]{32}&u=[a-f0-9]{32}&t=[A-Za-z0-9_-]{43}$/.test(invite.url||''))invitationMap.set(invite.participant_id,invite);
       }
-      links.replaceChildren(node('h4','ลิงก์สำหรับส่งให้แต่ละคน'),node('p','ทุกลิงก์เปิดชุดโมเดลเดียวกัน · ส่งให้ตรงกับชื่อบนลิงก์ หากต้องออกลิงก์ใหม่ ลิงก์เดิมของคนนั้นจะหยุดใช้'));
+      links.replaceChildren(node('h4','ลิงก์สำหรับส่งให้แต่ละคน'),node('p','ทุกลิงก์เปิดชุดโมเดลเดียวกัน · ใช้ปุ่มคัดลอกลิงก์เท่านั้น ที่อยู่บนเบราว์เซอร์หลังเปิดจะไม่มีรหัสเข้าชม · หากออกลิงก์ใหม่ ลิงก์เดิมของคนนั้นจะหยุดใช้'));
       for(const invite of invitationMap.values()){
         const row=node('div');row.className='curated-person';
         const link=node('a',invite.label+' · เปิด Presentation');link.href=invite.url;link.target='_blank';link.rel='noopener noreferrer';link.dataset.link='true';

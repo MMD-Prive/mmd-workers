@@ -309,13 +309,45 @@ function continuationUrl(source) {
   return url.toString();
 }
 
+// Only a dedicated Model channel is eligible. Never use the customer OA or
+// retry an ambiguous Events send via a second channel token.
+function modelLineTransport(env) {
+  if (clean(env.MODEL_LINE_CHANNEL_ACCESS_TOKEN,5000)) return 'local';
+  if (env.EVENTS_WORKER?.fetch && clean(env.AUTH_SERVICE_ADMIN_TO_EVENTS || env.CONFIRM_KEY,5000)) return 'events';
+  return null;
+}
+
+async function viaModelEvents(env, input, source, recipient) {
+  const {title, date, time} = source.job || {};
+  const body = {
+    kind:source.kind, model_record_id:source.model_record_id, recipient_hash:recipient,
+    event_id:input.finalization_id, transfer_id:input.transfer_id, job_id:source.reference.job_id,
+    application_ref:source.reference.application_ref, title:clean(title,160), date:clean(date,80), time:clean(time,80),
+    ...(source.kind === 'selected' ? {} : {url:source.url}),
+  };
+  try {
+    const result = await env.EVENTS_WORKER.fetch(new Request('https://events-worker.internal/__internal/model/job-board/line', {
+      method:'POST', redirect:'error', signal:AbortSignal.timeout(16000),
+      headers:{'content-type':'application/json','x-mmd-service-caller':'admin-worker',
+        'x-internal-token':clean(env.AUTH_SERVICE_ADMIN_TO_EVENTS || env.CONFIRM_KEY,5000)},
+      body:JSON.stringify(body),
+    }));
+    const data = await result.json().catch(()=>null);
+    if (result.ok && data?.ok === true && data.status === 'sent') return 'sent';
+    if (data?.ok === false && /^(contact_unverified|line_http_[45][0-9]{2}|line_runtime_unavailable|invalid_notice)$/.test(data.status)) return data.status;
+    return [401,403,404].includes(result.status) ? 'line_runtime_unavailable' : 'line_uncertain';
+  } catch { return 'line_uncertain'; }
+}
+
+const retryLine = status => status === 'line_uncertain' || /^line_http_(429|5[0-9]{2})$/.test(status);
+
 async function notifyRelease(env, input, source) {
   const id = sourceModelId(source.row);
   if (!id) return { ok: true, delivery: 'contact_unverified', manual_followup_required: true };
   const model = await readModel(env, id), lineId = modelLineId(env, model);
   if (await selectedRecipient(env, source.proof, id, lineId)) return { ok: true, delivery: 'selected_in_final', manual_followup_required: false };
   if (!/^U[0-9a-f]{32}$/i.test(lineId)) return { ok: true, delivery: 'contact_unverified', manual_followup_required: true };
-  if (!clean(env.MODEL_LINE_CHANNEL_ACCESS_TOKEN || env.LINE_CHANNEL_ACCESS_TOKEN,5000)) return {ok:true,delivery:'manual_review',manual_followup_required:true,reason:'model_line_transport_unavailable'};
+  if (!modelLineTransport(env)) return {ok:true,delivery:'manual_review',manual_followup_required:true,reason:'model_line_transport_unavailable'};
   const url = continuationUrl(source);
   const payload = { transfer_id: input.transfer_id, finalization_id: input.finalization_id, model_record_id: id,
     recipient_hash: await notificationDigest(lineId), continuation_url_hash: await notificationDigest(url) };
@@ -357,10 +389,18 @@ async function deliverRelease(env, journal) {
   const model = await readModel(env, id), lineId = modelLineId(env, model);
   if (await selectedRecipient(env, source.proof, id, lineId)) return { ok: true, result: { delivery: 'selected_in_final', suppressed: true } };
   if (!/^U[0-9a-f]{32}$/i.test(lineId) || await notificationDigest(lineId) !== journal.payload.recipient_hash) return { ok: false, retryable: false, error: 'curated_recipient_changed' };
-  const token = clean(env.MODEL_LINE_CHANNEL_ACCESS_TOKEN || env.LINE_CHANNEL_ACCESS_TOKEN, 5000);
-  if (!token) return { ok: false, error: 'model_line_transport_unavailable' };
+  const transport = modelLineTransport(env);
+  if (!transport) return { ok: false, error: 'model_line_transport_unavailable' };
   const url = continuationUrl(source);
   if (await notificationDigest(url) !== journal.payload.continuation_url_hash) return { ok: false, retryable: false, error: 'curated_invitation_changed' };
+  if (transport === 'events') {
+    const status = await viaModelEvents(env, input, {
+      kind:'released', model_record_id:id, reference:source.prefill, url,
+      job:{title:source.prefill.job_title, date:source.prefill.job_date, time:source.prefill.job_time},
+    }, journal.payload.recipient_hash);
+    return {ok:status === 'sent', retryable:retryLine(status), error:status === 'sent' ? null : status};
+  }
+  const token = clean(env.MODEL_LINE_CHANNEL_ACCESS_TOKEN,5000);
   const hash = journal.id;
   const retryKey = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-8${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
   const title = clean(source.prefill.job_title, 160);
@@ -434,7 +474,7 @@ async function statusOps(env, source, lineStatus, action, modelTelegram) {
   } catch { return {ok:false,status:'telegram_uncertain',uncertain:true}; }
 }
 
-async function statusTelegramModel(env, source) {
+async function statusTelegramModel(env, source, transferId) {
   const id = clean(source.telegram?.id, 40);
   if (!/^[1-9][0-9]{4,19}$/.test(id) || !['telegram_bot_private_start','canonical_model_binding'].includes(source.telegram?.verification)) return 'contact_unverified';
   if (source.telegram.verification === 'canonical_model_binding') {
@@ -446,7 +486,7 @@ async function statusTelegramModel(env, source) {
   if (source.kind !== 'selected') {
     let url; try { url=new URL(source.url); } catch {return 'link_unavailable';}
     const target = source.kind === 'tbc' ? '/public/api/jobs/curated-queue/' + source.event_id + '/' : '/public/api/jobs/curated/';
-    if (url.origin !== 'https://sigil.mmdbkk.com' || !url.pathname.startsWith(target) || !url.hash.startsWith('#t=')) return 'link_unavailable';
+    if (url.origin !== 'https://sigil.mmdbkk.com' || url.username || url.password || url.search || url.pathname !== target + transferId || !/^#t=[\w.-]+$/.test(url.hash)) return 'link_unavailable';
   }
   const router=env.TELEGRAM_ROUTER, token=clean(env.AUTH_SERVICE_ADMIN_TO_TELEGRAM,5000);
   if (!router?.fetch || !token) return 'telegram_not_configured';
@@ -465,19 +505,32 @@ async function deliverStatus(env, journal, checkpoint) {
   try { source = await readStatusAuthority(env, input); }
   catch (error) { if (error.status === 410) return {ok:true,result:{delivery:'expired',manual_followup_required:false}};
     return {ok:false,error:error.code || 'curated_status_authority_unavailable'}; }
+  // Release identity and eligibility must be settled before notifying either channel.
+  if (source.kind === 'released') {
+    if (source.release_delivery === 'selected_in_final') return {ok:true,result:{delivery:'expired',manual_followup_required:false}};
+    if (!source.release_delivery || source.release_delivery === 'pending') return {ok:false,error:'curated_release_pending'};
+  }
+  // Telegram is independent of LINE, including when LINE will need a retry.
+  let modelTelegram=journal.state?.modelTelegram;
+  if (!modelTelegram) {
+    // Telegram has no retry key. Checkpoint before attempting; uncertain sends go to Owner review, not duplicate DMs.
+    if (input.action !== 'notify_availability' && source.telegram) {
+      await checkpoint({...journal.state,modelTelegram:'telegram_uncertain'});
+      modelTelegram=await statusTelegramModel(env,source,input.transfer_id);
+    } else modelTelegram='not_attempted';
+    await checkpoint({...journal.state,modelTelegram});
+    journal.state={...journal.state,modelTelegram};
+  }
   let line = journal.state?.line || null;
   if (!line) {
     if (input.action === 'notify_availability') line = 'response_recorded';
-    else if (source.kind === 'released') {
-      if (source.release_delivery === 'selected_in_final') return {ok:true,result:{delivery:'expired',manual_followup_required:false}};
-      if (!source.release_delivery || source.release_delivery === 'pending') return {ok:false,error:'curated_release_pending'};
-      line = source.release_delivery;
-    } else if (!source.model_record_id) line = 'contact_unverified';
+    else if (source.kind === 'released') line = source.release_delivery;
+    else if (!source.model_record_id) line = 'contact_unverified';
     else {
       const model = await readModel(env, source.model_record_id), to = modelLineId(env, model);
-      const token = clean(env.MODEL_LINE_CHANNEL_ACCESS_TOKEN || env.LINE_CHANNEL_ACCESS_TOKEN,5000);
+      const transport = modelLineTransport(env);
       if (!/^U[0-9a-f]{32}$/i.test(to)) line = 'contact_unverified';
-      else if (!token) line = 'line_runtime_unavailable';
+      else if (!transport) line = 'line_runtime_unavailable';
       else {
         if (source.kind === 'tbc') {
           const url = new URL(source.url || 'https://invalid.invalid');
@@ -488,27 +541,23 @@ async function deliverStatus(env, journal, checkpoint) {
         if (journal.state?.recipient && journal.state.recipient !== recipient) return {ok:false,retryable:false,error:'curated_recipient_changed'};
         await checkpoint({...journal.state,recipient});
         journal.state = {...journal.state,recipient};
-        const hash = journal.id, retryKey = hash.slice(0,8)+'-'+hash.slice(8,12)+'-4'+hash.slice(13,16)+'-8'+hash.slice(17,20)+'-'+hash.slice(20,32);
-        const response = await fetch('https://api.line.me/v2/bot/message/push',{method:'POST',
-          headers:{authorization:'Bearer '+token,'content-type':'application/json','x-line-retry-key':retryKey},
-          body:JSON.stringify({to,messages:[{type:'text',text:statusLineText(source)}]}),signal:AbortSignal.timeout(8000)});
-        if (response.ok || response.status === 409 && response.headers.has('x-line-accepted-request-id')) line = 'sent';
-        else if (response.status >= 400 && response.status < 500 && response.status !== 429) line = 'line_http_'+response.status;
-        else return {ok:false,error:'line_http_'+response.status};
+        if (transport === 'events') {
+          line = await viaModelEvents(env, input, source, recipient);
+          if (retryLine(line)) return {ok:false,error:line};
+        } else {
+          const token = clean(env.MODEL_LINE_CHANNEL_ACCESS_TOKEN,5000);
+          const hash = journal.id, retryKey = hash.slice(0,8)+'-'+hash.slice(8,12)+'-4'+hash.slice(13,16)+'-8'+hash.slice(17,20)+'-'+hash.slice(20,32);
+          const response = await fetch('https://api.line.me/v2/bot/message/push',{method:'POST',
+            headers:{authorization:'Bearer '+token,'content-type':'application/json','x-line-retry-key':retryKey},
+            body:JSON.stringify({to,messages:[{type:'text',text:statusLineText(source)}]}),signal:AbortSignal.timeout(8000)});
+          if (response.ok || response.status === 409 && response.headers.has('x-line-accepted-request-id')) line = 'sent';
+          else if (response.status >= 400 && response.status < 500 && response.status !== 429) line = 'line_http_'+response.status;
+          else return {ok:false,error:'line_http_'+response.status};
+        }
       }
     }
     await checkpoint({...journal.state,line});
     journal.state = {...journal.state,line};
-  }
-  let modelTelegram=journal.state?.modelTelegram;
-  if (!modelTelegram) {
-    // Telegram has no retry key. Checkpoint before attempting; uncertain sends go to Owner review, not duplicate DMs.
-    if (!['sent','response_recorded'].includes(line) && source.telegram) {
-      await checkpoint({...journal.state,modelTelegram:'telegram_uncertain'});
-      modelTelegram=await statusTelegramModel(env,source);
-    } else modelTelegram='not_attempted';
-    await checkpoint({...journal.state,modelTelegram});
-    journal.state={...journal.state,modelTelegram};
   }
   if (!journal.state?.telegram) {
     const ops = await statusOps(env, source, line, input.action, modelTelegram);
@@ -516,5 +565,5 @@ async function deliverStatus(env, journal, checkpoint) {
     await checkpoint({...journal.state,telegram:'sent'});
   }
   const manual = !['sent','response_recorded'].includes(line) && modelTelegram!=='sent';
-  return {ok:true,result:{delivery:manual?'manual_review':'sent',manual_followup_required:manual,line_status:line,telegram_status:'sent',model_telegram_status:modelTelegram}};
+  return {ok:true,result:{delivery:manual?'manual_review':'sent',manual_followup_required:manual || !['sent','not_attempted'].includes(modelTelegram),line_status:line,telegram_status:'sent',model_telegram_status:modelTelegram}};
 }

@@ -60,6 +60,9 @@ export async function handleJobBoardTelegramBridge(request, env, input, { readMo
       return json({ ok: false, error: /^[a-z_]+$/.test(result?.error || "") ? result.error : "telegram_verification_unavailable" },
         response.status >= 400 ? response.status : 502);
     }
-    return json({ ok: true, state: result.state, telegram_verified: true, newly_verified: result.newly_verified === true });
+    const notifyTeam = result.newly_verified === true && result.state === "verified" &&
+      /^JOB-[A-Za-z0-9_-]{3,90}$/.test(result.job_id || "") && /^APP-[A-Za-z0-9_-]{3,90}$/.test(result.application_ref || "");
+    return json({ ok: true, state: result.state, telegram_verified: true, newly_verified: result.newly_verified === true,
+      ...(notifyTeam ? { job_id:result.job_id, application_ref:result.application_ref } : {}) });
   } catch { return json({ ok: false, error: "telegram_verification_unavailable" }, 503); }
 }

@@ -28,13 +28,26 @@ export async function handleJobBoardTelegramStart({ update, message, chatId, sta
   const verified = result?.ok === true && result.telegram_verified === true && ["verified", "already_verified"].includes(result.state);
   if (verified && result.newly_verified !== true) return { ...resultBase, ok: true, code_status: "already_verified" };
   const text = verified
-    ? "ยืนยันช่องทาง Telegram สำหรับรับแจ้งผลประกาศนี้แล้วครับ\nกลับไปหน้าเว็บเดิมที่ส่งงาน แล้วกด ‘ตรวจสถานะ Telegram’ ได้เลย\nรูปและข้อมูลที่ส่งไว้ยังอยู่ครบ"
+    ? "ยืนยันช่องทาง Telegram สำหรับรับแจ้งผลประกาศนี้แล้วครับ\nผลคัดเลือกและคำขอเช็กคิวจะแจ้งในแชตนี้ แม้คุณมี LINE แล้ว\nกลับไปหน้าเว็บเดิมที่ส่งงานเพื่อตรวจสถานะได้เลย ยังไม่ใช่การยืนยันงานครับ"
     : result?.error === "telegram_verification_expired" || result?.error === "telegram_verification_superseded"
       ? "ลิงก์ยืนยัน Telegram หมดอายุแล้วครับ กลับไปหน้าเว็บเดิมที่ส่งงานเพื่อขอลิงก์ใหม่ได้เลย"
       : result?.error === "telegram_contact_already_verified" || result?.error === "telegram_contact_conflict"
         ? "ประกาศนี้ยืนยันช่องทางรับแจ้งผลไว้แล้วครับ ระบบจะไม่เปลี่ยนบัญชีเดิมอัตโนมัติ"
         : "ยังยืนยันช่องทาง Telegram ไม่สำเร็จครับ กลับไปหน้าเว็บเดิมที่ส่งงาน แล้วลองตรวจสถานะอีกครั้งได้เลย";
-  const telegram = await sendTelegramMessage({ chat_id: telegramChatId, text, disable_web_page_preview: true }, env);
+  const deliver = async payload => {
+    try { return await sendTelegramMessage({ ...payload, disable_web_page_preview: true }, env); }
+    catch { return { ok:false }; }
+  };
+  const chat = String(env.TELEGRAM_CHAT_ID || "").trim(), thread = Number(env.TG_THREAD_CONFIRM);
+  const notifyTeam = verified && result.state === "verified" && result.newly_verified === true &&
+    /^JOB-[A-Za-z0-9_-]{3,90}$/.test(result.job_id || "") && /^APP-[A-Za-z0-9_-]{3,90}$/.test(result.application_ref || "") &&
+    /^-[0-9]+$/.test(chat) && Number.isSafeInteger(thread) && thread > 0;
+  const [telegram, team] = await Promise.all([
+    deliver({ chat_id: telegramChatId, text }),
+    notifyTeam ? deliver({ chat_id: chat, message_thread_id: thread,
+      text: "Job Board · Model ยืนยัน Telegram แล้ว\n" + result.job_id + "\n" + result.application_ref +
+        "\nhttps://mmdbkk.com/internal/admin/jobs/job-board?job_id=" + result.job_id }) : null,
+  ]);
   return { ...resultBase, ok: verified, code_status: verified ? "verified" : /^[a-z_]+$/.test(result?.error || "") ? result.error : "verification_unavailable",
-    telegram: { ok: telegram?.ok === true } };
+    telegram: { ok: telegram?.ok === true }, ...(team ? {team_notified:team.ok===true} : {}) };
 }

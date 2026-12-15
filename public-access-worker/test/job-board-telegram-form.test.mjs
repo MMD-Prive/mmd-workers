@@ -97,7 +97,7 @@ test("compiled form offers optional Telegram only after successful submission an
     assert.deepEqual(f.nav, []);
     connected = true;
     f.dom.window.dispatchEvent(new f.dom.window.Event("focus"));
-    await settle(() => f.q("[data-telegram-start]").hidden);
+    await settle(() => f.q("[data-telegram-start]").hidden && !f.q("[data-telegram-check]").disabled);
     assert.equal(f.q("[data-telegram-status]").textContent, "ยืนยันช่องทาง Telegram แล้ว · @fixture_person");
     assert.equal(f.q("[data-telegram-open]").hasAttribute("href"), false);
     assert.equal(f.calls.filter(call => call.url.endsWith("/submit")).length, 1);

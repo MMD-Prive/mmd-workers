@@ -1,5 +1,7 @@
 import { resolveJobBoardEntryMode } from "../../shared/job-board-entry-mode.mjs";
 
+import { runChannelCheck } from "./job-board-channel-check.js";
+
 export const ADMIN_JOB_BOARD_PUBLISH_PATH = "/v1/admin/job-board/publish";
 const CUSTOMER_GENDERS = new Set(["male", "female", "couple", "mixed", "unspecified"]);
 
@@ -91,7 +93,7 @@ const JOB_BOARD_CLOSE_PATH = /^\/v1\/admin\/jobs\/broadcast\/([A-Za-z0-9][A-Za-z
 const OWNER_REVIEW_PATH = /^\/v1\/admin\/jobs\/broadcast\/([A-Za-z0-9][A-Za-z0-9_-]{2,99})\/owner-review$/;
 const SCREENING_PATH = /^\/v1\/admin\/jobs\/broadcast\/([A-Za-z0-9][A-Za-z0-9_-]{2,99})\/candidates\/([A-Za-z0-9][A-Za-z0-9_-]{2,99})\/screening$/;
 export function isAdminBroadcastReadRequest(path, method) {
-  return method === "POST" && (OWNER_REVIEW_PATH.test(path) || SCREENING_PATH.test(path)) || method === "GET" && (path === ADMIN_BROADCAST_READ_PREFIX || path.startsWith(`${ADMIN_BROADCAST_READ_PREFIX}/`));
+  return method === "POST" && (path === ADMIN_BROADCAST_READ_PREFIX + "/channel-check" || OWNER_REVIEW_PATH.test(path) || SCREENING_PATH.test(path)) || method === "GET" && (path === ADMIN_BROADCAST_READ_PREFIX || path.startsWith(`${ADMIN_BROADCAST_READ_PREFIX}/`));
 }
 export function isAdminJobBoardEntryModeRequest(path, method) {
   return method === "POST" && ENTRY_MODE_PATH.test(path);
@@ -162,6 +164,7 @@ export async function handleAdminBroadcastRead(request, env, actor) {
   const url = new URL(request.url);
   const suffix = url.pathname.slice(ADMIN_BROADCAST_READ_PREFIX.length);
   if (request.method === "POST") {
+    if (suffix === "/channel-check") return runChannelCheck(request, env, actor);
     const match = OWNER_REVIEW_PATH.exec(url.pathname);
     const screening = SCREENING_PATH.exec(url.pathname);
     if (!match && !screening) return json({ok:false,error:"not_found"},404);

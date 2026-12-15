@@ -176,7 +176,8 @@ export async function handleJobBoardTelegramConsume(request, env) {
   if (!matchesSession(pending, scope) || pending.token_hash !== hash) fail("telegram_verification_superseded", 409);
   const result = await saveContact(env, scope, { telegram_user_id: input.telegram_user_id, telegram_username: username(input.telegram_username),
     verified_at: new Date().toISOString(), verification: "telegram_bot_private_start", challenge_hash: hash });
-  return json({ ok: true, state: result.created ? "verified" : "already_verified", telegram_verified: true, newly_verified: result.created });
+  return json({ ok: true, state: result.created ? "verified" : "already_verified", telegram_verified: true, newly_verified: result.created,
+    ...(result.created ? { job_id: scope.jobId, application_ref: scope.applicationRef } : {}) });
 }
 
 export async function syncJobBoardTelegramContact(env, context) {
@@ -198,7 +199,26 @@ export async function withJobBoardTelegramContact(env, application) {
     const object = await store.get(contactKey(application.job_id, application.application_ref));
     saved = object ? JSON.parse(await object.text()) : null;
   } catch { return application; }
-  if (!validContact(saved, application.job_id, application.application_ref)) return application;
+  if (!validContact(saved, application.job_id, application.application_ref)) {
+    if (saved || application.form_version !== "job-interest-short-v1" || application.submission_status !== "submitted" ||
+        typeof store.list !== "function") return application;
+    // Older attempts are keyed by actor hash. Only expose a scoped status, never the private challenge.
+    try {
+      const prefix = ROOT + "/telegram-contact-sessions/" + application.job_id + "/" + application.application_ref + "/";
+      const page = await store.list({prefix, limit: 2});
+      if (page.truncated || page.objects?.length !== 1) return application;
+      const key = page.objects[0].key;
+      const actorHash = key.slice(prefix.length, -5);
+      const scope = { jobId: application.job_id, applicationRef: application.application_ref, actorHash };
+      if (!HASH.test(actorHash) || key !== sessionKey(scope)) return application;
+      const session = JSON.parse(await (await store.get(key)).text());
+      if (!matchesSession(session, scope)) return application;
+      return { ...application, notification_contact: { ...application.notification_contact, telegram: {
+        verified: false, state: Date.parse(session.expires_at) > Date.now() ? "pending" : "expired",
+        started_at: session.created_at, expires_at: session.expires_at,
+      } } };
+    } catch { return application; }
+  }
   return { ...application, notification_contact: { ...application.notification_contact, telegram: {
     verified: true, telegram_user_id: saved.telegram_user_id, telegram_username: username(saved.telegram_username) || null,
     verified_at: saved.verified_at, verification: saved.verification,
