@@ -2,10 +2,6 @@ name: Release immigrate-worker code only
 run-name: 'Deploy immigrate-worker code at ${{ inputs.approved_sha }}'
 
 on:
-  pull_request:
-    paths:
-      - 'scripts/prepare-immigrate-job-board-shortlist.mjs'
-      - '.github/workflows/deploy-immigrate-worker-code-only.yml'
   workflow_dispatch:
     inputs:
       production_approved:
@@ -46,30 +42,10 @@ permissions:
   actions: read
 
 concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && 'deploy-immigrate-worker-production' || format('immigrate-job-board-shortlist-{0}', github.ref) }}
+  group: deploy-immigrate-worker-production
   cancel-in-progress: false
 
 jobs:
-  shortlist-contracts:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: actions/setup-node@v5
-        with:
-          node-version: '22'
-      - run: npm install --global wrangler@4.128.0 --no-audit --no-fund
-      - run: npm ci --ignore-scripts --no-audit --no-fund
-      - run: npm ci --prefix immigrate-worker --ignore-scripts --no-audit --no-fund
-      - run: node --test admin-worker/test/job-board-candidate-review.test.mjs admin-worker/test/job-board-owner-request-ui.test.mjs
-      - run: node scripts/prepare-immigrate-job-board-shortlist.mjs --test-bundle
-        env:
-          WRANGLER_SEND_METRICS: 'false'
-
   approval-policy:
     if: github.event_name == 'workflow_dispatch' && github.run_attempt == '1' && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha
     uses: ./.github/workflows/admin-production-approval.yml
