@@ -314,6 +314,21 @@ export const applicantMatchingScript = String.raw`
       const open=item.state==='active'&&item.request_active!==false&&Date.parse(item.expires_at)>Date.now();
       status.textContent=item.finalization?'ลูกค้า Final แล้ว · ดูผลการเลือกที่ยืนยันแล้ว':open?'ชุดเสนอ '+item.models.length+' โมเดล'+(item.can_prepare_candidates===true?' · แก้รายชื่อได้ก่อนเริ่มเลือก':''):'ปิดหรือหมดอายุแล้ว · ยังดูคำตอบที่ได้รับได้';
       form.hidden=true;prepare.hidden=true;generate.hidden=true;
+      const picked=handoffFor(section);
+      if(!manageOnly&&picked&&item.state==='revoked'&&item.can_reissue===true&&item.source_job_id===picked.job){
+        const issue=node('button','ออกลิงก์ใหม่จากผู้ผ่านเข้ารอบ');
+        issue.type='button';issue.className='curated-primary';issue.dataset.curatedReissue='true';
+        issue.onclick=()=>{
+          const candidates=selectedCandidates(panel),error=candidateError(candidates);
+          if(error){status.textContent=error;return;}
+          const refs=new Set(candidates.map(c=>c.application_ref));
+          if(refs.size!==picked.refs.size||candidates.length!==refs.size||candidates.some(c=>c.job_id!==picked.job||!picked.refs.has(c.application_ref))){
+            status.textContent='ตรวจรายชื่อและเลือกรูปให้ครบทุกคนที่ผ่านเข้ารอบ';return;
+          }
+          if(window.confirm('ออกลิงก์ใหม่สำหรับ '+candidates.length+' คน โดยใช้โจทย์ ราคา และกำหนดตอบเดิม? ลิงก์เก่าจะยังปิดอยู่'))perform('reissue',{expected_revision:item.revision,candidates});
+        };
+        result.append(node('p','ใช้โจทย์ ราคา และกำหนดตอบเดิม · ลิงก์เดิมยังปิดอยู่'),issue);
+      }
       const total=item.summary?.total||item.participants?.length||0,submitted=item.summary?.submitted||0;
       result.append(node('h4',item.brief?.title||'ผลการเลือก'),node('p','ส่งแล้ว '+submitted+' / '+total+' คน · ยังรอ '+(total-submitted)+' คน'),node('small','ลิงก์หมดอายุ '+when(item.expires_at)+' (เวลาไทย)'));
       const models=node('details'),modelList=node('ol');models.dataset.curatedModels='true';
@@ -384,7 +399,7 @@ export const applicantMatchingScript = String.raw`
         // Keep an operation ID only while its result is uncertain. A later
         // intentional return to a prior deadline must be a new operation.
         for(const [key,id] of operationIds)if(id===payload.operation_id)operationIds.delete(key);
-        show(data.item);if(data.invitations)showInvitations(data.invitations);if(action==='revoke'){invitationMap.clear();links.replaceChildren();}
+        if(action==='reissue'){invitationMap.clear();links.replaceChildren();}show(data.item);if(data.invitations)showInvitations(data.invitations);if(action==='revoke'){invitationMap.clear();links.replaceChildren();}
       }
       catch(error){status.textContent=error.message;}
       finally{busy=false;for(const b of area.querySelectorAll('button'))b.disabled=false;revoke.disabled=!currentItem||currentItem.state!=='active';}

@@ -2505,3 +2505,46 @@ test("owner swaps or removes models from the same unstarted presentation; links,
   assert.equal((await jsonResponse(await ownerUpdate(f,updated.item,"prepare_candidates",{operation_id:"fixture-locked-removal",candidates:[extra],remove_model_ids:[updated.item.models[0].id]}),409)).error,"preparation_closed");
   assert.equal(f.finalizationAuthority.requests.length,0);assert.equal(f.paymentAuthority.requests.length,0);
 });
+
+test("revoked untouched job issue can be replaced once with twelve reviewed profiles and the original brief", async () => {
+  const f = await fixture(); bindOwnerRequest(f);
+  const old = await create(f, {participants: f.participants.slice(0,1), candidates: f.specs.slice(0,1),
+    deadlines:{friend_selection_at:new Date(Date.now()+3600000).toISOString(), customer_return_at:new Date(Date.now()+7200000).toISOString()}});
+  const reissue = (extra={}) => f.owner({action:"reissue", record_id:RECORD, expected_revision:2, candidates:f.specs, ...extra});
+  assert.equal((await reissue()).status,409);
+  const revoked = await jsonResponse(await f.owner({action:"revoke",record_id:RECORD}));
+  assert.equal(revoked.item.can_reissue,true);
+  const original = await storedFor(f,old.links[0].id);
+  assert.equal((await f.generate()).status,409);
+  assert.equal((await reissue({expected_revision:1})).status,409);
+  assert.equal((await reissue({candidates:[{...f.specs[0],guest_share:false}]})).status,403);
+  assert.equal((await reissue({candidates:[{...f.specs[0],job_id:"JOB-ELSE"}]})).status,409);
+  const candidates=[];
+  for(let i=0;i<12;i++) candidates.push(await addCandidate(f,i));
+  const results=await Promise.all([reissue({candidates,brief:{},participants:[],deadlines:{}}),reissue({candidates})]);
+  assert.deepEqual(results.map(r=>r.status).sort(),[201,409]);
+  const fresh=await jsonResponse(results.find(r=>r.status===201),201);
+  assert.equal(fresh.item.models.length,12);
+  assert.equal(fresh.item.revision,3);
+  assert.equal(fresh.item.selectionVersion,2);
+  assert.deepEqual(fresh.item.brief,old.item.brief);
+  assert.deepEqual(fresh.item.deadlines,old.item.deadlines);
+  assert.deepEqual(fresh.item.jobSchedule,old.item.jobSchedule);
+  assert.equal(fresh.item.expires_at,old.item.expires_at);
+  assert.equal(fresh.invitations.length,1);
+  const link=invitationDetails(fresh.invitations[0]);
+  assert.notEqual(link.token,old.links[0].token);
+  assert.equal((await f.participant(link.id,old.links[0].token,"view")).status,410);
+  await viewFor(f,link);
+  assert.deepEqual(await (await f.bucket.get("partner-shortlists/v1/curated/history/"+link.id+"/2.json")).json(),original);
+  assert.equal((await reissue()).status,409);
+});
+
+test("revoking after customer activity never offers reissue", async () => {
+  const f=await fixture(); bindOwnerRequest(f);
+  const old=await create(f,{participants:f.participants.slice(0,1)});
+  await jsonResponse(await saveFor(f,old.links[0],await viewFor(f,old.links[0])));
+  const revoked=await jsonResponse(await f.owner({action:"revoke",record_id:RECORD}));
+  assert.equal(revoked.item.can_reissue,undefined);
+  assert.equal((await f.owner({action:"reissue",record_id:RECORD,expected_revision:revoked.item.revision,candidates:f.specs})).status,409);
+});

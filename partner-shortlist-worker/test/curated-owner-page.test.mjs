@@ -62,6 +62,7 @@ async function ownerDom({closed=false,item=null,matches=[{job_id:'JOB-ONE',appli
    assert.equal(u.pathname,'/v1/admin/model-selections/curated');calls.push(body||{action:'inspect'});
    if(!body)return Response.json({ok:true,item});
    if(failOnce===body.action||failOnce?.action===body.action){const failure=typeof failOnce==='string'?{error:'temporary_unavailable',status:503}:failOnce;failOnce=null;return Response.json({ok:false,error:failure.error},{status:failure.status});}
+   if(body.action==='reissue')return Response.json({ok:true,item:{...item,state:'active',can_reissue:false,revision:3}});
    if(body.action==='generate'){
     generated=body;item={presentation_id:PID,state:'active',request_active:true,can_prepare_candidates:true,expires_at:'2030-12-18T05:00:00Z',selectionVersion:1,jobSchedule:body.job_schedule?{date:body.job_schedule.date,time:body.job_schedule.time,endTime:body.job_schedule.end_time||null,timeZone:'Asia/Bangkok',source:'owner'}:null,deadlines:{friendSelectionAt:body.deadlines?.friend_selection_at,customerReturnAt:body.deadlines?.customer_return_at},revisionRounds:{used:0,limit:2,pending:null},brief:body.brief,models:body.candidates.map((c,i)=>({id:(i+1).toString(16).repeat(32),name:c.display_name,job_id:c.job_id,application_ref:c.application_ref,slots:c.slots})),participants:body.participants.map((p,i)=>({id:String(i+3).repeat(32),...p,status:'pending',revision:0,response:null})),summary:{total:body.participants.length,submitted:0,pending:body.participants.length,ranking:[]}};
     return Response.json({ok:true,item,invitations:item.participants.map((p,i)=>({participant_id:p.id,label:p.label,url:ORIGIN+'/partner/models?curated=selection#p='+PID+'&u='+p.id+'&t='+String.fromCharCode(65+i).repeat(43)}))});
@@ -560,5 +561,25 @@ test('existing Job Board Presentation allows replacing a prior model without a n
   assert.deepEqual(body.remove_model_ids,[MID]);assert.equal(body.candidates.length,1);
   assert.equal(f.item.presentation_id,PID);assert.equal(f.item.models.length,1);assert.notEqual(f.item.models[0].id,MID);
   assert.equal(f.calls.some(c=>c.action==='generate'),false);assert.deepEqual(f.errors,[]);
+ }finally{f.dom.window.close();}
+});
+
+test('reissue requires the full reviewed Job Board selection and never resubmits the brief',async()=>{
+ const item=existingSelection({state:'revoked',source_job_id:'JOB-ONE',revision:2,can_reissue:true});
+ const hash='#'+new URLSearchParams([['jb_job','JOB-ONE'],['jb_record',RECORD],['jb_ref','APP-TWO'],['jb_ref','APP-THREE']]);
+ const f=await ownerDom({sourceJob:'JOB-ONE',matches:threeMatches,hash,item});try{
+  await until(()=>f.document.querySelector('[data-curated-reissue]'));
+  const issue=f.document.querySelector('[data-curated-reissue]');
+  issue.click();assert.equal(f.calls.length,1);
+  const rows=[...f.document.querySelectorAll('[data-curated-candidate]')];
+  rows.forEach(row=>approveCandidate(row));
+  const photo=rows[1].querySelector('[data-curated-slot]:checked');
+  photo.click();issue.click();assert.equal(f.calls.length,1);
+  photo.click();issue.click();
+  await until(()=>f.calls.length===2&&!f.document.querySelector('[data-curated-reissue]'));
+  const next=f.calls[1];assert.equal(next.action,'reissue');assert.equal(next.expected_revision,2);
+  assert.deepEqual(next.candidates.map(c=>c.application_ref),['APP-TWO','APP-THREE']);
+  assert.equal(next.brief,undefined);assert.equal(next.participants,undefined);
+  assert.deepEqual(f.errors,[]);
  }finally{f.dom.window.close();}
 });
