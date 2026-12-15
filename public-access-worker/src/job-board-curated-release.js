@@ -1,3 +1,9 @@
+function modelJobFields(job) {
+  const {title, date, time, duration, area, compensation} = job.public;
+  return {title: String(title || job.id), date: String(date || ""), time: String(time || ""),
+    duration: String(duration || ""), area: String(area || ""), compensation: String(compensation || "")};
+}
+
 // Final selections release only this source job's queue. Existing applicant
 // evidence is reused privately; no calendar, public profile or LINE binding is inferred.
 const ROOT = "public-job-board/v2";
@@ -218,13 +224,13 @@ async function authorizedPrefill(request, env, h, id) {
   if (claim.transfer_id !== id || prefill?.schema !== PREFILL_SCHEMA || prefill.transfer_id !== id ||
       claim.job_id !== prefill.job_id || claim.application_ref !== prefill.application_ref) fail("curated_link_invalid", 401);
   if (Date.parse(prefill.continuation?.expires_at) <= Date.now()) fail("curated_link_expired", 410);
-  await source(env, prefill, h);
+  const {job} = await source(env, prefill, h);
   const proof = await read(env, FINAL_KEY(prefill.source.finalization_id));
   if (proof?.schema !== FINAL_SCHEMA || !proof.released?.some(x => sameRef(x, prefill))) fail("curated_link_invalid", 401);
   const delivered = await read(env, DELIVERY_KEY(prefill.source.finalization_id, id));
   if (delivered?.delivery === "selected_in_final") fail("curated_selected_elsewhere", 409);
   if (!["sent", "contact_unverified", "manual_review"].includes(delivered?.delivery)) fail("curated_release_pending", 503);
-  return prefill;
+  return {prefill, job};
 }
 function completionInput(input) {
   if (!object(input) || typeof input.future_matching_consent !== "boolean" ||
@@ -251,11 +257,11 @@ export async function handleCuratedContinuation(request, env, h, parts) {
   }
   if (!((action === "data" && request.method === "GET") || (action === "complete" && request.method === "POST"))) return json({ok: false, error: "not_found"}, 404);
   h.requireWriteOrigin(request, env);
-  const prefill = await authorizedPrefill(request, env, h, id);
+  const {prefill, job} = await authorizedPrefill(request, env, h, id);
   if (action === "data") {
     const prepared = await read(env, ADMISSION_KEY(id)), completed = await read(env, COMPLETE_RESULT_KEY(id));
     const profile = Object.fromEntries(["nickname", "line_id", "phone", "age", "height_cm", "weight_kg", "area", "work_scope", "available_at"].map(name => [name, prefill.profile?.[name] ?? ""]));
-    return json({ok: true, transfer_id: id, profile, source: {job_title: prefill.job_title}, model_id: prepared?.model_id || null,
+    return json({ok: true, transfer_id: id, profile, job: modelJobFields(job), source: {job_title: prefill.job_title}, model_id: prepared?.model_id || null,
       admission_round: prepared?.admission_round || null,
       completion: completed?.completion || {state: "pending", extras: {}, future_matching_consent: null}});
   }
@@ -369,8 +375,7 @@ async function statusAuthority(env, h, event, transfer, manualFinal = false) {
   const availability = saved.kind === "tbc" ? await read(env, AVAILABILITY_KEY(event, transfer)) : null;
   // No customer name, address, rates, credentials or photos go to notification transport.
   return {event: saved, row, receipt: result, availability, telegram,
-    job: {title: String(job.public.title || ref.job_id), date: String(job.public.date || ""), time: String(job.public.time || ""),
-      area: String(job.public.area || ""), duration: String(job.public.duration || ""), compensation: String(job.public.compensation || ""),
+    job: {...modelJobFields(job),
       brief: String(job.public.listing_description || "").slice(0, 1000)}};
 }
 
@@ -467,25 +472,10 @@ export async function handleCuratedStatusAuthority(request, env, h) {
     nickname: String(row.applicant?.nickname || "").slice(0, 80), job: {title:job.title,date:job.date,time:job.time}, telegram, url: event.url || releaseUrl || null, release_delivery: release?.delivery || null, available: availability?.available ?? null});
 }
 
-function queuePage(event, transfer) {
-  // Token remains in the fragment and is consumed before loading anything else; no third-party assets.
-  const path = "/public/api/jobs/curated-queue/" + event + "/" + transfer;
-  const body = `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="referrer" content="no-referrer"><title>MMD · ขอเช็กคิว</title><style>*{box-sizing:border-box}body{margin:0;background:#151412;color:#faf3e6;font:16px system-ui,sans-serif}main{max-width:480px;margin:auto;padding:42px 24px}small{color:#dac28d;letter-spacing:.13em}h1{font-size:28px}p{line-height:1.65}button{width:100%;margin:10px 0;padding:15px;border:1px solid #dac28d;background:#dac28d;color:#171412;font:700 16px system-ui;border-radius:10px}button+button{background:transparent;color:#dac28d}button:disabled{opacity:.5}[hidden]{display:none}</style></head><body><main><small>MMD · TBC</small><h1>ขอเช็กคิว</h1><p id="status" role="status">กำลังตรวจลิงก์…</p><section id="details" hidden><p id="job"></p><p id="brief" style="white-space:pre-wrap" hidden></p><p>ยังไม่ใช่การยืนยันรับงานหรือการล็อกปฏิทินจริง MMD จะติดต่อกลับเมื่อรายละเอียดพร้อม</p><button id="yes">ว่างและสะดวกรับงาน</button><button id="no">ไม่สะดวก</button></section></main><script>
-(()=>{const path=${JSON.stringify(path)},key="mmd.queue."+path,q=id=>document.getElementById(id);let token;
-try{const hash=new URLSearchParams(location.hash.slice(1));token=hash.get("t")||sessionStorage.getItem(key);history.replaceState(null,"",location.pathname);if(!token)throw Error();sessionStorage.setItem(key,token)}catch{q("status").textContent="ลิงก์ไม่สมบูรณ์ กรุณาขอลิงก์ใหม่";return}
-const api=async(body)=>{const r=await fetch(path+"/response",{method:body?"POST":"GET",headers:{authorization:"Bearer "+token,"content-type":"application/json"},...(body?{body:JSON.stringify(body)}:{})});if(!r.ok)throw Error();return r.json()};
-const show=data=>{q("status").textContent=data.availability?(data.availability.available?"รับทราบว่าสะดวกแล้วครับ กรุณารอ MMD ยืนยันงานอีกครั้ง":"รับทราบว่าไม่สะดวกแล้วครับ ขอบคุณที่แจ้ง MMD"):"กรุณาตรวจวันและเวลางาน";q("job").textContent=[data.job.title,data.job.date,data.job.time,data.job.duration,data.job.area,data.job.compensation?"ค่าตอบแทนตามประกาศ "+data.job.compensation:""].filter(Boolean).join(" · ");q("brief").textContent=data.job.brief?"บรีฟจากประกาศงาน\\n"+data.job.brief:"";q("brief").hidden=!data.job.brief;q("details").hidden=!!data.availability;};
-api().then(show).catch(()=>q("status").textContent="ลิงก์หมดอายุหรือเปิดไม่ได้ กรุณาติดต่อ MMD");
-for(const [id,value] of [["yes",true],["no",false]])q(id).onclick=async()=>{q("yes").disabled=q("no").disabled=true;try{show(await api({available:value}))}catch{q("status").textContent="ยังบันทึกไม่ได้ กรุณาตรวจลิงก์อีกครั้ง";q("yes").disabled=q("no").disabled=false}};
-})();</script></body></html>`;
-  return new Response(body, {headers: {"content-type":"text/html; charset=utf-8","cache-control":"private, no-store","referrer-policy":"no-referrer","x-robots-tag":"noindex,nofollow","content-security-policy":"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"}});
-}
-
 export async function handleCuratedQueueResponse(request, env, h, parts) {
   const [, event, transfer, action] = parts;
   if (!ID.test(event || "") || !TRANSFER.test(transfer || "") || ![3,4].includes(parts.length)) fail("not_found", 404);
-  if (parts.length === 3 && request.method === "GET") return queuePage(event, transfer);
+  if (parts.length === 3 && request.method === "GET") return h.renderQueue(event, transfer);
   if (action !== "response" || !["GET", "POST"].includes(request.method)) fail("not_found", 404);
   h.requireWriteOrigin(request, env);
   const auth = request.headers.get("authorization") || "";

@@ -1,3 +1,43 @@
+// Shared by the signed TBC and released views. Only public listing fields are rendered.
+function modelJobSummary() {
+  return `<style>
+  .my-job,.my-job *{box-sizing:border-box;overflow-wrap:anywhere}
+  .my-job{margin:16px 0;background:#fffcf7;color:#302720;border:1px solid #ded2c3;border-radius:16px;overflow:hidden;text-align:left}
+  .my-job dl{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);margin:0 16px}
+  .my-job dl div{padding:12px 0}
+  .my-job dl div:nth-child(2){border-left:1px solid #e8ded1;padding-left:12px}
+  .my-job dl div:last-child{grid-column:1/-1;border-top:1px solid #e8ded1}
+  .my-job dt{font-size:14px;color:#685b50}
+  .my-job dd{font-size:clamp(17px,5vw,20px);font-weight:700;line-height:1.45;margin:4px 0 0}
+  .my-job [data-field=duration]{display:block;font-weight:400;font-size:15px}
+  .my-job .pay{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;background:#5f192b;color:#fff8ea}
+  .my-job .pay span{flex-shrink:0;font-size:14px}
+  .my-job .pay strong{font-size:clamp(20px,6vw,28px);line-height:1.4;color:inherit;text-align:right}
+  .my-job .job-name{font-weight:650;padding:14px 16px;border-bottom:1px solid #e8ded1}
+  .my-brand{font:600 22px/1.3 Georgia,serif;letter-spacing:.08em;color:#802338;margin-bottom:16px}
+  </style>
+  <div class="my-job" hidden>
+    <div class="job-name" data-field="title"></div>
+    <dl>
+      <div><dt>วันที่</dt><dd data-field="date"></dd></div>
+      <div><dt>เวลาเริ่มงาน</dt><dd><span data-field="time"></span><span data-field="duration"></span></dd></div>
+      <div><dt>สถานที่</dt><dd data-field="area"></dd></div>
+    </dl>
+    <div class="pay"><span>ค่าตอบแทน<br>ตามประกาศ</span><strong data-field="compensation"></strong></div>
+  </div>`;
+}
+
+function showModelJob(job) {
+  const box = document.querySelector(".my-job");
+  if (!box || !job) return;
+  for (const node of box.querySelectorAll("[data-field]")) {
+    const field = node.dataset.field;
+    const value = String(job[field] ?? "").trim();
+    node.textContent = field === "duration" ? (value ? "ระยะเวลา " + value : "") : value || "รอแจ้ง";
+  }
+  box.hidden = false;
+}
+
 const TRANSFER_ID = /^jbc_[a-f0-9]{32}$/;
 
 // Insert immediately after <head>, before the shell can request its assets.
@@ -25,12 +65,13 @@ export function curatedContinuationMarkup(transferId) {
   .curated-continuation .continuation-recovery{display:grid;gap:8px;margin-top:12px}
   .curated-continuation .continuation-recovery .back{font-size:13px;margin:0;justify-content:center}
   </style>
-  <p class="eyebrow">Curated Application</p>
+  <div class="my-brand">MY - MODEL</div>
   <h1 data-continuation-heading>กำลังเปิดข้อมูล…</h1>
-  <p class="continuation-intro" data-continuation-intro hidden>ขอบคุณที่ส่งโปรไฟล์เข้ามา ข้อมูลและรูปเดิมยังอยู่ หากมีงานใหม่ที่เหมาะสม MMD จะติดต่อกลับตามความยินยอมของคุณ</p>
+  <p class="continuation-intro" data-continuation-intro hidden>ขอบคุณที่ส่งโปรไฟล์เข้ามา ข้อมูลและรูปเดิมยังอยู่ หากไม่ต้องการให้ติดต่อเรื่องงานอื่น เอาเครื่องหมายถูกออกก่อนกดรับทราบได้ครับ</p>
+  ${modelJobSummary()}
   <section data-continuation-body hidden>
     <form data-continuation-form>
-      <label class="continuation-consent"><input type="checkbox" name="future_matching_consent"><span>ยินยอมให้ MMD ติดต่อและช่วยดูงานอื่นให้ในอนาคต</span></label>
+      <label class="continuation-consent"><input type="checkbox" checked name="future_matching_consent"><span>ยินยอมให้ MMD ติดต่อและช่วยดูงานอื่นให้ในอนาคต</span></label>
       <button class="continuation-ack" type="submit" data-continuation-ack>รับทราบ</button>
     </form>
   </section>
@@ -39,7 +80,7 @@ export function curatedContinuationMarkup(transferId) {
     <button class="continuation-retry" type="button" data-continuation-retry hidden>ลองเปิดข้อมูลอีกครั้ง</button>
     <a class="back" href="/public/api/jobs">กลับไปงานที่เปิดรับ</a>
   </div>
-  <script>(()=>{const __name=(value)=>value;(${mountCuratedContinuation.toString()})(${JSON.stringify(id)});})();</script>
+  <script>(()=>{const __name=(value)=>value;(${mountCuratedContinuation.toString()})(${JSON.stringify(id)},${showModelJob.toString()});})();</script>
   </article></main>`;
 }
 
@@ -68,7 +109,7 @@ function consumeCuratedToken(id) {
   window.__mmdCuratedBootstrap = marker;
 }
 
-function mountCuratedContinuation(id) {
+function mountCuratedContinuation(id, showModelJob) {
   const root = document.querySelector("[data-curated-continuation]");
   const q = selector => root.querySelector(selector);
   const heading = q("[data-continuation-heading]");
@@ -139,6 +180,7 @@ function mountCuratedContinuation(id) {
     if (result.transfer_id !== id || !result.profile || typeof result.profile !== "object") throw Error("invalid_response");
     const state = completionState(result);
     data = result;
+    showModelJob(result.job);
     heading.textContent = "คิวงานนี้คืนให้แล้ว";
     intro.hidden = false;
     body.hidden = false;
@@ -151,8 +193,8 @@ function mountCuratedContinuation(id) {
       return;
     }
     form.hidden = false;
-    intro.textContent = "ขอบคุณที่ส่งโปรไฟล์เข้ามา ข้อมูลและรูปเดิมยังอยู่ หากมีงานใหม่ที่เหมาะสม MMD จะติดต่อกลับตามความยินยอมของคุณ";
-    consentBox.checked = pending?.future_matching_consent === true;
+    intro.textContent = "ขอบคุณที่ส่งโปรไฟล์เข้ามา ข้อมูลและรูปเดิมยังอยู่ หากไม่ต้องการให้ติดต่อเรื่องงานอื่น เอาเครื่องหมายถูกออกก่อนกดรับทราบได้ครับ";
+    consentBox.checked = pending ? pending.future_matching_consent === true : true;
     lockForm(!!pending || busy);
     status.textContent = pending ? "มีรายการเดิมรอยืนยัน ข้อมูลถูกเก็บไว้ในแท็บนี้แล้ว" : "";
     if (pending) showRecovery("ตรวจและส่งรายการเดิมอีกครั้ง");
@@ -221,4 +263,32 @@ function mountCuratedContinuation(id) {
     return;
   }
   load();
+}
+
+export function queuePage(event, transfer) {
+  // Token remains in the fragment and is consumed before loading anything else; no third-party assets.
+  const path = "/public/api/jobs/curated-queue/" + event + "/" + transfer;
+  const body = `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>MY - MODEL · ขอเช็กคิว</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f3efe8;color:#302720;font:16px/1.55 system-ui,sans-serif}
+main{max-width:480px;margin:auto;padding:22px 16px calc(22px + env(safe-area-inset-bottom))}
+h1{font-size:25px;margin:0}p{margin:8px 0;overflow-wrap:anywhere}#brief{white-space:pre-wrap}
+#status{color:#802338;font-weight:600}.note{font-size:14px;color:#685b50;margin:16px 0}
+button{width:100%;margin-bottom:10px;padding:14px;border:1px solid #802338;background:#802338;color:#fff;font:650 16px system-ui;border-radius:11px;cursor:pointer}
+button+button{background:transparent;color:#802338}button:disabled{opacity:.55}[hidden]{display:none!important}
+</style></head><body><main><div class="my-brand">MY - MODEL</div>
+<h1>ขอเช็กคิว</h1><p id="status" role="status">กำลังตรวจลิงก์…</p>
+${modelJobSummary()}
+<section id="details" hidden><p id="brief" hidden></p>
+<p class="note">การตอบว่างยังไม่ล็อกคิวหรือยืนยันงาน กรุณารอ MMD ติดต่อกลับอีกครั้ง</p>
+<button id="yes">ว่างและสะดวกรับงาน</button><button id="no">ไม่สะดวก</button></section></main><script>
+(()=>{const path=${JSON.stringify(path)},key="mmd.queue."+path,q=id=>document.getElementById(id);let token;
+try{const hash=new URLSearchParams(location.hash.slice(1));token=hash.get("t")||sessionStorage.getItem(key);history.replaceState(null,"",location.pathname);if(!token)throw Error();sessionStorage.setItem(key,token)}catch{q("status").textContent="ลิงก์ไม่สมบูรณ์ กรุณาขอลิงก์ใหม่";return}
+const api=async(body)=>{const r=await fetch(path+"/response",{method:body?"POST":"GET",headers:{authorization:"Bearer "+token,"content-type":"application/json"},...(body?{body:JSON.stringify(body)}:{})});if(!r.ok)throw Error();return r.json()};
+const __name=value=>value,showModelJob=${showModelJob.toString()};
+const show=data=>{q("status").textContent=data.availability?(data.availability.available?"รับทราบว่าสะดวกแล้วครับ กรุณารอ MMD ยืนยันงานอีกครั้ง":"รับทราบว่าไม่สะดวกแล้วครับ ขอบคุณที่แจ้ง MMD"):"กรุณาตรวจวันและเวลางาน";showModelJob(data.job);q("brief").textContent=data.job.brief?"บรีฟจากประกาศงาน\\n"+data.job.brief:"";q("brief").hidden=!data.job.brief;q("details").hidden=!!data.availability;};
+api().then(show).catch(()=>q("status").textContent="ลิงก์หมดอายุหรือเปิดไม่ได้ กรุณาติดต่อ MMD");
+for(const [id,value] of [["yes",true],["no",false]])q(id).onclick=async()=>{q("yes").disabled=q("no").disabled=true;try{show(await api({available:value}))}catch{q("status").textContent="ยังบันทึกไม่ได้ กรุณาตรวจลิงก์อีกครั้ง";q("yes").disabled=q("no").disabled=false}};
+})();</script></body></html>`;
+  return new Response(body, {headers: {"content-type":"text/html; charset=utf-8","cache-control":"private, no-store","referrer-policy":"no-referrer","x-robots-tag":"noindex,nofollow","content-security-policy":"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'"}});
 }
