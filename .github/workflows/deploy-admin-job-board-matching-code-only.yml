@@ -7,6 +7,7 @@ on:
       - 'scripts/job-board-presentation-release.mjs'
       - 'scripts/job-board-screening-release.mjs'
       - 'scripts/job-board-reissue-release.mjs'
+      - 'scripts/job-board-volume-release.mjs'
       - 'scripts/job-board-notifications-release.mjs'
       - 'public-access-worker/src/broadcast-owner-store.js'
       - 'admin-worker/src/job-board-candidate-review.js'
@@ -64,6 +65,7 @@ on:
           - job_board_presentation
           - job_board_screening
           - job_board_reissue
+          - job_board_volume
           - job_board_notifications
       production_approved:
         description: 'Owner approval for the selected Job Board scope; preserve live Admin configuration'
@@ -110,6 +112,7 @@ jobs:
           node scripts/job-board-presentation-release.mjs --test-bundle
           node scripts/job-board-screening-release.mjs --test-bundle
           node scripts/job-board-reissue-release.mjs --test-bundle
+          node scripts/job-board-volume-release.mjs --test-bundle
           node scripts/job-board-notifications-release.mjs --test-bundle
           node --test scripts/admin-job-board-matching-release.test.mjs scripts/admin-current-session-code-only.test.mjs scripts/admin-production-approval.test.mjs
           node scripts/admin-job-board-matching-release.mjs --test-bundle
@@ -176,7 +179,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ROUTES_API_TOKEN: ${{ secrets.CLOUDFLARE_ROUTES_API_TOKEN }}
           WRANGLER_SEND_METRICS: 'false'
-        run: node scripts/${{ inputs.scope == 'job_board_notifications' && 'job-board-notifications-release.mjs' || inputs.scope == 'job_board_reissue' && 'job-board-reissue-release.mjs' || inputs.scope == 'job_board_screening' && 'job-board-screening-release.mjs' || inputs.scope == 'job_board_presentation' && 'job-board-presentation-release.mjs' || inputs.scope == 'job_board_overview' && 'admin-job-board-overview-release.mjs' || inputs.scope == 'kenji_your_request_qa' && 'admin-kenji-your-request-qa-release.mjs' || inputs.scope == 'per_rename_display' && 'admin-per-rename-display-release.mjs' || inputs.scope == 'shortlist' && 'admin-job-board-shortlist-release.mjs' || inputs.scope == 'curated_auto' && 'admin-job-board-curated-auto-release.mjs' || inputs.scope == 'curated_media' && 'admin-job-board-curated-media-release.mjs' || inputs.scope == 'owner_close' && 'admin-job-board-owner-close-release.mjs' || inputs.scope == 'owner_client_binding' && 'admin-job-board-owner-client-release.mjs' || 'admin-job-board-matching-release.mjs' }} --execute-approved
+        run: node scripts/${{ inputs.scope == 'job_board_volume' && 'job-board-volume-release.mjs' || inputs.scope == 'job_board_notifications' && 'job-board-notifications-release.mjs' || inputs.scope == 'job_board_reissue' && 'job-board-reissue-release.mjs' || inputs.scope == 'job_board_screening' && 'job-board-screening-release.mjs' || inputs.scope == 'job_board_presentation' && 'job-board-presentation-release.mjs' || inputs.scope == 'job_board_overview' && 'admin-job-board-overview-release.mjs' || inputs.scope == 'kenji_your_request_qa' && 'admin-kenji-your-request-qa-release.mjs' || inputs.scope == 'per_rename_display' && 'admin-per-rename-display-release.mjs' || inputs.scope == 'shortlist' && 'admin-job-board-shortlist-release.mjs' || inputs.scope == 'curated_auto' && 'admin-job-board-curated-auto-release.mjs' || inputs.scope == 'curated_media' && 'admin-job-board-curated-media-release.mjs' || inputs.scope == 'owner_close' && 'admin-job-board-owner-close-release.mjs' || inputs.scope == 'owner_client_binding' && 'admin-job-board-owner-client-release.mjs' || 'admin-job-board-matching-release.mjs' }} --execute-approved
       - name: Save sanitized scoped release receipt
         if: always()
         uses: actions/upload-artifact@v4
@@ -195,6 +198,7 @@ jobs:
             ${{ runner.temp }}/job-board-presentation-receipt.json
             ${{ runner.temp }}/job-board-screening-receipt.json
             ${{ runner.temp }}/job-board-reissue-receipt.json
+            ${{ runner.temp }}/job-board-volume-receipt.json
             ${{ runner.temp }}/job-board-notifications-receipt.json
           if-no-files-found: ignore
           retention-days: 90
