@@ -1,0 +1,114 @@
+{
+  "tblZU6gaBh7FDaCeB": [
+    {
+      "id": "recTest0000000000",
+      "fields": {
+        "session_id": "QA-H-A-session",
+        "booking_ref": "QA-A",
+        "client_id": "qa-private-line-second-fixture",
+        "model_session_state": "QA_ONLY_NO_DISPATCH",
+        "customer_rate_thb": 12300
+      }
+    },
+    {
+      "id": "recTest0000000001",
+      "fields": {
+        "session_id": "QA-M-C-session",
+        "booking_ref": "QA-C",
+        "client_id": "qa-private-line-fixture",
+        "model_session_state": "QA_ONLY_NO_DISPATCH",
+        "customer_rate_thb": 20000
+      }
+    }
+  ],
+  "tblRxTSGFu6QZsZge": [
+    {
+      "id": "recTest0000000002",
+      "fields": {
+        "QA Client": "qa-private-line-second-fixture",
+        "Active": true
+      }
+    },
+    {
+      "id": "recTest0000000003",
+      "fields": {
+        "QA Client": "qa-private-line-fixture",
+        "Active": true
+      }
+    }
+  ],
+  "tblxE7ysGU2oNLBv0": [
+    {
+      "id": "recTest0000000004",
+      "fields": {
+        "Payment Reference": "QA-H-A-deposit",
+        "QA Member": [
+          "recTest0000000002"
+        ],
+        "Job Session": [
+          "recTest0000000000"
+        ],
+        "job_id": "QA-A",
+        "session_id": "QA-H-A-session",
+        "payment_stage": "deposit",
+        "Payment Status": "Paid",
+        "Verification Status": "verified",
+        "Payment Intent Status": "Confirmed",
+        "proof_state": "simulated_prior_deposit",
+        "environment": "isolated_qa",
+        "notification_mode": "off",
+        "sales_reporting": "excluded",
+        "checkout_mode": "simulation_only",
+        "Amount": 4000
+      }
+    },
+    {
+      "id": "recTest0000000005",
+      "fields": {
+        "Payment Reference": "QA-H-A-final",
+        "QA Member": [
+          "recTest0000000002"
+        ],
+        "Job Session": [
+          "recTest0000000000"
+        ],
+        "job_id": "QA-A",
+        "session_id": "QA-H-A-session",
+        "payment_stage": "final",
+        "Payment Status": "Pending",
+        "Verification Status": "pending_review",
+        "Payment Intent Status": "pending_review",
+        "proof_state": "simulated_slip_in_review",
+        "environment": "isolated_qa",
+        "notification_mode": "off",
+        "sales_reporting": "excluded",
+        "checkout_mode": "simulation_only",
+        "Amount": 8300
+      }
+    },
+    {
+      "id": "recTest0000000006",
+      "fields": {
+        "Payment Reference": "QA-M-C-deposit",
+        "QA Member": [
+          "recTest0000000003"
+        ],
+        "Job Session": [
+          "recTest0000000001"
+        ],
+        "job_id": "QA-C",
+        "session_id": "QA-M-C-session",
+        "payment_stage": "deposit",
+        "Payment Status": "Pending",
+        "Verification Status": "pending_review",
+        "Payment Intent Status": "pending_review",
+        "proof_state": "simulated_slip_in_review",
+        "environment": "isolated_qa",
+        "notification_mode": "off",
+        "sales_reporting": "excluded",
+        "checkout_mode": "simulation_only",
+        "Amount": 6000
+      }
+    }
+  ]
+}
