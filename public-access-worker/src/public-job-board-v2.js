@@ -7,7 +7,7 @@ import { buildModelJobBoardBroadcastLink, buildModelJobBoardMiniAppLink, resolve
 import { resolveJobBoardEntryMode } from "../../shared/job-board-entry-mode.mjs";
 import { MMD_2027_LOGO } from "../../shared/mmd-2027-brand-assets.mjs";
 import { directContactMarkup } from "./job-board-direct-contact-form.js";
-import { handleCuratedFinalization, handleCuratedContinuation, withCuratedApplication } from "./job-board-curated-release.js";
+import { handleCuratedFinalization, handleCuratedContinuation, withCuratedApplication, handleCuratedQueueNotice, handleCuratedStatusAuthority, handleCuratedQueueResponse } from "./job-board-curated-release.js";
 import { curatedContinuationMarkup, curatedContinuationBootstrap } from "./job-board-curated-continuation.js";
 import { handleJobBoardTelegramContact, handleJobBoardTelegramConsume, syncJobBoardTelegramContact, withJobBoardTelegramContact } from "./job-board-telegram-contact.js";
 import { jobBoardTelegramMarkup, jobBoardTelegramScript } from "./job-board-telegram-form.js";
@@ -60,6 +60,8 @@ async function handlePublicJobBoardRequest(request, env = {}) {
       requireStore(env);
       if (path === "/__internal/job-board/direct-contact-alert/claim") return await claimDirectContactAlert(request, env);
       if (path === "/__internal/job-board/curated-source-check") return await checkCuratedSources(request, env);
+      if (path === "/__internal/job-board/curated-queue-notice") return await handleCuratedQueueNotice(request, env, curatedApi(env));
+      if (path === "/__internal/job-board/curated-status-authority") return await handleCuratedStatusAuthority(request, env, curatedApi(env));
       if (path === "/__internal/job-board/curated-finalize") return await handleCuratedFinalization(request, env, curatedApi(env));
       if (path === "/__internal/job-board/telegram/consume") return await handleJobBoardTelegramConsume(request, env);
       return await handleBroadcastOwnerBridge(request, env, {
@@ -90,6 +92,7 @@ async function handlePublicJobBoardRequest(request, env = {}) {
     const parts = rest ? rest.split("/").map(decodeURIComponent) : [];
 
     if (parts[0] === "internal") return await handleOwnerRoute(request, env, parts.slice(1));
+    if (parts[0] === "curated-queue") return await handleCuratedQueueResponse(request, env, curatedApi(env), parts);
     if (parts[0] === "curated") return await handleCuratedContinuation(request, env, curatedApi(env), parts);
     if (parts.length === 3 && parts[1] === "telegram") {
       if (!["start", "status"].includes(parts[2])) return json({ ok: false, error: "not_found" }, 404);
