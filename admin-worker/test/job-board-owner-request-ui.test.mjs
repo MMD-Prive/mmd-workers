@@ -14,9 +14,9 @@ async function until(check) {
   for (let n = 0; n < 100; n++) { if (check()) return; await new Promise(resolve => setImmediate(resolve)); }
   assert.ok(check(), 'DOM state did not settle');
 }
-async function fixture({ listing = job, context, lookup, create, candidatePages, curatedItem, matches = [], markup = jobBoardCandidateReview() } = {}) {
+async function fixture({ focus, listing = job, context, lookup, create, candidatePages, curatedItem, matches = [], markup = jobBoardCandidateReview() } = {}) {
   const calls = [], errors = [], console = new VirtualConsole(); console.on('jsdomError', error => errors.push(error.message));
-  const dom = new JSDOM(markup, { url: ORIGIN + '/internal/admin/jobs/job-board?job_id=' + listing.id, runScripts: 'dangerously', virtualConsole: console,
+  const dom = new JSDOM(markup, { url: ORIGIN + '/internal/admin/jobs/job-board?job_id=' + listing.id + (focus ? '&application_ref='+encodeURIComponent(focus) : ''), runScripts: 'dangerously', virtualConsole: console,
     beforeParse(window) { window.fetch = async (url, options = {}) => {
       assert.equal(options.credentials, 'same-origin'); const u = new URL(url, ORIGIN), body = options.body ? JSON.parse(options.body) : null;
       calls.push({ url: u.href, method: options.method || 'GET', body, serialized: options.body });
@@ -366,4 +366,78 @@ test('reserve names are private to one tab and job, never selected, sent, or inc
     assert.equal(f.q('[data-reserve-list]').childElementCount,0);
     assert.equal(f.calls.length,1);assert.deepEqual(f.errors,[]);
   } finally { f.dom.window.close(); }
+});
+
+function reviewRow(n, consent=true) {
+  return {application_ref:'APP-ROW-'+n,job_id:JOB,submission_status:'submitted',application_kind:'ordinary',
+    workflow_status:'candidate_pending_owner',applicant:{nickname:'Model '+n,share_profile_consent:consent,height_cm:178},
+    uploads:[{slot:1,kind:'photo',content_type:'image/webp',sha256:'a'.repeat(64)}]};
+}
+
+test('review one person, ADD to the existing tab draft and go back without changing customer data', async()=>{
+  const f=await fixture({candidatePages:()=>({candidates:[reviewRow(1),reviewRow(2)],next_cursor:null})});
+  const {q,dom}=f;
+  try {
+    const shown=()=>q('#jb-results article:not([hidden]) h3').textContent;
+    assert.equal(shown(),'Model 1');
+    assert.equal(dom.window.document.querySelectorAll('#jb-results article:not([hidden])').length,1);
+    assert.match(q('.jb-facts').textContent,/178/);
+    assert.equal(q('.jb-person-info').open,false);
+    assert.equal(q('#jb-person-add').hidden,false);
+    q('#jb-person-add').click();
+    assert.equal(shown(),'Model 2');
+    assert.equal(q('#jb-person-draft').textContent,'ชุดร่าง 1/12');
+    assert.deepEqual(JSON.parse(dom.window.sessionStorage.getItem('mmd-owner-job-shortlist:'+JOB)),['APP-ROW-1']);
+    q('#jb-person-prev').click();
+    assert.equal(q('#jb-person-add').getAttribute('aria-pressed'),'true');
+    q('#jb-person-add').click();
+    assert.equal(shown(),'Model 1');
+    assert.equal(q('#jb-shortlist-next').disabled,true);
+    q('#jb-person-next').click();
+    q('#jb-person-add').click();
+    assert.equal(shown(),'Model 2');
+    assert.equal(q('#jb-person-next').disabled,true);
+    q('#jb-shortlist-chips button').click();
+    assert.equal(q('#jb-person-add').getAttribute('aria-pressed'),'false');
+    assert.ok(f.calls.every(c=>c.method==='GET'));
+    assert.deepEqual(f.errors,[]);
+  } finally {dom.window.close()}
+});
+
+test('deep link, contact, consent, QA and all-person mode cannot use the wrong ADD control',async()=>{
+  const candidates=[reviewRow(1),reviewRow(2,false),{...reviewRow(3),application_kind:'direct_contact'},
+    {...reviewRow(4),application_ref:'APP-20261214-B45593E69F93'}];
+  const {q,dom,errors}=await fixture({focus:'APP-ROW-2',candidatePages:()=>({candidates,next_cursor:null})});
+  try {
+    assert.equal(q('#jb-person-select').value,'1');
+    for(const label of ['ยินยอม','ติดต่อ','ทดสอบ']){
+      assert.equal(q('#jb-person-add').hidden,true);
+      assert.ok(q('#jb-person-note').textContent.includes(label));
+      q('#jb-person-next').click();
+    }
+    q('#jb-person-select').value='-1';
+    q('#jb-person-select').dispatchEvent(new dom.window.Event('change'));
+    assert.equal(q('#jb-person-add').hidden,true);
+    assert.equal(dom.window.document.querySelectorAll('#jb-results article:not([hidden])').length,4);
+    q('[data-jb-shortlist]').click();
+    assert.match(q('#jb-person-draft').textContent,/1\/12/);
+    assert.deepEqual(errors,[]);
+  } finally {dom.window.close()}
+});
+
+test('full draft stops at 12, removal restores ADD without moving the displayed candidate',async()=>{
+  const candidates=Array.from({length:13},(_,i)=>reviewRow(i));
+  const {q,dom,errors}=await fixture({candidatePages:()=>({candidates,next_cursor:null})});
+  try {
+    for(let i=0;i<12;i++)q('#jb-person-add').click();
+    assert.equal(q('#jb-person-select').value,'12');
+    assert.equal(q('#jb-person-add').disabled,true);
+    assert.equal(q('#jb-shortlist-chips').childElementCount,12);
+    q('#jb-shortlist-chips button').click();
+    assert.equal(q('#jb-person-add').disabled,false);
+    q('#jb-person-add').click();
+    assert.equal(q('#jb-person-select').value,'12');
+    assert.equal(q('#jb-shortlist-chips').childElementCount,12);
+    assert.deepEqual(errors,[]);
+  } finally {dom.window.close()}
 });

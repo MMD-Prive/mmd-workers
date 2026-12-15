@@ -144,6 +144,7 @@ function shortlistEligible(job,a){return a.owner_screening?.excluded!==true&&job
       const person=candidateButtons.get(ref);
       if(person)removableName(chips,person.name,'นำออกจากชุดร่าง',()=>person.button.click());
     }
+    root.dispatchEvent?.(new CustomEvent('mmd-job-board-shortlist-changed'));
   }
   function addShortlistButton(el,job,a) {
     const set=shortlistFor(job.id),b=document.createElement('button'),ref=a.application_ref;
