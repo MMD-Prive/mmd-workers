@@ -1,3 +1,4 @@
+import { approvedMediaLanes, mediaVisible } from "./model-media-access.mjs";
 import { readCanonicalCurrentSession } from "./model-current-session.js";
 import dashboardWorker from "./dashboard-worker.js";
 import { planPrivateUpload, uploadPrivateMedia } from "../../shared/private-media.mjs";
@@ -72,6 +73,8 @@ export default {
       if (method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(request, env) });
       const auth = await requireModelSession(request, env);
       if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status, request, env);
+      const access = await mediaAccess(env, auth, request, "private_model");
+      if (access.denial) return access.denial;
       if (method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405, request, env);
       try {
         const result = path.endsWith("-plan")
@@ -111,6 +114,8 @@ export default {
     if (path === "/v1/model/media/card-status") {
       const auth = await requireModelSession(request, env);
       if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status, request, env);
+      const access = await mediaAccess(env, auth, request, "public_model");
+      if (access.denial) return access.denial;
       if (method !== "GET") return json({ ok: false, error: "method_not_allowed" }, 405, request, env);
       try {
         return json({ ok: true, ...await readModelCardStatus(env, auth.payload.model_record_id) }, 200, request, env);
@@ -436,8 +441,7 @@ async function handleProfileRead(request, env) {
   if (!isActiveModel(model.record.fields || {}, env)) return json({ ok: false, error: "model_not_active" }, 403, request, env);
 
   const profile = safeModelProfile(model.record);
-  const main = await findOwnedMainMedia(env, auth.payload.model_record_id);
-  if (main?.media_id) profile.current_profile_image_url = `${MEDIA_PATH}/${encodeURIComponent(main.media_id)}/file`;
+  await attachDashboardMedia(env, profile);
   return json({ ok: true, model: profile }, 200, request, env);
 }
 
@@ -470,8 +474,7 @@ async function handleProfileUpdate(request, env) {
     .map(([field, value]) => ({ field, before: reviewSafeValue(beforeProfile[field]), after: reviewSafeValue(value) }));
 
   if (!changedFields.length) {
-    const main = await findOwnedMainMedia(env, auth.payload.model_record_id);
-    if (main?.media_id) beforeProfile.current_profile_image_url = `${MEDIA_PATH}/${encodeURIComponent(main.media_id)}/file`;
+    await attachDashboardMedia(env, beforeProfile);
     return json({ ok: true, model: beforeProfile, unchanged: true, review_required: false }, 200, request, env);
   }
 
@@ -491,8 +494,7 @@ async function handleProfileUpdate(request, env) {
     return json({ ok: false, error: "profile_update_failed" }, updated.status, request, env);
   }
   const profile = safeModelProfile(updated.record);
-  const main = await findOwnedMainMedia(env, auth.payload.model_record_id);
-  if (main?.media_id) profile.current_profile_image_url = `${MEDIA_PATH}/${encodeURIComponent(main.media_id)}/file`;
+  await attachDashboardMedia(env, profile);
 
   let availabilitySnapshot = null;
   const availabilityChanged = changedFields.some((item) =>
@@ -575,6 +577,8 @@ function reviewValuesEqual(left, right) {
 async function handleMyCardRequestList(request, env) {
   const auth = await requireModelSession(request, env);
   if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status, request, env);
+  const access = await mediaAccess(env, auth, request, "public_model");
+  if (access.denial) return access.denial;
 
   const result = await listMyCardRequests(env, auth.payload.model_record_id);
   if (!result.ok) {
@@ -593,6 +597,8 @@ async function handleMyCardRequestList(request, env) {
 async function handleMyCardRequestCreate(request, env) {
   const auth = await requireModelSession(request, env);
   if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status, request, env);
+  const access = await mediaAccess(env, auth, request, "public_model");
+  if (access.denial) return access.denial;
   if (!isAllowedOrigin(request, env)) return json({ ok: false, error: "origin_not_allowed" }, 403, request, env);
 
   const body = await request.json().catch(() => null);
@@ -787,17 +793,33 @@ function parseMyCardPayload(value) {
   }
 }
 
+async function mediaAccess(env, auth, request, lane) {
+  const id = auth.payload.model_record_id;
+  try {
+    const model = await airtableGetRecord(env, modelsTable(env), id);
+    if (!model.ok) throw new Error("model_lookup_failed");
+    const lanes = isActiveModel(model.record.fields || {}, env) ? await approvedMediaLanes(env, id) : [];
+    if (lane && !lanes.includes(lane)) return { denial: json({ ok: false, error: "media_unavailable" }, 403, request, env) };
+    return { lanes };
+  } catch {
+    return { denial: json({ ok: false, error: "media_lookup_unavailable" }, 503, request, env) };
+  }
+}
+
 async function handleMediaList(request, env) {
   const auth = await requireModelSession(request, env);
   if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status, request, env);
+  const access = await mediaAccess(env, auth, request);
+  if (access.denial) return access.denial;
+  if (!access.lanes.length) return json({ ok: true, media: [], lanes: [] }, 200, request, env);
 
   const result = await listOwnedMedia(env, auth.payload.model_record_id);
   if (!result.ok) return json({ ok: false, error: "media_lookup_unavailable" }, 503, request, env);
   const media = result.records
-    .slice()
+    .filter(({ fields }) => mediaVisible(fields, access.lanes, modelMediaPolicy(fields)))
     .sort((a, b) => Date.parse(clean(b?.fields?.uploaded_at)) - Date.parse(clean(a?.fields?.uploaded_at)))
     .map((record) => safeMediaRecord(record));
-  return json({ ok: true, media }, 200, request, env);
+  return json({ ok: true, media, lanes: access.lanes }, 200, request, env);
 }
 
 export async function modelMediaCapacity(env, modelRecordId, kind) {
@@ -884,6 +906,8 @@ export async function registerPendingPublicMedia(env, input) {
 async function handleMediaUploadUrl(request, env) {
   const auth = await requireModelSession(request, env);
   if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status, request, env);
+  const access = await mediaAccess(env, auth, request, "public_model");
+  if (access.denial) return access.denial;
   if (!isAllowedOrigin(request, env)) return json({ ok: false, error: "origin_not_allowed" }, 403, request, env);
   if (!env.MMD_MODEL_ASSETS?.put) return json({ ok: false, error: "media_storage_unavailable" }, 503, request, env);
   const body = await request.json().catch(() => null);
@@ -947,6 +971,8 @@ async function verifyMediaUploadAuthorization(token, env) {
 async function handleAuthorizedMediaUpload(request, env) {
   const auth = await requireModelSession(request, env);
   if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status, request, env);
+  const access = await mediaAccess(env, auth, request, "public_model");
+  if (access.denial) return access.denial;
   if (!isAllowedOrigin(request, env)) return json({ ok: false, error: "origin_not_allowed" }, 403, request, env);
   if (!env.MMD_MODEL_ASSETS?.put || !env.MMD_MODEL_ASSETS?.head) return json({ ok: false, error: "media_storage_unavailable" }, 503, request, env);
   const payload = await verifyMediaUploadAuthorization(new URL(request.url).searchParams.get("authorization"), env);
@@ -1012,6 +1038,8 @@ async function handleAuthorizedMediaUpload(request, env) {
 async function handleMediaUpload(request, env) {
   const auth = await requireModelSession(request, env);
   if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status, request, env);
+  const access = await mediaAccess(env, auth, request, "public_model");
+  if (access.denial) return access.denial;
   if (!isAllowedOrigin(request, env)) return json({ ok: false, error: "origin_not_allowed" }, 403, request, env);
   if (!env.MMD_MODEL_ASSETS || typeof env.MMD_MODEL_ASSETS.put !== "function") {
     return json({ ok: false, error: "media_storage_unavailable" }, 503, request, env);
@@ -1105,6 +1133,8 @@ async function handleMediaUpload(request, env) {
 async function handleMediaFile(request, env, mediaId) {
   const auth = await requireModelSession(request, env);
   if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status, request, env);
+  const access = await mediaAccess(env, auth, request, "public_model");
+  if (access.denial) return access.denial;
   if (!env.MMD_MODEL_ASSETS || typeof env.MMD_MODEL_ASSETS.get !== "function") return json({ ok: false, error: "media_storage_unavailable" }, 503, request, env);
 
   const media = await findOwnedMedia(env, auth.payload.model_record_id, mediaId);
@@ -1125,6 +1155,8 @@ async function handleMediaFile(request, env, mediaId) {
 async function handleMediaSetMain(request, env, mediaId) {
   const auth = await requireModelSession(request, env);
   if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status, request, env);
+  const access = await mediaAccess(env, auth, request, "public_model");
+  if (access.denial) return access.denial;
   if (!isAllowedOrigin(request, env)) return json({ ok: false, error: "origin_not_allowed" }, 403, request, env);
 
   const media = await findOwnedMedia(env, auth.payload.model_record_id, mediaId);
@@ -1171,6 +1203,8 @@ async function handleMediaSetMain(request, env, mediaId) {
 async function handleMediaDelete(request, env, mediaId) {
   const auth = await requireModelSession(request, env);
   if (!auth.ok) return json({ ok: false, error: auth.error }, auth.status, request, env);
+  const access = await mediaAccess(env, auth, request, "public_model");
+  if (access.denial) return access.denial;
   if (!isAllowedOrigin(request, env)) return json({ ok: false, error: "origin_not_allowed" }, 403, request, env);
 
   const media = await findOwnedMedia(env, auth.payload.model_record_id, mediaId);
@@ -1247,6 +1281,18 @@ async function handleSendEta(request, env, ctx, body) {
     eta: { owner: "events-worker", eta_minutes: etaMinutes, updated_at: eta.eta_updated_at || null, arrival_at: eta.eta_arrival_at || null, server_now: eta.server_now || null },
     delivery,
   }, 200, request, env);
+}
+
+async function attachDashboardMedia(env, profile) {
+  const lanes = await approvedMediaLanes(env, profile.id).catch(() => []);
+  profile.media_lanes = lanes;
+  if (!lanes.includes("public_model")) profile.current_profile_image_url = "";
+  else {
+    const main = await findOwnedMainMedia(env, profile.id);
+    if (main?.media_id) profile.current_profile_image_url = `${MEDIA_PATH}/${encodeURIComponent(main.media_id)}/file`;
+  }
+  // The legacy shared rate has no verified work type.
+  profile.minimum_rate_90m = null;
 }
 
 function safeModelProfile(record) {
