@@ -38,7 +38,7 @@ async function fixture(t, { legacy = true, view = "", qaError = false, evidenceS
     if (String(url).includes("/qa/line-oa")) {
       if (qaError) return Response.json({ok:false,error:"unauthorized"},{status:401});
       if (request.method === "POST") request.headers.set("origin", win.location.origin);
-      if(new URL(request.url).search==="?view=payment-evidence"&&evidenceSnapshot)return Response.json(evidenceSnapshot);
+      if(request.method==="GET"&&!new URL(request.url).search&&request.headers.get("X-Kenji-QA-View")==="payment-evidence"&&evidenceSnapshot)return Response.json(evidenceSnapshot);
       return handleMembershipQa(request, {id:"owner-ui-fixture",role:"owner"});
     }
     if (String(url).endsWith("/knowledge/draft")) {
