@@ -207,6 +207,8 @@ function completionInput(input) {
   const limits = {occupation: 160, work_scope: 1500, available_at: 120, note: 1000}, extras = {};
   if (Object.keys(input).some(k => !["operation_id", "future_matching_consent", "extras"].includes(k)) ||
       Object.keys(input.extras).some(k => !(k in limits))) fail("curated_completion_invalid");
+  // Consent-only acknowledgement keeps existing profile details untouched. Legacy forms continue to normalize all four fields.
+  if (Object.keys(input.extras).length === 0) return {operation_id: input.operation_id, future_matching_consent: input.future_matching_consent, extras};
   for (const [name, max] of Object.entries(limits)) {
     const value = input.extras[name] ?? "";
     if (typeof value !== "string" || value.length > max || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/.test(value)) fail("curated_completion_invalid");

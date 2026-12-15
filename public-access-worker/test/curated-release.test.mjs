@@ -211,6 +211,7 @@ test("continuation has no PII in HTML, requires its exact signed link and never 
 });
 
 test("compiled continuation consumes its link, reads the original profile and records only the explicit consent choice", async t => {
+  for (const consent of [false,true]) await t.test(String(consent), async t => {
   const built = await build({entryPoints: [fileURLToPath(new URL("../src/job-board-curated-continuation.js", import.meta.url))],
     bundle: true, format: "esm", platform: "browser", target: "es2022", keepNames: true, write: false});
   const code = built.outputFiles[0].text;
@@ -238,17 +239,26 @@ test("compiled continuation consumes its link, reads the original profile and re
   assert.equal(body.hidden, false, JSON.stringify(errors));
   assert.deepEqual(errors, []);
   assert.equal(dom.window.__name, undefined);
-  assert.match(doc.querySelector("[data-existing-facts]").textContent, /Existing applicant/);
+  assert.equal(form.querySelectorAll('input,textarea').length, 1);
+  assert.equal(form.querySelector('input').type, 'checkbox');
+  assert.equal(form.querySelector('input').checked, false);
+  assert.equal(form.querySelectorAll('button').length, 1);
+  assert.equal(form.querySelector('button').textContent, 'รับทราบ');
+  assert.doesNotMatch(doc.body.textContent, /Existing applicant/);
   assert.deepEqual(requests.map(request => [request.url, request.method]), [[path + "/data", "GET"]]);
   assert.equal(env.completions.size, 0, "opening the page never grants future matching consent");
-  doc.querySelector('[data-continuation-choice="no"]').click();
+  if (consent) form.querySelector('input').click();
+  form.querySelector('[data-continuation-ack]').click();
   for (let i = 0; i < 100 && !form.hidden; i++) await new Promise(resolve => setTimeout(resolve, 5));
   assert.equal(form.hidden, true);
   assert.equal(env.completions.size, 1);
   assert.equal(requests.filter(request => request.method === "POST").length, 1);
-  assert.equal(requests.find(request => request.method === "POST").body.future_matching_consent, false);
-  assert.match(doc.querySelector("[data-continuation-status]").textContent, /ยังไม่ได้ให้ความยินยอม/);
+  assert.equal(requests.find(request => request.method === "POST").body.future_matching_consent, consent);
+  assert.deepEqual(requests.find(request => request.method === "POST").body.extras, {});
+  assert.deepEqual([...env.completions.values()][0].extras, {});
+  assert.match(doc.querySelector("[data-continuation-status]").textContent, consent ? /ได้รับความยินยอม/ : /ยังไม่ได้ให้ความยินยอม/);
   assert.deepEqual(errors, []);
+  });
 });
 
 test("completion explicitly asks for future work, permits declining, rejects authority fields, and recovers a lost acknowledgement", async () => {
@@ -280,4 +290,29 @@ test("source revocation or expired invitation closes previously issued continuat
   prefill.continuation.expires_at = "2000-01-01T00:00:00Z";
   await env.PUBLIC_ACCESS_EVIDENCE.put(prefillKey, JSON.stringify(prefill));
   assert.equal((await call(env, path + "/data", {headers})).status, 410);
+});
+
+test("completion of the job does not block its previously committed Final outbox or Model consent-only acknowledgement", async () => {
+  const env = await fixture({listingKind: "job"});
+  env.failPrepare = true;
+  assert.equal((await finalize(env)).status, 202);
+  await env.PUBLIC_ACCESS_EVIDENCE.put(`${ROOT}/owner-review/${JOB}.json`, JSON.stringify({
+    schema: "mmd_job_board_owner_review_v1", job_id: JOB, kind: "real", completion: "completed", revision: "fixture"
+  }));
+  const check = await call(env, "/__internal/job-board/curated-source-check", {
+    method: "POST", internal: true, headers: {"x-mmd-service-caller": "partner-shortlist-worker"},
+    body: {audience: "public", source_job_id: JOB, candidates: env.proof.source_candidates}
+  });
+  assert.equal(check.status, 410);
+  env.failPrepare = false;
+  assert.equal((await finalize(env)).status, 200);
+  const {path, headers} = await invitation(env);
+  const ack = {operation_id: "fixture-ack-only-123456", future_matching_consent: true, extras: {}};
+  assert.equal((await call(env,path+"/data",{headers})).status,200);
+  const result = await call(env,path+"/complete",{method:"POST",headers,body:ack});
+  assert.equal(result.status,200,await result.clone().text());
+  assert.equal((await result.json()).completion.state,"completed");
+  assert.deepEqual([...env.completions.values()][0].extras,{});
+  assert.equal((await read(env,sourceKey(released))).applicant.work_scope,"งานอีเวนต์");
+  assert.equal(env.notices.size,1);
 });

@@ -246,7 +246,7 @@ test('unauthenticated initial page and authenticated HEAD do not read or expose 
   assert.equal(reads,0);
 });
 
-test('compiled authenticated request page hydrates matching and Curated controls without Worker naming helpers', async t => {
+test('compiled authenticated request page links its Job Board-origin request without duplicating matching or Presentation controls', async t => {
   const { build } = await import('esbuild');
   const { fileURLToPath } = await import('node:url');
   const { createCredentialBoundAdminSession } = await import('./src/credential-bound-admin-session.js');
@@ -282,8 +282,8 @@ test('compiled authenticated request page hydrates matching and Curated controls
   const html = await response.text();
   assert.match(html, /__name\(/, 'exercise compiled callbacks rather than the original function source');
   assert.deepEqual(await verifyByYourRequestBrowser(html, {
-    url, expectedRecordId: recordId, expectedSourceJobId: jobId, expectedQuery: requestId,
-  }), { hydrated: true, matching: true, presentation: true, read_calls: 2, write_calls: 0, browser_errors: 0 });
+    url, expectedRecordId: recordId, expectedSourceJobId: jobId, expectedQuery: requestId, expectedJobBoardOnly: true,
+  }), { hydrated: true, matching: false, presentation: false, job_board_link: true, read_calls: 0, write_calls: 0, browser_errors: 0 });
   assert.ok(e.calls.length > 0 && e.calls.every(call => call.method === 'GET'));
 });
 

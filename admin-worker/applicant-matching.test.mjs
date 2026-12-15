@@ -214,7 +214,7 @@ test('profile facts remain nullable and are not used to infer rate, appearance o
   assert.equal('rate' in match, false);
 });
 
-test('the actual request page matches only its bound job, fails closed when missing, and preserves legacy multi-job search', async t => {
+test('the actual request page routes Job Board-origin requests back to their job and preserves legacy multi-job search', async t => {
   const { JSDOM, VirtualConsole } = await import('jsdom');
   t.mock.method(globalThis, 'fetch', async () => Response.json({ records: [] }));
   const job = jobId => ({ schema: 'mmd_public_job_board_v2.job', id: jobId, status: 'published',
@@ -260,6 +260,13 @@ test('the actual request page matches only its bound job, fails closed when miss
       }; },
     });
     try {
+      if(scenario.data.source_job_id){
+        await settle(()=>dom.window.document.querySelector('a[href="/internal/admin/jobs/job-board?job_id='+id+'"]'));
+        assert.equal(dom.window.document.querySelector('[data-matching]'),null);
+        assert.equal(dom.window.document.querySelector('[data-curated-manage]'),null);
+        assert.deepEqual(fetched,[]);assert.deepEqual(sourceReads,[]);assert.deepEqual(errors,[]);
+        return;
+      }
       await settle(() => dom.window.document.querySelector('[data-start]'));
       const section = dom.window.document.querySelector('[data-matching]'), button = section.querySelector('[data-start]');
       assert.equal(section.dataset.sourceJob, scenario.data.source_job_id || '');

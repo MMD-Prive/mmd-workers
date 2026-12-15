@@ -300,6 +300,7 @@ async function assertSources(env, value) {
     headers: {"content-type": "application/json", "x-mmd-service-caller": "partner-shortlist-worker"},
     body: JSON.stringify({
       audience: value.audience,
+      ...(value.sourceJobId ? {source_job_id: value.sourceJobId} : {}),
       candidates: value.models.map(m => ({
         job_id: m.jobId, application_ref: m.applicationRef,
         photos: m.photos.map(p => ({slot: p.slot, sha256: p.sourceHash})),
@@ -309,6 +310,7 @@ async function assertSources(env, value) {
   }));
   const data = await response.json().catch(() => null);
   if (!response.ok || data?.ok !== true) {
+    if (response.status === 410 && data?.error === "curated_job_completed") fail("session_expired", 410);
     fail(response.status === 409 ? "source_review_required" : "source_authority_unavailable", response.status === 409 ? 409 : 503);
   }
 }
@@ -335,7 +337,8 @@ async function assertRequestActive(env, value) {
 
 async function assertAccessible(env, value) {
   if (!active(value)) fail("link_closed", 410);
-  await Promise.all([assertRequestActive(env, value), assertSources(env, value)]);
+  await assertRequestActive(env, value);
+  await assertSources(env, value);
   if (!active(value)) fail("link_closed", 410);
 }
 
@@ -1016,13 +1019,13 @@ async function finalizeParticipant(request, env, h, firstEntry, tokenHash) {
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
     const value = entry.value, participant = await linkedParticipant(value, tokenHash);
     if (participant.role !== "primary") fail("primary_participant_required", 403);
+    await assertAccessible(env, value);
     if (value.finalization) {
       const final = value.finalization;
       if (final.operation !== input.operation) fail("selection_finalized", 409);
       if (final.participantRevision !== input.revision || (final.selectionVersion ?? 1) !== input.version) fail("idempotency_conflict", 409);
       return finalizedResponse(env, h, value, participant.id, true);
     }
-    await assertAccessible(env, value);
     assertDeadline(value, participant);
     assertVersion(value, input.version);
     if (input.revision !== participant.revision) fail("revision_conflict", 409);

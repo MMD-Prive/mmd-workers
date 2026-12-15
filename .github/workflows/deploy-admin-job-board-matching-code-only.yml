@@ -3,6 +3,7 @@ name: Release Admin Job Board scoped changes
 on:
   pull_request:
     paths:
+      - 'scripts/job-board-presentation-release.mjs'
       - 'scripts/admin-job-board-matching-release*'
       - 'scripts/admin-job-board-owner-client-release*'
       - 'scripts/admin-job-board-owner-close-release*'
@@ -23,6 +24,10 @@ on:
       - 'partner-shortlist-worker/test/curated-owner-page.test.mjs'
       - 'admin-worker/src/by-your-request-admin.js'
       - 'admin-worker/src/job-board-owner-request-create.js'
+      - 'admin-worker/src/job-board-owner-request.js'
+      - 'admin-worker/test/job-board-owner-request-ui.test.mjs'
+      - 'immigrate-worker/src/internal-pages.ts'
+      - 'immigrate-worker/test/job-board-route-boundary.test.mjs'
       - 'admin-worker/src/job-board-owner-publish.js'
       - 'admin-worker/src/job-board-curated-admission.js'
       - 'admin-worker/test/job-board-curated-admission.test.mjs'
@@ -45,6 +50,7 @@ on:
           - per_rename_display
           - kenji_your_request_qa
           - job_board_overview
+          - job_board_presentation
       production_approved:
         description: 'Owner approval for the selected Job Board scope; preserve live Admin configuration'
         type: boolean
@@ -86,6 +92,7 @@ jobs:
         env:
           WRANGLER_SEND_METRICS: 'false'
         run: |
+          node scripts/job-board-presentation-release.mjs --test-bundle
           node --test scripts/admin-job-board-matching-release.test.mjs scripts/admin-current-session-code-only.test.mjs scripts/admin-production-approval.test.mjs
           node scripts/admin-job-board-matching-release.mjs --test-bundle
           node --test scripts/admin-job-board-owner-client-release.test.mjs
@@ -95,10 +102,14 @@ jobs:
           node --test admin-worker/test/job-board-curated-admission.test.mjs
           node scripts/admin-job-board-curated-media-release.mjs --test-bundle
           node --test admin-worker/applicant-matching.test.mjs partner-shortlist-worker/test/curated-owner-page.test.mjs
-          node scripts/admin-job-board-curated-auto-release.mjs --test-bundle
-          node scripts/admin-job-board-shortlist-release.mjs --test-bundle
+          node --test admin-worker/test/job-board-owner-request-ui.test.mjs immigrate-worker/test/job-board-route-boundary.test.mjs
+          # Historical scoped releases retain their reviewed BYR presentation placement.
+          # Current Job Board placement is verified above against the current source.
+          GITHUB_SHA=fef52aa54e8e424ff7feb6324f3e0c465dabadaa node scripts/admin-job-board-curated-auto-release.mjs --test-bundle
+          # The #3635 shortlist proof enforces exact historical reviewed bytes.
+          GITHUB_SHA=ad4a67b13bf187d0bd504fa0f4f182934abc2fbc node scripts/admin-job-board-shortlist-release.mjs --test-bundle
           GITHUB_SHA=69b5b56679197ed6b7052ce2d84e5c3f2cadd7f2 node scripts/admin-per-rename-display-release.mjs --test-bundle
-          node scripts/admin-kenji-your-request-qa-release.mjs --test-bundle
+          GITHUB_SHA=fef52aa54e8e424ff7feb6324f3e0c465dabadaa node scripts/admin-kenji-your-request-qa-release.mjs --test-bundle
           node scripts/admin-job-board-overview-release.mjs --test-bundle
           mkdir -p "$RUNNER_TEMP/kenji-your-request-qa/private-handoff"
           cp isolated-qa-staging-worker/qa/your-request/your-request-qa.mjs "$RUNNER_TEMP/kenji-your-request-qa/"
@@ -145,7 +156,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ROUTES_API_TOKEN: ${{ secrets.CLOUDFLARE_ROUTES_API_TOKEN }}
           WRANGLER_SEND_METRICS: 'false'
-        run: node scripts/${{ inputs.scope == 'job_board_overview' && 'admin-job-board-overview-release.mjs' || inputs.scope == 'kenji_your_request_qa' && 'admin-kenji-your-request-qa-release.mjs' || inputs.scope == 'per_rename_display' && 'admin-per-rename-display-release.mjs' || inputs.scope == 'shortlist' && 'admin-job-board-shortlist-release.mjs' || inputs.scope == 'curated_auto' && 'admin-job-board-curated-auto-release.mjs' || inputs.scope == 'curated_media' && 'admin-job-board-curated-media-release.mjs' || inputs.scope == 'owner_close' && 'admin-job-board-owner-close-release.mjs' || inputs.scope == 'owner_client_binding' && 'admin-job-board-owner-client-release.mjs' || 'admin-job-board-matching-release.mjs' }} --execute-approved
+        run: node scripts/${{ inputs.scope == 'job_board_presentation' && 'job-board-presentation-release.mjs' || inputs.scope == 'job_board_overview' && 'admin-job-board-overview-release.mjs' || inputs.scope == 'kenji_your_request_qa' && 'admin-kenji-your-request-qa-release.mjs' || inputs.scope == 'per_rename_display' && 'admin-per-rename-display-release.mjs' || inputs.scope == 'shortlist' && 'admin-job-board-shortlist-release.mjs' || inputs.scope == 'curated_auto' && 'admin-job-board-curated-auto-release.mjs' || inputs.scope == 'curated_media' && 'admin-job-board-curated-media-release.mjs' || inputs.scope == 'owner_close' && 'admin-job-board-owner-close-release.mjs' || inputs.scope == 'owner_client_binding' && 'admin-job-board-owner-client-release.mjs' || 'admin-job-board-matching-release.mjs' }} --execute-approved
       - name: Save sanitized scoped release receipt
         if: always()
         uses: actions/upload-artifact@v4
@@ -161,5 +172,6 @@ jobs:
             ${{ runner.temp }}/admin-per-rename-display-receipt.json
             ${{ runner.temp }}/admin-kenji-your-request-qa-receipt.json
             ${{ runner.temp }}/admin-job-board-overview-receipt.json
+            ${{ runner.temp }}/job-board-presentation-receipt.json
           if-no-files-found: ignore
           retention-days: 90

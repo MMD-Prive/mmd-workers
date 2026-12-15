@@ -14,7 +14,7 @@ const CONTACT_PREVIEW_TYPES = new Set([
 const REVIEW_TYPES = new Set(["unknown", "real", "qa"]);
 const REVIEW_STATES = new Set(["unknown", "in_progress", "completed", "cancelled"]);
 const reviewKey = id => `${ROOT}/owner-review/${id}.json`;
-async function readOwnerReview(env, id) {
+export async function readOwnerReview(env, id) {
   const object = await env.PUBLIC_ACCESS_EVIDENCE.get(reviewKey(id));
   if (!object) return { state: null, etag: null };
   const state = JSON.parse(await object.text());

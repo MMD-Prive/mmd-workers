@@ -514,7 +514,10 @@ function requestPageClient() {
     }
     story.append(step('04 · ประวัติการตรวจสอบ',follow));card.append(story);
     if(item.status!=='closed')card.append(kenjiFollowup(item));
-    if(item.sourcing){
+    if(item.source_job_id){
+      const link=node('a','เปิดงานใน Job Board');link.href='/internal/admin/jobs/job-board?job_id='+encodeURIComponent(item.source_job_id);card.append(link);
+    }
+    if(item.sourcing&&!item.source_job_id){
       const section=node('section');section.setAttribute('data-matching','');section.dataset.record=item.record_id;section.dataset.audience=item.audience||'';section.dataset.sourceJob=item.source_job_id||'';
       section.dataset.curatedSource=JSON.stringify({spec:item.sourcing.spec,budget:item.sourcing.budget,start:item.sourcing.start,area:item.sourcing.area});
       const checkbox=input('','checkbox');checkbox.setAttribute('data-include-closed','');
@@ -522,7 +525,7 @@ function requestPageClient() {
       const b=node('button','จับคู่ผู้สมัคร');b.type='button';b.setAttribute('data-start','');
       const panel=node('div');panel.setAttribute('data-panel','');section.append(lbl,node('div'),b,panel);card.append(section);
     }
-    if(item.audience==='public'&&item.canonical_client_id){
+    if(item.audience==='public'&&item.canonical_client_id&&!item.source_job_id){
       const section=node('section');section.setAttribute('data-curated-manage','');section.dataset.record=item.record_id;section.dataset.audience='public';section.dataset.sourceJob=item.source_job_id||'';
       const b=node('button','Presentation · ผลการเลือก');b.type='button';b.setAttribute('data-presentation-manage','');
       const panel=node('div');panel.setAttribute('data-curated-panel','');section.append(b,panel);card.append(section);

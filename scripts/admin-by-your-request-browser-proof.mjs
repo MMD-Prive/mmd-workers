@@ -3,7 +3,7 @@ import { JSDOM, VirtualConsole } from 'jsdom';
 
 // Run the rendered payload in a browser scope with no Worker naming helpers.
 // All reads below are local fixtures; writes and other routes fail closed.
-export async function verifyByYourRequestBrowser(html, { url, expectedRecordId, expectedSourceJobId, expectedQuery = '' }) {
+export async function verifyByYourRequestBrowser(html, { url, expectedRecordId, expectedSourceJobId, expectedQuery = '', expectedJobBoardOnly = false }) {
   assert.ok(expectedRecordId && expectedSourceJobId);
   const calls = [], errors = [], origin = new URL(url).origin;
   const virtualConsole = new VirtualConsole();
@@ -36,6 +36,14 @@ export async function verifyByYourRequestBrowser(html, { url, expectedRecordId, 
     assert.equal(document.querySelector('[data-initial-request]'), null, 'client must hydrate the initial card');
     assert.equal(document.getElementById('q').value, expectedQuery);
     const matching = document.querySelector('[data-matching]'), curated = document.querySelector('[data-curated-manage]');
+    if(expectedJobBoardOnly){
+      assert.equal(matching,null,'Job Board matching must not remain in the request queue');
+      assert.equal(curated,null,'Job Board Presentation must not remain in the request queue');
+      const destination='/internal/admin/jobs/job-board?job_id='+encodeURIComponent(expectedSourceJobId);
+      assert.ok([...document.querySelectorAll('a')].some(link=>link.getAttribute('href')===destination),'exact Job Board link must appear');
+      assert.deepEqual(calls,[]);assert.deepEqual(errors,[]);assert.equal(Object.hasOwn(window,'__name'),false);
+      return {hydrated:true,matching:false,presentation:false,job_board_link:true,read_calls:0,write_calls:0,browser_errors:0};
+    }
     assert.ok(matching && curated, 'matching and presentation controls must both appear');
     for (const section of [matching, curated]) {
       assert.equal(section.dataset.record, expectedRecordId);

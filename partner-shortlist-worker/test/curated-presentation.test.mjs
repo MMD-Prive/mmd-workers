@@ -2406,3 +2406,47 @@ test("profile omissions preserve contact, explicit removal clears it, and retrie
   assert.equal(owner.participants[2].profile.contact, "two-private");
   assert.equal(owner.participants[0].profile, null);
 });
+
+test("Job Board completion expires all four participants, independently of intake closure", async () => {
+  const f = await fixture(); bindOwnerRequest(f);
+  const {links} = await create(f, {participants: [...f.participants, {label: "เพื่อนคนที่ 3"}]});
+  const review = completion => f.source.put("public-job-board/v2/owner-review/" + f.job.id + ".json", JSON.stringify({
+    schema: "mmd_job_board_owner_review_v1", job_id: f.job.id, kind: "real", completion, revision: "fixture"
+  }));
+  f.job.status = "closed";
+  await f.source.put("public-job-board/v2/jobs/" + f.job.id + ".json", JSON.stringify(f.job));
+  await review("in_progress");
+  assert.equal(links.length, 4);
+  const views = await Promise.all(links.map(link => viewFor(f, link)));
+  await review("completed");
+  for (const [i, link] of links.entries()) {
+    for (const action of ["view", "media/" + views[i].models[0].photos[0].id]) {
+      const body = await jsonResponse(await f.participant(link.id, link.token, action), 410);
+      assert.equal(body.error, "session_expired");
+      assert.equal(body.models, undefined);
+    }
+    assert.equal((await saveFor(f, link, views[i])).status, 410);
+  }
+  assert.equal((await f.participant(links[0].id, links[0].token, "share-links")).status, 410);
+});
+
+test("completed Job Board session hides Final retries while the internal R2 delivery still recovers", async () => {
+  const f = await fixture(); bindOwnerRequest(f);
+  const {links} = await create(f), primary = links[0];
+  const view = await viewFor(f, primary);
+  await jsonResponse(await saveFor(f, primary, view));
+  const submitted = await viewFor(f, primary);
+  f.finalizationAuthority.status = 503;
+  const final = await jsonResponse(await finalizeFor(f, primary, submitted));
+  const stored = await storedFor(f, primary.id), snapshot = stored.finalization.snapshot;
+  await f.source.put("public-job-board/v2/owner-review/" + f.job.id + ".json", JSON.stringify({
+    schema:"mmd_job_board_owner_review_v1",job_id:f.job.id,kind:"real",completion:"completed",revision:"fixture"
+  }));
+  assert.equal((await jsonResponse(await finalizeFor(f, primary, submitted),410)).error,"session_expired");
+  assert.deepEqual((await jsonResponse(await finalProof(f,primary.id,final.finalization.id))).finalization,snapshot);
+  stored.finalization.delivery.nextAttemptAt = new Date(Date.now()-1000).toISOString();
+  await f.bucket.put(PREFIX+primary.id+".json",JSON.stringify(stored));
+  f.finalizationAuthority.status = 200;
+  await worker.scheduled({}, f.env);
+  assert.equal((await storedFor(f,primary.id)).finalization.delivery.status,"delivered");
+});
