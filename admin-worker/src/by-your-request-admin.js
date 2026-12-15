@@ -483,6 +483,7 @@ function requestPageClient() {
     if(item.status!=='closed')card.append(kenjiFollowup(item));
     if(item.sourcing){
       const section=node('section');section.setAttribute('data-matching','');section.dataset.record=item.record_id;section.dataset.audience=item.audience||'';section.dataset.sourceJob=item.source_job_id||'';
+      section.dataset.curatedSource=JSON.stringify({spec:item.sourcing.spec,budget:item.sourcing.budget,start:item.sourcing.start,area:item.sourcing.area});
       const checkbox=input('','checkbox');checkbox.setAttribute('data-include-closed','');
       const lbl=node('label');lbl.append(checkbox,document.createTextNode(' รวมโปรไฟล์เก่าที่เคยยินยอมให้คัดสรรและเสนอแก่ลูกค้า'));
       const b=node('button','จับคู่ผู้สมัคร');b.type='button';b.setAttribute('data-start','');
