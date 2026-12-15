@@ -1,19 +1,11 @@
 // Release #3658 only over the exact #3650 artifacts. No full Worker rebuild.
-import { isDeepStrictEqual } from 'node:util';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { release, validatePlan } from './job-board-coordinated-release.mjs';
+import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { join } from 'node:path';
-import { ACCOUNT, activeVersion, uploadMetadata, versionConfiguration, validateSourceState } from './admin-current-session-code-only.mjs';
-import { verifyProductionApproval } from './admin-production-approval.mjs';
-import { inspectEnvironment } from './admin-production-validation.mjs';
-import { decodeVersionModule } from './admin-job-board-matching-release.mjs';
 import { applicantMatchingScript } from '../admin-worker/src/applicant-matching-page.js';
 import { jobBoardCandidateReview } from '../admin-worker/src/job-board-candidate-review.js';
 
-const sha=process.env.GITHUB_SHA;
-const digest=s=>createHash('sha256').update(s).digest('hex');
 const read=path=>readFileSync(path,'utf8');
 const admin=read('admin-worker/src/job-board-owner-publish.js');
 const publicSource=read('public-access-worker/src/broadcast-owner-store.js');
@@ -45,12 +37,6 @@ const candidateHTML='function jobBoardCandidateReview(){return '+JSON.stringify(
 const matchingVar='var applicantMatchingScript = '+JSON.stringify(applicantMatchingScript)+';\n\n';
 assert.ok(reviewHtml.includes('jbScreening')&&reviewHtml.includes('แก้รายชื่อ Presentation')&&reviewHtml.includes('model_telegram_status'));
 export function patch(name,s){
-  if(name==='public-access-worker')return within(s,'// src/broadcast-owner-store.js','// ../shared/model-job-board-links.mjs',m=>{
-    m=once(m,'function countCandidatePage(',publicHelpers+'function countCandidatePage(');
-    m=once(m,'  const reviewUpdate =',publicScreen+'  const reviewUpdate =');
-    m=once(m,'return withJobBoardTelegramContact(env, view);','return withJobBoardTelegramContact(env, await withScreening(env, view));');
-    return once(m,'candidates: await api.listApplications(env, jobId)','candidates: await Promise.all((await api.listApplications(env, jobId)).map(row => withScreening(env, row)))');
-  });
   if(name==='partner-shortlist-worker')return within(s,'// src/curated-presentation.js\n','// src/index.js',m=>{
     const baseline=execFileSync('git',['show','6982f8efeea31ee186bcd308556889ea9bcce17a:partner-shortlist-worker/src/curated-presentation.js'],{encoding:'utf8'});
     // Exact prior #3650 module; no other selection behavior can be introduced by a stale overlay.
@@ -72,8 +58,9 @@ export function patch(name,s){
   throw Error('unapproved worker');
 }
 
-const pins = [
+export const pins = [
   {
+    // Reviewed Wrangler output of automatic push run 49537364263. The protected workflow only reads it.
     "name": "public-access-worker",
     "deploy": "1cd24129-9e68-4607-ba61-1415f7aeba14",
     "base": "06a4558c-c185-42b9-aae6-caf55c35f06c",
@@ -81,7 +68,7 @@ const pins = [
     "entry": "index.js",
     "hash": "e43b5a6139031a46f3664bfefeb351aad9d6224f7f8bc59aa454154db0187937",
     "count": 12,
-    "expected": "855402ff3bad7feaf65cfdddc3fe36f98405ad8f73677797baf62fdb0f82046b"
+    "expected": "654173ee9d03f1be2bdf22b3c6c5c3e888dd53c3cc60330ab586333a3cdbee50"
   },
   {
     "name": "partner-shortlist-worker",
@@ -114,106 +101,12 @@ const pins = [
     "expected": "cbb8d08d18ee28810486eb88ba448f82f74c07845638a2f39117578a35b300eb"
   }
 ];
-async function approve() {
-  assert.equal(process.env.PRODUCTION_APPROVED,'true');
-  assert.equal(process.env.GITHUB_RUN_ATTEMPT,'1');
-  await verifyProductionApproval(process.env);
-  assert.ok((await inspectEnvironment(process.env)).ready);
-  const git = (...args) => execFileSync('git',args,{encoding:'utf8'}).trim();
-  validateSourceState({expectedSha:sha, headSha:git('rev-parse','HEAD'), dirtyStatus:git('status','--porcelain=v1','--untracked-files=all')});
-  const response=await fetch('https://api.github.com/repos/MMD-Prive/mmd-workers/git/ref/heads/main',{headers:{Authorization:'Bearer '+process.env.GH_TOKEN,Accept:'application/vnd.github+json'},redirect:'error',signal:AbortSignal.timeout(15000)});
-  assert.equal(response.status,200);assert.equal((await response.json()).object?.sha,sha,'approved source is no longer current main');
-}
-function client(pin) {
-  const {name,entry} = pin;
-  assert.ok(pins.includes(pin));
-  const root = '/accounts/'+ACCOUNT+'/workers/';
-  async function api(suffix,body) {
-    const method = body ? 'POST' : 'GET';
-    if (body) assert.ok(['/versions?bindings_inherit=strict','/deployments'].includes(suffix));
-    const path = (suffix.includes('?include=modules') ? 'workers/' : 'scripts/') + name + suffix;
-    const headers = {Authorization: 'Bearer '+process.env.CLOUDFLARE_API_TOKEN};
-    if (typeof body === 'string') headers['Content-Type']='application/json';
-    const response = await fetch('https://api.cloudflare.com/client/v4'+root+path,{method,headers,body,redirect:'error',signal:AbortSignal.timeout(60000)});
-    const result = await response.json();
-    assert.ok(response.ok && result.success, name+' '+method+' '+suffix+' HTTP '+response.status+' '+(result.errors||[]).map(e=>e.code).join(','));
-    return result.result;
-  }
-  const moduleFor = async id => decodeVersionModule(await api('/versions/'+id+'?include=modules,sourcemaps'),id,entry);
-  async function verify(deployment,active,latest) {
-    const current = (await api('/deployments')).deployments[0];
-    assert.equal(current.id,deployment);
-    assert.equal(activeVersion(current),active);
-    assert.equal((await api('/versions')).items[0].id,latest);
-  }
-  return {api,moduleFor,verify};
-}
-
-async function release() {
-  await approve();
-  const receipts = [];
-  const save = () => writeFileSync(join(process.env.RUNNER_TEMP,'job-board-screening-receipt.json'),JSON.stringify({sha,receipts},null,2),{mode:0o600});
-  const jobs = [];
-  for (const pin of pins) {
-    const {name,base,entry,deploy,hash,count} = pin;
-    const {api,moduleFor,verify} = client(pin);
-    await verify(deploy,base,pin.latest);
-    const version = await api('/versions/'+base);
-    assert.equal(version.id,base);
-    assert.equal(version.resources.bindings.length,count);
-    const original = await moduleFor(base);
-    assert.equal(digest(original),hash);
-    const code = patch(name,original.toString('utf8'));
-    assert.notEqual(digest(code),hash);
-    assert.equal(digest(code),pin.expected,name+' differs from tested Job Board candidate');
-    execFileSync(process.execPath,['--input-type=module','--check'],{input:code,stdio:['pipe','ignore','ignore']});
-    const copy = structuredClone(version);
-    const assets = copy.resources.script_runtime.assets;
-    if (assets) {
-      assert.equal(name,'immigrate-worker');
-      assert.ok(copy.resources.bindings.some(b=>b.name==='ASSETS'&&b.type==='assets'));
-      delete copy.resources.script_runtime.assets;
-    }
-    const metadata = {...uploadMetadata(copy,sha),main_module:entry,...(assets?{keep_assets:true}:{})};
-    metadata.annotations['workers/message']='Job Board reversible screening and roster edit #3658; baseline='+base;
-    const receipt = {...pin, candidate:digest(code)};
-    receipts.push(receipt);
-    jobs.push({pin,api,verify,moduleFor,version,code,metadata,receipt});
-  }
-  save();
-  await approve();
-  assert.equal(jobs.length,4);
-  // Backend authorities first, then Admin API and owner UI. Upload every candidate before traffic moves.
-  for (const {pin,api,verify,moduleFor,version,code,metadata,receipt} of jobs) {
-    await verify(pin.deploy,pin.base,pin.latest);
-    const form = new FormData();
-    form.set('metadata', JSON.stringify(metadata));
-    form.set(pin.entry,new Blob([code],{type:'application/javascript+module'}),pin.entry);
-    const {id} = await api('/versions?bindings_inherit=strict',form);
-    assert.match(id,/^[a-f0-9-]{36}$/);
-    receipt.uploaded=id; save();
-    const uploaded = await api('/versions/'+id);
-    assert.ok(isDeepStrictEqual(versionConfiguration(uploaded),versionConfiguration(version)),pin.name+' configuration drift');
-    assert.equal(digest(await moduleFor(id)),receipt.candidate);
-  }
-  await approve();
-  for (const {pin,verify,receipt} of jobs) await verify(pin.deploy,pin.base,receipt.uploaded);
-  for (const {pin,api,verify,moduleFor,receipt} of jobs) {
-    await approve();
-    // Detect another release touching any member of this coordinated set.
-    for(const job of jobs) await job.verify(job.receipt.deployment || job.pin.deploy,job.receipt.deployment ? job.receipt.uploaded : job.pin.base,job.receipt.uploaded);
-    const response = await api('/deployments',JSON.stringify({strategy:'percentage',versions:[{version_id:receipt.uploaded,percentage:100}]}));
-    receipt.deployment=response.id; save();
-    await verify(response.id,receipt.uploaded,receipt.uploaded);
-    assert.equal(digest(await moduleFor(receipt.uploaded)),receipt.candidate);
-    console.log(pin.name+' verified '+receipt.uploaded);
-  }
-  for(const job of jobs) await job.verify(job.receipt.deployment,job.receipt.uploaded,job.receipt.uploaded);
-}
-if(process.argv[2]==='--execute-approved') await release();
+validatePlan(pins);
+if(process.argv[2]==='--execute-approved') await release({
+  pins, patch, message:'Job Board reversible screening and roster edit #3658', receiptName:'job-board-screening-receipt.json'
+});
 else if(process.argv[2]==='--test-bundle'){
   for(const source of [publicHelpers, 'async function fixture(request,env,api,action){'+publicScreen+'}', adminPath, 'function fixture(path,data,body){'+adminResponse+'}', 'async function fixture(screening,body,request,env,actor){'+adminBody+'}', partnerWrap(partnerSource), candidateHTML, matchingVar])
     execFileSync(process.execPath,['--input-type=module','--check'],{input:source});
-  assert.equal(pins.length,4);assert.ok(pins.every(p=>/^[a-f0-9]{64}$/.test(p.hash)&&/^[a-f0-9]{64}$/.test(p.expected)));
   console.log('Screening scoped overlay syntax and exact baseline / candidate manifests verified.');
 }

@@ -1,21 +1,13 @@
-import { isDeepStrictEqual } from 'node:util';
 // Job Board #3648 + #3650. Apply only the reviewed presentation changes to three modules after checking the live #3650 Public Access deployment.
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { release, validatePlan } from './job-board-coordinated-release.mjs';
+import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { join } from 'node:path';
-import { ACCOUNT, activeVersion, uploadMetadata, versionConfiguration, validateSourceState } from './admin-current-session-code-only.mjs';
-import { verifyProductionApproval } from './admin-production-approval.mjs';
-import { inspectEnvironment } from './admin-production-validation.mjs';
-import { decodeVersionModule } from './admin-job-board-matching-release.mjs';
 import { jobBoardOwnerRequest } from '../admin-worker/src/job-board-owner-request.js';
 import { applicantMatchingScript } from '../admin-worker/src/applicant-matching-page.js';
 
 import { jobBoardCandidateReview } from '../admin-worker/src/job-board-candidate-review.js';
 
-const sha = process.env.GITHUB_SHA;
-const digest = s => createHash('sha256').update(s).digest('hex');
 const read = path => readFileSync(path, 'utf8');
 const publicCode = read('public-access-worker/src/public-job-board-v2.js');
 const continuation = read('public-access-worker/src/job-board-curated-continuation.js').replace(/^export /gm,'');
@@ -111,7 +103,7 @@ function patch(name, s) {
 }
 
 // The newer Admin upload is Kenji QA only. Keep the active code as the baseline.
-const pins = [
+export const pins = [
   {
     "name": "admin-worker",
     "expected": "cc476f56970b050cab4336408622bada80c7056198062131bd497f6f42d24575",
@@ -123,7 +115,9 @@ const pins = [
     "latest": "65060882-adf0-4896-97a4-ffcbf83191b6"
   },
   {
+    // Reviewed Wrangler output of automatic push run 49530324431.
     "name": "public-access-worker",
+    "expected": "e43b5a6139031a46f3664bfefeb351aad9d6224f7f8bc59aa454154db0187937",
     "deploy": "1cd24129-9e68-4607-ba61-1415f7aeba14",
     "base": "06a4558c-c185-42b9-aae6-caf55c35f06c",
     "entry": "index.js",
@@ -152,110 +146,11 @@ const pins = [
     "latest": "8222041d-94b9-421f-aea0-81c3a1a1006a"
   }
 ];
-async function approve() {
-  assert.equal(process.env.PRODUCTION_APPROVED,'true');
-  assert.equal(process.env.GITHUB_RUN_ATTEMPT,'1');
-  await verifyProductionApproval(process.env);
-  assert.ok((await inspectEnvironment(process.env)).ready);
-  const git = (...args) => execFileSync('git',args,{encoding:'utf8'}).trim();
-  validateSourceState({expectedSha:sha, headSha:git('rev-parse','HEAD'), dirtyStatus:git('status','--porcelain=v1','--untracked-files=all')});
-}
-function client(pin) {
-  const {name,entry} = pin;
-  assert.ok(pins.includes(pin));
-  const root = '/accounts/'+ACCOUNT+'/workers/';
-  async function api(suffix,body) {
-    const method = body ? 'POST' : 'GET';
-    if (body) assert.ok(['/versions?bindings_inherit=strict','/deployments'].includes(suffix));
-    const path = (suffix.includes('?include=modules') ? 'workers/' : 'scripts/') + name + suffix;
-    const headers = {Authorization: 'Bearer '+process.env.CLOUDFLARE_API_TOKEN};
-    if (typeof body === 'string') headers['Content-Type']='application/json';
-    const response = await fetch('https://api.cloudflare.com/client/v4'+root+path,{method,headers,body,redirect:'error',signal:AbortSignal.timeout(60000)});
-    const result = await response.json();
-    assert.ok(response.ok && result.success, name+' '+method+' '+suffix+' HTTP '+response.status+' '+(result.errors||[]).map(e=>e.code).join(','));
-    return result.result;
-  }
-  const moduleFor = async id => decodeVersionModule(await api('/versions/'+id+'?include=modules,sourcemaps'),id,entry);
-  async function verify(deployment,active,latest) {
-    const current = (await api('/deployments')).deployments[0];
-    assert.equal(current.id,deployment);
-    assert.equal(activeVersion(current),active);
-    assert.equal((await api('/versions')).items[0].id,latest);
-  }
-  return {api,moduleFor,verify};
-}
-
-async function release() {
-  await approve();
-  const receipts = [];
-  const save = () => writeFileSync(join(process.env.RUNNER_TEMP,'job-board-presentation-receipt.json'),JSON.stringify({sha,receipts},null,2),{mode:0o600});
-  const jobs = [];
-  for (const pin of pins) {
-    const {name,base,entry,deploy,hash,count} = pin;
-    const {api,moduleFor,verify} = client(pin);
-    await verify(deploy,base,pin.latest);
-    const version = await api('/versions/'+base);
-    assert.equal(version.id,base);
-    assert.equal(version.resources.bindings.length,count);
-    const original = await moduleFor(base);
-    assert.equal(digest(original),hash);
-    if (name === 'public-access-worker') {
-      // #3650 push run 49530324431 already deployed these bytes. Never overwrite them.
-      receipts.push({...pin, verified_existing:true});
-      continue;
-    }
-    const code = patch(name,original.toString('utf8'));
-    assert.notEqual(digest(code),hash);
-    assert.equal(digest(code),pin.expected,name+' differs from tested Job Board candidate');
-    execFileSync(process.execPath,['--input-type=module','--check'],{input:code,stdio:['pipe','ignore','ignore']});
-    const copy = structuredClone(version);
-    const assets = copy.resources.script_runtime.assets;
-    if (assets) {
-      assert.equal(name,'immigrate-worker');
-      assert.ok(copy.resources.bindings.some(b=>b.name==='ASSETS'&&b.type==='assets'));
-      delete copy.resources.script_runtime.assets;
-    }
-    const metadata = {...uploadMetadata(copy,sha),main_module:entry,...(assets?{keep_assets:true}:{})};
-    metadata.annotations['workers/message']='Job Board presentation #3648 + model notices #3650; baseline='+base;
-    const receipt = {...pin, candidate:digest(code)};
-    receipts.push(receipt);
-    jobs.push({pin,api,verify,moduleFor,version,code,metadata,receipt});
-  }
-  save();
-  await approve();
-  assert.equal(jobs.length,3);
-  const publicPin = pins.find(p => p.name === 'public-access-worker');
-  const checkPublic = () => client(publicPin).verify(publicPin.deploy,publicPin.base,publicPin.latest);
-  await checkPublic();
-  // Upload and read back all three remaining immutable versions before moving traffic.
-  for (const {pin,api,verify,moduleFor,version,code,metadata,receipt} of jobs) {
-    await verify(pin.deploy,pin.base,pin.latest);
-    const form = new FormData();
-    form.set('metadata', JSON.stringify(metadata));
-    form.set(pin.entry,new Blob([code],{type:'application/javascript+module'}),pin.entry);
-    const {id} = await api('/versions?bindings_inherit=strict',form);
-    assert.match(id,/^[a-f0-9-]{36}$/);
-    receipt.uploaded=id; save();
-    const uploaded = await api('/versions/'+id);
-    assert.ok(isDeepStrictEqual(versionConfiguration(uploaded),versionConfiguration(version)),pin.name+' configuration drift');
-    assert.equal(digest(await moduleFor(id)),receipt.candidate);
-  }
-  await approve();
-  for (const {pin,verify,receipt} of jobs) await verify(pin.deploy,pin.base,receipt.uploaded);
-  for (const {pin,api,verify,moduleFor,receipt} of jobs) {
-    await verify(pin.deploy,pin.base,receipt.uploaded);
-    await checkPublic();
-    const response = await api('/deployments',JSON.stringify({strategy:'percentage',versions:[{version_id:receipt.uploaded,percentage:100}]}));
-    receipt.deployment=response.id; save();
-    await verify(response.id,receipt.uploaded,receipt.uploaded);
-    assert.equal(digest(await moduleFor(receipt.uploaded)),receipt.candidate);
-    console.log(pin.name+' verified '+receipt.uploaded);
-  }
-  await checkPublic();
-}
-if(process.argv[2]==='--execute-approved') await release();
-else {
-  assert.equal(process.argv[2],'--test-bundle');
+validatePlan(pins);
+if(process.argv[2]==='--execute-approved') await release({
+  pins, patch, message:'Job Board presentation #3648 + model notices #3650', receiptName:'job-board-presentation-receipt.json'
+});
+else if(process.argv[2]==='--test-bundle') {
   execFileSync(process.execPath,['--input-type=module','--check'],{input:page});
   execFileSync(process.execPath,['--input-type=module','--check'],{input:continuation});
   for (const src of [wrap(publicNames,publicRelease),wrap(partnerNames,selection),wrap(adminNames,admission)])

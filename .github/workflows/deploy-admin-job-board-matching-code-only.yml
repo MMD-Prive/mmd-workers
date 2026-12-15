@@ -3,6 +3,7 @@ name: Release Admin Job Board scoped changes
 on:
   pull_request:
     paths:
+      - 'scripts/job-board-coordinated-release*.mjs'
       - 'scripts/job-board-presentation-release.mjs'
       - 'scripts/job-board-screening-release.mjs'
       - 'public-access-worker/src/broadcast-owner-store.js'
@@ -101,6 +102,7 @@ jobs:
         env:
           WRANGLER_SEND_METRICS: 'false'
         run: |
+          node --test scripts/job-board-coordinated-release.test.mjs
           node scripts/job-board-presentation-release.mjs --test-bundle
           node scripts/job-board-screening-release.mjs --test-bundle
           node --test scripts/admin-job-board-matching-release.test.mjs scripts/admin-current-session-code-only.test.mjs scripts/admin-production-approval.test.mjs
