@@ -75,9 +75,9 @@ async function previewJob(req,actor,env,input) {
  const id=qaJob==="A"?"job-final":"job-deposit";
  const row=(await evidence.json()).rows.find(r=>r.id===id)?.result;
  const now=Date.now();
- // maskRef("QA-A-final" / "QA-C-deposit") from isolated QA evidence v1.
- const expectedRef=qaJob==="A"?"QA#89dd7426fb6bccce":"QA#144685e3fd4b4460";
- if(!row||row.account!=="primary"||row.login!=="session_verified"||row.httpStatus!==200||
+ // maskRef("QA-H-A-final" / "QA-M-C-deposit") from isolated QA evidence v1.
+ const expectedRef=qaJob==="A"?"QA#933528cbffed49dd":"QA#f81da2fd78d3c46b";
+ if(!row||row.account!==(qaJob==="A"?"secondary":"primary")||row.login!=="session_verified"||row.httpStatus!==200||
     row.refs.length!==1||row.refs[0]!==expectedRef||Date.parse(row.at)>now||
     !["qa_job_due","qa_job_review","qa_job_confirmed"].includes(row.reason)||
     row.outcome!==(row.reason==="qa_job_confirmed"?"pass":"observed"))
@@ -125,3 +125,4 @@ export async function attachMembershipQa(response){
  const headers=new Headers(response.headers);headers.delete("content-length");headers.delete("etag");headers.delete("content-encoding");headers.set("cache-control","private, no-store");
  return new Response(html.replace(/<\/body>/i,script+"</body>"),{status:response.status,headers});
 }
+
