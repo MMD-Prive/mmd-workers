@@ -60,6 +60,8 @@ function patch(name, s) {
       return once(s, 'if (item3.audience === "public" && item3.canonical_client_id) {', 'if (item3.audience === "public" && item3.canonical_client_id && !item3.source_job_id) {');
     }
     case 'immigrate-worker':
+      s = once(s, s.match(/<p>[^<>]+<\/p>(?=<button type="button" id="jb-review-save">)/)[0],
+        read('admin-worker/src/job-board-candidate-review.js').match(/<p>[^<>]+<\/p>(?=<button type="button" id="jb-review-save">)/)[0]);
       s = span(s, 'function jobBoardOwnerRequest() {', '__name(jobBoardOwnerRequest, "jobBoardOwnerRequest");', 'function jobBoardOwnerRequest(){ return '+JSON.stringify(ownerHtml)+'; }');
       return span(s, '<nav class="jb-navigation"', '</nav>', nav);
     default: throw Error('unapproved worker');
