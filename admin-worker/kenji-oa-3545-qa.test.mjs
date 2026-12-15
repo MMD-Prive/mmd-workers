@@ -46,7 +46,7 @@ test("QA enhances the existing shell, preserves route identity and skips non-HTM
 
 import { KENJI_OA_QA_SCRIPT } from "./src/kenji-oa-3545-qa-ui.mjs";
 const slots="signup-entry line-login sigil-login signup-quote signup-start renewal-entry renewal-read renewal-sample status-entry status-page membership-read renewal-offer payment-entry payment-center job-deposit job-final blackcard-status blackcard-choice coupons renewal-tracking".split(" ");
-function trial(change={}) {
+function trialEnv(change={}) {
  const rows=slots.map(id=>({id,label:id,result:id.startsWith("job-")?{
   schema:"kenji-payment-qa-evidence-v1",environment:"isolated_qa",at:new Date().toISOString(),
   workerVersion:null,account:"primary",login:"session_verified",outcome:"observed",reason:"qa_job_due",
@@ -54,9 +54,38 @@ function trial(change={}) {
  }:null}));
  const env={KENJI_PAYMENT_QA_EVIDENCE:{read:async()=>({ok:true,environment:"isolated_qa",source:"server_observation",
  paymentAuthority:false,targetPages:22,inventoryVerified:false,rows,checkpointCount:rows.length})}};
+ return env;
+}
+function trial(change={}) {
+ const env=trialEnv(change);
  return async (body,actor=owner)=>handleMembershipQa(new Request(base,{method:"POST",
  headers:{origin:"https://mmdbkk.com","content-type":"application/json"},body:JSON.stringify(body)}),actor,env);
 }
+test("Owner GET uses the exact existing path; invalid selectors never reach RPC",async()=>{
+ const env=trialEnv(), read=env.KENJI_PAYMENT_QA_EVIDENCE.read;
+ let reads=0;
+ env.KENJI_PAYMENT_QA_EVIDENCE.read=()=>{reads++;return read()};
+ const headers={"X-Kenji-QA-View":"payment-evidence"};
+ const run=(actor,opts={},suffix="")=>handleMembershipQa(new Request(base+suffix,{headers,...opts}),actor,env);
+ assert.equal((await run(null)).status,401);
+ assert.equal((await run({id:"x",role:"staff"})).status,403);
+ assert.equal((await run(owner,{method:"POST"})).status,405);
+ assert.equal((await run(owner,{headers:{...headers,origin:"https://other.example"}})).status,400);
+ assert.equal((await run(owner,{headers:{"X-Kenji-QA-View":"other"}})).status,400);
+ assert.equal((await run(owner,{},"?view=payment-evidence")).status,400);
+ assert.equal(reads,0);
+ assert.equal((await handleMembershipQa(new Request(base,{headers}),owner,{})).status,503);
+ const stmt=KENJI_OA_QA_SCRIPT.split("\n").find(l=>l.includes("X-Kenji-QA-View"));
+ const res=await new Function("fetch","api","return "+stmt.split("await ")[1])((url,init)=>{
+   assert.equal(url,base);assert.equal(init.method,"GET");assert.equal(init.cache,"no-store");
+   return run(owner,init);
+ },base);
+ assert.equal(res.headers.get("cache-control"),"private, no-store");
+ const data=await res.json();
+ assert.equal(data.paymentAuthority,false);
+ assert.deepEqual(data.rows.filter(x=>x.result).map(x=>x.id),["job-deposit","job-final"]);
+ assert.equal(reads,1);
+});
 for(const [qaJob,text] of [["A","ชำระส่วนที่เหลือ"],["C","มัดจำงาน"]]){
  test(qaJob+" selection, report, repeat and pending evidence",async()=>{
   const call=trial(),input={qaJob,text,reportedAt:null};

@@ -235,7 +235,7 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
       if(autoBusy)return;
       autoBusy=true;
       try{
-        const response=await fetch(api+"?view=payment-evidence",{credentials:"same-origin",cache:"no-store"});
+        const response=await fetch(api,{method:"GET",headers:{"X-Kenji-QA-View":"payment-evidence"},credentials:"same-origin",cache:"no-store"});
         const data=await response.json();
         if(!response.ok||data.ok!==true||data.environment!=="isolated_qa"||data.paymentAuthority!==false||!Array.isArray(data.rows))throw Error("unavailable");
         autoData=data;renderAutoEvidence();evidenceStatus.dataset.error="false";

@@ -97,6 +97,14 @@ async function previewJob(req,actor,env,input) {
    action:message.type==="text"?null:message.contents.footer.contents[0].action.label});
 }
 export async function handleMembershipQa(req,actor,env={}){
+  if (req.headers.has("X-Kenji-QA-View")) {
+    const url = new URL(req.url);
+    if (req.method !== "GET") return json({ok:false,error:"method_not_allowed"},405);
+    if (url.pathname !== OA_QA_PATH || url.search || req.headers.get("X-Kenji-QA-View") !== "payment-evidence") return json({ok:false,error:"invalid_query"},400);
+    url.search = "?view=payment-evidence";
+    const origin = req.headers.get("origin");
+    return readKenjiPaymentQaEvidence(new Request(url,{headers:origin === null ? {} : {origin}}),actor,env);
+  }
  if(new URL(req.url).searchParams.has("view"))return readKenjiPaymentQaEvidence(req,actor,env);
  if(!actor?.id) return json({ok:false,error:"unauthorized"},401);
  if(String(actor.role||"").trim().toLowerCase()!=="owner") return json({ok:false,error:"owner_required"},403);
