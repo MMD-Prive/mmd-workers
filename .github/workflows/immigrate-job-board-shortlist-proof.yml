@@ -23,6 +23,7 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm ci --prefix immigrate-worker --ignore-scripts --no-audit --no-fund
       - run: node --test admin-worker/test/job-board-candidate-review.test.mjs admin-worker/test/job-board-owner-request-ui.test.mjs
+      - run: node immigrate-worker/test/internal-admin-gate-bridge.test.mjs
       - run: node scripts/prepare-immigrate-job-board-shortlist.mjs --test-bundle
         env:
           WRANGLER_SEND_METRICS: 'false'

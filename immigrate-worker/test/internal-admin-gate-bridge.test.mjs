@@ -175,7 +175,7 @@ test("Job Board authenticates the separate composer and confines canonical Clien
   assert.match(html, /mmdbkk\\\.com\\\/\(\?:j\\\/\[A-F0-9\]\{12\}\$\|sigil\\\/model\\\/login\\\?\)/);
   assert.doesNotMatch(html, /id="job-client-query"/);
   assert.doesNotMatch(html, /id="job-model-query"/);
-  const ownerPanel = html.match(/<details id="jb-owner-request"[\s\S]*?<\/details><script type="text\/javascript">[\s\S]*?<\/script>/)?.[0];
+  const ownerPanel = html.match(/<details id="jb-owner-request"[\s\S]*?<\/details><div id="jb-shortlist"[^>]*><p id="jb-shortlist-count"[^>]*><\/p><button id="jb-shortlist-next"[^>]*>[^<]*<\/button><p id="jb-shortlist-status"[^>]*><\/p><\/div><script type="text\/javascript">[\s\S]*?<\/script>/)?.[0];
   assert.ok(ownerPanel, "the owner binding panel has its own disclosure and script");
   assert.doesNotMatch(ownerPanel, /id="job-board-form"/);
   assert.match(ownerPanel, /<form data-client-search>/);
