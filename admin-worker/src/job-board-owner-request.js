@@ -23,7 +23,7 @@ export function jobBoardOwnerRequest() {
 <label class="wide">ย่าน / พื้นที่งาน<input name="area" maxlength="120" required></label>
 </div><label class="jb-owner-confirm"><input data-owner-confirmed type="checkbox">ตรวจชื่อลูกค้า โจทย์ งบรวม วันเวลา และพื้นที่งานครบแล้ว</label></fieldset>
 <button data-owner-save type="submit" disabled>ผูกลูกค้าและบันทึกคำขอ</button>
-</form></div></details><script type="text/javascript">${ownerRequestScript}</script>`;
+</form></div></details><div id="jb-shortlist" hidden style="position:sticky;top:0;z-index:2;background:#191919;padding:12px;border:1px solid #65522f;border-radius:10px"><p id="jb-shortlist-count" role="status"></p><button id="jb-shortlist-next" type="button" disabled>เตรียม Presentation</button><p id="jb-shortlist-status" role="status"></p></div><script type="text/javascript">${ownerRequestScript}</script>`;
 }
 
 // Keep browser source as text so bundler name-preservation helpers cannot enter it.
@@ -32,7 +32,16 @@ const ownerRequestScript = String.raw`(() => {
   if (!root || !panel) return;
   const q = selector => panel.querySelector(selector), endpoint = '/v1/admin/my-mmd/your-request';
   const states = new Map(), fields = ['spec', 'budget_thb', 'starts_at', 'area'];
-  let current = null;
+  let current = null,shortlistJob=null;
+  const shortQ=selector=>root.querySelector(selector);
+const shortlistByJob=new Map(),candidateRef=/^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/;
+const shortlistFor=id=>{if(!shortlistByJob.has(id)){let rows=[];try{const value=JSON.parse(sessionStorage.getItem('mmd-owner-job-shortlist:'+id)||'[]');if(Array.isArray(value))rows=value.filter(ref=>candidateRef.test(ref)).slice(0,12)}catch{}shortlistByJob.set(id,new Set(rows))}return shortlistByJob.get(id)};
+function saveShortlist(id){try{sessionStorage.setItem('mmd-owner-job-shortlist:'+id,JSON.stringify([...shortlistFor(id)]))}catch{}}
+function shortlistEligible(job,a){return job?.public?.world==='public'&&['job','recruitment'].includes(job.public.listing_kind)&&a.submission_status==='submitted'&&['candidate_pending_owner','owner_approved','bound_after_owner_review','new_candidate'].includes(a.workflow_status)&&a.application_kind!=='direct_contact'&&candidateRef.test(a.application_ref||'')&&!a.application_ref.startsWith('APP-CONTACT-')&&!(job.id==='JOB-20261214-4B0C9E512589'&&a.application_ref==='APP-20261214-B45593E69F93')&&a.applicant?.share_profile_consent===true&&a.uploads?.some(u=>Number.isInteger(u.slot)&&u.slot>=1&&u.slot<=8&&['image/jpeg','image/png','image/webp'].includes(u.content_type)&&/^[a-f0-9]{64}$/.test(u.sha256||''));}
+function updateShortlist(job){const set=shortlistFor(job.id);shortQ('#jb-shortlist').hidden=false;shortQ('#jb-shortlist-count').textContent='ผ่านเข้ารอบ '+set.size+' / 12 คน · ยังไม่ได้สร้างลิงก์';shortQ('#jb-shortlist-next').disabled=!set.size;}
+function addShortlistButton(el,job,a){if(!shortlistEligible(job,a))return;const set=shortlistFor(job.id),b=document.createElement('button');b.type='button';b.dataset.jbShortlist=a.application_ref;const refresh=()=>{const checked=set.has(a.application_ref);b.textContent=checked?'✓ ผ่านเข้ารอบแล้ว · เอาออก':'ผ่านเข้ารอบ';b.setAttribute('aria-pressed',String(checked));b.style.borderColor=checked?'#c8aa66':''};refresh();b.onclick=()=>{if(set.has(a.application_ref))set.delete(a.application_ref);else{if(set.size>=12){shortQ('#jb-shortlist-status').textContent='เลือกได้สูงสุด 12 คนต่อ Presentation';return}set.add(a.application_ref)}saveShortlist(job.id);shortQ('#jb-shortlist-status').textContent='';refresh();updateShortlist(job)};el.append(b);}
+function openShortlist(){if(!shortlistJob)return;const refs=[...shortlistFor(shortlistJob.id)];if(!refs.length)return;const link=q('[data-bound-link]');const href=link.getAttribute('href'),record=link.dataset.record;if(!href||!/^rec[A-Za-z0-9]{14}$/.test(record||'')){panel.open=true;shortQ('#jb-shortlist-status').textContent='ผูกลูกค้าของงานนี้ก่อน แล้วกดเตรียม Presentation อีกครั้ง';return}const target=new URL(href,location.origin);if(target.origin!==location.origin||target.pathname!=='/internal/admin/my-mmd/your-request'||!target.searchParams.get('q'))return;target.hash=new URLSearchParams([['jb_job',shortlistJob.id],['jb_record',record],...refs.map(ref=>['jb_ref',ref])]).toString();location.assign(target.href);}
+
   const active = state => current?.id === state.id;
   const field = key => q('[data-owner-form]').elements.namedItem(key);
   const validRecord = value => /^rec[A-Za-z0-9]{14}$/.test(value || '');
@@ -135,7 +144,9 @@ const ownerRequestScript = String.raw`(() => {
     if (panel.open && !state.loaded) context(state);
   }
   panel.addEventListener('toggle', () => { if (panel.open && current && !current.loaded) context(current); });
-  root.addEventListener('mmd-job-board-selected', event => show(event.detail?.job));
+  root.addEventListener('mmd-job-board-selected', event => {show(event.detail?.job);if(!event.detail?.job||shortlistJob?.id!==event.detail.job.id){shortlistJob=null;shortQ('#jb-shortlist').hidden=true;shortQ('#jb-shortlist-status').textContent='';}});
+  root.addEventListener('mmd-job-board-candidates-ready',event=>{const {job,cards}=event.detail||{};if(!current||current.id!==job?.id||!Array.isArray(cards))return;shortlistJob=job;const approved=cards.filter(card=>shortlistEligible(job,card.application));const valid=new Set(approved.map(card=>card.application.application_ref));const chosen=shortlistFor(job.id);for(const ref of chosen)if(!valid.has(ref))chosen.delete(ref);saveShortlist(job.id);for(const card of approved)addShortlistButton(card.element,job,card.application);updateShortlist(job);});
+  shortQ('#jb-shortlist-next').onclick=openShortlist;
   q('[data-context-retry]').onclick = () => current && context(current);
   q('[name=client_query]').oninput = event => {
     if (!current || current.pending || current.busy) return;
