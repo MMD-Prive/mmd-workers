@@ -578,6 +578,26 @@ function projection(value, participant) {
   };
 }
 
+// Only a first issue immediately followed by revocation can be replaced.
+function canReissue(value) {
+  const [p] = value.participants;
+  return value.state === "revoked" && value.revision === 2 && value.selectionVersion === 1 &&
+    value.ownerReceipts?.length === 0 && value.revisionRequests?.length === 0 &&
+    value.participants.length === 1 && p.revision === 0 && p.invitationVersion === 1 &&
+    p.delegation === null && Date.now() < Date.parse(deadlines(value).friendSelectionAt) &&
+    canPrepareCandidates({...value, state: "active"});
+}
+
+async function archiveRevoked(env, h, prior) {
+  const archive = PREFIX + "history/" + prior.id + "/" + prior.revision + ".json";
+  const snapshot = JSON.stringify(prior);
+  const bucket = h.store(env);
+  const written = await bucket.put(archive, snapshot, {
+    onlyIf: {etagDoesNotMatch: "*"}, httpMetadata: {contentType: "application/json"},
+  });
+  if (!written && JSON.stringify(await (await bucket.get(archive))?.json()) !== snapshot) fail("revision_conflict", 409);
+}
+
 function ownerProjection(value, requestActive = true) {
   const submitted = value.participants.filter(p => p.status === "submitted" && !needsReview(value, p));
   const ranking = value.models.map(m => ({
@@ -589,6 +609,7 @@ function ownerProjection(value, requestActive = true) {
   return {
     request_id: value.requestId, presentation_id: value.id, state: value.state,
     source_job_id: value.sourceJobId ?? null,
+    ...(requestActive && canReissue(value) ? {can_reissue: true} : {}),
     can_prepare_candidates: requestActive && canPrepareCandidates(value),
     expires_at: value.expiresAt, request_active: requestActive, revision: value.revision, brief: {...value.brief},
     models: value.models.map(m => ({
@@ -761,7 +782,7 @@ async function ownerAction(request, env, h) {
   if (url.pathname.replace(/\/+$/, "") !== OWNER) fail("not_found", 404);
   if (!["GET", "POST"].includes(request.method)) fail("method_not_allowed", 405);
   const input = request.method === "GET" ? {action: "inspect", record_id: url.searchParams.get("record_id")} : await h.body(request);
-  if (!["inspect", "generate", "revoke", "rotate_link", "attach_payment", "configure", "fulfill_revision", "prepare_candidates"].includes(input.action)) fail("invalid_action");
+  if (!["inspect", "generate", "reissue", "revoke", "rotate_link", "attach_payment", "configure", "fulfill_revision", "prepare_candidates"].includes(input.action)) fail("invalid_action");
   const scope = await ownerScope(request, env, h, cookie, input.record_id);
   const id = await idFor(h, scope.canonical_client_id, scope.request_id);
   let existing = await read(env, h, id, false);
@@ -821,8 +842,14 @@ async function ownerAction(request, env, h) {
     }
     fail("revision_conflict", 409);
   }
-  if (existing) fail("presentation_already_exists", 409);
-  const sharedBrief = brief(input.brief), specs = participantSpecs(input.participants);
+  const prior = input.action === "reissue" ? existing?.value : null;
+  if (input.action === "reissue") {
+    if (!prior || prior.revision !== input.expected_revision || !canReissue(prior) ||
+        prior.clientId !== scope.canonical_client_id || prior.requestId !== scope.request_id ||
+        prior.sourceJobId !== scope.source_job_id) fail("revision_conflict", 409);
+  } else if (existing) fail("presentation_already_exists", 409);
+  const sharedBrief = brief(prior ? prior.brief : input.brief);
+  const specs = participantSpecs(prior ? prior.participants : input.participants);
   if (!Array.isArray(input.candidates) || !input.candidates.length || input.candidates.length > MAX_MODELS) fail("invalid_candidates");
   const total = input.candidates.reduce((n, x) => n + (Array.isArray(x?.slots) ? x.slots.length : 0), 0);
   if (total > MAX_PHOTOS || new Set(input.candidates.map(x => x?.job_id + ":" + x?.application_ref)).size !== input.candidates.length) fail("invalid_candidates");
@@ -849,18 +876,28 @@ async function ownerAction(request, env, h) {
     paymentLink: null,
     finalization: null,
     selectionVersion: 1, revisionRequests: [], ownerReceipts: [],
-    jobSchedule: input.job_schedule === undefined ? inferredSchedule(models) : scheduleInput(input.job_schedule),
+    jobSchedule: prior ? prior.jobSchedule : input.job_schedule === undefined ? inferredSchedule(models) : scheduleInput(input.job_schedule),
   };
-  value.deadlines = input.deadlines === undefined ? null : deadlineInput(input.deadlines, value.expiresAt);
+  if (prior) {
+    value.expiresAt = prior.expiresAt;
+    value.deadlines = prior.deadlines;
+    value.selectionVersion = selectionVersion(prior) + 1;
+  } else value.deadlines = input.deadlines === undefined ? null : deadlineInput(input.deadlines, value.expiresAt);
   await assertAccessible(env, value);
   await preparePreviews(request, env, h, cookie, id, models);
   await assertAccessible(env, value);
-  if (!await h.store(env).put(key(id), JSON.stringify(value), {
+  let issued = value;
+  if (prior) {
+    await archiveRevoked(env, h, prior);
+    if (!canReissue(prior)) fail("link_closed", 410);
+    issued = await save(env, h, existing, value);
+    if (!issued) fail("revision_conflict", 409);
+  } else if (!await h.store(env).put(key(id), JSON.stringify(value), {
     onlyIf: {etagDoesNotMatch: "*"}, httpMetadata: {contentType: "application/json"},
   })) fail("presentation_already_exists", 409);
   return json({
-    ok: true, item: ownerProjection(value),
-    invitations: participants.map((p, i) => invitation(value, p, tokens[i])),
+    ok: true, item: ownerProjection(issued),
+    invitations: participants.map((p, i) => invitation(issued, p, tokens[i])),
   }, 201);
 }
 
