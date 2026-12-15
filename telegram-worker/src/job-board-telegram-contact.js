@@ -28,7 +28,7 @@ export async function handleJobBoardTelegramStart({ update, message, chatId, sta
   const verified = result?.ok === true && result.telegram_verified === true && ["verified", "already_verified"].includes(result.state);
   if (verified && result.newly_verified !== true) return { ...resultBase, ok: true, code_status: "already_verified" };
   const text = verified
-    ? "ยืนยันช่องทาง Telegram สำหรับรับแจ้งผลประกาศนี้แล้วครับ\nผลคัดเลือกและคำขอเช็กคิวจะแจ้งในแชตนี้ แม้คุณมี LINE แล้ว\nกลับไปหน้าเว็บเดิมที่ส่งงานเพื่อตรวจสถานะได้เลย ยังไม่ใช่การยืนยันงานครับ"
+    ? "ยืนยันช่องทาง Telegram สำหรับรับแจ้งผลประกาศนี้แล้วครับ\nผลคัดเลือกและคำขอเช็กคิวจะแจ้งในแชตนี้\nกลับไปหน้าเว็บเดิมที่ส่งงานเพื่อตรวจสถานะได้เลย ยังไม่ใช่การยืนยันงานครับ"
     : result?.error === "telegram_verification_expired" || result?.error === "telegram_verification_superseded"
       ? "ลิงก์ยืนยัน Telegram หมดอายุแล้วครับ กลับไปหน้าเว็บเดิมที่ส่งงานเพื่อขอลิงก์ใหม่ได้เลย"
       : result?.error === "telegram_contact_already_verified" || result?.error === "telegram_contact_conflict"

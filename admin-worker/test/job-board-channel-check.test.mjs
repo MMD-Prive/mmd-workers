@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {runChannelCheck} from "../src/job-board-channel-check.js";
+import {runChannelCheck} from "../src/job-board-owner-publish.js";
 
 function fixture() {
   const id="recABCDEFGHIJKLMN",fields={working_name:"Fixture",status:"Active",line_user_id:"U"+"a".repeat(32),

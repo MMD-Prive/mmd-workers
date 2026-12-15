@@ -1,5 +1,5 @@
 import test from 'node:test';
-import { sendJobBoardLineTest } from '../src/job-board-line-test.js';
+import { sendJobBoardLineTest } from '../src/job-board-owner-publish.js';
 import { handleJobBoardModelLine, JOB_BOARD_MODEL_LINE_PATH } from '../../events-worker/src/job-board-model-line.js';
 import assert from 'node:assert/strict';
 import { handleJobBoardCuratedAdmission as handle, drainCuratedReleaseNotices } from '../src/job-board-curated-admission.js';
