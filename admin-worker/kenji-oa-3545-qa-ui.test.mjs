@@ -19,7 +19,7 @@ async function until(check) {
   }
 }
 
-async function fixture(t, { legacy = true, view = "", qaError = false, evidenceSnapshot = null } = {}) {
+async function fixture(t, { legacy = true, view = "", qaError = false, evidenceSnapshot = null, env = {} } = {}) {
   const calls = [], errors = [];
   const console = new VirtualConsole();
   console.on("jsdomError", error => errors.push(error));
@@ -39,7 +39,7 @@ async function fixture(t, { legacy = true, view = "", qaError = false, evidenceS
       if (qaError) return Response.json({ok:false,error:"unauthorized"},{status:401});
       if (request.method === "POST") request.headers.set("origin", win.location.origin);
       if(request.method==="GET"&&!new URL(request.url).search&&request.headers.get("X-Kenji-QA-View")==="payment-evidence"&&evidenceSnapshot)return Response.json(evidenceSnapshot);
-      return handleMembershipQa(request, {id:"owner-ui-fixture",role:"owner"});
+      return handleMembershipQa(request, {id:"owner-ui-fixture",role:"owner"},env);
     }
     if (String(url).endsWith("/knowledge/draft")) {
       return Response.json({ok:true,card:{...JSON.parse(options.body),knowledge_id:"draft-fixture",stage:"draft",version:1}});
@@ -173,4 +173,77 @@ test("Payment QA Evidence shows only unresolved checks by default and reads with
  assert.equal(doc.getElementById("mqa-live-count").textContent,"0 / 13");
  assert.ok(calls.every(c=>c.method==="GET"));
  panel.open=false;
+});
+
+function jobEvidence(states){
+ const slots="signup-entry line-login sigil-login signup-quote signup-start renewal-entry renewal-read renewal-sample status-entry status-page membership-read renewal-offer payment-entry payment-center job-deposit job-final blackcard-status blackcard-choice coupons renewal-tracking".split(" ");
+ return {KENJI_PAYMENT_QA_EVIDENCE:{async read(){
+   const rows=slots.map(id=>{
+     const job=id==="job-final"?"A":id==="job-deposit"?"C":null;
+     const reason=states[job];
+     return {id,label:id,result:job?{schema:"kenji-payment-qa-evidence-v1",environment:"isolated_qa",
+       at:new Date().toISOString(),workerVersion:null,login:"session_verified",httpStatus:200,
+       account:job==="A"?"secondary":"primary",refs:[job==="A"?"QA#933528cbffed49dd":"QA#f81da2fd78d3c46b"],
+       reason,outcome:reason==="qa_job_confirmed"?"pass":"observed"}:null};
+   });
+   return {ok:true,environment:"isolated_qa",source:"server_observation",paymentAuthority:false,
+     targetPages:22,inventoryVerified:false,rows,checkpointCount:rows.length};
+ }}};
+}
+
+for(const legacy of [true,false]){
+ test((legacy?"panel":"dialog")+" displays both selectable jobs and isolates reports, reviews and confirmations",async t=>{
+  const states={A:"qa_job_due",C:"qa_job_due"};
+  const {doc,calls,errors}=await fixture(t,{legacy,view:legacy?"qa":"",env:jobEvidence(states)});
+  if(!legacy){clickText(doc,"ทดสอบ LINE OA");await until(()=>doc.getElementById("mqa-source-count").textContent==="17 / 17")}
+  const panel=doc.getElementById("mqa-job-trial");
+  assert.equal(panel.open,true);
+  const turn=async(label,job,reply,action=false)=>{
+   clickText(panel,label);
+   await until(()=>panel.querySelector(".mqa__bubble"));
+   assert.equal(panel.querySelector('[aria-pressed="true"]').value,job);
+   assert.match(panel.querySelector(".mqa__bubble").textContent,reply);
+   assert.equal(panel.textContent.includes("ปุ่มตัวอย่าง"),action);
+   assert.equal(panel.querySelectorAll("a").length,0);
+  };
+  await turn("A · ยอดคงเหลือ","A",/เลือกงาน/,true);
+  await turn("ส่งสลิปแล้ว","A",/ขอเช็กยอด/);
+  await turn("C · มัดจำ","C",/เลือกงาน/,true);
+  await turn("โอนแล้ว","C",/ขอเช็กยอด/);
+  await turn("A · ยอดคงเหลือ","A",/ไม่ต้องโอนซ้ำ/);
+  for(const [job,label,confirmed] of [["A","A · ยอดคงเหลือ",/ชำระครบ/],["C","C · มัดจำ",/มัดจำเรียบร้อย/]]){
+    states[job]="qa_job_review";
+    await turn(label,job,/ได้รับสลิป/);
+    states[job]="qa_job_confirmed";
+    await turn("ถามยอดงานนี้อีกครั้ง",job,confirmed);
+    doc.getElementById("mqa-input").value="ส่งสลิปแล้ว";
+    clickText(doc,"ดูคำตอบ");await until(()=>doc.getElementById("mqa-preview").textContent.includes("รบกวนเลือกงาน"));
+    assert.match(panel.querySelector(".mqa__bubble").textContent,confirmed);
+  }
+  clickText(panel,"เริ่มจำลองใหม่");
+  assert.equal(panel.querySelector('[aria-pressed="true"]'),null);
+  assert.equal(doc.getElementById("mqa-live-count").textContent,"0 / 13");
+  assert.ok(calls.filter(c=>c.method==="POST").every(c=>c.path==="/v1/admin/kenji/qa/line-oa"));
+  assert.deepEqual(errors,[]);
+ });
+}
+test("binding outage never substitutes an example for observed evidence",async t=>{
+ const {doc,calls}=await fixture(t,{view:"qa"});
+ const trial=doc.getElementById("mqa-job-trial");
+ for(const label of ["A · ยอดคงเหลือ","C · มัดจำ"]){
+  clickText(trial,label);
+  await until(()=>trial.textContent.includes("ยังไม่ได้เชื่อมแหล่งหลักฐาน QA"));
+  assert.equal(trial.querySelector(".mqa__bubble"),null);
+  assert.ok(!trial.textContent.includes("ปุ่มตัวอย่าง"));
+ }
+ const examples=trial.querySelector("details");
+ assert.equal(examples.hidden,false);
+ examples.open=true;
+ const count=calls.length;
+ for(const [label,copy] of [["แจ้งโอน",/ไม่ต้องโอนซ้ำ/],["พบสลิป",/ได้รับสลิป/],["C · ยืนยันมัดจำ",/มัดจำเรียบร้อย/],["A · ชำระครบ",/ชำระครบ/],["ไม่ระบุงาน",/รบกวนเลือกงาน/]]){
+   clickText(examples,label);
+   assert.match(examples.querySelector(".mqa__bubble").textContent,copy);
+ }
+ assert.equal(calls.length,count);
+ assert.equal(doc.getElementById("mqa-live-count").textContent,"0 / 13");
 });
