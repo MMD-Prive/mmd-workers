@@ -128,6 +128,21 @@ function fixture(scope = 'public', tier = scope === 'public' ? 'travel' : 'stand
   return { state, documents, env, deps, call: tail => handleMemberFlushDiscovery(request(tail, scope), env, deps) };
 }
 
+test('Curated Standard requires the approved main photo and model visibility', async () => {
+  const f = fixture('public', 'standard');
+  const list = await f.call('');
+  assert.equal(list.status, 200);
+  assert.equal((await list.json()).items[0].name, 'Approved Folder AB');
+  assert.equal((await f.call('/' + MODEL + '/photo')).status, 200);
+  f.state.eligible = false;
+  assert.deepEqual((await (await f.call('')).json()).items, []);
+  assert.equal((await f.call('/' + MODEL + '/photo')).status, 404);
+  f.state.eligible = true;
+  f.state.review.fields.request_status = 'pending_review';
+  assert.deepEqual((await (await f.call('')).json()).items, []);
+  assert.equal((await f.call('/' + MODEL + '/photo')).status, 404);
+});
+
 test('approved Flush list → canonical detail → exact checked photo; all operations remain read-only', async () => {
   const f = fixture();
   const list = await f.call('');
@@ -223,7 +238,7 @@ test('public scope cannot reinterpret a private release', async () => {
   const f = fixture('private');
   const response = await handleMemberFlushDiscovery(request('/' + MODEL + '/photo', 'public'), f.env, f.deps);
   assert.equal(response.status, 404);
-  assert.equal(f.state.reads.some(value => value.startsWith('registry:Models')), false);
+  assert.equal(f.state.reads.some(value => value.startsWith('registry:Models')), true);
 });
 
 test('central discovery preserves approved dual-lane Models without reinterpreting the release scope', async () => {

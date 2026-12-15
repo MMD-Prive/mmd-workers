@@ -11,8 +11,8 @@ export async function resolveApprovedFlushMainPhoto({
   if (!/^rec[A-Za-z0-9]+$/.test(modelId || "") || !folderId ||
       !FLUSH_MAIN_PHOTO_CATEGORIES.includes(tier)) return null;
 
-  const customerScopeAllowed = verifiedAccess?.kind === "booking" && !CURATED_FLUSH_CATEGORIES.includes(tier) ||
-    verifiedAccess?.kind === "curated_discovery" && CURATED_FLUSH_CATEGORIES.includes(tier);
+  const customerScopeAllowed = verifiedAccess?.kind === "booking" && ["standard", "premium"].includes(tier) ||
+    verifiedAccess?.kind === "curated_discovery" && (tier === "standard" || CURATED_FLUSH_CATEGORIES.includes(tier));
   const customerAllowed = customerScopeAllowed &&
     verifiedAccess.visibilityEnforced === true &&
     verifiedAccess.allowedFolders?.includes(tier) &&

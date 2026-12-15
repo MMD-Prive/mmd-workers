@@ -4,6 +4,7 @@ import { visibilityRequirements } from '../../sigil-booking-worker/src/customer-
 import { sanitizeModelForBooking } from '../../sigil-booking-worker/src/index.js';
 import { assertPrivateObject, mediaRequest, privateBucket, readMediaByRecord } from '../../shared/private-media.mjs';
 import { CURATED_FLUSH_CATEGORIES, FLUSH_MAIN_PHOTO_CATEGORIES, resolveApprovedFlushMainPhoto } from '../../r5/flush/curated-hosted-staging-overlay/flush-main-photo-approved.mjs';
+const CURATED_DISPLAY_CATEGORIES = Object.freeze(['standard', ...CURATED_FLUSH_CATEGORIES]);
 import { readMemberAppSession } from './member-app-api-runtime.js';
 import { verifyBookingMemberBinding } from './booking-member-binding.js';
 import { buildVisibilityViewer } from './model-discovery-viewer.js';
@@ -111,7 +112,7 @@ async function readAccess(request, env, scope, deps) {
   return {
     identity: JSON.stringify([session.lineUserId, session.memberId]),
     session, binding,
-    folders: scope === 'public' ? CURATED_FLUSH_CATEGORIES : allowedCustomerModelFolders(entitlement),
+    folders: scope === 'public' ? CURATED_DISPLAY_CATEGORIES : allowedCustomerModelFolders(entitlement),
   };
 }
 
@@ -153,9 +154,11 @@ async function releaseIds(env, folders) {
       const timestamp = entry.customMetadata?.first_visible_at;
       if (!RECORD.test(id) || !folders.includes(entry.customMetadata?.tier) || !Number.isFinite(Date.parse(timestamp))) continue;
       if (entries.has(id)) throw failure('discovery_unavailable', 503);
-      entries.set(id, Date.parse(timestamp));
+      entries.set(id, { timestamp: Date.parse(timestamp), tier: entry.customMetadata.tier });
     }
-    if (page.truncated === false) return [...entries].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([id]) => id);
+    if (page.truncated === false) return [...entries].sort((a, b) =>
+      (folders === CURATED_DISPLAY_CATEGORIES ? Number(b[1].tier === 'standard') - Number(a[1].tier === 'standard') : 0)
+      || b[1].timestamp - a[1].timestamp || a[0].localeCompare(b[0])).map(([id]) => id);
     if (page.truncated !== true || !page.cursor || cursors.has(page.cursor)) throw failure('discovery_unavailable', 503);
     cursors.add(page.cursor); cursor = page.cursor;
   }
@@ -169,7 +172,7 @@ function approvedModel(model, scope, tier) {
     && (!fields.visibility_review_status || normal(fields.visibility_review_status) === 'approved')
     && ['standard', 'featured'].includes(normal(fields.approved_client_visibility))
     && fields.requires_per_approval !== true && normal(fields.catalog_visibility) !== 'hidden'
-    && (scope === 'public' ? CURATED_FLUSH_CATEGORIES.includes(tier) : inferCustomerModelFolder(fields) === tier);
+    && (scope === 'public' ? CURATED_DISPLAY_CATEGORIES.includes(tier) : inferCustomerModelFolder(fields) === tier);
 }
 
 async function sha256(bytes) {
