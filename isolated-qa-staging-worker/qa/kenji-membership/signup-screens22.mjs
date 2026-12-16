@@ -1,10 +1,13 @@
 import assets from './assets22.mjs';
+// Filled by compose-hero-assets.mjs only when preparing a reviewed QA overlay.
+const heroBundle = {"files":{},"data":{}};
 const root='/qa/kenji-membership/signup';
 export function art(name){
   if(name==="mobile.css")return new Response(mobile,{headers:{"Content-Type":"text/css"}});
-  const types={css:'text/css; charset=utf-8',svg:'image/svg+xml',webp:'image/webp',woff2:'font/woff2',ttf:'font/ttf'};
-  if(!Object.hasOwn(assets,name))return new Response(null,{status:404});
-  const data=Uint8Array.from(atob(assets[name]),c=>c.charCodeAt(0));
+  const types={css:'text/css; charset=utf-8',svg:'image/svg+xml',webp:'image/webp',png:'image/png',woff2:'font/woff2',ttf:'font/ttf'};
+  const source=Object.hasOwn(heroBundle.data,name)?heroBundle.data:assets;
+  if(!Object.hasOwn(source,name))return new Response(null,{status:404});
+  const data=Uint8Array.from(atob(source[name]),c=>c.charCodeAt(0));
   return new Response(data,{headers:{'Content-Type':types[name.split('.').pop()],'Cache-Control':'private,max-age=3600','X-Content-Type-Options':'nosniff'}});
 }
 export function screen(pub,statusView=false){
@@ -39,7 +42,7 @@ const mobile='body{margin:0;background:#101113}main.phone-screen{width:100%;max-
 export function script(old){
   // Share the #3577 SDK login, token expiry recovery and verified LIFF start.
   const shared=old.slice(old.indexOf('function receiptLink'),old.indexOf('function renderPlans'))+old.slice(old.indexOf('function recoveryState'),old.indexOf('  const q=await post('));
-  return 'const scenes='+JSON.stringify(scenes)+';\n'+flow.toString().split('/* START */')[1].split('/* END */')[0].replace('/* SDK */',shared+' await quote(); }');
+  return 'const heroFiles='+JSON.stringify(heroBundle.files)+';\nconst scenes='+JSON.stringify(scenes)+';\n'+flow.toString().split('/* START */')[1].split('/* END */')[0].replace('/* SDK */',shared+' await quote(); }');
 }
 function flow(){/* START */
 const main=document.querySelector('main'),pub=main.dataset.world==='public',root='/qa/kenji-membership/signup';
@@ -61,7 +64,11 @@ function page(i,message){
   const img=item(logo,'img','',pub?'mmd-mark':'');img.alt=pub?'MMD Privé':'SĪGIL';img.src=base+(pub?'mmd-2027-champagne-gold.svg':'sigil-logo.webp');
   item(logo,'span','SECURE · QA');
   const hero=item(art,'div','','hero s'+i+(pub?' dark people'+(i===2?' public-full':''):' portrait people')+([1,2,3,7,8,9].includes(i)?'':' compact'));
-  const photo=item(hero,'img');photo.alt='';photo.src=base+'hero/'+([8,9].includes(i)?b:(pub&&![3,7,21].includes(i)?'public-'+a:'private-'+b))+'.webp';
+  const photo=item(hero,'img');photo.alt='';
+  const original=base+'hero/'+([8,9].includes(i)?b:(pub&&![3,7,21].includes(i)?'public-'+a:'private-'+b))+'.webp';
+  const selected=heroFiles[String(i).padStart(2,'0')+'-'+main.dataset.world];
+  if(selected)photo.onerror=()=>{photo.onerror=null;photo.src=original};
+  photo.src=selected?base+'hero/'+selected:original;
   if(pub&&i===2){hero.append(logo);img.src=base+'mmd-2027-white.svg'}
   const h=item(hero,'div','','hero-title');item(h,'small',label);item(h,'h3',i===1&&!pub?'MY SĪGIL':title);
   document.querySelector('#heading').textContent=heading;status.textContent=message;main.scrollTop=0;
