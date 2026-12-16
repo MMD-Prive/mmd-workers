@@ -37,7 +37,7 @@ export async function runSignupContracts({handleKenjiSignupQa,makeKenjiSignupChe
   check("private CTA", (await run(entry+"&world=private")).status===200);
   check("nested LINE callback",(await run("/member/liff?liff.state="+encodeURIComponent("/?intent=signup&view=signup&world=private"))).status===200);
   check("renewal left untouched",await run("/member/liff?intent=renew&view=package")===null);
-  check("public signup untouched",await run(entry+"&world=public")===null);
+  check("Public opens its own 2027 screen",(await (await run(entry+"&world=public")).text()).includes('data-world="public"'));
   check("conflicting query blocked",(await run(entry+"&intent=renew")).status===400);
   check("unsafe redirect blocked",(await run(entry+"&return_to=https://elsewhere.invalid")).status===400);
   check("QA gate disabled",(await run(entry,{}, {...env,QA_ENABLED:"false"})).status===503);
