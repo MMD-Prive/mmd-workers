@@ -23,6 +23,7 @@ export const applicantMatchingScript = String.raw`
   presentationStyle.textContent = '.curated-owner{font-size:16px;line-height:1.55;margin-top:18px;padding-top:16px;border-top:1px solid #555;overflow-wrap:anywhere}.curated-owner h3,.curated-owner h4{margin:12px 0 8px}.curated-owner label{display:block;margin:10px 0}.curated-owner label>span{display:block;margin-bottom:4px}.curated-owner textarea{min-height:92px;resize:vertical}.curated-owner button,.curated-owner a{min-height:44px}.curated-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.curated-people{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px}.curated-person{padding:12px;border:1px solid #555;border-radius:8px;min-width:0}.curated-person p{margin:8px 0}.curated-owner [data-link]{display:block;word-break:break-all}.curated-candidate label{display:flex;gap:8px;align-items:flex-start;margin:10px 0}.curated-candidate input[type=checkbox]{width:auto;flex:0 0 auto;min-height:22px}.curated-owner input,.curated-owner select,.curated-owner textarea{font-size:16px;max-width:100%}.curated-owner pre{white-space:pre-wrap;font:inherit}.curated-primary{font-weight:700;border-color:#c9b38b}';
   presentationStyle.textContent += '.curated-owner{color-scheme:light;color:#26201c;background:#faf6ed;border:1px solid #ded4c4;border-top:3px solid #8f2636;border-radius:14px;padding:16px}.curated-owner :is(p,small,label,legend,summary,pre){color:#655a50}.curated-owner :is(h3,h4,strong){color:#26201c}.curated-owner h3{margin-top:0}.curated-owner .curated-person,.curated-owner .curated-timing,.curated-owner .curated-revision{background:#fffdf7;border:1px solid #ded4c4;border-radius:10px;padding:12px;margin:12px 0;min-width:0}.curated-owner :is(input,select,textarea){color:#26201c;background:#fffdf7;border:1px solid #cfc3b3;border-radius:8px;font:inherit;min-width:0;padding:9px;box-sizing:border-box}.curated-owner input:not([type=checkbox]):not([type=radio]),.curated-owner select,.curated-owner textarea{width:100%;min-height:44px}.curated-owner input:is([type=checkbox],[type=radio]){accent-color:#8f2636}.curated-owner :is(button,a){font:inherit;color:#8f2636;max-width:100%;white-space:normal;overflow-wrap:anywhere}.curated-owner button{border:1px solid #c89da3;background:#fff5f3;border-radius:8px;padding:9px 12px;cursor:pointer}.curated-owner button.curated-primary{background:#8f2636;color:#fff;border-color:#8f2636}.curated-owner button:disabled{opacity:.6;cursor:not-allowed}.curated-owner :is(button,input,select,textarea,a):focus-visible{outline:2px solid #8f2636;outline-offset:3px}.curated-owner [hidden]{display:none!important}.curated-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}.curated-wide{grid-column:1/-1}.curated-owner .curated-grid label{min-width:0}.curated-owner summary{cursor:pointer;min-height:44px;padding:8px 0}.curated-owner .curated-meta{display:grid;gap:6px;margin:12px 0;padding:12px;border:1px solid #ded4c4;border-radius:10px;background:#fffdf7}.curated-owner .curated-meta p{margin:0}.curated-owner .curated-tbc{border-left:3px solid #a66a22;padding:8px 10px;background:#fff4df}.curated-owner .curated-review-needed{color:#8f2636;font-weight:600}.curated-owner .curated-matches{padding-left:20px}.curated-owner .curated-matches>li{margin:16px 0}.curated-owner .curated-candidate{margin:10px 0;padding:12px;border:1px solid #ded4c4;border-radius:8px;min-width:0}.curated-owner .curated-candidate input[type=checkbox]{width:20px;min-height:20px}.curated-owner .curated-person>label:has(input[type=radio]){display:flex;gap:8px;align-items:flex-start}@media(max-width:520px){.curated-owner{padding:12px}.curated-owner .curated-actions button{flex:1 1 140px}.curated-owner .curated-grid .curated-deadline{grid-column:1/-1}.curated-owner .curated-people{grid-template-columns:1fr}}';
   if(jobBoard)presentationStyle.textContent += '#jb-review .curated-owner :is(input,select,textarea){color:#26201c;background:#fffdf7;border-color:#cfc3b3}#jb-review .curated-owner :is(button,a){color:#8f2636}#jb-review .curated-owner button{background:#fff5f3;border-color:#c89da3}#jb-review .curated-owner button.curated-primary{background:#8f2636;color:#fff}#jb-review .curated-owner input:not([type=checkbox]):not([type=radio]){width:100%;max-width:100%}#jb-review .curated-owner input:is([type=checkbox],[type=radio]){width:20px;min-height:20px}';
+  if(jobBoard)presentationStyle.textContent += '#jb-review .jb-match{list-style:none;padding:12px;border:1px solid #ded4c4;border-radius:10px;margin:8px 0}#jb-review .jb-match p{margin:4px 0}#jb-review .jb-match fieldset label:has([data-curated-slot]){display:inline-flex;flex-direction:column;align-items:center;vertical-align:top;width:calc(25% - 8px);min-width:64px;margin:4px;padding:4px;box-sizing:border-box;border:1px solid #ded4c4;border-radius:8px}#jb-review .jb-match fieldset img{width:100%;height:100px;object-fit:contain;background:#eee7da}#jb-review .jb-match fieldset label:has([data-curated-slot]:checked){border-color:#8f2636;outline:1px solid #8f2636}#jb-review .jb-match details{margin:4px 0}#jb-review .jb-match-nav{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;margin:8px 0}#jb-review .jb-match-nav select{min-width:0;width:100%}#jb-review .jb-match-nav p{grid-column:1/-1;margin:0;font-size:13px}#jb-review .jb-match[hidden],#jb-review .jb-match-nav[hidden]{display:none!important}';
   document.head.append(presentationStyle);
   async function pages(url, consume) {
     const seen = new Set();
@@ -107,6 +108,7 @@ export const applicantMatchingScript = String.raw`
 
   function renderMatch(row, allowPresentation) {
     const li = node('li');
+    if(jobBoard)li.className='jb-match';
     const time = row.available_at ? row.available_at.slice(0, 16).replace('T', ' ') + ' น. (ไทย)' : 'ต้องยืนยันเวลา';
     const profile = [row.age ? 'อายุ ' + row.age + ' ปี' : '', row.height_cm ? 'สูง ' + row.height_cm + ' ซม.' : '', row.weight_kg ? 'น้ำหนัก ' + row.weight_kg + ' กก.' : ''].filter(Boolean).join(' · ');
     li.append(node('strong', row.nickname || 'ไม่ระบุชื่อ'),
@@ -138,7 +140,13 @@ export const applicantMatchingScript = String.raw`
       for(const slot of row.media_slots.filter(x=>x>=1&&x<=8)){
         const l=node('label'),cb=node('input');cb.type='checkbox';cb.dataset.curatedSlot=String(slot);
         if(Array.isArray(row.presentation_photo_slots)&&row.presentation_photo_slots.includes(slot))cb.dataset.curatedAuto='true';
-        l.append(cb,document.createTextNode(' รูป '+slot));review.append(l);
+        l.append(cb,document.createTextNode(' รูป '+slot));
+        if(jobBoard&&row.presentation_photo_slots?.includes(slot)){
+          const thumb=node('img');thumb.alt='รูป '+slot;thumb.loading='lazy';thumb.decoding='async';
+          thumb.src='/v1/admin/jobs/broadcast/'+encodeURIComponent(row.job_id)+'/candidates/'+encodeURIComponent(row.application_ref)+'/media/'+slot;
+          thumb.addEventListener('error',()=>{thumb.hidden=true;l.append(node('small','เปิดรูปไม่ได้ · ใช้ลิงก์เปิดสื่อเดิม'))});l.append(thumb);
+        }
+        review.append(l);
       }
       const checked=node('input');checked.type='checkbox';checked.dataset.curatedReviewed='true';
       const reviewLabel=node('label');reviewLabel.append(checked,document.createTextNode(' ประเมินแล้ว · ตรวจรูป ชื่อ และข้อความถึงลูกค้าว่าเหมาะกับคำขอนี้ ไม่มีข้อมูลติดต่อส่วนตัว'));review.append(reviewLabel);
@@ -147,9 +155,31 @@ export const applicantMatchingScript = String.raw`
       const consent=node('input');consent.type='text';consent.maxLength=160;consent.placeholder='อ้างอิงหลักฐานสิทธิ์แชร์ (ไม่ใส่ข้อมูลส่วนตัว)';consent.dataset.curatedGuestRef='true';consent.hidden=true;guest.addEventListener('change',()=>{consent.hidden=!guest.checked});review.append(consent);
       li.append(review);
     }
+    if(jobBoard){
+      const meta=node('details');meta.append(node('summary','รายละเอียดและไฟล์ต้นฉบับ'));
+      for(const child of [...li.children])if(child.tagName==='A'||child.tagName==='SMALL'||(child.tagName==='P'&&child!==li.children[1]))meta.append(child);
+      li.insertBefore(meta,li.querySelector('fieldset')||null);
+    }
     return li;
   }
 
+  function compactMatchReview(matches){
+    if(!jobBoard||!matches.children.length)return;
+    const cards=[...matches.children],nav=node('div'),select=node('select'),prev=node('button','ย้อน'),next=node('button','ถัดไป'),counter=node('p');
+    nav.className='jb-match-nav';select.setAttribute('aria-label','ตรวจรูปและสิทธิ์ทีละคน');
+    prev.type=next.type='button';counter.setAttribute('role','status');
+    cards.forEach((card,index)=>{const option=node('option',card.querySelector('strong')?.textContent||'ผู้สมัคร '+(index+1));option.value=String(index);select.append(option);});
+    function show(){
+      const index=Number(select.value);
+      cards.forEach((card,n)=>{card.hidden=index!==n;if(index===n)for(const img of card.querySelectorAll('img'))img.loading='eager';});
+      prev.disabled=index===0;next.disabled=index===cards.length-1;
+      const approved=cards.filter(card=>card.querySelector('[data-curated-slot]:checked')&&card.querySelector('[data-curated-reviewed]')?.checked&&card.querySelector('[data-curated-guest]')?.checked&&card.querySelector('[data-curated-guest-ref]')?.value.trim()).length;
+      counter.textContent='ตรวจ '+(index+1)+' / '+cards.length+' คน · พร้อมเผยแพร่ '+approved+' คน';
+    }
+    select.onchange=show;prev.onclick=()=>{select.value=String(Number(select.value)-1);show()};next.onclick=()=>{select.value=String(Number(select.value)+1);show()};
+    matches.addEventListener('change',show);matches.addEventListener('input',show);
+    nav.append(select,prev,next,counter);matches.before(nav);show();
+  }
   function presentationControls(section,panel,manageOnly=false,linkedJob=null){
     const area=node('section'),status=node('p'),form=node('div'),result=node('div'),links=node('div');
     area.className='curated-owner';
@@ -255,7 +285,7 @@ export const applicantMatchingScript = String.raw`
           const present=new Set(item.models.map(model=>model.job_id+':'+model.application_ref)),available=rows.filter(row=>!present.has(row.job_id+':'+row.application_ref)&&(!selected||selected.refs.has(row.application_ref)));
           const matches=node('ol');matches.className='curated-matches';for(const row of available)matches.append(renderMatch(row,true));
           const auto=node('button','เตรียมชุดอัตโนมัติ');auto.type='button';auto.onclick=()=>{status.textContent=prepareCandidateSet(extra,retained());};
-          extra.replaceChildren(node('p',available.length?'เลือกเพิ่มจาก '+available.length+' ใบสมัคร · ไม่นับผู้ที่มีในชุดเดิม':'ยังไม่มีผู้สมัครใหม่ที่เข้าเงื่อนไข'),...(available.length?[auto]:[]),matches);if(selected){status.textContent='ชุดเสนอ '+item.models.length+' โมเดล · '+prepareCandidateSet(extra,retained())+' · เฉพาะคนที่ผ่านเข้ารอบจาก Job Board · ตรวจชื่อ รูป และสิทธิ์ก่อนเพิ่ม';}
+          extra.replaceChildren(node('p',available.length?'เลือกเพิ่มจาก '+available.length+' ใบสมัคร · ไม่นับผู้ที่มีในชุดเดิม':'ยังไม่มีผู้สมัครใหม่ที่เข้าเงื่อนไข'),...(available.length?[auto]:[]),matches);compactMatchReview(matches);if(selected){status.textContent='ชุดเสนอ '+item.models.length+' โมเดล · '+prepareCandidateSet(extra,retained())+' · เฉพาะคนที่ผ่านเข้ารอบจาก Job Board · ตรวจชื่อ รูป และสิทธิ์ก่อนเพิ่ม';}
         }catch(error){extra.replaceChildren(node('p',error.message));}finally{busy=false;load.disabled=false;}
       };
       return{extra,load,includeLabel};
@@ -289,15 +319,20 @@ export const applicantMatchingScript = String.raw`
         const volume=node('details'),send=node('button','เผยแพร่ Vol. 2 บนลิงก์เดิม');
         volume.className='curated-revision';volume.dataset.curatedVolume='2';
         const {extra,load,includeLabel}=additionalCandidates(item,volume,()=>[],true);
+        if(jobBoard){
+          const pick=node('button','กลับไป ADD คนใหม่สำหรับ Vol. 2');pick.type='button';
+          pick.onclick=()=>list.closest('#jb-review')?.dispatchEvent(new CustomEvent('mmd-job-board-volume-review',{detail:{job:item.source_job_id,refs:item.models.filter(m=>m.job_id===item.source_job_id).map(m=>m.application_ref)}}));
+          result.append(pick);
+        }
         send.type='button';send.className='curated-primary';
-        volume.append(node('summary','เพิ่ม Presentation Vol. 2'),node('p','เลือกเพิ่มได้อีก 12 คน · ไม่เกิน 20 รูป · คงรายชื่อและผลเลือก Vol. 1 ไม่หักรอบปรับ · ทุกคนที่มีลิงก์จะเห็นทันทีเมื่อเผยแพร่'),includeLabel,load,extra,send);
+        volume.prepend(node('summary','เพิ่ม Presentation Vol. 2'));volume.append(node('p','เลือกเพิ่มได้อีก 12 คน · ไม่เกิน 20 รูป · คงรายชื่อและผลเลือก Vol. 1 ไม่หักรอบปรับ · ทุกคนที่มีลิงก์จะเห็นทันทีเมื่อเผยแพร่'),includeLabel,load,extra,send);
         send.onclick=()=>{
           const candidates=selectedCandidates(extra),error=candidateError(candidates);
           if(error||!candidates.length){status.textContent=error||'เลือกคนเพิ่มสำหรับ Vol. 2 ก่อนเผยแพร่';return;}
           perform('append_volume',operation('append_volume',{candidates}));
         };
         result.append(volume);
-        if(autoAddPending&&(!item.can_prepare_candidates||item.models.length>=12)){
+        if(autoAddPending&&(section.dataset.jbIntent==='volume'||!item.can_prepare_candidates||item.models.length>=12)){
           autoAddPending=false;volume.open=true;queueMicrotask(()=>{if(volume.isConnected)load.click();});
         }
       }
@@ -320,7 +355,7 @@ export const applicantMatchingScript = String.raw`
           perform('prepare_candidates',operation('prepare_candidates',{candidates,...(remove.size?{remove_model_ids:[...remove]}:{})}));
         };
         result.append(preparation);
-        if(autoAddPending){autoAddPending=false;preparation.open=true;queueMicrotask(()=>{if(preparation.isConnected)load.click();});}
+        if(autoAddPending&&section.dataset.jbIntent!=='volume'){autoAddPending=false;preparation.open=true;queueMicrotask(()=>{if(preparation.isConnected)load.click();});}
       }
       if(!rounds.pending)return;
       const revision=node('section'),note=node('textarea'),send=node('button','ส่งตัวเลือก / โจทย์รอบใหม่');
@@ -339,7 +374,18 @@ export const applicantMatchingScript = String.raw`
     }
     function show(item){
       currentItem=item;result.replaceChildren();
-      if(!item){status.textContent='ยังไม่ได้สร้าง Presentation';return;}
+      if(jobBoard){
+        list.closest('#jb-review')?.dispatchEvent(new CustomEvent('mmd-job-board-presentation-state',{detail:{job:section.dataset.sourceJob,refs:(item?.models||[]).filter(m=>m.job_id===section.dataset.sourceJob).map(m=>m.application_ref)}}));
+        // Once an existing active presentation is known, the original matching
+        // list is redundant: its candidates belong only in the add/revise panel.
+        const keepInitial=item?.state==='revoked'&&item?.can_reissue===true;
+        for(const el of panel.children)if(el!==area)el.hidden=!!item&&!keepInitial;
+      }
+      if(!item){
+        status.textContent=section.dataset.jbIntent==='volume'?'ไม่พบ Presentation เดิม จึงไม่สามารถเพิ่ม Vol. 2 ได้':'ยังไม่ได้สร้าง Presentation';
+        if(section.dataset.jbIntent==='volume'){form.hidden=true;prepare.hidden=true;generate.hidden=true;}
+        return;
+      }
       const open=item.state==='active'&&item.request_active!==false&&Date.parse(item.expires_at)>Date.now();
       status.textContent=item.finalization?'ลูกค้า Final แล้ว · ดูผลการเลือกที่ยืนยันแล้ว':open?'ชุดเสนอ '+item.models.length+' โมเดล'+(item.can_prepare_candidates===true?' · แก้รายชื่อได้ก่อนเริ่มเลือก':''):'ปิดหรือหมดอายุแล้ว · ยังดูคำตอบที่ได้รับได้';
       form.hidden=true;prepare.hidden=true;generate.hidden=true;
@@ -364,6 +410,9 @@ export const applicantMatchingScript = String.raw`
       for(const model of item.models)modelList.append(node('li',(item.models.some(m=>m.volume===2)?(model.volume===2?'Vol. 2 · ':'Vol. 1 · '):'')+model.name));
       models.append(node('summary','โมเดลในชุดนี้ · '+item.models.length+' โมเดล'),modelList);result.append(models);
       showSettings(item,open&&!item.finalization);
+      if(section.dataset.jbIntent==='volume'&&!item.can_append_volume&&autoAddPending){
+        autoAddPending=false;status.textContent='ไม่สามารถเพิ่ม Vol. 2 ในสถานะปัจจุบันได้ · ตรวจผลการเลือกเดิมก่อน ไม่ได้แก้ชุดเดิม';
+      }
       const brief=node('details');brief.append(node('summary','ดูโจทย์ที่ใช้เลือก'),node('pre',item.brief?.details||''));result.append(brief);
       const ranking=item.summary?.ranking||[];
       if(ranking.length){
@@ -474,7 +523,7 @@ export const applicantMatchingScript = String.raw`
         const results = node('ol');
         const allowPresentation=section.dataset.audience==='public'&&(!jobBoard||!!selected);
         for (const row of rows) results.append(renderMatch(row,allowPresentation));
-        panel.append(node('p', 'ตรวจสเปก รูป ขอบเขตงาน ความพร้อม และยืนยันเรทกับผู้สมัครก่อนเสนอให้ลูกค้า โปรไฟล์เก่าไม่ถือว่ายังว่างโดยอัตโนมัติ'), results);
+        panel.append(node('p', 'ตรวจสเปก รูป ขอบเขตงาน ความพร้อม และยืนยันเรทกับผู้สมัครก่อนเสนอให้ลูกค้า โปรไฟล์เก่าไม่ถือว่ายังว่างโดยอัตโนมัติ'), results);compactMatchReview(results);
         if(selected){status.textContent='ผ่านเข้ารอบจาก Job Board '+rows.length+' / '+selected.refs.size+' คน · '+prepareCandidateSet(panel)+' · ตรวจชื่อ รูป และสิทธิ์ก่อนสร้างลิงก์';}
         if(allowPresentation) presentationControls(section,panel,false,linkedJob);
       } else if(jobBoard&&selected) presentationControls(section,panel,true,linkedJob);

@@ -441,3 +441,39 @@ test('full draft stops at 12, removal restores ADD without moving the displayed 
     assert.deepEqual(errors,[]);
   } finally {dom.window.close()}
 });
+
+test('existing Presentation starts explicit Vol. 2 review without replacing Vol. 1, and keeps review separate from settings',async()=>{
+  const photo={slot:1,kind:'photo',content_type:'image/webp',sha256:'a'.repeat(64)};
+  const row=(ref,name)=>({application_ref:ref,job_id:JOB,submission_status:'submitted',workflow_status:'candidate_pending_owner',applicant:{nickname:name,share_profile_consent:true},uploads:[photo]});
+  const rows=[row('APP-FIRST','คนเดิม'),row('APP-SECOND','คนใหม่สอง'),row('APP-THIRD','คนใหม่สาม')];
+  const item={source_job_id:JOB,state:'active',expires_at:'2030-12-18T20:00:00Z',request_active:true,can_append_volume:true,can_prepare_candidates:true,selectionVersion:1,models:[{id:'model-1',name:'คนเดิม',job_id:JOB,application_ref:'APP-FIRST',slots:[1]}],participants:[{id:'p-1',label:'ลูกค้าหลัก',role:'primary',status:'pending'}],brief:{title:'งานเดิม',details:'บรีฟเดิม'},summary:{total:1,submitted:0}};
+  const f=await fixture({context:()=>Response.json({ok:true,job:{...job,eligible:true},binding}),candidatePages:()=>({candidates:rows,next_cursor:null}),curatedItem:item,matches:rows.map(r=>({application_ref:r.application_ref,nickname:r.applicant.nickname,rank:1,media_slots:[1],presentation_photo_slots:[1]}))});
+  try{
+    const {q}=f;
+    assert.equal(q('#jb-review').dataset.flow,'review');
+    assert.equal(q('#jb-results article:not([hidden]) img').loading,'eager');
+    q('[data-jb-shortlist="APP-FIRST"]').click();
+    await q('#jb-presentation-open').onclick();
+    await until(()=>[...q('#jb-curated-list').querySelectorAll('button')].some(b=>b.textContent==='กลับไป ADD คนใหม่สำหรับ Vol. 2'));
+    assert.equal(q('#jb-review').dataset.flow,'presentation');
+    [...q('#jb-curated-list').querySelectorAll('button')].find(b=>b.textContent==='กลับไป ADD คนใหม่สำหรับ Vol. 2').click();
+    assert.equal(q('#jb-review').dataset.flow,'review');
+    assert.equal(q('#jb-person-filter').value,'new');
+    assert.equal(q('#jb-person-select').value,'1');
+    assert.equal(q('[data-jb-shortlist="APP-FIRST"]').getAttribute('aria-pressed'),'false');
+    q('#jb-person-query').value='สาม';q('#jb-person-query').dispatchEvent(new f.dom.window.Event('input'));
+    assert.equal(q('#jb-person-select').value,'2');
+    q('#jb-person-add').click();
+    assert.equal(q('#jb-shortlist-next').textContent,'ตรวจรูป / เตรียม Presentation Vol. 2');
+    await q('#jb-shortlist-next').onclick();
+    await until(()=>q('[data-curated-volume] [data-curated-candidate]'));
+    assert.equal(q('#jb-curated-list').firstElementChild.dataset.jbIntent,'volume');
+    assert.equal(q('[data-curated-volume] [data-curated-candidate]').dataset.application,'APP-THIRD');
+    assert.equal(q('[data-curated-volume] [data-curated-reviewed]').checked,false);
+    assert.equal(q('[data-curated-volume] [data-curated-guest]').checked,false);
+    assert.equal(q('[data-curated-volume] [data-curated-slot]').checked,true);
+    assert.equal(q('[data-curated-preparation]').open,false);
+    assert.equal(f.calls.filter(c=>c.method==='POST').length,0);
+    assert.deepEqual(f.errors,[]);
+  }finally{f.dom.window.close()}
+});

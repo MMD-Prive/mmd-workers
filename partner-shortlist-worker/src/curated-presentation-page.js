@@ -42,6 +42,7 @@ export function curatedPresentationPage(nonce, logo) {
 @media(prefers-reduced-motion:no-preference){.journey-step:not([hidden]){animation:journey-in .16s ease-out}@keyframes journey-in{from{opacity:.7;transform:translateY(3px)}to{opacity:1;transform:translateY(0)}}}
 .model-message{margin:10px 0 12px;padding-top:9px;border-top:1px solid var(--line);font-size:14px;line-height:1.65}.model-message summary{cursor:pointer;font-weight:600}.model-message p{margin:9px 0 0}
 #curated-offer{margin-top:24px;padding-top:20px;border-top:1px solid var(--line)}#curated-offer h2{margin:0}#curated-offer a{display:block;margin-top:18px;padding:14px 10px;border-radius:12px;text-align:center;font-weight:700;text-decoration:none}
+.volume-filter:not([hidden]){display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0 14px}.volume-filter button{font-size:12px;min-height:44px;padding:6px 3px;white-space:normal}.volume-filter button[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:var(--accent)}#models [hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -64,7 +65,7 @@ export function curatedPresentationPage(nonce, logo) {
     <section id="journey-choices" class="journey-step" data-journey-step="2" aria-labelledby="models-heading" hidden>
     <details id="share-guide" class="share-note" hidden><summary>สร้างลิงก์ / แชร์ให้เพื่อน</summary><p>เพิ่มเพื่อนใหม่หรือเลือกลิงก์เดิม แล้วแชร์หรือคัดลอกให้เพื่อนแต่ละคน</p><p id="share-deadline" class="share-deadline"></p><div id="share-slots" class="share-slots"></div><details id="share-add" class="contact-note" hidden><summary>+ เพิ่มเพื่อน</summary><label class="field-label" for="share-add-label">ชื่อเล่นเพื่อน (ไม่บังคับ)</label><input id="share-add-label" type="text" maxlength="60" autocomplete="off" placeholder="ไม่ระบุชื่อก็ได้"><button id="share-add-submit" class="primary" type="button">สร้างลิงก์ให้เพื่อน</button></details><p id="share-capacity" class="muted"></p><div id="share-ready" class="share-ready" hidden><p id="share-recipient"></p><div class="share-actions"><button id="share-native" class="primary" type="button">แชร์ให้เพื่อน</button><button id="share-copy" type="button">คัดลอกลิงก์</button></div><div id="share-manual" class="share-manual" hidden><label class="field-label" for="share-url">ลิงก์เฉพาะของเพื่อนคนนี้</label><textarea id="share-url" rows="3" readonly autocomplete="off" aria-describedby="share-manual-help"></textarea><p id="share-manual-help">แตะค้างที่ลิงก์แล้วเลือกคัดลอก เพื่อนใช้ลิงก์นี้ส่งคำตอบของตัวเอง</p></div></div><p id="share-status" class="status" role="status" aria-live="polite"></p><button id="share-refresh" class="share-refresh" type="button">ตรวจลิงก์เพื่อนอีกครั้ง</button><button id="share-retry" class="share-retry" type="button" hidden>ตรวจคำขอสร้างลิงก์เดิมอีกครั้ง</button></details>
     <div class="section-heading"><h2 id="models-heading" tabindex="-1">ตัวเลือกสำหรับคุณ</h2><p id="model-count" class="muted"></p></div>
-    <p id="instructions" class="muted"></p><div id="models" class="grid"></div>
+    <p id="instructions" class="muted"></p><nav id="volume-filter" class="volume-filter" aria-label="เลือกชุด Presentation" hidden><button type="button" data-volume="all" aria-pressed="true">ทั้งหมด</button><button type="button" data-volume="2" aria-pressed="false">Vol. 2 · เพิ่มใหม่</button><button type="button" data-volume="1" aria-pressed="false">Vol. 1 · ชุดเดิม</button></nav><div id="models" class="grid"></div>
     <p class="section-note">แตะรูปเพื่อเปิดดูทั้งหมด · โปรไฟล์ผ่านการคัดเบื้องต้น ความพร้อมและรายละเอียดงานต้องยืนยันอีกครั้ง</p>
     </section>
     <section id="journey-review" class="journey-step" data-journey-step="3" aria-labelledby="answers-heading" hidden>
@@ -431,18 +432,23 @@ function mount(logo, bangkok, heroes) {
   }
   function paintImage(holder, photo, name, lazy = false) {
     const epoch = generation, placeholder = node('span', 'กำลังเปิดรูป…'); placeholder.className = 'photo-placeholder'; holder.append(placeholder);
+    const retry = () => {
+      if(holder.tagName==='BUTTON'){placeholder.textContent='รูปนี้เปิดไม่ได้ · แตะดูรูปอีกครั้ง';return;}
+      placeholder.replaceChildren();const button=node('button','ลองโหลดรูปอีกครั้ง');button.type='button';
+      button.onclick=()=>{placeholder.textContent='กำลังเปิดรูป…';load();};placeholder.append(button);
+    };
     const load = () => {
       if (epoch !== generation || !holder.isConnected) return;
       imageUrl(photo.id).then(src => {
         if (epoch !== generation || !holder.isConnected || !current()) return;
         const img = node('img'); img.alt = name; img.draggable = false; img.decoding = 'async';
         img.onload = () => placeholder.remove();
-        img.onerror = () => { img.remove(); placeholder.textContent = 'รูปนี้เปิดไม่ได้ ลองเปิดอีกครั้ง'; };
+        img.onerror = () => { img.remove();if(objects.get(photo.id)===src){objects.delete(photo.id);imageRequests.delete(photo.id);URL.revokeObjectURL(src);}retry(); };
         img.src = src; holder.prepend(img);
       }).catch(error => {
         if (epoch !== generation || !holder.isConnected || suspended || ended) return;
         if (handleAccessError(error)) return;
-        placeholder.textContent = 'รูปนี้ยังเปิดไม่ได้ แตะเพื่อเปิดอีกครั้ง';
+        retry();
       });
     };
     if (lazy && imageObserver) { observedImages.set(holder, load); imageObserver.observe(holder); }
@@ -456,19 +462,31 @@ function mount(logo, bangkok, heroes) {
     }
     q('photos').showModal();
   }
+  let volumeFilter='all';
+  function filterVolumes(){
+    const nav=q('volume-filter');
+    for(const b of nav.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.volume===volumeFilter));
+    for(const el of q('models').children)el.hidden=volumeFilter!=='all'&&el.dataset.volume!==volumeFilter;
+  }
+  for(const b of q('volume-filter').querySelectorAll('button'))b.onclick=()=>{volumeFilter=b.dataset.volume;filterVolumes();};
   function renderModels() {
     if (imageObserver) imageObserver.disconnect(); observedImages.clear();
     q('models').replaceChildren();
     const additions = view.models.filter(m => m.volume === 2);
+    q('volume-filter').hidden=!additions.length;if(!additions.length)volumeFilter='all';
+    const tabs=q('volume-filter');
+    tabs.querySelector('[data-volume="all"]').textContent='ทั้งหมด · '+view.models.length;
+    tabs.querySelector('[data-volume="2"]').textContent='Vol. 2 · '+additions.length+' ใหม่';
+    tabs.querySelector('[data-volume="1"]').textContent='Vol. 1 · '+(view.models.length-additions.length);
     q('models-heading').textContent = additions.length ? 'Vol. 2 · เพิ่ม ' + additions.length + ' คน' : 'ตัวเลือกสำหรับคุณ';
     if (additions.length) q('instructions').textContent = 'เลือกข้ามทั้งสองชุดได้ · ' + q('instructions').textContent;
     const ordered = additions.length ? [...additions, ...view.models.filter(m => m.volume !== 2)] : view.models;
     for (const model of ordered) {
       if (additions.length && model === ordered[additions.length]) {
         const heading = node('h3', 'Vol. 1 · ตัวเลือกเดิม');
-        heading.style.gridColumn = '1 / -1'; q('models').append(heading);
+        heading.style.gridColumn = '1 / -1';heading.dataset.volume='1'; q('models').append(heading);
       }
-      const card = node('article'); card.className = 'card'; card.dataset.model = model.id;
+      const card = node('article'); card.className = 'card'; card.dataset.model = model.id;card.dataset.volume=model.volume===2?'2':'1';
       const photo = node('button'); photo.type = 'button'; photo.className = 'photo-open'; photo.setAttribute('aria-label', 'ดูรูปทั้งหมดของ ' + model.name);
       photo.addEventListener('click', () => openPhotos(model));
       const count = node('span', model.photos.length + ' รูป'); count.className = 'photo-count'; photo.append(count);
@@ -486,7 +504,7 @@ function mount(logo, bangkok, heroes) {
       const choose = node('button', 'เลือกคนนี้'); choose.type = 'button'; choose.className = 'choose'; choose.dataset.choose = model.id;
       choose.addEventListener('click', () => toggle(model.id)); body.append(choose); card.append(media, body); q('models').append(card); paintImage(photo, model.photos[0], model.name, true);
     }
-    renderAnswer();
+    filterVolumes();renderAnswer();
   }
   function changed() { dirty = true; pendingOperation = null; status('มีการแก้ไขที่ยังไม่ได้บันทึก'); renderAnswer(); }
   function toggle(id) {

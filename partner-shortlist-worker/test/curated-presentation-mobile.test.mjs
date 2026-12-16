@@ -496,3 +496,28 @@ test('Vol. 2 appears before the original choices under the same selection limit'
  assert.match(ui.q('models').textContent,/Vol\. 1/);
  assert.deepEqual(ui.posts(),[]);
 });
+
+test('both roles can filter Vol. 2 and Vol. 1 without clearing their choices or sending a response',async t=>{
+ for(const role of ['primary','participant']){
+  const state=projection(role);state.models[1].volume=2;
+  const ui=await uiFixture(t,state);
+  const nav=ui.q('volume-filter');
+  assert.equal(nav.hidden,false);
+  ui.next();ui.next();
+  nav.querySelector('[data-volume="2"]').click();
+  const card=id=>ui.q('models').querySelector('[data-model="'+id+'"]');
+  assert.equal(card(MODEL[0]).hidden,true);
+  assert.equal(card(MODEL[1]).hidden,false);
+  ui.pick(1);
+  nav.querySelector('[data-volume="1"]').click();
+  assert.equal(card(MODEL[0]).hidden,false);
+  assert.equal(card(MODEL[1]).hidden,true);
+  ui.pick(0);
+  nav.querySelector('[data-volume="all"]').click();
+  assert.equal(card(MODEL[0]).hidden,false);
+  assert.equal(card(MODEL[1]).hidden,false);
+  assert.match(ui.q('selection-count').textContent,/2 \/ /);
+  assert.deepEqual(ui.posts(),[]);
+  assert.deepEqual(ui.errors,[]);
+ }
+});

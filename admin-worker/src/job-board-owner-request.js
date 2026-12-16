@@ -83,7 +83,7 @@ const ownerRequestScript = String.raw`(() => {
   if (!root || !panel) return;
   const q = selector => panel.querySelector(selector), endpoint = '/v1/admin/my-mmd/your-request';
   const states = new Map(), fields = ['spec', 'budget_thb', 'starts_at', 'area'];
-  let current = null,shortlistJob=null,resume=null;
+  let current = null,shortlistJob=null,resume=null,volumeJob=null,volumeExisting=new Set();
   const shortQ=selector=>root.querySelector(selector);
 const shortlistByJob=new Map(),candidateRef=/^[A-Za-z0-9][A-Za-z0-9_-]{2,99}$/;
 const shortlistFor=id=>{if(!shortlistByJob.has(id)){let rows=[];try{const value=JSON.parse(sessionStorage.getItem('mmd-owner-job-shortlist:'+id)||'[]');if(Array.isArray(value))rows=value.filter(ref=>candidateRef.test(ref)).slice(0,12)}catch{}shortlistByJob.set(id,new Set(rows))}return shortlistByJob.get(id)};
@@ -138,6 +138,7 @@ function shortlistEligible(job,a){return a.owner_screening?.excluded!==true&&job
     shortQ('#jb-shortlist').hidden=false;
     shortQ('#jb-shortlist-count').textContent='ชุดร่าง · ผ่านเข้ารอบ '+set.size+' / 12 คน';
     shortQ('#jb-shortlist-next').disabled=!set.size;
+    shortQ('#jb-shortlist-next').textContent=volumeJob===job.id?'ตรวจรูป / เตรียม Presentation Vol. 2':'เตรียม Presentation จากผู้ผ่านเข้ารอบ';
     shortQ('#jb-shortlist-hint').textContent=(saveShortlist(job.id)?'จำรายชื่อเฉพาะแท็บนี้':'บันทึกรายชื่อไม่ได้ อย่าเพิ่งรีเฟรช')+' · การแก้ชุดร่างไม่เปลี่ยนลิงก์ของลูกค้า';
     chips.replaceChildren();
     for(const ref of set){
@@ -160,6 +161,7 @@ function shortlistEligible(job,a){return a.owner_screening?.excluded!==true&&job
       if(job.id!==current?.id||candidateButtons.get(ref)?.button!==b)return;
       if(set.has(ref))set.delete(ref);
       else {
+        if(volumeJob===job.id&&volumeExisting.has(ref)){shortQ('#jb-shortlist-status').textContent='อยู่ใน Presentation เดิมแล้ว';return;}
         if(set.size>=12){shortQ('#jb-shortlist-status').textContent='เลือกได้สูงสุด 12 คนต่อ Presentation';return;}
         set.add(ref);
       }
@@ -181,6 +183,7 @@ async function openPresentation(useShortlist){
     if(!state.loaded||state.contextBusy||!state.binding||!bindingUrl(state.binding,state.id)){
       if(useShortlist&&state.loaded&&state.eligible&&!state.binding){resume=state;controls(state);}
       shortQ('#jb-shortlist-status').textContent=state.contextBusy?'กำลังตรวจลูกค้าของงานนี้ · ลองเปิด Presentation อีกครั้งเมื่อโหลดเสร็จ':resume?'ผูกลูกค้าแล้วระบบจะเปิดชุดร่างให้ตรวจต่อ':'ตรวจการผูกลูกค้าของงานนี้ก่อนเปิด Presentation';
+      root.dispatchEvent?.(new CustomEvent('mmd-job-board-flow',{detail:{stage:'settings'}}));
       panel.scrollIntoView?.({block:'start',behavior:'smooth'});
       return;
     }
@@ -202,12 +205,12 @@ async function openPresentation(useShortlist){
       section.append(info);
     }
     if(useShortlist){
-      section.dataset.matching='';section.dataset.jbRefs=JSON.stringify(refs);section.dataset.curatedSource=JSON.stringify(savedTerms(state));
+      section.dataset.matching='';section.dataset.jbRefs=JSON.stringify(refs);if(volumeJob===job.id)section.dataset.jbIntent='volume';section.dataset.curatedSource=JSON.stringify(savedTerms(state));
       trigger.dataset.start='';output.dataset.panel='';
     }else{section.dataset.curatedManage='';trigger.dataset.presentationManage='';output.dataset.curatedPanel=''}
     trigger.type='button';trigger.hidden=true;section.append(trigger,output);
     host.replaceChildren(section);host.hidden=false;shortQ('#jb-shortlist-status').textContent='';
-    trigger.click();host.scrollIntoView?.({block:'start',behavior:'smooth'});
+    root.dispatchEvent?.(new CustomEvent('mmd-job-board-flow',{detail:{stage:'presentation'}}));trigger.click();host.scrollIntoView?.({block:'start',behavior:'smooth'});
   }
 
   const active = state => current?.id === state.id;
@@ -378,7 +381,7 @@ async function openPresentation(useShortlist){
   root.addEventListener('mmd-job-board-selected', event => {
     const job=event.detail?.job;
     if(!job||shortlistJob?.id!==job.id){
-      shortlistJob=null;resume=null;candidateButtons.clear();
+      shortlistJob=null;resume=null;volumeJob=null;volumeExisting=new Set();candidateButtons.clear();
       shortQ('#jb-shortlist').hidden=true;shortQ('#jb-shortlist-status').textContent='';
       shortQ('#jb-shortlist-chips').replaceChildren();
       reserve.hidden=true;reserve.open=false;noteName.value='';
@@ -397,6 +400,14 @@ async function openPresentation(useShortlist){
     candidateButtons.clear();
     for(const card of approved)addShortlistButton(card.element,job,card.application);
     updateShortlist(job);showReserves(job.id);
+  });
+  root.addEventListener('mmd-job-board-volume-review',event=>{
+    if(event.detail?.job!==shortlistJob?.id)return;
+    volumeJob=shortlistJob.id;volumeExisting=new Set(event.detail.refs||[]);
+    const set=shortlistFor(volumeJob);
+    // Only remove refs already in the published presentation from the local draft.
+    for(const ref of [...set])if(volumeExisting.has(ref))candidateButtons.get(ref)?.button.click();
+    updateShortlist(shortlistJob);
   });
   shortQ('#jb-shortlist-next').onclick=openShortlist;
   shortQ('#jb-presentation-open').onclick=()=>openPresentation(false);
