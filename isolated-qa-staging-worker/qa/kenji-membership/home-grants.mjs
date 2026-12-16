@@ -1,0 +1,85 @@
+// Presentation only. Keep the original session, access, points and booking providers.
+export async function homeGrants(request, env, {verifiedHomeAccount,checkout}, world) {
+  const headers={'Cache-Control':'private, no-store','Vary':'Cookie','X-Content-Type-Options':'nosniff'};
+  const fail=status=>Response.json({ok:false},{status,headers});
+  const url=new URL(request.url);
+  if(env.QA_ENABLED!=='true'||url.origin!=='https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev'||
+     request.method!=='POST'||url.search||request.headers.get('Origin')!==url.origin||
+     request.headers.get('X-Kenji-View')!=='home'||request.body!==null||
+     !['public','private'].includes(world))return fail(403);
+  try{
+    const account=await verifiedHomeAccount(request,env);
+    if(!account?.subject||!account.accountKey)return fail(403);
+    // Read the same owner-indexed quote as MY STATUS. No creation, proof or confirmation.
+    const response=await checkout(request,env,account,null,world==='public');
+    if(!response.ok)return fail(503);
+    const q=await response.json();
+    if(!q.ok||!q.simulation||q.production_write!==false||!Array.isArray(q.plans))return fail(503);
+    const rows=[];
+    for(const tier of world==='public'?['mmd_member']:['standard','premium']){
+      const original=q.plans.find(p=>p.package_code===tier);
+      const plan=original?.sample??original;
+      const g=plan?.grant;
+      if(!g?.count)continue;
+      const [capability,label,price]={mmd_member:['public_member','MMD Member',690],
+        standard:['private_standard','Standard',1199],premium:['private_premium','Premium',2999]}[tier];
+      if(plan.package_code!==tier||plan.amount_thb!==price||!plan.proof_pending||plan.review_required||
+         !/^QA-[a-f0-9-]{36}$/.test(plan.ref)||g.count!==1||g.capability!==capability||
+         !(Date.parse(g.start)<=Date.now()&&Date.now()<Date.parse(g.end)))return fail(503);
+      rows.push({label,end:g.end,ref:plan.ref.slice(-5)});
+    }
+    return Response.json({ok:true,world,rows},{headers});
+  }catch{return fail(503)}
+}
+
+// Inject only into the release-checked staging copy, before the existing Points adapter.
+export function homeView(source){
+  function once(anchor,replacement){
+    if(source.split(anchor).length!==2)throw Error('Unsupported QA Home release');
+    source=source.replace(anchor,()=>replacement);
+  }
+  once('async function boot() {',readHome.toString()+'\n  async function boot() {');
+  once("rt.brand = m.brandAudience === 'sigil' ? 'sigil' : 'curated';",
+    "rt.brand = m.brandAudience === 'sigil' ? 'sigil' : 'curated';\n      await readHome(rt,m);");
+  once('const i = memberInfo();',`const i = memberInfo();
+    if (rt.qaHome) {
+      const cards=rt.qaHome.map(r=>'<div class="member-card"><small>'+ (sig()?'SĪGIL SYSTEM':'MMD PRIVÉ')+
+        ' · QA</small><h2>'+esc(r.label)+'</h2><p>ใบ …'+esc(r.ref)+'</p></div><div class="quiet-meta"><span>ใช้ได้ถึง</span><strong>'+
+        esc(r.date)+'</strong></div>').join('');
+      return head('YOUR MEMBERSHIP','สมาชิกของคุณ','สิทธิ์ที่ยืนยันแล้ว · QA')+
+        (cards||unavailable('สิทธิ์ QA'))+'<a class="secondary" href="/member/liff?intent=status&amp;view=overview&amp;world='+
+        (sig()?'private':'public')+'">ดู MY STATUS</a>'+row('Points','ยอดแต้มและประวัติ','points','star')+
+        row('Wallet','ยอดคงเหลือและรายการ','wallet','wallet')+row('Care Back และคูปอง','คำอวยพรและสิทธิ์พิเศษ','care','gift');
+    }`);
+  once('if (strong) strong.textContent =',`if (strong && R.rt.qaHome) {
+      strong.textContent=R.rt.qaHome.map(r=>r.label+' · '+r.date).join(' / ')||'ยังตรวจสิทธิ์ QA ไม่ได้';
+      strong.style.whiteSpace='normal';
+      strong.style.overflowWrap='anywhere';
+      if(small&&p.balance!=null)small.textContent+=' · '+R.num(p.balance)+' pts';
+    } else if (strong) strong.textContent =`);
+  return source;
+}
+
+async function readHome(rt,m){
+  let requested;
+  try{
+    requested=sessionStorage.getItem('kenji-qa-return-world')||history.state?.kenjiWorld;
+    sessionStorage.removeItem('kenji-qa-return-world');
+  }catch{}
+  // Public can narrow the display. Never upgrade a public or restricted account.
+  const world=requested==='public'||rt.brand==='curated'?'public':'private';
+  if(world==='private'&&m.access!=='granted')return;
+  try{
+    const res=await fetch('/qa/kenji-membership/signup/home/'+world,{
+      method:'POST',headers:{'X-Kenji-View':'home'},credentials:'same-origin',
+      cache:'no-store',redirect:'error',signal:AbortSignal.timeout(5000)});
+    if(!res.ok)throw Error();
+    const data=await res.json();
+    if(!data.ok||data.world!==world||!Array.isArray(data.rows))throw Error();
+    if(!data.rows.length&&!requested)return;
+    const dates=new Intl.DateTimeFormat('th-TH',{dateStyle:'medium',timeZone:'Asia/Bangkok'});
+    rt.qaHome=data.rows.map(r=>({...r,date:dates.format(new Date(r.end))}));
+    if(world==='public')rt.brand='curated';
+    try{history.replaceState({...history.state,kenjiWorld:world},'')}catch{}
+  }catch{rt.qaHome=[]}
+}

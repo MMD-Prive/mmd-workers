@@ -128,7 +128,10 @@ function membership(rows){
   item(panel,'small','เริ่ม '+dates.format(new Date(g.start))+' · ใบ …'+p.ref.slice(-5));
  }
  action(pub?'ดูสิทธิ์ Private':'ดูสิทธิ์ Public',()=>location.assign(statusUrl(pub?'private':'public')));
- action('กลับหน้าหลัก',()=>location.assign('/member/liff?intent=status'),'secondary-action');
+ action('กลับหน้าหลัก',()=>{
+   try{sessionStorage.setItem('kenji-qa-return-world',main.dataset.world)}catch{}
+   location.assign('/member/liff?intent=status');
+ },'secondary-action');
 }
 async function quote(){
  const q=await post(root+'/quote',body());if(!q.simulation||q.production_write!==false)throw Error('QA_QUOTE');

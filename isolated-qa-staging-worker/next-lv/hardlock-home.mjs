@@ -1,3 +1,4 @@
+import {homeView} from '../qa/kenji-membership/home-grants.mjs';
 import {discoveryNextVer} from './discovery-next-ver.mjs';
 import {personalMainAccess} from './personal-main-access-qa.mjs';
 import {digests,localFiles,reviewHeroAssets,memberCardAssets} from './next-lv-assets.mjs';
@@ -106,11 +107,19 @@ export async function skin(request,env,ctx,base){
    const key = url.pathname.slice(mount.length);
    if (!/^(?!.*\.\.)(?!\/)[A-Za-z0-9_./-]*$/.test(key)) return page('V Final staging file unavailable',404);
    try {
-     const asset = await env.MY_MMD_VFINAL_STAGING_ORIGIN.fetch(new Request('https://my-mmd-vfinal-origin.internal/' + key, {
+     let asset = await env.MY_MMD_VFINAL_STAGING_ORIGIN.fetch(new Request('https://my-mmd-vfinal-origin.internal/' + key, {
        method: request.method, redirect:'manual', signal:AbortSignal.timeout(10000),
      }));
      if (!asset.ok || asset.headers.get('x-mmd-next-lv-release') !== release)
        return page('V Final staging release mismatch',503);
+     if(key==='next-runtime.js' && request.method==='GET' && env.MY_MMD_QA_MEMBER_SESSION==='true'){
+       const source=await asset.text();
+       const h=new Headers(asset.headers);
+       for(const k of ['content-length','content-encoding','etag'])h.delete(k);
+       let view=source;
+       try{view=homeView(source)}catch{console.warn('QA_HOME_GRANTS_INCOMPATIBLE')}
+       asset=new Response(view,{headers:h});
+     }
      const headers = new Headers(asset.headers);
      headers.set('cache-control','private, no-store');
      headers.delete('set-cookie');

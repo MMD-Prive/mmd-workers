@@ -1,3 +1,4 @@
+import {homeGrants} from './home-grants.mjs';
 import {qaGrant} from './signup-confirm.mjs';
 import {screen,script,art} from "./signup-screens22.mjs";
 // QA-only handoff. Keep the existing LIFF ID, payment assets and checkout owner.
@@ -252,6 +253,10 @@ const client = [
 export async function handleKenjiSignupQa(request,env,{verifyLineToken,verifiedHomeAccount,readSmallBody,checkout}) {
   const url=new URL(request.url);
   if(url.origin!==ORIGIN)return null;
+  if([ROOT+'/home/public',ROOT+'/home/private'].includes(url.pathname)){
+    if(!enabled(env))return fail(503,'QA_DISABLED');
+    return homeGrants(request,env,{verifiedHomeAccount,checkout},url.pathname.split('/').pop());
+  }
   const mount=ROOT+"/review/";
   if(url.pathname.startsWith(mount))return enabled(env)&&request.method==="GET"?art(url.pathname.slice(mount.length)):fail(403,"QA_DISABLED");
   const cta={"/qa/kenji-cta/public-new":"public","/qa/kenji-cta/private-new":"private","/qa/kenji-cta/private-before-line":"private"}[url.pathname];
