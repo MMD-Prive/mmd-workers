@@ -1,9 +1,14 @@
+import { installAdminTheme } from "../../webflow/global/sigil-internal-theme-v1.mjs";
+import { applyAdminNight } from "./admin-night.js";
 import { SYSTEM_LIGHT } from "../../webflow/global/sigil-brand-v1.mjs";
 import { DAILY_INTERNAL_PAGES, INTERNAL_MENU_OMISSIONS, INTERNAL_PAGES } from "../../webflow/global/sigil-internal-workspace-v3.mjs";
 import { ADMIN_CONSOLE_STYLES } from "./admin-console-style.js";
 import { adminConsoleClient } from "./admin-console-client.js";
 import { adminConsoleWorkspace } from "./admin-console-workspace.js";
 import { ADMIN_CONSOLE_PATH, ADMIN_CONSOLE_VIEWS, consoleViewRouting } from "../../webflow/global/admin-console-views.mjs";
+
+// Opt in only in builds that include the Admin Console.
+installAdminTheme(applyAdminNight);
 
 export { ADMIN_CONSOLE_PATH };
 
