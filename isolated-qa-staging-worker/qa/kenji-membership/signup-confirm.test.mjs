@@ -4,7 +4,8 @@ import {readFileSync} from 'node:fs';
 import {createHash,webcrypto} from 'node:crypto';
 if(!globalThis.crypto)globalThis.crypto=webcrypto;
 const hash=b=>createHash('sha256').update(b).digest('hex');
-const template=readFileSync(new URL('./signup-confirm.mjs',import.meta.url),'utf8').replace(/from '[^']+member-entitlement-resolver.js'/,"from '"+new URL('./signup-confirm.mjs',import.meta.url).href+"'").replace(/import .*?;/,"import {resolveMemberEntitlements} from '"+new URL('../../../auth-worker/src/member-entitlement-resolver.js',import.meta.url).href+"';");
+const resolver = new URL('../../../auth-worker/src/member-entitlement-resolver.js',import.meta.url).href;
+const template=readFileSync(new URL('./signup-confirm.mjs',import.meta.url),'utf8').replace(/import .*?;/,"import {resolveMemberEntitlements} from '"+resolver+"';");
 for(const [index,tier] of ['mmd_member','mmd_member','standard','standard','premium','premium'].entries()){
  test('isolated QA confirm + concurrent repeat '+index,async()=>{
   const ref='QA-'+crypto.randomUUID(),image=Buffer.from('fixture'+index),entries=new Map();
@@ -19,6 +20,11 @@ for(const [index,tier] of ['mmd_member','mmd_member','standard','standard','prem
   const results=await Promise.all([confirm(),confirm(),confirm()]);
   assert.equal(results.filter(g=>g.created).length,1);
   const saved=await read();assert.equal(saved.count,1);assert.equal(saved.id,'TERM-'+ref);
+  const end=new Date(saved.start);
+  end.setUTCFullYear(end.getUTCFullYear()+(tier==='premium'?2:1));
+  if(tier==='standard')end.setUTCDate(end.getUTCDate()+180);
+  assert.equal(saved.end,end.toISOString());
+  assert.equal(saved.capability,['public_member','private_standard','private_premium'][index>>1]);
   assert.deepEqual(await confirm(),saved);assert.equal(entries.size,1);
   assert.equal((await qaGrant({...account,accountKey:'other'},plan,'image')).count,0);
  });
