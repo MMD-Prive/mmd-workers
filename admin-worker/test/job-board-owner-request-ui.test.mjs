@@ -516,3 +516,28 @@ test('HEIC owner preview and retry preserve the original media link',async()=>{
     assert.deepEqual(f.errors,[]);
   }finally{f.dom.window.close()}
 });
+
+test('HEIC-only and HEIF-only candidates can be added to the draft with consent and a source digest',async()=>{
+  const rows=['image/heic','image/heif','image/heic','image/heif'].map((content_type,i)=>{
+    const row=reviewRow(i+1,i!==2);
+    row.uploads[0].content_type=content_type;
+    if(i===3)delete row.uploads[0].sha256;
+    return row;
+  });
+  const f=await fixture({candidatePages:()=>({candidates:rows,next_cursor:null})});
+  try{
+    const {q,dom}=f;
+    for(const index of [0,1]){
+      assert.equal(q('#jb-person-select').value,String(index));
+      assert.equal(q('#jb-person-add').hidden,false);
+      q('#jb-person-add').click();
+    }
+    assert.deepEqual(JSON.parse(dom.window.sessionStorage.getItem('mmd-owner-job-shortlist:'+JOB)),['APP-ROW-1','APP-ROW-2']);
+    assert.equal(q('#jb-person-add').hidden,true);
+    q('#jb-person-next').click();
+    assert.equal(q('#jb-person-select').value,'3');
+    assert.equal(q('#jb-person-add').hidden,true);
+    assert.ok(f.calls.every(c=>c.method==='GET'));
+    assert.deepEqual(f.errors,[]);
+  }finally{f.dom.window.close()}
+});

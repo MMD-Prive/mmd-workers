@@ -2709,3 +2709,27 @@ test("approved HEIC photo can enter the existing presentation, preserving origin
   assert.equal(original.sha256,await hash(source));
   assert.equal(original.content_type,"image/heic");
 });
+
+test("HEIF presentation rechecks source digest, file type and consent on every read", async () => {
+  const f=await fixture(); bindOwnerRequest(f);
+  const source=heifHeader("mif1"), row=f.rows[0];
+  Object.assign(row.uploads[0],{content_type:"image/heif",sha256:await hash(source)});
+  await f.saveRow(row);
+  const oldFetch=f.env.ADMIN.fetch;
+  f.env.ADMIN.fetch=async request=>new URL(request.url).pathname.endsWith("/APP-FIRST/media/1")
+    ? new Response(source,{headers:{"content-type":"image/heif"}}) : oldFetch(request);
+  const approved=await create(f,{candidates:[f.specs[0]],participants:[f.participants[0]]});
+  const link=approved.links[0],view=await viewFor(f,link);
+  assert.equal(view.models.length,1);
+  for(const change of [
+    r=>{r.uploads[0].sha256="f".repeat(64)},
+    r=>{r.uploads[0].content_type="video/mp4"},
+    r=>{r.applicant.share_profile_consent=false},
+  ]){
+    const changed=structuredClone(row); change(changed); await f.saveRow(changed);
+    const result=await jsonResponse(await f.participant(link.id,link.token,"view"),409);
+    assert.equal(result.error,"source_review_required");
+    assert.equal((await f.participant(link.id,link.token,"media/"+view.models[0].photos[0].id)).status,409);
+  }
+  assert.equal(f.finalizationAuthority.requests.length,0);
+});
