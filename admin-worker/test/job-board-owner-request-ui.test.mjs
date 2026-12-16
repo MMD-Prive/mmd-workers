@@ -488,6 +488,15 @@ test('existing Presentation starts explicit Vol. 2 review without replacing Vol.
     assert.equal(q('[data-curated-preparation]'),null);
     assert.equal(q('[data-curated-remove]'),null);
     assert.equal(q('.jb-revise-card details p')?.textContent,'คนเดิม');
+    const focus=q('[data-jb-picker-focus]'),volume=q('[data-curated-volume]'),secondary=q('.jb-picker-secondary');
+    assert.ok(focus);assert.equal(focus.querySelector('h3').textContent,'Present Picker · Revise 2');
+    assert.equal(volume.previousElementSibling.dataset.jbVolumeIntro,'true');
+    assert.equal(secondary.open,false);assert.ok(secondary.querySelector('[data-curated-models]'));
+    assert.ok(volume.querySelector('.jb-picker-photos [data-curated-slot]'));
+    assert.match(volume.querySelector('.jb-match-nav').textContent,/เลือก 1\/4 รูป · ตรวจครบ 0\/1 คน/);
+    volume.querySelector('[data-curated-reviewed]').click();volume.querySelector('[data-curated-guest]').click();
+    const proof=volume.querySelector('[data-curated-guest-ref]');assert.equal(proof.hidden,false);proof.value='fixture-only';proof.dispatchEvent(new f.dom.window.Event('input',{bubbles:true}));
+    assert.match(volume.querySelector('.jb-match-nav').textContent,/ตรวจครบ 1\/1 คน/);
     const recap=q('[data-curated-volume] .jb-revise-card');
     await until(()=>recap.textContent.includes('เดิม 1 + เพิ่ม 1 = 2'));
     q('[data-curated-volume] [data-curated-slot]').click();
