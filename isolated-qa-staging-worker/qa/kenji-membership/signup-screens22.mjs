@@ -108,10 +108,29 @@ async function quote(){
  if(plan.proof_pending)return pending();
  page(5,'ยืนยันบัญชีทดสอบผ่าน LINE แล้วครับ');summary();action('ตรวจสอบรายการ',review);action('กลับไปเลือกแพ็กเกจ',choose,'secondary-action');
 }
-function pending(){
+async function confirmQA(){
+ if(busy||!plan.grant)return;
+ busy=true;for(const b of plans.querySelectorAll('button'))b.disabled=true;
+ try{
+  const r=await post(root+'/confirm',body({package_code:code,ref:plan.ref}));
+  if(!r.simulation||r.production_write!==false||r.ref!==plan.ref||r.grant?.count!==1)throw Error('QA_CONFIRM');
+  plan.grant=r.grant;pending(r.grant.created?'เพิ่มสิทธิ์ QA ครั้งแรกแล้ว':'คงสิทธิ์ QA เดิม · ไม่เพิ่มซ้ำ');
+ }catch{page(22,'ตรวจผลยืนยันจากใบเดิมก่อนลองใหม่');action('ตรวจสถานะรายการเดิม',verify)}
+ finally{busy=false}
+}
+function pending(message){
+ const g=plan.grant;
+ if(g?.count===1){
+  page(18,typeof message==='string'?message:'ยืนยันยอดจำลองแล้ว · สิทธิ์ QA ใช้งานได้');
+  summary();item(plans,'p',g.capability+' · 1 สิทธิ์ต่อใบ');
+  item(plans,'p','เริ่ม '+g.start+' ถึง '+g.end);
+  action('ทดสอบยืนยันซ้ำใน QA',confirmQA);
+  action('กลับไปเลือกแพ็กเกจ',choose,'secondary-action');return;
+ }
  page(17,'ได้รับภาพทดสอบแล้ว · รอตรวจ ไม่ต้องส่งหรือชำระซ้ำ');
  summary();
  item(plans,'p','รายการนี้ยังไม่ยืนยันยอดและไม่เพิ่มสิทธิ์สมาชิก');
+ if(g?.count===0)action('ยืนยันยอดจำลองและเพิ่มสิทธิ์ QA',confirmQA);
  if(plan.trial)action('ดูใบเก่าแบบอ่านอย่างเดียว',()=>{plan=originalPlan;openSaved()},'secondary-action');
  if(!pub&&!plan.trial)action('ดูใบเดิมแบบอ่านอย่างเดียว',openSaved,'secondary-action');
  action('กลับไปเลือกแพ็กเกจ',choose,'secondary-action');

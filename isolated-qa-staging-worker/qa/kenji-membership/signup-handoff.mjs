@@ -1,3 +1,4 @@
+import {qaGrant} from './signup-confirm.mjs';
 import {screen,script,art} from "./signup-screens22.mjs";
 // QA-only handoff. Keep the existing LIFF ID, payment assets and checkout owner.
 const ORIGIN = "https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev";
@@ -102,7 +103,9 @@ async function withProof(account,plan){
   if(meta?.state!=="pending_review"||meta.ref!==plan.ref||meta.tier!==plan.package_code||
      meta.amount!==String(plan.existing_receipt?.amount_thb??plan.amount_thb)||
      !Number.isSafeInteger(entry.size)||entry.size<16||entry.size>MAX_IMAGE)throw Error("invalid QA proof");
-  return {...plan,proof_pending:true};
+  const pending={...plan,proof_pending:true};
+  const grant=await qaGrant(account,pending,proofKey(account,pending));
+  return grant?{...pending,grant}:pending;
 }
 async function saveProof(account,plan,input){
   if(!plan.ref||input.ref!==plan.ref||plan.review_required)return fail(409,"QA_RECEIPT");
@@ -245,7 +248,8 @@ export async function handleKenjiSignupQa(request,env,{verifyLineToken,verifiedH
   if(cta&&request.method==="GET")return Response.redirect(ORIGIN+ENTRY.replace("private",cta),302);
   const entry=signupEntry(url), proof=url.pathname===ROOT+"/proof"||url.pathname===ROOT+"/trial/proof";
   const trial=url.pathname===ROOT+"/trial/start"||url.pathname===ROOT+"/trial/proof";
-  const api=trial||proof||[ROOT+"/quote",ROOT+"/start"].includes(url.pathname), js=url.pathname===ROOT+"/client.js";
+  const confirm=url.pathname===ROOT+"/confirm";
+  const api=confirm||trial||proof||[ROOT+"/quote",ROOT+"/start"].includes(url.pathname), js=url.pathname===ROOT+"/client.js";
   if(!entry&&!api&&!js)return null;
   if(!enabled(env))return fail(503,"QA_DISABLED");
   if(entry==="invalid")return fail(400,"QA_ENTRY");
@@ -259,9 +263,10 @@ export async function handleKenjiSignupQa(request,env,{verifyLineToken,verifiedH
   try {data=JSON.parse(await readSmallBody(request,proof?MAX_ENCODED+8192:8192));}catch{return fail(400,"QA_BODY");}
   const start=url.pathname.endsWith("/start");
   if((trial&&data?.world!==undefined)||!data||typeof data!=="object"||Array.isArray(data)||
-     Object.keys(data).length!==(proof?4:start?2:1)+(data.world==="public"?1:0)||
+     Object.keys(data).length!==(proof?4:confirm?3:start?2:1)+(data.world==="public"?1:0)||
      typeof data.id_token!=="string"||!data.id_token||data.id_token.length>8192||
-     ((start||proof)&&!(data.world==="public"?data.package_code==="mmd_member":TIERS.includes(data.package_code)))||
+     (confirm&&(typeof data.ref!=="string"||!RECEIPT_REF.test(data.ref)))||
+     ((start||proof||confirm)&&!(data.world==="public"?data.package_code==="mmd_member":TIERS.includes(data.package_code)))||
      (proof&&(typeof data.ref!=="string"||!RECEIPT_REF.test(data.ref)||typeof data.image_base64!=="string"||
        !data.image_base64||data.image_base64.length>MAX_ENCODED)))return fail(400,"QA_INPUT");
   try{
@@ -271,6 +276,16 @@ export async function handleKenjiSignupQa(request,env,{verifyLineToken,verifiedH
     if(!subject&&verified?.reason==="token_expired")return fail(403,"QA_TOKEN_EXPIRED");
     const account=await verifiedHomeAccount(request,env);
     if(!subject||!account||account.subject!==subject||!account.accountKey)return fail(403,"QA_ACCOUNT");
+    if(confirm){
+      const quoted=await checkout(request,env,account,null,data.world==="public");
+      if(!quoted.ok)return quoted;
+      const original=(await quoted.json()).plans.find(p=>p.package_code===data.package_code);
+      const plan=original?.sample??original;
+      if(!plan?.grant||plan.ref!==data.ref)return fail(409,"QA_CONFIRM");
+      const grant=await qaGrant(account,plan,proofKey(account,plan),true);
+      if(grant?.count!==1)return fail(409,"QA_CONFIRM");
+      return json({ok:true,simulation:true,production_write:false,grant,ref:plan.ref});
+    }
     return await checkout(request,env,account,(start||proof)?data.package_code:null,data.world==="public",
       proof?{ref:data.ref,image_base64:data.image_base64}:null,trial);
   }catch{return fail(503,"QA_CHECKOUT");}
