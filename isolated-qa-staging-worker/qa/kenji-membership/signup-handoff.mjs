@@ -123,14 +123,25 @@ async function saveProof(account,plan,input){
   return json({ok:true,simulation:true,production_write:false,proof_pending:true,ref:plan.ref});
 }
 const business = ["intent","view","world","next","return_to","campaign","t","enroll","pilot","package_code","amount","ref"];
-export function signupEntry(url) {
+export function signupEntry(url, statusView=false) {
   if (!["/member/liff","/member/liff/"].includes(url.pathname)) return null;
   const direct = url.searchParams;
   const state = [...direct.getAll("liff.state"),...direct.getAll("liff_state")];
   const nested = state.map(s => new URLSearchParams(s.includes("?") ? s.slice(s.indexOf("?")+1) : s));
   const all = key => [...direct.getAll(key), ...nested.flatMap(p=>p.getAll(key))];
-  if (!all("intent").includes("signup")) return null;
+  if (statusView) {
+    // Leave Home, account switching, commerce returns and campaigns on their original handlers.
+    if (!all("intent").includes("status") || business.slice(3).some(k=>all(k).length)
+        || (!all("world").length && !all("view").includes("overview"))
+        || !all("view").every(v=>v==="overview"||v==="status")) return null;
+    if (nested.some(p=>p.has("liff.state")||p.has("liff_state"))) return "invalid";
+  } else if (!all("intent").includes("signup")) return null;
   if (state.length>1 || state.some(s=>!s.startsWith("?") && !s.startsWith("/?") && !s.startsWith("/member/liff?") && !s.startsWith("/member/liff/?") && !s.startsWith("intent="))) return "invalid";
+  if (statusView) {
+    const world=all("world")[0]??"private";
+    return all("intent").every(v=>v==="status") && ["public","private"].includes(world)
+      && all("world").every(v=>v===world) ? world : "invalid";
+  }
   if (!all("intent").every(v=>v==="signup") || !all("view").every(v=>v==="signup")
       || business.slice(3).some(k=>all(k).length)) return "invalid";
   if (all("world").length && all("world").every(v=>v==="public")) return "public";
@@ -246,7 +257,8 @@ export async function handleKenjiSignupQa(request,env,{verifyLineToken,verifiedH
   const cta={"/qa/kenji-cta/public-new":"public","/qa/kenji-cta/private-new":"private","/qa/kenji-cta/private-before-line":"private"}[url.pathname];
   if(cta&&!enabled(env))return fail(503,"QA_DISABLED");
   if(cta&&request.method==="GET")return Response.redirect(ORIGIN+ENTRY.replace("private",cta),302);
-  const entry=signupEntry(url), proof=url.pathname===ROOT+"/proof"||url.pathname===ROOT+"/trial/proof";
+  const statusView=signupEntry(url,true);
+  const entry=statusView||signupEntry(url), proof=url.pathname===ROOT+"/proof"||url.pathname===ROOT+"/trial/proof";
   const trial=url.pathname===ROOT+"/trial/start"||url.pathname===ROOT+"/trial/proof";
   const confirm=url.pathname===ROOT+"/confirm";
   const api=confirm||trial||proof||[ROOT+"/quote",ROOT+"/start"].includes(url.pathname), js=url.pathname===ROOT+"/client.js";
@@ -255,7 +267,7 @@ export async function handleKenjiSignupQa(request,env,{verifyLineToken,verifiedH
   if(entry==="invalid")return fail(400,"QA_ENTRY");
   if(entry||js){
     if(request.method!=="GET")return fail(405,"QA_METHOD");
-    return new Response(js?(url.search==="?v=22"?script(client):client):screen(entry==="public"),{headers:{...headers,"Content-Type":js?"text/javascript; charset=utf-8":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'none'; script-src 'self' https://static.line-scdn.net; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self' https://api.line.me https://liff.line.me https://access.line.me https://liffsdk.line-scdn.net; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"}});
+    return new Response(js?(url.search==="?v=22"?script(client):client):screen(entry==="public",!!statusView),{headers:{...headers,"Content-Type":js?"text/javascript; charset=utf-8":"text/html; charset=utf-8","Content-Security-Policy":"default-src 'none'; script-src 'self' https://static.line-scdn.net; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self' https://api.line.me https://liff.line.me https://access.line.me https://liffsdk.line-scdn.net; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"}});
   }
   if(request.method!=="POST")return fail(405,"QA_METHOD");
   if(url.search||request.headers.get("Origin")!==ORIGIN||!/^application\/json(?:;|$)/i.test(request.headers.get("Content-Type")||""))return fail(403,"QA_ORIGIN");
