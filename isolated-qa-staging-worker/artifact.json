@@ -33,6 +33,12 @@
    "bytes": 7912
   },
   {
+   "name": "booking-keys.mjs",
+   "source": "booking-keys.mjs",
+   "sha256": "ebcc4d9a9eb2c4cc43054fb84ebb72b0bd68bc66495862c1e4b4c1aeb1a0b64a",
+   "bytes": 2066
+  },
+  {
    "name": "booking-qa-gateway.mjs",
    "source": "booking-qa-gateway.mjs",
    "sha256": "d4d6da420736cf13003889511ce7d2ac7d184dd111b497e6bbbb647aa0a94a00",
@@ -125,8 +131,8 @@
   {
    "name": "fixture3250.mjs",
    "source": "fixture3250.mjs",
-   "sha256": "3a708b2c359401802ead2c267599b62278998600304bc583e08c13bc69c4b64e",
-   "bytes": 1882
+   "sha256": "99f7ad247c0bcc7e936469c409aa11f4a82d99e2969d054c6c742b99ce557092",
+   "bytes": 1916
   },
   {
    "name": "gateway.mjs",
@@ -390,8 +396,8 @@
   {
    "name": "store.mjs",
    "source": "store.mjs",
-   "sha256": "03c899de1fb221159aa1a824c48886847295b085c25469a996216110fda32fee",
-   "bytes": 6673
+   "sha256": "064a8ef2cd388e8b8b900a030ef116da08c6705f125013e87445691f2003905d",
+   "bytes": 7086
   },
   {
    "name": "ui.mjs",
