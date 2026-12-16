@@ -16,7 +16,6 @@ export { JobEditCoordinator } from './owner-job-edit-do.js';
 import { JOB_PREFLIGHT_PATH, handleJobPreflight, guardDuplicateJob } from './create-job-preflight.js';
 import {isMyMmdOperationsRequest, handleMyMmdOperations} from './my-mmd-operations-queue.js';
 import {isMemberCompletenessRequest, handleMemberCompleteness} from "./member-completeness.js";
-import { applyAdminNight } from "./admin-night.js";
 import { decorateInternalSilverTheme } from "../../webflow/global/sigil-internal-theme-v1.mjs";
 import { isCreateJobDriveDiscoveryRequest, handleCreateJobDriveDiscovery } from "./create-job-drive-discovery.js";
 import { handleModelJobPreview, isModelJobPreviewRequest } from "./model-job-preview.js";
@@ -613,7 +612,7 @@ export default {
       ownerHtml: OWNER_HTML,
     });
     if (verification) return verification;
-    const response = await decorateInternalSilverTheme(request, await adminLoginHeroWorker.fetch(request, env, ctx));
-    return allowAdminConsoleFrame(request, await applyAdminNight(request, response));
+    const response = await decorateInternalSilverTheme(request, await adminLoginHeroWorker.fetch(request, env, ctx), { theme: "night-2027" });
+    return allowAdminConsoleFrame(request, response);
   },
 };
