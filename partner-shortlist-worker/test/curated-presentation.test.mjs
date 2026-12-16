@@ -2628,3 +2628,84 @@ test("Vol. 2 preserves submitted answers, links and stars and finalizes all 24 t
   assert.equal(snapshot.selected.length,2);
   assert.equal(snapshot.released.length,22);
 });
+
+// Structural HEIF fixture, not a production photo or an actual decoder test.
+// The existing IMAGES mock supplies the converted WebP result.
+const heifHeader = (brand = "heic") => new Uint8Array([0,0,0,24,102,116,121,112,...new TextEncoder().encode(brand),0,0,0,0,109,105,102,49,...new TextEncoder().encode(brand)]);
+
+test("owner HEIC/HEIF preview is authenticated, private, read-only and uses the existing WebP transform", async () => {
+  const f = await fixture();
+  const base = f.env.ADMIN.fetch;
+  const path = OWNER + "/job-board-preview/" + f.job.id + "/APP-FIRST/1";
+  const rawPath = "/v1/admin/jobs/broadcast/" + f.job.id + "/candidates/APP-FIRST/media/1";
+  let reads = 0, transforms = 0, source = heifHeader(), mime = "image/heic", sourceStatus = 200;
+  f.env.ADMIN.fetch = async request => {
+    if (new URL(request.url).pathname !== rawPath) return base(request);
+    assert.equal(request.headers.get("cookie"), COOKIE);
+    reads++;
+    return new Response(source,{status:sourceStatus,headers:{"content-type":mime}});
+  };
+  f.env.IMAGES.input = stream => ({transform: options => {
+    assert.deepEqual(options,{width:720,height:960,fit:"scale-down"});
+    return {output: async options => {
+      assert.equal(options.format,"image/webp");
+      assert.deepEqual(new Uint8Array(await new Response(stream).arrayBuffer()),source);
+      transforms++;
+      return {response:()=>new Response(webp,{headers:{"content-type":"image/webp"}})};
+    }};
+  }});
+  const call = (suffix=path, headers={cookie:COOKIE}, method="GET") =>
+    handleShortlist(new Request(ORIGIN+suffix,{headers,method}),f.env);
+  const untouched = f.bucket.serial;
+  assert.equal((await call(path,{})).status,401);
+  assert.equal((await call(path,{cookie:COOKIE,"sec-fetch-site":"cross-site"})).status,403);
+  assert.equal((await call(path+"?token=anything")).status,400);
+  assert.equal((await call(path.replace("/1","/9"))).status,404);
+  assert.equal((await call(path.replace("APP-FIRST","APP-CONTACT-FAKE"))).status,404);
+  assert.equal((await call(path,{cookie:COOKIE,origin:ORIGIN},"POST")).status,405);
+  assert.equal(reads,0);
+  for (const [type,brand] of [["image/heic","heic"],["image/heif","mif1"]]) {
+    mime=type; source=heifHeader(brand);
+    const result=await call();
+    assert.equal(result.status,200);
+    assert.equal(result.headers.get("content-type"),"image/webp");
+    assert.equal(result.headers.get("cache-control"),"private, no-store");
+    assert.equal(result.headers.get("cross-origin-resource-policy"),"same-origin");
+    assert.deepEqual(new Uint8Array(await result.arrayBuffer()),webp);
+  }
+  mime="image/heic"; source=heifHeader("avif");
+  assert.equal((await call()).status,415);
+  source=heifHeader("mp42");
+  assert.equal((await call()).status,415);
+  source=heifHeader(); source[3]=255;
+  assert.equal((await call()).status,415);
+  mime="image/jpeg"; source=jpeg;
+  assert.equal((await call()).status,415);
+  mime="image/heic"; source=heifHeader(); sourceStatus=404;
+  assert.equal((await call()).status,404);
+  sourceStatus=200; source=new Uint8Array(25*1024*1024+1);
+  assert.equal((await call()).status,413);
+  assert.equal(transforms,2);
+  assert.equal(f.bucket.serial,untouched);
+});
+
+test("approved HEIC photo can enter the existing presentation, preserving original source digest and private WebP output",async()=>{
+  const f=await fixture();
+  const source=heifHeader(), row=f.rows[0];
+  row.uploads[0].content_type="image/heic";
+  row.uploads[0].sha256=await hash(source);
+  await f.saveRow(row);
+  const oldFetch=f.env.ADMIN.fetch;
+  f.env.ADMIN.fetch=async request=>new URL(request.url).pathname.endsWith("/APP-FIRST/media/1")
+    ? new Response(source,{headers:{"content-type":"image/heic"}}) : oldFetch(request);
+  const approved=await create(f,{candidates:f.specs.slice(0,1),participants:f.participants.slice(0,1)});
+  const view=await viewFor(f,approved.links[0]);
+  assert.equal(view.models.length,1);
+  const image=await f.participant(approved.links[0].id,approved.links[0].token,"media/"+view.models[0].photos[0].id);
+  assert.equal(image.status,200);
+  assert.equal(image.headers.get("content-type"),"image/webp");
+  assert.deepEqual(new Uint8Array(await image.arrayBuffer()),webp);
+  const original=f.rows[0].uploads[0];
+  assert.equal(original.sha256,await hash(source));
+  assert.equal(original.content_type,"image/heic");
+});

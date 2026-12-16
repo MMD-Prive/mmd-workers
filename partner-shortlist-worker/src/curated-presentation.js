@@ -32,7 +32,8 @@ const MAX_REVISION_ROUNDS = 2;
 const MAX_PARTICIPANTS = 5;
 const DAY = 86400000;
 const REVIEWABLE = new Set(["candidate_pending_owner", "owner_approved", "bound_after_owner_review", "new_candidate"]);
-const MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
+const MIME = new Set(["image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"]);
+const HEIF_MIME = new Set(["image/heic", "image/heif"]);
 const HEADERS = {
   "cache-control": "private, no-store",
   "x-content-type-options": "nosniff",
@@ -817,9 +818,31 @@ async function addFriend(request, env, h, firstEntry, tokenHash, primaryToken) {
   fail("revision_conflict", 409);
 }
 
+// Read-only browser-admin preview. Raw media remains behind its existing
+// job/candidate-bound authorization; no source copy, share token or cache.
+async function ownerJobBoardPreview(request, env, h, cookie, url) {
+  if (request.method !== "GET") fail("method_not_allowed", 405);
+  if (url.search) fail("invalid_preview_request", 400);
+  const match = /^\/job-board-preview\/([A-Za-z0-9][A-Za-z0-9_-]{2,99})\/([A-Za-z0-9][A-Za-z0-9_-]{2,99})\/([1-8]|10)$/.exec(url.pathname.slice(OWNER.length));
+  if (!match || match[2].startsWith("APP-CONTACT-")) fail("not_found", 404);
+  const [, job, application, slot] = match;
+  const source = await h.adminFetch(request, env, "/v1/admin/jobs/broadcast/" + job + "/candidates/" + application + "/media/" + slot, cookie);
+  if (!source.ok) {
+    await source.body?.cancel();
+    fail("photo_source_unavailable", [401,403,404].includes(source.status) ? source.status : 503);
+  }
+  const mime = (source.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  if (!HEIF_MIME.has(mime)) { await source.body?.cancel(); fail("unsupported_photo", 415); }
+  const data = await h.bytes(source.body, MAX_SOURCE_PHOTO_BYTES);
+  h.checkImage(data, mime);
+  const preview = await h.makePreview(env, data);
+  return new Response(preview.data, {headers: {...HEADERS, "content-type": "image/webp", "content-disposition": "inline"}});
+}
+
 async function ownerAction(request, env, h) {
   const cookie = await h.requireOwner(request, env);
   const url = new URL(request.url);
+  if (url.pathname.startsWith(OWNER + "/job-board-preview/")) return ownerJobBoardPreview(request, env, h, cookie, url);
   if (url.pathname.replace(/\/+$/, "") !== OWNER) fail("not_found", 404);
   if (!["GET", "POST"].includes(request.method)) fail("method_not_allowed", 405);
   const input = request.method === "GET" ? {action: "inspect", record_id: url.searchParams.get("record_id")} : await h.body(request);

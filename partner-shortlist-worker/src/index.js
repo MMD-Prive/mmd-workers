@@ -143,7 +143,7 @@ function checkOrigin(request) {
 async function adminFetch(request, env, path, cookie) {
   if (!env.ADMIN?.fetch) fail("owner_auth_unavailable", 503);
   return env.ADMIN.fetch(new Request(new URL(path, request.url), {
-    method: "GET", headers: { cookie, accept: "application/json, image/jpeg, image/png, image/webp" }, redirect: "manual", signal: AbortSignal.timeout(20000),
+    method: "GET", headers: { cookie, accept: "application/json, image/jpeg, image/png, image/webp, image/heic, image/heif" }, redirect: "manual", signal: AbortSignal.timeout(20000),
   }));
 }
 export async function requireOwner(request, env) {
@@ -282,10 +282,24 @@ async function readManagedBase64Media(object, variant, limit) {
     return decoded;
   } catch { fail("media_unavailable", 503); }
 }
+// HEIF uses an ISO BMFF ftyp box. Do not treat every MP4/AVIF file as a photo.
+function isHeifImage(data, mime) {
+  if (data.length < 16) return false;
+  const head = new TextDecoder("latin1");
+  const boxSize = new DataView(data.buffer, data.byteOffset, data.byteLength).getUint32(0);
+  if (boxSize < 16 || boxSize > data.length || boxSize > 4096 || (boxSize - 16) % 4 !== 0 ||
+      head.decode(data.subarray(4, 8)) !== "ftyp") return false;
+  const brands = [head.decode(data.subarray(8, 12))];
+  for (let offset = 16; offset < boxSize; offset += 4) brands.push(head.decode(data.subarray(offset, offset + 4)));
+  if (["mp41", "mp42", "isom", "qt  "].includes(brands[0]) || brands.some(brand => ["avif", "avis"].includes(brand))) return false;
+  const hevc = brands.some(brand => ["heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs"].includes(brand));
+  return hevc || (mime === "image/heif" && brands.some(brand => ["mif1", "msf1"].includes(brand)));
+}
 function checkImage(data, mime) {
   const head = new TextDecoder("latin1").decode(data.slice(0, 12));
   const valid = mime === "image/jpeg" ? data[0] === 255 && data[1] === 216 && data[2] === 255
     : mime === "image/png" ? [137,80,78,71,13,10,26,10].every((n,i) => data[i] === n)
+    : mime === "image/heic" || mime === "image/heif" ? isHeifImage(data, mime)
     : mime === "image/webp" && head.startsWith("RIFF") && head.slice(8,12) === "WEBP";
   if (!valid) fail("unsupported_photo", 415);
 }

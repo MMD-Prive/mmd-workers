@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handleAdminBroadcastRead, handleJobBoardContactAlert } from '../src/job-board-owner-publish.js';
+import { matchApplication } from '../src/applicant-matching.js';
 import { handlePublicJobBoardV2Request, createJobRecord } from '../../public-access-worker/src/public-job-board-v2.js';
 import { jobBoardCandidateReview } from '../src/job-board-candidate-review.js';
 import { handleSessionCreatorPageRequest } from '../src/session-creator-page-proxy.js';
@@ -572,4 +573,18 @@ test('invite and resend are per applicant, require confirmation and suppress dou
   assert.deepEqual(got.map(b=>[b.action,b.application_ref]),[['invite_telegram','APP-TEST-1'],['resend_final','APP-TEST-3']]);
   assert.equal(got[1].event_id,'a'.repeat(32));
  } finally {f.dom.window.close()}
+});
+
+
+test('approved HEIF photos are included in matching without changing consent requirements',()=>{
+  const row={application_ref:'APP-TEST-HEIC',job_id:'JOB-TEST-ONE',submission_status:'submitted',workflow_status:'candidate_pending_owner',
+    applicant:{nickname:'Fixture',share_profile_consent:true,area:'สาทร'},
+    uploads:[{slot:1,content_type:'image/heic',sha256:'a'.repeat(64)},{slot:2,content_type:'image/heif',sha256:'b'.repeat(64)},
+      {slot:3,content_type:'image/jpeg',sha256:'c'.repeat(64)},{slot:4,content_type:'image/heic',sha256:'invalid'},{slot:10,content_type:'image/heif',sha256:'d'.repeat(64)}]};
+  const brief={area:'สาทร',start:'2030-12-15T18:00+07:00'};
+  const match=matchApplication(row,row.job_id,brief);
+  assert.deepEqual(match.presentation_photo_slots,[1,2,3]);
+  assert.deepEqual(match.presentation_heic_slots,[1,2]);
+  row.applicant.share_profile_consent=false;
+  assert.equal(matchApplication(row,row.job_id,brief),null);
 });
