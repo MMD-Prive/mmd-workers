@@ -136,7 +136,7 @@ function shortlistEligible(job,a){return a.owner_screening?.excluded!==true&&job
   function updateShortlist(job) {
     const set=shortlistFor(job.id),chips=shortQ('#jb-shortlist-chips');
     shortQ('#jb-shortlist').hidden=false;
-    shortQ('#jb-shortlist-count').textContent='ชุดร่าง · ผ่านเข้ารอบ '+set.size+' / 12 คน';
+    shortQ('#jb-shortlist-count').textContent=(volumeJob===job.id?'Revise 2 · เพิ่มใหม่ ':'ชุดร่าง · ผ่านเข้ารอบ ')+set.size+' / 12 คน';
     shortQ('#jb-shortlist-next').disabled=!set.size;
     shortQ('#jb-shortlist-next').textContent=volumeJob===job.id?'ตรวจรูป / เตรียม Presentation Vol. 2':'เตรียม Presentation จากผู้ผ่านเข้ารอบ';
     shortQ('#jb-shortlist-hint').textContent=(saveShortlist(job.id)?'จำรายชื่อเฉพาะแท็บนี้':'บันทึกรายชื่อไม่ได้ อย่าเพิ่งรีเฟรช')+' · การแก้ชุดร่างไม่เปลี่ยนลิงก์ของลูกค้า';
@@ -401,13 +401,22 @@ async function openPresentation(useShortlist){
     for(const card of approved)addShortlistButton(card.element,job,card.application);
     updateShortlist(job);showReserves(job.id);
   });
-  root.addEventListener('mmd-job-board-volume-review',event=>{
-    if(event.detail?.job!==shortlistJob?.id)return;
-    volumeJob=shortlistJob.id;volumeExisting=new Set(event.detail.refs||[]);
-    const set=shortlistFor(volumeJob);
-    // Only remove refs already in the published presentation from the local draft.
+  function syncVolumeDraft(refs){
+    volumeExisting=new Set(refs||[]);
+    const set=shortlistFor(shortlistJob.id);
+    // Keep published models out of the local draft, including after an append.
     for(const ref of [...set])if(volumeExisting.has(ref))candidateButtons.get(ref)?.button.click();
     updateShortlist(shortlistJob);
+  }
+  root.addEventListener('mmd-job-board-presentation-state',event=>{
+    if(!volumeJob||event.detail?.job!==volumeJob||shortlistJob?.id!==volumeJob)return;
+    if(!event.detail.context)volumeJob=null;
+    syncVolumeDraft(event.detail.refs);
+  });
+  root.addEventListener('mmd-job-board-volume-review',event=>{
+    if(event.detail?.job!==shortlistJob?.id)return;
+    volumeJob=shortlistJob.id;
+    syncVolumeDraft(event.detail.refs);
   });
   shortQ('#jb-shortlist-next').onclick=openShortlist;
   shortQ('#jb-presentation-open').onclick=()=>openPresentation(false);

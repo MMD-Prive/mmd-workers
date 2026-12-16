@@ -292,6 +292,18 @@ export const applicantMatchingScript = String.raw`
       };
       return{extra,load,includeLabel};
     }
+    function volumeContext(item){
+      const names=new Map(item.models.map(m=>[m.id,m.name]));
+      const labels=ids=>(ids||[]).map(id=>names.get(id)).filter(Boolean);
+      const lines=[];
+      for(const person of item.participants||[]){
+        const who=person.role==='primary'?'ลูกค้า':person.label||'เพื่อน';
+        const selected=labels(person.response?.modelIds),stars=labels(person.starredModelIds);
+        if(selected.length)lines.push(who+(person.status==='submitted'?'เลือกแล้ว':'เลือกไว้ในร่าง')+' · '+selected.join(', '));
+        if(stars.length)lines.push('★ '+who+'สนใจ · '+stars.join(', '));
+      }
+      return {count:item.models.length,lines};
+    }
     function showSettings(item,editable){
       const meta=node('div'),schedule=item.jobSchedule,rounds=item.revisionRounds||{used:0,limit:2,pending:null};meta.className='curated-meta';
       meta.append(node('p','วันงาน · '+(schedule?schedule.date+' · '+schedule.time+(schedule.endTime?'–'+schedule.endTime:'')+' (เวลาไทย)':'TBC · ยังไม่ระบุวันและเวลา')),
@@ -322,9 +334,16 @@ export const applicantMatchingScript = String.raw`
         volume.className='curated-revision';volume.dataset.curatedVolume='2';
         const {extra,load,includeLabel}=additionalCandidates(item,volume,()=>[],true);
         if(jobBoard){
-          const pick=node('button','กลับไป ADD คนใหม่สำหรับ Vol. 2');pick.type='button';
-          pick.onclick=()=>list.closest('#jb-review')?.dispatchEvent(new CustomEvent('mmd-job-board-volume-review',{detail:{job:item.source_job_id,refs:item.models.filter(m=>m.job_id===item.source_job_id).map(m=>m.application_ref)}}));
-          result.append(pick);
+          const context=volumeContext(item);
+          const intro=node('div');intro.className='jb-revise-card';
+          intro.append(node('strong','Revise 2 · เพิ่มตัวเลือกใน Present เดิม'),
+            node('div','เก็บครบ '+context.count+' คน พร้อมผลเลือกและดาวของลูกค้าและเพื่อน'));
+          for(const line of context.lines)intro.append(node('div',line));
+          const pick=node('button','+ ADD คนใหม่เข้า Vol. 2');pick.type='button';pick.className='curated-primary';
+          pick.onclick=()=>list.closest('#jb-review')?.dispatchEvent(new CustomEvent('mmd-job-board-volume-review',{detail:{job:item.source_job_id,context,refs:item.models.filter(m=>m.job_id===item.source_job_id).map(m=>m.application_ref)}}));
+          const retained=node('details');
+          retained.append(node('summary','ดูรายชื่อเดิม '+context.count+' คน'),node('p',item.models.map(m=>m.name).join(' · ')));
+          intro.append(retained,pick);result.append(intro);
         }
         send.type='button';send.className='curated-primary';
         volume.prepend(node('summary','เพิ่ม Presentation Vol. 2'));volume.append(node('p','เลือกเพิ่มได้อีก 12 คน · ไม่เกิน 20 รูป · คงรายชื่อและผลเลือก Vol. 1 ไม่หักรอบปรับ · ทุกคนที่มีลิงก์จะเห็นทันทีเมื่อเผยแพร่'),includeLabel,load,extra,send);
@@ -333,12 +352,25 @@ export const applicantMatchingScript = String.raw`
           if(error||!candidates.length){status.textContent=error||'เลือกคนเพิ่มสำหรับ Vol. 2 ก่อนเผยแพร่';return;}
           perform('append_volume',operation('append_volume',{candidates}));
         };
+        if(jobBoard&&section.dataset.jbIntent==='volume'){
+          const recap=node('p');recap.className='jb-revise-card';
+          recap.textContent='Revise 2 · คงเดิม '+item.models.length+' คน';
+          const refreshTotal=()=>{
+            const count=selectedCandidates(extra).length;
+            recap.textContent='Revise 2 · เดิม '+item.models.length+' + เพิ่ม '+count+' = '+(item.models.length+count)+' คนบนลิงก์เดิม';
+          };
+          extra.addEventListener('change',refreshTotal);
+          extra.addEventListener('click',refreshTotal);
+          volume.insertBefore(recap,send);
+          const loadCandidates=load.onclick;
+          load.onclick=async()=>{await loadCandidates();refreshTotal();};
+        }
         result.append(volume);
         if(autoAddPending&&(section.dataset.jbIntent==='volume'||!item.can_prepare_candidates||item.models.length>=12)){
           autoAddPending=false;volume.open=true;queueMicrotask(()=>{if(volume.isConnected)load.click();});
         }
       }
-      if(item.can_prepare_candidates===true){
+      if(item.can_prepare_candidates===true&&section.dataset.jbIntent!=='volume'){
         const preparation=node('details'),send=node('button','บันทึกการแก้ไข Presentation');
         preparation.className='curated-revision';preparation.dataset.curatedPreparation='true';send.type='button';send.className='curated-primary';
         const remove=new Set(),retained=()=>item.models.filter(model=>!remove.has(model.id));
@@ -377,7 +409,7 @@ export const applicantMatchingScript = String.raw`
     function show(item){
       currentItem=item;result.replaceChildren();
       if(jobBoard){
-        list.closest('#jb-review')?.dispatchEvent(new CustomEvent('mmd-job-board-presentation-state',{detail:{job:section.dataset.sourceJob,refs:(item?.models||[]).filter(m=>m.job_id===section.dataset.sourceJob).map(m=>m.application_ref)}}));
+        list.closest('#jb-review')?.dispatchEvent(new CustomEvent('mmd-job-board-presentation-state',{detail:{job:section.dataset.sourceJob,context:item?.can_append_volume&&item.source_job_id===section.dataset.sourceJob?volumeContext(item):null,refs:(item?.models||[]).filter(m=>m.job_id===section.dataset.sourceJob).map(m=>m.application_ref)}}));
         // Once an existing active presentation is known, the original matching
         // list is redundant: its candidates belong only in the add/revise panel.
         const keepInitial=item?.state==='revoked'&&item?.can_reissue===true;

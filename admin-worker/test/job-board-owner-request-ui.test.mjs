@@ -447,6 +447,9 @@ test('existing Presentation starts explicit Vol. 2 review without replacing Vol.
   const row=(ref,name)=>({application_ref:ref,job_id:JOB,submission_status:'submitted',workflow_status:'candidate_pending_owner',applicant:{nickname:name,share_profile_consent:true},uploads:[photo]});
   const rows=[row('APP-FIRST','คนเดิม'),row('APP-SECOND','คนใหม่สอง'),row('APP-THIRD','คนใหม่สาม')];
   const item={source_job_id:JOB,state:'active',expires_at:'2030-12-18T20:00:00Z',request_active:true,can_append_volume:true,can_prepare_candidates:true,selectionVersion:1,models:[{id:'model-1',name:'คนเดิม',job_id:JOB,application_ref:'APP-FIRST',slots:[1]}],participants:[{id:'p-1',label:'ลูกค้าหลัก',role:'primary',status:'pending'}],brief:{title:'งานเดิม',details:'บรีฟเดิม'},summary:{total:1,submitted:0}};
+  item.participants[0].starredModelIds=['model-1','unknown'];
+  item.participants.push({id:'p-2',label:'เพื่อน',role:'friend',status:'submitted',response:{modelIds:['model-1']}});
+  item.summary={total:2,submitted:1};
   const f=await fixture({context:()=>Response.json({ok:true,job:{...job,eligible:true},binding}),candidatePages:()=>({candidates:rows,next_cursor:null}),curatedItem:item,matches:rows.map(r=>({application_ref:r.application_ref,nickname:r.applicant.nickname,rank:1,media_slots:[1],presentation_photo_slots:[1]}))});
   try{
     const {q}=f;
@@ -454,10 +457,15 @@ test('existing Presentation starts explicit Vol. 2 review without replacing Vol.
     assert.equal(q('#jb-results article:not([hidden]) img').loading,'eager');
     q('[data-jb-shortlist="APP-FIRST"]').click();
     await q('#jb-presentation-open').onclick();
-    await until(()=>[...q('#jb-curated-list').querySelectorAll('button')].some(b=>b.textContent==='กลับไป ADD คนใหม่สำหรับ Vol. 2'));
+    await until(()=>[...q('#jb-curated-list').querySelectorAll('button')].some(b=>b.textContent==='+ ADD คนใหม่เข้า Vol. 2'));
     assert.equal(q('#jb-review').dataset.flow,'presentation');
-    [...q('#jb-curated-list').querySelectorAll('button')].find(b=>b.textContent==='กลับไป ADD คนใหม่สำหรับ Vol. 2').click();
+    [...q('#jb-curated-list').querySelectorAll('button')].find(b=>b.textContent==='+ ADD คนใหม่เข้า Vol. 2').click();
     assert.equal(q('#jb-review').dataset.flow,'review');
+    assert.equal(q('#jb-revise').hidden,false);
+    assert.match(q('#jb-revise').textContent,/Revise 2 · เก็บ 1 คนเดิมไว้/);
+    assert.match(q('#jb-revise').textContent,/★ ลูกค้าสนใจ · คนเดิม/);
+    assert.match(q('#jb-revise').textContent,/เพื่อนเลือกแล้ว · คนเดิม/);
+    assert.doesNotMatch(q('#jb-revise').textContent,/ลูกค้าเลือกแล้ว|unknown/);
     assert.equal(q('#jb-person-filter').value,'new');
     assert.equal(q('#jb-person-select').value,'1');
     assert.equal(q('[data-jb-shortlist="APP-FIRST"]').getAttribute('aria-pressed'),'false');
@@ -472,7 +480,17 @@ test('existing Presentation starts explicit Vol. 2 review without replacing Vol.
     assert.equal(q('[data-curated-volume] [data-curated-reviewed]').checked,false);
     assert.equal(q('[data-curated-volume] [data-curated-guest]').checked,false);
     assert.equal(q('[data-curated-volume] [data-curated-slot]').checked,true);
-    assert.equal(q('[data-curated-preparation]').open,false);
+    assert.equal(q('[data-curated-preparation]'),null);
+    assert.equal(q('[data-curated-remove]'),null);
+    assert.equal(q('.jb-revise-card details p')?.textContent,'คนเดิม');
+    const recap=q('[data-curated-volume] .jb-revise-card');
+    await until(()=>recap.textContent.includes('เดิม 1 + เพิ่ม 1 = 2'));
+    q('[data-curated-volume] [data-curated-slot]').click();
+    assert.match(recap.textContent,/เดิม 1 \+ เพิ่ม 0 = 1/);
+    assert.equal(q('#jb-person-draft').textContent,'Revise 2 · เพิ่ม 1/12');
+    q('#jb-review').dispatchEvent(new f.dom.window.CustomEvent('mmd-job-board-presentation-state',{detail:{job:JOB,refs:['APP-FIRST','APP-THIRD'],context:null}}));
+    assert.equal(q('#jb-revise').hidden,true);
+    assert.equal(q('#jb-person-draft').textContent,'ชุดร่าง 0/12');
     assert.equal(f.calls.filter(c=>c.method==='POST').length,0);
     assert.deepEqual(f.errors,[]);
   }finally{f.dom.window.close()}
