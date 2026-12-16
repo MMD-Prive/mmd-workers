@@ -7,13 +7,14 @@ export function jobBoardCandidateReview() {
 #jb-review [hidden]{display:none!important}#jb-overview{margin:0 0 20px}#jb-review .jb-overview-tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:end}#jb-review .jb-overview-tools label{margin:0}#jb-review .jb-overview-tools input,#jb-review .jb-overview-tools select{width:100%;box-sizing:border-box;min-height:44px}#jb-review .jb-board-summary{font-size:14px;color:#cec2ab;margin:12px 0}#jb-review .jb-board-card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;text-align:left;padding:14px;margin:9px 0;min-height:70px;background:#1e1c19;border-radius:12px}#jb-review .jb-board-card strong,#jb-review .jb-board-card small{display:block;overflow-wrap:anywhere}#jb-review .jb-board-card small{color:#d7cebb;margin-top:5px}#jb-review .jb-board-count{text-align:center;font-size:20px;color:#f4d18a;font-weight:700;min-width:66px}#jb-review .jb-board-count small{font-size:11px;font-weight:400}#jb-review .jb-state{display:inline-block;font-size:12px;font-weight:700;color:#f6d082}#jb-review .jb-state[data-state=published]{color:#9fe0ad}#jb-review .jb-state[data-state=closed],#jb-review .jb-state[data-state=expired]{color:#d0c9c0}#jb-review .jb-state[data-state=qa]{color:#ffbbac}#jb-review .jb-board-actions{display:flex;flex-wrap:wrap;gap:8px}#jb-review .jb-board-actions button{min-height:44px}#jb-review #jb-detail-heading{font-size:18px;overflow-wrap:anywhere;margin:12px 0}#jb-review #jb-person-nav{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0}#jb-review #jb-person-nav select{min-width:0;max-width:100%;flex:1;min-height:44px}#jb-review #jb-person-nav button{min-height:44px}@media(max-width:560px){#jb-review{padding:14px;margin:16px auto}#jb-review .jb-overview-tools{grid-template-columns:1fr}#jb-review .jb-board-card{padding:12px;gap:8px}#jb-review .jb-board-count{min-width:54px;font-size:18px}}
 /* Keep each part of the existing job workflow in a separate view. */
 #jb-review[data-flow] > :is(#jb-close-controls,#jb-owner-review,#jb-entry-settings,#jb-brief-settings,#jb-channel-summary,[data-jb-owner-panel],#jb-test-channels){display:none!important}
+#jb-review[data-flow]:not([data-flow="settings"]) #jb-detail-top #jb-owner-review{display:none!important}
 #jb-review[data-flow="settings"] > :is(#jb-close-controls,#jb-owner-review,#jb-entry-settings,#jb-brief-settings,#jb-channel-summary,[data-jb-owner-panel],#jb-test-channels):not([hidden]){display:revert!important}
 #jb-review[data-flow="review"] > :is(#jb-shortlist,#jb-reserves,#jb-curated-list),#jb-review[data-flow="settings"] > :is(#jb-shortlist,#jb-reserves,#jb-curated-list),#jb-review[data-flow]:not([data-flow="review"]) > :is(#jb-person-nav,#jb-results,#jb-person-anchor){display:none!important}
 #jb-review #jb-flow:not([hidden]){scroll-margin-top:var(--jb-top-offset,0px);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0 14px;position:sticky;top:var(--jb-top-offset,0px);z-index:6;background:#fffdf7;padding:6px 0}
 #jb-review #jb-flow button{min-height:44px;padding:8px 5px;white-space:normal;font-size:14px;background:#fffdf7;color:#4c3b32}
 #jb-review #jb-flow button[aria-pressed="true"]{background:#8f2636!important;color:#fff!important;-webkit-text-fill-color:#fff!important;border-color:#8f2636!important}
-#jb-review[data-flow="review"] #jb-person-nav{top:calc(var(--jb-top-offset,0px) + 60px)}
-#jb-review #jb-person-anchor{scroll-margin-top:calc(var(--jb-top-offset,0px) + 60px)}
+#jb-review[data-flow="review"] #jb-person-nav{top:calc(var(--jb-top-offset,0px) + var(--jb-flow-height,60px))}
+#jb-review #jb-person-anchor{scroll-margin-top:calc(var(--jb-top-offset,0px) + var(--jb-flow-height,60px))}
 #jb-review #jb-person-query,#jb-review #jb-person-filter{min-width:0;width:100%;box-sizing:border-box}
 #jb-review #jb-results[data-single] .jb-media{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 #jb-review #jb-results[data-single] .jb-media img{display:block;min-height:120px;aspect-ratio:3/4;object-fit:contain;max-height:360px;background:#eee7da}
@@ -59,7 +60,7 @@ export function jobBoardCandidateReview() {
 #jb-review .jb-telegram-contact[data-stage=verified]{background:#e1f3ea;color:#155843}
 #jb-review .jb-telegram-contact[data-stage=expired],#jb-review .jb-telegram-contact[data-stage=pending]{background:#fff0dc;color:#7d3e05}
 #jb-review .jb-telegram-contact a{color:inherit}
-#jb-review :is(#jb-person-anchor,#jb-shortlist){scroll-margin-top:var(--jb-top-offset,0px)}
+#jb-review :is(#jb-person-anchor,#jb-shortlist){scroll-margin-top:calc(var(--jb-top-offset,0px) + var(--jb-flow-height,60px))}
 #jb-review #jb-person-nav{position:sticky;top:var(--jb-top-offset,0px);z-index:5;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;padding:8px 0;background:#fffdf7;color:#26201c;border-block:1px solid #ded4c4}
 #jb-review #jb-person-nav select{width:100%;background:#fffdf7;color:#26201c;box-sizing:border-box}
 #jb-review #jb-person-actions{grid-column:1/-1;display:grid;grid-template-columns:1fr 2fr 1fr;gap:6px}
@@ -73,10 +74,35 @@ export function jobBoardCandidateReview() {
 #jb-review #jb-results article details.jb-person-info{margin:12px 0}
 #jb-review .jb-person-info summary{cursor:pointer;min-height:44px;line-height:44px}
 #jb-review #jb-results[data-single] article:not([hidden]) > [data-jb-shortlist]{display:none!important}
+/* Mobile sizing must win over the authenticated workspace shell's shared button/media styles. */
+@media(max-width:600px){
+html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review{padding:10px!important;min-width:0}
+html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-flow:not([hidden]){gap:4px;padding:4px 0;margin:6px 0 8px}
+html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-flow button{box-sizing:border-box;min-width:0;min-height:46px!important;font-size:13px!important;line-height:1.3!important;padding:5px 3px!important}
+html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-person-nav{grid-template-columns:minmax(0,1fr) minmax(0,1fr);margin:6px 0;gap:5px;padding:6px 0}
+html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-person-nav :is(input,select){box-sizing:border-box;min-width:0;padding:7px 8px!important}
+html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-person-nav button{box-sizing:border-box;min-width:0;padding:6px 4px!important;font-size:13px!important;line-height:1.35!important}
+html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-person-actions{grid-template-columns:minmax(0,1fr) minmax(0,2fr) minmax(0,1fr)}
+html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-person-actions:has(#jb-person-add[hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}
+html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-person-note{font-size:12px;line-height:1.4}
+html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-results article{padding:8px!important;min-width:0;margin-top:8px}
+html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-results[data-single] .jb-media{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:6px!important;align-items:start}
+html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-results[data-single] .jb-media>figure{box-sizing:border-box;min-width:0;padding:5px;border-radius:9px}
+html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-results[data-single] .jb-media>figure:has(video),html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-results[data-single] .jb-media>figure.jb-attachment{grid-column:1/-1}
+html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-results[data-single] .jb-media img{display:block;width:100%;height:auto;min-height:0!important;aspect-ratio:3/4;max-height:220px!important;object-fit:contain}
+html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-results[data-single] .jb-media video{display:block;width:100%;height:auto;aspect-ratio:16/9;max-height:180px!important;object-fit:contain}
+html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-results[data-single] .jb-media figcaption{padding:4px 0;font-size:12px;line-height:1.4;overflow-wrap:anywhere}
+html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-results[data-single] .jb-media :is(figure a,.jb-media-retry){box-sizing:border-box;width:100%;min-height:44px!important;padding:5px 3px!important;font-size:12px!important;line-height:1.3!important;overflow-wrap:anywhere}
+html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-curated-list{min-width:0;max-width:100%;overflow-wrap:anywhere}
+html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-curated-list .curated-owner{padding:10px}
+html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-curated-list .curated-actions button{min-width:0;max-width:100%;flex:1 1 140px;padding:8px!important;font-size:14px!important}
+html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-curated-list .curated-grid{grid-template-columns:minmax(0,1fr)}
+html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-curated-list .jb-match fieldset label:has([data-curated-slot]){min-width:0;width:calc(50% - 8px)}
+}
 @media(max-height:480px){#jb-review #jb-person-nav{position:static}}
 </style><section hidden id="jb-channel-summary" aria-live="polite"></section>
 <nav id="jb-flow" aria-label="ขั้นตอนจัดการงาน" hidden>
-<button type="button" data-jb-flow="review" aria-pressed="true">ผู้สมัคร</button><button type="button" data-jb-flow="presentation" aria-pressed="false">Presentation / ผลเลือก</button><button type="button" data-jb-flow="settings" aria-pressed="false">ตั้งค่างาน</button>
+<button type="button" data-jb-flow="review" aria-pressed="true">ผู้สมัคร</button><button type="button" data-jb-flow="presentation" aria-pressed="false" aria-label="Presentation / ผลการเลือก">จัดชุด / ผลเลือก</button><button type="button" data-jb-flow="settings" aria-pressed="false">ตั้งค่างาน</button>
 </nav><div id="jb-person-anchor"></div>
 <div id="jb-person-nav" hidden>
 <input id="jb-person-query" type="search" placeholder="ค้นหาชื่อผู้สมัคร" aria-label="ค้นหาชื่อผู้สมัคร">
@@ -411,8 +437,8 @@ root.addEventListener('mmd-job-board-volume-review',e=>{
 });
 const topbar=document.querySelector?.('#mmd-job-board-workspace .mmdop__topbar');
 if(topbar&&typeof ResizeObserver==='function'){
-  const alignReview=()=>root.style.setProperty('--jb-top-offset',getComputedStyle(topbar).position==='sticky'?topbar.offsetHeight+'px':'0px');
-  alignReview();new ResizeObserver(alignReview).observe(topbar);
+  const alignReview=()=>{root.style.setProperty('--jb-top-offset',getComputedStyle(topbar).position==='sticky'?topbar.offsetHeight+'px':'0px');root.style.setProperty('--jb-flow-height',(q('#jb-flow').offsetHeight||60)+'px')};
+  alignReview();const reviewObserver=new ResizeObserver(alignReview);reviewObserver.observe(topbar);reviewObserver.observe(q('#jb-flow'));
 }
 q('#jb-person-select').onchange=()=>visitPerson(personIndex());
 q('#jb-person-prev').onclick=()=>{const i=adjacentPerson(personIndex(),-1);if(i>=0)visitPerson(i)};

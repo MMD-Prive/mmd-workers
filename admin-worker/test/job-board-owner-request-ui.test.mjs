@@ -477,3 +477,17 @@ test('existing Presentation starts explicit Vol. 2 review without replacing Vol.
     assert.deepEqual(f.errors,[]);
   }finally{f.dom.window.close()}
 });
+
+test('mobile layout keeps the existing three stages and overrides shared workspace gallery and button sizing', () => {
+  const html = jobBoardCandidateReview();
+  const mobile = html.slice(html.indexOf('/* Mobile sizing'), html.indexOf('@media(max-height:480px)', html.indexOf('/* Mobile sizing')));
+  assert.match(mobile, /@media\(max-width:600px\)/);
+  assert.match(mobile, /#jb-results\[data-single\] \.jb-media\{display:grid!important;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)!important/);
+  assert.match(mobile, /\.jb-media>figure:has\(video\).*grid-column:1\/-1/);
+  assert.match(mobile, /\.jb-media img\{[^}]*max-height:220px!important;object-fit:contain/);
+  assert.match(mobile, /#jb-flow button\{[^}]*min-height:46px!important/);
+  assert.match(mobile, /#jb-person-actions\{grid-template-columns:minmax\(0,1fr\) minmax\(0,2fr\) minmax\(0,1fr\)/);
+  assert.match(html, /reviewObserver\.observe\(q\('#jb-flow'\)\)/);
+  assert.match(html, /data-jb-flow="presentation"[^>]*aria-label="Presentation \/ ผลการเลือก"/);
+  assert.match(html, /#jb-review\[data-flow\]:not\(\[data-flow="settings"\]\) #jb-detail-top #jb-owner-review\{display:none!important\}/);
+});
