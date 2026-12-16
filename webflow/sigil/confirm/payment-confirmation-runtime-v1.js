@@ -248,6 +248,7 @@
     const billing = details.billing?.schema === "customer_billing_breakdown_v1" ? details.billing : {};
     const payment = details.payment || {};
     const terms = details.curated_payment_terms;
+    const privateJob = details.model_work_lane === "private_model" && pricing.deposit_policy !== "public_model_v1";
     const job = details.job_summary;
     const locale = lang === "zh" ? "zh-CN" : lang;
     const money = value => new Intl.NumberFormat(locale, { style:"currency", currency:"THB" }).format(value);
@@ -312,7 +313,7 @@
       cashRow(coverRows, labels.deposit, pricing.deposit_due_thb);
     }
     if (payment.collection_pending) cashRow(coverRows, labels.remaining, payment.amount_due_thb);
-    else if (terms && payment.stage === "deposit" && pricing.balance_thb > 0) {
+    else if ((terms || privateJob) && payment.stage === "deposit" && pricing.balance_thb > 0) {
       cashRow(coverRows, labels.remaining, pricing.balance_thb);
     } else if (!payment.verified && payment.accepting_payment !== false && payment.stage !== "deposit" && payment.amount_due_thb > 0) {
       cashRow(coverRows, labels.due, payment.amount_due_thb);
