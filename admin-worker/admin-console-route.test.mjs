@@ -195,3 +195,36 @@ test('only the verified Owner session gets the cross-system directory', async ()
     assert.equal((await response.text()).includes('id="ac-directory"'), role === 'owner');
   }
 });
+
+test('Owner gets night styles under the Console CSP, with no MMS QA content', async () => {
+  const response = await worker.fetch(request(PATH, { headers: { Cookie: await cookie('owner') } }), ENV, {});
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('x-sigil-internal-theme'), 'night-2027');
+  const nonce = response.headers.get('content-security-policy').match(/style-src 'nonce-([^']+)'/)[1];
+  const html = await response.text();
+  assert.ok(html.includes(`<style id="night-2027" nonce="${nonce}">`));
+  assert.equal(html.match(/id="night-2027"/g)?.length, 1);
+  assert.match(html, /data-sigil-internal-theme="night-2027"/);
+  assert.match(html, /--gold:#e7c584/);
+  assert.doesNotMatch(html, /data-sigil-internal-theme="silver-orange-v1"|QA · River|qa-notice/);
+});
+
+test('Login keeps its own artwork and highlights the MMS choice in green', async () => {
+  const response = await worker.fetch(request('/internal/admin/login?next=/internal/admin/mms'), ENV, {});
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.ok(html.includes('data-initial-lane="partner"'));
+  assert.ok(html.includes('.partner-panel .go {background:#1b6142'));
+  assert.ok(html.includes('.field .toggle{white-space:nowrap'));
+  assert.ok(!html.includes('data-sigil-brand="v1"'));
+});
+
+for (const role of ['owner', 'mms_partner']) {
+  test(role + ' sees the white-green MMS workspace without staging content', async () => {
+    const response = await worker.fetch(request('/internal/admin/mms', { headers: { Cookie: await cookie(role) } }), ENV, {});
+    assert.equal(response.status, 200);
+    const html = await response.text();
+    assert.ok(html.includes('data-mms-theme="white-green-v1"'));
+    assert.ok(!/night-2027|QA · River|qa-notice|mms-qa/.test(html));
+  });
+}
