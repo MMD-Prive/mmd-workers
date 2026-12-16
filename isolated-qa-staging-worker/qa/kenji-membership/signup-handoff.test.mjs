@@ -30,18 +30,18 @@ class Element {
   async click(){if(this.disabled)return;let cancelled=false;const result=await this.onclick?.({preventDefault(){cancelled=true;}});if(this.tag==="a"&&this.href&&result!==false&&!cancelled)this.events.push({kind:"navigate",method:"GET",url:this.href});}
   text(){return [this.textContent,...this.children.map(n=>n.text())].join("\n");}
 }
-async function clientPage({storage=new Map(),logged=true,href=ENTRY,reply}={}){
+async function clientPage({storage=new Map(),logged=true,href=ENTRY,reply,script=client,inClient=false,dataset={}}={}){
   const events=[],calls=[];
-  const els={"#signup-status":new Element("p",events),"#signup-plans":new Element("div",events),"#signup-result":new Element("div",events)};
+  const els={main:{dataset},"#art":new Element("div",events),"#heading":new Element("h2",events),"#signup-status":new Element("p",events),"#signup-plans":new Element("div",events),"#signup-result":new Element("div",events)};
   const context=vm.createContext({URL,Intl,
     document:{querySelector:q=>els[q],createElement:tag=>new Element(tag,events)},
     sessionStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,String(v)),removeItem:k=>storage.delete(k)},
     location:{origin:ORIGIN,href,replace:url=>events.push({kind:"replace",url})},
-    liff:{init:async()=>{},isLoggedIn:()=>logged,isInClient:()=>false,getIDToken:()=>logged?"fixture-token":null,
+    liff:{init:async()=>{},isLoggedIn:()=>logged,isInClient:()=>inClient,getIDToken:()=>logged?"fixture-token":null,
       logout:()=>{logged=false;events.push({kind:"logout"});},login:opts=>events.push({kind:"login",url:opts.redirectUri})},
     fetch:async(path,init)=>{calls.push({path,method:init.method,body:JSON.parse(init.body)});if(!reply)throw Error("unexpected mock request");return reply(path,init,calls.length);}
   });
-  await vm.runInContext(client,context);
+  await vm.runInContext(script,context);
   return {context,storage,events,calls,status:els["#signup-status"],plans:els["#signup-plans"],result:els["#signup-result"]};
 }
 
@@ -110,3 +110,26 @@ test("expired LINE recovery still makes one fresh login and resumes signup quote
   const cancelled=await clientPage({storage:new Map([[KEY,"attempted"]]),logged:false,href:ENTRY+"&error=access_denied&state=fixture"});
   assert.match(cancelled.status.textContent,/การยืนยัน LINE ยังไม่สำเร็จ/);assert.deepEqual(cancelled.events,[]);assert.equal(cancelled.calls.length,0);
 });
+
+const screens=await (await handleKenjiSignupQa(new Request(ORIGIN+ROOT+"/client.js?v=22"),ENV,{})).text();
+for(const mode of ["signup","status"])for(const world of ["public","private"]){
+  test("in-LINE expiry preserves "+mode+" "+world+" on tap without replaying payment",async()=>{
+    const query="?intent="+mode+"&view="+(mode==="status"?"overview":"signup")+"&world="+world;
+    const tier=world==="public"?"mmd_member":"premium";
+    const storage=new Map([["kenji-line-"+world+"-tier",tier]]);
+    const page=await clientPage({script:screens,inClient:true,storage,dataset:{mode,world},
+      href:ORIGIN+"/member/liff"+query+"&code=fixture&state=fixture",
+      reply:()=>Response.json({ok:false,reason:"token_expired"},{status:403})});
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(page.events,[]);
+    const links=page.plans.querySelectorAll("a");
+    assert.equal(links.length,1);
+    await links[0].click();
+    const url="https://liff.line.me/2012247942-w3oDpgpB/"+query;
+    assert.deepEqual(page.events,[{kind:"navigate",method:"GET",url}]);
+    assert.equal(signupEntry(new URL(ORIGIN+"/member/liff?liff.state="+encodeURIComponent("/"+query)),mode==="status"),
+      mode==="signup"&&world==="private"?"signup":world);
+    assert.equal(storage.get("kenji-line-"+world+"-tier"),tier);
+    assert.deepEqual(page.calls.map(c=>c.path),["/member/api/liff/start"]);
+  });
+}
