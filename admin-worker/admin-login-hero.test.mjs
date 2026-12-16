@@ -15,18 +15,18 @@ import { handleKenjiControlRequest } from "./src/kenji-control-endpoints.js";
 
 const request = (method = "GET") => new Request("https://www.mmdbkk.com/internal/admin/login", { method });
 
-test("admin login renders the approved Webflow visual assets and responsive image treatment", async () => {
+test("admin login renders the approved 2027 visual assets and responsive image treatment", async () => {
   const response = renderAdminLogin(request());
   const html = await response.text();
 
   assert.equal(response.status, 200);
-  assert.match(html, new RegExp(APPROVED_ADMIN_LOGIN_HERO.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.ok(html.includes(APPROVED_ADMIN_LOGIN_HERO));
   for (const asset of [APPROVED_ADMIN_LOGIN_HERO, APPROVED_ADMIN_LOGIN_LOGO, APPROVED_ADMIN_LOGIN_FAVICON, APPROVED_ADMIN_LOGIN_APPLE_TOUCH_ICON]) {
-    assert.match(html, new RegExp(asset.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+    assert.ok(html.includes(asset));
   }
   assert.match(html, /alt="MMD SIGIL Internal Admin"/);
-  assert.match(html, /\.visual:before\{[^}]*center\/cover no-repeat;[^}]*\}/);
-  assert.match(html, /\.visual-logo\{[^}]*object-fit:contain;[^}]*\}/);
+  assert.ok(html.includes("background:var(--portrait)"));
+  assert.ok(html.includes('<img src="' + APPROVED_ADMIN_LOGIN_LOGO + '" alt="MMD SIGIL Internal Admin">'));
   assert.match(
     html,
     /class="mmd-login" data-mmd-login data-mmd-page="admin-login-approved-hero"/,
@@ -108,7 +108,7 @@ test("SIGIL admin login renders the approved Worker page without redirecting", a
   const html = await response.text();
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("location"), null);
-  assert.match(html, new RegExp(APPROVED_ADMIN_LOGIN_HERO.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  assert.ok(html.includes(APPROVED_ADMIN_LOGIN_HERO));
 });
 
 test("active admin entrypoint forwards Model Console V16 schema-patch routes to core", async () => {
