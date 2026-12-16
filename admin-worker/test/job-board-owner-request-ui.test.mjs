@@ -491,3 +491,53 @@ test('mobile layout keeps the existing three stages and overrides shared workspa
   assert.match(html, /data-jb-flow="presentation"[^>]*aria-label="Presentation \/ ผลการเลือก"/);
   assert.match(html, /#jb-review\[data-flow\]:not\(\[data-flow="settings"\]\) #jb-detail-top #jb-owner-review\{display:none!important\}/);
 });
+
+test('HEIC owner preview and retry preserve the original media link',async()=>{
+  const row=reviewRow(1);
+  row.uploads=[{slot:1,kind:'photo',content_type:'image/heic',sha256:'a'.repeat(64)},
+    {slot:2,kind:'photo',content_type:'image/jpeg',sha256:'b'.repeat(64)},
+    {slot:10,kind:'compcard',content_type:'image/heif',sha256:'c'.repeat(64)}];
+  const f=await fixture({candidatePages:()=>({candidates:[row],next_cursor:null})});
+  try{
+    const {q,dom}=f,figures=q('#jb-results article:not([hidden]) .jb-media').querySelectorAll('figure');
+    const raw='/v1/admin/jobs/broadcast/'+JOB+'/candidates/'+row.application_ref+'/media/';
+    const preview='/v1/admin/model-selections/curated/job-board-preview/'+JOB+'/'+row.application_ref+'/';
+    assert.equal(figures[0].querySelector('img').getAttribute('src'),preview+'1');
+    assert.equal(figures[0].querySelector('a').getAttribute('href'),raw+'1');
+    assert.equal(figures[1].querySelector('img').getAttribute('src'),raw+'2');
+    assert.equal(figures[2].querySelector('img').getAttribute('src'),preview+'10');
+    assert.equal(figures[2].querySelector('a').getAttribute('href'),raw+'10');
+    const img=figures[0].querySelector('img'),retry=figures[0].querySelector('button');
+    img.dispatchEvent(new dom.window.Event('error'));
+    assert.equal(retry.hidden,false);
+    retry.click();
+    assert.equal(img.getAttribute('src'),preview+'1');
+    assert.ok(f.calls.every(c=>c.method==='GET'));
+    assert.deepEqual(f.errors,[]);
+  }finally{f.dom.window.close()}
+});
+
+test('HEIC-only and HEIF-only candidates can be added to the draft with consent and a source digest',async()=>{
+  const rows=['image/heic','image/heif','image/heic','image/heif'].map((content_type,i)=>{
+    const row=reviewRow(i+1,i!==2);
+    row.uploads[0].content_type=content_type;
+    if(i===3)delete row.uploads[0].sha256;
+    return row;
+  });
+  const f=await fixture({candidatePages:()=>({candidates:rows,next_cursor:null})});
+  try{
+    const {q,dom}=f;
+    for(const index of [0,1]){
+      assert.equal(q('#jb-person-select').value,String(index));
+      assert.equal(q('#jb-person-add').hidden,false);
+      q('#jb-person-add').click();
+    }
+    assert.deepEqual(JSON.parse(dom.window.sessionStorage.getItem('mmd-owner-job-shortlist:'+JOB)),['APP-ROW-1','APP-ROW-2']);
+    assert.equal(q('#jb-person-add').hidden,true);
+    q('#jb-person-next').click();
+    assert.equal(q('#jb-person-select').value,'3');
+    assert.equal(q('#jb-person-add').hidden,true);
+    assert.ok(f.calls.every(c=>c.method==='GET'));
+    assert.deepEqual(f.errors,[]);
+  }finally{f.dom.window.close()}
+});

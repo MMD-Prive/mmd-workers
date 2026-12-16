@@ -143,7 +143,9 @@ export const applicantMatchingScript = String.raw`
         l.append(cb,document.createTextNode(' รูป '+slot));
         if(jobBoard&&row.presentation_photo_slots?.includes(slot)){
           const thumb=node('img');thumb.alt='รูป '+slot;thumb.loading='lazy';thumb.decoding='async';
-          thumb.src='/v1/admin/jobs/broadcast/'+encodeURIComponent(row.job_id)+'/candidates/'+encodeURIComponent(row.application_ref)+'/media/'+slot;
+          thumb.src=row.presentation_heic_slots?.includes(slot)
+            ? '/v1/admin/model-selections/curated/job-board-preview/'+encodeURIComponent(row.job_id)+'/'+encodeURIComponent(row.application_ref)+'/'+slot
+            : '/v1/admin/jobs/broadcast/'+encodeURIComponent(row.job_id)+'/candidates/'+encodeURIComponent(row.application_ref)+'/media/'+slot;
           thumb.addEventListener('error',()=>{thumb.hidden=true;l.append(node('small','เปิดรูปไม่ได้ · ใช้ลิงก์เปิดสื่อเดิม'))});l.append(thumb);
         }
         review.append(l);

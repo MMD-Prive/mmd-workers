@@ -774,7 +774,7 @@ async function checkCuratedSources(request, env) {
       if (!Number.isInteger(photo?.slot) || photo.slot < 1 || photo.slot > 8 || used.has(photo.slot) || !/^[a-f0-9]{64}$/.test(photo.sha256 || "")) throw httpError(400, "invalid_curated_scope");
       used.add(photo.slot);
       const u = row.uploads?.find(x => x.slot === photo.slot);
-      if (!u || u.sha256 !== photo.sha256 || !["image/jpeg","image/png","image/webp"].includes(u.content_type)) throw httpError(409, "curated_source_review_required");
+      if (!u || u.sha256 !== photo.sha256 || shortMediaSlot(photo.slot, u.content_type)?.kind !== "photo") throw httpError(409, "curated_source_review_required");
     }
   }
   return json({ok:true});
