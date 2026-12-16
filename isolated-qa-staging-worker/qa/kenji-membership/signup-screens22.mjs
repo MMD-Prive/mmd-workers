@@ -3,7 +3,7 @@ import assets from './assets22.mjs';
 const heroBundle = {"files":{},"data":{}};
 const root='/qa/kenji-membership/signup';
 export function art(name){
-  if(name==="mobile.css")return new Response(mobile,{headers:{"Content-Type":"text/css"}});
+  if(name==="mobile.css")return new Response(mobile+landscape,{headers:{"Content-Type":"text/css"}});
   const types={css:'text/css; charset=utf-8',svg:'image/svg+xml',webp:'image/webp',png:'image/png',woff2:'font/woff2',ttf:'font/ttf'};
   const source=Object.hasOwn(heroBundle.data,name)?heroBundle.data:assets;
   if(!Object.hasOwn(source,name))return new Response(null,{status:404});
@@ -39,6 +39,16 @@ const scenes=[
 ];
 const focal=['50 18,54 15,51 7,70 48,66 0,72 46,50 6,73 5,54 54,68 13,71 30,69 52,69 52,67 5,69 53,50 30,53 16,67 3,69 49,66 57,69 57,57 52','56 9,54 15,51 7,53 8,67 8,55 7,50 6,73 5,54 54,69 53,73 4,69 56,69 52,69 59,69 53,65 7,55 36,80 0,71 4,58 53,69 57,62 58'];
 const mobile='body{margin:0;background:#101113}main.phone-screen{width:100%;max-width:520px;margin:auto;height:100dvh;overflow-x:hidden}.phone-screen .hero.public-full{min-height:42dvh;height:42dvh}.hero.public-full .logo-line .mmd-mark{position:static;object-position:center;filter:drop-shadow(0 1px 4px #210712)}.hero.public-full .logo-line span{text-shadow:0 1px 4px #210712}.screen-body{overflow-wrap:anywhere}.screen-body button{width:100%}.screen-body input.upload{padding:14px;font:inherit;overflow:hidden;margin:6px 0 10px}.upload::file-selector-button{border:0;border-radius:10px;padding:8px;background:var(--accent);color:var(--button-text);font:inherit;margin-right:10px}.screen-body button:disabled{opacity:.6}.panel strong{font-family:var(--latin);font-size:1.5rem}.tagline{padding-bottom:env(safe-area-inset-bottom)}'+focal.map((set,j)=>set.split(',').map((v,i)=>'main[data-world="'+(j?'private':'public')+'"] .s'+(i+1)+'{--focal:'+v.replace(' ','% ')+'%}').join('')).join('');
+// Only the mapped landscape images use these rules. Restore portrait framing on error.
+const landscape = `
+#art .hero.wide > img { width:100%; object-position:50% 0; }
+#art .hero.wide.s4 { aspect-ratio:16/9; }
+#art .hero.wide.s4::before { background:linear-gradient(0deg,#1d0c18f5 0%,#1d0c18b8 25%,transparent 56%); }
+#art .hero.wide.s4 .hero-title { max-width:100%; }
+#art .hero.wide.s8 .hero-title { max-width:52%; }
+#art .hero.wide.s8 > img { object-position:90% 0; }
+#art .hero.wide.s8::before { background:linear-gradient(90deg,var(--hero-scrim) 0%,color-mix(in srgb,var(--hero-scrim) 85%,transparent) 32%,transparent 62%); }
+`;
 export function script(old){
   // Share the #3577 SDK login, token expiry recovery and verified LIFF start.
   const shared=old.slice(old.indexOf('function receiptLink'),old.indexOf('function renderPlans'))+old.slice(old.indexOf('function recoveryState'),old.indexOf('  const q=await post('));
@@ -67,7 +77,11 @@ function page(i,message){
   const photo=item(hero,'img');photo.alt='';
   const original=base+'hero/'+([8,9].includes(i)?b:(pub&&![3,7,21].includes(i)?'public-'+a:'private-'+b))+'.webp';
   const selected=heroFiles[String(i).padStart(2,'0')+'-'+main.dataset.world];
-  if(selected)photo.onerror=()=>{photo.onerror=null;photo.src=original};
+  if(selected){
+    const originalClass=hero.className;
+    if((pub&&i===4)||i===8)hero.className+=' wide';
+    photo.onerror=()=>{photo.onerror=null;hero.className=originalClass;photo.src=original};
+  }
   photo.src=selected?base+'hero/'+selected:original;
   if(pub&&i===2){hero.append(logo);img.src=base+'mmd-2027-white.svg'}
   const h=item(hero,'div','','hero-title');item(h,'small',label);item(h,'h3',i===1&&!pub?'MY SĪGIL':title);
