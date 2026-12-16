@@ -6,8 +6,9 @@ import {pathToFileURL} from 'node:url';
 import {sha,projection,mapName} from './artifact.mjs';
 import {pins,validatePins,paths,modules,mapReadback,assemble} from './upload.mjs';
 
-export const target='65060882-adf0-4896-97a4-ffcbf83191b6';
-const rawPin='68844ca314799fae9b113948b83cd78ff96bb25e6ccd5d515e7bce117ca240a8';
+// Verified upload-only receipt 49749544757, attempt 1.
+export const target='0b264e22-a69c-4ae0-8478-e08438f25ddd';
+const rawPin='4ebdb2b4700ef173d7f0af387e8731c718e8bc0c98670b0557bf9ba66a33db9f';
 const allocation=id=>[{version_id:id,percentage:100}];
 const payload=JSON.stringify({strategy:'percentage',versions:allocation(target)});
 export function checkContext(e){

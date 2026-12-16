@@ -1,4 +1,4 @@
-name: 'Admin Kenji QA #3647 promote-only 65060882'
+name: 'Admin Kenji QA #3647 promote-only 0b264e22'
 on:
   pull_request:
     paths:
@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       production_approved:
-        description: Switch Admin traffic to 65060882 (100 percent); no Worker upload
+        description: Switch Admin traffic to 0b264e22 (100 percent); no Worker upload
         type: boolean
         required: true
         default: false
@@ -59,7 +59,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
-      - name: Promote only reviewed Admin version 65060882 and verify allocation
+      - name: Promote only reviewed Admin version 0b264e22 and verify allocation
         env:
           GH_TOKEN: ${{ github.token }}
           PRODUCTION_APPROVED: ${{ inputs.production_approved }}

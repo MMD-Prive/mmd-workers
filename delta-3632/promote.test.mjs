@@ -15,6 +15,14 @@ test('only empty top-level sourcesContent is equivalent to absent',()=>{
   for(const edit of [{mappings:'AAAB'},{sources:['b']},{names:['x']},{extra:{sourcesContent:[]}}])
     assert.notEqual(digest({...m,...edit,sourcesContent:[]}).map_canonical_sha256,plain.map_canonical_sha256);
 });
+test('workflow and manifest match upload receipt 49749544757 attempt 1',()=>{
+  assert.equal(target,'0b264e22-a69c-4ae0-8478-e08438f25ddd');
+  assert.equal(pins.baseline_version,'2a5d8924-a41f-472f-acf9-95ca144d2d0f');
+  assert.equal(pins.candidate_sha256,'759f69246bdf878d49060bd3cda447a031b2273a7041950362e0c697a9c301e6');
+  assert.equal(pins.source_map.canonical_sha256,'6cc9ee3957bbb35313f88114481dd8e40d2603622f6b425ffed6da73b7547e6a');
+  const wf=read('../.github/workflows/admin-kenji-3647-promote-only.yml').toString();
+  assert(wf.includes('Switch Admin traffic to '+target.slice(0,8)+' (100 percent); no Worker upload'));
+});
 test('manual Owner gate, no dispatch from PR or upload workflow',()=>{
   validatePins(pins);
   const wf=read('../.github/workflows/admin-kenji-3647-promote-only.yml').toString();
@@ -51,7 +59,7 @@ if(process.env.LOCAL_EXACT_QA==='1'){
   const runtime={compatibility_date:'2026-01-01',usage_model:'standard'},settings={bindings,...runtime};
   const v={resources:{bindings,script_runtime:runtime},annotations:{'workers/commit_sha':pins.source_merge_sha,'workers/message':'Admin Kenji QA #3633 upload-only '+pins.candidate_sha256}};
   const p={...pins,configuration_sha256:sha(projection(settings,v))};
-  for(const fault of ['owner','locked','traffic','latest','config','code','map','lateTraffic','after','none']){
+  for(const fault of ['owner','locked','traffic','latest','config','code','map','rawOnly','lateTraffic','after','none']){
     test('offline promote '+fault,async()=>{
       let writes=0,checks=0,last;
       const next='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -69,7 +77,11 @@ if(process.env.LOCAL_EXACT_QA==='1'){
         assert.equal(path,paths.bundle(id));
         const part=(name,content_type,b)=>({name,content_type,content_base64:b.toString('base64')});
         const modules=[part('worker.js','application/javascript+module',id===target&&fault!=='code'?code:base)];
-        if(id===target)modules.push(part(mapName,'application/source-map',fault==='map'?Buffer.from('{}'):raw));
+        if(id===target){
+          const bytes=fault==='map'?Buffer.from('{}'):fault==='rawOnly'?Buffer.concat([raw,Buffer.from('\n')]):raw;
+          if(fault==='rawOnly')assert.equal(mapReadback(bytes).map_canonical_sha256,p.source_map.canonical_sha256);
+          modules.push(part(mapName,'application/source-map',bytes));
+        }
         return {id,main_module:'worker.js',modules};
       };
       const execute=()=>promote({...p,release_ready:fault!=='locked'},{call,approve:async()=>assert(fault!=='owner'),save:r=>last=r});
