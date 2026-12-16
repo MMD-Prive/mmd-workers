@@ -1,0 +1,238 @@
+<style>
+html,body{background:#08070a}
+#sigil-member{--gold:#efd29b;--ink:#fff8ed;--line:#ffffff29;--muted:#d5cdc5;width:100%;max-width:100%;left:auto;margin:0;overflow:clip;background:#08070a;color:var(--ink);font:400 16px/1.65 Inter,'Noto Sans Thai',sans-serif;text-align:left}
+
+#sigil-member *,#sigil-member *::before,#sigil-member *::after{box-sizing:border-box}
+#sigil-member h1,#sigil-member h2,#sigil-member h3,#sigil-member p,#sigil-member a,#sigil-member button,#sigil-member summary,#sigil-member small,#sigil-member label,#sigil-member strong,#sigil-member span,#sigil-member em{margin:0;color:inherit;-webkit-text-fill-color:currentColor!important;letter-spacing:normal;text-transform:none}
+#sigil-member h1,#sigil-member h2,#sigil-member h3{color:var(--ink)!important;font:500 30px/1.15 'Playfair Display',Georgia,serif}
+#sigil-member a,#sigil-member button,#sigil-member summary{font:500 15px/1.55 Outfit,'Noto Sans Thai',sans-serif;text-decoration:none;cursor:pointer;touch-action:manipulation}
+#sigil-member button{background:none;border:none;padding:0}
+#sigil-member a,#sigil-member button{color:var(--gold);display:inline-flex;align-items:center;min-height:46px}
+#sigil-member a:hover,#sigil-member button:hover{filter:brightness(1.15);text-decoration:underline}
+#sigil-member :focus-visible{outline:3px solid #ffe4ac;outline-offset:3px}
+#sigil-member [hidden]{display:none!important}
+#sigil-member img{display:block;width:100%;max-width:100%;object-fit:cover;object-position:50% 15%}
+#sigil-member .sm-wrap{width:min(1120px,90%);margin:auto}
+#sigil-member .sm-hero{position:relative;isolation:isolate;display:grid;align-content:end;min-height:clamp(444px,130vw,640px);padding:24px 0}
+#sigil-member .sm-hero picture,#sigil-member .sm-hero:after{position:absolute;inset:0;z-index:-1}
+#sigil-member .sm-hero img{height:100%;object-position:center top}
+#sigil-member .sm-hero:after{content:'';background:linear-gradient(180deg,#08070a33,transparent 32%,#08070aeb 70%,#08070a 100%)}
+#sigil-member .sm-tag{font:600 11px/1.5 Outfit,sans-serif;letter-spacing:.2em;color:var(--gold)!important}
+#sigil-member h1{font-size:clamp(29px,8.8vw,70px);margin:6px 0 13px;letter-spacing:-.035em}
+#sigil-member p{color:var(--muted);font-size:15px;line-height:1.75}
+#sigil-member .sm-hero p{color:var(--ink);max-width:460px;font-size:16px}
+#sigil-member .sm-links{display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;margin-top:17px}
+#sigil-member .sm-btn,#sigil-member .m10-btn{background:linear-gradient(115deg,#f9e7c3,#dfbb80);color:#21170d!important;-webkit-text-fill-color:#21170d!important;border-radius:10px;padding:12px 19px;justify-content:center;min-height:50px;font-weight:600}
+#sigil-member .sm-btn:after{content:'↗';margin-left:12px}
+#sigil-member .sm-links .sm-btn[href^="#"]:after{content:'↓'}
+#sigil-member .sm-plans{display:grid;gap:10px;margin:14px 0 20px}
+#sigil-member .sm-plan{position:relative;scroll-margin-top:85px;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:#131115}
+#sigil-member .sm-plan[open]{border-color:#d8b77e99}
+#sigil-member summary{display:flex;align-items:center;list-style:none;gap:12px;min-height:94px;padding:10px 16px 10px 10px}
+#sigil-member summary::-webkit-details-marker{display:none}
+#sigil-member summary:after{content:'+';font:300 22px/1 Inter;color:var(--gold);margin-left:auto}
+#sigil-member [open]>summary:after{content:'−'}
+#sigil-member summary img{width:88px;height:76px;border-radius:9px}
+#sigil-member summary strong{display:block;font:500 23px/1.3 'Playfair Display',Georgia,serif}
+#sigil-member summary small{display:block;font-size:15px;color:var(--gold);margin-top:4px}
+#sigil-member .sm-info{padding:4px 17px 18px}
+#sigil-member .sm-info p{min-height:3.5em;margin-bottom:14px}
+#sigil-member .sm-info a{width:100%}
+#sigil-member .sm-section{border-top:1px solid var(--line);padding:26px 0;scroll-margin-top:75px}
+#sigil-member .sm-section h2{margin:7px 0 12px}
+#sigil-member .sm-section .sm-links .sm-btn:after{content:'↗'}
+#sigil-member .sm-row{display:flex;flex-wrap:wrap;gap:0 22px}
+#sigil-member .sm-care{padding:17px;background:#24141b;border-radius:14px;margin:12px 0}
+#sigil-member .sm-care strong{color:var(--gold)}
+#sigil-member dialog{color:var(--ink);background:#171417;border:1px solid #927c59;border-radius:18px;padding:22px;width:min(92%,450px);max-height:88dvh;overflow:auto}
+#sigil-member dialog::backdrop{background:#000c}
+#sigil-member dialog h2{font:500 24px/1.5 'Noto Sans Thai',sans-serif}
+#sigil-member dialog input{display:block;width:100%;padding:12px;background:#08070a;color:#fff;border:1px solid #948573;border-radius:8px;font:inherit}
+#sigil-member dialog label,#sigil-member dialog p{display:block;margin:12px 0}
+@media(min-width:800px){
+#sigil-member .sm-hero{min-height:clamp(440px,50vw,760px);padding-bottom:50px}
+#sigil-member .sm-hero:after{background:linear-gradient(90deg,#08070ae6,transparent 65%),linear-gradient(0deg,#08070a,transparent 55%)}
+#sigil-member .sm-plans{grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:18px}
+#sigil-member .sm-plan summary{display:grid;grid-template-columns:1fr auto;padding:0 0 14px}
+#sigil-member .sm-plan summary img{grid-column:1/-1;aspect-ratio:1.5;width:100%;height:auto;border-radius:0}
+#sigil-member .sm-plan summary span{padding-left:17px}
+#sigil-member .sm-plan summary:after{padding-right:17px}
+#sigil-member .sm-info p{min-height:5.25em}
+#sigil-member .sm-section{padding:36px 0}
+}
+@media(prefers-reduced-motion:no-preference){#sigil-member .sm-info{animation:smReveal .32s ease-out}@keyframes smReveal{from{opacity:0;transform:translateY(6px)}}}
+#sigil-member .sm-black{display:grid;grid-template-columns:minmax(0,1fr) 41%;align-items:center;gap:8px;isolation:isolate;position:relative;margin:15px 0 32px;padding:22px 14px 14px 18px;border:1px solid #c6a47260;border-radius:18px;background:radial-gradient(ellipse at 90% 22%,#51412e66,transparent 62%),linear-gradient(118deg,#1c1919,#0d0c0f 70%);overflow:hidden}
+#sigil-member .sm-black h2{font-size:clamp(24px,7.1vw,46px);margin:6px 0 9px;letter-spacing:-.025em}
+#sigil-member .sm-black p{font-size:14px;line-height:1.6;text-wrap:pretty}
+#sigil-member .sm-black img{height:auto;object-fit:contain;transform:rotate(-8deg);filter:drop-shadow(0 12px 9px #0009)}
+#sigil-member .sm-black a{margin-top:4px}
+#sigil-member .sm-black a:after{content:"";position:absolute;inset:0;z-index:2}
+#sigil-member .sm-black:focus-within{border-color:var(--gold)}
+#sigil-member #guest summary img{object-position:50% 19%}
+#sigil-member .sm-plan:not(#guest) summary img{object-position:65% 18%}
+#sigil-member .sm-row{justify-content:space-between}
+#sigil-member .sm-hero .sm-tag{display:flex;align-items:center;gap:12px}
+#sigil-member .sm-hero .sm-tag:before{content:"";width:32px;height:1px;background:currentColor}
+#sigil-member .sm-hero p{text-wrap:pretty}
+#sigil-member #privatePackages{padding-top:20px}
+@media(max-width:374px){
+#sigil-member .sm-links a{font-size:14px}
+#sigil-member .sm-links .sm-btn{padding:10px 12px}
+#sigil-member .sm-black{padding-left:13px;grid-template-columns:minmax(0,1fr) 38%}
+#sigil-member .sm-hero p{font-size:14px}
+#sigil-member .sm-hero .sm-links{gap:5px 9px}
+}
+@media(min-width:500px) and (max-width:799px){
+#sigil-member .sm-hero{min-height:calc(58vw + 255px)}
+}
+@media(min-width:600px){
+#sigil-member .sm-black{grid-template-columns:1fr min(35%,270px);padding:32px 7%;gap:24px}
+#sigil-member .sm-black p{font-size:16px}
+}
+@media(min-width:800px){
+#sigil-member .sm-hero .sm-wrap{padding-bottom:3vw}
+#sigil-member .sm-hero p{max-width:min(40vw,460px)}
+#sigil-member h1{font-size:clamp(36px,4.9vw,72px)}
+#sigil-member .sm-plan summary{padding:0 0 14px}
+#sigil-member .sm-info a{padding-inline:8px}
+}
+@media(prefers-reduced-motion:no-preference) and (hover:hover){
+#sigil-member .sm-black img{transition:transform .35s ease}
+#sigil-member .sm-black:hover img{transform:rotate(-4deg) translateY(-4px)}
+}
+/* Membership composition */
+#sigil-member{--gold:#e7c690;--ink:#fff9ef;--muted:#d6cfc4;--line:#d9b98c32;background:#08090a}
+#sigil-member .sm-brand{height:67px;display:flex;justify-content:center;align-items:center;background:#090a0b;border-bottom:1px solid var(--line);overflow:hidden}
+#sigil-member .sm-brand img{width:176px;height:88px;object-fit:contain}
+#sigil-member .sm-hero{display:flex;flex-direction:column;align-items:stretch;min-height:0!important;padding:0 0 24px;background:radial-gradient(ellipse at top,#32271e 0,transparent 70%),#08090a}
+#sigil-member .sm-hero:after{display:none}
+#sigil-member .sm-hero picture{position:relative;inset:auto;z-index:0;display:block;aspect-ratio:1.32;overflow:hidden;mask-image:linear-gradient(#000 85%,transparent)}
+#sigil-member .sm-hero img{height:100%;object-position:center 40%}
+#sigil-member .sm-hero .sm-wrap{position:relative;z-index:1;width:min(1120px,90%);padding:0;margin:-8px auto 0}
+#sigil-member .sm-desktop-break{display:none}
+#sigil-member .sm-hero h1{font-size:clamp(31px,8.2vw,52px);line-height:1.09;margin:9px 0 12px}
+#sigil-member .sm-hero p{max-width:100%;font-size:15px}
+#sigil-member .sm-hero .sm-links{margin-top:14px}
+#sigil-member #privatePackages{border-top:1px solid var(--line);padding-top:22px}
+#sigil-member #privatePackages>.sm-tag{font:600 19px/1.5 Inter,'Noto Sans Thai',sans-serif;letter-spacing:0;color:var(--ink)!important}
+#sigil-member .sm-plans{gap:13px;margin-top:18px}
+#sigil-member .sm-plan{background:linear-gradient(145deg,#171717,#0d0e10);border-radius:18px;border:1px solid var(--line)}
+#sigil-member #standard{background:radial-gradient(ellipse at 0 0,#173b30aa,transparent 75%),#101313}
+#sigil-member #premium{background:radial-gradient(ellipse at 0 0,#203858bb,transparent 75%),#101219}
+#sigil-member .sm-plan[open]{border-color:#d9b98ca8}
+#sigil-member .sm-plan summary{display:grid;grid-template-columns:112px minmax(0,1fr) 18px;gap:10px;padding:14px 12px;min-height:98px}
+#sigil-member .sm-plan summary img{width:112px;height:auto;aspect-ratio:400/252;object-fit:contain;filter:drop-shadow(0 6px 7px #0008);border-radius:0}
+#sigil-member #guest summary img{height:82px;object-fit:cover;object-position:50% 16%;border-radius:9px}
+#sigil-member summary strong{font-size:clamp(20px,5.8vw,26px)}
+#sigil-member summary small{font-size:14px;letter-spacing:0}
+#sigil-member .sm-info{padding:0 14px 15px}
+#sigil-member .sm-info p{min-height:0;font-size:14px;margin-bottom:12px}
+#sigil-member .sm-info .sm-btn{min-height:52px;text-align:center;padding:10px 8px;gap:4px;font-size:14px}
+#sigil-member .sm-info .sm-btn:after{margin-left:4px}
+#sigil-member .sm-black{padding:18px 12px 10px 18px;margin-top:20px}
+#sigil-member .sm-black img{transform:rotate(-5deg);height:auto}
+#sigil-member .sm-section{padding-bottom:40px}
+@media(max-width:360px){
+#sigil-member .sm-plan summary{grid-template-columns:92px minmax(0,1fr) 15px;padding-inline:9px;gap:8px}
+#sigil-member .sm-plan summary img{width:92px}
+#sigil-member .sm-info .sm-btn{font-size:13px}
+#sigil-member .sm-black h2{font-size:23px}
+}
+@media(min-width:600px) and (max-width:799px){#sigil-member .sm-hero picture{aspect-ratio:2;max-height:380px}}
+@media(min-width:800px){
+#sigil-member .sm-brand{height:76px}
+#sigil-member .sm-hero{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:center;gap:0;padding:0 0 20px}
+#sigil-member .sm-hero picture{aspect-ratio:1.4;mask-image:linear-gradient(90deg,#000 85%,transparent);height:100%}
+#sigil-member .sm-hero .sm-wrap{max-width:510px;width:85%;padding:35px 0;margin:0 auto}
+#sigil-member .sm-hero h1{font-size:clamp(40px,4.7vw,72px)}
+#sigil-member .sm-desktop-break{display:block}
+#sigil-member .sm-hero p{max-width:410px}
+#sigil-member .sm-plan summary{grid-template-columns:1fr 22px;gap:12px;padding:15px 14px 12px}
+#sigil-member .sm-plan summary img{grid-column:1/-1;width:100%;height:auto;aspect-ratio:1.7;max-height:185px}
+#sigil-member #guest summary img{height:auto;aspect-ratio:1.7;object-position:50% 19%}
+#sigil-member .sm-plan summary span{padding-left:0}
+#sigil-member .sm-plan summary:after{padding-right:0}
+#sigil-member .sm-info p{min-height:4.5em}
+#sigil-member .sm-black{padding:30px 7%;grid-template-columns:minmax(0,1fr) min(34%,270px)}
+}
+</style>
+<section id="sigil-member" lang="th" aria-label="SĪGIL Membership">
+<div class="sm-brand"><img src="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b0513b08080e22d7361beda_sigil-logo-2027.webp" alt="SĪGIL System" width="500" height="250" fetchpriority="high"></div>
+<div class="sm-hero" id="overview">
+<picture><source media="(min-width:800px)" srcset="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6aa6ce5f74020678a5d84d2c_296a976c408788d249c87d6f15807b60_TMIB%20Hero%20Inner%20Group%20Y4.webp"><img src="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b0614513456ff90dd9bc2e0_TMIB-Y4-Double-Moment-Hero-Crossing-4x5.webp" alt="" fetchpriority="high"></picture>
+<div class="sm-wrap"><div class="sm-tag">PRIVATE ACCESS · BANGKOK</div>
+<h1>Private<br class="sm-desktop-break"> Membership</h1>
+<p>เลือกสิทธิ์ที่เหมาะกับคุณ เริ่มต้นจาก Standard หรือเปิดประสบการณ์ Private เพิ่มกับ Premium ครับ</p>
+<div class="sm-links"><a class="sm-btn" href="#privatePackages">เลือกแพ็กเกจ</a><a href="#member-options">เป็นสมาชิกแล้ว ↓</a></div></div></div>
+<div class="sm-wrap">
+<div id="privatePackages" style="scroll-margin-top:80px"><div class="sm-tag">เลือกแพ็กเกจของคุณ</div>
+<div class="sm-plans"><details class="sm-plan" id="standard" open><summary><img src="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6aa6cb3dc81d5cd55b876fed_66e6b4eb21e44b267f382e8e34a73dd5_Standard%20Card.webp" alt=""><span><strong>Standard</strong><small>฿1,199　·　1 ปี</small></span></summary><div class="sm-info"><p>ดูโปรไฟล์ Curated และ Standard Private ได้ตามสิทธิ์สมาชิกครับ</p><a class="sm-btn" data-signup href="https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&amp;view=signup&amp;world=private&amp;package=standard">เลือก Standard · ชำระผ่าน LINE</a></div></details><details class="sm-plan" id="premium" ><summary><img src="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6aa6cb3d99359da766ae5c3a_61b7bc4506a5cfcdf958c168ef031e5e_Premium%20Card.webp" alt=""><span><strong>Premium</strong><small>฿2,999　·　2 ปี</small></span></summary><div class="sm-info"><p>ได้ทุกอย่างใน Standard และดูโปรไฟล์ Premium Private เพิ่มได้ตลอด 2 ปีครับ</p><a class="sm-btn" data-signup href="https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&amp;view=signup&amp;world=private&amp;package=premium">เลือก Premium · ชำระผ่าน LINE</a></div></details><details class="sm-plan" id="guest" ><summary><img src="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6ae1a6ef53d347b4de76489c_HITO-SIGIL.webp" alt=""><span><strong>Guest Pass</strong><small>฿1,499　·　7 วัน</small></span></summary><div class="sm-info"><p>ถ้าสนใจสิทธิ์ระยะสั้น คุยกับ Kenji เพื่อเช็กเงื่อนไขก่อนครับ</p><a class="sm-btn" href="/concierge/kenji">ถาม Kenji เรื่อง Guest Pass</a></div></details></div>
+<div class="sm-row"><a href="/sigil/member/membership/benefits">ดูสิทธิ์แต่ละแพ็กเกจ ↗</a><a href="/concierge/kenji">ให้ Kenji ช่วยเลือก ↗</a></div></div>
+<section class="sm-black" aria-labelledby="sm-card-title"><div><div class="sm-tag">SĪGIL　 /　 VIP</div><h2 id="sm-card-title">Black Card</h2><p>สิทธิ์ VIP และ Black Card แยกจาก Premium ครับ</p><a href="/blackcard">ดู Black Card ↗</a></div><img loading="lazy" src="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6aa6cb3dc81d5cd55b87700a_ecee4c5f8f1e6d98c72d5475f0c9b06e_Black%20Card.webp" alt="" width="400" height="252"></section>
+<section class="sm-section" id="existing-member"><div id="member-options" style="scroll-margin-top:85px"></div><div class="sm-tag">ALREADY A MEMBER</div><h2>Welcome back.</h2>
+<p>ถ้าเคยสมัครไว้แล้ว ใช้ LINE บัญชีเดิมเช็กสิทธิ์ก่อนนะครับ จะได้ไม่สมัครซ้ำ</p>
+<div class="sm-links"><a class="sm-btn" href="https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&amp;view=package&amp;world=private">ต่ออายุผ่าน LINE</a><a href="https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&amp;view=overview">เช็กสถานะสมาชิก ↗</a></div>
+<div class="sm-care" hidden><strong>6 YEARS CARE BACK　·　Premium +90 วัน</strong><p>สมาชิก Premium ที่เข้าเงื่อนไขและยืนยันยอดต่ออายุภายใน 31 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย รับเพิ่ม 90 วัน ครั้งเดียวต่อบัญชี สิทธิ์นี้ไม่รวม Standard ครับ</p><a href="/promotion/6-years-care-back">ดูเงื่อนไข CARE BACK ↗</a></div>
+<div class="sm-row"><button type="button" data-recovery-open>หาไม่เจอ? เชื่อมสมาชิกเดิม</button><a href="/member/payments">ประวัติการชำระเงิน ↗</a></div></section>
+
+</div><dialog aria-labelledby="m10-recovery-title" id="m10-recovery"><button data-recovery-close="" type="button">← กลับ</button><h2 id="m10-recovery-title">เชื่อมสมาชิกเดิม</h2><p>ใช้เบอร์โทรหรืออีเมลที่เคยให้ MMD ไว้ เพื่อตรวจสอบและเชื่อมสมาชิกเดิมกับ LINE ของคุณ</p><form><label>เบอร์โทร<input autocomplete="tel" maxlength="24" name="phone" placeholder="เบอร์ที่เคยให้ MMD" type="tel"/></label><label>อีเมล<input autocomplete="email" maxlength="254" name="email" placeholder="อีเมลที่เคยให้ MMD" type="email"/></label><p>กรอกอย่างใดอย่างหนึ่งได้ การส่งข้อมูลยังไม่เปิดสิทธิ์สมาชิก</p><button class="m10-btn" type="submit">ส่งคำขอตรวจสอบ</button></form><p aria-live="polite" role="status"></p><button class="m10-btn" data-recovery-login="" hidden="" type="button">เชื่อมบัญชี LINE</button><a class="m10-link" data-preserve-link="" data-recovery-dashboard="" hidden="" href="/my-mmd/">ดูสถานะสมาชิก ↗</a></dialog></section>
+<script>
+(function(){
+const r=document.getElementById('sigil-member'),params=new URLSearchParams(location.search),plans=[...r.querySelectorAll('.sm-plan')],wide=matchMedia('(min-width:800px)');
+const key=(params.get('package')||location.hash.slice(1)).toLowerCase().replace(/_package$/,'').replace(/^(trial_guest_pass|guest_pass)$/,'guest');
+const chosen=plans.find(plan=>plan.id===key);
+const renew=params.get('intent')==='renew';
+if(renew){const hero=r.querySelector('.sm-links');hero.replaceChildren(r.querySelector('#existing-member .sm-btn').cloneNode(true),hero.lastElementChild)}
+plans.forEach(plan=>{plan.open=wide.matches||plan===(chosen||plans[0]);plan.addEventListener('toggle',()=>{if(plan.open&&!wide.matches)plans.forEach(other=>{if(other!==plan)other.open=false})})});
+if(chosen&&!renew&&!location.hash)requestAnimationFrame(()=>r.querySelector('#privatePackages').scrollIntoView());
+const promo=(params.get('promo_code')||params.get('promo')||'').trim().toLowerCase(),campaign=(params.get('campaign')||'').trim().toLowerCase();
+r.querySelectorAll('[data-signup]').forEach(link=>{const url=new URL(link.href);if(/^[a-z0-9][a-z0-9_-]{0,62}$/.test(promo))url.searchParams.set('promo_code',promo);if(['care_back','double_moment'].includes(campaign))url.searchParams.set('campaign',campaign);link.href=url.href});
+r.querySelector('.sm-care').hidden=Date.now()>=Date.parse('2027-01-01T00:00:00+07:00');
+function installRecovery(cfg) {
+  const {form,dialog,submit,connect,dashboard,trigger,close,status}=cfg;
+  const KEY='mmd.member.recovery.draft.v3:'+cfg.path, TTL=600000;
+  let generation=0, cancelled=false, pending=false, active=null, redirecting=false, memory=null;
+  function readDraft(){try{const d=JSON.parse(sessionStorage.getItem(KEY)||'null')||memory;if(!d||!Number.isFinite(d.createdAt)||Date.now()-d.createdAt>TTL||d.createdAt>Date.now()||(!d.phone&&!d.email)){clearDraft();return null}return d}catch(_){return memory&&Date.now()-memory.createdAt<=TTL?memory:null}}
+  function saveDraft(d){memory=d;try{sessionStorage.setItem(KEY,JSON.stringify(d));return true}catch(_){return false}}
+  function clearDraft(){memory=null;try{sessionStorage.removeItem(KEY)}catch(_){}}
+  function subject(){try{return String(window.liff?.getDecodedIDToken?.()?.sub||'')}catch(_){return ''}}
+  function stale(g){return cancelled||g!==generation}
+  function uiBusy(on){pending=on;submit.disabled=on;connect.disabled=on;form.setAttribute('aria-busy',String(on))}
+  function cancel(){cancelled=true;generation++;active?.abort();clearDraft();form.reset();uiBusy(false)}
+  function open(){cancelled=false;generation++;if(!dialog.open)dialog.showModal();if(!form.hidden)form.elements.phone.focus()}
+  trigger.addEventListener('click',e=>{e.preventDefault();if(!pending)open()});
+  close.addEventListener('click',()=>{cancel();dialog.close()});
+  dialog.addEventListener('cancel',cancel);dialog.addEventListener('close',cancel);
+  window.addEventListener('pagehide',()=>{cancelled=true;generation++;active?.abort();form.reset();if(!redirecting)clearDraft()});
+  window.addEventListener('pageshow',e=>{if(e.persisted){cancelled=false;generation++;redirecting=false;uiBusy(false)}});
+  function timeout(p){return new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('timeout')),12000);Promise.resolve(p).then(v=>{clearTimeout(timer);resolve(v)},e=>{clearTimeout(timer);reject(e)})})}
+  async function sdk(){if(!window.liff){await timeout(new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://static.line-scdn.net/liff/edge/2/sdk.js';s.onload=resolve;s.onerror=reject;document.head.append(s)}))}await timeout(window.liff.init({liffId:'2010862595-yT4DCEMc'}));await timeout(window.liff.ready);return window.liff}
+  async function post(path,body){const controller=new AbortController();active=controller;const timer=setTimeout(()=>controller.abort(),12000);try{const response=await fetch(path,{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(body),signal:controller.signal});return{response,payload:await response.json().catch(()=>null)}}finally{clearTimeout(timer);if(active===controller)active=null}}
+  function mismatch(d,current){return !current||(d.lineSub&&d.lineSub!==current)}
+  async function run(allowRedirect){if(pending)return;const draft=readDraft();if(!draft){status('กรุณากรอกเบอร์โทรหรืออีเมลอีกครั้งครับ');return}if(location.protocol!=='https:'||!['mmdbkk.com','www.mmdbkk.com'].includes(location.hostname)||cfg.preview()||navigator.onLine===false){status('เปิดผ่านเว็บไซต์ MMD และเชื่อมต่ออินเทอร์เน็ตก่อนส่งคำขอครับ');return}const g=generation;uiBusy(true);dashboard.hidden=true;status('กำลังยืนยันบัญชี LINE และบันทึกคำขอ…');try{
+    const liff=await sdk();if(stale(g))return;
+    if(!liff.isLoggedIn()){connect.hidden=false;if(!allowRedirect){status('เชื่อมบัญชี LINE เพื่อส่งคำขอที่กรอกไว้ต่อครับ');return}if(!saveDraft(draft)){status('เก็บข้อมูลชั่วคราวไม่ได้ กรุณาเปิดหน้านี้ผ่าน LINE แล้วลองใหม่ครับ');return}redirecting=true;liff.login({redirectUri:location.origin+cfg.path+'#existing-member'});return}
+    const current=subject();if(mismatch(draft,current)){clearDraft();status('บัญชี LINE เปลี่ยนไปจากตอนเริ่มคำขอ จึงหยุดไว้ก่อนเพื่อไม่ให้เชื่อมผิดบัญชีครับ');return}
+    draft.lineSub=current;saveDraft(draft);const id_token=liff.getIDToken();if(!id_token)throw Error('token');
+    const started=await post('/member/api/liff/start',{id_token,intent:'signup'});if(stale(g))return;
+    const proof=started.payload?.data?.recovery_binding;if(!started.response.ok||started.payload?.ok!==true||typeof proof!=='string'||!proof)throw Error('proof');
+    if(subject()!==current){clearDraft();status('บัญชี LINE เปลี่ยนไป จึงหยุดส่งคำขอไว้ก่อนครับ');return}
+    if(Date.now()-draft.createdAt>TTL){clearDraft();status('ข้อมูลชั่วคราวหมดอายุ กรุณากรอกใหม่ก่อนส่งคำขอครับ');return}
+    const result=await post('/member/api/liff/recovery',{...(draft.phone?{phone:draft.phone}:{}),...(draft.email?{email:draft.email}:{}),recovery_binding:proof});if(stale(g))return;
+    if(subject()!==current){clearDraft();status('บัญชี LINE เปลี่ยนไป กรุณาตรวจสถานะคำขอก่อนส่งใหม่ครับ');return}
+    if(result.response.status===401||result.response.status===409){connect.hidden=false;status('บัญชี LINE หรือเซสชันเปลี่ยนไป ยังไม่ยืนยันการรับคำขอ กดเชื่อม LINE เพื่อลองอีกครั้งครับ');return}
+    if(result.response.status===429){status('ส่งคำขอถี่เกินไป กรุณารอสักครู่แล้วลองใหม่ครับ');return}
+    const data=result.payload?.data;if(!result.response.ok||result.payload?.ok!==true||!data)throw Error('response');
+    const already=data.state==='already_linked';const receipt=typeof data.merge_request_id==='string'&&/^IMR-[A-Za-z0-9-]+$/.test(data.merge_request_id)?data.merge_request_id:'';
+    if(!already&&!receipt)throw Error('missing receipt');
+    clearDraft();connect.hidden=true;form.hidden=true;form.reset();dashboard.hidden=false;
+    status(already?'บัญชี LINE นี้เชื่อมข้อมูลสมาชิกแล้ว ตรวจสถานะและวันหมดอายุในหน้าสมาชิกได้ครับ':'รับคำขอแล้วครับ เลขคำขอ '+receipt+' ทีมจะตรวจสอบข้อมูลเดิมก่อนเชื่อมสมาชิก ยังไม่เปิดสิทธิ์อัตโนมัติและยังไม่ต้องชำระซ้ำ');
+  }catch(_){redirecting=false;if(!stale(g))status('ยังยืนยันการรับคำขอไม่สำเร็จครับ กรุณาลองใหม่ ระบบจะตรวจคำขอเดิมก่อนบันทึกซ้ำ')}finally{if(!stale(g))uiBusy(false)}}
+  form.addEventListener('submit',async e=>{e.preventDefault();if(pending)return;const phone=form.elements.phone.value.trim(),email=form.elements.email.value.trim().toLowerCase();if(!phone&&!email){status('กรุณากรอกเบอร์โทรหรืออีเมลอย่างใดอย่างหนึ่งครับ');return}if(phone&&!/^[+\d\s().-]{7,24}$/.test(phone)){status('กรุณาตรวจสอบเบอร์โทรอีกครั้งครับ');return}if(!form.reportValidity())return;cancelled=false;generation++;saveDraft({phone,email,lineSub:subject(),createdAt:Date.now()});await run(false)});
+  connect.addEventListener('click',()=>run(true));
+  if(location.hash==='#existing-member'){open();connect.hidden=false;const draft=readDraft();if(draft){form.elements.phone.value=draft.phone||'';form.elements.email.value=draft.email||'';run(false)}}
+}
+
+const dialog=r.querySelector('#m10-recovery'),form=dialog.querySelector('form');installRecovery({form,dialog,submit:form.querySelector('[type=submit]'),connect:dialog.querySelector('[data-recovery-login]'),dashboard:dialog.querySelector('[data-recovery-dashboard]'),trigger:r.querySelector('[data-recovery-open]'),close:dialog.querySelector('[data-recovery-close]'),status:value=>{dialog.querySelector('[role=status]').textContent=value},path:'/sigil/member/membership',preview:()=>r.dataset.preview==='true'});
+})();
+</script>
