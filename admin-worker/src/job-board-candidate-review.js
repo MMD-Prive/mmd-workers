@@ -78,6 +78,26 @@ export function jobBoardCandidateReview() {
 #jb-review #jb-results article details.jb-person-info{margin:12px 0}
 #jb-review .jb-person-info summary{cursor:pointer;min-height:44px;line-height:44px}
 #jb-review #jb-results[data-single] article:not([hidden]) > [data-jb-shortlist]{display:none!important}
+/* Compact applicant index and persistent review actions. */
+#jb-review #jb-thumbnail-panel{margin:12px 0;min-width:0}
+#jb-review[data-flow]:not([data-flow="review"]) #jb-thumbnail-panel,#jb-review[data-person-mode="grid"] #jb-results,#jb-review[data-person-mode="grid"] #jb-person-actions,#jb-review[data-person-mode="grid"] #jb-person-note,#jb-review[data-person-mode="grid"] #jb-person-select{display:none!important}
+#jb-review[data-person-mode="detail"] #jb-thumbnail-panel{display:none!important}
+#jb-review[data-person-mode="grid"] #jb-person-draft{grid-column:1/-1}
+#jb-review #jb-thumbnail-grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}
+#jb-review #jb-thumbnail-grid button.jb-thumb{box-sizing:border-box;display:flex;flex-direction:column;gap:5px;align-items:stretch;min-width:0;width:100%;padding:6px!important;text-align:left;white-space:normal;background:#faf6ed;color:#392920;min-height:44px}
+#jb-review #jb-thumbnail-grid .jb-thumb[aria-current="true"]{border:2px solid #8f2636}
+#jb-review #jb-thumbnail-grid .jb-thumb-photo{position:relative;display:grid;place-items:center;aspect-ratio:3/4;overflow:hidden;border-radius:7px;background:#eee7da;color:#6d5e50;font-size:12px}
+#jb-review #jb-thumbnail-grid img{width:100%!important;height:100%!important;min-height:0!important;max-height:none!important;object-fit:cover!important;display:block;background:#eee7da}
+#jb-review #jb-thumbnail-grid strong,#jb-review #jb-thumbnail-grid small{overflow-wrap:anywhere;font-size:13px;line-height:1.35;min-height:0}
+#jb-review #jb-thumbnail-grid small{color:#715329}
+#jb-review #jb-thumbnail-pages{display:grid;grid-template-columns:1fr auto 1fr;gap:8px;align-items:center;margin:12px 0}
+#jb-review #jb-thumbnail-pages button{min-height:44px}
+#jb-review[data-flow="review"][data-person-mode="detail"]{padding-bottom:110px!important}
+#jb-review[data-flow="review"][data-person-mode="detail"] #jb-person-actions{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(calc(100% - 16px),680px);box-sizing:border-box;padding:8px 8px max(8px,env(safe-area-inset-bottom));background:#fffdf7;border:1px solid #ded4c4;border-radius:12px 12px 0 0;box-shadow:0 -4px 18px #39292020;z-index:50;grid-template-columns:1fr 1fr 1.7fr 1fr;gap:5px}
+#jb-review[data-flow="review"][data-person-mode="detail"] #jb-person-actions:has(#jb-person-add[hidden]){grid-template-columns:repeat(3,minmax(0,1fr))}
+#jb-review #jb-person-actions button{min-height:44px;white-space:normal}
+@media(max-width:800px){#jb-review #jb-thumbnail-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:460px){#jb-review #jb-thumbnail-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}}
 /* Mobile sizing must win over the authenticated workspace shell's shared button/media styles. */
 @media(max-width:600px){
 html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review{padding:10px!important;min-width:0}
@@ -86,8 +106,8 @@ html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-flow b
 html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-person-nav{grid-template-columns:minmax(0,1fr) minmax(0,1fr);margin:6px 0;gap:5px;padding:6px 0}
 html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-person-nav :is(input,select){box-sizing:border-box;min-width:0;padding:7px 8px!important}
 html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-person-nav button{box-sizing:border-box;min-width:0;padding:6px 4px!important;font-size:13px!important;line-height:1.35!important}
-html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-person-actions{grid-template-columns:minmax(0,1fr) minmax(0,2fr) minmax(0,1fr)}
-html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-person-actions:has(#jb-person-add[hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}
+html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-person-actions{grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.7fr) minmax(0,1fr)}
+html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-person-actions:has(#jb-person-add[hidden]){grid-template-columns:repeat(3,minmax(0,1fr))}
 html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-person-note{font-size:12px;line-height:1.4}
 html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-results article{padding:8px!important;min-width:0;margin-top:8px}
 html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-results[data-single] .jb-media{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:6px!important;align-items:start}
@@ -114,12 +134,15 @@ html body #mmd-job-board-workspace#mmd-job-board-workspace #jb-review #jb-curate
 <select id="jb-person-select" aria-label="เลือกผู้สมัคร"></select>
 <button type="button" id="jb-person-draft">ชุดร่าง</button>
 <div id="jb-person-actions">
+<button type="button" id="jb-person-grid-back">รูปทั้งหมด</button>
 <button type="button" id="jb-person-prev">ย้อน</button>
 <button type="button" id="jb-person-add" hidden>+ ADD</button>
 <button type="button" id="jb-person-next">ถัดไป</button>
 </div>
 <div id="jb-person-note" role="status"></div>
-</div>${jobBoardOwnerRequest()}<div id="jb-results"></div></section><script>
+</div><section id="jb-thumbnail-panel" aria-label="รูปผู้สมัคร" hidden>
+<div id="jb-thumbnail-grid"></div><div id="jb-thumbnail-pages"><button type="button" id="jb-thumb-prev">หน้าก่อน</button><span id="jb-thumb-count" role="status"></span><button type="button" id="jb-thumb-next">หน้าถัดไป</button></div>
+</section>${jobBoardOwnerRequest()}<div id="jb-results"></div></section><script>
 (()=>{
 const root=document.getElementById('jb-review'),q=s=>root.querySelector(s),base='/v1/admin/jobs/broadcast';
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -223,7 +246,8 @@ q('#jb-board-next').hidden=visible.length<=boardLimit;q('#jb-more').hidden=!curs
 async function fetchCount(id,epoch){let next='',seen=new Set(),refs=new Set(),total={applications:0,contacts:0,drafts:0,qa:0};do{const d=await api('/'+encodeURIComponent(id)+'/candidates?page=1&summary=1'+(next?'&cursor='+encodeURIComponent(next):''));if(epoch!==boardEpoch)return null;if(d.job?.id!==id||!(d.next_cursor===null||typeof d.next_cursor==='string'&&d.next_cursor))throw Error('count_incomplete');let c;if(validCounts(d.counts))c=d.counts;else if(Array.isArray(d.candidates)){for(const a of d.candidates){if(!candidateRef.test(a.application_ref||'')||refs.has(a.application_ref))throw Error('count_duplicate');refs.add(a.application_ref);}c=countRows(id,d.candidates);}else throw Error('count_incomplete');for(const k of Object.keys(total))total[k]+=c[k];next=d.next_cursor;if(next&&seen.has(next))throw Error('count_cursor');seen.add(next);}while(next);return total;}
 function queueBoardCounts(){if(!q('#jb-overview')||q('#jb-overview').hidden)return;for(const j of boardVisible().slice(0,boardLimit)){if(boardActive>=3)break;if(boardCounts.has(j.id)||boardPending.has(j.id))continue;const epoch=boardEpoch;boardPending.add(j.id);boardActive++;fetchCount(j.id,epoch).then(c=>{if(epoch===boardEpoch&&!boardCounts.has(j.id))boardCounts.set(j.id,c);}).catch(()=>{if(epoch===boardEpoch&&!boardCounts.has(j.id))boardCounts.set(j.id,null);}).finally(()=>{boardActive--;if(epoch===boardEpoch){boardPending.delete(j.id);const c=boardCounts.get(j.id),node=q('[data-count="'+j.id+'"]'),breakdown=q('[data-breakdown="'+j.id+'"]');if(node)showCount(node,c);if(breakdown)breakdown.textContent=c?countLabel(c):'นับไม่ได้ · กดรีเฟรช';}queueBoardCounts();});}}
 async function jobs(more=false){if(boardBusy)return;boardBusy=true;const epoch=++boardEpoch;boardPending.clear();if(!more){cursor=null;boardLimit=12;boardRows.clear();boardCounts.clear();q('#jb-select').innerHTML='<option value="">เลือกงานจากรายการ</option>';}q('#jb-board-summary').textContent='กำลังโหลดรายการงาน…';try{let pages=0,seen=new Set();do{const d=await api('?limit=50&owner_review=1'+(cursor?'&cursor='+encodeURIComponent(cursor):''));if(epoch!==boardEpoch)return;if(!Array.isArray(d.jobs)||!(d.next_cursor===null||typeof d.next_cursor==='string'&&d.next_cursor))throw Error('โหลดงานไม่ครบ · โปรดลองอีกครั้ง');for(const j of d.jobs){if(!candidateRef.test(j.id||''))continue;if(!boardRows.has(j.id)){const o=document.createElement('option');o.value=j.id;o.textContent=(j.public?.title||j.id)+' · '+j.id;q('#jb-select').append(o);}boardRows.set(j.id,j);}cursor=d.next_cursor;if(cursor&&seen.has(cursor))throw Error('โหลดงานไม่ครบ · โปรดลองอีกครั้ง');seen.add(cursor);pages++;}while(cursor&&pages<10);boardBusy=false;renderBoard();}catch(e){boardBusy=false;renderBoard();q('#jb-board-summary').textContent=e.message+' · ข้อมูลที่โหลดแล้วอาจไม่ครบ';}}
-let presentedRefs=null,volumeReview=false;
+let presentedRefs=null,volumeReview=false,thumbPage=0;
+const THUMB_PAGE_SIZE=12;
 function reviseSummary(context){
   const box=q('#jb-revise');
   box.replaceChildren();box.hidden=!context;
@@ -242,7 +266,7 @@ function flowView(stage,scroll=false){
   if(stage==='review')refreshPeople();
   if(scroll)q('#jb-flow').scrollIntoView?.({block:'start'});
 }
-function detailMode(id){if(!q('#jb-overview'))return;delete root.dataset.flow;q('#jb-flow').hidden=true;presentedRefs=null;volumeReview=false;reviseSummary(null);q('#jb-person-query').value='';q('#jb-person-filter').value='all';q('#jb-person-filter').options[1].disabled=true;q('#jb-overview').hidden=!!id;q('#jb-detail-top').hidden=!id;q('#jb-detail-heading').textContent=id?'งาน '+(boardRows.get(id)?.public?.title||id):'';q('#jb-person-nav').hidden=true;q('#jb-start-review').hidden=true;q('#jb-owner-review').hidden=true;boardPeople=[];if(id)flowView('review');}
+function detailMode(id){if(!q('#jb-overview'))return;delete root.dataset.flow;q('#jb-flow').hidden=true;presentedRefs=null;volumeReview=false;thumbPage=0;delete root.dataset.personMode;q('#jb-thumbnail-panel').hidden=true;q('#jb-thumbnail-grid').replaceChildren();reviseSummary(null);q('#jb-person-query').value='';q('#jb-person-filter').value='all';q('#jb-person-filter').options[1].disabled=true;q('#jb-overview').hidden=!!id;q('#jb-detail-top').hidden=!id;q('#jb-detail-heading').textContent=id?'งาน '+(boardRows.get(id)?.public?.title||id):'';q('#jb-person-nav').hidden=true;q('#jb-start-review').hidden=true;q('#jb-owner-review').hidden=true;boardPeople=[];if(id)flowView('review');}
 let reviewJob=null,reviewBusy=false;
 function renderOwnerReview(job){const panel=q('#jb-owner-review');if(!panel)return;reviewJob=job;panel.hidden=!job;if(!job)return;const r=job.owner_review;q('#jb-review-kind').value=r?.kind||'unknown';q('#jb-review-completion').value=r?.completion||'unknown';q('#jb-review-current').textContent=kindLabel(job)+' · '+completionLabel(job);const readable=reviewReadable(job);q('#jb-review-note').textContent=readable?'':'อ่านสถานะไม่สำเร็จ · เปิดงานใหม่ก่อนแก้ไข';q('#jb-review-kind').disabled=!readable;q('#jb-review-completion').disabled=!readable;q('#jb-review-save').disabled=reviewBusy||!readable;panel.open=false;}
 async function saveReview(){if(reviewBusy||!reviewReadable(reviewJob)||reviewJob.id!==entryJob?.id)return;const job=reviewJob,sequence=loadSequence,body={kind:q('#jb-review-kind').value,completion:q('#jb-review-completion').value,expected_revision:job.owner_review?.revision??null};reviewBusy=true;q('#jb-review-save').disabled=true;q('#jb-review-note').textContent='กำลังบันทึก…';try{const res=await fetch(base+'/'+encodeURIComponent(job.id)+'/owner-review',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json',accept:'application/json'},body:JSON.stringify(body)});const data=await res.json();if(!res.ok||data.ok!==true||data.job_id!==job.id||data.owner_review?.kind!==body.kind||data.owner_review?.completion!==body.completion||!data.owner_review?.revision)throw Error(data.error||'review_unconfirmed');const saved={...(boardRows.get(job.id)||job),owner_review:data.owner_review};boardRows.set(job.id,saved);if(sequence===loadSequence){renderOwnerReview(saved);q('#jb-owner-review').open=true;q('#jb-review-note').textContent='บันทึกแล้ว · ไม่เปลี่ยนประกาศ';}}catch(e){if(sequence===loadSequence)q('#jb-review-note').textContent=e.message==='owner_review_conflict'?'มีคนแก้ไขสถานะแล้ว · กลับรายการและเปิดงานใหม่':'ยังยืนยันการบันทึกไม่ได้ · เปิดงานใหม่เพื่อตรวจสอบ';}finally{reviewBusy=false;if(q('#jb-review-save'))q('#jb-review-save').disabled=!reviewReadable(reviewJob);}}
@@ -256,7 +280,47 @@ function allowedPerson(p){
 }
 function adjacentPerson(index,step){for(let n=index+step;n>=0&&n<boardPeople.length;n+=step)if(allowedPerson(boardPeople[n]))return n;return -1;}
 function readyImages(el){for(const img of el.querySelectorAll('img')){img.loading='eager';img.decoding='async';}}
+function renderThumbnails(){
+  const grid=q('#jb-thumbnail-grid'),panel=q('#jb-thumbnail-panel');
+  panel.hidden=!boardPeople.length;
+  if(root.dataset.personMode!=='grid')return;
+  const visible=boardPeople.map((p,i)=>({p,i})).filter(({p})=>allowedPerson(p));
+  const pages=Math.max(1,Math.ceil(visible.length/THUMB_PAGE_SIZE));
+  thumbPage=Math.min(thumbPage,pages-1);
+  const page=visible.slice(thumbPage*THUMB_PAGE_SIZE,(thumbPage+1)*THUMB_PAGE_SIZE);
+  grid.replaceChildren();
+  for(const {p,i} of page){
+    const b=document.createElement('button'),photo=document.createElement('span'),name=document.createElement('strong'),status=document.createElement('small');
+    b.type='button';b.className='jb-thumb';b.dataset.personIndex=String(i);
+    b.setAttribute('aria-current',String(i===personIndex()));
+    photo.className='jb-thumb-photo';
+    // Reuse the authenticated preview from the existing detailed card (including HEIF).
+    const source=p.application.application_kind==='direct_contact'?null:p.element.querySelector('.jb-media img');
+    if(source?.getAttribute('src')){
+      const img=document.createElement('img');img.alt='';img.loading='lazy';img.decoding='async';
+      img.addEventListener('error',()=>{photo.textContent='เปิดรูปในรายละเอียด';});
+      img.src=source.getAttribute('src');photo.append(img);
+    }else photo.textContent='ไม่มีรูปตัวอย่าง';
+    name.textContent=p.label;
+    status.textContent=picked(p)?'✓ ในชุดร่าง':wasPresented(p)?'อยู่ใน Present เดิม':personButton(p)?'พร้อมตรวจ':'ตรวจรายละเอียด';
+    b.append(photo,name,status);b.onclick=()=>visitPerson(i);grid.append(b);
+  }
+  q('#jb-thumb-count').textContent=visible.length?(thumbPage*THUMB_PAGE_SIZE+1)+'–'+(thumbPage*THUMB_PAGE_SIZE+page.length)+' / '+visible.length:'ไม่พบผู้สมัคร';
+  q('#jb-thumb-prev').disabled=thumbPage===0;
+  q('#jb-thumb-next').disabled=thumbPage+1>=pages;
+}
+function showThumbnailGrid(){
+  root.dataset.personMode='grid';
+  // Return to the page containing the currently reviewed person.
+  const visible=boardPeople.map((p,i)=>({p,i})).filter(({p})=>allowedPerson(p));
+  const pos=visible.findIndex(({i})=>i===personIndex());
+  if(pos>=0)thumbPage=Math.floor(pos/THUMB_PAGE_SIZE);
+  for(const p of boardPeople)for(const media of p.element.querySelectorAll('video,audio'))if(!media.paused)media.pause();
+  flowView('review');refreshPeople();
+  q('#jb-person-anchor').scrollIntoView?.({block:'start'});
+}
 function applyPersonFilter(){
+  thumbPage=0;
   const index=personIndex();
   if(index<0||!boardPeople[index]||!allowedPerson(boardPeople[index])){
     q('#jb-person-select').value=String(adjacentPerson(-1,1));
@@ -275,7 +339,7 @@ function refreshPeople(message=''){
     if(chosen)count++;
     select.options[i+1].textContent=(chosen?'✓ ':'')+p.label+(wasPresented(p)?' · อยู่ใน Presentation แล้ว':'');
     select.options[i+1].hidden=!allowedPerson(p);select.options[i+1].disabled=!allowedPerson(p);
-    if(!hide&&index>=0&&root.dataset.flow==='review')readyImages(p.element);
+    if(!hide&&index>=0&&root.dataset.flow==='review'&&root.dataset.personMode==='detail')readyImages(p.element);
   });
   q('#jb-results').toggleAttribute('data-single',!!person);
   q('#jb-person-prev').disabled=adjacentPerson(index,-1)<0;
@@ -289,11 +353,13 @@ function refreshPeople(message=''){
   q('#jb-person-draft').textContent=(volumeReview?'Revise 2 · เพิ่ม ':'ชุดร่าง ')+count+'/12';
   const reason=volumeReview&&wasPresented(person)?'อยู่ในชุดเดิมแล้ว · ไม่ต้องเสนอซ้ำ':button.hidden&&person?(person.application.application_kind==='direct_contact'?'ติดต่อเท่านั้น':qaCandidate(entryJob.id,person.application)?'ข้อมูลทดสอบ':person.application.applicant?.share_profile_consent!==true?'ยังไม่ยินยอมให้เสนอโปรไฟล์':'ยังเพิ่มเข้าชุดไม่ได้'):'';
   q('#jb-person-note').textContent=[person?(index+1)+' / '+boardPeople.length:(boardPeople.some(allowedPerson)?'ดูทั้งหมด':'ไม่พบผู้สมัครตรงตัวกรอง'),message,q('#jb-shortlist-hint')?.textContent.startsWith('บันทึกรายชื่อไม่ได้')?'บันทึกไม่ได้ อย่าเพิ่งรีเฟรช':'',reason||(!chosen&&count>=12?'ชุดเต็ม · เอาออกก่อนเพิ่มคนใหม่':'')].filter(Boolean).join(' · ');
+  renderThumbnails();
 }
 function visitPerson(index,message){
   if(index!==-1&&(!boardPeople[index]||!allowedPerson(boardPeople[index])))return;
-  flowView('review');
+  root.dataset.personMode='detail';
   q('#jb-person-select').value=String(index);
+  flowView('review');
   refreshPeople(message);
   q('#jb-person-anchor').scrollIntoView?.({block:'start'});
 }
@@ -301,7 +367,7 @@ function peopleNav(rows){
   const nav=q('#jb-person-nav');if(!nav)return;
   boardPeople=rows;nav.hidden=!rows.length;
   const jump=q('#jb-start-review');jump.hidden=!rows.length;
-  jump.textContent='ดูทีละคน ('+rows.length+')';
+  jump.textContent='รูปผู้สมัคร ('+rows.length+')';
   const select=q('#jb-person-select');select.replaceChildren();
   const all=document.createElement('option');all.value='-1';all.textContent='ทุกคน / ทุกข้อความ';select.append(all);
   rows.forEach((p,i)=>{
@@ -322,7 +388,7 @@ function peopleNav(rows){
   const focus=new URLSearchParams(location.search).get('application_ref');
   const target=rows.findIndex(p=>p.application.application_ref===focus);
   const first=rows.findIndex(p=>p.application.application_kind!=='direct_contact'&&!qaCandidate(entryJob.id,p.application));
-  select.value=String(target>=0?target:Math.max(0,first));refreshPeople();
+  root.dataset.personMode=target>=0?'detail':'grid';thumbPage=0;select.value=String(target>=0?target:Math.max(0,first));refreshPeople();
 }
 function addPerson(){
   const index=personIndex(),person=boardPeople[index],source=personButton(person);
@@ -434,7 +500,7 @@ if(q('#jb-close'))q('#jb-close').onclick=closeJob;
 if(q('#jb-entry-mode'))q('#jb-entry-mode').onchange=entryHint;if(q('#jb-entry-save'))q('#jb-entry-save').onclick=saveEntry;
 if(q('#jb-overview')){q('#jb-review-save').onclick=saveReview;q('#jb-board-query').oninput=q('#jb-board-filter').onchange=()=>{boardLimit=12;renderBoard()};q('#jb-board-next').onclick=()=>{boardLimit+=12;renderBoard()};q('#jb-back').onclick=()=>{q('#jb-id').value='';q('#jb-select').value='';load();if(boardRows.size)renderBoard();else jobs()};
 // Keep the optional owner panel independent of the standalone entry release.
-q('#jb-results').before(q('#jb-person-anchor'),q('#jb-person-nav'));
+q('#jb-results').before(q('#jb-person-anchor'),q('#jb-person-nav'),q('#jb-thumbnail-panel'));
 q('#jb-detail-top').after(q('#jb-flow'));
 for(const button of q('#jb-flow').querySelectorAll('button'))button.onclick=()=>{
   flowView(button.dataset.jbFlow,true);
@@ -452,7 +518,7 @@ root.addEventListener('mmd-job-board-presentation-state',e=>{
 });
 root.addEventListener('mmd-job-board-volume-review',e=>{
  if(e.detail?.job!==entryJob?.id)return;
- volumeReview=true;reviseSummary(e.detail.context);q('#jb-person-query').value='';q('#jb-person-filter').value='new';flowView('review',true);applyPersonFilter();
+ volumeReview=true;root.dataset.personMode='grid';reviseSummary(e.detail.context);q('#jb-person-query').value='';q('#jb-person-filter').value='new';flowView('review',true);applyPersonFilter();
 });
 const topbar=document.querySelector?.('#mmd-job-board-workspace .mmdop__topbar');
 if(topbar&&typeof ResizeObserver==='function'){
@@ -462,7 +528,10 @@ if(topbar&&typeof ResizeObserver==='function'){
 q('#jb-person-select').onchange=()=>visitPerson(personIndex());
 q('#jb-person-prev').onclick=()=>{const i=adjacentPerson(personIndex(),-1);if(i>=0)visitPerson(i)};
 q('#jb-person-next').onclick=()=>{const i=adjacentPerson(personIndex(),1);if(i>=0)visitPerson(i)};
-q('#jb-start-review').onclick=()=>visitPerson(Math.max(0,personIndex()));
+q('#jb-start-review').onclick=showThumbnailGrid;
+q('#jb-person-grid-back').onclick=showThumbnailGrid;
+q('#jb-thumb-prev').onclick=()=>{if(thumbPage>0){thumbPage--;renderThumbnails()}};
+q('#jb-thumb-next').onclick=()=>{if(!q('#jb-thumb-next').disabled){thumbPage++;renderThumbnails()}};
 q('#jb-person-add').onclick=event=>{if(event.detail<=1)addPerson()};
 q('#jb-person-draft').onclick=()=>{flowView('presentation');const draft=q('#jb-shortlist');draft.scrollIntoView?.({block:'start'});draft.tabIndex=-1;draft.focus({preventScroll:true})};
 root.addEventListener('mmd-job-board-shortlist-changed',()=>refreshPeople());

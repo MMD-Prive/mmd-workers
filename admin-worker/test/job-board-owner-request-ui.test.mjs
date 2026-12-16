@@ -454,7 +454,8 @@ test('existing Presentation starts explicit Vol. 2 review without replacing Vol.
   try{
     const {q}=f;
     assert.equal(q('#jb-review').dataset.flow,'review');
-    assert.equal(q('#jb-results article:not([hidden]) img').loading,'eager');
+    assert.equal(q('#jb-review').dataset.personMode,'grid');
+    assert.equal(q('#jb-results article:not([hidden]) img').loading,'lazy');
     q('[data-jb-shortlist="APP-FIRST"]').click();
     await q('#jb-presentation-open').onclick();
     await until(()=>[...q('#jb-curated-list').querySelectorAll('button')].some(b=>b.textContent==='+ ADD คนใหม่เข้า Vol. 2'));
@@ -471,6 +472,10 @@ test('existing Presentation starts explicit Vol. 2 review without replacing Vol.
     assert.equal(q('[data-jb-shortlist="APP-FIRST"]').getAttribute('aria-pressed'),'false');
     q('#jb-person-query').value='สาม';q('#jb-person-query').dispatchEvent(new f.dom.window.Event('input'));
     assert.equal(q('#jb-person-select').value,'2');
+    assert.equal(q('#jb-thumbnail-grid').childElementCount,1);
+    q('#jb-thumbnail-grid button').click();
+    assert.equal(q('#jb-review').dataset.personMode,'detail');
+    assert.equal(q('#jb-results article:not([hidden]) img').loading,'eager');
     q('#jb-person-add').click();
     assert.equal(q('#jb-shortlist-next').textContent,'ตรวจรูป / เตรียม Presentation Vol. 2');
     await q('#jb-shortlist-next').onclick();
@@ -504,7 +509,7 @@ test('mobile layout keeps the existing three stages and overrides shared workspa
   assert.match(mobile, /\.jb-media>figure:has\(video\).*grid-column:1\/-1/);
   assert.match(mobile, /\.jb-media img\{[^}]*max-height:220px!important;object-fit:contain/);
   assert.match(mobile, /#jb-flow button\{[^}]*min-height:46px!important/);
-  assert.match(mobile, /#jb-person-actions\{grid-template-columns:minmax\(0,1fr\) minmax\(0,2fr\) minmax\(0,1fr\)/);
+  assert.match(mobile, /#jb-person-actions\{grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\) minmax\(0,1.7fr\) minmax\(0,1fr\)/);
   assert.match(html, /reviewObserver\.observe\(q\('#jb-flow'\)\)/);
   assert.match(html, /data-jb-flow="presentation"[^>]*aria-label="Presentation \/ ผลการเลือก"/);
   assert.match(html, /#jb-review\[data-flow\]:not\(\[data-flow="settings"\]\) #jb-detail-top #jb-owner-review\{display:none!important\}/);
@@ -558,4 +563,40 @@ test('HEIC-only and HEIF-only candidates can be added to the draft with consent 
     assert.ok(f.calls.every(c=>c.method==='GET'));
     assert.deepEqual(f.errors,[]);
   }finally{f.dom.window.close()}
+});
+
+test('compact thumbnails paginate, open one applicant, retain ADD status and never preview contact attachments',async()=>{
+  const candidates=Array.from({length:25},(_,i)=>reviewRow(i+1));
+  candidates[13].uploads[0].content_type='image/heic';
+  candidates.push({...reviewRow(26),application_kind:'direct_contact',uploads:[{slot:1,kind:'attachment',content_type:'image/jpeg'}]});
+  const {q,dom,errors,calls}=await fixture({candidatePages:()=>({candidates,next_cursor:null})});
+  try{
+    const grid=q('#jb-thumbnail-grid'),mode=()=>q('#jb-review').dataset.personMode;
+    assert.equal(mode(),'grid');
+    assert.equal(grid.childElementCount,12);
+    assert.equal(q('#jb-thumb-count').textContent,'1–12 / 26');
+    assert.equal(grid.querySelectorAll('img').length,12);
+    assert.equal(grid.querySelector('img').loading,'lazy');
+    q('#jb-thumb-next').click();
+    assert.equal(q('#jb-thumb-count').textContent,'13–24 / 26');
+    assert.match(grid.querySelector('[data-person-index="13"] img').getAttribute('src'),/job-board-preview/);
+    grid.querySelector('[data-person-index="13"]').click();
+    assert.equal(mode(),'detail');
+    assert.equal(q('#jb-results article:not([hidden]) h3').textContent,'Model 14');
+    q('#jb-person-add').click();
+    assert.equal(q('#jb-results article:not([hidden]) h3').textContent,'Model 15');
+    q('#jb-person-grid-back').click();
+    assert.equal(mode(),'grid');
+    assert.equal(q('#jb-thumb-count').textContent,'13–24 / 26');
+    assert.match(grid.querySelector('[data-person-index="13"]').textContent,/✓ ในชุดร่าง/);
+    q('#jb-thumb-next').click();
+    assert.equal(grid.childElementCount,2);
+    assert.equal(grid.querySelector('[data-person-index="25"] img'),null);
+    q('#jb-person-filter').value='draft';
+    q('#jb-person-filter').dispatchEvent(new dom.window.Event('change'));
+    assert.equal(grid.childElementCount,1);
+    assert.match(grid.textContent,/Model 14/);
+    assert.ok(calls.every(c=>c.method==='GET'));
+    assert.deepEqual(errors,[]);
+  }finally{dom.window.close()}
 });
