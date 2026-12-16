@@ -113,7 +113,16 @@ test('automatic preparation receives only Curated-compatible photo slots while o
   ] };
   const response = await fixture({ row }).get(), data = await response.json();
   assert.equal(response.status, 200);
-  assert.deepEqual(data.matches[0].presentation_photo_slots, [1, 4]);
+  assert.deepEqual(data.matches[0].presentation_photo_slots, [1, 2, 4]);
+  assert.deepEqual(data.matches[0].presentation_heic_slots, [2], 'only the verified HEIC slot needs the private preview');
+  for (const content_type of ['image/heic', 'image/heif']) {
+    const source = { ...row, uploads: [{ slot: 2, content_type, sha256: hash }] };
+    assert.deepEqual(matchApplication(source, id, brief).presentation_heic_slots, [2]);
+    source.uploads[0].sha256 = 'invalid';
+    const unverified = matchApplication(source, id, brief);
+    assert.deepEqual(unverified.presentation_photo_slots, []);
+    assert.equal(unverified.presentation_heic_slots, undefined);
+  }
   assert.deepEqual(data.matches[0].media_slots, [1, 2, 3, 4, 5, 6, 7, 9, 10]);
   assert.doesNotMatch(JSON.stringify(data), /secret-|sha256|content_type/);
   assert.deepEqual(matchApplication(application, id, brief).presentation_photo_slots, [], 'legacy untyped media is never auto-approved');
