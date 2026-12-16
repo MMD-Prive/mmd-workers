@@ -35,10 +35,10 @@ const scenes=[
  ['unavailable','smoke','PAYMENT STATUS','Payment Unavailable','เปิดรายการไม่ได้']
 ];
 const focal=['50 18,54 15,51 7,70 48,66 0,72 46,50 6,73 5,54 54,68 13,71 30,69 52,69 52,67 5,69 53,50 30,53 16,67 3,69 49,66 57,69 57,57 52','56 9,54 15,51 7,53 8,67 8,55 7,50 6,73 5,54 54,69 53,73 4,69 56,69 52,69 59,69 53,65 7,55 36,80 0,71 4,58 53,69 57,62 58'];
-const mobile='body{margin:0;background:#101113}main.phone-screen{width:100%;max-width:520px;margin:auto;height:100dvh;overflow-x:hidden}.phone-screen .hero.public-full{min-height:42dvh;height:42dvh}.screen-body{overflow-wrap:anywhere}.screen-body button{width:100%}.screen-body button:disabled{opacity:.6}.panel strong{font-family:var(--latin);font-size:1.5rem}.tagline{padding-bottom:env(safe-area-inset-bottom)}'+focal.map((set,j)=>set.split(',').map((v,i)=>'main[data-world="'+(j?'private':'public')+'"] .s'+(i+1)+'{--focal:'+v.replace(' ','% ')+'%}').join('')).join('');
+const mobile='body{margin:0;background:#101113}main.phone-screen{width:100%;max-width:520px;margin:auto;height:100dvh;overflow-x:hidden}.phone-screen .hero.public-full{min-height:42dvh;height:42dvh}.hero.public-full .logo-line .mmd-mark{position:static;object-position:center;filter:drop-shadow(0 1px 4px #210712)}.hero.public-full .logo-line span{text-shadow:0 1px 4px #210712}.screen-body{overflow-wrap:anywhere}.screen-body button{width:100%}.screen-body input.upload{padding:14px;font:inherit;overflow:hidden;margin:6px 0 10px}.upload::file-selector-button{border:0;border-radius:10px;padding:8px;background:var(--accent);color:var(--button-text);font:inherit;margin-right:10px}.screen-body button:disabled{opacity:.6}.panel strong{font-family:var(--latin);font-size:1.5rem}.tagline{padding-bottom:env(safe-area-inset-bottom)}'+focal.map((set,j)=>set.split(',').map((v,i)=>'main[data-world="'+(j?'private':'public')+'"] .s'+(i+1)+'{--focal:'+v.replace(' ','% ')+'%}').join('')).join('');
 export function script(old){
   // Share the #3577 SDK login, token expiry recovery and verified LIFF start.
-  const shared=old.slice(old.indexOf('function recoveryState'),old.indexOf('  const q=await post('));
+  const shared=old.slice(old.indexOf('function receiptLink'),old.indexOf('function renderPlans'))+old.slice(old.indexOf('function recoveryState'),old.indexOf('  const q=await post('));
   return 'const scenes='+JSON.stringify(scenes)+';\n'+flow.toString().split('/* START */')[1].split('/* END */')[0].replace('/* SDK */',shared+' await quote(); }');
 }
 function flow(){/* START */
@@ -65,7 +65,17 @@ function page(i,message){
   document.querySelector('#heading').textContent=heading;status.textContent=message;main.scrollTop=0;
 }
 function summary(){
- const panel=item(plans,'div','','panel');item(panel,'b',names[code]+' · '+plan.total_years+' ปี'+(plan.bonus_days?' + '+plan.bonus_days+' วัน':''));
+ const panel=item(plans,'div','','panel');
+ if(!pub&&plan.ref){
+  const r=plan.existing_receipt;
+  item(panel,'b',names[code]+' · รายการ QA เดิม');
+  item(panel,'p',(r.total?.startsWith('รวม')?[r.bonus,r.total]:[r.total,r.bonus]).filter(Boolean).join(' · ')||'รอตรวจรายละเอียดเดิม');
+  item(panel,'strong','฿'+r.amount_thb.toLocaleString('en-US'));
+  item(panel,'p','เลขอ้างอิง '+r.ref);
+  if(plan.review_required)item(panel,'p','คงเงื่อนไขตามใบเดิม · งดสร้างรายการซ้ำ');
+  return;
+ }
+ item(panel,'b',names[code]+' · '+plan.total_years+' ปี'+(plan.bonus_days?' + '+plan.bonus_days+' วัน':''));
  item(panel,'p');item(panel,'strong','฿'+plan.amount_thb.toLocaleString('en-US'));
  if(plan.ref)item(panel,'p','เลขอ้างอิง '+plan.ref);
 }
@@ -84,29 +94,92 @@ function choose(){
 }
 function info(i){page(i,'แยกจากรายการสมัครใหม่ · ดูข้อมูลผ่าน Kenji QA');action('กลับไปที่ Kenji',()=>location.assign('/qa/kenji-cta'));action('กลับไปเลือกแพ็กเกจ',choose,'secondary-action')}
 /* SDK */
-function verify(){page(4,'กำลังยืนยันตัวตนผ่าน LINE…');load().catch(e=>{page(6,'กรุณายืนยัน LINE อีกครั้ง');if(isExpired(e))expired();else if(e.message==='QA_HTTP_503'||e.message==='QA_QUOTE'){page(22,'ยังตรวจยอดไม่ได้ · งดสร้างรายการซ้ำ');action('ตรวจรายการอีกครั้ง',verify)}else cancelled()})}
+function verify(){page(4,'กำลังยืนยันตัวตนผ่าน LINE…');load().catch(e=>{page(6,'กรุณายืนยัน LINE อีกครั้ง');if(isExpired(e))expired();else if(e.message==='QA_IDENTITY_MISMATCH'){status.textContent='บัญชี LINE นี้ยังไม่ได้รับอนุญาตสำหรับ QA ครับ';sessionStorage.removeItem(selection);setRecovery(null);action('กลับไปเลือกแพ็กเกจ',choose)}else if(e.message==='QA_HTTP_503'||e.message==='QA_QUOTE'){page(22,'ยังตรวจยอดไม่ได้ · งดสร้างรายการซ้ำ');action('ตรวจรายการอีกครั้ง',verify)}else cancelled()})}
 function body(extra={}){return {id_token:token,...(pub?{world:'public'}:{}),...extra}}
-function validate(p){if(!p||p.package_code!==code||p.amount_thb!==amounts[code]||(p.ref&&!/^QA-[a-f0-9-]{36}$/.test(p.ref)))throw Error('QA_QUOTE');return p}
+function validate(p){if(!p||p.package_code!==code||p.amount_thb!==amounts[code]||(p.ref&&!/^QA-[a-f0-9-]{36}$/.test(p.ref)))throw Error('QA_QUOTE');
+ if(!pub&&p.ref&&(!receiptLink(p)||!Number.isSafeInteger(p.existing_receipt.amount_thb)||p.existing_receipt.amount_thb<=0))throw Error('QA_QUOTE');
+ return p}
 async function quote(){
  const q=await post(root+'/quote',body());if(!q.simulation||q.production_write!==false)throw Error('QA_QUOTE');
  plan=validate(q.plans.find(p=>p.package_code===code));setRecovery(null);sessionStorage.removeItem(selection);recovering=false;
+ if(plan.proof_pending)return pending();
  page(5,'ยืนยันบัญชีทดสอบผ่าน LINE แล้วครับ');summary();action('ตรวจสอบรายการ',review);action('กลับไปเลือกแพ็กเกจ',choose,'secondary-action');
 }
-function review(){
- page(plan.review_required?21:10,plan.review_required?'รายการเดิมมีเงื่อนไขต่างจากปัจจุบัน · งดสร้างรายการซ้ำ':plan.ref?'มีรายการทดสอบเดิมแล้ว · ไม่ต้องโอนซ้ำ':'ตรวจยอดก่อนสร้างรายการจำลอง');
- if(!plan.review_required){summary();action(plan.ref?'เปิดรายการ QA เดิม':'สร้างรายการ Checkout QA',()=>plan.ref?methods():start())}
- else item(plans,'p',plan.ref);
+function pending(){
+ page(17,'ได้รับภาพทดสอบแล้ว · รอตรวจ ไม่ต้องส่งหรือชำระซ้ำ');
+ summary();
+ item(plans,'p','รายการนี้ยังไม่ยืนยันยอดและไม่เพิ่มสิทธิ์สมาชิก');
+ if(!pub)action('ดูใบเดิมแบบอ่านอย่างเดียว',openSaved,'secondary-action');
  action('กลับไปเลือกแพ็กเกจ',choose,'secondary-action');
 }
-async function start(){
- if(busy||plan.ref)return;busy=true;for(const b of plans.querySelectorAll('button'))b.disabled=true;
- try{const r=await post(root+'/start',body({package_code:code}));if(!r.simulation||r.production_write!==false||!r.receipt?.ref)throw Error('QA_CREATE');plan=validate(r.receipt);methods()}
- catch(e){page(isExpired(e)?19:e.message==='QA_HTTP_409'?21:22,'กรุณาตรวจรายการเดิมก่อนดำเนินการต่อ');if(isExpired(e))expired();else action('ตรวจรายการเดิม',verify)}
+function review(){
+ if(plan.proof_pending)return pending();
+ page(plan.review_required?21:10,plan.review_required?'รายการเดิมมีเงื่อนไขต่างจากปัจจุบัน · งดสร้างรายการซ้ำ':plan.ref?'มีรายการทดสอบเดิมแล้ว · ไม่ต้องโอนซ้ำ':'ตรวจยอดก่อนสร้างรายการจำลอง');
+ summary();
+ if(plan.ref)action('เปิดรายการ QA เดิม',()=>pub?methods():openSaved());
+ else if(!plan.review_required)action('สร้างรายการ Checkout QA',start);
+ action('กลับไปเลือกแพ็กเกจ',choose,'secondary-action');
+}
+// #3577 read-only GET rechecks ownership. Render only the projected receipt, never inject HTML.
+async function openSaved(){
+ if(busy||!receiptLink(plan))return;
+ busy=true;for(const b of plans.querySelectorAll('button'))b.disabled=true;
+ try{
+  const r=await fetch(receiptLink(plan),{method:'GET',credentials:'same-origin',redirect:'error',cache:'no-store'});
+  if(!r.ok||!(await r.text()).includes('<code>'+plan.ref+'</code>'))throw Error('QA_RECEIPT');
+  page(10,'ใบรับรายการจำลอง · อ่านอย่างเดียว');summary();
+  if(plan.proof_pending)action('ดูสถานะรอตรวจ',pending);else if(!plan.review_required)action('ดูวิธีชำระจำลอง',methods);
+  action('กลับไปเลือกแพ็กเกจ',choose,'secondary-action');
+ }catch{page(22,'ยังยืนยันเจ้าของรายการเดิมไม่ได้ · งดสร้างรายการซ้ำ');action('ตรวจบัญชีอีกครั้ง',verify)}
  finally{busy=false}
 }
-function methods(){page(11,'รายการจำลองเท่านั้น · ปิดการจ่ายจริง');summary();['PromptPay QR','โอนผ่านธนาคาร','บัตร / PayPal'].forEach((x,i)=>action(x,()=>preview([12,13,15][i]),'method'));action('กลับไปตรวจรายการ',review,'secondary-action')}
-function preview(i){page(i,'ตัวอย่าง QA · ไม่มีการโอนเงินจริง');summary();if(i===13)action('ดูรายละเอียดจำลอง',()=>preview(14));if(i===14)item(plans,'p','บัญชีทดสอบ · ไม่มีเลขสำหรับโอนเงิน');action('ดูขั้นตอนส่งหลักฐาน',()=>previewProof(16));action('กลับ',methods,'secondary-action')}
-function previewProof(i){page(i,'ตัวอย่างหน้าจอเท่านั้น · ไม่มีการรับเงินหรือเปลี่ยนสิทธิ์');summary();if(i===16)action('ดูตัวอย่างสถานะรอตรวจ',()=>previewProof(17));if(i===17){action('ดูตัวอย่างยืนยันยอด',()=>previewProof(18));action('ดูตัวอย่างตรวจอีกครั้ง',()=>previewProof(20),'secondary-action')}action('กลับไปตรวจรายการ',review,'secondary-action')}
+async function start(){
+ if(busy||plan.ref||plan.review_required||plan.proof_pending)return;busy=true;for(const b of plans.querySelectorAll('button'))b.disabled=true;
+ try{const r=await post(root+'/start',body({package_code:code}));if(!r.simulation||r.production_write!==false||!r.receipt?.ref)throw Error('QA_CREATE');plan=validate(r.receipt);methods()}
+ catch(e){page(isExpired(e)?19:e.message==='QA_HTTP_409'?21:22,'กรุณาตรวจรายการเดิมก่อนดำเนินการต่อ');if(isExpired(e)){try{sessionStorage.setItem(selection,code);expired()}catch{action('กลับไปเลือกแพ็กเกจ',choose)}}else action('ตรวจรายการเดิม',verify)}
+ finally{busy=false}
+}
+function methods(){if(plan.proof_pending)return pending();if(plan.review_required||!plan.ref)return review();page(11,'รายการจำลองเท่านั้น · ปิดการจ่ายจริง');summary();['PromptPay QR','โอนผ่านธนาคาร','บัตร / PayPal'].forEach((x,i)=>action(x,()=>preview([12,13,15][i]),'method'));action('กลับไปตรวจรายการ',review,'secondary-action')}
+function preview(i){page(i,'ตัวอย่าง QA · ไม่มีการโอนเงินจริง');summary();if(i===13)action('ดูรายละเอียดจำลอง',()=>preview(14));if(i===14)item(plans,'p','บัญชีทดสอบ · ไม่มีเลขสำหรับโอนเงิน');action('แนบภาพทดสอบ QA',upload);action('กลับ',methods,'secondary-action')}
+function upload(){
+ if(!plan.ref||plan.review_required||plan.proof_pending)return review();
+ page(16,'ใช้ภาพทดสอบเท่านั้น ห้ามส่งสลิปจริงหรือข้อมูลส่วนบุคคล');
+ summary();
+ const label=item(plans,'label','เลือกรูป PNG หรือ JPEG ไม่เกิน 1 MB');
+ const file=item(label,'input','','upload');file.type='file';file.accept='image/png,image/jpeg';
+ const submit=action('ส่งภาพเข้า QA',()=>sendProof(file.files[0]));submit.disabled=true;
+ file.onchange=()=>{
+  const f=file.files[0];
+  submit.disabled=!f||!['image/jpeg','image/png'].includes(f.type)||!f.size||f.size>1048576;
+  status.textContent=submit.disabled?'เลือกภาพ PNG หรือ JPEG ไม่เกิน 1 MB':'ตรวจสอบว่าเป็นภาพจำลองก่อนส่ง เมื่อส่งแล้วจะเปลี่ยนรูปไม่ได้';
+ };
+ action('กลับ',methods,'secondary-action');
+}
+async function sendProof(file){
+ if(!file||busy||!plan.ref||plan.review_required||plan.proof_pending)return;
+ busy=true;for(const b of plans.querySelectorAll('button,input'))b.disabled=true;
+ status.textContent='กำลังบันทึกภาพทดสอบ…';
+ try{
+  const image_base64=await new Promise((ok,fail)=>{
+   const reader=new FileReader();
+   reader.onload=()=>ok(reader.result.split(',')[1]);reader.onerror=reader.onabort=()=>fail(Error('QA_FILE'));
+   reader.readAsDataURL(file);
+  });
+  const r=await post(root+'/proof',body({package_code:code,ref:plan.ref,image_base64}));
+  if(!r.simulation||r.production_write!==false||r.proof_pending!==true||r.ref!==plan.ref)throw Error('QA_PROOF');
+  plan.proof_pending=true;pending();
+ }catch(e){
+  if(isExpired(e)){
+   page(19,'กรุณายืนยัน LINE ใหม่');
+   try{sessionStorage.setItem(selection,code);expired()}catch{action('กลับไปเลือกแพ็กเกจ',choose)}
+  }else if(['QA_FILE','QA_HTTP_400'].includes(e.message)){
+   page(20,'อ่านภาพไม่ได้ กรุณาเลือกไฟล์ทดสอบใหม่');action('เลือกรูปใหม่',upload);
+  }else{
+   page(22,'ยังยืนยันผลรับภาพไม่ได้ กรุณาตรวจรายการเดิมก่อนส่งอีกครั้ง');
+   action('ตรวจสถานะรายการเดิม',verify);
+  }
+ }finally{busy=false}
+}
 let saved;try{saved=sessionStorage.getItem(selection)}catch{}
 if(active.includes(saved)){code=saved;verify()}else if(new URL(location.href).searchParams.has('code')){page(1,'เลือกแพ็กเกจอีกครั้งเพื่อยืนยันรายการ');action('เลือกแพ็กเกจ',choose)}else choose();
 /* END */}

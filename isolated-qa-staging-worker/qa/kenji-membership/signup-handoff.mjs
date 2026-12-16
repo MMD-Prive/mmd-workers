@@ -23,6 +23,102 @@ const headers = {"Cache-Control":"no-store", "Referrer-Policy":"no-referrer", "X
 const json = (body, status=200) => Response.json(body,{status,headers});
 const fail = (status,stage) => json({ok:false,stage,simulation:true,production_write:false},status);
 const enabled = env => env.QA_ENABLED==="true" && env.MY_MMD_QA_MEMBER_SESSION==="true" && env.QA_LIFF_ID===LIFF && env.QA_LINE_CHANNEL_ID===CHANNEL;
+const MAX_IMAGE = 1024*1024, MAX_ENCODED = 4*Math.ceil(MAX_IMAGE/3);
+// Verify the container, including chunk/segment boundaries. Never trust a file
+// extension, accept remote URLs, or render the uploaded bytes as a document.
+function pngImage(b,v){
+  if(v.getUint32(0)!==0x89504e47||v.getUint32(4)!==0x0d0a1a0a)return false;
+  let pixels=false;
+  for(let i=8;i+12<=b.length;){
+    const n=v.getUint32(i),type=v.getUint32(i+4),end=i+8+n;
+    if(end+4>b.length)return false;
+    if(i===8){
+      if(type!==0x49484452||n!==13||!v.getUint32(16)||!v.getUint32(20)||
+        ![1,2,4,8,16].includes(b[24])||![0,2,3,4,6].includes(b[25])||b[26]||b[27]||b[28]>1)return false;
+    }else if(type===0x49484452)return false;
+    let crc=-1;
+    for(let k=i+4;k<end;k++){
+      crc^=b[k];
+      for(let j=0;j<8;j++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);
+    }
+    if((~crc>>>0)!==v.getUint32(end))return false;
+    if(type===0x49444154&&n>0)pixels=true;
+    if(type===0x49454e44)return pixels&&n===0&&end+4===b.length;
+    i=end+4;
+  }
+  return false;
+}
+function jpegImage(b,v){
+  if(v.getUint16(0)!==0xffd8)return false;
+  let frame=false,scan=false,i=2;
+  while(i<b.length-1){
+    if(b[i++]!==255)return false;
+    while(b[i]===255)i++;
+    const tag=b[i++];
+    if(tag===0xd9)return scan&&i===b.length;
+    if(tag===0xd8||!tag||i+2>b.length)return false;
+    const size=v.getUint16(i);
+    if(size<2||i+size>b.length)return false;
+    if([0xc0,0xc1,0xc2].includes(tag)){
+      if(size<11||!v.getUint16(i+3)||!v.getUint16(i+5)||size!==8+3*b[i+7])return false;
+      frame=true;
+    }
+    i+=size;
+    if(tag===0xda){
+      if(!frame||size<8||size!==6+2*b[i-size+2])return false;
+      const start=i;
+      while(i<b.length-1){
+        if(b[i]!==255)i++;
+        else if(b[i+1]===0||(b[i+1]>=0xd0&&b[i+1]<=0xd7))i+=2;
+        else break;
+      }
+      if(i===start)return false;
+      scan=true;
+    }
+  }
+  return false;
+}
+function decodeProof(value){
+  if(typeof value!=="string"||value.length>MAX_ENCODED||value.length%4)return null;
+  let raw;
+  try{raw=atob(value)}catch{return null}
+  if(raw.length<16||raw.length>MAX_IMAGE||btoa(raw)!==value)return null;
+  const bytes=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+  const view=new DataView(bytes.buffer);
+  const mime=pngImage(bytes,view)?"image/png":jpegImage(bytes,view)?"image/jpeg":null;
+  return mime?{bytes,mime}:null;
+}
+// One R2 object is both the immutable evidence and its pending-review lock.
+// Checkout records, memberships and customer notifications are never updated.
+function proofKey(account,plan){
+  return "kenji-membership/proof/v1/"+account.accountKey+"/"+plan.package_code+"/"+plan.ref;
+}
+async function withProof(account,plan){
+  if(!plan.ref)return plan;
+  const entry=await account.storage.head(proofKey(account,plan));
+  if(!entry)return plan;
+  const meta=entry.customMetadata;
+  if(meta?.state!=="pending_review"||meta.ref!==plan.ref||meta.tier!==plan.package_code||
+     meta.amount!==String(plan.existing_receipt?.amount_thb??plan.amount_thb)||
+     !Number.isSafeInteger(entry.size)||entry.size<16||entry.size>MAX_IMAGE)throw Error("invalid QA proof");
+  return {...plan,proof_pending:true};
+}
+async function saveProof(account,plan,input){
+  if(!plan.ref||input.ref!==plan.ref||plan.review_required)return fail(409,"QA_RECEIPT");
+  const image=decodeProof(input.image_base64);
+  if(!image)return fail(400,"QA_IMAGE");
+  if(!plan.proof_pending){
+    const digest=await crypto.subtle.digest("SHA-256",image.bytes);
+    const options={onlyIf:{etagDoesNotMatch:"*"},sha256:digest,
+      httpMetadata:{contentType:image.mime},
+      customMetadata:{state:"pending_review",ref:plan.ref,tier:plan.package_code,amount:String(plan.amount_thb)}};
+    try{await account.storage.put(proofKey(account,plan),image.bytes,options)}
+    catch{/* A lost response is resolved only by readback. Do not retry the write. */}
+    if(!(await withProof(account,plan)).proof_pending)return fail(503,"QA_PROOF");
+  }
+  return json({ok:true,simulation:true,production_write:false,proof_pending:true,ref:plan.ref});
+}
 const business = ["intent","view","world","next","return_to","campaign","t","enroll","pilot","package_code","amount","ref"];
 export function signupEntry(url) {
   if (!["/member/liff","/member/liff/"].includes(url.pathname)) return null;
@@ -90,7 +186,7 @@ const client = [
   "  let j;try{j=await r.json();}catch{throw Error(r.ok?\"QA_RESPONSE\":\"QA_HTTP_\"+r.status);}",
   "  if(!r.ok){",
   "    if(r.status===403&&((path===\"/member/api/liff/start\"&&j?.reason===\"token_expired\")||",
-  "      ([\"/qa/kenji-membership/signup/quote\",\"/qa/kenji-membership/signup/start\"].includes(path)&&j?.stage===\"QA_TOKEN_EXPIRED\")))throw Error(\"QA_TOKEN_EXPIRED\");",
+  "      ([\"/qa/kenji-membership/signup/quote\",\"/qa/kenji-membership/signup/start\",\"/qa/kenji-membership/signup/proof\"].includes(path)&&j?.stage===\"QA_TOKEN_EXPIRED\")))throw Error(\"QA_TOKEN_EXPIRED\");",
   "    if(r.status===403&&path===\"/member/api/liff/start\"&&j?.reason===\"identity_mismatch\")throw Error(\"QA_IDENTITY_MISMATCH\");",
   "    throw Error(\"QA_HTTP_\"+r.status);",
   "  }",
@@ -147,7 +243,8 @@ export async function handleKenjiSignupQa(request,env,{verifyLineToken,verifiedH
   const cta={"/qa/kenji-cta/public-new":"public","/qa/kenji-cta/private-new":"private","/qa/kenji-cta/private-before-line":"private"}[url.pathname];
   if(cta&&!enabled(env))return fail(503,"QA_DISABLED");
   if(cta&&request.method==="GET")return Response.redirect(ORIGIN+ENTRY.replace("private",cta),302);
-  const entry=signupEntry(url), api=[ROOT+"/quote",ROOT+"/start"].includes(url.pathname), js=url.pathname===ROOT+"/client.js";
+  const entry=signupEntry(url), proof=url.pathname===ROOT+"/proof";
+  const api=proof||[ROOT+"/quote",ROOT+"/start"].includes(url.pathname), js=url.pathname===ROOT+"/client.js";
   if(!entry&&!api&&!js)return null;
   if(!enabled(env))return fail(503,"QA_DISABLED");
   if(entry==="invalid")return fail(400,"QA_ENTRY");
@@ -158,9 +255,14 @@ export async function handleKenjiSignupQa(request,env,{verifyLineToken,verifiedH
   if(request.method!=="POST")return fail(405,"QA_METHOD");
   if(url.search||request.headers.get("Origin")!==ORIGIN||!/^application\/json(?:;|$)/i.test(request.headers.get("Content-Type")||""))return fail(403,"QA_ORIGIN");
   let data;
-  try {data=JSON.parse(await readSmallBody(request,8192));}catch{return fail(400,"QA_BODY");}
+  try {data=JSON.parse(await readSmallBody(request,proof?MAX_ENCODED+8192:8192));}catch{return fail(400,"QA_BODY");}
   const start=url.pathname.endsWith("/start");
-  if(!data||typeof data!=="object"||Array.isArray(data)||Object.keys(data).length!==(start?2:1)+(data.world==="public"?1:0)||typeof data.id_token!=="string"||!data.id_token||(start&&!(data.world==="public"?data.package_code==="mmd_member":TIERS.includes(data.package_code))))return fail(400,"QA_INPUT");
+  if(!data||typeof data!=="object"||Array.isArray(data)||
+     Object.keys(data).length!==(proof?4:start?2:1)+(data.world==="public"?1:0)||
+     typeof data.id_token!=="string"||!data.id_token||data.id_token.length>8192||
+     ((start||proof)&&!(data.world==="public"?data.package_code==="mmd_member":TIERS.includes(data.package_code)))||
+     (proof&&(typeof data.ref!=="string"||!RECEIPT_REF.test(data.ref)||typeof data.image_base64!=="string"||
+       !data.image_base64||data.image_base64.length>MAX_ENCODED)))return fail(400,"QA_INPUT");
   try{
     const verified=await verifyLineToken(data.id_token,CHANNEL);
     const subject=typeof verified==="string"?verified:verified?.subject;
@@ -168,13 +270,14 @@ export async function handleKenjiSignupQa(request,env,{verifyLineToken,verifiedH
     if(!subject&&verified?.reason==="token_expired")return fail(403,"QA_TOKEN_EXPIRED");
     const account=await verifiedHomeAccount(request,env);
     if(!subject||!account||account.subject!==subject||!account.accountKey)return fail(403,"QA_ACCOUNT");
-    return await checkout(request,env,account,start?data.package_code:null,data.world==="public");
+    return await checkout(request,env,account,(start||proof)?data.package_code:null,data.world==="public",
+      proof?{ref:data.ref,image_base64:data.image_base64}:null);
   }catch{return fail(503,"QA_CHECKOUT");}
 }
 // Use the exact deployed QA checkout owner and receipt index, not a new payment ledger.
 // Only the existing server-side simulated checkout can create a ref.
 export function makeKenjiSignupCheckout({receiptStoreForAccount,readReceipt,currentSignupOffer,temporaryCheckout,privateCheckoutResponse}){
-  return async (request,env,verified,code,isPublic=false)=>{
+  return async (request,env,verified,code,isPublic=false,proof=null)=>{
     if(!enabled(env)||new URL(request.url).origin!==ORIGIN||request.method!=="POST"||request.headers.get("Origin")!==ORIGIN)return fail(403,"QA_ORIGIN");
     const account=await receiptStoreForAccount(request,env);
     if(!account||account.accountKey!==verified.accountKey||account.subject!==verified.subject)return fail(403,"QA_ACCOUNT");
@@ -189,13 +292,14 @@ export function makeKenjiSignupCheckout({receiptStoreForAccount,readReceipt,curr
         return {key,record};
       };
       let {key,record}=await read();
-      if(code&&!record){
+      if(code&&!record&&!proof){
         const value={packageCode:tier,ref:"QA-"+crypto.randomUUID(),offer:{amountThb:690,totalYears:1,bonusDays:0}};
         await account.storage.put(key,JSON.stringify(value),{onlyIf:{etagDoesNotMatch:"*"},httpMetadata:{contentType:"application/json"}});
         record=(await read()).record;
         if(!record)return fail(503,"QA_CREATE");
       }
-      const plan={package_code:tier,amount_thb:690,total_years:1,bonus_days:0,ref:record?.ref??null,review_required:false};
+      const plan=await withProof(account,{package_code:tier,amount_thb:690,total_years:1,bonus_days:0,ref:record?.ref??null,review_required:false});
+      if(proof)return saveProof(account,plan,proof);
       return json({ok:true,simulation:true,production_write:false,...(code?{receipt:plan}:{plans:[plan]})});
     }
     async function getPlan(tier){
@@ -206,13 +310,15 @@ export function makeKenjiSignupCheckout({receiptStoreForAccount,readReceipt,curr
       const o=record?.offer;
       const review=!!record&&(o?.amountThb!==q.amount_thb||o?.totalYears!==q.total_years||o?.bonusDays!==q.bonus_days);
       const existing = existingSignupReceipt(record,tier);
-      return {package_code:tier,amount_thb:q.amount_thb,total_years:q.total_years,bonus_days:q.bonus_days,
-        ref:existing?.ref??null,review_required:review,existing_receipt:existing};
+      return withProof(account,{package_code:tier,amount_thb:q.amount_thb,total_years:q.total_years,bonus_days:q.bonus_days,
+        ref:existing?.ref??null,review_required:review,existing_receipt:existing});
     }
     if(code===null)return json({ok:true,simulation:true,production_write:false,plans:await Promise.all(TIERS.map(getPlan))});
     if(!TIERS.includes(code))return fail(400,"QA_PACKAGE");
     const plan=await getPlan(code);
     if(plan.review_required)return fail(409,"QA_STALE_RECEIPT");
+    if(proof)return saveProof(account,plan,proof);
+    if(plan.proof_pending)return json({ok:true,simulation:true,production_write:false,receipt:plan});
     const path="/qa/kenji-cta/private-new/checkout/"+code;
     const url=new URL(ORIGIN+path);
     if(!plan.ref){
