@@ -19,7 +19,9 @@ test('v316 configuration pin: locked manifest and drift both prevent POST',async
   assert.equal(pins.archive_sha256,'10c38b779106aa6f2d91f6bbaefb02c3d80c217ba27066e408aaf21c545ae159');
   const m=mock();
   const options={...m.options,config:configurationPin};
-  await assert.rejects(run(pins,options),/release locked/);
+  const locked={...unlocked,release_ready:false};
+  await assert.rejects(run(locked,options),/release locked/);
+  assert.equal(m.posts.length,0,'release_ready=false must prevent POST');
   await assert.rejects(run(unlocked,options),e=>e.code==='ERR_ASSERTION'&&e.expected===configurationPin&&e.actual===config);
   assert.equal(m.posts.length,0);
 });
@@ -51,13 +53,17 @@ test('wrong run, actor, branch, SHA or retry rejected',()=>{
   checkContext(env);
   for(const k of Object.keys(env)) assert.throws(()=>checkContext({...env,[k]:''}));
 });
-test('real manifest locked; invalid gates stop before any request',async()=>{
+test('invalid gates stop before any request regardless of manifest readiness',async()=>{
   validatePins(pins);
   let calls=0;
   const opts={config,approve:async()=>{throw Error('owner denied')},call:()=>calls++};
   for(const value of [false,'true',1,null,undefined])
     await assert.rejects(run({...unlocked,release_ready:value},opts),/release locked/);
-  await assert.rejects(run({...pins,release_ready:true},opts),/operation locked/);
+  for(const operation of ['local_test_only','deploy','',null,undefined]){
+    const wrongOperation={...unlocked,operation};
+    await assert.rejects(run(wrongOperation,opts),/operation locked/);
+    assert.equal(calls,0,'invalid operation must prevent all requests including POST');
+  }
   await assert.rejects(run(unlocked,{...opts,config:null}),/configuration not pinned/);
   await assert.rejects(run(unlocked,opts),/owner denied/);
   for(const patch of [{worker:'other'},{locks:{}},{modules_sha256:{}},{archive_sha256:'bad'}])
