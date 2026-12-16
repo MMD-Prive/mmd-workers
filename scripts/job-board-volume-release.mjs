@@ -1,7 +1,6 @@
 // #3669. Public Access deploys on push. Verify its exact build before staging the other three workers.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {readFileSync} from 'node:fs';
 import {release,validatePlan} from './job-board-coordinated-release.mjs';
 const pins = [
   {
@@ -47,6 +46,9 @@ const pins = [
 ];
 validatePlan(pins);
 const base = '49a10fd5cb411779ee82f07f4c133fea053267ec';
+// Historical #3670 release proves only its reviewed patch. Later UI changes
+// must not enter that pinned artifact or make this check fail on main.
+const reviewed = '596dee443d98cd70f3833b45fb1cd7ea4e52bec7';
 function swap(source, before, after, count=1) {
   const parts = source.split(before);
   assert.equal(parts.length, count+1, 'unexpected anchor count: '+before.slice(0,48));
@@ -56,7 +58,7 @@ function swap(source, before, after, count=1) {
 // Ranges are [old start, old length, new start, new length], one-based lines.
 function hunks(path, ranges) {
   const old = execFileSync('git',['show',base+':'+path],{encoding:'utf8'});
-  const next = readFileSync(path,'utf8');
+  const next = execFileSync('git',['show',reviewed+':'+path],{encoding:'utf8'});
   const lines = (s,i,n) => s.split('\n').slice(i-1,i-1+n).join('\n');
   let proof = old;
   const edits = ranges.map(([a,b,c,d])=>{
