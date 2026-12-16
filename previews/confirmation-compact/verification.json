@@ -1,0 +1,271 @@
+{
+  "code": "2a97ac8b5dc4038256e54b30fbb2011069682472",
+  "base": "377806d730fd229ce30d806906671cfba9a764c4",
+  "source": "Saved Draft bindings and skin, Git Compact footer and merged main runtimes. Local Chrome with synthetic data. No Webflow changes.",
+  "tests": [
+    "✔ Member keeps the original pricing and consent controls, even after a second load (33.498416ms)",
+    "✔ Payment keeps the reason and balance visible, including after a language change (45.221208ms)",
+    "✔ Model keeps the map with job details and updates payout labels on runtime changes (110.179667ms)",
+    "✔ Unrelated pages stay untouched (4.100583ms)"
+  ],
+  "cases": [
+    {
+      "page": "member",
+      "lane": "public",
+      "viewportWidth": 390,
+      "cardLeftAndWidth": [
+        16,
+        358
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "screenshot": "screenshots/public-member-mobile.png",
+      "sha256": "9d1a3b1fec1ea70b1b7e4d1b317def6677ec77417a87689b4d85f1d2c0ff7dcf"
+    },
+    {
+      "page": "member",
+      "lane": "public",
+      "viewportWidth": 1440,
+      "cardLeftAndWidth": [
+        690.03125,
+        549.96875
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "screenshot": "screenshots/public-member-desktop.png",
+      "sha256": "b6c432bea8333058569b27cefe471577e6e2b2ca782da05f7a19b4f3bde3fd62"
+    },
+    {
+      "page": "member",
+      "lane": "public",
+      "viewportWidth": 393,
+      "cardLeftAndWidth": [
+        16,
+        361
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0
+    },
+    {
+      "page": "payment",
+      "lane": "public",
+      "viewportWidth": 390,
+      "cardLeftAndWidth": [
+        16,
+        358
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "screenshot": "screenshots/public-payment-mobile.png",
+      "sha256": "906feb67c6ef8feb10b118a97060261fee620791d44172a3ec30a843bce58281"
+    },
+    {
+      "page": "payment",
+      "lane": "public",
+      "viewportWidth": 1440,
+      "cardLeftAndWidth": [
+        200,
+        544.5
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "screenshot": "screenshots/public-payment-desktop.png",
+      "sha256": "c9f78276d07654f7e7094e753d729f33cfc95d7614ac8d1ce44765aba9ef9150"
+    },
+    {
+      "page": "payment",
+      "lane": "public",
+      "viewportWidth": 393,
+      "cardLeftAndWidth": [
+        16,
+        361
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0
+    },
+    {
+      "page": "model",
+      "lane": "public",
+      "viewportWidth": 390,
+      "cardLeftAndWidth": [
+        16,
+        358
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "screenshot": "screenshots/public-model-mobile.png",
+      "sha256": "2e12388ea37b7f53c5e8628ea29b9583094ae256338a3f8ae67d99b751102043"
+    },
+    {
+      "page": "model",
+      "lane": "public",
+      "viewportWidth": 1440,
+      "cardLeftAndWidth": [
+        200,
+        549.859375
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "screenshot": "screenshots/public-model-desktop.png",
+      "sha256": "f8ff5aaf59acde0fa276aa8da5facf2432bb424238cd17d30caf3ed704957494"
+    },
+    {
+      "page": "model",
+      "lane": "public",
+      "viewportWidth": 393,
+      "cardLeftAndWidth": [
+        16,
+        361
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0
+    },
+    {
+      "page": "member",
+      "lane": "private",
+      "viewportWidth": 390,
+      "cardLeftAndWidth": [
+        16,
+        358
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "screenshot": "screenshots/private-member-mobile.png",
+      "sha256": "f0bb080dbb26eed51dbc19bfebdc7cf7c7996a4de9b6147ff55928acd33d9ec2"
+    },
+    {
+      "page": "member",
+      "lane": "private",
+      "viewportWidth": 1440,
+      "cardLeftAndWidth": [
+        690.03125,
+        549.96875
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "screenshot": "screenshots/private-member-desktop.png",
+      "sha256": "404b4fd11eff68876fc82173b99c2e629a46c58c854daeb4142c210d100d1063"
+    },
+    {
+      "page": "member",
+      "lane": "private",
+      "viewportWidth": 393,
+      "cardLeftAndWidth": [
+        16,
+        361
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0
+    },
+    {
+      "page": "payment",
+      "lane": "private",
+      "viewportWidth": 390,
+      "cardLeftAndWidth": [
+        16,
+        358
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "screenshot": "screenshots/private-payment-mobile.png",
+      "sha256": "1b7bd38e83eb75b26b4c3f4fc7260105056e7c23e700f2f7a6f71f3e052f4e50"
+    },
+    {
+      "page": "payment",
+      "lane": "private",
+      "viewportWidth": 1440,
+      "cardLeftAndWidth": [
+        200,
+        544.5
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "screenshot": "screenshots/private-payment-desktop.png",
+      "sha256": "9616448d8956a549b8a099899323e67a7b8fe11dddc6897e1d85bbae7cde9d26"
+    },
+    {
+      "page": "payment",
+      "lane": "private",
+      "viewportWidth": 393,
+      "cardLeftAndWidth": [
+        16,
+        361
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0
+    },
+    {
+      "page": "model",
+      "lane": "private",
+      "viewportWidth": 390,
+      "cardLeftAndWidth": [
+        16,
+        358
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "screenshot": "screenshots/private-model-mobile.png",
+      "sha256": "9da84963ac22d6cea9d96961b0768ed1af1fc44a89dfabdf18b1c816958b915f"
+    },
+    {
+      "page": "model",
+      "lane": "private",
+      "viewportWidth": 1440,
+      "cardLeftAndWidth": [
+        200,
+        549.859375
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "screenshot": "screenshots/private-model-desktop.png",
+      "sha256": "840607fb2e532e547483763cd489f0f214b4ef0cb555223e22185674d018e454"
+    },
+    {
+      "page": "model",
+      "lane": "private",
+      "viewportWidth": 393,
+      "cardLeftAndWidth": [
+        16,
+        361
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0
+    }
+  ]
+}
