@@ -222,9 +222,9 @@
   progress.before(layout);
 
   const quoteCopy = {
-    th: {summary:"สรุปยอดชำระ",job:"รายละเอียดงาน",details:"ดูรายละเอียดราคา",name:"ชื่อลูกค้า",format:"ประเภทงาน",options:"บริการเสริม",before:"ราคาก่อนลด",after:"ราคาหลังลด",net:"ยอดสุทธิ",discount:"ส่วนลด",travel:"ค่าเดินทาง",included:"รวมในยอดสุทธิแล้ว",deposit:"มัดจำที่ตกลง",due:"ยอดที่ต้องชำระครั้งนี้",remaining:"ยอดคงเหลือ",collection:"กำหนดชำระยอดคงเหลือ",end:"เมื่อจบงาน",start:"ก่อนเริ่มงาน",date:"วันและเวลา",venue:"สถานที่",reason:"รายละเอียดส่วนลด",service:"ค่าบริการ"},
-    en: {summary:"Payment summary",job:"Job details",details:"View price breakdown",name:"Client",format:"Job type",options:"Add-ons",before:"Before discount",after:"After discount",net:"Total",discount:"Discount",travel:"Travel",included:"Included in total",deposit:"Agreed deposit",due:"Due for this payment",remaining:"Balance",collection:"Balance due",end:"After the job",start:"Before work starts",date:"Date and time",venue:"Location",reason:"Discount details",service:"Service"},
-    zh: {summary:"付款摘要",job:"工作详情",details:"查看价格明细",name:"客户",format:"工作类型",options:"附加服务",before:"优惠前金额",after:"优惠后金额",net:"总额",discount:"优惠",travel:"交通费",included:"已计入总额",deposit:"约定订金",due:"本次应付",remaining:"剩余款项",collection:"剩余款项支付时间",end:"工作结束后",start:"工作开始前",date:"日期和时间",venue:"地点",reason:"优惠详情",service:"服务费"}
+    th: {summary:"สรุปยอดชำระ",job:"รายละเอียดงาน",details:"ดูรายละเอียดราคา",name:"ชื่อลูกค้า",format:"ประเภทงาน",options:"บริการเสริม",before:"ราคาก่อนลด",after:"ราคาหลังลด",net:"ยอดสุทธิ",discount:"ส่วนลด",noDiscount:"ไม่มีส่วนลด",travel:"ค่าเดินทาง",included:"รวมในยอดสุทธิแล้ว",deposit:"มัดจำที่ตกลง",due:"ยอดที่ต้องชำระครั้งนี้",remaining:"ยอดคงเหลือ",collection:"กำหนดชำระยอดคงเหลือ",end:"เมื่อจบงาน",start:"ก่อนเริ่มงาน",date:"วันและเวลา",venue:"สถานที่",reason:"รายละเอียดส่วนลด",service:"ค่าบริการ"},
+    en: {summary:"Payment summary",job:"Job details",details:"View price breakdown",name:"Client",format:"Job type",options:"Add-ons",before:"Before discount",after:"After discount",net:"Total",discount:"Discount",noDiscount:"No discount",travel:"Travel",included:"Included in total",deposit:"Agreed deposit",due:"Due for this payment",remaining:"Balance",collection:"Balance due",end:"After the job",start:"Before work starts",date:"Date and time",venue:"Location",reason:"Discount details",service:"Service"},
+    zh: {summary:"付款摘要",job:"工作详情",details:"查看价格明细",name:"客户",format:"工作类型",options:"附加服务",before:"优惠前金额",after:"优惠后金额",net:"总额",discount:"优惠",noDiscount:"无优惠",travel:"交通费",included:"已计入总额",deposit:"约定订金",due:"本次应付",remaining:"剩余款项",collection:"剩余款项支付时间",end:"工作结束后",start:"工作开始前",date:"日期和时间",venue:"地点",reason:"优惠详情",service:"服务费"}
   };
   const jobLabels = {
     dining: ["รับประทานอาหาร", "Dining", "用餐"], event: ["อีเวนต์", "Event", "活动"], party: ["ปาร์ตี้", "Party", "派对"],
@@ -297,13 +297,16 @@
     }
 
     const net = billing.total_thb ?? pricing.net_price_thb;
-    const discounted = validMoney(billing.original_price_thb) && billing.discount_thb > 0;
-    if (discounted) {
-      // When travel is charged separately, compare prices on the same basis.
-      const before = billing.original_price_thb + (billing.travel_treatment === "added" ? billing.travel_fee_thb : 0);
-      cashRow(coverRows, labels.before, before);
-      row(coverRows, labels.discount, "−" + money(billing.discount_thb));
-    }
+    const discount = billing.discount_thb ?? pricing.discount_thb;
+    const discounted = validMoney(discount) && discount > 0;
+    // Only the billing service price needs separately added travel.
+    const travel = billing.travel_treatment === "added" ? billing.travel_fee_thb : 0;
+    const before = validMoney(billing.original_price_thb) && validMoney(travel)
+      ? billing.original_price_thb + travel : pricing.full_price_thb;
+    const noDiscount = discount === 0 || (discount == null && validMoney(net) && net === before);
+    cashRow(coverRows, labels.before, before ?? (noDiscount ? net : undefined));
+    if (discounted) row(coverRows, labels.discount, "−" + money(discount));
+    else if (noDiscount) row(coverRows, labels.discount, labels.noDiscount);
     cashRow(coverRows, discounted ? labels.after : labels.net, net, true);
 
     if (terms && validMoney(terms.deposit_amount_thb)) {

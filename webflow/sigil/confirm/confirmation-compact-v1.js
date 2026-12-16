@@ -109,7 +109,8 @@ html body #mmd-model-confirm-v15[data-confirm-surface] .mm15__wrap{display:grid!
 html body #mmd-model-confirm-v15[data-confirm-surface] .mm15__wrap>:is(header,.mm15__intro,nav){grid-column:1/-1}
 html body #mmd-model-confirm-v15[data-confirm-surface] .mm15__wrap>.mm15__confirm{padding:24px!important}
 }
-html body #mmd-model-confirm-v15[data-confirm-surface] [data-m-payout-breakdown-rows]>div:has(.rate-info)>strong{display:none!important}
+html body #mmd-model-confirm-v15[data-confirm-surface] [data-m-payout-breakdown-rows]>div:has(.rate-info)>strong{white-space:nowrap;color:#fff8ee}
+html body #mmd-model-confirm-v15[data-confirm-surface] [data-m-payout-breakdown-rows]>div:has(.rate-info)>strong::before{content:"สุทธิ ";font-size:13px;font-weight:400;color:#ddcaa3}
 html body #mmd-model-confirm-v15[data-confirm-surface] [data-m-payout-breakdown-rows]>div:has(.rate-info)>span{color:#e3bd7c;font-size:14px}
 html body #mmd-model-confirm-v15[data-confirm-surface] [data-m-payout-breakdown-rows]>div:has(.rate-info)>small{display:none!important}
 html body #mmd-model-confirm-v15[data-confirm-surface] [data-mmd-model-work-nav]{grid-column:1/-1}

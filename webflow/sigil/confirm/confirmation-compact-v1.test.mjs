@@ -85,3 +85,23 @@ test('Unrelated pages stay untouched', t => {
   load();
   assert.equal(document.querySelector('style, details'), null);
 });
+
+test('Model keeps each runtime net visible next to its rate and adjustment', async t => {
+  const { document, load, tick } = preview(t, 'job-model',
+    '<main id="mmd-model-confirm-v15" data-confirm-surface="private"><section data-m-payout-breakdown-rows>' +
+    '<div><span>PN</span><strong>3,500 THB</strong><small>4,000 THB · ปรับ −500 THB</small></div>' +
+    '<div><span>Extra</span><strong>2,500 THB</strong><small>2,000 THB · ปรับ +500 THB</small></div>' +
+    '</section></main>');
+  const nets = [...document.querySelectorAll('strong')];
+  load();
+  await tick();
+  for (const surface of ['private', 'curated']) {
+    document.querySelector('main').dataset.confirmSurface = surface;
+    assert.equal(document.querySelectorAll('.rate-info').length, 2);
+    for (const net of nets) {
+      assert.ok(net.isConnected);
+      assert.notEqual(document.defaultView.getComputedStyle(net).display, 'none');
+    }
+    assert.deepEqual(nets.map(el => el.textContent), ['3,500 THB', '2,500 THB']);
+  }
+});

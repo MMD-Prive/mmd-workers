@@ -145,3 +145,32 @@ for (const deposit of [0, 900]) {
     assert.deepEqual(ui.navigation, []);
   });
 }
+
+test("Member keeps a zero discount visible without a stale promo label or reason", async t => {
+  for (const pricing of [
+    { full_price_thb: 10000, net_price_thb: 10000, discount_thb: 0 },
+    { net_price_thb: 10000, discount_thb: 0 },
+    { full_price_thb: 10000, net_price_thb: 10000 }
+  ]) {
+    const { w } = await setup(t, { details: { pricing: {
+      ...pricing, discount_mode: "percent", discount_kind: "promotion", discount_reason: "old"
+    } } });
+    const q = attr => w.document.querySelector("[data-c-" + attr + "]");
+    assert.equal(q("full").textContent, "฿10,000");
+    assert.equal(q("full").parentElement.hidden, false);
+    assert.equal(q("discount").parentElement.hidden, false);
+    assert.equal(q("discount").parentElement.querySelector("span").textContent, "ส่วนลด");
+    assert.equal(q("discount").textContent, "ไม่มีส่วนลด");
+    assert.equal(q("discount-note").hidden, true);
+    assert.equal(q("net").textContent, "฿10,000");
+  }
+});
+
+test("Member preserves percentage, reason and before price and never treats missing data as zero", async t => {
+  const { w } = await setup(t, { details: { pricing: { full_price_thb: 10000, net_price_thb: 8000,
+    discount_thb: 2000, discount_percent: 20, discount_mode: "percent", discount_reason: "Promo" } } });
+  assert.equal(w.document.querySelector("[data-c-discount]").textContent, "20% · -฿2,000");
+  assert.equal(w.document.querySelector("[data-c-discount-note]").textContent, "Promo");
+  const empty = await setup(t, { details: { pricing: { net_price_thb: 8000 } } });
+  assert.equal(empty.w.document.querySelector("[data-c-discount]").textContent, "—");
+});
