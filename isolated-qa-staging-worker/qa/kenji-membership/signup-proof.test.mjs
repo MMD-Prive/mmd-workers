@@ -145,7 +145,7 @@ test('served mobile client submits one synthetic image, returning via LINE resto
  }
  const els={},select=k=>els[k]??=new Element(),plans=select('#signup-plans');
  const tick=()=>new Promise(r=>setImmediate(r));
- const click=async label=>{const b=plans.children.find(n=>n.textContent===label);assert.ok(b&&!b.disabled,label);b.onclick();await tick()};
+ const click=async label=>{const b=plans.children.find(n=>n.textContent===label);assert.ok(b&&!b.disabled,label);b.onclick();await tick();for(let i=0;i<200&&select('main').dataset.step===4;i++)await new Promise(r=>setTimeout(r,5))};
  const boot=()=>vm.runInNewContext(js,{URL,location:{origin,href:origin},
    sessionStorage:{getItem(){},setItem(){},removeItem(){}},
    document:{querySelector:select,createElement:tag=>Object.assign(new Element(),{tag})},
