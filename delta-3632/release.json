@@ -1,7 +1,7 @@
 {
   "worker": "admin-worker",
   "operation": "upload-only",
-  "release_ready": false,
+  "release_ready": true,
   "source_base_sha": "f59f9aa607b7e96fd3c749e1f36864d916c1e7eb",
   "source_merge_sha": "f06c06cc8123aa07ef8a96287a6356fed6437dff",
   "qa_source_sha": "f06c06cc8123aa07ef8a96287a6356fed6437dff",
