@@ -1,4 +1,4 @@
-import {homeView} from '../qa/kenji-membership/home-grants.mjs';
+import {homeView} from './home-grants.mjs';
 import {discoveryNextVer} from './discovery-next-ver.mjs';
 import {personalMainAccess} from './personal-main-access-qa.mjs';
 import {digests,localFiles,reviewHeroAssets,memberCardAssets} from './next-lv-assets.mjs';

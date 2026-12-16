@@ -143,8 +143,14 @@
   {
    "name": "hardlock-home.mjs",
    "source": "next-lv/hardlock-home.mjs",
-   "sha256": "6096099db7bb3a063f19580814f430214e98abb90fd3f271599bd403be6a3829",
-   "bytes": 18125
+   "sha256": "79733988dbf33f12724cc38aaf5baf60f9c2f4afe76916fec16e0ee3ad1ceb12",
+   "bytes": 18591
+  },
+  {
+   "name": "home-grants.mjs",
+   "source": "qa/kenji-membership/home-grants.mjs",
+   "sha256": "99e9afb36e6e82dbafad8407ed1be7aeea46a6fa7ddd589678d03397213ef66e",
+   "bytes": 5286
   },
   {
    "name": "home-session-audit.mjs",
