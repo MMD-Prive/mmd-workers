@@ -3,7 +3,7 @@ export async function runSignupContracts({handleKenjiSignupQa,makeKenjiSignupChe
   const origin="https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev";
   const root="/qa/kenji-membership/signup";
   const env={QA_ENABLED:"true",MY_MMD_QA_MEMBER_SESSION:"true",QA_LIFF_ID:"2012247942-w3oDpgpB",QA_LINE_CHANNEL_ID:"2012247942"};
-  const a={accountKey:"fixture-a",subject:"subject-a"}, b={accountKey:"fixture-b",subject:"subject-b"};
+  const a={accountKey:"fixture-a",subject:"subject-a",storage:{head:async()=>null}}, b={accountKey:"fixture-b",subject:"subject-b",storage:{head:async()=>null}};
   let creates=0;
   const records=new Map();
   const refFor=n=>"QA-00000000-0000-4000-8000-"+String(n).padStart(12,"0");

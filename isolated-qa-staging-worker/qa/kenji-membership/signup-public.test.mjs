@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {handleKenjiSignupQa,makeKenjiSignupCheckout} from './signup-handoff.mjs';
 const origin='https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev';
 const env={QA_ENABLED:'true',MY_MMD_QA_MEMBER_SESSION:'true',QA_LIFF_ID:'2012247942-w3oDpgpB',QA_LINE_CHANNEL_ID:'2012247942'};
-const records=new Map(),storage={async put(key,value,opts){
+const records=new Map(),storage={async head(){return null},async put(key,value,opts){
  assert.equal(opts.onlyIf.etagDoesNotMatch,'*');
  if(records.has(key))return null;
  records.set(key,JSON.parse(value));return true;
