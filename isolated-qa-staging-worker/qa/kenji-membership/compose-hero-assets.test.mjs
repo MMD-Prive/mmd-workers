@@ -20,7 +20,7 @@ assert.equal(response.status,200);
 const client = await response.text();
 
 function render(source,world) {
-  const node = () => ({append(){},setAttribute(){},replaceChildren(){},dataset:{world,mode:'signup'}});
+  const node = () => ({append(child){child.parent=this},setAttribute(){},replaceChildren(){},dataset:{world,mode:'signup'}});
   const photos = [];
   const document = {querySelector:node,createElement(tag){
     const element=node();
@@ -57,7 +57,10 @@ test('offline QA composer and emitted client across both worlds', async t=>{
   const {delta,pending,audit} = await buildHeroBundle();
   assert.deepEqual(Object.keys(delta),[name]);
   assert.deepEqual(pending,['01','16','17','18','19']);
-  assert.equal(requested.length,4); // 04 and 07 reuse one approved URL
+  assert.equal(new Set(requested).size,5);
+  assert.ok(requested.some(url=>url.endsWith('/6b2237e416319844ae248e56_exec-1a1f0968-96b5-4330-b314-3584c18f1e52.webp')));
+  assert.ok(requested.some(url=>url.endsWith('/6abd6e9ff9c55894ff3cc3ed_Tell%20Boss.webp')));
+  assert.ok(requested.some(url=>url.endsWith('/6b1d410ee14c51c002a8bc72_bc-first-look-hiro-261212-v2.webp')));
   assert.equal(audit.length,5);
   const dir = await mkdtemp(join(tmpdir(),'kenji-qa-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -76,7 +79,9 @@ test('offline QA composer and emitted client across both worlds', async t=>{
         assert.equal(asset.status,200);
         assert.equal(asset.headers.get('Content-Type'),i===2?'image/png':'image/webp');
         assert.equal(Buffer.from(await asset.arrayBuffer()).toString('base64'),i===2?png:webp);
+        assert.equal(img.parent.className.includes(' wide'), i===4 || i===8);
         img.onerror();
+        assert.ok(!img.parent.className.includes(' wide'));
         assert.equal(img.onerror,null);
       }
       assert.equal(img.src,original,world+' '+i);

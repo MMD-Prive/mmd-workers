@@ -5,7 +5,8 @@ import {execFileSync} from 'node:child_process';
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const target = 'signup-screens22.mjs';
-const baseline = 'd8098ab07bbd43e31389541923e19af023a177a166da854a957b12792727cb80';
+// Reviewed v312 renderer, including its same-origin Webflow mobile assets.
+const baseline = 'b387a9157d0ffad632f6764fce211b98e48ee114875ea30470a8bd8162345e1d';
 const slot = 'const heroBundle = {"files":{},"data":{}};';
 const mapUrl = new URL('../../../docs/design/liff-payment-2027-hero-assets.json', import.meta.url);
 const cdn = 'https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/';
@@ -49,10 +50,12 @@ async function download(src) {
 
 export async function composeHeroDelta(modules) {
   if (sha(modules[target] ?? '') !== baseline) throw Error('QA renderer drift: review the live diff first');
-  return buildHeroBundle();
+  const line = modules[target].split('\n').find(line=>line.startsWith('const heroBundle = '));
+  const current = JSON.parse(line.slice('const heroBundle = '.length,-1));
+  return buildHeroBundle(current);
 }
 
-export async function buildHeroBundle() {
+export async function buildHeroBundle(current) {
   const original = await readFile(new URL(target, import.meta.url),'utf8');
   if (original.split(slot).length !== 2) throw Error('Expected one QA hero slot');
   const raw = await readFile(mapUrl,'utf8');
@@ -63,6 +66,18 @@ export async function buildHeroBundle() {
     const rows = map.assets.filter(row => row.screen === id);
     const expected = id === '08' ? 'existing-screen' : worlds[0];
     if (rows.length !== 1 || rows[0].world !== expected) throw Error('Check audience '+id);
+    // Refresh only 04 and 08. In particular, 07 used to share 04's image.
+    if (current && id !== '04' && id !== '08') {
+      for (const world of worlds) {
+        const key = id+'-'+world, name = current.files[key], path = 'assets/hero/'+name;
+        const bytes = Buffer.from(current.data[path],'base64');
+        if (sha(bytes) !== name.split('.')[0]) throw Error('Stale QA asset '+key);
+        files[key] = name;
+        data[path] = current.data[path];
+        audit.push({id,worlds:[world],preserved:true,sha256:sha(bytes),size:bytes.length});
+      }
+      continue;
+    }
     const {src} = rows[0];
     if (!cache.has(src)) cache.set(src, await download(src));
     const {name,bytes,dimensions,digest} = cache.get(src);
