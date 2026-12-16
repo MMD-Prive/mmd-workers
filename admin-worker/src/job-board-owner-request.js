@@ -1,7 +1,7 @@
 // Attached to the existing authenticated Job Board; the same Curated Selection record is managed in this job.
 import { applicantMatchingScript } from './applicant-matching-page.js';
 export function jobBoardOwnerRequest() {
-  return `<details id="jb-owner-request" class="jb-extra" hidden>
+  return `<details id="jb-owner-request" data-jb-owner-panel class="jb-extra" hidden>
 <style>
 #jb-owner-request,#jb-shortlist,#jb-reserves{box-sizing:border-box;margin:14px 0;padding:12px;border:1px solid #ded4c4;border-radius:12px;color:#26201c;background:#faf6ed;overflow-wrap:anywhere}
 #jb-owner-request,#jb-curated-list,#jb-reserves{scroll-margin-top:100px}
