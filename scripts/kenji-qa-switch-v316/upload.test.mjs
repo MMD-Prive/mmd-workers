@@ -75,9 +75,32 @@ test('only one POST to strict staging versions; no traffic writes or retry',asyn
   const call=transport('mock',async()=>{calls++;throw Error('unknown outcome')});
   for(const path of [paths.active,paths.settings,paths.list,paths.upload.replace('mmd-isolated-qa-staging','other')])
     await assert.rejects(call(path,'POST',new FormData()));
-  await assert.rejects(call(paths.upload,'POST',new FormData()),/unknown outcome/);
+  await assert.rejects(call(paths.upload,'POST',new FormData()),/transport_error/);
   await assert.rejects(call(paths.upload,'POST',new FormData()));
   assert.equal(calls,1);
+});
+const sensitive='MOCK_PRIVATE_DO_NOT_LOG';
+const failures=[
+  ['timeout',()=>{throw new DOMException(sensitive,'TimeoutError')},{kind:'timeout'}],
+  ['network',()=>{throw Error(sensitive)},{kind:'transport_error'}],
+  ['denied',()=>Response.json({success:false,errors:[{code:10000,message:sensitive},{code:sensitive}]},{status:403}),
+    {kind:'http_error',http_status:403,api_codes:[10000]}],
+  ['html',()=>new Response(sensitive,{status:502}),{kind:'http_error',http_status:502}],
+  ['api',()=>Response.json({success:false,errors:[{code:123,message:sensitive}]}),
+    {kind:'api_error',http_status:200,api_codes:[123]}],
+  ['bad-json',()=>new Response(sensitive),{kind:'invalid_response',http_status:200}],
+  ['bad-envelope',()=>Response.json({result:{id:next}}),{kind:'invalid_response',http_status:200}]
+];
+for(const [name,reply,details] of failures)test('safe transport diagnostic: '+name,async()=>{
+  let count=0;
+  const call=transport(sensitive,async()=>{count++;return reply()});
+  await assert.rejects(call(paths.upload,'POST',new FormData()),e=>{
+    assert.deepEqual(e.details,details);
+    assert(!String(e).includes(sensitive));
+    return true;
+  });
+  await assert.rejects(call(paths.upload,'POST',new FormData()));
+  assert.equal(count,1);
 });
 const tag='b'.repeat(32);
 function mock(base={},fault='',v=version,s=settings){
@@ -93,7 +116,11 @@ function mock(base={},fault='',v=version,s=settings){
     const ok=result=>Response.json({success:true,result});
     if(method==='POST'){
       posts.push(body);latest=next;
-      if(fault==='timeout')throw Error('timeout');
+      const failure=failures.find(([name])=>name===fault);
+      if(failure)return failure[1]();
+      if(fault==='missing-id')return ok({});
+      if(fault==='bad-id')return ok({id:sensitive});
+      if(fault==='same-id')return ok({id});
       return ok({id:next});
     }
     if(path===paths.scripts)return ok([{id:pins.worker,tag}]);
@@ -138,16 +165,29 @@ for(const kind of ['missing','wrong','multiple','runtime','direct','worker-last'
 const dir=process.env.QA_V316_FIXTURES;
 if(dir){
   const base=Object.assign({},...Array.from({length:9},(_,i)=>JSON.parse(readFileSync(join(dir,'part'+i+'.json')))));
-  for(const fault of ['success','timeout','readback','after-routing','after-binding'])test('offline v316 '+fault,async()=>{
+  const expected=new Map(failures.map(([name,,details])=>[name,{phase:'upload',...details}]));
+  for(const fault of ['missing-id','bad-id','same-id'])
+    expected.set(fault,{phase:'version_id',kind:'invalid_version_id'});
+  for(const [fault,phase] of Object.entries({readback:'readback_hash','after-routing':'readback_assets','after-binding':'readback_config'}))
+    expected.set(fault,{phase,kind:'check_failed'});
+  for(const fault of ['success',...expected.keys()])test('offline v316 '+fault,async()=>{
     const m=mock(base,fault);
     const result=run(unlocked,m.options);
     if(fault==='success'){
       await result;
       assert.equal(m.receipts.at(-1),'modules-config-verified-asset-bytes-unproven-not-promoted');
       assert.equal(m.records.at(-1).asset_config_verified,true);
+      assert.equal(m.records.at(-1).archive_sha256,pins.archive_sha256);
+      assert.equal(m.records.at(-1).diagnostic,undefined);
     }else{
       await assert.rejects(result);
-      assert.equal(m.receipts.at(-1),fault==='timeout'?'attempting-no-retry':'uploaded-unverified');
+      const last=m.records.at(-1);
+      const known=expected.get(fault).phase.startsWith('readback_');
+      assert.equal(last.status,known?'uploaded-unverified':'attempting-no-retry');
+      assert.equal(last.version,known?next:undefined);
+      assert.equal(last.asset_config_verified,false);
+      assert.deepEqual(last.diagnostic,expected.get(fault));
+      assert(!JSON.stringify(m.records).includes(sensitive));
     }
     assert.equal(m.posts.length,1);
     assert.equal(m.records.at(-1).asset_bytes_verified,false);

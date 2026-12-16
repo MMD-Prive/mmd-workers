@@ -46,6 +46,16 @@ export const paths={
   bundle:(tag,id)=>root+'/workers/'+tag+'/versions/'+id+'?include=modules,sourcemaps',
   upload:script+'/versions?bindings_inherit=strict'
 };
+// Never persist thrown messages, headers, request data or provider response bodies.
+class RequestFailure extends Error {
+  constructor(kind,status,errors){
+    super(kind);
+    this.details={kind};
+    if(Number.isInteger(status)&&status>=100&&status<=599)this.details.http_status=status;
+    if(Array.isArray(errors))this.details.api_codes=errors.map(e=>e?.code)
+      .filter(n=>Number.isSafeInteger(n)&&n>0&&n<=99999999).slice(0,5);
+  }
+}
 export function transport(token,request){
   assert(token);
   let attempted=false;
@@ -58,11 +68,20 @@ export function transport(token,request){
       assert(!attempted&&method==='POST'&&path===paths.upload&&body instanceof FormData);
       attempted=true;
     }
-    const response=await request('https://api.cloudflare.com/client/v4'+path,{
-      method,body,redirect:'error',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(55000)
-    });
-    assert(response.ok);
-    const data=await response.json();assert.equal(data.success,true);return data.result;
+    let response,data;
+    try {
+      response=await request('https://api.cloudflare.com/client/v4'+path,{
+        method,body,redirect:'error',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(55000)
+      });
+    } catch(e){
+      throw new RequestFailure(e?.name==='TimeoutError'?'timeout':'transport_error');
+    }
+    try { data=await response.json(); }
+    catch { throw new RequestFailure(response.ok?'invalid_response':'http_error',response.status); }
+    if(!response.ok||data?.success===false)
+      throw new RequestFailure(response.ok?'api_error':'http_error',response.status,data?.errors);
+    if(data?.success!==true)throw new RequestFailure('invalid_response',response.status);
+    return data.result;
   };
 }
 export function checkContext(e){
@@ -165,15 +184,36 @@ export async function run(p,{call,approve,save,config}){
     keep_assets:true,asset_bytes_verified:false,asset_config_verified:false};
   const stage=status=>save({...receipt,status});
   stage('attempting-no-retry');
-  const uploaded=await call(paths.upload,'POST',form);
-  assert.match(uploaded.id,uuid);assert.notEqual(uploaded.id,id);
-  receipt.version=uploaded.id;stage('uploaded-unverified');
-  const next=await verifyConfig(uploaded.id);
-  assert.equal(next.annotations?.['workers/message'],message);
-  const after=decode(checkBundle(await call(paths.bundle(tag,uploaded.id))),uploaded.id,p,p.modules_sha256);
-  receipt.archive_sha256=sha(JSON.stringify(after));
-  assert.equal(receipt.archive_sha256,p.archive_sha256);
-  await checkActive(uploaded.id);await verifyConfig(id);
+  let phase='upload';
+  try {
+    const uploaded=await call(paths.upload,'POST',form);
+    phase='version_id';
+    if(typeof uploaded?.id!=='string'||!uuid.test(uploaded.id)||uploaded.id===id)
+      throw new RequestFailure('invalid_version_id');
+    receipt.version=uploaded.id;
+    phase='save_version';
+    stage('uploaded-unverified');
+    phase='readback_config';
+    const next=await verifyConfig(uploaded.id);
+    phase='readback_annotation';
+    assert.equal(next.annotations?.['workers/message'],message);
+    phase='readback_bundle';
+    const bundle=await call(paths.bundle(tag,uploaded.id));
+    phase='readback_assets';
+    checkBundle(bundle);
+    phase='readback_hash';
+    const after=decode(bundle,uploaded.id,p,p.modules_sha256);
+    receipt.archive_sha256=sha(JSON.stringify(after));
+    assert.equal(receipt.archive_sha256,p.archive_sha256);
+    phase='traffic_and_latest';
+    await checkActive(uploaded.id);
+    phase='baseline_config';
+    await verifyConfig(id);
+  } catch(e){
+    receipt.diagnostic={phase,...(e instanceof RequestFailure?e.details:{kind:'check_failed'})};
+    stage(receipt.version?'uploaded-unverified':'attempting-no-retry');
+    throw e;
+  }
   receipt.asset_config_verified=true;
   stage('modules-config-verified-asset-bytes-unproven-not-promoted');
 }
