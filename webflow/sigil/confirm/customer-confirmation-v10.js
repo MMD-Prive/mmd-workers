@@ -530,23 +530,24 @@
         }
       }
       serviceItems.hidden = !serviceItems.childElementCount;
-      E.full.textContent = money(p.full_price_thb);
-      E.discount.textContent = discountText(p);
+      const breakdown = billing?.schema === "customer_billing_breakdown_v1" ? billing : {};
+      const net = p.net_price_thb ?? d.amount_thb ?? breakdown.total_thb;
+      const rawDiscount = p.discount_thb ?? breakdown.discount_thb;
+      const discount = typeof rawDiscount === "string" && rawDiscount.trim() ? Number(rawDiscount) : rawDiscount;
+      const hasDiscount = Number.isFinite(discount) && discount > 0;
+      const travel = breakdown.travel_treatment === "added" ? breakdown.travel_fee_thb : 0;
+      const original = p.full_price_thb ?? (Number.isFinite(breakdown.original_price_thb) && Number.isFinite(travel)
+        ? breakdown.original_price_thb + travel : undefined);
+      const noDiscount = discount === 0 || (rawDiscount == null && Number.isFinite(net) && net === original);
+      E.full.textContent = money(original ?? (noDiscount ? net : undefined));
+      E.discount.textContent = noDiscount ? "ไม่มีส่วนลด" : discountText({ ...p, discount_thb: discount });
       const discountLabel = E.discount?.closest("div")?.querySelector("span");
-      const discountKind = str(p.discount_kind || d.billing?.discount_kind).toLowerCase();
       if (discountLabel) {
-        const isPercent = p.discount_mode === "percent";
-        const label = {promotion:"โปรโมชั่น",coupon:"คูปอง",special_price:"ราคาพิเศษ"}[discountKind] || "ส่วนลด";
-        discountLabel.textContent = label + (isPercent ? " (%)" : " (จำนวนเงิน)");
+        const kind = str(p.discount_kind || breakdown.discount_kind).toLowerCase();
+        const label = {promotion:"โปรโมชั่น",coupon:"คูปอง",special_price:"ราคาพิเศษ"}[kind] || "ส่วนลด";
+        discountLabel.textContent = hasDiscount ? label + (p.discount_mode === "percent" ? " (%)" : " (จำนวนเงิน)") : "ส่วนลด";
       }
-
-      E.net.textContent = money(p.net_price_thb ?? d.amount_thb);
-      const discountAmount = Number(p.discount_thb);
-      const hasDiscount = Number.isFinite(discountAmount) && discountAmount > 0;
-      const fullRow = E.full?.closest("div");
-      const discountRow = E.discount?.closest("div");
-      if (fullRow) fullRow.hidden = !hasDiscount;
-      if (discountRow) discountRow.hidden = !hasDiscount;
+      E.net.textContent = money(net);
       if (E.discountNote) {
         const kinds = { coupon: "คูปอง", discount: "ส่วนลด", promotion: "โปรโมชั่น", special_price: "ราคาพิเศษ (Special price)" };
         const kind = str(p.discount_kind || d.billing?.discount_kind).toLowerCase();

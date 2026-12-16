@@ -5,10 +5,10 @@ import { JSDOM } from 'jsdom';
 
 const src = readFileSync(new URL('./payment-confirmation-runtime-v1.js', import.meta.url), 'utf8');
 
-async function summary(t, overrides = {}) {
+async function priceRows(t, overrides = {}, lang = 'th') {
   const dom = new JSDOM(`<section data-mpc data-atelier-world="private">
     <a class="mpc-brand"></a><main class="mpc-card"></main></section>`, {
-    url: 'https://preview.invalid/sigil/confirm/payment-confirmation?t=fixture&lang=th',
+    url: 'https://preview.invalid/sigil/confirm/payment-confirmation?t=fixture&lang=' + lang,
     runScripts: 'outside-only'
   });
   t.after(() => dom.window.close());
@@ -26,7 +26,11 @@ async function summary(t, overrides = {}) {
   await new Promise(resolve => setImmediate(resolve));
   const panel = document.querySelector('.mpc-quote-cover:last-child');
   assert.equal(panel.hidden, false);
-  const rows = [...panel.querySelectorAll(':scope > dl > .mpc-quote-row')];
+  return [...panel.querySelectorAll(':scope > dl > .mpc-quote-row')];
+}
+
+async function summary(t, overrides) {
+  const rows = await priceRows(t, overrides);
   assert.ok(rows.some(row => row.textContent.includes('ราคาหลังลด')));
   return rows.filter(row => row.querySelector('dt').textContent === 'ยอดคงเหลือ')
     .map(row => row.querySelector('dd').textContent);
@@ -50,4 +54,28 @@ test('Missing or invalid balances and other payment stages do not produce a rema
   }
   assert.deepEqual(await summary(t, { payment: { stage: 'balance', amount_due_thb: 5000 } }), []);
   assert.deepEqual(await summary(t, { model_work_lane: 'public_model' }), []);
+});
+
+test('No discount appears in the visible summary in all three languages, including added travel', async t => {
+  for (const [lang, label] of [['th','ไม่มีส่วนลด'], ['en','No discount'], ['zh','无优惠']]) {
+    const rows = await priceRows(t, { billing: { schema:'customer_billing_breakdown_v1',
+      original_price_thb: 9500, travel_treatment:'added', travel_fee_thb:500, discount_thb:0,
+      total_thb:10000, discount_reason:'old' } }, lang);
+    const values = rows.map(row => row.querySelector('dd').textContent);
+    assert.match(values[0], /10,000/);
+    assert.equal(values[1], label);
+    assert.equal(values[0], values[2]);
+    assert.ok(!values.includes('old'));
+  }
+});
+
+test('Payment accepts pricing without billing, preserving positive discounts and unknown data', async t => {
+  for (const [discount, expected] of [[0,'ไม่มีส่วนลด'],[2000,'−฿2,000.00']]) {
+    const rows = await priceRows(t, { billing:null, pricing:{
+      full_price_thb:10000, discount_thb:discount, net_price_thb:10000-discount } });
+    assert.equal(rows[0].querySelector('dd').textContent, '฿10,000.00');
+    assert.equal(rows[1].querySelector('dd').textContent, expected);
+  }
+  const rows = await priceRows(t, { billing:null, pricing:{ net_price_thb:8000 } });
+  assert.ok(rows.every(row => !row.textContent.includes('ไม่มีส่วนลด')));
 });
