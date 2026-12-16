@@ -1,3 +1,4 @@
+import {qaGrant} from './signup-confirm.mjs';
 import {screen,script,art} from "./signup-screens22.mjs";
 // QA-only handoff. Keep the existing LIFF ID, payment assets and checkout owner.
 const ORIGIN = "https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev";
@@ -102,7 +103,9 @@ async function withProof(account,plan){
   if(meta?.state!=="pending_review"||meta.ref!==plan.ref||meta.tier!==plan.package_code||
      meta.amount!==String(plan.existing_receipt?.amount_thb??plan.amount_thb)||
      !Number.isSafeInteger(entry.size)||entry.size<16||entry.size>MAX_IMAGE)throw Error("invalid QA proof");
-  return {...plan,proof_pending:true};
+  const pending={...plan,proof_pending:true};
+  const grant=await qaGrant(account,pending,proofKey(account,pending));
+  return grant?{...pending,grant}:pending;
 }
 async function saveProof(account,plan,input){
   if(!plan.ref||input.ref!==plan.ref||plan.review_required)return fail(409,"QA_RECEIPT");
@@ -243,8 +246,10 @@ export async function handleKenjiSignupQa(request,env,{verifyLineToken,verifiedH
   const cta={"/qa/kenji-cta/public-new":"public","/qa/kenji-cta/private-new":"private","/qa/kenji-cta/private-before-line":"private"}[url.pathname];
   if(cta&&!enabled(env))return fail(503,"QA_DISABLED");
   if(cta&&request.method==="GET")return Response.redirect(ORIGIN+ENTRY.replace("private",cta),302);
-  const entry=signupEntry(url), proof=url.pathname===ROOT+"/proof";
-  const api=proof||[ROOT+"/quote",ROOT+"/start"].includes(url.pathname), js=url.pathname===ROOT+"/client.js";
+  const entry=signupEntry(url), proof=url.pathname===ROOT+"/proof"||url.pathname===ROOT+"/trial/proof";
+  const trial=url.pathname===ROOT+"/trial/start"||url.pathname===ROOT+"/trial/proof";
+  const confirm=url.pathname===ROOT+"/confirm";
+  const api=confirm||trial||proof||[ROOT+"/quote",ROOT+"/start"].includes(url.pathname), js=url.pathname===ROOT+"/client.js";
   if(!entry&&!api&&!js)return null;
   if(!enabled(env))return fail(503,"QA_DISABLED");
   if(entry==="invalid")return fail(400,"QA_ENTRY");
@@ -257,10 +262,11 @@ export async function handleKenjiSignupQa(request,env,{verifyLineToken,verifiedH
   let data;
   try {data=JSON.parse(await readSmallBody(request,proof?MAX_ENCODED+8192:8192));}catch{return fail(400,"QA_BODY");}
   const start=url.pathname.endsWith("/start");
-  if(!data||typeof data!=="object"||Array.isArray(data)||
-     Object.keys(data).length!==(proof?4:start?2:1)+(data.world==="public"?1:0)||
+  if((trial&&data?.world!==undefined)||!data||typeof data!=="object"||Array.isArray(data)||
+     Object.keys(data).length!==(proof?4:confirm?3:start?2:1)+(data.world==="public"?1:0)||
      typeof data.id_token!=="string"||!data.id_token||data.id_token.length>8192||
-     ((start||proof)&&!(data.world==="public"?data.package_code==="mmd_member":TIERS.includes(data.package_code)))||
+     (confirm&&(typeof data.ref!=="string"||!RECEIPT_REF.test(data.ref)))||
+     ((start||proof||confirm)&&!(data.world==="public"?data.package_code==="mmd_member":TIERS.includes(data.package_code)))||
      (proof&&(typeof data.ref!=="string"||!RECEIPT_REF.test(data.ref)||typeof data.image_base64!=="string"||
        !data.image_base64||data.image_base64.length>MAX_ENCODED)))return fail(400,"QA_INPUT");
   try{
@@ -270,17 +276,28 @@ export async function handleKenjiSignupQa(request,env,{verifyLineToken,verifiedH
     if(!subject&&verified?.reason==="token_expired")return fail(403,"QA_TOKEN_EXPIRED");
     const account=await verifiedHomeAccount(request,env);
     if(!subject||!account||account.subject!==subject||!account.accountKey)return fail(403,"QA_ACCOUNT");
+    if(confirm){
+      const quoted=await checkout(request,env,account,null,data.world==="public");
+      if(!quoted.ok)return quoted;
+      const original=(await quoted.json()).plans.find(p=>p.package_code===data.package_code);
+      const plan=original?.sample??original;
+      if(!plan?.grant||plan.ref!==data.ref)return fail(409,"QA_CONFIRM");
+      const grant=await qaGrant(account,plan,proofKey(account,plan),true);
+      if(grant?.count!==1)return fail(409,"QA_CONFIRM");
+      return json({ok:true,simulation:true,production_write:false,grant,ref:plan.ref});
+    }
     return await checkout(request,env,account,(start||proof)?data.package_code:null,data.world==="public",
-      proof?{ref:data.ref,image_base64:data.image_base64}:null);
+      proof?{ref:data.ref,image_base64:data.image_base64}:null,trial);
   }catch{return fail(503,"QA_CHECKOUT");}
 }
 // Use the exact deployed QA checkout owner and receipt index, not a new payment ledger.
 // Only the existing server-side simulated checkout can create a ref.
 export function makeKenjiSignupCheckout({receiptStoreForAccount,readReceipt,currentSignupOffer,temporaryCheckout,privateCheckoutResponse}){
-  return async (request,env,verified,code,isPublic=false,proof=null)=>{
+  return async (request,env,verified,code,isPublic=false,proof=null,trial=false)=>{
     if(!enabled(env)||new URL(request.url).origin!==ORIGIN||request.method!=="POST"||request.headers.get("Origin")!==ORIGIN)return fail(403,"QA_ORIGIN");
     const account=await receiptStoreForAccount(request,env);
     if(!account||account.accountKey!==verified.accountKey||account.subject!==verified.subject)return fail(403,"QA_ACCOUNT");
+    if(trial&&isPublic)return fail(400,"QA_PACKAGE");
     if(isPublic){
       const tier="mmd_member";
       if(code!==null&&code!==tier)return fail(400,"QA_PACKAGE");
@@ -313,9 +330,45 @@ export function makeKenjiSignupCheckout({receiptStoreForAccount,readReceipt,curr
       return withProof(account,{package_code:tier,amount_thb:q.amount_thb,total_years:q.total_years,bonus_days:q.bonus_days,
         ref:existing?.ref??null,review_required:review,existing_receipt:existing});
     }
-    if(code===null)return json({ok:true,simulation:true,production_write:false,plans:await Promise.all(TIERS.map(getPlan))});
+    // Only these two owner-approved, read-only historical receipts qualify.
+    // The separate trial never calls privateCheckoutResponse or updates the index.
+    async function trialFor(original,create=false){
+      if(!original.review_required||original.proof_pending||!original.ref||
+         original.existing_receipt?.amount_thb!==original.amount_thb)return null;
+      const tier=original.package_code;
+      const allowed=tier==="standard"?"efb886b2cc76cac342ea2e7bc71f61dad7bf5acd578bb4e01f63a787fff324d9":"a51f52b8404c3e3c66ff58186146fa7ad1f627f5f20be802510400604cd3ba6e";
+      const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(original.ref));
+      if(Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("")!==allowed)return null;
+      const key="kenji-membership/private-trial/v1/"+account.accountKey+"/"+tier+"/"+allowed+".json";
+      const {amount_thb,total_years,bonus_days}=original;
+      const terms={package_code:tier,amount_thb,total_years,bonus_days};
+      let row=await account.storage.get(key);
+      if(!row&&create){
+        const value={...terms,ref:"QA-"+crypto.randomUUID()};
+        await account.storage.put(key,JSON.stringify(value),{onlyIf:{etagDoesNotMatch:"*"},httpMetadata:{contentType:"application/json"}});
+        row=await account.storage.get(key);
+        if(!row)throw Error("trial unavailable");
+      }
+      if(!row)return {...terms,trial:true,ref:null};
+      const saved=await row.json();
+      if(!RECEIPT_REF.test(saved.ref)||saved.ref===original.ref||Object.keys(terms).some(k=>saved[k]!==terms[k]))throw Error("trial mismatch");
+      return withProof(account,{...terms,trial:true,ref:saved.ref,review_required:false});
+    }
+    if(code===null){
+      const plans=await Promise.all(TIERS.map(async tier=>{
+        const original=await getPlan(tier),sample=await trialFor(original);
+        return sample?{...original,sample}:original;
+      }));
+      return json({ok:true,simulation:true,production_write:false,plans});
+    }
     if(!TIERS.includes(code))return fail(400,"QA_PACKAGE");
     const plan=await getPlan(code);
+    if(trial){
+      const sample=await trialFor(plan,!proof);
+      if(!sample?.ref)return fail(409,"QA_TRIAL");
+      if(proof)return saveProof(account,sample,proof);
+      return json({ok:true,simulation:true,production_write:false,receipt:sample});
+    }
     if(plan.review_required)return fail(409,"QA_STALE_RECEIPT");
     if(proof)return saveProof(account,plan,proof);
     if(plan.proof_pending)return json({ok:true,simulation:true,production_write:false,receipt:plan});

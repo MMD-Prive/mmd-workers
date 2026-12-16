@@ -145,7 +145,7 @@ test('served mobile client submits one synthetic image, returning via LINE resto
  }
  const els={},select=k=>els[k]??=new Element(),plans=select('#signup-plans');
  const tick=()=>new Promise(r=>setImmediate(r));
- const click=async label=>{const b=plans.children.find(n=>n.textContent===label);assert.ok(b&&!b.disabled,label);b.onclick();await tick()};
+ const click=async label=>{const b=plans.children.find(n=>n.textContent===label);assert.ok(b&&!b.disabled,label);b.onclick();await tick();for(let i=0;i<200&&select('main').dataset.step===4;i++)await new Promise(r=>setTimeout(r,5))};
  const boot=()=>vm.runInNewContext(js,{URL,location:{origin,href:origin},
    sessionStorage:{getItem(){},setItem(){},removeItem(){}},
    document:{querySelector:select,createElement:tag=>Object.assign(new Element(),{tag})},
@@ -156,9 +156,25 @@ test('served mobile client submits one synthetic image, returning via LINE resto
  boot();await click('ยืนยัน LINE ก่อนสมัคร');await click('ตรวจสอบรายการ');await click('เปิดรายการ QA เดิม');
  await click('PromptPay QR');await click('แนบภาพทดสอบ QA');
  const img=plans.querySelectorAll('input')[0];img.files=[{type:'image/png',size:70}];img.onchange();
- await click('ส่งภาพเข้า QA');assert.equal(select('main').dataset.step,17);
+ await click('ส่งภาพเข้า QA');
+ for(let i=0;i<200&&select('main').dataset.step===16;i++)await new Promise(r=>setTimeout(r,5));
+ assert.equal(select('main').dataset.step,17);
  boot();await click('ยืนยัน LINE ก่อนสมัคร');
  assert.equal(select('main').dataset.step,17);assert.equal(writes.length,1);
  assert.equal(plans.querySelectorAll('input').length,0);
  assert.deepEqual(plans.querySelectorAll('button').map(b=>b.textContent),['กลับไปเลือกแพ็กเกจ']);
+});
+
+test('trial endpoints never create or attach to regular, unrelated historical or public receipts',async()=>{
+ const {post,record,writes}=harness();
+ for(const tier of ['standard','premium']){
+  assert.equal((await post('trial/start',tier)).status,409);
+  const r=record('a',tier);
+  r.offer={amountThb:amounts[tier],total:'legacy'};
+  assert.equal((await post('trial/start',tier)).status,409);
+  assert.equal((await post('trial/proof',tier,'a',{ref:r.ref,image_base64:png})).status,409);
+  assert.equal((await post('start',tier)).status,409);
+ }
+ assert.equal((await post('trial/start','mmd_member')).status,400);
+ assert.equal(writes.length,0);
 });
