@@ -1,3 +1,4 @@
+import {keys,readable} from './booking-keys.mjs';
 import {signMarker,validMarker} from './marker.mjs';
 const base = 'https://api.airtable.com/v0/appTHAbI1W34FPxUg/';
 const bookings = 'tblyoWmq4mmUG1y1T', jobs = 'tblZU6gaBh7FDaCeB';
@@ -33,14 +34,22 @@ export async function submit(env, client, input) {
   if (!validId(client)||!validId(input.request_id)||input.model_id!==boss||input.public_format!=='dining'||input.duration_minutes!==240||input.budget_thb!==6000||input.city!=='กรุงเทพฯ') throw Error('invalid_request');
   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(['public',client,input.request_id])));
   const ref='mmdreq_'+Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
-  const secret=env.AUTH_SERVICE_SIGIL_BOOKING_TO_MEMBER_PAGES;
+  const secret=keys(env)?.signing;
   if(!secret) throw Error('signing_unavailable');
   const details={public_format:'dining',duration_minutes:240,budget_thb:6000};
   const marker={schema:'member_booking_owner_v2',scope:'public',owner:await digest('my-mmd-booking-owner-v1:'+client+':'+client),fingerprint:await digest(JSON.stringify([client,boss,input.city,details])),model_id:boss,client_id:client,publicDetails:details,state:'submitted'};
   marker.signature=await signMarker(secret,ref,marker);
   const fields={'Request ID':ref,booking_ref:ref,'Request Status':'submitted',lane:'public','Selected Model ID':boss,'Selected Model Name':'Boss Y',line_or_member_id:client,resolver_payload_json:JSON.stringify({my_mmd_owner:marker,city:input.city})};
   const row=await unique(env,bookings,ref,fields);
-  if (Object.entries(fields).some(([k,v])=>k!=='Request Status'&&row.fields[k]!==v)) throw Error('request_conflict');
+  if (Object.entries(fields).some(([k,v])=>k!=='Request Status'&&row.fields[k]!==v)) {
+    // Existing identical submission signed before rotation: return the prior ref only.
+    const f=row.fields;
+    const payload=JSON.parse(f.resolver_payload_json);
+    if(Object.keys(fields).some(k=>k!=='resolver_payload_json'&&f[k]!==fields[k]) ||
+       payload.city!==input.city ||
+       JSON.stringify({...payload.my_mmd_owner,signature:marker.signature})!==JSON.stringify(marker) ||
+       !await readable(env,'public-job',ref,f,validMarker))throw Error('request_conflict');
+  }
   return {booking_ref:ref};
 }
 export async function create(env,client,ref) {
@@ -48,7 +57,7 @@ export async function create(env,client,ref) {
   const b=found.length===1?found[0]:null;
   if (!b||b.fields.line_or_member_id!==client||b.fields.lane!=='public'||b.fields['Selected Model ID']!==boss) throw Error('request_unavailable');
   const {my_mmd_owner:m,city}=JSON.parse(b.fields.resolver_payload_json);
-  if(!env.AUTH_SERVICE_SIGIL_BOOKING_TO_MEMBER_PAGES || !await validMarker(env.AUTH_SERVICE_SIGIL_BOOKING_TO_MEMBER_PAGES,ref,m) || m.client_id!==client || m.model_id!==boss || m.scope!=='public') throw Error('signature_invalid');
+  if(!keys(env) || !await validMarker(keys(env).signing,ref,m) || m.client_id!==client || m.model_id!==boss || m.scope!=='public') throw Error('signature_invalid');
   const d={...m.publicDetails,city};
   if(d.public_format!=='dining'||d.city!=='กรุงเทพฯ'||d.duration_minutes!==240||d.budget_thb!==6000) throw Error('rate_unavailable');
   const session='qa_'+ref;

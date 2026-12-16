@@ -1,3 +1,4 @@
+import {keys,readable} from './booking-keys.mjs';
 import base,{qaActor} from './qa-bundle.mjs';
 import {adminPrivate,privateEnabled} from './private-handoff/served-adapter.mjs';
 export {CreateJobFixtureRun} from './qa-bundle.mjs';
@@ -15,7 +16,7 @@ export default {async fetch(req,env,ctx){
  if(req.method!=='POST'||req.headers.get('Origin')!==origin)return new Response(null,{status:403});
  const form=await req.formData();try{const r=await env.CREATE_PUBLIC_JOB_QA.create(form.get('client'),form.get('ref'));return Response.json(r,{headers:{'Cache-Control':'private,no-store'}})}catch{return Response.json({error:'job_unavailable'},{status:409,headers:{'Cache-Control':'private,no-store'}})}
  }
- const call=async method=>{const response=await env.BOOKING_3250_QA.fetch('https://booking-3250.invalid/qa/3250/fixture',{method,headers:{'x-qa-service':env.AUTH_SERVICE_SIGIL_BOOKING_TO_MEMBER_PAGES},redirect:'manual'}); if(response.status>=300 && response.status<400) throw new Error('fixture_redirect_rejected'); return response;};
+ const call=async method=>{const pair=keys(env);if(!pair)throw Error('booking_unavailable');const response=await env.BOOKING_3250_QA.fetch('https://booking-3250.invalid/qa/3250/fixture',{method,headers:{'x-qa-service':pair.service},redirect:'manual'}); if(response.status>=300 && response.status<400) throw new Error('fixture_redirect_rejected'); return response;};
  const read=r=>readCreateJobPublicRequest(r,env,actor,()=>call('GET'));
  if(url.pathname===endpoint)return req.method==='GET'?read(req):new Response(null,{status:405});
  if(req.method==='GET')return new Response('<meta charset=utf-8><form method=post><button>ทดสอบ White · dining · 10,000 บาท</button></form>',{headers:{'content-type':'text/html;charset=utf-8','cache-control':'no-store','content-security-policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'"}});
