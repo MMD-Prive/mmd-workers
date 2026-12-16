@@ -612,6 +612,7 @@ export default {
       ownerHtml: OWNER_HTML,
     });
     if (verification) return verification;
+    // Keep this call compatible with pinned Job Board bundles. The Admin Console installs its theme at module load.
     const response = await decorateInternalSilverTheme(request, await adminLoginHeroWorker.fetch(request, env, ctx));
     return allowAdminConsoleFrame(request, response);
   },

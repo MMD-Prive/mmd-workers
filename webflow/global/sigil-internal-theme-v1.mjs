@@ -148,7 +148,19 @@ export function installInternalSilverTheme(doc = document, loc = location) {
   icon.href = 'data:image/svg+xml,' + encodeURIComponent(SYMBOL_BLACK); icon.type = 'image/svg+xml';
 }
 
+// Each Worker has its own module instance. Install once at startup, never per request.
+let adminTheme;
+export function installAdminTheme(decorator) {
+  if (adminTheme && adminTheme !== decorator) throw new Error("Admin theme already installed");
+  adminTheme = decorator;
+}
+
 export async function decorateInternalSilverTheme(request, response) {
+  const workspace = await decorateSilverWorkspace(request, response);
+  return adminTheme ? adminTheme(request, workspace) : workspace;
+}
+
+async function decorateSilverWorkspace(request, response) {
   const path = new URL(request.url).pathname;
   if (request.method !== 'GET' || !usesSilverWorkspace(path) || response.status !== 200 || !(response.headers.get('content-type') || '').includes('text/html')) return response;
   let html = await response.text();
