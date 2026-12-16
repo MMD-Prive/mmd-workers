@@ -9,14 +9,21 @@
     "existingScreenAudience": "Use the existing screen's intended audience; do not create new variants or change audiences. Confirm the world binding before applying.",
     "publicVerify": "04 targets the Public review screen only, not the locked first LINE Verify or AD.",
     "layout": "Preserve existing layout, copy, CTA, routes, auth, price authority, checkout, receipt, and duplicate-payment controls. Check crop and image loading at 390px; preserve original hero if an asset fails.",
-    "qa": "Visual QA only for an image-only change; do not mark previously untested functional flows as passed."
+    "qa": "Visual QA only for an image-only change; do not mark previously untested functional flows as passed.",
+    "firstEntry": "01 targets the review screen's existing hero only; do not modify the locked first LINE Verify or AD."
   },
   "assets": [
+    {
+      "screen": "01",
+      "world": "existing-screen",
+      "label": "Start in LINE",
+      "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b22406d8d7c7b71bfbec38b_exec-c7ddddb8-dd9f-4039-9621-eaa47394337e.webp"
+    },
     {
       "screen": "02",
       "world": "public",
       "label": "Public Membership",
-      "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b206c08ecdb87d48c390d1c_kenji04-profiles-explore-expression.webp"
+      "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b2237e4092b87148c459d41_exec-0bf8ed85-3500-4cc1-addf-69218be87ff8.png"
     },
     {
       "screen": "03",
@@ -40,7 +47,7 @@
       "screen": "08",
       "world": "existing-screen",
       "label": "CARE BACK",
-      "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b2237e4704f714ba8767a6b_exec-02c69d46-ea2f-4df2-912a-3a6577a0a349.webp"
+      "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b2240f4457b77a332859868_exec-f8588bca-6f4e-413a-a92f-ca9527cb759a.webp"
     },
     {
       "screen": "16",
