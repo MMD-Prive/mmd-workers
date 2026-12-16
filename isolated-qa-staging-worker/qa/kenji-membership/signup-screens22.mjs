@@ -7,8 +7,8 @@ export function art(name){
   const data=Uint8Array.from(atob(assets[name]),c=>c.charCodeAt(0));
   return new Response(data,{headers:{'Content-Type':types[name.split('.').pop()],'Cache-Control':'private,max-age=3600','X-Content-Type-Options':'nosniff'}});
 }
-export function screen(pub){
-  return `<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${pub?'MY MMD':'SĪGIL'} · Membership QA</title><link rel="stylesheet" href="${root}/review/style.css"><link rel="stylesheet" href="${root}/review/mobile.css"><main class="phone-screen ${pub?'':'private'}" data-mmd-app="2027" data-world="${pub?'public':'private'}"><div id="art"></div><section class="screen-body"><h3 id="heading">Membership</h3><p id="signup-status" role="status">กำลังเปิดหน้าสมาชิก…</p><div id="signup-plans"></div><div id="signup-result" hidden></div><div class="tagline">QA · ไม่มีการเรียกเก็บเงินจริง</div></section></main><script defer src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script><script defer src="${root}/client.js?v=22"></script></html>`;
+export function screen(pub,statusView=false){
+  return `<!doctype html><html lang="th"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${pub?'MY MMD':'SĪGIL'} · ${statusView?'MY STATUS':'Membership'} QA</title><link rel="stylesheet" href="${root}/review/style.css"><link rel="stylesheet" href="${root}/review/mobile.css"><main class="phone-screen ${pub?'':'private'}" data-mmd-app="2027" data-mode="${statusView?'status':'signup'}" data-world="${pub?'public':'private'}"><div id="art"></div><section class="screen-body"><h3 id="heading">Membership</h3><p id="signup-status" role="status">กำลังเปิดหน้าสมาชิก…</p><div id="signup-plans"></div><div id="signup-result" hidden></div><div class="tagline">QA · ไม่มีการเรียกเก็บเงินจริง</div></section></main><script defer src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script><script defer src="${root}/client.js?v=22"></script></html>`;
 }
 const scenes=[
  ['city','door','MEMBER EXPERIENCE','MY MMD','เชื่อมบัญชีผ่าน LINE'],
@@ -44,8 +44,10 @@ export function script(old){
 function flow(){/* START */
 const main=document.querySelector('main'),pub=main.dataset.world==='public',root='/qa/kenji-membership/signup';
 const status=document.querySelector('#signup-status'),plans=document.querySelector('#signup-plans'),result=document.querySelector('#signup-result');
-const entry=location.origin+'/member/liff?intent=signup&view=signup&world='+main.dataset.world;
-const recoveryKey='kenji-line-'+main.dataset.world,selection=recoveryKey+'-tier';
+const statusOnly=main.dataset.mode==='status';
+const statusUrl=world=>location.origin+'/member/liff?intent=status&view=overview&world='+world;
+const entry=statusOnly?statusUrl(main.dataset.world):location.origin+'/member/liff?intent=signup&view=signup&world='+main.dataset.world;
+const recoveryKey=(statusOnly?'kenji-status-':'kenji-line-')+main.dataset.world,selection=recoveryKey+'-tier';
 let token,busy=false,recovering=false,leaving=false;
 const active=pub?['mmd_member']:['standard','premium'];
 const amounts={mmd_member:690,standard:1199,premium:2999},names={mmd_member:'MMD Member',standard:'Standard',premium:'Premium'};
@@ -81,6 +83,7 @@ function summary(){
  if(plan.ref)item(panel,'p','เลขอ้างอิง '+plan.ref);
 }
 function choose(){
+ if(statusOnly)return verify();
  page(pub?2:3,pub?'เลือกสมาชิกสำหรับ 365 วัน':'เลือกแพ็กเกจใหม่ใน SĪGIL ครับ');
  for(const tier of active){
   const row=action('',()=>{code=tier;for(const el of plans.querySelectorAll('.planrow'))el.setAttribute('aria-pressed',String(el===row))},'planrow');
@@ -100,8 +103,36 @@ function body(extra={}){return {id_token:token,...(pub?{world:'public'}:{}),...e
 function validate(p){if(!p||p.package_code!==code||p.amount_thb!==amounts[code]||(p.ref&&!/^QA-[a-f0-9-]{36}$/.test(p.ref)))throw Error('QA_QUOTE');
  if(!pub&&!p.trial&&p.ref&&(!receiptLink(p)||!Number.isSafeInteger(p.existing_receipt.amount_thb)||p.existing_receipt.amount_thb<=0))throw Error('QA_QUOTE');
  return p}
+function membership(rows){
+ const dates=new Intl.DateTimeFormat('th-TH',{dateStyle:'medium',timeZone:'Asia/Bangkok'});
+ const items=[];
+ for(const tier of active){
+  const record=rows.find(p=>p.package_code===tier);
+  const p=record?.sample??record;
+  const g=p?.grant;
+  if(!g?.count)continue;
+  const capability=pub?'public_member':'private_'+tier;
+  if(g.count!==1||g.capability!==capability||p.package_code!==tier||p.amount_thb!==amounts[tier]||
+     !p.proof_pending||!p.ref||!(Date.parse(g.start)<=Date.now()&&Date.now()<Date.parse(g.end)))throw Error('QA_QUOTE');
+  items.push({tier,p,g});
+ }
+ setRecovery(null);
+ page(5,items.length?'สิทธิ์ที่ยืนยันแล้ว · แยกตามใบ QA':'ยังไม่มีสิทธิ์ที่ยืนยันแล้วในพื้นที่นี้');
+ document.querySelector('#art small').textContent=pub?'PUBLIC · QA':'PRIVATE · QA';
+ document.querySelector('#art h3').textContent='MY STATUS';
+ document.querySelector('#heading').textContent=pub?'สมาชิก Public':'สมาชิก Private';
+ for(const {tier,p,g} of items){
+  const panel=item(plans,'div','','panel');
+  item(panel,'b',names[tier]+' · ฿'+amounts[tier].toLocaleString('en-US'));
+  item(panel,'p','ใช้งานได้ถึง '+dates.format(new Date(g.end)));
+  item(panel,'small','เริ่ม '+dates.format(new Date(g.start))+' · ใบ …'+p.ref.slice(-5));
+ }
+ action(pub?'ดูสิทธิ์ Private':'ดูสิทธิ์ Public',()=>location.assign(statusUrl(pub?'private':'public')));
+ action('กลับหน้าหลัก',()=>location.assign('/member/liff?intent=status'),'secondary-action');
+}
 async function quote(){
  const q=await post(root+'/quote',body());if(!q.simulation||q.production_write!==false)throw Error('QA_QUOTE');
+ if(statusOnly)return membership(q.plans);
  plan=validate(q.plans.find(p=>p.package_code===code));setRecovery(null);sessionStorage.removeItem(selection);recovering=false;
  originalPlan=plan;
  if(plan.sample?.ref){plan=validate(plan.sample);if(!plan.trial)throw Error('QA_TRIAL')}
@@ -124,6 +155,7 @@ function pending(message){
   page(18,typeof message==='string'?message:'ยืนยันยอดจำลองแล้ว · สิทธิ์ QA ใช้งานได้');
   summary();item(plans,'p',g.capability+' · 1 สิทธิ์ต่อใบ');
   item(plans,'p','เริ่ม '+g.start+' ถึง '+g.end);
+  action('ดู MY STATUS',()=>location.assign(statusUrl(main.dataset.world)));
   action('ทดสอบยืนยันซ้ำใน QA',confirmQA);
   action('กลับไปเลือกแพ็กเกจ',choose,'secondary-action');return;
  }
@@ -213,5 +245,5 @@ async function sendProof(file){
  }finally{busy=false}
 }
 let saved;try{saved=sessionStorage.getItem(selection)}catch{}
-if(active.includes(saved)){code=saved;verify()}else if(new URL(location.href).searchParams.has('code')){page(1,'เลือกแพ็กเกจอีกครั้งเพื่อยืนยันรายการ');action('เลือกแพ็กเกจ',choose)}else choose();
+if(statusOnly)verify();else if(active.includes(saved)){code=saved;verify()}else if(new URL(location.href).searchParams.has('code')){page(1,'เลือกแพ็กเกจอีกครั้งเพื่อยืนยันรายการ');action('เลือกแพ็กเกจ',choose)}else choose();
 /* END */}
