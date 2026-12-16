@@ -20,6 +20,21 @@ export async function homeGrants(request, env, {verifiedHomeAccount,checkout}, w
       }
     }finally{reader.releaseLock()}
     if(size!==2)return fail(400);
+    return await verifiedGrants(request,env,{verifiedHomeAccount,checkout},world);
+  }catch{return fail(503)}
+}
+
+// Used internally after the normal Kenji QA chat session check as well as by Home.
+export async function verifiedGrants(request,env,{verifiedHomeAccount,checkout},world){
+  const headers={'Cache-Control':'private, no-store','Vary':'Cookie','X-Content-Type-Options':'nosniff'};
+  const fail=status=>Response.json({ok:false},{status,headers});
+  const url=new URL(request.url);
+  if(env.QA_ENABLED!=='true'||env.MY_MMD_QA_MEMBER_SESSION!=='true'||
+     env.QA_LIFF_ID!=='2012247942-w3oDpgpB'||env.QA_LINE_CHANNEL_ID!=='2012247942'||
+     url.origin!=='https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev'||
+     request.headers.get('Origin')!==url.origin||request.method!=='POST'||
+     !['private','public'].includes(world))return fail(403);
+  try{
     const account=await verifiedHomeAccount(request,env);
     if(!account?.subject||!account.accountKey)return fail(403);
     // Read the same owner-indexed quote as MY STATUS. No creation, proof or confirmation.
@@ -61,7 +76,7 @@ export function homeView(source){
         ' · QA</small><h2>'+esc(r.label)+'</h2><p>ใบ …'+esc(r.ref)+'</p></div>';return card+'<div class="quiet-meta"><span>ใช้ได้ถึง</span><strong>'+
         esc(r.date)+'</strong></div>'}).join('');
       return head('YOUR MEMBERSHIP','สมาชิกของคุณ','สิทธิ์ที่ยืนยันแล้ว · QA')+
-        (cards||unavailable('สิทธิ์ QA · '+(rt.qaReadError||'EMPTY')+' '))+'<a class="secondary" href="/member/liff?intent=status&amp;view=overview&amp;world='+
+        (cards||(rt.qaReadError?unavailable('สิทธิ์ QA'):'<p>ยังไม่มีสิทธิ์ที่ยืนยันแล้วในพื้นที่นี้</p>'))+'<a class="secondary" href="/member/liff?intent=status&amp;view=overview&amp;world='+
         (sig()?'private':'public')+'">ดู MY STATUS</a>'+row('Points','ยอดแต้มและประวัติ','points','star')+
         row('Wallet','ยอดคงเหลือและรายการ','wallet','wallet')+row('Care Back และคูปอง','คำอวยพรและสิทธิ์พิเศษ','care','gift');
     }`);
@@ -70,7 +85,7 @@ export function homeView(source){
   const prior='if (isIsolatedQa && m?.readStatus)';
   if(source.includes(prior))once(prior,'if (!rt.qaHome && isIsolatedQa && m?.readStatus)');
   once('if (strong) strong.textContent =',`if (strong && R.rt.qaHome) {
-      strong.textContent=R.rt.qaHome.map(r=>r.label+' · '+r.date).join(' / ')||'ยังตรวจสิทธิ์ QA ไม่ได้';
+      strong.textContent=R.rt.qaHome.map(r=>r.label+' · '+r.date).join(' / ')||(R.rt.qaReadError?'ยังตรวจสิทธิ์ QA ไม่ได้':'ยังไม่มีสิทธิ์ที่ยืนยันแล้ว');
       strong.style.whiteSpace='normal';
       strong.style.overflowWrap='anywhere';
       if(small&&p.balance!=null)small.textContent+=' · '+R.num(p.balance)+' pts';
@@ -88,6 +103,8 @@ async function readHome(rt,m){
   const world=requested==='public'||rt.brand==='curated'?'public':'private';
   if(world==='private'&&m.access!=='granted')return;
   if(world==='public')rt.brand='curated';
+  const badge=globalThis.document?.getElementById('qa-receipt-badge');
+  if(badge)badge.href='/qa/kenji-chat/'+world;
   let stage='NETWORK';
   try{
     const res=await fetch('/qa/kenji-membership/signup/home/'+world,{
@@ -97,9 +114,23 @@ async function readHome(rt,m){
     stage='DATA';
     const data=await res.json();
     if(!data.ok||data.world!==world||!Array.isArray(data.rows))throw Error();
-    if(!data.rows.length&&!requested)return;
+    rt.qaReadError=null;
     const dates=new Intl.DateTimeFormat('th-TH',{dateStyle:'medium',timeZone:'Asia/Bangkok'});
     rt.qaHome=data.rows.map(r=>({...r,date:dates.format(new Date(r.end))}));
     try{history.replaceState({...history.state,kenjiWorld:world},'')}catch{}
   }catch{rt.qaHome=[];rt.qaReadError=stage}
+}
+
+export function confirmedStatusText(data,world,summary=''){
+  if(!data?.ok||data.world!==world||!Array.isArray(data.rows))throw Error('QA status unavailable');
+  const allowed=world==='public'?['MMD Member']:['Standard','Premium'];
+  const dates=new Intl.DateTimeFormat('th-TH',{dateStyle:'medium',timeZone:'Asia/Bangkok'});
+  const lines=data.rows.map(r=>{
+    if(!allowed.includes(r.label)||!/^[a-f0-9]{5}$/.test(r.ref))throw Error('QA status mismatch');
+    return r.label+' · ใบ …'+r.ref+' · ใช้ได้ถึง '+dates.format(new Date(r.end));
+  });
+  if(!lines.length)lines.push('ยังไม่มีสิทธิ์ที่ยืนยันแล้วในพื้นที่นี้ครับ');
+  // The old BFF membership header is never a source of entitlement data.
+  const details=summary.split(/\r?\n/).filter(line=>/^(Points ใช้ได้ |Wallet |คำขอและประวัติ)/.test(line));
+  return [...lines,...details].join('\n');
 }

@@ -95,8 +95,8 @@
   {
    "name": "entry-brand.mjs",
    "source": "entry-brand.mjs",
-   "sha256": "d4038a051b73ef55b2b9d150f2a869c5621a9fc53f936c35657d386546a4d438",
-   "bytes": 2142
+   "sha256": "b1f3a4a4c9beb2f1f485005623dfa0689896a689e2feff3d0a15346a7ea84e47",
+   "bytes": 2729
   },
   {
    "name": "curated-payment-history.mjs",
@@ -149,8 +149,8 @@
   {
    "name": "home-grants.mjs",
    "source": "qa/kenji-membership/home-grants.mjs",
-   "sha256": "7cc2c3acd18086127f911b07f20d1a4c01c13d3e52efa73f809b872ebc0e9c72",
-   "bytes": 6566
+   "sha256": "10eae5a37652ba74ac70e94a9efed44b58cbef1effe0423a5f345669e5c024b0",
+   "bytes": 8748
   },
   {
    "name": "home-session-audit.mjs",
