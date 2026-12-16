@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { handlePhaseAExchange, handlePhaseADurableRequest, normalizePhaseAForm, safePhaseAForm } from "./src/model-onboarding-phase-a.js";
+import { handlePhaseAControlDurableRequest, handlePhaseAExchange, handlePhaseADurableRequest, normalizePhaseAForm, safePhaseAForm } from "./src/model-onboarding-phase-a.js";
 import { handlePublicModelApplicationReviewRequest } from "./src/public-model-application-review.js";
 
 const SUBJECT = `U${"a".repeat(32)}`;
@@ -18,7 +18,7 @@ function futureBangkokTime() {
 
 function application(overrides = {}) {
   return {
-    nickname: "Tee", initials: "TT", self_description: "ชอบพบปะผู้คน",
+    nickname: "Tee", initials: "TT", self_description: "เกย์",
     public_client_gender: "all", private_opt_in: true, private_client_gender: "men",
     has_prior_work: true, per_only_remark: "ผลงานส่วนตัวสำหรับพี่เปอร์",
     age: 25, height_cm: 178, weight_kg: 72, province: "Bangkok",
@@ -27,8 +27,8 @@ function application(overrides = {}) {
   };
 }
 
-function harness({ bound = false, candidate = false, claim = false, invalidToken = false } = {}) {
-  const storage = new Map();
+function harness({ bound = false, candidate = false, claim = false, invalidToken = false, accepting = true } = {}) {
+  const storage = new Map([["phase_a_control", { accepting_new_applications: accepting, changed_at: "2026-09-26T00:00:00.000Z", changed_by: "per" }]]);
   const applications = new Map();
   const calls = { line: 0, applicationWrites: 0, draftCalls: 0 };
   let gate = Promise.resolve();
@@ -48,7 +48,10 @@ function harness({ bound = false, candidate = false, claim = false, invalidToken
     ALLOWED_ORIGINS: ORIGIN,
     MODEL_ACTIVATION_COORDINATOR: {
       idFromName: (name) => name,
-      get: () => ({ fetch: async (_, init) => {
+      get: () => ({ fetch: async (target, init = {}) => {
+        if (new URL(target).pathname === "/phase-a-control") {
+          return handlePhaseAControlDurableRequest(state, new Request(target, init));
+        }
         calls.draftCalls++;
         return handlePhaseADurableRequest(state, env, new Request("https://model-activation.internal/phase-a", init));
       } }),
@@ -94,7 +97,9 @@ test("Phase A form keeps self description separate, clears Private on opt out, a
   assert.equal(normalized.ok, true);
   assert.equal(normalized.form.private_opt_in, false);
   assert.equal(normalized.form.private_client_gender, "");
-  assert.equal(normalized.form.self_description, "ชอบพบปะผู้คน");
+  assert.equal(normalized.form.self_description, "เกย์");
+  assert.equal(normalizePhaseAForm(application({ self_description: "ระบุเอง: เควียร์" }), { complete: true }).ok, true);
+  assert.equal(normalizePhaseAForm(application({ self_description: "อนุมานเอง" }), { complete: true }).error, "self_description_invalid");
   assert.equal(safePhaseAForm(normalized.form).per_only_remark, undefined);
   assert.deepEqual(normalizePhaseAForm(application({ media: ["unsafe"] }), { complete: true }), { ok: false, error: "unsupported_field" });
   assert.equal(normalizePhaseAForm(application({ preferred_at_bangkok: futureBangkokTime().replace(":30", ":15") }), { complete: true }).error, "preferred_at_invalid");
@@ -125,6 +130,25 @@ test("existing binding and identity ambiguity never create a new applicant draft
       assert.equal(h.calls.draftCalls, 0);
       assert.equal(h.calls.applicationWrites, 0);
     } finally { h.restore(); }
+  }
+});
+
+test("owner switch defaults closed and blocks every verified-new action while bound and ambiguous identities keep their routes", async () => {
+  const paused = harness({ accepting: false });
+  try {
+    for (const action of ["inspect", "save_draft", "submit"]) {
+      const result = await paused.post(action, action === "inspect" ? undefined : application());
+      assert.equal(result.response.status, 423);
+      assert.equal(result.data.state, "applications_paused");
+    }
+    assert.equal(paused.calls.draftCalls, 0);
+    assert.equal(paused.calls.applicationWrites, 0);
+  } finally { paused.restore(); }
+
+  for (const [config, expected] of [[{ bound: true, accepting: false }, "existing_bound"], [{ candidate: true, accepting: false }, "identity_review_required"]]) {
+    const h = harness(config);
+    try { assert.equal((await h.post("inspect")).data.state, expected); }
+    finally { h.restore(); }
   }
 });
 

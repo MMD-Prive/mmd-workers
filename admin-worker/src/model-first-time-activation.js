@@ -1,4 +1,4 @@
-import { handlePhaseADurableRequest } from "./model-onboarding-phase-a.js";
+import { handlePhaseAControlDurableRequest, handlePhaseADurableRequest } from "./model-onboarding-phase-a.js";
 import { handleLineJobBriefDurableRequest } from "./model-line-job-briefs.js";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
@@ -306,6 +306,7 @@ export class ModelActivationCoordinator {
       return pending;
     }
     if (url.pathname === "/phase-a") return handlePhaseADurableRequest(this.state, this.env, request);
+    if (url.pathname === "/phase-a-control") return handlePhaseAControlDurableRequest(this.state, request);
     if (url.pathname === "/line-job-briefs") return handleLineJobBriefDurableRequest(this.state, this.env, request);
     if ((url.pathname === "/resolve-private-model" || url.pathname === "/resolve-public-model") && request.method.toUpperCase() === "POST") {
       const isPublic = url.pathname === "/resolve-public-model";
