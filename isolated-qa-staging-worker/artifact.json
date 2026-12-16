@@ -149,8 +149,8 @@
   {
    "name": "home-grants.mjs",
    "source": "qa/kenji-membership/home-grants.mjs",
-   "sha256": "99e9afb36e6e82dbafad8407ed1be7aeea46a6fa7ddd589678d03397213ef66e",
-   "bytes": 5286
+   "sha256": "7cc2c3acd18086127f911b07f20d1a4c01c13d3e52efa73f809b872ebc0e9c72",
+   "bytes": 6566
   },
   {
    "name": "home-session-audit.mjs",
