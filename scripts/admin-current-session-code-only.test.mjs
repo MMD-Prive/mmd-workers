@@ -616,3 +616,31 @@ for (const mode of ['match', 'missing JS', 'missing map', 'wrong JS hash', 'wron
     }
   });
 }
+
+test('a pinned newer upload is accepted only when its configuration matches the active version', async () => {
+  const run = async (mutate, latestVersion = id(9)) => {
+    const f = fixture();
+    const inner = f.io.call;
+    f.io.latestVersion = latestVersion;
+    f.io.call = async (path, init = {}) => {
+      if (path === ROOT + '/versions/' + id(9)) {
+        const latest = { ...clone(f.version), id: id(9) };
+        mutate(latest);
+        return latest;
+      }
+      const result = await inner(path, init);
+      if (path === ROOT + '/versions') {
+        const items = result.items.map(x => x.id);
+        return { items: (items[0] === id(3) ? [id(3), id(9)] : [id(9), id(2)]).map(v => ({ id: v })) };
+      }
+      return result;
+    };
+    return { f, promise: releaseCurrentSession(f.io) };
+  };
+  assert.equal((await (await run(() => {})).promise).phase, 'complete');
+  for (const [mutate, pin] of [[v => v.resources.bindings.pop(), id(9)], [() => {}, id(8)]]) {
+    const { f, promise } = await run(mutate, pin);
+    await assert.rejects(promise);
+    assert.equal(f.writes().length, 0);
+  }
+});
