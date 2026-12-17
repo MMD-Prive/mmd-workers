@@ -1,7 +1,7 @@
 {
   "schema": "mmd.liff-2027.production-rc.artifact-regression.v1",
   "baseline_entry_sha256": "fe74f9c36aaa0c802f993f24eeea3bf2f4692f30ae62229bf675069a9e4e971b",
-  "rc_entry_sha256": "7c13e2450b51a181193c5e8161a3dab918848d56b75800a43e659e3eed5e889d",
+  "rc_entry_sha256": "db7150c0a0567f99338100e12de5407f6a165cd58526a3f26e9d72444313b7fc",
   "other_modules": [
     {
       "path": "admin-worker/src/model-reconfirm-guard.js",
@@ -518,9 +518,9 @@
       "type": "text/html; charset=utf-8",
       "csp": "present",
       "cache": "no-store, no-cache, must-revalidate, max-age=0",
-      "bytes": 28883,
-      "body_sha256": "659c95d43d945f9f5988f3eb868ad5ea128d349bd7678ce53ff74a211ea0f7b3",
-      "normalized_sha256": "86d348a1d320d0af0e3765781a2fe5786c9d3e543075f46fc87a63ada14f4dda"
+      "bytes": 29022,
+      "body_sha256": "ac5aeb048d34e14479126cb28456c4ff7abde2dfed9ef988fe31743e6f921a47",
+      "normalized_sha256": "9bdcaa231290228ce3febc2e1e145371aade17ace3a2da13725ddde0370884d5"
     },
     {
       "method": "GET",
@@ -529,9 +529,9 @@
       "type": "text/html; charset=utf-8",
       "csp": "present",
       "cache": "no-store, no-cache, must-revalidate, max-age=0",
-      "bytes": 28883,
-      "body_sha256": "40384407e7bc91b8aecede4cd8a17116041517ecbd7a4f10cb846e3c3bfb6590",
-      "normalized_sha256": "86d348a1d320d0af0e3765781a2fe5786c9d3e543075f46fc87a63ada14f4dda"
+      "bytes": 29022,
+      "body_sha256": "8bea15c13079151d8d5e65cf9e425c9eca7cb5b4d2fc386249b2346091be81f7",
+      "normalized_sha256": "9bdcaa231290228ce3febc2e1e145371aade17ace3a2da13725ddde0370884d5"
     },
     {
       "method": "HEAD",
@@ -584,9 +584,9 @@
       "type": "text/html; charset=utf-8",
       "csp": "present",
       "cache": "no-store, no-cache, must-revalidate, max-age=0",
-      "bytes": 28880,
-      "body_sha256": "cc07e9dec1c03c0205551e84a598d73f74378b6c06efca31db5a3b3622d5dd20",
-      "normalized_sha256": "617a8a088929c98e41a3e0ac492d2bb7779e5d7b14c1baac58adc16855f73c1b"
+      "bytes": 29019,
+      "body_sha256": "d25156bc005bc26ac6ee962fc384dbde386459103d54918fd7ac27be9645e21e",
+      "normalized_sha256": "9b65f82ab5081a2eec020e204ffabf907c928e9e3715ef6bab2d31703b7c9bb8"
     },
     {
       "method": "GET",
@@ -595,9 +595,9 @@
       "type": "text/html; charset=utf-8",
       "csp": "present",
       "cache": "no-store, no-cache, must-revalidate, max-age=0",
-      "bytes": 28882,
-      "body_sha256": "6e1e73b0c1ee710bc2df9d976ed06e7490180ea3ced4bbdb1cef991041a83f59",
-      "normalized_sha256": "3f8771ccc94ceff472d51be46e17a36edb985b17e8f4405bbe5b3d79d3b5b6b5"
+      "bytes": 29021,
+      "body_sha256": "f748062d79efc00e477e9da1d7fb1b9e90a923032ec775e36c7ff9f94b13600b",
+      "normalized_sha256": "6ea28bdc748cc6e3456bf624991df39d66bd1379915cf523362619a46bbdb326"
     },
     {
       "method": "GET",

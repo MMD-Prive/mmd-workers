@@ -24,6 +24,7 @@ test('asset subset is the signup, renewal and status scope only, not the whole a
   assert.deepEqual(built.assetReceipt.map((a) => a.name), ASSET_NAMES);
   assert.ok(built.assetReceipt.every((a) => !/payment|promptpay|bank|card-payment|proof|review|checkout|expired|confirmed/.test(a.name)));
   assert.deepEqual(Object.keys(built.heroes).sort(), ['02-public', '03-private', '04-public', '07-private', '08-private', '08-public']);
+  assert.match(built.heroes['02-public'], /6b23a4f6bbaf6095bf54eb06_liff-2027-hero-02-public-membership\.webp$/);
   for (const src of Object.values(built.heroes)) assert.match(src, /^https:\/\/cdn\.prod\.website-files\.com\//);
 });
 
@@ -214,6 +215,7 @@ test('renewal: verified renewal offer shown read-only in scene 7, payment off, n
   assert.equal(c.step(), 7);
   assert.equal(c.world(), 'private');
   assert.equal(c.$('#art .hero img').src, built.heroes['07-private']);
+  assert.equal(c.$('#art small').textContent, 'SĪGIL');
   assert.deepEqual(c.calls.find((x) => x[1] === '/member/api/liff/start')[2], { id_token: 'id-token-1', liff_intent: 'renew' });
   const text = c.$('#signup-plans').textContent;
   assert.match(text, /Premium · 1 ปี/);
@@ -232,6 +234,8 @@ test('renewal: signup_instead, review and outage states', async () => {
   assert.equal(instead.step(), 7);
   assert.equal(instead.world(), 'public');
   assert.deepEqual(instead.buttons(), ['สมัครสมาชิกใหม่', 'กลับหน้าหลัก']);
+  assert.equal(instead.$('#art small').textContent, 'MMD PRIVÉ', 'public renewal uses the MMD label');
+  assert.ok(!instead.$('main').textContent.includes('SĪGIL'));
   const review = await client({ mode: 'renew', offer: { status: 409, body: { ok: false, status: 'review' } } });
   assert.equal(review.step(), 7);
   assert.match(review.$('#signup-status').textContent, /ต้องตรวจสอบก่อน/);

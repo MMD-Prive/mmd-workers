@@ -39,11 +39,11 @@ The insertion is one contiguous block at the head of `handleLiffMemberShell` (th
 - Heroes 02, 03, 04, 07, 08: existing Webflow CDN from the owner mapping (`docs/design/liff-payment-2027-hero-assets.json`, identical to v316).
 - Hero 01 and unmapped heroes (05, 06, 09, 22 and private variants): v316 images, unchanged, served by the same handler at `/member/liff?signup22_asset=…` with immutable caching. If a CDN hero fails to load, its v316 hero is shown, as in v316.
 - Only the signup/renewal/status subset of `assets22.mjs` is embedded (28 files, ≈0.96 MB raw). No payment-scene images. The whole `assets22.mjs` is not inlined.
-- Hero 02 WebP (approved conversion): `hero-02-webp/liff-2027-hero-02-public-membership.webp`, 1122×1402 like the original, q95, PSNR 41.7 dB vs the original PNG, 479 KB (was 2.68 MB). Webflow asset `6b23a4f6bbaf6095bf54eb06` was created on the existing site, but its bytes are **not uploaded yet** (this environment cannot reach the S3 upload host). The RC keeps the original approved PNG for 02 until the WebP is live on the CDN; then only the mapping entry changes.
+- Hero 02 WebP (approved conversion): `hero-02-webp/liff-2027-hero-02-public-membership.webp`, 1122×1402 like the original, q95, PSNR 41.7 dB vs the original PNG, 479 KB (was 2.68 MB). Uploaded to the existing Webflow asset `6b23a4f6bbaf6095bf54eb06` (S3 201, ETag = MD5 `0764df174d2cfdc69ff4e6dce3f97cc5`; CDN serves the same 479,226 bytes). The mapping entry for 02 now points to it.
 
 ## Known gaps
 - Scene 03 (before LINE verification) shows names and terms only; Private prices appear after verification (scene 05), because the private catalog requires a verified session.
-- Scene 07 was designed in v316 for the Private world only. A Public-world renewal (e.g. `signup_instead`) shows the v316 scene 07 title (`SĪGIL · Membership Renewal`) with the MMD logo. Not redesigned.
+- Scene 07 was designed in v316 for the Private world only. A Public-world renewal keeps the same layout and uses the `MMD PRIVÉ` label from scene 02 instead of `SĪGIL`.
 - MY STATUS depends on `/api/member/app/membership` answering after `start`; confirm on real LINE.
 
 ## Reproduce

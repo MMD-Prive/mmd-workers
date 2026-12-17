@@ -39,7 +39,8 @@ function page(i, message, world = 'public') {
   }
   photo.src = selected || original;
   if (pub && i === 2) { hero.append(logo); img.src = asset('assets/mmd-2027-white.svg') }
-  const h = item(hero, 'div', '', 'hero-title'); item(h, 'small', label); item(h, 'h3', i === 1 && !pub ? 'MY SĪGIL' : title);
+  // v316 drew scene 07 for SĪGIL only; a Public renewal keeps the layout with the MMD label used on scene 02.
+  const h = item(hero, 'div', '', 'hero-title'); item(h, 'small', i === 7 && pub ? 'MMD PRIVÉ' : label); item(h, 'h3', i === 1 && !pub ? 'MY SĪGIL' : title);
   document.querySelector('#heading').textContent = heading; status.textContent = message; main.scrollTop = 0;
 }
 const termText = days => days === 365 ? '1 ปี' : days === 730 ? '2 ปี' : days + ' วัน';

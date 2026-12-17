@@ -5,18 +5,18 @@
   "baseline_version": "5a1b2c89-9229-4d19-9eeb-29170faa2383",
   "module": "model-console-live-entrypoint.js",
   "before_sha256": "fe74f9c36aaa0c802f993f24eeea3bf2f4692f30ae62229bf675069a9e4e971b",
-  "after_sha256": "7c13e2450b51a181193c5e8161a3dab918848d56b75800a43e659e3eed5e889d",
+  "after_sha256": "db7150c0a0567f99338100e12de5407f6a165cd58526a3f26e9d72444313b7fc",
   "inverse_sha256": "fe74f9c36aaa0c802f993f24eeea3bf2f4692f30ae62229bf675069a9e4e971b",
   "inverse_matches_before": true,
   "before_bytes": 5488518,
-  "after_bytes": 6807500,
-  "insertion_bytes": 1319131,
-  "insertion_sha256": "e3638a1c6a40065095743573241183b977c832f39aaed2ebff05360243ea0cc7",
+  "after_bytes": 6807640,
+  "insertion_bytes": 1319271,
+  "insertion_sha256": "22c004f9593b6c96dd28aa827c9654b064ad0214a68ff6b77e29389d90b48b64",
   "insertions": [
     {
       "anchor": "head of handleLiffMemberShell (live /member/liff)",
-      "bytes": 1316612,
-      "sha256": "d739b89c4d3f059702179ac4d4b7fd7d590ffb8e59047b2118ccfa285a8d5066"
+      "bytes": 1316752,
+      "sha256": "339f077050bb38e90af9c3f6c9a139b9518330953a29a442bb3e09dbbaf4138e"
     },
     {
       "anchor": "head of worker.fetch (live member route)",
@@ -38,7 +38,7 @@
     "GET /api/member/app/membership"
   ],
   "cdn_heroes": {
-    "02-public": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b2237e4092b87148c459d41_exec-0bf8ed85-3500-4cc1-addf-69218be87ff8.png",
+    "02-public": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b23a4f6bbaf6095bf54eb06_liff-2027-hero-02-public-membership.webp",
     "03-private": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b1d007d58ed9e122b3f904a_bc-first-look-hima-261212.webp",
     "04-public": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b2237e416319844ae248e56_exec-1a1f0968-96b5-4330-b314-3584c18f1e52.webp",
     "07-private": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b1d410ee14c51c002a8bc72_bc-first-look-hiro-261212-v2.webp",
