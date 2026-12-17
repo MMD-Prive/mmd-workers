@@ -68,12 +68,12 @@ async function submit(input, mode="valid") {
 }
 
 for (const travel of [0, 1000]) {
-  for (const [percent, due] of [[20, 2500], [25, 3000], [30, 3500], [35, 4000], [40, 4500]]) {
+  for (const [percent, due] of [[20, 2000], [25, 2500], [30, 3000], [35, 3000], [40, 3500]]) {
     test(`Create Job to Payment intent: ${percent}%, travel ${travel}`, async () => {
       const h = await submit(body(percent, travel));
       assert.equal(h.status, 200, JSON.stringify(h.data));
       assert.equal(h.data.amount_due_thb, due);
-      assert.equal(h.issuances[0].deposit_policy, 'private_model_v1');
+      assert.equal(h.issuances[0].deposit_policy, 'private_model_v2');
       assert.equal(h.issuances[0].deposit_percent, percent);
       assert.equal(h.issuances[0].deposit_amount_thb, due);
       assert.equal(h.issuances[0].discount_reason, 'Fixture discount');

@@ -6525,7 +6525,7 @@ async function createAdminJob(env, body) {
   }
   const depositBasis = service_amount_thb + Math.max(0, original_amount_thb - amount_thb);
   const deposit_amount_thb = curatedTerms ? curatedTerms.deposit_amount_thb : payment_type !== "deposit" ? undefined : privateModelDeposit
-    ? Math.min(service_amount_thb, Math.ceil(depositBasis * deposit_percent / 100 / 500) * 500)
+    ? Math.min(service_amount_thb, Math.ceil(service_amount_thb * deposit_percent / 100 / 500) * 500)
     : Math.min(service_amount_thb, Math.ceil((jobVisibility === "public" ? depositBasis * 20 : service_amount_thb * CUSTOMER_DEPOSIT_PERCENT) / 100));
   const customerJobTotal = jobTotalWithTravel(service_amount_thb, amount_thb, body.travel_fee_thb, rawNote);
   const balance_amount_thb = curatedTerms || payment_type === "deposit"
@@ -6561,7 +6561,7 @@ async function createAdminJob(env, body) {
       discount_basis_thb: servicePricing?.client_gross_amount_thb ?? customerDiscount?.basis_thb,
       discount_rounding: (servicePricing?.discount || customerDiscount).rounding || "cent",
     } : {}),
-    ...(curatedTerms ? { deposit_policy: CURATED_DEPOSIT_POLICY, curated_payment_terms: curatedTerms } : privateModelDeposit ? { deposit_policy: "private_model_v1" } : jobVisibility === "public" ? { deposit_policy: "public_model_v1" } : {}),
+    ...(curatedTerms ? { deposit_policy: CURATED_DEPOSIT_POLICY, curated_payment_terms: curatedTerms } : privateModelDeposit ? { deposit_policy: "private_model_v2" } : jobVisibility === "public" ? { deposit_policy: "public_model_v1" } : {}),
     ...(curatedTerms ? {} : { deposit_percent }),
     deposit_amount_thb,
     balance_amount_thb,

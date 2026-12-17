@@ -332,3 +332,25 @@ test("ordinary deposit rounds up to a baht, and unknown discount kinds are dropp
   assert.equal(p.deposit_due_thb, 5400);
   assert.equal("discount_kind" in p, false);
 });
+
+test("private deposit: v2 is calculated after the discount, v1 links keep the pre-discount basis", async () => {
+  // Full 10,500 less 2,000 = net 8,500 at 30%, rounded up in 500 baht steps.
+  for (const [deposit_policy, basis, due] of [["private_model_v2", 8500, 3000], ["private_model_v1", 10500, 3500]]) {
+    const { env } = envWithAirtableRecorder();
+    const input = {
+      session_id: "sess_" + deposit_policy, payment_ref: "pay_" + deposit_policy,
+      client_name: "Client", model_name: "Model", job_type: "companion", job_date: "2026-09-29",
+      start_time: "20:00", end_time: "22:00", location_name: "Bangkok",
+      amount_thb: 8500, original_amount_thb: 10500, pricing_adjustment: "discount", discount_kind: "discount",
+      payment_type: "deposit", deposit_policy, deposit_percent: 30, deposit_amount_thb: due,
+    };
+    const result = await handleCanonicalConfirmLink(post(input), env);
+    assert.equal(result.status, 200);
+    const p = (await result.json()).pricing_breakdown;
+    assert.equal(p.deposit_policy, deposit_policy);
+    assert.equal(p.deposit_basis_thb, basis);
+    assert.equal(p.deposit_due_thb, due);
+    const wrong = await handleCanonicalConfirmLink(post({ ...input, deposit_amount_thb: due + 500 }), envWithAirtableRecorder().env);
+    assert.equal(wrong.status, 400);
+  }
+});

@@ -169,13 +169,15 @@ export async function handleCanonicalConfirmLink(request, env) {
         paymentStage !== (curatedTerms.deposit_amount_thb ? "deposit" : "full"))) {
       throw httpError(400, "curated_payment_terms_scope_invalid");
     }
-    const privateModelDeposit = !components && paymentStage === "deposit" && body.deposit_policy === "private_model_v1";
+    const privateModelDeposit = !components && paymentStage === "deposit" && ["private_model_v1", "private_model_v2"].includes(body.deposit_policy);
     const requestedPrivatePercent = privateModelDeposit ? Number(body.deposit_percent ?? 30) : null;
     if (privateModelDeposit && (!Number.isInteger(requestedPrivatePercent) || requestedPrivatePercent < 20 || requestedPrivatePercent > 40 || requestedPrivatePercent % 5 !== 0)) {
       throw httpError(400, "invalid_private_model_deposit_percent");
     }
     const publicModelDeposit = !components && paymentStage === "deposit" && body.deposit_policy === "public_model_v1";
-    const depositBasisThb = privateModelDeposit || publicModelDeposit ? serviceAmountThb + discountThb : serviceAmountThb;
+    // private_model_v2 is calculated after the discount; v1 links keep the basis they were agreed on.
+    const privateAfterDiscount = privateModelDeposit && body.deposit_policy === "private_model_v2";
+    const depositBasisThb = (privateModelDeposit && !privateAfterDiscount) || publicModelDeposit ? serviceAmountThb + discountThb : serviceAmountThb;
     const minimumDepositThb = curatedTerms ? curatedTerms.deposit_amount_thb : Math.min(serviceAmountThb, privateModelDeposit ? Math.ceil(depositBasisThb * 20 / 100 / 500) * 500 : Math.ceil((publicModelDeposit ? depositBasisThb * 20 : serviceAmountThb * CUSTOMER_DEPOSIT_PERCENT) / 100));
     let selectedDepositThb = minimumDepositThb;
     if (paymentStage === "deposit") {
@@ -220,7 +222,7 @@ export async function handleCanonicalConfirmLink(request, env) {
           ...(discountReason ? { discount_reason: discountReason } : {}),
           net_price_thb: jobTotalThb,
           deposit_basis_thb: depositBasisThb,
-          ...(curatedTerms ? { deposit_policy: CURATED_DEPOSIT_POLICY, balance_due_when: curatedTerms.balance_due_when } : privateModelDeposit ? { deposit_policy: "private_model_v1", deposit_requested_percent: requestedPrivatePercent } : publicModelDeposit ? { deposit_policy: "public_model_v1", deposit_requested_percent: 20 } : {}),
+          ...(curatedTerms ? { deposit_policy: CURATED_DEPOSIT_POLICY, balance_due_when: curatedTerms.balance_due_when } : privateModelDeposit ? { deposit_policy: body.deposit_policy, deposit_requested_percent: requestedPrivatePercent } : publicModelDeposit ? { deposit_policy: "public_model_v1", deposit_requested_percent: 20 } : {}),
           deposit_minimum_percent: curatedTerms ? null : privateModelDeposit || publicModelDeposit ? 20 : CUSTOMER_DEPOSIT_PERCENT,
           deposit_minimum_thb: minimumDepositThb,
           deposit_percent: selectedDepositPercent,
