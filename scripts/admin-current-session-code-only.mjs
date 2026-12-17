@@ -183,7 +183,7 @@ export function parseWranglerVersion(output) {
   return match[1];
 }
 
-export function createBuildEvidence({ code, releaseId, nodeVersion, wranglerVersion, lockfile, wranglerConfig, shellAssetPinSha }) {
+export function createBuildEvidence({ code, releaseId, nodeVersion, wranglerVersion, lockfile, wranglerConfig, shellAssetPinSha, moduleName = 'admin-login-hero-worker.js' }) {
   assert.ok(code instanceof Uint8Array && code.byteLength > 0, 'compiled module required');
   assert.match(releaseId || '', /^\d+\.\d+$/, 'workflow run identity required');
   assert.match(nodeVersion || '', /^v22\./, 'unexpected Node.js toolchain');
@@ -191,7 +191,7 @@ export function createBuildEvidence({ code, releaseId, nodeVersion, wranglerVers
   assert.ok(lockfile instanceof Uint8Array && lockfile.byteLength > 0, 'dependency lockfile required');
   assert.ok(wranglerConfig instanceof Uint8Array && wranglerConfig.byteLength > 0, 'build configuration required');
   if (shellAssetPinSha !== undefined) assert.match(shellAssetPinSha, /^[a-f0-9]{40}$/, 'full shell asset pin SHA required');
-  const module = { name: 'admin-login-hero-worker.js', bytes: code.byteLength,
+  const module = { name: moduleName, bytes: code.byteLength,
     digest: { algorithm: 'sha256', value: sha256(code) } };
   const moduleManifest = [module];
   return {
@@ -282,14 +282,14 @@ export function uploadMetadata(version, sha) {
 }
 
 // Defense in depth: no generic Cloudflare write client, redirect or retry path.
-export function createTransport(token, request = fetch) {
+export function createTransport(token, request = fetch, root = ROOT) {
   assert.ok(token, 'Cloudflare credential required');
   return async (path, { method = 'GET', body } = {}) => {
     const read = method === 'GET' && (
-      new RegExp(`^${ROOT}/(deployments(?:/[a-f0-9-]{36})?|versions(?:/[a-f0-9-]{36})?|script-settings|schedules|subdomain)$`, 'i').test(path)
-      || new RegExp(`^/accounts/${ACCOUNT}/workers/workers/admin-worker/versions/[a-f0-9-]{36}\\?include=modules,sourcemaps$`, 'i').test(path)
+      new RegExp(`^${root}/(deployments(?:/[a-f0-9-]{36})?|versions(?:/[a-f0-9-]{36})?|script-settings|schedules|subdomain)$`, 'i').test(path)
+      || new RegExp(`^/accounts/${ACCOUNT}/workers/workers/${root.split('/').at(-1)}/versions/[a-f0-9-]{36}\\?include=modules,sourcemaps$`, 'i').test(path)
       || path === `/zones/${ZONE}/workers/routes`);
-    const write = method === 'POST' && [ROOT + '/versions?bindings_inherit=strict', ROOT + '/deployments'].includes(path);
+    const write = method === 'POST' && [root + '/versions?bindings_inherit=strict', root + '/deployments'].includes(path);
     assert.ok(read || write, 'endpoint/method outside code-only scope');
     let response;
     try {
@@ -307,7 +307,7 @@ export function createTransport(token, request = fetch) {
 
 export async function releaseCurrentSession(io, artifactPins = { baseline: EXPECTED, candidate: CANDIDATE }) {
   const root = io.root ?? ROOT;
-  assert.ok([ROOT, `/accounts/${ACCOUNT}/workers/scripts/immigrate-worker`, `/accounts/${ACCOUNT}/workers/scripts/member-dashboard-chat-worker`].includes(root), 'unapproved release Worker');
+  assert.ok([ROOT, `/accounts/${ACCOUNT}/workers/scripts/immigrate-worker`, `/accounts/${ACCOUNT}/workers/scripts/member-dashboard-chat-worker`, `/accounts/${ACCOUNT}/workers/scripts/payments-worker`].includes(root), 'unapproved release Worker');
   const state = { phase: 'preflight', worker: root.split('/').at(-1), source_sha: io.sha };
   const save = phase => { state.phase = phase; io.save({ ...state }); };
   let failureStage = 'approval';
@@ -398,7 +398,7 @@ export async function releaseCurrentSession(io, artifactPins = { baseline: EXPEC
     await unchanged(deployment, latestUpload);
     const form = new FormData();
     form.set('metadata', JSON.stringify(metadata));
-    const entry = candidate ? ENTRY : 'worker.js';
+    const entry = candidate ? ENTRY : (io.entry ?? 'worker.js');
     form.set(entry, new Blob([code], { type: 'application/javascript+module' }), entry);
     if (candidate) form.set(entry + '.map', new Blob([candidate.map], {type: 'application/source-map'}), entry + '.map');
     failureStage = 'upload';
