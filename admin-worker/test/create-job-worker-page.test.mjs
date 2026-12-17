@@ -122,7 +122,7 @@ test("Private Model deposit choices default to 30% in five point steps", async (
   const options = [...html.matchAll(/<option value="(20|25|30|35|40)"(?: selected)?>(?:20|25|30|35|40)%<\/option>/g)].map(match => Number(match[1]));
   assert.deepEqual(options, [20, 25, 30, 35, 40]);
   assert.match(html, /<option value="30" selected>30%<\/option>/);
-  assert.match(html, /หมายเหตุ: เฉพาะงาน Private Model คิดมัดจำจากยอดบริการก่อนลด ไม่รวมค่าเดินทาง/);
+  assert.match(html, /หมายเหตุ: เฉพาะงาน Private Model คิดมัดจำจากยอดบริการหลังลด ไม่รวมค่าเดินทาง/);
 });
 
 test("Travel fee option gives the 25 km Siam Square case only as an example and readiness failure shows its cause", async () => {

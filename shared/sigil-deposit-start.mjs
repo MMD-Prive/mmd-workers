@@ -7,7 +7,7 @@ export function privateThirtyPercentDeposit(fields = {}) {
   let pricing;
   try { pricing = JSON.parse(line.slice('[SIGIL Pricing v1] '.length)); }
   catch { return null; }
-  return pricing?.deposit_policy === 'private_model_v1' && pricing.deposit_requested_percent === 30 &&
+  return ['private_model_v1', 'private_model_v2'].includes(pricing?.deposit_policy) && pricing.deposit_requested_percent === 30 &&
     Number.isFinite(pricing.deposit_due_thb) && pricing.deposit_due_thb > 0
     ? pricing.deposit_due_thb : null;
 }

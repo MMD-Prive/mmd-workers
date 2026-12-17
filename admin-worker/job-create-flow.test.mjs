@@ -255,14 +255,14 @@ for (const visibility of ['private', 'public']) {
 
     const h = await run(body, { privateFixture });
     assert.equal(h.status, 200, JSON.stringify(h.data));
-    assert.equal(h.data.balance_amount_thb, privateFixture ? 13000 : 15000);
+    assert.equal(h.data.balance_amount_thb, privateFixture ? 13500 : 15000);
     assert.equal(h.issuances[0].service_amount_thb, 18000);
     assert.equal(h.issuances[0].amount_thb, 19000);
     assert.equal(h.records.get(JOBS)[0].fields.Budget, 19000);
     const session = h.records.get(SESSIONS)[0].fields;
     assert.equal(session.fldhwC79ndbnEXSZz, 19000);
     assert.equal(session.fldlTO5aNfqUmlNWm, 8000);
-    assert.equal(h.records.get(PAYMENTS)[0].fields.fldvCSwrUW8OMAooS, privateFixture ? 6000 : 4000);
+    assert.equal(h.records.get(PAYMENTS)[0].fields.fldvCSwrUW8OMAooS, privateFixture ? 5500 : 4000);
     assert.ok(session.fldEcDkF7CH9VixWM.length <= 4000);
     assert.equal(parseMarkedJson(session.fldEcDkF7CH9VixWM, 'MMD Model Remark v1').text, 'Fixture arrival instructions');
     const snapshot = privateFixture ? 'MMD SERVICE PRICING v1' : 'MMD PUBLIC JOB v2';
@@ -272,12 +272,12 @@ for (const visibility of ['private', 'public']) {
     assert.equal(details.pricing.full_price_thb, 21000);
     assert.equal(details.pricing.discount_kind, 'coupon');
     assert.equal(details.pricing.net_price_thb, 19000);
-    assert.equal(details.pricing.deposit_basis_thb, 20000);
-    assert.equal(details.pricing.deposit_due_thb, privateFixture ? 6000 : 4000);
-    assert.equal(details.pricing.balance_thb, privateFixture ? 13000 : 15000);
+    assert.equal(details.pricing.deposit_basis_thb, privateFixture ? 18000 : 20000);
+    assert.equal(details.pricing.deposit_due_thb, privateFixture ? 5500 : 4000);
+    assert.equal(details.pricing.balance_thb, privateFixture ? 13500 : 15000);
     assert.equal(details.billing.total_thb, 19000);
     assert.equal(details.billing.travel_treatment, 'included');
-    assert.equal(details.payment.amount_due_thb, privateFixture ? 6000 : 4000);
+    assert.equal(details.payment.amount_due_thb, privateFixture ? 5500 : 4000);
     if (privateFixture) assert.deepEqual(details.billing.service_items, [{ label: 'PN', amount_thb: 20000 }]);
   });
 }

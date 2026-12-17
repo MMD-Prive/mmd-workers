@@ -386,7 +386,7 @@ function customerPricing(raw, netFallback) {
     discount_basis_thb: numberOrNull(source.discount_basis_thb),
     discount_rounding: text(source.discount_rounding, 40) || null,
     net_price_thb: net,
-    ...(["private_model_v1", "public_model_v1", CURATED_DEPOSIT_POLICY].includes(source.deposit_policy) ? { deposit_policy: source.deposit_policy, deposit_requested_percent: numberOrNull(source.deposit_requested_percent) } : {}),
+    ...(["private_model_v1", "private_model_v2", "public_model_v1", CURATED_DEPOSIT_POLICY].includes(source.deposit_policy) ? { deposit_policy: source.deposit_policy, deposit_requested_percent: numberOrNull(source.deposit_requested_percent) } : {}),
     deposit_basis_thb: basis,
     deposit_percent: numberOrNull(source.deposit_percent),
     deposit_due_thb: numberOrNull(source.deposit_due_thb),

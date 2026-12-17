@@ -300,11 +300,11 @@
     text("[data-sp21-location]",data.location_name||"MMD กำลังยืนยัน");
     text("[data-sp21-net]",money(net));
     text("[data-sp21-due]",money(due));
-    var privateDeposit=stage.toLowerCase()==="deposit"&&pricing.deposit_policy==="private_model_v1";
+    var privateDeposit=stage.toLowerCase()==="deposit"&&(pricing.deposit_policy==="private_model_v1"||pricing.deposit_policy==="private_model_v2");
     text("[data-sp21-due-label]",stage.toLowerCase()==="deposit"?(privateDeposit?"มัดจำ Private Model":"มัดจำ"):"ชำระครั้งนี้");
     var publicDeposit=stage.toLowerCase()==="deposit"&&pricing.deposit_policy==="public_model_v1";
     var remark=$("[data-sp21-deposit-remark]"),remarkBreak=$("[data-sp21-deposit-remark-break]");
-    if(remark){remark.hidden=!(privateDeposit||publicDeposit);if(publicDeposit)remark.textContent="มัดจำขั้นต่ำ 20% ของยอดบริการเต็มก่อนลด ไม่รวมค่าเดินทาง · ปัดขึ้นเป็นบาท โดยไม่เกินยอดบริการสุทธิ";if(privateDeposit)remark.textContent="หมายเหตุ: "+pricing.deposit_requested_percent+"% ของยอดบริการก่อนลด ไม่รวมค่าเดินทาง · ปัดขึ้นทีละ ฿500 โดยไม่เกินยอดบริการสุทธิ";}
+    if(remark){remark.hidden=!(privateDeposit||publicDeposit);if(publicDeposit)remark.textContent="มัดจำขั้นต่ำ 20% ของยอดบริการเต็มก่อนลด ไม่รวมค่าเดินทาง · ปัดขึ้นเป็นบาท โดยไม่เกินยอดบริการสุทธิ";if(privateDeposit)remark.textContent="หมายเหตุ: "+pricing.deposit_requested_percent+"% ของยอดบริการ"+(pricing.deposit_policy==="private_model_v2"?"หลังลด":"ก่อนลด")+" ไม่รวมค่าเดินทาง · ปัดขึ้นทีละ ฿500 โดยไม่เกินยอดบริการสุทธิ";}
     if(remarkBreak)remarkBreak.hidden=!(privateDeposit||publicDeposit);
 
     var map=$("[data-sp21-map]");

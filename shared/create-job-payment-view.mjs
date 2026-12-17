@@ -18,7 +18,7 @@ function documentTerms(fields) {
   const lines=notes[0].split(/\r?\n/).filter(l=>l.startsWith(marker));
   check(lines.length===1);
   const price=JSON.parse(lines[0].slice(marker.length));
-  check((['private_model_v1','public_model_v1'].includes(price.deposit_policy) ||
+  check((['private_model_v1','private_model_v2','public_model_v1'].includes(price.deposit_policy) ||
     readCuratedPaymentTerms(fields)) && price.deposit_below_minimum===false);
   const total=cents(price.net_price_thb), deposit=cents(price.deposit_due_thb);
   check(total>0 && total===cents(fields.fldhwC79ndbnEXSZz) && deposit>0 && deposit<=total);
