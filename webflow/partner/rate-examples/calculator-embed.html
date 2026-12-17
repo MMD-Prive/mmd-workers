@@ -1,0 +1,702 @@
+<style>
+@font-face{font-family:MmdRateAnuphan;src:url("https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6ab03af83c714e7ca09d4d5f_Anuphan-Regular.ttf") format("truetype");font-weight:400;font-display:swap}
+@font-face{font-family:MmdRateAnuphan;src:url("https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6ab03af8bae381fe8af7b3fd_Anuphan-SemiBold.ttf") format("truetype");font-weight:600;font-display:swap}
+html:has(#mmd-partner-mini-r6){scroll-padding-top:18px;background:#171310}
+body:has(#mmd-partner-mini-r6){margin:0;background:#171310}
+body:has(#mmd-partner-mini-r6) .partner-rate-draft{display:none!important}
+:is(#mmd-partner-mini-r6,#partner-rates){
+  --canvas:#171310;--panel:#241c17;--input:#181411;--ink:#fff9f0;--copy:#ded3c6;--muted:#c1b4a6;
+  --gold:#e5c58c;--line:#654c36;--paper:#f0e8dc;--paper-panel:#faf3e9;--paper-ink:#34271e;
+  --paper-muted:#685747;--paper-line:#cbbba6;--paper-gold:#79562e;--cta:#24180d;
+  --text:var(--copy);--heading:var(--ink);--subtext:var(--muted);--accent:var(--gold);
+  width:100%;max-width:none;margin:0;isolation:isolate;background:var(--canvas)!important;
+  color:var(--text)!important;font:400 16px/1.65 MmdRateAnuphan,Anuphan,Tahoma,"Noto Sans Thai",sans-serif;
+  overflow-wrap:break-word;color-scheme:dark
+}
+:is(#mmd-partner-mini-r6,#partner-rates) *, :is(#mmd-partner-mini-r6,#partner-rates) *::before,:is(#mmd-partner-mini-r6,#partner-rates) *::after{box-sizing:border-box}
+:is(#mmd-partner-mini-r6,#partner-rates) :where(h1,h2,h3,p,figure,blockquote,dl,dd){margin:0}
+:is(#mmd-partner-mini-r6,#partner-rates) :is(h1,h2,h3,p,small,strong,span,figcaption,dt,dd,th,td,label){
+  color:inherit!important;-webkit-text-fill-color:currentColor!important
+}
+:is(#mmd-partner-mini-r6,#partner-rates) :is(h1,h2,h3){
+  color:var(--heading)!important;font-family:MmdRateAnuphan,Anuphan,Tahoma,"Noto Sans Thai",sans-serif!important;font-weight:600;line-height:1.33;letter-spacing:-.02em;text-wrap:balance
+}
+:is(#mmd-partner-mini-r6,#partner-rates) h1{font-size:clamp(30px,6vw,57px)!important}
+:is(#mmd-partner-mini-r6,#partner-rates) h2{font-size:clamp(25px,4vw,36px)!important}
+:is(#mmd-partner-mini-r6,#partner-rates) h3{font-size:clamp(19px,3vw,25px)!important}
+:is(#mmd-partner-mini-r6,#partner-rates) [hidden]{display:none!important}
+:is(#mmd-partner-mini-r6,#partner-rates) .mpra-wrap{width:min(1120px,calc(100% - 36px));margin-inline:auto;min-width:0}
+:is(#mmd-partner-mini-r6,#partner-rates) .mpra-kicker{color:var(--accent)!important;font-size:13px;font-weight:600;letter-spacing:.075em;margin:0 0 7px}
+:is(#mmd-partner-mini-r6,#partner-rates) .mpra-muted{color:var(--subtext)!important;font-size:14px;line-height:1.58}
+:is(#mmd-partner-mini-r6,#partner-rates) .mpra-title-block{margin-bottom:18px}
+:is(#mmd-partner-mini-r6,#partner-rates) :is(a,button,summary,input){font-family:inherit;-webkit-tap-highlight-color:transparent}
+:is(#mmd-partner-mini-r6,#partner-rates) :is(a,button,summary,input):focus-visible{outline:2px solid var(--accent)!important;outline-offset:4px}
+:is(#mmd-partner-mini-r6,#partner-rates) a{color:var(--accent)!important;-webkit-text-fill-color:currentColor!important;text-underline-offset:5px}
+:is(#mmd-partner-mini-r6,#partner-rates) .mpra-link{display:inline-flex;align-items:center;min-height:44px;gap:8px;border:0!important;background:transparent!important;box-shadow:none!important;font:600 15px/1.4 MmdRateAnuphan,Anuphan,Tahoma,sans-serif!important;text-decoration:none}
+:is(#mmd-partner-mini-r6,#partner-rates) .mpra-link:hover{text-decoration:underline}
+:is(#mmd-partner-mini-r6,#partner-rates) .mpra-wordmark:hover{text-decoration:none}
+:is(#mmd-partner-mini-r6,#partner-rates) .mpra-nav{display:flex;justify-content:space-between;align-items:center;gap:10px;border-bottom:1px solid var(--line);min-height:62px}
+:is(#mmd-partner-mini-r6,#partner-rates) .mpra-wordmark{font:600 15px/1.2 MmdRateAnuphan,Tahoma,sans-serif!important;letter-spacing:.13em;text-decoration:none;color:var(--heading)!important}
+#mmd-partner-mini-r6 .mpra-hero{
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(100px,41%);align-items:center;gap:clamp(12px,3vw,24px);
+  padding-block:22px 23px
+}
+#mmd-partner-mini-r6 .mpra-hero-copy{min-width:0}
+#mmd-partner-mini-r6 .mpra-hero-copy .mpra-kicker{letter-spacing:.04em}
+#mmd-partner-mini-r6 .mpra-hero h1{max-width:15ch;font-size:clamp(27px,7.1vw,61px)!important;line-height:1.25}
+#mmd-partner-mini-r6 .mpra-hero h1 span{display:block;color:var(--gold)!important}
+#mmd-partner-mini-r6 .mpra-hero p:not(.mpra-kicker){max-width:36ch;margin-top:9px;line-height:1.55}
+#mmd-partner-mini-r6 .mpra-portrait{
+  aspect-ratio:4/5;min-width:0;overflow:hidden;border:1px solid var(--line);
+  border-radius:4px clamp(14px,3vw,28px) 4px 4px;background:var(--panel)
+}
+#mmd-partner-mini-r6 .mpra-portrait img,#mmd-partner-mini-r6 .mpra-desk img{
+  display:block;width:100%;height:100%;object-fit:cover
+}
+#mmd-partner-mini-r6 .mpra-portrait img{object-position:72% 41%}
+#mmd-partner-mini-r6 .mpra-start{padding-block:0 28px;scroll-margin-top:14px}
+#mmd-partner-mini-r6 .mpra-panel{background:var(--panel);border:1px solid var(--line);border-radius:5px;padding:15px}
+#mmd-partner-mini-r6 .mpra-form-top,#mmd-partner-mini-r6 .mpra-form-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:5px 12px}
+#mmd-partner-mini-r6 .mpra-form-top{margin-bottom:12px}
+#mmd-partner-mini-r6 .mpra-form-top > *{margin:0}
+#mmd-partner-mini-r6 .mpra-fields,#mmd-partner-mini-r6 .mpra-options{display:grid;gap:12px}
+#mmd-partner-mini-r6 .mpra-field{display:grid;gap:5px;min-width:0}
+#mmd-partner-mini-r6 .mpra-field label{font-weight:600;color:var(--heading)!important;line-height:1.45}
+#mmd-partner-mini-r6 .mpra-entry{display:flex;align-items:center;min-width:0;min-height:51px;padding-inline:12px;gap:8px;border:1px solid #9c8064;border-radius:4px;background:var(--input)!important;color:var(--heading)!important}
+#mmd-partner-mini-r6 .mpra-entry:focus-within{outline:2px solid var(--gold);outline-offset:2px}
+#mmd-partner-mini-r6 .mpra-entry:has(input[aria-invalid="true"]){border-color:#f6b1a4}
+#mmd-partner-mini-r6 .mpra-entry span{color:var(--gold)!important;font-weight:600;pointer-events:none}
+#mmd-partner-mini-r6 .mpra-entry input{display:block;width:100%;min-width:0;min-height:49px;margin:0;padding:0;border:0!important;background:none!important;box-shadow:none!important;outline:none!important;color:var(--heading)!important;-webkit-text-fill-color:var(--heading)!important;font:600 21px/1.2 MmdRateAnuphan,Anuphan,Tahoma,sans-serif!important;appearance:textfield;font-variant-numeric:tabular-nums}
+#mmd-partner-mini-r6 .mpra-entry input::-webkit-inner-spin-button,#mmd-partner-mini-r6 .mpra-entry input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+#mmd-partner-mini-r6 .mpra-form-foot{margin-block:8px 5px}
+#mmd-partner-mini-r6 .mpra-reset{
+  appearance:none;display:inline-flex;align-items:center;justify-content:center;min-height:44px;margin:0;padding:7px 11px;
+  border:1px solid #9c8064!important;border-radius:4px;background:var(--input)!important;color:var(--gold)!important;
+  -webkit-text-fill-color:var(--gold)!important;font:600 15px/1.35 MmdRateAnuphan,Anuphan,Tahoma,sans-serif!important;text-decoration:none!important;cursor:pointer;
+  transition:border-color .16s,background-color .16s
+}
+#mmd-partner-mini-r6 .mpra-reset:hover{background:#34271e!important;border-color:var(--gold)!important}
+:is(#mmd-partner-mini-r6,#partner-rates) details{min-width:0;margin:0;border-block-start:1px solid var(--rule,var(--line))}
+:is(#mmd-partner-mini-r6,#partner-rates) summary{position:relative;display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:49px;padding:10px 0;color:var(--heading)!important;-webkit-text-fill-color:currentColor!important;font-size:16px;font-weight:600;line-height:1.4;cursor:pointer;list-style:none;background:none!important}
+:is(#mmd-partner-mini-r6,#partner-rates) summary::-webkit-details-marker{display:none}
+:is(#mmd-partner-mini-r6,#partner-rates) summary::after{content:"";flex:0 0 9px;width:9px;height:9px;margin-right:4px;border:solid var(--accent);border-width:0 1.5px 1.5px 0;transform:rotate(45deg) translateY(-2px);transition:transform .18s}
+:is(#mmd-partner-mini-r6,#partner-rates) details[open]>summary::after{transform:rotate(225deg) translate(-2px,-2px)}
+:is(#mmd-partner-mini-r6,#partner-rates) .mpra-fold-body{padding-bottom:13px}
+:is(#mmd-partner-mini-r6,#partner-rates) .mpra-fold-body>p + p{margin-top:9px}
+#mmd-partner-mini-r6 #r6-error{margin-top:10px;padding:9px 11px;border-left:2px solid #f6b1a4;color:#ffc4b8!important}
+#mmd-partner-mini-r6 #r6-error:empty{display:none}
+#mmd-partner-mini-r6 .mpra-finance{
+  --text:var(--paper-muted);--heading:var(--paper-ink);--subtext:var(--paper-muted);--accent:var(--paper-gold);--rule:var(--paper-line);
+  padding-block:26px 28px;background:var(--paper)!important;color:var(--text)!important;color-scheme:light
+}
+#mmd-partner-mini-r6 .mpra-results,#mmd-partner-mini-r6 .mpra-scenarios{display:grid;gap:10px}
+#mmd-partner-mini-r6 .mpra-result{min-width:0;padding:13px 15px;border:1px solid var(--paper-line);border-radius:4px;background:var(--paper-panel)!important}
+#mmd-partner-mini-r6 .mpra-result[data-leads="true"]{border-color:var(--paper-gold);box-shadow:inset 3px 0 0 var(--paper-gold)}
+#mmd-partner-mini-r6 .mpra-result-label{display:flex;justify-content:space-between;align-items:baseline;gap:6px 12px;flex-wrap:wrap}
+#mmd-partner-mini-r6 .mpra-result-label strong{color:var(--heading)!important;font-size:19px;font-weight:600}
+#mmd-partner-mini-r6 .mpra-amount{display:block;color:var(--heading)!important;font-size:clamp(30px,5vw,44px);font-weight:600;line-height:1.2;letter-spacing:-.025em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;margin-block:5px 2px}
+#mmd-partner-mini-r6 .mpra-difference,#mmd-partner-mini-r6 .mpra-bridge{display:flex;justify-content:space-between;align-items:baseline;gap:3px 18px;flex-wrap:wrap;padding-block:11px;border-bottom:1px solid var(--paper-line);color:var(--paper-ink)!important}
+#mmd-partner-mini-r6 .mpra-difference strong,#mmd-partner-mini-r6 .mpra-bridge strong{color:var(--paper-ink)!important;font-weight:600}
+#mmd-partner-mini-r6 .mpra-difference{font-weight:600}
+#mmd-partner-mini-r6 .mpra-ledger{margin-top:12px}
+#mmd-partner-mini-r6 .mpra-ledger details:first-child{border-top:0}
+#mmd-partner-mini-r6 .mpra-table{width:100%;border-collapse:collapse;table-layout:fixed;background:transparent!important;color:var(--paper-ink)!important;font-variant-numeric:tabular-nums}
+#mmd-partner-mini-r6 .mpra-table :is(th,td){padding:7px 3px;border-bottom:1px solid var(--paper-line);text-align:right;vertical-align:top;font-size:clamp(13px,3.7vw,16px);overflow-wrap:anywhere;background:transparent!important}
+#mmd-partner-mini-r6 .mpra-table :is(th,td):first-child{width:22%;text-align:left}
+#mmd-partner-mini-r6 .mpra-table tbody tr:last-child{font-weight:600}
+#mmd-partner-mini-r6 .mpra-story{padding-block:28px}
+#mmd-partner-mini-r6 .mpra-story-grid{display:grid;gap:16px}
+#mmd-partner-mini-r6 .mpra-desk{min-height:0;aspect-ratio:2.6;border:1px solid var(--line);border-radius:4px;overflow:hidden;background:var(--panel)}
+#mmd-partner-mini-r6 .mpra-desk img{object-position:center 58%}
+#mmd-partner-mini-r6 .mpra-scenarios{grid-template-columns:repeat(2,minmax(0,1fr));margin-block:14px}
+#mmd-partner-mini-r6 .mpra-scenario{padding:10px;min-width:0;border-top:1px solid var(--line);background:var(--panel)}
+#mmd-partner-mini-r6 .mpra-scenario strong{display:block;color:var(--gold)!important;font-size:clamp(20px,5vw,27px);line-height:1.45;overflow-wrap:anywhere}
+#mmd-partner-mini-r6 .mpra-story details{margin-top:12px}
+#mmd-partner-mini-r6 .mpra-story .mpra-muted{margin-top:6px}
+#partner-rates{border-top:1px solid var(--line);padding-top:28px}
+#partner-rates .pn-section-head{margin-bottom:16px}
+#partner-rates .pn-section-head p{margin-top:7px;max-width:57ch}
+#partner-rates .pn-rate-grid{border-bottom:1px solid var(--line)}
+#partner-rates .pn-case summary>span:first-child{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex:1;flex-wrap:wrap}
+#partner-rates .pn-case-price{color:var(--gold)!important;font-size:20px;font-weight:600}
+#partner-rates .pn-case-toggle{display:none}
+#partner-rates .pn-case-content,#partner-rates .pn-fold-content{padding-bottom:15px}
+#partner-rates .pn-case-content > * + *,#partner-rates .pn-fold-content > * + *{margin-top:8px}
+#partner-rates :is(.pn-confirm,.pn-proof){border-left:2px solid var(--line);background:var(--panel);padding:10px 13px}
+#partner-rates .pn-money{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 12px;padding-top:5px;color:var(--muted)}
+#partner-rates .pn-money dd{margin:0;color:var(--gold)!important;font-variant-numeric:tabular-nums}
+#partner-rates .pn-small,#partner-rates figcaption{font-size:14px;color:var(--muted)!important}
+#partner-rates .pn-evidence img{width:min(100%,420px);height:auto}
+#partner-rates .pn-folio{margin-block:18px 12px;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+#partner-rates .pn-folio img{display:block;width:100%;height:clamp(106px,20vw,195px);object-fit:cover;object-position:50% 55%}
+#partner-rates .pn-proof-grid{display:grid;gap:10px}
+#partner-rates .mpra-next{display:grid;gap:9px;padding-block:21px;border-top:1px solid var(--line)}
+#partner-rates .mpra-primary{display:inline-flex;align-items:center;justify-content:center;justify-self:start;min-height:48px;padding:9px 15px;border:1px solid var(--gold);border-radius:3px;background:var(--gold)!important;color:var(--cta)!important;-webkit-text-fill-color:var(--cta)!important;font-weight:600;text-decoration:none;transition:background-color .18s}
+#partner-rates .mpra-primary:hover{background:#f2d9ad!important}
+#partner-rates .mpra-footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:3px 18px;padding-block:10px 16px;border-top:1px solid var(--line)}
+#partner-rates .mpra-foot-links{display:flex;gap:6px 15px;flex-wrap:wrap}
+@media(min-width:560px){
+  #mmd-partner-mini-r6 :is(.mpra-fields,.mpra-options,.mpra-results),#partner-rates .pn-proof-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(min-width:760px){
+  :is(#mmd-partner-mini-r6,#partner-rates) .mpra-wrap{width:min(1120px,calc(100% - 80px))}
+  #mmd-partner-mini-r6 .mpra-hero{grid-template-columns:minmax(0,1fr) minmax(0,48%);gap:clamp(24px,4vw,56px);padding-block:30px 25px}
+  #mmd-partner-mini-r6 .mpra-portrait{aspect-ratio:16/9}
+  #mmd-partner-mini-r6 .mpra-portrait img{object-position:center}
+  #mmd-partner-mini-r6 .mpra-hero p:not(.mpra-kicker){margin-top:13px}
+  #mmd-partner-mini-r6 .mpra-panel{padding:20px}
+  #mmd-partner-mini-r6 .mpra-finance,#mmd-partner-mini-r6 .mpra-story,#partner-rates{padding-block:34px}
+  #mmd-partner-mini-r6 .mpra-result{padding:17px 20px}
+  #mmd-partner-mini-r6 .mpra-story-grid{grid-template-columns:minmax(0,1fr) minmax(225px,32%);align-items:start;gap:24px}
+  #mmd-partner-mini-r6 .mpra-desk{aspect-ratio:1.55}
+  #partner-rates .mpra-next{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+}
+@media(prefers-reduced-motion:reduce){
+  html:has(#mmd-partner-mini-r6){scroll-behavior:auto!important}
+  :is(#mmd-partner-mini-r6,#partner-rates) *, :is(#mmd-partner-mini-r6,#partner-rates) *::after{transition:none!important;animation:none!important}
+}
+
+/* Compact rate overview keeps the calculator and optional examples on the same route. */
+#mmd-partner-mini-r6 .mpra-hero{grid-template-columns:minmax(0,1fr) minmax(86px,34%);gap:13px;padding-block:17px}
+#mmd-partner-mini-r6 .mpra-hero h1{font-size:clamp(25px,7vw,48px)!important;max-width:18ch}
+#mmd-partner-mini-r6 .mpra-hero-copy p{max-width:28ch;margin-top:7px}
+#mmd-partner-mini-r6 .mpra-portrait{aspect-ratio:1.15}
+#mmd-partner-mini-r6 .mpra-portrait img{object-position:70% 37%}
+#mmd-partner-mini-r6 .mpra-tiers{padding-bottom:18px}
+#mmd-partner-mini-r6 .mpra-tiers h2{font-size:clamp(21px,4vw,29px)!important;margin-bottom:8px}
+#mmd-partner-mini-r6 .mpra-tier-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:0}
+#mmd-partner-mini-r6 .mpra-tier{min-width:0;padding:8px 9px 9px;border:1px solid var(--line);border-radius:4px;background:var(--panel)}
+#mmd-partner-mini-r6 .mpra-tier dt{color:var(--heading)!important;font-weight:600;font-size:15px;line-height:1.3}
+#mmd-partner-mini-r6 .mpra-tier dd{margin:0}
+#mmd-partner-mini-r6 .mpra-tier .mpra-tier-price{
+  display:block;color:var(--gold)!important;font-size:clamp(20px,5.45vw,28px);line-height:1.25;font-weight:600;
+  font-variant-numeric:tabular-nums;white-space:nowrap
+}
+#mmd-partner-mini-r6 .mpra-tier .mpra-tier-note{color:var(--copy)!important;font-size:13px;line-height:1.4;margin-top:3px}
+#mmd-partner-mini-r6 .mpra-tier-foot{margin-top:6px}
+#mmd-partner-mini-r6 .mpra-start{padding-bottom:17px}
+#mmd-partner-mini-r6 .mpra-panel{padding:12px 13px}
+#mmd-partner-mini-r6 .mpra-form-top{margin-bottom:7px}
+#mmd-partner-mini-r6 .mpra-form-top h2{font-size:clamp(21px,4vw,29px)!important}
+#mmd-partner-mini-r6 .mpra-form-top .mpra-link{font-size:14px!important}
+#mmd-partner-mini-r6 .mpra-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#mmd-partner-mini-r6 .mpra-fields .mpra-field{grid-template-rows:1fr auto}
+#mmd-partner-mini-r6 .mpra-fields label{font-size:14px;line-height:1.4}
+#mmd-partner-mini-r6 .mpra-entry{min-height:46px;padding-inline:8px;gap:5px}
+#mmd-partner-mini-r6 .mpra-entry input{min-height:44px;font-size:clamp(16px,4.6vw,21px)!important}
+#mmd-partner-mini-r6 .mpra-form-foot{margin-block:5px 3px}
+#mmd-partner-mini-r6 .mpra-finance{padding-block:17px 15px}
+#mmd-partner-mini-r6 .mpra-title-block{margin-bottom:9px}
+#mmd-partner-mini-r6 .mpra-title-block h2{font-size:clamp(22px,4vw,33px)!important}
+#mmd-partner-mini-r6 .mpra-results{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+#mmd-partner-mini-r6 .mpra-result{padding:8px 9px}
+#mmd-partner-mini-r6 .mpra-result-label strong{font-size:clamp(16px,4.3vw,20px);line-height:1.4}
+#mmd-partner-mini-r6 .mpra-amount{font-size:clamp(21px,5.4vw,38px);margin-block:3px 1px}
+#mmd-partner-mini-r6 .mpra-result p{font-size:13px;line-height:1.45}
+#mmd-partner-mini-r6 .mpra-result-label .mpra-muted{font-size:12px}
+#mmd-partner-mini-r6 .mpra-difference,#mmd-partner-mini-r6 .mpra-bridge{padding-block:7px;font-size:14px;line-height:1.5}
+#mmd-partner-mini-r6 .mpra-ledger{margin-top:5px}
+#mmd-partner-mini-r6 .mpra-story{margin-inline:auto;margin-top:0;padding-block:0}
+#mmd-partner-mini-r6 .mpra-story-body{padding-bottom:14px}
+#partner-rates{padding-block:0}
+#partner-rates #partner-examples{border-top:0;scroll-margin-top:12px}
+#partner-rates .mpra-evidence-body{padding-block:2px 12px}
+#partner-rates .mpra-evidence-body .mpra-muted{margin-bottom:6px}
+#partner-rates .mpra-next{padding-block:12px}
+#partner-rates .mpra-next h2{font-size:clamp(20px,4vw,25px)!important}
+#partner-rates .mpra-footer{padding-block:4px 7px}
+@media(min-width:760px){
+  #mmd-partner-mini-r6 .mpra-hero{grid-template-columns:minmax(0,1fr) minmax(0,34%);gap:24px;padding-block:20px 16px}
+  #mmd-partner-mini-r6 .mpra-portrait{aspect-ratio:16/9}
+  #mmd-partner-mini-r6 .mpra-portrait img{object-position:center}
+  #mmd-partner-mini-r6 .mpra-tier-list{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+  #mmd-partner-mini-r6 .mpra-tier,#mmd-partner-mini-r6 .mpra-result{padding:11px 13px}
+}
+
+
+#mmd-partner-mini-r6 .mpra-sim{padding-block:24px 6px}
+#mmd-partner-mini-r6 .mpra-sim .mpra-title-block{margin-bottom:12px}
+#mmd-partner-mini-r6 .mpra-sim .mpra-title-block h2{font-size:clamp(20px,3.6vw,28px)!important;color:var(--heading)!important}
+#mmd-partner-mini-r6 .mpra-sim-fields{display:grid;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr))}
+#mmd-partner-mini-r6 .mpra-sim-fields .mpra-field label{font-size:14px;line-height:1.4}
+#mmd-partner-mini-r6 .mpra-sim-note{margin-top:10px}
+#mmd-partner-mini-r6 #r6-sim-error{min-height:0;margin:8px 0 0;color:#f6b1a4;font-size:14px}
+#mmd-partner-mini-r6 #r6-sim-error:empty{display:none}
+#mmd-partner-mini-r6 .mpra-sim-out{display:grid;gap:12px;margin-top:14px}
+#mmd-partner-mini-r6 .mpra-sim-key{padding:14px 16px;border:1px solid var(--gold);border-radius:4px;background:var(--input)}
+#mmd-partner-mini-r6 .mpra-sim-key[data-state="bad"]{border-color:#f6b1a4}
+#mmd-partner-mini-r6 .mpra-sim-key-label{display:block;color:var(--muted);font-size:14px;line-height:1.5}
+#mmd-partner-mini-r6 .mpra-sim-key .mpra-amount{color:var(--gold)!important}
+#mmd-partner-mini-r6 .mpra-sim-key p{color:var(--copy);font-size:14px;line-height:1.55}
+#mmd-partner-mini-r6 .mpra-sim-rows{display:grid;margin:0}
+#mmd-partner-mini-r6 .mpra-sim-rows div{display:flex;justify-content:space-between;align-items:baseline;gap:4px 16px;flex-wrap:wrap;padding-block:9px;border-bottom:1px solid var(--line)}
+#mmd-partner-mini-r6 .mpra-sim-rows dt{color:var(--copy);font-size:14px}
+#mmd-partner-mini-r6 .mpra-sim-rows dd{margin:0;color:var(--heading);font-weight:600;font-variant-numeric:tabular-nums}
+#mmd-partner-mini-r6 .mpra-sim-rows dd[data-sign="minus"]{color:#f6b1a4}
+#mmd-partner-mini-r6 .mpra-sim-verdict{color:var(--heading);font-weight:600;line-height:1.55}
+#mmd-partner-mini-r6 .mpra-sim-methods summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--gold)}
+#mmd-partner-mini-r6 .mpra-sim .mpra-table{width:100%;border-collapse:collapse;color:var(--copy)}
+#mmd-partner-mini-r6 .mpra-sim .mpra-table :is(th,td){padding:8px 6px;border-bottom:1px solid var(--line);text-align:left;font-size:14px;font-variant-numeric:tabular-nums}
+@media (min-width:760px){
+  #mmd-partner-mini-r6 .mpra-sim-fields{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+  #mmd-partner-mini-r6 .mpra-sim-out{grid-template-columns:minmax(0,5fr) minmax(0,6fr);align-items:start;gap:20px}
+  #mmd-partner-mini-r6 .mpra-sim-verdict,#mmd-partner-mini-r6 .mpra-sim-methods{grid-column:1/-1}
+}
+</style>
+<main id="mmd-partner-mini-r6" data-design="partner-terms-compact-rates" lang="th">
+  <nav class="mpra-nav mpra-wrap" aria-label="MY PARTNER">
+    <a href="/partner" class="mpra-link mpra-wordmark">MY PARTNER</a>
+    <a href="/partner/terms" class="mpra-link">อ่านเงื่อนไข <span aria-hidden="true">↗</span></a>
+  </nav>
+  <header class="mpra-hero mpra-wrap">
+    <div class="mpra-hero-copy">
+      <h1>เรทงาน <span>Partner</span></h1>
+      <p>ดูเรทและลองเทียบรายได้สะสม 5 งานครับ</p>
+    </div>
+    <figure class="mpra-portrait">
+      <img src="https://s3.amazonaws.com/webflow-prod-assets/68f879d546d2f4e2ab186e90/6aea8fb04d82d74b113e2cc2_yuki-explanation-beige-ivory-pin-v1.webp"
+        srcset="https://s3.amazonaws.com/webflow-prod-assets/68f879d546d2f4e2ab186e90/6aea8fb04d82d74b113e2cc2_yuki-explanation-beige-ivory-pin-v1-p-500.webp 500w, https://s3.amazonaws.com/webflow-prod-assets/68f879d546d2f4e2ab186e90/6aea8fb04d82d74b113e2cc2_yuki-explanation-beige-ivory-pin-v1-p-800.webp 800w, https://s3.amazonaws.com/webflow-prod-assets/68f879d546d2f4e2ab186e90/6aea8fb04d82d74b113e2cc2_yuki-explanation-beige-ivory-pin-v1-p-1080.webp 1080w, https://s3.amazonaws.com/webflow-prod-assets/68f879d546d2f4e2ab186e90/6aea8fb04d82d74b113e2cc2_yuki-explanation-beige-ivory-pin-v1-p-1600.webp 1600w"
+        sizes="(min-width: 1200px) 380px, (min-width: 760px) calc(34vw - 27px), calc(34vw - 12px)"
+        alt="Yuki ในสูทไอวอรี นั่งคุยในเลานจ์ MY PARTNER"
+        width="800" height="450" fetchpriority="high" decoding="async" referrerpolicy="no-referrer">
+    </figure>
+  </header>
+  <section id="partner-tier-rates" class="mpra-tiers mpra-wrap" aria-labelledby="mpra-tiers-heading">
+    <h2 id="mpra-tiers-heading">เรทอ้างอิงตามระดับ</h2>
+    <dl class="mpra-tier-list">
+      <div class="mpra-tier"><dt>Standard</dt><dd class="mpra-tier-price">฿10,000</dd><dd class="mpra-tier-note">Freelance</dd></div>
+      <div class="mpra-tier"><dt>Premium</dt><dd class="mpra-tier-price">฿20,000</dd><dd class="mpra-tier-note">Freelance ที่มีบุคลิกภาพดี</dd></div>
+      <div class="mpra-tier"><dt>GWs</dt><dd class="mpra-tier-price">฿30,000+</dd><dd class="mpra-tier-note">นายแบบที่เป็นที่รู้จักเฉพาะกลุ่มและออกสื่อ</dd></div>
+      <div class="mpra-tier"><dt>EMs</dt><dd class="mpra-tier-price">฿50,000++</dd><dd class="mpra-tier-note">นักแสดงที่มีชื่อเสียงและออกสื่อ</dd></div>
+    </dl>
+    <p class="mpra-muted mpra-tier-foot">เรทจริงขึ้นอยู่กับรายละเอียดงานและข้อตกลงครับ</p>
+  </section>
+  <section id="partner-calculator" class="mpra-start mpra-wrap" aria-labelledby="mpra-input-heading">
+    <div class="mpra-panel">
+      <div class="mpra-form-top">
+        <h2 id="mpra-input-heading">ลองคำนวณรายได้</h2>
+        <a class="mpra-link" href="#partner-examples">ดูตัวอย่างงานจริง <span aria-hidden="true">↓</span></a>
+      </div>
+      <div class="mpra-fields">
+        <div class="mpra-field">
+          <label for="r6-sell">ราคาขาย / งาน</label>
+          <div class="mpra-entry"><span aria-hidden="true">฿</span><input type="number" id="r6-sell" inputmode="decimal" min="0" max="20000000" step="any" value="30000" aria-describedby="r6-assume r6-error"></div>
+        </div>
+        <div class="mpra-field">
+          <label for="r6-model">ค่าตัวโมเดล / งาน</label>
+          <div class="mpra-entry"><span aria-hidden="true">฿</span><input type="number" id="r6-model" inputmode="decimal" min="0" max="20000000" step="any" value="20000" aria-describedby="r6-error"></div>
+        </div>
+      </div>
+      <div class="mpra-form-foot">
+        <p class="mpra-muted" id="r6-assume">บวกส่วน Partner ฿5,000 · แบ่งกำไร 40%</p>
+        <button class="mpra-reset" type="button" id="r6-reset">เริ่มใหม่</button>
+      </div>
+      <details id="r6-advanced">
+        <summary>ปรับส่วนแบ่งและต้นทุน</summary>
+        <div class="mpra-options mpra-fold-body">
+          <div class="mpra-field">
+            <label for="r6-partner">ส่วนที่ Partner บวกเพิ่ม (รวมโม)</label>
+            <div class="mpra-entry"><span aria-hidden="true">฿</span><input type="number" id="r6-partner" inputmode="decimal" min="0" max="20000000" step="any" value="5000" aria-describedby="r6-error"></div>
+          </div>
+          <div class="mpra-field">
+            <label for="r6-share">แบ่งกำไรร่วมให้ Partner (%)</label>
+            <div class="mpra-entry"><input type="number" id="r6-share" inputmode="decimal" min="0" max="100" step="any" value="40" aria-describedby="r6-error"><span aria-hidden="true">%</span></div>
+          </div>
+          <div class="mpra-field">
+            <label for="r6-cost">ต้นทุนอื่น / งาน</label>
+            <div class="mpra-entry"><span aria-hidden="true">฿</span><input type="number" id="r6-cost" inputmode="decimal" min="0" max="20000000" step="any" value="0" aria-describedby="r6-error"></div>
+          </div>
+          <div class="mpra-field">
+            <label for="r6-bridge">ไม่รวมโม (% จากราคาขาย)</label>
+            <div class="mpra-entry"><input type="number" id="r6-bridge" inputmode="decimal" min="0" max="100" step="any" value="7" aria-describedby="r6-error"><span aria-hidden="true">%</span></div>
+          </div>
+          <p class="mpra-muted">ใช้ 7% และ 40% เป็นอัตราตัวอย่าง ยอดจ่ายจริงยึดตาม Agreement ที่อนุมัติครับ</p>
+        </div>
+      </details>
+      <p id="r6-error" role="status"></p>
+    </div>
+  </section>
+  <section id="partner-results" class="mpra-finance" aria-labelledby="mpra-results-heading">
+    <div class="mpra-wrap">
+      <header class="mpra-title-block">
+        <h2 id="mpra-results-heading">รายได้สะสม 5 งาน</h2>
+        <p class="mpra-muted">ผลจำลองจากราคาและต้นทุนที่กรอก</p>
+      </header>
+      <div class="mpra-results">
+        <article class="mpra-result" data-method="co" data-leads="true">
+          <div class="mpra-result-label"><strong>รวมโม</strong><span class="mpra-muted">Co-Partner</span></div>
+          <strong class="mpra-amount" id="r6-co-total">฿25,000</strong>
+          <p id="r6-co-per">฿5,000 / งาน</p><p class="mpra-muted">ส่วนที่ Partner บวกจากค่าตัวโมเดล</p>
+        </article>
+        <article class="mpra-result" data-method="share">
+          <div class="mpra-result-label"><strong>หารกำไรร่วม</strong><span class="mpra-muted">Profit Share</span></div>
+          <strong class="mpra-amount" id="r6-profit-total">฿20,000</strong>
+          <p id="r6-profit-per">฿4,000 / งาน</p><p class="mpra-muted">ส่วนแบ่งจากกำไรหลังหักต้นทุน</p>
+        </article>
+      </div>
+      <div class="mpra-difference" role="status"><span id="r6-delta-label">รวมโมได้เงินมากกว่า เมื่อครบ 5 งาน</span><strong id="r6-delta">฿5,000</strong></div>
+      <div class="mpra-bridge"><span>ไม่รวมโม · Bridge (<span id="r6-bridge-rate">7%</span> จากราคาขาย)</span><strong id="r6-bridge-total">฿10,500 / 5 งาน</strong></div>
+      <div class="mpra-ledger">
+        <details>
+          <summary>ดูยอดสะสมตั้งแต่งานที่ 1–5</summary>
+          <div class="mpra-fold-body" id="mpra-table-content">
+            <table class="mpra-table" aria-label="ตารางยอดสะสม 5 งาน">
+              <thead><tr><th scope="col">ครบ</th><th scope="col">รวมโม</th><th scope="col">หารกำไรร่วม</th></tr></thead>
+              <tbody id="r6-rows">
+                <tr><th scope="row">1 งาน</th><td>฿5,000</td><td>฿4,000</td></tr>
+                <tr><th scope="row">2 งาน</th><td>฿10,000</td><td>฿8,000</td></tr>
+                <tr><th scope="row">3 งาน</th><td>฿15,000</td><td>฿12,000</td></tr>
+                <tr><th scope="row">4 งาน</th><td>฿20,000</td><td>฿16,000</td></tr>
+                <tr><th scope="row">5 งาน</th><td>฿25,000</td><td>฿20,000</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="mpra-fold-body" data-wait hidden>กรอกข้อมูลให้ครบเพื่อดูตารางยอดสะสม</p>
+        </details>
+        <details>
+          <summary id="r6-why-title">ส่วนแบ่งกำไร 40% คิดอย่างไร?</summary>
+          <div class="mpra-fold-body" id="mpra-calculation">
+            <p><span id="r6-why-sell">฿30,000</span> ราคางาน − <span id="r6-why-model">฿20,000</span> ค่าตัวโมเดล <span id="r6-why-extra" hidden></span></p>
+            <p>กำไรให้แบ่ง <strong id="r6-why-pool">฿10,000</strong> · <span id="r6-why-description">Partner ได้ 40% ของกำไรนี้</span> <strong id="r6-why-partner">฿4,000</strong></p>
+            <p class="mpra-muted" id="r6-real-percent">เท่ากับ 13.33% ของยอดขาย</p>
+          </div>
+          <p class="mpra-fold-body" data-wait hidden>กรอกข้อมูลให้ครบเพื่อดูวิธีคำนวณ</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <section id="partner-simulator" class="mpra-sim mpra-wrap" aria-labelledby="mpra-sim-heading">
+    <div class="mpra-panel">
+      <header class="mpra-title-block">
+        <h2 id="mpra-sim-heading">ถ้าบวกราคาเพิ่ม ต้องปิดงานได้กี่ %?</h2>
+        <p class="mpra-muted">จำลองแบบรวมโม: ส่วนที่บวกสูงขึ้นได้เงินต่องานมากขึ้น แต่ลูกค้าอาจตกลงน้อยลง ใช้ราคาขายและค่าตัวโมเดลจากเครื่องคิดเลขด้านบน</p>
+      </header>
+      <div class="mpra-sim-fields">
+        <div class="mpra-field">
+          <label for="r6-n">จำนวนลูกค้าที่เสนอ (ราย)</label>
+          <div class="mpra-entry"><input type="number" id="r6-n" inputmode="numeric" min="1" max="100000" step="1" value="10" aria-describedby="r6-sim-error"></div>
+        </div>
+        <div class="mpra-field">
+          <label for="r6-c0">ปิดงานได้ที่ราคาเดิม (%)</label>
+          <div class="mpra-entry"><input type="number" id="r6-c0" inputmode="decimal" min="0" max="100" step="any" value="30" aria-describedby="r6-sim-error"><span aria-hidden="true">%</span></div>
+        </div>
+        <div class="mpra-field">
+          <label for="r6-m1">ส่วนที่บวกเพิ่มเป็น (รวมโม)</label>
+          <div class="mpra-entry"><span aria-hidden="true">฿</span><input type="number" id="r6-m1" inputmode="decimal" min="0" max="20000000" step="any" value="7000" aria-describedby="r6-sim-error"></div>
+        </div>
+        <div class="mpra-field">
+          <label for="r6-c1">ปิดงานได้ที่ราคาใหม่ (%)</label>
+          <div class="mpra-entry"><input type="number" id="r6-c1" inputmode="decimal" min="0" max="100" step="any" value="24" aria-describedby="r6-sim-error"><span aria-hidden="true">%</span></div>
+        </div>
+      </div>
+      <p class="mpra-muted mpra-sim-note">อัตราปิดงาน 30% และ 24% เป็นตัวเลขสมมติสำหรับลองคิด ไม่ใช่สถิติจริง ปรับเป็นตัวเลขของคุณเองได้</p>
+      <p id="r6-sim-error" role="status"></p>
+      <div class="mpra-sim-out" id="r6-sim-out">
+        <div class="mpra-sim-key" id="r6-be-card" data-state="ok">
+          <span class="mpra-sim-key-label">จุดคุ้มทุน · ต้องปิดงานที่ราคาใหม่ให้ได้อย่างน้อย</span>
+          <strong class="mpra-amount" id="r6-be-rate">21.43%</strong>
+          <p id="r6-be-meaning">เท่ากับยอดคาดหวังที่ราคาเดิม ต่ำกว่านี้รายได้รวมจะน้อยกว่าเดิม</p>
+        </div>
+        <dl class="mpra-sim-rows">
+          <div><dt>ราคาที่ลูกค้าเห็นเดิม → ใหม่</dt><dd id="r6-sim-price">฿30,000 → ฿32,000</dd></div>
+          <div><dt>รายได้คาดหวังที่ราคาเดิม</dt><dd id="r6-sim-base">฿15,000</dd></div>
+          <div><dt>รายได้คาดหวังที่ราคาใหม่</dt><dd id="r6-sim-new">฿16,800</dd></div>
+          <div><dt>ผลต่าง</dt><dd id="r6-sim-diff" data-sign="plus">+฿1,800</dd></div>
+        </dl>
+        <p id="r6-sim-verdict" class="mpra-sim-verdict">ที่ 24% ได้มากกว่าราคาเดิม เพราะสูงกว่าจุดคุ้มทุน 21.43%</p>
+        <details class="mpra-sim-methods">
+          <summary>เทียบกับ Profit Share และ Bridge ที่อัตราปิดงานเดิม</summary>
+          <div class="mpra-fold-body">
+            <table class="mpra-table" aria-label="รายได้คาดหวังตามวิธี">
+              <thead><tr><th scope="col">วิธี</th><th scope="col">ต่องาน</th><th scope="col">คาดหวังรวม</th></tr></thead>
+              <tbody id="r6-sim-rows"></tbody>
+            </table>
+            <p class="mpra-muted">รายได้คาดหวัง = จำนวนลูกค้า × อัตราปิดงาน × ส่วนต่องาน ถ้าราคาสูงจนไม่มีงาน รายได้จากงานนั้นคือ ฿0</p>
+          </div>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <details class="mpra-story mpra-wrap">
+    <summary id="r6-growth-title">เทียบรายได้ 2 งานกับ 5 งาน</summary>
+    <div class="mpra-fold-body mpra-story-body">
+      <div class="mpra-story-grid">
+        <div>
+          <p>ราคาที่อยู่ในงบและคุณภาพบริการมีผลต่อโอกาสที่ลูกค้าจะกลับมาใช้บริการ ลองเทียบรายได้รวมเมื่อจำนวนงานต่างกันครับ</p>
+        </div>
+        <figure class="mpra-desk"><img src="https://s3.amazonaws.com/webflow-prod-assets/68f879d546d2f4e2ab186e90/6aea58fa8ca310d316ca7b55_partner-dashboard-desk-v2.webp" srcset="https://s3.amazonaws.com/webflow-prod-assets/68f879d546d2f4e2ab186e90/6aea58fa8ca310d316ca7b55_partner-dashboard-desk-v2-p-500.webp 500w, https://s3.amazonaws.com/webflow-prod-assets/68f879d546d2f4e2ab186e90/6aea58fa8ca310d316ca7b55_partner-dashboard-desk-v2-p-800.webp 800w" sizes="(max-width: 759px) 90vw, 360px" alt="โต๊ะทำงานของ MY PARTNER" width="500" height="281" loading="lazy" decoding="async" referrerpolicy="no-referrer"></figure>
+      </div>
+      <div class="mpra-scenarios">
+        <div class="mpra-scenario"><p id="r6-high-method">ส่วนแบ่งสูงกว่า · รวมโม</p><strong id="r6-two-jobs">฿10,000</strong><p class="mpra-muted" id="r6-two-caption">฿5,000 × 2 งาน</p></div>
+        <div class="mpra-scenario"><p id="r6-low-method">ส่วนแบ่งต่ำกว่า · หารกำไรร่วม</p><strong id="r6-five-jobs">฿20,000</strong><p class="mpra-muted" id="r6-five-caption">฿4,000 × 5 งาน</p></div>
+      </div>
+      <p id="r6-story-meaning">ในตัวอย่างนี้ 5 งานได้รวมมากกว่า 2 งาน ฿10,000</p>
+      <p class="mpra-muted">ทุกงานที่จำลองใช้ราคาและต้นทุนเท่ากัน ตัวเลขนี้ใช้เทียบยอดสะสม ส่วนจำนวนงานจริงขึ้นอยู่กับลูกค้าและความพร้อมของโมเดลครับ</p>
+      <details><summary>ส่วนแบ่งและ Agency Fee คิดยังไง?</summary>
+        <div class="mpra-fold-body">
+          <p>ลูกค้าเห็นราคาสุทธิทั้งก้อน ควรตรวจว่าราคาได้รวมส่วน Partner สำหรับหน้าที่นั้นแล้วหรือยัง ส่วน Agency Fee ของ MMD ครอบคลุมงานหาลูกค้าและดูแลบริการตามข้อตกลงครับ</p>
+          <p>Terms ยกตัวอย่าง Bridge ที่ 5–7% สำหรับประสานทั่วไป และ 8–10% เมื่อดูแลต่อเนื่อง ส่วนแบ่งจริงขึ้นอยู่กับหน้าที่ ต้นทุน และ Agreement ที่อนุมัติ</p>
+          <p>ตัวอย่างใน Terms ที่ Model + Partner รวม ฿25,000 และ MMD ได้ 35% จะมีราคาขายประมาณ ฿38,462 เครื่องคิดเลขนี้ใช้ราคาขายเดียวกันทั้งสองวิธีเพื่อให้เทียบได้ตรงกันครับ</p>
+        </div>
+      </details>
+    </div>
+  </details>
+</main>
+<script>
+(() => {
+  const root = document.getElementById('mmd-partner-mini-r6');
+  if (!root || root.dataset.initialized) return;
+  root.dataset.initialized = 'true';
+
+  const node = id => root.querySelector('#' + id);
+  const set = (id, value) => {
+    const element = node(id);
+    if (element.textContent !== value) element.textContent = value;
+  };
+  const ids = ['r6-sell', 'r6-model', 'r6-partner', 'r6-share', 'r6-cost', 'r6-bridge'];
+  const [sale, modelFee, markup, shareRate, otherCosts, bridgeRate] = ids.map(node);
+  const inputs = [sale, modelFee, markup, shareRate, otherCosts, bridgeRate];
+  const comparisons = root.querySelectorAll('.mpra-result');
+  const waitingNotes = root.querySelectorAll('[data-wait]');
+  const rows = node('r6-rows');
+  const format = new Intl.NumberFormat('th-TH', { maximumFractionDigits: 2 });
+  const money = value => '฿' + format.format(Math.round((value + Number.EPSILON) * 100) / 100);
+  const shareSummary = value => 'ส่วนแบ่งกำไร ' + format.format(value) + '% คิดอย่างไร?';
+  const resultIds = [
+    'r6-co-total', 'r6-co-per', 'r6-profit-total', 'r6-profit-per', 'r6-delta',
+    'r6-bridge-rate', 'r6-bridge-total', 'r6-why-sell', 'r6-why-model', 'r6-why-pool',
+    'r6-why-description', 'r6-why-partner', 'r6-real-percent', 'r6-two-jobs', 'r6-five-jobs',
+    'r6-high-method', 'r6-low-method', 'r6-two-caption', 'r6-five-caption'
+  ];
+
+  function showValidState(valid) {
+    node('mpra-table-content').hidden = !valid;
+    node('mpra-calculation').hidden = !valid;
+    waitingNotes.forEach(note => { note.hidden = valid; });
+  }
+
+  function clearResults(message) {
+    set('r6-error', message);
+    resultIds.forEach(id => set(id, '—'));
+    set('r6-why-extra', '');
+    node('r6-why-extra').hidden = true;
+    set('r6-why-title', 'วิธีคำนวณส่วนแบ่งกำไร');
+    set('r6-assume', 'กรอกข้อมูลเพื่อดูส่วนแบ่งในตัวอย่าง');
+    set('r6-delta-label', 'กรอกข้อมูลให้ครบเพื่อเปรียบเทียบ');
+    set('r6-story-meaning', 'กรอกข้อมูลเพื่อเทียบรายได้ 2 งานกับ 5 งาน');
+    comparisons.forEach(card => { card.dataset.leads = 'false'; });
+    rows.replaceChildren();
+    showValidState(false);
+  }
+
+  function writeTable(coPay, profitPay) {
+    const fragment = document.createDocumentFragment();
+    for (let count = 1; count <= 5; count++) {
+      const row = document.createElement('tr');
+      const heading = document.createElement('th');
+      heading.scope = 'row';
+      heading.textContent = count + ' งาน';
+      row.append(heading);
+      for (const amount of [coPay, profitPay]) {
+        const cell = document.createElement('td');
+        cell.textContent = money(amount * count);
+        row.append(cell);
+      }
+      fragment.append(row);
+    }
+    rows.replaceChildren(fragment);
+  }
+
+  function render() {
+    const values = inputs.map(field => field.valueAsNumber);
+    const [sell, model, partner, share, cost, bridge] = values;
+    const fieldErrors = inputs.map((field, index) => {
+      const value = values[index];
+      const invalid = !Number.isFinite(value) || value < 0 || value > Number(field.max)
+        || (field === shareRate && (value <= 0 || value >= 100));
+      field.setAttribute('aria-invalid', String(invalid));
+      return invalid;
+    });
+
+    if (fieldErrors.some(Boolean)) {
+      const message = fieldErrors[0] ? 'กรอกราคาที่ลูกค้าจ่ายเพื่อคำนวณ'
+        : fieldErrors[1] ? 'กรอกค่าตัวโมเดลเพื่อคำนวณ'
+        : fieldErrors[3] ? 'กรอกส่วนแบ่งกำไรมากกว่า 0% และน้อยกว่า 100%'
+        : 'ตรวจส่วนแบ่งและต้นทุนที่กรอกอีกครั้ง';
+      clearResults(message);
+      return;
+    }
+    if (sell < model + partner + cost) {
+      sale.setAttribute('aria-invalid', 'true');
+      clearResults('ราคาที่ลูกค้าจ่ายต้องครอบคลุมค่าตัวโมเดล ส่วน Partner และต้นทุนอื่น');
+      return;
+    }
+
+    showValidState(true);
+    set('r6-error', '');
+    const pool = sell - model - cost;
+    const profit = pool * share / 100;
+    const bridgePay = sell * bridge / 100;
+    const difference = (partner - profit) * 5;
+    const equal = Math.abs(difference) < 0.005;
+
+    set('r6-co-total', money(partner * 5));
+    set('r6-co-per', money(partner) + ' / งาน');
+    set('r6-profit-total', money(profit * 5));
+    set('r6-profit-per', money(profit) + ' / งาน');
+    set('r6-delta-label', equal ? 'ทั้งสองวิธีให้รายได้เท่ากันเมื่อครบ 5 งาน'
+      : (difference > 0 ? 'รวมโม' : 'หารกำไรร่วม') + ' ได้มากกว่าเมื่อครบ 5 งาน');
+    set('r6-delta', money(equal ? 0 : Math.abs(difference)));
+    comparisons.forEach(card => {
+      const leads = difference > 0 ? 'co' : 'share';
+      card.dataset.leads = String(!equal && card.dataset.method === leads);
+    });
+    set('r6-bridge-rate', format.format(bridge) + '%');
+    set('r6-bridge-total', money(bridgePay * 5) + ' / 5 งาน');
+    set('r6-assume', 'บวกส่วน Partner ' + money(partner) + ' · แบ่งกำไร ' + format.format(share) + '%');
+
+    set('r6-why-title', shareSummary(share));
+    set('r6-why-sell', money(sell));
+    set('r6-why-model', money(model));
+    set('r6-why-extra', cost > 0 ? '− ' + money(cost) + ' ต้นทุนอื่น' : '');
+    node('r6-why-extra').hidden = cost === 0;
+    set('r6-why-pool', money(pool));
+    set('r6-why-description', 'Partner ได้ ' + format.format(share) + '% ของกำไรนี้');
+    set('r6-why-partner', money(profit));
+    set('r6-real-percent', sell > 0 ? 'เท่ากับ ' + format.format(profit / sell * 100) + '% ของยอดขาย'
+      : 'ราคาขายเป็นศูนย์ จึงคำนวณเป็นสัดส่วนยอดขายไม่ได้');
+
+    const high = Math.max(partner, profit);
+    const low = Math.min(partner, profit);
+    const samePerJob = Math.abs(partner - profit) < 0.005;
+    const highMethod = partner >= profit ? 'รวมโม' : 'หารกำไรร่วม';
+    const lowMethod = partner >= profit ? 'หารกำไรร่วม' : 'รวมโม';
+    set('r6-high-method', (samePerJob ? 'ส่วนแบ่งเท่ากัน · ' : 'ส่วนแบ่งสูงกว่า · ') + highMethod);
+    set('r6-low-method', (samePerJob ? 'ส่วนแบ่งเท่ากัน · ' : 'ส่วนแบ่งต่ำกว่า · ') + lowMethod);
+    set('r6-two-jobs', money(high * 2));
+    set('r6-five-jobs', money(low * 5));
+    set('r6-two-caption', money(high) + ' × 2 งาน');
+    set('r6-five-caption', money(low) + ' × 5 งาน');
+    const storyDifference = low * 5 - high * 2;
+    set('r6-story-meaning', Math.abs(storyDifference) < 0.005 ? 'ในตัวอย่างนี้ 2 งานกับ 5 งานได้รายได้รวมเท่ากัน'
+      : 'ในตัวอย่างนี้ ' + (storyDifference > 0 ? '5 งานได้มากกว่า 2 งาน ' : '2 งานได้มากกว่า 5 งาน ') + money(Math.abs(storyDifference)));
+    writeTable(partner, profit);
+  }
+
+  inputs.forEach(input => input.addEventListener('input', render));
+  node('r6-reset').addEventListener('click', () => {
+    inputs.forEach(input => { input.value = input.defaultValue; });
+    render();
+    sale.focus();
+  });
+  window.addEventListener('pageshow', render);
+  render();
+})();
+</script>
+<script>
+(() => {
+  const root = document.getElementById('mmd-partner-mini-r6');
+  if (!root || root.dataset.simInitialized) return;
+  root.dataset.simInitialized = 'true';
+  const $ = id => root.querySelector('#' + id);
+  const fmt = new Intl.NumberFormat('th-TH', { maximumFractionDigits: 2 });
+  const money = v => '฿' + fmt.format(Math.round((v + Number.EPSILON) * 100) / 100);
+  const signed = v => (v > 0.004 ? '+' : v < -0.004 ? '−' : '') + money(Math.abs(v));
+  const pct = v => fmt.format(Math.round((v + Number.EPSILON) * 100) / 100) + '%';
+  const set = (id, text) => { const e = $(id); if (e && e.textContent !== text) e.textContent = text; };
+  const calc = ['r6-sell', 'r6-model', 'r6-partner', 'r6-share', 'r6-cost', 'r6-bridge'].map($);
+  const sim = ['r6-n', 'r6-c0', 'r6-m1', 'r6-c1'].map($);
+  const out = $('r6-sim-out');
+
+  function bad(message) {
+    set('r6-sim-error', message);
+    out.hidden = true;
+  }
+
+  function render() {
+    const [sell, model, partner, share, cost, bridge] = calc.map(f => f.valueAsNumber);
+    const [n, c0, m1, c1] = sim.map(f => f.valueAsNumber);
+    const calcOk = calc.every((f, i) => Number.isFinite([sell, model, partner, share, cost, bridge][i]))
+      && sell >= model + partner + cost && share > 0 && share < 100;
+    sim.forEach(f => f.setAttribute('aria-invalid', 'false'));
+    if (!calcOk) { bad('กรอกเครื่องคิดเลขด้านบนให้ครบก่อน แล้วส่วนนี้จะคำนวณให้'); return; }
+    const flags = [
+      !(Number.isFinite(n) && n >= 1 && n <= 100000 && Number.isInteger(n)),
+      !(Number.isFinite(c0) && c0 > 0 && c0 <= 100),
+      !(Number.isFinite(m1) && m1 > 0 && m1 <= 20000000),
+      !(Number.isFinite(c1) && c1 >= 0 && c1 <= 100)
+    ];
+    sim.forEach((f, i) => f.setAttribute('aria-invalid', String(flags[i])));
+    if (flags.some(Boolean)) {
+      bad(flags[0] ? 'จำนวนลูกค้าต้องเป็นจำนวนเต็มตั้งแต่ 1'
+        : flags[1] ? 'อัตราปิดงานเดิมต้องมากกว่า 0% และไม่เกิน 100%'
+        : flags[2] ? 'ส่วนที่บวกเพิ่มต้องมากกว่า 0'
+        : 'อัตราปิดงานที่ราคาใหม่ต้องอยู่ระหว่าง 0% ถึง 100%');
+      return;
+    }
+    set('r6-sim-error', '');
+    out.hidden = false;
+
+    const base = n * (c0 / 100) * partner;
+    const next = n * (c1 / 100) * m1;
+    const diff = next - base;
+    const newSell = sell - partner + m1;
+    const be = partner > 0 ? c0 * partner / m1 : 0;
+    const key = $('r6-be-card');
+
+    set('r6-sim-price', money(sell) + ' → ' + money(newSell));
+    set('r6-sim-base', money(base));
+    set('r6-sim-new', money(next));
+    set('r6-sim-diff', signed(diff));
+    $('r6-sim-diff').dataset.sign = diff < -0.004 ? 'minus' : 'plus';
+
+    if (partner <= 0) {
+      set('r6-be-rate', '—');
+      set('r6-be-meaning', 'ส่วนที่บวกเดิมเป็น ฿0 จึงไม่มีรายได้เดิมให้เทียบจุดคุ้มทุน');
+      key.dataset.state = 'bad';
+    } else if (be > 100) {
+      set('r6-be-rate', pct(be));
+      set('r6-be-meaning', 'เกิน 100% จึงเป็นไปไม่ได้ ราคาใหม่ต่ำกว่าเดิม รายได้ต่องานลดลง จะเท่าเดิมไม่ได้แม้ปิดงานได้ทุกราย');
+      key.dataset.state = 'bad';
+    } else {
+      set('r6-be-rate', pct(be));
+      set('r6-be-meaning', m1 >= partner
+        ? 'ปิดงานที่ราคาใหม่ได้เท่านี้ รายได้คาดหวังเท่าราคาเดิม ต่ำกว่านี้รายได้รวมจะน้อยลง'
+        : 'ราคาใหม่ต่ำลง ต้องปิดงานได้มากขึ้นถึงเท่านี้ จึงเท่ากับรายได้เดิม');
+      key.dataset.state = 'ok';
+    }
+
+    const gap = Math.abs(c1 - be);
+    set('r6-sim-verdict', partner <= 0 ? 'ใส่ส่วนที่บวกเดิมมากกว่า ฿0 เพื่อเทียบ'
+      : Math.abs(diff) < 0.005 ? 'ที่ ' + pct(c1) + ' ได้เท่ากับราคาเดิมพอดี'
+      : diff > 0 ? 'ที่ ' + pct(c1) + ' ได้มากกว่าราคาเดิม เพราะสูงกว่าจุดคุ้มทุน ' + pct(be) + ' (' + (diff > 0 ? 'สูงกว่า ' : 'ต่ำกว่า ') + fmt.format(Math.round(gap * 100) / 100) + ' จุด)'
+      : 'ที่ ' + pct(c1) + ' ได้น้อยกว่าราคาเดิม เพราะต่ำกว่าจุดคุ้มทุน ' + pct(be) + ' (' + (diff > 0 ? 'สูงกว่า ' : 'ต่ำกว่า ') + fmt.format(Math.round(gap * 100) / 100) + ' จุด)');
+
+    const pool = sell - model - cost;
+    const methods = [
+      ['รวมโม · Co-Partner', partner],
+      ['หารกำไรร่วม · Profit Share', pool * share / 100],
+      ['ไม่รวมโม · Bridge', sell * bridge / 100]
+    ];
+    const frag = document.createDocumentFragment();
+    for (const [name, per] of methods) {
+      const tr = document.createElement('tr');
+      const th = document.createElement('th'); th.scope = 'row'; th.textContent = name;
+      const a = document.createElement('td'); a.textContent = money(per);
+      const b = document.createElement('td'); b.textContent = money(n * (c0 / 100) * per);
+      tr.append(th, a, b); frag.append(tr);
+    }
+    $('r6-sim-rows').replaceChildren(frag);
+  }
+
+  [...calc, ...sim].forEach(f => f.addEventListener('input', render));
+  $('r6-reset').addEventListener('click', () => {
+    sim.forEach(f => { f.value = f.defaultValue; });
+    setTimeout(render, 0);
+  });
+  window.addEventListener('pageshow', render);
+  render();
+})();
+</script>

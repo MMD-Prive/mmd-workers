@@ -308,6 +308,32 @@
 #sigil-partner-terms-v6 .pt6-btn-light,#sigil-partner-terms-v6 .pt6-accept-btn:not(:disabled),#sigil-partner-terms-v6 .pt6-accept-btn:not(:disabled) *{color:#1c1811!important;-webkit-text-fill-color:#1c1811!important}
 #sigil-partner-terms-v6 .pt6-accept-btn:disabled,#sigil-partner-terms-v6 .pt6-accept-btn:disabled *{color:#d4cfc4!important;-webkit-text-fill-color:#d4cfc4!important}
 #sigil-partner-terms-v6 .pt6-btn-dark,#sigil-partner-terms-v6 .pt6-dashboard-link,#sigil-partner-terms-v6 .pt6-brand-name{color:var(--ivory)!important;-webkit-text-fill-color:var(--ivory)!important}
+
+#sigil-partner-terms-v6 .pt6-compare{position:relative;margin:28px 0;padding:24px 20px;border:1px solid var(--line);border-radius:8px;background:linear-gradient(145deg,rgba(212,177,124,.07),rgba(255,255,255,.015))}
+#sigil-partner-terms-v6 .pt6-compare-head h3{margin:6px 0 10px;color:var(--ivory);font-size:clamp(22px,3vw,30px);font-weight:500;line-height:1.3}
+#sigil-partner-terms-v6 .pt6-compare-head p{color:var(--copy);font-size:14px;line-height:1.75}
+#sigil-partner-terms-v6 .pt6-compare-head b{color:var(--gold-hi);font-weight:500;font-variant-numeric:tabular-nums}
+#sigil-partner-terms-v6 .pt6-compare-list{display:grid;margin-top:16px}
+#sigil-partner-terms-v6 .pt6-compare-row{border-top:1px solid var(--line)}
+#sigil-partner-terms-v6 .pt6-compare-row summary{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 14px;min-height:56px;padding:12px 0;list-style:none;cursor:pointer}
+#sigil-partner-terms-v6 .pt6-compare-row summary::-webkit-details-marker{display:none}
+#sigil-partner-terms-v6 .pt6-compare-row summary:focus-visible{outline:2px solid var(--gold-hi);outline-offset:2px}
+#sigil-partner-terms-v6 .pt6-compare-name{color:var(--ivory);font-size:16px;font-weight:500}
+#sigil-partner-terms-v6 .pt6-compare-name small{display:block;color:var(--muted);font-size:12px;font-weight:400}
+#sigil-partner-terms-v6 .pt6-compare-amt{color:var(--gold-hi);font-size:26px;font-weight:400;font-variant-numeric:tabular-nums;text-align:right}
+#sigil-partner-terms-v6 .pt6-compare-amt small{color:var(--muted);font-size:12px}
+#sigil-partner-terms-v6 .pt6-compare-bar{grid-column:1/-1;display:block;height:4px;border-radius:2px;background:rgba(222,193,148,.12);overflow:hidden}
+#sigil-partner-terms-v6 .pt6-compare-bar::before{content:"";display:block;height:100%;width:calc(var(--p)*3);max-width:100%;background:var(--gold-hi)}
+#sigil-partner-terms-v6 .pt6-compare-row>p{padding:0 0 16px;color:var(--copy);font-size:14px;line-height:1.8}
+#sigil-partner-terms-v6 .pt6-compare-foot{margin:6px 0 18px;padding-top:14px;border-top:1px solid var(--line);color:var(--muted);font-size:12px;line-height:1.8}
+@media (min-width:760px){
+  #sigil-partner-terms-v6 .pt6-compare{padding:32px 32px 28px}
+  #sigil-partner-terms-v6 .pt6-compare-list{grid-template-columns:repeat(3,minmax(0,1fr));gap:0 28px;margin-top:22px}
+  #sigil-partner-terms-v6 .pt6-compare-row{border-top:1px solid var(--line);align-self:start}
+  #sigil-partner-terms-v6 .pt6-compare-row summary{grid-template-columns:minmax(0,1fr);cursor:default;pointer-events:none;padding:16px 0 12px}
+  #sigil-partner-terms-v6 .pt6-compare-amt{text-align:left;font-size:32px}
+}
+@media (prefers-reduced-motion:no-preference){#sigil-partner-terms-v6 .pt6-compare-bar::before{transition:width .4s ease}}
 </style>
 </head>
 <body>
@@ -388,16 +414,29 @@
             <a href="#co-partner"><span>02</span><b>Co-Partner</b><p>Model รับงานผ่านคุณ และคุณส่งราคาเป็นยอดเดียว</p></a>
             <a href="#profit-share"><span>03</span><b>Profit Share</b><p>ทำโปรเจกต์ร่วมกัน แล้วแบ่งกำไรตามที่ตกลง</p></a>
           </div>
-          <div class="pt6-rate-card" style="margin:24px 0;padding:20px;background:#171717;color:#f5ead8;border:1px solid #9b8055;border-radius:12px">
-<h3 style="color:#e5c58e">งานเดียวกัน คุณได้เงินเท่าไร?</h3>
-<p style="color:#f5ead8">ตัวอย่างราคาขาย 30,000 บาท ค่าตัวถึง Model 20,000 บาท ไม่มีต้นทุนอื่น เหลือส่วนต่าง 10,000 บาท</p>
-<div style="display:grid;gap:12px">
-<div><strong style="color:#e5c58e">Bridge · ไม่รวมโม — 2,100 บาท</strong><p style="color:#f5ead8">ตัวอย่าง 7% ของราคาขาย เหมาะกับการแนะนำ Model ไม่ต้องจัดการค่าตัวเอง แต่รายได้ต่อดีลอาจน้อยกว่า</p></div>
-<div><strong style="color:#e5c58e">Co-Partner · รวมโม — 5,000 บาท</strong><p style="color:#f5ead8">ส่งราคา 25,000 บาท หักค่าตัว Model 20,000 บาท เหลือส่วนคุณ 5,000 บาท หรือ 16.67% ของราคาขาย ส่วน MMD เหลือ 5,000 บาทก่อนต้นทุนอื่น ข้อดีคือกำหนดส่วนของคุณได้ ข้อจำกัดคือราคาที่สูงขึ้นอาจทำให้ปิดงานยากขึ้น</p></div>
-<div><strong style="color:#e5c58e">Profit Share — 4,000 บาท</strong><p style="color:#f5ead8">ตัวอย่าง 40% ของกำไรที่แบ่งได้ 10,000 บาท หรือ 13.33% ของราคาขาย เหมาะกับงานร่วมกัน แต่รายได้ขึ้นกับต้นทุนที่ตกลงและยอดรับจริง</p></div>
-</div><p style="color:#f5ead8">ตัวเลขเพื่อเปรียบเทียบเท่านั้น ไม่ใช่เรทรับประกันหรือการเปลี่ยน Agreement หากราคาสูงจนไม่มีงาน รายได้จากงานนั้นคือ 0 บาท</p>
-<a class="pt6-btn pt6-btn-light" href="/partner/model/rate-examples">ทดลองคำนวณรายได้และจุดคุ้มทุน</a>
-</div>
+          <section class="pt6-compare" aria-labelledby="pt6-compare-title">
+            <header class="pt6-compare-head">
+              <p class="pt6-kicker pt6-kicker-gold">SAME JOB · THREE WAYS</p>
+              <h3 id="pt6-compare-title">งานเดียวกัน คุณได้เงินเท่าไร?</h3>
+              <p>ตัวอย่างราคาขาย <b>30,000</b> บาท ค่าตัวถึง Model <b>20,000</b> บาท ไม่มีต้นทุนอื่น เหลือส่วนต่าง <b>10,000</b> บาท</p>
+            </header>
+            <div class="pt6-compare-list">
+              <details class="pt6-compare-row" open>
+                <summary><span class="pt6-compare-name">Bridge<small>ไม่รวมโม</small></span><span class="pt6-compare-amt">2,100<small> บาท</small></span><span class="pt6-compare-bar" style="--p:7%" aria-hidden="true"></span></summary>
+                <p>ตัวอย่าง 7% ของราคาขาย เหมาะกับการแนะนำ Model ไม่ต้องจัดการค่าตัวเอง แต่รายได้ต่อดีลอาจน้อยกว่า</p>
+              </details>
+              <details class="pt6-compare-row" open>
+                <summary><span class="pt6-compare-name">Co-Partner<small>รวมโม</small></span><span class="pt6-compare-amt">5,000<small> บาท</small></span><span class="pt6-compare-bar" style="--p:16.67%" aria-hidden="true"></span></summary>
+                <p>ส่งราคา 25,000 บาท หักค่าตัว Model 20,000 บาท เหลือส่วนคุณ 5,000 บาท หรือ 16.67% ของราคาขาย ส่วน MMD เหลือ 5,000 บาทก่อนต้นทุนอื่น ข้อดีคือกำหนดส่วนของคุณได้ ข้อจำกัดคือราคาที่สูงขึ้นอาจทำให้ปิดงานยากขึ้น</p>
+              </details>
+              <details class="pt6-compare-row" open>
+                <summary><span class="pt6-compare-name">Profit Share<small>แบ่งกำไร</small></span><span class="pt6-compare-amt">4,000<small> บาท</small></span><span class="pt6-compare-bar" style="--p:13.33%" aria-hidden="true"></span></summary>
+                <p>ตัวอย่าง 40% ของกำไรที่แบ่งได้ 10,000 บาท หรือ 13.33% ของราคาขาย เหมาะกับงานร่วมกัน แต่รายได้ขึ้นกับต้นทุนที่ตกลงและยอดรับจริง</p>
+              </details>
+            </div>
+            <p class="pt6-compare-foot">แถบแสดงสัดส่วนของราคาขาย 30,000 บาท ตัวเลขเพื่อเปรียบเทียบเท่านั้น ไม่ใช่เรทรับประกันหรือการเปลี่ยน Agreement หากราคาสูงจนไม่มีงาน รายได้จากงานนั้นคือ 0 บาท</p>
+            <a class="pt6-btn pt6-btn-light" href="/partner/model/rate-examples">ทดลองคำนวณรายได้และจุดคุ้มทุน</a>
+          </section>
           <div class="pt6-source" data-ia-modeling-source="1"><b>MODELING PARTNER · AGREEMENT SOURCE OF TRUTH</b>Bridge, Co-Partner และ Profit Share ใช้หน้านี้เป็นโครงสร้างอ้างอิงกลาง ส่วนเรทจริง เงื่อนไขเฉพาะ Model / Project และสถานะล่าสุด ให้ยึด Agreement และ Partner Dashboard ที่ระบบยืนยันแล้ว</div>
         </div>
       </div>
@@ -1050,6 +1089,16 @@
       }, { passive: true });
     });
   }
+})();
+
+(function () {
+  // Rate comparison card: collapsed tap-to-open rows on phones, all open on desktop.
+  var rows = document.querySelectorAll('#sigil-partner-terms-v6 .pt6-compare-row');
+  if (!rows.length || !window.matchMedia) return;
+  var narrow = window.matchMedia('(max-width: 759px)');
+  function sync() { rows.forEach(function (row) { row.open = !narrow.matches; }); }
+  sync();
+  if (narrow.addEventListener) narrow.addEventListener('change', sync);
 })();
 </script>
 <script>
