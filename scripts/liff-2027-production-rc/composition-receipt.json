@@ -1,29 +1,49 @@
 {
   "schema": "mmd.liff-2027.production-rc.signup22.v1",
-  "scope": "Signup presentation port only. Payment OFF. No package, payment-intent or purchase calls.",
+  "scope": "Signup, renewal and MY STATUS presentation port plus a read-only private catalog route. Payment OFF. No package, payment-intent or purchase calls.",
   "worker": "member-pages-worker",
   "baseline_version": "5a1b2c89-9229-4d19-9eeb-29170faa2383",
   "module": "model-console-live-entrypoint.js",
   "before_sha256": "fe74f9c36aaa0c802f993f24eeea3bf2f4692f30ae62229bf675069a9e4e971b",
-  "after_sha256": "b856e7ac4145e7fceb377de28b861b86e9aba0ff0b9b13cc43fd49979ad942f2",
+  "after_sha256": "7c13e2450b51a181193c5e8161a3dab918848d56b75800a43e659e3eed5e889d",
   "inverse_sha256": "fe74f9c36aaa0c802f993f24eeea3bf2f4692f30ae62229bf675069a9e4e971b",
   "inverse_matches_before": true,
   "before_bytes": 5488518,
-  "after_bytes": 6629364,
-  "insertion_bytes": 1140945,
-  "insertion_sha256": "bfe8bf066ebb2f19676b64de43c7e86c10e77ea93f8f2e96a20f22481fc93e9e",
-  "anchor": "head of handleLiffMemberShell2",
-  "entry_views": [
-    "signup22"
+  "after_bytes": 6807500,
+  "insertion_bytes": 1319131,
+  "insertion_sha256": "e3638a1c6a40065095743573241183b977c832f39aaed2ebff05360243ea0cc7",
+  "insertions": [
+    {
+      "anchor": "head of handleLiffMemberShell (live /member/liff)",
+      "bytes": 1316612,
+      "sha256": "d739b89c4d3f059702179ac4d4b7fd7d590ffb8e59047b2118ccfa285a8d5066"
+    },
+    {
+      "anchor": "head of worker.fetch (live member route)",
+      "bytes": 2519,
+      "sha256": "bca25692e6ddbc2f1838fd90373f11c28e18c7ceb228dd07cf35f56b937eceb3"
+    }
   ],
+  "entry_views": {
+    "signup": "signup22",
+    "renew": "renew22",
+    "status": "status22"
+  },
+  "new_route": "GET /member/api/liff/private-membership/catalog (read-only; existing session, private signup rule and catalog reader)",
   "endpoints_used": [
     "POST /member/api/liff/start",
-    "GET /member/api/liff/public-membership/catalog"
+    "GET /member/api/liff/public-membership/catalog",
+    "GET /member/api/liff/private-membership/catalog",
+    "GET /member/api/liff/renewal/offer",
+    "GET /api/member/app/membership"
   ],
   "cdn_heroes": {
     "02-public": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b2237e4092b87148c459d41_exec-0bf8ed85-3500-4cc1-addf-69218be87ff8.png",
     "03-private": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b1d007d58ed9e122b3f904a_bc-first-look-hima-261212.webp",
-    "04-public": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b2237e416319844ae248e56_exec-1a1f0968-96b5-4330-b314-3584c18f1e52.webp"
+    "04-public": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b2237e416319844ae248e56_exec-1a1f0968-96b5-4330-b314-3584c18f1e52.webp",
+    "07-private": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b1d410ee14c51c002a8bc72_bc-first-look-hiro-261212-v2.webp",
+    "08-public": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6abd6e9ff9c55894ff3cc3ed_Tell%20Boss.webp",
+    "08-private": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6abd6e9ff9c55894ff3cc3ed_Tell%20Boss.webp"
   },
   "assets": [
     {
@@ -175,7 +195,25 @@
       "bytes": 2584,
       "sha256": "2191f36fa4ff525960f2155d77d3f5e3433a5f4072e92f21cd21ce1066914905",
       "source": "v316 art()"
+    },
+    {
+      "name": "assets/hero/private-return.webp",
+      "bytes": 25272,
+      "sha256": "f308b0e2fafec50311cdf933ceee7c1168a88b50df38e1cea1568c428fe972c7",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/hero/care-back.webp",
+      "bytes": 51972,
+      "sha256": "db7e360343a6701f94942972d842a2528d0f186d3a6ec9a96d721746d2a440b5",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/hero/black-card.webp",
+      "bytes": 46804,
+      "sha256": "1dbe458e04e3ff01c279eec0200843a6bc3fb18ec17455ab7afab32957190370",
+      "source": "v316 art()"
     }
   ],
-  "asset_total_bytes": 838701
+  "asset_total_bytes": 962749
 }

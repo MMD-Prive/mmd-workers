@@ -20,7 +20,10 @@ export const BASELINE_VERSION = '5a1b2c89-9229-4d19-9eeb-29170faa2383';
 export const BASELINE_SHA256 = 'fe74f9c36aaa0c802f993f24eeea3bf2f4692f30ae62229bf675069a9e4e971b';
 export const ANCHOR = 'function handleLiffMemberShell(request, env = {}) {\n  const method = request.method.toUpperCase();\n';
 export const DISPATCH = '  const signup22Response = liffSignup22Dispatch(request, env);\n  if (signup22Response) return signup22Response;\n';
-// Signup scope only: scenes 01-06 and 22, public and private worlds.
+// Second insertion: read-only private catalog route at the head of the live worker.fetch.
+export const CATALOG_ANCHOR = 'var worker = {\n  async fetch(request, env, ctx) {\n';
+export const CATALOG_DISPATCH = '    const liffPrivateCatalogResponse = await liffPrivateCatalogRoute(request, env);\n    if (liffPrivateCatalogResponse) return liffPrivateCatalogResponse;\n';
+// Signup, renewal and MY STATUS scope: scenes 01-09 and 22, public and private worlds.
 export const ASSET_NAMES = [
   'style.css', 'mobile.css',
   'assets/fonts/line-seed-th-regular.woff2', 'assets/fonts/line-seed-th-bold.woff2',
@@ -32,11 +35,13 @@ export const ASSET_NAMES = [
   'assets/hero/public-lounge.webp', 'assets/hero/private-verify.webp',
   'assets/hero/public-welcome.webp', 'assets/hero/private-welcome.webp',
   'assets/hero/public-recovery.webp', 'assets/hero/private-recovery.webp',
-  'assets/hero/public-unavailable.webp', 'assets/hero/private-smoke.webp'
+  'assets/hero/public-unavailable.webp', 'assets/hero/private-smoke.webp',
+  'assets/hero/private-return.webp', 'assets/hero/care-back.webp', 'assets/hero/black-card.webp'
 ];
 // Heroes connected in v316 (#3683) from the owner mapping (#3680, as refreshed in e5385e8 and shipped in v316 a7fe6665), signup scope only.
 // 01 stays on its v316 hero as in v316.
-export const CDN_HERO_SCREENS = { '02': 'public', '03': 'private', '04': 'public' };
+// screen -> [mapping world, worlds the hero is used in]
+export const CDN_HERO_SCREENS = { '02': ['public', ['public']], '03': ['private', ['private']], '04': ['public', ['public']], '07': ['private', ['private']], '08': ['existing-screen', ['public', 'private']] };
 const TYPES = { css: 'text/css; charset=utf-8', svg: 'image/svg+xml', webp: 'image/webp', woff2: 'font/woff2', ttf: 'font/ttf' };
 
 const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex');
@@ -72,16 +77,18 @@ export async function buildPresentation() {
 
   const map = JSON.parse(fs.readFileSync(path.join(repo, 'docs/design/liff-payment-2027-hero-assets.json'), 'utf8'));
   const heroes = {};
-  for (const [screen, world] of Object.entries(CDN_HERO_SCREENS)) {
+  for (const [screen, [mapWorld, worlds]] of Object.entries(CDN_HERO_SCREENS)) {
     const row = map.assets.find((a) => a.screen === screen);
     if (!row || !/^https:\/\/cdn\.prod\.website-files\.com\/68f879d546d2f4e2ab186e90\/[^\s"'<>]+$/.test(row.src)) throw Error('hero mapping missing or not on the existing CDN: ' + screen);
-    if (row.world !== world) throw Error('hero world mismatch: ' + screen);
-    heroes[`${screen}-${world}`] = row.src;
+    if (row.world !== mapWorld) throw Error('hero world mismatch: ' + screen);
+    for (const world of worlds) heroes[`${screen}-${world}`] = row.src;
   }
 
   const client = fs.readFileSync(path.join(here, 'signup22-client.js'), 'utf8');
   if (/<\/script/i.test(client)) throw Error('client must not contain </script');
   const presentation = fs.readFileSync(path.join(here, 'signup22-presentation.js'), 'utf8');
+  const privateCatalog = fs.readFileSync(path.join(here, 'private-catalog.js'), 'utf8');
+  const catalogBlock = '// src/liff-2027-private-catalog.js (LIFF 2027 Production RC, read-only)\n' + privateCatalog.trimEnd() + '\n';
   const block = [
     '// src/liff-2027-signup22-presentation.js (LIFF 2027 Production RC, presentation only)',
     'var LIFF_SIGNUP22_ASSETS = ' + JSON.stringify(assets) + ';',
@@ -91,22 +98,28 @@ export async function buildPresentation() {
     presentation.trimEnd(),
     ''
   ].join('\n');
-  return { block, client, presentation, scenes, heroes, assetReceipt };
+  return { block, catalogBlock, client, presentation, privateCatalog, scenes, heroes, assetReceipt };
 }
 
-export function compose(baseline, block) {
-  if (sha256(baseline) !== BASELINE_SHA256) throw Error('baseline sha256 mismatch: expected live 5a1b2c89 entry');
+export function compose(baseline, block, catalogBlock, { checkSha = true } = {}) {
+  if (checkSha && sha256(baseline) !== BASELINE_SHA256) throw Error('baseline sha256 mismatch: expected live 5a1b2c89 entry');
   if (baseline.split(ANCHOR).length !== 2) throw Error('anchor must occur exactly once');
-  for (const name of ['publicLiffId', 'shellHeaders']) if (!new RegExp(`\\nfunction ${name}\\(`).test(baseline)) throw Error('helper missing in baseline: ' + name);
-  for (const name of ['liffSignup22', 'LIFF_SIGNUP22']) if (baseline.includes(name)) throw Error('name collision in baseline: ' + name);
-  const insertion = block + ANCHOR + DISPATCH;
-  return { output: baseline.replace(ANCHOR, () => insertion), insertion };
+  if (baseline.split(CATALOG_ANCHOR).length !== 2) throw Error('catalog anchor must occur exactly once');
+  for (const name of ['publicLiffId', 'shellHeaders', 'authenticateSession', 'isPrivateSignupPackage', 'readKenjiPrivateSignupCatalog']) if (!new RegExp(`\\n(?:async )?function ${name}\\(`).test(baseline)) throw Error('helper missing in baseline: ' + name);
+  for (const name of ['liffSignup22', 'LIFF_SIGNUP22', 'liffPrivateCatalog', 'LIFF_PRIVATE_CATALOG']) if (baseline.includes(name)) throw Error('name collision in baseline: ' + name);
+  const insertions = [block + ANCHOR + DISPATCH, catalogBlock + CATALOG_ANCHOR + CATALOG_DISPATCH];
+  const output = baseline.replace(ANCHOR, () => insertions[0]).replace(CATALOG_ANCHOR, () => insertions[1]);
+  return { output, insertions };
 }
 
-export function invert(output, block) {
-  const insertion = block + ANCHOR + DISPATCH;
-  if (output.split(insertion).length !== 2) throw Error('insertion must occur exactly once');
-  return output.replace(insertion, () => ANCHOR);
+export function invert(output, block, catalogBlock) {
+  const pairs = [[block + ANCHOR + DISPATCH, ANCHOR], [catalogBlock + CATALOG_ANCHOR + CATALOG_DISPATCH, CATALOG_ANCHOR]];
+  let text = output;
+  for (const [insertion, anchor] of pairs) {
+    if (text.split(insertion).length !== 2) throw Error('insertion must occur exactly once');
+    text = text.replace(insertion, () => anchor);
+  }
+  return text;
 }
 
 async function main() {
@@ -114,11 +127,12 @@ async function main() {
   if (!args.baseline || !args.out) throw Error('usage: --baseline <entry.js> --out <file> [--receipt <file>]');
   const baseline = fs.readFileSync(args.baseline, 'utf8');
   const built = await buildPresentation();
-  const { output, insertion } = compose(baseline, built.block);
-  const inverse = invert(output, built.block);
+  const { output, insertions } = compose(baseline, built.block, built.catalogBlock);
+  const inverse = invert(output, built.block, built.catalogBlock);
+  const insertion = insertions.join('');
   const receipt = {
     schema: 'mmd.liff-2027.production-rc.signup22.v1',
-    scope: 'Signup presentation port only. Payment OFF. No package, payment-intent or purchase calls.',
+    scope: 'Signup, renewal and MY STATUS presentation port plus a read-only private catalog route. Payment OFF. No package, payment-intent or purchase calls.',
     worker: 'member-pages-worker',
     baseline_version: BASELINE_VERSION,
     module: 'model-console-live-entrypoint.js',
@@ -130,9 +144,13 @@ async function main() {
     after_bytes: Buffer.byteLength(output),
     insertion_bytes: Buffer.byteLength(insertion),
     insertion_sha256: sha256(insertion),
-    anchor: 'head of handleLiffMemberShell2',
-    entry_views: ['signup22'],
-    endpoints_used: ['POST /member/api/liff/start', 'GET /member/api/liff/public-membership/catalog'],
+    insertions: [
+      { anchor: 'head of handleLiffMemberShell (live /member/liff)', bytes: Buffer.byteLength(insertions[0]), sha256: sha256(insertions[0]) },
+      { anchor: 'head of worker.fetch (live member route)', bytes: Buffer.byteLength(insertions[1]), sha256: sha256(insertions[1]) }
+    ],
+    entry_views: { signup: 'signup22', renew: 'renew22', status: 'status22' },
+    new_route: 'GET /member/api/liff/private-membership/catalog (read-only; existing session, private signup rule and catalog reader)',
+    endpoints_used: ['POST /member/api/liff/start', 'GET /member/api/liff/public-membership/catalog', 'GET /member/api/liff/private-membership/catalog', 'GET /member/api/liff/renewal/offer', 'GET /api/member/app/membership'],
     cdn_heroes: built.heroes,
     assets: built.assetReceipt,
     asset_total_bytes: built.assetReceipt.reduce((n, a) => n + a.bytes, 0)

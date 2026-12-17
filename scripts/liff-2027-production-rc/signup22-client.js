@@ -1,17 +1,20 @@
-// LIFF 2027 · 22 Scenes signup client (Production RC, presentation only).
+// LIFF 2027 · 22 Scenes client (Production RC, presentation only).
 // page()/item()/action() keep the v316 Owner-accepted presentation. The data
-// layer is Production: LIFF login + POST /member/api/liff/start for identity and
-// GET /member/api/liff/public-membership/catalog for the public price.
-// Payment is OFF: no package selection write, no payment intent, no checkout.
+// layer is Production reads only: LIFF login + POST /member/api/liff/start for
+// identity, the public and private catalogs, the renewal offer and the
+// membership snapshot. Payment is OFF: no package selection write, no payment
+// intent, no purchase, no checkout.
 document.addEventListener("DOMContentLoaded", () => {
 const CONFIG = window.__SIGNUP22__ || {};
-const SCENES = CONFIG.scenes || [], HEROES = CONFIG.heroes || {}, ASSETS = CONFIG.assets || {};
+const MODE = ['signup', 'renew', 'status'].includes(CONFIG.mode) ? CONFIG.mode : 'signup';
+const SCENES = CONFIG.scenes || [], HEROES = CONFIG.heroes || {}, ASSETS = CONFIG.assets || {}, ENTRIES = CONFIG.entries || {};
 const main = document.querySelector('main');
 const status = document.querySelector('#signup-status'), plans = document.querySelector('#signup-plans');
-const selectionKey = 'mmd-signup22-selection', recoveryKey = 'mmd-signup22-recovery';
-const names = { mmd_member: 'MMD Member', standard: 'Standard', premium: 'Premium' };
-const privateTiers = ['standard', 'premium'];
-let busy = false, catalog = null, code = 'mmd_member', liffReady = null;
+const selectionKey = 'mmd-signup22-selection', recoveryKey = 'mmd-liff22-recovery-' + MODE;
+const names = { mmd_member: 'MMD Member', public_member: 'Member', elite: 'Elite', red_card: 'Red Card', trial_7d: '7 Days', standard: 'Standard', premium: 'Premium', vip: 'VIP', svip: 'SVIP', black_card: 'Black Card' };
+const privateTiers = ['standard', 'premium'], privateLevels = ['standard', 'premium', 'vip', 'svip', 'black_card'];
+const statusText = { active: 'ใช้งานอยู่', grace: 'อยู่ในช่วงต่ออายุ', expired: 'หมดอายุแล้ว', pending_review: 'รอตรวจสอบ', checking: 'กำลังตรวจสอบ', blocked: 'ระงับชั่วคราว', suspended: 'ระงับชั่วคราว', revoked: 'ยกเลิกแล้ว' };
+let busy = false, catalog = null, privatePrices = null, code = 'mmd_member', liffReady = null;
 const asset = name => ASSETS[name] || '';
 const isPrivate = tier => privateTiers.includes(tier);
 function item(parent, tag, text = '', cls = '') { const n = document.createElement(tag); n.textContent = text; n.className = cls; parent.append(n); return n }
@@ -20,7 +23,7 @@ function page(i, message, world = 'public') {
   const pub = world === 'public';
   const [a, b, label, title, heading] = SCENES[i - 1], art = document.querySelector('#art');
   main.dataset.step = i; main.dataset.world = world; main.classList.toggle('private', !pub);
-  document.title = (pub ? 'MY MMD' : 'SĪGIL') + ' · Membership';
+  document.title = (pub ? 'MY MMD' : 'SĪGIL') + ' · ' + (MODE === 'status' ? 'MY STATUS' : 'Membership');
   art.replaceChildren(); plans.replaceChildren();
   const logo = item(art, 'div', '', 'logo-line');
   const img = item(logo, 'img', '', pub ? 'mmd-mark' : ''); img.alt = pub ? 'MMD Privé' : 'SĪGIL'; img.src = asset(pub ? 'assets/mmd-2027-champagne-gold.svg' : 'assets/sigil-logo.webp');
@@ -40,23 +43,44 @@ function page(i, message, world = 'public') {
   document.querySelector('#heading').textContent = heading; status.textContent = message; main.scrollTop = 0;
 }
 const termText = days => days === 365 ? '1 ปี' : days === 730 ? '2 ปี' : days + ' วัน';
-const priceText = p => '฿' + p.amount_thb.toLocaleString('en-US');
+const baht = amount => '฿' + amount.toLocaleString('en-US');
+const thaiDate = value => { const t = Date.parse(String(value || '')); return Number.isFinite(t) ? new Intl.DateTimeFormat('th-TH-u-ca-gregory', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Bangkok' }).format(new Date(t)) : '' };
+const entryUrl = mode => '/member/liff?intent=' + mode + '&view=' + encodeURIComponent(ENTRIES[mode] || '');
+const go = mode => location.assign(entryUrl(mode));
+const home = () => location.assign(CONFIG.homeUrl);
+function backToLine() { try { if (window.liff?.isInClient?.()) return window.liff.closeWindow() } catch {} home() }
 function remember(tier) {
   try { sessionStorage.setItem(selectionKey, tier); return true }
   catch { status.textContent = 'กรุณาเปิดใช้งานพื้นที่จัดเก็บของเบราว์เซอร์ครับ'; return false }
 }
+async function getJson(url) {
+  const r = await fetch(url, { method: 'GET', credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } });
+  return { ok: r.ok, status: r.status, body: await r.json().catch(() => null) };
+}
 async function readCatalog() {
   if (catalog) return catalog;
-  const r = await fetch(CONFIG.catalogEndpoint, { method: 'GET', credentials: 'same-origin', headers: { accept: 'application/json' }, cache: 'no-store' });
-  const payload = await r.json().catch(() => null);
-  if (!r.ok || payload?.ok !== true || !Array.isArray(payload.packages)) throw Error('CATALOG');
-  const rows = payload.packages.filter(p => p?.package_code === 'mmd_member' && Number.isInteger(p.amount_thb) && p.amount_thb > 0 && Number.isInteger(p.duration_days) && p.duration_days > 0);
+  const r = await getJson(CONFIG.catalogEndpoint);
+  if (!r.ok || r.body?.ok !== true || !Array.isArray(r.body.packages)) throw Error('CATALOG');
+  const rows = r.body.packages.filter(p => p?.package_code === 'mmd_member' && Number.isInteger(p.amount_thb) && p.amount_thb > 0 && Number.isInteger(p.duration_days) && p.duration_days > 0);
   if (rows.length !== 1) throw Error('CATALOG');
   return catalog = rows[0];
+}
+async function readPrivatePrices() {
+  // Read-only; only answers for a verified LINE session on the private signup route.
+  const r = await getJson(CONFIG.privateCatalogEndpoint);
+  if (!r.ok || r.body?.ok !== true || !Array.isArray(r.body.packages)) return null;
+  const prices = {};
+  for (const p of r.body.packages) if (isPrivate(p?.package_code) && Number.isSafeInteger(p.amount_thb) && p.amount_thb > 0 && Number.isInteger(p.duration_days)) prices[p.package_code] = p;
+  return privateTiers.every(t => prices[t]) ? prices : null;
 }
 function unavailable(message, retry, world = 'public') {
   page(22, message, world);
   action('ลองอีกครั้ง', retry);
+}
+function info(i, world) {
+  page(i, 'แยกจากรายการสมัครใหม่ · สอบถามรายละเอียดกับ Kenji ใน LINE', world);
+  action('กลับไปที่ LINE', backToLine);
+  action('กลับไปเลือกแพ็กเกจ', world === 'private' ? choosePrivate : choose, 'secondary-action');
 }
 async function choose() {
   code = 'mmd_member';
@@ -67,9 +91,10 @@ async function choose() {
   const row = action('', () => {}, 'planrow'); row.setAttribute('aria-pressed', 'true');
   const art = item(row, 'img'); art.alt = ''; art.src = asset('assets/member.webp');
   const text = item(row, 'span', '', 'text'); item(text, 'b', names.mmd_member); item(text, 'small', 'สมัครใหม่ · ' + termText(p.duration_days));
-  item(row, 'strong', priceText(p)); item(row, 'span', '', 'selection');
+  item(row, 'strong', baht(p.amount_thb)); item(row, 'span', '', 'selection');
   action('ยืนยัน LINE ก่อนสมัคร', () => { if (remember('mmd_member')) verify() });
   action('SĪGIL Private Membership', choosePrivate, 'secondary-action');
+  action('ดูสิทธิ์ CARE BACK', () => info(8, 'public'), 'secondary-action');
 }
 function choosePrivate() {
   if (!isPrivate(code)) code = 'standard';
@@ -80,19 +105,23 @@ function choosePrivate() {
     const text = item(row, 'span', '', 'text'); item(text, 'b', names[tier]); item(text, 'small', 'สมัครใหม่ · ' + (tier === 'premium' ? 2 : 1) + ' ปี');
     item(row, 'span', '', 'selection');
   }
-  item(plans, 'p', 'ยังไม่แสดงราคาในหน้านี้ · ยืนยันราคาก่อนชำระเงินทุกครั้ง', 'note');
+  item(plans, 'p', 'ราคาแสดงหลังยืนยันบัญชี LINE', 'note');
   action('ยืนยัน LINE ก่อนสมัคร', () => { if (remember(code)) verify() });
+  action('เคยเป็นสมาชิก · ตรวจสิทธิ์ต่ออายุ', () => go('renew'), 'secondary-action');
+  action('ดูสิทธิ์ CARE BACK', () => info(8, 'private'), 'secondary-action');
+  action('Black Card', () => info(9, 'private'), 'secondary-action');
   action('กลับไปเลือกแพ็กเกจ', choose, 'secondary-action');
 }
 function lineReturnUrl() { const back = new URL(location.href); back.protocol = 'https:'; back.host = 'mmdbkk.com'; return back.href }
 function initLiff() {
   if (!CONFIG.liffId || !window.liff) return Promise.reject(Error('LIFF_UNAVAILABLE'));
-  return liffReady ||= window.liff.init({ liffId: CONFIG.liffId }).catch(e => { liffReady = null; throw Error('LIFF_UNAVAILABLE') });
+  return liffReady ||= window.liff.init({ liffId: CONFIG.liffId }).catch(() => { liffReady = null; throw Error('LIFF_UNAVAILABLE') });
 }
+function restart(world) { return MODE !== 'signup' ? verify : world === 'private' ? choosePrivate : choose }
 function outsideLine(world) {
-  page(6, 'เปิดใน LINE เพื่อยืนยันตัวตนก่อนสมัครครับ', world);
-  if (CONFIG.liffId) action('เปิดใน LINE', () => location.assign('https://miniapp.line.me/' + CONFIG.liffId + '/?intent=signup&view=' + encodeURIComponent(CONFIG.entryView || 'signup22')));
-  action('กลับไปเลือกแพ็กเกจ', world === 'private' ? choosePrivate : choose, 'secondary-action');
+  page(6, MODE === 'signup' ? 'เปิดใน LINE เพื่อยืนยันตัวตนก่อนสมัครครับ' : 'เปิดใน LINE เพื่อยืนยันตัวตนก่อนครับ', world);
+  if (CONFIG.liffId) action('เปิดใน LINE', () => location.assign('https://miniapp.line.me/' + CONFIG.liffId + '/?intent=' + MODE + '&view=' + encodeURIComponent(CONFIG.entryView || ENTRIES[MODE] || '')));
+  if (MODE === 'signup') action('กลับไปเลือกแพ็กเกจ', restart(world), 'secondary-action');
 }
 async function lineToken(world) {
   await initLiff();
@@ -108,7 +137,7 @@ async function start(token) {
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 30000);
   let r;
   try {
-    r = await fetch(CONFIG.startEndpoint, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ id_token: token, liff_intent: 'signup' }), signal: ctl.signal });
+    r = await fetch(CONFIG.startEndpoint, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ id_token: token, liff_intent: MODE }), signal: ctl.signal });
   } catch { throw Error('START_NETWORK') } finally { clearTimeout(timer) }
   const payload = await r.json().catch(() => null);
   if (!r.ok || payload?.ok !== true) throw Error('START_HTTP_' + r.status);
@@ -116,24 +145,95 @@ async function start(token) {
 }
 function summary(world) {
   const panel = item(plans, 'div', '', 'panel');
-  if (world === 'public' && catalog) { item(panel, 'b', names.mmd_member + ' · ' + termText(catalog.duration_days)); item(panel, 'p'); item(panel, 'strong', priceText(catalog)); return }
-  item(panel, 'b', names[code] + ' · ' + (code === 'premium' ? 2 : 1) + ' ปี');
-  item(panel, 'p', world === 'public' ? 'ยังแสดงราคาไม่ได้ในตอนนี้' : 'SĪGIL Private Membership');
+  if (world === 'public' && catalog) { item(panel, 'b', names.mmd_member + ' · ' + termText(catalog.duration_days)); item(panel, 'p'); item(panel, 'strong', baht(catalog.amount_thb)); return }
+  const price = world === 'private' ? privatePrices?.[code] : null;
+  item(panel, 'b', names[code] + ' · ' + (price ? termText(price.duration_days) : (code === 'premium' ? 2 : 1) + ' ปี'));
+  if (price) { item(panel, 'p', 'SĪGIL Private Membership'); item(panel, 'strong', baht(price.amount_thb)); return }
+  item(panel, 'p', world === 'public' ? 'ยังแสดงราคาไม่ได้ในตอนนี้' : 'SĪGIL Private Membership · ยังแสดงราคาไม่ได้ในตอนนี้');
 }
 async function confirmed(data, world) {
-  try { sessionStorage.removeItem(selectionKey); sessionStorage.removeItem(recoveryKey) } catch {}
+  try { sessionStorage.removeItem(selectionKey) } catch {}
   if (data.member_resolved === true) {
     page(5, 'บัญชี LINE นี้มีสถานะสมาชิกอยู่แล้วครับ', world);
-    action('ดูสถานะสมาชิก', () => location.assign(CONFIG.statusUrl));
-    action('กลับหน้าหลัก', () => location.assign(CONFIG.homeUrl), 'secondary-action');
+    action('ดูสถานะสมาชิก', () => go('status'));
+    action('กลับหน้าหลัก', home, 'secondary-action');
     return;
   }
   if (world === 'public') { try { await readCatalog() } catch {} }
+  else { try { privatePrices = await readPrivatePrices() } catch { privatePrices = null } }
   page(5, 'ยืนยันบัญชี LINE แล้วครับ', world);
   summary(world);
   item(plans, 'p', 'ระบบชำระเงินในหน้านี้ยังปิดอยู่ · ยังไม่มีการสร้างรายการชำระเงิน', 'note');
-  action('กลับหน้าหลัก', () => location.assign(CONFIG.homeUrl));
-  action('กลับไปเลือกแพ็กเกจ', world === 'private' ? choosePrivate : choose, 'secondary-action');
+  action('กลับหน้าหลัก', home);
+  action('กลับไปเลือกแพ็กเกจ', restart(world), 'secondary-action');
+}
+function careBack(offer, world) {
+  page(8, 'สิทธิ์ CARE BACK ที่มากับการต่ออายุนี้', world);
+  const panel = item(plans, 'div', '', 'panel');
+  const bonus = [offer.bonus_years && offer.bonus_years + ' ปี', offer.bonus_months && offer.bonus_months + ' เดือน', offer.bonus_days && offer.bonus_days + ' วัน'].filter(Boolean);
+  item(panel, 'b', 'CARE BACK เพิ่ม ' + bonus.join(' · '));
+  if (offer.new_expires_at) item(panel, 'p', 'ใช้ได้ถึง (หลังต่อ) ' + thaiDate(offer.new_expires_at));
+  action('กลับไปตรวจสิทธิ์ต่ออายุ', () => renewalView(offer, world));
+}
+function renewalView(offer, world) {
+  const tier = String(offer.package_code || '').toLowerCase();
+  page(7, 'ตรวจสิทธิ์ต่ออายุแล้วครับ', world);
+  const panel = item(plans, 'div', '', 'panel');
+  item(panel, 'b', (names[tier] || (world === 'public' ? String(offer.package_label || 'Membership') : 'Membership')) + ' · ' + (Number(offer.membership_years) || 1) + ' ปี');
+  const rows = [
+    ['เริ่มต่ออายุ', thaiDate(offer.renewal_starts_at)],
+    ['ใช้ได้ถึง (ปัจจุบัน)', thaiDate(offer.current_expires_at)],
+    ['ใช้ได้ถึง (หลังต่อ)', thaiDate(offer.new_expires_at)]
+  ];
+  for (const [label, value] of rows) if (value) item(panel, 'p', label + ' ' + value);
+  item(panel, 'strong', baht(offer.amount_thb));
+  if (offer.promotion_label) item(panel, 'p', String(offer.promotion_label));
+  item(plans, 'p', 'ระบบชำระเงินในหน้านี้ยังปิดอยู่ · ยังไม่มีการสร้างรายการชำระเงิน', 'note');
+  if (offer.bonus_days || offer.bonus_months || offer.bonus_years) action('ดูสิทธิ์ CARE BACK', () => careBack(offer, world));
+  action('ดู MY STATUS', () => go('status'), offer.bonus_days || offer.bonus_months || offer.bonus_years ? 'secondary-action' : 'cta');
+  action('กลับหน้าหลัก', home, 'secondary-action');
+}
+async function renewal() {
+  let r;
+  try { r = await getJson(CONFIG.renewalOfferEndpoint) } catch { throw Error('START_NETWORK') }
+  if (r.status === 401) throw Error('START_HTTP_401');
+  if (r.status >= 500) throw Error('START_HTTP_' + r.status);
+  const offer = r.body || {};
+  const world = privateLevels.includes(String(offer.package_code || '').toLowerCase()) ? 'private' : 'public';
+  if (r.ok && offer.ok === true && offer.status === 'ready' && Number.isSafeInteger(offer.amount_thb) && offer.amount_thb > 0) return renewalView(offer, world);
+  if (r.ok && offer.ok === true && offer.status === 'signup_instead') {
+    page(7, 'สมาชิกหมดอายุเกิน 1 ปี นับเป็นการสมัครใหม่ครับ', world);
+    action('สมัครสมาชิกใหม่', () => go('signup'));
+    action('กลับหน้าหลัก', home, 'secondary-action');
+    return;
+  }
+  page(7, 'รายการต่ออายุนี้ต้องตรวจสอบก่อนครับ', world);
+  action('ดู MY STATUS', () => go('status'));
+  action('กลับหน้าหลัก', home, 'secondary-action');
+}
+async function myStatus() {
+  let r;
+  try { r = await getJson(CONFIG.membershipEndpoint) } catch { throw Error('START_NETWORK') }
+  if (r.status === 401) throw Error('START_HTTP_401');
+  if (!r.ok || !r.body || r.body.ok === false) throw Error('START_HTTP_' + (r.status >= 500 ? r.status : 503));
+  const m = r.body.data && typeof r.body.data === 'object' ? r.body.data : r.body;
+  const level = String(m.level || '').trim().toLowerCase();
+  const verified = m.levelVerified === true && Object.hasOwn(names, level);
+  const world = verified && privateLevels.includes(level) ? 'private' : 'public';
+  const lifecycle = String(m.status || m.lifecycle || '').trim();
+  const expiry = thaiDate(m.expiresAt || m.renewalDueAt);
+  page(5, verified ? 'สิทธิ์ที่ยืนยันแล้ว' : 'ยังไม่มีสิทธิ์ที่ยืนยันแล้ว', world);
+  document.querySelector('#art small').textContent = world === 'private' ? 'PRIVATE' : 'PUBLIC';
+  document.querySelector('#art h3').textContent = 'MY STATUS';
+  document.querySelector('#heading').textContent = world === 'private' ? 'สมาชิก Private' : 'สมาชิก Public';
+  if (verified) {
+    const panel = item(plans, 'div', '', 'panel');
+    item(panel, 'b', names[level] + (statusText[lifecycle] ? ' · ' + statusText[lifecycle] : ''));
+    if (expiry) item(panel, 'p', 'ใช้งานได้ถึง ' + expiry);
+  }
+  if (verified && ['active', 'grace', 'expired'].includes(lifecycle)) action('ตรวจสิทธิ์ต่ออายุ', () => go('renew'));
+  if (!verified) action('สมัครสมาชิก', () => go('signup'));
+  action('กลับหน้าหลัก', home, verified && ['active', 'grace', 'expired'].includes(lifecycle) || !verified ? 'secondary-action' : 'cta');
 }
 function recoverOnce() {
   // An expired or rejected LINE ID token gets one fresh LINE login per tab; never a loop.
@@ -143,33 +243,39 @@ function recoverOnce() {
   return true;
 }
 function failed(e, world) {
-  const retry = world === 'private' ? choosePrivate : choose;
   if (['START_NETWORK', 'LIFF_UNAVAILABLE'].includes(e?.message) || /^START_HTTP_5/.test(e?.message || '')) {
     unavailable('ตอนนี้ระบบยืนยันตัวตนยังไม่พร้อมครับ กรุณาลองใหม่อีกครั้ง', verify, world);
-    action('กลับไปเลือกแพ็กเกจ', retry, 'secondary-action');
+    if (MODE === 'signup') action('กลับไปเลือกแพ็กเกจ', restart(world), 'secondary-action');
+    else action('กลับหน้าหลัก', home, 'secondary-action');
     return;
   }
   if (e?.message === 'START_HTTP_401' && recoverOnce()) return;
   page(6, 'กรุณายืนยัน LINE อีกครั้ง', world);
   action('ยืนยัน LINE อีกครั้ง', verify);
-  action('กลับไปเลือกแพ็กเกจ', retry, 'secondary-action');
+  if (MODE === 'signup') action('กลับไปเลือกแพ็กเกจ', restart(world), 'secondary-action');
+  else action('กลับหน้าหลัก', home, 'secondary-action');
 }
 async function verify() {
   if (busy) return;
   busy = true;
-  const world = isPrivate(code) ? 'private' : 'public';
-  page(4, 'กำลังยืนยันตัวตนผ่าน LINE…', world);
+  const world = MODE === 'signup' && isPrivate(code) ? 'private' : 'public';
+  page(4, MODE === 'signup' ? 'กำลังยืนยันตัวตนผ่าน LINE…' : 'กำลังยืนยันตัวตนผ่าน LINE ก่อนแสดงสิทธิ์…', world);
   try {
     const token = await lineToken(world);
     if (!token) return;
     const data = await start(token);
-    busy = false;
-    await confirmed(data, world);
+    if (MODE === 'renew') await renewal();
+    else if (MODE === 'status') await myStatus();
+    else { busy = false; await confirmed(data, world) }
+    try { sessionStorage.removeItem(recoveryKey) } catch {}
   } catch (e) { busy = false; failed(e, world) }
   finally { busy = false }
 }
-let saved; try { saved = sessionStorage.getItem(selectionKey) } catch {}
-if (['mmd_member', ...privateTiers].includes(saved)) { code = saved; verify() }
-else if (new URL(location.href).searchParams.has('code')) { page(1, 'เลือกแพ็กเกจอีกครั้งเพื่อยืนยันรายการ'); action('เลือกแพ็กเกจ', choose) }
-else choose();
+if (MODE !== 'signup') verify();
+else {
+  let saved; try { saved = sessionStorage.getItem(selectionKey) } catch {}
+  if (['mmd_member', ...privateTiers].includes(saved)) { code = saved; verify() }
+  else if (new URL(location.href).searchParams.has('code')) { page(1, 'เลือกแพ็กเกจอีกครั้งเพื่อยืนยันรายการ'); action('เลือกแพ็กเกจ', choose) }
+  else choose();
+}
 });

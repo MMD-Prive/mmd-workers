@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM, VirtualConsole } from 'jsdom';
-import { buildPresentation, compose, invert, ANCHOR, DISPATCH, ASSET_NAMES } from './compose-signup22.mjs';
+import { buildPresentation, compose, invert, ANCHOR, DISPATCH, CATALOG_ANCHOR, CATALOG_DISPATCH, ASSET_NAMES } from './compose-signup22.mjs';
 
 const built = await buildPresentation();
 const shellHeaders = (extra = {}) => ({ 'cache-control': 'no-store, no-cache, must-revalidate, max-age=0', 'x-content-type-options': 'nosniff', ...extra });
@@ -11,23 +11,26 @@ const env = { LIFF_ID: '1234567890-TESTLIFF' };
 const get = (q, method = 'GET') => liffSignup22Dispatch(new Request('https://mmdbkk.com/member/liff' + q, { method }), env);
 const FORBIDDEN = ['payment-intent', 'public-membership/purchase', '/member/api/liff/package', '/pay/checkout', '/sigil/pay', 'renewal/purchase', '/qa/', 'kenji-membership', 'simulation', 'production_write', 'my-mmd', 'mymmd'];
 
-test('injected code and client reference only start and the public catalog', () => {
-  for (const text of [built.presentation, built.client]) for (const word of FORBIDDEN) assert.ok(!text.toLowerCase().includes(word.toLowerCase()), word);
+test('injected code and client reference only read endpoints and LINE start', () => {
+  for (const text of [built.presentation, built.client, built.privateCatalog]) for (const word of FORBIDDEN) assert.ok(!text.toLowerCase().includes(word.toLowerCase()), word);
   const endpoints = new Set([...built.presentation.matchAll(/"(\/(?:member\/)?api\/[^"]+)"/g)].map((m) => m[1]));
-  assert.deepEqual([...endpoints].sort(), ['/member/api/liff/public-membership/catalog', '/member/api/liff/start']);
+  assert.deepEqual([...endpoints].sort(), ['/api/member/app/membership', '/member/api/liff/private-membership/catalog', '/member/api/liff/public-membership/catalog', '/member/api/liff/renewal/offer', '/member/api/liff/start']);
+  assert.ok(!/method:\s*'(PUT|PATCH|DELETE)'/.test(built.client));
+  assert.equal([...built.client.matchAll(/method:\s*'POST'/g)].length, 1, 'only LINE start is a POST');
   assert.ok(!/\bQA\b/.test(built.client), 'no QA copy in the Production client');
 });
 
-test('asset subset is the signup scope only, not the whole assets22 bundle', () => {
+test('asset subset is the signup, renewal and status scope only, not the whole assets22 bundle', () => {
   assert.deepEqual(built.assetReceipt.map((a) => a.name), ASSET_NAMES);
-  assert.ok(built.assetReceipt.every((a) => !/payment|promptpay|bank|card|proof|review|checkout|expired|confirmed/.test(a.name)));
-  assert.deepEqual(Object.keys(built.heroes).sort(), ['02-public', '03-private', '04-public']);
+  assert.ok(built.assetReceipt.every((a) => !/payment|promptpay|bank|card-payment|proof|review|checkout|expired|confirmed/.test(a.name)));
+  assert.deepEqual(Object.keys(built.heroes).sort(), ['02-public', '03-private', '04-public', '07-private', '08-private', '08-public']);
   for (const src of Object.values(built.heroes)) assert.match(src, /^https:\/\/cdn\.prod\.website-files\.com\//);
 });
 
-test('dispatch only claims the signup22 entry and its own assets; Production keeps everything else', () => {
-  for (const q of ['', '?intent=signup&view=signup', '?intent=signup', '?intent=status&view=overview', '?intent=renew', '?view=signup22']) assert.equal(get(q), null, q);
+test('dispatch only claims the 22 Scenes entries and its own assets; Production keeps everything else', () => {
+  for (const q of ['', '?intent=signup&view=signup', '?intent=signup', '?intent=status&view=overview', '?intent=status', '?intent=renew', '?intent=renew&view=package', '?view=signup22', '?intent=renew&view=status22', '?intent=status&view=signup22']) assert.equal(get(q), null, q);
   assert.equal(get('?intent=signup&view=signup22', 'POST'), null);
+  for (const q of ['?intent=renew&view=renew22', '?intent=status&view=status22']) assert.equal(get(q).status, 200, q);
 });
 
 test('signup22 page renders with a nonce CSP and the v316 markup', async () => {
@@ -56,17 +59,52 @@ test('assets are served from the Production handler with immutable caching', asy
   assert.equal(get('?signup22_asset=..%2Fsecret').status, 404);
 });
 
-test('compose inserts one block at the shell handler and inverse restores the baseline', () => {
-  const fake = 'x\nfunction publicLiffId(env) {}\nfunction shellHeaders(extra = {}) {}\n' + ANCHOR + '  return 1;\n}\n';
-  assert.throws(() => compose(fake, built.block), /baseline sha256 mismatch/);
-  const insertion = built.block + ANCHOR + DISPATCH;
-  const output = fake.replace(ANCHOR, () => insertion);
-  assert.equal(invert(output, built.block), fake);
+test('compose inserts at both anchors and inverse restores the baseline', () => {
+  const fake = 'x\nfunction publicLiffId(env) {}\nfunction shellHeaders(extra = {}) {}\nasync function authenticateSession(r, e) {}\nfunction isPrivateSignupPackage(s, c) {}\nasync function readKenjiPrivateSignupCatalog(e) {}\n' + ANCHOR + '  return 1;\n}\n' + CATALOG_ANCHOR + '    return 2;\n  }\n};\n';
+  assert.throws(() => compose(fake, built.block, built.catalogBlock), /baseline sha256 mismatch/);
+  const { output } = compose(fake, built.block, built.catalogBlock, { checkSha: false });
+  assert.ok(output.includes(ANCHOR + DISPATCH) && output.includes(CATALOG_ANCHOR + CATALOG_DISPATCH));
+  assert.equal(invert(output, built.block, built.catalogBlock), fake);
+  assert.throws(() => compose(fake + ANCHOR, built.block, built.catalogBlock, { checkSha: false }), /exactly once/);
+});
+
+// ---- read-only private catalog route ----
+function catalogRoute({ session = { liff_intent: 'signup', member_exists: false, hall_audience_context: 'unknown' }, catalog = { authority: 'canonical_private_signup_catalog_v1', status: 'verified', packages: [{ code: 'standard', price_thb: 1199, base_years: 1 }, { code: 'premium', price_thb: 2999, base_years: 2 }] } } = {}) {
+  const reads = [];
+  const authenticateSession = async () => { reads.push('session'); return session ? { ok: true, session } : { ok: false } };
+  const isPrivateSignupPackage = (s, c) => s.liff_intent === 'signup' && s.member_exists === false && s.hall_audience_context === 'unknown' && ['standard', 'premium'].includes(c);
+  const readKenjiPrivateSignupCatalog = async () => { reads.push('catalog'); return catalog };
+  const { liffPrivateCatalogRoute } = Function('authenticateSession', 'isPrivateSignupPackage', 'readKenjiPrivateSignupCatalog', built.catalogBlock + '\nreturn { liffPrivateCatalogRoute };')(authenticateSession, isPrivateSignupPackage, readKenjiPrivateSignupCatalog);
+  return { reads, call: (method = 'GET', p = '/member/api/liff/private-membership/catalog', env = { LIFF_IDENTITY_KV: {} }) => liffPrivateCatalogRoute(new Request('https://mmdbkk.com' + p, { method }), env) };
+}
+
+test('private catalog: verified private signup session gets the existing catalog prices', async () => {
+  const c = catalogRoute();
+  const r = await c.call();
+  assert.equal(r.status, 200);
+  assert.equal(r.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await r.json(), { ok: true, authority: 'canonical_private_signup_catalog_v1', packages: [{ package_code: 'standard', amount_thb: 1199, duration_days: 365 }, { package_code: 'premium', amount_thb: 2999, duration_days: 730 }] });
+  assert.deepEqual(c.reads, ['session', 'catalog']);
+});
+
+test('private catalog: GET only, session required, private signup rule enforced, catalog outage is 503', async () => {
+  assert.equal(await catalogRoute().call('/member/api/liff/start'.length ? 'GET' : 'GET', '/member/api/liff/start'), null);
+  assert.equal((await catalogRoute().call('POST')).status, 405);
+  assert.equal((await catalogRoute().call('GET', '/member/api/liff/private-membership/catalog', {})).status, 503);
+  assert.equal((await catalogRoute({ session: null }).call()).status, 401);
+  for (const session of [{ liff_intent: 'renew', member_exists: false, hall_audience_context: 'unknown' }, { liff_intent: 'signup', member_exists: true, hall_audience_context: 'unknown' }, { liff_intent: 'signup', member_exists: false, hall_audience_context: 'female_view' }]) {
+    const c = catalogRoute({ session });
+    assert.equal((await c.call()).status, 403);
+    assert.deepEqual(c.reads, ['session'], 'catalog not read for ineligible session');
+  }
+  assert.equal((await catalogRoute({ catalog: { status: 'unavailable', packages: [] } }).call()).status, 503);
 });
 
 // ---- client flow (jsdom) ----
-async function client({ catalog = { ok: true, packages: [{ package_code: 'mmd_member', label: 'MMD Member', amount_thb: 690, duration_days: 365 }] }, start = { status: 200, body: { ok: true, data: { member_resolved: false } } }, loggedIn = true, inClient = true, storage = {}, url = 'https://mmdbkk.com/member/liff?intent=signup&view=signup22' } = {}) {
-  const html = await get('?intent=signup&view=signup22').text();
+async function client({ catalog = { ok: true, packages: [{ package_code: 'mmd_member', label: 'MMD Member', amount_thb: 690, duration_days: 365 }] }, start = { status: 200, body: { ok: true, data: { member_resolved: false } } }, privateCatalog = { status: 200, body: { ok: true, packages: [{ package_code: 'standard', amount_thb: 1199, duration_days: 365 }, { package_code: 'premium', amount_thb: 2999, duration_days: 730 }] } }, offer = { status: 200, body: { ok: true, status: 'ready', payment_available: true, package_code: 'premium', package_label: 'Premium', amount_thb: 2999, membership_years: 1, bonus_years: 1, current_expires_at: '2027-01-10T00:00:00Z', new_expires_at: '2029-01-10T00:00:00Z', renewal_starts_at: '2027-01-10T00:00:00Z' } }, membership = { status: 200, body: { ok: true, data: { level: 'black_card', levelVerified: true, status: 'active', expiresAt: '2027-06-30T00:00:00Z' } } }, loggedIn = true, inClient = true, storage = {}, mode = 'signup' } = {}) {
+  const query = '?intent=' + mode + '&view=' + mode + '22';
+  const url = 'https://mmdbkk.com/member/liff' + query;
+  const html = await get(query).text();
   const calls = [], liffCalls = [], navigations = [];
   const startResponses = Array.isArray(start) ? [...start] : null;
   const vc = new VirtualConsole();
@@ -85,6 +123,8 @@ async function client({ catalog = { ok: true, packages: [{ package_code: 'mmd_me
         const u = String(input); calls.push([init.method || 'GET', u, init.body ? JSON.parse(init.body) : null]);
         if (u === '/member/api/liff/public-membership/catalog') return catalog instanceof Error ? Promise.reject(catalog) : new Response(JSON.stringify(catalog), { status: catalog.ok ? 200 : 503 });
         if (u === '/member/api/liff/start') { const s = startResponses ? startResponses.shift() : start; return new Response(JSON.stringify(s.body), { status: s.status }) }
+        const reads = { '/member/api/liff/private-membership/catalog': privateCatalog, '/member/api/liff/renewal/offer': offer, '/api/member/app/membership': membership };
+        if (reads[u]) { assert.equal(init.method, 'GET'); return new Response(JSON.stringify(reads[u].body), { status: reads[u].status }) }
         return new Response('{}', { status: 599 });
       };
     }
@@ -97,7 +137,8 @@ async function client({ catalog = { ok: true, packages: [{ package_code: 'mmd_me
   const click = async (text) => { const b = [...window.document.querySelectorAll('#signup-plans button')].find((x) => x.textContent === text); assert.ok(b, 'button ' + text + ' in ' + buttons()); b.click(); await settle() };
   return { window, $, calls, liffCalls, navigations, buttons, click, settle, step: () => Number($('main').dataset.step), world: () => $('main').dataset.world };
 }
-const assertNoPayment = (calls) => { for (const [, u] of calls) assert.ok(['/member/api/liff/start', '/member/api/liff/public-membership/catalog'].includes(u), u) };
+const ALLOWED = ['/member/api/liff/start', '/member/api/liff/public-membership/catalog', '/member/api/liff/private-membership/catalog', '/member/api/liff/renewal/offer', '/api/member/app/membership'];
+const assertNoPayment = (calls) => { for (const [method, u] of calls) { assert.ok(ALLOWED.includes(u), u); if (method === 'POST') assert.equal(u, '/member/api/liff/start') } };
 
 test('public signup: v316 scene 2 with the Production price, LINE verify, scene 5 with payment off', async () => {
   const c = await client();
@@ -138,9 +179,90 @@ test('SĪGIL private signup stays in the private world without MMD copy or price
   await c.click('ยืนยัน LINE ก่อนสมัคร');
   assert.equal(c.step(), 5);
   assert.equal(c.world(), 'private');
-  assert.match(c.$('#signup-plans').textContent, /Standard · 1 ปี/);
-  check();
+  assert.match(c.$('#signup-plans').textContent, /Standard · 1 ปี.*฿1,199/);
+  assert.equal(c.window.document.title, 'SĪGIL · Membership');
+  const text = c.$('main').textContent;
+  for (const word of ['MMD', 'ทีมงาน', 'เปอร์']) assert.ok(!text.includes(word), word);
+  assert.ok(c.calls.some((x) => x[1] === '/member/api/liff/private-membership/catalog'));
   assertNoPayment(c.calls);
+});
+
+test('private prices stay hidden when the private catalog refuses the session', async () => {
+  const c = await client({ privateCatalog: { status: 403, body: { ok: false } } });
+  await c.click('SĪGIL Private Membership');
+  await c.click('ยืนยัน LINE ก่อนสมัคร');
+  assert.equal(c.step(), 5);
+  assert.ok(!/฿/.test(c.$('#signup-plans').textContent));
+  assert.match(c.$('#signup-plans').textContent, /ยังแสดงราคาไม่ได้ในตอนนี้/);
+});
+
+test('v316 info scenes: CARE BACK, Black Card and renewal entry from the SĪGIL page', async () => {
+  const c = await client();
+  await c.click('SĪGIL Private Membership');
+  await c.click('Black Card');
+  assert.equal(c.step(), 9);
+  assert.equal(c.world(), 'private');
+  await c.click('กลับไปเลือกแพ็กเกจ');
+  await c.click('ดูสิทธิ์ CARE BACK');
+  assert.equal(c.step(), 8);
+  assert.equal(c.$('#art .hero img').src, built.heroes['08-private']);
+  assert.ok(!c.$('main').textContent.includes('MMD'));
+});
+
+test('renewal: verified renewal offer shown read-only in scene 7, payment off, no purchase call', async () => {
+  const c = await client({ mode: 'renew' });
+  assert.equal(c.step(), 7);
+  assert.equal(c.world(), 'private');
+  assert.equal(c.$('#art .hero img').src, built.heroes['07-private']);
+  assert.deepEqual(c.calls.find((x) => x[1] === '/member/api/liff/start')[2], { id_token: 'id-token-1', liff_intent: 'renew' });
+  const text = c.$('#signup-plans').textContent;
+  assert.match(text, /Premium · 1 ปี/);
+  assert.match(text, /฿2,999/);
+  assert.match(text, /ใช้ได้ถึง \(หลังต่อ\)/);
+  assert.match(text, /ระบบชำระเงินในหน้านี้ยังปิดอยู่/);
+  for (const word of ['MMD', 'ทีมงาน', 'เปอร์']) assert.ok(!c.$('main').textContent.includes(word), word);
+  await c.click('ดูสิทธิ์ CARE BACK');
+  assert.equal(c.step(), 8);
+  assert.match(c.$('#signup-plans').textContent, /CARE BACK เพิ่ม 1 ปี/);
+  assertNoPayment(c.calls);
+});
+
+test('renewal: signup_instead, review and outage states', async () => {
+  const instead = await client({ mode: 'renew', offer: { status: 200, body: { ok: true, status: 'signup_instead', package_code: 'mmd_member' } } });
+  assert.equal(instead.step(), 7);
+  assert.equal(instead.world(), 'public');
+  assert.deepEqual(instead.buttons(), ['สมัครสมาชิกใหม่', 'กลับหน้าหลัก']);
+  const review = await client({ mode: 'renew', offer: { status: 409, body: { ok: false, status: 'review' } } });
+  assert.equal(review.step(), 7);
+  assert.match(review.$('#signup-status').textContent, /ต้องตรวจสอบก่อน/);
+  const down = await client({ mode: 'renew', offer: { status: 503, body: { ok: false } } });
+  assert.equal(down.step(), 22);
+  const expired = await client({ mode: 'renew', offer: { status: 401, body: { ok: false } } });
+  assert.deepEqual(expired.liffCalls.filter((x) => x[0] !== 'init').map((x) => x[0]), ['logout', 'login']);
+  assertNoPayment([...instead.calls, ...review.calls, ...down.calls]);
+});
+
+test('MY STATUS: verified private level shows tier, lifecycle and expiry; public and unverified cases', async () => {
+  const c = await client({ mode: 'status' });
+  assert.equal(c.step(), 5);
+  assert.equal(c.world(), 'private');
+  assert.deepEqual(c.calls.find((x) => x[1] === '/member/api/liff/start')[2], { id_token: 'id-token-1', liff_intent: 'status' });
+  assert.equal(c.$('#art h3').textContent, 'MY STATUS');
+  assert.equal(c.$('#heading').textContent, 'สมาชิก Private');
+  assert.match(c.$('#signup-plans').textContent, /Black Card · ใช้งานอยู่.*ใช้งานได้ถึง/);
+  assert.equal(c.window.document.title, 'SĪGIL · MY STATUS');
+  for (const word of ['MMD', 'ทีมงาน', 'เปอร์']) assert.ok(!c.$('main').textContent.includes(word), word);
+  const pub = await client({ mode: 'status', membership: { status: 200, body: { ok: true, data: { level: 'public_member', levelVerified: true, status: 'grace', renewalDueAt: '2027-02-01T00:00:00Z' } } } });
+  assert.equal(pub.world(), 'public');
+  assert.match(pub.$('#signup-plans').textContent, /Member · อยู่ในช่วงต่ออายุ/);
+  assert.ok(pub.buttons().includes('ตรวจสิทธิ์ต่ออายุ'));
+  const none = await client({ mode: 'status', membership: { status: 200, body: { ok: true, data: { level: 'vip', levelVerified: false } } } });
+  assert.equal(none.world(), 'public');
+  assert.equal(none.$('#signup-status').textContent, 'ยังไม่มีสิทธิ์ที่ยืนยันแล้ว');
+  assert.deepEqual(none.buttons(), ['สมัครสมาชิก', 'กลับหน้าหลัก']);
+  const down = await client({ mode: 'status', membership: { status: 502, body: { ok: false } } });
+  assert.equal(down.step(), 22);
+  assertNoPayment([...c.calls, ...pub.calls, ...none.calls, ...down.calls]);
 });
 
 test('outside LINE shows recovery with the LINE entry, inside LINE starts LINE login', async () => {
@@ -165,7 +287,7 @@ test('rejected token gets one fresh LINE login per tab, then recovery scene 6', 
   const c = await client({ start: { status: 401, body: { ok: false, error: { code: 'ID_TOKEN_EXPIRED' } } } });
   await c.click('ยืนยัน LINE ก่อนสมัคร');
   assert.deepEqual(c.liffCalls.filter((x) => x[0] !== 'init').map((x) => x[0]), ['logout', 'login']);
-  const again = await client({ start: { status: 401, body: { ok: false } }, storage: { 'mmd-signup22-recovery': '1' } });
+  const again = await client({ start: { status: 401, body: { ok: false } }, storage: { 'mmd-liff22-recovery-signup': '1' } });
   await again.click('ยืนยัน LINE ก่อนสมัคร');
   assert.equal(again.step(), 6);
   assert.ok(!again.liffCalls.some((x) => x[0] === 'login'));

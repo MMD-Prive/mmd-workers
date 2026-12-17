@@ -31,10 +31,10 @@ const normalize = (text) => text
 const REQUESTS = [
   ['GET', '/member/liff'], ['GET', '/member/liff?intent=signup&view=signup'], ['GET', '/member/liff?intent=signup'],
   ['GET', '/member/liff?intent=renew'], ['GET', '/member/liff?intent=status&view=overview'], ['GET', '/member/liff?intent=status'],
-  ['GET', '/member/liff?view=signup22'], ['HEAD', '/member/liff?intent=signup&view=signup'], ['POST', '/member/liff?intent=signup&view=signup22'],
+  ['GET', '/member/liff?view=signup22'], ['GET', '/member/liff?intent=renew&view=package'], ['GET', '/member/liff?intent=status&view=signup22'], ['HEAD', '/member/liff?intent=signup&view=signup'], ['POST', '/member/liff?intent=signup&view=signup22'],
   ['GET', '/member/liff?liff.state=' + encodeURIComponent('?intent=signup&view=signup')],
   ['GET', '/member/api/liff/public-membership/catalog'], ['POST', '/member/api/liff/start'], ['POST', '/member/api/liff/package'],
-  ['POST', '/member/api/liff/payment-intent'], ['GET', '/member/api/liff/profile'], ['GET', '/member/api/liff/welcome-context'],
+  ['POST', '/member/api/liff/payment-intent'], ['GET', '/member/api/liff/profile'], ['GET', '/member/api/liff/renewal/offer'], ['POST', '/member/api/liff/renewal/purchase'], ['GET', '/member/api/liff/status'], ['GET', '/member/api/liff/private-membership'], ['GET', '/member/api/liff/welcome-context'],
   ['GET', '/api/member/app/session/current'], ['GET', '/api/member/app/membership'], ['GET', '/member/payments'],
   ['GET', '/member/points'], ['GET', '/member'], ['GET', '/'], ['GET', '/member/renew'], ['GET', '/sigil/pay?t=x'], ['GET', '/pay/checkout?t=x']
 ];
@@ -43,7 +43,9 @@ const RC_ONLY = [
   ['GET', '/member/liff?liff.state=' + encodeURIComponent('?intent=signup&view=signup22')],
   ['HEAD', '/member/liff?intent=signup&view=signup22'],
   ['GET', '/member/liff?signup22_asset=style.css'], ['GET', '/member/liff?signup22_asset=' + encodeURIComponent('assets/hero/public-welcome.webp')],
-  ['GET', '/member/liff?signup22_asset=nope']
+  ['GET', '/member/liff?signup22_asset=nope'],
+  ['GET', '/member/liff?intent=renew&view=renew22'], ['GET', '/member/liff?intent=status&view=status22'],
+  ['GET', '/member/api/liff/private-membership/catalog'], ['POST', '/member/api/liff/private-membership/catalog']
 ];
 
 async function run(modules, requests) {

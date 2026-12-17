@@ -1,12 +1,12 @@
-// LIFF 2027 · 22 Scenes — Signup presentation port (Production RC).
-// Presentation only. Uses the existing Production endpoints for exactly two
-// things: LINE verification (the start endpoint) and reading the public
-// package (public catalog, GET). It never calls the package selection,
-// payment or purchase endpoints, creates no checkout and grants
-// nothing. Payment stays OFF. Composed into the live member-pages-worker entry
+// LIFF 2027 · 22 Scenes — signup, renewal and MY STATUS presentation port
+// (Production RC). Presentation only. Uses existing Production reads: LINE
+// verification (start), the public and private catalogs, the renewal offer and
+// the membership snapshot. It never calls package selection, payment or
+// purchase endpoints, creates no checkout and grants nothing. Payment stays OFF. Composed into the live member-pages-worker entry
 // by compose-signup22.mjs; LIFF_SIGNUP22_ASSETS, LIFF_SIGNUP22_SCENES,
 // LIFF_SIGNUP22_HEROES and LIFF_SIGNUP22_CLIENT are generated above this block.
-var LIFF_SIGNUP22_ENTRY_VIEWS = /* @__PURE__ */ new Set(["signup22"]);
+// intent -> dedicated 22 Scenes view. Existing entries (view=signup, intent=renew, intent=status) are untouched.
+var LIFF_SIGNUP22_ENTRIES = { signup: "signup22", renew: "renew22", status: "status22" };
 var LIFF_SIGNUP22_ASSET_PARAM = "signup22_asset";
 var LIFF_SIGNUP22_DECODED = /* @__PURE__ */ new Map();
 function liffSignup22Params(url) {
@@ -39,7 +39,7 @@ function liffSignup22AssetResponse(name, method) {
 function renderLiffSignup22(config, nonce) {
   const asset = (name) => liffSignup22AssetUrl(name).replace(/&/g, "&amp;");
   const clientConfig = JSON.stringify(config).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
-  return `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>MY MMD \xB7 Membership</title><link rel="stylesheet" href="${asset("style.css")}"><link rel="stylesheet" href="${asset("mobile.css")}"></head><body><main class="phone-screen" data-mmd-app="2027" data-mode="signup" data-world="public" data-step="0"><div id="art"></div><section class="screen-body"><h3 id="heading">Membership</h3><p id="signup-status" role="status">\u0E01\u0E33\u0E25\u0E31\u0E07\u0E40\u0E1B\u0E34\u0E14\u0E2B\u0E19\u0E49\u0E32\u0E2A\u0E21\u0E32\u0E0A\u0E34\u0E01\u2026</p><div id="signup-plans"></div><div id="signup-result" hidden></div></section></main><script defer src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script><script nonce="${nonce}">window.__SIGNUP22__=${clientConfig};</script><script nonce="${nonce}">${LIFF_SIGNUP22_CLIENT}</script></body></html>`;
+  return `<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>MY MMD \xB7 ${config.mode === "status" ? "MY STATUS" : "Membership"}</title><link rel="stylesheet" href="${asset("style.css")}"><link rel="stylesheet" href="${asset("mobile.css")}"></head><body><main class="phone-screen" data-mmd-app="2027" data-mode="${config.mode}" data-world="public" data-step="0"><div id="art"></div><section class="screen-body"><h3 id="heading">Membership</h3><p id="signup-status" role="status">\u0E01\u0E33\u0E25\u0E31\u0E07\u0E40\u0E1B\u0E34\u0E14\u0E2B\u0E19\u0E49\u0E32\u0E2A\u0E21\u0E32\u0E0A\u0E34\u0E01\u2026</p><div id="signup-plans"></div><div id="signup-result" hidden></div></section></main><script defer src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script><script nonce="${nonce}">window.__SIGNUP22__=${clientConfig};</script><script nonce="${nonce}">${LIFF_SIGNUP22_CLIENT}</script></body></html>`;
 }
 function liffSignup22Dispatch(request, env = {}) {
   const method = request.method.toUpperCase();
@@ -47,14 +47,19 @@ function liffSignup22Dispatch(request, env = {}) {
   const url2 = new URL(request.url);
   if (url2.searchParams.has(LIFF_SIGNUP22_ASSET_PARAM)) return liffSignup22AssetResponse(url2.searchParams.get(LIFF_SIGNUP22_ASSET_PARAM), method);
   const params = liffSignup22Params(url2);
-  if (params.intent !== "signup" || !LIFF_SIGNUP22_ENTRY_VIEWS.has(params.view)) return null;
+  if (!Object.hasOwn(LIFF_SIGNUP22_ENTRIES, params.intent) || LIFF_SIGNUP22_ENTRIES[params.intent] !== params.view) return null;
   const assets = {};
   for (const name of Object.keys(LIFF_SIGNUP22_ASSETS)) assets[name] = liffSignup22AssetUrl(name);
   const config = {
     liffId: publicLiffId(env),
+    mode: params.intent,
     entryView: params.view,
+    entries: LIFF_SIGNUP22_ENTRIES,
     startEndpoint: "/member/api/liff/start",
     catalogEndpoint: "/member/api/liff/public-membership/catalog",
+    privateCatalogEndpoint: "/member/api/liff/private-membership/catalog",
+    renewalOfferEndpoint: "/member/api/liff/renewal/offer",
+    membershipEndpoint: "/api/member/app/membership",
     statusUrl: "/member/liff?intent=status&view=overview",
     homeUrl: "/member/liff?intent=status",
     scenes: LIFF_SIGNUP22_SCENES,

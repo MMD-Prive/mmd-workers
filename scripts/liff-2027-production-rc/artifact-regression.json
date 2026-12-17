@@ -1,7 +1,7 @@
 {
   "schema": "mmd.liff-2027.production-rc.artifact-regression.v1",
   "baseline_entry_sha256": "fe74f9c36aaa0c802f993f24eeea3bf2f4692f30ae62229bf675069a9e4e971b",
-  "rc_entry_sha256": "b856e7ac4145e7fceb377de28b861b86e9aba0ff0b9b13cc43fd49979ad942f2",
+  "rc_entry_sha256": "7c13e2450b51a181193c5e8161a3dab918848d56b75800a43e659e3eed5e889d",
   "other_modules": [
     {
       "path": "admin-worker/src/model-reconfirm-guard.js",
@@ -318,6 +318,22 @@
       "identical": true
     },
     {
+      "method": "GET",
+      "path": "/member/liff?intent=renew&view=package",
+      "baseline_status": 200,
+      "rc_status": 200,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/member/liff?intent=status&view=signup22",
+      "baseline_status": 200,
+      "rc_status": 200,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
       "method": "HEAD",
       "path": "/member/liff?intent=signup&view=signup",
       "baseline_status": 200,
@@ -378,6 +394,38 @@
       "path": "/member/api/liff/profile",
       "baseline_status": 503,
       "rc_status": 503,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/member/api/liff/renewal/offer",
+      "baseline_status": 404,
+      "rc_status": 404,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "POST",
+      "path": "/member/api/liff/renewal/purchase",
+      "baseline_status": 404,
+      "rc_status": 404,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/member/api/liff/status",
+      "baseline_status": 503,
+      "rc_status": 503,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/member/api/liff/private-membership",
+      "baseline_status": 404,
+      "rc_status": 404,
       "baseline_deterministic": true,
       "identical": true
     },
@@ -470,9 +518,9 @@
       "type": "text/html; charset=utf-8",
       "csp": "present",
       "cache": "no-store, no-cache, must-revalidate, max-age=0",
-      "bytes": 18867,
-      "body_sha256": "d57700201e8dc0af65e615368978923c6aa5cf9352cab84160c64efd5270a788",
-      "normalized_sha256": "22983031b5329d79a60c44ef1ca315e298f7a204f679f06627c6a7d877ac3e75"
+      "bytes": 28883,
+      "body_sha256": "659c95d43d945f9f5988f3eb868ad5ea128d349bd7678ce53ff74a211ea0f7b3",
+      "normalized_sha256": "86d348a1d320d0af0e3765781a2fe5786c9d3e543075f46fc87a63ada14f4dda"
     },
     {
       "method": "GET",
@@ -481,9 +529,9 @@
       "type": "text/html; charset=utf-8",
       "csp": "present",
       "cache": "no-store, no-cache, must-revalidate, max-age=0",
-      "bytes": 18867,
-      "body_sha256": "b3a802b12166ce1b470fd16f46bc422fa3f1a5e64ce89089eb49d8b21ca50711",
-      "normalized_sha256": "22983031b5329d79a60c44ef1ca315e298f7a204f679f06627c6a7d877ac3e75"
+      "bytes": 28883,
+      "body_sha256": "40384407e7bc91b8aecede4cd8a17116041517ecbd7a4f10cb846e3c3bfb6590",
+      "normalized_sha256": "86d348a1d320d0af0e3765781a2fe5786c9d3e543075f46fc87a63ada14f4dda"
     },
     {
       "method": "HEAD",
@@ -528,6 +576,50 @@
       "bytes": 0,
       "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "normalized_sha256": "a8e45d97de6db21b5458b39c050d690e6bb4ad0f44a53133bebd904324b8bb19"
+    },
+    {
+      "method": "GET",
+      "path": "/member/liff?intent=renew&view=renew22",
+      "status": 200,
+      "type": "text/html; charset=utf-8",
+      "csp": "present",
+      "cache": "no-store, no-cache, must-revalidate, max-age=0",
+      "bytes": 28880,
+      "body_sha256": "cc07e9dec1c03c0205551e84a598d73f74378b6c06efca31db5a3b3622d5dd20",
+      "normalized_sha256": "617a8a088929c98e41a3e0ac492d2bb7779e5d7b14c1baac58adc16855f73c1b"
+    },
+    {
+      "method": "GET",
+      "path": "/member/liff?intent=status&view=status22",
+      "status": 200,
+      "type": "text/html; charset=utf-8",
+      "csp": "present",
+      "cache": "no-store, no-cache, must-revalidate, max-age=0",
+      "bytes": 28882,
+      "body_sha256": "6e1e73b0c1ee710bc2df9d976ed06e7490180ea3ced4bbdb1cef991041a83f59",
+      "normalized_sha256": "3f8771ccc94ceff472d51be46e17a36edb985b17e8f4405bbe5b3d79d3b5b6b5"
+    },
+    {
+      "method": "GET",
+      "path": "/member/api/liff/private-membership/catalog",
+      "status": 503,
+      "type": "application/json; charset=utf-8",
+      "csp": "absent",
+      "cache": "no-store",
+      "bytes": 71,
+      "body_sha256": "a061ed2c0989620ce4ec5d9ff68c4019d8d23a85d20888224b3beea498bbb690",
+      "normalized_sha256": "f654353571611a98cfeaae9fa45afb3886fe3ba6c39743e1da257cd171c10f1f"
+    },
+    {
+      "method": "POST",
+      "path": "/member/api/liff/private-membership/catalog",
+      "status": 405,
+      "type": "application/json; charset=utf-8",
+      "csp": "absent",
+      "cache": "no-store",
+      "bytes": 50,
+      "body_sha256": "f03d887f43df03a70d026063227726f26c9579e91c1d81748c778f9b1aaba50a",
+      "normalized_sha256": "0341810ac35b61d07df9729c0b292e43504467891a4becee72c9f0a4920133c3"
     }
   ],
   "outbound_hosts": {
@@ -535,8 +627,8 @@
     "rc": []
   },
   "summary": {
-    "routes_compared": 25,
-    "identical": 25,
+    "routes_compared": 31,
+    "identical": 31,
     "differing": []
   }
 }
