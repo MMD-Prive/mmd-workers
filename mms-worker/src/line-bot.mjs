@@ -2,13 +2,15 @@ import { CONCIERGE_CAPABILITY_PACK_VERSION, detectSharedConciergeCapability } fr
 import { RECOVERY_OUTCOME_TAXONOMY_VERSION } from "../../shared/recovery-outcome-taxonomy-v1.mjs";
 
 const LINE_REPLY_URL = "https://api.line.me/v2/bot/message/reply";
+const HENNA_NOTICE_END = Date.parse("2027-01-02T00:00:00+07:00");
+const HENNA_NOTICE = "ระหว่างนี้ติดตามข่าวสารของ MMS ทาง Telegram ได้ค่ะ 💚\nhttps://t.me/MMDPriveTH";
 const MAX_WEBHOOK_BYTES = 64 * 1024;
 
 const SAFE_REPLIES = Object.freeze({
   home: "อยากรู้จัก Male Massage ก่อน เริ่มที่นี่ได้เลยครับ 💚\nhttps://www.mmdbkk.com/male-massage/home",
   booking: "พร้อมให้ MMS ดูแลแล้ว ส่งคำขอจองพร้อมวัน เวลา พื้นที่ และบริการที่สนใจได้ที่นี่ครับ 💚\nhttps://www.mmdbkk.com/male-massage/member/mms-booking\nการส่งคำขอยังไม่ใช่การยืนยันคิว MMS จะตรวจรายละเอียดก่อนครับ",
   services: "ดูบริการ MMS และเลือกแนวทางที่เหมาะกับคุณได้ที่นี่ครับ 💚\nhttps://www.mmdbkk.com/male-massage/therapists/mms\nถ้าต้องการคิวหรือรายละเอียดเฉพาะงาน ให้ MMS ตรวจสอบอีกครั้งครับ",
-  my_mms: "MY MMS · Online Therapist Explorer 💚\nเมื่อยที่ไหน…ให้คนที่ใช่มาหาคุณ\nเปลี่ยนพิกัด เลือกคนที่ใช่ เห็นเขามาหา\nดูแนวคิดและฟีเจอร์ MY MMS ได้ที่นี่ครับ\nhttps://www.mmdbkk.com/male-massage/my-mms\nกดปุ่มรับ App MY MMS รอไว้เลย\nเตรียมพร้อมก่อน MMS กลับมาเดือนธันวาคม · ตัวเลือกและการเดินทางขึ้นอยู่กับพื้นที่และความพร้อมจริงครับ\nยืนยันบัญชีก่อนดูข้อมูลที่เชื่อมกับคุณ\nระหว่างรอสิ้นปี ติดตามข่าวสารได้ที่ Telegram ครับ\nhttps://t.me/mmdpriveth",
+  my_mms: "MY MMS · Online Therapist Explorer 💚\nเมื่อยที่ไหน…ให้คนที่ใช่มาหาคุณ\nเปลี่ยนพิกัด เลือกคนที่ใช่ เห็นเขามาหา\nดูแนวคิดและฟีเจอร์ MY MMS ได้ที่นี่ครับ\nhttps://www.mmdbkk.com/male-massage/my-mms\nกดปุ่มรับ App MY MMS รอไว้เลย\nเตรียมพร้อมก่อน MMS กลับมาเดือนธันวาคม · ตัวเลือกและการเดินทางขึ้นอยู่กับพื้นที่และความพร้อมจริงครับ\nยืนยันบัญชีก่อนดูข้อมูลที่เชื่อมกับคุณ",
   recruit: "สนใจทำงานกับ MMS ลองดูภาพรวมของ Therapist ก่อนครับ ว่างานเป็นแบบไหน แล้วค่อยตัดสินใจสมัคร 💚\nhttps://www.mmdbkk.com/therapists",
   benefits: "อยากรู้ว่าการเป็น MMS Therapist มีอะไรดี ดูหน้านี้ได้เลยครับ 💚\nhttps://www.mmdbkk.com/apply/mms-therapist-benefits\nจำนวนงานและรายได้ขึ้นกับงานจริง MMS ไม่รับประกันล่วงหน้าครับ",
   rules: "ก่อนรับงาน ลองอ่าน Therapist Rules ให้ครบครับ โดยเฉพาะ Brief อุปกรณ์ และการดูแลลูกค้าจนจบงาน 💚\nhttps://www.mmdbkk.com/apply/mms-therapist-rules",
@@ -93,18 +95,21 @@ export async function handleMmsLineWebhook(request, env) {
     const reply = hennaReply(intent);
     const manual = intent.startsWith("manual_");
 
-    if (manual) {
-      await notifyManualHandoff(env, event, intent);
-      results.push({ intent, action: "manual_handoff" });
+    const normalReply = !manual && enabled(env.LINE_AUTO_REPLY_ENABLED) ? reply : "";
+    const campaignKey = await claimHennaNotice(env, event, channelSecret);
+    const responseText = campaignKey
+      ? [normalReply || "สวัสดีค่ะ Henna ได้รับข้อความแล้วนะคะ", HENNA_NOTICE].join("\n\n")
+      : normalReply;
+
+    if (manual && !campaignKey) await notifyManualHandoff(env, event, intent);
+
+    if (!responseText) {
+      results.push({ intent, action: manual ? "manual_handoff" : "no_reply" });
       continue;
     }
 
-    if (!reply || !enabled(env.LINE_AUTO_REPLY_ENABLED)) {
-      results.push({ intent, action: "no_reply" });
-      continue;
-    }
-
-    const sent = await replyLine(env, event.replyToken, reply);
+    const sent = await replyLine(env, event.replyToken, responseText, campaignKey);
+    if (manual && campaignKey) await notifyManualHandoff(env, event, intent);
     results.push({ intent, action: sent ? "replied" : "reply_failed" });
   }
 
@@ -124,7 +129,29 @@ export async function verifyLineSignature(rawBody, signature, secret) {
   return constantTimeEqual(base64(digest), signature);
 }
 
-async function replyLine(env, replyToken, text) {
+async function claimHennaNotice(env, event, channelSecret) {
+  if (env.MMS_RUNTIME_SCOPE !== "production" || Date.now() >= HENNA_NOTICE_END
+    || event.source?.type !== "user" || !event.source.userId || !event.replyToken
+    || !clean(event.message.text) || !clean(env.LINE_CHANNEL_ACCESS_TOKEN)
+    || !env.MMS_PRIVATE_UPLOADS) return null;
+
+  const key = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(channelSecret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
+  );
+  const digest = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(event.source.userId));
+  const id = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  const storageKey = `henna-notices/2027-01-01/${id}`;
+  try {
+    // R2 applies this precondition atomically across concurrent webhook requests.
+    const claimed = await env.MMS_PRIVATE_UPLOADS.put(storageKey, "", { onlyIf: { etagDoesNotMatch: "*" } });
+    return claimed ? storageKey : null;
+  } catch {
+    console.error(JSON.stringify({ event: "henna_notice_claim_failed" }));
+    return null;
+  }
+}
+
+async function replyLine(env, replyToken, text, campaignKey) {
   const token = clean(env.LINE_CHANNEL_ACCESS_TOKEN);
   if (!token || !replyToken) return false;
   const result = await fetch(LINE_REPLY_URL, {
@@ -136,6 +163,11 @@ async function replyLine(env, replyToken, text) {
     body: JSON.stringify({ replyToken, messages: [{ type: "text", text }] }),
   });
   if (!result.ok) {
+    // Keep the claim if LINE's delivery outcome is uncertain.
+    if (campaignKey && result.status >= 400 && result.status < 500) {
+      try { await env.MMS_PRIVATE_UPLOADS.delete(campaignKey); }
+      catch { console.error(JSON.stringify({ event: "henna_notice_release_failed" })); }
+    }
     console.error(JSON.stringify({ event: "mms_line_reply_failed", status: result.status }));
   }
   return result.ok;

@@ -1,0 +1,70 @@
+name: Release Henna Telegram notice
+
+on:
+  push:
+    branches: [codex/release-henna-telegram-once]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: telegram-router-secret-rotation-production
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.MMS_CLOUDFLARE_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: b176eda1172b741fd2e58904cc9d77c5
+      LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.MMS_LINE_CHANNEL_ACCESS_TOKEN }}
+      LINE_CHANNEL_SECRET: ${{ secrets.MMS_LINE_CHANNEL_SECRET }}
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - run: npm install --prefix mms-worker --ignore-scripts
+      - run: node --test mms-worker/test/line-bot.test.mjs mms-worker/test/line-runtime-entrypoint.test.mjs
+      - name: Verify live OA and Worker before release
+        run: |
+          node --input-type=module <<'NODE'
+          import { createHmac } from "node:crypto";
+          const headers = { Authorization: "Bearer " + process.env.LINE_CHANNEL_ACCESS_TOKEN.trim() };
+          const info = await fetch("https://api.line.me/v2/bot/info", { headers });
+          const bot = await info.json();
+          if (!info.ok || ![bot.basicId, bot.premiumId].includes("@malemassage")) {
+            throw new Error("LINE bot identity is not @malemassage");
+          }
+          const settings = await fetch("https://api.line.me/v2/bot/channel/webhook/endpoint", { headers });
+          const webhook = await settings.json();
+          const expected = "https://mms-worker.malemodel-bkk.workers.dev/mms/webhooks/line";
+          if (!settings.ok || !webhook.active || webhook.endpoint !== expected) {
+            console.log("LINE webhook target:", webhook.endpoint, "active:", webhook.active);
+            throw new Error("Active LINE webhook does not point to the Worker being released");
+          }
+          const body = JSON.stringify({ events: [] });
+          const signature = createHmac("sha256", process.env.LINE_CHANNEL_SECRET.trim()).update(body).digest("base64");
+          const check = await fetch(expected, { method: "POST", body, headers: { "x-line-signature": signature } });
+          if (!check.ok || (await check.json()).processed !== 0) throw new Error("Live webhook verification failed");
+          const url = "https://api.cloudflare.com/client/v4/accounts/" + process.env.CLOUDFLARE_ACCOUNT_ID
+            + "/workers/scripts/mms-worker/deployments";
+          const deployment = await fetch(url, { headers: { Authorization: "Bearer " + process.env.CLOUDFLARE_API_TOKEN.trim() } });
+          const live = (await deployment.json()).result?.deployments?.[0]?.versions;
+          if (!deployment.ok || live?.length !== 1 || live[0].percentage !== 100
+            || live[0].version_id !== "694931ac-3682-452a-98e9-2d9ce7d52fc4") {
+            throw new Error("Production baseline has changed");
+          }
+          NODE
+      - name: Upload and deploy Henna patch
+        working-directory: mms-worker
+        run: |
+          set -euo pipefail
+          node ../scripts/upload-mms-worker-version.mjs
+          version="$(sed -n 's/.*Worker Version ID:[[:space:]]*\([0-9a-fA-F-]*\).*/\1/p' "$RUNNER_TEMP/mms-worker-upload.log" | tail -n 1)"
+          test -n "$version"
+          node ../scripts/deploy-uploaded-worker-version.mjs mms-worker "$version"
+      - name: Verify production health
+        run: curl --fail --silent --show-error https://mms-worker.malemodel-bkk.workers.dev/health >/dev/null

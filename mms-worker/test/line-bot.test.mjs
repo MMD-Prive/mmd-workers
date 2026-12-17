@@ -38,7 +38,7 @@ test("HENNA separates stable replies from manual-only decisions", () => {
   assert.equal(hennaReply("manual_price"), "");
 });
 
-test("HENNA keeps one service CTA plus the approved MY MMS news link", () => {
+test("HENNA keeps one service CTA in standard replies", () => {
   const cases = [
     ["MMS คืออะไร", "home", "/male-massage/home"],
     ["พร้อมจองนวด", "booking", "/male-massage/member/mms-booking"],
@@ -56,8 +56,7 @@ test("HENNA keeps one service CTA plus the approved MY MMS news link", () => {
     const reply = hennaReply(intent);
     assert.ok(reply.includes(`https://www.mmdbkk.com${path}`), message);
     const urls = reply.match(/https:\/\/[^\s]+/g) || [];
-    assert.equal(urls.length, intent === "my_mms" ? 2 : 1, message);
-    if (intent === "my_mms") assert.equal(urls[1], "https://t.me/mmdpriveth");
+    assert.equal(urls.length, 1, message);
     assert.doesNotMatch(reply, /ทีมงาน|\/internal\/admin\//);
   }
   assert.match(hennaReply("booking"), /ยังไม่ใช่การยืนยันคิว/);
@@ -105,10 +104,8 @@ test("MY MMS promotion uses the canonical explainer and approved get-app copy", 
   assert.ok(reply.includes("กดปุ่มรับ App MY MMS รอไว้เลย"));
   assert.deepEqual(reply.match(/https:\/\/[^\s]+/g), [
     "https://www.mmdbkk.com/male-massage/my-mms",
-    "https://t.me/mmdpriveth",
   ]);
   assert.match(reply, /ธันวาคม/);
-  assert.match(reply, /ระหว่างรอสิ้นปี/);
   assert.match(reply, /ยืนยันบัญชี/);
   assert.equal(classifyHennaIntent("เปิด MY MMS"), "my_mms");
   assert.equal(classifyHennaIntent("เข้า MY Therapist"), "therapist_login");
@@ -172,3 +169,43 @@ function signedRequest(body) {
   });
 }
 
+
+test("Henna sends the notice once per direct sender before the Bangkok cutoff", async (t) => {
+  const claims = new Set();
+  const replies = [];
+  t.mock.method(Date, "now", () => Date.parse("2027-01-01T23:59:59+07:00"));
+  t.mock.method(globalThis, "fetch", async (_url, init) => {
+    replies.push(JSON.parse(init.body));
+    return Response.json({});
+  });
+  const env = {
+    ...ENV,
+    MMS_RUNTIME_SCOPE: "production",
+    MMS_PRIVATE_UPLOADS: {
+      async put(key, _body, options) {
+        assert.equal(options.onlyIf.etagDoesNotMatch, "*");
+        if (claims.has(key)) return null;
+        claims.add(key);
+        return {};
+      },
+    },
+  };
+  const receive = (id, type = "user", runtime = env) => handleMmsLineWebhook(
+    signedRequest(JSON.stringify({ events: [{
+      type: "message",
+      replyToken: "token",
+      source: { type, userId: id },
+      message: { type: "text", id: "message", text: "ราคาเท่าไหร่" },
+    }] })),
+    runtime,
+  );
+  await Promise.all([receive("U-first"), receive("U-first")]);
+  await receive("U-second");
+  await receive("U-group", "group");
+  await receive("U-staging", "user", { ...env, MMS_RUNTIME_SCOPE: "staging" });
+  t.mock.method(Date, "now", () => Date.parse("2027-01-02T00:00:00+07:00"));
+  await receive("U-expired");
+  assert.equal(replies.length, 2);
+  assert.ok(replies.every(reply => reply.messages[0].text.includes("https://t.me/MMDPriveTH")));
+  assert.ok([...claims].every(key => !key.includes("U-")));
+});
