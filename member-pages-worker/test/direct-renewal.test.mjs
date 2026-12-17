@@ -1,3 +1,4 @@
+import { withSpend } from "./fixtures/renewal-spend.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {directRenewal} from '../src/direct-renewal.js';
@@ -51,7 +52,7 @@ async function lineFixture({ tier = "Standard", expires, paymentUrl = "https://m
     } },
   };
   const headers = { "X-MMD-Renewal-View":"direct-v1",origin: "https://mmdbkk.com", cookie: "__Host-mmd_liff_session=" + token, "content-type": "application/json" };
-  return { env, calls, kv, key, headers, truth, reads };
+  return { env: withSpend(env, { member_id: "mem_1" }), calls, kv, key, headers, truth, reads };
 }
 const future = () => new Date(Date.now() + 120 * 86400000).toISOString();
 const post = (fx, body) => directRenewal(new Request(BUY, { method: "POST", headers: fx.headers, body: JSON.stringify(body) }), fx.env);

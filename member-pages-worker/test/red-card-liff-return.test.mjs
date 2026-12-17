@@ -64,7 +64,7 @@ test('Compact checkout does not auto-purchase on return and handles linked-accou
   const source=fs.readFileSync(new URL('../../webflow/pay/membership/membership.js',import.meta.url),'utf8');
   let click;
   const calls=[], moves=[], links=[];
-  let memberChoice='red_card', denial=409, termDays=365, suffix='', orderError='';
+  let memberChoice='red_card', denial=409, termDays=730, suffix='', orderError='';
   const button={setAttribute(){},getAttribute(){return memberChoice;},addEventListener(_event,callback){click=callback;}};
   const card={scrollIntoView(){}};
   const status={setAttribute(){},removeAttribute(){},append(_space,link){links.push(link);}};
@@ -72,7 +72,7 @@ test('Compact checkout does not auto-purchase on return and handles linked-accou
   const document={getElementById:()=>({dataset:{},querySelector:()=>ui}),createElement:()=>({}),createTextNode:v=>v};
   const fetch=async (endpoint,options)=>{
     calls.push([endpoint,options]);
-    if(endpoint.endsWith('/catalog'))return Response.json({ok:true,packages:[{package_code:'red_card',amount_thb:11499,duration_days:730}]});
+    if(endpoint.endsWith('/catalog'))return Response.json({ok:true,packages:[{package_code:'red_card',amount_thb:11499,duration_days:365}]});
     if(!denial)return Response.json({ok:true,package:{package_code:'red_card',amount_thb:11499,duration_days:termDays},redirect_to:'https://mmdbkk.com/pay/checkout?t=offline-placeholder'+suffix});
     return Response.json({ok:false,error:{code:orderError||(denial===409?'RED_CARD_ACCOUNT_VERIFICATION_REQUIRED':'LINE_SESSION_REQUIRED')}},{status:denial});
   };
@@ -109,8 +109,8 @@ test('Compact checkout does not auto-purchase on return and handles linked-accou
   assert.equal(new URL(moves[0]).searchParams.get('return_to'),'/pay/membership?package=elite&ignored=1');
   memberChoice='red_card'; denial=0;
   button.disabled=false; click(); await flush();
-  assert.equal(moves.length,1); // A legacy 365-day response must not open checkout.
-  termDays=730; suffix='&t=duplicate'; click(); await flush();
+  assert.equal(moves.length,1); // A legacy 730-day response must not open checkout.
+  termDays=365; suffix='&t=duplicate'; click(); await flush();
   assert.equal(moves.length,1);
   suffix=''; click(); await flush();
   assert.equal(moves[1],'https://mmdbkk.com/pay/checkout?t=offline-placeholder');

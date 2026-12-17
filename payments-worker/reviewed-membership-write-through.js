@@ -13,7 +13,7 @@ const AUTHORITY = "my_mmd_entitlement_resolver_v1";
 const PACKAGE_POLICY = Object.freeze({
   mmd_member: Object.freeze({ capability: "public_member", entitlement_level: "public_member", label: "MMD Member", years: 1, private_catalog: false }),
   elite: Object.freeze({ capability: "public_member", entitlement_level: "elite", label: "Elite Membership", years: 2, private_catalog: false }),
-  red_card: Object.freeze({ capability: "red_card", entitlement_level: "red_card", label: "Red Card", years: 2, private_catalog: false }),
+  red_card: Object.freeze({ capability: "red_card", entitlement_level: "red_card", label: "Red Card", years: 1, days: 365, private_catalog: false }),
   standard: Object.freeze({ capability: "private_standard", entitlement_level: "standard_basic", label: "Standard", years: 1, private_catalog: true }),
   premium: Object.freeze({ capability: "private_premium", entitlement_level: "premium", label: "Premium", years: 2, private_catalog: true }),
 });
@@ -218,9 +218,13 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
     if (!(expectedAmount > 0) || amountThb !== expectedAmount) return review("renewal_price_policy_review_required", {package_code:packageCode});
   }
   const startAt = timing?.start_at || verifiedAt;
-  const baseYears = policy.private_catalog && action === "renewal" ? privateRenewalBaseYears(packageCode) : policy.years;
+  const soldAsTwoYears = packageCode === "red_card" && !(Date.parse(paidAt || verifiedAt) >= Date.parse(RED_CARD_365_FROM));
+  const termDays = soldAsTwoYears ? 0 : policy.days || 0;
+  const baseYears = policy.private_catalog && action === "renewal" ? privateRenewalBaseYears(packageCode)
+    : soldAsTwoYears ? 2 : policy.years;
   if (!baseYears) return review("membership_package_term_review_required", { package_code: packageCode });
-  const baseExpireAt = (policy.private_catalog ? addBangkokCalendarYears(new Date(startAt),baseYears) : addCalendarYears(startAt, baseYears))?.toISOString() || "";
+  const baseExpireAt = (termDays ? new Date(Date.parse(startAt) + termDays * 86400000)
+    : policy.private_catalog ? addBangkokCalendarYears(new Date(startAt),baseYears) : addCalendarYears(startAt, baseYears))?.toISOString() || "";
   // A prior private tier can exist without a row for this exact package.
   const hasPriorPrivateMembership = priorRows.some(({fields}) =>
     [fields?.package_code, fields?.entitlement_level, fields?.capability].some(value =>
@@ -453,6 +457,10 @@ function deterministicEntitlementId(paymentRef, packageCode) {
   const ref = code(paymentRef).slice(0, 80) || "payment";
   return `pay_${ref}_${packageCode}`.slice(0, 180);
 }
+
+// Red Card paid before the owner changed the term keeps the two years it was
+// sold with. Move this to the release time if Production changes later.
+export const RED_CARD_365_FROM = "2026-12-17T00:00:00+07:00";
 
 function addCalendarYears(value, years) {
   const date = new Date(value);

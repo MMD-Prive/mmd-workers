@@ -62,6 +62,7 @@ function sessionForOffer(session) {
     liff_intent: "renew",
     member_exists: session.memberExists === true,
     line_user_id: session.lineUserId,
+    member_id: session.memberId,
     member_profile: session.verifiedRenewalExpiry
       ? { ...session.memberProfile, membership_expires_at: session.verifiedRenewalExpiry }
       : session.memberProfile || {},
@@ -135,6 +136,34 @@ async function handleOffer(request, env) {
   const quoteAt = new Date();
   const { session, offer, error } = await resolveOffer(request, env, quoteAt);
   if (error) return error;
+  const profileExpiry = clean(session.verifiedRenewalExpiry ?? session.memberProfile?.membership_expires_at, 40);
+  const currentExpiry = Number.isFinite(Date.parse(profileExpiry)) ? new Date(profileExpiry).toISOString() : null;
+  // Spend outcomes: show the customer's position, never a payment button.
+  if (offer.status === "pending_verification" || offer.status === "signup_terms") {
+    const signup = offer.status === "signup_terms";
+    return json({
+      ok: true,
+      schema: "mmd_liff_renewal_offer_v1",
+      status: offer.status,
+      payment_available: false,
+      package_code: offer.package_code,
+      package_label: offer.package_label,
+      current_expires_at: currentExpiry,
+      renewal_eligibility: offer.eligibility,
+      service_spend_365_thb: offer.service_spend_365_thb,
+      ...(signup ? {
+        applicable_price_thb: offer.applicable_price_thb,
+        membership_years: offer.membership_years,
+        renewal_starts_at: offer.membership_start_at,
+        new_expires_at: expiryAfter(offer),
+        promotion_label: promoLabel(offer.promotion),
+        bonus_days: Number(offer.promotion?.bonus_days || 0),
+        bonus_months: Number(offer.promotion?.bonus_months || 0),
+        bonus_years: Number(offer.promotion?.bonus_years || 0),
+      } : {}),
+      entitlement_granted: false,
+    });
+  }
   if (offer.status !== "ready") {
     // new_signup => send to signup; anything else => talk to the owner. Never a payment button.
     return json({
@@ -145,7 +174,6 @@ async function handleOffer(request, env) {
     });
   }
   const direct = env.LIFF_DIRECT_RENEWAL_ENABLED === "true" && request.headers.get("X-MMD-Renewal-View") === "direct-v1";
-  const profileExpiry = clean(session.verifiedRenewalExpiry ?? session.memberProfile?.membership_expires_at, 40);
   return json({
     ok: true,
     schema: "mmd_liff_renewal_offer_v1",
@@ -155,7 +183,9 @@ async function handleOffer(request, env) {
     package_code: offer.package_code,
     package_label: PACKAGE_LABELS[offer.package_code] || offer.package_code,
     amount_thb: offer.amount_thb,
-    current_expires_at: Number.isFinite(Date.parse(profileExpiry)) ? new Date(profileExpiry).toISOString() : null,
+    current_expires_at: currentExpiry,
+    renewal_eligibility: "eligible",
+    service_spend_365_thb: offer.service_spend_365_thb,
     renewal_starts_at: offer.membership_start_at,
     new_expires_at: expiryAfter(offer),
     promotion_label: promoLabel(offer.promotion),

@@ -319,3 +319,13 @@ test('a CDN hero that fails to load falls back to its v316 hero', async () => {
   img.dispatchEvent(new c.window.Event('error'));
   assert.ok(img.src.includes('public-host.webp'));
 });
+
+test('renewal: spend outcomes never show a payment control, and unverified shows no price', async () => {
+  const base = { ok: true, payment_available: false, package_code: 'premium', current_expires_at: '2027-01-10T00:00:00Z' };
+  const pending = await client({ mode: 'renew', offer: { status: 200, body: { ...base, status: 'pending_verification' } } });
+  assert.match(pending.$('#signup-plans').textContent, /รอตรวจสอบ/);
+  assert.doesNotMatch(pending.$('#signup-plans').textContent, /฿/);
+  const terms = await client({ mode: 'renew', offer: { status: 200, body: { ...base, status: 'signup_terms', applicable_price_thb: 2999, membership_years: 2, service_spend_365_thb: 12000 } } });
+  assert.match(terms.$('#signup-plans').textContent, /฿12,000.*฿2,999/);
+  for (const view of [pending, terms]) assert.deepEqual(view.buttons(), ['ดู MY STATUS', 'กลับหน้าหลัก']);
+});

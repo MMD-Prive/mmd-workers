@@ -133,7 +133,7 @@
       }
       if(!response.ok||!payload||payload.ok!==true)throw new Error(payload&&payload.error&&payload.error.code||"payment_unavailable");
       if(code==="red_card"&&(!payload.package||payload.package.package_code!=="red_card"||
-        payload.package.amount_thb!==11499||payload.package.duration_days!==730)){
+        payload.package.amount_thb!==11499||payload.package.duration_days!==365)){
         throw new Error("red_card_terms_unconfirmed");
       }
       var pay=safePay(payload.redirect_to||payload.customer_payment_url);
@@ -142,7 +142,7 @@
       location.assign(pay.toString());
     }catch(error){
       if(error&&error.message==="red_card_terms_unconfirmed"){
-        show("ยังยืนยันเงื่อนไข Red Card 2 ปีไม่ได้ครับ กรุณาอย่าเพิ่งชำระ ลองใหม่ภายหลังหรือทัก MMD ทาง LINE","error");
+        show("ยังยืนยันเงื่อนไข Red Card 1 ปีไม่ได้ครับ กรุณาอย่าเพิ่งชำระ ลองใหม่ภายหลังหรือทัก MMD ทาง LINE","error");
       }else if(error&&error.name==="AbortError"){
         show("ใช้เวลานานกว่าปกติครับ ลองอีกครั้งได้เลย หรือทักผมทาง LINE แล้วผมช่วยต่อให้","error");
       }else{

@@ -70,7 +70,7 @@ test("public catalog is server-owned and contains Member, Elite and Red Card", a
   assert.deepEqual(payload.packages.map((item) => [item.package_code, item.amount_thb, item.duration_days]), [
     ["mmd_member", 690, 365],
     ["elite", 4990, 730],
-    ["red_card", 11499, 730],
+    ["red_card", 11499, 365],
   ]);
   assert.equal(payload.payment_surface, "/pay/checkout");
 });
@@ -152,9 +152,9 @@ test("public checkout validator rejects alternate hosts and extra query keys", (
   assert.equal(validate("https://mmdbkk.com/pay/checkout?t=x&amount=690"), "");
 });
 
-test("Red Card inference agrees with the two-year Public catalog without changing other tiers", () => {
+test("Red Card inference agrees with the 365-day Public catalog without changing other tiers", () => {
   for (const [package_code, amount_thb, days] of [
-    ["red_card", 11499, 730],
+    ["red_card", 11499, 365],
     ["mmd_member", 690, 365],
     ["elite", 4990, 730],
   ]) {
@@ -182,7 +182,7 @@ test("deployed entrypoint uses one canonical policy for catalog and an unaffecte
   assert.equal(catalog.headers.get("cache-control"), "no-store");
   const { packages } = await catalog.json();
   assert.deepEqual(packages.map(({ package_code, amount_thb, duration_days }) => [package_code, amount_thb, duration_days]), [
-    ["mmd_member", 690, 365], ["elite", 4990, 730], ["red_card", 11499, 730],
+    ["mmd_member", 690, 365], ["elite", 4990, 730], ["red_card", 11499, 365],
   ]);
   // Red Card purchase eligibility is covered separately by the account gate.
   const fx = await envWithSession();

@@ -26,6 +26,7 @@
 #mmd-membership-lvmax .lv-plans{display:grid;gap:12px}
 #mmd-membership-lvmax .lv-card{min-width:0;border:1px solid var(--edge);border-radius:15px;padding:14px;background:linear-gradient(137deg,#fffdf8,var(--panel));box-shadow:0 6px 18px #4522190b;display:flex;flex-direction:column;gap:8px}
 #mmd-membership-lvmax .lv-red_card{background:linear-gradient(145deg,#480e20,#761e35);border-color:#761e35;color:#fff7ee;--muted:#ffdfd8;--edge:#ae7180}
+#mmd-membership-lvmax .lv-elite{background:linear-gradient(140deg,#fbe6e8,#f4d9d6 48%,#ecd8b0);border-color:#c9a97a;--edge:#c9a97a}
 #mmd-membership-lvmax .lv-card.is-focus{outline:2px solid #9c552a;outline-offset:2px}
 #mmd-membership-lvmax .lv-card-top{display:flex;gap:7px;align-items:center}
 #mmd-membership-lvmax h3{font-family:Georgia,serif;font-weight:500;font-size:22px}
@@ -93,10 +94,10 @@
  <p class="lv-desc">สำหรับคนที่อยากมีตัวเลือกเพิ่มเวลาวางแผนครับ</p><details class="nx-more"><summary>ดูสิทธิ์เพิ่มเติม</summary><p>เพิ่มโอกาสเข้าถึง Premium, Super, selected Influencers และกิจกรรมอย่าง dining หรือ appearance ตามรอบที่เปิดครับ</p></details>
  <button type="button" data-buy-package="elite" disabled><span>เลือก Elite</span><span aria-hidden="true">→</span></button>
  </article><article class="lv-card lv-red_card" data-package-card data-package="red_card" aria-labelledby="lv-plan-3">
- <div class="lv-card-top"><span class="lv-index">03 /</span><h3 id="lv-plan-3">Red Card</h3><span class="lv-term" data-card-term>2 ปี</span></div>
- <div class="lv-card-main"><div><p class="lv-card-title">ให้เราช่วยจัดลำดับก่อน</p><p class="lv-price"><strong data-card-price>11,499</strong> <span>THB</span></p><p class="lv-avg">เฉลี่ย <span data-card-monthly>479 THB / เดือน</span></p></div><img src="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6aa6cb3d1796b28dfb192c4e_e015d3ed1ff4a9bc696bbccedee1881f_Red%20Card.webp" alt="" width="400" height="252" loading="lazy"></div>
+ <div class="lv-card-top"><span class="lv-index">03 /</span><h3 id="lv-plan-3">Red Card</h3><span class="lv-term" data-card-term>1 ปี</span></div>
+ <div class="lv-card-main"><div><p class="lv-card-title">ให้เราช่วยจัดลำดับก่อน</p><p class="lv-price"><strong data-card-price>11,499</strong> <span>THB</span></p><p class="lv-avg">เฉลี่ย <span data-card-monthly>958 THB / เดือน</span></p></div><img src="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6aa6cb3d1796b28dfb192c4e_e015d3ed1ff4a9bc696bbccedee1881f_Red%20Card.webp" alt="" width="400" height="252" loading="lazy"></div>
  <p class="lv-desc">สำหรับคนที่อยากให้เราดูแลเรื่อง Priority และโอกาสพิเศษครับ</p><details class="nx-more"><summary>ดูสิทธิ์เพิ่มเติม</summary><p>รวม Priority access, Public Model Meet และ TMIB extras ตามรอบที่เปิด สิทธิ์ขึ้นอยู่กับรายละเอียดของแต่ละรอบครับ</p></details>
- <p class="lv-red-note" data-red-note hidden>ผมกำลังรอให้ระบบยืนยันราคาและระยะเวลา 2 ปีครับ ตอนนี้ยังเลือกชำระ Red Card ไม่ได้</p><button type="button" data-buy-package="red_card" disabled><span>เลือก Red Card</span><span aria-hidden="true">→</span></button>
+ <p class="lv-red-note" data-red-note hidden>ผมกำลังรอให้ระบบยืนยันราคาและระยะเวลา 1 ปีครับ ตอนนี้ยังเลือกชำระ Red Card ไม่ได้</p><button type="button" data-buy-package="red_card" disabled><span>เลือก Red Card</span><span aria-hidden="true">→</span></button>
  </article>
  </div><p class="lv-note">ราคาเฉลี่ยต่อเดือนมีไว้ให้เทียบกันครับ ชำระเต็มตามแพ็กเกจที่เลือก โดยยึดยอดที่ระบบยืนยันก่อนชำระ</p>
 </section>
@@ -287,7 +288,7 @@
       throw new Error("catalog_unavailable");
     }
 
-    redTermsOK=result.payload.packages.some(function(item){return item&&item.package_code==="red_card"&&item.amount_thb===11499&&item.duration_days===730;});
+    redTermsOK=result.payload.packages.some(function(item){return item&&item.package_code==="red_card"&&item.amount_thb===11499&&item.duration_days===365;});
     var redNote=root.querySelector("[data-red-note]");
     if(redNote)redNote.hidden=redTermsOK;
     result.payload.packages.forEach(updateCard);
@@ -372,7 +373,7 @@
       }
 
       if(code==="red_card"&&(!payload.package||payload.package.package_code!=="red_card"||
-        payload.package.amount_thb!==11499||payload.package.duration_days!==730)){
+        payload.package.amount_thb!==11499||payload.package.duration_days!==365)){
         availableCodes=availableCodes.filter(function(item){return item!=="red_card";});
         var note=root.querySelector("[data-red-note]");
         if(note)note.hidden=false;
@@ -386,7 +387,7 @@
     }catch(_error){
       busy=false;
       syncButtons();
-      show(_error.message==="red_card_terms_unconfirmed"?"ผมยังยืนยันเงื่อนไข Red Card 2 ปีไม่ได้ครับ ยังไม่ต้องชำระ ทัก MMD ให้ช่วยเช็กได้เลย":"ผมยังพาไปหน้าชำระไม่ได้ครับ ลองอีกครั้งหรือทัก MMD ทาง LINE ได้เลย","error");
+      show(_error.message==="red_card_terms_unconfirmed"?"ผมยังยืนยันเงื่อนไข Red Card 1 ปีไม่ได้ครับ ยังไม่ต้องชำระ ทัก MMD ให้ช่วยเช็กได้เลย":"ผมยังพาไปหน้าชำระไม่ได้ครับ ลองอีกครั้งหรือทัก MMD ทาง LINE ได้เลย","error");
       if(status)status.focus();
     }
   }
