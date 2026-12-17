@@ -83,7 +83,7 @@ export async function handleMemberFlushDiscovery(request, env, deps = {}) {
       'content-length': String(bytes.byteLength), 'content-disposition': 'inline',
     } });
   } catch (error) {
-    const known = ['session_required', 'member_unavailable', 'member_status_unavailable', 'discovery_unavailable'];
+    const known = ['session_required', 'member_link_pending', 'member_unavailable', 'member_status_unavailable', 'discovery_unavailable'];
     return json({ ok: false, error: known.includes(error?.code) ? error.code : 'discovery_unavailable' },
       known.includes(error?.code) ? error.status : 503);
   }
@@ -91,8 +91,11 @@ export async function handleMemberFlushDiscovery(request, env, deps = {}) {
 
 async function readAccess(request, env, scope, deps) {
   const session = await (deps.readSession || readMemberAppSession)(request, env, { throwOnUnavailable: true });
-  if (!session?.lineUserId || !session.memberId || session.memberExists !== true || session.readGraceOnly === true) {
-    throw failure('session_required', 401);
+  if (!session?.lineUserId) throw failure('session_required', 401);
+  // A verified LINE session without a current member link must not be sent back
+  // to verification: signing in again cannot change the result and loops.
+  if (!session.memberId || session.memberExists !== true || session.readGraceOnly === true) {
+    throw failure('member_link_pending', 409);
   }
   const profile = session.memberProfile || {};
   if ([profile.status, profile.membership_status, profile.customer_360?.member?.membership_status].some(value => DENIED.has(normal(value)))) {
