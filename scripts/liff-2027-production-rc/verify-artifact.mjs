@@ -52,7 +52,7 @@ async function run(modules, requests) {
   const outbound = [];
   const mf = new Miniflare({
     modules: modules.map((m) => ({ ...m, path: path.resolve(m.path) })), modulesRoot: path.resolve(args.modules),
-    compatibilityDate: '2025-09-01', compatibilityFlags: ['nodejs_compat'],
+    compatibilityDate: '2026-06-20', compatibilityFlags: [], // live member-pages-worker runtime settings
     bindings: { LIFF_ID: '1234567890-TESTLIFF' },
     outboundService: (req) => { outbound.push(new URL(req.url).host); return new Response('blocked', { status: 599 }) }
   });

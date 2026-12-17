@@ -46,6 +46,9 @@ The insertion is one contiguous block at the head of `handleLiffMemberShell` (th
 - Scene 07 was designed in v316 for the Private world only. A Public-world renewal keeps the same layout and uses the `MMD PRIVÉ` label from scene 02 instead of `SĪGIL`.
 - MY STATUS depends on `/api/member/app/membership` answering after `start`; confirm on real LINE.
 
+## Preview upload (version only, no deployment)
+`upload-preview-version.mjs` + `preview-upload-plan.json` upload the RC as a new `member-pages-worker` version and never create a deployment. Guards (same as `owned-job-3552-release`): active deployment `d6c94fe2…` = 5a1b2c89 at 100% before and after, latest uploaded version = 5a1b2c89 (so `inherit` copies its 62 bindings), all 66 module SHA-256 match the plan, runtime `compatibility_date 2026-06-20`, no flags, `usage_model standard`. Credentials come from `CLOUDFLARE_API_TOKEN` or the local wrangler login and are never printed.
+
 ## Reproduce
 ```sh
 node scripts/liff-2027-production-rc/compose-signup22.mjs \

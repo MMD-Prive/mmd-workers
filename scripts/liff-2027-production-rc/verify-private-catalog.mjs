@@ -6,7 +6,7 @@ const files=[]; (function w(d){for(const f of fs.readdirSync(d,{withFileTypes:tr
 const modules=[{type:"ESModule",path:entry,contents:fs.readFileSync(process.env.RC,"utf8")},...files.filter(f=>f!==entry).map(p=>({type:"ESModule",path:p,contents:fs.readFileSync(p,"utf8")}))];
 const secret="test-session-secret";
 const airtable=[];
-const mf=new Miniflare({modules,modulesRoot:dir,compatibilityDate:"2025-09-01",compatibilityFlags:["nodejs_compat"],kvNamespaces:["LIFF_IDENTITY_KV"],
+const mf=new Miniflare({modules,modulesRoot:dir,compatibilityDate:"2026-06-20",compatibilityFlags:[],kvNamespaces:["LIFF_IDENTITY_KV"],
   bindings:{LIFF_ID:"1234567890-TESTLIFF",LIFF_SESSION_SECRET:secret,AIRTABLE_API_KEY:"test",AIRTABLE_BASE_ID:"appTEST"},
   outboundService:(req)=>{const u=new URL(req.url); if(u.host==="api.airtable.com"){airtable.push(req.method+" "+u.pathname); return Response.json({records:[{fields:{code:"standard",price:1199,duration_days:365,tier:"standard",is_active:true}},{fields:{code:"premium",price:2999,duration_days:730,tier:"premium",is_active:true}}]})} return new Response("blocked",{status:599})}});
 const kv=await mf.getKVNamespace("LIFF_IDENTITY_KV");
