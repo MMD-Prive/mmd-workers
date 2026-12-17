@@ -189,6 +189,7 @@ test("checkpts stops advertising the October pre-renewal CTA after the campaign 
   }, Date.parse("2026-11-01T00:00:00+07:00"));
   assert.doesNotMatch(afterCutoff.text, /ต่ออายุล่วงหน้าได้ถึง 31 ต.ค. 2569/);
   assert.match(afterCutoff.text, /promotion\/6-years-care-back/);
+  assert.match(afterCutoff.text, /31 ธ.ค. 2569/);
 });
 
 test("Guest/Public SUPPORT offers My Status and protects private fields on unresolved accounts", async () => {
