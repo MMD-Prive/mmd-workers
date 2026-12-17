@@ -428,3 +428,13 @@
     });
   }
 })();
+
+(function () {
+  // Rate comparison card: collapsed tap-to-open rows on phones, all open on desktop.
+  var rows = document.querySelectorAll('#sigil-partner-terms-v6 .pt6-compare-row');
+  if (!rows.length || !window.matchMedia) return;
+  var narrow = window.matchMedia('(max-width: 759px)');
+  function sync() { rows.forEach(function (row) { row.open = !narrow.matches; }); }
+  sync();
+  if (narrow.addEventListener) narrow.addEventListener('change', sync);
+})();
