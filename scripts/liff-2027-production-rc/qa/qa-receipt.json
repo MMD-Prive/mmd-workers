@@ -1,0 +1,32 @@
+{
+  "schema": "mmd.liff-2027.qa-rc22.v1",
+  "baseline": {
+    "worker": "mmd-isolated-qa-staging",
+    "version": "d3c5b4c7-90c8-4574-9bb4-f36417f9ccd1",
+    "number": 316,
+    "deployment": "79d6c962-2ec5-41a3-8224-40f2c020b673",
+    "modules": 125
+  },
+  "qa_module": {
+    "name": "liff2027-rc22-qa.mjs",
+    "bytes": 36694,
+    "sha256": "1db45b3e0d55d7a80b0a04161b8bd40618b92eacbf6187b0f5355cbdefb9e475"
+  },
+  "handoff": {
+    "name": "kenji-membership-signup.mjs",
+    "before_sha256": "032d3bb919a484f25c1dbf771b6014862536a2f14730ce353a11396a086d407b",
+    "after_sha256": "f6a307111dfd5b5b1724223830840ae44340547e5074742803c3a68abbd2e336",
+    "inverse_verified": true
+  },
+  "rc_client_sha256": "d9fd40b995cb7523a756796c875378cddc84191aca1b23886eadf6bf79e6cf90",
+  "adapter_sha256": "936e3c7eec02e864878d1c8965f2e3519568432f0a14fd490d04ed041c3df8d5",
+  "heroes": {
+    "02-public": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b23a4f6bbaf6095bf54eb06_liff-2027-hero-02-public-membership.webp",
+    "03-private": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b1d007d58ed9e122b3f904a_bc-first-look-hima-261212.webp",
+    "04-public": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b2237e416319844ae248e56_exec-1a1f0968-96b5-4330-b314-3584c18f1e52.webp",
+    "07-private": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b1d410ee14c51c002a8bc72_bc-first-look-hiro-261212-v2.webp",
+    "08-public": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6abd6e9ff9c55894ff3cc3ed_Tell%20Boss.webp",
+    "08-private": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6abd6e9ff9c55894ff3cc3ed_Tell%20Boss.webp"
+  },
+  "unchanged_modules": 124
+}
