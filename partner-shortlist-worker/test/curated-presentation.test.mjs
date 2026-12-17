@@ -2629,6 +2629,35 @@ test("Vol. 2 preserves submitted answers, links and stars and finalizes all 24 t
   assert.equal(snapshot.released.length,22);
 });
 
+test("Vol. 2 model list can be edited without using a revision round until someone answers", async () => {
+  const f = await fixture(); bindOwnerRequest(f);
+  const specs = [...f.specs];
+  for (let i = 2; i < 10; i++) specs.push(await addCandidate(f, i));
+  const {links} = await create(f, {candidates: specs.slice(0,4)});
+  const primary = links[0], friend = links[1];
+  await jsonResponse(await selectionAction(f,friend,await viewFor(f,friend),"stars"));
+  let item = (await f.inspect()).item;
+  assert.equal(item.can_edit_models,false,"edit by this action is only for a published Vol. 2");
+  item = (await jsonResponse(await ownerUpdate(f,item,"append_volume",{candidates:specs.slice(4,6)}))).item;
+  assert.equal(item.can_edit_models,true);
+  const starred = (await viewFor(f,friend)).participant.starredModelIds[0];
+  assert.ok(starred);
+  const edit = body => ownerUpdate(f,item,"edit_models",body);
+  assert.equal((await edit({})).status,400);
+  assert.equal((await edit({remove_model_ids:["a".repeat(32)]})).status,400);
+  const edited = (await jsonResponse(await edit({remove_model_ids:[starred],candidates:specs.slice(6,7)}))).item;
+  assert.equal(edited.models.length,6);
+  assert.ok(!edited.models.some(m=>m.id===starred));
+  assert.equal(edited.models.filter(m=>m.volume===2).length,3);
+  assert.deepEqual(edited.revisionRounds,item.revisionRounds);
+  assert.deepEqual((await viewFor(f,friend)).participant.starredModelIds,[]);
+  assert.equal((await jsonResponse(await edit({remove_model_ids:[starred],candidates:specs.slice(6,7)}))).duplicate,true);
+  await jsonResponse(await saveFor(f,primary,await viewFor(f,primary)));
+  const closed = (await f.inspect()).item;
+  assert.equal(closed.can_edit_models,false);
+  assert.equal((await jsonResponse(await ownerUpdate(f,closed,"edit_models",{operation_id:"fixture-edit-after-answer",remove_model_ids:[closed.models[0].id]}),409)).error,"edit_closed");
+});
+
 // Structural HEIF fixture, not a production photo or an actual decoder test.
 // The existing IMAGES mock supplies the converted WebP result.
 const heifHeader = (brand = "heic") => new Uint8Array([0,0,0,24,102,116,121,112,...new TextEncoder().encode(brand),0,0,0,0,109,105,102,49,...new TextEncoder().encode(brand)]);
