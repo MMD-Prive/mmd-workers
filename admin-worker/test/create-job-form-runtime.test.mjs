@@ -68,7 +68,7 @@ async function page({ create, preflight, sources=DIRECT_SOURCE, models, privateB
     await click('next4');fill('modelWorkLane',moneyLane||(visibility==='private'?'private_model':'public_model'));fill('amount','10000');fill('payout','7000');
     for (const key of addons) { fill('client_'+key,'500'); fill('model_'+key,'200'); }
     if (manualDiscount) { fill('discType','manual'); fill('discManual',manualDiscount); fill('discKind','discount'); fill('discReason','Fixture discount'); }
-    await click('next5');fill('brief','Synthetic model brief');fill('note','Synthetic internal note');await click('next6');
+    fill('brief','Synthetic model brief');fill('note','Synthetic internal note');await click('next5');
     assert.deepEqual(errors,[]);
     assert.equal(d.querySelector('.step:not(.hide)').dataset.step,'7');
   }

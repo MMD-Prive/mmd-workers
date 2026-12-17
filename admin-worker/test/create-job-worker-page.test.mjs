@@ -50,7 +50,7 @@ test("Create Job reveals fields in dependency order and avoids unrelated default
   const response = handleCreateJobWorkerPage(new Request("https://mmdbkk.com/internal/admin/jobs/create-job"));
   const html = await response.text();
   const steps = [...html.matchAll(/data-step="(\d)"/g)].map(match => Number(match[1]));
-  assert.deepEqual(steps, [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(steps, [0, 1, 2, 3, 4, 5, 7]);
   assert.ok(html.indexOf("ค้นหาโมเดลก่อนกำหนดงาน") < html.indexOf("1. เลือกลูกค้า"));
   assert.ok(html.indexOf("1. เลือกลูกค้า") < html.indexOf("2. กำหนดขอบเขตงาน"));
   assert.ok(html.indexOf("2. กำหนดขอบเขตงาน") < html.indexOf("3. เลือกนายแบบ"));
