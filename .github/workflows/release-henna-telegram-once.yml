@@ -35,7 +35,9 @@ jobs:
           const headers = { Authorization: "Bearer " + process.env.LINE_CHANNEL_ACCESS_TOKEN.trim() };
           const info = await fetch("https://api.line.me/v2/bot/info", { headers });
           const bot = await info.json();
-          if (!info.ok || ![bot.basicId, bot.premiumId].includes("@malemassage")) {
+          if (!info.ok) throw new Error("LINE bot info returned HTTP " + info.status);
+          const matched = bot.basicId === "@080ckhnx" || bot.premiumId === "@malemassage";
+          if (!matched) {
             throw new Error("LINE bot identity is not @malemassage");
           }
           const settings = await fetch("https://api.line.me/v2/bot/channel/webhook/endpoint", { headers });
