@@ -377,8 +377,8 @@ export const applicantMatchingScript = String.raw`
           autoAddPending=false;volume.open=true;queueMicrotask(()=>{if(volume.isConnected)load.click();});
         }
       }
-      if(item.can_prepare_candidates===true&&section.dataset.jbIntent!=='volume'){
-        const preparation=node('details'),send=node('button','บันทึกการแก้ไข Presentation');
+      if((item.can_prepare_candidates===true||item.can_edit_models===true)&&section.dataset.jbIntent!=='volume'){
+        const preparation=node('details'),send=node('button',item.can_edit_models===true?'บันทึกรายชื่อ Vol. 2':'บันทึกการแก้ไข Presentation'),saveAction=item.can_edit_models===true?'edit_models':'prepare_candidates';
         preparation.className='curated-revision';preparation.dataset.curatedPreparation='true';send.type='button';send.className='curated-primary';
         const remove=new Set(),retained=()=>item.models.filter(model=>!remove.has(model.id));
         const existing=node('div'),remaining=node('p');remaining.textContent='เก็บไว้ '+item.models.length+' โมเดล';
@@ -388,12 +388,12 @@ export const applicantMatchingScript = String.raw`
           label.append(check,document.createTextNode(' นำออก · '+model.name));existing.append(label);
         }
         const {extra,load,includeLabel}=additionalCandidates(item,preparation,retained,true);
-        preparation.append(node('summary','แก้รายชื่อ Presentation'),node('p','ติ๊กคนที่จะนำออก หรือเลือกคนใหม่เพิ่ม แล้วบันทึก · ใช้ลิงก์เดิม · ไม่ใช้รอบขอปรับของลูกค้า'),existing,remaining,includeLabel,load,extra,send);
+        preparation.append(node('summary',item.can_edit_models===true?'แก้รายชื่อโมเดล Vol. 2':'แก้รายชื่อ Presentation'),node('p',item.can_edit_models===true?'ติ๊กคนที่จะนำออก หรือเลือกคนใหม่เพิ่ม แล้วบันทึก · ใช้ลิงก์เดิม · ไม่นับรอบขอปรับ · ★ ของคนที่นำออกจะหายไป · แก้ได้จนกว่าจะมีคนส่งคำตอบกลับ':'ติ๊กคนที่จะนำออก หรือเลือกคนใหม่เพิ่ม แล้วบันทึก · ใช้ลิงก์เดิม · ไม่ใช้รอบขอปรับของลูกค้า'),existing,remaining,includeLabel,load,extra,send);
         send.onclick=()=>{
           const candidates=selectedCandidates(extra),error=candidateError(candidates,retained());
           if(error||(!candidates.length&&!remove.size)){status.textContent=error||'เลือกคนที่จะนำออกหรือเพิ่มคนใหม่ก่อนบันทึก';return;}
           if(!retained().length&&!candidates.length){status.textContent='ต้องเหลืออย่างน้อย 1 โมเดลใน Presentation';return;}
-          perform('prepare_candidates',operation('prepare_candidates',{candidates,...(remove.size?{remove_model_ids:[...remove]}:{})}));
+          perform(saveAction,operation(saveAction,{candidates,...(remove.size?{remove_model_ids:[...remove]}:{})}));
         };
         result.append(preparation);
         if(autoAddPending&&section.dataset.jbIntent!=='volume'){autoAddPending=false;preparation.open=true;queueMicrotask(()=>{if(preparation.isConnected)load.click();});}
