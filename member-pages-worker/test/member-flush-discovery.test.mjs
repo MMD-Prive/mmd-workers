@@ -361,7 +361,7 @@ test('anonymous, grace-only, blocked and unverified member reads fail before the
   ]) {
     const f = fixture(); change(f.state);
     const response = await f.call('');
-    assert.ok([401, 403, 503].includes(response.status));
+    assert.ok([401, 403, 409, 503].includes(response.status));
     assert.equal(f.state.reads.length, 0);
   }
 });
@@ -412,4 +412,18 @@ test('central protected-model and model-customer policy checks remain authoritat
   delete f.deps.buildViewer;
   assert.equal((await f.call('/' + MODEL)).status, 404);
   assert.deepEqual(f.state.writes, []);
+});
+
+test('verified LINE without a current member link is pending, not a sign-in loop', async () => {
+  for (const change of [
+    state => { state.identity.memberExists = false; },
+    state => { state.identity.memberId = null; },
+    state => { state.identity.readGraceOnly = true; },
+  ]) {
+    const f = fixture(); change(f.state);
+    const response = await f.call('');
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).error, 'member_link_pending');
+    assert.equal(f.state.reads.length, 0);
+  }
 });
