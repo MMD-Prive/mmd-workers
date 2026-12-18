@@ -1,0 +1,20 @@
+{
+  "schema": "mmd.red-card-catalog-overlay.v1",
+  "baseline_version": "a58c8ed3-58f5-4078-8665-92ad1f581e86",
+  "modules": [
+    {
+      "name": "model-console-live-entrypoint.js",
+      "before_sha256": "fe74f9c36aaa0c802f993f24eeea3bf2f4692f30ae62229bf675069a9e4e971b",
+      "after_sha256": "f72f41cd5472aeaca76746d28a4053f16a22fa6fcbfb58a3eb2915d67247035a",
+      "before_bytes": 5488518,
+      "after_bytes": 5488518
+    },
+    {
+      "name": "member-reads-3522.mjs",
+      "before_sha256": "f1c654401f3378eff1a6fdb15d9fb47e80cf61497504ef179bc12130840f6000",
+      "after_sha256": "676b4ff289b8ce8c2637fbbb990e9f8cfa9b3b9bd695ffe5ab9d471cd2eb7533",
+      "before_bytes": 2571043,
+      "after_bytes": 2571043
+    }
+  ]
+}
