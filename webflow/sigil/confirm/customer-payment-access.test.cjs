@@ -10,6 +10,8 @@ class Element {
   removeAttribute(k){delete this.attrs[k]; if(k==='hidden')this.hidden=false;}
   append(...nodes){for(const n of nodes){if(n.parentNode){n.parentNode.children=n.parentNode.children.filter(x=>x!==n);}n.parentNode=this;this.children.push(n);}}
   appendChild(n){this.append(n);return n;}
+  get parentElement(){return this.parentNode;}
+  before(n){const p=this.parentNode;if(n.parentNode)n.parentNode.children=n.parentNode.children.filter(x=>x!==n);n.parentNode=p;p.children.splice(p.children.indexOf(this),0,n);}
   prepend(n){this.append(n);this.children=[n,...this.children.filter(x=>x!==n)];}
   querySelector(sel){return walk(this).find(n=>n!==this&&(sel.startsWith('#')?n.id===sel.slice(1):Object.hasOwn(n.attrs,sel.slice(1,-1))))||null;}
   addEventListener(k,fn){this.handlers[k]=fn;}
@@ -38,7 +40,8 @@ function setup(payload=input(),options={}){
 }
 test('direct customer token tolerates UTM but rejects wrong route, missing or duplicate token',()=>{
   assert.equal(api.tokenFromUrl(URL_BASE+'?t='+TOKEN+'&utm_source=chatgpt.com'),TOKEN);
-  for(const url of [URL_BASE,URL_BASE+'?t=bad',URL_BASE+'?t='+TOKEN+'&t='+TOKEN,'https://mmdbkk.com/sigil/confirm/job-model?t='+TOKEN])assert.equal(api.tokenFromUrl(url),'');
+  for(const url of [URL_BASE,URL_BASE+'?t=bad',URL_BASE+'?t='+TOKEN+'&t='+TOKEN,'https://mmdbkk.com/sigil/confirm/job-model?t='+TOKEN,'https://mmdbkk.com/sigil/confirm/job-partner?t='+TOKEN])assert.equal(api.tokenFromUrl(url),'');
+  assert.equal(api.tokenFromUrl('https://mmdbkk.com/sigil/confirm/payment-confirmation?t='+TOKEN),TOKEN);
 });
 test('account is returned only from complete authoritative enabled instructions',()=>{
   assert.deepEqual(api.bankView(input()).bank,{provider:'TEST BANK',name:'TEST RECEIVER',number:'000-0-000000'});
@@ -108,4 +111,21 @@ test('card link is refused for non-PayPal hosts, http, credentials or disabled s
   const h=setup(withCard());const link=()=>h.card.children.find(n=>Object.hasOwn(n.attrs,'data-mmd-pay-card'));
   await h.button().click();h.env.fetch=async()=>({ok:true,json:async()=>({...input(),available:false,reason:'payment_verified'})});await h.button().click();
   assert.equal(link().hidden,true);
+});
+
+test('payment-confirmation page gets the same closed payment fold above its actions',()=>{
+  const root=new Element('div');root.id='mmd-payment-confirmation';
+  const card=new Element('section');card.setAttribute('data-x','1');const actions=new Element('div');
+  // minimal selector support: classes are matched through attrs.class
+  card.attrs.class='mpc-card';actions.attrs.class='mpc-actions';card.append(actions);root.append(card);
+  const orig=root.querySelector.bind(root);
+  root.querySelector=sel=>sel==='.mpc-card .mpc-actions'?actions:sel==='.mpc-card'?card:orig(sel);
+  const head=new Element('head'),calls=[];
+  const env={document:{getElementById:id=>walk(root).find(n=>n.id===id)||null,createElement:t=>new Element(t),head},
+    location:{href:'https://mmdbkk.com/sigil/confirm/payment-confirmation?t='+TOKEN},AbortController,setTimeout,clearTimeout,
+    navigator:{clipboard:{writeText:async()=>{}}},fetch:async(u,i)=>{calls.push(u);return{ok:true,json:async()=>input()};}};
+  assert.equal(api.mount(env),true);
+  const fold=card.children.find(n=>n.attrs['data-mmd-payment-fold']==='1');
+  assert.ok(fold);assert.equal(fold.tagName,'details');assert.ok(card.children.indexOf(fold)<card.children.indexOf(actions));
+  assert.equal(calls.length,0);
 });

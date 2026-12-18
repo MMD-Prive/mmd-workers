@@ -12,10 +12,11 @@
   const LINE = 'https://miniapp.line.me/2010830159-0n1O3ANK';
   const INSTRUCTIONS = 'https://sigil.mmdbkk.com/v1/confirm/payment-instructions';
   const clean = value => typeof value === 'string' ? value.trim() : '';
+  const ROUTES = ['/sigil/confirm/job-confirmation', '/sigil/confirm/payment-confirmation'];
   function tokenFromUrl(href) {
     try {
       const url = new URL(href);
-      if (url.pathname.replace(/\/+$/, '') !== '/sigil/confirm/job-confirmation') return '';
+      if (!ROUTES.includes(url.pathname.replace(/\/+$/, ''))) return '';
       const tokens = url.searchParams.getAll('t');
       return tokens.length === 1 && /^[A-Za-z0-9_-]+\.[a-f0-9]{64}$/i.test(tokens[0]) ? tokens[0] : '';
     } catch { return ''; }
@@ -104,7 +105,9 @@
     const doc = env.document;
     const token = tokenFromUrl(env.location.href);
     if (!token) return true;
-    const root = doc.getElementById('mmd-job-confirm-v16');
+    const jobRoot = doc.getElementById('mmd-job-confirm-v16');
+    const payRoot = doc.getElementById('mmd-payment-confirmation');
+    const root = jobRoot || payRoot;
     if (!root) return false;
     if (doc.getElementById(ID)) return true;
     function el(tag, text) { const node = doc.createElement(tag); if (text) node.textContent = text; return node; }
@@ -138,8 +141,15 @@
     // Same collapsed fold as the Compact set: one closed row, opened on tap.
     const fold = el('details'); fold.className = 'confirmation-fold'; fold.setAttribute('data-mmd-payment-fold', '1');
     fold.append(el('summary', 'ชำระมัดจำ · QR / เลขบัญชี / บัตร'), card);
-    const anchor = root.querySelector('.mjc16__paycta');
-    if (anchor && anchor.parentElement) anchor.after(fold); else root.prepend(fold);
+    if (jobRoot) {
+      const anchor = jobRoot.querySelector('.mjc16__paycta');
+      if (anchor && anchor.parentElement) anchor.after(fold); else jobRoot.prepend(fold);
+    } else {
+      // Payment confirmation page: sit above the page actions inside the main card.
+      const actions = payRoot.querySelector('.mpc-card .mpc-actions');
+      if (actions && actions.parentElement) actions.before(fold);
+      else (payRoot.querySelector('.mpc-card') || payRoot).append(fold);
+    }
     let busy = false, account = '';
     qrImage.onerror = () => {
       qrImage.hidden = true;
