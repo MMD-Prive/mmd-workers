@@ -460,7 +460,7 @@ function deterministicEntitlementId(paymentRef, packageCode) {
 
 // Red Card paid before this instant keeps the two years it was sold with. It must
 // equal the time the 365-day Worker and Webflow page go live together.
-export const RED_CARD_365_FROM = "2027-01-01T00:00:00+07:00";
+export const RED_CARD_365_FROM = "2026-12-17T00:00:00+07:00";
 
 function addCalendarYears(value, years) {
   const date = new Date(value);
