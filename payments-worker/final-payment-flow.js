@@ -1,3 +1,4 @@
+import { customerChoiceTerms } from "./customer-choice-terms.js";
 import { readCuratedPaymentTerms, hasFinishedCuratedWork } from "../shared/curated-payment-terms.mjs";
 import { requestSessionPaidProjection } from './session-paid-projection.js';
 import { stablePaymentRef } from "./unified-payment-proof.js";
@@ -215,7 +216,7 @@ export async function finalPaymentSnapshot(env, sessionId) {
     // there is no final intent to find or create. Only verified ledger money
     // can confirm the work gate.
     const session = await findSession(env, sessionId, true);
-    if (session?.id && readCuratedPaymentTerms(session.fields)) {
+    if (session?.id && customerChoiceTerms(session.fields, env)) {
       const summary = await readVerifiedSessionBalance(env, session);
       const verifiedFull = summary.records.some(record => record.verified && record.stage === "full");
       if (verifiedFull && summary.verified_paid_thb >= summary.total_amount_thb && summary.remaining_amount_thb <= 0) {

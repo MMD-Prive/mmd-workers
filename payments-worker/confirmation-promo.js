@@ -1,5 +1,5 @@
+import { customerChoiceTerms } from "./customer-choice-terms.js";
 import { verifyConfirmToken } from "./index.js";
-import { readCuratedPaymentTerms } from "../shared/curated-payment-terms.mjs";
 import { withPaymentEvidenceLock } from "../shared/canonical-payment-evidence.mjs";
 import { beginDoubleMomentDiscount, executeDoubleMomentMutation } from "./double-moment-discount-lane.js";
 import { stablePaymentRef } from "./unified-payment-proof.js";
@@ -92,7 +92,7 @@ export async function handleConfirmApplyPromo(request, env = {}, now = new Date(
     // the customer is about to pay. Full/balance payment intents (QR, PayPal) are
     // already issued for a fixed amount and would go stale, so they are refused.
     if (clean(claims.payment_type).toLowerCase() !== "deposit") return fail(request, env, 409, "promo_only_on_deposit_stage");
-    if (readCuratedPaymentTerms(fields)?.deposit_amount_thb > 0) {
+    if (customerChoiceTerms(fields, env)?.deposit_amount_thb > 0) {
       if (!paymentLocked && env.PAYMENT_SLIP_EVIDENCE) {
         return await withPaymentEvidenceLock(env.PAYMENT_SLIP_EVIDENCE, claims.payment_ref, () =>
           handleConfirmApplyPromo(new Request(request.url, {

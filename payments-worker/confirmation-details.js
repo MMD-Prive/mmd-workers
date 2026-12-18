@@ -1,3 +1,4 @@
+import { customerChoiceTerms } from "./customer-choice-terms.js";
 import { CURATED_DEPOSIT_POLICY, readCuratedPaymentTerms, hasFinishedCuratedWork } from "../shared/curated-payment-terms.mjs";
 import { privateThirtyPercentDeposit } from "../shared/sigil-deposit-start.mjs";
 import { getPublicMembershipPackage } from "../shared/payment-intelligence.mjs";
@@ -127,7 +128,7 @@ export async function handleConfirmationDetails(request, env = {}) {
 
     const note = clean(fields[SESSION_FIELDS.note] || fields[SESSION_FIELDS.notes], 8000);
     const pricing = parseMarkedJson(note, "SIGIL Pricing v1");
-    const curatedTerms = readCuratedPaymentTerms(fields);
+    const curatedTerms = customerChoiceTerms(fields, env);
     const jobFormat = text(fields[SESSION_FIELDS.jobType], 180);
     const workLane = confirmationWorkLane(fields, jobFormat, env);
     const customerWorkLane = curatedTerms || (!workLane && pricing?.deposit_policy === "public_model_v1") ? "public_model" : workLane;
@@ -686,7 +687,7 @@ async function readCuratedCustomerPaymentChoice(env, claims, paymentRef, { forPr
     throw choiceError("confirmation_session_mismatch");
   }
   const lane = text(fields[field(env.AT_SESSIONS__MODEL_WORK_LANE, "fldzYGziqLqTQaoaK")] ?? fields.model_work_lane, 80).toLowerCase();
-  const terms = readCuratedPaymentTerms(fields);
+  const terms = customerChoiceTerms(fields, env);
   const note = clean(fields[SESSION_FIELDS.note] || fields[SESSION_FIELDS.notes], 8000);
   const pricing = parseMarkedJson(note, "SIGIL Pricing v1");
   const total = numberOrNull(fields[field(env.AT_SESSIONS__AMOUNT_THB, SESSION_FIELDS.amountThb)]);
