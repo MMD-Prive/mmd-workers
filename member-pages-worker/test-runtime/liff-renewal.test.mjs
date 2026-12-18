@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import worker from '../src/runtime-index.js';
+import { withSpend } from '../test/fixtures/renewal-spend.mjs';
 
 beforeEach(()=>{vi.useFakeTimers({toFake:['Date']});vi.setSystemTime(new Date('2026-10-31T05:00:00.000Z'));vi.stubGlobal('fetch',async()=>{throw Error('External network forbidden in Renewal fixture');});});
 afterEach(()=>{vi.unstubAllGlobals();vi.useRealTimers();});
@@ -17,6 +18,7 @@ async function fixture(days=-30,tier='standard') {
     LIFF_GATEWAY_STORE:{async upsertSession(){},async recordDecision(){},async loadScreen(){},async resolvePackage(){},async hasHallAudienceInventory(){},async ensureRenewalPaymentSession(){return {record_id:'recFixture'}}},
     PAYMENTS_WORKER:{async fetch(request){const body=await request.json();payments.push(body);return Response.json({ok:true,payment_ref:'fixture-ref',session_id:body.session_id,customer_payment_url:'https://mmdbkk.com/pay/checkout?t=fixture',unified_payment_flow:'v1'})}}};
   const request=(path,body)=>new Request('https://mmdbkk.com/member/api/liff/renewal/'+path,{method:body?'POST':'GET',headers:{origin:'https://mmdbkk.com',cookie:'__Host-mmd_liff_session='+token,'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
+  withSpend(env,{},{[state.line_user_id]:state.member_id});
   return {env,request,payments,values,sessionKey,state};
 }
 describe('actual Worker runtime Renewal Standard/Premium activation readiness',()=>{
