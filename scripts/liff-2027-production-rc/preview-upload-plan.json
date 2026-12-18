@@ -507,7 +507,7 @@
     },
     {
       "name": "model-console-live-entrypoint.js",
-      "sha256": "db7150c0a0567f99338100e12de5407f6a165cd58526a3f26e9d72444313b7fc"
+      "sha256": "b5ff79ae86cc86b0238cf164142996dce64f2ccca7c6bb73afc5a812e1eacbe0"
     },
     {
       "name": "shared/care-back-payment-evidence.mjs",
@@ -608,7 +608,7 @@
   ],
   "annotations": {
     "workers/message": "Preview only (0% traffic): LIFF 2027 22 Scenes signup/renewal/MY STATUS presentation port, Payment OFF, read-only private catalog. Production stays a58c8ed3 at 100%. Not deployed.",
-    "workers/tag": "liff-2027-rc-db7150c0a056",
+    "workers/tag": "liff-2027-rc-b5ff79ae86cc",
     "workers/pull_request_number": "3709",
     "workers/pull_request_url": "https://github.com/MMD-Prive/mmd-workers/pull/3709",
     "workers/repository_url": "https://github.com/MMD-Prive/mmd-workers"
