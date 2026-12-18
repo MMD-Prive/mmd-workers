@@ -5,9 +5,9 @@ import { createHash } from 'node:crypto';
 import { pageTemplate, readSource } from './admin-create-job-form-overlay.mjs';
 
 export const digest = value => createHash('sha256').update(value).digest('hex');
-export const OLD_PAGE_SOURCE = '078b072d30e3130944d6dffdc1e6c720d8aaab2d';
+export const OLD_PAGE_SOURCE = 'a242351e98bc4ca50d864e5f780b37d0ca1bcac0';
 export const NEW_PAGE_SOURCE = 'fd88e356862d0686e0d56458aeafc90e59a96566';
-export const OLD_PAGE_SHA256 = '077278fbea1a3a907e8c9a040bb0d6596715119a915889e13fa96653713e0c9f';
+export const OLD_PAGE_SHA256 = '8b1a5c6f2c8aa3f45169f71c290f192256209b42025f893324a6627229ece274';
 export const NEW_PAGE_SHA256 = 'ce01f038b48056d8a016d5b07b2ae3cf608461640b2ea049f5007dbe21aa33aa';
 
 // Same printing rules the deployed bundle uses for strings and template literals.
