@@ -22,11 +22,11 @@ routes = [
 | POST | `/v1/payments/notify` | Internal/admin payment notification | Requires internal auth, can mark paid/verified |
 | POST | `/v1/confirm/link` | Create customer/model confirmation links | Internal flow |
 | POST | `/v1/pay/slip/evidence` | Accept slip evidence from Payment Confirmation | Evidence-only, official verification still required |
-| POST | `/v1/confirm/payment-choice` | Switch an untouched agreed Public deposit to/from full payment | Signed customer token; server amount, evidence lock and verified read-back |
+| POST | `/v1/confirm/payment-choice` | Upgrade an untouched eligible Public deposit to full payment | Signed customer token; server amount, evidence lock and verified read-back |
 
 ## `POST /v1/confirm/payment-choice` — customer payment amount
 
-For a Public job with `curated_agreed_v1` and a positive agreed deposit, the customer may choose `deposit` or `full` before any proof or verified money exists. The request contains only `{t, expected_role: "customer", choice}`; no browser amount is accepted. The same original signed checkout is retained.
+For eligible Public jobs with `curated_agreed_v1` or standard 20% `public_model_v1`, the MMD quote is fixed. Before proof or verified money exists the customer may upgrade to full once. Reverting to deposit and customer promo edits are blocked. The request contains only `{t, expected_role: "customer", choice}`; no browser amount is accepted. The same original signed checkout is retained.
 
 Payment Confirmation uses `choice: "options"` to read the eligible deposit, full amount, current stage, and payment reference without changing the bill. After the customer selects an amount, it obtains the QR through Payment Instructions for that same reference.
 

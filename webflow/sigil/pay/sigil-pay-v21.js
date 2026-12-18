@@ -276,11 +276,12 @@
     if(!eligible)return;
     text("[data-sp21-choice-deposit-amount]",money(deposit));
     text("[data-sp21-choice-full-amount]",money(net));
+    if(stage==="deposit")text("[data-sp21-payment-choice-status]","เมื่อเลือกชำระเต็มจำนวนแล้ว จะเปลี่ยนกลับเป็นมัดจำไม่ได้ครับ");
     paymentChoiceOptions().forEach(function(btn){
       var selected=btn.dataset.sp21PaymentChoiceOption===stage;
       btn.classList.toggle("is-active",selected);
       btn.setAttribute("aria-selected",selected?"true":"false");
-      btn.disabled=paymentChoiceBusy;
+      btn.disabled=paymentChoiceBusy||stage==="full"||selected;
     });
   }
 
@@ -305,7 +306,7 @@
 
   async function choosePaymentAmount(choice){
     var current=clean(payment&&payment.payment&&payment.payment.stage).toLowerCase();
-    if(paymentChoiceBusy||!payment||current===choice||(choice!=="deposit"&&choice!=="full"))return;
+    if(paymentChoiceBusy||!payment||current!=="deposit"||choice!=="full")return;
     paymentChoiceBusy=true;
     syncPaymentChoice(payment,statusMeta(payment),current,num(payment.pricing&&payment.pricing.net_price_thb));
     resetCheckoutForAmountChange();
@@ -448,7 +449,9 @@
     }
 
     syncPaymentChoice(data,meta,stage.toLowerCase(),net);
-    syncPromo(meta,stage,hasDiscount||(discount!=null&&discount>0));
+    if(stage.toLowerCase()==="full"&&!paymentChoiceBusy)text("[data-sp21-payment-choice-status]","เลือกชำระเต็มจำนวนแล้วครับ");
+    if(data.model_work_lane==="public_model"&&data.curated_payment_terms?.deposit_amount_thb>0)setHidden("[data-sp21-promo]",true);
+    else syncPromo(meta,stage,hasDiscount||(discount!=null&&discount>0));
     syncProofLock(meta);
     setHidden("[data-sp21-loading]",true);
     setHidden("[data-sp21-error]",true);

@@ -106,10 +106,30 @@ async function harness() {
   return { env, session, payment, proofs, patches, token };
 }
 
-test("confirmation shows 1,000 / 5,000 read-only, then issues the full QR even when balance would be due after work", async () => {
+const standardQuote = '[SIGIL Pricing v1] {"deposit_policy":"public_model_v1","net_price_thb":5000,"full_price_thb":5000,"discount_thb":0,"deposit_due_thb":1000,"deposit_basis_thb":5000,"deposit_percent":20,"deposit_minimum_percent":20,"deposit_minimum_thb":1000,"deposit_received_thb":0,"balance_thb":4000}';
+test("standard choice excludes Private, inconsistent pricing and recorded receipts", async () => {
+  for (const change of [
+    h => { h.session.fields[F.lane] = "private_model"; },
+    h => { h.session.fields[F.note] = standardQuote.replace('"deposit_basis_thb":5000', '"deposit_basis_thb":4000'); },
+    h => { h.session.fields[F.note] = standardQuote.replace('"deposit_received_thb":0', '"deposit_received_thb":1000'); },
+  ]) {
+    const h = await harness();
+    h.session.fields[F.amount] = 5000;
+    h.session.fields[F.note] = standardQuote;
+    h.payment.fields[P.amount] = 1000;
+    change(h);
+    assert.equal((await handleCustomerPaymentChoice(choiceRequest(h.token, "options"), h.env)).status, 409);
+    assert.equal(h.patches.length, 0);
+  }
+});
+
+for (const [policy, quote] of [
+  ["standard Public 20%", standardQuote],
+  ["agreed after work", '[SIGIL Pricing v1] {"deposit_policy":"curated_agreed_v1","net_price_thb":5000,"full_price_thb":5000,"discount_thb":0,"deposit_due_thb":1000,"balance_due_when":"after_work","balance_thb":4000}'],
+]) test(policy + " offers 1,000 / 5,000 read-only and issues full QR before proof", async () => {
   const h = await harness();
   h.session.fields[F.amount] = 5000;
-  h.session.fields[F.note] = '[SIGIL Pricing v1] {"deposit_policy":"curated_agreed_v1","net_price_thb":5000,"full_price_thb":5000,"discount_thb":0,"deposit_due_thb":1000,"balance_due_when":"after_work","balance_thb":4000}';
+  h.session.fields[F.note] = quote;
   h.payment.fields[P.amount] = 1000;
   const choose = async choice => (await handleCustomerPaymentChoice(choiceRequest(h.token, choice), h.env)).json();
   const options = await choose("options");
@@ -128,7 +148,7 @@ test("confirmation shows 1,000 / 5,000 read-only, then issues the full QR even w
     method:"POST",headers:{origin:"https://www.mmdbkk.com","content-type":"application/json"},
     body:JSON.stringify({t:h.token,code:"TEST01"}),
   }),h.env);
-  assert.equal((await promo.json()).error,"promo_only_on_deposit_stage");
+  assert.equal((await promo.json()).error,"payment_quote_locked");
   h.proofs.push({id:"received",fields:{payment_ref:REF,status:"submitted"}});
   const locked = await choose("options");
   assert.equal(locked.error,"payment_choice_locked");
@@ -173,7 +193,7 @@ test("Public customer chooses 100% and the same signed checkout reads the full c
   assert.equal(details.pricing.balance_thb, TOTAL - DEPOSIT, "the original agreement remains visible as a snapshot");
 });
 
-test("customer can change back before proof and an identical retry does not write twice", async () => {
+test("customer cannot change back before proof and an identical retry does not write twice", async () => {
   const h = await harness();
   await handleCustomerPaymentChoice(choiceRequest(h.token), h.env);
   const replay = await (await handleCustomerPaymentChoice(choiceRequest(h.token), h.env)).json();
@@ -181,14 +201,13 @@ test("customer can change back before proof and an identical retry does not writ
   assert.equal(h.patches.length, 1);
 
   const back = await (await handleCustomerPaymentChoice(choiceRequest(h.token, "deposit"), h.env)).json();
-  assert.equal(back.amount_due_thb, DEPOSIT);
-  assert.equal(back.idempotent, false);
-  assert.equal(h.payment.fields[P.amount], DEPOSIT);
-  assert.equal(h.payment.fields[P.stage], "deposit");
-  assert.equal(h.patches.length, 2);
+  assert.equal(back.error, "payment_choice_locked");
+  assert.equal(h.payment.fields[P.amount], TOTAL);
+  assert.equal(h.payment.fields[P.stage], "full");
+  assert.equal(h.patches.length, 1);
   const details = await (await handleConfirmationDetails(detailsRequest(h.token), h.env)).json();
-  assert.equal(details.payment.stage, "deposit");
-  assert.equal(details.payment.amount_due_thb, DEPOSIT);
+  assert.equal(details.payment.stage, "full");
+  assert.equal(details.payment.amount_due_thb, TOTAL);
 });
 
 test("browser cannot supply an amount or any other payment field", async () => {

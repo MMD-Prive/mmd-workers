@@ -104,9 +104,9 @@ test("customer selects 100% and the UI refreshes the server amount without sendi
 
   h.deposit.click();
   await h.settle();
-  assert.equal(h.choices[1].choice, "deposit");
-  assert.equal(h.nodes["[data-sp21-amount]"].textContent, "1,500");
-  assert.equal(h.deposit["aria-selected"], "true");
+  assert.equal(h.choices.length, 1);
+  assert.equal(h.nodes["[data-sp21-amount]"].textContent, "4,000");
+  assert.equal(h.deposit.disabled, true);
 });
 
 test("full-payment choice stays hidden for Private or proof-locked checkouts", async () => {
