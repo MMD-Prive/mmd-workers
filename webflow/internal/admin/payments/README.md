@@ -1,3 +1,17 @@
+## Owner states what an unlinked slip is for — 2026-12-18
+
+A LINE OFC slip that arrives without a linked job or member (for example a wordless direct-chat image) used to stop at "แก้การจับคู่". The review panel now asks **รับยอดงาน / รับยอดเม็ม** in place of that notice.
+
+- Offered only when the Worker marks `operator_context_supported` and every context issue is `customer_or_job_not_linked` or `canonical_payment_context_missing`. Any other issue (amount, transfer time, preview, ambiguity) keeps the existing blocking notice.
+- รับยอดงาน needs the part of the job fee (มัดจำ / ยอดคงเหลือ / ชำระเต็มจำนวน / ทิป) and a job from the loaded latest jobs, or a typed Session ID. รับยอดเม็ม needs the member email and package.
+- The choice is sent on the existing `POST /v1/admin/payments/review` approve body as `payment_stage` + `session_id`, or `payment_stage: membership` + `member_email` + `package_code`. No new route. The Worker resolves the exact Session or Member again and fails closed; its rejection is shown in Thai and never produces a paid receipt.
+- Viewing the evidence and both owner checks stay mandatory, and changing the choice clears both checks. Issue/reject never carry the choice.
+- `official_verification_required: true` on every proof is unchanged: a slip is evidence only and money is recorded only by this owner approval.
+
+Webflow deployment: the owner-choice helper is the first `<script>` block, directly after `</style>`. Publish `<style>…</style>` plus that first script to the secondary HtmlEmbed (29,8xx characters) and the remaining HTML/JS to the primary HtmlEmbed (49,969 characters, limit 50,000). The main script reads the helper lazily; without it the page behaves as before.
+
+Validation: `node --test admin-worker/payment-review-flow-ui.test.cjs` (21 tests, 3 new) and an intercepted browser pass at 1280 and 390 px. No authenticated production approval was made.
+
 ## Flexible service deposit owner review — 2026-09-29
 
 The service deposit rule is a soft operational standard, not an automatic rejection rule.

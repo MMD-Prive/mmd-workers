@@ -168,3 +168,41 @@ test('change review requires note and checkbox; response loss retries the frozen
  btn.click();await tick();const posts=h.calls.filter(x=>x.opts.method==='POST');assert.equal(posts.length,2);assert.equal(posts[0].opts.body,posts[1].opts.body);assert.equal(JSON.parse(posts[0].opts.body).expected_version,preview.expected_version);
  }finally{h.dom.window.close()}
 });
+
+const unlinked={proof_id:'proof-line',customer_name:'',payer_name:'ผู้โอน',payment_ref:'',session_id:'',payment_stage:'',channel:'line_ofc',evidence_amount_thb:5000,expected_amount_thb:null,evidence_preview_url:'/v1/admin/payments/evidence?proof_id=proof-line',evidence_type:'image',context_loaded:true,can_approve:false,operator_context_supported:true,context_issues:['customer_or_job_not_linked','canonical_payment_context_missing']};
+const pick=(h,selector,value,type='change')=>{const el=h.q(selector);if(el.type==='radio')el.checked=true;else el.value=value;el.dispatchEvent(new h.dom.window.Event(type,{bubbles:true}));};
+const openUnlinked=async(h)=>{await tick();await tick();h.search('ผู้โอน');await h.open();h.image();};
+
+test('unlinked slip: รับยอดงาน needs stage and job before approval and sends the chosen job to the Worker',async()=>{
+ const posts=[];const h=setup({items:[unlinked],exact:[unlinked],fetch:async(_url,opts)=>{if(opts.method==='POST'){posts.push(JSON.parse(opts.body));return{ok:true,status:200,json:async()=>({ok:true,money_truth_changed:true,payment_stage:'deposit'})}}}});
+ try{await openUnlinked(h);assert.match(h.q('[data-pf-own]').textContent,/รับยอดงาน.*รับยอดเม็ม/);assert.doesNotMatch(h.q('[data-pf-review]').textContent,/ต้องตรวจข้อมูลก่อนยืนยัน/);
+ h.q('[data-pf-match]').click();h.q('[data-pf-bank]').click();assert.equal(h.q('[data-pf-approve]').disabled,true,'no kind chosen');assert.equal(h.q('[data-pf-match]').disabled,true);
+ pick(h,'[data-pf-own-kind][value="service"]');assert.equal(h.q('[data-pf-own-service]').hidden,false);assert.equal(h.q('[data-pf-own-member]').hidden,true);assert.equal(h.q('[data-pf-approve]').disabled,true,'stage and job missing');
+ pick(h,'[data-pf-own-stage]','deposit');assert.equal(h.q('[data-pf-approve]').disabled,true,'job missing');
+ assert.ok([...h.q('[data-pf-own-job]').options].some(o=>o.value==='sess-b'));pick(h,'[data-pf-own-job]','sess-b');
+ h.q('[data-pf-match]').click();h.q('[data-pf-bank]').click();assert.equal(h.q('[data-pf-approve]').disabled,false);
+ h.q('[data-pf-approve]').click();await tick();await tick();
+ assert.equal(posts.length,1);assert.deepEqual({proof_id:posts[0].proof_id,decision:posts[0].decision,payment_stage:posts[0].payment_stage,session_id:posts[0].session_id,member_email:posts[0].member_email},{proof_id:'proof-line',decision:'approve',payment_stage:'deposit',session_id:'sess-b',member_email:undefined});
+ }finally{h.dom.window.close()}
+});
+
+test('unlinked slip: รับยอดเม็ม needs a member email and package and never sends a job',async()=>{
+ const posts=[];const h=setup({items:[unlinked],exact:[unlinked],fetch:async(_url,opts)=>{if(opts.method==='POST'){posts.push(JSON.parse(opts.body));return{ok:false,status:409,json:async()=>({ok:false,error:'operator_context_member_not_found'})}}}});
+ try{await openUnlinked(h);pick(h,'[data-pf-own-kind][value="membership"]');assert.equal(h.q('[data-pf-own-member]').hidden,false);assert.equal(h.q('[data-pf-own-service]').hidden,true);
+ pick(h,'[data-pf-own-email]','not-an-email','input');pick(h,'[data-pf-own-package]','mmd_member');assert.equal(h.q('[data-pf-match]').disabled,true,'invalid email');
+ pick(h,'[data-pf-own-email]','Member@Example.com','input');h.q('[data-pf-match]').click();h.q('[data-pf-bank]').click();assert.equal(h.q('[data-pf-approve]').disabled,false);
+ h.q('[data-pf-approve]').click();await tick();await tick();
+ assert.equal(posts.length,1);assert.equal(posts[0].payment_stage,'membership');assert.equal(posts[0].member_email,'member@example.com');assert.equal(posts[0].package_code,'mmd_member');assert.equal(posts[0].session_id,undefined);
+ assert.match(h.q('[data-pf-message]').textContent,/ไม่พบสมาชิก/);assert.equal(h.q('[data-pf-receipt]').hidden,true,'Worker rejection never shows a paid receipt');
+ }finally{h.dom.window.close()}
+});
+
+test('owner choice is offered only for unlinked slips: other problems stay blocked and issue/reject carry no choice',async()=>{
+ const blocked={...unlinked,context_issues:['customer_or_job_not_linked','amount_not_extracted']};
+ const b=setup({items:[blocked],exact:[blocked]});try{await openUnlinked(b);assert.equal(b.q('[data-pf-own]'),null);assert.match(b.q('[data-pf-review] .pf-notice').textContent,/ยังไม่ทราบยอด/);assert.equal(b.q('[data-pf-match]').disabled,true);}finally{b.dom.window.close()}
+ const linked=setup();try{await tick();await tick();await linked.open();assert.equal(linked.q('[data-pf-own]'),null);}finally{linked.dom.window.close()}
+ const posts=[];const h=setup({items:[unlinked],exact:[unlinked],fetch:async(_url,opts)=>{if(opts.method==='POST'){posts.push(JSON.parse(opts.body));return{ok:true,status:200,json:async()=>({ok:true,audit_event_id:'audit-1'})}}}});
+ try{await openUnlinked(h);pick(h,'[data-pf-own-kind][value="service"]');pick(h,'[data-pf-own-stage]','full');pick(h,'[data-pf-own-job]','sess-b');h.q('[data-pf-note]').value='ขอสลิปที่ชัดกว่านี้';h.q('[data-pf-decision="issue"]').click();await tick();await tick();
+ assert.equal(posts.length,1);assert.equal(posts[0].decision,'issue');assert.equal(posts[0].payment_stage,undefined);assert.equal(posts[0].session_id,undefined);
+ }finally{h.dom.window.close()}
+});
