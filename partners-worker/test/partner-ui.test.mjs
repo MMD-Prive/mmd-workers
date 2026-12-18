@@ -107,14 +107,14 @@ test('Telegram stays optional and never hides Dashboard job state in Phase 1',as
   assert.match(q('[data-telegram]').textContent,/Telegram เชื่อมภายหลังได้/);
   assert.ok(q('[data-connect-telegram]'));
   assert.equal(q('[data-telegram-job-gate]'),null);
-  assert.match(q('[data-jobs]').textContent,/โมเดลเป็นผู้ยืนยันงานนี้/);
+  assert.match(q('[data-jobs]').textContent,/รอ MMD ตรวจข้อตกลงงานนี้/);
   assert.equal(q('[data-job-action]'),null);
   f.db.Partners[0].fields[apiModule.MODEL_PARTNERS.telegramId]='123456789';
   f.db.Partners[0].fields[apiModule.MODEL_PARTNERS.telegramVerificationStatus]='verified';
   w.dispatchEvent(new w.Event('focus'));
   await settle(()=>q('[data-telegram]').dataset.state==='connected');
   assert.match(q('[data-telegram]').textContent,/Telegram connected/);
-  assert.match(q('[data-jobs]').textContent,/โมเดลเป็นผู้ยืนยันงานนี้/);
+  assert.match(q('[data-jobs]').textContent,/รอ MMD ตรวจข้อตกลงงานนี้/);
   assert.equal(q('[data-job-action]'),null);
   assert.deepEqual(errors,[]);
 });
@@ -123,7 +123,7 @@ for(const system of ['co_partner','profit_share']){
     const {q,w,f,errors}=await ui(t,{system});
     assert.equal(q('[data-telegram]').dataset.state,'optional');
     assert.match(q('[data-jobs]').textContent,/กำลังเตรียมงาน/);
-    assert.doesNotMatch(q('[data-jobs]').textContent,/โมเดลเป็นผู้ยืนยันงานนี้/);
+    assert.doesNotMatch(q('[data-jobs]').textContent,/รอ MMD ตรวจข้อตกลงงานนี้/);
     assert.equal(q('[data-job-action]'),null);
     f.db.Partners[0].fields[apiModule.MODEL_PARTNERS.telegramId]='123456789';
     f.db.Partners[0].fields[apiModule.MODEL_PARTNERS.telegramVerificationStatus]='verified';

@@ -90,13 +90,13 @@ export const PARTNER_CONTROL_ROOM_JS = String.raw`
   function detailedJobCard(job) {
     var note = state.vault && state.vault.travel_notes ? (state.vault.travel_notes[job.session_record_id] || "") : "";
     var finalLabel = job.status === "confirmed" ? "ยืนยันงานแล้ว" : job.status === "declined" ? "บันทึกการปฏิเสธแล้ว" : "";
-    var modelLink = job.status === "confirmed"
+    var modelLink = job.status === "confirmed" && job.agreement_system !== "bridge"
       ? '<div class="pcr-model-link"><label><span>ราคาที่โมเดลจะได้รับ (บาท)</span><input type="number" inputmode="numeric" min="1" step="1" data-model-pay placeholder="เช่น 12000"></label><button type="button" class="ghost" data-model-link>ออกลิงก์ให้โมเดล</button><small>ไม่บังคับ · ใช้เมื่อไม่สะดวกประสานงานเอง ลิงก์ไม่แสดงว่ามาจาก MMD</small><output data-model-link-out hidden></output></div>'
       : '';
     var actions = finalLabel ? '<div class="pcr-job-locked" role="status"><b>' + finalLabel + '</b></div>' + modelLink
-      : !job.working_system ? '<div class="pcr-job-locked" role="status"><b>โมเดลเป็นผู้ยืนยันงานนี้</b><span>ระบบแจ้งโมเดลโดยตรง ไม่ต้องดำเนินการ</span></div>'
+      : !job.working_system ? '<div class="pcr-job-locked" role="status"><b>รอ MMD ตรวจข้อตกลงงานนี้</b><span>ยังไม่เปิดให้ยืนยัน</span></div>'
       : job.confirmation_allowed === true
-      ? '<div class="pcr-actions"><button type="button" data-job-action="confirm">ยืนยันงาน</button><button type="button" data-job-action="changes" class="ghost">ขอแก้ไข</button><button type="button" data-job-action="decline" class="danger">ปฏิเสธ</button></div>'
+      ? '<div class="pcr-actions"><button type="button" data-job-action="confirm">' + (job.agreement_system === "bridge" ? "ยืนยัน: โมเดลรับทราบวัน เวลา และเรทแล้ว" : "ยืนยันงาน") + '</button><button type="button" data-job-action="changes" class="ghost">ขอแก้ไข</button><button type="button" data-job-action="decline" class="danger">ปฏิเสธ</button></div>'
       : '<div class="pcr-job-locked" role="status"><b>กำลังเตรียมงาน</b><span>MMD กำลังตรวจข้อมูลก่อนเปิดให้ตอบรับงาน</span></div>';
     var budget = Number(job.partner_source_rate_thb);
     var budgetRow = Number.isFinite(budget) && budget > 0 ? '<div><dt>งบถึงตัว</dt><dd><b>' + esc(money(budget)) + '</b></dd></div>' : '';
@@ -112,6 +112,8 @@ export const PARTNER_CONTROL_ROOM_JS = String.raw`
     var changeAlert = job.notification_status === "pending_change"
       ? '<div class="pcr-job-change-alert" role="status"><b>รายละเอียดงานมีการเปลี่ยนแปลง</b><span>ตรวจวัน เวลา และสถานที่ล่าสุดก่อนยืนยันอีกครั้ง</span></div>'
       : '';
+    var modelRate = Number(job.model_rate_thb);
+    var modelRateRow = job.agreement_system === "bridge" && Number.isFinite(modelRate) && modelRate > 0 ? '<div><dt>เรทถึงโมเดล</dt><dd><b>' + esc(money(modelRate)) + '</b></dd></div>' : '';
     var bridgePct = Number(job.bridge_commission_percent);
     var bridgeRow = job.agreement_system === "bridge"
       ? '<div><dt>ระบบงาน</dt><dd>Bridge' + (Number.isFinite(bridgePct) && bridgePct > 0 ? ' · ค่าแนะนำ ' + esc(bridgePct) + '% <small>· คิดจากยอดที่ชำระจริง</small>' : '') + '</dd></div>'
@@ -120,7 +122,7 @@ export const PARTNER_CONTROL_ROOM_JS = String.raw`
     return '<article class="pcr-job" data-job="' + esc(job.session_record_id) + '">' +
       '<div class="pcr-job-main"><div><span class="pcr-status">' + esc(job.status || "pending") + '</span><h3>' + esc(job.model_name) + '</h3></div><strong>' + dateTime(job.start_at || job.date) + '</strong></div>' +
       changeAlert +
-      '<dl><div><dt>งาน</dt><dd>' + esc(job.work_type || job.work_lane || "MMD assignment") + '</dd></div>' + budgetRow + travelRow + '<div><dt>สถานที่</dt><dd>' + esc(job.location) + locationNote + '</dd></div><div><dt>ลูกค้า</dt><dd>' + esc(job.client_alias) + '</dd></div>' + bridgeRow + profitRows + '</dl>' +
+      '<dl><div><dt>งาน</dt><dd>' + esc(job.work_type || job.work_lane || "MMD assignment") + '</dd></div>' + budgetRow + travelRow + '<div><dt>สถานที่</dt><dd>' + esc(job.location) + locationNote + '</dd></div><div><dt>ลูกค้า</dt><dd>' + esc(job.client_alias) + '</dd></div>' + bridgeRow + modelRateRow + profitRows + '</dl>' +
       actions + '<div class="lv-live-job"><button type="button" class="ghost" data-load-job-detail>MY CO MODEL · สถานะหน้างาน / ETA</button><div data-live-job role="status"></div><details class="lv-history"><summary>ต้องการให้ช่วยประสานงาน</summary><div class="pcr-actions"><button type="button" class="ghost" data-coordinate="issue">ติดปัญหา</button><button type="button" class="ghost" data-coordinate="wrong_place">ไปผิดจุด</button><button type="button" class="ghost" data-coordinate="cancel">ขอพิจารณายกเลิก</button></div></details></div>' +
       '<label class="pcr-private-field"><span>Private travel note · Partner-only encrypted</span><textarea data-private-travel placeholder="เช่น เดินทางถึงกรุงเทพฯ วันที่…" ' + (state.vault ? "" : "disabled") + '>' + esc(note) + '</textarea></label>' +
       '</article>';

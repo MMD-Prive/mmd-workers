@@ -155,6 +155,7 @@ const MODEL_PARTNERS = {
 } as const;
 
 const SESSION_FIELDS = {
+  pricingNote: "fldEcDkF7CH9VixWM",
   referralSnapshotJson: "fldfqNBNKkmQdr6Fp",
   createdAt: "flduULqxy2FIuJuaf",
   commissionSnapshotJson: "fldcDwNS7e64vsPEN",
@@ -1632,6 +1633,27 @@ function normalizePartnerModelChange(record: AirtableRecord): Record<string, unk
   };
 }
 
+function readModelRateFromPricingNote(note: string): number | null {
+  const marker = "[MMD SERVICE PRICING v1]";
+  const at = note.indexOf(marker);
+  if (at < 0) return null;
+  const start = note.indexOf("{", at + marker.length);
+  if (start < 0) return null;
+  let depth = 0;
+  for (let i = start; i < note.length; i++) {
+    if (note[i] === "{") depth++;
+    else if (note[i] === "}" && --depth === 0) {
+      try {
+        const pricing = JSON.parse(note.slice(start, i + 1));
+        if (!isRecord(pricing)) return null;
+        const value = readFiniteNumber(pricing.model_total_payout_thb) ?? readFiniteNumber(pricing.model_base_payout_thb);
+        return value !== null && value > 0 ? value : null;
+      } catch { return null; }
+    }
+  }
+  return null;
+}
+
 function normalizePartnerSession(record: AirtableRecord, officiallyVerified = false): Record<string, unknown> {
   const partnerStatus = normalizeStatus(fieldText(record, SESSION_FIELDS.partnerConfirmationStatus)) || "pending";
   const paymentStatus = normalizeStatus(fieldText(record, SESSION_FIELDS.paymentStatus)) || "unavailable";
@@ -1644,7 +1666,7 @@ function normalizePartnerSession(record: AirtableRecord, officiallyVerified = fa
   const agreement = parseJson(fieldText(record, SESSION_FIELDS.referralSnapshotJson) || "{}");
   const settlement = parseJson(fieldText(record, SESSION_FIELDS.commissionSnapshotJson) || "{}");
   const workingSystem = isRecord(agreement) ? normalizeStatus(readString(agreement, "system")) : "";
-  const knownSystem = ["co_partner", "profit_share"].includes(workingSystem) ? workingSystem : null;
+  const knownSystem = ["bridge", "co_partner", "profit_share"].includes(workingSystem) ? workingSystem : null;
   const partnerSourceRate = (isRecord(snapshot) ? readFiniteNumber(snapshot.partner_source_rate_thb) : null)
     ?? (knownSystem === "co_partner" && isRecord(agreement) ? readFiniteNumber(agreement.source_rate_thb) : null);
   const sharePercent = knownSystem === "profit_share" && isRecord(agreement) ? readFiniteNumber(agreement.partner_share_percent) : null;
@@ -1677,6 +1699,7 @@ function normalizePartnerSession(record: AirtableRecord, officiallyVerified = fa
     model_travel_fee_thb: fieldNumber(record, SESSION_FIELDS.modelTravelFee),
     working_system: knownSystem,
     agreement_system: workingSystem === "bridge" ? "bridge" : null,
+    model_rate_thb: workingSystem === "bridge" ? readModelRateFromPricingNote(fieldText(record, SESSION_FIELDS.pricingNote) || "") : null,
     bridge_commission_percent: workingSystem === "bridge" && isRecord(agreement) ? readFiniteNumber(agreement.commission_percent) : null,
     profit_share: profitShare,
     work_lane: fieldText(record, SESSION_FIELDS.workLane),
@@ -3095,8 +3118,8 @@ async function handlePartnerJobAction(request: Request, env: RuntimeEnv): Promis
     return errorResponse(request, env, "partner_session_scope_forbidden", "This job is outside the Partner relationship scope.", 403, false);
   }
   const jobAgreement = parseJson(fieldText(session, SESSION_FIELDS.referralSnapshotJson) || "{}");
-  if (!isRecord(jobAgreement) || !["co_partner", "profit_share"].includes(normalizeStatus(readString(jobAgreement, "system")))) {
-    return errorResponse(request, env, "model_confirms_this_job", "This job is confirmed by the model, not the Partner.", 409, false);
+  if (!isRecord(jobAgreement) || !["bridge", "co_partner", "profit_share"].includes(normalizeStatus(readString(jobAgreement, "system")))) {
+    return errorResponse(request, env, "partner_agreement_missing", "This job has no Partner agreement to confirm.", 409, false);
   }
   const currentStatus = normalizeStatus(fieldText(session, SESSION_FIELDS.partnerConfirmationStatus));
   const currentRevision = fieldNumber(session, SESSION_FIELDS.partnerConfirmationRevision);
