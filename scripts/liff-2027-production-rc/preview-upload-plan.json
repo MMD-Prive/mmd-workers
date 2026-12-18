@@ -3,8 +3,8 @@
   "account_id": "b176eda1172b741fd2e58904cc9d77c5",
   "worker": "member-pages-worker",
   "baseline": {
-    "version": "5a1b2c89-9229-4d19-9eeb-29170faa2383",
-    "deployment": "d6c94fe2-f361-4b95-96af-f3a76cf0f26f",
+    "version": "a58c8ed3-58f5-4078-8665-92ad1f581e86",
+    "deployment": "f3ce1b6e-3745-4e4d-b041-f79424e70966",
     "modules": [
       {
         "name": "shared/model-meeting-details.mjs",
@@ -48,7 +48,7 @@
       },
       {
         "name": "member-flush-discovery.mjs",
-        "sha256": "659ae6c6b9bb0a93406321234bf4ee033d63f495fc8966b319910a1e63e42a64"
+        "sha256": "cacaacbf5a0e9bd54e38bda92fb0919b75d11dd7f514f302583f49192cf46cf7"
       },
       {
         "name": "member-pages-worker/src/direct-renewal.js",
@@ -291,7 +291,7 @@
     },
     {
       "name": "member-pages-worker/src/liff-renewal-card.js",
-      "sha256": "3e8cdbda975b824d32dc980837e477534d0d4e4aa58c8c3816e2f4a285820423"
+      "sha256": "ec9f7a5e000de9eb5d9f5f1b278b29cc6f8bc5681aff674a665b314340a71514"
     },
     {
       "name": "shared/canonical-payment-evidence.mjs",
@@ -315,11 +315,11 @@
     },
     {
       "name": "member-flush-discovery.mjs",
-      "sha256": "659ae6c6b9bb0a93406321234bf4ee033d63f495fc8966b319910a1e63e42a64"
+      "sha256": "cacaacbf5a0e9bd54e38bda92fb0919b75d11dd7f514f302583f49192cf46cf7"
     },
     {
       "name": "member-pages-worker/src/direct-renewal.js",
-      "sha256": "fdbc78886defb13fa8ee5e75f823d33f7bd55cb2610ec06845e0e68f5e3e9500"
+      "sha256": "7a69886be490f475965a3290313b015fbdd88cf4cd16cc51f095b2afe9d20ca3"
     },
     {
       "name": "member-pages-worker/src/member-app-session.js",
@@ -375,7 +375,7 @@
     },
     {
       "name": "member-pages-worker/src/renewal-offer.js",
-      "sha256": "32808a6f4ce3a9bda5f8a70c3f7db4fd997051c117a47c9289a997ed61088e35"
+      "sha256": "ecfada874fac2496b67150ebdb5964c6916591a1b9f61e7cd9c45191334de008"
     },
     {
       "name": "shared/payment-notification-outbox.mjs",
@@ -479,7 +479,7 @@
     },
     {
       "name": "member-pages-worker/src/liff-renewal-eligibility.js",
-      "sha256": "ecd8efc8b1370da85cca1ce5200cf8c4b84967dd3742b672ad5ff7c001d97619"
+      "sha256": "27168a09723f3dc88fb0ba3bf3384c0ee5d4eca1c136394004b313eac2567fcc"
     },
     {
       "name": "member-pages-worker/src/member-app-api.js",
@@ -607,7 +607,7 @@
     "WEBFLOW_CMS_TOKEN"
   ],
   "annotations": {
-    "workers/message": "Preview only (0% traffic): LIFF 2027 22 Scenes signup/renewal/MY STATUS presentation port, Payment OFF, read-only private catalog. Production stays 5a1b2c89 at 100%. Not deployed.",
+    "workers/message": "Preview only (0% traffic): LIFF 2027 22 Scenes signup/renewal/MY STATUS presentation port, Payment OFF, read-only private catalog. Production stays a58c8ed3 at 100%. Not deployed.",
     "workers/tag": "liff-2027-rc-db7150c0a056",
     "workers/pull_request_number": "3709",
     "workers/pull_request_url": "https://github.com/MMD-Prive/mmd-workers/pull/3709",

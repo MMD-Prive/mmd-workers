@@ -22,7 +22,7 @@ Status: **Draft. Not merged. Not deployed.** Merge and deploy need Per's separat
 Verified through the real RC bundle with a local KV and seeded sessions: `private-catalog-result.json`.
 
 ## Baseline
-Live Production artifact `member-pages-worker` version `5a1b2c89-9229-4d19-9eeb-29170faa2383`, exported read-only; 65 code modules + source map verified against `owned-job-3552-release/member-module-manifest.json`. Only `model-console-live-entrypoint.js` changes. The other 64 code modules are unchanged.
+Plan baseline is now live Production `member-pages-worker` version `a58c8ed3-58f5-4078-8665-92ad1f581e86` (deployment `f3ce1b6e-3745-4e4d-b041-f79424e70966`, 2026-12-17). The measurements below were taken on `5a1b2c89-9229-4d19-9eeb-29170faa2383`; between the two only `member-flush-discovery.mjs` changed (`659ae6c6…` → `cacaacbf…`). The composed RC entrypoint was NOT recomposed on a58c8ed3 yet (its entrypoint hash is unchanged, but the new `signup22-client.js` is not in `composition-receipt.json`). Exported read-only; 65 code modules + source map verified against `owned-job-3552-release/member-module-manifest.json`. Only `model-console-live-entrypoint.js` changes. The other 64 code modules are unchanged.
 
 | | SHA-256 |
 |---|---|
@@ -47,7 +47,7 @@ The insertion is one contiguous block at the head of `handleLiffMemberShell` (th
 - MY STATUS depends on `/api/member/app/membership` answering after `start`; confirm on real LINE.
 
 ## Preview upload (version only, no deployment)
-`upload-preview-version.mjs` + `preview-upload-plan.json` upload the RC as a new `member-pages-worker` version and never create a deployment. Guards (same as `owned-job-3552-release`): active deployment `d6c94fe2…` = 5a1b2c89 at 100% before and after, latest uploaded version = 5a1b2c89 (so `inherit` copies its 62 bindings), all 66 module SHA-256 match the plan, runtime `compatibility_date 2026-06-20`, no flags, `usage_model standard`. Credentials come from `CLOUDFLARE_API_TOKEN` or the local wrangler login and are never printed.
+`upload-preview-version.mjs` + `preview-upload-plan.json` upload the RC as a new `member-pages-worker` version and never create a deployment. Guards (same as `owned-job-3552-release`): active deployment `f3ce1b6e…` = a58c8ed3 at 100% before and after, latest uploaded version = a58c8ed3 (so `inherit` copies its 62 bindings), all 66 module SHA-256 match the plan, runtime `compatibility_date 2026-06-20`, no flags, `usage_model standard`. Credentials come from `CLOUDFLARE_API_TOKEN` or the local wrangler login and are never printed.
 
 ## Reproduce
 ```sh
@@ -67,3 +67,6 @@ node scripts/liff-2027-production-rc/verify-artifact.mjs --modules <export>/modu
 - `signup22.test.mjs`: 21 tests (server, private catalog route, jsdom client flows for signup, renewal and MY STATUS).
 - Source Regression Baseline (separate, repo source = `main`, not the Production bytes): `npm run test:member-pages-liff` 760/760.
 - `screens-390/`: 16 screenshots at 390px (LIFF stubbed; public catalog = live Production response 690 THB / 365 days; other reads are test data).
+
+## Renewal spend gate overlay (PR #3718 on top of Production)
+`renewal-spend-overlay/` holds the four modules that carry the 365-day spend rule onto the Production artifact. Production's `liff-renewal-card.js`, `liff-renewal-eligibility.js` and `direct-renewal.js` differ from `main`, so the #3718 changes were re-applied to the Production bytes instead of copying `main`. `renewal-offer.js` is identical to `main`. `apply-renewal-spend-overlay.mjs` refuses to write unless each input matches the recorded Production SHA-256 (`manifest.json`). The overlay does not change `preview-upload-plan.json` candidate entrypoint yet; recomposing the entrypoint needs the full baseline `model-console-live-entrypoint.js` (5,488,518 bytes).

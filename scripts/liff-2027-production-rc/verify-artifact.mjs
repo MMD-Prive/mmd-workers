@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Production Artifact Regression for the LIFF 2027 signup RC.
-// Runs the exported live member-pages-worker (5a1b2c89) and the composed RC in
+// Runs the exported live member-pages-worker (a58c8ed3 baseline; entrypoint bytes equal 5a1b2c89) and the composed RC in
 // Miniflare side by side, with all outbound network blocked, and compares
 // responses route by route. Needs `miniflare` (not a repo dependency):
 //   npm i --no-save miniflare@4
