@@ -189,6 +189,8 @@ test("Bridge jobs are confirmed by the model: no Partner confirmation or Dashboa
   f.session.fields.fldfqNBNKkmQdr6Fp=JSON.stringify({contract:"partner_agreement_v1",system:"bridge",commission_percent:10});
   assert.equal(normalizePartnerSession(f.session,true).confirmation_allowed,false);
   assert.equal(normalizePartnerSession(f.session,true).working_system,null);
+  assert.equal(normalizePartnerSession(f.session,true).agreement_system,"bridge");
+  assert.equal(normalizePartnerSession(f.session,true).bridge_commission_percent,10);
   const r=await worker.fetch(post("https://www.mmdbkk.com/v1/partner/jobs/action?t="+encodeURIComponent(f.token),{session_record_id:SESSION_ID,action:"confirm"}),f.env,{});
   assert.equal(r.status,409);assert.equal((await r.json()).error.code,"model_confirms_this_job");assert.equal(f.writes.length,0);
 });

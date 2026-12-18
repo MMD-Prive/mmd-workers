@@ -1676,6 +1676,8 @@ function normalizePartnerSession(record: AirtableRecord, officiallyVerified = fa
     partner_source_rate_thb: partnerSourceRate,
     model_travel_fee_thb: fieldNumber(record, SESSION_FIELDS.modelTravelFee),
     working_system: knownSystem,
+    agreement_system: workingSystem === "bridge" ? "bridge" : null,
+    bridge_commission_percent: workingSystem === "bridge" && isRecord(agreement) ? readFiniteNumber(agreement.commission_percent) : null,
     profit_share: profitShare,
     work_lane: fieldText(record, SESSION_FIELDS.workLane),
     work_type: fieldText(record, SESSION_FIELDS.workType),
