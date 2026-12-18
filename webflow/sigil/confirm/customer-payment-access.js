@@ -63,7 +63,18 @@
         };
       } catch {}
     }
-    return { ...bankResult, qr, amount: Number.isFinite(amount) && amount > 0 ? amount : null, stage: clean(data.stage) };
+    let card = null;
+    const pc = data.instructions?.paypal_card;
+    if (pc?.enabled === true) {
+      try {
+        const url = new URL(pc.url);
+        const total = Number(pc.amount_due_thb), fee = Number(pc.fee_thb), percent = Number(pc.fee_percent);
+        if (url.protocol === 'https:' && !url.username && !url.password && /(^|\.)paypal\.com$/.test(url.hostname) && Number.isFinite(total) && total > 0) {
+          card = { url: url.toString(), total, fee: Number.isFinite(fee) && fee >= 0 ? fee : null, percent: Number.isFinite(percent) && percent >= 0 ? percent : null };
+        }
+      } catch {}
+    }
+    return { ...bankResult, qr, card, amount: Number.isFinite(amount) && amount > 0 ? amount : null, stage: clean(data.stage) };
   }
   async function read(env, token) {
     const controller = new env.AbortController();
@@ -112,6 +123,9 @@
     const provider = el('p'), name = el('p'), number = el('strong');
     const copy = el('button', 'คัดลอกเลขบัญชี'); copy.type = 'button';
     output.append(provider, name, number, copy);
+    const cardNote = el('p'); cardNote.hidden = true; cardNote.setAttribute('data-mmd-pay-card-note', '1');
+    const cardLink = el('a', 'ชำระด้วยบัตรเครดิต / เดบิต ผ่าน PayPal'); cardLink.hidden = true;
+    cardLink.target = '_blank'; cardLink.rel = 'noopener noreferrer'; cardLink.setAttribute('data-mmd-pay-card', '1');
     const web = el('a', 'QR / บัตร / อัปโหลดสลิป'); web.href = destination(PAY, token);
     const line = root.querySelector('[data-mmd-payment-liff]') || el('a');
     line.textContent = 'เปิด Payment ใน LINE'; line.href = destination(LINE, token);
@@ -120,7 +134,7 @@
     line.setAttribute('data-mmd-canonical-target', 'sigil-payment-line-miniapp');
     const help = el('a', 'ส่งสลิปหรือขอความช่วยเหลือทาง LINE OFC');
     help.href = 'https://lin.ee/xRqsALs'; help.target = '_blank'; help.rel = 'noopener noreferrer';
-    card.append(title, intro, reveal, status, amountLabel, qrPanel, output, web, line, help);
+    card.append(title, intro, reveal, status, amountLabel, qrPanel, output, cardNote, cardLink, web, line, help);
     root.prepend(card);
     let busy = false, account = '';
     qrImage.onerror = () => {
@@ -132,6 +146,7 @@
       busy = true; reveal.disabled = true; output.hidden = true; account = '';
       amountLabel.hidden = true; amountLabel.textContent = '';
       qrPanel.hidden = true; qrImage.removeAttribute('src');
+      cardNote.hidden = true; cardNote.textContent = ''; cardLink.hidden = true; cardLink.removeAttribute('href');
       provider.textContent = name.textContent = number.textContent = '';
       status.textContent = 'กำลังตรวจยอดและโหลดเลขบัญชี…';
       try {
@@ -145,6 +160,12 @@
         if (view.qr) {
           qrCaption.textContent = view.qr.embedded ? 'QR ระบุยอดด้านบนแล้ว ตรวจชื่อผู้รับและยอดในแอปธนาคารก่อนยืนยันครับ' : 'QR นี้ต้องกรอกยอดเอง ใช้ยอดที่แสดงด้านบนครับ';
           qrImage.hidden = false; qrImage.src = view.qr.url; qrPanel.hidden = false;
+        }
+        if (view.card) {
+          const baht = value => value.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+          cardNote.textContent = 'บัตรเครดิต / เดบิต ผ่าน PayPal: ยอดชำระ ' + baht(view.card.total) + ' บาท'
+            + (view.card.fee != null ? ' (รวมค่าดำเนินการบัตร ' + (view.card.percent != null ? view.card.percent + '% ' : '') + baht(view.card.fee) + ' บาท)' : '');
+          cardNote.hidden = false; cardLink.href = view.card.url; cardLink.hidden = false;
         }
         if (view.bank) {
           provider.textContent = view.bank.provider; name.textContent = view.bank.name; number.textContent = view.bank.number;
