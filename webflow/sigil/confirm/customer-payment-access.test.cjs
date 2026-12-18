@@ -89,6 +89,23 @@ test('rapid clicks do not issue duplicate requests',async()=>{
 test('new shortcut leaves all payment/ack/slip writes untouched',()=>{
   const fs=require('node:fs'),source=fs.readFileSync(__dirname+'/customer-payment-access.js','utf8');
   assert.doesNotMatch(source,/\/v1\/confirm\/ack|\/v1\/pay\/slip\/evidence|session_id\s*:/);
-  const h=setup();const links=h.card.children.filter(n=>n.tagName==='a');assert.equal(links.length,3);
+  const h=setup();const links=h.card.children.filter(n=>n.tagName==='a'&&!Object.hasOwn(n.attrs,'data-mmd-pay-card'));assert.equal(links.length,3);
   const web=new URL(links[0].href);assert.equal(web.origin,'https://sigil.mmdbkk.com');assert.equal(web.searchParams.get('t'),TOKEN);assert.equal(links[2].href,'https://lin.ee/xRqsALs');
+});
+
+const withCard=(patch={})=>{const d=input();d.stage='deposit';d.amount_due_thb=16500;d.instructions.paypal_card={enabled:true,url:'https://www.paypal.com/ncp/payment/SYNTHETIC',fee_percent:4,fee_thb:660,amount_due_thb:17160,...patch};return d;};
+test('card option appears only after explicit reveal with the server-calculated total and fee',async()=>{
+  const h=setup(withCard());const link=()=>h.card.children.find(n=>Object.hasOwn(n.attrs,'data-mmd-pay-card'));
+  assert.equal(link().hidden,true);assert.equal(link().href,undefined);
+  await h.button().click();
+  assert.equal(link().hidden,false);assert.equal(link().href,'https://www.paypal.com/ncp/payment/SYNTHETIC');
+  assert.equal(link().rel,'noopener noreferrer');assert.equal(link().target,'_blank');
+  const note=h.card.children.find(n=>Object.hasOwn(n.attrs,'data-mmd-pay-card-note'));
+  assert.equal(note.hidden,false);assert.match(note.textContent,/17,160\.00/);assert.match(note.textContent,/660\.00/);
+});
+test('card link is refused for non-PayPal hosts, http, credentials or disabled state, and cleared on refresh',async()=>{
+  for(const patch of [{url:'https://evil.example/pay'},{url:'http://www.paypal.com/x'},{url:'https://user:pw@www.paypal.com/x'},{url:'https://paypal.com.evil.example/x'},{enabled:false},{amount_due_thb:0}])assert.equal(api.paymentView(withCard(patch)).card,null);
+  const h=setup(withCard());const link=()=>h.card.children.find(n=>Object.hasOwn(n.attrs,'data-mmd-pay-card'));
+  await h.button().click();h.env.fetch=async()=>({ok:true,json:async()=>({...input(),available:false,reason:'payment_verified'})});await h.button().click();
+  assert.equal(link().hidden,true);
 });
