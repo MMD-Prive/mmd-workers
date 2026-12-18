@@ -121,6 +121,8 @@ test(`Public fixture smoke ${publicFormat}: actual intake → own readback → C
   const chosen=await chosenResponse.json();
   assert.equal(chosen.work_type,publicFormat);assert.equal(chosen.budget_thb,10000);
   assert.equal(chosen.duration_minutes,240);assert.equal(chosen.model_name,'White');
+  assert.equal(chosen.date,'2099-01-01');assert.equal(chosen.time,'18:00');
+  assert.equal(chosen.area,'Bangkok');assert.equal(chosen.note,'fixture');
   const {JSDOM}=createRequire(import.meta.url)('jsdom');
   const {handleCreateJobWorkerPage}=await import('../../admin-worker/src/create-job-worker-page.js');
   const pageUrl='https://local.test/internal/admin/jobs/create-job';
@@ -152,6 +154,9 @@ test(`Public fixture smoke ${publicFormat}: actual intake → own readback → C
     for(let n=0;n<20 && !el('publicFormat').value;n++)await new Promise(resolve=>setTimeout(resolve,5));
     assert.equal(el('publicFormat').value,publicFormat);
     assert.match(el('bookingSummary').textContent,new RegExp('White.*'+publicFormat+'.*240.*10,000'));
+    assert.equal(el('date').value,'2099-01-01');assert.equal(el('time').value,'18:00');
+    assert.equal(el('duration').value,'240');assert.equal(el('location').value,'Bangkok');
+    assert.equal(el('note').value,'fixture');assert.equal(el('brief').value,'');
     assert.equal(el('amount').value,'');
     assert.equal(operations.some(path=>path.includes('create-session')||path.includes('preflight')),false);
   }finally{dom.window.close()}
@@ -223,7 +228,7 @@ test('past dates and blank areas are definite pre-write failures and corrected r
 }));
 
 test('White Public details round-trip and retries do not create another booking',async()=>fixture(async({env,deps,writes,calls})=>{
- const fields={public_format:'dining',duration_minutes:240,budget_thb:10000};
+ const fields={public_format:'dining',duration_minutes:240,budget_thb:10000,date:'2099-01-01',time:'18:30',area:'Bangkok',note:'fixture only'};
  const payload={...input(),...fields};
  const first=await handleMemberBooking(request('a','requests',payload),env,deps);
  assert.equal(first.status,201,JSON.stringify(await first.clone().json()));
