@@ -53,7 +53,7 @@ async function page({ create, preflight, sources=DIRECT_SOURCE, models, privateB
     await click('initialModelNext');
     assert.equal(d.querySelector('.step:not(.hide)').dataset.step,'1');
   }
-  async function completeNewForm({visibility='public', sourceChoice='direct', addons=[], manualDiscount, moneyLane}={}){
+  async function completeNewForm({visibility='public', sourceChoice='direct', addons=[], manualDiscount, moneyLane, bundledAddons=false}={}){
     assert.equal($('date').value,'');assert.equal($('amount').value,'');assert.equal($('modelWorkLane').value,'');
     await chooseInitialModel({visibility,sourceChoice});
     fill('cq','Synthetic');await click('cs');d.querySelector('#clients .result').click();await click('next1');
@@ -66,7 +66,7 @@ async function page({ create, preflight, sources=DIRECT_SOURCE, models, privateB
     fill('date','2026-11-20');fill('time','19:00');fill('duration','120');fill('location','Synthetic fixture location');
     if(visibility==='public'){fill('duties','Synthetic event hosting');fill('customerCount','2');}
     await click('next4');fill('modelWorkLane',moneyLane||(visibility==='private'?'private_model':'public_model'));fill('amount','10000');fill('payout','7000');
-    for (const key of addons) { fill('client_'+key,'500'); fill('model_'+key,'200'); }
+    if (!bundledAddons) for (const key of addons) { fill('client_'+key,'500'); fill('model_'+key,'200'); }
     if (manualDiscount) { fill('discType','manual'); fill('discManual',manualDiscount); fill('discKind','discount'); fill('discReason','Fixture discount'); }
     fill('brief','Synthetic model brief');fill('note','Synthetic internal note');await click('next5');
     assert.deepEqual(errors,[]);
@@ -198,6 +198,19 @@ for (const visibility of ['public','private']) {
     assert.equal(quote.model_total_payout_thb, 7400);
   });
 }
+
+test('private add-ons left without a rate are saved as bundled at zero and the form moves on', async t => {
+  let payload;
+  const h = await page({create: body => { payload = body; return Response.json({ok:true, session_id:'fixture'}); }});
+  t.after(() => h.dom.window.close());
+  await h.completeNewForm({visibility:'private', addons:['live','gg','burn'], bundledAddons:true});
+  await h.click('create');
+  assert.deepEqual([...payload.work.service_options].sort(), ['burn','gg','live']);
+  const quote = validateJobServicePricing(payload);
+  assert.deepEqual(quote.addons.map(a => [a.option, a.client_amount_thb, a.model_payout_thb]).sort(), [['burn',0,0],['gg',0,0],['live',0,0]]);
+  assert.equal(quote.client_total_amount_thb, 10000);
+  assert.equal(quote.model_total_payout_thb, 7000);
+});
 
 test('private Other retains the agreed name and rates and is rejected on public jobs', async t => {
   let payload;
