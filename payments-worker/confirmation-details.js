@@ -241,7 +241,12 @@ export async function handleConfirmationDetails(request, env = {}) {
           }
         }
       }
-      if (curatedTerms?.balance_due_when === "after_work" && display.stage !== "deposit" &&
+      const paymentNote = paymentRecord?.fields?.[field(env.AT_PAYMENTS__NOTES, "fldjsZIKoJPawlb2u")];
+      const selectedFull = display.stage === "full" && claims.payment_type === "deposit" &&
+        activePaymentRef === claims.payment_ref && sessionPaymentRef === claims.payment_ref &&
+        customerWorkLane === "public_model" && curatedTerms?.deposit_amount_thb > 0 &&
+        parseMarkedJson(paymentNote, "MMD Customer Payment Choice v1")?.choice === "full";
+      if (curatedTerms?.balance_due_when === "after_work" && display.stage !== "deposit" && !selectedFull &&
           !hasFinishedCuratedWork(fields, env) && !display.verified) {
         display.accepting_payment = false;
         display.collection_pending = true;
@@ -710,7 +715,9 @@ async function readCuratedCustomerPaymentChoice(env, claims, paymentRef, { forPr
   const pending = paymentChoiceState(paymentFields[PAYMENT_FIELDS.paymentStatus]) === "pending" &&
     paymentChoiceState(paymentFields[PAYMENT_FIELDS.verificationStatus]) === "pending_review" &&
     paymentChoiceState(paymentFields[PAYMENT_FIELDS.intentStatus]) === "pending_confirmation" &&
-    !text(paymentFields.fldHUvPn5CxK9i1Mq ?? paymentFields.provider_txn_id, 200);
+    !text(paymentFields.fldHUvPn5CxK9i1Mq ?? paymentFields.provider_txn_id, 200) &&
+    !paymentFields[field(env.AT_PAYMENTS__RECEIPT_PHOTO, "fldjhGzMEoxnwIADW")]?.length &&
+    !paymentFields[field(env.AT_PAYMENTS__NEEDS_BILLING_REVIEW, "fld42LJQsJZgnbNnL")];
   if (proof || !pending) throw choiceError("payment_choice_locked");
 
   const summary = await readVerifiedSessionBalance(env, session);
@@ -766,11 +773,23 @@ export async function handleCustomerPaymentChoice(request, env = {}) {
   const choice = clean(body?.choice, 20).toLowerCase();
   if (!body || typeof body !== "object" || Array.isArray(body) ||
       Object.keys(body).sort().join(",") !== "choice,expected_role,t" ||
-      body.expected_role !== "customer" || !["deposit", "full"].includes(choice)) {
+      body.expected_role !== "customer" || !["options", "deposit", "full"].includes(choice)) {
     return withCors(request, env, json({ ok: false, error: "invalid_payment_choice" }, 400));
   }
   try {
     const claims = await verifyConfirmToken(env, token, { expectedRole: "customer" });
+    if (choice === "options") {
+      const context = await readCuratedCustomerPaymentChoice(env, claims, claims.payment_ref);
+      return withCors(request, env, json({
+        ok: true,
+        authority: "payments-worker",
+        schema: "customer_payment_choice_v1",
+        payment_ref: claims.payment_ref,
+        payment_stage: context.currentStage,
+        deposit_thb: context.terms.deposit_amount_thb,
+        full_thb: context.total,
+      }));
+    }
     const result = await withPaymentEvidenceLock(env.PAYMENT_SLIP_EVIDENCE, claims.payment_ref, async () => {
       const context = await readCuratedCustomerPaymentChoice(env, claims, claims.payment_ref);
       const amount = choice === "full" ? context.total : context.terms.deposit_amount_thb;
@@ -859,7 +878,7 @@ function isProofEvidenceRecord(record) {
   ]).has(status);
 }
 
-async function findPayment(env, paymentRef, sessionId) {
+export async function findPayment(env, paymentRef, sessionId) {
   const ref = text(paymentRef, 200);
   const sid = text(sessionId, 200);
   if (!ref || !sid) return null;

@@ -1,4 +1,6 @@
 import { verifyConfirmToken } from "./index.js";
+import { readCuratedPaymentTerms } from "../shared/curated-payment-terms.mjs";
+import { withPaymentEvidenceLock } from "../shared/canonical-payment-evidence.mjs";
 import { beginDoubleMomentDiscount, executeDoubleMomentMutation } from "./double-moment-discount-lane.js";
 import { stablePaymentRef } from "./unified-payment-proof.js";
 import {
@@ -7,6 +9,7 @@ import {
   errorStatus,
   field,
   findSession,
+  findPayment,
   isAllowedOrigin,
   json,
   numberOrNull,
@@ -37,7 +40,7 @@ export function isConfirmApplyPromoRequest(path, method) {
 // code. Everything that changes money is decided here: member-pages-worker owns the
 // coupon (validity, single use, percent from Model level x job format) and this
 // worker only rewrites the session price from the percent it returns.
-export async function handleConfirmApplyPromo(request, env = {}, now = new Date()) {
+export async function handleConfirmApplyPromo(request, env = {}, now = new Date(), paymentLocked = false) {
   const verb = request.method.toUpperCase();
   if (verb === "OPTIONS") return withCors(request, env, new Response(null, { status: 204 }));
   if (verb !== "POST") return withCors(request, env, json({ ok: false, error: "method_not_allowed" }, 405));
@@ -89,6 +92,18 @@ export async function handleConfirmApplyPromo(request, env = {}, now = new Date(
     // the customer is about to pay. Full/balance payment intents (QR, PayPal) are
     // already issued for a fixed amount and would go stale, so they are refused.
     if (clean(claims.payment_type).toLowerCase() !== "deposit") return fail(request, env, 409, "promo_only_on_deposit_stage");
+    if (readCuratedPaymentTerms(fields)?.deposit_amount_thb > 0) {
+      if (!paymentLocked && env.PAYMENT_SLIP_EVIDENCE) {
+        return await withPaymentEvidenceLock(env.PAYMENT_SLIP_EVIDENCE, claims.payment_ref, () =>
+          handleConfirmApplyPromo(new Request(request.url, {
+            method: verb, headers: request.headers, body: JSON.stringify(body),
+          }), env, now, true));
+      }
+      const payment = await findPayment(env, claims.payment_ref, claims.session_id);
+      if (text(payment?.fields?.[field(env.AT_PAYMENTS__PAYMENT_STAGE, "fldrr9g8ZZjqAbdKQ")]).toLowerCase() === "full") {
+        return fail(request, env, 409, "promo_only_on_deposit_stage");
+      }
+    }
 
     const prior = parseMarkedJson(note, PROMO_LABEL);
     if (prior?.source === "care_back") {

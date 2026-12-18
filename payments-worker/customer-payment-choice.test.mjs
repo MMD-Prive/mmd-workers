@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createConfirmTokenRecord, signConfirmToken } from "./index.js";
 import { handleConfirmationDetails, handleCustomerPaymentChoice } from "./confirmation-details.js";
+import { handlePaymentInstructions } from "./payment-instructions-v1.js";
+import { handleConfirmApplyPromo } from "./confirmation-promo.js";
 import { memoryR2 } from "../shared/test/payment-memory-r2.mjs";
 
 const SESSION = "sess_customer_choice";
@@ -71,8 +73,10 @@ async function harness() {
     AIRTABLE_TABLE_SESSIONS: "sessions",
     AIRTABLE_TABLE_PAYMENTS: "payments",
     AIRTABLE_TABLE_PAYMENT_PROOFS: "proofs",
+    AIRTABLE_TABLE_PAYMENT_INSTRUCTIONS: "instructions",
     PAYMENT_SLIP_EVIDENCE: memoryR2(),
-    AIRTABLE_HTTP: { async fetch(request) {
+    AIRTABLE_HTTP: { async fetch(input, init) {
+      const request = input instanceof Request ? input : new Request(input,init);
       const url = new URL(request.url);
       const parts = decodeURIComponent(url.pathname).split("/").filter(Boolean);
       const table = parts[2];
@@ -80,6 +84,10 @@ async function harness() {
         if (table === "sessions") return Response.json({ records: [session] });
         if (table === "payments") return Response.json({ records: [payment] });
         if (table === "proofs") return Response.json({ records: proofs });
+        if (table === "instructions") return Response.json({records:[{fields:{
+          Status:"active", "Instruction ID":"mmd_job_v1", Methods:["promptpay"],
+          "PromptPay Ref":"0899999999", "QR Strategy":"dynamic_amount",
+        }}]});
       }
       if (request.method === "PATCH" && table === "payments") {
         const body = await request.json();
@@ -97,6 +105,35 @@ async function harness() {
   await createConfirmTokenRecord(env, token, claims);
   return { env, session, payment, proofs, patches, token };
 }
+
+test("confirmation shows 1,000 / 5,000 read-only, then issues the full QR even when balance would be due after work", async () => {
+  const h = await harness();
+  h.session.fields[F.amount] = 5000;
+  h.session.fields[F.note] = '[SIGIL Pricing v1] {"deposit_policy":"curated_agreed_v1","net_price_thb":5000,"full_price_thb":5000,"discount_thb":0,"deposit_due_thb":1000,"balance_due_when":"after_work","balance_thb":4000}';
+  h.payment.fields[P.amount] = 1000;
+  const choose = async choice => (await handleCustomerPaymentChoice(choiceRequest(h.token, choice), h.env)).json();
+  const options = await choose("options");
+  assert.deepEqual([options.deposit_thb, options.full_thb], [1000, 5000]);
+  assert.equal(h.patches.length, 0);
+  const selected = await choose("full");
+  assert.equal(selected.amount_due_thb, 5000);
+  const instructions = await handlePaymentInstructions(detailsRequest(h.token),h.env,
+    request => handleConfirmationDetails(request,h.env));
+  const qr = await instructions.json();
+  assert.equal(qr.available, true);
+  assert.equal(qr.payment_ref, REF);
+  assert.equal(qr.amount_due_thb, 5000);
+  assert.match(qr.instructions.promptpay.qr_url,/\/5000\.00\.png$/);
+  const promo = await handleConfirmApplyPromo(new Request("https://sigil.mmdbkk.com/v1/confirm/apply-promo", {
+    method:"POST",headers:{origin:"https://www.mmdbkk.com","content-type":"application/json"},
+    body:JSON.stringify({t:h.token,code:"TEST01"}),
+  }),h.env);
+  assert.equal((await promo.json()).error,"promo_only_on_deposit_stage");
+  h.proofs.push({id:"received",fields:{payment_ref:REF,status:"submitted"}});
+  const locked = await choose("options");
+  assert.equal(locked.error,"payment_choice_locked");
+  assert.equal(h.patches.length,1);
+});
 
 function choiceRequest(token, choice = "full", extra = {}) {
   return new Request("https://sigil.mmdbkk.com/v1/confirm/payment-choice", {

@@ -308,6 +308,7 @@
     if(paymentChoiceBusy||!payment||current===choice||(choice!=="deposit"&&choice!=="full"))return;
     paymentChoiceBusy=true;
     syncPaymentChoice(payment,statusMeta(payment),current,num(payment.pricing&&payment.pricing.net_price_thb));
+    resetCheckoutForAmountChange();
     text("[data-sp21-payment-choice-status]",choice==="full"?"กำลังเปลี่ยนเป็นชำระ 100% ครับ":"กำลังเปลี่ยนกลับเป็นมัดจำครับ");
     try{
       var res=await fetchJson(CHOICE,{
@@ -317,10 +318,12 @@
       });
       if(res.ok!==true||res.authority!=="payments-worker"||res.schema!=="customer_payment_choice_v1"||
         res.choice!==choice||res.payment_stage!==choice||!(num(res.amount_due_thb)>0))throw new Error("payment_choice_invalid");
-      resetCheckoutForAmountChange();
       await refreshDetails();
-      await loadInstructions();
-      text("[data-sp21-payment-choice-status]",choice==="full"?"เลือกชำระ 100% แล้ว · ยอดและ QR อัปเดตจากระบบแล้ว":"เลือกชำระมัดจำแล้ว · ยอดและ QR อัปเดตจากระบบแล้ว");
+      var ready=await loadInstructions();
+      var label=choice==="full"?"เลือกชำระ 100% แล้ว":"เลือกชำระมัดจำแล้ว";
+      text("[data-sp21-payment-choice-status]",label+(ready
+        ?" · ยอดและช่องทางชำระอัปเดตแล้ว"
+        :" · ยังโหลดช่องทางชำระเงินไม่ได้"));
     }catch(e){
       try{await refreshDetails();await loadInstructions();}catch(recover){}
       var code=clean(e&&e.message);
@@ -629,12 +632,14 @@
           reason==="no_amount_due"?"รายการนี้ไม่มียอดค้างชำระ":
           "ช่องทางชำระเงินยังไม่พร้อม กรุณาติดต่อ MMD";
         methodUnavailable(msg);
-        return;
+        return false;
       }
 
       renderInstructions(data);
+      return true;
     }catch(e){
       if(!showSignupReview(e))methodUnavailable("โหลดช่องทางชำระเงินไม่สำเร็จครับ กรุณาทัก MMD เพื่อเช็กก่อนชำระ");
+      return false;
     }
   }
 

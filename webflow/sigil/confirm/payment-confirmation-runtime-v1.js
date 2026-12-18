@@ -309,7 +309,7 @@
     else if (noDiscount) row(coverRows, labels.discount, labels.noDiscount);
     cashRow(coverRows, discounted ? labels.after : labels.net, net, true);
 
-    if (terms && validMoney(terms.deposit_amount_thb)) {
+    if (terms && payment.stage !== "full" && validMoney(terms.deposit_amount_thb)) {
       cashRow(coverRows, labels.deposit, terms.deposit_amount_thb);
       row(coverRows, labels.collection, terms.balance_due_when === "after_work" ? labels.end : labels.start);
     } else if (payment.stage === "deposit" && pricing.deposit_due_thb > 0) {
@@ -338,7 +338,7 @@
   const states = {
     th: {
       loading: ["กำลังเปิดสถานะการชำระเงิน", "รอสักครู่ครับ", "กำลังตรวจสถานะ", ""],
-      unpaid: ["รายการชำระเงินของคุณ", "ยังไม่ได้รับหลักฐานการชำระเงินสำหรับรายการนี้ครับ", "รอหลักฐานการชำระเงิน", "เปิดหน้าชำระเงินจากลิงก์เดิมเพื่อดำเนินการต่อ"],
+      unpaid: ["รายการชำระเงินของคุณ", "ยังไม่ได้รับหลักฐานการชำระเงินสำหรับรายการนี้ครับ", "รอหลักฐานการชำระเงิน", "ดูยอดและช่องทางชำระเงินด้านล่างได้เลยครับ"],
       received: ["ได้รับหลักฐานแล้วครับ", "MMD กำลังตรวจสอบยอดชำระให้ครับ", "กำลังตรวจยอด", "ดูผลการตรวจสอบได้ที่ MY MMD ครับ"],
       verified: ["ยืนยันยอดแล้วครับ", "MMD ตรวจสอบการชำระเงินเรียบร้อยแล้ว ขอบคุณครับ", "ยืนยันยอดแล้ว", "ดูสถานะงานต่อได้ใน MY MMD"],
       error: ["ยังเปิดสถานะไม่ได้ครับ", "กรุณาเปิดลิงก์รายการชำระเงินอีกครั้ง", "ยังยืนยันสถานะไม่ได้", ""]
@@ -414,12 +414,19 @@
   render();
   const signedToken = params.get("t");
   if (!signedToken) {priceError = true;render();}
+  let requestVersion = 0;
   if (signedToken) {
+    document.addEventListener("mmd:payment-choice-changed", refresh);
+    refresh();
+  }
+  function refresh() {
+    const version = ++requestVersion;
     fetch("https://sigil.mmdbkk.com/v1/confirm/details", {
       method: "POST", credentials: "omit", headers: {"content-type":"application/json"},
       body: JSON.stringify({t:signedToken,expected_role:"customer"})
     }).then(async response => {
       const data = await response.json();
+      if (version !== requestVersion) return;
       if (!response.ok || !data.ok || data.role !== "customer") throw new Error("price_details_unavailable");
       if (data.model_work_lane === "public_model" || data.pricing?.deposit_policy === "public_model_v1") {
         root.dataset.paymentWorld = "public";
@@ -451,7 +458,7 @@
       } else if (isPrivate) {
         root.setAttribute("data-payment-private-artwork", "");
       }
-      details = data;render();
-    }).catch(() => {priceError = true;render();});
+      details = data;priceError = false;render();
+    }).catch(() => {if (version === requestVersion) {priceError = true;render();}});
   }
 })();

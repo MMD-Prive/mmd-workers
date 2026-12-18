@@ -99,6 +99,7 @@ const scenarios = [
   { name: "missing slip file", noFile: true, status: 400, error: "payment_proof_file_required" },
   { name: "valid customer slip", status: 200 },
   { name: "customer-chosen full payment slip with the original deposit token", stage: "full", chosenFull: true, status: 200 },
+  { name: "old deposit form rejected after changing the bill to full", chosenFull: true, status: 409, error: "confirmation_payment_stage_mismatch" },
 ];
 for (const scenario of scenarios) {
   test(`SIGIL V21 production review wrapper: ${scenario.name}`, async () => {

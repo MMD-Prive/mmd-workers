@@ -787,6 +787,7 @@ async function handleSlipEvidenceIntake(request, env, downstream) {
   let authenticatedSession = "";
   let finalCheckoutClaims = null;
   let fullCheckoutClaims = null;
+  let originalDepositCheckout = false;
   const failAfterAuth = async (error, status) => {
     if (authenticatedWeb) {
       await notifyTelegramSlipFailure(env, {
@@ -837,6 +838,7 @@ async function handleSlipEvidenceIntake(request, env, downstream) {
       }
       if (finalCheckout) finalCheckoutClaims = claims;
       if (fullCheckout) fullCheckoutClaims = claims;
+      originalDepositCheckout = claimStage === "deposit" && claimRef === paymentRef && !fullCheckout;
     }
 
     return await withPaymentEvidenceLock(env.PAYMENT_SLIP_EVIDENCE, paymentRef, async () => {
@@ -850,7 +852,11 @@ async function handleSlipEvidenceIntake(request, env, downstream) {
           return await failAfterAuth("confirmation_payment_stage_mismatch", 409);
         }
       }
-      const currentCheckoutPayment = currentFinalPayment || currentFullPayment;
+      const initialPayment = originalDepositCheckout ? await findPayment(env, paymentRef) : null;
+      if (paymentSnapshot(initialPayment).persisted_payment_stage === "full") {
+        return await failAfterAuth("confirmation_payment_stage_mismatch", 409);
+      }
+      const currentCheckoutPayment = currentFinalPayment || currentFullPayment || initialPayment;
       const file = fileFromForm(form);
       if (file && file.size > MAX_FILE_BYTES) return failAfterAuth("slip_file_too_large", 413);
       const imageHash = file ? bytesToHex(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())) : "";

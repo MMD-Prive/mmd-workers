@@ -100,6 +100,7 @@ test("customer selects 100% and the UI refreshes the server amount without sendi
   assert.equal(h.deposit["aria-selected"], "false");
   assert.equal(h.nodes["[data-sp21-amount]"].textContent, "4,000");
   assert.match(h.nodes["[data-sp21-payment-choice-status]"].textContent, /เลือกชำระ 100% แล้ว/);
+  assert.match(h.nodes["[data-sp21-payment-choice-status]"].textContent, /ยังโหลดช่องทางชำระเงินไม่ได้/);
 
   h.deposit.click();
   await h.settle();
