@@ -8,7 +8,7 @@ Two reviewed blocks change in each of `model-console-live-entrypoint.js` and `me
 
 - `manifest.json`: Production sha256 before, result sha256 after.
 - `apply-red-card-catalog-overlay.mjs`: refuses unless inputs equal Production and outputs equal the manifest.
-- `upload-plan.json`: baseline a58c8ed3 plus the two changed modules; `allowed_latest_versions` lists fc454bf2 (preview version, never deployed).
+- `upload-plan.json`: baseline a58c8ed3 (active deployment b5fe09f0 after the smoke test was reverted) plus the two changed modules; `allowed_latest_versions` lists fc454bf2 (preview version, never deployed).
 - `artifact-regression.json`: Miniflare, network blocked: 30 of 31 routes identical to Production; only the catalog differs; no outbound hosts.
 
 Upload (version only, no deployment), from a shell that holds the token:
