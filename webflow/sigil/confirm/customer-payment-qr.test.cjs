@@ -21,7 +21,7 @@ function nodes(root){return[root,...root.children.flatMap(nodes)];}
 function setup(){
   const root=new Element('div');root.id='mmd-job-confirm-v16';const head=new Element('head');
   const env={document:{getElementById:id=>nodes(root).find(n=>n.id===id)||null,createElement:t=>new Element(t),head},location:{href:'https://mmdbkk.com/sigil/confirm/job-confirmation?t='+token},AbortController,setTimeout,clearTimeout,navigator:{clipboard:{writeText:async()=>{}}},fetch:async()=>({ok:true,json:async()=>fixture()})};
-  api.mount(env);const card=root.children[0];
+  api.mount(env);const card=nodes(root).find(n=>n.id==='mmd-customer-payment-access');
   return {env,card,button:card.children.find(n=>n.tagName==='button'),amount:card.querySelector('[data-mmd-pay-amount]'),qr:card.querySelector('[data-mmd-pay-qr]'),bank:card.children.find(n=>n.tagName==='div')};
 }
 test('explicit reveal shows final 14,000 amount with server URL, bank and embedded-amount caption',async()=>{
