@@ -1,3 +1,4 @@
+import { partnerJobLink, PARTNER_SOURCE_SNAPSHOT_FIELD } from "./partner-job-link.js";
 import { readCuratedPaymentTerms } from "../../shared/curated-payment-terms.mjs";
 import { dispatchPaymentNotification, drainPaymentNotifications, notificationDigest, retryPaymentNotification } from "../../shared/payment-notification-outbox.mjs";
 
@@ -123,6 +124,7 @@ async function deliverApprovedJobLinks(env, { session_id, payment_stage, payment
   if (!isCanonicalMemberUrl(memberConfirmUrl) || (!waitingForModel && !isCanonicalModelUrl(modelConfirmUrl))) {
     return { status: "links_not_ready", dispatched: false };
   }
+  const partnerLink = partnerJobLink(f[PARTNER_SOURCE_SNAPSHOT_FIELD], sessionId);
   const memberUrl = customerLiffConfirmationUrl(memberConfirmUrl);
   const modelUrl = modelLiffConfirmationUrl(modelConfirmUrl);
   if (!memberUrl || (!waitingForModel && !modelUrl)) {
@@ -203,6 +205,7 @@ async function deliverApprovedJobLinks(env, { session_id, payment_stage, payment
       `ลูกค้า: ${escapeHtml(memberConfirmUrl)}`,
       modelConfirmUrl ? `โมเดล: ${escapeHtml(modelConfirmUrl)}` : "",
       "",
+      ...(partnerLink ? [`🤝 <b>My Partner · ${escapeHtml(partnerLink.name)}</b>`, escapeHtml(partnerLink.dashboard_url), ""] : []),
       "ส่งผิดคนไม่ได้: ลูกค้าใช้ลิงก์ลูกค้า · โมเดลใช้ลิงก์โมเดล",
       `Session: <code>${escapeHtml(sessionId)}</code>`,
       `Payment Ref: <code>${escapeHtml(payment_ref || "-")}</code>`,
