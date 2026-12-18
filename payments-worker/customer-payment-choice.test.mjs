@@ -148,7 +148,7 @@ for (const [policy, quote] of [
     method:"POST",headers:{origin:"https://www.mmdbkk.com","content-type":"application/json"},
     body:JSON.stringify({t:h.token,code:"TEST01"}),
   }),h.env);
-  assert.equal((await promo.json()).error,"promo_only_on_deposit_stage");
+  assert.equal((await promo.json()).error,"payment_quote_locked");
   h.proofs.push({id:"received",fields:{payment_ref:REF,status:"submitted"}});
   const locked = await choose("options");
   assert.equal(locked.error,"payment_choice_locked");
@@ -193,7 +193,7 @@ test("Public customer chooses 100% and the same signed checkout reads the full c
   assert.equal(details.pricing.balance_thb, TOTAL - DEPOSIT, "the original agreement remains visible as a snapshot");
 });
 
-test("customer can change back before proof and an identical retry does not write twice", async () => {
+test("customer cannot change back before proof and an identical retry does not write twice", async () => {
   const h = await harness();
   await handleCustomerPaymentChoice(choiceRequest(h.token), h.env);
   const replay = await (await handleCustomerPaymentChoice(choiceRequest(h.token), h.env)).json();
@@ -201,14 +201,13 @@ test("customer can change back before proof and an identical retry does not writ
   assert.equal(h.patches.length, 1);
 
   const back = await (await handleCustomerPaymentChoice(choiceRequest(h.token, "deposit"), h.env)).json();
-  assert.equal(back.amount_due_thb, DEPOSIT);
-  assert.equal(back.idempotent, false);
-  assert.equal(h.payment.fields[P.amount], DEPOSIT);
-  assert.equal(h.payment.fields[P.stage], "deposit");
-  assert.equal(h.patches.length, 2);
+  assert.equal(back.error, "payment_choice_locked");
+  assert.equal(h.payment.fields[P.amount], TOTAL);
+  assert.equal(h.payment.fields[P.stage], "full");
+  assert.equal(h.patches.length, 1);
   const details = await (await handleConfirmationDetails(detailsRequest(h.token), h.env)).json();
-  assert.equal(details.payment.stage, "deposit");
-  assert.equal(details.payment.amount_due_thb, DEPOSIT);
+  assert.equal(details.payment.stage, "full");
+  assert.equal(details.payment.amount_due_thb, TOTAL);
 });
 
 test("browser cannot supply an amount or any other payment field", async () => {

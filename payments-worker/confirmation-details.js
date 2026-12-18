@@ -667,8 +667,8 @@ function paymentChoiceState(value) {
   return text(value, 100).toLowerCase().replace(/[\s-]+/g, "_");
 }
 
-// A customer may upgrade the agreed Public deposit to full payment, or change
-// back, only while the original signed checkout is still untouched. The token,
+// A customer may upgrade the agreed Public deposit to full payment
+// only while the original signed checkout is still untouched. The token,
 // canonical Session, agreed pricing and Payment ledger remain the authorities;
 // the browser never supplies an amount.
 async function readCuratedCustomerPaymentChoice(env, claims, paymentRef, { forProof = false } = {}) {
@@ -793,6 +793,7 @@ export async function handleCustomerPaymentChoice(request, env = {}) {
     }
     const result = await withPaymentEvidenceLock(env.PAYMENT_SLIP_EVIDENCE, claims.payment_ref, async () => {
       const context = await readCuratedCustomerPaymentChoice(env, claims, claims.payment_ref);
+      if (choice === "deposit" && context.currentStage === "full") throw choiceError("payment_choice_locked");
       const amount = choice === "full" ? context.total : context.terms.deposit_amount_thb;
       if (context.currentStage === choice) {
         return { ...context, amount, idempotent: true };

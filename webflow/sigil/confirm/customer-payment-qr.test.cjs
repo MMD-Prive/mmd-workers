@@ -34,8 +34,8 @@ test('confirmation uses one signed link for both options and never keeps a stale
   h.env.fetch=async(url,init)=>{
     const request=JSON.parse(init.body);
     calls.push(request);
+    if(fail) return {ok:false,status:409};
     if(url.endsWith('/payment-choice')){
-      if(fail) return {ok:false,status:409};
       if(request.choice!=='options') stage=request.choice;
       return {ok:true,json:async()=>({ok:true,authority:'payments-worker',schema:'customer_payment_choice_v1',
         payment_ref:'pay_fixture',payment_stage:stage,choice:request.choice,
@@ -58,6 +58,10 @@ test('confirmation uses one signed link for both options and never keeps a stale
   await upgrade;
   assert.match(h.qr.children[0].src,/5000\.00\.png$/);
   assert.deepEqual(calls[2],{t:token,expected_role:'customer',choice:'full'});
+  assert.equal(payFull.hidden,true);
+  assert.match(h.button.textContent,/5,000/);
+  await h.button.click();
+  assert.equal(calls.some(c => c.choice === 'deposit'),false);
   fail=true;
   await h.button.click();
   assert.equal(h.qr.hidden,true);

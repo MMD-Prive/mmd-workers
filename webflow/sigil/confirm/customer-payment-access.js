@@ -203,9 +203,11 @@
           if (!Number.isFinite(options.full_thb) || !Number.isFinite(options.deposit_thb) ||
               !(options.full_thb > options.deposit_thb && options.deposit_thb > 0)) throw new Error('invalid_payment_amount');
           offer = options;
+          intro.textContent = options.payment_stage === 'full' ? 'เลือกชำระเต็มจำนวนแล้วครับ' : 'หากเลือกชำระเต็มจำนวนแล้ว จะเปลี่ยนกลับเป็นมัดจำไม่ได้ครับ';
           reveal.textContent = 'ชำระมัดจำ · ' + price(options.deposit_thb);
           payFull.textContent = 'ชำระเต็มจำนวน 100% · ' + price(options.full_thb);
-          payFull.hidden = false;
+          payFull.hidden = options.payment_stage === 'full';
+          if (payFull.hidden) reveal.textContent = payFull.textContent;
         }
         status.textContent = '';
       } catch {
@@ -214,7 +216,7 @@
         reveal.textContent = 'ลองตรวจตัวเลือกอีกครั้ง';
       } finally { busy = false; reveal.disabled = false; }
     }
-    reveal.addEventListener('click', () => retryChoices ? refreshChoices() : revealAmount(offer ? 'deposit' : null));
+    reveal.addEventListener('click', () => retryChoices ? refreshChoices() : revealAmount(offer?.payment_stage || null));
     async function revealAmount(choice) {
       if (busy) return;
       busy = true; reveal.disabled = payFull.disabled = true;
@@ -228,6 +230,8 @@
           if (selected.choice !== choice || selected.payment_stage !== choice ||
               selected.amount_due_thb !== expected || selected.payment_ref !== previous.payment_ref) throw new Error('payment_choice_changed');
           offer = {...previous, payment_stage:choice};
+          payFull.hidden = true; reveal.textContent = payFull.textContent;
+          intro.textContent = 'เลือกชำระเต็มจำนวนแล้วครับ';
           if (env.CustomEvent) doc.dispatchEvent(new env.CustomEvent('mmd:payment-choice-changed'));
         }
         const view = await read(env, token);
