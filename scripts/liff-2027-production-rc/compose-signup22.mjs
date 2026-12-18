@@ -16,8 +16,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, '../..');
 const v316Dir = path.join(repo, 'isolated-qa-staging-worker/qa/kenji-membership');
 
-export const BASELINE_VERSION = '5a1b2c89-9229-4d19-9eeb-29170faa2383';
-export const BASELINE_SHA256 = 'fe74f9c36aaa0c802f993f24eeea3bf2f4692f30ae62229bf675069a9e4e971b';
+export const BASELINE_VERSION = 'a0bbe6e6-7d27-4c4e-8679-cd0ea2afa812'; // live since 2026-12-18 (v632); previously 5a1b2c89
+export const BASELINE_SHA256 = 'f72f41cd5472aeaca76746d28a4053f16a22fa6fcbfb58a3eb2915d67247035a';
 export const ANCHOR = 'function handleLiffMemberShell(request, env = {}) {\n  const method = request.method.toUpperCase();\n';
 export const DISPATCH = '  const signup22Response = liffSignup22Dispatch(request, env);\n  if (signup22Response) return signup22Response;\n';
 // Second insertion: read-only private catalog route at the head of the live worker.fetch.
@@ -102,7 +102,7 @@ export async function buildPresentation() {
 }
 
 export function compose(baseline, block, catalogBlock, { checkSha = true } = {}) {
-  if (checkSha && sha256(baseline) !== BASELINE_SHA256) throw Error('baseline sha256 mismatch: expected live 5a1b2c89 entry');
+  if (checkSha && sha256(baseline) !== BASELINE_SHA256) throw Error('baseline sha256 mismatch: expected live a0bbe6e6 entry');
   if (baseline.split(ANCHOR).length !== 2) throw Error('anchor must occur exactly once');
   if (baseline.split(CATALOG_ANCHOR).length !== 2) throw Error('catalog anchor must occur exactly once');
   for (const name of ['publicLiffId', 'shellHeaders', 'authenticateSession', 'isPrivateSignupPackage', 'readKenjiPrivateSignupCatalog']) if (!new RegExp(`\\n(?:async )?function ${name}\\(`).test(baseline)) throw Error('helper missing in baseline: ' + name);

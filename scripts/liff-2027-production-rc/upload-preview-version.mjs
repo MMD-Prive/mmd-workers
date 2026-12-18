@@ -4,7 +4,8 @@
 // Same guards as owned-job-3552-release/cloudflare-guarded-release.mjs: pinned
 // latest/active version, exact module inventory, bindings inherited by name.
 // Token: CLOUDFLARE_API_TOKEN, else the local wrangler OAuth login. Never printed.
-//   node upload-preview-version.mjs --plan preview-upload-plan.json --modules <export>/modules --rc <rc-entry.js> [--commit <sha>] [--dry-run]
+//   node upload-preview-version.mjs --plan <plan.json> --modules <export>/modules [--overlay <dir>] --rc <rc-entry.js> [--commit <sha>] [--dry-run]
+// --overlay: files here replace same-named modules from --modules (each is still hash-checked against the plan).
 import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os'; import crypto from 'node:crypto';
 const args = Object.fromEntries(process.argv.slice(2).reduce((acc, v, i, all) => v.startsWith('--') ? acc.concat([[v.slice(2), all[i + 1] && !all[i + 1].startsWith('--') ? all[i + 1] : true]]) : acc, []));
 const plan = JSON.parse(fs.readFileSync(args.plan, 'utf8'));
@@ -41,7 +42,8 @@ assertBaseline(pre, 'preflight');
 if (pre.latest !== plan.baseline.version) throw Error('preflight: latest uploaded version is not the baseline (bindings would be inherited from ' + pre.latest + ')');
 const files = [];
 for (const m of plan.candidate_modules) {
-  const p = m.name === plan.main_module ? args.rc : path.join(args.modules, m.name);
+  const overlay = args.overlay && fs.existsSync(path.join(args.overlay, m.name)) ? path.join(args.overlay, m.name) : null;
+  const p = m.name === plan.main_module ? args.rc : overlay || path.join(args.modules, m.name);
   const bytes = fs.readFileSync(p);
   if (sha(bytes) !== m.sha256) throw Error('module hash mismatch: ' + m.name);
   files.push({ name: m.name, bytes, type: m.name.endsWith('.map') ? 'application/source-map' : 'application/javascript+module' });
