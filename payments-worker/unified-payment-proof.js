@@ -9,7 +9,7 @@ import { dispatchPaymentNotification, drainPaymentNotifications } from "../share
 import { formulaValue } from "./lib/payment-primitives.js";
 import { webProofTelegramCaption, proofDocumentDisplayName, paymentProductOpsDetails } from "./proof-notification-caption.mjs";
 import { syncLiffProofProjection } from "./liff-proof-projection.mjs";
-import { readOriginalCheckoutFinalPayment } from "./confirmation-details.js";
+import { readOriginalCheckoutFinalPayment, readOriginalCheckoutFullPayment } from "./confirmation-details.js";
 import { withCanonicalProofRequest } from "./index.with-slip-evidence.js";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
@@ -786,6 +786,8 @@ async function handleSlipEvidenceIntake(request, env, downstream) {
   let authenticatedWeb = false;
   let authenticatedSession = "";
   let finalCheckoutClaims = null;
+  let fullCheckoutClaims = null;
+  let originalDepositCheckout = false;
   const failAfterAuth = async (error, status) => {
     if (authenticatedWeb) {
       await notifyTelegramSlipFailure(env, {
@@ -823,21 +825,38 @@ async function handleSlipEvidenceIntake(request, env, downstream) {
       const finalCheckout = claimRef !== paymentRef && claimStage === "deposit" && formStage === "final"
         && formSession === claimSession && Boolean(claimSession)
         && paymentRef === await stablePaymentRef(claimSession, "final");
+      const fullCheckout = claimRef === paymentRef && claimStage === "deposit" && formStage === "full"
+        && formSession === claimSession && Boolean(claimSession);
       if (claimRef !== paymentRef && !finalCheckout) {
         return await failAfterAuth("confirmation_payment_ref_mismatch", 409);
       }
       if (formSession && claimSession && formSession !== claimSession) {
         return await failAfterAuth("confirmation_session_mismatch", 409);
       }
-      if (formStage && claimStage && formStage !== claimStage && !finalCheckout) {
+      if (formStage && claimStage && formStage !== claimStage && !finalCheckout && !fullCheckout) {
         return await failAfterAuth("confirmation_payment_stage_mismatch", 409);
       }
       if (finalCheckout) finalCheckoutClaims = claims;
+      if (fullCheckout) fullCheckoutClaims = claims;
+      originalDepositCheckout = claimStage === "deposit" && claimRef === paymentRef && !fullCheckout;
     }
 
     return await withPaymentEvidenceLock(env.PAYMENT_SLIP_EVIDENCE, paymentRef, async () => {
       const currentFinalPayment = finalCheckoutClaims
         ? await readOriginalCheckoutFinalPayment(env, finalCheckoutClaims, paymentRef) : null;
+      let currentFullPayment = null;
+      if (fullCheckoutClaims) {
+        try {
+          currentFullPayment = await readOriginalCheckoutFullPayment(env, fullCheckoutClaims, paymentRef);
+        } catch {
+          return await failAfterAuth("confirmation_payment_stage_mismatch", 409);
+        }
+      }
+      const initialPayment = originalDepositCheckout ? await findPayment(env, paymentRef) : null;
+      if (paymentSnapshot(initialPayment).persisted_payment_stage === "full") {
+        return await failAfterAuth("confirmation_payment_stage_mismatch", 409);
+      }
+      const currentCheckoutPayment = currentFinalPayment || currentFullPayment || initialPayment;
       const file = fileFromForm(form);
       if (file && file.size > MAX_FILE_BYTES) return failAfterAuth("slip_file_too_large", 413);
       const imageHash = file ? bytesToHex(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())) : "";
@@ -849,7 +868,7 @@ async function handleSlipEvidenceIntake(request, env, downstream) {
         await dispatchWebDuplicateNotice(env, existing, fileFromForm(form)).catch(() => null);
         let notification = null;
         if (existing.fields?.channel === "web_pay" && !/telegram_delivered=true/.test(existing.fields?.note || "")) {
-          const payment = currentFinalPayment || await findPayment(env, paymentRef);
+          const payment = currentCheckoutPayment || await findPayment(env, paymentRef);
           if (payment) {
             const snapshot = paymentSnapshot(payment);
             const session = await findSession(env, snapshot.session_id);
@@ -877,7 +896,7 @@ async function handleSlipEvidenceIntake(request, env, downstream) {
         });
       }
 
-      const payment = currentFinalPayment || await findPayment(env, paymentRef);
+      const payment = currentCheckoutPayment || await findPayment(env, paymentRef);
       if (!payment && CANONICAL_WEB_SOURCES.has(source)) {
         return await failAfterAuth("canonical_payment_not_found", 409);
       }

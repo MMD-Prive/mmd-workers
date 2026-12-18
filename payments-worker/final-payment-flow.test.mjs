@@ -170,6 +170,39 @@ test("approved review response promotes final lifecycle before admin sees succes
   assert.equal(h.job.fields.status, "final_payment_confirmed");
 });
 
+test("customer-chosen verified full payment confirms work without creating a final invoice", async () => {
+  const h = harness();
+  h.sessionById.fields[SESSION_IDS.note] = "[SIGIL Pricing v1] " + JSON.stringify({
+    deposit_policy: "curated_agreed_v1", net_price_thb: 10000,
+    deposit_due_thb: 3000, balance_due_when: "before_start", balance_thb: 7000,
+  });
+  Object.assign(h.deposit.fields, {
+    [PAYMENT_IDS.amount]: 10000,
+    [PAYMENT_IDS.stage]: "full",
+    [PAYMENT_IDS.status]: "Pending",
+    [PAYMENT_IDS.verification]: "pending_review",
+  });
+  const pending = await handleFinalPaymentFlow(request(FINAL_PAYMENT_STATUS_PATH), h.env);
+  assert.equal((await pending.json()).final_payment_confirmed, false);
+  assert.equal(h.sessionByName.fields.status, "arrived");
+
+  Object.assign(h.deposit.fields, { [PAYMENT_IDS.status]: "Paid", [PAYMENT_IDS.verification]: "verified" });
+  const status = await handleFinalPaymentFlow(request(FINAL_PAYMENT_STATUS_PATH), h.env);
+  const statusBody = await status.json();
+  assert.equal(status.status, 200, JSON.stringify(statusBody));
+  assert.equal(statusBody.payment_stage, "full");
+  assert.equal(statusBody.final_payment_confirmed, true);
+  assert.equal(h.sessionByName.fields.status, "final_payment_confirmed");
+
+  const activation = await handleFinalPaymentFlow(request(FINAL_PAYMENT_ACTIVATE_PATH), h.env);
+  const activationBody = await activation.json();
+  assert.equal(activation.status, 200, JSON.stringify(activationBody));
+  assert.equal(activationBody.already_paid_in_full, true);
+  assert.equal(activationBody.amount_due_thb, 0);
+  assert.equal(h.paymentCreates, 0);
+  assert.equal(h.payment, null);
+});
+
 test("private final-payment routes reject missing service auth", async () => {
   const h = harness();
   const response = await handleFinalPaymentFlow(request(FINAL_PAYMENT_ACTIVATE_PATH, "wrong"), h.env);

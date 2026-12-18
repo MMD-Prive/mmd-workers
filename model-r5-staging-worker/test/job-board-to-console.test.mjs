@@ -313,8 +313,10 @@ async function createThroughOwnerPage(t, backend, modelId, date) {
   fill("duties", "SYNTHETIC event host"); fill("customerCount", "1"); await click("next4"); await step(5);
   assert.equal(el("modelWorkLane").value, "", "Public presentation must not silently choose the model's compensation lane");
   fill("modelWorkLane", "public_model"); fill("amount", "10000"); fill("payout", "7000");
-  fill("curatedDeposit", "0"); fill("curatedBalanceDue", "after_work"); await click("next5"); await step(6);
-  fill("brief", "SYNTHETIC job from " + JOB); fill("note", "SYNTHETIC only · no real customer"); await click("next6"); await step(7);
+  fill("curatedDeposit", "0"); fill("curatedBalanceDue", "after_work");
+  el("brief").closest("details").open = true;
+  fill("brief", "SYNTHETIC job from " + JOB); fill("note", "SYNTHETIC only · no real customer");
+  await click("next5"); await step(7);
   await click("create");
   await ready(() => backend.data?.ok === true, "the actual create handler's confirmed response");
   assert.deepEqual(errors, []);

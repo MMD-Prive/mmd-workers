@@ -5,18 +5,18 @@
   "baseline_version": "5a1b2c89-9229-4d19-9eeb-29170faa2383",
   "module": "model-console-live-entrypoint.js",
   "before_sha256": "fe74f9c36aaa0c802f993f24eeea3bf2f4692f30ae62229bf675069a9e4e971b",
-  "after_sha256": "db7150c0a0567f99338100e12de5407f6a165cd58526a3f26e9d72444313b7fc",
+  "after_sha256": "b5ff79ae86cc86b0238cf164142996dce64f2ccca7c6bb73afc5a812e1eacbe0",
   "inverse_sha256": "fe74f9c36aaa0c802f993f24eeea3bf2f4692f30ae62229bf675069a9e4e971b",
   "inverse_matches_before": true,
   "before_bytes": 5488518,
-  "after_bytes": 6807640,
-  "insertion_bytes": 1319271,
-  "insertion_sha256": "22c004f9593b6c96dd28aa827c9654b064ad0214a68ff6b77e29389d90b48b64",
+  "after_bytes": 6809751,
+  "insertion_bytes": 1321382,
+  "insertion_sha256": "0c3efdb641c6e915f104377b80093a146e08a42dac77eb61c89998d46ee67000",
   "insertions": [
     {
       "anchor": "head of handleLiffMemberShell (live /member/liff)",
-      "bytes": 1316752,
-      "sha256": "339f077050bb38e90af9c3f6c9a139b9518330953a29a442bb3e09dbbaf4138e"
+      "bytes": 1318863,
+      "sha256": "3dd71f700d818bd2ea70ca0673bfb8e3d8353d0635232f730e41de5de50a39b4"
     },
     {
       "anchor": "head of worker.fetch (live member route)",

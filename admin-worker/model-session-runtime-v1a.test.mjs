@@ -1022,6 +1022,43 @@ test("Private 30% from proof review and signed acknowledgements to verified bala
   }
 });
 
+test("Curated after-work agreement accepts a customer-chosen verified full payment without a closing invoice", async () => {
+  const sessionId = "session_runtime_v1a";
+  const ref = "payment_runtime_v1a";
+  const ackAt = "2026-09-17T11:00:00.000Z";
+  const payment = { id: "recCuratedFullPayment", fields: {
+    [F.ref]: ref, [F.paymentSession]: sessionId, [F.amount]: 9500,
+    [F.stage]: "full", [F.status]: "Paid", [F.verification]: "verified",
+  } };
+  const ledger = [payment];
+  const mock = installRuntimeFetchMock({ initialState: "confirmed", ledger, sessionFields: {
+    [F.sessionId]: sessionId, [F.total]: 9500, fldojgjSQLaO0uQLX: ref,
+    fldEcDkF7CH9VixWM: '[SIGIL Pricing v1] ' + JSON.stringify({
+      deposit_policy: "curated_agreed_v1", balance_due_when: "after_work",
+      deposit_due_thb: 900, net_price_thb: 9500,
+    }),
+    fldJSS5GNN7quJwa8: ackAt, fldFgkHXivIAThfDz: ackAt,
+    job_date: bangkokToday(), model_work_lane: "public_model",
+  } });
+  const env = { ...BASE_ENV, AT_SESSIONS__STATE: "model_session_state", AIRTABLE_TABLE_PAYMENTS: "payments" };
+  env.PAYMENTS_WORKER = { fetch: request => handleFinalPaymentFlow(request, env) };
+  try {
+    const t = await signedModelT();
+    const action = name => postAction(t, name, { env });
+    assert.equal((await action("start_travel")).body.session.normalized_state, "en_route");
+    assert.equal((await action("mark_arrived")).body.session.normalized_state, "arrived");
+    assert.equal((await action("mark_met_customer")).body.session.normalized_state, "met_customer");
+    assert.equal((await action("start_work")).body.session.normalized_state, "work_started");
+    const finished = await action("mark_work_finished");
+    assert.equal(finished.body.session.normalized_state, "work_finished", JSON.stringify(finished.body));
+    assert.equal(finished.body.final_payment_activation.ok, true);
+    assert.equal(finished.body.final_payment_activation.error, undefined);
+    assert.equal(ledger.length, 1, "verified full payment must not create a closing invoice");
+  } finally {
+    mock.restore();
+  }
+});
+
 for (const agreedDeposit of [0, 900]) {
   test(`Curated after-work collection starts with both acknowledgements and the agreed ${agreedDeposit} deposit`, async () => {
     const sessionId = "session_runtime_v1a";

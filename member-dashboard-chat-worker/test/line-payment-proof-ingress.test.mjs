@@ -918,6 +918,8 @@ test("payment follow-up waits for an image candidate still being persisted", asy
   assert.equal(legacyCalls, 1);
   assert.ok(reads >= 2);
   assert.deepEqual(logs.map((line) => JSON.parse(line)), [
+    // The image is read at once; when that read cannot complete, the candidate still waits for the follow-up.
+    { line_payment_ingress: "direct_image_analysis_failed" },
     { line_payment_route: "candidate_wait_resolved" },
     { line_payment_route: "candidate_precedence", lookup: "found" },
   ]);
@@ -1020,6 +1022,7 @@ test("signed image then payment text finds the same user's candidate and persist
   let proofFields = null;
   let replyBody = null;
   let paymentCalls = 0;
+  let extractorAvailable = false;
   globalThis.fetch = async (input, init = {}) => {
     const request = input instanceof Request ? input : new Request(input, init);
     const url = new URL(request.url);
@@ -1048,7 +1051,8 @@ test("signed image then payment text finds the same user's candidate and persist
     AIRTABLE_TABLE_CLIENTS_ID: "clients",
     AIRTABLE_TABLE_LIFF_RENEWAL_SESSIONS_ID: "renewals",
     AIRTABLE_TABLE_SESSIONS_ID: "sessions",
-    SLIP_EXTRACTOR: { async fetch() { return Response.json({payment_ref:"fixture-bank-ref",amount_thb:2500,paid_at:"2026-10-30T13:13:00Z",provider:"bank_transfer"}); } },
+    // The immediate read of the wordless image is unavailable, so the payment text is what promotes it.
+    SLIP_EXTRACTOR: { async fetch() { if (!extractorAvailable) return new Response("unavailable", { status: 503 }); return Response.json({payment_ref:"fixture-bank-ref",amount_thb:2500,paid_at:"2026-10-30T13:13:00Z",provider:"bank_transfer"}); } },
     PAYMENTS_WORKER: { async fetch() { paymentCalls += 1; throw new Error("must_not_settle"); } },
   };
   const image = { type: "message", timestamp: Date.now(), webhookEventId: "evt-candidate-image", replyToken: "reply-image", source: { type: "user", userId: "U-candidate-test" }, message: { type: "image", id: "img-candidate-test" } };
@@ -1056,6 +1060,7 @@ test("signed image then payment text finds the same user's candidate and persist
   console.log = (line) => logs.push(String(line));
   try {
     for (const event of [image, textEvent]) {
+      extractorAvailable = event === textEvent;
       const payload = JSON.stringify({ events: [event] });
       const signature = await lineSignature(payload, env.LINE_CHANNEL_SECRET);
       await observeSignedLineEvents(new Request("https://mmdbkk.com/webhooks/line", { method: "POST", headers: { "x-line-signature": signature }, body: payload }), env);
@@ -1235,4 +1240,94 @@ test("direct payment evidence resolves the canonical client name without storing
   } finally {
     globalThis.fetch = previousFetch;
   }
+});
+
+function silentDirectImageHarness(extractorPayload) {
+  const r2 = memoryR2();
+  const state = { proofFields: null, proofWrites: 0, downloads: 0, reply: false, paymentCalls: 0 };
+  const fetchImpl = async (input, init = {}) => {
+    const request = input instanceof Request ? input : new Request(input, init);
+    const url = new URL(request.url);
+    if (url.hostname === "api-data.line.me") { state.downloads += 1; return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/png" } }); }
+    if (url.hostname === "api.line.me" && url.pathname.startsWith("/v2/bot/profile/")) return Response.json({ displayName: "Fixture" });
+    if (request.url === "https://api.line.me/v2/bot/message/reply") { state.reply = true; return new Response("", { status: 200 }); }
+    if (url.hostname !== "api.airtable.com") throw new Error(`unexpected_fetch:${request.method}:${url.hostname}`);
+    const table = decodeURIComponent(url.pathname.split("/").filter(Boolean)[2] || "");
+    if (request.method === "GET" && table === "proofs") return Response.json({ records: state.proofFields ? [{ id: "recProofSilent", fields: state.proofFields }] : [] });
+    // No Console Inbox rows: the customer typed nothing about a payment.
+    if (request.method === "GET") return Response.json({ records: [] });
+    if (request.method === "POST" && table === "proofs") {
+      state.proofWrites += 1;
+      state.proofFields = (await request.json()).fields;
+      return Response.json({ id: "recProofSilent", fields: state.proofFields });
+    }
+    throw new Error(`unexpected_airtable:${request.method}:${table}`);
+  };
+  const env = {
+    LINE_CHANNEL_SECRET: "line-secret",
+    LINE_CHANNEL_ACCESS_TOKEN: "line-token",
+    LINE_SLIP_EVIDENCE: r2,
+    AIRTABLE_BASE_ID: "appTestBase000001",
+    AIRTABLE_API_KEY: "token",
+    AIRTABLE_TABLE_CONSOLE_INBOX_ID: "inbox",
+    AIRTABLE_TABLE_PAYMENT_PROOFS_ID: "proofs",
+    AIRTABLE_TABLE_MEMBERS_ID: "members",
+    AIRTABLE_TABLE_CLIENTS_ID: "clients",
+    AIRTABLE_TABLE_LIFF_RENEWAL_SESSIONS_ID: "renewals",
+    AIRTABLE_TABLE_SESSIONS_ID: "sessions",
+    SLIP_EXTRACTOR: { async fetch() { return Response.json(extractorPayload); } },
+    PAYMENTS_WORKER: { async fetch() { state.paymentCalls += 1; throw new Error("must_not_settle"); } },
+  };
+  const send = async (event) => {
+    const previousFetch = globalThis.fetch; const previousLog = console.log; const logs = [];
+    globalThis.fetch = fetchImpl; console.log = (line) => logs.push(String(line));
+    try {
+      const payload = JSON.stringify({ events: [event] });
+      const signature = await lineSignature(payload, env.LINE_CHANNEL_SECRET);
+      await observeSignedLineEvents(new Request("https://mmdbkk.com/webhooks/line", { method: "POST", headers: { "x-line-signature": signature }, body: payload }), env);
+    } finally { globalThis.fetch = previousFetch; console.log = previousLog; }
+    return logs.map((line) => JSON.parse(line));
+  };
+  return { r2, env, state, send };
+}
+
+test("a direct slip image sent with no words becomes one pending proof without waiting for a follow-up text", async () => {
+  const h = silentDirectImageHarness({ payment_ref: "fixture-silent-ref", amount_thb: 4000, paid_at: "2026-12-18T13:00:00Z", provider: "bank_transfer" });
+  const image = { type: "message", timestamp: Date.now(), webhookEventId: "evt-silent-image", replyToken: "reply-silent", source: { type: "user", userId: "U-silent-slip" }, message: { type: "image", id: "img-silent-slip" } };
+  const logs = await h.send(image);
+  assert.equal(h.state.proofWrites, 1);
+  assert.equal(h.state.proofFields.status, "pending");
+  assert.equal(h.state.proofFields.channel, "line_ofc");
+  assert.equal(h.state.paymentCalls, 0, "intake never settles or verifies a payment");
+  assert.equal(h.state.reply, false);
+  assert.equal(logs.find((entry) => entry.line_payment_ingress)?.line_payment_ingress, "captured");
+  assert.equal(await hasPendingDirectUserPaymentCandidate(h.env, { type: "message", source: { type: "user", userId: "U-silent-slip" }, message: { type: "text", text: "โอนแล้ว" } }), false, "the promoted image leaves no stale candidate");
+  // LINE redelivery and a later payment text never create a second proof.
+  await h.send(image);
+  await h.send({ type: "message", timestamp: Date.now() + 1000, webhookEventId: "evt-silent-text", source: { type: "user", userId: "U-silent-slip" }, message: { type: "text", id: "msg-silent", text: "โอนแล้วครับ" } });
+  assert.equal(h.state.proofWrites, 1);
+  for (const privateValue of ["U-silent-slip", "img-silent-slip", "line-token"]) assert.equal(JSON.stringify(logs).includes(privateValue), false);
+});
+
+test("a direct image with no words and no transaction evidence stays a candidate only", async () => {
+  const h = silentDirectImageHarness({});
+  const logs = await h.send({ type: "message", timestamp: Date.now(), webhookEventId: "evt-silent-photo", source: { type: "user", userId: "U-silent-photo" }, message: { type: "image", id: "img-silent-photo" } });
+  assert.equal(h.state.proofWrites, 0);
+  assert.equal(h.state.paymentCalls, 0);
+  assert.equal(logs.find((entry) => entry.line_payment_ingress)?.line_payment_ingress, "candidate");
+  const keys = [...h.r2.store.keys()];
+  assert.equal(keys.length, 1, "an ordinary DM image is not retained for review");
+  assert.ok(keys[0].includes("/direct-user-candidates/"));
+});
+
+test("a wordless direct image showing only part of a transfer is held for owner review, never dropped or made a proof", async () => {
+  const h = silentDirectImageHarness({ amount_thb: 4000 });
+  const logs = await h.send({ type: "message", timestamp: Date.now(), webhookEventId: "evt-silent-partial", source: { type: "user", userId: "U-silent-partial" }, message: { type: "image", id: "img-silent-partial" } });
+  assert.equal(h.state.proofWrites, 0);
+  assert.equal(h.state.paymentCalls, 0);
+  assert.equal(h.state.reply, false);
+  const ingress = logs.find((entry) => entry.line_payment_ingress);
+  assert.equal(ingress?.line_payment_ingress, "held_uncertain");
+  assert.equal(ingress?.reason, "insufficient_transaction_evidence");
+  assert.ok([...h.r2.store.keys()].some((key) => !key.includes("/direct-user-candidates/")), "the partial slip is retained in the held review lane");
 });

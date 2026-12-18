@@ -177,6 +177,7 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
         status: "verified",
         verified_at: new Date().toISOString().slice(0, 10),
         verified_by: "payments-worker",
+        ...verifiedProofNoteFields(fields.note),
       }).then(() => ({
         ok: true,
         verified: true,
@@ -415,6 +416,7 @@ async function reconcileRecoveredMembership(env, input, entitlement) {
       status: "verified",
       verified_at: new Date().toISOString().slice(0, 10),
       verified_by: "payments-worker",
+      ...verifiedProofNoteFields(input.proof.fields?.note),
     }),
   ]);
 }
@@ -709,6 +711,32 @@ function linkedIds(value) { return Array.isArray(value) ? value.map((v) => recor
 function recordId(value) { const v = text(value, 120); return /^rec[A-Za-z0-9]{14}$/.test(v) ? v : ""; }
 function lineId(value) { const v = text(value, 100); return /^U[A-Za-z0-9_-]{20,80}$/.test(v) ? v : ""; }
 function validDate(value) { const ms = Date.parse(clean(value)); return Number.isFinite(ms) ? new Date(ms) : null; }
+
+// Intake stamps every proof as evidence awaiting official verification. Once the
+// owner review has settled the money, the stored note must stop saying so.
+// Called only from the verified write; a pending proof keeps the requirement.
+export function verifiedProofNoteFields(value) {
+  const raw = clean(value);
+  if (!raw) return {};
+  if (raw.startsWith("{")) {
+    let note;
+    try { note = JSON.parse(raw); } catch { return {}; }
+    if (!note || typeof note !== "object" || Array.isArray(note)) return {};
+    const stale = note.official_verification_required === true || note.payment_truth === "unverified"
+      || note.payment_intelligence?.official_verification_required === true || note.settlement?.status === "pending";
+    if (!stale) return {};
+    const next = { ...note, official_verification_required: false, payment_truth: "verified" };
+    if (note.payment_intelligence && typeof note.payment_intelligence === "object" && !Array.isArray(note.payment_intelligence)) {
+      next.payment_intelligence = { ...note.payment_intelligence, official_verification_required: false };
+    }
+    if (note.settlement && typeof note.settlement === "object" && !Array.isArray(note.settlement)) {
+      next.settlement = { ...note.settlement, status: "settled", authority: "payments-worker", reason: "official_owner_review_verified" };
+    }
+    return { note: JSON.stringify(next) };
+  }
+  const next = raw.replace(/(^|;\s*)official_verification_required=true(?=\s*(?:;|$))/g, "$1official_verification_required=false");
+  return next === raw ? {} : { note: next };
+}
 
 function parseNote(value) {
   try {

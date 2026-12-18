@@ -5,6 +5,7 @@
   data-details-path="/v1/confirm/details"
   data-instructions-path="/v1/confirm/payment-instructions"
   data-proof-path="/v1/pay/slip/evidence"
+  data-choice-path="/v1/confirm/payment-choice"
   data-promo-path="/v1/confirm/apply-promo"
   data-payments-url="/member/payments"
   data-help-url="https://lin.ee/xRqsALs"
@@ -70,6 +71,27 @@
           <p>เช็ก Model · วันเวลา · สถานที่ · ยอด ก่อนชำระครับ</p>
           <a href="#sp21-payment">เลือกช่องทาง ↓</a>
         </div>
+      </section>
+
+      <section class="sp21__card" data-sp21-payment-choice hidden aria-labelledby="sp21-payment-choice-title">
+        <div class="sp21__section-head">
+          <div>
+            <p class="sp21__kicker">PAYMENT AMOUNT</p>
+            <h2 id="sp21-payment-choice-title">เลือกยอดชำระ</h2>
+          </div>
+        </div>
+        <p class="sp21__body">เลือกมัดจำตามที่ตกลง หรือชำระ 100% ได้เลยครับ</p>
+        <div class="sp21__methods" role="tablist" aria-label="ยอดที่ต้องการชำระ">
+          <button type="button" class="sp21__method" role="tab" data-sp21-payment-choice-option="deposit" aria-selected="true" aria-controls="sp21-payment">
+            <span class="sp21__method-icon" aria-hidden="true">฿</span>
+            <span class="sp21__method-copy"><strong>ชำระมัดจำ</strong><small data-sp21-choice-deposit-amount>฿—</small></span>
+          </button>
+          <button type="button" class="sp21__method" role="tab" data-sp21-payment-choice-option="full" aria-selected="false" aria-controls="sp21-payment">
+            <span class="sp21__method-icon" aria-hidden="true">100</span>
+            <span class="sp21__method-copy"><strong>ชำระ 100%</strong><small><span data-sp21-choice-full-amount>฿—</span> · ไม่มียอดคงเหลือ</small></span>
+          </button>
+        </div>
+        <p class="sp21__hint" data-sp21-payment-choice-status role="status" aria-live="polite">เมื่อเลือกชำระเต็มจำนวนแล้ว จะเปลี่ยนกลับเป็นมัดจำไม่ได้ครับ</p>
       </section>
 
       <section class="sp21__card" id="sp21-details">

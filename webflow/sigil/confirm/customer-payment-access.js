@@ -11,6 +11,7 @@
   const PAY = 'https://sigil.mmdbkk.com/sigil/pay';
   const LINE = 'https://miniapp.line.me/2010830159-0n1O3ANK';
   const INSTRUCTIONS = 'https://sigil.mmdbkk.com/v1/confirm/payment-instructions';
+  const CHOICE = 'https://sigil.mmdbkk.com/v1/confirm/payment-choice';
   const clean = value => typeof value === 'string' ? value.trim() : '';
   const ROUTES = ['/sigil/confirm/job-confirmation', '/sigil/confirm/payment-confirmation'];
   function tokenFromUrl(href) {
@@ -75,22 +76,23 @@
         }
       } catch {}
     }
-    return { ...bankResult, qr, card, amount: Number.isFinite(amount) && amount > 0 ? amount : null, stage: clean(data.stage) };
+    return { ...bankResult, qr, card, amount: Number.isFinite(amount) && amount > 0 ? amount : null, stage: clean(data.stage), ref: clean(data.payment_ref) };
   }
-  async function read(env, token) {
+  async function post(env, endpoint, body, optional = false) {
     const controller = new env.AbortController();
     let timer;
     try {
       return await Promise.race([
         (async () => {
-          const response = await env.fetch(INSTRUCTIONS, {
+          const response = await env.fetch(endpoint, {
             method: 'POST', credentials: 'omit', cache: 'no-store',
             headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-            body: JSON.stringify({ t: token }), signal: controller.signal
+            body: JSON.stringify(body), signal: controller.signal
           });
+          if (optional && (response.status === 404 || response.status === 409)) return null;
           const data = await response.json();
           if (!response.ok) throw new Error('instructions_unavailable');
-          return paymentView(data);
+          return data;
         })(),
         new Promise((_, reject) => {
           timer = env.setTimeout(() => {
@@ -100,6 +102,17 @@
         })
       ]);
     } finally { env.clearTimeout(timer); }
+  }
+  async function read(env, token) {
+    return paymentView(await post(env, INSTRUCTIONS, {t:token}));
+  }
+  async function paymentChoice(env, token, choice) {
+    const data = await post(env, CHOICE, {t:token, expected_role:'customer', choice}, choice === 'options');
+    if (!data) return null;
+    if (data.ok !== true || data.authority !== 'payments-worker' ||
+        data.schema !== 'customer_payment_choice_v1' || !clean(data.payment_ref) ||
+        !['deposit','full'].includes(data.payment_stage)) throw new Error('invalid_payment_choice');
+    return data;
   }
   function mount(env) {
     const doc = env.document;
@@ -140,7 +153,7 @@
     card.append(title, intro, reveal, status, amountLabel, qrPanel, output, cardNote, cardLink, web, line, help);
     // Same collapsed fold as the Compact set: one closed row, opened on tap.
     const fold = el('details'); fold.className = 'confirmation-fold'; fold.setAttribute('data-mmd-payment-fold', '1');
-    fold.append(el('summary', 'ชำระมัดจำ · QR / เลขบัญชี / บัตร'), card);
+    fold.append(el('summary', payRoot ? 'เลือกยอดชำระ · QR / เลขบัญชี / บัตร' : 'ชำระมัดจำ · QR / เลขบัญชี / บัตร'), card);
     if (jobRoot) {
       const anchor = jobRoot.querySelector('.mjc16__paycta');
       if (anchor && anchor.parentElement) anchor.after(fold); else jobRoot.prepend(fold);
@@ -155,16 +168,83 @@
       qrImage.hidden = true;
       qrCaption.textContent = 'โหลดรูป QR ไม่สำเร็จครับ กดลองอีกครั้ง หรือใช้เลขบัญชีที่แสดงด้านล่าง';
     };
-    reveal.addEventListener('click', async () => {
-      if (busy) return;
-      busy = true; reveal.disabled = true; output.hidden = true; account = '';
+    let offer = null;
+    let retryChoices = false;
+    const payFull = el('button');
+    payFull.type = 'button'; payFull.hidden = true;
+    payFull.setAttribute('data-mmd-full-choice','');
+    const price = amount => '฿' + amount.toLocaleString('th-TH', {maximumFractionDigits:2});
+    if (payRoot) {
+      card.append(reveal, payFull, status, amountLabel, qrPanel, output, cardNote, cardLink, web, line, help);
+      intro.textContent = 'ถ้าโอนแล้ว ส่งสลิปได้เลยครับ กรุณาเลือกยอดก่อนโอน';
+      fold.addEventListener('toggle', () => {
+        if (fold.open) return refreshChoices();
+      });
+      payFull.addEventListener('click', () => revealAmount('full'));
+    }
+    function resetDestinations() {
+      output.hidden = true; account = '';
+      if (payRoot) web.hidden = line.hidden = true;
       amountLabel.hidden = true; amountLabel.textContent = '';
       qrPanel.hidden = true; qrImage.removeAttribute('src');
       cardNote.hidden = true; cardNote.textContent = ''; cardLink.hidden = true; cardLink.removeAttribute('href');
       provider.textContent = name.textContent = number.textContent = '';
-      status.textContent = 'กำลังตรวจยอดและโหลดเลขบัญชี…';
+    }
+    async function refreshChoices() {
+      if (busy) return;
+      busy = true; reveal.disabled = true;
+      offer = null; payFull.hidden = true; resetDestinations();
+      retryChoices = false;
+      reveal.textContent = 'ดูยอดชำระ / QR / เลขบัญชี';
+      status.textContent = 'กำลังตรวจยอด…';
       try {
+        const options = await paymentChoice(env, token, 'options');
+        if (options) {
+          if (!Number.isFinite(options.full_thb) || !Number.isFinite(options.deposit_thb) ||
+              !(options.full_thb > options.deposit_thb && options.deposit_thb > 0)) throw new Error('invalid_payment_amount');
+          offer = options;
+          intro.textContent = options.payment_stage === 'full' ? 'เลือกชำระเต็มจำนวนแล้วครับ' : 'หากเลือกชำระเต็มจำนวนแล้ว จะเปลี่ยนกลับเป็นมัดจำไม่ได้ครับ';
+          reveal.textContent = 'ชำระมัดจำ · ' + price(options.deposit_thb);
+          payFull.textContent = 'ชำระเต็มจำนวน 100% · ' + price(options.full_thb);
+          payFull.hidden = options.payment_stage === 'full';
+          if (payFull.hidden) reveal.textContent = payFull.textContent;
+        }
+        status.textContent = '';
+      } catch {
+        retryChoices = true;
+        status.textContent = 'ยังตรวจตัวเลือกไม่ได้ครับ';
+        reveal.textContent = 'ลองตรวจตัวเลือกอีกครั้ง';
+      } finally { busy = false; reveal.disabled = false; }
+    }
+    reveal.addEventListener('click', () => retryChoices ? refreshChoices() : revealAmount(offer?.payment_stage || null));
+    async function revealAmount(choice) {
+      if (busy) return;
+      busy = true; reveal.disabled = payFull.disabled = true;
+      resetDestinations();
+      status.textContent = 'กำลังตรวจยอดและโหลดเลขบัญชี…';
+      const previous = offer;
+      try {
+        const expected = choice === 'full' ? previous?.full_thb : previous?.deposit_thb;
+        if (choice && choice !== previous.payment_stage) {
+          const selected = await paymentChoice(env, token, choice);
+          if (selected.choice !== choice || selected.payment_stage !== choice ||
+              selected.amount_due_thb !== expected || selected.payment_ref !== previous.payment_ref) throw new Error('payment_choice_changed');
+          offer = {...previous, payment_stage:choice};
+          payFull.hidden = true; reveal.textContent = payFull.textContent;
+          intro.textContent = 'เลือกชำระเต็มจำนวนแล้วครับ';
+          if (env.CustomEvent) doc.dispatchEvent(new env.CustomEvent('mmd:payment-choice-changed'));
+        }
         const view = await read(env, token);
+        if (choice && view.amount != null &&
+            (view.ref !== previous.payment_ref || view.stage !== choice || view.amount !== expected)) throw new Error('payment_choice_changed');
+        if (choice && view.amount == null) {
+          offer = null; payFull.hidden = true;
+          reveal.textContent = 'ตรวจสถานะอีกครั้ง';
+        }
+        if (payRoot) {
+          web.hidden = line.hidden = view.amount == null;
+          if (view.amount != null) web.textContent = 'ส่งสลิป / ช่องทางชำระอื่น';
+        }
         status.textContent = view.message;
         if (view.amount != null) {
           const stageLabel = ['final', 'balance'].includes(view.stage) ? 'ยอดคงเหลือที่ต้องชำระ' : view.stage === 'deposit' ? 'ยอดมัดจำที่ต้องชำระ' : 'ยอดที่ต้องชำระ';
@@ -184,13 +264,20 @@
         if (view.bank) {
           provider.textContent = view.bank.provider; name.textContent = view.bank.name; number.textContent = view.bank.number;
           account = view.bank.number.replace(/[ -]/g, ''); output.hidden = false;
-          reveal.textContent = 'ตรวจเลขบัญชีล่าสุดอีกครั้ง';
-        } else reveal.textContent = 'ตรวจสถานะอีกครั้ง';
+          if (!offer) reveal.textContent = 'ตรวจเลขบัญชีล่าสุดอีกครั้ง';
+        } else if (!offer) reveal.textContent = 'ตรวจสถานะอีกครั้ง';
       } catch {
-        status.textContent = 'ยังโหลดเลขบัญชีไม่สำเร็จครับ กดลองอีกครั้ง หรือทัก MMD ก่อนโอน';
-        reveal.textContent = 'ลองโหลดเลขบัญชีอีกครั้ง';
-      } finally { busy = false; reveal.disabled = false; }
-    });
+        if (choice) {
+          offer = null; payFull.hidden = true;
+          retryChoices = true;
+          status.textContent = 'ยอดอาจเปลี่ยนไปครับ กรุณาตรวจสอบอีกครั้งก่อนโอน';
+          reveal.textContent = 'ตรวจยอดล่าสุด';
+        } else {
+          status.textContent = 'ยังโหลดเลขบัญชีไม่สำเร็จครับ กดลองอีกครั้ง หรือทัก MMD ก่อนโอน';
+          reveal.textContent = 'ลองโหลดเลขบัญชีอีกครั้ง';
+        }
+      } finally { busy = false; reveal.disabled = payFull.disabled = false; }
+    }
     copy.addEventListener('click', async () => {
       if (!account || output.hidden) return;
       try { await env.navigator.clipboard.writeText(account); status.textContent = 'คัดลอกเลขบัญชีแล้วครับ'; }

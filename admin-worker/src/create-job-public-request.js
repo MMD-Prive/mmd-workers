@@ -40,8 +40,14 @@ export async function readCreateJobPublicRequest(request, env, actor) {
       const digest = await crypto.subtle.digest('SHA-256',new TextEncoder().encode('my-mmd-booking-owner-v1:'+client+':'+f.line_or_member_id));
       const owner = Array.from(new Uint8Array(digest), byte=>byte.toString(16).padStart(2,'0')).join('');
       const details = readPublicBookingDetails(meta.publicDetails || {});
-      if (meta.owner === owner && details?.public_format) items.push({ref:f.booking_ref,work_type:details.public_format,
-        duration_minutes:details.duration_minutes,budget_thb:details.budget_thb,model_name:f['Selected Model Name'] || ''});
+      if (meta.owner === owner && details?.public_format) {
+        const item = {ref:f.booking_ref,work_type:details.public_format,
+          duration_minutes:details.duration_minutes,budget_thb:details.budget_thb,model_name:f['Selected Model Name'] || ''};
+        for (const key of ['date','time','area','note']) {
+          if (details[key] !== undefined) item[key] = details[key];
+        }
+        items.push(item);
+      }
     }
     }
     if (!ref) return reply({ok:true,items});

@@ -99,19 +99,27 @@ test('Lovable upload preflight succeeds only for the explicitly allowed host',as
   }
 });
 
-test('active entrypoint binds upload ownership to signed Model session and rejects admin actions',async()=>{
+test('active entrypoint binds upload ownership to signed Model session and rejects admin actions',async(t)=>{
   const {default:active}=await import('../admin-worker/src/admin-login-hero-worker.js');
-  const f=fixture(),secret='synthetic-model-session-secret';
+  const f=fixture(),secret='synthetic-model-session-secret',modelId='recModel000000001';
+  t.mock.method(globalThis,'fetch',async input=>{
+    const url=new URL(typeof input==='string'?input:input.url);
+    if(url.pathname.endsWith('/Models/'+modelId)) return Response.json({id:modelId,fields:{status:'active'}});
+    if(url.pathname.endsWith('/tblwUa8ySWln8OfaJ')) return Response.json({records:[{fields:{
+      fld3KMefCywUTNIoQ:'private_model',fldBPLNmVfbfjsNeN:[modelId],fldInXMklAz53CiCq:'accepted',fldHk2h9Rf6g5UlZw:'approved',
+    }}]});
+    throw new Error('unexpected_external_fetch');
+  });
   f.env.MODEL_SESSION_SIGNING_SECRET=secret;f.env.ALLOWED_ORIGINS='https://mmdmodel.lovable.app,https://mmdbkk.com';
-  const encoded=Buffer.from(JSON.stringify({kind:'model_session',role:'model',model_record_id:'recModel',exp:Math.floor(Date.now()/1000)+60})).toString('base64url');
+  const encoded=Buffer.from(JSON.stringify({kind:'model_session',role:'model',model_record_id:modelId,exp:Math.floor(Date.now()/1000)+60})).toString('base64url');
   const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
   const signature=Buffer.from(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(encoded))).toString('hex');
   const cookie=`mmd_model_session_v1=${encoded}.${signature}`;
   const headers={cookie,origin:'https://mmdmodel.lovable.app','content-type':'application/json'};
   const plan=await active.fetch(new Request('https://mmdbkk.com/v1/model/media/private-upload-plan',{method:'POST',headers,body:JSON.stringify({...planInput,model_id:'recOther',private_safe:true})}),f.env,{});
-  assert.equal(plan.status,200,await plan.clone().text());assert.deepEqual(f.records.get('recMedia').fields.Model,['recModel']);assert.equal(f.records.get('recMedia').fields.private_safe,false);
+  assert.equal(plan.status,200,await plan.clone().text());assert.deepEqual(f.records.get('recMedia').fields.Model,[modelId]);assert.equal(f.records.get('recMedia').fields.private_safe,false);
   for(const path of ['review-decision','review-file']){
-    const response=await active.fetch(new Request('https://mmdbkk.com/v1/model/media/'+path,{method:'POST',headers,body:JSON.stringify({model_id:'recModel',media_asset_id:'recMedia',decision:'approve'})}),f.env,{});
+    const response=await active.fetch(new Request('https://mmdbkk.com/v1/model/media/'+path,{method:'POST',headers,body:JSON.stringify({model_id:modelId,media_asset_id:'recMedia',decision:'approve'})}),f.env,{});
     assert.equal(response.status,401,await response.clone().text());
   }
 });

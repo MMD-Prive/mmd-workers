@@ -3221,7 +3221,10 @@ async function applyModelSessionAction({ req, env, body, authContext, action, de
     }
     try {
       const ledger = await readVerifiedSessionBalance(env, reread.session);
-      if (ledger.verified_deposit_thb < curatedTerms.deposit_amount_thb) {
+      // A customer may have upgraded the agreed deposit to a verified full
+      // payment. Full money satisfies the deposit gate without creating a
+      // synthetic deposit row.
+      if (ledger.verified_paid_thb < curatedTerms.deposit_amount_thb) {
         return modelSessionJson({ ok: false, error: "verified_deposit_required" }, 409);
       }
     } catch {

@@ -52,7 +52,7 @@ export async function handleMemberBookingService(request,env,delegate){
   }
   if(!REF.test(input.reference||'')||!input.payload||!/^rec[A-Za-z0-9]{14,24}$/.test(input.payload.model_id||''))return reject('invalid_request',400);
   if (scope === 'public' && !isSupportedPublicBookingLocationAndDuration(input.payload)) return reject('public_booking_bangkok_3_to_5_hours',400);
-  const publicDetails=readPublicBookingDetails(input.payload);
+  const publicDetails=readPublicBookingDetails(input.payload,{requireSchedule:scope === 'public'});
   if (!publicDetails) return reject('invalid_request',400);
   const fingerprint=await hash(JSON.stringify(input.payload));
   const existing=await read(env,`{booking_ref}='${input.reference}'`);

@@ -222,7 +222,7 @@
   progress.before(layout);
 
   const quoteCopy = {
-    th: {summary:"สรุปยอดชำระ",job:"รายละเอียดงาน",details:"ดูรายละเอียดราคา",name:"ชื่อลูกค้า",format:"ประเภทงาน",options:"บริการเสริม",before:"ราคาก่อนลด",after:"ราคาหลังลด",net:"ยอดสุทธิ",discount:"ส่วนลด",noDiscount:"ไม่มีส่วนลด",travel:"ค่าเดินทาง",included:"รวมในยอดสุทธิแล้ว",deposit:"มัดจำที่ตกลง",due:"ยอดที่ต้องชำระครั้งนี้",remaining:"ยอดคงเหลือ",collection:"กำหนดชำระยอดคงเหลือ",end:"เมื่อจบงาน",start:"ก่อนเริ่มงาน",date:"วันและเวลา",venue:"สถานที่",reason:"รายละเอียดส่วนลด",service:"ค่าบริการ"},
+    th: {summary:"สรุปยอดชำระ",job:"รายละเอียดงาน",details:"ดูรายละเอียดราคา",name:"ชื่อลูกค้า",format:"ประเภทงาน",options:"บริการเสริม",before:"ราคาปกติ",after:"ราคาทั้งหมด",net:"ราคาทั้งหมด",discount:"ส่วนลด",noDiscount:"ไม่มีส่วนลด",travel:"ค่าเดินทาง",included:"รวมในยอดสุทธิแล้ว",deposit:"มัดจำที่ตกลง",due:"ยอดที่ต้องชำระครั้งนี้",remaining:"ยอดคงเหลือ",collection:"กำหนดชำระยอดคงเหลือ",end:"เมื่อจบงาน",start:"ก่อนเริ่มงาน",date:"วันและเวลา",venue:"สถานที่",reason:"รายละเอียดส่วนลด",service:"ค่าบริการ"},
     en: {summary:"Payment summary",job:"Job details",details:"View price breakdown",name:"Client",format:"Job type",options:"Add-ons",before:"Before discount",after:"After discount",net:"Total",discount:"Discount",noDiscount:"No discount",travel:"Travel",included:"Included in total",deposit:"Agreed deposit",due:"Due for this payment",remaining:"Balance",collection:"Balance due",end:"After the job",start:"Before work starts",date:"Date and time",venue:"Location",reason:"Discount details",service:"Service"},
     zh: {summary:"付款摘要",job:"工作详情",details:"查看价格明细",name:"客户",format:"工作类型",options:"附加服务",before:"优惠前金额",after:"优惠后金额",net:"总额",discount:"优惠",noDiscount:"无优惠",travel:"交通费",included:"已计入总额",deposit:"约定订金",due:"本次应付",remaining:"剩余款项",collection:"剩余款项支付时间",end:"工作结束后",start:"工作开始前",date:"日期和时间",venue:"地点",reason:"优惠详情",service:"服务费"}
   };
@@ -306,20 +306,20 @@
     const noDiscount = discount === 0 || (discount == null && validMoney(net) && net === before);
     cashRow(coverRows, labels.before, before ?? (noDiscount ? net : undefined));
     if (discounted) row(coverRows, labels.discount, "−" + money(discount));
-    else if (noDiscount) row(coverRows, labels.discount, labels.noDiscount);
-    cashRow(coverRows, discounted ? labels.after : labels.net, net, true);
+    else if (noDiscount) row(coverRows, labels.discount, "-");
+    cashRow(coverRows, labels.net, net, true);
 
-    if (terms && validMoney(terms.deposit_amount_thb)) {
-      cashRow(coverRows, labels.deposit, terms.deposit_amount_thb);
-      row(coverRows, labels.collection, terms.balance_due_when === "after_work" ? labels.end : labels.start);
+    if (terms && payment.stage !== "full" && validMoney(terms.deposit_amount_thb)) {
+      cashRow(detailRows, labels.deposit, terms.deposit_amount_thb);
+      row(detailRows, labels.collection, terms.balance_due_when === "after_work" ? labels.end : labels.start);
     } else if (payment.stage === "deposit" && pricing.deposit_due_thb > 0) {
-      cashRow(coverRows, labels.deposit, pricing.deposit_due_thb);
+      cashRow(detailRows, labels.deposit, pricing.deposit_due_thb);
     }
-    if (payment.collection_pending) cashRow(coverRows, labels.remaining, payment.amount_due_thb);
+    if (payment.collection_pending) cashRow(detailRows, labels.remaining, payment.amount_due_thb);
     else if ((terms || privateJob) && payment.stage === "deposit" && pricing.balance_thb > 0) {
-      cashRow(coverRows, labels.remaining, pricing.balance_thb);
+      cashRow(detailRows, labels.remaining, pricing.balance_thb);
     } else if (!payment.verified && payment.accepting_payment !== false && payment.stage !== "deposit" && payment.amount_due_thb > 0) {
-      cashRow(coverRows, labels.due, payment.amount_due_thb);
+      cashRow(detailRows, labels.due, payment.amount_due_thb);
     }
 
     for (const item of Array.isArray(billing.service_items) ? billing.service_items : []) {
@@ -338,7 +338,7 @@
   const states = {
     th: {
       loading: ["กำลังเปิดสถานะการชำระเงิน", "รอสักครู่ครับ", "กำลังตรวจสถานะ", ""],
-      unpaid: ["รายการชำระเงินของคุณ", "ยังไม่ได้รับหลักฐานการชำระเงินสำหรับรายการนี้ครับ", "รอหลักฐานการชำระเงิน", "เปิดหน้าชำระเงินจากลิงก์เดิมเพื่อดำเนินการต่อ"],
+      unpaid: ["รายการชำระเงินของคุณ", "ยังไม่ได้รับหลักฐานการชำระเงินสำหรับรายการนี้ครับ", "รอหลักฐานการชำระเงิน", "ดูยอดและช่องทางชำระเงินด้านล่างได้เลยครับ"],
       received: ["ได้รับหลักฐานแล้วครับ", "MMD กำลังตรวจสอบยอดชำระให้ครับ", "กำลังตรวจยอด", "ดูผลการตรวจสอบได้ที่ MY MMD ครับ"],
       verified: ["ยืนยันยอดแล้วครับ", "MMD ตรวจสอบการชำระเงินเรียบร้อยแล้ว ขอบคุณครับ", "ยืนยันยอดแล้ว", "ดูสถานะงานต่อได้ใน MY MMD"],
       error: ["ยังเปิดสถานะไม่ได้ครับ", "กรุณาเปิดลิงก์รายการชำระเงินอีกครั้ง", "ยังยืนยันสถานะไม่ได้", ""]
@@ -414,12 +414,19 @@
   render();
   const signedToken = params.get("t");
   if (!signedToken) {priceError = true;render();}
+  let requestVersion = 0;
   if (signedToken) {
+    document.addEventListener("mmd:payment-choice-changed", refresh);
+    refresh();
+  }
+  function refresh() {
+    const version = ++requestVersion;
     fetch("https://sigil.mmdbkk.com/v1/confirm/details", {
       method: "POST", credentials: "omit", headers: {"content-type":"application/json"},
       body: JSON.stringify({t:signedToken,expected_role:"customer"})
     }).then(async response => {
       const data = await response.json();
+      if (version !== requestVersion) return;
       if (!response.ok || !data.ok || data.role !== "customer") throw new Error("price_details_unavailable");
       if (data.model_work_lane === "public_model" || data.pricing?.deposit_policy === "public_model_v1") {
         root.dataset.paymentWorld = "public";
@@ -451,7 +458,7 @@
       } else if (isPrivate) {
         root.setAttribute("data-payment-private-artwork", "");
       }
-      details = data;render();
-    }).catch(() => {priceError = true;render();});
+      details = data;priceError = false;render();
+    }).catch(() => {if (version === requestVersion) {priceError = true;render();}});
   }
 })();

@@ -21,6 +21,7 @@
   var DETAILS=API+clean(root.dataset.detailsPath||"/v1/confirm/details");
   var INSTRUCTIONS=API+clean(root.dataset.instructionsPath||"/v1/confirm/payment-instructions");
   var PROOF=API+clean(root.dataset.proofPath||"/v1/pay/slip/evidence");
+  var CHOICE=API+clean(root.dataset.choicePath||"/v1/confirm/payment-choice");
   var PROMO=API+clean(root.dataset.promoPath||"/v1/confirm/apply-promo");
   var params=new URLSearchParams(location.search);
   var token=tokenFromUrl();
@@ -28,6 +29,7 @@
   var instructions=null;
   var proofFile=null;
   var objectUrl="";
+  var paymentChoiceBusy=false;
 
   function tokenFromUrl(){
     var direct=clean(params.get("t"));
@@ -260,6 +262,86 @@
     }
   });
 
+  function paymentChoiceOptions(){
+    return $$("[data-sp21-payment-choice-option]");
+  }
+
+  function syncPaymentChoice(data,meta,stage,net){
+    var terms=data.curated_payment_terms||{};
+    var deposit=num(terms.deposit_amount_thb);
+    var eligible=data.model_work_lane==="public_model"&&deposit!=null&&deposit>0&&net!=null&&deposit<net&&
+      (stage==="deposit"||stage==="full")&&!meta.lock&&(data.payment||{}).accepting_payment!==false&&
+      !(data.payment||{}).collection_pending;
+    setHidden("[data-sp21-payment-choice]",!eligible);
+    if(!eligible)return;
+    text("[data-sp21-choice-deposit-amount]",money(deposit));
+    text("[data-sp21-choice-full-amount]",money(net));
+    if(stage==="deposit")text("[data-sp21-payment-choice-status]","เมื่อเลือกชำระเต็มจำนวนแล้ว จะเปลี่ยนกลับเป็นมัดจำไม่ได้ครับ");
+    paymentChoiceOptions().forEach(function(btn){
+      var selected=btn.dataset.sp21PaymentChoiceOption===stage;
+      btn.classList.toggle("is-active",selected);
+      btn.setAttribute("aria-selected",selected?"true":"false");
+      btn.disabled=paymentChoiceBusy||stage==="full"||selected;
+    });
+  }
+
+  function resetCheckoutForAmountChange(){
+    payment=null;
+    instructions=null;
+    proofFile=null;
+    selectedMethod="";
+    bankRevealed=false;
+    if(fileInput)fileInput.value="";
+    if(consent)consent.checked=false;
+    if(submit)submit.disabled=true;
+    setHidden("[data-sp21-file-card]",true);
+    setHidden("[data-sp21-proof-state]",true);
+    setHidden("[data-sp21-proof-form]",false);
+    setHidden("[data-sp21-tabs]",true);
+    text("[data-sp21-file-name]","");
+    text("[data-sp21-file-size]","");
+    clearPreview();
+    setMethod("");
+  }
+
+  async function choosePaymentAmount(choice){
+    var current=clean(payment&&payment.payment&&payment.payment.stage).toLowerCase();
+    if(paymentChoiceBusy||!payment||current!=="deposit"||choice!=="full")return;
+    paymentChoiceBusy=true;
+    syncPaymentChoice(payment,statusMeta(payment),current,num(payment.pricing&&payment.pricing.net_price_thb));
+    resetCheckoutForAmountChange();
+    text("[data-sp21-payment-choice-status]",choice==="full"?"กำลังเปลี่ยนเป็นชำระ 100% ครับ":"กำลังเปลี่ยนกลับเป็นมัดจำครับ");
+    try{
+      var res=await fetchJson(CHOICE,{
+        method:"POST",
+        headers:{"Accept":"application/json","Content-Type":"application/json"},
+        body:JSON.stringify({t:token,expected_role:"customer",choice:choice})
+      });
+      if(res.ok!==true||res.authority!=="payments-worker"||res.schema!=="customer_payment_choice_v1"||
+        res.choice!==choice||res.payment_stage!==choice||!(num(res.amount_due_thb)>0))throw new Error("payment_choice_invalid");
+      await refreshDetails();
+      var ready=await loadInstructions();
+      var label=choice==="full"?"เลือกชำระ 100% แล้ว":"เลือกชำระมัดจำแล้ว";
+      text("[data-sp21-payment-choice-status]",label+(ready
+        ?" · ยอดและช่องทางชำระอัปเดตแล้ว"
+        :" · ยังโหลดช่องทางชำระเงินไม่ได้"));
+    }catch(e){
+      try{await refreshDetails();await loadInstructions();}catch(recover){}
+      var code=clean(e&&e.message);
+      text("[data-sp21-payment-choice-status]",
+        code==="payment_choice_locked"?"มีสลิปหรือการตรวจยอดแล้ว จึงเปลี่ยนยอดไม่ได้ครับ":
+        code==="payment_evidence_intake_in_progress"?"มีรายการกำลังดำเนินการอยู่ กรุณารอสักครู่แล้วลองใหม่ครับ":
+        "เปลี่ยนยอดไม่สำเร็จครับ ยอดที่แสดงเป็นยอดล่าสุดจากระบบ กรุณาตรวจก่อนชำระ");
+    }finally{
+      paymentChoiceBusy=false;
+      if(payment)syncPaymentChoice(payment,statusMeta(payment),clean(payment.payment&&payment.payment.stage).toLowerCase(),num(payment.pricing&&payment.pricing.net_price_thb));
+    }
+  }
+
+  paymentChoiceOptions().forEach(function(btn){
+    btn.addEventListener("click",function(){choosePaymentAmount(btn.dataset.sp21PaymentChoiceOption);});
+  });
+
   function renderDetails(data){
     payment=data;
     var p=data.payment||{};
@@ -366,7 +448,10 @@
       if(showBalance)text("[data-sp21-balance]",money(balance));
     }
 
-    syncPromo(meta,stage,hasDiscount||(discount!=null&&discount>0));
+    syncPaymentChoice(data,meta,stage.toLowerCase(),net);
+    if(stage.toLowerCase()==="full"&&!paymentChoiceBusy)text("[data-sp21-payment-choice-status]","เลือกชำระเต็มจำนวนแล้วครับ");
+    if(data.model_work_lane==="public_model"&&data.curated_payment_terms?.deposit_amount_thb>0)setHidden("[data-sp21-promo]",true);
+    else syncPromo(meta,stage,hasDiscount||(discount!=null&&discount>0));
     syncProofLock(meta);
     setHidden("[data-sp21-loading]",true);
     setHidden("[data-sp21-error]",true);
@@ -550,12 +635,14 @@
           reason==="no_amount_due"?"รายการนี้ไม่มียอดค้างชำระ":
           "ช่องทางชำระเงินยังไม่พร้อม กรุณาติดต่อ MMD";
         methodUnavailable(msg);
-        return;
+        return false;
       }
 
       renderInstructions(data);
+      return true;
     }catch(e){
       if(!showSignupReview(e))methodUnavailable("โหลดช่องทางชำระเงินไม่สำเร็จครับ กรุณาทัก MMD เพื่อเช็กก่อนชำระ");
+      return false;
     }
   }
 
@@ -689,7 +776,7 @@
   if(consent)consent.addEventListener("change",syncSubmit);
 
   if(submit)submit.addEventListener("click",async function(){
-    if(!payment||!proofFile||!consent||!consent.checked)return;
+    if(paymentChoiceBusy||!payment||!proofFile||!consent||!consent.checked)return;
 
     submit.disabled=true;
     text("[data-sp21-submit-label]","กำลังส่งสลิปครับ");
@@ -720,6 +807,7 @@
         state.textContent="ได้รับสลิปแล้วครับ · เดี๋ยว MMD ดูแลต่อให้";
       }
       text("[data-sp21-status]","กำลังตรวจสอบ");
+      setHidden("[data-sp21-payment-choice]",true);
       methodUnavailable("MMD ได้รับสลิปแล้วครับ ตอนนี้กำลังตรวจยอด");
       text("[data-sp21-submit-status]","");
     }catch(e){
