@@ -249,6 +249,7 @@ test('manual discount stays exact and completed staging fixture exposes no custo
 test('verified Partner appears on the search card without selecting the model', async t => {
   const h=await page({sources:VERIFIED_SOURCE});
   t.after(()=>h.dom.window.close());
+  h.fill('initialVisibility','public');
   h.fill('initialModelQuery','Mira');
   await h.click('initialModelSearch');
   assert.match(h.$('initialModelResults').textContent,/Partner: Fixture Partner/);
@@ -330,6 +331,7 @@ for(const reselectSameModel of [false,true])test('a late source result cannot re
     return VERIFIED_SOURCE;
   }});
   t.after(()=>h.dom.window.close());
+  h.fill('initialVisibility','public');
   h.fill('initialModelQuery','Synthetic');await h.click('initialModelSearch');
   const [first,second]=h.d.querySelectorAll('#initialModelResults .result');
   first.click();await settle();assert.equal(typeof resolvePrevious,'function');
