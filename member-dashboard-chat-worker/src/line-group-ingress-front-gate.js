@@ -802,10 +802,12 @@ async function persistCapturedImage(env = {}, event = {}, options = {}) {
   };
   if (!analysis.accepted) {
     const gate = analysis.classification?.gate;
-    // A direct image with no payment conversation is only promoted on strong
-    // transaction evidence. Anything else stays a short-lived candidate: an
-    // arbitrary DM image is never retained for review from here.
-    if (options.acceptedOnly === true) {
+    // A direct image with no payment conversation is promoted on strong
+    // transaction evidence and held for review when it shows only part of a
+    // transfer. Anything else stays a short-lived candidate: an arbitrary DM
+    // image is never retained for review from here.
+    const partialTransferEvidence = gate === "hold" && analysis.classification?.reason === "insufficient_transaction_evidence";
+    if (options.acceptedOnly === true && !partialTransferEvidence) {
       return {
         captured: false,
         ignored: false,
@@ -850,7 +852,7 @@ async function persistCapturedImage(env = {}, event = {}, options = {}) {
     });
     // Do not announce an arbitrary DM image or an unfenced/terminal write.
     // On redelivery reuse the same outbox key so a missed enqueue can recover.
-    if (hold.held === true && (source === "group" || (source === "user" && PAYMENT_EVIDENCE_FOLLOWUP_RE.test(contextText)))) {
+    if (hold.held === true && (source === "group" || (source === "user" && (options.acceptedOnly === true || PAYMENT_EVIDENCE_FOLLOWUP_RE.test(contextText))))) {
       try {
         const delivery = await notifyHeldEvidenceReview(env, { proof_id: proofId, source_type: source });
         if (!delivery.delivered && !delivery.durable) {
@@ -1117,6 +1119,7 @@ async function captureDirectUserImageEvidence(env = {}, event = {}, options = {}
       console.log(JSON.stringify({ line_payment_ingress: "direct_image_analysis_failed" }));
       return candidate;
     }
+    if (result?.held === true) return result;
     if (result?.captured !== true) return { ...candidate, reason: asString(result?.reason) || null, imageClass: asString(result?.imageClass) || null };
     if (candidate.key && typeof env.LINE_SLIP_EVIDENCE?.delete === "function") await env.LINE_SLIP_EVIDENCE.delete(candidate.key).catch(() => {});
     return result;

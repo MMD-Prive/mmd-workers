@@ -1319,3 +1319,15 @@ test("a direct image with no words and no transaction evidence stays a candidate
   assert.equal(keys.length, 1, "an ordinary DM image is not retained for review");
   assert.ok(keys[0].includes("/direct-user-candidates/"));
 });
+
+test("a wordless direct image showing only part of a transfer is held for owner review, never dropped or made a proof", async () => {
+  const h = silentDirectImageHarness({ amount_thb: 4000 });
+  const logs = await h.send({ type: "message", timestamp: Date.now(), webhookEventId: "evt-silent-partial", source: { type: "user", userId: "U-silent-partial" }, message: { type: "image", id: "img-silent-partial" } });
+  assert.equal(h.state.proofWrites, 0);
+  assert.equal(h.state.paymentCalls, 0);
+  assert.equal(h.state.reply, false);
+  const ingress = logs.find((entry) => entry.line_payment_ingress);
+  assert.equal(ingress?.line_payment_ingress, "held_uncertain");
+  assert.equal(ingress?.reason, "insufficient_transaction_evidence");
+  assert.ok([...h.r2.store.keys()].some((key) => !key.includes("/direct-user-candidates/")), "the partial slip is retained in the held review lane");
+});
