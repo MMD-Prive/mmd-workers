@@ -30,7 +30,7 @@ function setup(payload=input(),options={}){
     ...options
   };
   api.mount(env);
-  const card=root.children[0];
+  const card=walk(root).find(n=>n.id==='mmd-customer-payment-access');
   const button=()=>card.children.find(n=>n.tagName==='button');
   const output=()=>card.children.find(n=>n.tagName==='div');
   const status=()=>card.children.find(n=>n.attrs.role==='status');
@@ -53,7 +53,7 @@ test('disabled or incomplete bank never supplies a guessed destination',()=>{
 });
 test('number is not shown or requested until explicit reveal; CTA escapes hidden success container',()=>{
   const h=setup();assert.equal(h.calls.length,0);assert.equal(h.output().hidden,true);
-  assert.equal(h.card.id,'mmd-customer-payment-access');assert.equal(h.card.parentNode,h.root);
+  assert.equal(h.card.id,'mmd-customer-payment-access');assert.equal(h.card.parentNode.attrs['data-mmd-payment-fold'],'1');assert.equal(h.card.parentNode.className,'confirmation-fold');assert.equal(h.card.parentNode.parentNode,h.root);
   assert.equal(h.old.parentNode,h.card);assert.equal(h.success.hidden,true);
   assert.equal(h.old.hidden,false);assert.equal(new URL(h.old.href).searchParams.get('t'),TOKEN);
   assert.equal(new URL(h.old.href).searchParams.has('utm_source'),false);

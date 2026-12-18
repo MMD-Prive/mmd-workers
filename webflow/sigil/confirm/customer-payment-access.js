@@ -135,7 +135,11 @@
     const help = el('a', 'ส่งสลิปหรือขอความช่วยเหลือทาง LINE OFC');
     help.href = 'https://lin.ee/xRqsALs'; help.target = '_blank'; help.rel = 'noopener noreferrer';
     card.append(title, intro, reveal, status, amountLabel, qrPanel, output, cardNote, cardLink, web, line, help);
-    root.prepend(card);
+    // Same collapsed fold as the Compact set: one closed row, opened on tap.
+    const fold = el('details'); fold.className = 'confirmation-fold'; fold.setAttribute('data-mmd-payment-fold', '1');
+    fold.append(el('summary', 'ชำระมัดจำ · QR / เลขบัญชี / บัตร'), card);
+    const anchor = root.querySelector('.mjc16__paycta');
+    if (anchor && anchor.parentElement) anchor.after(fold); else root.prepend(fold);
     let busy = false, account = '';
     qrImage.onerror = () => {
       qrImage.hidden = true;

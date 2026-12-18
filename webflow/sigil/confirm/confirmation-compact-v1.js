@@ -5,7 +5,7 @@
   "use strict";
   const id = "mmd-confirmation-compact";
   if (document.getElementById(id)) return;
-  const routes = ["/sigil/confirm/job-model", "/sigil/confirm/job-confirmation", "/sigil/confirm/payment-confirmation"];
+  const routes = ["/sigil/confirm/job-model", "/sigil/confirm/job-confirmation", "/sigil/confirm/job-partner", "/sigil/confirm/payment-confirmation"];
   if (!routes.includes(location.pathname.replace(/\/$/, "")) &&
       !document.querySelector("#mmd-payment-confirmation, #mmd-model-confirm-v15, #mmd-job-confirm-v16")) return;
   const style = document.createElement("style");
@@ -194,7 +194,7 @@ html body #mmd-job-confirm-v16[data-confirm-surface] .mjc16__grid{grid-template-
       if (summary.textContent !== label) summary.textContent = label;
     }
     for (const root of document.querySelectorAll(".confirmation-fold")) {
-      if (root.closest(".mpc-quote-layout") || (job && root.contains(job)) || (modelRows && root.contains(modelRows)) || (tracker && root.contains(tracker))) continue;
+      if (root.hasAttribute("data-mmd-payment-fold") || root.closest(".mpc-quote-layout") || (job && root.contains(job)) || (modelRows && root.contains(modelRows)) || (tracker && root.contains(tracker))) continue;
       const summary = root.querySelector("summary");
       if (summary.textContent !== text[1]) summary.textContent = text[1];
     }

@@ -105,3 +105,16 @@ test('Model keeps each runtime net visible next to its rate and adjustment', asy
     assert.deepEqual(nets.map(el => el.textContent), ['3,500 THB', '2,500 THB']);
   }
 });
+
+test('the same Compact set also loads on the Job Partner confirmation route', (t) => {
+  const { document, load } = preview(t, 'job-partner', '<main></main>');
+  load();
+  assert.ok(document.getElementById('mmd-confirmation-compact'));
+});
+
+test('a payment fold added by another runtime keeps its own label', async (t) => {
+  const { document, load, tick } = preview(t, 'job-confirmation',
+    '<div id="mmd-job-confirm-v16"><details class="confirmation-fold" data-mmd-payment-fold="1"><summary>ชำระมัดจำ · QR / เลขบัญชี / บัตร</summary><section>x</section></details></div>');
+  load(); await tick();
+  assert.equal(document.querySelector('[data-mmd-payment-fold] summary').textContent, 'ชำระมัดจำ · QR / เลขบัญชี / บัตร');
+});
