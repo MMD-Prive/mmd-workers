@@ -66,13 +66,14 @@ export async function buildPresentation() {
         return `url("/member/liff?signup22_asset=${encodeURIComponent(font)}")`;
       });
       if (/url\("assets\//.test(css)) throw Error('unrewritten asset url in style.css');
-      bytes = Buffer.from(css, 'utf8');
+      // Renewal gold layer (scenes 07/08, SĪGIL only), appended after the v316 rules.
+      bytes = Buffer.from(css + '\n' + fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'renewal-gold.css'), 'utf8'), 'utf8');
     }
     const type = TYPES[name.split('.').pop()];
     if (!type) throw Error('unknown asset type: ' + name);
     const digest = sha256(bytes);
     assets[name] = { type, version: digest.slice(0, 12), data: bytes.toString('base64') };
-    assetReceipt.push({ name, bytes: bytes.length, sha256: digest, source: name === 'style.css' ? 'v316 style.css (font urls rewritten)' : 'v316 art()' });
+    assetReceipt.push({ name, bytes: bytes.length, sha256: digest, source: name === 'style.css' ? 'v316 style.css (font urls rewritten) + renewal-gold.css' : 'v316 art()' });
   }
 
   const map = JSON.parse(fs.readFileSync(path.join(repo, 'docs/design/liff-payment-2027-hero-assets.json'), 'utf8'));

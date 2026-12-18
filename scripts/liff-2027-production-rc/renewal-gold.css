@@ -1,0 +1,25 @@
+/* LIFF 2027 renewal (scenes 07/08, SĪGIL only): gold type and CARE BACK graphics. Scoped so no other scene changes. */
+main.private[data-step="7"],main.private[data-step="8"]{--rg-hi:#EBCF8A;--rg:#D9BD82;--rg-lo:#A8925F;--rg-line:#5C4C33}
+main.private[data-step="7"] .hero.s7{--focal:44% 10%}
+main.private[data-step="7"] .hero.s7>img{object-position:var(--focal)}
+main.private[data-step="7"] #heading,main.private[data-step="8"] #heading{color:var(--rg-hi)}
+main.private[data-step="7"] #signup-status,main.private[data-step="8"] #signup-status{color:var(--rg)}
+main.private[data-step="7"] .note{color:var(--rg-lo)}
+main.private .panel.careback,main.private .panel.quote{position:relative;overflow:hidden;color:var(--rg)}
+main.private .panel.careback{background:linear-gradient(140deg,#2C2416 0%,#1C1C1A 55%,#151718 100%);border:1px solid var(--rg-line);padding:16px 16px 14px}
+main.private .panel.careback::before{content:"";position:absolute;right:-46px;top:-46px;width:132px;height:132px;border-radius:50%;border:1px solid #CDB27A40;box-shadow:0 0 0 16px #CDB27A12,0 0 0 34px #CDB27A0A;pointer-events:none}
+main.private .panel.careback::after{content:"";position:absolute;right:22px;top:20px;width:10px;height:10px;background:var(--rg-hi);transform:rotate(45deg);box-shadow:0 0 12px #EBCF8A99}
+main.private .cb-kicker{display:block;font-family:var(--latin);font-size:.7rem;letter-spacing:.22em;color:var(--rg-lo);margin-bottom:4px}
+main.private .panel.careback b,main.private .panel.quote b{display:block;color:var(--rg-hi);font-size:1.06rem;line-height:1.45;padding-right:28px}
+main.private .cb-rule{display:block;height:1px;margin:11px 0 10px;background:linear-gradient(90deg,var(--rg) 0%,#D9BD8233 60%,transparent 100%)}
+main.private .panel.careback p.term{position:relative;margin:0 0 9px;padding-left:20px;color:var(--rg);font-size:.9rem;line-height:1.55}
+main.private .panel.careback p.term:last-child{margin-bottom:0}
+main.private .panel.careback p.term::before{content:"";position:absolute;left:3px;top:.62em;width:7px;height:7px;border:1px solid var(--rg-hi);transform:rotate(45deg)}
+main.private .panel.quote{border:1px solid #2E2A23}
+main.private .panel.quote b{margin-bottom:6px}
+main.private .qrow{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:9px 0;border-bottom:1px dashed #3B3428;font-size:.9rem}
+main.private .qrow .k{color:var(--rg-lo)}
+main.private .qrow .v{color:var(--rg);text-align:right;font-weight:600;white-space:nowrap}
+main.private .qrow.bonus .v{color:var(--rg-hi)}
+main.private .qrow.bonus .k::before{content:"✦ ";color:var(--rg-hi)}
+main.private .panel.quote strong{display:block;margin-top:12px;color:var(--rg-hi)}

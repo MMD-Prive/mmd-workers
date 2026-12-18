@@ -219,11 +219,11 @@ test('renewal: verified renewal offer shown read-only in scene 7, payment off, n
   assert.deepEqual(c.calls.find((x) => x[1] === '/member/api/liff/start')[2], { id_token: 'id-token-1', liff_intent: 'renew' });
   const text = c.$('#signup-plans').textContent;
   assert.match(text, /Premium · 1 ปี \+ 1 ปี/);
-  assert.match(text, /CARE BACK · ต่ออายุ 1 ปี รับเพิ่ม 1 ปี/);
+  assert.match(text, /CARE BACKต่ออายุ 1 ปี รับเพิ่ม 1 ปี/);
   assert.match(text, /Standard ต่อ 1 ปี รับเพิ่ม 180 วัน/);
   assert.match(text, /ต่อล่วงหน้าได้ นับต่อจากวันหมดอายุเดิม/);
   assert.match(text, /คูปองค่าบริการสูงสุด 10%/);
-  assert.match(text, /ระยะต่ออายุพื้นฐาน 1 ปี/);
+  assert.match(text, /ระยะต่ออายุพื้นฐาน1 ปี/);
   assert.doesNotMatch(text, /31 ธ\.ค\.|สิ้นปี|2027-01-01/);
   assert.match(text, /฿2,999/);
   assert.match(text, /ใช้ได้ถึง \(หลังต่อ\)/);
@@ -231,7 +231,7 @@ test('renewal: verified renewal offer shown read-only in scene 7, payment off, n
   for (const word of ['MMD', 'ทีมงาน', 'เปอร์']) assert.ok(!c.$('main').textContent.includes(word), word);
   await c.click('ดูสิทธิ์ CARE BACK');
   assert.equal(c.step(), 8);
-  assert.match(c.$('#signup-plans').textContent, /CARE BACK เพิ่ม 1 ปี/);
+  assert.match(c.$('#signup-plans').textContent, /รับเพิ่ม 1 ปี/);
   assert.match(c.$('#signup-plans').textContent, /เงื่อนไข CARE BACK/);
   for (const word of ['MMD', 'ทีมงาน', 'เปอร์']) assert.ok(!c.$('main').textContent.includes(word), word);
   assertNoPayment(c.calls);
