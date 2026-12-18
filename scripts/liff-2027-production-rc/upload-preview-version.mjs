@@ -38,7 +38,7 @@ function assertBaseline(s, label) {
 }
 const pre = await liveState();
 assertBaseline(pre, 'preflight');
-if (pre.latest !== plan.baseline.version) throw Error('preflight: latest uploaded version is not the baseline (bindings would be inherited from ' + pre.latest + ')');
+if (pre.latest !== plan.baseline.version && !(plan.baseline.allowed_latest_versions || []).includes(pre.latest)) throw Error('preflight: latest uploaded version is not the baseline (bindings would be inherited from ' + pre.latest + ')');
 const files = [];
 for (const m of plan.candidate_modules) {
   const p = m.name === plan.main_module ? args.rc : path.join(args.modules, m.name);
