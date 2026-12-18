@@ -13,7 +13,7 @@ import { inspectEnvironment } from './admin-production-validation.mjs';
 export const TARGET = Object.freeze({
   worker: 'admin-worker', module: 'worker.js',
   version: 'bb71f1cc-ef91-4120-896c-5d0b3c54b431', deployment: '3dd09a73-c249-4025-ac4a-fd0d75f2ac88',
-  live: '2cb4260bebe9d6da2524fe78bfc4dd9d8f97d31c861894a6a2a4ff7208171573',
+  live: 'eef7a606121cdb964cdec40d86a24739941d47445441db2a9cd0233713c61aeb',
   message: 'Web backup links: Create Job (#3734) and Official Verify ops notice (#3737) on bb71f1cc',
 });
 
