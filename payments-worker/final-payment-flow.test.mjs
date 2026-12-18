@@ -324,3 +324,44 @@ for (const [stage, code] of [
     assert.deepEqual(h.sessionPatches, []);
   });
 }
+
+function noDepositBeforeStart(h, { verified }) {
+  h.sessionById.fields[SESSION_IDS.note] = "[SIGIL Pricing v1] {\"deposit_policy\":\"curated_agreed_v1\",\"net_price_thb\":10000,\"deposit_due_thb\":0,\"balance_due_when\":\"before_start\"}";
+  Object.assign(h.deposit.fields, {
+    [PAYMENT_IDS.ref]: "pay_full_original",
+    [PAYMENT_IDS.amount]: 10000,
+    [PAYMENT_IDS.stage]: "full",
+    [PAYMENT_IDS.status]: verified ? "Paid" : "Pending",
+    [PAYMENT_IDS.verification]: verified ? "verified" : "pending_review",
+  });
+}
+
+test("agreed no-deposit pay-before-start job is confirmed once its full payment is verified", async () => {
+  const h = harness();
+  noDepositBeforeStart(h, { verified: true });
+  const response = await handleFinalPaymentFlow(request(FINAL_PAYMENT_STATUS_PATH), h.env);
+  const body = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.equal(body.final_payment_confirmed, true);
+  assert.equal(body.final_payment_status, "final_payment_confirmed");
+  assert.equal(body.payment_stage, "full");
+  assert.equal(h.paymentCreates, 0);
+});
+
+test("agreed no-deposit pay-before-start job stays unconfirmed while the full payment is unverified", async () => {
+  const h = harness();
+  noDepositBeforeStart(h, { verified: false });
+  const response = await handleFinalPaymentFlow(request(FINAL_PAYMENT_STATUS_PATH), h.env);
+  const body = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.equal(body.final_payment_confirmed, false);
+  assert.equal(h.paymentCreates, 0);
+});
+
+test("a deposit job without agreed terms is not confirmed by a missing final intent", async () => {
+  const h = harness();
+  const response = await handleFinalPaymentFlow(request(FINAL_PAYMENT_STATUS_PATH), h.env);
+  const body = await response.json();
+  assert.equal(body.final_payment_confirmed, false);
+  assert.equal(body.intent_exists, false);
+});

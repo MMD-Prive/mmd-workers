@@ -1,4 +1,4 @@
-import { readCuratedPaymentTerms, hasFinishedCuratedWork } from "../shared/curated-payment-terms.mjs";
+import { isNoDepositPayBeforeStart, readCuratedPaymentTerms, hasFinishedCuratedWork } from "../shared/curated-payment-terms.mjs";
 import { requestSessionPaidProjection } from './session-paid-projection.js';
 import { stablePaymentRef } from "./unified-payment-proof.js";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
@@ -196,6 +196,22 @@ export async function finalPaymentSnapshot(env, sessionId) {
   const paymentRef = await stablePaymentRef(sessionId, "final");
   const payment = await findPaymentByRef(env, paymentRef, true);
   if (!payment?.id) {
+    // An agreed no-deposit job is paid in one "full" payment before the work starts, not a final intent.
+    const session = await findSession(env, sessionId, true);
+    if (session?.id && isNoDepositPayBeforeStart(readCuratedPaymentTerms(session.fields))) {
+      const summary = await readVerifiedSessionBalance(env, session);
+      if (summary.verified_paid_thb > 0 && summary.remaining_amount_thb <= 0) {
+        return {
+          schema: "final_payment_status_v1",
+          session_id: sessionId,
+          payment_ref: paymentRef,
+          payment_stage: "full",
+          intent_exists: false,
+          final_payment_confirmed: true,
+          final_payment_status: "final_payment_confirmed",
+        };
+      }
+    }
     return {
       schema: "final_payment_status_v1",
       session_id: sessionId,
