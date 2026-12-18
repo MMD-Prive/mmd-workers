@@ -112,11 +112,15 @@ export const PARTNER_CONTROL_ROOM_JS = String.raw`
     var changeAlert = job.notification_status === "pending_change"
       ? '<div class="pcr-job-change-alert" role="status"><b>รายละเอียดงานมีการเปลี่ยนแปลง</b><span>ตรวจวัน เวลา และสถานที่ล่าสุดก่อนยืนยันอีกครั้ง</span></div>'
       : '';
+    var bridgePct = Number(job.bridge_commission_percent);
+    var bridgeRow = job.agreement_system === "bridge"
+      ? '<div><dt>ระบบงาน</dt><dd>Bridge' + (Number.isFinite(bridgePct) && bridgePct > 0 ? ' · ค่าแนะนำ ' + esc(bridgePct) + '% <small>· คิดจากยอดที่ชำระจริง</small>' : '') + '</dd></div>'
+      : '';
     var locationNote = job.location_status === "pending_customer_confirmation" ? ' <small>· รอลูกค้ายืนยัน</small>' : '';
     return '<article class="pcr-job" data-job="' + esc(job.session_record_id) + '">' +
       '<div class="pcr-job-main"><div><span class="pcr-status">' + esc(job.status || "pending") + '</span><h3>' + esc(job.model_name) + '</h3></div><strong>' + dateTime(job.start_at || job.date) + '</strong></div>' +
       changeAlert +
-      '<dl><div><dt>งาน</dt><dd>' + esc(job.work_type || job.work_lane || "MMD assignment") + '</dd></div>' + budgetRow + travelRow + '<div><dt>สถานที่</dt><dd>' + esc(job.location) + locationNote + '</dd></div><div><dt>ลูกค้า</dt><dd>' + esc(job.client_alias) + '</dd></div>' + profitRows + '</dl>' +
+      '<dl><div><dt>งาน</dt><dd>' + esc(job.work_type || job.work_lane || "MMD assignment") + '</dd></div>' + budgetRow + travelRow + '<div><dt>สถานที่</dt><dd>' + esc(job.location) + locationNote + '</dd></div><div><dt>ลูกค้า</dt><dd>' + esc(job.client_alias) + '</dd></div>' + bridgeRow + profitRows + '</dl>' +
       actions + '<div class="lv-live-job"><button type="button" class="ghost" data-load-job-detail>MY CO MODEL · สถานะหน้างาน / ETA</button><div data-live-job role="status"></div><details class="lv-history"><summary>ต้องการให้ช่วยประสานงาน</summary><div class="pcr-actions"><button type="button" class="ghost" data-coordinate="issue">ติดปัญหา</button><button type="button" class="ghost" data-coordinate="wrong_place">ไปผิดจุด</button><button type="button" class="ghost" data-coordinate="cancel">ขอพิจารณายกเลิก</button></div></details></div>' +
       '<label class="pcr-private-field"><span>Private travel note · Partner-only encrypted</span><textarea data-private-travel placeholder="เช่น เดินทางถึงกรุงเทพฯ วันที่…" ' + (state.vault ? "" : "disabled") + '>' + esc(note) + '</textarea></label>' +
       '</article>';
