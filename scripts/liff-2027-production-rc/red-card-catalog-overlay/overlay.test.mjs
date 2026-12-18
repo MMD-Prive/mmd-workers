@@ -23,6 +23,8 @@ test('Elite and MMD Member are never rewritten', () => {
 
 test('the upload plan changes only the two manifest modules on top of the pinned baseline', () => {
   assert.match(plan.baseline.version, /^a58c8ed3-/);
+  // Active deployment after the 0% smoke test was reverted (a58c8ed3 at 100%); f3ce1b6e is the earlier one.
+  assert.equal(plan.baseline.deployment, 'b5fe09f0-051e-4bca-a19c-9df02269eaa8');
   assert.equal(plan.main_module, 'model-console-live-entrypoint.js');
   const after = new Map(manifest.modules.map(m => [m.name, m.after_sha256]));
   const before = new Map(manifest.modules.map(m => [m.name, m.before_sha256]));
