@@ -3,6 +3,8 @@
 // Browser authentication is enforced by admin-login-hero-worker before this
 // handler is called. This module never accepts or issues service credentials.
 
+import { partnerJobLink, PARTNER_SOURCE_SNAPSHOT_FIELD } from "./partner-job-link.js";
+
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const DEFAULT_SESSIONS_TABLE_ID = "tblC98mKWbzmPuNzX";
 const DEFAULT_PAGE_SIZE = 20;
@@ -70,7 +72,7 @@ export async function handleAdminDashboardJobsRequest(request, env, actor) {
     // Finance columns are additive: a failure here must never break the job list.
     let extrasById = {};
     try {
-      const extras = await airtableListAll(env, sessionsTable, Object.values(JOB_FINANCE_FIELD_IDS));
+      const extras = await airtableListAll(env, sessionsTable, [...Object.values(JOB_FINANCE_FIELD_IDS), PARTNER_SOURCE_SNAPSHOT_FIELD]);
       extrasById = Object.fromEntries(extras.map((record) => [record.id, record.fields || {}]));
     } catch (_) {
       extrasById = {};
@@ -217,6 +219,7 @@ export function projectJobs(records, now = new Date(), extrasById = {}) {
       progress: progressFromStatus(rawStatus),
       href: `/internal/admin/jobs/all?${detailQuery}`,
       finance: projectFinance(extrasById?.[record?.id]),
+      partner: partnerJobLink(extrasById?.[record?.id]?.[PARTNER_SOURCE_SNAPSHOT_FIELD], sessionId),
     };
   });
 

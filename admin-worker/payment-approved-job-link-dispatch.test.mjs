@@ -151,6 +151,29 @@ test("deposit approval sends each confirmation URL to the correct verified LINE 
     assert.match(telegram.body.text, /Model LINE: <b>sent<\/b>/);
     assert.match(telegram.body.text, /Customer Telegram: <b>sent<\/b>/);
     assert.match(telegram.body.text, /Model Telegram: <b>sent<\/b>/);
+    assert.doesNotMatch(telegram.body.text, /My Partner/);
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("Partner jobs add the My Partner dashboard link to the Ops notice only, without any token", async () => {
+  const original = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input, init) => {
+    const request = input instanceof Request && !init ? input : new Request(input, init);
+    calls.push({ url: request.url, body: await request.json() });
+    return Response.json({ ok: true });
+  };
+  try {
+    const record = sessionRecord();
+    record.fields.fldxyZ7S3tjF8chGR = JSON.stringify({ source_kind: "partner", partner_name: "Kendo" });
+    await dispatchApprovedJobLinks(envFor(record), { session_id: "sess_approved_1", payment_stage: "deposit", payment_ref: "pay_approved_1" });
+    const telegramCalls = calls.filter((call) => call.url === "https://telegram.example/internal/send");
+    const ops = telegramCalls.find((call) => String(call.body.chat_id) === "-1003546439681");
+    assert.match(ops.body.text, /My Partner · Kendo/);
+    assert.match(ops.body.text, /partner\/dashboard\?session_id=sess_approved_1/);
+    for (const call of telegramCalls.filter((c) => c !== ops)) assert.doesNotMatch(call.body.text, /partner\/dashboard/);
   } finally {
     globalThis.fetch = original;
   }
