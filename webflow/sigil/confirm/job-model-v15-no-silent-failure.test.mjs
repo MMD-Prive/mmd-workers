@@ -414,7 +414,10 @@ test("gate: ordinary LINE in-app browser never stalls on loading when Mini App n
   const returnTo = new URL(handoff.searchParams.get("return_to"), "https://mmdbkk.com");
   assert.equal(returnTo.pathname, "/sigil/confirm/job-model");
   assert.equal(returnTo.searchParams.get("t"), TOKEN);
-  assert.equal(returnTo.searchParams.get("lang"), "th");
+  // MY MODEL, selected-job handoff and the Job Day gate accept a return_to with
+  // exactly one query key (t); language travels on the Mini App URL instead.
+  assert.deepEqual([...returnTo.searchParams.keys()], ["t"]);
+  assert.equal(handoff.searchParams.get("lang"), "th");
 });
 
 
