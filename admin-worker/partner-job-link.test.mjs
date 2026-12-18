@@ -11,6 +11,13 @@ test("Partner jobs get a My Partner link carrying only the session id", () => {
   assert.equal(new URL(link.dashboard_url).searchParams.has("t"), false);
 });
 
+test("canonical agreement-capture snapshots (no source_kind) are Partner jobs too", () => {
+  const raw = JSON.stringify({ partner_record_id: "recjegeHuesDmm7QP", model_record_id: "rec8i3ET5jDW9dgJZ", source: "canonical_agreement_capture" });
+  assert.deepEqual(partnerJobLink(raw, "sess_x"), { name: "Partner", dashboard_url: "https://www.mmdbkk.com/partner/dashboard?session_id=sess_x" });
+  assert.equal(partnerJobLink(JSON.stringify({ source_kind: "direct", partner_record_id: "recjegeHuesDmm7QP" }), "sess_x"), null);
+  assert.equal(partnerJobLink(JSON.stringify({ partner_record_id: "nope" }), "sess_x"), null);
+});
+
 test("direct, unknown, malformed and unsafe inputs produce no link", () => {
   assert.equal(partnerJobLink(snap({ source_kind: "direct" }), "sess_1"), null);
   assert.equal(partnerJobLink("not json", "sess_1"), null);

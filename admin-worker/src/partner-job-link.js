@@ -8,13 +8,20 @@
 export const PARTNER_SOURCE_SNAPSHOT_FIELD = "fldxyZ7S3tjF8chGR";
 const SESSION_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/;
 
-/** Returns { name } only for a job whose chosen source is a Partner. */
+/**
+ * Returns { name } for a Partner job. Two snapshot shapes exist in Airtable:
+ * the owner source selection (source_kind = "partner") and the canonical
+ * agreement capture ({ partner_record_id, ... } with no source_kind), which
+ * overwrites it. A "direct" source is never a Partner job.
+ */
 export function partnerSourceFromSnapshot(raw) {
   let snap = raw;
   if (typeof raw === "string") {
     try { snap = JSON.parse(raw); } catch { return null; }
   }
-  if (!snap || typeof snap !== "object" || snap.source_kind !== "partner") return null;
+  if (!snap || typeof snap !== "object" || snap.source_kind === "direct") return null;
+  const hasPartnerRecord = /^rec[A-Za-z0-9]{14}$/.test(String(snap.partner_record_id ?? ""));
+  if (snap.source_kind !== "partner" && !hasPartnerRecord) return null;
   const name = typeof snap.partner_name === "string" ? snap.partner_name.trim().slice(0, 80) : "";
   return { name: name || "Partner" };
 }
