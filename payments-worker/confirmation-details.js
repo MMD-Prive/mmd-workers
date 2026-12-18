@@ -8,10 +8,12 @@ import { confirmationRevision } from "../shared/confirmation-revision.mjs";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
 import { readVerifiedSessionBalance, shouldResolveCustomerBalance, customerBalanceProjection } from "./verified-session-balance.js";
 import { confirmationWorkLane, customerBillingBreakdown } from "./confirmation-customer-presentation.js";
+import { withPaymentEvidenceLock } from "../shared/canonical-payment-evidence.mjs";
 export { formulaValue, httpError };
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
 export const CONFIRM_DETAILS_PATH = "/v1/confirm/details";
+export const CUSTOMER_PAYMENT_CHOICE_PATH = "/v1/confirm/payment-choice";
 
 export const SESSION_FIELDS = Object.freeze({
   sessionId: "fldLTq2kZbyRv22IA",
@@ -239,7 +241,12 @@ export async function handleConfirmationDetails(request, env = {}) {
           }
         }
       }
-      if (curatedTerms?.balance_due_when === "after_work" && display.stage !== "deposit" &&
+      const paymentNote = paymentRecord?.fields?.[field(env.AT_PAYMENTS__NOTES, "fldjsZIKoJPawlb2u")];
+      const selectedFull = display.stage === "full" && claims.payment_type === "deposit" &&
+        activePaymentRef === claims.payment_ref && sessionPaymentRef === claims.payment_ref &&
+        customerWorkLane === "public_model" && curatedTerms?.deposit_amount_thb > 0 &&
+        parseMarkedJson(paymentNote, "MMD Customer Payment Choice v1")?.choice === "full";
+      if (curatedTerms?.balance_due_when === "after_work" && display.stage !== "deposit" && !selectedFull &&
           !hasFinishedCuratedWork(fields, env) && !display.verified) {
         display.accepting_payment = false;
         display.collection_pending = true;
@@ -646,6 +653,186 @@ export async function readOriginalCheckoutFinalPayment(env, claims, paymentRef) 
   return payment;
 }
 
+export function isCustomerPaymentChoiceRequest(path, method) {
+  const normalized = String(path || "/").replace(/\/{2,}/g, "/").replace(/\/+$/g, "") || "/";
+  return normalized === CUSTOMER_PAYMENT_CHOICE_PATH && ["POST", "OPTIONS"].includes(String(method || "GET").toUpperCase());
+}
+
+function choiceError(code, status = 409) {
+  return httpError(status, code);
+}
+
+function paymentChoiceState(value) {
+  return text(value, 100).toLowerCase().replace(/[\s-]+/g, "_");
+}
+
+// A customer may upgrade the agreed Public deposit to full payment, or change
+// back, only while the original signed checkout is still untouched. The token,
+// canonical Session, agreed pricing and Payment ledger remain the authorities;
+// the browser never supplies an amount.
+async function readCuratedCustomerPaymentChoice(env, claims, paymentRef, { forProof = false } = {}) {
+  const sessionId = text(claims?.session_id, 200);
+  const originalRef = text(claims?.payment_ref, 200);
+  if (claims?.role !== "customer" || normalizePaymentStage(claims?.payment_type) !== "deposit" ||
+      !originalRef || originalRef !== text(paymentRef, 200)) {
+    throw choiceError("confirmation_payment_stage_mismatch");
+  }
+  const session = await findSession(env, sessionId);
+  if (!session?.id) throw choiceError("session_not_found", 404);
+  const fields = session.fields || {};
+  const storedSessionId = text(fields[field(env.AT_SESSIONS__SESSION_ID, SESSION_FIELDS.sessionId)], 200);
+  const sessionPaymentRef = text(fields[field(env.AT_SESSIONS__PAYMENT_REF, SESSION_FIELDS.paymentRef)], 200);
+  if (storedSessionId !== sessionId || sessionPaymentRef !== originalRef) {
+    throw choiceError("confirmation_session_mismatch");
+  }
+  const lane = text(fields[field(env.AT_SESSIONS__MODEL_WORK_LANE, "fldzYGziqLqTQaoaK")] ?? fields.model_work_lane, 80).toLowerCase();
+  const terms = readCuratedPaymentTerms(fields);
+  const note = clean(fields[SESSION_FIELDS.note] || fields[SESSION_FIELDS.notes], 8000);
+  const pricing = parseMarkedJson(note, "SIGIL Pricing v1");
+  const total = numberOrNull(fields[field(env.AT_SESSIONS__AMOUNT_THB, SESSION_FIELDS.amountThb)]);
+  if (lane !== "public_model" || !terms || !(terms.deposit_amount_thb > 0) ||
+      !(total > 0) || numberOrNull(pricing?.net_price_thb) !== total ||
+      numberOrNull(pricing?.deposit_due_thb) !== terms.deposit_amount_thb ||
+      terms.deposit_amount_thb >= total ||
+      !["pending", "confirmed"].includes(paymentChoiceState(fields[SESSION_FIELDS.sessionStatus])) ||
+      !["pending", "unpaid"].includes(paymentChoiceState(fields[field(env.AT_SESSIONS__PAYMENT_STATUS, SESSION_FIELDS.paymentStatus)]))) {
+    throw choiceError("payment_choice_not_available");
+  }
+
+  const payment = await findPayment(env, originalRef, sessionId);
+  if (!payment?.id) throw choiceError("canonical_payment_not_found");
+  const paymentFields = payment.fields || {};
+  const currentStage = normalizePaymentStage(paymentFields[PAYMENT_FIELDS.paymentStage] || paymentFields[PAYMENT_FIELDS.paymentType]);
+  const currentAmount = numberOrNull(paymentFields[PAYMENT_FIELDS.amountThb]);
+  const expectedAmount = currentStage === "full" ? total : terms.deposit_amount_thb;
+  if (!["deposit", "full"].includes(currentStage) || currentAmount !== expectedAmount ||
+      (forProof && currentStage !== "full")) {
+    throw choiceError("payment_choice_not_available");
+  }
+  if (forProof) return { session, payment, terms, total, currentStage };
+
+  const proof = await findProofEvidence(env, originalRef);
+  const pending = paymentChoiceState(paymentFields[PAYMENT_FIELDS.paymentStatus]) === "pending" &&
+    paymentChoiceState(paymentFields[PAYMENT_FIELDS.verificationStatus]) === "pending_review" &&
+    paymentChoiceState(paymentFields[PAYMENT_FIELDS.intentStatus]) === "pending_confirmation" &&
+    !text(paymentFields.fldHUvPn5CxK9i1Mq ?? paymentFields.provider_txn_id, 200) &&
+    !paymentFields[field(env.AT_PAYMENTS__RECEIPT_PHOTO, "fldjhGzMEoxnwIADW")]?.length &&
+    !paymentFields[field(env.AT_PAYMENTS__NEEDS_BILLING_REVIEW, "fld42LJQsJZgnbNnL")];
+  if (proof || !pending) throw choiceError("payment_choice_locked");
+
+  const summary = await readVerifiedSessionBalance(env, session);
+  if (summary.total_amount_thb !== total || summary.verified_paid_thb !== 0 ||
+      summary.credit_applied_thb !== 0 || summary.remaining_amount_thb !== total ||
+      summary.records.length !== 1 || summary.records[0]?.id !== payment.id) {
+    throw choiceError("payment_choice_locked");
+  }
+  return { session, payment, terms, total, currentStage };
+}
+
+// Proof intake keeps the original deposit token after the server-approved
+// upgrade. This read proves that the same canonical Public Payment was actually
+// changed to full; a browser-supplied `payment_stage=full` alone is never enough.
+export async function readOriginalCheckoutFullPayment(env, claims, paymentRef) {
+  return (await readCuratedCustomerPaymentChoice(env, claims, paymentRef, { forProof: true })).payment;
+}
+
+function customerChoiceAudit(note, choice) {
+  const marker = "[MMD Customer Payment Choice v1] ";
+  const lines = clean(note, 3500).split("\n").filter(line => !line.startsWith(marker));
+  return [...lines, marker + JSON.stringify({ choice, selected_at: new Date().toISOString() })].filter(Boolean).join("\n").slice(0, 4000);
+}
+
+async function patchCustomerPaymentChoice(env, payment, fields) {
+  const baseId = clean(env.AIRTABLE_BASE_ID, 100);
+  const tableId = clean(env.AIRTABLE_TABLE_PAYMENTS || "tblWGGJJOx5eBvBZJ", 100);
+  const apiKey = clean(env.AIRTABLE_API_KEY, 5000);
+  if (!baseId || !tableId || !apiKey) throw choiceError("payment_choice_unavailable", 503);
+  const url = `${AIRTABLE_API}/${baseId}/${encodeURIComponent(tableId)}/${encodeURIComponent(payment.id)}?returnFieldsByFieldId=true`;
+  const request = new Request(url, {
+    method: "PATCH",
+    headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+    body: JSON.stringify({ fields, typecast: false }),
+  });
+  const response = env.AIRTABLE_HTTP?.fetch ? await env.AIRTABLE_HTTP.fetch(request) : await fetch(request);
+  const data = await response.json().catch(() => null);
+  if (!response.ok || data?.id !== payment.id) throw choiceError("payment_choice_unavailable", 503);
+}
+
+export async function handleCustomerPaymentChoice(request, env = {}) {
+  if (request.method.toUpperCase() === "OPTIONS") {
+    return withCors(request, env, new Response(null, { status: 204 }));
+  }
+  if (request.method.toUpperCase() !== "POST") {
+    return withCors(request, env, json({ ok: false, error: "method_not_allowed" }, 405));
+  }
+  if (!isAllowedOrigin(request, env)) {
+    return withCors(request, env, json({ ok: false, error: "origin_not_allowed" }, 403));
+  }
+  const body = await request.json().catch(() => null);
+  const token = clean(body?.t || body?.token, 12000);
+  const choice = clean(body?.choice, 20).toLowerCase();
+  if (!body || typeof body !== "object" || Array.isArray(body) ||
+      Object.keys(body).sort().join(",") !== "choice,expected_role,t" ||
+      body.expected_role !== "customer" || !["options", "deposit", "full"].includes(choice)) {
+    return withCors(request, env, json({ ok: false, error: "invalid_payment_choice" }, 400));
+  }
+  try {
+    const claims = await verifyConfirmToken(env, token, { expectedRole: "customer" });
+    if (choice === "options") {
+      const context = await readCuratedCustomerPaymentChoice(env, claims, claims.payment_ref);
+      return withCors(request, env, json({
+        ok: true,
+        authority: "payments-worker",
+        schema: "customer_payment_choice_v1",
+        payment_ref: claims.payment_ref,
+        payment_stage: context.currentStage,
+        deposit_thb: context.terms.deposit_amount_thb,
+        full_thb: context.total,
+      }));
+    }
+    const result = await withPaymentEvidenceLock(env.PAYMENT_SLIP_EVIDENCE, claims.payment_ref, async () => {
+      const context = await readCuratedCustomerPaymentChoice(env, claims, claims.payment_ref);
+      const amount = choice === "full" ? context.total : context.terms.deposit_amount_thb;
+      if (context.currentStage === choice) {
+        return { ...context, amount, idempotent: true };
+      }
+      const fields = context.payment.fields || {};
+      await patchCustomerPaymentChoice(env, context.payment, {
+        [field(env.AT_PAYMENTS__AMOUNT, PAYMENT_FIELDS.amountThb)]: amount,
+        [PAYMENT_FIELDS.paymentStage]: choice,
+        [field(env.AT_PAYMENTS__PAYMENT_TYPE, "fldydUWHhqVLMkNSC")]: choice,
+        [field(env.AT_PAYMENTS__DEPOSIT_STATUS, "fldD0mQWTfdmyBAeT")]: choice === "deposit" ? "minimum_met" : null,
+        [PAYMENT_FIELDS.promptPayUrl]: null,
+        [field(env.AT_PAYMENTS__NOTES, "fldjsZIKoJPawlb2u")]: customerChoiceAudit(fields.fldjsZIKoJPawlb2u ?? fields.note ?? fields.notes, choice),
+      });
+      const fresh = await findPayment(env, claims.payment_ref, claims.session_id);
+      const freshFields = fresh?.fields || {};
+      if (!fresh?.id || fresh.id !== context.payment.id ||
+          normalizePaymentStage(freshFields[PAYMENT_FIELDS.paymentStage]) !== choice ||
+          numberOrNull(freshFields[PAYMENT_FIELDS.amountThb]) !== amount) {
+        throw choiceError("payment_choice_readback_failed", 503);
+      }
+      return { ...context, amount, idempotent: false };
+    });
+    return withCors(request, env, json({
+      ok: true,
+      authority: "payments-worker",
+      schema: "customer_payment_choice_v1",
+      session_id: claims.session_id,
+      payment_ref: claims.payment_ref,
+      choice,
+      payment_stage: choice,
+      amount_due_thb: result.amount,
+      idempotent: result.idempotent,
+    }));
+  } catch (error) {
+    return withCors(request, env, json({
+      ok: false,
+      error: clean(error?.message || "payment_choice_failed", 200),
+    }, errorStatus(error)));
+  }
+}
+
 async function findProofEvidence(env, paymentRef) {
   const ref = text(paymentRef, 200);
   if (!ref) return null;
@@ -691,7 +878,7 @@ function isProofEvidenceRecord(record) {
   ]).has(status);
 }
 
-async function findPayment(env, paymentRef, sessionId) {
+export async function findPayment(env, paymentRef, sessionId) {
   const ref = text(paymentRef, 200);
   const sid = text(sessionId, 200);
   if (!ref || !sid) return null;

@@ -22,6 +22,15 @@ routes = [
 | POST | `/v1/payments/notify` | Internal/admin payment notification | Requires internal auth, can mark paid/verified |
 | POST | `/v1/confirm/link` | Create customer/model confirmation links | Internal flow |
 | POST | `/v1/pay/slip/evidence` | Accept slip evidence from Payment Confirmation | Evidence-only, official verification still required |
+| POST | `/v1/confirm/payment-choice` | Switch an untouched agreed Public deposit to/from full payment | Signed customer token; server amount, evidence lock and verified read-back |
+
+## `POST /v1/confirm/payment-choice` — customer payment amount
+
+For a Public job with `curated_agreed_v1` and a positive agreed deposit, the customer may choose `deposit` or `full` before any proof or verified money exists. The request contains only `{t, expected_role: "customer", choice}`; no browser amount is accepted. The same original signed checkout is retained.
+
+Payment Confirmation uses `choice: "options"` to read the eligible deposit, full amount, current stage, and payment reference without changing the bill. After the customer selects an amount, it obtains the QR through Payment Instructions for that same reference.
+
+The handler verifies the canonical Session, public lane, immutable price snapshot, original Payment and empty verified ledger, then serializes with the payment evidence lock. It updates only the original pending Payment's amount/stage, clears any stale QR and records a bounded choice audit marker. Replays are idempotent, changing back remains possible before proof, and a verified full payment settles the work gate without creating a final invoice.
 
 ## Slip evidence route contract
 

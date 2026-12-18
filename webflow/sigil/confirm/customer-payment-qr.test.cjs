@@ -18,12 +18,51 @@ class Element {
   click(){return this.handlers.click?.();}
 }
 function nodes(root){return[root,...root.children.flatMap(nodes)];}
-function setup(){
-  const root=new Element('div');root.id='mmd-job-confirm-v16';const head=new Element('head');
+function setup(paymentPage=false){
+  const root=new Element('div');root.id=paymentPage?'mmd-payment-confirmation':'mmd-job-confirm-v16';const head=new Element('head');
   const env={document:{getElementById:id=>nodes(root).find(n=>n.id===id)||null,createElement:t=>new Element(t),head},location:{href:'https://mmdbkk.com/sigil/confirm/job-confirmation?t='+token},AbortController,setTimeout,clearTimeout,navigator:{clipboard:{writeText:async()=>{}}},fetch:async()=>({ok:true,json:async()=>fixture()})};
+  if(paymentPage)env.location.href=env.location.href.replace('job-confirmation','payment-confirmation');
   api.mount(env);const card=nodes(root).find(n=>n.id==='mmd-customer-payment-access');
   return {env,card,button:card.children.find(n=>n.tagName==='button'),amount:card.querySelector('[data-mmd-pay-amount]'),qr:card.querySelector('[data-mmd-pay-qr]'),bank:card.children.find(n=>n.tagName==='div')};
 }
+test('confirmation uses one signed link for both options and never keeps a stale QR',async()=>{
+  const h=setup(true), fold=h.card.parentNode;
+  const payFull=h.card.querySelector('[data-mmd-full-choice]');
+  assert.equal(payFull.hidden,true);
+  const calls=[];
+  let stage='deposit', fail=false;
+  h.env.fetch=async(url,init)=>{
+    const request=JSON.parse(init.body);
+    calls.push(request);
+    if(url.endsWith('/payment-choice')){
+      if(fail) return {ok:false,status:409};
+      if(request.choice!=='options') stage=request.choice;
+      return {ok:true,json:async()=>({ok:true,authority:'payments-worker',schema:'customer_payment_choice_v1',
+        payment_ref:'pay_fixture',payment_stage:stage,choice:request.choice,
+        deposit_thb:1000,full_thb:5000,amount_due_thb:stage==='full'?5000:1000})};
+    }
+    const amount=stage==='full'?5000:1000;
+    const data=fixture();data.stage=stage;data.amount_due_thb=amount;data.payment_ref='pay_fixture';
+    data.instructions.promptpay.qr_url='https://qr.example.invalid/'+amount+'.00.png';
+    return {ok:true,json:async()=>data};
+  };
+  fold.open=true;
+  await fold.handlers.toggle();
+  assert.match(payFull.textContent,/100%.*5,000/);
+  assert.match(h.button.textContent,/1,000/);
+  assert.equal(h.qr.hidden,true);
+  await h.button.click();
+  assert.match(h.qr.children[0].src,/1000\.00\.png$/);
+  const upgrade=payFull.click();
+  assert.equal(h.qr.hidden,true);
+  await upgrade;
+  assert.match(h.qr.children[0].src,/5000\.00\.png$/);
+  assert.deepEqual(calls[2],{t:token,expected_role:'customer',choice:'full'});
+  fail=true;
+  await h.button.click();
+  assert.equal(h.qr.hidden,true);
+  assert.equal(h.qr.children[0].src,undefined);
+});
 test('explicit reveal shows final 14,000 amount with server URL, bank and embedded-amount caption',async()=>{
   const h=setup();assert.equal(h.amount.hidden,true);assert.equal(h.qr.hidden,true);assert.equal(h.bank.hidden,true);
   await h.button.click();assert.equal(h.amount.hidden,false);assert.match(h.amount.textContent,/ยอดคงเหลือ.*14,000\.00/);assert.equal(h.qr.hidden,false);assert.equal(h.qr.children[0].src,fixture().instructions.promptpay.qr_url);assert.match(h.qr.children[1].textContent,/QR ระบุยอด/);assert.equal(h.qr.children.length,2);assert.equal(nodes(h.qr).some(n=>n.tagName==='a'),false);assert.equal(nodes(h.card).some(n=>n.textContent.includes(fixture().instructions.promptpay.qr_url)),false);assert.equal(h.bank.hidden,false);

@@ -1,0 +1,234 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createConfirmTokenRecord, signConfirmToken } from "./index.js";
+import { handleConfirmationDetails, handleCustomerPaymentChoice } from "./confirmation-details.js";
+import { handlePaymentInstructions } from "./payment-instructions-v1.js";
+import { handleConfirmApplyPromo } from "./confirmation-promo.js";
+import { memoryR2 } from "../shared/test/payment-memory-r2.mjs";
+
+const SESSION = "sess_customer_choice";
+const REF = "pay_customer_choice";
+const TOTAL = 4000;
+const DEPOSIT = 1500;
+const F = Object.freeze({
+  sessionId: "fldLTq2kZbyRv22IA",
+  sessionStatus: "fldmwuvOaiCFdzzRa",
+  amount: "fldhwC79ndbnEXSZz",
+  paymentRef: "fldojgjSQLaO0uQLX",
+  paymentStatus: "fldTY5lE6m0kQf72n",
+  lane: "fldzYGziqLqTQaoaK",
+  note: "fldEcDkF7CH9VixWM",
+});
+const P = Object.freeze({
+  ref: "fldOO6SY49iDw8VBZ",
+  sessionId: "fld2wdhBvc8xrV6y5",
+  amount: "fldvCSwrUW8OMAooS",
+  status: "fldEJ1hmm7KwWuI6q",
+  verification: "fldJ7a0Ube9F0bmRy",
+  intent: "fld04fr3bRJTohO6y",
+  stage: "fldrr9g8ZZjqAbdKQ",
+  type: "fldydUWHhqVLMkNSC",
+  promptPayUrl: "fld8DEjbUmrzMWcNg",
+  notes: "fldjsZIKoJPawlb2u",
+});
+
+async function harness() {
+  const pricing = {
+    deposit_policy: "curated_agreed_v1",
+    net_price_thb: TOTAL,
+    deposit_due_thb: DEPOSIT,
+    balance_due_when: "before_start",
+    balance_thb: TOTAL - DEPOSIT,
+  };
+  const session = { id: "recSessionChoice", fields: {
+    [F.sessionId]: SESSION,
+    [F.sessionStatus]: "Pending",
+    [F.amount]: TOTAL,
+    [F.paymentRef]: REF,
+    [F.paymentStatus]: "pending",
+    [F.lane]: "public_model",
+    [F.note]: `[MMD PUBLIC JOB v2] {"schema_version":"mmd_public_job_v2"}\n[SIGIL Pricing v1] ${JSON.stringify(pricing)}`,
+  } };
+  const payment = { id: "recPaymentChoice", fields: {
+    [P.ref]: REF,
+    [P.sessionId]: SESSION,
+    [P.amount]: DEPOSIT,
+    [P.status]: "Pending",
+    [P.verification]: "pending_review",
+    [P.intent]: "Pending Confirmation",
+    [P.stage]: "deposit",
+    [P.type]: "deposit",
+    [P.notes]: "synthetic payment choice test",
+  } };
+  const proofs = [];
+  const patches = [];
+  const kv = new Map();
+  const env = {
+    PAYMENT_CONFIRMATION_SIGNING_SECRET: "customer-payment-choice-test-only",
+    PAY_SESSIONS_KV: { async put(key, value) { kv.set(key, value); }, async get(key) { return kv.get(key) ?? null; } },
+    PAY_TOKEN_TTL_SECONDS: "3600",
+    ALLOWED_ORIGINS: "https://www.mmdbkk.com",
+    AIRTABLE_BASE_ID: "app_test",
+    AIRTABLE_API_KEY: "pat_test",
+    AIRTABLE_TABLE_SESSIONS: "sessions",
+    AIRTABLE_TABLE_PAYMENTS: "payments",
+    AIRTABLE_TABLE_PAYMENT_PROOFS: "proofs",
+    AIRTABLE_TABLE_PAYMENT_INSTRUCTIONS: "instructions",
+    PAYMENT_SLIP_EVIDENCE: memoryR2(),
+    AIRTABLE_HTTP: { async fetch(input, init) {
+      const request = input instanceof Request ? input : new Request(input,init);
+      const url = new URL(request.url);
+      const parts = decodeURIComponent(url.pathname).split("/").filter(Boolean);
+      const table = parts[2];
+      if (request.method === "GET") {
+        if (table === "sessions") return Response.json({ records: [session] });
+        if (table === "payments") return Response.json({ records: [payment] });
+        if (table === "proofs") return Response.json({ records: proofs });
+        if (table === "instructions") return Response.json({records:[{fields:{
+          Status:"active", "Instruction ID":"mmd_job_v1", Methods:["promptpay"],
+          "PromptPay Ref":"0899999999", "QR Strategy":"dynamic_amount",
+        }}]});
+      }
+      if (request.method === "PATCH" && table === "payments") {
+        const body = await request.json();
+        patches.push(body.fields);
+        Object.assign(payment.fields, body.fields);
+        return Response.json(payment);
+      }
+      return Response.json({ error: "unexpected_request" }, { status: 500 });
+    } },
+  };
+  const iat = Math.floor(Date.now() / 1000);
+  const claims = { kind: "customer_confirm", role: "customer", session_id: SESSION,
+    payment_ref: REF, payment_type: "deposit", iat, exp: iat + 3600 };
+  const token = await signConfirmToken(claims, env.PAYMENT_CONFIRMATION_SIGNING_SECRET);
+  await createConfirmTokenRecord(env, token, claims);
+  return { env, session, payment, proofs, patches, token };
+}
+
+test("confirmation shows 1,000 / 5,000 read-only, then issues the full QR even when balance would be due after work", async () => {
+  const h = await harness();
+  h.session.fields[F.amount] = 5000;
+  h.session.fields[F.note] = '[SIGIL Pricing v1] {"deposit_policy":"curated_agreed_v1","net_price_thb":5000,"full_price_thb":5000,"discount_thb":0,"deposit_due_thb":1000,"balance_due_when":"after_work","balance_thb":4000}';
+  h.payment.fields[P.amount] = 1000;
+  const choose = async choice => (await handleCustomerPaymentChoice(choiceRequest(h.token, choice), h.env)).json();
+  const options = await choose("options");
+  assert.deepEqual([options.deposit_thb, options.full_thb], [1000, 5000]);
+  assert.equal(h.patches.length, 0);
+  const selected = await choose("full");
+  assert.equal(selected.amount_due_thb, 5000);
+  const instructions = await handlePaymentInstructions(detailsRequest(h.token),h.env,
+    request => handleConfirmationDetails(request,h.env));
+  const qr = await instructions.json();
+  assert.equal(qr.available, true);
+  assert.equal(qr.payment_ref, REF);
+  assert.equal(qr.amount_due_thb, 5000);
+  assert.match(qr.instructions.promptpay.qr_url,/\/5000\.00\.png$/);
+  const promo = await handleConfirmApplyPromo(new Request("https://sigil.mmdbkk.com/v1/confirm/apply-promo", {
+    method:"POST",headers:{origin:"https://www.mmdbkk.com","content-type":"application/json"},
+    body:JSON.stringify({t:h.token,code:"TEST01"}),
+  }),h.env);
+  assert.equal((await promo.json()).error,"promo_only_on_deposit_stage");
+  h.proofs.push({id:"received",fields:{payment_ref:REF,status:"submitted"}});
+  const locked = await choose("options");
+  assert.equal(locked.error,"payment_choice_locked");
+  assert.equal(h.patches.length,1);
+});
+
+function choiceRequest(token, choice = "full", extra = {}) {
+  return new Request("https://sigil.mmdbkk.com/v1/confirm/payment-choice", {
+    method: "POST",
+    headers: { origin: "https://www.mmdbkk.com", "content-type": "application/json" },
+    body: JSON.stringify({ t: token, expected_role: "customer", choice, ...extra }),
+  });
+}
+
+function detailsRequest(token) {
+  return new Request("https://sigil.mmdbkk.com/v1/confirm/details", {
+    method: "POST",
+    headers: { origin: "https://www.mmdbkk.com", "content-type": "application/json" },
+    body: JSON.stringify({ t: token, expected_role: "customer" }),
+  });
+}
+
+test("Public customer chooses 100% and the same signed checkout reads the full canonical amount", async () => {
+  const h = await harness();
+  const response = await handleCustomerPaymentChoice(choiceRequest(h.token), h.env);
+  const body = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.equal(body.schema, "customer_payment_choice_v1");
+  assert.equal(body.choice, "full");
+  assert.equal(body.amount_due_thb, TOTAL);
+  assert.equal(h.payment.fields[P.amount], TOTAL);
+  assert.equal(h.payment.fields[P.stage], "full");
+  assert.equal(h.payment.fields[P.type], "full");
+  assert.equal(h.payment.fields[P.promptPayUrl], null);
+  assert.match(h.payment.fields[P.notes], /MMD Customer Payment Choice v1.*"choice":"full"/);
+  assert.equal(h.patches.length, 1);
+  assert.match(h.session.fields[F.note], /"deposit_due_thb":1500/, "the agreed price snapshot stays immutable");
+
+  const details = await (await handleConfirmationDetails(detailsRequest(h.token), h.env)).json();
+  assert.equal(details.payment.stage, "full");
+  assert.equal(details.payment.amount_due_thb, TOTAL);
+  assert.equal(details.pricing.balance_thb, TOTAL - DEPOSIT, "the original agreement remains visible as a snapshot");
+});
+
+test("customer can change back before proof and an identical retry does not write twice", async () => {
+  const h = await harness();
+  await handleCustomerPaymentChoice(choiceRequest(h.token), h.env);
+  const replay = await (await handleCustomerPaymentChoice(choiceRequest(h.token), h.env)).json();
+  assert.equal(replay.idempotent, true);
+  assert.equal(h.patches.length, 1);
+
+  const back = await (await handleCustomerPaymentChoice(choiceRequest(h.token, "deposit"), h.env)).json();
+  assert.equal(back.amount_due_thb, DEPOSIT);
+  assert.equal(back.idempotent, false);
+  assert.equal(h.payment.fields[P.amount], DEPOSIT);
+  assert.equal(h.payment.fields[P.stage], "deposit");
+  assert.equal(h.patches.length, 2);
+  const details = await (await handleConfirmationDetails(detailsRequest(h.token), h.env)).json();
+  assert.equal(details.payment.stage, "deposit");
+  assert.equal(details.payment.amount_due_thb, DEPOSIT);
+});
+
+test("browser cannot supply an amount or any other payment field", async () => {
+  const h = await harness();
+  for (const extra of [{ amount_thb: 1 }, { payment_stage: "full" }, { choice: "other" }]) {
+    const response = await handleCustomerPaymentChoice(choiceRequest(h.token, extra.choice || "full", extra), h.env);
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error, "invalid_payment_choice");
+  }
+  assert.equal(h.patches.length, 0);
+  assert.equal(h.payment.fields[P.amount], DEPOSIT);
+});
+
+test("choice is unavailable outside an agreed Public deposit", async () => {
+  for (const mutate of [
+    h => { h.session.fields[F.lane] = "private_model"; },
+    h => { h.session.fields[F.note] = "no curated agreement"; },
+    h => { h.session.fields[F.amount] = TOTAL + 500; },
+  ]) {
+    const h = await harness();
+    mutate(h);
+    const response = await handleCustomerPaymentChoice(choiceRequest(h.token), h.env);
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).error, "payment_choice_not_available");
+    assert.equal(h.patches.length, 0);
+  }
+});
+
+test("submitted proof or verified money locks the selected amount", async () => {
+  for (const state of ["proof", "verified"]) {
+    const h = await harness();
+    if (state === "proof") {
+      h.payment.fields[P.intent] = "evidence_received";
+      h.proofs.push({ id: "recProofChoice", fields: { payment_ref: REF, status: "pending" } });
+    } else {
+      Object.assign(h.payment.fields, { [P.status]: "Paid", [P.verification]: "verified", [P.amount]: TOTAL, [P.stage]: "full" });
+    }
+    const response = await handleCustomerPaymentChoice(choiceRequest(h.token), h.env);
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).error, "payment_choice_locked");
+    assert.equal(h.patches.length, 0);
+  }
+});
