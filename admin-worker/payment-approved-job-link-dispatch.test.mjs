@@ -144,6 +144,9 @@ test("deposit approval sends each confirmation URL to the correct verified LINE 
     assert.match(telegram.body.text, /ลิงก์โมเดล/);
     assert.match(telegram.body.text, /https:\/\/miniapp\.line\.me\/2010864854-N34SgCqq/);
     assert.match(telegram.body.text, /ส่งผิดคนไม่ได้/);
+    assert.match(telegram.body.text, /ลิงก์สำรอง \(เว็บ\)/);
+    assert.match(telegram.body.text, /job-confirmation\?t=member-secret/);
+    assert.match(telegram.body.text, /job-model\?t=model-secret/);
     assert.match(telegram.body.text, /Customer LINE: <b>sent<\/b>/);
     assert.match(telegram.body.text, /Model LINE: <b>sent<\/b>/);
     assert.match(telegram.body.text, /Customer Telegram: <b>sent<\/b>/);
