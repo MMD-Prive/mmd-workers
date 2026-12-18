@@ -164,6 +164,8 @@ export async function renewalClient(pilot=false){
       return;
     }
     const q=await call('renewal/offer');
+    if(q.status==='pending_verification')return stop('รอตรวจสอบยอดใช้บริการ 365 วันล่าสุด จึงยังไม่แสดงราคาครับ');
+    if(q.status==='signup_terms'&&Number.isSafeInteger(q.applicable_price_thb))return stop('ยอดใช้บริการยังไม่ถึงเกณฑ์ราคาต่ออายุ ใช้ราคาสมัครใหม่ '+new Intl.NumberFormat('th-TH').format(q.applicable_price_thb)+' บาท กรุณาติดต่อในแชต LINE ก่อนชำระครับ');
     if(q.schema!=='mmd_liff_renewal_offer_v1'||q.status!=='ready'||q.payment_available!==true||
       !['standard','premium'].includes(q.package_code)||!Number.isSafeInteger(q.amount_thb)||q.amount_thb<=0||
       ![q.current_expires_at,q.new_expires_at].every(v=>typeof v==='string'&&Number.isFinite(Date.parse(v)))||

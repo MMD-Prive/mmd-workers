@@ -136,9 +136,11 @@ async function readSession(request, env, links) {
   return link ? { link } : { error: 403 };
 }
 
-function renewalOffer(world, link) {
+function renewalOffer(world, link, env = {}) {
+  // The offer now needs the member's verified 365-day spend, read from the batch preload.
   return handleLiffRenewalCard(new Request(origin + renewal), {
     LIFF_RENEWAL_CARD_ENABLED: "true",
+    LIFF_IDENTITY_KV: env.LIFF_IDENTITY_KV, AIRTABLE_API_KEY: env.AIRTABLE_API_KEY, AIRTABLE_BASE_ID: env.AIRTABLE_BASE_ID,
     [RENEWAL_VERIFIED_SESSION]: { memberExists: true, memberId: link.memberId, lineUserId: link.lineSubject,
       memberProfile: { tier: world.tier, membership_status: world.state, membership_expires_at: world.expiresAt } },
   });
@@ -163,7 +165,7 @@ async function homeMembership(request, env) {
   if (!link) return fail(403);
   const member = await memberProfile(env, link);
   if (member.error) return fail(member.error);
-  const quote = await renewalOffer(member.world, link);
+  const quote = await renewalOffer(member.world, link, env);
   if (!quote.ok) return fail(503);
   const data = await quote.json();
   const offer = data.status === "ready" && data.payment_available === true;
@@ -183,7 +185,7 @@ async function realHomeMembership(request, env) {
   if (member.error) return fail(member.error);
   if (member.world.state === "none") return json({member: member.world, offer: null});
   const link = {lineSubject: body.value.lineSubject, memberId: member.memberId};
-  const quote = await renewalOffer(member.world, link);
+  const quote = await renewalOffer(member.world, link, env);
   if (!quote.ok) return fail(503);
   const data = await quote.json();
   const offer = data.status === "ready" && data.payment_available === true;
@@ -295,7 +297,7 @@ export default {
       }
       // Use the existing GET-only quote calculation with the private package
       // from this read, even if a newer public package exists on the account.
-      return await renewalOffer(world, session.link);
+      return await renewalOffer(world, session.link, env);
     } catch {
       return fail(503);
     }

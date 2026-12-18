@@ -181,6 +181,7 @@ function renewalView(offer, world) {
   page(7, 'ตรวจสิทธิ์ต่ออายุแล้วครับ', world);
   const panel = item(plans, 'div', '', 'panel');
   item(panel, 'b', (names[tier] || (world === 'public' ? String(offer.package_label || 'Membership') : 'Membership')) + ' · ' + (Number(offer.membership_years) || 1) + ' ปี');
+  if (Number.isFinite(offer.service_spend_365_thb)) item(panel, 'p', 'ยอดใช้บริการ 365 วันล่าสุด ' + baht(offer.service_spend_365_thb) + ' · ผ่านเกณฑ์ต่ออายุ');
   const rows = [
     ['เริ่มต่ออายุ', thaiDate(offer.renewal_starts_at)],
     ['ใช้ได้ถึง (ปัจจุบัน)', thaiDate(offer.current_expires_at)],
@@ -194,6 +195,26 @@ function renewalView(offer, world) {
   action('ดู MY STATUS', () => go('status'), offer.bonus_days || offer.bonus_months || offer.bonus_years ? 'secondary-action' : 'cta');
   action('กลับหน้าหลัก', home, 'secondary-action');
 }
+// Spend outcomes: the server decides; this only shows it. No payment control.
+function spendView(offer, world) {
+  const tier = String(offer.package_code || '').toLowerCase();
+  const signup = offer.status === 'signup_terms' && Number.isSafeInteger(offer.applicable_price_thb);
+  page(7, signup ? 'ยอดใช้บริการยังไม่ถึงเกณฑ์ราคาต่ออายุ ใช้ราคาและเงื่อนไขสมัครใหม่ครับ' : 'รอตรวจสอบยอดใช้บริการ จึงยังไม่แสดงราคาครับ', world);
+  const panel = item(plans, 'div', '', 'panel');
+  item(panel, 'b', (names[tier] || 'Membership') + (signup ? ' · ' + offer.membership_years + ' ปี' : ''));
+  const spend = offer.service_spend_365_thb;
+  const rows = [
+    ['ยอดใช้บริการ 365 วันล่าสุด', Number.isFinite(spend) ? baht(spend) : 'รอตรวจสอบ'],
+    ['ใช้ได้ถึง (ปัจจุบัน)', thaiDate(offer.current_expires_at)],
+    ['เริ่มใช้สิทธิ์ใหม่', signup ? thaiDate(offer.renewal_starts_at) : ''],
+    ['ใช้ได้ถึง (ใหม่)', signup ? thaiDate(offer.new_expires_at) : '']
+  ];
+  for (const [label, value] of rows) if (value) item(panel, 'p', label + ' ' + value);
+  if (signup) item(panel, 'strong', baht(offer.applicable_price_thb));
+  if (signup && offer.promotion_label) item(panel, 'p', String(offer.promotion_label));
+  action('ดู MY STATUS', () => go('status'));
+  action('กลับหน้าหลัก', home, 'secondary-action');
+}
 async function renewal() {
   let r;
   try { r = await getJson(CONFIG.renewalOfferEndpoint) } catch { throw Error('START_NETWORK') }
@@ -202,6 +223,7 @@ async function renewal() {
   const offer = r.body || {};
   const world = privateLevels.includes(String(offer.package_code || '').toLowerCase()) ? 'private' : 'public';
   if (r.ok && offer.ok === true && offer.status === 'ready' && Number.isSafeInteger(offer.amount_thb) && offer.amount_thb > 0) return renewalView(offer, world);
+  if (r.ok && offer.ok === true && (offer.status === 'pending_verification' || offer.status === 'signup_terms')) return spendView(offer, world);
   if (r.ok && offer.ok === true && offer.status === 'signup_instead') {
     page(7, 'สมาชิกหมดอายุเกิน 1 ปี นับเป็นการสมัครใหม่ครับ', world);
     action('สมัครสมาชิกใหม่', () => go('signup'));

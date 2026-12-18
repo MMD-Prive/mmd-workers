@@ -141,7 +141,7 @@ test("Red Card rejects browser identity authority and direct or generic issuer b
   assert.deepEqual(fx.writes, []);
 });
 
-test("linked signup uses signed checkout, captures evidence, and materializes one two-year entitlement through Admin", async () => {
+test("linked signup uses signed checkout, captures evidence, and keeps the two years for a payment made before the 365-day change", async () => {
   const fx = await fixture();
   const orig = globalThis.fetch;
   globalThis.fetch = fx.airtable;
@@ -149,7 +149,7 @@ test("linked signup uses signed checkout, captures evidence, and materializes on
     const first = await fx.checkout();
     const order = await first.json();
     assert.equal(first.status, 200, JSON.stringify(order));
-    assert.deepEqual([order.package.amount_thb, order.package.duration_days], [11499, 730]);
+    assert.deepEqual([order.package.amount_thb, order.package.duration_days], [11499, 365]);
     assert.equal(order.entitlement_granted, false);
     assert.deepEqual(fx.tables.payments[0].fields.Member, [memberRecordId]);
     assert.equal(fx.tables.entitlements.length, 0);

@@ -544,15 +544,15 @@ test("replaying a November six-month renewal preserves the original outcome with
 
 
 
-test("Red Card signup uses two calendar years including leap-day clamping", async () => {
+test("Red Card signup uses 365 days across a leap day", async () => {
   const h = harness({ packages: [] });
   const plan = await resolveWriteThroughPlan(h.env, {
     payment_ref: "PAY-RED-LEAP", amount_thb: 11499, member_email: EMAIL, package_code: "red_card",
   }, { paid_at: "2028-02-29T04:30:00.000Z" });
   assert.equal(plan.status, "ready");
   assert.equal(plan.action, "signup");
-  assert.equal(plan.proposed_expire_at, "2030-02-28T04:30:00.000Z");
-  assert.equal(plan.membership_term, "2_years");
+  assert.equal(plan.proposed_expire_at, "2029-02-28T04:30:00.000Z");
+  assert.equal(plan.membership_term, "1_year");
 });
 
 test("Red Card renewal extends active same-package expiry by two calendar years", async () => {
@@ -568,6 +568,22 @@ test("Red Card renewal extends active same-package expiry by two calendar years"
   assert.equal(plan.proposed_expire_at, "2030-02-28T04:30:00.000Z");
   assert.equal(plan.membership_term, "2_years");
 });
+
+for (const [paid_at, expire, term] of [
+  ["2026-12-16T16:59:59.000Z", "2028-12-16T16:59:59.000Z", "2_years"],
+  ["2026-12-16T17:00:00.000Z", "2027-12-16T17:00:00.000Z", "1_year"],
+  ["2028-02-29T04:30:00.000Z", "2029-02-28T04:30:00.000Z", "1_year"],
+]) {
+  test(`Red Card paid ${paid_at} is ${term}`, async () => {
+    const h = harness({ packages: [] });
+    const plan = await resolveWriteThroughPlan(h.env, {
+      payment_ref: "PAY-RED-TERM", amount_thb: 11499, member_email: EMAIL, package_code: "red_card",
+    }, { paid_at });
+    assert.equal(plan.status, "ready");
+    assert.equal(plan.proposed_expire_at, expire);
+    assert.equal(plan.membership_term, term);
+  });
+}
 
 test("Replaying a historical Red Card payment does not rewrite its entitlement", async () => {
   const existing = entitlement({

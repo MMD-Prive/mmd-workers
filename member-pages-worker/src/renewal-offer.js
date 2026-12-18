@@ -1,4 +1,5 @@
 import { currentPrivateMembershipPromotion, privateRenewalBaseYears, privateRenewalTiming, privateRenewalPriceEligible } from "../../shared/membership-promotion-policy.mjs";
+import { readMemberHistoryPreload } from "./member-history-preload.js";
 
 const PACKAGE_POLICY = Object.freeze({
   standard: Object.freeze({
@@ -22,10 +23,37 @@ export function canonicalRenewalPackageFromTier(value) {
   return "";
 }
 
-// Compatibility helper for the existing fixed-price renewal policy, not an
-// eligibility check. Retired spend-band prices must never be offered again.
-// The new 365-day threshold policy and below-threshold pricing need their own
-// verified-history integration; this cleanup does not approve either fallback.
+// Owner approved 2026-12-17: the renewal price needs this much verified service
+// spend (not membership fees) in the last 365 days. Below it, signup terms apply.
+export const PRIVATE_RENEWAL_POLICY = Object.freeze({
+  standard: Object.freeze({ min_spend_thb: 10000, signup_amount_thb: 1199, signup_years: 1 }),
+  premium: Object.freeze({ min_spend_thb: 20000, signup_amount_thb: 2999, signup_years: 2 }),
+});
+
+const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;
+
+// Unknown is never zero. Reaching the threshold is proven by the confirmed
+// events alone; falling short is only proven when the history is complete.
+export function evaluateRenewalSpend(packageCode, preload, { memberId = "" } = {}) {
+  const rule = PRIVATE_RENEWAL_POLICY[packageCode];
+  const unverified = { eligibility: "unverified", service_spend_365_thb: null };
+  const projection = preload?.available === true ? preload.projection : null;
+  if (!rule || !projection) return unverified;
+  const identity = projection.identity || {};
+  if (identity.member_linked !== true || identity.member_match_count !== 1
+    || !["ready", "contact_enrichment_pending"].includes(identity.state)
+    || (memberId && projection.member_id !== memberId)) return unverified;
+  const spend = projection.eligible_service_spend_365d_thb;
+  if (typeof spend !== "number" || !Number.isFinite(spend) || spend < 0
+    || projection.history_backfill_status === "blocked") return unverified;
+  if (spend >= rule.min_spend_thb) return { eligibility: "eligible", service_spend_365_thb: spend };
+  const complete = projection.history_backfill_status === "reconciled"
+    && count(projection.completed_service_count) > 0
+    && ["unresolved_history_reviews", "unqueued_legacy_history_count", "private_history_candidate_count",
+      "amount_anomaly_count", "missing_or_unverified_amount_count"].every(key => count(projection[key]) === 0);
+  return complete ? { eligibility: "below_threshold", service_spend_365_thb: spend } : unverified;
+}
+
 export function renewalPriceForSpend(packageCode, spendThb) {
   const code = String(packageCode || "").trim().toLowerCase();
   const policy = PACKAGE_POLICY[code];
@@ -62,7 +90,23 @@ export async function resolveCanonicalRenewalOffer(env = {}, session = {}, now =
   const lineUserId = canonicalLineId(session?.line_user_id);
   if (!lineUserId) return { status: "review_required", reason: "renewal_line_identity_required" };
 
-  return {status:"ready", ...renewalPriceForSpend(packageCode,0), service_spend_365_thb:null, ...term, price_rule:timing.active ? `active_advance_${packageCode}` : `expired_within_90_days_${packageCode}`, history_status:timing.active ? "not_required_for_advance" : "not_required_for_90_day_renewal", discount_verified:true,
+  const preload = await readMemberHistoryPreload(env, lineUserId, { now }).catch(() => null);
+  const spend = evaluateRenewalSpend(packageCode, preload, { memberId: session.member_id });
+  const current = { package_code: packageCode, package_label: PACKAGE_POLICY[packageCode].label };
+  if (spend.eligibility === "unverified") {
+    return { status: "pending_verification", reason: "renewal_service_spend_unverified", ...current, ...spend };
+  }
+  if (spend.eligibility === "below_threshold") {
+    const rule = PRIVATE_RENEWAL_POLICY[packageCode];
+    // Deliberately no amount_thb: nothing may turn this quote into a renewal intent.
+    return { status: "signup_terms", reason: "renewal_service_spend_below_threshold", ...current, ...spend,
+      applicable_price_thb: rule.signup_amount_thb, membership_years: rule.signup_years,
+      membership_start_at: timing.start_at,
+      promotion: currentPrivateMembershipPromotion({ package_code: packageCode, paid_at: now.toISOString(), action: "signup",
+        existing_member: true, prior_expire_at: session.member_profile.membership_expires_at }) };
+  }
+
+  return {status:"ready", ...renewalPriceForSpend(packageCode, spend.service_spend_365_thb), ...spend, ...term, price_rule:timing.active ? `active_advance_${packageCode}` : `expired_within_90_days_${packageCode}`, history_status:"verified", discount_verified:true,
     // Provisional bonus at quote time; payment writer re-evaluates canonical paid_at.
     promotion:currentPrivateMembershipPromotion({package_code:packageCode,paid_at:now.toISOString(),action:"renewal",existing_member:true,prior_expire_at:session.member_profile.membership_expires_at}),
     promotion_requires_verified_payment:true};

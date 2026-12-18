@@ -7,12 +7,12 @@ const session = (tier = 'standard', age = -1) => ({ memberExists:true, memberId:
 const env = {LIFF_RENEWAL_CARD_ENABLED:'true'};
 const req = (path='offer', init) => new Request('https://mmdbkk.com/member/api/liff/renewal/'+path,init);
 for (const [tier,price] of [['standard',1000],['premium',2500]]) {
-  for (const age of [-30,0,89,90]) test(`${tier} day ${age}: original price without spend evidence`,()=>{
+  for (const age of [-30,0,89,90]) test(`${tier} day ${age}: guard leaves the spend rule to the offer owner`,()=>{
     for (const history of [null,{serviceSpend365Thb:0},{state:'checking'}]) {
       const result=evaluateRenewalEligibility(session(tier,age),history,tier,now);
       assert.equal(result.state,'eligible'); assert.equal(result.amount_thb,price);
       assert.equal(result.pricing_policy,RENEWAL_PRICE_POLICY);
-      assert.equal(result.history_status,age<0?'not_required_for_advance':'not_required_for_90_day_renewal');
+      assert.equal(result.history_status,undefined);
     }
   });
   test(`${tier}: one millisecond past 90 days requires review regardless of spend`,()=>{
@@ -31,14 +31,14 @@ test('unknown expiry, package switch, blocked and protected tiers cannot bypass 
   }
   assert.equal(evaluateRenewalEligibility(session('vip'),null,'',now).state,'defer');
 });
-test('guard passes one verified identity without reading service history',async()=>{
+test('guard passes one verified identity and keeps the offer history status',async()=>{
   const member=session(); member.memberProfile.membership_expires_at=new Date(Date.now()+86400000).toISOString();
   let calls=0;
   const response=await withLiffRenewalEligibility(req(),env,async identity=>{
     calls++; assert.equal(identity,member);
-    return Response.json({ok:true,status:'ready',package_code:'standard',amount_thb:1000,payment_available:true,entitlement_granted:false});
-  },{readSession:async()=>member,readSpend:async()=>assert.fail('no spend requirement')});
-  assert.equal(calls,1); assert.equal((await response.json()).history_status,'not_required_for_advance');
+    return Response.json({ok:true,status:'ready',package_code:'standard',amount_thb:1000,payment_available:true,history_status:'verified',entitlement_granted:false});
+  },{readSession:async()=>member,readSpend:async()=>assert.fail('guard does not read spend')});
+  assert.equal(calls,1); assert.equal((await response.json()).history_status,'verified');
 });
 test('guard fails closed on read failures and read-only grace sessions',async()=>{
   for (const readSession of [async()=>{throw Error('offline')},async()=>({...session(),readGraceOnly:true})]) {

@@ -1,3 +1,4 @@
+import { withSpend } from "./fixtures/renewal-spend.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleLiffRenewalCard, isLiffRenewalCardPath, LIFF_RENEWAL_CARD_INTERNALS } from "../src/liff-renewal-card.js";
@@ -35,7 +36,7 @@ async function fixture({ tier = "Standard", expires, paymentUrl = "https://mmdbk
     } },
   };
   const headers = { origin: "https://mmdbkk.com", cookie: "__Host-mmd_liff_session=" + token, "content-type": "application/json" };
-  return { env, calls, kv, key, headers };
+  return { env: withSpend(env, { member_id: "mem_1" }), calls, kv, key, headers };
 }
 const future = () => new Date(Date.now() + 120 * 86400000).toISOString();
 const post = (fx, body) => handleLiffRenewalCard(new Request(BUY, { method: "POST", headers: fx.headers, body: JSON.stringify(body) }), fx.env);
@@ -253,3 +254,18 @@ test('foreign payment session id and missing payment reference fail closed',asyn
     assert.equal(JSON.parse(fx.kv.map.get(fx.key)).payment_ref,undefined);
   }
 });
+
+for (const [label, spend, status] of [["below threshold", { eligible_service_spend_365d_thb: 9999 }, "signup_terms"],
+  ["unverifiable spend", { history_backfill_status: "review_required", eligible_service_spend_365d_thb: 0 }, "pending_verification"]]) {
+  test(`${label}: offer has no renewal amount and purchase creates no payment intent`, async () => {
+    const fx = await fixture({ expires: future() });
+    withSpend(fx.env, { member_id: "mem_1", ...spend });
+    const offer = await (await get(fx)).json();
+    assert.equal(offer.status, status);
+    assert.equal(offer.payment_available, false);
+    assert.equal(offer.amount_thb, undefined);
+    assert.equal(offer.applicable_price_thb, status === "signup_terms" ? 1199 : undefined);
+    assert.equal((await post(fx, { package_code: "standard" })).status, 409);
+    assert.equal(fx.calls.length, 0);
+  });
+}

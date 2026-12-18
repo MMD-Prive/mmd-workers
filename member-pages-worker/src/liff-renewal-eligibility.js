@@ -26,18 +26,17 @@ export function evaluateRenewalEligibility(session, spend, requestedPackage = ""
   // Switching an active tier requires reviewed settlement semantics, not merely
   // replacing the current member tier in the quote. Do not downgrade benefits.
   if (selected !== current) return { ...base, state: "review", reason: "package_change_review" };
-  // Existing active members may prepay from their verified future expiry even
-  // when their service spend is below a spend-based renewal threshold.
-  // The existing offer owner still resolves the term, promotion and settlement.
+  // This guard only covers membership state and expiry windows. The offer owner
+  // applies the 365-day service spend rule before any price or payment intent.
   const timing = privateRenewalTiming(session.verifiedRenewalExpiry ?? session.memberProfile?.membership_expires_at, now);
   if (timing?.active && token(session.memberProfile?.membership_status) === "active") {
     return { ...base, state: "eligible", amount_thb: RULES[selected].amount,
       price_rule: `active_advance_${selected}`, renewal_starts_at: timing.start_at,
-      history_status: "not_required_for_advance", discount_verified: true };
+      discount_verified: true };
   }
   if (timing?.expired_within_90_days) return { ...base, state: "eligible", amount_thb: RULES[selected].amount,
     price_rule: `expired_within_90_days_${selected}`, renewal_starts_at: timing.start_at,
-    history_status: "not_required_for_90_day_renewal", discount_verified: true };
+    discount_verified: true };
   return { ...base, state: "review", reason: timing?.expiry_known
     ? "renewal_expired_over_90_days_review_required" : "canonical_expiry_required" };
 }
@@ -98,5 +97,5 @@ export async function withLiffRenewalEligibility(request, env, next, { readSessi
   headers.delete("content-length"); headers.delete("etag");
   headers.set("cache-control", "no-store"); headers.set("x-mmd-renewal-policy", RENEWAL_PRICE_POLICY);
   const { state, ...safe } = context;
-  return new Response(JSON.stringify({ ...payload, ...safe }), { status: response.status, headers });
+  return new Response(JSON.stringify({ ...safe, ...payload }), { status: response.status, headers });
 }

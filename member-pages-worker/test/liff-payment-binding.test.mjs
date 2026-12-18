@@ -1,3 +1,4 @@
+import { withSpend } from "./fixtures/renewal-spend.mjs";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
@@ -121,6 +122,7 @@ async function fixture({ upstreamUrl = "https://mmdbkk.com/sigil/pay?t=signed_to
       "set-cookie": `__Host-mmd_liff_session=${token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=900`,
     },
   });
+  withSpend(env);
   return { env, request, guardedResponse, key, kv, gateway, payment };
 }
 
@@ -175,7 +177,7 @@ describe("LIFF payments-worker binding", () => {
       payment_stage: "membership",
       amount: 2500,
       package_code: "premium",
-      notes: "source=line_liff;intent=renew;requested_stage=renewal;renewal_price_rule=expired_within_90_days_premium",
+      notes: "source=line_liff;intent=renew;requested_stage=renewal;renewal_price_rule=expired_within_90_days_premium;service_spend_365_thb=50000",
     });
 
     assert.equal(fx.gateway.upserts.length, 1);

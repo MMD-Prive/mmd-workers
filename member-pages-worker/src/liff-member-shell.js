@@ -1994,6 +1994,17 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
         document.getElementById("digital-needs-action").onclick = () => showView("package");
         needs.hidden = false;
       }
+    } else if (offer.status === "pending_verification") {
+      document.getElementById("renewal-title").textContent = "รอตรวจสอบสิทธิ์ต่ออายุ";
+      addRow("ใช้ได้ถึง (ปัจจุบัน)", renewalDate(offer.current_expires_at));
+      note.textContent = "ยังตรวจยอดใช้บริการ 365 วันล่าสุดไม่ได้ จึงยังไม่แสดงราคาครับ";
+    } else if (offer.status === "signup_terms" && Number.isInteger(offer.applicable_price_thb)) {
+      document.getElementById("renewal-title").textContent = "ใช้ราคาและเงื่อนไขสมัครใหม่";
+      addRow("ใช้ได้ถึง (ปัจจุบัน)", renewalDate(offer.current_expires_at));
+      addRow("ยอดใช้บริการ 365 วันล่าสุด", new Intl.NumberFormat("th-TH").format(offer.service_spend_365_thb) + " บาท");
+      addRow("ราคาสมัครใหม่", new Intl.NumberFormat("th-TH").format(offer.applicable_price_thb) + " บาท");
+      addRow("อายุสมาชิก", String(offer.membership_years) + " ปี");
+      note.textContent = "ยอดใช้บริการยังไม่ถึงเกณฑ์ราคาต่ออายุครับ กรุณาติดต่อในแชต LINE ก่อนชำระ";
     } else if (offer.status === "signup_instead") {
       document.getElementById("renewal-title").textContent = "สมัครสมาชิกใหม่";
       note.textContent = "สมาชิกหมดอายุเกิน 1 ปีนับเป็นการสมัครใหม่ครับ";

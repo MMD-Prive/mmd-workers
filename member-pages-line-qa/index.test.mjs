@@ -5,6 +5,7 @@ import worker, { QaMemberSession } from "./index.mjs";
 import { SESSION_SECONDS } from "./session.mjs";
 import auth from "../auth-worker/src/index.js";
 import records from "../auth-staging-airtable-fixtures-worker/src/index.mjs";
+import { withSpend } from "../member-pages-worker/test/fixtures/renewal-spend.mjs";
 import { createStagingEntry } from "../isolated-qa-staging-worker/staging-entry-test-harness.mjs";
 
 const origin = "https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev";
@@ -61,6 +62,7 @@ function harness(t) {
       assert.equal(req.url, "https://qa-auth.invalid/__internal/member-profile/read");
       return auth.fetch(req, authEnv);
     } } };
+  withSpend(env, {}, { [current.lineSubject]: current.memberId, [returning.lineSubject]: returning.memberId });
   const send = (path, options = {}, host = origin) => worker.fetch(new Request(host + path, options), env);
   const post = (extra = {}) => ({ method: "POST", headers: { Origin: origin, "Content-Type": "application/json" },
     body: JSON.stringify({ id_token: proof, liff_intent: "status", ...extra }) });
@@ -275,6 +277,7 @@ test("with the real reader on, Pay and Home agree when the member has no SĪGIL 
   Object.assign(h.env, {QA_PAY_REAL_PROFILE:"true", QA_REAL_MEMBER_READER_SECRET:secret,
     QA_HOME_MEMBERSHIP_SECRET:homeSecret,
     QA_REAL_MEMBER_READER:{fetch(req) { readerCalls++; return reader.fetch(req,readerEnv); }}});
+  withSpend(h.env, {}, { [h.current.lineSubject]: "synthetic-only" });
   delete h.env.QA_AUTH;
   delete h.env.QA_APPROVED_MEMBER_LINKS;
   const headers = h.headers(await h.login());
