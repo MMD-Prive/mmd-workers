@@ -444,8 +444,14 @@
   {
    "name": "member-pages-worker/src/renewal-offer.js",
    "source": "../member-pages-worker/src/renewal-offer.js",
-   "bytes": 3891,
-   "sha256": "32808a6f4ce3a9bda5f8a70c3f7db4fd997051c117a47c9289a997ed61088e35"
+   "bytes": 6710,
+   "sha256": "ecfada874fac2496b67150ebdb5964c6916591a1b9f61e7cd9c45191334de008"
+  },
+  {
+   "name": "member-pages-worker/src/member-history-preload.js",
+   "source": "../member-pages-worker/src/member-history-preload.js",
+   "bytes": 12935,
+   "sha256": "59cb3c2a40360aa8dd3e9ce166ffd1825f952e524cf324d435f33851f290b368"
   },
   {
    "name": "shared/membership-promotion-policy.mjs",
