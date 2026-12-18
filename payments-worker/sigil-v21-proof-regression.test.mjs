@@ -98,11 +98,26 @@ const scenarios = [
   { name: "missing canonical payment", noPayment: true, status: 409, error: "canonical_payment_not_found" },
   { name: "missing slip file", noFile: true, status: 400, error: "payment_proof_file_required" },
   { name: "valid customer slip", status: 200 },
+  { name: "customer-chosen full payment slip with the original deposit token", stage: "full", chosenFull: true, status: 200 },
 ];
 for (const scenario of scenarios) {
   test(`SIGIL V21 production review wrapper: ${scenario.name}`, async () => {
     const h = await fixture();
     if (scenario.noPayment) h.records.Payments.length = 0;
+    if (scenario.chosenFull) {
+      Object.assign(h.records.Payments[0].fields, {
+        payment_stage: "full", payment_type: "full", amount_thb: 15000,
+        fldrr9g8ZZjqAbdKQ: "full", fldydUWHhqVLMkNSC: "full", fldvCSwrUW8OMAooS: 15000,
+        fldEJ1hmm7KwWuI6q: "pending", fldJ7a0Ube9F0bmRy: "pending_review", fld04fr3bRJTohO6y: "Pending Confirmation",
+      });
+      Object.assign(h.records.Sessions[0].fields, {
+        fldzYGziqLqTQaoaK: "public_model", fldmwuvOaiCFdzzRa: "Pending",
+        fldEcDkF7CH9VixWM: "[SIGIL Pricing v1] " + JSON.stringify({
+          deposit_policy: "curated_agreed_v1", net_price_thb: 15000,
+          deposit_due_thb: 7500, balance_due_when: "before_start", balance_thb: 7500,
+        }),
+      });
+    }
     const moneyBefore = structuredClone({ payments: h.records.Payments, sessions: h.records.Sessions });
     const original = globalThis.fetch;
     const externalCalls = [];

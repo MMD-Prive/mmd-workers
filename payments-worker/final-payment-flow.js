@@ -161,7 +161,22 @@ export async function ensureFinalPaymentIntentUnlocked(env, sessionId, beforeCre
     };
   }
 
-  if (!(balance > 0)) throw httpError(409, "no_amount_due");
+  if (!(balance > 0)) {
+    const verifiedFull = summary.records.some(record => record.verified && record.stage === "full");
+    if (!verifiedFull) throw httpError(409, "no_amount_due");
+    if(!beforeCreate)await syncDerivedBalance(env, session.id, summary);
+    return {
+      schema: "final_payment_intent_v1",
+      activated: true,
+      idempotent: true,
+      session_id: sessionId,
+      payment_ref: null,
+      payment_stage: "full",
+      amount_due_thb: 0,
+      final_payment_confirmed: true,
+      already_paid_in_full: true,
+    };
+  }
   if(beforeCreate)await beforeCreate();
   const now = new Date().toISOString();
   const created = await createRecord(env, paymentsTable(env), {
@@ -196,6 +211,25 @@ export async function finalPaymentSnapshot(env, sessionId) {
   const paymentRef = await stablePaymentRef(sessionId, "final");
   const payment = await findPaymentByRef(env, paymentRef, true);
   if (!payment?.id) {
+    // A customer-chosen full payment settles the original Public checkout;
+    // there is no final intent to find or create. Only verified ledger money
+    // can confirm the work gate.
+    const session = await findSession(env, sessionId, true);
+    if (session?.id && readCuratedPaymentTerms(session.fields)) {
+      const summary = await readVerifiedSessionBalance(env, session);
+      const verifiedFull = summary.records.some(record => record.verified && record.stage === "full");
+      if (verifiedFull && summary.verified_paid_thb >= summary.total_amount_thb && summary.remaining_amount_thb <= 0) {
+        return {
+          schema: "final_payment_status_v1",
+          session_id: sessionId,
+          payment_ref: paymentRef,
+          payment_stage: "full",
+          intent_exists: false,
+          final_payment_confirmed: true,
+          final_payment_status: "final_payment_confirmed",
+        };
+      }
+    }
     return {
       schema: "final_payment_status_v1",
       session_id: sessionId,
