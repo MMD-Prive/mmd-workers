@@ -168,30 +168,52 @@ async function confirmed(data, world) {
   action('กลับหน้าหลัก', home);
   action('กลับไปเลือกแพ็กเกจ', restart(world), 'secondary-action');
 }
+// CARE BACK copy follows the owner-approved renewal wording (liff-renewal-view.js).
+// Bonus figures come only from the server offer; the year-end honour date is never shown.
+function bonusText(offer) {
+  return [offer.bonus_years && offer.bonus_years + ' ปี', offer.bonus_months && offer.bonus_months + ' เดือน', offer.bonus_days && offer.bonus_days + ' วัน'].filter(Boolean).join(' · ');
+}
+function careBackTerms(parent) {
+  item(parent, 'p', 'Premium ต่อ 1 ปี รับเพิ่มอีก 1 ปี · Standard ต่อ 1 ปี รับเพิ่ม 180 วัน เมื่อผ่านเงื่อนไข');
+  item(parent, 'p', 'ต่อล่วงหน้าได้ นับต่อจากวันหมดอายุเดิม วันที่เหลืออยู่ไม่หายไป');
+  item(parent, 'p', 'ราคาต่ออายุเท่าเดิม ไม่ต้องใช้ยอดบริการขั้นต่ำ');
+  item(parent, 'p', 'คูปองค่าบริการสูงสุด 10% แยกจากค่าสมัครและค่าต่ออายุสมาชิก');
+}
 function careBack(offer, world) {
   page(8, 'สิทธิ์ CARE BACK ที่มากับการต่ออายุนี้', world);
   const panel = item(plans, 'div', '', 'panel');
-  const bonus = [offer.bonus_years && offer.bonus_years + ' ปี', offer.bonus_months && offer.bonus_months + ' เดือน', offer.bonus_days && offer.bonus_days + ' วัน'].filter(Boolean);
-  item(panel, 'b', 'CARE BACK เพิ่ม ' + bonus.join(' · '));
+  item(panel, 'b', 'CARE BACK เพิ่ม ' + bonusText(offer));
   if (offer.new_expires_at) item(panel, 'p', 'ใช้ได้ถึง (หลังต่อ) ' + thaiDate(offer.new_expires_at));
+  const terms = item(plans, 'div', '', 'panel');
+  item(terms, 'b', 'เงื่อนไข CARE BACK');
+  careBackTerms(terms);
   action('กลับไปตรวจสิทธิ์ต่ออายุ', () => renewalView(offer, world));
 }
 function renewalView(offer, world) {
   const tier = String(offer.package_code || '').toLowerCase();
-  page(7, 'ตรวจสิทธิ์ต่ออายุแล้วครับ', world);
+  const years = Number(offer.membership_years) || 1;
+  const bonus = bonusText(offer);
+  page(7, bonus ? 'ต่ออายุรอบนี้ได้สิทธิ์ CARE BACK ครับ' : 'ตรวจสิทธิ์ต่ออายุแล้วครับ', world);
+  if (bonus) {
+    const promo = item(plans, 'div', '', 'panel');
+    item(promo, 'b', 'CARE BACK · ต่ออายุ ' + years + ' ปี รับเพิ่ม ' + bonus);
+    careBackTerms(promo);
+  }
   const panel = item(plans, 'div', '', 'panel');
-  item(panel, 'b', (names[tier] || (world === 'public' ? String(offer.package_label || 'Membership') : 'Membership')) + ' · ' + (Number(offer.membership_years) || 1) + ' ปี');
+  item(panel, 'b', (names[tier] || (world === 'public' ? String(offer.package_label || 'Membership') : 'Membership')) + ' · ' + years + ' ปี' + (bonus ? ' + ' + bonus : ''));
   const rows = [
+    bonus && ['ระยะต่ออายุพื้นฐาน', years + ' ปี'],
+    bonus && ['CARE BACK เพิ่ม', bonus],
     ['เริ่มต่ออายุ', thaiDate(offer.renewal_starts_at)],
     ['ใช้ได้ถึง (ปัจจุบัน)', thaiDate(offer.current_expires_at)],
     ['ใช้ได้ถึง (หลังต่อ)', thaiDate(offer.new_expires_at)]
-  ];
+  ].filter(Boolean);
   for (const [label, value] of rows) if (value) item(panel, 'p', label + ' ' + value);
   item(panel, 'strong', baht(offer.amount_thb));
-  if (offer.promotion_label) item(panel, 'p', String(offer.promotion_label));
+  if (offer.promotion_label && !bonus) item(panel, 'p', String(offer.promotion_label));
   item(plans, 'p', 'ระบบชำระเงินในหน้านี้ยังปิดอยู่ · ยังไม่มีการสร้างรายการชำระเงิน', 'note');
-  if (offer.bonus_days || offer.bonus_months || offer.bonus_years) action('ดูสิทธิ์ CARE BACK', () => careBack(offer, world));
-  action('ดู MY STATUS', () => go('status'), offer.bonus_days || offer.bonus_months || offer.bonus_years ? 'secondary-action' : 'cta');
+  if (bonus) action('ดูสิทธิ์ CARE BACK', () => careBack(offer, world));
+  action('ดู MY STATUS', () => go('status'), bonus ? 'secondary-action' : 'cta');
   action('กลับหน้าหลัก', home, 'secondary-action');
 }
 async function renewal() {

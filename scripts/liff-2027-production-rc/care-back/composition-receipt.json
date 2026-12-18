@@ -1,0 +1,219 @@
+{
+  "schema": "mmd.liff-2027.production-rc.signup22.v1",
+  "scope": "Signup, renewal and MY STATUS presentation port plus a read-only private catalog route. Payment OFF. No package, payment-intent or purchase calls.",
+  "worker": "member-pages-worker",
+  "baseline_version": "a0bbe6e6-7d27-4c4e-8679-cd0ea2afa812",
+  "module": "model-console-live-entrypoint.js",
+  "before_sha256": "f72f41cd5472aeaca76746d28a4053f16a22fa6fcbfb58a3eb2915d67247035a",
+  "after_sha256": "ce046fbf22b1fb74c3fcdaffa03908e3e9cab84bfd69631b7abb313e8284a961",
+  "inverse_sha256": "f72f41cd5472aeaca76746d28a4053f16a22fa6fcbfb58a3eb2915d67247035a",
+  "inverse_matches_before": true,
+  "before_bytes": 5488518,
+  "after_bytes": 6809271,
+  "insertion_bytes": 1320902,
+  "insertion_sha256": "3105b022920bed4d9b9edd1fa16247d3c2da2f3e5ce628e80e0f40eaf8fe48dd",
+  "insertions": [
+    {
+      "anchor": "head of handleLiffMemberShell (live /member/liff)",
+      "bytes": 1318383,
+      "sha256": "c8530fd52b3dc57b6f514f68d4dcba7dcbc2a6f0ddec263bd258fc4c551a462b"
+    },
+    {
+      "anchor": "head of worker.fetch (live member route)",
+      "bytes": 2519,
+      "sha256": "bca25692e6ddbc2f1838fd90373f11c28e18c7ceb228dd07cf35f56b937eceb3"
+    }
+  ],
+  "entry_views": {
+    "signup": "signup22",
+    "renew": "renew22",
+    "status": "status22"
+  },
+  "new_route": "GET /member/api/liff/private-membership/catalog (read-only; existing session, private signup rule and catalog reader)",
+  "endpoints_used": [
+    "POST /member/api/liff/start",
+    "GET /member/api/liff/public-membership/catalog",
+    "GET /member/api/liff/private-membership/catalog",
+    "GET /member/api/liff/renewal/offer",
+    "GET /api/member/app/membership"
+  ],
+  "cdn_heroes": {
+    "02-public": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b23a4f6bbaf6095bf54eb06_liff-2027-hero-02-public-membership.webp",
+    "03-private": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b1d007d58ed9e122b3f904a_bc-first-look-hima-261212.webp",
+    "04-public": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b2237e416319844ae248e56_exec-1a1f0968-96b5-4330-b314-3584c18f1e52.webp",
+    "07-private": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b1d410ee14c51c002a8bc72_bc-first-look-hiro-261212-v2.webp",
+    "08-public": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6abd6e9ff9c55894ff3cc3ed_Tell%20Boss.webp",
+    "08-private": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6abd6e9ff9c55894ff3cc3ed_Tell%20Boss.webp"
+  },
+  "assets": [
+    {
+      "name": "style.css",
+      "bytes": 21938,
+      "sha256": "bdfb18b208131b23eb8d116ae53bcb20fc8a48f78939d883af67d38332a5bd1d",
+      "source": "v316 style.css (font urls rewritten)"
+    },
+    {
+      "name": "mobile.css",
+      "bytes": 3396,
+      "sha256": "0387f91057a68e8325d59c0dcf0cfa703447aa6ad51aca0956ee4a38fb7227b3",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/fonts/line-seed-th-regular.woff2",
+      "bytes": 29740,
+      "sha256": "caf74c95ba957707253e40747d8364c937970df80551ab0766afc073d1fd90d6",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/fonts/line-seed-th-bold.woff2",
+      "bytes": 29260,
+      "sha256": "63a428a7989a73de4e908092717de3a70a2c128b7b01b35a3821f39db22a2003",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/fonts/NotoSansThai-Regular.ttf",
+      "bytes": 37744,
+      "sha256": "dfbd5ed0f1e68c3cbc51aa08f646d1ab0e68e7c4ceab70a69e465225ff701f93",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/fonts/NotoSansThai-Bold.ttf",
+      "bytes": 37788,
+      "sha256": "97bbc8ea98328325285f2f552228c7aac1db39d8f38f0096a61ba7df1f1f780e",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/fonts/outfit.woff2",
+      "bytes": 32292,
+      "sha256": "6c18d579fd87c3776be068b762cbc83fde3acb543d49eabd3ade842eb987e887",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/fonts/outfit-ext.woff2",
+      "bytes": 14808,
+      "sha256": "0f53d1c03b3918d744a843b5039001ee31695ca1e255e3914188df81beb461e9",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/fonts/playfair-display.woff2",
+      "bytes": 23048,
+      "sha256": "1e3429a2122b4171bf393c8de5c501820e17ca2074c498d7080e2326975d825c",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/fonts/playfair-display-ext.woff2",
+      "bytes": 12928,
+      "sha256": "30dee03523782294cd9b0d3ab46dfd3130c356cea831bf6cc8724e157f51846d",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/mmd-2027-champagne-gold.svg",
+      "bytes": 6803,
+      "sha256": "e795d2e7b8ee5ccc071bd1ad32aed08ddde3c00e000d4c0188d5a91acc0dcfa5",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/mmd-2027-white.svg",
+      "bytes": 6794,
+      "sha256": "695ead02579606bc7e8009c6d15e2148fbcafd6deba7991f7420cdfb740b57f9",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/sigil-logo.webp",
+      "bytes": 56486,
+      "sha256": "3ce6639f37a2c233921230ec0e9d1310d2a91df147229b8f20d743a6cf11402a",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/member.webp",
+      "bytes": 13964,
+      "sha256": "06839e145980c79575740439df1d3a6e8baab72fd15b4082eb5543aae7e2d623",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/hero/public-city.webp",
+      "bytes": 78154,
+      "sha256": "d5f5c474ad50133f4a5530dc6f8ca2411a86632543859c54cffc14712753e308",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/hero/public-host.webp",
+      "bytes": 196764,
+      "sha256": "df957426b75dd17be5210e0c85ad197eaf779d35679d248d0f1ed60b326fdf62",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/hero/private-signup.webp",
+      "bytes": 26646,
+      "sha256": "e7cf73494333d88e97e4ef90d2983c0b3b2f0c32b290c43ebaebab616cd6ab38",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/hero/public-lounge.webp",
+      "bytes": 3248,
+      "sha256": "60defb248c5ec1623140a1a328c57eb2a9419a37f95292a0e2ffcd053265db36",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/hero/private-verify.webp",
+      "bytes": 22354,
+      "sha256": "ed12329ad9333b2b4499d3a3efed993387ee9246a9da80d12f0180127e2a8eec",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/hero/public-welcome.webp",
+      "bytes": 54368,
+      "sha256": "6c535908d2059ec8792283047585f0a98f297a7716082cf25dda79d76cee3f15",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/hero/private-welcome.webp",
+      "bytes": 51628,
+      "sha256": "54c2e3ee6638ca88581fd9c98d152e6123b0c7b8281177d1ac3a0e5b87d67c8e",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/hero/public-recovery.webp",
+      "bytes": 4032,
+      "sha256": "86d2b4e29f2d3a9819aeba6552045f392347011364a5760ffca5ab563020f009",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/hero/private-recovery.webp",
+      "bytes": 43832,
+      "sha256": "614386162d9271fbe4b2b2e9092576d9bbc52fc241100a437a5faac511b5e357",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/hero/public-unavailable.webp",
+      "bytes": 28102,
+      "sha256": "17379bcf4f945b3fd6ed2fa76b4d16a222f526a55a2fffcb379a21e704587bd1",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/hero/private-smoke.webp",
+      "bytes": 2584,
+      "sha256": "2191f36fa4ff525960f2155d77d3f5e3433a5f4072e92f21cd21ce1066914905",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/hero/private-return.webp",
+      "bytes": 25272,
+      "sha256": "f308b0e2fafec50311cdf933ceee7c1168a88b50df38e1cea1568c428fe972c7",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/hero/care-back.webp",
+      "bytes": 51972,
+      "sha256": "db7e360343a6701f94942972d842a2528d0f186d3a6ec9a96d721746d2a440b5",
+      "source": "v316 art()"
+    },
+    {
+      "name": "assets/hero/black-card.webp",
+      "bytes": 46804,
+      "sha256": "1dbe458e04e3ff01c279eec0200843a6bc3fb18ec17455ab7afab32957190370",
+      "source": "v316 art()"
+    }
+  ],
+  "asset_total_bytes": 962749
+}
