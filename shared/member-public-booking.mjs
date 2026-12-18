@@ -10,7 +10,7 @@ export const PUBLIC_BOOKING_FORMATS = Object.freeze({
   other: 'อื่น ๆ',
 });
 
-export const PUBLIC_BOOKING_MINIMUM_BUDGET = 5000;
+export const PUBLIC_BOOKING_MINIMUM_BUDGET = 4000;
 
 export function readPublicBookingDetails(input) {
   const { public_format, duration_minutes, budget_thb } = input;
@@ -25,5 +25,5 @@ export function readPublicBookingDetails(input) {
 export function isSupportedPublicBookingLocationAndDuration(input) {
   const area = typeof input.area === 'string' ? input.area.trim().toLowerCase() : '';
   return ['bangkok', 'bkk', 'กรุงเทพมหานคร', 'กรุงเทพฯ', 'กรุงเทพ', 'กทม', 'กทม.'].includes(area) &&
-    Number.isSafeInteger(input.duration_minutes) && input.duration_minutes >= 180 && input.duration_minutes <= 300;
+    Number.isSafeInteger(input.duration_minutes) && input.duration_minutes >= 180;
 }
