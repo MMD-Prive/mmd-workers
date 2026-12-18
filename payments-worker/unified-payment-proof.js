@@ -4,7 +4,7 @@ import { resolvePersistedShopBrand, SHOP_BRANDS, shopPaymentThreads } from "../s
 import { classifyPaymentOpsRoute, membershipInferenceLabel, paymentPresentationLane } from "../shared/payment-intelligence.mjs";
 import { verifyConfirmToken } from "./index.js";
 import { withPaymentEvidenceLock } from "../shared/canonical-payment-evidence.mjs";
-import { inspectPaymentProof, paymentProofIdentity, paymentProofReviewUrl } from "../shared/payment-proof-precheck.mjs";
+import { inspectPaymentProof, paymentProofIdentity, paymentProofReviewUrl, unavailableProofPrecheck } from "../shared/payment-proof-precheck.mjs";
 import { dispatchPaymentNotification, drainPaymentNotifications } from "../shared/payment-notification-outbox.mjs";
 import { formulaValue } from "./lib/payment-primitives.js";
 import { webProofTelegramCaption, proofDocumentDisplayName, paymentProductOpsDetails } from "./proof-notification-caption.mjs";
@@ -570,6 +570,23 @@ async function deliverWebProofNotification(env, record, checkpoint) {
   return { ok: telegram.ok === true && audit.ok === true, result: { ...telegram, audit_persisted: audit.ok === true }, error: telegram.error_description || audit.error };
 }
 
+// The duplicate/identity precheck reads Airtable. It must never hold back the slip
+// notice: if the customer's request is cancelled while it runs, the notice would be
+// neither delivered nor queued. Past the deadline the notice goes out with an
+// "unavailable" precheck (money truth is unchanged; Official Verify is still required).
+export const PROOF_PRECHECK_DEADLINE_MS = 2500;
+export async function withinDeadline(work, ms, fallback) {
+  let timer;
+  try {
+    return await Promise.race([
+      Promise.resolve(work).catch(() => fallback()),
+      new Promise((resolve) => { timer = setTimeout(() => resolve(fallback()), ms); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function dispatchWebProofNotification(env, proof, { snapshot, sourcePage, jobContext, precheck } = {}) {
   const note = clean(proof.fields?.note, 6000);
   const storageKey = /(?:^|;\s*)r2_key=([^;]+)/.exec(note)?.[1] || "";
@@ -903,7 +920,11 @@ async function handleSlipEvidenceIntake(request, env, downstream) {
       const liffProofSync = proofBundle.snapshot.payment_stage === "membership"
         ? await syncLiffProofProjection(env, { ...created, fields: proofBundle.fields })
         : { status: "not_applicable" };
-      const precheck = await inspectPaymentProof(env, { ...created, fields: proofBundle.fields });
+      const precheck = await withinDeadline(
+        inspectPaymentProof(env, { ...created, fields: proofBundle.fields }),
+        PROOF_PRECHECK_DEADLINE_MS,
+        () => unavailableProofPrecheck(proofBundle.proofId),
+      );
       const delivery = await dispatchWebProofNotification(env, { ...created, fields: proofBundle.fields }, {
         snapshot: proofBundle.snapshot,
         sourcePage: source,
