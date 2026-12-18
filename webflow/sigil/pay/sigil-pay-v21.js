@@ -388,6 +388,7 @@
   function privatePaymentQr(url){
     var u=new URL(url);
     if(u.origin!=="https://promptpay.io")return url;
+    if(typeof qrcode!=="function")return url;
     var match=u.pathname.match(/^\/(\d{10}|\d{13})\/(\d{1,9}\.\d{2})\.png$/);
     if(!match)throw new Error("invalid_promptpay_qr");
     var ref=match[1],amount=match[2];
