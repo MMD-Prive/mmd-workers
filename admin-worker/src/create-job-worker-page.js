@@ -115,11 +115,25 @@ document.addEventListener('input',event=>{if(event.target.id==='availabilityAck'
 function visibility(){return document.querySelector('input[name="visibility"]:checked')?.value||''}
 function resetModel(){model=null;$('modelPicked').textContent='';$('models').replaceChildren();$('next3').disabled=true}
 function setStep(n){document.querySelectorAll('.step').forEach(s=>s.classList.toggle('hide',Number(s.dataset.step)!==n));document.querySelectorAll('[data-progress]').forEach(b=>{const i=Number(b.dataset.progress);b.classList.toggle('active',i===n);b.classList.toggle('done',i<n)});if(n===7)renderReview();window.scrollTo({top:0,behavior:'smooth'})}
-let bookingRead=0, importedFormat='';
+let bookingRead=0, importedFormat='', bookingAutofill={};
 function clearBookingSelection(){
   bookingRead++;
   if(importedFormat && $('publicFormat').value===importedFormat){$('publicFormat').value='';resetModel()}
-  importedFormat='';$('bookingSummary').textContent='';
+  for(const [id,value] of Object.entries(bookingAutofill))if($(id).value===value)$(id).value='';
+  bookingAutofill={};importedFormat='';$('bookingSummary').textContent='';
+}
+function fillBookingField(id,value){
+  if(typeof value!=='string')return;
+  $(id).value=value;bookingAutofill[id]=value;
+}
+function fillBookingDuration(minutes){
+  if(!Number.isSafeInteger(minutes)||minutes<=0)return;
+  const value=String(minutes),select=$('duration');
+  if(!Array.from(select.options).some(option=>option.value===value)){
+    const hours=Math.floor(minutes/60),rest=minutes%60;
+    select.add(new Option([hours?hours+' ชั่วโมง':'',rest?rest+' นาที':''].filter(Boolean).join(' '),value));
+  }
+  fillBookingField('duration',value);
 }
 $('showBookings').onclick=async()=>{
   clearBookingSelection();
@@ -148,7 +162,9 @@ $('loadBooking').onclick=async()=>{
     const data=await api('/internal/admin/jobs/create-job/public-request?'+new URLSearchParams({ref,client_id:selectedClient}));
     if(seq!==bookingRead || client?.client_id!==selectedClient || visibility()!=='public')return;
     $('publicFormat').value=data.work_type;importedFormat=data.work_type;resetModel();
-    $('bookingSummary').textContent=[data.model_name,data.work_type,data.duration_minutes+' นาที','งบประมาณของลูกค้า '+data.budget_thb.toLocaleString('th-TH')+' บาท','ตรวจหมวดก่อนดำเนินการต่อ'].join(' · ');
+    fillBookingField('date',data.date);fillBookingField('time',data.time);fillBookingDuration(data.duration_minutes);
+    fillBookingField('location',data.area);fillBookingField('note',data.note);
+    $('bookingSummary').textContent=[data.model_name,data.work_type,data.duration_minutes+' นาที','งบประมาณของลูกค้า '+data.budget_thb.toLocaleString('th-TH')+' บาท',data.date&&data.time?data.date+' '+data.time:'',data.area||'',data.note?'หมายเหตุจากลูกค้า: '+data.note:'','ตรวจข้อมูลก่อนดำเนินการต่อ'].filter(Boolean).join(' · ');
   }catch(error){if(seq===bookingRead)$('bookingSummary').textContent=error.message}
 };
 function validateScope(){const v=visibility();let error='';if(!v)error='เลือกก่อนว่างานนี้เป็น Private หรือ Public';else if(v==='private'&&(!$('ptype').value||!$('folder').value||!$('orientation').value))error='งาน Private ต้องเลือก PN/VIP, โฟลเดอร์สิทธิ์ และ Lane ลูกค้าให้ครบ';else if(selectedAddons().includes('other')&&!$('otherName').value.trim())error='กรอกชื่อบริการ Other';else if(v==='public'&&(!$('publicFormat').value||!$('publicFolder').value))error='งาน Public ต้องเลือกหมวดงานและชุดงานโมเดล';if(error){$('scopeNotice').textContent=error;$('scopeNotice').className='notice error';$('scopeNotice').classList.remove('hide');return false}$('scopeNotice').classList.add('hide');return true}

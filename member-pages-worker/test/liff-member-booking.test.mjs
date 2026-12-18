@@ -18,14 +18,14 @@ test('search, select, submit once and readback render customer-safe text; changi
  let posts=0;const f=fixture(async(path,init={},isCurrent)=>{
   assert.equal(isCurrent(),true);
   if(path.includes('/search'))return Response.json({ok:true,items:[{model_id:model,public_offers:fixtureOffers,display_name:'<script>fixture</script>'}]});
-  if(init.method==='POST'){posts++;const {public_format,duration_minutes,budget_thb}=JSON.parse(init.body);assert.deepEqual({public_format,duration_minutes,budget_thb},{public_format:'dining',duration_minutes:240,budget_thb:10000});return Response.json({ok:true,request_ref:'fixture_reference',status:'request_pending_admin_review'});}
+  if(init.method==='POST'){posts++;const {public_format,duration_minutes,budget_thb,date,time,area,note}=JSON.parse(init.body);assert.deepEqual({public_format,duration_minutes,budget_thb,date,time,area,note},{public_format:'dining',duration_minutes:240,budget_thb:10000,date:'2099-01-01',time:'18:00',area:'Bangkok',note:'Customer fixture note'});return Response.json({ok:true,request_ref:'fixture_reference',status:'request_pending_admin_review'});}
   return Response.json({ok:true,items:[{request_ref:'fixture_reference',date:'2099-01-01',time:'18:00',public_format:'dining',duration_minutes:240,budget_thb:10000}]});
  });
  try{
  const search=f.d.querySelector('[data-booking-search]');search.dispatchEvent(new f.dom.window.Event('submit',{cancelable:true}));await tick();
  assert.equal(f.d.querySelectorAll('script').length,0);f.d.querySelector('[data-booking-results] button').click();
  f.d.querySelector('[data-booking-change]').click();assert.equal(f.d.querySelector('[data-booking-details]').hidden,true);assert.equal(posts,0);
- f.d.querySelector('[data-booking-results] button').click();const details=f.d.querySelector('[data-booking-details]');Object.assign(details.elements.date,{value:'2099-01-01'});details.elements.time.value='18:00';details.elements.area.value='Bangkok';details.elements.public_format.value='dining';details.elements.public_format.dispatchEvent(new f.dom.window.Event('change'));details.elements.duration_minutes.value='240';details.elements.budget_thb.value='10000';
+ f.d.querySelector('[data-booking-results] button').click();const details=f.d.querySelector('[data-booking-details]');Object.assign(details.elements.date,{value:'2099-01-01'});details.elements.time.value='18:00';details.elements.area.value='Bangkok';details.elements.public_format.value='dining';details.elements.public_format.dispatchEvent(new f.dom.window.Event('change'));details.elements.duration_minutes.value='240';details.elements.budget_thb.value='10000';details.elements.note.value='Customer fixture note';
  details.dispatchEvent(new f.dom.window.Event('submit',{cancelable:true}));details.dispatchEvent(new f.dom.window.Event('submit',{cancelable:true}));await tick();await tick();
  assert.equal(posts,1);assert.match(f.d.querySelector('[data-booking-list]').textContent,/fixture_reference.*ร่วมมื้ออาหาร.*240 นาที.*10,000 บาท/);assert.match(f.d.querySelector('[data-booking-message]').textContent,/ยังไม่ใช่การยืนยันงาน/);
  }finally{f.dom.window.close();}
