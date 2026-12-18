@@ -570,8 +570,8 @@ test("Red Card renewal extends active same-package expiry by two calendar years"
 });
 
 for (const [paid_at, expire, term] of [
-  ["2026-12-18T16:59:59.000Z", "2028-12-18T16:59:59.000Z", "2_years"],
-  ["2026-12-18T17:00:00.000Z", "2027-12-18T17:00:00.000Z", "1_year"],
+  ["2026-12-31T16:59:59.000Z", "2028-12-31T16:59:59.000Z", "2_years"],
+  ["2026-12-31T17:00:00.000Z", "2027-12-31T17:00:00.000Z", "1_year"],
   ["2028-02-29T04:30:00.000Z", "2029-02-28T04:30:00.000Z", "1_year"],
 ]) {
   test(`Red Card paid ${paid_at} is ${term}`, async () => {
