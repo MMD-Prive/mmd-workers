@@ -5,6 +5,7 @@ import {
   handleCreateJobWorkerPage,
   isCreateJobWorkerPageRequest,
   paymentMiniAppUrl,
+  paymentConfirmationUrl,
   modelAvailabilityLabel,
 } from "../src/create-job-worker-page.js";
 
@@ -137,4 +138,28 @@ test("client search result without Client ID explains pending reconcile", async 
   const html = await handleCreateJobWorkerPage(new Request("https://mmdbkk.com/internal/admin/jobs/create-job")).text();
   assert.match(html, /ยังไม่มี Client ID · รอจับคู่ลูกค้าหลัก/);
   assert.match(html, /ยังไม่ผูกลูกค้าหลัก/);
+});
+
+test("Create Job adds a web fallback link to payment confirmation from the same token, without changing the LINE link", async () => {
+  assert.equal(
+    paymentConfirmationUrl("https://mmdbkk.com/sigil/pay?t=abc_DEF.123-xyz"),
+    "https://www.mmdbkk.com/sigil/confirm/payment-confirmation?t=abc_DEF.123-xyz",
+  );
+  for (const value of [
+    null,
+    "https://mmdbkk.com/pay/checkout?t=abc.def",
+    "https://evil.example/sigil/pay?t=abc.def",
+    "http://mmdbkk.com/sigil/pay?t=abc.def",
+    "https://mmdbkk.com/sigil/pay?t=abc.def&t=other",
+    "https://mmdbkk.com/sigil/pay?t=abc.def&client=other",
+    "https://mmdbkk.com/sigil/pay?t=not-signed",
+    "https://mmdbkk.com/sigil/pay?t=abc.def#frag",
+  ]) assert.equal(paymentConfirmationUrl(value), null);
+  const html = await handleCreateJobWorkerPage(
+    new Request("https://mmdbkk.com/internal/admin/jobs/create-job"),
+  ).text();
+  assert.match(html, /2010830159-0n1O3ANK/);
+  assert.match(html, /คัดลอก URL ชำระมัดจำผ่าน LINE/);
+  assert.match(html, /คัดลอก URL หน้าชำระบนเว็บ/);
+  assert.match(html, /sigil\/confirm\/payment-confirmation/);
 });
