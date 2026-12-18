@@ -184,15 +184,28 @@ test("deployment preserves service credentials and never reads or writes Kendo r
   for(const host of ["mmdbkk.com","www.mmdbkk.com"])assert.ok(workflow.includes(host+"/sigil/model/dashboard/partner-login*"));
 });
 
-test("Bridge jobs are confirmed by the model: no Partner confirmation or Dashboard action",async t=>{
+test("Bridge jobs are confirmed by the Partner, who sees the model rate and the Bridge terms",async t=>{
   const f=await fixture(t);
   f.session.fields.fldfqNBNKkmQdr6Fp=JSON.stringify({contract:"partner_agreement_v1",system:"bridge",commission_percent:10});
-  assert.equal(normalizePartnerSession(f.session,true).confirmation_allowed,false);
-  assert.equal(normalizePartnerSession(f.session,true).working_system,null);
-  assert.equal(normalizePartnerSession(f.session,true).agreement_system,"bridge");
-  assert.equal(normalizePartnerSession(f.session,true).bridge_commission_percent,10);
+  f.session.fields.fldEcDkF7CH9VixWM='[MMD SERVICE PRICING v1] {"version":1,"client_base_amount_thb":59000,"model_base_payout_thb":35000,"model_total_payout_thb":35000}';
+  const row=normalizePartnerSession(f.session,true);
+  assert.equal(row.confirmation_allowed,true);
+  assert.equal(row.working_system,"bridge");
+  assert.equal(row.agreement_system,"bridge");
+  assert.equal(row.bridge_commission_percent,10);
+  assert.equal(row.model_rate_thb,35000);
+  assert.equal(JSON.stringify(row).includes("59000"),false);
+  assert.equal(normalizePartnerSession(f.session,false).confirmation_allowed,false);
   const r=await worker.fetch(post("https://www.mmdbkk.com/v1/partner/jobs/action?t="+encodeURIComponent(f.token),{session_record_id:SESSION_ID,action:"confirm"}),f.env,{});
-  assert.equal(r.status,409);assert.equal((await r.json()).error.code,"model_confirms_this_job");assert.equal(f.writes.length,0);
+  assert.equal(r.status,200);assert.equal((await r.json()).status,"confirmed");
+  assert.equal(f.session.fields[F.confirmation],"confirmed");
+});
+
+test("a job with no Partner agreement cannot be confirmed from the Dashboard",async t=>{
+  const f=await fixture(t);
+  f.session.fields.fldfqNBNKkmQdr6Fp=JSON.stringify({contract:"partner_agreement_v1",system:"referral"});
+  const r=await worker.fetch(post("https://www.mmdbkk.com/v1/partner/jobs/action?t="+encodeURIComponent(f.token),{session_record_id:SESSION_ID,action:"confirm"}),f.env,{});
+  assert.equal(r.status,409);assert.equal((await r.json()).error.code,"partner_agreement_missing");assert.equal(f.writes.length,0);
 });
 
 test("Profit Share projection shows real figures only from the locked settlement snapshot",async t=>{
