@@ -163,3 +163,71 @@ test("Create Job adds a web fallback link to payment confirmation from the same 
   assert.match(html, /คัดลอก URL หน้าชำระบนเว็บ/);
   assert.match(html, /sigil\/confirm\/payment-confirmation/);
 });
+
+async function typeFirstPage() {
+  const { JSDOM } = await import('jsdom');
+  const calls = [], errors = [];
+  const html = await handleCreateJobWorkerPage(new Request('https://mmdbkk.com/internal/admin/jobs/create-job')).text();
+  const dom = new JSDOM(html, { url: 'https://mmdbkk.com/internal/admin/jobs/create-job', runScripts: 'dangerously', beforeParse(window) {
+    window.scrollTo = () => {};
+    window.addEventListener('error', event => errors.push(event.error));
+    window.fetch = async path => { calls.push(path); return Response.json({ items: [] }); };
+  } });
+  const document = dom.window.document;
+  const choose = value => {
+    const select = document.getElementById('initialVisibility');
+    select.value = value;
+    select.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+  };
+  return { dom, document, calls, errors, choose };
+}
+
+test('Console entry requires explicit type before any model search request', async () => {
+  const page = await typeFirstPage();
+  try {
+    assert.equal(page.document.getElementById('initialVisibility').value, '');
+    assert.ok(page.document.getElementById('initialDiscovery').classList.contains('hide'));
+    assert.equal(page.document.querySelector('input[name="visibility"]:checked'), null);
+    page.document.getElementById('initialModelQuery').value = 'Synthetic';
+    await page.document.getElementById('initialModelSearch').onclick();
+    assert.equal(page.calls.length, 0);
+    assert.equal(page.document.getElementById('initialModelNext').disabled, true);
+    assert.deepEqual(page.errors, []);
+  } finally { page.dom.window.close(); }
+});
+
+for (const type of ['public', 'private']) test('Console entry carries explicit '+type+' into discovery and later scope', async () => {
+  const page = await typeFirstPage();
+  try {
+    page.choose(type);
+    assert.equal(page.document.getElementById('initialDiscovery').classList.contains('hide'), false);
+    assert.equal(page.document.getElementById('initialPrivateScope').classList.contains('hide'), type !== 'private');
+    assert.equal(page.document.querySelector('input[name="visibility"]:checked').value, type);
+    assert.equal(page.document.getElementById(type+'Scope').classList.contains('hide'), false);
+    page.document.getElementById('initialModelQuery').value = 'Synthetic';
+    await page.document.getElementById('initialModelSearch').onclick();
+    const url = new URL(page.calls[0], 'https://mmdbkk.com');
+    assert.equal(url.searchParams.get('booking_visibility'), type);
+    assert.equal(url.searchParams.has('selected_access_folder'), type === 'private');
+    assert.equal(url.searchParams.has('customer_lane'), type === 'private');
+    assert.deepEqual(page.errors, []);
+  } finally { page.dom.window.close(); }
+});
+
+test('Changing the later type clears stale discovery and synchronizes the first choice', async () => {
+  const page = await typeFirstPage();
+  try {
+    page.choose('public');
+    page.document.getElementById('initialModelResults').textContent = 'Old public match';
+    page.document.getElementById('initialModelSources').textContent = 'Old source';
+    page.document.getElementById('initialModelNext').disabled = false;
+    const radio = page.document.querySelector('input[name="visibility"][value="private"]');
+    radio.checked = true; radio.dispatchEvent(new page.dom.window.Event('change', { bubbles: true }));
+    assert.equal(page.document.getElementById('initialVisibility').value, 'private');
+    assert.equal(page.document.getElementById('initialModelResults').textContent, '');
+    assert.equal(page.document.getElementById('initialModelSources').textContent, '');
+    assert.equal(page.document.getElementById('initialModelNext').disabled, true);
+    assert.equal(page.document.getElementById('initialPrivateScope').classList.contains('hide'), false);
+    assert.deepEqual(page.errors, []);
+  } finally { page.dom.window.close(); }
+});
