@@ -11,7 +11,7 @@ import { inspectEnvironment } from './admin-production-validation.mjs';
 
 // Reviewed 2026-12-19: active version and deployment of admin-worker.
 export const TARGET = Object.freeze({
-  worker: 'admin-worker', module: 'worker.js',
+  worker: 'admin-worker', module: 'admin-login-hero-worker.js',
   version: '3e914466-4a51-4e98-988f-bae30d7691e3', deployment: '0e500510-1476-4dd4-89be-b2201839e1de',
   message: 'My Partner link: jobs list, Create Job and Official Verify ops notice (#3752) on 3e914466',
 });
