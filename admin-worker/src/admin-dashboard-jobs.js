@@ -7,6 +7,7 @@ import { partnerJobLink, PARTNER_SOURCE_SNAPSHOT_FIELD } from "./partner-job-lin
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const DEFAULT_SESSIONS_TABLE_ID = "tblC98mKWbzmPuNzX";
+const CANONICAL_MODEL_LINK_FIELD = "fldrXQAyOMPCvbOaY";
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 50;
 const MAX_QUERY_LENGTH = 160;
@@ -72,7 +73,7 @@ export async function handleAdminDashboardJobsRequest(request, env, actor) {
     // Finance columns are additive: a failure here must never break the job list.
     let extrasById = {};
     try {
-      const extras = await airtableListAll(env, sessionsTable, [...Object.values(JOB_FINANCE_FIELD_IDS), PARTNER_SOURCE_SNAPSHOT_FIELD]);
+      const extras = await airtableListAll(env, sessionsTable, [...Object.values(JOB_FINANCE_FIELD_IDS), PARTNER_SOURCE_SNAPSHOT_FIELD, CANONICAL_MODEL_LINK_FIELD]);
       extrasById = Object.fromEntries(extras.map((record) => [record.id, record.fields || {}]));
     } catch (_) {
       extrasById = {};
@@ -191,6 +192,9 @@ export function projectJobs(records, now = new Date(), extrasById = {}) {
     const jobDate = normalizeDateOnly(jobDateSource) || normalizeDateOnly(scheduleSource);
     const dateLabel = jobDateLabel(jobDate || jobDateSource || scheduleSource);
     const timeOnly = timeLabel(startTimeSource);
+    const endTimeOnly = timeLabel(firstText(fields.end_time, fields["End Time"]));
+    const modelLinks = extrasById?.[record?.id]?.[CANONICAL_MODEL_LINK_FIELD] ?? fields["Canonical Model"];
+    const modelRecordId = Array.isArray(modelLinks) && modelLinks.length === 1 && /^rec[A-Za-z0-9]{14,24}$/.test(String(modelLinks[0])) ? modelLinks[0] : null;
     const when = compactJoin([dateLabel, timeOnly], " · ") || "ยังไม่มีวันเวลา";
     const detailQuery = new URLSearchParams(jobId ? { job_id: jobId } : { session_id: sessionId }).toString();
 
@@ -202,6 +206,8 @@ export function projectJobs(records, now = new Date(), extrasById = {}) {
       customer_view_href: /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(customerSessionId)
         ? `/my-mmd/?session_id=${encodeURIComponent(customerSessionId)}` : null,
       model_name: model,
+      model_cover_href: modelRecordId ? `/v1/admin/booking-models/${modelRecordId}/drive-cover` : null,
+      end_time_only: endTimeOnly,
       customer_name: customer,
       title: `${model} · ${customer}`,
       text: compactJoin([
