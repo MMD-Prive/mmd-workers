@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { webcrypto } from 'node:crypto';
-import { S,J,buildEdit,revision,handleOwnerJobEdit,projectJob } from './src/owner-job-edit.js';
+import { S,J,buildEdit,buildCustomerExpense,marker,revision,handleOwnerJobEdit,projectJob } from './src/owner-job-edit.js';
+import { customerBillingBreakdown } from '../payments-worker/confirmation-customer-presentation.js';
 import { JobEditJournal } from './src/owner-job-edit-coordinator.js';
 import { createCredentialBoundAdminSession } from './src/credential-bound-admin-session.js';
 import { renderOwnerJobEdit } from './src/owner-job-edit-page.js';
@@ -93,4 +94,28 @@ test('reopen wins and cancel with the pre-reopen revision cannot write', async (
   assert.equal((await result.json()).error, 'job_changed_reload');
   assert.deepEqual(h.calls, ['job', 'session']);
   assert.equal(h.memory.has('void:pending'), false);
+});
+
+test('owner adds a customer-only expense to a discounted job without touching paid deposit or partner',()=>{
+ const data=fixture(), original=59000,total=55000,paid=16500;
+ const terms={full_price_thb:original,net_price_thb:total,discount_thb:4000,deposit_due_thb:paid,deposit_requested_percent:30,deposit_policy:'private_model_v2',balance_thb:38500};
+ const service={client_base_amount_thb:original,client_total_amount_thb:total,addons:[{option:'live',client_amount_thb:0,model_payout_thb:0}],model_total_payout_thb:23000,discount:{amount_thb:4000}};
+ const markers='[MMD SERVICE PRICING v1] '+JSON.stringify(service)+'\n[SIGIL Pricing v1] '+JSON.stringify(terms)+'\n[SIGIL Partner Snapshot v1] {"agreement":"fixed"}';
+ data.balance=balance(total,paid);
+ Object.assign(data.session.fields,{[S.amount]:total,[S.payout]:23000,[S.deposit]:paid,[S.note]:markers,[S.notes]:markers,[S.partner]:'fixture-partner'});
+ Object.assign(data.job.fields,{[J.amount]:total,[J.note]:markers});
+ const req={session_id:sid,revision:'fixture',request_id:'expense_request_1234',reason:'เพิ่มอุปกรณ์ตามที่ลูกค้าขอ',model_id:oldId,amendment:'customer-equipment-expense',expense_thb:2000};
+ const plan=buildCustomerExpense(data,req,actor,'2026-12-19T16:33:00Z'), amended=marker(plan.sessionPatch[S.note],'SIGIL Pricing v1');
+ const breakdown=customerBillingBreakdown(amended,plan.amount,0,plan.pricing,'vip');
+ assert.deepEqual([plan.amount,plan.paid,plan.remaining,plan.payout],[57000,16500,40500,23000]);
+ assert.deepEqual([amended.discount_thb,amended.discount_basis_thb,amended.deposit_due_thb],[4000,59000,16500]);
+ for(const key of [S.payout,S.model,S.deposit,S.partner,S.source,S.ack,S.paymentRef])assert.equal(Object.hasOwn(plan.sessionPatch,key),false);
+ assert.ok(plan.sessionPatch[S.note].includes('[SIGIL Partner Snapshot v1] {"agreement":"fixed"}'));
+ assert.equal(plan.sessionPatch[S.customerAck],null);
+ assert.equal(breakdown.total_thb,57000);
+ assert.deepEqual(breakdown.service_items.at(-1),{label:'ค่าอุปกรณ์และของชำร่วย',amount_thb:2000});
+ assert.throws(()=>buildCustomerExpense(data,req,{role:'admin'}),/forbidden/);
+ assert.throws(()=>buildCustomerExpense(data,{...req,model_id:newId},actor),/job_changed_reload/);
+ data.session.fields[S.note]=plan.sessionPatch[S.note];
+ assert.throws(()=>buildCustomerExpense(data,req,actor),/expense_review_required/);
 });

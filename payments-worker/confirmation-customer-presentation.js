@@ -38,9 +38,12 @@ export function customerBillingBreakdown(pricing, totalValue, travelValue, servi
   const allowed = new Set(['mk', 'burn', 'kiss', 'live', 'group', 'gg', 'pk', 'other']);
   const addons = service.addons.map(a => ({ option: String(a.option || '').toLowerCase(), label: a.option === 'other' ? String(a.label || '').trim().slice(0, 40) : String(a.option || '').toUpperCase(), amount_thb: amount(a.client_amount_thb) }));
   if (addons.some(a => !allowed.has(a.option) || !a.label || a.amount_thb == null)) return billing;
-  const gross = base + addons.reduce((n, a) => n + a.amount_thb, 0);
+  const expenses = service.customer_expenses ?? [];
+  if (!Array.isArray(expenses) || expenses.length > 1 || expenses.some(e => e?.code !== 'equipment-souvenirs' || !(amount(e.amount_thb) > 0))) return billing;
+  const expenseRows = expenses.map(e => ({label:'ค่าอุปกรณ์และของชำร่วย',amount_thb:amount(e.amount_thb)}));
+  const gross = base + [...addons,...expenseRows].reduce((n, a) => n + a.amount_thb, 0);
   if (!priceValid || !(equal(gross, full) || (included && equal(gross + travel, full)))) return billing;
   const label = String(jobType || '').toUpperCase().split(/[:+,|\s]+/).find(x => ['PN', 'VIP'].includes(x)) || 'ค่าบริการ';
-  billing.service_items = [{ label, amount_thb: base }, ...addons.map(({label, amount_thb}) => ({label, amount_thb}))];
+  billing.service_items = [{ label, amount_thb: base }, ...addons.map(({label, amount_thb}) => ({label, amount_thb})), ...expenseRows];
   return billing;
 }
