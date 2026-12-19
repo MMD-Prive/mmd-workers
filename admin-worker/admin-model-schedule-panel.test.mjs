@@ -37,3 +37,19 @@ test('Admin panel uses authenticated jobs read and only permits its same-origin 
   assert.match(js,/credentials:'same-origin',cache:'no-store'/);
   assert.match(js,/pic.referrerPolicy='no-referrer'/);
 });
+
+
+test('Schedule persists outside the app root and clears on other routes', async()=>{
+  const root={observe:true}, body={prepend(v){v.parent=this}}, grid={items:[],append(v){this.items.push(v)},replaceChildren(){this.items=[]}}, status={}, form={elements:{model_q:{}},addEventListener(k,f){this.submit=f}};
+  const panel={hidden:false,querySelector(s){return {form,'[role=status]':status,'.ams-grid':grid}[s]},open:false};
+  const loc={pathname:'/internal/admin/jobs/all',search:'?model_q=EMs18'};let callback; let opts;
+  const make=(tag)=>({tag,children:[],append(...n){this.children.push(...n)},addEventListener(){},remove(){this.removed=true}});
+  const fake={location:loc,document:{body,createElement:make,getElementById(id){return id==='root'?root:panel}},URLSearchParams,MutationObserver:class {constructor(cb){callback=cb}observe(target){assert.equal(target,root)}},window:{addEventListener(){}},fetch:async (url,o)=>{opts=o;return {ok:true,json:async()=>({ok:true,jobs:[{job_id:'JOB-A',model_name:'EMs18',model_cover_href:'/v1/admin/booking-models/rec12345678901234/drive-cover'},{job_id:'JOB-B',model_name:'EMs18',model_cover_href:'/v1/admin/booking-models/rec12345678901234/drive-cover'},{job_id:'JOB-C',model_name:'EMs20'}]})}}};
+  vm.runInNewContext(adminModelSchedulePanel().split('<script data-mmd-admin-model-schedule="v1">')[1].split('</script>')[0],fake);
+  await new Promise(r=>setImmediate(r));
+  assert.equal(panel.parent,body); assert.equal(panel.open,true);assert.equal(grid.items.length,2);assert.equal(opts.credentials,'same-origin');
+  assert.ok(grid.items.every(card=>card.children[0].tag==='img'));assert.notEqual(grid.items[0].children[1].children.at(-1).href,grid.items[1].children[1].children.at(-1).href);
+  callback();assert.equal(panel.parent,body);assert.equal(grid.items.length,2);
+  loc.pathname='/internal/admin/jobs/create-job';callback();assert.equal(panel.hidden,true);assert.deepEqual(grid.items,[]);assert.equal(panel.open,false);
+  
+});
