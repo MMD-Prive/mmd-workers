@@ -1,14 +1,23 @@
 // LV Max: task-first presentation over the existing authenticated Partner contract.
 export const PARTNER_LVMAX_JS = String.raw`
   var lvOrder = [], lvRevision = null, lvOrderReady = false, lvOrderBusy = false, lvSortMode = false, lvHomeQuery = "";
+  function jobPortrait(job) {
+    var id=job.model_record_id;
+    var model=id && (state.data.models||[]).find(function(m){return m.model_record_id===id;});
+    if(!model)return '';
+    var cover=state.modelCoverUrls&&state.modelCoverUrls[id]||model.image_url;
+    return '<span class="lv-job-thumb" data-job-cover="'+esc(id)+'" aria-hidden="true">'+(cover?'<img src="'+esc(cover)+'" alt="" loading="lazy" referrerpolicy="no-referrer">':'<span>'+esc(String(model.display_name||job.model_name||'M').slice(0,1))+'</span>')+'</span>';
+  }
   function jobCard(job) {
     var when = job.start_at || job.date;
     var date = when ? new Date(when) : null;
     var valid = date && !isNaN(date.getTime());
     var dateLabel = valid ? date.toLocaleDateString('th-TH',{day:'numeric',month:'short',timeZone:'Asia/Bangkok'}) : 'รอยืนยันวัน';
     var timeLabel = valid && !/^\d{4}-\d{2}-\d{2}$/.test(when) ? date.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Bangkok'}) : 'รอยืนยันเวลา';
+    var end = job.end_at && !/^\d{4}-\d{2}-\d{2}$/.test(job.end_at) ? new Date(job.end_at) : null;
+    var endLabel = valid && !/^\d{4}-\d{2}-\d{2}$/.test(when) && end && end.getTime()>date.getTime() ? (dayKey(end)!==dayKey(date) ? end.toLocaleDateString('th-TH',{day:'numeric',month:'short',timeZone:'Asia/Bangkok'})+' ' : '') + end.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Bangkok'}) : '';
     var conflicts = conflictFor(job);
-    return '<details class="lv-job"><summary><span class="lv-job-date"><b>'+esc(dateLabel)+'</b><span>'+esc(timeLabel)+'</span></span><span class="lv-job-info"><strong>'+esc(job.model_name || 'รอยืนยันนายแบบ')+'</strong><span>'+esc(job.work_type || job.work_lane || 'รายละเอียดงาน')+'</span></span><span class="lv-job-location">'+esc(job.location || 'รอยืนยันจุดนัด')+'</span><span class="lv-job-state">'+esc(label(job.status))+'<span aria-hidden="true">↗</span></span></summary><div class="lv-job-detail">'+(conflicts.length?'<p class="pcr-collision">คิวชน '+conflicts.length+' รายการ · ตรวจตารางก่อนยืนยัน</p>':'')+detailedJobCard(job)+'</div></details>';
+    return '<details class="lv-job"><summary><span class="lv-job-date"><b>'+esc(dateLabel)+'</b><span>'+esc(timeLabel)+'</span>'+(endLabel?'<span class="lv-job-end">ถึง '+esc(endLabel)+'</span>':'')+'</span><span class="lv-job-person">'+jobPortrait(job)+'<span class="lv-job-info"><strong>'+esc(job.model_name || 'รอยืนยันนายแบบ')+'</strong><span>'+esc(job.work_type || job.work_lane || 'รายละเอียดงาน')+'</span></span></span><span class="lv-job-location">'+esc(job.location || 'รอยืนยันจุดนัด')+'</span><span class="lv-job-state">'+esc(label(job.status))+'<span aria-hidden="true">↗</span></span></summary><div class="lv-job-detail">'+(conflicts.length?'<p class="pcr-collision">คิวชน '+conflicts.length+' รายการ · ตรวจตารางก่อนยืนยัน</p>':'')+detailedJobCard(job)+'</div></details>';
   }
   function renderMissionJobs(jobs) {
     var now=Date.now(),day=dayKey(new Date()),finished=/^(declined|cancelled|canceled|completed|closed|expired|void)$/i;
@@ -335,6 +344,10 @@ body[data-mmd-partner-page="partner-dashboard"] .lv-job:first-of-type{border-col
 body[data-mmd-partner-page="partner-dashboard"] .lv-job-date{border-right:1px solid #ded1bf;padding-right:14px;display:grid;gap:4px;color:#705335;font-variant-numeric:tabular-nums}
 body[data-mmd-partner-page="partner-dashboard"] .lv-job-date b{font-size:16px;font-weight:600}
 body[data-mmd-partner-page="partner-dashboard"] .lv-job-date>span{font-size:14px}
+body[data-mmd-partner-page="partner-dashboard"] .lv-job-person{display:flex;align-items:center;gap:10px;min-width:0}
+body[data-mmd-partner-page="partner-dashboard"] .lv-job-thumb{display:grid;place-items:center;flex:0 0 38px;width:38px;height:46px;border-radius:8px;overflow:hidden;background:#e8dccb;color:#705335;font-weight:650}
+body[data-mmd-partner-page="partner-dashboard"] .lv-job-thumb img{width:100%;height:100%;object-fit:cover;object-position:center 24%;display:block}
+body[data-mmd-partner-page="partner-dashboard"] .lv-job-date .lv-job-end{line-height:1.25;overflow-wrap:anywhere}
 body[data-mmd-partner-page="partner-dashboard"] .lv-job-info{display:grid;min-width:0;gap:3px}
 body[data-mmd-partner-page="partner-dashboard"] .lv-job-info strong{font-size:18px;font-weight:600;color:#30241c}
 body[data-mmd-partner-page="partner-dashboard"] .lv-job-info>span{font-size:14px;color:#685a4c;overflow-wrap:anywhere}
