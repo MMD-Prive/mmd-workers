@@ -102,13 +102,13 @@ test('duplicate guard performs only GET reads and rejects before create',async()
  } finally {globalThis.fetch=original;}
 });
 
-async function readinessUi(api) {
+async function readinessUi(api,snapshot=body) {
  const html=await handleCreateJobWorkerPage(new Request('https://example.test/internal/admin/jobs/create-job')).text();
  const script=html.slice(html.indexOf('let readinessSequence='),html.indexOf('function visibility()'));
  const elements=new Map();
  const node=()=>({disabled:false,checked:false,children:[],classList:{toggle(){}},setAttribute(){},append(...children){this.children.push(...children);for(const child of children)if(child.id)elements.set(child.id,child)},after(child){elements.set(child.id,child)}});
  for(const id of ['create','review','grantBox','recheck'])elements.set(id,node());
- const context=vm.createContext({api,readPayload:()=>body,$:id=>elements.get(id),document:{createElement:node,createTextNode:text=>({text}),getElementById:id=>elements.get(id),addEventListener(){}}});
+ const context=vm.createContext({api,readPayload:()=>snapshot,$:id=>elements.get(id),document:{createElement:node,createTextNode:text=>({text}),getElementById:id=>elements.get(id),addEventListener(){}}});
  vm.runInContext(script,context);
  return {context,elements,check:()=>vm.runInContext('checkReadiness()',context)};
 }
@@ -162,4 +162,41 @@ test('browser cannot enable create on failed preflight or stale response',async(
  const pending=stale.check();vm.runInContext('readinessSequence++',stale.context);
  resolve({can_create:true,availability:'available'});
  assert.equal(await pending,false);assert.equal(stale.elements.get('create').disabled,true);
+});
+
+const partnerDraft={...body,model_source_choice:'partner',partner_attribution:{partner_record_id:'recPartner0000012',source_revision:'fixture-revision'}};
+
+test('authenticated owner saves Direct or Partner without waiting for model readiness',async()=>{
+ const owner={role:'owner'};
+ const live={readConflicts:async()=>[],checkAccess:async()=>({profile:{availableNow:false}}),checkWork:async()=>null,
+   resolvePartner:async(_,p)=>{assert.equal(p,partnerDraft);return {source_kind:'partner'};}};
+ for(const draft of [body,{...body,model_source_choice:'direct'},partnerDraft]){
+   const result=await checkJobReadiness({},draft,live,owner);
+   assert.equal(result.availability,'unknown');assert.equal(result.availability_ack_optional,true);assert.equal(result.can_create,true);
+ }
+ for(const actor of [null,{role:'customer'},{role:'system'},{id:'per',role:'admin'}]){
+   const draft={...body,role:'owner',created_by:'per',availability_ack_optional:true};
+   const result=await checkJobReadiness({},draft,live,actor);
+   assert.equal(result.availability_ack_optional,false);assert.equal(result.availability,'unknown');
+   const res=await handleJobPreflight(new Request('https://example.test',{method:'POST',body:JSON.stringify(draft)}),{},actor);
+   assert.equal(res.status,403);
+ }
+ const bad=await checkJobReadiness({},partnerDraft,{...live,resolvePartner:async()=>{throw Error('model_partner_source_changed');}},owner);
+ assert.equal(bad.can_create,false);assert.equal(bad.stage,'partner');
+});
+test('owner cannot skip clashes or explicitly unavailable model checks',async()=>{
+ const owner={role:'owner'};
+ const fail=()=>assert.fail('must not verify Partner before earlier checks');
+ const existing=await checkJobReadiness({},partnerDraft,{readConflicts:async()=>[job()],resolvePartner:fail},owner);
+ assert.equal(existing.state,'existing');assert.equal(existing.can_create,false);
+ const unavailable=await checkJobReadiness({},partnerDraft,{readConflicts:async()=>[],checkAccess:async()=>{throw Object.assign(Error(),{code:'private_model_unavailable'});},resolvePartner:fail},owner);
+ assert.equal(unavailable.code,'private_model_unavailable');assert.equal(unavailable.can_create,false);
+});
+test('unknown availability does not block Direct or Partner when authenticated preflight says optional',async()=>{
+ for (const draft of [{...body,model_source_choice:'direct'},partnerDraft]){
+   const accepted=await readinessUi(async()=>({can_create:true,availability:'unknown',availability_ack_optional:true}),draft);
+   assert.equal(await accepted.check(),true);assert.equal(accepted.elements.get('availabilityAck').checked,false);assert.equal(accepted.elements.get('create').disabled,false);
+   const missing=await readinessUi(async()=>({can_create:true,availability:'unknown'}),draft);
+   assert.equal(await missing.check(),false);assert.equal(missing.elements.get('create').disabled,true);
+ }
 });
