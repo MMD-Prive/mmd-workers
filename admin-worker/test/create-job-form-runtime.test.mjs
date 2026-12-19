@@ -8,7 +8,7 @@ const CLIENT = 'recCLIENT00000001', MODEL = 'recMODEL000000001';
 const VERIFIED_SOURCE = {ok:true,status:'verified',items:[{partner_record_id:'recPARTNER0000001',partner_name:'Fixture Partner',relationship_status:'verified',source_revision:'fixture-revision'}]};
 const DIRECT_SOURCE = {ok:true,status:'unknown',items:[]};
 const settle = async () => { for (let i=0;i<8;i++) await new Promise(resolve=>setImmediate(resolve)); };
-async function page({ create, preflight, sources=DIRECT_SOURCE, models, privateBackend=false, origin='https://mmdbkk.com' }={}) {
+async function page({ create, preflight, grant, sources=DIRECT_SOURCE, models, privateBackend=false, origin='https://mmdbkk.com' }={}) {
   const calls=[], errors=[];
   let outcome;
   const html=await handleCreateJobWorkerPage(new Request('https://mmdbkk.com/internal/admin/jobs/create-job')).text();
@@ -24,6 +24,7 @@ async function page({ create, preflight, sources=DIRECT_SOURCE, models, privateB
       }
       if(path.startsWith('/v1/admin/models/search?'))return Response.json({items:models||[{model_id:MODEL,model_name:'Mira',model_lookup_key:privateBackend?'private/standard/Mira':'public/travel/Mira',visibility:privateBackend?'private':'public',access_folder:privateBackend?'standard':'travel',availability_state:'unknown'}]});
       if(path==='/internal/admin/jobs/create-job/preflight')return Response.json(await (preflight?.(calls.at(-1).body)||{ok:true,can_create:true,message:'Synthetic readiness passed'}));
+      if(path==='/v1/admin/job/owner-grant'&&grant)return Response.json(await grant(calls.at(-1).body));
       if(path==='/v1/admin/job/create'){
         if(create)return create(calls.at(-1).body);
         outcome=await run(calls.at(-1).body,{privateJob:privateBackend});
@@ -345,4 +346,28 @@ for(const reselectSameModel of [false,true])test('a late source result cannot re
   await h.click('initialModelNext');
   assert.equal(h.d.querySelector('.step:not(.hide)').dataset.step,'1');
   assert.deepEqual(h.errors,[]);
+});
+
+test('owner may approve one exact model-first private draft and must still recheck before create',async t=>{
+  let granted=false;
+  const h=await page({privateBackend:true,preflight:()=>granted?{ok:true,can_create:true,availability:'available',message:'One-job grant matched'}:{ok:true,can_create:false,code:'AUTHORITATIVE_MEMBER_NOT_FOUND'},
+    grant:body=>{assert.equal(body.client_id,CLIENT);assert.equal(body.model.model_id,MODEL);assert.equal(body.model_source_choice,'direct');assert.equal(body.owner_grant_reason_code,'AUTHORITATIVE_MEMBER_NOT_FOUND');granted=true;return {grant_status:'pending'};}});
+  t.after(()=>h.dom.window.close());await h.completeNewForm({visibility:'private'});
+  assert.equal(h.$('create').disabled,true);
+  h.$('grantConfirm').click();await h.click('grant');
+  assert.equal(h.calls.filter(x=>x.path==='/v1/admin/job/owner-grant').length,1);
+  assert.equal(h.calls.filter(x=>x.path==='/v1/admin/job/create').length,0);
+  assert.equal(h.$('create').disabled,false);
+  assert.match(h.d.body.textContent,/One-job grant matched/);
+});
+
+test('model-first preview and changed draft never write owner grants',async t=>{
+  for(const origin of ['https://mmd-admin-console-3143-staging.malemodel-bkk.workers.dev','https://mmdbkk.com']){
+    const h=await page({origin,privateBackend:true,preflight:()=>({ok:true,can_create:false,code:'AUTHORITATIVE_MEMBER_NOT_FOUND'}),grant:()=>{assert.fail('Blocked path may not write an owner grant');}});
+    t.after(()=>h.dom.window.close());await h.completeNewForm({visibility:'private'});
+    if(origin==='https://mmdbkk.com')h.fill('amount','11000');
+    h.$('grantConfirm').click();await h.click('grant');
+    assert.equal(h.calls.filter(x=>x.path==='/v1/admin/job/owner-grant').length,0);
+    assert.equal(h.$('create').disabled,true);
+  }
 });
