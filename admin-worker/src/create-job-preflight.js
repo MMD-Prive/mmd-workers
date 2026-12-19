@@ -84,6 +84,8 @@ const READINESS_REASONS = Object.freeze({
   private_model_work_not_allowed: 'ระดับ PN/VIP ของโมเดลไม่รองรับงานที่เลือก',
   OWNER_JOB_GRANT_MISMATCH: 'สิทธิ์เฉพาะงานอนุมัติแล้ว แต่รายละเอียดงานปัจจุบันไม่ตรงกับรายการที่อนุมัติ',
   OWNER_JOB_GRANT_LOOKUP_INCONSISTENT: 'พบสิทธิ์เฉพาะงานที่ตรงกัน แต่ระบบตรวจสิทธิ์หลักยังไม่รับรายการนี้ กรุณาตรวจ Backend และ Access Log โดยไม่อนุมัติซ้ำ',
+  model_partner_relationship_not_verified: 'ยังยืนยันว่ารายการนี้รับงานผ่าน Partner ไม่ได้',
+  model_partner_source_changed: 'ข้อมูลต้นทาง Partner เปลี่ยน กรุณาเลือกต้นทางอีกครั้ง',
   readiness_unavailable: 'ระบบตรวจสอบสิทธิ์หรือโมเดลไม่พร้อม กรุณาตรวจ Backend ก่อนสร้างงาน',
 });
 const GRANT_ACCESS_ERRORS = new Set(['AUTHORITATIVE_MEMBER_NOT_FOUND','private_eligibility_blocked','private_folder_not_allowed']);
@@ -131,9 +133,20 @@ export async function checkJobReadiness(env, body, deps={}) {
         ? await blocked.clone().json().catch(()=>({})) : {};
       return readinessBlock(data?.error?.code || data?.error_code || 'private_model_work_not_allowed','model_work');
     }
+    let availabilityAckOptional = false;
+    if (!gate.profile.availableNow && body.model_source_choice === 'partner') {
+      try {
+        const partner = await (deps.resolvePartner || resolveChosenJobPartner)(env, body);
+        if (partner?.source_kind !== 'partner') return readinessBlock('model_partner_relationship_not_verified','partner');
+        availabilityAckOptional = true;
+      } catch (error) {
+        return readinessBlock(error?.code || error?.message,'partner');
+      }
+    }
     return {ok:true,can_create:true,state:'checked',membership:gate.ownerJobGrant?'one_job_grant':'eligible',
       availability:gate.profile.availableNow?'available':'unknown',
-      message:(gate.ownerJobGrant?'สิทธิ์เฉพาะงานตรงกับรายละเอียดนี้':'สิทธิ์ลูกค้าผ่าน')+' · ไม่พบคิวทับในระบบ · '+(gate.profile.availableNow?'โมเดลระบุว่าพร้อม':'โมเดลยังไม่แจ้งความพร้อม ต้องยืนยันวันเวลากับโมเดลก่อน')};
+      availability_ack_optional:availabilityAckOptional,
+      message:(gate.ownerJobGrant?'สิทธิ์เฉพาะงานตรงกับรายละเอียดนี้':'สิทธิ์ลูกค้าผ่าน')+' · ไม่พบคิวทับในระบบ · '+(gate.profile.availableNow?'โมเดลระบุว่าพร้อม':availabilityAckOptional?'งานผ่าน Partner ที่ยืนยันแล้ว · ยังไม่มีสถานะพร้อมจากโมเดล แต่ไม่ต้องรอ':'โมเดลยังไม่แจ้งความพร้อม ต้องยืนยันวันเวลากับโมเดลก่อน')};
   } catch(error) {
     return readinessBlock(error?.code,'model_work');
   }
