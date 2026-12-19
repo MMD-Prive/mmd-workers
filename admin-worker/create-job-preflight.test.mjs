@@ -124,10 +124,11 @@ test('approved one-job grant automatically rechecks without creating a job',asyn
     ['grantResult',{textContent:''}],
     ['create',{disabled:true}]
   ]);
-  let checks=0;const calls=[];const snapshot={client_id:body.client_id,model:body.model,job_date:body.job_date};
+  let checks=0;const calls=[];const snapshot={client_id:body.client_id,model:body.model,job_date:body.job_date,job_visibility:'private'};
   const ctx=vm.createContext({
     $:id=>nodes.get(id),readPayload:()=>({...snapshot}),JSON,
-    initialModelId:'',readinessSequence:0,readinessKey:'old',readinessResult:{can_create:false},
+    initialModelId:'',creationState:'idle',readinessSequence:0,readinessKey:JSON.stringify(snapshot),
+    readinessResult:{can_create:false,code:'AUTHORITATIVE_MEMBER_NOT_FOUND'},
     approvedOwnerGrantKey:'',show:()=>{},checkReadiness:async()=>{checks++;return false},
     api:async(path,opts)=>{calls.push({path,payload:JSON.parse(opts.body)});return {grant_status:'pending'}}
   });
