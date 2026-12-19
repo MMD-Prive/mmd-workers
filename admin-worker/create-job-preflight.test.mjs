@@ -102,13 +102,13 @@ test('duplicate guard performs only GET reads and rejects before create',async()
  } finally {globalThis.fetch=original;}
 });
 
-async function readinessUi(api) {
+async function readinessUi(api,snapshot=body) {
  const html=await handleCreateJobWorkerPage(new Request('https://example.test/internal/admin/jobs/create-job')).text();
  const script=html.slice(html.indexOf('let readinessSequence='),html.indexOf('function visibility()'));
  const elements=new Map();
  const node=()=>({disabled:false,checked:false,children:[],classList:{toggle(){}},setAttribute(){},append(...children){this.children.push(...children);for(const child of children)if(child.id)elements.set(child.id,child)},after(child){elements.set(child.id,child)}});
  for(const id of ['create','review','grantBox','recheck'])elements.set(id,node());
- const context=vm.createContext({api,readPayload:()=>body,$:id=>elements.get(id),document:{createElement:node,createTextNode:text=>({text}),getElementById:id=>elements.get(id),addEventListener(){}}});
+ const context=vm.createContext({api,readPayload:()=>snapshot,$:id=>elements.get(id),document:{createElement:node,createTextNode:text=>({text}),getElementById:id=>elements.get(id),addEventListener(){}}});
  vm.runInContext(script,context);
  return {context,elements,check:()=>vm.runInContext('checkReadiness()',context)};
 }
@@ -162,4 +162,31 @@ test('browser cannot enable create on failed preflight or stale response',async(
  const pending=stale.check();vm.runInContext('readinessSequence++',stale.context);
  resolve({can_create:true,availability:'available'});
  assert.equal(await pending,false);assert.equal(stale.elements.get('create').disabled,true);
+});
+
+const partnerDraft={...body,model_source_choice:'partner',partner_attribution:{partner_record_id:'recPartner0000012',source_revision:'fixture-revision'}};
+
+test('owner partner draft needs no readiness acknowledgement only after verified source and existing gates',async()=>{
+ const live={readConflicts:async()=>[],checkAccess:async()=>({profile:{availableNow:false}}),checkWork:async()=>null};
+ const ok=await checkJobReadiness({},partnerDraft,{...live,resolvePartner:async(_,p)=>{assert.equal(p,partnerDraft);return {source_kind:'partner'};}});
+ assert.equal(ok.availability,'unknown');assert.equal(ok.availability_ack_optional,true);assert.equal(ok.can_create,true);
+ const direct=await checkJobReadiness({},body,{...live,resolvePartner:()=>assert.fail('direct does not use Partner lookup')});
+ assert.equal(direct.availability_ack_optional,false);assert.equal(direct.availability,'unknown');
+ const bad=await checkJobReadiness({},partnerDraft,{...live,resolvePartner:async()=>{throw Error('model_partner_source_changed');}});
+ assert.equal(bad.can_create,false);assert.equal(bad.stage,'partner');
+});
+test('partner readiness never skips clashes or explicitly unavailable model checks',async()=>{
+ const fail=()=>assert.fail('must not grant optional availability before earlier checks');
+ const existing=await checkJobReadiness({},partnerDraft,{readConflicts:async()=>[job()],resolvePartner:fail});
+ assert.equal(existing.state,'existing');assert.equal(existing.can_create,false);
+ const unavailable=await checkJobReadiness({},partnerDraft,{readConflicts:async()=>[],checkAccess:async()=>{throw Object.assign(Error(),{code:'private_model_unavailable'});},resolvePartner:fail});
+ assert.equal(unavailable.code,'private_model_unavailable');assert.equal(unavailable.can_create,false);
+});
+test('unchecked partner option permits create only when owner preflight says optional',async()=>{
+ const accepted=await readinessUi(async()=>({can_create:true,availability:'unknown',availability_ack_optional:true}),partnerDraft);
+ assert.equal(await accepted.check(),true);assert.equal(accepted.elements.get('availabilityAck').checked,false);assert.equal(accepted.elements.get('create').disabled,false);
+ const missing=await readinessUi(async()=>({can_create:true,availability:'unknown'}),partnerDraft);
+ assert.equal(await missing.check(),false);assert.equal(missing.elements.get('create').disabled,true);
+ const direct=await readinessUi(async()=>({can_create:true,availability:'unknown',availability_ack_optional:true}),body);
+ assert.equal(await direct.check(),false);assert.equal(direct.elements.get('create').disabled,true);
 });
