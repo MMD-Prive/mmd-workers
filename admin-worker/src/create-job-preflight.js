@@ -100,7 +100,7 @@ function readinessBlock(code, stage, details = {}) {
       (fields.length ? ' · ข้อมูลที่ไม่ตรง: ' + fields.join(', ') : '') + ' · รหัส: ' + safe };
 }
 
-export async function checkJobReadiness(env, body, deps={}) {
+export async function checkJobReadiness(env, body, deps={}, actor=null) {
   let conflicts;
   try { conflicts = await (deps.readConflicts || readJobConflicts)(env,body); }
   catch { return {ok:true,can_create:false,state:'unknown',stage:'jobs',code:'job_check_unavailable',message:'ตรวจงานเดิมไม่ได้ · รหัส: job_check_unavailable กรุณาตรวจระบบก่อนสร้างงาน'}; }
@@ -133,12 +133,12 @@ export async function checkJobReadiness(env, body, deps={}) {
         ? await blocked.clone().json().catch(()=>({})) : {};
       return readinessBlock(data?.error?.code || data?.error_code || 'private_model_work_not_allowed','model_work');
     }
-    let availabilityAckOptional = false;
+    // Only the authenticated creator can make unknown availability informational.
+    const availabilityAckOptional = !gate.profile.availableNow && isOwnerActor(actor);
     if (!gate.profile.availableNow && body.model_source_choice === 'partner') {
       try {
         const partner = await (deps.resolvePartner || resolveChosenJobPartner)(env, body);
         if (partner?.source_kind !== 'partner') return readinessBlock('model_partner_relationship_not_verified','partner');
-        availabilityAckOptional = true;
       } catch (error) {
         return readinessBlock(error?.code || error?.message,'partner');
       }
@@ -146,7 +146,7 @@ export async function checkJobReadiness(env, body, deps={}) {
     return {ok:true,can_create:true,state:'checked',membership:gate.ownerJobGrant?'one_job_grant':'eligible',
       availability:gate.profile.availableNow?'available':'unknown',
       availability_ack_optional:availabilityAckOptional,
-      message:(gate.ownerJobGrant?'สิทธิ์เฉพาะงานตรงกับรายละเอียดนี้':'สิทธิ์ลูกค้าผ่าน')+' · ไม่พบคิวทับในระบบ · '+(gate.profile.availableNow?'โมเดลระบุว่าพร้อม':availabilityAckOptional?'งานผ่าน Partner ที่ยืนยันแล้ว · ยังไม่มีสถานะพร้อมจากโมเดล แต่ไม่ต้องรอ':'โมเดลยังไม่แจ้งความพร้อม ต้องยืนยันวันเวลากับโมเดลก่อน')};
+      message:(gate.ownerJobGrant?'สิทธิ์เฉพาะงานตรงกับรายละเอียดนี้':'สิทธิ์ลูกค้าผ่าน')+' · ไม่พบคิวทับในระบบ · '+(gate.profile.availableNow?'โมเดลระบุว่าพร้อม':availabilityAckOptional?'เจ้าของสร้างงานได้เลย · ไม่ต้องรอโมเดลแจ้งความพร้อม':'โมเดลยังไม่แจ้งความพร้อม ต้องยืนยันวันเวลากับโมเดลก่อน')};
   } catch(error) {
     return readinessBlock(error?.code,'model_work');
   }
@@ -157,7 +157,7 @@ export async function handleJobPreflight(request,env,actor) {
   const body = await request.json().catch(()=>null);
   if (!body) return json({ok:false,error:'invalid_body'},400);
   try {jobCheckInput(body);} catch {return json({ok:false,error:'job_check_input_required'},400);}
-  return json(await checkJobReadiness(env,body));
+  return json(await checkJobReadiness(env,body,{},actor));
 }
 
 export async function guardDuplicateJob(request,env,actor) {
