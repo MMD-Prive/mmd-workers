@@ -56,8 +56,17 @@ export function adminModelSchedulePanel() {
       status.textContent=jobs.length?'พบ '+jobs.length+' งาน · แยกการ์ดตามรหัสงาน':'ไม่พบคิวของนายแบบนี้';
     }catch(_){if(id===request)status.textContent='โหลดคิวไม่ได้ กรุณาลองอีกครั้ง';}
   }
-  function mount(){var main=document.querySelector('main');if(!main)return false;main.prepend(panel);return true;}
-  if(!mount()){var observer=new MutationObserver(function(){if(mount())observer.disconnect();});observer.observe(document.body,{childList:true,subtree:true});setTimeout(function(){observer.disconnect();},12000);}
+  // Keep this server-injected panel outside the React root so hydration and
+  // router-driven remounts cannot remove the panel or its loaded cards.
+  document.body.prepend(panel);
+  function syncRoute(){
+    var active=location.pathname.replace(/\/+$/,'')==='/internal/admin/jobs/all';
+    if(!active&&!panel.hidden){++request;grid.replaceChildren();status.textContent='';panel.open=false;}
+    panel.hidden=!active;
+  }
+  var app=document.getElementById('root');
+  if(app){new MutationObserver(syncRoute).observe(app,{childList:true,subtree:true});}
+  window.addEventListener('popstate',syncRoute);
   form.addEventListener('submit',function(event){event.preventDefault();load(input.value);});
   var selected=new URLSearchParams(location.search).get('model_q');
   if(selected){input.value=selected.slice(0,100);panel.open=true;load(input.value);}
