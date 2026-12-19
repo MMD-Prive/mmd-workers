@@ -1,4 +1,4 @@
-import { CURATED_DEPOSIT_POLICY, readCuratedPaymentTerms, validateCuratedPaymentTerms } from "../../shared/curated-payment-terms.mjs";
+import { CURATED_DEPOSIT_POLICY, isNoDepositPayBeforeStart, readCuratedPaymentTerms, validateCuratedPaymentTerms } from "../../shared/curated-payment-terms.mjs";
 import { validateModelWorkLane } from "../../shared/model-work-lane.mjs";
 import { privateThirtyPercentDeposit, privateDepositConfirmationPending, jobAcknowledgements } from "../../shared/sigil-deposit-start.mjs";
 import { readVerifiedSessionBalance } from "../../payments-worker/verified-session-balance.js";
@@ -3213,7 +3213,8 @@ async function applyModelSessionAction({ req, env, body, authContext, action, de
       return modelSessionJson({ ok: false, error: "payment_gate_not_ready" }, 503);
     }
   }
-  if (deferredCollection && ["start_travel", "mark_arrived", "start_work"].includes(action)) {
+  // Agreed no-deposit jobs are confirmed without a payment gate, so both sides must acknowledge first.
+  if ((deferredCollection || isNoDepositPayBeforeStart(curatedTerms)) && ["start_travel", "mark_arrived", "start_work"].includes(action)) {
     const ack = jobAcknowledgements(env, reread.session.fields);
     if (!Number.isFinite(ack.customer) || !Number.isFinite(ack.model)) {
       return modelSessionJson({ ok: false, error: "curated_confirmation_required" }, 409);
@@ -3230,7 +3231,8 @@ async function applyModelSessionAction({ req, env, body, authContext, action, de
       return modelSessionJson({ ok: false, error: "payment_gate_not_ready" }, 503);
     }
   }
-  if (action === "mark_arrived" && !deferredCollection) {
+  // A no-deposit pay-before-start job already has its full-payment link; the final-intent flow needs a verified deposit.
+  if (action === "mark_arrived" && !deferredCollection && !isNoDepositPayBeforeStart(curatedTerms)) {
     const activation = await activateFinalPaymentAfterArrival(env, currentSession);
     if (!activation.ok) return modelSessionJson({ ok: false, error: activation.error }, 503);
   }
@@ -6624,6 +6626,7 @@ async function createAdminJob(env, body) {
   // Confirmations for ordinary jobs are held until payment approval. An explicitly
   // agreed no-deposit job can be shared by the authenticated owner after Create Job.
   const noDeposit = curatedTerms?.deposit_amount_thb === 0;
+  const collectAfterWork = noDeposit && curatedTerms.balance_due_when === "after_work";
   assertConfirmationUrlPair(customer_confirmation_url, model_confirmation_url);
 
   let ownerJobGrantStatus = privateGate?.ownerJobGrant ? "reserved" : "not_used";
@@ -6648,7 +6651,7 @@ async function createAdminJob(env, body) {
       payment_type,
       deposit_amount_thb,
       balance_amount_thb,
-      ...(noDeposit ? { collection_after_work: true } : { customer_payment_url }),
+      ...(collectAfterWork ? { collection_after_work: true } : { customer_payment_url }),
       public_job: publicJob || undefined,
     });
     if (notification) notificationStatus = notification.ok && notification.data?.ok !== false ? "sent" : "failed";
@@ -6661,13 +6664,14 @@ async function createAdminJob(env, body) {
     session_id,
     payment_ref,
     ...(noDeposit ? { customer_confirmation_url, model_confirmation_url } : { customer_payment_url }),
+    ...(noDeposit && !collectAfterWork ? { customer_payment_url } : {}),
     ...(curatedTerms ? { curated_payment_terms: curatedTerms } : {}),
-    payment_dispatch_state: noDeposit ? "due_after_work" : "awaiting_payment_approval",
+    payment_dispatch_state: collectAfterWork ? "due_after_work" : noDeposit ? "due_before_start" : "awaiting_payment_approval",
     confirmation_release_state: noDeposit ? "agreed_no_deposit" : "held_until_payment_approved",
     notification_status: notificationStatus,
     owner_job_grant_status: ownerJobGrantStatus,
     payment_type,
-    amount_due_thb: noDeposit ? 0 : payment_type === "full" ? customerJobTotal : deposit_amount_thb,
+    amount_due_thb: collectAfterWork ? 0 : payment_type === "full" ? customerJobTotal : deposit_amount_thb,
     ...(publicJob ? { public_job: publicJob } : {}),
     ...(payment_type === "deposit" ? { ...(curatedTerms ? {} : { deposit_percent }), deposit_amount_thb } : {}),
     balance_amount_thb,

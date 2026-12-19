@@ -189,7 +189,6 @@ function curatedTermsFor(state){
   if(!raw&&balance_due_when==='before_start')return null;
   const deposit_amount_thb=raw?Number(raw):Math.min(state.net,Math.ceil(state.gross*DEPOSIT_PERCENT/100));
   if(!Number.isSafeInteger(deposit_amount_thb)||deposit_amount_thb<0||deposit_amount_thb>=state.net)throw Error('กรอกมัดจำเป็นจำนวนเต็มที่ต่ำกว่ายอดบริการหลังลด');
-  if(deposit_amount_thb===0&&balance_due_when!=='after_work')throw Error('มัดจำ 0 บาทใช้ได้เมื่อเลือกเก็บยอดตอนจบงาน');
   return {deposit_amount_thb,balance_due_when};
 }
 function depositFor(gross,net){

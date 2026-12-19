@@ -240,7 +240,7 @@ test('White Public details round-trip and retries do not create another booking'
  const {items}=await (await handleMemberBooking(request('a'),env,deps)).json();
  assert.equal(items.length,1);
  for(const [key,value] of Object.entries(fields))assert.equal(items[0][key],value);
- for(const bad of [{public_format:'pn'},{duration_minutes:0},{budget_thb:4999},{scope:'private'}]){
+ for(const bad of [{public_format:'pn'},{duration_minutes:0},{budget_thb:3999},{scope:'private'}]){
   const response=await handleMemberBooking(request('a','requests',{...payload,...bad}),env,deps);
   assert.equal(response.status,400);
   assert.equal((await response.json()).outcome,'not_started');
@@ -448,14 +448,14 @@ test('owner-selected historical customer quotes work without inventing model pay
 });
 
 for(const publicFormat of Object.keys(PUBLIC_BOOKING_FORMATS)){
- test(`Bangkok 3–5 hour policy ${publicFormat} is enforced before writing`,async()=>{
-  for(const minutes of [179,301,360]){
+ test(`Bangkok minimum 3 hour policy ${publicFormat} is enforced before writing`,async()=>{
+  for(const minutes of [150,179]){
    await fixture(async({env,deps,writes})=>{
     const response=await handleMemberBooking(request('a','requests',{...input(),public_format:publicFormat,duration_minutes:minutes}),env,deps);
     assert.equal(response.status,400);assert.equal((await response.json()).error,'public_booking_bangkok_3_to_5_hours');assert.equal(writes.length,0);
    });
   }
-  for(const minutes of [180,300]){
+  for(const minutes of [180,300,360,720]){
    await fixture(async({env,deps,writes})=>{
     env.MMD_PUBLIC_RATE_CATALOG=[{...registerRate,public_format:publicFormat,duration_minutes:minutes}];
     const response=await handleMemberBooking(request('a','requests',{...input(),public_format:publicFormat,duration_minutes:minutes}),env,deps);
