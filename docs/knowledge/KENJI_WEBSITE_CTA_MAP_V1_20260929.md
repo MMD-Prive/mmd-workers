@@ -4,6 +4,17 @@ Status: owner-authorized knowledge/runtime routing map
 Owner: Boss Per  
 Scope: customer-safe website CTA guidance for Kenji AI / Per Voice
 
+## Owner update — 2026-12-19
+
+| Customer intent | Official CTA |
+| --- | --- |
+| Public or Private signup | `https://liff.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup22` |
+| Renewal / CARE BACK renewal | `https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22` |
+| MY STATUS | `https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22` |
+| Black Card signup or information | `https://mmdbkk.com/blackcard/black-card` |
+
+Public and Private share one signup URL; choose the world inside LIFF. Public 690 THB / 1 year is not Private pricing. Black Card takes precedence over generic signup. Open LIFF in LINE to verify the account. Never assert account-specific price, eligibility, rights or status before verified display. Payment stays OFF in the 22 Scenes views; existing signed payment handoff is unchanged. These customer guidance CTAs supersede older signup and renewal navigation.
+
 ## Core rule
 
 Kenji may explain and route. A CTA click, page visit, form submit, slip upload, membership selection, TMIB browse action, or booking request never becomes payment, entitlement, availability, booking, approval, VIP/SVIP/Black Card, or private-access truth by itself.
@@ -21,7 +32,7 @@ Current server-owned catalog:
 | Red Card | 11,499 THB | 1 year | Highest Public MMD tier for more confidential options and special date/dining opportunities when available |
 
 Public Membership CTA:
-- select package: `/pay/membership`
+- select package: `https://liff.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup22`
 - exact backend-issued payment: `/pay/checkout?t=...`
 - TMIB discovery / companion preference exploration: `/tmib`
 
@@ -40,7 +51,7 @@ Browsing or indicating a preferred TMIB person does not confirm that person's av
 | Public Companion request | `/booking` |
 | TMIB discovery | `/tmib` |
 | TMIB stories | `/tmib/stories` |
-| Public Membership | `/pay/membership` |
+| Public Membership | `https://liff.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup22` |
 | Customer rules | `/rules/customer` |
 | Explicit access/identity gate only | `/public/access` |
 
@@ -56,9 +67,9 @@ Do not send a known online member back through a new-customer welcome/login flow
 
 ## LINE / MY MMD
 
-Direct LINE status stays in the Worker-rendered LIFF Digital Home:
+Direct LINE MY STATUS uses the dedicated LIFF view:
 
-`https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status`
+`https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22`
 
 The separate web MY MMD presentation remains available:
 - `/my-mmd/`
@@ -79,12 +90,12 @@ Direct `intent=status` traffic must not be automatically handed to the separate 
 ## Payment
 
 Public Membership / TMIB:
-- selection/intake → `/pay/membership` or the relevant TMIB flow
+- membership signup → `https://liff.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup22` or the relevant TMIB flow
 - exact signed payment/proof → `/pay/checkout?t=...`
 
 Private Membership / service:
-- selection/intake → `/sigil/member/membership`
-- renewal → `/sigil/member/membership?source=line&intent=renew`
+- membership signup → `https://liff.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup22`
+- renewal → `https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22`
 - exact signed payment/proof → `/sigil/pay?t=...`
 
 Payment status/navigation:
@@ -104,11 +115,11 @@ Do not emit these as fresh/default CTAs:
 | Intent | CTA |
 | --- | --- |
 | SIGIL/private entry | `/sigil/start` |
-| Private Standard/Premium membership | `/sigil/member/membership` |
-| Private renewal | `/sigil/member/membership?source=line&intent=renew` |
+| Private Standard/Premium membership | `https://liff.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup22` |
+| Private renewal | `https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22` |
 | Private booking | `/sigil/booking` |
 | Private care/recovery | `/sigil/recovery` |
-| Black Card information | `/blackcard/black-card` |
+| Black Card signup / information | `https://mmdbkk.com/blackcard/black-card` |
 | Exact private/service payment | backend-issued `/sigil/pay?t=...` only |
 
 Black Card information is not approval or eligibility.
@@ -152,6 +163,8 @@ Use `/sigil/recovery`, not stale `/recovery`, for new customer guidance.
 
 ## CARE BACK
 
+- membership renewal → `https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22`
+
 - main → `/promotion/6-years-care-back`
 - Wish → `/promotion/6-years-care-back/wish`
 - coupon continuation/wallet → `/my-mmd/coupons`
@@ -172,7 +185,7 @@ Do not dump this whole route map unless the customer explicitly asks for choices
 3. add one short boundary only when needed.
 
 Examples:
-- "สมัคร Public ได้ที่นี่ครับ https://mmdbkk.com/pay/membership"
+- "สมัคร Public ได้ที่นี่ครับ https://liff.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup22"
 - "ถ้าอยากดูหนุ่ม TMIB ก่อน กดนี่ได้เลยครับ https://mmdbkk.com/tmib"
 - "ถ้าอยากให้ MMD ช่วยคัดให้ เปิด /find ได้เลยครับ"
-- "ถ้าเป็น Private renewal ใช้หน้านี้ครับ /sigil/member/membership?source=line&intent=renew"
+- "ถ้าเป็น Private renewal ใช้หน้านี้ครับ https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22"
