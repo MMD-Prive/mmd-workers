@@ -15,7 +15,6 @@ test("Money Control task entrance is limited to its existing GET/HEAD page", () 
   assert.equal(isMoneyControlWorkerHomeRequest("/v1/admin/payments/review", "GET"), false);
 });
 
-test("Worker page is private, uses only approved font assets, and states the operator payment boundary", async () => {
 test("Worker page keeps evidence private and loads only approved brand fonts", async () => {
   const response = handleMoneyControlWorkerHome(new Request("https://mmdbkk.com/internal/admin/payments"));
   assert.equal(response.status, 200);
@@ -42,13 +41,6 @@ test("Worker page keeps evidence private and loads only approved brand fonts", a
   assert.match(html, /เปิดตรวจ/);
   assert.match(html, /Proof ID ที่ระบุไม่อยู่ในคิว/);
   assert.doesNotMatch(html, /\.innerHTML\s*=/);
-  const fontUrls = [...html.matchAll(/https?:\/\/[^"\s)]+/g)].map(m => m[0]);
-  assert.deepEqual(fontUrls, [
-    "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6a619dd598baf067153fd1cc_LINESeedSansTH_W_Rg.woff2",
-    "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6a619dd4dc8d84b48cc84959_LINESeedSansTH_W_Bd.woff2",
-  ]);
-  assert.match(response.headers.get("content-security-policy"), /font-src https:\/\/cdn\.prod\.website-files\.com;/);
-  assert.doesNotMatch(html, /<iframe\b/i);
   const fontUrls = [...html.matchAll(/https?:\/\/[^"\s)]+/g)].map(match => match[0]);
   assert.deepEqual(fontUrls, [
     "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6a619dd598baf067153fd1cc_LINESeedSansTH_W_Rg.woff2",
@@ -158,7 +150,7 @@ test("HEAD returns headers without a page body", async () => {
   assert.equal(await response.text(), "");
 });
 
-async function sessionUI(payload, code = 200) {
+async function sessionUI(payload, code = 200, query = '?session_id=sess_old') {
   const elements = new Map(), calls = [];
   class Element {
     constructor(){this.children=[];this.dataset={};this.listeners={};this.value='';this.hidden=false;this.textContent='';}
@@ -169,7 +161,7 @@ async function sessionUI(payload, code = 200) {
   const document={getElementById(id){if(!elements.has(id))elements.set(id,new Element());return elements.get(id)},createElement(){return new Element()}};
   const html=await handleMoneyControlWorkerHome(new Request('https://mmdbkk.com/internal/admin/payments')).text();
   for(const match of html.matchAll(/id="([^"]+)"/g))document.getElementById(match[1]);
-  vm.runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],{document,URL,Date,Set,FormData,Option:class extends Element{constructor(label,value){super();this.value=value}},location:{href:'https://mmdbkk.com/internal/admin/payments?session_id=sess_old',origin:'https://mmdbkk.com'},fetch:async(url,options)=>{calls.push({url,options});return {ok:code===200,status:code,json:async()=>payload}},addEventListener(){}});
+  vm.runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],{document,URL,Date,Set,FormData,Option:class extends Element{constructor(label,value){super();this.value=value}},location:{href:'https://mmdbkk.com/internal/admin/payments'+query,origin:'https://mmdbkk.com'},fetch:async(url,options)=>{calls.push({url,options});return {ok:code===200,status:code,json:async()=>String(url).includes('view=recent_jobs')?{ok:true,jobs:payload.jobs}:payload}},addEventListener(){}});
   await new Promise(resolve=>setTimeout(resolve,0));
   return {elements,calls};
 }
@@ -203,4 +195,29 @@ test('upload preserves job context and uses existing authenticated intake withou
   assert.equal(post.options.body.get('session_id'),'sess_old');
   assert.equal(post.options.body.get('payment_stage'),'deposit');
   assert.equal(f.calls.filter(c=>c.options.method==='POST').length,1);
+});
+
+test('mixed inbox keeps equal amounts as suggestions and isolates customer conflicts',async()=>{
+  const payment={state:'waiting_proof',has_evidence:false,payment_stage:'deposit',payment_ref:'p',expected_amount_thb:3000};
+  const jobs=['A','B','C'].map(id=>({session_id:id,model_name:'Model '+id,client_record_id:id==='C'?'other':'client',payments:[payment]}));
+  const slip={channel:'line_ofc',client_record_id:'client',evidence_amount_thb:3000,payment_stage:'deposit'};
+  const {elements,calls}=await sessionUI({ok:true,jobs,items:[
+    {...slip,proof_id:'line'},
+    {...slip,proof_id:'conflict',customer_display_state:'conflict'},
+    {...slip,proof_id:'web',channel:'web',customer_display_state:'matched',verified_customer_display:'Customer',session_id:'webjob',model_name:'Tinn F',job_date:'2026-12-13',customer_aliases:['Old Name']}
+  ]},200,'');
+  const read=e=>e.textContent+e.children.map(read).join('');
+  const rows=elements.get('q-list').children;
+  assert.match(read(rows[0]),/LINE OFC.*ยังไม่ผูกงาน.*Model A.*Model B/);
+  assert.doesNotMatch(read(rows[0]),/Model C/);
+  assert.doesNotMatch(rows[0].href,/session_id/);
+  assert.doesNotMatch(read(rows[1]),/Model [ABC]/);
+  assert.match(read(rows[2]),/Customer.*หน้าเว็บ.*Tinn F.*2026-12-13/);
+  const filter=elements.get('match-filter'),search=elements.get('search');
+  filter.value='check';filter.listeners.change();
+  assert.equal(elements.get('q-list').children.length,2);
+  filter.value='';search.value='oldname';search.listeners.input();
+  assert.equal(elements.get('q-list').children.length,1);
+  assert.equal(calls.length,2);
+  assert.ok(calls.every(c=>!c.options.body));
 });
