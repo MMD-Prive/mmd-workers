@@ -54,7 +54,7 @@ export function lineReceiptPurpose(analysis, context, alert) {
 
 export function queuePurpose(item) {
   const linked = item.match_flags?.linked_renewal_present ? "renewal" : "";
-  const values = new Set([item.receipt_purpose, item.line_receipt_purpose, linked].filter(Boolean));
+  const values = new Set([item.receipt_purpose, item.line_receipt_purpose, item.recorded_purpose, linked].filter(Boolean));
   const key = [...values][0];
   if (values.size !== 1 || !Object.hasOwn(slipLabels, key) || item.customer_display_state !== "matched" ||
       item.context_issues?.some(issue => /mismatch|ambiguous|cancelled|conflict/.test(issue) && issue !== "payment_amount_mismatch")) return "unresolved";

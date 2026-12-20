@@ -1,3 +1,4 @@
+import { drainAdminSlipAlerts } from "./payment-review-runtime.js";
 import { drainModelCompletionOwner } from "./model-completion-notification.js";
 import { drainTravelNotices } from "./model-travel-notification.js";
 import { PUBLIC_REQUEST_PATH, readCreateJobPublicRequest } from './create-job-public-request.js';
@@ -299,7 +300,7 @@ const adminLoginHeroWorker = {
     if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(hypeJobDaily);
     else await hypeJobDaily;
     await drainApprovedJobLinkNotifications(runtimeEnv);
-    await Promise.allSettled([drainTravelNotices(runtimeEnv), drainModelCompletionOwner(runtimeEnv), drainOwnerTravelAlerts(runtimeEnv), drainOwnerPayoutInstructions(runtimeEnv), drainCuratedReleaseNotices(runtimeEnv)]);
+    await Promise.allSettled([drainAdminSlipAlerts(runtimeEnv), drainTravelNotices(runtimeEnv), drainModelCompletionOwner(runtimeEnv), drainOwnerTravelAlerts(runtimeEnv), drainOwnerPayoutInstructions(runtimeEnv), drainCuratedReleaseNotices(runtimeEnv)]);
     await reconcilePendingMembershipRecoveries(runtimeEnv);
     await observeGenuineLiffAcceptance(runtimeEnv);
     if (typeof worker.scheduled === "function") await worker.scheduled(event, runtimeEnv, ctx);
