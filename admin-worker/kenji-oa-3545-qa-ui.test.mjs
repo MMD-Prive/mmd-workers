@@ -99,7 +99,7 @@ test("guide checks, evidence requirements, CTA payload and QA destination stay d
   ]) {
     select.value=id;select.dispatchEvent(new win.Event("change"));
     assert.deepEqual([...doc.querySelectorAll("#mqa-preview code")].map(node => node.textContent),
-      queries.map(query => query.startsWith("?intent=renew") ? "https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22" : "https://miniapp.line.me/2010862595-yT4DCEMc/" + query));
+      queries.map(query => "https://liff.line.me/2010862595-yT4DCEMc/" + query));
     assert.deepEqual([...doc.querySelectorAll("#mqa-preview a")].map(link => link.href),
       queries.map(query => "https://liff.line.me/2012247942-w3oDpgpB/" + query));
   }
