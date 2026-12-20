@@ -1,6 +1,31 @@
 import { currentPrivateMembershipPromotion, privateRenewalBaseYears, privateRenewalTiming, privateRenewalPriceEligible } from "../../shared/membership-promotion-policy.mjs";
 import { readMemberHistoryPreload } from "./member-history-preload.js";
 
+// Public renewal only. The caller must supply the verified, eligible service
+// total for the selected scope, never a signup price or a client-side amount.
+const PUBLIC_RATES = Object.freeze({
+  mmd_member: Object.freeze({ threshold: 5000, regular: 590, special: 490, years: 1 }),
+  elite: Object.freeze({ threshold: 20000, regular: 4490, special: 3990, years: 2 }),
+  red_card: Object.freeze({ threshold: 50000, regular: 10499, special: 9499, years: 1 }),
+});
+
+export function publicRenewalPriceForSpend(packageCode, preload, memberId, verifiedSpendThb) {
+  if (!Object.hasOwn(PUBLIC_RATES, packageCode)) return null;
+  const p = preload?.available === true && preload.projection;
+  if (!p || !memberId || p.member_id !== memberId || p.identity?.member_linked !== true ||
+      p.identity.member_match_count !== 1 || !["ready", "contact_enrichment_pending"].includes(p.identity.state) ||
+      p.history_backfill_status !== "reconciled" || count(p.completed_service_count) === null ||
+      !["unresolved_history_reviews", "unqueued_legacy_history_count", "private_history_candidate_count",
+        "amount_anomaly_count", "missing_or_unverified_amount_count"].every(k => p[k] === 0) ||
+      !Number.isFinite(verifiedSpendThb) || verifiedSpendThb < 0 || verifiedSpendThb > Number.MAX_SAFE_INTEGER ||
+      (verifiedSpendThb > 0 && !p.completed_service_count)) return null;
+  const rate = PUBLIC_RATES[packageCode];
+  const special = verifiedSpendThb >= rate.threshold;
+  return { package_code: packageCode, amount_thb: special ? rate.special : rate.regular,
+    membership_years: rate.years, service_spend_365_thb: verifiedSpendThb,
+    price_rule: `public_${packageCode}_renewal_${special ? "special" : "regular"}` };
+}
+
 const PACKAGE_POLICY = Object.freeze({
   standard: Object.freeze({
     label: "Standard",

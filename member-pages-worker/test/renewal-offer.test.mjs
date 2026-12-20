@@ -1,9 +1,10 @@
-import { withSpend } from "./fixtures/renewal-spend.mjs";
+import { spendProjection, withSpend } from "./fixtures/renewal-spend.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
   canonicalRenewalPackageFromTier,
+  publicRenewalPriceForSpend,
   renewalPriceForSpend,
   resolveCanonicalRenewalOffer,
 } from "../src/renewal-offer.js";
@@ -188,4 +189,19 @@ test('another member\'s projection is never used', async () => {
   const offer = await resolveCanonicalRenewalOffer(withSpend({}, { member_id: 'mem_other' }),
     { ...member('Standard'), member_id: 'mem_1' }, boundaryNow);
   assert.equal(offer.status, 'pending_verification');
+});
+
+for (const [tier, threshold, regular, special, years] of [
+  ["mmd_member", 5000, 590, 490, 1], ["elite", 20000, 4490, 3990, 2], ["red_card", 50000, 10499, 9499, 1],
+]) test("Public renewal prices and evidence for " + tier, () => {
+  const quote = (value, overrides = {}) => publicRenewalPriceForSpend(tier,
+    { available: true, projection: spendProjection({ member_id: "test-member", ...overrides }) }, "test-member", value);
+  for (const [spend, amount] of [[0, regular], [threshold - 0.01, regular], [threshold, special], [threshold + 1, special]]) {
+    assert.equal(quote(spend).amount_thb, amount);
+    assert.equal(quote(spend).membership_years, years);
+  }
+  for (const spend of [null, undefined, "50000", NaN, -1, Infinity]) assert.equal(quote(spend), null);
+  for (const bad of [{member_id: "other"}, {history_backfill_status: "blocked"}, {identity: {}},
+    {unresolved_history_reviews: 1}, {amount_anomaly_count: 1}, {missing_or_unverified_amount_count: 1},
+    {private_history_candidate_count: 1}, {completed_service_count: 0}]) assert.equal(quote(threshold, bad), null);
 });
