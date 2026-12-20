@@ -100,7 +100,7 @@ test('opt-in membership card uses one reply, approved entry points only',async()
   const [card]=posts[0].messages;
   assert.equal(card.type,'flex');
   assert.deepEqual(card.contents.footer.contents.map(button=>button.action.uri),[
-    'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup&world=private',
+    'https://liff.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup22',
     'https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22',
   ]);
   assert.equal((await send(scoped,'fixture',d.text+' changed',null)).ok,false);
