@@ -11,7 +11,8 @@ export function careBackContinuation(event, env) {
   return restrictedReplyCategories(env) && [true,'true'].includes(env.KENJI_LINE_APPROVED_PROMO_ENABLED) &&
     event?.type === 'message' && event.source?.type === 'user' && event.message?.type === 'text' &&
     typeof event.message.text === 'string' && event.message.text.length <= 80 &&
-    /^(?:ต่อ(?:โปร)?\s*care\s*back|\+\s*90\s*วัน|1\s*\+\s*1(?:\s*ปี)?)\s*(?:ครับ|คับ|ค่ะ|คะ)?[.!?]*$/i.test(event.message.text.trim());
+    ((env.KENJI_LINE_LIFF_MEMBERSHIP_ENABLED === 'true' && event.message.text.normalize('NFKC').trim().toLowerCase() === 'care back') ||
+     /^(?:ต่อ(?:โปร)?\s*care\s*back|\+\s*90\s*วัน|1\s*\+\s*1(?:\s*ปี)?)\s*(?:ครับ|คับ|ค่ะ|คะ)?[.!?]*$/i.test(event.message.text.trim()));
 }
 export function isExplicitCategoryCommand(event = {}, env = {}) {
   if (!restrictedReplyCategories(env) || event.type !== 'message' ||
