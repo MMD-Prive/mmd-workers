@@ -95,12 +95,19 @@ async function cardAction(env, requestBody, readInstructions) {
       }
       if (!state.order) {
         const call = await authorizedClient(env);
-        const order = await call("", { intent: "CAPTURE", purchase_units: [{
-          reference_id: state.invoice, invoice_id: state.invoice,
-          payee: { merchant_id: state.merchant },
-          amount: { currency_code: "THB", value: state.value },
-        }] }, state.invoice);
-        if (!idPattern.test(order.id || "") || order.status !== "CREATED") stop("paypal_creation_failed", 502);
+        // Job confirmations are services. Do not request a shipping address.
+        const order = await call("", {
+          intent: "CAPTURE",
+          payment_source: { paypal: { experience_context: {
+            shipping_preference: "NO_SHIPPING", user_action: "PAY_NOW",
+          } } },
+          purchase_units: [{
+            reference_id: state.invoice, invoice_id: state.invoice,
+            payee: { merchant_id: state.merchant },
+            amount: { currency_code: "THB", value: state.value },
+          }],
+        }, state.invoice);
+        if (!idPattern.test(order.id || "") || !["CREATED", "PAYER_ACTION_REQUIRED"].includes(order.status)) stop("paypal_creation_failed", 502);
         state.order = order.id;
         await save();
       }
