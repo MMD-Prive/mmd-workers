@@ -107,7 +107,7 @@ export function resolveMembershipStatusReply(truth = {}, { inChatOnly = false, i
     text = verificationButton ? 'ยังยืนยันบัญชีไม่ได้ครับ กดปุ่มด้านล่างเพื่อยืนยันตัวตนครับ' : 'ยังยืนยันบัญชีไม่ได้ครับ';
     handoff = false;
   }
-  const linkLabel = needsAccountVerification ? 'ยืนยันตัวตนใน MY MMD' : 'เปิด My MMD';
+  const linkLabel = needsAccountVerification ? 'ยืนยันตัวตนใน MY MMD' : inChatOnly && verifiedSummary ? 'เปิด MY STATUS' : 'เปิด My MMD';
   return {text:route && !(needsAccountVerification && verificationButton) ? `${text}\n${linkLabel} → ${route}` : text,intent:'membership_status',inferred_intent:'membership_status',
     truth_authority:AUTHORITY,truth_status:(verified || prospect)?'verified':'unavailable',
     live_truth_used:verified || prospect,live_truth_verified:verified || prospect,model_attempted:false,

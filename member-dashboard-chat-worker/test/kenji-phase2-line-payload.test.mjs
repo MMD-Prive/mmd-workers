@@ -146,7 +146,7 @@ test('MY STATUS uses Status22 on mobile and desktop, preserves unavailable and r
     const {send,posts}=fixture();
     const d={intent:'approved_command',reply_source:'category_my_status',cta_type:type,
       live_truth_verified:type==='membership_status',cta_route:status22,
-      text:type==='membership_status'?'เปิด My MMD → '+status22:'กรุณายืนยันตัวตนครับ'};
+      text:type==='membership_status'?'เปิด MY STATUS → '+status22:'กรุณายืนยันตัวตนครับ'};
     const button=membershipUriButton(d);
     assert.deepEqual(button,{label,uri:status22});
     const scoped=withCategoryReplyGrant(env,'fixture',d);

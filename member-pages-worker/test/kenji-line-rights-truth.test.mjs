@@ -63,6 +63,7 @@ async function lineMyStatus(env, phrase = "MY STATUS") {
   const event = {type:"message",mode:"active",timestamp:Date.now(),replyToken:"fixture-only",
     source:{type:"user",userId:uid},message:{type:"text",text:phrase}};
   const runtime = {ok:true,controls:{}};
+  let replyButton;
   const result = await runApprovedCategoryTurn({
     LINE_AUTO_REPLY_ENABLED:"true", LINE_KENJI_AI_ENABLED:"true",
     MEMBER_PAGES_WORKER:{fetch:async req => {
@@ -74,13 +75,14 @@ async function lineMyStatus(env, phrase = "MY STATUS") {
   },event,runtime,{
     runtime:async()=>runtime,owner:async()=>({ok:true,active:false}),continuity:async()=>({available:true}),
     evidence:{reserveStatus:async()=>true},
-    send:async (_env,token,text) => {
+    send:async (_env,token,text,button) => {
+      replyButton = button;
       assert.equal(token,"fixture-only");
       sent.push(text);
       return {ok:true,status:200};
     },
   });
-  return {result,sent};
+  return {result,sent,replyButton};
 }
 
 for (const [state, status, balance] of [
@@ -88,13 +90,16 @@ for (const [state, status, balance] of [
   ["expired", /หมดอายุ\nหมดอายุตั้งแต่วันที่ 2025-05-03/, /Points: ใช้ได้ 100 แต้ม/],
   ["prospect", /สถานะลูกค้า: ลูกค้าที่สนใจ/, /Points: รอตรวจสอบ/],
 ]) test(`LINE MY STATUS delivers verified ${state} summary only for the sending account`,async()=>{
-  const {result,sent} = await lineMyStatus(statusFixture(state));
+  const {result,sent,replyButton} = await lineMyStatus(statusFixture(state));
   assert.equal(result.delivered,true);
   assert.equal(sent.length,1);
   assert.match(sent[0],status);
   assert.match(sent[0],balance);
   assert.match(sent[0],/ประวัติการใช้บริการ: รายการที่ยืนยันล่าสุด 2025-08-12/);
-  assert.doesNotMatch(sent[0],/2025-08-1[3-69]|61,320|61320|https?:/);
+  const uri = "https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22";
+  assert.deepEqual(replyButton,{label:"ดูสถานะสมาชิก",uri});
+  assert.ok(sent[0].endsWith("\nเปิด MY STATUS → " + uri));
+  assert.doesNotMatch(sent[0].slice(0,-uri.length),/2025-08-1[3-69]|61,320|61320|https?:/);
 });
 
 test("LINE MY STATUS distinguishes unknown identity and retains verified history when Points are pending",async()=>{

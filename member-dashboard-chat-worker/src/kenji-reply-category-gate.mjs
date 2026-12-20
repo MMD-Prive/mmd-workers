@@ -76,7 +76,7 @@ export function membershipUriButton(decision) {
   }
   if (decision?.reply_source === 'category_my_status' && decision.intent === 'approved_command' &&
       decision.cta_type === 'membership_status' && decision.live_truth_verified === true &&
-      decision.cta_route === routes[0] && decision.text?.endsWith('เปิด My MMD → ' + routes[0])) {
+      decision.cta_route === routes[0] && decision.text?.endsWith('เปิด MY STATUS → ' + routes[0])) {
     return {label:'ดูสถานะสมาชิก',uri:routes[0]};
   }
   return decision?.reply_source === 'category_checkpts' && decision.intent === 'approved_command' &&
