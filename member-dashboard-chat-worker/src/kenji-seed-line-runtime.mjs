@@ -614,7 +614,7 @@ async function sendReply(env = {}, replyToken = "", replyText = "", replyButton 
     ['ดูสถานะสมาชิก','ยืนยันตัวตนใน MY MMD'].includes(replyButton.label);
   const careBackStatusCard = (careBackStatusButton || status22Button) ? {
     type: 'flex',
-    altText: 'MY MMD · ' + replyButton.label,
+    altText: (status22Button ? 'MY STATUS · ' : 'MY MMD · ') + replyButton.label,
     contents: {
       type: 'bubble',
       body: { type: 'box', layout: 'vertical', spacing: 'md', contents: [

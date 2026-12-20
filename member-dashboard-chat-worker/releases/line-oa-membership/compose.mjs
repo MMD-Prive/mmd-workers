@@ -51,3 +51,42 @@ export async function composeCareBackHandoff(source) {
     throw Error('Expected one native CARE BACK guard and Renew22');
   return source.replace(legacy, '');
 }
+
+// v876 (guide-notification-entry.js). Preserve compact replies and the separate recovery action.
+export async function composeMyStatus22(source) {
+  const sha = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source))),
+    b => b.toString(16).padStart(2, '0')).join('');
+  if (sha !== '4e1208f6b4f89bc449a0c3c39be5a4b3ae1c65e2a58933143f994ca6dd48b4df')
+    throw Error('Unexpected MY STATUS baseline');
+  function change(before, after) {
+    const i = source.indexOf(before);
+    if (i < 0 || i !== source.lastIndexOf(before)) throw Error('Unexpected MY STATUS anchor: ' + before);
+    source = source.slice(0, i) + after + source.slice(i + before.length);
+  }
+  const uri = 'https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22';
+  const anchor = 'const verifiedSummary = !compactStatus && includeSummary && (verified || prospect);';
+  change(anchor, anchor + `
+  const status22 = compactStatus && inChatOnly && (confirmedNew ||
+    (verified && !m.member_blocked && ['active','expiring_soon','expired','grace'].includes(m.lifecycle)));`);
+  const recovery = 'route = verificationButton ? STATUS_RECOVERY_ENTRY : STATUS_ENTRY;';
+  if (!source.includes(recovery)) throw Error('Missing account recovery');
+  const label = "const linkLabel = needsAccountVerification ? 'ยืนยันตัวตนใน MY MMD' : 'เปิด My MMD';";
+  change(label, `if (status22) route = '${uri}';
+  const linkLabel = status22 ? 'เปิด MY STATUS' : needsAccountVerification ? 'ยืนยันตัวตนใน MY MMD' : 'เปิด My MMD';`);
+  const gate = 'function membershipUriButton(decision) {';
+  change(gate, gate + `
+  if (decision?.reply_source === 'category_my_status' && decision.intent === 'approved_command' &&
+      decision.cta_type === 'membership_status' && decision.live_truth_verified === true &&
+      decision.cta_route === '${uri}' && decision.text?.endsWith('เปิด MY STATUS → ' + decision.cta_route)) {
+    return {label:'ดูสถานะสมาชิก',uri:decision.cta_route};
+  }`);
+  change('const careBackStatusCard = careBackStatusButton ? {', `const status22Button = restrictedReplyCategories(env) &&
+    replyButton?.label === 'ดูสถานะสมาชิก' && replyButton.uri === '${uri}';
+  const careBackStatusCard = (careBackStatusButton || status22Button) ? {`);
+  change("altText: 'MY MMD · ' + replyButton.label", "altText: (status22Button ? 'MY STATUS · ' : 'MY MMD · ') + replyButton.label");
+  change("text: 'MY MMD', weight: 'bold', size: 'xl', color: '#6B1C2B'",
+    "text: status22Button ? 'MY STATUS' : 'MY MMD', weight: 'bold', size: 'xl', color: '#6B1C2B'");
+  const body = "text: 'ตรวจสิทธิ์ของบัญชีคุณก่อนสมัครหรือต่ออายุครับ'";
+  change(body, "text: status22Button ? 'เปิดใน LINE บัญชีเดิมเพื่อยืนยันตัวตนและตรวจสถานะสมาชิกครับ' : " + body.slice(6));
+  return source;
+}

@@ -155,6 +155,7 @@ test('MY STATUS uses Status22 on mobile and desktop, preserves unavailable and r
     const [copy,card]=posts[0].messages;
     assert.equal(copy.text,d.text);
     assert.equal(card.type,'flex');
+    assert.equal(card.altText,'MY STATUS · '+label);
     assert.deepEqual(card.contents.footer.contents[0].action,{type:'uri',label,uri:status22,altUri:{desktop:status22}});
     assert.equal(membershipUriButton({...d,cta_route:'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview'}),null);
     assert.equal(membershipUriButton({...d,cta_route:'https://example.org'}),null);
