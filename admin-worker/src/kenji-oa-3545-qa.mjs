@@ -6,8 +6,8 @@ import { KENJI_OA_QA_CSS, KENJI_OA_QA_SCRIPT } from "./kenji-oa-3545-qa-ui.mjs";
 export const OA_QA_PATH="/v1/admin/kenji/qa/line-oa";
 const fixtureEnv=Object.freeze({KENJI_LINE_REPLY_CATEGORY_MODE:"approved_qa_promo",KENJI_LINE_LIFF_MEMBERSHIP_ENABLED:"true"});
 const app="https://miniapp.line.me/2010862595-yT4DCEMc/";
-const signup=["สมัครสมาชิก",app+"?intent=signup&view=signup"];
-const plans=["เลือกแพ็กเกจสมาชิก",app+"?intent=signup&view=signup&world=private"];
+const signup=["สมัครสมาชิก","https://liff.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup22"];
+const plans=["เลือกแพ็กเกจสมาชิก","https://liff.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup22"];
 const renew=["ต่ออายุสมาชิก","https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22"];
 const expected={
   signup:{title:"สมัครสมาชิก",text:"ยืนยันตัวตนด้วย LINE แล้วเลือกแพ็กเกจได้เลยครับ หากเคยเป็นสมาชิกแล้ว ให้ใช้บัญชีเดิมต่ออายุครับ",links:[signup,renew]},

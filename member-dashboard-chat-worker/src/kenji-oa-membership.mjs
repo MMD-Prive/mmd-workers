@@ -2,8 +2,8 @@
 // Customer LINE chat only. All links are fixed LIFF entry points, never checkouts.
 // Prices, package eligibility and payment creation stay inside the authenticated app.
 const app = 'https://miniapp.line.me/2010862595-yT4DCEMc/';
-const signup = [ 'สมัครสมาชิก', app + '?intent=signup&view=signup' ];
-const plans = [ 'เลือกแพ็กเกจสมาชิก', app + '?intent=signup&view=signup&world=private' ];
+const signup = [ 'สมัครสมาชิก', 'https://liff.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup22' ];
+const plans = [ 'เลือกแพ็กเกจสมาชิก', 'https://liff.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup22' ];
 const renew = [ 'ต่ออายุสมาชิก', 'https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22' ];
 
 const payment = ['ตรวจรายการเดิม', app + '?intent=continue_payment'];

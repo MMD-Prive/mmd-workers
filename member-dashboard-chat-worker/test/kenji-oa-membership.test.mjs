@@ -13,8 +13,8 @@ const runtime={ok:true,controls:{model_keyword_auto_reply:true}};
 const event=text=>({type:'message',mode:'active',timestamp:now,replyToken:'fixture',
   message:{type:'text',text},source:{type:'user',userId:'U'+'1'.repeat(32)}});
 const base='https://miniapp.line.me/2010862595-yT4DCEMc/?intent=';
-const signup=base+'signup&view=signup';
-const plans=signup+'&world=private';
+const signup='https://liff.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup22';
+const plans=signup;
 const renew='https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22';
 async function chat(input, overrides={}, config=env) {
   const sent=[];
