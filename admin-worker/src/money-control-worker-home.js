@@ -52,6 +52,77 @@ const PAGE = `<!doctype html>
     .held-nav{display:flex;gap:16px;flex-wrap:wrap;font-size:14px}.held-nav a,summary{cursor:pointer;line-height:44px}
     .held-nav [aria-current]{font-weight:700;text-decoration:none;color:var(--ink)}
     .queue-filters summary{padding:0 14px;color:var(--green);border-bottom:1px solid var(--line)}
+    /* Payment controls share the Console night layer, including the held-image view. */
+    @layer adminNight {
+      html[data-sigil-internal-theme="night-2027"] main {
+        --ink:#faf6ef;--green:#ffdb98;--bad:#ffb9b2;--warn:#ffdc9c;--white:#1c1c1f;
+        overflow-wrap:anywhere;
+      }
+      html main :is(.q-list,.q-row,.detail-cell,.evidence,.held-row,.held-info,.controls,#suggestion-list,.q-status,#held-list){
+        background:#1c1c1f!important;color:#faf6ef!important;border-color:#55514b!important;
+      }
+      html main #triage{background:#302a20!important;color:#fff4dd!important;border-color:#8a7754!important}
+      html main #scan-label{font-size:17px;line-height:1.5}
+      html main :is(#triage p,.q-meta,.q-person small,.detail-cell dt,.foot,.q-status,.scan-note){
+        color:#ded9d0!important;font-size:14px;line-height:1.55;
+      }
+      html main .q-row:is(:hover,:focus-visible,:active){background:#302d28!important;outline:2px solid #ebcc91!important;outline-offset:-3px}
+      html main .q-person strong{font-size:18px;color:#fff!important}
+      html main .q-person b,html main .q-amount{color:#ffe0a5!important;font-size:16px}
+      html main :is(.q-person em,.scan-note.issue,.badge.duplicate,#q-status[data-kind=error]){color:#ffb9b2!important}
+      html main .scan-note.matched{color:#9feac5!important}
+      html main :is(button,.held-nav a,.open,#back-queue,#continue-review,summary,.evidence a){
+        box-sizing:border-box;min-height:46px;max-width:100%;padding:11px 14px;border:1px solid #ab956b!important;
+        border-radius:10px;background:#2b2823!important;color:#ffe4ac!important;font:inherit;font-weight:700;
+        line-height:1.45;white-space:normal;text-decoration:none;cursor:pointer;touch-action:manipulation;
+      }
+      html main :is(.held-nav a,.open,#back-queue,#continue-review,.evidence a){display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap}
+      html main :is(.open,#focus-issues,#continue-review,#binding-preview,#binding-save,#upload-submit,.held-nav [aria-current]){
+        background:#ebca8c!important;color:#1b160e!important;border-color:#ebca8c!important;
+      }
+      html main :is(#reject-proof,.badge.duplicate){background:#492328!important;color:#ffd2cc!important;border-color:#eb958b!important}
+      html main .open .badge{background:#292620!important;color:#fff1d5!important;font-size:12px;white-space:normal}
+      html main :is(button:not(:disabled),summary,a:not(.q-row)):is(:hover,:active){outline:2px solid #fff2cf!important;outline-offset:-3px}
+      html main button:disabled,html main :is(#binding-save,#upload-submit,#scan-next,#binding-preview,#focus-issues,#reject-proof):disabled{
+        background:#323236!important;color:#c5c4c9!important;border-color:#78777c!important;opacity:1!important;cursor:not-allowed;
+      }
+      html main :is(button,a,summary,input,select,textarea):focus-visible{outline:3px solid #ffdb92!important;outline-offset:-3px}
+      html main :is(input:not([type=checkbox]),textarea,select){box-sizing:border-box;min-height:46px;min-width:0;max-width:100%;padding:9px;border:1px solid #948871!important;border-radius:9px;font-size:16px}
+      html main #binding-checked{width:22px;height:22px;vertical-align:middle;accent-color:#ebca8c}
+      html main label:has(#binding-checked){display:block;padding:12px 0}
+      html main :is(.suggestion,.suggestion small,.suggestion span,.suggestion strong){overflow-wrap:anywhere;color:#fff1d5!important}
+      html main .suggestion span:last-child{color:#ffe1a6!important;text-decoration:underline}
+    }
+    @media all {
+      html main :is(.q-row>*,.detail-actions>*,.detail-head>*,.detail-grid>*,.review-layout>*,#triage>*,.suggestion-list>* ){min-width:0}
+      html main :is(button,.held-nav a,.open,#back-queue,#continue-review,summary,.evidence a){min-height:46px;padding:11px 14px;font-size:16px;box-sizing:border-box;white-space:normal}
+      html main :is(.open,#back-queue,#continue-review,.held-nav a){display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:8px}
+      html main .q-row{grid-template-columns:minmax(0,1fr);gap:8px;padding:16px;line-height:1.5}
+      html main .q-row > :is(.q-person,.q-meta,.q-amount,.open){grid-column:1;grid-row:auto;text-align:left}
+      html main .q-row .open{margin-top:4px}
+      html main :is(.detail-grid,.review-layout,.controls,.suggestion-list){grid-template-columns:minmax(0,1fr)}
+      html main .controls{display:grid}
+      html main :is(.q-meta,.q-person small,.scan-note){font-size:14px}
+      html main .q-amount{font-size:17px}
+      html main :is(input:not([type=checkbox]),textarea,select){min-height:46px;font-size:16px;max-width:100%;box-sizing:border-box}
+      html main .q-row .open .badge{white-space:normal;overflow-wrap:anywhere}
+      html main .detail-head{flex-wrap:wrap}
+      html main #triage button{min-height:46px}
+      html main .held-nav a{flex:auto}
+      html main #upload-file::file-selector-button{background:#ebca8c;color:#1b160e;border:0;border-radius:6px;min-height:44px;padding:8px 12px}
+      html main .controls>*{grid-column:1;min-width:0;width:100%;max-width:100%}
+      html main #proof-detail :is(button,select,textarea,input:not([type=checkbox]),#continue-review,#back-queue){width:100%;margin-block:5px}
+      html main .detail-actions>*{flex-basis:100%!important}
+      html main #triage button{flex:1 1 100%}
+      @media(min-width:760px){
+        html main .q-row{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1fr) minmax(140px,.8fr);gap:14px}
+        html main .q-row > :is(.q-person,.q-meta,.q-amount,.open),html main .controls>*{grid-column:auto}
+        html main .controls{grid-template-columns:repeat(auto-fit,minmax(165px,1fr))}
+        html main .detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+        html main #triage button,html main .detail-actions>*{flex:1 1 165px!important}
+      }
+      @media(min-width:900px){html main .review-layout{grid-template-columns:minmax(0,1.15fr) minmax(300px,1fr)}}
+    }
     .q-status{margin:0;padding:8px 14px}.q-head #refresh{flex-shrink:0}
     @media(max-width:700px){.q-head{flex-direction:row;align-items:center;padding:10px;gap:6px}.q-head h2{font-size:16px}.q-head p{font-size:12px}.q-head #refresh{padding:8px;font-size:14px}.q-head div{flex:1 1 130px}#triage{padding:10px}.brand{display:none}h1{margin-top:4px}.q-row .q-amount{text-align:left}}
   </style>
