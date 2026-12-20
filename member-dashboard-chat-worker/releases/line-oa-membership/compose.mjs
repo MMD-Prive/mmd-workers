@@ -32,3 +32,22 @@ export async function composeMembershipChat(source) {
     'body: JSON.stringify({ replyToken: reply, messages: membershipMessage ? [membershipMessage] : [{');
   return "import {oaMembershipChoice, oaMembershipDecision, oaMembershipGrant, oaMembershipMessage} from './kenji-oa-membership.mjs';\n" + source;
 }
+
+// v875 only. Stage without traffic until the matching native OA keyword is disabled.
+export async function composeCareBackHandoff(source) {
+  const bytes = new TextEncoder().encode(source);
+  const sha = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
+    b => b.toString(16).padStart(2, '0')).join('');
+  if (sha !== '5ef594e2b3de729baa217d4d914484b42dbb19ec1821786b2fabfaf77332951e')
+    throw Error('Unexpected LINE gateway baseline');
+  const legacy = `  // Native LINE OA owns this exact keyword for both new and existing customers.
+  if (event?.source?.type === 'user' && event?.type === 'message' && event.message?.type === 'text' &&
+      String(event.message.text || '').normalize('NFKC').trim().toLowerCase() === 'care back') {
+    return {decision:{...silent, guard_reason:'category_native_oa_care_back'},attempted:false,delivered:false,deliveryStatus:null};
+  }
+`;
+  if (source.split(legacy).length !== 2 ||
+      !source.includes("const careBackRenewalUrl = 'https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22';"))
+    throw Error('Expected one native CARE BACK guard and Renew22');
+  return source.replace(legacy, '');
+}
