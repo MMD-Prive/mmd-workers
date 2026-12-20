@@ -1,4 +1,5 @@
-import { queuePurpose, receiptCents } from "../../shared/payment-proof-ops-summary.mjs";
+import { dispatchPaymentNotification, drainPaymentNotifications } from "../../shared/payment-notification-outbox.mjs";
+import { queuePurpose, receiptCents, slipLabels } from "../../shared/payment-proof-ops-summary.mjs";
 import { dispatchCareBackRenewal } from "./care-back-renewal-dispatch.mjs";
 import { enrichPaymentCustomerDisplay, paymentCustomerEvidence } from "./payment-review-customer-display.js";
 import { AIRTABLE_RECORD, RED_CARD_CHECKOUT_MARKER, RED_CARD_SESSION } from "../../shared/red-card-purchase-contract.mjs";
@@ -16,7 +17,7 @@ import {
   parseOperatorPaymentContext,
   resolveOperatorPaymentContext,
 } from "./payment-review-owner-context.js";
-import { dispatchApprovedJobLinks } from "./payment-approved-job-link-dispatch.js";
+import { dispatchApprovedJobLinks, sendPendingSlipAlert } from "./payment-approved-job-link-dispatch.js";
 import { exactRows, enrichPaymentReviewContext } from "./payment-review-display-context.js";
 import { discoveryTables, enrichDiscoveryNames, recentPaymentJobs } from "./payment-review-discovery.js";
 import { paymentConfirmationFollowthrough } from "./payment-confirmation-followthrough.js";
@@ -134,6 +135,36 @@ async function previewSlipExtraction(env, actor, body, loadedProof = null) {
   return { ok: true, action: "extract_evidence", proof_id: proofId, result: {
     amount_thb: extraction.amount_thb, paid_at: extraction.paid_at, payment_ref: extraction.payment_ref,
   }, extraction_error: extraction.extraction_error || "", money_truth_changed: false, evidence_changed: false };
+}
+
+// Web and automatic LINE receipts have their own delivery paths.
+export async function drainAdminSlipAlerts(env, now = Date.now()) {
+  const bucket = env.LINE_SLIP_EVIDENCE;
+  if (!bucket?.put || !bucket?.get || !bucket?.list || !env.TELEGRAM_CHAT_ID) return;
+  const lane = "admin-slip-received";
+  const deliver = async ({payload}) => {
+    const id = payload.proofId;
+    const request = new Request("https://admin.internal/v1/admin/payments/review-queue?include_context=1&proof_id=" + encodeURIComponent(id));
+    const data = await (await listReviewQueue(request, env, {role:"admin",id:"admin-slip-alert"})).json();
+    if (!data.ok) return {ok:false};
+    const [row] = data.items;
+    if (data.items.length !== 1 || row.proof_id !== id || row.status !== "pending" || row.session_binding?.duplicate_of_proof_id ||
+        row.context_issues?.some(code => /duplicate/.test(code))) return {ok:true,result:{skipped:true}};
+    return sendPendingSlipAlert(env, row, slipLabels[row.slip_category]);
+  };
+  await drainPaymentNotifications({bucket,lane,deliver,now,limit:5});
+  const since = new Date(now-30*60000).toISOString();
+  const proofs = await airtableList(env,paymentProofTable(env),{
+    filterByFormula: `AND({status}='pending',OR(LEFT({proof_id},11)='OWNER-LINE-',LEFT({proof_id},7)='upload_'),IS_AFTER(CREATED_TIME(),DATETIME_PARSE('${since}')))`,
+    maxRecords:100,sort:[{field:"created_at",direction:"desc"}]
+  });
+  for (const proof of proofs) {
+    const id=proof.fields?.proof_id;
+    const note=parseNote(proof.fields?.note);
+    if (note.telegram_delivered || proof.fields?.status!=="pending" || !(Date.parse(proof.createdTime)>now-30*60000)) continue;
+    if (!/^OWNER-LINE-\d{8}-[A-F0-9]{12}$/.test(id) && !(/^upload_[a-f0-9]{24}$/.test(id) && note.schema==="mmd_admin_slip_upload_v1")) continue;
+    await dispatchPaymentNotification({bucket,lane,eventKey:id,payload:{proofId:id},deliver,now});
+  }
 }
 
 async function listReviewQueue(request, env, actor) {
@@ -850,6 +881,10 @@ function safeQueueItem(record) {
     identity_state: safeCode(paymentIntelligence?.identity_state || (linkedMemberPresent ? "canonical_member_linked" : "")),
     pending_member_profile: paymentIntelligence?.pending_member_profile === true,
     evidence_preview_url: previewUrl,
+    has_private_image: Boolean(internalEvidenceUrl(proofId, note)),
+    recorded_purpose: new Map([["สมัครสมาชิก","signup"],["ต่ออายุสมาชิก","renewal"],["จอง","deposit"],["จบงาน","final"],["ทิปส์","other"]]).get(fields["ประเภทหลักฐาน"]) || "",
+    ...(/^OWNER-LINE-\d{8}-[A-F0-9]{12}$/.test(proofId) && note.source_type === "owner_review" && /^line_[0-9a-f]{24}$/.test(note.source_ref) && /^[0-9a-f]{64}$/.test(note.evidence_sha256) && note.evidence_sha256.slice(0,12).toUpperCase() === proofId.slice(-12)
+      ? { held_reference: note.source_ref, review_hint: safeText(note.review_summary_th, 180) } : {}),
     evidence_type: /\.pdf$/i.test(note.r2_key || "") ? "pdf" : "image",
     source_context: sourceContext,
     extraction_method: extractionMethod || "not_run",

@@ -6,7 +6,8 @@ const line = value => /^U[A-Za-z0-9_-]{20,80}$/.test(value || "") ? value : "";
 const label = value => typeof value === "string" ? value.trim().slice(0, 180) : "";
 
 export function paymentCustomerEvidence(item, proof, payment = {}) {
-  if (!["line_ofc", "web_pay"].includes(item.channel)) return null;
+  const linkedManual = Boolean(item.client_record_id && (item.recorded_purpose || /^OWNER-LINE-\d{8}-[A-F0-9]{12}$/.test(item.proof_id)));
+  if (!linkedManual && !["line_ofc", "web_pay"].includes(item.channel)) return null;
   let note;
   try { note = JSON.parse(proof.note || "{}"); } catch { note = {}; }
   const fromLine = item.channel === "line_ofc" && note?.schema === "line_ofc_payment_proof_v1"

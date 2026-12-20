@@ -306,3 +306,51 @@ test('receipt totals filter the original queue and exclude settled work',async()
   assert.equal(elements.get('q-list').children.length,7);
   assert.ok(calls.slice(1).every(c=>JSON.parse(c.options.body).action==='precheck_evidence'));
 });
+
+test("manual review alerts use the recorded category, protected link and durable deduplication", async () => {
+  const { drainAdminSlipAlerts } = await import("../src/payment-review-runtime.js");
+  const { queuePurpose } = await import("../../shared/payment-proof-ops-summary.mjs");
+  const item = {customer_display_state:"matched", recorded_purpose:"signup"};
+  assert.equal(queuePurpose(item),"signup");
+  assert.equal(queuePurpose({...item,receipt_purpose:"renewal"}),"unresolved");
+  assert.equal(queuePurpose({...item,customer_display_state:"missing"}),"unresolved");
+  assert.equal(queuePurpose({...item,recorded_purpose:"final"}),"unresolved");
+  const now = Date.now(), journal = new Map(), sent = [];
+  const proof = {id:"rec12345678901234",createdTime:new Date(now).toISOString(),fields:{
+    proof_id:"OWNER-LINE-20261220-ABCDEF123456",status:"pending",amount_thb:2999,
+    "ประเภทหลักฐาน":"สมัครสมาชิก",Client:["rec12345678901235"],note:"private fixture"
+  }};
+  const env = {
+    AIRTABLE_API_KEY:"fixture",AIRTABLE_BASE_ID:"fixture",AIRTABLE_TABLE_PAYMENT_PROOFS:"proofs",
+    TELEGRAM_CHAT_ID:"fixture",AUTH_SERVICE_ADMIN_TO_TELEGRAM:"fixture",
+    TELEGRAM_ROUTER:{async fetch(request){
+      sent.push(await request.json());return Response.json({ok:true,telegram:{ok:true}});
+    }},
+    LINE_SLIP_EVIDENCE:{
+      async list(){return {objects:[]}},
+      async get(key){return journal.has(key)?{etag:"etag",text:async()=>journal.get(key)}:null},
+      async put(key,data){journal.set(key,data);return {etag:"etag"}},
+      async delete(key){journal.delete(key)}
+    },
+    AIRTABLE_HTTP:{async fetch(request){
+      const path=new URL(request.url).pathname;
+      assert.equal(request.method,"GET");
+      return Response.json({records:path.endsWith("/proofs")?[proof]:path.endsWith("/tblVv58TCbwh5j1fS")?
+        [{id:"rec12345678901235",fields:{"Client Name":"A & B"}}]:[]});
+    }}
+  };
+  await drainAdminSlipAlerts(env,now);
+  await drainAdminSlipAlerts(env,now+300000);
+  assert.equal(sent.length,1);
+  assert.match(sent[0].text,/proof_id=OWNER-LINE-/);
+  assert.match(sent[0].text,/สมัครสมาชิก/);
+  assert.match(sent[0].text,/A &amp; B/);
+  assert.doesNotMatch(sent[0].text,/private fixture/);
+  assert.equal(sent[0].message_thread_id,20);
+  proof.fields.proof_id="OWNER-LINE-20261220-ABCDEF123457";
+  proof.fields.status="verified";
+  await drainAdminSlipAlerts(env,now);
+  proof.fields.status="pending";
+  await drainAdminSlipAlerts(env,now+3600000);
+  assert.equal(sent.length,1);
+});

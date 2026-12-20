@@ -1,3 +1,4 @@
+import { drainAdminSlipAlerts } from "./payment-review-runtime.js";
 import { partnerJobLink, PARTNER_SOURCE_SNAPSHOT_FIELD } from "./partner-job-link.js";
 import { readCuratedPaymentTerms } from "../../shared/curated-payment-terms.mjs";
 import { dispatchPaymentNotification, drainPaymentNotifications, notificationDigest, retryPaymentNotification } from "../../shared/payment-notification-outbox.mjs";
@@ -68,12 +69,16 @@ export async function dispatchApprovedJobLinks(env, { session_id, payment_stage,
 }
 
 export async function drainApprovedJobLinkNotifications(env, options = {}) {
-  return drainPaymentNotifications({
+  // Independent review alerts must never prevent approved job links from draining.
+  const alerts = drainAdminSlipAlerts(env).catch(() => console.warn("admin_slip_alerts_unavailable"));
+  const approved = drainPaymentNotifications({
     ...options,
     bucket: env.LINE_SLIP_EVIDENCE,
     lane: "approved-job-links",
     deliver: (record, checkpoint) => deliverApprovedNotification(env, record, checkpoint),
   });
+  const [result] = await Promise.all([approved, alerts]);
+  return result;
 }
 
 async function deliverApprovedNotification(env, record, checkpoint) {
@@ -417,6 +422,28 @@ async function findSession(env, sessionId) {
   const records = Array.isArray(payload.records) ? payload.records : [];
   if (records.length !== 1) return null;
   return records[0];
+}
+
+export async function sendPendingSlipAlert(env, item, label) {
+  if (!env.TELEGRAM_CHAT_ID || !item?.reviewable || item.status !== "pending") return {ok:false};
+  const member = ["signup","renewal"].includes(item.slip_category);
+  const amount = item.evidence_amount_thb;
+  const customer = item.customer_display_state === "matched" ? item.verified_customer_display : "";
+  const link = "https://mmdbkk.com/internal/admin/console?view=payments&proof_id=" + encodeURIComponent(item.proof_id);
+  const response = await sendTelegram(env, {
+    chat_id: clean(env.TELEGRAM_CHAT_ID, 120),
+    message_thread_id: Number(member ? env.TG_THREAD_PAYMENTS_MEMBERSHIP || env.TG_THREAD_MEMBERSHIP || 20 : env.TG_THREAD_PAYMENTS_CONFIRM || env.TG_THREAD_PAYMENT || 22),
+    text: [
+      "<b>สลิปรอตรวจ · " + escapeHtml(label) + "</b>",
+      escapeHtml(customer || "ยังไม่ยืนยันลูกค้า") + " · " + (amount > 0 ? Number(amount).toLocaleString("th-TH") + " บาท" : "ยังไม่ทราบยอด"),
+      item.receipt_job_linked && item.session_id ? "งาน " + escapeHtml([item.model_name,item.job_date,item.session_id].filter(Boolean).join(" · ")) : "",
+      item.source_channel === "cdm_paper" ? "สลิปกระดาษ" : "LINE · ผู้ดูแลบันทึก",
+      item.has_private_image || item.held_reference ? "" : "ไม่มีภาพแนบ",
+      "ยังไม่ยืนยันเงินเข้า",
+      '<a href="' + escapeHtml(link) + '">เปิดตรวจสลิป</a>'
+    ].filter(Boolean).join("\n")
+  });
+  return {ok:response.ok};
 }
 
 async function sendTelegram(env, payload) {
