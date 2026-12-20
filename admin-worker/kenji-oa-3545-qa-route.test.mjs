@@ -51,7 +51,7 @@ test("active entrypoint reaches source QA with an owner session without external
     assert.equal(data.send_enabled, false);
     assert.equal(data.production_write, false);
     assert.equal(data.cases.length, 13);
-    assert.equal(data.cases.flatMap(item => item.checks).length, 17);
+    assert.equal(data.cases.flatMap(item => item.checks).length, 21);
     assert.equal(result.headers.get("cache-control"), "private, no-store");
 
     const preview = await worker.fetch(new Request(`https://${host}${OA_QA_PATH}`, {

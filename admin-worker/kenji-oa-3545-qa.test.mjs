@@ -8,7 +8,7 @@ test("all 13 guide cases preserve source checks and separate live evidence",()=>
  const suite=membershipQaSuite();
  assert.deepEqual(suite.map(c=>c.id),["A1","A2","A3","A4","A5","A6","B1","B2","B3","C1","C2","C3","C4"]);
  const checks=suite.flatMap(c=>c.checks);
- assert.equal(checks.length,17);
+ assert.equal(checks.length, 21);
  assert.ok(checks.every(c=>c.passed),JSON.stringify(checks.filter(c=>!c.passed)));
  assert.ok(suite.filter(c=>["B1","B2","B3","C2","C3","C4"].includes(c.id)).every(c=>c.checks.length===0));
 });
