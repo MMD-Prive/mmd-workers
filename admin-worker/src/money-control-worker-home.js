@@ -42,18 +42,23 @@ const PAGE = `<!doctype html>
     @media(max-width:700px){.brand span{display:none}.lead{font-size:13px}.detail{padding:12px}.detail-head{flex-wrap:wrap}.detail-actions button{flex:1}.detail-actions label{flex-basis:100%!important}.detail-grid{gap:6px}}
   .q-person b,.q-person em{display:block;font-style:normal;overflow-wrap:anywhere;font-size:14px;color:var(--green)}.q-person em{color:var(--warn)}.q-meta,.q-amount{overflow-wrap:anywhere}.q-row .open{white-space:normal}.q-person small{margin-top:4px}
     @media(max-width:640px){.q-row{grid-template-columns:minmax(0,1fr) auto}.q-row .q-person,.q-row .q-meta{grid-column:1/-1}.q-row .q-amount{grid-row:2;grid-column:1}.q-row .open{grid-row:2;grid-column:2}.controls input{width:100%;min-width:0;flex-basis:100%}.controls select{flex:1 1 42%;min-width:0}}
+    #triage{border-bottom:1px solid var(--line);background:#fff9f2;padding:14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+    #triage p{margin:0;font-size:14px;color:var(--muted)}#triage div{flex:1 1 340px}
+    #triage button{min-height:44px;border:1px solid var(--green);border-radius:10px;padding:8px 14px;color:var(--green);background:white;cursor:pointer}
+    #triage #focus-issues{background:var(--green);color:white}#triage button:disabled{opacity:.6;cursor:default}
+    .scan-note{display:block;font-size:14px;font-weight:700;overflow-wrap:anywhere;margin-top:6px;color:var(--muted)}
+    .scan-note.issue{color:var(--bad)}.scan-note.matched{color:var(--green)}
+    @media(max-width:640px){#triage button{flex:auto}.q-head{flex-wrap:wrap}.controls select{min-width:0;max-width:100%}.controls>*{flex:1 1 42%}.q-person,.q-amount,.q-meta{min-width:0}}
+    .held-nav{display:flex;gap:16px;flex-wrap:wrap;font-size:14px}.held-nav a,summary{cursor:pointer;line-height:44px}
+    .held-nav [aria-current]{font-weight:700;text-decoration:none;color:var(--ink)}
+    .queue-filters summary{padding:0 14px;color:var(--green);border-bottom:1px solid var(--line)}
+    .q-status{margin:0;padding:8px 14px}.q-head #refresh{flex-shrink:0}
+    @media(max-width:700px){.q-head{flex-direction:row;align-items:center;padding:10px;gap:6px}.q-head h2{font-size:16px}.q-head p{font-size:12px}.q-head #refresh{padding:8px;font-size:14px}.q-head div{flex:1 1 130px}#triage{padding:10px}.brand{display:none}h1{margin-top:4px}.q-row .q-amount{text-align:left}}
   </style>
 </head>
 <body><!-- Payment authority: payments-worker --><main>
   <header class="brand"><strong>MMD PRIVÉ · MONEY CONTROL</strong><span>งานตรวจหลักฐานการชำระเงิน</span></header>
   <h1>รับเงิน / ตรวจสลิป</h1>
-  <p class="lead">ถ้าส่งรูปทาง LINE OFC แล้วไม่พบในคิว ให้ดู <a href="/internal/admin/payments?view=held-images">สลิปรอตรวจ</a> สำหรับภาพที่ยังแยกประเภทไม่ได้ การรับสลิปเข้าคิวเป็นเพียงการรับหลักฐาน ไม่ได้ยืนยันว่าเงินเข้า</p>
-  <aside class="notice"><strong>ขอบเขตการตัดสิน</strong>ยืนยันรับเงินได้เฉพาะเมื่อผู้มีสิทธิ์ตรวจหลักฐาน ยอด ลูกค้า และงานครบ แล้วส่งคำตัดสินผ่านระบบเดิมเท่านั้น</aside>
-  <details><summary>วิธีตรวจรับเงิน</summary><section class="steps" aria-label="ลำดับงานตรวจรับเงิน">
-    <article class="step"><b>1</b><strong>เปิดหลักฐาน</strong><p>เลือกสลิปที่ต้องตรวจ หรือใช้ลิงก์ตรงเมื่อมี Proof ID</p></article>
-    <article class="step"><b>2</b><strong>เทียบยอดและลูกค้า/งาน</strong><p>เทียบภาพสลิปกับยอดที่คาดและรายการงานที่ตรงกัน หากไม่ชัดให้บันทึกปัญหาแทน</p></article>
-    <article class="step"><b>3</b><strong>บันทึกผลตรวจ</strong><p>ยืนยันเฉพาะเมื่อหลักฐานครบ หรือบันทึกปัญหา/ปฏิเสธพร้อมเหตุผล</p></article>
-  </section></details>
   <section id="proof-detail" class="detail" aria-label="รายละเอียดหลักฐาน" hidden>
     <header class="detail-head"><div><h2 id="detail-title">รายละเอียดหลักฐาน</h2><p id="detail-note">ข้อมูลอ่านจากระบบหลังบ้าน · ไม่ใช่การยืนยันเงิน</p></div><a class="secondary" id="back-queue" href="/internal/admin/payments">กลับคิวทั้งหมด</a></header>
     <div class="review-layout"><div id="evidence-view" class="evidence" role="status" aria-live="polite">กำลังเปิดหลักฐาน… 0%</div><dl id="detail-grid" class="detail-grid"></dl></div>
@@ -66,11 +71,22 @@ const PAGE = `<!doctype html>
     <nav class="detail-actions"><a id="continue-review" href="/internal/admin/payments?mmd_worker_view=existing">เปิด flow เดิมเพื่ออนุมัติรับเงิน / ตรวจงานเพิ่มเติม</a></nav>
   </section>
   <section class="queue" aria-label="คิวหลักฐานการชำระเงิน">
-    <header class="q-head"><div><h2>หลักฐานที่รอตรวจ</h2><p id="queue-scope">รายการล่าสุดสูงสุด 100 รายการ · เมื่อเปิดจากงานจะค้นเฉพาะงานนั้นโดยตรง</p></div><button id="refresh" type="button">โหลดคิวล่าสุด</button></header>
-    <div class="controls"><input id="search" type="search" placeholder="ค้นลูกค้า ชื่อ LINE โมเดล งาน หรือยอดเงิน" aria-label="ค้นในรายการที่โหลด"><select id="match-filter" aria-label="กรองการจับคู่งาน"><option value="">ทุกสลิป</option><option value="check">ต้องตรวจการจับคู่</option><option value="linked">มีงานอ้างอิง</option><option value="member">สมาชิก</option></select><select id="status-filter" aria-label="กรองสถานะ"><option value="">ทุกสถานะ</option></select><select id="stage-filter" aria-label="กรองประเภทเงิน"><option value="">ทุกประเภทเงิน</option></select><select id="channel-filter" aria-label="กรองช่องทาง"><option value="">ทุกช่องทาง</option></select></div>
+    <header class="q-head"><div><h2>หลักฐานที่รอตรวจ</h2><p id="queue-scope">ล่าสุดไม่เกิน 100 รายการ</p></div><button id="refresh" type="button">โหลดใหม่</button></header>
+    <div id="triage" hidden>
+      <div><strong id="scan-label" role="status"></strong>
+        <p>ตรวจยอด เวลา และสลิปซ้ำอัตโนมัติ 5 ใบล่าสุดที่อ่านได้ · ยังไม่ยืนยันเงินเข้า</p></div>
+      <button type="button" id="focus-issues">ดูจุดที่ต้องตรวจ</button>
+      <button type="button" id="scan-next" hidden>ตรวจต่อ</button>
+    </div>
+    <details class="queue-filters"><summary>ค้นหาหรือกรองรายการ</summary><div class="controls"><input id="search" type="search" placeholder="ค้นลูกค้า ชื่อ LINE โมเดล งาน หรือยอดเงิน" aria-label="ค้นในรายการที่โหลด"><select id="match-filter" aria-label="กรองการจับคู่งาน"><option value="">ทุกสลิป</option><option value="check">ต้องตรวจการจับคู่</option><option value="linked">มีงานอ้างอิง</option><option value="member">สมาชิก</option></select><select id="status-filter" aria-label="กรองสถานะ"><option value="">ทุกสถานะ</option></select><select id="stage-filter" aria-label="กรองประเภทเงิน"><option value="">ทุกประเภทเงิน</option></select><select id="channel-filter" aria-label="กรองช่องทาง"><option value="">ทุกช่องทาง</option></select></div></details>
     <p id="q-status" class="q-status" role="status" aria-live="polite">กำลังโหลดคิว…</p><div id="q-list" class="q-list"></div>
     <section id="upload-panel" class="detail" hidden><details><summary>อัปโหลดสลิปให้งานนี้</summary><p id="upload-job"></p><form id="upload-form"><label>รูปสลิป <input id="upload-file" type="file" accept="image/jpeg,image/png,image/webp" required></label><label>ที่มาของสลิป <select id="upload-source"><option value="line_ofc">ลูกค้าส่งทาง LINE</option><option value="cdm_paper">สลิปกระดาษ</option></select></label><label>ประเภทเงิน <select id="upload-stage"><option value="deposit">มัดจำ</option><option value="final">ยอดคงเหลือ</option><option value="full">เต็มจำนวน</option><option value="tips">ทิป</option></select></label><div class="detail-actions"><button id="upload-submit" type="submit">อัปโหลดเข้าคิวตรวจ</button></div></form><p id="upload-status" role="status" aria-live="polite"></p></details></section>
-    <p class="foot">การรับสลิปเข้าคิวไม่ใช่การยืนยันเงิน · การเปิดรายการจะใช้หน้าตรวจเดิมและกติกาเดิม · อัปโหลดเองอยู่ในเครื่องมือเดิมเมื่อหลักฐานยังไม่เข้าคิว</p>
+    <details><summary>วิธีตรวจรับเงิน</summary><p>การรับสลิปเข้าคิวเป็นเพียงการรับหลักฐาน ผู้มีสิทธิ์ต้องตรวจยอดเงินเข้าจริงก่อนยืนยัน</p><section class="steps" aria-label="ลำดับงานตรวจรับเงิน">
+    <article class="step"><b>1</b><strong>เปิดหลักฐาน</strong><p>เลือกสลิปที่ต้องตรวจ หรือใช้ลิงก์ตรงเมื่อมี Proof ID</p></article>
+    <article class="step"><b>2</b><strong>เทียบยอดและลูกค้า/งาน</strong><p>เทียบภาพสลิปกับยอดที่คาดและรายการงานที่ตรงกัน หากไม่ชัดให้บันทึกปัญหาแทน</p></article>
+    <article class="step"><b>3</b><strong>บันทึกผลตรวจ</strong><p>ยืนยันเฉพาะเมื่อหลักฐานครบ หรือบันทึกปัญหา/ปฏิเสธพร้อมเหตุผล</p></article>
+  </section></details>
+  <p class="foot">การรับสลิปเข้าคิวไม่ใช่การยืนยันเงิน · การเปิดรายการจะใช้หน้าตรวจเดิมและกติกาเดิม · อัปโหลดเองอยู่ในเครื่องมือเดิมเมื่อหลักฐานยังไม่เข้าคิว</p>
   </section>
 </main>
 <script>
@@ -100,7 +116,111 @@ const PAGE = `<!doctype html>
     return r.package_code||['membership','renewal','signup'].includes(r.payment_stage)?'member':'check';
   }
   const normalize=v=>String(v).toLowerCase().replace(/[\\s,]/g,'');
-  const amountOf=r=>pick(r,['evidence_amount_thb','proof_amount_thb','amount_thb','amount']);
+  // Read-only extraction and cross-channel duplicate lookup. Never post a decision.
+  const scans=new Map(), panel=document.getElementById('triage'), nextScan=document.getElementById('scan-next');
+  const scanLabel=document.getElementById('scan-label'), focusButton=document.getElementById('focus-issues');
+  let onlyIssues=false, running=false, controller=null;
+  const proofKey=r=>pick(r,['proof_id','id']);
+  function fixedIssue(r){
+    if(r.session_binding?.duplicate_of_proof_id)return 'สลิปซ้ำกับ '+r.session_binding.duplicate_of_proof_id;
+    if(r.settlement_recovery)return 'รายการนี้เคยรับเงินแล้ว';
+    if(r.context_issues?.includes('payment_amount_mismatch'))return 'ยอดไม่ตรงกับยอดที่รอรับ';
+    if(conflicting(r))return 'ข้อมูลลูกค้าหรืองานขัดกัน';
+    if(r.owner_attention_required||r.review_flags?.length)return 'ยอดต้องให้เจ้าของตรวจ';
+    if(r.reviewable!==true||r.historical_backfill||!href(r)||r.evidence_type!=='image'||!r.evidence_preview_url)return 'ต้องเปิดหลักฐานเอง';
+    return '';
+  }
+  function assessment(r){
+    const issue=fixedIssue(r);
+    if(issue)return {kind:'issue',label:issue};
+    const check=scans.get(proofKey(r));
+    if(!check)return {kind:'waiting',label:'รอตรวจเบื้องต้น'};
+    if(check.issue)return {kind:'issue',label:check.issue};
+    if(group(r) === 'check'){
+      const hits=hints(r);
+      if(!r.session_id&&hits.length===1&&r.client_record_id&&hits[0].client_record_id===r.client_record_id&&
+         (!r.payment_stage||r.payment_stage==='unknown'||r.payment_stage===hits[0].payment_stage))
+        return {kind:'issue',label:'พบงานลูกค้าคนนี้ยอดตรง 1 งาน · รอยืนยันการจับคู่'};
+      return {kind:'issue',label:hits.length>1?'มีหลายงานยอดตรงกัน':'ตรวจลูกค้าและการผูกงาน'};
+    }
+    if(r.customer_display_state!=='matched'||!r.client_record_id||!r.payment_ref||r.context_loaded!==true||
+       r.can_approve!==true||!Array.isArray(r.context_issues)||r.context_issues.length||r.pending_member_profile||!r.paid_at||
+       !(Number(r.expected_amount_thb)>0)||Number(r.expected_amount_thb)!==check.amount)
+      return {kind:'issue',label:'ข้อมูลหรือยอดอ้างอิงยังไม่ตรงครบ'};
+    return {kind:'matched',label:'ลูกค้าและยอดตรง · ยังไม่พบสลิปซ้ำ · รอยืนยันเงินเข้า'};
+  }
+  function scanResult(r,data){
+    const check=data?.precheck, read=data?.extraction;
+    if(data?.ok!==true||data.action!=='precheck_evidence'||data.proof_id!==proofKey(r)||
+       data.money_truth_changed!==false||data.evidence_changed!==false||check?.complete!==true)
+      return {issue:'ตรวจไม่ครบ · เปิดดูหลักฐาน'};
+    if(check.status==='duplicate'||check.duplicate_count>0)
+      return {issue:'พบหลักฐานซ้ำ · ตรวจรายการเดิม',matches:Array.isArray(check.matches)?check.matches:[]};
+    if(check.status==='needs_review'||check.matches?.length||check.issues?.length)
+      return {issue:'อาจซ้ำหรือข้อมูลขัดกัน',matches:Array.isArray(check.matches)?check.matches:[]};
+    if(check.status!=='clear'||check.duplicate_count!==0||!Array.isArray(check.matches))
+      return {issue:'ข้อมูลไม่พอสำหรับตรวจซ้ำ'};
+    const amount=Number(read?.amount_thb);
+    if(data.extraction_error||!Number.isFinite(amount)||amount<=0)return {issue:'อ่านยอดไม่ได้'};
+    if(data.amount_matches_record===false||Number(amountOf(r))>0&&amount!==Number(amountOf(r)))
+      return {issue:'ยอดที่อ่านได้ '+money(amount)+' ไม่ตรงกับรายการ'};
+    if(data.amount_matches_record!==true||!Number(amountOf(r)))return {amount,issue:'อ่านได้ '+money(amount)+' · ยังไม่มียอดยืนยันในระบบ'};
+    if(!Number.isFinite(Date.parse(read.paid_at))||Date.parse(read.paid_at)!==Date.parse(r.paid_at))
+      return {amount,issue:'ตรวจวันและเวลาโอน'};
+    return {amount};
+  }
+  function pendingScans(){
+    return records.filter(r=>!fixedIssue(r)&&!scans.has(proofKey(r)));
+  }
+  function summary(){
+    const states=records.map(assessment), issues=states.filter(s=>s.kind==='issue').length;
+    const waiting=states.filter(s=>s.kind==='waiting').length;
+    scanLabel.textContent=(running?'กำลังตรวจ':'คัดกรองแล้ว')+' '+(records.length-waiting)+' / '+records.length+
+      ' · ข้อมูลตรง '+(records.length-waiting-issues)+' · รอตรวจ '+waiting;
+    focusButton.textContent=onlyIssues?'แสดงทั้งหมด':'ดูจุดที่ต้องตรวจ ('+issues+')';
+    focusButton.disabled=!onlyIssues&&!issues;
+    nextScan.hidden=!waiting||running;
+    nextScan.textContent='ตรวจต่อ '+Math.min(10,waiting)+' ใบ';
+  }
+  async function scanQueue(version,limit){
+    if(version!==loadVersion||running||loadState!=='ready'||proofFocus||sessionFocus)return;
+    running=true;summary();
+    const batch=pendingScans().slice(0,limit);
+    for(const r of batch){
+      if(version!==loadVersion)return;
+      const id=proofKey(r);
+      if(scans.has(id))continue;
+      const abort=new AbortController();controller=abort;
+      const timer=setTimeout(()=>abort.abort(),20000);
+      let result,stop=false;
+      try{
+        const res=await fetch('/v1/admin/payments/review',{method:'POST',credentials:'include',cache:'no-store',
+          redirect:'error',signal:abort.signal,headers:{'content-type':'application/json'},
+          body:JSON.stringify({action:'precheck_evidence',proof_id:id})});
+        if(!res.ok){
+          stop=[401,403,429].includes(res.status)||res.status>=500;
+          result={issue:stop?'ระบบตรวจสลิปหยุดชั่วคราว · ลองโหลดใหม่':'ตรวจใบนี้ไม่ได้ · เปิดดูหลักฐาน'};
+        }else result=scanResult(r,await res.json());
+      }catch{result={issue:'ตรวจไม่สำเร็จ · โหลดคิวใหม่เพื่อลองอีกครั้ง'};stop=true}
+      finally{clearTimeout(timer)}
+      if(version!==loadVersion)return;
+      scans.set(id,result);
+      if(!document.activeElement?.closest?.('#q-list'))draw();else summary();
+      if(stop)break;
+    }
+    if(version!==loadVersion)return;
+    running=false;controller=null;draw();
+    if(!recent&&!hintsRequested&&records.some(eligible))void loadHints(version);
+  }
+  let hintsRequested=false;
+  focusButton?.addEventListener('click',()=>{
+    onlyIssues=!onlyIssues;
+    search.value='';if(matchFilter)matchFilter.value='';
+    for(const [id] of filters)document.getElementById(id).value='';
+    draw();
+  });
+  nextScan?.addEventListener('click',()=>scanQueue(loadVersion,10));
+  const amountOf=r=>pick(r,['evidence_amount_thb','proof_amount_thb','amount_thb','amount'])||scans.get(proofKey(r))?.amount;
   const eligible=r=>!r.session_id&&!r.session_binding&&!r.package_code&&!conflicting(r)&&!r.inferred_package_code&&
     ['', 'deposit','final','full','unknown'].includes(r.payment_stage||'')&&Number(amountOf(r))>0;
   let recent=null;
@@ -110,19 +230,21 @@ const PAGE = `<!doctype html>
     return jobs.filter(j=>!r.client_record_id||r.client_record_id===j.client_record_id);
   }
   function hints(r){
-    if(!recent||!eligible(r))return [];
+    const scan=scans.get(proofKey(r));
+    if(!recent||!eligible(r)||r.settlement_recovery||(scan?.issue&&!scan.amount))return [];
     return suggestPaymentJobs(jobsFor(r,recent),amountOf(r),r.paid_at).filter(j=>j.exact);
   }
   async function loadHints(version){
+    hintsRequested=true;
     try{
       const data=await bindingApi('/v1/admin/payments/review-queue?view=recent_jobs&limit=100');
       if(version!==loadVersion||!Array.isArray(data.jobs))return;
       recent=data.jobs;draw();
     }catch{if(version===loadVersion)status.textContent+=' · โหลดงานแนะนำไม่ได้ เปิดตรวจทีละสลิปได้'}
   }
-  function filtered(){let rows=records.slice();if(sessionFocus)rows=rows.filter(r=>pick(r,['session_id','job_ref','session_ref','job_id'])===sessionFocus);if(matchFilter?.value)rows=rows.filter(r=>group(r)===matchFilter.value);
+  function filtered(){let rows=onlyIssues?records.filter(r=>assessment(r).kind==='issue'):records.slice();if(sessionFocus)rows=rows.filter(r=>pick(r,['session_id','job_ref','session_ref','job_id'])===sessionFocus);if(matchFilter?.value)rows=rows.filter(r=>group(r)===matchFilter.value);
     const q=normalize(search.value);
-    if(q)rows=rows.filter(r=>[...Object.values(r),...(r.customer_aliases||[]),...(r.model_aliases||[]),channel(r),...hints(r).flatMap(j=>[j.customer_name,j.model_name,j.session_id])].some(v=>['string','number'].includes(typeof v)&&normalize(v).includes(q)));
+    if(q)rows=rows.filter(r=>[...Object.values(r),...((scans.get(proofKey(r))?.matches||[]).map(m=>m?.proof_id)),...(r.customer_aliases||[]),...(r.model_aliases||[]),channel(r),...hints(r).flatMap(j=>[j.customer_name,j.model_name,j.session_id])].some(v=>['string','number'].includes(typeof v)&&normalize(v).includes(q)));
     for(const [id,keys] of filters){const v=document.getElementById(id).value;if(v)rows=rows.filter(r=>pick(r,keys)===v)}return rows}
   function customerDisplay(r){
     if(r.customer_display_state==='conflict')return 'ข้อมูลลูกค้าขัดกัน';
@@ -131,15 +253,28 @@ const PAGE = `<!doctype html>
     if(r.customer_display_state==='matched')return r.verified_customer_display||'ผูกลูกค้าแล้ว · ยังไม่มีชื่อ';
     return pick(r,['client_display','per_rename','remembered_name','client_name','customer_name'])||'ยังไม่ผูกลูกค้า';
   }
+  function transferTime(r){
+    const when=r.paid_at||r.received_at||r.created_at;
+    if(!when||!Number.isFinite(Date.parse(when)))return '';
+    return (r.paid_at?'โอน ':'รับสลิป ')+new Date(when).toLocaleString('th-TH',{timeZone:'Asia/Bangkok',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+  }
   function row(r){const a=href(r);if(!a)return null;const e=node('a','q-row');e.href=a;const who=node('span','q-person');who.append(node('strong','',customerDisplay(r)));who.append(node('b','',[channel(r),stageLabel(r.payment_stage),jobText(r)].filter(Boolean).join(' · ')));
+    if(!sessionFocus&&!proofFocus){
+      const scan=assessment(r);
+      who.append(node('span','scan-note '+scan.kind,scan.label));
+      const matches=scans.get(proofKey(r))?.matches;
+      if(Array.isArray(matches))for(const match of matches.slice(0,2)){
+        if(match?.proof_id)who.append(node('small','',[channelName(match.channel),match.proof_id].join(' · ')));
+      }
+    }
     if(group(r)==='check'){
       const matches=hints(r);
       const label=r.session_binding?.duplicate_of_proof_id?'ตรวจสลิปซ้ำ':conflicting(r)?'ตรวจข้อมูลที่ขัดกันหรืออ่านไม่ได้':r.session_id?'ตรวจชื่อลูกค้าของงานนี้':matches.length?'ยอดตรง · ยังไม่ผูกงาน':'ยังไม่ผูกงาน';
-      who.append(node('em','',label));
+      if(!scans.has(proofKey(r))||matches.length)who.append(node('em','',label));
       for(const j of matches.slice(0,2))who.append(node('small','',[j.customer_name,jobText(j),stageLabel(j.payment_stage),j.session_id].filter(Boolean).join(' · ')));
       if(matches.length>2)who.append(node('small','','เปิดดูงานยอดตรงเพิ่มเติม'));
     }
-    const secondary=[r.verified_membership_status,pick(r,['proof_id','id']),pick(r,['payment_ref'])].filter(Boolean).join(' · ');who.append(node('small','',secondary||'ไม่มีเลขอ้างอิง'));const amount=node('span','q-amount','สลิป: '+money(pick(r,['evidence_amount_thb','proof_amount_thb','amount_thb','amount'])));const expected=pick(r,['expected_amount_thb','expected_amount']);const meta=node('span','q-meta',['คาดไว้: '+money(expected),pick(r,['payment_stage','stage']),pick(r,['session_id','job_ref','session_ref','job_id']),pick(r,['received_at','created_at'])].filter(Boolean).join(' · '));const act=node('span','open','เปิดตรวจ →');const statusText=pick(r,['status','proof_status']);if(r.session_binding?.duplicate_of_proof_id)act.append(node('span','badge duplicate',' หลักฐานซ้ำ'));if(statusText)act.append(node('span','badge review',' '+statusText));e.append(who,amount,meta,act);return e}
+    const secondary=[r.verified_membership_status,pick(r,['proof_id','id']),pick(r,['payment_ref'])].filter(Boolean).join(' · ');who.append(node('small','',secondary||'ไม่มีเลขอ้างอิง'));const amount=node('span','q-amount','สลิป: '+money(pick(r,['evidence_amount_thb','proof_amount_thb','amount_thb','amount'])));const expected=pick(r,['expected_amount_thb','expected_amount']);const meta=node('span','q-meta',['คาดไว้: '+money(expected),pick(r,['session_id','job_ref','session_ref','job_id']),transferTime(r)].filter(Boolean).join(' · '));const act=node('span','open','เปิดตรวจ →');const statusText=pick(r,['status','proof_status']);if(r.session_binding?.duplicate_of_proof_id)act.append(node('span','badge duplicate',' หลักฐานซ้ำ'));if(statusText)act.append(node('span','badge review',' '+statusText));e.append(who,amount,meta,act);return e}
   const detailFields=[['สถานะ',['status','proof_status']],['ประเภทเงิน',['payment_stage','stage']],['ยอดในหลักฐาน',['evidence_amount_thb','proof_amount_thb','amount_thb','amount']],['ยอดที่คาด',['expected_amount_thb','expected_amount']],['ลูกค้า',[]],['สถานะสมาชิก',['verified_membership_status']],['โมเดล',['model_name']],['วันที่งาน',['job_date']],['เวลาเริ่ม',['start_time']],['ประเภทงาน',['job_type']],['งาน / Session',['session_id','job_ref','session_ref','job_id']],['Payment Reference',['payment_ref']],['ช่องทางรับ',['source_channel','channel','source']],['โอนเมื่อ',['paid_at','transfer_at']],['รับเมื่อ',['received_at','created_at']],['การอ่านหลักฐาน',['extraction_status','ocr_status']],['ประเด็นตรวจ',['extraction_issues','issues']]];
   let evidenceUrl='',evidenceRequest=0,pendingDecision=null,decisionRequest=null,decisionBusy=false;
   function renderDetail(r){detail.hidden=false;detailGrid.replaceChildren();const pid=pick(r,['proof_id','id']);document.getElementById('detail-title').textContent=customerDisplay(r);document.getElementById('detail-note').textContent='Proof ID: '+pid+' · สถานะรับเงิน: '+(pick(r,['status','proof_status'])||'ไม่ทราบ')+' · ข้อมูลนี้ไม่ใช่การยืนยันเงิน';const continueUrl=new URL('/internal/admin/payments',location.origin);continueUrl.searchParams.set('proof_id',pid);const sid=pick(r,['session_id','job_ref','session_ref','job_id']);if(sid)continueUrl.searchParams.set('session_id',sid);continueUrl.searchParams.set('mmd_worker_view','existing');document.getElementById('continue-review').href=continueUrl.pathname+continueUrl.search;for(const [label,keys] of detailFields){let value=label==='ลูกค้า'?customerDisplay(r):pick(r,keys);
@@ -151,9 +286,15 @@ const PAGE = `<!doctype html>
   function chooseDecision(decision){if(decisionBusy)return;if(decisionRequest&&decisionRequest.decision!==decision)return;pendingDecision=decision;document.getElementById('decision-confirm').hidden=false;document.getElementById('decision-prompt').textContent=decision==='issue'?'ยืนยันบันทึกปัญหานี้เป็น audit note โดยไม่เปลี่ยนสถานะเงิน?':'ยืนยันบันทึกการปฏิเสธหลักฐานเป็น audit note โดยไม่เปลี่ยนสถานะเงิน?'}
   async function submitDecision(){if(decisionBusy||!pendingDecision)return;const reason=document.getElementById('decision-reason'),statusLine=document.getElementById('decision-status'),proofId=proofFocus;if(!proofId)return;if(!decisionRequest){const detailText=reason.value.trim();if(detailText.replace(/\s/g,'').length===0){statusLine.textContent='กรุณาระบุเหตุผลก่อน';return}decisionRequest={proof_id:proofId,decision:pendingDecision,admin_reason:'เหตุผลผู้ดูแล: '+detailText,idempotency_key:crypto.randomUUID()}}decisionBusy=true;document.getElementById('confirm-decision').disabled=true;statusLine.textContent='กำลังบันทึกผล…';try{const res=await fetch('/v1/admin/payments/review',{method:'POST',credentials:'include',cache:'no-store',headers:{'content-type':'application/json',accept:'application/json','Idempotency-Key':decisionRequest.idempotency_key},body:JSON.stringify(decisionRequest)});const body=await res.json().catch(()=>null);if(!res.ok||body?.ok!==true)throw new Error('decision_unconfirmed');statusLine.textContent=(body.decision==='issue'?'บันทึกปัญหาแล้ว':'บันทึกการปฏิเสธแล้ว')+' · สถานะเงินไม่เปลี่ยน\\nเหตุผล: '+reason.value.trim()+'\\nเลขบันทึก: '+(body.audit_event_id||decisionRequest.idempotency_key);document.getElementById('decision-confirm').hidden=true;document.getElementById('log-issue').disabled=true;document.getElementById('reject-proof').disabled=true;decisionRequest=null;pendingDecision=null;reason.disabled=true}catch{statusLine.textContent='ยังยืนยันผลไม่ได้ · กดส่งคำขอเดิมอีกครั้งเพื่อให้ระบบตรวจ idempotency';document.getElementById('confirm-decision').textContent='ส่งคำขอเดิมอีกครั้ง'}finally{decisionBusy=false;document.getElementById('confirm-decision').disabled=false}}
   async function loadEvidence(pid){const request=++evidenceRequest;if(evidenceUrl){URL.revokeObjectURL(evidenceUrl);evidenceUrl=''}try{const res=await fetch('/v1/admin/payments/evidence?proof_id='+encodeURIComponent(pid),{credentials:'include',cache:'no-store',headers:{accept:'image/*,application/pdf'}});if(!res.ok)throw new Error('evidence_unavailable');const type=(res.headers.get('content-type')||'').split(';')[0].trim().toLowerCase();if(!type.startsWith('image/')&&type!=='application/pdf')throw new Error('evidence_type_unavailable');const blob=await res.blob();if(!blob.size)throw new Error('evidence_empty');if(request!==evidenceRequest)return;evidenceUrl=URL.createObjectURL(blob);evidence.replaceChildren();if(type.startsWith('image/')){const img=node('img');img.alt='หลักฐานการชำระเงินส่วนตัว';img.src=evidenceUrl;evidence.append(img);const full=node('a','','เปิดภาพเต็ม / ซูมในแท็บใหม่');full.href=evidenceUrl;full.target='_blank';full.rel='noopener noreferrer';evidence.append(full)}else{const a=node('a','','เปิด PDF หลักฐานในแท็บใหม่');a.href=evidenceUrl;a.target='_blank';a.rel='noopener noreferrer';evidence.append(a)}}catch{if(request!==evidenceRequest)return;evidence.replaceChildren();evidence.textContent='เปิดหลักฐานไม่ได้จากหน้าตัวอย่างนี้ · ใช้ปุ่มทำรายการต่อเพื่อเปิดผ่าน review flow เดิม'}}
-  function draw(){if(loadState!=='ready')return;list.replaceChildren();const rows=filtered();for(const r of rows){const e=row(r);if(e)list.append(e)}if(!rows.length){status.dataset.kind='';status.textContent=records.length?'ไม่พบรายการที่ตรงกับคำค้นหาหรือตัวกรอง':(sessionFocus?'ยังไม่มีสลิปที่รอตรวจของงานนี้ · อาจยังไม่ได้อัปโหลดหรือถูกตรวจแล้ว':'ยังไม่มีสลิปที่รอตรวจในคิวล่าสุด')}else{status.dataset.kind='';status.textContent='แสดง '+rows.length+' จาก '+records.length+' รายการที่โหลด'+(sessionFocus?' · เฉพาะงาน '+sessionFocus:'')+(proofFocus&&rows.some(r=>pick(r,['proof_id','id'])===proofFocus)?' · พบ Proof ID ที่ส่งมา':'')}}
+  function draw(){if(loadState!=='ready')return;if(panel&&!sessionFocus&&!proofFocus){panel.hidden=!records.length;summary()}
+    list.replaceChildren();const rows=filtered();for(const r of rows){const e=row(r);if(e)list.append(e)}if(!rows.length){status.dataset.kind='';status.textContent=records.length?'ไม่พบรายการที่ตรงกับคำค้นหาหรือตัวกรอง':(sessionFocus?'ยังไม่มีสลิปที่รอตรวจของงานนี้ · อาจยังไม่ได้อัปโหลดหรือถูกตรวจแล้ว':'ยังไม่มีสลิปที่รอตรวจในคิวล่าสุด')}else{status.dataset.kind='';status.textContent='แสดง '+rows.length+' จาก '+records.length+' รายการที่โหลด'+(sessionFocus?' · เฉพาะงาน '+sessionFocus:'')+(proofFocus&&rows.some(r=>pick(r,['proof_id','id'])===proofFocus)?' · พบ Proof ID ที่ส่งมา':'')}}
   function facets(){for(const [id,keys,label] of filters){const select=document.getElementById(id);select.replaceChildren(new Option(label,''));const vals=[...new Set(records.map(r=>pick(r,keys)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'th'));for(const v of vals)select.append(new Option(id==='channel-filter'?channelName(v):id==='stage-filter'?stageLabel(v):v,v))}}
-  async function load(){const version=++loadVersion;recent=null;loadState='loading';records=[];uploadPanel.hidden=true;status.dataset.kind='';status.textContent='กำลังค้นหาสลิป… 0%';list.replaceChildren();try{const queueUrl=new URL('/v1/admin/payments/review-queue',location.origin);queueUrl.searchParams.set('limit','100');queueUrl.searchParams.set('include_context','1');if(proofFocus)queueUrl.searchParams.set('proof_id',proofFocus);if(sessionFocus)queueUrl.searchParams.set('session_id',sessionFocus);const res=await fetch(queueUrl.pathname+queueUrl.search,{credentials:'include',cache:'no-store',headers:{accept:'application/json'}});const body=await res.json().catch(()=>null);if(version!==loadVersion)return;if(!res.ok||body?.ok!==true)throw new Error(res.status===401||res.status===403?'auth':body?.error||'queue_unavailable');const data=body?.data&&typeof body.data==='object'?body.data:body;if(!Array.isArray(data?.items)||(sessionFocus&&(data.scope!=='session'||data.session_id!==sessionFocus)))throw new Error('queue_incomplete');const rows=data.items;records=rows.map(flattened);const stamp=Date.now();records.sort((a,b)=>{const av=Date.parse(pick(a,['received_at','created_at'])),bv=Date.parse(pick(b,['received_at','created_at']));return(Number.isNaN(bv)?-stamp:bv)-(Number.isNaN(av)?-stamp:av)});loadState='ready';facets();draw();if(!proofFocus&&!sessionFocus&&records.some(eligible))void loadHints(version);status.textContent+=' · โหลดครบ 100%';if(sessionFocus){document.getElementById('queue-scope').textContent='ค้นสลิปที่รอตรวจของงานนี้โดยตรง';document.getElementById('upload-job').textContent='งาน: '+sessionFocus;uploadPanel.hidden=false;}const focused=proofFocus&&records.find(r=>pick(r,['proof_id','id'])===proofFocus);if(focused)renderDetail(focused);else if(proofFocus){status.dataset.kind='';status.textContent='Proof ID ที่ระบุไม่อยู่ในคิว · อาจถูกตรวจแล้วหรือไม่อยู่ในรายการที่อ่านได้'}}catch(error){if(version!==loadVersion)return;loadState='error';records=[];list.replaceChildren();status.dataset.kind='error';status.textContent=error.message==='auth'?'เซสชันผู้ดูแลหมดอายุหรือไม่มีสิทธิ์ · เข้าสู่ระบบแล้วลองใหม่':error.message==='payment_session_missing'?'ไม่พบงานนี้ · กลับไปตรวจลิงก์จากรายการงาน':'โหลดสลิปไม่สำเร็จ · กดโหลดคิวล่าสุดเพื่อลองใหม่'}}
+  async function load(){const version=++loadVersion;
+    controller?.abort();controller=null;scans.clear();onlyIssues=false;running=false;hintsRequested=false;
+    if(panel)panel.hidden=true;
+    recent=null;loadState='loading';records=[];uploadPanel.hidden=true;status.dataset.kind='';status.textContent='กำลังค้นหาสลิป… 0%';list.replaceChildren();try{const queueUrl=new URL('/v1/admin/payments/review-queue',location.origin);queueUrl.searchParams.set('limit','100');queueUrl.searchParams.set('include_context','1');if(proofFocus)queueUrl.searchParams.set('proof_id',proofFocus);if(sessionFocus)queueUrl.searchParams.set('session_id',sessionFocus);const res=await fetch(queueUrl.pathname+queueUrl.search,{credentials:'include',cache:'no-store',headers:{accept:'application/json'}});const body=await res.json().catch(()=>null);if(version!==loadVersion)return;if(!res.ok||body?.ok!==true)throw new Error(res.status===401||res.status===403?'auth':body?.error||'queue_unavailable');const data=body?.data&&typeof body.data==='object'?body.data:body;if(!Array.isArray(data?.items)||(sessionFocus&&(data.scope!=='session'||data.session_id!==sessionFocus)))throw new Error('queue_incomplete');const rows=data.items;records=rows.map(flattened);const stamp=Date.now();records.sort((a,b)=>{const av=Date.parse(pick(a,['received_at','created_at'])),bv=Date.parse(pick(b,['received_at','created_at']));return(Number.isNaN(bv)?-stamp:bv)-(Number.isNaN(av)?-stamp:av)});loadState='ready';facets();draw();if(!proofFocus&&!sessionFocus&&records.some(eligible))void loadHints(version);if(sessionFocus)status.textContent+=' · โหลดครบ 100%';
+    if(!sessionFocus&&!proofFocus&&panel&&records.length)void scanQueue(version,5);
+    if(sessionFocus){document.getElementById('queue-scope').textContent='ค้นสลิปที่รอตรวจของงานนี้โดยตรง';document.getElementById('upload-job').textContent='งาน: '+sessionFocus;uploadPanel.hidden=false;}const focused=proofFocus&&records.find(r=>pick(r,['proof_id','id'])===proofFocus);if(focused)renderDetail(focused);else if(proofFocus){status.dataset.kind='';status.textContent='Proof ID ที่ระบุไม่อยู่ในคิว · อาจถูกตรวจแล้วหรือไม่อยู่ในรายการที่อ่านได้'}}catch(error){if(version!==loadVersion)return;loadState='error';records=[];list.replaceChildren();status.dataset.kind='error';status.textContent=error.message==='auth'?'เซสชันผู้ดูแลหมดอายุหรือไม่มีสิทธิ์ · เข้าสู่ระบบแล้วลองใหม่':error.message==='payment_session_missing'?'ไม่พบงานนี้ · กลับไปตรวจลิงก์จากรายการงาน':'โหลดสลิปไม่สำเร็จ · กดโหลดคิวล่าสุดเพื่อลองใหม่'}}
   document.getElementById('upload-form').addEventListener('submit',async event=>{event.preventDefault();const button=document.getElementById('upload-submit'),message=document.getElementById('upload-status'),file=document.getElementById('upload-file').files[0];if(button.disabled||!sessionFocus||loadState!=='ready')return;if(!file||!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size>10*1024*1024){message.textContent='เลือกรูป JPG, PNG หรือ WebP ขนาดไม่เกิน 10 MB';return}button.disabled=true;message.textContent='กำลังอัปโหลด… 0%';try{const form=new FormData();form.set('file',file);form.set('session_id',sessionFocus);form.set('source_channel',document.getElementById('upload-source').value);form.set('payment_stage',document.getElementById('upload-stage').value);const res=await fetch('/studio/api/payments/slip-intake',{method:'POST',credentials:'include',body:form});const body=await res.json().catch(()=>null);if(!res.ok||body?.ok!==true||!/^[-A-Za-z0-9_]{1,120}$/.test(body.proof_id||''))throw new Error('upload_failed');message.textContent=body.duplicate?'พบสลิปนี้ในระบบแล้ว · ไม่ได้สร้างซ้ำ':'อัปโหลดครบ 100% · รอตรวจ ยังไม่ยืนยันรับเงิน';const link=node('a','','เปิดตรวจสลิป');link.href=(typeof body.review_path==='string'&&/^\\/internal\\/admin\\/payments(?:\\/historical-backfill)?\\?proof_id=[A-Za-z0-9_-]+$/.test(body.review_path))?body.review_path:'/internal/admin/payments?proof_id='+encodeURIComponent(body.proof_id);message.append(link);await load()}catch{message.textContent='ยังยืนยันการอัปโหลดไม่ได้ หรือข้อมูลไม่ตรงงาน · ลองใหม่ด้วยภาพเดิม ระบบตรวจสลิปซ้ำให้'}finally{button.disabled=false}});
   document.getElementById('extract-slip').addEventListener('click',async()=>{const button=document.getElementById('extract-slip'),message=document.getElementById('extract-status');if(button.disabled||!proofFocus)return;button.disabled=true;suggestionVersion++;suggestionList.replaceChildren();suggestionAmount=0;bindingReset();suggestionStatus.textContent='รอผลอ่านสลิป';message.textContent='กำลังอ่านสลิป… 20%';try{const response=await fetch('/v1/admin/payments/review',{method:'POST',credentials:'include',cache:'no-store',headers:{'content-type':'application/json'},body:JSON.stringify({action:'extract_evidence',proof_id:proofFocus})});const data=await response.json();if(!response.ok||data?.ok!==true)throw Error(data?.error||'extraction_unavailable');const result=data.result||{};if(!(Number(result.amount_thb)>0))throw Error(data.extraction_error||'amount_not_found');for(const [key,label,value] of [['evidence_amount_thb','ยอดที่อ่านจากสลิป',money(result.amount_thb)],['paid_at','โอนเมื่อ',result.paid_at||'ยังอ่านเวลาไม่ได้']]){let cell=detailGrid.querySelector?.('[data-field="'+key+'"]');if(!cell){cell=node('div','detail-cell');cell.dataset.field=key;detailGrid.append(cell)}cell.replaceChildren(node('dt','',label),node('dd','',value))}message.textContent='อ่านครบ 100% · ยอด '+money(result.amount_thb)+(result.paid_at?' · เวลา '+result.paid_at:'')+' · ข้อมูลรอตรวจ ยังไม่ได้บันทึกหรือยืนยันเงินเข้า';void loadSuggestions(Number(result.amount_thb),result.paid_at||'');}catch(error){message.textContent='อ่านสลิปไม่สำเร็จ · '+error.message+' · ตรวจยอดจากภาพและเปิดหน้าตรวจรับเงินต่อ';}finally{button.disabled=false}});
   let bindingPreview=null,bindingRequest=null,bindingBusy=false;
@@ -193,7 +334,7 @@ const PAGE = `<!doctype html>
   bindEl('save').addEventListener('click',async()=>{if(bindingBusy||!bindingPreview)return;if(!bindingRequest){const reason=bindEl('reason').value.trim();if(!bindEl('checked').checked||reason.length<10){bindEl('status').textContent='ตรวจสลิปและระบุเหตุผลอย่างน้อย 10 ตัวอักษร';return;}bindingRequest={action:'bind_session',proof_id:proofFocus,session_id:bindingPreview.session_id,payment_stage:bindingPreview.payment_stage,expected_snapshot:bindingPreview.snapshot,evidence_checked:true,admin_reason:reason,idempotency_key:crypto.randomUUID()};}bindingBusy=true;bindEl('save').disabled=true;for(const id of ['job','stage','reason','checked','preview','jobs'])bindEl(id).disabled=true;try{await bindingApi('/v1/admin/payments/review',bindingRequest);bindEl('status').textContent='ผูกงานแล้ว · ยังไม่ยืนยันเงินเข้า';bindingPreview=null;await load();}catch(e){bindEl('status').textContent='ยังยืนยันผลบันทึกไม่ได้ · '+e.message+' · กดบันทึกซ้ำเพื่อตรวจคำขอเดิม';bindEl('save').disabled=false;}finally{bindingBusy=false;}});
   matchFilter?.addEventListener('change',draw);
   search.addEventListener('input',draw);for(const [id] of filters)document.getElementById(id).addEventListener('change',draw);document.getElementById('refresh').addEventListener('click',load);document.getElementById('log-issue').addEventListener('click',()=>chooseDecision('issue'));document.getElementById('reject-proof').addEventListener('click',()=>chooseDecision('reject'));document.getElementById('confirm-decision').addEventListener('click',submitDecision);document.getElementById('cancel-decision').addEventListener('click',()=>{if(!decisionRequest){pendingDecision=null;document.getElementById('decision-confirm').hidden=true}});void load();
-  globalThis.addEventListener?.('pagehide',()=>{if(evidenceUrl)URL.revokeObjectURL(evidenceUrl)});
+  globalThis.addEventListener?.('pagehide',()=>{controller?.abort();if(evidenceUrl)URL.revokeObjectURL(evidenceUrl)});
 })();
 </script></body></html>`;
 
