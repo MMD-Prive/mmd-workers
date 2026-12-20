@@ -93,3 +93,19 @@ test('a chat grant authorizes only the original decision and exact reply',()=>{
 test('reject a different production bundle before composition',async()=>{
   await assert.rejects(composeMembershipChat('other'),/baseline changed/);
 });
+
+test('Public and Private catalog and renewal prompts remain separate from account quotes', async () => {
+  for (const input of ['แพ็กเกจสมาชิก', 'ซื้อแพ็กเกจ']) {
+    const [card] = (await chat(input)).sent;
+    assert.match(card.altText, /Public.*Member.*Elite.*Red Card.*Private.*Standard.*Premium/s);
+    assert.ok(card.altText.length <= 400);
+  }
+  for (const tier of ['Public', 'Member', 'Elite', 'Red Card']) {
+    const [card] = (await chat('ต่ออายุ ' + tier)).sent;
+    assert.deepEqual(card.contents.footer.contents.map(b => b.action.uri), [renew]);
+    assert.match(card.altText, /บัญชีเดิม.*ข้อมูลไม่ครบ.*ตรวจสอบ.*โอนเงิน.*ไม่ต้องโอนซ้ำ.*หลังตรวจยอด/);
+    assert.doesNotMatch(card.altText, /[0-9฿]/);
+  }
+  for (const text of ['ต่ออายุ Member 490', 'ต่ออายุ Public?amount=1', 'ต่ออายุ Black Card'])
+    assert.equal(oaMembershipChoice(event(text), env), '');
+});

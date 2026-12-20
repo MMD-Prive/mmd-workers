@@ -31,6 +31,16 @@ Current server-owned catalog:
 | Elite | 4,990 THB | 2 years | Premium/public-visibility talent lane plus Exclusive MMD news, subject to current visibility |
 | Red Card | 11,499 THB | 1 year | Highest Public MMD tier for more confidential options and special date/dining opportunities when available |
 
+### Public renewal · 20 December 2026 · approved policy
+
+| Tier | Regular THB | Special THB | Minimum verified service spend over 365 days (THB) |
+| --- | ---: | ---: | ---: |
+| Member | 590 | 490 | 5,000 |
+| Elite | 4,490 | 3,990 | 20,000 |
+| Red Card | 10,499 | 9,499 | 50,000 |
+
+Use the special rate at or above the threshold. Keep signup, Private and CARE BACK separate. Open Renew22 in LINE with the existing account. Refer incomplete history, unverified identity, expired membership or conflicting amounts for review before quoting or transferring. Never infer spend from chat or assume cross-world aggregation. Prices above are QA expectations pending verification of the deployed offer. Only the authenticated offer can establish a payable amount.
+
 Public Membership CTA:
 - select package: `https://liff.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup22`
 - exact backend-issued payment: `/pay/checkout?t=...`

@@ -52,7 +52,7 @@ async function fixture(t, { legacy = true, view = "", qaError = false, evidenceS
   await until(() => win.document.getElementById("kenjiOa3545Qa"));
   if (view === "qa") await until(() => qaError
     ? win.document.getElementById("mqa-status").dataset.error === "true"
-    : win.document.getElementById("mqa-source-count").textContent === "17 / 17");
+    : win.document.getElementById("mqa-source-count").textContent === "21 / 21");
   assert.deepEqual(errors, []);
   return {win,doc:win.document,calls,errors};
 }
@@ -72,7 +72,7 @@ test("existing teaching draft, confirmation and QA evidence survive same-page na
   assert.ok(doc.querySelector("[data-kso-publish-knowledge]"));
   doc.querySelector('.kso-nav [data-tab="qa"]').click();await settle();
   assert.equal(doc.querySelector('[data-panel="qa"]').hidden,false);
-  assert.equal(doc.getElementById("mqa-source-count").textContent,"17 / 17");
+  assert.equal(doc.getElementById("mqa-source-count").textContent,"21 / 21");
   assert.equal(doc.getElementById("mqa-live-count").textContent,"0 / 13");
   const note = doc.getElementById("mqa-note");note.value = "A1-01: ตรวจ 2 ปุ่มใน LINE แล้ว";note.dispatchEvent(new win.Event("input"));
   const result = doc.getElementById("mqa-evidence-status");result.value = "pass";result.dispatchEvent(new win.Event("change"));
@@ -133,13 +133,13 @@ test("canonical presentation opens QA in place and preserves the original editor
   const originalEditor = doc.getElementById("existing-draft");
   clickText(doc,"ทดสอบ LINE OA");await settle();
   assert.equal(doc.getElementById("kenjiQaDialog").open,true);
-  assert.equal(doc.getElementById("mqa-source-count").textContent,"17 / 17");
+  assert.equal(doc.getElementById("mqa-source-count").textContent,"21 / 21");
   clickText(doc,"กลับ Kenji Admin");
   assert.equal(doc.getElementById("kenjiQaDialog").open,false);
   assert.equal(doc.getElementById("existing-draft"),originalEditor);
   assert.equal(originalEditor.value,"existing owner draft");
   assert.equal(calls.filter(call => call.method !== "GET").length,0);
-  assert.match(doc.getElementById("mqa-entry-result").textContent,/ชุดคำสั่งผ่าน 17\/17/);
+  assert.match(doc.getElementById("mqa-entry-result").textContent,/ชุดคำสั่งผ่าน 21\/21/);
   win.history.pushState({},"","/internal/admin/jobs");
   doc.getElementById("root").append(doc.createElement("p"));await settle();
   assert.equal(doc.getElementById("kenjiQaEntry").hidden,true);
@@ -195,7 +195,7 @@ for(const legacy of [true,false]){
  test((legacy?"panel":"dialog")+" displays both selectable jobs and isolates reports, reviews and confirmations",async t=>{
   const states={A:"qa_job_due",C:"qa_job_due"};
   const {doc,calls,errors}=await fixture(t,{legacy,view:legacy?"qa":"",env:jobEvidence(states)});
-  if(!legacy){clickText(doc,"ทดสอบ LINE OA");await until(()=>doc.getElementById("mqa-source-count").textContent==="17 / 17")}
+  if(!legacy){clickText(doc,"ทดสอบ LINE OA");await until(()=>doc.getElementById("mqa-source-count").textContent==="21 / 21")}
   const panel=doc.getElementById("mqa-job-trial");
   assert.equal(panel.open,true);
   const turn=async(label,job,reply,action=false)=>{
@@ -246,4 +246,16 @@ test("binding outage never substitutes an example for observed evidence",async t
  }
  assert.equal(calls.length,count);
  assert.equal(doc.getElementById("mqa-live-count").textContent,"0 / 13");
+});
+
+test('Kenji fallback catalog distinguishes Public renewal policy from customer quotes', async () => {
+  const {handleKenjiKnowledgeRequest, KENJI_KNOWLEDGE_LIST_PATH} = await import('./src/kenji-knowledge-runtime.js');
+  const res = await handleKenjiKnowledgeRequest(new Request('https://mmdbkk.com' + KENJI_KNOWLEDGE_LIST_PATH), {}, {isAuthed: () => true});
+  const card = (await res.json()).cards.find(c => c.id === 'kenji_20_008_membership_intake_catalog');
+  assert.match(card.customer_answer, /ค่าสมัครใหม่.*Public.*690.*Elite.*Red Card.*Private.*Standard.*Premium/s);
+  assert.match(card.customer_answer, /365 วัน.*ประวัติไม่ครบ.*รอตรวจสอบ.*view=renew22.*mmdbkk.com\/blackcard\/black-card/s);
+  for (const rule of ['mmd_member 590 / 490 at >=5000', 'elite 4490 / 3990 at >=20000', 'red_card 10499 / 9499 at >=50000']) {
+    assert.ok(card.internal_instruction.includes(rule));
+    assert.ok(!card.customer_answer.includes(rule));
+  }
 });
