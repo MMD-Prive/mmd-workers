@@ -94,7 +94,7 @@ test('MY STATUS distinguishes authoritative identity failure from invalid contra
   const malformed={ok:false,status:'identity_unresolved'};
   for(const [membership,payload] of [
     [{...malformed,authority:'my_mmd_entitlement_resolver_v1',failure_class:'identity_unresolved'},
-      {text:'ยังยืนยันบัญชีไม่ได้ครับ กดปุ่มด้านล่างเพื่อยืนยันตัวตนครับ',button:{label:'ยืนยันตัวตนใน MY MMD',uri:'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview'}}],
+      {text:'ยังยืนยันบัญชีไม่ได้ครับ กดปุ่มด้านล่างเพื่อยืนยันตัวตนครับ',button:{label:'ยืนยันตัวตนใน MY MMD',uri:'https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22'}}],
     [malformed,{text:'ตอนนี้ยังตรวจสอบข้อมูลสมาชิกไม่ได้ครับ ฝากให้เปอร์ตรวจต่อในแชตนี้ได้เลยครับ',button:null}],
   ]){
     const r=await run({text:'MY STATUS',on:false,membership});

@@ -31,8 +31,7 @@ test('only current exact commands bypass operational routing in category mode',(
 function io(overrides={}){const sent=[];return {sent,continuity:async()=>({available:true}),runtime:async()=>runtime,owner:async()=>({ok:true,active:false}),send:async(e,t,s,b)=>{assert(categoryReplyTransportAllowed(e,t,s,b));sent.push(s);return {ok:true,status:200}},...overrides};}
 
 test('membership URI grant binds exact command, text, token and canonical destination',()=>{
- for(const suffix of ['status&view=overview','renew&view=package']){
-  const uri='https://miniapp.line.me/2010862595-yT4DCEMc/?intent='+suffix;
+ for(const uri of ['https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22','https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&view=package']){
   const d={intent:'approved_command',reply_source:'category_checkpts',cta_route:uri,text:'เปิด My MMD → '+uri};
   const env=withCategoryReplyGrant({KENJI_LINE_REPLY_CATEGORY_MODE:'approved_qa_promo'},'fixture',d);
   const b=membershipUriButton(d);
@@ -67,7 +66,7 @@ test('checkpts reads only signed identity from canonical binding, not historical
     const body=await request.json();calls++;assert.equal(body.line_user_id,'U'+'1'.repeat(32));assert.equal(body.intent,'membership_status');
     return Response.json({ok:true,authority:'my_mmd_entitlement_resolver_v1',identity_status:'resolved',membership:{level:'private_premium',label:'Premium',lifecycle:'active',expire_at:'2027-01-01'},points:{status:'verified',active_points:120}});
   }}};
-  const x=io();const r=await runApprovedCategoryTurn(e,event('เช็กสมาชิกของฉัน'),runtime,x);assert.equal(calls,1);assert.equal(r.delivered,true);assert.match(r.decision.text,/Premium/);assert.doesNotMatch(r.decision.text,/Points|120|CTA:/);assert.equal(r.decision.cta_route,'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview');
+  const x=io();const r=await runApprovedCategoryTurn(e,event('เช็กสมาชิกของฉัน'),runtime,x);assert.equal(calls,1);assert.equal(r.delivered,true);assert.match(r.decision.text,/Premium/);assert.doesNotMatch(r.decision.text,/Points|120|CTA:/);assert.equal(r.decision.cta_route,'https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22');
 });
 test('package uses verified catalog and does not grant membership',async()=>{
   const e={...env,MEMBER_PAGES_WORKER:{fetch:async request=>{

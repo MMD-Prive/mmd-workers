@@ -26,7 +26,7 @@ export function entryTopicCommand(event = {}) {
   if(event.type !== 'message' || event.message?.type !== 'text' || event.source?.type !== 'user') return '';
   return commands.get(String(event.message.text || '').normalize('NFKC').trim().toLowerCase()) || '';
 }
-const status='https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview';
+const status='https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22';
 const signup='https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup&world=private';
 const profiles='https://mmdbkk.com/profiles';
 const booking='https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&return_to=%2Fbooking';

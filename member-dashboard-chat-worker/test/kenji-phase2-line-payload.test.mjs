@@ -6,7 +6,7 @@ import {oaMembershipDecision,oaMembershipMessage} from '../src/kenji-oa-membersh
 import {CATEGORY_REPLY_GRANT,phase2MyStatusReply,membershipUriButton,withCategoryReplyGrant,categoryReplyTransportAllowed,restrictedReplyCategories} from '../src/kenji-reply-category-gate.mjs';
 
 const url='https://www.mmdbkk.com/member/liff?intent=status&world=public', label='เช็กสิทธิ์และต่ออายุ';
-const old='https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview';
+const status22='https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22';
 const ems='https://example.com/ems', gws='https://example.com/gws';
 const source=readFileSync(new URL('../src/kenji-seed-line-runtime.mjs',import.meta.url),'utf8');
 const start=source.indexOf('async function sendReply('), end=source.indexOf('\nasync function runLegacyShadow(',start);
@@ -61,9 +61,9 @@ test('forged button or altered text does not send',async()=>{
   }
   assert.equal(posts.length,0);
 });
-test('existing My MMD and album buttons stay unchanged; new pair is restricted',async()=>{
+test('My MMD uses Status22 and album buttons stay unchanged',async()=>{
   const {send,posts}=fixture();
-  const d={text:'เปิด My MMD → '+old,intent:'approved_command',reply_source:'category_checkpts',cta_route:old};
+  const d={text:'เปิด My MMD → '+status22,intent:'approved_command',reply_source:'category_checkpts',cta_route:status22};
   assert.equal((await send(withCategoryReplyGrant(env,'fixture',d),'fixture',d.text,membershipUriButton(d))).ok,true);
   assert.equal(posts[0].messages[0].quickReply.items[0].action.label,'เปิด My MMD');
   for(const [uri,label] of [[ems,'ดูอัลบั้ม EMs'],[gws,'ดูอัลบั้ม GWs']]){
@@ -139,4 +139,24 @@ test('continuation opens the existing renewal offer, not a checkout or grant',as
   assert.ok(!/รับสิทธิ์แล้ว|ยืนยันแล้ว|\/pay\?|checkout/.test(copy.text));
   assert.equal(card.contents.footer.contents[0].action.uri,'https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22');
   assert.match(membershipUriButton(phase2MyStatusReply(event,env,now)).uri,/intent=status/);
+});
+
+test('MY STATUS uses Status22 on mobile and desktop, preserves unavailable and recovery gates',async()=>{
+  for (const [type,label] of [['identity_verification','ยืนยันตัวตนใน MY MMD'],['membership_status','ดูสถานะสมาชิก']]) {
+    const {send,posts}=fixture();
+    const d={intent:'approved_command',reply_source:'category_my_status',cta_type:type,
+      live_truth_verified:type==='membership_status',cta_route:status22,
+      text:type==='membership_status'?'เปิด My MMD → '+status22:'กรุณายืนยันตัวตนครับ'};
+    const button=membershipUriButton(d);
+    assert.deepEqual(button,{label,uri:status22});
+    const scoped=withCategoryReplyGrant(env,'fixture',d);
+    assert.equal((await send(scoped,'fixture',d.text,button)).ok,true);
+    assert.equal(posts.length,1);
+    const [copy,card]=posts[0].messages;
+    assert.equal(copy.text,d.text);
+    assert.equal(card.type,'flex');
+    assert.deepEqual(card.contents.footer.contents[0].action,{type:'uri',label,uri:status22,altUri:{desktop:status22}});
+    assert.equal(membershipUriButton({...d,cta_route:'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview'}),null);
+    assert.equal(membershipUriButton({...d,cta_route:'https://example.org'}),null);
+  }
 });

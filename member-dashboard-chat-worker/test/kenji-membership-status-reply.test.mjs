@@ -53,3 +53,15 @@ test('category makes one MY STATUS canonical request and preserves fresh pause',
   assert.equal(calls,1);assert.equal(sends,0);assert.equal(r.delivered,false);
   assert.equal(r.decision.truth_status,'verified');assert.match(r.decision.text,/Points: รอตรวจสอบ/);assert.doesNotMatch(r.decision.text,/Hiro/);
 });
+
+test('MY STATUS verified summaries link to Status22 without changing the decision on unavailable data',()=>{
+  const options={inChatOnly:true,includeSummary:true,verificationButton:true};
+  for (const level of ['private_standard','private_premium','public_member']) {
+    const r=resolveMembershipStatusReply(truth(level),options);
+    assert.equal(r.cta_route,'https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22');
+    assert.ok(r.text.endsWith(r.cta_route));
+  }
+  const unavailable=resolveMembershipStatusReply({ok:false},options);
+  assert.equal(unavailable.cta_appended,false);
+  assert.equal(unavailable.handoff_required,true);
+});
