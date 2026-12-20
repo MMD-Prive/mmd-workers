@@ -30,7 +30,7 @@ function setup(){
       if(path==="/v1/oauth2/token")return Response.json({access_token:"test-only",token_type:"Bearer"});
       if(path==="/v2/checkout/orders"){
         api.order={...JSON.parse(opts.body),id:orderID,status:"APPROVED"};
-        return Response.json({...api.order,status:"CREATED"});
+        return Response.json({...api.order,status:api.createStatus || "CREATED"});
       }
       if(path.endsWith("/capture")){
         api.order.status="COMPLETED";
@@ -88,6 +88,7 @@ for(const [reason,change] of Object.entries({
   "proof received":h=>h.details.payment.proof_received=true,
   "wrong merchant":h=>h.api.order.purchase_units[0].payee.merchant_id="OTHER",
   "wrong currency":h=>h.api.order.purchase_units[0].amount.currency_code="USD",
+  "still waiting for buyer":h=>h.api.order.status="PAYER_ACTION_REQUIRED",
   "not approved":h=>h.api.order.status="CREATED",
   "wrong invoice":h=>h.api.order.purchase_units[0].invoice_id="other",
 })){
@@ -135,4 +136,22 @@ test("widget has no customer data or private key and restricts parent",async()=>
  assert.ok(!page.includes(t)&&!page.includes(env.PAYPAL_SANDBOX_CLIENT_SECRET));
  assert.match(page,/FUNDING.CARD/);
  assert.match(page,/isEligible/);
+});
+
+test("service checkout needs no shipping and waits for PayPal approval",async()=>{
+  const h=setup();
+  h.api.createStatus="PAYER_ACTION_REQUIRED";
+  assert.equal((await (await h.run(create)).json()).orderID,orderID);
+  const payload=JSON.parse(h.calls.find(c=>c.path==="/v2/checkout/orders").opts.body);
+  assert.deepEqual(payload.payment_source.paypal.experience_context,{
+    shipping_preference:"NO_SHIPPING",user_action:"PAY_NOW",
+  });
+  assert.equal(payload.purchase_units[0].shipping,undefined);
+  assert.equal((await (await h.run(capture)).json()).status,"COMPLETED");
+});
+test("unexpected create statuses cannot start a payment",async()=>{
+  const h=setup();
+  h.api.createStatus="VOIDED";
+  assert.equal((await h.run(create)).status,502);
+  assert.ok(!h.calls.some(c=>c.path.endsWith("/capture")));
 });
