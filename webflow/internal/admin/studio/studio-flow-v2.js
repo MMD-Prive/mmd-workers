@@ -550,6 +550,26 @@
         $('sfResume').addEventListener('click', () => navigate(refs.review_id ? 'preview' : 'review'));
         message('');
       } else if (stage === 'upload') {
+        window.mountStudioBackfill?.($('sfUploadForm'), async (row, file) => {
+          if (busy || state.dirty || state.photos.length || refs.intake_id || state.pendingIntake) {
+            message('บันทึกงานเดิมหรือเปิดงานใหม่ก่อนเลือกจากคิว', 'error', true);
+            return;
+          }
+          lock(true);
+          try {
+            setValue('source_mode','existing'); sourceMode();
+            await loadContext(row.id);
+            if (!state.context.ready || state.context.context.world !== row.world ||
+                state.context.context.model_asset_policy !== 'real_photo') throw new Error('model_context_changed');
+            const transfer = new DataTransfer();
+            transfer.items.add(file);
+            $('sfFiles').files = transfer.files;
+          } catch (error) {
+            sourceMode(); message(explain(error),'error',true); return;
+          } finally { lock(false); syncIdentityControls(); }
+          await selectPhotos();
+          $('sfUploadForm').scrollIntoView();
+        });
         if (refs.intake_id) await hydrateUpload(await loadIntake(refs.intake_id));
         else message('เลือกนายแบบและรูปที่จะใช้ แล้วบันทึกเพื่อตรวจงาน');
       } else if (stage === 'review') {
