@@ -68,11 +68,11 @@ export async function listDriveSource(env, query) {
   if (!id) return {roots,files:[],next_cursor:null};
   const {file,path} = await scopedFile(env,id); if (file.mimeType !== FOLDER) fail("folder_required");
   const cursor = clean(query.get("cursor"),2000);
-  const params = new URLSearchParams({q:`'${id}' in parents and trashed=false`,pageSize:"50",fields:"files(id,name,mimeType,size,modifiedTime),nextPageToken",supportsAllDrives:"true",includeItemsFromAllDrives:"true"});
+  const params = new URLSearchParams({q:`'${id}' in parents and trashed=false`,pageSize:"50",fields:"files(id,name,mimeType,size,createdTime,modifiedTime),nextPageToken",supportsAllDrives:"true",includeItemsFromAllDrives:"true"});
   if (cursor) params.set("pageToken",cursor);
   const page = await driveJson(env,"?"+params);
   if (!Array.isArray(page.files) || (page.nextPageToken && page.nextPageToken === cursor)) fail("invalid_drive_page",503);
-  return {roots,path,folder_id:id,files:page.files.filter(f=>f.mimeType===FOLDER || TYPES.has(f.mimeType)).map(f=>({id:f.id,name:f.name,folder:f.mimeType===FOLDER,content_type:f.mimeType,bytes:Number(f.size)||0,updated_at:f.modifiedTime||null})),next_cursor:page.nextPageToken||null};
+  return {roots,path,folder_id:id,files:page.files.filter(f=>f.mimeType===FOLDER || TYPES.has(f.mimeType)).map(f=>({id:f.id,name:f.name,folder:f.mimeType===FOLDER,content_type:f.mimeType,bytes:Number(f.size)||0,created_at:f.createdTime||null,updated_at:f.modifiedTime||null})),next_cursor:page.nextPageToken||null};
 }
 export async function readDriveSource(env,id) {
   const {file,path,root} = await scopedFile(env,id);
