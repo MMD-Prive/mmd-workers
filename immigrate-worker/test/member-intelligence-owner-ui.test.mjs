@@ -82,3 +82,16 @@ test('search replaces Webflow submit with lookup controls: click, Enter and Esca
   assert.deepEqual(calls,['ตั้ว','โป้','']);
 });
 
+
+test('member title clears stale inline white fill including nested Webflow text',()=>{
+  const protect=fn('protectMemberHeading','function installOwnerPresentation');
+  const node=()=>({style:{setProperty(k,v,priority){this[k]=[v,priority]}}});
+  const child=node(),title={...node(),querySelectorAll:()=>[child],setAttribute(k,v){this[k]=v}};
+  child.style.setProperty('-webkit-text-fill-color','#fff','important');
+  protect({querySelector:()=>title});
+  assert.equal(title['data-contrast-preserve'],'');
+  for(const el of [title,child]){
+    for(const key of ['color','-webkit-text-fill-color'])assert.deepEqual(el.style[key],['#252b32','important']);
+  }
+  assert.doesNotThrow(()=>protect({querySelector:()=>null}));
+});
