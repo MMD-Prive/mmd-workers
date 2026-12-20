@@ -259,7 +259,7 @@
     queue.id="miRecoveryQueue";
     queue.className="mi-recovery-queue";
     queue.setAttribute("aria-labelledby","miRecoveryTitle");
-    queue.innerHTML=`<div class="mi-recovery-head"><div><small class="mi-recovery-kicker">IDENTITY · RECOVERY · READ-ONLY</small><h3 id="miRecoveryTitle">คิวเติมหลักฐานตัวตน</h3></div><span class="mi-recovery-state" id="miRecoveryState">WAITING</span></div><p class="mi-recovery-summary" id="miRecoverySummary">กำลังจัดคิวจาก Canonical Client ล่าสุด โดยยังไม่ยืนยันหรือรวมตัวตนอัตโนมัติ</p><div class="mi-recovery-lanes"><span id="miRecoveryLineOfc">LINE OFC —</span><span id="miRecoveryLiff">LIFF —</span></div><div class="mi-recovery-filters" aria-label="กรองคิวหลักฐาน"><button class="mi-recovery-filter" type="button" data-recovery-filter="all">ทั้งหมด</button><button class="mi-recovery-filter" type="button" data-recovery-filter="pending" data-active="true">ทั้งหมดที่ต้องทำ</button><button class="mi-recovery-filter" type="button" data-recovery-filter="evidence_required">เติมหลักฐาน</button><button class="mi-recovery-filter" type="button" data-recovery-filter="evidence_review">ต้องตรวจ</button><button class="mi-recovery-filter" type="button" data-recovery-filter="owner_review_ready">พร้อมให้เปอร์</button><button class="mi-recovery-filter" type="button" data-recovery-filter="blocked">หยุด / ระบบ</button><button class="mi-recovery-filter" type="button" data-recovery-filter="complete">หลักฐานครบ</button></div><button class="mi-recovery-refresh" id="miRecoveryRefresh" type="button">รีเฟรชคิวหลักฐาน</button>`;
+    queue.innerHTML=`<div class="mi-recovery-head"><div><small class="mi-recovery-kicker">IDENTITY · RECOVERY · READ-ONLY</small><h3 id="miRecoveryTitle">คิวเติมหลักฐานตัวตน</h3></div><span class="mi-recovery-state" id="miRecoveryState">WAITING</span></div><p class="mi-recovery-summary" id="miRecoverySummary">กำลังจัดคิวจาก Canonical Client ล่าสุด โดยยังไม่ยืนยันหรือรวมตัวตนอัตโนมัติ</p><details class="mi-filter-tools"><summary id="miFilterLabel">ตัวกรอง · ทั้งหมดที่ต้องทำ</summary><div class="mi-recovery-lanes"><span id="miRecoveryLineOfc">LINE OFC —</span><span id="miRecoveryLiff">LIFF —</span></div><div class="mi-recovery-filters" aria-label="กรองคิวหลักฐาน"><button class="mi-recovery-filter" type="button" data-recovery-filter="all">ทั้งหมด</button><button class="mi-recovery-filter" type="button" data-recovery-filter="pending" data-active="true">ทั้งหมดที่ต้องทำ</button><button class="mi-recovery-filter" type="button" data-recovery-filter="evidence_required">เติมหลักฐาน</button><button class="mi-recovery-filter" type="button" data-recovery-filter="evidence_review">ต้องตรวจ</button><button class="mi-recovery-filter" type="button" data-recovery-filter="owner_review_ready">พร้อมให้เปอร์</button><button class="mi-recovery-filter" type="button" data-recovery-filter="blocked">หยุด / ระบบ</button><button class="mi-recovery-filter" type="button" data-recovery-filter="complete">หลักฐานครบ</button></div><button class="mi-recovery-refresh" id="miRecoveryRefresh" type="button">รีเฟรชคิวหลักฐาน</button></details>`;
     results.parentElement?.insertBefore(queue,results);
     queue.querySelectorAll("[data-recovery-filter]").forEach((button)=>{
       button.addEventListener("click",()=>{
@@ -276,7 +276,10 @@
 
   function syncRecoveryFilterUi(){
     document.querySelectorAll("#miRecoveryQueue [data-recovery-filter]").forEach((button)=>{
-      button.setAttribute("data-active",clean(button.dataset.recoveryFilter)===state.recoveryFilter?"true":"false");
+      const active=clean(button.dataset.recoveryFilter)===state.recoveryFilter;
+      button.setAttribute("data-active",active?"true":"false");
+      const label=byId("miFilterLabel");
+      if(active&&label)label.textContent="ตัวกรอง · "+button.textContent;
     });
   }
 
@@ -1812,14 +1815,14 @@
     const style=document.createElement("style");
     style.id="miOwnerPresentation";
     style.textContent=`
-html body #mmdMemberIntelligence{--text:#252b32;--muted:#505b68;--muted2:#505b68;--panel:#fff;--panel2:#f1f3f5;--line:#c7cdd5;--line2:#c7cdd5;--gold:#9a4515;--gold2:#9a4515;background:#f3f4f6!important;color:#252b32!important;padding:24px 20px 150px!important;min-height:100vh}
+html body #mmdMemberIntelligence{--text:#252b32;--muted:#505b68;--muted2:#505b68;--panel:#fff;--panel2:#f1f3f5;--line:#c7cdd5;--line2:#c7cdd5;--gold:#9a4515;--gold2:#9a4515;background:#f3f4f6!important;color:#252b32!important;padding:14px 16px 18px!important;min-height:0}
 html body #mmdMemberIntelligence,html body #mmdMemberIntelligence *{box-sizing:border-box;font-family:"LINE Seed Sans TH","Noto Sans Thai",system-ui,sans-serif!important;text-shadow:none!important;-webkit-text-fill-color:currentColor!important}
 html body #mmdMemberIntelligence [hidden]{display:none!important}
 html body #mmdMemberIntelligence :is(.mi-search,.mi-panel,.mi-card,.mi-layer,.mi-recovery-queue,.mi-identity-readiness,.mi-source-evidence-workbench,.mi-draft-card,.mi-inspector){background:#fff!important;color:#252b32!important;border:1px solid #c7cdd5!important;box-shadow:none!important;border-radius:16px}
 html body #mmdMemberIntelligence .mi-hero{background:#f3f4f6!important;color:#252b32!important;overflow-wrap:anywhere}
 html body #mmdMemberIntelligence #miSearch::placeholder{color:#505b68!important;-webkit-text-fill-color:#505b68!important;opacity:1!important}
 html body #mmdMemberIntelligence :is(.mi-hero,.mi-panel,.mi-search,.mi-result) :is(h2,h3,small,strong,label,span){-webkit-text-fill-color:currentColor!important}
-html body #mmdMemberIntelligence h1{font-size:clamp(28px,4vw,38px)!important;line-height:1.3!important;letter-spacing:-.02em!important;color:#252b32!important}
+html body #mmdMemberIntelligence h1{font-size:clamp(24px,3vw,30px)!important;line-height:1.3!important;letter-spacing:-.02em!important;color:#252b32!important}
 html body #mmdMemberIntelligence :is(h2,h3){font-size:20px!important;line-height:1.5!important;color:#252b32!important}
 html body #mmdMemberIntelligence :is(p,small,span,label,b,strong){color:inherit!important}
 html body #mmdMemberIntelligence :is(p,small,label,.mi-result span,.mi-result small){font-size:14px!important;line-height:1.65!important;letter-spacing:normal!important}
@@ -1835,14 +1838,48 @@ html body #mmdMemberIntelligence .mi-result :is(span,small){display:block;margin
 html body #mmdMemberIntelligence [data-tone="bad"]{border-color:#ba6963!important}
 html body #mmdMemberIntelligence :is(.mi-result-recovery,.mi-draft-state,.mi-recovery-state)[data-tone="bad"]{background:#fbe9e7!important;color:#8f2823!important}
 html body #mmdMemberIntelligence :is(.mi-result-recovery,.mi-draft-state,.mi-recovery-state)[data-tone="ok"]{background:#e9f3eb!important;color:#245d36!important}
-html body #mmdMemberIntelligence #miStatus{padding:12px 14px;border-radius:10px;border-left:4px solid #a46b20;background:#fff2df!important;color:#68410c!important}
+html body #mmdMemberIntelligence #miStatus{border-radius:10px;border-left:4px solid #a46b20;background:#fff2df!important;color:#68410c!important}
 html body #mmdMemberIntelligence #miStatus[data-tone="bad"]{background:#fbe9e7!important;color:#8f2823!important;border-left-color:#ba6963}
 html body #mmdMemberIntelligence #miStatus[data-tone="ok"]{background:#e9f3eb!important;color:#245d36!important;border-left-color:#438557}
 html body #mmdMemberIntelligence .mi-inspector{grid-column:1/-1;margin-top:16px;padding:0 16px}
 html body #mmdMemberIntelligence .mi-inspector>summary{cursor:pointer;padding:16px 0;font-size:16px;font-weight:700}
 html body #mmdMemberIntelligence .mi-inspector>section{border:0!important;margin-top:0!important;padding:0 0 16px!important}
 html body #mmdMemberIntelligence .mi-layers{gap:12px}
-@media(max-width:767px){html body #mmdMemberIntelligence #miSearchForm{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:10px}html body #mmdMemberIntelligence #miSearchForm :is(input,button){width:100%!important;min-width:0!important;min-height:48px!important}html body #mmdMemberIntelligence{padding:16px 12px 150px!important}html body #mmdMemberIntelligence .mi-layout,html body #mmdMemberIntelligence .mi-layers{grid-template-columns:1fr!important}html body #mmdMemberIntelligence .mi-draft-meta div,html body #mmdMemberIntelligence .mi-source-evidence-meta{grid-template-columns:1fr!important}html body #mmdMemberIntelligence .mi-recovery-head,html body #mmdMemberIntelligence .mi-draft-head{flex-wrap:wrap}}
+html body #mmdMemberIntelligence :is(.mi-top,.mi-topbar,.mi-hero,.mi-links){min-height:0!important;height:auto!important;margin:0!important;padding:0!important;gap:6px!important}
+html body #mmdMemberIntelligence .mi-links{display:flex!important;flex-wrap:wrap!important}
+html body #mmdMemberIntelligence .mi-links a{display:inline-flex;align-items:center;padding:6px 12px!important}
+html body #mmdMemberIntelligence .mi-hero{margin:10px 0!important}
+html body #mmdMemberIntelligence .mi-hero :is(h1,p){margin:0!important;padding:0!important}
+html body #mmdMemberIntelligence .mi-hero p:first-child:not(:last-child){display:none!important}
+html body #mmdMemberIntelligence .mi-search{padding:12px!important;margin:0 0 12px!important}
+html body #mmdMemberIntelligence #miSearchForm{display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;gap:8px!important;margin:0!important}
+html body #mmdMemberIntelligence #miSearchForm :is(input,button){min-width:0!important;min-height:48px!important;margin:0!important;padding:8px 12px!important}
+html body #mmdMemberIntelligence #miStatus{margin:8px 0 0!important;padding:8px 12px}
+html body #mmdMemberIntelligence .mi-layout{margin-top:0!important;gap:12px!important}
+html body #mmdMemberIntelligence .mi-panel{min-width:0;padding:14px!important}
+html body #mmdMemberIntelligence .mi-panel>h2{margin:0 0 10px!important}
+html body #mmdMemberIntelligence .mi-filter-tools>summary{padding:10px 4px;min-height:44px;cursor:pointer;color:#60300d!important;font-weight:700}
+html body #mmdMemberIntelligence .mi-recovery-queue{padding:10px!important;overflow-wrap:anywhere}
+html body #mmdMemberIntelligence .mi-recovery-head h3{font-size:16px!important;margin:0}
+html body #mmdMemberIntelligence .mi-recovery-state{font-size:12px!important}
+html body #mmdMemberIntelligence .mi-recovery-summary{margin:4px 0}
+html body:has(#mmdMemberIntelligence) #mmdK a{padding:6px 10px!important;box-sizing:border-box;white-space:normal!important}
+/* Keep the original workspace controls in document flow, even when injected late. */
+html body:has(#mmdMemberIntelligence) :is(#mmdK,.mmd-aiops-btn,[data-mmd-owner-mode-pill],.mmd-owner-mode-pill){
+  position:static!important;inset:auto!important;transform:none!important;float:none!important;
+  box-sizing:border-box;max-width:calc(100% - 24px)!important;width:fit-content!important;height:auto!important;
+  margin:10px 12px!important;white-space:normal!important;overflow-wrap:anywhere;flex-wrap:wrap!important
+}
+html body:has(#mmdMemberIntelligence) #mmdK{padding:10px!important;gap:8px!important}
+html body:has(#mmdMemberIntelligence) #mmdK strong{flex-basis:100%}
+html body:has(#mmdMemberIntelligence) :is(#mmdK a,.mmd-aiops-btn){display:inline-flex;align-items:center;min-height:44px!important}
+@media(max-width:767px){
+  html body #mmdMemberIntelligence :is(.mi-top,.mi-topbar){flex-wrap:wrap!important}
+  html body #mmdMemberIntelligence .mi-links a{padding:6px 8px!important}
+  html body #mmdMemberIntelligence .mi-search{padding:10px!important}
+  html body #mmdMemberIntelligence .mi-panel{padding:10px!important}
+}
+@media(max-width:767px){html body #mmdMemberIntelligence #miSearchForm{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:10px}html body #mmdMemberIntelligence #miSearchForm :is(input,button){width:100%!important;min-width:0!important;min-height:48px!important}html body #mmdMemberIntelligence{padding:10px 10px 16px!important}html body #mmdMemberIntelligence .mi-layout,html body #mmdMemberIntelligence .mi-layers{grid-template-columns:1fr!important}html body #mmdMemberIntelligence .mi-draft-meta div,html body #mmdMemberIntelligence .mi-source-evidence-meta{grid-template-columns:1fr!important}html body #mmdMemberIntelligence .mi-recovery-head,html body #mmdMemberIntelligence .mi-draft-head{flex-wrap:wrap}}
 `;
     document.head.appendChild(style);
     for(const [id,title] of [["miSourceEvidenceWorkbench","ตรวจหลักฐานและขั้นตอนถัดไป"],["miDraftCard","ร่างคำตอบจาก Kenji · เปอร์ตรวจเอง"]]){
@@ -1856,7 +1893,7 @@ html body #mmdMemberIntelligence .mi-layers{gap:12px}
       details.append(summary,section);
     }
     const hero=root.querySelector(".mi-hero p:last-child");
-    if(hero)hero.textContent="ค้นหาลูกค้า เลือกรายชื่อ แล้วตรวจสถานะสมาชิกและหลักฐานก่อนทำงานต่อ";
+    if(hero)hero.textContent="เลือกลูกค้าเพื่อตรวจสถานะและหลักฐาน";
   }
 
   document.readyState==="loading"?document.addEventListener("DOMContentLoaded",boot,{once:true}):boot();
