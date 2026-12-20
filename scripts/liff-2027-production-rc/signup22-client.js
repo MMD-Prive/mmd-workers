@@ -1,6 +1,6 @@
 // LIFF 2027 · 22 Scenes client (Production RC, presentation only).
 // page()/item()/action() keep the v316 Owner-accepted presentation. The data
-// layer is Production reads only: LIFF login + POST /member/api/liff/start for
+// layer uses explicit recovery submission only on unresolved status, plus: LIFF login + POST /member/api/liff/start for
 // identity, the public and private catalogs, the renewal offer and the
 // membership snapshot. Payment is OFF: no package selection write, no payment
 // intent, no purchase, no checkout.
@@ -234,7 +234,78 @@ async function renewal() {
   action('ดู MY STATUS', () => go('status'));
   action('กลับหน้าหลัก', home, 'secondary-action');
 }
-async function myStatus() {
+function statusRecovery(data) {
+  const endpoint = '/member/api/liff/recovery';
+  const binding = data?.recovery_binding;
+  const screen = data?.screen;
+  const allowed = data?.member_resolved === false && screen?.key === 'status_unresolved' &&
+    typeof binding === 'string' && binding.trim() && Array.isArray(screen.actions) &&
+    screen.actions.some(a => a?.id === 'recovery_evidence' && a.method === 'POST' && a.endpoint === endpoint);
+  page(6, allowed ? 'กรอกข้อมูลที่เคยใช้สมัคร 1–2 อย่าง เพื่อให้เปอร์ตรวจบัญชีเดิมครับ ไม่ต้องสมัครหรือชำระเงินซ้ำ'
+    : 'ยังตรวจสอบสิทธิ์ไม่ได้ครับ กรุณายืนยัน LINE อีกครั้ง ไม่ต้องสมัครหรือชำระเงินซ้ำ');
+  if (!allowed) {
+    action('ยืนยัน LINE อีกครั้ง', verify);
+    action('กลับไปที่ LINE', backToLine, 'secondary-action');
+    return;
+  }
+  const form = item(plans, 'form', '', 'panel');
+  const fields = [
+    ['email', 'อีเมล', 'email', 160],
+    ['phone', 'เบอร์โทรศัพท์', 'tel', 40],
+    ['nickname', 'ชื่อเล่นหรือนามแฝง', 'text', 120]
+  ].map(([name, title, type, maxLength]) => {
+    const label = item(form, 'label', title);
+    label.style.cssText = 'display:block;margin-bottom:12px;text-align:left';
+    const input = item(label, 'input');
+    Object.assign(input, { name, type, maxLength });
+    input.style.cssText = 'display:block;width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px;border:1px solid currentColor;border-radius:10px;background:transparent;color:inherit';
+    return input;
+  });
+  const note = item(form, 'p');
+  note.setAttribute('role', 'status');
+  const send = item(form, 'button', 'ส่งให้เปอร์ตรวจ', 'cta');
+  send.type = 'submit';
+  const back = action('กลับไปที่ LINE', backToLine, 'secondary-action');
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (busy || !form.isConnected) return;
+    const evidence = fields.map(input => [input.name, input.value.trim()]).filter(([, value]) => value);
+    if (evidence.length < 1 || evidence.length > 2) {
+      note.textContent = 'กรุณากรอกข้อมูลเดิม 1–2 อย่างครับ';
+      return;
+    }
+    busy = send.disabled = back.disabled = true;
+    note.textContent = 'กำลังส่งข้อมูล…';
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 30000);
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST', credentials: 'same-origin', signal: ctl.signal,
+        headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ ...Object.fromEntries(evidence), recovery_binding: binding })
+      });
+      if (response.status === 401 || response.status === 409) return statusRecovery(null);
+      const payload = await response.json();
+      if (!response.ok || payload?.ok !== true) throw Error('recovery');
+      if (payload.data?.state === 'already_linked') {
+        busy = false;
+        await verify();
+        return;
+      }
+      const ref = payload.data?.merge_request_id;
+      if (typeof ref !== 'string' || !/^IMR-[A-F0-9]{20}$/.test(ref)) throw Error('unconfirmed');
+      page(6, 'ส่งข้อมูลให้เปอร์ตรวจแล้วครับ เลขอ้างอิง ' + ref);
+      document.querySelector('#heading').textContent = 'รอตรวจสอบบัญชีเดิม';
+      action('กลับไปที่ LINE', backToLine);
+    } catch {
+      note.textContent = 'ยังยืนยันการส่งไม่ได้ครับ กรุณาติดต่อเปอร์ในแชต LINE';
+    } finally {
+      clearTimeout(timer);
+      busy = send.disabled = back.disabled = false;
+    }
+  });
+}
+async function myStatus(data) {
+  if (data?.member_resolved === false && (data.pending_identity === true || data.screen?.key === 'status_unresolved')) return statusRecovery(data);
   let r;
   try { r = await getJson(CONFIG.membershipEndpoint) } catch { throw Error('START_NETWORK') }
   if (r.status === 401) throw Error('START_HTTP_401');
@@ -245,7 +316,8 @@ async function myStatus() {
   const world = verified && privateLevels.includes(level) ? 'private' : 'public';
   const lifecycle = String(m.status || m.lifecycle || '').trim();
   const expiry = thaiDate(m.expiresAt || m.renewalDueAt);
-  page(5, verified ? 'สิทธิ์ที่ยืนยันแล้ว' : 'ยังไม่มีสิทธิ์ที่ยืนยันแล้ว', world);
+  if (!verified) return statusRecovery(data);
+  page(5, 'สิทธิ์ที่ยืนยันแล้ว', world);
   document.querySelector('#art small').textContent = world === 'private' ? 'PRIVATE' : 'PUBLIC';
   document.querySelector('#art h3').textContent = 'MY STATUS';
   document.querySelector('#heading').textContent = world === 'private' ? 'สมาชิก Private' : 'สมาชิก Public';
@@ -255,8 +327,7 @@ async function myStatus() {
     if (expiry) item(panel, 'p', 'ใช้งานได้ถึง ' + expiry);
   }
   if (verified && ['active', 'grace', 'expired'].includes(lifecycle)) action('ตรวจสิทธิ์ต่ออายุ', () => go('renew'));
-  if (!verified) action('สมัครสมาชิก', () => go('signup'));
-  action('กลับหน้าหลัก', home, verified && ['active', 'grace', 'expired'].includes(lifecycle) || !verified ? 'secondary-action' : 'cta');
+  action('กลับหน้าหลัก', home, verified && ['active', 'grace', 'expired'].includes(lifecycle) ? 'secondary-action' : 'cta');
 }
 function recoverOnce() {
   // An expired or rejected LINE ID token gets one fresh LINE login per tab; never a loop.
@@ -288,7 +359,7 @@ async function verify() {
     if (!token) return;
     const data = await start(token);
     if (MODE === 'renew') await renewal();
-    else if (MODE === 'status') await myStatus();
+    else if (MODE === 'status') await myStatus(data);
     else { busy = false; await confirmed(data, world) }
     try { sessionStorage.removeItem(recoveryKey) } catch {}
   } catch (e) { busy = false; failed(e, world) }

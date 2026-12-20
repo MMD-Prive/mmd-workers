@@ -150,7 +150,7 @@ async function main() {
     ],
     entry_views: { signup: 'signup22', renew: 'renew22', status: 'status22' },
     new_route: 'GET /member/api/liff/private-membership/catalog (read-only; existing session, private signup rule and catalog reader)',
-    endpoints_used: ['POST /member/api/liff/start', 'GET /member/api/liff/public-membership/catalog', 'GET /member/api/liff/private-membership/catalog', 'GET /member/api/liff/renewal/offer', 'GET /api/member/app/membership'],
+    endpoints_used: ['POST /member/api/liff/start', 'POST /member/api/liff/recovery', 'GET /member/api/liff/public-membership/catalog', 'GET /member/api/liff/private-membership/catalog', 'GET /member/api/liff/renewal/offer', 'GET /api/member/app/membership'],
     cdn_heroes: built.heroes,
     assets: built.assetReceipt,
     asset_total_bytes: built.assetReceipt.reduce((n, a) => n + a.bytes, 0)
@@ -162,3 +162,25 @@ async function main() {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) main().catch((e) => { console.error(e.message); process.exit(1) });
+
+// Apply only the status change to an already composed worker. Do not regenerate
+// unrelated live signup/renewal logic, assets or the rest of the worker.
+export function composeStatusRecovery22(source) {
+  const marker = 'var LIFF_SIGNUP22_CLIENT = ';
+  const dispatch = '  const params = liffSignup22Params(url2);';
+  const call = "else if (MODE === 'status') await myStatus();";
+  const start = source.indexOf(marker) + marker.length;
+  const end = source.indexOf(';\n', start);
+  if (source.split(marker).length !== 2 || source.split(dispatch).length !== 2 || end <= start ||
+      source.includes('params.view === "account_recovery"')) throw Error('Unexpected Status22 wrapper');
+  const client = JSON.parse(source.slice(start, end));
+  const old = client.slice(client.indexOf('async function myStatus()'), client.indexOf('function recoverOnce()'));
+  if (sha256(old) !== '45f6b006c95f57baf77fd8601b09371a7ee3f388360088f12e658d7adbcfb37c' || client.split(call).length !== 2 ||
+      client.includes('function statusRecovery(')) throw Error('Unexpected Status22 client');
+  const updated = fs.readFileSync(path.join(here, 'signup22-client.js'), 'utf8');
+  const replacement = updated.slice(updated.indexOf('function statusRecovery('), updated.indexOf('function recoverOnce()'));
+  if (!replacement.includes('async function myStatus(data)') || /<\/script/i.test(replacement)) throw Error('Invalid Status22 recovery code');
+  const next = client.replace(old, () => replacement).replace(call, "else if (MODE === 'status') await myStatus(data);");
+  const output = source.slice(0, start) + JSON.stringify(next) + source.slice(end);
+  return output.replace(dispatch, dispatch + '\n  if (params.intent === "status" && params.view === "account_recovery") params.view = LIFF_SIGNUP22_ENTRIES.status;');
+}
