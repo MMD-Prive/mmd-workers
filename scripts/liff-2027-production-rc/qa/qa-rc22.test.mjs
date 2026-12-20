@@ -133,3 +133,13 @@ test('QA navigation stays on QA entries; LINE login return stays on the QA origi
   const down = await qa({ quoteDown: true });
   assert.equal(down.step(), 22);
 });
+
+test('External browsers use QA LINE Login for all entries before accessing account data', async () => {
+  for (const mode of ['signup', 'renew', 'status']) {
+    const c = await qa({ mode, loggedIn: false, inClient: false });
+    assert.equal(c.calls.length, 0);
+    await c.click('เข้าสู่ระบบ LINE');
+    assert.deepEqual(c.liffCalls.filter(x => x[0] === 'login'), [['login', ORIGIN + '/member/liff?intent=' + mode + '&view=' + mode + '22']]);
+    assert.equal(c.calls.length, 0);
+  }
+});
