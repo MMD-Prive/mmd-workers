@@ -1,3 +1,4 @@
+import { queuePurpose, receiptCents } from "../../shared/payment-proof-ops-summary.mjs";
 import { dispatchCareBackRenewal } from "./care-back-renewal-dispatch.mjs";
 import { enrichPaymentCustomerDisplay, paymentCustomerEvidence } from "./payment-review-customer-display.js";
 import { AIRTABLE_RECORD, RED_CARD_CHECKOUT_MARKER, RED_CARD_SESSION } from "../../shared/red-card-purchase-contract.mjs";
@@ -195,6 +196,7 @@ async function listReviewQueue(request, env, actor) {
     });
   }
 
+  items = items.map(item => ({ ...item, slip_category: queuePurpose(item), pending_cents: receiptCents(item) }));
   if (sessionId) items = items.map(item => ({ ...item, session_id: sessionId }));
   return json({
     ok: true,
@@ -838,6 +840,7 @@ function safeQueueItem(record) {
     session_binding: note.session_binding ? {bound: true, duplicate_of_proof_id: note.session_binding.duplicate_of?.proof_id || null} : null,
     member_email: normalizeEmail(fields.member_email || fields.email),
     payment_stage: safeCode(fields.payment_stage || fields.payment_type || note.session_binding?.payment_stage || paymentIntelligence?.inferred_stage || ""),
+    line_receipt_purpose: fields.channel === "line_ofc" ? safeCode(note.line_receipt_purpose) : "",
     tracking_kind: paymentTrackingKind(paymentIntelligence),
     payment_intelligence: paymentIntelligence,
     inferred_label: paymentInferenceLabel(paymentIntelligence),

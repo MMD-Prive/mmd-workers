@@ -289,3 +289,20 @@ test('one missing proof does not stop the rest and a wrong transfer time is flag
   assert.match(contentOf(elements.get('q-list')),/ตรวจใบนี้ไม่ได้.*ตรวจวันและเวลาโอน/);
   assert.match(elements.get('scan-label').textContent,/ข้อมูลตรง 0/);
 });
+
+test('receipt totals filter the original queue and exclude settled work',async()=>{
+  const items=['signup','renewal','deposit','final','unresolved','deposit','signup'].map((slip_category,i)=>({
+    ...pendingSlip('receipt'+i),slip_category,pending_cents:150000,settlement_recovery:i===6
+  }));
+  const {elements,calls}=await sessionUI({ok:true,items},200,'',body=>scanResponse(body));
+  const box=elements.get('slip-totals');
+  const tile=key=>box.children.find(el=>el.dataset.key===key);
+  assert.match(contentOf(tile('signup')), /สมัครสมาชิก · 1 ใบ/);
+  assert.match(contentOf(tile('deposit')), /3,000/);
+  tile('renewal').listeners.click();
+  assert.equal(elements.get('q-list').children.length,1);
+  assert.match(elements.get('q-list').children[0].href,/receipt1/);
+  tile('renewal').listeners.click();
+  assert.equal(elements.get('q-list').children.length,7);
+  assert.ok(calls.slice(1).every(c=>JSON.parse(c.options.body).action==='precheck_evidence'));
+});

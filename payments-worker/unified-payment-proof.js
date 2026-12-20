@@ -1,3 +1,4 @@
+import { receiptPurpose } from "../shared/payment-proof-ops-summary.mjs";
 import { hasLegacyLiffSignupRenewalAmount, isPrivateLiffSignupPayment } from "../shared/private-liff-signup-payment.mjs";
 import {doubleMomentTestDeadline} from './double-moment-test-access.js';
 import { resolvePersistedShopBrand, SHOP_BRANDS, shopPaymentThreads } from "../shared/shop-brand-context.mjs";
@@ -344,6 +345,7 @@ export function paymentSnapshot(record, form = null) {
     session_id: clean(persistedSession || form?.get("session_id"), 220),
     canonical_shop_brand: canonicalShop?.key || null,
     persisted_package_code: code(firstValue(fields, ["package_code", "package", "Package Code"])),
+    receipt_purpose: receiptPurpose(code(firstValue(fields, ["payment_stage", "payment_type", "stage"]) || noteStage), persistedSession, persistedNotes),
     persisted_payment_stage: code(firstValue(fields, ["payment_stage", "payment_type", "stage"]) || noteStage),
     persisted_tip_recipient: code(firstValue(fields, ["tip_recipient", "Tip Recipient"]) ||
       String(persistedNotes).match(/(?:^|[;\n])\s*tip_recipient=(models|mmd_per)(?=\s*(?:[;\n]|$))/i)?.[1]),

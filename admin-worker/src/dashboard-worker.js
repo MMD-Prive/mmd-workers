@@ -1,3 +1,4 @@
+import { summarizeReceipts } from "../../shared/payment-proof-ops-summary.mjs";
 // admin-worker/src/dashboard-worker.js
 // =========================================================
 // Admin dashboard wrapper
@@ -236,6 +237,7 @@ export async function buildAdminDashboard(env, { ownerActor = null } = {}) {
     focus,
     counts,
     queues,
+    pending_slip_summary: paymentQueueResult.status === "fulfilled" ? summarizeReceipts(paymentQueue) : null,
     shortcut_counts: {
       payment_slip_inbox: ownerPaymentReview.length,
       money_control: ownerPaymentReview.length,

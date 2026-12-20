@@ -1,3 +1,4 @@
+import { receiptPurpose } from "../../shared/payment-proof-ops-summary.mjs";
 // Read-only display projection. Never release confirmation URLs or change money.
 const text = (value) => String(value ?? "").trim().slice(0, 180);
 const quote = (value) => `'${text(value).replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
@@ -96,6 +97,8 @@ export async function enrichPaymentReviewContext(items, proofs, { list, payments
       customer_aliases: [...new Set([item.customer_name, text(s.client_name)].filter(Boolean))],
       model_record_id: ids(s["Canonical Model"]).length === 1 ? ids(s["Canonical Model"])[0] : null,
       model_name: text(s.model_name),
+      receipt_purpose: receiptPurpose(stage, sessionId, p.Notes || p.notes || p.fldjsZIKoJPawlb2u),
+      receipt_job_linked: Boolean(session),
       job_type: text(s.job_type),
       job_date: text(s.job_date),
       start_time: text(s.start_time),

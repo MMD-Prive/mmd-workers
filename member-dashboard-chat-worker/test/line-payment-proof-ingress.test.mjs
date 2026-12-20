@@ -352,10 +352,19 @@ test("Telegram clearly labels four LINE slip categories and does not verify from
     }, { deduped: false });
     assert.equal(result.thread_id, item.thread, item.kind);
     if (item.kind === "membership_signup") assert.match(h.messages[0].text, /ลูกค้า: LINE ทดสอบ/);
-    assert.match(h.messages[0].text, new RegExp(`ประเภท: ${item.label}`), item.kind);
+    assert.match(h.messages[0].text, /ประเภท: 🔴 ยังระบุลูกค้าหรืองานไม่ได้/, item.kind);
+    const matched = telegramHarness();
+    await notifyPaymentProofOps(matched.env, {
+      proofId: "known_" + index, sourceType: "user", paymentContextText: item.context,
+      analysis: { customer: { status: "matched", client_name: "Test" }, links: { client: "recClient" },
+        classification: { image_class: "bank_transfer_slip" },
+        payment_intelligence: { tracking_kind: item.kind }, extraction: { amount_thb: 7500 },
+        ...(item.thread === 22 ? {job_correlation:{status:"exact",selected:{session_id:"test",payment_stage:item.kind.slice(4)}}} : {}) }
+    }, {deduped:false});
+    assert.match(matched.messages[0].text, new RegExp("ประเภท: " + ["สมัครสมาชิก","ต่ออายุสมาชิก","มัดจำจอง","ยอดจบงาน"][index]));
     assert.match(h.messages[0].text, /ได้รับสลิปแล้ว · รอเช็กยอด/, item.kind);
     assert.match(h.messages[0].text, item.thread === 20
-      ? /ขั้นต่อไป: ตรวจยอดเงินจริงในบัญชี/
+      ? /ขั้นต่อไป: ตรวจลูกค้าและประเภทสมาชิก/
       : /ขั้นต่อไป: ตรวจและผูกสลิปกับงานที่ถูกต้องก่อนยืนยันเงินเข้า/, item.kind);
     assert.match(h.messages[0].text, /เปิดรายการในหลังบ้าน:/, item.kind);
     assert.doesNotMatch(h.messages[0].text, /Action:/, item.kind);

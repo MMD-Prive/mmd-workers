@@ -75,7 +75,7 @@ test("different evidence for the same payment preserves its specific warning", (
 });
 
 test("all canonical stage labels stay understandable and unknown stages are not guessed", () => {
-  for (const [stage, expected] of Object.entries({ deposit: "มัดจำ", full: "เต็มจำนวน", final: "สลิปมัดจำจบงาน", tips: "ทิป", other: "ชำระเงิน" })) {
+  for (const [stage, expected] of Object.entries({ deposit: "มัดจำ", full: "เต็มจำนวน", final: "สลิปยอดจบงาน", tips: "ทิป", other: "ชำระเงิน" })) {
     const input = fixture(); input.snapshot.payment_stage = stage;
     assert.ok(webProofTelegramCaption(input).includes(expected));
   }
@@ -116,4 +116,45 @@ test("attachment display name is short, safe and retains the type and reference 
   assert.equal(proofDocumentDisplayName("webproof_0123456789abcdef01234567", "original.jpeg"), "slip-01234567.jpeg");
   assert.equal(proofDocumentDisplayName("webproof_01234567", "original.pdf"), "slip-01234567.pdf");
   assert.equal(proofDocumentDisplayName("", "<script>"), "slip.bin");
+});
+
+import { receiptPurpose, lineReceiptPurpose, queuePurpose, summarizeReceipts } from "../shared/payment-proof-ops-summary.mjs";
+
+test("membership headings require an identified customer and explicit purpose, never a price alone",()=>{
+  const snapshot={persisted_payment_stage:"membership",persisted_amount_thb:2500,persisted_package_code:"premium",customer_name:"Test"};
+  const caption=()=>webProofTelegramCaption({snapshot,route:{topic:"membership"}});
+  assert.match(caption(),/🔴/);
+  snapshot.receipt_purpose=receiptPurpose("membership","id","source=line_liff;intent=signup;requested_stage=membership");
+  assert.match(caption(),/สมัครสมาชิก/);
+  snapshot.receipt_purpose=receiptPurpose("membership","liffrenew_premium_"+"a".repeat(24));
+  assert.match(caption(),/ต่ออายุสมาชิก/);
+  snapshot.customer_name="";
+  assert.match(caption(),/🔴/);
+});
+
+test("LINE intent needs corroboration and exact jobs cannot override customer conflicts",()=>{
+  const a={payment_intelligence:{tracking_kind:"membership_signup"}};
+  assert.equal(lineReceiptPurpose(a,"โอน 1199 บาท"),"");
+  assert.equal(lineReceiptPurpose(a,"สมัครสมาชิก"),"signup");
+  assert.equal(lineReceiptPurpose(a,"สมัครสมาชิก ต่ออายุ"),"conflict");
+  a.payment_intelligence.tracking_kind="membership_renewal";
+  assert.equal(lineReceiptPurpose(a,"ต่ออายุสมาชิก"),"renewal");
+  a.job_correlation={status:"exact",selected:{session_id:"one",payment_stage:"final"}};
+  a.payment_intelligence.tracking_kind="job_final";
+  assert.equal(lineReceiptPurpose(a,""),"final");
+  a.job_correlation.status="ambiguous";
+  assert.equal(lineReceiptPurpose(a,""),"conflict");
+  const row={session_id:"one",receipt_job_linked:true,receipt_purpose:"deposit",customer_display_state:"matched"};
+  assert.equal(queuePurpose(row),"deposit");
+  assert.equal(queuePurpose({...row,customer_display_state:"conflict"}),"unresolved");
+  assert.equal(queuePurpose({...row,line_receipt_purpose:"final"}),"unresolved");
+});
+
+test("dashboard counts evidence once, excludes known duplicates, missing amounts and paid history",()=>{
+  const base={slip_category:"final",evidence_amount_thb:1500.25,proof_id:"original"};
+  const rows=[base,base,{...base,proof_id:"copy",session_binding:{duplicate_of_proof_id:"original"}},
+    {...base,proof_id:"paid",settlement_recovery:true},{...base,proof_id:"empty",evidence_amount_thb:null}];
+  const totals=summarizeReceipts(rows);
+  assert.equal(totals.length,5);
+  assert.deepEqual(totals.find(t=>t.key==="final"),{key:"final",label:"ยอดจบงาน",count:3,amount_thb:1500.25,excluded:2});
 });

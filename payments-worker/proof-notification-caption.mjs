@@ -1,3 +1,4 @@
+import { slipLabels } from "../shared/payment-proof-ops-summary.mjs";
 // Presentation only. Payment, job matching and verification truth stay upstream.
 import { paymentProofReviewUrl, proofPrecheckLines } from "../shared/payment-proof-precheck.mjs";
 
@@ -78,7 +79,11 @@ export function webProofTelegramCaption({ proofId, snapshot = {}, jobContext = {
   }
   const reviewUrl = precheck.review_url || paymentProofReviewUrl(proofId, snapshot.session_id);
   const isMembership = route.topic === "membership";
-  const title = product ? `💳 ${product.package_name}` : isMembership ? "💳 สลิปสมาชิก"
+  const memberSlip = product?.payment_stage === "membership" || (!product && isMembership);
+  const known = product?.customer_name || product?.line_display_name || jobContext.verified_customer_name;
+  const memberTitle = known && !route.should_alert && ["signup","renewal"].includes(snapshot.receipt_purpose)
+    ? slipLabels[snapshot.receipt_purpose] : slipLabels.unresolved;
+  const title = memberSlip ? memberTitle + " · " + (product?.package_name || "สลิปสมาชิก") : product ? `💳 ${product.package_name}` : isMembership ? "💳 สลิปสมาชิก"
     : `💳 ${oneLine(route.shop_title)} · สลิปเข้าแล้ว`;
   const amount = Number(product ? product.amount_thb : snapshot.amount_thb);
   const amountText = Number.isFinite(amount) && amount > 0 ? `${amount.toLocaleString("th-TH", { maximumFractionDigits: 2 })} บาท` : "ยังไม่ระบุยอด";
@@ -96,7 +101,8 @@ export function webProofTelegramCaption({ proofId, snapshot = {}, jobContext = {
     const caption = [
       `<b>${label(title, 64)}</b>`, `ยอดตามรายการ: <b>${escape(amountText)}</b> · ${escape(stage)}`,
       limit && product ? `ลูกค้า: ${label(product.customer_name || "รอยืนยันชื่อ", limit)}\nชื่อ LINE: ${label(product.line_display_name || "ยังไม่พบ", limit)}` : "",
-      limit && !product && inferenceLabel ? `ประเภท: ${label(inferenceLabel, limit)}` : "",
+      limit && !product && memberSlip && known ? "ลูกค้า: " + label(known, limit) : "",
+      limit && !product && inferenceLabel ? `เบาะแส: ${label(inferenceLabel, limit)}` : "",
       warnings.map(line => escape(line.replace(" · ยังไม่ยืนยันเงินเข้า", ""))).join("\n"), footer,
     ].filter(Boolean).join("\n\n");
     if (caption.length <= 880) return caption;
@@ -112,7 +118,11 @@ export function compactJobProofCaption({ snapshot = {}, jobContext = {}, prechec
   const money = value => value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value)) && Number(value) >= 0
     ? Number(value).toLocaleString("th-TH", { maximumFractionDigits: 2 }) + " บาท" : "ไม่พบข้อมูล";
   const stage = stages[snapshot.payment_stage] || "ชำระเงิน";
-  const slipTitle = ({ deposit: "สลิปมัดจำจอง", final: "สลิปมัดจำจบงาน", balance: "สลิปมัดจำจบงาน" })[snapshot.payment_stage];
+  const slipTitle = ({ deposit: "สลิปมัดจำจอง", final: "สลิปยอดจบงาน", balance: "สลิปยอดจบงาน" })[snapshot.payment_stage];
+  const verifiedName = Object.hasOwn(jobContext, "verified_customer_name") ? jobContext.verified_customer_name : jobContext.client_name;
+  const linked = jobContext.status === "exact" && verifiedName && (jobContext.job_id || jobContext.session_id || snapshot.session_id);
+  const heading = !linked || !["deposit","final","balance","full","tips","tip"].includes(snapshot.persisted_payment_stage ?? snapshot.payment_stage)
+    ? slipLabels.unresolved : slipTitle || "สลิป" + stage;
   const issue = jobContext.status !== "exact" ? "ยังจับคู่งานไม่ได้"
     : precheck.issues?.includes("existing_payment_proof_not_transfer_dedup") ? "มีหลักฐานเดิม ต้องเทียบสลิป"
     : precheck.status === "duplicate" ? "สลิปซ้ำ อย่านับยอดซ้ำ"
@@ -123,10 +133,10 @@ export function compactJobProofCaption({ snapshot = {}, jobContext = {}, prechec
   const when = [schedule.date, schedule.time].filter(Boolean).join(" · ") || "ไม่พบข้อมูล";
   for (const limit of [64, 40, 24, 12]) {
     const caption = [
-      `ลูกค้า: <b>${label(jobContext.client_name || "ไม่พบข้อมูล", limit)}</b>`,
+      `<b>${escape(heading)}</b> · เว็บ · ยอดตามรายการ ${escape(money(snapshot.amount_thb))} · ลูกค้า: <b>${label(verifiedName || "รอยืนยันชื่อ", limit)}</b>`,
       `โมเดล: <b>${label(jobContext.model_name || "ไม่พบข้อมูล", limit)}</b>`,
       `สถานะ: ${escape(issue)}${precheck.status === "clear" && jobContext.status === "exact" ? "" : " · ยังไม่ยืนยันเงินเข้า"}`,
-      `วันงาน: ${escape(when)}`,
+      `วันงาน: ${escape(when)}${linked && jobContext.job_id ? " · งาน " + label(jobContext.job_id, 32) : ""}`,
       `สถานที่: ${label(jobContext.location_name || "ไม่พบข้อมูล", limit)}`,
       `บัดเจ็ตรวม: <b>${escape(money(jobContext.total_amount_thb))}</b>`,
       `มัดจำตามรายการ: <b>${escape(money(jobContext.deposit_due_thb ?? (snapshot.payment_stage === "deposit" ? snapshot.amount_thb : null)))}</b>`,
