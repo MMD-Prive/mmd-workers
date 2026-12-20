@@ -100,6 +100,23 @@
         <em>${item.amount ? `${esc(item.amount)} บาท` : 'ตรวจรายการ'}</em>
       </a>`);
 
+    const moneyHost = $('[data-money-list]');
+    if (moneyHost && Array.isArray(data.pending_slip_summary)) {
+      const summary = document.createElement('div');
+      summary.setAttribute('aria-label', 'ยอดสลิปรอตรวจ');
+      const title = document.createElement('p');
+      title.textContent = 'ยอดตามรายการรอตรวจ · ล่าสุดไม่เกิน 100 ใบ · ยังไม่ยืนยันเงินเข้า';
+      summary.append(title);
+      for (const item of data.pending_slip_summary) {
+        const link = document.createElement('a');
+        link.className = 'adm27-row';
+        link.href = '/internal/admin/payments?category=' + encodeURIComponent(item.key);
+        const amount = item.amount_thb > 0 ? Number(item.amount_thb).toLocaleString('th-TH') + ' บาท' : item.count ? 'รอตรวจยอด' : '0 บาท';
+        link.textContent = item.label + ' · ' + item.count + ' ใบ · ' + amount + (item.excluded ? ' · ไม่รวมยอด ' + item.excluded + ' ใบ' : '');
+        summary.append(link);
+      }
+      moneyHost.prepend(summary);
+    }
     renderList('[data-member-list]', data.members, 'ยังไม่มีสมาชิกที่ต้องตรวจวันนี้', (item) => `
       <a class="adm27-row" href="${esc(href(item.href, '/internal/admin/member-intelligence'))}">
         <span><strong>${esc(item.title || 'สมาชิก')}</strong><p>${esc(item.text || '')}</p></span>

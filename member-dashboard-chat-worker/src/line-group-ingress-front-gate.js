@@ -9,7 +9,7 @@ import { heldEvidenceAuditRecord, holdUncertainEvidence, reprocessHeldEvidence }
 import { runPaymentObserverHealth } from "./payment-observer-health.mjs";
 import { resolveLineCanonicalPayment, withPaymentEvidenceLock } from "../../shared/canonical-payment-evidence.mjs";
 import { inspectPaymentProof, paymentProofReviewUrl, proofPrecheckLines } from "../../shared/payment-proof-precheck.mjs";
-import { paymentProofOpsSummary } from "../../shared/payment-proof-ops-summary.mjs";
+import { paymentProofOpsSummary, lineReceiptPurpose, slipLabels } from "../../shared/payment-proof-ops-summary.mjs";
 import { PAYMENT_PROOF_OPS_COPY_TH } from "./mmd-i18n.mjs";
 
 const LINE_WEBHOOK_PATHS = new Set(["/webhooks/line", "/webhooks/line/"]);
@@ -479,6 +479,7 @@ async function createPendingProof(env = {}, evidence = {}) {
     image_classification: analysis.classification || null,
     client_match: analysis.customer || null,
     links,
+    line_receipt_purpose: lineReceiptPurpose(analysis, evidence.paymentContextText, opsRoute.should_alert),
     payment_intelligence: analysis.payment_intelligence || null,
     job_correlation: analysis.job_correlation || null,
     canonical_payment: analysis.canonical_payment || null,
@@ -681,7 +682,11 @@ async function notifyPaymentProofOps(env = {}, evidence = {}, result = {}) {
     : membershipDetails?.customer_name || summary.name;
   const trackingKind = asString(analysis.payment_intelligence?.tracking_kind) || "unresolved_payment";
   const settlement = result?.settlement || null;
-  const category = paymentProofCategory(trackingKind, isMembership);
+  const purposeKey = lineReceiptPurpose(analysis, evidence.paymentContextText, route.should_alert);
+  const identified = analysis.customer?.status === "matched" && Boolean(analysis.links?.client || analysis.links?.member);
+  const category = identified && slipLabels[purposeKey] && purposeKey !== "other" ? slipLabels[purposeKey]
+    : identified && purposeKey === "other" ? paymentProofCategory(trackingKind, isMembership) : slipLabels.unresolved;
+  const unresolved = category === slipLabels.unresolved;
   let nextStep = "ตรวจยอดเงินจริงในบัญชี แล้วกดยืนยันเงินเข้า (Official Verify)";
   if (route.should_alert === true) {
     nextStep = "ตรวจว่ารายการนี้เป็นค่างานหรือค่าสมาชิกก่อนยืนยันเงินเข้า";
@@ -692,16 +697,19 @@ async function notifyPaymentProofOps(env = {}, evidence = {}, result = {}) {
   } else if (!isMembership && analysis.job_correlation?.status !== "exact") {
     nextStep = "ตรวจและผูกสลิปกับงานที่ถูกต้องก่อนยืนยันเงินเข้า";
   }
+  if (unresolved && route.should_alert !== true && !["duplicate","needs_review"].includes(analysis.proof_precheck?.status)) {
+    nextStep = isMembership ? "ตรวจลูกค้าและประเภทสมาชิกก่อนยืนยันเงินเข้า (Official Verify)" : "ตรวจและผูกสลิปกับงานที่ถูกต้องก่อนยืนยันเงินเข้า";
+  }
   const text = [
     analysis.classification?.image_class === "bank_transfer_slip"
-      ? `${isMembership ? "🧾" : "💳"} สลิป${category}` : `📎 ${PAYMENT_PROOF_OPS_COPY_TH.imagePending}`,
+      ? (unresolved ? category : `${isMembership ? "🧾" : "💳"} สลิป${category}`) : `📎 ${PAYMENT_PROOF_OPS_COPY_TH.imagePending}`,
     `ลูกค้า: ${customer}`,
     ...(membershipDetails ? [`ชื่อ LINE: ${membershipDetails.line_display_name || "ยังไม่พบ"}`] : []),
     `ยอด: ${summary.amount}`,
     `สถานะเงิน: ${summary.bankStatus}`,
     ...(isMembership ? [
       `แพ็กเกจตามข้อมูลสลิป: ${({ standard: "Standard", premium: "Premium" })[membershipDetails?.package_code] || "รอตรวจสอบ"}`,
-      `ประเภทเงิน: ${summary.purpose}`,
+      `ประเภทเงิน: ${unresolved ? "รอตรวจสอบ" : category}`,
     ] : []),
     "ได้รับสลิปแล้ว · รอเช็กยอด",
     `ขั้นต่อไป: ${nextStep}`,
@@ -711,7 +719,7 @@ async function notifyPaymentProofOps(env = {}, evidence = {}, result = {}) {
     ...(!isMembership ? paymentJobCorrelationLines(analysis) : []),
     `ที่มา: ${evidence.sourceType === "user" ? "แชต LINE OA" : "กลุ่มชำระเงิน LINE"}`,
     `รหัสหลักฐาน: ${evidence.proofId}`,
-    `ผลจัดประเภท: ${purpose} (${route.reason})`,
+    unresolved ? `เบาะแสเท่านั้น: ${purpose}` : `ผลจัดประเภท: ${purpose} (${route.reason})`,
   ].filter(Boolean).join("\n");
   const notificationPurpose = paymentNotificationPurpose({ isMembership, settlementStatus: settlement?.status });
   const main = await sendOpsMessage(env, { chatId, threadId, flow: isMembership ? "membership" : "payment_proof", text, eventKey: evidence.proofId, purpose: notificationPurpose });
