@@ -83,7 +83,7 @@ export function webProofTelegramCaption({ proofId, snapshot = {}, jobContext = {
   const known = product?.customer_name || product?.line_display_name || jobContext.verified_customer_name;
   const memberTitle = known && !route.should_alert && ["signup","renewal"].includes(snapshot.receipt_purpose)
     ? slipLabels[snapshot.receipt_purpose] : slipLabels.unresolved;
-  const title = memberSlip ? memberTitle + " · " + (product?.package_name || "สลิปสมาชิก") : product ? `💳 ${product.package_name}` : isMembership ? "💳 สลิปสมาชิก"
+  const title = memberSlip ? memberTitle + " · 💳 " + (product?.package_name || "สลิปสมาชิก") : product ? `💳 ${product.package_name}` : isMembership ? "💳 สลิปสมาชิก"
     : `💳 ${oneLine(route.shop_title)} · สลิปเข้าแล้ว`;
   const amount = Number(product ? product.amount_thb : snapshot.amount_thb);
   const amountText = Number.isFinite(amount) && amount > 0 ? `${amount.toLocaleString("th-TH", { maximumFractionDigits: 2 })} บาท` : "ยังไม่ระบุยอด";

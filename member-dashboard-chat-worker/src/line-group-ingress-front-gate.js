@@ -698,7 +698,7 @@ async function notifyPaymentProofOps(env = {}, evidence = {}, result = {}) {
     nextStep = "ตรวจและผูกสลิปกับงานที่ถูกต้องก่อนยืนยันเงินเข้า";
   }
   if (unresolved && route.should_alert !== true && !["duplicate","needs_review"].includes(analysis.proof_precheck?.status)) {
-    nextStep = isMembership ? "ตรวจลูกค้าและประเภทสมาชิกก่อนยืนยันเงินเข้า" : "ตรวจและผูกสลิปกับงานที่ถูกต้องก่อนยืนยันเงินเข้า";
+    nextStep = isMembership ? "ตรวจลูกค้าและประเภทสมาชิกก่อนยืนยันเงินเข้า (Official Verify)" : "ตรวจและผูกสลิปกับงานที่ถูกต้องก่อนยืนยันเงินเข้า";
   }
   const text = [
     analysis.classification?.image_class === "bank_transfer_slip"
