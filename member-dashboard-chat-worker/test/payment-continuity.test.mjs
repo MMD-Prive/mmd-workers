@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {composeCareBackHandoff} from '../releases/line-oa-membership/compose.mjs';
 import assert from 'node:assert/strict';
 import {runApprovedCategoryTurn} from '../src/kenji-category-turn.mjs';
 import {CATEGORY_REPLY_GRANT,categoryReplyTransportAllowed,isExplicitCategoryCommand} from '../src/kenji-reply-category-gate.mjs';
@@ -241,4 +242,15 @@ test('Per quotes price, owned history for deposit, status only after reporting a
   assert.equal((await chat('มัดจำงาน',{config,io:{canReviewJobs:async()=>false}})).decision.membership_choice,'wait_job');
   assert.equal((await chat('มัดจำงาน',{config,io:{...io,owner:async()=>({ok:true,active:true})}})).sent.length,0);
   assert.equal(reads,1);
+});
+
+test('CARE BACK handoff rejects drift and replies once to the iPhone keyword',async()=>{
+  await assert.rejects(composeCareBackHandoff('other'), /baseline/);
+  for (const text of ['Care back','CARE BACK',' care back ']) {
+    const r=await chat(text);
+    assert.equal(r.sent.length,1);
+    assert.equal(r.sent[0].button.uri,'https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22');
+    assert.match(r.sent[0].answer,/โอนเงิน/);
+    assert.doesNotMatch(r.sent[0].answer,/promotion\/6-years-care-back/);
+  }
 });
