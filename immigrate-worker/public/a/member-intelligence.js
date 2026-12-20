@@ -1792,7 +1792,22 @@
     });
   }
 
+  function protectMemberHeading(root){
+    // The workspace contrast helper can leave inline white text before the light panel loads.
+    const heading=root.querySelector(".mi-hero h1")||root.querySelector("h1");
+    if(!heading)return;
+    heading.setAttribute("data-contrast-preserve","");
+    for(const node of [heading,...heading.querySelectorAll("span,strong,b,em")]){
+      for(const property of ["color","-webkit-text-fill-color"]){
+        node.style.setProperty(property,"#252b32","important");
+      }
+      node.style.setProperty("opacity","1","important");
+      node.style.setProperty("background","transparent","important");
+    }
+  }
+
   function installOwnerPresentation(root){
+    protectMemberHeading(root);
     if(byId("miOwnerPresentation"))return;
     const style=document.createElement("style");
     style.id="miOwnerPresentation";
@@ -1801,6 +1816,9 @@ html body #mmdMemberIntelligence{--text:#252b32;--muted:#505b68;--muted2:#505b68
 html body #mmdMemberIntelligence,html body #mmdMemberIntelligence *{box-sizing:border-box;font-family:"LINE Seed Sans TH","Noto Sans Thai",system-ui,sans-serif!important;text-shadow:none!important;-webkit-text-fill-color:currentColor!important}
 html body #mmdMemberIntelligence [hidden]{display:none!important}
 html body #mmdMemberIntelligence :is(.mi-search,.mi-panel,.mi-card,.mi-layer,.mi-recovery-queue,.mi-identity-readiness,.mi-source-evidence-workbench,.mi-draft-card,.mi-inspector){background:#fff!important;color:#252b32!important;border:1px solid #c7cdd5!important;box-shadow:none!important;border-radius:16px}
+html body #mmdMemberIntelligence .mi-hero{background:#f3f4f6!important;color:#252b32!important;overflow-wrap:anywhere}
+html body #mmdMemberIntelligence #miSearch::placeholder{color:#505b68!important;-webkit-text-fill-color:#505b68!important;opacity:1!important}
+html body #mmdMemberIntelligence :is(.mi-hero,.mi-panel,.mi-search,.mi-result) :is(h2,h3,small,strong,label,span){-webkit-text-fill-color:currentColor!important}
 html body #mmdMemberIntelligence h1{font-size:clamp(28px,4vw,38px)!important;line-height:1.3!important;letter-spacing:-.02em!important;color:#252b32!important}
 html body #mmdMemberIntelligence :is(h2,h3){font-size:20px!important;line-height:1.5!important;color:#252b32!important}
 html body #mmdMemberIntelligence :is(p,small,span,label,b,strong){color:inherit!important}
@@ -1824,7 +1842,7 @@ html body #mmdMemberIntelligence .mi-inspector{grid-column:1/-1;margin-top:16px;
 html body #mmdMemberIntelligence .mi-inspector>summary{cursor:pointer;padding:16px 0;font-size:16px;font-weight:700}
 html body #mmdMemberIntelligence .mi-inspector>section{border:0!important;margin-top:0!important;padding:0 0 16px!important}
 html body #mmdMemberIntelligence .mi-layers{gap:12px}
-@media(max-width:767px){html body #mmdMemberIntelligence{padding:16px 12px 150px!important}html body #mmdMemberIntelligence .mi-layout,html body #mmdMemberIntelligence .mi-layers{grid-template-columns:1fr!important}html body #mmdMemberIntelligence .mi-draft-meta div,html body #mmdMemberIntelligence .mi-source-evidence-meta{grid-template-columns:1fr!important}html body #mmdMemberIntelligence .mi-recovery-head,html body #mmdMemberIntelligence .mi-draft-head{flex-wrap:wrap}}
+@media(max-width:767px){html body #mmdMemberIntelligence #miSearchForm{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:10px}html body #mmdMemberIntelligence #miSearchForm :is(input,button){width:100%!important;min-width:0!important;min-height:48px!important}html body #mmdMemberIntelligence{padding:16px 12px 150px!important}html body #mmdMemberIntelligence .mi-layout,html body #mmdMemberIntelligence .mi-layers{grid-template-columns:1fr!important}html body #mmdMemberIntelligence .mi-draft-meta div,html body #mmdMemberIntelligence .mi-source-evidence-meta{grid-template-columns:1fr!important}html body #mmdMemberIntelligence .mi-recovery-head,html body #mmdMemberIntelligence .mi-draft-head{flex-wrap:wrap}}
 `;
     document.head.appendChild(style);
     for(const [id,title] of [["miSourceEvidenceWorkbench","ตรวจหลักฐานและขั้นตอนถัดไป"],["miDraftCard","ร่างคำตอบจาก Kenji · เปอร์ตรวจเอง"]]){
