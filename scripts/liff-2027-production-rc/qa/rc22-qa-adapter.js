@@ -18,6 +18,28 @@
       return login(options);
     };
   });
+  // QA quotes require LINE even before the first public plan can be shown.
+  // Use LINE Login on external browsers. Never send the QA LIFF ID to Mini App.
+  let catalogLoginRequired = false;
+  const plans = document.querySelector('#signup-plans');
+  new MutationObserver(() => {
+    const step = document.querySelector('main').dataset.step;
+    const button = plans.querySelector('button.cta');
+    if (!button || !window.liff || !['6', '22'].includes(step) || window.liff.isInClient()) return;
+    if (step === '22' && catalogLoginRequired) {
+      catalogLoginRequired = false;
+      document.querySelector('#heading').textContent = 'ยืนยันบัญชี LINE';
+      document.querySelector('#art .hero')?.remove();
+      document.querySelector('#signup-status').textContent = 'เข้าสู่ระบบ LINE เพื่อดูแพ็กเกจสมาชิกครับ';
+    } else if (step !== '6' || button.textContent !== 'เปิดใน LINE') return;
+    button.textContent = 'เข้าสู่ระบบ LINE';
+    button.onclick = () => {
+      const back = new URL('/member/liff', location.origin);
+      back.searchParams.set('intent', C.mode);
+      back.searchParams.set('view', C.entryView);
+      window.liff.login({ redirectUri: back.href });
+    };
+  }).observe(plans, { childList: true });
   async function quote(world) {
     await window.liff.init({ liffId: C.liffId });
     if (!window.liff.isLoggedIn()) throw Error('LOGIN');
@@ -71,7 +93,10 @@
           ? { ok: true, status: 'ready', payment_available: false, package_code: top.tier, amount_thb: top.plan.amount_thb, membership_years: years(top.plan), renewal_starts_at: top.grant.end, current_expires_at: top.grant.end }
           : { ok: true, status: 'review_required' });
       }
-    } catch (e) { return reply({ ok: false }, e?.message === 'LOGIN' ? 401 : 503) }
+    } catch (e) {
+      catalogLoginRequired = u.pathname === C.catalogEndpoint && e?.message === 'LOGIN';
+      return reply({ ok: false }, e?.message === 'LOGIN' ? 401 : 503);
+    }
     return realFetch(input, init);
   };
 })();
