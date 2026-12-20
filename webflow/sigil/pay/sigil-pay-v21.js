@@ -539,8 +539,62 @@
     if(copyBtn)copyBtn.disabled=!show;
   }
 
+  var paypalFrame=null, paypalBusy=false;
+  function removeCardFrame(){
+    if(paypalFrame)paypalFrame.remove();
+    paypalFrame=null;
+  }
+
+  function renderCardFrame(){
+    var c=instructions&&instructions.paypal_card;
+    if(selectedMethod!=="paypal_card"||!c||c.mode!=="paypal_sandbox"||!c.enabled){
+      removeCardFrame();
+      return;
+    }
+    var link=$("[data-sp21-paypal]");
+    if(paypalFrame||!link)return;
+    var frame=document.createElement("iframe");
+    frame.title="PayPal Sandbox · ชำระด้วยบัตร";
+    frame.referrerPolicy="no-referrer";
+    frame.allow="payment";
+    frame.style.cssText="width:100%;height:590px;border:0;border-radius:14px;background:#fff";
+    frame.src=API+"/v1/confirm/paypal-card/widget";
+    paypalFrame=frame;
+    link.after(frame);
+  }
+
+  window.addEventListener("message",async function(event){
+    var frame=paypalFrame, msg=event.data;
+    if(!frame||event.source!==frame.contentWindow||event.origin!==new URL(API,location.href).origin||
+       !msg||msg.type!=="paypal_card"||typeof msg.id!=="string"||
+       !["create","capture"].includes(msg.action)||paypalBusy)return;
+    var payload={t:token,action:msg.action};
+    if(msg.action==="capture")payload.orderID=msg.orderID;
+    paypalBusy=true;
+    try{
+      var data=await fetchJson(API+"/v1/confirm/paypal-card",{
+        method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),referrerPolicy:"no-referrer"
+      });
+      if(frame!==paypalFrame)return;
+      if(!data.ok)throw new Error("paypal_unavailable");
+      if(msg.action==="create"){
+        if(!data.orderID||data.amount_due_thb!==instructions.paypal_card.amount_due_thb)throw new Error("payment_changed");
+        event.source.postMessage({id:msg.id,ok:true,orderID:data.orderID},event.origin);
+      }else if(data.status==="COMPLETED"){
+        event.source.postMessage({id:msg.id,ok:true,status:data.status},event.origin);
+        setHidden("[data-sp21-tabs]",true);
+        setHidden("[data-sp21-payment-choice]",true);
+        setHidden("[data-sp21-proof-form]",true);
+        setHidden("[data-sp21-promo]",true);
+      }else throw new Error("unconfirmed");
+    }catch(e){
+      if(frame===paypalFrame)event.source.postMessage({id:msg.id,ok:false},event.origin);
+    }finally{paypalBusy=false;}
+  });
+
   function setMethod(name){
     selectedMethod=name;
+    renderCardFrame();
     $$("[data-sp21-method]").forEach(function(btn){
       var on=btn.dataset.sp21Method===name;
       btn.classList.toggle("is-active",on);
@@ -556,6 +610,7 @@
   }
 
   function methodUnavailable(message){
+    removeCardFrame();
     var state=$("[data-sp21-method-state]");
     if(state){
       state.hidden=false;
@@ -582,7 +637,12 @@
     var ppOn=pp.enabled===true&&!!safeHttps(pp.qr_url);
     var bankOn=bank.enabled===true&&clean(bank.account_number)!=="";
     var cardUrl=card.enabled===true?safeHttps(card.url):"";
-    var cardOn=!!cardUrl;
+    var sandboxPair=(location.origin==="https://mmdprive.webflow.io"&&
+      /^https:\/\/[a-z0-9-]+-qa\.malemodel-bkk\.workers\.dev$/.test(API))||
+      (location.origin==="http://127.0.0.1:43751"&&API==="http://127.0.0.1:43752");
+    var sandboxCard=sandboxPair&&card.enabled===true&&card.mode==="paypal_sandbox"&&card.fee_thb===0&&
+      card.amount_due_thb===data.amount_due_thb&&data.amount_due_thb>0;
+    var cardOn=sandboxCard||(!card.mode&&!!cardUrl);
 
     setMethodVisible("promptpay",ppOn);
     setMethodVisible("bank_transfer",bankOn);
@@ -594,7 +654,24 @@
     text("[data-sp21-card-total]",money(card.amount_due_thb));
 
     var paypal=$("[data-sp21-paypal]");
-    if(paypal&&cardUrl)paypal.href=cardUrl;
+    removeCardFrame();
+    if(paypal){
+      var cardTab=methodButton("paypal_card");
+      var label=cardTab&&cardTab.querySelector("small");
+      if(label&&sandboxCard)label.textContent="PayPal Sandbox · ทดสอบเท่านั้น";
+      paypal.hidden=sandboxCard;
+      paypal.removeAttribute("href");
+      if(!card.mode&&cardUrl)paypal.href=cardUrl;
+      var hint=paypal.parentElement.querySelector(".sp21__hint");
+      if(hint){
+        if(!hint.dataset.original)hint.dataset.original=hint.textContent;
+        hint.textContent=sandboxCard?"ทดสอบเท่านั้น · ไม่มีการเรียกเก็บเงินจริง":hint.dataset.original;
+      }
+      if(sandboxCard){
+        text("[data-sp21-card-rate]","Sandbox");
+        text("[data-sp21-card-fee]",money(0));
+      }
+    }
 
     var methods=[];
     if(ppOn)methods.push("promptpay");
@@ -609,6 +686,7 @@
     var state=$("[data-sp21-method-state]");
     if(state)state.hidden=true;
     setHidden("[data-sp21-tabs]",false);
+    if(sandboxCard&&(location.hash==="#paypal-card"||selectedMethod==="paypal_card"))setMethod("paypal_card");
     // No method is preselected: QR URL, PromptPay number, bank name, account name and account digits stay out of the page until the customer chooses.
   }
 

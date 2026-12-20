@@ -1,3 +1,4 @@
+import { cardSandbox, sandboxHost } from "./paypal-card.js";
 export const PAYMENT_INSTRUCTIONS_PATH = "/v1/confirm/payment-instructions";
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const DEFAULT_TABLE = "tblTPC2yV1P3CwbgU";
@@ -125,6 +126,13 @@ export async function handlePaymentInstructions(request, env = {}, fetchConfirma
   const methods = new Set(array(config.Methods).map((value) => text(value, 80).toLowerCase()));
   const promptPayRef = digits(config["PromptPay Ref"]);
   const accountNumber = text(config["Account Number"], 120);
+  const sandboxJob = sandboxHost(request, env) && ["deposit","full","balance","final"].includes(base.stage)
+    && !details.shop_order && !blackCard;
+  const cardReady = sandboxJob && cardSandbox(request, env) && details.role === "customer" &&
+    ["public_model","private_model"].includes(details.model_work_lane) &&
+    !payment.collection_pending && !/^(cancelled|canceled|void|refunded|reversed|closed)$/i.test(details.session_status || "") &&
+    Number.isSafeInteger(Math.round(base.amount_due_thb * 100)) &&
+    Number(base.amount_due_thb.toFixed(2)) === base.amount_due_thb;
   const paypalUrl = safeHttpsUrl(config["PayPal URL"]);
   const configuredCardFeePercent = numberOrNull(config["Card Fee Percent"]);
   const cardFeePercent = configuredCardFeePercent !== null && configuredCardFeePercent >= 0
@@ -159,7 +167,10 @@ export async function handlePaymentInstructions(request, env = {}, fetchConfirma
       account_name_en: text(config["Account Name EN"], 160) || null,
       account_number: accountNumber,
     } : { enabled: false },
-    paypal_card: methods.has("paypal_card") && paypalUrl ? {
+    paypal_card: methods.has("paypal_card") && cardReady ? {
+      enabled: true, mode: "paypal_sandbox", fee_percent: 0, fee_thb: 0,
+      service_amount_thb: base.amount_due_thb, amount_due_thb: base.amount_due_thb,
+    } : !sandboxJob && methods.has("paypal_card") && paypalUrl ? {
       enabled: true,
       url: paypalUrl,
       fee_percent: cardFeePercent,

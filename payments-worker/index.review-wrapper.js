@@ -1,3 +1,4 @@
+import { CARD_PATH, handleCard, cardWidget } from "./paypal-card.js";
 import {ownedJobHistory,jobReaderUrl} from './owned-job-history.js';
 import { handleRedCardCheckout, isRedCardCheckoutPath } from "./red-card-checkout.js";
 import { runBlackCardPreferenceMaintenance, handleBlackCardRetentionAdmin, BLACKCARD_RETENTION_ADMIN_PATH } from "./blackcard-preference-lifecycle.js";
@@ -187,6 +188,18 @@ export default {
       return handleDoubleMomentRequest(request, env, (nextRequest) =>
         handleUnifiedPaymentIntent(nextRequest, env, (paymentRequest) => phase1Worker.fetch(paymentRequest, env, ctx))
       );
+    }
+
+    if (path === CARD_PATH + "/widget") return cardWidget(request, env);
+    if (path === CARD_PATH) {
+      return handleCard(request, env, t => {
+        const next = new Request(new URL("/v1/confirm/payment-instructions", request.url), {
+          method: "POST", headers: { origin: request.headers.get("origin"), "content-type": "application/json" },
+          body: JSON.stringify({ t }),
+        });
+        return handlePaymentInstructions(next, env, details =>
+          handleCustomerSessionDetails(details, env, payment => phase1Worker.fetch(payment, env, ctx)));
+      });
     }
 
     if (isPaymentInstructionsRequest(path, method)) {
