@@ -54,9 +54,26 @@
   const years = (p) => Number.isInteger(p?.total_years) && p.total_years > 0 ? p.total_years : null;
   const priced = (p) => p && Number.isSafeInteger(p.amount_thb) && p.amount_thb > 0 && years(p);
   const live = (g) => g?.count >= 1 && Date.parse(g.start) <= Date.now() && Date.now() < Date.parse(g.end);
+  // Simulation only. Use the QA quote's account-bound evidence, never signup price,
+  // request parameters, client storage or chat. No evidence means manual review.
+  const publicRates = {
+    mmd_member: [5000, 590, 490, 1],
+    elite: [20000, 4490, 3990, 2],
+    red_card: [50000, 10499, 9499, 1],
+  };
+  function renewalAmount({ tier, plan, grant }) {
+    if (!Object.hasOwn(publicRates, tier)) return priced(plan) ? plan.amount_thb : null;
+    const [threshold, regular, special, term] = publicRates[tier];
+    const history = (plan.sample ?? plan).qa_renewal;
+    const spend = history?.verified_service_thb_365d;
+    if (grant.count !== 1 || years(plan) !== term || history?.account_verified !== true ||
+        history.history_complete !== true || !Number.isFinite(spend) || spend < 0 ||
+        spend > Number.MAX_SAFE_INTEGER) return null;
+    return spend >= threshold ? special : regular;
+  }
   async function topGrant() {
     const plans = [...await quote('private'), ...await quote('public')];
-    for (const tier of ['premium', 'standard', 'mmd_member']) {
+    for (const tier of ['premium', 'standard', 'red_card', 'elite', 'mmd_member']) {
       const plan = plans.find((p) => p?.package_code === tier);
       const record = plan?.sample ?? plan;
       if (live(record?.grant)) return { tier, plan, grant: record.grant };
@@ -89,8 +106,9 @@
       }
       if (u.pathname === C.renewalOfferEndpoint) {
         const top = await topGrant();
-        return reply(top && priced(top.plan)
-          ? { ok: true, status: 'ready', payment_available: false, package_code: top.tier, amount_thb: top.plan.amount_thb, membership_years: years(top.plan), renewal_starts_at: top.grant.end, current_expires_at: top.grant.end }
+        const amount = top && renewalAmount(top);
+        return reply(amount
+          ? { ok: true, status: 'ready', payment_available: false, package_code: top.tier, amount_thb: amount, membership_years: years(top.plan), renewal_starts_at: top.grant.end, current_expires_at: top.grant.end }
           : { ok: true, status: 'review_required' });
       }
     } catch (e) {

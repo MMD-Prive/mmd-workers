@@ -12,8 +12,12 @@ const ORIGIN = 'https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev';
 const env = { QA_ENABLED: 'true', QA_LIFF_ID: '2012247942-w3oDpgpB' };
 const get = (q, method = 'GET', e = env, origin = ORIGIN) => handleRc22Qa(new Request(origin + '/member/liff' + q, { method }), e);
 const future = new Date(Date.now() + 200 * 864e5).toISOString(), past = new Date(Date.now() - 864e5).toISOString();
-const plans = (grantTier) => ({
-  public: [{ package_code: 'mmd_member', amount_thb: 690, total_years: 1, bonus_days: 0, grant: grantTier === 'mmd_member' ? { count: 1, capability: 'public_member', start: past, end: future } : { count: 0 } }],
+const plans = (grantTier, history) => ({
+  public: [['mmd_member', 690, 1], ['elite', 4990, 2], ['red_card', 11499, 1]].map(([tier, price, years]) => ({
+    package_code: tier, amount_thb: price, total_years: years, bonus_days: 0,
+    grant: grantTier === tier ? { count: 1, capability: tier === 'mmd_member' ? 'public_member' : tier, start: past, end: future } : { count: 0 },
+    qa_renewal: grantTier === tier ? history : undefined,
+  })),
   private: [{ package_code: 'standard', amount_thb: 1199, total_years: 1, grant: grantTier === 'standard' ? { count: 1, capability: 'private_standard', start: past, end: future } : { count: 0 } },
             { package_code: 'premium', amount_thb: 2999, total_years: 2, grant: grantTier === 'premium' ? { count: 1, capability: 'private_premium', start: past, end: future } : { count: 0 } }]
 });
@@ -49,7 +53,7 @@ test('handoff hook is two lines and exactly reversible', () => {
   assert.equal(HOOK_EDITS.length, 2);
 });
 
-async function qa({ mode = 'signup', grant = null, loggedIn = true, inClient = true, startOk = true, quoteDown = false, storage = {} } = {}) {
+async function qa({ mode = 'signup', grant = null, history, loggedIn = true, inClient = true, startOk = true, quoteDown = false, storage = {} } = {}) {
   const html = await get(`?intent=${mode}&view=${mode}22`).text();
   const calls = [], liffCalls = [];
   const vc = new VirtualConsole(); vc.on('jsdomError', (e) => { if (!/navigation/i.test(e.message)) throw e; });
@@ -63,7 +67,7 @@ async function qa({ mode = 'signup', grant = null, loggedIn = true, inClient = t
       if (u.pathname === '/member/api/liff/start') return new Response(JSON.stringify(startOk ? { ok: true } : { error: 'qa_identity_required' }), { status: startOk ? 200 : 403 });
       if (u.pathname === '/qa/kenji-membership/signup/quote') {
         if (quoteDown) return new Response('{}', { status: 503 });
-        const p = plans(grant);
+        const p = plans(grant, history);
         return new Response(JSON.stringify({ ok: true, simulation: true, production_write: false, plans: body.world === 'public' ? p.public : p.private }), { status: 200 });
       }
       return new Response('{}', { status: 599 });
@@ -143,3 +147,34 @@ test('External browsers use QA LINE Login for all entries before accessing accou
     assert.equal(c.calls.length, 0);
   }
 });
+
+for (const [grant, label, years, threshold, regular, special] of [
+  ['mmd_member', 'MMD Member', 1, 5000, 590, 490],
+  ['elite', 'Elite', 2, 20000, 4490, 3990],
+  ['red_card', 'Red Card', 1, 50000, 10499, 9499],
+]) {
+  const verified = { account_verified: true, history_complete: true, verified_service_thb_365d: threshold };
+  for (const spend of [0, threshold - 0.01, threshold, threshold + 1]) {
+    test('Public renewal ' + grant + ' verified service spend ' + spend, async () => {
+      const c = await qa({ mode: 'renew', grant, history: { ...verified, verified_service_thb_365d: spend } });
+      assert.equal(c.step(), 7);
+      assert.equal(c.world(), 'public');
+      const panel = c.$('#signup-plans');
+      assert.ok(panel.textContent.includes(label + ' · ' + years + ' ปี'));
+      assert.equal(panel.querySelector('strong').textContent, '฿' + (spend >= threshold ? special : regular).toLocaleString('en-US'));
+      assert.match(panel.textContent, /ระบบชำระเงินในหน้านี้ยังปิดอยู่/);
+      qaOnly(c.calls);
+      c.w.close();
+    });
+  }
+  test('Public renewal ' + grant + ' requires complete verified evidence', async () => {
+    for (const history of [undefined, { ...verified, history_complete: false }, { ...verified, account_verified: false },
+      { ...verified, verified_service_thb_365d: -1 }, { ...verified, verified_service_thb_365d: String(threshold) }]) {
+      const c = await qa({ mode: 'renew', grant, history, storage: { verified_service_thb_365d: '999999' } });
+      assert.match(c.$('#signup-status').textContent, /ต้องตรวจสอบก่อน/);
+      assert.doesNotMatch(c.$('#signup-plans').textContent, /฿/);
+      qaOnly(c.calls);
+      c.w.close();
+    }
+  });
+}
