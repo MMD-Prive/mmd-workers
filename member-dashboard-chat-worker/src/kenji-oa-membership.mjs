@@ -21,7 +21,7 @@ const cardWindow = 30 * 60 * 1000;
 const normalize = value => value.normalize('NFKC').replace(/\u0e4d\u0e32/g,'ำ').trim().toLowerCase()
   .replace(/\s+/g, '').replace(/[.!?]+$/, '').replace(/(?:นะครับ|นะคะ|ครับ|คับ|ค่ะ|คะ)$/, '');
 const serviceNotice = 'แพ็กเกจบริการยังไม่เปิดซื้อผ่าน LINE ครับ';
-const options = 'สมาชิกใหม่เลือก Standard หรือ Premium ได้เลยครับ ถ้าเคยเป็นสมาชิก ให้ต่ออายุด้วย LINE บัญชีเดิม';
+const options = 'Public มี Member, Elite และ Red Card ครับ ส่วน Private มี Standard และ Premium เลือกฝั่งได้ใน LINE หากเคยเป็นสมาชิก ให้ต่ออายุด้วยบัญชีเดิมครับ';
 const cards = new Map([
   ['job_price',['สอบถามราคา','ขอทราบวันและรายละเอียดงานที่สนใจ เพื่อให้ผมเช็กราคาให้ได้ไหมครับ',[]]],
   ['job_history',['ยอดงานจอง','เลือกงานที่ต้องการตรวจยอดในรายการของคุณได้ที่นี่ครับ หากโอนแล้วไม่ต้องโอนซ้ำครับ',
@@ -36,7 +36,7 @@ const cards = new Map([
   ['buy', ['ซื้อแพ็กเกจ', options + '\n\n' + serviceNotice, [plans, renew]]],
   ['plans', ['แพ็กเกจสมาชิก', options, [plans, renew]]],
   ['signup', ['สมัครสมาชิก', 'ยืนยันตัวตนด้วย LINE แล้วเลือกแพ็กเกจได้เลยครับ หากเคยเป็นสมาชิกแล้ว ให้ใช้บัญชีเดิมต่ออายุครับ', [signup, renew]]],
-  ['renew', ['ต่ออายุสมาชิก', 'เปิดใน LINE บัญชีเดิมเพื่อตรวจแพ็กเกจและยอดต่ออายุ แล้วโอนเงินตามที่ระบบแสดงได้ครับ หากโอนแล้วไม่ต้องโอนซ้ำ สิทธิ์จะมีผลหลังตรวจยอดครับ', [renew]]],
+  ['renew', ['ต่ออายุสมาชิก', 'เปิดใน LINE บัญชีเดิมเพื่อตรวจแพ็กเกจและยอดต่ออายุครับ ถ้าข้อมูลไม่ครบหรือยอดไม่ตรง รอผมตรวจสอบก่อนนะครับ เมื่อยืนยันยอดแล้วจึงโอนเงินตามที่ระบบแสดงได้ครับ หากโอนแล้วไม่ต้องโอนซ้ำ สิทธิ์จะมีผลหลังตรวจยอดครับ', [renew]]],
   ['service', ['แพ็กเกจบริการ', serviceNotice, []]],
 ]);
 const enabled = env => env?.KENJI_LINE_REPLY_CATEGORY_MODE === 'approved_qa_promo' &&
@@ -55,6 +55,7 @@ export function oaMembershipChoice(event, env) {
   if (/^(?:ขอ|ต้องการ|อยาก)?สมัครสมาชิก$/.test(text) || text === 'regis') return 'signup';
   if (/^(?:ขอ|ต้องการ|อยาก)?ต่ออายุ(?:สมาชิก)?$/.test(text) || text === 'renew') return 'renew';
   if (/^(?:ต่ออายุ(?:สมาชิก)?หน่อย|ต่อสมาชิก)$/.test(text)) return 'renew';
+  if (/^(?:ต่ออายุ(?:สมาชิก)?(?:public|member|mmdmember|elite|redcard)|(?:public|member|mmdmember|elite|redcard)ต่ออายุ)$/.test(text)) return 'renew';
   if (text === 'package') return 'buy';
   const match = /^(?:ขอ|ต้องการ|อยาก)?(?:ซื้อ|ดู)?(?:แพ็กเกจ|แพคเกจ|แพ็คเกจ|แพกเกจ)(สมาชิก|บริการ)?$/.exec(text);
   return !match ? '' : match[1] === 'สมาชิก' ? 'plans' : match[1] === 'บริการ' ? 'service' : 'buy';
