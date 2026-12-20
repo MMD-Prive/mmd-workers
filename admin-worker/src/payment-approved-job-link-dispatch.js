@@ -1,3 +1,4 @@
+import { drainAdminSlipAlerts } from "./payment-review-runtime.js";
 import { partnerJobLink, PARTNER_SOURCE_SNAPSHOT_FIELD } from "./partner-job-link.js";
 import { readCuratedPaymentTerms } from "../../shared/curated-payment-terms.mjs";
 import { dispatchPaymentNotification, drainPaymentNotifications, notificationDigest, retryPaymentNotification } from "../../shared/payment-notification-outbox.mjs";
@@ -68,12 +69,16 @@ export async function dispatchApprovedJobLinks(env, { session_id, payment_stage,
 }
 
 export async function drainApprovedJobLinkNotifications(env, options = {}) {
-  return drainPaymentNotifications({
+  // Independent review alerts must never prevent approved job links from draining.
+  const alerts = drainAdminSlipAlerts(env).catch(() => console.warn("admin_slip_alerts_unavailable"));
+  const approved = drainPaymentNotifications({
     ...options,
     bucket: env.LINE_SLIP_EVIDENCE,
     lane: "approved-job-links",
     deliver: (record, checkpoint) => deliverApprovedNotification(env, record, checkpoint),
   });
+  const [result] = await Promise.all([approved, alerts]);
+  return result;
 }
 
 async function deliverApprovedNotification(env, record, checkpoint) {
