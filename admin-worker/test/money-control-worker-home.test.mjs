@@ -150,7 +150,7 @@ test("HEAD returns headers without a page body", async () => {
   assert.equal(await response.text(), "");
 });
 
-async function sessionUI(payload, code = 200, query = '?session_id=sess_old') {
+async function sessionUI(payload, code = 200, query = '?session_id=sess_old', scan) {
   const elements = new Map(), calls = [];
   class Element {
     constructor(){this.children=[];this.dataset={};this.listeners={};this.value='';this.hidden=false;this.textContent='';}
@@ -161,7 +161,7 @@ async function sessionUI(payload, code = 200, query = '?session_id=sess_old') {
   const document={getElementById(id){if(!elements.has(id))elements.set(id,new Element());return elements.get(id)},createElement(){return new Element()}};
   const html=await handleMoneyControlWorkerHome(new Request('https://mmdbkk.com/internal/admin/payments')).text();
   for(const match of html.matchAll(/id="([^"]+)"/g))document.getElementById(match[1]);
-  vm.runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],{document,URL,Date,Set,FormData,Option:class extends Element{constructor(label,value){super();this.value=value}},location:{href:'https://mmdbkk.com/internal/admin/payments'+query,origin:'https://mmdbkk.com'},fetch:async(url,options)=>{calls.push({url,options});return {ok:code===200,status:code,json:async()=>String(url).includes('view=recent_jobs')?{ok:true,jobs:payload.jobs}:payload}},addEventListener(){}});
+  vm.runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],{document,URL,Date,Set,FormData,AbortController,setTimeout,clearTimeout,Option:class extends Element{constructor(label,value){super();this.value=value}},location:{href:'https://mmdbkk.com/internal/admin/payments'+query,origin:'https://mmdbkk.com'},fetch:async(url,options)=>{calls.push({url,options});if(scan&&options.method==="POST")return scan(JSON.parse(options.body));return {ok:code===200,status:code,json:async()=>String(url).includes('view=recent_jobs')?{ok:true,jobs:payload.jobs}:payload}},addEventListener(){}});
   await new Promise(resolve=>setTimeout(resolve,0));
   return {elements,calls};
 }
@@ -220,4 +220,72 @@ test('mixed inbox keeps equal amounts as suggestions and isolates customer confl
   assert.equal(elements.get('q-list').children.length,1);
   assert.equal(calls.length,2);
   assert.ok(calls.every(c=>!c.options.body));
+});
+
+const pendingSlip = id => ({
+  proof_id:id,reviewable:true,evidence_type:'image',evidence_preview_url:'/private',
+  session_id:'sess_1',payment_ref:'ref_1',client_record_id:'client1',customer_display_state:'matched',
+  context_loaded:true,can_approve:true,evidence_amount_thb:1500,expected_amount_thb:1500,
+  paid_at:'2026-12-19T10:00:00Z',channel:'line_ofc',context_issues:[]
+});
+const scanResponse = (body,overrides={})=>({ok:true,status:200,json:async()=>({
+  ...body,ok:true,precheck:{status:'clear',complete:true,duplicate_count:0,matches:[]},
+  extraction:{amount_thb:1500,paid_at:pendingSlip().paid_at},amount_matches_record:true,
+  money_truth_changed:false,evidence_changed:false,...overrides
+})});
+const contentOf = el=>el.textContent+el.children.map(contentOf).join('');
+test('inbox checks five recent proofs, continues on request and never submits settlement',async()=>{
+  const items=Array.from({length:7},(_,i)=>pendingSlip('p'+i));
+  const {calls,elements}=await sessionUI({ok:true,items},200,'',body=>scanResponse(body));
+  assert.equal(calls.length,6);
+  assert.match(elements.get('scan-label').textContent,/5 \/ 7.*รอตรวจ 2/);
+  await elements.get('scan-next').listeners.click();
+  assert.equal(calls.length,8);
+  assert.match(elements.get('scan-label').textContent,/ข้อมูลตรง 7/);
+  for(const [i,c] of calls.slice(1).entries()){
+    assert.equal(c.url,'/v1/admin/payments/review');
+    assert.deepEqual(JSON.parse(c.options.body),{action:'precheck_evidence',proof_id:'p'+i});
+  }
+});
+test('duplicates, discrepancies and incomplete scans stay visible without approving or binding',async()=>{
+  const overrides=[{}, {precheck:{status:'duplicate',complete:true,duplicate_count:1,matches:[{channel:'web',proof_id:'existing'}]}},
+    {amount_matches_record:false,extraction:{amount_thb:1550}}, {precheck:{complete:false}}, {proof_id:'other'}];
+  const items=overrides.map((_,i)=>pendingSlip(String(i)));
+  items.push({...pendingSlip('bad'),customer_display_state:'conflict'}, {...pendingSlip('recovery'),settlement_recovery:true});
+  const {elements,calls}=await sessionUI({ok:true,items},200,'',b=>scanResponse(b,overrides[Number(b.proof_id)]));
+  assert.equal(calls.length,6);
+  elements.get('focus-issues').listeners.click();
+  const list=elements.get('q-list');
+  assert.equal(list.children.length,6);
+  assert.match(contentOf(list),/หน้าเว็บ · existing/);
+  assert.match(contentOf(list),/ไม่ตรงกับรายการ/);
+  assert.doesNotMatch(contentOf(list),/รอยืนยันเงินเข้า/);
+  elements.get('focus-issues').listeners.click();
+  assert.equal(list.children.length,7);
+});
+test('rate limit stops the batch and scoped views do not run auto scans',async()=>{
+  const items=[pendingSlip('one'),pendingSlip('two')];
+  const {calls,elements}=await sessionUI({ok:true,items},200,'',()=>({ok:false,status:429}));
+  assert.equal(calls.length,2);
+  assert.match(elements.get('scan-label').textContent,/รอตรวจ 1/);
+  const scoped=await sessionUI({ok:true,scope:'session',session_id:'sess_1',items},200,'?session_id=sess_1');
+  assert.equal(scoped.calls.length,1);
+});
+test('missing amount uses OCR to find a job but never silently assigns the proof',async()=>{
+  const item={...pendingSlip('line1'),session_id:'',payment_ref:'',evidence_amount_thb:null,payment_stage:'deposit'};
+  const jobs=['client1','other'].map(id=>({client_record_id:id,session_id:'sess_'+id,model_name:'Model '+id,
+    payments:[{payment_ref:'p'+id,state:'waiting_proof',has_evidence:false,payment_stage:'deposit',expected_amount_thb:1500}]}));
+  const {elements,calls}=await sessionUI({ok:true,items:[item],jobs},200,'',body=>scanResponse(body,{amount_matches_record:null}));
+  const [row]=elements.get('q-list').children;
+  assert.match(contentOf(row),/อ่านได้.*Model client1/);
+  assert.doesNotMatch(contentOf(row),/Model other/);
+  assert.doesNotMatch(row.href,/session_id/);
+  assert.equal(calls.filter(c=>c.options.body).length,1);
+});
+test('one missing proof does not stop the rest and a wrong transfer time is flagged',async()=>{
+  const {calls,elements}=await sessionUI({ok:true,items:[pendingSlip('missing'),pendingSlip('late')]},200,'',
+    b=>b.proof_id==='missing'?{ok:false,status:404}:scanResponse(b,{extraction:{amount_thb:1500,paid_at:'2026-12-19T19:00:00Z'}}));
+  assert.equal(calls.length,3);
+  assert.match(contentOf(elements.get('q-list')),/ตรวจใบนี้ไม่ได้.*ตรวจวันและเวลาโอน/);
+  assert.match(elements.get('scan-label').textContent,/ข้อมูลตรง 0/);
 });
