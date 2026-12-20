@@ -8,12 +8,12 @@ const fixtureEnv=Object.freeze({KENJI_LINE_REPLY_CATEGORY_MODE:"approved_qa_prom
 const app="https://miniapp.line.me/2010862595-yT4DCEMc/";
 const signup=["สมัครสมาชิก",app+"?intent=signup&view=signup"];
 const plans=["เลือกแพ็กเกจสมาชิก",app+"?intent=signup&view=signup&world=private"];
-const renew=["ต่ออายุสมาชิก",app+"?intent=renew&view=package"];
+const renew=["ต่ออายุสมาชิก","https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22"];
 const expected={
   signup:{title:"สมัครสมาชิก",text:"ยืนยันตัวตนด้วย LINE แล้วเลือกแพ็กเกจได้เลยครับ หากเคยเป็นสมาชิกแล้ว ให้ใช้บัญชีเดิมต่ออายุครับ",links:[signup,renew]},
   buy:{title:"ซื้อแพ็กเกจ",text:"สมาชิกใหม่เลือก Standard หรือ Premium ได้เลยครับ ถ้าเคยเป็นสมาชิก ให้ต่ออายุด้วย LINE บัญชีเดิม\n\nแพ็กเกจบริการยังไม่เปิดซื้อผ่าน LINE ครับ",links:[plans,renew]},
   plans:{title:"แพ็กเกจสมาชิก",text:"สมาชิกใหม่เลือก Standard หรือ Premium ได้เลยครับ ถ้าเคยเป็นสมาชิก ให้ต่ออายุด้วย LINE บัญชีเดิม",links:[plans,renew]},
-  renew:{title:"ต่ออายุสมาชิก",text:"ใช้ LINE บัญชีเดิมเพื่อตรวจแพ็กเกจ ยอดชำระ และวันหมดอายุก่อนตัดสินใจครับ",links:[renew]},
+  renew:{title:"ต่ออายุสมาชิก",text:"เปิดใน LINE บัญชีเดิมเพื่อตรวจแพ็กเกจและยอดต่ออายุ แล้วโอนเงินตามที่ระบบแสดงได้ครับ หากโอนแล้วไม่ต้องโอนซ้ำ สิทธิ์จะมีผลหลังตรวจยอดครับ",links:[renew]},
   service:{text:"แพ็กเกจบริการยังไม่เปิดซื้อผ่าน LINE ครับ",links:[]}
 };
 const cases=[

@@ -603,7 +603,7 @@ async function sendReply(env = {}, replyToken = "", replyText = "", replyButton 
     ((replyButton?.label === 'เช็กสิทธิ์และต่ออายุ' &&
       replyButton.uri === 'https://www.mmdbkk.com/member/liff?intent=status&world=public') ||
       (replyButton?.label === 'ดูข้อเสนอต่ออายุ' && env.KENJI_LINE_LIFF_MEMBERSHIP_ENABLED === 'true' &&
-       replyButton.uri === 'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&view=package')) &&
+       replyButton.uri === 'https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22')) &&
     answer.split('\n').at(-1) === replyButton.uri;
   const membershipButton = restrictedReplyCategories(env) && replyButton?.label === 'เปิด My MMD' && [
     'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview',

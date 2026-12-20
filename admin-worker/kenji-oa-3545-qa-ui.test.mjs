@@ -94,12 +94,12 @@ test("guide checks, evidence requirements, CTA payload and QA destination stay d
   assert.deepEqual([...doc.querySelectorAll("#kenjiOa3545Qa .mqa__step>span")].map(node => node.textContent),["1","2","3","4"]);
   const select = doc.getElementById("mqa-case");
   for (const [id,queries] of [
-    ["A1",["?intent=signup&view=signup","?intent=renew&view=package"]],
-    ["A2",["?intent=signup&view=signup&world=private","?intent=renew&view=package"]],
+    ["A1",["?intent=signup&view=signup","?intent=renew&view=renew22"]],
+    ["A2",["?intent=signup&view=signup&world=private","?intent=renew&view=renew22"]],
   ]) {
     select.value=id;select.dispatchEvent(new win.Event("change"));
     assert.deepEqual([...doc.querySelectorAll("#mqa-preview code")].map(node => node.textContent),
-      queries.map(query => "https://miniapp.line.me/2010862595-yT4DCEMc/" + query));
+      queries.map(query => query.startsWith("?intent=renew") ? "https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22" : "https://miniapp.line.me/2010862595-yT4DCEMc/" + query));
     assert.deepEqual([...doc.querySelectorAll("#mqa-preview a")].map(link => link.href),
       queries.map(query => "https://liff.line.me/2012247942-w3oDpgpB/" + query));
   }

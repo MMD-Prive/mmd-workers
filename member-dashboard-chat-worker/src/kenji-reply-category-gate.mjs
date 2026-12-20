@@ -11,7 +11,8 @@ export function careBackContinuation(event, env) {
   return restrictedReplyCategories(env) && [true,'true'].includes(env.KENJI_LINE_APPROVED_PROMO_ENABLED) &&
     event?.type === 'message' && event.source?.type === 'user' && event.message?.type === 'text' &&
     typeof event.message.text === 'string' && event.message.text.length <= 80 &&
-    /^(?:ต่อ(?:โปร)?\s*care\s*back|\+\s*90\s*วัน|1\s*\+\s*1(?:\s*ปี)?)\s*(?:ครับ|คับ|ค่ะ|คะ)?[.!?]*$/i.test(event.message.text.trim());
+    ((env.KENJI_LINE_LIFF_MEMBERSHIP_ENABLED === 'true' && event.message.text.normalize('NFKC').trim().toLowerCase() === 'care back') ||
+     /^(?:ต่อ(?:โปร)?\s*care\s*back|\+\s*90\s*วัน|1\s*\+\s*1(?:\s*ปี)?)\s*(?:ครับ|คับ|ค่ะ|คะ)?[.!?]*$/i.test(event.message.text.trim()));
 }
 export function isExplicitCategoryCommand(event = {}, env = {}) {
   if (!restrictedReplyCategories(env) || event.type !== 'message' ||
@@ -22,6 +23,7 @@ export function isExplicitCategoryCommand(event = {}, env = {}) {
 export const CATEGORY_REPLY_GRANT = Symbol('kenji-approved-reply');
 const phase2StatusUrl = 'https://www.mmdbkk.com/member/liff?intent=status&world=public';
 const renewalUrl = 'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&view=package';
+const careBackRenewalUrl = 'https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22';
 const phase2Label = 'เช็กสิทธิ์และต่ออายุ';
 const phase2Start = Date.parse('2026-11-27T00:00:00+07:00');
 const phase2End = Date.parse('2027-01-01T00:00:00+07:00');
@@ -39,9 +41,12 @@ export function phase2MyStatusReply(event, env, now) {
       !Number.isFinite(now) || now < phase2Start || now >= phase2End) return null;
   const command = String(event.message.text || '').normalize('NFKC').trim().toLowerCase();
   const continuation = careBackContinuation(event, env);
+  const direct = command === 'care back' && env.KENJI_LINE_LIFF_MEMBERSHIP_ENABLED === 'true';
   const renew = continuation && command.startsWith('ต่อ') && env.KENJI_LINE_LIFF_MEMBERSHIP_ENABLED === 'true';
-  const route = renew ? renewalUrl : phase2StatusUrl;
-  const copy = renew
+  const route = direct || renew ? careBackRenewalUrl : phase2StatusUrl;
+  const copy = direct
+    ? 'เปิด CARE BACK ใน LINE บัญชีเดิมเพื่อตรวจข้อเสนอต่ออายุของคุณครับ เลือกแพ็กเกจและโอนเงินตามที่ระบบแสดงได้ หากโอนแล้วไม่ต้องโอนซ้ำ สิทธิ์จะมีผลหลังตรวจยอดครับ'
+    : renew
     ? 'ต่ออายุ CARE BACK ด้วย LINE บัญชีเดิมเพื่อตรวจแพ็กเกจ ยอด และวันหมดอายุครับ เงื่อนไข Premium 90 วันต้องยืนยันยอดภายใน 31 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย ตรวจผลได้ที่ My Status เมื่อหลักฐานครบ หากส่งสลิปแล้วไม่ต้องโอนซ้ำครับ'
     : phase2Replies.get(continuation ? 'care back' : command);
   return copy ? {
@@ -58,8 +63,8 @@ export function membershipUriButton(decision) {
     return {label:phase2Label,uri:phase2StatusUrl};
   }
   if (decision?.reply_source === 'care_back_canonical_public' && decision.intent === 'approved_promotion' &&
-      decision.cta_route === renewalUrl && decision.text?.split('\n').at(-1) === renewalUrl) {
-    return {label:'ดูข้อเสนอต่ออายุ',uri:renewalUrl};
+      decision.cta_route === careBackRenewalUrl && decision.text?.split('\n').at(-1) === careBackRenewalUrl) {
+    return {label:'ดูข้อเสนอต่ออายุ',uri:careBackRenewalUrl};
   }
   const routes = [
     'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview',

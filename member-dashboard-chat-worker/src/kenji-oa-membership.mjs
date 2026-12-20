@@ -4,7 +4,7 @@
 const app = 'https://miniapp.line.me/2010862595-yT4DCEMc/';
 const signup = [ 'สมัครสมาชิก', app + '?intent=signup&view=signup' ];
 const plans = [ 'เลือกแพ็กเกจสมาชิก', app + '?intent=signup&view=signup&world=private' ];
-const renew = [ 'ต่ออายุสมาชิก', app + '?intent=renew&view=package' ];
+const renew = [ 'ต่ออายุสมาชิก', 'https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22' ];
 
 const payment = ['ตรวจรายการเดิม', app + '?intent=continue_payment'];
 const paymentChoices = new Map([
@@ -36,7 +36,7 @@ const cards = new Map([
   ['buy', ['ซื้อแพ็กเกจ', options + '\n\n' + serviceNotice, [plans, renew]]],
   ['plans', ['แพ็กเกจสมาชิก', options, [plans, renew]]],
   ['signup', ['สมัครสมาชิก', 'ยืนยันตัวตนด้วย LINE แล้วเลือกแพ็กเกจได้เลยครับ หากเคยเป็นสมาชิกแล้ว ให้ใช้บัญชีเดิมต่ออายุครับ', [signup, renew]]],
-  ['renew', ['ต่ออายุสมาชิก', 'ใช้ LINE บัญชีเดิมเพื่อตรวจแพ็กเกจ ยอดชำระ และวันหมดอายุก่อนตัดสินใจครับ', [renew]]],
+  ['renew', ['ต่ออายุสมาชิก', 'เปิดใน LINE บัญชีเดิมเพื่อตรวจแพ็กเกจและยอดต่ออายุ แล้วโอนเงินตามที่ระบบแสดงได้ครับ หากโอนแล้วไม่ต้องโอนซ้ำ สิทธิ์จะมีผลหลังตรวจยอดครับ', [renew]]],
   ['service', ['แพ็กเกจบริการ', serviceNotice, []]],
 ]);
 const enabled = env => env?.KENJI_LINE_REPLY_CATEGORY_MODE === 'approved_qa_promo' &&

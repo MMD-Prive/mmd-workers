@@ -15,7 +15,7 @@ const event=text=>({type:'message',mode:'active',timestamp:now,replyToken:'fixtu
 const base='https://miniapp.line.me/2010862595-yT4DCEMc/?intent=';
 const signup=base+'signup&view=signup';
 const plans=signup+'&world=private';
-const renew=base+'renew&view=package';
+const renew='https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22';
 async function chat(input, overrides={}, config=env) {
   const sent=[];
   const io={now,continuity:async()=>({available:true}),runtime:async()=>runtime,
@@ -32,7 +32,7 @@ for (const [input,kind,links] of [
   ['ซื้อแพ็กเกจ','buy',[plans,renew]],['ซื้อแพคเกจ','buy',[plans,renew]],
   ['ขอซื้อแพ็คเกจนะครับ','buy',[plans,renew]],['ดูแพ็กเกจสมาชิก','plans',[plans,renew]],
   ['สมัครสมาชิก','signup',[signup,renew]],['สมัครสมาชิกค่ะ','signup',[signup,renew]],
-  ['ต่ออายุสมาชิก','renew',[renew]],['ต่ออายุ สมาชิก ครับ','renew',[renew]],
+  ['ต่ออายุ','renew',[renew]],['ต่ออายุสมาชิก','renew',[renew]],['ต่ออายุ สมาชิก ครับ','renew',[renew]],
 ]) test('chat only · '+input,async()=>{
   assert.equal(isExplicitCategoryCommand(event(input),env),true);
   const result=await chat(input);

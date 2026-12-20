@@ -76,8 +76,11 @@ test('do not convert evidence, status, external links or amounts into payment CT
 test('CARE BACK alias reuses deadline, CTA and promotion switch',async()=>{
   const end=Date.parse('2027-01-01T00:00:00+07:00');
   assert.equal(isExplicitCategoryCommand(event('ต่อโปร CARE BACK'),env),true);
+  const direct=await chat('CARE BACK',{time:end-1});
+  assert.equal(direct.sent[0].button.uri,'https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22');
+  assert.match(direct.sent[0].answer,/โอนเงิน/);
   const r=await chat('ต่อโปร CARE BACK',{time:end-1});
-  assert.ok(r.delivered);assert.equal(r.sent[0].button.uri,'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&view=package');
+  assert.ok(r.delivered);assert.equal(r.sent[0].button.uri,'https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22');
   assert.match((await chat('1+1',{time:end-1})).sent[0].button.uri,/intent=status/);
   assert.match((await chat('+90 วัน',{time:Date.parse('2026-12-14T00:00:00+07:00')})).sent[0].answer,/31 ธ.ค. 2569/);
   assert.match(r.sent[0].answer,/31 ธ.ค. 2569/);
@@ -85,7 +88,7 @@ test('CARE BACK alias reuses deadline, CTA and promotion switch',async()=>{
   assert.equal((await chat('ต่อโปร CARE BACK',{config:{KENJI_LINE_APPROVED_PROMO_ENABLED:'false'}})).sent.length,0);
 });
 test('takeover, missing identity evidence, replay, expired event and kill switches',async()=>{
-  for (const input of ['มัดจำงาน','ต่อโปร CARE BACK','ชำระส่วนที่เหลือ','โอนแล้ว','ส่งสลิปแล้ว']) {
+  for (const input of ['ต่ออายุ','CARE BACK','มัดจำงาน','ต่อโปร CARE BACK','ชำระส่วนที่เหลือ','โอนแล้ว','ส่งสลิปแล้ว']) {
     for(const io of [{owner:async()=>({ok:true,active:true})},{continuity:async()=>({available:false})},
       {continuity:async()=>({available:true,matrix:{handoff_required:true}})},
       {runtime:async()=>({ok:true,controls:{line_oa_auto_reply:true}})},

@@ -101,10 +101,28 @@ test('opt-in membership card uses one reply, approved entry points only',async()
   assert.equal(card.type,'flex');
   assert.deepEqual(card.contents.footer.contents.map(button=>button.action.uri),[
     'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup&world=private',
-    'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&view=package',
+    'https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22',
   ]);
   assert.equal((await send(scoped,'fixture',d.text+' changed',null)).ok,false);
   assert.equal(posts.length,1);
+});
+
+test('CARE BACK routes to Renew22 with matching text, mobile and desktop CTA',async()=>{
+  const {send,posts}=fixture();
+  const config={...env,KENJI_LINE_LIFF_MEMBERSHIP_ENABLED:'true'};
+  const event={type:'message',source:{type:'user'},message:{type:'text',text:'CARE BACK'}};
+  const d=phase2MyStatusReply(event,config,now);
+  const uri='https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22';
+  assert.equal(d.text.split('\n').at(-1),uri);
+  assert.match(d.text,/โอนเงิน/);
+  assert.doesNotMatch(d.text,/1\+1|90 วัน|ยืนยันแล้ว/);
+  const scoped=withCategoryReplyGrant(config,'fixture',d);
+  assert.equal((await send(scoped,'fixture',d.text,membershipUriButton(d))).ok,true);
+  assert.equal(posts.length,1);
+  const [copy,card]=posts[0].messages;
+  assert.equal(copy.text,d.text);
+  assert.equal(card.type,'flex');
+  assert.deepEqual(card.contents.footer.contents[0].action,{type:'uri',label:'ดูข้อเสนอต่ออายุ',uri,altUri:{desktop:uri}});
 });
 
 test('continuation opens the existing renewal offer, not a checkout or grant',async()=>{
@@ -119,6 +137,6 @@ test('continuation opens the existing renewal offer, not a checkout or grant',as
   const [copy,card]=posts[0].messages;
   assert.match(copy.text,/31 ธ\.ค\. 2569 เวลา 23:59/);
   assert.ok(!/รับสิทธิ์แล้ว|ยืนยันแล้ว|\/pay\?|checkout/.test(copy.text));
-  assert.equal(card.contents.footer.contents[0].action.uri,'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&view=package');
+  assert.equal(card.contents.footer.contents[0].action.uri,'https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22');
   assert.match(membershipUriButton(phase2MyStatusReply(event,env,now)).uri,/intent=status/);
 });
