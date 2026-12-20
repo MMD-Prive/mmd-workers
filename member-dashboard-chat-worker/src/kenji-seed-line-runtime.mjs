@@ -606,17 +606,20 @@ async function sendReply(env = {}, replyToken = "", replyText = "", replyButton 
        replyButton.uri === 'https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22')) &&
     answer.split('\n').at(-1) === replyButton.uri;
   const membershipButton = restrictedReplyCategories(env) && replyButton?.label === 'เปิด My MMD' && [
-    'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview',
+    'https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22',
     'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&view=package',
   ].includes(replyButton?.uri);
-  const careBackStatusCard = careBackStatusButton ? {
+  const status22Button = restrictedReplyCategories(env) &&
+    replyButton?.uri === 'https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22' &&
+    ['ดูสถานะสมาชิก','ยืนยันตัวตนใน MY MMD'].includes(replyButton.label);
+  const careBackStatusCard = (careBackStatusButton || status22Button) ? {
     type: 'flex',
-    altText: 'MY MMD · ' + replyButton.label,
+    altText: (status22Button ? 'MY STATUS · ' : 'MY MMD · ') + replyButton.label,
     contents: {
       type: 'bubble',
       body: { type: 'box', layout: 'vertical', spacing: 'md', contents: [
-        { type: 'text', text: 'MY MMD', weight: 'bold', size: 'xl', color: '#6B1C2B' },
-        { type: 'text', text: 'ตรวจสิทธิ์ของบัญชีคุณก่อนสมัครหรือต่ออายุครับ', wrap: true, size: 'md', color: '#333333' },
+        { type: 'text', text: status22Button ? 'MY STATUS' : 'MY MMD', weight: 'bold', size: 'xl', color: '#6B1C2B' },
+        { type: 'text', text: status22Button ? 'เปิดใน LINE บัญชีเดิมเพื่อยืนยันตัวตนและตรวจสถานะสมาชิกครับ' : 'ตรวจสิทธิ์ของบัญชีคุณก่อนสมัครหรือต่ออายุครับ', wrap: true, size: 'md', color: '#333333' },
       ] },
       footer: { type: 'box', layout: 'vertical', contents: [
         { type: 'button', style: 'primary', color: '#6B1C2B',

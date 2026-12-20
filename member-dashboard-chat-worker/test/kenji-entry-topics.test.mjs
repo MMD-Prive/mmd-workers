@@ -157,7 +157,7 @@ test('greeting, native Q&A, vague followups and forged commands remain silent',a
 test('new and existing member CTAs are separate and promotional dates stay canonical',async()=>{
  const x=io();const r=await runApprovedCategoryTurn(env,event('โปรสมาชิก'),runtime,x);
  assert.match(r.decision.text,/สำหรับคนใหม่/);assert.match(r.decision.text,/สำหรับสมาชิกเดิม/);
- assert.match(r.decision.text,/intent=signup&view=signup&world=private/);assert.match(r.decision.text,/intent=status&view=overview/);
+ assert.match(r.decision.text,/intent=signup&view=signup&world=private/);assert.match(r.decision.text,/intent=status&view=status22/);
  assert.match(r.decision.text,/30 พ.ย. 2569/);assert.doesNotMatch(r.decision.text,/31 ต.ค.|คุณได้รับสิทธิ์แล้ว|ชำระสำเร็จ/);
  assert.match(r.decision.text,/เงื่อนไขแคมเปญอีกครั้ง/);
 });
@@ -238,7 +238,7 @@ test('My Status asks an unverified account to verify without revealing personal 
  const r = await runApprovedCategoryTurn(mockEnv, event('My Status'), runtime, x);
  assert.equal(r.delivered, true);
  assert.equal(r.decision.reply_source, 'category_my_status');
- const url = 'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview';
+ const url = 'https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22';
  assert.deepEqual(sent,[{text:'ยังยืนยันบัญชีไม่ได้ครับ กดปุ่มด้านล่างเพื่อยืนยันตัวตนครับ',button:{label:'ยืนยันตัวตนใน MY MMD',uri:url}}]);
  assert.equal(r.decision.cta_route, url);
  assert.doesNotMatch(r.decision.text, /Points:|ประวัติการใช้บริการ:|ลูกค้าที่สนใจ|intent=renew/i);

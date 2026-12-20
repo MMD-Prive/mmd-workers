@@ -1,6 +1,6 @@
 const AUTHORITY = 'my_mmd_entitlement_resolver_v1';
 const ENTRY = 'https://miniapp.line.me/2010862595-yT4DCEMc/';
-const STATUS_ENTRY = `${ENTRY}?intent=status&view=overview`;
+const STATUS_ENTRY = 'https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22';
 const LABELS = Object.freeze({private_standard:'Standard',private_premium:'Premium',vip:'VIP',svip:'SVIP',black_card:'Black Card',red_card:'Red Card',public_member:'Public Member',guest_pass:'Guest Pass'});
 const STATES = Object.freeze({active:'ใช้งานอยู่',expiring_soon:'ใกล้หมดอายุ',grace:'อยู่ในช่วงผ่อนผัน',expired:'หมดอายุ',inactive:'ยังไม่ใช้งาน',pending:'รอตรวจสอบ',revoked:'ถูกเพิกถอน',blocked:'ระงับใช้งาน'});
 
@@ -98,6 +98,7 @@ export function resolveMembershipStatusReply(truth = {}, { inChatOnly = false, i
       text += '\nสถานะหรือสิทธิ์ระดับนี้ให้เปอร์ตรวจและดูแลต่อเป็นรายบุคคลในแชตนี้ครับ';
     }
   }
+  if (inChatOnly && verifiedSummary) route = STATUS_ENTRY;
   if (verifiedSummary) text += '\n' + summaryLines(truth);
   const needsAccountVerification = inChatOnly && includeSummary && truth.ok === false &&
     truth.authority === AUTHORITY && truth.failure_class === 'identity_unresolved';
@@ -106,7 +107,7 @@ export function resolveMembershipStatusReply(truth = {}, { inChatOnly = false, i
     text = verificationButton ? 'ยังยืนยันบัญชีไม่ได้ครับ กดปุ่มด้านล่างเพื่อยืนยันตัวตนครับ' : 'ยังยืนยันบัญชีไม่ได้ครับ';
     handoff = false;
   }
-  const linkLabel = needsAccountVerification ? 'ยืนยันตัวตนใน MY MMD' : 'เปิด My MMD';
+  const linkLabel = needsAccountVerification ? 'ยืนยันตัวตนใน MY MMD' : inChatOnly && verifiedSummary ? 'เปิด MY STATUS' : 'เปิด My MMD';
   return {text:route && !(needsAccountVerification && verificationButton) ? `${text}\n${linkLabel} → ${route}` : text,intent:'membership_status',inferred_intent:'membership_status',
     truth_authority:AUTHORITY,truth_status:(verified || prospect)?'verified':'unavailable',
     live_truth_used:verified || prospect,live_truth_verified:verified || prospect,model_attempted:false,

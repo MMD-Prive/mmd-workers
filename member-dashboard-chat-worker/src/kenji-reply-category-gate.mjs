@@ -67,12 +67,17 @@ export function membershipUriButton(decision) {
     return {label:'ดูข้อเสนอต่ออายุ',uri:careBackRenewalUrl};
   }
   const routes = [
-    'https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview',
+    'https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22',
     renewalUrl,
   ];
   if (decision?.reply_source === 'category_my_status' && decision.intent === 'approved_command' &&
       decision.cta_type === 'identity_verification' && decision.cta_route === routes[0]) {
     return {label:'ยืนยันตัวตนใน MY MMD',uri:routes[0]};
+  }
+  if (decision?.reply_source === 'category_my_status' && decision.intent === 'approved_command' &&
+      decision.cta_type === 'membership_status' && decision.live_truth_verified === true &&
+      decision.cta_route === routes[0] && decision.text?.endsWith('เปิด MY STATUS → ' + routes[0])) {
+    return {label:'ดูสถานะสมาชิก',uri:routes[0]};
   }
   return decision?.reply_source === 'category_checkpts' && decision.intent === 'approved_command' &&
     routes.includes(decision.cta_route) && decision.text?.endsWith(`เปิด My MMD → ${decision.cta_route}`)
