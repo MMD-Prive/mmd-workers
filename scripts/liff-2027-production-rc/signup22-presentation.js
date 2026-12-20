@@ -1,5 +1,5 @@
 // LIFF 2027 · 22 Scenes — signup, renewal and MY STATUS presentation port
-// (Production RC). Presentation only. Uses existing Production reads: LINE
+// (Production RC). Uses existing recovery submission and Production reads: LINE
 // verification (start), the public and private catalogs, the renewal offer and
 // the membership snapshot. It never calls package selection, payment or
 // purchase endpoints, creates no checkout and grants nothing. Payment stays OFF. Composed into the live member-pages-worker entry
@@ -47,6 +47,7 @@ function liffSignup22Dispatch(request, env = {}) {
   const url2 = new URL(request.url);
   if (url2.searchParams.has(LIFF_SIGNUP22_ASSET_PARAM)) return liffSignup22AssetResponse(url2.searchParams.get(LIFF_SIGNUP22_ASSET_PARAM), method);
   const params = liffSignup22Params(url2);
+  if (params.intent === "status" && params.view === "account_recovery") params.view = LIFF_SIGNUP22_ENTRIES.status;
   if (!Object.hasOwn(LIFF_SIGNUP22_ENTRIES, params.intent) || LIFF_SIGNUP22_ENTRIES[params.intent] !== params.view) return null;
   const assets = {};
   for (const name of Object.keys(LIFF_SIGNUP22_ASSETS)) assets[name] = liffSignup22AssetUrl(name);

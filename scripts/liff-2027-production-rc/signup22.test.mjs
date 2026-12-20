@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM, VirtualConsole } from 'jsdom';
-import { buildPresentation, compose, invert, ANCHOR, DISPATCH, CATALOG_ANCHOR, CATALOG_DISPATCH, ASSET_NAMES } from './compose-signup22.mjs';
+import { composeStatusRecovery22, buildPresentation, compose, invert, ANCHOR, DISPATCH, CATALOG_ANCHOR, CATALOG_DISPATCH, ASSET_NAMES } from './compose-signup22.mjs';
 
 const built = await buildPresentation();
 const shellHeaders = (extra = {}) => ({ 'cache-control': 'no-store, no-cache, must-revalidate, max-age=0', 'x-content-type-options': 'nosniff', ...extra });
@@ -11,12 +11,12 @@ const env = { LIFF_ID: '1234567890-TESTLIFF' };
 const get = (q, method = 'GET') => liffSignup22Dispatch(new Request('https://mmdbkk.com/member/liff' + q, { method }), env);
 const FORBIDDEN = ['payment-intent', 'public-membership/purchase', '/member/api/liff/package', '/pay/checkout', '/sigil/pay', 'renewal/purchase', '/qa/', 'kenji-membership', 'simulation', 'production_write', 'my-mmd', 'mymmd'];
 
-test('injected code and client reference only read endpoints and LINE start', () => {
+test('injected code and client allow only LINE start and explicit recovery submission as POSTs', () => {
   for (const text of [built.presentation, built.client, built.privateCatalog]) for (const word of FORBIDDEN) assert.ok(!text.toLowerCase().includes(word.toLowerCase()), word);
   const endpoints = new Set([...built.presentation.matchAll(/"(\/(?:member\/)?api\/[^"]+)"/g)].map((m) => m[1]));
   assert.deepEqual([...endpoints].sort(), ['/api/member/app/membership', '/member/api/liff/private-membership/catalog', '/member/api/liff/public-membership/catalog', '/member/api/liff/renewal/offer', '/member/api/liff/start']);
   assert.ok(!/method:\s*'(PUT|PATCH|DELETE)'/.test(built.client));
-  assert.equal([...built.client.matchAll(/method:\s*'POST'/g)].length, 1, 'only LINE start is a POST');
+  assert.equal([...built.client.matchAll(/method:\s*'POST'/g)].length, 2, 'only LINE start and recovery are POSTs');
   assert.ok(!/\bQA\b/.test(built.client), 'no QA copy in the Production client');
 });
 
@@ -102,7 +102,7 @@ test('private catalog: GET only, session required, private signup rule enforced,
 });
 
 // ---- client flow (jsdom) ----
-async function client({ catalog = { ok: true, packages: [{ package_code: 'mmd_member', label: 'MMD Member', amount_thb: 690, duration_days: 365 }] }, start = { status: 200, body: { ok: true, data: { member_resolved: false } } }, privateCatalog = { status: 200, body: { ok: true, packages: [{ package_code: 'standard', amount_thb: 1199, duration_days: 365 }, { package_code: 'premium', amount_thb: 2999, duration_days: 730 }] } }, offer = { status: 200, body: { ok: true, status: 'ready', payment_available: true, package_code: 'premium', package_label: 'Premium', amount_thb: 2999, membership_years: 1, bonus_years: 1, current_expires_at: '2027-01-10T00:00:00Z', new_expires_at: '2029-01-10T00:00:00Z', renewal_starts_at: '2027-01-10T00:00:00Z' } }, membership = { status: 200, body: { ok: true, data: { level: 'black_card', levelVerified: true, status: 'active', expiresAt: '2027-06-30T00:00:00Z' } } }, loggedIn = true, inClient = true, storage = {}, mode = 'signup' } = {}) {
+async function client({ recovery, catalog = { ok: true, packages: [{ package_code: 'mmd_member', label: 'MMD Member', amount_thb: 690, duration_days: 365 }] }, start = { status: 200, body: { ok: true, data: { member_resolved: false } } }, privateCatalog = { status: 200, body: { ok: true, packages: [{ package_code: 'standard', amount_thb: 1199, duration_days: 365 }, { package_code: 'premium', amount_thb: 2999, duration_days: 730 }] } }, offer = { status: 200, body: { ok: true, status: 'ready', payment_available: true, package_code: 'premium', package_label: 'Premium', amount_thb: 2999, membership_years: 1, bonus_years: 1, current_expires_at: '2027-01-10T00:00:00Z', new_expires_at: '2029-01-10T00:00:00Z', renewal_starts_at: '2027-01-10T00:00:00Z' } }, membership = { status: 200, body: { ok: true, data: { level: 'black_card', levelVerified: true, status: 'active', expiresAt: '2027-06-30T00:00:00Z' } } }, loggedIn = true, inClient = true, storage = {}, mode = 'signup' } = {}) {
   const query = '?intent=' + mode + '&view=' + mode + '22';
   const url = 'https://mmdbkk.com/member/liff' + query;
   const html = await get(query).text();
@@ -124,6 +124,10 @@ async function client({ catalog = { ok: true, packages: [{ package_code: 'mmd_me
         const u = String(input); calls.push([init.method || 'GET', u, init.body ? JSON.parse(init.body) : null]);
         if (u === '/member/api/liff/public-membership/catalog') return catalog instanceof Error ? Promise.reject(catalog) : new Response(JSON.stringify(catalog), { status: catalog.ok ? 200 : 503 });
         if (u === '/member/api/liff/start') { const s = startResponses ? startResponses.shift() : start; return new Response(JSON.stringify(s.body), { status: s.status }) }
+        if (u === '/member/api/liff/recovery') {
+          assert.equal(init.credentials, 'same-origin');
+          return new Response(JSON.stringify(recovery.body), { status: recovery.status });
+        }
         const reads = { '/member/api/liff/private-membership/catalog': privateCatalog, '/member/api/liff/renewal/offer': offer, '/api/member/app/membership': membership };
         if (reads[u]) { assert.equal(init.method, 'GET'); return new Response(JSON.stringify(reads[u].body), { status: reads[u].status }) }
         return new Response('{}', { status: 599 });
@@ -262,8 +266,9 @@ test('MY STATUS: verified private level shows tier, lifecycle and expiry; public
   assert.ok(pub.buttons().includes('ตรวจสิทธิ์ต่ออายุ'));
   const none = await client({ mode: 'status', membership: { status: 200, body: { ok: true, data: { level: 'vip', levelVerified: false } } } });
   assert.equal(none.world(), 'public');
-  assert.equal(none.$('#signup-status').textContent, 'ยังไม่มีสิทธิ์ที่ยืนยันแล้ว');
-  assert.deepEqual(none.buttons(), ['สมัครสมาชิก', 'กลับหน้าหลัก']);
+  assert.equal(none.step(), 6);
+  assert.doesNotMatch(none.$('main').textContent, /สมาชิก Public|สมัครสมาชิก/);
+  assert.deepEqual(none.buttons(), ['ยืนยัน LINE อีกครั้ง', 'กลับไปที่ LINE']);
   const down = await client({ mode: 'status', membership: { status: 502, body: { ok: false } } });
   assert.equal(down.step(), 22);
   assertNoPayment([...c.calls, ...pub.calls, ...none.calls, ...down.calls]);
@@ -328,4 +333,67 @@ test('renewal: spend outcomes never show a payment control, and unverified shows
   const terms = await client({ mode: 'renew', offer: { status: 200, body: { ...base, status: 'signup_terms', applicable_price_thb: 2999, membership_years: 2, service_spend_365_thb: 12000 } } });
   assert.match(terms.$('#signup-plans').textContent, /฿12,000.*฿2,999/);
   for (const view of [pending, terms]) assert.deepEqual(view.buttons(), ['ดู MY STATUS', 'กลับหน้าหลัก']);
+});
+
+test('old recovery URLs and nested LIFF state use the Status22 shell only for status', async () => {
+  for (const q of ['?intent=status&view=account_recovery', '?liff.state=%2F%3Fintent%3Dstatus%26view%3Daccount_recovery']) {
+    const res = get(q);
+    assert.match(await res.text(), /"mode":"status","entryView":"status22"/);
+  }
+  assert.equal(get('?intent=renew&view=account_recovery'), null);
+  assert.equal(get('?intent=status&view=account_recovery', 'POST'), null);
+});
+
+const recoveryUrl = '/member/api/liff/recovery';
+const pending = {
+  member_resolved: false, pending_identity: true, recovery_binding: 'fixture-only',
+  screen: { key: 'status_unresolved', actions: [{ id: 'recovery_evidence', method: 'POST', endpoint: recoveryUrl }] }
+};
+const pendingStart = data => ({ status: 200, body: { ok: true, data } });
+test('pending status stays on scene 6, requires a server-authorized action and binding', async () => {
+  for (const data of [{...pending, recovery_binding:''}, {...pending, screen:{...pending.screen,actions:[]}}, {...pending, screen:{...pending.screen,actions:[{...pending.screen.actions[0],endpoint:'/other'}]}}]) {
+    const c = await client({mode:'status',start:pendingStart(data)});
+    assert.equal(c.step(), 6);
+    assert.equal(c.$('form'), null);
+    assert.deepEqual(c.calls.map(x=>x[1]), ['/member/api/liff/start']);
+    assert.doesNotMatch(c.$('main').textContent,/สมัครสมาชิก|สมาชิก Public/);
+  }
+});
+test('recovery validates 1–2 fields and submits once, without granting membership', async () => {
+  const ref = 'IMR-' + 'A'.repeat(20);
+  const c = await client({mode:'status',start:pendingStart(pending), recovery:{status:200,body:{ok:true,data:{merge_request_id:ref}}}});
+  assert.equal(c.step(),6);
+  assert.equal(c.calls.length,1);
+  await c.click('ส่งให้เปอร์ตรวจ');
+  c.$('[name=email]').value='test@example.com';
+  c.$('[name=nickname]').value=' Test ';
+  c.$('[name=phone]').value='123';
+  await c.click('ส่งให้เปอร์ตรวจ');
+  assert.equal(c.calls.length,1);
+  c.$('[name=phone]').value='';
+  const send = c.$('form button');
+  send.click(); send.click(); await c.settle();
+  assert.deepEqual(c.calls.slice(1),[['POST',recoveryUrl,{email:'test@example.com',nickname:'Test',recovery_binding:'fixture-only'}]]);
+  assert.equal(c.$('form'),null);
+  assert.match(c.$('#signup-status').textContent,new RegExp(ref));
+  assert.doesNotMatch(c.$('main').textContent,/สมาชิก Public|สมัครสมาชิก|test@example/);
+});
+test('recovery rejects expired sessions and unconfirmed success; already linked rechecks status', async () => {
+  for (const status of [401,409,200]) {
+    const c = await client({mode:'status',start:pendingStart(pending),recovery:{status,body:{ok:true,data:{}}}});
+    c.$('[name=nickname]').value='Test';
+    await c.click('ส่งให้เปอร์ตรวจ');
+    assert.doesNotMatch(c.$('main').textContent,/ส่งข้อมูลให้เปอร์ตรวจแล้ว|สมัครสมาชิก/);
+    if (status !== 200) assert.equal(c.$('form'),null);
+  }
+  const linked = await client({mode:'status',start:[pendingStart(pending),pendingStart({member_resolved:true})],recovery:{status:200,body:{ok:true,data:{state:'already_linked'}}}});
+  linked.$('[name=phone]').value='123';
+  await linked.click('ส่งให้เปอร์ตรวจ');
+  assert.equal(linked.step(),5);
+  assert.match(linked.$('#signup-plans').textContent,/Black Card/);
+});
+
+test('status-only release rejects drift and double application', () => {
+  assert.throws(() => composeStatusRecovery22(''), /wrapper/);
+  assert.throws(() => composeStatusRecovery22(built.block), /wrapper/);
 });
