@@ -86,7 +86,6 @@ const PAGE = `<!doctype html>
     <article class="step"><b>2</b><strong>เทียบยอดและลูกค้า/งาน</strong><p>เทียบภาพสลิปกับยอดที่คาดและรายการงานที่ตรงกัน หากไม่ชัดให้บันทึกปัญหาแทน</p></article>
     <article class="step"><b>3</b><strong>บันทึกผลตรวจ</strong><p>ยืนยันเฉพาะเมื่อหลักฐานครบ หรือบันทึกปัญหา/ปฏิเสธพร้อมเหตุผล</p></article>
   </section></details>
-  <p class="foot">การรับสลิปเข้าคิวไม่ใช่การยืนยันเงิน · การเปิดรายการจะใช้หน้าตรวจเดิมและกติกาเดิม · อัปโหลดเองอยู่ในเครื่องมือเดิมเมื่อหลักฐานยังไม่เข้าคิว</p>
   </section>
 </main>
 <script>
@@ -106,7 +105,7 @@ const PAGE = `<!doctype html>
   const node=(tag,cls,value)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(value!==undefined)e.textContent=value;return e};
   function href(r){const p=pick(r,['proof_id','id']);if(!/^[A-Za-z0-9_-]{1,120}$/.test(p))return null;const u=new URL('/internal/admin/payments',location.origin);u.searchParams.set('proof_id',p);const sid=pick(r,['session_id','job_ref','session_ref','job_id'])||sessionFocus;if(sid)u.searchParams.set('session_id',sid);return u.pathname+u.search}
   const matchFilter=document.getElementById('match-filter');
-  const channelName=v=>({line_ofc:'LINE OFC',line_oa:'LINE OFC',line:'LINE OFC',web:'หน้าเว็บ',web_upload:'หน้าเว็บ',cdm_paper:'สลิปกระดาษ'}[v]||v||'ไม่ระบุช่องทาง');
+  const channelName=v=>({line_ofc:'LINE OFC',line_oa:'LINE OFC',line:'LINE OFC',web:'หน้าเว็บ',web_pay:'หน้าเว็บ',web_upload:'หน้าเว็บ',cdm_paper:'สลิปกระดาษ'}[v]||v||'ไม่ระบุช่องทาง');
   const channel=r=>channelName(pick(r,['source_channel','channel','source']));
   const jobText=r=>[r.model_name,r.job_type,r.job_date,r.start_time].filter(Boolean).join(' · ');
   const conflicting=r=>['conflict','unavailable'].includes(r.customer_display_state)||r.context_issues?.some(x=>/mismatch|ambiguous|unavailable|cancelled/.test(x));
