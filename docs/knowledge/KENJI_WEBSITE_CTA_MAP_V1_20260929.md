@@ -13,7 +13,7 @@ Scope: customer-safe website CTA guidance for Kenji AI / Per Voice
 | MY STATUS | `https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22` |
 | Black Card signup or information | `https://mmdbkk.com/blackcard/black-card` |
 
-Public and Private share one signup URL; choose the world inside LIFF. Public 690 THB / 1 year is not Private pricing. Black Card takes precedence over generic signup. Open LIFF in LINE to verify the account. Never assert account-specific price, eligibility, rights or status before verified display. Payment stays OFF in the 22 Scenes views; existing signed payment handoff is unchanged. These customer guidance CTAs supersede older signup and renewal navigation.
+Public and Private share one signup URL; choose the world inside LIFF. Public 690 THB / 1 year is not Private pricing. Black Card takes precedence over generic signup. Open LIFF in LINE to verify the account. Never assert account-specific price, eligibility, rights or status before verified display. Owner-confirmed 2026-12-19: Renew22 supports bank transfer for renewal. The previous blanket Payment OFF rule does not apply to Renew22 bank transfer. Signup22 and other payment channels retain existing controls; signed payment handoff and Official Verify are unchanged. These customer guidance CTAs supersede older signup and renewal navigation.
 
 ## Core rule
 
