@@ -1,6 +1,6 @@
 /* LIFF 2027 renewal (scenes 07/08, SĪGIL only): gold type and CARE BACK graphics. Scoped so no other scene changes. */
 main.private[data-step="7"],main.private[data-step="8"]{--rg-hi:#EBCF8A;--rg:#D9BD82;--rg-lo:#A8925F;--rg-line:#5C4C33}
-main.private[data-step="7"] .hero.s7{--focal:44% 10%}
+main.private[data-step="7"] .hero.s7{--focal:44% 0%}
 main.private[data-step="7"] .hero.s7>img{object-position:var(--focal)}
 main.private[data-step="7"] #heading,main.private[data-step="8"] #heading{color:var(--rg-hi)}
 main.private[data-step="7"] #signup-status,main.private[data-step="8"] #signup-status{color:var(--rg)}
