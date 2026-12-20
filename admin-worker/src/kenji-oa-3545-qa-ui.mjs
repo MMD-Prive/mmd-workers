@@ -467,7 +467,7 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
       const mapping = new Map([
         ["https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup","https://liff.line.me/2012247942-w3oDpgpB/?intent=signup&view=signup"],
         ["https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup&world=private","https://liff.line.me/2012247942-w3oDpgpB/?intent=signup&view=signup&world=private"],
-        ["https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&view=package","https://liff.line.me/2012247942-w3oDpgpB/?intent=renew&view=package"],
+        ["https://liff.line.me/2010862595-yT4DCEMc/?intent=renew&view=renew22","https://liff.line.me/2012247942-w3oDpgpB/?intent=renew&view=renew22"],
         ["https://miniapp.line.me/2010862595-yT4DCEMc/?intent=continue_payment","https://liff.line.me/2012247942-w3oDpgpB/?intent=continue_payment"],
         ["https://miniapp.line.me/2010862595-yT4DCEMc/?intent=continue_payment&view=job_history","https://liff.line.me/2012247942-w3oDpgpB/?intent=continue_payment&view=job_history"]
       ]);
