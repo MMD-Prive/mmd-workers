@@ -67,7 +67,10 @@
     }
     let card = null;
     const pc = data.instructions?.paypal_card;
-    if (pc?.enabled === true) {
+    if (pc?.enabled === true && pc.mode === 'paypal_sandbox' && pc.fee_thb === 0 &&
+        pc.amount_due_thb === amount && Number.isFinite(amount) && amount > 0) {
+      card = { sandbox:true, total:amount };
+    } else if (pc?.enabled === true && !pc.mode) {
       try {
         const url = new URL(pc.url);
         const total = Number(pc.amount_due_thb), fee = Number(pc.fee_thb), percent = Number(pc.fee_percent);
@@ -79,6 +82,12 @@
     return { ...bankResult, qr, card, amount: Number.isFinite(amount) && amount > 0 ? amount : null, stage: clean(data.stage), ref: clean(data.payment_ref) };
   }
   async function post(env, endpoint, body, optional = false) {
+    if (env.location?.origin === 'https://mmdprive.webflow.io') {
+      const qa = env.document?.getElementById('mmd-payment-confirmation')?.dataset?.apiBase;
+      if (qa && /^https:\/\/[a-z0-9-]+-qa\.malemodel-bkk\.workers\.dev$/.test(qa)) {
+        endpoint = qa + new URL(endpoint).pathname;
+      }
+    }
     const controller = new env.AbortController();
     let timer;
     try {
@@ -259,7 +268,17 @@
           const baht = value => value.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
           cardNote.textContent = 'บัตรเครดิต / เดบิต ผ่าน PayPal: ยอดชำระ ' + baht(view.card.total) + ' บาท'
             + (view.card.fee != null ? ' (รวมค่าดำเนินการบัตร ' + (view.card.percent != null ? view.card.percent + '% ' : '') + baht(view.card.fee) + ' บาท)' : '');
-          cardNote.hidden = false; cardLink.href = view.card.url; cardLink.hidden = false;
+          if (view.card.sandbox) {
+            // Keep the signed customer link on its original site. PayPal never receives it.
+            const checkout = new URL('/sigil/pay', env.location.href);
+            checkout.searchParams.set('t',token);
+            checkout.hash = 'paypal-card';
+            cardLink.href = checkout.toString();
+            cardNote.textContent = 'PayPal Sandbox · ทดสอบชำระด้วยบัตร ' + baht(view.card.total) + ' บาท';
+          } else {
+            cardLink.href = view.card.url;
+          }
+          cardNote.hidden = false; cardLink.hidden = false;
         }
         if (view.bank) {
           provider.textContent = view.bank.provider; name.textContent = view.bank.name; number.textContent = view.bank.number;
