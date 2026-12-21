@@ -1,3 +1,5 @@
+import { signupPaymentLeaseIsClear } from "./liff-signup-payment-lease.js";
+import { hasNoPriorSignupIdentity } from "./member-app-api-runtime.js";
 import { serializeMemberWorlds } from "../../shared/member-worlds.mjs";
 import { getLiffGatewayStore, LiffGatewayStorageError } from "./liff-gateway-airtable.js";
 import { CareBackStoreError, getCareBackStore } from "./care-back-claim-store.js";
@@ -596,7 +598,7 @@ async function handleStartTimed(request, env, diagnostic) {
     renewal_flow_status: "identity_linked",
     identity_key: identityKey,
     member_exists: memberState.exists,
-    ...(!memberState.exists && memberState.review ? { identity_recovery_state: "review_required" } : {}),
+    ...(!memberState.exists && (memberState.review || (liffIntent === "signup" && memberState.signupBlocked)) ? { identity_recovery_state: "review_required" } : {}),
     member_id: memberState.member_id || null,
     member_profile: memberState.profile || null,
     pending_identity_id: pending?.pending_identity_id || null,
@@ -631,6 +633,9 @@ async function handleStartTimed(request, env, diagnostic) {
   const cookies = [sessionCookie(session.token, SESSION_TTL_SECONDS)];
   if (remembered) cookies.push(rememberedLoginCookie(remembered.token, remembered.expires_at));
   const data = await diagnostic.step('safe_view', () => safeSessionView(gatewayStore, session.session));
+  if (liffIntent === "signup") {
+    data.signup_checkout_allowed = await canStartSignupCheckout(env, session.session, { resolvedMember: memberState });
+  }
   if (liffIntent === "status" && request.headers.get("x-mmd-home-check") === "start") {
     // One LINE attempt, stable through short-session rotation. This is never a credential.
     data.home_check = await keyedDigest(env, "home-check:" + session.session.session_id);
@@ -726,6 +731,11 @@ export async function handlePackage(request, env = {}) {
   if (!auth.ok) return auth.response;
   if (requiresMemberLookupForProtectedFlow(auth.session)) return saveMemberLookupRequired(env, gatewayStore, auth);
   if (isStatusOnlyFlow(auth.session)) return saveStatusFlowOnly(env, gatewayStore, auth);
+  const privateSignup = isPrivateSignupPackage(auth.session, requestedPackage);
+  if (privateSignup && !await canStartSignupCheckout(env, auth.session)) {
+    return saveRotatedError(env, auth, "SIGNUP_ACCOUNT_CHECK_REQUIRED", "Check your account status before making a signup payment.", 409);
+  }
+
   if (Object.prototype.hasOwnProperty.call(body, "promo_code")) {
     const promoCode = normalizePromoCode(body.promo_code);
     if (promoCode !== auth.session.promo_code) {
@@ -754,14 +764,18 @@ export async function handlePackage(request, env = {}) {
     auth.session.pricing_lane = packageRule.pricing_lane;
     auth.session.hype_decision_status = "decided";
     auth.session.selected_package = selectedPackageForSession(packageRule, auth.session);
-    auth.session.payment_intent_session_id = null;
-    auth.session.payment_binding_status = null;
+    if (!privateSignup) {
+      auth.session.payment_intent_session_id = null;
+      auth.session.payment_binding_status = null;
+    }
     auth.session.route_after_liff = "/member/payments";
     auth.session.next_screen_key = "payment_start";
   }
   try {
-    await persistGatewaySession(env, gatewayStore, auth.session);
-    await recordGatewayDecision(gatewayStore, auth.session);
+    if (!privateSignup) {
+      await persistGatewaySession(env, gatewayStore, auth.session);
+      await recordGatewayDecision(gatewayStore, auth.session);
+    }
     await commitRotatedSession(env, auth);
   } catch (error) {
     return gatewayStorageFailure(error);
@@ -800,6 +814,24 @@ export async function handlePaymentIntent(request, env = {}) {
     }
   } catch (error) {
     return gatewayStorageFailure(error);
+  }
+
+  if (isPrivateSignupPackage(auth.session, packageCode)) {
+    // Keep signup preflight read-only in the gateway. A stale rotation must
+    // never erase a pending payment written by another request.
+    try {
+      await commitRotatedSession(env, auth);
+    } catch (error) {
+      return gatewayStorageFailure(error);
+    }
+    const data = await safeSessionView(gatewayStore, {
+      ...auth.session, payment_binding_status: PAYMENT_BINDING_STATUS,
+      route_after_liff: null, next_screen_key: "payment_unavailable",
+    });
+    return json({
+      ok: false, data,
+      error: { code: "PAYMENT_TOKEN_CONTRACT_UNAVAILABLE", message: "Payment setup is not available yet." },
+    }, 503, { cookies: [sessionCookie(auth.newToken, SESSION_TTL_SECONDS)] });
   }
 
   // TODO(live enablement): bind an explicitly approved, non-granting
@@ -1452,6 +1484,53 @@ export async function handleHallToken(request, env = {}) {
   }
 }
 
+export async function isLiffSignupSession(request, env) {
+  const auth = await authenticateSession(request, env);
+  return auth.ok && auth.session.liff_intent === "signup";
+}
+
+export async function readSignupCheckoutSession(request, env) {
+  const auth = await authenticateSession(request, env);
+  return auth.ok ? auth.session : null;
+}
+
+// All three signup payment entry points use the same server-owned decision.
+export async function canStartSignupCheckout(env, session, { resolvedMember, underLease = false } = {}) {
+  const subject = session?.line_user_id;
+  if (!/^U[a-f0-9]{32}$/i.test(subject || "") || session.liff_intent !== "signup"
+    || session.member_exists !== false || session.read_grace_only || session.superseded_at
+    || session.identity_recovery_state || session.payment_ref || session.payment_intent_session_id
+    || session.hype_decision_status === "manual_review" || session.hype_decision_status === "blocked") return false;
+
+  const gatewayStore = getLiffGatewayStore(env);
+  if (typeof gatewayStore?.resolveMembershipReview !== "function") return false;
+  try {
+    const [profile, member, review, noPriorIdentity, leaseIsClear] = await Promise.all([
+      resolvedMember ?? resolveMemberIdentity(env, subject),
+      resolveExistingMember(env, subject, { forSignup: true }),
+      gatewayStore.resolveMembershipReview(subject, { forSignup: true }),
+      hasNoPriorSignupIdentity(env, subject),
+      underLease || signupPaymentLeaseIsClear(env, subject),
+    ]);
+    return Number(session.expires_at) > Date.now() && leaseIsClear
+      && profile.ok === true && profile.exists === false && profile.signupBlocked === false
+      && member.ok === true && member.exists === false
+      && review?.membership_review?.authoritative === true
+      && review.membership_review.exists === false && review.membership_review.state === "none"
+      && review.source_state === "none" && noPriorIdentity;
+  } catch {
+    return false;
+  }
+}
+
+function resolverSignupBlocked(response, data) {
+  return Boolean(data.ambiguous || data.review_required || data.account_recovery || data.recovery_action
+    || data.identity_recovery || data.member_id || data.profile || data.resolution === "pending_identity"
+    || response.headers.has("x-mmd-line-identity-recovery")
+    || response.headers.get("x-mmd-identity-authority") === "member-link-review"
+    || response.headers.has("x-mmd-member-resolution-fallback"));
+}
+
 async function resolveMemberIdentity(env, lineUserId) {
   const resolver = env.MEMBER_STATUS_RESOLVER;
   const resolverSecret = String(env.MEMBER_STATUS_RESOLVER_SECRET || "");
@@ -1485,7 +1564,8 @@ async function resolveMemberIdentity(env, lineUserId) {
       const reason = response.headers.get("x-mmd-line-identity-recovery");
       const review = response.headers.get("x-mmd-identity-authority") === "member-link-review"
         && /^(?:owner_review_required|[a-z_]+_(?:conflict|ambiguous))$/.test(reason || "");
-      return { ok: true, exists: false, member_id: null, profile: null, review };
+      const signupBlocked = resolverSignupBlocked(response, data);
+      return { ok: true, exists: false, member_id: null, profile: null, review, signupBlocked };
     }
     if (typeof data.member_id !== "string" || !data.member_id.trim() || data.member_id.trim().length > 160 ||
         !data.profile || typeof data.profile !== "object" || Array.isArray(data.profile)) {
@@ -1558,7 +1638,7 @@ async function refreshStaleMemberSession(env, session, includeWorlds = false) {
   return { refreshed: true, reason: "member_recovered" };
 }
 
-async function resolveExistingMember(env, lineUserId) {
+async function resolveExistingMember(env, lineUserId, { forSignup = false } = {}) {
   const resolver = env.MEMBER_STATUS_RESOLVER;
   const resolverSecret = String(env.MEMBER_STATUS_RESOLVER_SECRET || "");
   if (!resolver?.fetch || resolverSecret.length < 32) return { ok: false, exists: false };
@@ -1578,6 +1658,8 @@ async function resolveExistingMember(env, lineUserId) {
     if (!response.ok || !payload || payload.ok === false) return { ok: false, exists: false };
     const data = payload.data && typeof payload.data === "object" ? payload.data : payload;
     if (typeof data.member_exists !== "boolean") return { ok: false, exists: false };
+    if (forSignup && (payload.ok !== true || data !== payload.data || Array.isArray(data)
+      || resolverSignupBlocked(response, data))) return { ok: false, exists: false };
     return { ok: true, exists: data.member_exists };
   } catch {
     return { ok: false, exists: false };
@@ -2083,7 +2165,7 @@ function samePackageContext(a, b) {
     && a.hype_decision_status === b.hype_decision_status;
 }
 
-function isSelectedPackageCurrent(selected, currentPackage, session) {
+export function isSelectedPackageCurrent(selected, currentPackage, session) {
   const context = selected?.context;
   return Boolean(context)
     && context.package_code === selected.package_code

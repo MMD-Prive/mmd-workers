@@ -1,3 +1,4 @@
+import { signupPaymentMutationFixture } from "./fixtures/signup-payment-mutation.mjs";
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import { register } from "node:module";
@@ -82,6 +83,14 @@ class MemoryGatewayStore {
     const nextId = `rec_liff_${this.records.length + 1}`;
     this.records.push({ ...record, record_id: nextId });
     return { record_id: nextId };
+  }
+
+  async recordSignupPaymentBridge(bridge) {
+    const record = this.records.find(row => row.record_id === bridge.recordId);
+    assert.equal(record.line_user_id, bridge.lineUserId);
+    assert.equal(record.session_id, bridge.liffSessionId);
+    record.renewal_flow_status = "renewal_pending_payment";
+    record.payment_intent_session_id = bridge.paymentSessionId;
   }
 
   async recordDecision(decision) { this.decisions.push({ ...decision }); }
@@ -179,8 +188,7 @@ function resolver(payload = { member_exists: false }, status = 200) {
         };
         return new Response(JSON.stringify({ ok: status < 400, data: {
           member_exists: payload.member_exists === true,
-          member_id: payload.mmd_member_id || "MMD-TEST",
-          profile: profilePayload,
+          ...(payload.member_exists === true ? { member_id: payload.mmd_member_id || "MMD-TEST", profile: profilePayload } : {}),
         } }), {
           status,
           headers: { "content-type": "application/json" },
@@ -220,6 +228,7 @@ function env(overrides = {}) {
     LIFF_REMEMBERED_LOGIN_DEVICE: new MemoryRememberedLoginDeviceNamespace(),
     MEMBER_STATUS_RESOLVER: resolver(),
     LIFF_GATEWAY_STORE: new MemoryGatewayStore(),
+    CUSTOMER_REQUEST_MUTATION: signupPaymentMutationFixture().binding,
     BIRTHDAY_WISH_STORE: birthdayStore,
     CARE_BACK_WISH_COORDINATOR: {
       async createOrLoad(input) { return birthdayStore.createOrLoadBirthdayWish(input); },
@@ -242,9 +251,10 @@ function lineVerify({ sub = "U123", aud = "2000000000", exp = Math.floor(Date.no
   };
 }
 
-async function request(path, { method = "POST", body, cookie, origin = "https://mmdbkk.com", contentType = "application/json", homeCheck } = {}, runtime = env(), target = worker) {
+async function request(path, { method = "POST", body, cookie, origin = "https://mmdbkk.com", contentType = "application/json", homeCheck, signupView } = {}, runtime = env(), target = worker) {
   const headers = {};
   if (homeCheck !== undefined) headers["x-mmd-home-check"] = homeCheck;
+  if (signupView) headers["x-mmd-signup-view"] = signupView;
   if (origin) headers.origin = origin;
   if (body !== undefined && contentType) headers["content-type"] = contentType;
   if (cookie) headers.cookie = cookie;
@@ -1534,12 +1544,17 @@ describe("Phase 1 LIFF identity foundation security correction", () => {
   });
 
   it("lets a new private Premium signup select the canonical 2,999 package without a Hall audience", async () => {
-    const runtime = env();
+    const runtime = env({
+      AIRTABLE_BASE_ID: "fixture-base", AIRTABLE_API_KEY: "fixture-key",
+      AIRTABLE_HTTP: { fetch: async () => Response.json({ records: [] }) },
+    });
     runtime.LIFF_GATEWAY_STORE.packages.set("premium", {
       package_code: "premium", pricing_lane: "premium_2999", amount_thb: 2999,
       duration_days: 730, points_after_verification: 0, requires_manual_review: false,
     });
-    const started = await start(runtime, { id_token: "new-private-member", liff_intent: "signup" });
+    lineVerify({ sub: "U" + "1".repeat(32) });
+    const started = await request("/member/api/liff/start", { body: { id_token: "new-private-member", liff_intent: "signup" } }, runtime);
+    assert.equal(started.payload.data.signup_checkout_allowed, true);
     assert.match(started.payload.data.recovery_binding, /^[A-Za-z0-9._~-]{32,}$/);
     const selected = await request("/member/api/liff/package", {
       cookie: cookiePair(findCookie(started.response, "__Host-mmd_liff_session")),
@@ -2489,12 +2504,15 @@ async function servingWorker() {
 it("serving MY MMD binding selects and revalidates catalog signup prices for both tiers", async () => {
   const live = await servingWorker();
   for (const [code, price, renew_price, duration_days] of [["standard",1199,1000,365],["premium",2999,2500,730]]) {
-    lineVerify();
+    lineVerify({ sub: "U" + "1".repeat(32) });
     const mockLine = globalThis.fetch;
     globalThis.fetch = async (url, init) => new URL(url).hostname === "api.airtable.com"
       ? Response.json({ records: [{ fields: { code, tier: code, price, renew_price, duration_days, is_active: true } }] })
       : mockLine(url, init);
-    const rt = env();
+    const rt = env({
+      AIRTABLE_BASE_ID: "fixture-base", AIRTABLE_API_KEY: "fixture-key",
+      AIRTABLE_HTTP: { fetch: async () => Response.json({ records: [] }) },
+    });
     const catalog = getLiffGatewayStore({ AIRTABLE_BASE_ID: "test-base", AIRTABLE_API_KEY: "test" });
     const priceModes = [];
     rt.LIFF_GATEWAY_STORE.resolvePackage = (name, mode) => { priceModes.push(mode); return catalog.resolvePackage(name, mode); };
@@ -2504,8 +2522,9 @@ it("serving MY MMD binding selects and revalidates catalog signup prices for bot
       return Response.json({ ok: true, amount: forwarded.amount, session_id: forwarded.session_id,
         payment_ref: "pay_unit_signup", unified_payment_flow: "v1", customer_payment_url: "https://mmdbkk.com/sigil/pay?t=mock_token" });
     } };
-    const begun = await request("/member/api/liff/start", { body: { id_token: "fixture", liff_intent: "signup" } }, rt, live);
+    const begun = await request("/member/api/liff/start", { body: { id_token: "fixture", liff_intent: "signup" }, signupView: "signup22" }, rt, live);
     assert.equal(begun.response.status, 200, JSON.stringify(begun.payload));
+    assert.equal(begun.payload.data.signup_checkout_allowed, true);
     const chosen = await request("/member/api/liff/package", { cookie: cookiePair(findCookie(begun.response, "__Host-mmd_liff_session")),
       body: { requested_package_code: code } }, rt, live);
     assert.equal(chosen.response.status, 200, JSON.stringify(chosen.payload));
@@ -2516,7 +2535,7 @@ it("serving MY MMD binding selects and revalidates catalog signup prices for bot
     assert.equal(forwarded.amount, price);
     assert.equal(paid.payload.data.payment_summary.amount_thb, price);
     assert.equal(paid.payload.data.grants.membership, false);
-    assert.deepEqual(priceModes, ["signup", "signup"]);
+    assert.deepEqual(priceModes, ["signup", "signup", "signup"]);
   }
 });
 
