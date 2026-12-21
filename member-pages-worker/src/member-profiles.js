@@ -1,7 +1,8 @@
+import { curatedSource, reviewedPhoto, travelCategory } from "../../shared/curated-travel-publication.mjs";
 const PREFIX = "/member/api/liff/profiles";
 const APPLICATIONS = "tblwUa8ySWln8OfaJ";
 const ASSETS = "tblEhg3dsFzPERpNQ";
-const F = {type:"fld3KMefCywUTNIoQ",review:"fldInXMklAz53CiCq",intake:"fldHk2h9Rf6g5UlZw",payload:"fldJ9ldETtMF2Qbqf",name:"fldUIqNSM6Z9dK8Tj",application:"fldE5jq01JlYtvSP7",model:"fldBPLNmVfbfjsNeN"};
+const F = {category:"fldmyDPx9LMyg4yxt",type:"fld3KMefCywUTNIoQ",review:"fldInXMklAz53CiCq",intake:"fldHk2h9Rf6g5UlZw",payload:"fldJ9ldETtMF2Qbqf",name:"fldUIqNSM6Z9dK8Tj",application:"fldE5jq01JlYtvSP7",model:"fldBPLNmVfbfjsNeN"};
 const A = {id:"fldSKeoWClypsbPNF",application:"fldPCr17XtTGH52BZ",kind:"fldGmoadvfKK2NHJn",bucket:"fldOy0nJXvYH1zzrL",key:"fldGTJmeQkiSD4NEP",upload:"fldDhx8xsUUFB8D8N",review:"fldJIwNkFsNKuhgp1",type:"fldE0qlrPfZXzTjnp"};
 const MEMBER_CAPABILITIES = new Set(["public_member","red_card","private_standard","private_premium","vip","svip","black_card"]);
 const headers = {"cache-control":"private, no-store, max-age=0",vary:"Cookie","x-content-type-options":"nosniff","referrer-policy":"no-referrer","cross-origin-resource-policy":"same-origin"};
@@ -81,8 +82,16 @@ async function loadProfiles(env) {
     const linked = models.map(value=>text(value?.id || value));
     if (choice(f[F.type]) !== "public_model" || choice(f[F.review]) !== "accepted" || choice(f[F.intake]) !== "approved") continue;
     if (grant.approved !== true || grant.approved_by !== "per" || !Number.isFinite(Date.parse(grant.approved_at)) || grant.audience !== "mmd_members") continue;
-    if (payload.consent !== true || linked.length !== 1 || linked[0] !== grant.canonical_model_id || !/^rec[a-zA-Z0-9]+$/.test(linked[0])) continue;
-    if (!/^pmua_[A-Za-z0-9]+$/.test(grant.asset_id)) continue;
+    if (linked.length !== 1 || linked[0] !== grant.canonical_model_id || !/^rec[a-zA-Z0-9]+$/.test(linked[0])) continue;
+    if (payload.application_source === "job_board" || text(f[F.application]).startsWith("pma_jb_")) {
+      const decision = payload.curated_travel_publication;
+      if (!curatedSource(payload, text(f[F.application])) || travelCategory(payload, f[F.category]) === "other" ||
+          decision?.travel !== true || decision.by !== "per" || decision.model !== linked[0] ||
+          !["member","both"].includes(decision.channel) || decision.at !== grant.approved_at ||
+          payload.share_profile_consent !== true || payload.consent === false ||
+          !(payload.consent === true || text(decision.member_permission_ref)) ||
+          !/^pmua_jb_[a-f0-9]{32}$/.test(grant.asset_id)) continue;
+    } else if (payload.consent !== true || !/^pmua_[A-Za-z0-9]+$/.test(grant.asset_id)) continue;
     const name = text(f[F.name]); const key = slug(name);
     if (!name || !key) continue;
     result.push({slug:key,name,application:text(f[F.application]),asset_id:grant.asset_id,payload});
@@ -97,6 +106,7 @@ async function loadAsset(env,profile) {
   const f = rows[0].fields || {}; const key = text(f[A.key]); const type = text(f[A.type]);
   if (text(f[A.id]) !== profile.asset_id || text(f[A.application]) !== profile.application || choice(f[A.kind]) !== "photo" || choice(f[A.review]) !== "approved" || choice(f[A.upload]) !== "attached") return null;
   if (text(f[A.bucket]) !== "mmd-private-public-model-uploads" || !["image/jpeg","image/png","image/webp"].includes(type)) return null;
+  if (profile.payload.application_source === "job_board") return reviewedPhoto(profile.payload,key,type) ? {key,type} : null;
   const session = text(profile.payload.upload_session_id);
   const uploads = Array.isArray(profile.payload.uploads) ? profile.payload.uploads : [];
   const match = /^public-model\/v1\/\d{4}\/\d{2}\/\d{2}\/(pmu_[A-Za-z0-9]+)\/(pmu_ref_[A-Za-z0-9]+)\.(jpg|png|webp)$/.exec(key);

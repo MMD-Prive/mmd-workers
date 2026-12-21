@@ -212,44 +212,7 @@ export async function loadApprovedEligibility(env, { byModelId = false, strict =
           : slugify(name);
         if (!key || index.has(key)) continue;
 
-        const payload = jsonObject(fields[APPLICATION_FIELDS.payloadJson]);
-        const payloadConsent = payload.mmd_nonmember_profile_image_consent === true;
-        const storedStatus = choiceName(fields[APPLICATION_FIELDS.publicPromoConsentStatus]).toLowerCase();
-        const storedRoles = choiceNames(fields[APPLICATION_FIELDS.nonMemberPromoRoles]);
-        const storedConsentAt = clean(fields[APPLICATION_FIELDS.publicPromoConsentAt]);
-        const storedVersion = clean(fields[APPLICATION_FIELDS.publicPromoConsentVersion]);
-        const storedSource = clean(fields[APPLICATION_FIELDS.publicPromoConsentSource]);
-        const storedRevokedAt = clean(fields[APPLICATION_FIELDS.publicPromoConsentRevokedAt]);
-        const status = storedStatus || (payloadConsent ? "granted" : "not_granted");
-        const version = storedVersion || clean(payload.mmd_public_promo_consent_version);
-        const consentAt = storedConsentAt || (payloadConsent ? clean(fields[APPLICATION_FIELDS.submittedAt]) : "");
-        const source = storedSource || (payloadConsent ? "/apply/public-model" : "");
-        const promoRoles = storedRoles.length
-          ? storedRoles
-          : normalizeRoleKeys(payload.mmd_nonmember_promo_roles);
-        // Once reviewed/dedicated consent state exists, it is authoritative over
-        // historical application payload. Unchecking or revoking cannot be widened
-        // again by an older payload that once contained consent=true.
-        const imageConsent = storedStatus
-          ? storedStatus === "granted" && checkboxTrue(fields[APPLICATION_FIELDS.nonMemberImageConsent])
-          : payloadConsent;
-
-        index.set(key, {
-          genders: customerGendersFromScope(fields[APPLICATION_FIELDS.customerScope]),
-          roles: choiceNames(fields[APPLICATION_FIELDS.approvedRoles]),
-          promo_roles: promoRoles,
-          booking_mode: choiceName(fields[APPLICATION_FIELDS.bookingMode]),
-          public_profile_approved: checkboxTrue(fields[APPLICATION_FIELDS.publicProfileApproved]),
-          public_image_approved: checkboxTrue(fields[APPLICATION_FIELDS.publicImageApproved]),
-          credential_status: choiceName(fields[APPLICATION_FIELDS.credentialStatus]),
-          nonmember_image_consent: imageConsent,
-          promo_consent_status: status,
-          promo_consent_at: consentAt,
-          promo_consent_version: version,
-          promo_consent_source: source,
-          promo_consent_revoked_at: storedRevokedAt,
-          public_asset_keys: normalizePublicAssetKeys(payload.public_asset_keys),
-        });
+        index.set(key, applicationEligibility(fields));
       }
       offset = clean(data.offset);
     } while (offset && seen < 500);
@@ -500,3 +463,46 @@ function json(payload, status, headers, method) {
   return new Response(method === "HEAD" ? null : JSON.stringify(payload), { status, headers });
 }
 
+
+
+// Admin previews the same website policy without granting consent or changing assets.
+export function applicationEligibility(fields) {
+  const payload = jsonObject(fields[APPLICATION_FIELDS.payloadJson]);
+  const payloadConsent = payload.mmd_nonmember_profile_image_consent === true;
+  const storedStatus = choiceName(fields[APPLICATION_FIELDS.publicPromoConsentStatus]).toLowerCase();
+  const storedRoles = choiceNames(fields[APPLICATION_FIELDS.nonMemberPromoRoles]);
+  const storedConsentAt = clean(fields[APPLICATION_FIELDS.publicPromoConsentAt]);
+  const storedVersion = clean(fields[APPLICATION_FIELDS.publicPromoConsentVersion]);
+  const storedSource = clean(fields[APPLICATION_FIELDS.publicPromoConsentSource]);
+  const storedRevokedAt = clean(fields[APPLICATION_FIELDS.publicPromoConsentRevokedAt]);
+  const status = storedStatus || (payloadConsent ? "granted" : "not_granted");
+  const version = storedVersion || clean(payload.mmd_public_promo_consent_version);
+  const consentAt = storedConsentAt || (payloadConsent ? clean(fields[APPLICATION_FIELDS.submittedAt]) : "");
+  const source = storedSource || (payloadConsent ? "/apply/public-model" : "");
+  const promoRoles = storedRoles.length
+    ? storedRoles
+    : normalizeRoleKeys(payload.mmd_nonmember_promo_roles);
+  // Once reviewed/dedicated consent state exists, it is authoritative over
+  // historical application payload. Unchecking or revoking cannot be widened
+  // again by an older payload that once contained consent=true.
+  const imageConsent = storedStatus
+    ? storedStatus === "granted" && checkboxTrue(fields[APPLICATION_FIELDS.nonMemberImageConsent])
+    : payloadConsent;
+
+  return {
+    genders: customerGendersFromScope(fields[APPLICATION_FIELDS.customerScope]),
+    roles: choiceNames(fields[APPLICATION_FIELDS.approvedRoles]),
+    promo_roles: promoRoles,
+    booking_mode: choiceName(fields[APPLICATION_FIELDS.bookingMode]),
+    public_profile_approved: checkboxTrue(fields[APPLICATION_FIELDS.publicProfileApproved]),
+    public_image_approved: checkboxTrue(fields[APPLICATION_FIELDS.publicImageApproved]),
+    credential_status: choiceName(fields[APPLICATION_FIELDS.credentialStatus]),
+    nonmember_image_consent: imageConsent,
+    promo_consent_status: status,
+    promo_consent_at: consentAt,
+    promo_consent_version: version,
+    promo_consent_source: source,
+    promo_consent_revoked_at: storedRevokedAt,
+    public_asset_keys: normalizePublicAssetKeys(payload.public_asset_keys),
+  };
+}
