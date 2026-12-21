@@ -1,3 +1,4 @@
+import { calculateVerifiedSessionBalance } from "../../payments-worker/verified-session-balance.js";
 import { dispatchPaymentNotification, drainPaymentNotifications } from "../../shared/payment-notification-outbox.mjs";
 import { queuePurpose, receiptCents, slipLabels } from "../../shared/payment-proof-ops-summary.mjs";
 import { dispatchCareBackRenewal } from "./care-back-renewal-dispatch.mjs";
@@ -294,6 +295,68 @@ function proofBindingDependencies(env, actor) {
   };
 }
 
+// The owner attests to actual receipt. Neither OCR nor a job suggestion can settle.
+async function ownerReviewPlan(env, actor, proof, item, selection) {
+  if (actor.role !== "owner") throw httpError(403, "owner_required");
+  const amount = item.evidence_amount_thb;
+  if (!item.reviewable || item.historical_backfill || item.session_binding?.duplicate_of_proof_id ||
+      !item.evidence_preview_url || !(amount > 0) || !transferTimestamp(item.paid_at))
+    throw httpError(409, "owner_evidence_incomplete");
+  const check = await inspectPaymentProof(env, proof);
+  if (!check.complete || !["clear", "insufficient_evidence"].includes(check.status) || check.matches?.length)
+    throw httpError(409, "owner_duplicate_review");
+  const deps = proofBindingDependencies(env, actor);
+  let binding = null, customer, context = {}, remaining = null, target = null;
+  if (selection) {
+    if (!["deposit","final","full"].includes(selection.payment_stage) ||
+        item.pending_member_profile || item.match_flags?.linked_member_present || item.match_flags?.linked_renewal_present ||
+        (item.line_receipt_purpose && item.line_receipt_purpose !== selection.payment_stage) ||
+        (item.payment_stage && item.payment_stage !== selection.payment_stage) ||
+        (item.recorded_purpose && item.recorded_purpose !== selection.payment_stage))
+      throw httpError(409, "owner_selection_conflict");
+    context = parseOperatorPaymentContext({session_id: selection.session_id, payment_stage: selection.payment_stage});
+    binding = await previewProofSessionBinding({proof_id:item.proof_id,...context}, actor, deps);
+    customer = binding.client_name;
+    remaining = binding.remaining_amount_thb;
+  } else {
+    const url = new URL(QUEUE_PATH, "https://admin.invalid");
+    url.searchParams.set("proof_id", item.proof_id);
+    url.searchParams.set("include_context", "1");
+    const {items} = await (await listReviewQueue(new Request(url), env, actor)).json();
+    const row = items[0];
+    if (items.length !== 1 || row.proof_record_id !== proof.id || row.payment_ref !== item.payment_ref ||
+        row.customer_display_state !== "matched" || !row.can_approve || row.owner_attention_required ||
+        row.settlement_recovery || row.pending_member_profile || row.expected_amount_thb !== amount ||
+        row.evidence_amount_thb !== amount || row.slip_category === "unresolved")
+      throw httpError(409, "owner_context_incomplete");
+    customer = row.verified_customer_display;
+    target = [row.client_record_id,row.payment_stage,row.session_id,row.package_code,row.slip_category];
+    if (row.payment_stage !== "membership") {
+      const session = await deps.loadSession(row.session_id);
+      const f = session?.fields;
+      if (!f || !row.client_record_id || f.Client?.length !== 1 || f.Client[0] !== row.client_record_id)
+        throw httpError(409, "owner_client_mismatch");
+      remaining = calculateVerifiedSessionBalance({...session,fields:{...f,amount_thb:f.amount_thb ?? f["Total Amount"]}},
+        await deps.loadPayments(row.session_id),env).remaining_amount_thb;
+    }
+  }
+  const approval = await buildApprovalContext(env, proof, item, actor, context);
+  const stage = approval.payment_stage;
+  if (!customer || !["deposit","full","final","membership"].includes(stage) ||
+      (stage === "membership" ? remaining !== null : !(remaining >= amount) || (stage !== "deposit" && remaining !== amount)) ||
+      (binding && (approval.session_id !== binding.session_id || stage !== binding.payment_stage)))
+    throw httpError(409, "owner_amount_or_target_changed");
+  const data = JSON.stringify([actor.id,proof.id,proof.fields.note,item.paid_at,target,customer,approval,binding?.snapshot,remaining]);
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(data));
+  const snapshot = Array.from(new Uint8Array(bytes), b=>b.toString(16).padStart(2,"0")).join("");
+  return {approval,binding,summary:{snapshot,customer,amount,stage,remaining,session_id:approval.session_id,
+    package_code:approval.package_code,payment_ref:approval.payment_ref,paid_at:item.paid_at,
+    model:binding?.model_name, job_date:binding?.job_date, limited_check:check.status === "insufficient_evidence"}};
+}
+
+// Coalesce double submissions within one isolate. Cross-isolate settlement
+// still belongs to Payments and the original proof / payment reference.
+const ownerInFlight = new Set();
 async function commitReview(request, env, actor) {
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object" || Array.isArray(body)) throw httpError(400, "invalid_review_request");
@@ -326,10 +389,35 @@ async function commitReview(request, env, actor) {
   if (body.action === "retry_confirmation") return json(await followthrough(env, body, { retry: true, actor }));
   if (body.action === "resolve_customer_change") return json(await resolveCustomerChange(env, body, changeDependencies(env, actor)));
 
-  const decision = safeCode(body.decision);
+  const quick = body.action === "owner_receive";
+  if (quick || body.action === "owner_preview") {
+    if (actor.role !== "owner") throw httpError(403, "owner_required");
+    if (typeof body.proof_id !== "string" || !/^[A-Za-z0-9_-]{1,120}$/.test(body.proof_id)) throw httpError(400, "proof_id_required");
+    if (!quick) {
+      const proof = await loadProof(env, body.proof_id);
+      const row = proof && safeQueueItem(proof);
+      if (!row) throw httpError(409, "owner_context_incomplete");
+      const {summary} = await ownerReviewPlan(env, actor, proof, row, body.selection);
+      return json({ok:true, summary, money_truth_changed:false});
+    }
+    if (typeof body.snapshot !== "string" || !/^[a-f0-9]{64}$/.test(body.snapshot)) throw httpError(400, "owner_snapshot_required");
+  }
+  if (!quick) return commitDecision(request,env,actor,body,false);
+  const key = body.proof_id;
+  if (ownerInFlight.has(key)) throw httpError(409,"owner_review_in_progress");
+  ownerInFlight.add(key);
+  try {
+    return await commitDecision(request,env,actor,body,true);
+  } finally {
+    ownerInFlight.delete(key);
+  }
+}
+
+async function commitDecision(request, env, actor, body, quick) {
+  const decision = quick ? "approve" : safeCode(body.decision);
   const proofId = safeText(body.proof_id, 120);
-  const reason = safeText(body.admin_reason || body.review_reason || body.reason, 600);
-  const idempotencyKey = safeText(request.headers.get("Idempotency-Key") || body.idempotency_key, 180);
+  const reason = quick ? "Owner confirmed funds received · "+body.snapshot : safeText(body.admin_reason || body.review_reason || body.reason, 600);
+  const idempotencyKey = quick ? "owner_"+body.snapshot : safeText(request.headers.get("Idempotency-Key") || body.idempotency_key, 180);
   const operatorContext = parseOperatorPaymentContext(body);
   if (!new Set(["approve", "issue", "reject"]).has(decision)) throw httpError(400, "invalid_review_decision");
   if (!proofId) throw httpError(400, "proof_id_required");
@@ -378,7 +466,19 @@ async function commitReview(request, env, actor) {
     });
   }
 
-  const approval = await buildApprovalContext(env, proof, item, actor, operatorContext);
+  let approval;
+  if (quick) {
+    const plan = await ownerReviewPlan(env, actor, proof, item, body.selection);
+    if (plan.summary.snapshot !== body.snapshot) throw httpError(409, "owner_snapshot_changed");
+    approval = plan.approval;
+    if (plan.binding) {
+      await bindProofSession({proof_id:proofId, session_id:approval.session_id, payment_stage:approval.payment_stage,
+        expected_snapshot:plan.binding.snapshot, idempotency_key:"bind_"+body.snapshot,
+        admin_reason:reason, evidence_checked:true}, actor, proofBindingDependencies(env, actor));
+    }
+  } else {
+    approval = await buildApprovalContext(env, proof, item, actor, operatorContext);
+  }
   if (approval.complete_manual_evidence) {
     await saveEvidenceCorrection(new Request(request.url, { method: "POST", headers: { "Idempotency-Key": await internalEvidenceReference(`review:${proofId}:${idempotencyKey}`) } }), env, actor, {
       proof_id: proofId, payment_ref: "", amount_thb: approval.amount_thb,
@@ -1379,3 +1479,4 @@ function memberEmailFromRedCardOrder(fields = {}) {
   const candidates = [...new Set([fields["Contact Email"], fields.email].filter(Boolean).map(normalizeEmail))];
   return candidates.length === 1 ? candidates[0] : "";
 }
+
