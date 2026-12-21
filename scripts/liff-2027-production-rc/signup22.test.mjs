@@ -276,7 +276,7 @@ test('MY STATUS: verified private level shows tier, lifecycle and expiry; public
 
 test('MY STATUS: verified membership without expiry shows an explicit unconfirmed date', async () => {
   for (const level of ['public_member', 'premium']) {
-    for (const dates of [{}, { expiresAt: 'invalid-date' }]) {
+    for (const dates of [{}, { expiresAt: 'invalid-date' }, { expiresAt: '2027-02-30' }]) {
       const c = await client({ mode: 'status', membership: { status: 200, body: {
         ok: true, data: { level, levelVerified: true, status: 'expired', ...dates }
       } } });
@@ -285,6 +285,12 @@ test('MY STATUS: verified membership without expiry shows an explicit unconfirme
       assert.doesNotMatch(c.$('#signup-plans').textContent, /ใช้งานได้ถึง/);
       assertNoPayment(c.calls);
     }
+    const dated = await client({ mode: 'status', membership: { status: 200, body: {
+      ok: true, data: { level, levelVerified: true, status: 'active', expiresAt: '2028-02-29' }
+    } } });
+    assert.match(dated.$('#signup-plans').textContent, /ใช้งานได้ถึง/);
+    assert.doesNotMatch(dated.$('#signup-plans').textContent, /ยังไม่มีวันหมดอายุที่ยืนยันได้/);
+    assertNoPayment(dated.calls);
   }
 });
 

@@ -353,7 +353,13 @@ async function myStatus(data) {
   const verified = m.levelVerified === true && Object.hasOwn(names, level);
   const world = verified && privateLevels.includes(level) ? 'private' : 'public';
   const lifecycle = String(m.status || m.lifecycle || '').trim();
-  const expiry = thaiDate(m.expiresAt || m.renewalDueAt);
+  const expiryValue = m.expiresAt || m.renewalDueAt;
+  const calendarDate = String(expiryValue || '').match(/^\d{4}-\d{2}-\d{2}(?=T|$)/)?.[0];
+  const parsedDate = calendarDate && new Date(calendarDate + 'T00:00:00Z');
+  // Date.parse can roll invalid calendar dates into the following month.
+  const validCalendarDate = !calendarDate ||
+    (Number.isFinite(parsedDate.getTime()) && parsedDate.toISOString().slice(0, 10) === calendarDate);
+  const expiry = validCalendarDate ? thaiDate(expiryValue) : '';
   if (!verified) return statusRecovery(data);
   page(5, 'สิทธิ์ที่ยืนยันแล้ว', world);
   document.querySelector('#art small').textContent = world === 'private' ? 'PRIVATE' : 'PUBLIC';
