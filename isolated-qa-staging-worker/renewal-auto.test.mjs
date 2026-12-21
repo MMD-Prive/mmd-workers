@@ -106,7 +106,9 @@ test('only eligible, current spend for one matching member produces a QA price',
     const record={...member,tier};
     for(const overrides of [{member_id:'other'},{identity:{member_linked:true,state:'ready',member_match_count:2}},
       {computed_at:'2020-01-01T00:00:00Z'},{eligible_service_spend_365d_thb:null},
-      {eligible_service_spend_365d_thb:tier==='Standard'?9999.99:19999.99},{history_backfill_status:'blocked'}]){
+      {eligible_service_spend_365d_thb:tier==='Standard'?9999.99:19999.99},{history_backfill_status:'blocked'},
+      {history_backfill_status:'incomplete'},{missing_or_unverified_amount_count:1},
+      {unresolved_history_reviews:1},{amount_anomaly_count:1},{completed_service_count:0}]){
       const res=await lookup({record,standard:tier==='Standard',overrides});
       assert.deepEqual(await res.json(),{ok:true,tier,expiresAt:member.expiresAt,simulation:true,example:null});
     }

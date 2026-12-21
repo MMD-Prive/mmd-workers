@@ -16,14 +16,23 @@ import {resolveCanonicalRenewalOffer} from '../member-pages-worker/src/renewal-o
 export async function renewalPreview(env,line,key,member) {
   if(!key || !line || !member?.expiresAt || member.simulated || member.reviewRequired) return null;
   try {
-    // No KV binding: fresh read-only history, no writes or cross-account cache.
+    // Inspect exactly the validated projection the resolver used. This request-local
+    // callback has no persistent store, no cache read and no second ledger query.
+    let complete=false;
+    const LIFF_IDENTITY_KV={async put(_key,json){
+      const p=JSON.parse(json)?.projection;
+      complete=p?.member_id===key && p.history_backfill_status==='reconciled' &&
+        Number.isSafeInteger(p.completed_service_count) && p.completed_service_count>0 &&
+        ['unresolved_history_reviews','unqueued_legacy_history_count','private_history_candidate_count',
+         'amount_anomaly_count','missing_or_unverified_amount_count'].every(k=>p[k]===0);
+    }};
     const {AIRTABLE_API_KEY,AIRTABLE_BASE_ID,AIRTABLE_HTTP,AIRTABLE_TABLE_CLIENTS,
       AIRTABLE_CLIENT_LIFECYCLE_RECONCILIATION_TABLE,MY_MMD_PRELOAD_MAX_AGE_MS}=env;
-    const result=await resolveCanonicalRenewalOffer({AIRTABLE_API_KEY,AIRTABLE_BASE_ID,AIRTABLE_HTTP,
+    const result=await resolveCanonicalRenewalOffer({LIFF_IDENTITY_KV,AIRTABLE_API_KEY,AIRTABLE_BASE_ID,AIRTABLE_HTTP,
       AIRTABLE_TABLE_CLIENTS,AIRTABLE_CLIENT_LIFECYCLE_RECONCILIATION_TABLE,MY_MMD_PRELOAD_MAX_AGE_MS},
       {liff_intent:'renew',member_exists:true,line_user_id:line,member_id:key,
        member_profile:{tier:member.tier,membership_status:member.state,membership_expires_at:member.expiresAt}});
-    if(result.status!=='ready' || result.eligibility!=='eligible' || result.package_code!==member.tier.toLowerCase())return null;
+    if(!complete || result.status!=='ready' || result.eligibility!=='eligible' || result.package_code!==member.tier.toLowerCase())return null;
     const {status,package_code,amount_thb,membership_years,membership_start_at}=result;
     return {status,package_code,amount_thb,membership_years,membership_start_at};
   } catch {return null;}
@@ -59,8 +68,10 @@ export async function composeRenewalSpend(reader,gateway) {
   const local=readFileSync(new URL('renewal-auto.mjs',import.meta.url),'utf8');
   const guard=local.slice(local.indexOf('    const quote=member.renewalPreview;'),local.indexOf('    return Response.json({ok:true,tier:member.tier'));
   if(!guard.includes('const sample='))throw Error('QA preview check missing');
-  const patched=once(once(gateway[api],"import {resolveCanonicalRenewalOffer} from '../member-pages-worker/src/renewal-offer.js';\n",''),`    const sample=await resolveCanonicalRenewalOffer({}, {liff_intent:'renew',member_exists:true,line_user_id:subject,
+  let patched=once(once(gateway[api],"import {resolveCanonicalRenewalOffer} from '../member-pages-worker/src/renewal-offer.js';\n",''),`    const sample=await resolveCanonicalRenewalOffer({}, {liff_intent:'renew',member_exists:true,line_user_id:subject,
       member_profile:{tier:member.tier,membership_status:member.state,membership_expires_at:member.expiresAt}});
 `,guard);
+  for(const [i,copy] of ["พบสมาชิกแล้ว กรุณาตรวจสอบสิทธิ์ก่อนต่ออายุ","ยังไม่พบสมาชิกที่เชื่อมกับ LINE นี้ในระบบทดสอบ","ยังยืนยันแพ็กเกจของบัญชีนี้ไม่ได้"].entries())
+    patched=once(patched,copy,i?'รอตรวจสอบยอด · '+copy:'รอตรวจสอบยอด');
   return {reader:modules,gateway:{[api]:patched}};
 }
