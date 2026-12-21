@@ -65,12 +65,40 @@ export function membershipQaSuite(){
 const json=(body,status=200)=>Response.json(body,{status,headers:{"cache-control":"private, no-store","referrer-policy":"no-referrer"}});
 // Owner-only QA copy. A reported transfer is not evidence of a slip or of funds.
 const slipReplies=Object.freeze({
- reported:"รับทราบครับ ผมขอเช็กยอดให้ก่อนนะครับ ไม่ต้องโอนซ้ำครับ",
- received:"ผมได้รับสลิปแล้วครับ ขอเวลาตรวจยอดสักครู่นะครับ ไม่ต้องโอนซ้ำครับ",
- deposit:"ผมตรวจสอบยอดมัดจำเรียบร้อยแล้วครับ ดูยอดคงเหลือใน MY MMD ได้เลยครับ",
- settled:"ผมตรวจสอบเรียบร้อยแล้วครับ งานนี้ชำระครบแล้วครับ",
  unassigned:"รบกวนเลือกงานที่ต้องการแจ้งชำระให้ผมหน่อยนะครับ ไม่ต้องโอนซ้ำครับ"
 });
+// QA-only projection. The v323 reader validates these exact fixture amounts
+// (satang, zero credit) before recording the job reference. Reject version drift.
+const fixtureVersion="391d52e9-151d-4263-a6de-e1c8f228a253";
+const fixtures={
+ A:{total:1230000,deposit:400000,paid:400000,slip:830000},
+ C:{total:2000000,deposit:600000,paid:0,slip:600000}
+};
+const baht=satang=>(satang/100).toLocaleString("th-TH")+" บาท";
+function jobView(job,state) {
+ if(state==="unassigned")return {state,answer:slipReplies.unassigned,balanceSatang:null,action:null};
+ const f=fixtures[job];
+ // Each scenario starts from the original ledger. A's deposit is already included.
+ const confirmed=state==="settled"?f.total:state==="deposit"?f.deposit:f.paid;
+ const balanceSatang=f.total-confirmed;
+ const remaining=baht(balanceSatang);
+ let answer;
+ switch(state){
+   case "due":answer="งาน "+job+" คงเหลือ "+remaining+" ครับ เลือกงานใน MY MMD เพื่อดูยอดที่ต้องชำระได้เลยครับ";break;
+   case "reported":answer="รับทราบครับ งาน "+job+" มียอดคงเหลือก่อนตรวจ "+remaining+" ผมขอเช็กยอดให้ก่อนนะครับ ไม่ต้องโอนซ้ำครับ";break;
+   case "received":answer="ผมได้รับสลิปงาน "+job+" จำนวน "+baht(f.slip)+" แล้วครับ ขอเวลาตรวจยอดสักครู่นะครับ ยอดคงเหลือก่อนตรวจ "+remaining+" ยังไม่ได้หักสลิปนี้ครับ ไม่ต้องโอนซ้ำครับ";break;
+   case "deposit":answer="ผมตรวจสอบยอดมัดจำเรียบร้อยแล้วครับ งาน "+job+" รับมัดจำ "+baht(confirmed)+" ยอดคงเหลือ "+remaining+" ดูรายละเอียดใน MY MMD ได้เลยครับ";break;
+   case "settled":answer="งาน "+job+" ผมตรวจสอบยอดรวม "+baht(confirmed)+" เรียบร้อยแล้วครับ งานนี้ชำระครบแล้ว คงเหลือ "+remaining+" ครับ";break;
+   default:throw Error("unknown QA state");
+ }
+ const action=balanceSatang>0&&(state==="due"||state==="deposit")?"ดูยอดงานจอง":null;
+ return {state,answer,balanceSatang,action};
+}
+function jobExamples(){
+ return Object.fromEntries(["A","C"].map(job=>[job,Object.fromEntries(
+   ["reported","received","deposit","settled","unassigned"].map(state=>[state,jobView(job,state)])
+ )]));
+}
 function jobReply(qaJob,reason,reportedAt) {
  // The account, typed job, reference, outcome and freshness are checked before this point.
  if(reason==="qa_job_confirmed")return qaJob==="C"?"deposit":"settled";
@@ -94,8 +122,9 @@ async function previewJob(req,actor,env,input) {
  const observedAt=Date.parse(row?.at);
  const remainingMs=30*60*1000-(now-observedAt);
  const expectedRef=qaJob==="A"?"QA#933528cbffed49dd":"QA#f81da2fd78d3c46b";
- if(!row||row.account!==(qaJob==="A"?"secondary":"primary")||row.login!=="session_verified"||row.httpStatus!==200||
-    row.refs.length!==1||row.refs[0]!==expectedRef||!Number.isFinite(observedAt)||observedAt>now||remainingMs<=0||
+ const fullC=qaJob==="C"&&row?.reason==="qa_job_confirmed"&&row.refs?.length===2&&row.refs[1]==="QA#d9fa13ad696915b2";
+ if(!row||row.workerVersion!==fixtureVersion||row.account!==(qaJob==="A"?"secondary":"primary")||row.login!=="session_verified"||row.httpStatus!==200||
+    row.refs.length!==(fullC?2:1)||row.refs[0]!==expectedRef||!Number.isFinite(observedAt)||observedAt>now||remainingMs<=0||
     !["qa_job_due","qa_job_review","qa_job_confirmed"].includes(row.reason)||
     row.outcome!==(row.reason==="qa_job_confirmed"?"pass":"observed"))
    return json({ok:false,error:"qa_job_not_proven"},409);
@@ -103,16 +132,9 @@ async function previewJob(req,actor,env,input) {
  if(reportedAt!==null&&(reportedAt<0||reportedAt>now))return json({ok:false},400);
  // Keep the pause per job until reset or stronger evidence. Never revive a CTA on a timer.
  const reportTime=text===command?reportedAt:now;
- const state=jobReply(qaJob,row.reason,reportTime);
- let answer=slipReplies[state],action=null;
- if(state==="due"){
-   const result=previewMembershipSource(command,{canReviewJobs:true});
-   if(result.choice!=="job_history"||result.message?.type!=="flex")return json({ok:false},409);
-   answer=result.message.contents.body.contents[1].text;
-   action=result.message.contents.footer.contents[0].action.label;
- }
+ const state=fullC?"settled":jobReply(qaJob,row.reason,reportTime);
  return json({ok:true,mode:"job_simulation",send_enabled:false,production_write:false,
-   qaJob,at:row.at,remainingMs,reason:row.reason,reportedAt:reportTime,state,answer,action});
+   qaJob,at:row.at,remainingMs,reason:row.reason,...(fullC?{finalConfirmed:true}:{}),reportedAt:reportTime,...jobView(qaJob,state)});
 }
 export async function handleMembershipQa(req,actor,env={}){
   if (req.headers.has("X-Kenji-QA-View")) {
@@ -126,7 +148,7 @@ export async function handleMembershipQa(req,actor,env={}){
  if(new URL(req.url).searchParams.has("view"))return readKenjiPaymentQaEvidence(req,actor,env);
  if(!actor?.id) return json({ok:false,error:"unauthorized"},401);
  if(String(actor.role||"").trim().toLowerCase()!=="owner") return json({ok:false,error:"owner_required"},403);
- if(req.method==="GET") return json({ok:true,mode:"source_preview",send_enabled:false,production_write:false,cases:membershipQaSuite(),slipExamples:slipReplies});
+ if(req.method==="GET") return json({ok:true,mode:"source_preview",send_enabled:false,production_write:false,cases:membershipQaSuite(),slipExamples:jobExamples()});
  if(req.method!=="POST") return json({ok:false,error:"method_not_allowed"},405);
  if(req.headers.get("origin")!==new URL(req.url).origin || !/^application\/json(?:;|$)/i.test(req.headers.get("content-type")||"")) return json({ok:false,error:"same_origin_json_required"},403);
  let payload;
