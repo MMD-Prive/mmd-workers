@@ -283,3 +283,19 @@ test('refresh reports an existing recovery as in progress and never releases its
  const result=await runMemberHistoryRecovery({env,store:new FakeDb(),lineUserId:LINE_ID,forceSourceRefresh:true});
  assert.equal(result.state,'in_progress');assert.equal(result.current_points_total,null);assert.equal(deletes,0);assert.equal(writes,0);
 });
+
+test("LINE IDs, timestamps and links cannot become spend or points",()=>{
+  const read = (admin_note,intent="create_session") => consoleInboxCandidate({
+    id:"recExample",createdTime:"2026-04-12T00:00:00Z",fields:{intent,admin_note,
+      payload_json:JSON.stringify({source_message_id:"6746855123456789",source_user_id:"U6335256",sent_text:"9999999 บาท"})}
+  },CLIENT_ID,LINE_ID);
+  assert.equal(read("","note_only"),null);
+  for(const note of ["งาน 2026-04-12 0812345678","งาน https://example.org/6335256","มัดจำ 8000 บาท หน้างาน 17000 บาท"]){
+    const c=read(note);
+    assert.equal(c.service_amount_thb,0);
+    assert.equal(c.detail_review_needed,true);
+    assert.equal(notePointSummary([c]).points,0);
+  }
+  assert.equal(read("งาน 25,000 บาท ref 6746855").service_amount_thb,25000);
+  assert.equal(read("งาน ฿47,500.50").service_amount_thb,47500.5);
+});

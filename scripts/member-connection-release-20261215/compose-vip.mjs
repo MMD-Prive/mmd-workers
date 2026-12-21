@@ -105,8 +105,8 @@ export function vipHome(){
       const m=data?.data||data;
       if(m?.level!=='vip'||!m.levelVerified||!m.vipTerm)return;
       const t=m.vipTerm;
-      if(t.state==='review')node.textContent='VIP · รอตรวจสอบวันหมดอายุและคะแนน';
-      else if(t.state==='expired')node.textContent='สิทธิ์ VIP สิ้นสุดแล้ว คะแนนสะสมเดิมยังอยู่ตามอายุคะแนน';
+      if(t.state==='review')node.textContent='VIP · รอตรวจสอบระยะเวลาสถานะและคะแนน';
+      else if(t.state==='expired')node.textContent='สถานะ VIP สิ้นสุดแล้ว คะแนนสะสมเดิมยังอยู่ตามอายุคะแนน';
       else if(t.state==='active'&&t.matchingBonus===1200&&Number.isSafeInteger(t.matchingScore)){
         const date=new Intl.DateTimeFormat('th-TH',{dateStyle:'medium',timeZone:'Asia/Bangkok'}).format(new Date(t.expiresAt));
         node.textContent=[7,30].includes(t.reminderDays)?
@@ -130,14 +130,8 @@ export function compose(api,home){
     '    const summary=pointsSummaryFromDashboard(asObject(result.payload.data));\n'+
     '    baseMembership.vipTerm=identityRecoveryState!=="linked" ? {state:"review",expiresAt:null,reminderDays:null} : await readVipTerm(env,sessionSnapshot,baseMembership,summary.confirmedBalance);\n'+
     '  }',2);
-  api=edit(api,'const fixedExpiry = fixedTierExpiry(membership);',
-    'const fixedExpiry = membership.level==="vip" ? null : fixedTierExpiry(membership);\n'+
-    '  if(membership.vipTerm){\n'+
-    '    expiry=membership.vipTerm.expiresAt;\n'+
-    '    lifecycle=membership.vipTerm.state==="review"?"checking":membership.vipTerm.state;\n'+
-    '    membership.status=lifecycle;\n'+
-    '    if(lifecycle!=="active")membership.access="restricted";\n'+
-    '  }');
+  // Keep vipTerm in the response for reminders only. Deploy fixed-tier-expiry.js with this API.
+  api=edit(api,'const fixedExpiry = fixedTierExpiry(membership);','const fixedExpiry = session?.memberExists === true && !session.readGraceOnly && !identityLookupUnavailable ? fixedTierExpiry({ ...membership, renewalDueAt: expiry }) : null;');
   api+="\n"+productionReader();
   home=edit(home,"function onHome(){","function onHome(){\n  ("+vipHome.toString()+")();");
   home=edit(home,"html=wire(html,priv)","if(priv && url.pathname===home)html=html.replace('%%POINTS%%',"+
