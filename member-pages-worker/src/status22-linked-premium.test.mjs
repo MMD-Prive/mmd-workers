@@ -22,7 +22,7 @@ async function run(change = () => {}) {
     AIRTABLE_API_KEY:'fixture',AIRTABLE_BASE_ID:'fixture',AIRTABLE_HTTP:{fetch:async req=>{
       assert.equal(req.method,'GET');
       const rows=records.shift();
-      return rows ? Response.json({records:rows}) : new Response(null,{status:503});
+      return rows ? Response.json({records:rows,offset:rows.offset}) : new Response(null,{status:503});
     }}};
   const request = new Request('https://example.test/api/member/app/membership',{headers:{cookie:'__Host-mmd_liff_session=fixture'}});
   return (await applyMyMmdFastTrustResponse(request,Response.json(data),env)).json();
@@ -54,3 +54,34 @@ for (const [name,change] of Object.entries({
   grace:({session})=>session.read_grace_only=true,
   invalidIdentity:({session})=>session.identity_key='invalid'
 })) test('withhold linked Premium: '+name,async()=>assert.notEqual((await run(change)).level,'premium'));
+
+function repeatedImports({records}) {
+  const [first] = records[0];
+  records[0].push(structuredClone(first), structuredClone(first));
+}
+
+test('three OA imports of the same LINE and client retain one linked Premium term', async () => {
+  const result = await run(repeatedImports);
+  assert.equal(result.level, 'premium');
+  assert.equal(result.levelVerified, true);
+  assert.equal(result.expiresAt, '2099-10-22');
+  assert.equal(result.access, 'checking');
+});
+
+for (const [name, mutate] of Object.entries({
+  'different client': fields => fields['Canonical Client'] = ['rec' + 'D'.repeat(14)],
+  'missing client': fields => delete fields['Canonical Client'],
+  'multiple clients': fields => fields['Canonical Client'].push('rec' + 'D'.repeat(14)),
+  'different LINE': fields => fields['LINE User ID'] = 'U' + 'b'.repeat(32),
+  'missing LINE': fields => delete fields['LINE User ID'],
+  'query limit reached': (_, rows) => { while (rows.length < 20) rows.push(structuredClone(rows[0])); },
+  'incomplete page': (_, rows) => rows.offset = 'next-page',
+})) test('repeated imports stay pending on ' + name, async () => {
+  const result = await run(input => {
+    repeatedImports(input);
+    mutate(input.records[0][1].fields, input.records[0]);
+  });
+  assert.notEqual(result.level, 'premium');
+  assert.notEqual(result.levelVerified, true);
+  assert.ok(!result.expiresAt);
+});
