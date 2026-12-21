@@ -11,3 +11,7 @@ required = ["ADMIN_LOGIN_CREDENTIAL", "ADMIN_SESSION_SECRET"]
 [[services]]
 binding = "AIRTABLE_HTTP"
 service = "mmd-money-control-3372-fixtures"
+
+[[kv_namespaces]]
+binding = "QA_RUNS"
+id = "111412fcb616498bbd7083d93eeaf764"
