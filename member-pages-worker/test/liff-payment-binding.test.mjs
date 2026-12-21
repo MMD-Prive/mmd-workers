@@ -235,6 +235,18 @@ describe("LIFF payments-worker binding", () => {
     assert.equal(stored.payment_binding_status, "contract_unavailable");
   });
 
+  for (const query of ["t=one&t=two", "t=one&extra=two", "extra=one", "t="]) {
+    it(`rejects a payment destination without exactly one valid t parameter (${query})`, async () => {
+      const fx = await fixture({ upstreamUrl: `https://mmdbkk.com/sigil/pay?${query}` });
+      const response = await completeValidatedLiffPaymentIntent(fx.request, fx.guardedResponse, fx.env);
+      const payload = await response.json();
+      assert.equal(response.status, 502);
+      assert.equal(payload.error.code, "PAYMENTS_WORKER_CONTRACT_INVALID");
+      assert.equal(payload.data?.redirect_to, undefined);
+      assert.equal(fx.gateway.upserts.length, 0);
+    });
+  }
+
   it("does not bypass any foundation rejection other than the explicit contract-unavailable state", async () => {
     const fx = await fixture();
     const rejected = new Response(JSON.stringify({ ok: false, error: { code: "PAYMENT_INTENT_STALE_PACKAGE" } }), {
