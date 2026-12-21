@@ -76,7 +76,7 @@ export async function completeSummaryRows(page, table, params = {}) {
 
 export async function paymentJobSlipSummary(
   sessionId,
-  { page, sessionsTable, paymentsTable, proofsTable, env = {} },
+  { page, sessionsTable, paymentsTable, proofsTable, env = {}, separate },
 ) {
   const list = (table, params) => completeSummaryRows(page, table, params);
   if (!/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$/.test(sessionId || ""))
@@ -121,6 +121,7 @@ export async function paymentJobSlipSummary(
     ...linkedProofs,
     ...(await exactRows(list, proofsTable, "payment_ref", refs)),
   ];
+  const separated = separate ? await separate(proofs) : new Map();
   const verifiedHashes = new Set(
     proofs
       .filter((proof) =>
@@ -159,6 +160,11 @@ export async function paymentJobSlipSummary(
       continue;
     }
     unique.set(proof.id, proof);
+    const held = separated.get(proof.id);
+    if (held) {
+      if (held.direction !== "outgoing") issues.add("payment_direction_unresolved");
+      continue;
+    }
     const f = proof.fields || {};
     if (text(f.note).includes("mmd_historical_slip_backfill_v1")) continue;
     const ref = text(f.payment_ref || f.transaction_ref),
