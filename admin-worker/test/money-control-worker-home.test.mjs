@@ -371,3 +371,19 @@ test("bound pending proof shows the job and outstanding stage after reload witho
   assert.equal(elements.get("job-bind").hidden,true);
   assert.equal(calls.length,1);
 });
+
+test("separated payout images stay read-only outside receipt totals and scan requests",async()=>{
+  const separated_proofs=[{proof_id:"line_a",direction:"outgoing",payout_group:1,amount_thb:9000,model_name:"Test A",has_image:true},
+    {proof_id:"line_b",direction:"outgoing",payout_group:1,amount_thb:9000},{proof_id:"line_c",direction:"review"}];
+  for(const query of ["","?proof_id=line_a"]){
+    const {elements,calls}=await sessionUI({ok:true,items:[],separated_proofs},200,query);
+    const box=elements.get("separated-proofs");
+    assert.match(contentOf(box),/เงินออก 2 ใบ \(1 รายการ\) · รอตรวจทิศทาง 1 ใบ/);
+    assert.equal(contentOf(box).match(/9,000/g)?.length,1);
+    assert.equal(box.open,Boolean(query));
+    assert.equal(elements.get("q-list").children.length,0);
+    assert.equal(elements.get("proof-detail").hidden,true);
+    assert.doesNotMatch(contentOf(elements.get("slip-totals")),/9,000/);
+    assert.equal(calls.length,1);
+  }
+});
