@@ -276,6 +276,13 @@ async function saveEvidenceCorrection(request, env, actor, body, internalReferen
 
 function proofBindingDependencies(env, actor) {
   return {
+    referenceUnused: async ref => {
+      const value = formulaValue(ref);
+      const rows = await airtableList(env, paymentsTable(env), {
+        filterByFormula: `OR({payment_ref}='${value}',{Payment Reference}='${value}')`, maxRecords: 1,
+      });
+      return rows.length === 0;
+    },
     loadLinkedProofs: ids => exactRows((table,params) => airtableList(env,table,params), paymentProofTable(env), "RECORD_ID()", ids),
     env, loadProof: id => loadProof(env, id), loadSession: id => findSessionBySessionId(env, id),
     loadPayments: id => airtableList(env, paymentsTable(env), {filterByFormula: `{session_id}='${formulaValue(id)}'`, requireComplete: true}),
