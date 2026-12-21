@@ -1,10 +1,10 @@
 import {createHash} from 'node:crypto';
 
-// Isolated gateway v325 only. Keep #3789's primary QA route and #3790's undated review.
+// Isolated gateway v326 only. Keep #3789's primary QA route and #3790's undated review.
 const page='liff2027-rc22-qa.mjs', proof='payment-evidence.mjs';
 const hashes={
   [page]:'2d17f9223b45006c1ba501e448c6dfff4ac25ecee27422203846050e64c44e1a',
-  [proof]:'2a95a6863cbafba93541b86c1b6a54d862a0c87c0f1dc54ab4f5e7c61cab331b',
+  [proof]:'2ba5cde73970a86be7d956973afae4bbdccc4750032b9167a9b5483fba10aff3',
   'isolated-qa-staging-worker/renewal-auto.mjs':'806c4ec8329f7d876459e031c6dcde928c34841e5d1f5adb2fcca1e2c25bcb7e'
 };
 function once(s,needle,replacement){
