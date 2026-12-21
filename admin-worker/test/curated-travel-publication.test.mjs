@@ -1,0 +1,61 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { installReviewTestCoordinator } from "../public-model-review-test-coordinator.mjs";
+import { handlePublicModelApplicationReviewRequest as handle, PUBLIC_MODEL_REVIEW_FIELDS as F, PUBLIC_MODEL_ASSET_FIELDS as A } from "../src/public-model-application-review.js";
+import { handleMemberProfiles } from "../../member-pages-worker/src/member-profiles.js";
+const owner={id:"per",role:"owner",auth_method:"credential"}, origin="https://mmdbkk.com";
+const id="pma_jb_"+"a".repeat(32), model="rec12345678901234", asset="pmua_jb_"+"d".repeat(32);
+const transfer="jbc_"+"a".repeat(32), hash="b".repeat(64);
+const api=origin+"/v1/admin/model-applications/";
+function setup(){
+ const p={application_source:"job_board",job_board_transfer_id:transfer,admission_round:"R2",share_profile_consent:true,
+  shortlist_review:{presentation_id:"b".repeat(32),finalization_id:"c".repeat(32),finalized_at:"2026-12-19T02:00:00Z",photos:[{slot:1,sha256:hash}]}};
+ const f={[F.applicationId]:id,[F.nickname]:"Demo",[F.applicationType]:"public_model",[F.reviewStatus]:"accepted",[F.intakeStatus]:"approved",[F.canonicalModel]:[model],[F.payloadJson]:JSON.stringify(p)};
+ const a={[A.assetId]:asset,[A.applicationId]:id,[A.bucket]:"mmd-private-public-model-uploads",[A.objectKey]:"public-model/v1/job-board/"+transfer+"/1-"+hash+".jpg",
+  [A.kind]:"photo",[A.contentType]:"image/jpeg",[A.uploadStatus]:"attached",[A.reviewStatus]:"approved"};
+ const read=url=>Response.json({records:[{id:"recFixture",fields:String(url).includes("tblEhg3dsFzPERpNQ")?a:f}]});
+ const env=installReviewTestCoordinator({AIRTABLE_BASE_ID:"test",AIRTABLE_API_KEY:"test",AIRTABLE_HTTP:{fetch:req=>read(req.url)},
+  AIRTABLE_FETCH:async(url,init)=>{if(init.method==="PATCH")Object.assign(f,JSON.parse(init.body).fields);return read(url)}});
+ const save=(channel,extra={},actor=owner)=>handle(new Request(api+id+"/travel-publication",{method:"POST",headers:{origin},body:JSON.stringify({id,model,asset,version:"",confirm_travel:true,channel,...extra})}),env,actor);
+ const members=async()=> (await (await handleMemberProfiles(new Request(origin+"/member/api/liff/profiles"),env,{
+  readSession:async()=>({lineUserId:"test"}),readEntitlement:async()=>({source_status:"verified",fail_closed:true,capability_state:{active:["public_member"]}})})).json()).items;
+ return {save,members,f,a,env};
+}
+test("MY MMD alone works with no website permission, replay fails and withdrawal hides it",async()=>{
+ const {save,members,f,a}=setup();
+ assert.equal((await save("web")).status,409);
+ assert.equal((await save("member")).status,409);
+ const response=await save("member",{permission:"fixture"});assert.equal(response.status,200);
+ assert.equal(f[F.publicProfileApproved],false);
+ assert.equal((await members()).length,1);
+ a[A.objectKey]=a[A.objectKey].replace(hash,"e".repeat(64));assert.equal((await members()).length,0);
+ assert.equal((await save("r2")).status,409);
+ assert.equal((await save("r2",{version:(await response.json()).version})).status,200);
+ assert.equal(JSON.parse(f[F.payloadJson]).mmd_member_profile,undefined);
+});
+test("owner only, category and exact approved asset enforced",async()=>{
+ const {save,f,env}=setup();
+ assert.equal((await save("member",{},{})).status,403);
+ assert.equal((await save("member",{confirm_travel:false,permission:"ok"})).status,409);
+ assert.equal((await save("member",{asset:"wrong",permission:"ok"})).status,409);
+ const queue=async()=> (await (await handle(new Request(api+"curated-travel"),env,owner)).json()).items;
+ assert.deepEqual((await queue())[0].photos,[asset]);
+ f[F.category]="Standard";assert.equal((await queue()).length,0);
+ assert.equal((await save("member",{permission:"ok"})).status,409);
+});
+test("website and both preserve existing public approval gates",async()=>{
+ const {save,f,members}=setup();
+ Object.assign(f,{fldFm1ouEn5TlyLUo:true,fldEkwim5KmCjA4rg:["male"],fldUMJEUVK3GNmomA:true,fldsD2K6T1UGyggvp:"granted",
+ fld8M8tXWQsDpsouB:"2026-12-19T02:00:00Z",fldbI0gUNjwtIUXd2:"mmd-public-promo-consent-v1-20260922",fldB5TqIGAOvF01uj:"mmd_model",
+ fldQgqdiVPTMRfawj:["everyday_companion"],[F.approvedRoles]:["everyday_companion"],[F.bookingMode]:"curated"});
+ const result=await save("web");assert.equal(result.status,200);assert.equal(f[F.publicProfileApproved],true);assert.equal((await members()).length,0);
+ assert.equal((await save("both",{permission:"fixture",version:(await result.json()).version})).status,200);
+ assert.equal((await members()).length,1);assert.equal(f[F.publicProfileApproved],true);
+});
+test("owner page renders a valid script",async()=>{
+ const page=origin+"/internal/admin/model-applications?view=curated-travel";
+ assert.equal((await handle(new Request(page),{},{})).status,403);
+ const html=await (await handle(new Request(page),{},owner)).text();
+ assert.match(html,/Curated Travel Models/);
+ new Function(html.split("<script>")[1].split("</script>")[0]);
+});
