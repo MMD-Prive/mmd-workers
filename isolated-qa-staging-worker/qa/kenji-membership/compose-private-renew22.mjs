@@ -6,7 +6,7 @@ const pins = {
   'staging-access.mjs': '6c39be250d3450aee4cf9ce142cfc712d1a6262ca1c99d7df1ffbb0024088020',
   'isolated-qa-staging-worker/renewal-auto.mjs': '806c4ec8329f7d876459e031c6dcde928c34841e5d1f5adb2fcca1e2c25bcb7e',
   'liff2027-rc22-qa.mjs': '0fe9849d1a099f2e163e946e7dc25990b9eed2fba1fb8111c7ddc3983c392572',
-  'payment-evidence.mjs': 'cc9d3b19894f11c07e8ff2373d155c34e7ce6e391ab119635a710ff3d7370fba'
+  'payment-evidence.mjs': 'b47b3921c495c4da2e863d8c1c5f5aaea1d809df84b5570d2c647e7fb1386b53'
 };
 
 export async function privateRenewalEntry(request, env, stageAccess) {
