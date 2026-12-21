@@ -1,3 +1,6 @@
+import { readFile, writeFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
+
 // Applies only to the reviewed v638 entry. Keep server pricing and verification authoritative.
 export function composeCheckout22(source) {
   const prefix = 'var LIFF_SIGNUP22_CLIENT = ';
@@ -71,4 +74,125 @@ function checkout22(tier, amount, kind) {
     .replace("bonus ? 'secondary-action' : 'cta'", "'secondary-action'");
   if (!js.startsWith('document.addEventListener') || js.includes(off)) throw Error('bad composition');
   return source.slice(0, i) + prefix + JSON.stringify(js) + ';' + source.slice(end);
+}
+
+// Update only the checked-out Signup22 browser code in an assembled checkout
+// entry. The worker serving the APIs must already implement the signup decision.
+export function composeSignupCheckoutEligibility(source) {
+  const marker = 'var LIFF_SIGNUP22_CLIENT = ';
+  const start = source.indexOf(marker);
+  if (start < 0 || start !== source.lastIndexOf(marker)) throw Error('unexpected client count');
+  const end = source.indexOf('\n', start);
+  const original = source.slice(start + marker.length, end).trim().replace(/;$/, '');
+  let client = JSON.parse(original);
+  const replaceOnce = (before, after) => {
+    if (client.split(before).length !== 2) throw Error('signup checkout baseline changed');
+    client = client.replace(before, after);
+  };
+  replaceOnce(
+    "headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ id_token: token, liff_intent: MODE })",
+    "headers: { 'content-type': 'application/json', accept: 'application/json', ...(MODE === 'signup' ? { 'x-mmd-signup-view': 'signup22' } : {}) }, body: JSON.stringify({ id_token: token, liff_intent: MODE })",
+  );
+  replaceOnce(
+    `if (data.member_resolved === false && !data.recovery_binding && data.next_screen_key !== 'account_recovery' && !data.recovery_action && !data.account_recovery) {
+    if (world === 'public' && code === 'mmd_member' && catalog) checkout22(code, catalog.amount_thb, 'public');
+    if (world === 'private' && isPrivate(code) && privatePrices?.[code]?.duration_days > 0) checkout22(code, privatePrices[code].amount_thb, 'private');
+  }`,
+    `if (data.signup_checkout_allowed === true && data.member_resolved === false &&
+      data.next_screen_key !== 'account_recovery' && data.next_screen_key !== 'manual_review' &&
+      !data.recovery_action && !data.account_recovery && !data.review_required) {
+    if (world === 'public' && code === 'mmd_member' && catalog) checkout22(code, catalog.amount_thb, 'public');
+    else if (world === 'private' && isPrivate(code) && privatePrices?.[code]?.duration_days > 0) checkout22(code, privatePrices[code].amount_thb, 'private');
+    else signupAccountStatus();
+  } else signupAccountStatus();`,
+  );
+  replaceOnce(
+    "if (selected.data?.next_screen_key !== 'payment_start' || selected.data.member_resolved !== false) throw Error('selection');",
+    "if (selected.data?.next_screen_key !== 'payment_start' || selected.data.member_resolved !== false || selected.data.payment_summary?.package_code !== tier || selected.data.payment_summary.amount_thb !== amount) throw Error('selection');",
+  );
+  replaceOnce(
+    "kind === 'renew' ? 'renewal/purchase' : 'public-membership/purchase', { package_code: tier }",
+    "kind === 'renew' ? 'renewal/purchase' : 'public-membership/purchase', { package_code: tier, ...(kind === 'public' ? { expected_amount_thb: amount } : {}) }",
+  );
+  replaceOnce(
+    "} catch (e) { busy = false; failed(e, world) }",
+    "} catch (e) { busy = false; failed(e, world); if (MODE === 'signup') action('ดู MY STATUS', () => go('status')) }",
+  );
+  replaceOnce('async function confirmed(data, world) {', `function signupAccountStatus() {
+  item(plans, 'p', 'กรุณาตรวจสถานะบัญชีใน MY STATUS ก่อนสมัครหรือชำระเงินครับ', 'note');
+  action('ดู MY STATUS', () => go('status'));
+}
+async function confirmed(data, world) {`);
+  replaceOnce(
+    "      busy = false;\n    }\n  }\n}\nfunction summary(world)",
+    "      busy = false;\n      if (kind !== 'renew') action('ดู MY STATUS', () => go('status'));\n    }\n  }\n}\nfunction summary(world)",
+  );
+  return source.slice(0, start) + marker + JSON.stringify(client) + ';' + source.slice(end);
+}
+
+
+// Apply the browser change only to an already assembled release module.
+// Never modify the input or replace an existing output.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const v640 = process.argv[2] === "--v640";
+  const [inputFlag, input, outputFlag, output, ...extra] = process.argv.slice(v640 ? 3 : 2);
+  if (inputFlag !== "--input" || !input || outputFlag !== "--output" || !output || extra.length) {
+    throw Error("Usage: node compose-checkout22.mjs --input <existing-worker-module> --output <new-worker-module>");
+  }
+  const source = await readFile(input, "utf8");
+  await writeFile(output, v640 ? await composeV640SignupCheckout(source) : composeSignupCheckoutEligibility(source), { flag: "wx" });
+}
+
+// Build a release from the exact active Worker. Retain all independent live
+// overlays, including HIMA, the gallery and renewal, and the remaining 65 modules.
+// node compose-checkout22.mjs --v640 --input <original> --output <candidate>
+export async function composeV640SignupCheckout(source) {
+  const {createHash} = await import('node:crypto');
+  if (createHash('sha256').update(source).digest('hex') !== '03c953fecd20cbe64569a8f212fd330a5219cc141b5082ddfecbeee14b5b75ce') {
+    throw Error('Expected the approved member-pages-worker v640 entry');
+  }
+  const {fileURLToPath} = await import('node:url');
+  const root = fileURLToPath(new URL('../../member-pages-worker/src/', import.meta.url));
+  const code = await readFile(root + 'model-console-live-entrypoint.js', 'utf8');
+  const one = (s, mark) => {
+    if (s.split(mark).length !== 2) throw Error('Unexpected checkout dispatch count');
+    return s.indexOf(mark);
+  };
+  const from = one(code, '      const liffPath = ');
+  const to = one(code, "      const handler = request.method === 'GET'");
+  const dispatcher = code.slice(from, to);
+  if (!dispatcher.includes('x-mmd-signup-view') || !dispatcher.includes('isLiffSignupSession')) throw Error('Missing signup guards');
+  const entry = [
+    "import liffSignupCheckout from './liff-stable-session-binding.js';",
+    "import { isLiffSignupSession } from './liff-identity-foundation.js';",
+    "import { PUBLIC_JSON_BODY_MAX_BYTES, readBoundedJsonObject } from './bounded-json.js';",
+    "import { handlePublicMembershipPayment } from './public-membership-payment.js';",
+    "import { getPublicMembershipPackage } from '../../shared/payment-intelligence.mjs';",
+    "export async function dispatch(request, scopedEnv, ctx, path) {",
+    dispatcher,
+    "  return null;",
+    "}",
+    "export async function publicPurchase(request, env, fallback) {",
+    "  if (request.method !== 'POST') return fallback(request,env);",
+    "  const parsed = await readBoundedJsonObject(request.clone(), PUBLIC_JSON_BODY_MAX_BYTES);",
+    "  if (!parsed.ok) return Response.json({ok:false,error:{code:'INVALID_JSON'}},{status:400});",
+    "  if (getPublicMembershipPackage(parsed.value.package_code)?.package_code !== 'mmd_member') return fallback(request, env);",
+    "  return handlePublicMembershipPayment(request, env);",
+    "}",
+  ].join('\n');
+  const {build} = await import('esbuild');
+  const output = await build({
+    stdin: {contents: entry, resolveDir: root}, bundle: true, write: false,
+    format: 'iife', globalName: '__mmdSignup22', target: 'es2022', minify: true,
+    platform: 'browser', legalComments: 'inline',
+  });
+  let result = composeSignupCheckoutEligibility(source);
+  const purchase = 'if (path === PURCHASE_PATH4) return handlePurchase5(request, env);';
+  const scoped = '    return withReferenceWorker(request, env, ctx, async (scopedEnv) => {';
+  one(result, purchase);
+  one(result, scoped);
+  if (result.includes('__mmdSignup22')) throw Error('Existing checkout module');
+  result = result.replace(purchase, 'if (path === PURCHASE_PATH4) return __mmdSignup22.publicPurchase(request, env, handlePurchase5);');
+  result = result.replace(scoped, scoped + '\n      const signup22Response = await __mmdSignup22.dispatch(request, scopedEnv, ctx, path);\n      if (signup22Response) return signup22Response;');
+  return output.outputFiles[0].text + '\n' + result;
 }

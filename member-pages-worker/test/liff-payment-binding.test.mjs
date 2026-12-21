@@ -1,3 +1,4 @@
+import { signupPaymentMutationFixture } from "./fixtures/signup-payment-mutation.mjs";
 import { withSpend } from "./fixtures/renewal-spend.mjs";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
@@ -22,8 +23,17 @@ class MemoryGatewayStore {
   }
   async recordDecision() {}
   async loadScreen() { return null; }
-  async resolvePackage() { return null; }
+  async resolvePackage() { return testSignupPackage(); }
+  async recordSignupPaymentBridge(bridge) { this.bridge = bridge; }
   async hasHallAudienceInventory() { return false; }
+  async resolveMembershipReview() {
+    return { membership_review: { exists: false, state: "none", authoritative: true }, source_state: "none" };
+  }
+}
+
+function testSignupPackage() {
+  return { package_code: "premium", pricing_lane: "premium_2999", amount_thb: 2999,
+    duration_days: 730, requires_manual_review: false };
 }
 
 function paymentsWorker(payload, status = 200) {
@@ -71,11 +81,12 @@ async function fixture({ upstreamUrl = "https://mmdbkk.com/sigil/pay?t=signed_to
     member_exists: !signup,
     line_user_id: "U1234567890abcdef1234567890abcdef",
     member_profile: { tier: "Premium", membership_expires_at: expire },
-    selected_package: {
-      package_code: "premium",
-      amount_thb: signup ? 2999 : 2500,
-      requires_manual_review: false,
-    },
+    ...(signup ? { hall_audience_context: "unknown", pricing_lane: "premium_2999", hype_decision_status: "decided" } : {}),
+    selected_package: signup ? {
+      ...testSignupPackage(),
+      context: { liff_intent: "signup", hall_audience_context: "unknown", pricing_lane: "premium_2999",
+        hype_decision_status: "decided", model_visibility_mode: "hold_until_selected", promo_code: null, package_code: "premium" },
+    } : { package_code: "premium", amount_thb: 2500, requires_manual_review: false },
     payment_binding_status: "contract_unavailable",
     route_after_liff: null,
     next_screen_key: "payment_unavailable",
@@ -85,7 +96,13 @@ async function fixture({ upstreamUrl = "https://mmdbkk.com/sigil/pay?t=signed_to
     LIFF_SESSION_SECRET: secret,
     LIFF_IDENTITY_KV: kv,
     LIFF_GATEWAY_STORE: gateway,
+    CUSTOMER_REQUEST_MUTATION: signupPaymentMutationFixture().binding,
     PAYMENTS_WORKER: payment,
+    AIRTABLE_BASE_ID: "fixture-base",
+    AIRTABLE_API_KEY: "fixture-key",
+    AIRTABLE_HTTP: { fetch: async () => Response.json({ records: [] }) },
+    MEMBER_STATUS_RESOLVER_SECRET: "fixture-member-status-resolver-123456",
+    MEMBER_STATUS_RESOLVER: { fetch: async () => Response.json({ ok: true, data: { member_exists: false } }) },
     RENEWAL_OFFER_RESOLVER: {
       async resolve() {
         return {
@@ -217,6 +234,18 @@ describe("LIFF payments-worker binding", () => {
     const stored = JSON.parse(fx.kv.map.get(fx.key));
     assert.equal(stored.payment_binding_status, "contract_unavailable");
   });
+
+  for (const query of ["t=one&t=two", "t=one&extra=two", "extra=one", "t="]) {
+    it(`rejects a payment destination without exactly one valid t parameter (${query})`, async () => {
+      const fx = await fixture({ upstreamUrl: `https://mmdbkk.com/sigil/pay?${query}` });
+      const response = await completeValidatedLiffPaymentIntent(fx.request, fx.guardedResponse, fx.env);
+      const payload = await response.json();
+      assert.equal(response.status, 502);
+      assert.equal(payload.error.code, "PAYMENTS_WORKER_CONTRACT_INVALID");
+      assert.equal(payload.data?.redirect_to, undefined);
+      assert.equal(fx.gateway.upserts.length, 0);
+    });
+  }
 
   it("does not bypass any foundation rejection other than the explicit contract-unavailable state", async () => {
     const fx = await fixture();

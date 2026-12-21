@@ -315,7 +315,7 @@ function withIdentityRecovery(membership, state) {
   return { ...membership, identity_recovery: { state } };
 }
 
-export async function rememberMemberPaymentSnapshot(request, env = {}, input = {}, expectedSession = null) {
+export async function rememberMemberPaymentSnapshot(request, env = {}, input = {}, expectedSession = null, expectedSignupSession = null) {
   const state = await loadMemberAppSessionState(request, env);
   if (!state?.store?.put) return false;
   if (expectedSession && (state.session.read_grace_only === true
@@ -324,6 +324,12 @@ export async function rememberMemberPaymentSnapshot(request, env = {}, input = {
     || state.session.member_profile?.tier !== expectedSession.memberProfile?.tier
     || state.session.member_profile?.membership_status !== expectedSession.memberProfile?.membership_status
     || state.session.member_profile?.membership_expires_at !== expectedSession.memberProfile?.membership_expires_at)) return false;
+  if (expectedSignupSession && (state.session.read_grace_only || state.session.superseded_at
+    || state.lineUserId !== expectedSignupSession.line_user_id
+    || state.session.session_id !== expectedSignupSession.session_id
+    || state.session.rotation !== expectedSignupSession.rotation
+    || state.session.liff_intent !== "signup" || state.session.member_exists !== false
+    || state.session.identity_recovery_state || state.session.payment_ref || state.session.payment_intent_session_id)) return false;
   const paymentUrl = canonicalMemberPaymentUrl(input.customerPaymentUrl || input.customer_payment_url);
   const paymentRef = asString(input.paymentRef || input.payment_ref, 220);
   const sessionId = asString(input.sessionId || input.session_id, 220);
@@ -508,7 +514,7 @@ function sameAirtableTable(left, right) {
   return String(left || "").trim().toLowerCase() === String(right || "").trim().toLowerCase();
 }
 
-async function listExactLineAirtableRecords(env = {}, table = "", filterByFormula = "") {
+async function listExactLineAirtableRecords(env = {}, table = "", filterByFormula = "", identity = null) {
   const apiKey = String(env.AIRTABLE_API_KEY || "").trim();
   const baseId = String(env.AIRTABLE_BASE_ID || "").trim();
   if (!apiKey || !baseId || !table || !filterByFormula) return { state: "unavailable", records: [] };
@@ -532,14 +538,17 @@ async function listExactLineAirtableRecords(env = {}, table = "", filterByFormul
         ? await env.AIRTABLE_HTTP.fetch(new Request(url.toString(), init))
         : await fetch(url.toString(), init);
       const payload = await response.json().catch(() => null);
-      if (!response.ok || !payload || !Array.isArray(payload.records)) {
+      if (!response.ok || !payload || !Array.isArray(payload.records)
+        || (Object.hasOwn(payload, "offset") && (typeof payload.offset !== "string" || !payload.offset.trim()))) {
         return { state: "unavailable", records };
       }
+      if (identity && payload.records.some(record => typeof record?.id !== "string" || !record.id.trim()
+        || record.fields?.[identity.field] !== identity.subject)) return { state: "unavailable", records };
       records.push(...payload.records);
       offset = asString(payload.offset, 512);
       if (!offset) break;
     }
-    return { state: "resolved", records };
+    return { state: offset ? "unavailable" : "resolved", records };
   } catch {
     return { state: "unavailable", records };
   } finally {
@@ -551,18 +560,20 @@ async function listExactLineAirtableRecords(env = {}, table = "", filterByFormul
 // show a verified LINE identity as a genuine new customer. The older staging
 // table remains display/history evidence only; an outage there cannot turn a
 // resolved canonical negative lookup into an indefinite signup block.
-async function readLegacyDisplayResult(env = {}, lineUserId = "") {
+async function readLegacyDisplayResult(env = {}, lineUserId = "", { strictIdentityRecords = false } = {}) {
   if (!/^U[a-f0-9]{32}$/i.test(lineUserId)) {
     return { identityState: "unavailable", historyState: "unavailable", canonicalClientKnown: false, display: null };
   }
 
   const canonicalSource = resolveFastTrustAirtableSource(env);
   const canonicalFormula = fastTrustLineFormula(lineUserId, canonicalSource);
-  const canonical = await listExactLineAirtableRecords(env, canonicalSource.table, canonicalFormula);
+  const canonicalIdentity = strictIdentityRecords ? { field: canonicalSource.lineUserIdField, subject: lineUserId } : null;
+  const canonical = await listExactLineAirtableRecords(env, canonicalSource.table, canonicalFormula, canonicalIdentity);
   const legacyTable = legacyStagingTable(env);
   const legacy = sameAirtableTable(canonicalSource.table, legacyTable)
     ? canonical
-    : await listExactLineAirtableRecords(env, legacyTable, `{line_user_id}=${formulaString(lineUserId)}`);
+    : await listExactLineAirtableRecords(env, legacyTable, `{line_user_id}=${formulaString(lineUserId)}`,
+      strictIdentityRecords ? { field: "line_user_id", subject: lineUserId } : null);
   const canonicalDisplay = sourceUsesLegacyFields(canonicalSource)
     ? displayFromRecords(canonical.records, selectLegacySignal, "line_ofc_legacy_display_only", canonicalSource)
     : displayFromRecords(canonical.records, selectCanonicalDisplaySignal, "line_ofc_canonical_display_only", canonicalSource);
@@ -574,8 +585,26 @@ async function readLegacyDisplayResult(env = {}, lineUserId = "") {
     identityState: canonical.state,
     historyState: legacy.state,
     canonicalClientKnown: canonical.records.some((record) => fastTrustHasCanonicalClient(record, canonicalSource)),
+    canonicalAmbiguous: canonical.records.length > 1,
+    legacyDisplay,
     display: canonicalDisplay || legacyDisplay,
   };
+}
+
+// Checkout requires an affirmative clearance from the account and recovery
+// records. A display fallback or failed read cannot establish a new account.
+export async function hasNoPriorSignupIdentity(env, lineUserId) {
+  if (!/^U[a-f0-9]{32}$/i.test(lineUserId)) return false;
+  const mergeTable = String(env.AIRTABLE_TABLE_IDENTITY_MERGE_REQUESTS || IDENTITY_MERGE_REQUESTS_TABLE).trim();
+  const [legacy, merges] = await Promise.all([
+    readLegacyDisplayResult(env, lineUserId, { strictIdentityRecords: true }),
+    listExactLineAirtableRecords(env, mergeTable, `{line_user_id}=${formulaString(lineUserId)}`),
+  ]);
+  return legacy.identityState === "resolved" && legacy.historyState === "resolved"
+    && !legacy.canonicalAmbiguous
+    && !legacyIndicatesPriorMembership(legacy.display, legacy.canonicalClientKnown)
+    && !legacyIndicatesPriorMembership(legacy.legacyDisplay)
+    && merges.state === "resolved" && merges.records.length === 0;
 }
 
 function identityFromProfile(profile) {

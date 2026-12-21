@@ -169,11 +169,56 @@ class AirtableLiffGatewayStore {
     return { record_id: result.records[0].id };
   }
 
-  async resolveMembershipReview(lineUserId) {
+  async recordSignupPaymentBridge({ recordId, liffSessionId, lineUserId, paymentSessionId, packageCode, amountThb }) {
+    if (!recordId || !liffSessionId || !lineSubject(lineUserId) || !paymentSessionId
+      || !(packageCode === "mmd_member" || CORE_PACKAGE_CODES.has(packageCode)) || !(amountThb > 0)) {
+      throw new LiffGatewayStorageError("LIFF_GATEWAY_SESSION_INVALID");
+    }
+    const table = tableName(this.env, "LIFF_RENEWAL_SESSIONS");
+    const ownsRecord = record => record?.id === recordId
+      && record.fields?.line_user_id === lineUserId && record.fields?.renewal_session_id === liffSessionId;
+    const existing = await this.write("GET", table, { recordId });
+    if (!ownsRecord(existing) || existing.fields.renewal_flow_status !== "identity_linked"
+      || existing.fields.payment_intent_session_id || existing.fields.verified_at
+      || ["manual_review", "blocked"].includes(existing.fields.hype_decision_status)) {
+      throw new LiffGatewayStorageError("LIFF_SIGNUP_PAYMENT_BRIDGE_CONFLICT");
+    }
+    await this.write("PATCH", table, { recordId, body: { fields: {
+      renewal_flow_status: "renewal_pending_payment",
+      payment_intent_session_id: paymentSessionId,
+      renewal_amount_thb: amountThb,
+      ...(CORE_PACKAGE_CODES.has(packageCode) ? { requested_package: packageCode } : {}),
+    } } });
+    const confirmed = await this.write("GET", table, { recordId });
+    if (!ownsRecord(confirmed) || confirmed.fields.renewal_flow_status !== "renewal_pending_payment"
+      || confirmed.fields.verified_at || ["manual_review", "blocked"].includes(confirmed.fields.hype_decision_status)
+      || confirmed.fields.payment_intent_session_id !== paymentSessionId
+      || Number(confirmed.fields.renewal_amount_thb) !== amountThb
+      || (CORE_PACKAGE_CODES.has(packageCode) && confirmed.fields.requested_package !== packageCode)) {
+      throw new LiffGatewayStorageError("LIFF_SIGNUP_PAYMENT_BRIDGE_UNCONFIRMED");
+    }
+  }
+
+  async resolveMembershipReview(lineUserId, { forSignup = false } = {}) {
     const subject = lineSubject(lineUserId);
     if (!subject) throw new LiffGatewayStorageError("LIFF_MEMBERSHIP_REVIEW_IDENTITY_INVALID");
-    const records = await this.list(tableName(this.env, "LIFF_RENEWAL_SESSIONS"), {
-      filterByFormula: `{line_user_id}=${formulaString(subject)}`,
+    const table = tableName(this.env, "LIFF_RENEWAL_SESSIONS");
+    const identityFilter = `{line_user_id}=${formulaString(subject)}`;
+    if (forSignup) {
+      // A newer LINE login can hide an older payable or reviewed record.
+      const result = await this.write("GET", table, { query: {
+        filterByFormula: `AND(${identityFilter},NOT(AND({renewal_flow_status}='identity_linked',{identity_linked_at},NOT({payment_intent_session_id}),NOT({verified_at}),NOT(OR({hype_decision_status}='manual_review',{hype_decision_status}='blocked')))))`,
+        maxRecords: 1,
+      } });
+      if (!Array.isArray(result.records) || result.offset) {
+        throw new LiffGatewayStorageError("LIFF_MEMBERSHIP_REVIEW_MALFORMED");
+      }
+      return result.records.length
+        ? membershipReview(true, "incomplete", "prior_review_or_payment")
+        : membershipReview(false, "none", "none");
+    }
+    const records = await this.list(table, {
+      filterByFormula: identityFilter,
       maxRecords: 2,
       // Session recency is identity-link chronology. Payment/renewal
       // `verified_at` is a separate authority and must never order identity

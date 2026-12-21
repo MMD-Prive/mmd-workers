@@ -1,3 +1,7 @@
+import { getLiffGatewayStore } from "./liff-gateway-airtable.js";
+import { withSignupPaymentLease } from "./liff-signup-payment-lease.js";
+import { hasConsistentSignupPaymentState } from "./liff-payment-binding.js";
+import { canStartSignupCheckout, readSignupCheckoutSession } from "./liff-identity-foundation.js";
 import { verifyBookingMemberBinding } from "./booking-member-binding.js";
 import { RED_CARD_INTENT_PATH } from "../../shared/red-card-purchase-contract.mjs";
 import { getPublicMembershipPackage, PUBLIC_MEMBERSHIP_CATALOG } from "../../shared/payment-intelligence.mjs";
@@ -66,7 +70,7 @@ function canonicalPublicPaymentUrl(value) {
   try {
     const url = new URL(String(value || ""));
     const keys = [...url.searchParams.keys()];
-    if (url.protocol !== "https:" || url.hostname !== "mmdbkk.com" || url.pathname !== "/pay/checkout" || url.hash) return "";
+    if (url.origin !== "https://mmdbkk.com" || url.username || url.password || url.pathname !== "/pay/checkout" || url.hash) return "";
     if (keys.length !== 1 || keys[0] !== "t" || !url.searchParams.get("t")) return "";
     return url.toString();
   } catch {
@@ -101,6 +105,13 @@ async function createPaymentIntent(env, { sessionId, packageItem, memberRecordId
     error.status = response.status || 502;
     throw error;
   }
+  if (packageItem.package_code === "mmd_member"
+    && (payload.session_id !== sessionId || payload.amount !== packageItem.amount_thb || !clean(payload.payment_ref, 220)
+      || !hasConsistentSignupPaymentState(payload, packageItem.package_code))) {
+    const error = new Error("PUBLIC_MEMBERSHIP_PAYMENT_QUOTE_MISMATCH");
+    error.status = 409;
+    throw error;
+  }
   const redirect = canonicalPublicPaymentUrl(payload.customer_payment_url);
   if (!redirect || payload.unified_payment_flow !== "v1") {
     const error = new Error("payments_worker_public_surface_contract_invalid");
@@ -124,12 +135,16 @@ async function handlePurchase(request, env) {
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return json({ ok: false, error: { code: "INVALID_JSON" } }, 400);
   }
-  if (Object.keys(body).some((key) => key !== "package_code")) {
+  const signupQuote = body.package_code === "mmd_member" && Object.hasOwn(body, "expected_amount_thb");
+  if (Object.keys(body).some((key) => key !== "package_code" && !(signupQuote && key === "expected_amount_thb"))) {
     return json({ ok: false, error: { code: "BROWSER_PAYMENT_AUTHORITY_REJECTED" } }, 400);
   }
 
   const packageItem = getPublicMembershipPackage(body.package_code);
   if (!packageItem) return json({ ok: false, error: { code: "PUBLIC_PACKAGE_NOT_FOUND" } }, 404);
+  if (signupQuote && body.expected_amount_thb !== packageItem.amount_thb) {
+    return json({ ok: false, error: { code: "PUBLIC_MEMBERSHIP_PAYMENT_QUOTE_MISMATCH" } }, 409);
+  }
 
   const session = await readMemberAppSession(request, env);
   if (!session?.lineUserId) {
@@ -140,7 +155,18 @@ async function handlePurchase(request, env) {
     }, 401);
   }
 
-  try {
+  const purchase = async lease => {
+    let signupSession, gatewayStore;
+    if (lease) {
+      gatewayStore = getLiffGatewayStore(env);
+      signupSession = await readSignupCheckoutSession(request, env);
+      if (typeof gatewayStore?.recordSignupPaymentBridge !== "function"
+        || !signupSession?.gateway_record_id || signupSession.line_user_id !== session.lineUserId
+        || !env.PAYMENTS_WORKER?.fetch
+        || !await canStartSignupCheckout(env, signupSession, { underLease: true })) {
+        return json({ ok: false, error: { code: "SIGNUP_ACCOUNT_CHECK_REQUIRED" } }, 409);
+      }
+    }
     let memberRecordId;
     if (packageItem.package_code === "red_card") {
       const binding = session.memberExists && !session.readGraceOnly ? await verifyBookingMemberBinding(
@@ -158,7 +184,22 @@ async function handlePurchase(request, env) {
     const previousSessionId = memberRecordId
       ? await purchaseSessionId(env, session.lineUserId, packageItem.package_code)
       : undefined;
+    if (lease) {
+      const current = await readSignupCheckoutSession(request, env);
+      if (current?.session_id !== signupSession.session_id || current.line_user_id !== signupSession.line_user_id
+        || current.rotation !== signupSession.rotation || current.read_grace_only || current.superseded_at
+        || current.member_exists !== false || current.identity_recovery_state || current.payment_ref || current.payment_intent_session_id) {
+        return json({ ok: false, error: { code: "SIGNUP_ACCOUNT_CHECK_REQUIRED" } }, 409);
+      }
+      await lease.writeStarted();
+    }
     const payment = await createPaymentIntent(env, { sessionId, packageItem, memberRecordId, previousSessionId });
+    if (lease) {
+      await gatewayStore.recordSignupPaymentBridge({
+        recordId: signupSession.gateway_record_id, liffSessionId: signupSession.session_id, lineUserId: signupSession.line_user_id,
+        paymentSessionId: payment.session_id, packageCode: packageItem.package_code, amountThb: packageItem.amount_thb,
+      });
+    }
     const remembered = await rememberMemberPaymentSnapshot(request, env, {
       payment_ref: payment.payment_ref,
       session_id: payment.session_id,
@@ -166,12 +207,13 @@ async function handlePurchase(request, env) {
       package_code: packageItem.package_code,
       amount_thb: packageItem.amount_thb,
       customer_payment_url: payment.customer_payment_url,
-    }, memberRecordId ? session : null);
+    }, memberRecordId ? session : null, signupSession);
     if (!remembered) {
       const error = new Error("PUBLIC_MEMBERSHIP_PAYMENT_STATE_PERSIST_FAILED");
       error.status = 503;
       throw error;
     }
+    if (lease) await lease.commit();
     return json({
       ok: true,
       schema: "mmd_public_membership_purchase_v1",
@@ -186,6 +228,12 @@ async function handlePurchase(request, env) {
       official_verification_required: true,
       entitlement_granted: false,
     });
+  };
+
+  try {
+    return packageItem.package_code === "mmd_member"
+      ? await withSignupPaymentLease(env, session.lineUserId, purchase)
+      : await purchase();
   } catch (error) {
     return json({
       ok: false,

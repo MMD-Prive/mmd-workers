@@ -4,6 +4,9 @@ import { directRenewal } from './direct-renewal.js';
 import {canonicalMemberLiffRedirect} from './liff-canonical-entry.js';
 import live from '../live-baseline/member-pages-worker.js';
 import {withReferenceWorker} from './liff-request-reference.js';
+import liffSignupCheckout from './liff-stable-session-binding.js';
+import {isLiffSignupSession} from './liff-identity-foundation.js';
+import {PUBLIC_JSON_BODY_MAX_BYTES,readBoundedJsonObject} from './bounded-json.js';
 import {handleDoubleMomentCheckout,isDoubleMomentCheckoutRequest} from './double-moment-checkout.js';
 import {handleMemberClientCredits,isMemberClientCreditsRequest} from './member-app-client-credits.js';
 import {handleMemberAppSessionApi} from './member-app-session.js';
@@ -55,6 +58,22 @@ export default {
       return handleMemberAppSessionApi(request,env,readMemberAppSession);
     }
     return withReferenceWorker(request,env,ctx,async scopedEnv => {
+      const liffPath = path.toLowerCase().replace(/\/{2,}/g, '/');
+      if (request.method === 'POST' && liffPath === '/member/api/liff/start'
+        && request.headers.get('x-mmd-signup-view') === 'signup22') {
+        const parsed = await readBoundedJsonObject(request.clone(), PUBLIC_JSON_BODY_MAX_BYTES);
+        const intent = parsed.ok && String(parsed.value.liff_intent ?? parsed.value.intent ?? '').trim().toLowerCase();
+        if (intent === 'signup') return liffSignupCheckout.fetch(request, scopedEnv, ctx);
+      }
+      if (request.method === 'POST' && ['/member/api/liff/package', '/member/api/liff/payment-intent'].includes(liffPath)) {
+        let signup;
+        try {
+          signup = await isLiffSignupSession(request, scopedEnv);
+        } catch {
+          return Response.json({ok:false,error:{code:'LIFF_SESSION_UNAVAILABLE'}}, {status:503});
+        }
+        if (signup) return liffSignupCheckout.fetch(request, scopedEnv, ctx);
+      }
       const handler = request.method === 'GET' && ['/member/api/liff/profile', '/api/member/app/profile', '/api/member/app/dashboard', '/api/member/app/membership'].includes(path)
         ? (await import('./runtime-index.js')).default
         : live;

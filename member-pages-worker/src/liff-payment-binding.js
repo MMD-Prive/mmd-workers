@@ -1,4 +1,5 @@
-import liffFoundation from "./liff-identity-foundation.js";
+import { withSignupPaymentLease } from "./liff-signup-payment-lease.js";
+import liffFoundation, { canStartSignupCheckout, isSelectedPackageCurrent } from "./liff-identity-foundation.js";
 import { getLiffGatewayStore } from "./liff-gateway-airtable.js";
 import { resolveCanonicalRenewalOffer } from "./renewal-offer.js";
 
@@ -88,86 +89,125 @@ export async function completeValidatedLiffPaymentIntent(request, guardedRespons
     }
   }
 
-  const canonicalStage = "membership";
-  const upstream = await callPaymentsWorker(env, {
-    session_id: String(session.session_id).trim(),
-    payment_stage: canonicalStage,
-    amount: amountThb,
-    package_code: requestedPackage,
-    notes: paymentIntentNote(session, requestedStage, renewalOffer),
-  });
-  if (!upstream.ok) {
-    return failClosed(guardedResponse, upstream.code, "Payment setup is temporarily unavailable.", upstream.status);
-  }
-
-  const payment = validateCanonicalPayment(upstream.payload, session.session_id);
-  if (session.liff_intent === "signup" && upstream.payload?.amount !== amountThb) {
-    return failClosed(guardedResponse, "LIFF_SIGNUP_PAYMENT_AMOUNT_MISMATCH", "Payment setup could not be verified safely.", 409);
-  }
-  if (!payment.ok) {
-    return failClosed(guardedResponse, "PAYMENTS_WORKER_CONTRACT_INVALID", "Payment setup is temporarily unavailable.", 502);
-  }
-
   const gatewayStore = getLiffGatewayStore(env);
   if (!gatewayStore || !String(session.gateway_record_id || "").trim()) {
     return failClosed(guardedResponse, "LIFF_GATEWAY_STORAGE_NOT_CONFIGURED", "Payment setup is temporarily unavailable.", 503);
   }
-
-  try {
-    // Airtable stores the canonical payments-worker session bridge only. The
-    // signed /sigil/pay URL is kept only in the short-lived signed LIFF session
-    // so /member/payments can resume the exact backend-issued handoff. It is not
-    // persisted in the gateway table and never becomes a second money authority.
-    await gatewayStore.upsertSession({
-      session_id: session.session_id,
-      payment_intent_session_id: payment.session_id,
-      requested_package: requestedPackage,
-      renewal_amount_thb: amountThb,
-    }, session.gateway_record_id);
-
-    session.payment_intent_session_id = payment.session_id;
-    session.payment_binding_status = "canonical_pending";
-    session.payment_ref = payment.payment_ref;
-    session.payment_stage = canonicalStage;
-    session.payment_package_code = requestedPackage;
-    session.payment_amount_thb = amountThb;
-    session.customer_payment_url = payment.customer_payment_url;
-    session.payment_intent_created_at = new Date().toISOString();
-    session.route_after_liff = CANONICAL_STATUS_ROUTE;
-    session.next_screen_key = "payment_start";
-    if (renewalOffer?.status === "ready") {
-      session.renewal_offer = {
-        package_code: renewalOffer.package_code,
-        amount_thb: amountThb,
-        price_rule: safeCode(renewalOffer.price_rule),
-        history_status: String(renewalOffer.history_status || "").slice(0, 40),
-      };
+  const signup = session.liff_intent === "signup" && ["standard", "premium"].includes(requestedPackage);
+  const signupSessionStillCurrent = async () => {
+    const current = await env.LIFF_IDENTITY_KV.get(sessionKey, "json");
+    return validRotatedSession(current) && current.session_id === session.session_id
+      && current.line_user_id === session.line_user_id && current.rotation === session.rotation
+      && current.liff_intent === "signup" && !current.read_grace_only && !current.superseded_at
+      && !current.identity_recovery_state && !current.payment_ref && !current.payment_intent_session_id;
+  };
+  const writePayment = async lease => {
+    if (lease) {
+      if (requestedStage !== "membership" || typeof gatewayStore.recordSignupPaymentBridge !== "function"
+        || !await signupSessionStillCurrent() || !await canStartSignupCheckout(env, session, { underLease: true })) {
+        return failClosed(guardedResponse, "SIGNUP_ACCOUNT_CHECK_REQUIRED", "Check your account status before making a signup payment.", 409);
+      }
+      const currentPackage = await gatewayStore.resolvePackage(requestedPackage, "signup");
+      if (!currentPackage || currentPackage.requires_manual_review || !isSelectedPackageCurrent(selected, currentPackage, session)
+        || !await signupSessionStillCurrent()) {
+        return failClosed(guardedResponse, "PAYMENT_INTENT_STALE_PACKAGE", "Select an eligible package first.", 409);
+      }
+    }
+    const canonicalStage = "membership";
+    if (lease) await lease.writeStarted();
+    const upstream = await callPaymentsWorker(env, {
+      session_id: String(session.session_id).trim(),
+      payment_stage: canonicalStage,
+      amount: amountThb,
+      package_code: requestedPackage,
+      notes: paymentIntentNote(session, requestedStage, renewalOffer),
+    });
+    if (!upstream.ok) {
+      return failClosed(guardedResponse, upstream.code, "Payment setup is temporarily unavailable.", upstream.status);
     }
 
-    const remainingSeconds = Math.ceil((Number(session.expires_at || 0) - Date.now()) / 1000);
-    const ttl = Math.min(LIFF_SESSION_TTL_SECONDS, Math.max(60, remainingSeconds));
-    await env.LIFF_IDENTITY_KV.put(sessionKey, JSON.stringify(session), { expirationTtl: ttl });
-  } catch {
-    // The payment_ref is deterministic for this LIFF session/stage in
-    // payments-worker. A retry therefore resumes the same canonical intent
-    // rather than creating a second payment.
-    return failClosed(guardedResponse, "LIFF_PAYMENT_STATE_PERSIST_FAILED", "Payment setup is temporarily unavailable.", 503);
-  }
+    const payment = validateCanonicalPayment(upstream.payload, session.session_id);
+    if (signup && !hasConsistentSignupPaymentState(upstream.payload, requestedPackage)) {
+      return failClosed(guardedResponse, "LIFF_SIGNUP_PAYMENT_STATE_MISMATCH", "Payment setup could not be verified safely.", 409);
+    }
+    if (session.liff_intent === "signup" && upstream.payload?.amount !== amountThb) {
+      return failClosed(guardedResponse, "LIFF_SIGNUP_PAYMENT_AMOUNT_MISMATCH", "Payment setup could not be verified safely.", 409);
+    }
+    if (!payment.ok) {
+      return failClosed(guardedResponse, "PAYMENTS_WORKER_CONTRACT_INVALID", "Payment setup is temporarily unavailable.", 502);
+    }
 
-  return successFromGuard(guardedResponse, guardedPayload, {
-    payment_ref: payment.payment_ref,
-    session_id: payment.session_id,
-    payment_stage: canonicalStage,
-    package_code: requestedPackage,
-    amount_thb: amountThb,
-    payment_status: "pending",
-    verification_status: "pending",
-    customer_payment_url: payment.customer_payment_url,
-    redirect_to: payment.customer_payment_url,
-    renewal_price_rule: renewalOffer?.status === "ready" ? safeCode(renewalOffer.price_rule) : "",
-    renewal_history_status: renewalOffer?.status === "ready" ? String(renewalOffer.history_status || "").slice(0, 40) : "",
-    unified_payment_flow: "v1",
-  });
+    try {
+      // Airtable stores the canonical payments-worker session bridge only. The
+      // signed /sigil/pay URL is kept only in the short-lived signed LIFF session
+      // so /member/payments can resume the exact backend-issued handoff. It is not
+      // persisted in the gateway table and never becomes a second money authority.
+      if (lease) {
+        await gatewayStore.recordSignupPaymentBridge({
+          recordId: session.gateway_record_id, liffSessionId: session.session_id, lineUserId: session.line_user_id,
+          paymentSessionId: payment.session_id, packageCode: requestedPackage, amountThb,
+        });
+        if (!await signupSessionStillCurrent()) throw Error("SIGNUP_PAYMENT_SESSION_CHANGED");
+      } else {
+        await gatewayStore.upsertSession({
+          session_id: session.session_id,
+          payment_intent_session_id: payment.session_id,
+          requested_package: requestedPackage,
+          renewal_amount_thb: amountThb,
+        }, session.gateway_record_id);
+      }
+
+      session.payment_intent_session_id = payment.session_id;
+      session.payment_binding_status = "canonical_pending";
+      session.payment_ref = payment.payment_ref;
+      session.payment_stage = canonicalStage;
+      session.payment_package_code = requestedPackage;
+      session.payment_amount_thb = amountThb;
+      session.customer_payment_url = payment.customer_payment_url;
+      session.payment_intent_created_at = new Date().toISOString();
+      session.route_after_liff = CANONICAL_STATUS_ROUTE;
+      session.next_screen_key = "payment_start";
+      if (renewalOffer?.status === "ready") {
+        session.renewal_offer = {
+          package_code: renewalOffer.package_code,
+          amount_thb: amountThb,
+          price_rule: safeCode(renewalOffer.price_rule),
+          history_status: String(renewalOffer.history_status || "").slice(0, 40),
+        };
+      }
+
+      const remainingSeconds = Math.ceil((Number(session.expires_at || 0) - Date.now()) / 1000);
+      const ttl = Math.min(LIFF_SESSION_TTL_SECONDS, Math.max(60, remainingSeconds));
+      await env.LIFF_IDENTITY_KV.put(sessionKey, JSON.stringify(session), { expirationTtl: ttl });
+    } catch {
+      // Signup retains the shared hold when the payment or its bridge could
+      // have been written. The canonical renewal retry contract is unchanged.
+      return failClosed(guardedResponse, "LIFF_PAYMENT_STATE_PERSIST_FAILED", "Payment setup is temporarily unavailable.", 503);
+    }
+
+    if (lease) await lease.commit();
+    return successFromGuard(guardedResponse, guardedPayload, {
+      payment_ref: payment.payment_ref,
+      session_id: payment.session_id,
+      payment_stage: canonicalStage,
+      package_code: requestedPackage,
+      amount_thb: amountThb,
+      payment_status: "pending",
+      verification_status: "pending",
+      customer_payment_url: payment.customer_payment_url,
+      redirect_to: payment.customer_payment_url,
+      renewal_price_rule: renewalOffer?.status === "ready" ? safeCode(renewalOffer.price_rule) : "",
+      renewal_history_status: renewalOffer?.status === "ready" ? String(renewalOffer.history_status || "").slice(0, 40) : "",
+      unified_payment_flow: "v1",
+    });
+  };
+
+  if (!signup) return writePayment();
+  try {
+    return await withSignupPaymentLease(env, session.line_user_id, writePayment);
+  } catch {
+    return failClosed(guardedResponse, "SIGNUP_ACCOUNT_CHECK_REQUIRED", "Check your account status before making a signup payment.", 409);
+  }
 }
 
 async function callPaymentsWorker(env, body) {
@@ -204,6 +244,19 @@ async function callPaymentsWorker(env, body) {
   }
 }
 
+export function hasConsistentSignupPaymentState(payload, packageCode) {
+  const expected = {
+    package_code: packageCode,
+    payment_stage: "membership",
+    status: "pending",
+    payment_status: "pending",
+    verification_status: "pending",
+    entitlement_granted: false,
+  };
+  return Object.entries(expected).every(([field, value]) => !Object.hasOwn(payload, field) || payload[field] === value)
+    && (!Object.hasOwn(payload, "grants") || (isNoGrantEnvelope(payload.grants) && Object.values(payload.grants).every(value => value === false)));
+}
+
 function validateCanonicalPayment(payload, expectedSessionId) {
   const paymentRef = safeToken(payload?.payment_ref, 220);
   const sessionId = String(payload?.session_id || "").trim();
@@ -233,7 +286,7 @@ function canonicalSigilPayUrl(value) {
       || url.password
       || url.pathname !== "/sigil/pay"
       || url.hash
-      || [...url.searchParams.keys()].some((key) => key !== "t")
+      || url.searchParams.size !== 1
       || !safeToken(url.searchParams.get("t"), 8192)) return "";
     return url.toString();
   } catch {
