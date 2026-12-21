@@ -70,13 +70,23 @@ import {projectOwnerMembershipContext} from '../../../member-pages-worker/src/ke
 
 // Offline QA comparison only. Both evidence inputs must come from a trusted
 // owner snapshot. Never derive the LINE subject from a chat name or OA URL.
-export function previewLegacyTerm({lineUserId, clients, staging, snapshot, confirmation, now=Date.now()}) {
+export function previewLegacyTerm({lineUserId, clients, staging, snapshot, confirmation, matching, now=Date.now()}) {
   if (!snapshot || !staging?.[0]?.fields || !Number.isFinite(now) || !Array.isArray(staging) || staging.length!==1 ||
       !Array.isArray(clients) || snapshot?.lineUserId!==lineUserId) return null;
   const context=projectOwnerMembershipContext({lineUserId,clients,staging,now});
   const fields=staging[0]?.fields;
-  if (!context?.start_date || context.conflict || context.level!=='unknown' ||
-      context.expire_at || snapshot.sourceHash!==fields['Source Hash']) return null;
+  if ((matching && matching.lineUserId!==lineUserId) || !context || context.conflict || snapshot.sourceHash!==fields['Source Hash']) return null;
+  const markers=[...fields['Current LINE Rename'].matchAll(/(?:^|[\s-])(SVIP|VIP|Black\s*Card)(?=$|[\s-])/gi)];
+  if (markers.length) {
+    if (markers.length!==1 || !fields['Current LINE Rename'].slice(0,markers[0].index).trim()) return null;
+    const tier=markers[0][1].replace(/\s/g,'').toUpperCase();
+    const bound=confirmation?.lineUserId===lineUserId && confirmation.sourceHash===snapshot.sourceHash &&
+      confirmation.tier===tier && confirmation.verified===true;
+    const term=bound ? specialTerm(tier,lineUserId,confirmation,matching,now) : null;
+    return {qaOnly:true,source:'oa_owner_preview',world:'private',tier,access_verified:false,
+      payment_available:false,offer:null,...(term??{state:'review',expiresAt:null,visibility:null})};
+  }
+  if (!context.start_date || context.level!=='unknown' || context.expire_at) return null;
   const nickname=fields['Current LINE Rename'];
   const tags=snapshot.tags;
   if (typeof tags!=='string' || !/(?:^|\s)#client(?:\s|$)/i.test(tags) ||
@@ -102,6 +112,59 @@ export function previewLegacyTerm({lineUserId, clients, staging, snapshot, confi
       end<=start)) return null;
   return {qaOnly:true,source:'oa_owner_preview',world:'private',tier,
     firstTaggedMonth:months[0],renewalMonths:months.slice(1),start,
+    ...(matching ? visibility(matching.earnedPoints) : {}),
     purchasedTag:p.has_purchased,expiresAt:end??null,state:!end?'review':today<=end?'active':'expired',
     access_verified:false,payment_available:false,offer:null};
+}
+
+// Ranking only, after existing Model and entitlement filters. No ledger mutations.
+function visibility(earnedPoints,bonus=0,full=false) {
+  if (!Number.isSafeInteger(earnedPoints) || earnedPoints<0) return {visibility:null};
+  const score=earnedPoints+bonus;
+  if (!Number.isSafeInteger(score)) return {visibility:null};
+  return {earnedPoints,bonus,score,visibility:full?'Full':score>=5000?'Priority Matching':
+    score>=2500?'EMs Matching':score>=1200?'GWs Matching':score>=500?'Expanded':'Basic'};
+}
+function day(value) {
+  return typeof value==='string' && /^\d{4}-\d\d-\d\d$/.test(value) &&
+    Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10)===value;
+}
+function plusSixMonths(date) {
+  const [y,m,d]=date.split('-').map(Number);
+  const last=new Date(Date.UTC(y,m+6,0)).getUTCDate();
+  return new Date(Date.UTC(y,m+5,Math.min(d,last))).toISOString().slice(0,10);
+}
+function specialTerm(tier,subject,grant,input,now) {
+  const today=new Date(now+7*3600000).toISOString().slice(0,10);
+  if (!day(grant.start) || grant.start>today || input?.lineUserId!==subject) return null;
+  // Black Card follows the existing contract. Chamber admission is always a separate owner decision.
+  if (tier==='SVIP') return {state:'owner_review',room:'The Chamber',visibility:null,expiresAt:null};
+  let end=grant.expiresAt;
+  if (tier==='VIP') {
+    if (input.historyComplete!==true || !Array.isArray(input.services)) return null;
+    const jobs=new Map();
+    for (const row of input.services) {
+      if (!row || row.lineUserId!==subject) return null;
+      if (row.kind==='membership' || row.kind==='tip') continue;
+      if (row.kind!=='service' || typeof row.completed!=='boolean' || typeof row.verified!=='boolean') return null;
+      if (!row.completed || !row.verified) continue;
+      if (!Number.isSafeInteger(row.netSatang)) return null;
+      if (row.netSatang<=0) continue;
+      if (!day(row.serviceDay) || typeof row.jobId!=='string' || !row.jobId.trim() ||
+          (jobs.has(row.jobId) && jobs.get(row.jobId)!==row.serviceDay)) return null;
+      jobs.set(row.jobId,row.serviceDay);
+    }
+    end=plusSixMonths(grant.start);
+    for (const date of [...jobs.values()].sort()) {
+      if (date>today || date>end) break;
+      if (date>=grant.start) end=plusSixMonths(date);
+    }
+  }
+  if (!day(end) || end<grant.start) return null;
+  const active=today<=end;
+  const remaining=(Date.parse(end)-Date.parse(today))/86400000;
+  const reminder=tier==='VIP' && [30,7].includes(remaining) ? remaining : null;
+  return {state:active?'active':'expired',expiresAt:end,earlyPreview:active?['EMs','GWs']:[],
+    room:active && tier==='BLACKCARD'?'The Black Room':null,reminderDays:reminder,
+    ...visibility(input.earnedPoints,active && tier==='VIP'?1200:0,active && tier==='BLACKCARD')};
 }
