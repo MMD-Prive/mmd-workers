@@ -235,6 +235,32 @@ async function renewal() {
   action('กลับหน้าหลัก', home, 'secondary-action');
 }
 function statusRecovery(data) {
+  function offerOtherLine() {
+    if (MODE !== 'status' || !/^\d+-[A-Za-z0-9_-]+$/.test(CONFIG.liffId || '')) return;
+    const link = 'https://liff.line.me/' + CONFIG.liffId + '/?intent=status&view=status22';
+    const button = action('ใช้ LINE บัญชีอื่น', async () => {
+      button.disabled = true;
+      const note = button.notice ||= item(plans, 'p', 'หน้านี้ใช้บัญชี LINE ที่เปิดอยู่ครับ ให้เปิดลิงก์ใน LINE ของบัญชีที่ต้องการ คำขอเดิมจะยังอยู่');
+      note.setAttribute('role', 'status');
+      try {
+        await navigator.clipboard.writeText(link);
+        note.textContent = 'คัดลอกลิงก์แล้วครับ วางและเปิดลิงก์ใน LINE ของบัญชีที่ต้องการ คำขอเดิมจะยังอยู่';
+        button.textContent = 'คัดลอกลิงก์อีกครั้ง';
+      } catch {
+        if (!note.isConnected) return;
+        note.textContent += ' แตะค้างเพื่อคัดลอกลิงก์ด้านล่าง';
+        const field = item(plans, 'input');
+        field.readOnly = true;
+        field.value = link;
+        field.setAttribute('aria-label', 'ลิงก์ตรวจสถานะสำหรับ LINE บัญชีอื่น');
+        field.style.width = '100%';
+        field.onclick = () => field.select();
+        button.hidden = true;
+      } finally {
+        button.disabled = false;
+      }
+    }, 'secondary-action');
+  }
   if (data?.member_resolved === false && data.identity_recovery) {
     const ref = data.identity_recovery.merge_request_id;
     const pending = data.identity_recovery.state === 'review_required' && typeof ref === 'string' && /^IMR-[A-F0-9]{20}$/.test(ref);
@@ -242,6 +268,7 @@ function statusRecovery(data) {
       : 'ยังตรวจคำขอเดิมไม่ได้ครับ กรุณาลองอีกครั้งหรือติดต่อเปอร์ในแชต LINE');
     document.querySelector('#heading').textContent = pending ? 'รอตรวจสอบบัญชีเดิม' : 'ยังตรวจสถานะไม่ได้';
     action('ตรวจสถานะอีกครั้ง', verify);
+    offerOtherLine();
     action('กลับไปที่ LINE', backToLine, 'secondary-action');
     return;
   }
@@ -305,6 +332,7 @@ function statusRecovery(data) {
       if (typeof ref !== 'string' || !/^IMR-[A-F0-9]{20}$/.test(ref)) throw Error('unconfirmed');
       page(6, 'ส่งข้อมูลให้เปอร์ตรวจแล้วครับ เลขอ้างอิง ' + ref);
       document.querySelector('#heading').textContent = 'รอตรวจสอบบัญชีเดิม';
+      offerOtherLine();
       action('กลับไปที่ LINE', backToLine);
     } catch {
       note.textContent = 'ยังยืนยันการส่งไม่ได้ครับ กรุณาติดต่อเปอร์ในแชต LINE';
