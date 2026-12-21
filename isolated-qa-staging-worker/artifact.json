@@ -41,8 +41,8 @@
   {
    "name": "booking-qa-gateway.mjs",
    "source": "booking-qa-gateway.mjs",
-   "sha256": "d4d6da420736cf13003889511ce7d2ac7d184dd111b497e6bbbb647aa0a94a00",
-   "bytes": 14863
+   "sha256": "6c49e4d2b52d32f93f64027c201fef42695bb4e0426641c3165ab48e7ca753e4",
+   "bytes": 16365
   },
   {
    "name": "booking-test-api.mjs",
@@ -494,6 +494,12 @@
    "source": "qa/care-back/care-qa-scenarios.mjs",
    "sha256": "d33cff77f96e541a756775f288da3a1073ca3f561edecdce52329a9d69c0523e",
    "bytes": 5329
+  },
+  {
+   "name": "private-picker-qa.mjs",
+   "source": "private-picker-qa.mjs",
+   "sha256": "220c6a0cb47173564504a154670bd0bbf516583aa02602932967d6e826488eed",
+   "bytes": 50340
   }
  ],
  "bindings": {
@@ -510,7 +516,8 @@
    "QA_STANDARD_READER"
   ],
   "r2": [
-   "QA_STORAGE"
+   "QA_STORAGE",
+   "QA_CURATED_FLUSH_MEDIA"
   ],
   "kv": [],
   "vars": [

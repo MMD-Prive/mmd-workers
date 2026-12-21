@@ -35,6 +35,10 @@ service = "mmd-auth-worker-staging"
 binding = "QA_STORAGE"
 bucket_name = "mmd-isolated-qa-staging"
 
+[[r2_buckets]]
+binding = "QA_CURATED_FLUSH_MEDIA"
+bucket_name = "mmd-curated-flush-fixture-staging"
+
 [[services]]
 binding = "NEXT_LV_SKIN_QA"
 service = "my-mmd-skin-qa-20261117"

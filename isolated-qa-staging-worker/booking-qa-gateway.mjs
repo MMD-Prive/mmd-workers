@@ -1,3 +1,4 @@
+import {picker} from './private-picker-qa.mjs';
 import {assets as brandAssets} from './pr23-art.mjs';
 import {curatedHeaderCss, reviewHeroAssets, sigilPaletteCss} from './next-lv-assets.mjs';
 import {kenjiCtaQa} from './kenji-cta-qa.mjs';
@@ -164,6 +165,7 @@ export default {async fetch(request,env,ctx){
  if(url.pathname.startsWith(prefix)){
   if(env.QA_ENABLED!=='true'||!env.QA_STORAGE)return json(503,{error:'qa_disabled'});
   try{
+   if(['private-picker.js','private-picker.css','api/private-profiles'].some(key=>url.pathname===prefix+key))return await picker(request,env,identity);
    const privatePage=await bookingPrivate(request,env,identity);if(privatePage)return privatePage;
    const booking=await bookingScreen(request,env,identity);if(booking)return booking;
    if(url.pathname===prefix+'api/session'){
@@ -229,6 +231,7 @@ export default {async fetch(request,env,ctx){
     element(head){head.append('<link rel="stylesheet" href="/booking-test/curated-booking-hero.css"><script defer src="/booking-test/curated-booking-hero.js"></script>',{html:true});},
    });
    if (connectedSigil) {
+    rewriter.on('head',{element(head){head.append('<link rel="stylesheet" href="/booking-test/private-picker.css"><script defer src="/booking-test/private-picker.js"></script>',{html:true});}});
     // The demo renders before LINE QA resolves. The QA runtime reveals #app
     // after it renders the verified form or the access screen.
     rewriter.on('#app', {element(app){
