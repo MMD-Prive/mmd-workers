@@ -30,6 +30,7 @@ function fixture() {
     AIRTABLE_HTTP: { async fetch(request) {
       const url = new URL(request.url);
       const [, , table, id] = decodeURIComponent(url.pathname).split("/").filter(Boolean);
+      if (table === "Payout Evidence" && request.method === "GET") return Response.json({ records: [] });
       const rows = tables[table];
       assert.ok(rows, table);
       if (request.method === "POST") {
