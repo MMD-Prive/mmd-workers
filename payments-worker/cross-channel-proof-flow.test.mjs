@@ -47,6 +47,7 @@ async function fixture({ renewal = false } = {}) {
     const url = new URL(request.url);
     assert.equal(url.hostname, "api.airtable.com");
     const [, , table, recordId] = decodeURIComponent(url.pathname).split("/").filter(Boolean);
+    if (table === "Payout Evidence" && request.method === "GET") return Response.json({ records: [] });
     const rows = records[table];
     assert.ok(rows, `unexpected table ${table}`);
     if (request.method === "GET") {

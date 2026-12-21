@@ -68,6 +68,7 @@ function makeHarness({
   memberRecord = member(),
 } = {}) {
   const tables = {
+    "Payout Evidence": [],
     "MMD — Payment Proofs": [structuredClone(proofRecord)],
     Payments: [],
     "MMD — LIFF Renewal Sessions": [structuredClone(renewalRecord)],

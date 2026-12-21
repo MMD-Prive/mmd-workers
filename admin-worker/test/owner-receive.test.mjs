@@ -133,3 +133,65 @@ test('missing shared store cannot fall back to local approval',async()=>{
   assert.equal((await f.call('owner_receive',p.summary.snapshot)).error,'owner_receipt_store_unavailable');
   assert.equal(f.payments.length,0);
 });
+
+function directionFixture(notes, extra = {}) {
+  const f = fixture(), original = f.env.AIRTABLE_HTTP.fetch;
+  const get = async (suffix="") => (await handlePaymentReviewRequest(
+    new Request("https://example.test/v1/admin/payments/review-queue"+suffix),
+    f.env, {id:"owner",role:"owner"})).json();
+  f.env.AIRTABLE_HTTP.fetch = async req => {
+    if (!decodeURIComponent(new URL(req.url).pathname).endsWith("/Payout Evidence")) return original(req);
+    assert.equal(req.method,"GET");
+    if (notes === null) return new Response("unavailable",{status:503});
+    return Response.json({records:notes.map((note,i)=>({id:"recOut"+i,fields:{
+      notes:note, amount:4000, payout_status:"payout_under_review", model_name:"Test model", ...extra,
+    }}))});
+  };
+  return {...f,get};
+}
+
+test("payout original, second upload and exact file hash stay out of receipts and cannot be approved",async()=>{
+  for(const note of ["Original proof_id: line_synthetic","(second proof line_synthetic);",
+    "Evidence SHA256 "+"a".repeat(64)]){
+    const f=directionFixture([note]);
+    f.proof.fields.note=JSON.stringify({source_type:"group",evidence_sha256:"a".repeat(64)});
+    const before=JSON.stringify(f.proof);
+    const data=await f.get("?proof_id=line_synthetic&include_context=1");
+    assert.equal(data.items.length,0);
+    assert.equal(data.separated_proofs[0].direction,"outgoing");
+    assert.equal(data.separated_proofs[0].model_name,"Test model");
+    assert.ok(!JSON.stringify(data).includes(note));
+    assert.equal((await f.call()).error,"outgoing_payout_evidence");
+    assert.equal((await f.call("owner_receive","a".repeat(64))).error,"outgoing_payout_evidence");
+    const response=await handlePaymentReviewRequest(new Request("https://example.test/v1/admin/payments/review",{
+      method:"POST", body:JSON.stringify({decision:"approve",proof_id:"line_synthetic",admin_reason:"manual test",idempotency_key:"fixture-key"}),
+    }),f.env,{id:"owner",role:"owner"});
+    assert.equal(response.status,409);
+    assert.equal((await response.json()).error,"outgoing_payout_evidence");
+    const preview=await handlePaymentReviewRequest(new Request("https://example.test/v1/admin/payments/review-queue?view=bind_session&proof_id=line_synthetic&session_id=sess_synthetic&payment_stage=deposit"),f.env,{id:"owner",role:"owner"});
+    assert.equal(preview.status,409);
+    assert.equal(JSON.stringify(f.proof),before);
+    assert.deepEqual([...f.writes,...f.payments],[]);
+  }
+});
+
+test("same amount and similar identifiers do not classify a customer receipt as payout",async()=>{
+  const f=directionFixture(["Original proof_id: line_synthetic_extra"]);
+  const result=await f.get();
+  assert.equal(result.items.length,1);
+  assert.deepEqual(result.separated_proofs,[]);
+  assert.equal((await f.call()).ok,true);
+});
+
+test("conflicting links, group evidence without direction and unavailable lookups are held, never paid",async()=>{
+  const key="Original proof_id: line_synthetic";
+  for(const [notes,extra] of [[[],{}],[[key,key],{}],[[key],{amount:3000}],[[key],{payout_status:"cancelled"}],[null,{}]]){
+    const f=directionFixture(notes,extra);
+    f.proof.fields.note=JSON.stringify({source_type:"group"});
+    const result=await f.get();
+    assert.equal(result.items.length,0);
+    assert.equal(result.separated_proofs[0].direction,notes===null?"unavailable":"review");
+    assert.match((await f.call()).error,/payment_direction/);
+    assert.deepEqual([...f.writes,...f.payments],[]);
+  }
+});

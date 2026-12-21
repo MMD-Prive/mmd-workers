@@ -29,7 +29,7 @@ test('bot precheck reads original evidence on opening and never approves, writes
  const before=JSON.stringify(f.proof), r=await handlePaymentReviewRequest(request,f.env,owner),d=await r.json();
  assert.equal(r.status,200,JSON.stringify(d)); assert.equal(d.action,'precheck_evidence'); assert.equal(d.extraction.amount_thb,6000); assert.equal(d.amount_matches_record,true);
  assert.equal(d.precheck.schema,'payment_proof_precheck_v1'); assert.equal(d.precheck.status,'clear'); assert.equal(d.evidence_changed,false); assert.equal(d.money_truth_changed,false);
- assert.equal(JSON.stringify(f.proof),before); assert.deepEqual(f.calls,['GET','/v1/extract/qr','/v1/extract/ocr','GET']);
+ assert.equal(JSON.stringify(f.proof),before); assert.deepEqual(f.calls,['GET','GET','/v1/extract/qr','/v1/extract/ocr','GET']);
 });
 test('precheck OCR failure is visible and does not fabricate a matching amount',async()=>{
  const f=await fixture(); f.env.SLIP_EXTRACTOR.fetch=async()=>Response.json({error:'fixture_unavailable'},{status:503});
