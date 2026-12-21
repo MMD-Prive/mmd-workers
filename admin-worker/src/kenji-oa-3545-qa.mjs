@@ -67,7 +67,7 @@ const json=(body,status=200)=>Response.json(body,{status,headers:{"cache-control
 const slipReplies=Object.freeze({
  unassigned:"รบกวนเลือกงานที่ต้องการแจ้งชำระให้ผมหน่อยนะครับ ไม่ต้องโอนซ้ำครับ"
 });
-// QA-only projection. The v323 reader validates these exact fixture amounts
+// A/C only. The pinned reader validates these exact fixture amounts
 // (satang, zero credit) before recording the job reference. Reject version drift.
 const fixtureVersion="391d52e9-151d-4263-a6de-e1c8f228a253";
 const fixtures={
@@ -106,11 +106,33 @@ function jobReply(qaJob,reason,reportedAt) {
  if(reportedAt!==null)return "reported";
  return "due";
 }
+const creditBVersion="e998f4c0-2600-4b8e-a0f0-7e49974eac4a";
+function previewCreditB(observation){
+ const v=observation?.amounts,at=observation?.at;
+ const remainingMs=1800000-(Date.now()-Date.parse(at));
+ if(observation?.workerVersion!==creditBVersion||observation?.account!=="primary"||
+    observation?.job!=="QA-B"||observation?.login!=="session_verified"||
+    typeof at!=="string"||!Number.isSafeInteger(remainingMs)||remainingMs<=0||remainingMs>1800000||
+    !v||v.total!==2500000||v.deposit!==500000||v.final!==650000||v.paid!==v.deposit+v.final||
+    v.creditPaid!==1000000||v.creditBonus!==350000||v.credit!==v.creditPaid+v.creditBonus||
+    v.left!==0||v.total!==v.paid+v.credit)
+   return json({ok:false,error:"qa_job_not_proven"},409);
+ const answer="งาน B ราคา "+baht(v.total)+" ชำระแล้ว "+baht(v.paid)+" ใช้เครดิต "+baht(v.credit)+
+   " (เครดิตซื้อ "+baht(v.creditPaid)+" และเครดิตโบนัส "+baht(v.creditBonus)+") ชำระครบแล้ว คงเหลือ "+baht(v.left)+" ครับ";
+ return json({ok:true,mode:"job_simulation",send_enabled:false,production_write:false,qaJob:"B",at,remainingMs,
+   reason:"qa_credit_observed",state:"settled",reportedAt:null,answer,balanceSatang:v.left,creditSatang:v.credit,action:null});
+}
 // A read-only replay of an Owner-visible QA observation, never a payment authority.
 async function previewJob(req,actor,env,input) {
  const {qaJob,text,reportedAt}=input;
- if(!["A","C"].includes(qaJob)||Object.keys(input).length!==3||
+ if(!["A","B","C"].includes(qaJob)||Object.keys(input).length!==3||
     !(reportedAt===null||Number.isSafeInteger(reportedAt)))return json({ok:false},400);
+ if(qaJob==="B"){
+   if(text!=="ตรวจเครดิตงาน B"||reportedAt!==null)return json({ok:false},400);
+   const evidence=await readKenjiPaymentQaEvidence(new Request(new URL("?view=payment-evidence",req.url)),actor,env,true);
+   if(!evidence.ok)return evidence;
+   return previewCreditB((await evidence.json()).creditJob);
+ }
  const command=qaJob==="A"?"ชำระส่วนที่เหลือ":"มัดจำงาน";
  if(![command,"ส่งสลิปแล้ว","โอนแล้ว"].includes(text))return json({ok:false},400);
  const evidence=await readKenjiPaymentQaEvidence(new Request(new URL("?view=payment-evidence",req.url)),actor,env);

@@ -266,3 +266,17 @@ test('Kenji fallback catalog distinguishes Public renewal policy from customer q
     assert.ok(!card.customer_answer.includes(rule));
   }
 });
+
+test("QA-B renders credit twice without an action and cannot display A/C examples",async t=>{
+ const env=jobEvidence({}),original=env.KENJI_PAYMENT_QA_EVIDENCE.read;
+ env.KENJI_PAYMENT_QA_EVIDENCE.read=async()=>({...await original(),creditJob:{account:"primary",login:"session_verified",job:"QA-B",workerVersion:"e998f4c0-2600-4b8e-a0f0-7e49974eac4a",at:new Date().toISOString(),amounts:{deposit:500000,final:650000,total:2500000,paid:1150000,creditPaid:1000000,creditBonus:350000,credit:1350000,left:0}}});
+ const {doc,errors}=await fixture(t,{view:"qa",env});
+ const panel=doc.getElementById("mqa-job-trial");
+ for (const label of ["B · เครดิต","ถามยอดงานนี้อีกครั้ง"]) {
+  clickText(panel,label);await until(()=>panel.querySelector(".mqa__bubble"));
+  assert.match(panel.textContent,/13,500 บาท.*คงเหลือ 0 บาท/);
+  assert.equal(panel.querySelector("a"),null);
+  assert.equal(panel.querySelector("details").hidden,true);
+ }
+ assert.deepEqual(errors,[]);
+});

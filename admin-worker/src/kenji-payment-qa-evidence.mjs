@@ -15,7 +15,7 @@ function projectResult(v){
  const {at,workerVersion,outcome,reason,httpStatus,login,account,refs}=v;
  return {at,workerVersion,outcome,reason,httpStatus,login,account,refs};
 }
-export async function readKenjiPaymentQaEvidence(request,actor,env={}){
+export async function readKenjiPaymentQaEvidence(request,actor,env={},creditOnly=false){
  if(!actor?.id)return result({ok:false,error:"unauthorized"},401);
  if(String(actor.role||"").trim().toLowerCase()!=="owner")return result({ok:false,error:"owner_required"},403);
  if(request.method!=="GET")return result({ok:false,error:"method_not_allowed"},405);
@@ -25,6 +25,13 @@ export async function readKenjiPaymentQaEvidence(request,actor,env={}){
  try{
   const data=await env.KENJI_PAYMENT_QA_EVIDENCE.read();
   if(data?.ok!==true||data.environment!=="isolated_qa"||data.source!=="server_observation"||data.paymentAuthority!==false||data.targetPages!==22||data.inventoryVerified!==false||!Array.isArray(data.rows)||data.rows.length!==ids.size||data.checkpointCount!==ids.size||new Set(data.rows.map(x=>x.id)).size!==ids.size)throw Error("invalid evidence envelope");
+  if(creditOnly===true){
+   const c=data.creditJob;
+   if(!c?.amounts||c.job!=="QA-B"||c.account!=="primary"||c.login!=="session_verified")return result({ok:false,error:"qa_job_not_proven"},409);
+   const {job,account,login,workerVersion,at}=c;
+   const {total,deposit,final,paid,creditPaid,creditBonus,credit,left}=c.amounts;
+   return result({creditJob:{job,account,login,workerVersion,at,amounts:{total,deposit,final,paid,creditPaid,creditBonus,credit,left}}});
+  }
   const rows=data.rows.map(row=>{
    if(!ids.has(row.id)||typeof row.label!=="string"||!row.label.trim()||row.label.length>100)throw Error("invalid checkpoint");
    return {id:row.id,label:row.label,result:projectResult(row.result)};

@@ -259,8 +259,8 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
     const trial = add(choose,"details");
     trial.open=true;
     trial.id="mqa-job-trial";
-    add(trial,"summary","เลือกงาน A / C · ทดสอบหลังแจ้งโอน");
-    add(trial,"p","A ใช้บัญชีที่สอง · C ใช้บัญชีหลัก · ใช้หลักฐาน QA อายุไม่ถึง 30 นาที · SEND_LOCKED · ไม่ส่ง LINE หรือบันทึกยอด","mqa__hint");
+    add(trial,"summary","เลือกงาน A / B / C · ตรวจยอดและเครดิต");
+    add(trial,"p","A ใช้บัญชีที่สอง · B และ C ใช้บัญชีหลัก · ใช้หลักฐาน QA อายุไม่ถึง 30 นาที · SEND_LOCKED · ไม่ส่ง LINE หรือบันทึกยอด","mqa__hint");
     const jobButtons = add(trial,"div",undefined,"mqa__actions");
     const stages = {due:"รอชำระ",reported:"แจ้งโอนแล้ว ยังไม่พบสลิป",received:"ได้รับสลิป รอตรวจยอด",
       deposit:"ยืนยันมัดจำแล้ว",settled:"ชำระครบแล้ว",unassigned:"ยังไม่ทราบงาน"};
@@ -270,7 +270,9 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
     const jobLog = add(trial,"div");
     jobLog.setAttribute("aria-live","polite");
     function renderReply(parent,job,data){
-      if((job!=="A"&&job!=="C")||job!==selectedJob)throw Error("กรุณาเลือกงานอีกครั้ง");
+      if((job!=="A"&&job!=="B"&&job!=="C")||job!==selectedJob)throw Error("กรุณาเลือกงานอีกครั้ง");
+      if(job==="B"&&(data.state!=="settled"||data.balanceSatang!==0||data.action!==null||
+         data.reason!=="qa_credit_observed"||data.creditSatang!==1350000))throw Error("ยังยืนยันเครดิตไม่ได้");
       const balance=data.balanceSatang;
       if(data.state==="unassigned"?balance!==null:!Number.isSafeInteger(balance)||balance<0||
         ((data.state==="settled")!==(balance===0)))throw Error("ยอด QA ไม่ตรงกับสถานะ");
@@ -313,7 +315,7 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
         if(turn!==sequence)return;
         if(data.mode!=="job_simulation"||data.qaJob!==qaJob||data.send_enabled!==false||
             data.production_write!==false||!data.answer||!Object.hasOwn(stages,data.state)||
-            (data.state==="settled"&&qaJob!=="A"&&!(qaJob==="C"&&data.finalConfirmed===true&&data.reason==="qa_job_confirmed"))||(data.state==="deposit"&&qaJob!=="C")||data.state==="unassigned")throw Error();
+            (data.state==="settled"&&qaJob!=="A"&&qaJob!=="B"&&!(qaJob==="C"&&data.finalConfirmed===true&&data.reason==="qa_job_confirmed"))||(data.state==="deposit"&&qaJob!=="C")||data.state==="unassigned")throw Error();
         const remaining = data.remainingMs - Math.max(0,Date.now()-started);
         if(!Number.isSafeInteger(data.remainingMs)||data.remainingMs>1800000||remaining<=0)throw Error();
         reports.set(qaJob,data.reportedAt);
@@ -324,7 +326,7 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
         },remaining);
         expiryTimer?.unref?.();
         jobLog.replaceChildren();
-        const command = qaJob==="A"?"ชำระส่วนที่เหลือ":"มัดจำงาน";
+        const command = qaJob==="B"?"ตรวจเครดิตงาน B":qaJob==="A"?"ชำระส่วนที่เหลือ":"มัดจำงาน";
         add(jobLog,"strong","QA-"+qaJob+" · "+(qaJob==="C"&&data.finalConfirmed?"ชำระส่วนที่เหลือ":command));
         add(jobLog,"p","Payments QA · "+stages[data.state]+" · "+new Date(data.at).toLocaleString("th-TH",{timeZone:"Asia/Bangkok"})+" น. ไทย","mqa__hint");
         add(jobLog,"p","คุณ: "+text);
@@ -344,6 +346,7 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
       }
     }
     button(jobButtons,"A · ยอดคงเหลือ",()=>jobTurn("A","ชำระส่วนที่เหลือ")).value="A";
+    button(jobButtons,"B · เครดิต",()=>jobTurn("B","ตรวจเครดิตงาน B")).value="B";
     button(jobButtons,"C · มัดจำ",()=>jobTurn("C","มัดจำงาน")).value="C";
     highlight(null);
     button(trial,"เริ่มจำลองใหม่",resetTrial);
@@ -364,7 +367,7 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
       const job=selectedJob;
       const replies=scenarios?.[job];
       const labels={reported:"แจ้งโอน",received:"พบสลิป",deposit:"ยืนยันมัดจำ",settled:"ชำระครบ",unassigned:"ไม่ระบุงาน"};
-      if(!replies||Object.keys(labels).some(key=>replies[key]?.state!==key||!replies[key]?.answer))return;
+      if(job==="B"||!replies||Object.keys(labels).some(key=>replies[key]?.state!==key||!replies[key]?.answer))return;
       exampleTitle.textContent="ดูตัวอย่าง 5 สถานะ · งาน "+job;
       for(const [key,label] of Object.entries(labels)){
         const control=button(exampleButtons,label,()=>{

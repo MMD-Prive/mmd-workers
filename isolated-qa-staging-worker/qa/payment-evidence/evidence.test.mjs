@@ -1,3 +1,4 @@
+import "./job-credit/credit.test.mjs";
 import "./job-settlement/settlement.test.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
