@@ -725,7 +725,7 @@ function enrichMembership(baseMembership, session, legacy, {
     lifecycle = "expired";
   }
 
-  const fixedExpiry = fixedTierExpiry(membership);
+  const fixedExpiry = session?.memberExists === true && !session.readGraceOnly && !identityLookupUnavailable ? fixedTierExpiry({ ...membership, renewalDueAt: expiry }) : null;
   if (fixedExpiry) {
     expiry = fixedExpiry.expiresAt;
     lifecycle = fixedExpiry.lifecycle;
