@@ -7,9 +7,26 @@ const env={QA_ENABLED:'true',MY_MMD_QA_MEMBER_SESSION:'true',QA_LIFF_ID:'2012247
 const route='/member/liff?intent=renew&view=package';
 const subject='U'+'1'.repeat(32);
 const member={tier:'Standard',state:'active',expiresAt:'2030-12-31'};
+import {renewalPreview} from './qa-renewal-read-diagnostic.mjs';
+import {spendProjection} from '../member-pages-worker/test/fixtures/renewal-spend.mjs';
+
+async function preview(record,overrides={}) {
+  const line=record.tier==='Premium'?'U'+'3'.repeat(32):subject;
+  const client_id='rec12345678901234';
+  const projection=spendProjection({client_id,member_id:'member1',computed_at:new Date().toISOString(),
+    eligible_service_spend_365d_thb:record.tier==='Premium'?20000:10000,...overrides});
+  const AIRTABLE_HTTP={async fetch(req){
+    const formula=new URL(req.url).searchParams.get('filterByFormula');
+    if(req.method!=='GET')throw Error('write');
+    if(formula.includes(line))return Response.json({records:[{id:client_id}]});
+    if(!formula.includes('client:'+client_id))throw Error('unexpected account');
+    return Response.json({records:[{fields:{projection_json:JSON.stringify(projection)}}]});
+  }};
+  return renewalPreview({AIRTABLE_HTTP,AIRTABLE_API_KEY:'fixture',AIRTABLE_BASE_ID:'fixture'},line,'member1',record);
+}
 const get=path=>autoRenewal(new Request(origin+path),env,{});
-function lookup({record=member,identity=subject,privateMember=true,standard=true,body={id_token:'fake'},source=origin}={}){
-  return autoRenewal(new Request(origin+'/qa/renewal/current',{method:'POST',headers:{Origin:source,'Content-Type':'application/json'},body:JSON.stringify(body)}),{...env,QA_STANDARD_READER:{readRenewalView:async (s,p)=>{assert.equal(s,subject);assert.equal(p,'premium');return record;}}},{
+function lookup({record=member,overrides={},identity=subject,privateMember=true,standard=true,body={id_token:'fake'},source=origin}={}){
+  return autoRenewal(new Request(origin+'/qa/renewal/current',{method:'POST',headers:{Origin:source,'Content-Type':'application/json'},body:JSON.stringify(body)}),{...env,QA_STANDARD_READER:{readRenewalView:async (s,p)=>{assert.equal(s,subject);assert.equal(p,'premium');return record && {...record,renewalPreview:await preview(record,overrides)};}}},{
     readSmallBody:r=>r.text(),verifyLineToken:async()=>({subject:identity}),
     stageAccess:async()=>({status:200,privateMember,subject,standard,premiumSubject:'premium'}),
   });
@@ -82,4 +99,32 @@ test('sample uses no login, network or stored profile and resets each scenario',
   assert.equal(await autoRenewal(new Request('https://example.org'+path),env,{}),null);
   assert.equal((await autoRenewal(new Request(origin+path),{},{})).status,404);
   assert.equal((await autoRenewal(new Request(origin+path,{method:'POST'}),env,{})).status,405);
+});
+
+test('only eligible, current spend for one matching member produces a QA price',async()=>{
+  for(const tier of ['Standard','Premium']){
+    const record={...member,tier};
+    for(const overrides of [{member_id:'other'},{identity:{member_linked:true,state:'ready',member_match_count:2}},
+      {computed_at:'2020-01-01T00:00:00Z'},{eligible_service_spend_365d_thb:null},
+      {eligible_service_spend_365d_thb:tier==='Standard'?9999.99:19999.99},{history_backfill_status:'blocked'},
+      {history_backfill_status:'incomplete'},{missing_or_unverified_amount_count:1},
+      {unresolved_history_reviews:1},{amount_anomaly_count:1},{completed_service_count:0}]){
+      const res=await lookup({record,standard:tier==='Standard',overrides});
+      assert.deepEqual(await res.json(),{ok:true,tier,expiresAt:member.expiresAt,simulation:true,example:null});
+    }
+    assert.equal(await renewalPreview({},subject,'member1',record),null);
+    assert.deepEqual(Object.keys(await preview(record)).sort(),
+      ['amount_thb','membership_start_at','membership_years','package_code','status']);
+  }
+});
+test('old reader, invalid preview and wrong tier cannot unlock a price', async()=>{
+  for(const renewalPreview of [undefined,{status:'ready',package_code:'standard',amount_thb:1000},
+    await preview({...member,tier:'Premium'})]){
+    const res=await autoRenewal(new Request(origin+'/qa/renewal/current',{method:'POST',
+      headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({id_token:'fake'})}),
+      {...env,QA_STANDARD_READER:{readRenewalView:async()=>({...member,renewalPreview})}},
+      {readSmallBody:r=>r.text(),verifyLineToken:async()=>({subject}),
+       stageAccess:async()=>({status:200,subject,privateMember:true,standard:true,premiumSubject:'premium'})});
+    assert.equal((await res.json()).example,null);
+  }
 });

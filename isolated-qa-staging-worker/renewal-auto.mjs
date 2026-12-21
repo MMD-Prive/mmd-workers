@@ -1,6 +1,5 @@
 import {renewalSkin} from '../member-pages-worker/src/direct-renewal-skin.js';
 import {finalCallStatus} from '../shared/renewal-final-call.mjs';
-import {resolveCanonicalRenewalOffer} from '../member-pages-worker/src/renewal-offer.js';
 
 const origin = 'https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev';
 const route = '/member/liff?intent=renew&view=package';
@@ -52,9 +51,9 @@ async function client(route, read) {
       return stop('ยังยืนยันบัญชี LINE สำหรับการทดสอบไม่ได้ กรุณาใช้บัญชีที่ได้รับสิทธิ์');
     status.textContent='กำลังตรวจสอบแพ็กเกจของบัญชีนี้';
     const result=await post(read,{id_token});
-    if(!result) return stop('ยังยืนยันแพ็กเกจของบัญชีนี้ไม่ได้ ระบบยังไม่ได้สร้างรายการชำระ');
+    if(!result) return stop('รอตรวจสอบยอด · ยังยืนยันแพ็กเกจของบัญชีนี้ไม่ได้ ระบบยังไม่ได้สร้างรายการชำระ');
     if(result.state==='not_linked'){
-      status.textContent='ยังไม่พบสมาชิกที่เชื่อมกับ LINE นี้ในระบบทดสอบ ลองดูขั้นตอนด้วยข้อมูลจำลองได้โดยไม่ต้องเปลี่ยนบัญชี';
+      status.textContent='รอตรวจสอบยอด · ยังไม่พบสมาชิกที่เชื่อมกับ LINE นี้ในระบบทดสอบ ลองดูขั้นตอนด้วยข้อมูลจำลองได้โดยไม่ต้องเปลี่ยนบัญชี';
       el('retry').hidden=false;
       return;
     }
@@ -62,7 +61,7 @@ async function client(route, read) {
     el('expiry').textContent=new Intl.DateTimeFormat('th-TH',{dateStyle:'medium',timeZone:'Asia/Bangkok'}).format(new Date(result.expiresAt));
     el('membership').hidden=false;
     el('care').textContent='CARE BACK 1+1 ปี และ Premium +90 วัน · รอตรวจหลักฐานสิทธิ์';
-    if(!result.example) return stop('พบสมาชิกแล้ว กรุณาตรวจสอบสิทธิ์ก่อนต่ออายุ');
+    if(!result.example) return stop('รอตรวจสอบยอด');
     status.textContent='ตัวอย่างสำหรับทดสอบเท่านั้น ไม่มีการเรียกเก็บเงิน';
     el('price').textContent=new Intl.NumberFormat('th-TH').format(result.example)+' บาท';
     el('offer').hidden=false;
@@ -183,8 +182,12 @@ export async function autoRenewal(r,env,{verifyLineToken,stageAccess,readSmallBo
     if(member.simulated || member.tier!==(access.standard?'Standard':'Premium') ||
        !['active','grace','expired'].includes(member.state)||!/^\d{4}-\d\d-\d\d$/.test(member.expiresAt)||
        new Date(member.expiresAt).toISOString().slice(0,10)!==member.expiresAt) return fail(503);
-    const sample=await resolveCanonicalRenewalOffer({}, {liff_intent:'renew',member_exists:true,line_user_id:subject,
-      member_profile:{tier:member.tier,membership_status:member.state,membership_expires_at:member.expiresAt}});
+    const quote=member.renewalPreview;
+    const sample=quote?.status==='ready' && quote.package_code===member.tier.toLowerCase() &&
+      Number.isSafeInteger(quote.amount_thb) && quote.amount_thb>0 &&
+      Number.isSafeInteger(quote.membership_years) && quote.membership_years>0 &&
+      typeof quote.membership_start_at==='string' && Number.isFinite(Date.parse(quote.membership_start_at))
+      ? quote : {status:'review_required'};
     return Response.json({ok:true,tier:member.tier,expiresAt:member.expiresAt,simulation:true,
       example:sample.status==='ready'?sample.amount_thb:null},{headers});
   } catch {return fail(503);}

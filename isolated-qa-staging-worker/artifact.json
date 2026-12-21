@@ -438,8 +438,8 @@
   {
    "name": "isolated-qa-staging-worker/renewal-auto.mjs",
    "source": "renewal-auto.mjs",
-   "bytes": 14464,
-   "sha256": "ef5312a57f918cd0e63a88b60eaf802a9f41d124516649ba027b4b2ea7a29137"
+   "bytes": 14572,
+   "sha256": "31645786336cc6b75d2a5d7de0a9b26780e1c65ca99da9d01e9f54981784a93c"
   },
   {
    "name": "member-pages-worker/src/renewal-offer.js",
