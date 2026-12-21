@@ -70,6 +70,8 @@ html body #kenjiOa3545Qa#kenjiOa3545Qa #mqa-job-trial [aria-live]:not(:empty) {m
 html body #kenjiOa3545Qa#kenjiOa3545Qa button:disabled {background:var(--mqa-soft)!important;color:var(--mqa-muted)!important;cursor:wait;opacity:1}
 html body :is(#kenjiOa3545Qa#kenjiOa3545Qa,#kenjiQaEntry#kenjiQaEntry,#kenjiQaReceipt#kenjiQaReceipt) :focus-visible {outline:3px solid var(--mqa-accent)!important;outline-offset:3px}
 html body #kenjiOa3545Qa#kenjiOa3545Qa .mqa__actions {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:10px}
+html body #kenjiOa3545Qa#kenjiOa3545Qa .mqa__joblink {display:inline-flex;align-items:center;min-height:46px;padding:0 16px;border-radius:12px;font-weight:700;background:#26372e;color:white!important;text-decoration:none}
+html body #kenjiOa3545Qa#kenjiOa3545Qa .mqa__joblink:focus-visible {outline:3px solid #bc6405;outline-offset:3px}
 html body #kenjiOa3545Qa#kenjiOa3545Qa .mqa__bubble {padding:18px;border:1px solid var(--mqa-line);border-radius:16px;background:#fff!important;margin:10px 0;box-shadow:0 4px 14px #272b3008}
 html body #kenjiOa3545Qa#kenjiOa3545Qa .mqa__bubble p {font-size:16px;white-space:pre-wrap;margin-top:8px;color:var(--mqa-ink)!important}
 html body #kenjiOa3545Qa#kenjiOa3545Qa .mqa__cta {padding:10px 12px;border:1px solid var(--mqa-line);border-radius:8px;margin-top:10px;text-align:center;font-size:16px;color:var(--mqa-ink)!important;background:var(--mqa-soft)!important;font-weight:700}
@@ -267,6 +269,21 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
     }
     const jobLog = add(trial,"div");
     jobLog.setAttribute("aria-live","polite");
+    function renderReply(parent,job,data){
+      if((job!=="A"&&job!=="C")||job!==selectedJob)throw Error("กรุณาเลือกงานอีกครั้ง");
+      const balance=data.balanceSatang;
+      if(data.state==="unassigned"?balance!==null:!Number.isSafeInteger(balance)||balance<0||
+        ((data.state==="settled")!==(balance===0)))throw Error("ยอด QA ไม่ตรงกับสถานะ");
+      const canOpen=balance>0&&(data.state==="due"||data.state==="deposit");
+      if(data.action!==(canOpen?"ดูยอดงานจอง":null))throw Error("ปุ่ม QA ไม่ตรงกับสถานะ");
+      add(parent,"p",data.answer,"mqa__bubble");
+      if(!canOpen){add(parent,"p","ไม่มีปุ่มชำระเงิน","mqa__hint");return;}
+      const link=add(parent,"a","ดูยอดงานจองใน MY MMD","mqa__joblink");
+      link.href="https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/qa/kenji-cta/resume/member/payments/job-trial/QA-"+job;
+      link.target="_blank";link.rel="noopener noreferrer";
+      add(parent,"p","เปิดรายละเอียดงาน "+job+" เฉพาะบัญชีเจ้าของงานใน MY MMD QA","mqa__hint");
+    }
+    let selectedJob=null;
     const reports = new Map();
     let sequence = 0;
     let expiryTimer;
@@ -276,14 +293,14 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
     }
     function resetTrial(){
       clearExpiry();
-      sequence++; reports.clear(); jobLog.replaceChildren(); highlight(null);
+      sequence++; selectedJob=null; examples.hidden=true; reports.clear(); jobLog.replaceChildren(); highlight(null);
       examples.open=false;exampleLog.replaceChildren();
       for(const b of jobButtons.children)b.disabled=false;
     }
     if(dialog)dialog.addEventListener("close",resetTrial);
     async function jobTurn(qaJob,text) {
       const turn = ++sequence;
-      highlight(qaJob);
+      selectedJob=qaJob;highlight(qaJob);refreshExamples();
       examples.open=false;exampleLog.replaceChildren();
       clearExpiry();
       const started = Date.now();
@@ -296,8 +313,7 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
         if(turn!==sequence)return;
         if(data.mode!=="job_simulation"||data.qaJob!==qaJob||data.send_enabled!==false||
             data.production_write!==false||!data.answer||!Object.hasOwn(stages,data.state)||
-            (data.state==="settled"&&qaJob!=="A")||(data.state==="deposit"&&qaJob!=="C")||
-            (data.state==="due"?data.action!=="ดูยอดงานจอง":data.action!==null))throw Error();
+            (data.state==="settled"&&qaJob!=="A"&&!(qaJob==="C"&&data.finalConfirmed===true&&data.reason==="qa_job_confirmed"))||(data.state==="deposit"&&qaJob!=="C")||data.state==="unassigned")throw Error();
         const remaining = data.remainingMs - Math.max(0,Date.now()-started);
         if(!Number.isSafeInteger(data.remainingMs)||data.remainingMs>1800000||remaining<=0)throw Error();
         reports.set(qaJob,data.reportedAt);
@@ -309,12 +325,11 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
         expiryTimer?.unref?.();
         jobLog.replaceChildren();
         const command = qaJob==="A"?"ชำระส่วนที่เหลือ":"มัดจำงาน";
-        add(jobLog,"strong","QA-"+qaJob+" · "+command);
-        add(jobLog,"p","สถานการณ์ QA · "+stages[data.state]+" · "+new Date(data.at).toLocaleString("th-TH",{timeZone:"Asia/Bangkok"})+" น. ไทย","mqa__hint");
+        add(jobLog,"strong","QA-"+qaJob+" · "+(qaJob==="C"&&data.finalConfirmed?"ชำระส่วนที่เหลือ":command));
+        add(jobLog,"p","Payments QA · "+stages[data.state]+" · "+new Date(data.at).toLocaleString("th-TH",{timeZone:"Asia/Bangkok"})+" น. ไทย","mqa__hint");
         add(jobLog,"p","คุณ: "+text);
-        add(jobLog,"p",data.answer,"mqa__bubble");
-        add(jobLog,"p",data.action?"ปุ่มตัวอย่าง: "+data.action:"ไม่มีปุ่มชำระเงิน");
-        if(data.action){
+        renderReply(jobLog,qaJob,data);
+        if(data.state==="due"){
           button(jobLog,"ส่งสลิปแล้ว",()=>jobTurn(qaJob,"ส่งสลิปแล้ว"));
           button(jobLog,"โอนแล้ว",()=>jobTurn(qaJob,"โอนแล้ว"));
         }
@@ -336,21 +351,28 @@ export const KENJI_OA_QA_SCRIPT = String.raw`
     // Explicit examples, kept separate from the evidence-backed view and its report history.
     const examples=add(trial,"details");
     examples.hidden=true;
-    add(examples,"summary","ลองดูตัวอย่าง 5 สถานะโดยไม่อ่านหลักฐาน");
-    add(examples,"p","ตัวอย่างข้อความเท่านั้น ไม่ใช่ผลตรวจงานและไม่นับเป็นผล LINE","mqa__hint");
+    const exampleTitle=add(examples,"summary","ตัวอย่าง 5 สถานะ");
+    add(examples,"p","จำลองจากเอกสารงาน v323 · ไม่เปลี่ยนยอดจริง · SEND_LOCKED","mqa__hint");
     const exampleButtons=add(examples,"div",undefined,"mqa__actions");
     const exampleLog=add(examples,"div");
     exampleLog.setAttribute("aria-live","polite");
-    function loadExamples(replies){
-      examples.hidden=true;
+    let scenarios=null;
+    function loadExamples(replies){scenarios=replies;refreshExamples();}
+    function refreshExamples(){
+      examples.hidden=true;examples.open=false;
       exampleButtons.replaceChildren();exampleLog.replaceChildren();
-      const labels={reported:"แจ้งโอน",received:"พบสลิป",deposit:"C · ยืนยันมัดจำ",settled:"A · ชำระครบ",unassigned:"ไม่ระบุงาน"};
-      if(!replies||Object.keys(labels).some(key=>typeof replies[key]!=="string"||!replies[key]))return;
+      const job=selectedJob;
+      const replies=scenarios?.[job];
+      const labels={reported:"แจ้งโอน",received:"พบสลิป",deposit:"ยืนยันมัดจำ",settled:"ชำระครบ",unassigned:"ไม่ระบุงาน"};
+      if(!replies||Object.keys(labels).some(key=>replies[key]?.state!==key||!replies[key]?.answer))return;
+      exampleTitle.textContent="ดูตัวอย่าง 5 สถานะ · งาน "+job;
       for(const [key,label] of Object.entries(labels)){
-        button(exampleButtons,label,()=>{
+        const control=button(exampleButtons,label,()=>{
+          if(job!==selectedJob)return;
+          for(const b of exampleButtons.children)b.setAttribute("aria-pressed",String(b===control));
           exampleLog.replaceChildren();
-          add(exampleLog,"strong","ตัวอย่าง · "+stages[key]);
-          add(exampleLog,"p",replies[key],"mqa__bubble");
+          add(exampleLog,"strong","ตัวอย่าง QA-"+job+" · "+stages[key]);
+          try{renderReply(exampleLog,job,replies[key]);}catch{exampleLog.replaceChildren();add(exampleLog,"p","ยังตรวจยอดตัวอย่างไม่ได้");}
         });
       }
       examples.hidden=false;

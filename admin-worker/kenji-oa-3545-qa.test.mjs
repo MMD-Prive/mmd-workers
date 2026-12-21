@@ -49,7 +49,7 @@ const slots="signup-entry line-login sigil-login signup-quote signup-start renew
 function trialEnv(change={}) {
  const rows=slots.map(id=>({id,label:id,result:id.startsWith("job-")?{
   schema:"kenji-payment-qa-evidence-v1",environment:"isolated_qa",at:new Date().toISOString(),
-  workerVersion:null,account:id==="job-final"?"secondary":"primary",login:"session_verified",outcome:"observed",reason:"qa_job_due",
+  workerVersion:"391d52e9-151d-4263-a6de-e1c8f228a253",account:id==="job-final"?"secondary":"primary",login:"session_verified",outcome:"observed",reason:"qa_job_due",
   refs:[id==="job-final"?"QA#933528cbffed49dd":"QA#f81da2fd78d3c46b"],httpStatus:200,...change
  }:null}));
  const env={KENJI_PAYMENT_QA_EVIDENCE:{read:async()=>({ok:true,environment:"isolated_qa",source:"server_observation",
@@ -100,12 +100,12 @@ for(const [qaJob,text] of [["A","ชำระส่วนที่เหลื�
     assert.equal(item.action,null);
     assert.match(item.answer,/ไม่ต้องโอนซ้ำ/);
     assert.deepEqual([item.mode,item.send_enabled,item.production_write],["job_simulation",false,false]);
-    assert.doesNotMatch(JSON.stringify(item),/https?:|QA#|บาท|payment_ref/);
+    assert.doesNotMatch(JSON.stringify(item),/https?:|QA#|payment_ref/);
    }
   }
   const pending=trial({reason:"qa_job_review"});
   assert.equal((await (await pending({...input,reportedAt:Date.now()-1900000})).json()).action,null);
-  assert.equal((await (await trial({reason:"qa_job_confirmed",outcome:"pass"})(input)).json()).action,null);
+  assert.equal((await (await trial({reason:"qa_job_confirmed",outcome:"pass"})(input)).json()).action,qaJob==="C"?"ดูยอดงานจอง":null);
  });
 }
 test("refuse wrong actor, mismatched jobs, incomplete evidence and extraneous input",async()=>{
@@ -114,7 +114,7 @@ test("refuse wrong actor, mismatched jobs, incomplete evidence and extraneous in
  assert.equal((await trial()(input,{id:"staff",role:"staff"})).status,403);
  for(const bad of [{qaJob:"C"},{qaJob:"Z"},{amount:10},{reportedAt:1e16},{text:"ยังไม่โอน"}])
   assert.equal((await trial()({...input,...bad})).status,400);
- for(const bad of [{account:"primary"},{refs:[]},{refs:["QA#f81da2fd78d3c46b"]},{login:"unknown"},{outcome:"blocked"},{httpStatus:403}])
+ for(const bad of [{workerVersion:null},{workerVersion:"11111111-1111-1111-1111-111111111111"},{account:"primary"},{refs:[]},{refs:["QA#f81da2fd78d3c46b"]},{login:"unknown"},{outcome:"blocked"},{httpStatus:403}])
   assert.equal((await trial(bad)(input)).status,409);
 });
 
@@ -149,6 +149,7 @@ test("isolated buttons: A report holds A, not C; reset never records LINE eviden
  }
  const button=(parent,text,click)=>Object.assign(add(parent,"button",text),{click});
  const post=trial({at:new Date(now-1799999).toISOString()});
+ const links=()=>nodes().filter(n=>n.tag==="a").map(n=>n.href);
  const call=async options=>(await post(JSON.parse(options.body))).json();
  // Execute only the static, local trial UI with a minimal DOM and no network.
  new Function(KENJI_OA_QA_SCRIPT);
@@ -164,19 +165,22 @@ test("isolated buttons: A report holds A, not C; reset never records LINE eviden
  oldTimer.fn();
  assert.ok(seen("ส่งสลิปแล้ว"));
  expiry.fn();
- assert.ok(!seen("ส่งสลิปแล้ว")&&!seen("ปุ่มตัวอย่าง: ดูยอดงานจอง"));
+ assert.ok(!seen("ส่งสลิปแล้ว")&&!seen("ดูยอดงานจองใน MY MMD"));
  await click("A · ยอดคงเหลือ");
  await click("ส่งสลิปแล้ว");
  await click("ถามยอดงานนี้อีกครั้ง");
  assert.ok(seen("ไม่มีปุ่มชำระเงิน"));
  await click("C · มัดจำ");
- assert.ok(seen("ปุ่มตัวอย่าง: ดูยอดงานจอง"));
+ assert.ok(seen("ดูยอดงานจองใน MY MMD"));
+ assert.deepEqual(links(),["https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/qa/kenji-cta/resume/member/payments/job-trial/QA-C"]);
  await click("A · ยอดคงเหลือ");
  assert.ok(seen("ไม่มีปุ่มชำระเงิน"));
+ assert.deepEqual(links(),[]);
  await click("เริ่มจำลองใหม่");
+ assert.deepEqual(links(),[]);
  await click("A · ยอดคงเหลือ");
  assert.ok(seen("ส่งสลิปแล้ว"));
- assert.ok(!nodes().some(n=>n.tag==="a"));
+ assert.deepEqual(nodes().filter(n=>n.tag==="a").map(n=>n.href),["https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/qa/kenji-cta/resume/member/payments/job-trial/QA-A"]);
 });
 
 for(const [qaJob,text,confirmed] of [["A","ชำระส่วนที่เหลือ","settled"],["C","มัดจำงาน","deposit"]]){
@@ -188,13 +192,15 @@ for(const [qaJob,text,confirmed] of [["A","ชำระส่วนที่เ�
     const first=await (await call({...input,text:phrase})).json();
     const repeat=await (await call({...input,reportedAt:first.reportedAt})).json();
     for(const item of [first,repeat]){
-     assert.deepEqual([item.state,item.action,item.mode,item.send_enabled,item.production_write],[state,null,"job_simulation",false,false]);
-     assert.doesNotMatch(item.answer,/Kenji|เคนจิ|บาท|https?:|QA#/);
+     assert.deepEqual([item.state,item.action,item.mode,item.send_enabled,item.production_write],[state,state==="deposit"?"ดูยอดงานจอง":null,"job_simulation",false,false]);
+     assert.equal(item.balanceSatang,state==="settled"?0:state==="deposit"?1400000:qaJob==="A"?830000:2000000);
+     assert.ok(item.answer.includes("งาน "+qaJob+" "));
+     assert.doesNotMatch(item.answer,/Kenji|เคนจิ|https?:|QA#/);
      if(state==="reported"){
       assert.match(item.answer,/ไม่ต้องโอนซ้ำ/);
       assert.doesNotMatch(item.answer,/ได้รับ|เรียบร้อย|ครบ/);
      }else if(state==="received"){
-      assert.match(item.answer,/ได้รับสลิปแล้ว.*ตรวจยอด/);
+      assert.match(item.answer,/ได้รับสลิปงาน.*ตรวจยอด/);
       assert.doesNotMatch(item.answer,/ชำระครบ|เรียบร้อย/);
      }else if(state==="deposit"){
       assert.match(item.answer,/มัดจำเรียบร้อย.*ยอดคงเหลือ.*MY MMD/);
@@ -231,4 +237,55 @@ test("no selected job prompts for a choice without reading an account",async()=>
   assert.match(d.result.message.text,/เลือกงาน/);assert.equal(d.result.message.type,"text");
  }
  assert.equal(reads,0);
+});
+
+for(const [job,initial,deposit,slip] of [["A",830000,830000,"8,300"],["C",2000000,1400000,"6,000"]]){
+ for(const [state,expected] of Object.entries({reported:initial,received:initial,deposit,settled:0,unassigned:null})){
+  test(job+" independent example "+state,async()=>{
+   const data=await (await handleMembershipQa(new Request(base),owner)).json();
+   assert.equal(data.send_enabled,false);assert.equal(data.production_write,false);
+   const row=data.slipExamples[job][state];
+   assert.equal(row.balanceSatang,expected);
+   assert.equal(row.action,state==="deposit"?"ดูยอดงานจอง":null);
+   if(expected===null)assert.doesNotMatch(row.answer,/บาท|งาน [AC]|MY MMD/);
+   else{
+    assert.ok(row.answer.includes("งาน "+job+" "));
+    assert.ok(row.answer.includes((expected/100).toLocaleString("th-TH")+" บาท"));
+    if(state==="received")assert.ok(row.answer.includes("จำนวน "+slip+" บาท"));
+   }
+  });
+ }
+}
+
+test("A/C deposit previews keep only the selected job link and hide it on review",async()=>{
+ const root={children:[]};
+ const add=(p,tag,text)=>{const n={children:[],tag,text,replaceChildren(){this.children=[]},setAttribute(){}};p.children.push(n);return n;};
+ const button=(p,text,click)=>Object.assign(add(p,"button",text),{click});
+ const controls=()=>root.children.flatMap(function walk(n){return [n,...n.children.flatMap(walk)]});
+ const click=text=>controls().find(n=>n.text===text).click();
+ const links=()=>controls().filter(n=>n.tag==="a").map(n=>[n.href,n.rel]);
+ const ui=KENJI_OA_QA_SCRIPT.slice(KENJI_OA_QA_SCRIPT.indexOf("const trial ="),KENJI_OA_QA_SCRIPT.indexOf("const caseLabel ="));
+ const examples=(await (await handleMembershipQa(new Request(base),owner)).json()).slipExamples;
+ const post=trial({reason:"qa_job_review"});
+ new Function("choose","add","button","dialog","call","examplesData",ui+"\nloadExamples(examplesData);")(root,add,button,null,async opts=>(await post(JSON.parse(opts.body))).json(),examples);
+ for(const job of ["A","C","A"]){
+   await click(job==="A"?"A · ยอดคงเหลือ":"C · มัดจำ");
+   assert.deepEqual(links(),[]);
+   await click("ยืนยันมัดจำ");
+   assert.deepEqual(links(),[["https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/qa/kenji-cta/resume/member/payments/job-trial/QA-"+job,"noopener noreferrer"]]);
+   for(const state of ["พบสลิป","แจ้งโอน","ชำระครบ","ไม่ระบุงาน"]){await click(state);assert.deepEqual(links(),[]);}
+ }
+ await click("เริ่มจำลองใหม่");
+ assert.deepEqual(links(),[]);
+});
+
+test('C requires both references in order, a verified session and fresh confirmation',async()=>{
+ const input={qaJob:'C',text:'มัดจำงาน',reportedAt:null};
+ const refs=['QA#f81da2fd78d3c46b','QA#d9fa13ad696915b2'];
+ const pass={reason:'qa_job_confirmed',outcome:'pass',refs};
+ const res=await trial(pass)(input);assert.equal(res.status,200);
+ const b=await res.json();assert.equal(b.balanceSatang,0);assert.equal(b.action,null);assert.equal(b.state,'settled');
+ for(const change of [{refs:refs.slice(1)},{refs:[...refs].reverse()},{refs:[refs[0],refs[0]]},{account:'secondary'},{login:'unknown'},{reason:'qa_job_review',outcome:'observed'},{at:new Date(Date.now()-1800001).toISOString()}]){
+  assert.equal((await trial({...pass,...change})(input)).status,409);
+ }
 });

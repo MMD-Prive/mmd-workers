@@ -182,8 +182,8 @@ function jobEvidence(states){
      const job=id==="job-final"?"A":id==="job-deposit"?"C":null;
      const reason=states[job];
      return {id,label:id,result:job?{schema:"kenji-payment-qa-evidence-v1",environment:"isolated_qa",
-       at:new Date().toISOString(),workerVersion:null,login:"session_verified",httpStatus:200,
-       account:job==="A"?"secondary":"primary",refs:[job==="A"?"QA#933528cbffed49dd":"QA#f81da2fd78d3c46b"],
+       at:new Date().toISOString(),workerVersion:"391d52e9-151d-4263-a6de-e1c8f228a253",login:"session_verified",httpStatus:200,
+       account:job==="A"?"secondary":"primary",refs:job==="A"?["QA#933528cbffed49dd"]:states.final?["QA#f81da2fd78d3c46b","QA#d9fa13ad696915b2"]:["QA#f81da2fd78d3c46b"],
        reason,outcome:reason==="qa_job_confirmed"?"pass":"observed"}:null};
    });
    return {ok:true,environment:"isolated_qa",source:"server_observation",paymentAuthority:false,
@@ -203,8 +203,12 @@ for(const legacy of [true,false]){
    await until(()=>panel.querySelector(".mqa__bubble"));
    assert.equal(panel.querySelector('[aria-pressed="true"]').value,job);
    assert.match(panel.querySelector(".mqa__bubble").textContent,reply);
-   assert.equal(panel.textContent.includes("ปุ่มตัวอย่าง"),action);
-   assert.equal(panel.querySelectorAll("a").length,0);
+   const links = [...panel.querySelectorAll("a")];
+   assert.equal(links.length,action ? 1 : 0);
+   if(action){
+     assert.equal(links[0].href,"https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/qa/kenji-cta/resume/member/payments/job-trial/QA-"+job);
+     assert.equal(links[0].rel,"noopener noreferrer");
+   }else assert.match(panel.textContent,/ไม่มีปุ่มชำระเงิน/);
   };
   await turn("A · ยอดคงเหลือ","A",/เลือกงาน/,true);
   await turn("ส่งสลิปแล้ว","A",/ขอเช็กยอด/);
@@ -215,11 +219,14 @@ for(const legacy of [true,false]){
     states[job]="qa_job_review";
     await turn(label,job,/ได้รับสลิป/);
     states[job]="qa_job_confirmed";
-    await turn("ถามยอดงานนี้อีกครั้ง",job,confirmed);
+    await turn("ถามยอดงานนี้อีกครั้ง",job,confirmed,job==="C");
     doc.getElementById("mqa-input").value="ส่งสลิปแล้ว";
     clickText(doc,"ดูคำตอบ");await until(()=>doc.getElementById("mqa-preview").textContent.includes("รบกวนเลือกงาน"));
     assert.match(panel.querySelector(".mqa__bubble").textContent,confirmed);
   }
+  assert.match(panel.querySelector(".mqa__bubble").textContent,/14,000 บาท/);
+  states.final=true;
+  await turn("ถามยอดงานนี้อีกครั้ง","C",/20,000 บาท.*ชำระครบแล้ว คงเหลือ 0 บาท/);
   clickText(panel,"เริ่มจำลองใหม่");
   assert.equal(panel.querySelector('[aria-pressed="true"]'),null);
   assert.equal(doc.getElementById("mqa-live-count").textContent,"0 / 13");
@@ -234,13 +241,13 @@ test("binding outage never substitutes an example for observed evidence",async t
   clickText(trial,label);
   await until(()=>trial.textContent.includes("ยังไม่ได้เชื่อมแหล่งหลักฐาน QA"));
   assert.equal(trial.querySelector(".mqa__bubble"),null);
-  assert.ok(!trial.textContent.includes("ปุ่มตัวอย่าง"));
+  assert.equal(trial.querySelector("a"),null);
  }
  const examples=trial.querySelector("details");
  assert.equal(examples.hidden,false);
  examples.open=true;
  const count=calls.length;
- for(const [label,copy] of [["แจ้งโอน",/ไม่ต้องโอนซ้ำ/],["พบสลิป",/ได้รับสลิป/],["C · ยืนยันมัดจำ",/มัดจำเรียบร้อย/],["A · ชำระครบ",/ชำระครบ/],["ไม่ระบุงาน",/รบกวนเลือกงาน/]]){
+ for(const [label,copy] of [["แจ้งโอน",/ไม่ต้องโอนซ้ำ/],["พบสลิป",/ได้รับสลิป/],["ยืนยันมัดจำ",/มัดจำเรียบร้อย/],["ชำระครบ",/ชำระครบ/],["ไม่ระบุงาน",/รบกวนเลือกงาน/]]){
    clickText(examples,label);
    assert.match(examples.querySelector(".mqa__bubble").textContent,copy);
  }
