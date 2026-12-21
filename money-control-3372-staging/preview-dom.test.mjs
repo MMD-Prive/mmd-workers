@@ -62,7 +62,7 @@ test("Money Control renders the customer name and membership text for six fixtur
     const name = row.name ?? (row.state === "conflict" ? "ข้อมูลลูกค้าขัดกัน" : "ยังไม่ผูกลูกค้า");
     assert.ok(elements.has("detail-title"), JSON.stringify([...elements].map(([id,el])=>[id,el.textContent])));
 
-    assert.equal(elements.get("detail-title").textContent, name, row.id);
+    assert.equal(elements.get("detail-title").textContent.replace(/\s+/g,' '), name+' · 2,999.00 บาท', row.id);
     assert.ok(elements.get("q-list").textContent.includes(name), row.id);
     const detail = elements.get("detail-grid").textContent;
     assert.match(detail, /สถานะสมาชิก/);
