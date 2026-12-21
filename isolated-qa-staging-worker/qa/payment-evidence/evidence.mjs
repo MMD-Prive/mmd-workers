@@ -73,17 +73,59 @@ function validStored(v,check){
   &&(v.httpStatus===null||Number.isInteger(v.httpStatus)&&v.httpStatus>=100&&v.httpStatus<=599)
   &&(v.workerVersion===null||typeof v.workerVersion==="string"&&/^[0-9a-f-]{36}$/.test(v.workerVersion));
 }
+// Job trials are monotonic within a verified receipt chain. UUIDs identify
+// observations but never establish which one is newer within a millisecond.
+function jobStage(row, id, version) {
+ const a = id === "job-final";
+ if (!version || row.workerVersion !== version || row.account !== (a ? "secondary" : "primary") ||
+     row.login !== "session_verified" || row.httpStatus !== 200 ||
+     row.refs[0] !== (a ? "QA#933528cbffed49dd" : "QA#f81da2fd78d3c46b")) return -1;
+ if (row.reason === "qa_job_confirmed" && row.outcome === "pass") {
+   if (row.refs.length === 1) return 2;
+   return !a && row.refs.length === 2 && row.refs[1] === "QA#d9fa13ad696915b2" ? 3 : -1;
+ }
+ if (row.refs.length !== 1 || row.outcome !== "observed") return -1;
+ return row.reason === "qa_job_review" ? 1 : row.reason === "qa_job_due" ? 0 : -1;
+}
+
+async function latestObservation(env, id) {
+ const prefix = PREFIX + id + "/";
+ const job = id === "job-final" || id === "job-deposit";
+ // One extra key tells us if the newest group exceeds the read budget.
+ const maxTies = 8;
+ const list = await env.QA_STORAGE.list({prefix,limit:job ? maxTies + 1 : 1});
+ const objects = list.objects || [];
+ if (!objects.length) return null;
+ const read = async obj => {
+   if (!obj.key.startsWith(prefix) || obj.size > 4096) throw Error("invalid evidence");
+   const data = await (await env.QA_STORAGE.get(obj.key))?.json();
+   if (!validStored(data,id)) throw Error("invalid evidence");
+   return data;
+ };
+ if (!job) return read(objects[0]);
+ const stamp = objects[0].key.slice(prefix.length, prefix.length + 13);
+ if (!/^\d{13}$/.test(stamp)) return null;
+ const tied = objects.filter(o => o.key.startsWith(prefix + stamp + "-"));
+ if (!tied.length || tied.length > maxTies || (list.truncated && tied.length === objects.length)) return null;
+ const rows = await Promise.all(tied.map(read));
+ if (rows.some(row => reverseTime(Date.parse(row.at)) !== stamp)) return null;
+ if (rows.length === 1) return rows[0];
+ let best = null, highest = -1;
+ for (const row of rows) {
+   const stage = jobStage(row, id, safeVersion(env));
+   if (stage < 0) return null;
+   if (stage > highest) { highest = stage; best = row; }
+ }
+ return best;
+}
+
 // RPC is read-only and has no caller-selected path or storage prefix.
 export async function readPaymentEvidence(env){
  if(!enabled(env))return {ok:false,error:"qa_evidence_unavailable"};
  try{
   const rows=await Promise.all(CHECKS.map(async check=>{
-   const list=await env.QA_STORAGE.list({prefix:PREFIX+check.id+"/",limit:1});
-   const obj=list.objects?.[0];
-   if(!obj)return {...check,result:null};
-   if(!obj.key.startsWith(PREFIX+check.id+"/")||obj.size>4096)throw Error("invalid evidence");
-   const data=await (await env.QA_STORAGE.get(obj.key))?.json();
-   if(!validStored(data,check.id))throw Error("invalid evidence");
+   const data=await latestObservation(env,check.id);
+   if(!data)return {...check,result:null};
    // Explicit projection, even if storage contains unexpected fields.
    const {schema,environment,at,workerVersion,outcome,reason,httpStatus,login,account,refs}=data;
    return {...check,result:{schema,environment,at,workerVersion,outcome,reason,httpStatus,login,account,refs}};

@@ -23,7 +23,7 @@ const setup=(name='C')=>{
  const store=new Map(),puts=[];
  const env={owners,QA_PAYMENT_EVIDENCE_VERSION:{id:'a20377bb-003e-4c20-ade9-17d295018f44'},QA_ENABLED:'true',PRIVATE_HANDOFF_QA:'true',QA_JOB_REVIEW_ENABLED:'true',QA_LIFF_ID:'2012247942-w3oDpgpB',QA_LINE_CHANNEL_ID:'2012247942',QA_JOB_FIXTURE_LEDGER_V1:{version:'modeling-v1'},QA_PAYMENT_EVIDENCE_ENABLED:'true',
  QA_STORAGE:{get:async k=>k.startsWith('qa-job-simulation/')?{json:async()=>row,size:600,etag:'qa'}:store.has(k)?{size:store.get(k).length,text:async()=>store.get(k),json:async()=>JSON.parse(store.get(k))}:null,
- list:async({prefix})=>({objects:[...store.keys()].sort().filter(k=>k.startsWith(prefix)).slice(0,1).map(key=>({key,size:500}))}),
+ list:async({prefix,limit})=>({objects:[...store.keys()].sort().filter(k=>k.startsWith(prefix)).slice(0,limit).map(key=>({key,size:500}))}),
  put:async(k,v,opt)=>{assert(opt.onlyIf.etagDoesNotMatch==='*');if(store.has(k))return null;puts.push(k);assert(k.startsWith('qa-evidence/payment-2027/v1/')||k.startsWith('qa-job-confirmation/'));store.set(k,v);return true}}};
  const account={subject:name,fixtureId:fixture};
  const read=(mod=current,status=200,opts)=>mod.jobTrialPage(new Request('https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/qa/kenji-cta/resume/member/payments/job-trial/'+id,opts),env,account,(_,subject)=>mod.trialFor(env,subject,item,data),(_,body)=>new Response(body,{status}));
