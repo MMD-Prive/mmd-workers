@@ -35,3 +35,42 @@ test('expired renewal uses explicit fresh verification instead of a cached Home'
   assert.throws(()=>freshLogin(result));
   assert.throws(()=>freshLogin(old+old));
 });
+
+import {previewLegacyTerm} from './compose-renewal-home.mjs';
+function legacyCase(){
+  const sourceHash='f'.repeat(64), lineUserId=subject;
+  return {lineUserId,now:Date.parse('2026-12-21T00:00Z'),
+    clients:[{id:'client',fields:{line_user_id:subject}}],
+    staging:[{id:'row',fields:{'LINE User ID':subject,'Canonical Client':['client'],
+      'Import ID':'line_ofc_per_rename_v1_'+subject.toLowerCase(),'Current LINE Rename':'ตัวอย่าง 15 พค 69',
+      'Source Hash':sourceHash,'Imported At':'2026-12-20T00:00Z'}}],
+    snapshot:{lineUserId,sourceHash,tags:'#client #purchased #mem2024 #memoct24 #mem2026 #memMay26'},
+    confirmation:{lineUserId,sourceHash,start:'2026-05-15',tier:'Premium',expiresAt:'2027-05-15'}};
+}
+test('owner-confirmed term preserves signup month, renewal and Bangkok expiry',()=>{
+  const x=legacyCase();
+  assert.deepEqual(previewLegacyTerm(x),{qaOnly:true,source:'oa_owner_preview',world:'private',
+    tier:'Premium',firstTaggedMonth:'2024-10',renewalMonths:['2026-05'],start:'2026-05-15',
+    purchasedTag:true,expiresAt:'2027-05-15',state:'active',access_verified:false,payment_available:false,offer:null});
+  x.now=Date.parse('2027-05-15T16:59:59.999Z');
+  assert.equal(previewLegacyTerm(x).state,'active');
+  x.now++;
+  assert.equal(previewLegacyTerm(x).state,'expired');
+});
+test('Lite is Standard, never reuse the Premium confirmation or infer duration',()=>{
+  const x=legacyCase();
+  x.staging[0].fields['Current LINE Rename']='ตัวอย่าง Lite 15 พ.ค. 69';
+  assert.equal(previewLegacyTerm(x),null);
+  delete x.confirmation;
+  const term=previewLegacyTerm(x);
+  assert.equal(term.tier,'Standard');
+  assert.equal(term.state,'review');
+  assert.equal(term.expiresAt,null);
+});
+test('reject mismatched, ambiguous and incomplete OA evidence',()=>{
+  for(const mutate of [
+    x=>x.snapshot.lineUserId=premiumSubject,x=>x.staging.push(x.staging[0]),
+    x=>x.confirmation.sourceHash='other',x=>x.snapshot.tags='#purchased #memMay26',
+    x=>x.snapshot.tags='#client #memJun26',x=>x.snapshot.tags+=' #vip',x=>x.confirmation.expiresAt='2027-02-30'
+  ]){const x=legacyCase();mutate(x);assert.equal(previewLegacyTerm(x),null);}
+});
