@@ -23,7 +23,7 @@ import { exactRows, enrichPaymentReviewContext } from "./payment-review-display-
 import { discoveryTables, enrichDiscoveryNames, recentPaymentJobs } from "./payment-review-discovery.js";
 import { paymentConfirmationFollowthrough } from "./payment-confirmation-followthrough.js";
 import { previewCustomerChange, resolveCustomerChange } from "./customer-change-resolution.js";
-import { inspectPaymentProof } from "../../shared/payment-proof-precheck.mjs";
+import { inspectPaymentProof, paymentProofIdentity } from "../../shared/payment-proof-precheck.mjs";
 
 const QUEUE_PATH = "/v1/admin/payments/review-queue";
 const REVIEW_PATH = "/v1/admin/payments/review";
@@ -298,6 +298,10 @@ function proofBindingDependencies(env, actor) {
 // The owner attests to actual receipt. Neither OCR nor a job suggestion can settle.
 async function ownerReviewPlan(env, actor, proof, item, selection) {
   if (actor.role !== "owner") throw httpError(403, "owner_required");
+  if (!env.LINE_SLIP_EVIDENCE?.head || !env.LINE_SLIP_EVIDENCE?.put)
+    throw httpError(503, "owner_receipt_store_unavailable");
+  const receiptKey = "owner-receive/v1/" + await internalEvidenceReference("proof:" + item.proof_id);
+  if (await env.LINE_SLIP_EVIDENCE.head(receiptKey)) throw httpError(409, "owner_receipt_reconcile");
   const amount = item.evidence_amount_thb;
   if (!item.reviewable || item.historical_backfill || item.session_binding?.duplicate_of_proof_id ||
       !item.evidence_preview_url || !(amount > 0) || !transferTimestamp(item.paid_at))
@@ -354,9 +358,25 @@ async function ownerReviewPlan(env, actor, proof, item, selection) {
     model:binding?.model_name, job_date:binding?.job_date, limited_check:check.status === "insufficient_evidence"}};
 }
 
-// Coalesce double submissions within one isolate. Cross-isolate settlement
-// still belongs to Payments and the original proof / payment reference.
-const ownerInFlight = new Set();
+// The existing private evidence bucket coordinates separate Worker isolates.
+// A lost response is not evidence that settlement failed. Never expire or
+// release an uncertain operation automatically. Audit replay runs first.
+async function reserveOwnerReceipt(env, proof, approval, snapshot) {
+  const bucket = env.LINE_SLIP_EVIDENCE;
+  if (!bucket?.put) throw httpError(503, "owner_receipt_store_unavailable");
+  const identity = paymentProofIdentity(proof);
+  const keys = [["proof", proof.fields.proof_id], ["order", approval.payment_ref]];
+  if (identity.bankRef) keys.push(["bank", identity.bankRef]);
+  if (identity.hash) keys.push(["image", identity.hash]);
+  for (const [kind, value] of keys) {
+    const digest = await internalEvidenceReference(kind + ":" + value);
+    const result = await bucket.put("owner-receive/v1/" + digest, JSON.stringify({
+      snapshot, created_at: new Date().toISOString()
+    }), {onlyIf:{etagDoesNotMatch:"*"}, httpMetadata:{contentType:"application/json"}});
+    if (!result?.etag) throw httpError(409, "owner_receipt_reconcile");
+  }
+}
+
 async function commitReview(request, env, actor) {
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object" || Array.isArray(body)) throw httpError(400, "invalid_review_request");
@@ -402,18 +422,6 @@ async function commitReview(request, env, actor) {
     }
     if (typeof body.snapshot !== "string" || !/^[a-f0-9]{64}$/.test(body.snapshot)) throw httpError(400, "owner_snapshot_required");
   }
-  if (!quick) return commitDecision(request,env,actor,body,false);
-  const key = body.proof_id;
-  if (ownerInFlight.has(key)) throw httpError(409,"owner_review_in_progress");
-  ownerInFlight.add(key);
-  try {
-    return await commitDecision(request,env,actor,body,true);
-  } finally {
-    ownerInFlight.delete(key);
-  }
-}
-
-async function commitDecision(request, env, actor, body, quick) {
   const decision = quick ? "approve" : safeCode(body.decision);
   const proofId = safeText(body.proof_id, 120);
   const reason = quick ? "Owner confirmed funds received · "+body.snapshot : safeText(body.admin_reason || body.review_reason || body.reason, 600);
@@ -471,6 +479,7 @@ async function commitDecision(request, env, actor, body, quick) {
     const plan = await ownerReviewPlan(env, actor, proof, item, body.selection);
     if (plan.summary.snapshot !== body.snapshot) throw httpError(409, "owner_snapshot_changed");
     approval = plan.approval;
+    await reserveOwnerReceipt(env, proof, approval, body.snapshot);
     if (plan.binding) {
       await bindProofSession({proof_id:proofId, session_id:approval.session_id, payment_stage:approval.payment_stage,
         expected_snapshot:plan.binding.snapshot, idempotency_key:"bind_"+body.snapshot,

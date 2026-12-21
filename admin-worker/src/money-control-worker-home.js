@@ -469,7 +469,8 @@ const PAGE = `<!doctype html>
       if(selection)ownerButton.scrollIntoView?.({block:'center'});
     }catch(e){
       if(version!==ownerVersion)return;
-      ownerNote.textContent=e.message==='owner_required'?'':e.message==='owner_duplicate_review'?
+      ownerNote.textContent=e.message==='owner_required'?'':e.message==='owner_receipt_reconcile'?
+        'มีคำขอรับเงินแล้ว ตรวจประวัติรายการก่อน ห้ามลงยอดซ้ำ':e.message==='owner_duplicate_review'?
         'ยังยืนยันไม่ได้ โปรดตรวจสลิปซ้ำ':'ตรวจข้อมูลไม่ครบ เลือกงานหรือเปิดตรวจยอดและหลักฐาน';
     }
   }
@@ -492,7 +493,8 @@ const PAGE = `<!doctype html>
         (r.audit_write_failed?' · ต้องตรวจบันทึกประวัติ':'')+' · '+(r.payment_ref||proofFocus);
       ownerButton.hidden=true;
     }catch(e){
-      ownerNote.textContent=e.message==='owner_snapshot_changed'?'ข้อมูลเปลี่ยน โปรดโหลดรายการใหม่':
+      ownerNote.textContent=e.message==='owner_receipt_reconcile'?'มีคำขอรับเงินแล้ว ตรวจประวัติรายการก่อน ห้ามลงยอดซ้ำ':
+        e.message==='owner_snapshot_changed'?'ข้อมูลเปลี่ยน โปรดโหลดรายการใหม่':
         'ยังยืนยันผลไม่ได้ ตรวจสถานะรายการเดิมก่อน ห้ามลงยอดซ้ำ';
       ownerButton.textContent='โหลดสถานะล่าสุด';
       ownerButton.disabled=false;

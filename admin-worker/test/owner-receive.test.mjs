@@ -2,33 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {handlePaymentReviewRequest} from "../src/payment-review-runtime.js";
 
-function fixture() {
-  const proof={id:"recPending",fields:{proof_id:"line_synthetic",status:"pending",Client:["recClient"],
-    amount_thb:4000,channel:"line_ofc",paid_at:"2026-12-01T00:00:00Z",receipt_url:"https://example.invalid/slip.jpg",note:"{}"}};
-  const job={id:"recSession",fields:{session_id:"sess_synthetic",Client:["recClient"],amount_thb:13000,client_name:"Synthetic customer"}};
-  const writes=[],payments=[],audit=[],orders=[];
-  const env={AIRTABLE_BASE_ID:"fixture",AIRTABLE_API_KEY:"fixture",AUTH_SERVICE_ADMIN_TO_PAYMENTS:"fixture",
-    AIRTABLE_TABLE_CLIENTS:'Clients',AIRTABLE_TABLE_SESSIONS:"Sessions",AIRTABLE_TABLE_PAYMENT_PROOFS:"Proofs",AIRTABLE_TABLE_PAYMENTS:"Payments",AIRTABLE_TABLE_ACCESS_LOG:"Audit",
-    AIRTABLE_HTTP:{async fetch(req){
-      const u=new URL(req.url),table=decodeURIComponent(u.pathname.split("/")[3]);
-      if(req.method==="PATCH"){writes.push(table);Object.assign(proof.fields,(await req.json()).fields);return Response.json(proof)}
-      if(req.method==="POST"){
-        const body=await req.json();writes.push(table);
-        const row={id:"recLog",fields:body.fields||body.records[0].fields};
-        if(row.fields.Action==="payment_review"||String(row.fields["Source Ref"]).startsWith("payment-review:"))audit.push(row);
-        return Response.json({...row,records:[row]});
-      }
-      const records=({Proofs:[proof],Sessions:[job],Payments:orders,Clients:[{id:'recClient',fields:{mmd_client_name:'Synthetic customer'}}],Audit:audit})[table]||[];
-      return Response.json({records});
-    }},PAYMENTS_WORKER:{async fetch(req){payments.push(await req.json());return Response.json({ok:true})}}};
-  const call=async(action="owner_preview",snapshot,role="owner")=>{
-    const body={action,proof_id:proof.fields.proof_id,selection:proof.fields.payment_ref?null:{payment_stage:"deposit",session_id:job.fields.session_id},snapshot};
-    const res=await handlePaymentReviewRequest(new Request("https://example.invalid/v1/admin/payments/review",
-      {method:"POST",body:JSON.stringify(body)}),env,{role,id:"fixture"});
-    return res.json();
-  };
-  return {call,proof,job,writes,payments,env,orders};
-}
+import {fixture,linked} from "./owner-receive-fixture.mjs";
 test("owner preview never writes, staff cannot submit, changed amount stops before binding",async()=>{
   const f=fixture();
   assert.equal((await f.call("owner_preview",null,"admin")).error,"owner_required");
@@ -57,13 +31,6 @@ test("one owner action binds and settles, replay after lost response only reads 
   assert.equal(again.money_truth_already_changed,true,JSON.stringify(again));
   assert.equal(f.payments.length,1);
 });
-function linked(){
-  const f=fixture();
-  Object.assign(f.proof.fields,{channel:'web_pay',payment_ref:'pay_web',payment:['recOrder'],session:[f.job.id]});
-  f.orders.push({id:'recOrder',fields:{'Payment Reference':'pay_web',Amount:4000,session_id:f.job.fields.session_id,
-    Client:['recClient'],payment_stage:'deposit','Payment Status':'pending'}});
-  return f;
-}
 test('linked web proof uses the existing order without binding again',async()=>{
   const f=linked(),p=await f.call();
   assert.equal(p.ok,true,p.error);
@@ -137,4 +104,32 @@ test('proof detail shows amount and destination before one tap, no automatic app
   await Promise.all([btn.listeners.click(),btn.listeners.click()]);
   assert.deepEqual(actions,['owner_preview','owner_receive']);
   assert.match(el('owner-note').textContent,/รับเงินแล้ว/);
+});
+
+test('two independent Worker instances share one receipt for web and LINE',async()=>{
+  const other=(await import('../src/payment-review-runtime.js?secondWorker')).handlePaymentReviewRequest;
+  for(const make of [linked,fixture]){
+    const f=make(),p=await f.call();
+    const request=new Request('https://example.invalid/v1/admin/payments/review',{method:'POST',
+      body:JSON.stringify({action:'owner_receive',snapshot:p.summary.snapshot,proof_id:f.proof.fields.proof_id,
+        selection:make===linked?null:{session_id:f.job.fields.session_id,payment_stage:'deposit'}})});
+    const results=await Promise.all([f.call('owner_receive',p.summary.snapshot),
+      other(request,f.env,{role:'owner',id:'fixture'}).then(r=>r.json())]);
+    assert.equal(results.filter(r=>r.money_truth_changed).length,1);
+    assert.equal(f.payments.length,1);
+    assert.equal((await f.call()).error,'owner_receipt_reconcile');
+  }
+});
+test('a lost response before audit stays blocked even on a new instance',async()=>{
+  const f=linked(),p=await f.call();let attempts=0;
+  f.env.PAYMENTS_WORKER.fetch=async()=>{attempts++;throw Error('timeout')};
+  await f.call('owner_receive',p.summary.snapshot);
+  assert.equal((await f.call('owner_receive',p.summary.snapshot)).error,'owner_receipt_reconcile');
+  assert.equal(attempts,1);
+});
+test('missing shared store cannot fall back to local approval',async()=>{
+  const f=linked(),p=await f.call();
+  delete f.env.LINE_SLIP_EVIDENCE;
+  assert.equal((await f.call('owner_receive',p.summary.snapshot)).error,'owner_receipt_store_unavailable');
+  assert.equal(f.payments.length,0);
 });
