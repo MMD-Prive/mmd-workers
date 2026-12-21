@@ -130,7 +130,7 @@ test('recent job discovery and targeted proof lookup use existing auth and GET-o
   const exact = await handlePaymentReviewRequest(new Request(url+'?proof_id=target-proof'), env, actor);
   const data = await exact.json();
   assert.deepEqual(data.items.map(row => row.proof_id), ['target-proof']);
-  assert.match(new URL(calls.at(-1).url).searchParams.get('filterByFormula'), /AND\(.*\{proof_id\}='target-proof'/);
+  assert.match(new URL(calls.findLast(req => new URL(req.url).pathname.endsWith('tblfJfM4Sqag9zrLi')).url).searchParams.get('filterByFormula'), /AND\(.*\{proof_id\}='target-proof'/);
 });
 
 test('suggestion evidence flag includes historical, approved and directly linked proofs', async () => {
