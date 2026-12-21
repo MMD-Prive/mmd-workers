@@ -41,6 +41,23 @@ function normalizeRenamedName(value) {
     .trim();
 }
 
+// OA import rows may repeat. Require one exact LINE/client pair across the
+// complete result. The separate member and entitlement checks remain strict.
+function uniqueStatusClient(payload, source, lineId) {
+  const rows = payload.records;
+  if (payload.offset || !rows.length || rows.length >= 20) return null;
+  let client = null;
+  for (const { fields } of rows) {
+    const links = fields?.[source.canonicalClientField];
+    if (fields?.[source.lineUserIdField] !== lineId ||
+        !Array.isArray(links) || links.length !== 1 ||
+        typeof links[0] !== "string" || !/^rec[A-Za-z0-9]{14,24}$/.test(links[0]) ||
+        (client !== null && client !== links[0])) return null;
+    client = links[0];
+  }
+  return client;
+}
+
 export async function resolveFastTrustEvidenceForLine(env = {}, lineUserId = "") {
   const lineId = canonicalLineId(lineUserId);
   if (!lineId) return { state: "invalid", reason: "invalid_line_identity", knownCanonicalClient: false, fastTrust: null, recordCount: 0 };
@@ -104,10 +121,7 @@ export async function resolveFastTrustEvidenceForLine(env = {}, lineUserId = "")
         reason: knownCanonicalClient ? "known_client_no_protected_marker" : "no_protected_marker",
         knownCanonicalClient,
         fastTrust: null,
-        statusClient: !payload.offset && records.length === 1 &&
-          Array.isArray(records[0].fields?.[source.canonicalClientField]) &&
-          records[0].fields[source.canonicalClientField].length === 1
-          ? records[0].fields[source.canonicalClientField][0] : null,
+        statusClient: uniqueStatusClient(payload, source, lineId),
         recordCount: records.length,
       };
     }
