@@ -64,6 +64,45 @@ const night = `
   #admin-console .ac-breadcrumb [aria-current] {background:transparent!important;color:#f6f1e8!important}
   #admin-console .ac-metric dd {color:#f3d6a2!important}
 }`;
+// The payment app renders its review sheet in a portal outside the workspace.
+const paymentNight = `
+@layer adminNight {
+  html, body .internal-admin-theme, body [role="dialog"] {
+    background:#0e0e0f!important; color:#f6f1e8!important;
+  }
+  body :is(.internal-admin-theme,[role="dialog"]) {
+    --background:#0e0e0f!important;--foreground:#f6f1e8!important;--surface:#1c1c1f!important;
+    --surface-2:#242426!important;--muted-foreground:#d8d3c9!important;--border:#514b40!important;
+  }
+  body .fixed.inset-0:has(> [role="dialog"]) {background:rgba(0,0,0,.38)!important}
+  body :is(.internal-admin-theme,[role="dialog"]) :where(div,ul,ol,dl,li,form,fieldset):is(.bg-background,.bg-surface,.bg-surface-2,.bg-muted,.bg-card,.bg-white) {
+    background:#1c1c1f!important;color:#f6f1e8!important;
+  }
+  body :is(.internal-admin-theme,[role="dialog"]) :is(dt,.text-muted-foreground) {
+    color:#d8d3c9!important;-webkit-text-fill-color:currentColor!important;
+  }
+  body :is(.internal-admin-theme,[role="dialog"]) dd {
+    color:#fff1d5!important;-webkit-text-fill-color:currentColor!important;
+  }
+  body :is(.internal-admin-theme,[role="dialog"]) :is(button,[aria-current="page"]) .text-muted-foreground {
+    color:inherit!important;
+  }
+  body [role="dialog"] button[aria-pressed="true"] {
+    background:#e7c584!important;color:#17130d!important;outline:2px solid #ffdb92;outline-offset:2px;
+  }
+  body [role="dialog"] button:disabled {
+    opacity:1!important;background:#242426!important;color:#bbb7af!important;border-color:#65615b!important;
+  }
+  body :is(.internal-admin-theme,[role="dialog"]) [role="alert"] {
+    background:#382226!important;color:#ffe2de!important;border-color:#de948d!important;
+  }
+  body :is(.internal-admin-theme,[role="dialog"]) [role="alert"] :is(ol,ul,li,li span,h4,p,summary) {
+    color:#ffe2de!important;-webkit-text-fill-color:currentColor!important;
+  }
+  body [role="alert"] li::marker {color:#ffbab5!important}
+}
+`;
+
 const loginCss = `
   .field .toggle{white-space:nowrap;min-width:68px;flex:none}
   .lane[data-lane="partner"].is-active {background:#ecf6ef;color:#143e2c;border-color:#6db58c}
@@ -80,6 +119,8 @@ export async function applyAdminNight(request, response) {
   }
 
   const login = /^\/internal\/admin\/login(?:\/session)?\/?$/.test(path);
+  const payments = /^\/internal\/admin\/payments\/?$/.test(path) &&
+    new URL(request.url).searchParams.get("mmd_worker_view") === "existing";
   let html = await response.text();
   const nonce = html.match(/<(?:script|style)\b[^>]*\bnonce=["']([a-zA-Z0-9+/_=-]+)["']/i)?.[1];
   if (login) {
@@ -93,7 +134,7 @@ export async function applyAdminNight(request, response) {
   html = html.replace(/<html\b[^>]*>/i, tag => tag
     .replace(/ data-(?:sigil-internal|sigil-ceo)-theme="[^"]*"/gi, "")
     .replace(/>$/, ' data-sigil-internal-theme="night-2027">'))
-    .replace(/<\/head>/i, () => `<style id="night-2027"${nonce ? ` nonce="${nonce}"` : ""}>${login ? loginCss : night}</style></head>`);
+    .replace(/<\/head>/i, () => `<style id="night-2027"${nonce ? ` nonce="${nonce}"` : ""}>${login ? loginCss : night}${payments ? paymentNight : ""}</style></head>`);
 
   const headers = new Headers(response.headers);
   for (const key of ["content-length", "content-encoding", "etag"]) headers.delete(key);
