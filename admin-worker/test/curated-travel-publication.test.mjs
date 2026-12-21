@@ -59,3 +59,31 @@ test("owner page renders a valid script",async()=>{
  assert.match(html,/Curated Travel Models/);
  new Function(html.split("<script>")[1].split("</script>")[0]);
 });
+
+test("Per Rename is private, persisted with the channel, and editable without changing the source name",async()=>{
+ const {save,env,f,members}=setup();
+ const queue=async()=> (await (await handle(new Request(api+"curated-travel"),env,owner)).json()).items[0];
+ const saved=await (await save("member",{permission:"fixture",per_rename:"  คิว 7  "})).json();
+ assert.equal(saved.per_rename,"คิว 7");
+ assert.equal((await queue()).per_rename,"คิว 7");
+ assert.equal(f[F.nickname],"Demo");
+ assert.equal((await members())[0].display_name,"Demo");
+ assert.equal((await save("r2",{per_rename:"overwrite"})).status,409);
+ const legacy=await (await save("r2",{version:saved.version})).json();
+ assert.equal(legacy.per_rename,"คิว 7");
+ await new Promise(resolve=>setTimeout(resolve,3));
+ assert.equal((await save("r2",{version:legacy.version,per_rename:""})).status,200);
+ assert.equal((await queue()).per_rename,"");
+});
+test("owner-only Per Rename validates before writing and is never displayed for another Model",async()=>{
+ const {save,f,env}=setup();
+ const original=f[F.payloadJson];
+ for(const per_rename of [null,{},42,"x".repeat(81),"a\nb"]){
+   assert.equal((await save("r2",{per_rename})).status,400);
+   assert.equal(f[F.payloadJson],original);
+ }
+ assert.equal((await save("r2",{per_rename:"private"},{})).status,403);
+ assert.equal((await save("r2",{per_rename:"private"})).status,200);
+ f[F.canonicalModel]=["recABCDEFGHIJKLMN"];
+ assert.equal((await (await handle(new Request(api+"curated-travel"),env,owner)).json()).items[0].per_rename,"");
+});
