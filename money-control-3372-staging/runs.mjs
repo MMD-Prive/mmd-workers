@@ -23,8 +23,15 @@ export async function runs(request,store) {
   const url=new URL(request.url);
   if(!store)return Response.json({error:'qa_store_missing'},{status:503});
   if(request.method==='POST'){
-    if(request.headers.get('Origin')!==ORIGIN||url.search||request.headers.get('X-MMD-QA')!=='run'||request.body!==null)
+    if(request.headers.get('Origin')!==ORIGIN||url.search||request.headers.get('X-MMD-QA')!=='run')
       return new Response(null,{status:403});
+    // Workers may expose a zero-byte POST as a stream. Accept only an empty body.
+    if(request.body){
+      const reader=request.body.getReader();
+      try{for(;;){const {done,value}=await reader.read();if(done)break;
+        if(value.byteLength){await reader.cancel();return new Response(null,{status:403})}
+      }}finally{reader.releaseLock()}
+    }
     return Response.json(await saveRun(store,'owner'));
   }
   if(request.method!=='GET')return new Response(null,{status:405});
@@ -49,7 +56,7 @@ async function show(run){
  report.replaceChildren();
  try{
   const res=await fetch('${runPath}',run?{method:'POST',headers:{'X-MMD-QA':'run'}}:{});
-  if(!res.ok){state.textContent=res.status===404?'ยังไม่มีผลรอบล่าสุด':'โหลดไม่สำเร็จ กรุณาตรวจการเข้าสู่ระบบ';return}
+  if(!res.ok){state.textContent=res.status===404?'ยังไม่มีผลรอบล่าสุด':res.status===403?'เซสชันหรือคำขอไม่ถูกต้อง (403)':'รันไม่สำเร็จ ('+res.status+')';return}
   const data=await res.json();
   document.getElementById('qa-link').href='${runPath}?id='+data.id;
   state.textContent='รอบ '+data.id+' · ผ่านระดับส่วนประกอบ '+data.results.filter(r=>r.ok).length+'/12 · ใบเสร็จจำลอง '+data.dashboard.receipts+' ใบ · รวมยอดทุกกรณีจำลอง '+data.dashboard.total+' บาท';

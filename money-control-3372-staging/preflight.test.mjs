@@ -42,7 +42,10 @@ for (const row of cases) {
     const html = await send(page + focus);
     assert.equal(html.status, 200);
     assert.equal(html.headers.get("X-MMD-Staging-Source"), sha);
-    assert.match(await html.text(), /Money Control · Staging fixture/);
+    const source=await html.text();
+    assert.match(source, /Money Control · Staging fixture/);
+    assert.match(source, /data-sigil-internal-theme="night-2027"/);
+    assert.match(source, /#qa-panel #qa-start/);
     const response = await send(queue + focus + "&include_context=1");
     assert.equal(response.status, 200);
     const { items } = await response.json();
@@ -117,7 +120,7 @@ test('Owner-only isolated simulation records fixed cases and reloads snapshots w
   assert.equal((await send(path,{...options,body:'arbitrary input'},isolated)).status,403);
   assert.equal((await send(path,{...options,headers:{Origin:'https://example.invalid'}},isolated)).status,403);
   assert.equal(data.size,0);
-  const first=await (await send(path,options,isolated)).json();
+  const first=await (await send(path,{...options,body:""},isolated)).json();
   assert.equal(first.endToEnd,false);
   assert.equal(first.results.length,12);
   assert.deepEqual(first.results.filter(x=>!x.ok),[]);
