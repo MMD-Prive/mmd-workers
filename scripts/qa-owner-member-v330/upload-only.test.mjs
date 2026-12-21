@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {manifest,once,preflight,ready,owner,rehearse,verify} from './upload-only.mjs';
 import {pin,sha} from './upload-only.mjs';
 // Neither full Worker belongs in Git. Run the contract checks even without artifacts.
-const {QA_V339_BASE:baseFile,QA_V339_CANDIDATE:artifact}=process.env;
+const {QA_V341_BASE:baseFile,QA_V341_CANDIDATE:artifact}=process.env;
 const exact=baseFile||artifact?test:test.skip;
 const read=path=>JSON.parse(readFileSync(path,'utf8'));
 import {readFileSync} from 'node:fs';
@@ -12,7 +12,7 @@ const state={account:m.account,target:m.target,baseline:b};
 const id='11111111-1111-4111-8111-111111111111';
 const proof={actor:'mmdprive',event:'workflow_dispatch',ref:'refs/heads/main',attempt:1,
  environment:m.environment,approved:true,upload_only_approved:true,sha:m.source,approved_sha:m.source,
- operation:m.operation,target:m.target,hash:c.hash,main_sha:m.source,source:m.source,approval_ref:'Per-3805-3812-v339-'+c.hash+'-upload-only',
+ operation:m.operation,target:m.target,hash:c.hash,main_sha:m.source,source:m.source,approval_ref:'Per-3805-3812-v341-'+c.hash+'-upload-only',
  manifest:sha(readFileSync(new URL('release-manifest.json',import.meta.url)))};
 const result={account:m.account,target:m.target,id,latest:id,entry:b.entry,maps:0,
  asset_config:b.asset_config,modules:{...b.modules,...m.delta},config:b.config,runtime:b.runtime,bindings:b.bindings,deployment:b.deployment,versions:b.versions};
@@ -114,3 +114,17 @@ test('reject prior approval and Black Card drift',()=>{
  drift.baseline.modules['blackcard-page.mjs']='0'.repeat(64);
  assert.throws(()=>preflight(m,drift),/baseline drift/);
 });
+
+test('v339 approval cannot authorize v341 even with the current candidate hash',()=>{
+ assert.throws(()=>owner(m,{...proof,approval_ref:'Per-3805-3812-v339-'+c.hash+'-upload-only'}),/owner proof/);
+});
+for(const name of ['hima-account-check.mjs','payment-evidence.mjs','blackcard-page.mjs']){
+ test('reject baseline and readback drift: '+name,()=>{
+   const drift=copy(state);
+   drift.baseline.modules[name]='0'.repeat(64);
+   assert.throws(()=>preflight(m,drift),/baseline drift/);
+   const changed=copy(result);
+   delete changed.modules[name];
+   assert.throws(()=>verify(m,id,changed),/readback drift/);
+ });
+}

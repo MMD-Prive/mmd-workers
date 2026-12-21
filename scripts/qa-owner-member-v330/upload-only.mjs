@@ -6,7 +6,7 @@ export const sha=x=>createHash('sha256').update(x).digest('hex');
 const hashes=o=>Object.fromEntries(Object.entries(o).map(([n,z])=>[n,sha(z)]).sort());
 export const pin=o=>sha(JSON.stringify(Object.entries(hashes(o)).sort()));
 const file=name=>readFileSync(new URL(name,import.meta.url));
-const seal='364fa39bf8e1647fb400c3a82ca0b25d44a88d16ce9d45087013dadf4867f786';
+const seal='418704df890587290a79bfa2ce6d3372be0c8f4a66858720bcd064e09a9e0df7';
 export function manifest(){
   const bytes=file('release-manifest.json');
   assert.equal(sha(bytes),seal,'unreviewed manifest');
@@ -21,18 +21,20 @@ function scope(m){
   assert.equal(m.baseline.version,m.baseline.latest);
   assert.deepEqual(m.baseline.versions,[{version_id:m.baseline.version,percentage:100}]);
   assert.deepEqual(m.baseline.bindings.filter(b=>b.type==='assets'),[{name:'QA_LIFF_PAYMENT_UI',type:'assets'}]);
-  assert.equal(m.baseline.number,339);
+  assert.equal(m.baseline.number,341);
   assert.equal(m.baseline.maps,0);
   assert.equal(m.baseline.entry,'entry3250.mjs');
   assert.deepEqual(Object.keys(m.delta).sort(),['entry3250.mjs','kenji-cta-qa.mjs','owner-member-check.mjs']);
-  assert.equal(m.baseline.modules['blackcard-page.mjs'],'e9767edf8fde2acd02477b5a5e5f5d5318e8703700f4b713364132b74b308c04');
-  assert.equal(Object.keys(expected(m)).length,128);
+  assert.equal(m.baseline.modules['blackcard-page.mjs'],'19f60b132119bd6023c74246b65e3046d35ed361d1f556c10198ca47e3b5f23c');
+  assert.equal(m.baseline.modules['hima-account-check.mjs'],'f0775aea6b50333019d6aa8067c4bb851cf5dfcdeaa393b70d7a2774cfa14009');
+  assert.equal(m.baseline.modules['payment-evidence.mjs'],'b47b3921c495c4da2e863d8c1c5f5aaea1d809df84b5570d2c647e7fb1386b53');
+  assert.equal(Object.keys(expected(m)).length,129);
   assert(!Object.hasOwn(m.baseline.modules,'owner-member-check.mjs'));
   for(const [name,hash] of Object.entries(m.delta)){
     assert.match(hash,/^[a-f0-9]{64}$/);
     assert.notEqual(hash,m.baseline.modules[name]);
   }
-  assert.equal(Object.keys(m.baseline.modules).length,127);
+  assert.equal(Object.keys(m.baseline.modules).length,128);
   for(const [modules,hash] of [[m.baseline.modules,m.baseline.hash],[expected(m),m.candidate.hash]])
     assert.equal(sha(JSON.stringify(Object.entries(modules).sort())),hash,'module pins');
 }
@@ -53,7 +55,7 @@ export function owner(m,p){
     p.attempt===1 && p.environment===m.environment && p.approved===true && p.upload_only_approved===true &&
     /^[a-f0-9]{40}$/.test(p.sha) && p.sha===p.main_sha && p.approved_sha===p.sha && p.source===m.source && p.operation===m.operation &&
     p.target===m.target && p.hash===m.candidate.hash && p.manifest===seal &&
-    p.approval_ref==='Per-3805-3812-v339-'+m.candidate.hash+'-upload-only','owner proof');
+    p.approval_ref==='Per-3805-3812-v341-'+m.candidate.hash+'-upload-only','owner proof');
 }
 // Artifact stays outside the checkout. Hash original bytes before parsing.
 function form(m,artifact){
