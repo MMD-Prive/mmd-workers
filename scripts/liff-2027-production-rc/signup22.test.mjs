@@ -409,3 +409,27 @@ test('Status22 resumes an existing review without another submission or checkout
     assert.deepEqual(c.calls.map(x=>x[1]),['/member/api/liff/start']);
   }
 });
+
+test('alternate LINE entry only copies a clean same-environment Status22 URL', async () => {
+  const ref = 'IMR-' + '1'.repeat(20);
+  const link = 'https://liff.line.me/' + env.LIFF_ID + '/?intent=status&view=status22';
+  for (const allowed of [true, false]) {
+    const c = await client({mode:'status',start:pendingStart({...pending,identity_recovery:{state:'review_required',merge_request_id:ref}})});
+    let copied;
+    Object.defineProperty(c.window.navigator, 'clipboard', {value:{writeText:async value=>{
+      if (!allowed) throw Error('denied');
+      copied = value;
+    }}});
+    await c.click('ใช้ LINE บัญชีอื่น');
+    if (allowed) {
+      assert.equal(copied, link);
+      await c.click('คัดลอกลิงก์อีกครั้ง');
+      assert.equal(c.window.document.querySelectorAll('#signup-plans [role=status]').length,1);
+    } else {
+      assert.equal(c.$('input[readonly]').value, link);
+    }
+    assert.ok(c.$('main').textContent.includes(ref));
+    assert.deepEqual(c.calls.map(x=>x[1]),['/member/api/liff/start']);
+    assert.deepEqual(c.liffCalls.map(x=>x[0]),['init']);
+  }
+});
