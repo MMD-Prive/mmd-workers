@@ -149,3 +149,37 @@ test('VIP expires at Bangkok midnight and a service on the last day renews it',(
   x.matching.services=[{...job,serviceDay:'2027-02-28'}];
   assert.equal(on(x,'2027-03-01').expiresAt,'2027-08-28');
 });
+
+import {syncVipNotices,composeVipNotices,vipNotice} from './compose-renewal-home.mjs';
+
+test('QA only, one stored reminder per owner, expiry and window, stale reminders hidden',async()=>{
+  const a='a'.repeat(64),b='b'.repeat(64),objects=new Map();
+  const env={QA_ENABLED:'true',MY_MMD_QA_MEMBER_SESSION:'true',QA_LIFF_ID:'2012247942-w3oDpgpB',
+    PRIVATE_HANDOFF_QA:'true',QA_STORAGE:{
+      async get(k){return objects.has(k)?{etag:'ok',json:async()=>objects.get(k)}:null},
+      async put(k,v,opt){assert.equal(opt.onlyIf.get('If-None-Match'),'*');if(!objects.has(k))objects.set(k,JSON.parse(v));}
+    }};
+  const v={environment:'isolated-qa',synthetic:true,accountKey:a,completeThrough:'2027-01-29',
+    grant:{tier:'VIP',accountKey:a,active:true,verified:true,start:'2026-08-31'},
+    matching:{lineUserId:a,historyComplete:true,services:[]}};
+  objects.set('kenji-cta/home/v1/'+a+'/vip.json',v);
+  const time=()=>Date.parse(v.completeThrough+'T00:00:00+07:00');
+  for(const [date,days,size] of [['2027-01-29',30,2],['2027-02-21',7,3]]){
+    v.completeThrough=date;
+    await Promise.all([1,2,3].map(()=>syncVipNotices(env,[a,b],time())));
+    assert.equal(objects.size,size);
+    assert.equal((await vipNotice(env,a,time())).days,days);
+    assert.equal(await vipNotice(env,b,time()),null);
+    assert.equal(await vipNotice({...env,QA_ENABLED:'false'},a,time()),null);
+    assert.equal(await vipNotice(env,a,time()+86400000),null);
+  }
+  v.matching.services=[{...job,lineUserId:a}];
+  assert.equal(await vipNotice(env,a,time()),null);
+  v.matching.services=[];
+  v.synthetic=false;
+  assert.equal(await vipNotice(env,a,time()),null);
+  v.synthetic=true;
+  v.grant.accountKey=b;
+  assert.equal(await vipNotice(env,a,time()),null);
+});
+test('refuse a different deployment',()=>assert.throws(()=>composeVipNotices({}),/Unexpected QA/));
