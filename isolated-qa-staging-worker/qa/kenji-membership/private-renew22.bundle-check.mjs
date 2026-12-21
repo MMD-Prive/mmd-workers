@@ -45,6 +45,11 @@ async function load(name){
 const {kenjiCtaQa}=await load('kenji-cta-qa.mjs');
 const {stageAccess}=await load('staging-access.mjs');
 const {autoRenewal}=await load('isolated-qa-staging-worker/renewal-auto.mjs');
+// Expose the pinned #3800 classifier in the mock only, not in the composed Worker.
+const proof=new vm.SourceTextModule(files['payment-evidence.mjs']+'\nexport {resultFor as classify};',{context:ctx});
+await proof.link(()=>assert.fail('unexpected proof dependency'));
+await proof.evaluate();
+const classify=(data,account)=>proof.namespace.classify('renewal-read',200,data,account);
 function fixture(subject=A,member=review,owner=subject){
   const expiresAt=Date.now()+60000;
   const calls=[];
@@ -63,6 +68,8 @@ function fixture(subject=A,member=review,owner=subject){
 test('only Kenji changes; pin drift refused',()=>{
   assert.deepEqual(Object.keys(files).filter(k=>files[k]!==base[k]),['kenji-cta-qa.mjs']);
   assert.throws(()=>compose(files),/drift/);
+  for(const name of ['payment-evidence.mjs','liff2027-rc22-qa.mjs'])
+    assert.throws(()=>compose({...base,[name]:base[name]+' '}),/drift/);
 });
 test('Hiright QA-A: expired, review only; exercise RC22 reader, adapter and client',async()=>{
   const {env,calls,open}=fixture();
@@ -84,6 +91,8 @@ test('Hiright QA-A: expired, review only; exercise RC22 reader, adapter and clie
     assert.equal(data.payment_available,false);
     assert.equal(data.offer,null);
     assert.equal(data.reviewRequired,true);
+    assert.equal(classify(data,'secondary').reason,'no_offer');
+    assert.equal(classify(data,'primary').reason,'authorization');
     return response;
   }};
   const status={};
@@ -121,6 +130,22 @@ test('cross-account, query overrides, failed reader and missing proof stay close
     {...review,offer:{amount_thb:2500}}]){
     assert.equal((await fixture(A,member).open()).status,403);
   }
+});
+test('unlinked and mixed records never enter renew22',async()=>{
+  for(const member of [{state:'not_linked'},{...review,route:'standard-qa'},
+    {...review,example:1000},{...review,payment_available:'true'}]){
+    assert.equal((await fixture(A,member).open()).status,403);
+  }
+});
+test('renew22 rechecks LINE after redirect and rejects a switched account',async()=>{
+  const {env,open,calls}=fixture();
+  assert.equal((await open()).status,303);
+  const req=new Request(origin+'/qa/renewal/current',{method:'POST',
+    headers:{origin,cookie,'content-type':'application/json','X-Kenji-View':'rc22'},
+    body:JSON.stringify({id_token:'mock-C'})});
+  const response=await autoRenewal(req,env,{stageAccess,verifyLineToken:async()=>({subject:C}),readSmallBody:r=>r.text()});
+  assert.equal(response.status,403);
+  assert.deepEqual(calls,[[A,A]]);
 });
 test('verified dated Premium also enters renew22',async()=>{
   const r=await fixture(A,{tier:'Premium',state:'active',expiresAt:'2027-07-01'}).open();

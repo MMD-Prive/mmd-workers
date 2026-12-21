@@ -42,6 +42,7 @@ test('no tier override, off-host or disabled QA access',async()=>{
 });
 test('missing evidence, invalid dates, simulation and payment authority fail closed',async()=>{
   for(const view of [null,{...expired,tier:'Standard'},{...expired,reviewRequired:false},
+    {...expired,route:'standard-qa'},{...expired,example:1000},{...expired,payment_available:'true'},
     {...expired,simulated:true},{...expired,offer:{}},{...expired,amount_thb:1},
     {...expired,payment_available:true},{tier:'Premium',state:'active',expiresAt:'2026-02-30'}]){
     assert.equal((await open({view})).status,403);

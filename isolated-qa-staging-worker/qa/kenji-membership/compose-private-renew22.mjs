@@ -1,11 +1,12 @@
 import { createHash } from 'node:crypto';
 
-// Exact modules shared by the local QA export and isolated staging v325.
+// Isolated staging v327: require both the #3800 RC22 adapter and its evidence classifier.
 const pins = {
   'kenji-cta-qa.mjs': '2590ae8f849c6b1d391fc7721a101c4dfad2983c4d66b803e1a3344704271c23',
   'staging-access.mjs': '6c39be250d3450aee4cf9ce142cfc712d1a6262ca1c99d7df1ffbb0024088020',
   'isolated-qa-staging-worker/renewal-auto.mjs': '806c4ec8329f7d876459e031c6dcde928c34841e5d1f5adb2fcca1e2c25bcb7e',
-  'liff2027-rc22-qa.mjs': '2d17f9223b45006c1ba501e448c6dfff4ac25ecee27422203846050e64c44e1a'
+  'liff2027-rc22-qa.mjs': '0fe9849d1a099f2e163e946e7dc25990b9eed2fba1fb8111c7ddc3983c392572',
+  'payment-evidence.mjs': 'cc9d3b19894f11c07e8ff2373d155c34e7ce6e391ab119635a710ff3d7370fba'
 };
 
 export async function privateRenewalEntry(request, env, stageAccess) {
@@ -22,8 +23,10 @@ export async function privateRenewalEntry(request, env, stageAccess) {
     if (a.standard === true && a.subject !== a.premiumSubject) return null;
     if (a.standard || a.subject !== a.premiumSubject) return deny(403);
     const m = await env.QA_STANDARD_READER.readRenewalView(a.subject, a.premiumSubject);
-    if (m?.tier !== 'Premium' || m.simulated || m.offer != null || m.amount_thb != null ||
-        m.payment_available === true) return deny(403);
+    // Reader evidence precedes the RC22 response: never mix it with route or quote fields.
+    if (m?.tier !== 'Premium' || 'route' in m || 'example' in m || m.simulated ||
+        m.offer != null || m.amount_thb != null ||
+        ('payment_available' in m && m.payment_available !== false)) return deny(403);
     const review = m.state === 'expired' && m.reviewRequired === true && m.expiresAt === null;
     const dated = !m.reviewRequired && ['active','grace','expired'].includes(m.state) &&
       /^\d{4}-\d\d-\d\d$/.test(m.expiresAt) && Number.isFinite(Date.parse(m.expiresAt)) &&
