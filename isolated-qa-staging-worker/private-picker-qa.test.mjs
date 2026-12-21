@@ -1,0 +1,67 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+
+// No real session, photo or R2 access in CI.
+const source = readFileSync(new URL('./private-picker-qa.mjs', import.meta.url), 'utf8');
+const stub = source.replace("import {stageAccess} from './staging-access.mjs';",
+  'const stageAccess = async (_, env) => env.access;');
+const {picker} = await import('data:text/javascript;base64,' + Buffer.from(stub).toString('base64'));
+const access = {status:200, privateMember:true, subject:'fixture', premiumSubject:'fixture'};
+const call = (query='', overrides={}, privateAllowed=true) => picker(
+  new Request('https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/booking-test/api/private-profiles'+query,
+    {headers:{'X-Booking-View':'sigil','sec-fetch-site':'same-origin'}}),
+  {QA_ENABLED:'true', access, ...overrides}, async()=>({privateAllowed}));
+
+test('list exposes only 13 baked previews with 10 VIP and 3 PN', async()=>{
+  const response = await call();
+  assert.equal(response.status,200);
+  assert.match(response.headers.get('cache-control'),/no-store/);
+  const rows = await response.json();
+  assert.equal(new Set(rows.map(x=>x.id)).size,13);
+  assert.equal(rows.length,13);
+  assert.equal(rows.filter(x=>x.group==='VIP').length,10);
+  assert.equal(rows.filter(x=>x.group==='PN').length,3);
+  for(const row of rows){
+    assert.deepEqual(Object.keys(row).sort(),['group','id','thumb','tier']);
+    assert.match(row.thumb,/^data:image\/jpeg;base64,/);
+    assert.ok(row.thumb.length<8000);
+  }
+});
+
+test('list and photo both require Premium AND booking access',async()=>{
+  for(const query of ['', '?model=B-01&photo=0']){
+    for(const change of [{standard:true},{subject:'other'},{privateMember:false},{status:401}]){
+      assert.equal((await call(query,{access:{...access,...change}})).status,404);
+    }
+    assert.equal((await call(query,{},false)).status,404);
+    assert.equal((await call(query,{QA_ENABLED:'false'})).status,404);
+  }
+});
+
+test('only approved photos reach storage, wrong bytes are never served',async()=>{
+  let reads=0;
+  const env={QA_CURATED_FLUSH_MEDIA:{get:async()=>{reads++;return new Blob(['wrong'])}}};
+  for(const query of ['?model=B-06&photo=0','?model=B-01&photo=1','?model=B-01&photo=0&extra=1']){
+    assert.equal((await call(query,env)).status,404);
+  }
+  assert.equal(reads,0);
+  assert.equal((await call('?model=B-01&photo=0',env)).status,404);
+  assert.equal(reads,1);
+});
+
+test('service choices follow the model and preserve a valid manual choice',async()=>{
+  const res=await picker(new Request('https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/booking-test/private-picker.js'),{QA_ENABLED:'true'});
+  const script=await res.text();
+  const sync=script.slice(script.indexOf('function syncService'),script.indexOf('function mount()'));
+  for(const [group,initial,expected] of [['VIP','PN','PN'],['VIP','VIP','VIP'],['PN','VIP','PN']]){
+    const options=['PN','VIP','Private Review'].map(value=>({value,remove(){options.splice(options.indexOf(this),1)}}));
+    const select={dataset:{},options,addEventListener(){},form:{addEventListener(){}}};
+    const booking={rank1:'test',activity:initial};
+    runInNewContext(sync+';syncService()', {world:'sigil',state:{mode:'pick',booking},items:[{id:'test',group}],chosen:'test',document:{querySelector:()=>select}});
+    assert.equal(booking.activity,expected);
+    assert.equal(select.value,expected);
+    assert.deepEqual(options.map(x=>x.value),group==='VIP'?['PN','VIP']:['PN']);
+  }
+});
