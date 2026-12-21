@@ -1,0 +1,369 @@
+{
+  "operation": "upload_only",
+  "release_ready": false,
+  "owner_approval_required": true,
+  "environment": "mmd-production-mutation",
+  "model_enabled": false,
+  "send_locked": true,
+  "source": "07bdb26a21ed1d126ebec88c992c14f2ef21e86d",
+  "account": "b176eda1172b741fd2e58904cc9d77c5",
+  "target": "mmd-isolated-qa-staging",
+  "baseline": {
+    "deployment": "b044008e-e754-46fe-b271-f71465d721bc",
+    "version": "cc6b6ea9-8b4c-48a7-825b-f6bf5551d32e",
+    "number": 339,
+    "versions": [
+      {
+        "version_id": "cc6b6ea9-8b4c-48a7-825b-f6bf5551d32e",
+        "percentage": 100
+      }
+    ],
+    "latest": "cc6b6ea9-8b4c-48a7-825b-f6bf5551d32e",
+    "config": "ddf29a0dbef1fa27146a28e646a4fe27393f1c462525792d05be2c6523c4d684",
+    "runtime": {
+      "assets": {
+        "html_handling": "none",
+        "not_found_handling": "none",
+        "serve_directly": false,
+        "raw_run_worker_first": true,
+        "base_path": "/"
+      },
+      "compatibility_date": "2026-11-09",
+      "usage_model": "standard"
+    },
+    "bindings": [
+      {
+        "name": "AIRTABLE_API_KEY",
+        "type": "secret_text"
+      },
+      {
+        "name": "AUTH_SERVICE_SIGIL_BOOKING_TO_MEMBER_PAGES",
+        "type": "secret_text"
+      },
+      {
+        "name": "BLACKCARD_QA",
+        "type": "service"
+      },
+      {
+        "name": "BOOKING_SKIN",
+        "type": "service"
+      },
+      {
+        "name": "KENJI_QA_BFF",
+        "type": "service"
+      },
+      {
+        "name": "KENJI_QA_SYNTHETIC_CHAT_ENABLED",
+        "type": "plain_text"
+      },
+      {
+        "name": "MY_MMD_QA_MEMBER_SESSION",
+        "type": "plain_text"
+      },
+      {
+        "name": "MY_MMD_VFINAL_STAGING_ORIGIN",
+        "type": "service"
+      },
+      {
+        "name": "MY_MMD_VFINAL_STAGING_RELEASE",
+        "type": "plain_text"
+      },
+      {
+        "name": "MY_STATUS_CARE_BACK_EVIDENCE",
+        "type": "service"
+      },
+      {
+        "name": "NEXT_LV_SKIN_QA",
+        "type": "service"
+      },
+      {
+        "name": "PRIVATE_HANDOFF_QA",
+        "type": "plain_text"
+      },
+      {
+        "name": "PRIVATE_QA_CLIENT_BY_SUBJECT",
+        "type": "json"
+      },
+      {
+        "name": "PRIVATE_QA_CUSTOMER_REGISTRATION_ENABLED",
+        "type": "plain_text"
+      },
+      {
+        "name": "PRIVATE_QA_VERIFIED_FIXTURE_CLIENT",
+        "type": "plain_text"
+      },
+      {
+        "name": "QA_AUTH",
+        "type": "service"
+      },
+      {
+        "name": "QA_AUTH_RESOLVER_SECRET",
+        "type": "secret_text"
+      },
+      {
+        "name": "QA_CURATED_FLUSH_MEDIA",
+        "type": "r2_bucket"
+      },
+      {
+        "name": "QA_CURATED_FLUSH_REGISTRY",
+        "type": "service"
+      },
+      {
+        "name": "QA_ENABLED",
+        "type": "plain_text"
+      },
+      {
+        "name": "QA_HOME_MEMBERSHIP_SECRET",
+        "type": "secret_text"
+      },
+      {
+        "name": "QA_JOB_FIXTURE_LEDGER_V1",
+        "type": "json"
+      },
+      {
+        "name": "QA_JOB_REVIEW_ENABLED",
+        "type": "plain_text"
+      },
+      {
+        "name": "QA_LIFF_ID",
+        "type": "plain_text"
+      },
+      {
+        "name": "QA_LIFF_PAYMENT_UI",
+        "type": "assets"
+      },
+      {
+        "name": "QA_LINE_CHANNEL_ID",
+        "type": "plain_text"
+      },
+      {
+        "name": "QA_LINE_PROFILE",
+        "type": "service"
+      },
+      {
+        "name": "QA_LINE_SUBJECT",
+        "type": "secret_text"
+      },
+      {
+        "name": "QA_MEMBER_PAGES",
+        "type": "service"
+      },
+      {
+        "name": "QA_MODELING_SUBJECT_SHA256",
+        "type": "plain_text"
+      },
+      {
+        "name": "QA_PAYMENT_EVIDENCE_ENABLED",
+        "type": "plain_text"
+      },
+      {
+        "name": "QA_PAYMENT_EVIDENCE_VERSION",
+        "type": "version_metadata"
+      },
+      {
+        "name": "QA_POINTS_SYNC",
+        "type": "plain_text"
+      },
+      {
+        "name": "QA_PREMIUM90_DB",
+        "type": "d1"
+      },
+      {
+        "name": "QA_PRIVATE_STANDARD_ACCESS_AUD",
+        "type": "plain_text"
+      },
+      {
+        "name": "QA_PRIVATE_STANDARD_LIFF_ID",
+        "type": "plain_text"
+      },
+      {
+        "name": "QA_PRIVATE_STANDARD_OWNER_EMAIL",
+        "type": "plain_text"
+      },
+      {
+        "name": "QA_PROFILE_PREVIEW",
+        "type": "plain_text"
+      },
+      {
+        "name": "QA_REAL_MEMBER_LINK_CAPTURE",
+        "type": "secret_text"
+      },
+      {
+        "name": "QA_SIGIL_APPROVED_MEMBER_SUBJECT",
+        "type": "secret_text"
+      },
+      {
+        "name": "QA_STANDARD_READER",
+        "type": "service"
+      },
+      {
+        "name": "QA_STORAGE",
+        "type": "r2_bucket"
+      }
+    ],
+    "entry": "entry3250.mjs",
+    "maps": 0,
+    "asset_config": {
+      "html_handling": "none",
+      "not_found_handling": "none",
+      "run_worker_first": true,
+      "base_path": "/"
+    },
+    "modules": {
+      "account-coupons.mjs": "6cd9229504e9451277a0c1afa65354befe5c6726b89a410ef816b304d3f1af54",
+      "account.mjs": "0f023eb44a6ae25259f115c686f47a8e7c69a79a1e5d4d5b80cf7090738e6c67",
+      "agent-race-harness.mjs": "0b53fc379020dfa616cce9ffce0eda8197f50f679e2644a2f814ad60f122cfc6",
+      "assets22.mjs": "274811d7fc9ab9cbb6dfff6b82cc66b68355b907be2ede9559218e33d94a75a8",
+      "auth-worker/src/paid-term-scope.mjs": "fcd4c38a3425870787d2a5eacbbb537dbd0f7741748674f28e95f6a4a94770fc",
+      "blackcard-page.mjs": "e9767edf8fde2acd02477b5a5e5f5d5318e8703700f4b713364132b74b308c04",
+      "booking-flow.mjs": "925d9bf78f616882a3b0af33616b945d606f8daa471a3bea9b2dfc650310b055",
+      "booking-qa-gateway.mjs": "7848df0640337097d52144c28e1f4c7076d757dd0fcaab3be54a7e56c2d79dc4",
+      "booking-test-api.mjs": "1af724f1183aa83c0c63e7d2098242585605d23fded52163a974027672c4c3a9",
+      "callback-home.mjs": "b78e7b474a960d9621863ecf46b2ddb82785bf1296b171d23c692ba4396a9a0c",
+      "care-back-poster.mjs": "7a188c2877347ce682bdf0df7a7ba78021ec2ee1dad6ad10428509625c776bff",
+      "care-qa-scenarios.mjs": "d33cff77f96e541a756775f288da3a1073ca3f561edecdce52329a9d69c0523e",
+      "cases.mjs": "62252138fd97901c34f66b7b6d80aaaa4bc7887034e3de842280c4d716e23f1b",
+      "companion-preview.mjs": "f4a86c4f32aa8fe89a4ac107d060b558b53bce03a715067cc455500e869867a5",
+      "curated-03e3931b.mjs": "72bb51366facb4b5a3d4f24f107e382265663313f4453b41916f62f189308a98",
+      "curated-flush-gallery.mjs": "f0415c3ea3669194e1724915f45f00527488ee770142e79204740dc823f534b3",
+      "curated-payment-history.mjs": "89b3ba05316faf10f3c1e5dc3e2df4f8f51aa3a47eb0c11a483f506c30164a0e",
+      "curated-publication.mjs": "45067145f8387cf5f205f22925c4f2e8acb671f8bdc85fea9d22a5c05ab6e5b5",
+      "discovery-home.mjs": "e7c8d924c397e0e896b630cae94ed2c8680313ea4991545b51d557538bb9a48e",
+      "discovery-next-ver.mjs": "dd9c77051bcf4b83dfc13de4596359fec87a9f2802b850f90327cde748056c94",
+      "enrollment-access.mjs": "a055aaaa30391a22f5a560c0aefb1e0f76e4b7cb5dd791c5e1e364761a31474f",
+      "entry-brand.mjs": "b1f3a4a4c9beb2f1f485005623dfa0689896a689e2feff3d0a15346a7ea84e47",
+      "entry3250.mjs": "d68ac3ffafe5ea6d2639bfcdb1eb2a5f03e0a813b9fa771ed9c09156d2ca469c",
+      "entrypoints.mjs": "6fe80b31c1360f2aef23d5079ff2af837cdc741eb606e4c016858f30fb40694f",
+      "fixture3250.mjs": "3a708b2c359401802ead2c267599b62278998600304bc583e08c13bc69c4b64e",
+      "flush-main-photo-approved.mjs": "941c12c090e91b4025c015ffbb1ef4147010cfd8d4d7e88cd62a66223ad1d1db",
+      "flush-main-photo-release.mjs": "5c99366ec701c3a69b906068528a2251a83fb9163ae4f5f35f63df9ba6209fc0",
+      "gateway.mjs": "51afc99eb98dcc24fa8beb97044aff0756bb1c8bdea4c30ec88d91ecacace19b",
+      "hardlock-art.mjs": "bb9529e959483e11165d39bd1f776ec9edac4f310eb0fa414405b1847a80fc19",
+      "hardlock-home.mjs": "ce8633b989ef478aa7a387ca0cfe185e9d82526ca7e0391e965c633f16a05497",
+      "home-grants.mjs": "5031994ea7d1c97476842e4a993b7adc159ca9602cf7bc6f04ad4a67d005ab22",
+      "home-session-audit.mjs": "62cb93a7b0319f163ca1003e15b9d8b14fed0987afc1d94b319297c8e1aabbab",
+      "identity-verification.mjs": "f30235f82c94ac449e49eac38cf031b8e420939237491232416d4844c1ac23d6",
+      "isolated-qa-staging-worker/real-member-link-capture.mjs": "ebe5bb93a14c630d49d403292b515ba2f13db7832dc576484435cf6d4ddf2a7d",
+      "isolated-qa-staging-worker/renewal-auto.mjs": "2ffd49323e8df770dcf4d712c64b3530fe2e7e00feba0d803146d46b2a6602dc",
+      "isolated-qa-staging-worker/sigil-member-entry.mjs": "cc2abcf6926e2cbcd8b0793e63ea6a13f25e5889d05b922f52fc6d08f2652163",
+      "kenji-booking-art.mjs": "804b8aa33b2cb5c84e2deb627d9220bb48fc47103808a90cc22c55f19b3a24d6",
+      "kenji-concierge-art.mjs": "d3f633b9dfeb720c1128413e861681661abb904255f39b904bda2031596ebaa4",
+      "kenji-cta-qa.mjs": "2590ae8f849c6b1d391fc7721a101c4dfad2983c4d66b803e1a3344704271c23",
+      "kenji-hima-qa.mjs": "9d3931acd7e3470bb8668256b5e509c554f8d1b81e844b334a0108cab507c675",
+      "kenji-membership-signup.mjs": "f6a307111dfd5b5b1724223830840ae44340547e5074742803c3a68abbd2e336",
+      "kenji-skin.mjs": "5bcf913a60855abd615f85ba3a5a17547872212a5369a3f846121d37f5a1489b",
+      "kenji41-entry.mjs": "1e048a01e6830344288021438e4ccdbd7387e9428da9c0b94e60380323584a0b",
+      "latest-qa-links.mjs": "4bf55df5e01423509b5f26afcb16eb82f29eb976866cbeab16855bfbf9e2581b",
+      "liff-home-return-shell.mjs": "e3b3067159915f603c17a1c8500ba3435767d2c342ffc2fcf9a66e7d40e14e0d",
+      "liff-public-config.mjs": "be16fe7ffb3b8edb808abb11b7f3058701bd256dead363c1f58efd2d8392ba8e",
+      "liff-verify-art.mjs": "9efe21c3195718ac6c72f3ab1197fc3938d1f8f6d43c40fae76820e174d9dcb2",
+      "liff2027-rc22-qa.mjs": "0fe9849d1a099f2e163e946e7dc25990b9eed2fba1fb8111c7ddc3983c392572",
+      "locale-art.mjs": "6326f767568c9efb470522ba0240c0c078a41f91c6de51f7bf4c2868cc80ce74",
+      "locale-fonts.mjs": "7faceb555f1763138450af416b965aa91582012e8d54d2a7fae745056200c780",
+      "locale-home-qa.mjs": "8087981ede5481b9ba28651291fd26364b00a2671371da55236e3479b326b82b",
+      "marker.mjs": "f3d849f300028b496135a1a74aa630cea0145c42eb4298d7fcd2bccddddacabd",
+      "marker3250.mjs": "4408df7edada39d35201fabaa9f329d7d826923aa799073cfa1611a4415cabb2",
+      "member-entitlement-resolver.js": "2e06992fcd9b40d8b375d6bae5aaeddef6e6b001f59c6e29dac254e051d0628d",
+      "member-locale.mjs": "ab8eb6b2dfcb127cef353f1aa57cd3195f4491c14e0d98c5d409d94e2ba67a8b",
+      "member-pages-worker/src/renewal-offer.js": "32808a6f4ce3a9bda5f8a70c3f7db4fd997051c117a47c9289a997ed61088e35",
+      "model-media-slot-coordinator.mjs": "5ac5137e2af571dd6eb763385752eec5ae9f79088af55254bda727947d4392b7",
+      "my-mmd-home-return.mjs": "6df9fd2cdda3de4057fc1a928dceba7ff4d1d14aa46ba4d97e0c49d6323ef6f2",
+      "next-lv-assets.mjs": "c4ff645d0aaccce17fa1a8f9383f571dc5e8ee88b2089ad889acebfbc1f8df73",
+      "next-lv-bootstrap.mjs": "47f4ead1325ae9c3b6e3711b2d1dc54680792d41f7957bb2a72f671c4a4eabd1",
+      "owner-access.mjs": "3b6062ee56e3283361a63038a00cd0521c7b1b84300b759227da27379e2eb686",
+      "owner-qa-3532.mjs": "df2654ae861dc432906e8efab3864b40d733e637c699359ea65fc3b851233667",
+      "payment-evidence-reader.mjs": "23bac64065407f6e249da5b46257bb1d4b59608f550351d09116cb962952d2d6",
+      "payment-evidence.mjs": "c4f41f950a6e19d8642944c5f284b7926af94febee78bdb81130bf06297401ea",
+      "payments-worker/care-back-premium90-authority.mjs": "8fc33ff29a5904b69ce8f395625238513efbd4acb6e808f0a7c1e4aedd1f3dc1",
+      "personal-main-access-qa.mjs": "3b8a2e6bb622d3fea2691e140943094dfa77b27cf4c472e84e6266317a213943",
+      "points.mjs": "65029faf540f539206b7942aa482c0d5a84e7f480d324970aef71915103b7cd2",
+      "pr23-art.mjs": "0adc6a024b184015cee376b3226abd1f49135c81fac1fae5002c699296881dff",
+      "pr23-pages.mjs": "608c854bf7a9b6eb751db83e90cb87ce67e5ed74a1b79fd21a6a8846871a538c",
+      "pr3550/member-dashboard-chat-worker/src/owned-job-history.mjs": "3b36d13664840513a41126649a5c111aadbaf67e30ab00b5ddcd1ef175d4b140",
+      "pr3550/member-pages-worker/src/owned-job-history.js": "52a1cd49b3e6f30aef89be72452ff2a6329f8791bb49be5000894760e32c38f6",
+      "pr3550/payments-worker/double-moment-balance.js": "1f424ac36819eb24082bc6b14aaef1ce26508f2b0e274ed3ce6801cf3ebb34cc",
+      "pr3550/payments-worker/double-moment-purchase-v1.js": "f624d7bff8ea5bd4abbb5422d70a7533bd37722f8e8c69a5a523080825f3e46e",
+      "pr3550/payments-worker/legacy-job-receipts.js": "569edf4713e2db5c9fee7bd819da99ec4e518c42ff7488789bec9aa629fc5a19",
+      "pr3550/payments-worker/lib/payment-primitives.js": "4e62b2e5fe945ea425fb8aa3961b42bdd427e3b99069e31ca566b6aed45a9d9d",
+      "pr3550/payments-worker/owned-job-history.js": "5ed342c522eb35de235547f828c510280ae2f99ce65a63ca9b1fd9dae2a54c48",
+      "pr3550/payments-worker/verified-session-balance.js": "8c182e1bce97d9fb15a421f05711af0ec88fb5caa9d602f9e0fab1fa30f65462",
+      "pr3550/qa.mjs": "b46805820595d19a60b83b02231e949f6ded126617fa01d4bb98a5e905421843",
+      "pr3550/shared/create-job-payment-view.mjs": "705f488eedef01c2056913caaa6bd6d04a10ee1256b6808792511d6e3874363d",
+      "pr3550/shared/session-balance-view.mjs": "341d0dcc938a440b37ea894c550c37159ab42899e1fe40bc53963384d69022ef",
+      "premium-d1-qa.mjs": "1ca880eeb756bced0ec6554bbf45420a8a1c7d0f988a3fea15bc4167f25f1266",
+      "premium-official-verify-sandbox.mjs": "16b49358e7dce07e3ee51299aec15dbf2e0bc24d767bed95866b7b9003bee28b",
+      "premium-signup-qa.mjs": "ada84fe118c8e664a764bf87c9e50a4bdc98f4e721929736cb85035538ed45da",
+      "private-entry-qa.mjs": "9ce285013025788a1c5c83bff4429e7899b90e5b7522aea68a1b2cb75f3653fa",
+      "private-handoff/customer-identity.mjs": "bf450d5bf67855813ad1d44fd589d148a0782edb88df2ab93332b6dcd11e1365",
+      "private-handoff/private-binding.mjs": "06e89beb1b9692b5f58970221c370de8df27ee3575c5022b96ef9c616327c3f1",
+      "private-handoff/served-adapter.mjs": "9dcb7b84e7b65069f3b97055a7118bb37570e8ae3440a64a308c9c9396bc836b",
+      "private-handoff/surface.mjs": "7f44e2593cf5d6bf9d8b5feb88109f594aee3aadeb409c2da0ed47de7dc5c79e",
+      "private-handoff/worker.mjs": "6d27f960bb7e440c8d502770aaaa0a361062a98c90c03097fe5a3862a1f08d45",
+      "private-home-qa.mjs": "77c984d84c316a1e1beaa5036823ca0fff5475363b4558e8fb1f21690ffae20a",
+      "private-media.mjs": "e96c8170910e3cd9afaa99ec9a8cdc53c4268166435ac9ee07c0f8c4a8a150d6",
+      "private-verified-home.mjs": "5436753bcf56dbfc30a0851724385ccba20f00a10e66999709f9b9ef737e7f76",
+      "qa-credit-read.mjs": "f30d5d2a455749a1e5f3a980a201b474fb46e7185808086bf9dc9166dc33ac74",
+      "qa-home-wallet-readers.mjs": "63ed9c41f251656310ee36800a630922db1e8131710ba8ae09307a8b3b6c104b",
+      "qa-job-ledger.mjs": "dd18e12cfecae40b62b8bf549f0dd640aee68089eb7ccdedd74e7fc2dcf8fd62",
+      "qa-job-payments.mjs": "181953265e9e8e431384920c40155e35af3382f3f010eb7ee98ed50b97c3b3e3",
+      "qa-job-slip-trial.mjs": "5e8baf735eade475c0a3f31602d08abe739217a1dd4ca927d32f627101d682d4",
+      "qa-kenji-job-reader.mjs": "9d4ff353df38e3bdf911bc97ea997553513f5c9a17e8d6256a4811c9fc6d3670",
+      "qa-linked-receipt.mjs": "8c8dc93d9ce8a50e29e1a57e01d5b00483b8b00cff8ba5e44a2392dff48ea744",
+      "qa-member-activity.mjs": "f65a6961a116c2c1fc28fc000bd82d2e624d5a38aa6b9d6dc21791dc86a8c2e0",
+      "qa-payments-table.mjs": "89a5b150603ac5708bf9cb9d53f0051ea0fe6937ea3b0ba99e9ecd18cf9337a7",
+      "qa-points-journal.mjs": "efb745b5f963a1d3c8ee416dab63e6c91453df6efe1269a66cd6fd7d1d4fae9e",
+      "qa-points-view.mjs": "688bb2b924ac7b6d21a025cc88053cbd902c1e4e6405f83400ac837f75133f10",
+      "qa-pr3534.mjs": "40d6e1a2a16bd2a3be3bdbb552d27e9aa2ab35086466d315a649c33082994ad4",
+      "qa-reader-3532.mjs": "1fa90b20be99bd98a0117412a0186820a5de0158df7871040fefcb4fd786de02",
+      "qa-session-view.mjs": "341d0dcc938a440b37ea894c550c37159ab42899e1fe40bc53963384d69022ef",
+      "qa-sigil-receipt.mjs": "cdd1164c401549af4cdd05a62cb9fda30c94c57fc6c2ac58010df6b1ff35685e",
+      "qa-standard-receipt.mjs": "a84e05e275abc7579a98f03040f5efef80682c9e8b2e48e9e31898077ff336dd",
+      "qa-verified-read.mjs": "a79e2d8f2b2a85a97b5012c6110686ea4873e5c33bd01a75f7d620d5da2000d6",
+      "recent-qa.mjs": "d77bab2c9c3acf5f18798b37076a03f513d34fee25594f07ea82e46b4e9a1d4d",
+      "renewal-tracking-qa.mjs": "5ca890fe5922abeb30917b662fa3ea140256ed0d952893ab6b0eb82de4a49c70",
+      "screens.mjs": "386fd5ac477bd57b39341392a8b87877bfad76dd309b381b753e73ebef8ee2a1",
+      "scripts/care-back-phase2-premium-preview.mjs": "b20bbda0fb5179cc2075f32d9e46b77c24553fafe063087b8f8c17dcb6b63ad8",
+      "server-home-audit.mjs": "0cbe73b8dfa06f6f1fae7e3fce09365101349aa8566b713e9c16f0fdbfba2e02",
+      "shared/member-worlds.mjs": "b1716f69f45dec5c3b521b292d61c20897fb3aaa05398d2ebd9348f1a762f425",
+      "shared/membership-promotion-policy.mjs": "9faad45c9e5074dd8496bbe473f2972d197a43edaa2042325b1c728f23affb63",
+      "shared/renewal-final-call.mjs": "5545c4748b1c345ab4b4fabc973e87ca3d29b3242d43149ab1a1bcd5923fab4b",
+      "signup-confirm.mjs": "1ba0d6c4cbde351c701b2793392aa3b40c85223bd32b53ac83c4207a2e026521",
+      "signup-screens22.mjs": "4bcef67d97e4abf1e66a4a9185fc2ab58fee37cfa0c14bead0d960f5aef2a6a5",
+      "staging-access.mjs": "6c39be250d3450aee4cf9ce142cfc712d1a6262ca1c99d7df1ffbb0024088020",
+      "staging-bridge.mjs": "77c7fa5f89f49c2c449e5bdf7ea128e625666cecf691ddda081a25dad44596bd",
+      "standard-name-check.mjs": "8b204d693ff623b314e70b82e7fb23ec5fd4505c5b1525074fbcf1a4137903af",
+      "store.mjs": "03c899de1fb221159aa1a824c48886847295b085c25469a996216110fda32fee",
+      "ui.mjs": "3c3b43841cb55ea9a4baf60d33f2cdab7ba66301c044ccde4ef095ead620ed93",
+      "vfinal-coupons.mjs": "7eb7c85b425322c73b3905ae3afd8b89b76bebd88535130d1a4f2aef1488cc14",
+      "vfinal-qa-authority.mjs": "56b88ad14aa03c5ff492a18216a693fad7d002c3430dd3652293d9394b52d491",
+      "your-request-qa.mjs": "f924e0936f5ce141fb4b53bc96546585b51364561554694dd9e56c44ebe4cde1"
+    },
+    "hash": "51bb048bbaacb54ba3a05c689a3da99be8c4123f794ebd7170e46b8743718702"
+  },
+  "keep_assets": true,
+  "static_asset_bytes": "NOT_PROVEN",
+  "asset_bytes_verified": false,
+  "reference_commit": "b6d765910f9e5b377987665d5bedd4cf5b527393",
+  "reference": {
+    "/liff-payment/index.html": "65dc4a3fb9778e819061d2ada93eca04f99563a925870ad14b954e62ee3a45a7",
+    "/liff-payment/member.css": "030b733e53299b3464a44de2b99ced6548092531338f7989a4d17829f48020eb",
+    "/liff-payment/member.js": "3bd8332de9970c812c04aafed774815aeba581e66b34971985834f126ec40c8a",
+    "/liff-payment/sigil.svg": "e2067acb7f53152442abcef823e4a25869c4168297e4ad52550b117ece060536",
+    "/liff-payment/sigil-hero.webp": "f904aeb510020d590693d14db1512e23cd6cf1b2dbc77b47bd997de0fd0bd7e0"
+  },
+  "delta": {
+    "kenji-cta-qa.mjs": "a55c15b5a8eca9816bc41228bc500ef9f305ab4c60815f033e8923695b1aacad",
+    "entry3250.mjs": "eb49dce8849ad289cc73a2157febca49b837c802ab1927ebe4c523efce65a216",
+    "owner-member-check.mjs": "9715db71c8720b69aeb093e95dfcf4ecd8d0ed4509d82ae4f2268efc920fbf1c"
+  },
+  "candidate": {
+    "file": "candidate.json",
+    "hash": "d308f1ff948b8cacbad824e9ea6966e838079d30fa38151e704479883db4abb7",
+    "jsonSha256": "ec17b215b43905c3e58bd73453754e946134ccd2e5f8cda5785c14164f0a93dc",
+    "jsonBytes": 20525683
+  },
+  "patches": [
+    3805,
+    3812
+  ]
+}
