@@ -42,7 +42,10 @@ for (const row of cases) {
     const html = await send(page + focus);
     assert.equal(html.status, 200);
     assert.equal(html.headers.get("X-MMD-Staging-Source"), sha);
-    assert.match(await html.text(), /Money Control · Staging fixture/);
+    const source=await html.text();
+    assert.match(source, /Money Control · Staging fixture/);
+    assert.match(source, /data-sigil-internal-theme="night-2027"/);
+    assert.match(source, /#qa-panel #qa-start/);
     const response = await send(queue + focus + "&include_context=1");
     assert.equal(response.status, 200);
     const { items } = await response.json();
@@ -105,4 +108,39 @@ test("fixture binding cannot reach live base or accept a write", async () => {
   assert.equal((await fixtures.fetch(new Request("https://api.airtable.com/v0/unconfigured/proofs"))).status, 404);
   const after = await (await fixtures.fetch(new Request(url))).text();
   assert.equal(before, after);
+});
+
+test('Owner-only isolated simulation records fixed cases and reloads snapshots without contacting a live service',async()=>{
+  const path='/internal/admin/payments/qa-runs';
+  const data=new Map();
+  const store={async put(k,v,o){assert.equal(o.expirationTtl,604800);data.set(k,v)},async get(k,t){return t==='json'?JSON.parse(data.get(k)||'null'):data.get(k)}};
+  const isolated={...env,QA_RUNS:store,AIRTABLE_HTTP:{fetch(){throw Error('unexpected external fixture')}}};
+  const options={method:'POST',headers:{Origin:ORIGIN,'X-MMD-QA':'run'}};
+  assert.equal((await adapter.fetch(new Request(ORIGIN+path,options),isolated)).status,403);
+  assert.equal((await send(path,{...options,body:'arbitrary input'},isolated)).status,403);
+  assert.equal((await send(path,{...options,headers:{Origin:'https://example.invalid'}},isolated)).status,403);
+  assert.equal(data.size,0);
+  const first=await (await send(path,{...options,body:""},isolated)).json();
+  assert.equal(first.endToEnd,false);
+  assert.equal(first.results.length,12);
+  assert.deepEqual(first.results.filter(x=>!x.ok),[]);
+  assert.equal(first.ledger.length,9);
+  assert.equal(first.dashboard.total,23398);
+  assert.equal(first.dashboard.inbox.every(x=>x.destination==='mock-inbox'),true);
+  assert.deepEqual(first.dashboard.balances,[8000,5000,0]);
+  await adapter.scheduled({},isolated);
+  assert.notEqual((await (await send(path,{},isolated)).json()).id,first.id);
+  assert.deepEqual(await (await send(path+'?id='+first.id,{},isolated)).json(),first);
+});
+test('only fixture proof IDs survive the Preview login redirect',async()=>{
+  for(const id of [cases[0].id,'unknown']){
+    const redirect=await adapter.fetch(new Request(ORIGIN+page+'?proof_id='+id),env);
+    const target=new URL(redirect.headers.get('location'));
+    assert.equal(target.origin,ORIGIN);
+    assert.equal(target.searchParams.get('proof_id'),id==='unknown'?null:id);
+    if(id!=='unknown'){
+      const login=await adapter.fetch(new Request(target),env);
+      assert.match(await login.text(),/qa3372focus/);
+    }
+  }
 });
