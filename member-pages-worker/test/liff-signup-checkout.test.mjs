@@ -1,3 +1,4 @@
+import { handleMemberEmailRecovery } from "../src/member-email-recovery.js";
 import { signupPaymentMutationFixture } from "./fixtures/signup-payment-mutation.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -135,6 +136,8 @@ function fixture(initial = "eligible", shared = null) {
       response = Response.json({ ok: true, packages: plans.slice(1) });
     } else if (path.startsWith(root + "public-membership/")) {
       response = await handlePublicMembershipPayment(request, env);
+    } else if (path === root + "recovery") {
+      response = await handleMemberEmailRecovery(request, env);
     } else {
       response = await stableLiff.fetch(request, env);
     }
@@ -369,4 +372,58 @@ test("Signup22 browser renders and clicks the assembled checkout with the real A
     await run(plan, "merge_pending", true);
     await run(plan, "eligible", true);
   }
+});
+
+test("Status22 reuses only an exact verified LINE request and lets canonical resolution win", async () => {
+  const fx = fixture();
+  const ref = "IMR-" + "A".repeat(20);
+  let lookups = 0;
+  fx.env.AIRTABLE_HTTP.fetch = async request => {
+    assert.equal(request.method, "GET");
+    const url = new URL(request.url);
+    if (!decodeURIComponent(url.pathname).includes("Identity Merge")) return Response.json({records:[]});
+    lookups++;
+    assert.ok(url.searchParams.get("filterByFormula").includes(subject));
+    return Response.json({records:[{fields:{line_user_id:subject,status:"pending_verification",merge_request_id:ref,source_path:"/member/api/liff/recovery"}}]});
+  };
+  const read = async () => (await fx.send(root+"start", {method:"POST",headers:{"content-type":"application/json","x-mmd-status-view":"status22"},
+    body:JSON.stringify({id_token:"fixture",liff_intent:"status"})})).json();
+  const result = await read();
+  assert.deepEqual(result.data?.identity_recovery,{state:"review_required",merge_request_id:ref});
+  assert.equal(result.data.recovery_binding, undefined);
+  assert.equal(result.data.member_resolved,false);
+  assert.equal(lookups,1);
+  fx.setOutcome("existing");
+  const linked = await read();
+  assert.equal(linked.data?.member_resolved,true);
+  assert.equal(linked.data.identity_recovery,undefined);
+  assert.equal(lookups,1);
+  assert.equal(fx.paymentCalls.length,0);
+});
+
+test("a stale recovery form reuses the current case without reading new hints or writing", async () => {
+  const fx = fixture();
+  const ref = "IMR-" + "D".repeat(20);
+  const started = await (await fx.post("start", {id_token:"fixture",liff_intent:"status"})).json();
+  assert.ok(started.data.recovery_binding);
+  const calls = [];
+  fx.env.AIRTABLE_HTTP.fetch = async request => {
+    const table = decodeURIComponent(new URL(request.url).pathname.split("/").at(-1));
+    assert.equal(request.method,"GET");
+    const formula = new URL(request.url).searchParams.get("filterByFormula") || "";
+    assert.ok(!formula.includes("another@example.com"));
+    // The assembled Worker also performs the existing customer lifecycle
+    // checks by verified LINE before entering the recovery handler.
+    if (table !== "MMD — Identity Merge Requests") return Response.json({records:[]});
+    calls.push([request.method,table]);
+    return Response.json({records:[{id:"recReviewABC12345",fields:{
+      line_user_id:subject,status:"pending_verification",merge_request_id:ref,source_path:"/member/api/liff/recovery"}}]});
+  };
+  const response = await fx.post("recovery",{recovery_binding:started.data.recovery_binding,email:"another@example.com"});
+  const body = await response.json();
+  assert.equal(body.data?.merge_request_id,ref,JSON.stringify(body.error));
+  assert.equal(body.data.next_action,"manual_review");
+  assert.equal(body.data.verification_available,false);
+  assert.ok(Object.values(body.data.grants).every(v=>v===false));
+  assert.deepEqual(calls,[["GET","MMD — Identity Merge Requests"]]);
 });
