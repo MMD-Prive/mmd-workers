@@ -205,8 +205,8 @@ export function composeVipNotices(modules) {
   const entry='entry3250.mjs',home='home-grants.mjs';
   let a=modules[entry],b=modules[home];
   const hash=s=>createHash('sha256').update(s||'').digest('hex');
-  if(hash(a)!=='23b4aa10fe13472a5cce5e7c6ef77d06b0b4930e8c0ae66feabb4d3301b9968f'||
-     hash(b)!=='10eae5a37652ba74ac70e94a9efed44b58cbef1effe0423a5f345669e5c024b0')
+  if(hash(a)!=='93f152a63eb824371591411dd13ddd6e11c9b914cbf3ba376bb59099d716ae57'||
+     hash(b)!=='f6d1072981d6d77a9f2f3f73d33db0c6c98276b277187dd772bdc95c3881688b')
     throw Error('Unexpected QA Home or schedule');
   function edit(s,from,to){
     if(s.split(from).length!==2)throw Error('Unexpected VIP anchor');
@@ -228,7 +228,7 @@ export function composeVipNotices(modules) {
       'VIP จะหมดอายุใน '+data.vip.days+' วัน ('+dates.format(new Date(data.vip.end))+') หากไม่ได้ใช้บริการ โบนัส 1,200 คะแนนจะหมดพร้อมสิทธิ์ VIP โดยคะแนนสะสมเดิมยังอยู่' : '';
     rt.qaHome=data.rows.map`);
   b=edit(b,"async function readHome(rt,m){","async function readHome(rt,m){\n  rt.vipReminder='';");
-  b=edit(b,"(cards||(rt.qaReadError?",`(sig()&&rt.vipReminder?'<p class="quiet-meta" role="status" style="color:#ffe2a9;background:#211e19;padding:14px;display:block">QA · '+esc(rt.vipReminder)+'</p>':'')+
+  b=edit(b,"(cards||(rt.qaReadError?",`(sig()&&rt.vipReminder?'<p class="quiet-meta" role="status" style="color:#ffe2a9;background:#211e19;padding:14px;display:block">QA · จำลองการแจ้งเตือน · '+esc(rt.vipReminder)+'</p>':'')+
         (cards||(rt.qaReadError?`);
   b+='\n'+[visibility,day,plusSixMonths,specialTerm,vipNotice].map(fn=>fn.toString()).join('\n')+
     '\nexport '+syncVipNotices.toString()+'\n';
