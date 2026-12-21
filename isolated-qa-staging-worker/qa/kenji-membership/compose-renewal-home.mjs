@@ -64,3 +64,44 @@ export function freshLogin(source){
   if(source.split(anchor).length!==2)throw Error('Unexpected QA retry');
   return source.replace(anchor,`retry.onclick=()=>location.assign('${freshPath}');`);
 }
+
+import legacy from '../../../scripts/line-official-legacy/canonical-parser.js';
+import {projectOwnerMembershipContext} from '../../../member-pages-worker/src/kenji-owner-membership-context.js';
+
+// Offline QA comparison only. Both evidence inputs must come from a trusted
+// owner snapshot. Never derive the LINE subject from a chat name or OA URL.
+export function previewLegacyTerm({lineUserId, clients, staging, snapshot, confirmation, now=Date.now()}) {
+  if (!snapshot || !staging?.[0]?.fields || !Number.isFinite(now) || !Array.isArray(staging) || staging.length!==1 ||
+      !Array.isArray(clients) || snapshot?.lineUserId!==lineUserId) return null;
+  const context=projectOwnerMembershipContext({lineUserId,clients,staging,now});
+  const fields=staging[0]?.fields;
+  if (!context?.start_date || context.conflict || context.level!=='unknown' ||
+      context.expire_at || snapshot.sourceHash!==fields['Source Hash']) return null;
+  const nickname=fields['Current LINE Rename'];
+  const tags=snapshot.tags;
+  if (typeof tags!=='string' || !/(?:^|\s)#client(?:\s|$)/i.test(tags) ||
+      !/^\s*#\w+(?:\s+#\w+)*\s*$/.test(tags) || /#|\bx\d+\b/i.test(nickname)) return null;
+  const p=legacy.parseCanonicalLineOfc({nickname,tags});
+  const lite=/(?:^|\s)lite\s*\d/i.test(nickname);
+  if (p.membership_status!=='member' || p.membership_tier!=='none' ||
+      p.membership_package!==(lite?'standard_lite':'premium') ||
+      p.client_level!==(lite?'standard':'premium') ||
+      p.parse_warnings.some(w=>w!=='inferred_premium_from_member_signal')) return null;
+  const dates=[...new Set(p.member_since_candidates.map(c=>c.member_since))].sort();
+  const months=dates.filter(d=>/^\d{4}-\d{2}$/.test(d));
+  const start=context.start_date;
+  const today=new Date(now+7*3600000).toISOString().slice(0,10);
+  if (start>today || months.at(-1)!==start.slice(0,7) ||
+      dates.some(d=>d.length===4 && !months.some(m=>m.startsWith(d)))) return null;
+  const tier=lite?'Standard':'Premium';
+  const end=confirmation?.expiresAt;
+  if (confirmation && (confirmation.lineUserId!==lineUserId ||
+      confirmation.sourceHash!==snapshot.sourceHash || confirmation.start!==start ||
+      confirmation.tier!==tier || typeof end!=='string' || !/^\d{4}-\d{2}-\d{2}$/.test(end) ||
+      !Number.isFinite(Date.parse(end)) || new Date(end).toISOString().slice(0,10)!==end ||
+      end<=start)) return null;
+  return {qaOnly:true,source:'oa_owner_preview',world:'private',tier,
+    firstTaggedMonth:months[0],renewalMonths:months.slice(1),start,
+    purchasedTag:p.has_purchased,expiresAt:end??null,state:!end?'review':today<=end?'active':'expired',
+    access_verified:false,payment_available:false,offer:null};
+}
