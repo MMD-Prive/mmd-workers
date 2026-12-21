@@ -5,6 +5,7 @@ on:
     paths:
       - "admin-worker/src/admin-login-hero-worker.js"
       - "admin-worker/src/payment-review-runtime.js"
+      - "admin-worker/test/owner-receive*.mjs"
       - "admin-worker/src/customer-change-resolution.js"
       - "admin-worker/customer-change-resolution.test.mjs"
       - "shared/confirmation-revision*"
@@ -90,6 +91,10 @@ jobs:
           node --experimental-default-type=module --check payments-worker/reviewed-membership-write-through.js
           node --check shared/membership-promotion-policy.mjs
 
+      - name: Owner receipt QA with isolated Workers and shared local R2
+        run: |
+          npm install --prefix "$RUNNER_TEMP/owner-qa" --no-save --ignore-scripts --no-audit --no-fund miniflare@4.20260625.0 esbuild@0.28.1
+          MMD_QA_RUNTIME="$RUNNER_TEMP/owner-qa/package.json" node --test admin-worker/test/owner-receive.test.mjs admin-worker/test/owner-receive-r2.mjs
       - name: Newest payment proof queue contract
         run: |
           set -euo pipefail
