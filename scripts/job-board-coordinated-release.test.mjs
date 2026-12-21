@@ -126,3 +126,20 @@ test('split traffic is never accepted as an automatic release',()=>{
   assert.throws(()=>activeVersion({id:randomUUID(),strategy:'percentage',versions:[
     {version_id:randomUUID(),percentage:50},{version_id:randomUUID(),percentage:50}]}),/split traffic/);
 });
+
+test('read-only Admin with matching bytes is verified and never uploaded or deployed',async()=>{
+  const f = fixture(presentation);
+  const p = f.pins.find(p=>p.name==='admin-worker');
+  p.readOnly=true;
+  p.expected=p.hash;
+  const before={...f.states[p.name]};
+  const receipts=await f.run();
+  assert.deepEqual(f.states[p.name],before);
+  assert.equal(receipts.find(r=>r.name===p.name).verified_existing,true);
+  assert.deepEqual(f.writes,['upload','deploy'].flatMap(a=>targets.filter(n=>n!==p.name).map(n=>a+' '+n)));
+});
+test('read-only Admin cannot have changed target bytes',()=>{
+  const f=fixture(presentation);
+  f.pins.find(p=>p.name==='admin-worker').readOnly=true;
+  assert.throws(()=>validatePlan(f.pins),/read-only worker/);
+});
