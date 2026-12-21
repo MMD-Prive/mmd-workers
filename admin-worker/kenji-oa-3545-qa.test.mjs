@@ -49,7 +49,7 @@ const slots="signup-entry line-login sigil-login signup-quote signup-start renew
 function trialEnv(change={}) {
  const rows=slots.map(id=>({id,label:id,result:id.startsWith("job-")?{
   schema:"kenji-payment-qa-evidence-v1",environment:"isolated_qa",at:new Date().toISOString(),
-  workerVersion:"391d52e9-151d-4263-a6de-e1c8f228a253",account:id==="job-final"?"secondary":"primary",login:"session_verified",outcome:"observed",reason:"qa_job_due",
+  workerVersion:"a20377bb-003e-4c20-ade9-17d295018f44",account:id==="job-final"?"secondary":"primary",login:"session_verified",outcome:"observed",reason:"qa_job_due",
   refs:[id==="job-final"?"QA#933528cbffed49dd":"QA#f81da2fd78d3c46b"],httpStatus:200,...change
  }:null}));
  const env={KENJI_PAYMENT_QA_EVIDENCE:{read:async()=>({ok:true,environment:"isolated_qa",source:"server_observation",

@@ -182,7 +182,7 @@ function jobEvidence(states){
      const job=id==="job-final"?"A":id==="job-deposit"?"C":null;
      const reason=states[job];
      return {id,label:id,result:job?{schema:"kenji-payment-qa-evidence-v1",environment:"isolated_qa",
-       at:new Date().toISOString(),workerVersion:"391d52e9-151d-4263-a6de-e1c8f228a253",login:"session_verified",httpStatus:200,
+       at:new Date().toISOString(),workerVersion:"a20377bb-003e-4c20-ade9-17d295018f44",login:"session_verified",httpStatus:200,
        account:job==="A"?"secondary":"primary",refs:job==="A"?["QA#933528cbffed49dd"]:states.final?["QA#f81da2fd78d3c46b","QA#d9fa13ad696915b2"]:["QA#f81da2fd78d3c46b"],
        reason,outcome:reason==="qa_job_confirmed"?"pass":"observed"}:null};
    });
@@ -226,7 +226,7 @@ for(const legacy of [true,false]){
   }
   assert.match(panel.querySelector(".mqa__bubble").textContent,/14,000 บาท/);
   states.final=true;
-  await turn("ถามยอดงานนี้อีกครั้ง","C",/20,000 บาท.*ชำระครบแล้ว คงเหลือ 0 บาท/);
+  await turn("ถามยอดงานนี้อีกครั้ง","C",/20,000 บาท.*ใช้เครดิต 0 บาท.*ชำระครบแล้ว คงเหลือ 0 บาท/);
   clickText(panel,"เริ่มจำลองใหม่");
   assert.equal(panel.querySelector('[aria-pressed="true"]'),null);
   assert.equal(doc.getElementById("mqa-live-count").textContent,"0 / 13");
@@ -265,4 +265,18 @@ test('Kenji fallback catalog distinguishes Public renewal policy from customer q
     assert.ok(card.internal_instruction.includes(rule));
     assert.ok(!card.customer_answer.includes(rule));
   }
+});
+
+test("QA-B renders credit twice without an action and cannot display A/C examples",async t=>{
+ const env=jobEvidence({}),original=env.KENJI_PAYMENT_QA_EVIDENCE.read;
+ env.KENJI_PAYMENT_QA_EVIDENCE.read=async()=>({...await original(),creditJob:{account:"primary",login:"session_verified",job:"QA-B",workerVersion:"a20377bb-003e-4c20-ade9-17d295018f44",at:new Date().toISOString(),amounts:{deposit:500000,final:650000,total:2500000,paid:1150000,creditPaid:1000000,creditBonus:350000,credit:1350000,left:0}}});
+ const {doc,errors}=await fixture(t,{view:"qa",env});
+ const panel=doc.getElementById("mqa-job-trial");
+ for (const label of ["B · เครดิต","ถามยอดงานนี้อีกครั้ง"]) {
+  clickText(panel,label);await until(()=>panel.querySelector(".mqa__bubble"));
+  assert.match(panel.textContent,/13,500 บาท.*คงเหลือ 0 บาท/);
+  assert.equal(panel.querySelector("a"),null);
+  assert.equal(panel.querySelector("details").hidden,true);
+ }
+ assert.deepEqual(errors,[]);
 });
