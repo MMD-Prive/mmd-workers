@@ -21,7 +21,8 @@ export function validatePlan(pins) {
     assert.match(pin.hash, SHA256);
     assert.match(pin.expected, SHA256);
     assert.ok(Number.isInteger(pin.count) && pin.count > 0);
-    if (pin.name !== PUBLIC) assert.notEqual(pin.hash, pin.expected);
+    if (pin.readOnly === true) assert.equal(pin.hash, pin.expected, 'read-only worker must retain the exact digest');
+    else if (pin.name !== PUBLIC) assert.notEqual(pin.hash, pin.expected);
   }
 }
 
@@ -75,7 +76,7 @@ export async function planWorker(pin, transport) {
   const original = await moduleFor(base);
   assert.equal(digest(original),hash,name+' reviewed baseline mismatch');
 
-  if (name === PUBLIC || !isBaseline) {
+  if (name === PUBLIC || pin.readOnly === true || !isBaseline) {
     assert.equal(state.base,state.latest,name+' has a pending version; review required');
     const active = state.base === base ? version : await api('/versions/'+state.base);
     assert.equal(active.id,state.base);
