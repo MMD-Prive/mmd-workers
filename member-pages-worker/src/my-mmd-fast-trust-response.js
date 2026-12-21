@@ -221,6 +221,8 @@ export async function applyMyMmdFastTrustResponse(request, response, env = {}) {
           return Response.json({ ...payload, level: "premium", status: "active", lifecycle: "active",
             levelVerified: true, expiresAt: day, renewalDueAt: day, nextAction: null }, { headers });
         }
+      } else if (path === APP_PREFIX + "membership") {
+        statusPending("response_guard");
       }
       console.info({
         event: "protected_member_recovery",
@@ -682,14 +684,22 @@ function unsafeRegistryRow(fields) {
 }
 
 // Status22 presentation only. No QA subject mapping, session writes or grants.
+function statusPending(stage) {
+  // Fixed labels only. Never log request, session or registry values.
+  console.info({ event: "status22_linked_registry_pending", stage });
+  return null;
+}
+
 async function linkedStatusExpiry(env, session, client, payload) {
   const s = session.statusSession;
-  if (!s || !/^rec[A-Za-z0-9]{14,24}$/.test(client || "") ||
-      !["unknown", "checking", "guest"].includes(payload.level) ||
+  if (!s) return statusPending("session");
+  if (!/^rec[A-Za-z0-9]{14,24}$/.test(client || "")) return statusPending("oa_links");
+  if (payload.identity_recovery?.state !== "linked") return statusPending("identity_state");
+  if (!["unknown", "checking", "guest"].includes(payload.level) ||
       payload.levelVerified !== false || payload.status !== "checking" ||
-      payload.lifecycle !== "checking" || payload.identity_recovery?.state !== "linked" ||
+      payload.lifecycle !== "checking" ||
       payload.displayOnly || payload.expiresAt || payload.renewalDueAt ||
-      !["checking", undefined].includes(payload.access)) return null;
+      !["checking", undefined].includes(payload.access)) return statusPending("dashboard_shape");
 
   const signal = AbortSignal.timeout(3500);
   async function unique(table, formula) {
@@ -710,7 +720,7 @@ async function linkedStatusExpiry(env, session, client, payload) {
     if (!f || unsafeRegistryRow(f) || !/^rec[A-Za-z0-9]{14,24}$/.test(row.id) || f.line_id !== session.lineUserId ||
         f.member_id !== s.memberId || f["Verification Status"] !== "Verified" ||
         f["Membership Status"] !== "Active" || f["Membership Tier"] !== "Premium" ||
-        !Array.isArray(ids) || ids.length !== 1 || !/^rec[A-Za-z0-9]{14,24}$/.test(ids[0])) return null;
+        !Array.isArray(ids) || ids.length !== 1 || !/^rec[A-Za-z0-9]{14,24}$/.test(ids[0])) return statusPending("member_record");
     const term = await unique(env.AIRTABLE_TABLE_ENTITLEMENTS_ID || env.AIRTABLE_TABLE_MEMBER_ENTITLEMENTS_ID ||
       env.AIRTABLE_TABLE_MEMBER_ENTITLEMENTS || "MMD — Member Entitlements", `RECORD_ID()="${ids[0]}"`);
     const t = term?.fields;
@@ -718,14 +728,14 @@ async function linkedStatusExpiry(env, session, client, payload) {
     if (!t || unsafeRegistryRow(t) || term.id !== ids[0] || !sole(t.member, row.id) || !sole(t.client, client) ||
         t.member_id !== s.memberId || t.line_user_id !== session.lineUserId ||
         t.capability !== "private_premium" || t.package_code !== "premium" ||
-        t.member_lifecycle_status !== "active" || t.access_status !== "active") return null;
+        t.member_lifecycle_status !== "active" || t.access_status !== "active") return statusPending("entitlement_record");
     const snapshot = resolveMemberEntitlements([term]);
-    if (snapshot.member_blocked || !snapshot.capability_state.active.includes("private_premium")) return null;
+    if (snapshot.member_blocked || !snapshot.capability_state.active.includes("private_premium")) return statusPending("capability");
     const now = Date.now();
-    if (!(Date.parse(t.start_at) <= now && now < Date.parse(t.expire_at) && now < s.expiresAt)) return null;
+    if (!(Date.parse(t.start_at) <= now && now < Date.parse(t.expire_at) && now < s.expiresAt)) return statusPending("validity_window");
     const day = new Date(Date.parse(t.expire_at) + 7 * 3600000).toISOString().slice(0, 10);
-    return day === f["Membership Expiry"] ? day : null;
+    return day === f["Membership Expiry"] ? day : statusPending("expiry_mismatch");
   } catch {
-    return null;
+    return statusPending("lookup_error");
   }
 }
