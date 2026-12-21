@@ -19,6 +19,9 @@ export async function homeTerm(env,access,subject,readers){
 
 export function composeGateway(modules){
   const path='isolated-qa-staging-worker/renewal-auto.mjs';
+  if(createHash('sha256').update(modules[path]||'').digest('hex')==='4a2a6f42bf176e0d32d335577e7a0c02bfb3846ac561553a212dce60a00c2df8'){
+    return {[path]:freshLogin(modules[path])};
+  }
   let s=modules[path];
   if(createHash('sha256').update(s||'').digest('hex')!=='683b4cda38ae7f59313dbc4b5ddc7d92b5ada9d615c1b7fd4a194adce85e8433')throw Error('Unexpected #3807 QA renewal module');
   function patch(before,after){
@@ -43,7 +46,7 @@ export function composeGateway(modules){
       if(path==='/member/api/liff/start' && res.status===403 && failure.reason==='token_expired'){
         const retry=el('retry');
         retry.textContent='ยืนยัน LINE ผ่าน Home QA';
-        retry.onclick=()=>location.assign('/my-mmd/home');
+        retry.onclick=()=>location.assign('${freshPath}');
         throw Object.assign(new Error(),{hint:'การยืนยัน LINE หมดอายุแล้ว กรุณายืนยันผ่าน Home QA แล้วเปิดลิงก์ต่ออายุอีกครั้ง'});
       }`);
   return {[path]:`import {readStandardReceipt} from '../qa-standard-receipt.mjs';
@@ -51,4 +54,13 @@ import {qaCustomerLinks,subjectDigest} from '../private-handoff/customer-identit
 import {readQaDirectory} from '../staging-access.mjs';
 import {loadQaReceiptBytes,verifyLinkedQaReceipt} from '../qa-linked-receipt.mjs';
 `+s+'\n'+homeTerm.toString()+'\n'};
+}
+
+const freshPath='/member/liff?intent=status&return_to=%2Fmy-mmd%2Fentry';
+// Home can still be open while the ID token required by Renewal has expired.
+// Use the existing explicit Home verification path. Never forward caller input.
+export function freshLogin(source){
+  const anchor="retry.onclick=()=>location.assign('/my-mmd/home');";
+  if(source.split(anchor).length!==2)throw Error('Unexpected QA retry');
+  return source.replace(anchor,`retry.onclick=()=>location.assign('${freshPath}');`);
 }

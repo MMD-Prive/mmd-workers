@@ -26,3 +26,12 @@ test('receipt unavailable, invalid, another tier or stale',async()=>{
   assert.equal(await homeTerm(env,access,subject,{...readers,readStandardReceipt:async()=>{throw Error()}}),null);
 });
 test('refuse a changed gateway',()=>assert.throws(()=>composeGateway({}),/Unexpected/));
+
+import {freshLogin} from './compose-renewal-home.mjs';
+test('expired renewal uses explicit fresh verification instead of a cached Home',()=>{
+  const old="retry.onclick=()=>location.assign('/my-mmd/home');";
+  const result=freshLogin(old);
+  assert.equal(result,"retry.onclick=()=>location.assign('/member/liff?intent=status&return_to=%2Fmy-mmd%2Fentry');");
+  assert.throws(()=>freshLogin(result));
+  assert.throws(()=>freshLogin(old+old));
+});
