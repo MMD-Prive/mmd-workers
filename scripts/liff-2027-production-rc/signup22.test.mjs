@@ -274,6 +274,20 @@ test('MY STATUS: verified private level shows tier, lifecycle and expiry; public
   assertNoPayment([...c.calls, ...pub.calls, ...none.calls, ...down.calls]);
 });
 
+test('MY STATUS: verified membership without expiry shows an explicit unconfirmed date', async () => {
+  for (const level of ['public_member', 'premium']) {
+    for (const dates of [{}, { expiresAt: 'invalid-date' }]) {
+      const c = await client({ mode: 'status', membership: { status: 200, body: {
+        ok: true, data: { level, levelVerified: true, status: 'expired', ...dates }
+      } } });
+      assert.equal(c.step(), 5);
+      assert.match(c.$('#signup-plans').textContent, /ยังไม่มีวันหมดอายุที่ยืนยันได้/);
+      assert.doesNotMatch(c.$('#signup-plans').textContent, /ใช้งานได้ถึง/);
+      assertNoPayment(c.calls);
+    }
+  }
+});
+
 test('outside LINE shows recovery with the LINE entry, inside LINE starts LINE login', async () => {
   const out = await client({ loggedIn: false, inClient: false });
   await out.click('ยืนยัน LINE ก่อนสมัคร');

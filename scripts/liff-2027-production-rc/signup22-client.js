@@ -362,7 +362,7 @@ async function myStatus(data) {
   if (verified) {
     const panel = item(plans, 'div', '', 'panel');
     item(panel, 'b', names[level] + (statusText[lifecycle] ? ' · ' + statusText[lifecycle] : ''));
-    if (expiry) item(panel, 'p', 'ใช้งานได้ถึง ' + expiry);
+    item(panel, 'p', expiry ? 'ใช้งานได้ถึง ' + expiry : 'ยังไม่มีวันหมดอายุที่ยืนยันได้');
   }
   if (verified && ['active', 'grace', 'expired'].includes(lifecycle)) action('ตรวจสิทธิ์ต่ออายุ', () => go('renew'));
   action('กลับหน้าหลัก', home, verified && ['active', 'grace', 'expired'].includes(lifecycle) ? 'secondary-action' : 'cta');
