@@ -2,7 +2,7 @@ import { MMD_APP_DIGITAL_CSS } from "./model-liff-digital-shell.js";
 
 const FLOW = "phase_a_no_media";
 
-export function modelOnboardingPhaseAHtml(environment = "published", briefId = "", originatingJobId = "") {
+export function modelOnboardingPhaseAHtml(environment = "published", briefId = "", originatingJobId = "", { primaryCallback = false } = {}) {
   const safeEnvironment = ["developing", "review", "published"].includes(environment) ? environment : "published";
   const safeBriefId = /^brf_[a-zA-Z0-9-]{10,70}$/.test(briefId) ? briefId : "";
   const safeJobId = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(originatingJobId) ? originatingJobId : "";
@@ -39,6 +39,7 @@ textarea{min-height:92px;resize:vertical}input:focus,select:focus,textarea:focus
 <script>
 (() => {"use strict";
 const FLOW=${JSON.stringify(FLOW)}, ENV=${JSON.stringify(safeEnvironment)}, LIFF_ID=${JSON.stringify(liffId)}, BRIEF_ID=${JSON.stringify(safeBriefId)};
+const PRIMARY_CALLBACK=${JSON.stringify(primaryCallback === true)};
 const ORIGINATING_JOB=${JSON.stringify(safeJobId)};
 function returnToJob(){return "/sigil/model/dashboard?intent=job_board&job_id="+encodeURIComponent(ORIGINATING_JOB)}
 function addJobReturn(){if(!ORIGINATING_JOB||message.querySelector("[data-originating-job]"))return;const link=document.createElement("a");link.dataset.originatingJob="1";link.href=returnToJob();link.textContent="กลับไปตรวจสถานะงานเดิม · สิทธิ์ยังต้องผ่าน MMD";message.append(document.createElement("br"),link)}
@@ -62,7 +63,31 @@ async function save(){const d=await call("save_draft",collect());if(d.state==="a
 function validateCurrent(){collect();if(step===0){if(!form.nickname||!/^[A-Z]{2}$/.test(form.initials)){say("กรอกชื่อเล่นและอักษรอังกฤษ 2 ตัว");return false}if(!document.querySelector('input[name="prior"]:checked')){say("เลือกว่ามีผลงานเดิมหรือไม่");return false}if(form.has_prior_work&&!form.per_only_remark){say("กรอกรายละเอียดผลงานสำหรับพี่เปอร์");return false}if(!boundarySaved||!form.self_description||!form.public_client_gender||(form.private_opt_in&&!form.private_client_gender)){say("ตั้งค่าตัวตนและขอบเขตให้ครบ");return false}}if(step===1){if(!form.age||!form.height_cm||!form.weight_kg||!form.province||!form.languages.length){say("กรอกข้อมูลเบื้องต้นให้ครบ");return false}}say("");return true}
 function renderStep(){for(const panel of document.querySelectorAll(".step"))panel.classList.toggle("hidden",Number(panel.dataset.step)!==step);document.querySelectorAll(".steps span").forEach((span,i)=>span.classList.toggle("active",i<=step));$("back").classList.toggle("hidden",step===0);$("next").textContent=step===2?"ส่งใบสมัคร":"ถัดไป";if(step===2){collect();const audience={women:"ผู้หญิง",men:"ผู้ชาย",all:"ทั้งคู่"};$("review").textContent="ชื่อที่แสดง: "+form.nickname+" "+form.initials+" · Public: "+audience[form.public_client_gender]+" · Private: "+(form.private_opt_in?audience[form.private_client_gender]:"ไม่เลือก")+" · จังหวัด: "+form.province}}
 $("nickname").addEventListener("input",preview);$("initials").addEventListener("input",preview);for(const id of ["selfDescription","selfDescriptionCustom","publicGender","privateOpt","privateGender"])$(id).addEventListener("change",()=>{boundarySaved=false;updateBoundary()});for(const x of document.querySelectorAll('input[name="prior"]'))x.addEventListener("change",()=>$("remarkBox").classList.toggle("hidden",x.value!=="yes"||!x.checked));$("boundaryOpen").addEventListener("click",()=>$("boundary").showModal());$("boundaryClose").addEventListener("click",()=>$("boundary").close());$("boundarySave").addEventListener("click",()=>{if(!$("selfDescription").value||($("selfDescription").value==="ระบุเอง"&&!$("selfDescriptionCustom").value.trim())||!$("publicGender").value||($("privateOpt").checked&&!$("privateGender").value)){$("boundaryMessage").textContent="เลือกคำแนะนำตัวและกลุ่มลูกค้าให้ครบ";return}$("boundaryMessage").textContent="";boundarySaved=true;updateBoundary();$("boundary").close();say("")});$("back").addEventListener("click",()=>{if(step>0)step--;renderStep()});$("next").addEventListener("click",async()=>{if(busy||!validateCurrent())return;busy=true;$("next").disabled=true;try{if(step<2){if(!await save())return;step++;renderStep()}else{const d=await call("submit",collect());if(d.state==="applications_paused"){showState(d.state);return}if(d.state!=="pending_review")throw new Error(d.error||"submit_failed");showState("pending_review")}}catch(e){say("บันทึกไม่สำเร็จ: "+e.message)}finally{busy=false;$("next").disabled=false}});
-async function start(){try{if(!window.liff)throw new Error("line_sdk_unavailable");await window.liff.init({liffId:LIFF_ID,withLoginOnExternalBrowser:true});if(!window.liff.isLoggedIn()){window.liff.login();return}token=window.liff.getIDToken();if(!token)throw new Error("line_id_token_unavailable");const d=await call("inspect");if(d.state==="existing_bound"){const r=await fetch("/v1/model/liff/exchange",{method:"POST",credentials:"include",headers:{"content-type":"application/json"},body:JSON.stringify({idToken:token,environment:ENV})});if(!r.ok)throw new Error("model_session_unavailable");location.replace(ORIGINATING_JOB?returnToJob():"/sigil/model/dashboard"+(BRIEF_ID?"?brief_id="+encodeURIComponent(BRIEF_ID):""));return}if(d.state==="identity_review_required"){showState(d.state);return}if(d.state==="pending_review"){showState(d.state);return}if(d.state==="applications_paused"){showState(d.state);return}if(d.state!=="verified_new")throw new Error(d.error||"identity_unavailable");fill(d.application);title.textContent="สมัครเป็นโมเดล MMD";intro.textContent="เริ่มจาก LINE ของคุณ แล้วส่งใบสมัครให้ MMD ตรวจสอบ";app.classList.remove("hidden");renderStep();$("boundary").showModal()}catch(e){showState("error");say("ยืนยันตัวตนไม่สำเร็จ: "+e.message)}}start();
+function showVerificationError(){
+  showState("error");
+  say("ยืนยันตัวตนไม่สำเร็จ กรุณาปิดหน้านี้แล้วเปิดลิงก์สมัครจาก LINE อีกครั้ง");
+}
+async function initializeApplicantIdentity(){
+  const sdk=window.liff;
+  if(!sdk)throw new Error("line_sdk_unavailable");
+  let timeout;
+  try {
+    await Promise.race([
+      sdk.init({liffId:LIFF_ID}),
+      new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error("line_init_timeout")),15000)})
+    ]);
+  }finally{clearTimeout(timeout)}
+  // The first callback is only for the SDK to consume and redirect.
+  if(PRIMARY_CALLBACK){
+    setTimeout(showVerificationError,8000);
+    return "";
+  }
+  if(!sdk.isLoggedIn())throw new Error("line_login_unavailable");
+  const idToken=sdk.getIDToken();
+  if(!idToken)throw new Error("line_id_token_unavailable");
+  return idToken;
+}
+async function start(){try{token=await initializeApplicantIdentity();if(!token)return;const d=await call("inspect");if(d.state==="existing_bound"){const r=await fetch("/v1/model/liff/exchange",{method:"POST",credentials:"include",headers:{"content-type":"application/json"},body:JSON.stringify({idToken:token,environment:ENV})});if(!r.ok)throw new Error("model_session_unavailable");location.replace(ORIGINATING_JOB?returnToJob():"/sigil/model/dashboard"+(BRIEF_ID?"?brief_id="+encodeURIComponent(BRIEF_ID):""));return}if(d.state==="identity_review_required"){showState(d.state);return}if(d.state==="pending_review"){showState(d.state);return}if(d.state==="applications_paused"){showState(d.state);return}if(d.state!=="verified_new")throw new Error(d.error||"identity_unavailable");fill(d.application);title.textContent="สมัครเป็นโมเดล MMD";intro.textContent="เริ่มจาก LINE ของคุณ แล้วส่งใบสมัครให้ MMD ตรวจสอบ";app.classList.remove("hidden");renderStep();$("boundary").showModal()}catch{showVerificationError()}}start();
 })();
 </script></body></html>`;
 }

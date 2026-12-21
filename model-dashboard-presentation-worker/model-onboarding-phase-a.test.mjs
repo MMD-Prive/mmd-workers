@@ -42,7 +42,9 @@ test("explicit apply entry stays within the registered Mini App and has no media
   for (const script of scripts) new vm.Script(script[1]);
   const nested = new Request("https://mmdbkk.com/sigil/model/dashboard?liff.state=%3Fflow%3Dapply&access_token=opaque");
   assert.equal(isModelOnboardingPhaseARequest(nested), true);
-  assert.equal((await worker.fetch(nested)).headers.get("x-mmd-model-entry"), "phase-a-no-media-v1");
+  const callback = await worker.fetch(nested);
+  assert.equal(callback.headers.get("x-mmd-model-entry"), "phase-a-no-media-v1");
+  assert.match(callback.headers.get("set-cookie"), /^mmd_liff_boot=1; Path=\/sigil\/model\/dashboard; Max-Age=120; Secure; SameSite=Lax$/);
 });
 
 test("onboarding markup offers separate self description, Public gender and conditional Private gender", () => {
@@ -62,4 +64,73 @@ test("onboarding markup offers separate self description, Public gender and cond
   assert.match(html, /Noto\+Sans\+Thai/);
   assert.match(html, /applications_paused/);
   assert.doesNotMatch(html, /overflow-x:\s*auto|touch-action:\s*pan-x/);
+});
+
+async function runApplicantScript(response, { sdk, fetch, location, runStallTimer = false }) {
+  const js = [...(await response.text()).matchAll(/<script>([\s\S]*?)<\/script>/g)].at(-1)[1];
+  const nodes = new Map();
+  const makeNode = () => ({ addEventListener() {}, classList: { add() {} }, textContent: "" });
+  const timers = new Map();
+  await vm.runInNewContext(js, {
+    window: { liff: sdk },
+    document: {
+      getElementById(id) {
+        if (!nodes.has(id)) nodes.set(id, makeNode());
+        return nodes.get(id);
+      },
+      querySelectorAll: () => [],
+    },
+    location, fetch,
+    setTimeout(fn, ms) { timers.set(ms, fn); return ms; },
+    clearTimeout(id) { timers.delete(id); },
+  });
+  await new Promise(setImmediate);
+  if (runStallTimer) timers.get(8000)?.();
+  return nodes.get("title").textContent;
+}
+
+test("apply consumes the primary callback and sends one inspect after the secondary callback", async () => {
+  const initial = "https://mmdbkk.com/sigil/model/dashboard?liff.state=%2F%3Fflow%3Dapply";
+  const secondary = "https://mmdbkk.com/sigil/model/dashboard?flow=apply";
+  const calls = [];
+  const location = { href: initial };
+  const fetch = async (path, options) => {
+    calls.push([path, options.method, JSON.parse(options.body)]);
+    return Response.json({ state: "applications_paused" }, { status: 423 });
+  };
+  const sdk = {
+    async init({ liffId }) {
+      assert.equal(liffId, "2010864854-N34SgCqq");
+      if (location.href === initial) location.href = secondary;
+    },
+    isLoggedIn: () => true,
+    getIDToken: () => "mock-line-id",
+    login: () => assert.fail("unexpected login redirect"),
+  };
+  const first = await worker.fetch(new Request(initial));
+  const cookie = first.headers.get("set-cookie").split(";")[0];
+  await runApplicantScript(first, { sdk, fetch, location });
+  assert.equal(location.href, secondary);
+  assert.equal(calls.length, 0);
+
+  const second = await worker.fetch(new Request(location.href, { headers: { cookie } }));
+  assert.equal(second.status, 200);
+  assert.equal(second.headers.get("location"), null);
+  assert.equal(await runApplicantScript(second, { sdk, fetch, location }), "พักรับใบสมัครใหม่ชั่วคราว");
+  assert.deepEqual(calls, [["/v1/model/liff/exchange", "POST", {
+    flow: "phase_a_no_media", action: "inspect", idToken: "mock-line-id", environment: "published",
+  }]]);
+});
+
+test("apply stops with an error if LIFF fails or does not leave the first callback", async () => {
+  const path = "https://mmdbkk.com/sigil/model/dashboard?";
+  const fetch = () => assert.fail("unexpected identity exchange");
+  const fail = await worker.fetch(new Request(path + "flow=apply", { headers: { cookie: "mmd_liff_boot=1" } }));
+  assert.equal(await runApplicantScript(fail, {
+    sdk: { init: async () => { throw Error("mock-init-error"); } }, fetch,
+  }), "ยังเริ่มสมัครไม่ได้");
+  const primary = await worker.fetch(new Request(path + "liff.state=%2F%3Fflow%3Dapply", { headers: { cookie: "mmd_liff_boot=1" } }));
+  assert.equal(await runApplicantScript(primary, {
+    sdk: { init: async () => {} }, fetch, runStallTimer: true,
+  }), "ยังเริ่มสมัครไม่ได้");
 });

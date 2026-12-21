@@ -765,7 +765,7 @@ function liffPwaBootstrapResponse(request) {
   });
 }
 
-function modelOnboardingPhaseAResponse(request) {
+function modelOnboardingPhaseAResponse(request, { primaryCallback = false } = {}) {
   const headers = new Headers({
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-store, no-cache, must-revalidate, max-age=0",
@@ -778,9 +778,14 @@ function modelOnboardingPhaseAResponse(request) {
     headers.set("allow", "GET, HEAD");
     return new Response(null, { status: 405, headers });
   }
+  if (primaryCallback && request.method === "GET") {
+    headers.set("set-cookie", `${LIFF_PRIMARY_BOOTSTRAP_COOKIE}=1; Path=${UI_PREFIX}; Max-Age=120; Secure; SameSite=Lax`);
+  }
   const briefId = boundedParam(new URL(request.url), "brief_id");
   const jobBoard = resolveJobBoardContextFromRequest(request);
-  return new Response(request.method.toUpperCase() === "HEAD" ? null : modelOnboardingPhaseAHtml(resolveLiffEnvironmentFromRequest(request), briefId, jobBoard?.job_id || ""), { status: 200, headers });
+  return new Response(request.method.toUpperCase() === "HEAD" ? null : modelOnboardingPhaseAHtml(
+    resolveLiffEnvironmentFromRequest(request), briefId, jobBoard?.job_id || "", { primaryCallback }
+  ), { status: 200, headers });
 }
 
 function modelLineBriefsPageResponse(request) {
@@ -1559,8 +1564,13 @@ export default {
       }
       if (shouldServeWebflowDashboard(request)) return proxyWebflowDashboard(request);
       if (isModelOnboardingPhaseARequest(request)) {
-        if (!hasLineRedirectContext(request) && !hasLiffPrimaryBootstrapCookie(request) && !hasModelSessionCookie(request)) return miniAppHandoff(request);
-        return modelOnboardingPhaseAResponse(request);
+        if (!["GET", "HEAD"].includes(request.method)) return modelOnboardingPhaseAResponse(request);
+        const hasBootstrap = hasLiffPrimaryBootstrapCookie(request);
+        const isCallback = hasLineRedirectContext(request);
+        if (!isCallback && !hasBootstrap && !hasModelSessionCookie(request)) return miniAppHandoff(request);
+        const params = new URL(request.url).searchParams;
+        const primaryCallback = params.has("liff.state") || params.has("liff_state");
+        return modelOnboardingPhaseAResponse(request, { primaryCallback });
       }
       if (shouldServeLiffPrimaryBootstrap(request)) return liffPrimaryBootstrapResponse(request, env);
       if (shouldServePwaLiffBootstrap(request)) return liffPwaBootstrapResponse(request);
