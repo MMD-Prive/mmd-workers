@@ -276,7 +276,7 @@ test('MY STATUS: verified private level shows tier, lifecycle and expiry; public
 
 test('MY STATUS: verified membership without expiry shows an explicit unconfirmed date', async () => {
   for (const level of ['public_member', 'premium']) {
-    for (const dates of [{}, { expiresAt: 'invalid-date' }, { expiresAt: '2027-02-30' }]) {
+    for (const dates of [{}, { expiresAt: 'invalid-date' }, { expiresAt: '2027-02-30' }, { expiresAt: '2027-02' }, { expiresAt: '2027' }]) {
       const c = await client({ mode: 'status', membership: { status: 200, body: {
         ok: true, data: { level, levelVerified: true, status: 'expired', ...dates }
       } } });
