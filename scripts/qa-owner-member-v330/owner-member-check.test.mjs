@@ -1,5 +1,6 @@
+import {readPaymentEvidence} from './q/payment-evidence.mjs';
 import worker from './q/entry3250.mjs';
-import {member,tokens,served} from './fixtures.mjs';
+import {member,tokens,served,replay} from './fixtures.mjs';
 export default {async test(){
   const origin='https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev';
   const path='/qa/owner/static/member-sha256';
@@ -54,4 +55,54 @@ export default {async test(){
   await run('no forwarding',{headers:{Cookie:'test=mock',Authorization:'mock'},type:'text/javascript; charset=utf-8'},200);
   await run('served variant',{body:served},409);
   console.log('owner checks',count);
+  const subject='U'+'a'.repeat(32);
+  const client='qa-private-line-second-fixture';
+  const expiresAt=Date.now()+60000;
+  const subjectDigest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',
+    new TextEncoder().encode(subject))),b=>b.toString(16).padStart(2,'0')).join('');
+  const cookie='__Host-mmd-qa='+crypto.randomUUID();
+  const env={QA_ENABLED:'true',MY_MMD_QA_MEMBER_SESSION:'true',PRIVATE_HANDOFF_QA:'true',
+    QA_LIFF_ID:'2012247942-w3oDpgpB',QA_LINE_CHANNEL_ID:'2012247942',
+    QA_LINE_SUBJECT:'U'+'c'.repeat(32),PRIVATE_QA_CLIENT_BY_SUBJECT:{[subject]:client},
+    PRIVATE_QA_VERIFIED_FIXTURE_CLIENT:'qa-private-line-fixture',
+    QA_AUTH_RESOLVER_SECRET:'mock'.repeat(10),
+    QA_AUTH:{fetch:async(url,init)=>{
+      ok(url==='https://qa-auth.invalid/__internal/member-status/resolve' && init.method==='POST' &&
+        JSON.parse(init.body).purpose==='liff_identity_resolution','fixture resolver');
+      return Response.json({data:{member_exists:true}});
+    }},
+    QA_STORAGE:{get:async key=>key.startsWith('session/')?{text:async()=>String(expiresAt)}:
+      {json:async()=>({id:client,expiresAt,subjectDigest})}},
+    QA_STANDARD_READER:{readRenewalView:async(a,b)=>{
+      ok(a===subject&&b===subject,'identity');
+      return {tier:'Premium',state:'expired',expiresAt:null,reviewRequired:true};
+    }}};
+  const open=suffix=>worker.fetch(new Request(origin+'/qa/kenji-cta/renewal'+suffix,{headers:{cookie}}),env,{waitUntil(){}});
+  const renewal=await open('');
+  ok(renewal.status===303 && renewal.headers.get('location')==='/member/liff?intent=renew&view=renew22','renewal '+renewal.status);
+  ok((await open('?tier=Premium')).status===403,'override denied');
+  ok((await worker.fetch(new Request(origin+path,{headers:{cookie}}),env,{})).status===404,'member is not owner');
+  const id=crypto.randomUUID();
+  const evidence=await readPaymentEvidence({...env,QA_PAYMENT_EVIDENCE_ENABLED:'true',
+    QA_PAYMENT_EVIDENCE_VERSION:{id},QA_STORAGE:{list:async()=>({objects:[]}),get:async()=>null}});
+  ok(evidence.ok && evidence.jobEvidence.schema==='kenji-job-evidence-v1' &&
+    evidence.jobEvidence.producerId===id && evidence.paymentAuthority===false,'job evidence');
+  if(replay){
+    const denied={...env,QA_PROFILE_PREVIEW:'true',QA_STORAGE:{get:async key=>{
+      ok(key==='booking-identity/v1/unlabelled/'+id,'unexpected lookup');
+      return {json:async()=>({version:2,attemptId:id,at:new Date().toISOString(),
+        reason:'identity_mismatch',tokenVerified:true,subjectMatched:false})};
+    }}};
+    const restricted=p=>worker.fetch(new Request(origin+p,{headers:{
+      cookie:'__Host-mmd-qa-denial='+id,accept:'text/html'
+    }}),denied,{waitUntil(){}});
+    ok((await restricted('/my-mmd/entry')).status===403,'unlinked dashboard');
+    const api=await restricted('/api/member/app/membership');
+    ok(api.status===403 && (await api.json()).actual_access==='restricted','unlinked membership');
+    const blocked=await restricted('/qa/kenji-cta/renewal');
+    ok([401,403].includes(blocked.status) && !blocked.headers.has('location'),'unlinked renewal '+blocked.status);
+    ok((await restricted(path)).status===404,'unlinked owner');
+    console.log('unlinked checks 4');
+  }
+  console.log('combined checks 3; jobEvidence PASS');
 }}
