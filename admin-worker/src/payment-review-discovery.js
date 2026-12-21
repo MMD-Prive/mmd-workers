@@ -69,7 +69,7 @@ export async function enrichDiscoveryNames(items, { list, page, tables }) {
   });
 }
 
-export async function recentPaymentJobs({ list, page, tables, paymentsTable, proofsTable, limit = 100 }) {
+export async function recentPaymentJobs({ list, page, tables, paymentsTable, proofsTable, separate, limit = 100 }) {
   const sessions = await list(tables.sessions, {
     maxRecords: limit, sort: [{ field: "created_at", direction: "desc" }],
     fields: ["session_id", "job_id", "Client", "Canonical Model", "client_name", "model_name", "created_at", "job_date", "start_time", "end_time", "location_name", "amount_thb", "Total Amount", "Session Status", "MMD — Payment Proofs"],
@@ -78,13 +78,14 @@ export async function recentPaymentJobs({ list, page, tables, paymentsTable, pro
   const proofs = await exactRows(list, proofsTable, "payment_ref", payments.map(row => text(row.fields?.["Payment Reference"] || row.fields?.payment_ref)));
   const linkedProofs = await exactRows(list, proofsTable, "RECORD_ID()", sessions.flatMap(row => ids(row.fields?.["MMD — Payment Proofs"])));
   for (const proof of linkedProofs) if (!proofs.some(row => row.id === proof.id)) proofs.push(proof);
+  const separated = separate ? await separate(proofs) : new Map();
   const jobs = sessions.map(row => {
     const s = row.fields || {}, sessionId = text(s.session_id);
     const requests = payments.filter(p => sessionId && text(p.fields?.session_id) === sessionId).map(payment => {
       const p = payment.fields || {}, ref = text(p["Payment Reference"] || p.payment_ref);
-      const matches = proofs.filter(proof => text(proof.fields?.payment_ref) === ref || ids(proof.fields?.payment).includes(payment.id));
+      const matches = proofs.filter(proof => !separated.has(proof.id) && (text(proof.fields?.payment_ref) === ref || ids(proof.fields?.payment).includes(payment.id)));
       const hasEvidence = matches.some(proof => !cancelled.has(text(proof.fields?.status).toLowerCase()))
-        || linkedProofs.some(proof => ids(s["MMD — Payment Proofs"]).includes(proof.id)
+        || linkedProofs.some(proof => !separated.has(proof.id) && ids(s["MMD — Payment Proofs"]).includes(proof.id)
           && !payments.some(payment => text(payment.fields?.["Payment Reference"] || payment.fields?.payment_ref) === text(proof.fields?.payment_ref))
           && !ids(proof.fields?.payment).length
           && !cancelled.has(text(proof.fields?.status).toLowerCase()));
