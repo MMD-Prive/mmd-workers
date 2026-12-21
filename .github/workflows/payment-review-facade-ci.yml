@@ -93,8 +93,8 @@ jobs:
 
       - name: Owner receipt QA with isolated Workers and shared local R2
         run: |
-          npm ci --prefix member-pages-worker/test-runtime --no-audit --no-fund
-          node --test admin-worker/test/owner-receive.test.mjs admin-worker/test/owner-receive-r2.mjs
+          npm install --prefix "$RUNNER_TEMP/owner-qa" --no-save --ignore-scripts --no-audit --no-fund miniflare@4.20260625.0 esbuild@0.28.1
+          MMD_QA_RUNTIME="$RUNNER_TEMP/owner-qa/package.json" node --test admin-worker/test/owner-receive.test.mjs admin-worker/test/owner-receive-r2.mjs
       - name: Newest payment proof queue contract
         run: |
           set -euo pipefail

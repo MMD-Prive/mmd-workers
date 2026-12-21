@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 
-const runtime = createRequire(new URL('../../member-pages-worker/test-runtime/package.json',import.meta.url));
+const runtime = createRequire(process.env.MMD_QA_RUNTIME || import.meta.url);
 const {Miniflare}=runtime('miniflare');
 const {build}=runtime('esbuild');
 
