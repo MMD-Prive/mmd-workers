@@ -30,7 +30,7 @@ test('reject malformed or mixed payloads',()=>{
     assert.equal(renewalKind(m),'invalid');
 });
 
-const root=process.env.KENJI_V325_MODULES;
+const root=process.env.KENJI_QA_MODULES;
 if(root){
   const page='liff2027-rc22-qa.mjs', proof='payment-evidence.mjs', api='isolated-qa-staging-worker/renewal-auto.mjs';
   const modules=Object.fromEntries([page,proof,api].map(n=>[n,readFileSync(join(root,n),'utf8')]));
@@ -64,6 +64,11 @@ if(root){
     assert.equal(response.status,200);
     return response.json();
   }
+  test('preserve v326 credit observation',()=>{
+    const credit=s=>s.slice(s.indexOf('const creditKey='),s.indexOf('async function limitedJson'));
+    assert.ok(credit(modules[proof]).includes('observeCreditB'));
+    assert.equal(credit(patch[proof]),credit(modules[proof]));
+  });
   test('pinned composer refuses drift',()=>assert.throws(()=>composeGateway({...modules,[page]:''})));
   test('LINE and session mismatch rejected both ways',async()=>{
     for(const args of [['a','b'],['b','a']])assert.equal((await gateway(...args)).status,403);
