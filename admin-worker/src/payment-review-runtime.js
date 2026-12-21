@@ -168,6 +168,71 @@ export async function drainAdminSlipAlerts(env, now = Date.now()) {
   }
 }
 
+// Direction is independent of settlement. Never infer a payout from a
+// customer's name, a group sender or a coincident amount and time.
+async function separatePayoutProofs(env, proofs) {
+  const separated = new Map();
+  if (!proofs.length) return separated;
+  const table = clean(env.AIRTABLE_TABLE_PAYOUT_EVIDENCE_ID || env.AIRTABLE_TABLE_PAYOUT_EVIDENCE) || "Payout Evidence";
+  const keys = new Map(), payoutGroups = new Map();
+  const add = (key, row) => {
+    if (!keys.has(key)) keys.set(key, new Map());
+    keys.get(key).set(row.id, row.fields);
+  };
+  let unavailable = false;
+  try {
+    const payouts = await airtableList(env, table, {
+      fields: ["notes", "amount", "model_name", "payout_datetime", "payout_status", "verification_status"],
+      filterByFormula: "OR(FIND('proof',LOWER({notes}&'')),FIND('sha256',LOWER({notes}&'')))",
+      maxRecords: 1000, requireComplete: true,
+    });
+    for (const row of payouts) {
+      const notes = String(row.fields?.notes || "");
+      for (const m of notes.matchAll(/\b(?:original proof_id|historical slip backfill proof_id|proof_id|second proof)(?:\s*[:=]\s*|\s+)([A-Za-z0-9_-]{1,120})(?![A-Za-z0-9_-])/gi))
+        add("id:" + m[1], row);
+      for (const m of notes.matchAll(/\bevidence SHA256\s*[:=]?\s*([a-f0-9]{64})\b/gi))
+        add("hash:" + m[1].toLowerCase(), row);
+    }
+  } catch {
+    unavailable = true;
+  }
+  for (const proof of proofs) {
+    const f = proof.fields || {}, note = parseNote(f.note);
+    const id = safeText(f.proof_id, 120);
+    const hash = safeText(note.evidence_sha256 || f.evidence_sha256 || f.image_sha256, 65).toLowerCase();
+    const hits = new Map([...(keys.get("id:" + id) || []), ...(keys.get("hash:" + hash) || [])]);
+    const group = note.source_type === "group" || note.source_context === "allowlisted_payment_group";
+    if (!unavailable && !hits.size && !group) continue;
+    const [entry] = hits.values();
+    const amount = positiveAmount(f.amount_thb ?? note.extraction?.amount_thb);
+    const payout = positiveAmount(entry?.amount);
+    const conflict = hits.size !== 1 || !payout || (amount && payout !== amount) ||
+      /cancel|reject|void|revers|refund/i.test([entry?.payout_status, entry?.verification_status].join(" ")) ||
+      linkedRecordIds(f.payment || f.Payment).length || linkedRecordIds(f.session || f.Session).length;
+    const payoutId = hits.keys().next().value;
+    if (!conflict && !payoutGroups.has(payoutId)) payoutGroups.set(payoutId, payoutGroups.size + 1);
+    separated.set(proof.id, {
+      payout_group: conflict ? null : payoutGroups.get(payoutId),
+      proof_id: id,
+      direction: unavailable ? "unavailable" : conflict ? "review" : "outgoing",
+      model_name: conflict ? "" : safeText(entry.model_name, 100),
+      amount_thb: conflict ? amount : payout,
+      occurred_at: conflict ? safeText(f.created_at || proof.createdTime, 40) : safeText(entry.payout_datetime, 40),
+      has_image: Boolean(safeEvidenceKey(note.r2_key)),
+    });
+  }
+  return separated;
+}
+
+async function requireReceiptProof(env, proofId) {
+  const proof = await loadProof(env, proofId);
+  if (!proof) return null;
+  const withheld = (await separatePayoutProofs(env, [proof])).get(proof.id);
+  if (withheld?.direction === "unavailable") throw httpError(503, "payment_direction_unavailable");
+  if (withheld) throw httpError(409, withheld.direction === "outgoing" ? "outgoing_payout_evidence" : "payment_direction_review_required");
+  return proof;
+}
+
 async function listReviewQueue(request, env, actor) {
   const url = new URL(request.url);
   if (url.searchParams.get("view") === "change_request") {
@@ -179,7 +244,7 @@ async function listReviewQueue(request, env, actor) {
   if (url.searchParams.get("view") === "job_slip_summary") {
     const summary = await paymentJobSlipSummary(url.searchParams.get("session_id") || "", {
       page: (table, params) => airtablePage(env, table, params),
-      sessionsTable: discoveryTables(env).sessions, paymentsTable: paymentsTable(env), proofsTable: paymentProofTable(env), env,
+      sessionsTable: discoveryTables(env).sessions, paymentsTable: paymentsTable(env), proofsTable: paymentProofTable(env), env, separate: proofs => separatePayoutProofs(env, proofs),
     });
     return json({ ok: true, summary });
   }
@@ -191,7 +256,7 @@ async function listReviewQueue(request, env, actor) {
     tables: discoveryTables(env),
   };
   if (url.searchParams.get("view") === "recent_jobs") {
-    const jobs = await recentPaymentJobs({ ...discovery, paymentsTable: paymentsTable(env), proofsTable: paymentProofTable(env), limit });
+    const jobs = await recentPaymentJobs({ ...discovery, separate: proofs => separatePayoutProofs(env, proofs), paymentsTable: paymentsTable(env), proofsTable: paymentProofTable(env), limit });
     return json({ ok: true, authority: "payments-worker", source: "sessions", ordering: "created_at_desc", limit, items: [], jobs });
   }
   const proofId = safeText(url.searchParams.get("proof_id"), 120);
@@ -209,6 +274,9 @@ async function listReviewQueue(request, env, actor) {
     .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")))
     .slice(0, sessionId ? records.length : limit);
 
+  const selected = new Set(items.map(item => item.proof_record_id));
+  const separated = await separatePayoutProofs(env, records.filter(row => selected.has(row.id)));
+  items = items.filter(item => !separated.has(item.proof_record_id));
   if (url.searchParams.get("include_context") === "1") {
     const customerEvidence = new Map();
     items = await enrichPaymentReviewContext(items, records, {
@@ -236,6 +304,7 @@ async function listReviewQueue(request, env, actor) {
     scope: sessionId ? "session" : "recent",
     authority: "payments-worker",
     source: "payment_proofs",
+    separated_proofs: [...separated.values()],
     ordering: "created_at_desc",
     items,
     guardrails: {
@@ -255,7 +324,7 @@ async function listReviewQueue(request, env, actor) {
 async function saveEvidenceCorrection(request, env, actor, body, internalReference = null) {
   return correctPaymentEvidence({ ...body, idempotency_key: request.headers.get("Idempotency-Key") || body.idempotency_key }, actor, {
     internalReference,
-    load: id => loadProof(env, id), parseNote,
+    load: id => requireReceiptProof(env, id), parseNote,
     reviewable: proof => Boolean(safeQueueItem(proof)?.reviewable),
     audit: entry => airtableCreate(env, accessLogTable(env), {
       Action: "payment_evidence_correction", Target: "payment_proof", Result: "success", Reason: "correct_evidence",
@@ -284,7 +353,7 @@ function proofBindingDependencies(env, actor) {
       return rows.length === 0;
     },
     loadLinkedProofs: ids => exactRows((table,params) => airtableList(env,table,params), paymentProofTable(env), "RECORD_ID()", ids),
-    env, loadProof: id => loadProof(env, id), loadSession: id => findSessionBySessionId(env, id),
+    env, loadProof: id => requireReceiptProof(env, id), loadSession: id => findSessionBySessionId(env, id),
     loadPayments: id => airtableList(env, paymentsTable(env), {filterByFormula: `{session_id}='${formulaValue(id)}'`, requireComplete: true}),
     audit: entry => airtableCreate(env, accessLogTable(env), {
       Action: "payment_proof_session_binding", Target: "payment_proof", Result: "success", Reason: "bind_session_only",
@@ -391,7 +460,7 @@ async function commitReview(request, env, actor) {
     if (!["owner", "admin"].includes(actor.role)) throw httpError(403, "evidence_extraction_forbidden");
     const proofId = safeText(body.proof_id, 120);
     if (!/^[A-Za-z0-9_-]{1,120}$/.test(proofId)) throw httpError(400, "proof_id_required");
-    const proof = await loadProof(env, proofId);
+    const proof = await requireReceiptProof(env, proofId);
     if (!proof) throw httpError(404, "payment_proof_not_found");
     let extraction = null, extractionError = "";
     try { extraction = await previewSlipExtraction(env, actor, body, proof); }
@@ -421,7 +490,7 @@ async function commitReview(request, env, actor) {
     if (actor.role !== "owner") throw httpError(403, "owner_required");
     if (typeof body.proof_id !== "string" || !/^[A-Za-z0-9_-]{1,120}$/.test(body.proof_id)) throw httpError(400, "proof_id_required");
     if (!quick) {
-      const proof = await loadProof(env, body.proof_id);
+      const proof = await requireReceiptProof(env, body.proof_id);
       const row = proof && safeQueueItem(proof);
       if (!row) throw httpError(409, "owner_context_incomplete");
       const {summary} = await ownerReviewPlan(env, actor, proof, row, body.selection);
@@ -452,7 +521,7 @@ async function commitReview(request, env, actor) {
     return json(previous, 200);
   }
 
-  const proof = await loadProof(env, proofId);
+  const proof = await requireReceiptProof(env, proofId);
   if (!proof) throw httpError(404, "payment_proof_not_found");
   const item = safeQueueItem(proof);
   if (!item || item.historical_backfill) throw httpError(409, "historical_proof_requires_historical_backfill_review");
