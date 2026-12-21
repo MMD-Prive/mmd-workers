@@ -168,3 +168,69 @@ function specialTerm(tier,subject,grant,input,now) {
     room:active && tier==='BLACKCARD'?'The Black Room':null,reminderDays:reminder,
     ...visibility(input.earnedPoints,active && tier==='VIP'?1200:0,active && tier==='BLACKCARD')};
 }
+
+// QA only. The trusted fixture is scoped to the same opaque account as Home.
+// A receipt or a deposit alone does not prove completion of a service.
+export async function vipNotice(env,key,now,write=false) {
+  if (env.QA_ENABLED!=='true'||env.MY_MMD_QA_MEMBER_SESSION!=='true'||
+      env.QA_LIFF_ID!=='2012247942-w3oDpgpB'||!/^([a-f0-9]{64})$/.test(key)) return null;
+  const store=env.QA_STORAGE;
+  const root='kenji-cta/home/v1/'+key+'/';
+  const obj=await store.get(root+'vip.json');
+  if (!obj || !obj.etag || obj.size>65536) return null;
+  const v=await obj.json();
+  const today=new Date(now+25200000).toISOString().slice(0,10);
+  if (v.environment!=='isolated-qa'||v.synthetic!==true||v.accountKey!==key||
+      v.completeThrough!==today||v.grant?.tier!=='VIP'||v.grant.verified!==true||
+      v.grant.accountKey!==key||v.grant.active!==true) return null;
+  const t=specialTerm('VIP',key,v.grant,v.matching,now);
+  if (!t?.reminderDays) return null;
+  const id=root+'notifications/vip/'+t.expiresAt+'-'+t.reminderDays+'.json';
+  const notice={day:today,end:t.expiresAt,days:t.reminderDays};
+  if (write) {
+    await store.put(id,JSON.stringify(notice),{onlyIf:new Headers({'If-None-Match':'*'})});
+  }
+  const saved=await store.get(id);
+  if (!saved || JSON.stringify(await saved.json())!==JSON.stringify(notice)) return null;
+  return notice;
+}
+
+export async function syncVipNotices(env,keys,now) {
+  if (env.QA_ENABLED!=='true'||env.PRIVATE_HANDOFF_QA!=='true'||keys.length!==2||
+      keys[0]===keys[1]) return;
+  await Promise.all(keys.map(key=>vipNotice(env,key,now,true)));
+}
+
+export function composeVipNotices(modules) {
+  const entry='entry3250.mjs',home='home-grants.mjs';
+  let a=modules[entry],b=modules[home];
+  const hash=s=>createHash('sha256').update(s||'').digest('hex');
+  if(hash(a)!=='23b4aa10fe13472a5cce5e7c6ef77d06b0b4930e8c0ae66feabb4d3301b9968f'||
+     hash(b)!=='10eae5a37652ba74ac70e94a9efed44b58cbef1effe0423a5f345669e5c024b0')
+    throw Error('Unexpected QA Home or schedule');
+  function edit(s,from,to){
+    if(s.split(from).length!==2)throw Error('Unexpected VIP anchor');
+    return s.replace(from,()=>to);
+  }
+  a="import {syncVipNotices} from './home-grants.mjs';\n"+
+    "import {qaCustomerLinks as vipLinks,subjectDigest as vipDigest} from './private-handoff/customer-identity.mjs';\n"+
+    edit(a,'await syncPointsJournal(env);',`await syncPointsJournal(env);
+    if(env.QA_ENABLED==='true' && env.PRIVATE_HANDOFF_QA==='true') {
+      const links=vipLinks(env);
+      if(links.length===2 && links[0][1]==='qa-private-line-fixture' && links[1][1]==='qa-private-line-second-fixture') {
+        const keys=await Promise.all(links.map(async ([s])=>vipDigest('kenji-cta/checkout/v2:'+await vipDigest(s))));
+        await syncVipNotices(env,keys,Date.now());
+      }
+    }`);
+  b=edit(b,'return Response.json({ok:true,world,rows},{headers});',`const vip=world==='private' && rows.length ? await vipNotice(env,account.accountKey,Date.now()).catch(()=>null) : null;
+    return Response.json({ok:true,world,rows,...(vip?{vip}:{})},{headers});`);
+  b=edit(b,'rt.qaHome=data.rows.map',`rt.vipReminder=world==='private' && [7,30].includes(data.vip?.days) ?
+      'VIP จะหมดอายุใน '+data.vip.days+' วัน ('+dates.format(new Date(data.vip.end))+') หากไม่ได้ใช้บริการ โบนัส 1,200 คะแนนจะหมดพร้อมสิทธิ์ VIP โดยคะแนนสะสมเดิมยังอยู่' : '';
+    rt.qaHome=data.rows.map`);
+  b=edit(b,"async function readHome(rt,m){","async function readHome(rt,m){\n  rt.vipReminder='';");
+  b=edit(b,"(cards||(rt.qaReadError?",`(sig()&&rt.vipReminder?'<p class="quiet-meta" role="status" style="color:#ffe2a9;background:#211e19;padding:14px;display:block">QA · '+esc(rt.vipReminder)+'</p>':'')+
+        (cards||(rt.qaReadError?`);
+  b+='\n'+[visibility,day,plusSixMonths,specialTerm,vipNotice].map(fn=>fn.toString()).join('\n')+
+    '\nexport '+syncVipNotices.toString()+'\n';
+  return {[entry]:a,[home]:b};
+}
