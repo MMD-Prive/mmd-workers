@@ -87,6 +87,7 @@ function makeHarness({
     const maybeTable = parts.at(-2) || "";
     const table = Object.prototype.hasOwnProperty.call(tables, tail) ? tail : maybeTable;
     const recordId = table === maybeTable ? tail : "";
+    if (table === "Payout Evidence" && request.method === "GET") return Response.json({ records: [] });
     const rows = tables[table];
     if (!rows) return Response.json({ error: "table_not_found", table }, { status: 404 });
 
