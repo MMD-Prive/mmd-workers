@@ -330,3 +330,80 @@ test("HTTP bind action respects authentication and writes no tables other than P
   assert.equal(res.status, 200, JSON.stringify(await res.clone().json()));
   assert.deepEqual(writes, ["System — Access Log", "tblfJfM4Sqag9zrLi"]);
 });
+
+const finalSelection = { payment_stage: "final", duplicate_of_proof_id: "" };
+function memberCase() {
+  const h = fixture();
+  Object.assign(h.proof.fields, {
+    amount_thb: 14000, member: ["recMember"], channel: "line_ofc",
+    note: JSON.stringify({
+      schema: "line_payment_evidence_v4", evidence_only: true,
+      links: { client: "recClient", member: "recMember" },
+      payment_intelligence: { inferred_stage: "unknown" },
+      canonical_payment: { status: "unresolved" },
+      manual_evidence_review: { bank_reference: "erence" },
+    }),
+  });
+  h.session.fields.amount_thb = 20000;
+  h.payment.fields.Amount = 6000;
+  return h;
+}
+
+test("same customer with member identity can bind exact remaining amount without settlement", async () => {
+  for (const ref of ["", "erence"]) {
+    const h = memberCase();
+    h.proof.fields.payment_ref = ref;
+    h.deps.referenceUnused = async value => value === "erence";
+    const request = await input(h, finalSelection);
+    const result = await bind(request, owner, h.deps);
+    assert.equal(result.money_truth_changed, false);
+    assert.equal(result.approval_performed, false);
+    assert.deepEqual(h.proof.fields.member, ["recMember"]);
+    assert.deepEqual(h.proof.fields.session, ["recSession"]);
+    assert.equal(h.proof.fields.status, "pending");
+    assert.equal(h.proof.fields.payment_ref, ref);
+    await bind(request, owner, h.deps);
+    assert.equal(h.calls.length, 2);
+  }
+});
+
+test("member identity cannot override a conflicting client, purpose, amount, payment or renewal", async () => {
+  for (const change of [
+    { Client: [] }, { Client: ["other"] }, { member: ["a","b"] },
+    { amount_thb: 13999 }, { amount_thb: 14001 }, { amount_thb: null },
+    { payment_ref: "pay_existing" }, { payment: ["recPayment"] },
+    { "MMD — LIFF Renewal Sessions": ["renew"] }, { "ประเภทหลักฐาน": "สมัครสมาชิก" },
+    { note: "invalid" }, { note: '{"payment_intelligence":{"inferred_stage":"membership"}}' },
+    { note: '{"line_receipt_purpose":"renewal"}' }, { note: '{"links":{"renewal":"recRenew"}}' },
+    { note: '{"payment_stage":"deposit"}' }, { note: '{"pending_member_profile":true}' },
+  ]) {
+    const h = memberCase();
+    Object.assign(h.proof.fields, change);
+    await assert.rejects(input(h, finalSelection), /proof_binding_/);
+    assert.deepEqual(h.calls, []);
+  }
+});
+
+test("legacy LINE label remains locked on collision, missing lookup or unavailable ledger", async () => {
+  for (const lookup of [undefined, async () => false, async () => { throw Error("offline"); }]) {
+    const h = memberCase();
+    h.proof.fields.payment_ref = "erence";
+    h.deps.referenceUnused = lookup;
+    await assert.rejects(input(h, finalSelection), /locked|offline/);
+    assert.deepEqual(h.calls, []);
+  }
+});
+
+test("member service deposit requires a matching planned amount and full payment requires all due", async () => {
+  const h = memberCase();
+  h.payment.fields["Verification Status"] = "pending_review";
+  h.payment.fields["Payment Status"] = "Pending";
+  const select = payment_stage => input(h, { payment_stage, duplicate_of_proof_id: "" });
+  await assert.rejects(select("deposit"), /amount_mismatch/);
+  h.proof.fields.amount_thb = 6000;
+  await select("deposit");
+  await assert.rejects(select("full"), /amount_mismatch/);
+  h.proof.fields.amount_thb = 20000;
+  await select("full");
+  assert.deepEqual(h.calls, []);
+});

@@ -91,7 +91,6 @@ function assertService(session, proof, note) {
   )
     fail("proof_binding_lane_unsupported");
   if (
-    ids(proof.fields?.member).length ||
     ids(proof.fields?.["MMD — LIFF Renewal Sessions"]).length ||
     /membership|renewal|shop|tips/.test(
       text(note.payment_intelligence?.inferred_stage),
@@ -99,6 +98,53 @@ function assertService(session, proof, note) {
   )
     fail("proof_binding_lane_unsupported");
 }
+// A member link describes identity. Only explicit service evidence can use
+// this exception, and binding never grants approval or clears the member.
+function memberServiceProof(f, s, note, stage, clients, proofClients, sessionId) {
+  const members = ids(f.member || f.Member);
+  if (!members.length) return false;
+  if (members.length !== 1 || !members[0] || !clients[0] ||
+      proofClients.length !== 1 || proofClients[0] !== clients[0] ||
+      (note.links?.client && note.links.client !== clients[0]) ||
+      (note.links?.member && note.links.member !== members[0]) ||
+      note.identity_binding_review_required)
+    fail("proof_binding_client_mismatch");
+  if (s.session_id !== sessionId ||
+      (note.review_summary?.session_id && note.review_summary.session_id !== sessionId) ||
+      (note.review_summary?.job_id && note.review_summary.job_id !== s.job_id))
+    fail("proof_binding_session_conflict");
+  const purpose = { "จอง": "deposit", "จบงาน": "final", "เต็มจำนวน": "full" };
+  const signals = [
+    f.payment_stage, f.payment_type, f["ประเภทหลักฐาน"], note.payment_stage,
+    note.line_receipt_purpose, note.payment_intelligence?.inferred_stage,
+    note.review_summary?.payment_stage,
+  ].map(text).filter(Boolean);
+  if (!Object.keys(note).length || note.links?.renewal || note.renewal_session_id ||
+      note.package_code || note.payment_intelligence?.pending_member_profile ||
+      note.pending_member_profile || s.membership_action ||
+      /membership|signup|renew|shop|tips|สมัครสมาชิก|ต่ออายุ/i.test([
+        note.schema, note.payment_lane, note.source_context, note.payment_intelligence?.tracking_kind,
+        s.session_type_raw, s["Session Type"], s.job_type, s.model_work_lane,
+      ].map(text).join(" ")) ||
+      signals.some(v => !["unknown", stage].includes(purpose[v] || v.toLowerCase())))
+    fail("proof_binding_lane_unsupported");
+  return true;
+}
+
+function checkMemberAmount(amount, stage, balance) {
+  const due = balance.remaining_amount_thb;
+  if (!Number.isFinite(amount) || amount <= 0 || amount > due)
+    fail("proof_binding_amount_mismatch");
+  if (stage === "deposit") {
+    const planned = balance.records.filter(p => p.stage === "deposit" && !p.verified &&
+      !["cancelled", "canceled", "void", "failed", "rejected"].includes(p.status));
+    if (balance.verified_paid_thb || planned.length !== 1 || Number(planned[0].amount) !== amount)
+      fail("proof_binding_amount_mismatch");
+  } else if (amount !== due || (stage === "full" && balance.verified_paid_thb > 0)) {
+    fail("proof_binding_amount_mismatch");
+  }
+}
+
 export async function previewProofSessionBinding(body, actor, deps) {
   checkActor(actor);
   const { proofId, sessionId, stage, duplicateId } = selection(body);
@@ -128,11 +174,19 @@ export async function previewProofSessionBinding(body, actor, deps) {
     (text(f.session_id) && text(f.session_id) !== sessionId)
   )
     fail("proof_binding_session_conflict");
-  if (
-    ids(f.payment || f.Payment).length ||
-    (text(f.payment_ref) && !text(f.payment_ref).startsWith("mmd_evidence_"))
-  )
-    fail("proof_binding_payment_context_locked");
+  const memberService = memberServiceProof(f, s, note, stage, clients, proofClients, sessionId);
+  if (ids(f.payment || f.Payment).length) fail("proof_binding_payment_context_locked");
+  const ref = text(f.payment_ref);
+  if (ref && !ref.startsWith("mmd_evidence_")) {
+    // Older LINE OCR captured the end of the label "Reference".
+    // Preserve it verbatim. Never unlock a real reference or a failed lookup.
+    if (!memberService || ref !== "erence" || f.channel !== "line_ofc" ||
+        note.schema !== "line_payment_evidence_v4" || note.evidence_only !== true ||
+        note.canonical_payment?.status !== "unresolved" ||
+        note.manual_evidence_review?.bank_reference !== ref ||
+        (await deps.referenceUnused?.(ref)) !== true)
+      fail("proof_binding_payment_context_locked");
+  }
   if (note.session_binding) fail("proof_binding_already_bound");
   const payments = await deps.loadPayments(sessionId);
   const balance = calculateVerifiedSessionBalance(
@@ -143,6 +197,7 @@ export async function previewProofSessionBinding(body, actor, deps) {
     payments,
     deps.env,
   );
+  if (memberService && !duplicateId) checkMemberAmount(Number(f.amount_thb), stage, balance);
   const linkedProofs = await deps.loadLinkedProofs(
     ids(s["MMD — Payment Proofs"]),
   );
@@ -197,7 +252,7 @@ export async function previewProofSessionBinding(body, actor, deps) {
       Number(of.amount_thb) <= 0
     )
       fail("proof_binding_verified_original_mismatch");
-    if (f.amount_thb != null && Number(f.amount_thb) !== Number(of.amount_thb))
+    if ((memberService || f.amount_thb != null) && Number(f.amount_thb) !== Number(of.amount_thb))
       fail("proof_binding_amount_mismatch");
     duplicate = {
       proof_id: duplicateId,
