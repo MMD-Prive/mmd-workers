@@ -354,3 +354,20 @@ test("manual review alerts use the recorded category, protected link and durable
   await drainAdminSlipAlerts(env,now+3600000);
   assert.equal(sent.length,1);
 });
+
+test("bound pending proof shows the job and outstanding stage after reload without a second bind", async () => {
+  const row = {...pendingSlip("bound"), status:"pending", payment_stage:"final", slip_category:"final",
+    session_binding:{bound:true}, receipt_job_linked:true, model_name:"Test Model",
+    has_private_image:false, can_approve:false, expected_amount_thb:null,
+    context_issues:["canonical_payment_context_missing"]};
+  const {elements,calls}=await sessionUI({ok:true,items:[row]},200,"?proof_id=bound");
+  for(const line of [elements.get("detail-note").textContent,contentOf(elements.get("q-list"))]){
+    assert.match(line,/ผูกงานแล้ว · ยอดคงเหลือ/);
+    assert.match(line,/Test Model/);
+    assert.match(line,/รอตรวจ/);
+    assert.doesNotMatch(line,/🔴|ยังไม่ทราบประเภท|ตรวจชื่อลูกค้า/);
+  }
+  assert.equal(elements.get("job-suggest").hidden,true);
+  assert.equal(elements.get("job-bind").hidden,true);
+  assert.equal(calls.length,1);
+});
