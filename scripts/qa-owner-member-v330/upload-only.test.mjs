@@ -1,18 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {manifest,once,preflight,ready,owner,rehearse,verify} from './upload-only.mjs';
-import {pin,sha} from './upload-only.mjs';
+import {pin,sha,assessBaseline} from './upload-only.mjs';
 // Neither full Worker belongs in Git. Run the contract checks even without artifacts.
-const {QA_V341_BASE:baseFile,QA_V341_CANDIDATE:artifact}=process.env;
+const m=manifest(),b=m.baseline,c=m.candidate,copy=structuredClone;
+const prefix='QA_V'+b.number;
+const baseFile=process.env[prefix+'_BASE'],artifact=process.env[prefix+'_CANDIDATE'];
 const exact=baseFile||artifact?test:test.skip;
 const read=path=>JSON.parse(readFileSync(path,'utf8'));
 import {readFileSync} from 'node:fs';
-const m=manifest(),b=m.baseline,c=m.candidate,copy=structuredClone;
 const state={account:m.account,target:m.target,baseline:b};
 const id='11111111-1111-4111-8111-111111111111';
 const proof={actor:'mmdprive',event:'workflow_dispatch',ref:'refs/heads/main',attempt:1,
  environment:m.environment,approved:true,upload_only_approved:true,sha:m.source,approved_sha:m.source,
- operation:m.operation,target:m.target,hash:c.hash,main_sha:m.source,source:m.source,approval_ref:'Per-3805-3812-v341-'+c.hash+'-upload-only',
+ operation:m.operation,target:m.target,hash:c.hash,main_sha:m.source,source:m.source,approval_ref:'Per-3805-3812-v'+b.number+'-'+c.hash+'-upload-only',
  manifest:sha(readFileSync(new URL('release-manifest.json',import.meta.url)))};
 const result={account:m.account,target:m.target,id,latest:id,entry:b.entry,maps:0,
  asset_config:b.asset_config,modules:{...b.modules,...m.delta},config:b.config,runtime:b.runtime,bindings:b.bindings,deployment:b.deployment,versions:b.versions};
@@ -115,7 +116,7 @@ test('reject prior approval and Black Card drift',()=>{
  assert.throws(()=>preflight(m,drift),/baseline drift/);
 });
 
-test('v339 approval cannot authorize v341 even with the current candidate hash',()=>{
+test('v339 approval cannot authorize current baseline even with the current candidate hash',()=>{
  assert.throws(()=>owner(m,{...proof,approval_ref:'Per-3805-3812-v339-'+c.hash+'-upload-only'}),/owner proof/);
 });
 for(const name of ['hima-account-check.mjs','payment-evidence.mjs','blackcard-page.mjs']){
@@ -128,3 +129,27 @@ for(const name of ['hima-account-check.mjs','payment-evidence.mjs','blackcard-pa
    assert.throws(()=>verify(m,id,changed),/readback drift/);
  });
 }
+
+test('identical modules on a new deployment are diagnostic only',()=>{
+ assert.equal(assessBaseline(b).status,'UNCHANGED');
+ const next={...b,version:id,latest:id,number:b.number+1,deployment:id,versions:[{version_id:id,percentage:100}]};
+ assert.equal(assessBaseline(next).status,'COMPATIBLE');
+ assert.throws(()=>preflight(m,{...state,baseline:next}),/baseline drift/);
+ for(const key of ['config','bindings','runtime','asset_config','versions','hash'])
+   assert.equal(assessBaseline({...next,[key]:null}).status,'UNKNOWN');
+});
+test('reject conflicts, additions, omissions and unreviewed replacement pins',()=>{
+ for(const name of [b.entry,'gateway.mjs','liff-home-return-shell.mjs','payment-evidence.mjs','kenji-cta-qa.mjs']){
+   const drift=copy(state);
+   drift.baseline.modules[name]=sha('changed');
+   assert.deepEqual(assessBaseline(drift.baseline),{status:'CONFLICT',changed:[name]});
+   assert.throws(()=>preflight(m,drift),/baseline drift/);
+   assert.throws(()=>preflight({...m,baseline:drift.baseline},drift),/unreviewed/);
+ }
+ const extra=copy(b);
+ extra.modules['unknown.mjs']=sha('extra');
+ assert.equal(assessBaseline(extra).status,'UNKNOWN');
+ delete extra.modules['unknown.mjs'];
+ delete extra.modules[b.entry];
+ assert.equal(assessBaseline(extra).status,'CONFLICT');
+});

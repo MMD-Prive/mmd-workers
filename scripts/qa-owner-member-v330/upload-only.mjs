@@ -1,5 +1,6 @@
 // Local adapter contract only: no credentials, network implementation or CLI.
 import {readFileSync} from 'node:fs';
+import {isDeepStrictEqual} from 'node:util';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 export const sha=x=>createHash('sha256').update(x).digest('hex');
@@ -21,26 +22,52 @@ function scope(m){
   assert.equal(m.baseline.version,m.baseline.latest);
   assert.deepEqual(m.baseline.versions,[{version_id:m.baseline.version,percentage:100}]);
   assert.deepEqual(m.baseline.bindings.filter(b=>b.type==='assets'),[{name:'QA_LIFF_PAYMENT_UI',type:'assets'}]);
-  assert.equal(m.baseline.number,341);
+  const reviewed=manifest();
+  for(const key of ['baseline','candidate','delta','source','account','reference','reference_commit','patches'])
+    assert.deepEqual(m[key],reviewed[key],'unreviewed '+key);
+  assert(Number.isSafeInteger(m.baseline.number) && m.baseline.number>0);
   assert.equal(m.baseline.maps,0);
   assert.equal(m.baseline.entry,'entry3250.mjs');
   assert.deepEqual(Object.keys(m.delta).sort(),['entry3250.mjs','kenji-cta-qa.mjs','owner-member-check.mjs']);
-  assert.equal(m.baseline.modules['blackcard-page.mjs'],'19f60b132119bd6023c74246b65e3046d35ed361d1f556c10198ca47e3b5f23c');
-  assert.equal(m.baseline.modules['hima-account-check.mjs'],'f0775aea6b50333019d6aa8067c4bb851cf5dfcdeaa393b70d7a2774cfa14009');
-  assert.equal(m.baseline.modules['payment-evidence.mjs'],'b47b3921c495c4da2e863d8c1c5f5aaea1d809df84b5570d2c647e7fb1386b53');
-  assert.equal(Object.keys(expected(m)).length,129);
+  for(const name of ['blackcard-page.mjs','hima-account-check.mjs','payment-evidence.mjs',m.baseline.entry,'kenji-cta-qa.mjs'])
+    assert.match(m.baseline.modules[name],/^[a-f0-9]{64}$/);
+  assert.equal(Object.keys(expected(m)).length,Object.keys(m.baseline.modules).length+1);
   assert(!Object.hasOwn(m.baseline.modules,'owner-member-check.mjs'));
   for(const [name,hash] of Object.entries(m.delta)){
     assert.match(hash,/^[a-f0-9]{64}$/);
     assert.notEqual(hash,m.baseline.modules[name]);
   }
-  assert.equal(Object.keys(m.baseline.modules).length,128);
+  for(const hash of Object.values(m.baseline.modules))assert.match(hash,/^[a-f0-9]{64}$/);
   for(const [modules,hash] of [[m.baseline.modules,m.baseline.hash],[expected(m),m.candidate.hash]])
     assert.equal(sha(JSON.stringify(Object.entries(modules).sort())),hash,'module pins');
+}
+// Diagnostics only: even byte-identical redeployments must pass exact preflight.
+export function assessBaseline(actual){
+  const b=manifest().baseline;
+  const modules=actual?.modules;
+  if(!modules || Object.getPrototypeOf(modules)!==Object.prototype)
+    return {status:'UNKNOWN',changed:[]};
+  const changed=[...new Set([...Object.keys(b.modules),...Object.keys(modules)])]
+    .filter(n=>!Object.hasOwn(modules,n)||!Object.hasOwn(b.modules,n)||modules[n]!==b.modules[n]).sort();
+  const protectedNames=[b.entry,'kenji-cta-qa.mjs','owner-member-check.mjs','staging-access.mjs',
+    'isolated-qa-staging-worker/renewal-auto.mjs','liff2027-rc22-qa.mjs','payment-evidence.mjs',
+    'hima-account-check.mjs','blackcard-page.mjs','gateway.mjs','liff-home-return-shell.mjs'];
+  if(changed.some(n=>protectedNames.includes(n)))return {status:'CONFLICT',changed};
+  if(changed.length)return {status:'UNKNOWN',changed};
+  if(isDeepStrictEqual(actual,b))return {status:'UNCHANGED',changed};
+  const {version,number,latest,deployment,versions}=actual;
+  const compatible=Number.isSafeInteger(number) && number>b.number && version!==b.version &&
+    /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(version) && latest===version &&
+    typeof deployment==='string' && deployment.length>0 && deployment!==b.deployment &&
+    isDeepStrictEqual(versions,[{version_id:version,percentage:100}]) &&
+    isDeepStrictEqual(actual,{...b,version,number,latest,deployment,versions});
+  return {status:compatible?'COMPATIBLE':'UNKNOWN',changed};
 }
 export function preflight(m,s){
   scope(m);
   assert(s.account===m.account && s.target===m.target,'target drift');
+  const report=assessBaseline(s.baseline);
+  assert.equal(report.status,'UNCHANGED','baseline drift: '+report.status+' '+report.changed.join(','));
   assert.deepEqual(s.baseline,m.baseline,'baseline drift');
 }
 export function ready(m){
@@ -55,7 +82,7 @@ export function owner(m,p){
     p.attempt===1 && p.environment===m.environment && p.approved===true && p.upload_only_approved===true &&
     /^[a-f0-9]{40}$/.test(p.sha) && p.sha===p.main_sha && p.approved_sha===p.sha && p.source===m.source && p.operation===m.operation &&
     p.target===m.target && p.hash===m.candidate.hash && p.manifest===seal &&
-    p.approval_ref==='Per-3805-3812-v341-'+m.candidate.hash+'-upload-only','owner proof');
+    p.approval_ref==='Per-3805-3812-v'+m.baseline.number+'-'+m.candidate.hash+'-upload-only','owner proof');
 }
 // Artifact stays outside the checkout. Hash original bytes before parsing.
 function form(m,artifact){
