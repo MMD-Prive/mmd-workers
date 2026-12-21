@@ -138,7 +138,7 @@ async function start(token) {
   const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 30000);
   let r;
   try {
-    r = await fetch(CONFIG.startEndpoint, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ id_token: token, liff_intent: MODE }), signal: ctl.signal });
+    r = await fetch(CONFIG.startEndpoint, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', accept: 'application/json', ...(MODE === 'status' ? { 'x-mmd-status-view': 'status22' } : {}) }, body: JSON.stringify({ id_token: token, liff_intent: MODE }), signal: ctl.signal });
   } catch { throw Error('START_NETWORK') } finally { clearTimeout(timer) }
   const payload = await r.json().catch(() => null);
   if (!r.ok || payload?.ok !== true) throw Error('START_HTTP_' + r.status);
@@ -235,6 +235,16 @@ async function renewal() {
   action('กลับหน้าหลัก', home, 'secondary-action');
 }
 function statusRecovery(data) {
+  if (data?.member_resolved === false && data.identity_recovery) {
+    const ref = data.identity_recovery.merge_request_id;
+    const pending = data.identity_recovery.state === 'review_required' && typeof ref === 'string' && /^IMR-[A-F0-9]{20}$/.test(ref);
+    page(6, pending ? 'ได้รับข้อมูลแล้วครับ ไม่ต้องส่งซ้ำหรือชำระเงินใหม่ เลขอ้างอิง ' + ref
+      : 'ยังตรวจคำขอเดิมไม่ได้ครับ กรุณาลองอีกครั้งหรือติดต่อเปอร์ในแชต LINE');
+    document.querySelector('#heading').textContent = pending ? 'รอตรวจสอบบัญชีเดิม' : 'ยังตรวจสถานะไม่ได้';
+    action('ตรวจสถานะอีกครั้ง', verify);
+    action('กลับไปที่ LINE', backToLine, 'secondary-action');
+    return;
+  }
   const endpoint = '/member/api/liff/recovery';
   const binding = data?.recovery_binding;
   const screen = data?.screen;

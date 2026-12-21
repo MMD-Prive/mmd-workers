@@ -134,13 +134,14 @@ async function confirmed(data, world) {`);
 // Apply the browser change only to an already assembled release module.
 // Never modify the input or replace an existing output.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const v641 = process.argv[2] === "--v641";
   const v640 = process.argv[2] === "--v640";
-  const [inputFlag, input, outputFlag, output, ...extra] = process.argv.slice(v640 ? 3 : 2);
+  const [inputFlag, input, outputFlag, output, ...extra] = process.argv.slice(v640 || v641 ? 3 : 2);
   if (inputFlag !== "--input" || !input || outputFlag !== "--output" || !output || extra.length) {
     throw Error("Usage: node compose-checkout22.mjs --input <existing-worker-module> --output <new-worker-module>");
   }
   const source = await readFile(input, "utf8");
-  await writeFile(output, v640 ? await composeV640SignupCheckout(source) : composeSignupCheckoutEligibility(source), { flag: "wx" });
+  await writeFile(output, v641 ? await composeV641Recovery(source) : v640 ? await composeV640SignupCheckout(source) : composeSignupCheckoutEligibility(source), { flag: "wx" });
 }
 
 // Build a release from the exact active Worker. Retain all independent live
@@ -195,4 +196,46 @@ export async function composeV640SignupCheckout(source) {
   result = result.replace(purchase, 'if (path === PURCHASE_PATH4) return __mmdSignup22.publicPurchase(request, env, handlePurchase5);');
   result = result.replace(scoped, scoped + '\n      const signup22Response = await __mmdSignup22.dispatch(request, scopedEnv, ctx, path);\n      if (signup22Response) return signup22Response;');
   return output.outputFiles[0].text + '\n' + result;
+}
+
+// Update only the existing recovery routes, owner projection and Status22 client.
+// Keep the deployment byte-for-byte pinned, including #3801 checkout and HIMA.
+export async function composeV641Recovery(source) {
+  const {createHash} = await import('node:crypto');
+  if (createHash('sha256').update(source).digest('hex') !== 'f57373cf6d916670fb0e5db416d6f9ed21b19a793043ca64688b3e12258d1a88') {
+    throw Error('Expected member-pages-worker v641');
+  }
+  const {fileURLToPath} = await import('node:url');
+  const {build} = await import('esbuild');
+  const root = fileURLToPath(new URL('../../member-pages-worker/src/', import.meta.url));
+  const output = await build({
+    stdin: {contents: 'export { resumeStatusRecovery, handleMemberEmailRecovery } from "./member-email-recovery.js";', resolveDir: root},
+    bundle: true, write: false, format: 'iife', globalName: '__mmdRecovery22', target: 'es2022',
+    minify: true, platform: 'browser', legalComments: 'inline',
+  });
+  function replace(s, a, b, count = 1) {
+    if (s.split(a).length !== count + 1) throw Error('Recovery baseline changed: ' + a.slice(0, 60));
+    return s.replaceAll(a, () => b);
+  }
+  for (const view of ['safeSessionView', 'safeSessionView2', 'safeSessionView3']) {
+    const expression = view + '(gatewayStore, session.session)';
+    source = replace(source, expression, expression + '.then(data => __mmdRecovery22.resumeStatusRecovery(request, env, session.session, data))');
+  }
+  for (const handler of ['handleMemberEmailRecovery', 'handleMemberEmailRecovery2']) {
+    source = replace(source, 'finish(await ' + handler + '(request, env))', 'finish(await __mmdRecovery22.handleMemberEmailRecovery(request, env))');
+  }
+  source = replace(source, 'unresolved: ["review_required",', 'unresolved: ["pending_verification", "email_verified", "approved", "review_required",', 2);
+  const raw = await readFile(new URL('./signup22-client.js', import.meta.url), 'utf8');
+  const marker = 'var LIFF_SIGNUP22_CLIENT = ';
+  const start = source.indexOf(marker) + marker.length;
+  const end = source.indexOf(';\n', start);
+  const original = source.slice(start, end);
+  let client = JSON.parse(original);
+  const key = 'function statusRecovery(data) {';
+  const insert = raw.slice(raw.indexOf(key), raw.indexOf("  const endpoint = '/member/api/liff/recovery';"));
+  if (!insert.includes('data.identity_recovery')) throw Error('Missing review UI');
+  client = replace(client, key + '\n', insert);
+  const headers = "...(MODE === 'signup' ? { 'x-mmd-signup-view': 'signup22' } : {})";
+  client = replace(client, headers, headers + ", ...(MODE === 'status' ? { 'x-mmd-status-view': 'status22' } : {})");
+  return output.outputFiles[0].text + '\n' + replace(source, marker + original, marker + JSON.stringify(client));
 }

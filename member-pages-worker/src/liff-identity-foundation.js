@@ -1,3 +1,4 @@
+import { resumeStatusRecovery } from "./member-email-recovery.js";
 import { signupPaymentLeaseIsClear } from "./liff-signup-payment-lease.js";
 import { hasNoPriorSignupIdentity } from "./member-app-api-runtime.js";
 import { serializeMemberWorlds } from "../../shared/member-worlds.mjs";
@@ -632,7 +633,8 @@ async function handleStartTimed(request, env, diagnostic) {
 
   const cookies = [sessionCookie(session.token, SESSION_TTL_SECONDS)];
   if (remembered) cookies.push(rememberedLoginCookie(remembered.token, remembered.expires_at));
-  const data = await diagnostic.step('safe_view', () => safeSessionView(gatewayStore, session.session));
+  const view = await diagnostic.step('safe_view', () => safeSessionView(gatewayStore, session.session));
+  const data = await resumeStatusRecovery(request, env, session.session, view);
   if (liffIntent === "signup") {
     data.signup_checkout_allowed = await canStartSignupCheckout(env, session.session, { resolvedMember: memberState });
   }

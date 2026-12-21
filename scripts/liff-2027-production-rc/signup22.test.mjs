@@ -397,3 +397,15 @@ test('status-only release rejects drift and double application', () => {
   assert.throws(() => composeStatusRecovery22(''), /wrapper/);
   assert.throws(() => composeStatusRecovery22(built.block), /wrapper/);
 });
+
+test('Status22 resumes an existing review without another submission or checkout', async () => {
+  const ref = 'IMR-' + 'E'.repeat(20);
+  for (const state of ['review_required', 'unavailable']) {
+    const c = await client({mode:'status',start:pendingStart({...pending,identity_recovery:{state,merge_request_id:ref}})});
+    assert.equal(c.$('form'),null);
+    assert.equal(c.step(),6);
+    assert.equal(c.$('main').textContent.includes(ref),state==='review_required');
+    assert.match(c.$('main').textContent,/ตรวจสถานะอีกครั้ง/);
+    assert.deepEqual(c.calls.map(x=>x[1]),['/member/api/liff/start']);
+  }
+});

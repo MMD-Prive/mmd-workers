@@ -279,3 +279,14 @@ test("legacy hyphenated applied request is read by exact reference with a GET on
   assert.equal(body.guardrails.read_only, true);
   assert.doesNotMatch(JSON.stringify(body), new RegExp(LINE_ID));
 });
+
+test("a pending OTP request with both candidates is unresolved in owner detail and inbox", async () => {
+  const runtime = env();
+  runtime.AIRTABLE_HTTP = { fetch: async () => Response.json({records:[{fields:{
+    merge_request_id:"IMR-TEST123", status:"pending_verification",
+    "Candidate Member":["recMemberABC12345"], "Candidate Client":["recClientABC12345"]
+  }}]}) };
+  const get = async params => (await handleOwnerMyMmdRecoveryDiagnosticRpc(internalRequest(params),runtime)).json();
+  assert.equal((await get({merge_request_id:"IMR-TEST123"})).identity_recovery_request.unresolved,true);
+  assert.equal((await get({recovery_inbox:true})).recovery_inbox.items[0].unresolved,true);
+});
