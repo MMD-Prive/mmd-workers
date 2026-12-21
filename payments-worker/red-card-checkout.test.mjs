@@ -60,6 +60,7 @@ async function fixture() {
     assert.equal(url.hostname, "api.airtable.com", "no external calls in this suite");
     const [, , base, table, id] = url.pathname.split("/");
     assert.equal(base, env.AIRTABLE_BASE_ID);
+    if (decodeURIComponent(table) === "Payout Evidence" && request.method === "GET") return Response.json({ records: [] });
     const list = tables[table];
     if (!list) return Response.json({ error: "fixture_unknown_table" }, { status: 404 });
     const existing = list.find(row => row.id === id);
