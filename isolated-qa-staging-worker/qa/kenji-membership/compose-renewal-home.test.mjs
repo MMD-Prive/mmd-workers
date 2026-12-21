@@ -74,3 +74,78 @@ test('reject mismatched, ambiguous and incomplete OA evidence',()=>{
     x=>x.snapshot.tags='#client #memJun26',x=>x.snapshot.tags+=' #vip',x=>x.confirmation.expiresAt='2027-02-30'
   ]){const x=legacyCase();mutate(x);assert.equal(previewLegacyTerm(x),null);}
 });
+
+function special(tier='VIP',name=tier) {
+  const x=legacyCase();
+  x.staging[0].fields['Current LINE Rename']='ตัวอย่าง '+name;
+  x.confirmation={lineUserId:subject,sourceHash:x.snapshot.sourceHash,tier,verified:true,start:'2026-08-31'};
+  x.matching={lineUserId:subject,earnedPoints:800,historyComplete:true,services:[]};
+  return x;
+}
+function on(x,date){return previewLegacyTerm({...x,now:Date.parse(date+'T12:00:00+07:00')});}
+const job={lineUserId:subject,kind:'service',verified:true,completed:true,netSatang:100,
+  serviceDay:'2027-02-20',jobId:'a'};
+test('VIP overrides date, clamps calendar month and drops only its bonus once',()=>{
+  const x=special('VIP','-vip- 15 พค 69');
+  const term=on(x,'2027-02-28');
+  assert.deepEqual([term.expiresAt,term.score,term.bonus,term.visibility],['2027-02-28',2000,1200,'GWs Matching']);
+  assert.deepEqual(term.earlyPreview,['EMs','GWs']);
+  for (const d of ['2027-03-01','2027-03-02']) {
+    const t=on(x,d);
+    assert.deepEqual([t.state,t.score,t.bonus,t.visibility,t.earlyPreview],['expired',800,0,'Expanded',[]]);
+  }
+});
+test('reminder dates and reset from verified services only, no stacking or revival',()=>{
+  const x=special();
+  assert.equal(on(x,'2027-01-29').reminderDays,30);
+  assert.equal(on(x,'2027-02-21').reminderDays,7);
+  x.matching.services=[{...job,jobId:'b',serviceDay:'2027-08-20'},job,job];
+  assert.equal(on(x,'2027-02-21').reminderDays,null);
+  const t=on(x,'2027-09-01');
+  assert.equal(t.expiresAt,'2028-02-20');
+  assert.equal(t.score,2000);
+  x.matching.services=[{...job,serviceDay:'2027-03-01'}];
+  assert.equal(on(x,'2027-03-02').state,'expired');
+});
+test('unpaid, refunded, incomplete, membership and tips cannot extend VIP',()=>{
+  for(const patch of [{verified:false},{netSatang:0},{completed:false},{kind:'membership'},{kind:'tip'}]){
+    const x=special();
+    x.matching.services=[{...job,...patch}];
+    assert.equal(on(x,'2027-03-01').state,'expired');
+  }
+});
+test('unverified markers, missing history and conflicting jobs require review',()=>{
+  for(const change of [x=>delete x.confirmation,x=>x.confirmation.verified=false,
+    x=>x.matching.historyComplete=false,x=>x.matching.services=[{...job,netSatang:null}],x=>x.matching.services=[{...job,lineUserId:premiumSubject}],
+    x=>x.matching.services=[job,{...job,serviceDay:'2027-02-21'}]]){
+    const x=special();change(x);assert.equal(previewLegacyTerm(x).state,'review');
+  }
+  assert.equal(previewLegacyTerm(special('VIP','VIP SVIP')),null);
+});
+test('Black Card uses its contract, SVIP requires owner, no automatic room grants',()=>{
+  const x=special('BLACKCARD','Black Card');
+  assert.equal(previewLegacyTerm(x).state,'review');
+  x.confirmation.expiresAt='2029-08-31';
+  const t=previewLegacyTerm(x);
+  assert.deepEqual([t.visibility,t.score,t.room,t.access_verified],['Full',800,'The Black Room',false]);
+  assert.equal(on(x,'2029-09-01').room,null);
+  assert.equal(on(x,'2029-09-01').score,800);
+  const s=previewLegacyTerm(special('SVIP','-svip-'));
+  assert.deepEqual([s.state,s.room,s.access_verified],['owner_review','The Chamber',false]);
+});
+test('matching thresholds do not change membership or grant access',()=>{
+  const x=legacyCase();
+  for(const [earnedPoints,label] of [[0,'Basic'],[499,'Basic'],[500,'Expanded'],[1199,'Expanded'],
+    [1200,'GWs Matching'],[2499,'GWs Matching'],[2500,'EMs Matching'],[4999,'EMs Matching'],[5000,'Priority Matching']]){
+    const t=previewLegacyTerm({...x,matching:{lineUserId:subject,earnedPoints}});
+    assert.deepEqual([t.visibility,t.tier,t.access_verified],[label,'Premium',false]);
+  }
+});
+
+test('VIP expires at Bangkok midnight and a service on the last day renews it',()=>{
+  const x=special();
+  assert.equal(previewLegacyTerm({...x,now:Date.parse('2027-02-28T16:59:59.999Z')}).bonus,1200);
+  assert.equal(previewLegacyTerm({...x,now:Date.parse('2027-02-28T17:00:00Z')}).bonus,0);
+  x.matching.services=[{...job,serviceDay:'2027-02-28'}];
+  assert.equal(on(x,'2027-03-01').expiresAt,'2027-08-28');
+});
