@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { candidate, deploymentWriter, promote, publicSmoke } from './promote-844.mjs';
 import { paths } from './upload-only.mjs';
@@ -47,12 +48,28 @@ test('rollback requires exact v844 deployment ownership and restores the pinned 
   assert.equal(smokeChecks, 1);
 });
 
-test('public checks assert both Kenji and BFF hosts, health ownership and LIFF return', async () => {
+test('the Cloudflare rule is limited to www Kenji page navigation', () => {
+  const rule = JSON.parse(readFileSync(new URL('./kenji-www-to-apex.json', import.meta.url), 'utf8'));
+  assert.equal(rule.action, 'redirect');
+  assert.equal(rule.expression, '(http.host eq "www.mmdbkk.com" and http.request.uri.path in {"/member/kenji" "/member/kenji/"} and http.request.method in {"GET" "HEAD"})');
+  assert.deepEqual(rule.action_parameters.from_value, {
+    target_url: { value: 'https://mmdbkk.com/member/kenji' },
+    status_code: 302,
+    preserve_query_string: false,
+  });
+});
+
+test('public checks assert the www redirect, apex page, both BFF hosts, health ownership and LIFF return', async () => {
   const calls = [];
   const fixture = async (url, options) => {
     const parsed = new URL(url);
     calls.push([parsed.hostname, parsed.pathname, options.method ?? 'GET']);
-    if (parsed.pathname === '/member/kenji' || parsed.pathname === '/api/member/kenji/chat') return new Response(null, { status: 401 });
+    if (parsed.hostname.startsWith('www.') && ['/member/kenji', '/member/kenji/'].includes(parsed.pathname)) {
+      return Response.redirect('https://mmdbkk.com/member/kenji', 302);
+    }
+    if (parsed.pathname === '/member/kenji' || parsed.pathname === '/api/member/kenji/chat') {
+      return new Response(null, { status: 401 });
+    }
     if (parsed.pathname.startsWith('/webhooks/line')) {
       return Response.json({ ok: true, worker: 'member-dashboard-chat-worker', route: parsed.pathname.endsWith('/mms') ? 'mms_line_webhook' : 'line_webhook' });
     }
@@ -66,6 +83,10 @@ test('public checks assert both Kenji and BFF hosts, health ownership and LIFF r
     assert.ok(calls.some(([n, p, m]) => n === host && p === '/member/kenji' && m === 'GET'));
     assert.ok(calls.some(([n, p, m]) => n === host && p === '/api/member/kenji/chat' && m === 'POST'));
   }
+  assert.ok(calls.some(([n, p, m]) => n === 'www.mmdbkk.com' && p === '/member/kenji/' && m === 'HEAD'));
+  await assert.rejects(publicSmoke((url, o) => url === 'https://www.mmdbkk.com/member/kenji'
+    ? Promise.resolve(Response.redirect('https://www.mmdbkk.com/member/kenji/', 302))
+    : fixture(url, o)), /www Kenji redirect target/);
   await assert.rejects(publicSmoke((url, o) => url.endsWith('/webhooks/line/mms')
     ? Promise.resolve(Response.json({ ok: true, worker: 'different-worker', route: 'mms_line_webhook' }))
     : fixture(url, o)), /mms_line_webhook/);
