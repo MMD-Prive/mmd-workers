@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { setTimeout } from 'node:timers/promises';
 import { checkReadback, checkSameResources, cloudflareRequest, makePayload, paths } from './upload-only.mjs';
@@ -9,6 +10,8 @@ const previousLatest = '747a4e20-e2c0-4774-bb6b-4d88eab9b28a';
 const deploymentPath = paths.deployments.split('?')[0];
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const label = 'Kenji NEXT LV v844';
+const aliasRule = JSON.parse(readFileSync(new URL('./kenji-www-to-apex.json', import.meta.url), 'utf8'));
+const { status_code: aliasStatus, target_url: { value: aliasTarget } } = aliasRule.action_parameters.from_value;
 
 export function checkServiceSettings(settings, baseline, previous, promotedVersion) {
   assert.equal(previous.id, previousLatest);
@@ -52,10 +55,17 @@ export async function publicSmoke(request = fetch) {
     const result = await response.json();
     assert.ok(result.ok === true && result.route === route && result.worker === 'member-dashboard-chat-worker', route);
   }
-  async function memberRoutes(origin) {
-    const page = await get(origin + '/member/kenji');
-    assert.equal(page.status, 401, origin + ' Kenji anonymous page');
-    assert.equal(page.headers.get('x-mmd-kenji'), null, origin + ' Kenji anonymous UI marker');
+  async function wwwMemberEntry(path, method = 'GET') {
+    const response = await get(www + path, { method });
+    assert.equal(response.status, aliasStatus, 'www Kenji redirect status for ' + method + ' ' + path);
+    assert.equal(response.headers.get('location'), aliasTarget, 'www Kenji redirect target');
+  }
+  async function apexMemberPage() {
+    const page = await get(aliasTarget);
+    assert.equal(page.status, 401, 'apex Kenji anonymous page');
+    assert.equal(page.headers.get('x-mmd-kenji'), null, 'apex Kenji anonymous UI marker');
+  }
+  async function memberBff(origin) {
     const bff = await get(origin + '/api/member/kenji/chat', {
       method: 'POST', headers: { origin, 'content-type': 'application/json' },
       body: JSON.stringify({ message: 'ตรวจสถานะสมาชิก' }),
@@ -70,7 +80,8 @@ export async function publicSmoke(request = fetch) {
     assert.equal(target.status, 200, 'apex LIFF');
   }
   const settled = await Promise.allSettled([
-    memberRoutes(www), memberRoutes(apex), health('/webhooks/line', 'line_webhook'),
+    wwwMemberEntry('/member/kenji'), wwwMemberEntry('/member/kenji/', 'HEAD'), apexMemberPage(),
+    memberBff(www), memberBff(apex), health('/webhooks/line', 'line_webhook'),
     health('/webhooks/line/mms', 'mms_line_webhook'),
     get(www + '/my-mmd/payments').then(r => assert.equal(r.status, 200, 'MY MMD payments')),
     liff(),
