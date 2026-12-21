@@ -21,7 +21,7 @@ const setup=(name='C')=>{
  const bill={ref,stage,client,job:id,amount,intent:'pending_review',status:'pending',transaction:null,key:'test'};
  const data={version:'two-owners-v1',table:{record:'qa-only-'+name,saved:true,receipt:slip.slipId},payments:[bill]};
  const store=new Map(),puts=[];
- const env={owners,QA_PAYMENT_EVIDENCE_VERSION:{id:'391d52e9-151d-4263-a6de-e1c8f228a253'},QA_ENABLED:'true',PRIVATE_HANDOFF_QA:'true',QA_JOB_REVIEW_ENABLED:'true',QA_LIFF_ID:'2012247942-w3oDpgpB',QA_LINE_CHANNEL_ID:'2012247942',QA_JOB_FIXTURE_LEDGER_V1:{version:'modeling-v1'},QA_PAYMENT_EVIDENCE_ENABLED:'true',
+ const env={owners,QA_PAYMENT_EVIDENCE_VERSION:{id:'a20377bb-003e-4c20-ade9-17d295018f44'},QA_ENABLED:'true',PRIVATE_HANDOFF_QA:'true',QA_JOB_REVIEW_ENABLED:'true',QA_LIFF_ID:'2012247942-w3oDpgpB',QA_LINE_CHANNEL_ID:'2012247942',QA_JOB_FIXTURE_LEDGER_V1:{version:'modeling-v1'},QA_PAYMENT_EVIDENCE_ENABLED:'true',
  QA_STORAGE:{get:async k=>k.startsWith('qa-job-simulation/')?{json:async()=>row,size:600,etag:'qa'}:store.has(k)?{size:store.get(k).length,text:async()=>store.get(k),json:async()=>JSON.parse(store.get(k))}:null,
  list:async({prefix})=>({objects:[...store.keys()].sort().filter(k=>k.startsWith(prefix)).slice(0,1).map(key=>({key,size:500}))}),
  put:async(k,v,opt)=>{assert(opt.onlyIf.etagDoesNotMatch==='*');if(store.has(k))return null;puts.push(k);assert(k.startsWith('qa-evidence/payment-2027/v1/')||k.startsWith('qa-job-confirmation/'));store.set(k,v);return true}}};
@@ -49,7 +49,7 @@ for(const name of ['A','C']){
     assert.ok(html.includes(a?'คงเหลือ 0.00 บาท':'คงเหลือ 14,000.00 บาท'));
     assert.ok(html.includes(a?'ชำระแล้วรวมมัดจำ 12,300.00 บาท':'ชำระแล้วรวมมัดจำ 6,000.00 บาท'));
     assert.doesNotMatch(html,/simulate_confirmation/);assert.equal(html.includes("simulate_final_c"),!a);
-    const [status,b]=await f.admin();assert.equal(status,200);assert.equal(b.state,a?'settled':'deposit');
+    const [status,b]=await f.admin();assert.equal(status,200);assert.equal(b.state,a?'settled':'deposit');assert.equal(b.creditSatang,0);
     assert.equal(b.balanceSatang,balance);assert.equal(b.action,a?null:'ดูยอดงานจอง');
     assert.equal(b.send_enabled,false);assert.equal(b.production_write,false);
   }
@@ -94,7 +94,7 @@ test('C: prior v324 deposit, server balance, one final, refresh, Kenji + MY MMD'
   const r=await f.read();assert.equal(r.status,200);const html=await r.text();
   for(const msg of ['QA-C · ชำระครบแล้ว','คงเหลือ 0.00 บาท','มัดจำที่ยืนยันแล้ว 6,000.00 บาท','ครั้งนี้ 14,000.00 บาท','ชำระแล้วรวมมัดจำ 20,000.00 บาท'])assert.ok(html.includes(msg),msg);
   assert.doesNotMatch(html,/<button|<form|simulate_final_c/);
-  const [status,b]=await f.admin();assert.equal(status,200);assert.equal(b.state,'settled');assert.equal(b.balanceSatang,0);assert.equal(b.action,null);assert.equal(b.finalConfirmed,true);
+  const [status,b]=await f.admin();assert.equal(status,200);assert.equal(b.state,'settled');assert.equal(b.creditSatang,0);assert.match(b.answer,/ใช้เครดิต 0 บาท/);assert.equal(b.balanceSatang,0);assert.equal(b.action,null);assert.equal(b.finalConfirmed,true);
   assert.equal(b.send_enabled,false);assert.equal(b.production_write,false);assert.match(b.answer,/ชำระครบแล้ว คงเหลือ 0 บาท/);
  }
  assert.equal(f.store.get(depositKey),before);assert.equal(f.puts.filter(k=>k.includes('/final-c/')).length,1);assert.equal(f.bill.status,'pending');

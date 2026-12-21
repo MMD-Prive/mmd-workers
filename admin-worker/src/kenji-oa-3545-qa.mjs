@@ -67,9 +67,9 @@ const json=(body,status=200)=>Response.json(body,{status,headers:{"cache-control
 const slipReplies=Object.freeze({
  unassigned:"รบกวนเลือกงานที่ต้องการแจ้งชำระให้ผมหน่อยนะครับ ไม่ต้องโอนซ้ำครับ"
 });
-// A/C only. The pinned reader validates these exact fixture amounts
+// One isolated gateway version for all jobs. The A/C reader validates fixture amounts
 // (satang, zero credit) before recording the job reference. Reject version drift.
-const fixtureVersion="391d52e9-151d-4263-a6de-e1c8f228a253";
+const fixtureVersion="a20377bb-003e-4c20-ade9-17d295018f44";
 const fixtures={
  A:{total:1230000,deposit:400000,paid:400000,slip:830000},
  C:{total:2000000,deposit:600000,paid:0,slip:600000}
@@ -88,7 +88,7 @@ function jobView(job,state) {
    case "reported":answer="รับทราบครับ งาน "+job+" มียอดคงเหลือก่อนตรวจ "+remaining+" ผมขอเช็กยอดให้ก่อนนะครับ ไม่ต้องโอนซ้ำครับ";break;
    case "received":answer="ผมได้รับสลิปงาน "+job+" จำนวน "+baht(f.slip)+" แล้วครับ ขอเวลาตรวจยอดสักครู่นะครับ ยอดคงเหลือก่อนตรวจ "+remaining+" ยังไม่ได้หักสลิปนี้ครับ ไม่ต้องโอนซ้ำครับ";break;
    case "deposit":answer="ผมตรวจสอบยอดมัดจำเรียบร้อยแล้วครับ งาน "+job+" รับมัดจำ "+baht(confirmed)+" ยอดคงเหลือ "+remaining+" ดูรายละเอียดใน MY MMD ได้เลยครับ";break;
-   case "settled":answer="งาน "+job+" ผมตรวจสอบยอดรวม "+baht(confirmed)+" เรียบร้อยแล้วครับ งานนี้ชำระครบแล้ว คงเหลือ "+remaining+" ครับ";break;
+   case "settled":answer="งาน "+job+" ผมตรวจสอบยอดรวม "+baht(confirmed)+" ใช้เครดิต "+baht(0)+" งานนี้ชำระครบแล้ว คงเหลือ "+remaining+" ครับ";break;
    default:throw Error("unknown QA state");
  }
  const action=balanceSatang>0&&(state==="due"||state==="deposit")?"ดูยอดงานจอง":null;
@@ -106,11 +106,10 @@ function jobReply(qaJob,reason,reportedAt) {
  if(reportedAt!==null)return "reported";
  return "due";
 }
-const creditBVersion="e998f4c0-2600-4b8e-a0f0-7e49974eac4a";
 function previewCreditB(observation){
  const v=observation?.amounts,at=observation?.at;
  const remainingMs=1800000-(Date.now()-Date.parse(at));
- if(observation?.workerVersion!==creditBVersion||observation?.account!=="primary"||
+ if(observation?.workerVersion!==fixtureVersion||observation?.account!=="primary"||
     observation?.job!=="QA-B"||observation?.login!=="session_verified"||
     typeof at!=="string"||!Number.isSafeInteger(remainingMs)||remainingMs<=0||remainingMs>1800000||
     !v||v.total!==2500000||v.deposit!==500000||v.final!==650000||v.paid!==v.deposit+v.final||
@@ -156,7 +155,7 @@ async function previewJob(req,actor,env,input) {
  const reportTime=text===command?reportedAt:now;
  const state=fullC?"settled":jobReply(qaJob,row.reason,reportTime);
  return json({ok:true,mode:"job_simulation",send_enabled:false,production_write:false,
-   qaJob,at:row.at,remainingMs,reason:row.reason,...(fullC?{finalConfirmed:true}:{}),reportedAt:reportTime,...jobView(qaJob,state)});
+   qaJob,at:row.at,remainingMs,reason:row.reason,...(fullC?{finalConfirmed:true}:{}),reportedAt:reportTime,creditSatang:0,...jobView(qaJob,state)});
 }
 export async function handleMembershipQa(req,actor,env={}){
   if (req.headers.has("X-Kenji-QA-View")) {

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {handleMembershipQa} from '../../../../admin-worker/src/kenji-oa-3545-qa.mjs';
 import {readPaymentEvidence} from '../evidence.mjs';
 import {observeCreditB,readCreditB} from './credit-evidence.mjs';
+import {recordJobTrialEvidence} from '../job-settlement/payment-evidence.mjs';
 import {composeCredit} from './compose-v325.mjs';
 
 const primary = 'qa-primary';
@@ -18,7 +19,7 @@ function fixture(){
     QA_JOB_REVIEW_ENABLED:'true', QA_LINE_SUBJECT:primary, QA_ENABLED:'true',
     QA_LIFF_ID:'2012247942-w3oDpgpB', QA_LINE_CHANNEL_ID:'2012247942',
     QA_PAYMENT_EVIDENCE_ENABLED:'true', QA_JOB_FIXTURE_LEDGER_V1:{version:'modeling-v1'},
-    QA_PAYMENT_EVIDENCE_VERSION:{id:'e998f4c0-2600-4b8e-a0f0-7e49974eac4a'},
+    QA_PAYMENT_EVIDENCE_VERSION:{id:'a20377bb-003e-4c20-ade9-17d295018f44'},
     QA_STORAGE:{
       list:async()=>({objects:[]}),
       put:async(key,value)=>{
@@ -99,4 +100,56 @@ test('B invalidates a prior success on duplicates, pending proof or incomplete c
 
 test('B offline composition refuses an unrecognized evidence source',()=>{
   assert.throws(()=>composeCredit({'payment-evidence.mjs':'other'}),/Unexpected isolated QA/);
+});
+
+test('A/B/C share one v328 snapshot, reject v327 and never mutate on repeat reads',async()=>{
+  const {env,storage}=fixture();
+  env.QA_STORAGE.list=async({prefix,limit})=>({
+    objects:[...storage.keys()].filter(k=>k.startsWith(prefix)).sort().slice(0,limit)
+      .map(key=>({key,size:storage.get(key).length}))
+  });
+  env.QA_STORAGE.put=async(key,value)=>{storage.set(key,value);return true};
+  assert.ok(await recordJobTrialEvidence(env,{
+    account:'secondary',row:{state:'confirmed'},
+    slip:{simulationOnly:true,job:'QA-A',ref:'QA-H-A-final',amountSatang:830000}
+  }));
+  assert.ok(await recordJobTrialEvidence(env,{
+    account:'primary',row:{state:'confirmed'},
+    slip:{simulationOnly:true,job:'QA-C',ref:'QA-M-C-deposit',amountSatang:600000},
+    final:{simulationOnly:true,job:'QA-C',ref:'QA-M-C-final',depositRef:'QA-M-C-deposit',
+      stage:'final',currency:'THB',amountSatang:1400000}
+  }));
+  assert.ok(await observeCreditB(env,primary,[job]));
+  assert.equal(storage.size,3);
+  const before=new Map(storage);
+  env.QA_STORAGE.put=async()=>assert.fail('Unexpected write during QA preview');
+  const prompts={A:'ชำระส่วนที่เหลือ',B:'ตรวจเครดิตงาน B',C:'มัดจำงาน'};
+  function preview(qaJob,oldVersion){
+    const request=new Request('https://qa.example/v1/admin/kenji/qa/line-oa',{
+      method:'POST',headers:{origin:'https://qa.example','content-type':'application/json'},
+      body:JSON.stringify({qaJob,text:prompts[qaJob],reportedAt:null})
+    });
+    return handleMembershipQa(request,{id:'tester',role:'owner'},{KENJI_PAYMENT_QA_EVIDENCE:{
+      read:async()=>{
+        const data=await readPaymentEvidence(env);
+        data.creditJob=await readCreditB(env);
+        if(oldVersion){
+          const previous='e998f4c0-2600-4b8e-a0f0-7e49974eac4a';
+          for(const {result} of data.rows)if(result)result.workerVersion=previous;
+          data.creditJob.workerVersion=previous;
+        }
+        return data;
+      }
+    }});
+  }
+  for(const id of 'ABCABC'){
+    const response=await preview(id,false);
+    assert.equal(response.status,200);
+    const data=await response.json();
+    assert.deepEqual([data.qaJob,data.creditSatang,data.balanceSatang,data.state,
+      data.action,data.send_enabled,data.production_write],
+      [id,id==='B'?1350000:0,0,'settled',null,false,false]);
+    assert.equal((await preview(id,true)).status,409);
+  }
+  assert.deepEqual(storage,before);
 });
