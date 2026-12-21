@@ -1,3 +1,4 @@
+import {withSpend} from '../member-pages-worker/test/fixtures/renewal-spend.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import { handleLiffRenewalCard, isLiffRenewalCardPath, LIFF_RENEWAL_CARD_INTERNALS } from "../member-pages-worker/src/liff-renewal-card.js";
@@ -45,6 +46,7 @@ import {memoryR2} from '../shared/test/payment-memory-r2.mjs';
 async function fixture(tier) {
   const amount=tier==='standard'?1000:2500;
   const fx=await lineFixture({tier,expires:future()});
+  withSpend(fx.env,{member_id:'mem_1',eligible_service_spend_365d_thb:tier==='standard'?10000:20000});
   const offer=await (await handleLiffRenewalCard(new Request(OFFER,{headers:fx.headers}),fx.env)).json();
   assert.equal(offer.amount_thb,amount);
   assert.equal(offer.entitlement_granted,false);

@@ -1,6 +1,5 @@
 import {renewalSkin} from '../member-pages-worker/src/direct-renewal-skin.js';
 import {finalCallStatus} from '../shared/renewal-final-call.mjs';
-import {resolveCanonicalRenewalOffer} from '../member-pages-worker/src/renewal-offer.js';
 
 const origin = 'https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev';
 const route = '/member/liff?intent=renew&view=package';
@@ -183,8 +182,12 @@ export async function autoRenewal(r,env,{verifyLineToken,stageAccess,readSmallBo
     if(member.simulated || member.tier!==(access.standard?'Standard':'Premium') ||
        !['active','grace','expired'].includes(member.state)||!/^\d{4}-\d\d-\d\d$/.test(member.expiresAt)||
        new Date(member.expiresAt).toISOString().slice(0,10)!==member.expiresAt) return fail(503);
-    const sample=await resolveCanonicalRenewalOffer({}, {liff_intent:'renew',member_exists:true,line_user_id:subject,
-      member_profile:{tier:member.tier,membership_status:member.state,membership_expires_at:member.expiresAt}});
+    const quote=member.renewalPreview;
+    const sample=quote?.status==='ready' && quote.package_code===member.tier.toLowerCase() &&
+      Number.isSafeInteger(quote.amount_thb) && quote.amount_thb>0 &&
+      Number.isSafeInteger(quote.membership_years) && quote.membership_years>0 &&
+      typeof quote.membership_start_at==='string' && Number.isFinite(Date.parse(quote.membership_start_at))
+      ? quote : {status:'review_required'};
     return Response.json({ok:true,tier:member.tier,expiresAt:member.expiresAt,simulation:true,
       example:sample.status==='ready'?sample.amount_thb:null},{headers});
   } catch {return fail(503);}
