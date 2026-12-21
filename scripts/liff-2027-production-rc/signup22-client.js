@@ -282,6 +282,7 @@ function statusRecovery(data) {
     : 'ยังตรวจสอบสิทธิ์ไม่ได้ครับ กรุณายืนยัน LINE อีกครั้ง ไม่ต้องสมัครหรือชำระเงินซ้ำ');
   if (!allowed) {
     action('ยืนยัน LINE อีกครั้ง', verify);
+    offerOtherLine();
     action('กลับไปที่ LINE', backToLine, 'secondary-action');
     return;
   }

@@ -1,3 +1,4 @@
+import { resolveMemberEntitlements } from "../../auth-worker/src/member-entitlement-resolver.js";
 import {
   fastTrustHasCanonicalClient,
   fastTrustLineFormula,
@@ -103,6 +104,10 @@ export async function resolveFastTrustEvidenceForLine(env = {}, lineUserId = "")
         reason: knownCanonicalClient ? "known_client_no_protected_marker" : "no_protected_marker",
         knownCanonicalClient,
         fastTrust: null,
+        statusClient: !payload.offset && records.length === 1 &&
+          Array.isArray(records[0].fields?.[source.canonicalClientField]) &&
+          records[0].fields[source.canonicalClientField].length === 1
+          ? records[0].fields[source.canonicalClientField][0] : null,
         recordCount: records.length,
       };
     }
@@ -191,6 +196,18 @@ export async function applyMyMmdFastTrustResponse(request, response, env = {}) {
   }
   if (!evidence.fastTrust?.tier) {
     if (evidence.knownCanonicalClient && unproven) {
+      if (path === APP_PREFIX + "membership" && request.method === "GET" && response.status === 200 &&
+          payload.ok !== false && !response.headers.has("set-cookie") && cookieValue(request, SESSION_COOKIE)) {
+        const day = await linkedStatusExpiry(env, session, evidence.statusClient, payload);
+        if (day) {
+          console.info({ event: "status22_linked_registry_display", outcome: "verified" });
+          const headers = new Headers(response.headers);
+          headers.delete("content-length");
+          headers.set("cache-control", "private, no-store");
+          return Response.json({ ...payload, level: "premium", status: "active", lifecycle: "active",
+            levelVerified: true, expiresAt: day, renewalDueAt: day, nextAction: null }, { headers });
+        }
+      }
       console.info({
         event: "protected_member_recovery",
         component: "member-pages-worker",
@@ -589,7 +606,14 @@ async function readSessionToken(token, env) {
     const session = await store.get(`liff:session:${hash}`, "json");
     if (!session || Number(session.expires_at || 0) <= Date.now()) return null;
     const lineUserId = canonicalLineId(session.line_user_id);
-    return lineUserId ? { lineUserId } : null;
+    if (!lineUserId) return null;
+    const statusSession = session.liff_intent === "status" && session.member_exists === true &&
+      !session.read_grace_only && Number.isFinite(Number(session.expires_at)) &&
+      typeof session.member_id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(session.member_id) &&
+      !/^(CB_QA_|mmd_rec_|mmd-staging-)/i.test(session.member_id) &&
+      session.identity_key === await hmacHex(secret, "identity:" + lineUserId)
+      ? { memberId: session.member_id, expiresAt: Number(session.expires_at) } : null;
+    return { lineUserId, statusSession };
   } catch {
     return null;
   }
@@ -634,4 +658,60 @@ async function hmacHex(secret, value) {
   );
   const digest = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function unsafeRegistryRow(fields) {
+  return fields.simulated || fields.is_test || fields.revoked_at || fields.reversed_at ||
+    /^(qa|test|simulated)(?:$|[_:-])/i.test(String(fields.source_ref || "")) ||
+    [fields.status, fields.member_status, fields.membership_status, fields.member_lifecycle_status,
+      fields.access_status].some(value => /^(blocked|suspended|revoked|cancelled|refunded|expired|pending|reversed)$/i.test(String(value || "").trim()));
+}
+
+// Status22 presentation only. No QA subject mapping, session writes or grants.
+async function linkedStatusExpiry(env, session, client, payload) {
+  const s = session.statusSession;
+  if (!s || !/^rec[A-Za-z0-9]{14,24}$/.test(client || "") ||
+      !["unknown", "checking", "guest"].includes(payload.level) ||
+      payload.levelVerified !== false || payload.status !== "checking" ||
+      payload.lifecycle !== "checking" || payload.identity_recovery?.state !== "linked" ||
+      payload.displayOnly || payload.expiresAt || payload.renewalDueAt ||
+      !["checking", undefined].includes(payload.access)) return null;
+
+  const signal = AbortSignal.timeout(3500);
+  async function unique(table, formula) {
+    const url = new URL(`${AIRTABLE_API}/${encodeURIComponent(env.AIRTABLE_BASE_ID)}/${encodeURIComponent(table)}`);
+    url.searchParams.set("filterByFormula", formula);
+    url.searchParams.set("maxRecords", "2");
+    const req = new Request(url, { signal, headers: { authorization: `Bearer ${env.AIRTABLE_API_KEY}` } });
+    const res = await (env.AIRTABLE_HTTP ? env.AIRTABLE_HTTP.fetch(req) : fetch(req));
+    if (!res.ok) return null;
+    const body = await res.json();
+    return !body.offset && Array.isArray(body.records) && body.records.length === 1 ? body.records[0] : null;
+  }
+  try {
+    const row = await unique(env.AIRTABLE_TABLE_MEMBERS_ID || env.AIRTABLE_TABLE_MEMBERS || "Members",
+      `{line_id}="${session.lineUserId}"`);
+    const f = row?.fields;
+    const ids = f?.["MMD — Member Entitlements"];
+    if (!f || unsafeRegistryRow(f) || !/^rec[A-Za-z0-9]{14,24}$/.test(row.id) || f.line_id !== session.lineUserId ||
+        f.member_id !== s.memberId || f["Verification Status"] !== "Verified" ||
+        f["Membership Status"] !== "Active" || f["Membership Tier"] !== "Premium" ||
+        !Array.isArray(ids) || ids.length !== 1 || !/^rec[A-Za-z0-9]{14,24}$/.test(ids[0])) return null;
+    const term = await unique(env.AIRTABLE_TABLE_ENTITLEMENTS_ID || env.AIRTABLE_TABLE_MEMBER_ENTITLEMENTS_ID ||
+      env.AIRTABLE_TABLE_MEMBER_ENTITLEMENTS || "MMD — Member Entitlements", `RECORD_ID()="${ids[0]}"`);
+    const t = term?.fields;
+    const sole = (links, id) => Array.isArray(links) && links.length === 1 && links[0] === id;
+    if (!t || unsafeRegistryRow(t) || term.id !== ids[0] || !sole(t.member, row.id) || !sole(t.client, client) ||
+        t.member_id !== s.memberId || t.line_user_id !== session.lineUserId ||
+        t.capability !== "private_premium" || t.package_code !== "premium" ||
+        t.member_lifecycle_status !== "active" || t.access_status !== "active") return null;
+    const snapshot = resolveMemberEntitlements([term]);
+    if (snapshot.member_blocked || !snapshot.capability_state.active.includes("private_premium")) return null;
+    const now = Date.now();
+    if (!(Date.parse(t.start_at) <= now && now < Date.parse(t.expire_at) && now < s.expiresAt)) return null;
+    const day = new Date(Date.parse(t.expire_at) + 7 * 3600000).toISOString().slice(0, 10);
+    return day === f["Membership Expiry"] ? day : null;
+  } catch {
+    return null;
+  }
 }

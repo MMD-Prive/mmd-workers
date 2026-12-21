@@ -268,7 +268,11 @@ test('MY STATUS: verified private level shows tier, lifecycle and expiry; public
   assert.equal(none.world(), 'public');
   assert.equal(none.step(), 6);
   assert.doesNotMatch(none.$('main').textContent, /สมาชิก Public|สมัครสมาชิก/);
-  assert.deepEqual(none.buttons(), ['ยืนยัน LINE อีกครั้ง', 'กลับไปที่ LINE']);
+  assert.deepEqual(none.buttons(), ['ยืนยัน LINE อีกครั้ง', 'ใช้ LINE บัญชีอื่น', 'กลับไปที่ LINE']);
+  const beforeCopy = none.calls.length;
+  await none.click('ใช้ LINE บัญชีอื่น');
+  assert.equal(none.$('input[readonly]').value, 'https://liff.line.me/' + env.LIFF_ID + '/?intent=status&view=status22');
+  assert.equal(none.calls.length, beforeCopy);
   const down = await client({ mode: 'status', membership: { status: 502, body: { ok: false } } });
   assert.equal(down.step(), 22);
   assertNoPayment([...c.calls, ...pub.calls, ...none.calls, ...down.calls]);
