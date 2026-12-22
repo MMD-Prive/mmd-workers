@@ -485,9 +485,21 @@ async function saveTravel(request, env, id) {
   const perRename = rawName.trim().normalize("NFC");
   const member = ["member","both"].includes(body.channel), web = ["web","both"].includes(body.channel);
   const at = new Date().toISOString();
-  const extreme = row.category === "extreme";
+  // Keep the rendered category as the stale-form guard. A new choice is separate.
+  const choice = body.selected_category;
+  if (choice !== undefined) {
+    if (!member || row.category !== "unknown" || body.category !== "unknown" || row.travel ||
+        !["travel","extreme"].includes(choice) || (choice === "travel") !== (body.confirm_travel === true) ||
+        (choice === "extreme" && body.channel !== "member")) {
+      return json({ok:false,error:"invalid_category_choice"},409);
+    }
+    // Only this admission JSON changes. Never edit the linked Models record.
+    p.mmd_public_model_category = choice;
+  }
+  const category = choice ?? row.category;
+  const extreme = category === "extreme";
   // Never reinterpret an older Travel approval or change the public site for Extreme.
-  if (extreme && (web || body.category !== "extreme" || body.confirm_travel === true))
+  if (extreme && (web || (choice ?? body.category) !== "extreme" || body.confirm_travel === true))
     return json({ok:false,error:"extreme_member_only"},409);
   if (!extreme && !row.travel && body.confirm_travel !== true && (body.channel !== "r2" || row.channel === "r2")) return json({ok:false,error:"travel_required"},409);
   if (web && !row.webReady) return json({ok:false,error:"web_policy_required"},409);
@@ -509,7 +521,7 @@ async function saveTravel(request, env, id) {
   const payload = parseObject(stored?.fields?.[F.payloadJson]);
   const matches = (actual,expected) => Object.entries(expected).every(([key,value])=>actual?.[key]===value);
   if (!current || stored.id !== record.id || current.id !== id || current.model !== row.model ||
-      current.category !== row.category || (member && !current.memberReady) ||
+      current.category !== category || (member && !current.memberReady) ||
       !matches(payload.curated_travel_publication,p.curated_travel_publication) ||
       (member ? !matches(payload.mmd_member_profile,p.mmd_member_profile) : payload.mmd_member_profile != null) ||
       (!extreme && (stored.fields[F.publicProfileApproved] === true) !== web)) {
@@ -982,7 +994,7 @@ async function decide(decision,a,linkedModelId=''){
 function verifiedTravelSave(result,body){
  const member=['member','both'].includes(body.channel);
  return result?.ok===true && result.verified===true && result.id===body.id && result.model===body.model &&
-   result.category===body.category && result.channel===body.channel && result.asset===(member?body.asset:'') &&
+   result.category===(body.selected_category??body.category) && result.channel===body.channel && result.asset===(member?body.asset:'') &&
    typeof result.version==='string' && Number.isFinite(Date.parse(result.version)) && result.version!==body.version;
 }
 async function travelView(cursor=''){
@@ -1002,13 +1014,17 @@ async function travelView(cursor=''){
      '<div class="travel-fields"><a href="?application_id='+encodeURIComponent(row.id)+'">'+esc(row.name)+'</a>'+
      '<label>Per Rename<input name="per_rename" maxlength="80" autocomplete="off" placeholder="ชื่อใน Admin"></label>'+
      '<label>ช่องทาง<select name="channel">'+choices+'</select></label></div>'+
-     '<label class="travel-confirm"><input type="checkbox" name="travel"> ยืนยันว่าเป็น Travel Model</label>'+
+     '<label class="travel-confirm">ประเภทนายแบบ<select name="classification"><option value="">เลือกประเภทก่อนบันทึก</option><option value="travel">Travel</option><option value="extreme">Extreme · MY MMD เท่านั้น</option></select></label>'+
      '<label class="travel-ref">อ้างอิงการอนุญาตให้สมาชิกดูรูป<input name="permission" maxlength="160" placeholder="ช่องทางและวันที่ได้รับอนุญาต"></label>'+
      '<small class="muted" data-note></small><div class="travel-save"><span role="status"></span><button class="btn approve" type="submit">บันทึก</button></div>';
    const form=card.elements, msg=card.querySelector('[role=status]'), next=card.querySelector('[data-switch]');
    const save=card.querySelector('[type=submit]'), note=card.querySelector('[data-note]');
    form.per_rename.value=row.per_rename||'';
-   if(row.category==='extreme')card.querySelector('.travel-fields a').prepend('Extreme · ');
+   function showCategory(){
+     const selected=row.travel?'travel':row.category;
+     card.querySelector('.travel-fields a').textContent=(selected==='extreme'?'Extreme · ':selected==='travel'?'Travel · ':'')+row.name;
+   }
+   showCategory();
    let index=Math.max(0,row.photos.indexOf(row.asset));
    function showPhoto(){
      if(!row.photos.length)return;
@@ -1017,7 +1033,10 @@ async function travelView(cursor=''){
    }
    function sync(){
      const member=['both','member'].includes(form.channel.value);
-     card.querySelector('.travel-confirm').hidden=row.travel||row.category==='extreme';
+     const unclassified=row.category==='unknown'&&!row.travel;
+     card.querySelector('.travel-confirm').hidden=!unclassified;
+     const extreme=row.category==='extreme'||(unclassified&&form.classification.value==='extreme');
+     for(const key of ['web','both'])form.channel.querySelector('[value="'+key+'"]').disabled=extreme||!row.webReady;
      card.querySelector('.travel-ref').hidden=!member||row.permission;
      const notes=[];
      if(member)notes.push('MY MMD ใช้รูปที่แสดง');
@@ -1026,26 +1045,29 @@ async function travelView(cursor=''){
      if(!row.memberReady||!row.photos.length)notes.push('MY MMD ยังขาดสิทธิ์หรือรูป');
      note.textContent=notes.join(' · ');note.hidden=!notes.length;
    }
-   if(next)next.onclick=()=>{index=(index+1)%row.photos.length;showPhoto();msg.textContent=''};
-   card.oninput=()=>{msg.textContent='';sync()};
+   if(next)next.onclick=()=>{index=(index+1)%row.photos.length;showPhoto();msg.textContent='ยังไม่ได้บันทึก'};
+   card.oninput=card.onchange=()=>{msg.textContent='ยังไม่ได้บันทึก';sync()};
    showPhoto();sync();grid.append(card);
    card.onsubmit=async e=>{
      e.preventDefault();if(save.disabled)return;
      const d=new FormData(card),channel=d.get('channel');
      if(!channel){msg.textContent='เลือกช่องทางก่อนบันทึก';return}
-     if((channel!=='r2'||row.channel==='r2')&&row.category!=='extreme'&&!row.travel&&!d.has('travel')){msg.textContent='ยืนยันประเภท Travel ก่อน';return}
+     const needsCategory=row.category==='unknown'&&!row.travel&&(channel!=='r2'||row.channel==='r2');
+     const choice=needsCategory?d.get('classification'):undefined;
+     if(needsCategory&&!choice){msg.textContent='เลือก Travel หรือ Extreme ก่อนบันทึก';return}
+     if(choice==='extreme'&&channel!=='member'){msg.textContent='Extreme กรุณาเลือกช่องทาง MY MMD เท่านั้น';return}
      const member=['member','both'].includes(channel);
      if(member&&!row.permission&&!d.get('permission').trim()){msg.textContent='กรอกหลักฐานการอนุญาตก่อนบันทึก';return}
-     const body={id:row.id,model:row.model,version:row.version,category:row.category,confirm_travel:d.has('travel'),channel,asset:row.photos[index],permission:member?d.get('permission'):'',per_rename:d.get('per_rename')};
+     const body={id:row.id,model:row.model,version:row.version,category:row.category,selected_category:member?choice:undefined,confirm_travel:choice==='travel',channel,asset:row.photos[index],permission:member?d.get('permission'):'',per_rename:d.get('per_rename')};
      for(const field of form)field.disabled=true;
      msg.textContent='กำลังบันทึก…';
      try{
        const result=await api('/v1/admin/model-applications/'+row.id+'/travel-publication',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
        if(!verifiedTravelSave(result,body))throw new Error('save_unverified');
-       row.version=result.version;row.channel=result.channel;row.travel=row.travel||body.confirm_travel;row.asset=result.asset;row.permission=member||row.hasConsent;
+       row.category=result.category;showCategory();row.version=result.version;row.channel=result.channel;row.travel=row.travel||body.confirm_travel;row.asset=result.asset;row.permission=member||row.hasConsent;
        form.per_rename.value=result.per_rename;form.permission.value='';sync();msg.textContent='บันทึกแล้ว · '+labels[channel];
      }catch(err){
-       const messages={save_unverified:'ยังยืนยันผลบันทึกไม่ได้ กรุณาโหลดหน้าใหม่เพื่อตรวจรายการก่อนบันทึกซ้ำ',approved_photo_required:'กรุณาเลือกรูปที่ผ่านการตรวจแล้ว',invalid_per_rename:'ตรวจชื่อ Per Rename อีกครั้ง',reload_required:'ข้อมูลเปลี่ยนแล้ว กรุณาโหลดใหม่',member_permission_required:'กรอกหลักฐานการอนุญาตก่อนบันทึก'};
+       const messages={invalid_category_choice:'ตรวจประเภทนายแบบและช่องทางอีกครั้ง',save_unverified:'ยังยืนยันผลบันทึกไม่ได้ กรุณาโหลดหน้าใหม่เพื่อตรวจรายการก่อนบันทึกซ้ำ',approved_photo_required:'กรุณาเลือกรูปที่ผ่านการตรวจแล้ว',invalid_per_rename:'ตรวจชื่อ Per Rename อีกครั้ง',reload_required:'ข้อมูลเปลี่ยนแล้ว กรุณาโหลดใหม่',member_permission_required:'กรอกหลักฐานการอนุญาตก่อนบันทึก'};
        msg.textContent=messages[err.message]||'บันทึกไม่ได้ กรุณาโหลดข้อมูลใหม่';
      }finally{for(const field of form)field.disabled=false}
    }

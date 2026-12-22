@@ -167,3 +167,36 @@ test("owner UI accepts only verified saves for the selected publication",async()
   }
  }
 });
+
+for (const choice of ["travel","extreme"]) {
+ test("owner explicitly categorizes an unlabelled R2 member photo as "+choice,async()=>{
+  const {save,f,members,env}=setup();
+  const request={category:"unknown",selected_category:choice,confirm_travel:choice==="travel",permission:"fixture"};
+  assert.equal((await save("member",{...request,permission:""})).status,409);
+  assert.equal((await save("member",{...request,asset:"other"})).status,409);
+  if(choice==="extreme"){
+   assert.equal((await save("both",request)).status,409);
+   assert.equal((await save("member",{...request,confirm_travel:true})).status,409);
+  }
+  assert.equal(JSON.parse(f[F.payloadJson]).mmd_member_profile,undefined);
+  const result=await (await save("member",request)).json();
+  assert.equal(result.verified,true);
+  assert.equal(result.category,choice);
+  const queue=await (await handle(new Request(api+"curated-travel"),env,owner)).json();
+  assert.equal(queue.items[0].category,choice);
+  assert.equal(queue.items[0].asset,asset);
+  assert.equal((await members()).length,1);
+  assert.equal((await save("member",{...request,version:result.version})).status,409);
+  assert.equal((await save("r2",{category:choice,version:result.version,confirm_travel:false})).status,200);
+  assert.equal((await members()).length,0);
+ });
+}
+test("category picker cannot override classified or previously confirmed applications",async()=>{
+ const {save,f}=setup();
+ const request={permission:"fixture",selected_category:"extreme",confirm_travel:false};
+ f[F.category]="travel";
+ assert.equal((await save("member",{...request,category:"travel"})).status,409);
+ delete f[F.category];
+ const first=await (await save("member",{permission:"fixture"})).json();
+ assert.equal((await save("member",{...request,category:"unknown",version:first.version})).status,409);
+});
