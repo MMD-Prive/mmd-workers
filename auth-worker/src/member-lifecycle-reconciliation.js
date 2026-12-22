@@ -1,23 +1,29 @@
 import { resolveMemberEntitlements } from "./member-entitlement-resolver.js";
+import { planDownstreamAccess } from "./member-downstream-access-reconciler.js";
 
 const ENTITLEMENT_TABLE = "MMD — Member Entitlements";
 const DEFAULT_MAX_MEMBERS = 500;
 
+export function lifecycleMode(env = {}, requested = "dry_run") {
+  return requested === "apply" && env.LIFECYCLE_RECONCILIATION_APPLY_ENABLED === "true" ? "apply" : "dry_run";
+}
+
 export async function runLifecycleReconciliation(env = {}, options = {}) {
-  if (String(env.LIFECYCLE_RECONCILIATION_ENABLED || "true").toLowerCase() === "false") {
-    return report({ disabled: true });
+  const mode = lifecycleMode(env, options.mode);
+  if (String(env.LIFECYCLE_RECONCILIATION_ENABLED || "true").toLowerCase() === "false" && !(mode === "dry_run" && options.manualDryRun === true)) {
+    return report({ disabled: true, mode });
   }
   if (!env.AIRTABLE_API_KEY || !env.AIRTABLE_BASE_ID) {
     throw new Error("lifecycle_airtable_not_configured");
   }
-  if (typeof options.reconcileMember !== "function") {
+  if (mode === "apply" && typeof options.reconcileMember !== "function") {
     throw new TypeError("reconcileMember callback is required");
   }
 
   const now = parseNow(options.now);
   const rows = await airtableListAll(env, env.AIRTABLE_TABLE_MEMBER_ENTITLEMENTS || ENTITLEMENT_TABLE);
   const groups = groupEntitlementsByMember(rows);
-  const maxMembers = positiveInteger(env.LIFECYCLE_RECONCILIATION_MAX_MEMBERS, DEFAULT_MAX_MEMBERS);
+  const maxMembers = Math.min(DEFAULT_MAX_MEMBERS, positiveInteger(env.LIFECYCLE_RECONCILIATION_MAX_MEMBERS, DEFAULT_MAX_MEMBERS));
   if (groups.length > maxMembers) {
     throw new Error(`lifecycle_member_limit_exceeded_${groups.length}_${maxMembers}`);
   }
@@ -31,22 +37,36 @@ export async function runLifecycleReconciliation(env = {}, options = {}) {
       telegram_user_id: group.telegram_user_id,
     };
 
-    if (!identity.member_email && !identity.telegram_user_id) {
+    const reviewReason = identityReview(group.records) || snapshotReview(snapshot, now);
+    if (reviewReason || (!identity.member_email && !identity.line_user_id)) {
+      let audit_event_id, audit_error;
+      if (mode === "apply" && typeof options.recordReview === "function") {
+        try { audit_event_id = (await options.recordReview(identity, snapshot, reviewReason || "no_canonical_identity", group.records.map(row => String(row?.id || "")).filter(Boolean)))?.event_id; }
+        catch (error) { audit_error = safeText(error?.message || "review_audit_failed"); }
+      }
       results.push({
+        audit_event_id, audit_error,
         ok: false,
         skipped: true,
-        reason: "no_downstream_identity",
-        identity: safeIdentity(identity),
+        reason: reviewReason || "no_canonical_identity",
+        evidence_record_ids: group.records.map(row => String(row?.id || "")).filter(Boolean).slice(0, 30),
+        review_required: true,
+        identity: /^(conflicting_|invalid_)/.test(reviewReason || "") ? {} : safeIdentity(identity),
         lifecycle: lifecycleSummary(snapshot),
       });
       continue;
     }
 
     try {
-      const outcome = await options.reconcileMember(identity, snapshot);
+      const callback = mode === "dry_run" ? options.inspectMember : options.reconcileMember;
+      // A dry run must never invoke the mutating callback, including on retries.
+      const outcome = callback ? await callback(identity, snapshot) : { ok: true, state: "candidate_only" };
       results.push({
         ok: outcome?.ok === true,
         skipped: false,
+        review_required: outcome?.review_required === true || outcome?.payload?.review_required === true,
+        state: safeText(outcome?.state || outcome?.payload?.state || (mode === "dry_run" ? "preview" : "reconciled")),
+        ...(mode === "dry_run" && outcome?.payload?.audit_preview ? { audit_preview: outcome.payload.audit_preview } : {}),
         identity: safeIdentity(identity),
         lifecycle: lifecycleSummary(snapshot),
         http_status: Number(outcome?.http_status || outcome?.status || 0) || undefined,
@@ -63,7 +83,7 @@ export async function runLifecycleReconciliation(env = {}, options = {}) {
     }
   }
 
-  return report({ results, total_records: rows.length, total_members: groups.length, evaluated_at: new Date(now).toISOString() });
+  return report({ mode, results, total_records: rows.length, total_members: groups.length, evaluated_at: new Date(now).toISOString() });
 }
 
 export function groupEntitlementsByMember(records = []) {
@@ -123,15 +143,20 @@ function mergeGroups(groups, target, source, byEmail, byLine, byTelegram) {
 function chooseStable(existing, incoming, field) {
   if (!existing) return incoming || "";
   if (!incoming || incoming === existing) return existing;
-  throw new Error(`lifecycle_identity_conflict_${field}`);
+  // Keep the connected component; identityReview rejects all conflicting aliases.
+  return existing;
 }
 
-async function airtableListAll(env, tableName) {
+export async function airtableListAll(env, tableName, formula = "") {
   const records = [];
   let offset = "";
+  const seen = new Set();
   do {
+    if (seen.has(offset)) throw new Error("lifecycle_airtable_repeated_cursor");
+    seen.add(offset);
     const url = new URL(`https://api.airtable.com/v0/${encodeURIComponent(env.AIRTABLE_BASE_ID)}/${encodeURIComponent(tableName)}`);
     url.searchParams.set("pageSize", "100");
+    if (formula) url.searchParams.set("filterByFormula", formula);
     if (offset) url.searchParams.set("offset", offset);
     const init = { headers: { Authorization: `Bearer ${env.AIRTABLE_API_KEY}` } };
     const response = env.AIRTABLE_HTTP?.fetch
@@ -161,10 +186,13 @@ function report(input = {}) {
     schema_version: "my_mmd_lifecycle_reconciliation_v1",
     authority: "my_mmd_entitlement_resolver_v1",
     disabled: input.disabled === true,
+    mode: input.mode || "dry_run",
+    review_required: results.filter((item) => item.review_required).length,
     evaluated_at: input.evaluated_at || new Date().toISOString(),
     total_records: Number(input.total_records || 0),
     total_members: Number(input.total_members || 0),
-    reconciled: results.filter((item) => !item.skipped && item.ok).length,
+    reconciled: input.mode === "apply" ? results.filter((item) => !item.skipped && item.ok && !item.review_required).length : 0,
+    previewed: input.mode === "dry_run" ? results.filter((item) => !item.skipped && item.ok).length : 0,
     failed: results.filter((item) => !item.skipped && !item.ok).length,
     skipped: results.filter((item) => item.skipped).length,
     results,
@@ -185,3 +213,198 @@ function parseNow(value) { if (value === undefined || value === null || value ==
 function positiveInteger(value, fallback) { const number = Number(value); return Number.isInteger(number) && number > 0 ? number : fallback; }
 function safeText(value) { return String(value || "").replace(/[^a-zA-Z0-9_:\-. ]+/g, "_").slice(0, 160); }
 function uniqueObjects(values) { return [...new Set(values)]; }
+
+
+const PRIVATE = new Set(["private_standard", "private_premium", "vip", "svip", "black_card"]);
+const LEGACY_VIP_REVIEW_UNTIL = Date.parse("2028-07-31T23:59:59+07:00");
+const PENDING_STATES = new Set(["pending", "pending_payment", "payment_pending", "renewal_pending", "pending_review", "under_review"]);
+
+function identityReview(records) {
+  const normalizers = { member_email: normalizeEmail, line_user_id: canonicalLineId, telegram_user_id: canonicalTelegramUserId };
+  for (const [field, normalize] of Object.entries(normalizers)) {
+    const values = new Set();
+    for (const row of records) {
+      const value = row?.fields?.[field];
+      if (!String(value || "").trim()) continue;
+      const normalized = normalize(value);
+      if (!normalized) return "invalid_" + field;
+      values.add(normalized);
+    }
+    if (values.size > 1) return "conflicting_" + field;
+  }
+  return "";
+}
+
+export function snapshotReview(snapshot, now = Date.now()) {
+  if (!snapshot?.entitlements?.length || snapshot.schema_version !== "my_mmd_entitlement_resolver_v1") return "entitlement_unavailable";
+  for (const row of snapshot.entitlements) {
+    if (row.capability === "unknown") return "unrecognized_entitlement";
+    if (row.lifecycle === "pending" || PENDING_STATES.has(row.access_status) || PENDING_STATES.has(row.member_status)) return "pending_entitlement";
+    if (PRIVATE.has(row.capability) && !row.expire_at) return "missing_canonical_expiry";
+    // VIP privilege/points expiry is not membership expiry. Before the legacy
+    // protection cutoff, do not infer loss of membership from an older date.
+    if (["vip", "svip"].includes(row.capability) && now <= LEGACY_VIP_REVIEW_UNTIL &&
+        ["expired", "inactive"].includes(row.lifecycle)) return "legacy_protected_membership_review";
+  }
+  return "";
+}
+
+function formulaValue(value) { return JSON.stringify(String(value)); }
+function fieldName(value, fallback) {
+  const field = String(value || fallback);
+  if (/[{}]/.test(field)) throw new Error("lifecycle_invalid_field");
+  return field;
+}
+
+export async function readLifecycleSubject(env, input, now = Date.now()) {
+  const identity = safeIdentity(input);
+  const clauses = [];
+  if (identity.member_email) clauses.push(`LOWER({${fieldName(env.AIRTABLE_ENTITLEMENT_MEMBER_EMAIL_FIELD, "member_email")}})=${formulaValue(identity.member_email)}`);
+  if (identity.line_user_id) clauses.push(`{${fieldName(env.AIRTABLE_ENTITLEMENT_LINE_USER_ID_FIELD, "line_user_id")}}=${formulaValue(identity.line_user_id)}`);
+  if (identity.telegram_user_id) clauses.push(`{${fieldName(env.AIRTABLE_ENTITLEMENT_TELEGRAM_USER_ID_FIELD, "telegram_user_id")}}=${formulaValue(identity.telegram_user_id)}`);
+  if (!clauses.length || (!identity.member_email && !identity.line_user_id)) return { review: "no_canonical_identity" };
+  const rows = await airtableListAll(env, env.AIRTABLE_TABLE_MEMBER_ENTITLEMENTS || ENTITLEMENT_TABLE, clauses.length === 1 ? clauses[0] : `OR(${clauses.join(",")})`);
+  const groups = groupEntitlementsByMember(rows);
+  if (groups.length !== 1) return { review: groups.length ? "conflicting_identity" : "entitlement_unavailable" };
+  const group = groups[0];
+  const review = identityReview(group.records);
+  if (review) return { review };
+  const current = safeIdentity(group);
+  // New aliases are not silently bound during the sweep.
+  if (Object.keys(identity).some(k => identity[k] !== current[k])) return { review: "identity_changed" };
+  const snapshot = { ...resolveMemberEntitlements(group.records, { now }), source_status: "verified" };
+  const snapshotReason = snapshotReview(snapshot, now);
+  if (snapshotReason) return { review: snapshotReason, snapshot };
+  // Reorder-invariant evidence includes row identity and all source fields.
+  const fingerprint = stableJSON(group.records.map(row => ({ id: row.id, fields: row.fields })).sort((a, b) => String(a.id).localeCompare(String(b.id))));
+  return { identity, snapshot, fingerprint };
+}
+
+export async function readRenewalGuard(env, identity, snapshot) {
+  if (!identity.member_email) return { review: "payment_identity_unavailable" };
+  const emailField = fieldName(env.AIRTABLE_PAYMENTS_EMAIL_FIELD, "Member Email");
+  const records = await airtableListAll(env, env.AIRTABLE_TABLE_PAYMENTS || "Payments", `LOWER({${emailField}})=${formulaValue(identity.member_email)}`);
+  if (!records.length) return { review: "payment_history_unverified" };
+  const expiryDates = snapshot.entitlements.filter(r => PRIVATE.has(r.capability) && ["expired", "inactive", "revoked", "blocked"].includes(r.lifecycle) && r.expire_at).map(r => Date.parse(r.expire_at)).filter(Number.isFinite);
+  const cutoff = expiryDates.length ? Math.min(...expiryDates) : 0;
+  const terminal = new Set(["cancelled", "canceled", "rejected", "failed", "refunded", "void", "expired"]);
+  const settled = new Set(["paid", "verified", "approved", "completed", "succeeded"]);
+  const ordinary = new Set(["deposit", "final", "full", "tips", "extension", "shop", "service", "job"]);
+  let membershipEvidence = false;
+  for (const record of records) {
+    const f = record?.fields || {};
+    const stage = String(f["Payment Stage"] || f.payment_stage || f["Payment Type"] || f.payment_type || "").trim().toLowerCase();
+    if (ordinary.has(stage)) continue;
+    if (!stage || !stage.includes("member")) return { review: "payment_stage_unverified" };
+    membershipEvidence = true;
+    const status = String(f[env.AIRTABLE_PAYMENTS_STATUS_FIELD || "Payment Status"] || f.payment_status || "").toLowerCase().trim();
+    const verification = String(f[env.AIRTABLE_PAYMENTS_VERIFICATION_FIELD || "Verification Status"] || f.verification_status || "").toLowerCase().trim();
+    if (terminal.has(status) && !settled.has(verification)) continue;
+    const dates = [f[env.AIRTABLE_PAYMENTS_UPDATED_FIELD || "Updated At"], f[env.AIRTABLE_PAYMENTS_DATE_FIELD || "Payment Date"], f[env.AIRTABLE_PAYMENTS_CREATED_FIELD || "Created At"], f.updated_at, f.verified_at, record.createdTime].map(v => Date.parse(v)).filter(Number.isFinite);
+    if (!dates.length || !settled.has(status) || !settled.has(verification)) return { review: "payment_or_renewal_pending" };
+    if (!cutoff || Math.max(...dates) >= cutoff) return { review: "payment_newer_than_entitlement" };
+  }
+  if (!membershipEvidence) return { review: "payment_history_unverified" };
+  return { fingerprint: stableJSON(records.map(row => ({ id: row.id, fields: row.fields })).sort((a, b) => String(a.id).localeCompare(String(b.id)))) };
+}
+
+function stableJSON(value) {
+  if (Array.isArray(value)) return "[" + value.map(stableJSON).join(",") + "]";
+  if (value && typeof value === "object") return "{" + Object.keys(value).sort().map(k => JSON.stringify(k) + ":" + stableJSON(value[k])).join(",") + "}";
+  return JSON.stringify(value ?? null);
+}
+
+// Shared, dependency-injected path for both the existing schedule and internal
+// preview. The write adapters are never called in dry_run.
+export async function reconcileGuardedLifecycle({ mode = "dry_run", identity, revokeEnabled = false, readSubject, readPayments, drive, telegram }) {
+  let snapshot, plan, observations = {}, applied = {};
+  const result = (ok, reason, review_required = false) => ({ ok, reason, review_required, snapshot, plan, observations, applied });
+  const review = reason => result(mode === "dry_run", reason, true);
+  try {
+    const subject = await readSubject();
+    snapshot = subject.snapshot;
+    if (subject.review || !subject.snapshot || !subject.fingerprint) return review(subject.review || "authority_unavailable");
+    snapshot = subject.snapshot;
+    if (identity.member_email) observations.drive = await drive({ mode: "inspect", member_email: identity.member_email });
+    if (identity.telegram_user_id) observations.telegram = await telegram({ mode: "inspect", telegram_user_id: identity.telegram_user_id });
+    if (Object.values(observations).some(value => !value?.ok)) return review("downstream_observation_failed");
+    if (!Object.keys(observations).length) return review("no_actionable_downstream_identity");
+    const current = {
+      drive_layers: observations.drive?.payload?.drive_layers || [],
+      telegram_rooms: observations.telegram?.payload?.telegram_rooms || [],
+    };
+    if (identity.member_email && !Array.isArray(observations.drive?.payload?.drive_layers)) return review("drive_observation_incomplete");
+    if (identity.telegram_user_id && !Array.isArray(observations.telegram?.payload?.telegram_rooms)) return review("telegram_observation_incomplete");
+    plan = planDownstreamAccess(snapshot, current);
+    const roomObservation = observations.telegram?.payload?.observations || [];
+    const unobservedRoom = Boolean(identity.telegram_user_id && [...plan.telegram.grant, ...plan.telegram.retain].some(room => !roomObservation.some(o => o.room === room && o.configured === true)));
+    const telegramReview = Boolean(identity.telegram_user_id && (unobservedRoom || Object.values(plan.telegram.review).some(x => x.state === "review")));
+    let paymentFingerprint;
+    const guard = async (readPayment) => {
+      const payment = readPayment ? await readPayments(snapshot) : null;
+      if (payment?.review) return payment.review;
+      if (readPayment) {
+        if (!payment?.fingerprint) return "payment_evidence_unavailable";
+        if (paymentFingerprint !== undefined && paymentFingerprint !== payment.fingerprint) return "payment_evidence_changed_review";
+        paymentFingerprint = payment.fingerprint;
+      }
+      const latest = await readSubject(); // last read directly before dispatch
+      if (latest.review || latest.fingerprint !== subject.fingerprint) return "entitlement_changed_review";
+      if (JSON.stringify(latest.snapshot.capability_state) !== JSON.stringify(snapshot.capability_state) ||
+          latest.snapshot.member_blocked !== snapshot.member_blocked) return "entitlement_changed_review";
+      return "";
+    };
+    const revoking = Boolean(identity.member_email && plan.drive.revoke.length);
+    const changed = await guard(revoking);
+    if (changed) return review(changed);
+    if (revoking) {
+      const layers = observations.drive?.payload?.permission_safety;
+      if (!layers || plan.drive.revoke.some(layer => layers[layer] !== "single_reader")) return review("drive_permission_role_review");
+      if (mode === "apply" && !revokeEnabled) return review("revoke_gate_disabled");
+    }
+    if (identity.member_email && plan.drive.grant.some(layer => observations.drive?.payload?.permission_safety?.[layer] !== "absent")) return review("drive_grant_observation_unverified");
+    if (mode !== "apply") return result(true, telegramReview ? "telegram_owner_review" : "dry_run_candidate", Boolean(telegramReview));
+
+    // Retain means no mutation. Apply only exact current diffs. Receiver must
+    // enforce lifecycle_guard for reader-only revocation; old receiver has no
+    // permission_safety readback and cannot pass the gate.
+    if (identity.member_email && (plan.drive.grant.length || plan.drive.revoke.length)) {
+      const before = await guard(revoking);
+      if (before) return review(before);
+      applied.drive = await drive({ member_email: identity.member_email, lifecycle_guard: true, actions: { grant: plan.drive.grant, retain: [], revoke: plan.drive.revoke } });
+      const after = await readSubject();
+      if (after.review || after.fingerprint !== subject.fingerprint ||
+          JSON.stringify(after.snapshot?.capability_state) !== JSON.stringify(snapshot.capability_state)) {
+        // A newly approved renewal can arrive even after the last read. Restore
+        // only a removed layer authorized by the new complete canonical snapshot.
+        if (!after.review && after.snapshot && revoking) {
+          const observed = await drive({ mode: "inspect", member_email: identity.member_email });
+          if (observed?.ok && Array.isArray(observed.payload?.drive_layers)) {
+            const repair = planDownstreamAccess(after.snapshot, { drive_layers: observed.payload.drive_layers });
+            const restore = repair.drive.grant.filter(layer => plan.drive.revoke.includes(layer));
+            const latest = await readSubject();
+            if (restore.length && !latest.review && latest.fingerprint === after.fingerprint &&
+                JSON.stringify(latest.snapshot?.capability_state) === JSON.stringify(after.snapshot.capability_state)) {
+              applied.drive_regrant = await drive({ member_email: identity.member_email, lifecycle_guard: true, actions: { grant: restore, retain: [], revoke: [] } });
+              return result(false, applied.drive_regrant?.ok ? "concurrent_renewal_regrant_dispatched_review" : "concurrent_renewal_regrant_failed", true);
+            }
+          }
+        }
+        return review("entitlement_changed_after_dispatch");
+      }
+      if (!applied.drive?.ok) return result(false, "drive_partial_failure_retry_review", true);
+    }
+    // The existing Telegram DO independently re-resolves exact identity and
+    // entitlement before invitation. Removal remains owner review, never ban.
+    if (identity.telegram_user_id && plan.telegram.grant.length && !unobservedRoom) {
+      const before = await guard(false);
+      if (before) return review(before);
+      applied.telegram = await telegram({ mode: "schedule", telegram_user_id: identity.telegram_user_id });
+      if (!applied.telegram?.ok || applied.telegram?.payload?.state !== "queued") return review("telegram_invite_not_queued");
+    }
+    return result(!telegramReview, telegramReview ? "telegram_owner_review" : (applied.telegram ? "telegram_regrant_queued" : "reconciled"), Boolean(telegramReview));
+  } catch {
+    return result(false, "lifecycle_evidence_or_provider_unavailable", true);
+  }
+}
+

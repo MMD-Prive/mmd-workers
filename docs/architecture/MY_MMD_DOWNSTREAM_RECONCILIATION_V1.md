@@ -31,3 +31,35 @@ Identity is `telegram_user_id`, not username/display name. Protected room mappin
 4. Auth builds `my_mmd_downstream_reconciliation_v1`.
 5. Auth sends explicit grant/retain/revoke actions to downstream workers.
 6. Missing bindings, secrets, identity, or downstream observation fail closed; no inferred entitlement is written.
+
+## Lifecycle safety extension (draft, 22 Dec 2026)
+
+Existing Worker: auth-worker, entrypoint `src/my-mmd-line-identity-bridge.js`.
+Existing `scheduled` trigger remains minute 07 each hour; existing 500-member cap is a hard ceiling (no partial first-500 action; >500 returns a review/blocking error before any downstream call). Hosted execution/subrequest budget at that ceiling still needs QA. No new Worker, Cron, table or entitlement writer.
+
+### Read-only QA
+
+Existing authenticated `POST /__internal/member-access/reconcile` accepts:
+- `{"mode":"dry_run","scope":"lifecycle_batch"}`: read-only candidate list, even with scheduled sweep disabled.
+- `{"mode":"dry_run","member_email":"qa@example.com"}`: one exact subject, using the existing shared service secret (do not copy real user data or secrets to logs).
+- scheduled mode defaults dry_run unless the explicit apply flag is true.
+
+Dry Run reads paginated canonical entitlements and applicable existing Payments data, observes Drive/Telegram (provider observation only), and returns bounded existing audit preview and review reason. It does not create System — Access Log rows, change entitlements/Points, send invites, delete Drive permissions, or send HYPE messages. Aggregate logs contain counts, not raw identifiers. Candidate IDs remain restricted to the authorized internal response. Local integration uses only synthetic provider fixtures.
+
+### Implementation and explicit limitations
+
+- Canonical resolver stays the authority, terms and Points are not recalculated. Missing/conflicting identity, missing date, unknown or pending entitlement, or protected legacy VIP/SVIP early expiry before 31 July 2028 enter Review; do not infer a 6-month Points privilege ending equals membership expiry. Black Card retains recorded term, not a rewritten 3-year/2-year date. Existing active rights prevent an overlapping grace entitlement from removing a compatible Drive layer.
+- For a proposed Drive change, observe exact identity and known managed folders. Revoke candidates require a single direct reader permission, complete exact-email membership Payments evidence, no pending/unknown/newer payment, repeated payment read, and re-read of complete entitlement content immediately before dispatch. Reader role/inheritance rechecked inside the receiver. Owner/editor/writer/commenter, ambiguous permissions, missing folder or unobservable permission stay in Review.
+- An approved canonical active entitlement can restore missing Drive access. If canonical renewal appears after a revoke dispatch, a fresh read and observation may restore only the previously removed layer now authorized. Partial/unknown outcomes stay Review; next sweep re-observes instead of replaying stale operations. There is **no transactional cross-provider lock or Airtable conditional write**: pre/post rechecks narrow the race but do not eliminate it. Verify delayed write and payment-intake coverage; retain revoke gate OFF until independent proof of accepted safety.
+- Telegram uses current Black Room and SVIP/Inner Chamber policy separately. Inspect both exact rooms. Existing DO independently verifies identity/eligibility, and invite remains queued, not confirmed access. Automatic Telegram removal is deliberately NOT introduced: the existing contract sends removal to owner review. Do not broaden Telegram policy without separately approved design and QA.
+- In apply only, existing System — Access Log records the result and review evidence; optional aggregate HYPE alert reuses the configured Telegram target/flow. Alert remains OFF and real delivery and retry/idempotency not verified. Existing non-lifecycle callers remain on the existing route contract.
+
+### Release gates
+
+All new flags default false in source and staging: `LIFECYCLE_RECONCILIATION_APPLY_ENABLED`, `LIFECYCLE_RECONCILIATION_REVOKE_ENABLED`, `LIFECYCLE_HYPE_ALERT_ENABLED`. No release was performed.
+
+Before any proposed QA upload/deploy, read back exact serving versions and bindings and obtain separate approval; existing staging must use synthetic identities/providers only. Before any apply release, establish exact canonical payment stage/status/identity coverage (including LINE slip approval and in-flight writes), legacy rights/expiry ledger, Drive receiver version and direct/inherited role evidence, Telegram room configuration and owner-review acceptance, candidate count and execution-time budget; then review actual read-only results. The source receiver must be updated before allowing the guard to apply; older receivers do not supply permission_safety and are held. A production revoke/notification requires a separate gate and owner approval; rollback/disable flags stop new lifecycle writes, not an undo of any prior external action.
+
+### Evidence
+
+Local exact-source Node tests 52/52: resolver, downstream planner, lifecycle (including actual auth Worker boundary and Drive adapter using synthetic HTTP), audit. All simulated. No bank, Airtable, Drive/Telegram production record touched. No hosted smoke or Production rollout. See Draft PR for GitHub CI state.

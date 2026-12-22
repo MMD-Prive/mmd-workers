@@ -2,8 +2,8 @@ import runtime from "./runtime-index.js";
 import { resolveMemberEntitlements } from "./member-entitlement-resolver.js";
 import { buildFastTrustEntitlement } from "./my-mmd-fast-trust-entitlement.js";
 import { planDownstreamAccess } from "./member-downstream-access-reconciler.js";
-import { runLifecycleReconciliation } from "./member-lifecycle-reconciliation.js";
-import { writeReconciliationAudit } from "./member-reconciliation-audit.js";
+import { lifecycleMode, readLifecycleSubject, readRenewalGuard, reconcileGuardedLifecycle, runLifecycleReconciliation } from "./member-lifecycle-reconciliation.js";
+import { buildReconciliationAuditPreview, writeReconciliationAudit } from "./member-reconciliation-audit.js";
 import { handleOperatorPaymentEvent, OPERATOR_PAYMENT_EVENT_PATH } from "./operator-payment-event.js";
 
 const AUTH_ME_PATH = "/v1/auth/me";
@@ -55,17 +55,26 @@ export default {
     const sourceRef = `lifecycle:${new Date(scheduledAt).toISOString()}`;
     const job = runLifecycleReconciliation(env, {
       now: scheduledAt,
-      reconcileMember: (identity) => reconcileLifecycleMember(env, identity, { source_ref: sourceRef, actor: "lifecycle_cron" }),
-    }).then((summary) => {
+      mode: env.LIFECYCLE_RECONCILIATION_APPLY_ENABLED === "true" ? "apply" : "dry_run",
+      inspectMember: (identity) => reconcileLifecycleMember(env, identity, { source_ref: sourceRef, actor: "lifecycle_cron", mode: "dry_run" }),
+      recordReview: (_identity, snapshot, reason, recordIds) => writeReconciliationAudit(env, { snapshot, actor: "lifecycle_cron", source_ref: sourceRef + ":review:" + recordIds.slice(0, 10).map(id => id.replace(/[^a-zA-Z0-9_:-]/g, "")).join(","), reason, error_code: reason, ok: false }),
+      reconcileMember: (identity) => reconcileLifecycleMember(env, identity, { source_ref: sourceRef, actor: "lifecycle_cron", mode: "apply" }),
+    }).then(async (summary) => {
       console.log({
         event: "my_mmd_lifecycle_reconciliation_complete",
         authority: summary.authority,
         evaluated_at: summary.evaluated_at,
         total_members: summary.total_members,
+        mode: summary.mode,
+        previewed: summary.previewed,
+        review_required: summary.review_required,
         reconciled: summary.reconciled,
         failed: summary.failed,
         skipped: summary.skipped,
       });
+      if (summary.mode === "apply" && env.LIFECYCLE_HYPE_ALERT_ENABLED === "true" && (summary.failed || summary.review_required)) {
+        await notifyLifecycleReview(env, summary, sourceRef).catch(() => console.error({ event: "my_mmd_lifecycle_alert_failed" }));
+      }
       if (summary.failed > 0) throw new Error(`lifecycle_reconciliation_failed_${summary.failed}`);
       return summary;
     }).catch((error) => {
@@ -85,7 +94,7 @@ async function reconcileLifecycleMember(env, identity, context = {}) {
       "content-type": "application/json",
       "x-mmd-access-reconcile-secret": secret,
     },
-    body: JSON.stringify({ ...identity, source_ref: context.source_ref, actor: context.actor }),
+    body: JSON.stringify({ ...identity, source_ref: context.source_ref, actor: context.actor, mode: context.mode }),
   }), env);
   const payload = await response.clone().json().catch(() => null);
   return {
@@ -99,6 +108,18 @@ async function reconcileLifecycleMember(env, identity, context = {}) {
 async function handleAccessReconcile(request, env) {
   if (!internalAuthorized(request, env)) return json({ ok: false, error: "unauthorized" }, 401);
   const body = await request.json().catch(() => null);
+  if (body?.mode === "dry_run" && body?.scope === "lifecycle_batch") {
+    // Existing authenticated internal endpoint, not a new public route or Cron.
+    try {
+      const summary = await runLifecycleReconciliation(env, { mode: "dry_run", manualDryRun: true,
+        inspectMember: identity => reconcileLifecycleMember(env, identity, { mode: "dry_run", actor: "lifecycle_cron", source_ref: "manual_dry_run" }),
+      });
+      return json({ ok: true, ...summary });
+    } catch (error) {
+      return json({ ok: false, mode: "dry_run", error: safeFailure(error), authority: "my_mmd_entitlement_resolver_v1" }, 409);
+    }
+  }
+  if (body?.mode === "dry_run" || body?.actor === "lifecycle_cron") return handleGuardedLifecycle(env, body || {});
   const identity = { email: normalizeEmail(body?.member_email), line_user_id: canonicalLineId(body?.line_user_id) };
   const telegramUserId = canonicalTelegramUserId(body?.telegram_user_id);
   if (body?.scope === "telegram") {
@@ -146,6 +167,59 @@ async function handleAccessReconcile(request, env) {
   const ok = appliedItems.every((item) => item?.ok === true);
   const payload = { ok, authority: "my_mmd_entitlement_resolver_v1", entitlement_snapshot: snapshot, reconciliation_plan: plan, observations, applied };
   return auditedResult(env, payload, ok ? 200 : 409, { identity, telegram_user_id: telegramUserId, snapshot, observations, plan, applied, actor, source_ref: sourceRef, reason: plan.reason, error_code: ok ? "" : firstDownstreamError(applied) });
+}
+
+
+async function notifyLifecycleReview(env, summary, sourceRef) {
+  const secret = String(env.AUTH_SERVICE_AUTH_TO_TELEGRAM || "").trim();
+  const chatId = String(env.MY_MMD_ALERT_CHAT_ID || "").trim();
+  const threadId = Number(env.MY_MMD_ALERT_THREAD_ID || 0);
+  if (!secret || !chatId || !env.TELEGRAM_ACCESS_RECONCILER?.fetch) throw new Error("lifecycle_alert_unconfigured");
+  const response = await env.TELEGRAM_ACCESS_RECONCILER.fetch(new Request("https://telegram-worker/telegram/internal/send", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${secret}`, "content-type": "application/json" },
+    body: JSON.stringify({ flow: "my_mmd_resolution_alert", chat_id: chatId,
+      ...(Number.isInteger(threadId) && threadId > 0 ? { message_thread_id: threadId } : {}),
+      text: `MY MMD Lifecycle • ${sourceRef}\nReviewed: ${summary.review_required}\nFailed: ${summary.failed}\nCheck existing System — Access Log. No membership or points writes.` }),
+  }));
+  const outcome = await response.json().catch(() => ({}));
+  if (!response.ok || outcome?.telegram?.ok !== true) throw new Error("lifecycle_alert_failed");
+}
+
+async function handleGuardedLifecycle(env, body) {
+  const mode = lifecycleMode(env, body.mode);
+  const identity = { member_email: normalizeEmail(body.member_email), line_user_id: canonicalLineId(body.line_user_id), telegram_user_id: canonicalTelegramUserId(body.telegram_user_id) };
+  const sourceRef = String(body.source_ref || "").trim();
+  const drive = (request) => downstream(env.DRIVE_ACCESS_RECONCILER, "https://member-pages-worker.internal/__internal/member-drive/reconcile", env.AUTH_SERVICE_AUTH_TO_MEMBER_PAGES, request);
+  const telegram = (request) => downstream(env.TELEGRAM_ACCESS_RECONCILER, "https://telegram-worker.internal/telegram/internal/access/reconcile", env.AUTH_SERVICE_AUTH_TO_TELEGRAM, request);
+  const outcome = await reconcileGuardedLifecycle({
+    mode, identity, revokeEnabled: env.LIFECYCLE_RECONCILIATION_REVOKE_ENABLED === "true",
+    readSubject: async () => {
+      const canonical = await readLifecycleSubject(env, identity);
+      if (canonical.review || !canonical.snapshot || !identity.line_user_id) return canonical;
+      // Fast Trust is a protection signal only. It never authorizes a grant in
+      // this lifecycle sweep, nor overrides the canonical expiry.
+      const profile = await readEntitlementSnapshot(env, { email: identity.member_email, line_user_id: identity.line_user_id });
+      if (profile.source_status !== "verified" || profile.fast_trust?.active) return { ...canonical, review: "identity_or_legacy_fast_trust_review" };
+      return canonical;
+    },
+    readPayments: (snapshot) => readRenewalGuard(env, identity, snapshot),
+    drive, telegram,
+  });
+  const context = { identity: { email: identity.member_email, line_user_id: identity.line_user_id }, telegram_user_id: identity.telegram_user_id,
+    snapshot: outcome.snapshot, observations: outcome.observations, plan: outcome.plan, applied: outcome.applied,
+    actor: "lifecycle_cron", source_ref: sourceRef, reason: outcome.reason };
+  const payload = {
+    ok: outcome.ok, mode, authority: "my_mmd_entitlement_resolver_v1", review_required: outcome.review_required,
+    state: outcome.reason, ...(outcome.ok ? {} : { error: outcome.reason }),
+    // Preview is bounded using the existing audit formatter; never POST audit,
+    // queue Telegram, request a Drive mutation or send HYPE when in dry_run.
+    ...(mode === "dry_run" ? { audit_preview: buildReconciliationAuditPreview({
+      ...context, member_email: identity.member_email, line_user_id: identity.line_user_id,
+    }) } : {}),
+  };
+  if (mode === "dry_run") return json(payload, outcome.ok ? 200 : 409);
+  return auditedResult(env, payload, outcome.ok ? 200 : 409, context);
 }
 
 async function auditedResult(env, payload, status, context = {}) {

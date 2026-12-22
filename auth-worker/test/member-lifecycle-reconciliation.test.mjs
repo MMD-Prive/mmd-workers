@@ -3,8 +3,11 @@ import assert from "node:assert/strict";
 
 import {
   groupEntitlementsByMember,
+  lifecycleMode, readLifecycleSubject, readRenewalGuard, reconcileGuardedLifecycle, snapshotReview,
   runLifecycleReconciliation,
 } from "../src/member-lifecycle-reconciliation.js";
+
+import { resolveMemberEntitlements } from "../src/member-entitlement-resolver.js";
 
 const NOW = Date.parse("2026-09-03T00:00:00.000Z");
 
@@ -34,6 +37,7 @@ test("scheduled sweep derives grace from expire_at and sends canonical identity 
 
   const summary = await runLifecycleReconciliation(env, {
     now: NOW,
+    mode: "apply",
     async reconcileMember(identity, snapshot) {
       seen.push({ identity, snapshot });
       return { ok: true, http_status: 200 };
@@ -65,6 +69,7 @@ test("scheduled sweep derives expired after grace and still reconciles downstrea
 
   const summary = await runLifecycleReconciliation(env, {
     now: NOW,
+    mode: "apply",
     async reconcileMember(_identity, resolved) {
       snapshot = resolved;
       return { ok: true, http_status: 200 };
@@ -89,6 +94,7 @@ test("Guest Pass receives no grace during scheduled evaluation", async () => {
   ]);
   await runLifecycleReconciliation(env, {
     now: NOW,
+    mode: "apply",
     async reconcileMember(_identity, resolved) {
       snapshot = resolved;
       return { ok: true, http_status: 200 };
@@ -106,6 +112,7 @@ test("sweep fails closed when member count exceeds configured cap", async () => 
   env.LIFECYCLE_RECONCILIATION_MAX_MEMBERS = "1";
   await assert.rejects(() => runLifecycleReconciliation(env, {
     now: NOW,
+    mode: "apply",
     reconcileMember: async () => ({ ok: true }),
   }), /lifecycle_member_limit_exceeded_2_1/);
 });
@@ -123,6 +130,7 @@ function row(id, fields) { return { id, fields }; }
 
 function fixtureEnv(records) {
   return {
+    LIFECYCLE_RECONCILIATION_APPLY_ENABLED: "true",
     AIRTABLE_API_KEY: "test-key",
     AIRTABLE_BASE_ID: "app-test",
     AIRTABLE_TABLE_MEMBER_ENTITLEMENTS: "MMD — Member Entitlements",
@@ -136,3 +144,201 @@ function fixtureEnv(records) {
     },
   };
 }
+
+
+const ID = { member_email: "person@example.com", line_user_id: "", telegram_user_id: "" };
+const TG = { ...ID, telegram_user_id: "123456789" };
+const snapshot = (...fields) => ({ ...resolveMemberEntitlements(fields.map((f, i) => row(String(i), f)), { now: NOW }), source_status: "verified" });
+const active = (capability = "private_premium", extra = {}) => snapshot({ capability, member_lifecycle_status: "active", expire_at: "2027-01-01", ...extra });
+const expired = (capability = "private_premium") => snapshot({ capability, member_lifecycle_status: "active", expire_at: "2026-08-01" });
+const subject = (s, fingerprint = "stable") => ({ snapshot: s, fingerprint });
+function integration({ mode = "dry_run", id = ID, snaps = [subject(active())], layers = [], role = "single_reader", rooms = [], revokeEnabled = true, payments = [{ fingerprint: "stable-payment" }], failDrive = false } = {}) {
+  let reads = 0, paymentReads = 0, current = [...layers];
+  const writes = [], inspections = [];
+  const readSubject = async () => snaps[Math.min(reads++, snaps.length - 1)];
+  const readPayments = async () => payments[Math.min(paymentReads++, payments.length - 1)];
+  const drive = async (request) => {
+    if (request.mode === "inspect") {
+      inspections.push("drive");
+      return { ok: true, payload: { drive_layers: current, permission_safety: Object.fromEntries(["standard","premium"].map(layer => [layer, current.includes(layer) ? role : "absent"])) } };
+    }
+    writes.push(["drive", request.actions]);
+    if (failDrive) return { ok: false };
+    current = [...new Set([...current.filter(layer => !request.actions.revoke.includes(layer)), ...request.actions.grant])];
+    return { ok: true };
+  };
+  const telegram = async (request) => {
+    if (request.mode === "inspect") { inspections.push("telegram"); return { ok: true, payload: { telegram_rooms: rooms, observations: ["black","svip"].map(room=>({room,configured:true})) } }; }
+    writes.push(["telegram", request.mode]);
+    return { ok: true, payload: { state: "queued" } };
+  };
+  const invoke = () => reconcileGuardedLifecycle({ mode, identity: id, revokeEnabled, readSubject, readPayments, drive, telegram });
+  return { writes, inspections, invoke, get reads() { return reads; }, get paymentReads() { return paymentReads; } };
+}
+test("default dry run never calls the mutating sweep callback even when apply is provisioned", async () => {
+  const env = fixtureEnv([row("s", { member_email: ID.member_email, capability: "private_standard", member_lifecycle_status: "active", expire_at: "2027-01-01" })]);
+  let inspected = 0, writes = 0;
+  const summary = await runLifecycleReconciliation(env, { now: NOW, inspectMember: async () => { inspected++; return { ok: true }; }, reconcileMember: async () => { writes++; return { ok: true }; } });
+  assert.equal(summary.mode, "dry_run"); assert.equal(summary.previewed, 1); assert.equal(summary.reconciled, 0);
+  assert.equal(inspected, 1); assert.equal(writes, 0);
+  assert.equal(lifecycleMode({}, "apply"), "dry_run");
+});
+test("dry run computes expired Drive and Telegram review without mutation", async () => {
+  const fx = integration({ id: TG, snaps: [subject(expired())], layers: ["standard", "premium"], rooms: ["svip", "black"] });
+  const out = await fx.invoke();
+  assert.equal(out.ok, true); assert.equal(out.review_required, true);
+  assert.deepEqual(out.plan.drive.revoke, ["standard", "premium"]); assert.deepEqual(out.plan.telegram.revoke, []);
+  assert.equal(out.plan.telegram.review.black.state, "review"); assert.equal(out.plan.telegram.review.svip.state, "review");
+  assert.deepEqual(fx.writes, []); assert.deepEqual(fx.inspections, ["drive", "telegram"]); assert.equal(fx.paymentReads, 1);
+});
+test("renewed canonical entitlement re-grants only missing layer and replay is no-op", async () => {
+  const fx = integration({ mode: "apply", layers: ["standard"], snaps: [subject(active())] });
+  const out = await fx.invoke(); assert.equal(out.ok, true);
+  assert.deepEqual(fx.writes, [["drive", { grant: ["premium"], retain: [], revoke: [] }]]);
+  await fx.invoke(); assert.equal(fx.writes.length, 1);
+});
+test("latest entitlement change while inspecting prevents all external writes", async () => {
+  const fx = integration({ mode: "apply", snaps: [subject(expired()), subject(active(), "renewed")], layers: ["standard", "premium"] });
+  const out = await fx.invoke(); assert.equal(out.reason, "entitlement_changed_review"); assert.deepEqual(fx.writes, []);
+});
+test("renewal arriving after dispatch re-grants only previously removed, now-authorized access", async () => {
+  const old = subject(expired()), fresh = subject(active(), "renewed");
+  const fx = integration({ mode: "apply", layers: ["standard", "premium"], snaps: [old, old, old, fresh, fresh] });
+  const out = await fx.invoke();
+  assert.equal(out.reason, "concurrent_renewal_regrant_dispatched_review");
+  assert.deepEqual(fx.writes, [["drive", { grant: [], retain: [], revoke: ["standard", "premium"] }], ["drive", { grant: ["standard", "premium"], retain: [], revoke: [] }]]);
+});
+test("revocation gate, pending renewal evidence, and changing payment evidence all stop before write", async () => {
+  const common = { mode: "apply", snaps: [subject(expired())], layers: ["standard"] };
+  for (const extra of [{ revokeEnabled: false }, { payments: [{ review: "payment_or_renewal_pending" }] }, { payments: [{ fingerprint: "one" }, { fingerprint: "two" }] }]) {
+    const fx = integration({ ...common, ...extra }); const out = await fx.invoke();
+    assert.equal(out.review_required, true); assert.deepEqual(fx.writes, []);
+  }
+});
+test("conflicting connected identities are one Review component; other people continue", async () => {
+  const anchor = "U11111111111111111111111111111111";
+  const rows = [
+    row("a", { member_email: "a@example.com", line_user_id: anchor, capability:"private_standard", member_lifecycle_status:"active", expire_at:"2027-01-01" }),
+    row("b", { member_email: "b@example.com", line_user_id: anchor, capability:"private_premium", member_lifecycle_status:"active", expire_at:"2027-01-01" }),
+    row("c", { member_email: "c@example.com", capability:"private_standard", member_lifecycle_status:"active", expire_at:"2027-01-01" }),
+  ];
+  let seen = [];
+  const summary = await runLifecycleReconciliation(fixtureEnv(rows), { now: NOW, inspectMember: async identity => { seen.push(identity.member_email); return { ok: true }; } });
+  assert.equal(summary.review_required, 1); assert.deepEqual(seen, ["c@example.com"]);
+});
+test("missing identity, unknown entitlement, or missing expiry routes to review without callbacks", async () => {
+  const rows = [
+    row("a", { telegram_user_id:"123456789", capability:"private_standard", member_lifecycle_status:"active", expire_at:"2027-01-01" }),
+    row("b", { member_email:"b@example.com", capability:"unknown" }),
+    row("c", { member_email:"c@example.com", capability:"private_premium", member_lifecycle_status:"active" }),
+  ];
+  const summary = await runLifecycleReconciliation(fixtureEnv(rows), { now: NOW, inspectMember: async () => { throw Error("unexpected"); } });
+  assert.equal(summary.previewed, 0); assert.equal(summary.review_required, 3);
+});
+test("VIP/SVIP legacy early expiry is held for review while Black Card preserves canonical expiry", () => {
+  assert.equal(snapshotReview(expired("vip"), NOW), "legacy_protected_membership_review");
+  assert.equal(snapshotReview(expired("svip"), NOW), "legacy_protected_membership_review");
+  assert.equal(snapshotReview(active("black_card"), NOW), "");
+  assert.equal(active("black_card").entitlements[0].expire_at, "2027-01-01T00:00:00.000Z");
+});
+test("Black and SVIP routes remain distinct; protected removal remains review", async () => {
+  const fx = integration({ mode: "dry_run", id: TG, snaps: [subject(active("black_card"))], rooms: ["svip"] });
+  const out = await fx.invoke(); assert.deepEqual(out.plan.telegram.grant, ["black"]);
+  assert.equal(out.plan.telegram.review.svip.state, "review"); assert.deepEqual(fx.writes, []);
+});
+test("grace overlapping with another active tier retains valid existing layers", async () => {
+  const both = snapshot({ capability:"private_standard", member_status:"active", expire_at:"2026-09-01" }, { capability:"private_premium", member_status:"active", expire_at:"2027-01-01" });
+  const fx = integration({ snaps:[subject(both)], layers:["standard","premium"] });
+  const out = await fx.invoke(); assert.deepEqual(out.plan.drive.retain, ["standard","premium"]); assert.deepEqual(out.plan.drive.revoke, []);
+});
+test("existing editor or inherited rights are not automatically revoked", async () => {
+  for (const role of ["protected_role_or_inherited","ambiguous"]) {
+    const fx = integration({ mode:"apply", snaps: [subject(expired())], layers:["standard"], role });
+    const out = await fx.invoke(); assert.equal(out.reason,"drive_permission_role_review"); assert.deepEqual(fx.writes,[]);
+  }
+});
+test("provider failure marks partial failure and retry rather than claiming completed access", async () => {
+  const fx = integration({ mode:"apply", layers:[], failDrive:true });
+  const out = await fx.invoke(); assert.equal(out.ok,false); assert.equal(out.reason,"drive_partial_failure_retry_review");
+});
+test("absolute cap remains 500 regardless of mistakenly higher configuration", async () => {
+  const rows = Array.from({length:501}, (_, i)=>row(String(i), { member_email:`test${i}@example.com`, capability:"private_standard", expire_at:"2027-01-01" }));
+  const env = fixtureEnv(rows); env.LIFECYCLE_RECONCILIATION_MAX_MEMBERS="999";
+  await assert.rejects(()=>runLifecycleReconciliation(env, {now:NOW}), /lifecycle_member_limit_exceeded_501_500/);
+});
+test("latest subject lookup is paginated, conflicting aliases held, and read-only", async () => {
+  const a = row("a",{...ID,capability:"private_standard",member_lifecycle_status:"active",expire_at:"2027-01-01"});
+  let calls = 0;
+  const env = fixtureEnv([]);
+  env.AIRTABLE_HTTP.fetch = async req => {
+    assert.equal(req.method,"GET");
+    assert.ok(new URL(req.url).searchParams.has("filterByFormula")); calls++;
+    return Response.json(calls===1?{records:[a],offset:"page2"}:{records:[row("b",{...a.fields,line_user_id:"U11111111111111111111111111111111"})]});
+  };
+  const result = await readLifecycleSubject(env, ID, NOW);
+  assert.equal(calls,2); assert.equal(result.review,"identity_changed");
+});
+test("payment status check holds pending or newer approval; old nonmembership is ignored", async () => {
+  const env = fixtureEnv([row("p", {"Payment Stage":"membership","Payment Status":"paid","Verification Status":"verified","Payment Date":"2026-09-02"})]);
+  assert.equal((await readRenewalGuard(env, ID, expired())).review,"payment_newer_than_entitlement");
+  const pending = fixtureEnv([row("p",{"Payment Stage":"membership","Payment Status":"pending","Payment Date":"2026-09-02"})]);
+  assert.equal((await readRenewalGuard(pending, ID, expired())).review,"payment_or_renewal_pending");
+  const ordinary = fixtureEnv([row("p",{"Payment Stage":"deposit","Payment Status":"pending"})]);
+  assert.equal((await readRenewalGuard(ordinary, ID, expired())).review,"payment_history_unverified");
+  const oldMembership = fixtureEnv([row("old", {"Payment Stage":"membership","Payment Status":"paid","Verification Status":"verified","Payment Date":"2026-06-01"}), row("job",{"Payment Stage":"deposit","Payment Status":"pending"})]);
+  assert.ok((await readRenewalGuard(oldMembership, ID, expired())).fingerprint);
+});
+
+test("Drive adapter inspects and rechecks role immediately before a lifecycle DELETE; no editor removal", async t => {
+  const { handleDriveReconcile } = await import("../../member-pages-worker/src/drive-access-reconcile.js");
+  const env = {
+    AUTH_SERVICE_AUTH_TO_MEMBER_PAGES: "qa-key", GOOGLE_DRIVE_CLIENT_ID: "qa", GOOGLE_DRIVE_CLIENT_SECRET:"qa", GOOGLE_DRIVE_REFRESH_TOKEN:"qa",
+    DRIVE_STANDARD_PACKAGE_FOLDER_ID:"qa-standard", DRIVE_PREMIUM_PACKAGE_FOLDER_ID:"qa-premium",
+  };
+  let role = "reader", deletes = 0, inherited=false;
+  const mock = t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+    const href = String(url), method = init.method || "GET";
+    if (href === "https://oauth2.googleapis.com/token") return Response.json({access_token:"qa-token"});
+    if (method === "GET" && href.includes("googleapis.com/drive/v3/files/")) return Response.json({permissions:[{id:"qa-perm",emailAddress:ID.member_email,type:"user",role,permissionDetails:[{inherited}]}]});
+    if (method === "DELETE") { deletes++; return new Response(null,{status:204}); }
+    throw Error("unexpected provider call");
+  });
+  const invoke = body => handleDriveReconcile(new Request("https://internal/__internal/member-drive/reconcile", {
+    method:"POST",headers:{"content-type":"application/json","x-mmd-auth-reconcile-secret":"qa-key"},body:JSON.stringify({member_email:ID.member_email,...body}),
+  }),env);
+  const preview = await (await invoke({mode:"inspect"})).json(); assert.equal(preview.permission_safety.standard,"single_reader"); assert.equal(deletes,0);
+  role="writer"; const denied = await (await invoke({lifecycle_guard:true,actions:{revoke:["standard"]}})).json(); assert.equal(denied.ok,false); assert.equal(deletes,0);
+  role="reader"; inherited=true; const inheritedResult = await (await invoke({lifecycle_guard:true,actions:{revoke:["standard"]}})).json(); assert.equal(inheritedResult.ok,false); assert.equal(deletes,0);
+  inherited=false; const ok = await (await invoke({lifecycle_guard:true,actions:{revoke:["standard"]}})).json(); assert.equal(ok.ok,true); assert.equal(deletes,1);
+  mock.mock.restore();
+});
+
+test("actual auth Worker route and scheduled handler dry run make only observations: no audit, payment, Telegram queue or Drive writes", async t => {
+  const { default: worker } = await import("../src/my-mmd-line-identity-bridge.js");
+  const actions = [];
+  const entry = row("test-member", { ...TG, capability:"private_premium", member_lifecycle_status:"active", expire_at:"2035-01-01" });
+  const env = {
+    LIFECYCLE_RECONCILIATION_ENABLED:"true", LIFECYCLE_RECONCILIATION_APPLY_ENABLED:"false", LIFECYCLE_HYPE_ALERT_ENABLED:"true",
+    AUTH_RECONCILE_SECRET:"qa-auth", AUTH_SERVICE_AUTH_TO_MEMBER_PAGES:"qa-drive", AUTH_SERVICE_AUTH_TO_TELEGRAM:"qa-telegram",
+    AIRTABLE_API_KEY:"qa-key", AIRTABLE_BASE_ID:"app-test",
+    AIRTABLE_HTTP:{fetch: async req => { assert.equal(req.method,"GET"); actions.push("airtable_get"); return Response.json({records:[entry]}); }},
+    DRIVE_ACCESS_RECONCILER:{fetch:async req=>{const body=await req.json();assert.equal(body.mode,"inspect");actions.push("drive_inspect");return Response.json({ok:true,drive_layers:[],permission_safety:{standard:"absent",premium:"absent"}});}},
+    TELEGRAM_ACCESS_RECONCILER:{fetch:async req=>{const body=await req.json();assert.equal(body.mode,"inspect");actions.push("telegram_inspect");return Response.json({ok:true,telegram_rooms:[],observations:[]});}},
+  };
+  t.mock.method(globalThis,"fetch",async()=>{throw Error("Unexpected outbound network");});
+  const request = (body, key) => new Request("https://auth.internal/__internal/member-access/reconcile", {method:"POST",headers:{"content-type":"application/json","x-mmd-access-reconcile-secret":key},body:JSON.stringify(body)});
+  assert.equal((await worker.fetch(request({mode:"dry_run",...TG},"bad"),env,{})).status,401);
+  assert.deepEqual(actions,[]);
+  const out = await (await worker.fetch(request({mode:"dry_run",scope:"telegram",...TG},"qa-auth"),env,{})).json();
+  assert.equal(out.ok,true);assert.equal(out.mode,"dry_run");assert.ok(out.audit_preview);assert.deepEqual(out.audit_preview.after.actions.drive.grant,["standard","premium"]);
+  assert.ok(actions.includes("drive_inspect"));assert.ok(actions.includes("telegram_inspect"));
+  actions.length=0;
+  const batch=await (await worker.fetch(request({mode:"dry_run",scope:"lifecycle_batch"},"qa-auth"),{...env,LIFECYCLE_RECONCILIATION_ENABLED:"false"},{})).json();
+  assert.equal(batch.ok,true);assert.equal(batch.previewed,1);assert.equal(batch.reconciled,0);assert.ok(batch.results[0].audit_preview);
+  assert.ok(actions.every(v=>["airtable_get","drive_inspect","telegram_inspect"].includes(v)));
+  actions.length=0;
+  let job; await worker.scheduled({scheduledTime:NOW},env,{waitUntil(p){job=p;}});
+  const summary=await job;assert.equal(summary.mode,"dry_run");assert.equal(summary.previewed,1);assert.equal(summary.reconciled,0);
+  assert.ok(actions.includes("drive_inspect"));assert.ok(actions.includes("telegram_inspect"));
+  assert.ok(actions.every(v=>["airtable_get","drive_inspect","telegram_inspect"].includes(v)));
+});

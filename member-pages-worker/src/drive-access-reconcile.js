@@ -19,27 +19,30 @@ export async function handleDriveReconcile(request, env = {}) {
 
   if (body?.mode === "inspect") {
     const driveLayers = [];
+    const permissionSafety = {};
     for (const layer of ["standard", "premium"]) {
       const folderId = layer === "standard" ? source.standard_folder_id : source.premium_folder_id;
-      if (!folderId) continue;
+      if (!folderId) { permissionSafety[layer] = "not_configured"; continue; }
       const permissions = await listPermissions(token, folderId).catch(() => null);
       if (!permissions) return json({ ok: false, error: "drive_permissions_read_failed" }, 503);
-      const active = permissions.some((p) => p.deleted !== true && normalizeEmail(p.emailAddress) === email && String(p.type || "").toLowerCase() === "user" && ACTIVE_ROLES.has(String(p.role || "")));
+      const matches = matchingPermissions(permissions, email);
+      const active = matches.some(p => ACTIVE_ROLES.has(String(p.role || "")));
+      permissionSafety[layer] = permissionSafetyFor(matches);
       if (active) driveLayers.push(layer);
     }
-    return json({ ok: true, authority: "downstream_observation_only", drive_layers: driveLayers });
+    return json({ ok: true, authority: "downstream_observation_only", drive_layers: driveLayers, permission_safety: permissionSafety });
   }
 
   const results = [];
   for (const layer of ["standard", "premium"]) {
     const folderId = layer === "standard" ? source.standard_folder_id : source.premium_folder_id;
+    const desired = actionForLayer(actions, layer);
     if (!folderId) {
-      results.push({ layer, ok: false, action: "none", reason: "folder_not_configured" });
+      results.push({ layer, ok: false, action: body?.lifecycle_guard === true ? desired : "none", reason: "folder_not_configured" });
       continue;
     }
-    const desired = actionForLayer(actions, layer);
     try {
-      results.push({ layer, ...(await reconcileFolder(token, folderId, email, desired)) });
+      results.push({ layer, ...(await reconcileFolder(token, folderId, email, desired, body?.lifecycle_guard === true)) });
     } catch {
       results.push({ layer, ok: false, action: desired, reason: "drive_request_failed" });
     }
@@ -57,10 +60,11 @@ function actionForLayer(actions, layer) {
   return "none";
 }
 
-async function reconcileFolder(token, folderId, email, action) {
+async function reconcileFolder(token, folderId, email, action, lifecycleGuard = false) {
   if (action === "none") return { ok: true, action };
   const permissions = await listPermissions(token, folderId);
-  const permission = permissions.find((p) => p.deleted !== true && normalizeEmail(p.emailAddress) === email && String(p.type || "").toLowerCase() === "user");
+  const matches = matchingPermissions(permissions, email);
+  const permission = matches[0];
   const active = permission && ACTIVE_ROLES.has(String(permission.role || ""));
   if (action === "retain") return { ok: Boolean(active), action, permission_present: Boolean(active), folder_id: folderId };
   if (action === "grant") {
@@ -72,6 +76,7 @@ async function reconcileFolder(token, folderId, email, action) {
     return permissionResult(response, action, folderId);
   }
   if (action === "revoke") {
+    if (lifecycleGuard && matches.length && permissionSafetyFor(matches) !== "single_reader") return { ok: false, action, reason: "protected_or_ambiguous_permission", folder_id: folderId };
     if (!permission?.id) return { ok: true, action, already_absent: true, folder_id: folderId };
     const response = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(folderId)}/permissions/${encodeURIComponent(permission.id)}?supportsAllDrives=true`, {
       method: "DELETE", headers: { authorization: `Bearer ${token}` },
@@ -80,6 +85,18 @@ async function reconcileFolder(token, folderId, email, action) {
     return permissionResult(response, action, folderId);
   }
   return { ok: false, action, reason: "unsupported_action", folder_id: folderId };
+}
+
+function matchingPermissions(permissions, email) {
+  return permissions.filter(p => p.deleted !== true && normalizeEmail(p.emailAddress) === email && String(p.type || "").toLowerCase() === "user");
+}
+
+function permissionSafetyFor(matches) {
+  if (!matches.length) return "absent";
+  if (matches.length !== 1) return "ambiguous";
+  const permission = matches[0];
+  if (permission.role !== "reader" || !permission.id || permission.permissionDetails?.some(d => d.inherited === true)) return "protected_role_or_inherited";
+  return "single_reader";
 }
 
 async function permissionResult(response, action, folderId) {
@@ -94,7 +111,7 @@ async function permissionResult(response, action, folderId) {
 
 async function listPermissions(token, folderId) {
   const url = new URL(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(folderId)}/permissions`);
-  url.searchParams.set("fields", "nextPageToken,permissions(id,type,emailAddress,role,deleted)");
+  url.searchParams.set("fields", "nextPageToken,permissions(id,type,emailAddress,role,deleted,permissionDetails(inherited))");
   url.searchParams.set("pageSize", "100");
   url.searchParams.set("supportsAllDrives", "true");
   const permissions = [];

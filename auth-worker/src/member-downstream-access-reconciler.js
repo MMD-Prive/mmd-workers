@@ -17,9 +17,10 @@ const PREMIUM_DRIVE = new Set([
 ]);
 
 export function planDownstreamAccess(snapshot, current = {}) {
-  const currentDrive = unique(current.drive_layers);
+  const currentDrive = unique(current.drive_layers).filter(layer => ["standard", "premium"].includes(layer));
   const currentTelegram = unique(current.telegram_rooms);
   const invalid = !snapshot || snapshot.schema_version !== "my_mmd_entitlement_resolver_v1";
+  if (snapshot?.source_status === "unavailable") return plan(currentDrive, currentDrive, protectedRoomPolicy(snapshot, currentTelegram), "authority_unavailable_review");
   const blocked = invalid || snapshot.member_blocked === true;
   const active = new Set(snapshot?.capability_state?.active || []);
   const grace = new Set(snapshot?.capability_state?.grace || []);
@@ -38,7 +39,7 @@ export function planDownstreamAccess(snapshot, current = {}) {
 
   const targetDrive = access.new_drive_grants_allowed === true
     ? unique(activeDrive)
-    : currentDrive.filter((layer) => graceDrive.includes(layer));
+    : currentDrive.filter((layer) => unique([...activeDrive, ...graceDrive]).includes(layer));
   return plan(targetDrive, currentDrive, telegram, grace.size ? "grace_no_new_grants" : "resolver_authoritative");
 }
 
