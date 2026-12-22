@@ -87,3 +87,32 @@ test("owner-only Per Rename validates before writing and is never displayed for 
  f[F.canonicalModel]=["recABCDEFGHIJKLMN"];
  assert.equal((await (await handle(new Request(api+"curated-travel"),env,owner)).json()).items[0].per_rename,"");
 });
+
+for (const category of ['travel','extreme']) {
+ test('Curated Job Board '+category+' requires explicit member approval, matching category and original photo',async()=>{
+  const {save,members,f,a,env}=setup();
+  f[F.category]=category;
+  const grant={category,confirm_travel:false,permission:'owner review',per_rename:'private alias'};
+  if(category==='extreme'){
+    assert.equal((await save('member',{...grant,category:'travel'})).status,409);
+    assert.equal((await save('both',grant)).status,409);
+  }
+  assert.equal((await members()).length,0);
+  const response=await save('member',grant);
+  assert.equal(response.status,200);
+  const list=await members();
+  assert.equal(list.length,1);
+  assert.equal(list[0].display_name,'Demo');
+  assert.ok(!JSON.stringify(list).includes('private alias'));
+  f[F.category]=category==='travel'?'extreme':'travel';
+  assert.equal((await members()).length,0);
+  f[F.category]=category;
+  const {jobBoardGallery}=await import('../../member-pages-worker/src/member-profiles.js');
+  env.PUBLIC_MODEL_UPLOADS_R2={head:async()=>({}),get:async()=>new Blob(['tampered'])};
+  assert.deepEqual(await jobBoardGallery(env,async key=>key===model),[{id:model,name:'Demo'}]);
+  assert.deepEqual(await jobBoardGallery(env,async()=>false),[]);
+  assert.equal((await jobBoardGallery(env,async()=>true,model)).status,404);
+  assert.equal((await save('r2',{...grant,version:(await response.json()).version})).status,200);
+  assert.deepEqual(await jobBoardGallery(env,async()=>true),[]);
+ });
+}
