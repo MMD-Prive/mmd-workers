@@ -1,3 +1,4 @@
+import {shortlistGallery,checkedPreview} from "../../shared/shortlist-publication.mjs";
 import { curatedSource, reviewedPhoto, jobBoardCategory } from "../../shared/curated-travel-publication.mjs";
 const PREFIX = "/member/api/liff/profiles";
 const APPLICATIONS = "tblwUa8ySWln8OfaJ";
@@ -131,11 +132,21 @@ export async function jobBoardGallery(env, allowed, id = null) {
       rows.push({id:profile.model,name:profile.name,asset});
       if (rows.length === 9) break;
     }
-    return rows;
+    const extra=await shortlistGallery(env,allowed,id);
+    const distinct=extra.filter(x=>!profiles.some(p=>p.model===x.id) && extra.filter(y=>y.id===x.id).length===1);
+    return [...rows,...distinct];
   };
   const rows = await resolve();
   if (id === null) return rows.map(({id,name})=>({id,name}));
   if (!rows.length) return denied();
+  if (rows[0].photo) {
+    const current=rows[0];
+    const bytes=await checkedPreview(env.PRIVATE_MODEL_MEDIA,current.presentation,current.photo);
+    if (!bytes) return denied();
+    const [fresh]=await resolve();
+    if (!fresh || fresh.key!==current.key || fresh.version!==current.version) return denied();
+    return new Response(bytes,{headers:{...headers,"content-type":"image/webp","content-disposition":"inline"}});
+  }
   const {asset} = rows[0];
   const photo = await env.PUBLIC_MODEL_UPLOADS_R2.get(asset.key);
   if (!photo || !photo.size || photo.size > 25*1024*1024) return denied();

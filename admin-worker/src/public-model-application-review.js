@@ -1,3 +1,4 @@
+import { shortlistReview } from "./shortlist-publication.js";
 import { curatedSource, reviewedPhoto, jobBoardCategory } from "../../shared/curated-travel-publication.mjs";
 import { applicationEligibility, projectApprovedPublicAudience } from "../../sigil-booking-worker/src/public-profiles-catalog.js";
 import { issueModelActivation, resolvePublicCanonicalModel } from "./model-first-time-activation.js";
@@ -122,6 +123,15 @@ async function handlePublicModelApplicationApi(request, env, actor, url, path, m
     return json({ ok: true, applications: records.map((record) => normalizeApplication(record, [])) });
   }
 
+  if (path === API_PREFIX + "/shortlist-publication") {
+    if (!isPerOwner(actor)) return json({ok:false,error:"owner_required"},403);
+    if (!["GET","POST"].includes(method)) return methodNotAllowed(["GET","POST"]);
+    if (method==="POST") {
+      const denied=enforceSameOrigin(request);
+      if (denied) return denied;
+    }
+    return shortlistReview(request,env);
+  }
   if (path === API_PREFIX + "/curated-travel" && method === "GET") {
     if (!isPerOwner(actor)) return json({ok:false,error:"owner_required"},403);
     return travelQueue(env,url.searchParams.get("cursor"));
@@ -997,12 +1007,75 @@ function verifiedTravelSave(result,body){
    result.category===(body.selected_category??body.category) && result.channel===body.channel && result.asset===(member?body.asset:'') &&
    typeof result.version==='string' && Number.isFinite(Date.parse(result.version)) && result.version!==body.version;
 }
+async function shortlistCards(host,cursor=''){
+ const endpoint='/v1/admin/model-applications/shortlist-publication';
+ const data=await api(endpoint+'?cursor='+encodeURIComponent(cursor));
+ if(!data.ok||!Array.isArray(data.items))throw Error('load');
+ const grid=document.createElement('div');grid.className='travel-grid';host.append(grid);
+ const labels={approved:'อนุมัติ MY MMD แล้ว',pending:'รอตรวจตัวตนหรือยืนยันใหม่ · ยังไม่เผยแพร่',withdrawn:'ถอนแล้ว',new:'ยังไม่ได้อนุมัติ'};
+ for(const row of data.items){
+   const card=document.createElement('form');card.className='card travel-card';
+   card.innerHTML='<div class="travel-photo"><img loading="lazy" alt="รูป Shortlist"><button class="chip" type="button">เปลี่ยนรูป</button></div>'+
+    '<div class="travel-fields"><strong></strong><small></small><label>หมวด<select required name="category"><option value="">เลือกประเภท</option><option value="travel">Travel</option><option value="extreme">Extreme</option></select></label>'+
+    '<label>หลักฐานอนุญาตให้สมาชิกดูรูป<input required name="permission" maxlength="160" autocomplete="off"></label></div>'+
+    '<div class="travel-save"><span role="status"></span><button type="button" class="chip">ถอน</button><button type="submit" class="btn approve">อนุมัติ MY MMD</button></div>';
+   grid.append(card);
+   const [next,withdraw,save]=card.querySelectorAll('button'),status=card.querySelector('[role=status]');
+   const form=card.elements;
+   card.querySelector('strong').textContent=row.name;
+   card.querySelector('small').textContent=row.verified?'ยืนยันตัวตนแล้ว':'ยังไม่ผูก Models · ต้องยืนยันอีกครั้งหลังจับคู่';
+   if(!row.verified)save.textContent='บันทึกรอตรวจตัวตน';
+   form.category.value=row.category||'';
+   let i=Math.max(0,row.photos.indexOf(row.photo));
+   const image=card.querySelector('img');
+   function show(){
+     save.disabled=true;
+     if(!row.photos.length){image.alt='ไม่มีรูปที่ผ่านการตรวจ';return}
+     image.onload=()=>{save.disabled=false};
+     image.onerror=()=>{save.disabled=true;status.textContent='ตรวจรูปไม่ได้'};
+     image.src=endpoint+'?'+new URLSearchParams({presentation:row.presentation,candidate:row.candidate,photo:row.photos[i]});
+   }
+   next.hidden=row.photos.length<2;
+   next.onclick=()=>{i=(i+1)%row.photos.length;show();status.textContent='ยังไม่ได้บันทึก'};
+   card.oninput=()=>{status.textContent='ยังไม่ได้บันทึก'};
+   function update(){withdraw.hidden=!row.version||row.state==='withdrawn';status.textContent=labels[row.state]}
+   update();show();
+   async function submit(action){
+     if(card.dataset.busy)return;
+     card.dataset.busy='1';
+     const body={action,presentation:row.presentation,candidate:row.candidate,revision:row.revision,fingerprint:row.fingerprint,verified:row.verified,
+       version:row.version,category:form.category.value,photo:row.photos[i],permission:form.permission.value};
+     for(const field of form)field.disabled=true;
+     try{
+       const result=await api(endpoint,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+       if(result.ok!==true||!result.version||!labels[result.state])throw Error('unverified');
+       row.version=result.version;row.state=result.state;form.permission.value='';update();
+     }catch{status.textContent='ยืนยันผลไม่ได้ กรุณาโหลดใหม่'}
+     finally{delete card.dataset.busy;for(const field of form)field.disabled=false;save.disabled=!image.naturalWidth}
+   }
+   card.onsubmit=e=>{e.preventDefault();if(!save.disabled)submit('approve')};
+   withdraw.onclick=()=>submit('withdraw');
+ }
+ if(data.next){
+   const more=document.createElement('button');more.textContent='ดู Shortlist เพิ่ม';host.append(more);
+   more.onclick=async()=>{more.disabled=true;try{await shortlistCards(host,data.next);more.remove()}catch{more.disabled=false}};
+ }else if(!host.querySelector('form'))host.append('ยังไม่มีรายการ Shortlist ที่ตรวจสอบได้');
+}
 async function travelView(cursor=''){
  actions.hidden=true;
- const data=await api('/v1/admin/model-applications/curated-travel?cursor='+encodeURIComponent(cursor));
+
  const labels={r2:'เก็บใน R2',member:'MY MMD',web:'เว็บไซต์',both:'เว็บไซต์ + MY MMD'};
- if(!cursor){app.className='';app.innerHTML='<h2>Curated Travel Models &amp; Extreme Models</h2><div class="travel-grid"></div><button class="btn" id="more">ดูเพิ่ม</button>'}
- const grid=$('.travel-grid');
+ if(!cursor){app.className='';app.innerHTML='<h2>Curated Travel Models &amp; Extreme Models</h2><div id="application-grid" class="travel-grid"></div><button class="btn" id="more">ดูเพิ่ม</button>'}
+ const grid=$('#application-grid');
+ if(!cursor){
+   const section=document.createElement('section');
+   section.innerHTML='<h3>Curated Shortlist · MY MMD</h3><p>เลือกทีละคน การอนุมัติไม่เปลี่ยนผลจ้างงาน</p>';
+   grid.before(section);
+   shortlistCards(section).catch(()=>section.append('โหลด Shortlist ไม่สำเร็จ'));
+ }
+ let data;
+ try{data=await api('/v1/admin/model-applications/curated-travel?cursor='+encodeURIComponent(cursor));if(!Array.isArray(data.items))throw Error('load')}
+ catch(err){if(cursor)throw err;grid.textContent='โหลดคิว R2 ไม่สำเร็จ';return}
  for(const row of data.items){
    const card=document.createElement('form');card.className='card travel-card';
    const choices=Object.entries(labels).map(([key,label])=>{

@@ -1,0 +1,122 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {handlePublicModelApplicationReviewRequest as handle} from '../src/public-model-application-review.js';
+import {jobBoardGallery} from '../../member-pages-worker/src/member-profiles.js';
+import {recordsPrefix,decisionPrefix} from '../../shared/shortlist-publication.mjs';
+
+const origin='https://mmdbkk.com', url=origin+'/v1/admin/model-applications/shortlist-publication';
+const owner={id:'per',role:'owner',auth_method:'credential'};
+const id='a'.repeat(32), model='rec12345678901234';
+const linked={identity_class:'VERIFIED_LINE_MODEL',verified_model_record_id:model};
+const hex=n=>n.toString(16).padStart(32,'0');
+const hash=data=>createHash('sha256').update(data).digest('hex');
+function setup(){
+ const models=[], sources=new Map(), previews=new Map(), decisions=new Map();
+ const item={schema:'mmd_curated_presentation_v2',id,state:'active',sourceJobId:'JOB1',revision:19,models};
+ for(let i=1;i<=17;i++){
+  const photos=[1,2].map(slot=>{
+   const bytes=Buffer.from('preview-'+i+'-'+slot), photo=hex(i*10+slot);
+   previews.set('partner-shortlists/v1/curated/previews/'+id+'/'+photo,bytes);
+   return {id:photo,slot,sourceHash:hash('source-'+photo),sourceType:'image/jpeg',preview:{sha256:hash(bytes),bytes:bytes.length,contentType:'image/webp'}};
+  });
+  const applicationRef='APP'+i;
+  models.push({id:hex(i),name:'Candidate '+i,jobId:'JOB1',reviewedAt:'2026-12-17T10:00:00Z',applicationRef,guestShare:true,photos});
+  sources.set('public-job-board/v2/applications/JOB1/'+applicationRef+'.json',{
+   schema:'mmd_public_job_board_v2.application',job_id:'JOB1',application_ref:applicationRef,
+   submission_status:'submitted',workflow_status:'candidate_pending_owner',applicant:{share_profile_consent:true},
+   uploads:photos.map(p=>({slot:p.slot,sha256:p.sourceHash,content_type:p.sourceType}))});
+ }
+ const record=recordsPrefix+id+'.json';
+ const bucket={
+  async list({prefix}){return {objects:(prefix===recordsPrefix?[record]:[...decisions.keys()]).map(key=>({key}))}},
+  async get(key){
+   if(key===record)return {json:async()=>structuredClone(item)};
+   const bytes=previews.get(key);
+   if(bytes)return {size:bytes.length,arrayBuffer:async()=>new Uint8Array(bytes).buffer};
+   const d=decisions.get(key);
+   return d?{etag:d.version,json:async()=>structuredClone(d)}:null;
+  },
+  async put(key,value,{onlyIf}){
+   assert.ok(key.startsWith(decisionPrefix));
+   const d=decisions.get(key);
+   if(d?onlyIf.etagMatches!==d.version:onlyIf.etagDoesNotMatch!=='*')return null;
+   decisions.set(key,JSON.parse(value));return {};
+  }
+ };
+ const env={PRIVATE_MODEL_MEDIA:bucket,JOB_BOARD_COMPCARDS:{get:async key=>({json:async()=>sources.get(key)})},
+  AIRTABLE_BASE_ID:'test',AIRTABLE_API_KEY:'test',AIRTABLE_HTTP:{fetch:async()=>Response.json({records:[]})}};
+ const read=(query='',actor=owner)=>handle(new Request(url+query),env,actor);
+ const save=async(fields={},actor=owner,site=origin)=>{
+  const fingerprint=(await (await read()).json()).items[0]?.fingerprint;
+  return handle(new Request(url,{method:'POST',headers:{origin:site},
+  body:JSON.stringify({fingerprint,presentation:id,revision:19,candidate:hex(1),photo:hex(12),permission:'test evidence',category:'travel',
+    action:'approve',version:'',verified:true,...fields})}),env,actor);
+ };
+ const gallery=(allow=true,photo=null)=>jobBoardGallery(env,async key=>allow&&key===model,photo);
+ return {read,save,gallery,decisions,previews,item,source:[...sources.values()][0]};
+}
+test('17 candidates without hiring finalization, owner only and CSRF checked',async()=>{
+ const {read,save,decisions}=setup();
+ assert.equal((await read('',{})).status,403);
+ assert.equal((await save({},{})).status,403);
+ assert.equal((await save({},owner,'https://other.example')).status,403);
+ const data=await (await read()).json();
+ assert.equal(data.items.length,17);
+ assert.ok(data.items.every(x=>!x.verified&&x.photos.length===2));
+ const query='?presentation='+id+'&candidate='+hex(1)+'&photo=';
+ assert.equal((await read(query+hex(21))).status,404);
+ assert.equal((await read(query+hex(11),{})).status,403);
+ assert.equal(await (await read(query+hex(11))).text(),'preview-1-1');
+ assert.equal(decisions.size,0);
+});
+for(const category of ['travel','extreme'])test(category+' held until explicit reapproval, visible and hidden, withdrawal',async()=>{
+ const {save,source,gallery,item,decisions}=setup();
+ const before=structuredClone(item);
+ const pending=await (await save({category,verified:false})).json();
+ assert.equal(pending.state,'pending');
+ source.identity=linked;
+ assert.deepEqual(await gallery(),[]);
+ assert.equal((await gallery(true,model)).status,404);
+ const result=await (await save({category,version:pending.version})).json();
+ assert.equal(result.state,'approved');
+ assert.equal([...decisions.values()][0].category,category);
+ assert.deepEqual(await gallery(),[{id:model,name:'Candidate 1'}]);
+ assert.equal(await (await gallery(true,model)).text(),'preview-1-2');
+ assert.deepEqual(await gallery(false),[]);
+ assert.equal((await gallery(false,model)).status,404);
+ assert.equal((await save({category})).status,409);
+ assert.equal((await save({action:'withdraw',version:result.version})).status,200);
+ assert.deepEqual(await gallery(),[]);
+ assert.equal((await gallery(true,model)).status,404);
+ assert.deepEqual(item,before);
+});
+test('deny missing permission, stale revision, wrong photo, identity changes and corrupt bytes',async()=>{
+ const {save,source,previews,decisions}=setup();
+ source.identity=linked;
+ for(const body of [{permission:' '},{revision:18},{category:'standard'},{photo:hex(21)},{verified:false}])
+  assert.equal((await save(body)).status,409);
+ for(const bytes of previews.values())bytes[0]=0;
+ assert.equal((await save()).status,409);
+ assert.equal(decisions.size,0);
+});
+test('recheck source consent, owner binding, reviewed hash and presentation revocation on every open',async()=>{
+ const {save,source,gallery,item}=setup();
+ source.identity=linked;
+ assert.equal((await save()).status,200);
+ for(const [obj,key,value] of [[source.applicant,'share_profile_consent',false],[source,'identity',{}],[source.uploads[1],'sha256','bad'],[item,'state','revoked']]){
+  const old=obj[key];obj[key]=value;
+  assert.deepEqual(await gallery(),[]);
+  assert.equal((await gallery(true,model)).status,404);
+  obj[key]=old;
+ }
+});
+
+test('an identity swap between preview and save requires a fresh owner review',async()=>{
+ const {read,source,save,decisions}=setup();
+ source.identity=linked;
+ const {fingerprint}=(await (await read()).json()).items[0];
+ source.identity={...linked,verified_model_record_id:'rec00000000000000'};
+ assert.equal((await save({fingerprint})).status,409);
+ assert.equal(decisions.size,0);
+});
