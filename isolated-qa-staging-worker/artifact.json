@@ -95,8 +95,8 @@
   {
    "name": "discovery-next-ver.mjs",
    "source": "next-lv/discovery-next-ver.mjs",
-   "sha256": "73de6fab298955fa6f3a1bac1c6e4adf2b0b7340e2eac32a5019b2992e587472",
-   "bytes": 24296
+   "sha256": "e90628ded5e463e3c06e6edbac38cbd74a2f153d2059783ce7aae99e9a245b84",
+   "bytes": 24318
   },
   {
    "name": "entry-brand.mjs",
@@ -149,8 +149,8 @@
   {
    "name": "hardlock-home.mjs",
    "source": "next-lv/hardlock-home.mjs",
-   "sha256": "e981d63ea61cf7f65146d8ecdea037d9b2646cf835f515505591a30b291e4632",
-   "bytes": 24614
+   "sha256": "44985e0dce3ab1bf328bc88c2172072e81112c7d740e369fed44a32ba3a996b3",
+   "bytes": 24648
   },
   {
    "name": "home-grants.mjs",
