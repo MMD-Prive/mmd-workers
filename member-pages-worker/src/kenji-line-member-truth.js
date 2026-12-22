@@ -419,16 +419,16 @@ export async function handleKenjiLineMemberTruth(request, env = {}) {
     const canReadWallet = ["active", "expiring_soon"].includes(projection.membership.lifecycle);
     let details;
     const context = intent === "my_status" && !showSummary ? {} : await readMyMmdVerifiedPointsContext(
-      env, { memberId: resolved.memberId, lineUserId, strictIdentity: true }, showSummary ? (clientId, pending) => {
+      env, { memberId: resolved.memberId, lineUserId, strictIdentity: true }, showSummary ? (clientId, pending, member) => {
         details = Promise.all([
-          canReadWallet && !pending ? readVerifiedWalletBalance(env, clientId, resolved.memberId) : {status:"unavailable"},
+          canReadWallet && !pending ? readVerifiedWalletBalance(env, clientId, member) : {status:"unavailable"},
           readVerifiedLineServiceDates(env, lineUserId, new Date(), clientId),
         ]);
       } : undefined);
     if (details) [projection.wallet, projection.service_history] = await details;
     projection.points = context.sourceVerified === true && context.state === "resolved" && Number.isSafeInteger(context.confirmedBalance) && context.confirmedBalance >= 0
       ? { status: "verified", active_points: context.confirmedBalance,
-          ...(showSummary ? { pending_points: context.pendingBalance, expired_points: context.expiredPoints } : {}),
+          ...(showSummary ? { pending_points: context.pendingBalance, expired_points: context.expiredPoints, carry_thb: context.carryThb ?? null } : {}),
           valid_until: context.nearestExpiry || null, authority: "canonical_paid_points_source_guard_v1" }
       : { status: "unavailable", active_points: null };
   }

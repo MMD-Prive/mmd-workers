@@ -36,8 +36,10 @@ function summaryLines(truth) {
     ? history.dates.slice(0, 3).map(verifiedDate).filter(Boolean) : null;
   const historyText = !dates || (history.dates.length > 0 && !dates.length) ? "รอตรวจสอบ"
     : dates.length ? `รายการที่ยืนยันล่าสุด ${dates.join(", ")}` : "ยังไม่พบรายการที่ยืนยัน";
+  const carry = Number.isSafeInteger(points?.carry_thb) && points.carry_thb >= 0 && points.carry_thb < 100
+    ? points.carry_thb + " บาท" : "รอตรวจสอบ";
   const breakdown = points?.status === "verified"
-    ? " · รอยืนยัน " + extra(points.pending_points) + " · หมดอายุ " + extra(points.expired_points) : "";
+    ? " · รอยืนยัน " + extra(points.pending_points) + " · หมดอายุ " + extra(points.expired_points) + " · เศษสะสม " + carry : "";
   const detail = truth.customer_status === "prospect" ? "" : breakdown +
     (["active","expiring_soon"].includes(truth.membership?.lifecycle) ? "\nWallet " + wallet : "");
   return `Points: ${balance}${detail}\nประวัติการใช้บริการ: ${historyText}`;
