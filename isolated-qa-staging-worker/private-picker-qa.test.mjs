@@ -65,3 +65,51 @@ test('service choices follow the model and preserve a valid manual choice',async
     assert.deepEqual(options.map(x=>x.value),group==='VIP'?['PN','VIP']:['PN']);
   }
 });
+
+async function schedule(search = '?server=1&demo=1&world=sigil') {
+  const response = await picker(new Request('https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/booking-test/private-picker.js'), {QA_ENABLED:'true'});
+  const booking = {date:'2026-12-15'};
+  let mount, input, now = '2026-12-31T16:59:59Z';
+  runInNewContext(await response.text(), {
+    URLSearchParams, location:{search}, world:new URLSearchParams(search).get('world'), state:{booking},
+    Date:class extends Date { constructor(){super(now)} },
+    MutationObserver:class { constructor(callback){mount=callback} observe(){} },
+    document:{querySelector:selector=>selector==='#schedule-form input[name="date"]' ? input : null}
+  });
+  return {booking, render(instant) {
+    if (instant) now=instant;
+    input=Object.assign(new EventTarget(), {dataset:{}, value:booking.date});
+    mount?.();
+    return input;
+  }};
+}
+
+test('schedule uses Bangkok midnight for both the default and the minimum date', async()=>{
+  const page=await schedule();
+  for (const [instant,day] of [['2026-12-31T16:59:59Z','2026-12-31'],['2026-12-31T17:00:00Z','2027-01-01']]) {
+    const field=page.render(instant);
+    assert.equal(field.value,day);
+    assert.equal(field.min,day);
+    assert.equal(page.booking.date,day);
+  }
+});
+
+test('returning to the schedule preserves an explicitly chosen date', async()=>{
+  for (const event of ['input','change']) {
+    const page=await schedule();
+    const field=page.render();
+    field.value='2027-01-04';
+    field.dispatchEvent(new Event(event));
+    assert.equal(page.booking.date,field.value);
+    assert.equal(page.render('2026-12-31T17:00:00Z').value,field.value);
+  }
+});
+
+test('Curated and non-demo bookings retain their own defaults', async()=>{
+  for (const query of ['?server=1&demo=1&world=curated','?server=1&world=sigil']) {
+    const page=await schedule(query);
+    const field=page.render();
+    assert.equal(field.value,'2026-12-15');
+    assert.equal(field.min,undefined);
+  }
+});

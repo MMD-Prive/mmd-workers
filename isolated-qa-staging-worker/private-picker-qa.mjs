@@ -55,7 +55,21 @@ function syncService(){
  select.addEventListener('change',()=>update(select.value));
  select.form.addEventListener('submit',()=>update(select.value),true);
 }
+let chosenDate;
+function syncBangkokDate(){
+ if(q.get('demo')!=='1'||typeof world==='undefined'||world!=='sigil')return;
+ const input=document.querySelector('#schedule-form input[name="date"]');
+ if(!input||input.dataset.bangkokDate)return;
+ input.dataset.bangkokDate='1';
+ const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Bangkok'}).format(new Date());
+ input.min=today;
+ state.booking.date=input.value=chosenDate??today;
+ const remember=()=>{state.booking.date=chosenDate=input.value};
+ input.addEventListener('input',remember);
+ input.addEventListener('change',remember);
+}
 function mount(){
+ syncBangkokDate();
  syncService();
  const form=document.querySelector('#choose-form'),grid=form?.querySelector('.models'),rank=form?.querySelector('[name=rank1],#rank1');
  if(!grid||!rank||grid.dataset.privateReady||typeof world==='undefined'||world!=='sigil'||form.closest('[hidden],[inert]'))return;
