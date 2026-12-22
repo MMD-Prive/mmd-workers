@@ -234,6 +234,50 @@ async function renewal() {
   action('ดู MY STATUS', () => go('status'));
   action('กลับหน้าหลัก', home, 'secondary-action');
 }
+function showRecoveryOtp(ref, verified) {
+  const note = item(plans, 'p', '');
+  note.setAttribute('role','status');
+  const done = () => {
+    note.textContent = 'ยืนยันอีเมลแล้วครับ รอผู้ดูแลตรวจเจ้าของบัญชีก่อนเชื่อม LINE';
+    send.remove(); input.remove(); confirm.remove();
+  };
+  const input = item(plans, 'input');
+  input.hidden = true;
+  input.type = 'text'; input.inputMode = 'numeric'; input.autocomplete = 'one-time-code';
+  input.maxLength = 6; input.placeholder = 'รหัส 6 หลัก';
+  input.setAttribute('aria-label', 'รหัสยืนยันอีเมล 6 หลัก');
+  input.style.cssText = 'width:100%;box-sizing:border-box;font-size:18px;padding:12px;border-radius:10px';
+  const send = action('ขอรหัสทางอีเมลเดิม', () => submit('send'));
+  const confirm = action('ยืนยันรหัส', () => submit('verify'));
+  confirm.hidden = true;
+  async function submit(op) {
+    if (busy || !note.isConnected) return;
+    if (op === 'verify' && !/^[0-9]{6}$/.test(input.value.trim())) {
+      note.textContent = 'กรอกรหัส 6 หลักครับ'; return;
+    }
+    busy = send.disabled = confirm.disabled = true;
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 20000);
+    try {
+      const r = await fetch('/member/api/liff/recovery', {method:'POST', credentials:'same-origin',
+        signal:ctl.signal, headers:{'content-type':'application/json','x-mmd-recovery':'email-otp'},
+        body:JSON.stringify({op,merge_request_id:ref,...(op === 'verify' ? {code:input.value.trim()} : {})})});
+      const result = await r.json();
+      if (!note.isConnected) return;
+      if (r.ok && result.ok && result.data?.state === 'owner_review') return done();
+      if (r.ok && result.ok && result.data?.state === 'code_sent') {
+        input.hidden = confirm.hidden = false;
+        input.value = ''; input.focus();
+        send.textContent = 'ส่งรหัสใหม่';
+        note.textContent = 'กรอกรหัสจากอีเมลเดิมภายใน 5 นาที ขอรหัสใหม่ได้หลัง 60 วินาทีครับ';
+      } else if (r.status === 400) note.textContent = 'รหัสไม่ถูกต้อง กรุณาตรวจอีกครั้งครับ';
+      else if (r.status === 429) note.textContent = 'รหัสหมดอายุหรือทำรายการถี่เกินไป กรุณารอก่อนขอรหัสใหม่ครับ';
+      else if (r.status === 401) note.textContent = 'กรุณาตรวจสถานะอีกครั้งเพื่อยืนยัน LINE ครับ';
+      else note.textContent = 'ยังยืนยันไม่ได้ครับ กรุณาแจ้งเลขอ้างอิงในแชต LINE เพื่อให้ผู้ดูแลตรวจสอบ';
+    } catch { note.textContent = 'ยังไม่ทราบผล กรุณาตรวจสถานะอีกครั้งครับ'; }
+    finally { clearTimeout(timer); busy = send.disabled = confirm.disabled = false; }
+  }
+  if (verified) done();
+}
 function statusRecovery(data) {
   function offerOtherLine() {
     if (MODE !== 'status' || !/^\d+-[A-Za-z0-9_-]+$/.test(CONFIG.liffId || '')) return;
@@ -267,6 +311,8 @@ function statusRecovery(data) {
     page(6, pending ? 'ได้รับข้อมูลแล้วครับ ไม่ต้องส่งซ้ำหรือชำระเงินใหม่ เลขอ้างอิง ' + ref
       : 'ยังตรวจคำขอเดิมไม่ได้ครับ กรุณาลองอีกครั้งหรือติดต่อเปอร์ในแชต LINE');
     document.querySelector('#heading').textContent = pending ? 'รอตรวจสอบบัญชีเดิม' : 'ยังตรวจสถานะไม่ได้';
+    if (pending && (data.identity_recovery.email_otp || data.identity_recovery.email_verified))
+      showRecoveryOtp(ref, data.identity_recovery.email_verified);
     action('ตรวจสถานะอีกครั้ง', verify);
     offerOtherLine();
     action('กลับไปที่ LINE', backToLine, 'secondary-action');
@@ -332,6 +378,7 @@ function statusRecovery(data) {
       const ref = payload.data?.merge_request_id;
       if (typeof ref !== 'string' || !/^IMR-[A-F0-9]{20}$/.test(ref)) throw Error('unconfirmed');
       page(6, 'ส่งข้อมูลให้เปอร์ตรวจแล้วครับ เลขอ้างอิง ' + ref);
+      action('ตรวจสถานะอีกครั้ง', verify);
       document.querySelector('#heading').textContent = 'รอตรวจสอบบัญชีเดิม';
       offerOtherLine();
       action('กลับไปที่ LINE', backToLine);
