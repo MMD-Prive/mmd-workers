@@ -1,3 +1,4 @@
+import { handleMemberEmailRecovery } from './member-email-recovery.js';
 import {memberJobHistory} from './owned-job-history.js';
 import {readCouponOwner} from './member-app-api-runtime.js';
 import { directRenewal } from './direct-renewal.js';
@@ -30,6 +31,8 @@ export default {
   ...live,
   async fetch(request,env={},ctx) {
     const url=new URL(request.url);
+    if (url.pathname === '/member/api/liff/recovery' && request.headers.get('x-mmd-recovery') === 'email-otp')
+      return handleMemberEmailRecovery(request, env);
     if(isMemberFlushDiscoveryRequest(request)) {
       const {handleMemberFlushDiscovery}=await import('./member-flush-discovery.js');
       return handleMemberFlushDiscovery(request,env);
@@ -78,6 +81,33 @@ export default {
         ? (await import('./runtime-index.js')).default
         : live;
       const response = await applyConsolePresentation(request,await handler.fetch(request,scopedEnv,ctx));
+      // The frozen LIFF handler returns only the receipt. Read eligibility with its new session.
+      if (path === '/member/api/liff/start' && request.headers.get('x-mmd-status-view') === 'status22' &&
+          response.ok && env.RECOVERY_EMAIL?.send && response.headers.get('content-type')?.includes('application/json')) {
+        try {
+          const body = await response.clone().json();
+          const receipt = body.data?.identity_recovery;
+          if (body.data?.member_resolved === false && receipt?.state === 'review_required' &&
+              /^IMR-[A-F0-9]{20}$/.test(receipt.merge_request_id)) {
+            const cookies = response.headers.getSetCookie().filter(c => c.startsWith('__Host-mmd_liff_session='));
+            if (cookies.length !== 1) return response;
+            const probe = new Request(new URL('/member/api/liff/recovery',request.url), {
+              method:'POST', headers:{origin:request.headers.get('origin') || '', 'content-type':'application/json',
+                'x-mmd-recovery':'email-otp',cookie:cookies[0].split(';')[0]},
+              body:JSON.stringify({op:'inspect',merge_request_id:receipt.merge_request_id})});
+            const check = await handleMemberEmailRecovery(probe, scopedEnv);
+            if (check.ok) {
+              const state = (await check.json()).data?.state;
+              if (state === 'email_otp') receipt.email_otp = true;
+              if (state === 'owner_review') receipt.email_verified = true;
+              const headers = new Headers(response.headers);
+              headers.delete('content-length');
+              headers.set('cache-control','private, no-store');
+              return Response.json(body,{headers,status:response.status});
+            }
+          }
+        } catch { /* Keep the original manual review receipt on unavailable evidence. */ }
+      }
       return applyLiffPublicBrandLogo(request,response);
     });
   },

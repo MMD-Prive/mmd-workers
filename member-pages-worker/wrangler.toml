@@ -7,6 +7,10 @@ workers_dev = true
 # This also prevents stale mmdbkk.com routes from returning on future deploys.
 routes = []
 
+[[send_email]]
+name = "RECOVERY_EMAIL"
+allowed_sender_addresses = ["noreply@mmdbkk.com"]
+
 [triggers]
 # Daily 04:02 Bangkok (21:02 UTC), offset from :00 maintenance.
 # 04:02 Bangkok full rebuild plus a bounded queue-only drain every five
