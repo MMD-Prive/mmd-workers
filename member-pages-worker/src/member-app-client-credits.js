@@ -1,5 +1,5 @@
 import { readMemberAppSession } from "./member-app-api.js";
-import { resolveActivityOwner } from "./my-mmd-lifetime-points.js";
+import { matchesMemberEvidence, resolveActivityOwner } from "./my-mmd-lifetime-points.js";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const CLIENT_CREDITS_TABLE = "tblKvhl2zZm9yYBmT";
@@ -196,14 +196,13 @@ export function verifiedCreditsFromRecords(records = [], now = Date.now()) {
     }, { paidAvailableThb: 0, bonusAvailableThb: 0, carriedForwardAvailableThb: 0 });
   return { items, availableBalanceThb, buckets };
 }
-async function readCredits(env, clientId, { memberId, signal } = {}) {
+async function readCredits(env, clientId, { member, signal } = {}) {
   const records = await listAirtable(env, CLIENT_CREDITS_TABLE, { pageSize: 100, filterByFormula: `{client_record_id}=${formulaString(clientId)}` }, signal);
   const seen = new Set();
   for (const {id, fields:f} of records) {
     const key = clean(f.credit_id) || id;
     if (!id || !key || seen.has(key) || !Array.isArray(f.Client) || f.Client.length !== 1 || f.Client[0] !== clientId
-        || (f.client_record_id && clean(f.client_record_id) !== clientId)
-        || (memberId && f.member_id && (typeof f.member_id !== "string" || clean(f.member_id) !== memberId))
+        || f.client_record_id !== clientId || !matchesMemberEvidence(f, member)
         || !Number.isFinite(f["Available Amount THB"]) || f["Available Amount THB"] < 0) throw Error("CREDIT_REVIEW");
     seen.add(key);
   }
@@ -213,15 +212,15 @@ async function readCredits(env, clientId, { memberId, signal } = {}) {
 }
 
 // Apply the same deadline and currency precision to both views.
-async function readOwnerCredits(env, clientId, memberId) {
-  if (!env.AIRTABLE_BASE_ID || !memberId || !/^rec[A-Za-z0-9]{14}$/.test(clientId)) throw Error("CREDIT_OWNER");
+async function readOwnerCredits(env, clientId, member) {
+  if (!env.AIRTABLE_BASE_ID || !member?.memberId || !/^rec[A-Za-z0-9]{14}$/.test(clientId)) throw Error("CREDIT_OWNER");
   const controller = new AbortController();
   let timer;
   try {
     const deadline = new Promise(resolve => {
       timer = setTimeout(() => { controller.abort(); resolve(null); }, 1500);
     });
-    const result = await Promise.race([readCredits(env, clientId, {memberId, signal:controller.signal}), deadline]);
+    const result = await Promise.race([readCredits(env, clientId, {member, signal:controller.signal}), deadline]);
     const thb = result?.availableBalanceThb;
     if (!Number.isFinite(thb) || thb < 0 || !Number.isSafeInteger(Math.round(thb * 100))) throw Error("CREDIT_REVIEW");
     return { ...result, availableBalanceThb: Math.round(thb * 100) / 100 };
@@ -230,9 +229,9 @@ async function readOwnerCredits(env, clientId, memberId) {
   }
 }
 // Kenji receives only the total, never the ledger or account identifiers.
-export async function readVerifiedWalletBalance(env, clientId, memberId) {
+export async function readVerifiedWalletBalance(env, clientId, member) {
   try {
-    const credits = await readOwnerCredits(env, clientId, memberId);
+    const credits = await readOwnerCredits(env, clientId, member);
     return {status: "verified", authority: "verified_client_credits_v1", available_thb: credits.availableBalanceThb};
   } catch {
     return {status: "unavailable"};
@@ -256,7 +255,7 @@ export async function handleMemberClientCredits(request, env = {}) {
     if (client.state !== "linked" || client.pending) {
       return response({ state: "checking", balance: null, items: [], error: { code: client.reason === "canonical_client_ambiguous" ? "CLIENT_IDENTITY_AMBIGUOUS" : "CLIENT_IDENTITY_UNRESOLVED" } }, 503);
     }
-    const credits = await readOwnerCredits(env, client.clientId, client.member.memberId);
+    const credits = await readOwnerCredits(env, client.clientId, client.member);
     return response({
       state: "resolved",
       verificationState: "verified_only",

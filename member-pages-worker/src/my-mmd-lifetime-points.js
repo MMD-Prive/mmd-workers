@@ -93,7 +93,7 @@ export async function resolveActivityOwner(env, session, allowPendingHistory = f
     return { state: "blocked", recoveryState, pointsRecoveryPending: false };
   }
 
-  const member = await resolveMember(env, session.memberId);
+  const member = await resolveMember(env, session.memberId, session.lineUserId);
   if (!member) return unavailable;
   const clients = await airtableList(env, env.AIRTABLE_TABLE_CLIENTS || "tblVv58TCbwh5j1fS", {
     filterByFormula: `{line_user_id}=${formulaString(session.lineUserId)}`, maxRecords: 3,
@@ -121,13 +121,13 @@ export async function readMyMmdVerifiedPointsContext(env = {}, session = {}, onV
     const formula = pointsFormula(member.memberId);
     if (!formula) return unavailable;
     // Keep the verified client identifier internal.
-    if (onVerifiedOwner) onVerifiedOwner(clientId, pending);
+    if (onVerifiedOwner) onVerifiedOwner(clientId, pending, member);
     if (pending) return { state: "checking", recoveryState, pointsRecoveryPending: true };
     const records = await airtableList(env, env.AIRTABLE_TABLE_POINTS_LEDGER || POINTS_LEDGER_TABLE, {
       filterByFormula: formula,
       maxRecords: MAX_RECORDS,
     });
-    if (records.some(row => typeof row?.fields?.member_id !== "string" || clean(row.fields.member_id) !== member.memberId)) {
+    if (records.some(row => typeof row?.fields?.member_id !== "string" || clean(row.fields.member_id) !== member.memberId || !matchesMemberEvidence(row.fields, member))) {
       return { ...unavailable, reason: "ledger_owner_mismatch" };
     }
     const refs = paymentRefsForPoints(records);
@@ -140,9 +140,7 @@ export async function readMyMmdVerifiedPointsContext(env = {}, session = {}, onV
         filterByFormula: clauses.length === 1 ? clauses[0] : `OR(${clauses.join(",")})`, maxRecords: MAX_RECORDS,
       }));
     }
-    const currentRefs = new Set(records.filter(row => !isHistoricalPointsRecord(row)).map(row => clean(row?.fields?.payment_ref)).filter(Boolean));
-    if (payments.some(row => currentRefs.has(clean(row?.fields?.["Payment Reference"]))
-      && clean(row?.fields?.member_id) && clean(row?.fields?.member_id) !== member.memberId)) return unavailable;
+    if (payments.some(row => !matchesMemberEvidence(row.fields, member))) return unavailable;
     const sessionIds = sessionIdsForHistoricalPoints(records);
     const sessions = [];
     for (let offset = 0; offset < sessionIds.length; offset += 40) {
@@ -151,6 +149,7 @@ export async function readMyMmdVerifiedPointsContext(env = {}, session = {}, onV
         filterByFormula: clauses.length === 1 ? clauses[0] : `OR(${clauses.join(",")})`, maxRecords: MAX_RECORDS,
       }));
     }
+    if (sessions.some(row => !matchesMemberEvidence(row.fields, member))) return unavailable;
     const guarded = guardPointsDisplaySources(records, payments, { clientId, sessions });
     if (guarded.state !== "verified") return {
       ...unavailable, sourceReviewRequired: true, historicalPoints: guarded.historicalPoints,
@@ -499,7 +498,7 @@ function patchBlockedLifetimePointsPayload(path, payload) {
   return payload;
 }
 
-async function resolveMember(env, memberId) {
+async function resolveMember(env, memberId, lineUserId) {
   const rows = await airtableList(env, env.AIRTABLE_TABLE_MEMBERS || MEMBERS_TABLE, {
     filterByFormula: `{member_id}=${formulaString(memberId)}`,
     maxRecords: 2,
@@ -508,10 +507,25 @@ async function resolveMember(env, memberId) {
   const fields = rows[0].fields || {};
   const canonicalMemberId = typeof fields.member_id === "string" ? clean(fields.member_id) : "";
   if (!canonicalMemberId || canonicalMemberId !== memberId) return null;
+  // A populated LINE identity must agree with the authenticated owner.
+  if (fields.line_id != null && (typeof fields.line_id !== "string" || clean(fields.line_id) !== lineUserId)) return null;
   return {
-    memberId: canonicalMemberId,
+    memberId: canonicalMemberId, recordId: rows[0].id, lineUserId,
     clientIds: Array.isArray(fields.Clients) ? fields.Clients.map(value => clean(value?.id || value)) : [],
   };
+}
+
+// Airtable's Member link contains record IDs, not business member IDs.
+// Optional legacy fields can be absent, but must not contradict the session.
+export function matchesMemberEvidence(fields, member) {
+  if (!fields || !member?.memberId || !member.lineUserId) return false;
+  for (const [key, expected] of [["member_id", member.memberId], ["line_user_id", member.lineUserId]]) {
+    const value = fields[key];
+    if (value != null && (typeof value !== "string" || clean(value) !== expected)) return false;
+  }
+  if (fields.Member == null) return true;
+  return /^rec[A-Za-z0-9]{14}$/.test(member.recordId || "") &&
+    Array.isArray(fields.Member) && fields.Member.length === 1 && fields.Member[0] === member.recordId;
 }
 
 function pointsFormula(memberId) {

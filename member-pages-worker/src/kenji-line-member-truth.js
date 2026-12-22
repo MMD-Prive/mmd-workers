@@ -419,9 +419,9 @@ export async function handleKenjiLineMemberTruth(request, env = {}) {
     const canReadWallet = ["active", "expiring_soon"].includes(projection.membership.lifecycle);
     let details;
     const context = intent === "my_status" && !showSummary ? {} : await readMyMmdVerifiedPointsContext(
-      env, { memberId: resolved.memberId, lineUserId, strictIdentity: true }, showSummary ? (clientId, pending) => {
+      env, { memberId: resolved.memberId, lineUserId, strictIdentity: true }, showSummary ? (clientId, pending, member) => {
         details = Promise.all([
-          canReadWallet && !pending ? readVerifiedWalletBalance(env, clientId, resolved.memberId) : {status:"unavailable"},
+          canReadWallet && !pending ? readVerifiedWalletBalance(env, clientId, member) : {status:"unavailable"},
           readVerifiedLineServiceDates(env, lineUserId, new Date(), clientId),
         ]);
       } : undefined);

@@ -8,11 +8,12 @@ import {resolveKenjiLineLiveTruth} from "../../member-dashboard-chat-worker/src/
 import {resolveMembershipStatusReply} from "../../member-dashboard-chat-worker/src/kenji-membership-status-reply.mjs";
 
 const client = "rec"+"a".repeat(14), other = "rec"+"b".repeat(14);
+const memberRecord = "rec"+"m".repeat(14);
 const uid = "U"+"a".repeat(32), mid = "fixture-only-member";
 const opts = {includeSummary:true, inChatOnly:true};
 const req = path => new Request("https://qa.invalid/api/member/app/"+path, {headers:{cookie:"__Host-mmd_liff_session=fixture"}});
 async function scenario(t, mode) {
-  const premium = mode==="premium";
+  const premium = mode==="premium" || mode==="qaPremium";
   const level = premium ? "private_premium" : "private_standard";
   const snapshot = {
     evaluated_at:new Date().toISOString(),source_status:"verified",schema_version:"my_mmd_entitlement_resolver_v1",fail_closed:true,member_blocked:mode==="blocked",
@@ -37,6 +38,15 @@ async function scenario(t, mode) {
       base("first",60,0,mode==="carryTie"?3:4));
     if(mode==="carryReversed") rows.at(-2).fields.reversed_at=new Date().toISOString();
   }
+  if (mode==="qaPremium" || mode==="qaStandard") {
+    const carry = premium ? 50 : 4;
+    const amount = rows[0].fields.points * 100 + carry;
+    Object.assign(rows[0].fields, {eligible_amount_thb:amount,prior_remainder_thb:0,
+      pool_thb:amount,remainder_after_thb:carry,source:"system",points_bucket:"base_phase1",
+      rate_policy:"phase1_100_thb_1_pt_remainder",idempotency_key:"base_phase1:paid"});
+  }
+  if(mode==="ledgerLine") rows[0].fields.line_user_id="U"+"b".repeat(32);
+  if(mode==="ledgerMember") rows[0].fields.Member=[other];
   const payments=rows.map(({fields:f})=>({fields:{member_id:mid,Client:[client],
     "Payment Reference":f.payment_ref,"Payment Status":"paid","Verification Status":"verified",
     session_id:f.session_id,Amount:f.eligible_amount_thb}}));
@@ -46,10 +56,18 @@ async function scenario(t, mode) {
   if(mode==="reversed") rows[1].fields.reversed_at=new Date().toISOString();
   if(mode==="ledgerOwner") rows[0].fields.member_id="other";
   const credits=premium?[]:[{id:"credit-test",fields:{
-    Client:[mode==="foreignCredit"?other:client],member_id:mode==="wrongMember"?"other":mid,
+    Client:[mode==="foreignCredit"?other:client],client_record_id:client,
+    Member:[memberRecord],line_user_id:uid,member_id:mode==="wrongMember"?"other":mid,
     "Original Amount THB":80,"Available Amount THB":80,"Verified Amount THB":80,
     Status:"available","Verification Source":"payment_authority","Verification Status":mode==="unverified"?"pending":"verified"}}];
   if(mode==="duplicateCredit") credits.push(credits[0]);
+  if(mode==="creditLine") credits[0].fields.line_user_id="U"+"b".repeat(32);
+  if(mode==="creditMember") credits[0].fields.Member=[other];
+  if(mode==="creditMulti") credits[0].fields.Member=[memberRecord,other];
+  if(mode==="creditClient") credits[0].fields.client_record_id=other;
+  if(mode==="missingCreditClient") delete credits[0].fields.client_record_id;
+  if(mode==="paymentMember") payments[0].fields.Member=[other];
+  if(mode==="paymentLine") payments[0].fields.line_user_id="U"+"b".repeat(32);
   const calls=[];
   const read=async(input,init)=>{
     const r=new Request(input,init);
@@ -59,7 +77,7 @@ async function scenario(t, mode) {
     const list=records=>Response.json({records});
     const owner={id:client,fields:{line_user_id:uid,"Client Name":"Demo"}};
     switch(table) {
-      case "tblgWc5VRon5o8Mhk":return list([{fields:{member_id:mid,Clients:[mode==="mismatch"?other:client]}}]);
+      case "tblgWc5VRon5o8Mhk":return list([{id:memberRecord,fields:{line_id:mode==="memberLine"?"U"+"b".repeat(32):uid,member_id:mid,Clients:[mode==="mismatch"?other:client]}}]);
       case "tblVv58TCbwh5j1fS":return list(mode==="ambiguous"?[owner,owner]:[owner]);
       case "Clients":return list([{...owner,id:mode==="changedClient"?other:client}]);
       case "tbl5dfnwjUFMLbnWL":return list(rows);
@@ -109,12 +127,12 @@ for(const mode of ["standard","premium"]) test("MY MMD and Kenji read identical 
   assert.deepEqual(history.items.map(item=>item.occurredAt),truth.service_history.dates);
   assert.match(reply,mode==="premium"?/Premium.*\n.*2572.*\n.*26.*รอยืนยัน 0.*หมดอายุ 0.*เศษสะสม รอตรวจสอบ\nWallet 0 บาท/:/Standard.*\n.*2571.*\n.*133.*รอยืนยัน 30.*หมดอายุ 15.*เศษสะสม รอตรวจสอบ\nWallet 80 บาท/);
 });
-for(const mode of ["ambiguous","mismatch","missing","blocked"])test("No extra reads before owner confirmation / "+mode,async t=>{
+for(const mode of ["ambiguous","mismatch","missing","blocked","memberLine"])test("No extra reads before owner confirmation / "+mode,async t=>{
   const {reply,calls}=await scenario(t,mode);
   assert.ok(!calls.some(([,x])=>["Sessions","tblKvhl2zZm9yYBmT","tbl5dfnwjUFMLbnWL"].includes(x)));
   assert.doesNotMatch(reply,/80 บาท|133 แต้ม|รายการที่ยืนยันล่าสุด/);
 });
-for (const mode of ["mismatch","missing","ambiguous","recovery","blockedRecovery","unlinked","graceRead"]) {
+for (const mode of ["memberLine","mismatch","missing","ambiguous","recovery","blockedRecovery","unlinked","graceRead"]) {
   test("MY MMD requires a reconciled member and one matching owner / "+mode, async t => {
     const {env,calls}=await scenario(t,mode);
     calls.length=0;
@@ -137,13 +155,16 @@ test("A Wallet read never loads the Points or payment ledger", async t => {
   assert.deepEqual(calls.map(([,table])=>table).sort(),["tblgWc5VRon5o8Mhk","tblVv58TCbwh5j1fS","tblKvhl2zZm9yYBmT"].sort());
 });
 
-for(const mode of ["foreignCredit","wrongMember","down","timeout","unverified","duplicateCredit"])test("Wallet fails closed independently / "+mode,async t=>{
+for(const mode of ["creditLine","creditMember","creditMulti","creditClient","missingCreditClient","foreignCredit","wrongMember","down","timeout","unverified","duplicateCredit"])test("Wallet fails closed independently / "+mode,async t=>{
   const {truth,reply,env}=await scenario(t,mode);
   assert.equal(truth.points.active_points,133);
   assert.match(reply,/Wallet รอตรวจสอบ/);
   const response=await handleMemberClientCredits(req("credits"),env);
   assert.equal(response.status,503);
-  assert.equal((await response.json()).balance,null);
+  const wallet=await response.json();
+  assert.equal(wallet.balance,null);
+  assert.deepEqual(wallet.items,[]);
+  assert.equal((await prepareMyMmdLifetimePointsContext(req("points"),env)).confirmedBalance,133);
 });
 for(const mode of ["wrongProof","duplicate","wrongAmount","reversed"])test("Pending is isolated from spend / "+mode,async t=>{
   const {truth}=await scenario(t,mode);
@@ -192,3 +213,29 @@ test("Forged wallet and point sources are excluded from MY STATUS", async()=>{
   assert.equal(truth.wallet.status,"unavailable");
   assert.equal(truth.points.status,"unavailable");
 });
+
+for (const mode of ["paymentMember","paymentLine","ledgerLine","ledgerMember"]) {
+  test("Conflicting payment or ledger ownership hides points and carry in both views / "+mode,async t=>{
+    const {env,truth,reply}=await scenario(t,mode);
+    const request=req("points");
+    const context=await prepareMyMmdLifetimePointsContext(request,env);
+    const {summary}=await (await applyMyMmdLifetimePointsResponse(request,Response.json({}),context)).json();
+    assert.equal(summary.confirmedBalance,null);
+    assert.equal(summary.carryThb,null);
+    assert.equal(truth.points.status,"unavailable");
+    assert.doesNotMatch(reply,/133 แต้ม/);
+    assert.equal(truth.wallet.available_thb,80);
+  });
+}
+
+for (const [mode, expected] of [["qaStandard",[133,4,80]],["qaPremium",[26,50,0]]]) {
+  test("Verified balance, carried baht and Wallet agree / "+mode,async t=>{
+    const {env,truth}=await scenario(t,mode);
+    const request=req("points");
+    const context=await prepareMyMmdLifetimePointsContext(request,env);
+    const {summary}=await (await applyMyMmdLifetimePointsResponse(request,Response.json({}),context)).json();
+    const {balance}=await (await handleMemberClientCredits(req("credits"),env)).json();
+    assert.deepEqual([summary.confirmedBalance,summary.carryThb,balance.available],expected);
+    assert.deepEqual([truth.points.active_points,truth.points.carry_thb,truth.wallet.available_thb],expected);
+  });
+}
