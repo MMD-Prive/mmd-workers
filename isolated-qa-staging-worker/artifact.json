@@ -149,8 +149,8 @@
   {
    "name": "hardlock-home.mjs",
    "source": "next-lv/hardlock-home.mjs",
-   "sha256": "bd0d0bdf40a85173d76ecfc862b2844204d05ccb5ac4cf6dd74787356aa9f7fb",
-   "bytes": 22790
+   "sha256": "6f7ad257756ee1b2cf6d470bda4a26c516d6b3bfddaa507f2e5548e78110184d",
+   "bytes": 22971
   },
   {
    "name": "home-grants.mjs",
