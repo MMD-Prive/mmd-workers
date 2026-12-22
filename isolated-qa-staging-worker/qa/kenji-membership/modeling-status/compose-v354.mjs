@@ -8,7 +8,7 @@ const qaLiff = 'https://liff.line.me/2012247942-w3oDpgpB';
 const finalHashes = {
   'kenji-lv15.mjs': '0fb1098380ae1045638d39a687faeca908dfabef75303165b120186e832bc09a',
   'kenji-page.mjs': '4453ddd86b8214cfc692e2ea3b0686f591971b9d3f06d7fb98c57e05796c8d17',
-  'home-grants.mjs': 'e229bd81dc83a58892d574954959eee3e6de15d60b426192df3d2aa2891a68db',
+  'home-grants.mjs': 'be211fc78eb4b35139019da536072768e6733b2cff0c4cef840f29db5ee9c9a6',
   'hardlock-home.mjs': '29c492ea5d2815db808967e94a90c28f581f1bef24e4918c43bd6fa9a04edb07'
 };
 
@@ -18,6 +18,10 @@ function once(source, anchor, replacement) {
 }
 
 // Changes introduced in v351. Keep the authenticated Home audience unchanged.
+export function verifiedStatusLink(source) {
+  return once(source, "rt.qaHome[0]?.qaSummary?'<a", "(rt.qaHome[0]?.qaSummary || (rt.qaHome.length===1 && rt.qaHome[0]?.verified===true))?'<a");
+}
+
 export function standardHome(source) {
   const profile = `    if(world==='private'){
       const res=await fetch('/member/api/liff/profile'`;
@@ -130,7 +134,10 @@ export function composeModelingStatus(modules) {
   if (digest(modules[home]) !== expected[home]) {
     const base = digest(modules[home]) === '9b761d7d281322815782c4320df4e3c8f261d73ccde53a7f8398e3cc72e15240'
       ? standardHome(modules[home]) : modules[home];
-    output[home] = flexibleCard(base);
+    // v374 also accepts the already styled v354 Home module.
+    const styled = digest(base) === 'e229bd81dc83a58892d574959eee3e6de15d60b426192df3d2aa2891a68db'
+      ? base : flexibleCard(base);
+    output[home] = verifiedStatusLink(styled);
   }
   if (digest(modules[skin]) !== expected[skin]) output[skin] = cardStyles(modules[skin]);
   if (oldPage !== expected[page]) {

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { guestPage, flexibleCard, cardStyles, composeModelingStatus } from './compose-v354.mjs';
+import { verifiedStatusLink, guestPage, flexibleCard, cardStyles, composeModelingStatus } from './compose-v354.mjs';
 
 const liff = 'https://liff.line.me/2012247942-w3oDpgpB';
 const banner = " if(!example){const a=el('a',' · เปิด MY MMD ↗');a.href='/my-mmd/entry';by('qa').append(a);const h=el('a','HIMA');h.href='/keep';by('qa').append(h)}";
@@ -96,4 +96,16 @@ test('Require one session, the QA subject, dedicated LIFF and an isolated receip
     assert.equal(response.status,503);
     assert.deepEqual(await response.json(),{});
   }
+});
+
+test('v374 routes verified Premium and Standard to Kenji, retaining receipt links', () => {
+  const original = `(rt.qaHome[0]?.qaSummary?'<a href="/member/kenji#my-status">':'<a href="/member/liff?intent=status">')`;
+  const render = new Function('rt', 'return ' + verifiedStatusLink(original));
+  for (const qaHome of [[{verified:true}], [{qaSummary:'Standard'}]]) {
+    assert.equal(render({qaHome}), '<a href="/member/kenji#my-status">');
+  }
+  for (const qaHome of [[], [{}], [{verified:false}], [{verified:true}, {}]]) {
+    assert.equal(render({qaHome}), '<a href="/member/liff?intent=status">');
+  }
+  assert.throws(() => verifiedStatusLink(original + original));
 });
