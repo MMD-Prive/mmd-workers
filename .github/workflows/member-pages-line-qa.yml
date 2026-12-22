@@ -35,6 +35,7 @@ jobs:
           isolated-qa-staging-worker/qa/kenji-membership/modeling-status/compose-v354.test.mjs
           isolated-qa-staging-worker/qa/kenji-membership/modeling-status/compose-v357.test.mjs
           isolated-qa-staging-worker/qa/kenji-membership/modeling-status/compose-v366.test.mjs
+          isolated-qa-staging-worker/qa/kenji-membership/modeling-status/compose-v377.test.mjs
           member-pages-worker/test/kenji-my-status-parity.test.mjs
       - name: QA signup current policy and preserved receipt views
         run: node --test isolated-qa-staging-worker/qa/kenji-membership/signup-handoff.test.mjs isolated-qa-staging-worker/qa/kenji-membership/receipt-view-composer.test.mjs
