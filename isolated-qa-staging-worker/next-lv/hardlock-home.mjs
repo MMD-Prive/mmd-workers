@@ -1,7 +1,7 @@
 import {homeView} from './home-grants.mjs';
 import {discoveryNextVer} from './discovery-next-ver.mjs';
 import {personalMainAccess} from './personal-main-access-qa.mjs';
-import {digests,localFiles,reviewHeroAssets,memberCardAssets} from './next-lv-assets.mjs';
+import {festiveNow,digests,localFiles,reviewHeroAssets,memberCardAssets} from './next-lv-assets.mjs';
 import {bookingImages} from './kenji-booking-art.mjs';
 import {localizedHome, localizeAd} from './locale-home-qa.mjs';
 import {verifiedPrivateHome} from "./private-verified-home.mjs";
@@ -107,6 +107,10 @@ export async function skin(request,env,ctx,base){
    const key = url.pathname.slice(mount.length);
    if (!/^(?!.*\.\.)(?!\/)[A-Za-z0-9_./-]*$/.test(key)) return page('V Final staging file unavailable',404);
    try {
+     if (key === 'mmd-now-merry-x-mas-2027.webp') {
+       return new Response(request.method === 'HEAD' ? null : Uint8Array.from(atob(festiveNow), c => c.charCodeAt(0)),
+         {headers:{'Content-Type':'image/webp','Cache-Control':'private, no-store'}});
+     }
      let asset = await env.MY_MMD_VFINAL_STAGING_ORIGIN.fetch(new Request('https://my-mmd-vfinal-origin.internal/' + key, {
        method: request.method, redirect:'manual', signal:AbortSignal.timeout(10000),
      }));
@@ -280,5 +284,35 @@ const compactHomeCss = `
   #app.next-lv .next-hero-copy :is(.hero-subheadline,.hero-summary) {
     opacity:1; color:#fffaf1; text-shadow:0 1px 5px #000; line-height:1.5;
   }
+}
+
+/* Keep the existing language buttons and their listeners in the masthead row. */
+#app.next-lv:has(> .next-mast + .rt-lang) { position:relative; }
+#app.next-lv > .next-mast:has(+ .rt-lang) {
+  height:56px; padding:0 12px; gap:4px;
+}
+#app.next-lv > .next-mast:has(+ .rt-lang) .next-mast-right { gap:4px; }
+#app.next-lv > .next-mast + .rt-lang {
+  position:absolute; top:8px; left:50%; transform:translateX(-55%); z-index:11;
+  margin:0; padding:2px; gap:0;
+}
+#app.next-lv > .next-mast + .rt-lang button { min-width:40px; min-height:36px; padding:0; font-size:12px; }
+@media(max-width:374px) {
+  #app.next-lv > .next-mast:has(+ .rt-lang) .next-mast-right > span { display:none; }
+  #app.next-lv > .next-mast + .rt-lang { transform:translateX(-40%); }
+}
+/* The landscape artwork includes its own greeting below the four faces. */
+body[data-world="curated"] #app.next-lv[data-view="home"] .next-home-hero {
+  height:auto; min-height:0; background:#291913; display:block;
+}
+body[data-world="curated"] #app.next-lv[data-view="home"] .next-home-hero > img {
+  content:url("./mmd-now-merry-x-mas-2027.webp");
+  position:static; display:block; width:100%; height:auto; aspect-ratio:1752/898;
+  object-fit:contain; animation:none; transform:none;
+}
+body[data-world="curated"] #app.next-lv[data-view="home"] .next-home-hero::after,
+body[data-world="curated"] #app.next-lv[data-view="home"] .next-hero-top { display:none; }
+body[data-world="curated"] #app.next-lv[data-view="home"] .next-home-hero .next-hero-copy {
+  position:relative; inset:auto; padding:18px 24px 22px; width:auto; transform:none;
 }
 `;

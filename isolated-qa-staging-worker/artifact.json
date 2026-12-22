@@ -149,8 +149,8 @@
   {
    "name": "hardlock-home.mjs",
    "source": "next-lv/hardlock-home.mjs",
-   "sha256": "29e87a547eb8edfb0d06d8113d1872e8d7852ee8e1107dbb94c7265ea19d9913",
-   "bytes": 19684
+   "sha256": "29c52011ca3419bc58c6c12a277d44a0d4e78029406b3d0e25a06f7507b09fc3",
+   "bytes": 21552
   },
   {
    "name": "home-grants.mjs",
@@ -275,8 +275,8 @@
   {
    "name": "next-lv-assets.mjs",
    "source": "next-lv/next-lv-assets.mjs",
-   "sha256": "f9f2bcaf041d3171be2f43fa82634ff91bda9a130068f992facca607cd7812b8",
-   "bytes": 5267304
+   "sha256": "679dee199c48cadd43c1d74535a767e0a22a93d475e8529f3bc15707cb0b1013",
+   "bytes": 5652562
   },
   {
    "name": "next-lv-bootstrap.mjs",
