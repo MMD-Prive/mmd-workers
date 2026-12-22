@@ -1,7 +1,7 @@
 import {homeView} from './home-grants.mjs';
 import {discoveryNextVer} from './discovery-next-ver.mjs';
 import {personalMainAccess} from './personal-main-access-qa.mjs';
-import {digests,localFiles,reviewHeroAssets,memberCardAssets} from './next-lv-assets.mjs';
+import {curatedFestiveNow,sigilFestiveNow,digests,localFiles,reviewHeroAssets,memberCardAssets} from './next-lv-assets.mjs';
 import {bookingImages} from './kenji-booking-art.mjs';
 import {localizedHome, localizeAd} from './locale-home-qa.mjs';
 import {verifiedPrivateHome} from "./private-verified-home.mjs";
@@ -107,11 +107,30 @@ export async function skin(request,env,ctx,base){
    const key = url.pathname.slice(mount.length);
    if (!/^(?!.*\.\.)(?!\/)[A-Za-z0-9_./-]*$/.test(key)) return page('V Final staging file unavailable',404);
    try {
+     if (key === 'curated-now.webp' || key === 'sigil-now.webp') {
+       const festiveNow = key === 'curated-now.webp' ? curatedFestiveNow : sigilFestiveNow;
+       return new Response(request.method === 'HEAD' ? null : Uint8Array.from(atob(festiveNow), c => c.charCodeAt(0)),
+         {headers:{'Content-Type':'image/webp','Cache-Control':'private, no-store'}});
+     }
      let asset = await env.MY_MMD_VFINAL_STAGING_ORIGIN.fetch(new Request('https://my-mmd-vfinal-origin.internal/' + key, {
        method: request.method, redirect:'manual', signal:AbortSignal.timeout(10000),
      }));
      if (!asset.ok || asset.headers.get('x-mmd-next-lv-release') !== release)
        return page('V Final staging release mismatch',503);
+     if (['next-lv.js','sigil-lv15-hero.js'].includes(key) && request.method === 'GET') {
+       const source = (await asset.text())
+         .replaceAll('สี่หนุ่ม · MMD NOW','สามหนุ่มกับของขวัญคริสต์มาส · MMD NOW')
+         .replaceAll('Kenji เปิดประตูต้อนรับในห้องรับรอง SĪGIL','Kenji ในเสื้อคลุมสีแดง · SĪGIL NOW');
+       const h = new Headers(asset.headers);
+       for (const k of ['content-length','content-encoding','etag']) h.delete(k);
+       asset = new Response(source,{headers:h});
+     }
+     if (key === 'vfinal-production.css' && request.method === 'GET') {
+       const css = await asset.text();
+       const h = new Headers(asset.headers);
+       for (const k of ['content-length','content-encoding','etag']) h.delete(k);
+       asset = new Response(css + compactHomeCss, {headers:h});
+     }
      if(key==='next-runtime.js' && request.method==='GET' && env.MY_MMD_QA_MEMBER_SESSION==='true'){
        const source=await asset.text();
        const h=new Headers(asset.headers);
@@ -257,3 +276,62 @@ export async function skin(request,env,ctx,base){
   return lockedPage();
  } catch {return page('อ่านข้อมูล QA ไม่สำเร็จ',503);}
 }
+
+const compactHomeCss = `
+@media (max-width:480px) {
+  #app.next-lv .next-member-strip {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
+    gap:10px; padding-block:12px; min-height:0;
+  }
+  #app.next-lv .next-member-strip strong { font-size:14px; line-height:1.5; }
+  #app.next-lv .next-member-strip button { white-space:nowrap; gap:5px; min-height:44px; }
+  #app.next-lv .bottom-nav {
+    box-sizing:border-box; height:auto; min-height:0; gap:0;
+    padding-block:4px calc(4px + env(safe-area-inset-bottom));
+  }
+  #app.next-lv .bottom-nav button { min-height:48px; padding-block:5px; gap:3px; }
+  #app.next-lv .next-hero-copy :is(.hero-subheadline,.hero-summary) {
+    opacity:1; color:#fffaf1; text-shadow:0 1px 5px #000; line-height:1.5;
+  }
+}
+
+/* Keep the existing language buttons and their listeners in the masthead row. */
+#app.next-lv:has(> .next-mast + .rt-lang) { position:relative; }
+#app.next-lv > .next-mast:has(+ .rt-lang) {
+  height:56px; padding:0 12px; gap:4px;
+}
+#app.next-lv > .next-mast:has(+ .rt-lang) .next-mast-right { gap:4px; }
+#app.next-lv > .next-mast + .rt-lang {
+  position:absolute; top:8px; left:50%; transform:translateX(-55%); z-index:11;
+  margin:0; padding:2px; gap:0;
+}
+#app.next-lv > .next-mast + .rt-lang button { min-width:40px; min-height:36px; padding:0; font-size:12px; }
+@media(max-width:374px) {
+  #app.next-lv > .next-mast:has(+ .rt-lang) .next-mast-right > span { display:none; }
+  #app.next-lv > .next-mast + .rt-lang { transform:translateX(-40%); }
+}
+/* Seasonal portraits are limited to the two Home heroes. */
+body[data-world="curated"] #app.next-lv[data-view="home"] .next-home-hero > img {
+  content:url("./curated-now.webp");
+}
+#app.next-lv[data-view="sigil-home"] .next-private-hero img {
+  content:url("./sigil-now.webp");
+}
+#app.next-lv:is([data-view="home"],[data-view="sigil-home"]) .next-home-hero {
+  height:auto; min-height:0; display:block; background:#100e0c;
+}
+#app.next-lv:is([data-view="home"],[data-view="sigil-home"]) .next-home-hero :is(picture,img) {
+  display:block; position:static; width:100%; height:auto; aspect-ratio:auto;
+  object-fit:contain; animation:none; transform:none;
+}
+#app.next-lv:is([data-view="home"],[data-view="sigil-home"]) .next-home-hero::after {
+  inset:0; height:100%; width:100%; aspect-ratio:auto; pointer-events:none;
+  background:linear-gradient(0deg,#100e0c 0%,#100e0cf2 18%,transparent 40%);
+}
+#app.next-lv:is([data-view="home"],[data-view="sigil-home"]) .next-home-hero .next-hero-copy {
+  position:relative; inset:auto; margin-top:-88px; max-width:none; padding:0 24px 22px;
+  z-index:2; text-shadow:0 1px 5px #100e0c;
+}
+#app.next-lv[data-view="sigil-home"] .next-private-hero .next-hero-copy { margin-top:-160px; }
+#app.next-lv .next-home-hero .next-hero-top { display:none; }
+`;

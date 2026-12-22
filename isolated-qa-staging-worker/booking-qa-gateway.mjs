@@ -53,7 +53,21 @@ const curatedBookingHero = `(() => {
     readiness.observe(app, {attributes: true, attributeFilter: ['style']});
     release();
   }
+let chosenDate;
+function syncBangkokDate(){
+ if(new URLSearchParams(location.search).get('demo')!=='1'||typeof world==='undefined'||world!=='curated')return;
+ const input=document.querySelector('#schedule-form input[name="date"]');
+ if(!input||input.dataset.bangkokDate)return;
+ input.dataset.bangkokDate='1';
+ const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Bangkok'}).format(new Date());
+ input.min=today;
+ state.booking.date=input.value=chosenDate??today;
+ const remember=()=>{state.booking.date=chosenDate=input.value};
+ input.addEventListener('input',remember);
+ input.addEventListener('change',remember);
+}
   function decorate() {
+    syncBangkokDate();
     if (document.body.dataset.world !== 'curated' ||
         !['schedule', 'review'].includes(app.dataset.view)) return;
     const head = app.querySelector('main .page-head');
@@ -81,6 +95,17 @@ const curatedBookingHero = `(() => {
       cover.alt = 'Kenji หันแฟ้มเข้าหาลูกค้า';
     }
   }
+  // Keep failures visible. Hide only routine QA diagnostics in customer views.
+  function updateTrace() {
+    for (const el of document.querySelectorAll('.qa-runtime-status[data-qa-runtime]')) {
+      const text = el.textContent;
+      el.classList.toggle('quiet-booking-trace', text.startsWith('QA-TRACE') &&
+        (text.includes('พร้อมส่งไป Worker QA') && text.endsWith('HTTP 200') ||
+         text.includes('ตรวจเซสชัน LINE QA') && (!text.includes('HTTP') || text.endsWith('HTTP 200'))));
+    }
+  }
+  updateTrace();
+  new MutationObserver(updateTrace).observe(document.body, {childList:true, subtree:true, characterData:true});
   function decorateAll() { decorate(); privateCover(); }
   decorateAll();
   new MutationObserver(decorateAll).observe(app, {childList:true, subtree:true, attributes:true, attributeFilter:['data-view']});
@@ -100,6 +125,19 @@ export const curatedBookingCss = `${curatedHeaderCss}
 ${sigilPaletteCss}
 /* The design-preview rail is a review tool, not part of the customer page. */
 body > .review-rail, body > .mobile-review { display: none !important; }
+.qa-runtime-status.quiet-booking-trace { display:none !important; }
+@media (max-width: 480px) {
+  #app.next-lv main .page-head.curated-booking-hero,
+  #app.next-lv main figure.sigil-booking-heading-hero {
+    box-sizing:border-box; width:100vw; max-width:none; margin-inline:calc(50% - 50vw);
+  }
+  #app.next-lv .booking-actions {
+    gap:8px; padding-block:10px max(10px, env(safe-area-inset-bottom));
+    background:#f1ebdf;
+  }
+  body[data-world="sigil"] #app.next-lv .booking-actions { background:#0e0c0a; }
+  #app.next-lv .booking-actions button { min-height:46px; padding-block:10px; }
+}
 html body #app[data-booking-auth-pending][hidden] { display: none !important; }
 main .page-head.curated-booking-hero {
   position: relative; isolation: isolate; display: grid; align-content: end;
@@ -123,9 +161,11 @@ main .page-head.curated-booking-hero--review {
   background: linear-gradient(0deg,#160f0cf7 0%,#160f0c99 22%,transparent 45%);
 }
 /* Booking loads its #app.next-lv typography after this stylesheet. */
-#app.next-lv .page-head.curated-booking-hero--review > :is(h1, p, .eyebrow) {
+#app.next-lv .sigil-booking-heading-hero .page-head > :is(h1, p, .eyebrow),
+#app.next-lv .page-head.curated-booking-hero > :is(h1, p, .eyebrow) {
+  text-shadow:0 1px 5px #000; line-height:1.4; overflow-wrap:anywhere;
   opacity: 1;
-  color: inherit;
+  color: #fffaf1;
   -webkit-text-fill-color: currentColor;
 }
 main .curated-booking-hero :is(h1, p, .eyebrow) {
