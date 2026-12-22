@@ -305,6 +305,12 @@ export function curatedRuntime(source) {
     ` + anchor);
 }
 
+// Publication previews are independent of the viewer-filtered Flush registry.
+export function flushOnly(html) {
+  return html.replace(/<div class="models">(?:<a class="model-card"[\s\S]*?<\/a>)+<\/div>/g,'')
+    .replace(/<section class="subview" data-page="profile-[^"]+">[\s\S]*?<\/section>/g,'');
+}
+
 function swipeGallery() {
   const dialog = document.querySelector('[data-curated-flush-dialog]');
   if (!dialog) return;
@@ -408,10 +414,55 @@ function savedCurated(scope) {
     } catch { return new Set(); }
   }
   const hosts=[];
+  const profile=document.createElement('dialog');
+  profile.className='cur-profile';
+  document.body.append(profile);
+  let pending;
+  profile.onclose=()=>{pending?.abort();profile.replaceChildren()};
+  profile.setAttribute('aria-label',({en:'Profile',zh:'资料'})[lang]||'โปรไฟล์');
+  async function inspect(tile,id) {
+    if(profile.open)return;
+    const controller=pending=new AbortController();
+    const message=document.createElement('p');
+    message.setAttribute('role','status');
+    message.textContent='…';
+    control(profile,()=>profile.close()).textContent='×';
+    profile.append(message);
+    profile.showModal();
+    try {
+      const url=new URL('/my-mmd/home?view=discovery',location.origin);
+      url.searchParams.set('new_model_photo',tile.dataset.curatedFlushPhoto);
+      const response=await fetch(url,{credentials:'same-origin',cache:'no-store',redirect:'error',signal:controller.signal});
+      if(!response.ok || !['image/jpeg','image/png','image/webp'].includes(response.headers.get('content-type')))throw Error();
+      await response.body?.cancel();
+      if(!profile.open || pending!==controller)return;
+      const title=document.createElement('h2');
+      title.textContent=entries.get(id).name;
+      message.replaceWith(title);
+      const open=control(profile,()=>{profile.close();tile.click()});
+      open.textContent=({en:'Full screen',zh:'全屏查看'})[lang]||'ดูรูปเต็มจอ';
+      const actions=document.createElement('div');
+      actions.className='cur-actions';
+      profile.append(actions);
+      const originals=tile.parentElement.querySelectorAll('.cur-actions button');
+      originals.forEach(original=>{
+        const b=original.cloneNode(true);
+        b.onclick=()=>{
+          original.click();
+          b.textContent=original.textContent;
+          for(const attr of ['aria-pressed','aria-label']) b.setAttribute(attr,original.getAttribute(attr));
+        };
+        actions.append(b);
+      });
+    } catch {
+      if(profile.open && pending===controller)message.textContent=({en:'Profile unavailable',zh:'无法打开资料'})[lang]||'เปิดโปรไฟล์ไม่ได้';
+    }
+  }
+  window.addEventListener('pagehide',()=>profile.close());
   for (const tile of document.querySelectorAll('.curated-flush-grid > [data-curated-flush-photo]')) {
     const id='photo:'+tile.dataset.curatedFlushPhoto;
     const grid=tile.parentElement;
-    const item={name:tile.textContent,open:()=>tile.click()};
+    const item={name:tile.textContent,open:()=>inspect(tile,id)};
     if (!entries.has(id)) entries.set(id,item);
     hosts.push({tile,id,grid,item});
   }
@@ -437,7 +488,11 @@ function savedCurated(scope) {
     if (grid) {
       const wrap=document.createElement('div');
       wrap.className='cur-tile';
-      tile.before(wrap); wrap.append(tile,actions);
+      tile.before(wrap); wrap.append(tile);
+      const info=control(wrap,()=>inspect(tile,id));
+      info.className='cur-info';
+      info.textContent=({en:'Profile',zh:'资料'})[lang]||'โปรไฟล์';
+      wrap.append(actions);
     } else tile.append(actions);
     sets.forEach((set,k)=>{
       const b=control(actions,()=>toggle(k,id));
@@ -484,13 +539,19 @@ export function enhanceDiscovery(html,scope) {
   html=html.replace(viewer,()=>'<script>('+swipeGallery.toString()+')();</script>');
   if (!/^[a-f0-9]{64}$/.test(scope || '')) return html;
   const css=`<style>
+    body:has(.cur-tile){padding-bottom:calc(92px + env(safe-area-inset-bottom))}
     .cur-tile{min-width:0}.cur-tile>button{width:100%}
+    .cur-profile{width:min(86vw,340px);background:#fffaf2;color:#652b35;border:1px solid #c8b799;border-radius:16px;padding:20px;text-align:center}
+    .cur-profile::backdrop{background:#201612b8}
+    .cur-profile h2{overflow-wrap:anywhere}
+    .cur-profile>button,.cur-info{background:transparent;color:#652b35;border:0;min-width:44px;min-height:44px;font:inherit}
+    .cur-profile>button:first-child{display:block;margin-left:auto;font-size:24px}
     .cur-actions,.cur-shelf,.cur-shelf+div>div{display:flex;gap:5px;margin:8px 0}
     .cur-tile .cur-actions{flex-direction:column}
     .cur-actions button,.cur-shelf button,.cur-shelf+div button{flex:1;min-height:44px;padding:4px;border:1px solid #c8b799;border-radius:10px;background:#fffaf2;color:#652b35;font-family:inherit;font-size:14px;line-height:1.3;overflow-wrap:anywhere}
     .cur-actions button[aria-pressed=true],.cur-shelf button[aria-pressed=true]{background:#672536;color:#fffaf2}
   </style>`;
-  return html.replaceAll('.curated-flush-grid>button','.curated-flush-grid .cur-tile>button')
+  return html.replaceAll('.curated-flush-grid>button','.curated-flush-grid .cur-tile>button[data-curated-flush-photo]')
     .replace('</head>',css+'</head>')
     .replace('</body>',()=>'<script>('+savedCurated.toString()+')("curated:'+scope+':");</script></body>');
 }

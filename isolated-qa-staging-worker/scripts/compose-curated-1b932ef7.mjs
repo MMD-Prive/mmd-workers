@@ -16,14 +16,21 @@ function replace(from,to) {
   if (base.split(from).length!==2) throw Error('Unexpected staging module');
   base=base.replace(from,()=>to);
 }
+replace("import {listCuratedFlush,readCuratedFlushPhoto}", "import {syntheticIds} from './standard-qa-fixtures.mjs';\nimport {listCuratedFlush,readCuratedFlushPhoto}");
+replace("await listCuratedFlush(env,galleryViewer).catch(()=>[])", "(await listCuratedFlush(env,galleryViewer).catch(()=>[])).filter(row=>!syntheticIds.includes(row.id))");
+replace("return await readCuratedFlushPhoto", "if(syntheticIds.includes(url.searchParams.get('new_model_photo')))return page('ไม่พบรูป',404);\n    return await readCuratedFlushPhoto");
 replace('const source=await asset.text();','const source=curatedRuntime(await asset.text());');
-replace('   const discoveryPage=body=>{',section(edited,'   let scope;','   const discoveryPage=body=>{')+'   const discoveryPage=body=>{');
+// Use the same authenticated viewer as the registry, without a second identity lookup.
+replace('   const discoveryPage=body=>{', `   if(!privateMember && url.searchParams.has('model')) return page('ไม่พบโปรไฟล์ตามสิทธิ์',404);
+   const scope=galleryViewer?.memberRef;
+   const discoveryPage=body=>{`);
+replace('    const linked=body', '    const linked=(privateMember ? body : flushOnly(body))');
 const args='privateMember,env.MY_MMD_VFINAL_STAGING_RELEASE';
 replace(section(base,"    return page(url.searchParams.get('view')==='discovery'",'   };'),
   section(edited,"    const content=url.searchParams.get('view')==='discovery'",'   };')
     .replace(args,'privateMember,curatedPhotos,env.MY_MMD_VFINAL_STAGING_RELEASE'));
 const end='    const app = document?.querySelector';
 replace(section(base,'const restoreHome =',end), section(edited,'// The Home reader already validated',end));
-if (hash(base)!=='b465a1ebab69236e2710770a5b2ccf29418206982ac244a7ed29a0d355f39fde')
+if (hash(base)!=='f1be2ee82f2f7d54e7b712f4180f66e750bd43e1e9f2323c6c5287b46ceb37c4')
   throw Error('Unexpected candidate digest');
 process.stdout.write(base);

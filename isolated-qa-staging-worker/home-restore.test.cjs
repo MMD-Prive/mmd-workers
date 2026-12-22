@@ -129,3 +129,29 @@ test('swipe changes the requested photo, revokes the old URL and never marks a d
   assert.equal(d.querySelectorAll('.is-viewed').length,1);
   dom.window.close();
 });
+
+test('Flush profiles omit legacy publications and recheck the selected record before displaying details', async()=>{
+  const {flushOnly,enhanceDiscovery}=await import('./dist/hardlock-home.mjs');
+  const html='<html><head></head><body><section class="discovery"><div class="models"><a class="model-card" href="?model=nova">NOVA</a></div><div class="curated-flush-grid"><button data-curated-flush-photo="one">One</button></div></section><section class="subview" data-page="profile-nova"><h1>NOVA</h1></section></body></html>';
+  assert.doesNotMatch(flushOnly(html),/nova/i);
+  const dom=new JSDOM(enhanceDiscovery(flushOnly(html),'a'.repeat(64)),{url:'https://local.test',runScripts:'outside-only'});
+  const w=dom.window,d=w.document;
+  w.HTMLDialogElement.prototype.showModal=function(){this.open=true};
+  w.HTMLDialogElement.prototype.close=function(){this.open=false;this.onclose?.()};
+  let allowed=false;
+  const calls=[];
+  w.fetch=async(url,opts)=>{
+    calls.push([url.searchParams.get('new_model_photo'),opts.redirect,opts.cache]);
+    return allowed?new Response('ok',{headers:{'content-type':'image/png'}}):new Response(null,{status:403});
+  };
+  w.eval(d.querySelector('script').textContent);
+  d.querySelector('.cur-info').click();await settle();
+  assert.equal(d.querySelector('dialog h2'),null);
+  d.querySelector('dialog').close();allowed=true;
+  d.querySelector('.cur-info').click();await settle();
+  assert.equal(d.querySelector('dialog h2').textContent,'One');
+  assert.deepEqual(calls,[['one','error','no-store'],['one','error','no-store']]);
+  d.querySelector('dialog .cur-actions button').click();
+  assert.equal(d.querySelector('.cur-tile .cur-actions button').getAttribute('aria-pressed'),'true');
+  dom.window.close();
+});

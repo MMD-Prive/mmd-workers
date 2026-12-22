@@ -14,5 +14,5 @@ test("Home membership calls member-pages-line-qa with redirect manual", async ()
   assert.match(homeCall, /const secret = env\.QA_HOME_MEMBERSHIP_SECRET/);
   assert.match(homeCall, /'x-mmd-qa-home-membership-secret':secret/);
   assert.doesNotMatch(homeCall, /QA_AUTH_RESOLVER_SECRET|x-mmd-member-resolver-secret/);
-  assert.doesNotMatch(source, /redirect:\s*['"]error['"]/);
+  assert.doesNotMatch(homeCall, /redirect:\s*['"]error['"]/);
 });
