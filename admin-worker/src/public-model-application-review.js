@@ -1,4 +1,4 @@
-import { curatedSource, reviewedPhoto, travelCategory } from "../../shared/curated-travel-publication.mjs";
+import { curatedSource, reviewedPhoto, jobBoardCategory } from "../../shared/curated-travel-publication.mjs";
 import { applicationEligibility, projectApprovedPublicAudience } from "../../sigil-booking-worker/src/public-profiles-catalog.js";
 import { issueModelActivation, resolvePublicCanonicalModel } from "./model-first-time-activation.js";
 
@@ -423,14 +423,14 @@ function travelRow(record) {
   if (!curatedSource(p,id) || selectName(f[F.applicationType]) !== "public_model" ||
       selectName(f[F.reviewStatus]) !== "accepted" || selectName(f[F.intakeStatus]) !== "approved" ||
       !Array.isArray(links) || links.length !== 1 || !/^rec[A-Za-z0-9]{14}$/.test(links[0])) return null;
-  const category = travelCategory(p,f[F.category]);
+  const category = jobBoardCategory(p,f[F.category]);
   if (category === "other") return null;
   const previous = p.curated_travel_publication || {};
   const web = applicationEligibility(f);
   const webReady = !!projectApprovedPublicAudience({...web,public_profile_approved:true});
   return {id, model:links[0], name:clean(f[F.nickname]), per_rename:previous.model === links[0] && previous.by === "per" ? clean(previous.per_rename) : "",
     hasConsent:p.consent === true, job:clean(p.job_id), date:p.shortlist_review.finalized_at,
-    travel:category === "travel" || (previous.travel === true && previous.model === links[0]),
+    category, travel:category === "travel" || (previous.travel === true && previous.model === links[0]),
     channel:previous.channel || (web.public_profile_approved ? "web" : "r2"), version:previous.at || "",
     memberReady:p.share_profile_consent === true && p.consent !== false,
     permission:p.consent === true || (previous.model === links[0] && !!previous.member_permission_ref),
@@ -484,7 +484,11 @@ async function saveTravel(request, env, id) {
   const perRename = rawName.trim().normalize("NFC");
   const member = ["member","both"].includes(body.channel), web = ["web","both"].includes(body.channel);
   const at = new Date().toISOString();
-  if (!row.travel && body.confirm_travel !== true && (body.channel !== "r2" || row.channel === "r2")) return json({ok:false,error:"travel_required"},409);
+  const extreme = row.category === "extreme";
+  // Never reinterpret an older Travel approval or change the public site for Extreme.
+  if (extreme && (web || body.category !== "extreme" || body.confirm_travel === true))
+    return json({ok:false,error:"extreme_member_only"},409);
+  if (!extreme && !row.travel && body.confirm_travel !== true && (body.channel !== "r2" || row.channel === "r2")) return json({ok:false,error:"travel_required"},409);
   if (web && !row.webReady) return json({ok:false,error:"web_policy_required"},409);
   const ref = clean(body.permission).slice(0,160) || (p.curated_travel_publication?.model === row.model ? p.curated_travel_publication.member_permission_ref : "");
   if (member) {
@@ -493,10 +497,10 @@ async function saveTravel(request, env, id) {
     if (!row.photos.includes(body.asset)) return json({ok:false,error:"approved_photo_required"},409);
     p.mmd_member_profile = {approved:true,approved_by:"per",approved_at:at,audience:"mmd_members",canonical_model_id:row.model,asset_id:body.asset};
   } else delete p.mmd_member_profile;
-  p.curated_travel_publication = {model:row.model, per_rename:perRename, by:"per", at, channel:body.channel, travel:row.travel || body.confirm_travel === true,
+  p.curated_travel_publication = {model:row.model, per_rename:perRename, by:"per", at, channel:body.channel, category:extreme?"extreme":"travel", travel:!extreme && (row.travel || body.confirm_travel === true),
     member_permission_ref:member ? ref : ""};
-  const notes = [clean(f[F.notes]),"["+at+"] per · Curated Travel · "+row.channel+" → "+body.channel].filter(Boolean).join("\n");
-  await patchApplication(env,record.id,{[F.payloadJson]:JSON.stringify(p),[F.publicProfileApproved]:web,[F.notes]:notes});
+  const notes = [clean(f[F.notes]),"["+at+"] per · Curated "+(extreme?"Extreme":"Travel")+" · "+row.channel+" → "+body.channel].filter(Boolean).join("\n");
+  await patchApplication(env,record.id,{[F.payloadJson]:JSON.stringify(p),...(extreme?{}:{[F.publicProfileApproved]:web}),[F.notes]:notes});
   return json({ok:true,channel:body.channel,version:at,per_rename:perRename});
 }
 
@@ -513,7 +517,8 @@ async function applyRolePolicy(request, env, actor, applicationId) {
   const bookingMode = clean(body?.booking_mode || "curated").toLowerCase();
   const credentialStatus = clean(body?.credential_status || "not_required").toLowerCase();
   const publicProfileApproved = body?.public_profile_approved === true;
-  if (travelRow(application) && publicProfileApproved !== (application.fields[PUBLIC_MODEL_REVIEW_FIELDS.publicProfileApproved] === true)) {
+  const curatedRow = travelRow(application);
+  if (curatedRow && curatedRow.category !== "extreme" && publicProfileApproved !== (application.fields[PUBLIC_MODEL_REVIEW_FIELDS.publicProfileApproved] === true)) {
     return json({ok:false,error:"use_curated_travel_review"},409);
   }
   const credentialNotes = clean(body?.credential_notes).slice(0, 2000);
@@ -963,12 +968,12 @@ async function travelView(cursor=''){
  actions.hidden=true;
  const data=await api('/v1/admin/model-applications/curated-travel?cursor='+encodeURIComponent(cursor));
  const labels={r2:'เก็บใน R2',member:'MY MMD',web:'เว็บไซต์',both:'เว็บไซต์ + MY MMD'};
- if(!cursor){app.className='';app.innerHTML='<h2>Curated Travel Models</h2><div class="travel-grid"></div><button class="btn" id="more">ดูเพิ่ม</button>'}
+ if(!cursor){app.className='';app.innerHTML='<h2>Curated Travel Models &amp; Extreme Models</h2><div class="travel-grid"></div><button class="btn" id="more">ดูเพิ่ม</button>'}
  const grid=$('.travel-grid');
  for(const row of data.items){
    const card=document.createElement('form');card.className='card travel-card';
    const choices=Object.entries(labels).map(([key,label])=>{
-     const blocked=(['web','both'].includes(key)&&!row.webReady)||(['member','both'].includes(key)&&(!row.memberReady||!row.photos.length));
+     const blocked=(['web','both'].includes(key)&&(!row.webReady||row.category==='extreme'))||(['member','both'].includes(key)&&(!row.memberReady||!row.photos.length));
      return '<option value="'+key+'" '+(row.channel===key?'selected ':'')+(blocked?'disabled':'')+'>'+label+'</option>';
    }).join('');
    card.innerHTML='<div class="travel-photo">'+(row.photos.length?'<img loading="lazy" alt="รูปผู้สมัคร">':'ไม่มีรูปที่ใช้ได้')+
@@ -982,6 +987,7 @@ async function travelView(cursor=''){
    const form=card.elements, msg=card.querySelector('[role=status]'), next=card.querySelector('[data-switch]');
    const save=card.querySelector('[type=submit]'), note=card.querySelector('[data-note]');
    form.per_rename.value=row.per_rename||'';
+   if(row.category==='extreme')card.querySelector('.travel-fields a').prepend('Extreme · ');
    let index=Math.max(0,row.photos.indexOf(row.asset));
    function showPhoto(){
      if(!row.photos.length)return;
@@ -990,7 +996,7 @@ async function travelView(cursor=''){
    }
    function sync(){
      const member=['both','member'].includes(form.channel.value);
-     card.querySelector('.travel-confirm').hidden=row.travel;
+     card.querySelector('.travel-confirm').hidden=row.travel||row.category==='extreme';
      card.querySelector('.travel-ref').hidden=!member||row.permission;
      const notes=[];
      if(member)notes.push('MY MMD ใช้รูปที่แสดง');
@@ -1006,10 +1012,10 @@ async function travelView(cursor=''){
      e.preventDefault();if(save.disabled)return;
      const d=new FormData(card),channel=d.get('channel');
      if(!channel){msg.textContent='เลือกช่องทางก่อนบันทึก';return}
-     if((channel!=='r2'||row.channel==='r2')&&!row.travel&&!d.has('travel')){msg.textContent='ยืนยันประเภท Travel ก่อน';return}
+     if((channel!=='r2'||row.channel==='r2')&&row.category!=='extreme'&&!row.travel&&!d.has('travel')){msg.textContent='ยืนยันประเภท Travel ก่อน';return}
      const member=['member','both'].includes(channel);
      if(member&&!row.permission&&!d.get('permission').trim()){msg.textContent='กรอกหลักฐานการอนุญาตก่อนบันทึก';return}
-     const body={id:row.id,model:row.model,version:row.version,confirm_travel:d.has('travel'),channel,asset:row.photos[index],permission:member?d.get('permission'):'',per_rename:d.get('per_rename')};
+     const body={id:row.id,model:row.model,version:row.version,category:row.category,confirm_travel:d.has('travel'),channel,asset:row.photos[index],permission:member?d.get('permission'):'',per_rename:d.get('per_rename')};
      for(const field of form)field.disabled=true;
      msg.textContent='กำลังบันทึก…';
      try{

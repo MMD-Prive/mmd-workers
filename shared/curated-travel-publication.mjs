@@ -10,8 +10,14 @@ export function curatedSource(p, id) {
 }
 
 export function travelCategory(p, category) {
+  const value = jobBoardCategory(p,category);
+  return value === "extreme" ? "other" : value;
+}
+
+export function jobBoardCategory(p, category) {
   const labels = [category, p.mmd_public_model_category, p.mmd_public_model_category_label]
     .filter(Boolean).map(v => String(v.name || v).trim().toLowerCase().replace(/[_ -]+/g," "));
+  if (labels.length && labels.every(v => /^(?:mmd |curated )?extreme(?: models?)?$/.test(v))) return "extreme";
   if (labels.some(v => !/^(?:mmd |curated )?travel(?: models?)?$/.test(v))) return "other";
   return labels.length ? "travel" : "unknown";
 }

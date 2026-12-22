@@ -1,4 +1,4 @@
-import { curatedSource, reviewedPhoto, travelCategory } from "../../shared/curated-travel-publication.mjs";
+import { curatedSource, reviewedPhoto, jobBoardCategory } from "../../shared/curated-travel-publication.mjs";
 const PREFIX = "/member/api/liff/profiles";
 const APPLICATIONS = "tblwUa8ySWln8OfaJ";
 const ASSETS = "tblEhg3dsFzPERpNQ";
@@ -85,8 +85,11 @@ async function loadProfiles(env) {
     if (linked.length !== 1 || linked[0] !== grant.canonical_model_id || !/^rec[a-zA-Z0-9]+$/.test(linked[0])) continue;
     if (payload.application_source === "job_board" || text(f[F.application]).startsWith("pma_jb_")) {
       const decision = payload.curated_travel_publication;
-      if (!curatedSource(payload, text(f[F.application])) || travelCategory(payload, f[F.category]) === "other" ||
-          decision?.travel !== true || decision.by !== "per" || decision.model !== linked[0] ||
+      const category = jobBoardCategory(payload, f[F.category]);
+      const approvedCategory = category === "extreme"
+        ? decision?.category === "extreme" && decision.travel === false && decision.channel === "member"
+        : category !== "other" && decision?.travel === true && (!decision.category || decision.category === "travel");
+      if (!curatedSource(payload, text(f[F.application])) || !approvedCategory || decision.by !== "per" || decision.model !== linked[0] ||
           !["member","both"].includes(decision.channel) || decision.at !== grant.approved_at ||
           payload.share_profile_consent !== true || payload.consent === false ||
           !(payload.consent === true || text(decision.member_permission_ref)) ||
@@ -94,7 +97,7 @@ async function loadProfiles(env) {
     } else if (payload.consent !== true || !/^pmua_[A-Za-z0-9]+$/.test(grant.asset_id)) continue;
     const name = text(f[F.name]); const key = slug(name);
     if (!name || !key) continue;
-    result.push({slug:key,name,application:text(f[F.application]),asset_id:grant.asset_id,payload});
+    result.push({slug:key,name,model:linked[0],application:text(f[F.application]),asset_id:grant.asset_id,payload});
   }
   // Duplicate working names never resolve to an arbitrary person's photo.
   return result.filter(p=>result.filter(other=>other.slug===p.slug).length===1);
@@ -112,4 +115,34 @@ async function loadAsset(env,profile) {
   const match = /^public-model\/v1\/\d{4}\/\d{2}\/\d{2}\/(pmu_[A-Za-z0-9]+)\/(pmu_ref_[A-Za-z0-9]+)\.(jpg|png|webp)$/.exec(key);
   if (!match || match[1] !== session || !uploads.some(upload=>upload.kind === "photo" && upload.upload_ref === match[2])) return null;
   return {key,type};
+}
+
+// Internal Curated adapter. Never project the private alias, application or R2 key.
+export async function jobBoardGallery(env, allowed, id = null) {
+  const denied = () => error("PROFILE_UNAVAILABLE",404);
+  const resolve = async () => {
+    const profiles = (await loadProfiles(env)).filter(p=>p.payload.application_source === "job_board");
+    const rows = [];
+    for (const profile of profiles) {
+      if ((id !== null && profile.model !== id) || profiles.filter(p=>p.model===profile.model).length !== 1) continue;
+      if (!await allowed(profile.model)) continue;
+      const asset = await loadAsset(env,profile);
+      if (!asset || !await env.PUBLIC_MODEL_UPLOADS_R2.head(asset.key)) continue;
+      rows.push({id:profile.model,name:profile.name,asset});
+      if (rows.length === 9) break;
+    }
+    return rows;
+  };
+  const rows = await resolve();
+  if (id === null) return rows.map(({id,name})=>({id,name}));
+  if (!rows.length) return denied();
+  const {asset} = rows[0];
+  const photo = await env.PUBLIC_MODEL_UPLOADS_R2.get(asset.key);
+  if (!photo || !photo.size || photo.size > 25*1024*1024) return denied();
+  const bytes = await photo.arrayBuffer();
+  const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),b=>b.toString(16).padStart(2,"0")).join("");
+  if (!asset.key.endsWith("-"+digest+"."+asset.key.split(".").pop())) return denied();
+  const [fresh] = await resolve();
+  if (fresh?.asset.key !== asset.key || fresh.asset.type !== asset.type) return denied();
+  return new Response(bytes,{headers:{...headers,"content-type":asset.type,"content-disposition":"inline"}});
 }
