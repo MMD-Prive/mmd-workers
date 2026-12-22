@@ -59,13 +59,14 @@ export function matchesDecision(d,item,source) {
 
 export async function shortlistGallery(env, allowed, id=null) {
   const bucket=env.PRIVATE_MODEL_MEDIA;
-  if (!bucket?.list || !env.JOB_BOARD_COMPCARDS?.get) return [];
+  const decisions=env.JOB_BOARD_COMPCARDS;
+  if (!bucket?.get || !decisions?.list || !decisions.get) return [];
   const rows=[], cache=new Map();
   let cursor;
   do {
-    const page=await bucket.list({prefix:decisionPrefix,cursor,limit:100});
+    const page=await decisions.list({prefix:decisionPrefix,cursor,limit:100});
     for (const {key} of page.objects) {
-      const file=await bucket.get(key);
+      const file=await decisions.get(key);
       const d=await file?.json();
       if (d?.state!=='approved' || !d.model || (id!==null && id!==d.model) ||
           key!==decisionKey(d.presentation,d.candidate)) continue;

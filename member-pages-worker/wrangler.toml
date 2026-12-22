@@ -114,10 +114,11 @@ bucket_name = "mmd-models"
 binding = "PRIVATE_MODEL_MEDIA"
 bucket_name = "mmd-private-model-media"
 
-# Revalidate shortlist consent and identity at read time. No writes from Member Pages.
-[[r2_buckets]]
-binding = "JOB_BOARD_COMPCARDS"
-bucket_name = "mmd-public-access-evidence"
+# Only the named reader is exposed. No Job Board storage binding.
+[[services]]
+binding = "APPROVED_SHORTLIST"
+service = "admin-worker"
+entrypoint = "ApprovedShortlist"
 
 # SĪGIL NOW is an independent member-only editorial store. Never attach a
 # custom public domain or enable r2.dev access. Every cover is Worker-gated.

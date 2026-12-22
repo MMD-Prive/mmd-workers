@@ -15,7 +15,7 @@ async function registryMatch(source, readModel) {
 }
 
 export async function shortlistReview(request,env,readModel) {
-  const bucket=env.PRIVATE_MODEL_MEDIA;
+  const bucket=env.PRIVATE_MODEL_MEDIA, decisions=env.JOB_BOARD_COMPCARDS;
   if (!bucket?.list || !env.JOB_BOARD_COMPCARDS?.get) return fail(503);
   const params=new URL(request.url).searchParams;
   if(request.method==='GET' && !params.has('photo')){
@@ -29,7 +29,7 @@ export async function shortlistReview(request,env,readModel) {
       for(const m of item.models){
         const source=await candidateSource(env,item,m.id);
         if(!source) continue;
-        const saved=await (await bucket.get(decisionKey(id,m.id)))?.json();
+        const saved=await (await decisions.get(decisionKey(id,m.id)))?.json();
         const verified=await registryMatch(source,readModel);
         items.push({presentation:id,revision:item.revision,candidate:m.id,name:source.name,
           fingerprint:source.fingerprint,linked:!!source.model,verified,photos:source.photos.map(p=>p.id),version:saved?.version||'',
@@ -43,7 +43,7 @@ export async function shortlistReview(request,env,readModel) {
   if(!body || ![body.presentation,body.candidate].every(v=>typeof v==='string'&&/^[a-f0-9]{32}$/.test(v)))return fail(400);
   const {presentation:id,candidate}=body;
   const key=decisionKey(id,candidate);
-  const previous=await bucket.get(key);
+  const previous=await decisions.get(key);
   const saved=await previous?.json();
   const item=await presentation(bucket,id);
   const source=await candidateSource(env,item,candidate);
@@ -66,9 +66,9 @@ export async function shortlistReview(request,env,readModel) {
       fingerprint:source.fingerprint,audience:'mmd_members',category:body.category,permission:body.permission.trim(),
       photo:photo.id,sourceHash:photo.sourceHash,previewHash:photo.preview.sha256});
   }
-  const written=await bucket.put(key,JSON.stringify(decision),{
+  const written=await decisions.put(key,JSON.stringify(decision),{
     onlyIf:previous?{etagMatches:previous.etag}:{etagDoesNotMatch:'*'},
     httpMetadata:{contentType:'application/json',cacheControl:'private, no-store'}});
-  if(!written || (await (await bucket.get(key))?.json())?.version!==decision.version) return fail();
+  if(!written || (await (await decisions.get(key))?.json())?.version!==decision.version) return fail();
   return reply({ok:true,version:decision.version,state:decision.state});
 }

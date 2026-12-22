@@ -1,3 +1,4 @@
+import {listApproved,readApprovedPhoto} from '../src/shortlist-reader.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -44,7 +45,8 @@ function setup(){
    decisions.set(key,JSON.parse(value));return {};
   }
  };
- const env={PRIVATE_MODEL_MEDIA:bucket,JOB_BOARD_COMPCARDS:{get:async key=>({json:async()=>sources.get(key)})},
+ const env={PRIVATE_MODEL_MEDIA:bucket,JOB_BOARD_COMPCARDS:{list:bucket.list,put:bucket.put,
+   get:async key=>key.startsWith(decisionPrefix)?bucket.get(key):({json:async()=>sources.get(key)})},
   AIRTABLE_BASE_ID:'test',AIRTABLE_API_KEY:'test',
   AIRTABLE_FETCH:async(url,init)=>{
    assert.equal(init.method,'GET');
@@ -143,6 +145,10 @@ for(const category of ['travel','extreme']) test(category+' through LINE member 
  const {env,save,source,decisions}=setup();
  source.identity=linked;
  assert.equal((await save({category})).status,200);
+ const admin={...env};
+ delete env.JOB_BOARD_COMPCARDS;
+ env.APPROVED_SHORTLIST={listApproved:id=>listApproved(admin,id),
+  readApprovedPhoto:(id,v)=>readApprovedPhoto(admin,id,v)};
  const bucket=env.PRIVATE_MODEL_MEDIA, original=bucket.list;
  bucket.list=options=>options.prefix==='new-model-production/v1/main-photo-releases/'?
   {objects:[],truncated:false}:original(options);
@@ -193,4 +199,23 @@ for(const category of ['travel','extreme']) test(category+' through LINE member 
   return data;
  };
  assert.equal((await call(photo)).status,404);
+});
+
+test('named reader returns only allowed fields and never accepts an R2 key or stale grant',async()=>{
+ const {env,source,save,decisions}=setup();
+ source.identity=linked;
+ const {version}=await (await save()).json();
+ const rows=await listApproved(env);
+ assert.equal(rows.length,1);
+ assert.deepEqual(Object.keys(rows[0]).sort(),['at','category','id','name','version']);
+ assert.equal(rows[0].id,model);
+ assert.equal(await readApprovedPhoto(env,model,'wrong'),null);
+ for (const invalid of ['../records/',decisionPrefix,{},[model],recordsPrefix+id+'.json']) {
+  assert.deepEqual(await listApproved(env,invalid),[]);
+  assert.equal(await readApprovedPhoto(env,invalid,version),null);
+ }
+ assert.equal(new TextDecoder().decode(await readApprovedPhoto(env,model,version)),'preview-1-2');
+ decisions.clear();
+ assert.equal(await readApprovedPhoto(env,model,version),null);
+ assert.deepEqual(await listApproved(env),[]);
 });

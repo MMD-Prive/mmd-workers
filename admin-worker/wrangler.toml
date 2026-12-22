@@ -3,7 +3,7 @@
 # Production deploy request: Kenji Admin gated rollout 2026-09-02
 
 name = "admin-worker"
-main = "src/admin-login-hero-worker.js"
+main = "src/admin-with-shortlist.js"
 keep_vars = true
 
 # Preserve the existing production namespace used by availability snapshots.
