@@ -45,7 +45,12 @@ function setup(){
   }
  };
  const env={PRIVATE_MODEL_MEDIA:bucket,JOB_BOARD_COMPCARDS:{get:async key=>({json:async()=>sources.get(key)})},
-  AIRTABLE_BASE_ID:'test',AIRTABLE_API_KEY:'test',AIRTABLE_HTTP:{fetch:async()=>Response.json({records:[]})}};
+  AIRTABLE_BASE_ID:'test',AIRTABLE_API_KEY:'test',
+  AIRTABLE_FETCH:async(url,init)=>{
+   assert.equal(init.method,'GET');
+   assert.ok(url.endsWith('/Models/'+model));
+   return Response.json({id:model,fields:{status:'active'}});
+  },AIRTABLE_HTTP:{fetch:async()=>Response.json({records:[]})}};
  const read=(query='',actor=owner)=>handle(new Request(url+query),env,actor);
  const save=async(fields={},actor=owner,site=origin)=>{
   const fingerprint=(await (await read()).json()).items[0]?.fingerprint;
@@ -54,7 +59,7 @@ function setup(){
     action:'approve',version:'',verified:true,...fields})}),env,actor);
  };
  const gallery=(allow=true,photo=null)=>jobBoardGallery(env,async key=>allow&&key===model,photo);
- return {read,save,gallery,decisions,previews,item,source:[...sources.values()][0]};
+ return {env,read,save,gallery,decisions,previews,item,source:[...sources.values()][0]};
 }
 test('17 candidates without hiring finalization, owner only and CSRF checked',async()=>{
  const {read,save,decisions}=setup();
@@ -119,4 +124,73 @@ test('an identity swap between preview and save requires a fresh owner review',a
  source.identity={...linked,verified_model_record_id:'rec00000000000000'};
  assert.equal((await save({fingerprint})).status,409);
  assert.equal(decisions.size,0);
+});
+
+test('admin rechecks the verified link in Models before approval, ignoring client model IDs',async()=>{
+ const {env,read,save,source,decisions}=setup();
+ source.identity=linked;
+ const row=(await (await read()).json()).items[0];
+ assert.ok(row.verified);
+ for(const record of [{id:'rec00000000000000',fields:{status:'active'}},{id:model,fields:{status:'blocked'}},null]){
+  env.AIRTABLE_FETCH=async()=>Response.json(record);
+  assert.equal((await save({model,fingerprint:row.fingerprint})).status,409);
+  assert.equal(decisions.size,0);
+ }
+});
+
+for(const category of ['travel','extreme']) test(category+' through LINE member API: list, detail, photo and revocation',async()=>{
+ const {handleMemberFlushDiscovery}=await import('../../member-pages-worker/src/member-flush-discovery.js');
+ const {env,save,source,decisions}=setup();
+ source.identity=linked;
+ assert.equal((await save({category})).status,200);
+ const bucket=env.PRIVATE_MODEL_MEDIA, original=bucket.list;
+ bucket.list=options=>options.prefix==='new-model-production/v1/main-photo-releases/'?
+  {objects:[],truncated:false}:original(options);
+ bucket.head=async()=>null;
+ const fields={status:'active',client_visibility_status:'approved',approved_client_visibility:'standard',
+  sales_layer:'public',access_folder:category,'MMD Public Category':category,
+  customer_discovery_policy_json:JSON.stringify({schema_version:'model_customer_discovery_v1',
+   require_verified_customer:true,blocked_member_refs:[],customer_tiers:['premium'],minimum_earned_points:50,
+   blocked_contacts:[{kind:'phone',ref:'a'.repeat(64)}]})};
+ env.AIRTABLE_HTTP={fetch:async req=>{
+  assert.equal(req.method,'GET');
+  assert.ok(req.url.endsWith('/Models/'+model));
+  return Response.json({id:model,fields});
+ }};
+ const viewer={memberRef:hash('member'),tiers:['premium'],earnedPoints:50,contactRefs:{phone:[]}};
+ let current=viewer;
+ const session={lineUserId:'U'+'1'.repeat(32),memberId:'member_1',memberExists:true};
+ const deps={readSession:async()=>session,verifyBinding:async()=>({ok:true,memberId:'member_1'}),
+  readEntitlement:async()=>({source_status:'verified',fail_closed:true,capability_state:{active:['public_member']}}),
+  buildViewer:async()=>current};
+ const base=origin+'/member/api/liff/flush-profiles';
+ const call=(suffix='',overrides={})=>handleMemberFlushDiscovery(new Request(base+suffix),env,{...deps,...overrides});
+ const photo='/'+model+'/photo';
+ assert.equal((await call('',{readSession:async()=>null})).status,401);
+ assert.equal((await call(photo,{verifyBinding:async()=>({ok:true,memberId:'other'})})).status,403);
+ assert.equal((await call(photo+'?tier=premium')).status,400);
+ const list=await (await call()).json();
+ assert.equal(list.items.length,1);
+ assert.equal(list.items[0].image_url,base.slice(origin.length)+photo+'?scope=public');
+ assert.ok(!JSON.stringify(list).includes('test evidence'));
+ assert.equal((await call('/'+model)).status,200);
+ assert.equal(await (await call(photo)).text(),'preview-1-2');
+ for(current of [{...viewer,tiers:['standard']},{...viewer,earnedPoints:49},{...viewer,contactRefs:{phone:['a'.repeat(64)]}}]){
+  assert.deepEqual((await (await call()).json()).items,[]);
+  assert.equal((await call(photo)).status,404);
+ }
+ current=viewer;
+ fields['MMD Public Category']=category==='travel'?'Extreme':'Travel';
+ assert.equal((await call(photo)).status,404);
+ fields['MMD Public Category']=category;
+ let checks=0;
+ assert.equal((await call(photo,{readSession:async()=>++checks===1?session:null})).status,401);
+ assert.equal(checks,2);
+ const originalGet=bucket.get;
+ bucket.get=async key=>{
+  const data=await originalGet(key);
+  if(key.includes('/previews/'))decisions.clear();
+  return data;
+ };
+ assert.equal((await call(photo)).status,404);
 });

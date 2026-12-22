@@ -4,7 +4,17 @@ const headers={'cache-control':'private, no-store','x-content-type-options':'nos
 const reply=(body,status=200)=>Response.json(body,{status,headers});
 const fail=(status=409)=>reply({ok:false},status);
 
-export async function shortlistReview(request,env) {
+// Resolve only an identity already verified by Job Board. No name or client ID fallback.
+async function registryMatch(source, readModel) {
+  if (!source.model) return false;
+  try {
+    const record=await readModel(source.model);
+    return record?.id===source.model && ['active','approved','live','available'].includes(
+      String(record.fields?.status||'').trim().toLowerCase());
+  } catch { return false; }
+}
+
+export async function shortlistReview(request,env,readModel) {
   const bucket=env.PRIVATE_MODEL_MEDIA;
   if (!bucket?.list || !env.JOB_BOARD_COMPCARDS?.get) return fail(503);
   const params=new URL(request.url).searchParams;
@@ -20,9 +30,10 @@ export async function shortlistReview(request,env) {
         const source=await candidateSource(env,item,m.id);
         if(!source) continue;
         const saved=await (await bucket.get(decisionKey(id,m.id)))?.json();
+        const verified=await registryMatch(source,readModel);
         items.push({presentation:id,revision:item.revision,candidate:m.id,name:source.name,
-          fingerprint:source.fingerprint,verified:!!source.model,photos:source.photos.map(p=>p.id),version:saved?.version||'',
-          category:saved?.category,photo:saved?.photo,state:matchesDecision(saved,item,source)?'approved':
+          fingerprint:source.fingerprint,linked:!!source.model,verified,photos:source.photos.map(p=>p.id),version:saved?.version||'',
+          category:saved?.category,photo:saved?.photo,state:verified&&matchesDecision(saved,item,source)?'approved':
             saved?.state==='withdrawn'?'withdrawn':saved?'pending':'new'});
       }
     }
@@ -46,9 +57,11 @@ export async function shortlistReview(request,env) {
   const decision={presentation:id,candidate,revision:item.revision,by:'per',at:new Date().toISOString(),version:crypto.randomUUID()};
   if(body.action==='withdraw' && previous) decision.state='withdrawn';
   else {
+    const verified=await registryMatch(source,readModel);
+    if(source.model && !verified) return fail();
     if(body.action!=='approve' || !['travel','extreme'].includes(body.category) ||
        typeof body.permission!=='string' || !body.permission.trim() || body.permission.length>160 ||
-       body.fingerprint!==source.fingerprint || body.verified!==!!source.model || !photo || !await checkedPreview(bucket,id,photo)) return fail();
+       body.fingerprint!==source.fingerprint || body.verified!==verified || !photo || !await checkedPreview(bucket,id,photo)) return fail();
     Object.assign(decision,{state:source.model?'approved':'pending',model:source.model,
       fingerprint:source.fingerprint,audience:'mmd_members',category:body.category,permission:body.permission.trim(),
       photo:photo.id,sourceHash:photo.sourceHash,previewHash:photo.preview.sha256});

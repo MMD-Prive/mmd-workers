@@ -72,8 +72,8 @@ export async function shortlistGallery(env, allowed, id=null) {
       if (!cache.has(d.presentation)) cache.set(d.presentation,await presentation(bucket,d.presentation));
       const item=cache.get(d.presentation);
       const source=await candidateSource(env,item,d.candidate);
-      if (!matchesDecision(d,item,source) || !source.name || !await allowed(d.model)) continue;
-      rows.push({id:d.model,name:source.name,key,version:d.version,photo:source.photos.find(p=>p.id===d.photo),presentation:item.id});
+      if (!matchesDecision(d,item,source) || !source.name || !await allowed(d.model,d.category)) continue;
+      rows.push({id:d.model,name:source.name,category:d.category,at:d.at,key,version:d.version,photo:source.photos.find(p=>p.id===d.photo),presentation:item.id});
     }
     cursor=page.truncated?page.cursor:null;
   } while(cursor);

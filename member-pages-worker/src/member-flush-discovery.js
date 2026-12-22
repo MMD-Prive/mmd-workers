@@ -1,3 +1,4 @@
+import { shortlistGallery, checkedPreview } from '../../shared/shortlist-publication.mjs';
 import { readEntitlementSnapshot } from '../../auth-worker/src/my-mmd-runtime-index.js';
 import { allowedCustomerModelFolders, inferCustomerModelFolder } from '../../sigil-booking-worker/src/customer-search-policy.js';
 import { visibilityRequirements } from '../../sigil-booking-worker/src/customer-discovery-policy.js';
@@ -64,7 +65,17 @@ export async function handleMemberFlushDiscovery(request, env, deps = {}) {
         if (photo) items.push(photo.item);
         if (items.length === 9) break;
       }
+      if (scope === 'public' && items.length < 9) {
+        const extra = await shortlistItems(env, access, deps);
+        for (const row of extra) {
+          if (!ids.includes(row.id) && !await privateBucket(env).head(RELEASES + row.id)) items.push(shortlistItem(row));
+          if (items.length === 9) break;
+        }
+      }
       return json({ ok: true, scope, items });
+    }
+    if (scope === 'public' && env.JOB_BOARD_COMPCARDS && !(await privateBucket(env).head(RELEASES + match[1]))) {
+      return await shortlistDetail(request, env, access, deps, match[1], !!match[2]);
     }
     const photo = await loadProof(env, scope, match[1], access, deps);
     if (!photo) return json({ ok: false, error: 'profile_unavailable' }, 404);
@@ -258,4 +269,38 @@ async function checkedBytes(env, photo) {
   }
   const bytes = await new Response(stored.body).arrayBuffer();
   return bytes.byteLength === photo.object.size && await sha256(bytes) === photo.object.sha256 ? bytes : null;
+}
+
+// Shortlist approval is independent of Flush. Never replace a failed Flush proof.
+async function shortlistItems(env, access, deps, id = null) {
+  if (!env.JOB_BOARD_COMPCARDS) return [];
+  const rows = await shortlistGallery(env, async (key, category) => {
+    if (!RECORD.test(key) || !access.folders.includes(category)) return false;
+    const model = await mediaRequest(env, env.AIRTABLE_TABLE_MODELS_ID || env.AIRTABLE_TABLE_MODELS || 'Models', '/' + key);
+    if (model?.id !== key || !approvedModel(model, 'public', category)) return false;
+    const registered = normal(model.fields['MMD Public Category']);
+    if (registered && registered !== category) return false;
+    return eligible(env, 'public', model, access, deps);
+  }, id);
+  return rows.filter(row => rows.filter(other => other.id === row.id).length === 1);
+}
+
+function shortlistItem(row) {
+  return { id: row.id, name: row.name, profile_url: '/my-mmd/profiles/' + row.id + '?scope=public',
+    image_url: BASE + '/' + row.id + '/photo?scope=public', first_visible_at: row.at };
+}
+
+async function shortlistDetail(request, env, access, deps, id, photo) {
+  const denied = () => json({ ok:false, error:'profile_unavailable' },404);
+  const [row] = await shortlistItems(env, access, deps, id);
+  if (!row) return denied();
+  if (!photo) return json({ok:true, scope:'public', item:shortlistItem(row)});
+  const bytes = await checkedPreview(privateBucket(env),row.presentation,row.photo);
+  if (!bytes) return denied();
+  const current = await readAccess(request,env,'public',deps);
+  if (current.identity !== access.identity || await privateBucket(env).head(RELEASES+id)) return denied();
+  const [fresh] = await shortlistItems(env,current,deps,id);
+  if (fresh?.key !== row.key || fresh.version !== row.version) return denied();
+  return new Response(bytes,{headers:{...HEADERS,'content-type':'image/webp',
+    'content-length':String(bytes.byteLength),'content-disposition':'inline'}});
 }

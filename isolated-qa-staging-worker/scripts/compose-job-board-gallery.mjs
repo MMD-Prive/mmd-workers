@@ -26,7 +26,17 @@ function access(env,viewer) {
       String(model.fields.catalog_visibility||'').toLowerCase()==='hidden' || !customerDiscoveryAllowed(model.fields,viewer))return null;
     return model;
   };
-  const job=id=>jobBoardGallery({...source,JOB_BOARD_COMPCARDS:source.PRIVATE_MODEL_MEDIA,PUBLIC_MODEL_UPLOADS_R2:source.PRIVATE_MODEL_MEDIA},async key=>!!await lookup(key),id);
+  const job=id=>jobBoardGallery({...source,JOB_BOARD_COMPCARDS:source.PRIVATE_MODEL_MEDIA,PUBLIC_MODEL_UPLOADS_R2:source.PRIVATE_MODEL_MEDIA},async (key,category)=>{
+    const model=await lookup(key);
+    if (!model) return false;
+    if (!category) return true;
+    const fields=model.fields;
+    const registered=String(fields['MMD Public Category']||'').trim().toLowerCase();
+    return (!registered || registered===category) &&
+      ['active','approved','live','available'].includes(String(fields.status||'').trim().toLowerCase()) &&
+      fields.client_visibility_status==='approved' && ['standard','featured'].includes(fields.approved_client_visibility) &&
+      (!fields.visibility_review_status || fields.visibility_review_status==='approved');
+  },id);
   return {source,lookup,job};
 }
 export async function listCuratedFlush(env,viewer){

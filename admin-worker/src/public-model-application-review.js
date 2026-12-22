@@ -130,7 +130,10 @@ async function handlePublicModelApplicationApi(request, env, actor, url, path, m
       const denied=enforceSameOrigin(request);
       if (denied) return denied;
     }
-    return shortlistReview(request,env);
+    return shortlistReview(request,env,async id=>{
+      const table=env.AIRTABLE_TABLE_MODELS_ID || env.AIRTABLE_TABLE_MODELS || 'Models';
+      return airtableRequest(env,airtableUrl(env,encodeURIComponent(table)+'/'+id).toString(),{method:'GET'});
+    });
   }
   if (path === API_PREFIX + "/curated-travel" && method === "GET") {
     if (!isPerOwner(actor)) return json({ok:false,error:"owner_required"},403);
@@ -1023,7 +1026,7 @@ async function shortlistCards(host,cursor=''){
    const [next,withdraw,save]=card.querySelectorAll('button'),status=card.querySelector('[role=status]');
    const form=card.elements;
    card.querySelector('strong').textContent=row.name;
-   card.querySelector('small').textContent=row.verified?'ยืนยันตัวตนแล้ว':'ยังไม่ผูก Models · ต้องยืนยันอีกครั้งหลังจับคู่';
+   card.querySelector('small').textContent=row.verified?'ตรวจทะเบียน Models แล้ว':row.linked?'ยังตรวจทะเบียน Models ไม่ผ่าน':'ยังไม่ผูก Models · ต้องยืนยันอีกครั้งหลังจับคู่';
    if(!row.verified)save.textContent='บันทึกรอตรวจตัวตน';
    form.category.value=row.category||'';
    let i=Math.max(0,row.photos.indexOf(row.photo));
