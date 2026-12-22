@@ -116,3 +116,54 @@ for (const category of ['travel','extreme']) {
   assert.deepEqual(await jobBoardGallery(env,async()=>true),[]);
  });
 }
+
+for(const category of ['travel','extreme']){
+ test(category+' rejects a successful write response when storage loses the member grant',async()=>{
+  const {env,save,f}=setup();
+  f[F.category]=category;
+  const original=env.AIRTABLE_FETCH;
+  let patches=0;
+  env.AIRTABLE_FETCH=async(url,init)=>{
+   const response=await original(url,init);
+   if(init.method==='PATCH'){
+    patches++;
+    const payload=JSON.parse(f[F.payloadJson]);
+    delete payload.mmd_member_profile;
+    f[F.payloadJson]=JSON.stringify(payload);
+   }
+   return response;
+  };
+  const response=await save('member',{permission:'verified',confirm_travel:false,category});
+  assert.equal(patches,1);
+  assert.equal(response.status,409);
+  assert.equal((await response.json()).error,'save_unverified');
+ });
+}
+test('reject category drift from Extreme to Travel before writing',async()=>{
+ const {save,f}=setup();
+ f[F.category]='travel';
+ const before=f[F.payloadJson];
+ assert.equal((await save('member',{permission:'verified',category:'extreme',confirm_travel:false})).status,409);
+ assert.equal(f[F.payloadJson],before);
+});
+
+test("owner UI accepts only verified saves for the selected publication",async()=>{
+ const page=origin+"/internal/admin/model-applications?view=curated-travel";
+ const html=await (await handle(new Request(page),{},owner)).text();
+ const js=html.split("<script>")[1].split("</script>")[0];
+ const apiFn=js.slice(js.indexOf("async function api("),js.indexOf("function statusClass("));
+ const verifyFn=js.slice(js.indexOf("function verifiedTravelSave("),js.indexOf("async function travelView("));
+ const check=new Function("fetch","body",apiFn+verifyFn+';return api("/test").then(result=>verifiedTravelSave(result,body))');
+ assert.match(js,/if\(!verifiedTravelSave\(result,body\)\)throw/);
+ for(const category of ["travel","extreme"]){
+  const {f,save}=setup();
+  f[F.category]=category;
+  const body={id,model,category,asset,version:"",channel:"member"};
+  const saved=await (await save("member",{category,confirm_travel:false,permission:"fixture"})).json();
+  assert.equal(await check(async()=>Response.json(saved),body),true);
+  assert.equal(await check(async()=>new Response("<html>Login</html>"),body),false);
+  for(const change of [{verified:false},{model:"other"},{asset:"other"},{channel:"web"},{version:""}]){
+   assert.equal(await check(async()=>Response.json({...saved,...change}),body),false);
+  }
+ }
+});
