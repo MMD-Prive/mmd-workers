@@ -16,7 +16,7 @@ test('injected code and client allow only LINE start and explicit recovery submi
   const endpoints = new Set([...built.presentation.matchAll(/"(\/(?:member\/)?api\/[^"]+)"/g)].map((m) => m[1]));
   assert.deepEqual([...endpoints].sort(), ['/api/member/app/membership', '/member/api/liff/private-membership/catalog', '/member/api/liff/public-membership/catalog', '/member/api/liff/renewal/offer', '/member/api/liff/start']);
   assert.ok(!/method:\s*'(PUT|PATCH|DELETE)'/.test(built.client));
-  assert.equal([...built.client.matchAll(/method:\s*'POST'/g)].length, 2, 'only LINE start and recovery are POSTs');
+  assert.equal([...built.client.matchAll(/method:\s*'POST'/g)].length, 3, 'only LINE start, recovery evidence and recovery OTP are POSTs');
   assert.ok(!/\bQA\b/.test(built.client), 'no QA copy in the Production client');
 });
 
@@ -126,7 +126,8 @@ async function client({ recovery, catalog = { ok: true, packages: [{ package_cod
         if (u === '/member/api/liff/start') { const s = startResponses ? startResponses.shift() : start; return new Response(JSON.stringify(s.body), { status: s.status }) }
         if (u === '/member/api/liff/recovery') {
           assert.equal(init.credentials, 'same-origin');
-          return new Response(JSON.stringify(recovery.body), { status: recovery.status });
+          const reply = Array.isArray(recovery) ? recovery.shift() : recovery;
+          return new Response(JSON.stringify(reply.body), { status: reply.status });
         }
         const reads = { '/member/api/liff/private-membership/catalog': privateCatalog, '/member/api/liff/renewal/offer': offer, '/api/member/app/membership': membership };
         if (reads[u]) { assert.equal(init.method, 'GET'); return new Response(JSON.stringify(reads[u].body), { status: reads[u].status }) }
@@ -456,4 +457,18 @@ test('alternate LINE entry only copies a clean same-environment Status22 URL', a
     assert.deepEqual(c.calls.map(x=>x[1]),['/member/api/liff/start']);
     assert.deepEqual(c.liffCalls.map(x=>x[0]),['init']);
   }
+});
+
+test('Status22 only requests a code on click and waits for owner review after verification', async () => {
+  const ref='IMR-'+'A'.repeat(20);
+  const c=await client({mode:'status',start:pendingStart({...pending,identity_recovery:{state:'review_required',merge_request_id:ref,email_otp:true}}),
+    recovery:[pendingStart({state:'code_sent'}),pendingStart({state:'owner_review'})]});
+  assert.equal(c.calls.length,1);
+  await c.click('ขอรหัสทางอีเมลเดิม');
+  assert.deepEqual(c.calls[1],['POST',recoveryUrl,{op:'send',merge_request_id:ref}]);
+  c.$('input[autocomplete="one-time-code"]').value='001234';
+  await c.click('ยืนยันรหัส');
+  assert.deepEqual(c.calls[2],['POST',recoveryUrl,{op:'verify',merge_request_id:ref,code:'001234'}]);
+  assert.match(c.$('#signup-plans').textContent,/รอผู้ดูแลตรวจเจ้าของบัญชี/);
+  assert.equal(c.calls.length,3);
 });
