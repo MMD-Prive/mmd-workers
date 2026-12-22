@@ -37,6 +37,7 @@ async function scenario(t, mode) {
     Client:[mode==="foreignCredit"?other:client],member_id:mode==="wrongMember"?"other":mid,
     "Original Amount THB":80,"Available Amount THB":80,"Verified Amount THB":80,
     Status:"available","Verification Source":"payment_authority","Verification Status":mode==="unverified"?"pending":"verified"}}];
+  if(mode==="duplicateCredit") credits.push(credits[0]);
   const calls=[];
   const read=async(input,init)=>{
     const r=new Request(input,init);
@@ -69,8 +70,8 @@ async function scenario(t, mode) {
     AIRTABLE_BASE_ID:"fixture-base",AIRTABLE_API_KEY:"fixture-only",AIRTABLE_HTTP:{fetch:read},
     LIFF_SESSION_SECRET:"s".repeat(40),
     LIFF_IDENTITY_KV:{get:async key=>key.startsWith("liff:session:")?
-      {line_user_id:uid,member_id:mid,member_exists:true,expires_at:Date.now()+60000,member_profile:{tier:level}}:
-      {state:mode==="recovery"?"review_required":"reconciled"}},
+      {line_user_id:uid,member_id:mode==="missing"?"":mid,member_exists:mode!=="unlinked",read_grace_only:mode==="graceRead",expires_at:Date.now()+60000,member_profile:{tier:level}}:
+      {state:mode==="recovery"?"review_required":mode==="blockedRecovery"?"blocked":"reconciled"}},
     MEMBER_STATUS_RESOLVER_SECRET:"x".repeat(40),
     MEMBER_STATUS_RESOLVER:{fetch:async()=>Response.json({ok:true,data:{member_exists:true,
       member_id:mode==="missing"?"":mid,profile:{display_name:"Demo"},entitlement_snapshot:snapshot}})},
@@ -101,15 +102,36 @@ for(const mode of ["ambiguous","mismatch","missing","blocked"])test("No extra re
   assert.ok(!calls.some(([,x])=>["Sessions","tblKvhl2zZm9yYBmT","tbl5dfnwjUFMLbnWL"].includes(x)));
   assert.doesNotMatch(reply,/80 บาท|133 แต้ม|รายการที่ยืนยันล่าสุด/);
 });
-for(const mode of ["foreignCredit","wrongMember","down","timeout","unverified"])test("Wallet fails closed independently / "+mode,async t=>{
+for (const mode of ["mismatch","missing","ambiguous","recovery","blockedRecovery","unlinked","graceRead"]) {
+  test("MY MMD requires a reconciled member and one matching owner / "+mode, async t => {
+    const {env,calls}=await scenario(t,mode);
+    calls.length=0;
+    const response=await handleMemberClientCredits(req("credits"),env);
+    const wallet=await response.json();
+    assert.equal(wallet.state,"checking");
+    assert.equal(wallet.balance,null);
+    assert.deepEqual(wallet.items,[]);
+    const points=await prepareMyMmdLifetimePointsContext(req("points"),env);
+    assert.equal(points.confirmedBalance,undefined);
+    assert.ok(!calls.some(([,table])=>["tblKvhl2zZm9yYBmT","tbl5dfnwjUFMLbnWL"].includes(table)));
+  });
+}
+
+test("A Wallet read never loads the Points or payment ledger", async t => {
+  const {env,calls}=await scenario(t,"standard");
+  calls.length=0;
+  const wallet=await (await handleMemberClientCredits(req("credits"),env)).json();
+  assert.equal(wallet.balance.available,80);
+  assert.deepEqual(calls.map(([,table])=>table).sort(),["tblgWc5VRon5o8Mhk","tblVv58TCbwh5j1fS","tblKvhl2zZm9yYBmT"].sort());
+});
+
+for(const mode of ["foreignCredit","wrongMember","down","timeout","unverified","duplicateCredit"])test("Wallet fails closed independently / "+mode,async t=>{
   const {truth,reply,env}=await scenario(t,mode);
   assert.equal(truth.points.active_points,133);
   assert.match(reply,/Wallet รอตรวจสอบ/);
-  if (mode!=="timeout") {
-    const response=await handleMemberClientCredits(req("credits"),env);
-    assert.equal(response.status,503);
-    assert.equal((await response.json()).balance,null);
-  }
+  const response=await handleMemberClientCredits(req("credits"),env);
+  assert.equal(response.status,503);
+  assert.equal((await response.json()).balance,null);
 });
 for(const mode of ["wrongProof","duplicate","wrongAmount","reversed"])test("Pending is isolated from spend / "+mode,async t=>{
   const {truth}=await scenario(t,mode);

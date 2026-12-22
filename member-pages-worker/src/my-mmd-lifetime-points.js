@@ -45,8 +45,44 @@ export async function prepareMyMmdLifetimePointsContext(request, env = {}) {
   if (!(request instanceof Request) || request.method !== "GET" || !isMyMmdLifetimePointsPath(request)) return null;
   try {
     const session = await readMemberAppSession(request, env);
-    return await readMyMmdVerifiedPointsContext(env, session);
+    return await readMyMmdVerifiedPointsContext(env, session && { ...session, strictIdentity: true });
   } catch { return { state: "checking", pointsRecoveryPending: true }; }
+}
+
+// Server-internal only. Resolve the owner before reading either ledger.
+// History may be shown during review, but balances always require reconciliation.
+export async function resolveActivityOwner(env, session, allowPendingHistory = false) {
+  const unavailable = { state: "checking", recoveryState: "review_required", pointsRecoveryPending: true };
+  if (session?.memberExists === false || session?.readGraceOnly === true) return unavailable;
+  if (!env.AIRTABLE_API_KEY || !env.AIRTABLE_BASE_ID || !session?.memberId || !/^U[0-9a-f]{32}$/i.test(session?.lineUserId || "")) return unavailable;
+  // Allow a validated preload on a cache miss without writing during a status read.
+  const store = env.LIFF_IDENTITY_KV;
+  const readOnly = { ...env, LIFF_IDENTITY_KV: store?.get ? { get: store.get.bind(store) } : null };
+  const recoveryStatus = await readMemberHistoryRecoveryStatus(readOnly, session.lineUserId, {
+    readPreloadOnMiss: session.strictIdentity === true, memberId: session.memberId,
+  });
+  const recoveryState = normalizeToken(recoveryStatus?.state);
+  const pending = recoveryState !== "reconciled" && recoveryState !== "blocked";
+  if (pending && !allowPendingHistory) {
+    return { state: "checking", recoveryState, pointsRecoveryPending: true };
+  }
+  if (recoveryState === "blocked") {
+    return { state: "blocked", recoveryState, pointsRecoveryPending: false };
+  }
+
+  const member = await resolveMember(env, session.memberId);
+  if (!member) return unavailable;
+  const clients = await airtableList(env, env.AIRTABLE_TABLE_CLIENTS || "tblVv58TCbwh5j1fS", {
+    filterByFormula: `{line_user_id}=${formulaString(session.lineUserId)}`, maxRecords: 3,
+  });
+  if (clients.length !== 1 || clean(clients[0]?.fields?.line_user_id) !== session.lineUserId) {
+    return { ...unavailable, reason: clients.length > 1 ? "canonical_client_ambiguous" : "canonical_client_unresolved" };
+  }
+  const clientId = clean(clients[0]?.id);
+  if (!/^rec[A-Za-z0-9]+$/.test(clientId) || member.clientIds.length !== 1 || member.clientIds[0] !== clientId) {
+    return { ...unavailable, reason: "member_client_mismatch" };
+  }
+  return { state: "linked", clientId, member, pending, recoveryState };
 }
 
 // Internal callers must supply identity from the canonical resolver, never a
@@ -54,32 +90,11 @@ export async function prepareMyMmdLifetimePointsContext(request, env = {}) {
 // contract; new payment-backed awards still require verified payment truth.
 export async function readMyMmdVerifiedPointsContext(env = {}, session = {}, onVerifiedOwner) {
   const unavailable = { state: "checking", recoveryState: "review_required", pointsRecoveryPending: true };
-  if (!env.AIRTABLE_API_KEY || !env.AIRTABLE_BASE_ID || !session?.memberId || !/^U[0-9a-f]{32}$/i.test(session?.lineUserId || "")) return unavailable;
   try {
-    const recoveryStatus = await readMemberHistoryRecoveryStatus(env, session.lineUserId, {
-      readPreloadOnMiss: session.strictIdentity === true, memberId: session.memberId,
-    });
-    const recoveryState = normalizeToken(recoveryStatus?.state);
-    const pending = ["checking", "in_progress", "review_required"].includes(recoveryState);
-    if (pending && !onVerifiedOwner) {
-      return { state: "checking", recoveryState, pointsRecoveryPending: true };
-    }
-    if (recoveryState === "blocked") {
-      return { state: "blocked", recoveryState, pointsRecoveryPending: false };
-    }
-
-    const member = await resolveMember(env, session.memberId);
-    if (!member) return unavailable;
-    const clients = await airtableList(env, env.AIRTABLE_TABLE_CLIENTS || "tblVv58TCbwh5j1fS", {
-      filterByFormula: `{line_user_id}=${formulaString(session.lineUserId)}`, maxRecords: 3,
-    });
-    if (clients.length !== 1 || clean(clients[0]?.fields?.line_user_id) !== session.lineUserId) {
-      return { ...unavailable, reason: "canonical_client_unresolved" };
-    }
-    const clientId = clean(clients[0]?.id);
-    if (!/^rec[A-Za-z0-9]+$/.test(clientId) || member.clientIds.length !== 1 || member.clientIds[0] !== clientId) {
-      return { ...unavailable, reason: "member_client_mismatch" };
-    }
+    const owner = await resolveActivityOwner(env, session, Boolean(onVerifiedOwner));
+    if (owner.reason === "canonical_client_ambiguous") return { ...unavailable, reason: "canonical_client_unresolved" };
+    if (owner.state !== "linked") return owner;
+    const { member, clientId, pending, recoveryState } = owner;
     const formula = pointsFormula(member.memberId);
     if (!formula) return unavailable;
     // Keep the verified client identifier internal.
@@ -139,7 +154,7 @@ export async function readMyMmdVerifiedPointsContext(env = {}, session = {}, onV
       sourceVerified: true,
       serviceSpendVerified,
       serviceSpend365Thb,
-      recoveryState: normalizeToken(recoveryStatus?.state) || null,
+      recoveryState,
       pointsRecoveryPending: false,
     };
   } catch (error) {

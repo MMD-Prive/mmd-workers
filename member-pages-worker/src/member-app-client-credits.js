@@ -1,8 +1,8 @@
+import { readMemberAppSession } from "./member-app-api.js";
+import { resolveActivityOwner } from "./my-mmd-lifetime-points.js";
+
 const AIRTABLE_API = "https://api.airtable.com/v0";
-const DEFAULT_BASE_ID = "appsV1ILPRfIjkaYg";
-const CLIENTS_TABLE = "tblVv58TCbwh5j1fS";
 const CLIENT_CREDITS_TABLE = "tblKvhl2zZm9yYBmT";
-const SESSION_COOKIE = "__Host-mmd_liff_session";
 const ROUTE = "/api/member/app/credits";
 const ACTIVE_STATUSES = new Set(["available", "partially_used"]);
 const VERIFIED_CREDIT_STATUS = "verified";
@@ -28,42 +28,12 @@ function asNumber(value) {
 function response(payload, status = 200) {
   return Response.json(payload, { status, headers: { "cache-control": "no-store", "x-mmd-member-app-api": "v1" } });
 }
-function cookieValue(request, name) {
-  const raw = String(request.headers.get("cookie") || "");
-  for (const part of raw.split(";")) {
-    const index = part.indexOf("=");
-    if (index < 0) continue;
-    if (part.slice(0, index).trim() === name) return part.slice(index + 1).trim();
-  }
-  return "";
-}
-async function hmacHex(secret, value) {
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const digest = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value));
-  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-async function readVerifiedSession(request, env = {}) {
-  const token = cookieValue(request, SESSION_COOKIE);
-  const secret = clean(env.LIFF_SESSION_SECRET, 1000);
-  const store = env.LIFF_IDENTITY_KV;
-  if (!token || secret.length < 32 || !store?.get) return null;
-  try {
-    const hash = await hmacHex(secret, `session:${token}`);
-    const session = await store.get(`liff:session:${hash}`, "json");
-    if (!session || Number(session.expires_at || 0) <= Date.now()) return null;
-    const lineUserId = clean(session.line_user_id, 160);
-    if (!/^U[a-f0-9]{32}$/i.test(lineUserId)) return null;
-    return { lineUserId, memberId: clean(session.member_id, 160) };
-  } catch {
-    return null;
-  }
-}
 function formulaString(value) {
   return `'${String(value || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
 }
 async function fetchAirtablePage(env, tableId, query = {}, signal) {
   const token = clean(env.AIRTABLE_API_KEY || env.AIRTABLE_TOKEN, 1000);
-  const baseId = clean(env.AIRTABLE_BASE_ID, 40) || DEFAULT_BASE_ID;
+  const baseId = clean(env.AIRTABLE_BASE_ID, 40);
   if (!token || !baseId) throw new Error("AIRTABLE_CONFIG_MISSING");
   const url = new URL(`${AIRTABLE_API}/${encodeURIComponent(baseId)}/${encodeURIComponent(tableId)}`);
   for (const [key, value] of Object.entries(query)) {
@@ -93,13 +63,6 @@ async function listAirtable(env, tableId, query = {}, signal) {
     offset = clean(payload.offset, 300);
   } while (offset);
   return records;
-}
-async function resolveCanonicalClient(env, lineUserId) {
-  const records = await listAirtable(env, CLIENTS_TABLE, { pageSize: 3, filterByFormula: `{line_user_id}=${formulaString(lineUserId)}` });
-  if (records.length !== 1) return { state: records.length === 0 ? "unresolved" : "ambiguous", clientId: null };
-  if (clean(records[0]?.fields?.line_user_id) !== lineUserId) return { state: "unresolved", clientId: null };
-  const clientId = clean(records[0]?.id, 40);
-  return /^rec[A-Za-z0-9]{14}$/.test(clientId) ? { state: "resolved", clientId } : { state: "unresolved", clientId: null };
 }
 function creditFields(record) {
   return record?.fields && typeof record.fields === "object" ? record.fields : {};
@@ -249,10 +212,9 @@ async function readCredits(env, clientId, { memberId, signal } = {}) {
   return credits;
 }
 
-// One deadline for all pages. Only the balance may cross the service boundary.
-export async function readVerifiedWalletBalance(env, clientId, memberId) {
-  const unavailable = {status: "unavailable"};
-  if (!env.AIRTABLE_BASE_ID || !memberId || !/^rec[A-Za-z0-9]{14}$/.test(clientId)) return unavailable;
+// Apply the same deadline and currency precision to both views.
+async function readOwnerCredits(env, clientId, memberId) {
+  if (!env.AIRTABLE_BASE_ID || !memberId || !/^rec[A-Za-z0-9]{14}$/.test(clientId)) throw Error("CREDIT_OWNER");
   const controller = new AbortController();
   let timer;
   try {
@@ -261,14 +223,22 @@ export async function readVerifiedWalletBalance(env, clientId, memberId) {
     });
     const result = await Promise.race([readCredits(env, clientId, {memberId, signal:controller.signal}), deadline]);
     const thb = result?.availableBalanceThb;
-    if (!Number.isFinite(thb) || thb < 0 || !Number.isSafeInteger(Math.round(thb * 100))) return unavailable;
-    return {status: "verified", authority: "verified_client_credits_v1", available_thb: Math.round(thb * 100) / 100};
-  } catch {
-    return unavailable;
+    if (!Number.isFinite(thb) || thb < 0 || !Number.isSafeInteger(Math.round(thb * 100))) throw Error("CREDIT_REVIEW");
+    return { ...result, availableBalanceThb: Math.round(thb * 100) / 100 };
   } finally {
     clearTimeout(timer);
   }
 }
+// Kenji receives only the total, never the ledger or account identifiers.
+export async function readVerifiedWalletBalance(env, clientId, memberId) {
+  try {
+    const credits = await readOwnerCredits(env, clientId, memberId);
+    return {status: "verified", authority: "verified_client_credits_v1", available_thb: credits.availableBalanceThb};
+  } catch {
+    return {status: "unavailable"};
+  }
+}
+
 export function isMemberClientCreditsRequest(request) {
   try {
     const path = new URL(request.url).pathname;
@@ -279,14 +249,14 @@ export function isMemberClientCreditsRequest(request) {
 }
 export async function handleMemberClientCredits(request, env = {}) {
   if (request.method !== "GET") return response({ ok: false, error: { code: "METHOD_NOT_ALLOWED", message: "GET required." } }, 405);
-  const session = await readVerifiedSession(request, env);
+  const session = await readMemberAppSession(request, env);
   if (!session) return response({ ok: false, error: { code: "MEMBER_SESSION_REQUIRED", message: "Verified member session required." } }, 401);
   try {
-    const client = await resolveCanonicalClient(env, session.lineUserId);
-    if (client.state !== "resolved") {
-      return response({ state: "checking", balance: null, items: [], error: { code: client.state === "ambiguous" ? "CLIENT_IDENTITY_AMBIGUOUS" : "CLIENT_IDENTITY_UNRESOLVED" } }, 503);
+    const client = await resolveActivityOwner(env, { ...session, strictIdentity: true });
+    if (client.state !== "linked" || client.pending) {
+      return response({ state: "checking", balance: null, items: [], error: { code: client.reason === "canonical_client_ambiguous" ? "CLIENT_IDENTITY_AMBIGUOUS" : "CLIENT_IDENTITY_UNRESOLVED" } }, 503);
     }
-    const credits = await readCredits(env, client.clientId, {memberId: session.memberId});
+    const credits = await readOwnerCredits(env, client.clientId, client.member.memberId);
     return response({
       state: "resolved",
       verificationState: "verified_only",
