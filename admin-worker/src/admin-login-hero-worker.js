@@ -1,4 +1,3 @@
-export {ApprovedShortlist} from './admin-with-shortlist.js';
 import { drainModelCompletionOwner } from "./model-completion-notification.js";
 import { drainTravelNotices } from "./model-travel-notification.js";
 import { PUBLIC_REQUEST_PATH, readCreateJobPublicRequest } from './create-job-public-request.js';

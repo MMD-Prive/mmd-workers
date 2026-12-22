@@ -1,0 +1,14 @@
+name = "my-mmd-shortlist-reader"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+workers_dev = false
+preview_urls = false
+
+# Private RPC only. No routes, default HTTP export or storage mutation methods.
+[[r2_buckets]]
+binding = "PRIVATE_MODEL_MEDIA"
+bucket_name = "mmd-private-model-media"
+
+[[r2_buckets]]
+binding = "JOB_BOARD_COMPCARDS"
+bucket_name = "mmd-public-access-evidence"

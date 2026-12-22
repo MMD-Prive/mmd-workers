@@ -117,7 +117,7 @@ bucket_name = "mmd-private-model-media"
 # Only the named reader is exposed. No Job Board storage binding.
 [[services]]
 binding = "APPROVED_SHORTLIST"
-service = "admin-worker"
+service = "my-mmd-shortlist-reader"
 entrypoint = "ApprovedShortlist"
 
 # SĪGIL NOW is an independent member-only editorial store. Never attach a

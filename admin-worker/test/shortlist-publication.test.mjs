@@ -1,4 +1,4 @@
-import {listApproved,readApprovedPhoto} from '../src/shortlist-reader.js';
+import {listApproved,readApprovedPhoto} from '../../shortlist-reader-worker/src/shortlist-reader.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
