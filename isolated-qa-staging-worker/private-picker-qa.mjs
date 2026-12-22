@@ -2,6 +2,23 @@ import {stageAccess} from './staging-access.mjs';
 const script=String.raw`(()=>{
 const q=new URLSearchParams(location.search);
 if(q.get('world')!=='sigil'||q.get('server')!=='1')return;
+let scope='', shelf='';
+const fav=new Set(),cart=new Set();
+function savedActions(owner,rows){
+ scope=owner?'sigil-picker:'+owner:'';
+ for(const [key,set] of [['fav',fav],['cart',cart]]){
+  set.clear();
+  if(!scope)continue;
+  try{
+   const ids=JSON.parse(sessionStorage.getItem(scope+':'+key));
+   if(Array.isArray(ids))for(const row of rows)if(ids.includes(row.id))set.add(row.id);
+  }catch{}
+ }
+}
+function toggleSaved(key,set,id){
+ if(set.has(id))set.delete(id);else set.add(id);
+ try{if(scope)sessionStorage.setItem(scope+':'+key,JSON.stringify([...set]))}catch{}
+}
 let group='all',items,chosen='',query='';
 const norm=s=>s.toUpperCase().replace(/[\s-]/g,'');
 function openPhotos(rows,start){
@@ -84,13 +101,25 @@ function mount(){
  if(!items){panel.textContent='ยังโหลดโปรไฟล์ไม่ได้';return}
  if(!chosen&&items.some(x=>x.id===rank.value))chosen=rank.value;
  rank.value=chosen;state.booking.rank1=chosen;
- panel.innerHTML='<input type="search" aria-label="ค้นหารหัส" placeholder="ค้นหารหัส เช่น B-01"><div class="qgroups"></div><p role="status"></p><div class="qgrid"></div>';
+ panel.innerHTML='<input type="search" aria-label="ค้นหารหัส" placeholder="ค้นหารหัส เช่น B-01"><div class="qgroups"></div><div class="qgroups saved"><button type="button"></button><button type="button"></button></div><p role="status"></p><div class="qgrid"></div>';
  const search=panel.querySelector('input');search.value=query;
  const status=panel.querySelector('p'),cards=panel.querySelector('.qgrid');
+ const [favorites,basket]=panel.querySelectorAll('.saved button');
+ function switchShelf(key){
+  shelf=shelf===key?'':key;group='all';search.value=query='';paint();
+ }
+ favorites.onclick=()=>switchShelf('fav');
+ basket.onclick=()=>switchShelf('cart');
  function paint(){
- const shown=items.filter(x=>(group==='all'||x.group===group)&&norm(x.id).includes(norm(query)));
+ favorites.textContent='♡ รายการโปรด · '+fav.size;
+ basket.textContent='ตะกร้า · '+cart.size;
+ favorites.setAttribute('aria-pressed',String(shelf==='fav'));
+ basket.setAttribute('aria-pressed',String(shelf==='cart'));
+ const list=shelf==='fav'?fav:shelf==='cart'?cart:null;
+ const shown=items.filter(x=>(!list||list.has(x.id))&&(group==='all'||x.group===group)&&norm(x.id).includes(norm(query)));
  status.textContent=shown.length+' โปรไฟล์ · กรุงเทพฯ'+(chosen?' · เลือก '+chosen+' แล้ว':'');
- panel.querySelectorAll('.qgroups button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.group===group)));
+ panel.querySelectorAll('[data-group]').forEach(b=>b.setAttribute('aria-pressed',String(!shelf&&b.dataset.group===group)));
+ if(!shown.length)status.textContent=query?'ไม่พบรหัสนี้':shelf==='cart'?'ตะกร้าว่าง':shelf==='fav'?'ยังไม่มีรายการโปรด':'ไม่พบโปรไฟล์';
  cards.replaceChildren();
  for(const x of shown){
  const tile=document.createElement('div'),photo=document.createElement('button'),b=document.createElement('button');
@@ -98,16 +127,32 @@ function mount(){
  b.setAttribute('aria-pressed',String(x.id===chosen));b.setAttribute('aria-label',[x.id,x.group,x.tier].join(' '));
  photo.innerHTML='<img alt="" draggable="false"><span></span>';b.innerHTML='<strong></strong><small></small>';
  photo.querySelector('img').src=x.thumb;photo.querySelector('span').textContent=x.group;b.querySelector('strong').textContent=x.id;b.querySelector('small').textContent=x.tier+" · เลือก";
- b.onclick=()=>{if(chosen!==x.id)state.booking.activity=x.group==='VIP'?'VIP':'PN';chosen=x.id;rank.value=chosen;state.booking.rank1=chosen;paint();cards.querySelector('[aria-pressed=true]')?.focus({preventScroll:true})};cards.append(tile)
+ b.onclick=()=>{if(chosen!==x.id)state.booking.activity=x.group==='VIP'?'VIP':'PN';chosen=x.id;rank.value=chosen;state.booking.rank1=chosen;paint();cards.querySelector('button:not(.save)[aria-pressed=true]')?.focus({preventScroll:true})};
+ for(const [key,set,off,on] of [['fav',fav,'♡ Fav','♥ Fav'],['cart',cart,'Add to cart','✓ ในตะกร้า']]){
+  const action=document.createElement('button');
+  action.type='button';action.className='save';
+  action.textContent=set.has(x.id)?on:off;
+  action.setAttribute('aria-label',(set.has(x.id)?(key==='cart'?'นำออกจากตะกร้า':'เลิก Fav'):off)+' '+x.id);
+  action.setAttribute('aria-pressed',String(set.has(x.id)));
+  action.onclick=()=>{
+   toggleSaved(key,set,x.id);
+   paint();
+   const focus=[...cards.querySelectorAll('.save')].find(el=>el.dataset.key===key+x.id);
+   (focus||(key==='cart'?basket:favorites)).focus({preventScroll:true});
+  };
+  action.dataset.key=key+x.id;
+  tile.append(action);
+ }
+ cards.append(tile)
  }}
- for(const key of ['all','VIP','PN']){const b=document.createElement('button');b.type='button';b.dataset.group=key;b.textContent=(key==='all'?'ทั้งหมด':key)+' '+items.filter(x=>key==='all'||x.group===key).length;b.onclick=()=>{group=key;paint()};panel.querySelector('.qgroups').append(b)}
+ for(const key of ['all','VIP','PN']){const b=document.createElement('button');b.type='button';b.dataset.group=key;b.textContent=(key==='all'?'ทั้งหมด':key)+' '+items.filter(x=>key==='all'||x.group===key).length;b.onclick=()=>{group=key;shelf='';paint()};panel.querySelector('.qgroups').append(b)}
  search.oninput=()=>{query=search.value;paint()};search.onkeydown=e=>{if(e.key==='Enter')e.preventDefault()};paint()
  }
  if(items)return show();
- fetch('/booking-test/api/private-profiles',{cache:'no-store',credentials:'same-origin',headers:{'X-Booking-View':'sigil'}}).then(r=>r.ok?r.json():null).then(data=>{if(Array.isArray(data)&&data.length===13)items=data;show()}).catch(()=>{panel.textContent='ยังโหลดโปรไฟล์ไม่ได้'});
+ fetch('/booking-test/api/private-profiles',{cache:'no-store',credentials:'same-origin',headers:{'X-Booking-View':'sigil'}}).then(r=>r.ok?r.json().then(rows=>{savedActions(r.headers.get("X-Picker-Scope"),rows);return rows}):null).then(data=>{if(Array.isArray(data)&&data.length===13)items=data;show()}).catch(()=>{panel.textContent='ยังโหลดโปรไฟล์ไม่ได้'});
 }
 new MutationObserver(mount).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['hidden','inert']});mount()
-})();`,style=".qa-private-choice{margin:12px 0;color:#f6ebd5}.qa-private-choice input{width:100%;box-sizing:border-box}.qa-private-choice .qgroups{display:flex;gap:6px;margin:12px 0}.qa-private-choice button{color:inherit;background:#1a1613;border:1px solid #483c30;border-radius:10px;font:inherit;cursor:pointer;min-width:0}.qa-private-choice .qgroups button{flex:1;font-size:14px;padding:10px 0}.qa-private-choice .qgroups button[aria-pressed=true]{background:#d6bd88;color:#16110d}.qa-private-choice p{font-size:13px;color:#d6bd88;margin:14px 0}.qa-private-choice .qgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 7px}.qa-private-choice .qgrid button{position:relative;overflow:hidden;padding:0 0 7px;text-align:center}.qa-private-choice .qgrid img{width:100%;height:auto;aspect-ratio:10/11;display:block;object-fit:cover;margin-bottom:6px}.qa-private-choice .qgrid span{position:absolute;top:5px;left:5px;background:#140f0fd9;color:#f4dbac;border-radius:10px;padding:3px 6px;font:11px sans-serif}.qa-private-choice .qgrid strong,.qa-private-choice .qgrid small{display:block;line-height:1.4}.qa-private-choice .qgrid small{color:#dec695;font-size:12px}.qa-private-choice .qgrid button[aria-pressed=true]{border-color:#f5d898;box-shadow:0 0 0 1px #f5d898}.qa-private-choice .qgrid button[aria-pressed=true]:after{content:'✓';position:absolute;right:5px;top:5px;background:#f5d898;color:black;border-radius:50%;width:21px;line-height:21px}.qa-private-choice .qgrid button{display:block;width:100%;border-radius:0 0 10px 10px;padding:5px 0}.qa-private-choice .qgrid button:first-child{border-radius:10px 10px 0 0;padding:0}.qa-private-choice .qgrid img{margin:0}html:has(dialog.private-full[open]),body:has(dialog.private-full[open]){overflow:hidden}\ndialog.private-full[open]{position:fixed;inset:0;margin:0;padding:0;border:0;border-radius:0;background:black;color:white;display:grid;place-items:center;width:100vw;height:100dvh;max-width:none;max-height:none;overflow:hidden;touch-action:none;overscroll-behavior:none}\ndialog.private-full::backdrop{background:black}\ndialog.private-full img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;border-radius:0;filter:none;user-select:none;-webkit-touch-callout:none}\ndialog.private-full img:not([src]){display:none}\ndialog.private-full button{position:absolute;top:max(10px,env(safe-area-inset-top));right:10px;border:0;border-radius:50%;width:44px;height:44px;padding:0;background:#0006;color:white;font:28px/44px sans-serif}";
+})();`,style=".qa-private-choice{margin:12px 0;color:#f6ebd5}.qa-private-choice input{width:100%;box-sizing:border-box}.qa-private-choice .qgroups{display:flex;gap:6px;margin:12px 0}.qa-private-choice button{color:inherit;background:#1a1613;border:1px solid #483c30;border-radius:10px;font:inherit;cursor:pointer;min-width:0}.qa-private-choice .qgroups button{flex:1;font-size:14px;padding:10px 0}.qa-private-choice .qgroups button[aria-pressed=true]{background:#d6bd88;color:#16110d}.qa-private-choice p{font-size:13px;color:#d6bd88;margin:14px 0}.qa-private-choice .qgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 7px}.qa-private-choice .qgrid button{position:relative;overflow:hidden;padding:0 0 7px;text-align:center}.qa-private-choice .qgrid img{width:100%;height:auto;aspect-ratio:10/11;display:block;object-fit:cover;margin-bottom:6px}.qa-private-choice .qgrid span{position:absolute;top:5px;left:5px;background:#140f0fd9;color:#f4dbac;border-radius:10px;padding:3px 6px;font:11px sans-serif}.qa-private-choice .qgrid strong,.qa-private-choice .qgrid small{display:block;line-height:1.4}.qa-private-choice .qgrid small{color:#dec695;font-size:12px}.qa-private-choice .qgrid button[aria-pressed=true]{border-color:#f5d898;box-shadow:0 0 0 1px #f5d898}.qa-private-choice .qgrid button[aria-pressed=true]:after{content:'✓';position:absolute;right:5px;top:5px;background:#f5d898;color:black;border-radius:50%;width:21px;line-height:21px}.qa-private-choice .qgrid button{display:block;width:100%;border-radius:0 0 10px 10px;padding:5px 0}.qa-private-choice .qgrid button:first-child{border-radius:10px 10px 0 0;padding:0}.qa-private-choice .qgrid img{margin:0}.qa-private-choice .qgrid button.save{min-height:44px;font-size:13px;border-radius:0;color:#dec695}.qa-private-choice .qgrid button.save:last-child{border-radius:0 0 10px 10px}.qa-private-choice .qgrid button.save[aria-pressed=true]{color:#17120f;background:#dec695;box-shadow:none}.qa-private-choice .qgrid button.save:after{display:none}.qa-private-choice .qgrid button:nth-child(2){border-radius:0}html:has(dialog.private-full[open]),body:has(dialog.private-full[open]){overflow:hidden}\ndialog.private-full[open]{position:fixed;inset:0;margin:0;padding:0;border:0;border-radius:0;background:black;color:white;display:grid;place-items:center;width:100vw;height:100dvh;max-width:none;max-height:none;overflow:hidden;touch-action:none;overscroll-behavior:none}\ndialog.private-full::backdrop{background:black}\ndialog.private-full img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;border-radius:0;filter:none;user-select:none;-webkit-touch-callout:none}\ndialog.private-full img:not([src]){display:none}\ndialog.private-full button{position:absolute;top:max(10px,env(safe-area-inset-top));right:10px;border:0;border-radius:50%;width:44px;height:44px;padding:0;background:#0006;color:white;font:28px/44px sans-serif}";
 const photos={"B-01":"e90a9f5028a1d05516b49bcd878e62d131492cff78413b1a6155a2eb32d551ed","B-02":"05fbc4ebe86eb9b192cc16febf34c463971e43ab7b38303d746f46f154418dc0","B-03":"b22509248c4c21d77be6e585dfcd10000963591e983e5fe52f2a04b1f743a318","B-04":"b44abb99c492322b61e94eeed05bdc26aa1a87fb4caf2608d03be766432e37a9","B-05":"60a8ddeb5b3e7a27f918b3c8328f7b2fef4efdc53fffbb3e11704b66ed6426c5","B-08":"aaad091cf7f9eeeb9c51bcdc46e5543cda190674407e1f060c43abdcea984e44","B-10":"6d9a360c52cb53bf02dac15906a39ec7af3a168c19d0138be4f4fbf0b8fae1dd","B-12":"327994f38b05b49511ebf4f7b7f28ce8bd0eeccce636c63c749253faa572c06a","B-13":"9f2d3b5dcb1483c50f3864df13bffc1a53bed3068ee16ca9eca7c62ac7c4714c","B-14":"471461db4448d4193ef7bdd2ae654cd8d78e3bc98888db4be7481479c4899dab","B-18":"8db72988604d7eaef6bc00db137f1207ae099ea2acca35372cc95799c5a5da01","B-20":"7aa11ce99025178e7afd290e4f4d8b50588aa01cba03f999312290eba1241003","B-21":"05feee78328569a984d00e759a87ca546732df29022f86ef23b82b1b5495e156"};
 const items=[
   {
@@ -199,7 +244,12 @@ export async function picker(request,env,identity){
  if(u.pathname!=='/booking-test/api/private-profiles'||request.headers.get('X-Booking-View')!=='sigil'||request.headers.get('sec-fetch-site')!=='same-origin')return deny();
  const [a,b]=await Promise.all([stageAccess(request,env,true),identity(request,env)]);
  if(a.status!==200||!a.privateMember||a.standard||!a.subject||a.subject!==a.premiumSubject||b?.privateAllowed!==true)return deny();
- if(!u.search)return Response.json(items,{headers});
+ if(!u.search){
+  const bytes=new TextEncoder().encode('sigil-picker-v1:'+a.subject);
+  const hash=await crypto.subtle.digest('SHA-256',bytes);
+  headers['X-Picker-Scope']=Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('');
+  return Response.json(items,{headers});
+ }
  const model=u.searchParams.get('model');
  if(!Object.hasOwn(photos,model)||u.search!=='?model='+model+'&photo=0'||!items.some(x=>x.id===model))return deny();
  try{
