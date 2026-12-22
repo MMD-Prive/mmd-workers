@@ -211,8 +211,11 @@ export async function applyMyMmdFastTrustResponse(request, response, env = {}) {
   if (!evidence.fastTrust?.tier) {
     if (evidence.knownCanonicalClient && unproven) {
       if (path === APP_PREFIX + "membership" && request.method === "GET" && response.status === 200 &&
-          payload.ok !== false && !response.headers.has("set-cookie") && cookieValue(request, SESSION_COOKIE)) {
-        const day = await linkedStatusExpiry(env, session, evidence.statusClient, payload);
+          payload.ok !== false && cookieValue(request, SESSION_COOKIE)) {
+        const statusSession = await linkedStatusSessionForResponse(request, response, env, session);
+        const day = statusSession
+          ? await linkedStatusExpiry(env, statusSession, evidence.statusClient, payload)
+          : statusPending("response_session");
         if (day) {
           console.info({ event: "status22_linked_registry_display", outcome: "verified" });
           const headers = new Headers(response.headers);
@@ -688,6 +691,21 @@ function statusPending(stage) {
   // Fixed labels only. Never log request, session or registry values.
   console.info({ event: "status22_linked_registry_pending", stage });
   return null;
+}
+
+// Dashboard GET rotates its authenticated LIFF session before returning membership.
+// When it issues a cookie, use only that committed session for registry display.
+// Never use an old session to override a failed rotation or a different identity.
+async function linkedStatusSessionForResponse(request, response, env, original) {
+  if (!response.headers.has("set-cookie")) return original;
+  if (response.headers.get("x-mmd-member-app-api") !== "v1") return null;
+  const raw = response.headers.get("set-cookie") || "";
+  const match = raw.match(/^__Host-mmd_liff_session=([a-f0-9]{64}); HttpOnly; Secure; SameSite=Strict; Path=\/; Max-Age=[1-9][0-9]*$/);
+  if (!match || match[1] === cookieValue(request, SESSION_COOKIE)) return null;
+  const rotated = await readSessionToken(match[1], env);
+  if (!rotated?.statusSession || rotated.lineUserId !== original.lineUserId ||
+      (original.statusSession && original.statusSession.memberId !== rotated.statusSession.memberId)) return null;
+  return rotated;
 }
 
 async function linkedStatusExpiry(env, session, client, payload) {
