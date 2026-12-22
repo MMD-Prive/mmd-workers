@@ -132,7 +132,7 @@ export async function skin(request,env,ctx,base){
        asset = new Response(css + compactHomeCss, {headers:h});
      }
      if(key==='next-runtime.js' && request.method==='GET' && env.MY_MMD_QA_MEMBER_SESSION==='true'){
-       const source=await asset.text();
+       const source=curatedRuntime(await asset.text());
        const h=new Headers(asset.headers);
        for(const k of ['content-length','content-encoding','etag'])h.delete(k);
        let view=source;
@@ -236,13 +236,22 @@ export async function skin(request,env,ctx,base){
   }
   const summary=await readPointsSummary(read);
   if(discovery){
+   let scope;
+   if (!privateMember && url.searchParams.get('view')==='discovery') {
+     const owner=await verifiedHomeAccount(request,env).catch(()=>null);
+     if (owner?.subject) {
+       const bytes=new TextEncoder().encode('curated-saved-v1:'+owner.subject);
+       scope=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),n=>n.toString(16).padStart(2,'0')).join('');
+     }
+   }
    const discoveryPage=body=>{
     const linked=body
      .replaceAll('href="/my-mmd/home#','href="/my-mmd/home?view=discovery#')
      .replace(/(<details\b[^>]*\bdata-fold="work"[^>]*>)([\s\S]*?)(<\/div>\s*<\/details>)/,
        (section,heading,content,close)=>content.includes('/qa/kenji-cta/resume/member/payments')?section:
          heading+content+'<a class="row" href="'+url.origin+'/qa/kenji-cta/resume/member/payments">Payment Center</a>'+close);
-    return page(url.searchParams.get('view')==='discovery' ? discoveryNextVer(linked,url,privateMember,env.MY_MMD_VFINAL_STAGING_RELEASE) : linked);
+    const content=url.searchParams.get('view')==='discovery' ? discoveryNextVer(linked,url,privateMember,env.MY_MMD_VFINAL_STAGING_RELEASE) : linked;
+    return page(!privateMember && url.searchParams.get("view")==="discovery" ? enhanceDiscovery(content,scope) : content);
    };
    const render=(body,status)=>status?page(body,status):discoveryPage(body);
    const renderPrivate=(body,status)=>render(
@@ -277,12 +286,221 @@ export async function skin(request,env,ctx,base){
  } catch {return page('อ่านข้อมูล QA ไม่สำเร็จ',503);}
 }
 
+// The Home reader already validated the Curated owner, receipt, tier and dates.
+// Only reuse that projection. Other sessions keep their original provider.
+export function curatedRuntime(source) {
+  const anchor = "load('profile', () => B.provider.getProfile());";
+  if (source.split(anchor).length !== 2) return source;
+  return source.replace(anchor, () => `
+    if (rt.session === 'ok' && rt.brand === 'curated' && !rt.qaReadError && rt.qaHome?.length === 1) {
+      const member = rt.qaHome[0];
+      if (member?.qaSummary && member.label && member.date) {
+        return head('YOUR ACCOUNT','โปรไฟล์ของคุณ','ข้อมูลที่ระบบยืนยันแล้ว')
+          + '<div class="profile-head"><div class="avatar">'+icon('user')+'</div><div><h1>สมาชิก Curated</h1><p>ยืนยันผ่าน LINE แล้ว</p></div></div>'
+          + '<div class="quiet-meta"><span>สมาชิก</span><strong>'+esc(member.label)+'</strong></div>'
+          + '<div class="quiet-meta"><span>วันหมดอายุ</span><strong>'+esc(member.date)+'</strong></div>'
+          + btn('กลับเมนู','menu',true);
+      }
+    }
+    ` + anchor);
+}
+
+function swipeGallery() {
+  const dialog = document.querySelector('[data-curated-flush-dialog]');
+  if (!dialog) return;
+  const img = dialog.querySelector('img'), msg = dialog.querySelector('[role=status]');
+  const close = dialog.querySelector('button');
+  let current, slides, index, start, blobUrl, opener;
+  function clear() {
+    current?.abort();
+    current = start = null;
+    img.onload = img.onerror = null;
+    img.removeAttribute('src');
+    if (blobUrl) URL.revokeObjectURL(blobUrl);
+    blobUrl = null;
+  }
+  function dismiss() {
+    clear();
+    dialog.close();
+    opener?.focus({preventScroll:true});
+    window.removeEventListener('popstate',dismiss);
+  }
+  function back() {
+    if (!dialog.open || close.disabled) return;
+    close.disabled = true;
+    clear();
+    history.back();
+  }
+  async function show(next) {
+    if (!slides[next] || close.disabled) return;
+    clear();
+    index = next;
+    const id = slides[index].dataset.curatedFlushPhoto;
+    const controller = current = new AbortController();
+    msg.textContent = msg.dataset.loading;
+    try {
+      const url = new URL('/my-mmd/home?view=discovery',location.origin);
+      url.searchParams.set('new_model_photo',id);
+      const r = await fetch(url,{signal:controller.signal,credentials:'same-origin',cache:'no-store',redirect:'error'});
+      if (!r.ok || !['image/jpeg','image/webp','image/png'].includes(r.headers.get('content-type'))) throw Error();
+      const blob = await r.blob();
+      if (current !== controller || !dialog.open) return;
+      img.src = blobUrl = URL.createObjectURL(blob);
+      await img.decode();
+      if (current !== controller || !dialog.open) return;
+      msg.textContent = '';
+      for (const tile of document.querySelectorAll('[data-curated-flush-photo]')) {
+        if (tile.dataset.curatedFlushPhoto === id) tile.classList.add('is-viewed');
+      }
+    } catch {
+      if (current === controller) { clear(); msg.textContent = msg.dataset.unavailable; }
+    }
+  }
+  close.onclick = back;
+  dialog.oncancel = e=>{e.preventDefault();back()};
+  dialog.style.touchAction = 'none';
+  img.draggable = false;
+  dialog.onpointerdown = e=>{
+    if (!e.isPrimary || e.target===close) return;
+    start = e;
+    dialog.setPointerCapture(e.pointerId);
+  };
+  dialog.onpointercancel = ()=>{start=null};
+  dialog.onpointerup = e=>{
+    if (!start || start.pointerId!==e.pointerId) return;
+    const dx=e.clientX-start.clientX, dy=e.clientY-start.clientY;
+    start=null;
+    if (Math.abs(dx)>36 && Math.abs(dx)>Math.abs(dy)) show(index+(dx<0?1:-1));
+  };
+  dialog.onkeydown = e=>{
+    if (e.key==='ArrowLeft' || e.key==='ArrowRight') show(index+(e.key==='ArrowRight'?1:-1));
+  };
+  window.addEventListener('pagehide',()=>{if(dialog.open)dismiss()});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden && dialog.open)back()});
+  for (const button of document.querySelectorAll('[data-curated-flush-photo]')) {
+    button.onclick = ()=>{
+      if (dialog.open) return;
+      opener = button;
+      slides = [...button.closest(".curated-flush-grid").querySelectorAll('[data-curated-flush-photo]')];
+      history.pushState({curatedFlushPhoto:true},'');
+      window.addEventListener('popstate',dismiss,{once:true});
+      close.disabled=false;
+      dialog.showModal();
+      show(slides.indexOf(button));
+    };
+  }
+}
+
+function savedCurated(scope) {
+  const lang = document.documentElement.lang.split('-')[0];
+  const words = ({en:['Favorites','Cart','Remove','Empty'],zh:['收藏','购物车','移除','暂无']})[lang]
+    || ['รายการโปรด','ตะกร้า','นำออก','ยังไม่มีรายการ'];
+  const entries = new Map(), refresh = [];
+  function control(parent,action) {
+    const b=document.createElement('button');
+    b.type='button'; b.onclick=action; parent.append(b);
+    return b;
+  }
+  function load(key) {
+    try {
+      const ids=JSON.parse(sessionStorage.getItem(scope+key));
+      return new Set(Array.isArray(ids)?ids.filter(id=>entries.has(id)):[]);
+    } catch { return new Set(); }
+  }
+  const hosts=[];
+  for (const tile of document.querySelectorAll('.curated-flush-grid > [data-curated-flush-photo]')) {
+    const id='photo:'+tile.dataset.curatedFlushPhoto;
+    const grid=tile.parentElement;
+    const item={name:tile.textContent,open:()=>tile.click()};
+    if (!entries.has(id)) entries.set(id,item);
+    hosts.push({tile,id,grid,item});
+  }
+  for (const detail of document.querySelectorAll('section[data-page^="profile-"]')) {
+    const slug=detail.dataset.page.slice(8);
+    const card=[...document.querySelectorAll('a.model-card[href]')].find(a=>new URL(a.href).searchParams.get('model')===slug);
+    const title=detail.querySelector('h1');
+    if (!card || !title) continue;
+    const id='model:'+slug;
+    entries.set(id,{name:title.textContent,open:()=>card.click()});
+    hosts.push({tile:detail,id});
+  }
+  const sets=[load('fav'),load('cart')];
+  function toggle(k,id) {
+    const set=sets[k];
+    if (set.has(id)) set.delete(id); else set.add(id);
+    try { sessionStorage.setItem(scope+(k?'cart':'fav'),JSON.stringify([...set])); } catch {}
+    refresh.forEach(fn=>fn());
+  }
+  for (const {tile,id,grid} of hosts) {
+    const actions=document.createElement('div');
+    actions.className='cur-actions';
+    if (grid) {
+      const wrap=document.createElement('div');
+      wrap.className='cur-tile';
+      tile.before(wrap); wrap.append(tile,actions);
+    } else tile.append(actions);
+    sets.forEach((set,k)=>{
+      const b=control(actions,()=>toggle(k,id));
+      refresh.push(()=>{
+        const on=set.has(id);
+        b.textContent=k?(on?'✓ '+words[1]:'Add to cart'):(on?'♥ Fav':'♡ Fav');
+        b.setAttribute('aria-pressed',String(on));
+        b.setAttribute('aria-label',b.textContent+' '+entries.get(id).name);
+      });
+    });
+  }
+  for (const page of document.querySelectorAll('.discovery,[data-page="newest"],[data-page^="profile-"]')) {
+    const target=page.querySelector('.curated-flush-grid,.models,.cur-actions');
+    if (!target) continue;
+    const shelf=document.createElement('div');
+    shelf.className='cur-shelf';
+    const rows=document.createElement('div');
+    let active=-1;
+    const tabs=sets.map((set,k)=>control(shelf,()=>{active=active===k?-1:k;paint()}));
+    function paint() {
+      tabs.forEach((b,k)=>{
+        b.textContent=words[k]+' · '+sets[k].size;
+        b.setAttribute('aria-pressed',String(active===k));
+      });
+      rows.replaceChildren();
+      if (active<0) return;
+      if (!sets[active].size) rows.textContent=words[3];
+      for (const id of sets[active]) {
+        const item=entries.get(id), row=document.createElement('div');
+        const local=hosts.find(h=>h.id===id && h.grid && page.contains(h.tile));
+        control(row,local?.item.open||item.open).textContent=item.name+' ↗';
+        control(row,()=>toggle(active,id)).textContent=words[2];
+        rows.append(row);
+      }
+    }
+    target.before(shelf,rows);
+    refresh.push(paint);
+  }
+  refresh.forEach(fn=>fn());
+}
+
+export function enhanceDiscovery(html,scope) {
+  const viewer=/<script>\(function curatedFlushGalleryScript\(\)[\s\S]*?<\/script>/;
+  html=html.replace(viewer,()=>'<script>('+swipeGallery.toString()+')();</script>');
+  if (!/^[a-f0-9]{64}$/.test(scope || '')) return html;
+  const css=`<style>
+    .cur-tile{min-width:0}.cur-tile>button{width:100%}
+    .cur-actions,.cur-shelf,.cur-shelf+div>div{display:flex;gap:5px;margin:8px 0}
+    .cur-tile .cur-actions{flex-direction:column}
+    .cur-actions button,.cur-shelf button,.cur-shelf+div button{flex:1;min-height:44px;padding:4px;border:1px solid #c8b799;border-radius:10px;background:#fffaf2;color:#652b35;font-family:inherit;font-size:14px;line-height:1.3;overflow-wrap:anywhere}
+    .cur-actions button[aria-pressed=true],.cur-shelf button[aria-pressed=true]{background:#672536;color:#fffaf2}
+  </style>`;
+  return html.replaceAll('.curated-flush-grid>button','.curated-flush-grid .cur-tile>button')
+    .replace('</head>',css+'</head>')
+    .replace('</body>',()=>'<script>('+savedCurated.toString()+')("curated:'+scope+':");</script></body>');
+}
+
 const restoreHome = `;(() => {
   function refresh() {
-    const menu = document.querySelector('#app.next-lv[data-view="menu"]');
+    const menu = document?.querySelector('#app.next-lv[data-view="menu"]');
     const wallet = menu?.querySelector('.next-fold-body [data-go="wallet"]');
     let payment = menu?.querySelector('[data-sigil-payment]');
-    if (document.body.dataset.world !== 'sigil' || !wallet || menu.querySelector('[data-go="qa-payments"]')) {
+    if (!wallet || !['curated','sigil'].includes(document.body.dataset.world) || menu.querySelector('[data-go="qa-payments"]')) {
       payment?.remove();
     } else {
       if (!payment) {
