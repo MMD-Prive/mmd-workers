@@ -297,6 +297,10 @@ const compactHomeCss = `
 
 /* Keep the existing language buttons and their listeners in the masthead row. */
 #app.next-lv:has(> .next-mast + .rt-lang) { position:relative; }
+/* Keep the staging shortcut below the mast and let it scroll away with Home. */
+body:has(#app.next-lv > .next-mast + .rt-lang) #qa-receipt-badge {
+  position:absolute; top:56px;
+}
 #app.next-lv > .next-mast:has(+ .rt-lang) {
   height:56px; padding:0 12px; gap:4px;
 }
