@@ -113,3 +113,27 @@ test('Curated and non-demo bookings retain their own defaults', async()=>{
     assert.equal(field.min,undefined);
   }
 });
+
+test('saved model IDs are scoped to the verified viewer and filtered by visible rows', async()=>{
+  const key=async subject=>(await call('',{access:{...access,subject,premiumSubject:subject}})).headers.get('X-Picker-Scope');
+  const a=await key('first'), b=await key('second');
+  assert.match(a,/^[a-f0-9]{64}$/);
+  assert.notEqual(a,b);
+  const js=await (await picker(new Request('https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev/booking-test/private-picker.js'),{QA_ENABLED:'true'})).text();
+  const values=new Map();
+  const ctx={sessionStorage:{getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)}};
+  runInNewContext(js.slice(js.indexOf('let scope='),js.indexOf('let group='))+
+    'Object.assign(this,{fav,cart,savedActions,toggleSaved})',ctx);
+  const rows=[{id:'B-01'},{id:'B-02'}];
+  ctx.savedActions(a,rows);
+  ctx.toggleSaved('fav',ctx.fav,'B-01');
+  ctx.toggleSaved('cart',ctx.cart,'B-02');
+  ctx.savedActions(b,rows);
+  assert.equal(ctx.fav.size+ctx.cart.size,0);
+  ctx.savedActions(a,rows);
+  assert.deepEqual([...ctx.cart],['B-02']);
+  assert.deepEqual([...ctx.fav],['B-01']);
+  ctx.toggleSaved('cart',ctx.cart,'B-02');
+  ctx.savedActions(a,rows.slice(1));
+  assert.equal(ctx.fav.size+ctx.cart.size,0);
+});

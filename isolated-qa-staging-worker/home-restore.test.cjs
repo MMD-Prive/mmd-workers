@@ -41,6 +41,22 @@ for (const world of ['curated', 'sigil']) {
     }
     document.querySelector('[data-go="booking"]').click();
     assert.equal(clicks, 1);
+    document.querySelector('#app').dataset.view = 'menu';
+    document.querySelector('main').innerHTML = '<div class="next-fold-body"><button data-go="wallet">Wallet</button></div>';
+    await settle();
+    const payments = document.querySelectorAll('[data-sigil-payment]');
+    assert.equal(payments.length, world === 'sigil' ? 1 : 0);
+    if (payments.length) {
+      assert.equal(payments[0].getAttribute('href'), '/qa/kenji-cta/resume/member/payments');
+      assert.equal(payments[0].nextElementSibling.dataset.go, 'wallet');
+      document.querySelector('nav button').textContent = 'TH';
+      await settle();
+      assert.equal(payments[0].textContent, 'ศูนย์การชำระเงิน');
+      assert.equal(document.querySelectorAll('[data-sigil-payment]').length, 1);
+      document.body.dataset.world = 'curated';
+      await settle();
+      assert.equal(document.querySelector('[data-sigil-payment]'), null);
+    }
     dom.window.close();
   });
 }

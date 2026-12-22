@@ -279,6 +279,24 @@ export async function skin(request,env,ctx,base){
 
 const restoreHome = `;(() => {
   function refresh() {
+    const menu = document.querySelector('#app.next-lv[data-view="menu"]');
+    const wallet = menu?.querySelector('.next-fold-body [data-go="wallet"]');
+    let payment = menu?.querySelector('[data-sigil-payment]');
+    if (document.body.dataset.world !== 'sigil' || !wallet || menu.querySelector('[data-go="qa-payments"]')) {
+      payment?.remove();
+    } else {
+      if (!payment) {
+        payment = document.createElement('a');
+        payment.href = '/qa/kenji-cta/resume/member/payments';
+        payment.className = 'row';
+        payment.dataset.sigilPayment = '';
+        payment.innerHTML = '<span></span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h20v14H2zM2 10h20M6 15h4"/></svg>';
+        wallet.before(payment);
+      }
+      const locale = menu.querySelector('.rt-lang [aria-pressed="true"]')?.textContent.trim();
+      const title = ({ EN:'Payment Center', ZH:'支付中心' })[locale] || 'ศูนย์การชำระเงิน';
+      if (payment.firstChild.textContent !== title) payment.firstChild.textContent = title;
+    }
     const app = document?.querySelector('#app.next-lv:is([data-view="home"],[data-view="sigil-home"])');
     const hero = app?.querySelector('main .next-home-hero');
     if (!hero) return;
