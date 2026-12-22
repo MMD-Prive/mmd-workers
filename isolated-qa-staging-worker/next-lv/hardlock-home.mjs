@@ -242,7 +242,7 @@ export async function skin(request,env,ctx,base){
      .replace(/(<details\b[^>]*\bdata-fold="work"[^>]*>)([\s\S]*?)(<\/div>\s*<\/details>)/,
        (section,heading,content,close)=>content.includes('/qa/kenji-cta/resume/member/payments')?section:
          heading+content+'<a class="row" href="'+url.origin+'/qa/kenji-cta/resume/member/payments">Payment Center</a>'+close);
-    return page(url.searchParams.get('view')==='discovery' ? discoveryNextVer(linked,url,privateMember) : linked);
+    return page(url.searchParams.get('view')==='discovery' ? discoveryNextVer(linked,url,privateMember,env.MY_MMD_VFINAL_STAGING_RELEASE) : linked);
    };
    const render=(body,status)=>status?page(body,status):discoveryPage(body);
    const renderPrivate=(body,status)=>render(

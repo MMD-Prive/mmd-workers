@@ -213,7 +213,7 @@ const discoveryScript = `<script>(function(){
   });
 })();</script>`;
 
-export function discoveryNextVer(html, url, privateMember) {
+export function discoveryNextVer(html, url, privateMember, release) {
   if (!html.includes('<section data-page="home">')) return html;
   const selected = url.searchParams.get('lang');
   const index = Math.max(0, locales.findIndex(([id]) => id === selected));
@@ -221,7 +221,8 @@ export function discoveryNextVer(html, url, privateMember) {
   const brand = privateMember ? 'SĪGIL PRIVATE' : 'MMD CURATED';
   const logo = privateMember ? 'brand/sigil-2027.webp' : 'brand/mmd-2027.webp';
   const world = privateMember ? 'sigil' : 'public';
-  const nextLv = view => `${home}?view=${view}&amp;lang=${locale}`;
+  const verifiedHome = !privateMember && /^[a-f0-9]{64}$/.test(release || '') ? `/my-mmd/_vfinal/${release}/_home?view=home&amp;world=curated&amp;lang=${locale}` : null;
+  const nextLv = view => view === 'home' && verifiedHome ? verifiedHome : `${home}?view=${view}&amp;lang=${locale}`;
   const homeView = privateMember ? 'sigil-home' : 'home';
   // SĪGIL books through Kenji, so Discovery's Back returns to him; Curated has no Kenji page and returns Home.
   const backView = privateMember ? 'concierge' : homeView;
