@@ -428,7 +428,7 @@ export async function handleKenjiLineMemberTruth(request, env = {}) {
     if (details) [projection.wallet, projection.service_history] = await details;
     projection.points = context.sourceVerified === true && context.state === "resolved" && Number.isSafeInteger(context.confirmedBalance) && context.confirmedBalance >= 0
       ? { status: "verified", active_points: context.confirmedBalance,
-          ...(showSummary ? { pending_points: context.pendingBalance, expired_points: context.expiredPoints } : {}),
+          ...(showSummary ? { pending_points: context.pendingBalance, expired_points: context.expiredPoints, carry_thb: context.carryThb ?? null } : {}),
           valid_until: context.nearestExpiry || null, authority: "canonical_paid_points_source_guard_v1" }
       : { status: "unavailable", active_points: null };
   }

@@ -111,7 +111,8 @@ function boundedTruth(payload = {}, intent = "") {
     points: {
       status: verifiedPoints ? "verified" : "unavailable",
       active_points: verifiedPoints ? points.active_points : null,
-      ...(showSummary && verifiedPoints ? {pending_points: count(points.pending_points), expired_points: count(points.expired_points)} : {}),
+      ...(showSummary && verifiedPoints ? {pending_points: count(points.pending_points), expired_points: count(points.expired_points),
+        carry_thb: Number.isSafeInteger(points.carry_thb) && points.carry_thb >= 0 && points.carry_thb < 100 ? points.carry_thb : null} : {}),
     },
     ...(intent === "my_status" ? { wallet, service_history: showSummary ? serviceHistory : {status:"unavailable"} } : {}),
     renewal: payload.renewal?.status === "ready" && payload.membership?.member_blocked !== true &&

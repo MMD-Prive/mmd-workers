@@ -41,6 +41,29 @@ export function isMyMmdLifetimePointsPath(requestOrUrl) {
   return ELIGIBLE_PATHS.has(url.pathname);
 }
 
+// Match the Payments writer's base_phase1 chain, including zero-point lots.
+// Read only after the payment, session, member and owner checks. Never rebuild
+// the carry from available points, which can expire or be redeemed.
+function verifiedCarry(records, verified) {
+  const base = row => normalizeToken(row.fields?.points_bucket?.name ?? row.fields?.points_bucket) === "base_phase1";
+  const rows = verified.filter(base);
+  if (!rows.length || records.filter(base).length !== rows.length) return null;
+  const chain = rows.map(({fields: f}) => ({
+    at: Date.parse(f.posted_at), prior: Number(f.prior_remainder_thb),
+    after: Number(f.remainder_after_thb), policy: f.rate_policy,
+  })).sort((a, b) => a.at - b.at);
+  let last = -Infinity, carry = 0;
+  for (const row of chain) {
+    if (row.policy !== "phase1_100_thb_1_pt_remainder" ||
+        !Number.isFinite(row.at) || row.at <= last || row.at > Date.now() ||
+        row.prior !== carry || !Number.isSafeInteger(row.after) ||
+        row.after < 0 || row.after >= 100) return null;
+    last = row.at;
+    carry = row.after;
+  }
+  return carry;
+}
+
 export async function prepareMyMmdLifetimePointsContext(request, env = {}) {
   if (!(request instanceof Request) || request.method !== "GET" || !isMyMmdLifetimePointsPath(request)) return null;
   try {
@@ -149,6 +172,7 @@ export async function readMyMmdVerifiedPointsContext(env = {}, session = {}, onV
     }, 0) : null;
     return {
       ...summarizeLifetimePoints(guarded.verifiedRecords),
+      carryThb: verifiedCarry(records, guarded.verifiedRecords),
       pendingBalance: pendingPointsForDisplay(records, payments, clientId),
       historicalPoints: guarded.historicalPoints,
       sourceVerified: true,
@@ -249,6 +273,8 @@ export function patchLifetimePointsPayload(path, payload, summary) {
   const safeSummary = {
     confirmedBalance: summary.confirmedBalance,
     pendingBalance: summary.pendingBalance ?? null,
+    carryThb: summary.sourceVerified === true && Number.isSafeInteger(summary.carryThb) &&
+      summary.carryThb >= 0 && summary.carryThb < 100 ? summary.carryThb : null,
     expiredBalance: summary.expiredPoints ?? null,
     expiredPoints: summary.expiredPoints ?? null,
     earnedTotal: summary.earnedTotal,
@@ -366,6 +392,7 @@ function patchPendingLifetimePointsPayload(path, payload) {
       summary: {
         ...(isObject(payload.summary) ? payload.summary : {}),
         confirmedBalance: null,
+        carryThb: null,
         pendingBalance: null,
         expiredBalance: null,
         expiredPoints: null,
@@ -381,6 +408,7 @@ function patchPendingLifetimePointsPayload(path, payload) {
       points: {
         ...(isObject(payload.points) ? payload.points : {}),
         confirmedBalance: null,
+        carryThb: null,
         pendingBalance: null,
         expiredBalance: null,
         expiredPoints: null,
@@ -439,6 +467,7 @@ function patchBlockedLifetimePointsPayload(path, payload) {
       points: {
         ...(isObject(payload.points) ? payload.points : {}),
         confirmedBalance: null,
+        carryThb: null,
         pendingBalance: null,
         expiredBalance: null,
         expiredPoints: null,
@@ -456,6 +485,7 @@ function patchBlockedLifetimePointsPayload(path, payload) {
       summary: {
         ...(isObject(payload.summary) ? payload.summary : {}),
         confirmedBalance: null,
+        carryThb: null,
         pendingBalance: null,
         expiredBalance: null,
         expiredPoints: null,

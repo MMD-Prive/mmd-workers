@@ -25,6 +25,18 @@ async function scenario(t, mode) {
     posted_at:new Date(Date.now()-days*86400000).toISOString()}});
   const rows=[ledger("paid",premium?26:133,"posted",2)];
   if(!premium)rows.push(ledger("pending",30,"pending",1),ledger("old",15,"posted",400));
+  if (mode.startsWith("carry")) {
+    const base = (ref, amount, prior, days) => {
+      const row = ledger(ref, Math.floor((amount+prior)/100), "posted", days);
+      Object.assign(row.fields, {eligible_amount_thb:amount, prior_remainder_thb:prior,
+        pool_thb:amount+prior, remainder_after_thb:(amount+prior)%100, source:"system",
+        points_bucket:"base_phase1",rate_policy:"phase1_100_thb_1_pt_remainder",idempotency_key:"base_phase1:"+ref});
+      return row;
+    };
+    rows.push(base("second",mode==="carryZero"?40:44,mode==="carryBroken"?55:60,3),
+      base("first",60,0,mode==="carryTie"?3:4));
+    if(mode==="carryReversed") rows.at(-2).fields.reversed_at=new Date().toISOString();
+  }
   const payments=rows.map(({fields:f})=>({fields:{member_id:mid,Client:[client],
     "Payment Reference":f.payment_ref,"Payment Status":"paid","Verification Status":"verified",
     session_id:f.session_id,Amount:f.eligible_amount_thb}}));
@@ -95,7 +107,7 @@ for(const mode of ["standard","premium"]) test("MY MMD and Kenji read identical 
   assert.deepEqual(truth.service_history.dates,["2025-04-10"]);
   const history=await readClientBackedHistoryResult(env,uid,new Date(),{requireLinkedClient:true});
   assert.deepEqual(history.items.map(item=>item.occurredAt),truth.service_history.dates);
-  assert.match(reply,mode==="premium"?/Premium.*\n.*2572.*\n.*26.*รอยืนยัน 0.*หมดอายุ 0\nWallet 0 บาท/:/Standard.*\n.*2571.*\n.*133.*รอยืนยัน 30.*หมดอายุ 15\nWallet 80 บาท/);
+  assert.match(reply,mode==="premium"?/Premium.*\n.*2572.*\n.*26.*รอยืนยัน 0.*หมดอายุ 0.*เศษสะสม รอตรวจสอบ\nWallet 0 บาท/:/Standard.*\n.*2571.*\n.*133.*รอยืนยัน 30.*หมดอายุ 15.*เศษสะสม รอตรวจสอบ\nWallet 80 บาท/);
 });
 for(const mode of ["ambiguous","mismatch","missing","blocked"])test("No extra reads before owner confirmation / "+mode,async t=>{
   const {reply,calls}=await scenario(t,mode);
@@ -153,8 +165,20 @@ test("Proven dates use Thai local time in summaries",()=>{
     membership:{level:"private_premium",lifecycle:"active",expire_at:"2029-03-30T17:00:00Z"}};
   assert.match(resolveMembershipStatusReply(truth,opts).text,/31 มี.ค. 2572/);
 });
+for (const [mode,expected] of [["carry",4],["carryZero",0],["carryBroken",null],["carryTie",null],["carryReversed",null]]) {
+  test("MY STATUS and MY MMD share verified remainder / "+mode, async t=>{
+    const {env,truth,reply,calls}=await scenario(t,mode);
+    const request=req("points");
+    const context=await prepareMyMmdLifetimePointsContext(request,env);
+    const {summary}=await (await applyMyMmdLifetimePointsResponse(request,Response.json({summary:{carryThb:81}}),context)).json();
+    assert.equal(summary.carryThb,expected);
+    assert.equal(truth.points.carry_thb,expected);
+    assert.ok(reply.includes("เศษสะสม "+(expected===null?"รอตรวจสอบ":expected+" บาท")));
+    assert.ok(calls.every(([method])=>method==="GET"));
+  });
+}
 test("An unavailable read clears old app balances",async()=>{
-  const stale={confirmedBalance:9,pendingBalance:9,expiredBalance:9,expiredPoints:9};
+  const stale={carryThb:55,confirmedBalance:9,pendingBalance:9,expiredBalance:9,expiredPoints:9};
   const result=await applyMyMmdLifetimePointsResponse(req("points"),Response.json({summary:stale}),{});
   const {summary}=await result.json();
   for(const key in stale)assert.equal(summary[key],null);
