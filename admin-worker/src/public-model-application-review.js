@@ -474,7 +474,8 @@ async function saveTravel(request, env, id) {
   const body = await request.json().catch(()=>null);
   if (body?.id !== id || !["member","web","both","r2"].includes(body.channel)) return json({ok:false,error:"invalid_selection"},400);
   const record = await findApplicationById(env,id), row = travelRow(record);
-  if (!row || body.model !== row.model || body.version !== row.version) return json({ok:false,error:"reload_required"},409);
+  if (!row || row.id !== id || body.model !== row.model || body.version !== row.version ||
+      (body.category !== undefined && body.category !== row.category)) return json({ok:false,error:"reload_required"},409);
   const F = PUBLIC_MODEL_REVIEW_FIELDS, f = record.fields, p = parseObject(f[F.payloadJson]);
   // The owner alias belongs to this admission only. Never overwrite the Model or customer-facing name.
   const rawName = body.per_rename === undefined ? row.per_rename : body.per_rename;
@@ -501,7 +502,21 @@ async function saveTravel(request, env, id) {
     member_permission_ref:member ? ref : ""};
   const notes = [clean(f[F.notes]),"["+at+"] per · Curated "+(extreme?"Extreme":"Travel")+" · "+row.channel+" → "+body.channel].filter(Boolean).join("\n");
   await patchApplication(env,record.id,{[F.payloadJson]:JSON.stringify(p),...(extreme?{}:{[F.publicProfileApproved]:web}),[F.notes]:notes});
-  return json({ok:true,channel:body.channel,version:at,per_rename:perRename});
+  // A transport-level success is not proof of a persisted, matching grant.
+  // Read inside the per-application queue; never retry an ambiguous write.
+  const stored = await findApplicationById(env,id).catch(()=>null);
+  const current = stored && travelRow(stored);
+  const payload = parseObject(stored?.fields?.[F.payloadJson]);
+  const matches = (actual,expected) => Object.entries(expected).every(([key,value])=>actual?.[key]===value);
+  if (!current || stored.id !== record.id || current.id !== id || current.model !== row.model ||
+      current.category !== row.category || (member && !current.memberReady) ||
+      !matches(payload.curated_travel_publication,p.curated_travel_publication) ||
+      (member ? !matches(payload.mmd_member_profile,p.mmd_member_profile) : payload.mmd_member_profile != null) ||
+      (!extreme && (stored.fields[F.publicProfileApproved] === true) !== web)) {
+    return json({ok:false,error:"save_unverified"},409);
+  }
+  return json({ok:true,verified:true,id,model:current.model,category:current.category,asset:current.asset,
+    channel:current.channel,version:current.version,per_rename:current.per_rename});
 }
 
 async function applyRolePolicy(request, env, actor, applicationId) {
@@ -964,6 +979,12 @@ async function decide(decision,a,linkedModelId=''){
    } else alert('บันทึกไม่สำเร็จ: '+e.message);
  }finally{actions.querySelectorAll('button').forEach(b=>b.disabled=false)}
 }
+function verifiedTravelSave(result,body){
+ const member=['member','both'].includes(body.channel);
+ return result?.ok===true && result.verified===true && result.id===body.id && result.model===body.model &&
+   result.category===body.category && result.channel===body.channel && result.asset===(member?body.asset:'') &&
+   typeof result.version==='string' && Number.isFinite(Date.parse(result.version)) && result.version!==body.version;
+}
 async function travelView(cursor=''){
  actions.hidden=true;
  const data=await api('/v1/admin/model-applications/curated-travel?cursor='+encodeURIComponent(cursor));
@@ -1020,10 +1041,11 @@ async function travelView(cursor=''){
      msg.textContent='กำลังบันทึก…';
      try{
        const result=await api('/v1/admin/model-applications/'+row.id+'/travel-publication',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
-       row.version=result.version;row.channel=channel;row.travel=row.travel||body.confirm_travel;row.asset=body.asset;row.permission=member||row.hasConsent;
+       if(!verifiedTravelSave(result,body))throw new Error('save_unverified');
+       row.version=result.version;row.channel=result.channel;row.travel=row.travel||body.confirm_travel;row.asset=result.asset;row.permission=member||row.hasConsent;
        form.per_rename.value=result.per_rename;form.permission.value='';sync();msg.textContent='บันทึกแล้ว · '+labels[channel];
      }catch(err){
-       const messages={invalid_per_rename:'ตรวจชื่อ Per Rename อีกครั้ง',reload_required:'ข้อมูลเปลี่ยนแล้ว กรุณาโหลดใหม่',member_permission_required:'กรอกหลักฐานการอนุญาตก่อนบันทึก'};
+       const messages={save_unverified:'ยังยืนยันผลบันทึกไม่ได้ กรุณาโหลดหน้าใหม่เพื่อตรวจรายการก่อนบันทึกซ้ำ',approved_photo_required:'กรุณาเลือกรูปที่ผ่านการตรวจแล้ว',invalid_per_rename:'ตรวจชื่อ Per Rename อีกครั้ง',reload_required:'ข้อมูลเปลี่ยนแล้ว กรุณาโหลดใหม่',member_permission_required:'กรอกหลักฐานการอนุญาตก่อนบันทึก'};
        msg.textContent=messages[err.message]||'บันทึกไม่ได้ กรุณาโหลดข้อมูลใหม่';
      }finally{for(const field of form)field.disabled=false}
    }
