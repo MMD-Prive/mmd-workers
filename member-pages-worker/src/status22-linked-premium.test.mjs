@@ -85,3 +85,21 @@ for (const [name, mutate] of Object.entries({
   assert.notEqual(result.levelVerified, true);
   assert.ok(!result.expiresAt);
 });
+
+for (const [stage, change] of Object.entries({
+  session: ({session}) => session.read_grace_only = true,
+  oa_links: ({records}) => records[0].offset = 'next',
+  identity_state: ({data}) => data.identity_recovery.state = 'review_required',
+  dashboard_shape: ({data}) => data.displayOnly = true,
+  member_record: ({m}) => m.member_id = 'other',
+  entitlement_record: ({t}) => t.client = [],
+  expiry_mismatch: ({m}) => m['Membership Expiry'] = '2099-10-23',
+  lookup_error: ({records}) => records[1][0].fields.invalidJson = 1n,
+})) test('pending diagnostic contains only fixed labels: ' + stage, async ctx => {
+  const log = ctx.mock.method(console, 'info', () => {});
+  const result = await run(change);
+  assert.notEqual(result.levelVerified, true);
+  assert.ok(!result.expiresAt);
+  const event = 'status22_linked_registry_pending';
+  assert.deepEqual(log.mock.calls.map(c => c.arguments).filter(args => args[0]?.event === event), [[{event, stage}]]);
+});
