@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
 import {applyMyMmdFastTrustResponse} from './my-mmd-fast-trust-response.js';
 
-async function run(change = () => {}) {
+async function run(change = () => {}, rotation = null) {
   const line = 'U' + 'a'.repeat(32);
   const secret = 'synthetic'.repeat(6);
   const member = 'rec' + 'M'.repeat(14), client = 'rec' + 'C'.repeat(14), term = 'rec' + 'T'.repeat(14);
@@ -18,14 +18,26 @@ async function run(change = () => {}) {
     identity_recovery:{state:'linked'}};
   const records = [[{fields:{'Canonical Client':[client],'LINE User ID':line}}],[{id:member,fields:m}],[{id:term,fields:t}]];
   change({session,m,t,data,records});
-  const env = {LIFF_SESSION_SECRET:secret,LIFF_IDENTITY_KV:{get:async()=>session},
+  const newToken = 'b'.repeat(64);
+  const key = token => 'liff:session:' + createHmac('sha256', secret).update('session:'+token).digest('hex');
+  const rotated = {...session};
+  if (rotation?.mutate) rotation.mutate(rotated, secret);
+  const env = {LIFF_SESSION_SECRET:secret,LIFF_IDENTITY_KV:{get:async k => !rotation ? session :
+    k === key(newToken) ? (rotation.missing ? null : rotated) :
+    k === key('fixture') && rotation.oldStillPresent ? session : null},
     AIRTABLE_API_KEY:'fixture',AIRTABLE_BASE_ID:'fixture',AIRTABLE_HTTP:{fetch:async req=>{
       assert.equal(req.method,'GET');
       const rows=records.shift();
       return rows ? Response.json({records:rows,offset:rows.offset}) : new Response(null,{status:503});
     }}};
-  const request = new Request('https://example.test/api/member/app/membership',{headers:{cookie:'__Host-mmd_liff_session=fixture'}});
-  return (await applyMyMmdFastTrustResponse(request,Response.json(data),env)).json();
+  const request = new Request('https://example.test/api/member/app/membership',{headers:rotation?.noRequest ? {} : {cookie:'__Host-mmd_liff_session=fixture'}});
+  const headers = rotation ? {
+    'x-mmd-member-app-api': rotation.marker ?? 'v1',
+    'set-cookie': rotation.cookie ?? ('__Host-mmd_liff_session='+newToken+'; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=1800')
+  } : {};
+  const result = await applyMyMmdFastTrustResponse(request,Response.json(data,{headers}),env);
+  if (rotation) assert.equal(result.headers.get('set-cookie'), headers['set-cookie']);
+  return result.json();
 }
 
 test('status-only linked Premium preserves access and uses Bangkok expiry',async()=>{
@@ -102,4 +114,40 @@ for (const [stage, change] of Object.entries({
   assert.ok(!result.expiresAt);
   const event = 'status22_linked_registry_pending';
   assert.deepEqual(log.mock.calls.map(c => c.arguments).filter(args => args[0]?.event === event), [[{event, stage}]]);
+});
+
+test('dashboard rotation after deleting old KV session can display linked Premium', async () => {
+  const r = await run(repeatedImports, {});
+  assert.equal(r.level, 'premium');
+  assert.equal(r.expiresAt, '2099-10-22');
+  assert.equal(r.access, 'checking');
+});
+test('same identity rotation with old KV record still visible uses committed current session', async () => {
+  assert.equal((await run(repeatedImports, {oldStillPresent:true})).level, 'premium');
+});
+for (const [name, rotation] of Object.entries({
+  'missing committed session': {missing:true, oldStillPresent:true},
+  'untrusted marker': {marker:'other'},
+  'absent request session cookie': {noRequest:true},
+  'clear session': {cookie:'__Host-mmd_liff_session=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0', oldStillPresent:true},
+  'unrelated cookie': {cookie:'other=1', oldStillPresent:true},
+  'multiple cookies': {cookie:'__Host-mmd_liff_session='+'b'.repeat(64)+'; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=1800, other=1', oldStillPresent:true},
+  'different LINE': {oldStillPresent:true, mutate:(s,secret)=>{s.line_user_id='U'+'d'.repeat(32); s.identity_key=createHmac('sha256',secret).update('identity:'+s.line_user_id).digest('hex');}},
+  'different member': {oldStillPresent:true, mutate:s=>s.member_id='different'},
+  'rotated session expired': {oldStillPresent:true, mutate:s=>s.expires_at=Date.now()-1},
+  'rotated session not status': {oldStillPresent:true, mutate:s=>s.liff_intent='renew'},
+  'rotated session read grace': {oldStillPresent:true, mutate:s=>s.read_grace_only=true},
+})) test('rotation retains pending on '+name, async () => {
+  const r = await run(repeatedImports, rotation);
+  assert.notEqual(r.levelVerified, true);
+  assert.ok(!r.expiresAt);
+});
+
+test('rotation still requires a uniquely verified registry record and exact expiry', async () => {
+  for (const change of [({records})=>records[1].push(records[1][0]), ({m})=>m['Membership Expiry']='2099-11-01',
+    ({t})=>t.access_status='blocked']) {
+    const r=await run(change, {});
+    assert.notEqual(r.levelVerified,true);
+    assert.ok(!r.expiresAt);
+  }
 });
