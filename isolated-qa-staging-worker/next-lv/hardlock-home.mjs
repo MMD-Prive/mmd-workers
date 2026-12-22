@@ -112,6 +112,12 @@ export async function skin(request,env,ctx,base){
      }));
      if (!asset.ok || asset.headers.get('x-mmd-next-lv-release') !== release)
        return page('V Final staging release mismatch',503);
+     if (key === 'vfinal-production.css' && request.method === 'GET') {
+       const css = await asset.text();
+       const h = new Headers(asset.headers);
+       for (const k of ['content-length','content-encoding','etag']) h.delete(k);
+       asset = new Response(css + compactHomeCss, {headers:h});
+     }
      if(key==='next-runtime.js' && request.method==='GET' && env.MY_MMD_QA_MEMBER_SESSION==='true'){
        const source=await asset.text();
        const h=new Headers(asset.headers);
@@ -257,3 +263,22 @@ export async function skin(request,env,ctx,base){
   return lockedPage();
  } catch {return page('อ่านข้อมูล QA ไม่สำเร็จ',503);}
 }
+
+const compactHomeCss = `
+@media (max-width:480px) {
+  #app.next-lv .next-member-strip {
+    display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
+    gap:10px; padding-block:12px; min-height:0;
+  }
+  #app.next-lv .next-member-strip strong { font-size:14px; line-height:1.5; }
+  #app.next-lv .next-member-strip button { white-space:nowrap; gap:5px; min-height:44px; }
+  #app.next-lv .bottom-nav {
+    box-sizing:border-box; height:auto; min-height:0; gap:0;
+    padding-block:4px calc(4px + env(safe-area-inset-bottom));
+  }
+  #app.next-lv .bottom-nav button { min-height:48px; padding-block:5px; gap:3px; }
+  #app.next-lv .next-hero-copy :is(.hero-subheadline,.hero-summary) {
+    opacity:1; color:#fffaf1; text-shadow:0 1px 5px #000; line-height:1.5;
+  }
+}
+`;
