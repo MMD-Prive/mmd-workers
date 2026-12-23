@@ -1,4 +1,5 @@
 import runtime from "./runtime-index.js";
+import { applyEntitlementTier } from "./entitlement-display.js";
 import { resolveMemberEntitlements } from "./member-entitlement-resolver.js";
 import { buildFastTrustEntitlement } from "./my-mmd-fast-trust-entitlement.js";
 import { planDownstreamAccess } from "./member-downstream-access-reconciler.js";
@@ -42,7 +43,10 @@ export default {
     if (url.pathname === AUTH_ME_PATH && payload.profile && typeof payload.profile === "object") payload.profile.entitlement_snapshot = entitlementSnapshot;
     if (url.pathname === MEMBER_PROFILE_PATH && payload.data && typeof payload.data === "object") {
       payload.data.entitlement_snapshot = entitlementSnapshot;
-      if (payload.data.profile && typeof payload.data.profile === "object") payload.data.profile.entitlement_snapshot = entitlementSnapshot;
+      if (payload.data.profile && typeof payload.data.profile === "object") {
+        payload.data.profile.entitlement_snapshot = entitlementSnapshot;
+        applyEntitlementTier(env, payload.data.profile, entitlementSnapshot);
+      }
     }
     const headers = new Headers(response.headers);
     headers.set("content-type", "application/json; charset=utf-8");
