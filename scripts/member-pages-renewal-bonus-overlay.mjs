@@ -2,13 +2,15 @@
 // approval grants the bonus reconfirmed on 2026-11-04 16:00 (Standard +180 days, Premium +1 year).
 // This edits only that rule and the two places that depend on it, inside the active module.
 // SIGNUP_EDITS carry the signup fixes of the same day; the page source is bundled twice.
+// Both are live since 2026-12-23 20:33. RESUME_EDITS are the next release, on top of them.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { sha256 } from './care-back-november-policy-release.mjs';
 
 const RECONFIRMED = '2026-11-04T16:00:00+07:00';
 // Reviewed 2026-12-23: bytes of the active module, and of the module this overlay makes from them.
-export const LIVE_SHA256 = '39924f9a63daa94cb2da8b4c6d355ab214cec7d22b799baddf2ac2964c7394c7';
-export const CANDIDATE_SHA256 = '3670288be16c91bb84d55c6bf15fdc219e51e03620b5f34ac86e09662051ae38';
+export const LIVE_SHA256 = '3670288be16c91bb84d55c6bf15fdc219e51e03620b5f34ac86e09662051ae38';
+export const CANDIDATE_SHA256 = 'cb8a30ef4d5e7b7bf3c8d508cacf3de9bef5b05a1b10f1a5fa42541605345dc7';
 
 const RETURNING_GATE = '    if (actionCode !== "renewal" && !(actionCode === "signup" && !timing2.active)) return null;\n';
 export const EDITS = Object.freeze([
@@ -42,7 +44,40 @@ export const SIGNUP_EDITS = Object.freeze([
     after: CALL_ERROR + '      else if (payload?.error?.code === "SIGNUP_ACCOUNT_CHECK_REQUIRED") show("บัญชี LINE นี้มีข้อมูลเดิมในระบบครับ ยังไม่มีการเก็บเงิน กรุณาทักแชต LINE ของ MMD เพื่อให้ตรวจก่อนสมัคร");\n' },
 ]);
 
-export function overlay(code, edits = [...EDITS, ...SIGNUP_EDITS]) {
+// The two store methods are copied from the tested source, with the names of the live bundle.
+const source = readFileSync(new URL('../member-pages-worker/src/liff-gateway-airtable.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const from = source.indexOf('  async openSignupPayments('), to = source.indexOf('  async resolveMembershipReview(');
+assert.ok(from > 0 && to > from, 'signup payment methods missing');
+export const STORE_METHODS = source.slice(from, to).trim()
+  .replaceAll('tableName(', 'Se(').replaceAll('formulaString(', 'qe(').replaceAll('LiffGatewayStorageError', 'L')
+  .replaceAll('SIGNUP_PAYMENTS_TABLE', '"tblWGGJJOx5eBvBZJ"').replaceAll('PAYMENT_PROOFS_TABLE', '"tblfJfM4Sqag9zrLi"');
+const REVIEW = 'async resolveMembershipReview(t,{forSignup:r=!1}={}){';
+const REVIEW_READ = 'if(r){let d=await this.write("GET",i,{query:{filterByFormula:';
+const settled = name => ['        failed = !' + name + '.ok;\n        ', 'if (' + name + '.status === 409 && new TextDecoder().decode(bytes).includes(\'"SIGNUP_ACCOUNT_CHECK_REQUIRED"\')) failed = false;\n        '];
+const PURCHASE_URL = '      const url = response.ok && payload?.ok === true && payload?.official_verification_required === true\n';
+const PRIVATE_PURCHASE = '  async function purchasePrivateMembership(packageCode) {\n';
+export const RESUME_EDITS = Object.freeze([
+  { id: 'open signup payments', before: REVIEW, after: STORE_METHODS + REVIEW },
+  { id: 'signup review', before: REVIEW_READ, after: 'if(r)return await this.openSignupPayments(n)?Ae(!1,"none","none"):Ae(!0,"incomplete","prior_review_or_payment");' + REVIEW_READ },
+  { id: 'member: reopen', before: 'await o.writeStarted()}let m=await Rp(t,{sessionId:_,packageItem:i,memberRecordId:d,previousSessionId:u});if(o&&await l.recordSignupPaymentBridge(',
+    after: 'var resume=await l.prepareSignupPayment({lineUserId:a.lineUserId,packageCode:i.package_code,amountThb:i.amount_thb,paymentSessionId:_});resume||await o.writeStarted()}let m=await Rp(t,{resumeRef:resume?.paymentRef,sessionId:_,packageItem:i,memberRecordId:d,previousSessionId:u});if(o&&!resume&&await l.recordSignupPaymentBridge(' },
+  { id: 'member: intent argument', before: 'async function Rp(e,{sessionId:t,', after: 'async function Rp(e,{resumeRef,sessionId:t,' },
+  { id: 'member: intent check', before: 'c.amount!==r.amount_thb||!Ce(c.payment_ref,220)', after: '(resumeRef?c.payment_ref!==resumeRef:c.amount!==r.amount_thb)||!Ce(c.payment_ref,220)' },
+  { id: 'private: reopen', before: 'let E="membership";h&&await h.writeStarted();let T=await Lm(r,{session_id:String(l.session_id).trim(),',
+    after: 'let E="membership",resume=h?await m.prepareSignupPayment({lineUserId:l.line_user_id,packageCode:a,amountThb:_}):null,paymentSessionId=resume?.paymentSessionId||String(l.session_id).trim();h&&!resume&&await h.writeStarted();let T=await Lm(r,{session_id:paymentSessionId,' },
+  { id: 'private: session', before: 'S=Mm(T.payload,l.session_id);', after: 'S=Mm(T.payload,paymentSessionId);' },
+  { id: 'private: reference', before: 'if(!S.ok)return Y(t,"PAYMENTS_WORKER_CONTRACT_INVALID"', after: 'if(!S.ok||resume&&S.payment_ref!==resume.paymentRef)return Y(t,"PAYMENTS_WORKER_CONTRACT_INVALID"' },
+  { id: 'private: bridge', before: 'if(h){if(await m.recordSignupPaymentBridge(', after: 'if(h){if(resume||await m.recordSignupPaymentBridge(' },
+  { id: 'refusal message', count: 2, before: PURCHASE_URL,
+    after: '      if (payload?.error?.code === "SIGNUP_ACCOUNT_CHECK_REQUIRED") { show("บัญชี LINE นี้มีข้อมูลเดิมในระบบครับ ยังไม่มีการเก็บเงิน กรุณาทักแชต LINE ของ MMD เพื่อให้ตรวจก่อนสมัคร"); return; }\n' + PURCHASE_URL },
+  { id: 'back from payment', count: 2, before: PRIVATE_PURCHASE,
+    after: '  window.addEventListener("pageshow", (event) => { if (event.persisted && CONFIG.intent === "signup") window.location.reload(); });\n' + PRIVATE_PURCHASE },
+  // A refused signup is an answer with its own message, not a failed load.
+  ...[['response32', 'return new Response('], ['response6', 'if (preview && ']].map(([name, next]) => ({ id: 'refusal is an answer: ' + name,
+    before: settled(name)[0] + next, after: settled(name).join('') + next })),
+]);
+
+export function overlay(code, edits = RESUME_EDITS) {
   for (const { id, before, after, count = 1 } of edits) {
     assert.ok(!code.includes(after), 'already present: ' + id);
     assert.equal(code.split(before).length - 1, count, 'anchor drift: ' + id);

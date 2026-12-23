@@ -20,6 +20,10 @@ const TABLE_DEFAULTS = Object.freeze({
   PACKAGES: "tblg2z8dENx75yHka",
 });
 
+// Read only here: payments-worker owns both tables.
+const SIGNUP_PAYMENTS_TABLE = "tblWGGJJOx5eBvBZJ";
+const PAYMENT_PROOFS_TABLE = "tblfJfM4Sqag9zrLi";
+
 const LIFF_INTENTS = new Set(["signup", "renew", "status", "promo", "hall", "continue_payment", "unknown"]);
 const SOURCE_CHANNELS = new Set(["telegram_preview", "line_oa", "line_liff", "web_promotion", "member_page", "admin_console", "unknown"]);
 const HYPE_DECISION_STATUSES = new Set(["not_started", "asking_intent", "asking_audience", "decided", "manual_review", "blocked", "completed"]);
@@ -199,23 +203,66 @@ class AirtableLiffGatewayStore {
     }
   }
 
+  // Earlier signup payments that are still open: nothing paid, no slip sent.
+  // Returns null when any earlier record is anything else, or cannot be proven open.
+  async openSignupPayments(lineUserId) {
+    const read = async (table, filterByFormula, maxRecords) => {
+      const result = await this.write("GET", table, { query: { filterByFormula, maxRecords } });
+      if (!Array.isArray(result.records) || result.offset) throw new LiffGatewayStorageError("LIFF_MEMBERSHIP_REVIEW_MALFORMED");
+      return result.records;
+    };
+    // A newer LINE login can hide an older payable or reviewed record.
+    const rows = await read(tableName(this.env, "LIFF_RENEWAL_SESSIONS"), `AND({line_user_id}=${formulaString(lineUserId)},NOT(AND({renewal_flow_status}='identity_linked',{identity_linked_at},NOT({payment_intent_session_id}),NOT({verified_at}),NOT(OR({hype_decision_status}='manual_review',{hype_decision_status}='blocked')))))`, 6);
+    if (rows.length > 5) return null;
+    const open = await Promise.all(rows.map(async ({ id, fields: row = {} }) => {
+      const paymentSessionId = row.payment_intent_session_id;
+      if (!["renewal_pending_payment", "cancelled"].includes(row.renewal_flow_status) || row.liff_intent !== "signup"
+        || !paymentSessionId || row.verified_at || row.proof_uploaded_at
+        || ["manual_review", "blocked"].includes(row.hype_decision_status)) return null;
+      const payments = await read(SIGNUP_PAYMENTS_TABLE, `{session_id}=${formulaString(paymentSessionId)}`, 2);
+      const payment = payments[0]?.fields || {};
+      const paymentRef = payment["Payment Reference"];
+      if (payments.length !== 1 || !paymentRef || payment.session_id !== paymentSessionId
+        || payment.payment_stage !== "membership" || payment["Payment Status"] !== "Pending"
+        || payment["Verification Status"] !== "pending_review" || payment["Payment Intent Status"] !== "Pending Confirmation"
+        || payment["Receipt Photo"]?.length || !(payment.Amount > 0) || payment.Amount !== row.renewal_amount_thb) return null;
+      if ((await read(PAYMENT_PROOFS_TABLE, `{payment_ref}=${formulaString(paymentRef)}`, 1)).length) return null;
+      return { recordId: id, status: row.renewal_flow_status, paymentSessionId, paymentRef,
+        packageCode: payment["Package Code"], amountThb: payment.Amount };
+    }));
+    return open.every(Boolean) && new Set(open.map(item => item.paymentSessionId)).size === open.length ? open : null;
+  }
+
+  // Under the signup lease: keep one open payment. The same package at the same
+  // price returns the earlier payment; every other open one is cancelled.
+  async prepareSignupPayment({ lineUserId, packageCode, amountThb, paymentSessionId }) {
+    const refused = () => new LiffGatewayStorageError("SIGNUP_ACCOUNT_CHECK_REQUIRED");
+    const open = await this.openSignupPayments(lineUserId);
+    if (!open) throw refused();
+    const resume = open.find(item => item.packageCode === packageCode && item.amountThb === amountThb) || null;
+    // MMD Member reuses one payment per person, so an old price cannot be replaced here.
+    if (!resume && open.some(item => item.paymentSessionId === paymentSessionId)) throw refused();
+    const setStatus = (item, status) => this.write("PATCH", tableName(this.env, "LIFF_RENEWAL_SESSIONS"),
+      { recordId: item.recordId, body: { fields: { renewal_flow_status: status } } });
+    const changed = open.filter(item => item.status !== (item === resume ? "renewal_pending_payment" : "cancelled"));
+    for (const item of changed) await setStatus(item, item === resume ? "renewal_pending_payment" : "cancelled");
+    // A slip may have arrived meanwhile: put the records back for the reviewer.
+    if (changed.length && !await this.openSignupPayments(lineUserId)) {
+      for (const item of changed) await setStatus(item, item.status);
+      throw refused();
+    }
+    return resume;
+  }
+
   async resolveMembershipReview(lineUserId, { forSignup = false } = {}) {
     const subject = lineSubject(lineUserId);
     if (!subject) throw new LiffGatewayStorageError("LIFF_MEMBERSHIP_REVIEW_IDENTITY_INVALID");
     const table = tableName(this.env, "LIFF_RENEWAL_SESSIONS");
     const identityFilter = `{line_user_id}=${formulaString(subject)}`;
     if (forSignup) {
-      // A newer LINE login can hide an older payable or reviewed record.
-      const result = await this.write("GET", table, { query: {
-        filterByFormula: `AND(${identityFilter},NOT(AND({renewal_flow_status}='identity_linked',{identity_linked_at},NOT({payment_intent_session_id}),NOT({verified_at}),NOT(OR({hype_decision_status}='manual_review',{hype_decision_status}='blocked')))))`,
-        maxRecords: 1,
-      } });
-      if (!Array.isArray(result.records) || result.offset) {
-        throw new LiffGatewayStorageError("LIFF_MEMBERSHIP_REVIEW_MALFORMED");
-      }
-      return result.records.length
-        ? membershipReview(true, "incomplete", "prior_review_or_payment")
-        : membershipReview(false, "none", "none");
+      return await this.openSignupPayments(subject)
+        ? membershipReview(false, "none", "none")
+        : membershipReview(true, "incomplete", "prior_review_or_payment");
     }
     const records = await this.list(table, {
       filterByFormula: identityFilter,

@@ -78,7 +78,7 @@ function canonicalPublicPaymentUrl(value) {
   }
 }
 
-async function createPaymentIntent(env, { sessionId, packageItem, memberRecordId, previousSessionId }) {
+async function createPaymentIntent(env, { resumeRef, sessionId, packageItem, memberRecordId, previousSessionId }) {
   if (!env.PAYMENTS_WORKER?.fetch) throw new Error("payments_worker_not_configured");
   const red = packageItem.package_code === "red_card";
   if (red && clean(env.AUTH_SERVICE_MEMBER_TO_PAYMENTS, 5000).length < 32) throw new Error("red_card_payments_service_auth_unavailable");
@@ -106,7 +106,8 @@ async function createPaymentIntent(env, { sessionId, packageItem, memberRecordId
     throw error;
   }
   if (packageItem.package_code === "mmd_member"
-    && (payload.session_id !== sessionId || payload.amount !== packageItem.amount_thb || !clean(payload.payment_ref, 220)
+    && (payload.session_id !== sessionId
+      || (resumeRef ? payload.payment_ref !== resumeRef : payload.amount !== packageItem.amount_thb) || !clean(payload.payment_ref, 220)
       || !hasConsistentSignupPaymentState(payload, packageItem.package_code))) {
     const error = new Error("PUBLIC_MEMBERSHIP_PAYMENT_QUOTE_MISMATCH");
     error.status = 409;
@@ -156,7 +157,7 @@ async function handlePurchase(request, env) {
   }
 
   const purchase = async lease => {
-    let signupSession, gatewayStore;
+    let signupSession, gatewayStore, resume;
     if (lease) {
       gatewayStore = getLiffGatewayStore(env);
       signupSession = await readSignupCheckoutSession(request, env);
@@ -191,10 +192,14 @@ async function handlePurchase(request, env) {
         || current.member_exists !== false || current.identity_recovery_state || current.payment_ref || current.payment_intent_session_id) {
         return json({ ok: false, error: { code: "SIGNUP_ACCOUNT_CHECK_REQUIRED" } }, 409);
       }
-      await lease.writeStarted();
+      resume = await gatewayStore.prepareSignupPayment?.({
+        lineUserId: session.lineUserId, packageCode: packageItem.package_code, amountThb: packageItem.amount_thb, paymentSessionId: sessionId,
+      });
+      // Reopening an existing payment creates nothing, so a failure may be retried.
+      if (!resume) await lease.writeStarted();
     }
-    const payment = await createPaymentIntent(env, { sessionId, packageItem, memberRecordId, previousSessionId });
-    if (lease) {
+    const payment = await createPaymentIntent(env, { sessionId, packageItem, memberRecordId, previousSessionId, resumeRef: resume?.paymentRef });
+    if (lease && !resume) {
       await gatewayStore.recordSignupPaymentBridge({
         recordId: signupSession.gateway_record_id, liffSessionId: signupSession.session_id, lineUserId: signupSession.line_user_id,
         paymentSessionId: payment.session_id, packageCode: packageItem.package_code, amountThb: packageItem.amount_thb,

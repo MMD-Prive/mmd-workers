@@ -114,9 +114,14 @@ export async function completeValidatedLiffPaymentIntent(request, guardedRespons
       }
     }
     const canonicalStage = "membership";
-    if (lease) await lease.writeStarted();
+    const resume = lease ? await gatewayStore.prepareSignupPayment?.({
+      lineUserId: session.line_user_id, packageCode: requestedPackage, amountThb,
+    }) : null;
+    const paymentSessionId = resume?.paymentSessionId || String(session.session_id).trim();
+    // Reopening an existing payment creates nothing, so a failure may be retried.
+    if (lease && !resume) await lease.writeStarted();
     const upstream = await callPaymentsWorker(env, {
-      session_id: String(session.session_id).trim(),
+      session_id: paymentSessionId,
       payment_stage: canonicalStage,
       amount: amountThb,
       package_code: requestedPackage,
@@ -126,14 +131,14 @@ export async function completeValidatedLiffPaymentIntent(request, guardedRespons
       return failClosed(guardedResponse, upstream.code, "Payment setup is temporarily unavailable.", upstream.status);
     }
 
-    const payment = validateCanonicalPayment(upstream.payload, session.session_id);
+    const payment = validateCanonicalPayment(upstream.payload, paymentSessionId);
     if (signup && !hasConsistentSignupPaymentState(upstream.payload, requestedPackage)) {
       return failClosed(guardedResponse, "LIFF_SIGNUP_PAYMENT_STATE_MISMATCH", "Payment setup could not be verified safely.", 409);
     }
     if (session.liff_intent === "signup" && upstream.payload?.amount !== amountThb) {
       return failClosed(guardedResponse, "LIFF_SIGNUP_PAYMENT_AMOUNT_MISMATCH", "Payment setup could not be verified safely.", 409);
     }
-    if (!payment.ok) {
+    if (!payment.ok || (resume && payment.payment_ref !== resume.paymentRef)) {
       return failClosed(guardedResponse, "PAYMENTS_WORKER_CONTRACT_INVALID", "Payment setup is temporarily unavailable.", 502);
     }
 
@@ -143,7 +148,7 @@ export async function completeValidatedLiffPaymentIntent(request, guardedRespons
       // so /member/payments can resume the exact backend-issued handoff. It is not
       // persisted in the gateway table and never becomes a second money authority.
       if (lease) {
-        await gatewayStore.recordSignupPaymentBridge({
+        if (!resume) await gatewayStore.recordSignupPaymentBridge({
           recordId: session.gateway_record_id, liffSessionId: session.session_id, lineUserId: session.line_user_id,
           paymentSessionId: payment.session_id, packageCode: requestedPackage, amountThb,
         });

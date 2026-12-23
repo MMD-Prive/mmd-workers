@@ -852,6 +852,9 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
     } catch { return ""; }
   }
 
+  // Back from the payment page restores a used session: open a fresh one.
+  window.addEventListener("pageshow", (event) => { if (event.persisted && CONFIG.intent === "signup") window.location.reload(); });
+
   async function purchasePrivateMembership(packageCode) {
     if (busy) return;
     setBusy(true);
@@ -907,6 +910,7 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
       });
       const payload = await response.json().catch(() => null);
       if (response.status === 401) { show("กรุณาเปิดหน้าสมัครผ่าน Rich Menu ใน LINE อีกครั้งเพื่อยืนยันตัวตนครับ"); return; }
+      if (payload?.error?.code === "SIGNUP_ACCOUNT_CHECK_REQUIRED") { show("บัญชี LINE นี้มีข้อมูลเดิมในระบบครับ ยังไม่มีการเก็บเงิน กรุณาทักแชต LINE ของ MMD เพื่อให้ตรวจก่อนสมัคร"); return; }
       const url = response.ok && payload?.ok === true && payload?.official_verification_required === true
         && payload?.entitlement_granted === false ? verifiedCheckoutUrl(payload.customer_payment_url) : "";
       if (!url) { show("ตอนนี้ยังเปิดหน้าชำระเงินไม่ได้ครับ กรุณาลองอีกครั้ง"); return; }
