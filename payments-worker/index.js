@@ -508,6 +508,12 @@ async function airtablePatch(env, table, recordId, fields, options = {}) {
   return data || null;
 }
 
+// AT_PAYMENTS__* may hold field ids: right for writes, but these reads come back
+// keyed by field name, so a lookup by id alone never matches.
+function storedPaymentField(env, fields, key, name) {
+  return fields?.[toStr(env[`AT_PAYMENTS__${key}`] || name)] ?? fields?.[name];
+}
+
 async function findPaymentByPaymentRef(env, paymentRef) {
   const table = getPaymentsTable(env);
   const formula = `{payment_ref}='${encodeFormulaValue(paymentRef)}'`;
@@ -550,10 +556,10 @@ export function reviewedMembershipSchemaTypecast(payload = {}, options = {}) {
 
 function readMatchingLiffSignupIntentAmount(env, record, expected) {
   const f = record.fields || {};
-  const amount = toNum(f[toStr(env.AT_PAYMENTS__AMOUNT || "Amount")]);
-  if (toStr(f[toStr(env.AT_PAYMENTS__SESSION_ID || "session_id")]) !== expected.session_id
-    || toStr(f[toStr(env.AT_PAYMENTS__PAYMENT_STAGE || "payment_stage")]) !== expected.payment_stage
-    || toStr(f[toStr(env.AT_PAYMENTS__PACKAGE_CODE || "Package Code")]) !== expected.package_code
+  const amount = toNum(storedPaymentField(env, f, "AMOUNT", "Amount"));
+  if (toStr(storedPaymentField(env, f, "SESSION_ID", "session_id")) !== expected.session_id
+    || toStr(storedPaymentField(env, f, "PAYMENT_STAGE", "payment_stage")) !== expected.payment_stage
+    || toStr(storedPaymentField(env, f, "PACKAGE_CODE", "Package Code")) !== expected.package_code
     || amount !== expected.amount) {
     throw new Error("liff_signup_payment_identity_conflict");
   }
@@ -587,8 +593,8 @@ async function createOrUpdatePaymentIntent(env, payload, options = {}) {
     (paymentMethodRaw.includes("credit") || paymentMethodRaw.includes("paypal") || paymentMethodRaw.includes("card")) ? "Credit Card" :
     paymentMethodRaw.includes("cash") ? "Cash" : "Other";
   const paymentDate = toStr(payload.paid_at || nowIso()).slice(0, 10);
-  const alreadyVerified = toStr(existing?.fields?.[toStr(env.AT_PAYMENTS__PAYMENT_STATUS || "Payment Status")]).toLowerCase() === "paid"
-    && toStr(existing?.fields?.[toStr(env.AT_PAYMENTS__VERIFICATION_STATUS || "Verification Status")]).toLowerCase() === "verified";
+  const alreadyVerified = toStr(storedPaymentField(env, existing?.fields, "PAYMENT_STATUS", "Payment Status")).toLowerCase() === "paid"
+    && toStr(storedPaymentField(env, existing?.fields, "VERIFICATION_STATUS", "Verification Status")).toLowerCase() === "verified";
   const verified = alreadyVerified || (toStr(payload.payment_status).toLowerCase() === "paid"
     && toStr(payload.verification_status).toLowerCase() === "verified");
 
@@ -618,9 +624,17 @@ async function createOrUpdatePaymentIntent(env, payload, options = {}) {
       for (const key of ["SESSION_ID", "PACKAGE_CODE", "AMOUNT", "PAYMENT_STAGE"]) {
         const fallback={SESSION_ID:"session_id",PACKAGE_CODE:"Package Code",AMOUNT:"Amount",PAYMENT_STAGE:"payment_stage"}[key];
         const field=toStr(env[`AT_PAYMENTS__${key}`] || fallback);
-        if (String(existing.fields?.[field] ?? "") !== String(fields[field] ?? "")) throw new Error("renewal_payment_identity_conflict");
+        if (String(storedPaymentField(env, existing.fields, key, fallback) ?? "") !== String(fields[field] ?? "")) throw new Error("renewal_payment_identity_conflict");
       }
-      return { ok:true, mode:"reuse", record_id:existing.id };
+      if (!verified || alreadyVerified) return { ok:true, mode:"reuse", record_id:existing.id };
+      // Official Verify settles the pending renewal: money status only, the rest of the intent stays.
+      await airtablePatch(env, table, existing.id, {
+        [toStr(env.AT_PAYMENTS__PAYMENT_DATE || "Payment Date")]: paymentDate,
+        [toStr(env.AT_PAYMENTS__PAYMENT_STATUS || "Payment Status")]: "Paid",
+        [toStr(env.AT_PAYMENTS__VERIFICATION_STATUS || "Verification Status")]: "verified",
+        [toStr(env.AT_PAYMENTS__PAYMENT_INTENT_STATUS || "Payment Intent Status")]: "Confirmed",
+      }, { typecast });
+      return { ok:true, mode:"update", record_id:existing.id };
     }
     await airtablePatch(env, table, existing.id, fields, { typecast });
     return { ok: true, mode: "update", record_id: existing.id };
@@ -751,10 +765,10 @@ async function handleVerify(req, env) {
         : undefined;
       if (/^liffrenew_(standard|premium)_[a-f0-9]{24}$/.test(session_id)) {
         const f = duplicateByRef.fields || {};
-        if (toStr(f[toStr(env.AT_PAYMENTS__SESSION_ID || "session_id")]) !== session_id
-          || toStr(f[toStr(env.AT_PAYMENTS__PACKAGE_CODE || "Package Code")]) !== package_code
-          || toNum(f[toStr(env.AT_PAYMENTS__AMOUNT || "Amount")]) !== amount
-          || toStr(f[toStr(env.AT_PAYMENTS__PAYMENT_STAGE || "payment_stage")]) !== payment_stage) {
+        if (toStr(storedPaymentField(env, f, "SESSION_ID", "session_id")) !== session_id
+          || toStr(storedPaymentField(env, f, "PACKAGE_CODE", "Package Code")) !== package_code
+          || toNum(storedPaymentField(env, f, "AMOUNT", "Amount")) !== amount
+          || toStr(storedPaymentField(env, f, "PAYMENT_STAGE", "payment_stage")) !== payment_stage) {
           throw new Error("renewal_payment_identity_conflict");
         }
       }

@@ -10,6 +10,7 @@ import { addBangkokCalendarYears, applyMembershipPromotion } from "../../shared/
 import { readMemberAppSession, rememberMemberPaymentSnapshot } from "./member-app-api.js";
 import { getLiffGatewayStore } from "./liff-gateway-airtable.js";
 import { resolveCanonicalRenewalOffer } from "./renewal-offer.js";
+import { payableRenewalOffer } from "./renewal-signup-terms.js";
 import { renewalPaymentRef } from "./care-back-renewal-status.js";
 import { RENEWAL_VERIFIED_SESSION, sameRenewalIdentity } from "./renewal-session-context.js";
 
@@ -50,10 +51,10 @@ async function hmacHex(secret, value) {
 
 // New session id once the expiry moves (after a completed renewal), the same
 // one while the same renewal is pending, so retries resume the same intent.
-async function renewalSessionId(env, lineUserId, packageCode, expiry) {
+async function renewalSessionId(env, lineUserId, packageCode, expiry, signupTerms = false) {
   const secret = clean(env.LIFF_SESSION_SECRET, 5000);
   if (secret.length < 32) throw new Error("liff_renewal_session_secret_unavailable");
-  const digest = await hmacHex(secret, `liff-renewal:${lineUserId}:${packageCode}:${expiry}`);
+  const digest = await hmacHex(secret, `liff-renewal:${lineUserId}:${packageCode}:${expiry}${signupTerms ? ":signup_terms" : ""}`);
   return `liffrenew_${packageCode}_${digest.slice(0, 24)}`;
 }
 
@@ -115,7 +116,10 @@ async function resolveOffer(request, env, quoteAt) {
   if (!session?.lineUserId) return { error: json({ ok: false, error: { code: "LINE_SESSION_REQUIRED" }, auth_required: true }, 401) };
   if (session.readGraceOnly) return { error: json({ ok: false, error: { code: "LINE_SESSION_REFRESH_REQUIRED" }, auth_required: true }, 401) };
   let offer;
-  try { offer = await resolveCanonicalRenewalOffer(env, sessionForOffer(session), quoteAt); }
+  try {
+    const input = sessionForOffer(session);
+    offer = await payableRenewalOffer(env, input, await resolveCanonicalRenewalOffer(env, input, quoteAt), quoteAt);
+  }
   catch { offer = { status: "review_required", reason: "renewal_offer_resolution_failed" }; }
   return { session, offer };
 }
@@ -184,7 +188,7 @@ async function handleOffer(request, env) {
     package_label: PACKAGE_LABELS[offer.package_code] || offer.package_code,
     amount_thb: offer.amount_thb,
     current_expires_at: currentExpiry,
-    renewal_eligibility: "eligible",
+    renewal_eligibility: offer.eligibility || "eligible",
     service_spend_365_thb: offer.service_spend_365_thb,
     renewal_starts_at: offer.membership_start_at,
     new_expires_at: expiryAfter(offer),
@@ -266,7 +270,7 @@ async function handlePurchase(request, env) {
         return json({ok:false,error:{code:"RENEWAL_REVIEW_REQUIRED"}},409);
       }
     }
-    const sessionId = await renewalSessionId(env, session.lineUserId, offer.package_code, clean(session.memberProfile?.membership_expires_at, 40));
+    const sessionId = await renewalSessionId(env, session.lineUserId, offer.package_code, clean(session.memberProfile?.membership_expires_at, 40), offer.signup_terms === true);
     const gateway = getLiffGatewayStore(env);
     if (!gateway?.ensureRenewalPaymentSession) throw new Error("LIFF_RENEWAL_GATEWAY_UNAVAILABLE");
     await gateway.ensureRenewalPaymentSession({ sessionId, lineUserId: session.lineUserId, packageCode: offer.package_code, amountThb: offer.amount_thb });
