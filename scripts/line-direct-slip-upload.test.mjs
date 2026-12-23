@@ -54,19 +54,18 @@ function fixture({withMap = true} = {}) {
 const run = (f, phases = []) => runUpload({approve: async () => {}, save: r => phases.push(r.phase), syntax, call: f.call, manifest: f.manifest});
 
 test('real manifest: reviewed anchors, hashes and scope', () => {
-  assert.equal(pins.pull_request, 3748);
+  assert.equal(pins.pull_request, 3857);
   assert.equal(pins.worker, 'member-dashboard-chat-worker');
   assert.equal(pins.module, 'guide-notification-entry.js');
   assert.match(pins.source_merge_sha, /^[a-f0-9]{40}$/);
   assert.equal(pins.baseline_module_sha256[pins.module], pins.baseline_sha256);
-  assert.equal(pins.patches.length, 3);
+  assert.equal(pins.patches.length, 10);
   for (const h of pins.patches) { assert.equal(sha(h.before), h.before_sha256); assert.equal(sha(h.after), h.after_sha256); }
   const after = pins.patches.map(h => h.after).join('\n');
-  assert.match(after, /options\.acceptedOnly === true && !partialTransferEvidence/);
-  assert.match(after, /sourceContext: "direct_user_image_without_context", acceptedOnly: true/);
-  assert.match(after, /direct_image_analysis_failed/);
-  // The wordless image stays a follow-up candidate when it is not a slip.
-  assert.match(after, /const candidate = await storeDirectUserImageCandidate\(env, event\);/);
+  assert.match(after, /PENDING_EXTRACTION_CLASS = "pending_extraction"/);
+  assert.match(after, /extractorTimeoutMs: 9e4/);
+  assert.match(after, /preserveForReview\(bucket, state, image/);
+  assert.match(after, /findExistingProof\(scopedEnv, state\.proof_id\)/);
   assert.throws(() => applyExact(Buffer.from('other bundle'), pins), /baseline entry drift/);
 });
 
