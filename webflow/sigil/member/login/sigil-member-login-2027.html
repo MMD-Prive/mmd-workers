@@ -1,0 +1,444 @@
+<!--
+SĪGIL · /sigil/member/login · 2027
+Presentation only. Identity, sessions, member registry and OTP stay in member-pages-worker.
+data-line-return="liff"  LINE opens the existing MY STATUS entry (works with the callback registered today).
+data-line-return="page"  LINE returns here. Enable only after this exact page URL is a registered LINE callback URL.
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Marcellus&family=Noto+Sans+Thai:wght@400;500;600&display=swap">
+<style id="sigil-login-2027-style">
+html:has(#sigil-login-2027),body:has(#sigil-login-2027){margin:0!important;background:#0b0a09!important}
+#sigil-login-2027{
+  --stone:#0b0a09;--slab:#151311;--seam:#342c25;--bronze:#b98a63;--ember:#dfb18a;--ivory:#f1e9de;--ash:#b7aca0;--alert:#eba08c;
+  --thai:"Noto Sans Thai",Inter,system-ui,sans-serif;--latin:Inter,"Noto Sans Thai",system-ui,sans-serif;--display:Marcellus,"Noto Sans Thai",serif;
+  position:relative;display:grid;grid-template-columns:minmax(0,1.08fr) minmax(480px,.92fr);min-height:100vh;min-height:100svh;
+  background:var(--stone);color:var(--ivory);font:400 17px/1.7 var(--thai);text-align:left;-webkit-font-smoothing:antialiased}
+#sigil-login-2027 *{box-sizing:border-box;-webkit-text-fill-color:currentColor}
+#sigil-login-2027 [hidden]{display:none!important}
+#sigil-login-2027 :is(h1,h2,p,ol,dl,dd,dt,form){margin:0;padding:0}
+#sigil-login-2027 :is(h1,h2){color:var(--ivory);font:500 clamp(30px,2.7vw,40px)/1.4 var(--thai);letter-spacing:0;text-wrap:balance}
+#sigil-login-2027 :is(h1,h2):focus{outline:none}
+#sigil-login-2027 p{color:var(--ash)}
+#sigil-login-2027 a{color:inherit}
+#sigil-login-2027 :is(a,button,input,summary):focus-visible{outline:2px solid var(--ember);outline-offset:3px}
+
+/* The lift: photo, then the lit seam beside the door */
+#sigil-login-2027 .sl-lift{position:relative;overflow:hidden;background:#0f0d0b}
+#sigil-login-2027 .sl-lift img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:30% 45%}
+#sigil-login-2027 .sl-lift::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent 62%,rgba(11,10,9,.82)),linear-gradient(0deg,rgba(11,10,9,.72),transparent 34%)}
+
+#sigil-login-2027 .sl-room{position:relative;display:flex;flex-direction:column;min-width:0;padding:28px clamp(32px,4.6vw,80px) 28px clamp(56px,6vw,104px)}
+#sigil-login-2027 .sl-room::before{content:"";position:absolute;left:0;top:0;bottom:0;width:1px;background:linear-gradient(180deg,transparent,var(--bronze) 22%,var(--ember) 50%,var(--bronze) 78%,transparent);box-shadow:0 0 26px 3px rgba(223,177,138,.26)}
+#sigil-login-2027 .sl-logo{display:block;width:124px;height:42px;overflow:hidden;position:relative}
+#sigil-login-2027 .sl-logo img{position:absolute;width:224px;max-width:none;left:-55px;top:-35px}
+#sigil-login-2027 .sl-stage{flex:1;display:flex;flex-direction:column;justify-content:center;width:100%;max-width:500px;padding:36px 0}
+
+/* Floor indicator: three real steps, lit by the current state */
+#sigil-login-2027 .sl-floors{position:absolute;left:0;top:50%;transform:translate(-50%,-50%);display:grid;gap:34px;list-style:none}
+#sigil-login-2027 .sl-floors li{width:36px;height:36px;display:grid;place-items:center;border:1px solid var(--seam);background:var(--stone);color:#94877a;font:500 14px/1 var(--latin);transition:border-color .3s,color .3s,box-shadow .3s}
+#sigil-login-2027 .sl-floors li[data-lit]{border-color:var(--bronze);color:var(--ember)}
+#sigil-login-2027 .sl-floors li[aria-current]{background:#2a2019;border-color:var(--ember);color:var(--ivory);box-shadow:0 0 22px rgba(223,177,138,.35)}
+#sigil-login-2027 .sl-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+#sigil-login-2027 .sl-view{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
+#sigil-login-2027 .sl-btn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;min-height:56px;padding:12px 20px;border:1px solid var(--ivory);border-radius:4px;background:var(--ivory);color:#17120e;font:600 17px/1.4 var(--thai);text-align:center;text-decoration:none;cursor:pointer;transition:background .2s,border-color .2s}
+#sigil-login-2027 a.sl-btn{color:#17120e}
+#sigil-login-2027 .sl-btn:hover{background:#fff;border-color:#fff}
+#sigil-login-2027 :is(.sl-btn.sl-quiet,a.sl-btn.sl-quiet){background:transparent;border-color:#6d5a4a;color:var(--ivory);font-weight:500}
+#sigil-login-2027 .sl-btn.sl-quiet:hover{background:var(--slab);border-color:var(--bronze)}
+#sigil-login-2027 .sl-btn:disabled{opacity:.55;cursor:default}
+#sigil-login-2027 .sl-note{font-size:15px;line-height:1.65}
+#sigil-login-2027 .sl-msg{padding:12px 16px;border-left:2px solid var(--bronze);background:var(--slab);color:var(--ivory);font-size:16px}
+#sigil-login-2027 .sl-msg[data-tone=alert]{border-color:var(--alert);color:var(--alert)}
+
+#sigil-login-2027 .sl-more{margin-top:6px;border-top:1px solid var(--seam)}
+#sigil-login-2027 details{border-bottom:1px solid var(--seam)}
+#sigil-login-2027 summary{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:58px;padding:12px 0;color:var(--ivory);font-weight:500;cursor:pointer;list-style:none}
+#sigil-login-2027 summary::-webkit-details-marker{display:none}
+#sigil-login-2027 summary::after{content:"";flex:none;width:9px;height:9px;margin-right:4px;border:solid var(--ember);border-width:0 1.5px 1.5px 0;transform:rotate(45deg) translate(-2px,-2px);transition:transform .2s}
+#sigil-login-2027 details[open] summary::after{transform:rotate(225deg) translate(-2px,-2px)}
+#sigil-login-2027 .sl-fold{display:grid;gap:14px;padding:0 0 20px}
+#sigil-login-2027 .sl-fold p{font-size:16px}
+
+#sigil-login-2027 .sl-form{display:grid;gap:16px}
+#sigil-login-2027 .sl-form label{display:grid;gap:6px;color:var(--ivory);font-size:16px;font-weight:500}
+#sigil-login-2027 .sl-form input{width:100%;height:54px;margin:0;padding:0 16px;border:1px solid #6d5a4a;border-radius:4px;background:var(--slab);color:var(--ivory);font:400 17px/1.4 var(--latin)}
+#sigil-login-2027 .sl-form input[name=code]{font-size:24px;letter-spacing:.32em;font-variant-numeric:tabular-nums}
+#sigil-login-2027 .sl-form input[aria-invalid=true]{border-color:var(--alert)}
+#sigil-login-2027 .sl-facts{border-top:1px solid var(--seam)}
+#sigil-login-2027 .sl-facts div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 20px;padding:12px 0;border-bottom:1px solid var(--seam)}
+#sigil-login-2027 .sl-facts dt{color:var(--ash);font-size:16px}
+#sigil-login-2027 .sl-facts dd{color:var(--ivory);font:500 16px/1.7 var(--latin);overflow-wrap:anywhere}
+#sigil-login-2027 .sl-bar{height:1px;background:var(--seam);overflow:hidden}
+#sigil-login-2027 .sl-bar::after{content:"";display:block;width:38%;height:100%;background:var(--ember);animation:sl-run 1.5s ease-in-out infinite}
+@keyframes sl-run{from{transform:translateX(-100%)}to{transform:translateX(265%)}}
+#sigil-login-2027 .sl-foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 20px;font-size:15px;color:var(--ash)}
+#sigil-login-2027 .sl-line{align-self:center;font-family:var(--display)}
+#sigil-login-2027 .sl-join{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 20px}
+#sigil-login-2027 .sl-join p{font-size:16px}
+#sigil-login-2027 .sl-join a{display:inline-flex;align-items:center;min-height:44px;color:var(--ivory);font-size:16px;font-weight:500;text-underline-offset:4px;text-decoration-color:var(--bronze)}
+
+@media(max-width:991px){
+  #sigil-login-2027{display:flex;flex-direction:column}
+  #sigil-login-2027 .sl-lift{flex:none;height:clamp(150px,24svh,280px)}
+  #sigil-login-2027 .sl-lift img{object-position:30% 38%}
+  #sigil-login-2027 .sl-lift::after{background:linear-gradient(0deg,var(--stone),transparent 60%)}
+  #sigil-login-2027 .sl-room{flex:1;padding:18px 22px max(16px,env(safe-area-inset-bottom))}
+  #sigil-login-2027 .sl-room::before{left:0;right:0;top:0;bottom:auto;width:auto;height:1px;background:linear-gradient(90deg,transparent,var(--ember),transparent)}
+  #sigil-login-2027 .sl-floors{left:auto;right:22px;top:20px;transform:none;grid-auto-flow:column;gap:8px}
+  #sigil-login-2027 .sl-floors li{width:32px;height:32px}
+  #sigil-login-2027 .sl-stage{justify-content:flex-start;margin:0 auto;padding:24px 0 14px}
+  #sigil-login-2027 .sl-view{gap:15px}
+  #sigil-login-2027 :is(h1,h2){font-size:28px}
+}
+@media(prefers-reduced-motion:reduce){#sigil-login-2027 *{transition:none!important}#sigil-login-2027 .sl-bar::after{animation:none;width:100%}}
+</style>
+
+<main id="sigil-login-2027" lang="th"
+  data-line-return="liff"
+  data-liff-id="2010862595-yT4DCEMc"
+  data-start-url="/member/api/liff/start"
+  data-recovery-url="/member/api/liff/recovery"
+  data-logout-url="/member/api/liff/logout"
+  data-profile-url="/member/api/liff/profile"
+  data-membership-url="/api/member/app/membership">
+  <div class="sl-lift">
+    <img src="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6a09182bf9c18ffe7208bfaa_ELE%20But.webp" alt="แผงลิฟต์หินสีดำ สลักคำว่า Under to SĪGIL" fetchpriority="high">
+  </div>
+  <div class="sl-room">
+    <a class="sl-logo" href="/sigil/start"><img src="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b0513b08080e22d7361beda_sigil-logo-2027.webp" alt="SĪGIL System"></a>
+    <ol class="sl-floors" aria-label="ขั้นตอน">
+      <li data-floor="1"><span aria-hidden="true">1</span><span class="sl-sr">ยืนยัน LINE</span></li>
+      <li data-floor="2"><span aria-hidden="true">2</span><span class="sl-sr">ตรวจสมาชิกเดิม</span></li>
+      <li data-floor="3"><span aria-hidden="true">3</span><span class="sl-sr">MY STATUS</span></li>
+    </ol>
+    <div class="sl-stage">
+      <p class="sl-msg" data-msg role="status" aria-live="polite" hidden></p>
+
+      <section class="sl-view" data-view="loading" hidden>
+        <h2 tabindex="-1" data-loading-title>กำลังตรวจสอบบัญชี</h2>
+        <div class="sl-bar" aria-hidden="true"></div>
+        <p>รอสักครู่นะครับ</p>
+      </section>
+
+      <section class="sl-view" data-view="signin">
+        <h1 tabindex="-1">สำหรับสมาชิก Private</h1>
+        <p>ยืนยันตัวตนด้วย LINE เพื่อดูสถานะสมาชิกและวันหมดอายุของคุณครับ</p>
+        <a class="sl-btn" data-act="line" href="https://liff.line.me/2010862595-yT4DCEMc/?intent=status&amp;view=status22">เข้าสู่ระบบด้วย LINE</a>
+        <div class="sl-more">
+          <details data-fold="recovery">
+            <summary>เคยเป็นสมาชิก แต่ยังไม่ได้เชื่อม LINE</summary>
+            <div class="sl-fold">
+              <p>ยืนยัน LINE ก่อน แล้วกรอกอีเมลหรือเบอร์ที่เคยให้ไว้ครับ ถ้าอีเมลตรงกับทะเบียนเดิม จะขอรหัส 6 หลักทางอีเมลเพื่อยืนยันได้</p>
+              <a class="sl-btn sl-quiet" data-act="line" href="https://liff.line.me/2010862595-yT4DCEMc/?intent=status&amp;view=status22">เริ่มกู้คืนบัญชี</a>
+            </div>
+          </details>
+          <details data-fold="switch">
+            <summary>เปลี่ยนบัญชี LINE</summary>
+            <div class="sl-fold">
+              <p>เปิดลิงก์นี้ใน LINE บัญชีที่ต้องการใช้ครับ หากเปลี่ยน LINE ใหม่ ให้กู้คืนบัญชีจาก LINE ใหม่ สิทธิ์เดิมจะย้ายหลังตรวจเจ้าของบัญชีแล้วเท่านั้น</p>
+              <button class="sl-btn sl-quiet" type="button" data-act="switch" hidden>ใช้ LINE บัญชีอื่น</button>
+              <button class="sl-btn sl-quiet" type="button" data-act="copy">คัดลอกลิงก์</button>
+            </div>
+          </details>
+        </div>
+        <div class="sl-join">
+          <p>ยังไม่ได้เป็นสมาชิก Private</p>
+          <a href="/sigil/member/membership?lang=th">ดูแพ็กเกจและสมัคร</a>
+        </div>
+      </section>
+
+      <section class="sl-view" data-view="recovery" hidden>
+        <h2 tabindex="-1">ค้นหาสมาชิกเดิมของคุณ</h2>
+        <p>LINE นี้ยังไม่ได้เชื่อมกับสมาชิกครับ กรอกข้อมูลที่เคยให้ไว้อย่างน้อย 1 อย่าง ยังไม่ต้องสมัครหรือชำระซ้ำ</p>
+        <form class="sl-form" data-form="recovery" novalidate>
+          <label>อีเมล<input name="email" type="email" autocomplete="email" maxlength="160"></label>
+          <label>เบอร์โทรศัพท์<input name="phone" type="tel" autocomplete="tel" maxlength="40"></label>
+          <button class="sl-btn" type="submit">ส่งให้ตรวจสอบ</button>
+        </form>
+        <button class="sl-btn sl-quiet" type="button" data-act="switch">ใช้ LINE บัญชีอื่น</button>
+      </section>
+
+      <section class="sl-view" data-view="pending" hidden>
+        <h2 tabindex="-1" data-pending-title>ได้รับคำขอแล้วครับ</h2>
+        <p data-pending-copy></p>
+        <dl class="sl-facts"><div><dt>เลขคำขอ</dt><dd data-ref></dd></div></dl>
+        <div class="sl-form" data-otp hidden>
+          <button class="sl-btn" type="button" data-act="send-code">ขอรหัสทางอีเมล</button>
+          <form class="sl-form" data-form="otp" novalidate hidden>
+            <label>รหัส 6 หลัก<input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>
+            <button class="sl-btn" type="submit">ยืนยันรหัส</button>
+          </form>
+        </div>
+        <button class="sl-btn sl-quiet" type="button" data-act="recheck">ตรวจสถานะอีกครั้ง</button>
+      </section>
+
+      <section class="sl-view" data-view="success" hidden>
+        <h2 tabindex="-1">ยืนยันตัวตนแล้วครับ</h2>
+        <p data-success-copy>เปิด MY STATUS เพื่อดูรายละเอียดสมาชิกของคุณ</p>
+        <dl class="sl-facts" data-facts hidden></dl>
+        <a class="sl-btn" href="https://liff.line.me/2010862595-yT4DCEMc/?intent=status&amp;view=status22" data-status-link>เปิด MY STATUS</a>
+        <a class="sl-btn sl-quiet" href="/sigil/member/membership?lang=th" data-upgrade hidden>ดูแพ็กเกจ Private</a>
+        <button class="sl-btn sl-quiet" type="button" data-act="switch">ใช้ LINE บัญชีอื่น</button>
+      </section>
+
+      <section class="sl-view" data-view="error" hidden>
+        <h2 tabindex="-1">ยังตรวจสอบไม่ได้ครับ</h2>
+        <p data-error-copy></p>
+        <button class="sl-btn" type="button" data-act="recheck">ลองอีกครั้ง</button>
+        <a class="sl-btn sl-quiet" href="https://liff.line.me/2010862595-yT4DCEMc/?intent=status&amp;view=status22" data-status-link>เปิดผ่าน LINE แทน</a>
+      </section>
+    </div>
+    <footer class="sl-foot"><span class="sl-line">Discreet by desire, Elegant by choice.</span></footer>
+  </div>
+</main>
+
+<script id="sigil-login-2027-runtime">
+(() => {
+  'use strict';
+  const root = document.getElementById('sigil-login-2027');
+  if (!root || root.dataset.ready) return;
+  root.dataset.ready = '1';
+  const cfg = root.dataset, inPage = cfg.lineReturn === 'page';
+  const $ = s => root.querySelector(s), $$ = s => [...root.querySelectorAll(s)];
+  const statusUrl = 'https://liff.line.me/' + cfg.liffId + '/?intent=status&view=status22';
+  const REF = /^IMR-[A-F0-9]{20}$/;
+  const FLOOR = { loading: 1, signin: 1, error: 1, recovery: 2, pending: 2, success: 3 };
+  // Any other verified Private level uses the generic label.
+  const TIERS = { standard: 'Standard', premium: 'Premium', vip: 'VIP', black_card: 'Black Card', blackcard: 'Black Card', trial_7d: 'Guest Pass' };
+  const CURATED = ['mmd_member', 'public_member', 'member', 'elite', 'red_card'];
+  const LIFE = { active: 'ใช้งานอยู่', grace: 'อยู่ในช่วงต่ออายุ', expired: 'หมดอายุแล้ว', pending_review: 'รอตรวจสอบ', checking: 'กำลังตรวจสอบ' };
+  let epoch = 0, busy = false, binding = '', ref = '', liffReady = null, cooldown = 0;
+
+  function message(text = '', tone = '') {
+    const el = $('[data-msg]');
+    el.textContent = text; el.hidden = !text; el.dataset.tone = tone;
+    if (text) el.style.marginBottom = '20px';
+  }
+  function show(view, focus = true) {
+    for (const el of $$('[data-view]')) el.hidden = el.dataset.view !== view;
+    for (const li of $$('[data-floor]')) {
+      const n = Number(li.dataset.floor);
+      li.toggleAttribute('data-lit', n <= FLOOR[view]);
+      n === FLOOR[view] ? li.setAttribute('aria-current', 'step') : li.removeAttribute('aria-current');
+    }
+    if (focus) $('[data-view="' + view + '"] :is(h1,h2)').focus({ preventScroll: true });
+  }
+  function loading(title) { message(); $('[data-loading-title]').textContent = title; show('loading'); }
+  function fail(text) { message(); $('[data-error-copy]').textContent = text; show('error'); }
+  function signedOut(text, fold) {
+    binding = ''; ref = '';
+    message(text || '');
+    show('signin', !!text);
+    if (fold) $('[data-fold="' + fold + '"]').open = true;
+  }
+  function lock(on) { busy = on; for (const b of $$('button')) b.disabled = on || (b.dataset.act === 'send-code' && cooldown > 0); }
+
+  async function api(url, body, headers = {}, ms = 30000) {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms);
+    try {
+      const r = await fetch(url, {
+        method: body === undefined ? 'GET' : 'POST', credentials: 'same-origin', cache: 'no-store', signal: ctl.signal,
+        headers: { accept: 'application/json', ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) })
+      });
+      const payload = await r.json().catch(() => null);
+      return { status: r.status, ok: r.ok && payload?.ok !== false && !!payload, data: payload?.data ?? payload, code: payload?.error?.code || '' };
+    } catch { return { status: 0, ok: false, data: null, code: 'NETWORK' }; }
+    finally { clearTimeout(timer); }
+  }
+
+  /* LINE: the existing LIFF app is the only identity provider */
+  function loadLiff() {
+    return liffReady ||= (async () => {
+      if (!window.liff) await new Promise((resolve, reject) => {
+        const s = document.createElement('script');
+        s.src = 'https://static.line-scdn.net/liff/edge/2/sdk.js';
+        s.onload = resolve; s.onerror = reject; document.head.append(s);
+      });
+      let timer;
+      try {
+        await Promise.race([window.liff.init({ liffId: cfg.liffId }), new Promise((_, no) => { timer = setTimeout(() => no(Error('LIFF_TIMEOUT')), 12000); })]);
+      } finally { clearTimeout(timer); }
+      return window.liff;
+    })().catch(error => { liffReady = null; throw error; });
+  }
+  // mayRedirect is true only for a direct tap, so a failed return can never loop.
+  async function verify(mayRedirect) {
+    const run = ++epoch;
+    loading('กำลังยืนยันกับ LINE');
+    let liff;
+    try { liff = await loadLiff(); } catch { if (run === epoch) fail('ติดต่อ LINE ไม่สำเร็จครับ กรุณาตรวจอินเทอร์เน็ตแล้วลองใหม่'); return; }
+    if (run !== epoch) return;
+    if (!liff.isLoggedIn()) {
+      if (mayRedirect) return liff.login({ redirectUri: location.origin + location.pathname });
+      return signedOut('ยังไม่ได้ยืนยันกับ LINE ครับ กดเข้าสู่ระบบเพื่อเริ่มใหม่');
+    }
+    const id_token = liff.getIDToken();
+    if (!id_token) { liff.logout(); return signedOut('การยืนยัน LINE หมดอายุแล้วครับ กรุณาเข้าสู่ระบบอีกครั้ง'); }
+    const r = await api(cfg.startUrl, { id_token, liff_intent: 'status' }, { 'x-mmd-status-view': 'status22' });
+    if (run !== epoch) return;
+    if (r.status === 401) { liff.logout(); return signedOut('การยืนยัน LINE หมดอายุแล้วครับ กรุณาเข้าสู่ระบบอีกครั้ง'); }
+    if (!r.ok) return fail('ระบบสมาชิกยังไม่ตอบกลับครับ ข้อมูลเดิมของคุณไม่เปลี่ยนแปลง');
+    route(r.data);
+  }
+  function route(data) {
+    if (data?.member_resolved === true) return success();
+    const prior = data?.identity_recovery;
+    if (prior) return prior.state === 'review_required' && REF.test(prior.merge_request_id)
+      ? pending(prior) : fail('ยังตรวจคำขอเดิมไม่ได้ครับ กรุณาลองอีกครั้ง');
+    if (typeof data?.recovery_binding === 'string' && data.recovery_binding) {
+      binding = data.recovery_binding; message(); return show('recovery');
+    }
+    fail('ยังตรวจสอบสิทธิ์ไม่ได้ครับ กรุณาลองอีกครั้ง');
+  }
+
+  /* Existing member */
+  async function success() {
+    const run = ++epoch;
+    message(); $('[data-facts]').hidden = true; $('[data-upgrade]').hidden = true;
+    $('[data-success-copy]').textContent = 'เปิด MY STATUS เพื่อดูรายละเอียดสมาชิกของคุณ'; show('success');
+    const r = await api(cfg.membershipUrl, undefined, {}, 12000);
+    if (run !== epoch || !r.ok) return;
+    const m = r.data || {}, level = String(m.level || '').toLowerCase(), tier = m.levelVerified === true && level && level !== 'unknown' && (TIERS[level] || 'Private Membership');
+    if (m.levelVerified === true && CURATED.includes(level)) {
+      $('[data-success-copy]').textContent = 'บัญชีนี้ยังไม่มีสมาชิก Private ครับ ดูสถานะปัจจุบัน หรือดูแพ็กเกจ Private ได้ที่นี่';
+      $('[data-upgrade]').hidden = false; return;
+    }
+    if (!tier) return;
+    const rows = [['สมาชิก', tier], ['สถานะ', LIFE[m.status || m.lifecycle]], ['ใช้งานได้ถึง', thaiDate(m.expiresAt || m.renewalDueAt)]];
+    const list = $('[data-facts]'); list.replaceChildren();
+    for (const [k, v] of rows) if (v) {
+      const row = document.createElement('div'), dt = document.createElement('dt'), dd = document.createElement('dd');
+      dt.textContent = k; dd.textContent = v; row.append(dt, dd); list.append(row);
+    }
+    list.hidden = false;
+  }
+  function thaiDate(value) {
+    const day = String(value || '').match(/^\d{4}-\d{2}-\d{2}(?=T|$)/)?.[0], d = day && new Date(day + 'T00:00:00Z');
+    if (!d || !Number.isFinite(d.getTime()) || d.toISOString().slice(0, 10) !== day) return '';
+    return new Intl.DateTimeFormat('th-TH-u-ca-gregory', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(d);
+  }
+
+  /* Recovery request, then email OTP on the same request */
+  async function submitRecovery(form) {
+    const email = form.elements.email.value.trim().toLowerCase(), phone = form.elements.phone.value.trim();
+    form.elements.email.setAttribute('aria-invalid', 'false'); form.elements.phone.setAttribute('aria-invalid', 'false');
+    if (!email && !phone) { message('กรอกอีเมลหรือเบอร์โทรอย่างน้อย 1 อย่างครับ', 'alert'); return form.elements.email.focus(); }
+    if (email && !form.elements.email.checkValidity()) { form.elements.email.setAttribute('aria-invalid', 'true'); message('รูปแบบอีเมลไม่ถูกต้องครับ', 'alert'); return form.elements.email.focus(); }
+    const run = ++epoch;
+    lock(true); message('กำลังส่งคำขอ…');
+    const r = await api(cfg.recoveryUrl, { ...(email && { email }), ...(phone && { phone }), recovery_binding: binding });
+    lock(false);
+    if (run !== epoch) return;
+    if (r.status === 400) {
+      const field = r.code === 'RECOVERY_PHONE_INVALID' ? 'phone' : r.code === 'RECOVERY_EMAIL_INVALID' ? 'email' : '';
+      if (field) form.elements[field].setAttribute('aria-invalid', 'true');
+      return message(field === 'phone' ? 'เบอร์โทรไม่ถูกต้องครับ' : field === 'email' ? 'รูปแบบอีเมลไม่ถูกต้องครับ' : 'ข้อมูลยังไม่ถูกต้องครับ กรุณาตรวจอีกครั้ง', 'alert');
+    }
+    if (r.status === 401 || r.status === 409) return signedOut('การยืนยัน LINE เปลี่ยนไปหรือหมดอายุครับ กรุณาเข้าสู่ระบบอีกครั้ง คำขอนี้ยังไม่ถูกส่ง');
+    if (r.ok && r.data?.state === 'already_linked') { form.reset(); return success(); }
+    if (!r.ok || !REF.test(r.data?.merge_request_id)) return message('ยังยืนยันการส่งไม่ได้ครับ ลองส่งอีกครั้งได้ ระบบจะใช้คำขอเดิม ไม่สร้างซ้ำ', 'alert');
+    form.reset();
+    const receipt = { merge_request_id: r.data.merge_request_id };
+    pending(receipt);
+    // The worker reports OTP eligibility only on a fresh start.
+    const again = ++epoch, token = window.liff?.getIDToken?.();
+    if (!token) return;
+    const s = await api(cfg.startUrl, { id_token: token, liff_intent: 'status' }, { 'x-mmd-status-view': 'status22' });
+    if (again !== epoch || !s.ok) return;
+    if (s.data?.member_resolved === true) return success();
+    if (s.data?.identity_recovery?.merge_request_id === receipt.merge_request_id) pending(s.data.identity_recovery);
+  }
+  function pending(receipt) {
+    ref = receipt.merge_request_id;
+    const verified = receipt.email_verified === true, otp = !verified && receipt.email_otp === true;
+    message();
+    $('[data-ref]').textContent = ref;
+    $('[data-pending-title]').textContent = verified ? 'ยืนยันอีเมลแล้วครับ' : otp ? 'ยืนยันอีเมลเดิมของคุณ' : 'ได้รับคำขอแล้วครับ';
+    $('[data-pending-copy]').textContent = verified ? 'รอตรวจเจ้าของบัญชีก่อนเชื่อม LINE นี้กับสมาชิกเดิม ไม่ต้องสมัครหรือชำระซ้ำครับ'
+      : otp ? 'อีเมลตรงกับทะเบียนเดิม ขอรหัส 6 หลักเพื่อช่วยให้ตรวจเจ้าของบัญชีได้เร็วขึ้นครับ'
+      : 'ทาง SĪGIL จะตรวจข้อมูลเดิมก่อนเชื่อมกับ LINE นี้ ไม่ต้องส่งซ้ำ สมัครใหม่ หรือชำระซ้ำครับ';
+    $('[data-otp]').hidden = !otp; $('[data-form=otp]').hidden = true;
+    show('pending');
+  }
+  function startCooldown() {
+    const b = $('[data-act="send-code"]'); cooldown = 60; b.disabled = true; b.classList.add('sl-quiet');
+    const tick = () => {
+      b.textContent = cooldown > 0 ? 'ขอรหัสใหม่ได้ใน ' + cooldown + ' วินาที' : 'ขอรหัสใหม่';
+      if (cooldown <= 0) { b.disabled = busy; return; }
+      cooldown -= 1; setTimeout(tick, 1000);
+    };
+    tick();
+  }
+  async function otp(op) {
+    const form = $('[data-form=otp]'), input = form.elements.code, code = input.value.replace(/\D/g, '');
+    if (op === 'verify' && !/^\d{6}$/.test(code)) { message('กรอกรหัสให้ครบ 6 หลักครับ', 'alert'); return input.focus(); }
+    const run = ++epoch;
+    lock(true); message(op === 'send' ? 'กำลังส่งรหัส…' : 'กำลังตรวจรหัส…');
+    const r = await api(cfg.recoveryUrl, { op, merge_request_id: ref, ...(op === 'verify' && { code }) }, { 'x-mmd-recovery': 'email-otp' }, 20000);
+    lock(false);
+    if (run !== epoch) return;
+    if (r.ok && r.data?.state === 'owner_review') return pending({ merge_request_id: ref, email_verified: true });
+    if (r.ok && r.data?.state === 'code_sent') {
+      startCooldown(); form.hidden = false; input.value = ''; input.focus();
+      return message('ส่งรหัสไปที่อีเมลเดิมแล้วครับ ใช้ได้ 5 นาที');
+    }
+    if (r.status === 401) return signedOut('การยืนยัน LINE หมดอายุแล้วครับ เข้าสู่ระบบอีกครั้งเพื่อทำต่อ คำขอเดิมยังอยู่');
+    message(r.status === 400 ? 'รหัสไม่ถูกต้องครับ กรุณาตรวจอีกครั้ง'
+      : r.status === 429 ? 'รหัสหมดอายุหรือขอถี่เกินไปครับ รอสักครู่แล้วขอรหัสใหม่'
+      : r.status === 0 ? 'ยังไม่ทราบผลครับ กดตรวจสถานะอีกครั้ง'
+      : 'ยังยืนยันทางอีเมลไม่ได้ครับ คำขอเดิมยังอยู่และรอตรวจตามปกติ', 'alert');
+  }
+
+  /* Switch account: revoke our session and the LINE login on this browser */
+  async function switchLine() {
+    if (!inPage) return signedOut('เปิดลิงก์ใน LINE บัญชีที่ต้องการใช้ครับ', 'switch');
+    const run = ++epoch;
+    loading('กำลังออกจากบัญชีเดิม');
+    const r = await api(cfg.logoutUrl, {}, {}, 12000);
+    if (run !== epoch) return;
+    if (!r.ok) return fail('ยังออกจากบัญชีเดิมไม่สำเร็จครับ กรุณาลองอีกครั้ง');
+    try { const liff = await loadLiff(); if (liff.isLoggedIn()) liff.logout(); }
+    catch { if (run === epoch) fail('ยังออกจากบัญชี LINE เดิมไม่สำเร็จครับ กรุณาลองอีกครั้ง'); return; }
+    if (run === epoch) signedOut('ออกจากบัญชีเดิมแล้วครับ ในหน้า LINE ให้เลือกบัญชีที่ต้องการใช้');
+  }
+  async function copyLink(button) {
+    try { await navigator.clipboard.writeText(inPage ? location.origin + location.pathname : statusUrl); button.textContent = 'คัดลอกแล้ว'; }
+    catch { message('คัดลอกไม่ได้ครับ ลิงก์คือ ' + (inPage ? location.origin + location.pathname : statusUrl)); }
+  }
+
+  root.addEventListener('click', event => {
+    const el = event.target.closest('[data-act]');
+    if (!el || busy) return;
+    const act = el.dataset.act;
+    if (act === 'line') { if (inPage) { event.preventDefault(); verify(true); } }
+    else if (act === 'switch') switchLine();
+    else if (act === 'copy') copyLink(el);
+    else if (act === 'send-code') otp('send');
+    else if (act === 'recheck') inPage ? verify(true) : boot();
+  });
+  root.addEventListener('submit', event => {
+    event.preventDefault();
+    if (!busy) event.target.dataset.form === 'otp' ? otp('verify') : submitRecovery(event.target);
+  });
+
+  async function boot() {
+    const q = new URLSearchParams(location.search);
+    if (inPage && q.has('error')) return signedOut('ยกเลิกการยืนยันกับ LINE แล้วครับ');
+    if (inPage && (q.has('code') || q.has('liffClientId'))) return verify(false);
+    const run = ++epoch;
+    loading('กำลังตรวจสอบบัญชี');
+    const r = await api(cfg.profileUrl, undefined, {}, 8000);
+    if (run !== epoch) return;
+    if (r.ok) return success();
+    if (r.status === 404 && r.code === 'MEMBER_PROFILE_NOT_FOUND') return inPage ? verify(false) : signedOut('ยืนยัน LINE แล้ว แต่ยังไม่พบสมาชิกที่เชื่อมไว้ครับ', 'recovery');
+    // A failed session probe must never block a fresh login.
+    signedOut(r.status >= 500 ? 'ตรวจการเข้าสู่ระบบเดิมไม่ได้ครับ เข้าสู่ระบบใหม่ได้ตามปกติ' : '');
+  }
+  for (const a of $$('[data-act="line"],[data-status-link]')) a.href = statusUrl;
+  $('[data-fold="switch"] [data-act="switch"]').hidden = !inPage;
+  boot();
+})();
+</script>
