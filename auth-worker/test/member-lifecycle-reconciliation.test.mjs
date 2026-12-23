@@ -152,7 +152,7 @@ const snapshot = (...fields) => ({ ...resolveMemberEntitlements(fields.map((f, i
 const active = (capability = "private_premium", extra = {}) => snapshot({ capability, member_lifecycle_status: "active", expire_at: "2027-01-01", ...extra });
 const expired = (capability = "private_premium") => snapshot({ capability, member_lifecycle_status: "active", expire_at: "2026-08-01" });
 const subject = (s, fingerprint = "stable") => ({ snapshot: s, fingerprint });
-function integration({ mode = "dry_run", id = ID, snaps = [subject(active())], layers = [], role = "single_reader", rooms = [], revokeEnabled = true, payments = [{ fingerprint: "stable-payment" }], failDrive = false } = {}) {
+function integration({ mode = "dry_run", id = ID, snaps = [subject(active())], layers = [], role = "single_reader", rooms = [], revokeEnabled = true, payments = [{ fingerprint: "stable-payment" }], failDrive = false, hideWrite = false } = {}) {
   let reads = 0, paymentReads = 0, current = [...layers];
   const writes = [], inspections = [];
   const readSubject = async () => snaps[Math.min(reads++, snaps.length - 1)];
@@ -164,7 +164,7 @@ function integration({ mode = "dry_run", id = ID, snaps = [subject(active())], l
     }
     writes.push(["drive", request.actions]);
     if (failDrive) return { ok: false };
-    current = [...new Set([...current.filter(layer => !request.actions.revoke.includes(layer)), ...request.actions.grant])];
+    if (!hideWrite) current = [...new Set([...current.filter(layer => !request.actions.revoke.includes(layer)), ...request.actions.grant])];
     return { ok: true };
   };
   const telegram = async (request) => {
@@ -391,4 +391,110 @@ test("explicit apply and implicit trusted callers cannot bypass the lifecycle re
   const explicit = await invoke({mode:"apply"}); const preview=await explicit.json();
   assert.equal(preview.mode,"dry_run"); assert.equal(preview.review_required,true); assert.equal(audits,1);
   assert.equal(mutations,0);
+});
+
+test("HYPE has a dedicated default-off grant-only mode independent of legacy apply", () => {
+  assert.equal(lifecycleMode({}, "grant_only"), "dry_run");
+  assert.equal(lifecycleMode({ LIFECYCLE_RECONCILIATION_APPLY_ENABLED: "true" }, "grant_only"), "dry_run");
+  const env = { LIFECYCLE_HYPE_MEMBERSHIP_REGRANT_ENABLED: "true" };
+  assert.equal(lifecycleMode(env, "grant_only"), "grant_only");
+  assert.equal(lifecycleMode(env, "apply"), "dry_run");
+  assert.equal(lifecycleMode(env, "dry_run"), "dry_run");
+});
+
+test("HYPE returns missing current Drive layer, requires fresh readback, and replay retains access", async () => {
+  const fx = integration({ mode: "grant_only", layers: ["standard"], snaps: [subject(active())] });
+  const result = await fx.invoke();
+  assert.equal(result.reason, "drive_regrant_verified");
+  assert.equal(result.applied.drive_regrant_verified.ok, true);
+  assert.deepEqual(fx.writes, [["drive", { grant: ["premium"], retain: [], revoke: [] }]]);
+  assert.deepEqual(fx.inspections, ["drive", "drive"]);
+  await fx.invoke(); assert.equal(fx.writes.length, 1);
+  const missing = integration({ mode: "grant_only", hideWrite: true, layers: ["standard"] });
+  const unverified = await missing.invoke();
+  assert.equal(unverified.reason, "drive_regrant_readback_review");
+  assert.equal(unverified.review_required, true);
+  assert.equal(unverified.applied.drive_regrant_verified, undefined);
+});
+
+test("HYPE cannot revoke even with legacy revoke flag, or grant stale/conflicting entitlements", async () => {
+  const expiredAccess = integration({ mode: "grant_only", revokeEnabled: true, snaps: [subject(expired())], layers: ["standard", "premium"] });
+  const result = await expiredAccess.invoke();
+  assert.equal(result.reason, "hype_grant_only_revoke_review");
+  assert.deepEqual(expiredAccess.writes, []);
+  const race = integration({ mode: "grant_only", layers: ["standard"], snaps: [subject(active()), subject(expired(), "changed")] });
+  assert.equal((await race.invoke()).reason, "entitlement_changed_review");
+  assert.deepEqual(race.writes, []);
+  const ambiguous = integration({ mode: "grant_only", snaps: [{ review: "conflicting_identity" }] });
+  assert.equal((await ambiguous.invoke()).review_required, true);
+  assert.deepEqual(ambiguous.writes, []);
+});
+
+test("HYPE queues independently verified Telegram invite but never reports it as delivered or removes room membership", async () => {
+  const fx = integration({ mode: "grant_only", id: TG, layers: ["standard", "premium"], snaps: [subject(active("black_card"))] });
+  const r = await fx.invoke();
+  assert.equal(r.reason, "telegram_regrant_queued");
+  assert.deepEqual(fx.writes, [["telegram", "schedule"]]);
+  const wrongRoom = integration({ mode: "grant_only", id: TG, layers: ["standard", "premium"], rooms: ["svip"], snaps: [subject(active("black_card"))] });
+  assert.equal((await wrongRoom.invoke()).reason, "telegram_owner_review");
+  assert.deepEqual(wrongRoom.writes, []);
+});
+
+test("HYPE daily operations summary is aggregate, owner-only transport uses no member identities, status distinguishes confirmed and queued", async () => {
+  const { shouldSendHypeMembershipDigest, buildHypeMembershipDigest } = await import("../src/my-mmd-runtime-index.js");
+  assert.equal(shouldSendHypeMembershipDigest(Date.parse("2026-12-24T02:07:00Z")), true);
+  assert.equal(shouldSendHypeMembershipDigest(Date.parse("2026-12-24T01:07:00Z")), false);
+  assert.equal(shouldSendHypeMembershipDigest(Date.parse("2026-12-24T02:00:00Z")), false);
+  const content = buildHypeMembershipDigest({ total_members: 2, review_required: 1, failed: 1,
+    results: [{ identity: ID, lifecycle: { active: ["private_premium"] }, drive_regrant_verified: true },
+      { identity: TG, lifecycle: { inactive: ["vip"] }, telegram_regrant_queued: true }] });
+  assert.match(content, /คืนสิทธิ์ Drive ตรวจแล้ว: 1/);
+  assert.match(content, /Telegram รอผลคำเชิญ: 1/);
+  assert.match(content, /รอตรวจสอบโดยเจ้าของ: 1/);
+  assert.doesNotMatch(content, /person@example.com|123456789/);
+});
+
+test("HYPE schedule uses existing authenticated providers, sends owner digest only under explicit gate, and public dry run stays read-only", async t => {
+  const { default: worker } = await import("../src/my-mmd-line-identity-bridge.js");
+  const activeRow = row("hype-active", { member_email: ID.member_email, capability: "private_premium", member_lifecycle_status: "active", expire_at: "2035-01-01" });
+  const actions = [];
+  let layers = ["standard"];
+  const env = {
+    LIFECYCLE_RECONCILIATION_ENABLED: "true", LIFECYCLE_HYPE_MEMBERSHIP_REGRANT_ENABLED: "true",
+    LIFECYCLE_RECONCILIATION_APPLY_ENABLED: "false", LIFECYCLE_RECONCILIATION_REVOKE_ENABLED: "true",
+    LIFECYCLE_HYPE_ALERT_ENABLED: "true", MY_MMD_ALERT_CHAT_ID: "-10000000001", MY_MMD_ALERT_THREAD_ID: "21",
+    AUTH_RECONCILE_SECRET: "qa-auth", AUTH_SERVICE_AUTH_TO_MEMBER_PAGES: "qa-drive", AUTH_SERVICE_AUTH_TO_TELEGRAM: "qa-bot",
+    AIRTABLE_API_KEY: "qa-key", AIRTABLE_BASE_ID: "app-test",
+    AIRTABLE_HTTP: { fetch: async req => {
+      if (req.method === "POST") {
+        assert.match(new URL(req.url).pathname, /Access%20Log|Access%20Log/i);
+        actions.push("audit");
+        return Response.json({ records: [{ id: "qa-audit" }] });
+      }
+      assert.equal(req.method, "GET"); return Response.json({ records: [activeRow] });
+    }},
+    DRIVE_ACCESS_RECONCILER: { fetch: async req => {
+      const body = await req.json();
+      if (body.mode === "inspect") return Response.json({ ok: true, drive_layers: layers, permission_safety: { standard: "single_reader", premium: layers.includes("premium") ? "single_reader" : "absent" } });
+      assert.deepEqual(body.actions, { grant: ["premium"], retain: [], revoke: [] });
+      actions.push("drive_grant"); layers = ["standard", "premium"]; return Response.json({ ok: true });
+    }},
+    TELEGRAM_ACCESS_RECONCILER: { fetch: async req => {
+      assert.equal(new URL(req.url).pathname, "/telegram/internal/send");
+      const body = await req.json(); assert.equal(body.flow, "my_mmd_resolution_alert");
+      assert.equal(body.chat_id, env.MY_MMD_ALERT_CHAT_ID);
+      assert.equal(body.message_thread_id, 21);
+      assert.match(body.text, /คืนสิทธิ์ Drive ตรวจแล้ว: 1/);
+      assert.doesNotMatch(body.text, /person@example.com/);
+      actions.push("owner_digest"); return Response.json({ telegram: { ok: true } });
+    }},
+  };
+  t.mock.method(globalThis, "fetch", async () => { throw Error("Unexpected outbound network"); });
+  const request = new Request("https://auth.internal/__internal/member-access/reconcile", { method: "POST", headers: { "content-type": "application/json", "x-mmd-access-reconcile-secret": "qa-auth" }, body: JSON.stringify({ mode: "dry_run", scope: "lifecycle_batch" }) });
+  assert.equal((await worker.fetch(request, env, {})).status, 200);
+  assert.deepEqual(actions, []);
+  let task; await worker.scheduled({ scheduledTime: Date.parse("2026-12-24T02:07:00Z") }, env, { waitUntil(p) { task = p; } });
+  const result = await task;
+  assert.equal(result.mode, "grant_only"); assert.equal(result.results[0].drive_regrant_verified, true);
+  assert.deepEqual(actions, ["drive_grant", "audit", "owner_digest"]);
 });

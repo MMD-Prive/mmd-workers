@@ -5,6 +5,9 @@ const ENTITLEMENT_TABLE = "MMD — Member Entitlements";
 const DEFAULT_MAX_MEMBERS = 500;
 
 export function lifecycleMode(env = {}, requested = "dry_run") {
+  if (requested === "grant_only") {
+    return env.LIFECYCLE_HYPE_MEMBERSHIP_REGRANT_ENABLED === "true" ? "grant_only" : "dry_run";
+  }
   return requested === "apply" && env.LIFECYCLE_RECONCILIATION_APPLY_ENABLED === "true" ? "apply" : "dry_run";
 }
 
@@ -16,7 +19,7 @@ export async function runLifecycleReconciliation(env = {}, options = {}) {
   if (!env.AIRTABLE_API_KEY || !env.AIRTABLE_BASE_ID) {
     throw new Error("lifecycle_airtable_not_configured");
   }
-  if (mode === "apply" && typeof options.reconcileMember !== "function") {
+  if (mode !== "dry_run" && typeof options.reconcileMember !== "function") {
     throw new TypeError("reconcileMember callback is required");
   }
 
@@ -40,7 +43,7 @@ export async function runLifecycleReconciliation(env = {}, options = {}) {
     const reviewReason = identityReview(group.records) || snapshotReview(snapshot, now);
     if (reviewReason || (!identity.member_email && !identity.line_user_id)) {
       let audit_event_id, audit_error;
-      if (mode === "apply" && typeof options.recordReview === "function") {
+      if (mode !== "dry_run" && typeof options.recordReview === "function") {
         try { audit_event_id = (await options.recordReview(identity, snapshot, reviewReason || "no_canonical_identity", group.records.map(row => String(row?.id || "")).filter(Boolean)))?.event_id; }
         catch (error) { audit_error = safeText(error?.message || "review_audit_failed"); }
       }
@@ -66,6 +69,10 @@ export async function runLifecycleReconciliation(env = {}, options = {}) {
         skipped: false,
         review_required: outcome?.review_required === true || outcome?.payload?.review_required === true,
         state: safeText(outcome?.state || outcome?.payload?.state || (mode === "dry_run" ? "preview" : "reconciled")),
+        ...(mode === "grant_only" ? {
+          drive_regrant_verified: outcome?.payload?.drive_regrant_verified === true,
+          telegram_regrant_queued: outcome?.payload?.telegram_regrant_queued === true,
+        } : {}),
         ...(mode === "dry_run" && outcome?.payload?.audit_preview ? { audit_preview: outcome.payload.audit_preview } : {}),
         identity: safeIdentity(identity),
         lifecycle: lifecycleSummary(snapshot),
@@ -191,7 +198,7 @@ function report(input = {}) {
     evaluated_at: input.evaluated_at || new Date().toISOString(),
     total_records: Number(input.total_records || 0),
     total_members: Number(input.total_members || 0),
-    reconciled: input.mode === "apply" ? results.filter((item) => !item.skipped && item.ok && !item.review_required).length : 0,
+    reconciled: ["apply", "grant_only"].includes(input.mode) ? results.filter((item) => !item.skipped && item.ok && !item.review_required).length : 0,
     previewed: input.mode === "dry_run" ? results.filter((item) => !item.skipped && item.ok).length : 0,
     failed: results.filter((item) => !item.skipped && !item.ok).length,
     skipped: results.filter((item) => item.skipped).length,
@@ -355,6 +362,10 @@ export async function reconcileGuardedLifecycle({ mode = "dry_run", identity, re
       return "";
     };
     const revoking = Boolean(identity.member_email && plan.drive.revoke.length);
+    // HYPE membership operations may only restore current rights. Even a
+    // mistakenly enabled legacy revoke flag cannot make this mode remove access.
+    if (mode === "grant_only" && revoking) return review("hype_grant_only_revoke_review");
+    if (mode === "grant_only" && telegramReview) return review("telegram_owner_review");
     const changed = await guard(revoking);
     if (changed) return review(changed);
     if (revoking) {
@@ -363,7 +374,7 @@ export async function reconcileGuardedLifecycle({ mode = "dry_run", identity, re
       if (mode === "apply" && !revokeEnabled) return review("revoke_gate_disabled");
     }
     if (identity.member_email && plan.drive.grant.some(layer => observations.drive?.payload?.permission_safety?.[layer] !== "absent")) return review("drive_grant_observation_unverified");
-    if (mode !== "apply") return result(true, telegramReview ? "telegram_owner_review" : "dry_run_candidate", Boolean(telegramReview));
+    if (mode !== "apply" && mode !== "grant_only") return result(true, telegramReview ? "telegram_owner_review" : "dry_run_candidate", Boolean(telegramReview));
 
     // Retain means no mutation. Apply only exact current diffs. Receiver must
     // enforce lifecycle_guard for reader-only revocation; old receiver has no
@@ -393,6 +404,19 @@ export async function reconcileGuardedLifecycle({ mode = "dry_run", identity, re
         return review("entitlement_changed_after_dispatch");
       }
       if (!applied.drive?.ok) return result(false, "drive_partial_failure_retry_review", true);
+      if (mode === "grant_only" && plan.drive.grant.length) {
+        const verified = await drive({ mode: "inspect", member_email: identity.member_email });
+        if (!verified?.ok || !Array.isArray(verified.payload?.drive_layers) ||
+            !plan.drive.grant.every(layer => verified.payload.drive_layers.includes(layer))) {
+          return review("drive_regrant_readback_review");
+        }
+        const current = await readSubject();
+        if (current.review || current.fingerprint !== subject.fingerprint ||
+            JSON.stringify(current.snapshot?.capability_state) !== JSON.stringify(snapshot.capability_state)) {
+          return review("entitlement_changed_after_regrant_readback");
+        }
+        applied.drive_regrant_verified = { ok: true, http_status: verified.http_status };
+      }
     }
     // The existing Telegram DO independently re-resolves exact identity and
     // entitlement before invitation. Removal remains owner review, never ban.
@@ -402,7 +426,7 @@ export async function reconcileGuardedLifecycle({ mode = "dry_run", identity, re
       applied.telegram = await telegram({ mode: "schedule", telegram_user_id: identity.telegram_user_id });
       if (!applied.telegram?.ok || applied.telegram?.payload?.state !== "queued") return review("telegram_invite_not_queued");
     }
-    return result(!telegramReview, telegramReview ? "telegram_owner_review" : (applied.telegram ? "telegram_regrant_queued" : "reconciled"), Boolean(telegramReview));
+    return result(!telegramReview, telegramReview ? "telegram_owner_review" : (applied.telegram ? "telegram_regrant_queued" : applied.drive_regrant_verified?.ok === true ? "drive_regrant_verified" : "reconciled"), Boolean(telegramReview));
   } catch {
     return result(false, "lifecycle_evidence_or_provider_unavailable", true);
   }
