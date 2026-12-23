@@ -347,3 +347,18 @@ test("apply writes Session + Payment + Points, closes review audit, and proves R
   assert.equal(airtable.payments.length, 1);
   assert.equal(airtable.points.length, 1);
 });
+
+test("approved historical amount below 100 THB persists the zero-point carry exactly once", async () => {
+  const airtable = new FakeAirtable({review: approvedHistoryReview({
+    approved_service_amount_thb: 75, approved_payment_amount_thb: 75,
+    approved_points_eligible_amount_thb: 75,
+  })});
+  const first = await materializeHistoricalRecord({importId:IMPORT_ID, apply:true, airtable, resolver});
+  assert.equal(first.points.skipped, undefined);
+  assert.equal(airtable.points.length,1);
+  assert.equal(airtable.points[0].fields.points,0);
+  assert.equal(airtable.points[0].fields.remainder_after_thb,75);
+  const replay = await materializeHistoricalRecord({importId:IMPORT_ID, apply:true, airtable, resolver});
+  assert.equal(replay.points.duplicate,true);
+  assert.equal(airtable.points.length,1);
+});
