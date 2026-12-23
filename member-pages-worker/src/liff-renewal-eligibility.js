@@ -1,11 +1,12 @@
+import { membershipPrice } from "./membership-promotions-client.js";
 import { privateRenewalTiming } from "../../shared/membership-promotion-policy.mjs";
 import { PRIVATE_RENEWAL_POLICY } from "./renewal-offer.js";
 // Read-only guard around the existing renewal offer/purchase owner.
 // It never writes membership, Points, payment verification or historic evidence.
 export const RENEWAL_PRICE_POLICY = "renewal_90_days_20261027";
 const RULES = Object.freeze({
-  standard: Object.freeze({ amount: 1000 }),
-  premium: Object.freeze({ amount: 2500 }),
+  standard: Object.freeze({ get amount() { return membershipPrice("renewal", "standard", 1000); } }),
+  premium: Object.freeze({ get amount() { return membershipPrice("renewal", "premium", 2500); } }),
 });
 const token = value => String(value || "").trim().toLowerCase();
 const isPackage = value => Object.hasOwn(RULES, value);

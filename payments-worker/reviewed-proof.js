@@ -3,7 +3,8 @@ import { verifyBoundRedCardReview } from "./red-card-checkout.js";
 import { RED_CARD_CHECKOUT_MARKER } from "../shared/red-card-purchase-contract.mjs";
 import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMembershipPromotion, isProtectedPrivateMembership, privateRenewalTiming, privateRenewalBaseYears } from "../shared/membership-promotion-policy.mjs";
 import { constantTimeEqual, formulaValue, httpError } from "./lib/payment-primitives.js";
-import { paymentPromotions } from "./membership-promotions-read.js";
+import { acceptedPrices } from "../shared/membership-promotions.mjs";
+import { paymentPrices, paymentPromotions } from "./membership-promotions-read.js";
 import { PUBLIC_MEMBERSHIP_CATALOG } from "../shared/payment-intelligence.mjs";
 import { syncLiffProofProjection } from "./liff-proof-projection.mjs";
 import { bindMemberByVerifiedLine, LINE_BINDING_CONTEXT, lineBindingEnabled } from "./membership-line-binding.js";
@@ -128,7 +129,7 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
       && !Number.isFinite(Date.parse(text(fields.paid_at || fields["Payment Date"], 80)))) throw httpError(409, "payment_proof_datetime_missing");
 
     // Read before any money is recorded, so an unreadable schedule leaves the slip in the queue.
-    if (paymentStage === "membership" && ["standard", "premium"].includes(packageCode)) await paymentPromotions(env);
+    if (paymentStage === "membership" && ["mmd_member", "standard", "premium"].includes(packageCode)) await paymentPromotions(env);
 
     let recovery = null;
     if (emailLessRecovery) {
@@ -253,7 +254,7 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
 
 async function validateEmailLessRecovery(env, input) {
   const expectedPrices = RECOVERY_PRICE[input.packageCode];
-  if (!expectedPrices || !expectedPrices.has(input.amountThb)) throw httpError(409, "recovery_package_amount_mismatch");
+  if (!expectedPrices || !expectedPrices.has(input.amountThb) && !acceptedPrices(await paymentPrices(env), "renewal", input.packageCode).has(input.amountThb)) throw httpError(409, "recovery_package_amount_mismatch");
   if (!input.memberId || !input.memberRecordId || !input.clientRecordId || !input.renewalRecordId || !input.lineUserId) {
     throw httpError(409, "recovery_identity_context_incomplete");
   }
@@ -341,8 +342,7 @@ async function materializeRecoveredMembership(env, input) {
   const packages=await airtableList(env, env.AIRTABLE_TABLE_PACKAGES || "tblg2z8dENx75yHka", {filterByFormula:`{code}='${formulaValue(input.package_code)}'`,maxRecords:2});
   const catalog=packages.length===1 ? packages[0].fields : null;
   if (!catalog || catalog.is_active === false || catalog.require_approval === true || Number(catalog.duration_days)!==MEMBERSHIP_YEARS[input.package_code]*365) throw httpError(409,"recovery_package_term_review_required");
-  const expectedAmount=({standard:1000,premium:2500}[input.package_code]);
-  if (!(expectedAmount>0) || input.amount_thb!==expectedAmount) throw httpError(409,"recovery_renewal_price_policy_required");
+  if (!acceptedPrices(await paymentPrices(env), "renewal", input.package_code).has(input.amount_thb)) throw httpError(409,"recovery_renewal_price_policy_required");
   const startAt = new Date(timing.start_at);
   const renewalYears = privateRenewalBaseYears(input.package_code);
   const membershipTerm = renewalYears ? {
@@ -469,7 +469,7 @@ function publicOrderFields(env, record) {
   };
 }
 
-export function validateExistingPublicMembershipOrder(env, record, input) {
+export function validateExistingPublicMembershipOrder(env, record, input, prices = []) {
   const order = publicOrderFields(env, record);
   if (!isPublicPackage(order.packageCode) && !isPublicSession(order.sessionId)) return null;
   const { packageCode, sessionId, amountThb } = order;
@@ -481,7 +481,7 @@ export function validateExistingPublicMembershipOrder(env, record, input) {
       input.paymentStage !== "membership" || order.paymentStage !== "membership") {
     throw httpError(409, "public_membership_order_context_mismatch");
   }
-  if (amountThb !== input.amountThb || amountThb !== PUBLIC_MEMBERSHIP_CATALOG[packageCode].amount_thb) {
+  if (amountThb !== input.amountThb || amountThb !== PUBLIC_MEMBERSHIP_CATALOG[packageCode].amount_thb && !acceptedPrices(prices, "signup", packageCode).has(amountThb)) {
     throw httpError(409, "public_membership_order_amount_mismatch");
   }
   return { sessionId };
@@ -499,7 +499,7 @@ async function verifyPublicReviewedOrder(env, input) {
   if (records.length !== 1) {
     throw httpError(409, records.length ? "public_membership_order_ambiguous" : "public_membership_order_not_found");
   }
-  const result = validateExistingPublicMembershipOrder(env, records[0], input);
+  const result = validateExistingPublicMembershipOrder(env, records[0], input, await paymentPrices(env));
   if (!result) throw httpError(409, "public_membership_order_context_mismatch");
   const boundRedCard = await verifyBoundRedCardReview(env, records[0], input);
   return { ...result, boundRedCard };

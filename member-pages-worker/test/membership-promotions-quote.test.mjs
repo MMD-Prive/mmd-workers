@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { applyPromotionsPatch, BASELINE, isPatched } from "../../scripts/member-pages-promotions-patch.mjs";
+import { applyPromotionsPatch, BASELINE, isPatched, patchSignupClient } from "../../scripts/member-pages-promotions-patch.mjs";
 import { projectKenjiRenewalPromotion } from "../src/kenji-member-benefits.js";
-import { readCurrentPromotions } from "../src/membership-promotions-client.js";
+import { membershipPrice, orderPriceKey, readCurrentPromotions, withMembershipOffers } from "../src/membership-promotions-client.js";
 
 const items = [{ id: "pr_000000000001", name: "x", audience: "renewal", package_code: "standard", bonus: { unit: "days", amount: 30 }, starts_at: "2026-12-22T17:00:00.000Z", ends_at: "2027-01-31T17:00:00.000Z" }];
 const from = response => readCurrentPromotions({ PAYMENTS_WORKER: { fetch: async () => response() } });
@@ -23,4 +23,24 @@ test("the bundled member page carries the current promotion code", () => {
   assert.equal(isPatched(source), true, "restore the file from origin and run scripts/member-pages-promotions-patch.mjs");
   assert.throws(() => applyPromotionsPatch(source), /already_applied/);
   assert.throws(() => applyPromotionsPatch("function currentPrivateMembershipPromotion() {}"), /anchor_changed/);
+});
+
+test("the signup catalog carries price and promotion dates, and never sells at an unknown price", async () => {
+  const prices = [{ audience: "signup", package_code: "mmd_member", amount_thb: 790, set_at: "2026-12-23T00:00:00.000Z" }];
+  const offers = (body, path, next, now = "2026-12-25T00:00:00Z", method = "GET") => withMembershipOffers(new Request("https://mmdbkk.com/member/api/liff/" + path, { method }),
+    { PAYMENTS_WORKER: { fetch: async () => body() } }, next, Date.parse(now));
+  const catalog = () => Response.json({ ok: true, amount: membershipPrice("signup", "mmd_member", 690) }, { headers: { vary: "Origin" } });
+  const response = await offers(() => Response.json({ ok: true, items, prices }), "public-membership/catalog", catalog), body = await response.json();
+  assert.deepEqual([body.amount, response.headers.get("vary"), orderPriceKey("signup", "mmd_member"), orderPriceKey("signup", "standard")], [790, "Origin", ":thb-790", ""]);
+  assert.deepEqual(body.signup_promotions.map(p => [p.package_code, p.bonus_days, p.ends_before]), [["standard", 180, "2027-01-01T00:00:00+07:00"], ["premium", 180, "2027-01-01T00:00:00+07:00"]]);
+  assert.deepEqual(body.renewal_promotions.map(p => p.package_code), ["standard"]);
+  const later = await (await offers(() => Response.json({ ok: true, items: [], prices }), "public-membership/catalog", catalog, "2027-01-01T00:00:00+07:00")).json();
+  assert.deepEqual(later.signup_promotions, [], "a finished promotion disappears");
+  const down = () => new Response("", { status: 503 }), fail = () => assert.fail("must not run");
+  for (const path of ["public-membership/purchase", "renewal/offer", "package"]) assert.equal((await offers(down, path, fail, undefined, "POST")).status, 503);
+  assert.equal((await offers(down, "start", () => new Response("ok"))).status, 200);
+});
+
+test("the signup screen patch refuses a screen it does not know", () => {
+  assert.throws(() => patchSignupClient("const other = 1;"), /client_changed/);
 });

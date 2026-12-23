@@ -7,13 +7,13 @@
 // entitlement written after the money is recorded.
 import { isProtectedPrivateMembership } from "../shared/membership-promotion-policy.mjs";
 import { liffPaidPackage } from "../shared/liff-signup-package.mjs";
+import { acceptedPrices, BUILT_IN_PRICES } from "../shared/membership-promotions.mjs";
+import { paymentPrices } from "./membership-promotions-read.js";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
 
 export const LINE_BINDING_CONTEXT = "liff_line_member_binding";
 export const KNOWN_CUSTOMER_ERROR = "line_binding_known_customer_review_required";
 const AIRTABLE_API = "https://api.airtable.com/v0";
-export const SIGNUP_AMOUNT = Object.freeze({ standard: 1199, premium: 2999, mmd_member: 690 });
-const RENEWAL_AMOUNT = Object.freeze({ standard: 1000, premium: 2500 });
 const STOPPED = new Set(["rejected", "cancelled", "canceled", "blocked", "revoked", "failed", "suspended"]);
 
 export const lineBindingEnabled = env => clean(env?.MEMBERSHIP_LINE_BINDING_ENABLED).toLowerCase() === "true";
@@ -21,8 +21,9 @@ export const lineBindingEnabled = env => clean(env?.MEMBERSHIP_LINE_BINDING_ENAB
 export async function bindMemberByVerifiedLine(env, input) {
   const { proof, paymentRef, packageCode, amountThb, renewalRecordId, knownCustomerChecked } = input;
   if (!lineBindingEnabled(env)) throw httpError(400, "member_email_required_for_membership_payment");
-  if (!SIGNUP_AMOUNT[packageCode]) throw httpError(409, "line_binding_package_not_supported");
-  if (![SIGNUP_AMOUNT[packageCode], RENEWAL_AMOUNT[packageCode]].includes(amountThb)) throw httpError(409, "line_binding_amount_not_supported");
+  if (!Object.hasOwn(BUILT_IN_PRICES.signup, packageCode)) throw httpError(409, "line_binding_package_not_supported");
+  const prices = await paymentPrices(env), isSignupPrice = acceptedPrices(prices, "signup", packageCode).has(amountThb);
+  if (!isSignupPrice && !acceptedPrices(prices, "renewal", packageCode).has(amountThb)) throw httpError(409, "line_binding_amount_not_supported");
 
   // The term starts from the transfer date and web slips arrive without one.
   // Stop here: later the money would be recorded with no rights granted.
@@ -63,7 +64,7 @@ export async function bindMemberByVerifiedLine(env, input) {
   }
 
   // No member yet: only a real signup may create one.
-  if (code(sf.liff_intent) !== "signup" || amountThb !== SIGNUP_AMOUNT[packageCode]) throw httpError(409, "canonical_member_not_found");
+  if (code(sf.liff_intent) !== "signup" || !isSignupPrice) throw httpError(409, "canonical_member_not_found");
   return createMember(env, lineUserId, knownCustomerChecked === true);
 }
 

@@ -41,6 +41,7 @@ async function envWithSession(options = {}) {
     LIFF_IDENTITY_KV: kv,
     PAYMENTS_WORKER: {
       async fetch(request) {
+        if (request.method === "GET") return new Response("", { status: 404 });
         const body = await request.json();
         calls.push(body);
         return Response.json({

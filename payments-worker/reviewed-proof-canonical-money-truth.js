@@ -1,6 +1,7 @@
 import { awardBasePointsPhase1 } from "./points-phase1.js";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
-import { SIGNUP_AMOUNT } from "./membership-line-binding.js";
+import { acceptedPrices } from "../shared/membership-promotions.mjs";
+import { paymentPrices } from "./membership-promotions-read.js";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const RECOVERY_PRICES = Object.freeze({ standard: new Set([499, 799, 1000]), premium: new Set([999, 1999, 2500]) });
@@ -31,7 +32,9 @@ export async function commitEmailLessLineRenewalMoneyTruth(env = {}, body = {}) 
     if (!memberId) throw httpError(409, "recovered_member_id_required");
 
     const expectedPrices = RECOVERY_PRICES[packageCode];
-    if (!expectedPrices?.has(amountThb) && !(boundMemberId && SIGNUP_AMOUNT[packageCode] === amountThb)) {
+    const prices = await paymentPrices(env);
+    if (!expectedPrices?.has(amountThb) && !acceptedPrices(prices, "renewal", packageCode).has(amountThb)
+      && !(boundMemberId && acceptedPrices(prices, "signup", packageCode).has(amountThb))) {
       throw httpError(409, "recovery_package_amount_mismatch");
     }
 
