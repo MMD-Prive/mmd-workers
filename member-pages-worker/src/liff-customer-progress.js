@@ -99,6 +99,8 @@ export function createCustomerProgress({ render, request, diagnostic = () => {},
         emit('body_complete');
         if (!current()) throw new Error("customer_response_stale");
         failed = !response.ok;
+        // A refused signup is an answer with its own message, not a failed load.
+        if (response.status === 409 && new TextDecoder().decode(bytes).includes('"SIGNUP_ACCOUNT_CHECK_REQUIRED"')) failed = false;
         if (preview && response.status === 404) {
           try {
             const body = JSON.parse(new TextDecoder().decode(bytes));

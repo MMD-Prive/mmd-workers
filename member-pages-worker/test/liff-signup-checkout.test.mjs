@@ -262,7 +262,7 @@ test("signup review query includes older payment evidence regardless of a newer 
   t.mock.method(globalThis, "fetch", async url => {
     const query = new URL(url).searchParams;
     assert.match(query.get("filterByFormula"), /identity_linked.*payment_intent_session_id.*verified_at/);
-    assert.equal(query.get("maxRecords"), "1");
+    assert.equal(query.get("maxRecords"), "6");
     assert.equal(query.get("sort[0][field]"), null);
     return Response.json({ records: [{ fields: { renewal_flow_status: "renewal_pending_payment" } }] });
   });
