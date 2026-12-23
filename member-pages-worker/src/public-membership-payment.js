@@ -78,7 +78,7 @@ function canonicalPublicPaymentUrl(value) {
   }
 }
 
-async function createPaymentIntent(env, { resumeRef, sessionId, packageItem, memberRecordId, previousSessionId }) {
+async function createPaymentIntent(env, { signup, resumeRef, sessionId, packageItem, memberRecordId, previousSessionId }) {
   if (!env.PAYMENTS_WORKER?.fetch) throw new Error("payments_worker_not_configured");
   const red = packageItem.package_code === "red_card";
   if (red && clean(env.AUTH_SERVICE_MEMBER_TO_PAYMENTS, 5000).length < 32) throw new Error("red_card_payments_service_auth_unavailable");
@@ -105,7 +105,7 @@ async function createPaymentIntent(env, { resumeRef, sessionId, packageItem, mem
     error.status = response.status || 502;
     throw error;
   }
-  if (packageItem.package_code === "mmd_member"
+  if ((packageItem.package_code === "mmd_member" || signup)
     && (payload.session_id !== sessionId
       || (resumeRef ? payload.payment_ref !== resumeRef : payload.amount !== packageItem.amount_thb) || !clean(payload.payment_ref, 220)
       || !hasConsistentSignupPaymentState(payload, packageItem.package_code))) {
@@ -198,7 +198,7 @@ async function handlePurchase(request, env) {
       // Reopening an existing payment creates nothing, so a failure may be retried.
       if (!resume) await lease.writeStarted();
     }
-    const payment = await createPaymentIntent(env, { sessionId, packageItem, memberRecordId, previousSessionId, resumeRef: resume?.paymentRef });
+    const payment = await createPaymentIntent(env, { signup: Boolean(lease), sessionId, packageItem, memberRecordId, previousSessionId, resumeRef: resume?.paymentRef });
     if (lease && !resume) {
       await gatewayStore.recordSignupPaymentBridge({
         recordId: signupSession.gateway_record_id, liffSessionId: signupSession.session_id, lineUserId: signupSession.line_user_id,
@@ -236,7 +236,8 @@ async function handlePurchase(request, env) {
   };
 
   try {
-    return packageItem.package_code === "mmd_member"
+    // A new customer is approved from the signup record, so Elite needs one as well.
+    return packageItem.package_code === "mmd_member" || packageItem.package_code === "elite" && !session.memberExists
       ? await withSignupPaymentLease(env, session.lineUserId, purchase)
       : await purchase();
   } catch (error) {

@@ -1,5 +1,5 @@
 // LINE-only signup approval overlays: #3844 (overlay) and MMD Member 690 on top of it
-// (overlayMmdMember, #3855). Pure: importing it never contacts production.
+// (overlayMmdMember, #3855), then Elite (overlayElite). Pure: importing it never contacts production.
 // Edits two functions of payment-review-runtime.js inside the deployed bundle and nothing else.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -31,12 +31,20 @@ const CONTEXT = [
   ['approval context', /( +)\.\.\.redCardMember \|\| \{\},\n/, (all, pad) => `${all}${pad}...lineBinding || {},\n`],
 ];
 
-// Same rule as liffPaidPackage in shared/liff-signup-package.mjs.
+// #3855, live since 2026-12-23.
 const MMD_MEMBER = [
   ['paid package', /(canonicalPackageCode\d*)\(rf\.requested_package\) !== packageCode/,
     (all, canonical) => `${canonical}(/^publicmem_mmd_member_[a-f0-9]{24}$/.test(String(rf.payment_intent_session_id || "").trim()) ? "mmd_member" : rf.requested_package) !== packageCode`],
   ['signup packages', /(const lineBindingOn = [^\n]*)\["standard", "premium"\]\.includes\(packageCode\);/,
     (all, head) => `${head}["standard", "premium", "mmd_member"].includes(packageCode);`],
+];
+
+// Same rule as liffPaidPackage in shared/liff-signup-package.mjs.
+const ELITE = [
+  ['paid package', /\/\^publicmem_mmd_member_\[a-f0-9\]\{24\}\$\/\.test\((String\(rf\.payment_intent_session_id \|\| ""\)\.trim\(\))\) \? "mmd_member" : rf\.requested_package/,
+    (all, session) => `/^publicmem_(mmd_member|elite)_[a-f0-9]{24}$/.exec(${session})?.[1] || rf.requested_package`],
+  ['signup packages', /(const lineBindingOn = [^\n]*)\["standard", "premium", "mmd_member"\]\.includes\(packageCode\);/,
+    (all, head) => `${head}["standard", "premium", "mmd_member", "elite"].includes(packageCode);`],
 ];
 
 const count = (text, pattern) => [...text.matchAll(new RegExp(pattern.source, 'g'))].length;
@@ -91,6 +99,13 @@ export function overlayMmdMember(code) {
   const context = code.slice(start, end);
   assert.ok(!context.includes('publicmem_mmd_member_'), 'MMD Member approval is already present');
   return code.slice(0, start) + edit(context, MMD_MEMBER) + code.slice(end);
+}
+
+export function overlayElite(code) {
+  const [start, end] = functionRange(code, 'buildApprovalContext');
+  const context = code.slice(start, end);
+  assert.ok(!context.includes('publicmem_(mmd_member|elite)_'), 'Elite approval is already present');
+  return code.slice(0, start) + edit(context, ELITE) + code.slice(end);
 }
 
 export function overlay(code) {

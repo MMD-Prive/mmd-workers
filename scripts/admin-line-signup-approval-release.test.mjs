@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build } from 'esbuild';
-import { digest, functionRange, overlay, overlayMmdMember } from './admin-line-signup-approval-overlay.mjs';
+import { digest, functionRange, overlay, overlayElite, overlayMmdMember } from './admin-line-signup-approval-overlay.mjs';
 import { checkApproval, checkCandidate } from './admin-line-signup-approval-fixture-check.mjs';
 import { TARGET, main } from './admin-line-signup-approval-release.mjs';
 import { handlePaymentReviewRequest } from '../admin-worker/src/payment-review-runtime.js';
@@ -35,7 +35,7 @@ test('changes only the two approval functions and approves LINE-only signups', a
     return code.slice(0, review[0]) + '|' + code.slice(review[1], context[0]) + '|' + code.slice(context[1]);
   };
   assert.equal(digest(outside(candidate)), digest(outside(live)));
-  await checkCandidate(candidate, { mmdMember: false });
+  await checkCandidate(candidate, { mmdMember: false, elite: false });
 });
 
 test('the MMD Member overlay changes two lines of one function and approves 690 signups', async () => {
@@ -45,10 +45,22 @@ test('the MMD Member overlay changes two lines of one function and approves 690 
   assert.equal(a.length, b.length);
   assert.equal(a.filter((line, index) => line !== b[index]).length, 2);
   assert.equal(digest(candidate.slice(0, functionRange(candidate, 'buildApprovalContext')[0])), digest(before.slice(0, functionRange(before, 'buildApprovalContext')[0])));
-  await checkCandidate(candidate);
-  await assert.rejects(checkCandidate(before), 'the active version must still refuse 690');
+  await checkCandidate(candidate, { elite: false });
+  await assert.rejects(checkCandidate(before, { elite: false }), 'the earlier version must refuse 690');
   assert.throws(() => overlayMmdMember(candidate), /already present/);
   assert.throws(() => overlayMmdMember(live), /signup packages/);
+});
+
+test('the Elite overlay changes two lines of one function and approves 4,990 signups', async () => {
+  const before = overlayMmdMember(overlay(live));
+  const candidate = overlayElite(before);
+  const [a, b] = [before, candidate].map(code => code.split('\n'));
+  assert.equal(a.length, b.length);
+  assert.equal(a.filter((line, index) => line !== b[index]).length, 2);
+  await checkCandidate(candidate);
+  await assert.rejects(checkCandidate(before), 'the active version must still refuse Elite');
+  assert.throws(() => overlayElite(candidate), /already present/);
+  assert.throws(() => overlayElite(overlay(live)), /paid package/);
 });
 
 test('the source in this repository passes the same approval checks', () => checkApproval(handlePaymentReviewRequest));

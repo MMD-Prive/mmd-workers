@@ -169,9 +169,15 @@ export function normalizeEntitlement(record, index = 0, now = Date.now(), option
     grace_until: isGuestPass ? "" : isoOrBlank(graceUntil),
     source: text(fields.source),
     source_ref: text(fields.source_ref || fields.entitlement_id),
-    package_code: text(fields.package_code),
+    package_code: text(fields.package_code) || publicPackageFromLabel(capability, fields.target_package_label),
     relationship_tier: text(fields.relationship_tier),
   };
+}
+
+// The table has no package choice for the Public levels, so approval names them by label.
+function publicPackageFromLabel(capability, label) {
+  if (capability !== CAPABILITIES.PUBLIC_MEMBER) return "";
+  return { mmd_member: "mmd_member", elite: "elite", elite_membership: "elite" }[token(label)] || "";
 }
 
 export function capabilityFromFields(fields = {}) {

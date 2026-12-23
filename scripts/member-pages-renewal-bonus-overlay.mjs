@@ -2,15 +2,15 @@
 // approval grants the bonus reconfirmed on 2026-11-04 16:00 (Standard +180 days, Premium +1 year).
 // This edits only that rule and the two places that depend on it, inside the active module.
 // SIGNUP_EDITS carry the signup fixes of the same day; the page source is bundled twice.
-// Both are live since 2026-12-23 20:33. RESUME_EDITS are the next release, on top of them.
+// Those and RESUME_EDITS (#3853) are live since 2026-12-23. ELITE_EDITS are the next release, on top of them.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { sha256 } from './care-back-november-policy-release.mjs';
 
 const RECONFIRMED = '2026-11-04T16:00:00+07:00';
 // Reviewed 2026-12-23: bytes of the active module, and of the module this overlay makes from them.
-export const LIVE_SHA256 = '3670288be16c91bb84d55c6bf15fdc219e51e03620b5f34ac86e09662051ae38';
-export const CANDIDATE_SHA256 = 'cb8a30ef4d5e7b7bf3c8d508cacf3de9bef5b05a1b10f1a5fa42541605345dc7';
+export const LIVE_SHA256 = 'cb8a30ef4d5e7b7bf3c8d508cacf3de9bef5b05a1b10f1a5fa42541605345dc7';
+export const CANDIDATE_SHA256 = 'e9f9360dfc729d8074abe771b55c9399abd84d6d1eb3c838b3a383c2a3e98c4f';
 
 const RETURNING_GATE = '    if (actionCode !== "renewal" && !(actionCode === "signup" && !timing2.active)) return null;\n';
 export const EDITS = Object.freeze([
@@ -77,7 +77,23 @@ export const RESUME_EDITS = Object.freeze([
     before: settled(name)[0] + next, after: settled(name).join('') + next })),
 ]);
 
-export function overlay(code, edits = RESUME_EDITS) {
+// A new customer's Elite order gets the signup record that approval reads, as MMD Member does.
+// Members who already exist keep the earlier path. The page itself still offers only MMD Member.
+export const ELITE_EDITS = Object.freeze([
+  { id: 'elite: intent check', before: 'if(r.package_code==="mmd_member"&&(c.session_id!==t||',
+    after: 'if((r.package_code==="mmd_member"||signup)&&(c.session_id!==t||' },
+  { id: 'elite: intent argument', before: 'async function Rp(e,{resumeRef,', after: 'async function Rp(e,{signup,resumeRef,' },
+  { id: 'elite: intent call', before: 'await Rp(t,{resumeRef:', after: 'await Rp(t,{signup:!!o,resumeRef:' },
+  { id: 'elite: signup record', before: '!(a==="mmd_member"||Je.has(a))',
+    after: '!(["mmd_member","elite"].includes(a)||Je.has(a))' },
+  // The live module sends every package except MMD Member to an older purchase handler.
+  { id: 'elite: current handler', before: 'Ur(n.value.package_code)?.package_code!=="mmd_member"?r(e,t):Po(e,t)',
+    after: '!["mmd_member","elite"].includes(Ur(n.value.package_code)?.package_code)?r(e,t):Po(e,t)' },
+  { id: 'elite: signup lease', before: 'try{return i.package_code==="mmd_member"?await Gt(t,a.lineUserId,s)',
+    after: 'try{return i.package_code==="mmd_member"||i.package_code==="elite"&&!a.memberExists?await Gt(t,a.lineUserId,s)' },
+]);
+
+export function overlay(code, edits = ELITE_EDITS) {
   for (const { id, before, after, count = 1 } of edits) {
     assert.ok(!code.includes(after), 'already present: ' + id);
     assert.equal(code.split(before).length - 1, count, 'anchor drift: ' + id);
