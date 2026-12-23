@@ -186,3 +186,8 @@ test('runs only as the approved owner dispatch, through the existing protected e
   for (const value of ["github.ref == 'refs/heads/main'", 'inputs.production_approved == true', 'inputs.approved_sha == github.sha',
     "inputs.execution_mode == 'renewal-bonus'", 'needs: [production-approval]', 'environment: member-pages-code-only-owner', '--execute-approved']) assert.ok(job.includes(value), value);
 });
+
+test('the release ends with the owner prices and promotions patch', () => {
+  // The patch itself is tested on the bundled module in membership-promotions-quote.test.mjs.
+  assert.match(buildCandidate.toString(), /applyPromotionsPatch\(overlay\(/);
+});

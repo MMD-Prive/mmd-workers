@@ -2,15 +2,17 @@
 // approval grants the bonus reconfirmed on 2026-11-04 16:00 (Standard +180 days, Premium +1 year).
 // This edits only that rule and the two places that depend on it, inside the active module.
 // SIGNUP_EDITS carry the signup fixes of the same day; the page source is bundled twice.
-// Those and RESUME_EDITS (#3853) are live since 2026-12-23. ELITE_EDITS are the next release, on top of them.
+// Those and RESUME_EDITS (#3853) are live since 2026-12-23. The next release adds ELITE_EDITS (#3858)
+// and then the owner's prices and promotions (#3860, #3861) from member-pages-promotions-patch.mjs.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { sha256 } from './care-back-november-policy-release.mjs';
+import { applyPromotionsPatch } from './member-pages-promotions-patch.mjs';
 
 const RECONFIRMED = '2026-11-04T16:00:00+07:00';
 // Reviewed 2026-12-23: bytes of the active module, and of the module this overlay makes from them.
 export const LIVE_SHA256 = 'cb8a30ef4d5e7b7bf3c8d508cacf3de9bef5b05a1b10f1a5fa42541605345dc7';
-export const CANDIDATE_SHA256 = 'e9f9360dfc729d8074abe771b55c9399abd84d6d1eb3c838b3a383c2a3e98c4f';
+export const CANDIDATE_SHA256 = '9313d2d2d2b0b65ca6aa04fa6f8fba46ab6c5f685ed6d3e84f1dd7b477c93ebd';
 
 const RETURNING_GATE = '    if (actionCode !== "renewal" && !(actionCode === "signup" && !timing2.active)) return null;\n';
 export const EDITS = Object.freeze([
@@ -104,7 +106,7 @@ export function overlay(code, edits = ELITE_EDITS) {
 // Refuses any module other than the reviewed one, and any result other than the reviewed one.
 export function buildCandidate(bytes) {
   assert.equal(sha256(bytes), LIVE_SHA256, 'active module changed since review');
-  const candidate = Buffer.from(overlay(bytes.toString('utf8')));
+  const candidate = Buffer.from(applyPromotionsPatch(overlay(bytes.toString('utf8'))));
   assert.equal(sha256(candidate), CANDIDATE_SHA256, 'candidate differs from the reviewed one');
   return candidate;
 }
