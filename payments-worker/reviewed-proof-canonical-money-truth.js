@@ -31,7 +31,7 @@ export async function commitEmailLessLineRenewalMoneyTruth(env = {}, body = {}) 
     if (!memberId) throw httpError(409, "recovered_member_id_required");
 
     const expectedPrices = RECOVERY_PRICES[packageCode];
-    if (!expectedPrices || !(expectedPrices.has(amountThb) || (boundMemberId && SIGNUP_AMOUNT[packageCode] === amountThb))) {
+    if (!expectedPrices?.has(amountThb) && !(boundMemberId && SIGNUP_AMOUNT[packageCode] === amountThb)) {
       throw httpError(409, "recovery_package_amount_mismatch");
     }
 
@@ -209,6 +209,7 @@ function canonicalPaymentMethod(value) {
 
 function canonicalPackage(value) {
   const raw = clean(value).toLowerCase();
+  if (raw === "mmd_member") return raw;
   if (raw.includes("premium")) return "premium";
   if (raw.includes("standard") || raw.includes("lite")) return "standard";
   return "";
