@@ -5,6 +5,7 @@ import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMember
 import { constantTimeEqual, formulaValue, httpError } from "./lib/payment-primitives.js";
 import { PUBLIC_MEMBERSHIP_CATALOG } from "../shared/payment-intelligence.mjs";
 import { syncLiffProofProjection } from "./liff-proof-projection.mjs";
+import { bindMemberByVerifiedLine, LINE_BINDING_CONTEXT, lineBindingEnabled } from "./membership-line-binding.js";
 
 const REVIEW_SOURCE = "payment_review_console";
 const LINE_OFC_SOURCE = "line_ofc_payment_ingress";
@@ -67,6 +68,9 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
     const lineUserId = lineId(body.line_user_id);
     const emailLessRecovery = paymentStage === "membership" && contextSource === RECOVERY_CONTEXT && !memberEmail;
 
+    const lineBinding = paymentStage === "membership" && contextSource === LINE_BINDING_CONTEXT && !memberEmail
+      && source === REVIEW_SOURCE && adminAuthed && lineBindingEnabled(env);
+
     if (source !== REVIEW_SOURCE && source !== LINE_OFC_SOURCE) throw httpError(400, "invalid_payment_review_source");
     if (source === LINE_OFC_SOURCE && (!lineOfcAuthed || paymentStage !== "membership")) {
       throw httpError(403, "line_ofc_membership_settlement_only");
@@ -79,7 +83,7 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
     if (["deposit", "final", "tips", "full", "extension"].includes(paymentStage) && !sessionId) {
       throw httpError(400, "session_id_required_for_service_payment");
     }
-    if (paymentStage === "membership" && !memberEmail && !emailLessRecovery) {
+    if (paymentStage === "membership" && !memberEmail && !emailLessRecovery && !lineBinding) {
       throw httpError(400, "member_email_required_for_membership_payment");
     }
     if (paymentStage === "membership" && !packageCode) throw httpError(400, "package_code_required_for_membership_payment");
@@ -109,13 +113,18 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
     if (Math.abs(proofAmount - amountThb) > 0.009) throw httpError(409, "payment_proof_amount_mismatch");
 
     let boundRedCard = false;
-    if (!emailLessRecovery && (paymentStage === "membership" || isPublicPackage(packageCode) || isPublicSession(sessionId))) {
+    if (!emailLessRecovery && !lineBinding && (paymentStage === "membership" || isPublicPackage(packageCode) || isPublicSession(sessionId))) {
       const publicOrder = await verifyPublicReviewedOrder(env, { paymentRef, paymentStage, sessionId, packageCode, amountThb, memberId, memberRecordId, memberEmail });
       if (publicOrder) {
         sessionId = publicOrder.sessionId;
         boundRedCard = publicOrder.boundRedCard;
       }
     }
+
+    // The Private term starts from the transfer date. Without one the money would be
+    // recorded, the proof closed and no rights granted, with no way to try again.
+    if (lineBindingEnabled(env) && source === REVIEW_SOURCE && paymentStage === "membership" && !emailLessRecovery && ["standard", "premium"].includes(packageCode)
+      && !Number.isFinite(Date.parse(text(fields.paid_at || fields["Payment Date"], 80)))) throw httpError(409, "payment_proof_datetime_missing");
 
     let recovery = null;
     if (emailLessRecovery) {
@@ -135,6 +144,13 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
 
     if (!clean(env.INTERNAL_TOKEN)) throw httpError(503, "payments_internal_token_not_ready");
 
+    // Before the money write: if the member cannot be bound or created, nothing
+    // is recorded and the slip stays in the queue for another try.
+    const boundMember = lineBinding
+      ? await bindMemberByVerifiedLine(env, { proof, paymentRef, packageCode, amountThb, renewalRecordId,
+        knownCustomerChecked: body.known_customer_checked === true })
+      : null;
+
     const notifyBody = {
       payment_ref: paymentRef,
       payment_stage: paymentStage,
@@ -142,6 +158,7 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
       session_id: sessionId || undefined,
       amount_thb: amountThb,
       member_email: memberEmail || undefined,
+      line_bound_member_id: boundMember?.member_id,
       package_code: packageCode || undefined,
       payment_method: paymentMethod,
       receipt_url: evidenceUrl(fields) || undefined,
@@ -206,6 +223,7 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
       proof_id: proofId,
       evidence_record_id: proof.id,
       paid_at: notifyBody.paid_at || payload.paid_at || null,
+      line_member_binding: boundMember || undefined,
       context_source: recovery ? RECOVERY_CONTEXT : contextSource || undefined,
       recovery_context: Boolean(recovery),
       entitlement_materialized: Boolean(materialization?.entitlement_record_id),

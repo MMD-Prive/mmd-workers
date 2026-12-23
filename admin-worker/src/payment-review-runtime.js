@@ -572,8 +572,11 @@ async function commitReview(request, env, actor) {
       expected: { payment_ref: "", amount_thb: approval.amount_thb, paid_at: slipTransferAt(proof.fields, parseNote(proof.fields?.note)) },
     }, approval.payment_ref);
   }
+  // The reviewer saw the "may be an earlier member" stop and chose to continue.
+  const knownCustomerChecked = body.known_customer_checked === true && approval.context_source === "liff_line_member_binding";
   const paymentsResponse = await sendReviewedProofToPayments(env, {
     ...approval,
+    ...(knownCustomerChecked ? { known_customer_checked: true } : {}),
     proof_id: proofId,
     evidence_record_id: proof.id,
     review_reason: reason,
@@ -590,7 +593,7 @@ async function commitReview(request, env, actor) {
     proof_id: proofId,
     proof_record_id: proof.id,
     idempotency_key: idempotencyKey,
-    reason,
+    reason: knownCustomerChecked ? `${reason} · known_customer_checked` : reason,
     result: "success",
     authority: "payments-worker",
     payment_ref: approval.payment_ref,
@@ -713,6 +716,7 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
   let memberEmail = normalizeEmail(paymentFields.member_email || paymentFields["Member Email"] || fields.member_email || item.member_email);
   const packageCode = canonicalPackageCode(paymentFields.package_code || paymentFields["Package Code"] || fields.package_code);
   let redCardMember = null;
+  let lineBinding = null;
   const originalPayment = paymentRecord?.fields || {};
   const originalLinks = linkedRecordIds(originalPayment.Member || originalPayment.member);
   if (paymentStage === "membership" && packageCode === "red_card" && RED_CARD_SESSION.test(sessionId)
@@ -741,12 +745,21 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
       const members = await airtableList(env, membersTable(env), {
         filterByFormula: `{line_id}='${formulaValue(lineUserId)}'`, maxRecords: 3,
       });
-      if (members.length !== 1) throw httpError(409, members.length ? "canonical_member_context_ambiguous" : "canonical_member_context_missing");
+      // A verified LINE signup has no Members row yet. payments-worker re-checks
+      // the session and creates it; it stays refused unless both flags are on.
+      const lineBindingOn = clean(env.MEMBERSHIP_LINE_BINDING_ENABLED).toLowerCase() === "true" && ["standard", "premium"].includes(packageCode);
+      const firstSignup = lineBindingOn && members.length === 0 && safeCode(rf.liff_intent) === "signup"
+        && !linkedRecordIds(fields.member || fields.Member).length;
+      if (!firstSignup && members.length !== 1) throw httpError(409, members.length ? "canonical_member_context_ambiguous" : "canonical_member_context_missing");
       const linkedMembers = uniqueStrings(linkedRecordIds(fields.member || fields.Member));
-      if (linkedMembers.some(id => id !== members[0].id)) throw httpError(409, "canonical_member_context_ambiguous");
-      const memberFields = members[0].fields || {};
+      if (linkedMembers.some(id => id !== members[0]?.id)) throw httpError(409, "canonical_member_context_ambiguous");
+      const memberFields = members[0]?.fields || {};
       memberEmail = normalizeEmail(memberFields["Contact Email"] || memberFields.email || memberFields.member_email);
       renewalSessionId = safeText(rf.renewal_session_id, 180);
+      if (lineBindingOn && !memberEmail) {
+        lineBinding = { renewal_record_id: renewal.id };
+        contextSource = "liff_line_member_binding";
+      }
     }
   }
   if (["deposit", "final", "tips", "full"].includes(paymentStage) && !sessionId) {
@@ -780,7 +793,7 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
     };
   }
 
-  if (paymentStage === "membership" && !memberEmail) throw httpError(409, "canonical_member_context_missing");
+  if (paymentStage === "membership" && !memberEmail && !lineBinding) throw httpError(409, "canonical_member_context_missing");
   if (paymentStage === "membership" && !packageCode) throw httpError(409, "canonical_package_context_missing");
 
   return {
@@ -794,6 +807,7 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
     session_id: sessionId || null,
     member_email: memberEmail || null,
     ...(redCardMember || {}),
+    ...(lineBinding || {}),
     package_code: packageCode || null,
     payment_method: customerSelectedMethod(fields) || safeText(paymentFields["Payment Method"] || paymentFields.payment_method || fields.payment_method, 80) || "",
     context_source: contextSource,

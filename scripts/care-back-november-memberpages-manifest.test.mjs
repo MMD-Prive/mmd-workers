@@ -37,6 +37,17 @@ test('emitted shared policy keeps new signup and historical terms and applies si
       code: 'care_back_first_standard_december_2026', bonus_days: 180, bonus_years: 0,
       label: 'CARE BACK +180 days', starts_at: '2026-12-03T00:00:00+07:00',
     });
+  } else if (package_code === 'premium' && action === 'signup' && !existing_member
+    && Date.parse(paid_at) >= Date.parse('2026-12-23T00:00:00+07:00')
+    && Date.parse(paid_at) < Date.parse('2027-01-01T00:00:00+07:00')) {
+    // The Xmas offer adds 180 days to the two-year term pinned in November.
+    assert.equal(historical.code, 'private_premium_signup_total_two_years_2026');
+    assert.equal(historical.total_years, 2);
+    assert.deepEqual(current, {
+      code: 'care_back_xmas_premium_signup_2026', bonus_days: 180, bonus_years: 0,
+      label: 'CARE BACK +180 days', starts_at: '2026-12-23T00:00:00+07:00',
+      honored_before: '2027-01-01T00:00:00+07:00',
+    });
   } else assert.deepEqual(historical,current);
  }
  for(const date of ['2027-08-31T23:59:59+07:00','2027-03-31T00:00:00+07:00'])assert.equal(apply(date,{bonus_months:6}).toISOString(),applyMembershipPromotion(date,{bonus_months:6}).toISOString());

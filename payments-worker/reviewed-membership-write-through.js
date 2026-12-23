@@ -3,6 +3,7 @@ import { resolveMemberEntitlements } from "../auth-worker/src/member-entitlement
 import { inferMembershipPayment } from "../shared/payment-intelligence.mjs";
 import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMembershipPromotion, isProtectedPrivateMembership, privateRenewalBaseYears, privateRenewalTiming } from "../shared/membership-promotion-policy.mjs";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
+import { activateBoundMember, SIGNUP_AMOUNT } from "./membership-line-binding.js";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const MEMBERS_TABLE = "tblgWc5VRon5o8Mhk";
@@ -42,7 +43,7 @@ export async function reconcileReviewedMembershipEntitlement(request, response, 
 
   try {
     requireAirtable(env);
-    const plan = await resolveWriteThroughPlan(env, body, {paid_at:iso(payload.paid_at) || undefined});
+    const plan = await resolveWriteThroughPlan(env, body, {paid_at:iso(payload.paid_at) || undefined, line_member:payload.line_member_binding});
     if (plan.status !== "ready") {
       return withReceipt(response, payload, {
         status: "review_required",
@@ -97,7 +98,10 @@ export async function reconcileReviewedMembershipEntitlement(request, response, 
     }
 
     await notifyProtectedRoomChange(env, "payments", plan.line_user_id);
-    return withReceipt(response, payload, successReceipt(plan, created.id, false));
+    const receipt = successReceipt(plan, created.id, false);
+    // Display fields only; the entitlement above is already the authority.
+    if (payload.line_member_binding) receipt.member_profile_updated = await activateBoundMember(env, payload.line_member_binding, plan.package_code).then(() => true, () => false);
+    return withReceipt(response, payload, receipt);
   } catch (error) {
     return withReceipt(response, payload, {
       status: "failed",
@@ -112,6 +116,7 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
   const paymentRef = text(body.payment_ref || body.transaction_ref, 180);
   const amountThb = positiveAmount(body.amount_thb ?? body.amount);
   const packageCode = canonicalPackage(body.package_code || body.package);
+  const lineMember = options.line_member?.member_record_id && options.line_member?.member_id ? options.line_member : null;
   const memberEmail = email(body.member_email || body.email);
   const paidAt = iso(options.paid_at || body.paid_at);
   const verifiedAt = paidAt || iso(options.verified_at || body.verified_at) || new Date().toISOString();
@@ -120,7 +125,7 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
   if (!paymentRef) return review("payment_ref_required", { package_code: packageCode });
   if (amountThb == null) return review("amount_required", { package_code: packageCode });
   if (!packageCode || !policy) return review("unsupported_membership_package", { package_code: packageCode });
-  if (!memberEmail) return review("canonical_member_email_required", { package_code: packageCode, capability: policy.capability });
+  if (!memberEmail && !lineMember) return review("canonical_member_email_required", { package_code: packageCode, capability: policy.capability });
 
   const inference = inferMembershipPayment({
     amount_thb: amountThb,
@@ -137,7 +142,7 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
     });
   }
 
-  const members = await findMemberByEmail(env, memberEmail);
+  const members = lineMember ? await findBoundMember(env, lineMember) : await findMemberByEmail(env, memberEmail);
   if (members.length !== 1) {
     return review(members.length ? "canonical_member_ambiguous" : "canonical_member_not_found", {
       package_code: packageCode,
@@ -215,12 +220,15 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
   if (policy.private_catalog && hasExactHistory && timing.expired_one_year_or_more) return review("expired_one_year_or_more_policy_review_required", {package_code:packageCode});
   if (policy.private_catalog && action === "renewal") {
     const expectedAmount = ({standard:1000,premium:2500}[packageCode]);
-    if (!(expectedAmount > 0) || amountThb !== expectedAmount) return review("renewal_price_policy_review_required", {package_code:packageCode});
+    // Owner rule 2026-12-17: below the spend threshold the signup price and term apply.
+    const signupTerms = clean(env.RENEWAL_SIGNUP_TERMS_ENABLED).toLowerCase() === "true" && amountThb === SIGNUP_AMOUNT[packageCode];
+    if (!signupTerms && (!(expectedAmount > 0) || amountThb !== expectedAmount)) return review("renewal_price_policy_review_required", {package_code:packageCode});
   }
+  const paidSignupTerms = policy.private_catalog && action === "renewal" && amountThb === SIGNUP_AMOUNT[packageCode];
   const startAt = timing?.start_at || verifiedAt;
   const soldAsTwoYears = packageCode === "red_card" && !(Date.parse(paidAt || verifiedAt) >= Date.parse(RED_CARD_365_FROM));
   const termDays = soldAsTwoYears ? 0 : policy.days || 0;
-  const baseYears = policy.private_catalog && action === "renewal" ? privateRenewalBaseYears(packageCode)
+  const baseYears = policy.private_catalog && action === "renewal" && !paidSignupTerms ? privateRenewalBaseYears(packageCode)
     : soldAsTwoYears ? 2 : policy.years;
   if (!baseYears) return review("membership_package_term_review_required", { package_code: packageCode });
   const baseExpireAt = (termDays ? new Date(Date.parse(startAt) + termDays * 86400000)
@@ -231,7 +239,8 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
       ["standard", "standard_basic", "premium", "private_standard", "private_premium"].includes(code(value))
     )
   ) || ["standard", "standard_basic", "premium", "private_standard", "private_premium"].includes(code(member.fields?.["Membership Tier"] || member.fields?.tier));
-  const promotion = currentPrivateMembershipPromotion({ package_code: packageCode, paid_at: paidAt, action, existing_member:hasExactHistory || (packageCode === "standard" && hasPriorPrivateMembership), prior_expire_at:futureExpiry || latestHistoricalExpiry(exactPackageRows) });
+  // Owner rule 2026-12-23: the bonus on the signup price is for new signups only.
+  const promotion = paidSignupTerms ? null : currentPrivateMembershipPromotion({ package_code: packageCode, paid_at: paidAt, action, existing_member:hasExactHistory || (packageCode === "standard" && hasPriorPrivateMembership), prior_expire_at:futureExpiry || latestHistoricalExpiry(exactPackageRows) });
   const promotedExpireAt = applyMembershipPromotion(baseExpireAt, promotion, {start_at:startAt});
   const expireAt = (promotedExpireAt || (baseExpireAt ? new Date(baseExpireAt) : null))?.toISOString() || "";
   if (!expireAt) return review("membership_term_invalid", { package_code: packageCode, capability: policy.capability, action, confidence: inference.confidence });
@@ -370,6 +379,13 @@ async function findMemberByEmail(env, memberEmail) {
   return [];
 }
 
+async function findBoundMember(env, lineMember) {
+  const rows = await airtableList(env, membersTable(env), {
+    filterByFormula: `{member_id}='${formulaValue(lineMember.member_id)}'`, maxRecords: 2,
+  });
+  return rows.length === 1 && (rows[0].id !== lineMember.member_record_id || lineId(rows[0].fields?.line_id) !== lineMember.line_user_id) ? [] : rows;
+}
+
 async function loadMemberEntitlements(env, memberId, memberEmail) {
   if (memberId) {
     try {
@@ -382,6 +398,7 @@ async function loadMemberEntitlements(env, memberId, memberEmail) {
       if (Number(error?.status) !== 422) throw error;
     }
   }
+  if (!memberEmail) return []; // An empty email would match every row without one.
   return airtableList(env, entitlementsTable(env), {
     filterByFormula: `LOWER({member_email})='${formulaValue(memberEmail)}'`,
     maxRecords: 100,

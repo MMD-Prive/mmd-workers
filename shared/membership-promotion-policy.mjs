@@ -20,6 +20,11 @@ const PROMO_HONORED_BEFORE = "2027-01-01T00:00:00+07:00";
 const PROMO_HONORED_BEFORE_MS = Date.parse(PROMO_HONORED_BEFORE);
 
 const DECEMBER_PHASE2_START_AT = "2026-12-03T00:00:00+07:00";
+// Owner offer received 2026-12-23: a new Premium signup is 2 years + 180 days
+// for payments through 31 Dec 2026 (PROMO_HONORED_BEFORE). The owner gave no
+// start date; this one is the day the offer arrived. Earlier payments keep
+// their original two-year term.
+const XMAS_PREMIUM_SIGNUP_START_AT = "2026-12-23T00:00:00+07:00";
 
 const PRIVATE_CARE_BACK = Object.freeze({
   standard: Object.freeze({
@@ -91,6 +96,12 @@ export function currentPrivateMembershipPromotion({ package_code = "", paid_at =
   const paidMs = Date.parse(String(paid_at || ""));
   if (!Number.isFinite(paidMs) || paidMs < CARE_BACK_START_MS || paidMs >= PROMO_HONORED_BEFORE_MS) return null;
   if (token(action) === "signup" && existing_member === false) {
+    // No total_years here: the signup package already sells two years, so the
+    // days are added to that purchased term like any other bonus.
+    if (packageCode === "premium" && paidMs >= Date.parse(XMAS_PREMIUM_SIGNUP_START_AT)) {
+      return { code: "care_back_xmas_premium_signup_2026", bonus_days: 180, bonus_years: 0,
+        label: "CARE BACK +180 days", starts_at: XMAS_PREMIUM_SIGNUP_START_AT, honored_before: PROMO_HONORED_BEFORE };
+    }
     if (packageCode === "standard" && paidMs >= Date.parse(DECEMBER_PHASE2_START_AT)) {
       return { ...PRIVATE_CARE_BACK.standard, code: "care_back_first_standard_december_2026", starts_at: DECEMBER_PHASE2_START_AT };
     }

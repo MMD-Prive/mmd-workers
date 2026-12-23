@@ -1,4 +1,5 @@
 import { privateRenewalTiming } from "../../shared/membership-promotion-policy.mjs";
+import { PRIVATE_RENEWAL_POLICY } from "./renewal-offer.js";
 // Read-only guard around the existing renewal offer/purchase owner.
 // It never writes membership, Points, payment verification or historic evidence.
 export const RENEWAL_PRICE_POLICY = "renewal_90_days_20261027";
@@ -90,12 +91,16 @@ export async function withLiffRenewalEligibility(request, env, next, { readSessi
   if (!offer || !response.ok || !String(response.headers.get("content-type") || "").includes("application/json")) return response;
   const payload = await response.clone().json().catch(() => null);
   if (payload?.ok !== true || payload.status !== "ready") return response;
-  if (payload.package_code !== context.package_code || payload.amount_thb !== context.amount_thb) {
+  // Below the spend threshold the offer owner quotes the signup price instead.
+  const amount = payload.price_rule === `signup_terms_${context.package_code}`
+    ? PRIVATE_RENEWAL_POLICY[context.package_code].signup_amount_thb : context.amount_thb;
+  if (payload.package_code !== context.package_code || payload.amount_thb !== amount) {
     return reviewResponse({ ...context, state: "review", reason: "price_policy_review" }, "GET");
   }
   const headers = new Headers(response.headers);
   headers.delete("content-length"); headers.delete("etag");
   headers.set("cache-control", "no-store"); headers.set("x-mmd-renewal-policy", RENEWAL_PRICE_POLICY);
   const { state, ...safe } = context;
+  if (payload.renewal_eligibility && payload.renewal_eligibility !== "eligible") safe.discount_verified = false;
   return new Response(JSON.stringify({ ...safe, ...payload }), { status: response.status, headers });
 }
