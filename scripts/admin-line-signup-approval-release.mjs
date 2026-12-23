@@ -1,10 +1,11 @@
-// Scoped release: LINE-only signup approval (#3844) as an overlay on the active admin-worker version only.
-// Deploys code only. MEMBERSHIP_LINE_BINDING_ENABLED is a separate, later change.
+// Scoped release: MMD Member 690 signup approval (#3855) as an overlay on the active admin-worker version only.
+// Deploys code only and keeps every setting, including MEMBERSHIP_LINE_BINDING_ENABLED (already on).
+// Release payments-worker first: it is the side that accepts and records the 690 approval.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { overlay, digest } from './admin-line-signup-approval-overlay.mjs';
+import { overlayMmdMember, digest } from './admin-line-signup-approval-overlay.mjs';
 import { checkCandidate } from './admin-line-signup-approval-fixture-check.mjs';
 import { releaseCurrentSession, createTransport, uploadMetadata, validateSourceState, createBuildEvidence, ACCOUNT } from './admin-current-session-code-only.mjs';
 import { verifyProductionApproval } from './admin-production-approval.mjs';
@@ -13,10 +14,10 @@ import { inspectEnvironment } from './admin-production-validation.mjs';
 // Reviewed 2026-12-23: active version, deployment and module bytes, and the module this overlay makes from them.
 export const TARGET = Object.freeze({
   worker: 'admin-worker', module: 'admin-login-hero-worker.js',
-  version: '72fa4c61-98f3-4e35-b84e-43426f155552', deployment: 'dc8f8929-6a59-49c9-beb8-63bcb0f13a60',
-  live: 'bbb19de70c8ff511bfa814f252ac9936af28854c967e7523a0b95a6b8fac8393',
-  candidate: '33e39b39980c8446cf98d57191449b2373b862c6caf2353b6be29a2a91efd638',
-  message: 'LINE-only signup approval (#3844), switch off, on 72fa4c61',
+  version: '77d5a0d6-4e77-4f8c-9989-673857e4c29f', deployment: '8b097976-f176-43c8-8ec3-d1cbfd164512',
+  live: '33e39b39980c8446cf98d57191449b2373b862c6caf2353b6be29a2a91efd638',
+  candidate: '6026898f0b944245fc5742c088b7b75b4e6642adbd3a9df22606cdeedab95ca1',
+  message: 'MMD Member 690 signup approval (#3855) on 77d5a0d6',
 });
 
 async function readActiveModule(token) {
@@ -56,7 +57,7 @@ export async function main(env = process.env) {
     bundle: async () => {
       const live = await readActiveModule(token);
       assert.equal(digest(live), TARGET.live, 'active module digest changed');
-      const candidate = overlay(live);
+      const candidate = overlayMmdMember(live);
       assert.equal(digest(candidate), TARGET.candidate, 'candidate differs from the reviewed one');
       await checkCandidate(candidate);
       return new TextEncoder().encode(candidate);

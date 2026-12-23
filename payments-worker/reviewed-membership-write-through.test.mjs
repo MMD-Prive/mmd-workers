@@ -258,7 +258,7 @@ test("Public 690 payment maps to public_member without requiring Private package
   assert.equal(plan.membership_term, "1_year");
 });
 
-test("Public Member canonical write typecasts policy-owned legacy Airtable selects", async () => {
+test("Public Member canonical write uses choices the entitlements table already has", async () => {
   const h = harness({ packages: [] });
   const response = await reconcileReviewedMembershipEntitlement(
     reviewedRequest({ amount: 690, packageCode: "mmd_member", paymentRef: "PAY-PUBLIC-WRITE" }),
@@ -275,8 +275,10 @@ test("Public Member canonical write typecasts policy-owned legacy Airtable selec
   assert.equal(write.body.records[0].fields.member_status, "active");
   assert.equal(write.body.records[0].fields.member_lifecycle_status, "active");
   assert.equal(write.body.records[0].fields.access_status, "active");
-  assert.equal(write.body.records[0].fields.entitlement_level, "public_member");
-  assert.equal(write.body.records[0].fields.package_code, "mmd_member");
+  assert.equal(write.body.records[0].fields.capability, "public_member");
+  assert.equal(write.body.records[0].fields.entitlement_level, "public");
+  assert.equal(write.body.records[0].fields.package_code, undefined);
+  assert.equal(write.body.records[0].fields.target_package_label, "MMD Member");
 });
 
 test("Elite and Red Card plans preserve canonical package identity and term", async () => {

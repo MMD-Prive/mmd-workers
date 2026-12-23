@@ -11,6 +11,7 @@ import { internalEvidenceReference, slipTransferAt, transferTimestamp } from "./
 import { correctPaymentEvidence } from "./payment-evidence-correction.js";
 import { extractSlip } from "./historical-slip-backfill-runtime.js";
 import { inferMembershipPayment, membershipInferenceLabel } from "../../shared/payment-intelligence.mjs";
+import { liffPaidPackage } from "../../shared/liff-signup-package.mjs";
 import {
   hasOperatorPaymentContext,
   mergeOperatorPaymentContext,
@@ -738,7 +739,7 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
       const rf = renewal.fields || {};
       if (!sessionId || ![rf.renewal_session_id, rf.payment_intent_session_id].includes(sessionId)) throw httpError(409, "liff_renewal_session_mismatch");
       if (RECOVERY_BLOCKED_STATES.has(safeCode(rf.renewal_flow_status))) throw httpError(409, "liff_renewal_context_not_approvable");
-      if (!packageCode || canonicalPackageCode(rf.requested_package) !== packageCode) throw httpError(409, "liff_renewal_package_mismatch");
+      if (!packageCode || canonicalPackageCode(liffPaidPackage(rf)) !== packageCode) throw httpError(409, "liff_renewal_package_mismatch");
       if (positiveAmount(rf.renewal_amount_thb) !== amountThb) throw httpError(409, "liff_renewal_amount_mismatch");
       const lineUserId = canonicalLineUserId(rf.line_user_id);
       if (!lineUserId) throw httpError(409, "canonical_member_context_missing");
@@ -747,7 +748,7 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
       });
       // A verified LINE signup has no Members row yet. payments-worker re-checks
       // the session and creates it; it stays refused unless both flags are on.
-      const lineBindingOn = clean(env.MEMBERSHIP_LINE_BINDING_ENABLED).toLowerCase() === "true" && ["standard", "premium"].includes(packageCode);
+      const lineBindingOn = clean(env.MEMBERSHIP_LINE_BINDING_ENABLED).toLowerCase() === "true" && ["standard", "premium", "mmd_member"].includes(packageCode);
       const firstSignup = lineBindingOn && members.length === 0 && safeCode(rf.liff_intent) === "signup"
         && !linkedRecordIds(fields.member || fields.Member).length;
       if (!firstSignup && members.length !== 1) throw httpError(409, members.length ? "canonical_member_context_ambiguous" : "canonical_member_context_missing");

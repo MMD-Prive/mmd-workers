@@ -12,15 +12,18 @@ const T = { proofs: "tblfJfM4Sqag9zrLi", members: "tblgWc5VRon5o8Mhk", clients: 
   renames: "tblOs8yyLK09SKrCt", evidence: "tblWoodj1nWEzazCi" };
 const PAID = "2026-12-22T05:00:00.000Z";
 
-function world({ pkg = "standard", amount = 1199, intent = "signup", on = true, members = [], clients = [], ents = [], renames = [], evidence = [], refuseMembers = false, terms = false } = {}) {
+const PUBLIC_SESSION = "publicmem_mmd_member_" + "b".repeat(24);
+const mmdMember = (extra = {}) => ({ pkg: "mmd_member", amount: 690, requested: "", paySession: PUBLIC_SESSION, ...extra });
+
+function world({ pkg = "standard", amount = 1199, requested = pkg, paySession = "liff-1", intent = "signup", on = true, members = [], clients = [], ents = [], renames = [], evidence = [], refuseMembers = false, terms = false } = {}) {
   const db = Object.fromEntries(Object.values(T).map(name => [name, []]));
   db["Payout Evidence"] = [];
   db[T.proofs].push({ id: "recProof000000001", fields: { proof_id: "proof-1", payment_ref: "pay-1", amount_thb: amount, status: "pending",
     channel: "web_pay", paid_at: PAID, payment: ["recPayment0000001"], "MMD — LIFF Renewal Sessions": ["recSession0000001"] } });
-  db[T.payments].push({ id: "recPayment0000001", fields: { "Payment Reference": "pay-1", payment_ref: "pay-1", session_id: "liff-1", Amount: amount,
+  db[T.payments].push({ id: "recPayment0000001", fields: { "Payment Reference": "pay-1", payment_ref: "pay-1", session_id: paySession, Amount: amount,
     payment_stage: "membership", "Package Code": pkg, Notes: "source=line_liff;intent=" + intent, "Created At": "2026-12-22T00:00:00.000Z" } });
-  db[T.sessions].push({ id: "recSession0000001", fields: { renewal_session_id: "liff-1", payment_intent_session_id: "liff-1", line_user_id: LINE,
-    liff_intent: intent, requested_package: pkg, renewal_amount_thb: amount, renewal_flow_status: "renewal_pending_payment" } });
+  db[T.sessions].push({ id: "recSession0000001", fields: { renewal_session_id: "liff-1", payment_intent_session_id: paySession, line_user_id: LINE,
+    liff_intent: intent, requested_package: requested, renewal_amount_thb: amount, renewal_flow_status: "renewal_pending_payment" } });
   db[T.packages].push({ id: "recPackageStd0001", fields: { code: "standard", is_active: true, duration_days: 365, price: 1199, renew_price: 1000 } },
     { id: "recPackagePrm0001", fields: { code: "premium", is_active: true, duration_days: 730, price: 2999, renew_price: 2500 } });
   db[T.members].push(...members); db[T.clients].push(...clients); db[T.ents].push(...ents);
@@ -40,7 +43,13 @@ function world({ pkg = "standard", amount = 1199, intent = "signup", on = true, 
     }
     if (refuseMembers && table === T.members) return Response.json({ error: { type: "RECORD_LIMIT" } }, { status: 422 });
     const body = await request.json();
+    // The live single select refuses a level it does not list.
+    const tiers = [body.fields, ...(body.records || []).map(row => row.fields)].map(fields => fields?.["Membership Tier"]).filter(Boolean);
+    if (table === T.members && tiers.some(tier => !["Standard", "Premium", "Black Card", "VIP", "SVIP"].includes(tier))) return Response.json({ error: { type: "INVALID_MULTIPLE_CHOICE_OPTIONS" } }, { status: 422 });
     if (id) { const row = rows.find(r => r.id === id); Object.assign(row.fields, body.fields); return Response.json(row); }
+    const levels = [body.fields, ...(body.records || []).map(row => row.fields)].filter(Boolean);
+    if (table === T.ents && levels.some(f => (f.entitlement_level && !["public", "standard_basic", "guest_limited", "premium", "vip", "black_card", "red_card"].includes(f.entitlement_level))
+      || (f.package_code !== undefined && !["standard", "premium", "vip", "black_card", "guest_pass", "red_card"].includes(f.package_code)))) return Response.json({ error: { type: "INVALID_MULTIPLE_CHOICE_OPTIONS" } }, { status: 422 });
     const key = body.performUpsert?.fieldsToMergeOn?.[0];
     return Response.json({ records: body.records.map(record => {
       const row = rows.find(r => record.id ? r.id === record.id : key && r.fields[key] === record.fields[key]);
@@ -75,7 +84,7 @@ function world({ pkg = "standard", amount = 1199, intent = "signup", on = true, 
     assert.equal(db[T.ents].length, ents.length, "no rights granted");
     assert.equal(db[T.members].length, members.length, "no member created");
   };
-  return { db, approve, direct, awarded, untouched };
+  return { db, http, approve, direct, awarded, untouched };
 }
 const member = (fields = {}) => ({ id: "recMember00000001", fields: { member_id: "mem-1", line_id: LINE, "Membership Tier": "Standard", ...fields } });
 const ent = (fields = {}) => ({ id: "recEnt0000000001", fields: { entitlement_id: "ent-1", member_id: "mem-1", line_user_id: LINE, package_code: "standard",
@@ -105,6 +114,58 @@ for (const [pkg, amount, expiry] of [["standard", 1199, "2028-06-19"], ["premium
     assert.deepEqual(w.awarded.map(a => [a.member_id, a.amount_thb]), [[row.fields.member_id, amount]]);
   });
 }
+
+for (const requested of ["", "standard"]) {
+  test(`MMD Member signup is approved when the page last held "${requested}"`, async () => {
+    const w = world(mmdMember({ requested }));
+    const { status, body } = await w.approve();
+    assert.equal(status, 200, JSON.stringify(body));
+    assert.equal(body.entitlement_materialized, true, JSON.stringify(body));
+    assert.deepEqual([w.db[T.members].length, w.db[T.ents].length, w.db[T.payments].length], [1, 1, 1]);
+    const [row] = w.db[T.members], [grant] = w.db[T.ents];
+    assert.deepEqual([row.fields.line_id, row.fields["Membership Tier"], row.fields["Membership Status"]], [LINE, undefined, "Active"]);
+    assert.deepEqual([grant.fields.package_code, grant.fields.capability, grant.fields.entitlement_level, grant.fields.target_package_label, grant.fields.line_user_id], [undefined, "public_member", "public", "MMD Member", LINE]);
+    assert.equal(grant.fields.expire_at.slice(0, 10), "2027-12-22", "one year, no promotion");
+    assert.equal(w.db[T.payments][0].fields["Payment Status"], "Paid");
+    assert.equal(w.db[T.payments][0].fields["Package Code"], "mmd_member");
+    assert.equal(w.db[T.proofs][0].fields.status, "verified");
+    await w.approve("approve-key-00000002"); await w.direct();
+    assert.deepEqual([w.db[T.members].length, w.db[T.ents].length, w.db[T.payments].length], [1, 1, 1]);
+    assert.equal(w.db[T.ents][0].fields.expire_at.slice(0, 10), "2027-12-22");
+  });
+}
+
+test("MMD Member: the next year is added to the one already paid", async () => {
+  const w = world(mmdMember());
+  await w.approve();
+  const plan = await resolveWriteThroughPlan({ AIRTABLE_BASE_ID: "app-test", AIRTABLE_API_KEY: "test", AIRTABLE_HTTP: w.http },
+    { payment_ref: "pay-2", amount_thb: 690, package_code: "mmd_member", payment_stage: "membership" },
+    { paid_at: "2027-12-01T05:00:00.000Z", line_member: { member_record_id: w.db[T.members][0].id, member_id: w.db[T.members][0].fields.member_id, line_user_id: LINE } });
+  assert.deepEqual([plan.status, plan.action, plan.proposed_expire_at?.slice(0, 10)], ["ready", "renewal", "2028-12-22"], JSON.stringify(plan));
+});
+
+test("MMD Member approval links the slip to its LIFF signup record", async () => {
+  const w = world(mmdMember());
+  const response = await w.direct();
+  const body = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(body));
+  assert.equal(body.proof_reconciled, true);
+  assert.deepEqual([body.liff_proof_sync.status, body.liff_proof_sync.verified], ["linked", true]);
+});
+
+for (const [name, setup] of [
+  ["the flag is off", { on: false }],
+  ["the member already has another level", { members: [member({ "Membership Tier": "Premium" })] }],
+  ["the member was not made by this path", { members: [member({ "Membership Tier": "" })] }],
+  ["rights already exist for this LINE account", { ents: [ent()] }],
+  ["it is not a signup", { intent: "renew" }],
+  ["the amount is not 690", { amount: 1199 }],
+  ["the payment session is not an MMD Member one", { paySession: "liff-1" }],
+  ["a Standard slip carries an MMD Member session", { pkg: "standard", amount: 1199, requested: "standard" }],
+]) test(`MMD Member: refuses and changes nothing when ${name}`, async () => {
+  const w = world(mmdMember(setup));
+  assert.equal((await w.approve()).status, 409); w.untouched();
+});
 
 test("approving the same slip again adds no second member, payment or entitlement", async () => {
   const w = world();
