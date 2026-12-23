@@ -11,7 +11,7 @@ import {
   ACCOUNT, ZONE, activeVersion, versionConfiguration, uploadMetadata, versionAnnotations,
 } from './member-pages-code-only-release.mjs';
 import { applyReviewedArtifactDelta, verifyModuleInventory } from './member-pages-artifact-delta.mjs';
-import { verifyOwnerApproval } from './member-pages-owner-approval.mjs';
+import { verifyOwnerApproval, approver } from './member-pages-owner-approval.mjs';
 import { verifyProductionApproval } from './admin-production-approval.mjs';
 
 export const PATCH_SCHEMA = 'care_back_november_policy_patch_v1';
@@ -163,9 +163,10 @@ export function validateReleaseInputs(env, mode = 'inspect') {
   assert.equal(env.GITHUB_REF, 'refs/heads/main', 'main required');
   assert.equal(env.GITHUB_REPOSITORY?.toLowerCase(), 'mmd-prive/mmd-workers', 'wrong repository');
   assert.equal(env.GITHUB_REPOSITORY_ID, '1121397236', 'wrong repository identity');
-  assert.equal(env.GITHUB_ACTOR, 'mmdprive', 'owner dispatch required');
-  assert.equal(env.GITHUB_ACTOR_ID, '216427112', 'owner identity required');
-  assert.equal(env.GITHUB_TRIGGERING_ACTOR, 'mmdprive', 'owner trigger required');
+  // Member page releases accept the same accounts as member-pages-owner-approval.mjs. Every other worker stays Per only.
+  const person = approver({ login: env.GITHUB_ACTOR, id: Number(env.GITHUB_ACTOR_ID) });
+  assert.ok(person && (person.login === 'mmdprive' || worker === 'member-pages-worker'), 'allowed dispatcher required');
+  assert.equal(env.GITHUB_TRIGGERING_ACTOR, person.login, 'dispatcher and trigger must match');
   assert.equal(env.GITHUB_RUN_ATTEMPT, '1', 'fresh dispatch required');
   assert.match(env.GITHUB_RUN_ID || '', /^[1-9][0-9]*$/);
   assert.match(env.GITHUB_SHA || '', SHA);
