@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { inspectEnvironment } from './admin-production-validation.mjs';
-import { soloReviewer } from './admin-production-approval.mjs';
+import { secondReviewer, soloReviewer } from './admin-production-approval.mjs';
 
 const name = 'mmd-production-mutation';
 const env = { GITHUB_REPOSITORY: 'MMD-Prive/mmd-workers', GH_TOKEN: 'fixture' };
@@ -31,6 +31,14 @@ test('valid exact main protection is ready after GET-only verification', async (
   assert.equal(result.status, 'protection_verified'); assert.equal(result.ready, true);
   assert.equal(f.calls.length, 3);
   assert.ok(!JSON.stringify(result).includes('fixture'));
+});
+
+test('Per with the named team account is ready and both are reported', async () => {
+  const f = mock();
+  f.values.protection.value.protection_rules[0].reviewers.push({ type: 'User', reviewer: { ...secondReviewer } });
+  const result = await inspectEnvironment(env, f.request);
+  assert.equal(result.ready, true);
+  assert.deepEqual(result.required_reviewers.map(item => item.id), [soloReviewer.id, secondReviewer.id]);
 });
 
 test('missing environment is distinct from permission denied', async () => {

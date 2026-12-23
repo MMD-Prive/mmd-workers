@@ -2,7 +2,7 @@
 import { writeFileSync, appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { environmentName, soloReviewer } from './admin-production-approval.mjs';
+import { environmentName, validReleaseReviewers } from './admin-production-approval.mjs';
 
 export async function inspectEnvironment(env, request = fetch) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(env.GITHUB_REPOSITORY || '') || !env.GH_TOKEN) {
@@ -34,11 +34,9 @@ export async function inspectEnvironment(env, request = fetch) {
   }
   const p = exact.value;
   const rules = p.protection_rules?.filter(rule => rule.type === 'required_reviewers');
-  const validReviewers = rules?.length === 1 && rules[0].reviewers?.length === 1 &&
-    rules[0].reviewers[0].type === 'User' &&
-    rules[0].reviewers[0].reviewer?.login === soloReviewer.login &&
-    rules[0].reviewers[0].reviewer?.id === soloReviewer.id;
-  report.required_reviewers = validReviewers ? [{ type: 'User', id: soloReviewer.id }] : [];
+  const validReviewers = rules?.length === 1 && validReleaseReviewers(rules[0].reviewers);
+  report.required_reviewers = validReviewers
+    ? rules[0].reviewers.map(item => ({ type: 'User', id: item.reviewer.id })) : [];
   report.self_review_allowed = rules?.[0]?.prevent_self_review === false;
   report.admin_bypass_disabled = p.can_admins_bypass === false;
   if (!validReviewers || !report.self_review_allowed || !report.admin_bypass_disabled) {

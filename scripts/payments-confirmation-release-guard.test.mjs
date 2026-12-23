@@ -116,7 +116,7 @@ test('owner-approved exact-SHA/environment gates remain and receipt validation p
   const workflow = source('deploy-payments-worker-owner-approved.yml');
   assert.match(workflow, /on:\n  workflow_dispatch:/);
   assert.doesNotMatch(workflow, /^  (?:push|pull_request|schedule|workflow_run):/m);
-  for (const gate of ["github.ref == 'refs/heads/main'", "github.actor == 'mmdprive'", "github.triggering_actor == 'mmdprive'", 'github.run_attempt == 1', 'inputs.production_approved == true', 'inputs.approved_sha == github.sha', 'environment: mmd-production-mutation', "if: needs.verify-protection.result == 'success'"]) {
+  for (const gate of ["github.ref == 'refs/heads/main'", "contains(fromJSON('[\"mmdprive\",\"ittchie\"]'), github.actor)", 'github.triggering_actor == github.actor', 'github.run_attempt == 1', 'inputs.production_approved == true', 'inputs.approved_sha == github.sha', 'environment: mmd-production-mutation', "if: needs.verify-protection.result == 'success'"]) {
     assert.ok(workflow.includes(gate), gate);
   }
   assert.match(workflow, /uses: \.\/\.github\/workflows\/admin-production-approval.yml/);
