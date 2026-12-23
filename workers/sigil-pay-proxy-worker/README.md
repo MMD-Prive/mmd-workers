@@ -24,6 +24,20 @@ The route pattern is `/sigil/pay*`, while the handler accepts only `/sigil/pay`
 and `/sigil/pay/`. The existing, more-specific renewal route keeps its owner;
 unrecognized suffixes return 404. DNS is unchanged.
 
+## Runtime contract
+
+The page may carry the v21 runtime in one of two ways:
+
+1. **External (current):** one `<script>` pointing at `webflow/sigil/pay/sigil-pay-v21.js` in this
+   repository on jsDelivr, pinned to a full commit SHA, with a `sha384` integrity value. The Worker
+   replaces that tag with a small loader that waits for LIFF, turns a LIFF state path into `?t=`,
+   and then loads the same file with the same integrity. The runtime itself is not modified, so
+   publishing a new pinned SHA in Webflow does not need a Worker change.
+2. **Inline (older):** patched in place as before.
+
+Anything else (another host or repository, a branch name, no integrity, two runtimes) returns 503
+and logs `sigil-pay-proxy 503 <reason code>`. The log never contains the request URL.
+
 ## Validation
 
 `node --test workers/sigil-pay-proxy-worker/index.test.mjs`
