@@ -46,7 +46,8 @@ async function lineFixture({ tier = "Standard", expires, paymentUrl = "https://m
     }},
     LIFF_GATEWAY_STORE: { async upsertSession() {}, async recordDecision() {}, async loadScreen() {}, async resolvePackage() {}, async hasHallAudienceInventory() {}, async ensureRenewalPaymentSession() { return { record_id: "recRenewalMock0001" }; } },
     LIFF_DIRECT_RENEWAL_ENABLED:"true",LINE_LIFF_ID:"2010862595-yT4DCEMc",LIFF_RENEWAL_CARD_ENABLED: flag, LIFF_SESSION_SECRET: secret, LIFF_IDENTITY_KV: kv,
-    PAYMENTS_WORKER: { async fetch(request) {
+    PAYMENTS_WORKER: { async fetch(request) { if (request.method === "GET") return new Response("", { status: 404 }); // no scheduled promotions
+
       const body = await request.json(); calls.push(body);
       return Response.json({ ok: true, payment_ref: await stablePaymentRef(body.session_id,"membership"), session_id: body.session_id, customer_payment_url: paymentUrl, unified_payment_flow: "v1" });
     } },
@@ -66,7 +67,7 @@ async function fixture(tier) {
   assert.equal(offer.amount_thb,amount);
   assert.equal(offer.entitlement_granted,false);
   let sessionId, paymentRef;
-  fx.env.PAYMENTS_WORKER.fetch=async req=>{
+  fx.env.PAYMENTS_WORKER.fetch=async req=>{if(req.method==="GET")return new Response("",{status:404});
     const input=await req.clone().json();
     assert.equal(input.amount,amount);
     assert.equal(input.package_code,tier);
@@ -437,7 +438,7 @@ test('A mismatched payment reference cannot be saved or used as a checkout link'
   const quote=await (await directRenewal(new Request(OFFER,{headers:fx.headers}),fx.env)).json();
   fx.headers['X-MMD-Renewal-Quote']=quote.quote_key;
   const before=fx.kv.map.get(fx.key);
-  fx.env.PAYMENTS_WORKER.fetch=async request=>Response.json({ok:true,unified_payment_flow:'v1',
+  fx.env.PAYMENTS_WORKER.fetch=async request=>request.method==="GET"?new Response("",{status:404}):Response.json({ok:true,unified_payment_flow:'v1',
     session_id:(await request.json()).session_id,payment_ref:'pay_'+'9'.repeat(24),
     customer_payment_url:'https://mmdbkk.com/pay/checkout?t=fixture'});
   const response=await post(fx,{package_code:'standard'});

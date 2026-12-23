@@ -39,7 +39,8 @@ async function card({ mode, spend = {}, tier = "Standard", days = 20 } = {}) {
       async put(k, v) { kv.set(k, v); }, async delete(k) { kv.delete(k); } },
     LIFF_GATEWAY_STORE: { async upsertSession() {}, async recordDecision() {}, async loadScreen() {}, async resolvePackage() {}, async hasHallAudienceInventory() {},
       async ensureRenewalPaymentSession(x) { saved.push(x); return { record_id: "rec1" }; } },
-    PAYMENTS_WORKER: { async fetch(r) { const b = await r.json(); calls.push(b);
+    PAYMENTS_WORKER: { async fetch(r) { if (r.method === "GET") return new Response("", { status: 404 }); // no scheduled promotions
+      const b = await r.json(); calls.push(b);
       return Response.json({ ok: true, payment_ref: "p1", session_id: b.session_id, customer_payment_url: "https://mmdbkk.com/pay/checkout?t=x", unified_payment_flow: "v1" }); } },
   }, { member_id: "mem_1", ...spend });
   const go = async (path, body) => {

@@ -1,6 +1,7 @@
 import { notifyProtectedRoomChange } from "../shared/hype-protected-room-change.mjs";
 import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMembershipPromotion, isProtectedPrivateMembership, privateRenewalBaseYears, privateRenewalTiming } from "../shared/membership-promotion-policy.mjs";
 import { resolveMemberEntitlements } from "../auth-worker/src/member-entitlement-resolver.js";
+import { paymentPromotions } from "./membership-promotions-read.js";
 import { classifyPaymentOpsRoute, inferMembershipPayment } from "../shared/payment-intelligence.mjs";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
 
@@ -187,7 +188,7 @@ async function materializeRenewal(env, input) {
   const renewalYears = privateRenewalBaseYears(input.snapshot.package_code);
   if (!renewalYears) return entitlementReview("membership_package_term_review_required");
   const baseExpireAt = addBangkokCalendarYears(new Date(startAt), renewalYears);
-  const promotion = currentPrivateMembershipPromotion({package_code:input.snapshot.package_code,paid_at:input.paid_at,action:"renewal",existing_member:true,prior_expire_at:priorExpiry});
+  const promotion = currentPrivateMembershipPromotion({promotions:await paymentPromotions(env),package_code:input.snapshot.package_code,paid_at:input.paid_at,action:"renewal",existing_member:true,prior_expire_at:priorExpiry});
   const expireAt = (applyMembershipPromotion(baseExpireAt, promotion, {start_at:startAt}) || baseExpireAt)?.toISOString() || "";
   if (!expireAt) return entitlementReview("membership_term_invalid");
   const baseRule = `${renewalYears}_year${renewalYears === 1 ? "" : "s"}_from_${timing.active ? "current_expiry" : "verified_payment"}`;

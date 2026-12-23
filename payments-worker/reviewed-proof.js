@@ -3,6 +3,7 @@ import { verifyBoundRedCardReview } from "./red-card-checkout.js";
 import { RED_CARD_CHECKOUT_MARKER } from "../shared/red-card-purchase-contract.mjs";
 import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMembershipPromotion, isProtectedPrivateMembership, privateRenewalTiming, privateRenewalBaseYears } from "../shared/membership-promotion-policy.mjs";
 import { constantTimeEqual, formulaValue, httpError } from "./lib/payment-primitives.js";
+import { paymentPromotions } from "./membership-promotions-read.js";
 import { PUBLIC_MEMBERSHIP_CATALOG } from "../shared/payment-intelligence.mjs";
 import { syncLiffProofProjection } from "./liff-proof-projection.mjs";
 import { bindMemberByVerifiedLine, LINE_BINDING_CONTEXT, lineBindingEnabled } from "./membership-line-binding.js";
@@ -125,6 +126,9 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
     // recorded, the proof closed and no rights granted, with no way to try again.
     if (lineBindingEnabled(env) && source === REVIEW_SOURCE && paymentStage === "membership" && !emailLessRecovery && ["standard", "premium"].includes(packageCode)
       && !Number.isFinite(Date.parse(text(fields.paid_at || fields["Payment Date"], 80)))) throw httpError(409, "payment_proof_datetime_missing");
+
+    // Read before any money is recorded, so an unreadable schedule leaves the slip in the queue.
+    if (paymentStage === "membership" && ["standard", "premium"].includes(packageCode)) await paymentPromotions(env);
 
     let recovery = null;
     if (emailLessRecovery) {
@@ -347,7 +351,7 @@ async function materializeRecoveredMembership(env, input) {
     membership_expiry_rule: `${renewalYears}_year_from_${timing.active ? "current_expiry" : "verified_payment"}`,
   } : null;
   if (!membershipTerm) throw httpError(409, "recovery_membership_term_invalid");
-  const promotion = currentPrivateMembershipPromotion({ package_code: input.package_code, paid_at: paidAt.toISOString(), action: "renewal", existing_member:true, prior_expire_at:expiries[0].toISOString() });
+  const promotion = currentPrivateMembershipPromotion({ promotions: await paymentPromotions(env), package_code: input.package_code, paid_at: paidAt.toISOString(), action: "renewal", existing_member:true, prior_expire_at:expiries[0].toISOString() });
   const promotedExpireAt = applyMembershipPromotion(membershipTerm.expire_at, promotion, {start_at:startAt.toISOString()});
   const expireAt = promotedExpireAt || membershipTerm.expire_at;
   const membershipExpiryRule = promotion?.total_years === 2
