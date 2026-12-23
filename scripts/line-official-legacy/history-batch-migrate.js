@@ -2,12 +2,17 @@
 
 const { AirtableClient } = require("./dry-run-import.js");
 const { materializeHistoricalRecordV2 } = require("./history-materializer-v2.js");
+const { materializeHistoricalRecord } = require("./history-materializer.js");
 
 const HISTORY_REVIEWS_TABLE = process.env.AIRTABLE_HISTORY_REVIEWS_TABLE_ID || "tblnpDFQMpo8AmNQv";
 const STAGING_TABLE = process.env.AIRTABLE_LINE_OFC_CLIENT_IMPORT_STAGING_TABLE_ID || "tbl1u0foFBvgFpT9G";
 const BATCH_SCHEMA = "history_batch_migration_v2_service_detail";
 const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 100;
+const MAX_REVIEW_SCAN = 10000;
+const SESSIONS_TABLE=process.env.AIRTABLE_TABLE_SESSIONS||"tblC98mKWbzmPuNzX";
+const PAYMENTS_TABLE=process.env.AIRTABLE_TABLE_PAYMENTS||"tblWGGJJOx5eBvBZJ";
+const POINTS_TABLE=process.env.AIRTABLE_TABLE_POINTS_LEDGER||"tbl5dfnwjUFMLbnWL";
 
 function clean(value) {
   return String(value == null ? "" : value).trim();
@@ -27,10 +32,11 @@ function formulaString(value) {
 }
 
 function parseArgs(argv) {
-  const out = { apply: false, limit: DEFAULT_LIMIT, afterHistoryReviewId: "" };
+  const out = { apply: false, pointsReconcile:false, limit: DEFAULT_LIMIT, afterHistoryReviewId: "" };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === "--apply") out.apply = true;
+    if (arg === "--points-reconcile") out.pointsReconcile = true;
     if (arg === "--limit") out.limit = Number(argv[index + 1]);
     if (arg === "--after-history-review-id") out.afterHistoryReviewId = argv[index + 1];
   }
@@ -85,12 +91,14 @@ function classifyError(error) {
 }
 
 async function loadApprovedReviews(airtable) {
-  const rows = await airtable.list(HISTORY_REVIEWS_TABLE, { maxRecords: "1000" });
+  const rows = await airtable.list(HISTORY_REVIEWS_TABLE, { maxRecords: String(MAX_REVIEW_SCAN) });
+  if (rows.length >= MAX_REVIEW_SCAN) throw coded("HISTORY_REVIEW_SCAN_CEILING_REACHED");
   return {
     approved: rows.filter((row) => isApprovedReview(row.fields || {}))
       .sort((a, b) => clean(a.fields?.history_review_id).localeCompare(clean(b.fields?.history_review_id))),
     pointsGaps: rows.map(materializedPointsGap).filter(Boolean),
     reviewScanCount: rows.length,
+    reviews: rows,
   };
 }
 
@@ -107,15 +115,77 @@ async function resolveImportId(airtable, review) {
   return importId;
 }
 
+// Never create a replacement job/payment for a historical award. Reuse exact
+// previously materialized records and reject ambiguous or overlapping wallet evidence.
+async function guardHistoricalPointsReplay(airtable, gap, plan) {
+  const session = plan?.writes?.session, payment = plan?.writes?.payment, points = plan?.writes?.points;
+  if (!session || !payment || !points ||
+      plan.canonical_client_id !== gap.client_record_id ||
+      Number(points.eligible_amount_thb) !== gap.reviewed_service_amount_thb ||
+      !clean(points.member_id) || !clean(points.idempotency_key)) throw coded("HISTORY_POINTS_REPLAY_PLAN_MISMATCH");
+  const ss = await airtable.list(SESSIONS_TABLE,{maxRecords:"2",filterByFormula:`{session_id}=${formulaString(session.session_id)}`});
+  const pp = await airtable.list(PAYMENTS_TABLE,{maxRecords:"2",filterByFormula:`{Payment Reference}=${formulaString(payment["Payment Reference"])}`});
+  const s=ss[0]?.fields||{}, p=pp[0]?.fields||{};
+  const sameClient=x=>linkedIds(x).length===1&&linkedIds(x)[0]===gap.client_record_id;
+  if(ss.length!==1||pp.length!==1||ss[0].id!==gap.session_record_id||pp[0].id!==gap.payment_record_id||
+      !sameClient(s.Client)||!sameClient(p.Client)||
+      selectName(s["Session Status"]).toLowerCase()!=="completed"||
+      selectName(s.payment_status).toLowerCase()!=="paid"||
+      selectName(p["Payment Status"]).toLowerCase()!=="paid"||
+      selectName(p.import_review_status).toLowerCase()!=="approved"||
+      clean(p.session_id)!==clean(session.session_id)||
+      Math.abs(Number(s.amount_thb ?? s["Total Amount"])-gap.reviewed_service_amount_thb)>0.001||
+      Math.abs(Number(p.Amount)-gap.reviewed_service_amount_thb)>0.001||
+      !Number.isFinite(Number(s.amount_thb ?? s["Total Amount"]))||!Number.isFinite(Number(p.Amount)))
+    throw coded("HISTORY_POINTS_REPLAY_ORIGINAL_RECORDS_MISMATCH");
+  const wallet=clean(points.member_id), email=clean(points.member_email).toLowerCase();
+  const matchWallet=email?`OR({member_id}=${formulaString(wallet)},LOWER({member_email}&"")=${formulaString(email)})`:`{member_id}=${formulaString(wallet)}`;
+  const formula=`OR({payment_ref}=${formulaString(points.payment_ref)},{session_id}=${formulaString(points.session_id)},AND(${matchWallet},LEFT({idempotency_key},25)="historical_note_total_v2:"))`;
+  const prior=await airtable.list(POINTS_TABLE,{maxRecords:"3",filterByFormula:formula});
+  if(prior.length){
+    const x=prior[0]?.fields||{};
+    if(prior.length===1&&clean(x.idempotency_key)===points.idempotency_key&&clean(x.member_id)===wallet&&
+       Number(x.eligible_amount_thb)===Number(points.eligible_amount_thb)&&selectName(x.transaction_status).toLowerCase()==="posted")
+      return {already_posted:true};
+    throw coded("HISTORY_POINTS_REPLAY_OVERLAP_REVIEW_REQUIRED");
+  }
+  return {already_posted:false};
+}
+
+async function reconcileMaterializedPoints({airtable, apply, limit, cursor, gapRows, reviews, materializePoints=materializeHistoricalRecord, guardReplay=guardHistoricalPointsReplay}) {
+  if (apply) throw coded("HISTORY_POINTS_RECONCILE_READ_ONLY");
+  const ordered=gapRows.filter(g=>g.history_review_id>clean(cursor)).sort((a,b)=>a.history_review_id.localeCompare(b.history_review_id));
+  const batch=ordered.slice(0,limit), results=[];
+  for(const gap of batch){
+    if(gap.state!=="recheck_posted_ledger_and_replay_existing_authority"){results.push({...gap,status:"points_decision_required",ok:false});continue;}
+    try{
+      const review=reviews.find(r=>clean(r.fields?.history_review_id)===gap.history_review_id);
+      const importId=await resolveImportId(airtable,review);
+      const dry=await materializePoints({importId,historyReviewId:gap.history_review_id,apply:false,airtable});
+      const guard=await guardReplay(airtable,gap,dry.plan);
+      if(guard.already_posted){results.push({...gap,status:"already_posted",ok:true});continue;}
+      results.push({...gap,status:"dry_run_ready",ok:true});
+    }catch(error){results.push({...gap,status:classifyError(error),ok:false,error:clean(error?.code||error?.message||error)});}
+  }
+  return {ok:results.every(x=>x.ok),schema:BATCH_SCHEMA,dry_run:!apply,
+    processed:batch.length,total_matching:ordered.length,results,
+    next_after_history_review_id:ordered.length>batch.length?batch.at(-1)?.history_review_id:"",
+    safety:{auto_approval:false,existing_jobs_and_payments_only:true,external_write:false,entitlement_write:false}};
+}
+
 async function runHistoryBatchMigration({
   apply = false,
+  pointsReconcile = false,
   limit = DEFAULT_LIMIT,
   afterHistoryReviewId = "",
   airtable = new AirtableClient(),
   materialize = materializeHistoricalRecordV2,
+  materializePoints = materializeHistoricalRecord,
+  guardReplay = guardHistoricalPointsReplay,
 } = {}) {
   const boundedLimit = Math.min(MAX_LIMIT, Math.max(1, Math.floor(Number(limit) || DEFAULT_LIMIT)));
-  const { approved, pointsGaps, reviewScanCount } = await loadApprovedReviews(airtable);
+  const { approved, pointsGaps, reviewScanCount, reviews } = await loadApprovedReviews(airtable);
+  if(pointsReconcile)return reconcileMaterializedPoints({airtable,apply,limit:boundedLimit,cursor:afterHistoryReviewId,gapRows:pointsGaps,reviews,materializePoints,guardReplay});
   const remaining = approved.filter((row) => clean(row.fields?.history_review_id) > clean(afterHistoryReviewId));
   const batch = remaining.slice(0, boundedLimit);
   const results = [];
@@ -150,7 +220,7 @@ async function runHistoryBatchMigration({
     dry_run: !apply,
     approved_reviews_seen: approved.length,
     review_scan_count: reviewScanCount,
-    review_scan_may_be_truncated: reviewScanCount >= 1000,
+    review_scan_may_be_truncated: false,
     materialized_points_gap_count: pointsGaps.length,
     materialized_points_gaps: pointsGaps.slice(0, MAX_LIMIT),
     processed,
@@ -197,6 +267,7 @@ module.exports = {
   classifyError,
   isApprovedReview,
   materializedPointsGap,
+  guardHistoricalPointsReplay,
   parseArgs,
   resolveImportId,
   runHistoryBatchMigration,
