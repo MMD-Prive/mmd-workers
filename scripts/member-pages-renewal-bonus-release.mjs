@@ -74,7 +74,7 @@ export async function releaseRenewalBonus(io) {
     const metadata = uploadMetadata(version, io.releaseSha);
     metadata.main_module = MODULE;
     delete metadata.annotations['workers/commit_sha'];
-    metadata.annotations['workers/message'] = 'Elite signup, owner prices and promotions; base=' + base + '; tooling=' + io.releaseSha;
+    metadata.annotations['workers/message'] = io.releaseMessage || 'Elite signup, owner prices and promotions; base=' + base + '; tooling=' + io.releaseSha;
     const form = new FormData();
     form.set('metadata', JSON.stringify(metadata));
     for (const p of candidate) form.set(p.name, new Blob([p.bytes], { type: p.content_type }), p.name);
