@@ -3,6 +3,7 @@
 Status: Owner-approved implementation canon  
 Owner: Per / MMD Privé  
 Effective decision: 14 September 2026 (Asia/Bangkok)  
+Expiry clarification: 23 December 2026 (21:52 Asia/Bangkok), owner confirmed retaining current 365-day Points expiry.  
 Supersedes: strict old-slip matching for legacy My MMD history reconstruction
 
 ## Product objective
@@ -19,7 +20,7 @@ This policy applies only to historical reconstruction. Current/new payment verif
 4. A verified slip or transfer trace with no matching job Note remains orphan payment evidence for later stitching. It must not delay Note-based history or Points recovery.
 5. Tips, direct-hand tips, membership fees and renewal fees do not become service Points under this flow.
 6. Historical service Points use `100 THB = 1 Point` from the combined eligible service amount found in non-cancelled Notes.
-7. Phase 1 Points are shown as one lifetime accumulated total. They do not expire. No 365-day rolling reduction is applied in My MMD during this phase.
+7. Retain the current 365-day Points expiry (not unlimited lifetime spendable Points). Keep existing Black Card protection unchanged. Preserve the original ledger entries, expiry timestamps and redemptions; historical recovery is not permission to renew or revive expired existing lots. Where an old entry lacks an authoritative expiry or the posting date is ambiguous, require review before changing any balance.
 8. History recovery never grants, extends, downgrades or revokes membership/access. `my_mmd_entitlement_resolver_v1` remains current-access authority.
 
 ## Runtime flow
@@ -32,7 +33,7 @@ Verified LINE login
 -> explicit cancel => exclude job and Points
 -> Note without cancel => accept historical occurrence
 -> known date => create/reuse one completed historical Session
--> known eligible service amount => reconcile one non-expiring historical Points total
+-> known eligible service amount => reconcile historical Points under the existing 365-day expiry policy
 -> unmatched verified slips => retain as later-stitching queue/count
 -> refresh My MMD Profile / History / Points
 ```
@@ -49,7 +50,7 @@ Verified LINE login
 
 My MMD may show:
 
-- current lifetime Points total;
+- current spendable Points total under the existing expiry policy;
 - historical Points recovered from Notes;
 - count of Notes found;
 - recovered history count;
@@ -64,7 +65,7 @@ Customer-safe copy should explain that:
 - old slips are not required for Note-based recovery;
 - some transaction traces may still be organized later;
 - current membership level and access are not changed by history reconstruction;
-- Points are displayed as accumulated lifetime Points in Phase 1 and do not expire.
+- Points remain subject to the current 365-day expiry policy; Black Card protection remains as previously defined.
 
 ## Source boundary
 
@@ -76,5 +77,5 @@ The runtime processes MMD-authorized LINE OFC data already present in the canoni
 - A Note containing an explicit cancellation creates neither a completed Session nor Points.
 - A verified slip without a matching Note remains orphan evidence and does not block the Note-based total.
 - Two imports of the same Note produce one Session and one Points contribution.
-- Old posted Points and old redemptions are included in the lifetime total regardless of prior expiry dates.
+- Existing expired lots are not counted again as spendable Points; existing redemptions and the Black Card protection remain unchanged. Historical reconstruction must not silently reset expiry. Explicitly unresolved historical expiry stays in review.
 - No My MMD response exposes raw historical evidence.

@@ -431,6 +431,7 @@ async function runSigilCombinedReviewedNotify(request, env, ctx, body, component
     stage: body.stage || body.payment_stage || body.payment_type || "deposit",
     session_id: body.session_id,
     amount_thb: components.points_eligible_amount_thb,
+    payment_amount_thb: body.amount_thb ?? body.amount,
     member_id: body.member_id,
     member_email: body.member_email || body.email,
   }).catch((error) => ({

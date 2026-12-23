@@ -385,7 +385,8 @@ async function loadPriorBaseRemainder(airtable, memberEmail, paidAt, excludePaym
   const rows = await airtable.list(POINTS_LEDGER_TABLE, {
     filterByFormula: `AND(LOWER({member_email})=${formulaString(memberEmail)},{points_bucket}=${formulaString(POINTS_BUCKET)})`,
     maxRecords: "1000",
-  }).catch(() => []);
+  });
+  if (rows.length >= 1000) throw coded("HISTORY_POINTS_LEDGER_SCAN_CEILING_REACHED");
   const eventTime = Date.parse(paidAt);
   const ordered = rows
     .filter((row) => clean(row?.fields?.payment_ref) !== clean(excludePaymentRef))
