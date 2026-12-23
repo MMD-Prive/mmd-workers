@@ -1,3 +1,4 @@
+import { membershipPrice, orderPriceKey } from "./membership-promotions-client.js";
 import { getLiffGatewayStore } from "./liff-gateway-airtable.js";
 import { withSignupPaymentLease } from "./liff-signup-payment-lease.js";
 import { hasConsistentSignupPaymentState } from "./liff-payment-binding.js";
@@ -52,12 +53,14 @@ async function hmacHex(secret, value) {
 async function purchaseSessionId(env, lineUserId, packageCode, memberRecordId = "") {
   const secret = clean(env.LIFF_SESSION_SECRET, 5000);
   if (secret.length < 32) throw new Error("public_membership_session_secret_unavailable");
-  const digest = await hmacHex(secret, "public-membership:" + lineUserId + ":" + packageCode + (memberRecordId ? ":account-v1:" + memberRecordId : ""));
+  const digest = await hmacHex(secret, "public-membership:" + lineUserId + ":" + packageCode + orderPriceKey("signup", packageCode) + (memberRecordId ? ":account-v1:" + memberRecordId : ""));
   return "publicmem_" + packageCode + "_" + digest.slice(0, 24);
 }
 
+const atCurrentPrice = (item) => item && { ...item, amount_thb: membershipPrice("signup", item.package_code, item.amount_thb) };
+
 function publicCatalog() {
-  return Object.values(PUBLIC_MEMBERSHIP_CATALOG).map((item) => ({
+  return Object.values(PUBLIC_MEMBERSHIP_CATALOG).map(atCurrentPrice).map((item) => ({
     package_code: item.package_code,
     label: item.label,
     amount_thb: item.amount_thb,
@@ -141,7 +144,7 @@ async function handlePurchase(request, env) {
     return json({ ok: false, error: { code: "BROWSER_PAYMENT_AUTHORITY_REJECTED" } }, 400);
   }
 
-  const packageItem = getPublicMembershipPackage(body.package_code);
+  const packageItem = atCurrentPrice(getPublicMembershipPackage(body.package_code));
   if (!packageItem) return json({ ok: false, error: { code: "PUBLIC_PACKAGE_NOT_FOUND" } }, 404);
   if (signupQuote && body.expected_amount_thb !== packageItem.amount_thb) {
     return json({ ok: false, error: { code: "PUBLIC_MEMBERSHIP_PAYMENT_QUOTE_MISMATCH" } }, 409);

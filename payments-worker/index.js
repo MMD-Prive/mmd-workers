@@ -1,3 +1,4 @@
+import { paymentPrices } from "./membership-promotions-read.js";
 import { hasLegacyLiffSignupRenewalAmount, isPrivateLiffSignupPayment } from "../shared/private-liff-signup-payment.mjs";
 import {doubleMomentTestDeadline} from './double-moment-test-access.js';
 import { validateExistingPublicMembershipOrder } from './reviewed-proof.js';
@@ -576,7 +577,7 @@ async function createOrUpdatePaymentIntent(env, payload, options = {}) {
       sessionId: payload.session_id,
       packageCode: payload.package_code,
       amountThb: payload.amount,
-    });
+    }, await paymentPrices(env));
   }
   const typecast = reviewedMembershipSchemaTypecast(payload, options);
 

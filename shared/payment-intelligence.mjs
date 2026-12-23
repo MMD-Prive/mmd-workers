@@ -1,3 +1,5 @@
+import { priceMeaning } from "./membership-promotions.mjs";
+
 const MEMBERSHIP_AMOUNTS = Object.freeze({
   499: { package_code: "standard", intent: "renewal", price_rule: "private_standard_spend_50000" },
   690: { package_code: "mmd_member", intent: "membership", price_rule: "public_member" },
@@ -75,9 +77,11 @@ export function paymentPresentationLane({ package_code = "", payment_stage = "" 
   return "sigil";
 }
 
-export function inferMembershipPayment({ amount_thb, linked_member = false, linked_renewal = false, package_code = "", source_context = "" } = {}) {
+export function inferMembershipPayment({ amount_thb, linked_member = false, linked_renewal = false, package_code = "", source_context = "", prices = [] } = {}) {
   const amount = moneyKey(amount_thb);
-  const rule = amount == null ? null : MEMBERSHIP_AMOUNTS[amount];
+  const priced = priceMeaning(prices, amount);
+  const rule = amount == null ? null : MEMBERSHIP_AMOUNTS[amount] || (priced && { package_code: priced.package_code,
+    intent: priced.package_code === "mmd_member" ? "membership" : priced.audience, price_rule: `owner_price_${priced.package_code}_${priced.audience}` });
   if (!rule) return null;
   const explicitPackage = clean(package_code).toLowerCase();
   const packageMatches = !explicitPackage || explicitPackage === rule.package_code;
@@ -109,6 +113,7 @@ export function classifyPaymentOpsRoute({
   source_context = "",
   source_page = "",
   context_text = "",
+  prices = [],
 } = {}) {
   const stage = token(payment_stage);
   const canonicalPackage = canonicalMembershipPackage(package_code);
@@ -128,6 +133,7 @@ export function classifyPaymentOpsRoute({
     linked_renewal,
     package_code: canonicalPackage || package_code,
     source_context: source || source_context,
+    prices,
   });
 
   const base = {

@@ -7,6 +7,8 @@
 // entitlement written after the money is recorded.
 import { isProtectedPrivateMembership } from "../shared/membership-promotion-policy.mjs";
 import { liffPaidPackage } from "../shared/liff-signup-package.mjs";
+import { acceptedPrices } from "../shared/membership-promotions.mjs";
+import { paymentPrices } from "./membership-promotions-read.js";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
 
 export const LINE_BINDING_CONTEXT = "liff_line_member_binding";
@@ -23,7 +25,8 @@ export async function bindMemberByVerifiedLine(env, input) {
   const { proof, paymentRef, packageCode, amountThb, renewalRecordId, knownCustomerChecked } = input;
   if (!lineBindingEnabled(env)) throw httpError(400, "member_email_required_for_membership_payment");
   if (!SIGNUP_AMOUNT[packageCode]) throw httpError(409, "line_binding_package_not_supported");
-  if (![SIGNUP_AMOUNT[packageCode], RENEWAL_AMOUNT[packageCode]].includes(amountThb)) throw httpError(409, "line_binding_amount_not_supported");
+  const prices = await paymentPrices(env), isSignupPrice = amountThb === SIGNUP_AMOUNT[packageCode] || acceptedPrices(prices, "signup", packageCode).has(amountThb);
+  if (!isSignupPrice && amountThb !== RENEWAL_AMOUNT[packageCode] && !acceptedPrices(prices, "renewal", packageCode).has(amountThb)) throw httpError(409, "line_binding_amount_not_supported");
 
   // The term starts from the transfer date and web slips arrive without one.
   // Stop here: later the money would be recorded with no rights granted.
@@ -64,7 +67,7 @@ export async function bindMemberByVerifiedLine(env, input) {
   }
 
   // No member yet: only a real signup may create one.
-  if (code(sf.liff_intent) !== "signup" || amountThb !== SIGNUP_AMOUNT[packageCode]) throw httpError(409, "canonical_member_not_found");
+  if (code(sf.liff_intent) !== "signup" || !isSignupPrice) throw httpError(409, "canonical_member_not_found");
   return createMember(env, lineUserId, knownCustomerChecked === true);
 }
 

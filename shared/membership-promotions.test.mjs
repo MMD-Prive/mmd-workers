@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { changePromotions, currentPromotions, emptyPromotions, managedPromotion, parsePromotions, readPromotions, writePromotions } from "./membership-promotions.mjs";
+import { acceptedPrices, changePrice, changePromotions, currentPromotions, emptyPromotions, currentPrice, managedPromotion, parsePromotions, readPromotions, writePromotions } from "./membership-promotions.mjs";
 import { applyMembershipPromotion, currentPrivateMembershipPromotion } from "./membership-promotion-policy.mjs";
+import { inferMembershipPayment } from "./payment-intelligence.mjs";
 
 const NOW = Date.parse("2026-12-23T12:00:00+07:00"), DAY = 86400000;
 const draft = { action: "create", name: "New year", audience: "signup", package_code: "standard", bonus: { unit: "days", amount: 30 }, first_day: "2027-01-01", last_day: "2027-01-31" };
@@ -92,4 +93,24 @@ test("other workers see only running promotions and no editor names", () => {
   assert.deepEqual(currentPromotions(items, NOW), []);
   const [shown] = currentPromotions(items, Date.parse("2027-01-10T00:00:00Z"));
   assert.deepEqual(Object.keys(shown).sort(), ["audience", "bonus", "ends_at", "id", "name", "package_code", "starts_at"]);
+});
+
+test("a price change applies at once and every earlier price stays payable", () => {
+  const set = (doc, audience, package_code, amount_thb) => changePrice(doc, { audience, package_code, amount_thb }, { actor: "per" });
+  let doc = set(emptyPromotions(), "signup", "standard", 1290);
+  doc = set(doc, "signup", "standard", 1390);
+  assert.equal(currentPrice(doc.prices, "signup", "standard"), 1390);
+  assert.equal(currentPrice([], "signup", "premium"), 2999);
+  assert.deepEqual([...acceptedPrices(doc.prices, "signup", "standard")], [1199, 1290, 1390]);
+  assert.equal(acceptedPrices(doc.prices, "signup", "elite").size, 0);
+  assert.equal(set(doc, "signup", "standard", 1199).prices.length, 3, "an earlier price may return");
+  assert.throws(() => set(doc, "signup", "standard", 1390), /price_unchanged/);
+  for (const amount of [690, 1000, 2500, 2999, 999, 4990]) assert.throws(() => set(doc, "signup", "standard", amount), /price_means_another_package/);
+  assert.throws(() => set(doc, "signup", "premium", 1290), /price_means_another_package/);
+  assert.throws(() => set(doc, "constructor", "name", 1500), /package_invalid/);
+  assert.deepEqual([inferMembershipPayment({ amount_thb: 1290 }), inferMembershipPayment({ amount_thb: 1290, prices: doc.prices }).inferred_package_code], [null, "standard"]);
+  const promoted = changePromotions(doc, { action: "create", name: "x", audience: "signup", package_code: "premium", bonus: { unit: "days", amount: 30 }, first_day: "2027-01-01", last_day: "2027-01-31" },
+    { now: Date.parse("2026-12-23T00:00:00Z"), actor: "per", id: "pr_000000000009" });
+  assert.equal(promoted.prices.length, 2, "scheduling a promotion keeps the prices");
+  assert.throws(() => parsePromotions(JSON.stringify({ ...doc, prices: [{ ...doc.prices[0], amount_thb: "1" }] })), /unreadable/);
 });

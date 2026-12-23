@@ -1,6 +1,8 @@
 import { customerChoiceTerms } from "./customer-choice-terms.js";
 import { CURATED_DEPOSIT_POLICY, readCuratedPaymentTerms, hasFinishedCuratedWork } from "../shared/curated-payment-terms.mjs";
 import { privateThirtyPercentDeposit } from "../shared/sigil-deposit-start.mjs";
+import { acceptedPrices } from "../shared/membership-promotions.mjs";
+import { paymentPrices } from "./membership-promotions-read.js";
 import { getPublicMembershipPackage } from "../shared/payment-intelligence.mjs";
 import { hasLegacyLiffSignupRenewalAmount, isLiffSignupSessionId, isPrivateLiffSignupPayment } from "../shared/private-liff-signup-payment.mjs";
 import { verifyConfirmToken } from "./index.js";
@@ -445,13 +447,13 @@ async function membershipOrderDetails(env, claims) {
   let expected;
   if (publicOrder) {
     if (publicOrder[1] !== packageCode || notes !== "source=public_membership;official_verify_required=true") return null;
-    expected = getPublicMembershipPackage(packageCode)?.amount_thb;
+    expected = publicOrder[1] === "mmd_member" ? acceptedPrices(await paymentPrices(env), "signup", packageCode) : new Set([getPublicMembershipPackage(packageCode)?.amount_thb]);
   } else {
     if (!isPrivateLiffSignupPayment({sessionId: sid, stage, packageCode, notes})) return null;
-    expected = packageCode === "standard" ? 1199 : 2999;
+    expected = acceptedPrices(await paymentPrices(env), "signup", packageCode);
   }
   const amount = numberOrNull(fields[PAYMENT_FIELDS.amountThb]);
-  if (!expected || amount !== expected) throw httpError(409, "membership_order_amount_requires_review");
+  if (!expected.has(amount)) throw httpError(409, "membership_order_amount_requires_review");
   const proof = await findProofEvidence(env, claims.payment_ref);
   const payment = customerPaymentDisplay({paymentRecord: order, proofRecord: proof,
     customerAmountDue: amount, claimedPaymentType: stage, paymentRef: claims.payment_ref});

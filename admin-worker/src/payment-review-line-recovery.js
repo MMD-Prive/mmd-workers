@@ -1,3 +1,5 @@
+import { acceptedPrices, readPromotions } from "../../shared/membership-promotions.mjs";
+
 const REVIEW_PATH = "/v1/admin/payments/review";
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const PAYMENT_PROOFS = "tblfJfM4Sqag9zrLi";
@@ -64,7 +66,8 @@ export async function tryHandleEmailLessLineRenewalRecovery(request, env, actor,
     const renewalAmount = amount(rf.renewal_amount_thb ?? rf.amount_thb);
     const proofAmount = amount(pf.amount_thb ?? pf.amount ?? pf.total_thb);
     if (!expectedAmounts || renewalAmount == null || proofAmount == null) throw httpError(409, "canonical_renewal_price_context_missing");
-    if (!expectedAmounts.has(renewalAmount) || renewalAmount !== proofAmount) throw httpError(409, "liff_renewal_amount_mismatch");
+    const owned = env.LINE_SLIP_EVIDENCE?.get ? acceptedPrices((await readPromotions(env.LINE_SLIP_EVIDENCE)).doc.prices, "renewal", packageCode) : new Set();
+    if (!expectedAmounts.has(renewalAmount) && !owned.has(renewalAmount) || renewalAmount !== proofAmount) throw httpError(409, "liff_renewal_amount_mismatch");
 
     const member = await resolveMember(env, pf, rf, lineUserId);
     const client = await resolveClient(env, rf, member, lineUserId);

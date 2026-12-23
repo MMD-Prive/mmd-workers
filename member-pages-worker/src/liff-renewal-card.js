@@ -6,6 +6,7 @@
 //   renewal policy; the browser may only send `package_code`.
 // - Creating the payment intent never grants anything (entitlement_granted:false).
 // - Off by default: both routes answer 404 unless LIFF_RENEWAL_CARD_ENABLED="true".
+import { orderPriceKey } from "./membership-promotions-client.js";
 import { addBangkokCalendarYears, applyMembershipPromotion } from "../../shared/membership-promotion-policy.mjs";
 import { readMemberAppSession, rememberMemberPaymentSnapshot } from "./member-app-api.js";
 import { getLiffGatewayStore } from "./liff-gateway-airtable.js";
@@ -54,7 +55,7 @@ async function hmacHex(secret, value) {
 async function renewalSessionId(env, lineUserId, packageCode, expiry, signupTerms = false) {
   const secret = clean(env.LIFF_SESSION_SECRET, 5000);
   if (secret.length < 32) throw new Error("liff_renewal_session_secret_unavailable");
-  const digest = await hmacHex(secret, `liff-renewal:${lineUserId}:${packageCode}:${expiry}${signupTerms ? ":signup_terms" : ""}`);
+  const digest = await hmacHex(secret, `liff-renewal:${lineUserId}:${packageCode}:${expiry}${signupTerms ? ":signup_terms" : ""}${orderPriceKey(signupTerms ? "signup" : "renewal", packageCode)}`);
   return `liffrenew_${packageCode}_${digest.slice(0, 24)}`;
 }
 

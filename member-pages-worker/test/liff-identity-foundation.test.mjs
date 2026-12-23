@@ -2518,6 +2518,7 @@ it("serving MY MMD binding selects and revalidates catalog signup prices for bot
     rt.LIFF_GATEWAY_STORE.resolvePackage = (name, mode) => { priceModes.push(mode); return catalog.resolvePackage(name, mode); };
     let forwarded;
     rt.PAYMENTS_WORKER = { async fetch(input) {
+      if (input.method === "GET") return new Response("", { status: 404 });
       forwarded = await input.json();
       return Response.json({ ok: true, amount: forwarded.amount, session_id: forwarded.session_id,
         payment_ref: "pay_unit_signup", unified_payment_flow: "v1", customer_payment_url: "https://mmdbkk.com/sigil/pay?t=mock_token" });
