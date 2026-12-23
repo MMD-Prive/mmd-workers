@@ -518,7 +518,9 @@ async function materializeHistoricalRecord({
 
   const session = await writeIfMissing(airtable, SESSIONS_TABLE, "session_id", plan.writes.session);
   const payment = await writeIfMissing(airtable, PAYMENTS_TABLE, "Payment Reference", plan.writes.payment);
-  const points = plan.writes.points && plan.writes.points.points > 0
+  // Even an eligible payment below 100 THB is a ledger event: it carries
+  // the remainder forward. Skipping zero-point events discards earned value.
+  const points = plan.writes.points && plan.writes.points.eligible_amount_thb > 0
     ? await writeIfMissing(airtable, POINTS_LEDGER_TABLE, "idempotency_key", plan.writes.points)
     : { duplicate: false, skipped: true, record_id: "" };
 
