@@ -146,10 +146,64 @@ async function localLanguagePath() {
   return languagePath;
 }
 
-export async function extractOcr(bytes, workerFactory = createWorker) {
+async function newOcrWorker(workerFactory = createWorker) {
   const langPath = await localLanguagePath();
-  const worker = await workerFactory(["tha", "eng"], 1, { langPath, cacheMethod: "none", logger: () => {} });
+  return workerFactory(["tha", "eng"], 1, { langPath, cacheMethod: "none", logger: () => {} });
+}
+
+export async function extractOcr(bytes, workerFactory = createWorker) {
+  const worker = await newOcrWorker(workerFactory);
   try {
+    return await readSlip(worker, bytes);
+  } finally {
+    await worker.terminate();
+  }
+}
+
+// The long-running container keeps one initialized OCR engine. Loading the
+// Thai and English models dominates a cold read on a small instance, so the
+// engine is prepared at startup and reused; reads run one at a time so two
+// slips never compete for the same CPU share. Only the engine is kept: no
+// image, text or extracted field outlives its own request.
+const DEFAULT_PAGE_MODE = "6";
+let warmWorker = null;
+let warmQueue = Promise.resolve();
+
+async function discardWarmWorker() {
+  const pending = warmWorker;
+  warmWorker = null;
+  if (!pending) return;
+  try { await (await pending).terminate(); } catch { /* already gone */ }
+}
+
+export function warmOcr(workerFactory = createWorker) {
+  warmWorker ??= newOcrWorker(workerFactory).catch((error) => { warmWorker = null; throw error; });
+  return warmWorker;
+}
+
+export function extractOcrWarm(bytes, workerFactory = createWorker) {
+  const run = warmQueue.then(async () => {
+    const worker = await warmOcr(workerFactory);
+    try {
+      // A previous slip may have left a retry page mode behind.
+      if (typeof worker.setParameters === "function") await worker.setParameters({ tessedit_pageseg_mode: DEFAULT_PAGE_MODE });
+      return await readSlip(worker, bytes);
+    } catch (error) {
+      await discardWarmWorker();
+      throw error;
+    }
+  });
+  warmQueue = run.catch(() => {});
+  return run;
+}
+
+export async function stopWarmOcr() {
+  await warmQueue;
+  await discardWarmWorker();
+}
+
+async function readSlip(worker, bytes) {
+  {
     const { data = {} } = await worker.recognize(bytes);
     const primary = normalizeOcrText(data.text, data.confidence);
     if (typeof worker.setParameters !== "function") return primary;
@@ -194,8 +248,6 @@ export async function extractOcr(bytes, workerFactory = createWorker) {
     } catch {
       return primary;
     }
-  } finally {
-    await worker.terminate();
   }
 }
 

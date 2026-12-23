@@ -17,7 +17,7 @@
       "image": "./Dockerfile",
       "image_build_context": "..",
       "max_instances": 2,
-      "instance_type": "basic"
+      "instance_type": "standard-2"
     }
   ],
   "durable_objects": {

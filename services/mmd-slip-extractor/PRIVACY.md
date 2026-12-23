@@ -10,13 +10,13 @@ The extractor is not the LINE webhook owner and has no LINE, Airtable, R2, Teleg
 
 ## Retention and deletion
 
-The extractor does not persist request images to R2, a database, logs, caches, or durable Container storage. Request buffers exist only for one invocation and become unreachable when it completes. Packaged OCR language models are static software assets and contain no customer data.
+The extractor does not persist request images to R2, a database, logs, caches, or durable Container storage. Request buffers exist only for one invocation and become unreachable when it completes. Packaged OCR language models are static software assets and contain no customer data. The Container keeps one initialized OCR engine in memory between requests to avoid reloading those models; the engine holds no image, text, or extracted field after a request completes.
 
 Private evidence retention remains the responsibility of the separate intake layer and its dev R2 bucket. The staging extractor itself has no R2 binding.
 
 ## Logging and audit
 
-Raw images, OCR text, decoded QR payloads, bearer tokens, and normalized payment fields are not logged. Structured error logs contain only a request ID, route, and stable status. Responses use `cache-control: no-store`.
+Raw images, OCR text, decoded QR payloads, bearer tokens, and normalized payment fields are not logged. Structured error logs contain only a request ID, route, and stable status. A per-request timing log adds only the elapsed milliseconds to those same three values. Responses use `cache-control: no-store`.
 
 ## Access control and isolation
 

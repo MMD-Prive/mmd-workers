@@ -5,7 +5,7 @@ import { classifyPaymentOpsRoute, membershipInferenceLabel } from "../../shared/
 import { bindLineJobEvidence } from "./line-job-evidence-binding.mjs";
 import { analyzeProductionPaymentProof } from "./payment-proof-intelligence.mjs";
 import { dispatchOpsNotification, drainOpsNotificationOutbox } from "./line-ops-notification-outbox.mjs";
-import { heldEvidenceAuditRecord, holdUncertainEvidence, reprocessHeldEvidence } from "./line-held-evidence-lane.mjs";
+import { heldEvidenceAuditRecord, holdUncertainEvidence, reprocessHeldEvidence, PENDING_EXTRACTION_CLASS } from "./line-held-evidence-lane.mjs";
 import { runPaymentObserverHealth } from "./payment-observer-health.mjs";
 import { resolveLineCanonicalPayment, withPaymentEvidenceLock } from "../../shared/canonical-payment-evidence.mjs";
 import { inspectPaymentProof, paymentProofReviewUrl, proofPrecheckLines } from "../../shared/payment-proof-precheck.mjs";
@@ -815,6 +815,33 @@ async function persistCapturedImage(env = {}, event = {}, options = {}) {
     // transfer. Anything else stays a short-lived candidate: an arbitrary DM
     // image is never retained for review from here.
     const partialTransferEvidence = gate === "hold" && analysis.classification?.reason === "insufficient_transaction_evidence";
+    // The reader never answered (timeout/outage), so nothing is known about
+    // this image yet. Keep the original privately for a background re-read
+    // instead of letting it expire unread. No alert and no review entry: it
+    // is not treated as a slip until a completed read says so.
+    if (options.acceptedOnly === true && gate === "hold" && analysis.classification?.reason === "extractor_unavailable_or_failed") {
+      const pending = await holdUncertainEvidence(env, {
+        proofId,
+        image,
+        lineUserId: userId,
+        messageId,
+        paymentContextText: contextText,
+        sourceType: source,
+        sourceContext: asString(options.sourceContext),
+        holdReason: analysis.classification.reason,
+        imageClass: PENDING_EXTRACTION_CLASS,
+        ...identity,
+      });
+      return {
+        captured: false,
+        ignored: false,
+        held: false,
+        pendingRead: pending.held === true,
+        proofId,
+        reason: analysis.classification.reason,
+        imageClass: PENDING_EXTRACTION_CLASS,
+      };
+    }
     if (options.acceptedOnly === true && !partialTransferEvidence) {
       return {
         captured: false,
@@ -1013,15 +1040,22 @@ export async function runLineSlipEvidenceMaintenance(env = {}, options = {}) {
   const held = await reprocessHeldEvidence(env, {
     now,
     limit: options.heldLimit,
-    analyze: ({ env: scopedEnv, image, lineUserId, contextText }) => analyzeProductionPaymentProof({
+    analyze: ({ env: scopedEnv, image, lineUserId, contextText, holdReason, imageClass }) => analyzeProductionPaymentProof({
       env: scopedEnv,
       image,
       lineUserId,
       contextText,
-      automatedExtraction: false,
+      // Only an image the reader never answered for is read again. Every
+      // other held item keeps its original verdict.
+      automatedExtraction: imageClass === PENDING_EXTRACTION_CLASS && holdReason === "extractor_unavailable_or_failed",
+      extractorTimeoutMs: options.extractorTimeoutMs,
       paymentContextConfirmed: hasPaymentContext(contextText),
     }),
-    promote: ({ env: scopedEnv, state, image, analysis, lineUserId, contextText }) => persistAcceptedEvidence(scopedEnv, {
+    promote: async ({ env: scopedEnv, state, image, analysis, lineUserId, contextText }) => {
+      // A follow-up message may already have produced this proof.
+      const existing = await findExistingProof(scopedEnv, state.proof_id);
+      if (existing?.id) return { captured: true, deduped: true, proofId: state.proof_id, recordId: existing.id };
+      return persistAcceptedEvidence(scopedEnv, {
       proofId: state.proof_id,
       image,
       analysis,
@@ -1033,7 +1067,8 @@ export async function runLineSlipEvidenceMaintenance(env = {}, options = {}) {
       userHash: state.user_hash,
       messageIdHash: state.message_id_hash,
       webhookEventIdHash: state.webhook_event_id_hash,
-    }),
+      });
+    },
     notifyReviewRequired: ({ env: scopedEnv, audit }) => notifyHeldEvidenceReview(scopedEnv, audit),
   }).catch((error) => ({ error: asString(error?.message || error).replace(/[^A-Za-z0-9_.:-]/g, "_").slice(0, 80) }));
   const health = options.health === false
@@ -1211,7 +1246,7 @@ async function observeSignedLineEvents(request, env = {}) {
   // Opportunistic recovery on live traffic. The hourly cron remains the floor
   // so recovery still happens when LINE is quiet. Bounded per invocation.
   try {
-    const maintenance = await runLineSlipEvidenceMaintenance(env, { notificationLimit: 5, heldLimit: 3, health: false });
+    const maintenance = await runLineSlipEvidenceMaintenance(env, { notificationLimit: 5, heldLimit: 3, health: false, extractorTimeoutMs: 15000 });
     const retried = Number(maintenance?.notification?.retried) || 0;
     const heldProcessed = Number(maintenance?.held?.processed) || 0;
     if (retried || heldProcessed) console.log(JSON.stringify({ line_payment_maintenance: "ran", notifications_retried: retried, notifications_delivered: Number(maintenance?.notification?.delivered) || 0, held_processed: heldProcessed, held_promoted: Number(maintenance?.held?.promoted) || 0, held_review_required: Number(maintenance?.held?.review_required) || 0 }));
