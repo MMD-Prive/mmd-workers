@@ -9,8 +9,8 @@ const LINE = 'U' + 'a'.repeat(32);
 const SESSION = 'recSession0000001';
 
 async function approve(handle, { on = false, members = [], intent = 'signup', packageCode = 'standard', requested = packageCode, extra = {} } = {}) {
-  const amount = { standard: 1199, premium: 2999, mmd_member: 690 }[packageCode];
-  const paySession = packageCode === 'mmd_member' ? 'publicmem_mmd_member_' + 'b'.repeat(24) : 'liff-1';
+  const amount = { standard: 1199, premium: 2999, mmd_member: 690, elite: 4990 }[packageCode];
+  const paySession = ['mmd_member', 'elite'].includes(packageCode) ? 'publicmem_' + packageCode + '_' + 'b'.repeat(24) : 'liff-1';
   const db = {
     Proofs: [{ id: 'recProof000000001', fields: { proof_id: 'proof-1', payment_ref: 'pay-1', amount_thb: amount, status: 'pending', channel: 'web_pay',
       paid_at: '2026-12-22T05:00:00.000Z', payment: ['recPayment0000001'], 'MMD — LIFF Renewal Sessions': [SESSION] } }],
@@ -51,21 +51,22 @@ async function approve(handle, { on = false, members = [], intent = 'signup', pa
   return { status: response.status, body: await response.json(), sent, log: JSON.stringify(db.AccessLog) };
 }
 
-async function checkMmdMember(handle) {
+async function checkPublicLevel(handle, packageCode, amount) {
   for (const requested of ['', 'standard']) {
-    const on = await approve(handle, { on: true, packageCode: 'mmd_member', requested });
+    const on = await approve(handle, { on: true, packageCode, requested });
     assert.equal(on.status, 200, JSON.stringify(on.body));
     assert.deepEqual([on.sent.length, on.sent[0].package_code, on.sent[0].amount_thb, on.sent[0].context_source, on.sent[0].renewal_record_id],
-      [1, 'mmd_member', 690, 'liff_line_member_binding', SESSION]);
+      [1, packageCode, amount, 'liff_line_member_binding', SESSION]);
   }
   for (const setup of [{ on: false }, { on: true, intent: 'renewal' }]) {
-    const refused = await approve(handle, { ...setup, packageCode: 'mmd_member', requested: '' });
-    assert.deepEqual([refused.status, refused.sent.length], [409, 0], 'MMD Member must stay refused');
+    const refused = await approve(handle, { ...setup, packageCode, requested: '' });
+    assert.deepEqual([refused.status, refused.sent.length], [409, 0], packageCode + ' must stay refused');
   }
 }
 
-export async function checkApproval(handle, { mmdMember = true } = {}) {
-  if (mmdMember) await checkMmdMember(handle);
+export async function checkApproval(handle, { mmdMember = true, elite = true } = {}) {
+  if (mmdMember) await checkPublicLevel(handle, 'mmd_member', 690);
+  if (elite) await checkPublicLevel(handle, 'elite', 4990);
   const off = await approve(handle);
   assert.deepEqual([off.status, off.body.error, off.sent.length], [409, 'canonical_member_context_missing', 0], 'switch off must still refuse');
 

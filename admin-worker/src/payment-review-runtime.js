@@ -748,7 +748,7 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
       });
       // A verified LINE signup has no Members row yet. payments-worker re-checks
       // the session and creates it; it stays refused unless both flags are on.
-      const lineBindingOn = clean(env.MEMBERSHIP_LINE_BINDING_ENABLED).toLowerCase() === "true" && ["standard", "premium", "mmd_member"].includes(packageCode);
+      const lineBindingOn = clean(env.MEMBERSHIP_LINE_BINDING_ENABLED).toLowerCase() === "true" && ["standard", "premium", "mmd_member", "elite"].includes(packageCode);
       const firstSignup = lineBindingOn && members.length === 0 && safeCode(rf.liff_intent) === "signup"
         && !linkedRecordIds(fields.member || fields.Member).length;
       if (!firstSignup && members.length !== 1) throw httpError(409, members.length ? "canonical_member_context_ambiguous" : "canonical_member_context_missing");

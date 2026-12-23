@@ -13,7 +13,7 @@ const AUTHORITY = "my_mmd_entitlement_resolver_v1";
 
 const PACKAGE_POLICY = Object.freeze({
   mmd_member: Object.freeze({ capability: "public_member", entitlement_level: "public", label: "MMD Member", years: 1, private_catalog: false }),
-  elite: Object.freeze({ capability: "public_member", entitlement_level: "elite", label: "Elite Membership", years: 2, private_catalog: false }),
+  elite: Object.freeze({ capability: "public_member", entitlement_level: "public", label: "Elite Membership", years: 2, private_catalog: false }),
   red_card: Object.freeze({ capability: "red_card", entitlement_level: "red_card", label: "Red Card", years: 1, days: 365, private_catalog: false }),
   standard: Object.freeze({ capability: "private_standard", entitlement_level: "standard_basic", label: "Standard", years: 1, private_catalog: true }),
   premium: Object.freeze({ capability: "private_premium", entitlement_level: "premium", label: "Premium", years: 2, private_catalog: true }),
@@ -283,12 +283,14 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
   };
 }
 
-// The entitlements table has no "mmd_member" package choice. An MMD Member row is
-// named by its label and capability instead, and read back the same way.
+// The entitlements table has no package choice for MMD Member or Elite. Those rows are
+// named by their label and capability instead, and read back the same way.
+const UNLISTED = new Set(["mmd_member", "elite"]);
 function withPackageName(row) {
   const f = row?.fields || {};
-  return !text(f.package_code) && code(f.capability) === "public_member" && canonicalPackage(f.target_package_label) === "mmd_member"
-    ? { ...row, fields: { ...f, package_code: "mmd_member" } } : row;
+  const named = canonicalPackage(f.target_package_label);
+  return !text(f.package_code) && code(f.capability) === "public_member" && UNLISTED.has(named)
+    ? { ...row, fields: { ...f, package_code: named } } : row;
 }
 
 function entitlementFields(plan) {
@@ -303,7 +305,7 @@ function entitlementFields(plan) {
     access_status: "active",
     capability: plan.capability,
     entitlement_level: plan.entitlement_level,
-    package_code: plan.package_code === "mmd_member" ? "" : plan.package_code,
+    package_code: UNLISTED.has(plan.package_code) ? "" : plan.package_code,
     target_package_label: plan.target_package_label,
     start_at: plan.start_at,
     expire_at: plan.proposed_expire_at,

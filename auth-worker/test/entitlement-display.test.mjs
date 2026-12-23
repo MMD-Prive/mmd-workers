@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { applyEntitlementTier, entitlementTerm } from "../src/entitlement-display.js";
+import { normalizeEntitlement } from "../src/member-entitlement-resolver.js";
 
 const ON = { ENTITLEMENT_TIER_DISPLAY_ENABLED: "true" };
 const row = (lifecycle, start, end, capability = "private_standard") => ({ capability, lifecycle, start_at: `${start}T00:00:00.000Z`, expire_at: `${end}T00:00:00.000Z` });
@@ -40,13 +41,25 @@ test("MMD Member rights are shown in the public world", () => {
   assert.deepEqual(p.customer_360.membership_worlds.public, { state: "active", tier: "MMD Member", expiresAt: "2027-12-23" });
   assert.equal(p.customer_360.membership_worlds.sigil.tier, null);
 });
+test("Elite is shown as Elite, ahead of MMD Member", () => {
+  const elite = { ...row("active", "2026-12-23", "2028-12-23", "public_member"), package_code: "elite" };
+  for (const s of [snap(elite), snap(row("active", "2026-12-23", "2027-12-23", "public_member"), elite)]) {
+    const p = profile();
+    assert.deepEqual(show(ON, p, s), ["Elite", "active", "2028-12-23"]);
+    assert.deepEqual(p.customer_360.membership_worlds.public, { state: "active", tier: "Elite", expiresAt: "2028-12-23" });
+  }
+});
+test("the row approval writes for a Public level is read back by its label", () => {
+  const read = (label, extra = {}) => normalizeEntitlement({ fields: { capability: "public_member", entitlement_level: "public", target_package_label: label, ...extra } }).package_code;
+  assert.deepEqual([read("Elite Membership"), read("MMD Member"), read("Something"), read("Elite Membership", { capability: "private_standard" })], ["elite", "mmd_member", "", ""]);
+});
 test("a usable private level comes before MMD Member; an ended one does not", () => {
   const mmd = row("active", "2026-12-23", "2027-12-23", "public_member");
   for (const [state, shown] of [["active", "Standard"], ["grace", "Standard"], ["expired", "MMD Member"]]) assert.equal(show(ON, profile(), snap(mmd, row(state, "2025-12-10", "2026-12-10")))[0], shown, state);
   assert.equal(show(ON, profile({ tier: "Standard", membership_expires_at: "2027-01-10" }, [{}]), snap(mmd))[0], "Standard", "a known package row is left alone");
 });
 for (const [name, s] of [
-  ["Elite rights", snap({ ...row("active", "2026-12-23", "2028-12-23", "public_member"), package_code: "elite" })],
+  ["an unknown Public package", snap({ ...row("active", "2026-12-23", "2028-12-23", "public_member"), package_code: "other" })],
   ["unverified source", { ...snap(row("active", "2026-01-10", "2027-01-10")), source_status: "unavailable" }],
   ["blocked member", { ...snap(row("active", "2026-01-10", "2027-01-10")), member_blocked: true }],
   ["revoked row", snap(row("active", "2026-01-10", "2027-01-10"), row("revoked", "2025-01-10", "2026-01-10"))],

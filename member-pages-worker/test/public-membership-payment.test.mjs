@@ -33,7 +33,7 @@ async function envWithSession(options = {}) {
   kv.map.set(key, JSON.stringify({
     line_user_id: "U1234567890abcdef1234567890abcdef",
     expires_at: Date.now() + 600000,
-    member_exists: false,
+    member_exists: options.memberExists === true,
   }));
   const calls = [];
   const env = {
@@ -102,7 +102,7 @@ test("browser cannot submit amount or payment destination authority", async () =
 });
 
 test("purchase derives amount server-side and accepts only signed public checkout", async () => {
-  const fx = await envWithSession();
+  const fx = await envWithSession({ memberExists: true });
   const response = await handlePublicMembershipPayment(new Request("https://mmdbkk.com/member/api/liff/public-membership/purchase", {
     method: "POST",
     headers: {
@@ -130,8 +130,20 @@ test("purchase derives amount server-side and accepts only signed public checkou
   assert.equal(stored.route_after_liff, "/member/payments");
 });
 
+test("Elite: a new customer without a signup record is refused before any payment is made", async () => {
+  const fx = await envWithSession();
+  const response = await handlePublicMembershipPayment(new Request("https://mmdbkk.com/member/api/liff/public-membership/purchase", {
+    method: "POST",
+    headers: { origin: "https://mmdbkk.com", cookie: "__Host-mmd_liff_session=" + fx.token, "content-type": "application/json" },
+    body: JSON.stringify({ package_code: "elite" }),
+  }), fx.env);
+  assert.notEqual(response.status, 200);
+  assert.equal((await response.json()).ok, false);
+  assert.equal(fx.calls.length, 0);
+});
+
 test("SIGIL payment URL fails closed for public membership purchase", async () => {
-  const fx = await envWithSession({ paymentUrl: "https://mmdbkk.com/sigil/pay?t=wrong_surface" });
+  const fx = await envWithSession({ memberExists: true, paymentUrl: "https://mmdbkk.com/sigil/pay?t=wrong_surface" });
   const response = await handlePublicMembershipPayment(new Request("https://mmdbkk.com/member/api/liff/public-membership/purchase", {
     method: "POST",
     headers: {
@@ -185,7 +197,7 @@ test("deployed entrypoint uses one canonical policy for catalog and an unaffecte
     ["mmd_member", 690, 365], ["elite", 4990, 730], ["red_card", 11499, 365],
   ]);
   // Red Card purchase eligibility is covered separately by the account gate.
-  const fx = await envWithSession();
+  const fx = await envWithSession({ memberExists: true });
   const request = (cookie) => new Request("https://mmdbkk.com/member/api/liff/public-membership/purchase", {
     method: "POST",
     headers: { origin: "https://mmdbkk.com", "content-type": "application/json", ...(cookie ? { cookie } : {}) },

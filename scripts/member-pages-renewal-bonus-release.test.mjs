@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { overlay as applyEdits, buildCandidate, EDITS, SIGNUP_EDITS, LIVE_SHA256, CANDIDATE_SHA256 } from './member-pages-renewal-bonus-overlay.mjs';
+import { overlay as applyEdits, buildCandidate, EDITS, SIGNUP_EDITS, ELITE_EDITS, LIVE_SHA256, CANDIDATE_SHA256 } from './member-pages-renewal-bonus-overlay.mjs';
 import { releaseRenewalBonus, main, MODULE } from './member-pages-renewal-bonus-release.mjs';
 import { ROOT, VERSION_ROOT, ZONE } from './member-pages-code-only-release.mjs';
 import { currentPrivateMembershipPromotion } from '../shared/membership-promotion-policy.mjs';
@@ -64,6 +64,15 @@ test('stops on a second run, a drifted anchor or an unreviewed module', () => {
   assert.throws(() => buildCandidate(Buffer.from(live)), /changed since review/);
   assert.match(CANDIDATE_SHA256, /^[a-f0-9]{64}$/);
   assert.notEqual(CANDIDATE_SHA256, LIVE_SHA256);
+});
+
+test('Elite: a new customer takes the signup lease; an existing member and Red Card do not', async () => {
+  const run = async (code, package_code, memberExists) => {
+    const body = applyEdits(code, [ELITE_EDITS.find(e => e.id === 'elite: signup lease')]);
+    return new Function('i', 'a', 't', 's', 'Gt', 'return (async()=>{' + body + '}catch(o){throw o}})()')({ package_code }, { lineUserId: 'U', memberExists }, {}, () => 'direct', async () => 'lease');
+  };
+  const code = ELITE_EDITS.find(e => e.id === 'elite: signup lease').before + ':await s()';
+  assert.deepEqual([await run(code, 'elite', false), await run(code, 'elite', true), await run(code, 'mmd_member', false), await run(code, 'red_card', true)], ['lease', 'direct', 'lease', 'direct']);
 });
 
 const signup = JSON.parse(readFileSync(new URL('./fixtures/member-pages-signup-live-20261223.json', import.meta.url), 'utf8'));

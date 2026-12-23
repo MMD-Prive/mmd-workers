@@ -209,7 +209,7 @@ function canonicalPaymentMethod(value) {
 
 function canonicalPackage(value) {
   const raw = clean(value).toLowerCase();
-  if (raw === "mmd_member") return raw;
+  if (raw === "mmd_member" || raw === "elite") return raw;
   if (raw.includes("premium")) return "premium";
   if (raw.includes("standard") || raw.includes("lite")) return "standard";
   return "";

@@ -175,7 +175,7 @@ class AirtableLiffGatewayStore {
 
   async recordSignupPaymentBridge({ recordId, liffSessionId, lineUserId, paymentSessionId, packageCode, amountThb }) {
     if (!recordId || !liffSessionId || !lineSubject(lineUserId) || !paymentSessionId
-      || !(packageCode === "mmd_member" || CORE_PACKAGE_CODES.has(packageCode)) || !(amountThb > 0)) {
+      || !(["mmd_member", "elite"].includes(packageCode) || CORE_PACKAGE_CODES.has(packageCode)) || !(amountThb > 0)) {
       throw new LiffGatewayStorageError("LIFF_GATEWAY_SESSION_INVALID");
     }
     const table = tableName(this.env, "LIFF_RENEWAL_SESSIONS");

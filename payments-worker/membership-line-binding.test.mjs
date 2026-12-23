@@ -167,6 +167,30 @@ for (const [name, setup] of [
   assert.equal((await w.approve()).status, 409); w.untouched();
 });
 
+const elite = (extra = {}) => ({ pkg: "elite", amount: 4990, requested: "", paySession: "publicmem_elite_" + "c".repeat(24), ...extra });
+
+test("Elite signup is approved for two years, once", async () => {
+  const w = world(elite());
+  const { status, body } = await w.approve();
+  assert.equal(status, 200, JSON.stringify(body));
+  await w.approve("approve-key-00000002"); await w.direct();
+  assert.deepEqual([w.db[T.members].length, w.db[T.ents].length, w.db[T.payments].length], [1, 1, 1]);
+  const [grant] = w.db[T.ents];
+  assert.deepEqual([grant.fields.package_code, grant.fields.capability, grant.fields.entitlement_level, grant.fields.target_package_label, grant.fields.line_user_id], [undefined, "public_member", "public", "Elite Membership", LINE]);
+  assert.equal(grant.fields.expire_at.slice(0, 10), "2028-12-22");
+  assert.equal(w.db[T.payments][0].fields["Payment Status"], "Paid");
+});
+
+for (const [name, setup] of [
+  ["the flag is off", { on: false }],
+  ["the amount is not 4,990", { amount: 690 }],
+  ["the payment session is an MMD Member one", { paySession: PUBLIC_SESSION }],
+  ["the member already has another level", { members: [member({ "Membership Tier": "Premium" })] }],
+]) test(`Elite: refuses and changes nothing when ${name}`, async () => {
+  const w = world(elite(setup));
+  assert.equal((await w.approve()).status, 409); w.untouched();
+});
+
 test("approving the same slip again adds no second member, payment or entitlement", async () => {
   const w = world();
   await w.approve();

@@ -12,7 +12,8 @@ import { formulaValue, httpError } from "./lib/payment-primitives.js";
 export const LINE_BINDING_CONTEXT = "liff_line_member_binding";
 export const KNOWN_CUSTOMER_ERROR = "line_binding_known_customer_review_required";
 const AIRTABLE_API = "https://api.airtable.com/v0";
-export const SIGNUP_AMOUNT = Object.freeze({ standard: 1199, premium: 2999, mmd_member: 690 });
+export const SIGNUP_AMOUNT = Object.freeze({ standard: 1199, premium: 2999, mmd_member: 690, elite: 4990 });
+const PUBLIC_LEVELS = new Set(["mmd_member", "elite"]);
 const RENEWAL_AMOUNT = Object.freeze({ standard: 1000, premium: 2500 });
 const STOPPED = new Set(["rejected", "cancelled", "canceled", "blocked", "revoked", "failed", "suspended"]);
 
@@ -55,10 +56,10 @@ export async function bindMemberByVerifiedLine(env, input) {
   const members = await membersByLine(env, lineUserId);
   if (members.length > 1) throw httpError(409, "canonical_member_ambiguous");
   if (members.length === 1) {
-    // MMD Member is approved here only for the row createMember makes (a retry, or
-    // its next year). Any other member keeps their level until a person looks.
-    if (packageCode === "mmd_member" && (clean(members[0].fields?.member_id) !== await memberIdForLine(lineUserId)
-      || !["", "mmd_member"].includes(code(members[0].fields?.["Membership Tier"])))) throw httpError(409, "line_binding_existing_member_review_required");
+    // A Public level is approved here only for the row createMember makes (a retry,
+    // its next term, or MMD Member moving to Elite). Any other member keeps their level until a person looks.
+    if (PUBLIC_LEVELS.has(packageCode) && (clean(members[0].fields?.member_id) !== await memberIdForLine(lineUserId)
+      || !["", ...PUBLIC_LEVELS].includes(code(members[0].fields?.["Membership Tier"])))) throw httpError(409, "line_binding_existing_member_review_required");
     return existingMember(members[0], lineUserId);
   }
 
@@ -132,7 +133,7 @@ function existingMember(record, lineUserId) {
 }
 
 export async function activateBoundMember(env, binding, packageCode) {
-  // Airtable has no "MMD Member" choice in Membership Tier, and naming one would
+  // Airtable has no Public level among the Membership Tier choices, and naming one would
   // refuse the whole update. The entitlement already carries the level.
   const tier = { premium: "Premium", standard: "Standard" }[packageCode];
   await request(env, tables(env).members, { method: "PATCH", record: binding.member_record_id, body: { typecast: false, fields: {
