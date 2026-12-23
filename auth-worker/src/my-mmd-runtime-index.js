@@ -57,12 +57,16 @@ export default {
   async scheduled(controller, env, ctx) {
     const scheduledAt = Number(controller?.scheduledTime || Date.now());
     const sourceRef = `lifecycle:${new Date(scheduledAt).toISOString()}`;
+    // The same scheduled job is the authority reader; existing Telegram
+    // transport/room bot performs downstream work. HYPE never owns the ledger.
+    const scheduledMode = env.LIFECYCLE_HYPE_MEMBERSHIP_REGRANT_ENABLED === "true" ? "grant_only"
+      : env.LIFECYCLE_RECONCILIATION_APPLY_ENABLED === "true" ? "apply" : "dry_run";
     const job = runLifecycleReconciliation(env, {
       now: scheduledAt,
-      mode: env.LIFECYCLE_RECONCILIATION_APPLY_ENABLED === "true" ? "apply" : "dry_run",
+      mode: scheduledMode,
       inspectMember: (identity) => reconcileLifecycleMember(env, identity, { source_ref: sourceRef, actor: "lifecycle_cron", mode: "dry_run" }),
       recordReview: (_identity, snapshot, reason, recordIds) => writeReconciliationAudit(env, { snapshot, actor: "lifecycle_cron", source_ref: sourceRef + ":review:" + recordIds.slice(0, 10).map(id => id.replace(/[^a-zA-Z0-9_:-]/g, "")).join(","), reason, error_code: reason, ok: false }),
-      reconcileMember: (identity) => reconcileLifecycleMember(env, identity, { source_ref: sourceRef, actor: "lifecycle_cron", mode: "apply" }),
+      reconcileMember: (identity) => reconcileLifecycleMember(env, identity, { source_ref: sourceRef, actor: "lifecycle_cron", mode: scheduledMode }),
     }).then(async (summary) => {
       console.log({
         event: "my_mmd_lifecycle_reconciliation_complete",
@@ -76,10 +80,18 @@ export default {
         failed: summary.failed,
         skipped: summary.skipped,
       });
+      if (summary.mode === "grant_only" && env.LIFECYCLE_HYPE_ALERT_ENABLED === "true" &&
+          !summary.disabled && shouldSendHypeMembershipDigest(scheduledAt)) {
+        await notifyLifecycleReview(env, summary, sourceRef).catch(() => console.error({ event: "my_mmd_lifecycle_alert_failed" }));
+      }
       if (summary.mode === "apply" && env.LIFECYCLE_HYPE_ALERT_ENABLED === "true" && (summary.failed || summary.review_required)) {
         await notifyLifecycleReview(env, summary, sourceRef).catch(() => console.error({ event: "my_mmd_lifecycle_alert_failed" }));
       }
-      if (summary.failed > 0) throw new Error(`lifecycle_reconciliation_failed_${summary.failed}`);
+      // Review is an expected HYPE outcome, not a reason to replay a possibly
+      // completed provider write. The next hourly sweep re-observes current access.
+      if (summary.mode === "grant_only" && summary.failed > 0) {
+        console.warn({ event: "my_mmd_hype_membership_review_pending", review_required: summary.review_required, failed: summary.failed });
+      } else if (summary.failed > 0) throw new Error(`lifecycle_reconciliation_failed_${summary.failed}`);
       return summary;
     }).catch((error) => {
       console.error({ event: "my_mmd_lifecycle_reconciliation_failed", failure_class: safeFailure(error) });
@@ -124,7 +136,7 @@ async function handleAccessReconcile(request, env) {
     }
   }
   // Explicit apply must never fall through to the historical ungated route.
-  if (body?.mode === "dry_run" || body?.mode === "apply" || body?.actor === "lifecycle_cron") return handleGuardedLifecycle(env, body || {});
+  if (body?.mode === "dry_run" || body?.mode === "apply" || body?.mode === "grant_only" || body?.actor === "lifecycle_cron") return handleGuardedLifecycle(env, body || {});
   const identity = { email: normalizeEmail(body?.member_email), line_user_id: canonicalLineId(body?.line_user_id) };
   const telegramUserId = canonicalTelegramUserId(body?.telegram_user_id);
   if (body?.scope === "telegram") {
@@ -183,6 +195,31 @@ async function handleAccessReconcile(request, env) {
 }
 
 
+// The existing cron is hourly at :07. Report once at 09:07 Bangkok;
+// manual dry runs never send anything. Do not expose identities or evidence IDs.
+export function shouldSendHypeMembershipDigest(scheduledAt) {
+  const date = new Date(Number(scheduledAt) + 7 * 60 * 60 * 1000);
+  return date.getUTCHours() === 9 && date.getUTCMinutes() === 7;
+}
+export function buildHypeMembershipDigest(summary = {}) {
+  const rows = Array.isArray(summary.results) ? summary.results : [];
+  const count = condition => rows.filter(condition).length;
+  const safeCount = n => Number.isSafeInteger(n) && n >= 0 ? n : 0;
+  return [
+    "MY MMD • HYPE Membership Desk · รอบ 09:07 น.",
+    "ตรวจทั้งหมด: " + safeCount(summary.total_members),
+    "สิทธิ์ยังใช้งานได้: " + count(r => r.lifecycle?.active?.length && !r.lifecycle?.member_blocked),
+    "ใกล้หมดอายุ: " + count(r => r.lifecycle?.expiring_soon?.length && !r.lifecycle?.member_blocked),
+    "หมดสิทธิ์/ถูกระงับ (ตรวจสอบ ไม่ถอน): " + count(r => r.lifecycle?.member_blocked || (!r.lifecycle?.active?.length && !r.lifecycle?.grace?.length && r.lifecycle?.inactive?.length)),
+    "คืนสิทธิ์ Drive ตรวจแล้ว: " + count(r => r.drive_regrant_verified === true),
+    "Telegram รอผลคำเชิญ: " + count(r => r.telegram_regrant_queued === true),
+    "รอตรวจสอบโดยเจ้าของ: " + safeCount(summary.review_required),
+    "รายการไม่สำเร็จ: " + safeCount(summary.failed),
+    "ไม่มีการถอนสิทธิ์หรือแก้ทะเบียน/Points",
+    "ตรวจเคสใน Internal Admin: https://mmdbkk.com/internal/admin/console",
+  ].join("\n");
+}
+
 async function notifyLifecycleReview(env, summary, sourceRef) {
   const secret = String(env.AUTH_SERVICE_AUTH_TO_TELEGRAM || "").trim();
   const chatId = String(env.MY_MMD_ALERT_CHAT_ID || "").trim();
@@ -193,7 +230,7 @@ async function notifyLifecycleReview(env, summary, sourceRef) {
     headers: { Authorization: `Bearer ${secret}`, "content-type": "application/json" },
     body: JSON.stringify({ flow: "my_mmd_resolution_alert", chat_id: chatId,
       ...(Number.isInteger(threadId) && threadId > 0 ? { message_thread_id: threadId } : {}),
-      text: `MY MMD Lifecycle • ${sourceRef}\nReviewed: ${summary.review_required}\nFailed: ${summary.failed}\nCheck existing System — Access Log. No membership or points writes.` }),
+      text: summary.mode === "grant_only" ? buildHypeMembershipDigest(summary) : `MY MMD Lifecycle • ${sourceRef}\nReviewed: ${summary.review_required}\nFailed: ${summary.failed}\nCheck existing System — Access Log. No membership or points writes.` }),
   }));
   const outcome = await response.json().catch(() => ({}));
   if (!response.ok || outcome?.telegram?.ok !== true) throw new Error("lifecycle_alert_failed");
@@ -206,7 +243,7 @@ async function handleGuardedLifecycle(env, body) {
   const drive = (request) => downstream(env.DRIVE_ACCESS_RECONCILER, "https://member-pages-worker.internal/__internal/member-drive/reconcile", env.AUTH_SERVICE_AUTH_TO_MEMBER_PAGES, request);
   const telegram = (request) => downstream(env.TELEGRAM_ACCESS_RECONCILER, "https://telegram-worker.internal/telegram/internal/access/reconcile", env.AUTH_SERVICE_AUTH_TO_TELEGRAM, request);
   const outcome = await reconcileGuardedLifecycle({
-    mode, identity, revokeEnabled: env.LIFECYCLE_RECONCILIATION_REVOKE_ENABLED === "true",
+    mode, identity, revokeEnabled: mode === "apply" && env.LIFECYCLE_RECONCILIATION_REVOKE_ENABLED === "true",
     readSubject: async () => {
       const canonical = await readLifecycleSubject(env, identity);
       if (canonical.review || !canonical.snapshot || !identity.line_user_id) return canonical;
@@ -225,6 +262,10 @@ async function handleGuardedLifecycle(env, body) {
   const payload = {
     ok: outcome.ok, mode, authority: "my_mmd_entitlement_resolver_v1", review_required: outcome.review_required,
     state: outcome.reason, ...(outcome.ok ? {} : { error: outcome.reason }),
+    ...(mode === "grant_only" ? {
+      drive_regrant_verified: outcome.applied?.drive_regrant_verified?.ok === true,
+      telegram_regrant_queued: outcome.applied?.telegram?.ok === true && outcome.applied.telegram?.payload?.state === "queued",
+    } : {}),
     // Preview is bounded using the existing audit formatter; never POST audit,
     // queue Telegram, request a Drive mutation or send HYPE when in dry_run.
     ...(mode === "dry_run" ? { audit_preview: buildReconciliationAuditPreview({

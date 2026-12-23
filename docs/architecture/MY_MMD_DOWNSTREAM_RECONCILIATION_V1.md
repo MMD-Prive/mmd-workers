@@ -70,3 +70,48 @@ Local exact-source Node tests 52/52: resolver, downstream planner, lifecycle (in
 - Directness requires explicit provider metadata. Omitted or inconclusive inheritance information remains review-only; do not equate a visible reader with authority to delete it. This is intentionally conservative for My Drive. Group rows are not individual grants and never authorize membership recovery or removal. Canonical active entitlements still govern missing individual grants; Google Group membership/permissions are not changed.
 - Reject repeated permission pagination tokens and incomplete observations rather than treating failure as an empty ACL. No new Worker, scheduled job, member row, or production activation; apply/revoke remain separately gated.
 - The recent 409 attempts do not prove deletion or explain unrelated access requests. Current individual/group permissions, exact requested folder ID, identity and latest entitlement must be reconciled before any real grant or revoke.
+
+
+## HYPE Telegram Membership Desk (owner decision 24 Dec 2026)
+
+Owner approved HYPE Bot as operational membership desk: hourly status/expiry
+review, compare existing Drive and Telegram access, automatically restore
+verified missing access, and send owner-only exceptions. MY MMD's canonical
+entitlement resolver remains the authority; the Telegram Bot does not
+create, renew, change, or infer member entitlements, payments or Points.
+
+- Reuse the existing auth hourly :07 cron, Access Log, Telegram service binding,
+  protected-room DO and configured MY MMD alert topic. No parallel registry,
+  new cron, new worker or bot token. The opt-in
+  `LIFECYCLE_HYPE_MEMBERSHIP_REGRANT_ENABLED` is false in Production & staging
+  source. When enabled, the cron selects explicit `grant_only`, independently
+  of the old Apply/Revoke flags. Auth service authentication still applies.
+- A current, exact, verified entitlement and fresh identity/state recheck
+  authorize only missing compatible Drive or Telegram access. Existing Payment
+  Approval Flow remains the only way to authorize newly paid/renewed membership.
+  Missing/conflicting/pending/legacy evidence remains review-only. Grace, expired
+  or blocked membership creates no new protected access. If any removal is
+  proposed, grant-only produces Review without dispatching a removal, even
+  if another flag permits old apply-mode revocation. No Telegram ban.
+- Drive grants are counted as verified only after provider re-inspection of
+  every granted layer and a new canonical read; if either differs, retain the
+  audit and review, never claim success or replay a stale mutation. Telegram
+  invitations are independently re-resolved by the existing protected-room
+  bot and marked **queued**, not confirmed room admission. Review outcomes
+  do not cause an immediate replay of the grant batch. Later cron re-observes.
+- Existing `LIFECYCLE_HYPE_ALERT_ENABLED` is a separate, default-off report
+  gate. The scheduled 09:07 Bangkok round sends one aggregate status to the
+  existing configured owner alert topic: counts of current, near expiry,
+  inactive/blocked, Drive access verified, Telegram invitations queued,
+  review and failures; link to existing Internal Admin. No raw names, emails,
+  Telegram IDs, payment details, record IDs or customer messages. It is a
+  **current round** report, not 24-hour historical statistics. Failed cases
+  remain in the Access Log; no immediate alert repeat for every hourly review.
+  Manual/scheduled dry_run remains strictly zero external writes, including
+  no Telegram sends; QA simulates the actual grant-only path with test identities.
+- The release is not an activation approval. Before enabling real grant-only
+  or alerts, confirm exact Production versions, configured owner topic (not
+  customer rooms), provider access, payment-entitlement coverage, member cap and
+  hosted budget, observe a real read-only batch, then get separate Owner approval.
+  Both generic Apply and Revoke remain OFF; no bulk member/permission edits,
+  no changing Google Groups or creating a member from observed downstream access.

@@ -63,6 +63,7 @@ jobs:
           grep -F 'LIFECYCLE_RECONCILIATION_APPLY_ENABLED = "false"' auth-worker/wrangler.toml
           grep -F 'LIFECYCLE_RECONCILIATION_REVOKE_ENABLED = "false"' auth-worker/wrangler.toml
           grep -F 'LIFECYCLE_HYPE_ALERT_ENABLED = "false"' auth-worker/wrangler.toml
+          test "$(grep -c '^LIFECYCLE_HYPE_MEMBERSHIP_REGRANT_ENABLED = "false"$' auth-worker/wrangler.toml)" -eq 2
           grep -F 'main = "src/access-runtime.js"' telegram-worker/wrangler.toml
           grep -F 'main = "src/runtime-index.js"' sigil-booking-worker/wrangler.toml
       - name: Downstream authority contract
