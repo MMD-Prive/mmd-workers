@@ -314,3 +314,20 @@ test('Private LIFF signup release requires exact inputs and existing owner appro
  for(const id of workflowJobs.keys())assert.equal(jobCondition(id)(dispatch,inputs),['production-approval','private-liff-signup-release'].includes(id));
  for(const key of Object.keys(inputs))assert.equal(jobCondition('private-liff-signup-release')(dispatch,{...inputs,[key]:''}),false);
 });
+
+// The named team account may start and approve a release, but only while Per stays a listed reviewer.
+const team = { login: 'ittchie', id: 59117682 };
+const startedByTeam = f => { Object.assign(f.env, { GITHUB_ACTOR: team.login, GITHUB_ACTOR_ID: String(team.id), GITHUB_TRIGGERING_ACTOR: team.login }); f.run.actor = { ...team }; f.run.triggering_actor = { ...team }; };
+const listTeam = f => f.p.protection_rules[0].reviewers.push({ type: 'User', reviewer: { ...team } });
+for (const [name, change] of Object.entries({
+  'team account starts, Per approves': f => startedByTeam(f),
+  'team account starts and approves as a listed reviewer': f => { startedByTeam(f); listTeam(f); f.history[0].user = { ...team }; },
+  'Per starts, listed team account approves': f => { listTeam(f); f.history[0].user = { ...team }; },
+})) test(`accepted: ${name}`, async () => { const f = fixture(); change(f); await verifyOwnerApproval(f.env, f.request); });
+for (const [name, change] of Object.entries({
+  'team account approves without being a listed reviewer': f => { startedByTeam(f); f.history[0].user = { ...team }; },
+  'team account is the only reviewer': f => { startedByTeam(f); f.p.protection_rules[0].reviewers = [{ type: 'User', reviewer: { ...team } }]; f.history[0].user = { ...team }; },
+  'forged team account id': f => { startedByTeam(f); f.env.GITHUB_ACTOR_ID = '1'; },
+  'run started by someone else than the environment says': f => { startedByTeam(f); f.run.actor = { ...user }; },
+  'third reviewer': f => { listTeam(f); f.p.protection_rules[0].reviewers.push({ type: 'User', reviewer: { login: 'ic111nm', id: 286945879 } }); },
+})) test(`fail closed: ${name}`, async () => { const f = fixture(); change(f); await assert.rejects(verifyOwnerApproval(f.env, f.request)); });
