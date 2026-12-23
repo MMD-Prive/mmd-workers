@@ -8,15 +8,16 @@ import { pathToFileURL } from 'node:url';
 const LINE = 'U' + 'a'.repeat(32);
 const SESSION = 'recSession0000001';
 
-async function approve(handle, { on = false, members = [], intent = 'signup', packageCode = 'standard', extra = {} } = {}) {
-  const amount = packageCode === 'premium' ? 2999 : 1199;
+async function approve(handle, { on = false, members = [], intent = 'signup', packageCode = 'standard', requested = packageCode, extra = {} } = {}) {
+  const amount = { standard: 1199, premium: 2999, mmd_member: 690 }[packageCode];
+  const paySession = packageCode === 'mmd_member' ? 'publicmem_mmd_member_' + 'b'.repeat(24) : 'liff-1';
   const db = {
     Proofs: [{ id: 'recProof000000001', fields: { proof_id: 'proof-1', payment_ref: 'pay-1', amount_thb: amount, status: 'pending', channel: 'web_pay',
       paid_at: '2026-12-22T05:00:00.000Z', payment: ['recPayment0000001'], 'MMD — LIFF Renewal Sessions': [SESSION] } }],
-    Payments: [{ id: 'recPayment0000001', fields: { 'Payment Reference': 'pay-1', payment_ref: 'pay-1', session_id: 'liff-1', Amount: amount,
+    Payments: [{ id: 'recPayment0000001', fields: { 'Payment Reference': 'pay-1', payment_ref: 'pay-1', session_id: paySession, Amount: amount,
       payment_stage: 'membership', 'Package Code': packageCode, Notes: 'source=line_liff;intent=' + intent } }],
-    Sessions: [{ id: SESSION, fields: { renewal_session_id: 'liff-1', payment_intent_session_id: 'liff-1', line_user_id: LINE, liff_intent: intent,
-      requested_package: packageCode, renewal_amount_thb: amount, renewal_flow_status: 'renewal_pending_payment' } }],
+    Sessions: [{ id: SESSION, fields: { renewal_session_id: 'liff-1', payment_intent_session_id: paySession, line_user_id: LINE, liff_intent: intent,
+      requested_package: requested, renewal_amount_thb: amount, renewal_flow_status: 'renewal_pending_payment' } }],
     Members: members, AccessLog: [],
   };
   const sent = [];
@@ -50,7 +51,21 @@ async function approve(handle, { on = false, members = [], intent = 'signup', pa
   return { status: response.status, body: await response.json(), sent, log: JSON.stringify(db.AccessLog) };
 }
 
-export async function checkApproval(handle) {
+async function checkMmdMember(handle) {
+  for (const requested of ['', 'standard']) {
+    const on = await approve(handle, { on: true, packageCode: 'mmd_member', requested });
+    assert.equal(on.status, 200, JSON.stringify(on.body));
+    assert.deepEqual([on.sent.length, on.sent[0].package_code, on.sent[0].amount_thb, on.sent[0].context_source, on.sent[0].renewal_record_id],
+      [1, 'mmd_member', 690, 'liff_line_member_binding', SESSION]);
+  }
+  for (const setup of [{ on: false }, { on: true, intent: 'renewal' }]) {
+    const refused = await approve(handle, { ...setup, packageCode: 'mmd_member', requested: '' });
+    assert.deepEqual([refused.status, refused.sent.length], [409, 0], 'MMD Member must stay refused');
+  }
+}
+
+export async function checkApproval(handle, { mmdMember = true } = {}) {
+  if (mmdMember) await checkMmdMember(handle);
   const off = await approve(handle);
   assert.deepEqual([off.status, off.body.error, off.sent.length], [409, 'canonical_member_context_missing', 0], 'switch off must still refuse');
 
@@ -79,7 +94,7 @@ export async function checkApproval(handle) {
   }
 }
 
-export async function checkCandidate(candidate) {
+export async function checkCandidate(candidate, options) {
   const dir = mkdtempSync(join(tmpdir(), 'line-signup-approval-'));
   const network = globalThis.fetch;
   try {
@@ -87,7 +102,7 @@ export async function checkCandidate(candidate) {
     writeFileSync(file, candidate + '\ninit_payment_review_runtime();\nexport { handlePaymentReviewRequest as checkedReview };\n', { mode: 0o600 });
     globalThis.fetch = () => { throw new Error('unexpected network request'); };
     const { checkedReview } = await import(pathToFileURL(file).href);
-    await checkApproval(checkedReview);
+    await checkApproval(checkedReview, options);
   } finally {
     globalThis.fetch = network;
     rmSync(dir, { recursive: true, force: true });

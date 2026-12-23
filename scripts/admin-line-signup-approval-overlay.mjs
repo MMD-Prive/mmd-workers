@@ -1,4 +1,5 @@
-// LINE-only signup approval overlay (#3844). Pure: importing it never contacts production.
+// LINE-only signup approval overlays: #3844 (overlay) and MMD Member 690 on top of it
+// (overlayMmdMember, #3855). Pure: importing it never contacts production.
 // Edits two functions of payment-review-runtime.js inside the deployed bundle and nothing else.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -28,6 +29,14 @@ const CONTEXT = [
       + `${pad}  contextSource = "liff_line_member_binding";\n${pad}}\n`],
   ['membership stop', /if \(paymentStage === "membership" && !(memberEmail\d*)\) throw/, (all, email) => `if (paymentStage === "membership" && !${email} && !lineBinding) throw`],
   ['approval context', /( +)\.\.\.redCardMember \|\| \{\},\n/, (all, pad) => `${all}${pad}...lineBinding || {},\n`],
+];
+
+// Same rule as liffPaidPackage in shared/liff-signup-package.mjs.
+const MMD_MEMBER = [
+  ['paid package', /(canonicalPackageCode\d*)\(rf\.requested_package\) !== packageCode/,
+    (all, canonical) => `${canonical}(/^publicmem_mmd_member_[a-f0-9]{24}$/.test(String(rf.payment_intent_session_id || "").trim()) ? "mmd_member" : rf.requested_package) !== packageCode`],
+  ['signup packages', /(const lineBindingOn = [^\n]*)\["standard", "premium"\]\.includes\(packageCode\);/,
+    (all, head) => `${head}["standard", "premium", "mmd_member"].includes(packageCode);`],
 ];
 
 const count = (text, pattern) => [...text.matchAll(new RegExp(pattern.source, 'g'))].length;
@@ -67,7 +76,6 @@ function names(module, context) {
 }
 
 function edit(text, edits, printed) {
-  assert.ok(!/knownCustomerChecked|lineBinding/.test(text), 'LINE signup approval is already present');
   for (const [label, pattern, replace] of edits) {
     assert.equal(count(text, pattern), 1, `expected one place for: ${label}`);
     text = text.replace(pattern, (...args) => {
@@ -78,9 +86,17 @@ function edit(text, edits, printed) {
   return text;
 }
 
+export function overlayMmdMember(code) {
+  const [start, end] = functionRange(code, 'buildApprovalContext');
+  const context = code.slice(start, end);
+  assert.ok(!context.includes('publicmem_mmd_member_'), 'MMD Member approval is already present');
+  return code.slice(0, start) + edit(context, MMD_MEMBER) + code.slice(end);
+}
+
 export function overlay(code) {
   const parts = ['commitReview', 'buildApprovalContext'].map(name => functionRange(code, name));
   const [review, context] = parts.map(([start, end]) => code.slice(start, end));
+  assert.ok(![review, context].some(text => /knownCustomerChecked|lineBinding/.test(text)), 'LINE signup approval is already present');
   const after = [edit(review, REVIEW), edit(context, CONTEXT, names(code.slice(...moduleRange(code)), context))];
   assert.ok(parts[0][1] <= parts[1][0], 'unexpected function order');
   return code.slice(0, parts[0][0]) + after[0] + code.slice(parts[0][1], parts[1][0]) + after[1] + code.slice(parts[1][1]);
