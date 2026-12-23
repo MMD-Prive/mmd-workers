@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import lineIngressWorker, { hasPendingDirectUserPaymentCandidate, LINE_GROUP_INGRESS_INTERNALS } from "../src/line-group-ingress-front-gate.js";
+import lineIngressWorker, { hasPendingDirectUserPaymentCandidate, LINE_GROUP_INGRESS_INTERNALS, runLineSlipEvidenceMaintenance } from "../src/line-group-ingress-front-gate.js";
 import { handleKenjiSeedLineRequestWithRedeliveryRecovery } from "../src/kenji-line-redelivery-recovery.mjs";
 import { tryHandleKenjiLv5LineOperationalRequest } from "../src/kenji-lv5-line-operational-request.mjs";
 import { analyzeProductionPaymentProof, classifyPaymentImageEvidence, inferServicePaymentPurpose, paymentTrackingKind, servicePaymentCandidates } from "../src/payment-proof-intelligence.mjs";
@@ -1297,7 +1297,13 @@ function silentDirectImageHarness(extractorPayload) {
     } finally { globalThis.fetch = previousFetch; console.log = previousLog; }
     return logs.map((line) => JSON.parse(line));
   };
-  return { r2, env, state, send };
+  const sweep = async (now) => {
+    const previousFetch = globalThis.fetch; const previousLog = console.log;
+    globalThis.fetch = fetchImpl; console.log = () => {};
+    try { return await runLineSlipEvidenceMaintenance(env, { now, health: false, extractorTimeoutMs: 90000 }); }
+    finally { globalThis.fetch = previousFetch; console.log = previousLog; }
+  };
+  return { r2, env, state, send, sweep };
 }
 
 test("a direct slip image sent with no words becomes one pending proof without waiting for a follow-up text", async () => {
@@ -1327,6 +1333,60 @@ test("a direct image with no words and no transaction evidence stays a candidate
   const keys = [...h.r2.store.keys()];
   assert.equal(keys.length, 1, "an ordinary DM image is not retained for review");
   assert.ok(keys[0].includes("/direct-user-candidates/"));
+});
+
+// The background sweep lists the private bucket and re-reads the original bytes.
+function withSweepSupport(r2) {
+  const get = r2.get;
+  r2.list = async ({ prefix = "" } = {}) => ({ objects: [...r2.store.keys()].filter((key) => key.startsWith(prefix)).map((key) => ({ key })), truncated: false });
+  r2.get = async (key) => {
+    const object = await get(key);
+    if (!object) return null;
+    const value = r2.store.get(key).value;
+    return { ...object, async arrayBuffer() { return typeof value === "string" ? new TextEncoder().encode(value).buffer : value instanceof ArrayBuffer ? value : new Uint8Array(value).buffer; } };
+  };
+}
+
+test("a wordless direct slip the reader was too slow for is kept and becomes one pending proof on the background re-read", async () => {
+  const slip = { amount_thb: 1000, paid_at: "2026-12-23T13:19:00Z", provider: "bank_transfer" };
+  const h = silentDirectImageHarness(slip);
+  withSweepSupport(h.r2);
+  let readerDown = true;
+  h.env.SLIP_EXTRACTOR = { async fetch() { if (readerDown) throw new Error("timeout"); return Response.json(slip); } };
+  const image = { type: "message", timestamp: Date.now(), webhookEventId: "evt-slow-slip", source: { type: "user", userId: "U-slow-slip" }, message: { type: "image", id: "img-slow-slip" } };
+  const logs = await h.send(image);
+  assert.equal(h.state.proofWrites, 0);
+  assert.equal(h.state.reply, false);
+  assert.equal(logs.find((entry) => entry.line_payment_ingress)?.line_payment_ingress, "candidate");
+  assert.equal(logs.some((entry) => entry.line_held_review_alert), false);
+  const keys = [...h.r2.store.keys()];
+  assert.ok(keys.some((key) => key.startsWith("line-ofc/held-evidence/") && key.includes("/original.")), "the unread original is kept for the re-read");
+  assert.equal(keys.some((key) => key.includes("held-evidence-review/")), false, "an unread image is not listed as a slip for review");
+  readerDown = false;
+  const result = await h.sweep(Date.now() + 6 * 60 * 1000);
+  assert.equal(result.held.promoted, 1);
+  assert.equal(h.state.proofWrites, 1);
+  assert.equal(h.state.proofFields.status, "pending");
+  assert.equal(h.state.paymentCalls, 0, "the re-read never settles or verifies a payment");
+  assert.equal([...h.r2.store.keys()].some((key) => key.startsWith("line-ofc/held-evidence/")), false);
+  await h.sweep(Date.now() + 60 * 60 * 1000);
+  await h.send(image);
+  assert.equal(h.state.proofWrites, 1, "a later sweep or LINE redelivery never creates a second proof");
+});
+
+test("a wordless direct photo the reader was too slow for is discarded once the re-read finds no transfer", async () => {
+  const h = silentDirectImageHarness({});
+  withSweepSupport(h.r2);
+  let readerDown = true;
+  h.env.SLIP_EXTRACTOR = { async fetch() { if (readerDown) throw new Error("timeout"); return Response.json({}); } };
+  await h.send({ type: "message", timestamp: Date.now(), webhookEventId: "evt-slow-photo", source: { type: "user", userId: "U-slow-photo" }, message: { type: "image", id: "img-slow-photo" } });
+  readerDown = false;
+  const result = await h.sweep(Date.now() + 6 * 60 * 1000);
+  assert.equal(result.held.rejected, 1);
+  assert.equal(h.state.proofWrites, 0);
+  const keys = [...h.r2.store.keys()];
+  assert.equal(keys.some((key) => key.includes("/original.")), false, "an ordinary photo is not retained");
+  assert.equal(keys.some((key) => key.includes("held-evidence-review/")), false);
 });
 
 test("a wordless direct image showing only part of a transfer is held for owner review, never dropped or made a proof", async () => {
