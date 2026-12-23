@@ -63,3 +63,10 @@ Before any proposed QA upload/deploy, read back exact serving versions and bindi
 ### Evidence
 
 Local exact-source Node tests 52/52: resolver, downstream planner, lifecycle (including actual auth Worker boundary and Drive adapter using synthetic HTTP), audit. All simulated. No bank, Airtable, Drive/Telegram production record touched. No hosted smoke or Production rollout. See Draft PR for GitHub CI state.
+
+## Follow-up: protect legacy Drive permissions (24 Dec 2026)
+
+- An implicit trusted request may not dispatch any Drive removal; the receiver also refuses a revoke without the guarded lifecycle request marker. Explicit apply routes to the existing lifecycle gate instead of the implicit historical branch. A proposed removal is logged for review, never reported as applied.
+- Directness requires explicit provider metadata. Omitted or inconclusive inheritance information remains review-only; do not equate a visible reader with authority to delete it. This is intentionally conservative for My Drive. Group rows are not individual grants and never authorize membership recovery or removal. Canonical active entitlements still govern missing individual grants; Google Group membership/permissions are not changed.
+- Reject repeated permission pagination tokens and incomplete observations rather than treating failure as an empty ACL. No new Worker, scheduled job, member row, or production activation; apply/revoke remain separately gated.
+- The recent 409 attempts do not prove deletion or explain unrelated access requests. Current individual/group permissions, exact requested folder ID, identity and latest entitlement must be reconciled before any real grant or revoke.

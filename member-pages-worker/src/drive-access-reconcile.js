@@ -12,6 +12,13 @@ export async function handleDriveReconcile(request, env = {}) {
   if (!email) return json({ ok: false, error: "member_email_required" }, 400);
 
   const actions = body?.actions && typeof body.actions === "object" ? body.actions : {};
+  // Defense in depth: stale/legacy callers cannot delete a permission, even
+  // if the upstream Worker has not yet been updated. Reject the whole write
+  // rather than partially applying a mixed request.
+  if (body?.mode !== "inspect" && Array.isArray(actions.revoke) && actions.revoke.length &&
+      body?.lifecycle_guard !== true) {
+    return json({ ok: false, review_required: true, error: "drive_revoke_requires_guarded_lifecycle_review" }, 409);
+  }
   const source = primarySource(env);
   if (!source) return json({ ok: false, error: "drive_reconciler_not_configured" }, 503);
   const token = await accessToken(source).catch(() => "");
@@ -96,6 +103,10 @@ function permissionSafetyFor(matches) {
   if (matches.length !== 1) return "ambiguous";
   const permission = matches[0];
   if (permission.role !== "reader" || !permission.id || permission.permissionDetails?.some(d => d.inherited === true)) return "protected_role_or_inherited";
+  // My Drive can omit permissionDetails. Missing metadata is not proof that
+  // the permission is direct rather than inherited from a package parent.
+  if (!Array.isArray(permission.permissionDetails) || !permission.permissionDetails.length ||
+      !permission.permissionDetails.every(d => d.inherited === false)) return "direct_permission_unverified";
   return "single_reader";
 }
 
@@ -115,12 +126,15 @@ async function listPermissions(token, folderId) {
   url.searchParams.set("pageSize", "100");
   url.searchParams.set("supportsAllDrives", "true");
   const permissions = [];
+  const seenTokens = new Set();
   do {
     const response = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
     const payload = await response.json().catch(() => null);
     if (!response.ok || !Array.isArray(payload?.permissions)) throw new Error("drive_permissions_failed");
     permissions.push(...payload.permissions);
     if (!payload.nextPageToken) return permissions;
+    if (typeof payload.nextPageToken !== "string" || seenTokens.has(payload.nextPageToken)) throw new Error("drive_permissions_incomplete");
+    seenTokens.add(payload.nextPageToken);
     url.searchParams.set("pageToken", payload.nextPageToken);
   } while (true);
 }
