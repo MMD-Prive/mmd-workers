@@ -47,6 +47,9 @@ function world({ pkg = "standard", amount = 1199, requested = pkg, paySession = 
     const tiers = [body.fields, ...(body.records || []).map(row => row.fields)].map(fields => fields?.["Membership Tier"]).filter(Boolean);
     if (table === T.members && tiers.some(tier => !["Standard", "Premium", "Black Card", "VIP", "SVIP"].includes(tier))) return Response.json({ error: { type: "INVALID_MULTIPLE_CHOICE_OPTIONS" } }, { status: 422 });
     if (id) { const row = rows.find(r => r.id === id); Object.assign(row.fields, body.fields); return Response.json(row); }
+    const levels = [body.fields, ...(body.records || []).map(row => row.fields)].filter(Boolean);
+    if (table === T.ents && levels.some(f => (f.entitlement_level && !["public", "standard_basic", "guest_limited", "premium", "vip", "black_card", "red_card"].includes(f.entitlement_level))
+      || (f.package_code !== undefined && !["standard", "premium", "vip", "black_card", "guest_pass", "red_card"].includes(f.package_code)))) return Response.json({ error: { type: "INVALID_MULTIPLE_CHOICE_OPTIONS" } }, { status: 422 });
     const key = body.performUpsert?.fieldsToMergeOn?.[0];
     return Response.json({ records: body.records.map(record => {
       const row = rows.find(r => record.id ? r.id === record.id : key && r.fields[key] === record.fields[key]);
@@ -81,7 +84,7 @@ function world({ pkg = "standard", amount = 1199, requested = pkg, paySession = 
     assert.equal(db[T.ents].length, ents.length, "no rights granted");
     assert.equal(db[T.members].length, members.length, "no member created");
   };
-  return { db, approve, direct, awarded, untouched };
+  return { db, http, approve, direct, awarded, untouched };
 }
 const member = (fields = {}) => ({ id: "recMember00000001", fields: { member_id: "mem-1", line_id: LINE, "Membership Tier": "Standard", ...fields } });
 const ent = (fields = {}) => ({ id: "recEnt0000000001", fields: { entitlement_id: "ent-1", member_id: "mem-1", line_user_id: LINE, package_code: "standard",
@@ -121,7 +124,7 @@ for (const requested of ["", "standard"]) {
     assert.deepEqual([w.db[T.members].length, w.db[T.ents].length, w.db[T.payments].length], [1, 1, 1]);
     const [row] = w.db[T.members], [grant] = w.db[T.ents];
     assert.deepEqual([row.fields.line_id, row.fields["Membership Tier"], row.fields["Membership Status"]], [LINE, undefined, "Active"]);
-    assert.deepEqual([grant.fields.package_code, grant.fields.entitlement_level, grant.fields.line_user_id], ["mmd_member", "public_member", LINE]);
+    assert.deepEqual([grant.fields.package_code, grant.fields.capability, grant.fields.entitlement_level, grant.fields.target_package_label, grant.fields.line_user_id], [undefined, "public_member", "public", "MMD Member", LINE]);
     assert.equal(grant.fields.expire_at.slice(0, 10), "2027-12-22", "one year, no promotion");
     assert.equal(w.db[T.payments][0].fields["Payment Status"], "Paid");
     assert.equal(w.db[T.payments][0].fields["Package Code"], "mmd_member");
@@ -131,6 +134,15 @@ for (const requested of ["", "standard"]) {
     assert.equal(w.db[T.ents][0].fields.expire_at.slice(0, 10), "2027-12-22");
   });
 }
+
+test("MMD Member: the next year is added to the one already paid", async () => {
+  const w = world(mmdMember());
+  await w.approve();
+  const plan = await resolveWriteThroughPlan({ AIRTABLE_BASE_ID: "app-test", AIRTABLE_API_KEY: "test", AIRTABLE_HTTP: w.http },
+    { payment_ref: "pay-2", amount_thb: 690, package_code: "mmd_member", payment_stage: "membership" },
+    { paid_at: "2027-12-01T05:00:00.000Z", line_member: { member_record_id: w.db[T.members][0].id, member_id: w.db[T.members][0].fields.member_id, line_user_id: LINE } });
+  assert.deepEqual([plan.status, plan.action, plan.proposed_expire_at?.slice(0, 10)], ["ready", "renewal", "2028-12-22"], JSON.stringify(plan));
+});
 
 test("MMD Member approval links the slip to its LIFF signup record", async () => {
   const w = world(mmdMember());

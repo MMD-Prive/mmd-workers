@@ -12,7 +12,7 @@ const PACKAGES_TABLE = "tblg2z8dENx75yHka";
 const AUTHORITY = "my_mmd_entitlement_resolver_v1";
 
 const PACKAGE_POLICY = Object.freeze({
-  mmd_member: Object.freeze({ capability: "public_member", entitlement_level: "public_member", label: "MMD Member", years: 1, private_catalog: false }),
+  mmd_member: Object.freeze({ capability: "public_member", entitlement_level: "public", label: "MMD Member", years: 1, private_catalog: false }),
   elite: Object.freeze({ capability: "public_member", entitlement_level: "elite", label: "Elite Membership", years: 2, private_catalog: false }),
   red_card: Object.freeze({ capability: "red_card", entitlement_level: "red_card", label: "Red Card", years: 1, days: 365, private_catalog: false }),
   standard: Object.freeze({ capability: "private_standard", entitlement_level: "standard_basic", label: "Standard", years: 1, private_catalog: true }),
@@ -283,6 +283,14 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
   };
 }
 
+// The entitlements table has no "mmd_member" package choice. An MMD Member row is
+// named by its label and capability instead, and read back the same way.
+function withPackageName(row) {
+  const f = row?.fields || {};
+  return !text(f.package_code) && code(f.capability) === "public_member" && canonicalPackage(f.target_package_label) === "mmd_member"
+    ? { ...row, fields: { ...f, package_code: "mmd_member" } } : row;
+}
+
 function entitlementFields(plan) {
   return compact({
     entitlement_id: plan.entitlement_id,
@@ -295,7 +303,7 @@ function entitlementFields(plan) {
     access_status: "active",
     capability: plan.capability,
     entitlement_level: plan.entitlement_level,
-    package_code: plan.package_code,
+    package_code: plan.package_code === "mmd_member" ? "" : plan.package_code,
     target_package_label: plan.target_package_label,
     start_at: plan.start_at,
     expire_at: plan.proposed_expire_at,
@@ -393,16 +401,16 @@ async function loadMemberEntitlements(env, memberId, memberEmail) {
         filterByFormula: `{member_id}='${formulaValue(memberId)}'`,
         maxRecords: 100,
       });
-      if (byMemberId.length) return byMemberId;
+      if (byMemberId.length) return byMemberId.map(withPackageName);
     } catch (error) {
       if (Number(error?.status) !== 422) throw error;
     }
   }
   if (!memberEmail) return []; // An empty email would match every row without one.
-  return airtableList(env, entitlementsTable(env), {
+  return (await airtableList(env, entitlementsTable(env), {
     filterByFormula: `LOWER({member_email})='${formulaValue(memberEmail)}'`,
     maxRecords: 100,
-  });
+  })).map(withPackageName);
 }
 
 async function loadPrivatePackage(env, packageCode) {
@@ -430,7 +438,7 @@ async function findByPaymentRef(env, paymentRef) {
 }
 
 function sameMaterialization(record, plan) {
-  const f = record?.fields || {};
+  const f = withPackageName(record)?.fields || {};
   return text(f.entitlement_id, 180) === plan.entitlement_id
     && text(f.member_id, 120) === plan.member_id
     && canonicalPackage(f.package_code) === plan.package_code

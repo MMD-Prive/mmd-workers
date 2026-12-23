@@ -178,7 +178,7 @@ test("official review Worker writes the same Public tier and one durable entitle
       assert.equal(tables.proofs[0].fields.status, "verified");
       assert.equal(tables.entitlements.length, 1);
       const grant = structuredClone(tables.entitlements[0]);
-      assert.equal(grant.fields.package_code, tier);
+      assert.equal(grant.fields.package_code, tier === "mmd_member" ? undefined : tier);
       assert.equal(grant.fields.membership_term, tier === "mmd_member" ? "1_year" : "2_years");
       assert.equal(new Date(grant.fields.expire_at).toISOString(), tier === "mmd_member"
         ? "2027-11-24T05:30:00.000Z" : "2028-11-24T05:30:00.000Z");
