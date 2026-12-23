@@ -127,3 +127,20 @@ test("materialized service recorded without Points is found, not written or sile
   ]);
   assert.equal(result.safety.materialized_points_gaps_read_only,true);
 });
+
+test("Points reconciliation dry-run paginates materialized gaps and never auto-approves", async()=>{
+ const airtable=new FakeAirtable();
+ const fields={review_status:"materialized",Client:["client"],payment_review_status:"approved",payment_coverage_status:"complete",
+ approved_service_amount_thb:100,approved_payment_amount_thb:100,
+ materialization_result_json:JSON.stringify({session_record_id:"session",payment_record_id:"payment",points_skipped:true})};
+ airtable.reviews.push(review("hist-010","recSTAGE1",{...fields,points_review_status:"not_applicable"}));
+ airtable.reviews.push(review("hist-011","recSTAGE2",{...fields,points_review_status:"approved",approved_points_eligible_amount_thb:100}));
+ const calls=[];const materializePoints=async input=>{calls.push(input);return {plan:{}};};
+ const guardReplay=async()=>({already_posted:false});
+ const first=await runHistoryBatchMigration({pointsReconcile:true,limit:1,airtable,materializePoints,guardReplay});
+ assert.equal(first.results[0].status,"points_decision_required");assert.equal(calls.length,0);
+ const next=await runHistoryBatchMigration({pointsReconcile:true,afterHistoryReviewId:first.next_after_history_review_id,airtable,materializePoints,guardReplay});
+ assert.equal(next.results[0].status,"dry_run_ready");assert.equal(calls[0].apply,false);
+ assert.equal(next.safety.external_write,false);
+ await assert.rejects(runHistoryBatchMigration({pointsReconcile:true,apply:true,airtable}),/HISTORY_POINTS_RECONCILE_READ_ONLY/);
+});
