@@ -48,6 +48,15 @@ zone_name = "mmdbkk.com"
 pattern = "www.mmdbkk.com/internal/admin/social-media*"
 zone_name = "mmdbkk.com"
 
+# Owner chooses up to three TMIB reader comments per episode.
+[[routes]]
+pattern = "mmdbkk.com/internal/admin/tmib-comments*"
+zone_name = "mmdbkk.com"
+
+[[routes]]
+pattern = "www.mmdbkk.com/internal/admin/tmib-comments*"
+zone_name = "mmdbkk.com"
+
 # LINE Notes evidence intake: own only this page and its existing import API.
 [[routes]]
 pattern = "mmdbkk.com/internal/ceo/line-notes-import*"

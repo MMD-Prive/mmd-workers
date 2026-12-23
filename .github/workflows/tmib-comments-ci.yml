@@ -1,0 +1,27 @@
+name: TMIB comments CI
+
+on:
+  pull_request:
+    paths:
+      - "shared/tmib-comments.mjs"
+      - "member-pages-worker/src/tmib-reader.mjs"
+      - "member-pages-worker/src/model-console-live-entrypoint.js"
+      - "member-pages-worker/test/tmib-reader.test.mjs"
+      - "admin-worker/src/tmib-comments-owner*.js"
+      - "admin-worker/src/admin-login-hero-worker.js"
+      - "admin-worker/test/tmib-comments-owner.test.mjs"
+      - ".github/workflows/tmib-comments-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --test member-pages-worker/test/tmib-reader.test.mjs admin-worker/test/tmib-comments-owner.test.mjs
