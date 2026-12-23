@@ -1,5 +1,6 @@
 import { awardBasePointsPhase1 } from "./points-phase1.js";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
+import { SIGNUP_AMOUNT } from "./membership-line-binding.js";
 import { acceptedPrices } from "../shared/membership-promotions.mjs";
 import { paymentPrices } from "./membership-promotions-read.js";
 
@@ -34,7 +35,7 @@ export async function commitEmailLessLineRenewalMoneyTruth(env = {}, body = {}) 
     const expectedPrices = RECOVERY_PRICES[packageCode];
     const prices = await paymentPrices(env);
     if (!expectedPrices?.has(amountThb) && !acceptedPrices(prices, "renewal", packageCode).has(amountThb)
-      && !(boundMemberId && acceptedPrices(prices, "signup", packageCode).has(amountThb))) {
+      && !(boundMemberId && (SIGNUP_AMOUNT[packageCode] === amountThb || acceptedPrices(prices, "signup", packageCode).has(amountThb)))) {
       throw httpError(409, "recovery_package_amount_mismatch");
     }
 
