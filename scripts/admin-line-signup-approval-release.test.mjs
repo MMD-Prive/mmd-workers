@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build } from 'esbuild';
 import { digest, functionRange, overlay, overlayElite, overlayMmdMember } from './admin-line-signup-approval-overlay.mjs';
+import { editOwnerOffers, overlayOwnerOffers } from './admin-owner-offers-overlay.mjs';
+import { checkOwnerOffersCandidate } from './admin-owner-offers-fixture-check.mjs';
 import { checkApproval, checkCandidate } from './admin-line-signup-approval-fixture-check.mjs';
 import { TARGET, main } from './admin-line-signup-approval-release.mjs';
 import { handlePaymentReviewRequest } from '../admin-worker/src/payment-review-runtime.js';
@@ -61,6 +63,20 @@ test('the Elite overlay changes two lines of one function and approves 4,990 sig
   await assert.rejects(checkCandidate(before), 'the active version must still refuse Elite');
   assert.throws(() => overlayElite(candidate), /already present/);
   assert.throws(() => overlayElite(overlay(live)), /paid package/);
+});
+
+test('the owner offers overlay adds the two pages and keeps every approval', async () => {
+  const before = overlayElite(overlayMmdMember(overlay(live)));
+  const candidate = overlayOwnerOffers(before), edited = editOwnerOffers(before);
+  const at = candidate.indexOf('// owner offers: begin'), end = '// owner offers: end\n';
+  assert.equal(candidate.slice(0, at) + candidate.slice(candidate.indexOf(end) + end.length), edited, 'only the marked block is added');
+  const kept = new Set(edited.split('\n'));
+  assert.equal(before.split('\n').filter(line => !kept.has(line)).length, 4, 'four lines change, the rest are additions');
+  await checkCandidate(candidate);
+  await checkOwnerOffersCandidate(candidate);
+  await assert.rejects(checkOwnerOffersCandidate(before));
+  assert.throws(() => overlayOwnerOffers(candidate), /already present/);
+  assert.throws(() => overlayOwnerOffers(before.replace('/payment|refund|shop/', '/payment/')), /menu group/);
 });
 
 test('the source in this repository passes the same approval checks', () => checkApproval(handlePaymentReviewRequest));
