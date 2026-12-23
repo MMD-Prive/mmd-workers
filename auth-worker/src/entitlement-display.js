@@ -1,11 +1,16 @@
-// Standard/Premium shown to the customer when member_packages does not know the
+// Standard/Premium/MMD Member shown to the customer when member_packages does not know the
 // current term. That table is looked up by email and approval does not write it,
 // so a paid member could hold verified rights and still see "checking".
 // Off unless ENTITLEMENT_TIER_DISPLAY_ENABLED="true". Display only: access still
 // comes from the entitlement itself.
 import { projectMemberWorlds, serializeMemberWorlds } from "../../shared/member-worlds.mjs";
 
-const TIERS = { private_premium: ["premium", "Premium"], private_standard: ["standard", "Standard"] };
+const TIERS = { private_premium: ["premium", "Premium", "sigil"], private_standard: ["standard", "Standard", "sigil"], public_member: ["mmd_member", "MMD Member", "public"] };
+// A private level the customer can still use comes before MMD Member; an ended one does not.
+const PRIVATE = ["private_premium", "private_standard"], PUBLIC = ["public_member"];
+const ORDER = [["active", PRIVATE], ["grace", PRIVATE], ["active", PUBLIC], ["grace", PUBLIC], ["expired", PRIVATE], ["expired", PUBLIC]];
+// Elite rights carry the public_member capability too, with their own package name.
+const shows = (item, capability) => item?.capability === capability && (capability !== "public_member" || ["", "mmd_member"].includes(item.package_code || ""));
 const STATE = { active: "active", expiring_soon: "active", grace: "grace", expired: "expired" };
 const PROTECTED = new Set(["vip", "svip", "black_card"]);
 const bangkokDate = time => new Date(time + 7 * 3600000).toISOString().slice(0, 10);
@@ -13,8 +18,9 @@ const bangkokDate = time => new Date(time + 7 * 3600000).toISOString().slice(0, 
 export function entitlementTerm(snapshot) {
   if (snapshot?.source_status !== "verified" || snapshot.member_blocked !== false || !Array.isArray(snapshot.entitlements)) return null;
   if (snapshot.entitlements.some(item => PROTECTED.has(item?.capability) || ["blocked", "revoked"].includes(item?.lifecycle))) return null;
-  for (const state of ["active", "grace", "expired"]) for (const [capability, [code, tier]] of Object.entries(TIERS)) {
-    const rows = snapshot.entitlements.filter(item => item?.capability === capability);
+  for (const [state, capabilities] of ORDER) for (const capability of capabilities) {
+    const [code, tier, world] = TIERS[capability];
+    const rows = snapshot.entitlements.filter(item => shows(item, capability));
     if (!rows.some(item => STATE[item.lifecycle] === state)) continue;
     // A renewal bought early is a second row that starts when the first one ends.
     const terms = rows.filter(item => STATE[item.lifecycle] === state || item.lifecycle === "pending")
@@ -23,7 +29,7 @@ export function entitlementTerm(snapshot) {
     terms.sort((a, b) => a[0] - b[0]);
     let [start, end] = terms[0];
     for (const [from, to] of terms.slice(1)) if (from <= end) end = Math.max(end, to);
-    return { code, tier, status: state, start_date: bangkokDate(start), end_date: bangkokDate(end) };
+    return { code, tier, world, status: state, start_date: bangkokDate(start), end_date: bangkokDate(end) };
   }
   return null;
 }
@@ -42,5 +48,5 @@ export function applyEntitlementTier(env, profile, snapshot) {
   const row = { code: term.code, customer_safe_name: term.tier, tier: term.tier, status: term.status, start_date: term.start_date, end_date: term.end_date, duration_days: null };
   Object.assign(packages, { status: "verified", current_package: term.status === "expired" ? null : row, ...(unknown ? { package_history: [row] } : {}) });
   const worlds = projectMemberWorlds([row], { status: "verified" });
-  profile.customer_360.membership_worlds = { ...serializeMemberWorlds(profile.customer_360.membership_worlds), sigil: worlds.sigil };
+  profile.customer_360.membership_worlds = { ...serializeMemberWorlds(profile.customer_360.membership_worlds), [term.world]: worlds[term.world] };
 }

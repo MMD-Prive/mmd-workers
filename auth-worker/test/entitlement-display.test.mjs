@@ -33,7 +33,20 @@ test("expired and grace terms are never shown as active", () => {
   assert.deepEqual(show(ON, profile(), snap(row("expired", "2025-10-01", "2026-10-01"))), ["Standard", "expired", "2026-10-01"]);
   assert.equal(show(ON, profile(), snap(row("grace", "2025-12-15", "2026-12-15", "private_premium")))[1], "grace");
 });
+test("MMD Member rights are shown in the public world", () => {
+  const p = profile();
+  assert.deepEqual(show(ON, p, snap(row("active", "2026-12-23", "2027-12-23", "public_member"))), ["MMD Member", "active", "2027-12-23"]);
+  assert.equal(p.customer_360.packages.current_package.code, "mmd_member");
+  assert.deepEqual(p.customer_360.membership_worlds.public, { state: "active", tier: "MMD Member", expiresAt: "2027-12-23" });
+  assert.equal(p.customer_360.membership_worlds.sigil.tier, null);
+});
+test("a usable private level comes before MMD Member; an ended one does not", () => {
+  const mmd = row("active", "2026-12-23", "2027-12-23", "public_member");
+  for (const [state, shown] of [["active", "Standard"], ["grace", "Standard"], ["expired", "MMD Member"]]) assert.equal(show(ON, profile(), snap(mmd, row(state, "2025-12-10", "2026-12-10")))[0], shown, state);
+  assert.equal(show(ON, profile({ tier: "Standard", membership_expires_at: "2027-01-10" }, [{}]), snap(mmd))[0], "Standard", "a known package row is left alone");
+});
 for (const [name, s] of [
+  ["Elite rights", snap({ ...row("active", "2026-12-23", "2028-12-23", "public_member"), package_code: "elite" })],
   ["unverified source", { ...snap(row("active", "2026-01-10", "2027-01-10")), source_status: "unavailable" }],
   ["blocked member", { ...snap(row("active", "2026-01-10", "2027-01-10")), member_blocked: true }],
   ["revoked row", snap(row("active", "2026-01-10", "2027-01-10"), row("revoked", "2025-01-10", "2026-01-10"))],
