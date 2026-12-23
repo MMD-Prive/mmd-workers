@@ -473,3 +473,13 @@ test('production recovery pins exactly the two reviewed manifests and still requ
   assert.equal(posts(h).length, 0);
 });
 
+
+test('the named team account may start member page releases only', () => {
+  const team = { GITHUB_ACTOR: 'ittchie', GITHUB_ACTOR_ID: '59117682', GITHUB_TRIGGERING_ACTOR: 'ittchie' };
+  const member = { ...env('member-pages-worker'), ...team };
+  assert.equal(validateReleaseInputs(member, 'execute-approved').mode, 'execute-approved');
+  assert.throws(() => validateReleaseInputs({ ...env('payments-worker'), ...team }, 'execute-approved'), /allowed dispatcher/);
+  for (const change of [{ GITHUB_ACTOR_ID: '1' }, { GITHUB_ACTOR: 'ic111nm' }, { GITHUB_TRIGGERING_ACTOR: 'mmdprive' }, { GITHUB_RUN_ATTEMPT: '2' }]) {
+    assert.throws(() => validateReleaseInputs({ ...member, ...change }, 'execute-approved'));
+  }
+});

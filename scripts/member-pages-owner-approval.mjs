@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { soloReviewer, secondReviewer, validReleaseReviewers } from './admin-production-approval.mjs';
 export const environmentName = 'member-pages-code-only-owner';
 // Per, or the one named team account. The environment must always list Per as a reviewer.
-const approver = user => [soloReviewer, secondReviewer].find(person => user?.login === person.login && user.id === person.id);
+export const approver = user => [soloReviewer, secondReviewer].find(person => user?.login === person.login && user.id === person.id);
 // Diagnostics accept only fixed codes; never exception messages or API bodies.
 const diagnosticReasons = Object.freeze({
   PREFLIGHT: 'PREFLIGHT_FAILED', OWNER_INPUT: 'OWNER_INPUT_INVALID',
