@@ -1,8 +1,10 @@
 // Dedicated member-pages code-only policy. GET-only; never provisions protection.
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
+import { soloReviewer, secondReviewer, validReleaseReviewers } from './admin-production-approval.mjs';
 export const environmentName = 'member-pages-code-only-owner';
-const owner = user => user?.login === 'mmdprive' && user.id === 216427112;
+// Per, or the one named team account. The environment must always list Per as a reviewer.
+const approver = user => [soloReviewer, secondReviewer].find(person => user?.login === person.login && user.id === person.id);
 // Diagnostics accept only fixed codes; never exception messages or API bodies.
 const diagnosticReasons = Object.freeze({
   PREFLIGHT: 'PREFLIGHT_FAILED', OWNER_INPUT: 'OWNER_INPUT_INVALID',
@@ -52,9 +54,8 @@ export async function verifyOwnerApproval(env, request = fetch, {preflight = fal
   assert.equal(env.GITHUB_REF, 'refs/heads/main');
   assert.equal(env.GITHUB_REPOSITORY?.toLowerCase(), 'mmd-prive/mmd-workers');
   assert.equal(env.GITHUB_REPOSITORY_ID, '1121397236');
-  assert.equal(env.GITHUB_ACTOR, 'mmdprive');
-  assert.equal(env.GITHUB_ACTOR_ID, '216427112');
-  assert.equal(env.GITHUB_TRIGGERING_ACTOR, 'mmdprive');
+  assert.ok(approver({login:env.GITHUB_ACTOR, id:Number(env.GITHUB_ACTOR_ID)}), 'unknown dispatcher');
+  assert.equal(env.GITHUB_TRIGGERING_ACTOR, env.GITHUB_ACTOR);
   assert.match(env.GITHUB_SHA || '', /^[a-f0-9]{40}$/);
   assert.equal(env.APPROVED_SHA, env.GITHUB_SHA);
   assert.ok(env.APPROVAL_REF?.trim());
@@ -85,7 +86,9 @@ export async function verifyOwnerApproval(env, request = fetch, {preflight = fal
     '.github/workflows/deploy-member-pages-worker-code-only.yml@main',
     '.github/workflows/deploy-member-pages-membership-points-artifact.yml',
     '.github/workflows/recovery-admin-only-resume.yml'].includes(run.path), 'wrong workflow or ref');
-  assert.ok(owner(run.actor) && owner(run.triggering_actor), 'only owner may dispatch or rerun');
+  assert.ok(approver(run.actor) && approver(run.triggering_actor), 'only Per or the named team account may dispatch or rerun');
+  assert.equal(run.actor.login, env.GITHUB_ACTOR);
+  assert.equal(run.triggering_actor.login, env.GITHUB_ACTOR);
   assert.equal(String(run.run_attempt), env.GITHUB_RUN_ATTEMPT);
   const main = await get('/git/ref/heads/main', 'OWNER_MAIN');
   diagnostic('OWNER_MAIN_CHECK');
@@ -97,9 +100,7 @@ export async function verifyOwnerApproval(env, request = fetch, {preflight = fal
   const reviewers = p.protection_rules?.filter(r => r.type === 'required_reviewers');
   assert.equal(reviewers?.length, 1);
   assert.equal(reviewers[0].prevent_self_review, false);
-  assert.equal(reviewers[0].reviewers?.length, 1);
-  assert.equal(reviewers[0].reviewers[0].type, 'User');
-  assert.ok(owner(reviewers[0].reviewers[0].reviewer));
+  assert.ok(validReleaseReviewers(reviewers[0].reviewers), 'reviewers must be Per, or Per and the named team account');
   assert.deepEqual(p.deployment_branch_policy, {protected_branches:false, custom_branch_policies:true});
   const branches = await get(`/environments/${environmentName}/deployment-branch-policies?per_page=100`, 'OWNER_BRANCH');
   diagnostic('OWNER_BRANCH_CHECK');
@@ -116,7 +117,7 @@ export async function verifyOwnerApproval(env, request = fetch, {preflight = fal
     assert.equal(history.length, 1, 'exactly one owner approval receipt required');
     const receipt = history[0];
     assert.equal(receipt.state, 'approved');
-    assert.ok(owner(receipt.user), 'owner approval receipt required');
+    assert.ok(approver(receipt.user) && reviewers[0].reviewers.some(item => item.reviewer.id === receipt.user.id), 'approval by a listed reviewer required');
     assert.equal(receipt.environments?.length, 1);
     assert.equal(receipt.environments[0].id, p.id);
     assert.equal(receipt.environments[0].name, environmentName);
