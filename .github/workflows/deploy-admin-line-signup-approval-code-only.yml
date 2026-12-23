@@ -4,6 +4,10 @@ on:
   pull_request:
     paths:
       - 'scripts/admin-line-signup-approval-*'
+      - 'scripts/admin-owner-offers-*'
+      - 'shared/membership-promotion*'
+      - 'admin-worker/src/membership-promotions-admin.js'
+      - 'admin-worker/src/payments-workspace-page*'
       - 'scripts/admin-current-session-code-only*'
       - '.github/workflows/deploy-admin-line-signup-approval-code-only.yml'
   workflow_dispatch:
@@ -68,7 +72,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --global wrangler@4.105.0 --no-audit --no-fund
-      - name: Update only the two approval functions on the reviewed active version
+      - name: Apply the reviewed overlays to the reviewed active version
         env:
           GH_TOKEN: ${{ github.token }}
           PRODUCTION_APPROVED: ${{ inputs.production_approved }}
