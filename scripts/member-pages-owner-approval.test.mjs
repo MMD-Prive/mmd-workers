@@ -105,7 +105,7 @@ const authorized={production_approved:true,approval_ref:'fixture',approved_sha:s
 
 test('approval-only is the explicit safe default; missing or invalid modes never release',()=>{
  assert.match(workflow,/execution_mode:[\s\S]*?type: choice\s+required: true\s+default: approval_boundary_only/);
- assert.deepEqual([...workflowJobs.keys()],['production-approval','approval-boundary-only','release','lv15-release','nightline-release','care-back-november-release','my-mmd-home-release','private-liff-signup-release','my-status-3337-release','cta-3359-release','renewal-bonus-release','job-board-owner-request-release']);
+ assert.deepEqual([...workflowJobs.keys()],['production-approval','approval-boundary-only','release','lv15-release','nightline-release','care-back-november-release','my-mmd-home-release','private-liff-signup-release','my-status-3337-release','cta-3359-release','renewal-bonus-release','job-board-owner-request-release','drive-guard-3864-release']);
  for(const execution_mode of [undefined,'','invalid',true,false]) {
    for(const id of workflowJobs.keys()) assert.equal(jobCondition(id)(dispatch,{...authorized,execution_mode}),false);
  }
@@ -189,7 +189,8 @@ test('approval-only execution surface has no write credential, release command, 
  assert.deepEqual([...job.matchAll(/^          ([A-Z_]+):/gm)].map(match=>match[1]),['GH_TOKEN','APPROVAL_REF','APPROVED_SHA']);
  const header=workflow.split('\njobs:')[0];
  assert.doesNotMatch(header,/secrets\.|^env:|: write|id-token/);
- assert.equal((workflow.match(/secrets\./g)||[]).length,14);
+ assert.equal((workflow.match(/secrets\./g)||[]).length,15);
+ assert.equal((workflowJobs.get('drive-guard-3864-release').match(/secrets\./g)||[]).length,1);
  assert.ok(workflowJobs.get('release').includes('secrets.CLOUDFLARE_API_TOKEN'));
 });
 
@@ -331,3 +332,12 @@ for (const [name, change] of Object.entries({
   'run started by someone else than the environment says': f => { startedByTeam(f); f.run.actor = { ...user }; },
   'third reviewer': f => { listTeam(f); f.p.protection_rules[0].reviewers.push({ type: 'User', reviewer: { login: 'ic111nm', id: 286945879 } }); },
 })) test(`fail closed: ${name}`, async () => { const f = fixture(); change(f); await assert.rejects(verifyOwnerApproval(f.env, f.request)); });
+
+test('Drive guard only executes for its pinned live version and deployment with existing protected owner gate', ()=>{
+ const inputs={...authorized,execution_mode:'drive-guard-3864',expected_version:'3415ff3d-36e1-44a1-b382-20b5dcced1c8',expected_deployment:'fd75e034-98b9-4615-854a-47a56f442d9e'};
+ const first={...dispatch,run_attempt:1};
+ assert.deepEqual([...workflowJobs.keys()].filter(id=>jobCondition(id)(first,inputs)),['production-approval','drive-guard-3864-release']);
+ for (const change of [{expected_version:'old'},{expected_deployment:'wrong'},{production_approved:false},{approved_sha:'wrong'},{approval_ref:''}]) assert.equal(jobCondition('drive-guard-3864-release')(first,{...inputs,...change}),false);
+ assert.equal(jobCondition('drive-guard-3864-release')({...first,run_attempt:2},inputs),false);
+ const job=workflowJobs.get('drive-guard-3864-release');assert.match(job,/environment: member-pages-code-only-owner/);assert.match(job,/needs: \[production-approval\]/);
+});
