@@ -994,6 +994,7 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
     }
     if (!response.ok || payload.ok !== true) {
       if (payload.data) render(payload.data);
+      else if (payload?.error?.code === "SIGNUP_ACCOUNT_CHECK_REQUIRED") show("บัญชี LINE นี้มีข้อมูลเดิมในระบบครับ ยังไม่มีการเก็บเงิน กรุณาทักแชต LINE ของ MMD เพื่อให้ตรวจก่อนสมัคร");
       else showTemporaryError("HTTP " + response.status + " · " + safeDiagnosticCode(payload?.error?.code));
       return null;
     }
@@ -2440,6 +2441,7 @@ ${config.intent === "signup" ? "" : renderApprovedLoader()}
       button.textContent = label;
       button.addEventListener("click", async () => {
         if (busy) return;
+        if (id === "signup" && CONFIG.intent !== "signup") { window.location.assign("/member/liff?intent=signup&view=signup"); return; }
         setBusy(true);
         try { await call(endpoint, { liff_intent: id }); }
         catch { show("ตอนนี้ระบบตรวจสอบข้อมูลชั่วคราวยังไม่พร้อมครับ กรุณาลองใหม่อีกครั้ง"); }

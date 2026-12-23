@@ -593,6 +593,8 @@ async function readLegacyDisplayResult(env = {}, lineUserId = "", { strictIdenti
 
 // Checkout requires an affirmative clearance from the account and recovery
 // records. A display fallback or failed read cannot establish a new account.
+// Contact import rows, and the client they link to, are judged by auth-worker: its
+// member resolver flags every one that is more than a LINE chat, and that flag blocks signup.
 export async function hasNoPriorSignupIdentity(env, lineUserId) {
   if (!/^U[a-f0-9]{32}$/i.test(lineUserId)) return false;
   const mergeTable = String(env.AIRTABLE_TABLE_IDENTITY_MERGE_REQUESTS || IDENTITY_MERGE_REQUESTS_TABLE).trim();
@@ -601,8 +603,7 @@ export async function hasNoPriorSignupIdentity(env, lineUserId) {
     listExactLineAirtableRecords(env, mergeTable, `{line_user_id}=${formulaString(lineUserId)}`),
   ]);
   return legacy.identityState === "resolved" && legacy.historyState === "resolved"
-    && !legacy.canonicalAmbiguous
-    && !legacyIndicatesPriorMembership(legacy.display, legacy.canonicalClientKnown)
+    && !legacyIndicatesPriorMembership(legacy.display)
     && !legacyIndicatesPriorMembership(legacy.legacyDisplay)
     && merges.state === "resolved" && merges.records.length === 0;
 }

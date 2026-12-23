@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { overlay, buildCandidate, EDITS, LIVE_SHA256, CANDIDATE_SHA256 } from './member-pages-renewal-bonus-overlay.mjs';
+import { overlay as applyEdits, buildCandidate, EDITS, SIGNUP_EDITS, LIVE_SHA256, CANDIDATE_SHA256 } from './member-pages-renewal-bonus-overlay.mjs';
 import { releaseRenewalBonus, main, MODULE } from './member-pages-renewal-bonus-release.mjs';
 import { ROOT, VERSION_ROOT, ZONE } from './member-pages-code-only-release.mjs';
 import { currentPrivateMembershipPromotion } from '../shared/membership-promotion-policy.mjs';
@@ -9,6 +9,7 @@ import { projectKenjiRenewalPromotion } from '../member-pages-worker/src/kenji-m
 
 // Exact functions copied from the active module on 2026-12-23.
 const live = readFileSync(new URL('./fixtures/member-pages-renewal-bonus-live-20261223.txt', import.meta.url), 'utf8');
+const overlay = code => applyEdits(code, EDITS);
 const load = code => new Function('deps', `const { resolveOffer, json13, PACKAGE_LABELS, clean17 } = deps;
 ${code}
 return { rule: currentPrivateMembershipPromotion, handleOffer, chat: projectKenjiRenewalPromotion, expiryAfter };`);
@@ -63,6 +64,49 @@ test('stops on a second run, a drifted anchor or an unreviewed module', () => {
   assert.throws(() => buildCandidate(Buffer.from(live)), /changed since review/);
   assert.match(CANDIDATE_SHA256, /^[a-f0-9]{64}$/);
   assert.notEqual(CANDIDATE_SHA256, LIVE_SHA256);
+});
+
+const signup = JSON.parse(readFileSync(new URL('./fixtures/member-pages-signup-live-20261223.json', import.meta.url), 'utf8'));
+const edit = (code, id) => applyEdits(code, [{ ...SIGNUP_EDITS.find(e => e.id === id), count: 1 }]);
+
+test('signup: rows auth-worker cleared no longer block; membership signs and failed reads still do', async () => {
+  const gate = (code, legacy, merges = []) => new Function('ol', 'Xr', 'na', 'Wc', code + '; return sa')(async () => legacy, async () => ({ state: 'resolved', records: merges }), x => x, 'm')({}, 'U' + 'a'.repeat(32));
+  const base = { identityState: 'resolved', historyState: 'resolved', canonicalAmbiguous: false, canonicalClientKnown: false, display: null, legacyDisplay: null };
+  const fixed = edit(signup.gate, 'signup clearance');
+  for (const known of [{ canonicalClientKnown: true }, { canonicalAmbiguous: true }]) {
+    assert.equal(await gate(signup.gate, { ...base, ...known }), false);
+    assert.equal(await gate(fixed, { ...base, ...known }), true);
+  }
+  for (const blocked of [{ display: { level: 'premium' } }, { display: { level: 'unknown', membershipStatus: 'member' } }, { display: { level: 'unknown', historicalServiceEvidence: true } },
+    { legacyDisplay: { level: 'vip' } }, { identityState: 'unavailable' }, { historyState: 'unavailable' }]) assert.equal(await gate(fixed, { ...base, ...blocked }), false, JSON.stringify(blocked));
+  assert.equal(await gate(fixed, base, [{}]), false, 'an open merge request still blocks');
+});
+
+test('signup: the home button opens the signup page; other buttons are unchanged', async () => {
+  const press = async (id, intent, code) => {
+    const did = []; let click;
+    new Function('button', 'busy', 'setBusy', 'call', 'show', 'endpoint', 'id', 'CONFIG', 'window', code)({ addEventListener: (_, f) => { click = f; } }, false, () => {},
+      async (_, body) => did.push(body.liff_intent), () => {}, '/x', id, { intent }, { location: { assign: url => did.push(url) } });
+    await click(); return did;
+  };
+  const fixed = edit(signup.button, 'signup button');
+  assert.deepEqual(await press('signup', 'status', signup.button), ['signup']);
+  assert.deepEqual(await press('signup', 'status', fixed), ['/member/liff?intent=signup&view=signup']);
+  assert.deepEqual(await press('signup', 'signup', fixed), ['signup'], 'never reloads the page it is on');
+  for (const id of ['renew', 'status']) assert.deepEqual(await press(id, 'status', fixed), [id]);
+});
+
+test('signup: an account in review is told so; other failures keep the retry message', async () => {
+  const said = async (code, error) => {
+    const out = [];
+    await new Function('fetch', 'memberApiFetch', 'CONFIG', 'render', 'show', 'showTemporaryError', 'safeDiagnosticCode', 'offerLineRecovery', code + '; return call')(
+      async () => ({ ok: false, status: 409, json: async () => ({ ok: false, error: { code: error } }) }), null, {}, () => {}, text => out.push(text), () => out.push('retry'), x => x)('/x', {});
+    return out;
+  };
+  const fixed = edit(signup.call, 'signup review message');
+  assert.deepEqual(await said(signup.call, 'SIGNUP_ACCOUNT_CHECK_REQUIRED'), ['retry']);
+  assert.match((await said(fixed, 'SIGNUP_ACCOUNT_CHECK_REQUIRED'))[0], /ข้อมูลเดิม/);
+  assert.deepEqual(await said(fixed, 'PACKAGE_NOT_READY'), ['retry']);
 });
 
 const BASE = '11111111-1111-4111-8111-111111111111', NEXT = '22222222-2222-4222-8222-222222222222';
