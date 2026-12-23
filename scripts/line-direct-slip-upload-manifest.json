@@ -1,0 +1,66 @@
+{
+  "pull_request": 3748,
+  "worker": "member-dashboard-chat-worker",
+  "source_merge_sha": "19790ba7065fdc8993218b5fd5ddbda588755e8a",
+  "baseline_deployment": "6d7fc5b8-7ac4-487d-89b6-8319160a6fd2",
+  "baseline_version": "6d1d3395-42fa-4e6a-b325-846e0ace5915",
+  "baseline_percent": 100,
+  "baseline_note": "Festive 2027 | pinned LINE menus for existing tiers | v882 baseline",
+  "module": "guide-notification-entry.js",
+  "baseline_sha256": "11aa7677377ff530e5f80bf369fa7a8aee2d5e4c62ab758210020f11818b526c",
+  "candidate_sha256": "12d4d3a11bf783f5dce75c690f92faadf7b6aaa4ac12c845547ab91cbfd64d9f",
+  "baseline_module_sha256": {
+    "care-back-poster.mjs": "26bcd1f94e69da6b34b44ecdf7fc226b3de0d47defa02b149b54989a8421fad4",
+    "cast-portraits.mjs": "a436c11f0fe69f1c29346599513341a439ef6014e5d6be8ce57379606cd1488b",
+    "curated-releases.mjs": "10ffd21793eb3841cef552508d1bd17f398c33b1d78059c137188e774c880cd1",
+    "entry-brand.mjs": "d4038a051b73ef55b2b9d150f2a869c5621a9fc53f936c35657d386546a4d438",
+    "guide-notification-entry.js": "11aa7677377ff530e5f80bf369fa7a8aee2d5e4c62ab758210020f11818b526c",
+    "home-art.mjs": "6a9c3a19f0b02ab68a8b2fff88991ce7dcc66ef13b627b2115cc9c673aaf652d",
+    "kenji-discovery.mjs": "206bbf7007ebb1a3c18ce7b8c5587856ccfdea84b243ce5e634d83913ee3eb3c",
+    "kenji-home-link.mjs": "b14a77dd17fa4630a7160650237a112584621cd9bb277b380714e83d468a9574",
+    "kenji-live-skin.mjs": "b540ae91bffc54b53b52e4ed52c4e18e2cd8d2ce4a6f97133256b0de468d8f6b",
+    "kenji-live.mjs": "25291ca20f096843451e349b8f091797c4eb5994ba163cf57149984591338d59",
+    "kenji-lock-assets.mjs": "844b30a4c923951510bbc5cf2797893ea60f3ebb52d849f0a88d5571e337d82b",
+    "kenji-oa-membership.mjs": "81ef064f1bfbfe0d2137d5308d7ca65ab983f3f982d69e4edd56cf4712afb762",
+    "kenji-sourcing-return.mjs": "a4dc3a4f08a58f90f9c21df361294c21c21da7022fe2764e16324f06d23e645f",
+    "liff-home-return-shell.mjs": "00c94819453e52d511f28d625a5325a3d81ad7b71a0e6827cd17e18eccb91e2e",
+    "locale-art.mjs": "6326f767568c9efb470522ba0240c0c078a41f91c6de51f7bf4c2868cc80ce74",
+    "locale-fonts.mjs": "7faceb555f1763138450af416b965aa91582012e8d54d2a7fae745056200c780",
+    "member-flush-presentation.mjs": "6cccc9cf69412b377f5556e9ae4549d85e122cd3a4ac7b3ca5fb7f8abce3ce06",
+    "member-home.mjs": "a1e1bfc02e0f4e2ce6d5dc412c401fa820841011078b85f4640a37f2d54e2439",
+    "member-locale.mjs": "ab8eb6b2dfcb127cef353f1aa57cd3195f4491c14e0d98c5d409d94e2ba67a8b",
+    "my-mmd-home-return.mjs": "350116811944ba13dbc02b53d985741390d1a1b10a3b1ecbacda17025778e416",
+    "my-mmd-next-lv-pinned-origin.js": "5aaacda7018a15e7ff892a4ea08cd8667d3e05bf043f075db34d083cceafe824",
+    "my-mmd-production-next-lv.js": "71623bdf31a827266e9df10990f24749ded274dce89bf3441970912b7a74ebdb",
+    "payment-center-locale.mjs": "96710e8766915d815f7ca993427ece6830defedfd39c2b5c9da54e7d84f7d507"
+  },
+  "offset_units": "UTF-16 code units after preceding edits",
+  "scope": "LINE OFC direct-chat slip intake only: persistCapturedImage and captureDirectUserImageEvidence",
+  "release_ready": true,
+  "patches": [
+    {
+      "id": "persistCapturedImage: accepted-only gate for a wordless direct image",
+      "before": "    const gate = analysis.classification?.gate;\n    if (source === \"user\" && analysis.classification?.image_class === \"bank_account_detail\") {",
+      "after": "    const gate = analysis.classification?.gate;\n    const partialTransferEvidence = gate === \"hold\" && analysis.classification?.reason === \"insufficient_transaction_evidence\";\n    if (options.acceptedOnly === true && !partialTransferEvidence) {\n      return {\n        captured: false,\n        ignored: false,\n        held: false,\n        proofId,\n        reason: analysis.classification?.reason || \"not_payment_evidence\",\n        imageClass: analysis.classification?.image_class || \"uncertain\"\n      };\n    }\n    if (source === \"user\" && analysis.classification?.image_class === \"bank_account_detail\") {",
+      "offset": 7198652,
+      "before_sha256": "732ded0f57ab04188ca4e8a246c49bc0780f5d5e7b297faf621d8ccce32108f0",
+      "after_sha256": "2bd492919a8147b9e86a17a1044ce41aadc9410ab313962dca3bbb406c72482d"
+    },
+    {
+      "id": "persistCapturedImage: alert the owner for a held wordless direct image",
+      "before": "    if (hold.held === true && (source === \"group\" || source === \"user\" && PAYMENT_EVIDENCE_FOLLOWUP_RE.test(contextText))) {",
+      "after": "    if (hold.held === true && (source === \"group\" || source === \"user\" && (options.acceptedOnly === true || PAYMENT_EVIDENCE_FOLLOWUP_RE.test(contextText)))) {",
+      "offset": 7200090,
+      "before_sha256": "7038cede8bf839fc3dc8cfc12128607548b91dda81e0b2515302eef88947371e",
+      "after_sha256": "a8057bf064fe5ec9a39b782f1debd83b8b711040dbe2a6f23e2dc1c1d150d441"
+    },
+    {
+      "id": "captureDirectUserImageEvidence: read a wordless direct image now",
+      "before": "  if (!recentContext) return storeDirectUserImageCandidate(env, event);\n",
+      "after": "  if (!recentContext) {\n    const candidate = await storeDirectUserImageCandidate(env, event);\n    let result = null;\n    try {\n      result = await persistCapturedImage(env, event, { sourceContext: \"direct_user_image_without_context\", acceptedOnly: true });\n    } catch (_) {\n      console.log(JSON.stringify({ line_payment_ingress: \"direct_image_analysis_failed\" }));\n      return candidate;\n    }\n    if (result?.held === true) return result;\n    if (result?.captured !== true) return { ...candidate, reason: asString5(result?.reason) || null, imageClass: asString5(result?.imageClass) || null };\n    if (candidate.key && typeof env.LINE_SLIP_EVIDENCE?.delete === \"function\") await env.LINE_SLIP_EVIDENCE.delete(candidate.key).catch(() => {\n    });\n    return result;\n  }\n",
+      "offset": 7216150,
+      "before_sha256": "68d2061934eb5dac8d7b43c0d0c3b3e784028eeacf05be7081d8e795a8db14f8",
+      "after_sha256": "3a378098d0b139eadb6723f7a6cfcfbc428566e4f0acd9eb870c90498b53bd52"
+    }
+  ]
+}
