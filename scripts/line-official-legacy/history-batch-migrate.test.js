@@ -99,3 +99,31 @@ test("known fail-closed conditions are classified for operations", () => {
   assert.equal(classifyError({ code: "HISTORY_PAYMENT_COVERAGE_INCOMPLETE" }), "payment_evidence_incomplete");
   assert.equal(classifyError({ code: "HISTORY_POINTS_CANONICAL_MEMBER_ID_REQUIRED" }), "member_wallet_required");
 });
+test("materialized service recorded without Points is found, not written or silently approved", async () => {
+  const airtable = new FakeAirtable();
+  const p = {
+    review_status: "materialized", Client: ["recCLIENT1"], payment_review_status: "approved",
+    payment_coverage_status: "complete", approved_service_amount_thb: 10000,
+    approved_payment_amount_thb: 10000, points_review_status: "not_applicable",
+    materialization_result_json: JSON.stringify({session_record_id:"recSESSION1",
+      payment_record_id:"recPAYMENT1", points_record_id:"", points_skipped:true}),
+  };
+  airtable.reviews.push(review("hist-004", "recSTAGE4", p));
+  airtable.reviews.push(review("hist-005", "recSTAGE5", {...p, points_review_status:"rejected"}));
+  airtable.reviews.push(review("hist-006", "recSTAGE6", {...p, payment_coverage_status:"partial"}));
+  airtable.reviews.push(review("hist-007", "recSTAGE7", {...p, points_review_status:"approved",
+    approved_points_eligible_amount_thb:10000}));
+  airtable.reviews.push(review("hist-008", "recSTAGE8", {...p, materialization_result_json: JSON.stringify({
+    session_record_id:"recSESSION8", payment_record_id:"recPAYMENT8",
+    points_record_id:"recPOSTED8", points_skipped:false})}));
+  const calls = [];
+  const result = await runHistoryBatchMigration({apply:true, airtable, materialize: async input => {
+    calls.push(input.historyReviewId); return {ok:true};
+  }});
+  assert.deepEqual(calls, ["hist-001","hist-002"]);
+  assert.equal(result.materialized_points_gap_count,2);
+  assert.deepEqual(result.materialized_points_gaps.map(g=>g.state), [
+    "points_decision_required","recheck_posted_ledger_and_replay_existing_authority"
+  ]);
+  assert.equal(result.safety.materialized_points_gaps_read_only,true);
+});
