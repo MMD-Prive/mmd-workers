@@ -251,7 +251,32 @@ test("existing Fast Trust projection remains read-only and skips Member-link rec
   assert.equal(result.headers.get("x-mmd-line-identity-recovery"), null);
 });
 
+const STAGING = "MMD — LINE OFC Client Import Staging", ENTITLEMENTS = "MMD — Member Entitlements";
+const contactRow = (extra = {}) => ({ id: "recStaging01", fields: { "LINE User ID": LINE_ID, "Import ID": `line_ofc_identity_${LINE_ID.toLowerCase()}`,
+  "Import Status": "staged", "Current LINE Rename": "Synthetic Name", ...extra } });
+const linkedRow = contactRow({ "Import ID": `line_ofc_contact_v1_${LINE_ID}`, "Import Status": "matched", "Canonical Client": ["recClient01"] });
+const importedClient = (extra = {}, createdTime = "2026-09-14T07:12:00.000Z") => ({ id: "recClient01", createdTime, fields: { line_user_id: LINE_ID,
+  source: "line_ofc_all_contact_backfill_v1", "MMD — LINE OFC Client Import Staging": ["recStaging01"], "MMD — Console Inbox 2": ["recInbox0001"], ...extra } });
+const contact = (client, more = {}) => ({ [STAGING]: [linkedRow], Clients: [client], ...more });
+
 for (const [name, tables, hint] of [
+  ["someone who only chatted on LINE is a new customer", { [STAGING]: [contactRow()] }, null],
+  ["so is a client the contact import created", contact(importedClient()), null],
+  ["rows from both imports count the same", contact(importedClient(), { [STAGING]: [linkedRow, contactRow()] }), null],
+  ["a chat email no Member uses is still new", { [STAGING]: [contactRow({ Email: "new@example.test" })] }, null],
+  ["a chat email a Member uses needs review", { [STAGING]: [contactRow({ Email: "member@example.test" })], Members: [{ id: "recMember01", fields: {} }] }, "owner_review_required"],
+  ["an imported client's email a Member uses needs review", contact(importedClient({ email: "member@example.test" }), { Members: [{ id: "recMember01", fields: {} }] }), "owner_review_required"],
+  ["a chat email never counts as new while Members is unreadable", { [STAGING]: [contactRow({ Email: "new@example.test" })], Members: 503 }, "identity_recovery_unavailable"],
+  ["a contact with conflicting data needs review", { [STAGING]: [contactRow({ "Import Status": "review_required" })] }, "canonical_email_missing"],
+  ["a contact plus any other import needs review", { [STAGING]: [contactRow(), contactRow({ "Import ID": "manual_1" })] }, "canonical_email_missing"],
+  ["a contact plus an entitlement needs review", { [STAGING]: [contactRow()], [ENTITLEMENTS]: [{ id: "recEnt01", fields: { line_user_id: LINE_ID } }] }, "canonical_email_missing"],
+  ["a client older than the import needs review", contact(importedClient({}, "2026-08-01T00:00:00.000Z")), "canonical_email_missing"],
+  ["a client added after the import needs review", contact(importedClient({}, "2026-09-20T00:00:00.000Z")), "canonical_email_missing"],
+  ["a client from another source needs review", contact(importedClient({ source: "manual" })), "canonical_email_missing"],
+  ["an imported client with a job needs review", contact(importedClient({ Jobs: ["recJob000001"] })), "canonical_email_missing"],
+  ["an imported client with a payment needs review", contact(importedClient({ "Payment History": ["recPay000001"] })), "canonical_email_missing"],
+  ["an imported client with history in review needs review", contact(importedClient({ "MMD — Customer History Reviews": ["recRev000001"] })), "canonical_email_missing"],
+  ["an imported client staff have marked needs review", contact(importedClient({ "Sensitive Information": "x" })), "canonical_email_missing"],
   ["a LINE account no source mentions is a new customer", {}, null],
   ["a client row without an email still needs review", { Clients: [{ id: "recClient01", fields: { line_user_id: LINE_ID } }] }, "canonical_email_missing"],
   ["an imported LINE contact still needs review", { "MMD — LINE OFC Client Import Staging": [{ id: "recStaging01", fields: { "LINE User ID": LINE_ID } }] }, "canonical_email_missing"],
