@@ -11555,6 +11555,16 @@ function currentPrivateMembershipPromotion({ package_code = "", paid_at = "", ac
     const timing = privateRenewalTiming(prior_expire_at, paid_at);
     if (!timing?.expiry_known) return null;
     const actionCode = token5(action);
+    if (actionCode === "renewal" && paidMs >= Date.parse("2026-11-04T16:00:00+07:00")) {
+      const reconfirmed = PRIVATE_CARE_BACK[packageCode];
+      return reconfirmed ? {
+        ...reconfirmed,
+        code: "reconfirmed_" + reconfirmed.code,
+        starts_at: "2026-11-04T16:00:00+07:00",
+        ends_before: "2026-11-01T00:00:00+07:00",
+        honored_before: PROMO_HONORED_BEFORE
+      } : null;
+    }
     if (actionCode !== "renewal" && !(actionCode === "signup" && !timing.active)) return null;
     return Object.hasOwn(PRIVATE_CARE_BACK, packageCode) ? {
       bonus_days: 0, bonus_years: 0, bonus_months: 6, label: "CARE BACK +6 months",
@@ -11679,6 +11689,56 @@ async function resolveCanonicalRenewalOffer(env = {}, session = {}, now = /* @__
   };
 }
 __name(resolveCanonicalRenewalOffer, "resolveCanonicalRenewalOffer");
+// 365-day spend rule for renewals. Off by default: without the switch the
+// offer is returned untouched, so prices stay exactly as they are today.
+//   LIFF_RENEWAL_SIGNUP_TERMS_CHECKOUT = "below_threshold"
+//       spend reached: renewal price. Spend proven short: signup price and term.
+//                                      = "below_threshold_and_no_history"
+//       also: history fully checked and empty: renewal price.
+// With the switch on, history that is missing, stale or under review is not
+// payable online: unknown is never zero.
+var RENEWAL_SPEND_RULES = Object.freeze({
+  standard: Object.freeze({ min_spend_thb: 1e4, signup_amount_thb: 1199, signup_years: 1 }),
+  premium: Object.freeze({ min_spend_thb: 2e4, signup_amount_thb: 2999, signup_years: 2 })
+});
+function renewalSpendMode(env) {
+  const mode = String(env?.LIFF_RENEWAL_SIGNUP_TERMS_CHECKOUT || "").trim().toLowerCase();
+  return ["below_threshold", "below_threshold_and_no_history"].includes(mode) ? mode : "";
+}
+async function applyRenewalSpendTerms(env, session, offer, now = new Date()) {
+  const mode = renewalSpendMode(env);
+  if (!mode || offer?.status !== "ready") return offer;
+  const rule = RENEWAL_SPEND_RULES[offer.package_code];
+  const pending = { status: "pending_verification", reason: "renewal_service_spend_unverified", package_code: offer.package_code };
+  const preload = await readMemberHistoryPreload(env, session.line_user_id, { now }).catch(() => null);
+  const p = preload?.available === true ? preload.projection : null;
+  const identity = p?.identity || {};
+  if (!rule || !p || !session.member_id || p.member_id !== session.member_id
+    || identity.member_linked !== true || identity.member_match_count !== 1
+    || !["ready", "contact_enrichment_pending"].includes(identity.state)) return pending;
+  const spend = p.eligible_service_spend_365d_thb;
+  if (typeof spend !== "number" || !Number.isFinite(spend) || spend < 0 || p.history_backfill_status === "blocked") return pending;
+  if (spend >= rule.min_spend_thb) return { ...offer, eligibility: "eligible", service_spend_365_thb: spend, history_status: "verified" };
+  const complete = p.history_backfill_status === "reconciled"
+    && ["unresolved_history_reviews", "unqueued_legacy_history_count", "private_history_candidate_count",
+      "amount_anomaly_count", "missing_or_unverified_amount_count"].every((key) => p[key] === 0);
+  if (!complete || !Number.isSafeInteger(p.completed_service_count) || p.completed_service_count < 0) return pending;
+  if (p.completed_service_count === 0) {
+    if (spend !== 0 || mode !== "below_threshold_and_no_history") return pending;
+    return { ...offer, eligibility: "no_history", service_spend_365_thb: 0, history_status: "verified", discount_verified: false,
+      price_rule: `no_history_${offer.package_code}` };
+  }
+  // Owner rule 2026-12-23: the bonus on the signup price is for new signups only.
+  return { ...offer, eligibility: "below_threshold", signup_terms: true, service_spend_365_thb: spend, history_status: "verified",
+    discount_verified: false, amount_thb: rule.signup_amount_thb, membership_years: rule.signup_years, promotion: null,
+    price_rule: `signup_terms_${offer.package_code}` };
+}
+// Chat only quotes the renewal price once it is certain; otherwise a person answers.
+async function renewalQuoteForChat(env, session, offer) {
+  const quoted = await applyRenewalSpendTerms(env, session, offer);
+  return renewalSpendMode(env) && (quoted?.status !== "ready" || quoted.signup_terms)
+    ? { status: "review_required", reason: "verified_service_spend_required" } : quoted;
+}
 function canonicalLineId2(value) {
   const lineId2 = String(value || "").trim();
   return /^U[0-9a-f]{32}$/i.test(lineId2) ? lineId2 : "";
@@ -11743,7 +11803,9 @@ async function completeValidatedLiffPaymentIntent(request, guardedResponse, env 
   let renewalOffer = null;
   if (String(session.liff_intent || "").trim().toLowerCase() === "renew") {
     try {
-      renewalOffer = await resolveCanonicalRenewalOffer(env, session);
+      renewalOffer = await applyRenewalSpendTerms(env, session, await resolveCanonicalRenewalOffer(env, session));
+      // The signup price is only sold by the renewal card, which uses its own payment session.
+      if (renewalOffer.signup_terms) renewalOffer = { status: "review_required", reason: "renewal_card_required" };
     } catch {
       renewalOffer = { status: "review_required", reason: "renewal_offer_resolution_failed" };
     }
@@ -19567,10 +19629,10 @@ async function hmacHex8(secret, value) {
   return [...new Uint8Array(digest2)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 __name(hmacHex8, "hmacHex");
-async function renewalSessionId(env, lineUserId, packageCode, expiry) {
+async function renewalSessionId(env, lineUserId, packageCode, expiry, signupTerms = false) {
   const secret = clean17(env.LIFF_SESSION_SECRET, 5e3);
   if (secret.length < 32) throw new Error("liff_renewal_session_secret_unavailable");
-  const digest2 = await hmacHex8(secret, `liff-renewal:${lineUserId}:${packageCode}:${expiry}`);
+  const digest2 = await hmacHex8(secret, `liff-renewal:${lineUserId}:${packageCode}:${expiry}${signupTerms ? ":signup_terms" : ""}`);
   return `liffrenew_${packageCode}_${digest2.slice(0, 24)}`;
 }
 __name(renewalSessionId, "renewalSessionId");
@@ -19609,7 +19671,8 @@ async function resolveOffer(request, env) {
   if (session.readGraceOnly) return { error: json13({ ok: false, error: { code: "LINE_SESSION_REFRESH_REQUIRED" }, auth_required: true }, 401) };
   let offer;
   try {
-    offer = await resolveCanonicalRenewalOffer(env, sessionForOffer(session));
+    const input = { ...sessionForOffer(session), member_id: session.memberId };
+    offer = await applyRenewalSpendTerms(env, input, await resolveCanonicalRenewalOffer(env, input));
   } catch {
     offer = { status: "review_required", reason: "renewal_offer_resolution_failed" };
   }
@@ -19645,8 +19708,9 @@ async function handleOffer(request, env) {
     bonus_days: Number(offer.promotion?.bonus_days || 0),
     bonus_months: Number(offer.promotion?.bonus_months || 0),
     bonus_years: Number(offer.promotion?.bonus_years || 0),
-    promotion_ends_before: offer.promotion?.ends_before || null,
+    promotion_ends_before: Date.parse(offer.promotion?.ends_before) > Date.now() ? offer.promotion.ends_before : null,
     price_rule: offer.price_rule,
+    ...(offer.eligibility ? { renewal_eligibility: offer.eligibility, service_spend_365_thb: offer.service_spend_365_thb } : {}),
     entitlement_granted: false,
     official_verification_required: true
   });
@@ -19711,7 +19775,7 @@ async function handlePurchase3(request, env) {
     return json13({ ok: false, error: { code: "LIFF_RENEWAL_PACKAGE_CHANGE_REQUIRES_MEMBERSHIP_FLOW" } }, 409);
   }
   try {
-    const sessionId = await renewalSessionId(env, session.lineUserId, offer.package_code, clean17(session.memberProfile?.membership_expires_at, 40));
+    const sessionId = await renewalSessionId(env, session.lineUserId, offer.package_code, clean17(session.memberProfile?.membership_expires_at, 40), offer.signup_terms === true);
     const gateway = getLiffGatewayStore(env);
     if (!gateway?.ensureRenewalPaymentSession) throw new Error("LIFF_RENEWAL_GATEWAY_UNAVAILABLE");
     await gateway.ensureRenewalPaymentSession({ sessionId, lineUserId: session.lineUserId, packageCode: offer.package_code, amountThb: offer.amount_thb });
@@ -25687,7 +25751,10 @@ async function withLiffRenewalEligibility(request, env, next, { readSession, rea
   if (!offer || !response3.ok || !String(response3.headers.get("content-type") || "").includes("application/json")) return response3;
   const payload = await response3.clone().json().catch(() => null);
   if (payload?.ok !== true || payload.status !== "ready") return response3;
-  if (payload.package_code !== context.package_code || payload.amount_thb !== context.amount_thb) {
+  // Below the spend threshold the offer owner quotes the signup price instead.
+  const signupTerms = renewalSpendMode(env) && payload.price_rule === `signup_terms_${context.package_code}`;
+  const expectedAmount = signupTerms ? RENEWAL_SPEND_RULES[context.package_code].signup_amount_thb : context.amount_thb;
+  if (payload.package_code !== context.package_code || payload.amount_thb !== expectedAmount) {
     return reviewResponse({ ...context, state: "review", reason: "price_policy_review" }, "GET");
   }
   const headers5 = new Headers(response3.headers);
@@ -25696,6 +25763,12 @@ async function withLiffRenewalEligibility(request, env, next, { readSession, rea
   headers5.set("cache-control", "no-store");
   headers5.set("x-mmd-renewal-policy", RENEWAL_PRICE_POLICY);
   const { state, ...safe } = context;
+  if (payload.renewal_eligibility) {
+    safe.history_status = "verified";
+    safe.amount_thb = payload.amount_thb;
+    safe.price_rule = payload.price_rule;
+    safe.discount_verified = payload.renewal_eligibility === "eligible";
+  }
   return new Response(JSON.stringify({ ...payload, ...safe }), { status: response3.status, headers: headers5 });
 }
 __name(withLiffRenewalEligibility, "withLiffRenewalEligibility");
@@ -26457,7 +26530,7 @@ function projectKenjiRenewalPromotion(membership = {}, now = new Date()) {
   // Returning members outside the existing 90-day price window still receive
   // the policy benefit, but require a separately verified signup/rejoin quote.
   // Do not manufacture its purchased term or a discounted renewal offer here.
-  if (promotionMonths === 6 && !(timing.expiry_known === true && (timing.active === true || timing.expired_within_90_days === true))) {
+  if ((promotionMonths === 6 || now.getTime() >= Date.parse("2026-11-04T16:00:00+07:00")) && !(timing.expiry_known === true && (timing.active === true || timing.expired_within_90_days === true))) {
     return { ...benefit, status: "review_required", reason: "renewal_expired_over_90_days_review_required" };
   }
   return { ...benefit, status: "conditional_eligible", total_years: 1 + promotionYears, base_years: 1, starts_from: timing.active ? "existing_expiry" : "verified_renewal_time", checkout_status: "review_required", reason: "payment_term_policy_alignment_required" };
@@ -26898,12 +26971,12 @@ async function handleKenjiLineMemberTruth(request, env = {}) {
   if (intent === "membership_renewal") {
     const membership = projection.membership;
     const tier = { private_standard: "standard", private_premium: "premium" }[membership.level];
-    projection.renewal = membership.member_blocked || !tier ? { status: "review_required", reason: "renewal_membership_review_required" } : await resolveCanonicalRenewalOffer(env, {
+    projection.renewal = membership.member_blocked || !tier ? { status: "review_required", reason: "renewal_membership_review_required" } : await renewalQuoteForChat(env, { line_user_id: lineUserId, member_id: resolved2.memberId }, await resolveCanonicalRenewalOffer(env, {
       liff_intent: "renew",
       member_exists: true,
       line_user_id: lineUserId,
       member_profile: { tier, membership_expires_at: membership.expire_at }
-    });
+    }));
   }
   if (intent === "rights_check") {
     const promotionMembership = projection.former_private_membership ? { ...projection.former_private_membership, member_blocked: projection.membership.member_blocked } : projection.membership;
@@ -26915,7 +26988,7 @@ async function handleKenjiLineMemberTruth(request, env = {}) {
     const m = projection.former_private_membership || projection.membership;
     const packageCode = { private_standard: "standard", private_premium: "premium" }[m.level];
     if (packageCode && m.expire_at && !projection.membership.member_blocked && context.serviceSpendVerified === true) {
-      projection.renewal = await resolveCanonicalRenewalOffer({ ...env, RENEWAL_OFFER_RESOLVER: { resolve: /* @__PURE__ */ __name(async () => ({
+      projection.renewal = await renewalQuoteForChat(env, { line_user_id: lineUserId, member_id: resolved2.memberId }, await resolveCanonicalRenewalOffer({ ...env, RENEWAL_OFFER_RESOLVER: { resolve: /* @__PURE__ */ __name(async () => ({
         status: "ready",
         ...renewalPriceForSpend(packageCode, context.serviceSpend365Thb),
         history_status: "verified",
@@ -26925,7 +26998,7 @@ async function handleKenjiLineMemberTruth(request, env = {}) {
         member_exists: true,
         line_user_id: lineUserId,
         member_profile: { tier: packageCode, membership_expires_at: m.expire_at }
-      });
+      }));
     }
     if (["vip", "svip", "black_card"].includes(m.level)) projection.renewal = { status: "review_required", reason: "protected_tier_owner_review" };
     if (projection.promotion.checkout_status === "review_required") projection.renewal = { status: "review_required", reason: "payment_term_policy_alignment_required" };
