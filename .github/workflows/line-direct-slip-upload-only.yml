@@ -1,7 +1,7 @@
-# Upload-only: stages the merged #3748 direct-chat slip fix on the live Gateway
+# Upload-only: stages the merged #3857 direct-chat slip fix on the live Gateway
 # version with no traffic. Promotion is a separate approved run of
 # "Kenji only - promote approved code-only candidate".
-name: 'LINE direct slip #3748 upload-only'
+name: 'LINE direct slip #3857 upload-only'
 on:
   pull_request:
     paths:

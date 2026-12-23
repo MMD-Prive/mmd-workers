@@ -1,20 +1,20 @@
 {
-  "pull_request": 3748,
+  "pull_request": 3857,
   "worker": "member-dashboard-chat-worker",
-  "source_merge_sha": "19790ba7065fdc8993218b5fd5ddbda588755e8a",
-  "baseline_deployment": "6d7fc5b8-7ac4-487d-89b6-8319160a6fd2",
-  "baseline_version": "6d1d3395-42fa-4e6a-b325-846e0ace5915",
+  "source_merge_sha": "ecbf4e959ca15f3c8ddfd2e2c7b8ce072370bfaf",
+  "baseline_deployment": "afb9f436-ba8f-4671-a6ad-f5806d258fa6",
+  "baseline_version": "201ad2c4-83ce-4152-882a-a4fc95237954",
   "baseline_percent": 100,
-  "baseline_note": "Festive 2027 | pinned LINE menus for existing tiers | v882 baseline",
+  "baseline_note": "LINE direct slip #3748 live baseline (deployed 2026-12-23T13:25:24Z)",
   "module": "guide-notification-entry.js",
-  "baseline_sha256": "11aa7677377ff530e5f80bf369fa7a8aee2d5e4c62ab758210020f11818b526c",
-  "candidate_sha256": "12d4d3a11bf783f5dce75c690f92faadf7b6aaa4ac12c845547ab91cbfd64d9f",
+  "baseline_sha256": "12d4d3a11bf783f5dce75c690f92faadf7b6aaa4ac12c845547ab91cbfd64d9f",
+  "candidate_sha256": "7112565d4a7b3e8e909bceb846acda7d57a63eec4f67ede13c62812d01b74e3a",
   "baseline_module_sha256": {
     "care-back-poster.mjs": "26bcd1f94e69da6b34b44ecdf7fc226b3de0d47defa02b149b54989a8421fad4",
     "cast-portraits.mjs": "a436c11f0fe69f1c29346599513341a439ef6014e5d6be8ce57379606cd1488b",
     "curated-releases.mjs": "10ffd21793eb3841cef552508d1bd17f398c33b1d78059c137188e774c880cd1",
     "entry-brand.mjs": "d4038a051b73ef55b2b9d150f2a869c5621a9fc53f936c35657d386546a4d438",
-    "guide-notification-entry.js": "11aa7677377ff530e5f80bf369fa7a8aee2d5e4c62ab758210020f11818b526c",
+    "guide-notification-entry.js": "12d4d3a11bf783f5dce75c690f92faadf7b6aaa4ac12c845547ab91cbfd64d9f",
     "home-art.mjs": "6a9c3a19f0b02ab68a8b2fff88991ce7dcc66ef13b627b2115cc9c673aaf652d",
     "kenji-discovery.mjs": "206bbf7007ebb1a3c18ce7b8c5587856ccfdea84b243ce5e634d83913ee3eb3c",
     "kenji-home-link.mjs": "b14a77dd17fa4630a7160650237a112584621cd9bb277b380714e83d468a9574",
@@ -35,32 +35,88 @@
     "payment-center-locale.mjs": "96710e8766915d815f7ca993427ece6830defedfd39c2b5c9da54e7d84f7d507"
   },
   "offset_units": "UTF-16 code units after preceding edits",
-  "scope": "LINE OFC direct-chat slip intake only: persistCapturedImage and captureDirectUserImageEvidence",
-  "release_ready": true,
+  "scope": "LINE OFC background slip re-read (#3857): hold timed-out direct-chat images as pending_extraction, re-read on 5-min/hourly cron with 90s OCR wait, discard non-slips, preserve unresolved/partial for review",
   "patches": [
     {
-      "id": "persistCapturedImage: accepted-only gate for a wordless direct image",
-      "before": "    const gate = analysis.classification?.gate;\n    if (source === \"user\" && analysis.classification?.image_class === \"bank_account_detail\") {",
-      "after": "    const gate = analysis.classification?.gate;\n    const partialTransferEvidence = gate === \"hold\" && analysis.classification?.reason === \"insufficient_transaction_evidence\";\n    if (options.acceptedOnly === true && !partialTransferEvidence) {\n      return {\n        captured: false,\n        ignored: false,\n        held: false,\n        proofId,\n        reason: analysis.classification?.reason || \"not_payment_evidence\",\n        imageClass: analysis.classification?.image_class || \"uncertain\"\n      };\n    }\n    if (source === \"user\" && analysis.classification?.image_class === \"bank_account_detail\") {",
-      "offset": 7198652,
-      "before_sha256": "732ded0f57ab04188ca4e8a246c49bc0780f5d5e7b297faf621d8ccce32108f0",
-      "after_sha256": "2bd492919a8147b9e86a17a1044ce41aadc9410ab313962dca3bbb406c72482d"
+      "name": "payment-proof-intelligence: callExtractor + extractPaymentEvidence configurable OCR timeout",
+      "offset": 7066131,
+      "before": "async function callExtractor(env, image, route, method) {\n  if (!env.SLIP_EXTRACTOR || typeof env.SLIP_EXTRACTOR.fetch !== \"function\") {\n    return { ok: false, error: \"extractor_binding_missing\", result: null };\n  }\n  try {\n    const response = await env.SLIP_EXTRACTOR.fetch(new Request(`https://mmd-slip-extractor${route}`, {\n      method: \"POST\",\n      headers: {\n        \"content-type\": image.mimeType,\n        \"content-length\": String(image.byteSize || image.body?.byteLength || 0),\n        \"x-mmd-internal-call\": \"true\",\n        \"x-mmd-service-binding\": \"member-dashboard-chat-worker\",\n        \"x-request-id\": `line-${crypto.randomUUID()}`\n      },\n      body: image.body,\n      signal: AbortSignal.timeout(8e3)\n    }));\n    const payload = await response.json().catch(() => ({}));\n    if (!response.ok) return { ok: false, error: `extractor_${response.status}`, result: null };\n    return { ok: true, error: \"\", result: normalizeExtraction(payload, method) };\n  } catch {\n    return { ok: false, error: \"extractor_failed\", result: null };\n  }\n}\n__name(callExtractor, \"callExtractor\");\nasync function extractPaymentEvidence(env = {}, image = {}) {\n  const qr = await callExtractor(env, image, \"/v1/extract/qr\", \"qr\");\n  if (qr.ok && clean8(qr.result?.payment_ref)) return qr.result;\n  const ocr = await callExtractor(env, image, \"/v1/extract/ocr\", \"ocr\");",
+      "after": "const EXTRACTOR_TIMEOUT_MS = 8e3;\nconst EXTRACTOR_MAX_TIMEOUT_MS = 1e5;\nfunction extractorTimeout(value) {\n  const n = Number(value);\n  return Number.isFinite(n) && n > EXTRACTOR_TIMEOUT_MS ? Math.min(Math.floor(n), EXTRACTOR_MAX_TIMEOUT_MS) : EXTRACTOR_TIMEOUT_MS;\n}\nasync function callExtractor(env, image, route, method, timeoutMs = EXTRACTOR_TIMEOUT_MS) {\n  if (!env.SLIP_EXTRACTOR || typeof env.SLIP_EXTRACTOR.fetch !== \"function\") {\n    return { ok: false, error: \"extractor_binding_missing\", result: null };\n  }\n  try {\n    const response = await env.SLIP_EXTRACTOR.fetch(new Request(`https://mmd-slip-extractor${route}`, {\n      method: \"POST\",\n      headers: {\n        \"content-type\": image.mimeType,\n        \"content-length\": String(image.byteSize || image.body?.byteLength || 0),\n        \"x-mmd-internal-call\": \"true\",\n        \"x-mmd-service-binding\": \"member-dashboard-chat-worker\",\n        \"x-request-id\": `line-${crypto.randomUUID()}`\n      },\n      body: image.body,\n      signal: AbortSignal.timeout(timeoutMs)\n    }));\n    const payload = await response.json().catch(() => ({}));\n    if (!response.ok) return { ok: false, error: `extractor_${response.status}`, result: null };\n    return { ok: true, error: \"\", result: normalizeExtraction(payload, method) };\n  } catch {\n    return { ok: false, error: \"extractor_failed\", result: null };\n  }\n}\n__name(callExtractor, \"callExtractor\");\nasync function extractPaymentEvidence(env = {}, image = {}, options = {}) {\n  const qr = await callExtractor(env, image, \"/v1/extract/qr\", \"qr\");\n  if (qr.ok && clean8(qr.result?.payment_ref)) return qr.result;\n  const ocr = await callExtractor(env, image, \"/v1/extract/ocr\", \"ocr\", extractorTimeout(options.ocrTimeoutMs));",
+      "before_sha256": "2426c7693b7e3d159fc89d55440dc164a64e8dd7ddc24134d89daba4699761cf",
+      "after_sha256": "47afc500f3cda6239b83d0a21312b51ee186b553fd13622ba103fdfd8962206a"
     },
     {
-      "id": "persistCapturedImage: alert the owner for a held wordless direct image",
-      "before": "    if (hold.held === true && (source === \"group\" || source === \"user\" && PAYMENT_EVIDENCE_FOLLOWUP_RE.test(contextText))) {",
-      "after": "    if (hold.held === true && (source === \"group\" || source === \"user\" && (options.acceptedOnly === true || PAYMENT_EVIDENCE_FOLLOWUP_RE.test(contextText)))) {",
-      "offset": 7200090,
-      "before_sha256": "7038cede8bf839fc3dc8cfc12128607548b91dda81e0b2515302eef88947371e",
-      "after_sha256": "a8057bf064fe5ec9a39b782f1debd83b8b711040dbe2a6f23e2dc1c1d150d441"
+      "name": "payment-proof-intelligence: analyzeProductionPaymentProof passes extractorTimeoutMs",
+      "offset": 7082252,
+      "before": "  automatedExtraction = false,\n  paymentContextConfirmed = false\n} = {}) {\n  const extraction = automatedExtraction ? await extractPaymentEvidence(env, image) : {",
+      "after": "  automatedExtraction = false,\n  paymentContextConfirmed = false,\n  extractorTimeoutMs = 0\n} = {}) {\n  const extraction = automatedExtraction ? await extractPaymentEvidence(env, image, { ocrTimeoutMs: extractorTimeoutMs }) : {",
+      "before_sha256": "9f81c0709d173779f2121f0583be871b4560ed417990c4190c56c08879a46dca",
+      "after_sha256": "872eead97ead102aea48ca1dbbb8d584588b8b4f763fe9c6f0b340357387fc3c"
     },
     {
-      "id": "captureDirectUserImageEvidence: read a wordless direct image now",
-      "before": "  if (!recentContext) return storeDirectUserImageCandidate(env, event);\n",
-      "after": "  if (!recentContext) {\n    const candidate = await storeDirectUserImageCandidate(env, event);\n    let result = null;\n    try {\n      result = await persistCapturedImage(env, event, { sourceContext: \"direct_user_image_without_context\", acceptedOnly: true });\n    } catch (_) {\n      console.log(JSON.stringify({ line_payment_ingress: \"direct_image_analysis_failed\" }));\n      return candidate;\n    }\n    if (result?.held === true) return result;\n    if (result?.captured !== true) return { ...candidate, reason: asString5(result?.reason) || null, imageClass: asString5(result?.imageClass) || null };\n    if (candidate.key && typeof env.LINE_SLIP_EVIDENCE?.delete === \"function\") await env.LINE_SLIP_EVIDENCE.delete(candidate.key).catch(() => {\n    });\n    return result;\n  }\n",
-      "offset": 7216150,
-      "before_sha256": "68d2061934eb5dac8d7b43c0d0c3b3e784028eeacf05be7081d8e795a8db14f8",
-      "after_sha256": "3a378098d0b139eadb6723f7a6cfcfbc428566e4f0acd9eb870c90498b53bd52"
+      "name": "line-held-evidence-lane: pending_extraction retries on next sweep without initial backoff",
+      "offset": 7117231,
+      "before": "    next_attempt_at_ms: nowMs + heldBackoffMs(1, env),",
+      "after": "    next_attempt_at_ms: input.imageClass === \"pending_extraction\" ? nowMs : nowMs + heldBackoffMs(1, env),",
+      "before_sha256": "4fb1f66d2535498929084baa66231e50ca9177e44d37f6c8ece03a959cc31887",
+      "after_sha256": "4c5de9314afd89128271ee154c81fe9039caf921ae471736733c17535dad74b4"
+    },
+    {
+      "name": "line-held-evidence-lane: add preserveForReview helper for unresolved pending reads",
+      "offset": 7119656,
+      "before": "async function loadHeldImage(bucket, state) {",
+      "after": "const PENDING_EXTRACTION_CLASS = \"pending_extraction\";\nconst READER_UNAVAILABLE = \"extractor_unavailable_or_failed\";\nconst PENDING_READ_RETRY_MS = 5 * 60 * 1e3;\nconst NO_TRANSACTION_EVIDENCE = \"no_transaction_evidence_detected\";\nasync function preserveForReview(bucket, state, image, reason) {\n  const preserved = { ...state, image_class: \"unclassified_document\", hold_reason: safeCode2(reason, 80) || state.hold_reason, review_preserve_original: true };\n  await bucket.put(heldObjectKey(state.proof_id, state.extension, true), image.body, {\n    httpMetadata: { contentType: image.mimeType || \"application/octet-stream\" },\n    customMetadata: { schema: SCHEMA2, proof_id: text19(state.proof_id, 120), source: \"line_held_evidence\", evidence_sha256: text19(state.evidence_sha256, 64), hold_reason: preserved.hold_reason }\n  });\n  if (typeof bucket.delete === \"function\") await bucket.delete(heldObjectKey(state.proof_id, state.extension));\n  return preserved;\n}\nasync function loadHeldImage(bucket, state) {",
+      "before_sha256": "85cdca9d71c59b920406dcf53715ed62a1fd473a8023948057d19aea78070f5f",
+      "after_sha256": "aba4987bf22b05c9fdefd5f83c42ca27d881021487d6562c9b704d7634b23dd4"
+    },
+    {
+      "name": "line-held-evidence-lane: reprocessHeldEvidence passes holdReason/imageClass and resolves pending_extraction",
+      "offset": 7124020,
+      "before": "    try {\n      analysis = await analyze({\n        env,\n        image,\n        lineUserId: text19(state.private?.line_user_id, 100),\n        contextText: text19(state.private?.context_text, 400)\n      });\n    } catch (_) {\n      analysis = null;\n    }\n    const gate = safeCode2(analysis?.classification?.gate, 20);",
+      "after": "    try {\n      analysis = await analyze({\n        env,\n        image,\n        lineUserId: text19(state.private?.line_user_id, 100),\n        contextText: text19(state.private?.context_text, 400),\n        holdReason: safeCode2(state.hold_reason, 80),\n        imageClass: safeCode2(state.image_class, 60)\n      });\n    } catch (_) {\n      analysis = null;\n    }\n    const pendingRead = state.image_class === PENDING_EXTRACTION_CLASS;\n    const readReason = safeCode2(analysis?.classification?.reason, 120);\n    const gate = safeCode2(analysis?.classification?.gate, 20);",
+      "before_sha256": "ebe98e0ae0d067c12489de1bf0d636ce7e2d8fe50023fdd38e21e11ab3269578",
+      "after_sha256": "70b463af4109b2dd866231f958c2925ed9dac418045df01ff1147e42545faaa4"
+    },
+    {
+      "name": "line-held-evidence-lane: discard non-slips, preserve unresolved pending reads, and retry every 5 min",
+      "offset": 7125651,
+      "before": "    if (gate === \"reject\") {\n      await closeHeld(bucket, state, HELD_EVIDENCE_OUTCOME.REJECTED, safeCode2(analysis?.classification?.reason, 120), nowMs);\n      summary2.rejected += 1;\n      continue;\n    }\n    const attempts = (Number(state.attempts) || 0) + 1;\n    if (attempts >= maxAttempts) {\n      const marker = await closeHeld(bucket, state, HELD_EVIDENCE_OUTCOME.REVIEW_REQUIRED, safeCode2(analysis?.classification?.reason || state.hold_reason, 120), nowMs);\n      summary2.review_required += 1;\n      if (notifyReviewRequired) {\n        await notifyReviewRequired({ env, audit: heldEvidenceAuditRecord({ ...state, attempts }), marker }).catch(() => {\n        });\n      }\n      continue;\n    }\n    const retryState = {\n      ...state,\n      attempts,\n      updated_at_ms: nowMs,\n      processing_until_ms: 0,\n      next_attempt_at_ms: nowMs + heldBackoffMs(attempts, env),",
+      "after": "    if (gate === \"reject\" || pendingRead && readReason === NO_TRANSACTION_EVIDENCE) {\n      await closeHeld(bucket, state, HELD_EVIDENCE_OUTCOME.REJECTED, safeCode2(analysis?.classification?.reason, 120), nowMs);\n      summary2.rejected += 1;\n      continue;\n    }\n    const attempts = (Number(state.attempts) || 0) + 1;\n    if (pendingRead && (attempts >= maxAttempts || readReason && readReason !== READER_UNAVAILABLE)) {\n      state = await preserveForReview(bucket, state, image, readReason || READER_UNAVAILABLE);\n    }\n    if (attempts >= maxAttempts || pendingRead && state.review_preserve_original === true) {\n      const marker = await closeHeld(bucket, state, HELD_EVIDENCE_OUTCOME.REVIEW_REQUIRED, safeCode2(analysis?.classification?.reason || state.hold_reason, 120), nowMs);\n      summary2.review_required += 1;\n      if (notifyReviewRequired) {\n        await notifyReviewRequired({ env, audit: heldEvidenceAuditRecord({ ...state, attempts }), marker }).catch(() => {\n        });\n      }\n      continue;\n    }\n    const retryState = {\n      ...state,\n      attempts,\n      updated_at_ms: nowMs,\n      processing_until_ms: 0,\n      next_attempt_at_ms: nowMs + (pendingRead ? PENDING_READ_RETRY_MS : heldBackoffMs(attempts, env)),",
+      "before_sha256": "0a0163b46368977dc5c2d81d1b7cf9b3b2fd263847f9e39ead7cead998c27bbf",
+      "after_sha256": "acb92e4985ae464a127035628f2d18269d15a5d655908ff868f5a0cb6565fcf8"
+    },
+    {
+      "name": "line-group-ingress-front-gate: keep timed-out direct-chat image as pending_extraction",
+      "offset": 7200750,
+      "before": "    const partialTransferEvidence = gate === \"hold\" && analysis.classification?.reason === \"insufficient_transaction_evidence\";\n    if (options.acceptedOnly === true && !partialTransferEvidence) {",
+      "after": "    const partialTransferEvidence = gate === \"hold\" && analysis.classification?.reason === \"insufficient_transaction_evidence\";\n    if (options.acceptedOnly === true && gate === \"hold\" && analysis.classification?.reason === \"extractor_unavailable_or_failed\") {\n      const pending = await holdUncertainEvidence(env, {\n        proofId,\n        image,\n        lineUserId: userId,\n        messageId,\n        paymentContextText: contextText,\n        sourceType: source,\n        sourceContext: asString5(options.sourceContext),\n        holdReason: analysis.classification.reason,\n        imageClass: PENDING_EXTRACTION_CLASS,\n        ...identity\n      });\n      return {\n        captured: false,\n        ignored: false,\n        held: false,\n        pendingRead: pending.held === true,\n        proofId,\n        reason: analysis.classification.reason,\n        imageClass: PENDING_EXTRACTION_CLASS\n      };\n    }\n    if (options.acceptedOnly === true && !partialTransferEvidence) {",
+      "before_sha256": "419564dd8edf5476ab036ba1ed69a54a4f13e6b4102d8fcc2ead4b4a20631878",
+      "after_sha256": "342ea86fc3b0b91bd346d9ce8f931dacbbe42cea4569d42f959e6c7b8a3ea1d0"
+    },
+    {
+      "name": "line-group-ingress-front-gate: runLineSlipEvidenceMaintenance re-reads pending_extraction and dedupes promote",
+      "offset": 7211203,
+      "before": "    analyze: /* @__PURE__ */ __name(({ env: scopedEnv, image, lineUserId: lineUserId7, contextText }) => analyzeProductionPaymentProof({\n      env: scopedEnv,\n      image,\n      lineUserId: lineUserId7,\n      contextText,\n      automatedExtraction: false,\n      paymentContextConfirmed: hasPaymentContext(contextText)\n    }), \"analyze\"),\n    promote: /* @__PURE__ */ __name(({ env: scopedEnv, state, image, analysis, lineUserId: lineUserId7, contextText }) => persistAcceptedEvidence(scopedEnv, {\n      proofId: state.proof_id,\n      image,\n      analysis,\n      lineUserId: lineUserId7,\n      contextText,\n      sourceType: state.source_type,\n      sourceContext: `${asString5(state.source_context) || \"held_evidence\"}_held_reprocess`,\n      groupHash: state.group_hash,\n      userHash: state.user_hash,\n      messageIdHash: state.message_id_hash,\n      webhookEventIdHash: state.webhook_event_id_hash\n    }), \"promote\"),",
+      "after": "    analyze: /* @__PURE__ */ __name(({ env: scopedEnv, image, lineUserId: lineUserId7, contextText, holdReason, imageClass }) => analyzeProductionPaymentProof({\n      env: scopedEnv,\n      image,\n      lineUserId: lineUserId7,\n      contextText,\n      automatedExtraction: imageClass === PENDING_EXTRACTION_CLASS && holdReason === \"extractor_unavailable_or_failed\",\n      extractorTimeoutMs: options.extractorTimeoutMs,\n      paymentContextConfirmed: hasPaymentContext(contextText)\n    }), \"analyze\"),\n    promote: /* @__PURE__ */ __name(async ({ env: scopedEnv, state, image, analysis, lineUserId: lineUserId7, contextText }) => {\n      const existing = await findExistingProof(scopedEnv, state.proof_id);\n      if (existing?.id) return { captured: true, deduped: true, proofId: state.proof_id, recordId: existing.id };\n      return persistAcceptedEvidence(scopedEnv, {\n        proofId: state.proof_id,\n        image,\n        analysis,\n        lineUserId: lineUserId7,\n        contextText,\n        sourceType: state.source_type,\n        sourceContext: `${asString5(state.source_context) || \"held_evidence\"}_held_reprocess`,\n        groupHash: state.group_hash,\n        userHash: state.user_hash,\n        messageIdHash: state.message_id_hash,\n        webhookEventIdHash: state.webhook_event_id_hash\n      });\n    }, \"promote\"),",
+      "before_sha256": "f51e2e2daee3a1027caac6d107c63a9ba746b33b079ef0b1cb6d04a8411b0088",
+      "after_sha256": "494e6da025af16eec914e4825f5c7b413c3e1a7a76cfdefb5168131ae209cd7f"
+    },
+    {
+      "name": "line-group-ingress-front-gate: opportunistic maintenance uses 15s extractorTimeoutMs",
+      "offset": 7226342,
+      "before": "    const maintenance = await runLineSlipEvidenceMaintenance(env, { notificationLimit: 5, heldLimit: 3, health: false });",
+      "after": "    const maintenance = await runLineSlipEvidenceMaintenance(env, { notificationLimit: 5, heldLimit: 3, health: false, extractorTimeoutMs: 15e3 });",
+      "before_sha256": "ec29531ab0c149fe025c0d57c3e61c5e909d4285469ae2b4cb41031248b59275",
+      "after_sha256": "57b2b8f75c8b21a1405851cc35fb15b79653806e9bebd4a74d5cfbb6c3d1486f"
+    },
+    {
+      "name": "mms-line-front-gate-runtime: 5-min and hourly scheduled ticks run background slip re-read with 90s timeout",
+      "offset": 7938202,
+      "before": "  async scheduled(event, env = {}, ctx) {\n    if (await handlePaymentNotificationTick(event, env, drainOpsNotificationOutbox)) return;\n    const maintenance = runLineSlipEvidenceMaintenance(env, {}).catch(() => null);",
+      "after": "  async scheduled(event, env = {}, ctx) {\n    if (await handlePaymentNotificationTick(event, env, drainOpsNotificationOutbox)) {\n      const reread = runLineSlipEvidenceMaintenance(env, { health: false, heldLimit: 3, extractorTimeoutMs: 9e4 }).catch(() => null);\n      if (typeof ctx?.waitUntil === \"function\") ctx.waitUntil(reread);\n      else await reread;\n      return;\n    }\n    const maintenance = runLineSlipEvidenceMaintenance(env, { extractorTimeoutMs: 9e4 }).catch(() => null);",
+      "before_sha256": "2ace462f36ee77dd32783f2e680940a13982ad9aa80e4429e991ab1770ac0082",
+      "after_sha256": "5a6700efae353303530515e12444196d6dacf0660125cad4d5f78d177b7c7b13"
     }
-  ]
+  ],
+  "release_ready": true
 }
