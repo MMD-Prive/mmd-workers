@@ -60,7 +60,7 @@ for (const channel of ["line_ofc", "web_pay"]) {
 }
 
 test("Money Control serves the verified customer and membership display fields", async () => {
-  const response = handleMoneyControlWorkerHome(new Request("https://example.test/internal/admin/payments"));
+  const response = handleMoneyControlWorkerHome(new Request("https://example.test/internal/admin/payments?mmd_worker_view=home"));
   const html = await response.text();
   assert.equal(response.status, 200);
   assert.match(html, /verified_customer_display/);

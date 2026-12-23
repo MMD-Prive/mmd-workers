@@ -92,8 +92,6 @@ import {
   isClientProfilePhotoSyncRequest,
 } from "./client-profile-photo-history.js";
 import { handleByYourRequestAdmin, isByYourRequestAdminApi, isByYourRequestAdminPage, checkCuratedRequestActive } from "./by-your-request-admin.js";
-import { PROMOTIONS_PATH, handleMembershipPromotionsAdmin } from "./membership-promotions-admin.js";
-import { handlePaymentsWorkspacePage, wantsPaymentsWorkspace } from "./payments-workspace-page.js";
 import { CURATED_PAYMENT_CHECK_PATH, handleCuratedSelectionPayment } from "./curated-selection-payment.js";
 import { JOB_BOARD_CONTACT_ALERT_PATH, handleJobBoardContactAlert } from "./job-board-owner-publish.js";
 import { JOB_BOARD_CURATED_ADMISSION_PATH, handleJobBoardCuratedAdmission, drainCuratedReleaseNotices } from "./job-board-curated-admission.js";
@@ -396,13 +394,6 @@ const adminLoginHeroWorker = {
       return handleByYourRequestAdmin(gate.request || request, runtimeEnv, actor);
     }
 
-    if (normalizedPath === PROMOTIONS_PATH) {
-      const gate = await applyCredentialBoundAdminGate(request, runtimeEnv, normalizedPath, method);
-      if (gate.response) return gate.response;
-      const actor = await readCredentialBoundAdminActor(gate.request || request, runtimeEnv);
-      return handleMembershipPromotionsAdmin(gate.request || request, runtimeEnv, actor);
-    }
-
     if (isHistoricalImportRequest(normalizedPath, method)) {
       const gate = await applyCredentialBoundAdminGate(request, runtimeEnv, normalizedPath, method);
       if (gate.response) return gate.response;
@@ -447,7 +438,7 @@ const adminLoginHeroWorker = {
         normalizedPath === "/internal/admin/payments" &&
         new URL(gate.request.url).searchParams.get("mmd_worker_view") !== "existing"
       ) {
-        return wantsPaymentsWorkspace(gate.request.url) ? handlePaymentsWorkspacePage(gate.request) : handleMoneyControlWorkerHome(gate.request);
+        return handleMoneyControlWorkerHome(gate.request);
       }
       return handleSessionCreatorPageRequest(gate.request);
     }

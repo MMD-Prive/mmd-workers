@@ -4,8 +4,8 @@ import { PAYMENTS_WORKSPACE_HTML } from "./payments-workspace-page.generated.js"
 // Reading the live Webflow page instead would run its site-wide third-party scripts with an
 // admin session. Pages that only the earlier home has stay reachable through these links.
 export function wantsPaymentsWorkspace(url) {
-  const query = new URL(url).searchParams;
-  return !query.has("mmd_worker_view") && !query.has("view") && !query.has("proof_id");
+  const { pathname, searchParams: query } = new URL(url);
+  return pathname.replace(/\/+$/, "") === "/internal/admin/payments" && !query.has("mmd_worker_view") && !query.has("view") && !query.has("proof_id");
 }
 
 const FONT = "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/";

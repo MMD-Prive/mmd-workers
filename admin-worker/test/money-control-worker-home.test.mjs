@@ -16,7 +16,7 @@ test("Money Control task entrance is limited to its existing GET/HEAD page", () 
 });
 
 test("Worker page keeps evidence private and loads only approved brand fonts", async () => {
-  const response = handleMoneyControlWorkerHome(new Request("https://mmdbkk.com/internal/admin/payments"));
+  const response = handleMoneyControlWorkerHome(new Request("https://mmdbkk.com/internal/admin/payments?mmd_worker_view=home"));
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("cache-control"), "no-store, private");
   assert.equal(response.headers.get("x-mmd-route-owner"), "admin-worker-money-control-home");
@@ -145,7 +145,7 @@ test("queue view safely renders backend values and deep-links into the existing 
 });
 
 test("HEAD returns headers without a page body", async () => {
-  const response = handleMoneyControlWorkerHome(new Request("https://mmdbkk.com/internal/admin/payments", { method: "HEAD" }));
+  const response = handleMoneyControlWorkerHome(new Request("https://mmdbkk.com/internal/admin/payments?mmd_worker_view=home", { method: "HEAD" }));
   assert.equal(response.status, 200);
   assert.equal(await response.text(), "");
 });
@@ -159,7 +159,7 @@ async function sessionUI(payload, code = 200, query = '?session_id=sess_old', sc
     addEventListener(name,fn){this.listeners[name]=fn}
   }
   const document={getElementById(id){if(!elements.has(id))elements.set(id,new Element());return elements.get(id)},createElement(){return new Element()}};
-  const html=await handleMoneyControlWorkerHome(new Request('https://mmdbkk.com/internal/admin/payments')).text();
+  const html=await handleMoneyControlWorkerHome(new Request("https://mmdbkk.com/internal/admin/payments?mmd_worker_view=home")).text();
   for(const match of html.matchAll(/id="([^"]+)"/g))document.getElementById(match[1]);
   vm.runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],{document,URL,Date,Set,FormData,AbortController,setTimeout,clearTimeout,Option:class extends Element{constructor(label,value){super();this.value=value}},location:{href:'https://mmdbkk.com/internal/admin/payments'+query,origin:'https://mmdbkk.com'},fetch:async(url,options)=>{calls.push({url,options});if(scan&&options.method==="POST")return scan(JSON.parse(options.body));return {ok:code===200,status:code,json:async()=>String(url).includes('view=recent_jobs')?{ok:true,jobs:payload.jobs}:payload}},addEventListener(){}});
   await new Promise(resolve=>setTimeout(resolve,0));
