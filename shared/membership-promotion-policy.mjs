@@ -1,3 +1,5 @@
+import { managedPromotion } from "./membership-promotions.mjs";
+
 const CARE_BACK_START_AT = "2026-08-01T00:00:00+07:00";
 const CARE_BACK_START_MS = Date.parse(CARE_BACK_START_AT);
 // Announced deadline (customer-facing copy, `ends_before`) vs. the date payments are actually honored through.
@@ -16,7 +18,7 @@ const RENEWAL_BONUS_RECONFIRMED_MS = Date.parse(RENEWAL_BONUS_RECONFIRMED_AT);
 // Historical paid-time policy metadata remains pinned to the original wave.
 const PROMO_PUBLIC_ENDS_BEFORE = "2026-12-01T00:00:00+07:00";
 const PHASE2_PUBLIC_ENDS_BEFORE = "2026-12-04T00:00:00+07:00";
-const PROMO_HONORED_BEFORE = "2027-01-01T00:00:00+07:00";
+export const PROMO_HONORED_BEFORE = "2027-01-01T00:00:00+07:00";
 const PROMO_HONORED_BEFORE_MS = Date.parse(PROMO_HONORED_BEFORE);
 
 const DECEMBER_PHASE2_START_AT = "2026-12-03T00:00:00+07:00";
@@ -91,8 +93,11 @@ export function privateRenewalTiming(expireAtValue, renewalAtValue) {
 }
 
 // Payment time is canonical evidence; verification processing time is not eligibility.
-export function currentPrivateMembershipPromotion({ package_code = "", paid_at = "", action = "", existing_member = false, prior_expire_at = "" } = {}) {
+export function currentPrivateMembershipPromotion({ package_code = "", paid_at = "", action = "", existing_member = false, prior_expire_at = "", promotions = [] } = {}) {
   const packageCode = token(package_code);
+  // A promotion the owner scheduled replaces the built-in rule for its own dates only.
+  const managed = managedPromotion(promotions, { package_code: packageCode, paid_at, action: token(action), existing_member });
+  if (managed !== undefined) return managed;
   const paidMs = Date.parse(String(paid_at || ""));
   if (!Number.isFinite(paidMs) || paidMs < CARE_BACK_START_MS || paidMs >= PROMO_HONORED_BEFORE_MS) return null;
   if (token(action) === "signup" && existing_member === false) {

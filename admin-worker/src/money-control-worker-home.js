@@ -1,3 +1,4 @@
+import { handlePaymentsWorkspacePage, wantsPaymentsWorkspace } from "./payments-workspace-page.js";
 import { slipLabels } from "../../shared/payment-proof-ops-summary.mjs";
 import { PAYMENT_JOB_SUGGESTIONS_SCRIPT } from "./payment-job-suggestions.mjs";
 import { heldDocumentNavigation, renderHeldDocumentPage } from './held-document-review-ui.js';
@@ -588,6 +589,7 @@ export function isMoneyControlWorkerHomeRequest(path, method = "GET") {
 }
 
 export function handleMoneyControlWorkerHome(request) {
+  if (wantsPaymentsWorkspace(request.url)) return handlePaymentsWorkspacePage(request);
   const headers = new Headers({
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-store, private",

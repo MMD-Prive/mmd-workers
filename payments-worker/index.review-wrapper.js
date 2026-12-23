@@ -1,4 +1,5 @@
 import { CARD_PATH, handleCard, cardWidget } from "./paypal-card.js";
+import { CURRENT_PROMOTIONS_PATH, handleCurrentPromotions } from "./membership-promotions-read.js";
 import {ownedJobHistory,jobReaderUrl} from './owned-job-history.js';
 import { handleRedCardCheckout, isRedCardCheckoutPath } from "./red-card-checkout.js";
 import { runBlackCardPreferenceMaintenance, handleBlackCardRetentionAdmin, BLACKCARD_RETENTION_ADMIN_PATH } from "./blackcard-preference-lifecycle.js";
@@ -115,6 +116,8 @@ export default {
     const url = new URL(request.url);
     const path = normalizePath(url.pathname);
     const method = request.method.toUpperCase();
+
+    if (method === "GET" && path === CURRENT_PROMOTIONS_PATH) return handleCurrentPromotions(env);
 
     if (isPublicSessionExtensionPaymentPath(url)) {
       return handlePublicSessionExtensionPayment(request, env);

@@ -1,4 +1,5 @@
 import { currentPrivateMembershipPromotion, privateRenewalBaseYears, privateRenewalTiming, privateRenewalPriceEligible } from "../../shared/membership-promotion-policy.mjs";
+import { readCurrentPromotions } from "./membership-promotions-client.js";
 import { readMemberHistoryPreload } from "./member-history-preload.js";
 
 const PACKAGE_POLICY = Object.freeze({
@@ -106,9 +107,10 @@ export async function resolveCanonicalRenewalOffer(env = {}, session = {}, now =
         existing_member: true, prior_expire_at: session.member_profile.membership_expires_at }) };
   }
 
+  const promotions = await readCurrentPromotions(env);
   return {status:"ready", ...renewalPriceForSpend(packageCode, spend.service_spend_365_thb), ...spend, ...term, price_rule:timing.active ? `active_advance_${packageCode}` : `expired_within_90_days_${packageCode}`, history_status:"verified", discount_verified:true,
     // Provisional bonus at quote time; payment writer re-evaluates canonical paid_at.
-    promotion:currentPrivateMembershipPromotion({package_code:packageCode,paid_at:now.toISOString(),action:"renewal",existing_member:true,prior_expire_at:session.member_profile.membership_expires_at}),
+    promotion:promotions && currentPrivateMembershipPromotion({promotions,package_code:packageCode,paid_at:now.toISOString(),action:"renewal",existing_member:true,prior_expire_at:session.member_profile.membership_expires_at}),
     promotion_requires_verified_payment:true};
 }
 

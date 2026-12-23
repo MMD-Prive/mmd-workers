@@ -30,7 +30,8 @@ async function fixture({ tier = "Standard", expires, paymentUrl = "https://mmdbk
   const env = {
     LIFF_GATEWAY_STORE: { async upsertSession() {}, async recordDecision() {}, async loadScreen() {}, async resolvePackage() {}, async hasHallAudienceInventory() {}, async ensureRenewalPaymentSession() { return { record_id: "recRenewalMock0001" }; } },
     LIFF_RENEWAL_CARD_ENABLED: flag, LIFF_SESSION_SECRET: secret, LIFF_IDENTITY_KV: kv,
-    PAYMENTS_WORKER: { async fetch(request) {
+    PAYMENTS_WORKER: { async fetch(request) { if (request.method === "GET") return new Response("", { status: 404 }); // no scheduled promotions
+
       const body = await request.json(); calls.push(body);
       return Response.json({ ok: true, payment_ref: "pay_renew_1", session_id: body.session_id, customer_payment_url: paymentUrl, unified_payment_flow: "v1" });
     } },
@@ -239,7 +240,7 @@ test('identity moving during gateway work cannot create a payment for the previo
 });
 test('identity moving after payment creation cannot attach its signed link to another account',async()=>{
   const fx=await fixture({expires:future()}); const original=fx.env.PAYMENTS_WORKER.fetch;
-  fx.env.PAYMENTS_WORKER.fetch=async request=>{
+  fx.env.PAYMENTS_WORKER.fetch=async request=>{ if(request.method==="GET")return original(request);
     const response=await original(request); const state=JSON.parse(fx.kv.map.get(fx.key));
     state.member_id='other'; fx.kv.map.set(fx.key,JSON.stringify(state)); return response;
   };

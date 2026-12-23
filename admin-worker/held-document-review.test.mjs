@@ -207,7 +207,7 @@ test('unique canonical Client and provenance-bound rename only; ambiguity/failur
   } finally { globalThis.fetch = originalFetch; }
 });
 test('existing Money Control navigation and read-only held view have no payment decision script', async () => {
-  const { env } = setup(); const normal = await handleMoneyControlWorkerHome(new Request(`${origin}/internal/admin/payments`)).text();
+  const { env } = setup(); const normal = await handleMoneyControlWorkerHome(new Request(`${origin}/internal/admin/payments?mmd_worker_view=home`)).text();
   assert.match(normal, /href="\/internal\/admin\/payments\?view=held-images"/); assert.match(normal, /id="extract-slip"/);
   const response = await run(env, '/internal/admin/payments?view=held-images'); const html = await response.text();
   assert.match(html, /สลิปรอตรวจ/); assert.doesNotMatch(html, /ภาพรอตรวจ/); assert.match(html, /id="held-viewer"/); assert.match(html, /หน้านี้ไม่มีคำสั่งลบภาพ/);

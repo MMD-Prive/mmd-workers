@@ -3,6 +3,7 @@ import { readVerifiedWalletBalance } from "./member-app-client-credits.js";
 import { readMyMmdVerifiedPointsContext } from "./my-mmd-lifetime-points.js";
 import { projectKenjiRenewalPromotion, readKenjiCareBackCoupon } from "./kenji-member-benefits.js";
 import { readKenjiPrivateSignupCatalog } from "./kenji-private-interest.js";
+import { readCurrentPromotions } from "./membership-promotions-client.js";
 import { resolveCanonicalRenewalOffer, renewalPriceForSpend } from "./renewal-offer.js";
 import { resolveMemberEntitlements } from "../../auth-worker/src/member-entitlement-resolver.js";
 import { readVerifiedLineServiceDates, resolveCanonicalClientForLine } from "./member-app-client-history.js";
@@ -444,7 +445,7 @@ export async function handleKenjiLineMemberTruth(request, env = {}) {
     const promotionMembership = projection.former_private_membership
       ? { ...projection.former_private_membership, member_blocked: projection.membership.member_blocked }
       : projection.membership;
-    projection.promotion = projectKenjiRenewalPromotion(promotionMembership);
+    projection.promotion = projectKenjiRenewalPromotion(promotionMembership, new Date(), await readCurrentPromotions(env));
     projection.coupon = await readKenjiCareBackCoupon(env, lineUserId, resolved.memberId);
     const context = await readMyMmdVerifiedPointsContext(env, { memberId: resolved.memberId, lineUserId, strictIdentity: true });
     projection.points = context.sourceVerified === true && context.state === "resolved" && Number.isSafeInteger(context.confirmedBalance)

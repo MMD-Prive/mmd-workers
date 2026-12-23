@@ -30,7 +30,7 @@ async function lineFixture({ tier = "Standard", expires, paymentUrl = "https://m
   const env = {
     LIFF_GATEWAY_STORE: { async upsertSession() {}, async recordDecision() {}, async loadScreen() {}, async resolvePackage() {}, async hasHallAudienceInventory() {}, async ensureRenewalPaymentSession() { return { record_id: "recRenewalMock0001" }; } },
     LIFF_RENEWAL_CARD_ENABLED: flag, LIFF_SESSION_SECRET: secret, LIFF_IDENTITY_KV: kv,
-    PAYMENTS_WORKER: { async fetch(request) {
+    PAYMENTS_WORKER: { async fetch(request) { if (request.method === "GET") return new Response("", { status: 404 });
       const body = await request.json(); calls.push(body);
       return Response.json({ ok: true, payment_ref: "pay_renew_1", session_id: body.session_id, customer_payment_url: paymentUrl, unified_payment_flow: "v1" });
     } },
@@ -51,7 +51,7 @@ async function fixture(tier) {
   assert.equal(offer.amount_thb,amount);
   assert.equal(offer.entitlement_granted,false);
   let sessionId, paymentRef;
-  fx.env.PAYMENTS_WORKER.fetch=async req=>{
+  fx.env.PAYMENTS_WORKER.fetch=async req=>{if(req.method==="GET")return new Response("",{status:404});
     const input=await req.clone().json();
     assert.equal(input.amount,amount);
     assert.equal(input.package_code,tier);

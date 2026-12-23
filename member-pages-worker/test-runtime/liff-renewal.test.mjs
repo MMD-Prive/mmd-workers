@@ -16,7 +16,7 @@ async function fixture(days=-30,tier='standard') {
   const env={LIFF_SESSION_SECRET:secret,LIFF_RENEWAL_CARD_ENABLED:'true',LIFF_PROMOTION_PURCHASE_ENABLED:'false',
     LIFF_IDENTITY_KV:{async get(k,t){const value=values.get(k);return value==null?null:t==='json'?JSON.parse(value):value},async put(k,v){values.set(k,String(v))}},
     LIFF_GATEWAY_STORE:{async upsertSession(){},async recordDecision(){},async loadScreen(){},async resolvePackage(){},async hasHallAudienceInventory(){},async ensureRenewalPaymentSession(){return {record_id:'recFixture'}}},
-    PAYMENTS_WORKER:{async fetch(request){const body=await request.json();payments.push(body);return Response.json({ok:true,payment_ref:'fixture-ref',session_id:body.session_id,customer_payment_url:'https://mmdbkk.com/pay/checkout?t=fixture',unified_payment_flow:'v1'})}}};
+    PAYMENTS_WORKER:{async fetch(request){if(request.method==="GET")return new Response("",{status:404});const body=await request.json();payments.push(body);return Response.json({ok:true,payment_ref:'fixture-ref',session_id:body.session_id,customer_payment_url:'https://mmdbkk.com/pay/checkout?t=fixture',unified_payment_flow:'v1'})}}};
   const request=(path,body)=>new Request('https://mmdbkk.com/member/api/liff/renewal/'+path,{method:body?'POST':'GET',headers:{origin:'https://mmdbkk.com',cookie:'__Host-mmd_liff_session='+token,'content-type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});
   withSpend(env,{},{[state.line_user_id]:state.member_id});
   return {env,request,payments,values,sessionKey,state};

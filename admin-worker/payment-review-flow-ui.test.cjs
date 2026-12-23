@@ -206,3 +206,21 @@ test('owner choice is offered only for unlinked slips: other problems stay block
  assert.equal(posts.length,1);assert.equal(posts[0].decision,'issue');assert.equal(posts[0].payment_stage,undefined);assert.equal(posts[0].session_id,undefined);
  }finally{h.dom.window.close()}
 });
+
+test('membership slip without a transfer time can be completed on the page', async()=>{
+ const member={...proof,payment_stage:'membership',session_id:'',paid_at:null,evidence_amount_thb:1199,expected_amount_thb:1199};let saved=null;
+ const h=setup({jobs:[],items:[member],exact:[member],fetch:async(_url,opts)=>{if(opts.method==='POST'){saved=JSON.parse(opts.body);return{ok:true,status:200,json:async()=>({ok:true})}}}});
+ try{await tick();await tick();await h.open();h.image();assert.match(h.q('[data-pf-time]').textContent,/ใส่วันเวลาโอนก่อน/);
+ h.q('[data-pf-time-save]').click();await tick();assert.equal(saved,null,'a time is required');
+ h.q('[data-pf-time-value]').value='2026-01-02T03:04';h.q('[data-pf-time-save]').click();await tick();await tick();
+ assert.deepEqual([saved.action,saved.paid_at,saved.amount_thb,saved.evidence_checked],['correct_evidence','2026-01-01T20:04:00.000Z',1199,true]);assert.equal(saved.decision,undefined,'saving a time never approves money');
+ }finally{h.dom.window.close()}
+});
+
+test('a returning LINE customer is approved only after a person confirms it is the same one', async()=>{
+ const member={...proof,payment_stage:'membership',session_id:'',paid_at:'2026-01-02T03:04:00Z'},sent=[];
+ const h=setup({jobs:[],items:[member],exact:[member],fetch:async(_url,opts)=>{if(opts.method==='POST'){sent.push(JSON.parse(opts.body));return{ok:false,status:409,json:async()=>({ok:false,error:'line_binding_known_customer_review_required'})}}}});
+ try{await tick();await tick();await h.open();assert.equal(h.q('[data-pf-time]'),null);h.image();h.q('[data-pf-match]').click();h.q('[data-pf-bank]').click();h.q('[data-pf-approve]').click();await tick();await tick();
+ assert.equal(sent[0].known_customer_checked,undefined);h.q('[data-pf-known]').click();await tick();await tick();assert.equal(sent[1].known_customer_checked,true);
+ }finally{h.dom.window.close()}
+});

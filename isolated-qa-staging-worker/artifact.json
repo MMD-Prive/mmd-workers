@@ -444,8 +444,14 @@
   {
    "name": "member-pages-worker/src/renewal-offer.js",
    "source": "../member-pages-worker/src/renewal-offer.js",
-   "bytes": 6710,
-   "sha256": "ecfada874fac2496b67150ebdb5964c6916591a1b9f61e7cd9c45191334de008"
+   "bytes": 6865,
+   "sha256": "b5e820b292375742ff19a9d04d9d0e6ce59b2257cd82692467437d9508a4dce7"
+  },
+  {
+   "name": "member-pages-worker/src/membership-promotions-client.js",
+   "source": "../member-pages-worker/src/membership-promotions-client.js",
+   "bytes": 898,
+   "sha256": "ca35f7dcb84430e79f457eb616244fd7275880521116223d544162768de2586d"
   },
   {
    "name": "member-pages-worker/src/member-history-preload.js",
@@ -456,8 +462,14 @@
   {
    "name": "shared/membership-promotion-policy.mjs",
    "source": "../shared/membership-promotion-policy.mjs",
-   "bytes": 9857,
-   "sha256": "49f984e810e34ea60ad6670a439d507ae06c35eb39d1f152ac05cbceccd57203"
+   "bytes": 10207,
+   "sha256": "8625bf2778bd4231d0ea7846fafed5f335c3b11327ebd622afc6559492a2ca25"
+  },
+  {
+   "name": "shared/membership-promotions.mjs",
+   "source": "../shared/membership-promotions.mjs",
+   "bytes": 8061,
+   "sha256": "ce0eb2931f1ad9f1b69b4aab96cafaa28aa2578459e21f03eb1648f5043531f4"
   },
   {
    "name": "shared/renewal-final-call.mjs",
