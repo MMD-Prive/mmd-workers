@@ -1,10 +1,11 @@
 import { notifyProtectedRoomChange } from "../shared/hype-protected-room-change.mjs";
 import { resolveMemberEntitlements } from "../auth-worker/src/member-entitlement-resolver.js";
-import { paymentPromotions } from "./membership-promotions-read.js";
+import { acceptedPrices } from "../shared/membership-promotions.mjs";
+import { paymentPrices, paymentPromotions } from "./membership-promotions-read.js";
 import { inferMembershipPayment } from "../shared/payment-intelligence.mjs";
 import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMembershipPromotion, isProtectedPrivateMembership, privateRenewalBaseYears, privateRenewalTiming } from "../shared/membership-promotion-policy.mjs";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
-import { activateBoundMember, SIGNUP_AMOUNT } from "./membership-line-binding.js";
+import { activateBoundMember } from "./membership-line-binding.js";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const MEMBERS_TABLE = "tblgWc5VRon5o8Mhk";
@@ -128,7 +129,10 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
   if (!packageCode || !policy) return review("unsupported_membership_package", { package_code: packageCode });
   if (!memberEmail && !lineMember) return review("canonical_member_email_required", { package_code: packageCode, capability: policy.capability });
 
+  const prices = await paymentPrices(env);
+  const isSignupPrice = acceptedPrices(prices, "signup", packageCode).has(amountThb);
   const inference = inferMembershipPayment({
+    prices,
     amount_thb: amountThb,
     linked_member: true,
     linked_renewal: Boolean(body.renewal_session_id || body.renewal_record_id),
@@ -220,12 +224,11 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
   if (policy.private_catalog && hasExactHistory && !timing?.expiry_known) return review("canonical_expiry_required", {package_code:packageCode});
   if (policy.private_catalog && hasExactHistory && timing.expired_one_year_or_more) return review("expired_one_year_or_more_policy_review_required", {package_code:packageCode});
   if (policy.private_catalog && action === "renewal") {
-    const expectedAmount = ({standard:1000,premium:2500}[packageCode]);
     // Owner rule 2026-12-17: below the spend threshold the signup price and term apply.
-    const signupTerms = clean(env.RENEWAL_SIGNUP_TERMS_ENABLED).toLowerCase() === "true" && amountThb === SIGNUP_AMOUNT[packageCode];
-    if (!signupTerms && (!(expectedAmount > 0) || amountThb !== expectedAmount)) return review("renewal_price_policy_review_required", {package_code:packageCode});
+    const signupTerms = clean(env.RENEWAL_SIGNUP_TERMS_ENABLED).toLowerCase() === "true" && isSignupPrice;
+    if (!signupTerms && !acceptedPrices(prices, "renewal", packageCode).has(amountThb)) return review("renewal_price_policy_review_required", {package_code:packageCode});
   }
-  const paidSignupTerms = policy.private_catalog && action === "renewal" && amountThb === SIGNUP_AMOUNT[packageCode];
+  const paidSignupTerms = policy.private_catalog && action === "renewal" && isSignupPrice;
   const startAt = timing?.start_at || verifiedAt;
   const soldAsTwoYears = packageCode === "red_card" && !(Date.parse(paidAt || verifiedAt) >= Date.parse(RED_CARD_365_FROM));
   const termDays = soldAsTwoYears ? 0 : policy.days || 0;

@@ -1,3 +1,4 @@
+import { withMembershipOffers } from './membership-promotions-client.js';
 import { handleMemberEmailRecovery } from './member-email-recovery.js';
 import {memberJobHistory} from './owned-job-history.js';
 import {readCouponOwner} from './member-app-api-runtime.js';
@@ -27,7 +28,7 @@ export {CustomerRequestQuotaCoordinator} from './customer-request-quota-durable-
 
 // Retain the exact deployed identity/recovery handlers and durable classes.
 // Only the existing Console/credit routes use their newer local handlers.
-export default {
+const pages = {
   ...live,
   async fetch(request,env={},ctx) {
     const url=new URL(request.url);
@@ -111,6 +112,11 @@ export default {
       return applyLiffPublicBrandLogo(request,response);
     });
   },
+};
+
+export default {
+  ...pages,
+  fetch: (request,env={},ctx) => withMembershipOffers(request,env,() => pages.fetch(request,env,ctx)),
 };
 
 // Private RPC for the staging gateway. Only a display summary crosses the binding.
