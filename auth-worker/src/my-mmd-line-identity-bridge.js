@@ -19,6 +19,7 @@ const FAST_TRUST_SOURCE = "line_oa_renamed_name_fast_trust";
 const FAST_TRUST_RANK = { vip: 1, svip: 2, black_card: 3 };
 const FAST_TRUST_LABEL = { vip: "VIP", svip: "SVIP", black_card: "Black Card" };
 const FAST_TRUST_DURATION_YEARS = 2;
+const NO_PRIOR_IDENTITY = "no_prior_identity";
 const MY_MMD_ALERT_FLOW = "my_mmd_resolution_alert";
 
 export default {
@@ -115,6 +116,8 @@ export default {
     }
 
     const recovery = await recoverCanonicalMemberLineLink(env, lineUserId);
+    // A new customer has nothing to recover. The hint would block their signup.
+    if (recovery.reason === NO_PRIOR_IDENTITY) return firstResponse;
     return withRecoveryHeader(firstResponse, recovery.reason || fastTrust.reason || "unresolved");
   },
 
@@ -418,6 +421,11 @@ export async function recoverCanonicalMemberLineLink(env = {}, lineUserId) {
         return { linked: false, reason: canonicalClientIds.id ? "canonical_staging_client_line_conflict" : "committed_client_line_conflict" };
       }
       addClientEmails(candidateEmails, linkedClients[0], clientEmailFields);
+    }
+
+    if (canonicalStaging.state === "resolved"
+      && ![clients, entitlements, committed, canonicalStaging.records].some((records) => records.length)) {
+      return { linked: false, reason: NO_PRIOR_IDENTITY };
     }
 
     if (candidateEmails.size !== 1) {

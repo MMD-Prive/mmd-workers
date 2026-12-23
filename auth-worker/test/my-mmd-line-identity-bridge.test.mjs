@@ -250,3 +250,20 @@ test("existing Fast Trust projection remains read-only and skips Member-link rec
   assert.match(payload.data.member_id, /^fasttrust_/);
   assert.equal(result.headers.get("x-mmd-line-identity-recovery"), null);
 });
+
+for (const [name, tables, hint] of [
+  ["a LINE account no source mentions is a new customer", {}, null],
+  ["a client row without an email still needs review", { Clients: [{ id: "recClient01", fields: { line_user_id: LINE_ID } }] }, "canonical_email_missing"],
+  ["an imported LINE contact still needs review", { "MMD — LINE OFC Client Import Staging": [{ id: "recStaging01", fields: { "LINE User ID": LINE_ID } }] }, "canonical_email_missing"],
+  ["an earlier entitlement still needs review", { "MMD — Member Entitlements": [{ id: "recEnt01", fields: { line_user_id: LINE_ID } }] }, "canonical_email_missing"],
+  ["an unreadable source never counts as new", { "MMD — LINE OFC Client Import Staging": 503 }, "canonical_staging_unavailable"],
+  ["an unreadable client table never counts as new", { Clients: 503 }, /./],
+]) test(`signup clearance: ${name}`, async t => {
+  t.mock.method(currentWorker, "fetch", async () => Response.json({ ok: true, data: { member_exists: false } }));
+  const env = baseEnv(async request => {
+    const rows = tables[tableName(request.url)] ?? [];
+    return typeof rows === "number" ? response([], rows) : response(rows);
+  });
+  const result = (await worker.fetch(profileRequest(), env, {})).headers.get("x-mmd-line-identity-recovery");
+  if (hint instanceof RegExp) assert.match(result, hint); else assert.equal(result, hint);
+});
