@@ -7,9 +7,14 @@ import {SOURCE,ADMIN,PARTNER} from './constants.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8'}).trim();
-git('merge-base','--is-ancestor',SOURCE,'HEAD');
+let sourceRef='HEAD';
+if(process.env.GITHUB_EVENT_PATH){
+  const event=JSON.parse(await readFile(process.env.GITHUB_EVENT_PATH,'utf8'));
+  sourceRef=event.pull_request?.head?.sha || sourceRef;
+}
+git('merge-base','--is-ancestor',SOURCE,sourceRef);
 const sourcePaths=['.',':(exclude)co-model-request-staging',':(exclude).github/workflows/co-model-3243-staging-ci.yml'];
-if(git('diff','--name-only',SOURCE,'--',...sourcePaths) ||
+if(git('diff','--name-only',SOURCE,sourceRef,'--',...sourcePaths) ||
    git('ls-files','--others','--exclude-standard','--',...sourcePaths)) throw Error('source_pin_mismatch');
 const sha=bytes=>createHash('sha256').update(bytes).digest('hex');
 const dir=new URL('./',import.meta.url);
