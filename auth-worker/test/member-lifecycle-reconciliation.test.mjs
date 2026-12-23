@@ -295,11 +295,15 @@ test("Drive adapter inspects and rechecks role immediately before a lifecycle DE
     AUTH_SERVICE_AUTH_TO_MEMBER_PAGES: "qa-key", GOOGLE_DRIVE_CLIENT_ID: "qa", GOOGLE_DRIVE_CLIENT_SECRET:"qa", GOOGLE_DRIVE_REFRESH_TOKEN:"qa",
     DRIVE_STANDARD_PACKAGE_FOLDER_ID:"qa-standard", DRIVE_PREMIUM_PACKAGE_FOLDER_ID:"qa-premium",
   };
-  let role = "reader", deletes = 0, inherited=false;
+  let role = "reader", deletes = 0, inherited=false, omitDetails=false, grants=0, repeatCursor=false;
   const mock = t.mock.method(globalThis, "fetch", async (url, init = {}) => {
     const href = String(url), method = init.method || "GET";
     if (href === "https://oauth2.googleapis.com/token") return Response.json({access_token:"qa-token"});
-    if (method === "GET" && href.includes("googleapis.com/drive/v3/files/")) return Response.json({permissions:[{id:"qa-perm",emailAddress:ID.member_email,type:"user",role,permissionDetails:[{inherited}]}]});
+    if (method === "GET" && href.includes("googleapis.com/drive/v3/files/")) return Response.json({permissions:[
+      {id:"qa-group",emailAddress:"test-group@example.com",type:"group",role:"reader"},
+      {id:"qa-perm",emailAddress:ID.member_email,type:"user",role,...(omitDetails ? {} : {permissionDetails:[{inherited}]})},
+    ],...(repeatCursor ? {nextPageToken:"same"} : {})});
+    if (method === "POST" && href.includes("googleapis.com/drive/v3/files/")) { grants++; return Response.json({id:"new"}); }
     if (method === "DELETE") { deletes++; return new Response(null,{status:204}); }
     throw Error("unexpected provider call");
   });
@@ -307,6 +311,15 @@ test("Drive adapter inspects and rechecks role immediately before a lifecycle DE
     method:"POST",headers:{"content-type":"application/json","x-mmd-auth-reconcile-secret":"qa-key"},body:JSON.stringify({member_email:ID.member_email,...body}),
   }),env);
   const preview = await (await invoke({mode:"inspect"})).json(); assert.equal(preview.permission_safety.standard,"single_reader"); assert.equal(deletes,0);
+  const legacy = await (await invoke({actions:{grant:["premium"],revoke:["standard"]}})).json();
+  assert.equal(legacy.error,"drive_revoke_requires_guarded_lifecycle_review"); assert.equal(grants,0); assert.equal(deletes,0);
+  omitDetails=true; const uncertain = await (await invoke({mode:"inspect"})).json();
+  assert.equal(uncertain.permission_safety.standard,"direct_permission_unverified");
+  const uncertainRemoval=await (await invoke({lifecycle_guard:true,actions:{revoke:["standard"]}})).json();
+  assert.equal(uncertainRemoval.ok,false); assert.equal(deletes,0);
+  omitDetails=false; repeatCursor=true;
+  const incomplete=await (await invoke({mode:"inspect"})).json(); assert.equal(incomplete.error,"drive_permissions_read_failed");
+  repeatCursor=false;
   role="writer"; const denied = await (await invoke({lifecycle_guard:true,actions:{revoke:["standard"]}})).json(); assert.equal(denied.ok,false); assert.equal(deletes,0);
   role="reader"; inherited=true; const inheritedResult = await (await invoke({lifecycle_guard:true,actions:{revoke:["standard"]}})).json(); assert.equal(inheritedResult.ok,false); assert.equal(deletes,0);
   inherited=false; const ok = await (await invoke({lifecycle_guard:true,actions:{revoke:["standard"]}})).json(); assert.equal(ok.ok,true); assert.equal(deletes,1);
@@ -341,4 +354,41 @@ test("actual auth Worker route and scheduled handler dry run make only observati
   const summary=await job;assert.equal(summary.mode,"dry_run");assert.equal(summary.previewed,1);assert.equal(summary.reconciled,0);
   assert.ok(actions.includes("drive_inspect"));assert.ok(actions.includes("telegram_inspect"));
   assert.ok(actions.every(v=>["airtable_get","drive_inspect","telegram_inspect"].includes(v)));
+});
+
+
+test("explicit apply and implicit trusted callers cannot bypass the lifecycle revoke gate", async t => {
+  const { default: worker } = await import("../src/my-mmd-line-identity-bridge.js");
+  const candidate = row("historic", { member_email:ID.member_email, capability:"private_premium", member_status:"active", expire_at:"2020-01-01" });
+  let mutations=0, audits=0;
+  const env = {
+    LIFECYCLE_RECONCILIATION_APPLY_ENABLED:"false", LIFECYCLE_RECONCILIATION_REVOKE_ENABLED:"false",
+    AUTH_RECONCILE_SECRET:"qa-auth", AUTH_SERVICE_AUTH_TO_MEMBER_PAGES:"qa-drive",
+    AIRTABLE_API_KEY:"qa-key", AIRTABLE_BASE_ID:"app-test",
+    AIRTABLE_HTTP:{fetch:async req=>{
+      if(req.method==="POST"){
+        const payload=await req.json();
+        assert.equal(payload.records[0].fields.Reason,"drive_revoke_requires_guarded_lifecycle_review");
+        audits++; return Response.json({records:[{id:"qa-audit"}]});
+      }
+      assert.equal(req.method,"GET");
+      return Response.json({records:new URL(req.url).pathname.endsWith("Payments")?[]:[candidate]});
+    }},
+    DRIVE_ACCESS_RECONCILER:{fetch:async req=>{
+      const body=await req.json();
+      if(body.mode!=="inspect"){mutations++; throw Error("unexpected Drive mutation");}
+      return Response.json({ok:true,drive_layers:["standard","premium"],permission_safety:{standard:"single_reader",premium:"single_reader"}});
+    }},
+  };
+  t.mock.method(globalThis,"fetch",async()=>{throw Error("Unexpected outbound network");});
+  const invoke = body => worker.fetch(new Request("https://auth.internal/__internal/member-access/reconcile",{
+    method:"POST",headers:{"content-type":"application/json","x-mmd-access-reconcile-secret":"qa-auth"},
+    body:JSON.stringify({member_email:ID.member_email,...body}),
+  }),env,{});
+  const legacy=await invoke({}); const old=await legacy.json();
+  assert.equal(legacy.status,409); assert.equal(old.review_required,true);
+  assert.equal(old.error,"drive_revoke_requires_guarded_lifecycle_review"); assert.equal(audits,1);
+  const explicit = await invoke({mode:"apply"}); const preview=await explicit.json();
+  assert.equal(preview.mode,"dry_run"); assert.equal(preview.review_required,true); assert.equal(audits,1);
+  assert.equal(mutations,0);
 });

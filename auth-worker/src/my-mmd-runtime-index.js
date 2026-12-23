@@ -123,7 +123,8 @@ async function handleAccessReconcile(request, env) {
       return json({ ok: false, mode: "dry_run", error: safeFailure(error), authority: "my_mmd_entitlement_resolver_v1" }, 409);
     }
   }
-  if (body?.mode === "dry_run" || body?.actor === "lifecycle_cron") return handleGuardedLifecycle(env, body || {});
+  // Explicit apply must never fall through to the historical ungated route.
+  if (body?.mode === "dry_run" || body?.mode === "apply" || body?.actor === "lifecycle_cron") return handleGuardedLifecycle(env, body || {});
   const identity = { email: normalizeEmail(body?.member_email), line_user_id: canonicalLineId(body?.line_user_id) };
   const telegramUserId = canonicalTelegramUserId(body?.telegram_user_id);
   if (body?.scope === "telegram") {
@@ -152,7 +153,7 @@ async function handleAccessReconcile(request, env) {
 
   if (identity.email) {
     observations.drive = await downstream(env.DRIVE_ACCESS_RECONCILER, "https://member-pages-worker.internal/__internal/member-drive/reconcile", env.AUTH_SERVICE_AUTH_TO_MEMBER_PAGES, { mode: "inspect", member_email: identity.email });
-    if (observations.drive.ok) current.drive_layers = observations.drive.payload?.drive_layers || [];
+    if (observations.drive.ok && Array.isArray(observations.drive.payload?.drive_layers)) current.drive_layers = observations.drive.payload.drive_layers;
     else return auditedResult(env, { ok: false, error: "drive_observation_failed", observations }, 503, { identity, telegram_user_id: telegramUserId, snapshot, observations, actor, source_ref: sourceRef, reason: "drive_observation_failed" });
   }
 
@@ -160,6 +161,14 @@ async function handleAccessReconcile(request, env) {
 
   const plan = planDownstreamAccess(snapshot, current);
   const applied = {};
+  // Older trusted callers may still use the implicit mode for grants. A
+  // proposed removal must go through the current guarded lifecycle review,
+  // not an older request with stale or incomplete membership evidence.
+  if (identity.email && plan.drive.revoke.length) {
+    const reason = "drive_revoke_requires_guarded_lifecycle_review";
+    const payload = { ok: false, review_required: true, error: reason, entitlement_snapshot: snapshot, reconciliation_plan: plan, observations, applied };
+    return auditedResult(env, payload, 409, { identity, telegram_user_id: telegramUserId, snapshot, observations, plan, applied, actor, source_ref: sourceRef, reason, error_code: reason });
+  }
   if (identity.email) applied.drive = await downstream(env.DRIVE_ACCESS_RECONCILER, "https://member-pages-worker.internal/__internal/member-drive/reconcile", env.AUTH_SERVICE_AUTH_TO_MEMBER_PAGES, { member_email: identity.email, actions: plan.drive });
   if (telegramUserId) applied.telegram = await downstream(env.TELEGRAM_ACCESS_RECONCILER, "https://telegram-worker.internal/telegram/internal/access/reconcile", env.AUTH_SERVICE_AUTH_TO_TELEGRAM, { mode: "schedule", telegram_user_id: telegramUserId });
 
