@@ -116,3 +116,54 @@ test("production base writer satisfies existing ledger source choices without sc
   assert.equal(writes.length,1);assert.equal(writes[0].source,"system");assert.match(writes[0].note,/Writer: payments-worker/);
   assert.equal(writes[0].points_bucket,"base_phase1");assert.equal(writes[0].transaction_status,"posted");assert.equal(writes[0].idempotency_key,"base_phase1:fixture-payment");
 });
+
+test("verified final and balance stages use the existing payment-reference ledger", async t => {
+  const f=identityFixture(t);
+  const base=payment({member_id:"canonical-fixture",member_email:"",stage:"final",amount_thb:160});
+  const a=await awardBasePointsPhase1(f.env,base);
+  const b=await awardBasePointsPhase1(f.env,{...base,stage:"balance"});
+  assert.equal(a.points,1);
+  assert.equal(b.duplicate,true);
+  assert.equal(f.writes.length,1);
+  assert.equal(f.coordinatorCalls[1].stage,"final");
+  await assert.rejects(awardBasePointsPhase1(f.env,{...base,amount_thb:200}),/points_replay_amount_conflict/);
+});
+
+function retryStorage(){
+  const map=new Map();let alarm=null;
+  return {map,get:async k=>map.get(k),put:async(k,v)=>map.set(k,v),delete:async k=>map.delete(k),
+    list:async({prefix,limit})=>new Map([...map].filter(([k])=>k.startsWith(prefix)).slice(0,limit)),
+    getAlarm:async()=>alarm,setAlarm:async x=>{alarm=x;},deleteAlarm:async()=>{alarm=null;}};
+}
+for(const refunded of [false,true]) test("durable retry rechecks exact payment; refunded="+refunded, async t=>{
+  const original=globalThis.fetch;t.after(()=>{globalThis.fetch=original;});
+  const storage=retryStorage(), ledger=[];
+  let fail=true;
+  const env={AIRTABLE_API_KEY:"fixture-token",AIRTABLE_BASE_ID:"fixture-base",POINTS_RETRY_ENABLED:"true"};
+  const coordinator=new PointsPhase1Coordinator({storage},env);
+  globalThis.fetch=async(raw,init={})=>{
+    const url=new URL(raw);
+    if(url.pathname.endsWith("/tblWGGJJOx5eBvBZJ"))return Response.json({records:[{id:"pay",fields:{
+      "Payment Status":"Paid","Verification Status":"Verified",Amount:160,payment_stage:"final",
+      session_id:"fixture-session",Member:["row"],refund_status:refunded?"refunded":""
+    }}]});
+    if(url.pathname.endsWith("/Members"))return Response.json({records:[{id:"row",fields:{member_id:"canonical-fixture"}}]});
+    if(init.method==="POST"){
+      if(fail)throw Error("timeout");
+      const row={id:"ledger",fields:JSON.parse(init.body).records[0].fields};ledger.push(row);
+      return Response.json({records:[row]});
+    }
+    return Response.json({records:ledger});
+  };
+  const req=new Request("https://points.internal/award",{method:"POST",body:JSON.stringify(payment({
+    member_email:"",member_id:"canonical-fixture",stage:"final"
+  }))});
+  const first=await(await coordinator.fetch(req)).json();
+  assert.equal(first.pending_retry,true);
+  assert.equal(storage.map.size,1);
+  assert.ok(await storage.getAlarm());
+  fail=false;await coordinator.alarm();
+  assert.equal(ledger.length,refunded?0:1);
+  assert.equal(storage.map.size,refunded?1:0);
+  if(!refunded){await coordinator.alarm();assert.equal(ledger.length,1);}
+});
