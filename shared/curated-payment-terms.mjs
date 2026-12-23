@@ -6,11 +6,15 @@ export function validateCuratedPaymentTerms(terms, serviceAmount) {
   const deposit = terms?.deposit_amount_thb;
   const collection = terms?.balance_due_when;
   if (!Number.isSafeInteger(deposit) || deposit < 0 || !Number.isFinite(serviceAmount) || deposit >= serviceAmount ||
-      !["before_start", "after_work"].includes(collection) ||
-      (deposit === 0 && collection !== "after_work")) {
+      !["before_start", "after_work"].includes(collection)) {
     throw Object.assign(new Error("curated_payment_terms_invalid"), { status: 400 });
   }
   return { deposit_amount_thb: deposit, balance_due_when: collection };
+}
+
+// Agreed no-deposit job whose whole balance is paid before the work starts.
+export function isNoDepositPayBeforeStart(terms) {
+  return terms?.deposit_amount_thb === 0 && terms?.balance_due_when === "before_start";
 }
 
 export function readCuratedPaymentTerms(fields = {}) {

@@ -41,7 +41,7 @@ export function listPublicBookingOffers(rows, modelId) {
         [row.approved_by, row.approved_at, row.approval_ref].every(value => typeof value === 'string' && value.trim()) &&
         Object.hasOwn(PUBLIC_BOOKING_FORMATS, row.public_format) &&
         row.price_visibility === 'customer' &&
-        Number.isSafeInteger(row.duration_minutes) && row.duration_minutes >= 180 && row.duration_minutes <= 300 &&
+        Number.isSafeInteger(row.duration_minutes) && row.duration_minutes >= 180 &&
         Number.isSafeInteger(row.customer_rate_thb) && row.customer_rate_thb > 0;
     })
     .map(row => ({public_format: row.public_format, duration_minutes: row.duration_minutes,
