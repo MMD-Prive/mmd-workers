@@ -144,3 +144,36 @@ test("Points reconciliation dry-run paginates materialized gaps and never auto-a
  assert.equal(next.safety.external_write,false);
  await assert.rejects(runHistoryBatchMigration({pointsReconcile:true,apply:true,airtable}),/HISTORY_POINTS_RECONCILE_READ_ONLY/);
 });
+
+const {auditVerifiedPaymentGaps,runPaymentPointsAudit}=require("./history-batch-migrate.js");
+test("payment coverage finds canonical wallet candidates without awarding or guessing net spend",()=>{
+ const row=(id,fields)=>({id,fields});
+ const payment=(id,fields={})=>row(id,{"Payment Reference":id,"Payment Status":"Paid","Verification Status":"verified",payment_stage:"final",session_id:"s",Amount:150,Client:["c"],...fields});
+ const session=row("session",{session_id:"s",Client:["c"]});
+ const member=row("mem",{member_id:"canonical",Clients:["c"]});
+ const ent=row("ent",{client:["c"],member:["mem"],member_id:"canonical"});
+ const result=auditVerifiedPaymentGaps({payments:[payment("p1"),payment("p2",{payment_stage:"deposit"}),payment("p3",{"Package Code":"membership"}),payment("p4",{"Payment Status":"Refunded"}),payment("p5",{payment_stage:"membership"}),payment("p6",{Client:["wrong"]}),payment("posted"),payment("dup"),payment("dup")],
+ sessions:[session],members:[member],entitlements:[ent],ledger:[row("l",{payment_ref:"posted",transaction_status:"posted"})]});
+ assert.deepEqual(result.counts,{wallet_candidate:2,net_eligible_amount_review:1,identity_conflict:1,ledger_reference_present:1,duplicate_payment_reference:2});
+ assert.ok(result.candidates.every(r=>r.points_award_authorized===false));
+});
+test("payment coverage flags overlapping historical aggregate, missing and conflicting wallets",()=>{
+ const p={id:"payment",fields:{"Payment Reference":"pr","Payment Status":"Paid","Verification Status":"verified",payment_stage:"full",session_id:"s",Amount:150}};
+ const s={id:"session",fields:{session_id:"s",Client:["c"]}};
+ const m={id:"member",fields:{member_id:"wallet",Clients:["c"]}};
+ const base={payments:[p],sessions:[s],members:[m],entitlements:[],ledger:[]};
+ assert.equal(auditVerifiedPaymentGaps({...base,members:[]}).candidates[0].state,"wallet_missing");
+ assert.equal(auditVerifiedPaymentGaps({...base,entitlements:[{fields:{client:["c"],member_id:"other"}}]}).candidates[0].state,"identity_conflict");
+ assert.equal(auditVerifiedPaymentGaps({...base,ledger:[{fields:{member_id:"wallet",idempotency_key:"historical_note_total_v2:c"}}]}).candidates[0].state,"ledger_overlap_review");
+});
+test("payment coverage CLI rejects writes and uses bounded reads only",async()=>{
+ const calls=[];
+ const airtable={list:async(table,query)=>{calls.push({table,query});return []}};
+ await assert.rejects(runPaymentPointsAudit({airtable,apply:true}),/POINTS_PAYMENT_AUDIT_READ_ONLY/);
+ assert.equal(calls.length,0);
+ const result=await runPaymentPointsAudit({airtable});
+ assert.equal(calls.length,5);
+ assert.ok(calls.every(c=>c.query.maxRecords==="10000"));
+ assert.equal(result.safety.external_write,false);
+ assert.equal(result.safety.points_grant,false);
+});
