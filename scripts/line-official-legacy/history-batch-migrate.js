@@ -42,6 +42,39 @@ function isApprovedReview(fields = {}) {
   return selectName(fields.review_status).toLowerCase() === "approved" && selectName(fields.decision).toLowerCase() === "approve_service_history";
 }
 
+// Discovery only: a previously materialized service may have been recorded without
+// Points. Never reinterpret an explicit rejection or automatically change approval.
+function materializedPointsGap(row) {
+  const f = row?.fields || {};
+  if (selectName(f.review_status).toLowerCase() !== "materialized" ||
+      selectName(f.decision).toLowerCase() !== "approve_service_history" ||
+      selectName(f.payment_review_status).toLowerCase() !== "approved" ||
+      selectName(f.payment_coverage_status).toLowerCase() !== "complete") return null;
+  const pointsStatus = selectName(f.points_review_status).toLowerCase();
+  if (!["approved","not_applicable"].includes(pointsStatus)) return null;
+  const amount = Number(f.approved_service_amount_thb);
+  const paid = Number(f.approved_payment_amount_thb);
+  if (!Number.isFinite(amount) || !(amount > 0) || !Number.isFinite(paid) ||
+      Math.abs(amount-paid) > 0.001) return null;
+  let audit;
+  try { audit = JSON.parse(f.materialization_result_json || "{}"); } catch { return null; }
+  if (audit?.points_skipped !== true || clean(audit.points_record_id) ||
+      !clean(audit.session_record_id) || !clean(audit.payment_record_id) ||
+      linkedIds(f.Client).length !== 1) return null;
+  if (pointsStatus === "approved" && Math.abs(Number(f.approved_points_eligible_amount_thb || 0)-amount) > 0.001) return null;
+  return {
+    history_review_id: clean(f.history_review_id),
+    client_record_id: linkedIds(f.Client)[0],
+    session_record_id: clean(audit.session_record_id),
+    payment_record_id: clean(audit.payment_record_id),
+    reviewed_service_amount_thb: amount,
+    state: pointsStatus === "approved" ? "recheck_posted_ledger_and_replay_existing_authority" : "points_decision_required",
+    // No points estimate is a grant: historical aggregate and per-event rows,
+    // reversals, carry, service exclusions, and identity must be reconciled first.
+    external_write: false,
+  };
+}
+
 function classifyError(error) {
   const code = clean(error?.code || error?.message || error);
   if (code.includes("HISTORY_POINTS_OUT_OF_ORDER_REBUILD_REQUIRED")) return "wallet_rebuild_required";
@@ -53,9 +86,12 @@ function classifyError(error) {
 
 async function loadApprovedReviews(airtable) {
   const rows = await airtable.list(HISTORY_REVIEWS_TABLE, { maxRecords: "1000" });
-  return rows
-    .filter((row) => isApprovedReview(row.fields || {}))
-    .sort((a, b) => clean(a.fields?.history_review_id).localeCompare(clean(b.fields?.history_review_id)));
+  return {
+    approved: rows.filter((row) => isApprovedReview(row.fields || {}))
+      .sort((a, b) => clean(a.fields?.history_review_id).localeCompare(clean(b.fields?.history_review_id))),
+    pointsGaps: rows.map(materializedPointsGap).filter(Boolean),
+    reviewScanCount: rows.length,
+  };
 }
 
 async function resolveImportId(airtable, review) {
@@ -79,7 +115,7 @@ async function runHistoryBatchMigration({
   materialize = materializeHistoricalRecordV2,
 } = {}) {
   const boundedLimit = Math.min(MAX_LIMIT, Math.max(1, Math.floor(Number(limit) || DEFAULT_LIMIT)));
-  const approved = await loadApprovedReviews(airtable);
+  const { approved, pointsGaps, reviewScanCount } = await loadApprovedReviews(airtable);
   const remaining = approved.filter((row) => clean(row.fields?.history_review_id) > clean(afterHistoryReviewId));
   const batch = remaining.slice(0, boundedLimit);
   const results = [];
@@ -113,6 +149,10 @@ async function runHistoryBatchMigration({
     schema: BATCH_SCHEMA,
     dry_run: !apply,
     approved_reviews_seen: approved.length,
+    review_scan_count: reviewScanCount,
+    review_scan_may_be_truncated: reviewScanCount >= 1000,
+    materialized_points_gap_count: pointsGaps.length,
+    materialized_points_gaps: pointsGaps.slice(0, MAX_LIMIT),
     processed,
     succeeded: results.filter((item) => item.ok).length,
     blocked: results.filter((item) => !item.ok).length,
@@ -120,6 +160,7 @@ async function runHistoryBatchMigration({
     results,
     safety: {
       auto_approval: false,
+      materialized_points_gaps_read_only: true,
       approved_reviews_only: true,
       bounded_limit: boundedLimit,
       service_detail_source: "approved_fields_only",
@@ -155,6 +196,7 @@ module.exports = {
   MAX_LIMIT,
   classifyError,
   isApprovedReview,
+  materializedPointsGap,
   parseArgs,
   resolveImportId,
   runHistoryBatchMigration,
