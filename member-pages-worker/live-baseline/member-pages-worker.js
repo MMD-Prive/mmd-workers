@@ -11974,7 +11974,159 @@ async function withMembershipOffers(request, env, next, now = Date.now()) {
   return new Response(JSON.stringify({ ...body, signup_promotions: signupPromotions(offers.items, now), renewal_promotions: renewalPromotions(offers.items),
     renewal_price_changed: ["standard", "premium"].filter(code => orderPriceKey("renewal", code)) }), { status: response.status, headers });
 }
-return { managedPromotion, readCurrentPromotions, membershipPrice, orderPriceKey, withMembershipOffers };
+const { withCareBackQuote } = (() => {
+const guardOnePlusOne = (() => {
+// Premium 1+1 conditions announced by the owner: the member joined before 30 Sep 2026 and has
+// not had 1+1 before. The bonus is withheld only when the records prove a condition is not met;
+// missing records change nothing. Announced for Phase 2, so earlier payments keep their terms.
+
+const CODES = /(?:care_back_private|october_prepaid)_premium_2026/;
+const ONE_PLUS_ONE_FROM_MS = Date.parse("2026-12-03T00:00:00+07:00");
+const JOINED_BEFORE = "2026-09-30";
+const JOINED_BEFORE_MS = Date.parse(JOINED_BEFORE + "T00:00:00+07:00");
+const BUILT_IN = /^(?:reconfirmed_care_back_private|october_prepaid)_premium_2026$/;
+
+const text = value => String(value ?? "").trim();
+const time = value => value ? Date.parse(value) : NaN;
+const undone = f => [f.access_status, f.member_status, f.member_lifecycle_status].some(value => text(value).toLowerCase() === "revoked") || Boolean(f.benefit_reversed_at);
+const hadOnePlusOne = f => text(f.membership_term) === "1_year_plus_1_year"
+  || CODES.test(text(f.membership_expiry_rule)) || CODES.test(text(f.notes))
+  || f.campaign_code === "6-years-care-back" && Number(f.extension_months) === 12 && Boolean(f.benefit_applied_at);
+const isRenewal = f => text(f.source) === "renewal" || /from_current_expiry/.test(text(f.membership_expiry_rule))
+  || /action=renewal|web renewal/i.test(text(f.notes));
+const isSignup = f => /action=signup/.test(text(f.notes));
+
+// "" = allowed. `rows` are the member's other entitlement records, of any package.
+function onePlusOneBlock(rows = [], dateJoined = "") {
+  const terms = (Array.isArray(rows) ? rows : []).map(row => row?.fields || {}).filter(f => !undone(f));
+  if (terms.some(hadOnePlusOne)) return "already_received";
+  const started = terms.map(f => time(f.start_at || f.start_date));
+  // An older, undated or renewed term means the membership may be older than its records say.
+  if (!terms.length || terms.some(isRenewal) || !started.every(at => at >= JOINED_BEFORE_MS)) return "";
+  const joined = text(dateJoined).slice(0, 10);
+  const joinedLate = /^\d{4}-\d{2}-\d{2}$/.test(joined) ? joined >= JOINED_BEFORE : terms.every(isSignup);
+  return joinedLate ? "joined_from_30_sep_2026" : "";
+}
+
+const isBuiltInOnePlusOne = (promotion, paidAt) => BUILT_IN.test(text(promotion?.code)) && time(paidAt) >= ONE_PLUS_ONE_FROM_MS;
+
+// A promotion the owner scheduled has its own code and is never touched.
+function guardOnePlusOne(promotion, { paid_at = "", rows = [], date_joined = "" } = {}) {
+  const withheld = isBuiltInOnePlusOne(promotion, paid_at) ? onePlusOneBlock(rows, date_joined) : "";
+  return withheld ? { promotion: null, withheld } : { promotion, withheld: "" };
+}
+
+// Kept in the saved term rule, so a one-year Premium renewal is not mistaken for an old one-year signup.
+const withheldRule = withheld => withheld ? `_without_1plus1_${withheld}` : "";
+return guardOnePlusOne;
+})();
+// CARE BACK Premium +90 days, as announced at /promotion/6-years-care-back: a Premium signup or
+// renewal paid from 27 Nov through 31 Dec 2026 (Bangkok), once per account. It is written with the
+// paid term itself, so approving the same payment again can never add it twice.
+//
+// Not decided by the owner yet: whether these 90 days also go to a new X'MAS Premium signup, which
+// gets +180, or to an existing member renewing at the signup price, for whom the owner allowed no
+// signup bonus. Until then both keep their present term.
+
+const CODE = "care_back_premium_90_2026", DAYS = 90;
+const FROM_MS = Date.parse("2026-11-27T00:00:00+07:00"), BEFORE_MS = Date.parse("2027-01-01T00:00:00+07:00");
+const HAD = /premium_?90|\+\s?90\s?(?:days|วัน)/i;
+
+const text = value => String(value ?? "").trim();
+const undone = f => [f.access_status, f.member_status, f.member_lifecycle_status].some(value => text(value).toLowerCase() === "revoked") || Boolean(f.benefit_reversed_at);
+
+const inPremium90Window = (packageCode, paidAt) => {
+  const paid = Date.parse(text(paidAt));
+  return packageCode === "premium" && paid >= FROM_MS && paid < BEFORE_MS;
+};
+
+const hadPremium90 = (rows = []) => rows.map(row => row?.fields || {})
+  .some(f => !undone(f) && [f.membership_expiry_rule, f.notes].some(value => HAD.test(text(value))));
+
+// `promotion` is what the payment already earns. Adds the 90 days to it, or returns it unchanged.
+function addPremium90(promotion, { package_code = "", paid_at = "", rows = [], owner_scheduled = false } = {}) {
+  if (owner_scheduled || !inPremium90Window(package_code, paid_at) || hadPremium90(rows)) return promotion;
+  if (!promotion) return { code: CODE, bonus_days: DAYS, bonus_years: 0, label: "CARE BACK +90 days" };
+  if (promotion.bonus_days) return promotion;
+  // A signup's two years are the purchased term, so the 90 days are simply added to it.
+  const { total_years, ...rest } = promotion;
+  return { ...rest, bonus_days: DAYS, code: total_years ? CODE : `${promotion.code}_plus_${CODE}`, label: `${promotion.label} +90 days` };
+}
+
+// The whole CARE BACK decision for one Private payment: owner schedule or built-in rule, then the
+// 1+1 conditions, then the 90 days. `payment` is the input of currentPrivateMembershipPromotion.
+function careBackPromotion(payment, { rows = [], date_joined = "", signup_terms = false } = {}) {
+  if (signup_terms) return { promotion: null, withheld: "" };
+  const guarded = guardOnePlusOne(currentPrivateMembershipPromotion(payment), { paid_at: payment.paid_at, rows, date_joined });
+  const owner_scheduled = managedPromotion(payment.promotions, payment) !== undefined;
+  return { ...guarded, promotion: addPremium90(guarded.promotion, { package_code: payment.package_code, paid_at: payment.paid_at, rows, owner_scheduled }) };
+}
+// The Premium renewal quote, on the page and in chat, shows Premium 1+1 and the +90 days only to
+// members who may still have them, by the same rule payments-worker applies at approval. It runs
+// around the whole worker because the page is served by the bundled baseline. Read only. If the
+// member's records cannot be read, neither bonus is shown; approval checks again.
+
+const OFFER = /^\/member\/api\/liff\/renewal\/offer\/?$/, CHAT = "/__internal/kenji/member-truth";
+const FROM = Date.parse("2026-11-27T00:00:00+07:00"), BEFORE = Date.parse("2027-01-01T00:00:00+07:00");
+const MEMBERS = "tblgWc5VRon5o8Mhk", ENTITLEMENTS = "tblNImdF9PKAxhXGi";
+
+async function withCareBackQuote(request, env, next, now = Date.now()) {
+  const path = new URL(request.url).pathname, page = request.method === "GET" && OFFER.test(path), chat = request.method === "POST" && path === CHAT;
+  // Outside these dates neither rule applies and the quote is already right.
+  if (!page && !chat || now < FROM || now >= BEFORE) return next();
+  const asked = chat ? request.clone() : request, response = await next();
+  if (!response.ok) return response;
+  const body = await response.clone().json().catch(() => null), offer = page ? body : body?.renewal;
+  if (offer?.status !== "ready" || offer.package_code !== "premium" || /^signup_terms/.test(offer.price_rule || "")) return response;
+  const paid_at = new Date(now).toISOString(), prior_expire_at = page ? offer.current_expires_at : body.membership?.expire_at;
+  let promotion = null;
+  try {
+    const who = page ? await readMemberAppSession(request, env) : null;
+    const line = page ? who?.lineUserId : (await asked.json()).line_user_id;
+    const [promotions, member] = await Promise.all([readCurrentPromotions(env), memberRecords(env, line, page ? who.memberId : "")]);
+    if (promotions) ({ promotion } = careBackPromotion({ promotions, package_code: "premium", paid_at, action: "renewal", existing_member: true, prior_expire_at }, member));
+  } catch { /* unknown records: no bonus is promised */ }
+  const quote = page ? { ...body, ...shown(offer, promotion, now) } : { ...body, renewal: { ...offer, promotion } };
+  const headers = new Headers(response.headers);
+  headers.delete("content-length"); headers.delete("etag");
+  return new Response(JSON.stringify(quote), { status: response.status, headers });
+}
+
+function shown(offer, promotion, now) {
+  const bonus = { bonus_years: promotion?.bonus_years || 0, bonus_months: promotion?.bonus_months || 0, bonus_days: promotion?.bonus_days || 0 };
+  const parts = [[bonus.bonus_years, "ปี"], [bonus.bonus_months, "เดือน"], [bonus.bonus_days, "วัน"]].filter(([amount]) => amount).map(part => part.join(" "));
+  const base = addBangkokCalendarYears(new Date(offer.renewal_starts_at), Number(offer.membership_years));
+  return { ...bonus, promotion_label: parts.length ? "โปรต่ออายุ: เพิ่ม " + parts.join(" + ") : "",
+    promotion_ends_before: Date.parse(promotion?.ends_before) > now ? promotion.ends_before : null,
+    new_expires_at: (applyMembershipPromotion(new Date(base), promotion, { start_at: offer.renewal_starts_at }) || base).toISOString() };
+}
+
+async function memberRecords(env, lineUserId, memberId) {
+  if (!/^U[0-9a-f]{32}$/i.test(lineUserId || "") || memberId && !/^[A-Za-z0-9_-]{1,128}$/.test(memberId)) throw new Error("member_identity_required");
+  const members = await read(env, env.AIRTABLE_TABLE_MEMBERS_ID || MEMBERS, `{line_id}="${lineUserId}"`);
+  const member = members.find(row => !memberId || row.fields?.member_id === memberId);
+  const id = memberId || String(member?.fields?.member_id || "").trim();
+  const byMember = /^[A-Za-z0-9_-]{1,128}$/.test(id) ? `{member_id}="${id}"` : "";
+  const rows = await read(env, env.AIRTABLE_TABLE_MEMBER_ENTITLEMENTS || ENTITLEMENTS,
+    byMember ? `OR(${byMember},{line_user_id}="${lineUserId}")` : `{line_user_id}="${lineUserId}"`);
+  return { rows, date_joined: member?.fields?.["Date Joined"] };
+}
+
+async function read(env, table, formula) {
+  if (!env.AIRTABLE_API_KEY || !env.AIRTABLE_BASE_ID) throw new Error("airtable_unavailable");
+  const params = new URLSearchParams({ filterByFormula: formula, pageSize: "100" });
+  const response = await (env.AIRTABLE_HTTP?.fetch?.bind(env.AIRTABLE_HTTP) || fetch)(new Request(
+    `https://api.airtable.com/v0/${encodeURIComponent(env.AIRTABLE_BASE_ID)}/${encodeURIComponent(table)}?${params}`,
+    { headers: { authorization: `Bearer ${env.AIRTABLE_API_KEY}` }, signal: AbortSignal.timeout(5000) }));
+  if (!response.ok) throw new Error("airtable_unavailable");
+  const body = await response.json();
+  if (!Array.isArray(body?.records) || body.offset) throw new Error("airtable_unavailable");
+  return body.records;
+}
+return { withCareBackQuote };
+})();
+return { managedPromotion, readCurrentPromotions, membershipPrice, orderPriceKey,
+  withMembershipOffers: (request, env, next, now) => withCareBackQuote(request, env, () => withMembershipOffers(request, env, next, now), now) };
 })();
 // scheduled promotions: end
 function currentPrivateMembershipPromotion({ package_code = "", paid_at = "", action = "", existing_member = false, prior_expire_at = "", promotions = [] } = {}) {

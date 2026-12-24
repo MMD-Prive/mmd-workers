@@ -1,6 +1,7 @@
 import { notifyProtectedRoomChange } from "../shared/hype-protected-room-change.mjs";
-import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMembershipPromotion, isProtectedPrivateMembership, privateRenewalBaseYears, privateRenewalTiming } from "../shared/membership-promotion-policy.mjs";
-import { guardOnePlusOne, withheldRule } from "../shared/care-back-one-plus-one.mjs";
+import { addBangkokCalendarYears, applyMembershipPromotion, isProtectedPrivateMembership, privateRenewalBaseYears, privateRenewalTiming } from "../shared/membership-promotion-policy.mjs";
+import { withheldRule } from "../shared/care-back-one-plus-one.mjs";
+import { careBackPromotion } from "../shared/care-back-premium-90.mjs";
 import { resolveMemberEntitlements } from "../auth-worker/src/member-entitlement-resolver.js";
 import { acceptedPrices } from "../shared/membership-promotions.mjs";
 import { paymentPrices, paymentPromotions } from "./membership-promotions-read.js";
@@ -192,8 +193,8 @@ async function materializeRenewal(env, input) {
   const renewalYears = privateRenewalBaseYears(input.snapshot.package_code);
   if (!renewalYears) return entitlementReview("membership_package_term_review_required");
   const baseExpireAt = addBangkokCalendarYears(new Date(startAt), renewalYears);
-  const { promotion, withheld } = guardOnePlusOne(currentPrivateMembershipPromotion({promotions:await paymentPromotions(env),package_code:input.snapshot.package_code,paid_at:input.paid_at,action:"renewal",existing_member:true,prior_expire_at:priorExpiry}),
-    { paid_at: input.paid_at, rows, date_joined: member.fields?.["Date Joined"] });
+  const { promotion, withheld } = careBackPromotion({promotions:await paymentPromotions(env),package_code:input.snapshot.package_code,paid_at:input.paid_at,action:"renewal",existing_member:true,prior_expire_at:priorExpiry},
+    { rows, date_joined: member.fields?.["Date Joined"] });
   const expireAt = (applyMembershipPromotion(baseExpireAt, promotion, {start_at:startAt}) || baseExpireAt)?.toISOString() || "";
   if (!expireAt) return entitlementReview("membership_term_invalid");
   const baseRule = `${renewalYears}_year${renewalYears === 1 ? "" : "s"}_from_${timing.active ? "current_expiry" : "verified_payment"}`;

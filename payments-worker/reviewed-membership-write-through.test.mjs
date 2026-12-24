@@ -450,7 +450,7 @@ for (const [packageCode, amount, capability] of [
   assert.equal(receipt.action, "renewal");
   assert.equal(receipt.start_at, active ? priorExpiry : paidAt);
   const expected = packageCode === "premium"
-    ? (active ? "2029-08-30T17:15:00.000Z" : "2028-11-29T17:15:00.000Z")
+    ? (active ? "2029-11-28T17:15:00.000Z" : "2029-02-27T17:15:00.000Z")
     : (active ? "2029-02-26T17:15:00.000Z" : "2028-05-27T17:15:00.000Z");
   assert.equal(receipt.expire_at, expected);
   assert.equal(receipt.membership_term, packageCode === "premium" ? "1_year_plus_1_year" : "1_year_plus_180_days");
@@ -644,9 +644,10 @@ test("December Premium renewal gives 1+1 only to members who may still have it",
     Object.assign(row.fields, fields); return row;
   };
   for (const [fields, date, withheld] of [
-    [{}, "2028-12-31", undefined],
-    [{ membership_term: "1_year_plus_1_year" }, "2027-12-31", "already_received"],
-    [{ start_at: "2026-10-05T00:00:00.000Z", notes: "action=signup" }, "2027-12-31", "joined_from_30_sep_2026"],
+    [{}, "2029-03-31", undefined],
+    [{ membership_term: "1_year_plus_1_year" }, "2028-03-30", "already_received"],
+    [{ membership_term: "1_year_plus_1_year", notes: "promotion=care_back_premium_90_2026" }, "2027-12-31", "already_received"],
+    [{ start_at: "2026-10-05T00:00:00.000Z", notes: "action=signup" }, "2028-03-30", "joined_from_30_sep_2026"],
   ]) {
     const h = harness({ entitlements: [premium(fields)] });
     const request = reviewedRequest({ amount: 2500, packageCode: "premium", extra: paid });
