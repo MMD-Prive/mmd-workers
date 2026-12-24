@@ -2,7 +2,7 @@
 // a draft that the owner confirms once; the confirmed values live in their own fields, and every
 // other part of the system reads those fields. Never call this from anything that decides access.
 //
-// The owner's pattern: name, sign-up or renewal date, "x 2" for two years, "Lite" for Standard,
+// The owner's pattern: name, sign-up or renewal date, "x 2" for two years (no "x" is one year), "Lite" for Standard,
 // #client (bought a private package), #purchased (used the service), #mem2024 / #memOct24 (when).
 // The # words are LINE chat tags, not part of the name, and imports so far carry only the name. Without
 // them the date may be a sign-up or a renewal, so the first day and past use stay unknown.
