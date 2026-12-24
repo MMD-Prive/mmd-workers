@@ -45,6 +45,31 @@ export async function computeGoogleEtaMinutes({ latitude, longitude, destination
   }
 }
 
+/** One-way driving distance from a GPS fix to an address. Neither is logged or returned. */
+export async function computeGoogleDistanceMeters({ latitude, longitude, destination, apiKey, fetchImpl = fetch }) {
+  const to = safeText(destination, 2000), key = String(apiKey || "").trim();
+  if (![latitude, longitude].every(Number.isFinite)) throw travelError(409, "TRAVEL_ORIGIN_UNAVAILABLE");
+  if (!to) throw travelError(409, "TRAVEL_DESTINATION_UNAVAILABLE");
+  if (!key) throw travelError(503, "GOOGLE_ROUTES_NOT_CONFIGURED");
+  let response, payload;
+  try {
+    response = await fetchImpl(GOOGLE_ROUTES_URL, {
+      method: "POST",
+      signal: AbortSignal.timeout(8_000),
+      headers: { "content-type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": "routes.distanceMeters" },
+      // Traffic is ignored so the same trip is priced the same way at any hour.
+      body: JSON.stringify({ origin: { location: { latLng: { latitude, longitude } } }, destination: { address: to }, travelMode: "DRIVE", routingPreference: "TRAFFIC_UNAWARE", regionCode: "TH", languageCode: "th" }),
+    });
+    payload = await response.json().catch(() => null);
+  } catch (error) {
+    throw travelError(503, ["AbortError", "TimeoutError"].includes(error?.name) ? "GOOGLE_ROUTES_TIMEOUT" : "GOOGLE_ROUTES_UNAVAILABLE");
+  }
+  if (!response.ok) throw travelError(503, "GOOGLE_ROUTES_UNAVAILABLE");
+  const meters = payload?.routes?.[0]?.distanceMeters;
+  if (!Number.isInteger(meters) || meters <= 0) throw travelError(503, "GOOGLE_DISTANCE_UNAVAILABLE");
+  return meters;
+}
+
 export function numericEtaLabel(minutes) {
   const value = Number(minutes);
   if (!Number.isInteger(value) || value < 1 || value > 1440) return null;
