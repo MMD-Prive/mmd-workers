@@ -5,6 +5,7 @@ import { acceptedPrices, priceHasEnded } from "../shared/membership-promotions.m
 import { paymentPrices, paymentRenewalApproval } from "./membership-promotions-read.js";
 import { ownerRenewalApprovalId } from "../shared/owner-renewal-approval.mjs";
 import { getPublicMembershipPackage } from "../shared/payment-intelligence.mjs";
+import { isPublicRenewalPrice, publicRenewalPackage } from "../shared/public-renewal.mjs";
 import { hasLegacyLiffSignupRenewalAmount, isLiffSignupSessionId, isPrivateLiffSignupPayment } from "../shared/private-liff-signup-payment.mjs";
 import { verifyConfirmToken } from "./index.js";
 import { modelLinkReplaced } from "../shared/model-link-currency.mjs";
@@ -442,8 +443,8 @@ async function membershipOrderDetails(env, claims) {
   const sid = claims.session_id;
   const publicOrder = /^publicmem_(mmd_member|elite)_[a-f0-9]{24}$/.exec(sid);
   const renewal = /^liffrenew_(standard|premium)_[a-f0-9]{24}$/.exec(sid)?.[1];
-  const ownerRenewal = ownerRenewalApprovalId(sid);
-  if (!publicOrder && !renewal && !ownerRenewal && !isLiffSignupSessionId(sid)) return null;
+  const publicRenewal = publicRenewalPackage(sid), ownerRenewal = ownerRenewalApprovalId(sid);
+  if (!publicOrder && !renewal && !publicRenewal && !ownerRenewal && !isLiffSignupSessionId(sid)) return null;
   if (claims.payment_ref !== await stablePaymentRef(sid, "membership")) return null;
   const order = await findPayment(env, claims.payment_ref, sid);
   if (!order) return null;
@@ -464,6 +465,9 @@ async function membershipOrderDetails(env, claims) {
     if (rule !== `signup_terms_${renewal}`) audience = "renewal";
     prices = await paymentPrices(env);
     expected = acceptedPrices(prices, audience, packageCode);
+  } else if (publicRenewal) {
+    if (publicRenewal !== packageCode || !/^source=line_liff;intent=renew;requested_stage=renewal(?:;|$)/.test(notes)) return null;
+    expected = { has: amount => isPublicRenewalPrice(publicRenewal, amount) };
   } else if (ownerRenewal) {
     // The owner's link shows a way to pay only while its approval is current.
     const approval = await paymentRenewalApproval(env, { sessionId: sid, packageCode });
@@ -480,7 +484,7 @@ async function membershipOrderDetails(env, claims) {
   const payment = customerPaymentDisplay({paymentRecord: order, proofRecord: proof,
     customerAmountDue: amount, claimedPaymentType: stage, paymentRef: claims.payment_ref});
   // A renewal order is saved with these states blank, so that opening it again never resets a paid one.
-  const open = (name, value) => { const state = text(fields[name], 80).toLowerCase(); return state === value || Boolean(renewal) && !state; };
+  const open = (name, value) => { const state = text(fields[name], 80).toLowerCase(); return state === value || Boolean(renewal || publicRenewal) && !state; };
   payment.accepting_payment = open(PAYMENT_FIELDS.paymentStatus, "pending")
     && open(PAYMENT_FIELDS.intentStatus, "pending confirmation")
     && open(PAYMENT_FIELDS.verificationStatus, "pending_review")

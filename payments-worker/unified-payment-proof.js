@@ -1,4 +1,5 @@
 import { receiptPurpose } from "../shared/payment-proof-ops-summary.mjs";
+import { LIFF_RENEWAL_SESSION } from "../shared/public-renewal.mjs";
 import { hasLegacyLiffSignupRenewalAmount, isPrivateLiffSignupPayment } from "../shared/private-liff-signup-payment.mjs";
 import {doubleMomentTestDeadline} from './double-moment-test-access.js';
 import { resolvePersistedShopBrand, SHOP_BRANDS, shopPaymentThreads } from "../shared/shop-brand-context.mjs";
@@ -209,7 +210,7 @@ export async function handleUnifiedPaymentIntent(request, env, downstream) {
       payment_ref: canonicalRef,
       payment_type: canonicalStage,
     });
-    const liffRenewal = canonicalStage === "membership" && /^liffrenew_(standard|premium)_[a-f0-9]{24}$/.test(canonicalSession);
+    const liffRenewal = canonicalStage === "membership" && LIFF_RENEWAL_SESSION.test(canonicalSession);
     return rebuildJson(response, {
       ...data,
       payment_ref: canonicalRef,
