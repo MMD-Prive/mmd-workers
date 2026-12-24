@@ -1,5 +1,6 @@
 import { notifyProtectedRoomChange } from "../shared/hype-protected-room-change.mjs";
 import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMembershipPromotion, isProtectedPrivateMembership, privateRenewalBaseYears, privateRenewalTiming } from "../shared/membership-promotion-policy.mjs";
+import { guardOnePlusOne, withheldRule } from "../shared/care-back-one-plus-one.mjs";
 import { resolveMemberEntitlements } from "../auth-worker/src/member-entitlement-resolver.js";
 import { acceptedPrices } from "../shared/membership-promotions.mjs";
 import { paymentPrices, paymentPromotions } from "./membership-promotions-read.js";
@@ -191,7 +192,8 @@ async function materializeRenewal(env, input) {
   const renewalYears = privateRenewalBaseYears(input.snapshot.package_code);
   if (!renewalYears) return entitlementReview("membership_package_term_review_required");
   const baseExpireAt = addBangkokCalendarYears(new Date(startAt), renewalYears);
-  const promotion = currentPrivateMembershipPromotion({promotions:await paymentPromotions(env),package_code:input.snapshot.package_code,paid_at:input.paid_at,action:"renewal",existing_member:true,prior_expire_at:priorExpiry});
+  const { promotion, withheld } = guardOnePlusOne(currentPrivateMembershipPromotion({promotions:await paymentPromotions(env),package_code:input.snapshot.package_code,paid_at:input.paid_at,action:"renewal",existing_member:true,prior_expire_at:priorExpiry}),
+    { paid_at: input.paid_at, rows, date_joined: member.fields?.["Date Joined"] });
   const expireAt = (applyMembershipPromotion(baseExpireAt, promotion, {start_at:startAt}) || baseExpireAt)?.toISOString() || "";
   if (!expireAt) return entitlementReview("membership_term_invalid");
   const baseRule = `${renewalYears}_year${renewalYears === 1 ? "" : "s"}_from_${timing.active ? "current_expiry" : "verified_payment"}`;
@@ -212,11 +214,11 @@ async function materializeRenewal(env, input) {
     target_package_label: packagePolicy.label,
     start_at: startAt,
     expire_at: expireAt,
-    membership_expiry_rule: promotion ? `${baseRule}_plus_${promotion.code}` : baseRule,
+    membership_expiry_rule: promotion ? `${baseRule}_plus_${promotion.code}` : baseRule + withheldRule(withheld),
     membership_term: membershipTerm,
     source_ref: `payment:${input.payment_ref}`,
     payment_ref: input.payment_ref,
-    notes: `Canonical signed web renewal; owner_policy=${OWNER_POLICY}; amount=${input.snapshot.amount_thb}; price_rule=${timing.expired_less_than_one_year ? "expired_less_than_one_year" : "canonical_catalog_renew_price"}${promotion ? `; promotion=${promotion.code}` : ""}; authority=${AUTHORITY}`,
+    notes: `Canonical signed web renewal; owner_policy=${OWNER_POLICY}; amount=${input.snapshot.amount_thb}; price_rule=${timing.expired_less_than_one_year ? "expired_less_than_one_year" : "canonical_catalog_renew_price"}${promotion ? `; promotion=${promotion.code}` : ""}${withheld ? `; 1+1 withheld=${withheld}` : ""}; authority=${AUTHORITY}`,
   });
 
   const prospective = resolveMemberEntitlements([...rows, { fields }], { now: input.verified_at });
