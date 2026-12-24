@@ -3,6 +3,7 @@ import { matchTherapists } from "./core.mjs";
 import { requireMyMmsApprovedTherapist } from "./my-mms-access-runtime.mjs";
 import { mmsJobPricing } from "./mms-job-pricing.mjs";
 import { computeGoogleEtaMinutes, numericEtaLabel } from "./my-mms-travel-runtime.mjs";
+import { TRAVEL_ORIGIN_TTL_MS, parseTravelOrigin } from "./my-mms-travel-origin.mjs";
 import { evaluateDepartureClaim } from "./my-mms-departure-claim.mjs";
 import { claimDispatchJobWinner } from "./my-mms-dispatch-claim.mjs";
 import { readSharedMmsJob, sharedBookingState, mapMmsReads, mmsReadRecords } from './shared-booking-state.mjs';
@@ -27,6 +28,7 @@ const JOB_RE = /^\/male-massage\/therapists\/api\/app\/jobs\/(mmsjob_[a-f0-9]{24
 const START_RE = /^\/male-massage\/therapists\/api\/app\/jobs\/(mmsjob_[a-f0-9]{24})\/start$/;
 const COMPLETE_RE = /^\/male-massage\/therapists\/api\/app\/jobs\/(mmsjob_[a-f0-9]{24})\/complete$/;
 const DEPART_RE = /^\/male-massage\/therapists\/api\/app\/jobs\/(mmsjob_[a-f0-9]{24})\/depart$/;
+const TRAVEL_ORIGIN_RE = /^\/male-massage\/therapists\/api\/app\/jobs\/(mmsjob_[a-f0-9]{24})\/travel-origin$/;
 
 export class MmsDispatchCoordinator extends DurableObject {
   constructor(ctx, env) {
@@ -58,6 +60,12 @@ export class MmsDispatchCoordinator extends DurableObject {
           action TEXT NOT NULL,
           result_json TEXT NOT NULL,
           created_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS dispatch_travel_origin (
+          therapist_id TEXT PRIMARY KEY,
+          latitude REAL NOT NULL,
+          longitude REAL NOT NULL,
+          captured_at INTEGER NOT NULL
         );
       `);
     });
@@ -184,6 +192,29 @@ export class MmsDispatchCoordinator extends DurableObject {
     return this._remember(requestKey, therapistId, action, { state: to, at: new Date(now).toISOString() }, now);
   }
 
+  // One private GPS fix for pricing the trip. It is replaced on resend and
+  // removed once the price is confirmed or the fix is too old to use.
+  saveTravelOrigin(jobId, therapistId, origin, now) {
+    const job = this._job(jobId);
+    if (!job || job.winner_therapist_id !== therapistId) return { saved: false, code: "NOT_JOB_OWNER" };
+    if (job.state !== "ACCEPTED") return { saved: false, code: "JOB_NOT_ACCEPTED" };
+    this.ctx.storage.sql.exec("DELETE FROM dispatch_travel_origin");
+    this.ctx.storage.sql.exec(
+      "INSERT INTO dispatch_travel_origin (therapist_id, latitude, longitude, captured_at) VALUES (?, ?, ?, ?)",
+      therapistId, origin.latitude, origin.longitude, now,
+    );
+    return { saved: true, captured_at: now };
+  }
+
+  readTravelOrigin(therapistId, now) {
+    this.ctx.storage.sql.exec("DELETE FROM dispatch_travel_origin WHERE captured_at <= ?", now - TRAVEL_ORIGIN_TTL_MS);
+    return this.ctx.storage.sql.exec("SELECT latitude, longitude, captured_at FROM dispatch_travel_origin WHERE therapist_id=?", therapistId).toArray()[0] || null;
+  }
+
+  clearTravelOrigin() {
+    this.ctx.storage.sql.exec("DELETE FROM dispatch_travel_origin");
+  }
+
   claimDeparture(jobId, therapistId, requestKey, now) {
     const job = this._job(jobId);
     const row = this.ctx.storage.sql.exec("SELECT * FROM dispatch_requests WHERE request_key=?", requestKey).toArray()[0];
@@ -268,7 +299,7 @@ export class MmsDispatchCoordinator extends DurableObject {
 
 export function isMyMmsDispatchRequest(pathname = "") {
   const path = normalizePath(pathname);
-  return path === APP_PATHS.offers || path === APP_PATHS.jobs || OFFER_RE.test(path) || ACCEPT_RE.test(path) || DECLINE_RE.test(path) || JOB_RE.test(path) || START_RE.test(path) || COMPLETE_RE.test(path) || DEPART_RE.test(path) || INTERNAL_MATCH_RE.test(path) || INTERNAL_JOB_RE.test(path) || INTERNAL_CANCEL_RE.test(path);
+  return path === APP_PATHS.offers || path === APP_PATHS.jobs || OFFER_RE.test(path) || ACCEPT_RE.test(path) || DECLINE_RE.test(path) || JOB_RE.test(path) || START_RE.test(path) || COMPLETE_RE.test(path) || DEPART_RE.test(path) || TRAVEL_ORIGIN_RE.test(path) || INTERNAL_MATCH_RE.test(path) || INTERNAL_JOB_RE.test(path) || INTERNAL_CANCEL_RE.test(path);
 }
 
 export async function maybeHandleMyMmsDispatch(request, env = {}) {
@@ -434,6 +465,16 @@ export async function maybeHandleMyMmsDispatch(request, env = {}) {
       if (result.state === "COMPLETED") await therapistScheduleStub(env, therapistId).release(completeMatch[1], Date.now());
       await projectJobState(env, completeMatch[1], result);
       return actionJson(completeMatch[1], result, request, env);
+    }
+
+    const originMatch = path.match(TRAVEL_ORIGIN_RE);
+    if (originMatch) {
+      if (request.method !== "POST") return methodNotAllowed(request, env);
+      requireTrustedOrigin(request, env);
+      const origin = parseTravelOrigin(await readJson(request));
+      const saved = await dispatchStub(env, originMatch[1]).saveTravelOrigin(originMatch[1], therapistId, origin, Date.now());
+      if (!saved?.saved) throw saved?.code === "NOT_JOB_OWNER" ? dispatchError(404, "JOB_NOT_FOUND") : dispatchError(409, saved?.code || "TRAVEL_ORIGIN_UNAVAILABLE");
+      return json({ ok: true, data: { saved: true, captured_at: new Date(saved.captured_at).toISOString() } }, 200, request, env);
     }
 
     const departMatch = path.match(DEPART_RE);

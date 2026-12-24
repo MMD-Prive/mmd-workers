@@ -4,17 +4,17 @@ import { customerQuote, maybeHandleMmsQuote, mmsQuoteAmounts, mmsTravelFee } fro
 import { handleMmsMemberReadRequest } from "../src/member-read-runtime.mjs";
 
 const PRE = "mmspre_" + "1".repeat(24), JOB = "mmsjob_" + "a".repeat(24), OWNER = "mmst_fixture";
-const TABLES = { PREBOOKINGS: "tblnSw3MY79MwWONe", JOBS: "tbl0p7UdOH9BjzmFX", THERAPISTS: "tblTC9ZHQa4hAUwLu", SERVICE_ZONES: "tbl6VODlZSC0vJgJD" };
+const TABLES = { PREBOOKINGS: "tblnSw3MY79MwWONe", JOBS: "tbl0p7UdOH9BjzmFX", THERAPISTS: "tblTC9ZHQa4hAUwLu" };
 
-function fixture({ state = "ACCEPTED", jobs = true, courses = [{ name: "Aroma 90", duration_minutes: 90, price_thb: 2500 }], meters = 12340 } = {}) {
+function fixture({ state = "ACCEPTED", jobs = true, courses = [{ name: "Aroma 90", duration_minutes: 90, price_thb: 2500 }], meters = 12340, gps = { latitude: 13.72, longitude: 100.53, captured_at: Date.now() } } = {}) {
   const pre = { id: "recPre", fields: { "Prebooking ID": PRE, "Member Ref": "member_001", "Service Date": "2027-01-05", "Duration Minutes": 90, Status: "Pending Coordination" } };
   const accepted = ["ACCEPTED", "IN_PROGRESS"].includes(state);
-  const job = { id: "recJob", fields: { "Job ID": JOB, "Prebooking ID": PRE, "Accepted Therapist ID": accepted ? OWNER : "" } };
-  const calls = { google: [], patches: [] };
+  const job = { id: "recJob", fields: { "Job ID": JOB, "Prebooking ID": PRE, "Accepted Therapist ID": accepted ? OWNER : "", "Internal Payload JSON": JSON.stringify({ member_ref: "member_001" }) } };
+  const calls = { google: [], patches: [], cleared: 0 };
   const env = {
     AIRTABLE_API_TOKEN: "t", AIRTABLE_BASE_ID: "appsV1ILPRfIjkaYg", GOOGLE_ROUTES_API_KEY: "k",
     ...Object.fromEntries(Object.entries(TABLES).map(([k, v]) => [`AIRTABLE_${k}_TABLE_ID`, v])),
-    MMS_DISPATCH_COORDINATOR: { idFromName: (id) => id, get: () => ({ snapshot: async (id) => ({ job: { job_id: id, state, winner_therapist_id: accepted ? OWNER : null } }) }) },
+    MMS_DISPATCH_COORDINATOR: { idFromName: (id) => id, get: () => ({ snapshot: async (id) => ({ job: { job_id: id, state, winner_therapist_id: accepted ? OWNER : null } }), readTravelOrigin: async (id) => id === OWNER ? gps : null, clearTravelOrigin: async () => { calls.cleared += 1; } }) },
     MMS_PRIVATE_UPLOADS: { get: async () => ({ etag: "e", text: async () => JSON.stringify({ courses, photos: [], public_photo_ids: [] }) }) },
   };
   const fetchImpl = async (input, init = {}) => {
@@ -24,8 +24,7 @@ function fixture({ state = "ACCEPTED", jobs = true, courses = [{ name: "Aroma 90
     if (init.method === "PATCH") { const { fields } = JSON.parse(init.body); calls.patches.push(fields); Object.assign(record.fields, fields); return Response.json(record); }
     if (record === pre) return Response.json({ records: [pre] });
     if (record === job) return Response.json({ records: jobs ? [job] : [] });
-    if (url.pathname.includes(TABLES.THERAPISTS)) return Response.json({ records: [{ id: "recT", fields: { "Therapist ID": OWNER, "Display Name": "Tee", "Base Service Zone": ["recZ"] } }] });
-    return Response.json({ records: [{ id: "recZ", fields: { "Zone Code": "BKK-X", "Province Code": "BKK", "Province TH": "กรุงเทพมหานคร", "Zone Name TH": "สีลม", Active: true } }] });
+    return Response.json({ records: [{ id: "recT", fields: { "Therapist ID": OWNER, "Display Name": "Tee" } }] });
   };
   return { env, pre, job, calls, fetchImpl };
 }
@@ -57,14 +56,21 @@ test("a preview is never stored or shown to the customer; only a confirmed quote
   await using(f, async () => {
     const preview = await call(f, { action: "preview", ...pick, destination: "คอนโดลับ 99" });
     assert.equal(preview.status, 200); assert.equal(preview.data.quote.amounts.total_thb, 2808);
-    assert.equal(f.calls.google[0].origin.address, "สีลม กรุงเทพมหานคร");
+    assert.deepEqual(f.calls.google[0].origin, { location: { latLng: { latitude: 13.72, longitude: 100.53 } } });
     assert.equal(f.calls.patches.length, 0);
     assert.equal("quote" in await read(f), false);
 
     const saved = await call(f, { action: "confirm", ...pick, destination: "คอนโดลับ 99", expected_version: 0, expected_total_thb: 2808 });
     assert.equal(saved.status, 200);
     assert.equal(f.job.fields["Exact Address Private"], "คอนโดลับ 99");
-    assert.doesNotMatch(f.pre.fields["Quote JSON"], /คอนโดลับ/);
+    assert.doesNotMatch(f.pre.fields["Quote JSON"], /คอนโดลับ|13\.72|100\.53/);
+    assert.equal(f.calls.cleared, 1);
+    assert.doesNotMatch(JSON.stringify([preview, saved, await call(f)]), /13\.72|100\.53/);
+    // 30/70 applies to course and travel together: 2,808 -> 842.40 / 1,965.60.
+    assert.deepEqual(saved.data.quote.split, { mms_share_thb: 842.4, therapist_share_thb: 1965.6 });
+    assert.equal(f.job.fields["Therapist Payout THB"], 1965.6);
+    const payload = JSON.parse(f.job.fields["Internal Payload JSON"]);
+    assert.equal(payload.member_ref, "member_001"); assert.equal(payload.pricing.travel_amount_thb, 308);
     const seen = await read(f);
     assert.equal(seen.quote.total_thb, 2808); assert.equal(seen.quote.deposit_thb, 1404);
     assert.doesNotMatch(JSON.stringify(seen), /คอนโดลับ|mmst_|share/);
@@ -94,6 +100,8 @@ test("no price before acceptance, without an address, or when the route is unkno
     [{ state: "OFFERED" }, { distance_km: 1 }, "THERAPIST_NOT_ACCEPTED"],
     [{ state: "IN_PROGRESS" }, { distance_km: 1 }, "MMS_JOB_NOT_QUOTABLE"],
     [{}, {}, "QUOTE_DESTINATION_REQUIRED"],
+    [{ gps: null }, { destination: "x" }, "QUOTE_GPS_REQUIRED"],
+    [{}, { destination: "x", origin: "typed place" }, "QUOTE_FIELDS_INVALID"],
     [{ meters: 0 }, { destination: "x" }, "GOOGLE_DISTANCE_UNAVAILABLE"],
   ]) {
     const f = fixture(options);

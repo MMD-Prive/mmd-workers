@@ -45,10 +45,10 @@ export async function computeGoogleEtaMinutes({ latitude, longitude, destination
   }
 }
 
-/** One-way driving distance between two addresses. Neither address is logged or returned. */
-export async function computeGoogleDistanceMeters({ origin, destination, apiKey, fetchImpl = fetch }) {
-  const from = safeText(origin, 500), to = safeText(destination, 2000), key = String(apiKey || "").trim();
-  if (!from) throw travelError(409, "TRAVEL_ORIGIN_UNAVAILABLE");
+/** One-way driving distance from a GPS fix to an address. Neither is logged or returned. */
+export async function computeGoogleDistanceMeters({ latitude, longitude, destination, apiKey, fetchImpl = fetch }) {
+  const to = safeText(destination, 2000), key = String(apiKey || "").trim();
+  if (![latitude, longitude].every(Number.isFinite)) throw travelError(409, "TRAVEL_ORIGIN_UNAVAILABLE");
   if (!to) throw travelError(409, "TRAVEL_DESTINATION_UNAVAILABLE");
   if (!key) throw travelError(503, "GOOGLE_ROUTES_NOT_CONFIGURED");
   let response, payload;
@@ -58,7 +58,7 @@ export async function computeGoogleDistanceMeters({ origin, destination, apiKey,
       signal: AbortSignal.timeout(8_000),
       headers: { "content-type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": "routes.distanceMeters" },
       // Traffic is ignored so the same trip is priced the same way at any hour.
-      body: JSON.stringify({ origin: { address: from }, destination: { address: to }, travelMode: "DRIVE", routingPreference: "TRAFFIC_UNAWARE", regionCode: "TH", languageCode: "th" }),
+      body: JSON.stringify({ origin: { location: { latLng: { latitude, longitude } } }, destination: { address: to }, travelMode: "DRIVE", routingPreference: "TRAFFIC_UNAWARE", regionCode: "TH", languageCode: "th" }),
     });
     payload = await response.json().catch(() => null);
   } catch (error) {

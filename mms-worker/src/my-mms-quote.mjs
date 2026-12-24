@@ -4,7 +4,6 @@ import { mmsJobPricing } from "./mms-job-pricing.mjs";
 import { mmsReadRecords, readSharedMmsJob } from "./shared-booking-state.mjs";
 import { computeGoogleDistanceMeters } from "./my-mms-travel-runtime.mjs";
 import { readTherapistCourses } from "./therapist-profile-runtime.mjs";
-import { linkedServiceZoneCodes, loadMmsServiceZoneIndex } from "./service-zones-runtime.mjs";
 
 export const MMS_QUOTE_SCHEMA = "mms_booking_quote_v1";
 export const MMS_QUOTE_POLICY = Object.freeze({
@@ -92,12 +91,11 @@ async function readContext(env, prebookingId) {
   if (shared.state !== "ACCEPTED") return { ...base, blocker: shared.owner ? "MMS_JOB_NOT_QUOTABLE" : "THERAPIST_NOT_ACCEPTED" };
   const [therapist] = await mmsReadRecords(env, "THERAPISTS", `{Therapist ID}='${shared.owner}'`);
   if (!therapist) throw quoteError(503, "THERAPIST_UNAVAILABLE");
-  const [courses, zones] = await Promise.all([readTherapistCourses(shared.owner, env), loadMmsServiceZoneIndex(env)]);
-  const zone = zones.byCode.get(linkedServiceZoneCodes(therapist.fields?.["Base Service Zone"], zones)[0]);
+  const coordinator = env.MMS_DISPATCH_COORDINATOR.get(env.MMS_DISPATCH_COORDINATOR.idFromName(jobs[0].fields["Job ID"]));
+  const [courses, gps] = await Promise.all([readTherapistCourses(shared.owner, env), coordinator.readTravelOrigin(shared.owner, Date.now())]);
   return {
-    ...base, job: jobs[0], therapistId: shared.owner, courses,
+    ...base, job: jobs[0], coordinator, gps, therapistId: shared.owner, courses,
     therapistName: clean(therapist.fields?.["Display Name"], 120),
-    defaultOrigin: zone ? [zone.label_th, zone.province_label_th].filter(Boolean).join(" ") : "",
     destination: clean(shared.record.fields?.["Exact Address Private"], 2000),
   };
 }
@@ -110,7 +108,8 @@ function contextView(context) {
     policy: MMS_QUOTE_POLICY,
     booked_duration_minutes: duration,
     therapist: context.therapistId ? { id: context.therapistId, display_name: context.therapistName } : null,
-    origin: context.defaultOrigin || "",
+    // Only the time is shown. Coordinates never leave mms-worker except to Google Routes.
+    gps_captured_at: context.gps ? new Date(context.gps.captured_at).toISOString() : null,
     destination: context.destination || "",
     courses: (context.courses || []).map((course, index) => ({
       ...course, index, duration_matches: course.duration_minutes === duration,
@@ -130,12 +129,11 @@ async function buildQuote(env, context, body) {
   let distanceKm, source = "owner_entered";
   if (body.distance_km !== undefined) distanceKm = body.distance_km;
   else {
-    const origin = clean(body.origin, 500) || context.defaultOrigin;
     const destination = clean(body.destination, 2000) || context.destination;
-    if (!origin) throw quoteError(409, "QUOTE_ORIGIN_REQUIRED");
+    if (!context.gps) throw quoteError(409, "QUOTE_GPS_REQUIRED");
     if (!destination) throw quoteError(409, "QUOTE_DESTINATION_REQUIRED");
-    distanceKm = await computeGoogleDistanceMeters({ origin, destination, apiKey: env.GOOGLE_ROUTES_API_KEY }) / 1000;
-    source = "google_routes";
+    distanceKm = await computeGoogleDistanceMeters({ latitude: context.gps.latitude, longitude: context.gps.longitude, destination, apiKey: env.GOOGLE_ROUTES_API_KEY }) / 1000;
+    source = "therapist_gps";
   }
   return {
     schema: MMS_QUOTE_SCHEMA, version: (context.current?.version || 0) + 1, therapist_id: context.therapistId,
@@ -151,16 +149,26 @@ async function confirmQuote(env, context, body, draft) {
   const quote = { ...draft, confirmed_at: now };
   const destination = clean(body.destination, 2000);
   // The address stays in its existing private Job field and is not copied into the quote.
-  if (destination && destination !== context.destination) await patch(env, "JOBS", context.job.id, { "Exact Address Private": destination, "Updated At": now });
+  const pricing = mmsJobPricing(quote.amounts.course_thb, quote.amounts.travel.fee_thb);
+  // Course and travel are both split 30/70; the Therapist sees this agreed share in the work app.
+  await patch(env, "JOBS", context.job.id, {
+    ...(destination ? { "Exact Address Private": destination } : {}),
+    "Therapist Payout THB": pricing.therapist_share_thb,
+    "Internal Payload JSON": JSON.stringify({ ...privatePayload(context.job), pricing }),
+    "Updated At": now,
+  });
   await patch(env, "PREBOOKINGS", context.prebooking.id, {
     [FIELDS.json]: JSON.stringify(quote), [FIELDS.status]: "Confirmed", [FIELDS.version]: quote.version, [FIELDS.at]: now, "Updated At": now,
   });
-  return { ...quote, split: splitView(quote) };
+  await context.coordinator.clearTravelOrigin().catch(() => {}); // expires by itself if this fails
+  return { ...quote, split: { mms_share_thb: pricing.mms_share_thb, therapist_share_thb: pricing.therapist_share_thb } };
 }
 
-function splitView(quote) {
-  const p = mmsJobPricing(quote.amounts.course_thb, quote.amounts.travel.fee_thb);
-  return { mms_share_thb: p.mms_share_thb, therapist_share_thb: p.therapist_share_thb };
+function privatePayload(job) {
+  const raw = job.fields?.["Internal Payload JSON"];
+  if (!raw) return {};
+  try { const value = JSON.parse(raw); if (value && typeof value === "object" && !Array.isArray(value)) return value; } catch { /* refused below */ }
+  throw quoteError(409, "MMS_JOB_PAYLOAD_INVALID");
 }
 
 function storedQuote(fields = {}) {
@@ -184,7 +192,7 @@ async function readBody(request) {
   if (raw.length > 8192) throw quoteError(413, "JSON_TOO_LARGE");
   let body;
   try { body = JSON.parse(raw); } catch { throw quoteError(400, "JSON_INVALID"); }
-  const allowed = new Set(["action", "course_index", "course_name", "origin", "destination", "distance_km", "expected_version", "expected_total_thb"]);
+  const allowed = new Set(["action", "course_index", "course_name", "destination", "distance_km", "expected_version", "expected_total_thb"]);
   if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some((key) => !allowed.has(key))) throw quoteError(400, "QUOTE_FIELDS_INVALID");
   if (!["preview", "confirm"].includes(body.action)) throw quoteError(400, "QUOTE_ACTION_INVALID");
   if (!Number.isInteger(body.course_index) || body.course_index < 0) throw quoteError(400, "QUOTE_COURSE_INVALID");

@@ -333,6 +333,10 @@ export function therapistClient() {
     SERVICE_ZONE_NOT_ACTIVE: "มีเขตที่ปิดใช้งานหรือยังยืนยันไม่ได้ครับ กรุณาตรวจเขตบริการอีกครั้ง",
     SERVICE_ZONES_INVALID: "เลือกเขตหลักให้อยู่ในเขตบริการด้วยครับ",
     EXPIRED: "งานหมดเวลารับแล้วครับ", TAKEN: "งานนี้มีคนรับแล้วครับ",
+    GPS_DENIED: "ยังไม่ได้อนุญาตตำแหน่งครับ เปิดสิทธิ์ตำแหน่งให้ LINE หรือเบราว์เซอร์ แล้วกดส่ง GPS อีกครั้ง",
+    GPS_UNAVAILABLE: "ยังรับตำแหน่งไม่ได้ครับ เปิด GPS แล้วลองในที่โล่งอีกครั้ง",
+    TRAVEL_LOCATION_INACCURATE: "GPS ยังไม่แม่นพอครับ เปิดตำแหน่งแบบละเอียดแล้วลองอีกครั้ง",
+    TRAVEL_LOCATION_INVALID: "ตำแหน่งที่ได้รับใช้ไม่ได้ครับ ลองส่ง GPS อีกครั้ง",
     INVALID_JOB_TRANSITION: "สถานะงานเปลี่ยนไปแล้วครับ กดรีเฟรชเพื่อตรวจอีกครั้ง",
   };
   function notice(text, error = false) { $("notice").textContent = text; $("notice").className = error ? "error" : ""; if (document.querySelector("main").dataset.login === "true") $("retry").hidden = !error; }
@@ -445,7 +449,7 @@ export function therapistClient() {
       const money = (v) => Number(v).toLocaleString("th-TH", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
       panel.append(node("p", "ค่าคอร์ส " + money(q.course_amount_thb) + " + ค่าเดินทาง " + money(q.travel_amount_thb) + " = ยอดเต็ม " + money(q.full_amount_thb) + " บาท"), node("p", "MMS 30%: " + money(q.mms_share_thb) + " · ส่วนของคุณ 70%: " + money(q.therapist_share_thb) + " บาท"), node("p", "ยอดส่วนแบ่งตามงาน ยังไม่ใช่การยืนยันว่าจ่ายแล้วครับ", "muted"));
     }
-    for (const [label, value] of [["ส่วนแบ่งของคุณ", item.payoutLabel || "รอพี่เปอร์สรุป"], ["การเดินทาง", item.travelLabel], ["หมายเหตุ", item.noteLabel || item.payoutNote]]) if (value) panel.append(node("p", label + ": " + value, "address"));
+    for (const [label, value] of [["ส่วนแบ่งของคุณ", item.payoutLabel || "70% ของค่าคอร์สและค่าเดินทาง · พี่เปอร์สรุปยอดหลังรับงาน"], ["การเดินทาง", item.travelLabel], ["หมายเหตุ", item.noteLabel || item.payoutNote]]) if (value) panel.append(node("p", label + ": " + value, "address"));
     if (item.disclosure?.locationUnlocked) {
       panel.append(node("p", item.disclosure.addressLabel, "address"));
       for (const value of [item.disclosure.customerDisplayLabel, item.disclosure.contactLabel]) if (value) panel.append(node("p", value));
@@ -454,22 +458,30 @@ export function therapistClient() {
     if (lane === "offers" && item.state === "OFFERED") {
       const expiry = Date.parse(item.expiresAt);
       const inTime = Number.isFinite(expiry) && expiry > Date.now();
-      const canAccept = inTime && Boolean(item.payoutLabel) && access?.can_open === true && access?.matching_enabled === true && Array.isArray(access?.verified_skills) && access.verified_skills.length > 0;
-      panel.append(node("p", !inTime ? "งานหมดเวลารับ หรือยังตรวจเวลาไม่ได้ครับ" : !item.payoutLabel ? "รอพี่เปอร์สรุปส่วนแบ่งก่อนตอบรับครับ" : "ตอบรับก่อน " + new Date(expiry).toLocaleTimeString("th-TH", { timeZone: "Asia/Bangkok" })));
+      const canAccept = inTime && access?.can_open === true && access?.matching_enabled === true && Array.isArray(access?.verified_skills) && access.verified_skills.length > 0;
+      panel.append(node("p", !inTime ? "งานหมดเวลารับ หรือยังตรวจเวลาไม่ได้ครับ" : "ตอบรับก่อน " + new Date(expiry).toLocaleTimeString("th-TH", { timeZone: "Asia/Bangkok" })));
       const accept = button("รับงานนี้", () => act(id, "accept", "offers", "ACCEPTED")); accept.disabled = !canAccept; panel.append(accept);
       const decline = button("ไม่สะดวก", () => act(id, "decline", "offers", "DECLINED"), true); decline.disabled = !inTime; panel.append(decline);
     }
+    if (lane === "jobs" && item.state === "ACCEPTED" && !item.pricing) panel.append(node("p", "กดส่ง GPS จากจุดที่คุณจะออกเดินทาง MMS ใช้คิดค่าเดินทางของงานนี้เท่านั้น ลูกค้าไม่เห็นตำแหน่งคุณ และระบบลบเมื่อสรุปราคาหรือครบ 2 ชั่วโมงครับ"), button("ส่ง GPS เพื่อคิดค่าเดินทาง", () => sendTravelOrigin(id)));
     if (lane === "jobs" && item.state === "ACCEPTED") panel.append(button("เริ่มให้บริการ", () => act(id, "start", "jobs", "IN_PROGRESS")));
     if (lane === "jobs" && item.state === "IN_PROGRESS") panel.append(button("ยืนยันจบงาน", async () => { if (window.confirm("ให้บริการเสร็จแล้ว ยืนยันจบงานนี้ครับ?")) await act(id, "complete", "jobs", "COMPLETED"); }));
     if (item.state === "COMPLETED") panel.append(node("p", "จบงานแล้ว · สถานะการจ่ายส่วนแบ่งยังต้องตรวจจาก MMS ครับ", "muted"));
     panel.scrollIntoView({ behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" });
+  }
+  async function sendTravelOrigin(id) {
+    const fail = (code) => Object.assign(new Error(code), { code });
+    if (!navigator.geolocation) throw fail("GPS_UNAVAILABLE");
+    const { coords } = await new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, (e) => reject(fail(e.code === 1 ? "GPS_DENIED" : "GPS_UNAVAILABLE")), { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }));
+    await api(A + "/jobs/" + id + "/travel-origin", json("POST", { latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy }));
+    notice("ส่ง GPS แล้ว รอพี่เปอร์สรุปราคาครับ");
   }
   async function act(id, action, lane, expected) {
     const key = id + ":" + action;
     if (!actionKeys.has(key)) actionKeys.set(key, crypto.randomUUID());
     const data = await api(A + "/" + lane + "/" + id + "/" + action, json("POST", { requestKey: actionKeys.get(key) }));
     if (data.state !== expected) { const e = new Error("STATE_CHANGED"); e.code = "INVALID_JOB_TRANSITION"; throw e; }
-    actionKeys.delete(key); await refresh(); notice(stateLabel(data.state) + "ครับ");
+    actionKeys.delete(key); await refresh(); if (action === "accept") await detail(id, "jobs"); notice(stateLabel(data.state) + "ครับ");
   }
   function showProfileSection(name, focus = false) {
     if (!["info", "courses", "zones"].includes(name)) return;

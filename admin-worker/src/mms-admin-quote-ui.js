@@ -11,7 +11,7 @@ function quoteClient() {
     QUOTE_LOCKED: "ออกรายการชำระแล้ว ต้องยกเลิกรายการเดิมก่อนแก้ราคา",
     QUOTE_COURSE_PRICE_OUT_OF_RANGE: "ราคาคอร์สต้องอยู่ระหว่าง 2,000–5,000 บาท ให้ Therapist แก้ใน My Therapist ก่อน",
     QUOTE_COURSE_CHANGED: "รายการคอร์สเพิ่งเปลี่ยน เปิดใหม่แล้วเลือกอีกครั้ง",
-    QUOTE_ORIGIN_REQUIRED: "ใส่ต้นทางของ Therapist ก่อน",
+    QUOTE_GPS_REQUIRED: "ยังไม่มี GPS ล่าสุดของ Therapist ให้เขากดส่ง GPS ในหน้างาน หรือใส่ระยะทางเอง",
     QUOTE_DESTINATION_REQUIRED: "ใส่ที่อยู่ลูกค้าก่อน",
     QUOTE_DISTANCE_INVALID: "ระยะทางต้องอยู่ระหว่าง 0–300 กม.",
     QUOTE_TOTAL_CHANGED: "ยอดเปลี่ยนจากที่แสดงไว้ คำนวณใหม่ก่อนยืนยัน",
@@ -44,17 +44,17 @@ function quoteClient() {
     data.courses.forEach(function (c) {
       var o = new Option(c.name + " · " + c.duration_minutes + " นาที · " + baht(c.price_thb) + (c.price_in_range ? "" : " (ราคานอกช่วง)"), String(c.index)); o.disabled = !c.price_in_range; course.append(o);
     });
-    var origin = el("input"); origin.value = data.origin; var dest = el("textarea"); dest.rows = 2; dest.value = data.destination;
+    var gps = el("p", data.gps_captured_at ? "notice" : "notice warn", data.gps_captured_at ? "ได้รับ GPS ของ Therapist แล้ว เมื่อ " + new Date(data.gps_captured_at).toLocaleTimeString("th-TH", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit" }) + " น." : "รอ Therapist กดส่ง GPS ในหน้างาน"); var dest = el("textarea"); dest.rows = 2; dest.value = data.destination;
     var km = el("input"); km.type = "number"; km.min = "0"; km.max = "300"; km.step = "0.1"; km.placeholder = "เว้นว่างเพื่อให้ระบบคำนวณ";
-    var grid = el("div", "editor-grid"); grid.append(field("คอร์สของ " + (data.therapist.display_name || "Therapist"), course), field("ต้นทางของ Therapist", origin), field("ที่อยู่ลูกค้า", dest), field("ระยะทาง (กม.) ถ้าต้องการใส่เอง", km));
+    var grid = el("div", "editor-grid"); grid.append(field("คอร์สของ " + (data.therapist.display_name || "Therapist"), course), field("ที่อยู่ลูกค้า", dest), field("ระยะทาง (กม.) ถ้าต้องการใส่เอง", km));
     var warn = el("p", "field-help"), result = el("div"), notice = el("p", "notice"); notice.hidden = true; notice.setAttribute("role", "status");
     var calc = el("button", "btn", "คำนวณราคา"), confirm = el("button", "btn approve", "ยืนยันราคา"); calc.type = confirm.type = "button"; confirm.hidden = true;
-    var actions = el("div", "actions"); actions.append(calc, confirm); body.append(grid, warn, actions, result, notice);
+    var actions = el("div", "actions"); actions.append(calc, confirm); body.append(gps, grid, warn, actions, result, notice);
     var shown = null;
     function say(text, bad) { notice.hidden = !text; notice.className = bad ? "notice error" : "notice"; notice.textContent = text || ""; }
     function reset() { shown = null; confirm.hidden = true; result.replaceChildren(); say(""); }
-    function input(action) { var c = data.courses[Number(course.value)]; var out = { action: action, course_index: c.index, course_name: c.name, origin: origin.value, destination: dest.value }; if (km.value !== "") out.distance_km = Number(km.value); return out; }
-    [origin, dest, km].forEach(function (n) { n.addEventListener("input", reset); });
+    function input(action) { var c = data.courses[Number(course.value)]; var out = { action: action, course_index: c.index, course_name: c.name, destination: dest.value }; if (km.value !== "") out.distance_km = Number(km.value); return out; }
+    [dest, km].forEach(function (n) { n.addEventListener("input", reset); });
     course.addEventListener("change", function () { reset(); var c = course.value === "" ? null : data.courses[Number(course.value)]; warn.textContent = c && !c.duration_matches ? "ลูกค้าขอไว้ " + data.booked_duration_minutes + " นาที แต่คอร์สนี้ " + c.duration_minutes + " นาที ตกลงกับลูกค้าก่อนยืนยัน" : ""; });
     async function run(button, work) { calc.disabled = confirm.disabled = true; try { await work(); } catch (e) { say(e.message, true); } finally { calc.disabled = confirm.disabled = false; } }
     calc.addEventListener("click", function () { if (course.value === "") return say("เลือกคอร์สก่อน", true); run(calc, async function () { reset(); var out = await api(id, input("preview")); shown = out.quote; result.replaceChildren(summary(shown)); confirm.hidden = false; }); });
