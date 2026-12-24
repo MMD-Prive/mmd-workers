@@ -1,18 +1,28 @@
-import { isProtectedPrivateMembership } from "../../shared/membership-promotion-policy.mjs";
 import { notifyProtectedRoomChange } from "../../shared/hype-protected-room-change.mjs";
 import { isOwnerActor } from "./owner-my-mmd-recovery-diagnostic.js";
 import { MEMBERSHIP_CORRECTION_HTML } from "./owner-membership-correction-page.js";
 
-// Owner page to correct the level and last day of a Standard or Premium member, or to add an
-// earlier customer as a member, without opening Airtable. It keeps the Members row and the
+// Owner page to set which level a member holds and until which day, or to add an earlier
+// customer as a member, without opening Airtable. An approved payment writes the same rights row. It keeps the Members row and the
 // Member Entitlements row in step and stores the values from before each change.
 export const MEMBERSHIP_CORRECTION_PATH = "/internal/admin/work/membership";
 const MEMBERS = "tblgWc5VRon5o8Mhk", ENTITLEMENTS = "tblNImdF9PKAxhXGi", CLIENTS = "tblVv58TCbwh5j1fS";
 const HISTORY = "membership-corrections/v1/", DAY = 86400000, BANGKOK = 7 * 3600000, GRACE_DAYS = 14;
+// Lowest first. Only values that already exist as choices in the two tables: Public levels have no
+// tier or package choice and are named by their label, SVIP is named by its capability.
 const LEVELS = Object.freeze({
-  standard: { label: "Standard", capability: "private_standard" },
-  premium: { label: "Premium", capability: "private_premium" },
+  mmd_member: { label: "MMD Member", capability: "public_member", entitlement: "public" },
+  elite: { label: "Elite Membership", capability: "public_member", entitlement: "public" },
+  standard: { label: "Standard", tier: "Standard", capability: "private_standard", entitlement: "standard_basic", package: "standard" },
+  premium: { label: "Premium", tier: "Premium", capability: "private_premium", entitlement: "premium", package: "premium" },
+  vip: { label: "VIP", tier: "VIP", capability: "vip", entitlement: "vip", package: "vip" },
+  svip: { label: "SVIP", tier: "SVIP", capability: "svip" },
+  black_card: { label: "Black Card", tier: "Black Card", capability: "black_card", entitlement: "black_card", package: "black_card" },
 });
+const RANK = Object.keys(LEVELS), rank = level => RANK.indexOf(level);
+const ALIASES = { blackcard: "black_card", private_standard: "standard", standard_private: "standard", standard_basic: "standard",
+  private_premium: "premium", premium_private: "premium", elite_membership: "elite", public_elite: "elite" };
+const levelCode = value => { const name = code(value), level = ALIASES[name] || name; return LEVELS[level] ? level : ""; };
 const STOPPED = new Set(["blocked", "suspended", "revoked"]);
 const LINE = /^U[0-9a-f]{32}$/i, MEMBER_ID = /^[A-Za-z0-9_-]{1,128}$/, RECORD = /^rec[A-Za-z0-9]{6,32}$/, DATE = /^\d{4}-\d\d-\d\d$/;
 
@@ -54,11 +64,16 @@ const patch = (env, table, id, fields) => airtable(env, table, "/" + encodeURICo
 
 const clientName = f => text(f["Client Name (Display)"]) || text(f["Client Name"]);
 const clientLinked = f => ["Members", "Member", "member", "MMD Members", "MMD Member ID"].some(name => links(f[name]).length);
-const protectedName = value => /(?:^|[^a-z])S?VIP(?![a-z])|black\s*card/i.test(value);
+const nameLevel = value => /black\s*card/i.test(value) ? "black_card" : (value.match(/(?:^|[^a-z])(S?VIP)(?![a-z])/i)?.[1] || "").toLowerCase();
 const stopped = f => [f.member_lifecycle_status, f.member_status, f.access_status, f["Membership Status"]].some(value => STOPPED.has(code(value)));
-const levelOf = f => ["standard", "premium"].find(level => [f.package_code, f.capability, f.entitlement_level].some(value =>
-  [level, "private_" + level, level + "_private"].includes(code(value)))) || "";
-const isProtected = f => [f["Membership Tier"], f.tier, f.package_code, f.capability, f.entitlement_level, f.relationship_tier].some(isProtectedPrivateMembership);
+// The capability decides, as it does in the membership resolver. Red Card and Guest Pass are not levels here.
+function levelOf(f) {
+  if (code(f.capability) === "public_member" || (!code(f.capability) && code(f.entitlement_level) === "public"))
+    return [f.package_code, f.target_package_label].some(value => levelCode(value) === "elite") ? "elite" : "mmd_member";
+  if (code(f.capability)) return levelCode(f.capability);
+  return levelCode(f.entitlement_level) || levelCode(f.package_code);
+}
+const sourceOf = f => text(f.payment_ref) ? "payment" : /^owner-correction:/.test(text(f.source_ref)) ? "owner" : "";
 
 async function entitlementRows(env, memberId, lineUserId) {
   const terms = [MEMBER_ID.test(memberId) && `{member_id}=${quote(memberId)}`, LINE.test(lineUserId) && `{line_user_id}=${quote(lineUserId)}`].filter(Boolean);
@@ -73,7 +88,6 @@ async function fingerprint(value) {
 // Why this member cannot be changed here, or "" when the owner may.
 function memberProblem(f, rows, sameLine) {
   if (!MEMBER_ID.test(text(f.member_id))) return "member_id_missing";
-  if (isProtected(f) || rows.some(row => isProtected(row.fields || {}))) return "protected_member";
   if (stopped(f) || rows.some(row => stopped(row.fields || {}))) return "member_blocked";
   if (sameLine > 1) return "duplicate_member";
   if (rows.length >= 100) return "too_many_rights";
@@ -84,26 +98,30 @@ async function memberState(env, record, now) {
   const f = record.fields || {}, memberId = text(f.member_id), lineUserId = text(f.line_id);
   const [rows, same] = await Promise.all([entitlementRows(env, memberId, lineUserId),
     LINE.test(lineUserId) ? list(env, tables(env).members, `{line_id}=${quote(lineUserId)}`, 2) : [record]]);
-  const rights = rows.map(row => ({ id: row.id, level: levelOf(row.fields || {}), expire_at: text(row.fields?.expire_at), start_at: text(row.fields?.start_at) }))
+  const rights = rows.map(row => ({ id: row.id, level: levelOf(row.fields || {}), expire_at: text(row.fields?.expire_at), start_at: text(row.fields?.start_at),
+    grace_until: text(row.fields?.grace_until), source: sourceOf(row.fields || {}) }))
     .filter(row => row.level).sort((a, b) => (Date.parse(b.expire_at) || 0) - (Date.parse(a.expire_at) || 0));
-  const held = rights.filter(row => !(Date.parse(row.expire_at) + GRACE_DAYS * DAY <= now)); // No date means no end.
-  const best = held.find(row => row.level === "premium") || held[0] || rights[0];
-  const tier = code(f["Membership Tier"]), day = dayOf(f["Membership Expiry"]);
+  const held = rights.filter(row => !((Date.parse(row.grace_until) || Date.parse(row.expire_at) + GRACE_DAYS * DAY) <= now)); // No date means no end.
+  const best = [...held].sort((a, b) => rank(b.level) - rank(a.level))[0] || rights[0];
+  // The Members table cannot name a Public level, so an empty tier agrees with one.
+  const written = levelCode(f["Membership Tier"]) || code(f["Membership Tier"]);
+  const tier = written || (best && !LEVELS[best.level].tier ? best.level : ""), day = dayOf(f["Membership Expiry"]);
   return { record, rows, rights, held, problem: memberProblem(f, rows, same.length),
     view: { kind: "member", id: record.id, name: text(f["Full Name"]) || "สมาชิก MMD", member_id: memberId,
       line: LINE.test(lineUserId) ? "…" + lineUserId.slice(-6) : "", level: tier, last_day: day, status: text(f["Membership Status"]),
-      right_level: best?.level || "", right_last_day: best ? dayOf(best.expire_at) : "",
+      right_level: best?.level || "", right_last_day: best ? dayOf(best.expire_at) : "", right_source: best?.source || "",
+      top_level: [...held].sort((a, b) => rank(b.level) - rank(a.level))[0]?.level || "",
       matches: Boolean(best) && best.level === tier && dayOf(best.expire_at) === day, problem: memberProblem(f, rows, same.length),
       seen: await fingerprint([record.id, tier, day, text(f["Membership Status"]), rights]) } };
 }
 
 function clientProblem(f) {
   if (!LINE.test(text(f.line_user_id))) return "client_line_missing";
-  if (protectedName(clientName(f))) return "protected_member";
   return clientLinked(f) ? "client_already_linked" : "";
 }
 const clientView = async record => ({ kind: "client", id: record.id, name: clientName(record.fields || {}) || "ไม่มีชื่อ",
   line: LINE.test(text(record.fields?.line_user_id)) ? "…" + text(record.fields.line_user_id).slice(-6) : "",
+  named_level: nameLevel(clientName(record.fields || {})),
   problem: clientProblem(record.fields || {}), seen: await fingerprint([record.id, text(record.fields?.line_user_id)]) });
 
 async function search(env, query, now) {
@@ -131,7 +149,7 @@ function checkedCommand(command, now) {
   if (!LEVELS[level]) stop("level_invalid", 400);
   if (!realDate(date) || date < "2019-01-01" || date > today(now + 6 * 366 * DAY)) stop("last_day_invalid", 400);
   if (reason.length < 3) stop("reason_required", 400);
-  return { id: text(command.id), kind: command.kind, seen: text(command.seen), level, date, reason, joined: text(command.joined) };
+  return { id: text(command.id), kind: command.kind, seen: text(command.seen), level, date, reason, joined: text(command.joined), lower: command.lower === true };
 }
 
 async function newMember(env, input, now) {
@@ -160,14 +178,16 @@ async function newMember(env, input, now) {
     ...(contact ? { "Contact Email": contact } : {}), Clients: [client.id] } };
 }
 
-// Which rights row carries the change. Never leaves another row that outlives the new date.
-function rightsPlan(state, input, now) {
-  if (input.level === "standard" && state.held.some(row => row.level === "premium")) stop("downgrade_not_supported");
+// Which rights row carries the change, and which higher rights end because the owner chose a lower
+// level. Never leaves another row of the same level that outlives the new date.
+function rightsPlan(state, input) {
+  const higher = state.held.filter(row => rank(row.level) > rank(input.level));
+  if (higher.length && !input.lower) stop("lower_level_unconfirmed");
   const own = state.rights.filter(row => row.level === input.level), end = Date.parse(endOf(input.date));
   const [latest, ...others] = own;
   if (others.some(row => !(Date.parse(row.expire_at) <= end))) stop("several_rights_rows");
   if (latest && Date.parse(latest.start_at) >= end) stop("last_day_before_start");
-  return latest || null;
+  return { target: latest || null, higher };
 }
 
 async function correct(env, bucket, command, actor, now) {
@@ -185,10 +205,10 @@ async function correct(env, bucket, command, actor, now) {
     if (state.view.seen !== input.seen) stop("member_changed_reload");
     clientId = links(member.fields.Clients).length === 1 ? links(member.fields.Clients)[0] : "";
   }
-  const target = rightsPlan(state, input, now), level = LEVELS[input.level];
+  const { target, higher } = rightsPlan(state, input), level = LEVELS[input.level];
   const memberId = text(member.fields.member_id), lineUserId = text(member.fields.line_id);
   const entry = { at: new Date(now).toISOString(), by: text(actor.id).slice(0, 120), member_id: memberId, created, reason: input.reason,
-    before: created ? null : { level: state.view.level, last_day: state.view.last_day, status: state.view.status, right: target },
+    before: created ? null : { level: state.view.level, last_day: state.view.last_day, status: state.view.status, right: target, ended: higher },
     after: { level: input.level, last_day: input.date } };
   const key = `${HISTORY}${memberId}/${entry.at.replace(/[:.]/g, "-")}.json`;
   const record = done => bucket.put(key, JSON.stringify({ ...entry, done }), { httpMetadata: { contentType: "application/json" } });
@@ -201,7 +221,8 @@ async function correct(env, bucket, command, actor, now) {
     if (!RECORD.test(member.id)) stop("save_incomplete", 503);
   }
   try {
-    if (target) await patch(env, tables(env).entitlements, target.id, { expire_at: endOf(input.date), member_status: "active", member_lifecycle_status: "active", access_status: "active" });
+    // The new right is written before a higher one ends, so a stop half way never leaves the member with nothing.
+    if (target) await patch(env, tables(env).entitlements, target.id, { expire_at: endOf(input.date), ...(target.grace_until ? { grace_until: null } : {}), member_status: "active", member_lifecycle_status: "active", access_status: "active" });
     else {
       const joined = dayOf(member.fields?.["Date Joined"]);
       const start = joined && joined <= today(now) && joined <= input.date ? joined + "T00:00:00+07:00" : input.date >= today(now) ? new Date(now).toISOString() : "";
@@ -209,12 +230,15 @@ async function correct(env, bucket, command, actor, now) {
         entitlement_id: `owner_${memberId}_${input.level}`, member: [member.id], ...(clientId ? { client: [clientId] } : {}),
         member_id: memberId, ...(LINE.test(lineUserId) ? { line_user_id: lineUserId } : {}),
         member_status: "active", member_lifecycle_status: "active", access_status: "active",
-        capability: level.capability, entitlement_level: level.capability, package_code: input.level, target_package_label: level.label,
+        capability: level.capability, ...(level.entitlement ? { entitlement_level: level.entitlement } : {}), ...(level.package ? { package_code: level.package } : {}), target_package_label: level.label,
         ...(start ? { start_at: start } : {}), expire_at: endOf(input.date), source_ref: `owner-correction:${memberId}`,
         notes: "Set by the owner on the membership page; no payment is implied.",
       } }] }) });
     }
-    await patch(env, tables(env).members, member.id, { "Membership Tier": level.label, "Membership Expiry": input.date,
+    // Ending now, with no grace days: the owner replaced this level.
+    const ended = new Date(now).toISOString();
+    for (const row of higher) await patch(env, tables(env).entitlements, row.id, { expire_at: ended, grace_until: ended, member_lifecycle_status: "expired", access_status: "expired" });
+    await patch(env, tables(env).members, member.id, { "Membership Tier": level.tier || null, "Membership Expiry": input.date,
       ...(Date.parse(endOf(input.date)) + GRACE_DAYS * DAY > now ? { "Membership Status": "Active" } : {}) });
   } catch { stop("save_incomplete", 503); }
   await record(true).catch(() => {});
