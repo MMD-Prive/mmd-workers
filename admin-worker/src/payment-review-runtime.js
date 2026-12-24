@@ -5,7 +5,7 @@ import { queuePurpose, receiptCents, slipLabels } from "../../shared/payment-pro
 import { dispatchCareBackRenewal } from "./care-back-renewal-dispatch.mjs";
 import { enrichPaymentCustomerDisplay, paymentCustomerEvidence } from "./payment-review-customer-display.js";
 import { AIRTABLE_RECORD, RED_CARD_CHECKOUT_MARKER, RED_CARD_SESSION } from "../../shared/red-card-purchase-contract.mjs";
-import { previewProofSessionBinding, bindProofSession, bindingNote } from "./payment-proof-session-binding.js";
+import { previewProofSessionBinding, bindProofSession, bindingNote, openJobBill } from "./payment-proof-session-binding.js";
 import { paymentSessionProofs } from "./payment-session-proofs.js";
 import { paymentJobSlipSummary } from "./payment-job-slip-summary.js";
 import { internalEvidenceReference, slipTransferAt, transferTimestamp } from "./slip-transfer-evidence.js";
@@ -24,6 +24,9 @@ import {
 import { dispatchApprovedJobLinks, sendPendingSlipAlert } from "./payment-approved-job-link-dispatch.js";
 import { notifyMembershipApproved } from "./membership-line-notice.js";
 import { exactRows, enrichPaymentReviewContext } from "./payment-review-display-context.js";
+import { matchBankCredit } from "./bank-credit-receipt.js";
+import { splitTransfer } from "./payment-transfer-split.js";
+import { awaitsBill, liffMembershipBills } from "./liff-membership-bill.js";
 import { discoveryTables, enrichDiscoveryNames, recentPaymentJobs } from "./payment-review-discovery.js";
 import { paymentConfirmationFollowthrough } from "./payment-confirmation-followthrough.js";
 import { previewCustomerChange, resolveCustomerChange } from "./customer-change-resolution.js";
@@ -114,17 +117,19 @@ async function getPaymentEvidence(request, env) {
 
 // Read-only OCR retry of the original private image. This fills a review draft;
 // it does not patch evidence, certify the reading, settle money or notify anyone.
-async function previewSlipExtraction(env, actor, body, loadedProof = null) {
+async function previewSlipExtraction(env, actor, body, loadedProof = null, received = false) {
   if (!["owner", "admin"].includes(actor.role)) throw httpError(403, "evidence_extraction_forbidden");
   const proofId = safeText(body.proof_id, 120);
   if (!proofId) throw httpError(400, "proof_id_required");
   const proof = loadedProof || await loadProof(env, proofId);
   if (!proof) throw httpError(404, "payment_proof_not_found");
   const item = safeQueueItem(proof);
-  if (!item?.reviewable || item.historical_backfill) throw httpError(409, "payment_proof_not_reviewable");
+  if (!item || (!item.reviewable && !received) || item.historical_backfill) throw httpError(409, "payment_proof_not_reviewable");
   const note = parseNote(proof.fields?.note);
   const key = safeEvidenceKey(note.r2_key);
-  if (!key || !/^[a-f0-9]{64}$/.test(note.evidence_sha256 || "")) throw httpError(409, "payment_evidence_integrity_unavailable");
+  // A web slip keeps the picture hash in its first note.
+  const pictureHash = note.evidence_sha256 || paymentProofIdentity(proof).hash;
+  if (!key || !/^[a-f0-9]{64}$/.test(pictureHash || "")) throw httpError(409, "payment_evidence_integrity_unavailable");
   if (typeof env.LINE_SLIP_EVIDENCE?.get !== "function") throw httpError(503, "payment_evidence_storage_unavailable");
   const object = await env.LINE_SLIP_EVIDENCE.get(key);
   if (!object) throw httpError(404, "payment_evidence_not_found");
@@ -135,7 +140,7 @@ async function previewSlipExtraction(env, actor, body, loadedProof = null) {
   const bytes = new Uint8Array(await new Response(object.body).arrayBuffer());
   if (!bytes.length || bytes.length > maxBytes) throw httpError(413, "payment_evidence_size_invalid");
   const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map(x => x.toString(16).padStart(2, "0")).join("");
-  if (digest !== note.evidence_sha256) throw httpError(409, "payment_evidence_sha_mismatch");
+  if (digest !== pictureHash) throw httpError(409, "payment_evidence_sha_mismatch");
   const extraction = await extractSlip(env, { bytes, mimeType });
   return { ok: true, action: "extract_evidence", proof_id: proofId, result: {
     amount_thb: extraction.amount_thb, paid_at: extraction.paid_at, payment_ref: extraction.payment_ref,
@@ -284,12 +289,13 @@ async function listReviewQueue(request, env, actor) {
   if (url.searchParams.get("include_context") === "1") {
     const customerEvidence = new Map();
     items = await enrichPaymentReviewContext(items, records, {
-      collectCustomerEvidence(item, proof, payment) {
-        customerEvidence.set(item.proof_record_id, paymentCustomerEvidence(item, proof, payment));
+      collectCustomerEvidence(item, proof, payment, login) {
+        customerEvidence.set(item.proof_record_id, paymentCustomerEvidence(item, proof, payment, login));
       },
       list: (table, params) => airtableList(env, table, params),
       paymentsTable: paymentsTable(env),
       sessionsTable: clean(env.AIRTABLE_TABLE_SESSIONS_ID || env.AIRTABLE_TABLE_SESSIONS || "tblC98mKWbzmPuNzX"),
+      liffTable: liffRenewalTable(env),
     });
     items = await enrichDiscoveryNames(items, discovery);
     items = await enrichPaymentCustomerDisplay(items, customerEvidence, {
@@ -357,6 +363,7 @@ function proofBindingDependencies(env, actor) {
       return rows.length === 0;
     },
     loadLinkedProofs: ids => exactRows((table,params) => airtableList(env,table,params), paymentProofTable(env), "RECORD_ID()", ids),
+    receiptStarted: async id => Boolean(await env.LINE_SLIP_EVIDENCE?.head?.("owner-receive/v1/" + await internalEvidenceReference("proof:" + id))),
     env, loadProof: id => requireReceiptProof(env, id), loadSession: id => findSessionBySessionId(env, id),
     loadPayments: id => airtableList(env, paymentsTable(env), {filterByFormula: `{session_id}='${formulaValue(id)}'`, requireComplete: true}),
     audit: entry => airtableCreate(env, accessLogTable(env), {
@@ -387,7 +394,7 @@ async function ownerReviewPlan(env, actor, proof, item, selection) {
       !item.evidence_preview_url || !(amount > 0) || !transferTimestamp(item.paid_at))
     throw httpError(409, "owner_evidence_incomplete");
   const check = await inspectPaymentProof(env, proof);
-  if (!check.complete || !["clear", "insufficient_evidence"].includes(check.status) || check.matches?.length)
+  if (!check.complete || (check.matches?.length ? !await onlyWaitingCopies(env, proof, check) : !["clear", "insufficient_evidence"].includes(check.status)))
     throw httpError(409, "owner_duplicate_review");
   const deps = proofBindingDependencies(env, actor);
   let binding = null, customer, context = {}, remaining = null, target = null;
@@ -395,7 +402,7 @@ async function ownerReviewPlan(env, actor, proof, item, selection) {
     if (!["deposit","final","full"].includes(selection.payment_stage) ||
         item.pending_member_profile || item.match_flags?.linked_member_present || item.match_flags?.linked_renewal_present ||
         (item.line_receipt_purpose && item.line_receipt_purpose !== selection.payment_stage) ||
-        (item.payment_stage && item.payment_stage !== selection.payment_stage) ||
+        (item.payment_stage && !["unknown", selection.payment_stage].includes(item.payment_stage)) ||
         (item.recorded_purpose && item.recorded_purpose !== selection.payment_stage))
       throw httpError(409, "owner_selection_conflict");
     context = parseOperatorPaymentContext({session_id: selection.session_id, payment_stage: selection.payment_stage});
@@ -408,9 +415,10 @@ async function ownerReviewPlan(env, actor, proof, item, selection) {
     url.searchParams.set("include_context", "1");
     const {items} = await (await listReviewQueue(new Request(url), env, actor)).json();
     const row = items[0];
+    const newSignup = row?.customer_display_state === "new_signup" && row.payment_stage === "membership";
     if (items.length !== 1 || row.proof_record_id !== proof.id || row.payment_ref !== item.payment_ref ||
-        row.customer_display_state !== "matched" || !row.can_approve || row.owner_attention_required ||
-        row.settlement_recovery || row.pending_member_profile || row.expected_amount_thb !== amount ||
+        !(row.customer_display_state === "matched" || newSignup) || !row.can_approve || row.owner_attention_required ||
+        row.settlement_recovery || (row.pending_member_profile && !["signup", "renewal"].includes(row.receipt_purpose)) || row.expected_amount_thb !== amount ||
         row.evidence_amount_thb !== amount || row.slip_category === "unresolved")
       throw httpError(409, "owner_context_incomplete");
     customer = row.verified_customer_display;
@@ -438,26 +446,82 @@ async function ownerReviewPlan(env, actor, proof, item, selection) {
     model:binding?.model_name, job_date:binding?.job_date, limited_check:check.status === "insufficient_evidence"}};
 }
 
+// The customer sent one transfer on the payment page and in LINE. Neither copy is received yet,
+// so one of them may be. The reservation on its picture and bank number then closes the other.
+async function onlyWaitingCopies(env, proof, check) {
+  const mine = paymentProofIdentity(proof), login = linkedRecordIds(proof.fields["MMD — LIFF Renewal Sessions"]);
+  for (const match of check.matches) {
+    if (!["same_image_sha256", "same_bank_transaction"].includes(match.basis) || match.conflict) return false;
+    const other = await loadProof(env, match.proof_id), theirs = other && paymentProofIdentity(other);
+    if (!theirs || !safeQueueItem(other)?.reviewable || !(mine.hash && mine.hash === theirs.hash || mine.bankRef && mine.bankRef === theirs.bankRef)) return false;
+    const otherLogin = linkedRecordIds(other.fields["MMD — LIFF Renewal Sessions"]);
+    if (!match.same_customer && !(login.length === 1 && otherLogin.length === 1 && login[0] === otherLogin[0])) return false;
+    // Two copies that already name two different bills need a person.
+    const bills = [proof, other].map(row => awaitsBill(row.fields) ? "" : safeText(row.fields.payment_ref, 180)).filter(Boolean);
+    if (bills.length === 2 && bills[0] !== bills[1]) return false;
+  }
+  return true;
+}
+
 // The existing private evidence bucket coordinates separate Worker isolates.
 // A lost response is not evidence that settlement failed. Never expire or
 // release an uncertain operation automatically. Audit replay runs first.
+// Payments stopped before writing anything and asked for one more check, so the reservation is undone.
+const PAYMENT_CHECKS = new Set(["line_binding_known_customer_review_required", "membership_price_ended_review_required", "payment_proof_datetime_missing", "protected_membership_manual_review_required"]);
+async function releaseOwnerReceipt(env, keys, snapshot) {
+  for (const key of keys) {
+    const held = await env.LINE_SLIP_EVIDENCE.get(key).catch(() => null);
+    if (held && (await held.json().catch(() => null))?.snapshot === snapshot) await env.LINE_SLIP_EVIDENCE.delete(key);
+  }
+}
 async function reserveOwnerReceipt(env, proof, approval, snapshot) {
+  const reserved = [];
   const bucket = env.LINE_SLIP_EVIDENCE;
   if (!bucket?.put) throw httpError(503, "owner_receipt_store_unavailable");
   const identity = paymentProofIdentity(proof);
   const keys = [["proof", proof.fields.proof_id], ["order", approval.payment_ref]];
   if (identity.bankRef) keys.push(["bank", identity.bankRef]);
   if (identity.hash) keys.push(["image", identity.hash]);
+  // Parts of one combined transfer share its picture and bank number. Each part still has its own proof and bill.
+  const split = parseNote(proof.fields.note).transfer_split?.group || null;
   for (const [kind, value] of keys) {
     const digest = await internalEvidenceReference(kind + ":" + value);
     const result = await bucket.put("owner-receive/v1/" + digest, JSON.stringify({
-      snapshot, created_at: new Date().toISOString()
+      snapshot, ...(split ? { split_group: split } : {}), created_at: new Date().toISOString()
     }), {onlyIf:{etagDoesNotMatch:"*"}, httpMetadata:{contentType:"application/json"}});
-    if (!result?.etag) throw httpError(409, "owner_receipt_reconcile");
+    if (result?.etag) { reserved.push("owner-receive/v1/" + digest); continue; }
+    if (split && ["bank", "image"].includes(kind)) {
+      const held = await bucket.get("owner-receive/v1/" + digest);
+      if (held && (await held.json().catch(() => null))?.split_group === split) continue;
+    }
+    throw httpError(409, "owner_receipt_reconcile");
   }
+  return reserved;
 }
 
-async function commitReview(request, env, actor) {
+// The stand-in for the owner's press when the bank itself reports the money. Off by default.
+export async function receiveBankCredit(event, env = {}) {
+  const actor = { id: "bank-credit-match", role: "owner" };
+  const review = (body, credit) => commitReview(new Request("https://admin.internal" + REVIEW_PATH, { method: "POST", body: JSON.stringify(body) }), env, actor, credit).then(r => r.json());
+  return matchBankCredit(event, env, {
+    digest: internalEvidenceReference,
+    proofs: formula => airtableList(env, paymentProofTable(env), { filterByFormula: formula, maxRecords: 10, sort: [{ field: "created_at", direction: "desc" }] }),
+    read: async proof => (await previewSlipExtraction(env, actor, { proof_id: proof.fields.proof_id }, proof, true)).result,
+    openBills: async (amount, client) => {
+      const bills = await airtableList(env, paymentsTable(env), { filterByFormula: `AND({Amount}=${Number(amount)},OR({payment_stage}='deposit',{payment_stage}='final',{payment_stage}='full'))`, maxRecords: 100, sort: [{ field: "Created At", direction: "desc" }] })
+        .then(rows => rows.filter(row => ["pending", ""].includes(safeCode(row.fields?.["Payment Status"]))));
+      // The job, not the bill, says whose money this is.
+      const jobs = await exactRows((table, params) => airtableList(env, table, params), discoveryTables(env).sessions, "session_id", bills.map(row => safeText(row.fields.session_id, 180)));
+      return bills.filter(row => jobs.some(job => job.fields?.session_id === row.fields.session_id && linkedRecordIds(job.fields.Client).length === 1 && linkedRecordIds(job.fields.Client)[0] === client));
+    },
+    receive: async (body, credit) => {
+      const { summary } = await review({ action: "owner_preview", ...body });
+      return review({ action: "owner_receive", ...body, snapshot: summary.snapshot }, credit);
+    },
+  });
+}
+
+async function commitReview(request, env, actor, bankCredit = null) {
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object" || Array.isArray(body)) throw httpError(400, "invalid_review_request");
   if (body.action === "precheck_evidence") {
@@ -484,6 +548,17 @@ async function commitReview(request, env, actor) {
       money_truth_changed: false, evidence_changed: false });
   }
   if (body.action === "bind_session") return json(await bindProofSession({...body, idempotency_key: request.headers.get("Idempotency-Key") || body.idempotency_key}, actor, proofBindingDependencies(env, actor)));
+  if (body.action === "split_transfer") return json(await splitTransfer({...body, idempotency_key: request.headers.get("Idempotency-Key") || body.idempotency_key}, actor, {
+    ...proofBindingDependencies(env, actor), reviewable: proof => Boolean(safeQueueItem(proof)?.reviewable),
+    list: (table, params) => airtableList(env, table, params), proofsTable: paymentProofTable(env), paymentsTable: paymentsTable(env),
+    clientsTable: clientsTable(env), liffTable: liffRenewalTable(env),
+    create: fields => airtableCreate(env, paymentProofTable(env), fields),
+    audit: entry => airtableCreate(env, accessLogTable(env), {
+      Action: "payment_transfer_split", Target: "payment_proof", Result: "success", Reason: "split_combined_transfer",
+      "Event ID": `transfer_split_${entry.key}`, "Created At (ISO)": entry.at, "Source Ref": `transfer-split:${entry.key}`, Actor: actor.id,
+      "After JSON": JSON.stringify({ ...entry, settlement_performed: false }),
+    }),
+  }));
   if (body.action === "correct_evidence") return json(await saveEvidenceCorrection(request, env, actor, body));
   if (body.action === "extract_evidence") return json(await previewSlipExtraction(env, actor, body));
   if (body.action === "retry_confirmation") return json(await followthrough(env, body, { retry: true, actor }));
@@ -504,7 +579,7 @@ async function commitReview(request, env, actor) {
   }
   const decision = quick ? "approve" : safeCode(body.decision);
   const proofId = safeText(body.proof_id, 120);
-  const reason = quick ? "Owner confirmed funds received · "+body.snapshot : safeText(body.admin_reason || body.review_reason || body.reason, 600);
+  const reason = quick ? (bankCredit ? `Bank credit ${bankCredit.transaction_ref} from ${bankCredit.source} matched the slip · ` : "Owner confirmed funds received · ")+body.snapshot : safeText(body.admin_reason || body.review_reason || body.reason, 600);
   const idempotencyKey = quick ? "owner_"+body.snapshot : safeText(request.headers.get("Idempotency-Key") || body.idempotency_key, 180);
   const operatorContext = parseOperatorPaymentContext(body);
   if (!new Set(["approve", "issue", "reject"]).has(decision)) throw httpError(400, "invalid_review_decision");
@@ -522,7 +597,18 @@ async function commitReview(request, env, actor) {
     if (previous.ok && previous.decision === "approve" && previous.money_truth_changed) {
       previous.membership_line_notice = await notifyMembershipApproved(env, previous);
     }
-    // Replaying a review recovers notification delivery only, never settlement.
+    // The money is recorded but the rights were not written. Payments repeats only the missing part.
+    if (previous.ok && previous.decision === "approve" && previous.money_truth_changed && previous.payment_stage === "membership"
+      && previous.membership_write_through?.status === "failed") {
+      const proof = await requireReceiptProof(env, proofId);
+      const approval = await buildApprovalContext(env, proof, safeQueueItem(proof), actor, {}, { rightsRetry: true });
+      const response = await sendReviewedProofToPayments(env, { ...approval, known_customer_checked: true, ended_price_checked: true,
+        proof_id: proofId, evidence_record_id: proof.id, review_reason: "Retry membership rights for a recorded payment", review_actor: actor.id });
+      const result = await response.json().catch(() => ({}));
+      if (response.ok && result?.ok === true) Object.assign(previous, { rights_retried: true, entitlement_materialized: result.entitlement_materialized === true,
+        membership_write_through: safeMembershipWriteThrough(result.membership_write_through), manual_membership_review_required: result.manual_membership_review_required === true });
+    }
+    // Otherwise replaying a review recovers notification delivery only, never settlement.
     previous.money_truth_already_changed = previous.money_truth_changed;
     previous.money_truth_changed = false;
     return json(previous, 200);
@@ -558,12 +644,12 @@ async function commitReview(request, env, actor) {
   }
 
   let approval;
-  let repeatedSlipChecked = false;
+  let repeatedSlipChecked = false, reserved = [];
   if (quick) {
     const plan = await ownerReviewPlan(env, actor, proof, item, body.selection);
     if (plan.summary.snapshot !== body.snapshot) throw httpError(409, "owner_snapshot_changed");
     approval = plan.approval;
-    await reserveOwnerReceipt(env, proof, approval, body.snapshot);
+    reserved = await reserveOwnerReceipt(env, proof, approval, body.snapshot);
     if (plan.binding) {
       await bindProofSession({proof_id:proofId, session_id:approval.session_id, payment_stage:approval.payment_stage,
         expected_snapshot:plan.binding.snapshot, idempotency_key:"bind_"+body.snapshot,
@@ -577,13 +663,18 @@ async function commitReview(request, env, actor) {
       throw httpError(409, "slip_used_for_another_payment_review_required");
     }
   }
-  if (approval.complete_manual_evidence) {
+  if (approval.complete_manual_evidence && !approval.settles_bill) {
     await saveEvidenceCorrection(new Request(request.url, { method: "POST", headers: { "Idempotency-Key": await internalEvidenceReference(`review:${proofId}:${idempotencyKey}`) } }), env, actor, {
       proof_id: proofId, payment_ref: "", amount_thb: approval.amount_thb,
       paid_at: approval.manual_paid_at, evidence_checked: true,
       admin_reason: reason.length >= 10 ? reason : `Owner reviewed original slip: ${reason}`,
       expected: { payment_ref: "", amount_thb: approval.amount_thb, paid_at: slipTransferAt(proof.fields, parseNote(proof.fields?.note)) },
     }, approval.payment_ref);
+  }
+  if (approval.settles_bill && !(quick && body.selection)) {
+    const note = parseNote(proof.fields?.note);
+    await proofBindingDependencies(env, actor).patch(proof.id, { payment: [approval.settles_bill.payment_record_id], payment_ref: approval.payment_ref,
+      note: JSON.stringify({ ...note, ...(Object.keys(note).length ? {} : { original_note: proof.fields?.note }), settles_bill: approval.settles_bill }) });
   }
   // The reviewer saw the "may be an earlier member" stop and chose to continue.
   const knownCustomerChecked = body.known_customer_checked === true && approval.context_source === "liff_line_member_binding";
@@ -600,6 +691,7 @@ async function commitReview(request, env, actor) {
   });
   const payload = await paymentsResponse.json().catch(() => ({}));
   if (!paymentsResponse.ok || payload?.ok !== true) {
+    if (quick && paymentsResponse.status === 409 && PAYMENT_CHECKS.has(payload?.error)) await releaseOwnerReceipt(env, reserved, body.snapshot);
     throw httpError(paymentsResponse.status >= 400 ? paymentsResponse.status : 502, safeCode(payload?.error || "payments_worker_review_failed"));
   }
 
@@ -687,7 +779,9 @@ async function slipUsedForAnotherPayment(env, proof, paymentRef) {
   return false;
 }
 
-async function buildApprovalContext(env, proof, item, actor, operatorContext = {}) {
+const CLOSED_BILL = new Set(["cancelled", "canceled", "rejected", "void", "refunded", "reversed"]);
+
+async function buildApprovalContext(env, proof, item, actor, operatorContext = {}, { rightsRetry = false } = {}) {
   const fields = proof.fields || {};
   let paymentRef = safeText(fields.payment_ref || fields.transaction_ref, 180);
   const amountThb = positiveAmount(fields.amount_thb ?? fields.amount ?? fields.total_thb);
@@ -705,6 +799,38 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
   let paymentRecord = null;
   if (linkedPayment) paymentRecord = await airtableGet(env, paymentsTable(env), linkedPayment).catch(() => null);
   if (!paymentRecord) paymentRecord = await findPaymentByRef(env, paymentRef);
+
+  let settlesBill = null;
+  // The reviewer named the job. A transfer that arrived in LINE settles the bill that job was sent.
+  if (!paymentRecord && operatorContext.session_id && ["deposit", "final", "full"].includes(operatorContext.payment_stage)) {
+    const deps = proofBindingDependencies(env, actor);
+    const session = await deps.loadSession(operatorContext.session_id), f = session?.fields;
+    const owners = linkedRecordIds(fields.Client || fields.client), jobOwners = linkedRecordIds(f?.Client);
+    if (f && jobOwners.length === 1 && owners.every(id => id === jobOwners[0])) {
+      const bill = openJobBill(calculateVerifiedSessionBalance({ ...session, fields: { ...f, amount_thb: f.amount_thb ?? f["Total Amount"] } },
+        await deps.loadPayments(operatorContext.session_id), env), operatorContext.payment_stage, amountThb, jobOwners[0]);
+      if (bill) {
+        settlesBill = { payment_record_id: bill.id, payment_ref: bill.ref, bank_reference: safeText(fields.payment_ref, 180) || null };
+        paymentRef = bill.ref;
+        paymentRecord = { ...bill.record, fields: { ...bill.record.fields, payment_stage: operatorContext.payment_stage, payment_type: operatorContext.payment_stage,
+          ...(bill.stage === operatorContext.payment_stage ? {} : { Amount: amountThb, amount_thb: amountThb }) } };
+      }
+    }
+  }
+
+  // A sign-up or renewal transfer that arrived in LINE settles the bill that LINE login opened.
+  // The amount, package, record and account are checked below like any other bill.
+  if (!paymentRecord && awaitsBill(fields)) {
+    const membership = (await liffMembershipBills([proof], { list: (table, params) => airtableList(env, table, params),
+      paymentsTable: paymentsTable(env), liffTable: liffRenewalTable(env) })).get(proof.id);
+    if (membership) {
+      const b = membership.bill.fields, ref = safeText(b["Payment Reference"] || b.payment_ref, 180);
+      if (!["pending", ""].includes(safeCode(b["Payment Status"]))) throw httpError(409, "payment_not_pending");
+      settlesBill = { payment_record_id: membership.bill.id, payment_ref: ref, bank_reference: safeText(fields.payment_ref, 180) || null };
+      paymentRef = ref;
+      paymentRecord = membership.bill;
+    }
+  }
 
   let paymentFields = paymentRecord?.fields || null;
   if (completeManualEvidence && paymentFields) paymentRef = safeText(paymentFields.payment_ref || paymentFields["Payment Reference"], 180) || paymentRef;
@@ -737,6 +863,8 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
     }
   }
 
+  // The list already shows these as not approvable. Refuse them here as well.
+  if (!rightsRetry && CLOSED_BILL.has(safeCode(paymentRecord?.fields?.["Payment Status"]))) throw httpError(409, "payment_not_pending");
   const expectedRef = safeText(paymentFields.payment_ref || paymentFields["Payment Reference"], 180);
   const expectedAmount = positiveAmount(paymentFields.amount_thb ?? paymentFields.amount ?? paymentFields["Amount"]);
   const paymentStage = normalizeStage(
@@ -805,6 +933,10 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
   }
 
   let depositReview = null;
+  if (["deposit", "final", "full"].includes(paymentStage)) {
+    const session = await findSessionBySessionId(env, sessionId);
+    if (CLOSED_BILL.has(safeCode(session?.fields?.["Session Status"]))) throw httpError(409, "session_cancelled");
+  }
   if (paymentStage === "deposit") {
     const session = await findSessionBySessionId(env, sessionId);
     if (!session) throw httpError(409, "canonical_session_context_missing");
@@ -836,6 +968,7 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
 
   return {
     complete_manual_evidence: completeManualEvidence,
+    ...(settlesBill ? { settles_bill: settlesBill } : {}),
     manual_paid_at: manualPaidAt,
     source: "payment_review_console",
     decision: "approved",
@@ -1105,6 +1238,7 @@ function safeQueueItem(record) {
     reference_kind: note.manual_evidence_review?.reference_kind || null,
     created_at: isoOrText(fields.created_at || fields["Created At"] || fields.createdTime || record.createdTime),
     session_id: safeText(fields.session_id || (linkedRecordIds(fields.session).includes(note.session_binding?.session_record_id) ? note.session_binding?.session_id : ""), 180),
+    ...(note.transfer_split ? { transfer_split: { part: note.transfer_split.part, total_thb: note.transfer_split.total_thb } } : {}),
     session_binding: note.session_binding ? {bound: true, duplicate_of_proof_id: note.session_binding.duplicate_of?.proof_id || null} : null,
     member_email: normalizeEmail(fields.member_email || fields.email),
     payment_stage: safeCode(fields.payment_stage || fields.payment_type || note.session_binding?.payment_stage || paymentIntelligence?.inferred_stage || ""),
@@ -1551,7 +1685,7 @@ function parseNote(value) {
   if (!/^schema=mmd_(?:web|shop)_payment_proof_v1(?:;|$)/.test(raw)) return {};
   const note = {};
   for (const part of raw.split(";")) {
-    const match = /^\s*(schema|r2_key|payment_lane|telegram_delivered|customer_selected_method)\s*=\s*([^;]+?)\s*$/.exec(part);
+    const match = /^\s*(schema|r2_key|evidence_sha256|payment_lane|telegram_delivered|customer_selected_method)\s*=\s*([^;]+?)\s*$/.exec(part);
     if (!match || Object.hasOwn(note, match[1])) continue;
     note[match[1]] = match[2];
   }

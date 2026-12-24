@@ -157,6 +157,7 @@ const PAGE = `<!doctype html>
     <p id="decision-status" class="q-status" role="status" aria-live="polite"></p></details>
     <section id="job-suggest" aria-label="งานที่อาจตรงกับสลิป"><h3>งานที่อาจตรงกับยอดนี้</h3><p id="suggestion-status" role="status">อ่านยอดจากสลิปเพื่อค้นหางานที่ยังขาดหลักฐาน</p><div id="suggestion-list" class="suggestion-list"></div><button id="suggestion-refresh" type="button">ค้นหางานจากยอดอีกครั้ง</button><p>ค้นจาก 100 งานล่าสุด · ยอดตรงก่อน แล้วใกล้เคียงไม่เกิน 10% (อย่างน้อย 500 สูงสุด 2,000 บาท) · เป็นเพียงตัวช่วยเลือก กรุณาตรวจลูกค้าและงานก่อนบันทึก</p></section>
     <section id="job-bind" aria-label="ผูกสลิปกับงาน"><h3>เลือกลูกค้าและงานของสลิป</h3><button id="binding-jobs" type="button">โหลดงานล่าสุด</button><p>แสดงสูงสุด 100 งานล่าสุด เลือกจากชื่อลูกค้าและน้อง</p><select id="binding-job" aria-label="ลูกค้าและงาน"><option value="">เลือกงาน</option></select><select id="binding-stage" aria-label="ประเภทเงินที่ผูก"><option value="final">ยอดคงเหลือ</option><option value="deposit">มัดจำ</option><option value="full">เต็มจำนวน</option></select><button id="binding-preview" type="button">ตรวจการจับคู่</button><p id="binding-status" role="status"></p><label><input id="binding-checked" type="checkbox">ตรวจภาพสลิปแล้ว ตรงกับลูกค้าและงานที่เลือก</label><label>เหตุผลการจับคู่<input id="binding-reason" minlength="10" maxlength="600"></label><button id="binding-save" type="button" disabled>บันทึกการผูกงาน</button><p>การผูกงานยังไม่ยืนยันเงินเข้า</p></section>
+    <details id="split-transfer" hidden><summary>โอนรวมค่าสมาชิกกับค่างาน? แบ่งยอดที่นี่</summary><label>ยอดในสลิป<input id="split-total" type="number" inputmode="decimal" min="1"></label><label>ค่าสมาชิก<input id="split-membership" type="number" inputmode="decimal" min="1"></label><label>ค่างาน<input id="split-job" type="number" inputmode="decimal" min="1"></label><label><input id="split-checked" type="checkbox">ตรวจภาพสลิปแล้ว เป็นการโอนครั้งเดียว</label><button id="split-save" type="button">แบ่งเป็น 2 รายการ</button><p id="split-status" role="status"></p></details>
   </section>
   <section class="queue" aria-label="คิวหลักฐานการชำระเงิน">
     <header class="q-head"><div><h2>หลักฐานที่รอตรวจ</h2><p id="queue-scope">ล่าสุดไม่เกิน 100 รายการ</p></div><button id="refresh" type="button">โหลดใหม่</button></header>
@@ -380,6 +381,7 @@ const PAGE = `<!doctype html>
     if(r.customer_display_state==='conflict')return 'ข้อมูลลูกค้าขัดกัน';
     if(r.customer_display_state==='unavailable')return 'อ่านข้อมูลลูกค้าไม่ได้';
     if(r.customer_display_state==='missing')return 'ยังไม่ผูกลูกค้า';
+    if(r.customer_display_state==='new_signup')return r.verified_customer_display||'สมัครใหม่ · ยืนยันบัญชี LINE แล้ว';
     if(r.customer_display_state==='matched')return r.verified_customer_display||'ผูกลูกค้าแล้ว · ยังไม่มีชื่อ';
     return pick(r,['client_display','per_rename','remembered_name','client_name','customer_name'])||'ยังไม่ผูกลูกค้า';
   }
@@ -408,7 +410,9 @@ const PAGE = `<!doctype html>
   const detailFields=[['เลขหลักฐาน',['proof_id']],['สถานะ',['status','proof_status']],['ประเภทเงิน',['payment_stage','stage']],['ยอดในหลักฐาน',['evidence_amount_thb','proof_amount_thb','amount_thb','amount']],['ยอดที่คาด',['expected_amount_thb','expected_amount']],['ลูกค้า',[]],['สถานะสมาชิก',['verified_membership_status']],['โมเดล',['model_name']],['วันที่งาน',['job_date']],['เวลาเริ่ม',['start_time']],['ประเภทงาน',['job_type']],['งาน / Session',['session_id','job_ref','session_ref','job_id']],['Payment Reference',['payment_ref']],['ช่องทางรับ',['source_channel','channel','source']],['โอนเมื่อ',['paid_at','transfer_at']],['รับเมื่อ',['received_at','created_at']],['การอ่านหลักฐาน',['extraction_status','ocr_status']],['ประเด็นตรวจ',['extraction_issues','issues']]];
   let evidenceUrl='',evidenceRequest=0,pendingDecision=null,decisionRequest=null,decisionBusy=false;
   function renderDetail(r){detail.hidden=false;detailGrid.replaceChildren();const pid=pick(r,['proof_id','id']);const kind=categoryOf(r), member=['signup','renewal'].includes(kind);
-    for(const id of ['job-bind','job-suggest']){const section=document.getElementById(id);if(section)section.hidden=member||Boolean(r.session_binding?.bound)}
+    for(const id of ['job-bind','job-suggest']){const section=document.getElementById(id);if(section)section.hidden=member||Boolean(r.session_binding?.bound&&(id==='job-suggest'||r.session_binding.duplicate_of_proof_id))}
+    const bindTitle=document.getElementById('job-bind')?.querySelector?.('h3');if(bindTitle)bindTitle.textContent=r.session_binding?.bound?'ผูกงานผิด? เลือกงานใหม่ก่อนรับเงิน':'เลือกลูกค้าและงานของสลิป';
+    const splitBox=document.getElementById('split-transfer');if(splitBox)splitBox.hidden=Boolean(r.session_binding?.bound||r.transfer_split||!(Number(r.evidence_amount_thb)>0));
     document.getElementById('detail-title').textContent=customerDisplay(r)+' · '+money(r.evidence_amount_thb).replace(' บาท',' บาท');
     document.getElementById('detail-note').textContent=[r.status==='pending'?'รอตรวจ':r.status,bindingLabel(r)||(kind==='unresolved'&&r.customer_display_state==='matched'?'ยังไม่ทราบประเภทหรืองาน':labels[kind]),channel(r),jobText(r),transferTime(r),r.review_hint].filter(Boolean).join(' · ');
     document.getElementById('extract-slip').hidden=r.has_private_image===false;
@@ -478,6 +482,8 @@ const PAGE = `<!doctype html>
   document.getElementById('extract-slip').addEventListener('click',async()=>{const button=document.getElementById('extract-slip'),message=document.getElementById('extract-status');if(button.disabled||!proofFocus)return;button.disabled=true;suggestionVersion++;suggestionList.replaceChildren();suggestionAmount=0;bindingReset();suggestionStatus.textContent='รอผลอ่านสลิป';message.textContent='กำลังอ่านสลิป… 20%';try{const response=await fetch('/v1/admin/payments/review',{method:'POST',credentials:'include',cache:'no-store',headers:{'content-type':'application/json'},body:JSON.stringify({action:'extract_evidence',proof_id:proofFocus})});const data=await response.json();if(!response.ok||data?.ok!==true)throw Error(data?.error||'extraction_unavailable');const result=data.result||{};if(!(Number(result.amount_thb)>0))throw Error(data.extraction_error||'amount_not_found');for(const [key,label,value] of [['evidence_amount_thb','ยอดที่อ่านจากสลิป',money(result.amount_thb)],['paid_at','โอนเมื่อ',result.paid_at||'ยังอ่านเวลาไม่ได้']]){let cell=detailGrid.querySelector?.('[data-field="'+key+'"]');if(!cell){cell=node('div','detail-cell');cell.dataset.field=key;detailGrid.append(cell)}cell.replaceChildren(node('dt','',label),node('dd','',value))}message.textContent='อ่านครบ 100% · ยอด '+money(result.amount_thb)+(result.paid_at?' · เวลา '+result.paid_at:'')+' · ข้อมูลรอตรวจ ยังไม่ได้บันทึกหรือยืนยันเงินเข้า';void loadSuggestions(Number(result.amount_thb),result.paid_at||'');}catch(error){message.textContent='อ่านสลิปไม่สำเร็จ · '+error.message+' · ตรวจยอดจากภาพและเปิดหน้าตรวจรับเงินต่อ';}finally{button.disabled=false}});
   const ownerButton=document.getElementById('owner-approve'),ownerNote=document.getElementById('owner-note');
   let ownerPlan=null,ownerVersion=0,ownerLocked=false;
+  // Payments stopped before recording anything and says why.
+  const paymentCheck=m=>({line_binding_known_customer_review_required:'ยังไม่ลงยอด · LINE นี้อาจเคยเป็นสมาชิก ตรวจประวัติก่อนอนุมัติ',membership_price_ended_review_required:'ยังไม่ลงยอด · โอนหลังราคานี้หมดเขต ตรวจราคาก่อนอนุมัติ',payment_proof_datetime_missing:'ยังไม่ลงยอด · ใส่วันเวลาโอนก่อน',protected_membership_manual_review_required:'ยังไม่ลงยอด · สมาชิกระดับพิเศษ ต้องตรวจเอง'}[m]||'');
   function clearOwner(){
     ownerVersion++;ownerPlan=null;
     if(ownerButton){ownerButton.hidden=true;ownerButton.disabled=true;}
@@ -494,7 +500,7 @@ const PAGE = `<!doctype html>
       const row=records.find(r=>proofKey(r)===proofFocus);
       if(!row||Number(row.evidence_amount_thb)!==s.amount||
         (selection && (s.session_id!==selection.session_id||s.stage!==selection.payment_stage))||
-        (!selection && row.payment_ref && s.payment_ref!==row.payment_ref)||
+        (!selection && row.payment_ref && s.payment_ref!==(row.settles_payment_ref||row.payment_ref))||
         (!selection && row.session_id && row.session_id!==s.session_id)){
         ownerNote.textContent='ข้อมูลเปลี่ยน โปรดโหลดรายการใหม่';return;
       }
@@ -533,10 +539,14 @@ const PAGE = `<!doctype html>
         (r.manual_membership_review_required?' · ต้องตรวจสิทธิ์สมาชิก':'')+
         (r.audit_write_failed?' · ต้องตรวจบันทึกประวัติ':'')+' · '+(r.payment_ref||proofFocus);
       ownerButton.hidden=true;
+      if(r.membership_write_through?.status==='failed'){
+        ownerNote.textContent='รับเงินแล้ว · ยังเปิดสิทธิ์สมาชิกไม่สำเร็จ กดอีกครั้งเพื่อเปิดสิทธิ์ (ไม่ลงยอดซ้ำ) · '+(r.payment_ref||proofFocus);
+        ownerButton.textContent='เปิดสิทธิ์อีกครั้ง';ownerButton.hidden=false;ownerButton.disabled=false;ownerLocked=false;ownerPlan=plan;
+      }
     }catch(e){
       ownerNote.textContent=e.message==='owner_receipt_reconcile'?'มีคำขอรับเงินแล้ว ตรวจประวัติรายการก่อน ห้ามลงยอดซ้ำ':
         e.message==='owner_snapshot_changed'?'ข้อมูลเปลี่ยน โปรดโหลดรายการใหม่':
-        'ยังยืนยันผลไม่ได้ ตรวจสถานะรายการเดิมก่อน ห้ามลงยอดซ้ำ';
+        paymentCheck(e.message)||'ยังยืนยันผลไม่ได้ ตรวจสถานะรายการเดิมก่อน ห้ามลงยอดซ้ำ';
       ownerButton.textContent='โหลดสถานะล่าสุด';
       ownerButton.disabled=false;
       ownerButton.addEventListener('click',()=>location.reload(),{once:true});
@@ -572,11 +582,27 @@ const PAGE = `<!doctype html>
     }catch(error){if(version===suggestionVersion)suggestionStatus.textContent='ค้นหางานไม่สำเร็จ · กดค้นหาอีกครั้งหรือเลือกงานด้านล่าง';}
   }
   document.getElementById('suggestion-refresh').addEventListener('click',()=>{void loadSuggestions(suggestionAmount,suggestionPaidAt)});
+  const rebinding=()=>Boolean(records.find(r=>proofKey(r)===proofFocus)?.session_binding?.bound);
+  let splitRequest=null;
+  document.getElementById('split-save')?.addEventListener('click',async()=>{
+    const el=n=>document.getElementById('split-'+n),note=el('status'),total=Number(el('total').value),membership=Number(el('membership').value),job=Number(el('job').value);
+    if(ownerLocked||bindingBusy||bindingRequest||!proofFocus)return;
+    if(!splitRequest){
+      if(!(total>0&&membership>0&&job>0)||Math.round((membership+job)*100)!==Math.round(total*100)){note.textContent='สองส่วนรวมกันต้องเท่ากับยอดในสลิป';return;}
+      if(!el('checked').checked){note.textContent='ติ๊กว่าตรวจภาพสลิปแล้วก่อน';return;}
+      clearOwner();
+      splitRequest={action:'split_transfer',proof_id:proofFocus,transfer_total_thb:total,membership_thb:membership,job_thb:job,evidence_checked:true,admin_reason:'แบ่งยอดโอนรวมจากภาพสลิป '+money(total),idempotency_key:crypto.randomUUID()};
+    }
+    el('save').disabled=true;note.textContent='กำลังแบ่งยอด…';
+    try{await bindingApi('/v1/admin/payments/review',splitRequest);splitRequest=null;note.textContent='แบ่งเป็น 2 รายการแล้ว · ยังไม่ลงยอด กดรับเงินทีละรายการ';await load();}
+    catch(e){note.textContent=(e.message==='transfer_split_membership_bill_not_found'?'ไม่พบบิลสมาชิกยอดนี้ของลูกค้า ให้ลูกค้าเปิดบิลก่อน':'แบ่งยอดไม่สำเร็จ · '+e.message);if(/^transfer_split|^proof_|not_reviewable/.test(e.message))splitRequest=null;}
+    finally{el('save').disabled=false;}
+  });
   function bindingReset(){clearOwner();if(bindingBusy||bindingRequest)return;bindingPreview=null;bindEl('save').disabled=true;bindEl('checked').checked=false;}
   bindEl('job').addEventListener('change',bindingReset);bindEl('stage').addEventListener('change',bindingReset);
   bindEl('jobs').addEventListener('click',async()=>{if(ownerLocked||bindingBusy||bindingRequest)return;bindingReset();bindingBusy=true;bindEl('jobs').disabled=true;bindEl('status').textContent='กำลังโหลดงาน… 20%';try{const data=await bindingApi('/v1/admin/payments/review-queue?view=recent_jobs&limit=100');if(!Array.isArray(data.jobs))throw Error('jobs_unavailable');bindEl('job').replaceChildren(new Option('เลือกงาน',''));for(const j of data.jobs){if(j.session_id)bindEl('job').append(new Option([j.client_name||j.customer_name||'ลูกค้า',j.model_name||'',j.job_date||'',j.session_id].join(' · '),j.session_id));}bindingPreview=null;bindEl('save').disabled=true;bindEl('status').textContent='โหลดครบ 100% · '+data.jobs.length+' งาน';}catch(e){bindEl('status').textContent='โหลดงานไม่สำเร็จ · '+e.message;}finally{bindingBusy=false;bindEl('jobs').disabled=false;}});
-  bindEl('preview').addEventListener('click',async()=>{if(ownerLocked||bindingBusy||bindingRequest||!proofFocus)return;clearOwner();bindingPreview=null;bindEl('save').disabled=true;bindEl('checked').checked=false;bindingBusy=true;bindEl('status').textContent='กำลังตรวจการจับคู่… 20%';const sid=bindEl('job').value,stage=bindEl('stage').value;try{if(!sid)throw Error('กรุณาเลือกงาน');const data=await bindingApi('/v1/admin/payments/review-queue?'+new URLSearchParams({view:'bind_session',proof_id:proofFocus,session_id:sid,payment_stage:stage}));if(bindEl('job').value!==sid||bindEl('stage').value!==stage)return;bindingPreview=data;void prepareOwner({session_id:sid,payment_stage:stage});bindEl('status').textContent=[data.client_name,data.model_name,data.job_date,'คงเหลือ '+money(data.remaining_amount_thb),'ตรวจครบ 100%'].join(' · ');bindEl('save').disabled=false;}catch(e){bindEl('status').textContent='ยังจับคู่ไม่ได้ · '+e.message;}finally{bindingBusy=false;}});
-  bindEl('save').addEventListener('click',async()=>{if(ownerLocked||bindingBusy||!bindingPreview)return;if(!bindingRequest){const reason=bindEl('reason').value.trim();if(!bindEl('checked').checked||reason.length<10){bindEl('status').textContent='ตรวจสลิปและระบุเหตุผลอย่างน้อย 10 ตัวอักษร';return;}clearOwner();bindingRequest={action:'bind_session',proof_id:proofFocus,session_id:bindingPreview.session_id,payment_stage:bindingPreview.payment_stage,expected_snapshot:bindingPreview.snapshot,evidence_checked:true,admin_reason:reason,idempotency_key:crypto.randomUUID()};}bindingBusy=true;bindEl('save').disabled=true;for(const id of ['job','stage','reason','checked','preview','jobs'])bindEl(id).disabled=true;try{await bindingApi('/v1/admin/payments/review',bindingRequest);bindEl('status').textContent='ผูกงานแล้ว · ยังไม่ยืนยันเงินเข้า';bindingPreview=null;await load();}catch(e){bindEl('status').textContent='ยังยืนยันผลบันทึกไม่ได้ · '+e.message+' · กดบันทึกซ้ำเพื่อตรวจคำขอเดิม';bindEl('save').disabled=false;}finally{bindingBusy=false;}});
+  bindEl('preview').addEventListener('click',async()=>{if(ownerLocked||bindingBusy||bindingRequest||!proofFocus)return;clearOwner();bindingPreview=null;bindEl('save').disabled=true;bindEl('checked').checked=false;bindingBusy=true;bindEl('status').textContent='กำลังตรวจการจับคู่… 20%';const sid=bindEl('job').value,stage=bindEl('stage').value;try{if(!sid)throw Error('กรุณาเลือกงาน');const data=await bindingApi('/v1/admin/payments/review-queue?'+new URLSearchParams({view:'bind_session',proof_id:proofFocus,session_id:sid,payment_stage:stage,...(rebinding()?{replace_binding:'1'}:{})}));if(bindEl('job').value!==sid||bindEl('stage').value!==stage)return;bindingPreview=data;if(!rebinding())void prepareOwner({session_id:sid,payment_stage:stage});bindEl('status').textContent=[data.client_name,data.model_name,data.job_date,'คงเหลือ '+money(data.remaining_amount_thb),'ตรวจครบ 100%'].join(' · ');bindEl('save').disabled=false;}catch(e){bindEl('status').textContent='ยังจับคู่ไม่ได้ · '+e.message;}finally{bindingBusy=false;}});
+  bindEl('save').addEventListener('click',async()=>{if(ownerLocked||bindingBusy||!bindingPreview)return;if(!bindingRequest){const reason=bindEl('reason').value.trim();if(!bindEl('checked').checked||reason.length<10){bindEl('status').textContent='ตรวจสลิปและระบุเหตุผลอย่างน้อย 10 ตัวอักษร';return;}clearOwner();bindingRequest={action:'bind_session',proof_id:proofFocus,session_id:bindingPreview.session_id,payment_stage:bindingPreview.payment_stage,expected_snapshot:bindingPreview.snapshot,evidence_checked:true,...(rebinding()?{replace_binding:true}:{}),admin_reason:reason,idempotency_key:crypto.randomUUID()};}bindingBusy=true;bindEl('save').disabled=true;for(const id of ['job','stage','reason','checked','preview','jobs'])bindEl(id).disabled=true;try{await bindingApi('/v1/admin/payments/review',bindingRequest);bindEl('status').textContent='ผูกงานแล้ว · ยังไม่ยืนยันเงินเข้า';bindingPreview=null;bindingRequest=null;bindEl('checked').checked=false;for(const id of ['job','stage','reason','checked','preview','jobs'])bindEl(id).disabled=false;await load();}catch(e){bindEl('status').textContent='ยังยืนยันผลบันทึกไม่ได้ · '+e.message+' · กดบันทึกซ้ำเพื่อตรวจคำขอเดิม';bindEl('save').disabled=false;}finally{bindingBusy=false;}});
   matchFilter?.addEventListener('change',draw);
   search.addEventListener('input',draw);for(const [id] of filters)document.getElementById(id).addEventListener('change',draw);document.getElementById('refresh').addEventListener('click',load);document.getElementById('log-issue').addEventListener('click',()=>chooseDecision('issue'));document.getElementById('reject-proof').addEventListener('click',()=>chooseDecision('reject'));document.getElementById('confirm-decision').addEventListener('click',submitDecision);document.getElementById('cancel-decision').addEventListener('click',()=>{if(!decisionRequest){pendingDecision=null;document.getElementById('decision-confirm').hidden=true}});void load();
   globalThis.addEventListener?.('pagehide',()=>{controller?.abort();if(evidenceUrl)URL.revokeObjectURL(evidenceUrl)});
