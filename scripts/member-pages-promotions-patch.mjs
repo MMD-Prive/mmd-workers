@@ -48,6 +48,8 @@ const PRICE_EDITS = [
   [/base_amount_thb:\s*2500\b/g, () => price("renewal", "premium", "base_amount_thb", 2500)],
   [/signup_amount_thb:\s*1199\b/g, () => price("signup", "standard", "signup_amount_thb", 1199)],
   [/signup_amount_thb:\s*2999\b/g, () => price("signup", "premium", "signup_amount_thb", 2999)],
+  [/signup(Premium|Standard): "([^"\n]*?)(?:2,999|1,199)([^"\n]*)"/g, (_, name, before, after) =>
+    `get signup${name}() { return "${before}" + scheduledPromotions.membershipPrice("signup", "${name.toLowerCase()}", ${name === "Premium" ? 2999 : 1199}).toLocaleString("en-US") + "${after}"; }`],
   [/(standard: Object\.freeze\(\{ )amount: 1e3\b/g, (_, head) => head + price("renewal", "standard", "amount", 1000)],
   [/(premium: Object\.freeze\(\{ )amount: 2500\b/g, (_, head) => head + price("renewal", "premium", "amount", 2500)],
   [/(`liff-renewal:\$\{lineUserId\}:\$\{packageCode\}:\$\{expiry\})/g, "$1${scheduledPromotions.orderPriceKey(\"renewal\", packageCode)}"],
