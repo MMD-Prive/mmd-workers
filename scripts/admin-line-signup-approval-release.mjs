@@ -25,7 +25,7 @@ export const TARGET = Object.freeze({
   message: 'Urgent LINE work on f83e2b52',
 });
 
-async function readActiveModule(token) {
+export async function readActiveModule(token) {
   const response = await fetch(`https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/workers/scripts/${TARGET.worker}/content/v2`, {
     method: 'GET', redirect: 'error', headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(30000),
   });
