@@ -13,7 +13,7 @@ const ALLOWED = {
   "member-pages-worker/src/member-app-api-runtime.js": "holds a row once sorted as a member for review, never shows its level",
   "immigrate-worker/src/internal-routes.ts": "stores the raw rename it was given",
 };
-const READS = /Current LINE Rename|line_renamed_name|parsed_client_level|parsed_membership_(?:tier|package)|FromRenamedName|parsePerRename/;
+const READS = /Current LINE Rename|line_renamed_name|parsed_client_level|parsed_membership_(?:tier|package)|FromRenamedName|parsePerRename|fastTrustRenamedName/;
 
 test("only the owner's confirmation page and the importers touch the LINE rename", () => {
   const root = fileURLToPath(new URL("../", import.meta.url));
