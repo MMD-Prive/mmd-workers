@@ -1,4 +1,5 @@
 import { acceptedPrices, readPromotions } from "../../shared/membership-promotions.mjs";
+import { notifyMembershipApproved } from "./membership-line-notice.js";
 
 const REVIEW_PATH = "/v1/admin/payments/review";
 const AIRTABLE_API = "https://api.airtable.com/v0";
@@ -103,8 +104,10 @@ export async function tryHandleEmailLessLineRenewalRecovery(request, env, actor,
       return json({ ok: false, error: token(payload?.error || "payments_worker_review_failed"), authority: "payments-worker" }, reviewed.status || 502);
     }
 
+    const membershipLineNotice = await notifyMembershipApproved(env, { payment_ref: paymentRef, payment_stage: "membership" });
     return json({
       ...payload,
+      membership_line_notice: membershipLineNotice,
       ok: true,
       decision: "approve",
       proof_id: proofId,
