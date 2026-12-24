@@ -9,10 +9,10 @@ import worker from "./src/admin-login-hero-worker.js";
 const { JSDOM } = createRequire(import.meta.url)("jsdom");
 const ORIGIN = "https://mmdbkk.com", NOW = Date.parse("2026-12-24T12:00:00+07:00"), OWNER = { id: "per", role: "owner" };
 const line = n => "U" + String(n).padStart(32, "0");
-const MEMBERS = "tblgWc5VRon5o8Mhk", RIGHTS = "tblNImdF9PKAxhXGi", CLIENTS = "tblVv58TCbwh5j1fS", RENAMES = "tblOs8yyLK09SKrCt", INDEX = "tblwn6I9VWie5d7Ui";
+const MEMBERS = "tblgWc5VRon5o8Mhk", RIGHTS = "tblNImdF9PKAxhXGi", CLIENTS = "tblVv58TCbwh5j1fS", RENAMES = "tblOs8yyLK09SKrCt", INDEX = "tblwn6I9VWie5d7Ui", CHATS = "tblkJST2MefkSZ43i";
 
-function world({ members = [], rights = [], clients = [], renames = [], index = [] } = {}) {
-  const rows = { [MEMBERS]: members, [RIGHTS]: rights, [CLIENTS]: clients, [RENAMES]: renames, [INDEX]: index }, files = new Map(), log = [];
+function world({ members = [], rights = [], clients = [], renames = [], index = [], chats = [] } = {}) {
+  const rows = { [MEMBERS]: members, [RIGHTS]: rights, [CLIENTS]: clients, [RENAMES]: renames, [INDEX]: index, [CHATS]: chats }, files = new Map(), log = [];
   let made = 0, failOn = "";
   const matches = (fields, formula) => [...formula.matchAll(/SEARCH\("([^"]*)",LOWER\(\{([^}]+)\}&""\)\)|LOWER\(\{([^}]+)\}\)="([^"]*)"|\{([^}]+)\}="([^"]*)"/g)]
     .some(([, needle, a, b, exact, c, same]) => a ? String(fields[a] ?? "").toLowerCase().includes(needle)
@@ -28,9 +28,15 @@ function world({ members = [], rights = [], clients = [], renames = [], index = 
       if (request.method === "GET") {
         if (id) { const row = rows[table].find(r => r.id === id); return row ? Response.json(structuredClone(row)) : new Response("", { status: 404 }); }
         const asked = url.searchParams.get("filterByFormula");
+        if (table === CHATS && url.searchParams.has("sort[0][field]")) return Response.json({ records: [...chats].sort((a, b) => b.fields.Snapshot.localeCompare(a.fields.Snapshot)).slice(0, 1) });
+        if (table === CHATS) {
+          const snapshot = asked.match(/\{Snapshot\}="([^"]+)"/)[1], names = [...asked.matchAll(/\{Current LINE Rename\}="([^"]*)"/g)].map(m => m[1]), hints = [...asked.matchAll(/FIND\("([^"]+)"/g)].map(m => m[1]), dated = asked.match(/REGEX_MATCH\([^,]+,"([^"]+)"/)?.[1];
+          return Response.json({ records: structuredClone(chats.filter(r => r.fields.Snapshot === snapshot && (names.length ? names.includes(r.fields["Current LINE Rename"]) : (dated && new RegExp(dated).test(r.fields["Current LINE Rename"])) || hints.some(h => r.fields["Current LINE Rename"].toLowerCase().replaceAll(".", "").includes(h))))) });
+        }
+        if (table === RENAMES && !url.searchParams.has("pageSize")) return Response.json({ records: structuredClone(renames.filter(r => matches(r.fields, asked) && (!asked.includes("Import ID") || r.fields["Import ID"].startsWith("line_ofc_per_rename_v1_")))) });
         if (table === RENAMES) {
           const from = Number(url.searchParams.get("offset") || 0), size = Number(url.searchParams.get("pageSize"));
-          const found = renames.filter(r => !asked.includes('SEARCH("vip"') || /vip|black/i.test(r.fields["Current LINE Rename"]));
+          const found = renames.filter(r => (asked.includes("FIND(") && r.fields["Import ID"].startsWith("line_ofc_per_rename_v1_")) || /vip|black/i.test(r.fields["Current LINE Rename"]));
           return Response.json({ records: structuredClone(found.slice(from, from + size)), ...(found.length > from + size ? { offset: String(from + size) } : {}) });
         }
         if (asked.includes("RECORD_ID()")) return Response.json({ records: structuredClone(rows[table].filter(r => asked.includes(`"${r.id}"`))) });
@@ -357,5 +363,98 @@ test("the page confirms a clear draft with one press and asks for a look at the 
     $("cancel").click(); press(cards()[0], "ถูกต้อง ยืนยัน"); await wait();
     assert.match($("message").textContent, /คุณหมอ · บันทึกเฉพาะชื่อ/);
     assert.equal(w.rights.length, 2);
+  } finally { dom.window.close(); }
+});
+
+const chat = (n, name, fields = {}) => ({ id: "recChat" + String(n).padStart(4, "0"), fields: { Snapshot: "2026-10-25T16:36:00+09:00", "Current LINE Rename": name, ...fields } });
+const chatList = async (w, more = {}) => post(w.env, { action: "chats", ...more });
+const pickBody = (item, target, change = {}) => ({ action: "confirm_chat", chat_id: item.chat_id, draft_seen: item.draft_seen, kind: target.kind, id: target.id, seen: target.seen, name: item.draft.name, level: item.draft.level, last_day: item.draft.last_day, joined: item.draft.joined, ...change });
+
+test("names from the newest LINE chat list are shown until somebody says who they are", async () => {
+  const w = world({ clients: [client(5)], renames: [rename(5, "มีแล้ว 1 มค 69")], chats: [chat(1, "เอ 15 ธค 69 x 2"), chat(2, "บี - VIP -"), chat(3, "คุณหมอ"), chat(6, "ซี 15.12.69"), chat(4, "มีแล้ว 1 มค 69"), chat(5, "เก่า 1 มค 68", { Snapshot: "2026-09-06T05:44:00+09:00" })] });
+  const all = await chatList(w);
+  assert.deepEqual(all.items.map(i => i.rename), ["เอ 15 ธค 69 x 2", "บี - VIP -", "ซี 15.12.69"]);
+  assert.deepEqual([all.items[0].draft.level, all.items[0].draft.last_day, all.items[0].target, all.snapshot], ["premium", "2028-12-15", null, "2026-10-25"]);
+  assert.deepEqual((await chatList(w, { only: "vip" })).items.map(i => i.rename), ["บี - VIP -"]);
+  assert.equal((await post(w.env, { action: "chats" }, { id: "a", role: "admin" })).error, "owner_required");
+  assert.deepEqual(w.log, []);
+});
+
+test("a name kept for later gives nobody a right, and survives a new chat list", async () => {
+  const w = world({ clients: [client(5)], chats: [chat(1, "เอ 15 ธค 69 x 2")] }), [item] = (await chatList(w)).items;
+  const kept = await post(w.env, { action: "keep_chat", chat_id: item.chat_id, draft_seen: item.draft_seen, name: "พี่เอ", level: "vip", last_day: "2028-07-31", joined: "" });
+  assert.deepEqual([kept.item.confirmed, kept.item.draft.name, kept.item.draft.level], ["kept", "พี่เอ", "vip"]);
+  assert.deepEqual([w.log, w.rights.length, w.members.length, w.clients[0].fields.mmd_client_name], [["history"], 0, 0, undefined]);
+  const next = chat(9, "เอ 15 ธค 69 x 2", { Snapshot: "2027-01-02T10:00:00+07:00" });
+  const later = world({ clients: [client(5)], chats: [chat(1, "เอ 15 ธค 69 x 2"), next] }); for (const [key, body] of w.files) later.files.set(key, body);
+  assert.deepEqual((await chatList(later)).items.map(i => [i.chat_id, i.confirmed, i.draft.name]), [[next.id, "kept", "พี่เอ"]]);
+});
+
+test("choosing the customer gives them the confirmed name, level and day, once", async () => {
+  const w = world({ clients: [client(5), client(6)], chats: [chat(1, "เอ 15 ธค 69 x 2"), chat(2, "เอก 1 มค 69")] }), [first, second] = (await chatList(w)).items;
+  const [five] = await find(w, "lookkaa 5"), [six] = await find(w, "lookkaa 6");
+  assert.equal((await post(w.env, pickBody(first, {}))).error, "customer_required");
+  assert.equal((await post(w.env, pickBody(first, five, { draft_seen: "old" }))).error, "member_changed_reload");
+  assert.equal((await post(w.env, pickBody(first, { ...five, seen: "old" }))).error, "member_changed_reload");
+  assert.deepEqual(w.log, []);
+  const done = await post(w.env, pickBody(first, five));
+  assert.deepEqual([done.item.confirmed, done.item.customer], ["yes", "เอ"]);
+  assert.equal(w.clients[0].fields.mmd_client_name, "เอ");
+  assert.deepEqual([w.rights[0].fields.capability, w.rights[0].fields.expire_at], ["private_premium", "2028-12-15T16:59:59.999Z"]);
+  const [again] = await find(w, "lookkaa 5");
+  assert.equal((await post(w.env, pickBody(second, again))).error, "customer_already_confirmed");
+  assert.equal((await post(w.env, pickBody(done.item, six))).error, "member_changed_reload");
+  assert.equal((await post(w.env, pickBody(second, six, { level: "", last_day: "" }))).item.confirmed, "yes");
+  assert.equal(w.rights.length, 1);
+  listed(w);
+});
+
+test("two chats with one name are kept apart, and a known LINE account is only suggested", async () => {
+  const w = world({ clients: [client(5)], chats: [chat(1, "เอ VIP"), chat(2, "เอ VIP"), chat(3, "บี 1 มค 69", { "LINE User ID": line(5) })] });
+  let items = (await chatList(w)).items;
+  assert.deepEqual(items.map(i => i.draft.flags.includes("same_name")), [true, true, false]);
+  assert.equal(items[2].target.id, "recClient5");
+  assert.ok(!JSON.stringify(items).includes(line(5)));
+  await post(w.env, { action: "keep_chat", chat_id: items[0].chat_id, draft_seen: items[0].draft_seen, name: "เอ", level: "vip", last_day: "" });
+  items = (await chatList(w)).items;
+  assert.deepEqual(items.map(i => i.confirmed), ["kept", "", ""]);
+});
+
+test("a VIP name that sits only in another import is listed once", async () => {
+  const other = (id, n, name, extra = {}) => ({ id, fields: { "Import ID": "line_ofc_identity_" + line(n), "LINE User ID": line(n), "Current LINE Rename": name, ...extra } });
+  const w = world({ clients: [client(5), client(6)], renames: [rename(5, "โก้ VIP"), other("recOther0005", 5, "โก้ VIP"), other("recOther0006", 6, "โจ SVIP"), other("recOther0007", 6, "โจ SVIP", { "Canonical Client": ["recClient6"] }), other("recOther0008", 7, "คนทั่วไป")] });
+  const { items } = await drafts(w, { only: "vip" });
+  assert.deepEqual(items.map(i => [i.draft_id, i.problem]), [[w.renames[0].id, ""], ["recOther0007", ""]]);
+  assert.deepEqual((await drafts(w)).items.map(i => i.draft_id), items.map(i => i.draft_id));
+});
+
+test("the page keeps a name for later, then ties it to the chosen customer", async () => {
+  const w = world({ clients: [client(5)], chats: [chat(1, "เอ 15 ธค 69 x 2"), chat(2, "บี - VIP -")] });
+  const html = await (await handleMembershipCorrection(new Request(ORIGIN + PATH), w.env, OWNER, NOW)).text();
+  const dom = new JSDOM(html, { url: ORIGIN + PATH, runScripts: "dangerously", beforeParse(window) {
+    window.Element.prototype.scrollIntoView = () => {};
+    window.fetch = (path, init) => handleMembershipCorrection(new Request(ORIGIN + path, { ...init, headers: { ...init.headers, origin: ORIGIN } }), w.env, OWNER, NOW);
+  } });
+  const $ = id => dom.window.document.getElementById(id), wait = () => new Promise(r => setTimeout(r, 40)), cards = () => [...$("results").children];
+  const press = (card, label) => [...card.querySelectorAll("button")].find(b => b.textContent === label).click(), send = form => form.dispatchEvent(new dom.window.Event("submit", { cancelable: true }));
+  try {
+    $("chatEvery").click(); await wait();
+    assert.equal(cards().length, 2);
+    press(cards()[1], "เก็บไว้ก่อน"); await wait();
+    assert.match($("message").textContent, /เก็บไว้แล้ว: บี ยังไม่ได้ให้สิทธิ์/);
+    assert.match(cards()[1].textContent, /เก็บไว้ว่า: บี · VIP/);
+    press(cards()[0], "ตรวจและเลือกลูกค้า");
+    assert.match($("was").textContent, /ยังไม่ได้เลือกลูกค้า/);
+    send($("form")); await wait();
+    assert.match($("message").textContent, /เลือกลูกค้าก่อน/);
+    $("pickQuery").value = "lookkaa"; send($("pick")); await wait();
+    press($("found"), "คนนี้");
+    assert.match($("was").textContent, /เลือกแล้ว: Lookkaa 5/);
+    assert.match($("confirm").textContent, /Premium ใช้ได้ถึง 15 ธันวาคม 2571/);
+    send($("form")); await wait();
+    assert.match($("message").textContent, /ยืนยันแล้ว: เอ · Premium ถึง 15 ธันวาคม 2571/);
+    assert.deepEqual([cards().length, w.rights.length, w.clients[0].fields.mmd_client_name], [1, 1, "เอ"]);
+    $("every").click(); await wait();
+    assert.match($("results").textContent, /ไม่มีรายการที่ต้องยืนยัน/);
   } finally { dom.window.close(); }
 });

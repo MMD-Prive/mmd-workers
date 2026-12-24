@@ -7,10 +7,14 @@ import { draftFromLineRename } from "./line-rename-draft.js";
 // customer as a member, without opening Airtable. An approved payment writes the same rights row. It keeps the Members row and the
 // Member Entitlements row in step and stores the values from before each change.
 // It also lists the drafts read from old LINE renames, so the owner can confirm name, level and days
-// once into their own fields. A rename counts for nothing until it is confirmed here.
+// once into their own fields. A rename counts for nothing until it is confirmed here. Names from the LINE
+// chat list have no LINE ID; for those the owner picks the customer, or keeps the draft for later.
 export const MEMBERSHIP_CORRECTION_PATH = "/internal/admin/work/membership";
 const MEMBERS = "tblgWc5VRon5o8Mhk", ENTITLEMENTS = "tblNImdF9PKAxhXGi", CLIENTS = "tblVv58TCbwh5j1fS";
 const RENAMES = "tblOs8yyLK09SKrCt", INDEX = "tblwn6I9VWie5d7Ui", RENAME_KEY = "line_ofc_per_rename_v1_", CONFIRMED = "customer-fields/v1/", DRAFT_PAGE = 10;
+const CHATS = "tblkJST2MefkSZ43i", CHAT_PAGE = 10, PROTECTED = /vip|black\s*card/i;
+// Names worth a look: a month, a date, a tag or a level. The draft reader decides what they mean.
+const CHAT_HINTS = ["มค", "กพ", "มีค", "เมย", "พค", "มิย", "กค", "สค", "กย", "ตค", "พย", "ธค", "คม", "ยน", "พันธ์", "#", "lite", "vip", "black"];
 const HISTORY = "membership-corrections/v1/", DAY = 86400000, BANGKOK = 7 * 3600000, GRACE_DAYS = 14;
 // Lowest first. Only values that already exist as choices in the two tables: Public levels have no
 // tier or package choice and are named by their label, SVIP is named by its capability.
@@ -52,6 +56,7 @@ const tables = env => ({
   clients: env.AIRTABLE_TABLE_CLIENTS_ID || CLIENTS,
   renames: env.AIRTABLE_TABLE_LINE_OFC_CURRENT_STAGING_ID || RENAMES,
   index: env.AIRTABLE_TABLE_PRE_SESSION_CLIENT_INDEX_ID || INDEX,
+  chats: env.AIRTABLE_TABLE_PER_RENAME_MATCH_RESULTS_ID || CHATS,
 });
 
 async function airtable(env, table, path = "", init = {}) {
@@ -155,13 +160,14 @@ async function search(env, query, now) {
 // One page of LINE renames with what each one seems to mean, next to what the system already holds.
 async function drafts(env, bucket, command, now) {
   const params = new URLSearchParams({ pageSize: String(DRAFT_PAGE) }), field = '{Current LINE Rename}';
-  const wanted = command.only === "vip" ? `,OR(SEARCH("vip",LOWER(${field}&"")),SEARCH("black",LOWER(${field}&"")))` : "";
-  params.set("filterByFormula", `AND(FIND("${RENAME_KEY}",{Import ID}&"")=1,${field}!=""${wanted})`);
+  // A few VIP names sit only in another import of the same LINE account. They count today, so they are listed too.
+  const vip = `OR(SEARCH("vip",LOWER(${field}&"")),SEARCH("black",LOWER(${field}&"")))`, own = `FIND("${RENAME_KEY}",{Import ID}&"")=1`;
+  params.set("filterByFormula", command.only === "vip" ? `AND({LINE User ID}!="",${vip})` : `AND(${field}!="",OR(${own},AND({LINE User ID}!="",${vip})))`);
   for (const name of ["Import ID", "LINE User ID", "Current LINE Rename", "Canonical Client"]) params.append("fields[]", name);
   if (text(command.next)) params.set("offset", text(command.next).slice(0, 200));
   const page = await airtable(env, tables(env).renames, "?" + params);
   if (!Array.isArray(page.records)) stop("members_unavailable", 503);
-  const rows = page.records.map(renameRow).filter(Boolean);
+  const rows = await onePerLine(env, page.records.map(renameRow).filter(Boolean));
   const loaded = await loadDrafts(env, rows, now);
   const items = await Promise.all(loaded.map(async item => ({ ...item.view, confirmed: await confirmedMark(bucket, item) })));
   return { items, next: text(page.offset) };
@@ -169,9 +175,20 @@ async function drafts(env, bucket, command, now) {
 
 function renameRow(record) {
   const f = record.fields || {}, lineUserId = text(f["LINE User ID"]), rename = text(f["Current LINE Rename"]);
-  if (!LINE.test(lineUserId) || !rename || text(f["Import ID"]) !== RENAME_KEY + lineUserId.toLowerCase()) return null;
+  const own = text(f["Import ID"]) === RENAME_KEY + lineUserId.toLowerCase();
+  if (!LINE.test(lineUserId) || !rename || (!own && !PROTECTED.test(rename))) return null;
   const linked = links(f["Canonical Client"]);
-  return { id: record.id, lineUserId, rename, clientId: linked.length === 1 && RECORD.test(linked[0]) ? linked[0] : "" };
+  return { id: record.id, own, lineUserId, rename, clientId: linked.length === 1 && RECORD.test(linked[0]) ? linked[0] : "" };
+}
+
+// The same LINE account can be in several imports. Its own rename row wins, then one tied to a customer.
+async function onePerLine(env, rows) {
+  const extra = [...new Set(rows.filter(row => !row.own).map(row => row.lineUserId))];
+  if (!extra.length) return rows;
+  const all = await list(env, tables(env).renames, `OR(${extra.map(id => `{LINE User ID}=${quote(id)}`).join(",")})`, 100);
+  const order = row => [row.own ? 0 : 1, row.clientId ? 0 : 1, row.id].join(" ");
+  const others = all.map(renameRow).filter(Boolean);
+  return rows.filter(row => row.own || !others.some(other => other.lineUserId === row.lineUserId && order(other) < order(row)));
 }
 
 async function loadDrafts(env, rows, now) {
@@ -223,6 +240,96 @@ async function confirmDraft(env, bucket, command, actor, now) {
     level: code(command.level), last_day: text(command.last_day), used_service: item.view.draft.used_service }), { httpMetadata: { contentType: "application/json" } });
   const [saved] = await loadDrafts(env, [row], now);
   return { ...saved.view, confirmed: "yes" };
+}
+
+const CHAT_DATE = "[0-9๐-๙]{1,2}[/.-][0-9๐-๙]{1,2}[/.-][0-9๐-๙]{2}";
+// One page of the newest LINE chat list: names that look like a customer's but are tied to nobody yet.
+async function chats(env, bucket, command, now) {
+  const [newest] = (await airtable(env, tables(env).chats, "?maxRecords=1&sort%5B0%5D%5Bfield%5D=Snapshot&sort%5B0%5D%5Bdirection%5D=desc&fields%5B%5D=Snapshot")).records || [];
+  const snapshot = text(newest?.fields?.Snapshot);
+  if (!snapshot) return { items: [], next: "", snapshot: "" };
+  const name = 'SUBSTITUTE(LOWER({Current LINE Rename}&""),".","")', hints = command.only === "vip" ? ["vip", "black"] : CHAT_HINTS;
+  const params = new URLSearchParams({ pageSize: String(CHAT_PAGE), filterByFormula: `AND({Snapshot}=${quote(snapshot)},OR(${hints.map(hint => `FIND(${quote(hint)},${name})`).join(",")}${command.only === "vip" ? "" : `,REGEX_MATCH({Current LINE Rename}&"","${CHAT_DATE}")`}))` });
+  for (const field of ["Snapshot", "Current LINE Rename", "LINE User ID"]) params.append("fields[]", field);
+  if (text(command.next)) params.set("offset", text(command.next).slice(0, 200));
+  const page = await airtable(env, tables(env).chats, "?" + params);
+  if (!Array.isArray(page.records)) stop("members_unavailable", 503);
+  const rows = page.records.map(chatRow).filter(Boolean);
+  return { items: await loadChats(env, bucket, rows, now, true), next: text(page.offset), snapshot: snapshot.slice(0, 10) };
+}
+
+function chatRow(record) {
+  const f = record.fields || {}, rename = text(f["Current LINE Rename"]), draft = draftFromLineRename(rename);
+  return rename && text(f.Snapshot) && draft.level ? { id: record.id, rename, snapshot: text(f.Snapshot), lineUserId: LINE.test(text(f["LINE User ID"])) ? text(f["LINE User ID"]) : "", draft } : null;
+}
+
+async function loadChats(env, bucket, rows, now, hideTied) {
+  if (!rows.length) return [];
+  const named = [...new Set(rows.map(row => row.rename))].map(value => `{Current LINE Rename}=${quote(value)}`);
+  const lines = [...new Set(rows.map(row => row.lineUserId).filter(Boolean))].map(id => `{LINE User ID}=${quote(id)}`);
+  const [same, tied] = await Promise.all([
+    list(env, tables(env).chats, `AND({Snapshot}=${quote(rows[0].snapshot)},OR(${named.join(",")}))`, 100),
+    hideTied ? list(env, tables(env).renames, `AND(FIND("${RENAME_KEY}",{Import ID}&"")=1,OR(${[...named, ...lines].join(",")}))`, 100) : [],
+  ]);
+  const known = tied.map(renameRow).filter(Boolean);
+  const items = await Promise.all(rows.map(async row => {
+    // Two chats with the same name may be two people, so each keeps its own place.
+    const twice = same.filter(other => text(other.fields?.["Current LINE Rename"]) === row.rename).length > 1;
+    if (known.some(other => (row.lineUserId && other.lineUserId === row.lineUserId) || (!twice && !row.lineUserId && other.rename === row.rename))) return null;
+    const key = `${CONFIRMED}chats/${await fingerprint(row.rename)}${twice ? "-" + row.id : ""}.json`;
+    const saved = await (await bucket.get(key))?.json().catch(() => null), values = saved?.values;
+    const found = row.lineUserId && saved?.state !== "confirmed" ? await search(env, row.lineUserId, now) : [];
+    const draft = { ...row.draft, ...(values || {}), flags: [...row.draft.flags, ...(twice ? ["same_name"] : [])] };
+    return { row, key, saved, view: { chat_id: row.id, rename: row.rename, draft, target: found.length === 1 && !found[0].problem ? found[0] : null,
+      confirmed: saved?.state === "confirmed" ? "yes" : saved?.state === "kept" ? "kept" : "", customer: saved?.state === "confirmed" ? text(saved.customer) : "",
+      draft_seen: await fingerprint([row.id, row.rename, saved?.at || ""]) } };
+  }));
+  return hideTied ? items.filter(Boolean).map(item => item.view) : items;
+}
+
+async function oneChat(env, bucket, command, now) {
+  if (!RECORD.test(text(command?.chat_id))) stop("invalid_request", 400);
+  const row = chatRow(await airtable(env, tables(env).chats, "/" + encodeURIComponent(text(command.chat_id))));
+  const [item] = row ? await loadChats(env, bucket, [row], now, false) : [];
+  if (!item || item.view.draft_seen !== text(command.draft_seen)) stop("member_changed_reload");
+  const values = { name: cleanName(command.name).slice(0, 120), level: code(command.level), last_day: text(command.last_day), joined: text(command.joined) };
+  if (!values.name) stop("name_required", 400);
+  if (values.level && !LEVELS[values.level]) stop("level_invalid", 400);
+  if (values.last_day && !realDate(values.last_day)) stop("last_day_invalid", 400);
+  if (values.joined && !realDate(values.joined)) stop("joined_invalid", 400);
+  return { item, values };
+}
+const putJson = (bucket, key, value) => bucket.put(key, JSON.stringify(value), { httpMetadata: { contentType: "application/json" } });
+const chatView = async (env, bucket, item, now) => (await loadChats(env, bucket, [item.row], now, false))[0].view;
+
+// Checked by the owner but not tied to a customer yet: nobody gets a right or a name from this.
+async function keepChat(env, bucket, command, actor, now) {
+  const { item, values } = await oneChat(env, bucket, command, now);
+  if (item.saved?.state === "confirmed") stop("member_changed_reload");
+  await putJson(bucket, item.key, { state: "kept", at: new Date(now).toISOString(), by: text(actor.id).slice(0, 120), values });
+  return chatView(env, bucket, item, now);
+}
+
+async function confirmChat(env, bucket, command, actor, now) {
+  const { item, values } = await oneChat(env, bucket, command, now), id = text(command.id), kind = command.kind;
+  if (item.saved?.state === "confirmed") stop("member_changed_reload");
+  if (!RECORD.test(id) || !["member", "client"].includes(kind)) stop("customer_required", 400);
+  const record = await airtable(env, tables(env)[kind === "member" ? "members" : "clients"], "/" + encodeURIComponent(id));
+  const target = kind === "member" ? (await memberState(env, record, now)).view : await clientView(record);
+  if (target.problem) stop(target.problem);
+  if (target.seen !== text(command.seen)) stop("member_changed_reload");
+  const linked = links(record.fields?.Clients), clientId = kind === "client" ? record.id : linked.length === 1 ? linked[0] : "";
+  if (!clientId) stop("draft_client_missing");
+  // One customer, one confirmed name: a second one here usually means the wrong person was picked.
+  if (await bucket.get(CONFIRMED + clientId + ".json")) stop("customer_already_confirmed");
+  if (values.level && !(target.matches && target.right_level === values.level && target.right_last_day === values.last_day))
+    await correct(env, bucket, { ...command, ...values, name: "", reason: "ยืนยันข้อมูลเก่าจากชื่อใน LINE" }, actor, now);
+  const client = kind === "client" ? record : await airtable(env, tables(env).clients, "/" + encodeURIComponent(clientId));
+  await saveName(env, bucket, client, values.name, actor, now);
+  const at = new Date(now).toISOString(), by = text(actor.id).slice(0, 120);
+  await putJson(bucket, item.key, { state: "confirmed", at, by, values, client_id: clientId, customer: values.name });
+  await putJson(bucket, CONFIRMED + clientId + ".json", { seen: "chat:" + item.row.id, at, by, level: values.level, last_day: values.last_day, used_service: item.row.draft.used_service });
+  return chatView(env, bucket, item, now);
 }
 
 // The name goes to the customer's own field and to the search index that Create Job reads.
@@ -370,6 +477,9 @@ export async function handleMembershipCorrection(request, env, actor, now = Date
     if (command?.action === "search") return json({ ok: true, today: today(now), items: await search(env, command.query, now) });
     if (command?.action === "drafts") return json({ ok: true, today: today(now), ...await drafts(env, bucket, command, now) });
     if (command?.action === "confirm") return json({ ok: true, item: await confirmDraft(env, bucket, command, actor, now) });
+    if (command?.action === "chats") return json({ ok: true, today: today(now), ...await chats(env, bucket, command, now) });
+    if (command?.action === "keep_chat") return json({ ok: true, item: await keepChat(env, bucket, command, actor, now) });
+    if (command?.action === "confirm_chat") return json({ ok: true, item: await confirmChat(env, bucket, command, actor, now) });
     if (command?.action === "history") return json({ ok: true, ...await history(bucket, text(command.member_id)) });
     if (command?.action === "save") return json({ ok: true, item: await correct(env, bucket, command, actor, now) });
     stop("invalid_request", 400);
