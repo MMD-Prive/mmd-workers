@@ -1,3 +1,4 @@
+import { jobDepositStandard } from "../../shared/job-deposit-standard.mjs";
 import { receiptPurpose } from "../../shared/payment-proof-ops-summary.mjs";
 // Read-only display projection. Never release confirmation URLs or change money.
 const text = (value) => String(value ?? "").trim().slice(0, 180);
@@ -88,7 +89,8 @@ export async function enrichPaymentReviewContext(items, proofs, { list, payments
     const expected = amount(p.amount_thb ?? p.Amount);
     const serviceTotal = amount(s.amount_thb ?? s.Amount ?? s["Amount"]);
     const evidenceAmount = amount(item.evidence_amount_thb);
-    const minimumDeposit = stage === "deposit" && serviceTotal !== null ? Math.ceil(serviceTotal * 0.30) : null;
+    const depositStandard = stage === "deposit" ? jobDepositStandard(serviceTotal, s.note, s.notes) : null;
+    const minimumDeposit = depositStandard?.minimum_thb ?? null;
     const depositPercent = stage === "deposit" && serviceTotal !== null && evidenceAmount !== null
       ? Number(((evidenceAmount / serviceTotal) * 100).toFixed(2))
       : null;
@@ -142,7 +144,7 @@ export async function enrichPaymentReviewContext(items, proofs, { list, payments
       payment_stage: stage,
       expected_amount_thb: expected,
       service_total_thb: serviceTotal,
-      deposit_standard_percent: stage === "deposit" ? 30 : null,
+      deposit_standard_percent: depositStandard?.percent ?? null,
       deposit_standard_minimum_thb: minimumDeposit,
       deposit_received_percent: depositPercent,
       deposit_shortfall_thb: depositShortfall,
