@@ -109,10 +109,9 @@ test('Thai tone-mark variants find the same authoritative Per Rename client', as
 
 test('Thai tone-mark variant finds a canonical client through reviewed LINE staging', async () => {
   const savedName = 'ตัว 18 กย 69';
-  const toneClient = {...client, fields: {'Client Name': savedName, line_user_id: lineId}};
+  const toneClient = {...client, fields: {mmd_client_name: savedName, line_user_id: lineId}};
   const reviewedStaging = [{id: 'recSyntheticStaging01', fields: {
-    line_renamed_name: savedName,
-    line_display_name: 'Synthetic LINE display',
+    line_display_name: savedName,
     line_user_id: lineId,
     matched_client_id: clientId,
     review_status: 'reviewed',
@@ -124,7 +123,7 @@ test('Thai tone-mark variant finds a canonical client through reviewed LINE stag
     assert.equal(response.status, 200);
     assert.equal(body.records.length, 1);
     assert.equal(body.records[0].client_id, clientId);
-    assert.equal(body.records[0].matched_on, 'per_manual_rename');
+    assert.equal(body.records[0].matched_on, 'owner_client_name');
     assert.equal(body.manual_fallback, false);
     const formula = mock.calls.find(u => u.pathname.endsWith('/synthetic_staging'))?.searchParams.get('filterByFormula') || '';
     assert.ok(formula.includes('SUBSTITUTE('));

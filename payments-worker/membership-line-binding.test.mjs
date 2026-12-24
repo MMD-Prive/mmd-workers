@@ -282,6 +282,7 @@ const evidence = (fields = {}) => ({ id: "recEvidence000001", fields: { key: "me
 
 for (const [name, setup] of [
   ["the owner named them in LINE", { renames: [rename("Test 1 มค 68")] }],
+  ["what the LINE name says makes no difference", { renames: [rename("SVIP Test")] }],
   ["the membership evidence table lists them", { clients: [CLIENT], evidence: [evidence()] }],
 ]) test(`signup by a possible earlier member stops until a reviewer has looked: ${name}`, async () => {
   const w = world(setup);
@@ -295,8 +296,6 @@ for (const [name, setup] of [
 });
 
 for (const [name, setup] of [
-  ["the owner marked them VIP", { renames: [rename("Test VIP 1 มค 68")] }],
-  ["the owner marked them SVIP", { renames: [rename("SVIP Test")] }],
   ["the client carries a member id", { clients: [{ ...CLIENT, fields: { ...CLIENT.fields, "MMD Member ID": "mem-9" } }] }],
   ["the client is linked through MMD Members", { clients: [{ ...CLIENT, fields: { ...CLIENT.fields, "MMD Members": ["recOther000000001"] } }] }],
   ["rights already exist", { ents: [ent()] }],

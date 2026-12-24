@@ -1,5 +1,5 @@
-import { parsePerRenameDateSuffix } from "./per-rename-date-suffix.js";
-
+// `preferred_name` is the customer's own name field. It is shown and searched as written; no date,
+// level or package is ever read out of it.
 const AIRTABLE_API = "https://api.airtable.com/v0";
 
 export const PER_RENAME_CLIENT_SEARCH_VERSION = "per-rename-client-search-v9-first-canonical-contract";
@@ -409,15 +409,10 @@ function authoritativeMatch(record, query) {
   else if (searchForms.some((form) => normalizedAliases.some((alias) => form.length >= 3 && alias.includes(form)))) quality = 180;
   if (!quality) return null;
 
-  const parsedRename = parsePerRenameDateSuffix(perName);
   return {
     record_id: clean(record?.id),
     quality,
     per_name: perName,
-    per_name_base: parsedRename.base_name,
-    per_name_date_label: parsedRename.date_label,
-    per_name_date_iso: parsedRename.date_iso,
-    per_name_date_ms: parsedRename.date_ms,
     line_display_name: lineDisplay,
     line_user_id: lineUserId,
     source_record_id: firstText(fields.source_record_id),
@@ -453,11 +448,6 @@ function toCanonicalPerRenameRecord(record, match, query) {
     remembered_name: perName,
     current_line_rename: perName,
     per_rename: perName,
-    per_rename_base_name: firstText(match.per_name_base, perName),
-    per_rename_date_label: firstText(match.per_name_date_label),
-    per_rename_date_iso: firstText(match.per_name_date_iso),
-    member_since_candidate_iso: firstText(match.per_name_date_iso),
-    per_rename_date_source: match.per_name_date_iso ? "per_rename_suffix" : "none",
     canonical_name: canonicalName,
     client_name: perName || canonicalName || query,
     aliases: unique([
@@ -501,12 +491,7 @@ function toCanonicalPerRenameRecord(record, match, query) {
 
 function compareMatches(a, b) {
   if (b.quality !== a.quality) return b.quality - a.quality;
-  // An owner-confirmed rename can correct the signup date backwards. Use the
-  // recorded rename time for owner confirmations before ranking legacy rows.
   if (b.owner_confirmed_at_ms !== a.owner_confirmed_at_ms) return b.owner_confirmed_at_ms - a.owner_confirmed_at_ms;
-  if ((b.per_name_date_ms || 0) !== (a.per_name_date_ms || 0)) {
-    return (b.per_name_date_ms || 0) - (a.per_name_date_ms || 0);
-  }
   return a.per_name.localeCompare(b.per_name, "th");
 }
 

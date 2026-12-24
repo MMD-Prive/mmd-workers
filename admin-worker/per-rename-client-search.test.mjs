@@ -258,38 +258,8 @@ test("canonical Client LINE identity conflict fails closed even when index row m
   }
 });
 
-test("same canonical Client prefers the newest valid date suffix", async () => {
-  const oldRename = {
-    ...kongIndex,
-    id: "recKongOld",
-    fields: {
-      ...kongIndex.fields,
-      preferred_name: "ก้อง 12 กย 68",
-    },
-  };
-  const newestRename = {
-    ...kongIndex,
-    id: "recKongNew",
-    fields: {
-      ...kongIndex.fields,
-      preferred_name: "ก้อง 28 กย 69",
-    },
-  };
-  const restore = installResolverMock([oldRename, newestRename]);
-  try {
-    const result = await resolvePerRenameAlias(env, "ก้อง");
-    assert.equal(result.state, "resolved");
-    assert.equal(result.record.client_id, "recAcTMLy1teHWMp1");
-    assert.equal(result.record.per_rename, "ก้อง 28 กย 69");
-    assert.equal(result.record.per_rename_base_name, "ก้อง");
-    assert.equal(result.record.per_rename_date_iso, "2026-09-28");
-    assert.equal(result.record.per_rename_date_source, "per_rename_suffix");
-  } finally {
-    restore();
-  }
-});
 
-test("the latest owner rename wins even when it corrects the signup date backwards", async () => {
+test("the latest owner-confirmed name wins and no date is read out of it", async () => {
   const acceptedRename = (id, perRename, recordedAt) => ({
     ...kongIndex,
     id,
@@ -308,8 +278,7 @@ test("the latest owner rename wins even when it corrects the signup date backwar
     const result = await resolvePerRenameAlias(env, "ก้อง");
     assert.equal(result.state, "resolved");
     assert.equal(result.record.per_rename, "ก้อง Premium 12 กย 68");
-    assert.equal(result.record.per_rename_date_iso, "2025-09-12");
-    assert.equal(result.record.member_since_candidate_iso, "2025-09-12");
+    assert.doesNotMatch(JSON.stringify(result.record), /2025-09-12|member_since_candidate/);
     assert.equal(result.record.tier, "");
     assert.equal(result.record.membership_status, "");
   } finally {

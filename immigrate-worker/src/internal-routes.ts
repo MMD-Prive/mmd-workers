@@ -283,7 +283,7 @@ function summarizeRecord(record: Record<string, unknown>) {
     import_id: pick(fields, ["Import ID", "import_id"]),
     status: pick(fields, ["Import Status", "review_status"]) || "review_required",
     line_user_id: pick(fields, ["LINE User ID", "line_user_id"]),
-    display_name: pick(fields, ["Display Name", "Current LINE Rename", "line_display_name", "normalized_name"]),
+    display_name: pick(fields, ["Display Name", "line_display_name"]),
     email: pick(fields, ["Email", "email_candidate"]),
     phone: pick(fields, ["Phone", "phone_candidate"]),
     match_type: pick(fields, ["Match Type", "match_type"]),

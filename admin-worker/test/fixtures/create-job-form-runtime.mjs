@@ -24,9 +24,9 @@ export function setup({ failPayment = false, failNotification = false, privateJo
     const [, , , table, id] = url.pathname.split('/');
     const body = req.method === 'GET' ? null : await req.json();
     calls.push({ table, id, method: req.method, body });
-    if (req.method === 'GET' && id === CLIENT) return Response.json({ id, fields: { 'Client Name': 'Client', line_user_id: privateJob ? 'U11111111111111111111111111111111' : 'U-client' } });
+    if (req.method === 'GET' && id === CLIENT) return Response.json({ id, fields: { 'Client Name': 'Client', line_user_id: privateJob ? 'U11111111111111111111111111111111' : 'U-client', ...(privateJob ? { 'MMD — Member Entitlements': ['recENTITLE0000001'] } : {}) } });
     if (req.method === 'GET' && id === MODEL) return Response.json({ id, fields: { working_name: 'Mira', registry_record_type: 'Existing Model Record', intake_gate_status: 'Complete', ...(privateJob ? {model_lookup_key:'private/standard/Mira',booking_visibility:'private',access_folder:'standard',customer_lane:'gay',status:'active',availability_status:'available',available_now:true,private_service_level:'pn'} : {}) } });
-    if (req.method === 'GET' && table === 'fast_trust_staging' && privateJob) return Response.json({records:[{id:'recSTAGING0000001',fields:{'LINE User ID':'U11111111111111111111111111111111','Current LINE Rename':'Synthetic - SVIP -','Canonical Client':[CLIENT]}}]});
+    if (req.method === 'GET' && decodeURIComponent(table) === 'MMD — Member Entitlements' && id === 'recENTITLE0000001') return Response.json({ id: 'recENTITLE0000001', fields: { member_id: 'fixture-member', line_user_id: 'U11111111111111111111111111111111', client: [CLIENT], capability: 'svip', member_status: 'active', member_lifecycle_status: 'active', access_status: 'active', start_at: '2020-01-01T00:00:00.000Z', expire_at: '2099-12-31T16:59:59.999Z' } });
     const rows = records.get(table) || [];
     if (req.method === 'GET') return Response.json({ records: rows });
     if (failPayment && table === PAYMENTS) return Response.json({ error: { message: 'fixture_payment_write_failure' } }, { status: 503 });
@@ -45,7 +45,7 @@ export function setup({ failPayment = false, failNotification = false, privateJo
   }
   const paymentsEnv = {
     AIRTABLE_BASE_ID: 'test-base', AIRTABLE_API_KEY: 'fixture-key',
-    AIRTABLE_FAST_TRUST_LINE_OFC_STAGING_TABLE:'fast_trust_staging', AUTH_SERVICE_ADMIN_TO_PAYMENTS: 'fixture-service', PAYMENT_CONFIRMATION_SIGNING_SECRET: 'fixture-signing',
+    AUTH_SERVICE_ADMIN_TO_PAYMENTS: 'fixture-service', PAYMENT_CONFIRMATION_SIGNING_SECRET: 'fixture-signing',
     AIRTABLE_HTTP: { fetch },
     PAY_SESSIONS_KV: { async put(k,v) { kv.set(k,v); }, async get(k) { return kv.get(k) || null; } },
   };

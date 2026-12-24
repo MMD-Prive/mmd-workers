@@ -65,80 +65,22 @@ function request(path) {
   });
 }
 
-test("Fast Trust SVIP replaces new/checking dashboard state and grants access", async () => {
-  const env = await makeEnv("โจ SVIP");
-  const response = new Response(JSON.stringify({
-    greetingName: "โจ",
-    identity: { displayName: "โจ", primaryChannel: "line" },
-    membership: {
-      level: "unknown",
-      levelVerified: false,
-      status: "checking",
-      access: "checking",
-      lifecycle: "new",
-      nextAction: { kind: "signup", label: "สมัครสมาชิก", url: "/sigil/member/membership" },
-    },
-    lifecycle: "new",
-    nextAction: { kind: "signup", label: "สมัครสมาชิก", url: "/sigil/member/membership" },
-    legacyDisplay: { displayOnly: true },
-  }), { status: 200, headers: { "content-type": "application/json" } });
-
-  const patched = await applyMyMmdFastTrustResponse(request("/api/member/app/dashboard"), response, env);
-  const body = await patched.json();
-  assert.equal(body.membership.level, "svip");
-  assert.equal(body.membership.levelVerified, true);
-  assert.equal(body.membership.status, "active");
-  assert.equal(body.membership.access, "granted");
-  assert.equal(body.membership.lifecycle, "active");
-  assert.equal(body.lifecycle, "active");
-  assert.equal(body.nextAction.kind, "care_back_wish");
-  assert.equal(body.legacyDisplay, null);
-  assert.equal(body.fastTrust.tierSource, "line_oa_renamed_name_fast_trust");
-  assert.equal(patched.headers.get("x-mmd-fast-trust"), "true");
+test("a rename ending in VIP, SVIP or Black Card never changes what the member sees", async () => {
+  for (const rename of ["โจ VIP", "คิว - SVIP -", "โป้ BlackCard"]) {
+    const env = await makeEnv(rename);
+    for (const [path, original] of [
+      ["/api/member/app/dashboard", { membership: { level: "unknown", levelVerified: false, status: "checking", access: "checking", lifecycle: "new" }, lifecycle: "new" }],
+      ["/api/member/dashboard", { ok: true, data: { member: { tier: { value: null, status: "checking" }, membership_status: { value: null, status: "checking" } } } }],
+      ["/member/api/liff/profile", { ok: true, data: { tier: "Member", membership_status: "checking" } }],
+    ]) {
+      const patched = await applyMyMmdFastTrustResponse(request(path), Response.json(original), env);
+      assert.deepEqual(await patched.json(), original);
+      assert.equal(patched.headers.get("x-mmd-fast-trust"), null);
+    }
+  }
 });
 
-test("Fast Trust Black Card patches direct member dashboard while history remains pending", async () => {
-  const env = await makeEnv("โป้ BlackCard");
-  const response = Response.json({
-    ok: true,
-    data: {
-      dashboard_state: "checking",
-      data_status: "checking",
-      member: {
-        display_name: "โป้",
-        tier: { value: null, status: "checking" },
-        membership_status: { value: null, status: "checking" },
-      },
-      points: { value: null, status: "checking" },
-      messages: [{ code: "member_checking", text: "กำลังตรวจสอบข้อมูล" }],
-    },
-  });
 
-  const patched = await applyMyMmdFastTrustResponse(request("/api/member/dashboard"), response, env);
-  const body = await patched.json();
-  assert.equal(body.data.member.tier.value, "Black Card");
-  assert.equal(body.data.member.tier.status, "verified");
-  assert.equal(body.data.member.membership_status.value, "active");
-  assert.equal(body.data.dashboard_state, "partial");
-  assert.equal(body.data.fast_trust.history_state, "recovery_pending");
-  assert.equal(body.data.messages.some((item) => item.code === "history_recovery_pending"), true);
-});
-
-test("Fast Trust patches the LIFF profile so protected tiers survive safe serialization", async () => {
-  const env = await makeEnv("คิว - SVIP -");
-  const response = Response.json({ ok: true, data: {
-    display_name: "คิว",
-    tier: "Member",
-    membership_status: "checking",
-    customer_360: { member: { display_name: "คิว", tier: "Member", membership_status: "checking" } },
-  }});
-  const patched = await applyMyMmdFastTrustResponse(request("/member/api/liff/profile"), response, env);
-  const body = await patched.json();
-  assert.equal(body.data.tier, "SVIP");
-  assert.equal(body.data.membership_status, "active");
-  assert.equal(body.data.customer_360.member.tier, "SVIP");
-  assert.match(body.data.membership_expires_at, /^\d{4}-\d{2}-\d{2}$/);
-});
 
 test("known canonical Client never falls through to Guest/signup while membership recovery is pending", async () => {
   const env = await makeEnv("ลูกค้า Premium", { canonicalClient: true });

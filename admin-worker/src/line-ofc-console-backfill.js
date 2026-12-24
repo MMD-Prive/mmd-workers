@@ -333,10 +333,8 @@ export function extractLineOfcIdentityEvidence(record) {
   addCandidate(evidence.telegram_usernames, fields.telegram_username || payload.telegram_username || payload?.telegram?.username, "structured", seenAt, 6, normalizeTelegramUsername);
   addCandidate(evidence.telegram_ids, fields.telegram_id || payload.telegram_id || payload?.telegram?.id, "structured", seenAt, 4);
 
-  addNameCandidate(evidence.names, fields.line_renamed_name, "line_renamed_name", seenAt, 8);
   addNameCandidate(evidence.names, fields.member_name, "member_name", seenAt, 7);
   addNameCandidate(evidence.names, fields.line_display_name, "line_display_name", seenAt, 6);
-  addNameCandidate(evidence.names, payload.line_renamed_name || payload?.identity?.line_renamed_name, "payload_line_renamed_name", seenAt, 7);
   addNameCandidate(evidence.names, payload.member_name || payload?.member?.name, "payload_member_name", seenAt, 6);
   addNameCandidate(evidence.names, payload.line_display_name || payload?.identity?.line_display_name, "payload_line_display_name", seenAt, 5);
 
