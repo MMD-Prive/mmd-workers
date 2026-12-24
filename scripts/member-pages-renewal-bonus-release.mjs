@@ -35,7 +35,8 @@ export const inventory = parts => parts.map(p => [p.name, p.content_type, p.byte
 
 export async function releaseRenewalBonus(io) {
   const base = io.expectedVersion;
-  const build = io.build || buildCandidate;
+  // Part name -> its build step. Usually only the main module changes.
+  const changes = io.changes || { [MODULE]: io.build || buildCandidate };
   const state = { phase: 'preflight', worker: 'member-pages-worker', release_sha: io.releaseSha, baseline_version: base, baseline_deployment: io.expectedDeployment };
   const save = phase => { state.phase = phase; io.save?.({ ...state }); };
   const call = (suffix, options) => io.call(ROOT + suffix, options);
@@ -66,11 +67,14 @@ export async function releaseRenewalBonus(io) {
     assert.equal(version.id, base, 'baseline identity drift');
     const config = versionConfiguration(version);
     const parts = readParts(artifact, base);
-    const candidate = parts.map(p => p.name === MODULE ? { ...p, bytes: build(p.bytes) } : p);
-    checkModuleSyntax(candidate.filter(p => p.name === MODULE));
+    const changed = p => Object.hasOwn(changes, p.name);
+    assert.equal(parts.filter(changed).length, Object.keys(changes).length, 'a part to change is missing');
+    const candidate = parts.map(p => changed(p) ? { ...p, bytes: changes[p.name](p.bytes) } : p);
+    checkModuleSyntax(candidate.filter(changed));
     const expected = inventory(candidate);
     state.changed_module = expected.find(row => row[0] === MODULE);
-    state.unchanged_modules = expected.length - 1;
+    if (Object.keys(changes).length > 1) state.changed_modules = expected.filter(row => Object.hasOwn(changes, row[0]));
+    state.unchanged_modules = expected.length - Object.keys(changes).length;
     const metadata = uploadMetadata(version, io.releaseSha);
     metadata.main_module = MODULE;
     delete metadata.annotations['workers/commit_sha'];
