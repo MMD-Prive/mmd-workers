@@ -12282,7 +12282,9 @@ __name(resolveCanonicalRenewalOffer, "resolveCanonicalRenewalOffer");
 //   LIFF_RENEWAL_SIGNUP_TERMS_CHECKOUT = "below_threshold"
 //       spend reached: renewal price. Spend proven short: signup price and term.
 //                                      = "below_threshold_and_no_history"
-//       also: history fully checked and empty: renewal price.
+//       same rule; the old name is kept so a deployed setting still works.
+// To be confirmed by the owner: history fully checked and empty is proven zero spend,
+// so it is below the threshold and pays the signup price.
 // With the switch on, history that is missing, stale or under review is not
 // payable online: unknown is never zero.
 var RENEWAL_SPEND_RULES = Object.freeze({
@@ -12311,11 +12313,7 @@ async function applyRenewalSpendTerms(env, session, offer, now = new Date()) {
     && ["unresolved_history_reviews", "unqueued_legacy_history_count", "private_history_candidate_count",
       "amount_anomaly_count", "missing_or_unverified_amount_count"].every((key) => p[key] === 0);
   if (!complete || !Number.isSafeInteger(p.completed_service_count) || p.completed_service_count < 0) return pending;
-  if (p.completed_service_count === 0) {
-    if (spend !== 0 || mode !== "below_threshold_and_no_history") return pending;
-    return { ...offer, eligibility: "no_history", service_spend_365_thb: 0, history_status: "verified", discount_verified: false,
-      price_rule: `no_history_${offer.package_code}` };
-  }
+  if (p.completed_service_count === 0 && spend !== 0) return pending;
   // Owner rule 2026-12-23: the bonus on the signup price is for new signups only.
   return { ...offer, eligibility: "below_threshold", signup_terms: true, service_spend_365_thb: spend, history_status: "verified",
     discount_verified: false, amount_thb: rule.signup_amount_thb, membership_years: rule.signup_years, promotion: null,

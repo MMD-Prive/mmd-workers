@@ -95,7 +95,8 @@ for (const mode of [undefined, "all"]) for (const spend of [{}, BELOW, NONE]) fo
 for (const [tier, mode, spend, amount, years, bonus] of [
   ["Standard", "below_threshold", { eligible_service_spend_365d_thb: 10000 }, 1000, 1, true], ["Standard", "below_threshold", { eligible_service_spend_365d_thb: 9999.99 }, 1199, 1, false],
   ["Premium", "below_threshold", { eligible_service_spend_365d_thb: 20000 }, 2500, 1, true], ["Premium", "below_threshold", { eligible_service_spend_365d_thb: 19999 }, 2999, 2, false],
-  ["Standard", BOTH, NONE, 1000, 1, true], ["Premium", BOTH, NONE, 2500, 1, true]]) {
+  ["Standard", "below_threshold", NONE, 1199, 1, false], ["Premium", "below_threshold", NONE, 2999, 2, false],
+  ["Standard", BOTH, NONE, 1199, 1, false], ["Premium", BOTH, NONE, 2999, 2, false]]) {
   test(`${mode} ${tier} ${JSON.stringify(spend)}: ${amount}`, async () => {
     const x = await card({ mode, spend, tier });
     assert.deepEqual([x.offer.payment_available, x.offer.amount_thb, x.offer.membership_years], [true, amount, years]);
@@ -104,7 +105,7 @@ for (const [tier, mode, spend, amount, years, bonus] of [
     assert.deepEqual([x.calls[0].amount, x.saved[0].amountThb], [amount, amount]);
   });
 }
-for (const [name, spend, mode = BOTH] of [["no history in the first mode", NONE, "below_threshold"], ["history under review", { ...BELOW, history_backfill_status: "review_required" }],
+for (const [name, spend, mode = BOTH] of [["history under review", { ...BELOW, history_backfill_status: "review_required" }],
   ["stale history", { computed_at: "2020-01-01T00:00:00.000Z" }], ["another member's history", { member_id: "mem_x" }]]) {
   test(`switch on, ${name}: not sold online`, async () => {
     const x = await card({ mode, spend });
