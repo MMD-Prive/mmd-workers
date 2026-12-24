@@ -747,6 +747,25 @@ test("allowed_actions is a UI hint but POST revalidates current server state", a
   }
 });
 
+test("after the meeting, money that is already verified opens start work", async () => {
+  const t = await signedModelT();
+  for (const paid of [true, false]) {
+    const mock = installRuntimeFetchMock({ initialState: "arrived" }), asked = [];
+    const env = { ...BASE_ENV, AUTH_SERVICE_ADMIN_TO_PAYMENTS: "service-test", PAYMENTS_WORKER: { fetch: async request => {
+      asked.push(new URL(request.url).pathname);
+      if (paid) mock.session.fields.state = "final_payment_confirmed";
+      return Response.json({ ok: true, final_payment_confirmed: paid });
+    } } };
+    try {
+      const { response, body } = await postAction(t, "mark_met_customer", { env });
+      assert.equal(response.status, 200, JSON.stringify(body));
+      assert.ok(asked.includes("/v1/internal/payments/final/status"));
+      assert.equal(body.session.normalized_state, paid ? "final_payment_confirmed" : "met_customer");
+      assert.equal(body.session.allowed_actions.includes("start_work"), paid);
+    } finally { mock.restore(); }
+  }
+});
+
 test("model cannot call confirm_final_payment", async () => {
   const t = await signedModelT();
   const mock = installRuntimeFetchMock({ initialState: "final_payment_pending" });

@@ -14,6 +14,7 @@ import { priceHasEnded } from "../shared/membership-promotions.mjs";
 import { ownerRenewalApprovalId } from "../shared/owner-renewal-approval.mjs";
 import { paymentPrices } from "./membership-promotions-read.js";
 import { readOriginalCheckoutFinalPayment, readOriginalCheckoutFullPayment } from "./confirmation-details.js";
+import { ensureFinalPaymentIntent } from "./final-payment-flow.js";
 import { withCanonicalProofRequest } from "./index.with-slip-evidence.js";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
@@ -277,6 +278,20 @@ async function findFirstByFields(env, tableName, fieldNames, value) {
 
 async function findPayment(env, paymentRef) {
   return findFirstByFields(env, airtableTable(env, "payments"), ["payment_ref", "Payment Reference"], paymentRef);
+}
+
+// The pay page shows the balance once the deposit is verified, but the bill used to
+// exist only after the model arrived, so a customer who paid earlier could not send
+// the slip. The same issuer now opens the bill when a real file arrives; it sets the
+// amount from the verified ledger and refuses balances that are not collectable yet.
+async function readOrOpenFinalPayment(env, claims, paymentRef, file) {
+  try {
+    return await readOriginalCheckoutFinalPayment(env, claims, paymentRef);
+  } catch (error) {
+    if (error?.message !== "canonical_payment_not_found" || !file || file.size > MAX_FILE_BYTES) throw error;
+  }
+  await ensureFinalPaymentIntent(env, clean(claims.session_id, 220));
+  return readOriginalCheckoutFinalPayment(env, claims, paymentRef);
 }
 
 async function readNamedPayment(env, verified, paymentRef) {
@@ -863,7 +878,7 @@ async function handleSlipEvidenceIntake(request, env, downstream) {
       // The two authority reads below return Airtable field ids. The proof needs the row's
       // named fields (amount, stage, Client), so the same row is read again by name.
       const currentFinalPayment = finalCheckoutClaims
-        ? await readNamedPayment(env, await readOriginalCheckoutFinalPayment(env, finalCheckoutClaims, paymentRef), paymentRef) : null;
+        ? await readNamedPayment(env, await readOrOpenFinalPayment(env, finalCheckoutClaims, paymentRef, fileFromForm(form)), paymentRef) : null;
       let currentFullPayment = null;
       if (fullCheckoutClaims) {
         let full;
