@@ -2,6 +2,7 @@ import { notifyProtectedRoomChange } from "../shared/hype-protected-room-change.
 import { resolveMemberEntitlements } from "../auth-worker/src/member-entitlement-resolver.js";
 import { acceptedPrices } from "../shared/membership-promotions.mjs";
 import { paymentPrices, paymentPromotions } from "./membership-promotions-read.js";
+import { isPublicRenewalPrice } from "../shared/public-renewal.mjs";
 import { inferMembershipPayment } from "../shared/payment-intelligence.mjs";
 import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMembershipPromotion, isProtectedPrivateMembership, privateRenewalBaseYears, privateRenewalTiming } from "../shared/membership-promotion-policy.mjs";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
@@ -214,7 +215,7 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
 
   const futureExpiry = latestFutureExpiry(exactPackageRows, verifiedAt);
   const timing = privateRenewalTiming(futureExpiry || latestHistoricalExpiry(exactPackageRows), verifiedAt);
-  if (policy.private_catalog && hasExactHistory && timing?.expiry_known
+  if ((policy.private_catalog || isPublicRenewalPrice(packageCode, amountThb)) && hasExactHistory && timing?.expiry_known
     && !timing.active && !timing.expired_within_90_days) {
     return review("renewal_expired_over_90_days_review_required", { package_code: packageCode, action: "review_required" });
   }

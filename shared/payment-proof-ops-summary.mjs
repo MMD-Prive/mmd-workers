@@ -1,3 +1,4 @@
+import { LIFF_RENEWAL_SESSION } from "./public-renewal.mjs";
 // Presentation only: never supplies settlement, eligibility or payment purpose.
 export function paymentProofOpsSummary({ customer = {}, extraction = {}, intelligence = {}, copy }) {
   const clean = value => String(value ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 180);
@@ -24,7 +25,7 @@ export function receiptPurpose(stage, session, notes = "") {
   const tags = new Set();
   if (["membership", "member", "signup", "renewal", "member_renewal", "membership_fee"].includes(stage)) {
     if (stage === "signup") tags.add("signup");
-    if (["renewal", "member_renewal"].includes(stage) || /^liffrenew_(standard|premium)_[a-f0-9]{24}$/.test(session)) tags.add("renewal");
+    if (["renewal", "member_renewal"].includes(stage) || LIFF_RENEWAL_SESSION.test(session)) tags.add("renewal");
     const tag = /^source=line_liff;intent=(signup|renew|renewal);requested_stage=membership(?:;|$)/.exec(String(notes));
     if (tag) tags.add(tag[1] === "signup" ? "signup" : "renewal");
     return tags.size === 1 ? [...tags][0] : tags.size ? "conflict" : "";
