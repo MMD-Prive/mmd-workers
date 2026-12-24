@@ -2,6 +2,7 @@ import { CURATED_DEPOSIT_POLICY, isNoDepositPayBeforeStart, readCuratedPaymentTe
 import { validateModelWorkLane } from "../../shared/model-work-lane.mjs";
 import { privateThirtyPercentDeposit, privateDepositConfirmationPending, jobAcknowledgements } from "../../shared/sigil-deposit-start.mjs";
 import { readVerifiedSessionBalance } from "../../payments-worker/verified-session-balance.js";
+import { withPaymentsCredit } from "./verified-payment-balance.js";
 import { readSigilAftercareInput, readSigilParticipantAftercare, sigilAftercareError, sigilAftercareJson, sigilAftercareSessionId, submitSigilAftercare } from "../../shared/sigil-aftercare.mjs";
 import { sigilAftercarePage } from "../../shared/sigil-aftercare-page.mjs";
 import { resolveChosenJobPartner } from './create-job-drive-discovery.js';
@@ -3202,7 +3203,7 @@ async function applyModelSessionAction({ req, env, body, authContext, action, de
     const pending = privateDepositConfirmationPending(env, reread.session.fields);
     if (pending) return modelSessionJson({ ok: false, error: pending }, 409);
     try {
-      const balance = await readVerifiedSessionBalance(env, reread.session);
+      const balance = await readVerifiedSessionBalance(withPaymentsCredit(env), reread.session);
       if (balance.verified_deposit_thb < depositDue) {
         return modelSessionJson({ ok: false, error: "verified_deposit_required" }, 409);
       }
@@ -3220,7 +3221,7 @@ async function applyModelSessionAction({ req, env, body, authContext, action, de
       return modelSessionJson({ ok: false, error: "curated_confirmation_required" }, 409);
     }
     try {
-      const ledger = await readVerifiedSessionBalance(env, reread.session);
+      const ledger = await readVerifiedSessionBalance(withPaymentsCredit(env), reread.session);
       // A customer may have upgraded the agreed deposit to a verified full
       // payment. Full money satisfies the deposit gate without creating a
       // synthetic deposit row.
