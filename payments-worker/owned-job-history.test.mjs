@@ -65,23 +65,49 @@ for(const [name,change] of Object.entries({
   'ambiguous client':x=>x.clients.push(x.clients[0]),
   'wrong job owner':x=>x.docs[0].fields.fldlPdR0pmynCY6fW=[rec('X')],
   'wrong session owner':x=>x.sessions[0].fields.fld6P6if0vDZCeV0C=[rec('X')],
-  'missing payment owner':x=>delete x.payments[0][0].fields.fldcrLuJijj7xr0y8,
   'wrong credit owner':x=>x.credits[0].client_record_id=rec('D'),
-  'missing provider transaction':x=>delete x.payments[0][0].fields[F.transaction],
   'shared transaction':x=>x.payments[1][0].fields[F.transaction]='txn0',
-  'conflicting verification':x=>x.payments[1][0].fields.fld0aatroI5poWOSo='failed',
-  'mismatched job link':x=>x.payments[1][0].fields.fldVR9a8setA4lBFZ=[rec('A')],
-  'missing price':x=>delete x.sessions[0].fields.fldEcDkF7CH9VixWM,
-  'price conflict':x=>x.sessions[0].fields[F.total]=12000,
   'unavailable credit':x=>delete x.env.DOUBLE_MOMENT_COORDINATOR,
-  'no QA substitution':x=>x.env.QA_JOB_FIXTURE_LEDGER_V1={},
-  'reversed payment':x=>x.payments[1][1].fields[F.status]='Refunded',
-  'same deposit twice':x=>x.payments[0].push({...x.payments[0][0],id:'copy'})
+  'no QA substitution':x=>x.env.QA_JOB_FIXTURE_LEDGER_V1={}
 }))test(name+' withholds amounts',async()=>{
   const x=setup();change(x);
   const html=await (await x.read()).text();
   assert.match(html,/กำลังตรวจสอบ/);assert.doesNotMatch(html,/บาท/);
   assert.equal(await canReviewJobs(x.chat,subject),false);
+});
+// The other job stays visible: one unreadable job must not hide the whole list.
+for(const [name,change] of Object.entries({
+  'conflicting verification':x=>x.payments[1][0].fields.fld0aatroI5poWOSo='failed',
+  'mismatched job link':x=>x.payments[1][0].fields.fldVR9a8setA4lBFZ=[rec('A')],
+  'missing price':x=>delete x.sessions[0].fields.fldEcDkF7CH9VixWM,
+  'price conflict':x=>x.sessions[0].fields[F.total]=12000,
+  'reversed payment':x=>x.payments[1][1].fields[F.status]='Refunded',
+  'same deposit twice':x=>x.payments[0].push({...x.payments[0][0],id:'copy'})
+}))test(name+' withholds only that job',async()=>{
+  const x=setup();change(x);
+  const html=await (await x.read()).text(),bad=/missing price|price conflict|twice/.test(name)?0:1;
+  const total=['12,300.00','25,000.00'];
+  assert.match(html,/กำลังตรวจสอบ/);
+  assert.ok(!html.includes(total[bad]));assert.ok(html.includes(total[1-bad]));
+});
+test('a bill as Create Job and slip approval write it: no client, no bank reference',async()=>{
+  const x=setup();
+  for(const p of x.payments.flat())for(const key of ['fldcrLuJijj7xr0y8',F.transaction,F.provider])delete p.fields[key];
+  const html=await (await x.read()).text();
+  assert.match(html,/12,300\.00 บาท/);assert.match(html,/25,000\.00 บาท/);assert.doesNotMatch(html,/กำลังตรวจสอบเอกสาร/);
+});
+test('a bill of another client still withholds the amounts',async()=>{
+  const x=setup();x.payments[0][0].fields.fldcrLuJijj7xr0y8=[rec('X')];
+  assert.ok(!(await (await x.read()).text()).includes('12,300.00'));
+});
+test('a transfer shared with an unreadable job is still never shown twice',async()=>{
+  const x=setup();delete x.sessions[0].fields.fldEcDkF7CH9VixWM;x.payments[1][0].fields[F.transaction]='txn0';
+  assert.doesNotMatch(await (await x.read()).text(),/บาท/);
+});
+test('a failed ledger read is not one job\'s problem',async()=>{
+  const x=setup(),read=x.env.AIRTABLE_HTTP.fetch;
+  x.env.AIRTABLE_HTTP.fetch=r=>decodeURIComponent(r.url).includes("'s0'")&&r.url.includes('tblWGGJJOx5eBvBZJ')?Response.json({},{status:429}):read(r);
+  assert.doesNotMatch(await (await x.read()).text(),/บาท/);
 });
 test('expired or mismatched session never reaches the ledgers',async()=>{
   const x=setup();x.session.expires_at=1;assert.doesNotMatch(await (await x.read()).text(),/บาท/);
@@ -363,6 +389,36 @@ for(const [reason,change] of Object.entries({
   assert.doesNotMatch(await x.screen(),/ชำระมัดจำ 4,000/);
   const response=await x.select(key);
   assert.equal(response.status,409);assert.equal(response.headers.has('location'),false);
+});
+// Create Job never writes the job status. Dates move with the clock on purpose.
+const day=n=>new Date(Date.now()+7*3600000+n*86400000).toISOString().slice(0,10);
+async function untouched(t,date=day(1)){
+  const x=await dueFixture(t);
+  for(const d of x.docs)delete d.fields.fld3pY2uK4JsHUeYe;
+  for(const s of x.sessions)s.fields.fldpnqoIsUMfN7y3c=date;
+  return x;
+}
+test('jobs with no status yet can be chosen and open their own checkout',async t=>{
+  const x=await untouched(t);x.sessions[1].fields[sessionMoney]='partial';
+  const keys=await x.keys();assert.equal(keys.length,2);
+  for(const [i,key] of keys.entries())assert.ok((await x.select(key)).headers.get('location')===x.links[i]);
+});
+for(const [name,change] of Object.entries({
+  'checkout is off':x=>delete x.env.OWNED_JOB_CHECKOUT_ENABLED,
+  'session is cancelled':x=>x.sessions[0].fields[F.sessionStatus]='Cancelled',
+  'booking is held':x=>x.sessions[0].fields.fldEcDkF7CH9VixWM+='\n[MMD_JOB_HOLD_V1]',
+  'booking date has passed':x=>x.sessions[0].fields.fldpnqoIsUMfN7y3c=day(-1),
+  'job is an old import without receipts':x=>x.sessions[0].fields.fldEcDkF7CH9VixWM='[SIGIL Pricing v1] {"net_price_thb":12300}',
+  'job has no session':x=>x.sessions.shift()
+}))test('a job with no status is not listed when the '+name,async t=>{
+  const x=await untouched(t),[key]=await x.keys();change(x);
+  assert.doesNotMatch(await x.screen(),/12,300\.00/);
+  assert.equal((await x.select(key)).status,409);
+});
+test('a job with no status is not listed for a customer outside the test scope',async t=>{
+  const x=await untouched(t);delete x.env.OWNED_JOB_CHECKOUT_ENABLED;
+  x.env.OWNED_JOB_CHECKOUT_TEST_SCOPE=JSON.stringify({entries:[{client_record_id:rec('Z')}]});
+  assert.doesNotMatch(await x.screen(),/บาท/);
 });
 test('a final proof only holds that booking, selection cannot specify a price or come from another site',async t=>{
   const x=await dueFixture(t),[a,b]=await x.keys();
