@@ -11,6 +11,7 @@ import { internalEvidenceReference, slipTransferAt, transferTimestamp } from "./
 import { correctPaymentEvidence } from "./payment-evidence-correction.js";
 import { extractSlip } from "./historical-slip-backfill-runtime.js";
 import { inferMembershipPayment, membershipInferenceLabel } from "../../shared/payment-intelligence.mjs";
+import { publicRenewalPackage } from "../../shared/public-renewal.mjs";
 import { liffPaidPackage } from "../../shared/liff-signup-package.mjs";
 import {
   hasOperatorPaymentContext,
@@ -748,7 +749,7 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
       });
       // A verified LINE signup has no Members row yet. payments-worker re-checks
       // the session and creates it; it stays refused unless both flags are on.
-      const lineBindingOn = clean(env.MEMBERSHIP_LINE_BINDING_ENABLED).toLowerCase() === "true" && ["standard", "premium", "mmd_member", "elite"].includes(packageCode);
+      const lineBindingOn = clean(env.MEMBERSHIP_LINE_BINDING_ENABLED).toLowerCase() === "true" && (["standard", "premium", "mmd_member", "elite"].includes(packageCode) || publicRenewalPackage(sessionId) === packageCode);
       const firstSignup = lineBindingOn && members.length === 0 && safeCode(rf.liff_intent) === "signup"
         && !linkedRecordIds(fields.member || fields.Member).length;
       if (!firstSignup && members.length !== 1) throw httpError(409, members.length ? "canonical_member_context_ambiguous" : "canonical_member_context_missing");
@@ -757,6 +758,10 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
       const memberFields = members[0]?.fields || {};
       memberEmail = normalizeEmail(memberFields["Contact Email"] || memberFields.email || memberFields.member_email);
       renewalSessionId = safeText(rf.renewal_session_id, 180);
+      // Red Card rights are written only to the member this LINE account belongs to.
+      if (memberEmail && publicRenewalPackage(sessionId) === "red_card") {
+        redCardMember = { member_record_id: members[0].id, member_id: safeText(memberFields.member_id, 120) };
+      }
       if (lineBindingOn && !memberEmail) {
         lineBinding = { renewal_record_id: renewal.id };
         contextSource = "liff_line_member_binding";

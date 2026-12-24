@@ -5,6 +5,7 @@ import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMember
 import { constantTimeEqual, formulaValue, httpError } from "./lib/payment-primitives.js";
 import { acceptedPrices } from "../shared/membership-promotions.mjs";
 import { paymentPrices, paymentPromotions } from "./membership-promotions-read.js";
+import { isPublicRenewalPrice, publicRenewalPackage } from "../shared/public-renewal.mjs";
 import { PUBLIC_MEMBERSHIP_CATALOG } from "../shared/payment-intelligence.mjs";
 import { syncLiffProofProjection } from "./liff-proof-projection.mjs";
 import { bindMemberByVerifiedLine, LINE_BINDING_CONTEXT, lineBindingEnabled } from "./membership-line-binding.js";
@@ -449,7 +450,7 @@ function activationBlocked(fields = {}, includeRevoked = false) {
 }
 
 function isPublicPackage(value) { return Object.hasOwn(PUBLIC_MEMBERSHIP_CATALOG, value); }
-function isPublicSession(value) { return value.startsWith("publicmem_"); }
+function isPublicSession(value) { return value.startsWith("publicmem_") || Boolean(publicRenewalPackage(value)); }
 
 function publicOrderFields(env, record) {
   // Configured field IDs are used for writes. Airtable's default GET
@@ -472,16 +473,18 @@ function publicOrderFields(env, record) {
 export function validateExistingPublicMembershipOrder(env, record, input, prices = []) {
   const order = publicOrderFields(env, record);
   if (!isPublicPackage(order.packageCode) && !isPublicSession(order.sessionId)) return null;
-  const { packageCode, sessionId, amountThb } = order;
+  const { packageCode, sessionId, amountThb } = order, renewal = publicRenewalPackage(sessionId);
   if (!isPublicPackage(packageCode) ||
       packageCode !== input.packageCode ||
-      /^publicmem_(mmd_member|elite|red_card)_[a-f0-9]{24}$/.exec(sessionId)?.[1] !== packageCode ||
+      (renewal || /^publicmem_(mmd_member|elite|red_card)_[a-f0-9]{24}$/.exec(sessionId)?.[1]) !== packageCode ||
       (input.sessionId && input.sessionId !== sessionId) ||
       order.paymentRef !== input.paymentRef ||
       input.paymentStage !== "membership" || order.paymentStage !== "membership") {
     throw httpError(409, "public_membership_order_context_mismatch");
   }
-  if (amountThb !== input.amountThb || amountThb !== PUBLIC_MEMBERSHIP_CATALOG[packageCode].amount_thb && !acceptedPrices(prices, "signup", packageCode).has(amountThb)) {
+  const priced = renewal ? isPublicRenewalPrice(packageCode, amountThb)
+    : amountThb === PUBLIC_MEMBERSHIP_CATALOG[packageCode].amount_thb || acceptedPrices(prices, "signup", packageCode).has(amountThb);
+  if (amountThb !== input.amountThb || !priced) {
     throw httpError(409, "public_membership_order_amount_mismatch");
   }
   return { sessionId };
