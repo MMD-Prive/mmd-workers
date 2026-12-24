@@ -62,7 +62,7 @@ export function renderLineRightsCheck(truth = {}) {
     if (expiry && owner.status === "owner_confirmed_expiry") {
       lines.push(`${LEVELS[owner.level] ? `สมาชิก ${LEVELS[owner.level]} · ` : "สมาชิกเดิม · "}${owner.lifecycle === "expired" ? "หมดอายุแล้ว" : "ยังอยู่ในช่วงอายุสมาชิก"}`);
       lines.push(`รอบสิทธิ์เดิมใช้ถึง ${expiry} · ตามข้อมูลที่เปอร์ยืนยัน`);
-    } else lines.push("พบประวัติสมาชิกเดิม แต่วันที่และระยะสมาชิกยังตรวจยืนยันไม่ครบครับ");
+    } else lines.push(owner.conflict ? "ข้อมูลวันที่ในชื่อ LINE กับข้อมูลที่เปอร์ยืนยันยังไม่ตรงกันครับ" : owner.start_date ? "วันเริ่มสมาชิกจากชื่อ LINE มีข้อมูลแล้ว แต่ระยะสมาชิกและวันหมดอายุยังรอเชื่อมข้อมูลครับ" : "พบประวัติสมาชิกเดิม แต่วันที่และระยะสมาชิกยังตรวจยืนยันไม่ครบครับ");
     lines.push("ข้อมูล Member/Entitlement ยังรอเชื่อมใน MY MMD จึงยังยืนยันการเข้าใช้สิทธิ์และแต้มที่ใช้ได้ไม่ได้ครับ");
     lines.push("หากต้องการต่ออายุ แจ้งเปอร์ในแชตนี้เพื่อยืนยันแพ็กเกจและยอดก่อนโอน หลังโอนแนบสลิปในรายการเดิม รอตรวจชำระก่อนอัปเดตสิทธิ์และแต้มครับ");
     return { text: lines.join("\n"), missing: ["canonical_member_entitlement_sync", "canonical_paid_points", "canonical_renewal_quote"], intent: "membership_status", reply_source: "line_rights_check_v1", truth_authority: owner.authority, truth_status: "partial", handoff_required: true, handoff_reason: "rights_check:missing:canonical_member_entitlement_sync,canonical_paid_points,canonical_renewal_quote", conversation_stage: "awaiting_review" };

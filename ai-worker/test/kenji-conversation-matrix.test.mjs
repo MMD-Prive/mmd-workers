@@ -160,7 +160,7 @@ test("unreviewed or private intelligence evidence is excluded", () => {
 
 test("historical VIP recognition cannot create current entitlement", () => {
   const bundle = knownBundle();
-  bundle.customer_context.hashtags = ["#client", "vip"];
+  bundle.customer_context.rename = "พี่ต้น VIP";
   bundle.customer_context.entitlement_snapshot = snapshot({ inactive: ["vip", "private_premium"], envelope: "none" });
   const result = buildKenjiConversationMatrix(bundle, { now: NOW });
 

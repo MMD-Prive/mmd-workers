@@ -1,11 +1,11 @@
-// Which customer a LINE account belongs to, from the imported contact rows. The owner's rename in
-// those rows is not read here: names, levels and dates come from their own confirmed fields.
 export const MY_MMD_FAST_TRUST_SCHEMA = Object.freeze({
   canonicalTable: "MMD — LINE OFC Client Import Staging",
   canonicalLineUserIdField: "LINE User ID",
+  canonicalRenamedNameField: "Current LINE Rename",
   canonicalClientField: "Canonical Client",
   legacyTable: "LINE OFC Client Import Staging",
   legacyLineUserIdField: "line_user_id",
+  legacyRenamedNameField: "line_renamed_name",
 });
 
 export function resolveFastTrustAirtableSource(env = {}) {
@@ -19,6 +19,12 @@ export function resolveFastTrustAirtableSource(env = {}) {
       legacy
         ? MY_MMD_FAST_TRUST_SCHEMA.legacyLineUserIdField
         : MY_MMD_FAST_TRUST_SCHEMA.canonicalLineUserIdField,
+    ),
+    renamedNameField: safeFieldName(
+      env.AIRTABLE_FAST_TRUST_RENAMED_NAME_FIELD,
+      legacy
+        ? MY_MMD_FAST_TRUST_SCHEMA.legacyRenamedNameField
+        : MY_MMD_FAST_TRUST_SCHEMA.canonicalRenamedNameField,
     ),
     canonicalClientField: safeFieldName(
       env.AIRTABLE_FAST_TRUST_CANONICAL_CLIENT_FIELD,
@@ -34,6 +40,20 @@ export function fastTrustLineFormula(lineUserId, source = resolveFastTrustAirtab
   return `{${field}}=${formulaString(lineId)}`;
 }
 
+export function fastTrustRenamedName(record, source = resolveFastTrustAirtableSource()) {
+  const fields = record?.fields && typeof record.fields === "object" ? record.fields : {};
+  const names = [
+    source?.renamedNameField,
+    MY_MMD_FAST_TRUST_SCHEMA.canonicalRenamedNameField,
+    MY_MMD_FAST_TRUST_SCHEMA.legacyRenamedNameField,
+  ].filter(Boolean);
+  for (const name of names) {
+    const value = clean(fields[name]);
+    if (value) return value;
+  }
+  return "";
+}
+
 export function fastTrustHasCanonicalClient(record, source = resolveFastTrustAirtableSource()) {
   const fields = record?.fields && typeof record.fields === "object" ? record.fields : {};
   const value = fields[source?.canonicalClientField || MY_MMD_FAST_TRUST_SCHEMA.canonicalClientField];
@@ -47,6 +67,7 @@ export function fastTrustSchemaFieldNames(env = {}) {
   return {
     table: source.table,
     lineUserIdField: source.lineUserIdField,
+    renamedNameField: source.renamedNameField,
     canonicalClientField: source.canonicalClientField,
   };
 }

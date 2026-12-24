@@ -88,10 +88,10 @@ test("ambiguous not_found input does not get promoted to SEARCHED_NO_MATCH", () 
   assert.equal(result.review_required, true);
 });
 
-test("a name never confirms Blackcard history or payment evidence", () => {
+test("Blackcard Rename history does not fabricate payment evidence discovery", () => {
   const result = reasonKenjiCustomerContext(baseContext(), { now: "2026-09-03T12:00:00Z" });
 
-  assert.equal(result.historical_recognition.historical_blackcard_paid_confirmed, false);
+  assert.equal(result.historical_recognition.historical_blackcard_paid_confirmed, true);
   assert.equal(result.evidence_discovery.sources.payment_evidence.state, EVIDENCE_SOURCE_STATES.SOURCE_UNAVAILABLE);
   assert.equal(result.canonical_current_state.lifecycle, "expired");
 });

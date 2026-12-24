@@ -119,6 +119,48 @@ export function buildMmdClientId(input = {}) {
   };
 }
 
+export function parseLatestSignupFromRenamedName(value) {
+  const text = compactSpaces(value);
+  const dateMatch = text.match(/(?:^|\s)(\d{1,2})[\/-](\d{1,2})[\/-](\d{2,4})(?:\s|$)/) || text.match(/(?:^|\s)(\d{4})-(\d{1,2})-(\d{1,2})(?:\s|$)/);
+
+  if (!dateMatch) {
+    return {
+      line_renamed_name: text,
+      latest_signup_date_raw: "",
+      membership_cycle_start_at: "",
+      parse_confidence: "low",
+    };
+  }
+
+  let year;
+  let month;
+  let day;
+  let raw;
+
+  if (dateMatch[1].length === 4) {
+    year = Number(dateMatch[1]);
+    month = Number(dateMatch[2]);
+    day = Number(dateMatch[3]);
+    raw = `${dateMatch[1]}-${dateMatch[2]}-${dateMatch[3]}`;
+  } else {
+    day = Number(dateMatch[1]);
+    month = Number(dateMatch[2]);
+    const rawYear = Number(dateMatch[3]);
+    year = rawYear < 100 ? 2000 + rawYear : rawYear;
+    raw = `${dateMatch[1]}/${dateMatch[2]}/${dateMatch[3]}`;
+  }
+
+  const valid = year >= 2020 && month >= 1 && month <= 12 && day >= 1 && day <= 31;
+  const iso = valid ? `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}` : "";
+
+  return {
+    line_renamed_name: text,
+    latest_signup_date_raw: raw,
+    membership_cycle_start_at: iso,
+    parse_confidence: iso ? "medium" : "review_required",
+  };
+}
+
 function firstValue(...values) {
   for (const value of values) {
     const text = toText(value);
@@ -154,11 +196,11 @@ export function buildKenjiMemorySnapshot(input = {}) {
   const birthday = safeJson(input.birthday);
 
   const idCandidate = buildMmdClientId({
-    nickname: firstValue(client.mmd_client_name, client.nickname, client.username, client.line_display_name),
+    nickname: firstValue(client.mmd_client_name, client.nickname, client.username, client.line_display_name, legacy.normalized_name),
     first_name: client.first_name,
     last_name: client.last_name,
     hidden_name: client.name_hidden ?? legacy.name_hidden,
-    package_code: firstValue(entitlement.package_code, client.membership_package),
+    package_code: firstValue(entitlement.package_code, client.membership_package, legacy.parsed_membership_package, legacy.parsed_client_level),
   });
 
   const confirmedPoints = toNumber(
@@ -175,7 +217,7 @@ export function buildKenjiMemorySnapshot(input = {}) {
     client.line_display_name,
   );
 
-  const packageLabel = pickPackage(firstValue(entitlement.package_code, client.membership_package));
+  const packageLabel = pickPackage(firstValue(entitlement.package_code, client.membership_package, legacy.parsed_membership_package, legacy.parsed_client_level));
 
   return {
     schema: "mmd.kenji_memory_snapshot.v1",

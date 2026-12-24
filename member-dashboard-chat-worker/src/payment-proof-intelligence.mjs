@@ -147,12 +147,15 @@ function clientLabel(record) {
   return clean(f["Client Name"] || f.client_name || f.display_name || f.line_display_name || f.Name || f.name || f.nickname);
 }
 
-// Read-only display enrichment: what the owner calls this customer, from its own field. A name is
-// never identity, price or money truth. The labels stay as the review pages already know them.
-export function projectPaymentCustomerRename(client, lineUserId) {
-  if (!/^U[a-f0-9]{32}$/i.test(lineUserId || "") || !client?.id || client.fields?.line_user_id !== lineUserId) return null;
-  const name = clean(client.fields.mmd_client_name);
-  return name ? { per_rename: name.slice(0, 180), rename_source: "exact_line_client_per_rename_v1", rename_record_id: client.id } : null;
+// Read-only display enrichment. A rename is never identity, price or money truth.
+export function projectPaymentCustomerRename(rows, lineUserId, clientId) {
+  if (!/^U[a-f0-9]{32}$/i.test(lineUserId || "") || !clientId || !Array.isArray(rows) || rows.length !== 1) return null;
+  const f = rows[0]?.fields || {};
+  if (f["LINE User ID"] !== lineUserId || f["Import ID"] !== `line_ofc_per_rename_v1_${lineUserId.toLowerCase()}`
+    || !/^[a-f0-9]{64}$/i.test(f["Source Hash"] || "")
+    || !Array.isArray(f["Canonical Client"]) || f["Canonical Client"].length !== 1 || f["Canonical Client"][0] !== clientId) return null;
+  const name = clean(f["Current LINE Rename"]);
+  return name ? { per_rename: name.slice(0, 180), rename_source: "exact_line_client_per_rename_v1", rename_record_id: rows[0].id } : null;
 }
 
 function memberEmail(record) {
@@ -346,7 +349,14 @@ export async function analyzeProductionPaymentProof({
   }
   let member = memberLookup.record;
   const client = clientLookup.record;
-  const customerRename = client && !memberLookup.ambiguous && !clientLookup.ambiguous ? projectPaymentCustomerRename(client, lineUserId) : null;
+  let customerRename = null;
+  if (client && !memberLookup.ambiguous && !clientLookup.ambiguous) {
+    try {
+      const table = clean(env.AIRTABLE_TABLE_PRIVATE_CUSTOMERS_STAGING_ID || "tblOs8yyLK09SKrCt");
+      const rows = await queryRecords(env, table, `AND({LINE User ID}='${formulaValue(lineUserId)}',{Import ID}='line_ofc_per_rename_v1_${formulaValue(lineUserId.toLowerCase())}')`, 2, 900);
+      customerRename = projectPaymentCustomerRename(rows, lineUserId, client.id);
+    } catch { /* A failed optional name read cannot change payment processing. */ }
+  }
   if (!member && client) {
     const cf = client.fields || {};
     const directMemberId = unique([...linkedIds(cf.Member), ...linkedIds(cf.Members), ...linkedIds(cf["MMD Members"]), ...linkedIds(cf.member)])[0];
