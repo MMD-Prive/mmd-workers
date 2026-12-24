@@ -90,6 +90,8 @@ function harness() {
         }
         if (method === "PATCH" && table === "jobs") {
           const body = await request.json();
+          // Airtable refuses the whole write when one column does not exist in the table.
+          if (Object.keys(body.fields).some(name => !Object.hasOwn(job.fields, name))) return Response.json({ error: "UNKNOWN_FIELD_NAME" }, { status: 422 });
           Object.assign(job.fields, body.fields);
           return Response.json(job);
         }
@@ -168,6 +170,23 @@ test("approved review response promotes final lifecycle before admin sees succes
   assert.equal(body.final_payment_lifecycle.state, "final_payment_confirmed");
   assert.equal(h.sessionByName.fields.status, "final_payment_confirmed");
   assert.equal(h.job.fields.status, "final_payment_confirmed");
+});
+
+test("a Jobs row without a status column does not stop the approval or the start-work check", async () => {
+  const h = harness();
+  delete h.job.fields.status;
+  await handleFinalPaymentFlow(request(FINAL_PAYMENT_ACTIVATE_PATH), h.env);
+  h.payment.fields[PAYMENT_IDS.status] = "Paid";
+  h.payment.fields[PAYMENT_IDS.verification] = "verified";
+  const review = new Request("https://sigil.mmdbkk.com/v1/internal/payments/reviewed-proof", {
+    method: "POST", body: JSON.stringify({ decision: "approved", payment_stage: "final", session_id: "sess_final_flow" }),
+  });
+  const approved = await reconcileReviewedFinalPayment(review, Response.json({ ok: true }), h.env);
+  assert.equal(approved.status, 200, JSON.stringify(await approved.clone().json()));
+  const status = await handleFinalPaymentFlow(request(FINAL_PAYMENT_STATUS_PATH), h.env);
+  assert.equal((await status.json()).final_payment_confirmed, true);
+  assert.equal(h.sessionByName.fields.status, "final_payment_confirmed");
+  assert.deepEqual(Object.keys(h.job.fields), ["session_id"]);
 });
 
 test("customer-chosen verified full payment confirms work without creating a final invoice", async () => {
