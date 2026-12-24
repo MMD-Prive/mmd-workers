@@ -1,4 +1,4 @@
-import currentWorker from "./my-mmd-runtime-index.js";
+import currentWorker, { readEntitlementSnapshot } from "./my-mmd-runtime-index.js";
 import { withRequestReads } from "../../shared/airtable-request-reads.mjs";
 import { chatContactBlocker } from "./signup-chat-contact.js";
 import {
@@ -36,15 +36,11 @@ export default {
     const eligible = request.method === "POST" && (path === STATUS_PATH || path === PROFILE_PATH);
     if (!eligible) return currentWorker.fetch(request, env, ctx);
     // The resolver and the checks below look up the same rows for this one LINE account.
-    // The renamed-name row is always needed next, so it is asked together with the resolver's
-    // first read. That read only happens after the resolver has accepted the caller.
     const inspected = request.clone().json().catch(() => null);
-    env = withRequestReads(env, async reads => {
-      const lineId = canonicalLineId((await inspected)?.line_user_id);
-      const source = resolveFastTrustAirtableSource(reads);
-      const filterByFormula = lineId && fastTrustLineFormula(lineId, source);
-      if (source.table && filterByFormula) await airtableList(reads, source.table, { filterByFormula, maxRecords: 20 });
-    });
+    // A profile always needs the entitlement rows after the resolver, so they are asked together
+    // with its first read. That read only happens after the resolver has accepted the caller.
+    env = withRequestReads(env, path === PROFILE_PATH ? async reads =>
+      readEntitlementSnapshot(reads, { line_user_id: canonicalLineId((await inspected)?.line_user_id) }) : undefined);
 
     const firstResponse = await currentWorker.fetch(request, env, ctx);
     const firstPayload = await jsonPayload(firstResponse);

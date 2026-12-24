@@ -291,3 +291,15 @@ test("one status check reads each row once and an unknown caller reads nothing",
   assert.ok(reads.length > 1);
   assert.equal(new Set(reads).size, reads.length);
 });
+
+test("a profile asks for the entitlement rows with its first read, once, and only for an accepted caller", async () => {
+  const seen = [];
+  const env = { ...baseEnv(async request => { seen.push(tableName(request.url)); return response([]); }), MEMBER_STATUS_RESOLVER_SECRET: "s".repeat(32) };
+  assert.notEqual((await worker.fetch(profileRequest(), env, {})).status, 200);
+  assert.equal(seen.length, 0);
+  const accepted = profileRequest();
+  accepted.headers.set("x-mmd-member-resolver-secret", "s".repeat(32));
+  assert.equal((await worker.fetch(accepted, env, {})).status, 200);
+  assert.equal(seen.indexOf("MMD — Member Entitlements"), 1);
+  assert.equal(seen.filter(name => name === "MMD — Member Entitlements").length, 1);
+});
