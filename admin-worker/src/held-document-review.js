@@ -175,10 +175,9 @@ async function resolveCustomer(env, uid) {
   const unknown = { customer: null, identity_state: 'unresolved' };
   if (!/^U[a-f0-9]{32}$/i.test(uid) || !env.AIRTABLE_API_KEY || !env.AIRTABLE_BASE_ID) return unknown;
   try {
-    const clients = await query(env, env.AIRTABLE_TABLE_CLIENTS_ID || env.AIRTABLE_TABLE_CLIENTS || 'Clients', `{line_user_id}='${uid}'`, ['line_user_id']);
+    const clients = await query(env, env.AIRTABLE_TABLE_CLIENTS_ID || env.AIRTABLE_TABLE_CLIENTS || 'Clients', `{line_user_id}='${uid}'`, ['line_user_id', 'mmd_client_name']);
     if (clients.length !== 1 || clients[0]?.fields?.line_user_id !== uid) return { ...unknown, identity_state: clients.length > 1 ? 'ambiguous' : 'unresolved' };
-    const staging = await query(env, env.AIRTABLE_TABLE_PRIVATE_CUSTOMERS_STAGING_ID || 'tblOs8yyLK09SKrCt', `AND({LINE User ID}='${uid}',{Import ID}='line_ofc_per_rename_v1_${uid.toLowerCase()}')`, ['LINE User ID', 'Import ID', 'Source Hash', 'Canonical Client', 'Current LINE Rename']);
-    const rename = projectPaymentCustomerRename(staging, uid, clients[0].id);
+    const rename = projectPaymentCustomerRename(clients[0], uid);
     // No name-only fallback and no read-repair/profile endpoint calls.
     const name = rename?.per_rename || '';
     // Even a source-bound display field must not disclose a pasted contact or

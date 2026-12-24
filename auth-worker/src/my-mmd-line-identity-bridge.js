@@ -3,7 +3,6 @@ import { chatContactBlocker } from "./signup-chat-contact.js";
 import {
   fastTrustHasCanonicalClient,
   fastTrustLineFormula,
-  fastTrustRenamedName,
   resolveFastTrustAirtableSource,
 } from "../../shared/my-mmd-fast-trust-source.mjs";
 
@@ -16,12 +15,7 @@ const ENTITLEMENT_TABLE = "MMD — Member Entitlements";
 const COMMITTED_LINE_MATCH_TYPE = "line_user_id_exact";
 const COMMITTED_LINE_DECISION = "link_existing_client";
 const COMMITTED_LINE_REVIEW_STATUS = "committed";
-const FAST_TRUST_SOURCE = "line_oa_renamed_name_fast_trust";
-const FAST_TRUST_RANK = { vip: 1, svip: 2, black_card: 3 };
-const FAST_TRUST_LABEL = { vip: "VIP", svip: "SVIP", black_card: "Black Card" };
-const FAST_TRUST_DURATION_YEARS = 2;
 const NO_PRIOR_IDENTITY = "no_prior_identity";
-const MY_MMD_ALERT_FLOW = "my_mmd_resolution_alert";
 
 export default {
   async fetch(request, env = {}, ctx) {
@@ -57,61 +51,8 @@ export default {
     const lineUserId = canonicalLineId(body?.line_user_id);
     if (!lineUserId) return withRecoveryHeader(firstResponse, "invalid_line_identity");
 
-    // MMD Fast Trust is deliberately narrow. Only an MMD-controlled LINE OA
-    // renamed name associated with the exact verified LINE user id can trigger
-    // this path. Customer display names, browser claims, tags, email matches,
-    // and generic legacy parsing never enter this branch.
-    const fastTrust = await resolveLineOaFastTrust(env, lineUserId);
-    if (fastTrust.tier) {
-      const upstreamGuest = firstPayload.data.member_exists === false;
-      if (upstreamGuest) {
-        console.error({
-          event: "my_mmd_impossible_guest_state_prevented",
-          severity: "critical",
-          alert: true,
-          component: "auth-worker",
-          route: path,
-          protected_tier: fastTrust.tier,
-          lookup_reason: fastTrust.reason,
-        });
-        console.warn({
-          event: "protected_member_recovery",
-          component: "auth-worker",
-          route: path,
-          protected_tier: fastTrust.tier,
-          recovery_reason: "protected_marker_guest_prevented",
-        });
-        if (path === STATUS_PATH) {
-          const alertTask = notifyImpossibleGuestAlert(env, {
-            route: path,
-            tier: fastTrust.tier,
-            reason: fastTrust.reason,
-          }).then((result) => {
-            if (!result.ok) {
-              console.warn({
-                event: "my_mmd_impossible_guest_alert_failed",
-                component: "auth-worker",
-                failure_class: safeFailure(result.reason || result.error || "alert_failed"),
-              });
-            }
-          }).catch((error) => {
-            console.warn({
-              event: "my_mmd_impossible_guest_alert_failed",
-              component: "auth-worker",
-              failure_class: safeFailure(error),
-            });
-          });
-          if (ctx?.waitUntil) ctx.waitUntil(alertTask);
-          else await alertTask;
-        }
-      }
-      if (path === STATUS_PATH) {
-        return fastTrustStatusResponse(firstResponse, firstPayload, fastTrust);
-      }
-      return fastTrustProfileResponse(firstResponse, firstPayload, lineUserId, fastTrust);
-    }
-
-    // No Fast Trust marker: retain read-only recovery hints for owner review.
+    // A level comes only from an entitlement row. Without one, keep the read-only
+    // recovery hints for owner review; the owner's LINE rename decides nothing.
     if (firstPayload.data.member_exists !== false) {
       return firstResponse;
     }
@@ -119,233 +60,13 @@ export default {
     const recovery = await recoverCanonicalMemberLineLink(env, lineUserId);
     // A new customer has nothing to recover. The hint would block their signup.
     if (recovery.reason === NO_PRIOR_IDENTITY) return firstResponse;
-    return withRecoveryHeader(firstResponse, recovery.reason || fastTrust.reason || "unresolved");
+    return withRecoveryHeader(firstResponse, recovery.reason || "unresolved");
   },
 
   scheduled(controller, env, ctx) {
     if (typeof currentWorker.scheduled === "function") return currentWorker.scheduled(controller, env, ctx);
   },
 };
-
-export function trustedTierFromRenamedName(value) {
-  const text = normalizeRenamedName(value);
-  if (!text) return null;
-  if (/(?:^|[^A-Za-z0-9])black\s*card$/i.test(text)) return "black_card";
-  if (/(?:^|[^A-Za-z0-9])svip$/i.test(text)) return "svip";
-  if (/(?:^|[^A-Za-z0-9])vip$/i.test(text)) return "vip";
-  return null;
-}
-
-export function displayNameFromRenamedName(value) {
-  const text = normalizeRenamedName(value);
-  const stripped = text
-    .replace(/(?:\s|[-–—|/])*(?:black\s*card|svip|vip)\s*$/i, "")
-    .trim();
-  return stripped.slice(0, 120) || "สมาชิก MMD";
-}
-
-function normalizeRenamedName(value) {
-  return String(value || "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/(?:\s*[-–—|/]\s*)+$/, "")
-    .trim();
-}
-
-export async function resolveLineOaFastTrust(env = {}, lineUserId) {
-  const lineId = canonicalLineId(lineUserId);
-  if (!lineId) return { tier: null, reason: "invalid_line_identity" };
-  if (!env.AIRTABLE_API_KEY || !env.AIRTABLE_BASE_ID) return { tier: null, reason: "airtable_unavailable" };
-
-  const source = resolveFastTrustAirtableSource(env);
-  const filterByFormula = fastTrustLineFormula(lineId, source);
-  if (!source.table || !filterByFormula) return { tier: null, reason: "fast_trust_source_invalid", lookupUnavailable: true };
-  try {
-    const records = await airtableList(env, source.table, {
-      filterByFormula,
-      maxRecords: 20,
-    });
-    const knownCanonicalClient = records.some((record) => fastTrustHasCanonicalClient(record, source));
-    const candidates = records.flatMap((record) => {
-      const renamedName = fastTrustRenamedName(record, source);
-      const tier = trustedTierFromRenamedName(renamedName);
-      return tier ? [{ tier, renamedName }] : [];
-    });
-    if (!candidates.length) return { tier: null, reason: "fast_trust_marker_missing", knownCanonicalClient };
-
-    // Rename history can contain more than one MMD-authored recognition marker.
-    // Per policy, do not downgrade a trusted holder while history is backfilled;
-    // the strongest MMD-authored marker wins: Black Card > SVIP > VIP.
-    candidates.sort((a, b) => FAST_TRUST_RANK[b.tier] - FAST_TRUST_RANK[a.tier]);
-    const winner = candidates[0];
-    return {
-      tier: winner.tier,
-      label: FAST_TRUST_LABEL[winner.tier],
-      displayName: displayNameFromRenamedName(winner.renamedName),
-      source: FAST_TRUST_SOURCE,
-      evidenceCount: candidates.length,
-      membershipStart: todayDate(),
-      membershipExpiresAt: addYearsDate(todayDate(), FAST_TRUST_DURATION_YEARS),
-      reason: "trusted_line_oa_renamed_name",
-      knownCanonicalClient,
-    };
-  } catch (error) {
-    console.warn({ event: "fast_trust_lookup_error", component: "auth-worker", failure_class: safeFailure(error) });
-    return { tier: null, reason: "fast_trust_lookup_unavailable", lookupUnavailable: true };
-  }
-}
-
-export async function notifyImpossibleGuestAlert(env = {}, input = {}) {
-  const secret = String(env.AUTH_SERVICE_AUTH_TO_TELEGRAM || "").trim();
-  const service = env.TELEGRAM_ACCESS_RECONCILER;
-  const chatId = String(env.MY_MMD_ALERT_CHAT_ID || "").trim();
-  const threadId = Number(env.MY_MMD_ALERT_THREAD_ID || 0);
-  if (!secret || !service?.fetch || !chatId) {
-    return { ok: false, reason: "my_mmd_alert_not_configured" };
-  }
-
-  const tier = String(input.tier || "protected").replace(/[^a-z0-9_-]+/gi, "_").slice(0, 40);
-  const route = String(input.route || "").replace(/[\r\n]/g, "").slice(0, 160);
-  const reason = String(input.reason || "").replace(/[^a-z0-9_-]+/gi, "_").slice(0, 80);
-  const text = [
-    "🚨 MY MMD impossible Guest state prevented",
-    "Invariant: LINE verified + protected marker must never resolve to Guest.",
-    `Tier: ${tier || "protected"}`,
-    `Route: ${route || "unknown"}`,
-    `Reason: ${reason || "protected_marker_guest_prevented"}`,
-    "Action: response was recovered automatically; review resolver trace and Fast Trust evidence.",
-  ].join("\n");
-
-  const response = await service.fetch(new Request("https://telegram-worker/telegram/internal/send", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${secret}`,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({
-      flow: MY_MMD_ALERT_FLOW,
-      chat_id: chatId,
-      ...(Number.isInteger(threadId) && threadId > 0 ? { message_thread_id: threadId } : {}),
-      text,
-    }),
-  }));
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok || body?.telegram?.ok !== true) {
-    return {
-      ok: false,
-      reason: String(body?.error || body?.telegram?.error || `telegram_http_${response.status}`).slice(0, 160),
-    };
-  }
-  return { ok: true };
-}
-
-async function fastTrustStatusResponse(firstResponse, firstPayload, fastTrust) {
-  const payload = {
-    ...firstPayload,
-    data: {
-      ...firstPayload.data,
-      member_exists: true,
-      fast_trust: true,
-      tier: fastTrust.label,
-      tier_source: FAST_TRUST_SOURCE,
-      membership_start: fastTrust.membershipStart,
-      membership_expires_at: fastTrust.membershipExpiresAt,
-      active_through: fastTrust.membershipExpiresAt,
-      history_recovery_state: "pending",
-    },
-  };
-  return replaceJsonResponse(firstResponse, payload, fastTrust);
-}
-
-async function fastTrustProfileResponse(firstResponse, firstPayload, lineUserId, fastTrust) {
-  const existing = firstPayload?.data?.member_exists === true && firstPayload?.data?.profile
-    ? firstPayload.data.profile
-    : null;
-  const memberId = firstPayload?.data?.member_id
-    ? String(firstPayload.data.member_id).trim().slice(0, 160)
-    : await syntheticFastTrustMemberId(lineUserId);
-  const profile = overlayFastTrustProfile(existing, {
-    ...fastTrust,
-    memberId,
-  });
-  const payload = {
-    ...firstPayload,
-    data: {
-      ...firstPayload.data,
-      member_exists: true,
-      member_id: memberId,
-      profile,
-      fast_trust: true,
-      membership_start: fastTrust.membershipStart,
-      membership_expires_at: fastTrust.membershipExpiresAt,
-      tier_source: FAST_TRUST_SOURCE,
-      history_recovery_state: "pending",
-    },
-  };
-  return replaceJsonResponse(firstResponse, payload, fastTrust);
-}
-
-export function overlayFastTrustProfile(existingProfile, { label, displayName, memberId } = {}) {
-  const existing = existingProfile && typeof existingProfile === "object" && !Array.isArray(existingProfile)
-    ? existingProfile
-    : {};
-  if (["blocked", "suspended", "revoked", "expired", "under_review", "pending_review"].includes(existing.customer_360?.member?.membership_status || existing.membership_status)) return existing;
-  const existing360 = existing.customer_360 && typeof existing.customer_360 === "object" && !Array.isArray(existing.customer_360)
-    ? existing.customer_360
-    : {};
-  const existingMember = existing360.member && typeof existing360.member === "object" && !Array.isArray(existing360.member)
-    ? existing360.member
-    : {};
-  const customer360 = {
-    ...existing360,
-    member: {
-      ...existingMember,
-      display_name: String(existingMember.display_name || existing.display_name || displayName || "สมาชิก MMD").slice(0, 120),
-      member_id: String(existingMember.member_id || existing.member_id || memberId || "").slice(0, 160),
-      tier: label,
-      membership_status: "active",
-      tier_source: FAST_TRUST_SOURCE,
-      history_recovery_state: "pending",
-    },
-  };
-  return {
-    ...existing,
-    display_name: String(existing.display_name || displayName || "สมาชิก MMD").slice(0, 120),
-    member_id: String(existing.member_id || memberId || "").slice(0, 160),
-    tier: label,
-    membership_status: "active",
-    membership_start: existing.membership_start || todayDate(),
-    membership_expires_at: existing.membership_expires_at || addYearsDate(todayDate(), FAST_TRUST_DURATION_YEARS),
-    active_through: existing.active_through || existing.membership_expires_at || addYearsDate(todayDate(), FAST_TRUST_DURATION_YEARS),
-    points: existing.points != null && String(existing.points).trim() !== "" && Number.isFinite(Number(existing.points)) ? Number(existing.points) : null,
-    points_records_count: existing.points_records_count != null && String(existing.points_records_count).trim() !== "" && Number.isInteger(Number(existing.points_records_count)) ? Number(existing.points_records_count) : null,
-    payment_status: existing.payment_status || "unavailable",
-    payment_history: Array.isArray(existing.payment_history) ? existing.payment_history : [],
-    history: Array.isArray(existing.history) ? existing.history : [],
-    tier_source: FAST_TRUST_SOURCE,
-    fast_trust: true,
-    history_recovery_state: "pending",
-    customer_360: customer360,
-  };
-}
-
-async function syntheticFastTrustMemberId(lineUserId) {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`mmd-fast-trust:${lineUserId}`));
-  const hex = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-  return `fasttrust_${hex.slice(0, 24)}`;
-}
-
-function replaceJsonResponse(response, payload, fastTrust) {
-  const headers = new Headers(response.headers);
-  headers.delete("content-length");
-  headers.set("content-type", "application/json; charset=utf-8");
-  headers.set("cache-control", "no-store");
-  headers.set("x-mmd-fast-trust", "true");
-  headers.set("x-mmd-tier-source", FAST_TRUST_SOURCE);
-  headers.set("x-mmd-fast-trust-tier", String(fastTrust?.tier || "").slice(0, 32));
-  headers.set("x-mmd-identity-authority", "mmd-line-oa-renamed-name");
-  return new Response(JSON.stringify(payload), { status: response.status, statusText: response.statusText, headers });
-}
 
 export async function recoverCanonicalMemberLineLink(env = {}, lineUserId) {
   const lineId = canonicalLineId(lineUserId);
@@ -550,14 +271,6 @@ function formulaString(value) {
 }
 function safeFailure(error) {
   return String(error?.message || error || "unknown").toLowerCase().replace(/[^a-z0-9_]+/g, "_").slice(0, 80) || "unknown";
-}
-
-function todayDate() { return new Date().toISOString().slice(0, 10); }
-function addYearsDate(value, years) {
-  const date = new Date(`${String(value || "").slice(0, 10)}T00:00:00.000Z`);
-  if (!Number.isFinite(date.getTime())) return null;
-  date.setUTCFullYear(date.getUTCFullYear() + Number(years || 0));
-  return date.toISOString().slice(0, 10);
 }
 
 async function jsonPayload(response) {

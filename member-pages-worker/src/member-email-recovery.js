@@ -224,7 +224,7 @@ export async function inspectRecoveryEvidence(env = {}, { lineUserId, email = ""
   const accessEvidenceReviewStatusField = String(env.AIRTABLE_CLIENT_ACCESS_EVIDENCE_REVIEW_STATUS_FIELD || "review_status").trim();
   const lineOfcPhoneFields = csvFields(env.AIRTABLE_LINE_OFC_PHONE_FIELDS || "phone_candidate,Phone");
   const lineOfcTelegramFields = csvFields(env.AIRTABLE_LINE_OFC_TELEGRAM_FIELDS || "telegram_username_candidate,telegram_username,Telegram Username");
-  const lineOfcNicknameFields = csvFields(env.AIRTABLE_LINE_OFC_NAME_FIELDS || "normalized_name,line_display_name,line_renamed_name,Display Name,Current LINE Rename");
+  const lineOfcNicknameFields = csvFields(env.AIRTABLE_LINE_OFC_NAME_FIELDS || "line_display_name,Display Name");
 
   const queries = [];
   queries.push(normalizedEmail

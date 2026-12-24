@@ -12,7 +12,6 @@ import {
   MAX_ATTEMPTS, failureDetail, resolveDestination, retryHypeJobDailyToday, runHypeJobDaily, runHypeJobDailyScheduled, sendTelegramInternal,
 } from "./src/hype-job-daily/runner.js";
 import { RETRY_CONFIRM, handleHypeJobDailyOwnerRequest, isHypeJobDailyOwnerRequest } from "./src/hype-job-daily/owner.js";
-import { parsePerRenameDateSuffix } from "./src/per-rename-date-suffix.js";
 
 // Any code path that reaches real network (Telegram or otherwise) fails loudly.
 const realFetch = globalThis.fetch;
@@ -150,12 +149,10 @@ test("6: ambiguous or missing customer -> customer_review_required, no guessed n
   assert.match(sectionText(d, "customer"), /Next: confirm customer identity/);
 });
 
-test("6b: Per Rename display comes from the existing helper (date after name)", () => {
+test("6b: the customer name is shown as stored", () => {
   const raw = "คุณเอ็ม 12/09/2026";
-  const parsed = parsePerRenameDateSuffix(raw);
-  assert.equal(parsed.matched, true);
   const d = buildDigest(input({ sessions: ok({ records: [sess("J6c", { client: raw })] }), payments: ok({ records: [pay("J6c")] }) }), NOW);
-  assert.ok(sectionText(d, "jobs_today").includes(`${parsed.base_name} ${parsed.date_label}`));
+  assert.ok(sectionText(d, "jobs_today").includes(raw));
 });
 
 // ---------- 7: recovery ----------

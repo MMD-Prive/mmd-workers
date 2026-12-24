@@ -132,18 +132,15 @@ async function createMember(env, lineUserId, knownCustomerChecked, preview) {
 }
 
 // Most earlier members have a Clients row but no Members row, so a "signup" may
-// really be one of them. Their traces are the name the owner gave them in LINE
-// and the membership evidence table. A reviewer must look before a new member is
-// created; owner-managed levels cannot be waved through at all.
+// really be one of them. Their traces are the row for a contact the owner had
+// named in LINE and the membership evidence table. A reviewer must look before a
+// new member is created; what the name says is not read.
 async function stopKnownCustomer(env, lineUserId, clientId, checked) {
   const table = tables(env);
   const [renames, evidence] = await Promise.all([
     list(env, table.renames, `AND({LINE User ID}='${formulaValue(lineUserId)}',{Import ID}='line_ofc_per_rename_v1_${formulaValue(lineUserId.toLowerCase())}')`),
     clientId ? list(env, table.evidence, `{key}='memstart:${formulaValue(clientId)}'`) : [],
   ]);
-  if (renames.some(row => /(?:^|\s)S?VIP(?=\s|$)|black\s*card/i.test(clean(row.fields?.["Current LINE Rename"])))) {
-    throw httpError(409, "protected_membership_manual_review_required");
-  }
   const known = renames.length > 0 || evidence.some(row => code(row.fields?.review_decision) !== "rejected");
   if (known && !checked) throw httpError(409, KNOWN_CUSTOMER_ERROR);
 }

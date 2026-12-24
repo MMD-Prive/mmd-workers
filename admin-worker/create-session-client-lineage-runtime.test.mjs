@@ -94,7 +94,7 @@ test("short LINE names remain separate suggestions until explicitly linked", asy
   const restore = installAirtableMock();
   const original = fixtures.staging;
   fixtures.staging = [1, 2].map((n) => ({ id: `recVee${n}`, fields: {
-    line_renamed_name: "วี", line_display_name: `Vee ${n}`, line_user_id: `Uvee${n}`,
+    line_renamed_name: "ชื่อเก่า VIP", line_display_name: `วี ${n}`, line_user_id: `Uvee${n}`,
     review_status: "pending", line_tags_raw: "private note", parsed_membership_tier: "VIP",
   } }));
   try {
@@ -114,8 +114,9 @@ test("short LINE names remain separate suggestions until explicitly linked", asy
     // Simulate an operator-approved link; lookup itself performs no mutation.
     fixtures.staging[0].fields.matched_client_id = "recClient1";
     const linked = await lookup("วี");
+    assert.deepEqual((await lookup("ชื่อเก่า")).line_candidates || [], [], "the rename is not searched");
     assert.equal(linked.records[0].client_id, "recClient1");
-    assert.equal(linked.records[0].remembered_name, "วี");
+    assert.equal(linked.records[0].remembered_name, "Per Premium");
     assert.equal(linked.line_candidates.length, 1);
     const calls = restore();
     assert.ok(calls.every((url) => url.hostname === "api.airtable.com"));
@@ -139,6 +140,7 @@ const fixtures = {
       createdTime: "2026-09-03T01:00:00.000Z",
       fields: {
         "Client Name": "Per Client",
+        mmd_client_name: "Per Premium",
         username: "perclient",
         line_user_id: "U123",
         line_display_name: "Per LINE",
@@ -195,7 +197,7 @@ const fixtures = {
         import_id: "line-import-1",
         line_user_id: "U123",
         line_display_name: "Per LINE",
-        line_renamed_name: "Per Premium",
+        line_renamed_name: "Old rename VIP",
         line_tags_raw: "#purchased,#mem2026",
         matched_client_id: "recClient1",
         review_status: "reviewed",
@@ -295,7 +297,7 @@ test("lineage lookup returns canonical client enriched by member, entitlement an
     assert.equal(record.remembered_name, "Per Premium");
     assert.equal(record.canonical_name, "Per Client");
     assert.equal(record.client_name, "Per Premium");
-    assert.equal(record.matched_on, "per_manual_rename");
+    assert.equal(record.matched_on, "owner_client_name");
     assert.equal(record.line_user_id, "U123");
     assert.equal(record.package_code, "Premium");
     assert.equal(record.tier, "premium");
@@ -310,7 +312,7 @@ test("lineage lookup returns canonical client enriched by member, entitlement an
   }
 });
 
-test("recent lineage enriches cards with Per manual rename before canonical name", async () => {
+test("recent lineage enriches cards with the owner's own name for them before canonical name", async () => {
   const restore = installAirtableMock();
   try {
     const response = await handleCreateSessionClientLineageRequest(
@@ -328,7 +330,7 @@ test("recent lineage enriches cards with Per manual rename before canonical name
     assert.equal(body.records[0].client_name, "Per Premium");
     const calls = restore();
     const stagingCall = calls.find((url) => decodeURIComponent(url.pathname).endsWith("/staging"));
-    assert.ok(stagingCall, "recent clients must read LINE staging for Per remembered names");
+    assert.ok(stagingCall, "recent clients still read LINE staging for contact details");
     assert.match(stagingCall.searchParams.get("filterByFormula") || "", /recClient1|u123/i);
   } catch (error) {
     restore();

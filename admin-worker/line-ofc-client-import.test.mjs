@@ -37,7 +37,7 @@ test("LINE OFC import route is exact and POST-only", () => {
   assert.equal(isKenjiControlActionRequest(LINE_OFC_CLIENT_IMPORT_PATH + "/extra", "POST"), false);
 });
 
-test("matched LINE OA import projects rename into reviewed staging and canonical-ready pre-session index", async () => {
+test("matched LINE OA import keeps the rename as evidence and makes a canonical-ready pre-session index", async () => {
   const originalFetch = globalThis.fetch;
   let staged = null;
   let verified = null;
@@ -110,7 +110,7 @@ test("matched LINE OA import projects rename into reviewed staging and canonical
     assert.equal(verified.review_status, "committed");
     assert.equal(verified.decision, "link_existing_client");
 
-    assert.equal(indexed.preferred_name, "หนุ่ย");
+    assert.equal(indexed.preferred_name, "Original LINE");
     assert.deepEqual(indexed.linked_client, ["recClient"]);
     assert.equal(indexed.resolution_status, "linked");
     assert.equal(indexed.session_lookup_status, "canonical_ready");
@@ -154,7 +154,7 @@ test("unmatched verified LINE OA import becomes searchable candidate without rig
     assert.equal(res.status, 200);
     assert.equal(body.canonical_client_id, null);
     assert.equal(body.pre_session_lookup_status, "searchable_candidate");
-    assert.equal(indexed.preferred_name, "ลูกค้าใหม่");
+    assert.equal(indexed.preferred_name, "LINE Guest");
     assert.equal(indexed.resolution_status, "candidate");
     assert.equal(indexed.session_lookup_status, "searchable_candidate");
     assert.equal(indexed.candidate_only, true);

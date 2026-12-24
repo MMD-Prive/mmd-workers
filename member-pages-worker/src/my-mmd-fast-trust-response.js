@@ -2,44 +2,14 @@ import { resolveMemberEntitlements } from "../../auth-worker/src/member-entitlem
 import {
   fastTrustHasCanonicalClient,
   fastTrustLineFormula,
-  fastTrustRenamedName,
   resolveFastTrustAirtableSource,
 } from "../../shared/my-mmd-fast-trust-source.mjs";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const SESSION_COOKIE = "__Host-mmd_liff_session";
-const FAST_TRUST_SOURCE = "line_oa_renamed_name_fast_trust";
-const FAST_TRUST_RANK = { vip: 1, svip: 2, black_card: 3 };
-const FAST_TRUST_LABEL = { vip: "VIP", svip: "SVIP", black_card: "Black Card" };
-const FAST_TRUST_DURATION_YEARS = 2;
 const APP_PREFIX = "/api/member/app/";
 const DASHBOARD_PATHS = new Set(["/api/member/dashboard", "/api/member/dashboard/"]);
 const LIFF_PROFILE_PATHS = new Set(["/member/api/liff/profile", "/member/api/liff/profile/"]);
-
-export function trustedTierFromRenamedName(value) {
-  const text = normalizeRenamedName(value);
-  if (!text) return null;
-  if (/(?:^|[^A-Za-z0-9])black\s*card$/i.test(text)) return "black_card";
-  if (/(?:^|[^A-Za-z0-9])svip$/i.test(text)) return "svip";
-  if (/(?:^|[^A-Za-z0-9])vip$/i.test(text)) return "vip";
-  return null;
-}
-
-export function displayNameFromRenamedName(value) {
-  const text = normalizeRenamedName(value);
-  return text
-    .replace(/(?:\s|[-–—|/])*(?:black\s*card|svip|vip)\s*$/i, "")
-    .trim()
-    .slice(0, 120);
-}
-
-function normalizeRenamedName(value) {
-  return String(value || "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/(?:\s*[-–—|/]\s*)+$/, "")
-    .trim();
-}
 
 // OA import rows may repeat. Require one exact LINE/client pair across the
 // complete result. The separate member and entitlement checks remain strict.
@@ -60,14 +30,14 @@ function uniqueStatusClient(payload, source, lineId) {
 
 export async function resolveFastTrustEvidenceForLine(env = {}, lineUserId = "") {
   const lineId = canonicalLineId(lineUserId);
-  if (!lineId) return { state: "invalid", reason: "invalid_line_identity", knownCanonicalClient: false, fastTrust: null, recordCount: 0 };
+  if (!lineId) return { state: "invalid", reason: "invalid_line_identity", knownCanonicalClient: false, recordCount: 0 };
 
   const apiKey = String(env.AIRTABLE_API_KEY || "").trim();
   const baseId = String(env.AIRTABLE_BASE_ID || "").trim();
   const source = resolveFastTrustAirtableSource(env);
   const filterByFormula = fastTrustLineFormula(lineId, source);
   if (!apiKey || !baseId || !source.table || !filterByFormula) {
-    return { state: "unavailable", reason: "fast_trust_source_unavailable", knownCanonicalClient: false, fastTrust: null, recordCount: 0 };
+    return { state: "unavailable", reason: "fast_trust_source_unavailable", knownCanonicalClient: false, recordCount: 0 };
   }
 
   const url = new URL(`${AIRTABLE_API}/${encodeURIComponent(baseId)}/${encodeURIComponent(source.table)}`);
@@ -91,57 +61,30 @@ export async function resolveFastTrustEvidenceForLine(env = {}, lineUserId = "")
         component: "member-pages-worker",
         failure_class: `airtable_${response.status || "malformed"}`,
       });
-      return { state: "unavailable", reason: `fast_trust_airtable_${response.status || "malformed"}`, knownCanonicalClient: false, fastTrust: null, recordCount: 0 };
+      return { state: "unavailable", reason: `fast_trust_airtable_${response.status || "malformed"}`, knownCanonicalClient: false, recordCount: 0 };
     }
 
     const records = payload.records;
     const knownCanonicalClient = records.some((record) => fastTrustHasCanonicalClient(record, source));
-    const candidates = records.flatMap((record) => {
-      const renamedName = fastTrustRenamedName(record, source);
-      const tier = trustedTierFromRenamedName(renamedName);
-      return tier ? [{ tier, renamedName }] : [];
-    });
-    if (!candidates.length) {
-      if (knownCanonicalClient) {
-        console.info({
-          event: "protected_member_recovery",
-          component: "member-pages-worker",
-          recovery_reason: "known_canonical_client_history_pending",
-        });
-      } else {
-        console.info({
-          event: "guest_negative_lookup_confirmed",
-          component: "member-pages-worker",
-          canonical_client: false,
-          protected_marker: false,
-        });
-      }
-      return {
-        state: "resolved",
-        reason: knownCanonicalClient ? "known_client_no_protected_marker" : "no_protected_marker",
-        knownCanonicalClient,
-        fastTrust: null,
-        statusClient: uniqueStatusClient(payload, source, lineId),
-        recordCount: records.length,
-      };
+    if (knownCanonicalClient) {
+      console.info({
+        event: "protected_member_recovery",
+        component: "member-pages-worker",
+        recovery_reason: "known_canonical_client_history_pending",
+      });
+    } else {
+      console.info({
+        event: "guest_negative_lookup_confirmed",
+        component: "member-pages-worker",
+        canonical_client: false,
+      });
     }
-
-    candidates.sort((a, b) => FAST_TRUST_RANK[b.tier] - FAST_TRUST_RANK[a.tier]);
-    const winner = candidates[0];
     return {
       state: "resolved",
-      reason: "trusted_line_oa_renamed_name",
+      reason: knownCanonicalClient ? "known_client" : "no_known_client",
       knownCanonicalClient,
+      statusClient: uniqueStatusClient(payload, source, lineId),
       recordCount: records.length,
-      fastTrust: {
-        tier: winner.tier,
-        label: FAST_TRUST_LABEL[winner.tier],
-        displayName: displayNameFromRenamedName(winner.renamedName) || null,
-        source: FAST_TRUST_SOURCE,
-        membershipStart: todayDate(),
-        membershipExpiresAt: addYearsDate(todayDate(), FAST_TRUST_DURATION_YEARS),
-        historyState: "recovery_pending",
-      },
     };
   } catch (error) {
     console.warn({
@@ -149,15 +92,10 @@ export async function resolveFastTrustEvidenceForLine(env = {}, lineUserId = "")
       component: "member-pages-worker",
       failure_class: String(error?.name || "lookup_unavailable").toLowerCase().replace(/[^a-z0-9_]+/g, "_").slice(0, 80),
     });
-    return { state: "unavailable", reason: "fast_trust_lookup_unavailable", knownCanonicalClient: false, fastTrust: null, recordCount: 0 };
+    return { state: "unavailable", reason: "fast_trust_lookup_unavailable", knownCanonicalClient: false, recordCount: 0 };
   } finally {
     clearTimeout(timeout);
   }
-}
-
-export async function resolveFastTrustForLine(env = {}, lineUserId = "") {
-  const evidence = await resolveFastTrustEvidenceForLine(env, lineUserId);
-  return evidence.fastTrust || null;
 }
 
 export async function applyMyMmdFastTrustResponse(request, response, env = {}) {
@@ -208,67 +146,36 @@ export async function applyMyMmdFastTrustResponse(request, response, env = {}) {
     });
     return pendingResolutionResponse(response, path, payload, "fast_trust_source_unavailable");
   }
-  if (!evidence.fastTrust?.tier) {
-    if (evidence.knownCanonicalClient && unproven) {
-      if (path === APP_PREFIX + "membership" && request.method === "GET" && response.status === 200 &&
-          payload.ok !== false && cookieValue(request, SESSION_COOKIE)) {
-        const statusSession = await linkedStatusSessionForResponse(request, response, env, session);
-        const day = statusSession
-          ? await linkedStatusExpiry(env, statusSession, evidence.statusClient, payload)
-          : statusPending("response_session");
-        if (day) {
-          console.info({ event: "status22_linked_registry_display", outcome: "verified" });
-          const headers = new Headers(response.headers);
-          headers.delete("content-length");
-          headers.set("cache-control", "private, no-store");
-          return Response.json({ ...payload, level: "premium", status: "active", lifecycle: "active",
-            levelVerified: true, expiresAt: day, renewalDueAt: day, nextAction: null }, { headers });
-        }
-      } else if (path === APP_PREFIX + "membership") {
-        statusPending("response_guard");
+  if (evidence.knownCanonicalClient && unproven) {
+    if (path === APP_PREFIX + "membership" && request.method === "GET" && response.status === 200 &&
+        payload.ok !== false && cookieValue(request, SESSION_COOKIE)) {
+      const statusSession = await linkedStatusSessionForResponse(request, response, env, session);
+      const day = statusSession
+        ? await linkedStatusExpiry(env, statusSession, evidence.statusClient, payload)
+        : statusPending("response_session");
+      if (day) {
+        console.info({ event: "status22_linked_registry_display", outcome: "verified" });
+        const headers = new Headers(response.headers);
+        headers.delete("content-length");
+        headers.set("cache-control", "private, no-store");
+        return Response.json({ ...payload, level: "premium", status: "active", lifecycle: "active",
+          levelVerified: true, expiresAt: day, renewalDueAt: day, nextAction: null }, { headers });
       }
-      console.info({
-        event: "protected_member_recovery",
-        component: "member-pages-worker",
-        recovery_reason: "known_client_resolution_pending",
-        route: path,
-      });
-      return pendingResolutionResponse(response, path, payload, "known_client_resolution_pending");
+    } else if (path === APP_PREFIX + "membership") {
+      statusPending("response_guard");
     }
-    return response;
+    console.info({
+      event: "protected_member_recovery",
+      component: "member-pages-worker",
+      recovery_reason: "known_client_resolution_pending",
+      route: path,
+    });
+    return pendingResolutionResponse(response, path, payload, "known_client_resolution_pending");
   }
-
-  const fastTrust = evidence.fastTrust;
-  const currentStatus = isDashboard
-    ? payload.data?.member?.membership_status?.value
-    : (payload.membership?.status || payload.membership_status || payload.status);
-  if (["blocked", "suspended", "revoked", "expired", "pending_review", "under_review"].includes(currentStatus)) return response;
-
-  const patched = isDashboard
-    ? patchDashboardPayload(payload, fastTrust)
-    : isLiffProfile
-      ? patchLiffProfilePayload(payload, fastTrust)
-      : patchMemberAppPayload(path, payload, fastTrust);
-  if (!patched) return response;
-
-  const acceptance = await recordMyMmdAcceptanceEvidence(env, session.lineUserId, fastTrust, path);
-  const headers = new Headers(response.headers);
-  headers.delete("content-length");
-  headers.set("content-type", "application/json; charset=utf-8");
-  headers.set("cache-control", "no-store");
-  headers.set("x-mmd-fast-trust", "true");
-  headers.set("x-mmd-fast-trust-lookup", evidence.state);
-  headers.set("x-mmd-tier-source", FAST_TRUST_SOURCE);
-  headers.set("x-mmd-fast-trust-tier", fastTrust.tier);
-  if (acceptance?.evidenceId) headers.set("x-mmd-acceptance-evidence", acceptance.evidenceId);
-  return new Response(JSON.stringify(patched), {
-    status: response.status,
-    statusText: response.statusText,
-    headers,
-  });
+  return response;
 }
 
-export async function recordMyMmdAcceptanceEvidence(env = {}, lineUserId = "", fastTrust = {}, path = "") {
+export async function recordMyMmdAcceptanceEvidence(env = {}, lineUserId = "", accepted = {}, path = "") {
   const store = env.LIFF_IDENTITY_KV;
   const secret = String(env.LIFF_SESSION_SECRET || "");
   const lineId = canonicalLineId(lineUserId);
@@ -277,7 +184,7 @@ export async function recordMyMmdAcceptanceEvidence(env = {}, lineUserId = "", f
 
   try {
     const fingerprint = (await hmacHex(secret, `my-mmd-acceptance:${lineId}`)).slice(0, 24);
-    const tier = asString(fastTrust.tier, 40) || "protected";
+    const tier = asString(accepted.tier, 40) || "protected";
     const evidenceId = `mmdacc_${fingerprint}`;
     const record = {
       version: 1,
@@ -285,9 +192,9 @@ export async function recordMyMmdAcceptanceEvidence(env = {}, lineUserId = "", f
       identity_fingerprint: fingerprint,
       result: "protected_member_resolved",
       tier,
-      tier_source: asString(fastTrust.source || fastTrust.tierSource, 80) || FAST_TRUST_SOURCE,
+      tier_source: asString(accepted.source, 80) || "unknown",
       route: asString(path, 160),
-      history_state: asString(fastTrust.historyState, 80) || "recovery_pending",
+      history_state: asString(accepted.historyState, 80) || "canonical_resolved",
       recorded_at: new Date().toISOString(),
       contains_raw_line_id: false,
       contains_session_token: false,
@@ -474,140 +381,6 @@ function patchPendingResolution(path, payload, reason) {
   return payload;
 }
 
-function patchLiffProfilePayload(payload, fastTrust) {
-  const data = asObject(payload.data);
-  if (!Object.keys(data).length) return payload;
-  const customer360 = asObject(data.customer_360);
-  const member = asObject(customer360.member);
-  const membershipStart = data.membership_start || fastTrust.membershipStart;
-  const membershipExpiresAt = data.membership_expires_at || fastTrust.membershipExpiresAt;
-  return {
-    ...payload,
-    data: {
-      ...data,
-      display_name: asString(data.display_name, 120) || fastTrust.displayName || "สมาชิก MMD",
-      tier: fastTrust.label,
-      membership_status: "active",
-      membership_start: membershipStart,
-      membership_expires_at: membershipExpiresAt,
-      active_through: data.active_through || membershipExpiresAt,
-      tier_source: FAST_TRUST_SOURCE,
-      history_recovery_state: fastTrust.historyState,
-      customer_360: {
-        ...customer360,
-        member: {
-          ...member,
-          display_name: asString(member.display_name, 120) || fastTrust.displayName || "สมาชิก MMD",
-          tier: fastTrust.label,
-          membership_status: "active",
-          membership_start: member.membership_start || membershipStart,
-          membership_expires_at: member.membership_expires_at || membershipExpiresAt,
-        },
-      },
-      fastTrust: fastTrustMeta(fastTrust),
-    },
-  };
-}
-
-function patchDashboardPayload(payload, fastTrust) {
-  const data = asObject(payload.data);
-  if (!Object.keys(data).length) return null;
-  const member = asObject(data.member);
-  const nextMessages = Array.isArray(data.messages)
-    ? data.messages.filter((item) => asObject(item).code !== "member_checking")
-    : [];
-  if (!nextMessages.some((item) => asObject(item).code === "history_recovery_pending")) {
-    nextMessages.push({ code: "history_recovery_pending", text: "กำลังดึงประวัติเดิม" });
-  }
-  return {
-    ...payload,
-    state: payload.state === "checking" ? "resolved" : payload.state,
-    data: {
-      ...data,
-      dashboard_state: data.dashboard_state === "checking" ? "partial" : data.dashboard_state,
-      data_status: data.data_status === "checking" ? "partial" : data.data_status,
-      member: {
-        ...member,
-        display_name: asString(member.display_name, 120) || fastTrust.displayName || "สมาชิก MMD",
-        tier: { value: fastTrust.label, status: "verified", source: FAST_TRUST_SOURCE },
-        membership_status: { value: "active", status: "verified", source: FAST_TRUST_SOURCE },
-      },
-      fast_trust: {
-        tier: fastTrust.tier,
-        tier_verified: true,
-        tier_source: FAST_TRUST_SOURCE,
-        history_state: fastTrust.historyState,
-        membership_start: fastTrust.membershipStart,
-        membership_expires_at: fastTrust.membershipExpiresAt,
-      },
-      messages: nextMessages,
-    },
-  };
-}
-
-function patchMemberAppPayload(path, payload, fastTrust) {
-  if (path === `${APP_PREFIX}profile`) {
-    return { ...payload, match_state: "matched", membership_tier: fastTrust.tier, membership_status: "active", active_through: payload.active_through || fastTrust.membershipExpiresAt, member_since: payload.member_since || fastTrust.membershipStart, actual_access: "granted", fastTrust: fastTrustMeta(fastTrust) };
-  }
-  if (path === `${APP_PREFIX}dashboard`) {
-    const membership = patchMembership(asObject(payload.membership), fastTrust);
-    return {
-      ...payload,
-      state: payload.state === "checking" ? "resolved" : payload.state,
-      greetingName: asString(payload.greetingName, 120) || fastTrust.displayName || null,
-      membership,
-      active_through: payload.active_through || fastTrust.membershipExpiresAt,
-      member_since: payload.member_since || fastTrust.membershipStart,
-      lifecycle: "active",
-      nextAction: membership.nextAction,
-      legacyDisplay: null,
-      fastTrust: fastTrustMeta(fastTrust),
-    };
-  }
-  if (path === `${APP_PREFIX}membership`) {
-    return {
-      ...patchMembership(asObject(payload), fastTrust),
-      fastTrust: fastTrustMeta(fastTrust),
-    };
-  }
-  return payload;
-}
-
-function patchMembership(membership, fastTrust) {
-  const nextAction = {
-    kind: "care_back_wish",
-    label: "อวยพร MMD · รับ CARE BACK",
-    url: "/promotion/6-years-care-back/wish",
-  };
-  return {
-    ...membership,
-    level: fastTrust.tier,
-    levelVerified: true,
-    status: "active",
-    access: "granted",
-    lifecycle: "active",
-    displayOnly: false,
-    displaySource: FAST_TRUST_SOURCE,
-    resolution: "resolved",
-    memberSince: membership.memberSince || fastTrust.membershipStart,
-    expiresAt: membership.expiresAt || fastTrust.membershipExpiresAt,
-    activeThrough: membership.activeThrough || membership.active_through || fastTrust.membershipExpiresAt,
-    nextAction,
-    fastTrust: fastTrustMeta(fastTrust),
-  };
-}
-
-function fastTrustMeta(fastTrust) {
-  return {
-    tier: fastTrust.tier,
-    tierVerified: true,
-    tierSource: FAST_TRUST_SOURCE,
-    historyState: fastTrust.historyState,
-    membershipStart: fastTrust.membershipStart,
-    membershipExpiresAt: fastTrust.membershipExpiresAt,
-  };
-}
-
 async function readSessionFromRequestOrResponse(request, response, env) {
   const requestToken = cookieValue(request, SESSION_COOKIE);
   const requestSession = await readSessionToken(requestToken, env);
@@ -651,8 +424,6 @@ function canonicalLineId(value) {
 function formulaString(value) {
   return `'${String(value || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
 }
-function todayDate() { return new Date().toISOString().slice(0, 10); }
-function addYearsDate(value, years) { const date = new Date(`${String(value || "").slice(0, 10)}T00:00:00.000Z`); if (!Number.isFinite(date.getTime())) return null; date.setUTCFullYear(date.getUTCFullYear() + Number(years || 0)); return date.toISOString().slice(0, 10); }
 function cookieValue(request, name) {
   const raw = String(request.headers.get("cookie") || "");
   for (const part of raw.split(";")) {

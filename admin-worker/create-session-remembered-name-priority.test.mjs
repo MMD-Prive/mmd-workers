@@ -39,6 +39,7 @@ function installMock() {
         fields: {
           "Client Name": "Canonical N",
           nickname: "Old Nickname",
+          mmd_client_name: "หนุ่ย",
           line_user_id: "U-REMEMBERED",
           email: "remembered@example.com",
         },
@@ -63,7 +64,7 @@ function installMock() {
           import_id: "stage-remembered",
           line_user_id: "U-REMEMBERED",
           line_display_name: "Nui LINE",
-          line_renamed_name: "หนุ่ย",
+          line_renamed_name: "ชื่อเก่า 1 มค 68",
           normalized_name: "nui legacy",
           matched_client_id: "recRemembered",
           review_status: "reviewed",
@@ -86,7 +87,7 @@ function installMock() {
   };
 }
 
-test("Per manual rename is deterministic search priority #1 even when canonical name collides", async () => {
+test("the owner's client name is deterministic search priority #1 even when canonical name collides", async () => {
   const restore = installMock();
   try {
     const response = await handleCreateSessionClientLineageRequest(request("หนุ่ย"), env);
@@ -97,14 +98,14 @@ test("Per manual rename is deterministic search priority #1 even when canonical 
     assert.equal(body.ok, true);
     assert.deepEqual(body.lookup_chain, CUSTOMER_LOOKUP_CHAIN);
     assert.deepEqual(body.lookup_priority, CUSTOMER_LOOKUP_PRIORITY);
-    assert.equal(body.lookup_priority[0], "per_manual_rename");
+    assert.equal(body.lookup_priority[0], "owner_client_name");
 
     assert.equal(body.records.length, 2);
     assert.equal(body.records[0].client_id, "recRemembered");
     assert.equal(body.records[0].remembered_name, "หนุ่ย");
     assert.equal(body.records[0].canonical_name, "Canonical N");
     assert.equal(body.records[0].client_name, "หนุ่ย");
-    assert.equal(body.records[0].matched_on, "per_manual_rename");
+    assert.equal(body.records[0].matched_on, "owner_client_name");
     assert.equal(body.records[0].matched_value, "หนุ่ย");
     assert.ok(body.records[0].aliases.includes("Old Nickname"));
     assert.ok(body.records[0].aliases.includes("Nui LINE"));
@@ -122,7 +123,7 @@ test("lookup chain stays identity-first and does not claim entitlement authority
     const response = await handleCreateSessionClientLineageRequest(request("หนุ่ย"), env);
     const body = await response.json();
     assert.deepEqual(body.lookup_chain, [
-      "per_manual_rename",
+      "owner_client_name",
       "canonical_client",
       "aliases",
       "application",

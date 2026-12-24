@@ -227,29 +227,14 @@ test("normal already-resolved Member profile is preserved without recovery or wr
   const env = baseEnv(async request => {
     calls.push({ method: request.method, table: tableName(request.url) });
     assert.equal(request.method, "GET");
-    assert.equal(tableName(request.url), "MMD — LINE OFC Client Import Staging", "existing mapping must skip recovery");
     return response([]);
   });
   const result = await worker.fetch(profileRequest(), env, {});
   assert.deepEqual(await result.json(), payload);
   assert.equal(result.headers.get("x-mmd-line-identity-recovery"), null);
-  assert.deepEqual(calls, [{ method: "GET", table: "MMD — LINE OFC Client Import Staging" }]);
+  assert.deepEqual(calls, []);
 });
 
-test("existing Fast Trust projection remains read-only and skips Member-link recovery", async t => {
-  t.mock.method(currentWorker, "fetch", async () => Response.json({ ok: true, data: { member_exists: false } }));
-  const env = baseEnv(async request => {
-    assert.equal(request.method, "GET");
-    assert.equal(tableName(request.url), "MMD — LINE OFC Client Import Staging");
-    return response([{ id: "recTrusted01", fields: { "LINE User ID": LINE_ID, "Current LINE Rename": "Synthetic VIP" } }]);
-  });
-  const result = await worker.fetch(profileRequest(), env, {});
-  const payload = await result.json();
-  assert.equal(payload.data.fast_trust, true);
-  assert.equal(payload.data.profile.tier, "VIP");
-  assert.match(payload.data.member_id, /^fasttrust_/);
-  assert.equal(result.headers.get("x-mmd-line-identity-recovery"), null);
-});
 
 const STAGING = "MMD — LINE OFC Client Import Staging", ENTITLEMENTS = "MMD — Member Entitlements";
 const contactRow = (extra = {}) => ({ id: "recStaging01", fields: { "LINE User ID": LINE_ID, "Import ID": `line_ofc_identity_${LINE_ID.toLowerCase()}`,
