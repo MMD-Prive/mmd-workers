@@ -10,8 +10,8 @@ If anything differs, the run stops before writing. Review the change, then updat
 
 ## Order
 
-1. Release the readers first: admin-worker, member-pages-worker, partners-worker, payments-worker. An old reader does not
-   see the saved arrival time, so a model's second update would be refused with `eta_context_changed`.
+1. Release the four readers first (next section). An old reader does not see the saved arrival time, so a model's second
+   update would be refused with `eta_context_changed`.
 2. Run **Release events-worker arrival time route** with `prepare`. It adds:
    - Durable Object `ETA_INTENTS` (class `EtaIntentCoordinator`, migration `eta-intents-v1`)
    - bucket binding `ETA_TRAVEL_LEDGER` to the existing `mmd-private-model-media`
@@ -20,6 +20,23 @@ If anything differs, the run stops before writing. Review the change, then updat
    Durable Object migration as a staged version.
 3. Run `enable` with the version and deployment printed by step 2.
 4. On a phone, with a test job: send an arrival time, send a second one, and report a wrong meeting place.
+
+## Readers
+
+Until step 3 no arrival time is saved on Sessions, so a new reader shows "waiting for an arrival estimate". The four can go in any order.
+
+| Worker | How it is released |
+| --- | --- |
+| partners-worker | **Automatic: merging to main deploys it** (`deploy-partners-worker.yml` runs on every push that touches it). |
+| payments-worker | Existing workflow **Deploy payments-worker (owner approved)**. It deploys all of payments-worker on main, so check what else is waiting there. The push workflow skips itself. |
+| admin-worker | New workflow **Release admin arrival time reader code only**: an overlay on active version `f83e2b52`. |
+| member-pages-worker | **Release member-pages-worker code only**, mode `eta-reader`, version `67c41e7f-c5f5-4990-adec-48cb1575baf7`, deployment `d0440998-b2ca-427c-86d7-62fbc6938907`. |
+
+The two overlays change only the arrival time reader (`scripts/eta-readers-overlay.mjs`): one copy in admin-worker, two in
+member-pages-worker. Live bytes and result are pinned by SHA-256, and a run stops before writing if either differs.
+PR #3870 pins the same admin-worker version. Whichever goes first, the other needs a new pin and review.
+
+To go back, make the previous version active again in Cloudflare. Do that only while the events route is not enabled.
 
 ## Going back
 
