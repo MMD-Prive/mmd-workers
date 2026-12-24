@@ -296,8 +296,8 @@
       root = document.getElementById("mmdBenefitsFullV4");
       if (root) {
         setLinks('a[href^="/sigil/member/dashboard"]', DASHBOARD, root);
-        patchCareBackTier(root, "standard", "1 YEAR", "CARE BACK · ส.ค. 2026 +180 วัน หลังยืนยัน");
-        patchCareBackTier(root, "premium", "2 YEARS", "CARE BACK · ส.ค. 2026 +1 ปี หลังยืนยัน");
+        patchCareBackTier(root, "standard", "1 YEAR", "CARE BACK · สมัครใหม่ถึง 31 ธ.ค. 69 +180 วัน · ต่ออายุ +180 วัน");
+        patchCareBackTier(root, "premium", "2 YEARS", "CARE BACK · Premium +90 วัน · ต่ออายุ +1 ปีตามเงื่อนไข");
       }
     }
 
