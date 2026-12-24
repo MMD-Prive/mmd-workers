@@ -5,6 +5,7 @@ import {
   MY_MMD_FAST_TRUST_SCHEMA,
   fastTrustHasCanonicalClient,
   fastTrustLineFormula,
+  fastTrustRenamedName,
   fastTrustSchemaFieldNames,
   resolveFastTrustAirtableSource,
 } from "./my-mmd-fast-trust-source.mjs";
@@ -16,6 +17,7 @@ test("Fast Trust defaults to the canonical MMD LINE OFC staging schema", () => {
   assert.deepEqual(source, {
     table: "MMD — LINE OFC Client Import Staging",
     lineUserIdField: "LINE User ID",
+    renamedNameField: "Current LINE Rename",
     canonicalClientField: "Canonical Client",
   });
   assert.equal(
@@ -24,7 +26,7 @@ test("Fast Trust defaults to the canonical MMD LINE OFC staging schema", () => {
   );
 });
 
-test("the canonical Client link is read and the rename is not part of the source", () => {
+test("Fast Trust reads canonical rename and canonical Client link", () => {
   const source = resolveFastTrustAirtableSource({});
   const record = {
     fields: {
@@ -33,7 +35,7 @@ test("the canonical Client link is read and the rename is not part of the source
       "Canonical Client": [{ id: "recCanonicalClient" }],
     },
   };
-  assert.doesNotMatch(JSON.stringify(source), /rename/i);
+  assert.equal(fastTrustRenamedName(record, source), "สมาชิกทดสอบ - SVIP -");
   assert.equal(fastTrustHasCanonicalClient(record, source), true);
 });
 
@@ -42,13 +44,17 @@ test("Fast Trust keeps explicit legacy compatibility isolated to an explicitly s
     AIRTABLE_FAST_TRUST_LINE_OFC_STAGING_TABLE: MY_MMD_FAST_TRUST_SCHEMA.legacyTable,
   });
   assert.equal(source.lineUserIdField, "line_user_id");
+  assert.equal(source.renamedNameField, "line_renamed_name");
+  assert.equal(fastTrustRenamedName({ fields: { line_renamed_name: "Legacy VIP" } }, source), "Legacy VIP");
 });
 
 test("Fast Trust field overrides are bounded and malformed field names fail back to canon", () => {
   const fields = fastTrustSchemaFieldNames({
     AIRTABLE_FAST_TRUST_LINE_USER_ID_FIELD: "{bad}",
+    AIRTABLE_FAST_TRUST_RENAMED_NAME_FIELD: "Current LINE Rename",
   });
   assert.equal(fields.lineUserIdField, "LINE User ID");
+  assert.equal(fields.renamedNameField, "Current LINE Rename");
 });
 
 test("invalid LINE identity never produces an Airtable formula", () => {

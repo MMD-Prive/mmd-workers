@@ -14,7 +14,7 @@ if (!formula) throw new Error("Fast Trust probe formula could not be built");
 const url = new URL(`https://api.airtable.com/v0/${encodeURIComponent(baseId)}/${encodeURIComponent(source.table)}`);
 url.searchParams.set("filterByFormula", formula);
 url.searchParams.set("maxRecords", "1");
-for (const field of [fields.lineUserIdField, fields.canonicalClientField]) {
+for (const field of [fields.lineUserIdField, fields.renamedNameField, fields.canonicalClientField]) {
   url.searchParams.append("fields[]", field);
 }
 
@@ -35,6 +35,7 @@ console.log(JSON.stringify({
   ok: true,
   table: fields.table,
   line_user_id_field: fields.lineUserIdField,
+  renamed_name_field: fields.renamedNameField,
   canonical_client_field: fields.canonicalClientField,
   returned_records: payload.records.length,
 }));

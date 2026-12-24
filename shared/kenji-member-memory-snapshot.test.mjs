@@ -5,6 +5,7 @@ import {
   buildKenjiSafeContext,
   buildMmdClientId,
   canMaterializeFromTrigger,
+  parseLatestSignupFromRenamedName,
 } from "./kenji-member-memory-snapshot.mjs";
 
 const legalId = buildMmdClientId({ nickname: "Jay", first_name: "Somchai", last_name: "Tanawat" });
@@ -20,6 +21,10 @@ assert.equal(premiumHidden.suffix_type, "package_fallback");
 
 const blackCardHidden = buildMmdClientId({ nickname: "Jay", hidden_name: true, package_code: "black_card" });
 assert.equal(blackCardHidden.client_id_display, "Jay Bc");
+
+const parsedRename = parseLatestSignupFromRenamedName("Jay Pm 24/06/26");
+assert.equal(parsedRename.membership_cycle_start_at, "2026-06-24");
+assert.equal(parsedRename.latest_signup_date_raw, "24/06/26");
 
 const snapshot = buildKenjiMemorySnapshot({
   client: {

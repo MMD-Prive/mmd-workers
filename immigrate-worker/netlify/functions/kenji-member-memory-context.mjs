@@ -3,6 +3,7 @@ import {
   buildCustomerVisibleProfile,
   buildKenjiMemorySnapshot,
   buildMmdClientId,
+  parseLatestSignupFromRenamedName,
 } from "../../../shared/kenji-member-memory-snapshot.mjs";
 import {
   buildCustomerMemorySnapshotV2,
@@ -37,6 +38,10 @@ const F = Object.freeze({
   CLIENT_EXPIRE_AT: "Expire At",
   STAGING_LINE_USER_ID: "line_user_id",
   STAGING_LINE_DISPLAY_NAME: "line_display_name",
+  STAGING_LINE_RENAMED_NAME: "line_renamed_name",
+  STAGING_NORMALIZED_NAME: "normalized_name",
+  STAGING_PARSED_PACKAGE: "parsed_membership_package",
+  STAGING_PARSED_LEVEL: "parsed_client_level",
   STAGING_PROPOSED_POINTS: "proposed_points",
   STAGING_SERVICE_AMOUNT: "service_amount",
   ENT_LINE_USER_ID: "line_user_id",
@@ -156,6 +161,7 @@ async function findLegacyByLineIdentity(options, { lineUserId, lineDisplayName }
   if (lineUserId) filters.push(formulaEq(F.STAGING_LINE_USER_ID, lineUserId));
   if (lineDisplayName) {
     filters.push(formulaEq(F.STAGING_LINE_DISPLAY_NAME, lineDisplayName));
+    filters.push(formulaEq(F.STAGING_LINE_RENAMED_NAME, lineDisplayName));
   }
   if (!filters.length) return null;
   const rows = await airtableList({
@@ -221,15 +227,24 @@ function mapClient(row, { lineUserId, lineDisplayName }) {
 
 function mapLegacy(row) {
   const x = row?.fields || {};
+  const renamed = parseLatestSignupFromRenamedName(x[F.STAGING_LINE_RENAMED_NAME] || x[F.STAGING_LINE_DISPLAY_NAME]);
   const summary = [];
+  if (x[F.STAGING_PARSED_PACKAGE]) summary.push(`package hint: ${x[F.STAGING_PARSED_PACKAGE]}`);
+  if (x[F.STAGING_PARSED_LEVEL]) summary.push(`client level: ${x[F.STAGING_PARSED_LEVEL]}`);
   if (x[F.STAGING_SERVICE_AMOUNT]) summary.push(`staged service amount: ${x[F.STAGING_SERVICE_AMOUNT]}`);
   if (x[F.STAGING_PROPOSED_POINTS]) summary.push(`proposed points: ${x[F.STAGING_PROPOSED_POINTS]}`);
   return {
     id: row?.id,
     line_user_id: x[F.STAGING_LINE_USER_ID],
     line_display_name: x[F.STAGING_LINE_DISPLAY_NAME],
+    line_renamed_name: x[F.STAGING_LINE_RENAMED_NAME],
+    normalized_name: x[F.STAGING_NORMALIZED_NAME],
+    parsed_membership_package: x[F.STAGING_PARSED_PACKAGE],
+    parsed_client_level: x[F.STAGING_PARSED_LEVEL],
     proposed_points: x[F.STAGING_PROPOSED_POINTS],
     service_history_summary: summary.join("; "),
+    latest_signup_date_raw: renamed.latest_signup_date_raw,
+    membership_cycle_start_at: renamed.membership_cycle_start_at,
   };
 }
 
@@ -489,13 +504,13 @@ export async function loadKenjiMemberMemoryForLine(options = {}) {
   const client = clientRow ? mapClient(clientRow, { lineUserId, lineDisplayName }) : {
     line_user_id: lineUserId,
     line_display_name: lineDisplayName,
-    mmd_client_name: lineDisplayName,
+    mmd_client_name: legacy.normalized_name || lineDisplayName,
   };
 
   const clientId = buildMmdClientId({
-    nickname: client.mmd_client_name || client.nickname || lineDisplayName,
+    nickname: client.mmd_client_name || client.nickname || legacy.normalized_name || lineDisplayName,
     hidden_name: true,
-    package_code: entitlement.package_code,
+    package_code: entitlement.package_code || legacy.parsed_membership_package || legacy.parsed_client_level,
   });
 
   const compatV1 = buildKenjiMemorySnapshot({
