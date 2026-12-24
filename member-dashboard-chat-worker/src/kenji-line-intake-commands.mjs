@@ -82,8 +82,13 @@ function packageText(catalog) {
 }
 
 function careBack(now) {
-  if (now < Date.parse("2026-10-01T00:00:00+07:00") || now >= Date.parse("2026-11-01T00:00:00+07:00")) return "";
-  return "\n\nเดือนนี้มี CARE BACK ถึง 31 ต.ค. 2569 ครับ สมาชิกเดิมสอบถามต่ออายุล่วงหน้าได้ เปอร์จะตรวจสถานะและเงื่อนไขก่อนสรุปโบนัสให้ คูปองบริการสูงสุด 10% หลังอวยพรและผ่านเงื่อนไข แยกจากค่าสมาชิกครับ";
+  if (now < Date.parse("2026-10-01T00:00:00+07:00") || now >= Date.parse("2027-01-01T00:00:00+07:00")) return "";
+  if (now < Date.parse("2026-11-01T00:00:00+07:00")) {
+    return "\n\nเดือนนี้มี CARE BACK ถึง 31 ต.ค. 2569 ครับ สมาชิกเดิมสอบถามต่ออายุล่วงหน้าได้ เปอร์จะตรวจสถานะและเงื่อนไขก่อนสรุปโบนัสให้ คูปองบริการสูงสุด 10% หลังอวยพรและผ่านเงื่อนไข แยกจากค่าสมาชิกครับ";
+  }
+  const xmas = now >= Date.parse("2026-12-23T00:00:00+07:00");
+  return "\n\nCARE BACK ถึง 31 ธ.ค. 2569 ครับ สมาชิกเดิมตรวจสิทธิ์ต่ออายุผ่าน LINE ก่อนโอน (Standard รับ +180 วัน · Premium รับ +1 ปีตามเงื่อนไข และ +90 วันครั้งเดียวต่อบัญชี) คูปองบริการสูงสุด 10% หลังอวยพรและผ่านเงื่อนไข แยกจากค่าสมาชิกครับ"
+    + (xmas ? " ช่วง X'MAS สมัครใหม่ 23–31 ธ.ค. 2569: Standard รับ 1 ปี + 180 วัน · Premium รับ 2 ปี + 180 วันครับ" : "");
 }
 
 export function resolveLineIntakeReply(event = {}, continuity = {}, catalog = null, now = Date.now()) {
@@ -96,7 +101,7 @@ export function resolveLineIntakeReply(event = {}, continuity = {}, catalog = nu
   const state = command ? { entry: ENTRY, topic, expires_at: new Date(now + WINDOW_MS).toISOString() } : { ...prior };
   if (["interest", "private_info"].includes(topic) && !/(สลิป|ชำระ|โอน|จ่าย|คืนเงิน|refund|payment|paid|black\s*card|บัตรดำ|svip|\bvip\b|ร้องเรียน)/i.test(raw)) {
     const reply = resolveInterestIntake(event, prior, command, now);
-    if (reply && command === "private_info") reply.text = packageText(catalog) + "\n\n" + reply.text;
+    if (reply && command === "private_info") reply.text = packageText(catalog) + careBack(now) + "\n\n" + reply.text;
     return reply;
   }
   let answer, handoff = false;

@@ -66,7 +66,9 @@ export function privateMembershipNavigationReply({ intent = "", text = "", membe
     return `ใช้ LINE บัญชีเดิมตรวจราคา ระยะเวลา และวันหมดอายุก่อนชำระครับ\nดูข้อเสนอต่ออายุ → ${PRIVATE_MEMBERSHIP_LINKS.renew}`;
   }
   if (intent === "private_membership_options") {
-    return `Standard 1 ปี / Premium 2 ปีครับ ดูสิทธิ์และราคาล่าสุดก่อนเลือกได้เลย\n${existingPrivate ? "ดูตัวเลือกจากบัญชีเดิม" : "เลือก Private Membership"} → ${signupLink}`;
+    const xmas = Date.now() >= Date.parse("2026-12-23T00:00:00+07:00") && Date.now() < Date.parse("2027-01-01T00:00:00+07:00");
+    const promo = xmas ? " · สมัครใหม่ช่วง X'MAS 23–31 ธ.ค. 2569 รับเพิ่ม 180 วัน (Standard 1 ปี + 180 วัน · Premium 2 ปี + 180 วัน)" : "";
+    return `Standard 1 ปี / Premium 2 ปีครับ${promo} ดูสิทธิ์และราคาล่าสุดก่อนเลือกได้เลย\n${existingPrivate ? "ดูตัวเลือกจากบัญชีเดิม" : "เลือก Private Membership"} → ${signupLink}`;
   }
   if (intent === "membership_interest") {
     return "ได้ครับ 🖤 เคยเป็นสมาชิก MMD มาก่อนหรือยังครับ?\nพิมพ์ “ใหม่” หรือ “เคยเป็นสมาชิก” ได้เลยครับ";

@@ -55,8 +55,8 @@ test("patches membership benefits to final durations with query-safe dashboard m
   assert.match(source, /href\^=\"\/sigil\/member\/dashboard\"/);
   assert.match(source, /patchCareBackTier\(root, "standard", "1 YEAR"/);
   assert.match(source, /patchCareBackTier\(root, "premium", "2 YEARS"/);
-  assert.match(source, /CARE BACK · ส\.ค\. 2026 \+180 วัน หลังยืนยัน/);
-  assert.match(source, /CARE BACK · ส\.ค\. 2026 \+1 ปี หลังยืนยัน/);
+  assert.ok(source.includes("CARE BACK · สมัครใหม่ถึง 31 ธ.ค. 69 +180 วัน · ต่ออายุ +180 วัน"));
+  assert.ok(source.includes("CARE BACK ถึง 31 ธ.ค. 69 · สมัครใหม่ +180 วัน · ต่ออายุ +90 วัน และ +1 ปีตามเงื่อนไข"));
 });
 
 test("patches renewal to canonical signed one-click payment flow", () => {

@@ -205,7 +205,7 @@ function render(pilot=false){
 <p id="status" role="status">กำลังยืนยันบัญชี LINE</p>
 <section hidden id="quote"><div>แพ็กเกจ<strong id="tier"></strong></div>
 <div>วันหมดอายุเดิม<strong id="expiry"></strong></div><div>ระยะเวลาที่ต่อ<strong id="term"></strong></div>
-${pilot?'<div>CARE BACK 1+1 ปี<strong id="one"></strong></div><div>Premium +90 วัน<strong id="ninety"></strong></div><p>1+1 ปี สำหรับผู้สมัครก่อน 30 ก.ย. 2569 ที่ยังไม่เคยรับสิทธิ์</p><p>สมัครหรือต่อ Premium ตั้งแต่ 27 พ.ย. 2569 รับเพิ่ม 90 วันได้ครั้งเดียวต่อบัญชี</p><p>ปิดตรวจสิทธิ์ 1+1 และยืนยันยอด Premium วันที่ 13 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย</p>':'<div id="bonus" hidden></div><div>คาดว่าจะหมดอายุ<strong id="after"></strong></div>'}
+${pilot?'<div>CARE BACK 1+1 ปี<strong id="one"></strong></div><div>Premium +90 วัน<strong id="ninety"></strong></div><p>1+1 ปี สำหรับผู้สมัครก่อน 30 ก.ย. 2569 ที่ยังไม่เคยรับสิทธิ์</p><p>สมัครหรือต่อ Premium ตั้งแต่ 27 พ.ย. 2569 รับเพิ่ม 90 วันได้ครั้งเดียวต่อบัญชี</p><p>สมัครใหม่ช่วง X\'MAS 23–31 ธ.ค. 2569: Standard 1 ปี + 180 วัน · Premium 2 ปี + 180 วัน</p><p>ปิดตรวจสิทธิ์ 1+1 และยืนยันยอด Premium วันที่ 31 ธ.ค. 2569 เวลา 23:59 น. ตามเวลาไทย</p>':'<div id="bonus" hidden></div><div>คาดว่าจะหมดอายุ<strong id="after"></strong></div>'}
 <div>${pilot?'ยอดต่ออายุเบื้องต้น':'ยอดชำระ'}<strong id="price"></strong></div></section>
 <button id="pay" hidden>ไปชำระเงิน</button><button id="retry" hidden>ตรวจสอบอีกครั้ง</button>
 <footer>สิทธิ์ใหม่จะมีผลเมื่อยืนยันยอดและบันทึกสิทธิ์แล้ว</footer></div></main>
