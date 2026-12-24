@@ -308,6 +308,11 @@ function defaultManifest() {
   return { version: 1, intro: "", profile_visibility: "hidden", courses: [], photos: [], public_photo_ids: [], updated_at: null };
 }
 
+/** Read-only: the Therapist's own course names, durations and prices. */
+export async function readTherapistCourses(therapistId, env) {
+  return (await loadManifest(therapistId, env)).courses;
+}
+
 async function loadManifest(therapistId, env) {
   let object;
   try { object = await env.MMS_PRIVATE_UPLOADS.get(manifestKey(therapistId)); }

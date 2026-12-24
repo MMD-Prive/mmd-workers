@@ -1,4 +1,5 @@
 import { mmsReadRecords, readSharedMmsJob, requestBookingState, mapMmsReads } from "./shared-booking-state.mjs";
+import { customerQuote } from "./my-mms-quote.mjs";
 const MEMBER_PREBOOKINGS_PATH = "/internal/mms/member/prebookings";
 const INTERNAL_HOST = "mms.internal";
 const MEMBER_REF_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{2,119}$/;
@@ -81,7 +82,7 @@ async function readLiveTravelEtas(env, prebookings, signal) {
       const fields = shared.record.fields;
       const enRoute = shared.state === 'ACCEPTED' && fields['Travel Label'] === 'กำลังเดินทาง';
       const minutes = enRoute ? etaMinutesFromLabel(fields['ETA Label']) : null;
-      return [id, { bookingState: shared.bookingState,
+      return [id, { bookingState: shared.bookingState, owner: shared.owner,
         ...(shared.state === 'CHECKING' || enRoute && !minutes ? { status: 'checking' } : {}),
         ...(enRoute && minutes ? { status: 'en_route', minutes } : {}),
       }];
@@ -111,6 +112,7 @@ function customerSafeRequest(record, travelRead = { byPrebooking: new Map(), che
     service_time: safeTime(fields["Service Time"]),
     zone: safeText(fields.Zone, 80),
     skills: safeStringArray(fields["Selected Skills"], 6, 80),
+    quote: shared.assignment === "accepted" ? customerQuote(fields, travelRead.byPrebooking.get(id)?.owner) : null,
     created_at: safeTimestamp(fields["Created At"]),
     updated_at: safeTimestamp(fields["Updated At"]),
     ...(travelRead.checking ? { travel_status: "checking" } : {}),
