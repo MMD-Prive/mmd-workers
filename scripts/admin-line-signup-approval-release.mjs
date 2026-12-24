@@ -21,7 +21,7 @@ export const TARGET = Object.freeze({
   worker: 'admin-worker', module: 'admin-login-hero-worker.js',
   version: 'f83e2b52-6a29-48f7-b5dd-82acf3efecc9', deployment: '8e2e5cb6-94a1-4af2-9d9f-71d8cd73056c',
   live: '1b2b6525e299f9f438829ad40b6c89232842ce0304e828585552ee35d7e1b7e6',
-  edited: 'd31efdda17ef9827722d086a5700b2a34933665e28fa08538acbef36b89fe37f',
+  edited: 'f6134880fbb95067ec87d85b26e2568d4d884e63a64b0e9e4855a36d5f85320b',
   message: 'Urgent LINE work on f83e2b52',
 });
 

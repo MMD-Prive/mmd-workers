@@ -87,7 +87,9 @@ test('the urgent LINE overlay only redirects its entry points and keeps every ea
   const at = candidate.indexOf('// urgent LINE work: begin'), end = '// urgent LINE work: end\n';
   assert.equal(candidate.slice(0, at) + candidate.slice(candidate.indexOf(end) + end.length), edited, 'only the marked block is added');
   const kept = new Set(edited.split('\n'));
-  assert.equal(before.split('\n').filter(line => !kept.has(line)).length, 7, 'three balance reads, three model-change lines and the menu group change, the rest are additions');
+  assert.equal(before.split('\n').filter(line => !kept.has(line)).length, 15, 'three balance reads, three model-change lines, the menu group, seven no-deposit lines and the closing queue change, the rest are additions');
+  assert.doesNotMatch(edited, /deposit === 0 && collection|noDeposit \? "due_after_work"|deposit_amount_thb===0&&balance_due_when/);
+  assert.match(edited, /noDeposit && !collectAfterWork \? \{ customer_payment_url \}/);
   const [, saved, met] = edited.match(/MODEL_COMPLETION_ACTIONS\d*\.has\((action\d*)\)[\s\S]*?if \((action\d*) === "mark_met_customer" && !deferredCollection\) \{/);
   assert.equal(met, saved, 'the added code must use the action name of the function it is in');
   for (const name of Object.values(ENTRIES).flat()) assert.equal(edited.split(`return lineUrgent.${name}(...arguments);`).length, 2, name);
