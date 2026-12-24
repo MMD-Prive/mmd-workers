@@ -10,7 +10,7 @@ import { editOwnerOffers, overlayOwnerOffers } from './admin-owner-offers-overla
 import { checkOwnerOffersCandidate } from './admin-owner-offers-fixture-check.mjs';
 import { ENTRIES, buildLineUrgent, editLineUrgent, overlayLineUrgent } from './admin-line-urgent-overlay.mjs';
 import { checkLineNoticeCandidate } from './admin-line-notice-fixture-check.mjs';
-import { checkApproval, checkCandidate } from './admin-line-signup-approval-fixture-check.mjs';
+import { approve, checkApproval, checkCandidate } from './admin-line-signup-approval-fixture-check.mjs';
 import { TARGET, main } from './admin-line-signup-approval-release.mjs';
 import { handlePaymentReviewRequest } from '../admin-worker/src/payment-review-runtime.js';
 
@@ -105,6 +105,13 @@ test('the block carries no login check of its own and builds the same bytes ever
   const [first, second] = await Promise.all([buildLineUrgent(), buildLineUrgent()]);
   assert.equal(first, second);
   assert.doesNotMatch(first, /readCredentialBoundAdminActor/);
+});
+
+test('a membership is not approved until its last day is confirmed', async () => {
+  const refused = await approve(handlePaymentReviewRequest, { on: true, extra: { membership_last_day: undefined } });
+  assert.deepEqual([refused.status, refused.body.error, refused.sent.length], [409, 'membership_last_day_confirmation_required', 0]);
+  const confirmed = await approve(handlePaymentReviewRequest, { on: true });
+  assert.equal(confirmed.sent.at(-1).membership_last_day, '2027-12-21');
 });
 
 test('the source in this repository passes the same approval checks', () => checkApproval(handlePaymentReviewRequest));
