@@ -1,3 +1,4 @@
+import { jobDepositStandard } from "../../shared/job-deposit-standard.mjs";
 // Read-only projection. Existing Payments verification remains the only money authority.
 import { calculateVerifiedSessionBalance } from "../../payments-worker/verified-session-balance.js";
 import { exactRows } from "./payment-review-display-context.js";
@@ -289,7 +290,7 @@ export async function paymentJobSlipSummary(
   const ready = issues.size === 0;
   const total = Math.round(balance.total_amount_thb * 100),
     paid = Math.round(balance.verified_paid_thb * 100);
-  const minimum = Math.ceil(balance.total_amount_thb * 0.3); // Same existing deposit review policy; advisory only.
+  const minimum = jobDepositStandard(balance.total_amount_thb, fields.note, fields.notes).minimum_thb ?? 0; // Same deposit review policy; advisory only.
   return {
     schema: "job_slip_summary_v1",
     session_id: sessionId,

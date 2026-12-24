@@ -1,0 +1,6 @@
+{
+  "worker": "events-worker",
+  "version": "d9ad1c4e-4054-4309-8364-9a0e35e8ce61",
+  "deployment": "a41c4af0-79ab-49b3-82cb-e60a9804018f",
+  "module_sha256": "79025a83f935450cf9c04c497c6bb925e177f61e2d6436b4eda03e6d3815fec3"
+}

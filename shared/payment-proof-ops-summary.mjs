@@ -1,3 +1,4 @@
+import { LIFF_RENEWAL_SESSION } from "./public-renewal.mjs";
 // Presentation only: never supplies settlement, eligibility or payment purpose.
 export function paymentProofOpsSummary({ customer = {}, extraction = {}, intelligence = {}, copy }) {
   const clean = value => String(value ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, 180);
@@ -24,7 +25,7 @@ export function receiptPurpose(stage, session, notes = "") {
   const tags = new Set();
   if (["membership", "member", "signup", "renewal", "member_renewal", "membership_fee"].includes(stage)) {
     if (stage === "signup") tags.add("signup");
-    if (["renewal", "member_renewal"].includes(stage) || /^liffrenew_(standard|premium)_[a-f0-9]{24}$/.test(session)) tags.add("renewal");
+    if (["renewal", "member_renewal"].includes(stage) || LIFF_RENEWAL_SESSION.test(session)) tags.add("renewal");
     const tag = /^source=line_liff;intent=(signup|renew|renewal);requested_stage=membership(?:;|$)/.exec(String(notes));
     if (tag) tags.add(tag[1] === "signup" ? "signup" : "renewal");
     return tags.size === 1 ? [...tags][0] : tags.size ? "conflict" : "";
@@ -40,7 +41,7 @@ export function lineReceiptPurpose(analysis, context, alert) {
   const kind = analysis.payment_intelligence?.tracking_kind;
   const stage = selected?.payment_stage || analysis.canonical_payment?.payment_stage;
   const intent = /สมัครสมาชิก|\bsignup\b/i.test(context);
-  const renew = Boolean(analysis.links?.renewal) || /ต่ออายุ|\brenew(?:al)?\b/i.test(context);
+  const renew = Boolean(analysis.links?.renewal && kind !== "membership_signup") || /ต่ออายุ|\brenew(?:al)?\b/i.test(context);
   if (intent && renew) return "conflict";
   if (selected) {
     const value = receiptPurpose(stage || String(kind).replace(/^job_/, ""));
@@ -53,10 +54,11 @@ export function lineReceiptPurpose(analysis, context, alert) {
 }
 
 export function queuePurpose(item) {
-  const linked = item.match_flags?.linked_renewal_present ? "renewal" : "";
+  // Sign-ups and renewals share one LIFF table; the bill says which one this is.
+  const linked = item.match_flags?.linked_renewal_present && item.receipt_purpose !== "signup" ? "renewal" : "";
   const values = new Set([item.receipt_purpose, item.line_receipt_purpose, item.recorded_purpose, linked].filter(Boolean));
   const key = [...values][0];
-  if (values.size !== 1 || !Object.hasOwn(slipLabels, key) || item.customer_display_state !== "matched" ||
+  if (values.size !== 1 || !Object.hasOwn(slipLabels, key) || !["matched", ...(key === "signup" ? ["new_signup"] : [])].includes(item.customer_display_state) ||
       item.context_issues?.some(issue => /mismatch|ambiguous|cancelled|conflict/.test(issue) && issue !== "payment_amount_mismatch")) return "unresolved";
   if (["deposit", "final"].includes(key) && (!item.session_id || !item.receipt_job_linked)) return "unresolved";
   return key;

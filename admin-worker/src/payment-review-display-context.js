@@ -1,4 +1,6 @@
+import { jobDepositStandard } from "../../shared/job-deposit-standard.mjs";
 import { receiptPurpose } from "../../shared/payment-proof-ops-summary.mjs";
+import { awaitsBill, liffMembershipBills } from "./liff-membership-bill.js";
 // Read-only display projection. Never release confirmation URLs or change money.
 const text = (value) => String(value ?? "").trim().slice(0, 180);
 const quote = (value) => `'${text(value).replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
@@ -46,10 +48,11 @@ function boundJobDisplay(blocked, proof, sessions) {
   };
 }
 
-export async function enrichPaymentReviewContext(items, proofs, { list, paymentsTable, sessionsTable, collectCustomerEvidence }) {
-  let payments, sessions;
+export async function enrichPaymentReviewContext(items, proofs, { list, paymentsTable, sessionsTable, liffTable, collectCustomerEvidence }) {
+  let payments, sessions, memberships;
   try {
     payments = await exactRows(list, paymentsTable, "Payment Reference", items.map(item => item.payment_ref));
+    memberships = await liffMembershipBills(proofs.filter(row => items.some(item => item.proof_record_id === row.id)), { list, paymentsTable, liffTable });
     sessions = await exactRows(list, sessionsTable, "session_id", [
       ...payments.map(row => text(row.fields?.session_id)),
       ...items.filter(item => item.session_binding?.bound).map(item => item.session_id),
@@ -62,7 +65,10 @@ export async function enrichPaymentReviewContext(items, proofs, { list, payments
     });
   }
   return items.map(item => {
-    const matches = payments.filter(row => text(row.fields?.["Payment Reference"] || row.fields?.payment_ref) === item.payment_ref);
+    const membership = memberships.get(item.proof_record_id);
+    let matches = payments.filter(row => text(row.fields?.["Payment Reference"] || row.fields?.payment_ref) === item.payment_ref);
+    const billFromLogin = !matches.length && membership && awaitsBill(proofs.find(row => row.id === item.proof_record_id)?.fields);
+    if (billFromLogin) matches = [membership.bill];
     if (matches.length !== 1) {
       const proof = proofs.find(row => row.id === item.proof_record_id)?.fields || {};
       const blocked = matches.length ? block(item, "canonical_payment_ambiguous")
@@ -88,7 +94,8 @@ export async function enrichPaymentReviewContext(items, proofs, { list, payments
     const expected = amount(p.amount_thb ?? p.Amount);
     const serviceTotal = amount(s.amount_thb ?? s.Amount ?? s["Amount"]);
     const evidenceAmount = amount(item.evidence_amount_thb);
-    const minimumDeposit = stage === "deposit" && serviceTotal !== null ? Math.ceil(serviceTotal * 0.30) : null;
+    const depositStandard = stage === "deposit" ? jobDepositStandard(serviceTotal, s.note, s.notes) : null;
+    const minimumDeposit = depositStandard?.minimum_thb ?? null;
     const depositPercent = stage === "deposit" && serviceTotal !== null && evidenceAmount !== null
       ? Number(((evidenceAmount / serviceTotal) * 100).toFixed(2))
       : null;
@@ -142,7 +149,7 @@ export async function enrichPaymentReviewContext(items, proofs, { list, payments
       payment_stage: stage,
       expected_amount_thb: expected,
       service_total_thb: serviceTotal,
-      deposit_standard_percent: stage === "deposit" ? 30 : null,
+      deposit_standard_percent: depositStandard?.percent ?? null,
       deposit_standard_minimum_thb: minimumDeposit,
       deposit_received_percent: depositPercent,
       deposit_shortfall_thb: depositShortfall,
@@ -151,11 +158,13 @@ export async function enrichPaymentReviewContext(items, proofs, { list, payments
       review_flags: reviewFlags,
       payment_status: status,
       settlement_recovery: settlementRecovery,
-      package_code: text(p.package_code),
+      package_code: text(p.package_code || p["Package Code"]),
+      ...(billFromLogin ? { settles_payment_ref: text(p["Payment Reference"] || p.payment_ref) } : {}),
       context_loaded: true,
     };
     const reviewed = issues.reduce((row, issue) => block(row, issue), result);
-    collectCustomerEvidence?.(reviewed, proof, p);
+    // The login counts only for the bill it opened.
+    collectCustomerEvidence?.(reviewed, proof, p, membership?.bill.id === payment.id ? membership : null);
     return reviewed;
   });
 }

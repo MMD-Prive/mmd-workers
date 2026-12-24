@@ -24,7 +24,7 @@ async function separated(){
   assert.equal((await model('start_travel')).status,200);
   runtime.armTelegramResponseLoss('model_wrong_location_owner');
   const report=await call('/v1/model/session/action',{action:'report_wrong_location',session_id:sid,context_binding:await meetingBinding(runtime.env,runtime.fixture.session),report:{current_place:'Synthetic wrong lobby',eta_minutes:18,transport_mode:'grab_taxi',report_id:crypto.randomUUID()}});
-  assert.equal(report.status,200);assert.match(runtime.fixture.job.fields.events_json,/18/);
+  assert.equal(report.status,200);assert.equal(runtime.fixture.session.fields.model_eta_minutes,18);
   const alert=(await call('/v1/admin/jobs/notification-review?lane=model-travel-owner',{},'GET')).data.items[0];
   assert.equal((await resolve(alert,'received')).status,200);assert.equal(runtime.deliveryProof().calls,1);
   assert.equal((await call('/v1/model/session/action',{action:'send_eta',session_id:sid,eta_minutes:20})).status,200);
@@ -109,7 +109,7 @@ test('real signed chat, Events ETA and owner wrong-location manual review share 
   runtime.armTelegramResponseLoss('model_wrong_location_owner');
   const report=await call('/v1/model/session/action',{action:'report_wrong_location',session_id:sid,context_binding:await meetingBinding(runtime.env,runtime.fixture.session),report:{current_place:'Synthetic wrong lobby',eta_minutes:18,transport_mode:'grab_taxi',report_id:crypto.randomUUID()}});
   assert.equal(report.status,200);
-  assert.match(runtime.fixture.job.fields.events_json,/18/);
+  assert.equal(runtime.fixture.session.fields.model_eta_minutes,18);
   const denied=await call('/v1/model/session/travel?session_id='+sid,{},'GET',{'x-preview-model-cookie':'mmd_model_session_v1=invalid'});
   assert.equal(denied.status,401);
   for(const role of ['model','customer']){

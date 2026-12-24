@@ -141,6 +141,7 @@
   var catalogReady=false;
   var busy=false;
   var redTermsOK=false;
+  var redPrice=null;
   var availableCodes=[];
 
   function money(value){
@@ -288,7 +289,10 @@
       throw new Error("catalog_unavailable");
     }
 
-    redTermsOK=result.payload.packages.some(function(item){return item&&item.package_code==="red_card"&&item.amount_thb===11499&&item.duration_days===365;});
+    // The price comes from the catalog; the purchase must then answer with the same one.
+    var red=result.payload.packages.filter(function(item){return item&&item.package_code==="red_card"&&Number.isInteger(item.amount_thb)&&item.amount_thb>0&&item.duration_days===365;});
+    redTermsOK=red.length===1;
+    redPrice=redTermsOK?red[0].amount_thb:null;
     var redNote=root.querySelector("[data-red-note]");
     if(redNote)redNote.hidden=redTermsOK;
     result.payload.packages.forEach(updateCard);
@@ -373,7 +377,7 @@
       }
 
       if(code==="red_card"&&(!payload.package||payload.package.package_code!=="red_card"||
-        payload.package.amount_thb!==11499||payload.package.duration_days!==365)){
+        payload.package.amount_thb!==redPrice||payload.package.duration_days!==365)){
         availableCodes=availableCodes.filter(function(item){return item!=="red_card";});
         var note=root.querySelector("[data-red-note]");
         if(note)note.hidden=false;

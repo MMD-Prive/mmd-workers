@@ -18,12 +18,9 @@ export class TravelTestBucket {
 }
 export const MODEL = 'recModel123';
 export function travelFixture() {
-  const record = { id: 'recSession123', fields: { session_id: 'sess_FIXTURE', 'Canonical Model': [MODEL], line_user_id: 'U1234567890abcdef1234567890abcdef', member_id: 'recMember123', model_session_state: 'en_route' } };
+  const record = { id: 'recSession123', fields: { session_id: 'sess_FIXTURE', 'Canonical Model': [MODEL], line_user_id: 'U1234567890abcdef1234567890abcdef', member_id: 'recMember123', model_session_state: 'en_route', model_eta_minutes: 85, model_eta_updated_at: new Date().toISOString() } };
   const env = { PRIVATE_MODEL_MEDIA: new TravelTestBucket(), AIRTABLE_API_KEY: 'test-key', AIRTABLE_BASE_ID: 'app-test', AIRTABLE_TABLE_SESSIONS: 'Sessions', AIRTABLE_TABLE_JOBS: 'Jobs', MODEL_SESSION_SIGNING_SECRET: 'test-model-secret', ALLOWED_ORIGINS: 'https://mmdbkk.com',
-    AIRTABLE_HTTP: { async fetch(request) {
-      const table = new URL(request.url).pathname.split('/').at(-1);
-      return Response.json({ records: table === 'Jobs' ? [{ id: 'recJob', fields: { session_id: record.fields.session_id, events_json: JSON.stringify([{ event: 'eta_update', ts: new Date().toISOString(), eta_minutes: 85 }]) } }] : [structuredClone(record)] });
-    } },
+    AIRTABLE_HTTP: { async fetch() { return Response.json({ records: [structuredClone(record)] }); } },
   };
   return { record, env };
 }

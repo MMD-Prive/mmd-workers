@@ -1,4 +1,5 @@
 import { isUnverifiedKenjiPromotionKnowledge } from "../../shared/kenji-retired-promotion-knowledge.mjs";
+import { withLiveMembershipPrices } from "./kenji-live-membership-prices.js";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
 
@@ -159,7 +160,10 @@ export async function handleKenjiPublicKnowledgeRequest(request, env = {}) {
   const publicCards = result.cards.filter(isPublicCard).map(toPublicCard);
   const canonicalCards = STATIC_PUBLIC_CARDS.map(normalizeStaticCard).filter(isPublicCard).map(toPublicCard);
   const liveCards = mergePublicCards(publicCards);
-  const cards = mergePublicCards(liveCards, canonicalCards);
+  const stored = mergePublicCards(liveCards, canonicalCards);
+  const priced = await withLiveMembershipPrices(stored, env, { publicOnly: true });
+  // toPublicCard drops the internal source of the live card; the stored ones already went through it.
+  const cards = priced.map(toPublicCard);
   const dataStatus = publicCards.length ? result.data_status : "static_fallback";
 
   return withCors(jsonForMethod(request, {
@@ -170,7 +174,7 @@ export async function handleKenjiPublicKnowledgeRequest(request, env = {}) {
     storage: publicStorageStatus(result.storage),
     coverage: {
       airtable_count: liveCards.length,
-      canonical_fallback_count: Math.max(0, cards.length - liveCards.length),
+      canonical_fallback_count: Math.max(0, stored.length - liveCards.length),
     },
     cards,
     items: cards,

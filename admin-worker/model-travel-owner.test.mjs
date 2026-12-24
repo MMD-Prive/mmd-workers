@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {JSDOM} from 'jsdom';
 import {travelFixture} from '../shared/model-travel-fixtures.mjs';
-import {travelBinding} from '../shared/model-travel-store.mjs';
+import {saveLocationReport,travelBinding} from '../shared/model-travel-store.mjs';
 import {travelClock} from '../shared/model-travel-eta.mjs';
 import {readOwnerTravel, ownerTravelResponse, notifyOwnerWrongLocation} from './src/model-travel-owner.js';
 import {mountOwnerTravel} from './src/model-travel-owner-client.js';
@@ -14,8 +14,7 @@ import {listNotificationReviews,resolveNotificationReview} from './src/notificat
 
 const settle=async()=>{for(let n=0;n<12;n++)await new Promise(setImmediate);};
 test('wrong-location manual recovery checks current context and sends once after owner inspection',async()=>{
-  const f=await fixture();let sends=0,unknown=true;
-  f.env.PRIVATE_MODEL_MEDIA=memoryR2();
+  const f=await fixture(memoryR2());let sends=0,unknown=true;
   Object.assign(f.env,{MODEL_RECONFIRM_OWNER_CHAT_ID:'12345',AUTH_SERVICE_STUDIO_TO_TELEGRAM:'synthetic',TELEGRAM_INTERNAL_SEND_URL:'https://telegram.test/send',TELEGRAM_WORKER:{fetch:async()=>{sends++;if(unknown)throw Error('synthetic lost response');return Response.json({telegram:{ok:true}});}}});
   await notifyOwnerWrongLocation(f.env,f.record,f.report,{eta_updated_at:f.ts});
   const lane='model-travel-owner',item=(await listNotificationReviews(f.env,{lane})).items[0];
@@ -34,8 +33,8 @@ test('owner alert accepted with lost response is not resent by drain or repeated
   assert.equal(accepted,1);
 });
 test('wrong-location outbox retries after an outage but cancels stale lifecycle and recipient context',async()=>{
-  const f=await fixture();let sends=0,offline=true;
-  Object.assign(f.env,{PRIVATE_MODEL_MEDIA:memoryR2(),MODEL_RECONFIRM_OWNER_CHAT_ID:'12345',AUTH_SERVICE_STUDIO_TO_TELEGRAM:'synthetic',TELEGRAM_INTERNAL_SEND_URL:'https://telegram.test/send',TELEGRAM_WORKER:{fetch:async()=>{sends++;return Response.json({telegram:{ok:!offline,...(offline?{error:{ok:false,error_code:429}}:{})}});}}});
+  const f=await fixture(memoryR2());let sends=0,offline=true;
+  Object.assign(f.env,{MODEL_RECONFIRM_OWNER_CHAT_ID:'12345',AUTH_SERVICE_STUDIO_TO_TELEGRAM:'synthetic',TELEGRAM_INTERNAL_SEND_URL:'https://telegram.test/send',TELEGRAM_WORKER:{fetch:async()=>{sends++;return Response.json({telegram:{ok:!offline,...(offline?{error:{ok:false,error_code:429}}:{})}});}}});
   assert.equal((await notifyOwnerWrongLocation(f.env,f.record,f.report,{eta_updated_at:f.ts})).delivered,false);
   offline=false;assert.equal((await drainOwnerTravelAlerts(f.env,Date.now()+61000)).delivered,1);assert.equal(sends,2);
   await drainOwnerTravelAlerts(f.env,Date.now()+120000);assert.equal(sends,2);
@@ -43,13 +42,15 @@ test('wrong-location outbox retries after an outage but cancels stale lifecycle 
   f.record.fields.model_session_state='arrived';offline=false;
   assert.equal((await drainOwnerTravelAlerts(f.env,Date.now()+61000)).manual_review,1);assert.equal(sends,3);
 });
-async function fixture() {
+async function fixture(bucket) {
   const f=travelFixture(),now=Date.now(),ts=new Date(now).toISOString(),calls=[];
+  if(bucket)f.env.PRIVATE_MODEL_MEDIA=bucket;
   Object.assign(f.record.fields,{model_name:'Synthetic model',location_name:'Original venue',private_note:'NOT FOR OWNER TRAVEL',bank_account:'NOT A REAL BANK',room_number:'0012'});
   const report={current_place:'Wrong entrance',transport_mode:'grab_taxi',report_id:'synthetic-report-12345',eta_minutes:18};
-  const events=[{event:'eta_update',ts,eta_minutes:18,location_issue:{...report,binding:await travelBinding(f.record),agreed_location:'Original venue'}}];
-  f.env.AIRTABLE_HTTP={fetch:async request=>{calls.push(request);assert.equal(request.method,'GET');return Response.json({records:new URL(request.url).pathname.endsWith('/Jobs')?[{fields:{session_id:f.record.fields.session_id,events_json:JSON.stringify(events)}}]:[structuredClone(f.record)]});}};
-  return {...f,now,ts,calls,report,events};
+  Object.assign(f.record.fields,{model_eta_minutes:18,model_eta_updated_at:ts});
+  await saveLocationReport(f.env,f.record.fields.session_id,{...report,binding:await travelBinding(f.record),agreed_location:'Original venue',reported_at:ts});
+  f.env.AIRTABLE_HTTP={fetch:async request=>{calls.push(request);assert.equal(request.method,'GET');return Response.json({records:[structuredClone(f.record)]});}};
+  return {...f,now,ts,calls,report};
 }
 
 test('owner travel uses canonical Session and Events ETA, exposes wrong location but never chat, identities, bank or room',async()=>{
@@ -58,8 +59,8 @@ test('owner travel uses canonical Session and Events ETA, exposes wrong location
   assert.equal(data.items[0].state,'en_route');assert.equal(data.items[0].eta.status,'active');
   assert.equal(data.items[0].location_alert.current_place,'Wrong entrance');assert.equal(data.items[0].appointment_location,'Original venue');
   assert.doesNotMatch(JSON.stringify(data),/NOT FOR OWNER|NOT A REAL|0012|line_user_id|Canonical Model|submissions|report_id|binding/);
-  assert.deepEqual(f.record,before);assert.equal(f.env.PRIVATE_MODEL_MEDIA.objects.size,0);
-  f.events.push({event:'eta_update',ts:new Date(f.now+1000).toISOString(),eta_minutes:15});
+  assert.deepEqual(f.record,before);assert.equal(f.env.PRIVATE_MODEL_MEDIA.objects.size,1);
+  Object.assign(f.record.fields,{model_eta_minutes:15,model_eta_updated_at:new Date(f.now+1000).toISOString()});
   const later=await readOwnerTravel(f.env,new URLSearchParams({session_id:f.record.fields.session_id}),f.now+1000);
   assert.equal(later.items[0].location_alert.current_place,'Wrong entrance');
   assert.equal(later.items[0].eta.arrival_at,new Date(f.now+1000+15*60000).toISOString());
@@ -76,7 +77,7 @@ test('unavailable or conflicting truth does not revive ETA; changed appointment 
   data=await readOwnerTravel(f.env,new URLSearchParams({session_id:f.record.fields.session_id}),f.now);
   assert.equal(data.items[0].state,'checking');assert.equal(data.items[0].eta.arrival_at,null);
   delete f.record.fields.session_state;
-  const read=f.env.AIRTABLE_HTTP.fetch;f.env.AIRTABLE_HTTP.fetch=request=>new URL(request.url).pathname.endsWith('/Jobs')?Response.json({}, {status:503}):read(request);
+  f.env.PRIVATE_MODEL_MEDIA.get=async()=>{throw new Error('ledger offline');};
   data=await readOwnerTravel(f.env,new URLSearchParams({session_id:f.record.fields.session_id}),f.now);
   assert.equal(data.items[0].eta.status,'unavailable');assert.equal(data.items[0].location_alert,null);
 });

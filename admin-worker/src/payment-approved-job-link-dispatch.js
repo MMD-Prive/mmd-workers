@@ -1,4 +1,5 @@
 import { drainAdminSlipAlerts } from "./payment-review-runtime.js";
+import { drainMembershipNotices } from "./membership-line-notice.js";
 import { partnerJobLink, PARTNER_SOURCE_SNAPSHOT_FIELD } from "./partner-job-link.js";
 import { readCuratedPaymentTerms } from "../../shared/curated-payment-terms.mjs";
 import { dispatchPaymentNotification, drainPaymentNotifications, notificationDigest, retryPaymentNotification } from "../../shared/payment-notification-outbox.mjs";
@@ -77,7 +78,8 @@ export async function drainApprovedJobLinkNotifications(env, options = {}) {
     lane: "approved-job-links",
     deliver: (record, checkpoint) => deliverApprovedNotification(env, record, checkpoint),
   });
-  const [result] = await Promise.all([approved, alerts]);
+  const notices = drainMembershipNotices(env).catch(() => console.warn("membership_line_notices_unavailable"));
+  const [result] = await Promise.all([approved, alerts, notices]);
   return result;
 }
 
@@ -446,7 +448,7 @@ export async function sendPendingSlipAlert(env, item, label) {
   return {ok:response.ok};
 }
 
-async function sendTelegram(env, payload) {
+export async function sendTelegram(env, payload) {
   const router = env.TELEGRAM_ROUTER;
   const useBinding = typeof router?.fetch === "function";
   const url = useBinding ? "https://telegram-worker/telegram/internal/send" : clean(env.TELEGRAM_INTERNAL_SEND_URL, 1200);

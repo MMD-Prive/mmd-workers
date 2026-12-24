@@ -1,8 +1,10 @@
 import { awardBasePointsPhase1 } from "./points-phase1.js";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
-import { SIGNUP_AMOUNT } from "./membership-line-binding.js";
+import { isLineSignupPrice } from "./membership-line-binding.js";
+import { isPublicRenewalPrice } from "../shared/public-renewal.mjs";
 import { acceptedPrices } from "../shared/membership-promotions.mjs";
-import { paymentPrices } from "./membership-promotions-read.js";
+import { paymentPrices, paymentRenewalApproval } from "./membership-promotions-read.js";
+import { ownerRenewalApprovalId } from "../shared/owner-renewal-approval.mjs";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const RECOVERY_PRICES = Object.freeze({ standard: new Set([499, 799, 1000]), premium: new Set([999, 1999, 2500]) });
@@ -34,8 +36,11 @@ export async function commitEmailLessLineRenewalMoneyTruth(env = {}, body = {}) 
 
     const expectedPrices = RECOVERY_PRICES[packageCode];
     const prices = await paymentPrices(env);
-    if (!expectedPrices?.has(amountThb) && !acceptedPrices(prices, "renewal", packageCode).has(amountThb)
-      && !(boundMemberId && (SIGNUP_AMOUNT[packageCode] === amountThb || acceptedPrices(prices, "signup", packageCode).has(amountThb)))) {
+    const approvalSession = text(body.session_id || body.renewal_session_id, 180);
+    const approval = ownerRenewalApprovalId(approvalSession)
+      ? await paymentRenewalApproval(env, { sessionId: approvalSession, memberId: boundMemberId || undefined, packageCode, amountThb }) : null;
+    if (!approval && !(expectedPrices && (expectedPrices.has(amountThb) || acceptedPrices(prices, "renewal", packageCode).has(amountThb)))
+      && !(boundMemberId && (isPublicRenewalPrice(packageCode, amountThb, prices) || isLineSignupPrice(prices, packageCode, amountThb)))) {
       throw httpError(409, "recovery_package_amount_mismatch");
     }
 
@@ -213,7 +218,7 @@ function canonicalPaymentMethod(value) {
 
 function canonicalPackage(value) {
   const raw = clean(value).toLowerCase();
-  if (raw === "mmd_member" || raw === "elite") return raw;
+  if (["mmd_member", "elite", "red_card"].includes(raw)) return raw;
   if (raw.includes("premium")) return "premium";
   if (raw.includes("standard") || raw.includes("lite")) return "standard";
   return "";

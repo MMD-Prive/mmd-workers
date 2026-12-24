@@ -158,11 +158,23 @@ for (const [tier, renewal, signup, years, spends] of [
   }
 }
 
+test('a checked history with no services is proven zero spend and pays the signup price', async () => {
+  for (const [tier, signup, years] of [['Standard', 1199, 1], ['Premium', 2999, 2]]) {
+    const offer = await offerFor(tier, { completed_service_count: 0, eligible_service_spend_365d_thb: 0 });
+    assert.equal(offer.status, 'signup_terms');
+    assert.equal(offer.eligibility, 'below_threshold');
+    assert.equal(offer.service_spend_365_thb, 0);
+    assert.equal(offer.applicable_price_thb, signup);
+    assert.equal(offer.membership_years, years);
+  }
+  const inconsistent = await offerFor('Standard', { completed_service_count: 0, eligible_service_spend_365d_thb: 500 });
+  assert.equal(inconsistent.status, 'pending_verification');
+});
+
 test('unverifiable spend is pending, never zero and never priced', async () => {
   for (const overrides of [
     { history_backfill_status: 'review_required', eligible_service_spend_365d_thb: 0 },
     { history_backfill_status: 'blocked' },
-    { completed_service_count: 0, eligible_service_spend_365d_thb: 0 },
     { missing_or_unverified_amount_count: 1, eligible_service_spend_365d_thb: 9999 },
     { eligible_service_spend_365d_thb: null },
     { identity: { state: 'ready', member_linked: true, member_match_count: 2 } },

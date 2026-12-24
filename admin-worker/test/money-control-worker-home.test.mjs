@@ -368,7 +368,7 @@ test("bound pending proof shows the job and outstanding stage after reload witho
     assert.doesNotMatch(line,/🔴|ยังไม่ทราบประเภท|ตรวจชื่อลูกค้า/);
   }
   assert.equal(elements.get("job-suggest").hidden,true);
-  assert.equal(elements.get("job-bind").hidden,true);
+  assert.equal(elements.get("job-bind").hidden,false,"a wrong job can still be changed before the money is received");
   assert.equal(calls.length,1);
 });
 

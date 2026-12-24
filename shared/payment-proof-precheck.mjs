@@ -18,8 +18,11 @@ export function paymentProofNote(value) {
 export function paymentProofIdentity(proof = {}) {
   const f = proof.fields || {}, n = paymentProofNote(f.note), x = n.extraction || {};
   const trusted = evidenceSchemas.has(n.schema);
-  const hash = trusted ? text(n.evidence_sha256).toLowerCase() : "";
-  const ref = trusted ? text(x.bank_transaction_ref || x.provider_txn_id || n.manual_evidence_review?.bank_reference) : "";
+  // Saving a transfer time or job on a web slip turns its note into JSON and keeps the first note, with the picture hash, inside it.
+  const hash = trusted ? text(n.evidence_sha256 || paymentProofNote(n.original_note).evidence_sha256).toLowerCase() : "";
+  // Saving a web slip's time also saves its bill number there. That number is ours, not the bank's.
+  const manual = text(n.manual_evidence_review?.bank_reference), billed = ids(f.payment || f.Payment).length > 0 && manual === text(f.payment_ref);
+  const ref = trusted ? text(x.bank_transaction_ref || x.provider_txn_id || (billed ? "" : manual)) : "";
   const at = text(x.paid_at || n.manual_evidence_review?.paid_at || f.paid_at);
   return { hash: /^[a-f0-9]{64}$/.test(hash) ? hash : "", bankRef: /^[A-Za-z0-9][A-Za-z0-9._/ -]{2,179}$/.test(ref) ? ref : "", bank: text(x.sender_bank || x.provider).toLowerCase(), receiverBank: text(x.receiver_bank).toLowerCase(),
     amount: money(x.amount_thb ?? f.amount_thb), at: /T.*(?:Z|[+-]\d\d:\d\d)$/.test(at) && Number.isFinite(Date.parse(at)) ? Date.parse(at) : null,
@@ -82,6 +85,9 @@ export async function inspectPaymentProof(env, proof) {
       if (row.id === proof.id || text(row.fields?.proof_id) === proofId || stopped(row.fields?.status)) continue;
       const n = paymentProofNote(row.fields?.note);
       if (n.schema === "mmd_historical_slip_backfill_v1") continue;
+      // Parts of one combined transfer are one receipt by design, never copies of each other.
+      const group = paymentProofNote(f.note).transfer_split?.group;
+      if (group && n.transfer_split?.group === group && n.transfer_split.part !== paymentProofNote(f.note).transfer_split.part) continue;
       const other = paymentProofIdentity(row);
       const hashMatch = identity.hash && identity.hash === other.hash;
       const bankMatch = identity.bankRef && identity.bankRef === other.bankRef;
@@ -92,7 +98,8 @@ export async function inspectPaymentProof(env, proof) {
         continue;
       }
       const conflict = identity.amount !== null && other.amount !== null && Math.abs(identity.amount - other.amount) > .009
-        || identity.at !== null && other.at !== null && identity.at !== other.at
+        // Slips and typed times are kept to the minute; seconds are not a disagreement.
+        || identity.at !== null && other.at !== null && Math.abs(identity.at - other.at) >= 60000
         || identity.bankRef && other.bankRef && identity.bankRef !== other.bankRef
         || identity.bank && other.bank && identity.bank !== other.bank
         || identity.receiverBank && other.receiverBank && identity.receiverBank !== other.receiverBank;
