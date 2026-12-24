@@ -4,6 +4,7 @@ import { readVerifiedSessionBalance } from "./verified-session-balance.js";
 import { confirmationRevision } from "../shared/confirmation-revision.mjs";
 import { stablePaymentRef } from "./unified-payment-proof.js";
 import { formulaValue } from "./lib/payment-primitives.js";
+import { bothModelNames, moneyRecordFor } from "../shared/paired-job.mjs";
 const AIRTABLE_API = "https://api.airtable.com/v0";
 export const CONFIRM_ACK_PATH = "/v1/confirm/ack";
 export const CONFIRM_CONTEXT_PATH = "/v1/confirm/context";
@@ -245,7 +246,7 @@ function safeConfirmationContext(env, session, role) {
     location_name: clean(source[fields.locationName], 300) || null,
     counterpart_name:
       role === "customer"
-        ? clean(source[fields.modelName], 120) || null
+        ? clean(bothModelNames(source, clean(source[fields.modelName], 120)), 240) || null
         : clean(source[fields.clientName], 120) || null,
     acknowledged_at:
       clean(source[role === "customer" ? fields.customerAck : fields.modelAck], 200) || null,
@@ -321,7 +322,12 @@ export async function authorizeConfirmationRequest(request, env) {
     await assertSessionMatchesClaims(env, session, claims);
     // The job now belongs to another model. Show nothing and accept nothing.
     if (modelLinkReplaced(session.fields, claims)) throw new Error("confirmation_token_not_active");
-    return { claims, session, expectedRole, body };
+    // The second model's money is the customer's job. A second model who was taken off the job has none.
+    const money = await moneyRecordFor(session, (id) => findSession(env, id), env).catch((error) => {
+      if (error?.message === "paired_job_changed") throw new Error("confirmation_token_not_active");
+      throw error;
+    });
+    return { claims, session, expectedRole, body, money };
   } catch (error) {
     return {
       response: withCors(request, env, json({ ok: false, error: clean(error?.message || "confirmation_authorization_failed", 200) }, errorStatus(error))),
@@ -362,10 +368,10 @@ async function runConfirmationAck(request, env, trace) {
     if ((revision.confirmation_revision_required || seenRevision) && seenRevision !== revision.confirmation_revision) {
       return withCors(request, env, json({ok:false,error:"confirmation_details_changed_reload_required"},409));
     }
-    const depositDue = privateThirtyPercentDeposit(authorized.session.fields);
+    const depositDue = privateThirtyPercentDeposit(authorized.money.fields);
     if (depositDue) {
       trace.stage = "payment";
-      const balance = await readVerifiedSessionBalance(env, authorized.session);
+      const balance = await readVerifiedSessionBalance(env, authorized.money);
       if (balance.verified_deposit_thb < depositDue) {
         return withCors(request, env, json({ok:false,error:"verified_deposit_required"},409));
       }

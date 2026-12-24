@@ -80,3 +80,26 @@ test('owner-reviewed 17:45 reschedule stores server provenance/revision and pres
  const e=JSON.parse(lines[1].replace('[MMD Reconfirm Revision v1] ',''));assert.equal(e.source,'owner_reviewed_customer_change');assert.equal(e.actor_ref,'owner-1');assert.equal(e.request_id,'ccr_1');assert.match(e.revision,/^[a-f0-9]{64}$/);assert.equal(e.resolved_at,f.data.request.fields[C.reviewedAt]);assert.equal(f.data.session.fields[S.partner_revision],2);
  const before=f.writes.length;await resolveCustomerChange(f.env,b,f.deps);assert.equal(f.writes.length,before);assert.equal(f.data.session.fields[S.notes].split('\n').length,2);
 });
+
+test('an approved change also moves the second model and asks that model to confirm again',async()=>{
+ const f=fixture(),pair='[MMD PAIR v1] ';
+ // Partner jobs never have a second model.
+ for(const id of [S.partner_id,S.partner_confirmation_status,S.partner_confirmed_at,S.partner_notification_status])delete f.data.session.fields[id];
+ Object.assign(f.data.session.fields,{fldLTq2kZbyRv22IA:'sess_1',fldrXQAyOMPCvbOaY:['recMira0000000001'],fldEcDkF7CH9VixWM:pair+JSON.stringify({second:{session_id:'sess_1_m2',model_id:'recNiko0000000001',model_name:'Niko'}})});
+ const second={id:'recSecond',fields:{fldLTq2kZbyRv22IA:'sess_1_m2',fldrXQAyOMPCvbOaY:['recNiko0000000001'],[S.state]:'confirmed',[S.model_ack]:'2026-09-21T03:00:00.000Z',[S.location_name]:'Old Hotel',fldEcDkF7CH9VixWM:pair+JSON.stringify({first:{session_id:'sess_1'}})}};
+ const {list,patch}=f.deps;
+ f.deps.list=async(table,query)=>query?.filterByFormula?.includes('sess_1_m2')?[clone(second)]:list(table,query);
+ f.deps.patch=async(table,id,fields)=>id==='recSecond'?void Object.assign(second.fields,clone(fields)):patch(table,id,fields);
+ let busy=[];
+ f.env.AIRTABLE_API_KEY='fixture';f.env.AIRTABLE_BASE_ID='fixture';f.env.AIRTABLE_HTTP={fetch:async()=>Response.json({records:busy})};
+ const input=await f.body();
+ busy=[{id:'recOther',fields:{fldLTq2kZbyRv22IA:'sess_other',fldrXQAyOMPCvbOaY:['recNiko0000000001'],[S.job_date]:'2026-10-04',[S.start_time]:'2026-10-04T10:00:00.000Z',[S.end_time]:'2026-10-04T12:00:00.000Z'}}];
+ await assert.rejects(resolveCustomerChange(f.env,input,f.deps),/model_schedule_conflict/);
+ assert.equal(f.data.session.fields[S.location_name],'Old Hotel');
+ busy=[];
+ assert.equal((await resolveCustomerChange(f.env,input,f.deps)).status,'applied');
+ assert.equal(second.fields[S.location_name],'New Hotel');
+ assert.equal(second.fields[S.model_ack],null);
+ assert.equal(second.fields.fldrXQAyOMPCvbOaY[0],'recNiko0000000001');
+ assert.match(second.fields[S.notes],/ccr_1/);
+});

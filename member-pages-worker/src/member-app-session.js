@@ -1,6 +1,7 @@
 const AIRTABLE_API = "https://api.airtable.com/v0";
 import { readTravelSession } from '../../shared/model-travel-store.mjs';
 import { assertTravelCustomer, cancelTravelSubmission, commitTravelSubmission, meetingBinding, prepareTravelSubmission, projectTravel, readBoundedTravelBody, resolveTravelEta, saveMeetingDetails, travelJson, travelPhotoResponse, uploadTravelPhoto } from '../../shared/model-travel-store.mjs';
+import { bothModelNames } from '../../shared/paired-job.mjs';
 import { travelClock, travelEtaFromEvents } from '../../shared/model-travel-eta.mjs';
 import { customerSessionLifecycle as lifecycleOf } from '../../shared/model-travel-lifecycle.mjs';
 import { writeOwnedCustomerAftercare } from '../../events-worker/src/customer-aftercare-v2.js';
@@ -221,7 +222,7 @@ async function projectSession(record, env) {
   const lifecycle = lifecycleOf(fields);
   const customerAckAt = isoOrNull(fields.customer_ack_at);
   const modelAckAt = isoOrNull(fields.model_ack_at);
-  const modelName = clean(fields.model_name || fields["Assigned Model"], 120) || null;
+  const modelName = clean(bothModelNames(fields, clean(fields.model_name || fields["Assigned Model"], 120)), 245) || null;
   const start = clock(fields.start_time || fields["Start Time"]);
   const end = clock(fields.end_time || fields["End Time"]);
   const eta = await resolveTravelEta(env, record);

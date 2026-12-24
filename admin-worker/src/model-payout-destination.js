@@ -1,6 +1,7 @@
 import { dispatchPaymentNotification, drainPaymentNotifications, notificationDigest } from '../../shared/payment-notification-outbox.mjs';
 import { resolveOwnerDestination } from './model-reconfirm-guard.js';
 import { readCustomerCompletion,withSessionCompletionLock } from '../../shared/session-completion.mjs';
+import { pairedFirstId } from '../../shared/paired-job.mjs';
 import { deliverTelegramOnce } from '../../shared/telegram-delivery-once.mjs';
 
 const SESSIONS = 'tblC98mKWbzmPuNzX';
@@ -62,7 +63,8 @@ export async function deliverPayoutJournal(env,journal,extraCheck=async()=>true,
         const fields = fresh.fields || {};
         if (!journal.payload.review_revision || journal.payload.review_revision !== reviewRevision(fields))
           return {ok:false,retryable:false,error:'payout_authorization_changed'};
-        if (fields.session_id!==sessionId||!readCustomerCompletion(fields).approved || fields.model_session_state !== 'payout_pending' ||
+        // The second model's row has no customer approval of its own; readPayoutRetryAction below checks the first row's.
+        if (fields.session_id!==sessionId||(!pairedFirstId(fields)&&!readCustomerCompletion(fields).approved) || fields.model_session_state !== 'payout_pending' ||
             !['clear', 'resolved'].includes(fields.completion_review_status) || fields.payout_hold_reason ||
             Number(fields.pay_model_thb) !== amount) return { ok: false, retryable:false,error: 'payout_not_ready' };
         const {readPayoutRetryAction}=await import('./job-orchestrator-owner-ops-runtime.js');
