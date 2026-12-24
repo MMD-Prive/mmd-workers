@@ -97,6 +97,9 @@ async function resolveOwnerRenewalMember(env, identifier, packageCode, now) {
   if (BLOCKED.has(state(f["Membership Status"] || f.membership_status))) throw new PromotionError("member_blocked", 409);
   const memberId = String(f.member_id || "").trim(), lineUserId = String(f.line_id || f.line_user_id || "").trim();
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(memberId) || !/^U[0-9a-f]{32}$/i.test(lineUserId)) throw new PromotionError("member_identity_incomplete", 409);
+  // Approval stops when one LINE account has two member rows, so find that out before selling.
+  const sameLine = await tableRequest(env, env.AIRTABLE_TABLE_MEMBERS_ID || MEMBERS, "?maxRecords=2&filterByFormula=" + encodeURIComponent(`{line_id}="${lineUserId}"`));
+  if ((sameLine?.records || []).length > 1) throw new PromotionError("member_lookup_ambiguous", 409);
   const ent = await tableRequest(env, env.AIRTABLE_TABLE_MEMBER_ENTITLEMENTS_ID || ENTITLEMENTS,
     "?maxRecords=100&filterByFormula=" + encodeURIComponent(`OR({member_id}="${memberId}",{line_user_id}="${lineUserId}")`));
   const rows = Array.isArray(ent?.records) ? ent.records : [];
