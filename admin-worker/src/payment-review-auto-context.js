@@ -1,3 +1,4 @@
+import {packageForAmount,readPromotions} from "../../shared/membership-promotions.mjs";
 import {readVerifiedPaymentBalance} from './verified-payment-balance.js';
 const API="https://api.airtable.com/v0";
 const PROOFS="tblfJfM4Sqag9zrLi", MEMBERS="tblgWc5VRon5o8Mhk", SESSIONS="Sessions", INBOX="MMD — Console Inbox", MATRIX="tblS6iRgPjYLBqZJh";
@@ -10,10 +11,12 @@ export async function resolveAutomaticPaymentContext(env={},evidence={}){
   const proof=await proofByMoney(env,ref,amount); if(!proof)throw err(409,"operator_context_auto_match_not_resolved");
   const note=jsonObj(proof.fields?.note), lineId=line(note?.pending_identity?.line_user_id||note?.line_user_id); if(!lineId)throw err(409,"operator_context_auto_match_not_resolved");
   const [texts,matrix,member]=await Promise.all([recentTexts(env,lineId,proof).catch(()=>[]),matrixFor(env,lineId).catch(()=>({})),memberByLine(env,lineId).catch(e=>{if(e.status===409)throw e;return null;})]);
-  const hint=inferPaymentContextFromConversation({texts,matrix,amount_thb:amount});
+  // An unreadable price list only means no guess from an amount the owner set; the reviewer still decides.
+  const prices=env.LINE_SLIP_EVIDENCE?.get?await readPromotions(env.LINE_SLIP_EVIDENCE).then(({doc})=>doc.prices,()=>[]):[];
+  const hint=inferPaymentContextFromConversation({texts,matrix,amount_thb:amount,prices});
   const email=member?mail(member.fields?.["Contact Email"]||member.fields?.email||member.fields?.member_email):"";
   const memberPkg=member?pkg(member.fields?.["Membership Tier"]||member.fields?.membership_tier||member.fields?.package_code):"";
-  const amountPkg=packageFromAmount(amount);
+  const amountPkg=packageForAmount(prices,amount);
   if((hint.payment_stage==="membership"||hint.package_code)&&email){
     const p=hint.package_code||(amountPkg===memberPkg?amountPkg:"")||(hint.renewal_like?memberPkg:"");
     if(ALLOWED.has(p))return membershipResult(ref,amount,email,p,member.id,hint.summary);
@@ -25,11 +28,11 @@ export async function resolveAutomaticPaymentContext(env={},evidence={}){
   throw err(409,"operator_context_auto_match_not_resolved");
 }
 
-export function inferPaymentContextFromConversation({texts=[],matrix={},amount_thb=null}={}){
+export function inferPaymentContextFromConversation({texts=[],matrix={},amount_thb=null,prices=[]}={}){
   const xs=(Array.isArray(texts)?texts:[texts]).map(clean).filter(Boolean).slice(0,12); let stage="",renewal=false;
   for(const x of xs){const t=norm(x);if(/ต่ออายุ|renewal|renew|สมาชิก|membership|สมัครสมาชิก/.test(t)){stage="membership";renewal=/ต่ออายุ|renewal|renew/.test(t);break}if(/ยอดคงเหลือ|ส่วนที่เหลือ|ค่าจบ|จบงาน|final|balance|remaining|remainder/.test(t)){stage="final";break}if(/จ่ายเต็ม|ชำระเต็ม|เต็มจำนวน|full payment|pay in full/.test(t)){stage="full";break}if(/\btip\b|tips|ทิป/.test(t)){stage="tips";break}if(/มัดจำ|ค่าจอง|booking deposit|deposit|จอง.*(?:โอน|จ่าย|ชำระ)/.test(t)){stage="deposit";break}}
   const mi=norm(matrix.last_customer_intent||matrix.topic||matrix.subtopic); if(!stage){if(/membership|renewal|member/.test(mi))stage="membership";else if(/deposit|booking/.test(mi))stage="deposit";else if(/final|balance/.test(mi))stage="final"} if(/renewal/.test(mi))renewal=true;
-  let p="";for(const x of xs){p=packageFromText(x);if(p)break}if(!p&&stage==="membership")p=packageFromAmount(amount_thb);
+  let p="";for(const x of xs){p=packageFromText(x);if(p)break}if(!p&&stage==="membership")p=packageForAmount(prices,money(amount_thb));
   return{payment_stage:stage,package_code:p,renewal_like:renewal,summary:xs.slice(0,4).join(" → ").slice(0,800)};
 }
 
@@ -66,7 +69,6 @@ export async function serviceStageAmounts(env,stage,fields){
 function marked(v){const s=clean(v),i=s.indexOf("SIGIL Pricing v1");if(i<0)return{};const x=s.slice(i),a=x.indexOf("{"),b=x.lastIndexOf("}");if(a<0||b<=a)return{};try{return JSON.parse(x.slice(a,b+1))}catch{return{}}}
 
 function packageFromText(v){const t=norm(v);if(/red\s*card|redcard|เรด\s*การ์ด/.test(t))return"red_card";if(/premium|พรีเมียม/.test(t))return"premium";if(/standard|สแตนดาร์ด/.test(t))return"standard";if(/elite|อีลิท|อีลีท/.test(t))return"elite";if(/mmd\s*member|public\s*member|สมาชิก\s*mmd/.test(t))return"mmd_member";return""}
-function packageFromAmount(v){const a=money(v);if(a==null)return"";if(a===690)return"mmd_member";if(a===4990)return"elite";if(a===11499)return"red_card";if([1199,1000,799,499].includes(a))return"standard";if([2999,2500,1999,999].includes(a))return"premium";return""}
 function pkg(v){const r=code(v).replace(/-/g,"_");if(["mmd_member","member_690","membership","public_member"].includes(r))return"mmd_member";if(["elite","elite_membership"].includes(r))return"elite";if(r==="red_card"||r==="redcard"||r.includes("red_card"))return"red_card";if(r.includes("premium"))return"premium";if(r.includes("standard")||r.includes("lite"))return"standard";if(r.includes("blackcard")||r.includes("black_card"))return"blackcard";return""}
 async function list(env,table,{filter,max=2,ids=false}={}){if(!clean(env.AIRTABLE_BASE_ID)||!clean(env.AIRTABLE_API_KEY))throw err(503,"airtable_not_ready");const u=new URL(`${API}/${encodeURIComponent(clean(env.AIRTABLE_BASE_ID))}/${encodeURIComponent(table)}`);if(filter)u.searchParams.set("filterByFormula",filter);u.searchParams.set("maxRecords",String(max));if(ids)u.searchParams.set("returnFieldsByFieldId","true");const q=new Request(u,{headers:{Authorization:`Bearer ${clean(env.AIRTABLE_API_KEY)}`}}),r=env.AIRTABLE_HTTP?.fetch?await env.AIRTABLE_HTTP.fetch(q):await fetch(q),p=await r.json().catch(()=>({}));if(!r.ok)throw err(r.status||502,`airtable_${r.status||"malformed"}`);return Array.isArray(p.records)?p.records:[]}
 async function sha(v){const d=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(v));return[...new Uint8Array(d)].map(b=>b.toString(16).padStart(2,"0")).join("")}

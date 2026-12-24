@@ -5,6 +5,8 @@ import { handlePaymentReviewRequest, PAYMENT_REVIEW_ROUTES } from "../admin-work
 import { RED_CARD_INTENT_PATH, RED_CARD_CHECKOUT_MARKER } from "../shared/red-card-purchase-contract.mjs";
 import { REVIEWED_PROOF_PATH } from "./reviewed-proof.js";
 import payments from "./index.review-wrapper.js";
+import { withMembershipOffers } from "../member-pages-worker/src/membership-promotions-client.js";
+import { emptyPromotions, PROMOTIONS_KEY } from "../shared/membership-promotions.mjs";
 
 const line = "U1234567890abcdef1234567890abcdef";
 const memberId = "fixture_member";
@@ -255,4 +257,20 @@ test("missing Airtable package option fails closed instead of typecasting produc
   assert.equal(r.status, 503);
   assert.deepEqual(await r.json(), { ok: false, error: { code: "red_card_order_unavailable" } });
   assert.deepEqual(fx.tables.payments, []);
+});
+
+test("Red Card is sold at the owner's price, and an order at another price is refused", async () => {
+  const fx = await fixture(), prices = [{ audience: "signup", package_code: "red_card", amount_thb: 11990, set_at: "2026-12-24T00:00:00.000Z" }];
+  const list = { PAYMENTS_WORKER: { fetch: async () => Response.json({ ok: true, items: [], prices }) } };
+  const quoteAt = async (env, run) => withMembershipOffers(new Request("https://mmdbkk.com/member/api/liff/public-membership/purchase", { method: "POST" }), env, run);
+  const none = { PAYMENTS_WORKER: { fetch: async () => new Response("", { status: 404 }) } };
+  assert.equal((await quoteAt(list, fx.checkout)).status, 400, "payments-worker does not know this price yet");
+  assert.equal(fx.tables.payments.length, 0);
+  const stored = JSON.stringify({ ...emptyPromotions(), prices }), bucket = fx.env.PAYMENT_SLIP_EVIDENCE;
+  fx.env.PAYMENT_SLIP_EVIDENCE = { ...bucket, get: async key => key === PROMOTIONS_KEY ? { etag: "1", text: async () => stored } : bucket.get(key) };
+  try {
+    assert.equal((await quoteAt(none, fx.checkout)).status, 400, "the built-in price has ended");
+    const sold = await quoteAt(list, fx.checkout), order = await sold.json();
+    assert.deepEqual([sold.status, order.package?.amount_thb, fx.tables.payments[0].fields.Amount], [200, 11990, 11990], JSON.stringify(order));
+  } finally { await quoteAt(none, () => new Response("ok")); }
 });

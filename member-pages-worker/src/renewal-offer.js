@@ -1,4 +1,4 @@
-import { membershipPrice } from "./membership-promotions-client.js";
+import { membershipMinSpend, membershipPrice } from "./membership-promotions-client.js";
 import { currentPrivateMembershipPromotion, privateRenewalBaseYears, privateRenewalTiming, privateRenewalPriceEligible } from "../../shared/membership-promotion-policy.mjs";
 import { readCurrentPromotions } from "./membership-promotions-client.js";
 import { readMemberHistoryPreload } from "./member-history-preload.js";
@@ -28,8 +28,8 @@ export function canonicalRenewalPackageFromTier(value) {
 // Owner approved 2026-12-17: the renewal price needs this much verified service
 // spend (not membership fees) in the last 365 days. Below it, signup terms apply.
 export const PRIVATE_RENEWAL_POLICY = Object.freeze({
-  standard: Object.freeze({ min_spend_thb: 10000, get signup_amount_thb() { return membershipPrice("signup", "standard", 1199); }, signup_years: 1 }),
-  premium: Object.freeze({ min_spend_thb: 20000, get signup_amount_thb() { return membershipPrice("signup", "premium", 2999); }, signup_years: 2 }),
+  standard: Object.freeze({ get min_spend_thb() { return membershipMinSpend("standard", 10000); }, get signup_amount_thb() { return membershipPrice("signup", "standard", 1199); }, signup_years: 1 }),
+  premium: Object.freeze({ get min_spend_thb() { return membershipMinSpend("premium", 20000); }, get signup_amount_thb() { return membershipPrice("signup", "premium", 2999); }, signup_years: 2 }),
 });
 
 const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null;

@@ -133,7 +133,7 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
       && !Number.isFinite(Date.parse(text(fields.paid_at || fields["Payment Date"], 80)))) throw httpError(409, "payment_proof_datetime_missing");
 
     // Read before any money is recorded, so an unreadable schedule leaves the slip in the queue.
-    if (paymentStage === "membership" && ["mmd_member", "standard", "premium"].includes(packageCode)) {
+    if (paymentStage === "membership" && VERIFIED_MEMBERSHIP_PACKAGES.has(packageCode)) {
       await paymentPromotions(env);
       // Transferred after this price ended: a reviewer has to say so before the money is recorded.
       // An owner link sells the amount the owner approved, so the price list does not end it.
@@ -509,8 +509,8 @@ export function validateExistingPublicMembershipOrder(env, record, input, prices
       input.paymentStage !== "membership" || order.paymentStage !== "membership") {
     throw httpError(409, "public_membership_order_context_mismatch");
   }
-  const priced = renewal ? isPublicRenewalPrice(packageCode, amountThb)
-    : amountThb === PUBLIC_MEMBERSHIP_CATALOG[packageCode].amount_thb || acceptedPrices(prices, "signup", packageCode).has(amountThb);
+  const priced = renewal ? isPublicRenewalPrice(packageCode, amountThb, prices)
+    : acceptedPrices(prices, "signup", packageCode).has(amountThb);
   if (amountThb !== input.amountThb || !priced) {
     throw httpError(409, "public_membership_order_amount_mismatch");
   }

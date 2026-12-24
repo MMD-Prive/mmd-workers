@@ -163,7 +163,16 @@
     root.dataset.renewalSimple = "1";
 
     const premiumCopy = root.querySelector(".mr4-card.premium .mr4-tier span");
-    if (premiumCopy) premiumCopy.textContent = "สมัครใหม่ 2,999 บาท / 2 ปี";
+    if (premiumCopy) {
+      premiumCopy.textContent = "สมัครใหม่ 2,999 บาท / 2 ปี";
+      // The owner may have changed the price; the written one stays when it cannot be read.
+      Promise.resolve().then(() => fetch("/member/api/liff/public-membership/catalog", { headers: { accept: "application/json" } }))
+        .then((response) => response.ok ? response.json() : null)
+        .then((body) => {
+          const price = body?.signup_prices?.find((row) => row.package_code === "premium")?.amount_thb;
+          if (price > 0) premiumCopy.textContent = `สมัครใหม่ ${Number(price).toLocaleString("th-TH")} บาท / 2 ปี`;
+        }).catch(() => {});
+    }
 
     const legacyPay = root.querySelector("#mr4-pay");
     if (legacyPay) {

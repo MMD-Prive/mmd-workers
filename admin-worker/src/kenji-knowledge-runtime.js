@@ -3,6 +3,7 @@ import {
   isKenjiKnowledgeWorkflowRequest,
 } from "./kenji-knowledge-airtable-adapter.js";
 import { isUnverifiedKenjiPromotionKnowledge } from "../../shared/kenji-retired-promotion-knowledge.mjs";
+import { withLiveMembershipPrices } from "./kenji-live-membership-prices.js";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
 
@@ -283,6 +284,7 @@ export async function handleKenjiKnowledgeRequest(request, env = {}, options = {
 
   if (path === KENJI_KNOWLEDGE_PUBLISHED_PATH) {
     const result = await loadKnowledgeCards(env, { publishedOnly: true, limit: 100 });
+    result.cards = await withLiveMembershipPrices(result.cards, env);
     return withCors(jsonForMethod(request, {
       ok: true,
       source: "admin-worker",
@@ -314,7 +316,7 @@ export async function handleKenjiKnowledgeRequest(request, env = {}, options = {
       language: clean(parsed.data.language || "th") || "th",
       limit: 100,
     });
-    const matches = rankKenjiKnowledgeForInternalDraft(result.cards, {
+    const matches = rankKenjiKnowledgeForInternalDraft(await withLiveMembershipPrices(result.cards, env), {
       query: queryText,
       category: parsed.data.category,
       limit: parsed.data.limit || 6,

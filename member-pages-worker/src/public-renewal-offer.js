@@ -4,6 +4,7 @@
 import { readEntitlementSnapshot } from "../../auth-worker/src/my-mmd-runtime-index.js";
 import { privateRenewalPriceEligible, privateRenewalTiming } from "../../shared/membership-promotion-policy.mjs";
 import { PUBLIC_RENEWALS } from "../../shared/public-renewal.mjs";
+import { membershipMinSpend, membershipPrice } from "./membership-promotions-client.js";
 import { readMemberHistoryPreload } from "./member-history-preload.js";
 
 const token = value => String(value || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "_");
@@ -37,8 +38,9 @@ export async function resolvePublicRenewalOffer(env, session, now = new Date(), 
   const preload = await readMemberHistoryPreload(env, session.line_user_id, { now }).catch(() => null);
   const spend = verifiedPublicSpend(preload, session.member_id);
   if (spend === null) return { ...offer, status: "pending_verification", reason: "renewal_service_spend_unverified", eligibility: "unverified", service_spend_365_thb: null };
-  const special = spend >= rule.min_spend_thb;
-  return { ...offer, status: "ready", public_renewal: true, amount_thb: special ? rule.special_thb : rule.regular_thb,
+  const special = spend >= membershipMinSpend(current.package_code, rule.min_spend_thb);
+  return { ...offer, status: "ready", public_renewal: true, 
+    amount_thb: special ? membershipPrice("renewal_special", current.package_code, rule.special_thb) : membershipPrice("renewal", current.package_code, rule.regular_thb),
     price_rule: `public_${current.package_code}_renewal_${special ? "special" : "regular"}`,
     eligibility: special ? "eligible" : "regular_price", service_spend_365_thb: spend,
     membership_years: rule.years, membership_days: rule.days, membership_start_at: timing.start_at, promotion: null };

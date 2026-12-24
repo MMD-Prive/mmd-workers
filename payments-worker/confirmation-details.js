@@ -1,10 +1,9 @@
 import { customerChoiceTerms } from "./customer-choice-terms.js";
 import { CURATED_DEPOSIT_POLICY, readCuratedPaymentTerms, hasFinishedCuratedWork } from "../shared/curated-payment-terms.mjs";
 import { privateThirtyPercentDeposit } from "../shared/sigil-deposit-start.mjs";
-import { acceptedPrices, priceHasEnded } from "../shared/membership-promotions.mjs";
+import { acceptedPrices, PRICE_AUDIENCES, priceHasEnded } from "../shared/membership-promotions.mjs";
 import { paymentPrices, paymentRenewalApproval } from "./membership-promotions-read.js";
 import { ownerRenewalApprovalId } from "../shared/owner-renewal-approval.mjs";
-import { getPublicMembershipPackage } from "../shared/payment-intelligence.mjs";
 import { isPublicRenewalPrice, publicRenewalPackage } from "../shared/public-renewal.mjs";
 import { hasLegacyLiffSignupRenewalAmount, isLiffSignupSessionId, isPrivateLiffSignupPayment } from "../shared/private-liff-signup-payment.mjs";
 import { verifyConfirmToken } from "./index.js";
@@ -456,8 +455,8 @@ async function membershipOrderDetails(env, claims) {
   let expected, prices = [], audience = "signup";
   if (publicOrder) {
     if (publicOrder[1] !== packageCode || notes !== "source=public_membership;official_verify_required=true") return null;
-    if (publicOrder[1] === "mmd_member") prices = await paymentPrices(env);
-    expected = publicOrder[1] === "mmd_member" ? acceptedPrices(prices, audience, packageCode) : new Set([getPublicMembershipPackage(packageCode)?.amount_thb]);
+    prices = await paymentPrices(env);
+    expected = acceptedPrices(prices, audience, packageCode);
   } else if (renewal) {
     // The renewal card sells at the renewal price, or at the signup price when its own note says so.
     const rule = /^source=line_liff;intent=renew;requested_stage=renewal;renewal_price_rule=([a-z0-9_]+)(?:;|$)/.exec(notes)?.[1];
@@ -467,7 +466,8 @@ async function membershipOrderDetails(env, claims) {
     expected = acceptedPrices(prices, audience, packageCode);
   } else if (publicRenewal) {
     if (publicRenewal !== packageCode || !/^source=line_liff;intent=renew;requested_stage=renewal(?:;|$)/.test(notes)) return null;
-    expected = { has: amount => isPublicRenewalPrice(publicRenewal, amount) };
+    prices = await paymentPrices(env);
+    expected = { has: amount => isPublicRenewalPrice(publicRenewal, amount, prices) };
   } else if (ownerRenewal) {
     // The owner's link shows a way to pay only while its approval is current.
     const approval = await paymentRenewalApproval(env, { sessionId: sid, packageCode });
@@ -489,7 +489,7 @@ async function membershipOrderDetails(env, claims) {
     && open(PAYMENT_FIELDS.intentStatus, "pending confirmation")
     && open(PAYMENT_FIELDS.verificationStatus, "pending_review")
     && !proof && !payment.proof_received && !payment.verified;
-  if (payment.accepting_payment && priceHasEnded(prices, audience, packageCode, amount)) {
+  if (payment.accepting_payment && (publicRenewal ? PRICE_AUDIENCES : [audience]).some(lane => priceHasEnded(prices, lane, packageCode, amount))) {
     payment.accepting_payment = false;
     payment.price_ended = true;
   }
