@@ -21,7 +21,7 @@ export const ENTRIES = Object.freeze({
 });
 const NAMES = Object.values(ENTRIES).flat();
 // Used by the job edits below; nothing in the deployed bundle has this name.
-const HELPERS = { 'verified-payment-balance': ['withPaymentsCredit'] };
+const HELPERS = { 'verified-payment-balance': ['withPaymentsCredit'], 'job-orchestrator-owner-ops-runtime': ['byAppointment'] };
 
 // The bundler may append a number to a repeated name and prints Thai text as \u escapes.
 const EDITS = [
@@ -36,6 +36,23 @@ const EDITS = [
     }
   }
 `],
+  // Jobs agreed without a deposit and paid before the start (#3740, in main but never deployed).
+  ['no deposit: allowed', / \|\| deposit === 0 && collection !== "after_work"(?=\) \{\n)/g, ''],
+  ['no deposit: both confirm', /if \(deferredCollection && (\["start_travel", "mark_arrived", "start_work"\]\.includes\(action\d*\)\))/g,
+    'if ((deferredCollection || curatedTerms?.deposit_amount_thb === 0) && $1'],
+  ['no deposit: arrival', /(if \(action\d* === "mark_arrived" && !deferredCollection)(\) \{\n)/g, '$1 && curatedTerms?.deposit_amount_thb !== 0$2'],
+  ['no deposit: after work', /  const noDeposit = curatedTerms\?\.deposit_amount_thb === 0;\n/g,
+    '$&  const collectAfterWork = noDeposit && curatedTerms.balance_due_when === "after_work";\n'],
+  ['no deposit: notice', /noDeposit \? \{ collection_after_work: true \}/g, 'collectAfterWork ? { collection_after_work: true }'],
+  ['no deposit: pay link', /( +)\.\.\.noDeposit \? \{ customer_confirmation_url, model_confirmation_url \} : \{ customer_payment_url \},\n/g,
+    '$&$1...noDeposit && !collectAfterWork ? { customer_payment_url } : {},\n'],
+  ['no deposit: state', /payment_dispatch_state: noDeposit \? "due_after_work" :/g, 'payment_dispatch_state: collectAfterWork ? "due_after_work" : noDeposit ? "due_before_start" :'],
+  ['no deposit: amount', /amount_due_thb: noDeposit \? 0 :/g, 'amount_due_thb: collectAfterWork ? 0 :'],
+  ['no deposit: Create Job page', /  if\(deposit_amount_thb===0&&balance_due_when!=='after_work'\)throw Error\('[^'\n]*'\);\n/g, ''],
+  // Per's queues follow the appointment.
+  ['queue: today', /(\nfunction sortJobs\d*\([^\n]*\) \{\n[\s\S]{0,900}?\n)(    return String\(a\.time_only \|\| "99:99"\))/g,
+    '$1    const over = (job) => aBucket === 0 && /^(?:cancell?ed|void|declined|rejected|expired|finished|done|closed|completed)$/i.test(String(job.raw_status || "").trim()) ? 1 : 0;\n    if (over(a) !== over(b)) return over(a) - over(b);\n$2'],
+  ['queue: closing', /(return POST_WORK\d*\.has\(q\d*\) \|\| q\d* === "closed";\n  \}\))\.map\(/g, '$1.sort(lineUrgent.byAppointment).map('],
   // Changing the model closes the previous model's link and stores one for the new model.
   ['model change: note', /(model_name: target\d*, )(customer_total_thb: amount\d*,)/g, '$1model_changed: changedModel, $2'],
   ['model change: result', /(payment_intent_created: false, )(\.\.\.(plan\d*)\.captainEvidence \?)/g, '$1...$3.changedModel && !$3.captainEvidence ? { model_changed: true } : {}, $2'],
