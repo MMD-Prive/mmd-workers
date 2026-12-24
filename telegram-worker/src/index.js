@@ -230,7 +230,8 @@ export default {
       }
 
       if (isComplaintInternalPath(path) && req.method === "POST") {
-        requireInternalToken(req, env);
+        // The care-intake credential works on this route only, so it cannot choose a chat.
+        requireInternalToken(req, env, { allowServiceSecrets: ["AUTH_SERVICE_CARE_TO_TELEGRAM"] });
         const body = await safeJson(req);
         if (!body) return json({ ok: false, error: "invalid_json" }, 400);
         const result = await postComplaintNotification(body, env);
@@ -5037,7 +5038,56 @@ async function deleteTelegramMessage(payload, env) {
   return { ok: true, result: data?.result ?? true };
 }
 
+const PRIVATE_CARE_LANES = { client: "ลูกค้า", internal: "ผู้ดูแล", model: "โมเดล" };
+const PRIVATE_CARE_CATEGORIES = {
+  experience: "ประสบการณ์ไม่ตรงที่คาด",
+  privacy: "ความเป็นส่วนตัว",
+  model_or_session: "โมเดล / งานบริการ",
+  payment: "การชำระเงิน",
+  apology_coupon: "การดูแลชดเชย",
+  other: "อื่น ๆ",
+};
+const PRIVATE_CARE_URGENCIES = { normal: "ทั่วไป", important: "ต้องการให้เร่งตรวจสอบ", sensitive: "เรื่องอ่อนไหว" };
+
+function labelFor(labels, key) {
+  return Object.hasOwn(labels, key) ? labels[key] : "ไม่ได้ระบุ";
+}
+
+// Summary only: names, the statement and contact details stay in the case record.
+async function postPrivateCareCaseAlert(body, env) {
+  const item = body.complaint || {};
+  const caseId = clean(item.complaint_id);
+  if (!/^(cmp|complaint)_[a-z0-9_-]{1,115}$/i.test(caseId)) {
+    throw new HttpError(400, { ok: false, error: "invalid_complaint_id" });
+  }
+  const received = new Date(item.received_at || Date.now());
+  const receivedText = Number.isNaN(received.getTime())
+    ? "-"
+    : new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Bangkok", dateStyle: "short", timeStyle: "short" }).format(received);
+  const files = Math.max(0, Math.trunc(Number(item.evidence_count) || 0));
+  const caseUrl = /^https:\/\/airtable\.com\/app\w+\/tbl\w+\/rec\w+$/.test(body.case_url || "") ? body.case_url : "";
+
+  const telegram = await telegramNotify({
+    flow: "recovery",
+    text: [
+      "🚨 <b>มีเรื่องแจ้งใหม่ · Recovery</b>",
+      "",
+      `<b>รหัส:</b> <code>${escapeHtml(caseId)}</code>`,
+      `<b>ผู้แจ้ง:</b> ${labelFor(PRIVATE_CARE_LANES, item.lane)}`,
+      `<b>เรื่อง:</b> ${labelFor(PRIVATE_CARE_CATEGORIES, item.category)}`,
+      `<b>ความเร่งด่วน:</b> ${labelFor(PRIVATE_CARE_URGENCIES, item.urgency)}`,
+      `<b>หลักฐาน:</b> ${files} ไฟล์`,
+      `<b>เวลา:</b> ${escapeHtml(receivedText)}`,
+      ...(caseUrl ? [] : ["", "⚠️ เคสนี้ยังไม่ขึ้นใน Airtable กรุณาตรวจระบบรับเรื่อง"]),
+    ].join("\n"),
+    ...(caseUrl ? { reply_markup: { inline_keyboard: [[{ text: "เปิดเคสใน Airtable", url: caseUrl }]] } } : {}),
+  }, env);
+
+  return { ok: telegram?.ok === true, mode: "private_care_case_alert", complaint_id: caseId, telegram };
+}
+
 async function postComplaintNotification(body, env) {
+  if (body.alert === "private_care_case_v1") return postPrivateCareCaseAlert(body, env);
   const complaint = body.complaint || body;
   const evidence = complaint.evidence || body.evidence || {};
   const evidenceCount = evidence.total_files ?? body.evidence_count ?? 0;

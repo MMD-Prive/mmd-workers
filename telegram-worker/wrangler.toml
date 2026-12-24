@@ -72,6 +72,7 @@ AIRTABLE_TABLE_POINTS_LEDGER = "points_ledger"
 # AUTH_SERVICE_SIGIL_TO_TELEGRAM
 # AUTH_SERVICE_HIMAI_TO_TELEGRAM
 # AUTH_SERVICE_PARTNERS_TO_TELEGRAM
+# AUTH_SERVICE_CARE_TO_TELEGRAM (complaint alert route only)
 #
 # Optional persistent promo-code ledger:
 # [[kv_namespaces]]

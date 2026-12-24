@@ -71,11 +71,24 @@ The worker stores complaint metadata in KV and appends a safe board card to `SIG
 
 It does not store raw evidence file bytes in KV. Production evidence archive should use private R2 or a Drive upload webhook.
 
+## Telegram alert
+
+Each new case posts a summary to the Alerts topic through `telegram-worker` (`/telegram/internal/complaint`).
+It carries the case ID, lane, category, urgency, file count, time and an Airtable link. It never carries names,
+the statement or contact details. A failed alert is logged as `private_care_telegram_alert_failed` and does not
+fail the intake; it is not retried.
+
+Set the secret `AUTH_SERVICE_CARE_TO_TELEGRAM` to the same value on both workers, and release `telegram-worker` first.
+
+## Contact details
+
+`contact` is kept as typed in the private case (KV, Airtable `internal_note` and `payload_json`, Drive mirror) so MMD
+can reply. All other text still masks phone numbers, emails and links.
+
 Optional secrets:
 
 ```txt
 COMPLAINT_GOOGLE_DRIVE_WEBHOOK_URL
-COMPLAINT_TELEGRAM_WEBHOOK_URL
 ```
 
 Optional dedicated KV:

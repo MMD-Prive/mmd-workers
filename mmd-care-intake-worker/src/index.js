@@ -13,6 +13,7 @@ const AIRTABLE_CASE_TABLE_DEFAULT = "private_care_cases";
 const AIRTABLE_COUPON_TABLE_DEFAULT = "tblRbIaXXSFCDyb08";
 const ALLOWED_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp", "gif", "heic", "heif", "pdf"]);
 const ALLOWED_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "image/heif", "application/pdf"]);
+const TELEGRAM_ALERT_TIMEOUT_MS = 8000;
 const ALLOWED_LANES = new Set(["client", "internal", "model"]);
 
 export default {
@@ -78,7 +79,10 @@ async function handleComplaint(request, env, cors) {
   const caseWrite = await writeCase(env, record);
   const boardWrite = await writeBoardCard(env, card);
   const airtableWrite = await upsertAirtableCase(env, record, card, r2Write);
-  const webhooks = await forwardWebhooks(env, record);
+  const [webhooks, telegram] = await Promise.all([
+    forwardWebhooks(env, record),
+    notifyTelegram(env, record, airtableWrite),
+  ]);
 
   return json({
     ok: true,
@@ -86,14 +90,14 @@ async function handleComplaint(request, env, cors) {
     mode: MODE,
     message: "Private care complaint received",
     binary_storage: record.evidence.binary_storage,
-    complaint: record,
+    complaint: publicRecord(record),
     storage: {
       case_record: caseWrite,
       board_card: boardWrite,
       airtable: airtableWrite,
       r2: { enabled: r2Write.enabled, stored_files: r2Write.stored_files, objects: r2Write.objects },
       google_drive: webhooks.google_drive,
-      telegram: webhooks.telegram,
+      telegram,
     },
   }, 200, cors);
 }
@@ -160,6 +164,9 @@ function buildComplaintRecord(form, now) {
     source: clean(form.get("source"), "webflow", 80),
     client_name: clientName,
     model_name: modelName,
+    contact: cleanContact(form.get("contact")),
+    category: clean(form.get("recovery_category"), "", 40),
+    urgency: clean(form.get("urgency"), "", 40),
     case_date: clean(form.get("case_date"), "", 40),
     case_time: clean(form.get("case_time"), "", 40),
     case_location: clean(form.get("case_location"), "", 180),
@@ -397,7 +404,7 @@ function airtableFields(record, card, r2Write) {
     source_route: record.route || "",
     public_status_note_th: "Kenji รับเรื่องไว้ในระบบแล้วครับ และ MMD จะตรวจข้อมูลอย่างระวัง",
     public_status_note_en: "Kenji has received this case and MMD will review the details carefully.",
-    internal_note: card.summary || "",
+    internal_note: [card.summary, record.contact ? `ติดต่อกลับ: ${record.contact}` : ""].filter(Boolean).join("\n"),
     storage_json: JSON.stringify({ r2: { enabled: r2Write.enabled, stored_files: r2Write.stored_files, objects: r2Write.objects }, evidence: record.evidence }),
     payload_json: JSON.stringify(redactedRecord(record)),
   };
@@ -545,7 +552,6 @@ function airtableString(value) {
 async function forwardWebhooks(env, record) {
   return {
     google_drive: await postJson(env?.COMPLAINT_GOOGLE_DRIVE_WEBHOOK_URL, record, "google_drive"),
-    telegram: await postJson(env?.COMPLAINT_TELEGRAM_WEBHOOK_URL, telegramPayload(record), "telegram"),
   };
 }
 
@@ -559,8 +565,46 @@ async function postJson(url, payload, label) {
   }
 }
 
-function telegramPayload(record) {
-  return { type: "mmd_private_care_complaint", complaint_id: record.complaint_id, lane: record.lane, client_name: record.client_name, model_name: record.model_name, priority: priorityFor(record), evidence_count: record.evidence?.total_files || 0, received_at: record.received_at };
+// A failed alert never fails the intake: the case is already stored at this point.
+async function notifyTelegram(env, record, airtableWrite) {
+  if (!env?.TELEGRAM_WORKER?.fetch || !env.AUTH_SERVICE_CARE_TO_TELEGRAM) {
+    return telegramFailure(record, "telegram_not_configured");
+  }
+  try {
+    const res = await env.TELEGRAM_WORKER.fetch(new Request("https://telegram-worker.internal/telegram/internal/complaint", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${env.AUTH_SERVICE_CARE_TO_TELEGRAM}` },
+      body: JSON.stringify({
+        alert: "private_care_case_v1",
+        complaint: {
+          complaint_id: record.complaint_id,
+          lane: record.lane,
+          category: record.category,
+          urgency: record.urgency,
+          evidence_count: record.evidence?.total_files || 0,
+          received_at: record.received_at,
+        },
+        case_url: airtableCaseUrl(env, airtableWrite),
+      }),
+      signal: AbortSignal.timeout(TELEGRAM_ALERT_TIMEOUT_MS),
+    }));
+    const data = await res.json().catch(() => null);
+    if (res.ok && data?.ok === true) return { forwarded: true };
+    return telegramFailure(record, "telegram_rejected", res.status);
+  } catch {
+    return telegramFailure(record, "telegram_unreachable");
+  }
+}
+
+function telegramFailure(record, reason, status) {
+  console.error(JSON.stringify({ event: "private_care_telegram_alert_failed", complaint_id: record.complaint_id, reason, status }));
+  return { forwarded: false, reason };
+}
+
+function airtableCaseUrl(env, write) {
+  const { baseId, tableName } = airtableConfig(env);
+  if (!write?.persisted || !/^rec\w+$/.test(write.record_id || "") || !/^tbl\w+$/.test(tableName || "")) return "";
+  return `https://airtable.com/${baseId}/${tableName}/${write.record_id}`;
 }
 
 function corsHeaders(request, env) {
@@ -621,6 +665,19 @@ function clean(value, fallback = "", maxLength = 180) {
 
 function cleanLong(value, maxLength = 4000) {
   return clean(value, "", maxLength);
+}
+
+// The reporter gives this so MMD can reply, so it is kept as typed. It is stored
+// with the private case only: never on the board card, in Telegram or in a response.
+function cleanContact(value) {
+  if (typeof value !== "string") return "";
+  return value.replace(/[\u0000-\u001f\u007f\s]+/g, " ").trim().slice(0, 180);
+}
+
+function publicRecord(record) {
+  const copy = { ...record };
+  delete copy.contact;
+  return copy;
 }
 
 function numberOrNull(value) {
