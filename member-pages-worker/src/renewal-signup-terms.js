@@ -3,7 +3,7 @@
 //       spend proven short: signup price and term (owner rule 2026-12-17)
 //                                      = "below_threshold_and_no_history"
 //       same rule; the old name is kept so a deployed setting still works.
-// Owner rule 2026-12-24: history fully checked and empty is proven zero spend,
+// To be confirmed by the owner: history fully checked and empty is proven zero spend,
 // so it is below the threshold and pays the signup price, not the renewal price.
 // History that is missing, stale or still under review stays pending: unknown is never zero.
 // Only the renewal card uses this. renewal-offer.js stays identical to the

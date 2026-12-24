@@ -50,7 +50,7 @@ export function evaluateRenewalSpend(packageCode, preload, { memberId = "" } = {
     || projection.history_backfill_status === "blocked") return unverified;
   if (spend >= rule.min_spend_thb) return { eligibility: "eligible", service_spend_365_thb: spend };
   const completed = count(projection.completed_service_count);
-  // Owner rule 2026-12-24: a fully checked history with no services is proven
+  // To be confirmed by the owner: a fully checked history with no services is proven
   // zero spend, so it is below the threshold and pays the signup price.
   const complete = projection.history_backfill_status === "reconciled"
     && completed !== null && (completed > 0 || spend === 0)

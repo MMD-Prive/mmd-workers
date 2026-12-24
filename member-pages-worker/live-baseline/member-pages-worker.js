@@ -12283,7 +12283,7 @@ __name(resolveCanonicalRenewalOffer, "resolveCanonicalRenewalOffer");
 //       spend reached: renewal price. Spend proven short: signup price and term.
 //                                      = "below_threshold_and_no_history"
 //       same rule; the old name is kept so a deployed setting still works.
-// Owner rule 2026-12-24: history fully checked and empty is proven zero spend,
+// To be confirmed by the owner: history fully checked and empty is proven zero spend,
 // so it is below the threshold and pays the signup price.
 // With the switch on, history that is missing, stale or under review is not
 // payable online: unknown is never zero.
