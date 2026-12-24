@@ -1,5 +1,5 @@
 import { currentPrivateMembershipPromotion, isProtectedPrivateMembership, PROMO_HONORED_BEFORE } from "../../shared/membership-promotion-policy.mjs";
-import { changePrice, changePromotions, currentPrice, parsePromotions, promotionState, readPromotions, writePromotions, PromotionError } from "../../shared/membership-promotions.mjs";
+import { changePrice, changePromotions, changeSpend, currentPrice, currentSpend, parsePromotions, promotionState, readPromotions, writePromotions, PromotionError } from "../../shared/membership-promotions.mjs";
 import { ownerRenewalSessionId, withOwnerApproval } from "../../shared/owner-renewal-approval.mjs";
 import { isOwnerActor } from "./owner-my-mmd-recovery-diagnostic.js";
 
@@ -11,11 +11,11 @@ const PACKAGES = "tblg2z8dENx75yHka", MIRRORED = ["standard", "premium"], PRICE_
 const MEMBERS = "tblgWc5VRon5o8Mhk", ENTITLEMENTS = "tblNImdF9PKAxhXGi", RENEWAL_SESSIONS = "tblXjQFwo0A2cHseh", PROOFS = "tblfJfM4Sqag9zrLi";
 const BLOCKED = new Set(["blocked", "suspended", "revoked"]), state = value => String(value || "").trim().toLowerCase();
 export const PRICES = Object.freeze([
-  { package_code: "mmd_member", label: "MMD Member", audiences: ["signup"], term: "1 ปี" },
+  { package_code: "mmd_member", label: "MMD Member", audiences: ["signup", "renewal", "renewal_special"], term: "1 ปี" },
   { package_code: "standard", label: "Standard", audiences: ["signup", "renewal"], term: "1 ปี" },
   { package_code: "premium", label: "Premium", audiences: ["signup", "renewal"], term: "สมัครใหม่ 2 ปี · ต่ออายุ 1 ปี" },
-  { package_code: "elite", label: "Elite", audiences: [], signup_thb: 4990, term: "2 ปี" },
-  { package_code: "red_card", label: "Red Card", audiences: [], signup_thb: 11499, term: "365 วัน" },
+  { package_code: "elite", label: "Elite", audiences: ["signup", "renewal", "renewal_special"], term: "2 ปี" },
+  { package_code: "red_card", label: "Red Card", audiences: ["signup", "renewal", "renewal_special"], term: "365 วัน" },
 ]);
 
 const json = (body, status = 200) => Response.json(body, { status, headers: { "cache-control": "no-store, private", "x-content-type-options": "nosniff" } });
@@ -57,9 +57,10 @@ async function putPackagePrice(env, { audience, package_code }, amount) {
 async function pricesNow(env, doc) {
   const shown = Object.fromEntries(await Promise.all(MIRRORED.map(async code => [code, await packageRow(env, code).then(row => row.fields.price, () => null)])));
   return PRICES.map(({ audiences, ...row }) => {
-    const set = audience => audiences.includes(audience) ? currentPrice(doc.prices, audience, row.package_code) : row[audience + "_thb"] ?? null;
-    const signup = set("signup");
-    return { ...row, editable: audiences, signup_thb: signup, renewal_thb: set("renewal"),
+    const now = audience => audiences.includes(audience) ? currentPrice(doc.prices, audience, row.package_code) : null;
+    const signup = now("signup");
+    return { ...row, editable: audiences, signup_thb: signup, renewal_thb: now("renewal"), renewal_special_thb: now("renewal_special"),
+      min_spend_thb: currentSpend(doc.spend_rules, row.package_code),
       pending: MIRRORED.includes(row.package_code) && shown[row.package_code] !== signup, shown_thb: shown[row.package_code] ?? null };
   });
 }
@@ -208,6 +209,11 @@ export async function handleMembershipPromotionsAdmin(request, env, actor, now =
       if (MIRRORED.includes(package_code)) await putPackagePrice(env, command, amount_thb);
       return json(view(saved, now, canEdit, await pricesNow(env, saved)));
     }
+    if (command.action === "set_spend") {
+      const saved = changeSpend(doc, command, { now, actor: actor.id });
+      await writePromotions(bucket, saved, etag);
+      return json(view(saved, now, canEdit, await pricesNow(env, saved)));
+    }
     const next = changePromotions(doc, command, { now, actor: actor.id, id: "pr_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12) });
     await writePromotions(bucket, next, etag);
     return json(view(next, now, canEdit, await pricesNow(env, next)));
@@ -260,7 +266,10 @@ button{width:auto;cursor:pointer}button.primary{background:var(--dark);border-co
 <div class="wide"><button class="primary">บันทึกโปร</button></div></form></section>
 <section><h2>โปรที่ตั้งไว้</h2><p class="muted">โปรที่เริ่มแล้วแก้ได้เฉพาะวันสุดท้าย คนที่โอนในช่วงโปรยังได้ตามเดิม</p><div id="items"></div></section>
 <section><h2>ราคา</h2><p class="muted">เปลี่ยนแล้วใช้ทันทีในหน้าสมัครและต่ออายุใน LINE ลูกค้าที่เปิดรายการจ่ายไว้แล้วจ่ายราคาเดิมได้</p>
-<form id="price-form" hidden><label>รายการ<select name="lane"></select></label><label>ราคาใหม่ (บาท)<input name="amount" type="number" inputmode="numeric" min="100" max="50000" step="1" required></label><div class="wide"><button class="primary">เปลี่ยนราคา</button></div></form><div class="scroll"><table><thead><tr><th>แพ็กเกจ</th><th class="num">สมัครใหม่</th><th class="num">ต่ออายุ</th><th>อายุปกติ</th></tr></thead><tbody id="prices"></tbody></table></div></section>
+<form id="price-form" hidden><label>รายการ<select name="lane"></select></label><label>ราคาใหม่ (บาท)<input name="amount" type="number" inputmode="numeric" min="100" max="50000" step="1" required></label><div class="wide"><button class="primary">เปลี่ยนราคา</button></div></form><div class="scroll"><table><thead><tr><th>แพ็กเกจ</th><th class="num">สมัครใหม่</th><th class="num">ต่ออายุ</th><th class="num">ต่ออายุราคาพิเศษ</th><th class="num">ใช้บริการครบ</th><th>อายุปกติ</th></tr></thead><tbody id="prices"></tbody></table></div>
+<p class="muted">ใช้บริการครบ คือยอดที่ตรวจแล้วใน 365 วันล่าสุด Standard และ Premium ต้องครบยอดนี้จึงได้ราคาต่ออายุ ส่วน MMD Member, Elite และ Red Card ครบแล้วได้ราคาพิเศษ ไม่ครบจ่ายราคาต่ออายุปกติ การต่ออายุ 3 แพ็กเกจหลังมีผลเมื่อเปิดระบบต่ออายุ Public แล้ว</p></section>
+<section id="spend" hidden><h2>เกณฑ์ยอดใช้บริการ</h2><p class="muted">เปลี่ยนแล้วใช้ทันทีกับรายการใหม่ รายการที่เปิดไว้แล้วใช้ราคาเดิม</p>
+<form id="spend-form"><label>แพ็กเกจ<select name="package_code"></select></label><label>ยอดใช้บริการขั้นต่ำ (บาท)<input name="amount" type="number" inputmode="numeric" min="0" max="1000000" step="1" required></label><div class="wide"><button class="primary">เปลี่ยนเกณฑ์</button></div></form></section>
 <section id="renewal" hidden><h2>อนุมัติต่ออายุรายคน (หมดอายุเกิน 90 วัน)</h2><p class="muted">เปอร์ตรวจประวัติแล้วออกลิงก์ชำระให้สมาชิกหนึ่งคน ลิงก์ใช้กับรายการเดียวและราคานี้ใช้ตอนอนุมัติ</p>
 <form id="renewal-form"><label>รหัสสมาชิก (member_id) หรือ LINE User ID<input name="member" maxlength="128" required placeholder="mem_... หรือ U..."></label>
 <label>แพ็กเกจ<select name="package_code"><option value="standard">Standard</option><option value="premium">Premium</option></select></label>
@@ -270,8 +279,8 @@ button{width:auto;cursor:pointer}button.primary{background:var(--dark);border-co
 </main><script nonce="__NONCE__">
 (()=>{'use strict';
 const $=id=>document.getElementById(id),URL_='${PROMOTIONS_PATH}?data=1',form=$('form'),field=form.elements;let revision=null,busy=false;
-const who={signup:'สมัครใหม่',renewal:'ต่ออายุ'},pack={standard:'Standard',premium:'Premium'},states={scheduled:'ยังไม่เริ่ม',active:'ใช้อยู่',ended:'จบแล้ว'},did={create:'ตั้งโปร',delete:'ลบโปร',set_last_day:'แก้วันสุดท้าย',set_price:'เปลี่ยนราคา',issue_renewal:'ออกลิงก์ต่ออายุ'};const priceForm=$('price-form'),renewalForm=$('renewal-form');
-const errors={price_invalid:'ราคาต้องเป็นจำนวนเต็ม 100 ถึง 50,000 บาท',price_unchanged:'ราคานี้ใช้อยู่แล้ว',price_means_another_package:'ราคานี้ใช้กับแพ็กเกจหรือรายการอื่นอยู่ ระบบจะแยกสลิปไม่ออก กรุณาใช้ตัวเลขอื่น',packages_unavailable:'บันทึกแล้ว แต่ราคายังไม่ขึ้นหน้าสมัคร กรุณากดเปลี่ยนราคาเดิมอีกครั้ง',package_price_not_saved:'บันทึกแล้ว แต่ราคายังไม่ขึ้นหน้าสมัคร กรุณากดเปลี่ยนราคาเดิมอีกครั้ง',package_row_unclear:'ข้อมูลแพ็กเกจใน Airtable ไม่ชัดเจน ราคายังไม่ขึ้นหน้าสมัคร',promotion_overlaps:'มีโปรของรายการนี้ในช่วงวันเดียวกันอยู่แล้ว',promotions_changed_reload:'มีคนแก้ข้อมูลไปก่อนหน้านี้ โหลดข้อมูลใหม่ให้แล้ว กรุณาตรวจและกดอีกครั้ง',first_day_too_early:'วันแรกต้องเป็นพรุ่งนี้หรือหลังจากนั้น',last_day_before_first:'วันสุดท้ายต้องไม่ก่อนวันแรก และต้องไม่ผ่านไปแล้ว',period_too_long:'ตั้งโปรได้ครั้งละไม่เกิน 400 วัน',bonus_invalid:'จำนวนวันเพิ่มไม่ถูกต้อง (วันไม่เกิน 365 เดือนไม่เกิน 12)',name_invalid:'กรุณาใส่ชื่อโปร ไม่เกิน 80 ตัวอักษร',date_invalid:'กรุณาเลือกวันที่',owner_required:'บัญชีนี้ดูได้อย่างเดียว',promotion_already_ended:'โปรนี้จบแล้ว',promotion_already_started:'โปรนี้เริ่มแล้ว ลบไม่ได้ ให้กดจบสิ้นวันนี้แทน',member_lookup_invalid:'กรุณาใส่รหัสสมาชิกหรือ LINE User ID ให้ถูกต้อง',member_not_found:'ไม่พบสมาชิก',member_lookup_ambiguous:'พบสมาชิกมากกว่าหนึ่งรายการ',member_identity_incomplete:'สมาชิกไม่มี member_id หรือ LINE ID',membership_history_not_found:'ไม่พบประวัติสิทธิ์สมาชิก',membership_not_expired_over_90_days:'สมาชิกยังไม่หมดอายุเกิน 90 วัน',member_package_not_supported:'แพ็กเกจเดิมของสมาชิกนี้ไม่อยู่ในรายการที่ออกลิงก์ได้',member_package_mismatch:'แพ็กเกจไม่ตรงกับสิทธิ์เดิมของสมาชิก',protected_member_review_only:'สมาชิก VIP/Black Card ต้องตรวจแยก',member_blocked:'สมาชิกถูกระงับหรือยกเลิก',renewal_slip_waiting:'ลูกค้าส่งสลิปของลิงก์เดิมแล้ว กรุณาตรวจสลิปนั้นก่อนออกลิงก์ใหม่',renewal_payment_link_failed:'สร้างลิงก์ชำระไม่สำเร็จ',renewal_member_unavailable:'อ่านข้อมูลสมาชิกไม่สำเร็จ',package_invalid:'กรุณาเลือกแพ็กเกจ'};
+const who={signup:'สมัครใหม่',renewal:'ต่ออายุ',renewal_special:'ต่ออายุราคาพิเศษ'},pack={mmd_member:'MMD Member',standard:'Standard',premium:'Premium',elite:'Elite',red_card:'Red Card'},baht=v=>v==null?'—':v.toLocaleString('th-TH'),states={scheduled:'ยังไม่เริ่ม',active:'ใช้อยู่',ended:'จบแล้ว'},did={create:'ตั้งโปร',delete:'ลบโปร',set_last_day:'แก้วันสุดท้าย',set_price:'เปลี่ยนราคา',set_spend:'เปลี่ยนเกณฑ์ยอดใช้บริการ',issue_renewal:'ออกลิงก์ต่ออายุ'};const priceForm=$('price-form'),spendForm=$('spend-form'),renewalForm=$('renewal-form');
+const errors={price_invalid:'ราคาต้องเป็นจำนวนเต็ม 100 ถึง 50,000 บาท',price_unchanged:'ราคานี้ใช้อยู่แล้ว',special_above_regular:'ราคาพิเศษต้องไม่สูงกว่าราคาต่ออายุปกติ',spend_invalid:'ยอดต้องเป็นจำนวนเต็ม 0 ถึง 1,000,000 บาท',spend_unchanged:'เกณฑ์นี้ใช้อยู่แล้ว',price_means_another_package:'ราคานี้ใช้กับแพ็กเกจหรือรายการอื่นอยู่ ระบบจะแยกสลิปไม่ออก กรุณาใช้ตัวเลขอื่น',packages_unavailable:'บันทึกแล้ว แต่ราคายังไม่ขึ้นหน้าสมัคร กรุณากดเปลี่ยนราคาเดิมอีกครั้ง',package_price_not_saved:'บันทึกแล้ว แต่ราคายังไม่ขึ้นหน้าสมัคร กรุณากดเปลี่ยนราคาเดิมอีกครั้ง',package_row_unclear:'ข้อมูลแพ็กเกจใน Airtable ไม่ชัดเจน ราคายังไม่ขึ้นหน้าสมัคร',promotion_overlaps:'มีโปรของรายการนี้ในช่วงวันเดียวกันอยู่แล้ว',promotions_changed_reload:'มีคนแก้ข้อมูลไปก่อนหน้านี้ โหลดข้อมูลใหม่ให้แล้ว กรุณาตรวจและกดอีกครั้ง',first_day_too_early:'วันแรกต้องเป็นพรุ่งนี้หรือหลังจากนั้น',last_day_before_first:'วันสุดท้ายต้องไม่ก่อนวันแรก และต้องไม่ผ่านไปแล้ว',period_too_long:'ตั้งโปรได้ครั้งละไม่เกิน 400 วัน',bonus_invalid:'จำนวนวันเพิ่มไม่ถูกต้อง (วันไม่เกิน 365 เดือนไม่เกิน 12)',name_invalid:'กรุณาใส่ชื่อโปร ไม่เกิน 80 ตัวอักษร',date_invalid:'กรุณาเลือกวันที่',owner_required:'บัญชีนี้ดูได้อย่างเดียว',promotion_already_ended:'โปรนี้จบแล้ว',promotion_already_started:'โปรนี้เริ่มแล้ว ลบไม่ได้ ให้กดจบสิ้นวันนี้แทน',member_lookup_invalid:'กรุณาใส่รหัสสมาชิกหรือ LINE User ID ให้ถูกต้อง',member_not_found:'ไม่พบสมาชิก',member_lookup_ambiguous:'พบสมาชิกมากกว่าหนึ่งรายการ',member_identity_incomplete:'สมาชิกไม่มี member_id หรือ LINE ID',membership_history_not_found:'ไม่พบประวัติสิทธิ์สมาชิก',membership_not_expired_over_90_days:'สมาชิกยังไม่หมดอายุเกิน 90 วัน',member_package_not_supported:'แพ็กเกจเดิมของสมาชิกนี้ไม่อยู่ในรายการที่ออกลิงก์ได้',member_package_mismatch:'แพ็กเกจไม่ตรงกับสิทธิ์เดิมของสมาชิก',protected_member_review_only:'สมาชิก VIP/Black Card ต้องตรวจแยก',member_blocked:'สมาชิกถูกระงับหรือยกเลิก',renewal_slip_waiting:'ลูกค้าส่งสลิปของลิงก์เดิมแล้ว กรุณาตรวจสลิปนั้นก่อนออกลิงก์ใหม่',renewal_payment_link_failed:'สร้างลิงก์ชำระไม่สำเร็จ',renewal_member_unavailable:'อ่านข้อมูลสมาชิกไม่สำเร็จ',package_invalid:'กรุณาเลือกแพ็กเกจ'};
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n};
 const day=(v,options)=>new Intl.DateTimeFormat('th-TH',{timeZone:'Asia/Bangkok',day:'numeric',month:'short',year:'numeric',...options}).format(new Date(v));
 const last=v=>day(Date.parse(v)-1),iso=v=>new Date((typeof v==='number'?v:Date.parse(v))+25200000).toISOString().slice(0,10);
@@ -280,14 +289,15 @@ function say(text,bad){const m=$('message');m.textContent=text;m.className=bad?'
 function row(cells,nums=[]){const tr=el('tr');cells.forEach((c,i)=>tr.append(el('td',c,nums.includes(i)?'num':'')));return tr}
 function render(d){revision=d.revision;$('create').hidden=!d.can_edit;
 $('now').replaceChildren(...d.now.map(x=>{const parts=[x.years&&x.years+' ปี',x.months&&x.months+' เดือน',x.days&&x.days+' วัน'].filter(Boolean);return row([who[x.audience]+' '+pack[x.package_code],parts.length?'+'+parts.join(' '):'ไม่มี',x.until&&x.source!=='none'?last(x.until):'—',x.source==='scheduled'?x.name:x.source==='built_in'?'โปรเดิมในระบบ':'—'])}));
-$('prices').replaceChildren(...d.prices.map(x=>row([x.label,x.signup_thb.toLocaleString('th-TH'),x.renewal_thb?x.renewal_thb.toLocaleString('th-TH'):'—',x.term+(x.pending?' · หน้าสมัครแสดง '+(x.shown_thb===null?'ไม่ทราบ':x.shown_thb.toLocaleString('th-TH')):'')],[1,2])));
+$('prices').replaceChildren(...d.prices.map(x=>row([x.label,baht(x.signup_thb),baht(x.renewal_thb),baht(x.renewal_special_thb),baht(x.min_spend_thb),x.term+(x.pending?' · หน้าสมัครแสดง '+(x.shown_thb===null?'ไม่ทราบ':x.shown_thb.toLocaleString('th-TH')):'')],[1,2,3,4])));
+$('spend').hidden=!d.can_edit;const level=spendForm.elements.package_code.value;spendForm.elements.package_code.replaceChildren(...d.prices.map(x=>{const o=el('option',x.label+' (ตอนนี้ '+baht(x.min_spend_thb)+')');o.value=x.package_code;return o}));if(level)spendForm.elements.package_code.value=level;
 priceForm.hidden=!d.can_edit;const chosen=priceForm.elements.lane.value;priceForm.elements.lane.replaceChildren(...d.prices.flatMap(x=>x.editable.map(a=>{const o=el('option',who[a]+' '+x.label);o.value=a+':'+x.package_code;return o})));if(chosen)priceForm.elements.lane.value=chosen;
 $('items').replaceChildren(...d.items.map(x=>{const box=el('div',null,'promo');box.append(el('strong',x.name),el('span',states[x.state],'tag '+x.state),el('p',who[x.audience]+' '+pack[x.package_code]+' · '+bonus(x.bonus)+' · '+day(x.starts_at)+' ถึง '+last(x.ends_at)));
 if(d.can_edit&&x.state!=='ended'){const a=el('div',null,'actions'),l=el('label','วันสุดท้าย'),i=el('input'),b=el('button','บันทึกวันสุดท้าย');i.type='date';i.value=iso(Date.parse(x.ends_at)-1);l.append(i);b.type='button';b.onclick=()=>send({action:'set_last_day',id:x.id,last_day:i.value},'บันทึกวันสุดท้ายแล้ว');
 const live=x.state==='active',c=el('button',live?'จบสิ้นวันนี้':'ลบ','danger');c.type='button';c.onclick=()=>{if(c.dataset.sure){send(live?{action:'set_last_day',id:x.id,last_day:iso(Date.now())}:{action:'delete',id:x.id},live?'โปรนี้จะจบสิ้นวันนี้':'ลบโปรแล้ว')}else{c.dataset.sure='1';c.textContent=live?'กดอีกครั้งเพื่อจบสิ้นวันนี้':'กดอีกครั้งเพื่อลบ'}};a.append(l,b,c);box.append(a)}return box}));
 if(!d.items.length)$('items').append(el('p','ยังไม่มีโปรที่ตั้งเอง ระบบใช้โปรเดิมตามตารางด้านบน'));
 $('renewal').hidden=!d.can_edit;if(d.can_edit){const list=d.renewal_approvals||[];$('renewals').replaceChildren(...list.map(x=>{const box=el('div',null,'promo');box.append(el('strong',pack[x.package_code]+' · '+Number(x.amount_thb).toLocaleString('th-TH')+' บาท · '+x.member_id),el('span',x.active?'ใช้ได้':'ยกเลิกแล้ว','tag '+(x.active?'active':'ended')),el('p','ออกโดย '+x.issued_by+' · '+day(x.issued_at,{hour:'2-digit',minute:'2-digit'})));if(x.link){const i=el('input');i.readOnly=true;i.value=x.link;i.style.maxWidth='100%';i.onclick=()=>i.select();box.append(i)}return box}));if(!list.length)$('renewals').append(el('p','ยังไม่มีลิงก์อนุมัติต่ออายุ','muted'))}
-$('log').replaceChildren(...d.log.map(x=>el('p',day(x.at,{hour:'2-digit',minute:'2-digit'})+' · '+x.actor+' · '+did[x.action]+' · '+(x.price?who[x.price.audience]+' '+(pack[x.price.package_code]||'MMD Member')+' '+x.price.from_thb.toLocaleString('th-TH')+' → '+x.price.amount_thb.toLocaleString('th-TH'):x.renewal?pack[x.renewal.package_code]+' '+x.renewal.member_id+' '+Number(x.renewal.amount_thb).toLocaleString('th-TH')+' บาท':x.promotion.name))));if(!d.log.length)$('log').textContent='ยังไม่มีการแก้'}
+$('log').replaceChildren(...d.log.map(x=>el('p',day(x.at,{hour:'2-digit',minute:'2-digit'})+' · '+x.actor+' · '+did[x.action]+' · '+(x.price?who[x.price.audience]+' '+pack[x.price.package_code]+' '+x.price.from_thb.toLocaleString('th-TH')+' → '+x.price.amount_thb.toLocaleString('th-TH'):x.spend?pack[x.spend.package_code]+' '+baht(x.spend.from_thb)+' → '+baht(x.spend.min_spend_thb):x.renewal?pack[x.renewal.package_code]+' '+x.renewal.member_id+' '+Number(x.renewal.amount_thb).toLocaleString('th-TH')+' บาท':x.promotion.name))));if(!d.log.length)$('log').textContent='ยังไม่มีการแก้'}
 async function call(init){const r=await fetch(URL_,{credentials:'same-origin',cache:'no-store',...init});if(r.redirected||r.status===401){location.href='/internal/admin/login?next='+encodeURIComponent(location.pathname);throw Error('login')}const d=await r.json();if(!d.ok)throw Object.assign(Error(d.error),{code:d.error});return d}
 async function load(){try{render(await call())}catch(e){say('โหลดข้อมูลโปรไม่ได้ กรุณาลองเปิดหน้านี้ใหม่',true)}}
 async function send(command,done){if(busy)return false;busy=true;document.querySelectorAll('button').forEach(b=>b.disabled=true);let ok=false;try{render(await call({method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({...command,revision})}));say(done);ok=true}catch(e){if(e.code==='promotions_changed_reload'||/^package/.test(e.code||''))await load();say(errors[e.code]||(e.code?'บันทึกไม่ได้ · '+e.code:'ยังไม่ทราบผลการบันทึก กรุณาเปิดหน้านี้ใหม่เพื่อตรวจ'),true)}finally{busy=false;document.querySelectorAll('button').forEach(b=>b.disabled=false)}return ok}
@@ -297,6 +307,10 @@ const priceButton=priceForm.querySelector('button'),unsure=()=>{delete priceButt
 priceForm.onsubmit=async e=>{e.preventDefault();const [audience,package_code]=priceForm.elements.lane.value.split(':'),amount_thb=Number(priceForm.elements.amount.value),name=priceForm.elements.lane.selectedOptions[0].textContent;
 if(!priceButton.dataset.sure){priceButton.dataset.sure='1';priceButton.textContent='กดอีกครั้งเพื่อเปลี่ยน '+name+' เป็น '+amount_thb.toLocaleString('th-TH')+' บาท';return}
 unsure();if(await send({action:'set_price',audience,package_code,amount_thb},'เปลี่ยนราคา '+name+' แล้ว'))priceForm.elements.amount.value=''};
+const spendButton=spendForm.querySelector('button'),spendUnsure=()=>{delete spendButton.dataset.sure;spendButton.textContent='เปลี่ยนเกณฑ์'};spendForm.oninput=spendUnsure;
+spendForm.onsubmit=async e=>{e.preventDefault();const f=spendForm.elements,package_code=f.package_code.value,min_spend_thb=Number(f.amount.value);
+if(!spendButton.dataset.sure){spendButton.dataset.sure='1';spendButton.textContent='กดอีกครั้งเพื่อเปลี่ยนเกณฑ์ '+pack[package_code]+' เป็น '+baht(min_spend_thb)+' บาท';return}
+spendUnsure();if(await send({action:'set_spend',package_code,min_spend_thb},'เปลี่ยนเกณฑ์ '+pack[package_code]+' แล้ว'))f.amount.value=''};
 renewalForm.onsubmit=async e=>{e.preventDefault();const f=renewalForm.elements;if(await send({action:'issue_renewal',member:f.member.value.trim(),package_code:f.package_code.value,amount_thb:Number(f.amount_thb.value)},'ออกลิงก์ชำระแล้ว')){f.member.value='';f.amount_thb.value=''}};
 load()})();
 </script></body></html>`;

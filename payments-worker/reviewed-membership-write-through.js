@@ -232,7 +232,7 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
 
   const futureExpiry = latestFutureExpiry(exactPackageRows, verifiedAt);
   const timing = privateRenewalTiming(futureExpiry || latestHistoricalExpiry(exactPackageRows), verifiedAt);
-  if ((policy.private_catalog || isPublicRenewalPrice(packageCode, amountThb)) && !ownerApproval && hasExactHistory && timing?.expiry_known
+  if ((policy.private_catalog || isPublicRenewalPrice(packageCode, amountThb, prices)) && !ownerApproval && hasExactHistory && timing?.expiry_known
     && !timing.active && !timing.expired_within_90_days) {
     return review("renewal_expired_over_90_days_review_required", { package_code: packageCode, action: "review_required" });
   }

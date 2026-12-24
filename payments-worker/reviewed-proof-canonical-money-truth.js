@@ -1,6 +1,6 @@
 import { awardBasePointsPhase1 } from "./points-phase1.js";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
-import { SIGNUP_AMOUNT } from "./membership-line-binding.js";
+import { isLineSignupPrice } from "./membership-line-binding.js";
 import { isPublicRenewalPrice } from "../shared/public-renewal.mjs";
 import { acceptedPrices } from "../shared/membership-promotions.mjs";
 import { paymentPrices, paymentRenewalApproval } from "./membership-promotions-read.js";
@@ -39,8 +39,8 @@ export async function commitEmailLessLineRenewalMoneyTruth(env = {}, body = {}) 
     const approvalSession = text(body.session_id || body.renewal_session_id, 180);
     const approval = ownerRenewalApprovalId(approvalSession)
       ? await paymentRenewalApproval(env, { sessionId: approvalSession, memberId: boundMemberId || undefined, packageCode, amountThb }) : null;
-    if (!approval && !expectedPrices?.has(amountThb) && !acceptedPrices(prices, "renewal", packageCode).has(amountThb)
-      && !(boundMemberId && (isPublicRenewalPrice(packageCode, amountThb) || SIGNUP_AMOUNT[packageCode] === amountThb || acceptedPrices(prices, "signup", packageCode).has(amountThb)))) {
+    if (!approval && !(expectedPrices && (expectedPrices.has(amountThb) || acceptedPrices(prices, "renewal", packageCode).has(amountThb)))
+      && !(boundMemberId && (isPublicRenewalPrice(packageCode, amountThb, prices) || isLineSignupPrice(prices, packageCode, amountThb)))) {
       throw httpError(409, "recovery_package_amount_mismatch");
     }
 

@@ -18,14 +18,14 @@ const hmac = async value => {
   return Buffer.from(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value))).toString("hex");
 };
 // Airtable is faked at the network, so the bundled store and entitlement reader both run.
-async function card(code, { spend = 0, on = "true", days = 20 } = {}) {
+async function card(code, { spend = 0, on = "true", days = 20, offers } = {}) {
   const expiry = new Date(Date.now() + days * DAY).toISOString(), calls = [], saved = [];
   const kv = new Map([["liff:session:" + await hmac("session:cookie"), JSON.stringify({ line_user_id: UID, expires_at: Date.now() + 600000,
     member_exists: true, member_id: "mem_1", member_profile: { tier: "Member", membership_status: "active", membership_expires_at: expiry } })]]);
   const env = withSpend({ LIFF_RENEWAL_CARD_ENABLED: "true", LIFF_PUBLIC_RENEWAL_ENABLED: on, LIFF_SESSION_SECRET: secret,
     LIFF_IDENTITY_KV: { async get(k, t) { const v = kv.get(k); return v == null ? null : t === "json" || t?.type === "json" ? JSON.parse(v) : v; },
       async put(k, v) { kv.set(k, v); }, async delete(k) { kv.delete(k); } },
-    PAYMENTS_WORKER: { async fetch(r) { if (r.method === "GET") return new Response("", { status: 404 });
+    PAYMENTS_WORKER: { async fetch(r) { if (r.method === "GET") return offers ? Response.json({ ok: true, items: [], ...offers }) : new Response("", { status: 404 });
       const b = await r.json(); calls.push(b);
       return Response.json({ ok: true, payment_ref: "p1", session_id: b.session_id, customer_payment_url: "https://mmdbkk.com/pay/checkout?t=x", unified_payment_flow: "v1" }); } },
   }, { member_id: "mem_1", eligible_service_spend_365d_thb: spend });
@@ -44,7 +44,7 @@ async function card(code, { spend = 0, on = "true", days = 20 } = {}) {
       ...(body ? { body: JSON.stringify(body) } : {}) }), env, { waitUntil(p) { p?.catch?.(() => {}); }, passThroughOnException() {} });
     return { status: response.status, body: await response.json() };
   };
-  return { expiry, offer: (await go("offer")).body, buy: () => go("purchase", { package_code: code }), calls, saved };
+  return { go, expiry, offer: (await go("offer")).body, buy: () => go("purchase", { package_code: code }), calls, saved };
 }
 
 for (const [code, label, spend, amount] of [["mmd_member", "MMD Member", 4999, 590], ["mmd_member", "MMD Member", 5000, 490], ["elite", "Elite", 0, 4490],
@@ -74,4 +74,20 @@ test("the bundled member page carries the current Public renewal code", () => {
   assert.equal(isPublicRenewalPatched(source), true, "restore the file from origin and run scripts/member-pages-public-renewal-patch.mjs");
   assert.throws(() => applyPublicRenewalPatch(source), /already_applied/);
   assert.throws(() => applyPublicRenewalPatch("// src/liff-renewal-card.js\n"), /missing/);
+});
+
+test("the live page sells at the price and spend rule the owner set", async () => {
+  const set_at = "2026-12-24T00:00:00.000Z";
+  const offers = { prices: [{ audience: "renewal", package_code: "elite", amount_thb: 4690, set_at }, { audience: "renewal_special", package_code: "elite", amount_thb: 3790, set_at },
+    { audience: "signup", package_code: "red_card", amount_thb: 11990, set_at }], spend_rules: [{ package_code: "elite", min_spend_thb: 15000, set_at }] };
+  for (const [spend, amount] of [[14999, 4690], [15000, 3790]]) {
+    const x = await card("elite", { spend, offers });
+    assert.equal(x.offer.amount_thb, amount, JSON.stringify(x.offer));
+    assert.equal((await x.buy()).status, 200);
+    assert.equal(x.calls[0].amount, amount);
+  }
+  const { body } = await (await card("elite", { offers })).go("../public-membership/catalog");
+  assert.deepEqual(body.packages.map(item => item.amount_thb), [690, 4990, 11990]);
+  const damaged = await card("elite", { spend: 20000, offers: { ...offers, spend_rules: [{}] } });
+  assert.equal(damaged.offer.ok, false, "an unreadable rule never becomes a price");
 });
