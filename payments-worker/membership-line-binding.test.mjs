@@ -391,7 +391,9 @@ for (const [name, extra, error] of [
 
 test("a preview request can never record money", async () => {
   const w = world({ pkg: "standard", amount: 1199 });
-  assert.equal((await w.direct({ membership_preview: true })).status, 200);
-  assert.equal((await w.direct({ membership_preview: true, payment_stage: "full" })).status, 400);
+  assert.equal((await w.direct({ membership_preview: true, decision: "preview" })).status, 200);
+  assert.equal((await w.direct({ membership_preview: true })).status, 400, "a look never says approved");
+  assert.equal((await w.direct({ decision: "preview" })).status, 400, "a worker without previews refuses it");
+  assert.equal((await w.direct({ membership_preview: true, decision: "preview", payment_stage: "full", session_id: "sess-1" })).status, 400);
   w.untouched();
 });

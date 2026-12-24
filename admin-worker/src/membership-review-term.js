@@ -17,7 +17,7 @@ export function reviewedTerm(body, approval) {
 
 export async function previewTerm(send, approval) {
   if (approval?.payment_stage !== "membership") return null;
-  const response = await send({ ...approval, membership_preview: true, preview_paid_at: approval.manual_paid_at || undefined, review_reason: "Membership term preview", review_actor: "preview" });
+  const response = await send({ ...approval, decision: "preview", membership_preview: true, preview_paid_at: approval.manual_paid_at || undefined, review_reason: "Membership term preview", review_actor: "preview" });
   const result = await response.json().catch(() => ({}));
   if (!response.ok || result?.ok !== true || !result.membership) throw error(response.status >= 400 && response.status < 600 ? response.status : 502, text(result?.error) || "membership_term_unavailable");
   return result.membership;

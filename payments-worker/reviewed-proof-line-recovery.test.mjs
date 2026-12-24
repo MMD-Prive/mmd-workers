@@ -439,7 +439,7 @@ test("a recovered renewal can be looked at without writes and takes the correcte
       async () => { settled++; return Response.json({ ok: true, payment_ref: PAYMENT_REF, payment_stage: "membership" }); });
     return { status: response.status, body: await response.json(), settled };
   };
-  const seen = await ask({ membership_preview: true });
+  const seen = await ask({ membership_preview: true, decision: "preview" });
   assert.equal(seen.status, 200, JSON.stringify(seen.body));
   assert.equal(seen.body.membership.ready, true, JSON.stringify(seen.body));
   assert.deepEqual([seen.settled, h.writes.length], [0, 0]);

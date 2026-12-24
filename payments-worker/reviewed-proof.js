@@ -83,7 +83,8 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
     if (source === LINE_OFC_SOURCE && (!lineOfcAuthed || paymentStage !== "membership")) {
       throw httpError(403, "line_ofc_membership_settlement_only");
     }
-    if (decision !== "approved") throw httpError(400, "explicit_approved_decision_required");
+    // A preview carries its own decision, so a worker that does not know it refuses instead of approving.
+    if (decision !== (body.membership_preview === true ? "preview" : "approved")) throw httpError(400, "explicit_approved_decision_required");
     if (!proofId) throw httpError(400, "proof_id_required");
     if (!paymentRef) throw httpError(400, "payment_ref_required");
     if (amountThb == null) throw httpError(400, "amount_thb_required");
