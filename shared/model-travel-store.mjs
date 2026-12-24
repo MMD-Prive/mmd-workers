@@ -1,3 +1,4 @@
+import { pairedFirstId } from './paired-job.mjs';
 import { travelEtaFromEvents, travelEtaFromSession } from './model-travel-eta.mjs';
 import { customerSessionLifecycle } from './model-travel-lifecycle.mjs';
 import { notificationDigest } from './payment-notification-outbox.mjs';
@@ -128,7 +129,7 @@ export async function travelBinding(record) {
   const member = Array.isArray(f.member_id) ? f.member_id : f.member_id ? [f.member_id] : [];
   if (!Array.isArray(models) || models.length !== 1 || !/^rec[A-Za-z0-9]+$/.test(models[0]) || member.length > 1) throw travelError('travel_binding_review_required');
   const line = ref(f.line_user_id);
-  if (!/^U[0-9a-f]{32}$/i.test(line) && !member.length) throw travelError('travel_customer_unlinked');
+  if (!/^U[0-9a-f]{32}$/i.test(line) && !member.length && !pairedFirstId(f)) throw travelError('travel_customer_unlinked');
   return notificationDigest(JSON.stringify([record.id, f.session_id, models[0], line, member, f.job_id || '', f.confirmation_revision || '']));
 }
 

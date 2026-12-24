@@ -1,7 +1,7 @@
 import {OWNER_OPS_FIELDS as F} from './job-orchestrator-owner-ops-runtime.js';
 
 // Read-only model projection. Raw transfer references, slips and bank details stay private.
-export async function readModelPayout(env,record,session){
+export async function readModelPayout(env,record,session,money=record){
  const unknown={status:'unconfirmed',verified:false};
  const state=session.normalized_state||session.state;
  if(!['work_finished','separated','under_review','payout_pending','closed'].includes(state))return {status:'not_due',verified:false};
@@ -31,7 +31,9 @@ export async function readModelPayout(env,record,session){
    !text(value(F.session.modelName,'model_name'))||p[F.payout.modelName]!==value(F.session.modelName,'model_name')||
    typeof expected!=='number'||!(expected>0)||p[F.payout.amount]!==expected)return unknown;
   if(p[F.payout.status]==='payout_pending'&&state==='payout_pending')return {status:'pending',verified:false};
-  const paymentRef=text(value(F.session.paymentRef,'payment_ref'));
+  // A second model's payout is linked to the customer's payment on the first row.
+  const paymentRef=text(money.fields?.[F.session.paymentRef]??money.fields?.payment_ref);
+  value(F.session.paymentRef,'payment_ref');
   const completion=text(value(F.session.completion,'completion_review_status'));
   const paidAt=Date.parse(p[F.payout.paidAt]),verifiedAt=Date.parse(p[F.payout.verifiedAt]);
   const ref=/(?:^|;\s*)owner_transfer_ref=([^;]+)/.exec(text(p[F.payout.notes]));

@@ -1,5 +1,6 @@
 import { dispatchPaymentNotification, drainPaymentNotifications, readPaymentNotification } from '../../shared/payment-notification-outbox.mjs';
 import { readTravelSession, travelBinding } from '../../shared/model-travel-store.mjs';
+import { pairedFirstId } from '../../shared/paired-job.mjs';
 import { deliverTravelNotice, travelNoticeIsCurrent, travelNoticeLabels } from '../../shared/model-travel-line.mjs';
 
 const LANE = 'model-travel';
@@ -16,6 +17,8 @@ export async function travelDeliveryStatus(env, record, id) {
 export async function notifyTravelEvent(env, record, id, kind = 'submission') {
   if (!travelNoticeLabels[kind] || !env.PRIVATE_MODEL_MEDIA?.get || !env.PRIVATE_MODEL_MEDIA?.put ||
       (!env.MEMBER_DASHBOARD_CHAT_WORKER?.fetch && !env.LINE_CHANNEL_ACCESS_TOKEN)) return safe(null);
+  // The customer already hears about the trip from the first model's row.
+  if (pairedFirstId(record?.fields)) return { delivered: false, status: 'covered_by_first_model' };
   // Existing MMD customer OA transport; never borrow MODEL or MMS tokens.
   try {
     const binding = await travelBinding(record), sessionId = record.fields.session_id;

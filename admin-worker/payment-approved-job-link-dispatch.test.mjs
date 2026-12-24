@@ -547,3 +547,44 @@ test("Curated full payment after the job does not resend booking confirmations",
   assert.equal(result.dispatched, false);
   assert.equal(result.retry_queued, false);
 });
+
+test("a job with two models sends each model only an own link and lists both for staff", async () => {
+  const NOTE = "fldEcDkF7CH9VixWM", PAIR = "[MMD PAIR v1] ";
+  const first = sessionRecord(), second = { id: "recSecond12345678", fields: {
+    [SESSION_FIELDS.sessionId]: "sess_approved_1_m2",
+    [SESSION_FIELDS.modelName]: "Niko",
+    [SESSION_FIELDS.modelUrl]: "https://www.mmdbkk.com/sigil/confirm/job-model?t=second-secret",
+    [SESSION_FIELDS.canonicalModel]: ["recModel456"],
+    [NOTE]: PAIR + JSON.stringify({ first: { session_id: "sess_approved_1" } }),
+  } };
+  first.fields[NOTE] = PAIR + JSON.stringify({ second: { session_id: "sess_approved_1_m2", model_id: "recModel456", model_name: "Niko" } });
+  const env = envFor(first), base = env.AIRTABLE_HTTP.fetch;
+  env.AIRTABLE_HTTP = { async fetch(request) {
+    const url = decodeURIComponent(request.url);
+    if (url.includes("sess_approved_1_m2")) return Response.json({ records: [second] });
+    if (url.includes("/recModel456")) return Response.json({ id: "recModel456", fields: {
+      fld2ywTFI6MZhX6PV: "U33333333333333333333333333333333", fldLogasesRw5zwyB: "333333333", fldlSR082K0O0wLqY: "verified" } });
+    return base(request);
+  } };
+  const original = globalThis.fetch, calls = [];
+  globalThis.fetch = async (input, init) => {
+    const request = input instanceof Request && !init ? input : new Request(input, init);
+    calls.push({ url: request.url, body: await request.json(), key: request.headers.get("x-line-retry-key") });
+    return Response.json({ ok: true });
+  };
+  try {
+    const result = await dispatchApprovedJobLinks(env, { session_id: "sess_approved_1", payment_stage: "deposit", payment_ref: "pay_approved_1" });
+    assert.equal(result.status, "sent");
+    const line = calls.filter((c) => c.url.includes("api.line.me")), to = (id) => JSON.stringify(calls.filter((c) => c.body.to === id || String(c.body.chat_id) === id));
+    assert.equal(line.length, 3);
+    assert.equal(new Set(line.map((c) => c.key)).size, 3);
+    for (const id of ["U33333333333333333333333333333333", "333333333"]) {
+      assert.match(to(id), /second-secret/);
+      assert.doesNotMatch(to(id), /model-secret|member-secret/);
+    }
+    for (const id of ["U11111111111111111111111111111111", "U22222222222222222222222222222222", "111111111", "222222222"]) assert.doesNotMatch(to(id), /second-secret/);
+    assert.match(to("-1003546439681"), /3 ลิงก์พร้อมใช้/);
+    assert.match(to("-1003546439681"), /Simba \+ Niko/);
+    assert.match(to("-1003546439681"), /second-secret/);
+  } finally { globalThis.fetch = original; }
+});

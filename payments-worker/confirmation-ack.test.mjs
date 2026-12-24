@@ -36,5 +36,5 @@ test("confirmation ack does not mark payment paid", () => {
 
 test("confirmation authorization can be reused by customer change request intake", () => {
   assert.match(source, /export async function authorizeConfirmationRequest\(request, env\)/);
-  assert.match(source, /return \{ claims, session, expectedRole, body \}/);
+  assert.match(source, /return \{ claims, session, expectedRole, body, money \}/);
 });

@@ -15,6 +15,7 @@ import { sessionNeedsCreditRead } from "./double-moment-balance.js";
 import { readVerifiedSessionBalance, shouldResolveCustomerBalance, customerBalanceProjection } from "./verified-session-balance.js";
 import { confirmationWorkLane, customerBillingBreakdown } from "./confirmation-customer-presentation.js";
 import { withPaymentEvidenceLock } from "../shared/canonical-payment-evidence.mjs";
+import { bothModelNames, moneyRecordFor } from "../shared/paired-job.mjs";
 export { formulaValue, httpError };
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
@@ -132,6 +133,11 @@ export async function handleConfirmationDetails(request, env = {}) {
     }
     // The job now belongs to another model: the earlier link shows no job details.
     if (modelLinkReplaced(fields, claims)) {
+      return withCors(request, env, json({ ok: false, error: "confirmation_token_not_active" }, 401));
+    }
+    try { await moneyRecordFor(session, (id) => findSession(env, id), env); }
+    catch (error) {
+      if (error?.message !== "paired_job_changed") throw error;
       return withCors(request, env, json({ ok: false, error: "confirmation_token_not_active" }, 401));
     }
 
@@ -277,6 +283,7 @@ export async function handleConfirmationDetails(request, env = {}) {
       const depositDue = privateThirtyPercentDeposit(fields);
       return withCors(request, env, json({
         ...common,
+        model_name: bothModelNames(fields, common.model_name),
         package_code: text(fields[field(env.AT_SESSIONS__PACKAGE_CODE, "fldp6xNSvxDh5pjR9")], 120),
         payment_ref: activePaymentRef,
         amount_thb: net,

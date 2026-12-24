@@ -214,3 +214,30 @@ test('Captain preview refuses unreadable source without exposing Save or writing
   await flush();h.$('captainAmend').click();await flush();
   assert.equal(h.$('confirm').open,false);assert.equal(h.$('save').disabled,true);assert.match(h.$('message').textContent,/อ่านความสัมพันธ์/);
 });
+
+test('second model: an uncertain save sends the same request again, and the page shows who is missing',async()=>{
+  let saved=false,posts=0;
+  const pair=()=>({ok:true,revision:'pair-revision',blocked:null,confirmed:saved?1:0,waiting_for:saved?['Niko']:['Model A'],second:saved?{session_id:'sess_A_m2',model_id:'niko',model_name:'Niko',payout:6000}:null});
+  const h=harness((url,opts)=>{
+    if(url.includes('history='))return history();
+    if(url.includes('/models?'))return response({ok:true,models:[{id:'niko',name:'Niko'}]});
+    if(url.includes('/edit/second')){
+      if(opts?.method!=='POST')return response(pair());
+      if(++posts===1)throw Error('connection lost');
+      saved=true;return response({ok:true,second_model_name:'Niko',second_payout:6000,model_link:'held'});
+    }
+    return response(fixture());
+  });
+  await flush();
+  assert.equal(h.$('secondBox').hidden,false);assert.equal(h.$('secondRemove').hidden,true);
+  h.$('secondSearch').value='Niko';h.$('secondFind').click();await flush();h.$('secondResults').children[0].click();
+  h.$('secondPayout').value='6000';h.$('secondReason').value='two models';h.$('secondSave').click();
+  assert.equal(h.$('secondDialog').open,true);
+  h.$('secondOk').click();await flush();
+  assert.match(h.$('secondMessage').textContent,/ลองใหม่/);
+  h.$('retry').click();await flush();await flush();
+  const sent=h.calls.filter(c=>c.opts?.method==='POST'&&c.url.includes('/second')).map(c=>c.opts.body);
+  assert.equal(sent.length,2);assert.equal(sent[0],sent[1]);
+  assert.match(h.$('secondStatus').textContent,/1 จาก 2 · รอ Niko/);
+  assert.equal(h.$('secondRemove').hidden,false);
+});

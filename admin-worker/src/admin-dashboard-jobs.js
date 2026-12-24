@@ -5,6 +5,8 @@
 
 import { partnerJobLink, PARTNER_SOURCE_SNAPSHOT_FIELD } from "./partner-job-link.js";
 
+import { isSecondSessionId, pairedFirstId, pairedSecond } from "../../shared/paired-job.mjs";
+
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const DEFAULT_SESSIONS_TABLE_ID = "tblC98mKWbzmPuNzX";
 const CANONICAL_MODEL_LINK_FIELD = "fldrXQAyOMPCvbOaY";
@@ -170,13 +172,19 @@ export function buildJobsPage(records, options = {}) {
 }
 
 export function projectJobs(records, now = new Date(), extrasById = {}) {
-  const items = (Array.isArray(records) ? records : []).map((record) => {
+  const rows = Array.isArray(records) ? records : [];
+  const secondRows = new Map(rows.filter((r) => isSecondSessionId(r?.fields?.session_id)).map((r) => [r.fields.session_id, r]));
+  const cancelled = (fields) => /^cancell?ed$/i.test(choiceName(fields?.["Session Status"]));
+  const ackAt = (record) => extrasById?.[record?.id]?.[JOB_FINANCE_FIELD_IDS.modelAck] ?? record?.fields?.model_ack_at;
+  // A second model who was taken off the job is history, not a job to work on.
+  const items = rows.filter((r) => !(isSecondSessionId(r?.fields?.session_id) && cancelled(r.fields))).map((record) => {
     const fields = record?.fields || {};
     const clientId = canonicalClientId(fields);
     const customerSessionId = String(fields.session_id || "").trim();
     const jobId = firstText(fields.job_id, fields.jobId, fields["Job ID"], fields["Job Ref"], fields.job_ref);
     const sessionId = firstText(fields.session_id, fields.sid, fields["Session ID"], fields.session_ref, jobId, record?.id);
-    const model = firstText(
+    const second = pairedSecond(fields);
+    const firstModel = firstText(
       fields.model_name,
       fields["Assigned Model"],
       fields["Model Name"],
@@ -184,6 +192,10 @@ export function projectJobs(records, now = new Date(), extrasById = {}) {
       fields.assigned_model,
       "ยังไม่ระบุ model",
     );
+    const pairedTo = pairedFirstId(fields);
+    const model = second ? `${firstModel} + ${second.model_name}` : pairedTo ? `${firstModel} (น้องคนที่ 2)` : firstModel;
+    const waiting = second ? [[firstModel, record], [second.model_name, secondRows.get(second.session_id)]].filter(([, row]) => !ackAt(row)).map(([name]) => name) : [];
+    const pairText = second ? `น้องยืนยันแล้ว ${2 - waiting.length} จาก 2${waiting.length ? ` · รอ ${waiting.join(" และ ")}` : ""}` : "";
     const customer = firstText(fields.client_name, fields.member_name, fields.customer_name, fields.name, "ลูกค้า");
     const rawStatus = firstText(fields.session_state, fields.status, fields["Session Status"], fields.job_status, "กำลังดำเนินการ");
     const jobDateSource = firstText(fields.job_date, fields.service_date, fields.date, fields["Job Date"]);
@@ -203,15 +215,18 @@ export function projectJobs(records, now = new Date(), extrasById = {}) {
       session_id: sessionId,
       job_id: jobId,
       client_id: clientId || null,
-      customer_view_href: /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(customerSessionId)
+      customer_view_href: !pairedTo && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(customerSessionId)
         ? `/my-mmd/?session_id=${encodeURIComponent(customerSessionId)}` : null,
       model_name: model,
       model_cover_href: modelRecordId ? `/v1/admin/booking-models/${modelRecordId}/drive-cover` : null,
       end_time_only: endTimeOnly,
       customer_name: customer,
       title: `${model} · ${customer}`,
+      ...(second ? { pair: { confirmed: 2 - waiting.length, total: 2, waiting_for: waiting, second_session_id: second.session_id } } : {}),
+      ...(pairedTo ? { second_model_of: pairedTo } : {}),
       text: compactJoin([
         rawStatus,
+        pairText,
         firstText(fields.service_type, fields.package_code, fields["Session Type"], fields.work_type, ""),
       ], " · "),
       raw_status: rawStatus,
