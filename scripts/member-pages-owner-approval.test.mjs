@@ -105,7 +105,7 @@ const authorized={production_approved:true,approval_ref:'fixture',approved_sha:s
 
 test('approval-only is the explicit safe default; missing or invalid modes never release',()=>{
  assert.match(workflow,/execution_mode:[\s\S]*?type: choice\s+required: true\s+default: approval_boundary_only/);
- assert.deepEqual([...workflowJobs.keys()],['production-approval','approval-boundary-only','release','lv15-release','nightline-release','care-back-november-release','my-mmd-home-release','private-liff-signup-release','my-status-3337-release','cta-3359-release','renewal-bonus-release','job-board-owner-request-release','drive-guard-3864-release','eta-reader-contracts','eta-reader-release','line-urgent-contracts','line-urgent-release','choose-once-release']);
+ assert.deepEqual([...workflowJobs.keys()],['production-approval','approval-boundary-only','release','lv15-release','nightline-release','care-back-november-release','my-mmd-home-release','private-liff-signup-release','my-status-3337-release','cta-3359-release','renewal-bonus-release','job-board-owner-request-release','drive-guard-3864-release','eta-reader-contracts','eta-reader-release','line-urgent-contracts','line-urgent-release','choose-once-release','read-fields-release']);
  for(const execution_mode of [undefined,'','invalid',true,false]) {
    for(const id of workflowJobs.keys()) assert.equal(jobCondition(id)(dispatch,{...authorized,execution_mode}),false);
  }
@@ -189,7 +189,7 @@ test('approval-only execution surface has no write credential, release command, 
  assert.deepEqual([...job.matchAll(/^          ([A-Z_]+):/gm)].map(match=>match[1]),['GH_TOKEN','APPROVAL_REF','APPROVED_SHA']);
  const header=workflow.split('\njobs:')[0];
  assert.doesNotMatch(header,/secrets\.|^env:|: write|id-token/);
- assert.equal((workflow.match(/secrets\./g)||[]).length,18);
+ assert.equal((workflow.match(/secrets\./g)||[]).length,19);
  assert.equal((workflowJobs.get('drive-guard-3864-release').match(/secrets\./g)||[]).length,1);
  assert.ok(workflowJobs.get('release').includes('secrets.CLOUDFLARE_API_TOKEN'));
 });
@@ -369,4 +369,13 @@ test('choose-once mode selects only its own job and never runs on the version be
  for(const change of [{production_approved:false},{approval_ref:''},{approved_sha:'other'},{expected_version:''},{expected_deployment:''},{expected_version:'67c41e7f-c5f5-4990-adec-48cb1575baf7'}]) assert.equal(jobCondition('choose-once-release')(first,{...inputs,...change}),false);
  assert.equal(jobCondition('choose-once-release')({...dispatch,run_attempt:2},inputs),false);
  assert.match(workflowJobs.get('choose-once-release'),/needs: \[production-approval\][\s\S]*environment: member-pages-code-only-owner/);
+});
+
+test('read-fields mode selects only its own job and needs the owner confirmation of the old levels',()=>{
+ const inputs={...authorized,execution_mode:'read-fields',old_levels_confirmed:true};
+ const first={...dispatch,run_attempt:1};
+ assert.deepEqual([...workflowJobs.keys()].filter(id=>jobCondition(id)(first,inputs)),['production-approval','read-fields-release']);
+ for(const change of [{old_levels_confirmed:false},{old_levels_confirmed:undefined},{production_approved:false},{approval_ref:''},{approved_sha:'other'},{expected_version:''},{expected_deployment:''},{expected_version:'67c41e7f-c5f5-4990-adec-48cb1575baf7'}]) assert.equal(jobCondition('read-fields-release')(first,{...inputs,...change}),false);
+ assert.equal(jobCondition('read-fields-release')({...dispatch,run_attempt:2},inputs),false);
+ assert.match(workflowJobs.get('read-fields-release'),/needs: \[production-approval\][\s\S]*environment: member-pages-code-only-owner/);
 });
