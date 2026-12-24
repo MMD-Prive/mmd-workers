@@ -1,6 +1,6 @@
 import { buildCaptainEdit, verifyCaptainEvidence } from './owner-job-edit-captain.js';
 import { applyAdminJobVoid } from './admin-job-void.js';
-import { applySecondModel } from './owner-job-second-model.js';
+import { applySecondModel, assertModelIsFree } from './owner-job-second-model.js';
 import { at, loadJob, revision, buildEdit, buildCustomerExpense, verifyExpensePayments, reply, S, J } from './owner-job-edit.js';
 
 // A per-session durable journal serializes this editor's writes. Other lifecycle
@@ -66,6 +66,8 @@ export class JobEditJournal {
       }else{
         const model=await at(this.env,'models',{id:body.model_id,fields:['fldShiT60bmCxFxRu','fld0maFkh4NHpsPxA','fldRcAE3bL8dKmURH']});
         plan=body.amendment==='captain-zero'?await buildCaptainEdit(this.env,data,body,model,actor,atTime):buildEdit(data,body,model,actor,atTime);
+        // Both models of a job must be free at that time.
+        if(data.second&&!data.session.fields[S.model]?.includes(body.model_id))await assertModelIsFree(this.env,body.model_id,data.session.fields,[body.session_id,data.second.fields[S.id]]);
       }
       journal={hash:bodyHash,body,actor,at:atTime,data,plan};
 
