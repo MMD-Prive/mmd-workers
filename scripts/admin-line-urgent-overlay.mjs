@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { deployedLogin, TWO_MODEL_ENTRIES, TWO_MODEL_HELPERS } from './admin-two-model-overlay.mjs';
 
 // Module -> the functions other modules call.
 export const ENTRIES = Object.freeze({
@@ -91,16 +92,20 @@ export function editLineUrgent(code) {
   return applyEdits(code, EDITS);
 }
 
-export async function buildLineUrgent() {
+export async function buildLineUrgent({ twoModels = false } = {}) {
+  const files = Object.entries({ ...ENTRIES, ...HELPERS }).map(([file, names]) => [`src/${file}.js`, names]);
+  if (twoModels) files.push(...Object.entries(TWO_MODEL_ENTRIES).map(([file, names]) => [`src/${file}.js`, names]), ...Object.entries(TWO_MODEL_HELPERS));
   const result = await build({
     stdin: { resolveDir: fileURLToPath(new URL('../admin-worker/', import.meta.url)), loader: 'js',
-      contents: Object.entries({ ...ENTRIES, ...HELPERS }).map(([file, names]) => `export { ${names.join(', ')} } from './src/${file}.js';`).join('\n') },
+      contents: files.map(([file, names]) => `export { ${names.join(', ')} } from './${file}';`).join('\n') },
+    plugins: twoModels ? [deployedLogin] : [],
     bundle: true, write: false, format: 'iife', globalName: 'lineUrgent', target: 'es2024', keepNames: true, legalComments: 'none',
     external: ['cloudflare:*', 'node:*'], conditions: ['workerd', 'worker', 'browser'], loader: { '.html': 'text', '.txt': 'text' }, logLevel: 'error',
   });
   const code = result.outputFiles[0].text;
   // The deployed login check is newer than the one in main. The block must never carry its own copy.
-  assert.ok(!/readCredentialBoundAdminActor|verifyCredentialBoundAdminToken/.test(code), 'the block must not include a login check');
+  // Two-model jobs need the actor, and get it from the deployed check.
+  assert.ok(!/verifyCredentialBoundAdminToken/.test(code) && !(twoModels ? /function readCredentialBoundAdminActor/ : /readCredentialBoundAdminActor/).test(code), 'the block must not include a login check');
   return code;
 }
 
