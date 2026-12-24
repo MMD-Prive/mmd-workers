@@ -7,6 +7,7 @@ import { ownerRenewalApprovalId } from "../shared/owner-renewal-approval.mjs";
 import { getPublicMembershipPackage } from "../shared/payment-intelligence.mjs";
 import { hasLegacyLiffSignupRenewalAmount, isLiffSignupSessionId, isPrivateLiffSignupPayment } from "../shared/private-liff-signup-payment.mjs";
 import { verifyConfirmToken } from "./index.js";
+import { modelLinkReplaced } from "../shared/model-link-currency.mjs";
 import { stablePaymentRef } from "./unified-payment-proof.js";
 import { confirmationRevision } from "../shared/confirmation-revision.mjs";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
@@ -127,6 +128,10 @@ export async function handleConfirmationDetails(request, env = {}) {
     const finalPaymentRef = await stablePaymentRef(claims.session_id, "final");
     if (sessionPaymentRef && !new Set([text(claims.payment_ref, 200), finalPaymentRef]).has(sessionPaymentRef)) {
       return withCors(request, env, json({ ok: false, error: "confirmation_session_mismatch" }, 409));
+    }
+    // The job now belongs to another model: the earlier link shows no job details.
+    if (modelLinkReplaced(fields, claims)) {
+      return withCors(request, env, json({ ok: false, error: "confirmation_token_not_active" }, 401));
     }
 
     const note = clean(fields[SESSION_FIELDS.note] || fields[SESSION_FIELDS.notes], 8000);
