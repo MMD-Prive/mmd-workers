@@ -22,6 +22,8 @@ on:
       - 'scripts/member-pages-choose-once-*'
       - 'scripts/fixtures/member-pages-choose-once-*'
       - 'scripts/member-pages-read-fields-*'
+      - 'scripts/member-pages-two-model-*'
+      - 'shared/paired-job.mjs'
       - 'scripts/fixtures/member-pages-renewal-bonus-*'
       - 'scripts/fixtures/care-back-november-*'
       - 'scripts/member-pages-owner-approval.test.mjs'
@@ -55,6 +57,8 @@ on:
       - 'scripts/member-pages-choose-once-*'
       - 'scripts/fixtures/member-pages-choose-once-*'
       - 'scripts/member-pages-read-fields-*'
+      - 'scripts/member-pages-two-model-*'
+      - 'shared/paired-job.mjs'
       - 'scripts/fixtures/member-pages-renewal-bonus-*'
       - 'scripts/fixtures/care-back-november-*'
       - 'scripts/member-pages-owner-approval.test.mjs'
@@ -84,7 +88,7 @@ jobs:
       - name: Validate artifact transport, existing approval guards, and exact recovered function behavior
         run: node --experimental-vm-modules --test scripts/care-back-november-policy-release.test.mjs scripts/care-back-november-*-manifest.test.mjs scripts/member-pages-owner-approval.test.mjs scripts/admin-production-approval.test.mjs
       - name: Validate the renewal bonus overlay for the active Member Pages module
-        run: node --test scripts/member-pages-renewal-bonus-release.test.mjs scripts/member-pages-drive-guard-3864.test.mjs scripts/member-pages-choose-once-overlay.test.mjs scripts/member-pages-read-fields-overlay.test.mjs
+        run: node --test scripts/member-pages-renewal-bonus-release.test.mjs scripts/member-pages-drive-guard-3864.test.mjs scripts/member-pages-choose-once-overlay.test.mjs scripts/member-pages-read-fields-overlay.test.mjs scripts/member-pages-two-model-overlay.test.mjs
       - name: Validate canonical payment-time policy and all existing payment paths
         run: node --test shared/membership-promotion-policy.test.mjs payments-worker/reviewed-membership-write-through.test.mjs payments-worker/canonical-web-renewal-settlement.test.mjs payments-worker/reviewed-proof-line-recovery.test.mjs
       - name: Validate scoped Member Pages and Kenji announcement semantics

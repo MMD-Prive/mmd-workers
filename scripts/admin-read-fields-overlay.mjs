@@ -1,10 +1,12 @@
 // Follow-up edits for the deployed admin-worker bundle, after the urgent LINE release:
 //   phase1       the later pages and job rules (#3894 to #3899) and a new urgent-LINE block
+//   two-models   jobs with two models (#3895), see admin-two-model-overlay.mjs
 //   read-fields  names, levels and dates come from their own fields, never from the owner's LINE rename
 // The deployed bundle is not built from main, so these are small edits outside the block that the urgent
 // release added, and the block itself is rebuilt from the approved commit. Pure: never contacts production.
 import assert from 'node:assert/strict';
 import { applyEdits, BLOCK_BEGIN, BLOCK_END, buildLineUrgent, LATER_EDITS } from './admin-line-urgent-overlay.mjs';
+import { editTwoModels, usesTwoModels } from './admin-two-model-overlay.mjs';
 
 // [label, pattern, replacement, number of places (1 when omitted)]
 export const FIELD_EDITS = [
@@ -51,7 +53,7 @@ export const FIELD_EDITS = [
 }`],
 ];
 
-export const STAGES = Object.freeze({ phase1: LATER_EDITS, 'read-fields': FIELD_EDITS });
+export const STAGES = Object.freeze({ phase1: LATER_EDITS, 'two-models': [], 'read-fields': FIELD_EDITS });
 
 export function splitBlock(code) {
   const start = code.indexOf(BLOCK_BEGIN), end = code.indexOf(BLOCK_END);
@@ -63,6 +65,7 @@ export const outside = code => { const { before, after } = splitBlock(code); ret
 
 export function editStage(stage, text) {
   assert.ok(Object.hasOwn(STAGES, stage), 'unknown stage');
+  if (stage === 'two-models') return editTwoModels(text, applyEdits);
   const out = applyEdits(text, STAGES[stage]);
   // The importer still stores the raw rename it was given, as a draft.
   if (stage === 'read-fields') {
@@ -76,5 +79,5 @@ export async function overlayStage(stage, code) {
   const { before, after } = splitBlock(code);
   const text = editStage(stage, before + after), end = text.lastIndexOf('\nexport {\n');
   assert.ok(end > 0, 'expected the export list');
-  return text.slice(0, end + 1) + BLOCK_BEGIN + await buildLineUrgent() + BLOCK_END + text.slice(end + 1);
+  return text.slice(0, end + 1) + BLOCK_BEGIN + await buildLineUrgent({ twoModels: usesTwoModels(text) }) + BLOCK_END + text.slice(end + 1);
 }

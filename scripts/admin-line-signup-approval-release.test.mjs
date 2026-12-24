@@ -14,6 +14,7 @@ import { approve, checkApproval, checkCandidate } from './admin-line-signup-appr
 import { TARGET, main } from './admin-line-signup-approval-release.mjs';
 import { editStage, outside, splitBlock } from './admin-read-fields-overlay.mjs';
 import { buildStage } from './admin-read-fields-release.mjs';
+import { TWO_MODEL_ENTRIES, usesTwoModels } from './admin-two-model-overlay.mjs';
 import { handlePaymentReviewRequest } from '../admin-worker/src/payment-review-runtime.js';
 
 // Newest admin source before the active version, bundled the way it is deployed.
@@ -146,4 +147,21 @@ test('the read-fields stage keeps every approval and stops reading the LINE rena
   await assert.rejects(buildStage('read-fields', urgent), /reviewed on/);
   assert.throws(() => editStage('read-fields', outside(candidate)), /unexpected number of places/);
   assert.throws(() => splitBlock(live), /release the urgent LINE work first/);
+});
+
+test('the two-models stage moves the job entry points, asks the deployed login check, and works before or after read-fields', async () => {
+  const urgent = await overlayLineUrgent(overlayOwnerOffers(overlayElite(overlayMmdMember(overlay(live)))));
+  const pinned = { from: digest(outside(urgent)) };
+  const paired = await buildStage('two-models', urgent, pinned); // runs all three fixture checks
+  assert.equal(usesTwoModels(urgent), false);
+  for (const name of Object.values(TWO_MODEL_ENTRIES).flat()) assert.equal(outside(paired).split(`return lineUrgent.${name}(...arguments);`).length, 2, name);
+  assert.equal(outside(paired).split('function deployedAdminLogin(').length, 2);
+  assert.doesNotMatch(paired.slice(paired.indexOf('// urgent LINE work: begin')), /verifyCredentialBoundAdminToken|function readCredentialBoundAdminActor/);
+  await assert.rejects(buildStage('two-models', paired, pinned), /reviewed on/);
+  await assert.rejects(buildStage('two-models', paired, pinned, digest(paired)), /already present/);
+  const fields = await buildStage('read-fields', urgent, pinned);
+  await assert.rejects(buildStage('two-models', fields, pinned), /reviewed on/);
+  const [one, two] = [await buildStage('two-models', fields, pinned, digest(fields)), await buildStage('read-fields', paired, pinned, digest(paired))];
+  assert.equal(digest(one), digest(two), 'the order does not matter');
+  await assert.rejects(buildStage('phase1', paired, pinned, digest(paired)), /reviewed on/);
 });

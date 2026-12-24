@@ -4,8 +4,9 @@ import test from 'node:test';
 import { soloReviewer } from './admin-production-approval.mjs';
 import { CANDIDATE_SHA256 as CHOOSE_ONCE_SHA256 } from './member-pages-choose-once-overlay.mjs';
 import { BASE_DEPLOYMENT, BASE_VERSION } from './member-pages-line-urgent-release.mjs';
-import { applyReadFields, buildPart, EDITS, PARTS } from './member-pages-read-fields-overlay.mjs';
+import { AFTER_TWO_MODELS, applyReadFields, buildPart, EDITS, PARTS } from './member-pages-read-fields-overlay.mjs';
 import { main } from './member-pages-read-fields-release.mjs';
+import { PARTS as TWO_MODEL_PARTS } from './member-pages-two-model-overlay.mjs';
 
 // The functions of the active version that the edits touch, reviewed 2026-12-24.
 const live = JSON.parse(readFileSync(new URL('./fixtures/member-pages-read-fields-live-20261224.json', import.meta.url), 'utf8'));
@@ -72,4 +73,12 @@ test('runs only after the choose-once release and the owner confirmation', async
   await assert.rejects(main([]));
   await assert.rejects(main(['--execute-approved'], env), /owner must confirm/);
   await assert.rejects(main(['--execute-approved'], { ...env, OLD_LEVELS_CONFIRMED: 'true' }), /release the choose-once pages first/);
+});
+
+test('both orders with the two-models release end in the same bytes', () => {
+  assert.deepEqual(Object.keys(AFTER_TWO_MODELS), Object.keys(PARTS).filter(name => TWO_MODEL_PARTS[name]));
+  for (const [name, after] of Object.entries(AFTER_TWO_MODELS)) {
+    const [first, second] = TWO_MODEL_PARTS[name].known;
+    assert.deepEqual([first.live, first.candidate, second.live, second.candidate], [PARTS[name].live, after.live, PARTS[name].candidate, after.candidate]);
+  }
 });

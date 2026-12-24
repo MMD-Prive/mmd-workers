@@ -16,6 +16,11 @@ export const PARTS = Object.freeze({
   'member-pages-worker/src/member-history-recovery.js': { live: 'eaa2d07244823017bc375878601a4322665d54111e0526857160a334bb14994d', candidate: '6b82f283f882b32dce9e9f7ffedb0c55c6208e240807c48f708167c006c7cdc5' },
   'shared/my-mmd-fast-trust-source.mjs': { live: '46c7eeec32f0b629150bf69819d2d50f6f188d90fa053f3ffbd60508c1442608', candidate: 'c38de8ddaa83e81372dcfb87727ebf387df27e7cb669899c258a68b6bf3cc79c' },
 });
+// The same, when the two-models release (member-pages-two-model-overlay.mjs) ran first.
+export const AFTER_TWO_MODELS = Object.freeze({
+  'model-console-live-entrypoint.js': { live: '82dae3d72c70de9dad7aae86cd56c9c20ced08f71c23ff8d33b9db37a50d24f2', candidate: 'cc42d62605e21c120ba9bcc8a8b47ece0f988d20a4ce1371d9c3b3b2f8486342' },
+  'member-reads-3522.mjs': { live: '579be3a0235b6a64842f40f0fa4afab95ba7bf826cc203aa79b98911be7828e9', candidate: '1aad115a93f3d187534c915e9ed7362ddb15357451e183594ee344c4d98a6698' },
+});
 const NAMES = Object.keys(PARTS);
 
 // [label, text or pattern, replacement, places in each part above]
@@ -77,8 +82,9 @@ export function applyReadFields(source, name) {
 }
 
 export function buildPart(name, bytes) {
-  assert.equal(sha256(bytes), PARTS[name].live, 'active ' + name + ' changed');
+  const known = [PARTS[name], AFTER_TWO_MODELS[name]].find(row => row?.live === sha256(bytes));
+  assert.ok(known, 'active ' + name + ' changed');
   const candidate = Buffer.from(applyReadFields(Buffer.from(bytes).toString('utf8'), name));
-  assert.equal(sha256(candidate), PARTS[name].candidate, 'reviewed candidate drift in ' + name);
+  assert.equal(sha256(candidate), known.candidate, 'reviewed candidate drift in ' + name);
   return candidate;
 }
