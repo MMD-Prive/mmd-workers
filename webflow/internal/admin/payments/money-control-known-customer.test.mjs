@@ -39,3 +39,11 @@ test("other errors never offer the override", async () => {
   const x = await press("approve", [true], [{ status: 409, body: { ok: false, error: "protected_membership_manual_review_required" } }]);
   assert.equal(x.sent.length, 1); assert.equal(x.asked.length, 1); assert.match(x.toasts.at(-1), /protected_membership/);
 });
+
+test("transferred after the price ended: the reviewer decides, and an earlier confirmation is kept", async () => {
+  const ENDED = { status: 409, body: { ok: false, error: "membership_price_ended_review_required" } };
+  const kept = await press("approve", [true, false], [ENDED]);
+  assert.equal(kept.sent.length, 1); assert.match(kept.asked[1], /ราคานี้หมดแล้ว/); assert.match(kept.toasts.at(-1), /รอติดต่อลูกค้า/);
+  const both = await press("approve", [true, true, true], [STOP, ENDED, DONE]);
+  assert.deepEqual(both.sent[2], { ...both.sent[0], ended_price_checked: true, known_customer_checked: true });
+});
