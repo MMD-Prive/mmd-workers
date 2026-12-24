@@ -5,7 +5,7 @@ import { addBangkokCalendarYears, applyMembershipPromotion, isProtectedPrivateMe
 import { withheldRule } from "../shared/care-back-one-plus-one.mjs";
 import { careBackPromotion } from "../shared/care-back-premium-90.mjs";
 import { constantTimeEqual, formulaValue, httpError } from "./lib/payment-primitives.js";
-import { acceptedPrices } from "../shared/membership-promotions.mjs";
+import { acceptedPrices, paidAtEndedPrice } from "../shared/membership-promotions.mjs";
 import { paymentPrices, paymentPromotions, paymentRenewalApproval } from "./membership-promotions-read.js";
 import { ownerRenewalApprovalId } from "../shared/owner-renewal-approval.mjs";
 import { PUBLIC_MEMBERSHIP_CATALOG } from "../shared/payment-intelligence.mjs";
@@ -132,7 +132,14 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
       && !Number.isFinite(Date.parse(text(fields.paid_at || fields["Payment Date"], 80)))) throw httpError(409, "payment_proof_datetime_missing");
 
     // Read before any money is recorded, so an unreadable schedule leaves the slip in the queue.
-    if (paymentStage === "membership" && ["mmd_member", "standard", "premium"].includes(packageCode)) await paymentPromotions(env);
+    if (paymentStage === "membership" && ["mmd_member", "standard", "premium"].includes(packageCode)) {
+      await paymentPromotions(env);
+      // Transferred after this price ended: a reviewer has to say so before the money is recorded.
+      // An owner link sells the amount the owner approved, so the price list does not end it.
+      if (body.ended_price_checked !== true && !ownerRenewalApprovalId(renewalSessionId) && !ownerRenewalApprovalId(sessionId) && paidAtEndedPrice(await paymentPrices(env), packageCode, amountThb, fields.paid_at || fields["Payment Date"])) {
+        throw httpError(409, "membership_price_ended_review_required");
+      }
+    }
 
     let recovery = null;
     if (emailLessRecovery) {

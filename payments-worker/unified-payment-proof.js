@@ -10,6 +10,9 @@ import { dispatchPaymentNotification, drainPaymentNotifications } from "../share
 import { formulaValue } from "./lib/payment-primitives.js";
 import { webProofTelegramCaption, proofDocumentDisplayName, paymentProductOpsDetails } from "./proof-notification-caption.mjs";
 import { syncLiffProofProjection } from "./liff-proof-projection.mjs";
+import { priceHasEnded } from "../shared/membership-promotions.mjs";
+import { ownerRenewalApprovalId } from "../shared/owner-renewal-approval.mjs";
+import { paymentPrices } from "./membership-promotions-read.js";
 import { readOriginalCheckoutFinalPayment, readOriginalCheckoutFullPayment } from "./confirmation-details.js";
 import { withCanonicalProofRequest } from "./index.with-slip-evidence.js";
 
@@ -292,6 +295,11 @@ export async function findProofsForUpload(env, paymentRef) {
   const data = await airtableFetch(env, url.toString(), { method: "GET", redirect: "manual" });
   if (data.offset || !Array.isArray(data.records)) throw Object.assign(new Error("payment_proof_candidates_incomplete"), { status: 503 });
   return data.records;
+}
+
+// Used by enrichUnifiedConfirmVerify; without it that step failed silently and the page got no amount or status.
+async function findProof(env, paymentRef) {
+  return findFirstByFields(env, airtableTable(env, "proofs"), ["payment_ref"], paymentRef);
 }
 
 async function findSession(env, sessionId) {
@@ -1045,6 +1053,7 @@ export async function enrichUnifiedConfirmVerify(request, env, downstream) {
     if (!payment) return response;
     const snapshot = paymentSnapshot(payment);
     const status = unifiedStatus(payment, proof);
+    const prices = snapshot.payment_stage === "membership" ? await paymentPrices(env) : [];
     const notes = firstValue(paymentFields(payment), ["Notes", "notes", "fldjsZIKoJPawlb2u"]);
     if (status !== "paid"
       && snapshot.session_id === clean(claims.session_id, 220)
@@ -1057,6 +1066,14 @@ export async function enrichUnifiedConfirmVerify(request, env, downstream) {
       const headers = new Headers(response.headers);
       headers.delete("content-length");
       return json({ ok: false, error: "liff_signup_legacy_amount_requires_review", authority: "payments-worker" }, 409, Object.fromEntries(headers));
+    }
+    // The public checkout page shows this message and nothing to pay. A bill that already has a slip stays open.
+    if (!proof && status !== "paid" && snapshot.payment_stage === "membership" && !ownerRenewalApprovalId(snapshot.session_id) && snapshot.session_id === clean(claims.session_id, 220)
+      && ["signup", "renewal"].some(audience => priceHasEnded(prices, audience, snapshot.package_code, snapshot.amount_thb))) {
+      const headers = new Headers(response.headers);
+      headers.delete("content-length");
+      return json({ ok: false, error: "membership_price_ended", message: "ราคาของบิลนี้หมดเขตแล้ว กรุณากลับไปเปิดบิลใหม่เพื่อรับราคาปัจจุบันครับ หากโอนแล้วไม่ต้องโอนซ้ำ ให้ส่งสลิปทาง LINE ครับ",
+        authority: "payments-worker" }, 409, Object.fromEntries(headers));
     }
     const verificationStatus = status === "paid" ? "verified" : status;
     return rebuildJson(response, {

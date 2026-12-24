@@ -134,6 +134,22 @@ export function acceptedPrices(prices, audience, code) {
   const first = builtInPrice(audience, code);
   return new Set(first === undefined ? [] : [first, ...(prices || []).filter(row => row.audience === audience && row.package_code === code).map(row => row.amount_thb)]);
 }
+// An unpaid order is only for sale at the price in force now: a saved link must not keep selling a price
+// that ended. False for amounts the price list never knew (Elite, Red Card, older renewal prices).
+export function priceHasEnded(prices, audience, code, amount) {
+  return acceptedPrices(prices, audience, code).has(amount) && currentPrice(prices, audience, code) !== amount;
+}
+// Was this transfer below every price in force on the Bangkok day it was made? A reviewed slip may keep
+// only the date, so the whole day counts. Paying more than the price in force is never held.
+export function paidAtEndedPrice(prices, code, amount, paidAt) {
+  const paid = Date.parse(String(paidAt || ""));
+  const audience = PROMOTION_LANES.audience.find(lane => acceptedPrices(prices, lane, code).has(amount));
+  if (!audience || !Number.isFinite(paid)) return false;
+  const from = dayStart(bangkokDay(paid)), rows = (prices || []).filter(row => row.audience === audience && row.package_code === code);
+  const inForce = [currentPrice(rows.filter(row => time(row.set_at) <= from), audience, code),
+    ...rows.filter(row => time(row.set_at) > from && time(row.set_at) < from + DAY).map(row => row.amount_thb)];
+  return amount < Math.min(...inForce);
+}
 // What an amount means when only the owner's price list knows it.
 export function priceMeaning(prices, amount) {
   return (prices || []).find(row => row.amount_thb === amount);
