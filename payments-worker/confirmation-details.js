@@ -435,7 +435,8 @@ export async function readConfirmationPaymentEvidence(env, claims) {
 async function membershipOrderDetails(env, claims) {
   const sid = claims.session_id;
   const publicOrder = /^publicmem_(mmd_member|elite)_[a-f0-9]{24}$/.exec(sid);
-  if (!publicOrder && !isLiffSignupSessionId(sid)) return null;
+  const renewal = /^liffrenew_(standard|premium)_[a-f0-9]{24}$/.exec(sid)?.[1];
+  if (!publicOrder && !renewal && !isLiffSignupSessionId(sid)) return null;
   if (claims.payment_ref !== await stablePaymentRef(sid, "membership")) return null;
   const order = await findPayment(env, claims.payment_ref, sid);
   if (!order) return null;
@@ -448,6 +449,11 @@ async function membershipOrderDetails(env, claims) {
   if (publicOrder) {
     if (publicOrder[1] !== packageCode || notes !== "source=public_membership;official_verify_required=true") return null;
     expected = publicOrder[1] === "mmd_member" ? acceptedPrices(await paymentPrices(env), "signup", packageCode) : new Set([getPublicMembershipPackage(packageCode)?.amount_thb]);
+  } else if (renewal) {
+    // The renewal card sells at the renewal price, or at the signup price when its own note says so.
+    const rule = /^source=line_liff;intent=renew;requested_stage=renewal;renewal_price_rule=([a-z0-9_]+)(?:;|$)/.exec(notes)?.[1];
+    if (renewal !== packageCode || !rule) return null;
+    expected = acceptedPrices(await paymentPrices(env), rule === `signup_terms_${renewal}` ? "signup" : "renewal", packageCode);
   } else {
     if (!isPrivateLiffSignupPayment({sessionId: sid, stage, packageCode, notes})) return null;
     expected = acceptedPrices(await paymentPrices(env), "signup", packageCode);
@@ -457,9 +463,11 @@ async function membershipOrderDetails(env, claims) {
   const proof = await findProofEvidence(env, claims.payment_ref);
   const payment = customerPaymentDisplay({paymentRecord: order, proofRecord: proof,
     customerAmountDue: amount, claimedPaymentType: stage, paymentRef: claims.payment_ref});
-  payment.accepting_payment = text(fields[PAYMENT_FIELDS.paymentStatus], 80).toLowerCase() === "pending"
-    && text(fields[PAYMENT_FIELDS.intentStatus], 80).toLowerCase() === "pending confirmation"
-    && text(fields[PAYMENT_FIELDS.verificationStatus], 80).toLowerCase() === "pending_review"
+  // A renewal order is saved with these states blank, so that opening it again never resets a paid one.
+  const open = (name, value) => { const state = text(fields[name], 80).toLowerCase(); return state === value || Boolean(renewal) && !state; };
+  payment.accepting_payment = open(PAYMENT_FIELDS.paymentStatus, "pending")
+    && open(PAYMENT_FIELDS.intentStatus, "pending confirmation")
+    && open(PAYMENT_FIELDS.verificationStatus, "pending_review")
     && !proof && !payment.proof_received && !payment.verified;
   return {ok: true, authority: "payments-worker", schema: "confirmation_details_v1", role: "customer",
     session_id: sid, payment_ref: claims.payment_ref, package_code: packageCode, payment_type: stage,
