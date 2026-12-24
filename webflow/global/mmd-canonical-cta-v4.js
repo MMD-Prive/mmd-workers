@@ -297,7 +297,7 @@
       if (root) {
         setLinks('a[href^="/sigil/member/dashboard"]', DASHBOARD, root);
         patchCareBackTier(root, "standard", "1 YEAR", "CARE BACK · สมัครใหม่ถึง 31 ธ.ค. 69 +180 วัน · ต่ออายุ +180 วัน");
-        patchCareBackTier(root, "premium", "2 YEARS", "CARE BACK · Premium +90 วัน · ต่ออายุ +1 ปีตามเงื่อนไข");
+        patchCareBackTier(root, "premium", "2 YEARS", "CARE BACK ถึง 31 ธ.ค. 69 · สมัครใหม่ +180 วัน · ต่ออายุ +90 วัน และ +1 ปีตามเงื่อนไข");
       }
     }
 
