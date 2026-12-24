@@ -14,10 +14,10 @@ const TRAVEL = [/ && !member\.length\)( throw travelError\d*\(["']travel_custome
 export const PARTS = Object.freeze({
   'model-console-live-entrypoint.js': { places: [2, 2, 2], known: [
     { live: '722cd6e6f35a9c337e14f7cab81f0923fe84f53265ca90c6bced3219261490fc', candidate: '82dae3d72c70de9dad7aae86cd56c9c20ced08f71c23ff8d33b9db37a50d24f2' },
-    { live: '4af6968fab2a153fd7189b7fc8bf96466b3c34abc19ffa2ebb3aac9afa351e80', candidate: 'cc42d62605e21c120ba9bcc8a8b47ece0f988d20a4ce1371d9c3b3b2f8486342' }] },
+    { live: '19b57dcfc47d68b44173fa98b8127b9950a01811d3c39966daf7778a021e5a3f', candidate: 'b98e3889f2628813550689dc6018ebdc415a894b4d1a9bf0eddbe3378f2e25d2' }] },
   'member-reads-3522.mjs': { places: [1, 1, 1], known: [
     { live: '2ea54058c60ac1ff1bb0447fc47d26f1aa367b3d22fb638890eba2ab63aada86', candidate: '579be3a0235b6a64842f40f0fa4afab95ba7bf826cc203aa79b98911be7828e9' },
-    { live: '2be939ed9009ecb9134a3488399ba14b38c42175a34dc7aea6194892c37f0d2d', candidate: '1aad115a93f3d187534c915e9ed7362ddb15357451e183594ee344c4d98a6698' }] },
+    { live: '1e32d9c537835b1b0d644b3dabf1e98fae0b2c71b1c5c492c8233e0e6fd22f8d', candidate: 'a097d76cd30fa614952d3b4ceaf8c7ccb864eb28e7bf9f55145b60d65a719616' }] },
   'member-pages-worker/src/member-app-client-history.js': { places: [1, 0, 0], known: [
     { live: '9847ab011fbb3ad8c325217f7a7e9c50fc208ccc5e40600f131851a8f1d67047', candidate: '68b69a44fb0ec1344c66ba13d9fa23b3f02e71f21410cea854061854fa787879' }] },
   'member-pages-worker/src/member-app-session.js': { places: [0, 1, 0], known: [

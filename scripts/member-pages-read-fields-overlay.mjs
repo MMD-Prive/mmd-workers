@@ -2,14 +2,15 @@
 // Same behaviour as the source change in this branch, made as small edits because the deployed module is
 // not built from main and holds several older copies of the same code.
 // The rows themselves are still read: they say which customer a LINE account belongs to.
+// Kenji's two functions keep the rename until the customer data is complete; see KENJI below.
 import assert from 'node:assert/strict';
 import { sha256 } from './care-back-november-policy-release.mjs';
 
 // Reviewed 2026-12-24: every part of the active version that reads the rename, before and after.
 // Several member pages are served by member-reads-3522.mjs, so changing the main module alone is not enough.
 export const PARTS = Object.freeze({
-  'model-console-live-entrypoint.js': { live: '722cd6e6f35a9c337e14f7cab81f0923fe84f53265ca90c6bced3219261490fc', candidate: '4af6968fab2a153fd7189b7fc8bf96466b3c34abc19ffa2ebb3aac9afa351e80' },
-  'member-reads-3522.mjs': { live: '2ea54058c60ac1ff1bb0447fc47d26f1aa367b3d22fb638890eba2ab63aada86', candidate: '2be939ed9009ecb9134a3488399ba14b38c42175a34dc7aea6194892c37f0d2d' },
+  'model-console-live-entrypoint.js': { live: '722cd6e6f35a9c337e14f7cab81f0923fe84f53265ca90c6bced3219261490fc', candidate: '19b57dcfc47d68b44173fa98b8127b9950a01811d3c39966daf7778a021e5a3f' },
+  'member-reads-3522.mjs': { live: '2ea54058c60ac1ff1bb0447fc47d26f1aa367b3d22fb638890eba2ab63aada86', candidate: '1e32d9c537835b1b0d644b3dabf1e98fae0b2c71b1c5c492c8233e0e6fd22f8d' },
   'member-flush-discovery.mjs': { live: 'cacaacbf5a0e9bd54e38bda92fb0919b75d11dd7f514f302583f49192cf46cf7', candidate: '1356d8c585a7de40cdce03d6d0a3dabad916dc1f340605cc7b743c2e42c5325e' },
   'member-pages-worker/src/member-email-recovery.js': { live: '8e96da461a0c46bebfad61ef795b11affca387079c172c07505ae8b3364bf5db', candidate: 'a726f2d89999d8c0cced0f3877903e54c39b9b2a949d00830c1aef4d271e248d' },
   'member-pages-worker/src/member-app-api-runtime.js': { live: '39dc2149a29d3be675e8cd0526391f12861999a71f26e80bbbfa2c3e3ae83c22', candidate: '5222590fcbb8c9e0524fd97d9ed741110a731bc982f08016c1557727135e3926' },
@@ -18,8 +19,8 @@ export const PARTS = Object.freeze({
 });
 // The same, when the two-models release (member-pages-two-model-overlay.mjs) ran first.
 export const AFTER_TWO_MODELS = Object.freeze({
-  'model-console-live-entrypoint.js': { live: '82dae3d72c70de9dad7aae86cd56c9c20ced08f71c23ff8d33b9db37a50d24f2', candidate: 'cc42d62605e21c120ba9bcc8a8b47ece0f988d20a4ce1371d9c3b3b2f8486342' },
-  'member-reads-3522.mjs': { live: '579be3a0235b6a64842f40f0fa4afab95ba7bf826cc203aa79b98911be7828e9', candidate: '1aad115a93f3d187534c915e9ed7362ddb15357451e183594ee344c4d98a6698' },
+  'model-console-live-entrypoint.js': { live: '82dae3d72c70de9dad7aae86cd56c9c20ced08f71c23ff8d33b9db37a50d24f2', candidate: 'b98e3889f2628813550689dc6018ebdc415a894b4d1a9bf0eddbe3378f2e25d2' },
+  'member-reads-3522.mjs': { live: '579be3a0235b6a64842f40f0fa4afab95ba7bf826cc203aa79b98911be7828e9', candidate: 'a097d76cd30fa614952d3b4ceaf8c7ccb864eb28e7bf9f55145b60d65a719616' },
 });
 const NAMES = Object.keys(PARTS);
 
@@ -56,17 +57,11 @@ export const EDITS = [
   ['booking, current rows', / \|\| clean\d*\(f\["Current LINE Rename"\]\) !== \[\.\.\.names\]\[0\]/g, '', [1, 1, 0, 0, 0, 0, 0]],
   ['booking, old rows', / \|\| clean\d*\(f\.line_renamed_name\) && clean\d*\(f\.line_renamed_name\) !== \[\.\.\.names\]\[0\]/g, '', [1, 1, 0, 0, 0, 0, 0]],
   ['booking, source row', / && clean\d*\(source\.fields\?\.line_renamed_name\) === \[\.\.\.names\]\[0\]/g, '', [1, 1, 0, 0, 0, 0, 0]],
-  // Kenji: a known customer, never a level or a date read from the name.
-  ['kenji, row check', ' && typeof f2["Current LINE Rename"] === "string" && f2["Current LINE Rename"].trim()', '', [1, 1, 0, 0, 0, 0, 0]],
-  ['kenji, evidence', /  const f = rows\[0\]\.fields, start = parsePerRenameStartDate\([\s\S]*?\n  const nonExpiring = level === "svip" && !fact;\n/g,
-    `  const f = rows[0].fields, fact = ACCOUNT_FACTS[lineUserId], start = fact?.start_date || null;
-  const level = "unknown", conflict = "", nonExpiring = false;
-  const expiry = fact?.expiry_date || (fact?.years ? membershipExpiryFromStart(start, fact.years) : "");
-  const provenance = expiry ? fact.source : "";
-`, [1, 1, 0, 0, 0, 0, 0]],
-  ['kenji, offer', /,\n    \.\.\.accountEvidenceMatches && [^\n]*\n/g, '\n', [1, 1, 0, 0, 0, 0, 0]],
-  ['kenji, fields', '"LINE User ID", "Current LINE Rename", "Source Hash"', '"LINE User ID", "Source Hash"', [1, 1, 0, 0, 0, 0, 0]],
 ];
+
+// Left exactly as they are; nothing else in a part may read the rename.
+const KENJI = /^(?:async )?function (?:projectOwnerMembershipContext|readKenjiOwnerMembershipContext)\([\s\S]*?\n\}$/gm;
+export const withoutKenji = code => code.replace(KENJI, '');
 
 export function applyReadFields(source, name) {
   const part = NAMES.indexOf(name);
@@ -77,7 +72,7 @@ export function applyReadFields(source, name) {
     assert.equal(found, places[part], 'unexpected number of places in ' + name + ' for: ' + label);
     out = typeof find === 'string' ? out.replaceAll(find, () => replacement) : out.replace(find, replacement);
   }
-  assert.ok(!/Current LINE Rename|line_renamed_name/.test(out), name + ' still reads the rename');
+  assert.ok(!/Current LINE Rename|line_renamed_name/.test(withoutKenji(out)), name + ' still reads the rename');
   return out;
 }
 

@@ -4,7 +4,7 @@ import test from 'node:test';
 import { soloReviewer } from './admin-production-approval.mjs';
 import { CANDIDATE_SHA256 as CHOOSE_ONCE_SHA256 } from './member-pages-choose-once-overlay.mjs';
 import { BASE_DEPLOYMENT, BASE_VERSION } from './member-pages-line-urgent-release.mjs';
-import { AFTER_TWO_MODELS, applyReadFields, buildPart, EDITS, PARTS } from './member-pages-read-fields-overlay.mjs';
+import { AFTER_TWO_MODELS, applyReadFields, buildPart, EDITS, PARTS, withoutKenji } from './member-pages-read-fields-overlay.mjs';
 import { main } from './member-pages-read-fields-release.mjs';
 import { PARTS as TWO_MODEL_PARTS } from './member-pages-two-model-overlay.mjs';
 
@@ -14,12 +14,12 @@ const MAIN = 'model-console-live-entrypoint.js', READS = 'member-reads-3522.mjs'
 const text = name => live[name].join('\n');
 const pick = (code, name) => { const found = code.match(new RegExp(`^(?:async )?function ${name}\\([\\s\\S]*?\\n\\}$`, 'm')); assert.ok(found, name); return found[0]; };
 
-test('every part that reads the rename is edited, and nothing reads it afterwards', () => {
+test('every part that reads the rename is edited, and only Kenji reads it afterwards', () => {
   assert.deepEqual(Object.keys(live), Object.keys(PARTS));
   for (const [, , , places] of EDITS) assert.equal(places.length, Object.keys(PARTS).length);
   for (const name of Object.keys(PARTS)) {
     assert.match(text(name), /Current LINE Rename|line_renamed_name/);
-    assert.doesNotMatch(applyReadFields(text(name), name), /Current LINE Rename|line_renamed_name/);
+    assert.doesNotMatch(withoutKenji(applyReadFields(text(name), name)), /Current LINE Rename|line_renamed_name/);
     assert.throws(() => applyReadFields(applyReadFields(text(name), name), name), /unexpected number of places/);
     assert.throws(() => buildPart(name, Buffer.from('other')), /changed/);
   }
@@ -51,15 +51,13 @@ test('no right is built from the name', async () => {
     assert.equal(await new Function(pick(applyReadFields(text(part), part), 'buildFastTrustEntitlement') + ';return buildFastTrustEntitlement;')()({}, 'U1', () => assert.fail('no read')), null);
 });
 
-test('Kenji knows the customer but takes no level or date from the name', () => {
-  const uid = 'U' + 'a'.repeat(32), other = 'U' + 'b'.repeat(32);
-  const staging = id => [{ id: 's', fields: { 'LINE User ID': id, 'Import ID': 'line_ofc_per_rename_v1_' + id.toLowerCase(), 'Source Hash': 'a'.repeat(64), 'Canonical Client': ['c'], 'Imported At': '2026-01-01', 'Current LINE Rename': 'โก้ 15 ธค 69 SVIP' } }];
+test('Kenji is left exactly as it is for now', () => {
   for (const part of [MAIN, READS]) {
-    const project = new Function('OWNER_MEMBERSHIP_AUTHORITY', 'ACCOUNT_FACTS', 'membershipExpiryFromStart', pick(applyReadFields(text(part), part), 'projectOwnerMembershipContext') + ';return projectOwnerMembershipContext;')('owner', { [other]: { expiry_date: '2028-01-02', source: 'owner_confirmed' } }, () => assert.fail('no years here'));
-    const read = id => project({ lineUserId: id, clients: [{ id: 'c', fields: { line_user_id: id } }], staging: staging(id), now: Date.parse('2026-12-24') });
-    const plain = read(uid);
-    assert.deepEqual([plain.membership_known, plain.level, plain.expire_at, plain.start_date, plain.non_expiring, plain.lifecycle], [true, 'unknown', '', null, false, 'unknown']);
-    assert.deepEqual([read(other).level, read(other).expire_at, read(other).lifecycle], ['unknown', '2028-01-02T16:59:59.999Z', 'active']);
+    const after = applyReadFields(text(part), part);
+    for (const name of ['projectOwnerMembershipContext', 'readKenjiOwnerMembershipContext']) {
+      assert.equal(pick(after, name), pick(text(part), name));
+      assert.match(pick(after, name), /Current LINE Rename/);
+    }
   }
 });
 
