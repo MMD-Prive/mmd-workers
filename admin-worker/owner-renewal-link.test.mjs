@@ -12,7 +12,7 @@ function bucket() {
     put: async (_key, text, { onlyIf }) => (onlyIf.etagMatches ? object?.etag === onlyIf.etagMatches : !object) ? (object = { text, etag: "e" + (++version) }) : null };
 }
 function airtable({ member = { member_id: "mem_1", line_id: LINE, "Membership Tier": "Standard", "Membership Status": "Active" },
-  expiry = "2026-08-01T00:00:00.000Z", packageCode = "standard", rights = {}, more = [], proofs = [] } = {}) {
+  expiry = "2026-08-01T00:00:00.000Z", packageCode = "standard", rights = {}, more = [], proofs = [], twins = false } = {}) {
   const sessions = [];
   const table = { sessions, async fetch(request) {
     const url = new URL(request.url), paths = url.pathname.split("/").filter(Boolean), recordId = paths[3];
@@ -30,7 +30,7 @@ function airtable({ member = { member_id: "mem_1", line_id: LINE, "Membership Ti
       const code = /"(\w+)"/.exec(url.searchParams.get("filterByFormula"))[1];
       return Response.json({ records: [{ id: code, fields: { code, price: code === "premium" ? 2999 : 1199, renew_price: code === "premium" ? 2500 : 1000 } }] });
     }
-    if (tableId === MEMBERS) return Response.json({ records: member ? [{ id: "recMember", fields: member }] : [] });
+    if (tableId === MEMBERS) return Response.json({ records: member ? [{ id: "recMember", fields: member }, ...(twins && (url.searchParams.get("filterByFormula") || "").includes("line_id") ? [{ id: "recTwin", fields: member }] : [])] : [] });
     if (tableId === ENTITLEMENTS) return Response.json({ records: expiry ? [{ id: "recEnt", fields: { member_id: "mem_1", line_user_id: LINE, package_code: packageCode, expire_at: expiry, ...rights } }, ...more.map((fields, i) => ({ id: "recMore" + i, fields }))] : [] });
     if (tableId === "tblfJfM4Sqag9zrLi") return Response.json({ records: proofs.filter(row => (url.searchParams.get("filterByFormula") || "").includes(row.payment_ref)).map(fields => ({ id: "recProof", fields })) });
     return Response.json({ records: [] });
@@ -134,6 +134,12 @@ test("no link for rights that approval would refuse after taking the money", asy
     assert.deepEqual([response.status, (await response.json()).error], [409, error], JSON.stringify(options));
     assert.equal(env.calls.length + env.AIRTABLE_HTTP.sessions.length, 0);
   }
+});
+
+test("no link when the LINE account has two member rows", async () => {
+  const env = store({ twins: true }), response = await issue(env, 0);
+  assert.deepEqual([response.status, (await response.json()).error], [409, "member_lookup_ambiguous"]);
+  assert.equal(env.calls.length, 0);
 });
 
 test("a link with a slip waiting is not replaced; after that slip is rejected it can be", async () => {
