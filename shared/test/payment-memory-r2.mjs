@@ -18,6 +18,7 @@ export function memoryR2() {
       return {
         etag: object.etag, httpMetadata: object.httpMetadata,
         async text() { return typeof object.value === "string" ? object.value : new TextDecoder().decode(object.value); },
+        async json() { return JSON.parse(await this.text()); },
         async arrayBuffer() { return typeof object.value === "string" ? new TextEncoder().encode(object.value).buffer : object.value; },
       };
     },

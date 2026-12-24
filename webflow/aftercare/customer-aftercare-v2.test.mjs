@@ -336,7 +336,6 @@ test("existing confirmation CTA consumes the canonical tracker from separated th
     link.hidden = true;
     const tracker = buildCustomerSessionTracker({
       sessionFields: { model_session_state: state },
-      jobFields: { status: state === "work_finished" ? "separated" : "work_finished" },
       token: fixtureToken,
     });
     const payload = { ...verified(), session_status: "work_finished", customer_session: tracker };
