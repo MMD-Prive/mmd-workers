@@ -80,14 +80,18 @@ export function draftFromLineRename(rename) {
   const times = Number(years?.[1] || years?.[2] || 0);
   const lite = Boolean(take(/(?<![A-Za-z])lite(?![A-Za-z])/i));
   const owner = take(/(?<![A-Za-z])(black\s*card|svip|vip)(?![A-Za-z])/i)?.[1].toLowerCase().replace(/\s+/g, "") || "";
+  // Elite, MMD Member and Red Card are outside the owner's pattern: never guess Premium or a last day.
+  const other = owner ? "" : take(/(?<![A-Za-z])(red\s*card|elite|(?:mmd\s*)?member)(?![A-Za-z])/i)?.[1].toLowerCase() || "";
   const has = name => tags.some(tag => tag.toLowerCase() === name), members = memberTags(tags);
 
-  const level = owner ? (owner === "blackcard" ? "black_card" : owner) : lite ? "standard" : start || dates.length || members.length || has("#client") ? "premium" : "";
+  const level = owner ? (owner === "blackcard" ? "black_card" : owner)
+    : other ? (other === "elite" ? "elite" : other.endsWith("member") ? "mmd_member" : "") : lite ? "standard" : start || dates.length || members.length || has("#client") ? "premium" : "";
   let lastDay = "";
   if (owner) {
     flags.push("owner_level");
     if (owner !== "blackcard") lastDay = EARLIER_VIP_LAST_DAY;
-  } else if (level) {
+  } else if (other) flags.push("other_package");
+  else if (level) {
     if (!start && !dates.length) flags.push("no_date");
     if (times > MAX_YEARS) flags.push("years_unclear");
     else if (start) {
