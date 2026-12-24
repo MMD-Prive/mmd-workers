@@ -12045,7 +12045,8 @@ async function withMembershipOffers(request, env, next, now = Date.now()) {
   if (body?.ok !== true) return response;
   const headers = new Headers(response.headers);
   headers.delete("content-length");
-  return new Response(JSON.stringify({ ...body, signup_promotions: signupPromotions(offers.items, now), renewal_promotions: renewalPromotions(offers.items),
+  return new Response(JSON.stringify({ ...body, signup_prices: ["mmd_member", "elite", "red_card", "standard", "premium"].map(package_code => ({ package_code, amount_thb: membershipPrice("signup", package_code) })),
+    signup_promotions: signupPromotions(offers.items, now), renewal_promotions: renewalPromotions(offers.items),
     renewal_price_changed: ["standard", "premium"].filter(code => orderPriceKey("renewal", code)) }), { status: response.status, headers });
 }
 const { withCareBackQuote } = (() => {

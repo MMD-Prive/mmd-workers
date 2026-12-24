@@ -8,6 +8,7 @@
 
   var API="/member/api/liff/public-membership";
   var MINIAPP="https://miniapp.line.me/2010862595-yT4DCEMc/";
+  var redPrice=null;
   var names={mmd_member:"MMD Member",elite:"Elite",red_card:"Red Card"};
   var status=ui.querySelector("[data-public-status]");
   var buttons=[].slice.call(ui.querySelectorAll("[data-buy]"));
@@ -70,6 +71,8 @@
     var result=await fetchJson(API+"/catalog",{credentials:"include",headers:{accept:"application/json"}},10000);
     if(!result.response.ok||!result.payload||result.payload.ok!==true||!Array.isArray(result.payload.packages))throw new Error("catalog_unavailable");
     result.payload.packages.forEach(function(item){
+      if(item.package_code==="red_card")redPrice=item.amount_thb;
+      [].slice.call(ui.querySelectorAll('[data-price-of="'+item.package_code+'"]')).forEach(function(node){node.textContent=money(item.amount_thb);});
       var cards=[].slice.call(ui.querySelectorAll('[data-package="'+item.package_code+'"]'));
       cards.forEach(function(card){
         var price=card.querySelector("[data-price]");
@@ -133,7 +136,7 @@
       }
       if(!response.ok||!payload||payload.ok!==true)throw new Error(payload&&payload.error&&payload.error.code||"payment_unavailable");
       if(code==="red_card"&&(!payload.package||payload.package.package_code!=="red_card"||
-        payload.package.amount_thb!==11499||payload.package.duration_days!==365)){
+        payload.package.amount_thb!==redPrice||payload.package.duration_days!==365)){
         throw new Error("red_card_terms_unconfirmed");
       }
       var pay=safePay(payload.redirect_to||payload.customer_payment_url);
