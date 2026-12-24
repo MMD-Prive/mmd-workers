@@ -1,4 +1,5 @@
 import currentWorker from "./my-mmd-runtime-index.js";
+import { withRequestReads } from "../../shared/airtable-request-reads.mjs";
 import { chatContactBlocker } from "./signup-chat-contact.js";
 import {
   fastTrustHasCanonicalClient,
@@ -40,8 +41,17 @@ export default {
     }
     const eligible = request.method === "POST" && (path === STATUS_PATH || path === PROFILE_PATH);
     if (!eligible) return currentWorker.fetch(request, env, ctx);
+    // The resolver and the checks below look up the same rows for this one LINE account.
+    // The renamed-name row is always needed next, so it is asked together with the resolver's
+    // first read. That read only happens after the resolver has accepted the caller.
+    const inspected = request.clone().json().catch(() => null);
+    env = withRequestReads(env, async reads => {
+      const lineId = canonicalLineId((await inspected)?.line_user_id);
+      const source = resolveFastTrustAirtableSource(reads);
+      const filterByFormula = lineId && fastTrustLineFormula(lineId, source);
+      if (source.table && filterByFormula) await airtableList(reads, source.table, { filterByFormula, maxRecords: 20 });
+    });
 
-    const inspectRequest = request.clone();
     const firstResponse = await currentWorker.fetch(request, env, ctx);
     const firstPayload = await jsonPayload(firstResponse);
     if (!firstResponse.ok || firstPayload?.ok !== true || typeof firstPayload?.data?.member_exists !== "boolean") {
@@ -53,7 +63,7 @@ export default {
     const currentStatus = currentProfile?.customer_360?.member?.membership_status || currentProfile?.membership_status;
     if (snapshot?.member_blocked === true || ["blocked", "suspended", "revoked", "expired", "under_review", "pending_review"].includes(currentStatus)) return firstResponse;
 
-    const body = await inspectRequest.json().catch(() => null);
+    const body = await inspected;
     const lineUserId = canonicalLineId(body?.line_user_id);
     if (!lineUserId) return withRecoveryHeader(firstResponse, "invalid_line_identity");
 
