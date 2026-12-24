@@ -4,6 +4,7 @@ import { acceptedPrices } from "../shared/membership-promotions.mjs";
 import { paymentPrices, paymentPromotions } from "./membership-promotions-read.js";
 import { inferMembershipPayment } from "../shared/payment-intelligence.mjs";
 import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMembershipPromotion, isProtectedPrivateMembership, privateRenewalBaseYears, privateRenewalTiming } from "../shared/membership-promotion-policy.mjs";
+import { guardOnePlusOne, withheldRule } from "../shared/care-back-one-plus-one.mjs";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
 import { activateBoundMember } from "./membership-line-binding.js";
 
@@ -244,7 +245,8 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
     )
   ) || ["standard", "standard_basic", "premium", "private_standard", "private_premium"].includes(code(member.fields?.["Membership Tier"] || member.fields?.tier));
   // Owner rule 2026-12-23: the bonus on the signup price is for new signups only.
-  const promotion = paidSignupTerms ? null : currentPrivateMembershipPromotion({ promotions: await paymentPromotions(env), package_code: packageCode, paid_at: paidAt, action, existing_member:hasExactHistory || (packageCode === "standard" && hasPriorPrivateMembership), prior_expire_at:futureExpiry || latestHistoricalExpiry(exactPackageRows) });
+  const { promotion, withheld: withheldPromotion } = guardOnePlusOne(paidSignupTerms ? null : currentPrivateMembershipPromotion({ promotions: await paymentPromotions(env), package_code: packageCode, paid_at: paidAt, action, existing_member:hasExactHistory || (packageCode === "standard" && hasPriorPrivateMembership), prior_expire_at:futureExpiry || latestHistoricalExpiry(exactPackageRows) }),
+    { paid_at: paidAt, rows: priorRows, date_joined: member.fields?.["Date Joined"] });
   const promotedExpireAt = applyMembershipPromotion(baseExpireAt, promotion, {start_at:startAt});
   const expireAt = (promotedExpireAt || (baseExpireAt ? new Date(baseExpireAt) : null))?.toISOString() || "";
   if (!expireAt) return review("membership_term_invalid", { package_code: packageCode, capability: policy.capability, action, confidence: inference.confidence });
@@ -276,12 +278,13 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
     membership_term: promotion?.total_years === 2 ? "2_years" : promotion
       ? `${baseYears === 2 ? "2_years" : "1_year"}_plus_${promotion.bonus_years ? `${promotion.bonus_years}_year` : promotion.bonus_months ? `${promotion.bonus_months}_months` : `${promotion.bonus_days}_days`}`
       : baseYears === 2 ? "2_years" : "1_year",
-    membership_expiry_rule: promotion?.total_years === 2
+    membership_expiry_rule: (promotion?.total_years === 2
       ? `2_years_from_${futureExpiry ? "current_expiry" : "verified_payment"}_${promotion.code}`
       : action === "renewal" && futureExpiry
       ? `${baseYears}_year${baseYears === 1 ? "" : "s"}_from_current_expiry${promotion ? `_plus_${promotion.code}` : ""}`
-      : `${baseYears}_year${baseYears === 1 ? "" : "s"}_from_verified_payment${promotion ? `_plus_${promotion.code}` : ""}`,
+      : `${baseYears}_year${baseYears === 1 ? "" : "s"}_from_verified_payment${promotion ? `_plus_${promotion.code}` : ""}`) + withheldRule(withheldPromotion),
     promotion,
+    withheld_promotion: withheldPromotion,
     entitlement_id: deterministicEntitlementId(paymentRef, packageCode),
     entitlement_rows: rows,
   };
@@ -317,7 +320,7 @@ function entitlementFields(plan) {
     membership_expiry_rule: plan.membership_expiry_rule,
     source_ref: `payment:${plan.payment_ref}`,
     payment_ref: plan.payment_ref,
-    notes: `Official payment write-through; action=${plan.action}; amount=${plan.amount_thb}; price_rule=${plan.price_rule}; authority=${AUTHORITY}${plan.promotion ? `; promotion=${plan.promotion.code}` : ""}`,
+    notes: `Official payment write-through; action=${plan.action}; amount=${plan.amount_thb}; price_rule=${plan.price_rule}; authority=${AUTHORITY}${plan.promotion ? `; promotion=${plan.promotion.code}` : ""}${plan.withheld_promotion ? `; 1+1 withheld=${plan.withheld_promotion}` : ""}`,
   });
 }
 
@@ -338,6 +341,7 @@ function successReceipt(plan, recordId, duplicate) {
     membership_term: plan.membership_term,
     membership_expiry_rule: plan.membership_expiry_rule,
     promotion: plan.promotion || null,
+    withheld_promotion: plan.withheld_promotion || undefined,
     confidence: plan.confidence,
     manual_reconciliation_required: false,
   };

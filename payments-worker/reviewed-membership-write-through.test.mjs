@@ -636,3 +636,24 @@ test("December first Standard bonus excludes prior Premium and pre-wave payment"
     assert.equal(plan.promotion, null);
   }
 });
+
+test("December Premium renewal gives 1+1 only to members who may still have it", async () => {
+  const paid = { paid_at: "2026-12-24T05:00:00.000Z" };
+  const premium = (fields = {}) => {
+    const row = entitlement({ packageCode: "premium", capability: "private_premium" });
+    Object.assign(row.fields, fields); return row;
+  };
+  for (const [fields, date, withheld] of [
+    [{}, "2028-12-31", undefined],
+    [{ membership_term: "1_year_plus_1_year" }, "2027-12-31", "already_received"],
+    [{ start_at: "2026-10-05T00:00:00.000Z", notes: "action=signup" }, "2027-12-31", "joined_from_30_sep_2026"],
+  ]) {
+    const h = harness({ entitlements: [premium(fields)] });
+    const request = reviewedRequest({ amount: 2500, packageCode: "premium", extra: paid });
+    const body = await (await reconcileReviewedMembershipEntitlement(request, reviewedResponse(paid), h.env, { now: "2026-12-24T06:00:00.000Z" })).json();
+    assert.equal(body.entitlement_materialized, true, JSON.stringify(body));
+    const saved = createdEntitlements(h)[0].fields;
+    assert.equal(saved.expire_at.slice(0, 10), date);
+    assert.equal(/1\+1 withheld=(\w+)/.exec(saved.notes)?.[1], withheld);
+  }
+});
