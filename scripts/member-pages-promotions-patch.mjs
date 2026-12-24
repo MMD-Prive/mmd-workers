@@ -5,7 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const inline = path => read(path).replace(/^import .*\n/gm, "").replace(/^export /gm, "");
-const HELPER = () => `// scheduled promotions: begin (scripts/member-pages-promotions-patch.mjs)
+export const promotionsHelper = () => `// scheduled promotions: begin (scripts/member-pages-promotions-patch.mjs)
 var scheduledPromotions = (() => {
 ${inline("shared/membership-promotions.mjs")}${inline("shared/membership-promotion-policy.mjs")}${inline("member-pages-worker/src/membership-promotions-client.js")}const { withCareBackQuote } = (() => {
 const guardOnePlusOne = (() => {
@@ -36,8 +36,8 @@ const EDITS = [
 
 // Fixed prices become a look-up. Every copy in the module must change, so the patch fails when
 // a known price is left over.
-const price = (audience, code, field, thb) => `get ${field}() { return scheduledPromotions.membershipPrice("${audience}", "${code}", ${thb}); }`;
-const spend = (code, thb) => `get min_spend_thb() { return scheduledPromotions.membershipMinSpend("${code}", ${thb}); }`;
+export const price = (audience, code, field, thb) => `get ${field}() { return scheduledPromotions.membershipPrice("${audience}", "${code}", ${thb}); }`;
+export const spend = (code, thb) => `get min_spend_thb() { return scheduledPromotions.membershipMinSpend("${code}", ${thb}); }`;
 const PRICE_EDITS = [
   [/(label:\s*"MMD Member",\s*)amount_thb:\s*690\b/g, (_, head) => head + price("signup", "mmd_member", "amount_thb", 690)],
   [/(label:\s*"Elite",\s*)amount_thb:\s*4990\b/g, (_, head) => head + price("signup", "elite", "amount_thb", 4990)],
@@ -118,7 +118,7 @@ var membership_offers_entrypoint = {
 }
 
 export const BASELINE = "member-pages-worker/live-baseline/member-pages-worker.js";
-export const isPatched = source => source.replace(/\r\n/g, "\n").includes(HELPER());
+export const isPatched = source => source.replace(/\r\n/g, "\n").includes(promotionsHelper());
 export function applyPromotionsPatch(source) {
   if (source.includes("var scheduledPromotions = ")) throw new Error("promotions_patch_already_applied");
   const start = source.search(/^function currentPrivateMembershipPromotion\(/m);
@@ -129,7 +129,7 @@ export function applyPromotionsPatch(source) {
     // Every quote in the module must be covered; the chat edits exist once.
     if (index < 2 ? !count || index === 1 && count !== quotes : count !== 1) throw new Error("promotions_patch_anchor_changed: " + index);
     return text.replace(find, replace);
-  }, source.slice(0, start) + HELPER() + source.slice(start)));
+  }, source.slice(0, start) + promotionsHelper() + source.slice(start)));
 }
 if (process.argv[1]?.endsWith("member-pages-promotions-patch.mjs")) {
   writeFileSync(new URL("../" + BASELINE, import.meta.url), applyPromotionsPatch(read(BASELINE)));

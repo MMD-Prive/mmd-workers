@@ -6,6 +6,7 @@ on:
       - 'scripts/admin-line-signup-approval-*'
       - 'scripts/admin-owner-offers-*'
       - 'scripts/admin-line-notice-*'
+      - 'scripts/admin-line-urgent-*'
       - 'admin-worker/src/membership-line-notice*'
       - 'shared/membership-promotion*'
       - 'admin-worker/src/membership-promotions-admin.js'
@@ -73,6 +74,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
+      - run: npm ci
       - run: npm install --global wrangler@4.105.0 --no-audit --no-fund
       - name: Apply the reviewed overlays to the reviewed active version
         env:

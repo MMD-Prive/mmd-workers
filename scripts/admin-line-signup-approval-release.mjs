@@ -1,12 +1,13 @@
-// Scoped release: the LINE notice after a membership is approved, as an overlay on the active
-// admin-worker version only. The notice stays off until the owner switches it on.
+// Scoped release: the urgent LINE work (slip review, sign-up and renewal, prices, member notices) as an
+// overlay on the active admin-worker version only. Release payments-worker and member-pages-worker first.
+// Member notices stay off until the owner switches them on.
 // Deploys code only and keeps every setting, including MEMBERSHIP_LINE_BINDING_ENABLED (already on).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { digest } from './admin-line-signup-approval-overlay.mjs';
-import { editLineNotice, overlayLineNotice } from './admin-line-notice-overlay.mjs';
+import { editLineUrgent, overlayLineUrgent } from './admin-line-urgent-overlay.mjs';
 import { checkLineNoticeCandidate } from './admin-line-notice-fixture-check.mjs';
 import { checkOwnerOffersCandidate } from './admin-owner-offers-fixture-check.mjs';
 import { checkCandidate } from './admin-line-signup-approval-fixture-check.mjs';
@@ -15,13 +16,13 @@ import { verifyProductionApproval } from './admin-production-approval.mjs';
 import { inspectEnvironment } from './admin-production-validation.mjs';
 
 // Reviewed 2026-12-24: active version, deployment and module bytes, and the module after the
-// notice edits (its added code comes from the approved commit).
+// edits (the added block is built from the approved commit).
 export const TARGET = Object.freeze({
   worker: 'admin-worker', module: 'admin-login-hero-worker.js',
   version: 'f83e2b52-6a29-48f7-b5dd-82acf3efecc9', deployment: '8e2e5cb6-94a1-4af2-9d9f-71d8cd73056c',
   live: '1b2b6525e299f9f438829ad40b6c89232842ce0304e828585552ee35d7e1b7e6',
-  edited: '55de79553d796909f1e8cbc499f9120bc2c575875c67bc61e0d332cb3b632963',
-  message: 'LINE notice after membership approval on f83e2b52',
+  edited: 'd31efdda17ef9827722d086a5700b2a34933665e28fa08538acbef36b89fe37f',
+  message: 'Urgent LINE work on f83e2b52',
 });
 
 async function readActiveModule(token) {
@@ -61,8 +62,8 @@ export async function main(env = process.env) {
     bundle: async () => {
       const live = await readActiveModule(token);
       assert.equal(digest(live), TARGET.live, 'active module digest changed');
-      assert.equal(digest(editLineNotice(live)), TARGET.edited, 'LINE notice edits differ from the reviewed ones');
-      const candidate = overlayLineNotice(live);
+      assert.equal(digest(editLineUrgent(live)), TARGET.edited, 'the edits differ from the reviewed ones');
+      const candidate = await overlayLineUrgent(live);
       await checkCandidate(candidate);
       await checkOwnerOffersCandidate(candidate);
       await checkLineNoticeCandidate(candidate);
@@ -71,7 +72,7 @@ export async function main(env = process.env) {
     buildEvidence: code => createBuildEvidence({ code, moduleName: TARGET.module,
       releaseId: env.GITHUB_RUN_ID + '.' + env.GITHUB_RUN_ATTEMPT, nodeVersion: process.version,
       wranglerVersion: execFileSync('wrangler', ['--version'], { encoding: 'utf8' }).match(/\d+\.\d+\.\d+/)?.[0],
-      lockfile: readFileSync('package-lock.json'), wranglerConfig: readFileSync('scripts/admin-line-notice-overlay.mjs') }),
+      lockfile: readFileSync('package-lock.json'), wranglerConfig: readFileSync('scripts/admin-line-urgent-overlay.mjs') }),
     now: () => new Date().toISOString(),
     save: state => writeFileSync(journal, JSON.stringify(state, null, 2), { mode: 0o600 }),
   });
