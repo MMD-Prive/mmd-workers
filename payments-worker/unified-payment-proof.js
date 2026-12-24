@@ -276,6 +276,14 @@ async function findPayment(env, paymentRef) {
   return findFirstByFields(env, airtableTable(env, "payments"), ["payment_ref", "Payment Reference"], paymentRef);
 }
 
+async function readNamedPayment(env, verified, paymentRef) {
+  const payment = await findPayment(env, paymentRef);
+  if (!payment?.id || payment.id !== verified?.id) {
+    throw Object.assign(new Error("canonical_payment_not_found"), { status: 409 });
+  }
+  return payment;
+}
+
 export async function findProofsForUpload(env, paymentRef) {
   if (!airtableReady(env)) throw Object.assign(new Error("payment_proof_lookup_unavailable"), { status: 503 });
   const url = new URL(`${AIRTABLE_API}/${encodeURIComponent(clean(env.AIRTABLE_BASE_ID))}/${encodeURIComponent(airtableTable(env, "proofs"))}`);
@@ -844,15 +852,19 @@ async function handleSlipEvidenceIntake(request, env, downstream) {
     }
 
     return await withPaymentEvidenceLock(env.PAYMENT_SLIP_EVIDENCE, paymentRef, async () => {
+      // The two authority reads below return Airtable field ids. The proof needs the row's
+      // named fields (amount, stage, Client), so the same row is read again by name.
       const currentFinalPayment = finalCheckoutClaims
-        ? await readOriginalCheckoutFinalPayment(env, finalCheckoutClaims, paymentRef) : null;
+        ? await readNamedPayment(env, await readOriginalCheckoutFinalPayment(env, finalCheckoutClaims, paymentRef), paymentRef) : null;
       let currentFullPayment = null;
       if (fullCheckoutClaims) {
+        let full;
         try {
-          currentFullPayment = await readOriginalCheckoutFullPayment(env, fullCheckoutClaims, paymentRef);
+          full = await readOriginalCheckoutFullPayment(env, fullCheckoutClaims, paymentRef);
         } catch {
           return await failAfterAuth("confirmation_payment_stage_mismatch", 409);
         }
+        currentFullPayment = await readNamedPayment(env, full, paymentRef);
       }
       const initialPayment = originalDepositCheckout ? await findPayment(env, paymentRef) : null;
       if (paymentSnapshot(initialPayment).persisted_payment_stage === "full") {

@@ -300,13 +300,14 @@ export async function promoteFinalPaymentLifecycle(env, sessionId) {
 
   let jobUpdated = false;
   const job = await findBySessionId(env, jobsTable(env), sessionId, false).catch(() => null);
+  // Sessions holds the work state. A Jobs row is only mirrored when it carries a `status` value:
+  // Airtable refuses the whole write (422) for a column the table does not have.
   if (job?.id) {
     const jobState = code(job.fields?.status);
-    if (!jobState || FINAL_WAITING_STATES.has(jobState) || jobState === "final_payment_confirmed") {
+    if (FINAL_WAITING_STATES.has(jobState) || jobState === "final_payment_confirmed") {
       if (jobState !== "final_payment_confirmed") {
         await patchRecord(env, jobsTable(env), job.id, {
           status: "final_payment_confirmed",
-          last_update_at: new Date().toISOString(),
         });
       }
       jobUpdated = true;

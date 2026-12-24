@@ -61,9 +61,12 @@ async function fixture({ renewal = false } = {}) {
       const clauses = [...formula.matchAll(/\{([^}]+)\}='([^']*)'/g)];
       assert.ok(clauses.length, "expected exact filter");
       const match = (r, [, field, value]) => (r.fields[field] ?? "") === value;
+      // Like Airtable: one answer uses field names or field ids, never both.
+      const byId = url.searchParams.get("returnFieldsByFieldId") === "true";
+      const answer = r => ({ ...r, fields: Object.fromEntries(Object.entries(r.fields).filter(([name]) => /^fld[A-Za-z0-9]{14}$/.test(name) === byId)) });
       return Response.json({ records: rows.filter(r => formula.startsWith("OR(")
         ? clauses.some(clause => match(r, clause))
-        : clauses.every(clause => match(r, clause))) });
+        : clauses.every(clause => match(r, clause))).map(answer) });
     }
     const body = await request.json();
     if (request.method === "POST") {
@@ -398,8 +401,7 @@ test("web first: verified original receives a separate pending LINE duplicate wi
   try {
     assert.equal((await h.web()).telegram_file_received, true);
     h.records.Proofs[0].fields.status = "verified";
-    h.records.Payments[0].fields.fldJ7a0Ube9F0bmRy = "verified";
-    h.records.Payments[0].fields.fldEJ1hmm7KwWuI6q = "paid";
+    Object.assign(h.records.Payments[0].fields, { fldJ7a0Ube9F0bmRy: "verified", "Verification Status": "verified", fldEJ1hmm7KwWuI6q: "paid", "Payment Status": "paid", Amount: 7500 });
     assert.equal((await h.line()).deduped, false);
     assert.equal(h.calls.proofCreates, 2);
     assert.equal(h.records.Payments.length, 1);
