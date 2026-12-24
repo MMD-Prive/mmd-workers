@@ -224,3 +224,10 @@ test('a returning LINE customer is approved only after a person confirms it is t
  assert.equal(sent[0].known_customer_checked,undefined);h.q('[data-pf-checked]').click();await tick();await tick();assert.equal(sent[1].known_customer_checked,true);
  }finally{h.dom.window.close()}
 });
+
+test('a slip already sent with another bill is approved only after a person checks the bank', async()=>{
+ const sent=[],h=setup({jobs:[],items:[proof],exact:[proof],fetch:async(_url,opts)=>{if(opts.method==='POST'){sent.push(JSON.parse(opts.body));return{ok:false,status:409,json:async()=>({ok:false,error:'slip_used_for_another_payment_review_required'})}}}});
+ try{await tick();await tick();await h.open();h.image();h.q('[data-pf-match]').click();h.q('[data-pf-bank]').click();h.q('[data-pf-approve]').click();await tick();await tick();
+ assert.equal(sent[0].repeated_slip_checked,undefined);assert.match(h.q('[data-pf-message]').textContent,/บิลอื่น/);h.q('[data-pf-checked]').click();await tick();await tick();assert.equal(sent[1].repeated_slip_checked,true);
+ }finally{h.dom.window.close()}
+});
