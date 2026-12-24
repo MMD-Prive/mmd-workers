@@ -6,7 +6,7 @@ import { BASELINE } from "./member-pages-promotions-patch.mjs";
 
 const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const inline = path => read(path).replace(/^import .*\n/gm, "").replace(/^export /gm, "");
-const HELPER = () => `// public renewal: begin (scripts/member-pages-public-renewal-patch.mjs)
+export const publicRenewalHelper = () => `// public renewal: begin (scripts/member-pages-public-renewal-patch.mjs)
 var publicRenewal = (() => {
 const { membershipMinSpend, membershipPrice } = scheduledPromotions;
 ${inline("shared/public-renewal.mjs")}${inline("member-pages-worker/src/public-renewal-offer.js")}return { publicRenewalPackage, resolvePublicRenewalOffer };
@@ -36,7 +36,7 @@ const EDITS = [
     (_, clean) => `offer.package_code, ${clean}(offer.public_renewal ? offer.current_expires_at : session.memberProfile?.membership_expires_at, 40), offer.signup_terms === true, offer.public_renewal ? offer.amount_thb : 0)`],
 ];
 
-export const isPublicRenewalPatched = source => source.replace(/\r\n/g, "\n").includes(HELPER());
+export const isPublicRenewalPatched = source => source.replace(/\r\n/g, "\n").includes(publicRenewalHelper());
 export function applyPublicRenewalPatch(source) {
   if (source.includes("var publicRenewal = ")) throw new Error("public_renewal_patch_already_applied");
   for (const name of NEEDS) if (!new RegExp(`^(?:async )?function ${name}\\(`, "m").test(source)) throw new Error("public_renewal_patch_missing: " + name);
@@ -45,7 +45,7 @@ export function applyPublicRenewalPatch(source) {
   return EDITS.reduce((text, [count, find, replace], index) => {
     if ((text.match(find)?.length || 0) !== count) throw new Error("public_renewal_patch_anchor_changed: " + index);
     return text.replace(find, replace);
-  }, source.slice(0, start) + HELPER() + source.slice(start));
+  }, source.slice(0, start) + publicRenewalHelper() + source.slice(start));
 }
 if (process.argv[1]?.endsWith("member-pages-public-renewal-patch.mjs")) {
   writeFileSync(new URL("../" + BASELINE, import.meta.url), applyPublicRenewalPatch(read(BASELINE)));

@@ -8,7 +8,7 @@ import { build } from 'esbuild';
 import { digest, functionRange, overlay, overlayElite, overlayMmdMember } from './admin-line-signup-approval-overlay.mjs';
 import { editOwnerOffers, overlayOwnerOffers } from './admin-owner-offers-overlay.mjs';
 import { checkOwnerOffersCandidate } from './admin-owner-offers-fixture-check.mjs';
-import { editLineNotice, overlayLineNotice } from './admin-line-notice-overlay.mjs';
+import { ENTRIES, buildLineUrgent, editLineUrgent, overlayLineUrgent } from './admin-line-urgent-overlay.mjs';
 import { checkLineNoticeCandidate } from './admin-line-notice-fixture-check.mjs';
 import { checkApproval, checkCandidate } from './admin-line-signup-approval-fixture-check.mjs';
 import { TARGET, main } from './admin-line-signup-approval-release.mjs';
@@ -81,19 +81,28 @@ test('the owner offers overlay adds the two pages and keeps every approval', asy
   assert.throws(() => overlayOwnerOffers(before.replace('/payment|refund|shop/', '/payment/')), /menu group/);
 });
 
-test('the LINE notice overlay sends one message per approval and keeps the earlier pages', async () => {
+test('the urgent LINE overlay only redirects its entry points and keeps every earlier check', async () => {
   const before = overlayOwnerOffers(overlayElite(overlayMmdMember(overlay(live))));
-  const candidate = overlayLineNotice(before), edited = editLineNotice(before);
-  const at = candidate.indexOf('// line notices: begin'), end = '// line notices: end\n';
+  const candidate = await overlayLineUrgent(before), edited = editLineUrgent(before);
+  const at = candidate.indexOf('// urgent LINE work: begin'), end = '// urgent LINE work: end\n';
   assert.equal(candidate.slice(0, at) + candidate.slice(candidate.indexOf(end) + end.length), edited, 'only the marked block is added');
   const kept = new Set(edited.split('\n'));
-  assert.equal(before.split('\n').filter(line => !kept.has(line)).length, 4, 'four lines change, the rest are additions');
+  assert.equal(before.split('\n').filter(line => !kept.has(line)).length, 7, 'three balance reads, three model-change lines and the menu group change, the rest are additions');
+  const [, saved, met] = edited.match(/MODEL_COMPLETION_ACTIONS\d*\.has\((action\d*)\)[\s\S]*?if \((action\d*) === "mark_met_customer" && !deferredCollection\) \{/);
+  assert.equal(met, saved, 'the added code must use the action name of the function it is in');
+  for (const name of Object.values(ENTRIES).flat()) assert.equal(edited.split(`return lineUrgent.${name}(...arguments);`).length, 2, name);
   await checkCandidate(candidate);
   await checkOwnerOffersCandidate(candidate);
   await checkLineNoticeCandidate(candidate);
   await assert.rejects(checkLineNoticeCandidate(before));
-  assert.throws(() => overlayLineNotice(candidate), /already present/);
-  assert.throws(() => overlayLineNotice(before.replace('[approved, alerts]', '[alerts, approved]')), /schedule/);
+  await assert.rejects(overlayLineUrgent(candidate), /already present/);
+  assert.throws(() => editLineUrgent(before.replace('completion_write_unconfirmed', 'renamed')), /start work/);
+});
+
+test('the block carries no login check of its own and builds the same bytes every time', async () => {
+  const [first, second] = await Promise.all([buildLineUrgent(), buildLineUrgent()]);
+  assert.equal(first, second);
+  assert.doesNotMatch(first, /readCredentialBoundAdminActor/);
 });
 
 test('the source in this repository passes the same approval checks', () => checkApproval(handlePaymentReviewRequest));
