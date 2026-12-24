@@ -71,17 +71,24 @@ const EDITS = [
     '$&$1["แจ้งสมาชิกทาง LINE", "/internal/admin/work/line-notices"],\n$1["แก้ระดับและวันหมดอายุสมาชิก", "/internal/admin/work/membership"],\n'],
   ['menu group', /\/payment\|refund\|shop\|promotions\/\.test\(path\)/g, '/payment|refund|shop|promotions|line-notices/.test(path)'],
 ];
+// Added by #3894, after the urgent release was prepared. If that release ran first, admin-read-fields-overlay.mjs adds these.
+export const LATER_EDITS = EDITS.filter(([label]) => /^(?:no deposit|queue): /.test(label));
+
+export function applyEdits(code, edits) {
+  let out = code;
+  for (const [label, pattern, replacement, count = 1] of edits) {
+    assert.equal([...out.matchAll(pattern)].length, count, 'unexpected number of places for: ' + label);
+    out = out.replace(pattern, replacement);
+  }
+  return out;
+}
+export const BLOCK_BEGIN = '// urgent LINE work: begin (scripts/admin-line-urgent-overlay.mjs)\n', BLOCK_END = '// urgent LINE work: end\n';
 
 // The edits alone, so the release can compare them with the reviewed result.
 export function editLineUrgent(code) {
   assert.ok(!code.includes('lineUrgent.'), 'the urgent LINE work is already present');
   for (const name of ['verifyStartWorkPaymentTruth', 'resolveModelSessionContext']) assert.equal(code.split(`\nasync function ${name}(`).length, 2, 'expected one ' + name);
-  let out = code;
-  for (const [label, pattern, replacement, count = 1] of EDITS) {
-    assert.equal([...out.matchAll(pattern)].length, count, 'unexpected number of places for: ' + label);
-    out = out.replace(pattern, replacement);
-  }
-  return out;
+  return applyEdits(code, EDITS);
 }
 
 export async function buildLineUrgent() {
@@ -100,6 +107,5 @@ export async function buildLineUrgent() {
 export async function overlayLineUrgent(code) {
   const out = editLineUrgent(code), end = out.lastIndexOf('\nexport {\n');
   assert.ok(end > 0, 'expected the export list');
-  return out.slice(0, end + 1) + '// urgent LINE work: begin (scripts/admin-line-urgent-overlay.mjs)\n' + await buildLineUrgent()
-    + '// urgent LINE work: end\n' + out.slice(end + 1);
+  return out.slice(0, end + 1) + BLOCK_BEGIN + await buildLineUrgent() + BLOCK_END + out.slice(end + 1);
 }
