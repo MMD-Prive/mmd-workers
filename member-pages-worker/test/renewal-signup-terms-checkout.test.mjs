@@ -37,8 +37,8 @@ async function card({ mode, spend, tier = "Standard" }) {
 }
 
 const BOTH = "below_threshold_and_no_history";
-for (const [mode, spend, amount] of [["", BELOW, 0], ["", NONE, 0], ["below_threshold", BELOW, 1199], ["below_threshold", NONE, 0],
-  [BOTH, BELOW, 1199], [BOTH, NONE, 1000], ["all", BELOW, 0], ["all", NONE, 0]]) {
+for (const [mode, spend, amount] of [["", BELOW, 0], ["", NONE, 0], ["below_threshold", BELOW, 1199], ["below_threshold", NONE, 1199],
+  [BOTH, BELOW, 1199], [BOTH, NONE, 1199], ["all", BELOW, 0], ["all", NONE, 0]]) {
   test(`mode "${mode}" with ${spend === BELOW ? "proven low spend" : "checked, empty history"}: ${amount || "cannot pay"}`, async () => {
     const x = await card({ mode, spend });
     assert.equal(x.offer.payment_available, amount > 0);
@@ -47,21 +47,23 @@ for (const [mode, spend, amount] of [["", BELOW, 0], ["", NONE, 0], ["below_thre
     assert.equal(x.calls.length, amount ? 1 : 0);
     if (!amount) return;
     assert.equal(x.offer.amount_thb, amount);
-    assert.equal(x.offer.renewal_eligibility, spend === BELOW ? "below_threshold" : "no_history");
+    assert.equal(x.offer.renewal_eligibility, "below_threshold");
     assert.equal(x.offer.discount_verified, false);
     assert.equal(x.calls[0].amount, amount);
-    assert.match(x.calls[0].notes, spend === BELOW ? /renewal_price_rule=signup_terms_standard/ : /renewal_price_rule=no_history_standard/);
+    assert.match(x.calls[0].notes, /renewal_price_rule=signup_terms_standard/);
     assert.equal(x.saved[0].amountThb, amount);
     assert.equal(x.offer.entitlement_granted, false);
   });
 }
 
-test("Premium with a checked, empty history renews at 2,500 for one year, on the renewal bonus", async () => {
-  const x = await card({ mode: BOTH, spend: NONE, tier: "Premium" });
-  const verified = await card({ mode: "", spend: {}, tier: "Premium" });
-  assert.deepEqual([x.offer.amount_thb, x.offer.membership_years], [2500, 1]);
-  for (const key of ["bonus_days", "bonus_months", "bonus_years", "promotion_label"]) assert.equal(x.offer[key], verified.offer[key]);
-  assert.equal(verified.offer.discount_verified, true);
+test("Premium with a checked, empty history pays the signup price for two years, with no bonus", async () => {
+  for (const mode of ["below_threshold", BOTH]) {
+    const x = await card({ mode, spend: NONE, tier: "Premium" });
+    assert.deepEqual([x.offer.amount_thb, x.offer.membership_years], [2999, 2]);
+    assert.deepEqual([x.offer.bonus_days, x.offer.bonus_months, x.offer.bonus_years, x.offer.promotion_label], [0, 0, 0, ""]);
+    assert.equal(x.offer.discount_verified, false);
+    assert.equal((await x.buy("premium")).status, 200);
+  }
 });
 
 test("the outer guard still refuses a price the policy does not know", async () => {
