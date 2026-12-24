@@ -57,7 +57,6 @@ export async function handleCustomerSessionDetails(request, env = {}, next) {
   const body = await tokenBodyPromise;
   const token = text(body?.t || body?.token, 12000);
   let session = null;
-  let job = null;
   let sourceAvailable = true;
 
   try {
@@ -67,18 +66,8 @@ export async function handleCustomerSessionDetails(request, env = {}, next) {
     sourceAvailable = false;
   }
 
-  // Jobs supply ETA only; their status never supplies or unlocks lifecycle state.
-  if (TRAVEL_STATES.has(normalizeLifecycleState(session?.fields?.model_session_state))) {
-    try {
-      job = await findRecordBySessionId(env, env.AIRTABLE_TABLE_JOBS || "jobs", payload.session_id);
-    } catch {
-      // An unavailable ETA does not invalidate the canonical session.
-    }
-  }
-
   const tracker = buildCustomerSessionTracker({
     sessionFields: session?.fields || null,
-    jobFields: job?.fields || null,
     confirmation: payload,
     token,
     sourceAvailable,
@@ -90,11 +79,11 @@ export async function handleCustomerSessionDetails(request, env = {}, next) {
   });
 }
 
-export function buildCustomerSessionTracker({ sessionFields, jobFields, confirmation = {}, token = "", sourceAvailable = true } = {}) {
+export function buildCustomerSessionTracker({ sessionFields, confirmation = {}, token = "", sourceAvailable = true } = {}) {
   const available = Boolean(sourceAvailable && sessionFields);
   const state = available ? normalizeLifecycleState(sessionFields.model_session_state) : "";
   const aftercareAvailable = available && POST_SEPARATION_STATES.has(state);
-  const eta = TRAVEL_STATES.has(state) ? latestEta(jobFields?.events_json) : null;
+  const eta = TRAVEL_STATES.has(state) ? latestEta(sessionFields) : null;
   const signedToken = text(token, 12000);
   const completion = readCustomerCompletion(sessionFields || {});
 
@@ -134,24 +123,16 @@ export function buildCustomerSessionTracker({ sessionFields, jobFields, confirma
     context: {
       session_id: text(confirmation?.session_id, 200) || null,
       payment_ref: text(confirmation?.payment_ref, 200) || null,
-      job_id: text(sessionFields?.job_id || jobFields?.job_id, 200) || null,
+      job_id: text(sessionFields?.job_id, 200) || null,
     },
   };
 }
 
-export function latestEta(value) {
-  const events = parseEvents(value);
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    const item = events[index];
-    if (normalizeCode(item?.event) !== "eta_update") continue;
-    const minutes = Number(item?.eta_minutes);
-    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 240) continue;
-    return {
-      minutes,
-      updated_at: text(item?.ts || item?.updated_at, 120) || null,
-    };
-  }
-  return null;
+// Events saves the model's latest ETA on the Session.
+export function latestEta(fields) {
+  const minutes = Number(fields?.model_eta_minutes);
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 240) return null;
+  return { minutes, updated_at: text(fields.model_eta_updated_at, 120) || null };
 }
 
 export function normalizeLifecycleState(value) {
@@ -195,16 +176,6 @@ async function findRecordBySessionId(env, tableName, sessionId) {
   if (records.length > 1 || data.offset) throw new Error("customer_session_id_ambiguous");
   if (records[0] && records[0].fields?.session_id !== sessionId) throw new Error("customer_session_id_mismatch");
   return records[0] || null;
-}
-
-function parseEvents(value) {
-  if (Array.isArray(value)) return value;
-  try {
-    const parsed = JSON.parse(String(value || "[]"));
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
 }
 
 function signedPath(path, token) {

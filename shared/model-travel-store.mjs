@@ -1,4 +1,4 @@
-import { travelEtaFromEvents } from './model-travel-eta.mjs';
+import { travelEtaFromEvents, travelEtaFromSession } from './model-travel-eta.mjs';
 import { customerSessionLifecycle } from './model-travel-lifecycle.mjs';
 import { notificationDigest } from './payment-notification-outbox.mjs';
 import {normalizeMeetingDetails, normalizeTravelTransport} from './model-meeting-details.mjs';
@@ -20,12 +20,12 @@ const bucketOf = env => {
   return bucket;
 };
 
-export async function travelRecords(env, table, sessionId) {
+export async function travelRecords(env, table, sessionId, timeoutMs = 10000) {
   if (!validSession(sessionId)) throw travelError('session_id_invalid', 400);
   if (!env.AIRTABLE_API_KEY || !env.AIRTABLE_BASE_ID) throw travelError('travel_authority_unavailable', 503);
   const params = new URLSearchParams({ filterByFormula: `{session_id}="${sessionId}"`, maxRecords: '2' });
   const response = await (env.AIRTABLE_HTTP?.fetch?.bind(env.AIRTABLE_HTTP) || fetch)(new Request(`https://api.airtable.com/v0/${encodeURIComponent(env.AIRTABLE_BASE_ID)}/${encodeURIComponent(table)}?${params}`, {
-    headers: { authorization: `Bearer ${env.AIRTABLE_API_KEY}` }, signal: AbortSignal.timeout(10000),
+    headers: { authorization: `Bearer ${env.AIRTABLE_API_KEY}` }, signal: AbortSignal.timeout(timeoutMs),
   }));
   if (!response.ok) throw travelError('travel_authority_unavailable', 503);
   const data = await response.json();
@@ -33,8 +33,8 @@ export async function travelRecords(env, table, sessionId) {
   return data.records;
 }
 
-export async function readTravelSession(env, sessionId) {
-  const records = await travelRecords(env, env.AIRTABLE_TABLE_SESSIONS || 'tblC98mKWbzmPuNzX', sessionId);
+export async function readTravelSession(env, sessionId, timeoutMs) {
+  const records = await travelRecords(env, env.AIRTABLE_TABLE_SESSIONS || 'tblC98mKWbzmPuNzX', sessionId, timeoutMs);
   if (records.length !== 1 || records[0].fields?.session_id !== sessionId) throw travelError('travel_session_unavailable', 404);
   return records[0];
 }
@@ -82,13 +82,21 @@ export async function saveTravelTransport(env,record,modelId,input) {
   return {ok:true};
 }
 
+// Saved before the ETA itself; readers ignore a report newer than the saved ETA.
+export async function saveLocationReport(env, sessionId, report) {
+  await mutate(env, sessionId, value => {
+    const others = (Array.isArray(value.location_reports) ? value.location_reports : []).filter(item => item.report_id !== report.report_id);
+    value.location_reports = [...others, report].slice(-5);
+  });
+}
+
 // Admin only declares which ETA store it expects; Events decides and refuses any mismatch.
 // The prototype store is test-only: Events also requires the LOCAL_ETA_HISTORY service binding.
 export const ETA_AUTHORITY_HEADER = 'x-eta-authority';
 export function declaredEtaAuthority(env) { return env?.ETA_LOCAL_AUTHORITY === 'prototype' ? 'prototype' : 'airtable'; }
 
 // Shared by the legacy current/context projection and the private travel API.
-// Requires an already-authorized Session; performs no writes or ledger access.
+// Requires an already-authorized Session, freshly read; performs no writes.
 export async function resolveTravelEta(env, record, now = Date.now()) {
   const inactive = {status:'inactive',server_now:new Date(now).toISOString(),arrival_at:null,updated_at:null};
   if (!ACTIVE.has(travelState(record))) return inactive;
@@ -106,10 +114,10 @@ export async function resolveTravelEta(env, record, now = Date.now()) {
       if(eta.location_report?.agreed_location!==agreedMeetingLocation(env,record))delete eta.location_report;
       return eta;
     }
-    const jobs=await travelRecords(env,env.AIRTABLE_TABLE_JOBS||'Jobs',sessionId);
-    if(jobs.length!==1||jobs[0].fields?.session_id!==sessionId)throw travelError('travel_job_unavailable');
     let binding='';try {binding=await travelBinding(record);}catch {}
-    const eta=travelEtaFromEvents(jobs[0].fields.events_json,now,binding);
+    // Without an ETA there is nothing a report could belong to. An unreadable ledger must not hide an alert.
+    const reports=binding&&record.fields.model_eta_updated_at&&env.PRIVATE_MODEL_MEDIA?(await ledger(env,sessionId)).value.location_reports:[];
+    const eta=travelEtaFromSession(record.fields,now,binding,reports);
     if(eta.location_report?.agreed_location!==agreedMeetingLocation(env,record))delete eta.location_report;
     return eta;
   } catch { return {...inactive,status:'unavailable'}; }
