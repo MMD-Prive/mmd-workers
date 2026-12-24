@@ -22,7 +22,8 @@ globalThis.fetch = async (url, init = {}) => {
         id: CLIENT_ID,
         fields: {
           line_user_id: LINE_USER_ID,
-          mmd_client_name: "Joeka",
+          nickname: "Joeka",
+          mmd_client_name: "พี่โจ้",
           "Verification Status": "Verified",
           "Points Balance": 0,
         },
@@ -33,7 +34,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (method === "GET" && href.includes("MMD%20%E2%80%94%20LINE%20OFC%20Client%20Import%20Staging")) {
     return Response.json({ records: [{ id: "recLineOFC", fields: {
       "LINE User ID": LINE_USER_ID,
-      "Current LINE Rename": "พี่โจ้ 17 มีค 69 - VIP - เบอร์ส่วนตัวห้ามพูด",
+      "Current LINE Rename": "ชื่ออื่น 17 มีค 69 - VIP - เบอร์ส่วนตัวห้ามพูด",
       "Canonical Client": [renameClientId],
     } }] });
   }
@@ -111,7 +112,7 @@ try {
   assert.equal(context.per_rename_status, "matched");
   assert.equal(context.safe_context.display_name_for_kenji, "พี่โจ้");
   assert.doesNotMatch(context.safe_context.display_name_for_kenji, /17|มีค|69/);
-  assert.doesNotMatch(JSON.stringify(context), /เบอร์ส่วนตัวห้ามพูด/);
+  assert.doesNotMatch(JSON.stringify(context), /เบอร์ส่วนตัวห้ามพูด|ชื่ออื่น/);
   assert.equal(context.relationship_context, "svip_relationship");
   assert.equal(context.voice_context.voice_profile, "per_voice_concierge");
   assert.equal(context.voice_context.familiarity, "established_private");
