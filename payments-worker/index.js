@@ -1,4 +1,5 @@
 import { paymentPrices } from "./membership-promotions-read.js";
+import { LIFF_RENEWAL_SESSION } from "../shared/public-renewal.mjs";
 import { hasLegacyLiffSignupRenewalAmount, isPrivateLiffSignupPayment } from "../shared/private-liff-signup-payment.mjs";
 import {doubleMomentTestDeadline} from './double-moment-test-access.js';
 import { validateExistingPublicMembershipOrder } from './reviewed-proof.js';
@@ -621,7 +622,7 @@ async function createOrUpdatePaymentIntent(env, payload, options = {}) {
       const amount = readMatchingLiffSignupIntentAmount(env, existing, payload);
       return { ok: true, mode: "reuse", record_id: existing.id, amount };
     }
-    if (payload.payment_stage === "membership" && /^liffrenew_(standard|premium)_[a-f0-9]{24}$/.test(toStr(payload.session_id))) {
+    if (payload.payment_stage === "membership" && LIFF_RENEWAL_SESSION.test(toStr(payload.session_id))) {
       for (const key of ["SESSION_ID", "PACKAGE_CODE", "AMOUNT", "PAYMENT_STAGE"]) {
         const fallback={SESSION_ID:"session_id",PACKAGE_CODE:"Package Code",AMOUNT:"Amount",PAYMENT_STAGE:"payment_stage"}[key];
         const field=toStr(env[`AT_PAYMENTS__${key}`] || fallback);
@@ -641,7 +642,7 @@ async function createOrUpdatePaymentIntent(env, payload, options = {}) {
     return { ok: true, mode: "update", record_id: existing.id };
   }
 
-  if (payload.payment_stage === "membership" && /^liffrenew_(standard|premium)_[a-f0-9]{24}$/.test(toStr(payload.session_id))) {
+  if (payload.payment_stage === "membership" && LIFF_RENEWAL_SESSION.test(toStr(payload.session_id))) {
     // Concurrent creation must never reset money truth written by Official
     // Verify between the lookup and upsert. Blank new rows are pending, not paid.
     const intentFields = { ...fields };
@@ -764,7 +765,7 @@ async function handleVerify(req, env) {
       const signupAmount = signupIntent
         ? readMatchingLiffSignupIntentAmount(env, duplicateByRef, { session_id, payment_stage, package_code, amount })
         : undefined;
-      if (/^liffrenew_(standard|premium)_[a-f0-9]{24}$/.test(session_id)) {
+      if (LIFF_RENEWAL_SESSION.test(session_id)) {
         const f = duplicateByRef.fields || {};
         if (toStr(storedPaymentField(env, f, "SESSION_ID", "session_id")) !== session_id
           || toStr(storedPaymentField(env, f, "PACKAGE_CODE", "Package Code")) !== package_code

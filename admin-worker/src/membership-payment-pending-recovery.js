@@ -1,3 +1,4 @@
+import { notifyMembershipApproved } from "./membership-line-notice.js";
 import { inferMembershipPayment } from "../../shared/payment-intelligence.mjs";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
@@ -144,6 +145,7 @@ export async function reconcileOne(env = {}, renewal) {
     return review(`payments_worker_${safeCode(payload?.membership_write_through?.reason || "not_materialized")}`);
   }
 
+  await notifyMembershipApproved(env, { payment_ref: paymentRef, payment_stage: "membership" });
   return {
     status: "materialized",
     renewal_record_id: renewal.id,

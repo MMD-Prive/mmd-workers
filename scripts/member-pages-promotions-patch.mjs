@@ -7,7 +7,14 @@ const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8"
 const inline = path => read(path).replace(/^import .*\n/gm, "").replace(/^export /gm, "");
 const HELPER = () => `// scheduled promotions: begin (scripts/member-pages-promotions-patch.mjs)
 var scheduledPromotions = (() => {
-${inline("shared/membership-promotions.mjs")}${inline("shared/membership-promotion-policy.mjs")}${inline("member-pages-worker/src/membership-promotions-client.js")}return { managedPromotion, readCurrentPromotions, membershipPrice, orderPriceKey, withMembershipOffers };
+${inline("shared/membership-promotions.mjs")}${inline("shared/membership-promotion-policy.mjs")}${inline("member-pages-worker/src/membership-promotions-client.js")}const { withCareBackQuote } = (() => {
+const guardOnePlusOne = (() => {
+${inline("shared/care-back-one-plus-one.mjs")}return guardOnePlusOne;
+})();
+${inline("shared/care-back-premium-90.mjs")}${inline("member-pages-worker/src/care-back-renewal-quote.js")}return { withCareBackQuote };
+})();
+return { managedPromotion, readCurrentPromotions, membershipPrice, orderPriceKey,
+  withMembershipOffers: (request, env, next, now) => withCareBackQuote(request, env, () => withMembershipOffers(request, env, next, now), now) };
 })();
 // scheduled promotions: end
 `;

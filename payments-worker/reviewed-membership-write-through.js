@@ -1,9 +1,13 @@
 import { notifyProtectedRoomChange } from "../shared/hype-protected-room-change.mjs";
 import { resolveMemberEntitlements } from "../auth-worker/src/member-entitlement-resolver.js";
 import { acceptedPrices } from "../shared/membership-promotions.mjs";
-import { paymentPrices, paymentPromotions } from "./membership-promotions-read.js";
+import { paymentPrices, paymentPromotions, paymentRenewalApproval } from "./membership-promotions-read.js";
+import { ownerRenewalApprovalId } from "../shared/owner-renewal-approval.mjs";
+import { isPublicRenewalPrice } from "../shared/public-renewal.mjs";
 import { inferMembershipPayment } from "../shared/payment-intelligence.mjs";
-import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMembershipPromotion, isProtectedPrivateMembership, privateRenewalBaseYears, privateRenewalTiming } from "../shared/membership-promotion-policy.mjs";
+import { addBangkokCalendarYears, applyMembershipPromotion, isProtectedPrivateMembership, privateRenewalBaseYears, privateRenewalTiming } from "../shared/membership-promotion-policy.mjs";
+import { withheldRule } from "../shared/care-back-one-plus-one.mjs";
+import { careBackPromotion } from "../shared/care-back-premium-90.mjs";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
 import { activateBoundMember } from "./membership-line-binding.js";
 
@@ -131,14 +135,22 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
 
   const prices = await paymentPrices(env);
   const isSignupPrice = acceptedPrices(prices, "signup", packageCode).has(amountThb);
-  const inference = inferMembershipPayment({
+  // An owner-issued renewal link can carry a price the public lists do not know.
+  const approvalSession = text(body.renewal_session_id || body.session_id, 180);
+  const preliminaryApproval = ownerRenewalApprovalId(approvalSession)
+    ? await paymentRenewalApproval(env, { sessionId: approvalSession, packageCode, amountThb }) : null;
+  let inference = inferMembershipPayment({
     prices,
     amount_thb: amountThb,
     linked_member: true,
-    linked_renewal: Boolean(body.renewal_session_id || body.renewal_record_id),
+    linked_renewal: Boolean(body.renewal_session_id || body.renewal_record_id) || Boolean(preliminaryApproval),
     package_code: packageCode,
     source_context: body.context_source,
   });
+  if ((!inference || inference.inferred_package_code !== packageCode)
+    && preliminaryApproval && preliminaryApproval.package_code === packageCode && preliminaryApproval.amount_thb === amountThb) {
+    inference = { inferred_intent: "renewal", inferred_package_code: packageCode, inferred_price_rule: "owner_renewal_approval", confidence: 0.99 };
+  }
   if (!inference || inference.inferred_package_code !== packageCode) {
     return review("membership_amount_package_mismatch", {
       package_code: packageCode,
@@ -168,6 +180,12 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
   if (!memberId) {
     return review("canonical_member_id_required", { package_code: packageCode, capability: policy.capability, confidence: inference.confidence });
   }
+  const ownerSession = Boolean(ownerRenewalApprovalId(approvalSession));
+  const ownerApproval = ownerSession
+    ? await paymentRenewalApproval(env, { sessionId: approvalSession, memberId,
+      lineUserId: lineId(member.fields?.line_id || member.fields?.line_user_id) || lineId(lineMember?.line_user_id) || "",
+      packageCode, amountThb }) : null;
+  if (ownerSession && !ownerApproval) return review("owner_renewal_approval_required", { package_code: packageCode, action: "review_required" });
 
   const rows = await loadMemberEntitlements(env, memberId, memberEmail);
   const snapshot = resolveMemberEntitlements(rows, { now: verifiedAt });
@@ -214,19 +232,19 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
 
   const futureExpiry = latestFutureExpiry(exactPackageRows, verifiedAt);
   const timing = privateRenewalTiming(futureExpiry || latestHistoricalExpiry(exactPackageRows), verifiedAt);
-  if (policy.private_catalog && hasExactHistory && timing?.expiry_known
+  if ((policy.private_catalog || isPublicRenewalPrice(packageCode, amountThb)) && !ownerApproval && hasExactHistory && timing?.expiry_known
     && !timing.active && !timing.expired_within_90_days) {
     return review("renewal_expired_over_90_days_review_required", { package_code: packageCode, action: "review_required" });
   }
   const requiresSignupReview = policy.private_catalog ? timing?.expired_one_year_or_more : timing?.expired_over_one_year;
-  if (hasExactHistory && requiresSignupReview && inferredIntent === "renewal") return review(policy.private_catalog ? "expired_one_year_or_more_policy_review_required" : "expired_over_one_year_new_signup_required", {package_code:packageCode, action:timing.expired_over_one_year ? "signup" : "review_required"});
-  const action = hasExactHistory && !requiresSignupReview ? "renewal" : "signup";
+  if (hasExactHistory && !ownerApproval && requiresSignupReview && inferredIntent === "renewal") return review(policy.private_catalog ? "expired_one_year_or_more_policy_review_required" : "expired_over_one_year_new_signup_required", {package_code:packageCode, action:timing.expired_over_one_year ? "signup" : "review_required"});
+  const action = hasExactHistory && (ownerApproval || !requiresSignupReview) ? "renewal" : "signup";
   if (policy.private_catalog && hasExactHistory && !timing?.expiry_known) return review("canonical_expiry_required", {package_code:packageCode});
-  if (policy.private_catalog && hasExactHistory && timing.expired_one_year_or_more) return review("expired_one_year_or_more_policy_review_required", {package_code:packageCode});
+  if (policy.private_catalog && !ownerApproval && hasExactHistory && timing.expired_one_year_or_more) return review("expired_one_year_or_more_policy_review_required", {package_code:packageCode});
   if (policy.private_catalog && action === "renewal") {
     // Owner rule 2026-12-17: below the spend threshold the signup price and term apply.
     const signupTerms = clean(env.RENEWAL_SIGNUP_TERMS_ENABLED).toLowerCase() === "true" && isSignupPrice;
-    if (!signupTerms && !acceptedPrices(prices, "renewal", packageCode).has(amountThb)) return review("renewal_price_policy_review_required", {package_code:packageCode});
+    if (!signupTerms && !ownerApproval && !acceptedPrices(prices, "renewal", packageCode).has(amountThb)) return review("renewal_price_policy_review_required", {package_code:packageCode});
   }
   const paidSignupTerms = policy.private_catalog && action === "renewal" && isSignupPrice;
   const startAt = timing?.start_at || verifiedAt;
@@ -244,7 +262,8 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
     )
   ) || ["standard", "standard_basic", "premium", "private_standard", "private_premium"].includes(code(member.fields?.["Membership Tier"] || member.fields?.tier));
   // Owner rule 2026-12-23: the bonus on the signup price is for new signups only.
-  const promotion = paidSignupTerms ? null : currentPrivateMembershipPromotion({ promotions: await paymentPromotions(env), package_code: packageCode, paid_at: paidAt, action, existing_member:hasExactHistory || (packageCode === "standard" && hasPriorPrivateMembership), prior_expire_at:futureExpiry || latestHistoricalExpiry(exactPackageRows) });
+  const { promotion, withheld: withheldPromotion } = careBackPromotion({ promotions: await paymentPromotions(env), package_code: packageCode, paid_at: paidAt, action, existing_member:hasExactHistory || (packageCode === "standard" && hasPriorPrivateMembership), prior_expire_at:futureExpiry || latestHistoricalExpiry(exactPackageRows) },
+    { signup_terms: paidSignupTerms, rows: priorRows, date_joined: member.fields?.["Date Joined"] });
   const promotedExpireAt = applyMembershipPromotion(baseExpireAt, promotion, {start_at:startAt});
   const expireAt = (promotedExpireAt || (baseExpireAt ? new Date(baseExpireAt) : null))?.toISOString() || "";
   if (!expireAt) return review("membership_term_invalid", { package_code: packageCode, capability: policy.capability, action, confidence: inference.confidence });
@@ -276,12 +295,13 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
     membership_term: promotion?.total_years === 2 ? "2_years" : promotion
       ? `${baseYears === 2 ? "2_years" : "1_year"}_plus_${promotion.bonus_years ? `${promotion.bonus_years}_year` : promotion.bonus_months ? `${promotion.bonus_months}_months` : `${promotion.bonus_days}_days`}`
       : baseYears === 2 ? "2_years" : "1_year",
-    membership_expiry_rule: promotion?.total_years === 2
+    membership_expiry_rule: (promotion?.total_years === 2
       ? `2_years_from_${futureExpiry ? "current_expiry" : "verified_payment"}_${promotion.code}`
       : action === "renewal" && futureExpiry
       ? `${baseYears}_year${baseYears === 1 ? "" : "s"}_from_current_expiry${promotion ? `_plus_${promotion.code}` : ""}`
-      : `${baseYears}_year${baseYears === 1 ? "" : "s"}_from_verified_payment${promotion ? `_plus_${promotion.code}` : ""}`,
+      : `${baseYears}_year${baseYears === 1 ? "" : "s"}_from_verified_payment${promotion ? `_plus_${promotion.code}` : ""}`) + withheldRule(withheldPromotion),
     promotion,
+    withheld_promotion: withheldPromotion,
     entitlement_id: deterministicEntitlementId(paymentRef, packageCode),
     entitlement_rows: rows,
   };
@@ -317,7 +337,7 @@ function entitlementFields(plan) {
     membership_expiry_rule: plan.membership_expiry_rule,
     source_ref: `payment:${plan.payment_ref}`,
     payment_ref: plan.payment_ref,
-    notes: `Official payment write-through; action=${plan.action}; amount=${plan.amount_thb}; price_rule=${plan.price_rule}; authority=${AUTHORITY}${plan.promotion ? `; promotion=${plan.promotion.code}` : ""}`,
+    notes: `Official payment write-through; action=${plan.action}; amount=${plan.amount_thb}; price_rule=${plan.price_rule}; authority=${AUTHORITY}${plan.promotion ? `; promotion=${plan.promotion.code}` : ""}${plan.withheld_promotion ? `; 1+1 withheld=${plan.withheld_promotion}` : ""}`,
   });
 }
 
@@ -338,6 +358,7 @@ function successReceipt(plan, recordId, duplicate) {
     membership_term: plan.membership_term,
     membership_expiry_rule: plan.membership_expiry_rule,
     promotion: plan.promotion || null,
+    withheld_promotion: plan.withheld_promotion || undefined,
     confidence: plan.confidence,
     manual_reconciliation_required: false,
   };

@@ -30,6 +30,16 @@ export function travelEtaFromEvents(value, now = Date.now(), binding = '') {
     ...(issue && issue.at<=latest.at?{location_report:{current_place:issue.report.current_place,agreed_location:issue.report.agreed_location,transport_mode:issue.report.transport_mode,reported_at:new Date(issue.at).toISOString()}}:{}) };
 }
 
+// Sessions holds the latest ETA. Wrong-location reports live in the private travel ledger, and one
+// counts only after the ETA it came with was saved: a refused write must not raise an alert.
+export function travelEtaFromSession(fields, now = Date.now(), binding = '', reports = []) {
+  const ts = fields?.model_eta_updated_at, eta_minutes = fields?.model_eta_minutes, empty = value => value == null || value === '';
+  if (empty(ts) && empty(eta_minutes)) return travelEtaFromEvents([], now);
+  const saved = (Array.isArray(reports) ? reports : []).filter(report => Date.parse(report?.reported_at) <= Date.parse(ts))
+    .map(report => ({ event: 'eta_update', ts: report.reported_at, eta_minutes: report.eta_minutes, location_issue: report }));
+  return travelEtaFromEvents([...saved, { event: 'eta_update', ts, eta_minutes }], now, binding);
+}
+
 // Self-contained so exactly the same formatter can be embedded in both clients.
 export function travelClock(eta, state, lang = 'th', now = Date.now()) {
   const messages = {

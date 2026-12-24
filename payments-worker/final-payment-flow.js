@@ -29,6 +29,7 @@ const PAYMENT_FIELDS = Object.freeze({
 });
 
 const FINAL_WAITING_STATES = new Set(["arrived", "met_customer", "final_payment_pending"]);
+const BEFORE_ARRIVAL_STATES = new Set(["pending_confirmation", "offered", "confirmed", "preparing", "en_route", "nearby"]);
 
 export function isFinalPaymentFlowRequest(path, method) {
   const normalized = normalizePath(path);
@@ -289,6 +290,10 @@ export async function promoteFinalPaymentLifecycle(env, sessionId) {
     // Verification belongs to Payments. A payment after the job cannot rewind the work lifecycle.
     return { ok: true, session_id: sessionId, state: current, session_updated: false, job_updated: false };
   }
+  if (BEFORE_ARRIVAL_STATES.has(current)) {
+    // Paid early: the money is recorded, and the job still has to go through travel and meeting.
+    return { ok: true, session_id: sessionId, state: current, session_updated: false, job_updated: false, waiting_for_arrival: true };
+  }
   if (current && current !== "final_payment_confirmed" && !FINAL_WAITING_STATES.has(current)) {
     throw httpError(409, "final_payment_lifecycle_conflict");
   }
@@ -300,13 +305,14 @@ export async function promoteFinalPaymentLifecycle(env, sessionId) {
 
   let jobUpdated = false;
   const job = await findBySessionId(env, jobsTable(env), sessionId, false).catch(() => null);
+  // Sessions holds the work state. A Jobs row is only mirrored when it carries a `status` value:
+  // Airtable refuses the whole write (422) for a column the table does not have.
   if (job?.id) {
     const jobState = code(job.fields?.status);
-    if (!jobState || FINAL_WAITING_STATES.has(jobState) || jobState === "final_payment_confirmed") {
+    if (FINAL_WAITING_STATES.has(jobState) || jobState === "final_payment_confirmed") {
       if (jobState !== "final_payment_confirmed") {
         await patchRecord(env, jobsTable(env), job.id, {
           status: "final_payment_confirmed",
-          last_update_at: new Date().toISOString(),
         });
       }
       jobUpdated = true;

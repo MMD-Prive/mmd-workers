@@ -61,6 +61,10 @@ export async function reconcilePremiumReviewedMembershipTerm(request, response, 
   const data = await response.clone().json().catch(() => null);
   if (!data?.ok || data.entitlement_materialized !== true || !isRecordId(data.entitlement_record_id)) return response;
 
+  // A recovered LINE renewal is sold as one year (owner decision 2026-10-12) and its saved rule
+  // already includes any bonus. Adding a year here would undo a withheld 1+1.
+  if (data.recovery_context === true && /^1_year_from_(?:current_expiry|verified_payment)/.test(String(data.membership_expiry_rule || ""))) return response;
+
   // New reviewed-proof materialization is already canonical: Premium is two
   // calendar years from verified payment. Keep this wrapper only as a
   // backward-compatibility guard for legacy one-year responses so a canonical

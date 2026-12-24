@@ -11,6 +11,7 @@ import { addBangkokCalendarYears, applyMembershipPromotion } from "../../shared/
 import { readMemberAppSession, rememberMemberPaymentSnapshot } from "./member-app-api.js";
 import { getLiffGatewayStore } from "./liff-gateway-airtable.js";
 import { resolveCanonicalRenewalOffer } from "./renewal-offer.js";
+import { resolvePublicRenewalOffer } from "./public-renewal-offer.js";
 import { payableRenewalOffer } from "./renewal-signup-terms.js";
 import { renewalPaymentRef } from "./care-back-renewal-status.js";
 import { RENEWAL_VERIFIED_SESSION, sameRenewalIdentity } from "./renewal-session-context.js";
@@ -52,10 +53,10 @@ async function hmacHex(secret, value) {
 
 // New session id once the expiry moves (after a completed renewal), the same
 // one while the same renewal is pending, so retries resume the same intent.
-async function renewalSessionId(env, lineUserId, packageCode, expiry, signupTerms = false) {
+async function renewalSessionId(env, lineUserId, packageCode, expiry, signupTerms = false, publicAmount = 0) {
   const secret = clean(env.LIFF_SESSION_SECRET, 5000);
   if (secret.length < 32) throw new Error("liff_renewal_session_secret_unavailable");
-  const digest = await hmacHex(secret, `liff-renewal:${lineUserId}:${packageCode}:${expiry}${signupTerms ? ":signup_terms" : ""}${orderPriceKey(signupTerms ? "signup" : "renewal", packageCode)}`);
+  const digest = await hmacHex(secret, `liff-renewal:${lineUserId}:${packageCode}:${expiry}${signupTerms ? ":signup_terms" : ""}${orderPriceKey(signupTerms ? "signup" : "renewal", packageCode)}${publicAmount ? `:public-${publicAmount}` : ""}`);
   return `liffrenew_${packageCode}_${digest.slice(0, 24)}`;
 }
 
@@ -74,7 +75,9 @@ function sessionForOffer(session) {
 function expiryAfter(offer) {
   const start = new Date(offer.membership_start_at);
   if (!Number.isFinite(start.getTime())) return null;
-  const base = addBangkokCalendarYears(new Date(start), Number(offer.membership_years));
+  // Red Card is sold as 365 days, not a calendar year.
+  const base = offer.membership_days ? new Date(start.getTime() + offer.membership_days * 86400000)
+    : addBangkokCalendarYears(new Date(start), Number(offer.membership_years));
   const withPromo = offer.promotion ? applyMembershipPromotion(new Date(base), offer.promotion, { start_at: offer.membership_start_at }) : null;
   const result = withPromo || base;
   return Number.isFinite(result.getTime()) ? result.toISOString() : null;
@@ -119,7 +122,8 @@ async function resolveOffer(request, env, quoteAt) {
   let offer;
   try {
     const input = sessionForOffer(session);
-    offer = await payableRenewalOffer(env, input, await resolveCanonicalRenewalOffer(env, input, quoteAt), quoteAt);
+    offer = await resolvePublicRenewalOffer(env, input, quoteAt)
+      || await payableRenewalOffer(env, input, await resolveCanonicalRenewalOffer(env, input, quoteAt), quoteAt);
   }
   catch { offer = { status: "review_required", reason: "renewal_offer_resolution_failed" }; }
   return { session, offer };
@@ -141,7 +145,7 @@ async function handleOffer(request, env) {
   const quoteAt = new Date();
   const { session, offer, error } = await resolveOffer(request, env, quoteAt);
   if (error) return error;
-  const profileExpiry = clean(session.verifiedRenewalExpiry ?? session.memberProfile?.membership_expires_at, 40);
+  const profileExpiry = clean(offer.current_expires_at ?? session.verifiedRenewalExpiry ?? session.memberProfile?.membership_expires_at, 40);
   const currentExpiry = Number.isFinite(Date.parse(profileExpiry)) ? new Date(profileExpiry).toISOString() : null;
   // Spend outcomes: show the customer's position, never a payment button.
   if (offer.status === "pending_verification" || offer.status === "signup_terms") {
@@ -186,7 +190,7 @@ async function handleOffer(request, env) {
     ...(direct ? {quote_key: await reviewKey(env, session, offer, quoteAt.getTime())} : {}),
     payment_available: true,
     package_code: offer.package_code,
-    package_label: PACKAGE_LABELS[offer.package_code] || offer.package_code,
+    package_label: PACKAGE_LABELS[offer.package_code] || offer.package_label || offer.package_code,
     amount_thb: offer.amount_thb,
     current_expires_at: currentExpiry,
     renewal_eligibility: offer.eligibility || "eligible",
@@ -271,7 +275,7 @@ async function handlePurchase(request, env) {
         return json({ok:false,error:{code:"RENEWAL_REVIEW_REQUIRED"}},409);
       }
     }
-    const sessionId = await renewalSessionId(env, session.lineUserId, offer.package_code, clean(session.memberProfile?.membership_expires_at, 40), offer.signup_terms === true);
+    const sessionId = await renewalSessionId(env, session.lineUserId, offer.package_code, clean(offer.public_renewal ? offer.current_expires_at : session.memberProfile?.membership_expires_at, 40), offer.signup_terms === true, offer.public_renewal ? offer.amount_thb : 0);
     const gateway = getLiffGatewayStore(env);
     if (!gateway?.ensureRenewalPaymentSession) throw new Error("LIFF_RENEWAL_GATEWAY_UNAVAILABLE");
     await gateway.ensureRenewalPaymentSession({ sessionId, lineUserId: session.lineUserId, packageCode: offer.package_code, amountThb: offer.amount_thb });

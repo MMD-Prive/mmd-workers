@@ -1,11 +1,14 @@
 import { customerChoiceTerms } from "./customer-choice-terms.js";
 import { CURATED_DEPOSIT_POLICY, readCuratedPaymentTerms, hasFinishedCuratedWork } from "../shared/curated-payment-terms.mjs";
 import { privateThirtyPercentDeposit } from "../shared/sigil-deposit-start.mjs";
-import { acceptedPrices } from "../shared/membership-promotions.mjs";
-import { paymentPrices } from "./membership-promotions-read.js";
+import { acceptedPrices, priceHasEnded } from "../shared/membership-promotions.mjs";
+import { paymentPrices, paymentRenewalApproval } from "./membership-promotions-read.js";
+import { ownerRenewalApprovalId } from "../shared/owner-renewal-approval.mjs";
 import { getPublicMembershipPackage } from "../shared/payment-intelligence.mjs";
+import { isPublicRenewalPrice, publicRenewalPackage } from "../shared/public-renewal.mjs";
 import { hasLegacyLiffSignupRenewalAmount, isLiffSignupSessionId, isPrivateLiffSignupPayment } from "../shared/private-liff-signup-payment.mjs";
 import { verifyConfirmToken } from "./index.js";
+import { modelLinkReplaced } from "../shared/model-link-currency.mjs";
 import { stablePaymentRef } from "./unified-payment-proof.js";
 import { confirmationRevision } from "../shared/confirmation-revision.mjs";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
@@ -126,6 +129,10 @@ export async function handleConfirmationDetails(request, env = {}) {
     const finalPaymentRef = await stablePaymentRef(claims.session_id, "final");
     if (sessionPaymentRef && !new Set([text(claims.payment_ref, 200), finalPaymentRef]).has(sessionPaymentRef)) {
       return withCors(request, env, json({ ok: false, error: "confirmation_session_mismatch" }, 409));
+    }
+    // The job now belongs to another model: the earlier link shows no job details.
+    if (modelLinkReplaced(fields, claims)) {
+      return withCors(request, env, json({ ok: false, error: "confirmation_token_not_active" }, 401));
     }
 
     const note = clean(fields[SESSION_FIELDS.note] || fields[SESSION_FIELDS.notes], 8000);
@@ -435,7 +442,9 @@ export async function readConfirmationPaymentEvidence(env, claims) {
 async function membershipOrderDetails(env, claims) {
   const sid = claims.session_id;
   const publicOrder = /^publicmem_(mmd_member|elite)_[a-f0-9]{24}$/.exec(sid);
-  if (!publicOrder && !isLiffSignupSessionId(sid)) return null;
+  const renewal = /^liffrenew_(standard|premium)_[a-f0-9]{24}$/.exec(sid)?.[1];
+  const publicRenewal = publicRenewalPackage(sid), ownerRenewal = ownerRenewalApprovalId(sid);
+  if (!publicOrder && !renewal && !publicRenewal && !ownerRenewal && !isLiffSignupSessionId(sid)) return null;
   if (claims.payment_ref !== await stablePaymentRef(sid, "membership")) return null;
   const order = await findPayment(env, claims.payment_ref, sid);
   if (!order) return null;
@@ -444,23 +453,46 @@ async function membershipOrderDetails(env, claims) {
   const stage = text(fields[PAYMENT_FIELDS.paymentStage], 80);
   const notes = text(fields.fldjsZIKoJPawlb2u, 2000);
   if (stage !== "membership") return null;
-  let expected;
+  let expected, prices = [], audience = "signup";
   if (publicOrder) {
     if (publicOrder[1] !== packageCode || notes !== "source=public_membership;official_verify_required=true") return null;
-    expected = publicOrder[1] === "mmd_member" ? acceptedPrices(await paymentPrices(env), "signup", packageCode) : new Set([getPublicMembershipPackage(packageCode)?.amount_thb]);
+    if (publicOrder[1] === "mmd_member") prices = await paymentPrices(env);
+    expected = publicOrder[1] === "mmd_member" ? acceptedPrices(prices, audience, packageCode) : new Set([getPublicMembershipPackage(packageCode)?.amount_thb]);
+  } else if (renewal) {
+    // The renewal card sells at the renewal price, or at the signup price when its own note says so.
+    const rule = /^source=line_liff;intent=renew;requested_stage=renewal;renewal_price_rule=([a-z0-9_]+)(?:;|$)/.exec(notes)?.[1];
+    if (renewal !== packageCode || !rule) return null;
+    if (rule !== `signup_terms_${renewal}`) audience = "renewal";
+    prices = await paymentPrices(env);
+    expected = acceptedPrices(prices, audience, packageCode);
+  } else if (publicRenewal) {
+    if (publicRenewal !== packageCode || !/^source=line_liff;intent=renew;requested_stage=renewal(?:;|$)/.test(notes)) return null;
+    expected = { has: amount => isPublicRenewalPrice(publicRenewal, amount) };
+  } else if (ownerRenewal) {
+    // The owner's link shows a way to pay only while its approval is current.
+    const approval = await paymentRenewalApproval(env, { sessionId: sid, packageCode });
+    if (!packageCode || !approval) throw httpError(409, "owner_renewal_approval_required");
+    expected = new Set([approval.amount_thb]);
   } else {
     if (!isPrivateLiffSignupPayment({sessionId: sid, stage, packageCode, notes})) return null;
-    expected = acceptedPrices(await paymentPrices(env), "signup", packageCode);
+    prices = await paymentPrices(env);
+    expected = acceptedPrices(prices, audience, packageCode);
   }
   const amount = numberOrNull(fields[PAYMENT_FIELDS.amountThb]);
   if (!expected.has(amount)) throw httpError(409, "membership_order_amount_requires_review");
   const proof = await findProofEvidence(env, claims.payment_ref);
   const payment = customerPaymentDisplay({paymentRecord: order, proofRecord: proof,
     customerAmountDue: amount, claimedPaymentType: stage, paymentRef: claims.payment_ref});
-  payment.accepting_payment = text(fields[PAYMENT_FIELDS.paymentStatus], 80).toLowerCase() === "pending"
-    && text(fields[PAYMENT_FIELDS.intentStatus], 80).toLowerCase() === "pending confirmation"
-    && text(fields[PAYMENT_FIELDS.verificationStatus], 80).toLowerCase() === "pending_review"
+  // A renewal order is saved with these states blank, so that opening it again never resets a paid one.
+  const open = (name, value) => { const state = text(fields[name], 80).toLowerCase(); return state === value || Boolean(renewal || publicRenewal) && !state; };
+  payment.accepting_payment = open(PAYMENT_FIELDS.paymentStatus, "pending")
+    && open(PAYMENT_FIELDS.intentStatus, "pending confirmation")
+    && open(PAYMENT_FIELDS.verificationStatus, "pending_review")
     && !proof && !payment.proof_received && !payment.verified;
+  if (payment.accepting_payment && priceHasEnded(prices, audience, packageCode, amount)) {
+    payment.accepting_payment = false;
+    payment.price_ended = true;
+  }
   return {ok: true, authority: "payments-worker", schema: "confirmation_details_v1", role: "customer",
     session_id: sid, payment_ref: claims.payment_ref, package_code: packageCode, payment_type: stage,
     amount_thb: amount, payment};

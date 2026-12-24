@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { handleReviewedProof } from "./reviewed-proof.js";
+import { emptyPromotions } from "../shared/membership-promotions.mjs";
 
 const LINE_ID = "U9231a8783d5d7535343b790bb735642c";
 const PROOF_ID = "line_recovery_2500";
@@ -395,3 +396,36 @@ test("November LINE recovery replay preserves the existing six-month outcome", a
 });
 
 
+
+test("December LINE recovery withholds a second 1+1, and the later term check does not add the year back", async () => {
+  const { reconcilePremiumReviewedMembershipTerm } = await import("./premium-membership-term.js");
+  for (const [had, expected] of [[false, "2029-03-20"], [true, "2028-03-19"]]) {
+    const h = harness();
+    h.tables.tblfJfM4Sqag9zrLi[0].fields.paid_at = "2026-12-10T05:00:00.000Z";
+    Object.assign(h.tables.tblNImdF9PKAxhXGi[0].fields, { start_at: "2025-12-20T00:00:00Z", expire_at: "2026-12-20T00:00:00Z",
+      ...(had ? { membership_term: "1_year_plus_1_year" } : {}) });
+    const response = await handleReviewedProof(request(), h.env, {}, async () => Response.json({ ok: true, payment_ref: PAYMENT_REF }));
+    const final = await reconcilePremiumReviewedMembershipTerm(request(), response, h.env);
+    const body = await final.json();
+    assert.equal(body.entitlement_materialized, true, JSON.stringify(body));
+    assert.equal(body.membership_expire_at.slice(0, 10), expected);
+    assert.equal(h.tables.tblNImdF9PKAxhXGi.at(-1).fields.expire_at.slice(0, 10), expected);
+    assert.equal(/1\+1 withheld=already_received/.test(h.tables.tblNImdF9PKAxhXGi.at(-1).fields.notes), had);
+  }
+});
+
+test("recovery of an owner link at the Premium signup price buys two years without a bonus", async () => {
+  const h = harness(), id = "ra_" + "c".repeat(12), session = "ownerrenew_" + id;
+  const doc = JSON.stringify({ ...emptyPromotions(), renewal_approvals: [{ id, member_id: "inn", line_user_id: LINE_ID, package_code: "premium",
+    amount_thb: 2999, session_id: session, issued_at: "2026-12-24T05:00:00.000Z" }] });
+  h.env.PAYMENT_SLIP_EVIDENCE = { get: async () => ({ etag: "e1", text: async () => doc }) };
+  Object.assign(h.tables.tblfJfM4Sqag9zrLi[0].fields, { amount_thb: 2999, paid_at: "2026-12-24T05:30:00.000Z" });
+  Object.assign(h.tables.tblXjQFwo0A2cHseh[0].fields, { renewal_session_id: session, renewal_amount_thb: 2999 });
+  h.tables.tblNImdF9PKAxhXGi[0].fields.expire_at = "2026-07-01T00:00:00Z";
+  const original = request(), body = { ...await original.json(), amount_thb: 2999, renewal_session_id: session };
+  const response = await handleReviewedProof(new Request(original.url, { method: "POST", headers: original.headers, body: JSON.stringify(body) }), h.env, {},
+    async () => Response.json({ ok: true, payment_ref: PAYMENT_REF, payment_stage: "membership" }));
+  const result = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(result));
+  assert.deepEqual([result.membership_expire_at.slice(0, 10), result.membership_term, result.membership_promotion ?? null], ["2028-12-24", "2_years", null]);
+});

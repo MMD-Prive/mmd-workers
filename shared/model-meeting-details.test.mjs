@@ -5,7 +5,7 @@ import {normalizeMeetingDetails,normalizeWrongLocation} from './model-meeting-de
 import {travelFixture,MODEL} from './model-travel-fixtures.mjs';
 import {saveMeetingDetails,saveTravelTransport,projectTravel,meetingBinding} from './model-travel-store.mjs';
 import modelWorker from '../admin-worker/src/model-liff-worker.js';
-import eventsWorker from '../events-worker/src/model-eta-wrapper.js';
+import eventsWorker, { EtaIntentCoordinator } from '../events-worker/src/model-eta-wrapper.js';
 
 const condo=()=>({venue_type:'condo',meeting_point:'Lobby, east entrance',house_number:'',building:'A',floor:'12A',room_number:'0012',security_requires_room:true,pickup_required:true,vehicle_access_note:'Drop off at the lobby; do not use the car park entrance'});
 const report=()=>({current_place:'Wrong hotel, west entrance',eta_minutes:18,transport_mode:'grab_taxi',report_id:'location-fixture-report-01'});
@@ -35,40 +35,42 @@ test('private meeting and transport details supplement the agreed venue without 
 });
 
 async function runtimeFixture(run) {
-  const {env,record}=travelFixture(),original=globalThis.fetch,sessionWrites=[],jobWrites=[];
+  const {env,record}=travelFixture(),original=globalThis.fetch,sessionWrites=[],etaWrites=[];
   Object.assign(record.fields,{model_session_state:'arrived',location_name:'Agreed Hotel Lobby',job_date:new Date(Date.now()+7*3600000).toISOString().slice(0,10)});
-  const job={id:'recJobFixture',fields:{session_id:record.fields.session_id,events_json:'[]'}};
+  delete record.fields.model_eta_minutes;delete record.fields.model_eta_updated_at;
   env.AUTH_SERVICE_ADMIN_TO_EVENTS='synthetic-location-bridge';env.AT_SESSIONS__STATE='model_session_state';
   const fetcher=async(input,init)=>{
     const request=input instanceof Request?input:new Request(input,init),url=new URL(request.url);
     assert.equal(url.hostname,'api.airtable.com','no real notification or external provider in tests');
-    const table=decodeURIComponent(url.pathname.split('/')[3]),isJob=table==='Jobs';
-    if(request.method==='GET')return Response.json({records:[structuredClone(isJob?job:record)]});
+    if(request.method==='GET')return Response.json({records:[structuredClone(record)]});
     assert.equal(request.method,'PATCH');const body=await request.json();
-    (isJob?jobWrites:sessionWrites).push(body.fields);Object.assign((isJob?job:record).fields,body.fields);
-    return Response.json(structuredClone(isJob?job:record));
+    ('model_eta_minutes' in body.fields?etaWrites:sessionWrites).push(body.fields);Object.assign(record.fields,body.fields);
+    return Response.json(structuredClone(record));
   };
   globalThis.fetch=fetcher;env.AIRTABLE_HTTP={fetch:fetcher};env.EVENTS_WORKER={fetch:request=>eventsWorker.fetch(request,env,{})};
+  const saved=new Map(),storage={get:async key=>saved.get(key),delete:async keys=>[keys].flat().forEach(key=>saved.delete(key)),
+    put:async(key,value)=>typeof key==='string'?saved.set(key,value):Object.entries(key).forEach(entry=>saved.set(...entry)),transaction:run=>run(storage)};
+  const coordinator=new EtaIntentCoordinator({storage,blockConcurrencyWhile:run=>run()},env);
+  env.ETA_INTENTS={idFromName:name=>name,get:()=>coordinator};
   const payload=Buffer.from(JSON.stringify({kind:'model_session',role:'model',model_record_id:MODEL,exp:Math.floor(Date.now()/1000)+3600})).toString('base64url');
   const cookie='mmd_model_session_v1='+payload+'.'+createHmac('sha256',env.MODEL_SESSION_SIGNING_SECRET).update(payload).digest('hex');
   const call=async(issue=report())=>modelWorker.fetch(new Request('https://mmdbkk.com/v1/model/session/action',{
     method:'POST',headers:{cookie,origin:'https://mmdbkk.com','content-type':'application/json'},
     body:JSON.stringify({action:'report_wrong_location',session_id:record.fields.session_id,context_binding:await meetingBinding(env,record),report:issue})
   }),env,{});
-  try {await run({env,record,job,sessionWrites,jobWrites,call});} finally {globalThis.fetch=original;}
+  try {await run({env,record,sessionWrites,etaWrites,call});} finally {globalThis.fetch=original;}
 }
 
-test('wrong-location report keeps the agreed venue, records Events-owned ETA and returns arrived to en_route without payment writes',async()=>runtimeFixture(async f=>{
+test('wrong-location report keeps the agreed venue, and records Events-owned ETA without lifecycle or payment writes',async()=>runtimeFixture(async f=>{
+  f.record.fields.model_session_state='en_route';
   const response=await f.call();assert.equal(response.status,200);const result=await response.json();
   assert.equal(result.session.normalized_state,'en_route');assert.equal(result.eta.owner,'events-worker');
-  assert.deepEqual(f.sessionWrites,[{model_session_state:'en_route'}]);
+  assert.deepEqual(f.sessionWrites,[]);
   assert.equal(f.record.fields.location_name,'Agreed Hotel Lobby');
-  assert.equal(f.jobWrites.length,1);
-  const event=JSON.parse(f.job.fields.events_json)[0];assert.equal(event.eta_minutes,18);
-  assert.equal(event.location_issue.current_place,report().current_place);assert.equal(event.location_issue.agreed_location,'Agreed Hotel Lobby');
+  assert.equal(f.etaWrites.length,1);assert.equal(f.record.fields.model_eta_minutes,18);
   const customer=await projectTravel(f.env,f.record,'customer');assert.equal(customer.eta.status,'active');
-  assert.equal(customer.eta.location_report.current_place,report().current_place);assert.equal(customer.state,'en_route');
-  assert.equal((await f.call()).status,200);assert.equal(f.jobWrites.length,1);assert.equal(f.sessionWrites.length,1);
+  assert.equal(customer.eta.location_report.current_place,report().current_place);assert.equal(customer.eta.location_report.agreed_location,'Agreed Hotel Lobby');assert.equal(customer.state,'en_route');
+  assert.equal((await f.call()).status,200);assert.equal(f.etaWrites.length,1);assert.equal(f.sessionWrites.length,0);
   assert.equal((await f.call({...report(),current_place:'Different wrong location'})).status,409);
   f.record.fields.model_session_state='met_customer';assert.equal((await f.call({...report(),report_id:'new-report-after-meeting'})).status,409);
 }));

@@ -2,35 +2,37 @@
 //   LIFF_RENEWAL_SIGNUP_TERMS_CHECKOUT = "below_threshold"
 //       spend proven short: signup price and term (owner rule 2026-12-17)
 //                                      = "below_threshold_and_no_history"
-//       also: history fully checked and empty: renewal price, 1 year (proposed; needs the owner to confirm)
+//       same rule; the old name is kept so a deployed setting still works.
+// To be confirmed by the owner: history fully checked and empty is proven zero spend,
+// so it is below the threshold and pays the signup price, not the renewal price.
 // History that is missing, stale or still under review stays pending: unknown is never zero.
 // Only the renewal card uses this. renewal-offer.js stays identical to the
 // copy pinned in scripts/liff-2027-production-rc/renewal-spend-overlay.
-import { currentPrivateMembershipPromotion, privateRenewalTiming } from "../../shared/membership-promotion-policy.mjs";
+import { privateRenewalTiming } from "../../shared/membership-promotion-policy.mjs";
 import { readMemberHistoryPreload } from "./member-history-preload.js";
-import { renewalPriceForSpend } from "./renewal-offer.js";
+import { PRIVATE_RENEWAL_POLICY } from "./renewal-offer.js";
 
-const NO_HISTORY_MODE = "below_threshold_and_no_history";
+const MODES = new Set(["below_threshold", "below_threshold_and_no_history"]);
 
 export async function payableRenewalOffer(env, session, offer, now = new Date()) {
   const mode = String(env?.LIFF_RENEWAL_SIGNUP_TERMS_CHECKOUT || "").trim().toLowerCase();
-  if (!["below_threshold", NO_HISTORY_MODE].includes(mode)) return offer;
+  if (!MODES.has(mode)) return offer;
   if (offer?.status === "signup_terms") {
     // Owner rule 2026-12-23: the bonus on the signup price is for new signups only.
     return { ...offer, status: "ready", signup_terms: true, amount_thb: offer.applicable_price_thb, promotion: null,
       price_rule: `signup_terms_${offer.package_code}` };
   }
-  if (mode !== NO_HISTORY_MODE || offer?.status !== "pending_verification") return offer;
+  if (offer?.status !== "pending_verification") return offer;
 
-  const price = renewalPriceForSpend(offer.package_code, 0);
+  const policy = PRIVATE_RENEWAL_POLICY[offer.package_code];
   const expiry = session.member_profile?.membership_expires_at;
   const timing = privateRenewalTiming(expiry, now);
   const preload = await readMemberHistoryPreload(env, session.line_user_id, { now }).catch(() => null);
-  if (!price || !timing?.expiry_known || !checkedWithNoHistory(preload, session.member_id)) return offer;
-  return { ...offer, ...price, status: "ready", reason: "renewal_no_service_history", eligibility: "no_history",
-    price_rule: `no_history_${offer.package_code}`, membership_start_at: timing.start_at,
-    promotion: currentPrivateMembershipPromotion({ package_code: offer.package_code, paid_at: now.toISOString(),
-      action: "renewal", existing_member: true, prior_expire_at: expiry }) };
+  if (!policy || !timing?.expiry_known || !checkedWithNoHistory(preload, session.member_id)) return offer;
+  return { ...offer, status: "ready", signup_terms: true, eligibility: "below_threshold", service_spend_365_thb: 0,
+    history_status: "verified", discount_verified: false, amount_thb: policy.signup_amount_thb,
+    membership_years: policy.signup_years, promotion: null, membership_start_at: timing.start_at,
+    price_rule: `signup_terms_${offer.package_code}` };
 }
 
 // One known member, every source reconciled, and nothing found or left to review.

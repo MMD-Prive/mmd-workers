@@ -45,7 +45,7 @@ export function renewalViewHtml(now = new Date()) {
   <p id="renewal-note" class="rn-note" role="status"></p>
   <div class="rn-help"><button id="rn-retry" type="button" hidden>ตรวจอีกครั้ง</button><a id="renewal-signup" href="https://lin.ee/xRqsALs" target="_blank" rel="noopener noreferrer">${RENEWAL_COPY.contact} ↗</a></div>
   <details id="rn-review-help"><summary>ชำระแล้ว / ข้อมูลสมาชิกเดิมยังไม่ตรง</summary><p>หากชำระแล้ว อย่าชำระซ้ำครับ เก็บสลิปต้นฉบับไว้ให้ตรวจยอด เวลา และบัญชีผู้รับ การรับภาพยังไม่ใช่การยืนยันเงินเข้า</p><button id="rn-already-paid" type="button">ชำระแล้ว · ดูขั้นตอนตรวจรายการ</button><p id="rn-paid-help" hidden>ยังไม่มีการยืนยันเงินเข้าหรือเปิดสิทธิ์จากหน้านี้ครับ ให้ตรวจสลิปเดิมและข้อมูล LINE กับประวัติสมาชิกก่อน ไม่ต้องสร้างรายการชำระใหม่</p></details>
-  <details class="rn-details"><summary>รายละเอียดการต่ออายุ</summary><p>ต่อแพ็กเกจเดิมล่วงหน้า หรือหมดอายุภายใน 90 วัน ใช้ราคาต่ออายุเดิมได้ โดยไม่กำหนดยอดใช้บริการขั้นต่ำ หากหมดอายุเกิน 90 วัน ให้เปอร์ตรวจเงื่อนไขก่อนชำระครับ</p><p>Premium สมัครใหม่ได้ 2 ปีตามแพ็กเกจปกติ ไม่ใช่ระยะต่ออายุ 1 ปี และไม่บวกโบนัสต่ออายุให้เป็น 3 ปีโดยอัตโนมัติ</p><p>ระยะต่ออายุพื้นฐาน โบนัส CARE BACK และวันหมดอายุใหม่จะแสดงแยกเมื่อยืนยันได้</p><p>การเลือกแพ็กเกจหรือแนบสลิปยังไม่เปลี่ยนสถานะสมาชิก สิทธิ์จะอัปเดตเมื่อ MMD ยืนยันการชำระเรียบร้อยแล้ว</p></details>
+  <details class="rn-details"><summary>รายละเอียดการต่ออายุ</summary><p>ต่อแพ็กเกจเดิมล่วงหน้า หรือหมดอายุภายใน 90 วัน: ราคาต่ออายุขึ้นกับยอดใช้บริการที่ยืนยันแล้วย้อนหลัง 365 วัน (Standard 10,000 บาท · Premium 20,000 บาท) หากยอดไม่ถึงเกณฑ์หรือไม่เคยใช้บริการ ระบบใช้ราคาและระยะเวลาสมัครใหม่ (Standard 1,199 บาท / 1 ปี · Premium 2,999 บาท / 2 ปี) และไม่รวมโบนัสต่ออายุ หากหมดอายุเกิน 90 วัน ให้เปอร์ตรวจเงื่อนไขก่อนชำระครับ</p><p>Premium สมัครใหม่ได้ 2 ปีตามแพ็กเกจปกติ และมีโปรตามประกาศ เช่น X'MAS +180 วัน และ CARE BACK Premium +90 วัน ครั้งเดียวต่อบัญชี</p><p>ระยะต่ออายุพื้นฐาน โบนัส CARE BACK และวันหมดอายุใหม่จะแสดงแยกเมื่อยืนยันได้</p><p>การเลือกแพ็กเกจหรือแนบสลิปยังไม่เปลี่ยนสถานะสมาชิก สิทธิ์จะอัปเดตเมื่อ MMD ยืนยันการชำระเรียบร้อยแล้ว</p></details>
   <footer class="rn-checkout"><div class="rn-total"><span id="rn-selection">เลือกแพ็กเกจของคุณ</span><strong id="renewal-amount">—</strong></div><div id="renewal-price" hidden></div><button id="renewal-action" type="button" disabled>กำลังตรวจสิทธิ์ของคุณ</button><p id="renewal-message" role="status" aria-live="polite">ชำระใน LINE · สิทธิ์อัปเดตหลังยืนยันยอดจริง</p></footer>
 </div>`;
 }
@@ -138,7 +138,9 @@ export function createRenewalView({ document, fetcher, navigate, showView, check
     const verifiedSpend = offer?.history_status === "verified" && typeof spend === "number" && Number.isFinite(spend) && spend >= 0;
     $("rn-spend").textContent = verifiedSpend ? "฿" + money(spend) : "—";
     $("rn-spend-progress").hidden = true;
-    $("rn-spend-note").textContent = offer?.history_status === "not_required_for_advance"
+    $("rn-spend-note").textContent = offer?.history_status === "verified"
+      ? "ราคาต่ออายุคิดจากยอดใช้บริการที่ยืนยันแล้วย้อนหลัง 365 วัน หากไม่ถึงเกณฑ์ใช้ราคาและระยะเวลาสมัครใหม่"
+      : offer?.history_status === "not_required_for_advance"
       ? "ต่อแพ็กเกจเดิมล่วงหน้าได้ โดยเริ่มจากวันหมดอายุเดิม ไม่ต้องใช้ยอดบริการขั้นต่ำ"
       : offer?.history_status === "not_required_for_90_day_renewal" ? "หมดอายุภายใน 90 วัน ต่อแพ็กเกจเดิมราคาเดิมได้ ไม่ต้องใช้ยอดบริการขั้นต่ำ"
       : "กำลังตรวจประวัติเดิม ไม่ได้นับเป็นยอดศูนย์";
