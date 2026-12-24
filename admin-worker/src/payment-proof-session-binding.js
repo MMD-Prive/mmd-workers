@@ -145,14 +145,45 @@ function checkMemberAmount(amount, stage, balance) {
   }
 }
 
+// The bill this job was already sent. Settling it, instead of recording the
+// transfer as a new payment, keeps the customer's link on the remaining balance.
+export function openJobBill(balance, stage, amount, clientId) {
+  const open = balance.records.filter(p => !p.verified && !p.reversed &&
+    !["cancelled", "canceled", "void", "failed", "rejected"].includes(p.status));
+  let bills = open.filter(p => p.stage === stage);
+  // Paying everything at once settles the deposit bill the job was opened with.
+  if (stage === "full" && !bills.length) bills = open.filter(p => p.stage === "deposit");
+  if (stage !== "final" && balance.verified_paid_thb) return null;
+  if (bills.length !== 1 || (stage === "final" && Number(bills[0].amount) !== amount)) return null;
+  const owners = ids(bills[0].record.fields?.Client);
+  return owners.length && (owners.length !== 1 || owners[0] !== clientId) ? null : bills[0];
+}
+
+// Undo a job link that was only a link: nothing received, same evidence.
+async function releasedProof(proof, sessionId, stage, deps) {
+  const { session_binding: old, ...rest } = bindingNote(proof?.fields?.note);
+  if (!old) return proof;
+  const f = proof.fields;
+  if (old.schema !== "proof_session_binding_v1" || old.duplicate_of ||
+      (old.session_id === sessionId && old.payment_stage === stage) ||
+      (ids(f.payment).length && ids(f.payment)[0] !== old.payment_record_id))
+    fail("proof_binding_already_bound");
+  if ((await deps.receiptStarted?.(text(f.proof_id))) !== false) fail("owner_receipt_reconcile");
+  return { ...proof, fields: { ...f, session: [], Client: old.previous_client ?? ids(f.Client),
+    ...(old.payment_record_id ? { payment: [], payment_ref: old.bank_reference || "" } : {}),
+    note: JSON.stringify({ ...rest, session_binding_history: [...(rest.session_binding_history || []), old].slice(-10) }) } };
+}
+
 export async function previewProofSessionBinding(body, actor, deps) {
   checkActor(actor);
   const { proofId, sessionId, stage, duplicateId } = selection(body);
-  const [proof, session] = await Promise.all([
+  const replace = [true, "1"].includes(body.replace_binding);
+  const [stored, session] = await Promise.all([
     deps.loadProof(proofId),
     deps.loadSession(sessionId),
   ]);
-  if (!proof || !session) fail("proof_binding_record_not_found", 404);
+  if (!stored || !session) fail("proof_binding_record_not_found", 404);
+  const proof = replace ? await releasedProof(stored, sessionId, stage, deps) : stored;
   const f = proof.fields || {},
     s = session.fields || {},
     note = bindingNote(f.note);
@@ -178,12 +209,12 @@ export async function previewProofSessionBinding(body, actor, deps) {
   if (ids(f.payment || f.Payment).length) fail("proof_binding_payment_context_locked");
   const ref = text(f.payment_ref);
   if (ref && !ref.startsWith("mmd_evidence_")) {
-    // Older LINE OCR captured the end of the label "Reference".
-    // Preserve it verbatim. Never unlock a real reference or a failed lookup.
-    if (!memberService || ref !== "erence" || f.channel !== "line_ofc" ||
+    // LINE intake stores the bank's transaction number here until a bill is known.
+    // It names the transfer, not a bill. Never unlock a bill or a failed lookup.
+    if (f.channel !== "line_ofc" ||
         note.schema !== "line_payment_evidence_v4" || note.evidence_only !== true ||
         note.canonical_payment?.status !== "unresolved" ||
-        note.manual_evidence_review?.bank_reference !== ref ||
+        ![note.extraction?.bank_transaction_ref, note.manual_evidence_review?.bank_reference].includes(ref) ||
         (await deps.referenceUnused?.(ref)) !== true)
       fail("proof_binding_payment_context_locked");
   }
@@ -198,6 +229,7 @@ export async function previewProofSessionBinding(body, actor, deps) {
     deps.env,
   );
   if (memberService && !duplicateId) checkMemberAmount(Number(f.amount_thb), stage, balance);
+  const bill = duplicateId ? null : openJobBill(balance, stage, Number(f.amount_thb), clients[0]);
   const linkedProofs = await deps.loadLinkedProofs(
     ids(s["MMD — Payment Proofs"]),
   );
@@ -284,6 +316,7 @@ export async function previewProofSessionBinding(body, actor, deps) {
     remaining_amount_thb: balance.remaining_amount_thb,
     duplicate_of: duplicate,
     verified_proofs: verifiedProofs,
+    settles_bill: bill ? { payment_record_id: bill.id, payment_ref: bill.ref } : null,
     snapshot,
     session_record_id: session.id,
     money_truth_changed: false,
@@ -313,7 +346,7 @@ export async function bindProofSession(body, actor, deps) {
     snapshot: body.expected_snapshot,
     same_transfer_confirmed: body.same_transfer_confirmed === true,
   });
-  if (old) {
+  if (old && !(body.replace_binding === true && old.key !== key)) {
     if (old.key !== key || old.request_fingerprint !== requestFingerprint)
       fail("proof_binding_already_bound");
     if (
@@ -332,7 +365,8 @@ export async function bindProofSession(body, actor, deps) {
   const current = await deps.loadProof(sel.proofId);
   if ((await digest(current)) !== (await digest(before)))
     fail("proof_binding_snapshot_changed");
-  const note = bindingNote(before.fields.note);
+  const source = old ? await releasedProof(before, sel.sessionId, sel.stage, deps) : before;
+  const note = bindingNote(source.fields.note);
   const binding = {
     schema: "proof_session_binding_v1",
     key,
@@ -342,6 +376,8 @@ export async function bindProofSession(body, actor, deps) {
     client_record_id: preview.client_record_id,
     payment_stage: sel.stage,
     duplicate_of: preview.duplicate_of,
+    ...(preview.settles_bill ? { ...preview.settles_bill, bank_reference: text(source.fields.payment_ref) || null } : {}),
+    previous_client: ids(source.fields.Client),
     actor: actor.id,
     reason,
     bound_at: new Date().toISOString(),
@@ -364,6 +400,8 @@ export async function bindProofSession(body, actor, deps) {
   });
   // Only proof linkage + audit metadata. No payment, balance, status, verification or notification writes.
   await deps.patch(before.id, {
+    ...(preview.settles_bill ? { payment: [preview.settles_bill.payment_record_id], payment_ref: preview.settles_bill.payment_ref }
+      : old ? { payment: [], payment_ref: text(source.fields.payment_ref) } : {}),
     session: [preview.session_record_id],
     Client: [preview.client_record_id],
     note: nextNote,

@@ -11,6 +11,7 @@ import { modelLinkReplaced } from "../shared/model-link-currency.mjs";
 import { stablePaymentRef } from "./unified-payment-proof.js";
 import { confirmationRevision } from "../shared/confirmation-revision.mjs";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
+import { sessionNeedsCreditRead } from "./double-moment-balance.js";
 import { readVerifiedSessionBalance, shouldResolveCustomerBalance, customerBalanceProjection } from "./verified-session-balance.js";
 import { confirmationWorkLane, customerBillingBreakdown } from "./confirmation-customer-presentation.js";
 import { withPaymentEvidenceLock } from "../shared/canonical-payment-evidence.mjs";
@@ -257,6 +258,13 @@ export async function handleConfirmationDetails(request, env = {}) {
         parseMarkedJson(paymentNote, "MMD Customer Payment Choice v1")?.choice === "full";
       if (curatedTerms?.balance_due_when === "after_work" && display.stage !== "deposit" && !selectedFull &&
           !hasFinishedCuratedWork(fields, env) && !display.verified) {
+        display.accepting_payment = false;
+        display.collection_pending = true;
+      }
+      // The balance bill opens only once the job is confirmed (final-intent in double-moment-checkout.js),
+      // and a slip sent before that is refused. Do not ask for the money before it can be recorded.
+      if (env.DOUBLE_MOMENT_COORDINATOR && sessionNeedsCreditRead(env, session) && display.stage === "final" && !display.verified && display.amount_due_thb > 0 &&
+          !["confirmed", "booked", "in_progress", "completed"].includes(text(fields[SESSION_FIELDS.sessionStatus] ?? fields["Session Status"], 120).toLowerCase().replace(/[ -]+/g, "_"))) {
         display.accepting_payment = false;
         display.collection_pending = true;
       }
