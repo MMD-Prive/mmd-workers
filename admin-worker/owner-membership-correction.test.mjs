@@ -2,16 +2,17 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
 import { handleMembershipCorrection, MEMBERSHIP_CORRECTION_PATH as PATH } from "./src/owner-membership-correction.js";
+import { draftFromLineRename } from "./src/line-rename-draft.js";
 import { resolveMemberEntitlements } from "../auth-worker/src/member-entitlement-resolver.js";
 import worker from "./src/admin-login-hero-worker.js";
 
 const { JSDOM } = createRequire(import.meta.url)("jsdom");
 const ORIGIN = "https://mmdbkk.com", NOW = Date.parse("2026-12-24T12:00:00+07:00"), OWNER = { id: "per", role: "owner" };
 const line = n => "U" + String(n).padStart(32, "0");
-const MEMBERS = "tblgWc5VRon5o8Mhk", RIGHTS = "tblNImdF9PKAxhXGi", CLIENTS = "tblVv58TCbwh5j1fS";
+const MEMBERS = "tblgWc5VRon5o8Mhk", RIGHTS = "tblNImdF9PKAxhXGi", CLIENTS = "tblVv58TCbwh5j1fS", RENAMES = "tblOs8yyLK09SKrCt", INDEX = "tblwn6I9VWie5d7Ui";
 
-function world({ members = [], rights = [], clients = [] } = {}) {
-  const rows = { [MEMBERS]: members, [RIGHTS]: rights, [CLIENTS]: clients }, files = new Map(), log = [];
+function world({ members = [], rights = [], clients = [], renames = [], index = [] } = {}) {
+  const rows = { [MEMBERS]: members, [RIGHTS]: rights, [CLIENTS]: clients, [RENAMES]: renames, [INDEX]: index }, files = new Map(), log = [];
   let made = 0, failOn = "";
   const matches = (fields, formula) => [...formula.matchAll(/SEARCH\("([^"]*)",LOWER\(\{([^}]+)\}&""\)\)|LOWER\(\{([^}]+)\}\)="([^"]*)"|\{([^}]+)\}="([^"]*)"/g)]
     .some(([, needle, a, b, exact, c, same]) => a ? String(fields[a] ?? "").toLowerCase().includes(needle)
@@ -26,6 +27,13 @@ function world({ members = [], rights = [], clients = [] } = {}) {
       const url = new URL(request.url), [, , , table, id] = url.pathname.split("/");
       if (request.method === "GET") {
         if (id) { const row = rows[table].find(r => r.id === id); return row ? Response.json(structuredClone(row)) : new Response("", { status: 404 }); }
+        const asked = url.searchParams.get("filterByFormula");
+        if (table === RENAMES) {
+          const from = Number(url.searchParams.get("offset") || 0), size = Number(url.searchParams.get("pageSize"));
+          const found = renames.filter(r => !asked.includes('SEARCH("vip"') || /vip|black/i.test(r.fields["Current LINE Rename"]));
+          return Response.json({ records: structuredClone(found.slice(from, from + size)), ...(found.length > from + size ? { offset: String(from + size) } : {}) });
+        }
+        if (asked.includes("RECORD_ID()")) return Response.json({ records: structuredClone(rows[table].filter(r => asked.includes(`"${r.id}"`))) });
         return Response.json({ records: structuredClone(rows[table].filter(r => matches(r.fields, url.searchParams.get("filterByFormula"))).slice(0, Number(url.searchParams.get("maxRecords")))) });
       }
       log.push(table);
@@ -38,7 +46,7 @@ function world({ members = [], rights = [], clients = [] } = {}) {
       if (row) Object.assign(row.fields, fields); else rows[table].push(row = { id: "recNew" + String(++made).padStart(4, "0"), fields });
       return Response.json({ records: [row] });
     } } };
-  return { env, members, rights, clients, files, log, fail: table => { failOn = table; } };
+  return { env, members, rights, clients, index, renames, files, log, fail: table => { failOn = table; } };
 }
 const member = (n, fields = {}) => ({ id: "recMember" + n, fields: { member_id: "m" + n, line_id: line(n), "Full Name": "Somchai " + n, "Membership Tier": "Standard", "Membership Status": "Active", "Membership Expiry": "2026-11-30", Clients: ["recClient" + n], ...fields } });
 const right = (n, fields = {}) => ({ id: "recRight" + n + (fields.tag || ""), fields: { member_id: "m" + n, line_user_id: line(n), package_code: "standard", capability: "private_standard", member_status: "active", access_status: "active", start_at: "2025-12-01T00:00:00Z", expire_at: "2026-11-30T16:59:59.999Z", ...fields } });
@@ -132,10 +140,88 @@ test("rights from an approved payment show as the current level even when the me
   assert.deepEqual([item.right_level, item.right_last_day, item.right_source, item.matches], ["premium", "2028-12-24", "payment", false]);
 });
 
-test("an earlier customer named VIP is offered that level", async () => {
+test("a customer's name is never read as a level", async () => {
   const w = world({ clients: [client(5, { "Client Name": "Lookkaa - SVIP -" })] }), [item] = await find(w, "lookkaa");
-  assert.equal(item.named_level, "svip");
+  assert.ok(!("named_level" in item));
   assert.equal((await save(w, item, { level: "svip", joined: "2024-02-01" })).item.right_level, "svip");
+});
+
+const rename = (n, name, fields = {}) => ({ id: "recRename" + n, fields: { "Import ID": "line_ofc_per_rename_v1_" + line(n).toLowerCase(), "LINE User ID": line(n), "Current LINE Rename": name, "Canonical Client": ["recClient" + n], ...fields } });
+const drafts = async (w, more = {}) => post(w.env, { action: "drafts", ...more });
+const confirm = (w, item, change = {}) => post(w.env, { action: "confirm", draft_id: item.draft_id, draft_seen: item.draft_seen, seen: item.target.seen, name: item.draft.name, level: item.draft.level, last_day: item.draft.last_day, joined: item.draft.joined, ...change });
+
+test("the owner's naming pattern becomes a draft", () => {
+  for (const [name, expected, flags] of [
+    ["โก้ 15 ธค 69 x 2", ["โก้", "premium", "2026-12-15", "2028-12-15", "2026-12-15"], []],
+    ["แมม 17 มี.ค. 69 Lite", ["แมม", "standard", "2026-03-17", "2027-03-17", "2026-03-17"], ["one_year_assumed"]],
+    ["นนท์ 5/10/2026 x2 #client #purchased", ["นนท์", "premium", "2026-10-05", "2028-10-05", "2026-10-05"], []],
+    ["ต้น 3 พค ๖๙ x 2 #memOct24 #memMay26", ["ต้น", "premium", "2026-05-03", "2028-05-03", "2024-10-01"], ["joined_day_unknown"]],
+    ["เอ 3 พค 69 x 2 #mem2024", ["เอ", "premium", "2026-05-03", "2028-05-03", "2024-01-01"], ["tag_date_mismatch", "joined_day_unknown"]],
+    ["Lookkaa - SVIP -", ["Lookkaa", "svip", "", "2028-07-31", ""], ["owner_level"]],
+    ["Ken Black Card", ["Ken", "black_card", "", "", ""], ["owner_level"]],
+    ["บี 31 กพ 69", ["บี", "premium", "", "", ""], ["date_unreadable"]],
+    ["ซี #client", ["ซี", "premium", "", "", ""], ["no_date"]],
+    ["ดี 1 มค 69 5 กพ 69", ["ดี", "premium", "", "", ""], ["several_dates"]],
+    ["อี 1 มค 69 x 12", ["อี", "premium", "2026-01-01", "", "2026-01-01"], ["years_unclear"]],
+    ["คุณหมอ", ["คุณหมอ", "", "", "", ""], []],
+    ["29 กพ 67", ["", "premium", "2024-02-29", "2025-02-28", "2024-02-29"], ["one_year_assumed", "no_name"]],
+  ]) {
+    const draft = draftFromLineRename(name);
+    assert.deepEqual([draft.name, draft.level, draft.start, draft.last_day, draft.joined], expected, name);
+    assert.deepEqual(draft.flags, flags, name);
+  }
+  assert.equal(draftFromLineRename("นนท์ #purchased").used_service, true);
+});
+
+test("a confirmed draft fills the separate fields once, and a later rename changes nothing by itself", async () => {
+  const w = world({ clients: [client(5)], renames: [rename(5, "โก้ 15 ธค 69 x 2 #purchased")], index: [{ id: "recIndex5", fields: { line_user_id: line(5), linked_client: ["recClient5"], preferred_name: "โก้ 15 ธค 69 x 2 #purchased" } }] });
+  let [item] = (await drafts(w)).items;
+  assert.deepEqual([item.confirmed, item.target.kind, item.called], ["", "client", ""]);
+  assert.ok(!JSON.stringify(item.target).includes(line(5)));
+  assert.deepEqual(w.log, []);
+  const saved = await confirm(w, item);
+  assert.deepEqual([saved.item.confirmed, saved.item.called, saved.item.target.right_level, saved.item.target.right_last_day], ["yes", "โก้", "premium", "2028-12-15"]);
+  assert.deepEqual([w.clients[0].fields.mmd_client_name, w.index[0].fields.preferred_name, w.members[0].fields["Date Joined"]], ["โก้", "โก้", "2026-12-15"]);
+  assert.ok([...w.files.values()].some(v => v.includes("โก้ 15 ธค 69 x 2 #purchased")), "the old name is kept");
+  listed(w);
+  [item] = (await drafts(w)).items;
+  assert.equal(item.confirmed, "yes");
+  const before = JSON.stringify([w.members, w.rights, w.clients]);
+  w.renames[0].fields["Current LINE Rename"] = "โก้ VIP";
+  [item] = (await drafts(w)).items;
+  assert.equal(item.confirmed, "changed");
+  assert.ok(item.draft.flags.includes("differs_from_system"));
+  assert.equal(JSON.stringify([w.members, w.rights, w.clients]), before);
+});
+
+test("a customer who is not a member gets only a name", async () => {
+  const w = world({ clients: [client(6)], renames: [rename(6, "คุณหมอ")] }), [item] = (await drafts(w)).items;
+  assert.equal((await confirm(w, item)).item.confirmed, "yes");
+  assert.deepEqual([w.members.length, w.rights.length, w.clients[0].fields.mmd_client_name], [0, 0, "คุณหมอ"]);
+});
+
+test("rights the system already holds win over a rename, and equal ones are not written again", async () => {
+  const w = world({ members: [member(1, { "Date Joined": undefined })], rights: [right(1)], clients: [client(1)], renames: [rename(1, "หนึ่ง 30 พย 68 Lite")] });
+  let [item] = (await drafts(w)).items;
+  assert.deepEqual(item.draft.flags, ["one_year_assumed"]);
+  assert.equal((await confirm(w, item)).ok, true);
+  assert.ok(!w.log.includes(RIGHTS) && !w.log.includes(MEMBERS));
+  w.renames[0].fields["Current LINE Rename"] = "หนึ่ง 1 ธค 69 x 2";
+  [item] = (await drafts(w)).items;
+  assert.ok(item.draft.flags.includes("differs_from_system"));
+});
+
+test("drafts that cannot be tied to one customer are refused, and VIP can be listed first", async () => {
+  const w = world({ clients: [client(7), client(8, { line_user_id: line(9) })], renames: [rename(7, "เจ็ด VIP", { "Canonical Client": [] }), rename(8, "แปด"), ...Array.from({ length: 12 }, (_, i) => rename(20 + i, "ลูกค้า"))] });
+  const first = await drafts(w), last = await drafts(w, { next: first.next });
+  assert.deepEqual([first.items.length, last.items.length, last.next], [10, 4, ""]);
+  assert.deepEqual(first.items.slice(0, 2).map(i => i.problem), ["draft_client_missing", "draft_client_conflict"]);
+  for (const item of first.items.slice(0, 2)) assert.equal((await confirm(w, item)).error, item.problem);
+  assert.deepEqual((await drafts(w, { only: "vip" })).items.map(i => i.rename), ["เจ็ด VIP"]);
+  assert.equal((await confirm(w, { ...first.items[1], draft_seen: "old" })).error, "member_changed_reload");
+  assert.equal((await confirm(w, first.items[1], { name: " " })).error, "name_required");
+  assert.deepEqual(w.log, []);
+  assert.equal((await post(w.env, { action: "drafts" }, { id: "a", role: "admin" })).error, "owner_required");
 });
 
 test("a past date leaves the member expired instead of reactivating them", async () => {
@@ -227,7 +313,7 @@ test("the page finds a member, shows the difference and saves", async () => {
     $("query").value = "somchai"; send($("find")); await wait();
     assert.match($("results").textContent, /Standard · ถึง 30 พฤศจิกายน 2569.*ตารางสมาชิกยังเป็นค่าเก่า: Standard ถึง 31 มกราคม 2570/s);
     $("results").querySelector("button").click(); await wait();
-    assert.equal($("joinedRow").hidden, true);
+    assert.deepEqual([$("joinedRow").hidden, $("form").elements.joined.required], [false, false]);
     const field = $("form").elements;
     field.last_day.value = "2027-12-31"; field.last_day.oninput(); field.reason.value = "ตรวจแล้ว";
     assert.match($("confirm").textContent, /Standard ใช้ได้ถึง 31 ธันวาคม 2570/);
@@ -240,5 +326,36 @@ test("the page finds a member, shows the difference and saves", async () => {
     assert.match($("lower").textContent, /สิทธิ์ Standard จะหยุดทันที/);
     field.reason.value = "ลดระดับ"; send($("form")); await wait();
     assert.match($("message").textContent, /บันทึกแล้ว: Elite/);
+  } finally { dom.window.close(); }
+});
+
+test("the page confirms a clear draft with one press and asks for a look at the others", async () => {
+  const w = world({ clients: [client(5), client(6), client(7)], renames: [rename(5, "โก้ 15 ธค 69 x 2"), rename(6, "Lookkaa SVIP"), rename(7, "คุณหมอ")] });
+  const html = await (await handleMembershipCorrection(new Request(ORIGIN + PATH), w.env, OWNER, NOW)).text();
+  const dom = new JSDOM(html, { url: ORIGIN + PATH, runScripts: "dangerously", beforeParse(window) {
+    window.Element.prototype.scrollIntoView = () => {};
+    window.fetch = (path, init) => handleMembershipCorrection(new Request(ORIGIN + path, { ...init, headers: { ...init.headers, origin: ORIGIN } }), w.env, OWNER, NOW);
+  } });
+  const $ = id => dom.window.document.getElementById(id), wait = () => new Promise(r => setTimeout(r, 40)), cards = () => [...$("results").children];
+  const press = (card, label) => [...card.querySelectorAll("button")].find(b => b.textContent === label)?.click();
+  try {
+    $("every").click(); await wait();
+    assert.equal(cards().length, 3);
+    assert.match(cards()[0].textContent, /โก้ · Premium · ถึง 15 ธันวาคม 2571/);
+    assert.equal(cards()[1].querySelectorAll("button").length, 1);
+    press(cards()[0], "ถูกต้อง ยืนยัน"); await wait();
+    assert.match($("message").textContent, /ยืนยันแล้ว: โก้ · Premium ถึง 15 ธันวาคม 2571/);
+    assert.equal(cards().length, 2);
+    press(cards()[0], "แก้ก่อนยืนยัน"); await wait();
+    const field = $("form").elements;
+    assert.deepEqual([field.called.value, field.level.value, field.last_day.value, $("reasonRow").hidden, field.joined.required], ["Lookkaa", "svip", "2028-07-31", true, true]);
+    field.joined.value = "2024-02-01"; field.checked.checked = true;
+    $("form").dispatchEvent(new dom.window.Event("submit", { cancelable: true })); await wait();
+    assert.match($("message").textContent, /Lookkaa · SVIP/);
+    press(cards()[0], "แก้ก่อนยืนยัน"); await wait();
+    assert.deepEqual([field.level.value, $("lastRow").hidden, field.last_day.required, field.joined.required], ["", true, false, false]);
+    $("cancel").click(); press(cards()[0], "ถูกต้อง ยืนยัน"); await wait();
+    assert.match($("message").textContent, /คุณหมอ · บันทึกเฉพาะชื่อ/);
+    assert.equal(w.rights.length, 2);
   } finally { dom.window.close(); }
 });

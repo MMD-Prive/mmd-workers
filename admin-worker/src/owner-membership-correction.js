@@ -1,12 +1,16 @@
 import { notifyProtectedRoomChange } from "../../shared/hype-protected-room-change.mjs";
 import { isOwnerActor } from "./owner-my-mmd-recovery-diagnostic.js";
 import { MEMBERSHIP_CORRECTION_HTML } from "./owner-membership-correction-page.js";
+import { draftFromLineRename } from "./line-rename-draft.js";
 
 // Owner page to set which level a member holds and until which day, or to add an earlier
 // customer as a member, without opening Airtable. An approved payment writes the same rights row. It keeps the Members row and the
 // Member Entitlements row in step and stores the values from before each change.
+// It also lists the drafts read from old LINE renames, so the owner can confirm name, level and days
+// once into their own fields. A rename counts for nothing until it is confirmed here.
 export const MEMBERSHIP_CORRECTION_PATH = "/internal/admin/work/membership";
 const MEMBERS = "tblgWc5VRon5o8Mhk", ENTITLEMENTS = "tblNImdF9PKAxhXGi", CLIENTS = "tblVv58TCbwh5j1fS";
+const RENAMES = "tblOs8yyLK09SKrCt", INDEX = "tblwn6I9VWie5d7Ui", RENAME_KEY = "line_ofc_per_rename_v1_", CONFIRMED = "customer-fields/v1/", DRAFT_PAGE = 10;
 const HISTORY = "membership-corrections/v1/", DAY = 86400000, BANGKOK = 7 * 3600000, GRACE_DAYS = 14;
 // Lowest first. Only values that already exist as choices in the two tables: Public levels have no
 // tier or package choice and are named by their label, SVIP is named by its capability.
@@ -46,6 +50,8 @@ const tables = env => ({
   members: env.AIRTABLE_TABLE_MEMBERS_ID || MEMBERS,
   entitlements: env.AIRTABLE_TABLE_MEMBER_ENTITLEMENTS_ID || ENTITLEMENTS,
   clients: env.AIRTABLE_TABLE_CLIENTS_ID || CLIENTS,
+  renames: env.AIRTABLE_TABLE_LINE_OFC_CURRENT_STAGING_ID || RENAMES,
+  index: env.AIRTABLE_TABLE_PRE_SESSION_CLIENT_INDEX_ID || INDEX,
 });
 
 async function airtable(env, table, path = "", init = {}) {
@@ -64,7 +70,9 @@ const patch = (env, table, id, fields) => airtable(env, table, "/" + encodeURICo
 
 const clientName = f => text(f["Client Name (Display)"]) || text(f["Client Name"]);
 const clientLinked = f => ["Members", "Member", "member", "MMD Members", "MMD Member ID"].some(name => links(f[name]).length);
-const nameLevel = value => /black\s*card/i.test(value) ? "black_card" : (value.match(/(?:^|[^a-z])(S?VIP)(?![a-z])/i)?.[1] || "").toLowerCase();
+// What the owner calls this customer: its own field, free of dates and levels.
+const calledName = f => text(f.mmd_client_name);
+const cleanName = value => text(value).replace(/[\u0000-\u001f\u007f<>]/g, " ").replace(/\s+/g, " ").trim();
 const stopped = f => [f.member_lifecycle_status, f.member_status, f.access_status, f["Membership Status"]].some(value => STOPPED.has(code(value)));
 // The capability decides, as it does in the membership resolver. Red Card and Guest Pass are not levels here.
 function levelOf(f) {
@@ -94,9 +102,9 @@ function memberProblem(f, rows, sameLine) {
   return "";
 }
 
-async function memberState(env, record, now) {
+async function memberState(env, record, now, loaded) {
   const f = record.fields || {}, memberId = text(f.member_id), lineUserId = text(f.line_id);
-  const [rows, same] = await Promise.all([entitlementRows(env, memberId, lineUserId),
+  const [rows, same] = loaded || await Promise.all([entitlementRows(env, memberId, lineUserId),
     LINE.test(lineUserId) ? list(env, tables(env).members, `{line_id}=${quote(lineUserId)}`, 2) : [record]]);
   const rights = rows.map(row => ({ id: row.id, level: levelOf(row.fields || {}), expire_at: text(row.fields?.expire_at), start_at: text(row.fields?.start_at),
     grace_until: text(row.fields?.grace_until), source: sourceOf(row.fields || {}) }))
@@ -108,7 +116,7 @@ async function memberState(env, record, now) {
   const tier = written || (best && !LEVELS[best.level].tier ? best.level : ""), day = dayOf(f["Membership Expiry"]);
   return { record, rows, rights, held, problem: memberProblem(f, rows, same.length),
     view: { kind: "member", id: record.id, name: text(f["Full Name"]) || "สมาชิก MMD", member_id: memberId,
-      line: LINE.test(lineUserId) ? "…" + lineUserId.slice(-6) : "", level: tier, last_day: day, status: text(f["Membership Status"]),
+      line: LINE.test(lineUserId) ? "…" + lineUserId.slice(-6) : "", joined: dayOf(f["Date Joined"]), level: tier, last_day: day, status: text(f["Membership Status"]),
       right_level: best?.level || "", right_last_day: best ? dayOf(best.expire_at) : "", right_source: best?.source || "",
       top_level: [...held].sort((a, b) => rank(b.level) - rank(a.level))[0]?.level || "",
       matches: Boolean(best) && best.level === tier && dayOf(best.expire_at) === day, problem: memberProblem(f, rows, same.length),
@@ -121,7 +129,7 @@ function clientProblem(f) {
 }
 const clientView = async record => ({ kind: "client", id: record.id, name: clientName(record.fields || {}) || "ไม่มีชื่อ",
   line: LINE.test(text(record.fields?.line_user_id)) ? "…" + text(record.fields.line_user_id).slice(-6) : "",
-  named_level: nameLevel(clientName(record.fields || {})),
+  called: calledName(record.fields || {}),
   problem: clientProblem(record.fields || {}), seen: await fingerprint([record.id, text(record.fields?.line_user_id)]) });
 
 async function search(env, query, now) {
@@ -130,17 +138,106 @@ async function search(env, query, now) {
   const has = field => `SEARCH(${quote(value.toLowerCase())},LOWER({${field}}&""))`, line = LINE.test(value);
   const [members, clients] = await Promise.all([
     list(env, tables(env).members, line ? `{line_id}=${quote(value)}` : `OR({member_id}=${quote(value)},${has("Full Name")})`, 10),
-    list(env, tables(env).clients, line ? `{line_user_id}=${quote(value)}` : `OR(${has("Client Name")},${has("Client Name (Display)")})`, 10),
+    list(env, tables(env).clients, line ? `{line_user_id}=${quote(value)}` : `OR(${has("mmd_client_name")},${has("Client Name")},${has("Client Name (Display)")})`, 10),
   ]);
   // A customer found by name may already be a member under a different name.
   const lines = [...new Set(clients.map(row => text(row.fields?.line_user_id)).filter(id => LINE.test(id)))];
   const known = new Set(members.map(row => row.id));
   const linked = lines.length ? (await list(env, tables(env).members, `OR(${lines.map(id => `{line_id}=${quote(id)}`).join(",")})`, 20)) : [];
   const memberLines = new Set([...members, ...linked].map(row => text(row.fields?.line_id)));
-  const names = new Map(clients.map(row => [text(row.fields?.line_user_id), clientName(row.fields || {})]));
+  const names = new Map(clients.map(row => [text(row.fields?.line_user_id), calledName(row.fields || {}) || clientName(row.fields || {})]));
+  const called = new Map(clients.map(row => [text(row.fields?.line_user_id), calledName(row.fields || {})]));
   const found = await Promise.all([...members, ...linked.filter(row => !known.has(row.id))].map(row => memberState(env, row, now)));
-  return [...found.map(({ record, view }) => ({ ...view, customer_name: names.get(text(record.fields?.line_id)) || "" })),
+  return [...found.map(({ record, view }) => ({ ...view, customer_name: names.get(text(record.fields?.line_id)) || "", called: called.get(text(record.fields?.line_id)) || "" })),
     ...await Promise.all(clients.filter(row => !memberLines.has(text(row.fields?.line_user_id))).map(clientView))];
+}
+
+// One page of LINE renames with what each one seems to mean, next to what the system already holds.
+async function drafts(env, bucket, command, now) {
+  const params = new URLSearchParams({ pageSize: String(DRAFT_PAGE) }), field = '{Current LINE Rename}';
+  const wanted = command.only === "vip" ? `,OR(SEARCH("vip",LOWER(${field}&"")),SEARCH("black",LOWER(${field}&"")))` : "";
+  params.set("filterByFormula", `AND(FIND("${RENAME_KEY}",{Import ID}&"")=1,${field}!=""${wanted})`);
+  for (const name of ["Import ID", "LINE User ID", "Current LINE Rename", "Canonical Client"]) params.append("fields[]", name);
+  if (text(command.next)) params.set("offset", text(command.next).slice(0, 200));
+  const page = await airtable(env, tables(env).renames, "?" + params);
+  if (!Array.isArray(page.records)) stop("members_unavailable", 503);
+  const rows = page.records.map(renameRow).filter(Boolean);
+  const loaded = await loadDrafts(env, rows, now);
+  const items = await Promise.all(loaded.map(async item => ({ ...item.view, confirmed: await confirmedMark(bucket, item) })));
+  return { items, next: text(page.offset) };
+}
+
+function renameRow(record) {
+  const f = record.fields || {}, lineUserId = text(f["LINE User ID"]), rename = text(f["Current LINE Rename"]);
+  if (!LINE.test(lineUserId) || !rename || text(f["Import ID"]) !== RENAME_KEY + lineUserId.toLowerCase()) return null;
+  const linked = links(f["Canonical Client"]);
+  return { id: record.id, lineUserId, rename, clientId: linked.length === 1 && RECORD.test(linked[0]) ? linked[0] : "" };
+}
+
+async function loadDrafts(env, rows, now) {
+  if (!rows.length) return [];
+  const any = terms => `OR(${terms.join(",")})`, ids = [...new Set(rows.map(row => row.clientId).filter(Boolean))];
+  const lines = [...new Set(rows.map(row => row.lineUserId))], byLine = name => any(lines.map(id => `{${name}}=${quote(id)}`));
+  const [clients, members] = await Promise.all([
+    ids.length ? list(env, tables(env).clients, any(ids.map(id => `RECORD_ID()=${quote(id)}`)), 100) : [],
+    list(env, tables(env).members, byLine("line_id"), 100),
+  ]);
+  const memberIds = [...new Set(members.map(row => text(row.fields?.member_id)).filter(id => MEMBER_ID.test(id)))];
+  const rights = await list(env, tables(env).entitlements, any([...lines.map(id => `{line_user_id}=${quote(id)}`), ...memberIds.map(id => `{member_id}=${quote(id)}`)]), 100);
+  if (rights.length >= 100) stop("too_many_rights");
+  return Promise.all(rows.map(async row => {
+    const client = clients.find(item => item.id === row.clientId), same = members.filter(item => text(item.fields?.line_id) === row.lineUserId);
+    const problem = !row.clientId || !client ? "draft_client_missing" : LINE.test(text(client.fields?.line_user_id)) && text(client.fields.line_user_id) !== row.lineUserId ? "draft_client_conflict" : "";
+    const draft = draftFromLineRename(row.rename), memberId = text(same[0]?.fields?.member_id);
+    const target = same.length ? (await memberState(env, same[0], now, [rights.filter(item => text(item.fields?.line_user_id) === row.lineUserId || (memberId && text(item.fields?.member_id) === memberId)), same])).view
+      : client ? await clientView(client) : { kind: "client", id: "", name: "", problem: "", seen: "" };
+    // The system's own rights win over a draft; a difference is for the owner to settle.
+    const flags = [...draft.flags];
+    if (target.right_level && draft.level && (target.right_level !== draft.level || (draft.last_day && target.right_last_day !== draft.last_day))) flags.push("differs_from_system");
+    return { ...row, client, view: { draft_id: row.id, rename: row.rename, draft: { ...draft, flags }, called: calledName(client?.fields || {}),
+      target: { ...target, customer_name: calledName(client?.fields || {}) || clientName(client?.fields || {}) }, problem: problem || target.problem, draft_seen: await fingerprint([row.rename, row.clientId]) } };
+  }));
+}
+
+// A rename changed after it was confirmed comes back as a new draft; the confirmed fields stay as they are.
+async function confirmedMark(bucket, item) {
+  if (!item.clientId) return "";
+  const saved = await (await bucket.get(CONFIRMED + item.clientId + ".json"))?.json().catch(() => null);
+  return !saved ? "" : saved.seen === item.view.draft_seen ? "yes" : "changed";
+}
+
+async function confirmDraft(env, bucket, command, actor, now) {
+  if (!RECORD.test(text(command?.draft_id))) stop("invalid_request", 400);
+  const name = cleanName(command?.name), row = renameRow(await airtable(env, tables(env).renames, "/" + encodeURIComponent(text(command.draft_id))));
+  if (!name || name.length > 120) stop("name_required", 400);
+  const [item] = row ? await loadDrafts(env, [row], now) : [];
+  if (!item || item.view.draft_seen !== text(command.draft_seen)) stop("member_changed_reload");
+  if (item.view.problem.startsWith("draft_client")) stop(item.view.problem);
+  // Without a level only the name is confirmed: this customer is not a private member.
+  if (text(command.level)) {
+    const target = item.view.target, same = target.kind === "member" && target.matches && target.right_level === code(command.level) && target.right_last_day === text(command.last_day);
+    if (!same) await correct(env, bucket, { ...command, name: "", kind: target.kind, id: target.id, reason: text(command.reason) || "ยืนยันข้อมูลเก่าจากชื่อใน LINE" }, actor, now);
+  }
+  await saveName(env, bucket, item.client, name, actor, now);
+  await bucket.put(CONFIRMED + row.clientId + ".json", JSON.stringify({ seen: item.view.draft_seen, at: new Date(now).toISOString(), by: text(actor.id).slice(0, 120),
+    level: code(command.level), last_day: text(command.last_day), used_service: item.view.draft.used_service }), { httpMetadata: { contentType: "application/json" } });
+  const [saved] = await loadDrafts(env, [row], now);
+  return { ...saved.view, confirmed: "yes" };
+}
+
+// The name goes to the customer's own field and to the search index that Create Job reads.
+async function saveName(env, bucket, client, name, actor, now) {
+  const lineUserId = text(client.fields?.line_user_id);
+  const aliases = LINE.test(lineUserId) ? (await list(env, tables(env).index, `{line_user_id}=${quote(lineUserId)}`, 20)).filter(row => links(row.fields?.linked_client).length === 1 && links(row.fields.linked_client)[0] === client.id) : [];
+  const stale = aliases.filter(row => text(row.fields?.preferred_name) !== name), before = calledName(client.fields || {});
+  if (before === name && !stale.length) return;
+  const at = new Date(now).toISOString();
+  await bucket.put(`${CONFIRMED}names/${client.id}/${at.replace(/[:.]/g, "-")}.json`, JSON.stringify({ at, by: text(actor.id).slice(0, 120), before,
+    index: stale.map(row => ({ id: row.id, name: text(row.fields?.preferred_name) })), after: name }), { httpMetadata: { contentType: "application/json" } });
+  try {
+    for (const row of stale) await patch(env, tables(env).index, row.id, { preferred_name: name });
+    if (before !== name) await patch(env, tables(env).clients, client.id, { mmd_client_name: name });
+  } catch { stop("save_incomplete", 503); }
 }
 
 function checkedCommand(command, now) {
@@ -149,7 +246,7 @@ function checkedCommand(command, now) {
   if (!LEVELS[level]) stop("level_invalid", 400);
   if (!realDate(date) || date < "2019-01-01" || date > today(now + 6 * 366 * DAY)) stop("last_day_invalid", 400);
   if (reason.length < 3) stop("reason_required", 400);
-  return { id: text(command.id), kind: command.kind, seen: text(command.seen), level, date, reason, joined: text(command.joined), lower: command.lower === true };
+  return { id: text(command.id), kind: command.kind, seen: text(command.seen), level, date, reason, name: cleanName(command.name).slice(0, 120), joined: text(command.joined), lower: command.lower === true };
 }
 
 async function newMember(env, input, now) {
@@ -205,6 +302,10 @@ async function correct(env, bucket, command, actor, now) {
     if (state.view.seen !== input.seen) stop("member_changed_reload");
     clientId = links(member.fields.Clients).length === 1 ? links(member.fields.Clients)[0] : "";
   }
+  // A member who has no joining date yet may get one here; a known date is never replaced.
+  const joinedNow = !created && input.joined && !dayOf(member.fields["Date Joined"]) ? input.joined : "";
+  if (joinedNow && (!realDate(joinedNow) || joinedNow < "2019-01-01" || joinedNow > today(now))) stop("joined_invalid", 400);
+  if (joinedNow > input.date) stop("last_day_before_joined", 400);
   const { target, higher } = rightsPlan(state, input), level = LEVELS[input.level];
   const memberId = text(member.fields.member_id), lineUserId = text(member.fields.line_id);
   const entry = { at: new Date(now).toISOString(), by: text(actor.id).slice(0, 120), member_id: memberId, created, reason: input.reason,
@@ -224,7 +325,7 @@ async function correct(env, bucket, command, actor, now) {
     // The new right is written before a higher one ends, so a stop half way never leaves the member with nothing.
     if (target) await patch(env, tables(env).entitlements, target.id, { expire_at: endOf(input.date), ...(target.grace_until ? { grace_until: null } : {}), member_status: "active", member_lifecycle_status: "active", access_status: "active" });
     else {
-      const joined = dayOf(member.fields?.["Date Joined"]);
+      const joined = dayOf(member.fields?.["Date Joined"]) || joinedNow;
       const start = joined && joined <= today(now) && joined <= input.date ? joined + "T00:00:00+07:00" : input.date >= today(now) ? new Date(now).toISOString() : "";
       await airtable(env, tables(env).entitlements, "", { method: "PATCH", body: JSON.stringify({ performUpsert: { fieldsToMergeOn: ["entitlement_id"] }, typecast: false, records: [{ fields: {
         entitlement_id: `owner_${memberId}_${input.level}`, member: [member.id], ...(clientId ? { client: [clientId] } : {}),
@@ -238,9 +339,10 @@ async function correct(env, bucket, command, actor, now) {
     // Ending now, with no grace days: the owner replaced this level.
     const ended = new Date(now).toISOString();
     for (const row of higher) await patch(env, tables(env).entitlements, row.id, { expire_at: ended, grace_until: ended, member_lifecycle_status: "expired", access_status: "expired" });
-    await patch(env, tables(env).members, member.id, { "Membership Tier": level.tier || null, "Membership Expiry": input.date,
+    await patch(env, tables(env).members, member.id, { "Membership Tier": level.tier || null, "Membership Expiry": input.date, ...(joinedNow ? { "Date Joined": joinedNow } : {}),
       ...(Date.parse(endOf(input.date)) + GRACE_DAYS * DAY > now ? { "Membership Status": "Active" } : {}) });
   } catch { stop("save_incomplete", 503); }
+  if (input.name && clientId) await saveName(env, bucket, await airtable(env, tables(env).clients, "/" + encodeURIComponent(clientId)), input.name, actor, now);
   await record(true).catch(() => {});
   await notifyProtectedRoomChange(env, "admin", lineUserId);
   return (await memberState(env, await airtable(env, tables(env).members, "/" + encodeURIComponent(member.id)), now)).view;
@@ -266,6 +368,8 @@ export async function handleMembershipCorrection(request, env, actor, now = Date
     if (!bucket?.get || !bucket?.put || !bucket?.list) stop("history_unavailable", 503);
     const command = await request.json().catch(() => null);
     if (command?.action === "search") return json({ ok: true, today: today(now), items: await search(env, command.query, now) });
+    if (command?.action === "drafts") return json({ ok: true, today: today(now), ...await drafts(env, bucket, command, now) });
+    if (command?.action === "confirm") return json({ ok: true, item: await confirmDraft(env, bucket, command, actor, now) });
     if (command?.action === "history") return json({ ok: true, ...await history(bucket, text(command.member_id)) });
     if (command?.action === "save") return json({ ok: true, item: await correct(env, bucket, command, actor, now) });
     stop("invalid_request", 400);

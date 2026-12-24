@@ -18,18 +18,22 @@ button{cursor:pointer}button.primary{background:var(--dark);border-color:var(--d
 <h1>กำหนดระดับและวันหมดอายุสมาชิก</h1><p class="muted">ลูกค้าที่ซื้อผ่านระบบ ได้ระดับและวันหมดอายุเองเมื่ออนุมัติเงิน หน้านี้ใช้กำหนดเองหรือแก้ เฉพาะเจ้าของ ค่าเดิมถูกเก็บไว้ทุกครั้ง</p>
 <div id="message" role="status" hidden></div>
 <section><h2>ค้นหา</h2><form id="find"><label>ชื่อ รหัสสมาชิก หรือ LINE User ID<input id="query" maxlength="80" autocomplete="off" spellcheck="false" required minlength="2"></label><div><button class="primary">ค้นหา</button></div></form></section>
-<ul id="results" aria-live="polite"></ul>
+<section><h2>ยืนยันข้อมูลเก่าจากชื่อใน LINE</h2><p class="muted">ระบบอ่านชื่อที่เคยตั้งไว้เป็นรายการร่าง ตรวจครั้งเดียวแล้วกดยืนยัน หลังจากนั้นทุกหน้าจะใช้ข้อมูลที่ยืนยันแล้ว ไม่อ่านจากชื่อใน LINE อีก</p>
+<label class="tick"><input type="checkbox" id="hideDone" checked><span>ซ่อนรายการที่ยืนยันแล้ว</span></label>
+<div class="actions"><button id="vip" class="primary">VIP และ Black Card ก่อน</button><button id="every">ลูกค้าทั้งหมด</button></div></section>
+<ul id="results" aria-live="polite"></ul><div class="actions"><button id="more" hidden>ดูรายการต่อไป</button></div>
 <section id="edit" hidden><h2 id="who"></h2><p class="muted" id="was"></p>
-<form id="form"><label>ระดับ<select name="level"><option value="mmd_member">MMD Member</option><option value="elite">Elite</option><option value="standard">Standard (Lite)</option><option value="premium">Premium</option><option value="vip">VIP</option><option value="svip">SVIP</option><option value="black_card">Black Card</option></select></label>
+<form id="form"><label>ชื่อที่เปอร์เรียก<input name="called" maxlength="120" autocomplete="off"></label>
+<label>ระดับ<select name="level"><option value="" id="noLevel" hidden>ไม่ใช่สมาชิก Private (บันทึกเฉพาะชื่อ)</option><option value="mmd_member">MMD Member</option><option value="elite">Elite</option><option value="standard">Standard (Lite)</option><option value="premium">Premium</option><option value="vip">VIP</option><option value="svip">SVIP</option><option value="black_card">Black Card</option></select></label>
 <p class="warn" id="lower" hidden></p>
-<label>ใช้ได้ถึงวันที่ (รวมวันนี้ทั้งวัน)<input type="date" name="last_day" min="2019-01-01" required></label>
+<label id="lastRow">ใช้ได้ถึงวันที่ (รวมวันนี้ทั้งวัน)<input type="date" name="last_day" min="2019-01-01" required></label>
 <label id="joinedRow">เป็นสมาชิกตั้งแต่วันที่<input type="date" name="joined" min="2019-01-01"></label>
-<label>เหตุผลที่แก้<input name="reason" maxlength="300" minlength="3" required autocomplete="off"></label>
+<label id="reasonRow">เหตุผลที่แก้<input name="reason" maxlength="300" minlength="3" required autocomplete="off"></label>
 <label class="tick"><input type="checkbox" name="checked" required><span id="confirm"></span></label>
 <div class="actions"><button class="primary">บันทึก</button><button type="button" id="cancel">ยกเลิก</button></div></form>
 <div id="past"></div></section>
 </main><script nonce="__NONCE__">
-const $=id=>document.getElementById(id),form=$("form"),field=form.elements;let items=[],current=null,busy=false;
+const $=id=>document.getElementById(id),form=$("form"),field=form.elements;let items=[],current=null,busy=false,draft=null,only="",next="";
 const LEVEL={mmd_member:"MMD Member",elite:"Elite",standard:"Standard",premium:"Premium",vip:"VIP",svip:"SVIP",black_card:"Black Card"},RANK=Object.keys(LEVEL);
 const SOURCE={payment:" · จากการซื้อที่อนุมัติแล้ว",owner:" · เจ้าของกำหนด"};
 const ERRORS={owner_required:"เฉพาะเจ้าของเท่านั้นที่ใช้หน้านี้ได้",search_too_short:"พิมพ์อย่างน้อย 2 ตัวอักษร",
@@ -38,7 +42,8 @@ duplicate_member:"LINE นี้มีสมาชิกซ้ำ 2 แถว �
 client_line_missing:"ลูกค้ายังไม่ได้ผูก LINE จึงเพิ่มเป็นสมาชิกไม่ได้",client_already_linked:"ลูกค้าผูกกับสมาชิกแถวอื่นอยู่แล้ว ต้องตรวจก่อน",prior_rights_review:"LINE นี้เคยมีสิทธิ์อยู่แล้วแต่ไม่มีแถวสมาชิก ต้องตรวจก่อน",email_belongs_to_member:"อีเมลของลูกค้าเป็นของสมาชิกคนอื่นอยู่",
 lower_level_unconfirmed:"ลูกค้ามีระดับที่สูงกว่าอยู่ ค้นหาใหม่แล้วตรวจอีกครั้ง",several_rights_rows:"มีสิทธิ์อีกแถวที่หมดหลังวันที่ใส่ ต้องตรวจก่อน",last_day_before_start:"วันหมดอายุอยู่ก่อนวันเริ่มสิทธิ์",last_day_before_joined:"วันหมดอายุอยู่ก่อนวันเป็นสมาชิก",
 last_day_invalid:"วันหมดอายุไม่ถูกต้อง",joined_invalid:"ใส่วันที่เริ่มเป็นสมาชิกให้ถูกต้อง",reason_required:"ใส่เหตุผลที่แก้",level_invalid:"เลือกระดับก่อน",
-member_changed_reload:"ข้อมูลเพิ่งถูกเปลี่ยน ค้นหาใหม่แล้วลองอีกครั้ง",member_not_found:"ไม่พบแถวนี้แล้ว ค้นหาใหม่อีกครั้ง",save_incomplete:"บันทึกไม่ครบ ค้นหาใหม่แล้วบันทึกค่าเดิมซ้ำอีกครั้ง",members_unavailable:"อ่านข้อมูลสมาชิกไม่ได้ ลองใหม่อีกครั้ง",history_unavailable:"ที่เก็บค่าเดิมใช้ไม่ได้ จึงยังไม่ให้แก้"};
+member_changed_reload:"ข้อมูลเพิ่งถูกเปลี่ยน ค้นหาใหม่แล้วลองอีกครั้ง",member_not_found:"ไม่พบแถวนี้แล้ว ค้นหาใหม่อีกครั้ง",save_incomplete:"บันทึกไม่ครบ ค้นหาใหม่แล้วบันทึกค่าเดิมซ้ำอีกครั้ง",members_unavailable:"อ่านข้อมูลสมาชิกไม่ได้ ลองใหม่อีกครั้ง",draft_client_missing:"ชื่อนี้ยังไม่ผูกกับข้อมูลลูกค้า ผูกที่หน้าลูกค้าก่อน",draft_client_conflict:"LINE ของลูกค้าที่ผูกไว้ไม่ตรงกัน ต้องตรวจก่อน",name_required:"ใส่ชื่อที่ใช้เรียกก่อน",history_unavailable:"ที่เก็บค่าเดิมใช้ไม่ได้ จึงยังไม่ให้แก้"};
+const FLAGS={several_dates:"มีวันที่มากกว่า 1 วัน",date_unreadable:"อ่านวันที่ไม่ได้",owner_level:"ระดับที่เปอร์กำหนดเอง ตรวจวันหมดอายุ",no_date:"ไม่มีวันที่ในชื่อ",years_unclear:"จำนวนปีไม่ชัด",one_year_assumed:"ไม่มี x จำนวนปี จึงคิดให้ 1 ปี",tag_date_mismatch:"วันที่ในชื่อไม่ตรงกับ #mem",joined_day_unknown:"รู้แค่เดือนหรือปีที่สมัครครั้งแรก",no_name:"ไม่พบชื่อเรียก",differs_from_system:"ไม่ตรงกับสิทธิ์ที่มีในระบบ"};
 const day=v=>v?new Date(v+"T12:00:00Z").toLocaleDateString("th-TH",{timeZone:"UTC",dateStyle:"long"}):"ไม่ระบุวัน";
 const level=v=>LEVEL[v]||v||"ไม่มีระดับ";
 function say(t,bad){const m=$("message");m.textContent=t;m.className=bad?"bad":"";m.hidden=!t}
@@ -50,21 +55,36 @@ const d=await r.json().catch(()=>({}));if(!r.ok||!d.ok){say(ERRORS[d.error]||"�
 catch{say("เชื่อมต่อไม่ได้ ตรวจผลด้วยการค้นหาใหม่ก่อนกดซ้ำ",true)}finally{lock(false)}}
 // The rights row is what the customer sees; the Members row is only a copy.
 const about=x=>x.kind==="client"?"ยังไม่เป็นสมาชิกในระบบ":x.right_level?level(x.right_level)+" · ถึง "+day(x.right_last_day)+(SOURCE[x.right_source]||""):level(x.level)+" · ถึง "+day(x.last_day);
-const lowers=()=>current&&RANK.indexOf(field.level.value)<RANK.indexOf(current.top_level);
+const lowers=()=>current&&field.level.value&&RANK.indexOf(field.level.value)<RANK.indexOf(current.top_level);
 function draw(){const box=$("results");box.replaceChildren();if(!items.length){box.append(el("li","ไม่พบชื่อหรือรหัสนี้"));return}
 for(const x of items){const li=document.createElement("li");li.append(el("h2",x.customer_name?x.customer_name+" ("+x.name+")":x.name),el("p",about(x)),el("p",[x.member_id,x.line&&"LINE "+x.line].filter(Boolean).join(" · "),"muted"));
 if(x.kind==="member"&&!x.matches)li.append(el("p",x.right_level?"ตารางสมาชิกยังเป็นค่าเก่า: "+level(x.level)+" ถึง "+day(x.last_day)+" ลูกค้าเห็นค่าด้านบน":"ยังไม่มีสิทธิ์ในระบบ ลูกค้าจะไม่เห็นวันหมดอายุ",x.right_level?"muted":"warn"));
 if(x.problem)li.append(el("p",ERRORS[x.problem]||"แก้ที่หน้านี้ไม่ได้","muted"));
 else{const a=el("div","","actions"),b=el("button",x.kind==="client"?"เพิ่มเป็นสมาชิก":"แก้ไข");b.onclick=()=>open(x);a.append(b);li.append(a)}box.append(li)}}
-function promise(){const low=lowers();$("lower").hidden=!low;$("lower").textContent=low?"ตอนนี้เป็น "+level(current.top_level)+" อยู่ ถ้าบันทึก สิทธิ์ "+level(current.top_level)+" จะหยุดทันที":"";$("confirm").textContent=field.last_day.value?"ตรวจแล้ว: "+level(field.level.value)+" ใช้ได้ถึง "+day(field.last_day.value):"ตรวจระดับและวันที่แล้ว"}
-async function open(x){current=x;form.reset();$("who").textContent=x.customer_name||x.name;$("was").textContent="ตอนนี้: "+about(x);
-field.level.value=[x.right_level,x.level,x.named_level].find(v=>LEVEL[v])||"standard";field.last_day.value=x.right_last_day||x.last_day||"";
-const fresh=x.kind==="client";$("joinedRow").hidden=!fresh;field.joined.required=fresh;$("past").replaceChildren();promise();$("edit").hidden=false;$("edit").scrollIntoView({block:"start"});
+function promise(){const named=draft&&!field.level.value;field.joined.required=current.kind==="client"&&!named;$("lastRow").hidden=named;field.last_day.required=!named;if(named){$("lower").hidden=true;$("confirm").textContent="ตรวจแล้ว: บันทึกเฉพาะชื่อ ระบบไม่ให้สิทธิ์ Private";return}
+const low=lowers();$("lower").hidden=!low;$("lower").textContent=low?"ตอนนี้เป็น "+level(current.top_level)+" อยู่ ถ้าบันทึก สิทธิ์ "+level(current.top_level)+" จะหยุดทันที":"";$("confirm").textContent=field.last_day.value?"ตรวจแล้ว: "+level(field.level.value)+" ใช้ได้ถึง "+day(field.last_day.value):"ตรวจระดับและวันที่แล้ว"}
+async function open(x,from){current=x;draft=from||null;form.reset();$("noLevel").hidden=!from;$("reasonRow").hidden=Boolean(from);field.reason.required=!from;$("who").textContent=x.customer_name||x.name;$("was").textContent="ตอนนี้: "+about(x);
+field.called.value=from?from.called||from.draft.name:x.called||"";
+field.level.value=[x.right_level,x.level].find(v=>LEVEL[v])||(from?from.draft.level:"standard");field.last_day.value=x.right_last_day||x.last_day||(from?from.draft.last_day:"");
+if(from)field.joined.value=from.draft.joined;
+const fresh=x.kind==="client";$("joinedRow").hidden=!fresh&&Boolean(x.joined);$("past").replaceChildren();promise();$("edit").hidden=false;$("edit").scrollIntoView({block:"start"});
 if(fresh)return;const d=await call({action:"history",member_id:x.member_id});if(!d||current!==x||!d.rows.length)return;
 $("past").append(el("h2","แก้ล่าสุด"));for(const h of d.rows)$("past").append(el("p",new Date(h.at).toLocaleString("th-TH",{timeZone:"Asia/Bangkok",dateStyle:"medium",timeStyle:"short"})+" · "+h.by+" · "+(h.before?level(h.before.level)+" ถึง "+day(h.before.last_day):"เพิ่มใหม่")+" → "+level(h.after.level)+" ถึง "+day(h.after.last_day)+" · "+h.reason+(h.done?"":" · บันทึกไม่ครบ"),"muted"))}
-$("find").onsubmit=async e=>{e.preventDefault();$("edit").hidden=true;current=null;const d=await call({action:"search",query:$("query").value});if(d){items=d.items;draw()}};
+const NOTES=["one_year_assumed","joined_day_unknown"],plain=d=>!d.problem&&d.draft.flags.every(f=>NOTES.includes(f));
+const says=d=>[d.draft.name||"ไม่พบชื่อ",d.draft.level?level(d.draft.level)+" · ถึง "+day(d.draft.last_day):"ไม่ใช่สมาชิก Private",d.draft.joined&&"สมัครครั้งแรก "+day(d.draft.joined),d.draft.used_service&&"เคยใช้บริการ"].filter(Boolean).join(" · ");
+function drawDrafts(){const box=$("results");box.replaceChildren();const shown=items.filter(d=>!($("hideDone").checked&&d.confirmed==="yes"));$("more").hidden=!next;
+if(!shown.length){box.append(el("li",next?"หน้านี้ยืนยันครบแล้ว กดดูรายการต่อไป":"ไม่มีรายการที่ต้องยืนยัน"));return}
+for(const d of shown){const li=document.createElement("li");li.append(el("h2",d.rename),el("p","อ่านได้ว่า: "+says(d)),el("p","ในระบบตอนนี้: "+about(d.target)+(d.called?" · ชื่อ "+d.called:""),"muted"));
+for(const f of d.draft.flags)li.append(el("p",FLAGS[f]||f,NOTES.includes(f)?"muted":"warn"));if(d.confirmed==="changed")li.append(el("p","ชื่อใน LINE เปลี่ยนหลังยืนยัน ข้อมูลเดิมยังอยู่ ยืนยันใหม่ถ้าต้องการแก้","warn"));
+if(d.confirmed==="yes")li.append(el("p","ยืนยันแล้ว","muted"));if(d.problem)li.append(el("p",ERRORS[d.problem]||"ยืนยันที่หน้านี้ไม่ได้","muted"));
+else{const a=el("div","","actions");if(plain(d)&&d.confirmed!=="yes"){const y=el("button","ถูกต้อง ยืนยัน","primary");y.onclick=()=>confirmDraft(d,{name:d.draft.name,level:d.draft.level,last_day:d.draft.last_day,joined:d.draft.joined});a.append(y)}
+const b=el("button","แก้ก่อนยืนยัน");b.onclick=()=>open(d.target,d);a.append(b);li.append(a)}box.append(li)}}
+async function loadDrafts(more){$("edit").hidden=true;current=null;const d=await call({action:"drafts",only,next:more?next:""});if(d){items=d.items;next=d.next;drawDrafts()}}
+async function confirmDraft(d,values){const r=await call({action:"confirm",draft_id:d.draft_id,draft_seen:d.draft_seen,seen:d.target.seen,...values});if(!r)return;items=items.map(i=>i===d?r.item:i);$("edit").hidden=true;current=null;drawDrafts();say("ยืนยันแล้ว: "+r.item.called+(values.level?" · "+level(values.level)+" ถึง "+day(values.last_day):" · บันทึกเฉพาะชื่อ"))}
+$("vip").onclick=()=>{only="vip";loadDrafts()};$("every").onclick=()=>{only="";loadDrafts()};$("more").onclick=()=>loadDrafts(true);$("hideDone").onchange=()=>{if(items[0]?.draft_id)drawDrafts()};
+$("find").onsubmit=async e=>{e.preventDefault();next="";$("more").hidden=true;$("edit").hidden=true;current=null;const d=await call({action:"search",query:$("query").value});if(d){items=d.items;draw()}};
 field.level.onchange=field.last_day.oninput=()=>{field.checked.checked=false;promise()};
 $("cancel").onclick=()=>{$("edit").hidden=true;current=null};
-form.onsubmit=async e=>{e.preventDefault();if(!current)return;const x=current,d=await call({action:"save",kind:x.kind,id:x.id,seen:x.seen,level:field.level.value,last_day:field.last_day.value,lower:Boolean(lowers()),reason:field.reason.value,...(x.kind==="client"?{joined:field.joined.value}:{})});
-if(!d)return;items=items.map(i=>i===x?{...d.item,customer_name:x.customer_name||(x.kind==="client"?x.name:"")}:i);$("edit").hidden=true;current=null;draw();say(d.item.matches?"บันทึกแล้ว: "+level(d.item.level)+" ใช้ได้ถึง "+day(d.item.last_day):"บันทึกแล้วแต่สองตารางยังไม่ตรงกัน ตรวจอีกครั้ง",!d.item.matches)};
+form.onsubmit=async e=>{e.preventDefault();if(!current)return;if(draft)return confirmDraft(draft,{name:field.called.value,level:field.level.value,last_day:field.level.value?field.last_day.value:"",joined:field.joined.value,lower:Boolean(lowers())});const x=current,d=await call({action:"save",kind:x.kind,id:x.id,seen:x.seen,level:field.level.value,last_day:field.last_day.value,lower:Boolean(lowers()),reason:field.reason.value,name:field.called.value,joined:field.joined.value});
+if(!d)return;items=items.map(i=>i===x?{...d.item,called:field.called.value||x.called,customer_name:field.called.value||x.customer_name||(x.kind==="client"?x.name:"")}:i);$("edit").hidden=true;current=null;draw();say(d.item.matches?"บันทึกแล้ว: "+level(d.item.level)+" ใช้ได้ถึง "+day(d.item.last_day):"บันทึกแล้วแต่สองตารางยังไม่ตรงกัน ตรวจอีกครั้ง",!d.item.matches)};
 </script></body></html>`;
