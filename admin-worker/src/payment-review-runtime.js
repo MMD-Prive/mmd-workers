@@ -552,6 +552,7 @@ async function commitReview(request, env, actor) {
   }
 
   let approval;
+  let repeatedSlipChecked = false;
   if (quick) {
     const plan = await ownerReviewPlan(env, actor, proof, item, body.selection);
     if (plan.summary.snapshot !== body.snapshot) throw httpError(409, "owner_snapshot_changed");
@@ -564,6 +565,11 @@ async function commitReview(request, env, actor) {
     }
   } else {
     approval = await buildApprovalContext(env, proof, item, actor, operatorContext);
+    // The one-tap owner path refuses every possible repeat in ownerReviewPlan.
+    repeatedSlipChecked = body.repeated_slip_checked === true;
+    if (!repeatedSlipChecked && await slipUsedForAnotherPayment(env, proof, approval.payment_ref)) {
+      throw httpError(409, "slip_used_for_another_payment_review_required");
+    }
   }
   if (approval.complete_manual_evidence) {
     await saveEvidenceCorrection(new Request(request.url, { method: "POST", headers: { "Idempotency-Key": await internalEvidenceReference(`review:${proofId}:${idempotencyKey}`) } }), env, actor, {
@@ -597,7 +603,7 @@ async function commitReview(request, env, actor) {
     proof_id: proofId,
     proof_record_id: proof.id,
     idempotency_key: idempotencyKey,
-    reason: [reason, knownCustomerChecked && "known_customer_checked", endedPriceChecked && "ended_price_checked"].filter(Boolean).join(" · "),
+    reason: [reason, knownCustomerChecked && "known_customer_checked", endedPriceChecked && "ended_price_checked", repeatedSlipChecked && "repeated_slip_checked"].filter(Boolean).join(" · "),
     result: "success",
     authority: "payments-worker",
     payment_ref: approval.payment_ref,
@@ -655,6 +661,21 @@ async function commitReview(request, env, actor) {
     deposit_review: approval.deposit_review,
     job_link_dispatch: jobLinkDispatch,
   });
+}
+
+// One transfer can pay one bill. The same picture or bank transaction on another
+// bill needs a person. A failed check does not block; the reviewer still compares
+// the slip with the bank, as before.
+async function slipUsedForAnotherPayment(env, proof, paymentRef) {
+  const check = await inspectPaymentProof(env, proof);
+  const repeats = (check.matches || []).filter((match) =>
+    match.basis === "same_image_sha256" || (match.basis === "same_bank_transaction" && !match.conflict));
+  for (const match of repeats) {
+    const other = await loadProof(env, match.proof_id);
+    const otherRef = safeText(other?.fields?.payment_ref || other?.fields?.transaction_ref, 180);
+    if (otherRef && otherRef !== paymentRef) return true;
+  }
+  return false;
 }
 
 async function buildApprovalContext(env, proof, item, actor, operatorContext = {}) {
