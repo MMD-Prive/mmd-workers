@@ -7,7 +7,7 @@ const path='/v1/partner/jobs/detail?session_record_id='+SESSION;
 const proposal={model_record_id:MODEL,offer_type:'pn',partner_source_rate_thb:6000,customer_sell_rate_thb:9000,sales_visibility:'on',audience_scope:['Premium'],schedule_type:'Always',share_with_mmd:true};
 test('job detail shows only authorized lifecycle and real ETA; never sends or writes',async t=>{
  const f=await setup(t);f.db.Sessions[0].fields[S.lifecycle]='en_route';
- f.db.Jobs=[{id:'recJOB00000000001',fields:{session_id:'session_fixture',events_json:JSON.stringify([{event:'eta_update',ts:new Date().toISOString(),eta_minutes:30,private_note:'HIDDEN CHAT'}])}}];
+ Object.assign(f.db.Sessions[0].fields,{[S.modelEtaMinutes]:30,[S.modelEtaUpdatedAt]:new Date().toISOString()});
  const r=await f.call(path),p=await r.json();assert.equal(r.status,200);assert.equal(p.detail.lifecycle,'en_route');assert.equal(p.detail.eta.status,'active');assert.equal(p.detail.model_actions_allowed,false);assert.equal(p.detail.history_complete,false);
  assert.equal(p.detail.location_status,'pending_customer_confirmation');assert.doesNotMatch(JSON.stringify(p),/PRIVATE EXACT ADDRESS|HIDDEN CHAT|fixture-only|PRIVATE CLIENT/);assert.match(p.detail.co_model_html,/MY CO MODEL/);assert.match(p.detail.co_model_html,/ยังยืนยันไม่ได้/);assert.doesNotMatch(p.detail.co_model_html,/PRIVATE CLIENT|HIDDEN CHAT/);assert.equal(f.writes.length,0);assert.equal(f.messages.length,0);
 });
@@ -15,15 +15,16 @@ test('foreign jobs are forbidden and missing travel history is not zero or arriv
  const f=await setup(t);let r=await f.call(path),p=await r.json();assert.equal(p.detail.eta.status,'missing');assert.equal(p.detail.lifecycle,'checking');
  f.db.Sessions[0].fields[S.partnerIdSnapshot]='foreign_partner';r=await f.call(path);assert.equal(r.status,403);assert.equal(f.writes.length,0);
 });
-test('duplicate job records and failed ETA reads are explicitly unavailable',async t=>{
- const f=await setup(t);f.db.Jobs=[{id:'one',fields:{session_id:'session_fixture'}},{id:'two',fields:{session_id:'session_fixture'}}];
- assert.equal((await(await f.call(path)).json()).detail.eta.status,'unavailable');
- const original=globalThis.fetch;globalThis.fetch=async(...args)=>{if(String(args[0]).includes('/Jobs?'))return new Response('unavailable',{status:503});return original(...args);};
- assert.equal((await(await f.call(path)).json()).detail.eta.status,'unavailable');
+test('a half-saved or malformed ETA is explicitly unavailable',async t=>{
+ const f=await setup(t);
+ for(const saved of [{[S.modelEtaMinutes]:30},{[S.modelEtaUpdatedAt]:new Date().toISOString()},{[S.modelEtaMinutes]:0,[S.modelEtaUpdatedAt]:new Date().toISOString()},{[S.modelEtaMinutes]:30,[S.modelEtaUpdatedAt]:'soon'}]){
+  delete f.db.Sessions[0].fields[S.modelEtaMinutes];delete f.db.Sessions[0].fields[S.modelEtaUpdatedAt];Object.assign(f.db.Sessions[0].fields,saved);
+  assert.equal((await(await f.call(path)).json()).detail.eta.status,'unavailable');
+ }
 });
-test('scope or appointment changes during ETA load reject stale detail',async t=>{
+test('scope or appointment changes while detail loads reject stale detail',async t=>{
  const f=await setup(t),original=globalThis.fetch;
- globalThis.fetch=async(...args)=>{if(String(args[0]).includes('/Jobs?'))f.db.Sessions[0].fields[S.partnerIdSnapshot]='foreign';return original(...args);};
+ globalThis.fetch=async(...args)=>{const response=await original(...args);if(String(args[0]).includes('/'+SESSION))f.db.Sessions[0].fields[S.partnerIdSnapshot]='foreign';return response;};
  const r=await f.call(path);assert.equal(r.status,409);assert.equal((await r.json()).error.code,'job_detail_changed');
 });
 test('12 and 19 are Bangkok schedules, never automatic acknowledgement or delivery',async t=>{
