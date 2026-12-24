@@ -73,12 +73,13 @@ It does not store raw evidence file bytes in KV. Production evidence archive sho
 
 ## Telegram alert
 
-Each new case posts a summary to the Alerts topic through `telegram-worker` (`/telegram/internal/complaint`).
+Each new case posts a summary to the HYPE OWNER DAILY chat through `telegram-worker` (`/telegram/internal/complaint`).
 It carries the case ID, lane, category, urgency, file count, time and an Airtable link. It never carries names,
 the statement or contact details. A failed alert is logged as `private_care_telegram_alert_failed` and does not
 fail the intake; it is not retried.
 
-Set the secret `AUTH_SERVICE_CARE_TO_TELEGRAM` to the same value on both workers, and release `telegram-worker` first.
+Set the secret `AUTH_SERVICE_CARE_TO_TELEGRAM` to the same value on both workers, set `HYPE_JOB_DAILY_CHAT_ID` on
+`telegram-worker` to the same value as `admin-worker`, and release `telegram-worker` first.
 
 ## Contact details
 

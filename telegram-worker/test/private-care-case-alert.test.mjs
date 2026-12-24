@@ -8,15 +8,16 @@ const env = {
   TELEGRAM_BOT_TOKEN: "fixture-bot",
   TELEGRAM_CHAT_ID: "-100123",
   TG_THREAD_ALERTS: "9",
+  HYPE_JOB_DAILY_CHAT_ID: "-100999",
 };
 const CASE_URL = "https://airtable.com/appFixture/tblFixture/recFixture";
 
-function post(path, body, token = env.AUTH_SERVICE_CARE_TO_TELEGRAM) {
+function post(path, body, token = env.AUTH_SERVICE_CARE_TO_TELEGRAM, overrides = {}) {
   return worker.fetch(new Request(`https://telegram.example${path}`, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
-  }), env);
+  }), { ...env, ...overrides });
 }
 
 function mockTelegram(t) {
@@ -38,13 +39,13 @@ const alert = (complaint = {}, extra = {}) => ({
   ...extra,
 });
 
-test("case alert goes to the Alerts topic with a case link", async (t) => {
+test("case alert goes to the owner chat with a case link", async (t) => {
   const sent = mockTelegram(t);
   const response = await post("/telegram/internal/complaint", alert());
   assert.equal(response.status, 200);
   assert.equal(sent.length, 1);
-  assert.equal(sent[0].chat_id, "-100123");
-  assert.equal(sent[0].message_thread_id, 9);
+  assert.equal(sent[0].chat_id, "-100999");
+  assert.equal(sent[0].message_thread_id, undefined);
   assert.match(sent[0].text, /cmp_abc_123/);
   assert.match(sent[0].text, /โมเดล/);
   assert.match(sent[0].text, /ความเป็นส่วนตัว/);
@@ -77,5 +78,12 @@ test("care credential cannot use the general send route", async (t) => {
   for (const path of ["/telegram/internal/send", "/v1/internal/send", "/telegram/preview/post"]) {
     assert.equal((await post(path, { chat_id: "1", text: "x" })).status, 403);
   }
+  assert.equal(sent.length, 0);
+});
+
+test("missing owner chat never falls back to the Crew group", async (t) => {
+  const sent = mockTelegram(t);
+  const response = await post("/telegram/internal/complaint", alert(), undefined, { HYPE_JOB_DAILY_CHAT_ID: undefined });
+  assert.equal(response.status, 503);
   assert.equal(sent.length, 0);
 });

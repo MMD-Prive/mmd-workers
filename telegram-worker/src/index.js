@@ -5054,7 +5054,10 @@ function labelFor(labels, key) {
 }
 
 // Summary only: names, the statement and contact details stay in the case record.
+// Goes to the owner chat only. There is no fallback to the Crew group.
 async function postPrivateCareCaseAlert(body, env) {
+  const chatId = clean(env.HYPE_JOB_DAILY_CHAT_ID);
+  if (!/^-?\d+$/.test(chatId)) throw new HttpError(503, { ok: false, error: "owner_chat_not_configured" });
   const item = body.complaint || {};
   const caseId = clean(item.complaint_id);
   if (!/^(cmp|complaint)_[a-z0-9_-]{1,115}$/i.test(caseId)) {
@@ -5068,7 +5071,7 @@ async function postPrivateCareCaseAlert(body, env) {
   const caseUrl = /^https:\/\/airtable\.com\/app\w+\/tbl\w+\/rec\w+$/.test(body.case_url || "") ? body.case_url : "";
 
   const telegram = await telegramNotify({
-    flow: "recovery",
+    chat_id: chatId,
     text: [
       "🚨 <b>มีเรื่องแจ้งใหม่ · Recovery</b>",
       "",
