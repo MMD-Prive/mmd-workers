@@ -5,6 +5,8 @@ on:
     paths:
       - 'scripts/admin-line-signup-approval-*'
       - 'scripts/admin-owner-offers-*'
+      - 'scripts/admin-line-notice-*'
+      - 'admin-worker/src/membership-line-notice*'
       - 'shared/membership-promotion*'
       - 'admin-worker/src/membership-promotions-admin.js'
       - 'admin-worker/src/payments-workspace-page*'
