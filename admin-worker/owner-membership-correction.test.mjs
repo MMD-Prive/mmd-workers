@@ -170,6 +170,9 @@ test("the owner's naming pattern becomes a draft", () => {
     ["ดี 1 มค 69 5 กพ 69", ["ดี", "premium", "", "", ""], ["several_dates"]],
     ["อี 1 มค 69 x 12", ["อี", "premium", "2026-01-01", "", ""], ["years_unclear", "start_or_renewal"]],
     ["คุณหมอ", ["คุณหมอ", "", "", "", ""], []],
+    ["โก้ Elite 15 ธค 69", ["โก้", "elite", "2026-12-15", "", ""], ["other_package", "start_or_renewal"]],
+    ["โก้ MMD Member 15 ธค 69 x 2", ["โก้", "mmd_member", "2026-12-15", "", ""], ["other_package", "start_or_renewal"]],
+    ["โก้ Red Card 15 ธค 69", ["โก้", "", "2026-12-15", "", ""], ["other_package", "start_or_renewal"]],
     ["29 กพ 67", ["", "premium", "2024-02-29", "2025-02-28", ""], ["one_year_assumed", "start_or_renewal", "no_name"]],
     // The owner's own example, with every tag.
     ["โก้ 15 พค 69 x 2 #client #purchased #mem2024 #memOct24 #mem2026 #memMay26", ["โก้", "premium", "2026-05-15", "2028-05-15", "2024-10-01"], ["joined_day_unknown"]],
