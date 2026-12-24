@@ -213,6 +213,7 @@ function ownerDirectory(routing) {
     ["Job Board · Broadcast", "/internal/admin/jobs/job-board"],
     ["พื้นที่จัดการงาน", "/internal/admin/work"],
     ["ราคาและโปรโมชัน", "/internal/admin/work/promotions"],
+    ["แก้ระดับและวันหมดอายุสมาชิก", "/internal/admin/work/membership"],
     ["MMD Memory · ค้นประวัติลูกค้าและชื่อที่เปอร์เรียก", "/internal/admin/member-intelligence"],
     ["ตรวจปิดงาน", "/internal/admin/jobs/completion"],
     ["MMS / WMS · จัดการงานนวด รวม Women Massage", "/internal/admin/mms"],
