@@ -65,14 +65,14 @@ export class DoubleMomentCheckout {
   if(rows.some(f=>f['Expires At']!==meta.expires_at)||rows.filter(f=>f.credit_id.endsWith(':'+matches[0].sequence)).some(f=>f.Status!=='used'))fail('credit_allocation_unconfirmed',503);
   return {ok:true,...identity,claim_id:claimId,paid_credit_thb:10000,bonus_credit_thb:3500};
  }
- async session(body,customer=false){
+ async session(body,customer=false,options={}){
   const session=await readCreditSession(this.env,body.session_id),identity=sessionCreditIdentity(session);
   if(identity.client_record_id!==body.client_record_id)fail('credit_owner_mismatch',403);
   if(customer){
    const client=await db.clientForLine(this.env,body.line_user_id);
    if(client!==identity.client_record_id)fail('credit_owner_mismatch',403);
   }
-  const evidence=await canonicalJobEvidence(this.env,identity);
+  const evidence=await canonicalJobEvidence(this.env,identity,false,options);
   if(evidence.session_id!==identity.session_id)fail('credit_session_mismatch',403);
   return {session,identity};
  }
@@ -99,7 +99,8 @@ export class DoubleMomentCheckout {
  }
  balance(s){return {total_amount_thb:s.total_amount_thb,verified_paid_thb:s.verified_paid_thb,paid_credit_thb:s.paid_credit_thb??0,bonus_credit_thb:s.bonus_credit_thb??0,remaining_amount_thb:s.remaining_amount_thb};}
  async finalIntent(body){
-  const {identity}=await this.session(body),key='final-intent:'+identity.session_id;
+  // No MMD worker writes Job Status, so an empty one must not hold back the balance bill.
+  const {identity}=await this.session(body,false,{emptyJobStatusFollowsSession:true}),key='final-intent:'+identity.session_id;
   const result=await ensureFinalPaymentIntentUnlocked(this.env,identity.session_id,async()=>{
    if(await this.storage.get(key))fail('final_intent_write_unknown_review_required',503);
    await this.storage.put(key,{status:'pending',session_id:identity.session_id});

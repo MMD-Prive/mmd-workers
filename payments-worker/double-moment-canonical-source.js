@@ -35,13 +35,14 @@ export async function canonicalEligibility(env,body){
  const approved=!!invite&&value(invite,'claims','campaign_id')===CAMPAIGN&&value(invite,'claims','matched_client_id')===client.id&&value(invite,'claims','matched_member_id')===body.member_id&&text(value(invite,'claims','review_status')).toLowerCase()==='approved'&&text(value(invite,'claims','approved_by')).trim().length>0&&Number.isFinite(Date.parse(value(invite,'claims','approved_at')))&&Date.parse(value(invite,'claims','approved_at'))<=Date.now()&&payload.record_type==='double_moment_invitation';
  return {line_user_id:body.line_user_id,client_record_id:client.id,member_id:body.member_id,campaign_id:CAMPAIGN,membership_status:verified?text(value(member,'members','Membership Status')).toLowerCase():'unverified',membership_expires_at:expiry,invitation_id:approved?text(value(invite,'claims','claim_id')):'',invitation_status:approved?'approved':'not_found',round_id:approved?payload.round_id:'',invitation_starts_at:payload.starts_at,invitation_expires_at:payload.expires_at,purchase_allowed:approved&&payload.purchase_allowed===true};
 }
-export async function canonicalJobEvidence(env,body,forMutation=false){
+export async function canonicalJobEvidence(env,body,forMutation=false,{emptyJobStatusFollowsSession=false}={}){
  const job=await one(env,'jobs',term('jobs','job_id',body.job_id));
  const session=await one(env,'sessions',term('sessions','job_id',body.job_id));
  const owner=value(job,'jobs','Client (ลูกค้า)'),sessionOwner=value(session,'sessions','Client');
  if(!job||!session||value(job,'jobs','job_id')!==body.job_id||value(session,'sessions','job_id')!==body.job_id||!value(job,'jobs','session_id')||!Array.isArray(owner)||owner.length!==1||owner[0]!==body.client_record_id||!Array.isArray(sessionOwner)||sessionOwner.length!==1||sessionOwner[0]!==body.client_record_id||value(job,'jobs','session_id')!==value(session,'sessions','session_id'))err('JOB_SESSION_OWNER_UNPROVEN');
  const status=x=>text(x).toLowerCase().replace(/[ -]+/g,'_');
- if(!forMutation&&(!['confirmed','booked','in_progress','completed'].includes(status(value(job,'jobs','Job Status')))||!['confirmed','booked','in_progress','completed'].includes(status(value(session,'sessions','Session Status')))))err('JOB_NOT_IN_APPROVABLE_STATE');
+ const sessionStatus=status(value(session,'sessions','Session Status')),jobStatus=status(value(job,'jobs','Job Status'))||(emptyJobStatusFollowsSession?sessionStatus:'');
+ if(!forMutation&&(!['confirmed','booked','in_progress','completed'].includes(jobStatus)||!['confirmed','booked','in_progress','completed'].includes(sessionStatus)))err('JOB_NOT_IN_APPROVABLE_STATE');
  if(forMutation&&[value(job,'jobs','Job Status'),value(session,'sessions','Session Status')].some(x=>['cancelled','canceled','void','refunded','expired'].includes(status(x))))err('JOB_NOT_MUTABLE');
  const note=value(session,'sessions','note')||value(session,'sessions','notes')||'';
  const pricing=parseMarkedJson(note,'SIGIL Pricing v1'),promo=parseMarkedJson(note,'SIGIL Promo v1');
