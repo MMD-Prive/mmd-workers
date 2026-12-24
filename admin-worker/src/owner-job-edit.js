@@ -149,7 +149,7 @@ export function buildEdit(data,body,model,actor,now=new Date().toISOString()){
   const changedModel=f[S.model]?.[0]!==body.model_id;
   // Preserve the complete original notes in the durable audit. Replace only machine pricing markers;
   // operational remarks and model-only marker blocks remain intact.
-  function note(source){return '[MMD SERVICE PRICING v1] '+JSON.stringify(pricing)+'\n[SIGIL Pricing v1] '+JSON.stringify(sigil)+'\n'+String(source||'').split('\n').filter(l=>!/^\s*\[(MMD SERVICE PRICING v1|SIGIL Pricing v1|MMD MODEL PAYOUT BREAKDOWN v1)\]/.test(l)).join('\n')+'\n[MMD JOB EDIT v1] '+JSON.stringify({request_id:body.request_id,at:now,by:actor.id,reason:body.reason.trim(),model_name:target,customer_total_thb:amount,model_total_thb:payout,received_unchanged_thb:paid});}
+  function note(source){return '[MMD SERVICE PRICING v1] '+JSON.stringify(pricing)+'\n[SIGIL Pricing v1] '+JSON.stringify(sigil)+'\n'+String(source||'').split('\n').filter(l=>!/^\s*\[(MMD SERVICE PRICING v1|SIGIL Pricing v1|MMD MODEL PAYOUT BREAKDOWN v1)\]/.test(l)).join('\n')+'\n[MMD JOB EDIT v1] '+JSON.stringify({request_id:body.request_id,at:now,by:actor.id,reason:body.reason.trim(),model_name:target,model_changed:changedModel,customer_total_thb:amount,model_total_thb:payout,received_unchanged_thb:paid});}
   const sessionPatch={[S.model]:[body.model_id],[S.name]:target,[S.assigned]:target,[S.amount]:amount,[S.payout]:payout,[S.due]:round(amount-paid),[S.travel]:body.travel,[S.modelTravel]:body.model_travel,[S.note]:note(f[S.note]),[S.notes]:note(f[S.notes]),[S.ack]:null,[S.ackIp]:'',[S.customerAck]:null,[S.customerAckIp]:'',[S.reconfirmAck]:null,[S.ready]:false};
   if(f[S.state]){sessionPatch[S.state]='offered';sessionPatch[S.stateAt]=now;}
   if(f[S.reconfirm])sessionPatch[S.reconfirm]='pending';
@@ -223,6 +223,14 @@ export async function handleOwnerJobEdit(request,env){
       }
     }catch{}
     const headers=new Headers(edited.headers);headers.set('x-mmd-report-status',reportStatus);
-    return new Response(edited.body,{status:edited.status,headers});
+    const result=await edited.json();
+    if(result.model_changed!==true)return new Response(JSON.stringify(result),{status:edited.status,headers});
+    // Links issued for the previous model no longer work. Store one for the new model.
+    let modelLink='unavailable';
+    try{
+      const r=await env.PAYMENTS_WORKER.fetch(new Request('https://payments.internal/v1/internal/confirm/reissue-model',{method:'POST',headers:{'content-type':'application/json','x-internal-token':env.AUTH_SERVICE_ADMIN_TO_PAYMENTS},body:JSON.stringify({session_id:body.session_id}),signal:AbortSignal.timeout(12000)}));
+      const data=await r.json();if(r.ok&&data.ok===true&&data.session_id===body.session_id)modelLink='renewed';
+    }catch{}
+    return new Response(JSON.stringify({...result,model_link:modelLink}),{status:edited.status,headers});
   }catch(e){return reply({ok:false,error:e.status?e.message:'edit_unavailable'},e.status||503);}
 }
