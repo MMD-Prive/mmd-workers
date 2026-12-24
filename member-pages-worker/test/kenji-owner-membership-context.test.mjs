@@ -1,14 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parsePerRenameStartDate, membershipExpiryFromStart, projectOwnerMembershipContext, readKenjiOwnerMembershipContext } from "../src/kenji-owner-membership-context.js";
+import { membershipExpiryFromStart, projectOwnerMembershipContext, readKenjiOwnerMembershipContext } from "../src/kenji-owner-membership-context.js";
 import { handleKenjiLineMemberTruth } from "../src/kenji-line-member-truth.js";
 import { renderLineRightsCheck } from "../../member-dashboard-chat-worker/src/kenji-line-rights-check.mjs";
 import { renderPrivateInterest } from "../../member-dashboard-chat-worker/src/kenji-private-interest.mjs";
 import { buildKenjiLiveTruthDecision } from "../../member-dashboard-chat-worker/src/kenji-line-live-truth.mjs";
 const uid = "U96f8216d8644acc6a7ae566cd5609842";
 const now = Date.parse("2026-10-04T09:10:00Z");
-for (const [name,date] of [["เล็ก14มค65","2022-01-14"],["เล็ก 14 มค 65","2022-01-14"],["เล็ก14ม.ค.2565","2022-01-14"],["เล็ก14มกราคม2022","2022-01-14"]]) test(`compact Thai date ${name}`,()=>assert.equal(parsePerRenameStartDate(name),date));
-for (const name of ["เล็ก114มค65","เล็ก31กพ65","เล็ก14มค165","เล็ก14มค65x2","เล็ก14มค65 15กพ66","เล็ก14มค65ต่ออายุ15กพ66"]) test(`compact ambiguous date ${name}`,()=>assert.equal(parsePerRenameStartDate(name),null));
 test("removed OA conversation mapping cannot assign historical package, expiry or renewal offer",()=>{
  for(const id of ["U47880a424a18a501512b6fea35d3d44a", `U${"3".repeat(32)}`]) {
   const f=fixture("เล็ก14มค65",id); f.now=Date.parse("2026-10-30T13:00:00Z");
@@ -35,8 +33,6 @@ test("approved linked historical account answers renewal and the incident status
 function fixture(name="เอก 25 สค 68", lineUserId=uid) {
   return { lineUserId, now, clients:[{id:"fixture-client",fields:{line_user_id:lineUserId}}], staging:[{id:"fixture-rename",fields:{"Import ID":`line_ofc_per_rename_v1_${lineUserId.toLowerCase()}`,"LINE User ID":lineUserId,"Current LINE Rename":name,"Source Hash":"a".repeat(64),"Imported At":"2026-07-26T12:48:04Z","Canonical Client":["fixture-client"]}}] };
 }
-for (const name of ["เอก 25 สค 68","เอก 25 ส.ค. 2568","เอก 25 สิงหาคม 2568","เอก 25 สิงหาคม 2025"]) test(`Thai date ${name}`,()=>assert.equal(parsePerRenameStartDate(name),"2025-08-25"));
-for (const name of ["เอก 31 กพ 68","เอก 25 xx 68","เอก 25 สค 68 x2","เอก 25 สค","เอก 25 สค 168","เอก 25/8/68","เอก 25 สค 68 24 สค 69"]) test(`ambiguous/invalid suffix ${name}`,()=>assert.equal(parsePerRenameStartDate(name),null));
 for (const [start,years,expected] of [["2025-08-25",1,"2026-08-24"],["2025-08-25",2,"2027-08-24"],["2024-02-29",1,"2025-02-27"],["2023-03-01",1,"2024-02-29"],["2024-12-31",2,"2026-12-30"]]) test(`calendar ${start}/${years}`,()=>assert.equal(membershipExpiryFromStart(start,years),expected));
 test("historical Owner context stays available without granting current Private replies",()=>{
  const c=projectOwnerMembershipContext(fixture());
@@ -54,10 +50,14 @@ function assertPublicInterest(truth) {
  assert.deepEqual(interest.text.match(/https?:\/\/\S+/g),["https://mmdbkk.com/profiles"]);
  assert.doesNotMatch(interest.text,/Standard|Premium|VIP|Black Card|Welcome|สมัครใหม่|ต่ออายุ|หมดอายุ|1,199|2,999/i);
 }
+test("the rename changes nothing: no level, date or conflict comes from it",()=>{
+ for(const name of ["เอก","เอก 25 สค 69","VIP 25 สค 68","เอก SVIP","Black Card"]) {
+  assert.deepEqual(projectOwnerMembershipContext(fixture(name)),projectOwnerMembershipContext(fixture()));
+  const other=projectOwnerMembershipContext(fixture(name,`U${"2".repeat(32)}`));
+  assert.equal(other.level,"unknown");assert.equal(other.start_date,null);assert.equal(other.expire_at,"");assert.equal(other.membership_known,true);
+ }
+});
 test("unknown actual duration does not guess one/two years from tier/x2",()=>{const f=fixture("Premium x2 25 สค 68",`U${"1".repeat(32)}`);const c=projectOwnerMembershipContext(f);assert.equal(c.expire_at,"");assert.equal(c.membership_known,true);});
-test("changed start conflicts with specific owner fact instead of extending",()=>{const c=projectOwnerMembershipContext(fixture("เอก 25 สค 69"));assert.equal(c.expire_at,"");assert.match(c.conflict,/conflicts/);});
-for (const tier of ["VIP","SVIP"]) test(`reliable ${tier} uses existing expiry reference only`,()=>{const c=projectOwnerMembershipContext(fixture(`${tier} 25 สค 68`,`U${"2".repeat(32)}`));assert.equal(c.level,tier.toLowerCase());assert.equal(c.expire_at,"2028-07-31T16:59:59.999Z");assert.equal(c.non_expiring,false);assert.equal(c.access_verified,false);});
-test("VIP marketing substring is not protected tier evidence",()=>assert.equal(projectOwnerMembershipContext(fixture("superVIP 25 สค 68",`U${"2".repeat(32)}`)).expire_at,""));
 test("specific account expiry takes priority over VIP reference",()=>{const c=projectOwnerMembershipContext(fixture("VIP 25 สค 68","Ua379e5257fed424d57ecde5add22c0fb"));assert.equal(c.expire_at,"2028-10-03T16:59:59.999Z");});
 for (const alter of [f=>f.clients.push(f.clients[0]),f=>f.staging.push(f.staging[0]),f=>f.staging[0].fields["Canonical Client"]=["another-client"],f=>f.staging[0].fields["Import ID"]="generic_contact_import",f=>f.staging[0].fields["LINE User ID"]=`U${"f".repeat(32)}`,f=>f.staging[0].fields["Imported At"]="2027-01-01",f=>f.staging[0].fields["Imported At"]="invalid",f=>f.staging[0].fields["Source Hash"]=""]) test(`unqualified/ambiguous evidence ${alter}`,()=>{const f=fixture();alter(f);assert.equal(projectOwnerMembershipContext(f),null);});
 test("scoped HTTP reads and missing canonical Member return owner context, without any write",async()=>{
