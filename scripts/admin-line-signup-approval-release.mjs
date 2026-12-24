@@ -1,29 +1,27 @@
-// Scoped release: Elite signup approval (4,990), the Pricing & Promotion page and the payments
-// workspace as overlays on the active admin-worker version only.
+// Scoped release: the LINE notice after a membership is approved, as an overlay on the active
+// admin-worker version only. The notice stays off until the owner switches it on.
 // Deploys code only and keeps every setting, including MEMBERSHIP_LINE_BINDING_ENABLED (already on).
-// Release payments-worker first: it is the side that accepts and records the Elite approval
-// and owner prices. Release member-pages-worker before a price or promotion is changed.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { overlayElite, digest } from './admin-line-signup-approval-overlay.mjs';
-import { editOwnerOffers, overlayOwnerOffers } from './admin-owner-offers-overlay.mjs';
+import { digest } from './admin-line-signup-approval-overlay.mjs';
+import { editLineNotice, overlayLineNotice } from './admin-line-notice-overlay.mjs';
+import { checkLineNoticeCandidate } from './admin-line-notice-fixture-check.mjs';
 import { checkOwnerOffersCandidate } from './admin-owner-offers-fixture-check.mjs';
 import { checkCandidate } from './admin-line-signup-approval-fixture-check.mjs';
 import { releaseCurrentSession, createTransport, uploadMetadata, validateSourceState, createBuildEvidence, ACCOUNT } from './admin-current-session-code-only.mjs';
 import { verifyProductionApproval } from './admin-production-approval.mjs';
 import { inspectEnvironment } from './admin-production-validation.mjs';
 
-// Reviewed 2026-12-23: active version, deployment and module bytes, the module after the Elite
-// edits, and the module after the owner-offers edits (its added code comes from the approved commit).
+// Reviewed 2026-12-24: active version, deployment and module bytes, and the module after the
+// notice edits (its added code comes from the approved commit).
 export const TARGET = Object.freeze({
   worker: 'admin-worker', module: 'admin-login-hero-worker.js',
-  version: '22652bc7-fd43-4487-bff8-6b4fda946181', deployment: 'dd3c1198-98e3-4e6d-87e9-655643e7ea38',
-  live: '6026898f0b944245fc5742c088b7b75b4e6642adbd3a9df22606cdeedab95ca1',
-  candidate: 'a01e82f1fac7a2237f9938487448c89e63e2fc142b5a7b66f15cde05e55896e3',
-  edited: '347a5709cfc2c3a46ace81e51135c51b32f6ed349251ac7707d7e107bd147666',
-  message: 'Elite signup, owner prices and promotions on 22652bc7',
+  version: 'f83e2b52-6a29-48f7-b5dd-82acf3efecc9', deployment: '8e2e5cb6-94a1-4af2-9d9f-71d8cd73056c',
+  live: '1b2b6525e299f9f438829ad40b6c89232842ce0304e828585552ee35d7e1b7e6',
+  edited: '55de79553d796909f1e8cbc499f9120bc2c575875c67bc61e0d332cb3b632963',
+  message: 'LINE notice after membership approval on f83e2b52',
 });
 
 async function readActiveModule(token) {
@@ -63,18 +61,17 @@ export async function main(env = process.env) {
     bundle: async () => {
       const live = await readActiveModule(token);
       assert.equal(digest(live), TARGET.live, 'active module digest changed');
-      const elite = overlayElite(live);
-      assert.equal(digest(elite), TARGET.candidate, 'candidate differs from the reviewed one');
-      assert.equal(digest(editOwnerOffers(elite)), TARGET.edited, 'owner offers edits differ from the reviewed ones');
-      const candidate = overlayOwnerOffers(elite);
+      assert.equal(digest(editLineNotice(live)), TARGET.edited, 'LINE notice edits differ from the reviewed ones');
+      const candidate = overlayLineNotice(live);
       await checkCandidate(candidate);
       await checkOwnerOffersCandidate(candidate);
+      await checkLineNoticeCandidate(candidate);
       return new TextEncoder().encode(candidate);
     },
     buildEvidence: code => createBuildEvidence({ code, moduleName: TARGET.module,
       releaseId: env.GITHUB_RUN_ID + '.' + env.GITHUB_RUN_ATTEMPT, nodeVersion: process.version,
       wranglerVersion: execFileSync('wrangler', ['--version'], { encoding: 'utf8' }).match(/\d+\.\d+\.\d+/)?.[0],
-      lockfile: readFileSync('package-lock.json'), wranglerConfig: readFileSync('scripts/admin-line-signup-approval-overlay.mjs') }),
+      lockfile: readFileSync('package-lock.json'), wranglerConfig: readFileSync('scripts/admin-line-notice-overlay.mjs') }),
     now: () => new Date().toISOString(),
     save: state => writeFileSync(journal, JSON.stringify(state, null, 2), { mode: 0o600 }),
   });

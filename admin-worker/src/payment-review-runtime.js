@@ -20,6 +20,7 @@ import {
   resolveOperatorPaymentContext,
 } from "./payment-review-owner-context.js";
 import { dispatchApprovedJobLinks, sendPendingSlipAlert } from "./payment-approved-job-link-dispatch.js";
+import { notifyMembershipApproved } from "./membership-line-notice.js";
 import { exactRows, enrichPaymentReviewContext } from "./payment-review-display-context.js";
 import { discoveryTables, enrichDiscoveryNames, recentPaymentJobs } from "./payment-review-discovery.js";
 import { paymentConfirmationFollowthrough } from "./payment-confirmation-followthrough.js";
@@ -516,6 +517,9 @@ async function commitReview(request, env, actor) {
       previous.job_link_dispatch = await dispatchApprovedJobLinks(env, previous)
         .catch(() => ({ status: "failed", dispatched: false, retry_queued: false }));
     }
+    if (previous.ok && previous.decision === "approve" && previous.money_truth_changed) {
+      previous.membership_line_notice = await notifyMembershipApproved(env, previous);
+    }
     // Replaying a review recovers notification delivery only, never settlement.
     previous.money_truth_already_changed = previous.money_truth_changed;
     previous.money_truth_changed = false;
@@ -638,6 +642,8 @@ async function commitReview(request, env, actor) {
     };
   }
 
+  const membershipLineNotice = await notifyMembershipApproved(env, approval);
+
   return json({
     ok: true,
     decision: "approve",
@@ -660,6 +666,7 @@ async function commitReview(request, env, actor) {
     money_truth_changed: true,
     deposit_review: approval.deposit_review,
     job_link_dispatch: jobLinkDispatch,
+    membership_line_notice: membershipLineNotice,
   });
 }
 
