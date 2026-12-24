@@ -468,8 +468,8 @@
   {
    "name": "shared/membership-promotions.mjs",
    "source": "../shared/membership-promotions.mjs",
-   "bytes": 11401,
-   "sha256": "49d9bd279b8b3022e5544543d386d0bc1bb728dc772677374e3d6cfdfe3a46a7"
+   "bytes": 11656,
+   "sha256": "a2b65f2f0ff79af0394efec8e6ec3cb711180fb125ffadb752cb22d88f991304"
   },
   {
    "name": "shared/renewal-final-call.mjs",

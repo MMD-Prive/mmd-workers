@@ -1,5 +1,3 @@
-import { PUBLIC_RENEWALS } from "./public-renewal.mjs";
-
 // Promotions the owner schedules from the admin console. One private JSON document in the
 // bucket that admin-worker and payments-worker already share; no new binding or table.
 // A promotion only adds membership time; prices are a separate list below. The time a customer
@@ -14,7 +12,8 @@ export const BUILT_IN_PRICES = Object.freeze({
 });
 // Slips are matched to a package by amount, so one amount may only ever mean one thing.
 const TAKEN_AMOUNTS = Object.freeze({ 499: "renewal:standard", 799: "renewal:standard", 999: "renewal:premium", 1999: "renewal:premium", 4990: "elite", 11499: "red_card",
-  ...Object.fromEntries(Object.entries(PUBLIC_RENEWALS).flatMap(([code, rule]) => [rule.regular_thb, rule.special_thb].map(amount => [amount, "renewal:" + code]))) });
+  // public-renewal.mjs, written out because the member page carries this file without its imports.
+  590: "renewal:mmd_member", 490: "renewal:mmd_member", 4490: "renewal:elite", 3990: "renewal:elite", 10499: "renewal:red_card", 9499: "renewal:red_card" });
 const LIMITS = Object.freeze({ none: 0, days: 365, months: 12, years: 1 });
 const MAX_ITEMS = 200, MAX_LOG = 300, DAY = 86400000, BANGKOK = 7 * 3600000;
 
