@@ -1,3 +1,4 @@
+import { jobDepositStandard } from "../../shared/job-deposit-standard.mjs";
 import { calculateVerifiedSessionBalance } from "../../payments-worker/verified-session-balance.js";
 import { dispatchPaymentNotification, drainPaymentNotifications } from "../../shared/payment-notification-outbox.mjs";
 import { queuePurpose, receiptCents, slipLabels } from "../../shared/payment-proof-ops-summary.mjs";
@@ -814,12 +815,12 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
     );
     if (serviceTotalThb == null) throw httpError(409, "canonical_service_amount_missing");
     if (amountThb - serviceTotalThb > 0.009) throw httpError(409, "deposit_exceeds_service_total");
-    const minimumThb = Math.ceil(serviceTotalThb * 0.30);
+    const { percent: standardPercent, minimum_thb: minimumThb } = jobDepositStandard(serviceTotalThb, session.fields?.note, session.fields?.notes);
     const receivedPercent = Number(((amountThb / serviceTotalThb) * 100).toFixed(2));
     depositReview = {
-      policy: "soft_minimum_30_owner_review",
+      policy: `soft_minimum_${standardPercent}_owner_review`,
       service_total_thb: serviceTotalThb,
-      standard_minimum_percent: 30,
+      standard_minimum_percent: standardPercent,
       standard_minimum_thb: minimumThb,
       received_thb: amountThb,
       received_percent: receivedPercent,

@@ -231,3 +231,10 @@ test('a slip already sent with another bill is approved only after a person chec
  assert.equal(sent[0].repeated_slip_checked,undefined);assert.match(h.q('[data-pf-message]').textContent,/บิลอื่น/);h.q('[data-pf-checked]').click();await tick();await tick();assert.equal(sent[1].repeated_slip_checked,true);
  }finally{h.dom.window.close()}
 });
+
+test('the page shows the deposit standard of the job, not a fixed 30 percent',async()=>{
+ const low={...underDeposit,evidence_amount_thb:1000,deposit_standard_percent:20,deposit_standard_minimum_thb:2000,deposit_received_percent:10,deposit_shortfall_thb:1000};
+ const h=setup({items:[low],jobs:[underDepositJob],exact:[low]});
+ try{await tick();await tick();await h.open();h.image();const seen=h.q('[data-pf-review]').textContent;assert.match(seen,/ต่ำกว่า 20%/);assert.doesNotMatch(seen,/30%/);
+ }finally{h.dom.window.close()}
+});
