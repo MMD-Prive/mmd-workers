@@ -1,6 +1,6 @@
 import { buildCustomerMemorySnapshotV2 } from "../../shared/kenji-customer-memory-v2.mjs";
 import { buildKenjiMemorySnapshot } from "../../shared/kenji-member-memory-snapshot.mjs";
-import { fastTrustLineFormula, resolveFastTrustAirtableSource } from "../../shared/my-mmd-fast-trust-source.mjs";
+import { fastTrustLineFormula, fastTrustRenamedName, resolveFastTrustAirtableSource } from "../../shared/my-mmd-fast-trust-source.mjs";
 
 const CLIENTS_TABLE_FALLBACK = "tblVv58TCbwh5j1fS";
 const ENTITLEMENTS_TABLE_FALLBACK = "tblNImdF9PKAxhXGi";
@@ -128,9 +128,9 @@ async function findExactClient(env = {}, lineUserId = "") {
   return { ok: true, status: "resolved", reason: "exact_clients_line_user_id", record: result.records[0], records: result.records };
 }
 
-// The imported contact row must agree with the Clients row about who this LINE account is.
-// Its rename is not read: the name Kenji uses is the customer's own confirmed field.
-async function findImportedContact(env = {}, lineUserId = "", clientRecordId = "") {
+// The LINE OFC rename is Per's relationship context. Only use it after its
+// exact LINE identity and canonical Client link agree with the Clients row.
+async function findPerRename(env = {}, lineUserId = "", clientRecordId = "") {
   const source = resolveFastTrustAirtableSource(env);
   const formula = fastTrustLineFormula(lineUserId, source);
   if (!formula) return { status: "unavailable", reason: "line_user_identity_invalid" };
@@ -148,10 +148,24 @@ async function findImportedContact(env = {}, lineUserId = "", clientRecordId = "
   if (ids.length !== 1 || text(ids[0]) !== clientRecordId || text(fields[source.lineUserIdField]) !== lineUserId) {
     return { status: "conflict" };
   }
-  // Only the imported LINE OFC tag list is evidence. A display name
-  // or a historical VIP hint cannot set this flag.
+  const rename = fastTrustRenamedName(result.records[0], source);
+  if (!rename) return { status: "not_found" };
+  // The suffix may contain Per's private notes or historical tier labels.
+  // Keep those out of customer-facing names and current entitlement claims.
+  const withoutPrivateSuffix = rename.split(/\s+[-–—|]\s+/u)[0].trim();
+  // Per Rename may carry a signup/reference date after the customer's name
+  // (for example "แมม 17 มีค 69"). That date is internal context only.
+  // Customer-facing speech must address the person by name, never by the
+  // appended date or historical metadata.
+  const name = withoutPrivateSuffix
+    .replace(/\s+(?:\d{1,2})\s*(?:ม\.?ค\.?|ก\.?พ\.?|มี\.?ค\.?|เม\.?ย\.?|พ\.?ค\.?|มิ\.?ย\.?|ก\.?ค\.?|ส\.?ค\.?|ก\.?ย\.?|ต\.?ค\.?|พ\.?ย\.?|ธ\.?ค\.?)\s*(?:\d{2,4})?\s*$/iu, "")
+    .replace(/\s+\d{1,2}[\/.-]\d{1,2}(?:[\/.-]\d{2,4})?\s*$/u, "")
+    .trim();
+  const safeName = /^[\p{L}\p{M} .]{2,40}$/u.test(name) ? name : "";
+  // Only the imported LINE OFC tag list is evidence. A display name,
+  // free-text rename, or a historical VIP hint cannot set this flag.
   const tags = Array.isArray(fields.legacy_tags) ? fields.legacy_tags : [];
-  return { status: "matched",
+  return { status: "matched", safe_name: safeName,
     imported_potential: tags.some(tag => /^#potential$/i.test(text(tag))) };
 }
 
@@ -398,7 +412,7 @@ export async function resolveKenjiLineClientIdentity({ env = {}, event = {} } = 
     return { resolved: false, status: exact.status || "unavailable", reason: exact.reason || "canonical_client_unresolved", http_status: exact.http_status };
   }
   const clientRecordId = text(exact.record.id);
-  const perRename = await findImportedContact(env, lineUserId, clientRecordId);
+  const perRename = await findPerRename(env, lineUserId, clientRecordId);
   if (perRename.status === "conflict") {
     return { resolved: false, status: "ambiguous", reason: "per_rename_client_conflict" };
   }
@@ -425,7 +439,7 @@ export async function resolveKenjiLineCustomerMemoryContext({ env = {}, event = 
   }
 
   const clientRecordId = text(exact.record.id);
-  const perRename = await findImportedContact(env, lineUserId, clientRecordId);
+  const perRename = await findPerRename(env, lineUserId, clientRecordId);
   if (perRename.status === "conflict") {
     return { resolved: false, status: "ambiguous", reason: "per_rename_client_conflict" };
   }
@@ -449,9 +463,10 @@ export async function resolveKenjiLineCustomerMemoryContext({ env = {}, event = 
   const observation = entitlementResult.ok ? entitlementObservation(entitlementResult.records) : entitlementObservation([]);
   const relationship = relationshipContext({ observation, verification });
   const client = clientForMemory(exact.record);
-  // Only a plain name is spoken to the customer; a value with a date or level left in it is not one.
-  const called = text(exact.record.fields?.mmd_client_name);
-  if (/^[\p{L}\p{M} .]{2,40}$/u.test(called)) client.nickname = called;
+  if (perRename.safe_name) {
+    client.mmd_client_name = perRename.safe_name;
+    client.nickname = perRename.safe_name;
+  }
   const compat = buildKenjiMemorySnapshot({
     client,
     entitlement: observation.observed,

@@ -330,7 +330,7 @@ async function readAdminLiveState(env, { clientRecordId = "", lineUserId = "", c
 }
 
 function preferredName(fields = {}) {
-  return bounded(field(fields, ["mmd_client_name", "nickname", "Client Name (Display)", "Client Name", "line_display_name"]), 100);
+  return bounded(field(fields, ["nickname", "mmd_client_name", "Client Name (Display)", "Client Name", "line_display_name"]), 100);
 }
 
 function identityProjection(clientResult = {}) {
