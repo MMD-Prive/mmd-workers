@@ -10,6 +10,8 @@ on:
       - "member-pages-worker/src/runtime-index.js"
       - "member-pages-worker/test/my-mmd-fast-trust-response.test.mjs"
       - "shared/my-mmd-fast-trust-source.mjs"
+      - "shared/airtable-request-reads.mjs"
+      - "shared/airtable-request-reads.test.mjs"
       - "shared/my-mmd-fast-trust-source.test.mjs"
       - "scripts/validate-my-mmd-fast-trust-airtable-schema.mjs"
       - ".github/workflows/my-mmd-fast-trust-ci.yml"
@@ -24,6 +26,8 @@ on:
       - "member-pages-worker/src/runtime-index.js"
       - "member-pages-worker/test/my-mmd-fast-trust-response.test.mjs"
       - "shared/my-mmd-fast-trust-source.mjs"
+      - "shared/airtable-request-reads.mjs"
+      - "shared/airtable-request-reads.test.mjs"
       - "shared/my-mmd-fast-trust-source.test.mjs"
       - "scripts/validate-my-mmd-fast-trust-airtable-schema.mjs"
       - ".github/workflows/my-mmd-fast-trust-ci.yml"
@@ -55,6 +59,7 @@ jobs:
           node --experimental-global-webcrypto --test auth-worker/test/my-mmd-fast-trust.test.mjs
           node --experimental-global-webcrypto --test member-pages-worker/test/my-mmd-fast-trust-response.test.mjs
           node --test shared/my-mmd-fast-trust-source.test.mjs
+          node --test shared/airtable-request-reads.test.mjs
       - name: Existing resolver regressions
         run: |
           npm run test:auth-liff-profile
