@@ -4,7 +4,8 @@ import { withheldRule } from "../shared/care-back-one-plus-one.mjs";
 import { careBackPromotion } from "../shared/care-back-premium-90.mjs";
 import { resolveMemberEntitlements } from "../auth-worker/src/member-entitlement-resolver.js";
 import { acceptedPrices } from "../shared/membership-promotions.mjs";
-import { paymentPrices, paymentPromotions } from "./membership-promotions-read.js";
+import { paymentPrices, paymentPromotions, paymentRenewalApproval } from "./membership-promotions-read.js";
+import { ownerRenewalApprovalId } from "../shared/owner-renewal-approval.mjs";
 import { classifyPaymentOpsRoute, inferMembershipPayment } from "../shared/payment-intelligence.mjs";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
 
@@ -44,13 +45,19 @@ export async function reconcileCanonicalWebRenewalProof(request, response, env =
     const payment = paymentRows[0];
     const snapshot = paymentSnapshot(payment);
     const prices = await paymentPrices(env);
-    const inference = inferMembershipPayment({
+    const preliminaryApproval = ownerRenewalApprovalId(snapshot.session_id)
+      ? await paymentRenewalApproval(env, { sessionId: snapshot.session_id, packageCode: snapshot.package_code, amountThb: snapshot.amount_thb }) : null;
+    let inference = inferMembershipPayment({
       prices,
       amount_thb: snapshot.amount_thb,
       linked_renewal: true,
       package_code: snapshot.package_code,
       source_context: "sigil_pay renewal",
     });
+    if ((!inference || code(inference.inferred_intent) !== "renewal" || canonicalPackage(inference.inferred_package_code) !== snapshot.package_code)
+      && preliminaryApproval && preliminaryApproval.package_code === snapshot.package_code && preliminaryApproval.amount_thb === snapshot.amount_thb) {
+      inference = { inferred_intent: "renewal", inferred_package_code: snapshot.package_code, inferred_price_rule: "owner_renewal_approval", confidence: 0.99 };
+    }
     const route = classifyPaymentOpsRoute({
       prices,
       payment_stage: snapshot.payment_stage,
@@ -187,8 +194,12 @@ async function materializeRenewal(env, input) {
   const priorExpiry = latestFutureExpiry(exactRows, input.paid_at) || latestHistoricalExpiry(exactRows);
   const timing = privateRenewalTiming(priorExpiry, input.paid_at);
   if (!timing.expiry_known) return entitlementReview("canonical_expiry_required");
-  if (!timing.active && !timing.expired_within_90_days) return entitlementReview("renewal_expired_over_90_days_review_required");
-  if (!acceptedPrices(await paymentPrices(env), "renewal", input.snapshot.package_code).has(input.snapshot.amount_thb)) return entitlementReview("renewal_price_policy_review_required");
+  const ownerSession = Boolean(ownerRenewalApprovalId(input.snapshot.session_id));
+  const approval = ownerSession
+    ? await paymentRenewalApproval(env, { sessionId: input.snapshot.session_id, memberId, lineUserId, packageCode: input.snapshot.package_code, amountThb: input.snapshot.amount_thb }) : null;
+  if (ownerSession && !approval) return entitlementReview("owner_renewal_approval_required");
+  if (!approval && !timing.active && !timing.expired_within_90_days) return entitlementReview("renewal_expired_over_90_days_review_required");
+  if (!approval && !acceptedPrices(await paymentPrices(env), "renewal", input.snapshot.package_code).has(input.snapshot.amount_thb)) return entitlementReview("renewal_price_policy_review_required");
   const startAt = timing.start_at;
   const renewalYears = privateRenewalBaseYears(input.snapshot.package_code);
   if (!renewalYears) return entitlementReview("membership_package_term_review_required");

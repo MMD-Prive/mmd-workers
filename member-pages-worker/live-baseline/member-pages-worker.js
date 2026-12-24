@@ -11583,7 +11583,7 @@ const validPrice = row => Boolean(row) && builtInPrice(row.audience, row.package
 const overlap = (a, b) => a.audience === b.audience && a.package_code === b.package_code
   && time(a.starts_at) < time(b.ends_at) && time(b.starts_at) < time(a.ends_at);
 
-const emptyPromotions = () => ({ schema: PROMOTIONS_SCHEMA, revision: 0, items: [], prices: [], log: [] });
+const emptyPromotions = () => ({ schema: PROMOTIONS_SCHEMA, revision: 0, items: [], prices: [], renewal_approvals: [], log: [] });
 
 function parsePromotions(text) {
   let doc;
@@ -11592,7 +11592,10 @@ function parsePromotions(text) {
   refuse(doc?.schema === PROMOTIONS_SCHEMA && Number.isSafeInteger(doc.revision) && Array.isArray(items) && Array.isArray(doc.log)
     && items.every(validItem) && !items.some((item, i) => items.slice(i + 1).some(other => overlap(item, other))), "promotions_unreadable", 503);
   refuse(doc.prices === undefined || Array.isArray(doc.prices) && doc.prices.every(validPrice), "promotions_unreadable", 503);
-  return { ...doc, prices: doc.prices || [] };
+  // Owner renewal links; approval reads check each row with owner-renewal-approval.mjs.
+  refuse(doc.renewal_approvals === undefined || Array.isArray(doc.renewal_approvals)
+    && doc.renewal_approvals.every(row => row && typeof row === "object" && !Array.isArray(row)), "promotions_unreadable", 503);
+  return { ...doc, prices: doc.prices || [], renewal_approvals: doc.renewal_approvals || [] };
 }
 
 // A missing document means nothing was ever scheduled. A failed or damaged read is an
@@ -11667,7 +11670,7 @@ function changePromotions(doc, command, { now = Date.now(), actor, id } = {}) {
     } else refuse(false, "action_invalid");
   }
   const log = [...doc.log, { at: new Date(now).toISOString(), actor: String(actor).slice(0, 120), action, promotion: { ...subject } }];
-  return parsePromotions(JSON.stringify({ schema: PROMOTIONS_SCHEMA, revision: doc.revision + 1, items, prices: doc.prices || [], log: log.slice(-MAX_LOG) }));
+  return parsePromotions(JSON.stringify({ schema: PROMOTIONS_SCHEMA, revision: doc.revision + 1, items, prices: doc.prices || [], renewal_approvals: doc.renewal_approvals || [], log: log.slice(-MAX_LOG) }));
 }
 
 function currentPrice(prices, audience, code) {
