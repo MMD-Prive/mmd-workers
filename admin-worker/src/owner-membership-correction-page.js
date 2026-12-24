@@ -30,13 +30,13 @@ button{cursor:pointer}button.primary{background:var(--dark);border-color:var(--d
 <label>ระดับ<select name="level"><option value="" id="noLevel" hidden>ไม่ใช่สมาชิก Private (บันทึกเฉพาะชื่อ)</option><option value="mmd_member">MMD Member</option><option value="elite">Elite</option><option value="standard">Standard (Lite)</option><option value="premium">Premium</option><option value="vip">VIP</option><option value="svip">SVIP</option><option value="black_card">Black Card</option></select></label>
 <p class="warn" id="lower" hidden></p>
 <label id="lastRow">ใช้ได้ถึงวันที่ (รวมวันนี้ทั้งวัน)<input type="date" name="last_day" min="2019-01-01" required></label>
-<label id="joinedRow">เป็นสมาชิกตั้งแต่วันที่<input type="date" name="joined" min="2019-01-01"></label>
+<label id="joinedRow">เป็นสมาชิกครั้งแรกวันที่ (ข้อมูลเก่าที่ไม่รู้ เว้นว่างได้)<input type="date" name="joined" min="2019-01-01"></label>
 <label id="reasonRow">เหตุผลที่แก้<input name="reason" maxlength="300" minlength="3" required autocomplete="off"></label>
 <label class="tick"><input type="checkbox" name="checked" required><span id="confirm"></span></label>
 <div class="actions"><button class="primary">บันทึก</button><button type="button" id="keep" hidden>เก็บไว้ก่อน ยังไม่รู้ว่าเป็นใคร</button><button type="button" id="cancel">ยกเลิก</button></div></form>
 <div id="past"></div></section>
 </main><script nonce="__NONCE__">
-const $=id=>document.getElementById(id),form=$("form"),field=form.elements;let items=[],current=null,busy=false,draft=null,chat=null,mode="drafts",only="",next="";
+const $=id=>document.getElementById(id),form=$("form"),field=form.elements;let items=[],current=null,busy=false,draft=null,chat=null,mode="drafts",only="",next="",now="";
 const LEVEL={mmd_member:"MMD Member",elite:"Elite",standard:"Standard",premium:"Premium",vip:"VIP",svip:"SVIP",black_card:"Black Card"},RANK=Object.keys(LEVEL);
 const SOURCE={payment:" · จากการซื้อที่อนุมัติแล้ว",owner:" · เจ้าของกำหนด"};
 const ERRORS={owner_required:"เฉพาะเจ้าของเท่านั้นที่ใช้หน้านี้ได้",search_too_short:"พิมพ์อย่างน้อย 2 ตัวอักษร",
@@ -46,7 +46,7 @@ client_line_missing:"ลูกค้ายังไม่ได้ผูก LINE
 lower_level_unconfirmed:"ลูกค้ามีระดับที่สูงกว่าอยู่ ค้นหาใหม่แล้วตรวจอีกครั้ง",several_rights_rows:"มีสิทธิ์อีกแถวที่หมดหลังวันที่ใส่ ต้องตรวจก่อน",last_day_before_start:"วันหมดอายุอยู่ก่อนวันเริ่มสิทธิ์",last_day_before_joined:"วันหมดอายุอยู่ก่อนวันเป็นสมาชิก",
 last_day_invalid:"วันหมดอายุไม่ถูกต้อง",joined_invalid:"ใส่วันที่เริ่มเป็นสมาชิกให้ถูกต้อง",reason_required:"ใส่เหตุผลที่แก้",level_invalid:"เลือกระดับก่อน",
 member_changed_reload:"ข้อมูลเพิ่งถูกเปลี่ยน ค้นหาใหม่แล้วลองอีกครั้ง",member_not_found:"ไม่พบแถวนี้แล้ว ค้นหาใหม่อีกครั้ง",save_incomplete:"บันทึกไม่ครบ ค้นหาใหม่แล้วบันทึกค่าเดิมซ้ำอีกครั้ง",members_unavailable:"อ่านข้อมูลสมาชิกไม่ได้ ลองใหม่อีกครั้ง",draft_client_missing:"ชื่อนี้ยังไม่ผูกกับข้อมูลลูกค้า ผูกที่หน้าลูกค้าก่อน",draft_client_conflict:"LINE ของลูกค้าที่ผูกไว้ไม่ตรงกัน ต้องตรวจก่อน",name_required:"ใส่ชื่อที่ใช้เรียกก่อน",customer_required:"เลือกลูกค้าก่อน หรือกดเก็บไว้ก่อน",customer_already_confirmed:"ลูกค้าคนนี้ยืนยันจากชื่ออื่นไปแล้ว ตรวจว่าเลือกถูกคน ถ้าต้องการแก้ข้อมูล ให้ค้นหาชื่อแล้วกดแก้ไข",history_unavailable:"ที่เก็บค่าเดิมใช้ไม่ได้ จึงยังไม่ให้แก้"};
-const FLAGS={several_dates:"มีวันที่มากกว่า 1 วัน",date_unreadable:"อ่านวันที่ไม่ได้",owner_level:"ระดับที่เปอร์กำหนดเอง ตรวจวันหมดอายุ",no_date:"ไม่มีวันที่ในชื่อ",years_unclear:"จำนวนปีไม่ชัด",one_year_assumed:"ไม่มี x จำนวนปี จึงคิดให้ 1 ปี",tag_date_mismatch:"วันที่ในชื่อไม่ตรงกับ #mem",joined_day_unknown:"รู้แค่เดือนหรือปีที่สมัครครั้งแรก",no_name:"ไม่พบชื่อเรียก",same_name:"มีแชตชื่อนี้มากกว่า 1 คน",differs_from_system:"ไม่ตรงกับสิทธิ์ที่มีในระบบ"};
+const FLAGS={several_dates:"มีวันที่มากกว่า 1 วัน",date_unreadable:"อ่านวันที่ไม่ได้",owner_level:"ระดับที่เปอร์กำหนดเอง ตรวจวันหมดอายุ",no_date:"ไม่มีวันที่ในชื่อ",years_unclear:"จำนวนปีไม่ชัด",one_year_assumed:"ไม่มี x จำนวนปี จึงคิดให้ 1 ปี",tag_date_mismatch:"วันที่ในชื่อไม่ตรงกับ #mem",joined_day_unknown:"รู้แค่เดือนหรือปีที่สมัครครั้งแรก",start_or_renewal:"วันในชื่ออาจเป็นวันสมัครหรือวันต่ออายุ จึงเว้นวันสมัครครั้งแรกไว้",number_left:"มีตัวเลขที่ระบบไม่เข้าใจอยู่ในชื่อ ตรวจก่อน",no_name:"ไม่พบชื่อเรียก",same_name:"มีแชตชื่อนี้มากกว่า 1 คน",differs_from_system:"ไม่ตรงกับสิทธิ์ที่มีในระบบ"};
 const day=v=>v?new Date(v+"T12:00:00Z").toLocaleDateString("th-TH",{timeZone:"UTC",dateStyle:"long"}):"ไม่ระบุวัน";
 const level=v=>LEVEL[v]||v||"ไม่มีระดับ";
 function say(t,bad){const m=$("message");m.textContent=t;m.className=bad?"bad":"";m.hidden=!t}
@@ -64,7 +64,7 @@ for(const x of items){const li=document.createElement("li");li.append(el("h2",x.
 if(x.kind==="member"&&!x.matches)li.append(el("p",x.right_level?"ตารางสมาชิกยังเป็นค่าเก่า: "+level(x.level)+" ถึง "+day(x.last_day)+" ลูกค้าเห็นค่าด้านบน":"ยังไม่มีสิทธิ์ในระบบ ลูกค้าจะไม่เห็นวันหมดอายุ",x.right_level?"muted":"warn"));
 if(x.problem)li.append(el("p",ERRORS[x.problem]||"แก้ที่หน้านี้ไม่ได้","muted"));
 else{const a=el("div","","actions"),b=el("button",x.kind==="client"?"เพิ่มเป็นสมาชิก":"แก้ไข");b.onclick=()=>open(x);a.append(b);li.append(a)}box.append(li)}}
-function promise(){const named=draft&&!field.level.value;field.joined.required=current?.kind==="client"&&!named;$("lastRow").hidden=named;field.last_day.required=!named;if(named){$("lower").hidden=true;$("confirm").textContent="ตรวจแล้ว: บันทึกเฉพาะชื่อ ระบบไม่ให้สิทธิ์ Private";return}
+function promise(){const named=draft&&!field.level.value;field.joined.required=current?.kind==="client"&&!draft;$("lastRow").hidden=named;field.last_day.required=!named;if(named){$("lower").hidden=true;$("confirm").textContent="ตรวจแล้ว: บันทึกเฉพาะชื่อ ระบบไม่ให้สิทธิ์ Private";return}
 const low=lowers();$("lower").hidden=!low;$("lower").textContent=low?"ตอนนี้เป็น "+level(current.top_level)+" อยู่ ถ้าบันทึก สิทธิ์ "+level(current.top_level)+" จะหยุดทันที":"";$("confirm").textContent=field.last_day.value?"ตรวจแล้ว: "+level(field.level.value)+" ใช้ได้ถึง "+day(field.last_day.value):"ตรวจระดับและวันที่แล้ว"}
 async function open(x,from){chat=null;$("pick").hidden=$("keep").hidden=true;current=x;draft=from||null;form.reset();$("noLevel").hidden=!from;$("reasonRow").hidden=Boolean(from);field.reason.required=!from;$("who").textContent=x.customer_name||x.name;$("was").textContent="ตอนนี้: "+about(x);
 field.called.value=from?from.called||from.draft.name:x.called||"";
@@ -78,8 +78,8 @@ function openChat(c){chat=draft=c;current=null;form.reset();$("pick").reset();$(
 field.called.value=c.draft.name;field.level.value=c.draft.level;field.last_day.value=c.draft.last_day;field.joined.value=c.draft.joined;choose(c.target);$("edit").hidden=false;$("edit").scrollIntoView({block:"start"})}
 function choose(x){current=x;field.checked.checked=false;$("found").replaceChildren();$("was").textContent=x?"เลือกแล้ว: "+(x.customer_name||x.name)+(x.line?" · LINE "+x.line:"")+" · ตอนนี้: "+about(x):"ยังไม่ได้เลือกลูกค้า";
 if(x&&LEVEL[x.right_level]){field.level.value=x.right_level;field.last_day.value=x.right_last_day}$("joinedRow").hidden=Boolean(x&&x.joined);promise()}
-const NOTES=["one_year_assumed","joined_day_unknown"],plain=d=>!d.problem&&d.draft.flags.every(f=>NOTES.includes(f));
-const says=d=>[d.draft.name||"ไม่พบชื่อ",d.draft.level?level(d.draft.level)+" · ถึง "+day(d.draft.last_day):"ไม่ใช่สมาชิก Private",d.draft.joined&&"สมัครครั้งแรก "+day(d.draft.joined),d.draft.used_service&&"เคยใช้บริการ"].filter(Boolean).join(" · ");
+const NOTES=["one_year_assumed","joined_day_unknown","start_or_renewal"],plain=d=>!d.problem&&d.draft.flags.every(f=>NOTES.includes(f));
+const says=d=>[d.draft.name||"ไม่พบชื่อ",d.draft.level?level(d.draft.level)+" · ถึง "+day(d.draft.last_day)+(d.draft.last_day&&d.draft.last_day<now?" (หมดอายุแล้ว)":""):"ไม่ใช่สมาชิก Private",d.draft.start&&"วันในชื่อ "+day(d.draft.start),d.draft.joined&&"สมัครครั้งแรก "+day(d.draft.joined),d.draft.used_service&&"เคยใช้บริการ"].filter(Boolean).join(" · ");
 function drawDrafts(){const box=$("results");box.replaceChildren();const shown=items.filter(d=>!($("hideDone").checked&&d.confirmed==="yes"));$("more").hidden=!next;
 if(!shown.length){box.append(el("li",next?"หน้านี้ยืนยันครบแล้ว กดดูรายการต่อไป":"ไม่มีรายการที่ต้องยืนยัน"));return}
 for(const d of shown){const li=document.createElement("li");li.append(el("h2",d.rename),el("p","อ่านได้ว่า: "+says(d)),el("p","ในระบบตอนนี้: "+about(d.target)+(d.called?" · ชื่อ "+d.called:""),"muted"));
@@ -94,7 +94,7 @@ if(c.target)li.append(el("p","น่าจะเป็น: "+(c.target.customer_
 if(c.confirmed==="yes")li.append(el("p","ยืนยันแล้ว: "+c.customer,"muted"));else{if(c.confirmed==="kept")li.append(el("p","เก็บไว้ก่อน ยังไม่ได้ให้สิทธิ์","muted"));
 const a=el("div","","actions"),b=el("button","ตรวจและเลือกลูกค้า","primary");b.onclick=()=>openChat(c);a.append(b);if(!c.confirmed&&c.draft.name){const k=el("button","เก็บไว้ก่อน");k.onclick=()=>keepChat(c,c.draft);a.append(k)}li.append(a)}box.append(li)}}
 const redraw=()=>mode==="chats"?drawChats():drawDrafts();
-async function loadDrafts(more){$("edit").hidden=true;current=null;const d=await call({action:mode,only,next:more?next:""});if(d){items=d.items;next=d.next;redraw()}}
+async function loadDrafts(more){$("edit").hidden=true;current=null;const d=await call({action:mode,only,next:more?next:""});if(d){items=d.items;next=d.next;now=d.today;redraw()}}
 async function sendChat(c,body,done){const r=await call({chat_id:c.chat_id,draft_seen:c.draft_seen,...body});if(!r)return;items=items.map(i=>i===c?r.item:i);$("edit").hidden=true;current=chat=null;drawChats();say(done)}
 const keepChat=(c,v)=>sendChat(c,{action:"keep_chat",name:v.name,level:v.level,last_day:v.level?v.last_day:"",joined:v.joined},"เก็บไว้แล้ว: "+v.name+" ยังไม่ได้ให้สิทธิ์");
 const typed=()=>({name:field.called.value,level:field.level.value,last_day:field.level.value?field.last_day.value:"",joined:field.joined.value});

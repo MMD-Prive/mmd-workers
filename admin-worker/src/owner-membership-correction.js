@@ -233,7 +233,7 @@ async function confirmDraft(env, bucket, command, actor, now) {
   // Without a level only the name is confirmed: this customer is not a private member.
   if (text(command.level)) {
     const target = item.view.target, same = target.kind === "member" && target.matches && target.right_level === code(command.level) && target.right_last_day === text(command.last_day);
-    if (!same) await correct(env, bucket, { ...command, name: "", kind: target.kind, id: target.id, reason: text(command.reason) || "ยืนยันข้อมูลเก่าจากชื่อใน LINE" }, actor, now);
+    if (!same) await correct(env, bucket, { ...command, name: "", kind: target.kind, id: target.id, reason: text(command.reason) || "ยืนยันข้อมูลเก่าจากชื่อใน LINE" }, actor, now, item.view.draft);
   }
   await saveName(env, bucket, item.client, name, actor, now);
   await bucket.put(CONFIRMED + row.clientId + ".json", JSON.stringify({ seen: item.view.draft_seen, at: new Date(now).toISOString(), by: text(actor.id).slice(0, 120),
@@ -242,14 +242,14 @@ async function confirmDraft(env, bucket, command, actor, now) {
   return { ...saved.view, confirmed: "yes" };
 }
 
-const CHAT_DATE = "[0-9๐-๙]{1,2}[/.-][0-9๐-๙]{1,2}[/.-][0-9๐-๙]{2}";
+const CHAT_DATE = "[0-9๐-๙]{1,2}[/.-][0-9๐-๙]{1,2}[/.-][0-9๐-๙]{2}|[0-9๐-๙] *(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)";
 // One page of the newest LINE chat list: names that look like a customer's but are tied to nobody yet.
 async function chats(env, bucket, command, now) {
   const [newest] = (await airtable(env, tables(env).chats, "?maxRecords=1&sort%5B0%5D%5Bfield%5D=Snapshot&sort%5B0%5D%5Bdirection%5D=desc&fields%5B%5D=Snapshot")).records || [];
   const snapshot = text(newest?.fields?.Snapshot);
   if (!snapshot) return { items: [], next: "", snapshot: "" };
   const name = 'SUBSTITUTE(LOWER({Current LINE Rename}&""),".","")', hints = command.only === "vip" ? ["vip", "black"] : CHAT_HINTS;
-  const params = new URLSearchParams({ pageSize: String(CHAT_PAGE), filterByFormula: `AND({Snapshot}=${quote(snapshot)},OR(${hints.map(hint => `FIND(${quote(hint)},${name})`).join(",")}${command.only === "vip" ? "" : `,REGEX_MATCH({Current LINE Rename}&"","${CHAT_DATE}")`}))` });
+  const params = new URLSearchParams({ pageSize: String(CHAT_PAGE), filterByFormula: `AND({Snapshot}=${quote(snapshot)},OR(${hints.map(hint => `FIND(${quote(hint)},${name})`).join(",")}${command.only === "vip" ? "" : `,REGEX_MATCH(LOWER({Current LINE Rename}&""),"${CHAT_DATE}")`}))` });
   for (const field of ["Snapshot", "Current LINE Rename", "LINE User ID"]) params.append("fields[]", field);
   if (text(command.next)) params.set("offset", text(command.next).slice(0, 200));
   const page = await airtable(env, tables(env).chats, "?" + params);
@@ -323,7 +323,7 @@ async function confirmChat(env, bucket, command, actor, now) {
   // One customer, one confirmed name: a second one here usually means the wrong person was picked.
   if (await bucket.get(CONFIRMED + clientId + ".json")) stop("customer_already_confirmed");
   if (values.level && !(target.matches && target.right_level === values.level && target.right_last_day === values.last_day))
-    await correct(env, bucket, { ...command, ...values, name: "", reason: "ยืนยันข้อมูลเก่าจากชื่อใน LINE" }, actor, now);
+    await correct(env, bucket, { ...command, ...values, name: "", reason: "ยืนยันข้อมูลเก่าจากชื่อใน LINE" }, actor, now, item.row.draft);
   const client = kind === "client" ? record : await airtable(env, tables(env).clients, "/" + encodeURIComponent(clientId));
   await saveName(env, bucket, client, values.name, actor, now);
   const at = new Date(now).toISOString(), by = text(actor.id).slice(0, 120);
@@ -356,8 +356,9 @@ function checkedCommand(command, now) {
   return { id: text(command.id), kind: command.kind, seen: text(command.seen), level, date, reason, name: cleanName(command.name).slice(0, 120), joined: text(command.joined), lower: command.lower === true };
 }
 
-async function newMember(env, input, now) {
-  if (!realDate(input.joined) || input.joined < "2019-01-01" || input.joined > today(now)) stop("joined_invalid", 400);
+async function newMember(env, input, now, old) {
+  // An old name may not say when the customer first joined; that day then stays empty.
+  if (!(old && !input.joined) && (!realDate(input.joined) || input.joined < "2019-01-01" || input.joined > today(now))) stop("joined_invalid", 400);
   if (input.joined > input.date) stop("last_day_before_joined", 400);
   const client = await airtable(env, tables(env).clients, "/" + encodeURIComponent(input.id));
   const f = client.fields || {}, view = await clientView(client);
@@ -378,7 +379,7 @@ async function newMember(env, input, now) {
   // The same id the paid signup would give this LINE account.
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`line:${lineUserId}`));
   const memberId = `mmd_line_${[...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 16)}`;
-  return { lineUserId, clientId: client.id, fields: { line_id: lineUserId, member_id: memberId, "Full Name": "สมาชิก MMD", "Date Joined": input.joined,
+  return { lineUserId, clientId: client.id, fields: { line_id: lineUserId, member_id: memberId, "Full Name": "สมาชิก MMD", ...(input.joined ? { "Date Joined": input.joined } : {}),
     ...(contact ? { "Contact Email": contact } : {}), Clients: [client.id] } };
 }
 
@@ -394,11 +395,11 @@ function rightsPlan(state, input) {
   return { target: latest || null, higher };
 }
 
-async function correct(env, bucket, command, actor, now) {
+async function correct(env, bucket, command, actor, now, old) {
   const input = checkedCommand(command, now), created = input.kind === "client";
   let state, member, clientId;
   if (created) {
-    const draft = await newMember(env, input, now);
+    const draft = await newMember(env, input, now, old);
     clientId = draft.clientId;
     member = { id: "", fields: draft.fields };
     state = { rights: [], held: [] };
@@ -432,7 +433,7 @@ async function correct(env, bucket, command, actor, now) {
     // The new right is written before a higher one ends, so a stop half way never leaves the member with nothing.
     if (target) await patch(env, tables(env).entitlements, target.id, { expire_at: endOf(input.date), ...(target.grace_until ? { grace_until: null } : {}), member_status: "active", member_lifecycle_status: "active", access_status: "active" });
     else {
-      const joined = dayOf(member.fields?.["Date Joined"]) || joinedNow;
+      const joined = old?.start || dayOf(member.fields?.["Date Joined"]) || joinedNow;
       const start = joined && joined <= today(now) && joined <= input.date ? joined + "T00:00:00+07:00" : input.date >= today(now) ? new Date(now).toISOString() : "";
       await airtable(env, tables(env).entitlements, "", { method: "PATCH", body: JSON.stringify({ performUpsert: { fieldsToMergeOn: ["entitlement_id"] }, typecast: false, records: [{ fields: {
         entitlement_id: `owner_${memberId}_${input.level}`, member: [member.id], ...(clientId ? { client: [clientId] } : {}),

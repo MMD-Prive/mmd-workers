@@ -158,25 +158,34 @@ const confirm = (w, item, change = {}) => post(w.env, { action: "confirm", draft
 
 test("the owner's naming pattern becomes a draft", () => {
   for (const [name, expected, flags] of [
-    ["โก้ 15 ธค 69 x 2", ["โก้", "premium", "2026-12-15", "2028-12-15", "2026-12-15"], []],
-    ["แมม 17 มี.ค. 69 Lite", ["แมม", "standard", "2026-03-17", "2027-03-17", "2026-03-17"], ["one_year_assumed"]],
-    ["นนท์ 5/10/2026 x2 #client #purchased", ["นนท์", "premium", "2026-10-05", "2028-10-05", "2026-10-05"], []],
+    ["โก้ 15 ธค 69 x 2", ["โก้", "premium", "2026-12-15", "2028-12-15", ""], ["start_or_renewal"]],
+    ["แมม 17 มี.ค. 69 Lite", ["แมม", "standard", "2026-03-17", "2027-03-17", ""], ["one_year_assumed", "start_or_renewal"]],
+    ["นนท์ 5/10/2026 x2 #client #purchased", ["นนท์", "premium", "2026-10-05", "2028-10-05", ""], ["start_or_renewal"]],
     ["ต้น 3 พค ๖๙ x 2 #memOct24 #memMay26", ["ต้น", "premium", "2026-05-03", "2028-05-03", "2024-10-01"], ["joined_day_unknown"]],
-    ["เอ 3 พค 69 x 2 #mem2024", ["เอ", "premium", "2026-05-03", "2028-05-03", "2024-01-01"], ["tag_date_mismatch", "joined_day_unknown"]],
+    ["เอ 3 พค 69 x 2 #mem2024", ["เอ", "premium", "2026-05-03", "2028-05-03", ""], ["tag_date_mismatch", "joined_day_unknown"]],
     ["Lookkaa - SVIP -", ["Lookkaa", "svip", "", "2028-07-31", ""], ["owner_level"]],
     ["Ken Black Card", ["Ken", "black_card", "", "", ""], ["owner_level"]],
     ["บี 31 กพ 69", ["บี", "premium", "", "", ""], ["date_unreadable"]],
     ["ซี #client", ["ซี", "premium", "", "", ""], ["no_date"]],
     ["ดี 1 มค 69 5 กพ 69", ["ดี", "premium", "", "", ""], ["several_dates"]],
-    ["อี 1 มค 69 x 12", ["อี", "premium", "2026-01-01", "", "2026-01-01"], ["years_unclear"]],
+    ["อี 1 มค 69 x 12", ["อี", "premium", "2026-01-01", "", ""], ["years_unclear", "start_or_renewal"]],
     ["คุณหมอ", ["คุณหมอ", "", "", "", ""], []],
-    ["29 กพ 67", ["", "premium", "2024-02-29", "2025-02-28", "2024-02-29"], ["one_year_assumed", "no_name"]],
+    ["29 กพ 67", ["", "premium", "2024-02-29", "2025-02-28", ""], ["one_year_assumed", "start_or_renewal", "no_name"]],
+    // The owner's own example, with every tag.
+    ["โก้ 15 พค 69 x 2 #client #purchased #mem2024 #memOct24 #mem2026 #memMay26", ["โก้", "premium", "2026-05-15", "2028-05-15", "2024-10-01"], ["joined_day_unknown"]],
+    ["โก้ Lite 15 ธค 69 x 2 ปี", ["โก้", "standard", "2026-12-15", "2028-12-15", ""], ["start_or_renewal"]],
+    ["โก้ 15 ธค 69 (2 ปี)", ["โก้", "premium", "2026-12-15", "2028-12-15", ""], ["start_or_renewal"]],
+    ["โก้ 15 Dec 26 x2", ["โก้", "premium", "2026-12-15", "2028-12-15", ""], ["start_or_renewal"]],
+    ["0123_โก้ 15 ธค 69 x 2", ["โก้", "premium", "2026-12-15", "2028-12-15", ""], ["start_or_renewal"]],
+    ["โก้ 15 กก 69", ["โก้", "premium", "", "", ""], ["date_unreadable"]],
+    ["โก้ 15 ธค", ["โก้", "premium", "", "", ""], ["date_unreadable"]],
+    ["โก้ 7 15 ธค 69 x 2", ["โก้ 7", "premium", "2026-12-15", "2028-12-15", ""], ["start_or_renewal", "number_left"]],
   ]) {
     const draft = draftFromLineRename(name);
     assert.deepEqual([draft.name, draft.level, draft.start, draft.last_day, draft.joined], expected, name);
     assert.deepEqual(draft.flags, flags, name);
   }
-  assert.equal(draftFromLineRename("นนท์ #purchased").used_service, true);
+  assert.deepEqual(["นนท์ #purchased", "นนท์ #client", "นนท์ 1 มค 69"].map(name => draftFromLineRename(name).used_service), [true, false, null]);
 });
 
 test("a confirmed draft fills the separate fields once, and a later rename changes nothing by itself", async () => {
@@ -187,7 +196,7 @@ test("a confirmed draft fills the separate fields once, and a later rename chang
   assert.deepEqual(w.log, []);
   const saved = await confirm(w, item);
   assert.deepEqual([saved.item.confirmed, saved.item.called, saved.item.target.right_level, saved.item.target.right_last_day], ["yes", "โก้", "premium", "2028-12-15"]);
-  assert.deepEqual([w.clients[0].fields.mmd_client_name, w.index[0].fields.preferred_name, w.members[0].fields["Date Joined"]], ["โก้", "โก้", "2026-12-15"]);
+  assert.deepEqual([w.clients[0].fields.mmd_client_name, w.index[0].fields.preferred_name, w.members[0].fields["Date Joined"], w.rights[0].fields.start_at], ["โก้", "โก้", undefined, "2026-12-15T00:00:00+07:00"]);
   assert.ok([...w.files.values()].some(v => v.includes("โก้ 15 ธค 69 x 2 #purchased")), "the old name is kept");
   listed(w);
   [item] = (await drafts(w)).items;
@@ -209,7 +218,7 @@ test("a customer who is not a member gets only a name", async () => {
 test("rights the system already holds win over a rename, and equal ones are not written again", async () => {
   const w = world({ members: [member(1, { "Date Joined": undefined })], rights: [right(1)], clients: [client(1)], renames: [rename(1, "หนึ่ง 30 พย 68 Lite")] });
   let [item] = (await drafts(w)).items;
-  assert.deepEqual(item.draft.flags, ["one_year_assumed"]);
+  assert.deepEqual(item.draft.flags, ["one_year_assumed", "start_or_renewal"]);
   assert.equal((await confirm(w, item)).ok, true);
   assert.ok(!w.log.includes(RIGHTS) && !w.log.includes(MEMBERS));
   w.renames[0].fields["Current LINE Rename"] = "หนึ่ง 1 ธค 69 x 2";
@@ -354,7 +363,7 @@ test("the page confirms a clear draft with one press and asks for a look at the 
     assert.equal(cards().length, 2);
     press(cards()[0], "แก้ก่อนยืนยัน"); await wait();
     const field = $("form").elements;
-    assert.deepEqual([field.called.value, field.level.value, field.last_day.value, $("reasonRow").hidden, field.joined.required], ["Lookkaa", "svip", "2028-07-31", true, true]);
+    assert.deepEqual([field.called.value, field.level.value, field.last_day.value, $("reasonRow").hidden, field.joined.required], ["Lookkaa", "svip", "2028-07-31", true, false]);
     field.joined.value = "2024-02-01"; field.checked.checked = true;
     $("form").dispatchEvent(new dom.window.Event("submit", { cancelable: true })); await wait();
     assert.match($("message").textContent, /Lookkaa · SVIP/);
@@ -429,7 +438,7 @@ test("a VIP name that sits only in another import is listed once", async () => {
 });
 
 test("the page keeps a name for later, then ties it to the chosen customer", async () => {
-  const w = world({ clients: [client(5)], chats: [chat(1, "เอ 15 ธค 69 x 2"), chat(2, "บี - VIP -")] });
+  const w = world({ clients: [client(5)], chats: [chat(1, "เอ 15 ธค 69 x 2"), chat(2, "บี - VIP -"), chat(3, "ซี 1 มค 67")] });
   const html = await (await handleMembershipCorrection(new Request(ORIGIN + PATH), w.env, OWNER, NOW)).text();
   const dom = new JSDOM(html, { url: ORIGIN + PATH, runScripts: "dangerously", beforeParse(window) {
     window.Element.prototype.scrollIntoView = () => {};
@@ -439,7 +448,8 @@ test("the page keeps a name for later, then ties it to the chosen customer", asy
   const press = (card, label) => [...card.querySelectorAll("button")].find(b => b.textContent === label).click(), send = form => form.dispatchEvent(new dom.window.Event("submit", { cancelable: true }));
   try {
     $("chatEvery").click(); await wait();
-    assert.equal(cards().length, 2);
+    assert.equal(cards().length, 3);
+    assert.match(cards()[2].textContent, /ถึง 1 มกราคม 2568 \(หมดอายุแล้ว\)/);
     press(cards()[1], "เก็บไว้ก่อน"); await wait();
     assert.match($("message").textContent, /เก็บไว้แล้ว: บี ยังไม่ได้ให้สิทธิ์/);
     assert.match(cards()[1].textContent, /เก็บไว้ว่า: บี · VIP/);
@@ -453,7 +463,7 @@ test("the page keeps a name for later, then ties it to the chosen customer", asy
     assert.match($("confirm").textContent, /Premium ใช้ได้ถึง 15 ธันวาคม 2571/);
     send($("form")); await wait();
     assert.match($("message").textContent, /ยืนยันแล้ว: เอ · Premium ถึง 15 ธันวาคม 2571/);
-    assert.deepEqual([cards().length, w.rights.length, w.clients[0].fields.mmd_client_name], [1, 1, "เอ"]);
+    assert.deepEqual([cards().length, w.rights.length, w.clients[0].fields.mmd_client_name], [2, 1, "เอ"]);
     $("every").click(); await wait();
     assert.match($("results").textContent, /ไม่มีรายการที่ต้องยืนยัน/);
   } finally { dom.window.close(); }
