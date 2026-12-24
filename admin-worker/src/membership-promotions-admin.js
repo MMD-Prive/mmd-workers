@@ -8,7 +8,8 @@ import { isOwnerActor } from "./owner-my-mmd-recovery-diagnostic.js";
 // table, so a new price is first saved here, where approval accepts it, and then put there.
 export const PROMOTIONS_PATH = "/internal/admin/work/promotions";
 const PACKAGES = "tblg2z8dENx75yHka", MIRRORED = ["standard", "premium"], PRICE_FIELD = { signup: "price", renewal: "renew_price" };
-const MEMBERS = "tblgWc5VRon5o8Mhk", ENTITLEMENTS = "tblNImdF9PKAxhXGi", RENEWAL_SESSIONS = "tblXjQFwo0A2cHseh";
+const MEMBERS = "tblgWc5VRon5o8Mhk", ENTITLEMENTS = "tblNImdF9PKAxhXGi", RENEWAL_SESSIONS = "tblXjQFwo0A2cHseh", PROOFS = "tblfJfM4Sqag9zrLi";
+const BLOCKED = new Set(["blocked", "suspended", "revoked"]), state = value => String(value || "").trim().toLowerCase();
 export const PRICES = Object.freeze([
   { package_code: "mmd_member", label: "MMD Member", audiences: ["signup"], term: "1 ปี" },
   { package_code: "standard", label: "Standard", audiences: ["signup", "renewal"], term: "1 ปี" },
@@ -93,12 +94,15 @@ async function resolveOwnerRenewalMember(env, identifier, packageCode, now) {
   if (records.length !== 1 || !records[0]?.fields) throw new PromotionError(records.length > 1 ? "member_lookup_ambiguous" : "member_not_found", records.length > 1 ? 409 : 404);
   const f = records[0].fields;
   if (isProtectedPrivateMembership(f["Membership Tier"] || f.tier)) throw new PromotionError("protected_member_review_only", 409);
-  if (["blocked", "suspended", "revoked"].includes(String(f["Membership Status"] || f.membership_status || "").trim().toLowerCase())) throw new PromotionError("member_blocked", 409);
+  if (BLOCKED.has(state(f["Membership Status"] || f.membership_status))) throw new PromotionError("member_blocked", 409);
   const memberId = String(f.member_id || "").trim(), lineUserId = String(f.line_id || f.line_user_id || "").trim();
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(memberId) || !/^U[0-9a-f]{32}$/i.test(lineUserId)) throw new PromotionError("member_identity_incomplete", 409);
   const ent = await tableRequest(env, env.AIRTABLE_TABLE_MEMBER_ENTITLEMENTS_ID || ENTITLEMENTS,
     "?maxRecords=100&filterByFormula=" + encodeURIComponent(`OR({member_id}="${memberId}",{line_user_id}="${lineUserId}")`));
   const rows = Array.isArray(ent?.records) ? ent.records : [];
+  // Approval refuses these rows after the money is recorded, so no link may be sold for them.
+  if (rows.some(({ fields: e = {} }) => [e.member_lifecycle_status, e.member_status, e.access_status].some(value => BLOCKED.has(state(value))))) throw new PromotionError("member_blocked", 409);
+  if (rows.some(({ fields: e = {} }) => [e.entitlement_level, e.package_code, e.capability].some(isProtectedPrivateMembership))) throw new PromotionError("protected_member_review_only", 409);
   const latest = rows.map(row => ({ at: Date.parse(String(row.fields?.expire_at || row.fields?.["Expiry Date"] || "")), code: String(row.fields?.package_code || "").trim().toLowerCase() }))
     .filter(item => Number.isFinite(item.at)).sort((a, b) => b.at - a.at)[0];
   if (!latest) throw new PromotionError("membership_history_not_found", 409);
@@ -125,6 +129,11 @@ async function issueOwnerRenewal(env, doc, etag, bucket, command, actor, now) {
   const approval = { id, member_id: member.member_id, line_user_id: member.line_user_id, package_code: packageCode,
     amount_thb: amount, session_id: sessionId, issued_at, issued_by: String(actor.id).slice(0, 120) };
   const previous = approvals.filter(row => !row.superseded_at && row.member_id === member.member_id && row.package_code === packageCode);
+  // Replacing a link the member already paid on would leave that slip with no way to be approved.
+  for (const { payment_ref } of previous.filter(row => row.payment_ref)) {
+    const proofs = await tableRequest(env, env.AIRTABLE_TABLE_PAYMENT_PROOFS_ID || PROOFS, "?maxRecords=10&filterByFormula=" + encodeURIComponent(`{payment_ref}="${payment_ref}"`));
+    if ((proofs?.records || []).some(row => state(row.fields?.status) !== "rejected")) throw new PromotionError("renewal_slip_waiting", 409);
+  }
   const table = env.AIRTABLE_TABLE_LIFF_RENEWAL_SESSIONS_ID || env.AIRTABLE_TABLE_LIFF_RENEWAL_SESSIONS || RENEWAL_SESSIONS;
   const cancel = async recordId => { if (recordId) await tableRequest(env, table, "/" + encodeURIComponent(recordId), { method: "PATCH", body: JSON.stringify({ fields: { renewal_flow_status: "cancelled" } }) }).catch(() => {}); };
   const created = await tableRequest(env, table, "", { method: "POST", body: JSON.stringify({ records: [{ fields: {
@@ -259,7 +268,7 @@ button{width:auto;cursor:pointer}button.primary{background:var(--dark);border-co
 (()=>{'use strict';
 const $=id=>document.getElementById(id),URL_='${PROMOTIONS_PATH}?data=1',form=$('form'),field=form.elements;let revision=null,busy=false;
 const who={signup:'สมัครใหม่',renewal:'ต่ออายุ'},pack={standard:'Standard',premium:'Premium'},states={scheduled:'ยังไม่เริ่ม',active:'ใช้อยู่',ended:'จบแล้ว'},did={create:'ตั้งโปร',delete:'ลบโปร',set_last_day:'แก้วันสุดท้าย',set_price:'เปลี่ยนราคา',issue_renewal:'ออกลิงก์ต่ออายุ'};const priceForm=$('price-form'),renewalForm=$('renewal-form');
-const errors={price_invalid:'ราคาต้องเป็นจำนวนเต็ม 100 ถึง 50,000 บาท',price_unchanged:'ราคานี้ใช้อยู่แล้ว',price_means_another_package:'ราคานี้ใช้กับแพ็กเกจหรือรายการอื่นอยู่ ระบบจะแยกสลิปไม่ออก กรุณาใช้ตัวเลขอื่น',packages_unavailable:'บันทึกแล้ว แต่ราคายังไม่ขึ้นหน้าสมัคร กรุณากดเปลี่ยนราคาเดิมอีกครั้ง',package_price_not_saved:'บันทึกแล้ว แต่ราคายังไม่ขึ้นหน้าสมัคร กรุณากดเปลี่ยนราคาเดิมอีกครั้ง',package_row_unclear:'ข้อมูลแพ็กเกจใน Airtable ไม่ชัดเจน ราคายังไม่ขึ้นหน้าสมัคร',promotion_overlaps:'มีโปรของรายการนี้ในช่วงวันเดียวกันอยู่แล้ว',promotions_changed_reload:'มีคนแก้ข้อมูลไปก่อนหน้านี้ โหลดข้อมูลใหม่ให้แล้ว กรุณาตรวจและกดอีกครั้ง',first_day_too_early:'วันแรกต้องเป็นพรุ่งนี้หรือหลังจากนั้น',last_day_before_first:'วันสุดท้ายต้องไม่ก่อนวันแรก และต้องไม่ผ่านไปแล้ว',period_too_long:'ตั้งโปรได้ครั้งละไม่เกิน 400 วัน',bonus_invalid:'จำนวนวันเพิ่มไม่ถูกต้อง (วันไม่เกิน 365 เดือนไม่เกิน 12)',name_invalid:'กรุณาใส่ชื่อโปร ไม่เกิน 80 ตัวอักษร',date_invalid:'กรุณาเลือกวันที่',owner_required:'บัญชีนี้ดูได้อย่างเดียว',promotion_already_ended:'โปรนี้จบแล้ว',promotion_already_started:'โปรนี้เริ่มแล้ว ลบไม่ได้ ให้กดจบสิ้นวันนี้แทน',member_lookup_invalid:'กรุณาใส่รหัสสมาชิกหรือ LINE User ID ให้ถูกต้อง',member_not_found:'ไม่พบสมาชิก',member_lookup_ambiguous:'พบสมาชิกมากกว่าหนึ่งรายการ',member_identity_incomplete:'สมาชิกไม่มี member_id หรือ LINE ID',membership_history_not_found:'ไม่พบประวัติสิทธิ์สมาชิก',membership_not_expired_over_90_days:'สมาชิกยังไม่หมดอายุเกิน 90 วัน',member_package_not_supported:'แพ็กเกจเดิมของสมาชิกนี้ไม่อยู่ในรายการที่ออกลิงก์ได้',member_package_mismatch:'แพ็กเกจไม่ตรงกับสิทธิ์เดิมของสมาชิก',protected_member_review_only:'สมาชิก VIP/Black Card ต้องตรวจแยก',member_blocked:'สมาชิกถูกระงับหรือยกเลิก',renewal_payment_link_failed:'สร้างลิงก์ชำระไม่สำเร็จ',renewal_member_unavailable:'อ่านข้อมูลสมาชิกไม่สำเร็จ',package_invalid:'กรุณาเลือกแพ็กเกจ'};
+const errors={price_invalid:'ราคาต้องเป็นจำนวนเต็ม 100 ถึง 50,000 บาท',price_unchanged:'ราคานี้ใช้อยู่แล้ว',price_means_another_package:'ราคานี้ใช้กับแพ็กเกจหรือรายการอื่นอยู่ ระบบจะแยกสลิปไม่ออก กรุณาใช้ตัวเลขอื่น',packages_unavailable:'บันทึกแล้ว แต่ราคายังไม่ขึ้นหน้าสมัคร กรุณากดเปลี่ยนราคาเดิมอีกครั้ง',package_price_not_saved:'บันทึกแล้ว แต่ราคายังไม่ขึ้นหน้าสมัคร กรุณากดเปลี่ยนราคาเดิมอีกครั้ง',package_row_unclear:'ข้อมูลแพ็กเกจใน Airtable ไม่ชัดเจน ราคายังไม่ขึ้นหน้าสมัคร',promotion_overlaps:'มีโปรของรายการนี้ในช่วงวันเดียวกันอยู่แล้ว',promotions_changed_reload:'มีคนแก้ข้อมูลไปก่อนหน้านี้ โหลดข้อมูลใหม่ให้แล้ว กรุณาตรวจและกดอีกครั้ง',first_day_too_early:'วันแรกต้องเป็นพรุ่งนี้หรือหลังจากนั้น',last_day_before_first:'วันสุดท้ายต้องไม่ก่อนวันแรก และต้องไม่ผ่านไปแล้ว',period_too_long:'ตั้งโปรได้ครั้งละไม่เกิน 400 วัน',bonus_invalid:'จำนวนวันเพิ่มไม่ถูกต้อง (วันไม่เกิน 365 เดือนไม่เกิน 12)',name_invalid:'กรุณาใส่ชื่อโปร ไม่เกิน 80 ตัวอักษร',date_invalid:'กรุณาเลือกวันที่',owner_required:'บัญชีนี้ดูได้อย่างเดียว',promotion_already_ended:'โปรนี้จบแล้ว',promotion_already_started:'โปรนี้เริ่มแล้ว ลบไม่ได้ ให้กดจบสิ้นวันนี้แทน',member_lookup_invalid:'กรุณาใส่รหัสสมาชิกหรือ LINE User ID ให้ถูกต้อง',member_not_found:'ไม่พบสมาชิก',member_lookup_ambiguous:'พบสมาชิกมากกว่าหนึ่งรายการ',member_identity_incomplete:'สมาชิกไม่มี member_id หรือ LINE ID',membership_history_not_found:'ไม่พบประวัติสิทธิ์สมาชิก',membership_not_expired_over_90_days:'สมาชิกยังไม่หมดอายุเกิน 90 วัน',member_package_not_supported:'แพ็กเกจเดิมของสมาชิกนี้ไม่อยู่ในรายการที่ออกลิงก์ได้',member_package_mismatch:'แพ็กเกจไม่ตรงกับสิทธิ์เดิมของสมาชิก',protected_member_review_only:'สมาชิก VIP/Black Card ต้องตรวจแยก',member_blocked:'สมาชิกถูกระงับหรือยกเลิก',renewal_slip_waiting:'ลูกค้าส่งสลิปของลิงก์เดิมแล้ว กรุณาตรวจสลิปนั้นก่อนออกลิงก์ใหม่',renewal_payment_link_failed:'สร้างลิงก์ชำระไม่สำเร็จ',renewal_member_unavailable:'อ่านข้อมูลสมาชิกไม่สำเร็จ',package_invalid:'กรุณาเลือกแพ็กเกจ'};
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n};
 const day=(v,options)=>new Intl.DateTimeFormat('th-TH',{timeZone:'Asia/Bangkok',day:'numeric',month:'short',year:'numeric',...options}).format(new Date(v));
 const last=v=>day(Date.parse(v)-1),iso=v=>new Date((typeof v==='number'?v:Date.parse(v))+25200000).toISOString().slice(0,10);

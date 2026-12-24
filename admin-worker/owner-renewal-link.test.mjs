@@ -12,7 +12,7 @@ function bucket() {
     put: async (_key, text, { onlyIf }) => (onlyIf.etagMatches ? object?.etag === onlyIf.etagMatches : !object) ? (object = { text, etag: "e" + (++version) }) : null };
 }
 function airtable({ member = { member_id: "mem_1", line_id: LINE, "Membership Tier": "Standard", "Membership Status": "Active" },
-  expiry = "2026-08-01T00:00:00.000Z", packageCode = "standard" } = {}) {
+  expiry = "2026-08-01T00:00:00.000Z", packageCode = "standard", rights = {}, more = [], proofs = [] } = {}) {
   const sessions = [];
   const table = { sessions, async fetch(request) {
     const url = new URL(request.url), paths = url.pathname.split("/").filter(Boolean), recordId = paths[3];
@@ -31,7 +31,8 @@ function airtable({ member = { member_id: "mem_1", line_id: LINE, "Membership Ti
       return Response.json({ records: [{ id: code, fields: { code, price: code === "premium" ? 2999 : 1199, renew_price: code === "premium" ? 2500 : 1000 } }] });
     }
     if (tableId === MEMBERS) return Response.json({ records: member ? [{ id: "recMember", fields: member }] : [] });
-    if (tableId === ENTITLEMENTS) return Response.json({ records: expiry ? [{ id: "recEnt", fields: { member_id: "mem_1", line_user_id: LINE, package_code: packageCode, expire_at: expiry } }] : [] });
+    if (tableId === ENTITLEMENTS) return Response.json({ records: expiry ? [{ id: "recEnt", fields: { member_id: "mem_1", line_user_id: LINE, package_code: packageCode, expire_at: expiry, ...rights } }, ...more.map((fields, i) => ({ id: "recMore" + i, fields }))] : [] });
+    if (tableId === "tblfJfM4Sqag9zrLi") return Response.json({ records: proofs.filter(row => (url.searchParams.get("filterByFormula") || "").includes(row.payment_ref)).map(fields => ({ id: "recProof", fields })) });
     return Response.json({ records: [] });
   } };
   return table;
@@ -124,6 +125,25 @@ test("only the owner, and only for an expired member on their own package", asyn
   assert.equal((await issue(env, 0, {}, { id: "a", role: "admin" })).status, 403);
   assert.equal(env.calls.length, 0);
   assert.equal(env.AIRTABLE_HTTP.sessions.length, 0);
+});
+
+test("no link for rights that approval would refuse after taking the money", async () => {
+  for (const [options, error] of [[{ rights: { access_status: "revoked" } }, "member_blocked"], [{ rights: { member_lifecycle_status: "Suspended" } }, "member_blocked"],
+    [{ more: [{ member_id: "mem_1", access_status: "blocked" }] }, "member_blocked"], [{ more: [{ member_id: "mem_1", package_code: "svip" }] }, "protected_member_review_only"]]) {
+    const env = store(options), response = await issue(env, 0);
+    assert.deepEqual([response.status, (await response.json()).error], [409, error], JSON.stringify(options));
+    assert.equal(env.calls.length + env.AIRTABLE_HTTP.sessions.length, 0);
+  }
+});
+
+test("a link with a slip waiting is not replaced; after that slip is rejected it can be", async () => {
+  const proof = { payment_ref: "pay_0001", status: "pending" }, env = store({ proofs: [proof] });
+  const first = await (await issue(env, 0)).json();
+  const response = await issue(env, first.revision, { amount_thb: 1000 });
+  assert.deepEqual([response.status, (await response.json()).error], [409, "renewal_slip_waiting"]);
+  assert.equal(env.calls.length, 1);
+  proof.status = "rejected";
+  assert.equal((await issue(env, first.revision, { amount_thb: 1000 })).status, 200);
 });
 
 test("an admin can read the page but never sees a personal payment link", async () => {

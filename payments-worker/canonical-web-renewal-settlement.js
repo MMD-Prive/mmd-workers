@@ -201,11 +201,13 @@ async function materializeRenewal(env, input) {
   if (!approval && !timing.active && !timing.expired_within_90_days) return entitlementReview("renewal_expired_over_90_days_review_required");
   if (!approval && !acceptedPrices(await paymentPrices(env), "renewal", input.snapshot.package_code).has(input.snapshot.amount_thb)) return entitlementReview("renewal_price_policy_review_required");
   const startAt = timing.start_at;
-  const renewalYears = privateRenewalBaseYears(input.snapshot.package_code);
+  // An owner link at the signup price sells the signup term, without a bonus.
+  const signupTerms = Boolean(approval) && acceptedPrices(await paymentPrices(env), "signup", input.snapshot.package_code).has(input.snapshot.amount_thb);
+  const renewalYears = signupTerms ? packagePolicy.years : privateRenewalBaseYears(input.snapshot.package_code);
   if (!renewalYears) return entitlementReview("membership_package_term_review_required");
   const baseExpireAt = addBangkokCalendarYears(new Date(startAt), renewalYears);
   const { promotion, withheld } = careBackPromotion({promotions:await paymentPromotions(env),package_code:input.snapshot.package_code,paid_at:input.paid_at,action:"renewal",existing_member:true,prior_expire_at:priorExpiry},
-    { rows, date_joined: member.fields?.["Date Joined"] });
+    { signup_terms: signupTerms, rows, date_joined: member.fields?.["Date Joined"] });
   const expireAt = (applyMembershipPromotion(baseExpireAt, promotion, {start_at:startAt}) || baseExpireAt)?.toISOString() || "";
   if (!expireAt) return entitlementReview("membership_term_invalid");
   const baseRule = `${renewalYears}_year${renewalYears === 1 ? "" : "s"}_from_${timing.active ? "current_expiry" : "verified_payment"}`;

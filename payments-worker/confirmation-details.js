@@ -2,7 +2,8 @@ import { customerChoiceTerms } from "./customer-choice-terms.js";
 import { CURATED_DEPOSIT_POLICY, readCuratedPaymentTerms, hasFinishedCuratedWork } from "../shared/curated-payment-terms.mjs";
 import { privateThirtyPercentDeposit } from "../shared/sigil-deposit-start.mjs";
 import { acceptedPrices } from "../shared/membership-promotions.mjs";
-import { paymentPrices } from "./membership-promotions-read.js";
+import { paymentPrices, paymentRenewalApproval } from "./membership-promotions-read.js";
+import { ownerRenewalApprovalId } from "../shared/owner-renewal-approval.mjs";
 import { getPublicMembershipPackage } from "../shared/payment-intelligence.mjs";
 import { hasLegacyLiffSignupRenewalAmount, isLiffSignupSessionId, isPrivateLiffSignupPayment } from "../shared/private-liff-signup-payment.mjs";
 import { verifyConfirmToken } from "./index.js";
@@ -436,7 +437,8 @@ async function membershipOrderDetails(env, claims) {
   const sid = claims.session_id;
   const publicOrder = /^publicmem_(mmd_member|elite)_[a-f0-9]{24}$/.exec(sid);
   const renewal = /^liffrenew_(standard|premium)_[a-f0-9]{24}$/.exec(sid)?.[1];
-  if (!publicOrder && !renewal && !isLiffSignupSessionId(sid)) return null;
+  const ownerRenewal = ownerRenewalApprovalId(sid);
+  if (!publicOrder && !renewal && !ownerRenewal && !isLiffSignupSessionId(sid)) return null;
   if (claims.payment_ref !== await stablePaymentRef(sid, "membership")) return null;
   const order = await findPayment(env, claims.payment_ref, sid);
   if (!order) return null;
@@ -454,6 +456,11 @@ async function membershipOrderDetails(env, claims) {
     const rule = /^source=line_liff;intent=renew;requested_stage=renewal;renewal_price_rule=([a-z0-9_]+)(?:;|$)/.exec(notes)?.[1];
     if (renewal !== packageCode || !rule) return null;
     expected = acceptedPrices(await paymentPrices(env), rule === `signup_terms_${renewal}` ? "signup" : "renewal", packageCode);
+  } else if (ownerRenewal) {
+    // The owner's link shows a way to pay only while its approval is current.
+    const approval = await paymentRenewalApproval(env, { sessionId: sid, packageCode });
+    if (!packageCode || !approval) throw httpError(409, "owner_renewal_approval_required");
+    expected = new Set([approval.amount_thb]);
   } else {
     if (!isPrivateLiffSignupPayment({sessionId: sid, stage, packageCode, notes})) return null;
     expected = acceptedPrices(await paymentPrices(env), "signup", packageCode);

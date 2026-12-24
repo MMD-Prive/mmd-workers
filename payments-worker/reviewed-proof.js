@@ -361,15 +361,17 @@ async function materializeRecoveredMembership(env, input) {
   if (!catalog || catalog.is_active === false || catalog.require_approval === true || Number(catalog.duration_days)!==MEMBERSHIP_YEARS[input.package_code]*365) throw httpError(409,"recovery_package_term_review_required");
   if (!approval && !acceptedPrices(await paymentPrices(env), "renewal", input.package_code).has(input.amount_thb)) throw httpError(409,"recovery_renewal_price_policy_required");
   const startAt = new Date(timing.start_at);
-  const renewalYears = privateRenewalBaseYears(input.package_code);
+  // An owner link at the signup price sells the signup term, without a bonus.
+  const signupTerms = Boolean(approval) && acceptedPrices(await paymentPrices(env), "signup", input.package_code).has(input.amount_thb);
+  const renewalYears = signupTerms ? MEMBERSHIP_YEARS[input.package_code] : privateRenewalBaseYears(input.package_code);
   const membershipTerm = renewalYears ? {
     expire_at: addBangkokCalendarYears(new Date(startAt), renewalYears),
-    membership_term: `${renewalYears}_year`,
-    membership_expiry_rule: `${renewalYears}_year_from_${timing.active ? "current_expiry" : "verified_payment"}`,
+    membership_term: renewalYears === 2 ? "2_years" : "1_year",
+    membership_expiry_rule: `${renewalYears === 2 ? "2_years" : "1_year"}_from_${timing.active ? "current_expiry" : "verified_payment"}`,
   } : null;
   if (!membershipTerm) throw httpError(409, "recovery_membership_term_invalid");
   const { promotion, withheld } = careBackPromotion({ promotions: await paymentPromotions(env), package_code: input.package_code, paid_at: paidAt.toISOString(), action: "renewal", existing_member:true, prior_expire_at:expiries[0].toISOString() },
-    { rows: own, date_joined: input.date_joined });
+    { signup_terms: signupTerms, rows: own, date_joined: input.date_joined });
   const promotedExpireAt = applyMembershipPromotion(membershipTerm.expire_at, promotion, {start_at:startAt.toISOString()});
   const expireAt = promotedExpireAt || membershipTerm.expire_at;
   const membershipExpiryRule = promotion?.total_years === 2
