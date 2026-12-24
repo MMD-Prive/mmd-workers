@@ -429,3 +429,25 @@ test("recovery of an owner link at the Premium signup price buys two years witho
   assert.equal(response.status, 200, JSON.stringify(result));
   assert.deepEqual([result.membership_expire_at.slice(0, 10), result.membership_term, result.membership_promotion ?? null], ["2028-12-24", "2_years", null]);
 });
+
+test("a recovered renewal can be looked at without writes and takes the corrected last day", async () => {
+  const h = harness();
+  const ask = async extra => {
+    const base = request(), body = { ...await base.json(), ...extra };
+    let settled = 0;
+    const response = await handleReviewedProof(new Request(base.url, { method: "POST", headers: base.headers, body: JSON.stringify(body) }), h.env, null,
+      async () => { settled++; return Response.json({ ok: true, payment_ref: PAYMENT_REF, payment_stage: "membership" }); });
+    return { status: response.status, body: await response.json(), settled };
+  };
+  const seen = await ask({ membership_preview: true });
+  assert.equal(seen.status, 200, JSON.stringify(seen.body));
+  assert.equal(seen.body.membership.ready, true, JSON.stringify(seen.body));
+  assert.deepEqual([seen.settled, h.writes.length], [0, 0]);
+  const calculated = seen.body.membership.last_day;
+  assert.equal((await ask({ membership_last_day: "2020-01-01" })).settled, 0);
+  const day = `${Number(calculated.slice(0, 4)) + 1}-01-15`, done = await ask({ membership_last_day: day });
+  assert.deepEqual([done.status, done.settled], [200, 1], JSON.stringify(done.body));
+  const grant = h.tables["tblNImdF9PKAxhXGi"].find(row => row.fields.payment_ref === PAYMENT_REF);
+  assert.equal(grant.fields.expire_at, day + "T16:59:59.999Z");
+  assert.match(grant.fields.notes, new RegExp("last_day_set_by_reviewer; calculated=" + calculated));
+});

@@ -29,8 +29,8 @@ function fixture() {
       const records=({Proofs:[proof],Sessions:[job],Payments:orders,Clients:[{id:'recClient',fields:{mmd_client_name:'Synthetic customer'}}],Audit:audit})[table]||[];
       return Response.json({records});
     }},PAYMENTS_WORKER:{async fetch(req){payments.push(await req.json());return Response.json({ok:true})}}};
-  const call=async(action="owner_preview",snapshot,role="owner")=>{
-    const body={action,proof_id:proof.fields.proof_id,selection:proof.fields.payment_ref?null:{payment_stage:"deposit",session_id:job.fields.session_id},snapshot};
+  const call=async(action="owner_preview",snapshot,role="owner",extra={})=>{
+    const body={action,proof_id:proof.fields.proof_id,selection:proof.fields.payment_ref?null:{payment_stage:"deposit",session_id:job.fields.session_id},snapshot,...extra};
     const res=await handlePaymentReviewRequest(new Request("https://example.invalid/v1/admin/payments/review",
       {method:"POST",body:JSON.stringify(body)}),env,{role,id:"fixture"});
     return res.json();

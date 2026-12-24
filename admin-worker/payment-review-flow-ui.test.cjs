@@ -15,7 +15,9 @@ function setup(options={}) {
   const calls=[];
   const dom=new JSDOM(html,{url:'https://example.test/internal/admin/payments',runScripts:'dangerously',beforeParse(w){
     w.matchMedia=()=>({matches:options.mobile===true});w.HTMLElement.prototype.scrollIntoView=function(){};
-    w.fetch=async(url,opts={})=>{calls.push({url,opts});if(options.fetch){const override=await options.fetch(url,opts);if(override)return override;}
+    w.fetch=async(url,opts={})=>{calls.push({url,opts});
+      if(opts.method==='POST'&&JSON.parse(opts.body).action==='membership_preview'){const term=options.term?await options.term(JSON.parse(opts.body)):{ok:true,membership:{ready:true,stops:false,package_code:'standard',start_day:'2026-01-02',last_day:'2027-01-01'}};return{ok:term.ok,status:term.ok?200:409,json:async()=>term};}
+      if(options.fetch){const override=await options.fetch(url,opts);if(override)return override;}
       const data=url.includes('view=confirmation')?confirmation:url.includes('view=recent_jobs')?{ok:true,items:[],jobs:options.jobs||[job,waiting]}:url.includes('proof_id=')?{ok:true,items:options.exact??[proof]}:{ok:true,items:options.items??[proof]};
       return {ok:true,status:200,json:async()=>data};
     };
@@ -190,7 +192,7 @@ test('unlinked slip: รับยอดเม็ม needs a member email and pac
  const posts=[];const h=setup({items:[unlinked],exact:[unlinked],fetch:async(_url,opts)=>{if(opts.method==='POST'){posts.push(JSON.parse(opts.body));return{ok:false,status:409,json:async()=>({ok:false,error:'operator_context_member_not_found'})}}}});
  try{await openUnlinked(h);pick(h,'[data-pf-own-kind][value="membership"]');assert.equal(h.q('[data-pf-own-member]').hidden,false);assert.equal(h.q('[data-pf-own-service]').hidden,true);
  pick(h,'[data-pf-own-email]','not-an-email','input');pick(h,'[data-pf-own-package]','mmd_member');assert.equal(h.q('[data-pf-match]').disabled,true,'invalid email');
- pick(h,'[data-pf-own-email]','Member@Example.com','input');h.q('[data-pf-match]').click();h.q('[data-pf-bank]').click();assert.equal(h.q('[data-pf-approve]').disabled,false);
+ pick(h,'[data-pf-own-email]','Member@Example.com','input');h.q('[data-pf-own-email]').dispatchEvent(new h.dom.window.Event('change',{bubbles:true}));await tick();await tick();h.q('[data-pf-match]').click();h.q('[data-pf-bank]').click();assert.equal(h.q('[data-pf-approve]').disabled,false);
  h.q('[data-pf-approve]').click();await tick();await tick();
  assert.equal(posts.length,1);assert.equal(posts[0].payment_stage,'membership');assert.equal(posts[0].member_email,'member@example.com');assert.equal(posts[0].package_code,'mmd_member');assert.equal(posts[0].session_id,undefined);
  assert.match(h.q('[data-pf-message]').textContent,/ไม่พบสมาชิก/);assert.equal(h.q('[data-pf-receipt]').hidden,true,'Worker rejection never shows a paid receipt');
@@ -237,4 +239,28 @@ test('the page shows the deposit standard of the job, not a fixed 30 percent',as
  const h=setup({items:[low],jobs:[underDepositJob],exact:[low]});
  try{await tick();await tick();await h.open();h.image();const seen=h.q('[data-pf-review]').textContent;assert.match(seen,/ต่ำกว่า 20%/);assert.doesNotMatch(seen,/30%/);
  }finally{h.dom.window.close()}
+});
+
+test('a membership shows the level and last day before approval, and a corrected day is what gets sent', async()=>{
+ const member={...proof,payment_stage:'membership',session_id:'',paid_at:'2026-01-02T03:04:00Z'},sent=[];
+ const h=setup({jobs:[],items:[member],exact:[member],fetch:async(_url,opts)=>{if(opts.method==='POST'){sent.push(JSON.parse(opts.body));return{ok:true,status:200,json:async()=>({ok:true,money_truth_changed:true})}}}});
+ try{await tick();await tick();await h.open();await tick();h.image();assert.match(h.q('[data-pf-term]').textContent,/Standard/);const input=h.q('[data-pf-term-day]');assert.equal(input.value,'2027-01-01');
+ h.q('[data-pf-match]').click();h.q('[data-pf-bank]').click();const type=v=>{input.value=v;input.dispatchEvent(new h.dom.window.Event('input',{bubbles:true}))};
+ type('');assert.equal(h.q('[data-pf-approve]').disabled,true,'no day, no approval');type('2027-03-05');assert.match(h.q('[data-pf-term-note]').textContent,/แก้จากที่ระบบคิดให้/);
+ h.q('[data-pf-approve]').click();await tick();await tick();assert.deepEqual([sent[0].decision,sent[0].membership_last_day,sent[0].membership_package_code],['approve','2027-03-05','standard']);
+ }finally{h.dom.window.close()}
+});
+
+test('a membership the system cannot grant needs a tick to take the money only; a refused one cannot be approved', async()=>{
+ const member={...proof,payment_stage:'membership',session_id:'',paid_at:'2026-01-02T03:04:00Z'};
+ for(const stops of [false,true]){const sent=[];
+ const h=setup({jobs:[],items:[member],exact:[member],term:()=>({ok:true,membership:{ready:false,stops,reason:'renewal_history_not_found',package_code:'premium'}}),fetch:async(_url,opts)=>{if(opts.method==='POST'){sent.push(JSON.parse(opts.body));return{ok:true,status:200,json:async()=>({ok:true,money_truth_changed:true})}}}});
+ try{await tick();await tick();await h.open();await tick();h.image();h.q('[data-pf-match]').click();h.q('[data-pf-bank]').click();assert.equal(h.q('[data-pf-approve]').disabled,true);assert.match(h.q('[data-pf-term]').textContent,/ไม่พบประวัติ/);
+ if(stops){assert.equal(h.q('[data-pf-term-none]'),null);continue}
+ h.q('[data-pf-term-none]').click();h.q('[data-pf-approve]').click();await tick();await tick();assert.equal(sent[0].membership_no_rights_checked,true);assert.equal(sent[0].membership_last_day,undefined);
+ }finally{h.dom.window.close()}}
+});
+
+test('a service payment never asks for a membership day', async()=>{
+ const h=setup();try{await tick();await tick();await h.open();await tick();assert.equal(h.q('[data-pf-term]').hidden,true);assert.ok(!h.calls.some(c=>c.opts.method==='POST'));}finally{h.dom.window.close()}
 });

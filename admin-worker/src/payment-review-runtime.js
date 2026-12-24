@@ -26,6 +26,7 @@ import { notifyMembershipApproved } from "./membership-line-notice.js";
 import { exactRows, enrichPaymentReviewContext } from "./payment-review-display-context.js";
 import { matchBankCredit } from "./bank-credit-receipt.js";
 import { splitTransfer } from "./payment-transfer-split.js";
+import { previewTerm, reviewedTerm } from "./membership-review-term.js";
 import { awaitsBill, liffMembershipBills } from "./liff-membership-bill.js";
 import { discoveryTables, enrichDiscoveryNames, recentPaymentJobs } from "./payment-review-discovery.js";
 import { paymentConfirmationFollowthrough } from "./payment-confirmation-followthrough.js";
@@ -467,7 +468,7 @@ async function onlyWaitingCopies(env, proof, check) {
 // A lost response is not evidence that settlement failed. Never expire or
 // release an uncertain operation automatically. Audit replay runs first.
 // Payments stopped before writing anything and asked for one more check, so the reservation is undone.
-const PAYMENT_CHECKS = new Set(["line_binding_known_customer_review_required", "membership_price_ended_review_required", "payment_proof_datetime_missing", "protected_membership_manual_review_required"]);
+const PAYMENT_CHECKS = new Set(["membership_last_day_confirmation_required", "membership_rights_not_ready", "membership_rights_already_granted", "membership_last_day_before_start", "membership_last_day_out_of_range", "line_binding_known_customer_review_required", "membership_price_ended_review_required", "payment_proof_datetime_missing", "protected_membership_manual_review_required"]);
 async function releaseOwnerReceipt(env, keys, snapshot) {
   for (const key of keys) {
     const held = await env.LINE_SLIP_EVIDENCE.get(key).catch(() => null);
@@ -561,6 +562,15 @@ async function commitReview(request, env, actor, bankCredit = null) {
   }));
   if (body.action === "correct_evidence") return json(await saveEvidenceCorrection(request, env, actor, body));
   if (body.action === "extract_evidence") return json(await previewSlipExtraction(env, actor, body));
+  if (body.action === "membership_preview") {
+    if (!RECOVERY_APPROVER_ROLES.has(actor.role)) throw httpError(403, "owner_or_admin_required");
+    const proof = await requireReceiptProof(env, safeText(body.proof_id, 120));
+    const row = proof && safeQueueItem(proof);
+    if (!row) throw httpError(404, "payment_proof_not_found");
+    const approval = await buildApprovalContext(env, proof, row, actor, parseOperatorPaymentContext(body));
+    return json({ ok: true, proof_id: row.proof_id, money_truth_changed: false,
+      membership: await previewTerm(input => sendReviewedProofToPayments(env, { ...input, proof_id: row.proof_id, evidence_record_id: proof.id }), approval) });
+  }
   if (body.action === "retry_confirmation") return json(await followthrough(env, body, { retry: true, actor }));
   if (body.action === "resolve_customer_change") return json(await resolveCustomerChange(env, body, changeDependencies(env, actor)));
 
@@ -572,8 +582,9 @@ async function commitReview(request, env, actor, bankCredit = null) {
       const proof = await requireReceiptProof(env, body.proof_id);
       const row = proof && safeQueueItem(proof);
       if (!row) throw httpError(409, "owner_context_incomplete");
-      const {summary} = await ownerReviewPlan(env, actor, proof, row, body.selection);
-      return json({ok:true, summary, money_truth_changed:false});
+      const {summary, approval} = await ownerReviewPlan(env, actor, proof, row, body.selection);
+      const membership = await previewTerm(input => sendReviewedProofToPayments(env, { ...input, proof_id: body.proof_id, evidence_record_id: proof.id }), approval);
+      return json({ok:true, summary: membership ? {...summary, membership} : summary, money_truth_changed:false});
     }
     if (typeof body.snapshot !== "string" || !/^[a-f0-9]{64}$/.test(body.snapshot)) throw httpError(400, "owner_snapshot_required");
   }
@@ -602,7 +613,7 @@ async function commitReview(request, env, actor, bankCredit = null) {
       && previous.membership_write_through?.status === "failed") {
       const proof = await requireReceiptProof(env, proofId);
       const approval = await buildApprovalContext(env, proof, safeQueueItem(proof), actor, {}, { rightsRetry: true });
-      const response = await sendReviewedProofToPayments(env, { ...approval, known_customer_checked: true, ended_price_checked: true,
+      const response = await sendReviewedProofToPayments(env, { ...approval, known_customer_checked: true, ended_price_checked: true, ...(previous.membership_last_day ? { membership_last_day: previous.membership_last_day } : {}),
         proof_id: proofId, evidence_record_id: proof.id, review_reason: "Retry membership rights for a recorded payment", review_actor: actor.id });
       const result = await response.json().catch(() => ({}));
       if (response.ok && result?.ok === true) Object.assign(previous, { rights_retried: true, entitlement_materialized: result.entitlement_materialized === true,
@@ -643,12 +654,14 @@ async function commitReview(request, env, actor, bankCredit = null) {
     });
   }
 
-  let approval;
+  let approval, term = {};
   let repeatedSlipChecked = false, reserved = [];
   if (quick) {
     const plan = await ownerReviewPlan(env, actor, proof, item, body.selection);
     if (plan.summary.snapshot !== body.snapshot) throw httpError(409, "owner_snapshot_changed");
     approval = plan.approval;
+    // A bank credit has no person at the screen, so it keeps the calculated day.
+    if (!bankCredit) term = reviewedTerm(body, approval);
     reserved = await reserveOwnerReceipt(env, proof, approval, body.snapshot);
     if (plan.binding) {
       await bindProofSession({proof_id:proofId, session_id:approval.session_id, payment_stage:approval.payment_stage,
@@ -657,6 +670,7 @@ async function commitReview(request, env, actor, bankCredit = null) {
     }
   } else {
     approval = await buildApprovalContext(env, proof, item, actor, operatorContext);
+    term = reviewedTerm(body, approval);
     // The one-tap owner path refuses every possible repeat in ownerReviewPlan.
     repeatedSlipChecked = body.repeated_slip_checked === true;
     if (!repeatedSlipChecked && await slipUsedForAnotherPayment(env, proof, approval.payment_ref)) {
@@ -684,6 +698,7 @@ async function commitReview(request, env, actor, bankCredit = null) {
     ...approval,
     ...(knownCustomerChecked ? { known_customer_checked: true } : {}),
     ...(endedPriceChecked ? { ended_price_checked: true } : {}),
+    ...term,
     proof_id: proofId,
     evidence_record_id: proof.id,
     review_reason: reason,
@@ -701,7 +716,7 @@ async function commitReview(request, env, actor, bankCredit = null) {
     proof_id: proofId,
     proof_record_id: proof.id,
     idempotency_key: idempotencyKey,
-    reason: [reason, knownCustomerChecked && "known_customer_checked", endedPriceChecked && "ended_price_checked", repeatedSlipChecked && "repeated_slip_checked"].filter(Boolean).join(" · "),
+    reason: [reason, knownCustomerChecked && "known_customer_checked", endedPriceChecked && "ended_price_checked", repeatedSlipChecked && "repeated_slip_checked", term.membership_last_day && `membership_last_day=${term.membership_last_day}`, term.membership_no_rights_checked && "membership_no_rights_checked"].filter(Boolean).join(" · "),
     result: "success",
     authority: "payments-worker",
     payment_ref: approval.payment_ref,
@@ -712,6 +727,7 @@ async function commitReview(request, env, actor, bankCredit = null) {
     renewal_session_id: approval.renewal_session_id,
     operator_context: approval.operator_context || null,
     membership_write_through: safeMembershipWriteThrough(payload.membership_write_through),
+    membership_last_day: term.membership_last_day,
     manual_membership_review_required: payload.manual_membership_review_required === true,
     deposit_review: approval.deposit_review,
   }).then((value) => ({ ...value, ok: true })).catch((error) => ({
@@ -720,7 +736,8 @@ async function commitReview(request, env, actor, bankCredit = null) {
     error: safeCode(error?.message || error || "payment_review_audit_write_failed"),
   }));
 
-  const careBack = await dispatchCareBackRenewal(env.PREMIUM90_RENEWALS, approval, payload, audit);
+  // A day the reviewer set is final; the calculated one may still receive its scheduled bonus.
+  const careBack = payload.membership_write_through?.calculated_expire_at ? {} : await dispatchCareBackRenewal(env.PREMIUM90_RENEWALS, approval, payload, audit);
   let jobLinkDispatch = { status: "not_applicable", dispatched: false };
   try {
     jobLinkDispatch = await dispatchApprovedJobLinks(env, {
@@ -1332,6 +1349,7 @@ async function findReviewAudit(env, idempotencyKey) {
     payment_ref: safeText(after.payment_ref || parseJson(fields["Before JSON"]).payment_ref, 180),
     session_id: safeText(after.session_id, 180),
     membership_write_through: safeMembershipWriteThrough(after.membership_write_through),
+    membership_last_day: safeText(after.membership_last_day, 10) || undefined,
     manual_membership_review_required: after.manual_membership_review_required === true,
     money_truth_changed: after.money_truth_changed === true,
     deposit_review: after.deposit_review && typeof after.deposit_review === "object" ? after.deposit_review : null,
@@ -1365,6 +1383,7 @@ async function writeAudit(env, input) {
       payment_ref: input.payment_ref || null,
       payment_stage: input.payment_stage || null,
       membership_write_through: input.membership_write_through || null,
+      ...(input.membership_last_day ? { membership_last_day: input.membership_last_day } : {}),
       manual_membership_review_required: input.manual_membership_review_required === true,
       deposit_review: input.deposit_review || null,
       money_truth_changed: input.decision === "approve" && input.authority === "payments-worker",
@@ -1593,6 +1612,7 @@ function safeMembershipWriteThrough(value) {
     current_expire_at: isoOrText(value.current_expire_at) || null,
     start_at: isoOrText(value.start_at) || null,
     expire_at: isoOrText(value.expire_at) || null,
+    ...(value.calculated_expire_at ? { calculated_expire_at: isoOrText(value.calculated_expire_at) } : {}),
     membership_term: safeCode(value.membership_term),
     membership_expiry_rule: safeCode(value.membership_expiry_rule),
     confidence: confidenceOrNull(value.confidence),
