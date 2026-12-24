@@ -29,6 +29,7 @@ const PAYMENT_FIELDS = Object.freeze({
 });
 
 const FINAL_WAITING_STATES = new Set(["arrived", "met_customer", "final_payment_pending"]);
+const BEFORE_ARRIVAL_STATES = new Set(["pending_confirmation", "offered", "confirmed", "preparing", "en_route", "nearby"]);
 
 export function isFinalPaymentFlowRequest(path, method) {
   const normalized = normalizePath(path);
@@ -288,6 +289,10 @@ export async function promoteFinalPaymentLifecycle(env, sessionId) {
   if (readCuratedPaymentTerms(sessionFields)?.balance_due_when === "after_work" && hasFinishedCuratedWork(sessionFields, env)) {
     // Verification belongs to Payments. A payment after the job cannot rewind the work lifecycle.
     return { ok: true, session_id: sessionId, state: current, session_updated: false, job_updated: false };
+  }
+  if (BEFORE_ARRIVAL_STATES.has(current)) {
+    // Paid early: the money is recorded, and the job still has to go through travel and meeting.
+    return { ok: true, session_id: sessionId, state: current, session_updated: false, job_updated: false, waiting_for_arrival: true };
   }
   if (current && current !== "final_payment_confirmed" && !FINAL_WAITING_STATES.has(current)) {
     throw httpError(409, "final_payment_lifecycle_conflict");
