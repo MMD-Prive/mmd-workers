@@ -303,11 +303,13 @@ test("follow-up needs delivered, unexpired state; failed sends do not open intak
   });
 });
 
-test("payment/approval topics hand off; CARE BACK copy stops at Bangkok month end", () => {
+test("payment/approval topics hand off; CARE BACK copy follows the campaign window", () => {
   const now = Date.parse("2026-10-29T12:00:00+07:00");
   const first = resolveLineIntakeReply(textEvent("package"), {}, catalog(), now);
   assert.match(first.text, /CARE BACK ถึง 31 ต.ค. 2569/);
-  assert.doesNotMatch(resolveLineIntakeReply(textEvent("package"), {}, catalog(), Date.parse("2026-11-01T00:00:00+07:00")).text, /CARE BACK|10%/);
+  assert.match(resolveLineIntakeReply(textEvent("package"), {}, catalog(), Date.parse("2026-11-01T00:00:00+07:00")).text, /CARE BACK ถึง 31 ธ.ค. 2569/);
+  assert.match(resolveLineIntakeReply(textEvent("package"), {}, catalog(), Date.parse("2026-12-24T12:00:00+07:00")).text, /X'MAS.*180 วัน/);
+  assert.doesNotMatch(resolveLineIntakeReply(textEvent("package"), {}, catalog(), Date.parse("2027-01-01T00:00:00+07:00")).text, /CARE BACK|10%/);
   const continuity = { available: true, matrix: { payload_json: { rich_menu_v1: first.rich_menu_state } } };
   const decision = resolveLineIntakeReply(textEvent("โอนแล้วครับ"), continuity, null, now);
   assert.equal(decision.handoff_required, true);
