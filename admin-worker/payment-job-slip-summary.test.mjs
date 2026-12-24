@@ -401,3 +401,12 @@ for (const kind of ["bank-reference", "image-hash"]) {
     assert(s.issues.includes("possible_duplicate_transfer"));
   });
 }
+
+test("the deposit still due follows the job's own deposit terms", async () => {
+  const minimum = async note => {
+    const f = fixture([payment("a", 1000)], [proof("p", 1000, "a")], [{ ...session, fields: { ...session.fields, note } }]);
+    return (await read(sid, f.deps)).deposit.standard_minimum_thb;
+  };
+  assert.equal(await minimum('[SIGIL Pricing v1] {"deposit_policy":"public_model_v1","deposit_minimum_percent":20}'), 1000);
+  assert.equal(await minimum(""), 1500);
+});

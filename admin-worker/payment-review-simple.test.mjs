@@ -158,3 +158,16 @@ test('settled and rejected proofs cannot reenter manual approval through the que
     assert.deepEqual((await response.json()).items, []);
   }
 });
+
+test('a Public job at its 20% deposit needs no owner exception; a job without terms still does', async () => {
+  const deposit = { ...payment, fields: { ...payment.fields, Amount: 2000, payment_stage: 'deposit' } };
+  const at = async note => (await enrichPaymentReviewContext([{ ...item, evidence_amount_thb: 2000 }], proofs, { paymentsTable: 'payments', sessionsTable: 'sessions',
+    list: async table => table === 'payments' ? [deposit] : [{ ...session, fields: { ...session.fields, amount_thb: 10000, note } }] }))[0];
+  const open = await at('[SIGIL Pricing v1] {"deposit_policy":"public_model_v1","deposit_minimum_percent":20,"deposit_minimum_thb":2000,"net_price_thb":10000}');
+  assert.equal(open.deposit_standard_percent, 20);
+  assert.equal(open.deposit_review_state, 'standard_met');
+  assert.deepEqual(open.review_flags, []);
+  const old = await at('');
+  assert.equal(old.deposit_standard_percent, 30);
+  assert.equal(old.deposit_review_state, 'under_standard_owner_review');
+});
