@@ -6,9 +6,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { sha256 } from './care-back-november-policy-release.mjs';
 
-// Reviewed 2026-12-24: version 67c41e7f-c5f5-4990-adec-48cb1575baf7 and the module made from it.
-export const LIVE_SHA256 = 'e22094b899b6468f130d365e099edc50fb99f2c51a54c20e06e0dccfc11fb071';
-export const CANDIDATE_SHA256 = 'ff13411a575968f4fe2ff81955a4fa1f5b0e8ef7ea2e7535e0a23328486c0958';
+// Reviewed 2026-12-24: the module made by the urgent LINE release, and the result made from it.
+export const LIVE_SHA256 = 'a441b89c74d65ebf282043230f175f5023164717db2e4200b3064399e1753739';
+export const CANDIDATE_SHA256 = '722cd6e6f35a9c337e14f7cab81f0923fe84f53265ca90c6bced3219261490fc';
 
 export const ROUTER = `var LIFF_SIGNUP22_PACKAGES = ["mmd_member", "elite", "standard", "premium"];
 // These links need the older page: promotion codes, campaigns, albums and other languages.

@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import vm from 'node:vm';
-import { applyChooseOnce, buildCandidate, MODULE_EDITS, patchClient } from './member-pages-choose-once-overlay.mjs';
+import { soloReviewer } from './admin-production-approval.mjs';
+import { applyChooseOnce, buildCandidate, LIVE_SHA256, MODULE_EDITS, patchClient } from './member-pages-choose-once-overlay.mjs';
+import { main } from './member-pages-choose-once-release.mjs';
+import { BASE_DEPLOYMENT, BASE_VERSION, CANDIDATE_SHA256 as URGENT_SHA256 } from './member-pages-line-urgent-release.mjs';
 
 // The page script of the active module, reviewed 2026-12-24.
 const live = readFileSync(new URL('./fixtures/member-pages-choose-once-live-20261224.txt', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
@@ -18,6 +21,17 @@ test('refuses any other active module and a second run', () => {
   assert.throws(() => buildCandidate(Buffer.from('other')), /active module changed/);
   assert.throws(() => applyChooseOnce(applyChooseOnce(moduleText)), /already applied/);
   assert.throws(() => applyChooseOnce(moduleText + MODULE_EDITS[0][1]), /expected one place/);
+});
+
+test('the release follows the urgent LINE release and refuses the version before it', async () => {
+  assert.equal(LIVE_SHA256, URGENT_SHA256);
+  await assert.rejects(main([]));
+  const sha = 'a'.repeat(40);
+  const env = { CLOUDFLARE_ACCOUNT_ID: 'b176eda1172b741fd2e58904cc9d77c5', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF: 'refs/heads/main',
+    GITHUB_REPOSITORY: 'MMD-Prive/mmd-workers', GITHUB_REPOSITORY_ID: '1121397236', GITHUB_ACTOR: soloReviewer.login, GITHUB_ACTOR_ID: String(soloReviewer.id),
+    GITHUB_TRIGGERING_ACTOR: soloReviewer.login, GITHUB_RUN_ATTEMPT: '1', GITHUB_RUN_ID: '1', GITHUB_SHA: sha, APPROVED_SHA: sha, GH_TOKEN: 'fixture',
+    PRODUCTION_APPROVED: 'true', APPROVAL_REF: 'fixture', PRODUCTION_ENVIRONMENT_NAME: 'member-pages-code-only-owner' };
+  await assert.rejects(main(['--execute-approved'], { ...env, EXPECTED_VERSION: BASE_VERSION, EXPECTED_DEPLOYMENT: BASE_DEPLOYMENT }), /release the urgent LINE work first/);
 });
 
 const patched = applyChooseOnce(moduleText);
