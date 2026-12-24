@@ -69,12 +69,19 @@ function world({ pkg = "standard", amount = 1199, requested = pkg, paySession = 
   } }) } };
   const ctx = { waitUntil(p) { p?.catch?.(() => {}); } };
   const adminEnv = { ...base, AIRTABLE_TABLE_ACCESS_LOG: T.log, PAYMENTS_WORKER: { fetch: r => payments.fetch(r, paymentsEnv, ctx) } };
-  const approve = async (key, extra) => {
+  const post = async (key, body) => {
     const response = await handlePaymentReviewRequest(new Request("https://mmdbkk.com/v1/admin/payments/review", {
       method: "POST", headers: { "content-type": "application/json", "Idempotency-Key": key || "approve-key-00000001" },
-      body: JSON.stringify({ decision: "approve", proof_id: "proof-1", admin_reason: "Owner checked the slip and bank", ...extra }),
+      body: JSON.stringify({ proof_id: "proof-1", ...body }),
     }), adminEnv, { id: "per", role: "owner" });
     return { status: response.status, body: await response.json() };
+  };
+  const preview = () => post(null, { action: "membership_preview" });
+  // As the page does it: look at the term first, then approve with the day it shows.
+  const approve = async (key, extra) => {
+    const term = (await preview()).body.membership;
+    return post(key, { decision: "approve", admin_reason: "Owner checked the slip and bank", ...(term && !term.ready && !term.stops
+      ? { membership_no_rights_checked: true } : { membership_last_day: term?.last_day || "2028-01-01" }), ...extra });
   };
   const direct = body => payments.fetch(new Request("https://p.test/v1/internal/payments/reviewed-proof", { method: "POST",
     headers: { authorization: "Bearer svc", "content-type": "application/json" }, body: JSON.stringify({ source: "payment_review_console", decision: "approved",
@@ -86,7 +93,7 @@ function world({ pkg = "standard", amount = 1199, requested = pkg, paySession = 
     assert.equal(db[T.ents].length, ents.length, "no rights granted");
     assert.equal(db[T.members].length, members.length, "no member created");
   };
-  return { db, http, approve, direct, awarded, untouched };
+  return { db, http, approve, preview, post, direct, awarded, untouched };
 }
 const member = (fields = {}) => ({ id: "recMember00000001", fields: { member_id: "mem-1", line_id: LINE, "Membership Tier": "Standard", ...fields } });
 const ent = (fields = {}) => ({ id: "recEnt0000000001", fields: { entitlement_id: "ent-1", member_id: "mem-1", line_user_id: LINE, package_code: "standard",
@@ -343,4 +350,50 @@ test("a slip transferred after its price ended waits for the reviewer's decision
   assert.match(JSON.stringify(late.db[T.log]), /ended_price_checked/, "the choice is in the audit log");
   const inTime = world({ amount: 899, prices: back("2026-12-23T05:00:00.000Z") });
   assert.equal((await inTime.approve()).body.entitlement_materialized, true, "paid during the promo, approved after it");
+});
+
+test("looking at the term writes nothing; the corrected day is what the member gets", async () => {
+  const w = world({ pkg: "standard", amount: 1199 }), before = JSON.stringify(w.db);
+  const { status, body } = await w.preview();
+  assert.equal(status, 200, JSON.stringify(body));
+  assert.deepEqual([body.membership.ready, body.membership.package_code, body.membership.last_day], [true, "standard", "2028-06-19"]);
+  assert.equal(JSON.stringify(w.db), before, "a look writes nothing");
+  assert.deepEqual(w.awarded, []);
+  const done = await w.approve(null, { membership_last_day: "2028-12-31" });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  const [grant] = w.db[T.ents];
+  assert.equal(grant.fields.expire_at, "2028-12-31T16:59:59.999Z");
+  assert.match(grant.fields.notes, /last_day_set_by_reviewer; calculated=2028-06-19/);
+  const again = await w.approve("approve-key-00000002", { membership_last_day: "2028-12-31" });
+  assert.equal(w.db[T.ents].length, 1, JSON.stringify(again.body));
+  assert.equal(grant.fields.expire_at, "2028-12-31T16:59:59.999Z", "approving again keeps the day");
+});
+
+test("a kept day is stored exactly as calculated", async () => {
+  const w = world({ pkg: "premium", amount: 2999 });
+  await w.approve();
+  assert.doesNotMatch(w.db[T.ents][0].fields.notes, /last_day_set_by_reviewer/);
+});
+
+for (const [name, extra, error] of [
+  ["no day", { membership_last_day: undefined }, "membership_last_day_confirmation_required"],
+  ["a day that does not exist", { membership_last_day: "2028-02-31" }, "membership_last_day_invalid"],
+  ["a day already over", { membership_last_day: "2020-01-01" }, "membership_last_day_before_start"],
+  ["a day far too late", { membership_last_day: "2082-06-19" }, "membership_last_day_out_of_range"],
+  ["\"no rights\" when rights are ready", { membership_last_day: undefined, membership_no_rights_checked: true }, "membership_last_day_confirmation_required"],
+  ["another package than the one shown", { membership_package_code: "premium" }, "membership_term_changed"],
+]) test(`approval with ${name} is refused before the money is recorded`, async () => {
+  const w = world({ pkg: "standard", amount: 1199 });
+  const { status, body } = await w.approve(null, extra);
+  assert.deepEqual([status >= 400 && status < 500, body.error], [true, error]);
+  w.untouched();
+});
+
+test("a preview request can never record money", async () => {
+  const w = world({ pkg: "standard", amount: 1199 });
+  assert.equal((await w.direct({ membership_preview: true, decision: "preview" })).status, 200);
+  assert.equal((await w.direct({ membership_preview: true })).status, 400, "a look never says approved");
+  assert.equal((await w.direct({ decision: "preview" })).status, 400, "a worker without previews refuses it");
+  assert.equal((await w.direct({ membership_preview: true, decision: "preview", payment_stage: "full", session_id: "sess-1" })).status, 400);
+  w.untouched();
 });

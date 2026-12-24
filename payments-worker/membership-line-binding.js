@@ -88,10 +88,10 @@ export async function bindMemberByVerifiedLine(env, input) {
 
   // No member yet: only a real signup may create one.
   if (code(sf.liff_intent) !== "signup" || !isSignupPrice) throw httpError(409, "canonical_member_not_found");
-  return createMember(env, lineUserId, knownCustomerChecked === true);
+  return createMember(env, lineUserId, knownCustomerChecked === true, input.preview === true);
 }
 
-async function createMember(env, lineUserId, knownCustomerChecked) {
+async function createMember(env, lineUserId, knownCustomerChecked, preview) {
   const table = tables(env);
   const [entitlements, clients] = await Promise.all([
     list(env, table.entitlements, `{line_user_id}='${formulaValue(lineUserId)}'`),
@@ -111,6 +111,8 @@ async function createMember(env, lineUserId, knownCustomerChecked) {
   await stopKnownCustomer(env, lineUserId, clients[0]?.id, knownCustomerChecked);
 
   const memberId = await memberIdForLine(lineUserId);
+  // The reviewer is only looking at the term: nothing is written.
+  if (preview) return { member_record_id: "", member_id: memberId, line_user_id: lineUserId, created: true };
   // Upsert on line_id: a retry or a double click lands on the same row.
   await request(env, table.members, { method: "PATCH", body: {
     performUpsert: { fieldsToMergeOn: ["line_id"] },

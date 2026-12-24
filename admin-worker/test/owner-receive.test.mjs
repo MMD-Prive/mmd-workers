@@ -65,9 +65,13 @@ test('membership order shows package and settles without a service job',async()=
   delete f.proof.fields.session;
   Object.assign(f.orders[0].fields,{session_id:"",payment_stage:"membership",package_code:"standard",
     member_email:"fixture@example.invalid", Notes:"source=line_liff;intent=signup;requested_stage=membership;"});
+  const membership={ready:true,stops:false,package_code:"standard",last_day:"2028-01-01"};
+  f.env.PAYMENTS_WORKER.fetch=async req=>{const body=await req.json();if(body.membership_preview)return Response.json({ok:true,membership});f.payments.push(body);return Response.json({ok:true})};
   const p=await f.call();assert.equal(p.ok,true,p.error);
-  assert.equal(p.summary.package_code,"standard");
-  assert.equal((await f.call("owner_receive",p.summary.snapshot)).money_truth_changed,true);
+  assert.equal(p.summary.package_code,"standard");assert.deepEqual(p.summary.membership,membership);
+  assert.equal((await f.call("owner_receive",p.summary.snapshot)).error,"membership_last_day_confirmation_required");assert.equal(f.payments.length,0);
+  assert.equal((await f.call("owner_receive",p.summary.snapshot,"owner",{membership_last_day:"2028-02-02"})).money_truth_changed,true);
+  assert.equal(f.payments[0].membership_last_day,"2028-02-02");
   assert.equal(f.payments[0].payment_stage,"membership");
 });
 
@@ -104,6 +108,38 @@ test('proof detail shows amount and destination before one tap, no automatic app
   await Promise.all([btn.listeners.click(),btn.listeners.click()]);
   assert.deepEqual(actions,['owner_preview','owner_receive']);
   assert.match(el('owner-note').textContent,/รับเงินแล้ว/);
+});
+
+test('one tap for a membership shows its last day and sends the corrected one',async()=>{
+  const els=new Map(),sent=[];
+  class Element {
+    constructor(){this.listeners={};this.dataset={};this.value='';this.children=[]}
+    addEventListener(k,fn){this.listeners[k]=fn}
+    replaceChildren(...c){this.children=c}
+    append(...c){this.children.push(...c)}
+  }
+  const el=k=>{if(!els.has(k))els.set(k,new Element());return els.get(k)};
+  const href='https://example.invalid/internal/admin/payments?proof_id=web_test';
+  const html=await handleMoneyControlWorkerHome(new Request(href)).text();
+  const fetch=async(path,options)=>{
+    if(path.includes('/evidence?'))return new Response('fixture',{headers:{'Content-Type':'image/png'}});
+    if(path.includes('review-queue'))return Response.json({ok:true,items:[{proof_id:'web_test',status:'pending',payment_ref:'pay_m',
+      payment_stage:'membership',evidence_amount_thb:1199,channel:'web_pay'}]});
+    const body=JSON.parse(options.body);sent.push(body);
+    if(body.action==='owner_preview')return Response.json({ok:true,summary:{customer:'Synthetic',payment_ref:'pay_m',amount:1199,stage:'membership',
+      remaining:null,snapshot:'a'.repeat(64),membership:{ready:true,stops:false,package_code:'standard',last_day:'2028-06-19'}}});
+    return Response.json({ok:true,proof_id:'web_test',decision:'approve',authority:'payments-worker',money_truth_changed:true});
+  };
+  vm.runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],{
+    document:{getElementById:el,createElement:()=>new Element()},location:{href,origin:new URL(href).origin},
+    URL,URLSearchParams,Date,Set,Intl,Option:Element,fetch,addEventListener(){}});
+  await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(el('continue-review').href,'/internal/admin/payments?payment_ref=pay_m');
+  assert.equal(el('owner-term').hidden,false);assert.equal(el('owner-last-day').value,'2028-06-19');
+  el('owner-last-day').value='';el('owner-last-day').listeners.input();assert.equal(el('owner-approve').disabled,true);
+  el('owner-last-day').value='2028-12-31';el('owner-last-day').listeners.input();assert.match(el('owner-term-note').textContent,/แก้จาก/);
+  await el('owner-approve').listeners.click();
+  assert.deepEqual([sent[1].action,sent[1].membership_last_day,sent[1].membership_package_code],['owner_receive','2028-12-31','standard']);
 });
 
 test('two independent Worker instances share one receipt for web and LINE',async()=>{
