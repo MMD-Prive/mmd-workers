@@ -182,14 +182,52 @@
     const payFull = el('button');
     payFull.type = 'button'; payFull.hidden = true;
     payFull.setAttribute('data-mmd-full-choice','');
+    // Intermediate and deposit choices stack vertically above the 100% button.
+    const choiceList = el('div'); choiceList.setAttribute('data-mmd-choice-list','1'); choiceList.hidden = true;
+    const choiceButtons = {full: payFull};
+    const CHOICE_ORDER = ['deposit','deposit_30','deposit_50','full'];
     const price = amount => '฿' + amount.toLocaleString('th-TH', {maximumFractionDigits:2});
     if (payRoot) {
-      card.append(reveal, payFull, status, amountLabel, qrPanel, output, cardNote, cardLink, web, line, help);
+      card.append(reveal, choiceList, payFull, status, amountLabel, qrPanel, output, cardNote, cardLink, web, line, help);
       intro.textContent = 'ถ้าโอนแล้ว ส่งสลิปได้เลยครับ กรุณาเลือกยอดก่อนโอน';
       fold.addEventListener('toggle', () => {
         if (fold.open) return refreshChoices();
       });
       payFull.addEventListener('click', () => revealAmount('full'));
+    }
+    function choiceLabel(option) {
+      if (option.choice === 'full') return 'ชำระเต็มจำนวน 100% · ' + price(option.amount_thb);
+      if (option.choice === 'deposit') return 'ชำระมัดจำ · ' + price(option.amount_thb);
+      return 'ชำระมัดจำ ' + option.percent + '% · ' + price(option.amount_thb);
+    }
+    function hideChoices() {
+      for (const button of Object.values(choiceButtons)) button.hidden = true;
+      choiceList.hidden = true;
+    }
+    // Every choice except the selected one is a button; the selected one is the main button.
+    function renderChoices() {
+      const selected = offer.options.find(option => option.choice === offer.selected_choice);
+      reveal.textContent = choiceLabel(selected);
+      let others = 0;
+      for (const choice of CHOICE_ORDER) {
+        const option = offer.options.find(candidate => candidate.choice === choice);
+        let button = choiceButtons[choice];
+        if (option && !button) {
+          button = el('button'); button.type = 'button';
+          button.setAttribute('data-mmd-choice', choice);
+          button.addEventListener('click', () => revealAmount(choice));
+          choiceButtons[choice] = button;
+          choiceList.append(button);
+        }
+        if (!button) continue;
+        const show = Boolean(option) && choice !== offer.selected_choice;
+        if (show) { button.textContent = choiceLabel(option); if (choice !== 'full') others++; }
+        button.hidden = !show;
+      }
+      choiceList.hidden = others === 0;
+      intro.textContent = offer.selected_choice === 'full'
+        ? 'เลือกชำระเต็มจำนวนแล้วครับ เปลี่ยนยอดได้จนกว่าจะส่งสลิป'
+        : 'เลือกยอดก่อนโอนได้ครับ เปลี่ยนยอดได้จนกว่าจะส่งสลิป';
     }
     function resetDestinations() {
       output.hidden = true; account = '';
@@ -202,7 +240,7 @@
     async function refreshChoices() {
       if (busy) return;
       busy = true; reveal.disabled = true;
-      offer = null; payFull.hidden = true; resetDestinations();
+      offer = null; hideChoices(); resetDestinations();
       retryChoices = false;
       reveal.textContent = 'ดูยอดชำระ / QR / เลขบัญชี';
       status.textContent = 'กำลังตรวจยอด…';
@@ -211,12 +249,17 @@
         if (options) {
           if (!Number.isFinite(options.full_thb) || !Number.isFinite(options.deposit_thb) ||
               !(options.full_thb > options.deposit_thb && options.deposit_thb > 0)) throw new Error('invalid_payment_amount');
-          offer = options;
-          intro.textContent = options.payment_stage === 'full' ? 'เลือกชำระเต็มจำนวนแล้วครับ' : 'หากเลือกชำระเต็มจำนวนแล้ว จะเปลี่ยนกลับเป็นมัดจำไม่ได้ครับ';
-          reveal.textContent = 'ชำระมัดจำ · ' + price(options.deposit_thb);
-          payFull.textContent = 'ชำระเต็มจำนวน 100% · ' + price(options.full_thb);
-          payFull.hidden = options.payment_stage === 'full';
-          if (payFull.hidden) reveal.textContent = payFull.textContent;
+          const list = Array.isArray(options.options) && options.options.length ? options.options : [
+            {choice:'deposit', percent:null, amount_thb:options.deposit_thb},
+            {choice:'full', percent:100, amount_thb:options.full_thb}];
+          const selected = options.selected_choice || options.payment_stage;
+          if (list.length < 2 || list[0].choice !== 'deposit' || list[list.length - 1].choice !== 'full' ||
+              list[0].amount_thb !== options.deposit_thb || list[list.length - 1].amount_thb !== options.full_thb ||
+              !list.every((option, index) => CHOICE_ORDER.includes(option.choice) && Number.isFinite(option.amount_thb) &&
+                option.amount_thb > 0 && (index === 0 || option.amount_thb > list[index - 1].amount_thb)) ||
+              !list.some(option => option.choice === selected)) throw new Error('invalid_payment_amount');
+          offer = {...options, options:list, selected_choice:selected};
+          renderChoices();
         }
         status.textContent = '';
       } catch {
@@ -225,29 +268,31 @@
         reveal.textContent = 'ลองตรวจตัวเลือกอีกครั้ง';
       } finally { busy = false; reveal.disabled = false; }
     }
-    reveal.addEventListener('click', () => retryChoices ? refreshChoices() : revealAmount(offer?.payment_stage || null));
+    reveal.addEventListener('click', () => retryChoices ? refreshChoices() : revealAmount(offer?.selected_choice || null));
     async function revealAmount(choice) {
       if (busy) return;
-      busy = true; reveal.disabled = payFull.disabled = true;
+      busy = true; reveal.disabled = true; for (const button of Object.values(choiceButtons)) button.disabled = true;
       resetDestinations();
       status.textContent = 'กำลังตรวจยอดและโหลดเลขบัญชี…';
       const previous = offer;
       try {
-        const expected = choice === 'full' ? previous?.full_thb : previous?.deposit_thb;
-        if (choice && choice !== previous.payment_stage) {
+        const target = choice ? previous?.options?.find(option => option.choice === choice) : null;
+        if (choice && !target) throw new Error('payment_choice_changed');
+        const expected = target?.amount_thb;
+        const expectedStage = choice === 'full' ? 'full' : 'deposit';
+        if (choice && choice !== previous.selected_choice) {
           const selected = await paymentChoice(env, token, choice);
-          if (selected.choice !== choice || selected.payment_stage !== choice ||
+          if (selected.choice !== choice || selected.payment_stage !== expectedStage ||
               selected.amount_due_thb !== expected || selected.payment_ref !== previous.payment_ref) throw new Error('payment_choice_changed');
-          offer = {...previous, payment_stage:choice};
-          payFull.hidden = true; reveal.textContent = payFull.textContent;
-          intro.textContent = 'เลือกชำระเต็มจำนวนแล้วครับ';
+          offer = {...previous, selected_choice:choice, payment_stage:expectedStage};
+          renderChoices();
           if (env.CustomEvent) doc.dispatchEvent(new env.CustomEvent('mmd:payment-choice-changed'));
         }
         const view = await read(env, token);
         if (choice && view.amount != null &&
-            (view.ref !== previous.payment_ref || view.stage !== choice || view.amount !== expected)) throw new Error('payment_choice_changed');
+            (view.ref !== previous.payment_ref || view.stage !== expectedStage || view.amount !== expected)) throw new Error('payment_choice_changed');
         if (choice && view.amount == null) {
-          offer = null; payFull.hidden = true;
+          offer = null; hideChoices();
           reveal.textContent = 'ตรวจสถานะอีกครั้ง';
         }
         if (payRoot) {
@@ -287,7 +332,7 @@
         } else if (!offer) reveal.textContent = 'ตรวจสถานะอีกครั้ง';
       } catch {
         if (choice) {
-          offer = null; payFull.hidden = true;
+          offer = null; hideChoices();
           retryChoices = true;
           status.textContent = 'ยอดอาจเปลี่ยนไปครับ กรุณาตรวจสอบอีกครั้งก่อนโอน';
           reveal.textContent = 'ตรวจยอดล่าสุด';
@@ -295,7 +340,7 @@
           status.textContent = 'ยังโหลดเลขบัญชีไม่สำเร็จครับ กดลองอีกครั้ง หรือทัก MMD ก่อนโอน';
           reveal.textContent = 'ลองโหลดเลขบัญชีอีกครั้ง';
         }
-      } finally { busy = false; reveal.disabled = payFull.disabled = false; }
+      } finally { busy = false; reveal.disabled = false; for (const button of Object.values(choiceButtons)) button.disabled = false; }
     }
     copy.addEventListener('click', async () => {
       if (!account || output.hidden) return;

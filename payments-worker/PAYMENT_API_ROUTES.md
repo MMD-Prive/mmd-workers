@@ -22,15 +22,15 @@ routes = [
 | POST | `/v1/payments/notify` | Internal/admin payment notification | Requires internal auth, can mark paid/verified |
 | POST | `/v1/confirm/link` | Create customer/model confirmation links | Internal flow |
 | POST | `/v1/pay/slip/evidence` | Accept slip evidence from Payment Confirmation | Evidence-only, official verification still required |
-| POST | `/v1/confirm/payment-choice` | Upgrade an untouched eligible Public deposit to full payment | Signed customer token; server amount, evidence lock and verified read-back |
+| POST | `/v1/confirm/payment-choice` | Customer picks deposit / 30% / 50% / full before proof (Public and Private) | Signed customer token; server amount, evidence lock and verified read-back |
 
 ## `POST /v1/confirm/payment-choice` — customer payment amount
 
-For eligible Public jobs with `curated_agreed_v1` or standard 20% `public_model_v1`, the MMD quote is fixed. Before proof or verified money exists the customer may upgrade to full once. Reverting to deposit and customer promo edits are blocked. The request contains only `{t, expected_role: "customer", choice}`; no browser amount is accepted. The same original signed checkout is retained.
+For eligible Public (`public_model_v1`, `curated_agreed_v1`) and Private (`private_model_v1/v2`) jobs, the MMD quote is fixed. The floor is the deposit agreed in Create Job; the customer may choose `deposit`, `deposit_30`, `deposit_50` (ceil of the total, only when above the floor and below the total) or `full`. The choice may be changed freely until a slip is submitted or verified money exists (then `payment_choice_locked`). Customer promo edits are blocked. An unavailable option returns 409 `payment_choice_not_available`. The request contains only `{t, expected_role: "customer", choice}`; no browser amount is accepted. The same original signed checkout is retained.
 
-Payment Confirmation uses `choice: "options"` to read the eligible deposit, full amount, current stage, and payment reference without changing the bill. After the customer selects an amount, it obtains the QR through Payment Instructions for that same reference.
+Payment Confirmation uses `choice: "options"` to read `options` (`[{choice, percent, amount_thb}]`), `selected_choice`, the deposit/full amounts, current stage, and payment reference without changing the bill. After the customer selects an amount, it obtains the QR through Payment Instructions for that same reference.
 
-The handler verifies the canonical Session, public lane, immutable price snapshot, original Payment and empty verified ledger, then serializes with the payment evidence lock. It updates only the original pending Payment's amount/stage, clears any stale QR and records a bounded choice audit marker. Replays are idempotent, changing back remains possible before proof, and a verified full payment settles the work gate without creating a final invoice.
+The handler verifies the canonical Session, public lane, immutable price snapshot, original Payment and empty verified ledger, then serializes with the payment evidence lock. It updates only the original pending Payment's amount/stage, clears any stale QR and records a bounded choice audit marker. Replays are idempotent, changing between options remains possible before proof; a 30/50% choice keeps stage `deposit` with the chosen amount and an audit marker, and a verified full payment settles the work gate without creating a final invoice.
 
 ## Slip evidence route contract
 
