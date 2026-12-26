@@ -54,7 +54,7 @@ async function page({ create, preflight, grant, sources=DIRECT_SOURCE, models, p
     await click('initialModelNext');
     assert.equal(d.querySelector('.step:not(.hide)').dataset.step,'1');
   }
-  async function completeNewForm({visibility='public', sourceChoice='direct', addons=[], manualDiscount, moneyLane, bundledAddons=false}={}){
+  async function completeNewForm({visibility='public', sourceChoice='direct', addons=[], manualDiscount, moneyLane, bundledAddons=false, amount='10000', payout='7000'}={}){
     assert.equal($('date').value,'');assert.equal($('amount').value,'');assert.equal($('modelWorkLane').value,'');
     await chooseInitialModel({visibility,sourceChoice});
     fill('cq','Synthetic');await click('cs');d.querySelector('#clients .result').click();await click('next1');
@@ -66,7 +66,7 @@ async function page({ create, preflight, grant, sources=DIRECT_SOURCE, models, p
     await click('next2');fill('mq','Synthetic');await click('ms');d.querySelector('#models .result').click();await click('next3');
     fill('date','2026-11-20');fill('time','19:00');fill('duration',visibility==='public'?'180':'120');fill('location','Synthetic fixture location');
     if(visibility==='public'){fill('duties','Synthetic event hosting');fill('customerCount','2');}
-    await click('next4');fill('modelWorkLane',moneyLane||(visibility==='private'?'private_model':'public_model'));fill('amount','10000');fill('payout','7000');if(visibility==='public')fill('curatedBalanceDue','before_start');
+    await click('next4');fill('modelWorkLane',moneyLane||(visibility==='private'?'private_model':'public_model'));fill('amount',amount);fill('payout',payout);if(visibility==='public')fill('curatedBalanceDue','before_start');
     if (!bundledAddons) for (const key of addons) { fill('client_'+key,'500'); fill('model_'+key,'200'); }
     if (manualDiscount) { fill('discType','manual'); fill('discManual',manualDiscount); fill('discKind','discount'); fill('discReason','Fixture discount'); }
     fill('brief','Synthetic model brief');fill('note','Synthetic internal note');await click('next5');
@@ -100,6 +100,48 @@ test('new blank form searches, reviews, persists through canonical workers and d
   assert.equal(h.outcome.data.amount_due_thb,2000);assert.equal(h.outcome.data.confirmation_release_state,'held_until_payment_approved');
   assert.doesNotMatch(h.$('notice').textContent,/job-confirmation\?t=|job-model\?t=/);
   assert.equal(h.outcome.issuances[0].model_work_lane,'public_model');assert.equal(h.outcome.records.get('tblC98mKWbzmPuNzX')[0].fields.fldzYGziqLqTQaoaK,'public_model');assert.equal(h.outcome.issuances[0].payment_method,'');assert.equal(h.$('create').disabled,true);
+});
+
+test('Create Job forwards Public visibility and accepts exactly 4000 THB for 180 minutes', async t => {
+  const h = await page();
+  t.after(() => h.dom.window.close());
+  await h.completeNewForm({amount:'4000', payout:'2500'});
+  await h.click('create');
+  assert.equal(h.outcome.status, 200);
+  const [issued] = h.outcome.issuances;
+  assert.equal(issued.job_visibility, 'public');
+  assert.equal(issued.original_amount_thb, 4000);
+  assert.equal(issued.start_time, '19:00');
+  assert.equal(issued.end_time, '22:00');
+  assert.equal(h.outcome.data.amount_due_thb, 800);
+});
+
+for (const [price, minutes, error] of [
+  [3999, 180, 'public_service_minimum_4000'],
+  [4000, 179, 'public_duration_minimum_180'],
+]) test('Create Job rejects Public '+price+' THB / '+minutes+' minutes before persistence', async t => {
+  const h = await page();
+  t.after(() => h.dom.window.close());
+  await h.completeNewForm({amount:'4000', payout:'2500'});
+  // Submit the reviewed form directly to the create route, without relying on UI validation.
+  const body = structuredClone(h.calls.find(c => c.path.endsWith('/preflight')).body);
+  body.amount_thb = body.original_amount_thb = body.service_amount_thb = price;
+  body.payment.amount_thb = body.payment.service_amount_thb = price;
+  if (body.service_pricing) {
+    body.service_pricing.client_base_amount_thb = body.service_pricing.client_total_amount_thb = price;
+  }
+  body.job_details.duration_minutes = minutes;
+  body.end_time = body.job_details.end_time = minutes === 179 ? '21:59' : '22:00';
+  const result = await run(body);
+  assert.equal(result.status, 422, result.data.error?.code || result.data.error);
+  assert.equal(result.data.error, error);
+  assert.equal(result.issuances.length, 1);
+  assert.equal(result.issuances[0].job_visibility, 'public');
+  for (const table of ['tblC98mKWbzmPuNzX','tblWGGJJOx5eBvBZJ','tbl0jxIjN8QYwGABX']) {
+    assert.equal(result.records.get(table)?.length ?? 0, 0);
+  }
+  assert.equal(result.kv.size, 0);
+  assert.equal(result.data.customer_payment_url, undefined);
 });
 
 test('preflight failure preserves the new form and does not send create until recheck succeeds',async t=>{
@@ -147,6 +189,7 @@ for(const url of [undefined,'https://evil.example/sigil/pay?t=abc.def','https://
 test('new private form reaches canonical membership/model gates and returns a signed deposit URL',async t=>{
   const h=await page({privateBackend:true});t.after(()=>h.dom.window.close());await h.completeNewForm({visibility:'private'});await h.click('create');
   assertDirectPayloads(h);
+  assert.equal(h.outcome.issuances[0].job_visibility,'private');
   assert.equal(h.outcome.issuances[0].model_work_lane,'private_model');
   assert.equal(h.outcome.records.get('tblC98mKWbzmPuNzX')[0].fields.fldzYGziqLqTQaoaK,'private_model');
   assert.equal(h.outcome.status,200,JSON.stringify(h.outcome.data));assert.equal(h.outcome.data.amount_due_thb,3000);assert.equal(h.outcome.records.get('tblC98mKWbzmPuNzX').length,1);assert.equal(h.outcome.records.get('tblWGGJJOx5eBvBZJ').length,1);assert.equal(h.outcome.records.get('tbl0jxIjN8QYwGABX').length,1);assert.ok(h.d.querySelector('.payment-url'));
@@ -158,6 +201,7 @@ test('money policy is an explicit price-step choice independent of the job visib
   assert.match(h.$('review').textContent,/Private Money · ราคาเฉพาะงาน/);
   await h.click('create');
   const payload=h.calls.find(call=>call.path==='/v1/admin/job/create').body;
+  assert.equal(h.outcome.issuances[0].job_visibility,'public');
   assert.equal(payload.job_visibility,'public');
   assert.equal(payload.model_work_lane,'private_model');
   assert.equal(h.outcome.records.get('tblC98mKWbzmPuNzX')[0].fields.fldzYGziqLqTQaoaK,'private_model');
