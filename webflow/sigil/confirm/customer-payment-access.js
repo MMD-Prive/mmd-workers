@@ -185,10 +185,11 @@
     // Intermediate and deposit choices stack vertically above the 100% button.
     const choiceList = el('div'); choiceList.setAttribute('data-mmd-choice-list','1'); choiceList.hidden = true;
     const choiceButtons = {full: payFull};
+    choiceList.append(payFull); // not a direct child of the card, so only the selected main button is highlighted
     const CHOICE_ORDER = ['deposit','deposit_30','deposit_50','full'];
     const price = amount => '฿' + amount.toLocaleString('th-TH', {maximumFractionDigits:2});
     if (payRoot) {
-      card.append(reveal, choiceList, payFull, status, amountLabel, qrPanel, output, cardNote, cardLink, web, line, help);
+      card.append(reveal, choiceList, status, amountLabel, qrPanel, output, cardNote, cardLink, web, line, help);
       intro.textContent = 'ถ้าโอนแล้ว ส่งสลิปได้เลยครับ กรุณาเลือกยอดก่อนโอน';
       fold.addEventListener('toggle', () => {
         if (fold.open) return refreshChoices();
@@ -217,11 +218,11 @@
           button.setAttribute('data-mmd-choice', choice);
           button.addEventListener('click', () => revealAmount(choice));
           choiceButtons[choice] = button;
-          choiceList.append(button);
+          choiceList.insertBefore ? choiceList.insertBefore(button, payFull) : choiceList.append(button);
         }
         if (!button) continue;
         const show = Boolean(option) && choice !== offer.selected_choice;
-        if (show) { button.textContent = choiceLabel(option); if (choice !== 'full') others++; }
+        if (show) { button.textContent = choiceLabel(option); others++; }
         button.hidden = !show;
       }
       choiceList.hidden = others === 0;
