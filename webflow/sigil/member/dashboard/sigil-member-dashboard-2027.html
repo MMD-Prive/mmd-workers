@@ -9,12 +9,12 @@ body{margin:0;background:#08070a}
 #sgd [hidden]{display:none!important}
 #sgd .bar{display:flex;justify-content:center;padding:4px 0;border-bottom:1px solid #ffffff1a}
 #sgd .bar img{display:block;width:168px;height:84px;object-fit:contain}
-#sgd .hero{position:relative;min-height:600px;display:flex;align-items:center;overflow:hidden}
-#sgd .hero img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 0}
-#sgd .hero:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#08070a00 38%,#08070ae0 62%,#08070a),linear-gradient(0deg,#08070a,#08070a00 24%)}
+#sgd .hero{position:relative;min-height:min(42.86vw,800px);padding:32px 0;display:flex;align-items:center;overflow:hidden}
+#sgd .hero img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:100% 0}
+#sgd .hero:after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,#08070a,#08070a00 14%)}
 #sgd .in{width:min(1180px,calc(100% - 48px));margin:0 auto}
 #sgd .hero .in{position:relative;z-index:1}
-#sgd .copy{width:46%;margin-left:auto}
+#sgd .copy{width:53%}
 #sgd .eye{font:500 12px/1.4 Outfit,sans-serif;letter-spacing:.16em;color:#dfbb80}
 #sgd h1{margin:14px 0 14px;font:500 clamp(34px,4vw,54px)/1.25 "Playfair Display","Noto Sans Thai",serif;text-wrap:balance;overflow-wrap:anywhere}
 #sgd .lead{max-width:480px;color:#fff9efcc}
@@ -42,13 +42,13 @@ body{margin:0;background:#08070a}
 #sgd time{flex:none;font-size:14px;color:#fff9efb3}
 @media(max-width:899px){
 #sgd .in{width:calc(100% - 40px)}
-#sgd .hero{min-height:0;padding:250px 0 24px}
-#sgd .hero img{height:660px;object-position:50% 0}
-#sgd .hero:after{background:linear-gradient(180deg,#08070a00 120px,#08070ad9 270px,#08070a 420px)}
-#sgd .copy{width:100%}
-#sgd h1{margin:8px 0;font-size:31px}
-#sgd .acts{margin-top:18px;gap:4px 22px}
-#sgd .btn{width:100%}
+#sgd .hero{min-height:min(125vw,720px);padding:26px 0}
+#sgd .hero:after{background:linear-gradient(0deg,#08070a,#08070a00 24%),linear-gradient(90deg,#08070a99,#08070a00 65%)}
+#sgd .copy{width:50%}
+#sgd h1{margin:8px 0;font-size:clamp(23px,6.2vw,34px);line-height:1.32}
+#sgd .lead{font-size:16px;line-height:1.55}
+#sgd .acts{margin-top:18px;gap:2px 14px}
+#sgd .btn{width:100%;padding:8px;text-align:center}
 #sgd .facts{grid-template-columns:1fr 1fr;gap:18px 0;padding:20px 0}
 #sgd .facts div:nth-child(3){padding-left:0;border-left:0}
 #sgd .facts div+div{padding-left:20px}
@@ -62,7 +62,7 @@ body{margin:0;background:#08070a}
 <header class="bar"><a href="/sigil/member/dashboard" aria-label="SĪGIL"><img src="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b0513b08080e22d7361beda_sigil-logo-2027.webp" alt="SĪGIL System"></a></header>
 <main>
 <section class="hero">
-<picture><source media="(max-width:899px)" srcset="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6a33a7e26f251da6f067bc31_Kenji%20Member%20Dash%20Mob.webp"><img src="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6aef33f3fca625d7c285131e_kenji-s01-elevator.png" alt=""></picture>
+<picture><source media="(max-width:899px)" srcset="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b2f6abdd3f82ef4a689fbc2_Hito%20sigil%2002%20mobile.webp"><img src="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6b2f6abd52695482a803d3f3_Hito%20sigil%2002%20Desktop.webp" alt="Hito" fetchpriority="high"></picture>
 <div class="in"><div class="copy" aria-live="polite">
 <p class="eye">PRIVATE MEMBER</p>
 <h1 id="sgd-h">รอสักครู่นะครับ</h1>
@@ -103,7 +103,7 @@ function day(v){return /^\d{4}-\d{2}-\d{2}/.test(v||'')?new Date(String(v).slice
 function fmt(d){return d.toLocaleDateString('th-TH-u-ca-buddhist',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Bangkok'})}
 function say(h,p,go,href,extra){q('h').textContent=h;q('p').textContent=p;q('go').hidden=!go;if(go){q('go').textContent=go;q('go').href=href}q('re').hidden=extra==='wait';q('new').hidden=extra!=='out'}
 function put(i,v,n){var e=q(i);e.textContent=v;if(n){var s=document.createElement('small');s.textContent=n;e.appendChild(s)}}
-function out(){say('ยืนยันตัวตนก่อนนะครับ','เข้าสู่ระบบผ่าน LINE แล้วดูระดับสมาชิก วันหมดอายุ และคะแนนของคุณได้เลย','เข้าสู่ระบบผ่าน LINE','/sigil/member/login','out')}
+function out(){say('ยืนยันตัวตนก่อนนะครับ','ดูระดับสมาชิก วันหมดอายุ และคะแนนของคุณได้ใน MY STATUS','เข้าสู่ระบบผ่าน LINE','/sigil/member/login','out')}
 function bad(){say('ตอนนี้ยังเปิดข้อมูลไม่ได้ครับ','ข้อมูลของคุณยังอยู่ครบ ลองโหลดใหม่อีกครั้ง หรือส่งข้อความถึงผมทาง LINE','ติดต่อทาง LINE',LINE)}
 function show(d){
 var m=o(d.member),w=o(o(m.worlds).sigil),pub=['Member','MMD Member','Elite','Red Card'],t=w.tier||ok(m.tier),st=w.tier&&w.state!=='checking'?w.state:ok(m.membership_status);
