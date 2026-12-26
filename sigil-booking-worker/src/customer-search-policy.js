@@ -1,7 +1,7 @@
 const PRIVATE_FOLDERS = new Set(["standard", "premium", "vip", "exclusive"]);
 
 export const SIGIL_CUSTOMER_SEARCH_POLICY_VERSION = "sigil-customer-search-v1";
-export const PUBLIC_MODEL_MIN_BUDGET_THB = 3500;
+export const PUBLIC_MODEL_MIN_BUDGET_THB = 4000;
 export const MODEL_BODY_TYPES = new Set(["lean", "athletic", "muscular", "slim", "soft"]);
 export const MODEL_SKIN_TONES = new Set(["fair", "light", "medium", "tan", "deep"]);
 
@@ -111,7 +111,7 @@ export function normalizeBudget(input = {}) {
   const direct = positiveNumber(input.budget_thb || input.budget || input.budget_max_thb);
   const band = cleanToken(input.budget_band);
   if (direct) return { provided: true, min_thb: 0, max_thb: direct, label: String(Math.round(direct)) };
-  // The Public minimum is 3,500; preserve the meanings of older band tokens.
+  // The Public minimum is 4,000; preserve the meanings of older band tokens.
   if (band === "3500_10000") return { provided: true, min_thb: 3500, max_thb: 10000, label: "3500_10000" };
   if (["4000_10000", "4_10", "4k_10k"].includes(band)) return { provided: true, min_thb: 4000, max_thb: 10000, label: "4000_10000" };
   if (["5000_10000", "5_10", "5k_10k", "4500_10000", "4_5_10", "4_5k_10k"].includes(band)) return { provided: true, min_thb: 5000, max_thb: 10000, label: "5000_10000" };

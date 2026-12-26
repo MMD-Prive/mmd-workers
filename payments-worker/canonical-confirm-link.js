@@ -1,3 +1,4 @@
+import { publicMinimumError } from '../shared/create-job-public-minimums.js';
 import { CURATED_DEPOSIT_POLICY, validateCuratedPaymentTerms } from "../shared/curated-payment-terms.mjs";
 import { validateModelWorkLane, modelWorkLaneForWrite } from "../shared/model-work-lane.mjs";
 import {
@@ -108,6 +109,8 @@ export async function handleCanonicalConfirmLink(request, env) {
       if (existing?.id) return executeDoubleMomentMutation(env, existing.fields || {}, body.session_id, request, "manual");
     }
 
+    const minimumError = publicMinimumError(body);
+    if (minimumError) return json(request, env, { ok: false, error: minimumError, creation_outcome: "not_created" }, 422);
     const sessionId = text(body.session_id || makeId("sess"), 180);
     const held = body.operational_status === "pending_client_link";
     const paymentRef = held ? null : text(body.payment_ref || makeId("pay"), 180);
