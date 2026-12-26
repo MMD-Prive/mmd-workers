@@ -193,7 +193,7 @@ test("Public customer chooses 100% and the same signed checkout reads the full c
   assert.equal(details.pricing.balance_thb, TOTAL - DEPOSIT, "the original agreement remains visible as a snapshot");
 });
 
-test("customer cannot change back before proof and an identical retry does not write twice", async () => {
+test("customer can change the choice before proof and an identical retry does not write twice", async () => {
   const h = await harness();
   await handleCustomerPaymentChoice(choiceRequest(h.token), h.env);
   const replay = await (await handleCustomerPaymentChoice(choiceRequest(h.token), h.env)).json();
@@ -201,13 +201,86 @@ test("customer cannot change back before proof and an identical retry does not w
   assert.equal(h.patches.length, 1);
 
   const back = await (await handleCustomerPaymentChoice(choiceRequest(h.token, "deposit"), h.env)).json();
-  assert.equal(back.error, "payment_choice_locked");
-  assert.equal(h.payment.fields[P.amount], TOTAL);
-  assert.equal(h.payment.fields[P.stage], "full");
-  assert.equal(h.patches.length, 1);
+  assert.equal(back.ok, true);
+  assert.equal(back.payment_stage, "deposit");
+  assert.equal(back.amount_due_thb, DEPOSIT);
+  assert.equal(h.payment.fields[P.amount], DEPOSIT);
+  assert.equal(h.payment.fields[P.stage], "deposit");
+  assert.equal(h.patches.length, 2);
   const details = await (await handleConfirmationDetails(detailsRequest(h.token), h.env)).json();
-  assert.equal(details.payment.stage, "full");
-  assert.equal(details.payment.amount_due_thb, TOTAL);
+  assert.equal(details.payment.stage, "deposit");
+  assert.equal(details.payment.amount_due_thb, DEPOSIT);
+});
+
+const DEPOSIT_CHOICES = [
+  ["standard Public 20%", 5000, 1000, standardQuote, "public_model"],
+  ["Private v2", 5000, 1500,
+    '[SIGIL Pricing v1] {"deposit_policy":"private_model_v2","net_price_thb":5000,"full_price_thb":5000,"discount_thb":0,"deposit_due_thb":1500,"deposit_received_thb":0}',
+    "private_model"],
+];
+for (const [name, total, deposit, quote, lane] of DEPOSIT_CHOICES) test(name + " lets the customer pick 30% / 50% / 100% and reads the exact amount back", async () => {
+  const h = await harness();
+  h.session.fields[F.amount] = total;
+  h.session.fields[F.note] = quote;
+  h.session.fields[F.lane] = lane;
+  h.payment.fields[P.amount] = deposit;
+  const choose = async choice => (await handleCustomerPaymentChoice(choiceRequest(h.token, choice), h.env)).json();
+  const options = await choose("options");
+  const expected = [["deposit", deposit]];
+  for (const [choice, percent] of [["deposit_30", 30], ["deposit_50", 50]]) {
+    const amount = Math.ceil(total * percent / 100);
+    if (amount > deposit) expected.push([choice, amount]);
+  }
+  expected.push(["full", total]);
+  assert.deepEqual(options.options.map(o => [o.choice, o.amount_thb]), expected);
+  assert.equal(options.selected_choice, "deposit");
+  assert.equal(h.patches.length, 0);
+
+  const picked = await choose("deposit_50");
+  assert.equal(picked.ok, true, JSON.stringify(picked));
+  assert.equal(picked.payment_stage, "deposit");
+  assert.equal(picked.amount_due_thb, 2500);
+  assert.equal(h.payment.fields[P.amount], 2500);
+  assert.equal(h.payment.fields[P.stage], "deposit");
+  assert.match(h.payment.fields[P.notes], /"choice":"deposit_50"/);
+  assert.match(h.session.fields[F.note], new RegExp('"deposit_due_thb":' + deposit), "the agreed price snapshot stays immutable");
+
+  const details = await (await handleConfirmationDetails(detailsRequest(h.token), h.env)).json();
+  assert.equal(details.payment.stage, "deposit");
+  assert.equal(details.payment.amount_due_thb, 2500);
+  assert.equal(details.pricing.deposit_due_thb, 2500);
+  assert.equal(details.pricing.balance_thb, total - 2500);
+  const qr = await (await handlePaymentInstructions(detailsRequest(h.token), h.env,
+    request => handleConfirmationDetails(request, h.env))).json();
+  assert.equal(qr.amount_due_thb, 2500);
+  assert.match(qr.instructions.promptpay.qr_url, /\/2500\.00\.png$/);
+
+  assert.equal((await choose("deposit_50")).idempotent, true);
+  assert.equal((await choose("deposit")).amount_due_thb, deposit);
+  assert.equal(h.payment.fields[P.amount], deposit);
+  assert.equal((await choose("full")).amount_due_thb, total);
+  assert.equal(h.payment.fields[P.stage], "full");
+
+  h.proofs.push({ id: "proof", fields: { payment_ref: REF, status: "submitted" } });
+  assert.equal((await choose("options")).error, "payment_choice_locked");
+  assert.equal((await choose("deposit_30")).error, "payment_choice_locked");
+});
+
+test("choices never fall below the deposit Create Job agreed", async () => {
+  const h = await harness();
+  h.session.fields[F.amount] = 5000;
+  h.session.fields[F.note] = '[SIGIL Pricing v1] {"deposit_policy":"curated_agreed_v1","net_price_thb":5000,"deposit_due_thb":3000,"balance_due_when":"before_start","balance_thb":2000}';
+  h.payment.fields[P.amount] = 3000;
+  const choose = async choice => (await handleCustomerPaymentChoice(choiceRequest(h.token, choice), h.env));
+  const options = await (await choose("options")).json();
+  assert.deepEqual(options.options.map(o => o.choice), ["deposit", "full"]);
+  for (const choice of ["deposit_30", "deposit_50"]) {
+    const response = await choose(choice);
+    assert.equal(response.status, 409);
+    assert.equal((await response.json()).error, "payment_choice_not_available");
+  }
+  assert.equal(h.patches.length, 0);
+  assert.equal(h.payment.fields[P.amount], 3000);
 });
 
 test("browser cannot supply an amount or any other payment field", async () => {
