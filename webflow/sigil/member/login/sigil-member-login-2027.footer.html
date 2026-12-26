@@ -1,0 +1,10 @@
+<script id="sigil-login-browser-entry">
+/* MY STATUS signs in only inside LINE. In other browsers the main button uses the apex entry, so the session stays in this browser. Recovery still needs LINE. */
+(function(){
+  if(/\bLine\//i.test(navigator.userAgent))return;
+  var a=document.querySelector('#sigil-login-2027 [data-act="line"]');
+  if(!a)return;
+  a.href='https://mmdbkk.com/member/liff?intent=status';
+  a.insertAdjacentHTML('afterend','<p data-browser-note>ยืนยันแล้วกลับมา <a href="/sigil/member/dashboard">เปิดหน้าสมาชิก</a> ในเบราว์เซอร์นี้ได้เลยครับ</p>');
+})();
+</script>

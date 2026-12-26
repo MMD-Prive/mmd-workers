@@ -4,14 +4,16 @@ import fs from 'node:fs';
 import { JSDOM } from 'jsdom';
 
 const html = fs.readFileSync(new URL('./sigil-member-login-2027.html', import.meta.url), 'utf8');
+const footer = fs.readFileSync(new URL('./sigil-member-login-2027.footer.html', import.meta.url), 'utf8');
 const REF = 'IMR-0123456789ABCDEF0123';
 const settle = () => new Promise(r => setTimeout(r, 25));
 
-async function page({ mode = 'page', wrap = '', url = 'https://www.mmdbkk.com/sigil/member/login', loggedIn = true, replies = {} } = {}) {
+async function page({ mode = 'page', wrap = '', url = 'https://www.mmdbkk.com/sigil/member/login', loggedIn = true, replies = {}, ua, tail = '' } = {}) {
   const calls = [], line = { login: [], logout: 0 };
-  const dom = new JSDOM('<!doctype html><body><div ' + wrap + '>' + html.replace('data-line-return="liff"\n', `data-line-return="${mode}"\n`), {
+  const dom = new JSDOM('<!doctype html><body><div ' + wrap + '>' + html.replace('data-line-return="liff"\n', `data-line-return="${mode}"\n`) + '</div>' + tail, {
     url, runScripts: 'dangerously', pretendToBeVisual: true,
     beforeParse(w) {
+      if (ua) Object.defineProperty(w.navigator, 'userAgent', { value: ua });
       w.liff = { init: async () => {}, isLoggedIn: () => loggedIn, getIDToken: () => 'id-token', login: o => line.login.push(o), logout: () => { line.logout++; loggedIn = false; } };
       w.AbortController = AbortController;
       w.fetch = async (path, init) => {
@@ -149,4 +151,13 @@ test('the Webflow block attribute switches to page mode without a code change', 
   const p = await page({ mode: 'liff', wrap: 'data-line-return="page"', loggedIn: false });
   p.$('[data-act=line]').click(); await settle();
   assert.equal(p.line.login[0].redirectUri, 'https://www.mmdbkk.com/sigil/member/login');
+});
+test('page footer: browsers outside LINE sign in at the apex entry; LINE and recovery keep MY STATUS', async () => {
+  const status = 'https://liff.line.me/2010862595-yT4DCEMc/?intent=status&view=status22';
+  const web = await page({ mode: 'liff', tail: footer });
+  assert.equal(web.$('[data-act=line]').href, 'https://mmdbkk.com/member/liff?intent=status');
+  assert.equal(web.$('[data-browser-note] a').getAttribute('href'), '/sigil/member/dashboard');
+  assert.equal(web.$('[data-fold=recovery] [data-act=line]').href, status);
+  const inLine = await page({ mode: 'liff', tail: footer, ua: 'Mozilla/5.0 (iPhone) Safari Line/15.1.0' });
+  assert.equal(inLine.$('[data-act=line]').href, status); assert.equal(inLine.$('[data-browser-note]'), null);
 });
