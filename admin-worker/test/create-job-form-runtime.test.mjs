@@ -64,9 +64,9 @@ async function page({ create, preflight, grant, sources=DIRECT_SOURCE, models, p
     for (const key of addons) d.querySelector('[data-addon][value="'+key+'"]').click();
     if (addons.includes('other')) fill('otherName','บริการทดสอบ');
     await click('next2');fill('mq','Synthetic');await click('ms');d.querySelector('#models .result').click();await click('next3');
-    fill('date','2026-11-20');fill('time','19:00');fill('duration','120');fill('location','Synthetic fixture location');
+    fill('date','2026-11-20');fill('time','19:00');fill('duration',visibility==='public'?'180':'120');fill('location','Synthetic fixture location');
     if(visibility==='public'){fill('duties','Synthetic event hosting');fill('customerCount','2');}
-    await click('next4');fill('modelWorkLane',moneyLane||(visibility==='private'?'private_model':'public_model'));fill('amount','10000');fill('payout','7000');
+    await click('next4');fill('modelWorkLane',moneyLane||(visibility==='private'?'private_model':'public_model'));fill('amount','10000');fill('payout','7000');if(visibility==='public')fill('curatedBalanceDue','before_start');
     if (!bundledAddons) for (const key of addons) { fill('client_'+key,'500'); fill('model_'+key,'200'); }
     if (manualDiscount) { fill('discType','manual'); fill('discManual',manualDiscount); fill('discKind','discount'); fill('discReason','Fixture discount'); }
     fill('brief','Synthetic model brief');fill('note','Synthetic internal note');await click('next5');
@@ -93,7 +93,9 @@ test('new blank form searches, reviews, persists through canonical workers and d
   assert.equal(h.outcome.status,200,JSON.stringify(h.outcome.data));
   assert.equal(h.outcome.records.get('tblC98mKWbzmPuNzX').length,1);assert.equal(h.outcome.records.get('tblWGGJJOx5eBvBZJ').length,1);assert.equal(h.outcome.records.get('tbl0jxIjN8QYwGABX').length,1);
   assert.equal(h.calls.filter(x=>x.path==='/v1/admin/job/create').length,1);
-  const url=new URL(h.d.querySelector('.payment-url').value);assert.equal(url.origin,'https://miniapp.line.me');assert.ok(url.searchParams.get('t'));
+  const url=new URL(h.d.querySelector('.payment-url').value);assert.equal(url.origin,'https://www.mmdbkk.com');assert.equal(url.pathname,'/sigil/confirm/payment-confirmation');
+  const other=new URL(h.d.querySelectorAll('.payment-url')[1].value);assert.equal(other.origin,'https://miniapp.line.me');
+  assert.deepEqual([...other.searchParams],[...url.searchParams]);assert.deepEqual([...url.searchParams.keys()],['t']);assert.ok(url.searchParams.get('t'));
   assert.equal(url.searchParams.get('t'),new URL(h.outcome.data.customer_payment_url).searchParams.get('t'));
   assert.equal(h.outcome.data.amount_due_thb,2000);assert.equal(h.outcome.data.confirmation_release_state,'held_until_payment_approved');
   assert.doesNotMatch(h.$('notice').textContent,/job-confirmation\?t=|job-model\?t=/);

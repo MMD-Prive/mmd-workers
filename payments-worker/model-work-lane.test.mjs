@@ -9,7 +9,7 @@ const paymentsTable = "tblWGGJJOx5eBvBZJ";
 const base = {
   session_id: "sess_synthetic_lane", payment_ref: "pay_synthetic_lane",
   client_name: "Synthetic Client", model_name: "Synthetic Model", job_type: "event",
-  job_date: "2026-12-20", start_time: "19:00", end_time: "21:00",
+  job_date: "2026-12-20", start_time: "19:00", end_time: "22:00",
   location_name: "Synthetic Venue", amount_thb: 10000, pay_model_thb: 7000,
   payment_type: "full",
 };
