@@ -31,7 +31,7 @@ test("relative files and files on this host exist", () => {
   let checked = 0;
   for (const f of text) {
     const body = read(f.url).toString();
-    const wanted = [...body.matchAll(/https:\/\/files\.mmdbkk\.com(\/[^"'`\s)]+)/g)].map((m) => m[1]);
+    const wanted = [...body.matchAll(/https:\/\/webfiles\.mmdbkk\.com(\/[^"'`\s)]+)/g)].map((m) => m[1]);
     if (/\.(mjs|css)$/.test(f.url)) {
       for (const m of body.matchAll(/(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)|url\(\s*['"]?(?!data:|https?:|#)([^'")]+)/g)) wanted.push(posix.join(posix.dirname(f.url), m[1] || m[2]));
     }

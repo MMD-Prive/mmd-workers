@@ -1,7 +1,7 @@
 # mmd-web-files
 
 Browser files that live pages load from this public repository today. The Worker serves the same bytes from
-`https://files.mmdbkk.com/v/<source commit>/<source path>`, so the repository can become private.
+`https://webfiles.mmdbkk.com/v/<source commit>/<source path>`, so the repository can become private.
 Assets only: no code, bindings or secrets. Everything in `public/` is readable by anyone, as it is now.
 
 Status: prepared, **not deployed**. Every step below needs Per's explicit approval.
