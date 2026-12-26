@@ -140,6 +140,12 @@ async function handleMemberLiffFrontGate(request, env) {
   headers.set("x-mmd-worker", WORKER_NAME);
   headers.set("x-mmd-route-owner", WORKER_NAME);
   headers.set("x-mmd-upstream-service", "member-pages-worker");
+  // /sigil/member/dashboard is on www; the LINE session cookie is host-only on the apex.
+  if (request.method === "GET" && MEMBER_DASHBOARD_API_PATHS.has(new URL(request.url).pathname) && request.headers.get("origin") === "https://www.mmdbkk.com") {
+    headers.set("access-control-allow-origin", "https://www.mmdbkk.com");
+    headers.set("access-control-allow-credentials", "true");
+    headers.append("vary", "Origin");
+  }
   return new Response(upstreamResponse.body, {
     status: upstreamResponse.status,
     statusText: upstreamResponse.statusText,
