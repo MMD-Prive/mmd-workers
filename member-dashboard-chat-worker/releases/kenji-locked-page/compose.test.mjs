@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { after, test } from 'node:test';
-import { compose, composeEntry, entryModule, pageModule } from './compose.mjs';
+import { compose, composeEntry, composeGateway, composePage, editGateway, entryModule, gatewayModule, pageModule } from './compose.mjs';
 
 const live = name => readFile(new URL('../kenji-next-lv/' + name, import.meta.url), 'utf8');
 const base = new Map([
@@ -15,7 +15,7 @@ const base = new Map([
   ['member-locale.mjs', 'export const localeCss = ""; export const localeScript = () => "";'],
   ['kenji-discovery.mjs', 'export const discovery = async () => null;'],
 ]);
-const next = compose(base);
+const next = composePage(base);
 const load = async modules => {
   const dir = await mkdtemp(join(tmpdir(), 'kenji-locked-page-'));
   after(() => rm(dir, { recursive: true, force: true }));
@@ -84,5 +84,51 @@ test('composition touches one module, adds one, and refuses a drifted baseline',
   const changed = [...next.keys()].filter(name => next.get(name) !== base.get(name)).sort();
   assert.deepEqual(changed, [entryModule, pageModule].sort());
   assert.throws(() => composeEntry(base.get(entryModule) + '\n'), /drifted/);
-  assert.throws(() => compose(next), /already exists/);
+  assert.throws(() => compose(new Map([...next, [gatewayModule, '']])), /already exists/);
+  assert.throws(() => compose(base), /Missing guide-notification-entry/);
+  assert.throws(() => composeGateway('changed bundle'), /drifted/);
+});
+
+// Excerpt of the live gateway bundle: the page handler and the member reader it calls.
+const gatewayExcerpt = `
+async function readMemberTruth2(request, env, purpose) {
+  if (!env.MEMBER_PAGES_WORKER?.fetch) return { ok: false, status: 503, reason: "member_truth_binding_missing" };
+  const headers = new Headers();
+  if (purpose === "private-ad-close") headers.set("x-mmd-private-ad-close", "1");
+  let response;
+  try {
+    response = await env.MEMBER_PAGES_WORKER.fetch(new Request("https://member-pages-worker.internal/", { method: "POST", headers, body: "{}" }));
+  } catch {
+    return { ok: false, status: 503, reason: "member_truth_unavailable" };
+  }
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || payload?.ok !== true) {
+    if (["member-home", "private-ad-close"].includes(purpose) && response.ok && payload?.ok === false && ["identity_unresolved", "no_entitlement"].includes(payload.status) && payload.failure_class === payload.status) return { ok: false, status: 403, reason: payload.status };
+    return { ok: false, status: response.status === 401 ? 401 : 503, reason: payload?.error || "member_truth_unavailable" };
+  }
+  return { ok: true, payload };
+}
+async function handle(request, env) {
+  if (isKenjiMemberPage(request)) return lockedPage(request,await readMemberTruth2(request,env));
+}
+return handle;`;
+
+test('a verified visitor without entitlement gets the account page, while outages keep the retry page', async () => {
+  const handler = (source, page) => new Function('lockedPage', 'isKenjiMemberPage', source)(page, () => true);
+  const old = handler(gatewayExcerpt, before.lockedPage);
+  const patched = handler(editGateway(gatewayExcerpt), candidate.lockedPage);
+  const env = (body, status = 200) => ({ MEMBER_PAGES_WORKER: { fetch: async () => Response.json(body, { status }) } });
+  const refusal = status => env({ ok: false, status, failure_class: status });
+  for (const status of ['no_entitlement', 'identity_unresolved']) {
+    assert.equal((await old(signedIn(), refusal(status))).status, 503);
+    const response = await patched(signedIn(), refusal(status));
+    assert.equal(response.status, 403);
+    assert.match(await response.text(), /class="primary" href="[^"]*view=account"/);
+  }
+  for (const [upstream, status] of [[env({ ok: false }, 401), 401], [env({ ok: false }, 503), 503], [{}, 503]]) {
+    assert.equal((await old(signedIn(), upstream)).status, status);
+    assert.equal((await patched(signedIn(), upstream)).status, status);
+  }
+  const verified = env({ ok: true, ...member('public') });
+  assert.equal(await (await patched(signedIn(), verified)).text(), await (await old(signedIn(), verified)).text());
 });
