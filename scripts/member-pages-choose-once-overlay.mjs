@@ -7,6 +7,9 @@ import { readFileSync } from 'node:fs';
 import { sha256 } from './care-back-november-policy-release.mjs';
 
 // Reviewed 2026-12-24: the module made by the urgent LINE release, and the result made from it.
+export const V657_SHA256 = 'f161b1d6f03bf538f74548c9167f2f8274536125562270fa0a2b5223109bc277';
+export const V657_CANDIDATE_SHA256 = 'c7924d233cedbeeaa43dea85992d120b41de2601f1703eb563b367a347cbf58d';
+// Retain the separate #3893 path for its reviewed module only.
 export const LIVE_SHA256 = 'a441b89c74d65ebf282043230f175f5023164717db2e4200b3064399e1753739';
 export const CANDIDATE_SHA256 = '722cd6e6f35a9c337e14f7cab81f0923fe84f53265ca90c6bced3219261490fc';
 
@@ -119,9 +122,11 @@ export function applyChooseOnce(source) {
 }
 
 export function buildCandidate(bytes) {
-  assert.equal(sha256(bytes), LIVE_SHA256, 'active module changed');
+  const digest = sha256(bytes);
+  const expected = digest === V657_SHA256 ? V657_CANDIDATE_SHA256 : CANDIDATE_SHA256;
+  assert.ok(digest === V657_SHA256 || digest === LIVE_SHA256, 'active module changed');
   const candidate = Buffer.from(applyChooseOnce(Buffer.from(bytes).toString('utf8')));
-  assert.equal(sha256(candidate), CANDIDATE_SHA256, 'reviewed candidate drift');
+  assert.equal(sha256(candidate), expected, 'reviewed candidate drift');
   return candidate;
 }
 

@@ -4,7 +4,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { soloReviewer } from './admin-production-approval.mjs';
 import { applyChooseOnce, buildCandidate, LIVE_SHA256, MODULE_EDITS, patchClient } from './member-pages-choose-once-overlay.mjs';
-import { main } from './member-pages-choose-once-release.mjs';
+import { main, V657_VERSION, V657_DEPLOYMENT } from './member-pages-choose-once-release.mjs';
 import { BASE_DEPLOYMENT, BASE_VERSION, CANDIDATE_SHA256 as URGENT_SHA256 } from './member-pages-line-urgent-release.mjs';
 
 // The page script of the active module, reviewed 2026-12-24.
@@ -31,6 +31,8 @@ test('the release follows the urgent LINE release and refuses the version before
     GITHUB_REPOSITORY: 'MMD-Prive/mmd-workers', GITHUB_REPOSITORY_ID: '1121397236', GITHUB_ACTOR: soloReviewer.login, GITHUB_ACTOR_ID: String(soloReviewer.id),
     GITHUB_TRIGGERING_ACTOR: soloReviewer.login, GITHUB_RUN_ATTEMPT: '1', GITHUB_RUN_ID: '1', GITHUB_SHA: sha, APPROVED_SHA: sha, GH_TOKEN: 'fixture',
     PRODUCTION_APPROVED: 'true', APPROVAL_REF: 'fixture', PRODUCTION_ENVIRONMENT_NAME: 'member-pages-code-only-owner' };
+  await assert.rejects(main(['--execute-approved'], { ...env, EXPECTED_VERSION: V657_VERSION, EXPECTED_DEPLOYMENT: BASE_DEPLOYMENT }), /v657 deployment mismatch/);
+  await assert.rejects(main(['--execute-approved'], { ...env, EXPECTED_VERSION: BASE_VERSION, EXPECTED_DEPLOYMENT: V657_DEPLOYMENT }), /v657 deployment mismatch/);
   await assert.rejects(main(['--execute-approved'], { ...env, EXPECTED_VERSION: BASE_VERSION, EXPECTED_DEPLOYMENT: BASE_DEPLOYMENT }), /release the urgent LINE work first/);
 });
 

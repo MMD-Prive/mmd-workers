@@ -1,5 +1,5 @@
 // Scoped release of the "choose a membership once" pages. One module changes.
-// Runs only on the module made by the urgent LINE release (member-pages-line-urgent-release.mjs).
+// Accepts the reviewed v657 deployment or the separately reviewed urgent LINE module.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -9,21 +9,28 @@ import { createOwnerJobRequestTransport } from './member-pages-job-board-owner-r
 import { BASE_DEPLOYMENT, BASE_VERSION } from './member-pages-line-urgent-release.mjs';
 import { verifyOwnerApproval } from './member-pages-owner-approval.mjs';
 import { releaseRenewalBonus } from './member-pages-renewal-bonus-release.mjs';
-import { buildCandidate, LIVE_SHA256 } from './member-pages-choose-once-overlay.mjs';
+import { buildCandidate, LIVE_SHA256, V657_SHA256 } from './member-pages-choose-once-overlay.mjs';
 
+export const V657_VERSION = 'f97867b5-3dd9-4848-9ae9-0d9d7c74d7a2';
+export const V657_DEPLOYMENT = 'bdc3cf69-d46b-48e2-b409-e28c400fea57';
 const OVERLAY = 'scripts/member-pages-choose-once-overlay.mjs';
 
 export async function main(argv = process.argv.slice(2), originalEnv = process.env) {
   assert.deepEqual(argv, ['--execute-approved']);
   const path = resolve(OVERLAY);
+  const isV657 = originalEnv.EXPECTED_VERSION === V657_VERSION;
+  assert.equal(originalEnv.EXPECTED_DEPLOYMENT === V657_DEPLOYMENT, isV657, 'v657 deployment mismatch');
   const env = { ...originalEnv, CARE_BACK_WORKER: 'member-pages-worker', PATCH_MANIFEST: OVERLAY,
-    EXPECTED_MANIFEST_SHA256: sha256(readFileSync(path)), EXPECTED_MODULE_SHA256: LIVE_SHA256 };
+    EXPECTED_MANIFEST_SHA256: sha256(readFileSync(path)), EXPECTED_MODULE_SHA256: isV657 ? V657_SHA256 : LIVE_SHA256 };
   const { releaseSha } = validateReleaseInputs(env, 'execute-approved');
-  // The version id comes from the urgent LINE receipt; the module digest is what fixes the reviewed bytes.
+  // Reject the old baseline. Both reviewed paths require exact bytes.
   assert.notEqual(env.EXPECTED_VERSION, BASE_VERSION, 'release the urgent LINE work first');
   assert.notEqual(env.EXPECTED_DEPLOYMENT, BASE_DEPLOYMENT, 'release the urgent LINE work first');
   return releaseRenewalBonus({
-    releaseSha, expectedVersion: env.EXPECTED_VERSION, expectedDeployment: env.EXPECTED_DEPLOYMENT, build: buildCandidate,
+    releaseSha, expectedVersion: env.EXPECTED_VERSION, expectedDeployment: env.EXPECTED_DEPLOYMENT, build: bytes => {
+      assert.equal(sha256(bytes), env.EXPECTED_MODULE_SHA256, 'reviewed module mismatch');
+      return buildCandidate(bytes);
+    },
     releaseMessage: 'Choose a membership once; base=' + env.EXPECTED_VERSION + '; tooling=' + releaseSha,
     sourceCheck: () => verifyPolicyCheckout(env, path), approve: () => verifyOwnerApproval(env),
     call: createOwnerJobRequestTransport(env.CLOUDFLARE_API_TOKEN, { allowWrites: true }),
