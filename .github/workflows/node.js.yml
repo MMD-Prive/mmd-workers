@@ -74,3 +74,7 @@ jobs:
       run: npm ci --prefix services/mmd-slip-extractor
     - if: matrix.node-version != '18.x'
       run: npm test --prefix services/mmd-slip-extractor
+    - if: matrix.node-version == '22.x'
+      run: npm ci --prefix scheduled-jobs-worker
+    - if: matrix.node-version == '22.x'
+      run: npm test --prefix scheduled-jobs-worker
