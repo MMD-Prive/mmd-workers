@@ -7,9 +7,9 @@ const html = fs.readFileSync(new URL('./sigil-member-login-2027.html', import.me
 const REF = 'IMR-0123456789ABCDEF0123';
 const settle = () => new Promise(r => setTimeout(r, 25));
 
-async function page({ mode = 'page', url = 'https://www.mmdbkk.com/sigil/member/login', loggedIn = true, replies = {} } = {}) {
+async function page({ mode = 'page', wrap = '', url = 'https://www.mmdbkk.com/sigil/member/login', loggedIn = true, replies = {} } = {}) {
   const calls = [], line = { login: [], logout: 0 };
-  const dom = new JSDOM('<!doctype html><body>' + html.replace('data-line-return="liff"\n', `data-line-return="${mode}"\n`), {
+  const dom = new JSDOM('<!doctype html><body><div ' + wrap + '>' + html.replace('data-line-return="liff"\n', `data-line-return="${mode}"\n`), {
     url, runScripts: 'dangerously', pretendToBeVisual: true,
     beforeParse(w) {
       w.liff = { init: async () => {}, isLoggedIn: () => loggedIn, getIDToken: () => 'id-token', login: o => line.login.push(o), logout: () => { line.logout++; loggedIn = false; } };
@@ -124,4 +124,29 @@ test('Private signup is offered to guests and Curated members, never during reco
   assert.equal(premium.$('[data-upgrade]').hidden, true);
   const recovery = await page({ url: back, replies: { [START]: unresolved } });
   assert.equal(recovery.view(), 'recovery'); assert.equal(recovery.$('[data-view=recovery] a'), null);
+});
+test('on www the member goes to the dashboard that shares this session; Curated never does', async () => {
+  const profile = { [PROFILE]: [200, { ok: true, data: {} }] };
+  const www = await page({ replies: profile });
+  assert.equal(www.view(), 'success');
+  assert.equal(www.$('[data-dashboard]').hidden, false);
+  assert.equal(www.$('[data-dashboard]').getAttribute('href'), '/sigil/member/dashboard');
+  assert.equal(www.$('[data-status-main]').hidden, false);
+  const apex = await page({ url: 'https://mmdbkk.com/sigil/member/login', replies: profile });
+  assert.equal(apex.$('[data-dashboard]').hidden, true);
+  const curated = await page({ replies: { ...profile, [MEMBERSHIP]: [200, { ok: true, data: { levelVerified: true, level: 'elite', status: 'active' } }] } });
+  assert.equal(curated.$('[data-dashboard]').hidden, true);
+});
+test('old #existing-member links open the recovery section', async () => {
+  const p = await page({ url: 'https://www.mmdbkk.com/sigil/member/login#existing-member' });
+  assert.equal(p.view(), 'signin'); assert.equal(p.$('[data-fold=recovery]').open, true);
+});
+test('expiry uses the Buddhist year, like the dashboard', async () => {
+  const p = await page({ replies: { [PROFILE]: [200, { ok: true, data: {} }], [MEMBERSHIP]: [200, { ok: true, data: { levelVerified: true, level: 'vip', status: 'active', expiresAt: '2028-07-31' } }] } });
+  assert.match(p.$('[data-facts]').textContent, /31 ก\.ค\. 2571/);
+});
+test('the Webflow block attribute switches to page mode without a code change', async () => {
+  const p = await page({ mode: 'liff', wrap: 'data-line-return="page"', loggedIn: false });
+  p.$('[data-act=line]').click(); await settle();
+  assert.equal(p.line.login[0].redirectUri, 'https://www.mmdbkk.com/sigil/member/login');
 });

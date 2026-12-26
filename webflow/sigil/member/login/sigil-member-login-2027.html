@@ -2,7 +2,8 @@
 SĪGIL · /sigil/member/login · 2027
 Presentation only. Identity, sessions, member registry and OTP stay in member-pages-worker.
 data-line-return="liff"  LINE opens the existing MY STATUS entry (works with the callback registered today).
-data-line-return="page"  LINE returns here. Enable only after this exact page URL is a registered LINE callback URL.
+data-line-return="page"  LINE returns here and the session is shared with /sigil/member/dashboard on www. Enable only after this exact page URL is a registered LINE callback URL.
+                         Set it on the Webflow embed block (custom attribute) to switch without editing this code.
 -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -102,7 +103,8 @@ html:has(#sigil-login-2027),body:has(#sigil-login-2027){margin:0!important;backg
   data-recovery-url="/member/api/liff/recovery"
   data-logout-url="/member/api/liff/logout"
   data-profile-url="/member/api/liff/profile"
-  data-membership-url="/api/member/app/membership">
+  data-membership-url="/api/member/app/membership"
+  data-dashboard-url="/sigil/member/dashboard">
   <div class="sl-lift">
     <img src="https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/6a09182bf9c18ffe7208bfaa_ELE%20But.webp" alt="แผงลิฟต์หินสีดำ สลักคำว่า Under to SĪGIL" fetchpriority="high">
   </div>
@@ -178,7 +180,8 @@ html:has(#sigil-login-2027),body:has(#sigil-login-2027){margin:0!important;backg
         <h2 tabindex="-1">ยืนยันตัวตนแล้วครับ</h2>
         <p data-success-copy>เปิด MY STATUS เพื่อดูรายละเอียดสมาชิกของคุณ</p>
         <dl class="sl-facts" data-facts hidden></dl>
-        <a class="sl-btn" href="https://liff.line.me/2010862595-yT4DCEMc/?intent=status&amp;view=status22" data-status-link>เปิด MY STATUS</a>
+        <a class="sl-btn" href="/sigil/member/dashboard" data-dashboard hidden>ไปหน้าสมาชิก</a>
+        <a class="sl-btn" href="https://liff.line.me/2010862595-yT4DCEMc/?intent=status&amp;view=status22" data-status-link data-status-main>เปิด MY STATUS</a>
         <a class="sl-btn sl-quiet" href="/sigil/member/membership?lang=th" data-upgrade hidden>ดูแพ็กเกจ Private</a>
         <button class="sl-btn sl-quiet" type="button" data-act="switch">ใช้ LINE บัญชีอื่น</button>
       </section>
@@ -200,7 +203,7 @@ html:has(#sigil-login-2027),body:has(#sigil-login-2027){margin:0!important;backg
   const root = document.getElementById('sigil-login-2027');
   if (!root || root.dataset.ready) return;
   root.dataset.ready = '1';
-  const cfg = root.dataset, inPage = cfg.lineReturn === 'page';
+  const cfg = root.dataset, inPage = !!root.closest('[data-line-return="page"]'), onWww = location.hostname === 'www.mmdbkk.com';
   const $ = s => root.querySelector(s), $$ = s => [...root.querySelectorAll(s)];
   const statusUrl = 'https://liff.line.me/' + cfg.liffId + '/?intent=status&view=status22';
   const REF = /^IMR-[A-F0-9]{20}$/;
@@ -295,16 +298,22 @@ html:has(#sigil-login-2027),body:has(#sigil-login-2027){margin:0!important;backg
   }
 
   /* Existing member */
+  // The session cookie is host-only, so the dashboard can read it only from the host it is served on.
+  function member(on) {
+    const open = on && onWww;
+    $('[data-dashboard]').hidden = !open;
+    $('[data-status-main]').classList.toggle('sl-quiet', open);
+  }
   async function success() {
     const run = ++epoch;
-    message(); $('[data-facts]').hidden = true; $('[data-upgrade]').hidden = true;
-    $('[data-success-copy]').textContent = 'เปิด MY STATUS เพื่อดูรายละเอียดสมาชิกของคุณ'; show('success');
+    message(); $('[data-facts]').hidden = true; $('[data-upgrade]').hidden = true; member(true);
+    $('[data-success-copy]').textContent = onWww ? 'ดูสถานะ วันหมดอายุ และคะแนนของคุณได้เลยครับ' : 'เปิด MY STATUS เพื่อดูรายละเอียดสมาชิกของคุณ'; show('success');
     const r = await api(cfg.membershipUrl, undefined, {}, 12000);
     if (run !== epoch || !r.ok) return;
     const m = r.data || {}, level = String(m.level || '').toLowerCase(), tier = m.levelVerified === true && level && level !== 'unknown' && (TIERS[level] || 'Private Membership');
     if (m.levelVerified === true && CURATED.includes(level)) {
       $('[data-success-copy]').textContent = 'บัญชีนี้ยังไม่มีสมาชิก Private ครับ ดูสถานะปัจจุบัน หรือดูแพ็กเกจ Private ได้ที่นี่';
-      $('[data-upgrade]').hidden = false; return;
+      member(false); $('[data-upgrade]').hidden = false; return;
     }
     if (!tier) return;
     const rows = [['สมาชิก', tier], ['สถานะ', LIFE[m.status || m.lifecycle]], ['ใช้งานได้ถึง', thaiDate(m.expiresAt || m.renewalDueAt)]];
@@ -318,7 +327,7 @@ html:has(#sigil-login-2027),body:has(#sigil-login-2027){margin:0!important;backg
   function thaiDate(value) {
     const day = String(value || '').match(/^\d{4}-\d{2}-\d{2}(?=T|$)/)?.[0], d = day && new Date(day + 'T00:00:00Z');
     if (!d || !Number.isFinite(d.getTime()) || d.toISOString().slice(0, 10) !== day) return '';
-    return new Intl.DateTimeFormat('th-TH-u-ca-gregory', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(d);
+    return new Intl.DateTimeFormat('th-TH-u-ca-buddhist', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(d);
   }
 
   /* Recovery request, then email OTP on the same request */
@@ -383,7 +392,7 @@ html:has(#sigil-login-2027),body:has(#sigil-login-2027){margin:0!important;backg
     if (r.ok && r.data?.state === 'owner_review') return pending({ merge_request_id: ref, email_verified: true });
     if (r.ok && r.data?.state === 'code_sent') {
       startCooldown(); form.hidden = false; input.value = ''; input.focus();
-      return message('ส่งรหัสไปที่อีเมลเดิมแล้วครับ ใช้ได้ 5 นาที');
+      return message('ส่งรหัสสำหรับ MY STATUS ไปที่อีเมลเดิมแล้วครับ กรอกที่หน้านี้ได้ ใช้ได้ 5 นาที');
     }
     if (r.status === 401) return signedOut('การยืนยัน LINE หมดอายุแล้วครับ เข้าสู่ระบบอีกครั้งเพื่อทำต่อ คำขอเดิมยังอยู่');
     message(r.status === 400 ? 'รหัสไม่ถูกต้องครับ กรุณาตรวจอีกครั้ง'
@@ -435,8 +444,9 @@ html:has(#sigil-login-2027),body:has(#sigil-login-2027){margin:0!important;backg
     if (r.ok) return success();
     if (r.status === 404 && r.code === 'MEMBER_PROFILE_NOT_FOUND') return inPage ? verify(false) : signedOut('ยืนยัน LINE แล้ว แต่ยังไม่พบสมาชิกที่เชื่อมไว้ครับ', 'recovery');
     // A failed session probe must never block a fresh login.
-    signedOut(r.status >= 500 ? 'ตรวจการเข้าสู่ระบบเดิมไม่ได้ครับ เข้าสู่ระบบใหม่ได้ตามปกติ' : '');
+    signedOut(r.status >= 500 ? 'ตรวจการเข้าสู่ระบบเดิมไม่ได้ครับ เข้าสู่ระบบใหม่ได้ตามปกติ' : '', location.hash === '#existing-member' ? 'recovery' : '');
   }
+  $('[data-dashboard]').href = cfg.dashboardUrl;
   for (const a of $$('[data-act="line"],[data-status-link]')) a.href = statusUrl;
   $('[data-fold="switch"] [data-act="switch"]').hidden = !inPage;
   boot();
