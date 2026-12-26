@@ -2,8 +2,8 @@ name: LINE OFC note email coverage reconcile
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "31 2 * * *"
+  # The schedule runs in scheduled-jobs-worker (Cloudflare Cron Triggers). Do not add it back here:
+  # both at once could write the same rows twice.
   push:
     branches:
       - main
