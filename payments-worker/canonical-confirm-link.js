@@ -110,7 +110,7 @@ export async function handleCanonicalConfirmLink(request, env) {
     }
 
     const minimumError = publicMinimumError(body);
-    if (minimumError) return json(request, env, {ok:false,error:minimumError},422);
+    if (minimumError) return json(request, env, { ok: false, error: minimumError, creation_outcome: "not_created" }, 422);
     const sessionId = text(body.session_id || makeId("sess"), 180);
     const held = body.operational_status === "pending_client_link";
     const paymentRef = held ? null : text(body.payment_ref || makeId("pay"), 180);
