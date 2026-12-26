@@ -1,10 +1,13 @@
+import { OWNER_RENEWAL_PREFIX, ownerRenewalApprovalId } from "../shared/owner-renewal-approval.mjs";
+import { resolveWriteThroughPlan } from "./reviewed-membership-write-through.js";
+import { checkConfirmedTerm, confirmedLastDay, membershipPreview, withConfirmedLastDay } from "./membership-last-day.js";
 import { dispatchPaymentNotification, drainPaymentNotifications } from "../shared/payment-notification-outbox.mjs";
 import { verifyBoundRedCardReview } from "./red-card-checkout.js";
 import { RED_CARD_CHECKOUT_MARKER } from "../shared/red-card-purchase-contract.mjs";
 import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMembershipPromotion, isProtectedPrivateMembership, privateRenewalTiming, privateRenewalBaseYears } from "../shared/membership-promotion-policy.mjs";
 import { constantTimeEqual, formulaValue, httpError } from "./lib/payment-primitives.js";
 import { acceptedPrices } from "../shared/membership-promotions.mjs";
-import { paymentPrices, paymentPromotions } from "./membership-promotions-read.js";
+import { paymentPrices, paymentPromotions, paymentRenewalApproval } from "./membership-promotions-read.js";
 import { PUBLIC_MEMBERSHIP_CATALOG } from "../shared/payment-intelligence.mjs";
 import { syncLiffProofProjection } from "./liff-proof-projection.mjs";
 import { bindMemberByVerifiedLine, LINE_BINDING_CONTEXT, lineBindingEnabled } from "./membership-line-binding.js";
@@ -77,7 +80,8 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
     if (source === LINE_OFC_SOURCE && (!lineOfcAuthed || paymentStage !== "membership")) {
       throw httpError(403, "line_ofc_membership_settlement_only");
     }
-    if (decision !== "approved") throw httpError(400, "explicit_approved_decision_required");
+    // A preview carries its own decision, so a worker that does not know it refuses instead of approving.
+    if (decision !== (body.membership_preview === true ? "preview" : "approved")) throw httpError(400, "explicit_approved_decision_required");
     if (!proofId) throw httpError(400, "proof_id_required");
     if (!paymentRef) throw httpError(400, "payment_ref_required");
     if (amountThb == null) throw httpError(400, "amount_thb_required");
@@ -90,6 +94,12 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
     }
     if (paymentStage === "membership" && !packageCode) throw httpError(400, "package_code_required_for_membership_payment");
 
+    // The review page asks what this payment would give before anybody approves it. Nothing is written.
+    const preview = body.membership_preview === true && source === REVIEW_SOURCE && paymentStage === "membership";
+    // Never let a request that only asked to look fall through to recording money.
+    if (body.membership_preview === true && !preview) throw httpError(400, "membership_preview_not_allowed");
+    const lastDay = paymentStage === "membership" ? confirmedLastDay(body) : "", noRights = paymentStage === "membership" && body.membership_no_rights_checked === true;
+
     const proof = await loadProof(env, proofId);
     if (!proof) throw httpError(404, "payment_proof_not_found");
     if (evidenceRecordId && evidenceRecordId !== text(proof.id, 120)) {
@@ -97,6 +107,7 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
     }
 
     const fields = proof.fields || {};
+    if (preview && !fields.paid_at && !fields["Payment Date"] && validDate(body.preview_paid_at)) fields.paid_at = text(body.preview_paid_at, 80);
     const note = parseNote(fields.note);
     if (note.schema === HISTORICAL_SCHEMA) {
       throw httpError(409, "historical_proof_requires_historical_review_contract");
@@ -109,9 +120,10 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
 
     const proofRef = text(fields.payment_ref || fields.transaction_ref, 180);
     const proofAmount = positiveAmount(fields.amount_thb ?? fields.amount ?? fields.total_thb);
-    if (!proofRef) throw httpError(409, "payment_proof_reference_missing");
+    // Approving first writes the bill's reference on the slip; a preview reads it from the request.
+    if (!proofRef && !preview) throw httpError(409, "payment_proof_reference_missing");
     if (proofAmount == null) throw httpError(409, "payment_proof_amount_missing");
-    if (proofRef !== paymentRef) throw httpError(409, "payment_proof_reference_mismatch");
+    if (proofRef !== paymentRef && !preview) throw httpError(409, "payment_proof_reference_mismatch");
     if (Math.abs(proofAmount - amountThb) > 0.009) throw httpError(409, "payment_proof_amount_mismatch");
 
     let boundRedCard = false;
@@ -131,6 +143,25 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
     // Read before any money is recorded, so an unreadable schedule leaves the slip in the queue.
     if (paymentStage === "membership" && ["mmd_member", "standard", "premium"].includes(packageCode)) await paymentPromotions(env);
 
+    // Check the issued link and the resolved member before any binding or payment write.
+    const ownerSession = [renewalSessionId, sessionId].find(id => id.startsWith(OWNER_RENEWAL_PREFIX));
+    if (ownerSession) {
+      if (!ownerRenewalApprovalId(ownerSession) || paymentStage !== "membership" ||
+          (renewalSessionId && renewalSessionId !== ownerSession) || (sessionId && sessionId !== ownerSession)) {
+        throw httpError(409, "owner_renewal_approval_required");
+      }
+      const approval = await paymentRenewalApproval(env, { sessionId: ownerSession, packageCode, amountThb, memberId, lineUserId });
+      if (!approval) throw httpError(409, "owner_renewal_approval_required");
+      // Recovery checks both identities against the member and renewal records below.
+      const identity = emailLessRecovery ? { member_id: memberId, line_user_id: lineUserId } : lineBinding
+        ? await bindMemberByVerifiedLine(env, { proof, paymentRef, packageCode, amountThb, renewalRecordId, preview: true, knownCustomerChecked: true })
+        : await resolveWriteThroughPlan(env, body, { paid_at: validDate(fields.paid_at || fields["Payment Date"])?.toISOString() });
+      if (identity.created || identity.member_id !== approval.member_id ||
+          text(identity.line_user_id, 80).toLowerCase() !== approval.line_user_id.toLowerCase()) {
+        throw httpError(409, "owner_renewal_approval_required");
+      }
+    }
+
     let recovery = null;
     if (emailLessRecovery) {
       recovery = await validateEmailLessRecovery(env, {
@@ -148,6 +179,13 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
     }
 
     if (!clean(env.INTERNAL_TOKEN)) throw httpError(503, "payments_internal_token_not_ready");
+
+    if (preview || lastDay || noRights) {
+      const paidAt = validDate(text(fields.paid_at || fields["Payment Date"], 80))?.toISOString();
+      const term = await plannedTerm(env, body, { recovery, lineBinding, paidAt, proof, paymentRef, packageCode, amountThb, renewalRecordId });
+      if (preview) return json({ ok: true, authority: "payments-worker", proof_id: proofId, money_truth_changed: false, membership: membershipPreview(term.plan, term) });
+      checkConfirmedTerm(term.plan, { day: lastDay, noRights, stops: term.stops });
+    }
 
     // Before the money write: if the member cannot be bound or created, nothing
     // is recorded and the slip stays in the queue for another try.
@@ -186,6 +224,7 @@ export async function handleReviewedProof(request, env = {}, ctx = null, notifyT
         package_code: packageCode,
         amount_thb: amountThb,
         review_actor: reviewActor,
+        last_day: lastDay,
       });
     }
 
@@ -309,6 +348,21 @@ export function membershipTermForPackage(packageCode, startAtValue) {
   };
 }
 
+// The same calculation the approval uses, without its writes. `stops` means approving is refused.
+async function plannedTerm(env, body, { recovery, lineBinding, paidAt, ...input }) {
+  const base = { proof: input.proof, payment_ref: input.paymentRef, package_code: input.packageCode, amount_thb: input.amountThb };
+  try {
+    if (recovery) return { plan: await materializeRecoveredMembership(env, { ...recovery, ...base, plan_only: true }), stops: true };
+    if (!lineBinding) return { plan: await resolveWriteThroughPlan(env, body, { paid_at: paidAt }) };
+    const member = await bindMemberByVerifiedLine(env, { ...input, knownCustomerChecked: true, preview: true });
+    return { plan: await resolveWriteThroughPlan(env, body, { paid_at: paidAt, ...(member.created
+      ? { new_member: { id: "", fields: { member_id: member.member_id, line_id: member.line_user_id } } } : { line_member: member }) }) };
+  } catch (error) {
+    if (!(Number(error?.status) >= 400 && Number(error.status) < 500)) throw error;
+    return { plan: { status: "review_required", reason: code(error.message), package_code: input.packageCode }, stops: true };
+  }
+}
+
 async function materializeRecoveredMembership(env, input) {
   const existing = await airtableList(env, entitlementsTable(env), {
     filterByFormula: `{payment_ref}='${formulaValue(input.payment_ref)}'`,
@@ -326,6 +380,7 @@ async function materializeRecoveredMembership(env, input) {
       filterByFormula: `{member_id}='${formulaValue(input.member_id)}'`, maxRecords: 200, requireComplete: true,
     });
     if (currentRows.some(item => [item.fields?.entitlement_level, item.fields?.package_code, item.fields?.capability].some(isProtectedPrivateMembership))) throw httpError(409, "recovery_protected_membership_manual_review_required");
+    if (input.plan_only) return { status: "ready", action: "existing_paid", package_code: input.package_code, start_at: row.fields.start_at, proposed_expire_at: row.fields.expire_at, membership_expiry_rule: row.fields.membership_expiry_rule };
     await reconcileRecoveredMembership(env, input, row);
     return {entitlement_record_id:row.id, expire_at:row.fields.expire_at, start_at:row.fields.start_at, membership_expiry_rule:row.fields.membership_expiry_rule, membership_term:row.fields.membership_term, promotion:null, duplicate:true};
   }
@@ -361,6 +416,9 @@ async function materializeRecoveredMembership(env, input) {
   const membershipTermLabel = promotion?.total_years === 2 ? "2_years" : promotion
     ? `${membershipTerm.membership_term}_plus_${promotion.bonus_years ? `${promotion.bonus_years}_year` : promotion.bonus_months ? `${promotion.bonus_months}_months` : `${promotion.bonus_days}_days`}`
     : membershipTerm.membership_term;
+  if (input.plan_only) return { status: "ready", action: "renewal", package_code: input.package_code, start_at: startAt.toISOString(),
+    current_expire_at: expiries[0].toISOString(), proposed_expire_at: expireAt.toISOString(), membership_expiry_rule: membershipExpiryRule, promotion };
+  const confirmed = withConfirmedLastDay(expireAt.toISOString(), input.last_day);
   const entitlementLevel = input.package_code === "premium" ? "premium" : "standard_basic";
 
   let entitlement = existing[0] || null;
@@ -376,7 +434,7 @@ async function materializeRecoveredMembership(env, input) {
       entitlement_level: entitlementLevel,
       package_code: input.package_code,
       start_at: startAt.toISOString(),
-      expire_at: expireAt.toISOString(),
+      expire_at: confirmed.expire_at,
       renewal_status: "renewed",
       membership_term: membershipTermLabel,
       membership_expiry_rule: membershipExpiryRule,
@@ -384,7 +442,7 @@ async function materializeRecoveredMembership(env, input) {
       source: "renewal",
       source_ref: `payment:${input.payment_ref}`,
       payment_ref: input.payment_ref,
-      notes: `Materialized by payments-worker after official reviewed LINE renewal proof; amount=${input.amount_thb}; member_id=${input.member_id}${promotion ? `; promotion=${promotion.code}` : ""}`,
+      notes: `Materialized by payments-worker after official reviewed LINE renewal proof; amount=${input.amount_thb}; member_id=${input.member_id}${promotion ? `; promotion=${promotion.code}` : ""}${confirmed.changed ? `; last_day_set_by_reviewer; calculated=${expireAt.toISOString()}` : ""}`,
     });
   }
 
@@ -393,7 +451,7 @@ async function materializeRecoveredMembership(env, input) {
   return {
     entitlement_record_id: entitlement.id,
     start_at: validDate(entitlement.fields?.start_at)?.toISOString() || startAt.toISOString(),
-    expire_at: validDate(entitlement.fields?.expire_at)?.toISOString() || expireAt.toISOString(),
+    expire_at: validDate(entitlement.fields?.expire_at)?.toISOString() || confirmed.expire_at,
     membership_term: membershipTermLabel,
     membership_expiry_rule: membershipExpiryRule,
     promotion,

@@ -1,3 +1,4 @@
+import { previewTerm, reviewedTerm } from "./membership-review-term.js";
 import { acceptedPrices, readPromotions } from "../../shared/membership-promotions.mjs";
 
 const REVIEW_PATH = "/v1/admin/payments/review";
@@ -33,14 +34,15 @@ export async function tryHandleEmailLessLineRenewalRecovery(request, env, actor,
     requireAirtable(env);
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== "object" || Array.isArray(body)) throw httpError(400, "invalid_review_request");
-    if (token(body.decision) !== "approve") throw httpError(400, "explicit_approved_decision_required");
+    const preview = body.action === "membership_preview";
+    if (!preview && token(body.decision) !== "approve") throw httpError(400, "explicit_approved_decision_required");
 
     const proofId = text(body.proof_id, 120);
     const reason = text(body.admin_reason || body.review_reason || body.reason, 600);
     const idempotencyKey = text(request.headers.get("Idempotency-Key") || body.idempotency_key, 180);
     if (!proofId) throw httpError(400, "proof_id_required");
-    if (reason.length < 5) throw httpError(400, "admin_reason_required");
-    if (!idempotencyKey) throw httpError(400, "idempotency_key_required");
+    if (!preview && reason.length < 5) throw httpError(400, "admin_reason_required");
+    if (!preview && !idempotencyKey) throw httpError(400, "idempotency_key_required");
 
     const proof = await findOneByFormula(env, paymentProofTable(env), `{proof_id}='${formulaValue(proofId)}'`, "payment_proof_ambiguous");
     if (!proof) throw httpError(404, "payment_proof_not_found");
@@ -77,7 +79,7 @@ export async function tryHandleEmailLessLineRenewalRecovery(request, env, actor,
     const paymentRef = text(pf.payment_ref || pf.transaction_ref, 180);
     if (!paymentRef) throw httpError(409, "payment_proof_reference_missing");
 
-    const reviewed = await sendToPayments(env, {
+    const approval = {
       source: "payment_review_console",
       decision: "approved",
       proof_id: proofId,
@@ -94,6 +96,11 @@ export async function tryHandleEmailLessLineRenewalRecovery(request, env, actor,
       renewal_session_id: text(rf.renewal_session_id || rf.payment_intent_session_id, 180),
       renewal_record_id: renewal.id,
       payment_method: text(pf.payment_method || "promptpay", 80) || "promptpay",
+    };
+    if (preview) return json({ ok: true, proof_id: proofId, money_truth_changed: false, membership: await previewTerm(input => sendToPayments(env, input), approval) });
+    const reviewed = await sendToPayments(env, {
+      ...approval,
+      ...reviewedTerm(body, approval),
       review_reason: reason,
       review_actor: actorId,
       idempotency_key: idempotencyKey,

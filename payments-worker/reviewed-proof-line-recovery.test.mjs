@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { emptyPromotions } from "../shared/membership-promotions.mjs";
 import { handleReviewedProof } from "./reviewed-proof.js";
 
 const LINE_ID = "U9231a8783d5d7535343b790bb735642c";
@@ -394,4 +395,50 @@ test("November LINE recovery replay preserves the existing six-month outcome", a
   assert.deepEqual(h.tables.tblNImdF9PKAxhXGi, saved);
 });
 
+test("a recovered renewal can be looked at without writes and takes the corrected last day", async () => {
+  const h = harness();
+  const ask = async extra => {
+    const base = request(), body = { ...await base.json(), ...extra };
+    let settled = 0;
+    const response = await handleReviewedProof(new Request(base.url, { method: "POST", headers: base.headers, body: JSON.stringify(body) }), h.env, null,
+      async () => { settled++; return Response.json({ ok: true, payment_ref: PAYMENT_REF, payment_stage: "membership" }); });
+    return { status: response.status, body: await response.json(), settled };
+  };
+  const seen = await ask({ membership_preview: true, decision: "preview" });
+  assert.equal(seen.status, 200, JSON.stringify(seen.body));
+  assert.equal(seen.body.membership.ready, true, JSON.stringify(seen.body));
+  assert.deepEqual([seen.settled, h.writes.length], [0, 0]);
+  const calculated = seen.body.membership.last_day;
+  assert.equal((await ask({ membership_last_day: "2020-01-01" })).settled, 0);
+  const day = `${Number(calculated.slice(0, 4)) + 1}-01-15`, done = await ask({ membership_last_day: day });
+  assert.deepEqual([done.status, done.settled], [200, 1], JSON.stringify(done.body));
+  const grant = h.tables["tblNImdF9PKAxhXGi"].find(row => row.fields.payment_ref === PAYMENT_REF);
+  assert.equal(grant.fields.expire_at, day + "T16:59:59.999Z");
+  assert.match(grant.fields.notes, new RegExp("last_day_set_by_reviewer; calculated=" + calculated));
+});
 
+test("owner renewal preview checks the original approval before any write", async () => {
+  const h = harness();
+  const id = "ra_012345abcdef", session = "ownerrenew_" + id;
+  const row = { id, session_id: session, member_id: "inn", line_user_id: LINE_ID,
+    package_code: "premium", amount_thb: 2500, issued_at: "2026-01-01T00:00:00Z" };
+  h.tables.tblXjQFwo0A2cHseh[0].fields.renewal_session_id = session;
+  const doc = { ...emptyPromotions(), renewal_approvals: [row] };
+  h.env.PAYMENT_SLIP_EVIDENCE = { get: async () => ({ text: async () => JSON.stringify(doc) }) };
+  const ask = async () => {
+    const base = request();
+    const body = { ...await base.json(), renewal_session_id: session, membership_preview: true, decision: "preview" };
+    return handleReviewedProof(new Request(base.url, { method: "POST", headers: base.headers, body: JSON.stringify(body) }),
+      h.env, null, () => assert.fail("preview must not settle"));
+  };
+  const seen = await ask();
+  assert.equal(seen.status, 200, await seen.clone().text());
+  assert.equal((await seen.json()).membership.ready, true);
+  for (const mismatch of [{ amount_thb: 2501 }, { member_id: "other" }, { superseded_at: "2026-12-01" }]) {
+    doc.renewal_approvals = [{ ...row, ...mismatch }];
+    const res = await ask();
+    assert.equal(res.status, 409);
+    assert.equal((await res.json()).error, "owner_renewal_approval_required");
+  }
+  assert.equal(h.writes.length, 0);
+});

@@ -3,6 +3,7 @@ import { applicantMatchingScript } from './applicant-matching-page.js';
 import { readRequestCustomerNames } from './per-rename-client-search.js';
 import { parsePerRenameDateSuffix } from './per-rename-date-suffix.js';
 import { PROMOTIONS_PATH, handleMembershipPromotionsAdmin } from './membership-promotions-admin.js';
+import { MEMBERSHIP_CORRECTION_PATH, handleMembershipCorrection } from './owner-membership-correction.js';
 import { handleOwnerJobRequest, ownerJobRequestScope } from './job-board-owner-request-create.js';
 
 const API = 'https://api.airtable.com/v0';
@@ -15,13 +16,14 @@ const TABLE_DEFAULT = 'MMD — Console Inbox';
 const STATES = new Set(['received', 'searching', 'needs_more_info', 'reviewing', 'closed']);
 const IDENTITY_STATES = new Set(['confirmed', 'unverified', 'unknown']);
 
-export function isByYourRequestAdminPage(path, method = 'GET') { return (path === PAGE || path === PROMOTIONS_PATH) && ['GET', 'HEAD'].includes(String(method).toUpperCase()); }
-export function isByYourRequestAdminApi(path, method = 'GET') { const m = String(method).toUpperCase(); return path === PROMOTIONS_PATH && m === 'POST' || path === API_PATH && ['GET', 'POST'].includes(m) || path === EVIDENCE_PATH && m === 'POST'; }
+export function isByYourRequestAdminPage(path, method = 'GET') { return (path === PAGE || path === PROMOTIONS_PATH || path === MEMBERSHIP_CORRECTION_PATH) && ['GET', 'HEAD'].includes(String(method).toUpperCase()); }
+export function isByYourRequestAdminApi(path, method = 'GET') { const m = String(method).toUpperCase(); return (path === PROMOTIONS_PATH || path === MEMBERSHIP_CORRECTION_PATH) && m === 'POST' || path === API_PATH && ['GET', 'POST'].includes(m) || path === EVIDENCE_PATH && m === 'POST'; }
 
 export async function handleByYourRequestAdmin(request, env, actor) {
   // Shares this handler's login gate. The main router cannot import a new module: older
   // release scripts still build that one file on top of an earlier source tree.
   if (new URL(request.url).pathname.replace(/\/+$/, '') === PROMOTIONS_PATH) return handleMembershipPromotionsAdmin(request, env, actor);
+  if (new URL(request.url).pathname.replace(/\/+$/, '') === MEMBERSHIP_CORRECTION_PATH) return handleMembershipCorrection(request, env, actor);
   if (!actor?.id) return new Response(JSON.stringify({ ok: false, error: 'UNAUTHORIZED' }), { status: 401, headers: { 'content-type': 'application/json' } });
   if (request.method === 'POST' && !sameOriginJson(request)) return json({ ok: false, error: 'CSRF_ORIGIN_REQUIRED' }, 403);
   const path = new URL(request.url).pathname.replace(/\/+$/, '') || '/';

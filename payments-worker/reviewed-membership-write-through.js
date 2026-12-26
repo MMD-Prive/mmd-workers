@@ -1,3 +1,4 @@
+import { confirmedLastDay, withConfirmedLastDay } from "./membership-last-day.js";
 import { notifyProtectedRoomChange } from "../shared/hype-protected-room-change.mjs";
 import { resolveMemberEntitlements } from "../auth-worker/src/member-entitlement-resolver.js";
 import { acceptedPrices } from "../shared/membership-promotions.mjs";
@@ -78,6 +79,8 @@ export async function reconcileReviewedMembershipEntitlement(request, response, 
       return withReceipt(response, payload, successReceipt(plan, row.id, true));
     }
 
+    const confirmed = withConfirmedLastDay(plan.proposed_expire_at, confirmedLastDay(body));
+    if (confirmed.changed) Object.assign(plan, { calculated_expire_at: plan.proposed_expire_at, proposed_expire_at: confirmed.expire_at });
     const fields = entitlementFields(plan);
     const prospective = resolveMemberEntitlements([...plan.entitlement_rows, { fields }], { now: plan.verified_at });
     if (prospective.schema_version !== AUTHORITY || prospective.fail_closed !== true || prospective.member_blocked === true) {
@@ -127,7 +130,7 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
   if (!paymentRef) return review("payment_ref_required", { package_code: packageCode });
   if (amountThb == null) return review("amount_required", { package_code: packageCode });
   if (!packageCode || !policy) return review("unsupported_membership_package", { package_code: packageCode });
-  if (!memberEmail && !lineMember) return review("canonical_member_email_required", { package_code: packageCode, capability: policy.capability });
+  if (!memberEmail && !lineMember && !options.new_member) return review("canonical_member_email_required", { package_code: packageCode, capability: policy.capability });
 
   const prices = await paymentPrices(env);
   const isSignupPrice = acceptedPrices(prices, "signup", packageCode).has(amountThb);
@@ -147,7 +150,8 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
     });
   }
 
-  const members = lineMember ? await findBoundMember(env, lineMember) : await findMemberByEmail(env, memberEmail);
+  // A first signup has no Members row until the money is approved; the preview describes it.
+  const members = options.new_member ? [options.new_member] : lineMember ? await findBoundMember(env, lineMember) : await findMemberByEmail(env, memberEmail);
   if (members.length !== 1) {
     return review(members.length ? "canonical_member_ambiguous" : "canonical_member_not_found", {
       package_code: packageCode,
@@ -317,7 +321,7 @@ function entitlementFields(plan) {
     membership_expiry_rule: plan.membership_expiry_rule,
     source_ref: `payment:${plan.payment_ref}`,
     payment_ref: plan.payment_ref,
-    notes: `Official payment write-through; action=${plan.action}; amount=${plan.amount_thb}; price_rule=${plan.price_rule}; authority=${AUTHORITY}${plan.promotion ? `; promotion=${plan.promotion.code}` : ""}`,
+    notes: `Official payment write-through; action=${plan.action}; amount=${plan.amount_thb}; price_rule=${plan.price_rule}; authority=${AUTHORITY}${plan.promotion ? `; promotion=${plan.promotion.code}` : ""}${plan.calculated_expire_at ? `; last_day_set_by_reviewer; calculated=${plan.calculated_expire_at}` : ""}`,
   });
 }
 
@@ -335,6 +339,7 @@ function successReceipt(plan, recordId, duplicate) {
     current_expire_at: plan.current_expire_at,
     start_at: plan.start_at,
     expire_at: plan.proposed_expire_at,
+    calculated_expire_at: plan.calculated_expire_at || undefined,
     membership_term: plan.membership_term,
     membership_expiry_rule: plan.membership_expiry_rule,
     promotion: plan.promotion || null,
