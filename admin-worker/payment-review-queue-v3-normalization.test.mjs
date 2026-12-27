@@ -12,6 +12,7 @@ function paymentProofEnv(record) {
       async fetch(request) {
         const url = new URL(request.url);
         const table = decodeURIComponent(url.pathname.split("/").at(-1));
+        if (table === "Payout Evidence") return Response.json({records:[]});
         assert.equal(table, "Payment Proofs");
         return Response.json({ records: [record] });
       },

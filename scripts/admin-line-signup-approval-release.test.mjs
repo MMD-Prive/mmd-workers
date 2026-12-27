@@ -1,0 +1,98 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { build } from 'esbuild';
+import { digest, functionRange, overlay, overlayElite, overlayMmdMember } from './admin-line-signup-approval-overlay.mjs';
+import { editOwnerOffers, overlayOwnerOffers } from './admin-owner-offers-overlay.mjs';
+import { checkOwnerOffersCandidate } from './admin-owner-offers-fixture-check.mjs';
+import { checkApproval, checkCandidate } from './admin-line-signup-approval-fixture-check.mjs';
+import { TARGET, main } from './admin-line-signup-approval-release.mjs';
+import { handlePaymentReviewRequest } from '../admin-worker/src/payment-review-runtime.js';
+
+// Newest admin source before the active version, bundled the way it is deployed.
+const SOURCE = 'ca61061574d5f3042d72fcf711a288e341fc8f24';
+async function standIn() {
+  const dir = mkdtempSync(join(tmpdir(), 'admin-source-'));
+  const tree = join(dir, 'tree');
+  execFileSync('git', ['worktree', 'add', '--detach', '--quiet', tree, SOURCE]);
+  try {
+    const result = await build({ absWorkingDir: join(tree, 'admin-worker'), entryPoints: ['src/admin-login-hero-worker.js'], bundle: true, write: false,
+      format: 'esm', target: 'es2024', keepNames: true, external: ['cloudflare:*', 'node:*'], conditions: ['workerd', 'worker', 'browser'],
+      nodePaths: [join(process.cwd(), 'node_modules')], loader: { '.html': 'text', '.txt': 'text' }, logLevel: 'error' });
+    return result.outputFiles[0].text;
+  } finally {
+    execFileSync('git', ['worktree', 'remove', '--force', tree]);
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+const live = await standIn();
+
+test('changes only the two approval functions and approves LINE-only signups', async () => {
+  const candidate = overlay(live);
+  const outside = code => {
+    const [review, context] = ['commitReview', 'buildApprovalContext'].map(name => functionRange(code, name));
+    return code.slice(0, review[0]) + '|' + code.slice(review[1], context[0]) + '|' + code.slice(context[1]);
+  };
+  assert.equal(digest(outside(candidate)), digest(outside(live)));
+  await checkCandidate(candidate, { mmdMember: false, elite: false });
+});
+
+test('the MMD Member overlay changes two lines of one function and approves 690 signups', async () => {
+  const before = overlay(live);
+  const candidate = overlayMmdMember(before);
+  const [a, b] = [before, candidate].map(code => code.split('\n'));
+  assert.equal(a.length, b.length);
+  assert.equal(a.filter((line, index) => line !== b[index]).length, 2);
+  assert.equal(digest(candidate.slice(0, functionRange(candidate, 'buildApprovalContext')[0])), digest(before.slice(0, functionRange(before, 'buildApprovalContext')[0])));
+  await checkCandidate(candidate, { elite: false });
+  await assert.rejects(checkCandidate(before, { elite: false }), 'the earlier version must refuse 690');
+  assert.throws(() => overlayMmdMember(candidate), /already present/);
+  assert.throws(() => overlayMmdMember(live), /signup packages/);
+});
+
+test('the Elite overlay changes two lines of one function and approves 4,990 signups', async () => {
+  const before = overlayMmdMember(overlay(live));
+  const candidate = overlayElite(before);
+  const [a, b] = [before, candidate].map(code => code.split('\n'));
+  assert.equal(a.length, b.length);
+  assert.equal(a.filter((line, index) => line !== b[index]).length, 2);
+  await checkCandidate(candidate);
+  await assert.rejects(checkCandidate(before), 'the active version must still refuse Elite');
+  assert.throws(() => overlayElite(candidate), /already present/);
+  assert.throws(() => overlayElite(overlay(live)), /paid package/);
+});
+
+test('the owner offers overlay adds the two pages and keeps every approval', async () => {
+  const before = overlayElite(overlayMmdMember(overlay(live)));
+  const candidate = overlayOwnerOffers(before), edited = editOwnerOffers(before);
+  const at = candidate.indexOf('// owner offers: begin'), end = '// owner offers: end\n';
+  assert.equal(candidate.slice(0, at) + candidate.slice(candidate.indexOf(end) + end.length), edited, 'only the marked block is added');
+  const kept = new Set(edited.split('\n'));
+  assert.equal(before.split('\n').filter(line => !kept.has(line)).length, 4, 'four lines change, the rest are additions');
+  await checkCandidate(candidate);
+  await checkOwnerOffersCandidate(candidate);
+  await assert.rejects(checkOwnerOffersCandidate(before));
+  assert.throws(() => overlayOwnerOffers(candidate), /already present/);
+  assert.throws(() => overlayOwnerOffers(before.replace('/payment|refund|shop/', '/payment/')), /menu group/);
+});
+
+test('the source in this repository passes the same approval checks', () => checkApproval(handlePaymentReviewRequest));
+
+test('the fixture rejects a module without the overlay', () => assert.rejects(checkCandidate(live)));
+
+test('stops on a second run or any drifted anchor', () => {
+  assert.throws(() => overlay(overlay(live)), /already present/);
+  assert.throws(() => overlay(live.replaceAll('...redCardMember || {},', '...redCardMember,')), /approval context/);
+  assert.throws(() => overlay(live.replaceAll('...approval,', '...approved,')), /approval payload/);
+  assert.throws(() => overlay(live.replace('// src/payment-review-runtime.js', '// src/other.js')), /payment review module/);
+});
+
+test('pins the reviewed production baseline and refuses to run without approval', async () => {
+  assert.match(TARGET.live, /^[a-f0-9]{64}$/);
+  assert.match(TARGET.candidate, /^[a-f0-9]{64}$/);
+  assert.notEqual(TARGET.live, TARGET.candidate);
+  await assert.rejects(main({}));
+});

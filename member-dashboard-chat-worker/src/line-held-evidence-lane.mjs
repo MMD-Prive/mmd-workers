@@ -2,7 +2,9 @@
 //
 // An image the canonical classifier could not accept is NOT a Payment Proof and
 // never becomes one by being held. It stays an evidence candidate in a private,
-// bounded-retention quarantine prefix until one of three canonical outcomes:
+// bounded retry quarantine until one of three canonical outcomes. Neutral
+// documents retain their private original + review manifest after queue closure;
+// their eventual deletion needs an explicit operator retention decision.
 //
 //   accepted  -> promoted through the SAME extractor + classifier + correlation
 //                gates as live intake, producing exactly one Payment Proof
@@ -23,12 +25,19 @@ const SCHEMA = "line_held_payment_evidence_v1";
 const TERMINAL_SCHEMA = "line_held_payment_evidence_terminal_v1";
 const HELD_PREFIX = "line-ofc/held-evidence/";
 const TERMINAL_PREFIX = "line-ofc/held-evidence-terminal/";
+const REVIEW_PREFIX = "line-ofc/held-evidence-review/";
 const DEFAULT_RETENTION_HOURS = 72;
 const DEFAULT_MAX_ATTEMPTS = 5;
 const DEFAULT_BASE_BACKOFF_MS = 15 * 60 * 1000;
 const DEFAULT_MAX_BACKOFF_MS = 6 * 60 * 60 * 1000;
 const DEFAULT_REPROCESS_LIMIT = 10;
 const DEFAULT_LEASE_MS = 2 * 60 * 1000;
+// An image the reader never answered for (timeout/outage). It is not a slip,
+// not a document and not junk yet: only a completed read may decide that.
+export const PENDING_EXTRACTION_CLASS = "pending_extraction";
+const READER_UNAVAILABLE = "extractor_unavailable_or_failed";
+const PENDING_READ_RETRY_MS = 5 * 60 * 1000;
+const NO_TRANSACTION_EVIDENCE = "no_transaction_evidence_detected";
 
 export const HELD_EVIDENCE_OUTCOME = Object.freeze({
   PROMOTED: "promoted_to_payment_proof",
@@ -79,8 +88,12 @@ export function heldStateKey(proofId = "") {
   return `${HELD_PREFIX}${safeProofId(proofId)}/state.json`;
 }
 
-export function heldObjectKey(proofId = "", extension = "bin") {
-  return `${HELD_PREFIX}${safeProofId(proofId)}/original.${safeCode(extension, 8) || "bin"}`;
+export function heldObjectKey(proofId = "", extension = "bin", reviewPreserved = false) {
+  return `${reviewPreserved ? REVIEW_PREFIX : HELD_PREFIX}${safeProofId(proofId)}/original.${safeCode(extension, 8) || "bin"}`;
+}
+
+export function heldReviewStateKey(proofId = "") {
+  return `${REVIEW_PREFIX}${safeProofId(proofId)}/state.json`;
 }
 
 export function heldTerminalKey(proofId = "") {
@@ -169,6 +182,17 @@ async function closeHeld(bucket, state, outcome, reason, nowMs) {
     httpMetadata: { contentType: "application/json" },
     customMetadata: { schema: TERMINAL_SCHEMA, proof_id: marker.proof_id, outcome: marker.outcome },
   });
+  if (state.review_preserve_original === true) {
+    // Private original + full review context are retained, not silently erased
+    // when retry/queue retention ends. No public URL or payment is created.
+    await bucket.put(heldReviewStateKey(state.proof_id), JSON.stringify({
+      ...state, terminal_outcome: marker.outcome, closed_at_ms: nowMs,
+      original_key: heldObjectKey(state.proof_id, state.extension, true),
+      requires_manual_retention_decision: true,
+    }), { httpMetadata: { contentType: "application/json" } });
+    if (typeof bucket.delete === "function") await bucket.delete(heldStateKey(state.proof_id));
+    return marker;
+  }
   if (typeof bucket.delete === "function") {
     await bucket.delete(heldObjectKey(state.proof_id, state.extension));
     await bucket.delete(heldStateKey(state.proof_id));
@@ -189,6 +213,11 @@ export async function holdUncertainEvidence(env = {}, input = {}, options = {}) 
   if (!bucket) return { held: false, reason: "held_evidence_bucket_missing", proof_id: proofId };
   if (!proofId) return { held: false, reason: "held_evidence_proof_id_invalid" };
   if (!input?.image?.body) return { held: false, reason: "held_evidence_image_missing", proof_id: proofId };
+
+  // A retained review manifest is also a permanent replay fence until an
+  // authorized operator applies the separate review/retention policy.
+  const reviewed = await readJson(bucket, heldReviewStateKey(proofId));
+  if (reviewed?.terminal_outcome) return { held: false, deduped: true, terminal: true, outcome: reviewed.terminal_outcome, proof_id: proofId };
 
   const terminal = await readJson(bucket, heldTerminalKey(proofId));
   if (terminal?.proof_id) {
@@ -218,12 +247,15 @@ export async function holdUncertainEvidence(env = {}, input = {}, options = {}) 
     proof_id: proofId,
     created_at_ms: nowMs,
     updated_at_ms: nowMs,
-    next_attempt_at_ms: nowMs + heldBackoffMs(1, env),
+    // A read that never completed is retried at the next sweep, not after the
+    // first backoff: the image itself has not been judged yet.
+    next_attempt_at_ms: input.imageClass === PENDING_EXTRACTION_CLASS ? nowMs : nowMs + heldBackoffMs(1, env),
     attempts: 0,
     observed_count: 1,
     processing_until_ms: 0,
     hold_reason: safeCode(input.holdReason || input.reason, 80) || "uncertain_payment_image",
     image_class: safeCode(input.imageClass, 60) || "uncertain",
+    review_preserve_original: input.imageClass === "unclassified_document",
     source_type: safeCode(input.sourceType, 20),
     source_context: safeCode(input.sourceContext, 60),
     message_id_hash: text(input.messageIdHash, 64),
@@ -245,7 +277,7 @@ export async function holdUncertainEvidence(env = {}, input = {}, options = {}) 
     money_truth: "payments-worker",
   };
 
-  await bucket.put(heldObjectKey(proofId, state.extension), input.image.body, {
+  await bucket.put(heldObjectKey(proofId, state.extension, state.review_preserve_original), input.image.body, {
     httpMetadata: { contentType: input.image.mimeType || "application/octet-stream" },
     customMetadata: {
       schema: SCHEMA,
@@ -255,6 +287,14 @@ export async function holdUncertainEvidence(env = {}, input = {}, options = {}) 
       hold_reason: state.hold_reason,
     },
   });
+  if (state.review_preserve_original) {
+    // Preserve review context immediately too, including if an older in-flight
+    // queue consumer cannot understand this original's separate private prefix.
+    await bucket.put(heldReviewStateKey(proofId), JSON.stringify({
+      ...state, original_key: heldObjectKey(proofId, state.extension, true),
+      requires_manual_retention_decision: true,
+    }), { httpMetadata: { contentType: "application/json" }, onlyIf: { etagDoesNotMatch: "*" } });
+  }
   const created = await writeState(bucket, state, { etagDoesNotMatch: "*" });
   if (created.stored === null) {
     return { held: true, deduped: true, proof_id: proofId, attempts: 0, concurrent: true };
@@ -262,8 +302,21 @@ export async function holdUncertainEvidence(env = {}, input = {}, options = {}) 
   return { held: true, deduped: false, proof_id: proofId, attempts: 0 };
 }
 
+// A pending read that ends without a verdict (reader still down, or only part
+// of a transfer visible) becomes an ordinary private review document so an
+// operator can see it. It is still not a Payment Proof.
+async function preserveForReview(bucket, state, image, reason) {
+  const preserved = { ...state, image_class: "unclassified_document", hold_reason: safeCode(reason, 80) || state.hold_reason, review_preserve_original: true };
+  await bucket.put(heldObjectKey(state.proof_id, state.extension, true), image.body, {
+    httpMetadata: { contentType: image.mimeType || "application/octet-stream" },
+    customMetadata: { schema: SCHEMA, proof_id: text(state.proof_id, 120), source: "line_held_evidence", evidence_sha256: text(state.evidence_sha256, 64), hold_reason: preserved.hold_reason },
+  });
+  if (typeof bucket.delete === "function") await bucket.delete(heldObjectKey(state.proof_id, state.extension));
+  return preserved;
+}
+
 async function loadHeldImage(bucket, state) {
-  const object = await bucket.get(heldObjectKey(state.proof_id, state.extension));
+  const object = await bucket.get(heldObjectKey(state.proof_id, state.extension, state.review_preserve_original));
   if (!object || typeof object.arrayBuffer !== "function") return null;
   const body = await object.arrayBuffer();
   if (!body || !body.byteLength) return null;
@@ -321,7 +374,8 @@ export async function reprocessHeldEvidence(env = {}, options = {}) {
     const claimEtag = claim.etag || envelope?.etag || "";
 
     if (nowMs - (Number(state.created_at_ms) || nowMs) > retentionMs) {
-      await closeHeld(bucket, state, HELD_EVIDENCE_OUTCOME.EXPIRED, "retention_window_elapsed", nowMs);
+      const marker = await closeHeld(bucket, state, HELD_EVIDENCE_OUTCOME.EXPIRED, "retention_window_elapsed", nowMs);
+      if (state.review_preserve_original && notifyReviewRequired) await notifyReviewRequired({ env, audit: heldEvidenceAuditRecord(state), marker }).catch(() => {});
       summary.expired += 1;
       summary.processed += 1;
       continue;
@@ -343,10 +397,14 @@ export async function reprocessHeldEvidence(env = {}, options = {}) {
         image,
         lineUserId: text(state.private?.line_user_id, 100),
         contextText: text(state.private?.context_text, 400),
+        holdReason: safeCode(state.hold_reason, 80),
+        imageClass: safeCode(state.image_class, 60),
       });
     } catch (_) {
       analysis = null;
     }
+    const pendingRead = state.image_class === PENDING_EXTRACTION_CLASS;
+    const readReason = safeCode(analysis?.classification?.reason, 120);
 
     const gate = safeCode(analysis?.classification?.gate, 20);
     if (analysis?.accepted === true) {
@@ -383,14 +441,19 @@ export async function reprocessHeldEvidence(env = {}, options = {}) {
       continue;
     }
 
-    if (gate === "reject") {
+    // A completed read that found nothing about a transfer: an ordinary chat
+    // image. It is discarded exactly as live intake would have discarded it.
+    if (gate === "reject" || (pendingRead && readReason === NO_TRANSACTION_EVIDENCE)) {
       await closeHeld(bucket, state, HELD_EVIDENCE_OUTCOME.REJECTED, safeCode(analysis?.classification?.reason, 120), nowMs);
       summary.rejected += 1;
       continue;
     }
 
     const attempts = (Number(state.attempts) || 0) + 1;
-    if (attempts >= maxAttempts) {
+    if (pendingRead && (attempts >= maxAttempts || (readReason && readReason !== READER_UNAVAILABLE))) {
+      state = await preserveForReview(bucket, state, image, readReason || READER_UNAVAILABLE);
+    }
+    if (attempts >= maxAttempts || (pendingRead && state.review_preserve_original === true)) {
       const marker = await closeHeld(bucket, state, HELD_EVIDENCE_OUTCOME.REVIEW_REQUIRED, safeCode(analysis?.classification?.reason || state.hold_reason, 120), nowMs);
       summary.review_required += 1;
       if (notifyReviewRequired) {
@@ -405,7 +468,9 @@ export async function reprocessHeldEvidence(env = {}, options = {}) {
       attempts,
       updated_at_ms: nowMs,
       processing_until_ms: 0,
-      next_attempt_at_ms: nowMs + heldBackoffMs(attempts, env),
+      // An unanswered read is retried on a short fixed interval; a judged
+      // image keeps the normal growing backoff.
+      next_attempt_at_ms: nowMs + (pendingRead ? PENDING_READ_RETRY_MS : heldBackoffMs(attempts, env)),
       last_error: safeCode(analysis?.classification?.reason || "extractor_unavailable_or_failed", 120),
     };
     await writeState(bucket, retryState, claimEtag ? { etagMatches: claimEtag } : null);

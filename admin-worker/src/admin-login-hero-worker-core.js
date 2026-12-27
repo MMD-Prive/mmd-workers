@@ -1,3 +1,5 @@
+import { LINE_NOTES_PAGE, renderLineNotesImportPage } from './line-notes-import-page.js';
+import { isJobConfirmationReissuePath, handleJobConfirmationReissue } from './job-confirmation-reissue.js';
 import worker from "./studio-telegram-worker.js";
 import dashboardWorker from "./dashboard-worker.js";
 import coreWorker, { MODEL_SCHEMA_PATCH_V1_ROUTES, isAuthed as isCoreAdminAuthed } from "./index.js";
@@ -35,6 +37,8 @@ import {
   isKenjiModelAdminRequest,
 } from "./kenji-model-admin-adapter.js";
 import { handleKenjiControlRequest, isKenjiControlRequest } from "./kenji-control-endpoints.js";
+import { handleOwnerLinePage, OWNER_LINE_PAGE } from './kenji-owner-line-unlock.js';
+import { membershipNoticePanel } from './kenji-membership-panel.mjs';
 import {
   handleKenjiControlAction,
   handleKenjiRuntimeStatusRpc,
@@ -53,7 +57,8 @@ import {
   handlePublicModelApplicationReviewRequest,
   isPublicModelApplicationReviewRequest,
 } from "./public-model-application-review.js";
-import { createCredentialBoundAdminSession, getCredentialBoundAdminLoginCredential, readCredentialBoundAdminActor } from "./credential-bound-admin-session.js";
+import { handleModelOnboardingControl, isModelOnboardingControlRequest } from "./model-onboarding-phase-a-control.js";
+import { createCredentialBoundAdminSession, getCredentialBoundAdminLoginCredential, readCredentialBoundAdminActor, readCredentialBoundAdminLoginReason } from "./credential-bound-admin-session.js";
 import { activateMmsPartner, authenticateMmsPartner, recoverMmsPartner } from "./mms-partner-auth-store.js";
 import { PAYMENT_ISSUER_DIAGNOSTIC_PATH, handlePaymentIssuerDiagnostic } from "./payment-issuer-diagnostic.js";
 import { MODEL_MEDIA_E2E_SMOKE_PATH, handleModelMediaE2ESmoke } from "./model-media-e2e-smoke.js";
@@ -99,6 +104,8 @@ import {
 export const ADMIN_LOGIN_PAGE_PATH = "/internal/admin/login";
 export const SIGIL_ADMIN_LOGIN_PAGE_PATH = "/sigil/internal/admin/login";
 export const ADMIN_DASHBOARD_API_PATH = "/v1/admin/dashboard";
+// Preserve the established export name; Console is now the owner's homepage.
+export const ADMIN_OWNER_DASHBOARD_PATH = "/internal/admin/console";
 export {
   ADMIN_LOGIN_SESSION_PATH,
   APPROVED_ADMIN_LOGIN_APPLE_TOUCH_ICON,
@@ -122,16 +129,21 @@ const MMS_PARTNER_API_PREFIX = "/v1/admin/mms";
 const ALLOWED_NEXT_PATHS = [
   "/internal/admin",
   "/internal/admin/control-room",
+  "/internal/admin/console",
   "/internal/admin/customer-data",
+  "/internal/admin/my-mmd/your-request",
   "/internal/admin/dashboard",
   "/internal/admin/calendar",
   "/internal/admin/applications",
   "/internal/admin/jobs/all",
+  "/internal/admin/jobs/model-preview",
   "/internal/admin/member-intelligence",
   "/internal/admin/membership-access",
   "/internal/admin/model-applications",
   "/internal/admin/model-link",
+  "/internal/admin/model-onboarding-control",
   "/internal/admin/mmd-review",
+  "/internal/admin/booking-models",
   MMS_PARTNER_PAGE_PATH,
   "/internal/admin/payments",
   "/internal/admin/refunds",
@@ -148,6 +160,7 @@ const ALLOWED_NEXT_PATHS = [
   "/internal/ceo/payment-slip-inbox",
   "/internal/ceo/kenji-control",
   "/internal/ceo/models",
+  LINE_NOTES_PAGE,
   OWNER_MY_MMD_RECOVERY_PAGE_PATH,
   RECOVERY_CONTROL_PAGE_PATH,
   "/internal/jobs/create-job",
@@ -173,6 +186,7 @@ export default {
     const path = normalizePath(url.pathname);
     const method = request.method.toUpperCase();
     const paymentReviewRequest = isPaymentReviewRequest(path, method);
+    const manualSlipUploadRequest = path === "/studio/api/payments/slip-intake";
 
     // Service-binding-only Telegram identity authority. This path has no public
     // production route and the handler also requires admin-worker.internal.
@@ -256,10 +270,10 @@ export default {
 
     // Payment Review is deliberately browser-session-only. Never let service
     // bearer/confirm credentials become an alternate browser path for money review.
-    if (paymentReviewRequest && (request.headers.get("Authorization") || request.headers.get("X-Confirm-Key"))) {
+    if ((paymentReviewRequest || manualSlipUploadRequest) && (request.headers.get("Authorization") || request.headers.get("X-Confirm-Key"))) {
       return strictJson(request, env, { ok: false, error: "browser_admin_session_required" }, 403);
     }
-    if (paymentReviewRequest && method === "POST") {
+    if ((paymentReviewRequest || manualSlipUploadRequest) && method === "POST") {
       const origin = request.headers.get("Origin") || "";
       if (origin !== url.origin || !ADMIN_GATE_ALLOWED_BASE_URLS.has(origin)) {
         return strictJson(request, env, { ok: false, error: "forbidden_origin" }, 403);
@@ -269,6 +283,7 @@ export default {
     const strictGate = await applyCredentialBoundAdminGate(request, env, path, method);
     if (strictGate.response) return strictGate.response;
     request = strictGate.request || request;
+    if (path === LINE_NOTES_PAGE && (method === "GET" || method === "HEAD")) return renderLineNotesImportPage();
 
     // Refund Ops is owned by the active credential-bound admin gate.
     // Do not delegate authenticated browser/API traffic back to legacy index.js,
@@ -311,6 +326,10 @@ export default {
       }
     }
 
+    if (isJobConfirmationReissuePath(path)) {
+      return handleJobConfirmationReissue(request, env);
+    }
+
     if (path === PAYMENT_ISSUER_DIAGNOSTIC_PATH) {
       return handlePaymentIssuerDiagnostic(request, env);
     }
@@ -328,18 +347,22 @@ export default {
     }
 
     if ((method === "GET" || method === "HEAD") && path === "/internal/admin") {
-      const target = new URL("/internal/admin/control-room", request.url);
+      const target = new URL("/internal/admin/console", request.url);
       return new Response(null, {
         status: 303,
         headers: adminGateHeaders(request, env, {
           location: target.toString(),
-          "x-mmd-admin-entry": "control-room",
+          "x-mmd-admin-entry": "console",
         }),
       });
     }
 
     if (isPublicModelApplicationReviewRequest(path)) {
       return handlePublicModelApplicationReviewRequest(request, env, strictGate.actor);
+    }
+
+    if (isModelOnboardingControlRequest(path, method)) {
+      return handleModelOnboardingControl(request, env, strictGate.actor);
     }
 
     if (paymentReviewRequest) {
@@ -381,6 +404,12 @@ export default {
       return handleKenjiPublicKnowledgeRequest(request, env);
     }
 
+    if (path === OWNER_LINE_PAGE && method === 'GET') {
+      // CEO pages are outside isBrowserAdminPath; validate the same signed
+      // credential here without widening the shared admin gate or trusting headers.
+      const actor = strictGate.actor || await readCredentialBoundAdminActor(request, env);
+      return handleOwnerLinePage(request, env, actor, () => worker.fetch(request, env, ctx), membershipNoticePanel);
+    }
     return worker.fetch(request, env, ctx);
   },
 };
@@ -392,10 +421,10 @@ function normalizePath(pathname) {
   return normalized;
 }
 
-async function applyCredentialBoundAdminGate(request, env, path, method) {
+export async function applyCredentialBoundAdminGate(request, env, path, method) {
   if (isGateBypassedAdminPath(path, method)) return { request };
   if (path === ADMIN_LOGIN_PAGE_PATH || path === SIGIL_ADMIN_LOGIN_PAGE_PATH) {
-    if (method === "GET" || method === "HEAD") return { response: renderLoginGate(request, env) };
+    if (method === "GET" || method === "HEAD") return { response: await renderLoginGate(request, env) };
   }
 
   if (!isBrowserAdminPath(path)) return { request };
@@ -453,22 +482,22 @@ function isGateBypassedAdminPath(path, method) {
 }
 
 function isMmsPartnerAllowedPath(path) {
-  return path === MMS_PARTNER_PAGE_PATH || path === MMS_PARTNER_API_PREFIX || path.startsWith(`${MMS_PARTNER_API_PREFIX}/`);
+  return path === MMS_PARTNER_PAGE_PATH || path === '/internal/admin/mms/relax-spa' || path === MMS_PARTNER_API_PREFIX || path.startsWith(`${MMS_PARTNER_API_PREFIX}/`);
 }
 
 function isBrowserAdminPath(path) {
-  return path.startsWith("/internal/admin") || path.startsWith("/sigil/internal/admin") || path.startsWith("/v1/admin");
+  return path === LINE_NOTES_PAGE || path === "/studio/api/payments/slip-intake" || path.startsWith("/internal/admin") || path.startsWith("/sigil/internal/admin") || path.startsWith("/v1/admin");
 }
 
 function isApiAdminPath(path) {
   return path.startsWith("/v1/admin") || path.startsWith("/studio/api") || path.includes("/api/");
 }
 
-function renderLoginGate(request, env) {
+async function renderLoginGate(request, env) {
   const url = new URL(request.url);
   return renderAdminLogin(request, {
     next: url.searchParams.get("next") || "",
-    error: url.searchParams.get("error") || "",
+    reason: await readCredentialBoundAdminLoginReason(request, env),
   });
 }
 
@@ -599,7 +628,7 @@ function adminSessionCookie(request, value, maxAge) {
 }
 
 function sanitizeNextPath(value) {
-  const fallback = "/internal/admin/control-room";
+  const fallback = "/internal/admin/console";
   const raw = String(value || "").trim();
   if (!raw) return fallback;
   let parsed;

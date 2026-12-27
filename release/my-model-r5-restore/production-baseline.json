@@ -1,0 +1,315 @@
+{
+  "schema_version": 1,
+  "observed_at": "2026-12-14T08:31:42.986Z",
+  "source": "Read-only Cloudflare Worker deployments, settings and route inventory",
+  "purpose": "Original rollback references before the MY MODEL r5 restoration; refresh readback before release.",
+  "redaction": "Cloudflare account and route IDs, annotations, binding values, secrets, user identifiers and credentials omitted.",
+  "workers": [
+    {
+      "worker": "model-dashboard-presentation-worker",
+      "role": "production_restore_target",
+      "active_deployment": {
+        "id": "97958608-1744-45fd-97ca-3f14c034fb98",
+        "created_on": "2026-11-29T12:50:39.544108Z",
+        "source": "api",
+        "versions": [
+          {
+            "version_id": "2da317d0-e3c3-40f4-b66f-44ce4aa8297f",
+            "percentage": 100
+          }
+        ]
+      },
+      "compatibility_date": "2026-01-01",
+      "compatibility_flags": [],
+      "service_bindings": []
+    },
+    {
+      "worker": "model-console-page-worker",
+      "role": "production_restore_target",
+      "active_deployment": {
+        "id": "84903ad6-5507-43d6-b413-5cc5fc1890b1",
+        "created_on": "2026-11-29T12:50:42.352911Z",
+        "source": "api",
+        "versions": [
+          {
+            "version_id": "d93af1c0-4537-4b10-9ea9-c221285fd754",
+            "percentage": 100
+          }
+        ]
+      },
+      "compatibility_date": "2026-07-26",
+      "compatibility_flags": [],
+      "service_bindings": []
+    },
+    {
+      "worker": "my-model-developing-console-qa",
+      "role": "reference_only_do_not_rollback_for_this_change",
+      "active_deployment": {
+        "id": "d1f8e1f0-3082-4ba2-87d6-9008b4e8416b",
+        "created_on": "2026-12-05T14:16:48.971806Z",
+        "source": "api",
+        "versions": [
+          {
+            "version_id": "34b4e651-4756-4059-9cd5-8a6d9fb17d8d",
+            "percentage": 100
+          }
+        ]
+      },
+      "compatibility_date": "2026-01-01",
+      "compatibility_flags": [],
+      "service_bindings": [
+        {
+          "name": "MODEL_JOBS_QA",
+          "service": "mmd-isolated-qa-staging",
+          "environment": "production"
+        },
+        {
+          "name": "PRIVATE_BOOKING_QA",
+          "service": "mmd-isolated-qa-staging",
+          "environment": "production"
+        }
+      ]
+    },
+    {
+      "worker": "mmd-isolated-qa-staging",
+      "role": "reference_only_do_not_rollback_for_this_change",
+      "active_deployment": {
+        "id": "7e275997-f7df-40d3-a9dc-93397cd9919e",
+        "created_on": "2026-12-13T10:55:20.53855Z",
+        "source": "api",
+        "versions": [
+          {
+            "version_id": "a5a0c8dd-42e1-4a4b-b8ed-5bbe68bf8183",
+            "percentage": 100
+          }
+        ]
+      },
+      "compatibility_date": "2026-11-09",
+      "compatibility_flags": [],
+      "service_bindings": [
+        {
+          "name": "BLACKCARD_QA",
+          "service": "mmd-blackcard-read-qa-staging",
+          "environment": "production"
+        },
+        {
+          "name": "BOOKING_SKIN",
+          "service": "my-mmd-next-lv-staging",
+          "environment": "production"
+        },
+        {
+          "name": "KENJI_QA_BFF",
+          "service": "mmd-kenji-qa-bff-staging",
+          "environment": "production"
+        },
+        {
+          "name": "MY_MMD_VFINAL_STAGING_ORIGIN",
+          "service": "my-mmd-vfinal-preview-1c35f9f9e4643ea7",
+          "environment": "production"
+        },
+        {
+          "name": "MY_STATUS_CARE_BACK_EVIDENCE",
+          "service": "my-status-care-back-evidence-worker-staging",
+          "environment": "production"
+        },
+        {
+          "name": "NEXT_LV_SKIN_QA",
+          "service": "my-mmd-skin-qa-20261117",
+          "environment": "production"
+        },
+        {
+          "name": "QA_AUTH",
+          "service": "mmd-auth-worker-staging",
+          "environment": "production"
+        },
+        {
+          "name": "QA_CURATED_FLUSH_REGISTRY",
+          "service": "mmd-curated-flush-registry-staging",
+          "environment": "production"
+        },
+        {
+          "name": "QA_LINE_PROFILE",
+          "service": "member-pages-worker-staging",
+          "environment": "production"
+        },
+        {
+          "name": "QA_MEMBER_PAGES",
+          "service": "member-pages-line-qa",
+          "environment": "production"
+        },
+        {
+          "name": "QA_STANDARD_READER",
+          "service": "mmd-auth-worker-qa-real-member-reader",
+          "environment": "production"
+        }
+      ]
+    },
+    {
+      "worker": "admin-worker",
+      "role": "reference_only_do_not_rollback_for_this_change",
+      "active_deployment": {
+        "id": "a11edb90-0a7c-4e5a-8138-1d511993f640",
+        "created_on": "2026-12-14T06:38:36.587986Z",
+        "source": "api",
+        "versions": [
+          {
+            "version_id": "d8f02cc3-bd4f-42d7-9c60-e40b2c4de711",
+            "percentage": 100
+          }
+        ]
+      },
+      "compatibility_date": "2026-01-01",
+      "compatibility_flags": [],
+      "service_bindings": [
+        {
+          "name": "CAL_SYNC_WORKER",
+          "service": "cal-sync-worker",
+          "environment": "production"
+        },
+        {
+          "name": "EVENTS_WORKER",
+          "service": "events-worker",
+          "environment": "production"
+        },
+        {
+          "name": "MEMBER_DASHBOARD_CHAT_WORKER",
+          "service": "member-dashboard-chat-worker",
+          "environment": "production"
+        },
+        {
+          "name": "MEMBER_PAGES_MEMBER_WALLET",
+          "service": "member-pages-worker",
+          "environment": "production"
+        },
+        {
+          "name": "MEMBER_PAGES_REQUESTS",
+          "service": "member-pages-worker",
+          "environment": "production"
+        },
+        {
+          "name": "MEMBER_PAGES_RESOLVER_DIAGNOSTIC",
+          "service": "member-pages-worker",
+          "environment": "production"
+        },
+        {
+          "name": "MEMBER_PAGES_SHOP_ORDERS",
+          "service": "member-pages-worker",
+          "environment": "production"
+        },
+        {
+          "name": "MMD_SHOP_WORKER",
+          "service": "himai-chat-worker",
+          "environment": "production"
+        },
+        {
+          "name": "MMS_WORKER",
+          "service": "mms-worker",
+          "environment": "production"
+        },
+        {
+          "name": "MODEL_DRIVE_DIRECTORY",
+          "service": "member-pages-worker",
+          "environment": "production"
+        },
+        {
+          "name": "PARTNERS_WORKER",
+          "service": "partners-worker",
+          "environment": "production"
+        },
+        {
+          "name": "PAYMENTS_WORKER",
+          "service": "payments-worker",
+          "environment": "production"
+        },
+        {
+          "name": "PUBLIC_JOB_BOARD_WORKER",
+          "service": "public-access-worker",
+          "environment": "production"
+        },
+        {
+          "name": "SLIP_EXTRACTOR",
+          "service": "mmd-slip-extractor",
+          "environment": "production"
+        },
+        {
+          "name": "TELEGRAM_ROUTER",
+          "service": "telegram-worker",
+          "environment": "production"
+        }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "pattern": "www.mmdbkk.com/v1/model/liff/exchange",
+      "script": "admin-worker"
+    },
+    {
+      "pattern": "www.mmdbkk.com/v1/model/liff/activate",
+      "script": "admin-worker"
+    },
+    {
+      "pattern": "mmdbkk.com/v1/model/liff/exchange",
+      "script": "admin-worker"
+    },
+    {
+      "pattern": "mmdbkk.com/v1/model/liff/activate",
+      "script": "admin-worker"
+    },
+    {
+      "pattern": "www.mmdbkk.com/sigil/model/dashboard*",
+      "script": "model-dashboard-presentation-worker"
+    },
+    {
+      "pattern": "mmdbkk.com/sigil/model/login",
+      "script": "model-dashboard-presentation-worker"
+    },
+    {
+      "pattern": "mmdbkk.com/sigil/model/dashboard*",
+      "script": "model-dashboard-presentation-worker"
+    },
+    {
+      "pattern": "mmdbkk.com/sigil/model/wish*",
+      "script": "model-dashboard-presentation-worker"
+    },
+    {
+      "pattern": "www.mmdbkk.com/sigil/model/console*",
+      "script": "model-console-page-worker"
+    },
+    {
+      "pattern": "mmdbkk.com/sigil/model/console*",
+      "script": "model-console-page-worker"
+    },
+    {
+      "pattern": "www.mmdbkk.com/sigil/model/dashboard/partner-login*",
+      "script": "partners-worker"
+    },
+    {
+      "pattern": "mmdbkk.com/sigil/model/dashboard/partner-login*",
+      "script": "partners-worker"
+    },
+    {
+      "pattern": "www.mmdbkk.com/sigil/model/apply/private-model/received*",
+      "script": "sigil-worker"
+    },
+    {
+      "pattern": "mmdbkk.com/sigil/model/apply/private-model/received*",
+      "script": "sigil-worker"
+    },
+    {
+      "pattern": "sigil.mmdbkk.com/sigil/model/apply/private-model/received*",
+      "script": "sigil-worker"
+    },
+    {
+      "pattern": "models.mmdbkk.com/*",
+      "script": "sigil-booking-worker"
+    }
+  ],
+  "rollback_notes": [
+    "Model presentation current version 2da317d0-e3c3-40f4-b66f-44ce4aa8297f at 100%.",
+    "Model console current version d93af1c0-4537-4b10-9ea9-c221285fd754 at 100%.",
+    "Record any future added r5 QA route separately so it can be removed without affecting existing /sigil/model/dashboard* or /v1/model/* routes.",
+    "Do not roll back shared admin-worker for an r5 presentation-only change. Its current version is preserved for reference only.",
+    "A code version rollback does not revert external data or route changes."
+  ]
+}

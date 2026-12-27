@@ -1,0 +1,52 @@
+name: MY MMD live Gateway inspect
+
+# Read-only. Lists the modules and bindings of the member-dashboard-chat-worker
+# version serving Production now and saves the two Next LV modules as a short-lived
+# artifact, so the Next LV release can be planned against what is live.
+# Secret values are never read. No upload, deploy or flag change.
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/my-mmd-live-gateway-inspect.yml'
+      - 'scripts/my-mmd-live-gateway-inspect*.mjs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: node --test scripts/my-mmd-live-gateway-inspect.test.mjs
+
+  inspect:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'mmdprive'
+    needs: contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Read the live Gateway version
+        env:
+          CF_READ_TOKEN: ${{ secrets.MMD_CLOUDFLARE_WORKERS_READ_TOKEN }}
+        run: node scripts/my-mmd-live-gateway-inspect.mjs "$RUNNER_TEMP/live-gateway"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: live-gateway
+          path: ${{ runner.temp }}/live-gateway
+          retention-days: 3
+          if-no-files-found: error

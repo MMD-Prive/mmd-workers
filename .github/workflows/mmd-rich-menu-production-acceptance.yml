@@ -2,16 +2,20 @@ name: MMD Rich Menu Production Acceptance
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
-    paths:
-      - "member-dashboard-chat-worker/src/mmd-rich-menu-scheduled-runtime.mjs"
-      - "member-dashboard-chat-worker/src/mms-line-front-gate-runtime.js"
-      - "admin-worker/src/index.js"
-      - "tools/mmd-rich-menu-production-acceptance.mjs"
-      - ".github/workflows/mmd-rich-menu-production-acceptance.yml"
-
+    inputs:
+      production_approved:
+        description: 'Owner approval for this workflow and its production side effects only'
+        type: boolean
+        required: true
+        default: false
+      approval_ref:
+        description: 'Owner approval reference for this workflow and commit'
+        type: string
+        required: true
+      approved_sha:
+        description: 'Full main commit SHA approved for this workflow'
+        type: string
+        required: true
 permissions:
   contents: read
 
@@ -20,7 +24,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  production-approval:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha
+    uses: ./.github/workflows/admin-production-approval.yml
+    with:
+      approval_ref: ${{ inputs.approval_ref }}
+      approved_sha: ${{ inputs.approved_sha }}
+
   acceptance:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha
+    needs: [production-approval]
+    environment: mmd-production-mutation
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:
@@ -39,7 +53,7 @@ jobs:
         run: |
           node --check member-dashboard-chat-worker/src/mmd-rich-menu-scheduled-runtime.mjs
           node --check admin-worker/src/index.js
-          node --test member-dashboard-chat-worker/test/mmd-rich-menu-scheduled-runtime.test.mjs admin-worker/rich-menu-admin-publisher.test.mjs
+          node --test member-dashboard-chat-worker/test/rich-menu-line-id-transport.test.mjs member-dashboard-chat-worker/test/mmd-rich-menu-scheduled-runtime.test.mjs member-dashboard-chat-worker/test/rich-menu-navigation-reply.test.mjs member-dashboard-chat-worker/test/rich-menu-navigation-webhook.test.mjs member-dashboard-chat-worker/test/rich-menu-membership-response.test.mjs admin-worker/rich-menu-admin-publisher.test.mjs
 
       - name: Prepare objects and audit production
         run: node tools/mmd-rich-menu-production-acceptance.mjs
@@ -57,8 +71,9 @@ jobs:
         if: success()
         run: |
           echo '### MMD Rich Menu production acceptance' >> "$GITHUB_STEP_SUMMARY"
-          echo '- Current runtime: mmd-rm3-20260924-v4.6' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Current runtime: mmd-rm3-20261027-v4.16' >> "$GITHUB_STEP_SUMMARY"
           echo '- LV1 artwork: approved v4.1 MMD STORIES / Discover TMIB asset' >> "$GITHUB_STEP_SUMMARY"
+          echo '- Visibility: available 24h, collapsed by default; user can open the menu anytime' >> "$GITHUB_STEP_SUMMARY"
           echo '- Menu objects/actions/images: verified against LINE production' >> "$GITHUB_STEP_SUMMARY"
           echo '- Five-state resolver policy: Guest/Public/Private/Expired/Blocked verified' >> "$GITHUB_STEP_SUMMARY"
           echo '- Physical taps: intentionally not claimed; requires real LINE client' >> "$GITHUB_STEP_SUMMARY"

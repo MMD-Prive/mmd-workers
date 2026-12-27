@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 
 import {
-  extractOcr,
+  extractOcrWarm,
   extractQr,
   normalizedResponse,
-  readImageRequest
+  readImageRequest,
+  warmOcr
 } from "../lib/extractor.mjs";
 
 const DEFAULT_MAX_BYTES = 4 * 1024 * 1024;
@@ -70,6 +71,16 @@ const server = createServer(async (request, response) => {
     return writeJson(response, { error: "internal_edge_required" }, 401, id);
   }
 
+  const startedAt = Date.now();
+  // Timing only: no image, text or extracted field is ever logged.
+  const logTiming = (status) => console.log(JSON.stringify({
+    event: "mmd_slip_extractor_timing",
+    request_id: id,
+    path: url.pathname,
+    status,
+    duration_ms: Date.now() - startedAt
+  }));
+
   try {
     const limit = maxBytes();
     const declared = Number(request.headers["content-length"]);
@@ -86,10 +97,12 @@ const server = createServer(async (request, response) => {
     const image = await readImageRequest(imageRequest, limit);
     const result = url.pathname === "/v1/extract/qr"
       ? await extractQr(image.bytes)
-      : await extractOcr(image.bytes);
+      : await extractOcrWarm(image.bytes);
+    logTiming(200);
     return writeJson(response, normalizedResponse(result), 200, id);
   } catch (error) {
     const status = Number(error?.status) || 500;
+    logTiming(status);
     if (status >= 500) {
       console.error(JSON.stringify({
         event: "mmd_slip_extractor_failed",
@@ -120,4 +133,11 @@ server.listen(port, "0.0.0.0", () => {
     host: "0.0.0.0",
     port
   }));
+  // Prepare the OCR engine before the first slip arrives. A failure here is
+  // not fatal: the first OCR request simply prepares it again.
+  const warmStartedAt = Date.now();
+  warmOcr().then(
+    () => console.log(JSON.stringify({ event: "mmd_slip_extractor_ocr_ready", duration_ms: Date.now() - warmStartedAt })),
+    () => console.error(JSON.stringify({ event: "mmd_slip_extractor_ocr_warm_failed" }))
+  );
 });

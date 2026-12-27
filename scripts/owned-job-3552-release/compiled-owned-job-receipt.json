@@ -1,0 +1,59 @@
+{
+  "schema": "mmd.owned_job_3552.compiled_chain_qa.v1",
+  "artifacts": [
+    {
+      "worker": "payments-worker",
+      "main": "index.session-paid-projection-wrapper.js",
+      "sha256": "05c5f0de01ab575fee8576767ed1d6e20c2955e8c5e151c0902f960a7040d243",
+      "module_count": 1
+    },
+    {
+      "worker": "member-pages-worker",
+      "main": "model-console-live-entrypoint.js",
+      "sha256": "fe74f9c36aaa0c802f993f24eeea3bf2f4692f30ae62229bf675069a9e4e971b",
+      "module_count": 66
+    },
+    {
+      "worker": "member-dashboard-chat-worker",
+      "main": "guide-notification-entry.js",
+      "sha256": "0003353bff9aceb6558f7d8d512918a4e44a83b22c585ca8c108e072b7975dee",
+      "module_count": 23
+    }
+  ],
+  "fixture": {
+    "path": "payments-worker/owned-job-history.test.mjs",
+    "sha256": "3221fbdbb95f4d69abbc21c24a42f1d9225deec768f6ac58af0a166ebce420c8"
+  },
+  "harness_sha256": "77b301292ab51242445735724012848c37eb4f35825b45c4736dab5aa96622b6",
+  "groups": [
+    {
+      "name": "three_worker_owned_selection_and_default_off_scoped_gate",
+      "pass": true,
+      "selections": 2
+    },
+    {
+      "name": "fresh_owner_proof_continuity_and_amount_controls",
+      "pass": true,
+      "denial_cases": 9
+    },
+    {
+      "name": "booking_isolation_strict_browser_input_and_mid_request_session_change",
+      "pass": true,
+      "denial_cases": 7
+    }
+  ],
+  "pass": 3,
+  "service_calls": {
+    "member": 41,
+    "payments": 37
+  },
+  "unexpected_external_requests": 0,
+  "actual_default_fetch": [
+    "Gateway",
+    "Member",
+    "Payments"
+  ],
+  "synthetic_only": true,
+  "real_line_acceptance": false,
+  "production_configuration_changed": false
+}

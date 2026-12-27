@@ -2,28 +2,31 @@ name: Create Job Per Rename Production Smoke
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
-    paths:
-      - "admin-worker/src/per-rename-client-search.js"
-      - "admin-worker/src/admin-login-hero-worker.js"
-      - "admin-worker/src/**create-job**"
-      - "immigrate-worker/src/internal-pages.ts"
-      - "immigrate-worker/src/internal-routes.ts"
-      - "webflow/internal/admin/jobs/create-job/**"
-      - "scripts/create-job-per-rename-live-smoke.mjs"
-      - ".github/workflows/create-job-per-rename-production-smoke.yml"
-  workflow_run:
-    workflows:
-      - Deploy admin-worker
-    types:
-      - completed
-
+    inputs:
+      production_approved:
+        description: 'Owner approval for this workflow and its production side effects only'
+        type: boolean
+        required: true
+        default: false
+      approval_ref:
+        description: 'Owner approval reference for this workflow and commit'
+        type: string
+        required: true
+      approved_sha:
+        description: 'Full main commit SHA approved for this workflow'
+        type: string
+        required: true
 permissions:
   contents: read
 
 jobs:
+  production-approval:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha
+    uses: ./.github/workflows/admin-production-approval.yml
+    with:
+      approval_ref: ${{ inputs.approval_ref }}
+      approved_sha: ${{ inputs.approved_sha }}
+
   validate:
     runs-on: ubuntu-latest
     steps:
@@ -35,8 +38,9 @@ jobs:
         run: node --check scripts/create-job-per-rename-live-smoke.mjs
 
   production-smoke:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
-    needs: validate
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha
+    needs: [production-approval, validate]
+    environment: mmd-production-mutation
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
@@ -152,37 +156,48 @@ jobs:
 
             echo "PASS: $origin Create Job canonical Per Rename lookup"
 
-            create_page="$(mktemp)"
-            board_page="$(mktemp)"
-            create_code="$(curl --retry 4 --retry-delay 1 --retry-all-errors -sSL \
-              -o "$create_page" -b "$cookie" -w "%{http_code}" \
-              "$origin/internal/admin/jobs/create-job?smoke=separate-job-board")"
-            test "$create_code" = "200"
-            grep -q 'mmd-cj-split-v1' "$create_page"
-            grep -q 'lv13-operational' "$create_page"
-            grep -q 'clientQuery' "$create_page"
-            grep -q 'modelQuery' "$create_page"
-            grep -q '/v1/admin/clients/lineage-lookup' "$create_page"
-            grep -q '/v1/admin/models/search' "$create_page"
-            ! grep -q 'id="job-board-form"' "$create_page"
-            ! grep -q '/v1/admin/job-board/publish' "$create_page"
-            echo "PASS: $origin Webflow Create Job restored with canonical Client/Model search"
+            # Create Job is served by Session Creator Pro
+            # (admin-worker session-creator-page-proxy, #2213), not the Webflow
+            # split pages. Assert the route owner and the work asset bundle.
+            for page in create-job; do
+              page_file="$(mktemp)"
+              page_headers="$(mktemp)"
+              page_code="$(curl --retry 4 --retry-delay 1 --retry-all-errors --compressed -sSL \
+                -D "$page_headers" -o "$page_file" -b "$cookie" -w "%{http_code}" \
+                "$origin/internal/admin/jobs/$page?smoke=session-creator")"
+              if test "$page_code" != "200"; then
+                echo "::error::$page page HTTP $page_code (expected 200) at $origin"
+                exit 1
+              fi
+              if ! grep -aiq '^x-mmd-route-owner: admin-worker-session-creator-pro' "$page_headers"; then
+                echo "::error::$page page not served by Session Creator Pro (x-mmd-route-owner header missing)"
+                exit 1
+              fi
+              if ! grep -aqF '/internal/admin/work/assets/' "$page_file"; then
+                echo "::error::$page page missing Session Creator work asset reference"
+                exit 1
+              fi
+              echo "PASS: $origin $page served by Session Creator Pro"
+              rm -f "$page_file" "$page_headers"
+            done
 
-            board_code="$(curl --retry 4 --retry-delay 1 --retry-all-errors -sS \
+            # Job Board stays on the immigrate-worker separate no-lookup page.
+            board_page="$(mktemp)"
+            board_code="$(curl --retry 4 --retry-delay 1 --retry-all-errors --compressed -sS \
               -o "$board_page" -b "$cookie" -w "%{http_code}" \
               "$origin/internal/admin/jobs/job-board?smoke=separate-job-board")"
             test "$board_code" = "200"
-            grep -q 'data-job-board-owner="separate-v1"' "$board_page"
-            grep -q 'id="job-board-form"' "$board_page"
-            grep -q 'name="board_text" maxlength="1000"' "$board_page"
-            grep -q '/v1/admin/job-board/publish' "$board_page"
-            ! grep -q 'id="job-client-query"' "$board_page"
-            ! grep -q 'id="job-model-query"' "$board_page"
-            ! grep -q '/v1/admin/clients/lineage-lookup' "$board_page"
-            ! grep -q '/v1/admin/models/search' "$board_page"
+            grep -aq 'data-job-board-owner="separate-v1"' "$board_page"
+            grep -aq 'id="job-board-form"' "$board_page"
+            grep -aq 'name="board_text" maxlength="1000"' "$board_page"
+            grep -aq '/v1/admin/job-board/publish' "$board_page"
+            ! grep -aq 'id="job-client-query"' "$board_page"
+            ! grep -aq 'id="job-model-query"' "$board_page"
+            ! grep -aq '/v1/admin/clients/lineage-lookup' "$board_page"
+            ! grep -aq '/v1/admin/models/search' "$board_page"
             echo "PASS: $origin Job Board is a separate no-lookup owner surface"
+            rm -f "$board_page"
 
-            rm -f "$create_page" "$board_page"
             rm -f "$cookie" "$headers" "$body"
           done
           rm -f "$request_body" /tmp/mmd-per-rename-canary.txt

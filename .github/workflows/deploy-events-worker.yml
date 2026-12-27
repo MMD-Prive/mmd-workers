@@ -2,13 +2,20 @@ name: Deploy events-worker
 
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - main
-    paths:
-      - "events-worker/**"
-      - ".github/workflows/deploy-events-worker.yml"
-
+    inputs:
+      production_approved:
+        description: 'Owner approval for this workflow and its production side effects only'
+        type: boolean
+        required: true
+        default: false
+      approval_ref:
+        description: 'Owner approval reference for this workflow and commit'
+        type: string
+        required: true
+      approved_sha:
+        description: 'Full main commit SHA approved for this workflow'
+        type: string
+        required: true
 concurrency:
   group: deploy-events-worker-production
   cancel-in-progress: false
@@ -17,7 +24,18 @@ permissions:
   contents: read
 
 jobs:
+  production-approval:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha
+    uses: ./.github/workflows/admin-production-approval.yml
+    with:
+      approval_ref: ${{ inputs.approval_ref }}
+      approved_sha: ${{ inputs.approved_sha }}
+      environment_name: mmd-production-mutation
+
   validate-and-deploy:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha
+    needs: [production-approval]
+    environment: mmd-production-mutation
     runs-on: ubuntu-latest
     timeout-minutes: 12
     defaults:
@@ -61,7 +79,14 @@ jobs:
           node --check src/index.js
           node --check src/model-eta-wrapper.js
           node --check src/customer-aftercare-v2.js
+          node --check src/compcard-daily.js
+          node --check src/compcard-policy.js
+          node --check src/compcard-journal.js
+          node --check ../scripts/hype-prepare-intake.mjs
+          node --test ../scripts/hype-prepare-intake.test.mjs
+          node --test compcard-policy.test.mjs compcard-journal.test.mjs compcard-daily.test.mjs compcard-cadence.test.mjs compcard-intake.test.mjs
           node --test model-eta-policy.test.mjs aftercare-v2.test.mjs
+          node --test ../admin-worker/model-reconfirm-runtime.test.mjs ../admin-worker/model-reconfirm-guard.test.mjs ../admin-worker/model-reconfirm-freshness.test.mjs ../admin-worker/model-reconfirm-canonical-source.test.mjs ../admin-worker/model-new-job-notification.test.mjs
 
       - name: Validate direct deploy
         shell: bash
@@ -119,3 +144,4 @@ jobs:
         shell: bash
         run: |
           echo "events-worker live: ${GITHUB_SHA} / ${EVENTS_WORKER_VERSION_ID}"
+

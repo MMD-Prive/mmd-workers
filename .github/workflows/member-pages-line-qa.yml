@@ -1,0 +1,49 @@
+name: Member Pages LINE QA
+
+on:
+  pull_request:
+    paths:
+      - "member-pages-line-qa/**"
+      - "auth-worker/src/qa-real-member-reader.mjs"
+      - "auth-worker/test/qa-real-member-reader.test.mjs"
+      - "auth-worker/wrangler.real-member-qa.toml"
+      - "isolated-qa-staging-worker/**"
+      - "auth-staging-airtable-fixtures-worker/src/**"
+      - "member-dashboard-chat-worker/src/my-mmd-production-next-lv.js"
+      - "member-dashboard-chat-worker/src/my-mmd-lovable-app-front-gate.js"
+      - "member-dashboard-chat-worker/src/mms-line-front-gate.js"
+      - "member-dashboard-chat-worker/test/my-mmd-production-next-lv.test.mjs"
+      - "member-dashboard-chat-worker/wrangler.toml"
+      - ".github/workflows/member-pages-line-qa.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  qa-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - run: node isolated-qa-staging-worker/scripts/build-artifact.mjs --modules-only
+      - name: MY STATUS and Guest entry on isolated QA
+        run: >-
+          node --test
+          isolated-qa-staging-worker/qa/kenji-membership/modeling-status/compose-v354.test.mjs
+          isolated-qa-staging-worker/qa/kenji-membership/modeling-status/compose-v357.test.mjs
+          isolated-qa-staging-worker/qa/kenji-membership/modeling-status/compose-v366.test.mjs
+          isolated-qa-staging-worker/qa/kenji-membership/modeling-status/compose-v377.test.mjs
+          member-pages-worker/test/kenji-my-status-parity.test.mjs
+      - name: QA signup current policy and preserved receipt views
+        run: node --test isolated-qa-staging-worker/qa/kenji-membership/signup-handoff.test.mjs isolated-qa-staging-worker/qa/kenji-membership/receipt-view-composer.test.mjs
+      - name: LINE QA — expired ID token recovery only
+        run: node --test isolated-qa-staging-worker/qa/line-token-recovery/compose-v287.test.mjs
+      - name: Kenji QA Payment evidence — isolated contracts
+        run: node --test isolated-qa-staging-worker/qa/payment-evidence/evidence.test.mjs
+      - name: MY MMD renewal tracking — mock LIFF sessions and isolated reads
+        run: node --test isolated-qa-staging-worker/renewal-tracking-qa.test.mjs
+      - run: node --test member-pages-line-qa/index.test.mjs auth-worker/test/qa-real-member-reader.test.mjs isolated-qa-staging-worker/sigil-member-entry.test.mjs isolated-qa-staging-worker/gateway.test.mjs isolated-qa-staging-worker/membership-binding-redirect.test.mjs isolated-qa-staging-worker/sigil-palette.test.mjs isolated-qa-staging-worker/kenji-booking-cover.test.mjs isolated-qa-staging-worker/member-date.test.mjs member-dashboard-chat-worker/test/my-mmd-production-next-lv.test.mjs isolated-qa-staging-worker/booking-skin-worker/hero.test.mjs
+

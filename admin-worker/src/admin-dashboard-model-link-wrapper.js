@@ -3,6 +3,7 @@ import { listPendingModelLineClaims } from "./model-line-link-review.js";
 
 const DASHBOARD_PATH = "/v1/admin/dashboard";
 const MODEL_LINK_HREF = "/internal/admin/model-link";
+const MODEL_ONBOARDING_CONTROL_HREF = "/internal/admin/model-onboarding-control";
 
 export function projectModelLineLinkSummary(result) {
   if (!result || result.ok !== true) {
@@ -29,6 +30,11 @@ export function augmentDashboardWithModelLineLinks(payload, summary) {
   const modelLink = summary || projectModelLineLinkSummary(null);
 
   next.model_line_link = modelLink;
+  next.model_onboarding_control = {
+    title: "การรับสมัครโมเดล",
+    section: "โมเดล & สตูดิโอ",
+    href: MODEL_ONBOARDING_CONTROL_HREF,
+  };
   next.counts = {
     ...(next.counts && typeof next.counts === "object" ? next.counts : {}),
     model_line_links_pending: modelLink.available ? modelLink.waiting : null,
@@ -43,17 +49,29 @@ export function augmentDashboardWithModelLineLinks(payload, summary) {
     model_line_link_source: modelLink.available ? "owner_review_queue" : "unavailable",
   };
 
+  const todos = Array.isArray(next.todos) ? [...next.todos] : [];
+  if (!todos.some((item) => item?.href === MODEL_ONBOARDING_CONTROL_HREF) && todos.length < 4) {
+    todos.push({
+      title: "เปิดหรือพักรับสมัครโมเดล",
+      text: "อ่านและเปลี่ยนสถานะรับใบสมัครใหม่จาก server",
+      href: MODEL_ONBOARDING_CONTROL_HREF,
+      icon: "M",
+      tag: "โมเดล & สตูดิโอ",
+      color: "gold",
+    });
+  }
+  next.todos = todos;
+
   const waiting = modelLink.available ? Number(modelLink.waiting || 0) : 0;
   if (waiting > 0) {
-    const todos = Array.isArray(next.todos) ? [...next.todos] : [];
     const alreadyPresent = todos.some((item) => item?.href === MODEL_LINK_HREF);
     if (!alreadyPresent && todos.length < 4) {
       todos.push({
-        title: "ตรวจ MMD MODEL LINE Link",
+        title: "ตรวจ MY MODEL LINE Link",
         text: `มี Model ${waiting} รายการที่ยืนยัน LINE แล้วและกำลังรอเปอร์เลือก canonical Model record + Drive folder`,
         href: MODEL_LINK_HREF,
         icon: "M",
-        tag: modelLink.conflicts ? "MMD MODEL · CONFLICT" : "MMD MODEL",
+        tag: modelLink.conflicts ? "MY MODEL · CONFLICT" : "MY MODEL",
         color: modelLink.conflicts ? "red" : "gold",
       });
       next.todos = todos;
@@ -61,7 +79,7 @@ export function augmentDashboardWithModelLineLinks(payload, summary) {
 
     if (!next.focus || next.focus.title === "ยังไม่มีเรื่องด่วน") {
       next.focus = {
-        title: modelLink.conflicts ? "ตรวจ MMD MODEL LINE conflict" : "มี MMD MODEL รอผูก LINE",
+        title: modelLink.conflicts ? "ตรวจ MY MODEL LINE conflict" : "มี MY MODEL รอผูก LINE",
         text: modelLink.conflicts
           ? `มี ${modelLink.conflicts} เคส conflict และรวม ${waiting} เคสที่ต้องให้เปอร์ตรวจด้วยตัวเองก่อน LINK`
           : `มี Model ${waiting} รายการที่ยืนยัน LINE แล้ว รอเปอร์เลือก Model record และตรวจ Drive folder ก่อน LINK`,

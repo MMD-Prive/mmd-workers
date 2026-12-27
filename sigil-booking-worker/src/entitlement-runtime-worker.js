@@ -1,6 +1,11 @@
-import bookingWorker from "./index.js";
+import { resolveDiscoveryViewer, visibilityRequirements } from "./customer-discovery-policy.js";
+import { preparePublicRequest, verifyPublicOwner, protectPublicOwnerFromPrivateWrite } from "./public-booking-owner.js";
+import { authorizePublicBooking, paidPublicMembership } from "./public-booking-membership.js";
+import { resolveBookingViewer } from "./customer-discovery-policy.js";
+import bookingWorker, { sanitizeModelForBooking, withBrowserCors } from "./index.js";
 import { resolveMemberEntitlements } from "../../auth-worker/src/member-entitlement-resolver.js";
-import { allowedCustomerModelFolders, protectedCustomerModelAccess } from "./customer-search-policy.js";
+import { allowedCustomerModelFolders, protectedCustomerModelAccess, safeSearchIntent } from "./customer-search-policy.js";
+import { currentPrivateAccess } from "./current-private-access.js";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const CLIENT_RESOLVE_PATH = "/sigil/api/client/resolve";
@@ -9,31 +14,42 @@ const BOOKING_CONFIRM_PATH = "/__internal/booking/confirm";
 const MODEL_SEARCH_PATH = "/sigil/api/models/search";
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request, env, ctx, memberContext = null) {
     const url = new URL(request.url);
     const path = normalizePath(url.pathname);
     const method = request.method.toUpperCase();
+
+    if (method === "POST" && [CLIENT_RESOLVE_PATH,BOOKING_INTAKE_PATH].includes(path)) {
+      const blocked=await protectPublicOwnerFromPrivateWrite(request,env);
+      if(blocked)return withBrowserCors(blocked,request,env);
+    }
 
     if (method === "POST" && path === BOOKING_CONFIRM_PATH) {
       return handleTrustedBookingConfirm(request, env);
     }
 
     if ((method === "GET" || method === "POST") && path === MODEL_SEARCH_PATH) {
-      const scope = await requestedScope(request, url);
-      if (scope === "private") {
-        const allowed = await canonicalStoredPrivateAccess(env, request, url).catch(() => false);
-        if (!allowed) return json({ ok: true, matched: false, blocked: true, reason: "private_requires_entitlement_snapshot", access_scope: "public_only", member_status: "unknown", items: [] }, 200);
-      }
-      return bookingWorker.fetch(request, env, ctx);
+      return bookingWorker.fetch(request, env, ctx, memberContext);
     }
 
     if (method === "POST" && path === CLIENT_RESOLVE_PATH) {
       const body = await request.clone().json().catch(() => ({}));
-      const response = await bookingWorker.fetch(request, env, ctx);
+      const privateResolve = clean(body.lane || body.model_scope).toLowerCase() === "private";
+      const publicAuthorization = privateResolve ? null : await authorizePublicBooking(request,env);
+      if (publicAuthorization && !publicAuthorization.ok) return withBrowserCors(json({ok:false,error:publicAuthorization.error},publicAuthorization.status),request,env);
+      let effectiveRequest=request, effectiveContext=memberContext;
+      if (publicAuthorization) {
+        try {
+          const prepared=await preparePublicRequest(env,body,publicAuthorization);
+          effectiveRequest=new Request(request,{body:JSON.stringify(prepared.body)});
+          effectiveContext={...memberContext,publicBookingOwner:prepared.owner,publicAccess:accessFromSnapshot(publicAuthorization.snapshot)};
+        } catch(error) { return withBrowserCors(json({ok:false,error:error.status?error.message:"membership_status_unavailable"},error.status||503),request,env); }
+      }
+      const response = await bookingWorker.fetch(effectiveRequest, env, ctx, effectiveContext);
       if (!response.ok) return response;
       const payload = await response.clone().json().catch(() => null);
       if (!payload?.ok) return response;
-      const canonical = await resolveCanonicalAccess(env, body).catch(() => failClosedAccess());
+      const canonical = publicAuthorization ? {snapshot:publicAuthorization.snapshot,response:accessFromSnapshot(publicAuthorization.snapshot)} : await resolveCanonicalAccess(env, body).catch(() => failClosedAccess());
       await persistCanonicalAccess(env, payload, canonical).catch(() => null);
       const headers = new Headers(response.headers);
       headers.set("content-type", "application/json; charset=utf-8");
@@ -42,22 +58,67 @@ export default {
     }
 
     if (method === "POST" && path === BOOKING_INTAKE_PATH) {
-      return handleCanonicalBookingIntake(request, env, ctx);
+      return handleCanonicalBookingIntake(request, env, ctx, memberContext);
     }
 
-    return bookingWorker.fetch(request, env, ctx);
+    return bookingWorker.fetch(request, env, ctx, memberContext);
   },
 };
 
-async function handleCanonicalBookingIntake(request, env, ctx) {
-  const body = await request.clone().json().catch(() => ({}));
-  const bookingRef = clean(body.booking_ref || body.request_id);
+async function handleCanonicalBookingIntake(request, env, ctx, memberContext = null) {
+  let body = await request.clone().json().catch(() => ({}));
+  let bookingRef = clean(body.booking_ref || body.request_id);
   const sessionId = clean(body.session_id);
+  const isPrivate = clean(body.lane || body.model_scope).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") === "private";
+  // Authenticate BEFORE reading/upserting a draft or sending a notification.
+  const publicAuthorization = isPrivate ? null : await authorizePublicBooking(request, env);
+  if (publicAuthorization && !publicAuthorization.ok) return withBrowserCors(json({ok:false,error:publicAuthorization.error},publicAuthorization.status),request,env);
+  let publicOwner=null;
+  if (publicAuthorization) {
+    try { const prepared=await preparePublicRequest(env,body,publicAuthorization); body=prepared.body;bookingRef=body.booking_ref;publicOwner=prepared.owner; }
+    catch(error) { return withBrowserCors(json({ok:false,error:error.status?error.message:"membership_status_unavailable"},error.status||503),request,env); }
+  }
+  const identity = publicAuthorization?.viewer || (isPrivate ? await resolveBookingViewer(request,env) : null);
+  const trustedContext = { ...memberContext, bookingIdentity: identity?.ok ? identity.perRename : null, publicBookingOwner:publicOwner };
   const stored = await readBookingRequest(env, { bookingRef, sessionId }).catch(() => null);
-  const parsed = parseJson(stored?.fields?.resolver_payload_json);
-  const snapshot = parsed?.entitlement_snapshot;
+  let parsed = parseJson(stored?.fields?.resolver_payload_json);
+  if (memberContext?.memberRecordId) parsed = { ...parsed, access: { ...parsed?.access, member_record_id: memberContext.memberRecordId } };
+  let snapshot = publicAuthorization?.snapshot || parsed?.entitlement_snapshot;
+  if (publicAuthorization) parsed = {kind:"booking_intake", entitlement_snapshot:snapshot, saved_at:new Date().toISOString()};
+  const privateIntake = clean(body.lane || body.model_scope).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "") === "private";
+  if (privateIntake) {
+    const canonical = await currentPrivateAccess(request, env, clean(parsed?.access?.member_record_id));
+    const allowedFolders = canonical.allowedFolders;
+    const reject = (error, status) => withBrowserCors(json({ ok: false, error }, status), request, env);
+    if (!allowedFolders.length) return reject("private_requires_current_entitlement", 403);
+    const requestedFolder = clean(body.selected_access_folder || body.access_folder).toLowerCase();
+    if (requestedFolder && !allowedFolders.includes(requestedFolder)) return reject("selected_model_unavailable", 422);
+    const selectedModelId = clean(body.selected_model_id || body.resolved_model_key);
+    if (selectedModelId) {
+      const table = env.AIRTABLE_TABLE_MODELS_ID || env.AIRTABLE_TABLE_MODELS || "Models";
+      const rows = await airtableList(env, table, `RECORD_ID()=${formulaText(selectedModelId)}`, 2).catch(() => []);
+      const requirements = visibilityRequirements(rows);
+      const viewer = canonical.viewerRef && Object.values(requirements).some(Boolean)
+        ? await resolveDiscoveryViewer(request, env, requirements) || canonical.viewerRef : canonical.viewerRef;
+      const intent = safeSearchIntent({ ...(body.resolver_payload_json?.filters || {}), ...body });
+      const model = rows.length === 1 && clean(rows[0].id) === selectedModelId && !intent.errors.length
+        ? sanitizeModelForBooking(rows[0], {
+          scope: "private", privateAllowed: true,
+          allowedFolders: requestedFolder ? [requestedFolder] : allowedFolders,
+          customerLane: intent.customer_lane, workLane: intent.work_lane, profileFilters: intent.profile_filters,
+          viewerRef: viewer, env,
+        }) : null;
+      if (!model) return reject("selected_model_unavailable", 422);
+    }
+    snapshot = canonical.snapshot;
+    parsed = { ...parsed, entitlement_snapshot: snapshot, saved_at: new Date().toISOString() };
+  }
 
   const safeBody = { ...body };
+  if (privateIntake) {
+    safeBody.client_contact = clean(stored?.fields?.client_contact || stored?.fields?.["Contact Value"]);
+    safeBody.line_or_member_id = clean(memberContext?.memberId || stored?.fields?.line_or_member_id);
+  }
   if (snapshot?.schema_version === "my_mmd_entitlement_resolver_v1") {
     const access = accessFromSnapshot(snapshot);
     safeBody.resolver_payload_json = parsed;
@@ -71,11 +132,15 @@ async function handleCanonicalBookingIntake(request, env, ctx) {
     safeBody.private_allowed = false;
   }
 
+  // Only the authenticated service entry may attach a signed request owner.
+  if (memberContext?.ownerMetadata) {
+    safeBody.resolver_payload_json = { ...safeBody.resolver_payload_json, my_mmd_owner: memberContext.ownerMetadata };
+  }
   const safeRequest = new Request(request, {
     body: JSON.stringify(safeBody),
     headers: withJsonContentType(request.headers),
   });
-  return bookingWorker.fetch(safeRequest, env, ctx);
+  return bookingWorker.fetch(safeRequest, env, ctx, trustedContext);
 }
 
 async function handleTrustedBookingConfirm(request, env) {
@@ -91,10 +156,20 @@ async function handleTrustedBookingConfirm(request, env) {
   if (!row?.id) return json({ ok: false, error: "booking_not_found" }, 404);
   const fields = row.fields || {};
 
-  const canonical = await resolveCanonicalAccess(env, {
-    client_contact: fields.client_contact || fields["Contact Value"],
-    line_or_member_id: fields.line_or_member_id,
-  }).catch(() => failClosedAccess());
+  const owner=parseJson(fields.resolver_payload_json)?.public_booking_owner;
+  let canonical;
+  if (owner) {
+    if (!await verifyPublicOwner(env,clean(fields.booking_ref || fields["Request ID"]),owner)) return json({ok:false,error:"booking_owner_invalid"},409);
+    const access=await currentPrivateAccess(request,env,owner.member_record_id,owner.member_ref,{throwOnUnavailable:true}).catch(()=>null);
+    if (!access || access.viewerRef!==owner.member_ref) return json({ok:false,error:"membership_status_unavailable"},503);
+    canonical={snapshot:access.snapshot,response:accessFromSnapshot(access.snapshot)};
+  } else {
+    // Legacy contact fields and member_booking_owner_v2 do not contain a
+    // verified binding to one Members record. Never turn an email/LINE match
+    // into confirmation authority, including for previously confirmed rows.
+    // Keep the record unchanged for explicit ownership review/migration.
+    return json({ok:false,error:"booking_owner_review_required"},409);
+  }
   const bookingAccess = bookingAccessFromSnapshot(canonical.snapshot, clean(fields.lane || fields.model_scope || body.lane || "public"));
   const payment = await verifyBookingPayment(env, {
     paymentRef: clean(body.payment_ref || fields.payment_ref),
@@ -102,7 +177,7 @@ async function handleTrustedBookingConfirm(request, env) {
     bookingRef: clean(bookingRef || fields.booking_ref),
   }).catch(() => ({ verified: false, reason: "payment_lookup_failed" }));
 
-  const entitlementValid = bookingAccess.allowed === true;
+  const entitlementValid = bookingAccess.allowed === true && (!owner || paidPublicMembership(canonical.snapshot));
   const paymentVerified = payment.verified === true;
   if (!entitlementValid || !paymentVerified) {
     return json({
@@ -227,24 +302,6 @@ async function persistCanonicalAccess(env, payload, canonical) {
   });
 }
 
-async function canonicalStoredPrivateAccess(env, request, url) {
-  requireAirtable(env);
-  let body = {};
-  if (request.method.toUpperCase() === "POST") body = await request.clone().json().catch(() => ({}));
-  const bookingRef = clean(url.searchParams.get("booking_ref") || body.booking_ref || body.request_id);
-  const sessionId = clean(url.searchParams.get("session_id") || body.session_id);
-  const row = await readBookingRequest(env, { bookingRef, sessionId });
-  const fields = row?.fields || {};
-  if (fields.honor_after_expiry === true && fields.entitlement_valid_at_confirm === true && fields.payment_verified_at_confirm === true) {
-    const locked = parseJson(fields.entitlement_snapshot_at_confirm);
-    if (locked?.booking_access?.private_booking === true && locked?.entitlement_snapshot?.member_blocked !== true) return true;
-  }
-  const parsed = parseJson(fields.resolver_payload_json);
-  const snapshot = parsed?.entitlement_snapshot;
-  if (!snapshot || snapshot.schema_version !== "my_mmd_entitlement_resolver_v1") return false;
-  return allowedCustomerModelFolders(snapshot).length > 0;
-}
-
 async function verifyBookingPayment(env, { paymentRef, sessionId, bookingRef }) {
   const table = env.AIRTABLE_TABLE_PAYMENTS_ID || env.AIRTABLE_TABLE_PAYMENTS || "Payments";
   const candidates = [];
@@ -280,13 +337,6 @@ async function readBookingRequest(env, { bookingRef, sessionId }) {
     } catch {}
   }
   return null;
-}
-
-async function requestedScope(request, url) {
-  if (clean(url.searchParams.get("scope")).toLowerCase() === "private") return "private";
-  if (request.method.toUpperCase() !== "POST") return "public";
-  const body = await request.clone().json().catch(() => ({}));
-  return clean(body.scope || body.model_scope).toLowerCase() === "private" ? "private" : "public";
 }
 
 async function airtableList(env, table, formula, maxRecords) {

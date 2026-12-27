@@ -165,3 +165,94 @@ export async function drainPaymentNotifications({ bucket, lane, deliver, now = D
   await bucket.put(cursorKey, JSON.stringify({ cursor: listing.truncated ? listing.cursor : null }), { httpMetadata: { contentType: "application/json" } });
   return summary;
 }
+
+// Owner-approved LINE notices never enter the scheduled retry lane. A receipt
+// exists BEFORE the network call; even an interrupted attempt is terminal.
+const NOTICE = "owner-membership-line";
+const noticeKey = (id) => {
+  if (!/^[0-9a-f]{64}$/.test(id)) throw new Error("invalid_notice_id");
+  return receiptKey(NOTICE, id);
+};
+const createOnly = { onlyIf: { etagDoesNotMatch: "*" } };
+const replace = (etag) => {
+  if (!etag) throw new Error("missing_notice_etag");
+  return { onlyIf: { etagMatches: etag } };
+};
+
+// Owner observations and Kenji contend for the SAME immutable first claim.
+// A manual observation is never a delivery receipt or a retryable job.
+const manualResults = new Set(["MANUAL_SENT", "MANUAL_FAILED", "MANUAL_UNKNOWN"]);
+const systemResults = new Set(["RESERVED", "DELIVERY_UNKNOWN", "LINE_API_ACCEPTED", "LINE_API_REJECTED"]);
+export async function recordManualNotice(bucket, id, recipientHash, ownerHash, result) {
+  if (!manualResults.has(result) || ![recipientHash, ownerHash].every(v =>
+    typeof v === "string" && /^[0-9a-f]{64}$/.test(v))) throw new Error("invalid_manual_notice");
+  const entry = {
+    id, recipientHash, ownerHash, recorded_at: Date.now(), source: "owner_report",
+    status: "manual_review", attempts: 1, result,
+  };
+  const saved = await bucket.put(noticeKey(id), JSON.stringify(entry), createOnly);
+  if (saved === null) return false;
+  if (!saved?.etag) throw new Error("manual_write_unknown");
+  return true;
+}
+
+export async function readNoticeLedger(bucket, id, recipientHash) {
+  const entry = await bucket.get(noticeKey(id));
+  if (entry === null) return { state: "empty" };
+  if (!entry?.etag || entry.size > 4096) throw new Error("notice_ledger_unverified");
+  const row = JSON.parse(await entry.text());
+  const manual = row?.source === "owner_report";
+  const at = manual ? row.recorded_at : row?.completed_at ?? row?.attempted_at ?? row?.approved_at;
+  if (row?.id !== id || row.status !== "manual_review" || !Number.isSafeInteger(at) ||
+      at <= 0 || at > Date.now() || !/^[0-9a-f]{64}$/.test(row.ownerHash) ||
+      (manual ? !manualResults.has(row.result) || row.attempts !== 1 || row.recipientHash !== recipientHash
+        : row.source !== undefined || !systemResults.has(row.result) ||
+          row.attempts !== (row.result === "RESERVED" ? 0 : 1))) {
+    throw new Error("notice_ledger_unverified");
+  }
+  return { state: manual ? "owner_report" : "outbox", result: row.result, recorded_at: at };
+}
+
+export async function prepareNotice(bucket, id, proof, until) {
+  if (await read(bucket, noticeKey(id))) return false;
+  const draft = ROOT + NOTICE + "/previews/" + proof;
+  return Boolean((await bucket.put(draft, JSON.stringify({ id, until }), createOnly))?.etag);
+}
+
+export async function reserveNotice(bucket, id, proof, fingerprint, ownerHash) {
+  const preview = await read(bucket, ROOT + NOTICE + "/previews/" + proof);
+  if (preview?.record.id !== id || !Number.isSafeInteger(preview.record.until) ||
+      preview.record.until <= Date.now()) return false;
+  const record = {
+    id, fingerprint, ownerHash, approved_at: Date.now(), until: Math.min(preview.record.until, Date.now() + 10000),
+    status: "manual_review", attempts: 0, result: "RESERVED",
+  };
+  return Boolean((await bucket.put(noticeKey(id), JSON.stringify(record), createOnly))?.etag);
+}
+
+export async function deliverNoticeOnce(bucket, id, fingerprint, deliver) {
+  const key = noticeKey(id);
+  const prior = await read(bucket, key);
+  const row = prior?.record;
+  if (row?.id !== id || row.fingerprint !== fingerprint || row.result !== "RESERVED" ||
+      row.attempts !== 0 || !Number.isSafeInteger(row.until) || row.until <= Date.now()) return null;
+  const locked = { ...row, attempts: 1, attempted_at: Date.now(), result: "DELIVERY_UNKNOWN" };
+  const claim = await bucket.put(key, JSON.stringify(locked), replace(prior.etag));
+  if (!claim?.etag || locked.until <= Date.now()) return null;
+
+  let receipt = { result: "DELIVERY_UNKNOWN" };
+  try {
+    const response = await deliver();
+    const http = response?.status;
+    if (Number.isInteger(http) && http >= 100 && http <= 599) receipt.http_status = http;
+    if (response?.ok === true && http === 200 && response.accepted === true) {
+      receipt.result = "LINE_API_ACCEPTED";
+    } else if (response?.ok === false && Number.isInteger(http) && http >= 400 && http < 500 && ![408, 409].includes(http)) {
+      receipt.result = "LINE_API_REJECTED";
+    }
+    if (/^[a-zA-Z0-9-]{1,80}$/.test(response?.requestId || "")) receipt.request_id = response.requestId;
+    const saved = { ...locked, ...receipt, completed_at: Date.now() };
+    if ((await bucket.put(key, JSON.stringify(saved), replace(claim.etag)))?.etag) return receipt;
+  } catch { /* Lost acknowledgement: retain the pre-send lock, never retry. */ }
+  return { result: "DELIVERY_UNKNOWN" };
+}

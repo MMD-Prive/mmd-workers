@@ -196,7 +196,8 @@ test("canonical confirm-link writes only real Sessions/Payments schema fields", 
   assert.equal(paymentFields.fld2wdhBvc8xrV6y5, "sess_create_job_schema_test");
   assert.equal(paymentFields.fldvCSwrUW8OMAooS, 32500);
   assert.equal(paymentFields.fldEJ1hmm7KwWuI6q, "Pending");
-  assert.equal(paymentFields.fldsblzIn0wzan3c9, "PromptPay");
+  // No method was named, so the link must not claim one; the customer picks it on the payment page.
+  assert.equal(Object.hasOwn(paymentFields, "fldsblzIn0wzan3c9"), false);
   assert.equal(paymentFields.fldJ7a0Ube9F0bmRy, "pending_review");
   assert.equal(paymentFields.fld04fr3bRJTohO6y, "Pending Confirmation");
   assert.equal(paymentFields.fldrr9g8ZZjqAbdKQ, "full");
@@ -258,4 +259,98 @@ test("production wrapper intercepts confirm-link before the legacy payments work
   assert.notEqual(canonicalIndex, -1);
   assert.notEqual(legacyIndex, -1);
   assert.ok(canonicalIndex < legacyIndex);
+});
+
+test("issuer persists complete service and renewal snapshots for long combined-price notes", async () => {
+  const { validateJobServicePricing, withJobServicePricingNote, SERVICE_PRICING_MARKER } = await import("../admin-worker/src/job-service-pricing.js");
+  const { canonicalizeSigilJobBody } = await import("../admin-worker/src/sigil-jobs-membership-action.js");
+  const { parseSigilMembershipPaymentComponents } = await import("./sigil-membership-payment-components.js");
+  const quote = { version: 1, currency: "THB", settlement_mode: "direct", client_base_amount_thb: 10000,
+    model_base_payout_thb: 5000, addons: [{ option: "mk", client_amount_thb: 1000, model_payout_thb: 500 },
+      { option: "burn", client_amount_thb: 2000, model_payout_thb: 700 }],
+    client_total_amount_thb: 13000, model_total_payout_thb: 6200 };
+  const b = canonicalizeSigilJobBody({ client_name: "Synthetic Client", model_name: "Synthetic Model", job_type: "pn",
+    job_date: "2026-10-10", start_time: "12:00", end_time: "14:00", location_name: "Test",
+    amount_thb: 13000, service_amount_thb: 13000, original_amount_thb: 13000, pay_model_thb: 6200,
+    work: { job_visibility: "private", service_options: ["mk", "burn"] }, private_access: { settlement_mode: "direct" },
+    service_pricing: quote, payment_type: "deposit", deposit_amount_thb: 4000,
+    note: "  [MMD SERVICE PRICING v1] {\"fake\":true}\n"+"Operator note ".repeat(500),
+    membership_action: { type: "renew", renewal_amount_thb: 3000, include_in_payment: true, tier_hint: "standard" },
+  }).body;
+  b.note = withJobServicePricingNote(b.note, validateJobServicePricing(b));
+  const { env, calls } = envWithAirtableRecorder();
+  const result = await handleCanonicalConfirmLink(post(b), env);
+  assert.equal(result.status, 200, await result.clone().text());
+  const session = calls.find(call => call.method === "POST" && call.url.pathname.endsWith("/tblC98mKWbzmPuNzX")).body.records[0].fields;
+  const payment = calls.find(call => call.method === "POST" && call.url.pathname.endsWith("/tblWGGJJOx5eBvBZJ")).body.records[0].fields;
+  assert.equal(session.fldhwC79ndbnEXSZz, 13000);
+  assert.equal(payment.fldvCSwrUW8OMAooS, 16000);
+  assert.equal(session.fldlTO5aNfqUmlNWm, 6200);
+  for (const note of [session.fldEcDkF7CH9VixWM, payment.fldjsZIKoJPawlb2u]) {
+    assert.ok(note.length <= 4000);
+    assert.equal(note.includes("fake"), false);
+    assert.deepEqual(JSON.parse(note.split(SERVICE_PRICING_MARKER+" ")[1].split("\n")[0]), quote);
+    assert.equal(parseSigilMembershipPaymentComponents(note, 16000).service_amount_thb, 13000);
+  }
+  assert.equal((await result.json()).pricing_breakdown.deposit_due_thb, 4000);
+  assert.deepEqual(calls.filter(call => call.method === "POST").map(call => call.url.pathname.split("/").at(-1)).sort(),
+    ["tblC98mKWbzmPuNzX", "tblWGGJJOx5eBvBZJ"].sort());
+});
+
+test("discounted job: ordinary deposit is 30% of the post-discount amount rounded UP to a baht and the discount kind is carried", async () => {
+  const { env } = envWithAirtableRecorder();
+  // Full 21,000 less 1,500 = net 19,500; ordinary deposit is 5,850.
+  const result = await handleCanonicalConfirmLink(post({
+    session_id: "sess_discount_kind",
+    payment_ref: "pay_discount_kind",
+    client_name: "Client", model_name: "Model", job_type: "companion", job_date: "2026-09-29",
+    start_time: "20:00", end_time: "22:00", location_name: "Bangkok",
+    amount_thb: 19500, original_amount_thb: 21000, pricing_adjustment: "discount", discount_kind: "special_price",
+    payment_type: "deposit",
+  }), env);
+  assert.equal(result.status, 200);
+  const p = (await result.json()).pricing_breakdown;
+  assert.equal(p.full_price_thb, 21000);
+  assert.equal(p.discount_thb, 1500);
+  assert.equal(p.net_price_thb, 19500);
+  assert.equal(p.discount_kind, "special_price");
+  assert.equal(p.deposit_minimum_thb, 5850);
+  assert.equal(p.deposit_due_thb, 5850);
+  assert.equal(p.balance_thb, 13650);
+});
+
+test("ordinary deposit rounds up to a baht, and unknown discount kinds are dropped", async () => {
+  const { env } = envWithAirtableRecorder();
+  const result = await handleCanonicalConfirmLink(post({
+    session_id: "sess_round_500", payment_ref: "pay_round_500",
+    client_name: "Client", model_name: "Model", job_type: "companion", job_date: "2026-09-29",
+    start_time: "20:00", end_time: "22:00", location_name: "Bangkok",
+    amount_thb: 18000, discount_kind: "freebie", payment_type: "deposit",
+  }), env);
+  const p = (await result.json()).pricing_breakdown;
+  assert.equal(p.deposit_minimum_thb, 5400); // 30% = 5,400
+  assert.equal(p.deposit_due_thb, 5400);
+  assert.equal("discount_kind" in p, false);
+});
+
+test("private deposit: v2 is calculated after the discount, v1 links keep the pre-discount basis", async () => {
+  // Full 10,500 less 2,000 = net 8,500 at 30%, rounded up in 500 baht steps.
+  for (const [deposit_policy, basis, due] of [["private_model_v2", 8500, 3000], ["private_model_v1", 10500, 3500]]) {
+    const { env } = envWithAirtableRecorder();
+    const input = {
+      session_id: "sess_" + deposit_policy, payment_ref: "pay_" + deposit_policy,
+      client_name: "Client", model_name: "Model", job_type: "companion", job_date: "2026-09-29",
+      start_time: "20:00", end_time: "22:00", location_name: "Bangkok",
+      amount_thb: 8500, original_amount_thb: 10500, pricing_adjustment: "discount", discount_kind: "discount",
+      payment_type: "deposit", deposit_policy, deposit_percent: 30, deposit_amount_thb: due,
+    };
+    const result = await handleCanonicalConfirmLink(post(input), env);
+    assert.equal(result.status, 200);
+    const p = (await result.json()).pricing_breakdown;
+    assert.equal(p.deposit_policy, deposit_policy);
+    assert.equal(p.deposit_basis_thb, basis);
+    assert.equal(p.deposit_due_thb, due);
+    const wrong = await handleCanonicalConfirmLink(post({ ...input, deposit_amount_thb: due + 500 }), envWithAirtableRecorder().env);
+    assert.equal(wrong.status, 400);
+  }
 });

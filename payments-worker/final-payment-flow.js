@@ -1,16 +1,18 @@
+import { customerChoiceTerms } from "./customer-choice-terms.js";
+import { readCuratedPaymentTerms, hasFinishedCuratedWork } from "../shared/curated-payment-terms.mjs";
+import { requestSessionPaidProjection } from './session-paid-projection.js';
 import { stablePaymentRef } from "./unified-payment-proof.js";
+import { formulaValue, httpError } from "./lib/payment-primitives.js";
+import { BALANCE_FIELDS, readVerifiedSessionBalance, balancePayment } from "./verified-session-balance.js";
+import {sessionCreditIdentity,sessionNeedsCreditRead,creditActorRequest} from './double-moment-balance.js';
+import {sessionBalanceView} from '../shared/session-balance-view.mjs';
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
 
 export const FINAL_PAYMENT_ACTIVATE_PATH = "/v1/internal/payments/final/activate";
 export const FINAL_PAYMENT_STATUS_PATH = "/v1/internal/payments/final/status";
-
-const SESSION_FIELDS = Object.freeze({
-  sessionId: "fldLTq2kZbyRv22IA",
-  amountThb: "fldhwC79ndbnEXSZz",
-  note: "fldEcDkF7CH9VixWM",
-  notes: "fldwl9Gs5tYlXG5ls",
-});
+export const VERIFIED_BALANCE_PATH = "/v1/internal/payments/balance";
+export const VERIFIED_REPORT_PATH = "/v1/internal/payments/report";
 
 const PAYMENT_FIELDS = Object.freeze({
   paymentRef: "fldOO6SY49iDw8VBZ",
@@ -26,13 +28,12 @@ const PAYMENT_FIELDS = Object.freeze({
   paymentType: "fldydUWHhqVLMkNSC",
 });
 
-const VERIFIED_STATES = new Set(["paid", "verified", "approved", "success", "completed", "complete"]);
 const FINAL_WAITING_STATES = new Set(["arrived", "met_customer", "final_payment_pending"]);
 
 export function isFinalPaymentFlowRequest(path, method) {
   const normalized = normalizePath(path);
   return String(method || "GET").toUpperCase() === "POST"
-    && (normalized === FINAL_PAYMENT_ACTIVATE_PATH || normalized === FINAL_PAYMENT_STATUS_PATH);
+    && [FINAL_PAYMENT_ACTIVATE_PATH, FINAL_PAYMENT_STATUS_PATH, VERIFIED_BALANCE_PATH, VERIFIED_REPORT_PATH].includes(normalized);
 }
 
 export async function handleFinalPaymentFlow(request, env = {}) {
@@ -45,7 +46,28 @@ export async function handleFinalPaymentFlow(request, env = {}) {
   const sessionId = clean(body?.session_id, 220);
   if (!sessionId) return json({ ok: false, error: "session_id_required", authority: "payments-worker" }, 400);
 
+  let balanceStage = "session_lookup";
   try {
+    if (path === VERIFIED_BALANCE_PATH || path === VERIFIED_REPORT_PATH) {
+      if (!body || Object.keys(body).length !== 1 || typeof body.session_id !== 'string' || !/^[-\w]{1,220}$/.test(body.session_id)) return json({ok:false,error:'invalid_balance_request'},400);
+      const session = await findSession(env, sessionId, true);
+      if (!session?.id) throw httpError(404, 'session_not_found');
+      if(path===VERIFIED_REPORT_PATH){
+        const ns=env.SESSION_PAID_PROJECTION_COORDINATOR;
+        if(!ns?.get||!ns.idFromName)return json({ok:false,error:'report_unavailable',balance:null},503);
+        const response=await ns.get(ns.idFromName('session:'+sessionId)).fetch('https://projection.internal/report',{method:'POST',body:JSON.stringify({session_id:sessionId})});
+        const data=await response.json();
+        if(!response.ok||data.status!=='verified')return json({ok:false,error:'report_unavailable',balance:null},503);
+        return json({ok:true,authority:'payments-worker',balance:sessionBalanceView(data.balance,sessionId)});
+      }
+      balanceStage = "payment_ledger";
+      const summary = await readVerifiedSessionBalance(env, session, (stage) => {
+        balanceStage = stage;
+      });
+      balanceStage = "response_projection";
+      const balance = sessionBalanceView(summary, sessionId);
+      return json({ok:true,authority:'payments-worker',balance});
+    }
     if (path === FINAL_PAYMENT_ACTIVATE_PATH) {
       const intent = await ensureFinalPaymentIntent(env, sessionId);
       return json({ ok: true, authority: "payments-worker", ...intent });
@@ -57,8 +79,27 @@ export async function handleFinalPaymentFlow(request, env = {}) {
     }
     return json({ ok: true, authority: "payments-worker", ...snapshot });
   } catch (error) {
+    if (path === VERIFIED_BALANCE_PATH) {
+      const knownCodes = [
+        "airtable_not_ready", "balance_ledger_unavailable",
+        "balance_ledger_pagination_invalid", "balance_ledger_incomplete",
+        "balance_payment_client_mismatch", "credit_session_fields_conflict", "credit_session_identity_unconfirmed",
+        "credit_session_lane_conflict", "credit_authority_unavailable",
+      ];
+      const requestId = request.headers.get("x-request-id");
+      console.warn(JSON.stringify({
+        event: "verified_balance_read_failed",
+        stage: balanceStage,
+        status: Number(error?.status || 500),
+        code: knownCodes.includes(error?.message) ? error.message : "unclassified",
+        ...(/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId || "")
+          ? { request_id: requestId }
+          : {}),
+      }));
+    }
     return json({
       ok: false,
+      ...(path===VERIFIED_REPORT_PATH?{balance:null}:{}),
       error: clean(error?.message || error || "final_payment_flow_failed", 300),
       authority: "payments-worker",
     }, Number(error?.status || 500));
@@ -66,27 +107,49 @@ export async function handleFinalPaymentFlow(request, env = {}) {
 }
 
 export async function ensureFinalPaymentIntent(env, sessionId) {
+  const session=await findSession(env,sessionId,true);
+  if(!session?.id)throw httpError(404,'session_not_found');
+  if(sessionNeedsCreditRead(env,session)){
+    const result=await creditActorRequest(env,sessionCreditIdentity(session),'final-intent');
+    await refreshFinalPaymentBalanceCache(env,sessionId);
+    return result;
+  }
+  return ensureFinalPaymentIntentUnlocked(env,sessionId);
+}
+
+export async function refreshFinalPaymentBalanceCache(env,sessionId){
+  const session=await findSession(env,sessionId,true);
+  if(!session?.id)throw httpError(404,'session_not_found');
+  const summary=await readVerifiedSessionBalance(env,session);
+  await syncDerivedBalance(env,session.id,summary);
+  return summary;
+}
+
+export async function ensureFinalPaymentIntentUnlocked(env, sessionId, beforeCreate=null) {
   requireAirtable(env);
   const session = await findSession(env, sessionId, true);
   if (!session?.id) throw httpError(404, "session_not_found");
 
-  const fields = session.fields || {};
-  const note = clean(fields[SESSION_FIELDS.note] || fields[SESSION_FIELDS.notes], 12000);
-  const pricing = parseMarkedJson(note, "SIGIL Pricing v1");
-  const sessionAmount = positive(fields[SESSION_FIELDS.amountThb]);
-  const balance = positive(pricing?.balance_thb)
-    || inferBalance(pricing, sessionAmount);
-  if (!(balance > 0)) throw httpError(409, "final_payment_amount_missing");
+  const collection = readCuratedPaymentTerms(session.fields);
+  if (collection?.balance_due_when === "after_work" && !hasFinishedCuratedWork(session.fields, env)) {
+    throw httpError(409, "curated_balance_due_after_work");
+  }
+  const summary = await readVerifiedSessionBalance(env, session);
+  const balance = summary.remaining_amount_thb;
+  if (balance > 0 && summary.verified_deposit_thb <= 0) throw httpError(409, "verified_deposit_required");
 
   const paymentRef = await stablePaymentRef(sessionId, "final");
   const existing = await findPaymentByRef(env, paymentRef, true);
   if (existing?.id) {
     const snapshot = paymentSnapshot(existing);
-    if (snapshot.session_id && snapshot.session_id !== sessionId) throw httpError(409, "final_payment_session_mismatch");
-    if (snapshot.stage && snapshot.stage !== "final") throw httpError(409, "final_payment_stage_mismatch");
-    if (snapshot.amount_thb && Math.abs(snapshot.amount_thb - balance) > 0.009) {
+    if (["cancelled", "canceled", "void", "failed", "rejected"].includes(balancePayment(existing, env).status)) throw httpError(409, "final_payment_not_payable");
+    if (snapshot.session_id !== sessionId) throw httpError(409, "final_payment_session_mismatch");
+    if (snapshot.stage !== "final") throw httpError(409, "final_payment_stage_mismatch");
+    if (paymentVerified(existing) && balance > 0) throw httpError(409, "balance_after_final_review_required");
+    if (!paymentVerified(existing) && (!(snapshot.amount_thb > 0) || Math.abs(snapshot.amount_thb - balance) > 0.009)) {
       throw httpError(409, "final_payment_amount_mismatch");
     }
+    if(!beforeCreate)await syncDerivedBalance(env, session.id, summary);
     return {
       schema: "final_payment_intent_v1",
       activated: true,
@@ -99,6 +162,23 @@ export async function ensureFinalPaymentIntent(env, sessionId) {
     };
   }
 
+  if (!(balance > 0)) {
+    const verifiedFull = summary.records.some(record => record.verified && record.stage === "full");
+    if (!verifiedFull) throw httpError(409, "no_amount_due");
+    if(!beforeCreate)await syncDerivedBalance(env, session.id, summary);
+    return {
+      schema: "final_payment_intent_v1",
+      activated: true,
+      idempotent: true,
+      session_id: sessionId,
+      payment_ref: null,
+      payment_stage: "full",
+      amount_due_thb: 0,
+      final_payment_confirmed: true,
+      already_paid_in_full: true,
+    };
+  }
+  if(beforeCreate)await beforeCreate();
   const now = new Date().toISOString();
   const created = await createRecord(env, paymentsTable(env), {
     [field(env.AT_PAYMENTS__PAYMENT_REF, PAYMENT_FIELDS.paymentRef)]: paymentRef,
@@ -106,14 +186,15 @@ export async function ensureFinalPaymentIntent(env, sessionId) {
     [field(env.AT_PAYMENTS__AMOUNT, PAYMENT_FIELDS.amount)]: balance,
     [field(env.AT_PAYMENTS__PAYMENT_STATUS, PAYMENT_FIELDS.paymentStatus)]: "Pending",
     [field(env.AT_PAYMENTS__PAYMENT_METHOD, PAYMENT_FIELDS.paymentMethod)]: "PromptPay",
-    [field(env.AT_PAYMENTS__NOTES, PAYMENT_FIELDS.notes)]: "Final balance activated when Model marked arrived.",
-    [field(env.AT_PAYMENTS__VERIFICATION_STATUS, PAYMENT_FIELDS.verificationStatus)]: "pending",
+    [field(env.AT_PAYMENTS__NOTES, PAYMENT_FIELDS.notes)]: "Final balance based on verified session payments and applied credits.",
+    [field(env.AT_PAYMENTS__VERIFICATION_STATUS, PAYMENT_FIELDS.verificationStatus)]: "pending_review",
     [field(env.AT_PAYMENTS__PAYMENT_INTENT_STATUS, PAYMENT_FIELDS.intentStatus)]: "Pending Confirmation",
     [field(env.AT_PAYMENTS__CREATED_AT, PAYMENT_FIELDS.createdAt)]: now,
     [PAYMENT_FIELDS.paymentStage]: "final",
     [PAYMENT_FIELDS.paymentType]: "final",
   });
 
+  if(!beforeCreate)await syncDerivedBalance(env, session.id, summary);
   return {
     schema: "final_payment_intent_v1",
     activated: true,
@@ -131,6 +212,25 @@ export async function finalPaymentSnapshot(env, sessionId) {
   const paymentRef = await stablePaymentRef(sessionId, "final");
   const payment = await findPaymentByRef(env, paymentRef, true);
   if (!payment?.id) {
+    // A customer-chosen full payment settles the original Public checkout;
+    // there is no final intent to find or create. Only verified ledger money
+    // can confirm the work gate.
+    const session = await findSession(env, sessionId, true);
+    if (session?.id && customerChoiceTerms(session.fields, env)) {
+      const summary = await readVerifiedSessionBalance(env, session);
+      const verifiedFull = summary.records.some(record => record.verified && record.stage === "full");
+      if (verifiedFull && summary.verified_paid_thb >= summary.total_amount_thb && summary.remaining_amount_thb <= 0) {
+        return {
+          schema: "final_payment_status_v1",
+          session_id: sessionId,
+          payment_ref: paymentRef,
+          payment_stage: "full",
+          intent_exists: false,
+          final_payment_confirmed: true,
+          final_payment_status: "final_payment_confirmed",
+        };
+      }
+    }
     return {
       schema: "final_payment_status_v1",
       session_id: sessionId,
@@ -141,7 +241,7 @@ export async function finalPaymentSnapshot(env, sessionId) {
     };
   }
   const snapshot = paymentSnapshot(payment);
-  if (snapshot.session_id && snapshot.session_id !== sessionId) throw httpError(409, "final_payment_session_mismatch");
+  if (snapshot.session_id !== sessionId) throw httpError(409, "final_payment_session_mismatch");
   return {
     schema: "final_payment_status_v1",
     session_id: sessionId,
@@ -185,6 +285,10 @@ export async function promoteFinalPaymentLifecycle(env, sessionId) {
   const sessionFields = session.fields || {};
   const lifecycleField = resolveLifecycleField(sessionFields);
   const current = code(sessionFields[lifecycleField]);
+  if (readCuratedPaymentTerms(sessionFields)?.balance_due_when === "after_work" && hasFinishedCuratedWork(sessionFields, env)) {
+    // Verification belongs to Payments. A payment after the job cannot rewind the work lifecycle.
+    return { ok: true, session_id: sessionId, state: current, session_updated: false, job_updated: false };
+  }
   if (current && current !== "final_payment_confirmed" && !FINAL_WAITING_STATES.has(current)) {
     throw httpError(409, "final_payment_lifecycle_conflict");
   }
@@ -217,12 +321,6 @@ export async function promoteFinalPaymentLifecycle(env, sessionId) {
   };
 }
 
-function inferBalance(pricing, fallback) {
-  const net = positive(pricing?.net_price_thb) || positive(fallback);
-  const deposit = positive(pricing?.deposit_received_thb) || positive(pricing?.deposit_due_thb);
-  return net && deposit && net > deposit ? net - deposit : null;
-}
-
 function paymentSnapshot(record) {
   const fields = record?.fields || {};
   return {
@@ -234,19 +332,29 @@ function paymentSnapshot(record) {
 }
 
 function paymentVerified(record) {
-  const fields = record?.fields || {};
-  return [
-    fields[PAYMENT_FIELDS.paymentStatus],
-    fields[PAYMENT_FIELDS.verificationStatus],
-    fields["Payment Status"],
-    fields["Verification Status"],
-    fields.payment_status,
-    fields.verification_status,
-  ].some((value) => VERIFIED_STATES.has(code(value)));
+  return balancePayment(record).verified;
+}
+
+// Derived display snapshots only. Never changes payment/session verification,
+// overwrites the original deposit reference, or creates a second received amount.
+async function syncDerivedBalance(env, sessionRecordId, summary) {
+  if (env.SESSION_PAID_PROJECTION_COORDINATOR) {
+    const projection = await requestSessionPaidProjection(env, { session_id: summary.session_id, stage: 'final' });
+    // The new MMD writer owns only paid_received_sum; balance_due_calc is the
+    // existing Airtable formula. Excluded lanes retain their legacy path.
+    if (projection.status === 'skipped' && projection.reason === 'excluded_lane') {
+      // Continue through the unchanged legacy behavior below.
+    } else if (['updated', 'unchanged'].includes(projection.status)) return;
+    else throw httpError(503, 'session_paid_projection_pending');
+  }
+  await patchRecord(env, sessionsTable(env), sessionRecordId, {
+    [BALANCE_FIELDS.paidSum]: summary.verified_paid_thb,
+    [BALANCE_FIELDS.customerDue]: summary.remaining_amount_thb,
+  });
 }
 
 function resolveLifecycleField(fields = {}) {
-  for (const candidate of ["session_state", "state", "status"]) {
+  for (const candidate of ["model_session_state", "fld57fhdWqIcOy4Jp", "session_state", "state", "status"]) {
     if (Object.prototype.hasOwnProperty.call(fields, candidate)) return candidate;
   }
   return "status";
@@ -351,43 +459,6 @@ async function constantTimeEqual(left, right) {
   return diff === 0;
 }
 
-function parseMarkedJson(note, label) {
-  const source = String(note || "");
-  const marker = `[${String(label)}]`;
-  let end = source.length;
-  while (end > 0) {
-    const markerIndex = source.lastIndexOf(marker, end - 1);
-    if (markerIndex < 0) return null;
-    let start = markerIndex + marker.length;
-    while (start < source.length && /\s/.test(source[start])) start += 1;
-    if (source[start] !== "{") { end = markerIndex; continue; }
-    let depth = 0;
-    let inString = false;
-    let escaped = false;
-    for (let index = start; index < source.length; index += 1) {
-      const char = source[index];
-      if (inString) {
-        if (escaped) escaped = false;
-        else if (char === "\\") escaped = true;
-        else if (char === '"') inString = false;
-        continue;
-      }
-      if (char === '"') { inString = true; continue; }
-      if (char === "{") depth += 1;
-      if (char !== "}") continue;
-      depth -= 1;
-      if (depth !== 0) continue;
-      try {
-        const parsed = JSON.parse(source.slice(start, index + 1));
-        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed;
-      } catch {}
-      break;
-    }
-    end = markerIndex;
-  }
-  return null;
-}
-
 function inferResponseHeaders(response) {
   const headers = new Headers(response?.headers || {});
   headers.delete("content-length");
@@ -410,7 +481,6 @@ function normalizePath(value) {
 }
 
 function field(configured, fallback) { return clean(configured, 120) || fallback; }
-function formulaValue(value) { return String(value || "").replace(/\\/g, "\\\\").replace(/'/g, "\\'"); }
 function positive(value) {
   if (value == null || clean(value) === "") return null;
   const number = Number(String(value).replace(/,/g, ""));
@@ -418,7 +488,6 @@ function positive(value) {
 }
 function code(value) { return clean(value, 180).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, ""); }
 function clean(value, max = 5000) { return String(value == null ? "" : value).trim().slice(0, max); }
-function httpError(status, message) { const error = new Error(message); error.status = status; return error; }
 function json(payload, status = 200) {
   return new Response(JSON.stringify(payload), {
     status,

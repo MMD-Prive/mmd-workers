@@ -24,7 +24,8 @@ test("verified LIFF payment binding hands off only to signed canonical /sigil/pa
   assert.match(paymentBinding, /\/v1\/pay\/verify/);
   assert.match(paymentBinding, /url\.pathname\s*!==\s*["']\/sigil\/pay["']/);
   assert.match(paymentBinding, /url\.searchParams\.get\(["']t["']\)/);
-  assert.equal(paymentBinding.includes('[...url.searchParams.keys()].some((key) => key !== "t")'), true);
+  assert.match(paymentBinding, /url\.searchParams\.size\s*!==\s*1\b/);
+  assert.match(paymentBinding, /!safeToken\(url\.searchParams\.get\("t"\), 8192\)/);
   assert.equal(paymentBinding.includes("let amountThb = Number(selected?.amount_thb);"), true);
   assert.match(paymentBinding, /resolveCanonicalRenewalOffer\(env, session\)/);
   assert.doesNotMatch(paymentBinding, /browserBody\?\.amount|browserBody\.amount/);

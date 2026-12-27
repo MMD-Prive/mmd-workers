@@ -1,0 +1,12 @@
+/* Runtime-only: Next LV without its review chrome. */
+body{padding-left:0!important}
+.review-rail,.mobile-review,.preview-note,.interface-footer,.next-preview-label{display:none!important}
+#app a.primary,#app a.secondary{display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+/* Not-live features are labelled before the tap. */
+#app .next-soon{display:block;margin-top:4px;font-size:10px;letter-spacing:.06em;line-height:1.3;white-space:nowrap;color:var(--accent,#8a1f2b)}
+#app [data-rt-soon] small{color:var(--accent,#8a1f2b)}
+/* TH / EN switch on the Public entry, Home and companion screens. */
+#app .rt-lang{display:flex;justify-content:flex-end;gap:2px;width:max-content;margin:8px 16px 8px auto;padding:3px;border-radius:999px;background:rgba(15,13,12,.78)}
+#app .rt-lang button{min-width:44px;min-height:36px;border:0;border-radius:999px;background:transparent;color:#d8cdbd;font:600 12px/1 inherit;letter-spacing:.08em;cursor:pointer}
+#app .rt-lang button[aria-pressed="true"]{background:#f3eadb;color:#1a130c}
+#app .rt-lang button:focus-visible{outline:2px solid #d0a066;outline-offset:2px}

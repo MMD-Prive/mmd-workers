@@ -4,8 +4,49 @@
   const normalizedPath=(location.pathname.replace(/\/+$/g,"")||"/");
   if(normalizedPath!=="/internal/admin/member-intelligence")return;
 
+  let consoleParentOrigin="";
+  // Webflow redirects the apex to www. Bridge only navigation from this page
+  // when the apex Console is its parent; the runtime and its APIs stay on www.
+  if(location.origin==="https://www.mmdbkk.com"&&window.parent!==window){
+    window.addEventListener("message",event=>{
+      if(consoleParentOrigin||event.origin!=="https://mmdbkk.com"||event.source!==window.parent
+        ||event.data?.type!=="mmd-console:attach"||!Array.isArray(event.data.paths))return;
+      consoleParentOrigin=event.origin;
+      const paths=new Set(event.data.paths);
+      byId("sigil-workspace-directory")?.remove();
+      document.body.classList.remove("sigil-directory-offset");
+      document.addEventListener("click",click=>{
+        const link=click.target.closest?.("a[href]");
+        if(!link||click.defaultPrevented||click.button!==0||click.metaKey||click.ctrlKey
+          ||click.shiftKey||click.altKey||link.hasAttribute("download")
+          ||(link.target&&!["_self","_top"].includes(link.target))
+          ||link.getAttribute("href").startsWith("#"))return;
+        const destination=new URL(link.href);
+        if(!["https://www.mmdbkk.com","https://mmdbkk.com"].includes(destination.origin))return;
+        if(!paths.has(destination.pathname.replace(/\/+$/,""))){
+          link.target="_top";
+          return;
+        }
+        click.preventDefault();
+        click.stopPropagation();
+        window.parent.postMessage({
+          type:"mmd-console:open",path:destination.pathname+destination.search+destination.hash
+        },consoleParentOrigin);
+      },true);
+    });
+  }
+
+
   const byId=(id)=>document.getElementById(id);
   const clean=(value)=>String(value==null?"":value).trim();
+  function cleanInlineArtifacts(root){
+    if(!root)return;
+    root.querySelectorAll("*").forEach(element=>{
+      Array.from(element.childNodes).forEach(node=>{
+        if(node.nodeType===3&&/^##INLINE\d+##$/.test(clean(node.nodeValue)))node.remove();
+      });
+    });
+  }
   const lower=(value)=>clean(value).toLowerCase();
   const display=(value)=>clean(value)||"—";
   const loginNext=`/internal/admin/login?next=${encodeURIComponent(location.pathname+location.search)}`;
@@ -37,6 +78,7 @@
     memory:null,
     intelligence:null,
     selectionSeq:0,
+    searchSeq:0,
     draftText:"",
     draftAvailable:false,
     runtimeCopyAllowed:false,
@@ -59,7 +101,14 @@
 
   function setText(id,value){
     const element=byId(id);
-    if(element)element.textContent=display(value);
+    if(element){
+      // Runtime evidence is not a static dictionary label (e.g. WAITING).
+      element.setAttribute("data-mmd-i18n-skip","");
+      for(const attribute of ["data-i18n","data-i18n-text","data-i18n-html","data-mmd-i18n-autobound"]){
+        element.removeAttribute(attribute);
+      }
+      element.textContent=display(value);
+    }
   }
 
   function setTone(elementOrId,value="warn"){
@@ -94,7 +143,8 @@
     if(options.body&&!headers.has("Content-Type"))headers.set("Content-Type","application/json");
     const response=await fetch(url,{...options,headers,credentials:"same-origin",cache:"no-store"});
     if(response.status===401||response.status===403){
-      location.replace(loginNext);
+      if(consoleParentOrigin)window.parent.postMessage({type:"mmd-console:login"},consoleParentOrigin);
+      else location.replace(loginNext);
       throw new Error("unauthorized");
     }
     const contentType=lower(response.headers.get("content-type"));
@@ -209,7 +259,7 @@
     queue.id="miRecoveryQueue";
     queue.className="mi-recovery-queue";
     queue.setAttribute("aria-labelledby","miRecoveryTitle");
-    queue.innerHTML=`<div class="mi-recovery-head"><div><small class="mi-recovery-kicker">IDENTITY · RECOVERY · READ-ONLY</small><h3 id="miRecoveryTitle">คิวเติมหลักฐานตัวตน</h3></div><span class="mi-recovery-state" id="miRecoveryState">WAITING</span></div><p class="mi-recovery-summary" id="miRecoverySummary">กำลังจัดคิวจาก Canonical Client ล่าสุด โดยยังไม่ยืนยันหรือรวมตัวตนอัตโนมัติ</p><div class="mi-recovery-lanes"><span id="miRecoveryLineOfc">LINE OFC —</span><span id="miRecoveryLiff">LIFF —</span></div><div class="mi-recovery-filters" aria-label="กรองคิวหลักฐาน"><button class="mi-recovery-filter" type="button" data-recovery-filter="all">ทั้งหมด</button><button class="mi-recovery-filter" type="button" data-recovery-filter="pending" data-active="true">ทั้งหมดที่ต้องทำ</button><button class="mi-recovery-filter" type="button" data-recovery-filter="evidence_required">เติมหลักฐาน</button><button class="mi-recovery-filter" type="button" data-recovery-filter="evidence_review">ต้องตรวจ</button><button class="mi-recovery-filter" type="button" data-recovery-filter="owner_review_ready">พร้อมให้เปอร์</button><button class="mi-recovery-filter" type="button" data-recovery-filter="blocked">หยุด / ระบบ</button><button class="mi-recovery-filter" type="button" data-recovery-filter="complete">หลักฐานครบ</button></div><button class="mi-recovery-refresh" id="miRecoveryRefresh" type="button">รีเฟรชคิวหลักฐาน</button>`;
+    queue.innerHTML=`<div class="mi-recovery-head"><div><small class="mi-recovery-kicker">IDENTITY · RECOVERY · READ-ONLY</small><h3 id="miRecoveryTitle">คิวเติมหลักฐานตัวตน</h3></div><span class="mi-recovery-state" id="miRecoveryState">WAITING</span></div><p class="mi-recovery-summary" id="miRecoverySummary">กำลังจัดคิวจาก Canonical Client ล่าสุด โดยยังไม่ยืนยันหรือรวมตัวตนอัตโนมัติ</p><details class="mi-filter-tools"><summary id="miFilterLabel">ตัวกรอง · ทั้งหมดที่ต้องทำ</summary><div class="mi-recovery-lanes"><span id="miRecoveryLineOfc">LINE OFC —</span><span id="miRecoveryLiff">LIFF —</span></div><div class="mi-recovery-filters" aria-label="กรองคิวหลักฐาน"><button class="mi-recovery-filter" type="button" data-recovery-filter="all">ทั้งหมด</button><button class="mi-recovery-filter" type="button" data-recovery-filter="pending" data-active="true">ทั้งหมดที่ต้องทำ</button><button class="mi-recovery-filter" type="button" data-recovery-filter="evidence_required">เติมหลักฐาน</button><button class="mi-recovery-filter" type="button" data-recovery-filter="evidence_review">ต้องตรวจ</button><button class="mi-recovery-filter" type="button" data-recovery-filter="owner_review_ready">พร้อมให้เปอร์</button><button class="mi-recovery-filter" type="button" data-recovery-filter="blocked">หยุด / ระบบ</button><button class="mi-recovery-filter" type="button" data-recovery-filter="complete">หลักฐานครบ</button></div><button class="mi-recovery-refresh" id="miRecoveryRefresh" type="button">รีเฟรชคิวหลักฐาน</button></details>`;
     results.parentElement?.insertBefore(queue,results);
     queue.querySelectorAll("[data-recovery-filter]").forEach((button)=>{
       button.addEventListener("click",()=>{
@@ -226,7 +276,10 @@
 
   function syncRecoveryFilterUi(){
     document.querySelectorAll("#miRecoveryQueue [data-recovery-filter]").forEach((button)=>{
-      button.setAttribute("data-active",clean(button.dataset.recoveryFilter)===state.recoveryFilter?"true":"false");
+      const active=clean(button.dataset.recoveryFilter)===state.recoveryFilter;
+      button.setAttribute("data-active",active?"true":"false");
+      const label=byId("miFilterLabel");
+      if(active&&label)label.textContent="ตัวกรอง · "+button.textContent;
     });
   }
 
@@ -1189,14 +1242,13 @@
 
   function memoryFromIntelligence(payload,record){
     const identity=payload?.identity||{};
-    const relationship=payload?.relationship||{};
     const current=payload?.current_state||{};
     const membership=current.membership||{};
     const access=current.access||{};
     return {
       display_name:identity.display_name||recordName(record),
       verification_status:identity.verified===true?"verified":"review_required",
-      relationship_tier:access.relationship_tier||relationship.relationship_state||membership.tier||"",
+      relationship_tier:access.relationship_tier||membership.tier||"",
       membership_tier:membership.tier||"",
       membership_status:membership.status||"unknown",
       package_code:membership.package_code||"",
@@ -1213,7 +1265,7 @@
 
   function recordSummary(record){
     if(record?.manual_public_only)return "IDENTITY REVIEW · ยังไม่ใช่ Canonical Client";
-    const pieces=["Canonical Client"];
+    const pieces=["มีระเบียนลูกค้า · ตรวจตัวตนในรายละเอียด"];
     if(clean(record?.tier))pieces.push(clean(record.tier));
     else if(clean(record?.package_code))pieces.push(clean(record.package_code));
     if(clean(record?.membership_status))pieces.push(clean(record.membership_status));
@@ -1433,15 +1485,16 @@
 
     if(/blocked|suspended|revoked/.test(combined))return {label:"OWNER REVIEW",tone:"bad"};
     if(/expired/.test(member)||/due|expired|renew/.test(renewal))return {label:"RENEWAL REVIEW",tone:"warn"};
-    if(!verification||/pending|unverified|unknown/.test(verification))return {label:"VERIFY CONTEXT",tone:"warn"};
-    if(!access)return {label:"REVIEW",tone:"warn"};
+    if(verification!=="verified")return {label:"รอตรวจหลักฐานตัวตน",tone:"warn"};
+    if(!["active","granted","allowed","eligible"].includes(access))return {label:"รอตรวจสิทธิ์ปัจจุบัน",tone:"warn"};
+    if(!member||["unknown","pending","review_required"].includes(member))return {label:"รอตรวจสถานะสมาชิก",tone:"warn"};
     return {label:"CONTEXT READY",tone:"ok"};
   }
 
   function accessTone(value){
     const normalized=lower(value);
-    if(/active|granted|allowed|eligible/.test(normalized))return "ok";
-    if(/blocked|suspended|revoked|expired|denied/.test(normalized))return "bad";
+    if(["blocked","suspended","revoked","expired","denied","inactive","not_allowed","ineligible"].includes(normalized))return "bad";
+    if(["active","granted","allowed","eligible"].includes(normalized))return "ok";
     return "warn";
   }
 
@@ -1452,9 +1505,9 @@
 
     const confidence=Number(record?.confidence);
     const rows=[
-      ["Canonical Client",clean(record?.client_id)?"Linked":"Not resolved"],
+      ["ระเบียนลูกค้า",clean(record?.client_id)?"เชื่อมระเบียนแล้ว · ไม่ใช่การยืนยันตัวตน":"ยังไม่เชื่อมระเบียน"],
       ["Matched on",display(record?.matched_on||record?.lineage_source)],
-      ["Confidence",Number.isFinite(confidence)?`${Math.round(confidence)}%`:"—"],
+      ["คะแนนจับคู่จากระบบ",record?.confidence!=null&&Number.isFinite(confidence)?String(confidence):"—"],
       ["Relationship level",display(memory?.relationship_tier||memory?.membership_tier||record?.tier||record?.package_code)],
       ["Membership evidence",display(memory?.membership_status||record?.membership_status)],
       ["Package",display(memory?.package_code||record?.package_code)],
@@ -1477,11 +1530,11 @@
 
   function paintLineage(record){
     setText("miName",recordName(record));
-    setText("miIdentity",record?.manual_public_only?"Identity Review":(clean(record?.client_id)?"Canonical Client":"Identity Review"));
+    setText("miIdentity",record?.manual_public_only?"รอตรวจตัวตน":(clean(record?.client_id)?"มีระเบียน · รอตรวจหลักฐาน":"รอตรวจตัวตน"));
     setText("miIdentityMeta",[
       clean(record?.canonical_name),
       clean(record?.matched_on),
-      Number.isFinite(Number(record?.confidence))?`${Math.round(Number(record.confidence))}%`:""
+      ""
     ].filter(Boolean).join(" · "));
     setText("miSource",record?.lineage_source||record?.entitlement_snapshot_source||"canonical_client_lineage");
     setText("miLevel",record?.tier||record?.package_code||"—");
@@ -1490,7 +1543,7 @@
     setText("miAccessMeta","My MMD Resolver เป็น authority; กำลังอ่าน bounded entitlement evidence");
     setText("miReview",record?.manual_public_only?"IDENTITY REVIEW":"WAITING");
 
-    setLayerTone("miIdentity",record?.manual_public_only?"warn":"ok");
+    setLayerTone("miIdentity","warn");
     setLayerTone("miLevel","warn");
     setTone("miAccessCard","warn");
     setTone("miReviewCard","warn");
@@ -1504,8 +1557,8 @@
   function paintMemory(record,memory){
     state.memory=memory||null;
     if(!memory){
-      setText("miAccess","WAITING");
-      setText("miReview","REVIEW");
+      setText("miAccess","ยังยืนยันสิทธิ์ไม่ได้");
+      setText("miReview","ตรวจแหล่งข้อมูลสิทธิ์");
       setText("miAccessMeta","Backend entitlement evidence ยังไม่พร้อม · ไม่อนุมานจาก tier หรือ tag");
       setTone("miAccessCard","warn");
       setTone("miReviewCard","warn");
@@ -1517,7 +1570,8 @@
     setText("miLevel",level);
     setText("miLevelMeta",`${memory.membership_status?`Membership evidence · ${memory.membership_status} · `:""}Relationship evidence · ไม่ใช่ authorization`);
 
-    const access=clean(memory.access_status)||"WAITING";
+    const rawAccess=clean(memory.access_status);
+    const access=["","unknown","waiting","pending"].includes(lower(rawAccess))?"ยังยืนยันสิทธิ์ไม่ได้":rawAccess;
     setText("miAccess",access);
     setText("miAccessMeta",`Backend entitlement evidence · My MMD Resolver ยังเป็น authority${memory.renewal_due?` · renewal ${String(memory.renewal_due).slice(0,10)}`:""}`);
 
@@ -1539,6 +1593,7 @@
     paintLineage(record);
 
     if(record?.manual_public_only||!clean(record?.client_id)){
+      paintMemory(record,null);
       setStatus("IDENTITY REVIEW · ต้อง resolve เป็น Canonical Client ก่อนดู membership/access","warn");
       return;
     }
@@ -1551,14 +1606,16 @@
       if(clean(payload?.client_id)!==clientId)throw new Error("client_intelligence_mismatch");
       const memory=payload?.data_status==="empty"?null:memoryFromIntelligence(payload,record);
       paintMemory(record,memory);
-      renderIdentityReadiness(payload,clientId);
+      const identityReady=renderIdentityReadiness(payload,clientId);
+      setText("miIdentity",identityReady?"ยืนยันตัวตนและหลักฐานครบ":"มีระเบียน · ยังต้องตรวจตัวตน");
+      setLayerTone("miIdentity",identityReady?"ok":"warn");
       renderSourceEvidenceWorkbench(payload,clientId);
       await renderDraft(payload,clientId,selectionSeq);
       if(selectionSeq!==state.selectionSeq)return;
       const ready=memory&&payload?.data_status==="live";
       setStatus(
-        ready?"พร้อม · Client Intelligence + Matrix loaded":memory?"REVIEW · Projection degraded":"REVIEW · ไม่พบ bounded member context",
-        ready?"ok":"warn"
+        ready?"อ่านข้อมูลล่าสุดแล้ว · ตรวจสถานะและสิ่งที่ต้องระวังด้านล่าง":memory?"ข้อมูลบางส่วนยังไม่พร้อม · กรุณาตรวจแหล่งข้อมูล":"ยังไม่มีข้อมูลสมาชิกที่ยืนยันได้",
+        ready&&identityReady&&reviewRecommendation(memory).tone==="ok"?"ok":"warn"
       );
     }catch(error){
       if(selectionSeq!==state.selectionSeq||lower(error?.message)==="unauthorized")return;
@@ -1581,6 +1638,17 @@
   }
 
   async function loadRecords(query=""){
+    const searchSeq=++state.searchSeq;
+    state.selectionSeq+=1;
+    state.selected=null;
+    state.memory=null;
+    state.intelligence=null;
+    state.records=[];
+    state.recoveryByClient.clear();
+    setDetailVisible(false);
+    resetDraftUi("กำลังค้นหาลูกค้า · เลือกลูกค้าจากผลค้นหาใหม่ก่อนใช้งาน");
+    const results=byId("miResults");
+    if(results)results.textContent="กำลังค้นหาลูกค้า…";
     state.recoverySeq+=1;
     state.recoveryLoading=false;
     state.recoveryFilter=query?"all":"pending";
@@ -1590,6 +1658,7 @@
       const payload=query
         ?await api("/v1/admin/clients/lineage-lookup",{method:"POST",body:JSON.stringify({query})})
         :await api("/v1/admin/clients/recent");
+      if(searchSeq!==state.searchSeq)return;
       state.intelligenceCache.clear();
       state.recoveryByClient.clear();
       state.recoveryErrors=0;
@@ -1602,7 +1671,7 @@
       setDetailVisible(false);
 
       if(payload?.manual_fallback)setStatus("IDENTITY REVIEW · พบ candidate แต่ยังไม่ใช่ Canonical Client","warn");
-      else setStatus(`พร้อม · ${state.records.length} Canonical Client${state.records.length===1?"":"s"}`,"ok");
+      else setStatus(`พบ ${state.records.length} รายการ · เลือกลูกค้าเพื่อตรวจสถานะ`,"ok");
 
       loadRecoveryQueue(state.records);
 
@@ -1612,6 +1681,7 @@
         if(found)await selectRecord(found);
       }
     }catch(error){
+      if(searchSeq!==state.searchSeq)return;
       if(lower(error?.message)==="unauthorized")return;
       state.records=[];
       state.recoveryByClient.clear();
@@ -1668,39 +1738,164 @@
     links.prepend(anchor);
   }
 
+  function installSearchControls(){
+    const original=byId("miSearchForm");
+    const input=byId("miSearch");
+    if(!original||!input)return input;
+    // This is an authenticated API lookup, not a Webflow form submission.
+    // Leave Webflow's form/CAPTCHA handling elsewhere untouched.
+    const controls=document.createElement("div");
+    controls.id="miSearchForm";
+    controls.className=original.className;
+    controls.setAttribute("role","search");
+    controls.setAttribute("aria-label","ค้นหาลูกค้า");
+    const button=document.createElement("button");
+    button.type="button";
+    button.className="w-button";
+    button.textContent="ค้นหา";
+    const search=()=>loadRecords(clean(input.value));
+    button.addEventListener("click",search);
+    input.addEventListener("keydown",event=>{
+      if(event.key==="Enter"||event.key==="Escape"){
+        event.preventDefault();
+        event.stopPropagation();
+        if(event.key==="Escape")input.value="";
+        search();
+      }
+    });
+    controls.append(input,button);
+    original.replaceWith(controls);
+    return input;
+  }
+
   function boot(){
-    if(!byId("mmdMemberIntelligence"))return;
+    const root=byId("mmdMemberIntelligence");
+    if(!root)return;
+    cleanInlineArtifacts(root);
 
     ensureRecoveryQueueUi();
     ensureIdentityReadinessUi();
     ensureSourceEvidenceWorkbenchUi();
     ensureDraftUi();
+    installOwnerPresentation(root);
     addNavigation("Customer 360","/internal/admin/customer-data","miNavCustomer360");
     addNavigation("Control Room","/internal/admin/control-room","miNavControlRoom");
 
-    const form=byId("miSearchForm");
-    const input=byId("miSearch");
-    if(form)form.addEventListener("submit",(event)=>{
-      event.preventDefault();
-      event.stopPropagation();
-      loadRecords(clean(input?.value));
-    },true);
-    if(input)input.addEventListener("keydown",(event)=>{
-      if(event.key==="Escape"){
-        input.value="";
-        loadRecords("");
-      }
-    });
+    const input=installSearchControls();
 
     const params=new URLSearchParams(location.search);
     const query=clean(params.get("q"));
     const clientId=clean(params.get("client_id"));
     if(query&&input)input.value=query;
 
+    const initialSearch=state.searchSeq+1;
     loadRecords(query).then(()=>{
+      if(state.searchSeq!==initialSearch)return;
       if(clientId&&!state.records.some((record)=>clean(record.client_id)===clientId))openDirectClient(clientId);
     });
   }
 
+  function protectMemberHeading(root){
+    // The workspace contrast helper can leave inline white text before the light panel loads.
+    const heading=root.querySelector(".mi-hero h1")||root.querySelector("h1");
+    if(!heading)return;
+    heading.setAttribute("data-contrast-preserve","");
+    for(const node of [heading,...heading.querySelectorAll("span,strong,b,em")]){
+      for(const property of ["color","-webkit-text-fill-color"]){
+        node.style.setProperty(property,"#252b32","important");
+      }
+      node.style.setProperty("opacity","1","important");
+      node.style.setProperty("background","transparent","important");
+    }
+  }
+
+  function installOwnerPresentation(root){
+    protectMemberHeading(root);
+    if(byId("miOwnerPresentation"))return;
+    const style=document.createElement("style");
+    style.id="miOwnerPresentation";
+    style.textContent=`
+html body #mmdMemberIntelligence{--text:#252b32;--muted:#505b68;--muted2:#505b68;--panel:#fff;--panel2:#f1f3f5;--line:#c7cdd5;--line2:#c7cdd5;--gold:#9a4515;--gold2:#9a4515;background:#f3f4f6!important;color:#252b32!important;padding:14px 16px 18px!important;min-height:0}
+html body #mmdMemberIntelligence,html body #mmdMemberIntelligence *{box-sizing:border-box;font-family:"LINE Seed Sans TH","Noto Sans Thai",system-ui,sans-serif!important;text-shadow:none!important;-webkit-text-fill-color:currentColor!important}
+html body #mmdMemberIntelligence [hidden]{display:none!important}
+html body #mmdMemberIntelligence :is(.mi-search,.mi-panel,.mi-card,.mi-layer,.mi-recovery-queue,.mi-identity-readiness,.mi-source-evidence-workbench,.mi-draft-card,.mi-inspector){background:#fff!important;color:#252b32!important;border:1px solid #c7cdd5!important;box-shadow:none!important;border-radius:16px}
+html body #mmdMemberIntelligence .mi-hero{background:#f3f4f6!important;color:#252b32!important;overflow-wrap:anywhere}
+html body #mmdMemberIntelligence #miSearch::placeholder{color:#505b68!important;-webkit-text-fill-color:#505b68!important;opacity:1!important}
+html body #mmdMemberIntelligence :is(.mi-hero,.mi-panel,.mi-search,.mi-result) :is(h2,h3,small,strong,label,span){-webkit-text-fill-color:currentColor!important}
+html body #mmdMemberIntelligence h1{font-size:clamp(24px,3vw,30px)!important;line-height:1.3!important;letter-spacing:-.02em!important;color:#252b32!important}
+html body #mmdMemberIntelligence :is(h2,h3){font-size:20px!important;line-height:1.5!important;color:#252b32!important}
+html body #mmdMemberIntelligence :is(p,small,span,label,b,strong){color:inherit!important}
+html body #mmdMemberIntelligence :is(p,small,label,.mi-result span,.mi-result small){font-size:14px!important;line-height:1.65!important;letter-spacing:normal!important}
+html body #mmdMemberIntelligence :is(input,select,textarea){font:inherit!important;font-size:16px!important;line-height:1.6!important;background:#fff!important;color:#252b32!important;border:1px solid #8793a2!important;border-radius:10px}
+html body #mmdMemberIntelligence :is(button,.mi-links a,.mi-source-evidence-link){font-size:14px!important;line-height:1.5!important;min-height:44px;border:1px solid #aeb7c2!important;background:#fff!important;color:#303b47!important;box-shadow:none!important}
+html body #mmdMemberIntelligence :is(button:hover,a:hover){border-color:#9a4515!important}
+html body #mmdMemberIntelligence :is(button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible){outline:3px solid #9a4515!important;outline-offset:3px}
+html body #mmdMemberIntelligence :is(#miSearchForm button,.mi-result.is-active,[data-selected="true"],[data-active="true"]){background:#ffdfbd!important;color:#60300d!important;border-color:#b56329!important}
+html body #mmdMemberIntelligence :is(button:disabled,input:disabled,select:disabled,textarea:disabled){opacity:1!important;background:#edf0f3!important;color:#596573!important;border-color:#c7cdd5!important;cursor:not-allowed}
+html body #mmdMemberIntelligence .mi-result{display:block;width:100%;text-align:left;padding:14px;margin-bottom:10px;border-radius:12px}
+html body #mmdMemberIntelligence .mi-result strong{display:block;font-size:17px!important}
+html body #mmdMemberIntelligence .mi-result :is(span,small){display:block;margin-top:4px}
+html body #mmdMemberIntelligence [data-tone="bad"]{border-color:#ba6963!important}
+html body #mmdMemberIntelligence :is(.mi-result-recovery,.mi-draft-state,.mi-recovery-state)[data-tone="bad"]{background:#fbe9e7!important;color:#8f2823!important}
+html body #mmdMemberIntelligence :is(.mi-result-recovery,.mi-draft-state,.mi-recovery-state)[data-tone="ok"]{background:#e9f3eb!important;color:#245d36!important}
+html body #mmdMemberIntelligence #miStatus{border-radius:10px;border-left:4px solid #a46b20;background:#fff2df!important;color:#68410c!important}
+html body #mmdMemberIntelligence #miStatus[data-tone="bad"]{background:#fbe9e7!important;color:#8f2823!important;border-left-color:#ba6963}
+html body #mmdMemberIntelligence #miStatus[data-tone="ok"]{background:#e9f3eb!important;color:#245d36!important;border-left-color:#438557}
+html body #mmdMemberIntelligence .mi-inspector{grid-column:1/-1;margin-top:16px;padding:0 16px}
+html body #mmdMemberIntelligence .mi-inspector>summary{cursor:pointer;padding:16px 0;font-size:16px;font-weight:700}
+html body #mmdMemberIntelligence .mi-inspector>section{border:0!important;margin-top:0!important;padding:0 0 16px!important}
+html body #mmdMemberIntelligence .mi-layers{gap:12px}
+html body #mmdMemberIntelligence :is(.mi-top,.mi-topbar,.mi-hero,.mi-links){min-height:0!important;height:auto!important;margin:0!important;padding:0!important;gap:6px!important}
+html body #mmdMemberIntelligence .mi-links{display:flex!important;flex-wrap:wrap!important}
+html body #mmdMemberIntelligence .mi-links a{display:inline-flex;align-items:center;padding:6px 12px!important}
+html body #mmdMemberIntelligence .mi-hero{margin:10px 0!important}
+html body #mmdMemberIntelligence .mi-hero :is(h1,p){margin:0!important;padding:0!important}
+html body #mmdMemberIntelligence .mi-hero p:first-child:not(:last-child){display:none!important}
+html body #mmdMemberIntelligence .mi-search{padding:12px!important;margin:0 0 12px!important}
+html body #mmdMemberIntelligence #miSearchForm{display:grid!important;grid-template-columns:minmax(0,1fr) auto!important;gap:8px!important;margin:0!important}
+html body #mmdMemberIntelligence #miSearchForm :is(input,button){min-width:0!important;min-height:48px!important;margin:0!important;padding:8px 12px!important}
+html body #mmdMemberIntelligence #miStatus{margin:8px 0 0!important;padding:8px 12px}
+html body #mmdMemberIntelligence .mi-layout{margin-top:0!important;gap:12px!important}
+html body #mmdMemberIntelligence .mi-panel{min-width:0;padding:14px!important}
+html body #mmdMemberIntelligence .mi-panel>h2{margin:0 0 10px!important}
+html body #mmdMemberIntelligence .mi-filter-tools>summary{padding:10px 4px;min-height:44px;cursor:pointer;color:#60300d!important;font-weight:700}
+html body #mmdMemberIntelligence .mi-recovery-queue{padding:10px!important;overflow-wrap:anywhere}
+html body #mmdMemberIntelligence .mi-recovery-head h3{font-size:16px!important;margin:0}
+html body #mmdMemberIntelligence .mi-recovery-state{font-size:12px!important}
+html body #mmdMemberIntelligence .mi-recovery-summary{margin:4px 0}
+html body:has(#mmdMemberIntelligence) #mmdK a{padding:6px 10px!important;box-sizing:border-box;white-space:normal!important}
+/* Keep the original workspace controls in document flow, even when injected late. */
+html body:has(#mmdMemberIntelligence) :is(#mmdK,.mmd-aiops-btn,[data-mmd-owner-mode-pill],.mmd-owner-mode-pill){
+  position:static!important;inset:auto!important;transform:none!important;float:none!important;
+  box-sizing:border-box;max-width:calc(100% - 24px)!important;width:fit-content!important;height:auto!important;
+  margin:10px 12px!important;white-space:normal!important;overflow-wrap:anywhere;flex-wrap:wrap!important
+}
+html body:has(#mmdMemberIntelligence) #mmdK{padding:10px!important;gap:8px!important}
+html body:has(#mmdMemberIntelligence) #mmdK strong{flex-basis:100%}
+html body:has(#mmdMemberIntelligence) :is(#mmdK a,.mmd-aiops-btn){display:inline-flex;align-items:center;min-height:44px!important}
+@media(max-width:767px){
+  html body #mmdMemberIntelligence :is(.mi-top,.mi-topbar){flex-wrap:wrap!important}
+  html body #mmdMemberIntelligence .mi-links a{padding:6px 8px!important}
+  html body #mmdMemberIntelligence .mi-search{padding:10px!important}
+  html body #mmdMemberIntelligence .mi-panel{padding:10px!important}
+}
+@media(max-width:767px){html body #mmdMemberIntelligence #miSearchForm{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:10px}html body #mmdMemberIntelligence #miSearchForm :is(input,button){width:100%!important;min-width:0!important;min-height:48px!important}html body #mmdMemberIntelligence{padding:10px 10px 16px!important}html body #mmdMemberIntelligence .mi-layout,html body #mmdMemberIntelligence .mi-layers{grid-template-columns:1fr!important}html body #mmdMemberIntelligence .mi-draft-meta div,html body #mmdMemberIntelligence .mi-source-evidence-meta{grid-template-columns:1fr!important}html body #mmdMemberIntelligence .mi-recovery-head,html body #mmdMemberIntelligence .mi-draft-head{flex-wrap:wrap}}
+`;
+    document.head.appendChild(style);
+    for(const [id,title] of [["miSourceEvidenceWorkbench","ตรวจหลักฐานและขั้นตอนถัดไป"],["miDraftCard","ร่างคำตอบจาก Kenji · เปอร์ตรวจเอง"]]){
+      const section=byId(id);
+      if(!section||section.closest(".mi-inspector"))continue;
+      const details=document.createElement("details");
+      details.className="mi-inspector";
+      const summary=document.createElement("summary");
+      summary.textContent=title;
+      section.before(details);
+      details.append(summary,section);
+    }
+    const hero=root.querySelector(".mi-hero p:last-child");
+    if(hero)hero.textContent="เลือกลูกค้าเพื่อตรวจสถานะและหลักฐาน";
+  }
+
   document.readyState==="loading"?document.addEventListener("DOMContentLoaded",boot,{once:true}):boot();
 })();
+

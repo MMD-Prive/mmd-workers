@@ -1,0 +1,636 @@
+{
+  "schema": "mmd.liff-2027.production-rc.artifact-regression.v1",
+  "baseline_entry_sha256": "fe74f9c36aaa0c802f993f24eeea3bf2f4692f30ae62229bf675069a9e4e971b",
+  "rc_entry_sha256": "f72f41cd5472aeaca76746d28a4053f16a22fa6fcbfb58a3eb2915d67247035a",
+  "other_modules": [
+    {
+      "path": "admin-worker/src/model-reconfirm-guard.js",
+      "sha256": "5aa37cb34c4f0bfaf1644fe1c9d7086aeaa9ba46454138fd58a017885cf0a558"
+    },
+    {
+      "path": "admin-worker/src/modelSessionContractV1.js",
+      "sha256": "fcca8c5d76e73858ad7d832596b12f7f6dae4f32ee10faf1f3bed7bdd5ff1ee1"
+    },
+    {
+      "path": "events-worker/src/customer-aftercare-v2.js",
+      "sha256": "db212f23c5aa856a63a2e6bf159a0131e06f0899057456d34290f40305f2642d"
+    },
+    {
+      "path": "events-worker/src/owner-aftercare-notification.js",
+      "sha256": "f73c1040e5647db7269638a4ea182f2e9fd5cd133241a6a01b31fdac5b0dcc2d"
+    },
+    {
+      "path": "member-flush-discovery.mjs",
+      "sha256": "cacaacbf5a0e9bd54e38bda92fb0919b75d11dd7f514f302583f49192cf46cf7"
+    },
+    {
+      "path": "member-pages-worker/src/bounded-json.js",
+      "sha256": "3e1303c4fe04c6770704980e88bf303d79bba5ba2ccf21bd2d5eb66345187fa9"
+    },
+    {
+      "path": "member-pages-worker/src/care-back-airtable-read.js",
+      "sha256": "040683c7408513c066994355c3332ab0fff96e1b15620f6e9016c5eba2bac5d8"
+    },
+    {
+      "path": "member-pages-worker/src/care-back-birthday-wish-coordinator.js",
+      "sha256": "6b92f11bb1b662644d1f08a7e1852b92412b8e69292add3b3d2caa64ea72c67b"
+    },
+    {
+      "path": "member-pages-worker/src/care-back-birthday-wish-store.js",
+      "sha256": "f3d88f8f5b0593dbe0dc1eefeeddaab9885dde2345770752cba20ab72bacea4f"
+    },
+    {
+      "path": "member-pages-worker/src/care-back-claim-store.js",
+      "sha256": "17f1a9bbc1fa725d71a8367e5a2f69f9d29f4b0b6ef3f4dae3d9d8c209d47540"
+    },
+    {
+      "path": "member-pages-worker/src/care-back-phase1-recovery.js",
+      "sha256": "b96e6a58ba4450aa7143a5b321eb4bd36f1351f72564afff8f5579ae4cac0ce5"
+    },
+    {
+      "path": "member-pages-worker/src/care-back-renewal-status.js",
+      "sha256": "5a42cc2c7b2d504cd35c52e07963a56421c6ec0b011f8ca973fdbefcbac80b01"
+    },
+    {
+      "path": "member-pages-worker/src/customer-360-serializer.js",
+      "sha256": "e4dfe5946b57f38c9042b00d50060d736c1af1a06ae2eb16f9a7326207c25b3c"
+    },
+    {
+      "path": "member-pages-worker/src/direct-renewal-skin.js",
+      "sha256": "bb65e90729e4a2c97cffe43fdfb7ff8deba57160ab92112fc32fe73e4d57e955"
+    },
+    {
+      "path": "member-pages-worker/src/direct-renewal.js",
+      "sha256": "fdbc78886defb13fa8ee5e75f823d33f7bd55cb2610ec06845e0e68f5e3e9500"
+    },
+    {
+      "path": "member-pages-worker/src/fixed-tier-expiry.js",
+      "sha256": "da39838a605503450a03dcc91a20f0b118cd111469112d4d0c8a6683f7243106"
+    },
+    {
+      "path": "member-pages-worker/src/legacy-member-pages.js",
+      "sha256": "092b5bb2cc9a692bcb802840460525405b8903cd453eb23edd7ccf48652f645c"
+    },
+    {
+      "path": "member-pages-worker/src/liff-gateway-airtable.js",
+      "sha256": "6ff2ab4f2d5239cedd6dd8a4c224710d49747f771b13e8c8f98198900e84127b"
+    },
+    {
+      "path": "member-pages-worker/src/liff-identity-foundation.js",
+      "sha256": "e289ce8ec76f2a93106972ac34b6db792bcbc6b66e73fccf819954cd47cfd713"
+    },
+    {
+      "path": "member-pages-worker/src/liff-payment-binding.js",
+      "sha256": "389c6f92aaa5da29f9931a310b0019561b28f528fb795ff3c349087579508da9"
+    },
+    {
+      "path": "member-pages-worker/src/liff-renewal-card.js",
+      "sha256": "3e8cdbda975b824d32dc980837e477534d0d4e4aa58c8c3816e2f4a285820423"
+    },
+    {
+      "path": "member-pages-worker/src/liff-renewal-eligibility.js",
+      "sha256": "ecd8efc8b1370da85cca1ce5200cf8c4b84967dd3742b672ad5ff7c001d97619"
+    },
+    {
+      "path": "member-pages-worker/src/liff-request-reference.js",
+      "sha256": "30fcfa02007e39ca468f0cc5796857e6ea65675c797117b9b50cbafcd5b862a1"
+    },
+    {
+      "path": "member-pages-worker/src/liff-stable-session-binding.js",
+      "sha256": "ecbe8a6af8c195dd6a34dfd8a21bda8f63e52ca3e2ca9f2cdba230120e8f369f"
+    },
+    {
+      "path": "member-pages-worker/src/liff-start-diagnostics.js",
+      "sha256": "f399413f74597fd2af59f139c383ff83b18e2e2588ed6737e136a539d94b172a"
+    },
+    {
+      "path": "member-pages-worker/src/line-channel-audiences.js",
+      "sha256": "e2bdb7ff7adb4b889e8dd06b03dd0a06b5b6e5a93a4f1582816da7134ab71b59"
+    },
+    {
+      "path": "member-pages-worker/src/line-id-token-verification.js",
+      "sha256": "d02f235f795755ad62ac7f8920b95d94fb2bff8d13701d90a7bffcc2011a2892"
+    },
+    {
+      "path": "member-pages-worker/src/member-app-api-runtime.js",
+      "sha256": "745efd0780a1a5193be2454c6d81d50d1d0a6b22f033e1f0b7cfbd24b1604efb"
+    },
+    {
+      "path": "member-pages-worker/src/member-app-api.js",
+      "sha256": "c59fc57eea9c61e7e5d1b4c23acbac4fa46148833013986090190d8a43d097ba"
+    },
+    {
+      "path": "member-pages-worker/src/member-app-client-history.js",
+      "sha256": "9847ab011fbb3ad8c325217f7a7e9c50fc208ccc5e40600f131851a8f1d67047"
+    },
+    {
+      "path": "member-pages-worker/src/member-app-session-extension.js",
+      "sha256": "046fd8a09f1c21ed6fb38102e5701abefe627f720da9d87b898a07de5932155d"
+    },
+    {
+      "path": "member-pages-worker/src/member-app-session.js",
+      "sha256": "614a65d2fb2a0b2ce595f352cd28e19bae8d217dbef7109cdc90a83058bf5bd3"
+    },
+    {
+      "path": "member-pages-worker/src/member-coupon-presentation.js",
+      "sha256": "452d3ca3eaa7c2300dc68987ecaba48af2886916895dd7b3a64e519c7e8fc3fa"
+    },
+    {
+      "path": "member-pages-worker/src/member-history-preload.js",
+      "sha256": "59cb3c2a40360aa8dd3e9ce166ffd1825f952e524cf324d435f33851f290b368"
+    },
+    {
+      "path": "member-pages-worker/src/member-history-recovery.js",
+      "sha256": "eaa2d07244823017bc375878601a4322665d54111e0526857160a334bb14994d"
+    },
+    {
+      "path": "member-pages-worker/src/mms-customer-history.js",
+      "sha256": "350c55aa62d6a2e1c43b0353729c2a531974a8e67248f058f26f85ed742df54f"
+    },
+    {
+      "path": "member-pages-worker/src/renewal-final-call.js",
+      "sha256": "0792827ef5905ac8af33a45e99dacddc3f23d66729e3574a1bee3b403d331f13"
+    },
+    {
+      "path": "member-pages-worker/src/renewal-offer.js",
+      "sha256": "32808a6f4ce3a9bda5f8a70c3f7db4fd997051c117a47c9289a997ed61088e35"
+    },
+    {
+      "path": "member-pages-worker/src/renewal-session-context.js",
+      "sha256": "fe6e22bf5eb956eec247abc191b6ee8311ac00d67b22ebba9c7f5ad4e619f9c5"
+    },
+    {
+      "path": "member-reads-3522.mjs",
+      "sha256": "f1c654401f3378eff1a6fdb15d9fb47e80cf61497504ef179bc12130840f6000"
+    },
+    {
+      "path": "payments-worker/care-back-premium90-authority.mjs",
+      "sha256": "4b53ab567f9aa7eafd4480252702d9a823c83f1bc50f83ed63ecff9475558322"
+    },
+    {
+      "path": "scripts/care-back-phase2-premium-preview.mjs",
+      "sha256": "d47a3e52c443d1c20bd60b27ed8d5c6395738825dcdcccde55b91fa8afe7fa65"
+    },
+    {
+      "path": "shared/canonical-payment-evidence.mjs",
+      "sha256": "d5b3377501bfc5fabec5c55230ec6efaa2dc85c2009cc36ff1ebb7515def1526"
+    },
+    {
+      "path": "shared/care-back-payment-evidence.mjs",
+      "sha256": "785ca177d20716e129c21a257708d4ba854577f579b2cb812664b1ccb647923f"
+    },
+    {
+      "path": "shared/care-back-renewal-source.mjs",
+      "sha256": "d8c73776b42265191010552c2b062fab21ee8524d5da8c2cfb85732e3f816831"
+    },
+    {
+      "path": "shared/member-worlds.mjs",
+      "sha256": "b1716f69f45dec5c3b521b292d61c20897fb3aaa05398d2ebd9348f1a762f425"
+    },
+    {
+      "path": "shared/membership-promotion-policy.mjs",
+      "sha256": "9faad45c9e5074dd8496bbe473f2972d197a43edaa2042325b1c728f23affb63"
+    },
+    {
+      "path": "shared/membership-welcome-copy.mjs",
+      "sha256": "941fd3bbbecbfd4fcc15090c3a19475be42faf0a0c25a4c37392857e1672a085"
+    },
+    {
+      "path": "shared/mmd-shop-fulfillment.mjs",
+      "sha256": "8fcd46f4cb562511264a1fa755005aa10ae351243074309d38cd7bd3bbbb8825"
+    },
+    {
+      "path": "shared/mmd-shop-stock-reservation.mjs",
+      "sha256": "5b5463cc7ecac9dc5d91fafcc2c1c5f040723c71d07a2c9ad6043e71a223d211"
+    },
+    {
+      "path": "shared/model-meeting-details.mjs",
+      "sha256": "691a688defe300ec8b32c9b0617414c335b84fd8556633e5f281b760ce5f760f"
+    },
+    {
+      "path": "shared/model-travel-eta.mjs",
+      "sha256": "e9898df66be185efe263d567d0fc3451820cd776a67f5d2bebbc66350e2a78e3"
+    },
+    {
+      "path": "shared/model-travel-lifecycle.mjs",
+      "sha256": "64ff06f2685410cdb28fb53a3bd00b862b497d8d3c7b0391e3b84d89a217d94c"
+    },
+    {
+      "path": "shared/model-travel-store.mjs",
+      "sha256": "430781af785561b5788ed95e44875f9f6ef35e3dfb9b1b43f448cd893f227603"
+    },
+    {
+      "path": "shared/my-mmd-fast-trust-source.mjs",
+      "sha256": "46c7eeec32f0b629150bf69819d2d50f6f188d90fa053f3ffbd60508c1442608"
+    },
+    {
+      "path": "shared/original-booking-evidence.mjs",
+      "sha256": "5d1ef43046531dd584cf2efeb96fe2f8443d6faa9e9738f26de182cae26e83c1"
+    },
+    {
+      "path": "shared/payment-notification-outbox.mjs",
+      "sha256": "c2b04bc194f95f8be35cad47f8e73194d7fe76fac01f9d7be7bfff8177e43a0a"
+    },
+    {
+      "path": "shared/public-session-extension-v1.mjs",
+      "sha256": "0838f5017eaf7b9cfb758cbe1047c6dc783adb298811015af495222bbab8942a"
+    },
+    {
+      "path": "shared/renewal-final-call.mjs",
+      "sha256": "5545c4748b1c345ab4b4fabc973e87ca3d29b3242d43149ab1a1bcd5923fab4b"
+    },
+    {
+      "path": "shared/session-completion.mjs",
+      "sha256": "6861ab084810578c80d3a4b9985ddd2f6cbdc49243e4207d7704dabf4b38e0cf"
+    },
+    {
+      "path": "shared/sigil-2027.mjs",
+      "sha256": "2ad8cec9474a0189bb318b5495f78b3dfa71a5e3b29a765f2b7765554e8766c6"
+    },
+    {
+      "path": "shared/sigil-aftercare-page.mjs",
+      "sha256": "2535299098c7965bea884d227140341d789062db0554ef2a4d77901cc686a263"
+    },
+    {
+      "path": "shared/sigil-aftercare.mjs",
+      "sha256": "4527030aae1483ac48484db02ca77ddc857242893bfe94ccd366c4ef717f952d"
+    },
+    {
+      "path": "shared/telegram-delivery-once.mjs",
+      "sha256": "b638aeb7cee17fec93974637c33a18e80685d6d605ce3c0d06b09115a51ee48d"
+    }
+  ],
+  "compared": [
+    {
+      "method": "GET",
+      "path": "/member/liff",
+      "baseline_status": 200,
+      "rc_status": 200,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/member/liff?intent=signup&view=signup",
+      "baseline_status": 200,
+      "rc_status": 200,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/member/liff?intent=signup",
+      "baseline_status": 200,
+      "rc_status": 200,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/member/liff?intent=renew",
+      "baseline_status": 200,
+      "rc_status": 200,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/member/liff?intent=status&view=overview",
+      "baseline_status": 200,
+      "rc_status": 200,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/member/liff?intent=status",
+      "baseline_status": 200,
+      "rc_status": 200,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/member/liff?view=signup22",
+      "baseline_status": 200,
+      "rc_status": 200,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/member/liff?intent=renew&view=package",
+      "baseline_status": 200,
+      "rc_status": 200,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/member/liff?intent=status&view=signup22",
+      "baseline_status": 200,
+      "rc_status": 200,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "HEAD",
+      "path": "/member/liff?intent=signup&view=signup",
+      "baseline_status": 200,
+      "rc_status": 200,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "POST",
+      "path": "/member/liff?intent=signup&view=signup22",
+      "baseline_status": 403,
+      "rc_status": 403,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/member/liff?liff.state=%3Fintent%3Dsignup%26view%3Dsignup",
+      "baseline_status": 200,
+      "rc_status": 200,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/member/api/liff/public-membership/catalog",
+      "baseline_status": 200,
+      "rc_status": 200,
+      "baseline_deterministic": true,
+      "identical": false
+    },
+    {
+      "method": "POST",
+      "path": "/member/api/liff/start",
+      "baseline_status": 403,
+      "rc_status": 403,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "POST",
+      "path": "/member/api/liff/package",
+      "baseline_status": 403,
+      "rc_status": 403,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "POST",
+      "path": "/member/api/liff/payment-intent",
+      "baseline_status": 403,
+      "rc_status": 403,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/member/api/liff/profile",
+      "baseline_status": 503,
+      "rc_status": 503,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/member/api/liff/renewal/offer",
+      "baseline_status": 404,
+      "rc_status": 404,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "POST",
+      "path": "/member/api/liff/renewal/purchase",
+      "baseline_status": 404,
+      "rc_status": 404,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/member/api/liff/status",
+      "baseline_status": 503,
+      "rc_status": 503,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/member/api/liff/private-membership",
+      "baseline_status": 404,
+      "rc_status": 404,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/member/api/liff/welcome-context",
+      "baseline_status": 200,
+      "rc_status": 200,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/member/app/session/current",
+      "baseline_status": 401,
+      "rc_status": 401,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/api/member/app/membership",
+      "baseline_status": 503,
+      "rc_status": 503,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/member/payments",
+      "baseline_status": 404,
+      "rc_status": 404,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/member/points",
+      "baseline_status": 404,
+      "rc_status": 404,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/member",
+      "baseline_status": 404,
+      "rc_status": 404,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/",
+      "baseline_status": 404,
+      "rc_status": 404,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/member/renew",
+      "baseline_status": 404,
+      "rc_status": 404,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/sigil/pay?t=x",
+      "baseline_status": 404,
+      "rc_status": 404,
+      "baseline_deterministic": true,
+      "identical": true
+    },
+    {
+      "method": "GET",
+      "path": "/pay/checkout?t=x",
+      "baseline_status": 404,
+      "rc_status": 404,
+      "baseline_deterministic": true,
+      "identical": true
+    }
+  ],
+  "rc_only": [
+    {
+      "method": "GET",
+      "path": "/member/liff?intent=signup&view=signup22",
+      "status": 200,
+      "type": "text/html; charset=utf-8",
+      "csp": "present",
+      "cache": "no-store, private",
+      "bytes": 1367581,
+      "body_sha256": "66db10a3cd9f95eedadf4e000ad9ac72f2b405596baf384182dbd08e63e7c0ac",
+      "normalized_sha256": "83d9c6a4729bad91631bfead780ae0a14cca402889033aec4f89fab97ed7c6db"
+    },
+    {
+      "method": "GET",
+      "path": "/member/liff?liff.state=%3Fintent%3Dsignup%26view%3Dsignup22",
+      "status": 200,
+      "type": "text/html; charset=utf-8",
+      "csp": "present",
+      "cache": "no-store, private",
+      "bytes": 1367581,
+      "body_sha256": "b2c12219fbe4fe2b9a2d7992f6581be7ca24f2ca879793fbb210725da8fd2891",
+      "normalized_sha256": "83d9c6a4729bad91631bfead780ae0a14cca402889033aec4f89fab97ed7c6db"
+    },
+    {
+      "method": "HEAD",
+      "path": "/member/liff?intent=signup&view=signup22",
+      "status": 200,
+      "type": "text/html; charset=utf-8",
+      "csp": "present",
+      "cache": "no-store, no-cache, must-revalidate, max-age=0",
+      "bytes": 0,
+      "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "normalized_sha256": "eb0c960eff5cf6aee7cf208145cb900fe51bbf25866070dbd11bc23e075384fa"
+    },
+    {
+      "method": "GET",
+      "path": "/member/liff?signup22_asset=style.css",
+      "status": 200,
+      "type": "text/html; charset=utf-8",
+      "csp": "present",
+      "cache": "no-store, private",
+      "bytes": 1386097,
+      "body_sha256": "f79a27ae489a743a603b9a5a021eeda3cd1bb41431fbf1c0e0c5432d9a4932da",
+      "normalized_sha256": "2c93073b2b9d042bd656bb8dde2c9aeb644cd4771fa90951554e149b03823b72"
+    },
+    {
+      "method": "GET",
+      "path": "/member/liff?signup22_asset=assets%2Fhero%2Fpublic-welcome.webp",
+      "status": 200,
+      "type": "text/html; charset=utf-8",
+      "csp": "present",
+      "cache": "no-store, private",
+      "bytes": 1386097,
+      "body_sha256": "c2cbbff65296cded75cf8aabdbae84ac8504a4d62a3cbc1533a48070ef050f1a",
+      "normalized_sha256": "2c93073b2b9d042bd656bb8dde2c9aeb644cd4771fa90951554e149b03823b72"
+    },
+    {
+      "method": "GET",
+      "path": "/member/liff?signup22_asset=nope",
+      "status": 200,
+      "type": "text/html; charset=utf-8",
+      "csp": "present",
+      "cache": "no-store, private",
+      "bytes": 1386097,
+      "body_sha256": "41bede1adecfe10d539b07e0b103fa57b42e9899be59e1ee401b02a49c586a78",
+      "normalized_sha256": "2c93073b2b9d042bd656bb8dde2c9aeb644cd4771fa90951554e149b03823b72"
+    },
+    {
+      "method": "GET",
+      "path": "/member/liff?intent=renew&view=renew22",
+      "status": 200,
+      "type": "text/html; charset=utf-8",
+      "csp": "present",
+      "cache": "no-store, private",
+      "bytes": 1386095,
+      "body_sha256": "935dc6b3a18854cda397de1e862de90b41aba3d840d620404e6ebb6b3b0e63a5",
+      "normalized_sha256": "c08f765e6fb58a269ee19580958cddf4800b3277bf3f680558cb0565a146574e"
+    },
+    {
+      "method": "GET",
+      "path": "/member/liff?intent=status&view=status22",
+      "status": 200,
+      "type": "text/html; charset=utf-8",
+      "csp": "present",
+      "cache": "no-store, private",
+      "bytes": 1386096,
+      "body_sha256": "07bc2ee9fa0b749b7794c009982cbbe222ecadf79fae6d7e30b6348f23d2fbfa",
+      "normalized_sha256": "378f03581660a92f2cc13019715ace1deea156c2646fcf6e80b9ad3f2bf92260"
+    },
+    {
+      "method": "GET",
+      "path": "/member/api/liff/private-membership/catalog",
+      "status": 404,
+      "type": "application/json; charset=utf-8",
+      "csp": "absent",
+      "cache": "no-store, no-cache, must-revalidate, max-age=0",
+      "bytes": 93,
+      "body_sha256": "22595cf7aefa5877d6363587977fa4f2d61aa3b02177db86ce8392149dd1a4bc",
+      "normalized_sha256": "a7ef9a6b5505ad77e6a5dd41680d829f6e98867c578fe531e039ac708aa93544"
+    },
+    {
+      "method": "POST",
+      "path": "/member/api/liff/private-membership/catalog",
+      "status": 404,
+      "type": "application/json; charset=utf-8",
+      "csp": "absent",
+      "cache": "no-store, no-cache, must-revalidate, max-age=0",
+      "bytes": 93,
+      "body_sha256": "22595cf7aefa5877d6363587977fa4f2d61aa3b02177db86ce8392149dd1a4bc",
+      "normalized_sha256": "a7ef9a6b5505ad77e6a5dd41680d829f6e98867c578fe531e039ac708aa93544"
+    }
+  ],
+  "outbound_hosts": {
+    "baseline": [],
+    "rc": []
+  },
+  "summary": {
+    "routes_compared": 31,
+    "identical": 30,
+    "differing": [
+      "GET /member/api/liff/public-membership/catalog"
+    ]
+  }
+}

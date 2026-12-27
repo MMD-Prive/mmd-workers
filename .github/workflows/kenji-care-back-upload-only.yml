@@ -1,0 +1,131 @@
+name: 'Kenji CARE BACK Dec 13 upload-only (69b204e3)'
+on:
+  pull_request:
+    paths:
+      - 'scripts/kenji-care-back-upload*'
+      - '.github/workflows/kenji-care-back-upload-only.yml'
+  workflow_dispatch:
+    inputs:
+      production_approved:
+        type: boolean
+        required: true
+        default: false
+      approval_ref:
+        type: string
+        required: true
+      approved_sha:
+        description: Exact main tooling SHA approved for the selected Worker
+        type: string
+        required: true
+      candidate_version:
+        description: 'check-candidate only: the uploaded version id to re-check (read-only)'
+        type: string
+        required: false
+        default: ''
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ${{ github.event_name == 'workflow_dispatch' && 'deploy-member-dashboard-chat-worker-production' || format('kenji-care-back-upload-contracts-{0}', github.ref) }}
+  cancel-in-progress: false
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Offline artifact and Owner boundary contracts
+        run: node --test scripts/kenji-care-back-upload.test.mjs
+  production-approval:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'mmdprive' && github.run_attempt == 1 && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha
+    needs: [contracts]
+    uses: ./.github/workflows/admin-production-approval.yml
+    with:
+      approval_ref: ${{ inputs.approval_ref }}
+      approved_sha: ${{ inputs.approved_sha }}
+  reviewed-operation:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'mmdprive' && github.run_attempt == 1 && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha
+    needs: [contracts, production-approval]
+    environment: mmd-production-mutation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Upload selected Worker version and verify readback without changing traffic
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRODUCTION_APPROVED: ${{ inputs.production_approved }}
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          AIRTABLE_API_KEY: ${{ secrets.AIRTABLE_API_KEY }}
+        run: node scripts/kenji-care-back-upload.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kenji-care-back-upload-only-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/kenji-care-back-upload-receipt.json
+          if-no-files-found: ignore
+          retention-days: 90
+  prepare-pins:
+    # Read-only dry run of every upload check on the active 69b204e3. Read token only; no upload or traffic change.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'mmdprive' && inputs.production_approved == false && inputs.approval_ref == 'prepare'
+    needs: [contracts]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Dry run every upload check against the active 69b204e3 (read-only)
+        env:
+          CARE_BACK_OPERATION: prepare
+          CF_READ_TOKEN: ${{ secrets.MMD_CLOUDFLARE_WORKERS_READ_TOKEN }}
+        run: node scripts/kenji-care-back-upload.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kenji-care-back-prepare-${{ github.run_id }}
+          path: ${{ runner.temp }}/kenji-care-back-prepare.json
+          retention-days: 7
+          if-no-files-found: error
+  check-candidate:
+    # Read-only: re-runs every post-upload check on an uploaded candidate. Read token only; no upload or traffic change.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'mmdprive' && inputs.production_approved == false && inputs.approval_ref == 'check-candidate'
+    needs: [contracts]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Re-check the uploaded candidate against 69b204e3 (read-only)
+        env:
+          CARE_BACK_OPERATION: check-candidate
+          CANDIDATE_VERSION: ${{ inputs.candidate_version }}
+          CF_READ_TOKEN: ${{ secrets.MMD_CLOUDFLARE_WORKERS_READ_TOKEN }}
+        run: node scripts/kenji-care-back-upload.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kenji-care-back-check-${{ github.run_id }}
+          path: ${{ runner.temp }}/kenji-care-back-check.json
+          retention-days: 7
+          if-no-files-found: ignore
