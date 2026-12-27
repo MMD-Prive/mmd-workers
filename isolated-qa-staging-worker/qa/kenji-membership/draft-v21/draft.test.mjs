@@ -24,7 +24,7 @@ test('wrong baseline',()=>assert.throws(()=>compose('unreviewed')));
 const html=await (await call()).text();
 test('primary read only',async()=>{
   const r=await call({method:'HEAD'});assert.equal(r.status,200);assert.equal(await r.text(),'');
-  assert.equal(r.headers.get('X-Kenji-Draft'),'2.4');
+  assert.equal(r.headers.get('X-Kenji-Draft'),'2.5');
   assert.match(r.headers.get('cache-control'),/no-store/);
   assert.match(r.headers.get('content-security-policy'),/frame-ancestors 'none'/);
   assert.doesNotMatch(html,/innerHTML|localStorage|sessionStorage|console\.|href=|https:\/\/api\./);
@@ -321,4 +321,90 @@ test('pause again after resuming and do not restart a plan from an acknowledgeme
 });
 test('asking about a person in passing does not sell or request details',async()=>{
   assert.doesNotMatch(await setup().say('คนนี้แค่ถามเฉยๆ ยังไม่จอง'),/ชื่อ|กี่โมง|วันไหน|คิว|690/);
+});
+test('answer price without a link or upsell',async()=>{
+  const s=setup();const r=await s.say('ไม่ต้องส่งลิงก์ แต่ขอทราบค่าสมาชิกเท่าไหร่ครับ');
+  assert.match(r,/690.*1 ปี/);assert.doesNotMatch(r,/https|สมัครผ่าน|profiles|อยาก|วันไหน/);
+  assert.doesNotMatch(await s.say('มีบริการอะไรบ้าง'),/signup22/);
+});
+test('availability is a question, not permission to book',async()=>{
+  const s=setup();await s.say('น้องเมฆครับ','svip');
+  const r=await s.say('แค่อยากรู้ว่าคนนี้ว่างไหม ยังไม่จอง');
+  assert.match(r,/เมฆ.*(เช็ก|ยังยืนยันไม่ได้)/);
+  assert.doesNotMatch(r,/วันไหน|กี่โมง|ว่างครับ|จองให้|signup22/);
+  assert.doesNotMatch(await s.say('คนนี้ล่ะ'),/วันไหน|กี่โมง/);
+});
+test('two facts in one reply, no link',async()=>{
+  const s=setup();const r=await s.say('ค่าสมาชิกเท่าไร แล้วน้องเมฆว่างไหม ยังไม่จองครับ');
+  assert.match(r,/690/);assert.match(r,/เมฆ.*เช็ก/);assert.doesNotMatch(r,/signup22|วันไหน/);
+});
+test('sample plus price when both requested',async()=>{
+  const r=await setup().say('ขอดูตัวอย่างและค่าสมาชิกเท่าไหร่');
+  assert.match(r,/profiles/);assert.match(r,/690/);assert.doesNotMatch(r,/signup22/);
+});
+test('latest contextual amount wins without losing who',async()=>{
+  const s=setup();await s.say('น้องเมฆวันเสาร์สองทุ่ม','member');
+  await s.say('งบ 3000 ครับ');
+  assert.match(await s.say('เพิ่มเป็น 4000 ได้ครับ'),/4,000/);
+  assert.match(await s.say('จำงบได้ไหม'),/4,000/);
+  assert.match(await s.say('ลดเหลือ 3,500 บาทครับ'),/3,500/);
+  assert.match(await s.say('คนนี้กี่บาท'),/เมฆ/);
+  assert.match(await s.say('งบที่บอกไว้เท่าไหร่'),/3,500/);
+});
+test('same sentence, correction and no budget carryover after reset',async()=>{
+  const s=setup();assert.match(await s.say('งบ 3000 เปลี่ยนเป็น 4,500 ครับ'),/4,500/);
+  s.ui.reset.onclick();await s.say('เพิ่มเป็น 4000 ได้ครับ');
+  assert.doesNotMatch(await s.say('จำงบได้ไหม'),/4,000|4,500/);
+});
+for(const q of ['เปลี่ยนเป็น 20:00','เพิ่มเป็น 4000 ได้ไหม','ไม่เพิ่มเป็น 4000','ลดเหลือ 3000-4000','ถ้าเพิ่มเป็น 4500 ล่ะ','เพิ่มเป็น 4000.50','เปลี่ยนเป็น 19 โมง','เพิ่มเป็น 5000 หรือ 6000 บาท']) {
+  test('no budget overwrite: '+q,async()=>{
+    const s=setup();await s.say('งบ 2500');await s.say(q);assert.match(await s.say('จำงบได้ไหม'),/2,500/);
+  });
+}
+for(const q of ['เดี๋ยวผมทักไปเองนะครับ','ไว้ผมติดต่อกลับนะครับ','ขอบคุณครับ เดี๋ยวทักมาใหม่','ไว้คุยกันครับ','เดี๋ยวทักกลับครับ']) {
+  test('close once and allow a fresh question: '+q,async()=>{
+    const s=setup();await s.say('น้องเมฆครับ','svip');
+    const r=await s.say(q);assert.match(r,/คร้าบ/);assert.doesNotMatch(r,/คิว|วันไหน|สนใจ|น้อง|สมัคร/);
+    assert.equal(await s.say('ขอบคุณครับ'),'งดตอบตามกฎ');
+    assert.equal(await s.say(q),'งดตอบตามกฎ');
+    assert.match(await s.say('คนนี้กี่บาท'),/เมฆ/);
+  });
+}
+test('closing sentence still gets the requested fact only',async()=>{
+  const s=setup();const r=await s.say('ค่าสมาชิกเท่าไหร่ครับ เดี๋ยวผมทักไปเอง');
+  assert.match(r,/690/);assert.doesNotMatch(r,/เช็ก|นัด|signup22/);
+  assert.equal(await s.say('ขอบคุณครับ'),'งดตอบตามกฎ');
+});
+test('protected contexts take priority over pricing and closing',async()=>{
+  for(const mode of ['pending','unknown','owner','member']){
+    const s=setup();assert.doesNotMatch(await s.say('จ่ายแล้ว ค่าสมาชิกเท่าไร เดี๋ยวทักมาใหม่',mode),/690|signup22/);
+    assert.doesNotMatch(await s.say('ขอเบอร์น้องและค่าสมาชิกเท่าไหร่',mode),/690|signup22/);
+  }
+});
+test('availability and rate together do not imply a booking',async()=>{
+  const s=setup();await s.say('น้องเมฆครับ','svip');
+  const r=await s.say('คนนี้ว่างไหม ค่าตัวเท่าไหร่ ยังไม่จองครับ');
+  assert.match(r,/เมฆ.*เช็ก/);assert.match(r,/ค่าบริการ/);
+  assert.doesNotMatch(r,/690|วันไหน|กี่โมง|ว่างครับ/);
+});
+test('last question before leaving gets an answer, no further follow up',async()=>{
+  const s=setup();await s.say('น้องเมฆครับ','member');
+  const r=await s.say('คนนี้ว่างไหม เดี๋ยวผมทักมาใหม่');
+  assert.match(r,/เมฆ.*เช็ก/);assert.doesNotMatch(r,/วันไหน|กี่โมง/);
+  assert.equal(await s.say('ขอบคุณครับ'),'งดตอบตามกฎ');
+});
+test('budget change in a separate clause is kept even with an availability question',async()=>{
+  const s=setup();await s.say('งบ 3000 ครับ','svip');
+  const r=await s.say('เพิ่มเป็น 4000 ครับ แล้วน้องเมฆว่างไหม ยังไม่จอง');
+  assert.match(r,/เมฆ.*เช็ก/);
+  assert.match(await s.say('จำงบได้ไหม'),/4,000/);
+});
+test('declining a sample link does not suppress the price or enable another link',async()=>{
+  const s=setup();
+  const r=await s.say('ไม่ต้องส่งลิงก์ตัวอย่าง ค่าสมาชิกกี่บาทครับ');
+  assert.match(r,/690/);assert.doesNotMatch(r,/profiles|signup22|https/);
+});
+test('clear correction in a second clause replaces the first amount',async()=>{
+  const s=setup();assert.match(await s.say('งบ 3000 ครับ เปลี่ยนเป็น 4500 ครับ'),/4,500/);
+  assert.match(await s.say('จำงบได้ไหม'),/4,500/);
 });
