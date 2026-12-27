@@ -24,7 +24,7 @@ test('wrong baseline',()=>assert.throws(()=>compose('unreviewed')));
 const html=await (await call()).text();
 test('primary read only',async()=>{
   const r=await call({method:'HEAD'});assert.equal(r.status,200);assert.equal(await r.text(),'');
-  assert.equal(r.headers.get('X-Kenji-Draft'),'2.2');
+  assert.equal(r.headers.get('X-Kenji-Draft'),'2.3');
   assert.match(r.headers.get('cache-control'),/no-store/);
   assert.match(r.headers.get('content-security-policy'),/frame-ancestors 'none'/);
   assert.doesNotMatch(html,/innerHTML|localStorage|sessionStorage|console\.|href=|https:\/\/api\./);
@@ -56,11 +56,11 @@ for(const [input,match,mode='new'] of [
 test('continuity, single CTA, same person',async()=>{
   const {say,ui}=setup();
   assert.match(await say('ขอดูตัวอย่าง'),/profiles/);ui.days.onclick();
-  assert.match(await say('คนนี้ครับ ทานข้าววันเสาร์'),/signup22/);ui.days.onclick();
+  assert.match(await say('น้องเมฆครับ ทานข้าววันเสาร์'),/signup22/);ui.days.onclick();
   assert.doesNotMatch(await say('690 ใช่ไหม'),/signup22/);ui.days.onclick();
   ui.advance.onclick();assert.match(await say('สมัครแล้ว'),/กี่โมง/);
   assert.match(await say('สองทุ่ม'),/ยังไม่ได้ยืนยัน/);
-  assert.match(await say('สมัครแล้ว','member'),/เสาร์.*สองทุ่ม/);
+  assert.doesNotMatch(await say('สมัครแล้ว','member'),/เสาร์.*สองทุ่ม|กี่โมง/);
 });
 test('no repeat unless requested',async()=>{const {say}=setup();await say('สมัคร');assert.doesNotMatch(await say('สมัคร'),/signup22/);assert.match(await say('กดตรงไหน'),/signup22/)});
 test('expired session clears history',async()=>{const s=setup();await s.say('สมัคร');s.expire();assert.match(await s.say('สมัคร'),/ตรวจสิทธิ์/);assert.equal(s.messages.length,1)});
@@ -128,8 +128,8 @@ test('simulated member remembers preference and budget, reset drops both',async(
   const s=setup();
   assert.match(await s.say('ผมชื่อปอนด์ครับ','svip'),/คุณปอนด์ /);
   assert.match(await s.say('ชอบน้องคุยเก่งครับ'),/คร้าบบบ คุณปอนด์.*คุยเก่ง.*ไปไหน/);
-  assert.match(await s.say('งบ 3,000 ครับ'),/คุยเก่ง.*3,000/);
-  assert.match(await s.say('ทานข้าวครับ','member'),/คุณปอนด์.*คุยเก่ง.*3,000.*วัน/);
+  assert.match(await s.say('งบ 3,000 ครับ'),/3,000/);
+  assert.match(await s.say('ทานข้าวครับ','member'),/คุณปอนด์.*วัน/);
   assert.ok(s.messages.some(x=>x.textContent==='ผมชื่อปอนด์ครับ'));
   s.ui.reset.onclick();assert.equal(s.messages.length,0);
   assert.doesNotMatch(await s.say('หวัดดีคับ'),/ปอนด์|คุยเก่ง|3,000/);
@@ -154,7 +154,7 @@ test('distinct greetings, stop and resume only on explicit request',async()=>{
   assert.equal(new Set(replies).size,3);
   await s.say('ขอคิดก่อน');
   assert.doesNotMatch(await s.say('มีบริการอะไรบ้าง'),/signup22/);
-  assert.match(await s.say('ขอลิงก์'),/signup22/);
+  assert.match(await s.say('ขอลิงก์สมัคร'),/signup22/);
 });
 test('no upsell for member rates and no nickname guessing',async()=>{
   const s=setup();
@@ -172,4 +172,75 @@ test('newest outing replaces old plan without re-asking the place',async()=>{
 test('public activity starts one offer only',async()=>{
   const s=setup();assert.match(await s.say('อยากไปเดินเล่น'),/เดินเล่น.*690.*\n.*signup22/);
   assert.doesNotMatch(await s.say('ไปเที่ยวแทน'),/signup22/);
+});
+for(const line of ['ไม่อยากสมัครครับ','ไม่สมัคร','ยังไม่เอาครับ','ยังไม่คิดจะสมัคร','ไม่สะดวกสมัคร','ไม่ต้องส่งลิงก์สมัคร','ไม่สนใจแพ็กเกจ','ขอผ่านก่อน','ไว้วันหลัง','ไม่พร้อมจ่าย','ขอดูเฉย ๆ','หยุดขายได้แล้ว','ไม่เอา 690','ไม่ขอสมัครตอนนี้','ขอเวลาตัดสินใจ']) {
+  test('decline: '+line,async()=>{
+    const s=setup();
+    const first=await s.say(line);
+    assert.doesNotMatch(first,/690|สมัครผ่าน|signup22|อยากชวน|คนไหน|สนใจเรื่องไหน/);
+    s.ui.days.onclick();
+    for(const q of ['มีบริการอะไรบ้าง','ไปทานข้าว','ขอลิงก์','กดตรงไหน','อยากลอง']) {
+      assert.doesNotMatch(await s.say(q),/690|signup22|เลือก Public/);
+    }
+    assert.match(await s.say('เปลี่ยนใจแล้ว ขอลิงก์สมัครครับ'),/signup22/);
+  });
+}
+test('decline plus request for public examples only',async()=>{
+  const s=setup();const r=await s.say('ยังไม่สมัคร ขอดูตัวอย่างได้ไหม');
+  assert.match(r,/profiles/);assert.doesNotMatch(r,/690|signup22/);
+  assert.doesNotMatch(await s.say('มีบริการอะไรบ้าง'),/signup22/);
+});
+test('this person stays the last named model; price is not a booking recap',async()=>{
+  const s=setup();await s.say('น้องเมฆวันเสาร์สองทุ่ม','svip');
+  const r=await s.say('คนนี้ว่างไหม');
+  assert.match(r,/เมฆ/);assert.doesNotMatch(r,/การ์ด|สองทุ่ม|กี่โมง|คนไหน/);
+  assert.doesNotMatch(await s.say('แล้วค่าตัวเท่าไหร่'),/690|การ์ด|สองทุ่ม|วันเสาร์/);
+  await s.say('เปลี่ยนเป็นน้องบีครับ');
+  assert.match(await s.say('คนนี้ล่ะ'),/น้องบี/);
+});
+test('no guessed card, even after a public samples link',async()=>{
+  const s=setup();await s.say('ขอดูตัวอย่าง');
+  const r=await s.say('คนนี้ว่างไหม');
+  assert.match(r,/ชื่อ|การ์ด/);assert.doesNotMatch(r,/ในการ์ดนี้|signup22/);
+});
+test('rejected person is not the next referent',async()=>{
+  const s=setup();await s.say('น้องเมฆครับ','member');
+  await s.say('ไม่เอาคนนี้แล้ว');
+  assert.doesNotMatch(await s.say('คนนี้ล่ะ'),/เมฆ|ในการ์ดนี้/);
+});
+test('do not choose between candidates',async()=>{
+  const s=setup();await s.say('น้องเมฆหรือน้องบี','member');
+  assert.match(await s.say('คนนี้ครับ'),/ชื่อ|การ์ด/);
+});
+test('do not repeat the same question after budget or time',async()=>{
+  const s=setup();await s.say('ชอบคนคุยเก่งครับ','svip');
+  assert.doesNotMatch(await s.say('งบ 3000 ครับ'),/คุยเก่ง|ไปไหน/);
+  await s.say('ทานข้าวครับ');await s.say('วันเสาร์ครับ');
+  assert.doesNotMatch(await s.say('สองทุ่มครับ'),/คนไหน|วันเสาร์|งบ|คุยเก่ง/);
+});
+test('no eligibility inferred from an application issue',async()=>{
+  const s=setup();assert.doesNotMatch(await s.say('สมัครไม่ได้ครับ'),/690|signup22/);
+  assert.doesNotMatch(await s.say('ยังไม่ได้สมัครครับ'),/690|signup22/);
+});
+test('protected modes never resume a sale',async()=>{
+  for(const mode of ['member','svip','pending','unknown','owner']){
+    const s=setup();await s.say('ไม่อยากสมัคร',mode);
+    assert.doesNotMatch(await s.say('ขอลิงก์สมัครเลย'),/signup22/);
+  }
+});
+test('eligibility question is answered without an offer',async()=>{
+  const s=setup();const r=await s.say('ไม่ต้องสมัครใช่ไหม');
+  assert.match(r,/ตัวอย่าง.*ยืนยันสมาชิก/);assert.doesNotMatch(r,/690|signup22/);
+});
+test('do not send a sample link after a no-link request',async()=>{
+  assert.doesNotMatch(await setup().say('ไม่ต้องส่งตัวอย่างครับ'),/profiles|signup22/);
+});
+test('price follow-up remembers the selected person and never guesses',async()=>{
+  const s=setup();await s.say('น้องเมฆครับ','member');
+  const r=await s.say('คนนี้กี่บาท');
+  assert.match(r,/ค่าบริการของน้องเมฆ/);assert.doesNotMatch(r,/\d|วันไหน|การ์ด/);
+});
+test('only one signup pitch until an explicit request',async()=>{
+  const s=setup();await s.say('มีบริการอะไรบ้าง');
+  assert.doesNotMatch(await s.say('สมัคร'),/690|signup22/);
 });
