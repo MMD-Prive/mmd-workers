@@ -89,7 +89,7 @@ export async function resolveCanonicalRenewalOffer(env = {}, session = {}, now =
   const timing = privateRenewalTiming(session?.member_profile?.membership_expires_at, now);
   if (!timing?.expiry_known) return {status:"review_required",reason:"canonical_expiry_required"};
   // Owner decision 2026-10-27: active advance / expired within 90 days only.
-  if (!privateRenewalPriceEligible(timing)) return {status:"review_required",reason:"renewal_expired_over_90_days_review_required"};
+  if (!privateRenewalPriceEligible(timing)) return {status:"review_required",classification:"new_signup",reason:"renewal_expired_over_90_days_review_required"};
   const term = {membership_years:PACKAGE_POLICY[packageCode].years, membership_start_at:timing.start_at};
 
   const lineUserId = canonicalLineId(session?.line_user_id);

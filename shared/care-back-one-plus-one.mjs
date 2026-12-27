@@ -1,4 +1,4 @@
-// Premium 1+1 conditions announced by the owner: the member joined before 30 Sep 2026 and has
+// Historical rule before the 27 Dec poster revision: joined before 30 Sep 2026 and has
 // not had 1+1 before. The bonus is withheld only when the records prove a condition is not met;
 // missing records change nothing. Announced for Phase 2, so earlier payments keep their terms.
 
@@ -18,10 +18,21 @@ const isRenewal = f => text(f.source) === "renewal" || /from_current_expiry/.tes
   || /action=renewal|web renewal/i.test(text(f.notes));
 const isSignup = f => /action=signup/.test(text(f.notes));
 
+// Apply the revised terms by Bangkok payment date, never by replay time.
+export const POSTER_FROM_MS = Date.parse("2026-12-27T00:00:00+07:00");
+const priorCareBack = f => hadOnePlusOne(f)
+  || (/care[_-]back/i.test(text(f.campaign_code)) && !!f.benefit_applied_at)
+  || /care_back_(?:private_standard|first_standard_december|premium_90|xmas_premium_signup)_2026|november_returning_(?:premium|standard)_2026|october_prepaid_standard_2026|premium_?90|\+\s?90\s?(?:days|วัน)/i.test(
+    [f.membership_expiry_rule, f.notes].map(text).join(" "));
+
 // "" = allowed. `rows` are the member's other entitlement records, of any package.
-export function onePlusOneBlock(rows = [], dateJoined = "") {
+export function onePlusOneBlock(rows = [], dateJoined = "", paidAt = "") {
   const terms = (Array.isArray(rows) ? rows : []).map(row => row?.fields || {}).filter(f => !undone(f));
   if (terms.some(hadOnePlusOne)) return "already_received";
+  if (time(paidAt) >= POSTER_FROM_MS) {
+    if (!terms.length) return "history_unverified";
+    return terms.some(priorCareBack) ? "already_received" : "";
+  }
   const started = terms.map(f => time(f.start_at || f.start_date));
   // An older, undated or renewed term means the membership may be older than its records say.
   if (!terms.length || terms.some(isRenewal) || !started.every(at => at >= JOINED_BEFORE_MS)) return "";
@@ -34,7 +45,7 @@ export const isBuiltInOnePlusOne = (promotion, paidAt) => BUILT_IN.test(text(pro
 
 // A promotion the owner scheduled has its own code and is never touched.
 export function guardOnePlusOne(promotion, { paid_at = "", rows = [], date_joined = "" } = {}) {
-  const withheld = isBuiltInOnePlusOne(promotion, paid_at) ? onePlusOneBlock(rows, date_joined) : "";
+  const withheld = isBuiltInOnePlusOne(promotion, paid_at) ? onePlusOneBlock(rows, date_joined, paid_at) : "";
   return withheld ? { promotion: null, withheld } : { promotion, withheld: "" };
 }
 

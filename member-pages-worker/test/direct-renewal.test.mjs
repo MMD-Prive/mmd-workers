@@ -306,8 +306,8 @@ test('Final Call separates 1+1 checks from payment, respects Bangkok cutoff and 
   assert.deepEqual(read(),{onePlusOne:'check',premium90:'eligible'});
   assert.equal(finalCallStatus(row,'mem_1',Date.parse('2026-12-14T00:00:00+07:00'),'fixture').onePlusOne,'check');
   assert.equal(finalCallStatus(row,'mem_1',cutoff,'fixture').onePlusOne,'closed');
-  row.onePlusOne.signupDate='2026-09-30';assert.equal(read().onePlusOne,'outside');
-  row.onePlusOne.signupDate='2026-02-30';assert.equal(read().onePlusOne,'review');
+  row.onePlusOne.signupDate='2026-09-30';assert.equal(read().onePlusOne,'check');
+  row.onePlusOne.signupDate='2026-02-30';assert.equal(read().onePlusOne,'check');
   row.onePlusOne.grantState='applied';row.premium90.grantState='applied';
   assert.deepEqual(read(),{onePlusOne:'applied',premium90:'applied'});
 });

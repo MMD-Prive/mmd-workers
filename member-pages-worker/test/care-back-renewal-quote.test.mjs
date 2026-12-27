@@ -55,3 +55,13 @@ test("the page shows no bonus without a member session", async () => {
   const body = await (await withCareBackQuote(new Request("https://mmdbkk.com/member/api/liff/renewal/offer"), environment([]), async () => Response.json(offer), now)).json();
   assert.deepEqual([body.new_expires_at, body.bonus_years, body.bonus_days, body.promotion_label, body.amount_thb], ["2028-01-15T00:00:00.000Z", 0, 0, "", 2500]);
 });
+
+test("poster quote: no September cutoff, prior benefits checked across tiers", async () => {
+  const at=Date.parse("2026-12-27T12:00:00+07:00");
+  const read=rows=>chat(environment(rows,{joined:"2026-11-05"}),truth(),at);
+  assert.deepEqual(bonus(await read([{start_at:"2026-11-05"}])),[1,90]);
+  assert.deepEqual(bonus(await read([{membership_expiry_rule:"care_back_private_standard_2026"}])),[0,90]);
+  assert.equal(await read([{notes:"promotion=care_back_premium_90_2026"}]),null);
+  assert.equal(await read([{member_id:"other"}]),null);
+  assert.equal(await read([]),null);
+});

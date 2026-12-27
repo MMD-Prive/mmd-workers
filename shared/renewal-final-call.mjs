@@ -1,3 +1,4 @@
+import { POSTER_FROM_MS } from "./care-back-one-plus-one.mjs";
 import { CAMPAIGN, PHASE2_CONFIRMED_BEFORE_MS, FINAL_CALL_START_MS, previewPremium90 } from '../scripts/care-back-phase2-premium-preview.mjs';
 
 // An account-level grant flag alone never establishes an expiry for a checkout.
@@ -23,6 +24,7 @@ export function appliedRenewalExpiry(snapshot, memberId, paymentRef) {
 function onePlusOne(row, now) {
   if (row?.grantState === 'applied') return 'applied';
   if (now >= PHASE2_CONFIRMED_BEFORE_MS) return 'closed';
+  if (now >= POSTER_FROM_MS) return row?.grantState === 'absent' ? 'check' : 'review';
   const date = row?.signupDate;
   if (row?.grantState !== 'absent' || typeof date !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(date) ||
       !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0,10) !== date) return 'review';
@@ -34,6 +36,10 @@ export function finalCallStatus(record, memberId, now, paymentRef) {
   if (!memberId || record?.memberId !== memberId || !Number.isFinite(now)) return unknown;
   const result = {...unknown,onePlusOne:onePlusOne(record.onePlusOne,now)};
   const snapshot = record.premium90;
+  if (now >= POSTER_FROM_MS && result.onePlusOne === 'check') {
+    if (snapshot?.memberId !== memberId || snapshot.historyComplete !== true ||
+        snapshot.grantState !== 'absent' || (record.onePlusOne?.memberId && record.onePlusOne.memberId !== memberId)) result.onePlusOne = 'review';
+  }
   if (snapshot?.memberId !== memberId) return result;
   if (snapshot.grantState === 'applied') {
     if (!snapshot.receipt) return {...result,premium90:'applied'};

@@ -225,7 +225,7 @@ async function renewal() {
   if (r.ok && offer.ok === true && offer.status === 'ready' && Number.isSafeInteger(offer.amount_thb) && offer.amount_thb > 0) return renewalView(offer, world);
   if (r.ok && offer.ok === true && (offer.status === 'pending_verification' || offer.status === 'signup_terms')) return spendView(offer, world);
   if (r.ok && offer.ok === true && offer.status === 'signup_instead') {
-    page(7, 'สมาชิกหมดอายุเกิน 1 ปี นับเป็นการสมัครใหม่ครับ', world);
+    page(7, 'สมาชิกหมดอายุเกิน 90 วัน ต้องสมัครใหม่ครับ', world);
     action('สมัครสมาชิกใหม่', () => go('signup'));
     action('กลับหน้าหลัก', home, 'secondary-action');
     return;
