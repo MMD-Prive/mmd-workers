@@ -1,7 +1,11 @@
+import { notifyProtectedRoomChange } from "../shared/hype-protected-room-change.mjs";
 import { resolveMemberEntitlements } from "../auth-worker/src/member-entitlement-resolver.js";
+import { acceptedPrices } from "../shared/membership-promotions.mjs";
+import { paymentPrices, paymentPromotions } from "./membership-promotions-read.js";
 import { inferMembershipPayment } from "../shared/payment-intelligence.mjs";
 import { addBangkokCalendarYears, applyMembershipPromotion, currentPrivateMembershipPromotion, isProtectedPrivateMembership, privateRenewalBaseYears, privateRenewalTiming } from "../shared/membership-promotion-policy.mjs";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
+import { activateBoundMember } from "./membership-line-binding.js";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const MEMBERS_TABLE = "tblgWc5VRon5o8Mhk";
@@ -10,9 +14,9 @@ const PACKAGES_TABLE = "tblg2z8dENx75yHka";
 const AUTHORITY = "my_mmd_entitlement_resolver_v1";
 
 const PACKAGE_POLICY = Object.freeze({
-  mmd_member: Object.freeze({ capability: "public_member", entitlement_level: "public_member", label: "MMD Member", years: 1, private_catalog: false }),
-  elite: Object.freeze({ capability: "public_member", entitlement_level: "elite", label: "Elite Membership", years: 2, private_catalog: false }),
-  red_card: Object.freeze({ capability: "red_card", entitlement_level: "red_card", label: "Red Card", years: 1, private_catalog: false }),
+  mmd_member: Object.freeze({ capability: "public_member", entitlement_level: "public", label: "MMD Member", years: 1, private_catalog: false }),
+  elite: Object.freeze({ capability: "public_member", entitlement_level: "public", label: "Elite Membership", years: 2, private_catalog: false }),
+  red_card: Object.freeze({ capability: "red_card", entitlement_level: "red_card", label: "Red Card", years: 1, days: 365, private_catalog: false }),
   standard: Object.freeze({ capability: "private_standard", entitlement_level: "standard_basic", label: "Standard", years: 1, private_catalog: true }),
   premium: Object.freeze({ capability: "private_premium", entitlement_level: "premium", label: "Premium", years: 2, private_catalog: true }),
 });
@@ -41,7 +45,7 @@ export async function reconcileReviewedMembershipEntitlement(request, response, 
 
   try {
     requireAirtable(env);
-    const plan = await resolveWriteThroughPlan(env, body, {paid_at:iso(payload.paid_at) || undefined});
+    const plan = await resolveWriteThroughPlan(env, body, {paid_at:iso(payload.paid_at) || undefined, line_member:payload.line_member_binding});
     if (plan.status !== "ready") {
       return withReceipt(response, payload, {
         status: "review_required",
@@ -70,6 +74,7 @@ export async function reconcileReviewedMembershipEntitlement(request, response, 
       plan.proposed_expire_at = existingExpiry;
       plan.membership_expiry_rule = text(row.fields?.membership_expiry_rule, 180) || plan.membership_expiry_rule;
 
+      await notifyProtectedRoomChange(env, "payments", plan.line_user_id);
       return withReceipt(response, payload, successReceipt(plan, row.id, true));
     }
 
@@ -79,7 +84,8 @@ export async function reconcileReviewedMembershipEntitlement(request, response, 
       return withReceipt(response, payload, failedReceipt("prospective_resolver_rejected_entitlement", plan));
     }
 
-    const created = await airtableCreate(env, entitlementsTable(env), fields);
+    const boundRedCard = plan.package_code === "red_card" && Boolean(body.member_record_id && body.member_id);
+    const created = await airtableCreate(env, entitlementsTable(env), fields, { typecast: !boundRedCard });
     const freshRows = await loadMemberEntitlements(env, plan.member_id, plan.member_email);
     const fresh = resolveMemberEntitlements(freshRows, { now: plan.verified_at });
     const createdNormalized = fresh.entitlements.find((item) => item.entitlement_id === plan.entitlement_id);
@@ -93,7 +99,11 @@ export async function reconcileReviewedMembershipEntitlement(request, response, 
       return withReceipt(response, payload, failedReceipt("post_write_resolver_verification_failed", plan));
     }
 
-    return withReceipt(response, payload, successReceipt(plan, created.id, false));
+    await notifyProtectedRoomChange(env, "payments", plan.line_user_id);
+    const receipt = successReceipt(plan, created.id, false);
+    // Display fields only; the entitlement above is already the authority.
+    if (payload.line_member_binding) receipt.member_profile_updated = await activateBoundMember(env, payload.line_member_binding, plan.package_code).then(() => true, () => false);
+    return withReceipt(response, payload, receipt);
   } catch (error) {
     return withReceipt(response, payload, {
       status: "failed",
@@ -108,6 +118,7 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
   const paymentRef = text(body.payment_ref || body.transaction_ref, 180);
   const amountThb = positiveAmount(body.amount_thb ?? body.amount);
   const packageCode = canonicalPackage(body.package_code || body.package);
+  const lineMember = options.line_member?.member_record_id && options.line_member?.member_id ? options.line_member : null;
   const memberEmail = email(body.member_email || body.email);
   const paidAt = iso(options.paid_at || body.paid_at);
   const verifiedAt = paidAt || iso(options.verified_at || body.verified_at) || new Date().toISOString();
@@ -116,9 +127,12 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
   if (!paymentRef) return review("payment_ref_required", { package_code: packageCode });
   if (amountThb == null) return review("amount_required", { package_code: packageCode });
   if (!packageCode || !policy) return review("unsupported_membership_package", { package_code: packageCode });
-  if (!memberEmail) return review("canonical_member_email_required", { package_code: packageCode, capability: policy.capability });
+  if (!memberEmail && !lineMember) return review("canonical_member_email_required", { package_code: packageCode, capability: policy.capability });
 
+  const prices = await paymentPrices(env);
+  const isSignupPrice = acceptedPrices(prices, "signup", packageCode).has(amountThb);
   const inference = inferMembershipPayment({
+    prices,
     amount_thb: amountThb,
     linked_member: true,
     linked_renewal: Boolean(body.renewal_session_id || body.renewal_record_id),
@@ -133,7 +147,7 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
     });
   }
 
-  const members = await findMemberByEmail(env, memberEmail);
+  const members = lineMember ? await findBoundMember(env, lineMember) : await findMemberByEmail(env, memberEmail);
   if (members.length !== 1) {
     return review(members.length ? "canonical_member_ambiguous" : "canonical_member_not_found", {
       package_code: packageCode,
@@ -143,6 +157,12 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
   }
 
   const member = members[0];
+  // Where the Red Card order carried a verified account binding, never grant
+  // to another row found by a stale/reassigned email or compatibility alias.
+  if (packageCode === "red_card" && (body.member_record_id || body.member_id) &&
+    (member.id !== body.member_record_id || text(member.fields?.member_id, 120) !== body.member_id)) {
+    return review("canonical_member_binding_mismatch", { package_code: packageCode, capability: policy.capability });
+  }
   if (isProtectedPrivateMembership(member.fields?.["Membership Tier"] || member.fields?.tier)) return review("protected_membership_manual_review_required", {package_code:packageCode});
   const memberId = text(member.fields?.member_id, 120);
   if (!memberId) {
@@ -194,20 +214,37 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
 
   const futureExpiry = latestFutureExpiry(exactPackageRows, verifiedAt);
   const timing = privateRenewalTiming(futureExpiry || latestHistoricalExpiry(exactPackageRows), verifiedAt);
+  if (policy.private_catalog && hasExactHistory && timing?.expiry_known
+    && !timing.active && !timing.expired_within_90_days) {
+    return review("renewal_expired_over_90_days_review_required", { package_code: packageCode, action: "review_required" });
+  }
   const requiresSignupReview = policy.private_catalog ? timing?.expired_one_year_or_more : timing?.expired_over_one_year;
   if (hasExactHistory && requiresSignupReview && inferredIntent === "renewal") return review(policy.private_catalog ? "expired_one_year_or_more_policy_review_required" : "expired_over_one_year_new_signup_required", {package_code:packageCode, action:timing.expired_over_one_year ? "signup" : "review_required"});
   const action = hasExactHistory && !requiresSignupReview ? "renewal" : "signup";
   if (policy.private_catalog && hasExactHistory && !timing?.expiry_known) return review("canonical_expiry_required", {package_code:packageCode});
   if (policy.private_catalog && hasExactHistory && timing.expired_one_year_or_more) return review("expired_one_year_or_more_policy_review_required", {package_code:packageCode});
   if (policy.private_catalog && action === "renewal") {
-    const expectedAmount = timing.expired_less_than_one_year ? ({standard:1000,premium:2500}[packageCode]) : catalog.renew_price;
-    if (!(expectedAmount > 0) || amountThb !== expectedAmount) return review("renewal_price_policy_review_required", {package_code:packageCode});
+    // Owner rule 2026-12-17: below the spend threshold the signup price and term apply.
+    const signupTerms = clean(env.RENEWAL_SIGNUP_TERMS_ENABLED).toLowerCase() === "true" && isSignupPrice;
+    if (!signupTerms && !acceptedPrices(prices, "renewal", packageCode).has(amountThb)) return review("renewal_price_policy_review_required", {package_code:packageCode});
   }
+  const paidSignupTerms = policy.private_catalog && action === "renewal" && isSignupPrice;
   const startAt = timing?.start_at || verifiedAt;
-  const baseYears = policy.private_catalog && action === "renewal" ? privateRenewalBaseYears(packageCode) : policy.years;
+  const soldAsTwoYears = packageCode === "red_card" && !(Date.parse(paidAt || verifiedAt) >= Date.parse(RED_CARD_365_FROM));
+  const termDays = soldAsTwoYears ? 0 : policy.days || 0;
+  const baseYears = policy.private_catalog && action === "renewal" && !paidSignupTerms ? privateRenewalBaseYears(packageCode)
+    : soldAsTwoYears ? 2 : policy.years;
   if (!baseYears) return review("membership_package_term_review_required", { package_code: packageCode });
-  const baseExpireAt = (policy.private_catalog ? addBangkokCalendarYears(new Date(startAt),baseYears) : addCalendarYears(startAt, baseYears))?.toISOString() || "";
-  const promotion = currentPrivateMembershipPromotion({ package_code: packageCode, paid_at: paidAt, action, existing_member:hasExactHistory, prior_expire_at:futureExpiry || latestHistoricalExpiry(exactPackageRows) });
+  const baseExpireAt = (termDays ? new Date(Date.parse(startAt) + termDays * 86400000)
+    : policy.private_catalog ? addBangkokCalendarYears(new Date(startAt),baseYears) : addCalendarYears(startAt, baseYears))?.toISOString() || "";
+  // A prior private tier can exist without a row for this exact package.
+  const hasPriorPrivateMembership = priorRows.some(({fields}) =>
+    [fields?.package_code, fields?.entitlement_level, fields?.capability].some(value =>
+      ["standard", "standard_basic", "premium", "private_standard", "private_premium"].includes(code(value))
+    )
+  ) || ["standard", "standard_basic", "premium", "private_standard", "private_premium"].includes(code(member.fields?.["Membership Tier"] || member.fields?.tier));
+  // Owner rule 2026-12-23: the bonus on the signup price is for new signups only.
+  const promotion = paidSignupTerms ? null : currentPrivateMembershipPromotion({ promotions: await paymentPromotions(env), package_code: packageCode, paid_at: paidAt, action, existing_member:hasExactHistory || (packageCode === "standard" && hasPriorPrivateMembership), prior_expire_at:futureExpiry || latestHistoricalExpiry(exactPackageRows) });
   const promotedExpireAt = applyMembershipPromotion(baseExpireAt, promotion, {start_at:startAt});
   const expireAt = (promotedExpireAt || (baseExpireAt ? new Date(baseExpireAt) : null))?.toISOString() || "";
   if (!expireAt) return review("membership_term_invalid", { package_code: packageCode, capability: policy.capability, action, confidence: inference.confidence });
@@ -237,7 +274,7 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
     start_at: startAt,
     proposed_expire_at: expireAt,
     membership_term: promotion?.total_years === 2 ? "2_years" : promotion
-      ? `${baseYears === 2 ? "2_years" : "1_year"}_plus_${promotion.bonus_years ? `${promotion.bonus_years}_year` : `${promotion.bonus_days}_days`}`
+      ? `${baseYears === 2 ? "2_years" : "1_year"}_plus_${promotion.bonus_years ? `${promotion.bonus_years}_year` : promotion.bonus_months ? `${promotion.bonus_months}_months` : `${promotion.bonus_days}_days`}`
       : baseYears === 2 ? "2_years" : "1_year",
     membership_expiry_rule: promotion?.total_years === 2
       ? `2_years_from_${futureExpiry ? "current_expiry" : "verified_payment"}_${promotion.code}`
@@ -248,6 +285,16 @@ export async function resolveWriteThroughPlan(env = {}, body = {}, options = {})
     entitlement_id: deterministicEntitlementId(paymentRef, packageCode),
     entitlement_rows: rows,
   };
+}
+
+// The entitlements table has no package choice for MMD Member or Elite. Those rows are
+// named by their label and capability instead, and read back the same way.
+const UNLISTED = new Set(["mmd_member", "elite"]);
+function withPackageName(row) {
+  const f = row?.fields || {};
+  const named = canonicalPackage(f.target_package_label);
+  return !text(f.package_code) && code(f.capability) === "public_member" && UNLISTED.has(named)
+    ? { ...row, fields: { ...f, package_code: named } } : row;
 }
 
 function entitlementFields(plan) {
@@ -262,10 +309,11 @@ function entitlementFields(plan) {
     access_status: "active",
     capability: plan.capability,
     entitlement_level: plan.entitlement_level,
-    package_code: plan.package_code,
+    package_code: UNLISTED.has(plan.package_code) ? "" : plan.package_code,
     target_package_label: plan.target_package_label,
     start_at: plan.start_at,
     expire_at: plan.proposed_expire_at,
+    membership_term: plan.membership_term,
     membership_expiry_rule: plan.membership_expiry_rule,
     source_ref: `payment:${plan.payment_ref}`,
     payment_ref: plan.payment_ref,
@@ -345,6 +393,13 @@ async function findMemberByEmail(env, memberEmail) {
   return [];
 }
 
+async function findBoundMember(env, lineMember) {
+  const rows = await airtableList(env, membersTable(env), {
+    filterByFormula: `{member_id}='${formulaValue(lineMember.member_id)}'`, maxRecords: 2,
+  });
+  return rows.length === 1 && (rows[0].id !== lineMember.member_record_id || lineId(rows[0].fields?.line_id) !== lineMember.line_user_id) ? [] : rows;
+}
+
 async function loadMemberEntitlements(env, memberId, memberEmail) {
   if (memberId) {
     try {
@@ -352,15 +407,16 @@ async function loadMemberEntitlements(env, memberId, memberEmail) {
         filterByFormula: `{member_id}='${formulaValue(memberId)}'`,
         maxRecords: 100,
       });
-      if (byMemberId.length) return byMemberId;
+      if (byMemberId.length) return byMemberId.map(withPackageName);
     } catch (error) {
       if (Number(error?.status) !== 422) throw error;
     }
   }
-  return airtableList(env, entitlementsTable(env), {
+  if (!memberEmail) return []; // An empty email would match every row without one.
+  return (await airtableList(env, entitlementsTable(env), {
     filterByFormula: `LOWER({member_email})='${formulaValue(memberEmail)}'`,
     maxRecords: 100,
-  });
+  })).map(withPackageName);
 }
 
 async function loadPrivatePackage(env, packageCode) {
@@ -388,7 +444,7 @@ async function findByPaymentRef(env, paymentRef) {
 }
 
 function sameMaterialization(record, plan) {
-  const f = record?.fields || {};
+  const f = withPackageName(record)?.fields || {};
   return text(f.entitlement_id, 180) === plan.entitlement_id
     && text(f.member_id, 120) === plan.member_id
     && canonicalPackage(f.package_code) === plan.package_code
@@ -433,6 +489,10 @@ function deterministicEntitlementId(paymentRef, packageCode) {
   return `pay_${ref}_${packageCode}`.slice(0, 180);
 }
 
+// Red Card paid before this instant keeps the two years it was sold with. It must
+// equal the time the 365-day Worker and Webflow page go live together.
+export const RED_CARD_365_FROM = "2026-12-17T00:00:00+07:00";
+
 function addCalendarYears(value, years) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime()) || !Number.isInteger(years) || years < 1) return null;
@@ -456,15 +516,17 @@ async function airtableList(env, tableName, params = {}) {
   return payload.records;
 }
 
-async function airtableCreate(env, tableName, fields) {
+async function airtableCreate(env, tableName, fields, { typecast = true } = {}) {
+  const renewal = String(fields.notes || "").includes("action=renewal;");
   const response = await airtableFetch(env, new Request(airtableUrl(env, tableName).toString(), {
-    method: "POST",
+    method: renewal ? "PATCH" : "POST",
     headers: { Authorization: `Bearer ${clean(env.AIRTABLE_API_KEY)}`, "Content-Type": "application/json" },
     // Reached only after service-authenticated Official Verify, canonical
     // package/amount policy validation, and exact member resolution.
     // This permits policy-owned Public Membership values to extend legacy
     // Airtable single-select choices without giving the browser schema authority.
-    body: JSON.stringify({ records: [{ fields }], typecast: true }),
+    // Account-bound Red Card explicitly requires the prepared release schema.
+    body: JSON.stringify({ ...(renewal ? { performUpsert: { fieldsToMergeOn: ["payment_ref"] } } : {}), records: [{ fields }], typecast }),
   }));
   const payload = await response.json().catch(() => ({}));
   const row = payload?.records?.[0];
@@ -516,3 +578,4 @@ function code(value) { return clean(value, 180).toLowerCase().replace(/[^a-z0-9]
 function text(value, max = 240) { return clean(value, max).replace(/[\u0000-\u001F\u007F]/g, " ").slice(0, max); }
 function clean(value, max = 2000) { return String(value == null ? "" : value).trim().slice(0, max); }
 function compact(value) { return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== "" && v !== null && v !== undefined)); }
+

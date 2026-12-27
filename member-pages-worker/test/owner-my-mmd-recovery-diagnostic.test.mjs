@@ -24,6 +24,28 @@ function internalRequest(body = { line_user_id: LINE_ID }, caller = "admin-worke
 
 function env() {
   return {
+    AIRTABLE_API_KEY: "test-key",
+    AIRTABLE_BASE_ID: "appTestRecovery123",
+    AIRTABLE_HTTP: {
+      async fetch(request) {
+        const url = new URL(request.url);
+        assert.match(decodeURIComponent(url.pathname), /MMD — Identity Merge Requests/);
+        return Response.json({ records: [{ id: "recMergeABC123", fields: {
+          merge_request_id: "IMR-TEST123",
+          status: "review_required",
+          line_user_id: LINE_ID,
+          identity_email: "chen@example.com",
+          identity_phone: "+66812345678",
+          match_type: "exact_client_phone",
+          match_confidence: 92,
+          source_path: "/member/api/liff/recovery",
+          created_at: "2026-09-19T11:00:00.000Z",
+          updated_at: "2026-09-19T11:05:00.000Z",
+          payload_json: JSON.stringify({ state: "review_required", match_type: "exact_client_phone", evidence_sources: ["clients_phone"] }),
+          "Candidate Client": ["recClient123456"],
+        } }] });
+      },
+    },
     LIFF_SESSION_SECRET: SECRET,
     LIFF_IDENTITY_KV: {
       async get(key, format) {
@@ -124,7 +146,24 @@ test("service-only diagnostic returns reconciled truth without raw LINE identity
   assert.equal(body.points.value, 1250);
   assert.equal(body.points.source, "history_recovery");
   assert.equal(body.acceptance.evidence_id, "mmdacc_1234567890abcdef12345678");
+  assert.equal(body.identity_recovery_request.request_id, "IMR-TEST123");
+  assert.equal(body.identity_recovery_request.submitted.email, "chen@example.com");
+  assert.equal(body.identity_recovery_request.matching.match_type, "exact_client_phone");
+  assert.equal(body.identity_recovery_request.unresolved, true);
   assert.equal(body.guardrails.raw_line_user_id_exposed, false);
+  assert.doesNotMatch(JSON.stringify(body), new RegExp(LINE_ID));
+});
+
+test("owner can open an unresolved recovery request by reference without a canonical client", async () => {
+  const response = await handleOwnerMyMmdRecoveryDiagnosticRpc(
+    internalRequest({ merge_request_id: "IMR-TEST123" }),
+    env(),
+  );
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.identity_recovery_request.request_id, "IMR-TEST123");
+  assert.equal(body.identity_recovery_request.submitted.email, "chen@example.com");
+  assert.equal(body.identity_recovery_request.unresolved, true);
   assert.doesNotMatch(JSON.stringify(body), new RegExp(LINE_ID));
 });
 
@@ -159,6 +198,33 @@ test("pending recovery never reports canonical-profile zero as final points", as
   assert.equal(body.points.value, null);
 });
 
+test("LINE OFC Points remain visible when the Member profile is unavailable, without inferring membership", async () => {
+  const missingProfile = env();
+  missingProfile.MEMBER_STATUS_RESOLVER.fetch = async () => Response.json({ ok: false, error: { code: "MEMBER_NOT_FOUND" } }, { status: 404 });
+  const response = await handleOwnerMyMmdRecoveryDiagnosticRpc(internalRequest(), missingProfile);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.membership.status, "unavailable");
+  assert.equal(body.membership.level, null);
+  assert.equal(body.membership.active_through, null);
+  assert.equal(body.points.value, 1250);
+  assert.equal(body.points.source, "history_recovery");
+  assert.equal(body.guardrails.member_profile_available, false);
+  assert.doesNotMatch(JSON.stringify(body), new RegExp(LINE_ID));
+});
+
+test("missing profile and incomplete history never report a made-up zero balance", async () => {
+  const missingBoth = env();
+  missingBoth.MEMBER_STATUS_RESOLVER.fetch = async () => Response.json({ ok: false }, { status: 503 });
+  missingBoth.LIFF_IDENTITY_KV.get = async () => null;
+  const response = await handleOwnerMyMmdRecoveryDiagnosticRpc(internalRequest(), missingBoth);
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.membership.status, "unavailable");
+  assert.equal(body.points.status, "pending");
+  assert.equal(body.points.value, null);
+});
+
 
 
 
@@ -170,4 +236,57 @@ test("active member-pages runtime wires the owner diagnostic before customer ses
   const diagnosticIndex = source.indexOf("isOwnerMyMmdRecoveryDiagnosticRpc(request)");
   const customerFlowIndex = source.indexOf("const shellBoundary = createLiffShellBoundaryTrace");
   assert.ok(diagnosticIndex >= 0 && customerFlowIndex >= 0 && diagnosticIndex < customerFlowIndex);
+});
+
+
+test('reviewed owner refresh bypasses stale preload and reads back refreshed points', async()=>{
+  let calls=0;
+  const res=await handleOwnerMyMmdRecoveryDiagnosticRpc(internalRequest({line_user_id:LINE_ID,refresh_reviewed:true}),env(),{runRecovery:async input=>{
+    calls++;assert.equal(input.lineUserId,LINE_ID);assert.equal(input.forceSourceRefresh,true);
+    return {state:'reconciled',current_points_total:1500,pending_review_count:0};
+  }});
+  const body=await res.json();assert.equal(calls,1);assert.equal(body.points.value,1500);assert.equal(body.guardrails.read_only,false);
+});
+
+test('refresh failure never returns stale points as successful', async()=>{
+  const res=await handleOwnerMyMmdRecoveryDiagnosticRpc(internalRequest({line_user_id:LINE_ID,refresh_reviewed:true}),env(),{runRecovery:async()=>({state:'blocked',reason:'AIRTABLE_UNAVAILABLE'})});
+  assert.equal(res.status,503);assert.equal((await res.json()).ok,false);
+});
+
+test('public refresh cannot reach the recovery runner',async()=>{
+  let calls=0;
+  const res=await handleOwnerMyMmdRecoveryDiagnosticRpc(internalRequest({line_user_id:LINE_ID,refresh_reviewed:true},'admin-worker','www.mmdbkk.com'),env(),{runRecovery:async()=>{calls++;}});
+  assert.equal(res.status,404);assert.equal(calls,0);
+});
+
+test("legacy hyphenated applied request is read by exact reference with a GET only", async () => {
+  const legacy = "IMR-FIXTURE-MEMBERSHIP-20260923";
+  const reads = [];
+  const response = await handleOwnerMyMmdRecoveryDiagnosticRpc(internalRequest({ merge_request_id: legacy }), {
+    AIRTABLE_API_KEY: "fixture-key",
+    AIRTABLE_BASE_ID: "appFixture",
+    AIRTABLE_HTTP: { async fetch(req) {
+      reads.push([req.method, new URL(req.url).searchParams.get("filterByFormula")]);
+      return Response.json({ records: [{ fields: { merge_request_id: legacy, status: "applied", line_user_id: LINE_ID } }] });
+    } },
+  });
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.deepEqual(reads, [["GET", `{merge_request_id}='${legacy}'`]]);
+  assert.equal(body.identity_recovery_request.found, true);
+  assert.equal(body.identity_recovery_request.request_id, legacy);
+  assert.equal(body.identity_recovery_request.status, "applied");
+  assert.equal(body.guardrails.read_only, true);
+  assert.doesNotMatch(JSON.stringify(body), new RegExp(LINE_ID));
+});
+
+test("a pending OTP request with both candidates is unresolved in owner detail and inbox", async () => {
+  const runtime = env();
+  runtime.AIRTABLE_HTTP = { fetch: async () => Response.json({records:[{fields:{
+    merge_request_id:"IMR-TEST123", status:"pending_verification",
+    "Candidate Member":["recMemberABC12345"], "Candidate Client":["recClientABC12345"]
+  }}]}) };
+  const get = async params => (await handleOwnerMyMmdRecoveryDiagnosticRpc(internalRequest(params),runtime)).json();
+  assert.equal((await get({merge_request_id:"IMR-TEST123"})).identity_recovery_request.unresolved,true);
+  assert.equal((await get({recovery_inbox:true})).recovery_inbox.items[0].unresolved,true);
 });

@@ -15,9 +15,9 @@ function assertDirectReturn(output, target = "/my-mmd/") {
   assert.match(output, /if \(started\)/);
 }
 
-test("direct status LIFF stays in the worker-rendered member dashboard", () => {
+test("direct status LIFF keeps its profile bootstrap without a home round trip", () => {
   const request = new Request("https://www.mmdbkk.com/member/liff?intent=status");
-  assert.equal(I.statusReturnTarget(request), "");
+  assert.equal(I.statusReturnTarget(request), "/my-mmd/");
   assert.equal(I.stabilizeStatusShell(STATUS_SHELL, request), STATUS_SHELL);
 });
 
@@ -114,11 +114,11 @@ test("signed customer job confirmation enters through LIFF and returns only to t
   }
 });
 
-test("LINE liff.state status launch stays in the worker-rendered LIFF dashboard", () => {
+test("LINE liff.state status launch keeps the native LIFF home", () => {
   const state = encodeURIComponent("/member/liff?intent=status");
   const request = new Request(`https://www.mmdbkk.com/member/liff?liff.state=${state}`);
   assert.equal(I.isStatusLiffShellRequest(request), true);
-  assert.equal(I.statusReturnTarget(request), "");
+  assert.equal(I.statusReturnTarget(request), "/my-mmd/");
   assert.equal(I.stabilizeStatusShell(STATUS_SHELL, request), STATUS_SHELL);
 });
 

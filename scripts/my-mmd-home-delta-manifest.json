@@ -1,0 +1,25 @@
+{
+  "schema": "my_mmd_home_artifact_delta_v1",
+  "source_sha": "625164e20d8713aaf26db7fcb43bbb1d7befe084",
+  "worker": "member-pages-worker",
+  "baseline_version": "60b85c46-0d3b-4988-8bb0-60165085d6e1",
+  "baseline_deployment": "f6f79e0a-440a-4f7f-8b12-176c7ff4fc1a",
+  "main_module": "worker.js",
+  "modules": [
+    {
+      "name": "worker.js",
+      "type": "esm",
+      "before_sha256": "de6ae634a7199b2cfad2ffb20807c36a417ee456df61dfec5e3d27982f79394a",
+      "after_sha256": "25661f7891b22743054d73072029aa686c852c3e87b85bbe2493c936a4fdc5e9",
+      "patches": [
+        {
+          "id": "member-api-start-editorial-lane",
+          "before": "  function memberApiFetch(url, init = {}) {\n    const run = memberApiChain.then(async () => {\n      const controller = new AbortController();\n      const abort = () => controller.abort();\n      if (init.signal?.aborted) abort();\n      init.signal?.addEventListener(\"abort\", abort, { once: true });\n      const timer = setTimeout(() => controller.abort(), 10000);\n      try {\n        if (controller.signal.aborted) throw new Error(\"member_request_aborted\");\n        const response = await fetch(url, { ...init, signal: controller.signal });\n        const reader = response.body?.getReader();\n        if (!reader) return response;\n        const chunks = []; let size = 0;\n        try {\n          while (true) {\n            const part = await reader.read();\n            if (part.done) break;\n            size += part.value.byteLength;\n            if (size > 2 * 1024 * 1024) throw new Error(\"member_response_too_large\");\n            chunks.push(part.value);\n          }\n        } catch (error) { await reader.cancel().catch(() => {}); throw error; }\n        const bytes = new Uint8Array(size); let offset = 0;\n        for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }\n        return new Response(bytes, { status: response.status, statusText: response.statusText, headers: response.headers });\n      } finally {\n        clearTimeout(timer);\n        init.signal?.removeEventListener(\"abort\", abort);\n      }\n    });\n    memberApiChain = run.then(() => undefined, () => undefined);\n    return run;\n  }\n",
+          "after": "  function memberApiFetch(url, init = {}) {\n    const valid = arguments[2] || (() => true);\n    const method = String(init.method || \"GET\").toUpperCase();\n    const path = String(url).split(\"?\")[0];\n    // This exact editorial GET authenticates without rotating the session. Wait\n    // for earlier auth work, but do not make History wait for the CMS response.\n    const editorialRead = method === \"GET\" && path === \"/api/member/app/updates\";\n    // Server verification (5s) and the shared status/profile resolver budget\n    // (12s) can legitimately exceed the ordinary read deadline. Never replay.\n    const deadlineMs = method === \"POST\" && path === \"/member/api/liff/start\" ? 30000 : 10000;\n    const run = memberApiChain.then(async () => {\n      if (!valid()) throw Object.assign(new Error(\"member_request_stale\"), {code:\"member_request_not_started\"});\n      const controller = new AbortController();\n      const abort = () => controller.abort();\n      if (init.signal?.aborted) abort();\n      init.signal?.addEventListener(\"abort\", abort, { once: true });\n      const timer = setTimeout(() => controller.abort(), deadlineMs);\n      try {\n        if (controller.signal.aborted) throw new Error(\"member_request_aborted\");\n        const response = await fetch(url, { ...init, signal: controller.signal });\n        const reader = response.body?.getReader();\n        if (!reader) return response;\n        const chunks = []; let size = 0;\n        try {\n          while (true) {\n            const part = await reader.read();\n            if (part.done) break;\n            size += part.value.byteLength;\n            if (size > 2 * 1024 * 1024) throw new Error(\"member_response_too_large\");\n            chunks.push(part.value);\n          }\n        } catch (error) { await reader.cancel().catch(() => {}); throw error; }\n        const bytes = new Uint8Array(size); let offset = 0;\n        for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }\n        return new Response(bytes, { status: response.status, statusText: response.statusText, headers: response.headers });\n      } finally {\n        clearTimeout(timer);\n        init.signal?.removeEventListener(\"abort\", abort);\n      }\n    });\n    if (!editorialRead) memberApiChain = run.then(() => undefined, () => undefined);\n    return run;\n  }\n",
+          "before_sha256": "4d5f587c53e84e563a1006fef1ddc862c59e3b7ada754ce6cf91101178971c2b",
+          "after_sha256": "94d1a2ec9fc66117bc1a47f56016b2d6660fcd410bf8b924a30f9e8af3332dd5"
+        }
+      ]
+    }
+  ]
+}

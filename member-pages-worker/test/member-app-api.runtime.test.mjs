@@ -75,7 +75,7 @@ test("identity recovery manual form is unlocked only by exact server-owned not-f
       match_type: "exact_member_email",
       source_path: "/member/api/liff/recovery",
     },
-  }), "linked");
+  }), "review_required");
 });
 
 test("identity recovery projection queries review evidence by the exact server LINE session only", async () => {
@@ -345,7 +345,7 @@ test("coupon adapter never promotes legacy fixed discount_percent into approvedD
         code: "ABC234",
         discount_percent: 10,
         benefit_value: 10,
-        expires_at: "2026-10-31T00:00:00.000Z",
+        expires_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
       },
     },
   });
@@ -432,5 +432,33 @@ test("unknown history stays checking while explicitly empty verified history is 
     const body = await (await handleMemberAppApi(request("/api/member/app/history"), {}, upstream)).json();
     assert.equal(body.state, verified ? "resolved" : "checking");
     assert.deepEqual(body.items, []);
+  }
+});
+
+test('membership app API preserves both worlds and Elite without granting protected access',async()=>{
+ const worlds={schema:'member_worlds_v1',public:{state:'active',tier:'Elite',expiresAt:'2027-10-01'},sigil:{state:'expired',tier:'Premium',expiresAt:'2026-01-01'}};
+ const upstream=delegate({'/api/member/dashboard':{ok:true,data:{member:{tier:{value:'Elite',status:'verified'},membership_status:{value:'active',status:'verified'},worlds}}}});
+ const response=await handleMemberAppApi(request('/api/member/app/membership'),{},upstream),payload=await response.json();
+ assert.equal(payload.level,'elite');assert.deepEqual(payload.worlds,worlds);assert.equal(payload.access,'checking');
+});
+
+test("profile recovery never converts unrelated errors, absent sessions or stale reads into verified LINE", async () => {
+  const path = "/member/api/liff/profile";
+  for (const [status, code, session] of [
+    [401, "LIFF_SESSION_INVALID", null],
+    [404, "MEMBER_PROFILE_NOT_FOUND", null],
+    [404, "ROUTE_MISSING", {}],
+    [404, "MEMBER_PROFILE_NOT_FOUND", {read_grace_only:true}],
+    [404, "MEMBER_PROFILE_NOT_FOUND", {member_exists:true,member_id:"fixtureA"}],
+    [503, "MEMBER_PROFILE_RESOLVER_UNAVAILABLE", {}],
+  ]) {
+    const env = {
+      LIFF_SESSION_SECRET: "x".repeat(40),
+      LIFF_IDENTITY_KV: {get:async()=>session && {line_user_id:"U"+"a".repeat(32),expires_at:Date.now()+60000,...session}},
+    };
+    const upstream = delegate({[path]:{ok:false,error:{code}}}, {[path]:status});
+    const res = await handleMemberAppApi(request("/api/member/app/profile"), env, upstream);
+    assert.equal(res.status, status);
+    assert.equal((await res.json()).error.code, code);
   }
 });

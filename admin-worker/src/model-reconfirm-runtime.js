@@ -1,3 +1,4 @@
+import { jobAcknowledgements, privateDepositConfirmationPending, privateThirtyPercentDeposit } from "../../shared/sigil-deposit-start.mjs";
 import {
   FOLLOWUP_OWNER_ACTION,
   FOLLOWUP_REVIEW_REQUIRED,
@@ -7,6 +8,7 @@ import {
   classifyModelRef,
   decideReconfirmAction,
   isGuardV2Enabled,
+  ictDateOf,
   nextIctDate,
   normalizeJobDate,
   parseSendFailures,
@@ -17,6 +19,8 @@ import { checkReconfirmFreshness, reconfirmRevision, reconfirmSnapshot } from ".
 import { CANONICAL_MODEL_FIELD, canonicalModelIds } from "./model-current-session.js";
 import { normalizeSessionState } from "./modelSessionContractV1.js";
 import { buildModelJobBoardBroadcastLink } from "../../shared/model-job-board-links.mjs";
+import { sendReconfirmOwnerOnce } from './model-reconfirm-owner-delivery.js';
+import {readReconfirmLifecycle} from './model-reconfirm-lifecycle.js';
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
 
@@ -29,6 +33,7 @@ const RECONFIRM_LIFECYCLE_STATES = new Set(["confirmed", "accepted"]);
 const RECONFIRM_OPEN_STATUSES = new Set(["scheduled", "pending", "overdue"]);
 const SESSION_TABLE_DEFAULT = "tblC98mKWbzmPuNzX";
 const MODEL_TABLE_DEFAULT = "models";
+const SHORT_NOTICE_SENT = "short_notice_sent";
 
 export function isModelReconfirmRequest(path, method = "GET") {
   const verb = String(method || "GET").toUpperCase();
@@ -133,21 +138,9 @@ async function handleCurrentSessionWithReconfirm(request, env, ctx, downstream) 
   const found = await findSessionBySessionId(env, sessionId);
   if (!found.ok || !found.record) return response;
 
-  let record = found.record;
-  let reconfirm = reconfirmFromFields(env, record.fields || {}, Date.now());
-
-  // Lazy repair for sessions created before the create-route reconfirm hook.
-  if (!reconfirm && isReconfirmLifecycleState(session.normalized_state || session.state)) {
-    const jobDate = sessionJobDate(env, record.fields || {});
-    const schedule = buildReconfirmSchedule(jobDate);
-    if (schedule) {
-      const persisted = await persistReconfirmSchedule(env, sessionId, schedule, record);
-      if (persisted.ok) {
-        record = persisted.record;
-        reconfirm = reconfirmFromFields(env, record.fields || {}, Date.now());
-      }
-    }
-  }
+  // GET projects persisted metadata only. Creation, explicit acknowledgement
+  // and the enabled sweep own schedule writes, including legacy backfill.
+  const reconfirm = reconfirmFromFields(env, found.record.fields || {}, Date.now());
 
   if (!reconfirm) return response;
 
@@ -250,8 +243,8 @@ export function buildReconfirmSchedule(jobDate) {
   const ymd = base.toISOString().slice(0, 10);
   return {
     status: "scheduled",
-    required_at: `${ymd}T16:00:00+07:00`,
-    reminder_at: `${ymd}T18:00:00+07:00`,
+    required_at: `${ymd}T12:00:00+07:00`,
+    reminder_at: `${ymd}T16:00:00+07:00`,
     overdue_at: `${ymd}T19:00:00+07:00`,
     acknowledged_at: null,
     notified_at: null,
@@ -300,6 +293,7 @@ async function runModelReconfirmSweepOnce(env, { now = Date.now(), maxRecords = 
   for (const record of listed.records) {
     const fields = record.fields || {};
     if (!isReconfirmLifecycleState(sessionLifecycleState(env, fields))) continue;
+    if (privateDepositConfirmationPending(env, fields) || usesShortNotice(env, record)) continue;
     if (!await freshForDispatch(env, record, now, counters)) continue;
 
     let reconfirm = reconfirmFromFields(env, fields, now);
@@ -320,9 +314,85 @@ async function runModelReconfirmSweepOnce(env, { now = Date.now(), maxRecords = 
   return { ok: counters.errors === 0, enabled: true, ...counters };
 }
 
+const SHORT_NOTICE_MS = 90 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
+
+function shortNoticeStart(env, record) {
+  const fields = record.fields || {};
+  const start = Date.parse(fields[sessionFields(env).startTime] ?? reconfirmSnapshot(fields).start_time);
+  if (!Number.isFinite(start)) return null;
+  const schedule = buildReconfirmSchedule(sessionJobDate(env, fields));
+  if (!schedule || ictDateOf(start) !== normalizeJobDate(sessionJobDate(env, fields))) return null;
+
+  const ack = jobAcknowledgements(env, fields);
+  const confirmedAt = Math.max(...[
+    ack.customer, ack.model, Date.parse(fields.model_session_state_updated_at), Date.parse(record.createdTime),
+  ].filter(Number.isFinite));
+  const noon = Date.parse(schedule.required_at);
+  const notifiedAt = Date.parse(fields[reconfirmFields(env).notifiedAt]);
+  if (Number.isFinite(notifiedAt)) return null;
+  return confirmedAt > noon && confirmedAt >= start - DAY_MS && confirmedAt < start ? start : null;
+}
+
+function usesShortNotice(env, record) {
+  return record.fields?.[reconfirmFields(env).followupStatus] === SHORT_NOTICE_SENT || shortNoticeStart(env, record) !== null;
+}
+
+// The same LINE recipient, freshness check and retry receipt used by D-1.
+export async function runShortNoticeModelReconfirm(env, { now = Date.now(), maxRecords = 500 } = {}) {
+  const counters = { processed: 0, notified: 0, errors: 0 };
+  if (normalizeWord(env.MODEL_RECONFIRM_ENABLED) !== "true") return { ok: true, enabled: false, ...counters };
+
+  const startField = sessionFields(env).startTime;
+  const notifiedField = reconfirmFields(env).notifiedAt;
+  const near = new Date(now + SHORT_NOTICE_MS + 1).toISOString();
+  const formula = `AND({${notifiedField}}=BLANK(),{${startField}},IS_AFTER({${startField}},DATETIME_PARSE("${new Date(now).toISOString()}")),IS_BEFORE({${startField}},DATETIME_PARSE("${near}")))`;
+  const listed = await listSessions(env, maxRecords, formula);
+  if (!listed.ok) return { ok: false, error: listed.error, ...counters };
+  for (const record of listed.records) {
+    const fields = record.fields || {};
+    if (!isReconfirmLifecycleState(sessionLifecycleState(env, fields)) || privateDepositConfirmationPending(env, fields)) continue;
+    const start = shortNoticeStart(env, record);
+    if (start === null || start <= now || start > now + SHORT_NOTICE_MS) continue;
+    const names = reconfirmFields(env);
+    if (fields[names.notifiedAt] || fields[names.acknowledgedAt] ||
+        [FOLLOWUP_OWNER_ACTION, FOLLOWUP_REVIEW_REQUIRED].includes(fields[names.followupStatus])) continue;
+    if (!await freshForDispatch(env, record, now, counters)) continue;
+    if (!reconfirmFromFields(env, record.fields, now)) {
+      const schedule = buildReconfirmSchedule(sessionJobDate(env, record.fields));
+      const persisted = await persistReconfirmSchedule(env, sessionIdFromFields(env, record.fields), schedule, record);
+      if (!persisted.ok) { counters.errors += 1; continue; }
+      record.fields = persisted.record.fields;
+      if (!await freshForDispatch(env, record, now, counters)) continue;
+    }
+
+    counters.processed += 1;
+    const sent = await pushModelReconfirm(env, record, false, start)
+      .catch(() => ({ ok: false, error: "model_line_transport_unavailable" }));
+    if (!sent.ok) {
+      await recordGuardedSendFailure(env, record, now, counters);
+      continue;
+    }
+    const patched = await patchReconfirm(env, record, {
+      status: "pending", notifiedAt: new Date(now).toISOString(), followupStatus: SHORT_NOTICE_SENT,
+    });
+    if (patched.ok) counters.notified += 1;
+    else counters.errors += 1;
+  }
+  return { ok: counters.errors === 0, enabled: true, ...counters };
+}
+
 function noticeAge(reconfirm, now) {
   const at = Date.parse(reconfirm.notified_at);
   return Number.isFinite(at) && at <= now ? now - at : -1;
+}
+function isLegacyReconfirmSchedule(reconfirm, schedule) {
+  if (!reconfirm || !schedule) return false;
+  const day = schedule.required_at.slice(0, 10);
+  // Persisted 16:00 and 18:00 notice schedules predate the D-1 12:00 notice and stay valid.
+  return [`${day}T16:00:00+07:00`, `${day}T18:00:00+07:00`].includes(reconfirm.required_at) &&
+    [schedule.reminder_at, `${day}T12:00:00+07:00`, `${day}T18:00:00+07:00`].includes(reconfirm.reminder_at) &&
+    reconfirm.overdue_at === schedule.overdue_at;
 }
 async function reconfirmRetryKey(record, step) {
   const hash = await reconfirmRevision({ record:record.id, snapshot:reconfirmSnapshot(record.fields), step });
@@ -333,7 +403,7 @@ async function freshForDispatch(env, record, now, counters) {
   const fresh = await findSessionBySessionId(env, sessionIdFromFields(env, record.fields));
   let reason = "";
   if (!fresh.ok || fresh.record.id !== record.id) reason = fresh.error || "canonical_session_unavailable";
-  else if (!isReconfirmLifecycleState(sessionLifecycleState(env, fresh.record.fields))) return false;
+  else if (!isReconfirmLifecycleState(sessionLifecycleState(env, fresh.record.fields)) || privateDepositConfirmationPending(env, fresh.record.fields)) return false;
   else if (original !== await reconfirmRevision(reconfirmSnapshot(fresh.record.fields)) || JSON.stringify(record.fields)!==JSON.stringify(fresh.record.fields)) reason = "canonical_snapshot_changed";
   else {
     const result = await checkReconfirmFreshness(env, fresh.record, { now, readChanges: async () => {
@@ -346,7 +416,8 @@ async function freshForDispatch(env, record, now, counters) {
     reason = result.action === "current" ? "" : result.reason;
     const schedule = buildReconfirmSchedule(sessionJobDate(env, fresh.record.fields));
     const reconfirm = reconfirmFromFields(env, fresh.record.fields, now);
-    if (!reason && reconfirm && ["required_at","reminder_at","overdue_at"].some(k=>Date.parse(reconfirm[k])!==Date.parse(schedule?.[k]))) reason="reconfirm_schedule_superseded";
+    if (!reason && reconfirm && !isLegacyReconfirmSchedule(reconfirm, schedule) &&
+        ["required_at","reminder_at","overdue_at"].some(k=>Date.parse(reconfirm[k])!==Date.parse(schedule?.[k]))) reason="reconfirm_schedule_superseded";
     if (!reason && result.resolved_at && reconfirm?.acknowledged_at && Date.parse(reconfirm.acknowledged_at)<Date.parse(result.resolved_at)) reason="reconfirm_ack_superseded";
     // One more read after resolution lookup; no send based on an earlier snapshot.
     if (!reason) {
@@ -362,14 +433,16 @@ async function freshForDispatch(env, record, now, counters) {
   return false;
 }
 
-// The three D-1 steps (16:00 notify, 18:00 reminder, 19:00 ops alert). Shared by the legacy sweep and guard v2.
+// D-1 notice at 12:00, second model reminder at 16:00 and owner alert at 19:00. Older persisted 16:00/18:00 schedules remain readable.
 // `guard` is only passed by guard v2; without it the behavior is exactly the legacy one.
 async function runReconfirmSteps(env, record, reconfirm, now, counters, guard = null) {
   const requiredMs = Date.parse(reconfirm.required_at);
   const reminderMs = Date.parse(reconfirm.reminder_at);
   const overdueMs = Date.parse(reconfirm.overdue_at);
+  const currentSchedule = buildReconfirmSchedule(sessionJobDate(env, record.fields || {}));
+  const effectiveRequiredMs = Math.max(requiredMs, Date.parse(currentSchedule?.required_at));
 
-  if (Number.isFinite(requiredMs) && now >= requiredMs && !reconfirm.notified_at) {
+  if (Number.isFinite(effectiveRequiredMs) && now >= effectiveRequiredMs && !reconfirm.notified_at) {
     if (!await freshForDispatch(env, record, now, counters)) return;
     const sent = await pushModelReconfirm(env, record, false);
     if (sent.ok) {
@@ -380,13 +453,13 @@ async function runReconfirmSteps(env, record, reconfirm, now, counters, guard = 
       if (patched.ok) { record.fields = patched.record.fields; counters.notified += 1; }
       else counters.errors += 1;
     } else if (guard) {
-      const halted = await recordGuardedSendFailure(env, record, reconfirm, now, counters, guard);
+      const halted = await recordGuardedSendFailure(env, record, now, counters);
       if (halted) return;
     } else counters.errors += 1;
     reconfirm = reconfirmFromFields(env, record.fields || {}, now) || reconfirm;
   }
 
-  if (Number.isFinite(reminderMs) && now >= reminderMs && !reconfirm.reminder_notified_at && reconfirm.status !== "acknowledged" && noticeAge(reconfirm, now) >= 2 * 3600000) {
+  if (Number.isFinite(reminderMs) && now >= reminderMs && now < overdueMs && !reconfirm.reminder_notified_at && reconfirm.status !== "acknowledged" && noticeAge(reconfirm, now) >= 2 * 3600000) {
     if (!await freshForDispatch(env, record, now, counters)) return;
     const sent = await pushModelReconfirm(env, record, true);
     if (sent.ok) {
@@ -401,9 +474,9 @@ async function runReconfirmSteps(env, record, reconfirm, now, counters, guard = 
     reconfirm = reconfirmFromFields(env, record.fields || {}, now) || reconfirm;
   }
 
-  if (Number.isFinite(overdueMs) && now >= overdueMs && !reconfirm.ops_alerted_at && reconfirm.status !== "acknowledged" && noticeAge(reconfirm, now) >= 3 * 3600000) {
+  if (Number.isFinite(overdueMs) && now >= overdueMs && !reconfirm.ops_alerted_at && reconfirm.status !== "acknowledged" && reconfirm.notified_at) {
     if (!await freshForDispatch(env, record, now, counters)) return;
-    const alert = await sendOpsReconfirmOverdue(env, record);
+    const alert = await sendOpsReconfirmOverdue(env, record, now);
     if (alert.ok) {
       const patched = await patchReconfirm(env, record, {
         status: "overdue",
@@ -469,7 +542,8 @@ async function runGuardedReconfirmSweep(env, { now, maxRecords }) {
 
   for (const { record, decision } of collected.items) {
     const fields = record.fields || {};
-    if (!isReconfirmLifecycleState(sessionLifecycleState(env, fields))) { counters.skipped += 1; continue; }
+    if (!isReconfirmLifecycleState(sessionLifecycleState(env, fields)) ||
+        privateDepositConfirmationPending(env, fields) || usesShortNotice(env, record)) { counters.skipped += 1; continue; }
     if (!await freshForDispatch(env, record, now, counters)) continue;
     if (decision.action === GUARD_ACTIONS.SKIP) { counters.skipped += 1; continue; }
 
@@ -483,8 +557,9 @@ async function runGuardedReconfirmSweep(env, { now, maxRecords }) {
       reconfirm = reconfirmFromFields(env, record.fields, now);
     }
     if (!reconfirm || reconfirm.status === "acknowledged") { counters.skipped += 1; continue; }
-    // Never notify before the canonical D-1 16:00 ICT moment.
-    const requiredMs = Date.parse(reconfirm.required_at);
+    // Un-notified legacy (16:00/18:00) schedules are read as the current D-1 12:00 ICT schedule.
+    const schedule = buildReconfirmSchedule(sessionJobDate(env, record.fields || {}));
+    const requiredMs = Math.max(Date.parse(reconfirm.required_at), Date.parse(schedule?.required_at));
     if (Number.isFinite(requiredMs) && now < requiredMs) { counters.skipped += 1; continue; }
 
     counters.processed += 1;
@@ -522,7 +597,7 @@ async function escalateToOwner(env, record, kind, reason, now, counters) {
 
 // A failed model send is counted in the existing followup_status field (`send_failed_N`).
 // After MAX_SEND_ATTEMPTS the job stops retrying and goes to the owner as review_required.
-async function recordGuardedSendFailure(env, record, reconfirm, now, counters) {
+async function recordGuardedSendFailure(env, record, now, counters) {
   const names = reconfirmFields(env);
   const failures = parseSendFailures(record.fields?.[names.followupStatus]) + 1;
   if (failures >= MAX_SEND_ATTEMPTS) {
@@ -552,6 +627,7 @@ export async function sendOwnerFallback(env, destination, { text, sessionId = ""
   try {
     const response = await fetch(endpoint, {
       method: "POST",
+      signal: AbortSignal.timeout(10000),
       headers: { "content-type": "application/json", "x-internal-token": token },
       body: JSON.stringify(payload),
     });
@@ -614,6 +690,7 @@ function sessionFields(env) {
     jobDate: clean(env.AT_SESSIONS__JOB_DATE || "job_date"),
     modelRecordId: clean(env.AT_SESSIONS__MODEL_RECORD_ID || "Assigned Model"),
     modelName: clean(env.AT_SESSIONS__MODEL_NAME || "model_name"),
+    startTime: clean(env.AT_SESSIONS__START_TIME || "start_time"),
   };
 }
 
@@ -636,6 +713,18 @@ function reconfirmFromFields(env, fields, nowMs) {
     risk_level: clean(fields?.[names.riskLevel]) || "normal",
     backup_required: truthy(fields?.[names.backupRequired]),
   };
+  const currentSchedule = buildReconfirmSchedule(sessionJobDate(env, fields));
+  if (!reconfirm.notified_at && !reconfirm.acknowledged_at && isLegacyReconfirmSchedule(reconfirm, currentSchedule)) {
+    reconfirm.required_at = currentSchedule.required_at;
+    reconfirm.reminder_at = currentSchedule.reminder_at;
+  }
+  if (reconfirm.followup_status === SHORT_NOTICE_SENT) {
+    const start = Date.parse(fields[sessionFields(env).startTime] ?? reconfirmSnapshot(fields).start_time);
+    if (Number.isFinite(start)) {
+      reconfirm.required_at = new Date(start - SHORT_NOTICE_MS).toISOString();
+      reconfirm.reminder_at = reconfirm.overdue_at = new Date(start).toISOString();
+    }
+  }
   reconfirm.status = reconfirm.status === "acknowledged" ? "acknowledged" : deriveReconfirmStatus(reconfirm, nowMs);
   return reconfirm;
 }
@@ -683,7 +772,7 @@ async function findSessionBySessionId(env, sessionId) {
   if (!result.ok) return result;
   if (result.data?.offset || (result.data?.records || []).length > 1) return { ok: false, status: 409, error: "session_ambiguous" };
   const record = result.data?.records?.[0];
-  return record ? { ok: true, status: 200, record: { id: record.id, fields: record.fields || {} } } : { ok: false, status: 404, error: "session_not_found" };
+  return record ? { ok: true, status: 200, record: { id: record.id, createdTime: record.createdTime, fields: record.fields || {} } } : { ok: false, status: 404, error: "session_not_found" };
 }
 
 async function listSessions(env, maxRecords, filterByFormula = "") {
@@ -695,7 +784,7 @@ async function listSessions(env, maxRecords, filterByFormula = "") {
     if (filterByFormula) params.set("filterByFormula", filterByFormula);
     const result = await airtable(env, sessionTable(env), `?${params.toString()}`);
     if (!result.ok) return { ok: false, status: result.status, error: result.error, records };
-    records.push(...(result.data?.records || []).map((record) => ({ id: record.id, fields: record.fields || {} })));
+    records.push(...(result.data?.records || []).map((record) => ({ id: record.id, createdTime: record.createdTime, fields: record.fields || {} })));
     offset = clean(result.data?.offset);
     if (!offset) break;
   }
@@ -718,6 +807,9 @@ export async function sendModelNewJobNotification(env, sessionIdValue) {
   const found = await findSessionBySessionId(env, sessionId);
   if (!found.ok || !found.record) return { ok: false, error: found.error || "session_not_found" };
   const fields = found.record.fields || {};
+  if (privateThirtyPercentDeposit(fields)) {
+    return { ok: true, skipped: true, reason: "deposit_approval_owns_confirmation_delivery" };
+  }
   const state = sessionLifecycleState(env, fields);
   if (!["confirmed", "assigned"].includes(state)) {
     return { ok: true, skipped: true, reason: "session_not_assigned" };
@@ -802,7 +894,7 @@ export async function sendModelNewJobNotification(env, sessionIdValue) {
   return { ok: false, error: "model_notification_delivery_failed", line_reason: lineFailure, telegram_reason: "verified_telegram_unavailable" };
 }
 
-async function pushModelReconfirm(env, sessionRecord, reminder) {
+async function pushModelReconfirm(env, sessionRecord, reminder, shortStart = null) {
   const lineUserId = await resolveModelLineUserId(env, sessionRecord.fields || {});
   if (!lineUserId) return { ok: false, error: "model_line_user_id_missing" };
   const token = clean(env.MODEL_LINE_CHANNEL_ACCESS_TOKEN || env.LINE_CHANNEL_ACCESS_TOKEN);
@@ -811,7 +903,14 @@ async function pushModelReconfirm(env, sessionRecord, reminder) {
   const fields = sessionRecord.fields || {};
   const modelName = sessionModelName(env, fields) || "Model";
   const date = sessionJobDate(env, fields) || "วันพรุ่งนี้";
-  const text = reminder
+  const time = shortStart === null ? "" : new Intl.DateTimeFormat("th-TH", {
+    timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).format(shortStart);
+  const text = shortStart !== null
+    ? `MY MODEL · เตือนก่อนเริ่มงาน
+งานวันที่ ${date} เวลา ${time} น.
+เปิด MY MODEL เพื่อเช็กเวลาและจุดนัด แล้วกด “รับทราบงานแล้ว”`
+    : reminder
     ? `MY MODEL · Reminder\n${modelName} ยังไม่มีหลักฐานการกดรับทราบรายละเอียดล่าสุดของงานวันที่ ${date}\nกรุณาเปิด MY MODEL และกด “รับทราบงานแล้ว”`
     : `MY MODEL · งานของคุณพรุ่งนี้\nงานวันที่ ${date}\nกรุณาเปิด MY MODEL เพื่อตรวจรายละเอียดและกด “รับทราบงานแล้ว”`;
   // Open the authenticated Model dashboard. A URI action is navigation only:
@@ -837,17 +936,15 @@ async function pushModelReconfirm(env, sessionRecord, reminder) {
 
   const response = await fetch("https://api.line.me/v2/bot/message/push", {
     method: "POST",
-    headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "X-Line-Retry-Key": await reconfirmRetryKey(sessionRecord, reminder ? "reminder" : "notice") },
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json", "X-Line-Retry-Key": await reconfirmRetryKey(sessionRecord, shortStart !== null ? "short_notice" : reminder ? "reminder" : "notice") },
     body: JSON.stringify({ to: lineUserId, messages }),
   });
   return response.ok || response.status === 409 && response.headers.has("x-line-accepted-request-id") ? { ok: true } : { ok: false, error: `line_push_http_${response.status}` };
 }
 
-async function sendOpsReconfirmOverdue(env, sessionRecord) {
-  const endpoint = clean(env.TELEGRAM_INTERNAL_SEND_URL);
-  const serviceToken = clean(env.AUTH_SERVICE_EVENTS_TO_TELEGRAM || env.AUTH_SERVICE_STUDIO_TO_TELEGRAM);
-  const chatId = clean(env.TELEGRAM_BOOKING_CHAT_ID || env.TELEGRAM_ADMIN_CHAT_ID || env.TELEGRAM_CHAT_ID);
-  if (!endpoint || !serviceToken || !chatId) return { ok: false, error: "reconfirm_ops_notify_config_missing" };
+async function sendOpsReconfirmOverdue(env, sessionRecord, now) {
+  const destination = resolveOwnerDestination(env);
+  if (!destination) return { ok: false, error: "owner_destination_missing" };
 
   const fields = sessionRecord.fields || {};
   const sessionId = sessionIdFromFields(env, fields) || sessionRecord.id;
@@ -864,27 +961,15 @@ async function sendOpsReconfirmOverdue(env, sessionRecord) {
     "งานยังไม่ถูกยกเลิก และยังไม่แจ้งลูกค้าว่างานมีปัญหา",
   ].join("\n");
 
-  const threadId = clean(env.TG_THREAD_BOOKING || env.TG_THREAD_ALERTS_EXCEPTIONS || env.TG_THREAD_ALERT || env.TELEGRAM_THREAD_ID);
-  const payload = {
-    chat_id: chatId,
-    text,
-    parse_mode: "HTML",
-    disable_web_page_preview: true,
-    source: "events-worker",
-    intent: "model_reconfirm_overdue",
-    session_id: sessionId,
-  };
-  if (threadId) {
-    payload.message_thread_id = threadId;
-    payload.thread_id = threadId;
-  }
-
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-internal-token": serviceToken },
-    body: JSON.stringify(payload),
-  });
-  return response.ok ? { ok: true } : { ok: false, error: `telegram_http_${response.status}` };
+  const revision=await reconfirmRevision(reconfirmSnapshot(fields));
+  const schedule=buildReconfirmSchedule(sessionJobDate(env,fields));
+  return sendReconfirmOwnerOnce(env,{destination,sessionId,overdueAt:schedule?.overdue_at,revision,text,now,validate:async()=>{
+    const fresh=await findSessionBySessionId(env,sessionId);
+    const current=fresh.record?.fields||{};
+    return fresh.ok&&fresh.record.id===sessionRecord.id&&RECONFIRM_LIFECYCLE_STATES.has(sessionLifecycleState(env,current))&&
+      !clean(current[reconfirmFields(env).acknowledgedAt])&&
+      await reconfirmRevision(reconfirmSnapshot(current))===revision;
+  }});
 }
 
 async function resolveModelLineUserId(env, sessionFieldsValue) {
@@ -939,15 +1024,7 @@ function sessionModelRef(env, fields) {
   return fields?.[sessionFields(env).modelRecordId];
 }
 function sessionLifecycleState(env, fields) {
-  const names = sessionFields(env);
-  const keys = unique([clean(env.AT_SESSIONS__CANONICAL_STATE || "model_session_state"), names.state, names.status, "Session Status"]);
-  for (const key of keys) {
-    const value = clean(fields?.[key]);
-    // Only absent states may fall through; terminal and unknown newer values
-    // must never be replaced by a stale legacy Confirmed value.
-    if (value) return normalizeSessionState(value) || normalizeWord(value);
-  }
-  return "";
+  return readReconfirmLifecycle(env,fields);
 }
 function isReconfirmLifecycleState(value) { return RECONFIRM_LIFECYCLE_STATES.has(normalizeWord(value)); }
 

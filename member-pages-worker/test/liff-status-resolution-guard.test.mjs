@@ -168,6 +168,28 @@ test("status-first resolver skips Customer 360 for a LINE subject not yet in Mem
   assert.deepEqual(calls, ["/__internal/member-status/resolve"]);
 });
 
+test("status-first resolver only carries a trusted review signal, never a candidate or raw reason", async () => {
+  for (const [authority, hint, accepted] of [
+    ["member-link-review", "phone_conflict", true],
+    ["member-link-review", "line_ambiguous", true],
+    ["member-link-review", "unconfirmed", false],
+    ["other", "owner_review_required", false],
+  ]) {
+    const env = withStatusFirstMemberResolver(new Request("https://mmdbkk.com/member/api/liff/start", { method: "POST" }), {
+      MEMBER_STATUS_RESOLVER_SECRET: "x".repeat(32),
+      MEMBER_STATUS_RESOLVER: { fetch: () => Response.json({ ok: true, data: { member_exists: false, member_id: "do-not-forward" } }, {
+        headers: { "x-mmd-identity-authority": authority, "x-mmd-line-identity-recovery": hint, "set-cookie": "discard=1" },
+      }) },
+    });
+    const result = await env.MEMBER_STATUS_RESOLVER.fetch("https://example.invalid/__internal/member-profile/read", {
+      method: "POST", body: JSON.stringify({ line_user_id: "U" + "e".repeat(32) }),
+    });
+    assert.equal(result.headers.has("set-cookie"), false);
+    assert.equal(result.headers.get("x-mmd-line-identity-recovery"), accepted ? "owner_review_required" : null);
+    assert.deepEqual(await result.json(), { ok: true, data: { member_exists: false } });
+  }
+});
+
 test("status-first resolver keeps full profile read for an existing member", async () => {
   const calls = [];
   const upstream = {

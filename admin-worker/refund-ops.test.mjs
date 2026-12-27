@@ -15,6 +15,17 @@ const TOKEN = "airtable-token";
 const LINE_ID = "U" + "a".repeat(32);
 
 function env(extra = {}) {
+  // Keep older receipt fixtures; model persistent R2 conditional journal writes.
+  if (extra.LINE_SLIP_EVIDENCE) {
+    const original=extra.LINE_SLIP_EVIDENCE, journal=new Map();let revision=0;
+    extra={...extra,LINE_SLIP_EVIDENCE:{...original,
+      async get(key){if(!key.startsWith('owner-refund-operations/'))return original.get?.(key);const value=journal.get(key);return value?{etag:value.etag,text:async()=>value.body}:null;},
+      async put(key,body,options){if(!key.startsWith('owner-refund-operations/')){const result=await original.put?.(key,body,options);return result||{etag:'synthetic-receipt-etag'};}const old=journal.get(key),condition=options?.onlyIf;
+        if(condition?.etagMatches&&old?.etag!==condition.etagMatches||condition?.etagDoesNotMatch==='*'&&old)return null;
+        const value={body,etag:'journal-'+(++revision)};journal.set(key,value);return {etag:value.etag};
+      }
+    }};
+  }
   return {
     AIRTABLE_BASE_ID: BASE_ID,
     AIRTABLE_API_KEY: TOKEN,
@@ -230,6 +241,22 @@ test("owner receipt upload requires amount, completes task, calls LINE notifier,
     assert.equal(missingAmountResponse.status, 400);
     assert.equal((await missingAmountResponse.json()).error, "refund_amount_required");
 
+    const originalAmountPayload = record.fields.payload_json;
+    record.fields.payload_json = JSON.stringify({ ...JSON.parse(originalAmountPayload), refund_amount_due: "4500" });
+    for (const invalidAmount of ["-4500", "abc4500", "1.2.3", "0", "1.001", "1,00", "999999999999999999999"]) {
+      const invalid = new FormData();
+      invalid.append("inbox_id", "refund_receipt_test");
+      invalid.append("refund_amount", invalidAmount);
+      invalid.append("file", new File([new Uint8Array([1])], "receipt.jpg", { type:"image/jpeg" }));
+      const response = await handleRefundOpsRequest(new Request("https://www.mmdbkk.com/v1/admin/refunds/receipt", { method:"POST", body:invalid }), e, { isAuthed:async () => true });
+      assert.equal(response.status, 400, invalidAmount);
+      assert.equal((await response.json()).error, "refund_amount_invalid");
+      assert.equal(objects.size, 0);
+      assert.equal(lineCalls.length, 0);
+      assert.equal(record.fields.status, "new");
+    }
+
+    record.fields.payload_json = originalAmountPayload;
     const form = new FormData();
     form.append("inbox_id", "refund_receipt_test");
     form.append("refund_amount", "4,500");
@@ -286,7 +313,8 @@ test("owner receipt upload requires amount, completes task, calls LINE notifier,
   }
 });
 
-test("refund receipt upload sends owner Telegram completed pack with customer, admin, and model URLs", async () => {
+for (const modelName of ["Film J", null]) {
+test("refund completed pack uses only the recorded model: " + (modelName || "unknown"), async () => {
   const originalFetch = globalThis.fetch;
   const objects = new Map();
   const telegramCalls = [];
@@ -303,7 +331,7 @@ test("refund receipt upload sends owner Telegram completed pack with customer, a
         purpose:"refund",
         job_id:"JOB-FILM-J-20260929",
         session_id:"sess_film_j",
-        model_name:"Film J",
+        ...(modelName ? { model_name: modelName } : {}),
         customer_name:"คุณ SVIP",
         refund_amount_due:"4500",
         refund_currency:"THB",
@@ -381,7 +409,7 @@ test("refund receipt upload sends owner Telegram completed pack with customer, a
     assert.equal(filmJUrl.hostname, "miniapp.line.me");
     assert.equal(filmJUrl.pathname, "/2010864854-N34SgCqq/");
     assert.equal(filmJUrl.searchParams.get("source"), "refund_completed_pack");
-    assert.equal(filmJUrl.searchParams.get("model_alias"), "Film J");
+    assert.equal(filmJUrl.searchParams.get("model_alias"), modelName);
     assert.equal(filmJUrl.searchParams.get("lang"), "th");
     assert.equal(filmJUrl.searchParams.get("return_to"), "/sigil/confirm/job-model?t=film-j-signed");
     assert.equal(filmJUrl.searchParams.has("intent"), false);
@@ -395,13 +423,13 @@ test("refund receipt upload sends owner Telegram completed pack with customer, a
     assert.match(sent.text, /HYPE · REFUND COMPLETED/);
     assert.match(sent.text, /Customer receipt URL/);
     assert.match(sent.text, /Admin job URL/);
-    assert.match(sent.text, /Model job\/app URL for Film J/);
+    assert.ok(sent.text.includes("Model job/app URL for " + (modelName || "โมเดลของงานนี้")));
     assert.match(sent.text, /ส่งเฉพาะ Model job\/app URL ให้น้อง/);
     assert.equal(sent.reply_markup.inline_keyboard.length, 4);
     assert.equal(sent.reply_markup.inline_keyboard[0][0].text, "Customer receipt");
     assert.equal(sent.reply_markup.inline_keyboard[1][0].text, "Customer job/confirm");
     assert.equal(sent.reply_markup.inline_keyboard[2][0].text, "Open admin job");
-    assert.equal(sent.reply_markup.inline_keyboard[3][0].text, "Send to Film J");
+    assert.equal(sent.reply_markup.inline_keyboard[3][0].text, "Send to " + (modelName || "โมเดลของงานนี้"));
     const stored = JSON.parse(record.fields.payload_json);
     assert.equal(stored.owner_telegram_delivery_status, "sent");
     assert.equal(stored.owner_telegram_message_id, 99);
@@ -413,6 +441,8 @@ test("refund receipt upload sends owner Telegram completed pack with customer, a
     globalThis.fetch = originalFetch;
   }
 });
+
+}
 
 
 test("refund owner page renders a clickable upload trigger and well-formed reference field", async () => {
@@ -639,7 +669,7 @@ test("targeted native refund POST keeps the case URL on the result page", async 
     );
     assert.equal(response.status, 200);
     const body = await response.text();
-    assert.match(body, /อัปโหลดสลิปสำเร็จ/);
+    assert.match(body, /บันทึกสลิปแล้ว/);
     assert.match(
       body,
       /href="\/internal\/admin\/refunds\?inbox_id=refund_manual_man_20260929_pay_mulcs8o4&amp;action=upload">กลับ Refund เคสนี้<\/a>/,
@@ -791,7 +821,7 @@ test("Refund Ops recovery completes an orphan R2 receipt without asking owner to
 });
 
 
-test("recovery retries failed LINE delivery without sending duplicate HYPE Telegram", async () => {
+test("legacy failed LINE delivery needs reconciliation without duplicating HYPE Telegram", async () => {
   const originalFetch = globalThis.fetch;
   const inboxId = "refund_retry_line_only";
   const key = `owner-refund-receipts/2026/09/${encodeURIComponent(inboxId)}/receipt.jpg`;
@@ -817,6 +847,7 @@ test("recovery retries failed LINE delivery without sending duplicate HYPE Teleg
         receipt_byte_size:420000,
         customer_receipt_delivery_status:"failed",
         customer_receipt_delivery_reason:"line_push_failed",
+        customer_receipt_delivery_http_status:429,
         owner_telegram_delivery_status:"sent",
         owner_telegram_message_id:3234,
       }),
@@ -880,16 +911,17 @@ test("recovery retries failed LINE delivery without sending duplicate HYPE Teleg
     assert.equal(payload.ok, true);
     assert.equal(payload.recovered, false);
     assert.equal(payload.delivery_retried, true);
-    assert.equal(payload.line_notification.sent, true);
+    assert.equal(payload.line_notification.sent, false);
+    assert.equal(payload.review_required, true);
     assert.equal(payload.owner_telegram.sent, true);
     assert.equal(payload.owner_telegram.skipped, true);
     assert.equal(payload.owner_telegram.reason, "already_sent");
     assert.equal(payload.owner_telegram.message_id, 3234);
-    assert.equal(lineCalls, 1);
+    assert.equal(lineCalls, 0);
     assert.equal(telegramCalls, 0);
 
     const stored = JSON.parse(record.fields.payload_json);
-    assert.equal(stored.customer_receipt_delivery_status, "sent");
+    assert.equal(stored.customer_receipt_delivery_status, "unknown");
     assert.equal(stored.owner_telegram_delivery_status, "sent");
     assert.equal(stored.owner_telegram_message_id, 3234);
   } finally {
@@ -920,7 +952,8 @@ test("recovery persists LINE 429 quota diagnosis without duplicating HYPE", asyn
         receipt_uploaded_at:"2026-09-29T09:06:02.950Z",
         receipt_mime_type:"image/jpeg",
         receipt_byte_size:420000,
-        customer_receipt_delivery_status:"failed",
+        customer_receipt_delivery_status:"skipped",
+        customer_receipt_delivery_http_status:429,
         owner_telegram_delivery_status:"sent",
         owner_telegram_message_id:3235,
       }),
@@ -1006,3 +1039,4 @@ test("recovery persists LINE 429 quota diagnosis without duplicating HYPE", asyn
     globalThis.fetch=originalFetch;
   }
 });
+

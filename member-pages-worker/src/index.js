@@ -22,6 +22,7 @@ import { handlePublicMembershipPayment, isPublicMembershipPaymentPath } from "./
 import { handleLiffPromotionPurchase, isLiffPromotionPurchasePath } from "./liff-promotion-purchase.js";
 import { handleLiffRenewalCard, isLiffRenewalCardPath } from "./liff-renewal-card.js";
 import { handleMemberPaymentsBff, isMemberPaymentsBffPath } from "./member-payments-bff.js";
+import { handleBlackCardPayment, isBlackCardPaymentPath } from './blackcard-payment.js';
 import { handleTmibAct001Content, isTmibAct001ContentPath } from "./tmib-act001-content.js";
 import { handleTmibAct001Media, isTmibAct001MediaPath } from "./tmib-media-lazy-seed.js";
 import {
@@ -55,6 +56,8 @@ import { handleMemberTelegramBind, isMemberTelegramBindPath } from "./member-tel
 import { handleMedicalVerifiedRequest, isMedicalVerifiedRequestPath } from "./medical-verified-request.js";
 import { queueAuthorityEvent } from "../../shared/posthog-authority-events.mjs";
 import { HISTORY_PREVIEW_PATH, handleMemberHistoryPreview } from "./member-history-preview.js";
+import { handleFirstContact, isFirstContactPath } from "./first-contact.js";
+import { isPreviewHandoffIssuer, issuePreviewHandoff } from "./first-contact-preview-handoff.js";
 
 function queueVerifiedLiffSessionEvent(request, response, env, ctx) {
   if (request.method !== "POST" || !response?.ok) return;
@@ -89,6 +92,8 @@ export { RememberedLoginDevice } from "./liff-remembered-login-device.js";
 export default {
   async fetch(request, env = {}, ctx) {
     const url = new URL(request.url);
+    if (isPreviewHandoffIssuer(url)) return issuePreviewHandoff(request, env);
+    if (isFirstContactPath(url)) return handleFirstContact(request, env);
     if (url.pathname === HISTORY_PREVIEW_PATH) return handleMemberHistoryPreview(request, env);
 
     // TMIB Long Story routes resolve before generic response decorators. Media
@@ -100,6 +105,7 @@ export default {
     if (isPublicMembershipPaymentPath(url)) return handlePublicMembershipPayment(request, env);
     if (isLiffPromotionPurchasePath(url)) return handleLiffPromotionPurchase(request, env);
     if (isLiffRenewalCardPath(url)) return handleLiffRenewalCard(request, env);
+    if (isBlackCardPaymentPath(url)) return handleBlackCardPayment(request, env);
     if (isMemberPaymentsBffPath(url)) return handleMemberPaymentsBff(request, env);
     if (isMemberTelegramBindPath(url)) return handleMemberTelegramBind(request, env);
     if (isMedicalVerifiedRequestPath(url)) {

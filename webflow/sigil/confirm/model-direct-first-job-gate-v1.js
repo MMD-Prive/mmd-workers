@@ -25,8 +25,10 @@
     return raw.startsWith("en") ? "en" : raw.startsWith("zh") ? "zh" : "th";
   };
 
+  // MY MODEL accepts a return_to with exactly one query key (t). Language travels
+  // on the LIFF URL itself, so it must not be appended here.
   function modelReturnTo(token) {
-    return "/sigil/confirm/job-model?t=" + encodeURIComponent(token) + "&lang=" + lang();
+    return "/sigil/confirm/job-model?t=" + encodeURIComponent(token);
   }
 
   function liffUrl(token) {

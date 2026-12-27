@@ -134,6 +134,7 @@ for (const status of ['pending_review', 'under_review']) {
       AIRTABLE_HTTP: { fetch: async (url, init) => {
         methods.push(url.method || init?.method || 'GET');
         const formula = new URL(url.url || url).searchParams.get('filterByFormula');
+        if (decodeURIComponent(new URL(url.url || url).pathname).endsWith('/Payout Evidence')) return Response.json({records:[]});
         assert.ok(formula.includes(`{status}='${status}'`));
         return Response.json({ records: [proof] });
       } },
@@ -145,7 +146,7 @@ for (const status of ['pending_review', 'under_review']) {
     assert.equal(items.length, 1);
     assert.equal(items[0].status, status);
     assert.equal(items[0].reviewable, true);
-    assert.deepEqual(methods, ['GET']);
+    assert.deepEqual(methods, ['GET', 'GET']);
   });
 }
 

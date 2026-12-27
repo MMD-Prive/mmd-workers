@@ -1,6 +1,8 @@
+import {RENEWAL,decodeRenewalBaseline,buildReviewedRenewalModules,verifyUploadedRenewalModules,inspectRenewalReleaseCheckout} from './member-pages-renewal-artifact.mjs';
 // Strict-inherit, code-only release transport for member-pages-worker.
 // Importing this file never contacts GitHub or Cloudflare.
 import assert from 'node:assert/strict';
+import {COMPANION_BASE_VERSION,COMPANION_BASE_DEPLOYMENT,COMPANION_CANDIDATE_SHA256,ACTIVE_ARTIFACT_SHA256,decodeBaselineModule,buildReviewedCompanionModules,verifyUploadedCompanionModules,COMPANION_MAIN_MODULE,COMPANION_WRAPPER_SHA256} from './member-pages-artifact-delta.mjs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -20,7 +22,36 @@ export const CODE_ONLY_GRAPHICS_SOURCE_SHA = 'a53571bc9d572755dff65599767d09a240
 export const CODE_ONLY_STARTUP_BASE_SHA = 'ebf5236b6d9a3e9bea28c89db1f6c2e18b8ddebc';
 export const CODE_ONLY_SOURCE_SHA = 'fe5f9d98876b600421c5614efc049ffc890b8adb';
 export const CODE_ONLY_MY_MMD_SOURCE_SHA = '871d99cd9eb1c8d53e1d473160119030dca01d4c';
+export const RECOVERY_SOURCE_SHA = 'd82c284fb48943c7c8a8cc5a970107f799186ee3';
+export const RECOVERY_BASE_SOURCE_SHA = CODE_ONLY_MY_MMD_SOURCE_SHA;
+export const RECOVERY_RUNTIME_PATHS = [
+  'member-pages-worker/src/liff-identity-foundation.js',
+  'member-pages-worker/src/member-email-recovery.js',
+].sort();
 export const CODE_ONLY_SOURCE_CONFIG_BLOB = 'e26a9d3436140f381f5d6f55311c43c81e7deb40';
+// #2843 is an isolated candidate scope. The active d81d1bad version was
+// uploaded from an earlier Worker artifact with six in-bundle edits, so this
+// inventory does not authorize changing the executable source pin below.
+export const COMPANION_DELTA_BASE_SHA = '5f7f09bffb6584df5a7322d178b39945fdef1aba';
+export const COMPANION_DELTA_SOURCE_SHA = '7f9c8f9f410a0ed0003d07de0c0675a0a56748d8';
+export const COMPANION_DELTA_BLOBS = {
+  'member-pages-worker/src/liff-customer-brand-v6.js': '2d0ca3be2e7101e71147bc9d3e4b37c78fd9291b',
+  'member-pages-worker/src/liff-member-shell.js': 'adf08770907963156a528241a0a052a9773df90f',
+  'member-pages-worker/src/liff-personal-main-public-images.js': 'e2f2afeb7e9b338eec4514ba98428d1b6932d08e',
+  'member-pages-worker/src/liff-personal-main.js': '6dfa638dbdf1369d2fefabdaf6ef1d66fad6fac9',
+  'member-pages-worker/test/liff-member-shell.test.mjs': 'fcd3eb34c60b3d1f2348f56d8cd74fb50300e9d7',
+  'member-pages-worker/test/liff-personal-main.test.mjs': '472ad05be48c0590e73bc34f1eee8d9bf733da11',
+};
+
+export function validateCompanionDelta(paths, readBlob) {
+  assert.deepEqual([...paths].sort(), Object.keys(COMPANION_DELTA_BLOBS).sort(),
+    'Companion source delta differs from reviewed #2843 paths');
+  for (const [path, expected] of Object.entries(COMPANION_DELTA_BLOBS)) {
+    assert.equal(readBlob(COMPANION_DELTA_SOURCE_SHA, path), expected,
+      'Companion reviewed source blob drift');
+  }
+  return Object.keys(COMPANION_DELTA_BLOBS).sort();
+}
 // Every runtime, test, and build-control path changed since the original startup release.
 // The source pin and exact path inventory prevent a later main change entering this release.
 export const CODE_ONLY_POST_STARTUP_PATHS = [
@@ -174,6 +205,27 @@ export function validateMyMmdSourceHistory(sha, isAncestor) {
     ...CODE_ONLY_MY_MMD_INCLUDED_PULL_REQUESTS.map(pr => pr.merge_sha)]) {
     assert.equal(isAncestor(ancestor, sha), true, 'reviewed MY MMD release commit missing from source history');
   }
+}
+
+export function inspectRecoveryReleaseCheckout(releaseSha, sourceDirectory, {
+  recoverySha = RECOVERY_SOURCE_SHA,
+  baseSha = RECOVERY_BASE_SOURCE_SHA,
+  releaseDirectory = process.cwd(),
+  git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding:'utf8', stdio:['ignore','pipe','ignore'] }).trim(),
+} = {}) {
+  assert.match(releaseSha || '', /^[a-f0-9]{40}$/);
+  assert.equal(resolve(git(sourceDirectory, 'rev-parse', '--show-toplevel')), resolve(sourceDirectory));
+  assert.equal(git(sourceDirectory, 'rev-parse', 'HEAD'), baseSha, 'recovery baseline checkout drift');
+  const changed = git(sourceDirectory, 'status', '--porcelain', '--untracked-files=all')
+    .split('\n').filter(Boolean).map(line => line.slice(3)).sort();
+  assert.deepEqual(changed, RECOVERY_RUNTIME_PATHS, 'recovery source overlay escaped runtime scope');
+  for (const path of RECOVERY_RUNTIME_PATHS) {
+    assert.equal(git(sourceDirectory, 'rev-parse', 'HEAD:'+path), git(sourceDirectory, 'rev-parse', recoverySha+':'+path),
+      'recovery overlay blob drift: '+path);
+  }
+  assert.equal(git(releaseDirectory, 'rev-parse', 'HEAD'), releaseSha, 'release tooling checkout drift');
+  assert.equal(git(releaseDirectory, 'status', '--porcelain', '--untracked-files=all'), '', 'dirty release tooling checkout');
+  return {method:'baseline-plus-reviewed-recovery-overlay', base_sha:baseSha, recovery_sha:recoverySha, paths:RECOVERY_RUNTIME_PATHS};
 }
 
 export function validatePostStartupSourcePaths(paths) {
@@ -352,6 +404,7 @@ export function createTransport(token, request = fetch) {
     const id = '[a-f0-9-]{36}';
     const reads = new RegExp(`^${ROOT}/(deployments(?:/${id})?|versions(?:/${id})?|script-settings|schedules|subdomain)$`, 'i').test(path)
       || new RegExp(`^${VERSION_ROOT}/${id}$`, 'i').test(path)
+      || new RegExp(`^${VERSION_ROOT}/${id}\\?include=modules$`, 'i').test(path)
       || path === `/zones/${ZONE}/workers/routes`;
     const writes = method === 'POST' && [ROOT + '/versions?bindings_inherit=strict', ROOT + '/deployments'].includes(path);
     assert.ok((method === 'GET' && reads) || writes, 'Cloudflare call outside code-only allowlist');
@@ -376,7 +429,16 @@ export async function releaseMemberPagesCodeOnly(io) {
   try {
     await io.approve(diagnostics.mark);
     diagnostics.mark('RELEASE_SOURCE_PIN');
-    assert.equal(io.sha, CODE_ONLY_MY_MMD_SOURCE_SHA, 'release source must be the exact reviewed MY MMD merge');
+    const renewalMode=io.mode==='renewal-artifact';
+    const recoveryMode=io.mode==='recovery-artifact';
+    const artifactMode=io.mode==='companion-artifact'||renewalMode;
+    const artifactContract=renewalMode ? {baseVersion:RENEWAL.baselineVersion,baseDeployment:RENEWAL.baselineDeployment,sourceSha:RENEWAL.sourceSha,baselineHash:RENEWAL.baselineSha256,candidateHash:RENEWAL.candidateSha256,mainModule:RENEWAL.mainModule,wrapperHash:RENEWAL.wrapperSha256,decode:decodeRenewalBaseline,build:buildReviewedRenewalModules,verify:verifyUploadedRenewalModules} : {baseVersion:COMPANION_BASE_VERSION,baseDeployment:COMPANION_BASE_DEPLOYMENT,sourceSha:COMPANION_DELTA_SOURCE_SHA,baselineHash:ACTIVE_ARTIFACT_SHA256,candidateHash:COMPANION_CANDIDATE_SHA256,mainModule:COMPANION_MAIN_MODULE,wrapperHash:COMPANION_WRAPPER_SHA256,decode:decodeBaselineModule,build:buildReviewedCompanionModules,verify:verifyUploadedCompanionModules};
+    assert.ok(io.mode===undefined || artifactMode || recoveryMode,'unsupported release mode');
+    assert.equal(io.sha, artifactMode ? artifactContract.sourceSha : recoveryMode ? RECOVERY_SOURCE_SHA : CODE_ONLY_MY_MMD_SOURCE_SHA, 'release source must be the exact reviewed merge');
+    if(artifactMode){
+      assert.equal(io.expectedVersion,artifactContract.baseVersion);
+      assert.equal(io.expectedDeployment,artifactContract.baseDeployment);
+    }
     assert.match(io.releaseSha || '', /^[a-f0-9]{40}$/);
     const call = (suffix, init) => io.call(ROOT + suffix, init);
     diagnostics.mark('CF_DEPLOYMENT_READ');
@@ -393,11 +455,29 @@ export async function releaseMemberPagesCodeOnly(io) {
     assert.equal(baselineAnnotation?.id, current, 'active version annotation identity mismatch');
     const baselineSourceSha = versionAnnotations(baselineAnnotation)?.['workers/commit_sha'];
     diagnostics.mark('CF_BASELINE_SOURCE_CHECK');
-    assert.match(baselineSourceSha || '', /^[a-f0-9]{40}$/, 'active source provenance missing');
-    state.baseline_source_sha = baselineSourceSha;
+    let artifactBaseline;
+    if(artifactMode){
+      artifactBaseline=artifactContract.decode(await io.call(VERSION_ROOT+'/'+current+'?include=modules'));
+      state.baseline_artifact_sha256=artifactContract.baselineHash;
+      state.preserved_wrapper_sha256=artifactContract.wrapperHash;
+      delete state.source_sha;
+      state.delta_source_sha=io.sha;
+    }else{
+      assert.match(baselineSourceSha || '', /^[a-f0-9]{40}$/, 'active source provenance missing');
+      state.baseline_source_sha = baselineSourceSha;
+    }
     diagnostics.mark('CF_CONFIG_CHECK');
     const config = versionConfiguration(baseline);
+    if (recoveryMode) {
+      assert.ok(config.bindings.some(binding => binding.name === 'CUSTOMER_REQUEST_MUTATION'),
+        'recovery release requires the existing CUSTOMER_REQUEST_MUTATION binding');
+    }
     const metadata = uploadMetadata(baseline, io.sha);
+    if(artifactMode){
+      metadata.main_module=artifactContract.mainModule;
+      delete metadata.annotations['workers/commit_sha'];
+    }
+    if(artifactMode) metadata.annotations['workers/message']=`member-pages artifact-delta base=${artifactContract.baseVersion} delta-sha=${io.sha} bundle-sha256=${artifactContract.candidateHash}`;
     state.configuration_digest = digest(config);
     diagnostics.mark('CF_SETTINGS_READ');
     state.settings_digest = digest(await call('/script-settings'));
@@ -425,7 +505,8 @@ export async function releaseMemberPagesCodeOnly(io) {
     state.baseline_deployment = deployment.id;
     state.source_evidence = await io.sourceCheck(diagnostics.mark, baselineSourceSha);
     diagnostics.mark('BUNDLE_BUILD');
-    const module = await io.bundle(baseline);
+    const artifactModules=artifactMode ? await artifactContract.build(artifactBaseline) : null;
+    const module = artifactMode ? artifactModules.find(m=>m.name==='runtime-index.js').bytes : await io.bundle(baseline);
     diagnostics.mark('BUNDLE_CHECK');
     assert.ok(module instanceof Uint8Array && module.byteLength > 0, 'compiled Worker module required');
     state.bundle_sha256 = createHash('sha256').update(module).digest('hex');
@@ -435,7 +516,9 @@ export async function releaseMemberPagesCodeOnly(io) {
 
     const form = new FormData();
     form.set('metadata', JSON.stringify(metadata));
-    form.set('worker.js', new Blob([module], { type: 'application/javascript+module' }), 'worker.js');
+    if(artifactMode){
+      for(const item of artifactModules)form.set(item.name,new Blob([item.bytes],{type:'application/javascript+module'}),item.name);
+    }else form.set('worker.js', new Blob([module], { type: 'application/javascript+module' }), 'worker.js');
     save('upload-attempted-outcome-unknown');
     diagnostics.mark('UPLOAD_REQUEST');
     const uploaded = await call('/versions?bindings_inherit=strict', { method: 'POST', body: form });
@@ -457,6 +540,11 @@ export async function releaseMemberPagesCodeOnly(io) {
     const exactAnnotations = versionAnnotations(annotationReadback);
     assert.equal(exactAnnotations?.['workers/commit_sha'], metadata.annotations['workers/commit_sha'], 'source SHA annotation mismatch');
     assert.equal(exactAnnotations?.['workers/message'], metadata.annotations['workers/message'], 'source message annotation mismatch');
+    if(artifactMode){
+      const artifact=await io.call(VERSION_ROOT+'/'+uploaded.id+'?include=modules');
+      artifactContract.verify(artifact,uploaded.id);
+    }
+
     diagnostics.mark('UPLOADED_LATEST_READ');
     const versions = (await call('/versions'))?.items;
     diagnostics.mark('UPLOADED_LATEST_CHECK');
@@ -533,27 +621,48 @@ export function buildMemberPagesBundle(dir, sourceDirectory, run = execFileSync)
   return readFileSync(join(dir,'runtime-index.js'));
 }
 
+export function inspectCompanionReleaseCheckout(releaseSha, directory=process.cwd()) {
+  const git=(...args)=>execFileSync('git',args,{cwd:directory,encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();
+  assert.match(releaseSha || '',/^[a-f0-9]{40}$/);
+  assert.equal(resolve(git('rev-parse','--show-toplevel')),resolve(directory),'checkout root mismatch');
+  assert.equal(git('rev-parse','HEAD'),releaseSha,'release checkout SHA drift');
+  assert.equal(git('status','--porcelain','--untracked-files=all','--ignored'),'','dirty release checkout');
+  git('merge-base','--is-ancestor',COMPANION_DELTA_SOURCE_SHA,releaseSha);
+  const paths=git('diff','--name-only',COMPANION_DELTA_BASE_SHA,COMPANION_DELTA_SOURCE_SHA).split('\n').filter(Boolean);
+  validateCompanionDelta(paths,(sha,path)=>git('rev-parse',sha+':'+path));
+  return {method:'verified-active-artifact-delta',delta_source_sha:COMPANION_DELTA_SOURCE_SHA,
+    baseline_artifact_sha256:ACTIVE_ARTIFACT_SHA256,candidate_sha256:COMPANION_CANDIDATE_SHA256};
+}
+
 async function main() {
   assert.equal(process.argv[2], '--execute-approved', 'explicit approved execution flag required');
   assert.equal(process.env.PRODUCTION_APPROVED, 'true', 'Owner approval input required');
   assert.equal(process.env.CLOUDFLARE_ACCOUNT_ID, ACCOUNT, 'wrong Cloudflare account');
   const releaseSha = process.env.GITHUB_SHA;
   const sourceDirectory = process.env.SOURCE_DIRECTORY;
+  const renewalMode=process.env.RELEASE_MODE==='renewal-artifact';
+  const recoveryMode=process.env.RELEASE_MODE==='recovery-artifact';
+  const artifactMode=process.env.RELEASE_MODE==='companion-artifact'||renewalMode;
+  assert.ok(process.env.RELEASE_MODE===undefined || ['release','companion-artifact','renewal-artifact','recovery-artifact'].includes(process.env.RELEASE_MODE),'unsupported release mode');
   const approve = async diagnostic => {
     await verifyOwnerApproval(process.env, fetch, {diagnostic});
-    inspectCodeOnlyCheckouts(releaseSha, sourceDirectory,
+    if(renewalMode) inspectRenewalReleaseCheckout(releaseSha);
+    else if(artifactMode) inspectCompanionReleaseCheckout(releaseSha);
+    else if(recoveryMode) inspectRecoveryReleaseCheckout(releaseSha, sourceDirectory);
+    else inspectCodeOnlyCheckouts(releaseSha, sourceDirectory,
       {diagnostic, targetSourceSha:CODE_ONLY_MY_MMD_SOURCE_SHA});
   };
   const dir = mkdtempSync(join(tmpdir(),'mmd-member-pages-code-only-'));
   const journal = resolve(process.env.RUNNER_TEMP || dir,'member-pages-code-only-receipt.json');
   await releaseMemberPagesCodeOnly({
-    sha:CODE_ONLY_MY_MMD_SOURCE_SHA,
+    sha:renewalMode ? RENEWAL.sourceSha : artifactMode ? COMPANION_DELTA_SOURCE_SHA : recoveryMode ? RECOVERY_SOURCE_SHA : CODE_ONLY_MY_MMD_SOURCE_SHA,
+    ...((artifactMode || recoveryMode) ? {mode:process.env.RELEASE_MODE} : {}),
     releaseSha,
     expectedVersion: process.env.EXPECTED_VERSION,
     expectedDeployment: process.env.EXPECTED_DEPLOYMENT,
     approve,
     call: createTransport(process.env.CLOUDFLARE_API_TOKEN),
-    sourceCheck: async (diagnostic, baselineSourceSha) => inspectCodeOnlyCheckouts(releaseSha, sourceDirectory,
+    sourceCheck: async (diagnostic, baselineSourceSha) => renewalMode ? inspectRenewalReleaseCheckout(releaseSha) : artifactMode ? inspectCompanionReleaseCheckout(releaseSha) : recoveryMode ? inspectRecoveryReleaseCheckout(releaseSha, sourceDirectory) : inspectCodeOnlyCheckouts(releaseSha, sourceDirectory,
       {diagnostic, targetSourceSha:CODE_ONLY_MY_MMD_SOURCE_SHA, baselineSourceSha}),
     bundle: async () => buildMemberPagesBundle(dir, sourceDirectory),
     save: value => writeFileSync(journal,JSON.stringify(value,null,2),{mode:0o600}),

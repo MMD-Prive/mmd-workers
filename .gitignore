@@ -6,6 +6,8 @@ dist
 *.dev.vars
 .env
 .env.*
+/.build-r5/
+/.r5-*.log
 
 # Next.js build output
 .next/
@@ -14,5 +16,14 @@ apps/**/.next/
 # Local Netlify folder
 .netlify
 
+# Local release receipts (not source)
+.deploy-receipts/
 # Isolated, checksum-verified MY MMS presentation build.
 /.release/my-mms-customer/
+
+# #2141 - private LINE OA / Telegram customer-identity evidence (never commit)
+telegram-member-link-source.csv
+**/telegram-member-link-source.csv
+**/telegram-member-link-source-*.csv
+**/line_oa_chat_csv_*.zip
+**/line_oa_chat_csv_*.csv

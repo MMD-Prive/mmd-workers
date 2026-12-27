@@ -17,6 +17,14 @@ const patch = [
 const classify = files => classifyConfirmationRelease({ event: 'push', before, after, head: after, files, confirmationChanges: [] });
 const source = name => readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), 'utf8');
 
+test('source merges cannot run the live confirmation-link reissue canary', () => {
+  const workflow = source('member-model-shared-session-production-canary.yml');
+  assert.match(workflow, /^  workflow_dispatch:/m);
+  assert.doesNotMatch(workflow, /^  (?:push|pull_request|pull_request_target|schedule|workflow_run|workflow_call|repository_dispatch):/m);
+  assert.match(workflow, /if: github.event_name == 'workflow_dispatch' && github.ref == 'refs\/heads\/main'/);
+  assert.match(workflow, /refresh_confirmation_links/);
+});
+
 test('PR 2706 and each protected path require owner-approved release, including mixed pushes', () => {
   assert.equal(classify(patch).ownerApprovedRequired, true);
   for (const file of patch) {
@@ -32,6 +40,12 @@ test('PR 2706 and each protected path require owner-approved release, including 
 
 test('unrelated verified push retains the existing integrated release decision', () => {
   assert.deepEqual(classify(['payments-worker/final-payment-flow.js']), { ownerApprovedRequired: false, reason: 'unrelated_push' });
+});
+
+test('Renewal preparation cannot automatically deploy Payments or rotate Telegram secrets',()=>{
+  for(const path of ['shared/membership-promotion-policy.mjs','payments-worker/canonical-web-renewal-settlement.js','payments-worker/reviewed-membership-write-through.js','payments-worker/reviewed-proof.js']) {
+    assert.deepEqual(classify([path]),{ownerApprovedRequired:true,reason:'renewal_owner_approval_required'});
+  }
 });
 
 test('manual, missing/zero SHA, wrong checkout, and empty diff fail closed', () => {
@@ -102,7 +116,7 @@ test('owner-approved exact-SHA/environment gates remain and receipt validation p
   const workflow = source('deploy-payments-worker-owner-approved.yml');
   assert.match(workflow, /on:\n  workflow_dispatch:/);
   assert.doesNotMatch(workflow, /^  (?:push|pull_request|schedule|workflow_run):/m);
-  for (const gate of ["github.ref == 'refs/heads/main'", "github.actor == 'mmdprive'", "github.triggering_actor == 'mmdprive'", 'github.run_attempt == 1', 'inputs.production_approved == true', 'inputs.approved_sha == github.sha', 'environment: mmd-production-mutation', "if: needs.verify-protection.result == 'success'"]) {
+  for (const gate of ["github.ref == 'refs/heads/main'", "contains(fromJSON('[\"mmdprive\",\"ittchie\"]'), github.actor)", 'github.triggering_actor == github.actor', 'github.run_attempt == 1', 'inputs.production_approved == true', 'inputs.approved_sha == github.sha', 'environment: mmd-production-mutation', "if: needs.verify-protection.result == 'success'"]) {
     assert.ok(workflow.includes(gate), gate);
   }
   assert.match(workflow, /uses: \.\/\.github\/workflows\/admin-production-approval.yml/);

@@ -19,6 +19,7 @@ const INDEX_FIELDS = [
   "resolution_status",
   "session_lookup_status",
   "confidence",
+  "last_synced_at",
   "current_rights_source",
 ];
 
@@ -69,7 +70,7 @@ export async function enrichLineageWithPerRename(request, response, env = {}) {
         items: [],
         no_canonical_match: true,
         count: 0,
-        manual_fallback: true,
+        manual_fallback: false,
         per_rename_alias: false,
         per_rename_alias_ambiguous: true,
         lineage_warnings: unique([
@@ -187,7 +188,8 @@ export async function resolvePerRenameAlias(env, query, options = {}) {
       const sameClient = best.filter((match) => match.client_ids.includes(clientId));
       const chosen = sameClient.sort(compareMatches)[0];
       const client = await fetchCanonicalClient(env, clientId);
-      if (!client?.id || !chosen) {
+      if (!client?.id) throw new Error("per_rename_canonical_client_unavailable");
+      if (!chosen) {
         return {
           state: "ambiguous",
           client_ids: linkedIds,
@@ -195,7 +197,7 @@ export async function resolvePerRenameAlias(env, query, options = {}) {
           reason: "canonical_fetch_incomplete",
         };
       }
-      if (expectedLineUserId && canonicalClientLineConflict(client, expectedLineUserId)) {
+      if (canonicalClientLineConflict(client, expectedLineUserId || chosen.line_user_id)) {
         return {
           state: "ambiguous",
           client_ids: linkedIds,
@@ -225,8 +227,8 @@ export async function resolvePerRenameAlias(env, query, options = {}) {
   const sameClient = best.filter((match) => match.client_ids.includes(clientId));
   const chosen = sameClient.sort(compareMatches)[0];
   const client = await fetchCanonicalClient(env, clientId);
-  if (!client?.id) return { state: "none" };
-  if (expectedLineUserId && canonicalClientLineConflict(client, expectedLineUserId)) {
+  if (!client?.id) throw new Error("per_rename_canonical_client_unavailable");
+  if (canonicalClientLineConflict(client, expectedLineUserId || chosen.line_user_id)) {
     return {
       state: "ambiguous",
       client_ids: [clientId],
@@ -244,9 +246,14 @@ export async function resolvePerRenameAlias(env, query, options = {}) {
 
 export async function searchAuthoritativePerRenameRows(env, query) {
   requireStorage(env);
-  const table = clean(env.AIRTABLE_TABLE_PRE_SESSION_CLIENT_INDEX_ID || env.AIRTABLE_TABLE_PRE_SESSION_CLIENT_INDEX) || DEFAULT_PRE_SESSION_CLIENT_INDEX_TABLE;
   const forms = querySearchForms(query);
   if (!forms.length) return [];
+  const rows = await readAuthoritativePerRenameIndex(env);
+  return rows.filter((record) => forms.some((form) => rowContainsSearchTokens(record, searchTokens(form).slice(0, 6))));
+}
+
+async function readAuthoritativePerRenameIndex(env, fetcher = fetch) {
+  const table = clean(env.AIRTABLE_TABLE_PRE_SESSION_CLIENT_INDEX_ID || env.AIRTABLE_TABLE_PRE_SESSION_CLIENT_INDEX) || DEFAULT_PRE_SESSION_CLIENT_INDEX_TABLE;
 
   // The production Airtable base rejects the former filterByFormula expression
   // with HTTP 422. The index is intentionally small and bounded, so read it in
@@ -263,13 +270,14 @@ export async function searchAuthoritativePerRenameRows(env, query) {
     else params.delete("offset");
 
     const url = `${AIRTABLE_API}/${encodeURIComponent(env.AIRTABLE_BASE_ID)}/${encodeURIComponent(table)}?${params.toString()}`;
-    const result = await fetch(url, {
+    const result = await fetcher(url, {
       headers: { Authorization: `Bearer ${env.AIRTABLE_API_KEY}`, Accept: "application/json" },
     });
     if (!result.ok) throw new Error(`airtable_${table}_${result.status}`);
 
-    const data = await result.json().catch(() => ({}));
-    const page = Array.isArray(data.records) ? data.records : [];
+    const data = await result.json();
+    if (!Array.isArray(data?.records)) throw new Error("per_rename_index_invalid_response");
+    const page = data.records;
     rows.push(...page);
     offset = clean(data.offset);
 
@@ -279,7 +287,81 @@ export async function searchAuthoritativePerRenameRows(env, query) {
     if (offset) await pause(AIRTABLE_PAGE_PAUSE_MS);
   } while (offset);
 
-  return rows.filter((record) => forms.some((form) => rowContainsSearchTokens(record, searchTokens(form).slice(0, 6))));
+  return rows;
+}
+
+// Read-only batch projection for the authenticated By Your Request inbox.
+// Match only stable request IDs; a historical filename or chat name is never
+// used to link a customer. Read the existing authoritative index once per list.
+export async function readRequestCustomerNames(env, items) {
+  const validClient = value => /^rec[A-Za-z0-9]{14}$/.test(clean(value));
+  const unresolved = state => ({ state, per_rename: null, client_name: null, source: null });
+  const refs = items.map(item => ({
+    id: validClient(item.canonical_client_id) ? item.canonical_client_id : '',
+    line: canonicalLineUserId(item.line_user_id),
+  }));
+  const results = refs.map(ref => unresolved(ref.id || ref.line ? 'not_found' : 'unknown'));
+  if (!refs.some(ref => ref.id || ref.line)) return results;
+  try {
+    requireStorage(env);
+    const fetcher = env.AIRTABLE_HTTP?.fetch ? env.AIRTABLE_HTTP.fetch.bind(env.AIRTABLE_HTTP) : fetch;
+    const index = await readAuthoritativePerRenameIndex(env, fetcher);
+    const matches = index.map(row => {
+      const line = canonicalLineUserId(row.fields?.line_user_id);
+      const match = line && authoritativeMatch(row, line);
+      return match ? { ...match, line, client: match.client_ids[0] } : null;
+    }).filter(Boolean);
+    const choices = refs.map((ref, i) => {
+      if (!ref.id && !ref.line) return null;
+      const relevant = matches.filter(m => (ref.id && m.client === ref.id) || (ref.line && m.line === ref.line));
+      const exact = relevant.filter(m => (!ref.id || m.client === ref.id) && (!ref.line || m.line === ref.line));
+      const ids = new Set(exact.map(m => m.client));
+      const lines = new Set(exact.map(m => m.line));
+      // Do not hide conflicting identity by selecting a preferred nickname.
+      if (relevant.length !== exact.length || ids.size > 1 || lines.size > 1) {
+        results[i] = unresolved('conflict');
+        return null;
+      }
+      const match = exact.sort(compareMatches)[0];
+      const id = ref.id || match?.client;
+      return validClient(id) ? { id, line: ref.line || match?.line || '', match } : null;
+    });
+    const ids = [...new Set(choices.filter(Boolean).map(choice => choice.id))];
+    const clients = new Map();
+    const table = clean(env.AIRTABLE_TABLE_CLIENTS_ID || env.AIRTABLE_TABLE_CLIENTS) || DEFAULT_CLIENTS_TABLE;
+    for (let start = 0; start < ids.length; start += 30) {
+      if (start || index.length) await pause(AIRTABLE_PAGE_PAUSE_MS);
+      const chunk = ids.slice(start, start + 30);
+      const clauses = chunk.map(id => "RECORD_ID()='" + id + "'");
+      const params = new URLSearchParams({ pageSize: '100', filterByFormula: clauses.length === 1 ? clauses[0] : 'OR(' + clauses.join(',') + ')' });
+      const url = AIRTABLE_API + '/' + encodeURIComponent(env.AIRTABLE_BASE_ID) + '/' + encodeURIComponent(table) + '?' + params;
+      const response = await fetcher(url, { headers: { Authorization: 'Bearer ' + env.AIRTABLE_API_KEY, Accept: 'application/json' } });
+      if (!response.ok) throw Error('request_customer_clients_unavailable');
+      const data = await response.json();
+      if (!Array.isArray(data.records) || data.offset) throw Error('request_customer_clients_incomplete');
+      for (const record of data.records) if (chunk.includes(record.id) && record.fields) clients.set(record.id, record);
+    }
+    choices.forEach((choice, i) => {
+      if (!choice) return;
+      const record = clients.get(choice.id);
+      if (!record) return;
+      if (canonicalClientLineConflict(record, choice.line)) { results[i] = unresolved('conflict'); return; }
+      const fields = record.fields;
+      const name = firstText(fields['Client Name (Display)'], fields['Client Name'], fields.mmd_client_name, fields.nickname, fields.username);
+      const rename = choice.match?.per_name || null;
+      results[i] = {
+        state: rename ? 'per_rename' : name ? 'canonical_only' : 'not_found',
+        per_rename: rename,
+        client_name: name || null,
+        source: rename ? 'line_ofc_per_rename_linked_client' : name ? 'clients' : null,
+      };
+    });
+    return results;
+  } catch {
+    // Keep the request queue readable on a dependency outage; do not imply
+    // unknown identity is the same as a successful no-match.
+    return results.map((result, i) => refs[i].id || refs[i].line ? unresolved('unavailable') : result);
+  }
 }
 
 function rowContainsSearchTokens(record, tokens) {
@@ -339,7 +421,9 @@ function authoritativeMatch(record, query) {
     line_display_name: lineDisplay,
     line_user_id: lineUserId,
     source_record_id: firstText(fields.source_record_id),
-    confidence: firstText(fields.confidence, "verified"),
+    owner_confirmed_at_ms: fields.confidence === "owner_confirmed"
+      ? Date.parse(fields.last_synced_at || "") || 0
+      : 0,
     client_ids: clientIds,
   };
 }
@@ -351,7 +435,11 @@ async function fetchCanonicalClient(env, clientId) {
   });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`airtable_${table}_${response.status}`);
-  return response.json();
+  const record = await response.json();
+  if (record?.id !== clientId || !record.fields || typeof record.fields !== "object" || Array.isArray(record.fields)) {
+    throw new Error("per_rename_canonical_client_invalid_response");
+  }
+  return record;
 }
 
 function toCanonicalPerRenameRecord(record, match, query) {
@@ -368,6 +456,7 @@ function toCanonicalPerRenameRecord(record, match, query) {
     per_rename_base_name: firstText(match.per_name_base, perName),
     per_rename_date_label: firstText(match.per_name_date_label),
     per_rename_date_iso: firstText(match.per_name_date_iso),
+    member_since_candidate_iso: firstText(match.per_name_date_iso),
     per_rename_date_source: match.per_name_date_iso ? "per_rename_suffix" : "none",
     canonical_name: canonicalName,
     client_name: perName || canonicalName || query,
@@ -412,6 +501,9 @@ function toCanonicalPerRenameRecord(record, match, query) {
 
 function compareMatches(a, b) {
   if (b.quality !== a.quality) return b.quality - a.quality;
+  // An owner-confirmed rename can correct the signup date backwards. Use the
+  // recorded rename time for owner confirmations before ranking legacy rows.
+  if (b.owner_confirmed_at_ms !== a.owner_confirmed_at_ms) return b.owner_confirmed_at_ms - a.owner_confirmed_at_ms;
   if ((b.per_name_date_ms || 0) !== (a.per_name_date_ms || 0)) {
     return (b.per_name_date_ms || 0) - (a.per_name_date_ms || 0);
   }

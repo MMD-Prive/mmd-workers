@@ -32,11 +32,11 @@ test('returning from LIFF refreshes proof state and removes stale pay CTA',async
 test('pending revision blocks ACK',async()=>{const d=sample();d.confirmation_change_pending=true;const t=await setup(d);try{t.q('[data-c-check]').checked=true;t.q('[data-c-check]').dispatchEvent(new t.dom.window.Event('change'));assert.equal(t.q('[data-c-confirm]').disabled,true);}finally{t.close()}});
 
 test('Private confirmation uses SIGIL mark and PN + MK while Public remains MMD',async()=>{
-  for(const [lane,name] of [['private_model','SĪGIL'],['public_model','MMD PRIVÉ']]){
+  for(const [lane,name] of [['private_model','SĪGIL'],['','SĪGIL'],['public_model','MMD PRIVÉ']]){
     const d=sample();d.model_work_lane=lane;d.job_type='private:standard:pn:mk';
     const t=await setup(d);try{
       assert.equal(t.q('.mjc16__brand').textContent,name);
-      assert.equal(!!t.q('.mjc16__sigil-mark'),lane==='private_model');
+      assert.equal(!!t.q('.mjc16__sigil-mark'),lane!=='public_model');
       assert.match(t.q('[data-c-type]').textContent,/PN.*MK/);
       assert.equal(t.q('#mmd-job-confirm-v16').dataset.workLane,lane);
     }finally{t.close()}
@@ -57,4 +57,30 @@ test('wrong final amount or unrelated LIFF target cannot produce a payable CTA',
 test('customer itemization shows original, discount and travel exactly once without model rates',async()=>{
   const d=sample();d.billing={schema:'customer_billing_breakdown_v1',original_price_thb:15000,discount_thb:2000,travel_fee_thb:500,travel_treatment:'included',breakdown_status:'complete',service_items:[{label:'PN',amount_thb:13000},{label:'MK',amount_thb:2000}]};
   const t=await setup(d);try{assert.equal(t.q('[data-c-full]').textContent,'฿15,000');assert.match(t.q('[data-c-discount]').textContent,/2,000/);assert.match(t.q('[data-c-travel-label]').textContent,/รวมในยอดสุทธิแล้ว/);assert.equal(t.q('[data-c-travel-row]').hidden,false);assert.equal(t.q('[data-c-service-items]').children.length,2);assert.doesNotMatch(t.dom.window.document.body.textContent,/model_payout/);}finally{t.close()}
+});
+
+test('Private 30% slip receipt keeps confirmation closed until verified deposit is projected', async () => {
+  const d = sample();
+  d.deposit_ready_for_confirmation = false;
+  d.payment = { stage: 'deposit', amount_due_thb: 5500, proof_received: true };
+  const ui = await setup(d);
+  try {
+    assert.equal(ui.q('[data-c-confirm-panel]').hidden, true);
+    assert.equal(ui.q('[data-c-confirm]').disabled, true);
+    assert.match(ui.q('[data-c-payment-status]').textContent, /ได้รับสลิป/);
+    d.deposit_ready_for_confirmation = true;
+    d.payment = { stage: 'final', amount_due_thb: 11700 };
+    ui.setData(d);
+    ui.dom.window.dispatchEvent(new ui.dom.window.Event('focus'));
+    await settle();
+    assert.equal(ui.q('[data-c-confirm-panel]').hidden, false);
+    assert.match(ui.q('[data-c-payment-status]').textContent, /ตรวจยอดมัดจำแล้ว/);
+    const check = ui.q('[data-c-check]');
+    check.checked = true;
+    check.dispatchEvent(new ui.dom.window.Event('change'));
+    ui.q('[data-c-confirm]').click();
+    await settle();
+    assert.equal(ui.calls.filter(call => call.url.endsWith('/ack')).length, 1);
+    assert.equal(ui.q('[data-c-success]').hidden, false);
+  } finally { ui.close(); }
 });

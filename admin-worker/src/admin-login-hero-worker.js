@@ -1,3 +1,18 @@
+import { drainModelCompletionOwner } from "./model-completion-notification.js";
+import { drainTravelNotices } from "./model-travel-notification.js";
+import { PUBLIC_REQUEST_PATH, readCreateJobPublicRequest } from './create-job-public-request.js';
+import { handlePartnerCoModelRead } from './co-model-partner-read.js';
+import { CO_MODEL_PATH } from '../../shared/co-model-service.mjs';
+import { allowAdminConsoleFrame } from "../../webflow/global/admin-console-views.mjs";
+import { isSocialMediaRequest, handleSocialMedia } from "./social-media.js";
+import { ADMIN_CONSOLE_PATH, renderAdminConsolePage } from "./admin-console-page.js";
+import { isAdminDashboardJobsView } from "./admin-dashboard-jobs.js";
+export { ModelDiscoveryCoordinator } from "./model-customer-discovery-settings.js";
+import { isAdminRecoveryPage, renderAdminRecoveryPage } from "./admin-recovery-pages.js";
+import { isHypeConsoleRequest, handleHypeConsole } from "./hype-console.js";
+import { handleOwnerJobEdit, isOwnerJobEditRequest } from './owner-job-edit.js';
+import {handleDoubleMomentOwnerRequest,isDoubleMomentOwnerRequest} from './double-moment-owner.js';
+export { JobEditCoordinator } from './owner-job-edit-do.js';
 import { JOB_PREFLIGHT_PATH, handleJobPreflight, guardDuplicateJob } from './create-job-preflight.js';
 import {isMyMmdOperationsRequest, handleMyMmdOperations} from './my-mmd-operations-queue.js';
 import {isMemberCompletenessRequest, handleMemberCompleteness} from "./member-completeness.js";
@@ -9,10 +24,16 @@ import { handleModelOwnerReviewQueue, isModelOwnerReviewQueueRequest } from "./m
 import { runHypeJobDailyScheduled } from "./hype-job-daily/runner.js";
 import { handleHypeJobDailyOwnerRequest, isHypeJobDailyOwnerRequest } from "./hype-job-daily/owner.js";
 import { handlePremiumGroupCleanupOwnerRequest, isPremiumGroupCleanupOwnerRequest } from "./premium-group-cleanup/owner.js";
+import { isStandardJoinIntakeRpcRequest, handleStandardJoinIntakeRpc } from "./premium-group-cleanup/standard-join-intake.js";
 import { handleModelReconfirmOwnerRequest, isModelReconfirmOwnerRequest } from "./model-reconfirm-owner.js";
 import { drainApprovedJobLinkNotifications } from "./payment-approved-job-link-dispatch.js";
+import {drainOwnerTravelAlerts} from './model-travel-owner.js';
+import {drainOwnerPayoutInstructions} from './model-payout-destination.js';
 import { reconcilePendingMembershipRecoveries } from "./membership-payment-pending-recovery.js";
 import { observeGenuineLiffAcceptance } from "./membership-genuine-liff-acceptance-observer.js";
+import { isBookingModelsRequest, handleBookingModels } from "./booking-models.js";
+import { isCompcardLibraryRequest, handleCompcardLibrary } from "./compcard-library.js";
+import { isModelMediaFlushPreviewRequest, handleModelMediaFlushPreview } from "./model-media-flush-preview.js";
 import { isPrivateMediaReviewRequest, handlePrivateMediaReview } from './private-media-review.js';
 import worker from "./job-orchestrator-owner-ops-wrapper.js";
 import { handleModelConsoleAudit, isModelConsoleAuditRequest } from "./model-console-audit.js";
@@ -55,7 +76,7 @@ import {
 import { readCredentialBoundAdminActor } from "./credential-bound-admin-session.js";
 import { handleVerification } from "./mms-partner-line-verification.mjs";
 import { APP_JS, OWNER_HTML } from "./mms-partner-line-ui.mjs";
-import { applyCredentialBoundAdminGate } from "./admin-login-hero-worker-core.js";
+import { ADMIN_OWNER_DASHBOARD_PATH, applyCredentialBoundAdminGate, normalizeNext } from "./admin-login-hero-worker-core.js";
 import { handleLineJobBriefRequest, isLineJobBriefRequest } from "./model-line-job-briefs.js";
 import { lineBriefDiagnosticRuntimeDependencies } from "./model-line-brief-diagnostic-runtime.js";
 import {
@@ -70,6 +91,11 @@ import {
   handleClientProfilePhotoSync,
   isClientProfilePhotoSyncRequest,
 } from "./client-profile-photo-history.js";
+import { handleByYourRequestAdmin, isByYourRequestAdminApi, isByYourRequestAdminPage, checkCuratedRequestActive } from "./by-your-request-admin.js";
+import { CURATED_PAYMENT_CHECK_PATH, handleCuratedSelectionPayment } from "./curated-selection-payment.js";
+import { JOB_BOARD_CONTACT_ALERT_PATH, handleJobBoardContactAlert } from "./job-board-owner-publish.js";
+import { JOB_BOARD_CURATED_ADMISSION_PATH, handleJobBoardCuratedAdmission, drainCuratedReleaseNotices } from "./job-board-curated-admission.js";
+import { handleHistoricalImport, isHistoricalImportRequest } from "./by-your-request-historical-import.js";
 
 import {
   handleModelJobBoardHandoff,
@@ -88,6 +114,12 @@ import {
   isAdminBroadcastReadRequest,
   handleAdminJobBoardPublish,
   isAdminJobBoardPublishRequest,
+  handleAdminJobBoardEntryMode,
+  isAdminJobBoardEntryModeRequest,
+  handleAdminJobBoardBrief,
+  isAdminJobBoardBriefRequest,
+  handleAdminJobBoardClose,
+  isAdminJobBoardCloseRequest,
 } from "./job-board-owner-publish.js";
 import {
   handleSessionCreatorPageRequest,
@@ -95,6 +127,7 @@ import {
   isSessionCreatorPageRequest,
 } from "./session-creator-page-proxy.js";
 import { handleMoneyControlWorkerHome } from "./money-control-worker-home.js";
+import { isHeldDocumentRequest, handleHeldDocumentRequest } from './held-document-review.js';
 import {
   handleCreateJobWorkerPage,
   isCreateJobWorkerPageRequest,
@@ -115,11 +148,22 @@ import {
   isAdminShopOperationsApiRequest,
   isAdminShopOperationsPageRequest,
 } from "./mmd-shop-operations-admin.js";
-export * from "./admin-login-hero-worker-pre-model-line-link.js";
+// Worker exports must be handlers/classes, not the core module's UI constants.
+export {
+  KenjiKnowledgeCoordinator,
+  ModelActivationCoordinator,
+  ModelLocationCoordinator,
+  LineOfcConsoleBackfillCoordinator,
+  ModelMediaSlotCoordinator,
+  ModelCardCoordinator,
+  MmsPartnerAuthStore,
+  applyCredentialBoundAdminGate,
+  injectAdminAiOpsPage,
+  normalizeNext,
+  renderAdminLogin,
+} from "./admin-login-hero-worker-pre-model-line-link.js";
 export { HypeJobDailyRunState } from "./hype-job-daily/run-state-do.js";
 
-export { MEMBER_RESOLVER_DIAGNOSTIC_TRIGGER_PATH };
-export const ADMIN_OWNER_DASHBOARD_PATH = "/internal/admin/dashboard";
 const ADMIN_LOGIN_SESSION_PATH = "/internal/admin/login/session";
 const MMS_PARTNER_PATH = "/internal/admin/mms";
 const MODEL_ACTIVATE_PATH = "/v1/model/liff/activate";
@@ -188,13 +232,18 @@ export async function enforceOwnerDashboardFirst(request, response) {
   const sessionCreated = response.headers.get("x-mmd-admin-login") === "session-created";
   if (!sessionCreated || role === "mms_partner") return response;
 
-  const requestedNext = String(response.headers.get("x-mmd-admin-next") || "").trim();
+  const requestedNext = normalizeNext(response.headers.get("x-mmd-admin-next") || "");
   const preserveRefundNext = requestedNext === "/internal/admin/refunds" || requestedNext.startsWith("/internal/admin/refunds?");
-  const postLoginTarget = preserveRefundNext ? requestedNext : ADMIN_OWNER_DASHBOARD_PATH;
+  // Console is the default home. Resume an explicitly selected, allowlisted
+  // task after login instead of replacing it with the homepage.
+  const preserveConsoleNext = requestedNext === ADMIN_CONSOLE_PATH
+    || requestedNext.startsWith(`${ADMIN_CONSOLE_PATH}?`)
+    || requestedNext.startsWith(`${ADMIN_CONSOLE_PATH}#`);
+  const postLoginTarget = requestedNext || ADMIN_OWNER_DASHBOARD_PATH;
 
   const headers = new Headers(response.headers);
   headers.set("x-mmd-admin-next", postLoginTarget);
-  headers.set("x-mmd-admin-post-login", preserveRefundNext ? "resume-refund-ops" : "dashboard-first");
+  headers.set("x-mmd-admin-post-login", postLoginTarget === ADMIN_OWNER_DASHBOARD_PATH ? "console-first" : preserveRefundNext ? "resume-refund-ops" : preserveConsoleNext ? "resume-admin-console" : "resume-admin-task");
 
   if (response.status >= 300 && response.status < 400) {
     headers.set("location", new URL(postLoginTarget, requestUrl.origin).toString());
@@ -250,12 +299,49 @@ const adminLoginHeroWorker = {
     if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(hypeJobDaily);
     else await hypeJobDaily;
     await drainApprovedJobLinkNotifications(runtimeEnv);
+    await Promise.allSettled([drainTravelNotices(runtimeEnv), drainModelCompletionOwner(runtimeEnv), drainOwnerTravelAlerts(runtimeEnv), drainOwnerPayoutInstructions(runtimeEnv), drainCuratedReleaseNotices(runtimeEnv)]);
     await reconcilePendingMembershipRecoveries(runtimeEnv);
     await observeGenuineLiffAcceptance(runtimeEnv);
     if (typeof worker.scheduled === "function") await worker.scheduled(event, runtimeEnv, ctx);
   },
   async fetch(request, env, ctx) {
     const runtimeEnv = modelMoneyRuntimeEnv(env);
+    if (new URL(request.url).pathname === "/__internal/admin/curated-request-check") return checkCuratedRequestActive(request, runtimeEnv);
+    if (new URL(request.url).pathname === CURATED_PAYMENT_CHECK_PATH) return handleCuratedSelectionPayment(request, runtimeEnv);
+    if (new URL(request.url).pathname === JOB_BOARD_CONTACT_ALERT_PATH) return handleJobBoardContactAlert(request, runtimeEnv);
+    if (new URL(request.url).pathname === JOB_BOARD_CURATED_ADMISSION_PATH) return handleJobBoardCuratedAdmission(request, runtimeEnv);
+    // Read-only RPC must return before the generic contact backfill scheduler.
+    if (new URL(request.url).pathname === CO_MODEL_PATH) return handlePartnerCoModelRead(request, runtimeEnv);
+    const consolePath = new URL(request.url).pathname.replace(/\/+$/g, "") || "/";
+    const isConsoleHome = consolePath === "/internal/admin" && ["GET", "HEAD"].includes(request.method.toUpperCase());
+    if (consolePath === ADMIN_CONSOLE_PATH || isConsoleHome) {
+      const method = request.method.toUpperCase();
+      const gate = await applyCredentialBoundAdminGate(request, runtimeEnv, consolePath, method);
+      if (gate.response) return gate.response;
+      if (!["GET", "HEAD"].includes(method)) {
+        return new Response(null, { status: 405, headers: { allow: "GET, HEAD", "cache-control": "no-store, private" } });
+      }
+      if (isConsoleHome) {
+        return new Response(null, { status: 303, headers: {
+          location: new URL(ADMIN_CONSOLE_PATH, request.url).toString(),
+          "cache-control": "no-store, private",
+          "x-mmd-admin-gate-version": "credential-bound-v1",
+          "x-mmd-admin-entry": "console",
+        } });
+      }
+      // Render before the generic admin backfill scheduling path. Opening this
+      // read-only workspace must not start a background identity write.
+      return renderAdminConsolePage(gate.request || request, { owner: gate.actor?.role === "owner" });
+    }
+    // Trusted Telegram -> Admin Worker service-binding-only Standard group intake (#2141).
+    // Do not let the public admin controller or its generic proxy handle this path.
+    if (isStandardJoinIntakeRpcRequest(new URL(request.url).pathname)) {
+      return handleStandardJoinIntakeRpc(request, runtimeEnv);
+    }
+    if (isSocialMediaRequest(request)) return handleSocialMedia(request, runtimeEnv);
+    if (isDoubleMomentOwnerRequest(request)) return handleDoubleMomentOwnerRequest(request, runtimeEnv);
+    if (isHeldDocumentRequest(request)) return handleHeldDocumentRequest(request, runtimeEnv, handleMoneyControlWorkerHome);
+    if (isHypeConsoleRequest(request)) return handleHypeConsole(request, runtimeEnv);
     if (isMyMmdOperationsRequest(request)) return handleMyMmdOperations(request, runtimeEnv);
     if (isMemberCompletenessRequest(request)) return handleMemberCompleteness(request, runtimeEnv);
     if (isMemberResolverDiagnosticTriggerRequest(request)) return handleMemberResolverDiagnosticTrigger(request, runtimeEnv);
@@ -263,8 +349,16 @@ const adminLoginHeroWorker = {
     if (isCreateJobDriveDiscoveryRequest(request)) return handleCreateJobDriveDiscovery(request, runtimeEnv);
     if (isPartnerOwnerConsoleRequest(request)) return handlePartnerOwnerConsole(request, runtimeEnv, ctx);
     if (isModelOwnerReviewQueueRequest(request)) return handleModelOwnerReviewQueue(request, runtimeEnv);
+    if (isBookingModelsRequest(request)) return handleBookingModels(request, runtimeEnv);
+    if (isCompcardLibraryRequest(request)) return handleCompcardLibrary(request, runtimeEnv);
+    if (isModelMediaFlushPreviewRequest(request)) return handleModelMediaFlushPreview(request, runtimeEnv);
     if (isPrivateMediaReviewRequest(request)) return handlePrivateMediaReview(request, runtimeEnv, ctx);
-    scheduleLineOfcContactBackfill(runtimeEnv, ctx);
+    // Console's data read follows the same read-only boundary as its document.
+    // Existing unrelated admin requests keep their backfill scheduling behavior.
+    const isReadOnlyJobsRead = consolePath === "/v1/admin/dashboard"
+      && ["GET", "HEAD"].includes(request.method.toUpperCase())
+      && isAdminDashboardJobsView(new URL(request.url));
+    if (!isReadOnlyJobsRead) scheduleLineOfcContactBackfill(runtimeEnv, ctx);
     if (isModelConsoleAuditRequest(request)) return handleModelConsoleAudit(request, runtimeEnv);
     let privateModelRequest = null;
     let privateModelSearchRequest = null;
@@ -286,10 +380,38 @@ const adminLoginHeroWorker = {
       // Core worker remains authoritative if URL parsing fails.
     }
 
+    if (isAdminRecoveryPage(normalizedPath)) {
+      const gate = await applyCredentialBoundAdminGate(request, runtimeEnv, normalizedPath, method);
+      if (gate.response) return gate.response;
+      if (!["GET", "HEAD"].includes(method)) return new Response(null, { status: 405, headers: { allow: "GET, HEAD" } });
+      return renderAdminRecoveryPage(gate.request || request);
+    }
+
+    if (isByYourRequestAdminPage(normalizedPath, method) || isByYourRequestAdminApi(normalizedPath, method)) {
+      const gate = await applyCredentialBoundAdminGate(request, runtimeEnv, normalizedPath, method);
+      if (gate.response) return gate.response;
+      const actor = await readCredentialBoundAdminActor(gate.request || request, runtimeEnv);
+      return handleByYourRequestAdmin(gate.request || request, runtimeEnv, actor);
+    }
+
+    if (isHistoricalImportRequest(normalizedPath, method)) {
+      const gate = await applyCredentialBoundAdminGate(request, runtimeEnv, normalizedPath, method);
+      if (gate.response) return gate.response;
+      const actor = await readCredentialBoundAdminActor(gate.request || request, runtimeEnv);
+      return handleHistoricalImport(gate.request || request, runtimeEnv, actor);
+    }
+
+    if (isOwnerJobEditRequest(normalizedPath)) return handleOwnerJobEdit(request, runtimeEnv);
+
     if (isModelJobPreviewRequest(normalizedPath)) {
       const gate = await applyCredentialBoundAdminGate(request, runtimeEnv, normalizedPath, method);
       if (gate.response) return gate.response;
       return handleModelJobPreview(gate.request, runtimeEnv);
+    }
+
+    if (normalizedPath === PUBLIC_REQUEST_PATH && method === 'GET') {
+      const actor = await readCredentialBoundAdminActor(request, runtimeEnv);
+      return readCreateJobPublicRequest(request, runtimeEnv, actor);
     }
 
     if (normalizedPath === JOB_PREFLIGHT_PATH && method === 'POST') {
@@ -368,6 +490,19 @@ const adminLoginHeroWorker = {
     if (isAdminJobBoardPublishRequest(normalizedPath, method)) {
       const actor = await readCredentialBoundAdminActor(request, runtimeEnv);
       return handleAdminJobBoardPublish(request, runtimeEnv, actor);
+    }
+
+    if (isAdminJobBoardEntryModeRequest(normalizedPath, method)) {
+      const actor = await readCredentialBoundAdminActor(request, runtimeEnv);
+      return handleAdminJobBoardEntryMode(request, runtimeEnv, actor);
+    }
+    if (isAdminJobBoardBriefRequest(normalizedPath, method)) {
+      const actor = await readCredentialBoundAdminActor(request, runtimeEnv);
+      return handleAdminJobBoardBrief(request, runtimeEnv, actor);
+    }
+    if (isAdminJobBoardCloseRequest(normalizedPath, method)) {
+      const actor = await readCredentialBoundAdminActor(request, runtimeEnv);
+      return handleAdminJobBoardClose(request, runtimeEnv, actor);
     }
 
     // SIGIL Availability Snapshot is a service-only write boundary. It accepts
@@ -477,6 +612,8 @@ export default {
       ownerHtml: OWNER_HTML,
     });
     if (verification) return verification;
-    return decorateInternalSilverTheme(request, await adminLoginHeroWorker.fetch(request, env, ctx));
+    // Keep this call compatible with pinned Job Board bundles. The Admin Console installs its theme at module load.
+    const response = await decorateInternalSilverTheme(request, await adminLoginHeroWorker.fetch(request, env, ctx));
+    return allowAdminConsoleFrame(request, response);
   },
 };

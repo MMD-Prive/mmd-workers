@@ -4,6 +4,9 @@ import test from 'node:test';
 
 const directory = new URL('../.github/workflows/', import.meta.url);
 const files = [
+  'sync-model-dashboard-routes.yml', 'sync-model-line-link-api-routes.yml',
+  'repair-sigil-jobs-client-lookup-routes.yml',
+  'deploy-events-worker.yml',
   'deploy-member-pages-worker.yml', 'sync-control-room-dashboard-ingress.yml',
   'retire-mmd-redirect-worker-production.yml',
   'deploy-admin-worker.yml', 'audience-production-ingress.yml',
@@ -21,7 +24,7 @@ const files = [
 ];
 const read = file => readFileSync(new URL(file, directory), 'utf8');
 const condition = "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha";
-const localValidation = new Set(['validate', 'contract', 'validate-contract']);
+const localValidation = new Set(['route-contract', 'validate', 'contract', 'validate-contract']);
 function jobs(source) {
   return [...source.split('\njobs:\n')[1].matchAll(/^  ([\w-]+):\n([\s\S]*?)(?=^  [\w-]+:\n|$(?![\s\S]))/gm)]
     .map(([, id, body]) => ({ id, body }));
@@ -62,7 +65,7 @@ for (const file of files) test(`${file}: production work is independently approv
   const source = read(file);
   assertSafety(source, file);
   // Only Calendar retains a legacy branch CI trigger. No push can reach production.
-  if (!['calendar-production-connection.yml', 'deploy-member-pages-worker.yml', 'sync-control-room-dashboard-ingress.yml', 'retire-mmd-redirect-worker-production.yml'].includes(file)) assert.doesNotMatch(source.split('\njobs:')[0], /^  push:/m);
+  if (!['repair-sigil-jobs-client-lookup-routes.yml', 'calendar-production-connection.yml', 'deploy-member-pages-worker.yml', 'sync-control-room-dashboard-ingress.yml', 'retire-mmd-redirect-worker-production.yml'].includes(file)) assert.doesNotMatch(source.split('\njobs:')[0], /^  push:/m);
 });
 
 test('no remaining workflow automatically fans out from Deploy admin-worker', () => {
@@ -103,6 +106,24 @@ test('automatic CI is credential-free and runs gate and current-session regressi
   assert.ok(source.includes('node --experimental-global-webcrypto --test admin-worker/model-line-job-briefs-diagnostic.test.mjs admin-worker/model-line-job-briefs.test.mjs\n'), 'CI must run diagnostic and existing LINE briefs regressions');
   assert.ok(source.includes('node --experimental-global-webcrypto --test admin-worker/model-line-brief-inventory.test.mjs\n'), 'CI must run GET-only inventory provider mocks');
   assert.ok(source.includes('node --experimental-global-webcrypto --test admin-worker/model-line-brief-diagnostic-runtime.test.mjs\n'), 'CI must run closed-gate runtime glue mocks');
+  assert.doesNotMatch(source, /secrets\.|wrangler|curl |workflow_run:|environment:/);
+});
+
+test('model response regressions run for PR and main dependency changes without production access', () => {
+  const source = read('admin-workflow-safety-ci.yml');
+  const header = source.split('\njobs:')[0];
+  for (const event of ['pull_request', 'push']) {
+    const block = header.split(`  ${event}:\n`)[1]?.split(/^  \w+:/m)[0];
+    assert.ok(block, `${event}: trigger required`);
+    for (const path of ['shared/model-response-*', 'shared/model-decline-options*']) {
+      assert.ok(block.includes(`- '${path}'`), `${event}: ${path} trigger required`);
+    }
+  }
+  for (const file of ['adapter', 'journal', 'session']) {
+    assert.ok(source.includes(`node --check shared/model-response-${file}.mjs\n`));
+    assert.ok(source.includes(`node --check shared/model-response-${file}.test.mjs\n`));
+  }
+  assert.ok(source.includes('node --experimental-global-webcrypto --test shared/model-response-adapter.test.mjs shared/model-response-journal.test.mjs shared/model-response-session.test.mjs\n'));
   assert.doesNotMatch(source, /secrets\.|wrangler|curl |workflow_run:|environment:/);
 });
 
@@ -153,4 +174,36 @@ test('owner request dispatch is manual and cannot itself deploy', () => {
   assert.match(source, /test "\$APPROVED_SHA" = "\$GITHUB_SHA"/);
   assert.match(source, /actions\/workflows\/deploy-admin-worker.yml\/dispatches/);
   assert.doesNotMatch(source, /environment:|secrets\.|wrangler|CLOUDFLARE_API_TOKEN|can_admins_bypass|prevent_self_review: false/);
+});
+
+for (const file of ['sync-model-dashboard-routes.yml', 'sync-model-line-link-api-routes.yml', 'repair-sigil-jobs-client-lookup-routes.yml']) {
+  test(`${file}: route mutation cannot bypass owner approval`, () => {
+    const source = read(file);
+    for (const altered of [
+      source.replaceAll(condition, "github.event_name == 'push'"),
+      source.replace(/    needs: \[production-approval[^\n]*\n/g, ''),
+      source.replaceAll('    environment: mmd-production-mutation\n', ''),
+      source.replace('        default: false', '        default: true'),
+    ]) assert.throws(() => assertSafety(altered, file));
+  });
+}
+
+test('#3210 release is dispatch-only and isolates the source repo token from production', () => {
+  const source = read('deploy-admin-current-session-code-only.yml');
+  assert.deepEqual([...source.split('\njobs:')[0].matchAll(/^  ([\w_]+):/gm)]
+    .map(([, key]) => key), ['workflow_dispatch', 'contents', 'actions', 'group']);
+  const parsed = new Map(jobs(source).map(job => [job.id, job.body]));
+  const fetch = parsed.get('fetch-3210-artifact');
+  const release = parsed.get('release');
+  assert.ok(parsed.get('production-approval').includes(condition));
+  assert.ok(fetch.includes(condition) && release.includes(condition));
+  assert.match(fetch, /needs: \[production-approval\]/);
+  assert.match(fetch, /environment: admin-3210-artifact-read/);
+  assert.match(fetch, /repository: MMD-Prive\/demo-repository/);
+  assert.match(fetch, /github-token: \$\{\{ secrets.ADMIN_3210_ARTIFACT_READ_TOKEN \}\}/);
+  assert.doesNotMatch(fetch, /CLOUDFLARE_API_TOKEN|--execute-approved/);
+  assert.match(release, /needs: \[production-approval, fetch-3210-artifact\]/);
+  assert.match(release, /environment: mmd-production-mutation/);
+  assert.match(release, /needs\.fetch-3210-artifact\.result == 'success'/);
+  assert.doesNotMatch(release, /ADMIN_3210_ARTIFACT_READ_TOKEN/);
 });

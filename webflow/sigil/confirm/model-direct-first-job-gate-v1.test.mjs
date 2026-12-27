@@ -36,3 +36,15 @@ test("first-job status and acknowledgement both use the canonical session host w
   assert.match(confirm, /credentials: "include"/);
   assert.match(jobDay, /credentials: "include"/);
 });
+
+test("job-model return_to carries only the signed token so MY MODEL accepts it", () => {
+  const runtime = readFileSync(new URL("./job-model-runtime-v1.js", import.meta.url), "utf8");
+  const worker = readFileSync(new URL("../../../model-dashboard-presentation-worker/src/index.js", import.meta.url), "utf8");
+  const normalize = new Function(`${worker.match(/function normalizeModelConfirmationReturnTo[\s\S]*?\n}\n/)[0]}; return normalizeModelConfirmationReturnTo;`)();
+  const t = "eyJzZXNzaW9uX2lkIjoic2Vzc19hYmMxMjM0NTYifQ.sig";
+  assert.equal(normalize(`/sigil/confirm/job-model?t=${t}&lang=th`), "");
+  assert.notEqual(normalize(`/sigil/confirm/job-model?t=${t}`), "");
+  assert.match(confirm, /function modelReturnTo\(token\) \{\s*return "\/sigil\/confirm\/job-model\?t=" \+ encodeURIComponent\(token\);\s*\}/);
+  assert.match(runtime, /function b\(e\)\{return"\/sigil\/confirm\/job-model\?t="\+encodeURIComponent\(e\)\}/);
+  assert.doesNotMatch(runtime, /function b\(e\)\{[^}]*lang/);
+});

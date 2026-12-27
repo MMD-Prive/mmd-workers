@@ -218,6 +218,22 @@ async function findMatrix(env, conversationHash, timeoutMs = AIRTABLE_READ_TIMEO
   return { ...result, record: result.records[0] || null };
 }
 
+// The account was verified by Member Pages. Require a unique matrix before
+// displaying a payment action, including on a history page opened before a slip arrived.
+export async function readPaymentContinuity(env, hash) {
+  if (typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash)) return null;
+  const result = await airtableList(env, matrixTable(env), {
+    pageSize: 2, filterByFormula: '{' + F.MATRIX_CONVERSATION_HASH + '}="' + hash + '"',
+  });
+  if (!result.ok || result.records.length !== 1) return null;
+  const record = result.records[0];
+  if (record.fields?.[F.MATRIX_CONVERSATION_HASH] !== hash ||
+      record.fields[F.MATRIX_CHANNEL] !== LINE_CHANNEL ||
+      record.fields[F.MATRIX_HANDOFF_REQUIRED]) return null;
+  const matrix = mapMatrixRecord(record);
+  return matrix ? {matrix} : null;
+}
+
 async function findClientRecordId(env, lineUserId) {
   const result = await airtableList(env, clientsTable(env), {
     pageSize: 2,

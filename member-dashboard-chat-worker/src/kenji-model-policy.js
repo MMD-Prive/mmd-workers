@@ -1,3 +1,4 @@
+import { readOneUseCanary, ONE_USE_CANARY_MODEL, ONE_USE_CANARY_REQUEST_BYTES } from "./kenji-one-use-canary.mjs";
 import { KENJI_CAPABILITIES, KENJI_PROTECTED_DOMAINS } from "./kenji-capability-policy.js";
 import { buildKenjiCanonicalVoiceDirective } from "./kenji-canonical-brain.mjs";
 
@@ -150,7 +151,7 @@ export function guardKenjiModelOutput(value, options = {}) {
   return { ok: true, reason: "", text };
 }
 
-export async function generateKenjiModelReply({ text, knowledge = [], env = {}, fetchImpl = fetch, deadline_at = 0, trusted_authority_domains = [], capability, validation_context = {}, conversation_context = {} } = {}) {
+export async function generateKenjiModelReply({ text, knowledge = [], env = {}, fetchImpl = fetch, deadline_at = 0, trusted_authority_domains = [], oneUseCanaryClaim, capability, validation_context = {}, conversation_context = {} } = {}) {
   const startedAt = Date.now();
   if (capability !== KENJI_CAPABILITIES.SAFE_CONVERSATION) {
     return { text: "", attempted: false, success: false, latency_ms: 0, guard_blocked: true, guard_reason: "model_capability_not_allowed" };
@@ -162,7 +163,14 @@ export async function generateKenjiModelReply({ text, knowledge = [], env = {}, 
 
   const suppliedDeadline = Number(deadline_at);
   const hasSuppliedDeadline = Number.isFinite(suppliedDeadline) && suppliedDeadline > 0;
-  const deadlineAt = hasSuppliedDeadline ? suppliedDeadline : startedAt + KENJI_TOTAL_DEADLINE_MS;
+  const canaryDeadline = readOneUseCanary(env, startedAt);
+  if (canaryDeadline !== null && (!canaryDeadline || oneUseCanaryClaim !== canaryDeadline)) {
+    return { text: "", attempted: false, success: false, latency_ms: 0, guard_blocked: true, guard_reason: "model_one_use_canary_unclaimed" };
+  }
+  const deadlineAt = Math.min(
+    hasSuppliedDeadline ? suppliedDeadline : startedAt + KENJI_TOTAL_DEADLINE_MS,
+    canaryDeadline ?? Infinity,
+  );
   if (deadlineAt <= startedAt) {
     return { text: "", attempted: false, success: false, latency_ms: 0, guard_blocked: false, guard_reason: "model_deadline_exhausted" };
   }
@@ -181,7 +189,8 @@ export async function generateKenjiModelReply({ text, knowledge = [], env = {}, 
   const contextText = buildConversationContextText(conversation_context);
   const reasoningEffort = selectKenjiReasoningEffort({ text: userText, conversation_context, validation_context });
   const payload = {
-    model: clean(env.OPENAI_MODEL) || DEFAULT_KENJI_MODEL,
+    model: canaryDeadline ? ONE_USE_CANARY_MODEL : clean(env.OPENAI_MODEL) || DEFAULT_KENJI_MODEL,
+    ...(canaryDeadline ? { service_tier: "default" } : {}),
     instructions: buildKenjiSystemPrompt(userText),
     input: [
       `Approved MMD grounding:\n${grounding}`,
@@ -216,13 +225,18 @@ export async function generateKenjiModelReply({ text, knowledge = [], env = {}, 
   };
 
   try {
+    const body = JSON.stringify(payload);
+    if (canaryDeadline && (Date.now() >= canaryDeadline ||
+        new TextEncoder().encode(body).byteLength > ONE_USE_CANARY_REQUEST_BYTES)) {
+      return { text: "", attempted: false, success: false, latency_ms: 0, guard_blocked: true, guard_reason: "model_one_use_canary_limit" };
+    }
     const response = await fetchImpl("https://api.openai.com/v1/responses", {
       method: "POST",
       headers: {
         authorization: `Bearer ${apiKey}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify(payload),
+      body,
       signal: controller.signal,
     });
     const latencyMs = Date.now() - startedAt;

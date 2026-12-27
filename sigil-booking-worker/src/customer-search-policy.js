@@ -1,7 +1,7 @@
 const PRIVATE_FOLDERS = new Set(["standard", "premium", "vip", "exclusive"]);
 
 export const SIGIL_CUSTOMER_SEARCH_POLICY_VERSION = "sigil-customer-search-v1";
-export const PUBLIC_MODEL_MIN_BUDGET_THB = 5000;
+export const PUBLIC_MODEL_MIN_BUDGET_THB = 4000;
 export const MODEL_BODY_TYPES = new Set(["lean", "athletic", "muscular", "slim", "soft"]);
 export const MODEL_SKIN_TONES = new Set(["fair", "light", "medium", "tan", "deep"]);
 
@@ -111,7 +111,10 @@ export function normalizeBudget(input = {}) {
   const direct = positiveNumber(input.budget_thb || input.budget || input.budget_max_thb);
   const band = cleanToken(input.budget_band);
   if (direct) return { provided: true, min_thb: 0, max_thb: direct, label: String(Math.round(direct)) };
-  if (["5000_10000", "5_10", "5k_10k"].includes(band)) return { provided: true, min_thb: 5000, max_thb: 10000, label: "5000_10000" };
+  // The Public minimum is 4,000; preserve the meanings of older band tokens.
+  if (band === "3500_10000") return { provided: true, min_thb: 3500, max_thb: 10000, label: "3500_10000" };
+  if (["4000_10000", "4_10", "4k_10k"].includes(band)) return { provided: true, min_thb: 4000, max_thb: 10000, label: "4000_10000" };
+  if (["5000_10000", "5_10", "5k_10k", "4500_10000", "4_5_10", "4_5k_10k"].includes(band)) return { provided: true, min_thb: 5000, max_thb: 10000, label: "5000_10000" };
   if (["under_10000", "under10k"].includes(band)) return { provided: true, min_thb: 0, max_thb: 10000, label: "under_10000" };
   if (["10000_20000", "10_20", "10k_20k"].includes(band)) return { provided: true, min_thb: 10000, max_thb: 20000, label: "10000_20000" };
   if (["20000_30000", "20_30", "20k_30k"].includes(band)) return { provided: true, min_thb: 20000, max_thb: 30000, label: "20000_30000" };
@@ -129,6 +132,42 @@ export function publicBudgetFloorError(input = {}, budget = normalizeBudget(inpu
     return "public_budget_below_minimum";
   }
   return "";
+}
+
+export function publicBookingBudgetError(input = {}) {
+  // Public intake needs an explicit amount or a known legacy band. Empty
+  // numeric controls are normal when an existing client selects a band.
+  const amounts = ["budget_thb", "budget", "budget_max_thb"]
+    .map((field) => input[field])
+    .filter((value) => value !== undefined && value !== null &&
+      !(typeof value === "string" && value.trim() === ""));
+  if (input.budget_band !== undefined && input.budget_band !== null &&
+      typeof input.budget_band !== "string") return "public_budget_invalid";
+  if (!amounts.length) {
+    if (input.budget_band === undefined || input.budget_band === null ||
+        (typeof input.budget_band === "string" && input.budget_band.trim() === "")) return "budget_required";
+    const budget = normalizeBudget(input);
+    if (!budget.provided) return "public_budget_invalid";
+    return publicBudgetFloorError(input, budget);
+  }
+
+  let amount;
+  for (const raw of amounts) {
+    if (typeof raw !== "number" && typeof raw !== "string") return "public_budget_invalid";
+    if (typeof raw === "string" && !/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.0+)?$/.test(raw.trim())) {
+      return "public_budget_invalid";
+    }
+    const value = typeof raw === "number" ? raw : Number(raw.trim().replace(/,/g, ""));
+    if (!Number.isSafeInteger(value)) return "public_budget_invalid";
+    if (value < PUBLIC_MODEL_MIN_BUDGET_THB) return "public_budget_below_minimum";
+    if (amount !== undefined && amount !== value) return "public_budget_invalid";
+    amount = value;
+  }
+  // Keep the existing parser and storage unchanged; aliases may not silently
+  // resolve to a different amount after validation.
+  const budget = normalizeBudget(input);
+  if (!budget.provided || budget.max_thb !== amount) return "public_budget_invalid";
+  return publicBudgetFloorError(input, budget);
 }
 
 export function priceFitsBudget(price, budget = {}) {

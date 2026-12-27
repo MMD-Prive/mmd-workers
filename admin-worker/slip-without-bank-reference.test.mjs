@@ -14,6 +14,7 @@ function harness({time='2026-10-15T02:18:00+07:00', linkedPayment=false}={}) {
   const u=new URL(request.url),path=decodeURIComponent(u.pathname),formula=u.searchParams.get('filterByFormula')||'';
   if(request.method==='PATCH'){assert.match(path,/\/Proofs\//);const body=await request.json();mutations.push(body.fields);proof={...proof,fields:{...proof.fields,...body.fields}};return Response.json(proof)}
   if(request.method==='POST'){assert.match(path,/\/Audit$/);const body=await request.json();const row={id:'recAudit'+audits.length,fields:body.records[0].fields};audits.push(row);return Response.json({records:[row]})}
+  if(path.endsWith('/Payout Evidence') && request.method==='GET')return Response.json({records:[]});
   if(path.endsWith('/Proofs'))return Response.json({records:[proof]});
   if(path.endsWith('/Sessions'))return Response.json({records:[session]});
   if(path.endsWith('/Payments/recPayment'))return Response.json({id:'recPayment',fields:{'Payment Reference':'pay_intent_synthetic',session_id:'sess_synthetic',payment_stage:'full',Amount:4500}});

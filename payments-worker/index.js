@@ -1,3 +1,7 @@
+import { paymentPrices } from "./membership-promotions-read.js";
+import { hasLegacyLiffSignupRenewalAmount, isPrivateLiffSignupPayment } from "../shared/private-liff-signup-payment.mjs";
+import {doubleMomentTestDeadline} from './double-moment-test-access.js';
+import { validateExistingPublicMembershipOrder } from './reviewed-proof.js';
 import { requestSessionPaidProjection } from './session-paid-projection.js';
 /**
  * =========================================================
@@ -340,6 +344,7 @@ async function verifyConfirmToken(env, token, options = {}) {
     }
   }
 
+  await doubleMomentTestDeadline(env,payload.session_id,(options.nowSeconds ?? Math.floor(Date.now()/1000))*1000);
   return payload;
 }
 
@@ -504,6 +509,12 @@ async function airtablePatch(env, table, recordId, fields, options = {}) {
   return data || null;
 }
 
+// AT_PAYMENTS__* may hold field ids: right for writes, but these reads come back
+// keyed by field name, so a lookup by id alone never matches.
+function storedPaymentField(env, fields, key, name) {
+  return fields?.[toStr(env[`AT_PAYMENTS__${key}`] || name)] ?? fields?.[name];
+}
+
 async function findPaymentByPaymentRef(env, paymentRef) {
   const table = getPaymentsTable(env);
   const formula = `{payment_ref}='${encodeFormulaValue(paymentRef)}'`;
@@ -544,23 +555,47 @@ export function reviewedMembershipSchemaTypecast(payload = {}, options = {}) {
   return CANONICAL_MEMBERSHIP_PACKAGES.has(toStr(payload.package_code).toLowerCase());
 }
 
+function readMatchingLiffSignupIntentAmount(env, record, expected) {
+  const f = record.fields || {};
+  const amount = toNum(storedPaymentField(env, f, "AMOUNT", "Amount"));
+  if (toStr(storedPaymentField(env, f, "SESSION_ID", "session_id")) !== expected.session_id
+    || toStr(storedPaymentField(env, f, "PAYMENT_STAGE", "payment_stage")) !== expected.payment_stage
+    || toStr(storedPaymentField(env, f, "PACKAGE_CODE", "Package Code")) !== expected.package_code
+    || amount !== expected.amount) {
+    throw new Error("liff_signup_payment_identity_conflict");
+  }
+  return amount;
+}
+
 async function createOrUpdatePaymentIntent(env, payload, options = {}) {
   const table = getPaymentsTable(env);
   const existing = await findPaymentByPaymentRef(env, payload.payment_ref);
+  if (existing && options.allow_membership_schema_typecast === true) {
+    validateExistingPublicMembershipOrder(env, existing, {
+      paymentRef: payload.payment_ref,
+      paymentStage: payload.payment_stage,
+      sessionId: payload.session_id,
+      packageCode: payload.package_code,
+      amountThb: payload.amount,
+    }, await paymentPrices(env));
+  }
   const typecast = reviewedMembershipSchemaTypecast(payload, options);
 
   // Canonical Payments writes use only schema-backed fields. Do not write to
   // formula aliases such as `payment_ref` / `verification_status`, and do
   // not send legacy field names that are absent from the production table.
-  const paymentMethodRaw = toStr(payload.payment_method || "promptpay").toLowerCase();
+  // The customer picks the method on the payment page and the reviewer confirms it at
+  // verification. An intent that names no method leaves Payment Method untouched.
+  const paymentMethodRaw = toStr(payload.payment_method).toLowerCase();
   const paymentMethod =
+    !paymentMethodRaw ? undefined :
     paymentMethodRaw.includes("prompt") ? "PromptPay" :
     paymentMethodRaw.includes("bank") ? "Bank Transfer" :
-    paymentMethodRaw.includes("credit") ? "Credit Card" :
+    (paymentMethodRaw.includes("credit") || paymentMethodRaw.includes("paypal") || paymentMethodRaw.includes("card")) ? "Credit Card" :
     paymentMethodRaw.includes("cash") ? "Cash" : "Other";
   const paymentDate = toStr(payload.paid_at || nowIso()).slice(0, 10);
-  const alreadyVerified = toStr(existing?.fields?.[toStr(env.AT_PAYMENTS__PAYMENT_STATUS || "Payment Status")]).toLowerCase() === "paid"
-    && toStr(existing?.fields?.[toStr(env.AT_PAYMENTS__VERIFICATION_STATUS || "Verification Status")]).toLowerCase() === "verified";
+  const alreadyVerified = toStr(storedPaymentField(env, existing?.fields, "PAYMENT_STATUS", "Payment Status")).toLowerCase() === "paid"
+    && toStr(storedPaymentField(env, existing?.fields, "VERIFICATION_STATUS", "Verification Status")).toLowerCase() === "verified";
   const verified = alreadyVerified || (toStr(payload.payment_status).toLowerCase() === "paid"
     && toStr(payload.verification_status).toLowerCase() === "verified");
 
@@ -582,8 +617,44 @@ async function createOrUpdatePaymentIntent(env, payload, options = {}) {
   });
 
   if (existing?.id) {
+    if (options.protect_liff_signup_intent) {
+      const amount = readMatchingLiffSignupIntentAmount(env, existing, payload);
+      return { ok: true, mode: "reuse", record_id: existing.id, amount };
+    }
+    if (payload.payment_stage === "membership" && /^liffrenew_(standard|premium)_[a-f0-9]{24}$/.test(toStr(payload.session_id))) {
+      for (const key of ["SESSION_ID", "PACKAGE_CODE", "AMOUNT", "PAYMENT_STAGE"]) {
+        const fallback={SESSION_ID:"session_id",PACKAGE_CODE:"Package Code",AMOUNT:"Amount",PAYMENT_STAGE:"payment_stage"}[key];
+        const field=toStr(env[`AT_PAYMENTS__${key}`] || fallback);
+        if (String(storedPaymentField(env, existing.fields, key, fallback) ?? "") !== String(fields[field] ?? "")) throw new Error("renewal_payment_identity_conflict");
+      }
+      if (!verified || alreadyVerified) return { ok:true, mode:"reuse", record_id:existing.id };
+      // Official Verify settles the pending renewal: money status only, the rest of the intent stays.
+      await airtablePatch(env, table, existing.id, {
+        [toStr(env.AT_PAYMENTS__PAYMENT_DATE || "Payment Date")]: paymentDate,
+        [toStr(env.AT_PAYMENTS__PAYMENT_STATUS || "Payment Status")]: "Paid",
+        [toStr(env.AT_PAYMENTS__VERIFICATION_STATUS || "Verification Status")]: "verified",
+        [toStr(env.AT_PAYMENTS__PAYMENT_INTENT_STATUS || "Payment Intent Status")]: "Confirmed",
+      }, { typecast });
+      return { ok:true, mode:"update", record_id:existing.id };
+    }
     await airtablePatch(env, table, existing.id, fields, { typecast });
     return { ok: true, mode: "update", record_id: existing.id };
+  }
+
+  if (payload.payment_stage === "membership" && /^liffrenew_(standard|premium)_[a-f0-9]{24}$/.test(toStr(payload.session_id))) {
+    // Concurrent creation must never reset money truth written by Official
+    // Verify between the lookup and upsert. Blank new rows are pending, not paid.
+    const intentFields = { ...fields };
+    for (const name of ["PAYMENT_STATUS", "VERIFICATION_STATUS", "PAYMENT_INTENT_STATUS", "PAYMENT_DATE"]) {
+      const fallback = { PAYMENT_STATUS:"Payment Status", VERIFICATION_STATUS:"Verification Status", PAYMENT_INTENT_STATUS:"Payment Intent Status", PAYMENT_DATE:"Payment Date" }[name];
+      delete intentFields[toStr(env[`AT_PAYMENTS__${name}`] || fallback)];
+    }
+    const data = await airtableFetch(env, encodeURIComponent(table), {
+      method: "PATCH",
+      body: JSON.stringify({ performUpsert: { fieldsToMergeOn: [toStr(env.AT_PAYMENTS__PAYMENT_REF || "Payment Reference")] }, records: [{ fields:intentFields }], ...(typecast ? { typecast:true } : {}) }),
+    });
+    if (data?.records?.length !== 1 || !data.records[0]?.id) throw new Error("renewal_payment_upsert_failed");
+    return { ok:true, mode:"upsert", record_id:data.records[0].id };
   }
 
   const created = await airtableCreate(env, table, fields, { typecast });
@@ -675,7 +746,7 @@ async function handleVerify(req, env) {
     const session_id = toStr(assertRequired(body.session_id, "session_id"));
     const payment_stage = normalizeStage(body.payment_stage || body.payment_type || "deposit");
     const amount = ensurePositiveNumber(body.amount, "amount");
-    const payment_method = toStr(body.payment_method || "promptpay");
+    const payment_method = toStr(body.payment_method);
     const member_email = toStr(body.member_email || body.email);
     const package_code = toStr(body.package_code || body.package);
     const notes = toStr(body.notes || body.note);
@@ -683,9 +754,25 @@ async function handleVerify(req, env) {
     const paid_at = toStr(body.paid_at || nowIso());
     const payment_ref = toStr(body.payment_ref || body.transaction_ref || makePaymentRef("pay"));
     const verify_strict = truthy(env.VERIFY_STRICT);
+    const signupIntent = isPrivateLiffSignupPayment({ sessionId: session_id, stage: payment_stage, packageCode: package_code, notes });
+    if (signupIntent && hasLegacyLiffSignupRenewalAmount(package_code, amount)) {
+      throw new Error("liff_signup_legacy_renewal_amount");
+    }
 
     const duplicateByRef = await findPaymentByPaymentRef(env, payment_ref);
     if (duplicateByRef?.id) {
+      const signupAmount = signupIntent
+        ? readMatchingLiffSignupIntentAmount(env, duplicateByRef, { session_id, payment_stage, package_code, amount })
+        : undefined;
+      if (/^liffrenew_(standard|premium)_[a-f0-9]{24}$/.test(session_id)) {
+        const f = duplicateByRef.fields || {};
+        if (toStr(storedPaymentField(env, f, "SESSION_ID", "session_id")) !== session_id
+          || toStr(storedPaymentField(env, f, "PACKAGE_CODE", "Package Code")) !== package_code
+          || toNum(storedPaymentField(env, f, "AMOUNT", "Amount")) !== amount
+          || toStr(storedPaymentField(env, f, "PAYMENT_STAGE", "payment_stage")) !== payment_stage) {
+          throw new Error("renewal_payment_identity_conflict");
+        }
+      }
       return withCors(
         req,
         env,
@@ -694,6 +781,7 @@ async function handleVerify(req, env) {
           duplicated: true,
           idempotent: true,
           reason: "payment_ref_already_exists",
+          ...(signupIntent ? { amount: signupAmount, payment_stage, package_code } : {}),
           payment_ref,
           session_id,
           existing_record_id: duplicateByRef.id,
@@ -703,6 +791,7 @@ async function handleVerify(req, env) {
 
     const duplicateByStage = await findSuccessfulPaymentBySessionAndType(env, session_id, payment_stage);
     if (duplicateByStage?.id && verify_strict) {
+      if (signupIntent) throw new Error("liff_signup_already_verified");
       return withCors(
         req,
         env,
@@ -733,12 +822,18 @@ async function handleVerify(req, env) {
       verification_status: "pending",
       intent_status: receipt_url ? "manual_slip_submitted" : "manual_review",
       created_at: nowIso(),
-    });
+    }, { protect_liff_signup_intent: signupIntent });
 
     try {
       await telegramSend(
         env,
-        [
+        payment_stage === "membership" ? [
+          "🧾 <b>เปิดรายการชำระค่าสมาชิกแล้ว</b>",
+          `แพ็กเกจ ${esc(package_code || "รอตรวจสอบ")} · <b>${Number(amount).toLocaleString("th-TH")} บาท</b>`,
+          receipt_url ? "มีหลักฐานแนบ · รอตรวจยอดรับเงินจริง" : "รอหลักฐานการชำระ · ยังไม่ยืนยันยอดรับเงิน",
+          "หากลูกค้าเปิด QR ไม่ได้ ให้ตรวจรายการตามเลขอ้างอิงนี้ก่อนส่งลิงก์เฉพาะรายการในแชตส่วนตัว",
+          `เลขอ้างอิง <code>${esc(payment_ref)}</code>`,
+        ].join("\n") : [
           "🧾 <b>PAYMENT INTENT CREATED</b>",
           `Session: <code>${esc(session_id)}</code>`,
           `Stage: <b>${esc(payment_stage)}</b>`,
@@ -770,7 +865,7 @@ async function handleVerify(req, env) {
     return withCors(
       req,
       env,
-      jsonResponse({ ok: false, error: String(err?.message || err) }, 400)
+      jsonResponse({ ok: false, error: String(err?.message || err) }, /^liff_signup_/.test(String(err?.message)) ? 409 : 400)
     );
   }
 }
@@ -789,7 +884,7 @@ async function handleNotify(req, env) {
     const amount_thb = ensurePositiveNumber(body.amount_thb || body.amount, "amount_thb");
     const member_email = toStr(body.member_email || body.email);
     const package_code = toStr(body.package_code || body.package);
-    const payment_method = toStr(body.payment_method || "promptpay");
+    const payment_method = toStr(body.payment_method);
     const receipt_url = toStr(body.receipt_url || body.slip_url);
     const paid_at = toStr(body.paid_at || nowIso());
 
@@ -930,7 +1025,7 @@ async function handleConfirmLink(req, env) {
             "pay_model_thb"
           );
     const payment_type = normalizeStage(body.payment_type || body.payment_stage || "full");
-    const payment_method = toStr(body.payment_method || "promptpay");
+    const payment_method = toStr(body.payment_method);
     const note = toStr(body.note || body.notes);
 
     const payment_ref = toStr(body.payment_ref || makePaymentRef("pay"));

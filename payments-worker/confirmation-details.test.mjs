@@ -50,6 +50,23 @@ function kvStore() {
   };
 }
 
+test('Black Card membership instructions use canonical 35,000 when amount-due snapshot is empty', async () => {
+  const session = sessionRecord({[F.amountThb]:35000,[F.customerAmountDueThb]:null,[F.note]:'MMD Black Card membership'});
+  const payment = paymentRecord({[P.amountThb]:35000,[P.paymentStage]:'membership',[P.paymentType]:'',[P.intentStatus]:'Pending Confirmation'});
+  const {env,customerToken} = await envAndTokens({session,payment,paymentType:'membership'});
+  const original = env.AIRTABLE_HTTP.fetch;
+  env.AIRTABLE_HTTP.fetch = async (request, init) => {
+    const url = new URL(typeof request === 'string' ? request : request.url);
+    if (url.pathname.includes('tblTPC2yV1P3CwbgU')) return Response.json({records:[{id:'recInstructions',fields:{'Instruction ID':'mmd_membership_v1',Status:'active',Methods:['bank_transfer'],'Account Number':'test-account','Bank Name TH':'ธนาคารทดสอบ','Account Name TH':'บัญชีทดสอบ','Effective From':'2026-01-01'}}]});
+    return original(request,init);
+  };
+  const req = new Request('https://sigil.mmdbkk.com/v1/confirm/payment-instructions',{method:'POST',headers:{origin:'https://mmdbkk.com','content-type':'application/json'},body:JSON.stringify({t:customerToken,expected_role:'customer'})});
+  const response = await handlePaymentInstructions(req,env,next=>handleConfirmationDetails(next,env));
+  const data = await response.json();
+  assert.equal(response.status,200,JSON.stringify(data));
+  assert.equal(data.available,true);assert.equal(data.amount_due_thb,35000);assert.equal(data.stage,'membership');assert.equal(data.instructions.bank_transfer.account_number,'test-account');
+});
+
 function sessionRecord(overrides = {}) {
   return {
     id: "rec_session_test",
@@ -446,4 +463,47 @@ test('13,000 job with verified 4,000 deposit hands off to LIFF and instructions 
   assert.equal(instructions.stage,'final');assert.equal(instructions.amount_due_thb,9000);
   assert.equal(instructions.instructions.promptpay.qr_strategy,'dynamic_amount');
   assert.equal(d.pricing.deposit_received_thb,4000);assert.equal(d.pricing.balance_thb,9000);
+});
+
+for (const [jobType, baseLabel] of [["public:dining", "DINING"], ["private:pn", "PN"]]) {
+  test(`GG and PK reach both confirmation roles for ${jobType}`, async () => {
+    const service = {
+      client_base_amount_thb: 10000, model_base_payout_thb: 5000, model_total_payout_thb: 5700,
+      addons: [
+        { option: "gg", client_amount_thb: 1000, model_payout_thb: 400 },
+        { option: "pk", client_amount_thb: 800, model_payout_thb: 300 },
+      ],
+    };
+    const fixture = sessionRecord({
+      [F.jobType]: jobType, [F.amountThb]: 11800, [F.payModelThb]: 5700,
+      [F.note]: '[SIGIL Pricing v1] {"full_price_thb":11800,"discount_thb":0}\n' +
+        '[MMD SERVICE PRICING v1] ' + JSON.stringify(service),
+    });
+    const { env, customerToken, modelToken } = await envAndTokens({ session: fixture });
+    const read = async (token, role) => {
+      const response = await handleConfirmationDetails(post(token, role), env);
+      assert.equal(response.status, 200);
+      return response.json();
+    };
+    const customer = await read(customerToken, "customer");
+    assert.equal(customer.job_type, jobType + ":gg:pk");
+    assert.deepEqual(customer.billing.service_items.slice(1), [
+      { label: "GG", amount_thb: 1000 }, { label: "PK", amount_thb: 800 },
+    ]);
+    const model = await read(modelToken, "model");
+    assert.deepEqual(model.model_payout_breakdown, [
+      { label: baseLabel, amount_thb: 5000 }, { label: "GG", amount_thb: 400 }, { label: "PK", amount_thb: 300 },
+    ]);
+  });
+}
+
+test('private custom service retains its name and role-specific rates', async () => {
+  const quote = {client_base_amount_thb:1000, model_base_payout_thb:500, model_total_payout_thb:700,
+    addons:[{option:'other', label:'บริการทดสอบ', client_amount_thb:500, model_payout_thb:200}]};
+  const fixture = sessionRecord({[F.jobType]:'private:pn', [F.amountThb]:1500, [F.payModelThb]:700,
+    [F.note]:'[SIGIL Pricing v1] {"full_price_thb":1500,"discount_thb":0}\n[MMD SERVICE PRICING v1] '+JSON.stringify(quote)});
+  const {env, customerToken, modelToken} = await envAndTokens({session:fixture});
+  const read = async (token, role) => (await handleConfirmationDetails(post(token,role),env)).json();
+  assert.deepEqual((await read(customerToken,'customer')).billing.service_items.at(-1), {label:'บริการทดสอบ', amount_thb:500});
+  assert.deepEqual((await read(modelToken,'model')).model_payout_breakdown.at(-1), {label:'บริการทดสอบ', amount_thb:200});
 });

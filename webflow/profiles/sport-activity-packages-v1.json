@@ -8,7 +8,7 @@
     {
       "key": "move_with_me",
       "name": "MOVE WITH ME",
-      "price_thb": 3500,
+      "price_thb": 4000,
       "included_minutes": 180,
       "worker_payout_thb": 2100,
       "activity_scope": "one_primary_activity"

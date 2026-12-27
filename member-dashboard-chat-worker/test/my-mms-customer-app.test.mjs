@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { sharedBookingState } from "../../mms-worker/src/shared-booking-state.mjs";
 
 import {
   handleMyMmsCustomerApi,
@@ -221,7 +222,8 @@ test("booking reads resolve member identity server-side then call mms-worker", a
           data: {
             requests: [{
               prebooking_id: "mmspre_aaaaaaaaaaaaaaaaaaaaaaaa",
-              status: "confirmed",
+              status: "pending",
+              bookingState: sharedBookingState("ACCEPTED"),
               service_date: "2026-09-20",
               service_time: "19:30",
               zone: "Sukhumvit",
@@ -241,7 +243,8 @@ test("booking reads resolve member identity server-side then call mms-worker", a
   const body = await response.json();
   assert.equal(response.status, 200);
   assert.equal(body.data.id, "mmspre_aaaaaaaaaaaaaaaaaaaaaaaa");
-  assert.equal(body.data.status, "confirmed");
+  assert.equal(body.data.status, "pending");
+  assert.equal(body.data.bookingState.confirmation, "checking");
   assert.equal(body.data.serviceLabel, "Aroma Oil");
   assert.equal(body.data.paymentState, "checking");
   assert.equal(body.data.travelStatus, "en_route");
@@ -273,4 +276,19 @@ test('missing presentation binding fails closed without contacting an external o
   assert.equal(page.status, 502);
   assert.match(await page.text(), /ยังเปิด MY MMS ไม่สำเร็จ/);
   assert.equal((await handleMyMmsCustomerAsset(req('/male-massage-assets/app.css'), {})).status, 502);
+});
+
+test('customer chat permits embedded brand assets while scripts and connections stay restricted', async () => {
+  const response = await handleMyMmsCustomerUi(req('/male-massage/support/chat'));
+  const csp = response.headers.get('content-security-policy');
+  const directives = Object.fromEntries(csp.split(';').map(part => part.trim().split(/\s+/)).filter(([name]) => name).map(([name,...sources]) => [name,sources]));
+  assert.deepEqual(directives['default-src'], ["'none'"]);
+  assert.deepEqual(directives['img-src'], ['data:']);
+  assert.deepEqual(directives['font-src'], ['data:']);
+  assert.deepEqual(directives['connect-src'], ["'self'"]);
+  assert.deepEqual(directives['script-src'], ["'unsafe-inline'"]);
+  const html = await response.text();
+  assert.match(html, /data:image\/svg\+xml;base64,/);
+  assert.match(html, /data:font\/woff2;base64,/);
+  assert.doesNotMatch(html, /https:\/\/cdn\.prod\.website-files\.com/);
 });

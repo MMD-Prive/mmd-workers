@@ -18,7 +18,10 @@ async function render(search, response) {
 
 test("MY MMD reads the selected Console Session and only renders the customer projection", async () => {
   const app = await render("?session_id=SESSION-A", Response.json({sessionId:"SESSION-A",lifecycle:"en_route",missionReady:true,model:{displayAllowed:true,displayName:"Model A"},etaLabel:"ถึงใน 20 นาที",internal_note:"secret",client_id:"private-client",payout_amount:9999}));
-  assert.equal(app.calls[0].url, "/api/member/app/session/current?session_id=SESSION-A");
+  const request = new URL(app.calls[0].url, "https://mmdbkk.com");
+  assert.equal(request.pathname, "/api/member/app/session/current");
+  assert.equal(request.searchParams.get("session_id"), "SESSION-A");
+  assert.equal(request.searchParams.get("include"), "sigil-aftercare");
   assert.equal(app.calls[0].options.credentials, "same-origin");
   assert.equal(app.calls[0].options.method, undefined);
   assert.equal(app.panel.hidden, false);

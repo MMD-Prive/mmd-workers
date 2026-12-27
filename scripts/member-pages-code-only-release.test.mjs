@@ -1,3 +1,4 @@
+import {RENEWAL} from './member-pages-renewal-artifact.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
@@ -7,7 +8,41 @@ import { verifyOwnerApproval, environmentName } from './member-pages-owner-appro
 import {
   ACCOUNT, ROOT, VERSION_ROOT, ZONE, CODE_ONLY_BASE_SHA, CODE_ONLY_SOURCE_SHA, CODE_ONLY_GRAPHICS_SOURCE_SHA, CODE_ONLY_STARTUP_BASE_SHA, CODE_ONLY_STARTUP_PATHS, CODE_ONLY_STARTUP_BRIDGE_BLOBS, CODE_ONLY_PREVIOUS_SOURCE_SHA, CODE_ONLY_GRAPHICS_BASE_SHA, CODE_ONLY_GRAPHICS_PATHS, CODE_ONLY_RUNTIME_BOUNDARIES, CODE_ONLY_INCLUDED_PULL_REQUESTS, CODE_ONLY_EXCLUDED_CHANGE, CODE_ONLY_PATHS, CODE_ONLY_MY_MMD_SOURCE_SHA, CODE_ONLY_MY_MMD_INCLUDED_PULL_REQUESTS, CODE_ONLY_POST_STARTUP_PATHS, CODE_ONLY_SOURCE_CONFIG_BLOB, validateMyMmdSourceHistory, validatePostStartupSourcePaths, activeVersion, createTransport, inspectCodeOnlyCheckouts, releaseMemberPagesCodeOnly,
   buildMemberPagesBundle, uploadMetadata, validateBundleFiles, validateCodeOnlySourcePaths, validateStartupBridge, validateGraphicsSourcePaths, validateCodeOnlySourceHistory, validateBundleSourceMap, versionAnnotations, versionConfiguration,
+  COMPANION_DELTA_BASE_SHA, COMPANION_DELTA_SOURCE_SHA, COMPANION_DELTA_BLOBS, validateCompanionDelta, inspectRecoveryReleaseCheckout, RECOVERY_RUNTIME_PATHS, RECOVERY_SOURCE_SHA, RECOVERY_BASE_SOURCE_SHA,
 } from './member-pages-code-only-release.mjs';
+
+test('recovery artifact accepts only the reviewed two-file overlay on the old worker baseline', () => {
+  const blobs = Object.fromEntries(RECOVERY_RUNTIME_PATHS.map((path, i) => [path, String(i).repeat(40)]));
+  const git = (cwd, ...args) => {
+    const command = args.join(' ');
+    if (args[0] === 'rev-parse' && args[1] === '--show-toplevel') return cwd;
+    if (command === 'rev-parse HEAD') return cwd === '/source' ? RECOVERY_BASE_SOURCE_SHA : 'a'.repeat(40);
+    if (command === 'status --porcelain --untracked-files=all') return cwd === '/source' ? RECOVERY_RUNTIME_PATHS.map(path => ` M ${path}`).join('\n') : '';
+    if (args[0] === 'rev-parse' && args[1].startsWith('HEAD:')) return blobs[args[1].slice(5)];
+    if (args[0] === 'rev-parse' && args[1].startsWith(RECOVERY_SOURCE_SHA+':')) return blobs[args[1].slice(41)];
+    throw new Error(`unexpected git fixture command: ${command}`);
+  };
+  assert.deepEqual(inspectRecoveryReleaseCheckout('a'.repeat(40), '/source', {releaseDirectory:'/release', git}), {
+    method:'baseline-plus-reviewed-recovery-overlay', base_sha:RECOVERY_BASE_SOURCE_SHA,
+    recovery_sha:RECOVERY_SOURCE_SHA, paths:RECOVERY_RUNTIME_PATHS,
+  });
+  assert.throws(() => inspectRecoveryReleaseCheckout('a'.repeat(40), '/source', {releaseDirectory:'/release', git:(cwd,...args) => {
+    if (args[0] === 'status') return ` M ${RECOVERY_RUNTIME_PATHS[0]}\n M unexpected.js`;
+    return git(cwd,...args);
+  }}));
+});
+
+test('Companion #2843 candidate permits only its six exact reviewed blobs', () => {
+  // History verification belongs to the release checkout guard (fetch-depth: 0).
+  // Unit CI uses a shallow checkout and exercises the scope/blob rejection contract.
+  const paths=Object.keys(COMPANION_DELTA_BLOBS);
+  const readBlob=(sha,path)=>{assert.equal(sha,COMPANION_DELTA_SOURCE_SHA);return COMPANION_DELTA_BLOBS[path];};
+  assert.deepEqual(validateCompanionDelta(paths,readBlob),Object.keys(COMPANION_DELTA_BLOBS).sort());
+  assert.throws(() => validateCompanionDelta([...paths,'member-pages-worker/wrangler.toml'],readBlob));
+  assert.throws(() => validateCompanionDelta([...paths,'package.json'],readBlob));
+  assert.throws(() => validateCompanionDelta(paths.filter(path => path !== paths[0]),readBlob));
+  assert.throws(() => validateCompanionDelta(paths,() => '0'.repeat(40)));
+});
 
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const sha = CODE_ONLY_SOURCE_SHA;
@@ -530,7 +565,7 @@ test('release workflow is manual, exact-SHA and protected with no data-service c
   const source=readFileSync(new URL('../.github/workflows/deploy-member-pages-worker-code-only.yml',import.meta.url),'utf8');
   assert.match(source,/^  workflow_dispatch:/m);
   assert.doesNotMatch(source,/^  (push|pull_request|schedule|workflow_run):/m);
-  assert.equal((source.match(/inputs\.approved_sha == github\.sha/g)||[]).length,3);
+  assert.equal((source.match(/inputs\.approved_sha == github\.sha/g)||[]).length,13);
   assert.match(source,/needs: \[production-approval\][\s\S]*environment: member-pages-code-only-owner/);
   const preflight = source.slice(source.indexOf('  production-approval:'), source.indexOf('  release:'));
   assert.match(preflight, /permissions:\s+contents: read\s+actions: read/);
@@ -540,7 +575,24 @@ test('release workflow is manual, exact-SHA and protected with no data-service c
 
   assert.match(source,/EXPECTED_VERSION: \$\{\{ inputs\.expected_version \}\}/);
   assert.match(source,/EXPECTED_DEPLOYMENT: \$\{\{ inputs\.expected_deployment \}\}/);
-  assert.equal((source.match(/secrets\./g)||[]).length,2);
+  assert.deepEqual([...source.matchAll(/secrets\.([A-Z_]+)/g)].map(match=>match[1]),Array(15).fill('CLOUDFLARE_API_TOKEN'));
+  const guard=source.slice(source.indexOf('  drive-guard-3864-release:'));
+  assert.deepEqual([...guard.matchAll(/secrets\.([A-Z_]+)/g)].map(m=>m[1]),['CLOUDFLARE_API_TOKEN']);
+  assert.match(guard,/needs: \[production-approval\]/);
+  assert.match(guard,/environment: member-pages-code-only-owner/);
+  assert.match(guard,/inputs.execution_mode == 'drive-guard-3864'/);
+  const home=source.slice(source.indexOf('  my-mmd-home-release:'),source.indexOf('  private-liff-signup-release:'));
+  assert.match(home,/needs: \[production-approval\]/);
+  assert.match(home,/environment: member-pages-code-only-owner/);
+  assert.match(home,/ref: \$\{\{ github.sha \}\}\s+persist-credentials: false\s+fetch-depth: 0/);
+  const condition=new Function('github','inputs','return '+home.match(/^    if: (.+)$/m)[1]);
+  const github={event_name:'workflow_dispatch',ref:'refs/heads/main',sha:'fixture'};
+  const inputs={execution_mode:'my-mmd-home-delta',production_approved:true,approval_ref:'approved',approved_sha:'fixture',expected_version:'v',expected_deployment:'d',patch_manifest:'m',expected_manifest_sha256:'h',expected_module_sha256:'b'};
+  assert.equal(condition(github,inputs),true);
+  for(const event_name of ['push','pull_request','workflow_run'])assert.equal(condition({...github,event_name},inputs),false);
+  for(const key of Object.keys(inputs))assert.equal(condition(github,{...inputs,[key]:key==='production_approved'?false:''}),false);
+  assert.equal(condition({...github,ref:'refs/heads/other'},inputs),false);
+  assert.equal(condition({...github,sha:'drift'},inputs),false);
   assert.match(source,/CLOUDFLARE_API_TOKEN: \$\{\{ secrets\.CLOUDFLARE_API_TOKEN \}\}/);
   assert.doesNotMatch(source,/AIRTABLE|R2_API|ensure-private|ensure-payment|wrangler route|wrangler secret|synthetic_write|production public Wish/i);
   assert.match(source,/node scripts\/member-pages-code-only-release\.mjs --execute-approved/);
@@ -548,6 +600,7 @@ test('release workflow is manual, exact-SHA and protected with no data-service c
   assert.match(source, /node --test [^\n]*member-pages-worker\/test\/kenji-line-member-truth.test.mjs/);
   assert.match(source, /ref: fe5f9d98876b600421c5614efc049ffc890b8adb\s+fetch-depth: 0\s+path: release-source/);
   assert.match(source, /if: inputs.execution_mode == 'release'\s+uses: actions\/checkout@v5\s+with:\s+ref: 871d99cd9eb1c8d53e1d473160119030dca01d4c/);
+  assert.match(source, /if: inputs.execution_mode == 'recovery-artifact'\s+uses: actions\/checkout@v5\s+with:\s+ref: d82c284fb48943c7c8a8cc5a970107f799186ee3/);
   assert.match(source, /if: inputs.execution_mode == 'promote-existing'\s+uses: actions\/checkout@v5\s+with:\s+ref: fe5f9d98876b600421c5614efc049ffc890b8adb/);
   assert.match(source, /ref: \$\{\{ github.sha \}\}\s+fetch-depth: 0\s+path: release-tools/);
   assert.match(source, /SOURCE_DIRECTORY: \$\{\{ github.workspace \}\}\/release-source/);
@@ -749,4 +802,75 @@ for(const [kind,stage,reason] of [
  assert.equal(f.receipts.at(-1).stopped_after,'promotion-attempted-outcome-unknown');
  assert.equal(f.writes(),2);
  assert.doesNotMatch(JSON.stringify(f.receipts),/private-exception-token|private-config-value/);
+});
+
+test('Companion artifact mode rejects baseline drift before any Cloudflare request',async()=>{
+ const f=fixture();f.io.mode='companion-artifact';f.io.sha=COMPANION_DELTA_SOURCE_SHA;
+ await assert.rejects(releaseMemberPagesCodeOnly(f.io));
+ assert.equal(f.calls.length,0);assert.equal(f.writes(),0);
+});
+test('Companion artifact mode rejects missing artifact bytes before upload',async()=>{
+ const f=fixture();const original=f.io.call;
+ const v='641cea01-6986-45d4-be33-2346bd6c28fb';
+ const d='e6eb7c7a-fe50-45fd-b7a2-8f1fdefcc16c';
+ f.io.mode='companion-artifact';f.io.sha=COMPANION_DELTA_SOURCE_SHA;
+ f.io.expectedVersion=v;f.io.expectedDeployment=d;
+ f.io.call=async(path,init)=>{
+  if(path===ROOT+'/deployments')return {deployments:[deployment(v,d)]};
+  if(path===ROOT+'/versions/'+v)return version(v);
+  if(path===VERSION_ROOT+'/'+v)return {id:v,annotations:{}};
+  if(path===VERSION_ROOT+'/'+v+'?include=modules')return {id:v,main_module:'worker.js',modules:[]};
+  return original(path,init);
+ };
+ await assert.rejects(releaseMemberPagesCodeOnly(f.io));assert.equal(f.writes(),0);
+ assert.equal(f.receipts.at(-1).diagnostic.stage,'CF_BASELINE_SOURCE_CHECK');
+});
+
+test('artifact workflow selects explicit mode under existing owner gate without bundler install',()=>{
+ const workflow=readFileSync(new URL('../.github/workflows/deploy-member-pages-worker-code-only.yml',import.meta.url),'utf8');
+ assert.match(workflow,/options:[\s\S]*- companion-artifact/);
+ assert.match(workflow,/RELEASE_MODE: \$\{\{ inputs.execution_mode \}\}/);
+ assert.match(workflow,/Install pinned Wrangler bundler\s+if: inputs.execution_mode != 'companion-artifact'/);
+ assert.match(workflow,/if: inputs.execution_mode == 'release' \|\| inputs.execution_mode == 'companion-artifact' \|\| inputs.execution_mode == 'renewal-artifact'\s+env:/);
+});
+
+test('Renewal mode rejects stale approval baseline before Cloudflare requests',async()=>{
+ const f=fixture();f.io.mode='renewal-artifact';f.io.sha=RENEWAL.sourceSha;
+ await assert.rejects(releaseMemberPagesCodeOnly(f.io));assert.equal(f.calls.length,0);assert.equal(f.writes(),0);
+});
+const renewalDir=process.env.RENEWAL_ARTIFACT_DIRECTORY;
+for(const kind of ['success','uploaded-code-drift','uploaded-config-drift','owner-denies-promotion','pre-upload-baseline-drift'])test(`Renewal real-artifact release transport: ${kind}`,{skip:!renewalDir},async()=>{
+ const f=fixture(kind==='uploaded-config-drift'?{uploadedVersionChange:v=>{v.resources.bindings.push({name:'unexpected',type:'plain_text',text:'invalid'});return v;}}:kind==='owner-denies-promotion'?{rejectApproval:3}:{});
+ f.io.mode='renewal-artifact';f.io.sha=RENEWAL.sourceSha;
+ f.io.expectedVersion=RENEWAL.baselineVersion;f.io.expectedDeployment=RENEWAL.baselineDeployment;
+ const artifact={id:RENEWAL.baselineVersion,main_module:RENEWAL.mainModule,modules:[
+  {name:'runtime-index.js',content_base64:readFileSync(renewalDir+'/baseline-runtime-index.mjs').toString('base64')},
+  {name:RENEWAL.mainModule,content_base64:readFileSync(renewalDir+'/tmib-release-entry.mjs').toString('base64')},
+ ]};let uploadModules,reads=0;
+ f.io.call=async(path,init={})=>{
+  if(path===VERSION_ROOT+'/'+RENEWAL.baselineVersion+'?include=modules')return structuredClone(artifact);
+  if(path===VERSION_ROOT+'/'+id(2)+'?include=modules')return {id:id(2),main_module:RENEWAL.mainModule,modules:uploadModules.map(m=>({...m,content_base64:kind==='uploaded-code-drift'&&m.name==='runtime-index.js'?Buffer.from('tampered').toString('base64'):m.content_base64}))};
+  if(path===ROOT+'/versions?bindings_inherit=strict'&&init.method==='POST'){
+   assert.deepEqual([...init.body.keys()].sort(),['metadata','runtime-index.js',RENEWAL.mainModule].sort());
+   const metadata=JSON.parse(init.body.get('metadata'));assert.equal(metadata.main_module,RENEWAL.mainModule);
+   assert.ok(metadata.bindings.every(b=>b.type==='inherit'));
+   assert.equal(metadata.annotations['workers/commit_sha'],undefined);
+   uploadModules=await Promise.all(['runtime-index.js',RENEWAL.mainModule].map(async name=>({name,content_base64:Buffer.from(await init.body.get(name).arrayBuffer()).toString('base64')})));
+   assert.equal(uploadModules.find(m=>m.name===RENEWAL.mainModule).content_base64,artifact.modules[1].content_base64);
+  }
+  const mapped=path.replace(RENEWAL.baselineVersion,id(1)).replace(RENEWAL.baselineDeployment,id(10));
+  let result=await f.call(mapped,init);
+  if(path===ROOT+'/deployments'&&(!init.method||init.method==='GET')&&++reads>=2&&kind==='pre-upload-baseline-drift')result={deployments:[deployment(id(99),id(99))]};
+  return JSON.parse(JSON.stringify(result).replaceAll(id(1),RENEWAL.baselineVersion).replaceAll(id(10),RENEWAL.baselineDeployment));
+ };
+ if(kind==='success'){
+  const result=await releaseMemberPagesCodeOnly(f.io);assert.equal(result.phase,'complete');
+  assert.equal(result.bundle_sha256,RENEWAL.candidateSha256);assert.equal(result.preserved_wrapper_sha256,RENEWAL.wrapperSha256);
+  assert.equal(f.writes(),2);
+ }else{
+  await assert.rejects(releaseMemberPagesCodeOnly(f.io));
+  assert.equal(f.writes(),kind==='pre-upload-baseline-drift'?0:1);
+  assert.equal(f.receipts.at(-1).phase,'stopped');
+ }
+ assert.ok(f.calls.filter(c=>c.method==='POST').every(c=>[ROOT+'/versions?bindings_inherit=strict',ROOT+'/deployments'].includes(c.path)));
 });

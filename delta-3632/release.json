@@ -1,0 +1,38 @@
+{
+  "worker": "admin-worker",
+  "operation": "upload-only",
+  "release_ready": true,
+  "source_base_sha": "f59f9aa607b7e96fd3c749e1f36864d916c1e7eb",
+  "source_merge_sha": "f06c06cc8123aa07ef8a96287a6356fed6437dff",
+  "qa_source_sha": "f06c06cc8123aa07ef8a96287a6356fed6437dff",
+  "source_status": "merged",
+  "source_files": [
+    "admin-worker/src/kenji-oa-3545-qa.mjs",
+    "admin-worker/src/kenji-oa-3545-qa-ui.mjs",
+    "admin-worker/kenji-oa-3545-qa.test.mjs",
+    "admin-worker/src/kenji-payment-qa-evidence.mjs",
+    "member-dashboard-chat-worker/src/kenji-oa-membership.mjs"
+  ],
+  "local_source_sha256": {
+    "admin-worker/src/kenji-oa-3545-qa.mjs": "83879f89076873f02f192be9630e92beebe6299bd26924227bca16e77c370b15",
+    "admin-worker/src/kenji-oa-3545-qa-ui.mjs": "119f5ed82caa770f662a0d3780de063f751fb29e117fdc40624a2bcd4fd094ee",
+    "admin-worker/kenji-oa-3545-qa.test.mjs": "2ae8980620fb9b924cf1dfd8a4cffff1df11a84b60fed87c280bcffb6cdb6834",
+    "admin-worker/src/kenji-payment-qa-evidence.mjs": "ca3291225b1a9862cbfbd5855ab41c7a353ffc51f174b530293e19fd3f673600",
+    "member-dashboard-chat-worker/src/kenji-oa-membership.mjs": "b80960f889322f0937b99cea609caea07e74d9c7c1e2771dfd75007a15f30298"
+  },
+  "evidence_max_age_ms_exclusive": 1800000,
+  "baseline_deployment": "67eee7b5-3020-4955-8c97-6a8529d23fa4",
+  "baseline_version": "2a5d8924-a41f-472f-acf9-95ca144d2d0f",
+  "baseline_sha256": "76f99f14148750e888c02edafa032bf849477a8c5e443cec7dbbf0fed387df9f",
+  "configuration_sha256": "8e7eba9689de9ef67bb1652a49a7fa7cfbf2200b4902f6f10e4d40bd165a735f",
+  "delta_sha256": "1d34bd77b45c24b51073ab1f2b77a0e3c6e56af8d4d5fc667c26dd0dfdc30fff",
+  "entry": "worker.js",
+  "candidate_sha256": "759f69246bdf878d49060bd3cda447a031b2273a7041950362e0c697a9c301e6",
+  "source_map": {
+    "name": "admin-login-hero-worker.js.map",
+    "sha256": "1e4233dd62d92cebf5a6d034967fdf3e7c65aee4a1fd8f20bbf77e42281c64d2",
+    "canonical_sha256": "6cc9ee3957bbb35313f88114481dd8e40d2603622f6b425ffed6da73b7547e6a",
+    "mapped_lines": 96565,
+    "total_lines": 96769
+  }
+}

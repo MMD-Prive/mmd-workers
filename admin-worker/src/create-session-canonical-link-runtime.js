@@ -1,5 +1,5 @@
 import { resolveChosenJobPartner } from "./create-job-drive-discovery.js";
-import { validateJobServicePricing, withJobServicePricingNote, preservePartnerSnapshot } from "./job-service-pricing.js";
+import { validateJobServicePricing, withJobServicePricingNote, preservePartnerSnapshot, jobTotalWithTravel } from "./job-service-pricing.js";
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const CREATE_JOB_PATH = "/v1/admin/job/create";
 
@@ -78,7 +78,7 @@ export async function handleCanonicalLinkedJobCreate(request, env, ctx, downstre
       body.partner_attribution = { ...body.partner_attribution, partner_record_id: chosenPartner.partner_record_id, partner_name: chosenPartner.partner_name };
       request = new Request(request, { body: JSON.stringify(body) });
     }
-  } catch (error) { return jsonLike(request, { ok: false, error: clean(error.message || "partner_selection_invalid") }, error.status || 503); }
+  } catch (error) { return jsonLike(request, { ok: false, creation_outcome: 'not_created', error: clean(error.message || "partner_selection_invalid") }, error.status || 503); }
 
   const response = await downstream.fetch(request, env, ctx);
   if (!response.ok) return response;
@@ -211,6 +211,18 @@ async function reconcileCanonicalLinks(env, body, canonical, ids) {
 
   const sessionPatch = {};
   if (ids.clientId) {
+    // MY MMD reads current Sessions by verified LINE identity. Copy only the
+    // canonical Client value, never a browser-supplied identity or display name.
+    const clientLine = clean(canonical.client?.fields?.line_user_id);
+    if (/^U[0-9a-f]{32}$/i.test(clientLine)) {
+      const sessionLine = clean(session.fields?.line_user_id);
+      const clients = session.fields?.[SESSION_FIELDS.client];
+      if ((sessionLine && sessionLine !== clientLine) ||
+          (clients != null && (!Array.isArray(clients) || clients.some(id => id !== ids.clientId)))) {
+        throw typedError(409, "created_session_owner_conflict");
+      }
+      if (!sessionLine) sessionPatch.line_user_id = clientLine;
+    }
     sessionPatch[SESSION_FIELDS.client] = [ids.clientId];
     sessionPatch[SESSION_FIELDS.clientSource] = clientSource;
   }
@@ -220,10 +232,6 @@ async function reconcileCanonicalLinks(env, body, canonical, ids) {
     sessionPatch[SESSION_FIELDS.model] = [ids.modelId];
     sessionPatch[SESSION_FIELDS.modelProvenance] = modelProvenance;
   }
-  if (Object.keys(sessionPatch).length) {
-    await airtablePatchRecord(env, tables.sessions, session.id, sessionPatch);
-  }
-
   const resolvedJobId = ids.jobId || clean(session?.fields?.[SESSION_FIELDS.jobId]);
   let job = null;
   if (resolvedJobId) job = await airtableFindOne(env, tables.jobs, JOB_FIELDS.jobId, resolvedJobId);
@@ -237,6 +245,10 @@ async function reconcileCanonicalLinks(env, body, canonical, ids) {
       modelProvenance,
     }));
   } else {
+    if (job.fields?.[JOB_FIELDS.sessionId] !== ids.sessionId ||
+        (resolvedJobId && job.fields?.[JOB_FIELDS.jobId] !== resolvedJobId)) {
+      throw typedError(409, "canonical_job_session_conflict");
+    }
     const jobPatch = {};
     const existingNote = clean(job.fields?.[JOB_FIELDS.note]);
     const snapshotNote = withJobServicePricingNote(preservePartnerSnapshot(existingNote, body), validateJobServicePricing(body));
@@ -256,6 +268,15 @@ async function reconcileCanonicalLinks(env, body, canonical, ids) {
     if (Object.keys(jobPatch).length) await airtablePatchRecord(env, tables.jobs, job.id, jobPatch);
   }
 
+  const jobId = clean(job?.fields?.[JOB_FIELDS.jobId]);
+  const sessionJobId = clean(session.fields?.[SESSION_FIELDS.jobId]);
+  if (!/^[-\w]{1,120}$/.test(jobId)) throw typedError(409, "canonical_job_id_invalid");
+  if (sessionJobId && sessionJobId !== jobId) throw typedError(409, "session_job_id_conflict");
+  if (!sessionJobId) sessionPatch[SESSION_FIELDS.jobId] = jobId;
+  if (Object.keys(sessionPatch).length) {
+    await airtablePatchRecord(env, tables.sessions, session.id, sessionPatch);
+  }
+
   const status = linkageStatus(Boolean(ids.clientId), Boolean(ids.modelId));
   return {
     status,
@@ -266,7 +287,7 @@ async function reconcileCanonicalLinks(env, body, canonical, ids) {
     session_record_id: session.id,
     job_record_id: job?.id || null,
     session_id: ids.sessionId,
-    job_id: clean(job?.fields?.[JOB_FIELDS.jobId] || resolvedJobId) || null,
+    job_id: jobId,
     session_linked: true,
     job_linked: Boolean(job?.id),
     client_source: clientSource || null,
@@ -288,7 +309,9 @@ function buildJobFields(body, canonical, ids) {
   const start = clean(body?.start_time || details?.start_time);
   const end = clean(body?.end_time || details?.end_time);
   const location = clean(body?.location_name || details?.location_name);
-  const amount = Number(body?.service_amount_thb ?? payment?.service_amount_thb ?? body?.amount_thb ?? payment?.amount_thb ?? 0);
+  const customerAmount = body?.amount_thb ?? payment?.amount_thb;
+  const serviceAmount = Number(body?.service_amount_thb ?? payment?.service_amount_thb ?? customerAmount ?? 0);
+  const amount = jobTotalWithTravel(serviceAmount, customerAmount, body?.travel_fee_thb, body?.note);
 
   const noteParts = [
     clientName ? `Client snapshot: ${clientName}` : "",

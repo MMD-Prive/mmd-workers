@@ -8,7 +8,6 @@ if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
 const SESSION = "/internal/admin/login/session";
 const NEXT = "/internal/admin/control-room";
-const DASHBOARD = "/internal/admin/dashboard";
 
 test('active entrypoint Owner LINE snapshot requires credential session and never writes', async () => {
   const env = runtimeEnv({ ADMIN_LOGIN_CREDENTIAL: 'fixture-owner', ADMIN_SESSION_SECRET: 'fixture-session', AIRTABLE_API_KEY: 'fixture-airtable' });
@@ -83,9 +82,9 @@ test("active entrypoint accepts established ADMIN_BEARER when dedicated browser 
     ADMIN_BEARER: "owner_admin_bearer",
   });
   assert.equal(response.status, 303);
-  assert.equal(response.headers.get("location"), `https://mmdbkk.com${DASHBOARD}`);
-  assert.equal(response.headers.get("x-mmd-admin-next"), DASHBOARD);
-  assert.equal(response.headers.get("x-mmd-admin-post-login"), "dashboard-first");
+  assert.equal(response.headers.get("location"), `https://mmdbkk.com${NEXT}`);
+  assert.equal(response.headers.get("x-mmd-admin-next"), NEXT);
+  assert.equal(response.headers.get("x-mmd-admin-post-login"), "resume-admin-task");
   assert.match(response.headers.get("set-cookie") || "", /^mmd_admin_gate_v1=/);
 });
 
@@ -98,7 +97,7 @@ test("dedicated browser credential stays authoritative when configured", async (
   const dedicated = await login("dedicated_browser_code", env);
   const bearer = await login("owner_admin_bearer", env);
   assert.equal(dedicated.status, 303);
-  assert.equal(dedicated.headers.get("location"), `https://mmdbkk.com${DASHBOARD}`);
+  assert.equal(dedicated.headers.get("location"), `https://mmdbkk.com${NEXT}`);
   assert.equal(bearer.status, 401);
   assert.equal(bearer.headers.get("set-cookie"), null);
 });
@@ -140,7 +139,7 @@ test("active entrypoint recovers a valid owner session when a duplicate stale co
   };
   const loginResponse = await login("dedicated_browser_code", env);
   assert.equal(loginResponse.status, 303);
-  assert.equal(loginResponse.headers.get("location"), `https://mmdbkk.com${DASHBOARD}`);
+  assert.equal(loginResponse.headers.get("location"), `https://mmdbkk.com${NEXT}`);
   const validCookie = cookiePair(loginResponse);
   assert.match(validCookie, /^mmd_admin_gate_v1=/);
 
@@ -306,7 +305,7 @@ async function assertPagesDenied(headers, requests) {
         const target = new URL(response.headers.get("location"));
         assert.equal(target.pathname, "/internal/admin/login");
         const next = path === "/internal/admin/payments" || path === "/internal/admin/jobs/all"
-          ? `${path}?page=2` : "/internal/admin/control-room";
+          ? `${path}?page=2` : "/internal/admin/console";
         assert.equal(target.searchParams.get("next"), next);
         assert.equal(response.headers.get("x-mmd-admin-gate"), "credential-required");
       } else {
@@ -479,4 +478,29 @@ test("active fetch routes completeness API and page to their owner-only handler"
     assert.equal(response.status, 405);
     assert.deepEqual(await response.json(), { ok: false, error: "method_not_allowed" });
   }
+});
+
+
+test('LINE Notes page requires signed admin session and serves owner intake', async () => {
+  const env = runtimeEnv({ ADMIN_LOGIN_CREDENTIAL: 'fixture-owner', ADMIN_SESSION_SECRET: 'fixture-session' });
+  const path = '/internal/ceo/line-notes-import';
+  for (const suffix of ['', '/', '?from=menu']) {
+    const denied = await worker.fetch(new Request(`https://mmdbkk.com${path}${suffix}`), env, {});
+    assert.equal(denied.status, 303);
+    assert.equal(new URL(denied.headers.get('location')).pathname, '/internal/admin/login');
+    assert.ok(new URL(denied.headers.get('location')).searchParams.get('next').startsWith(path));
+  }
+  const session = await worker.fetch(new Request('https://mmdbkk.com/internal/admin/login/session', {
+    method: 'POST', headers: { Origin: 'https://mmdbkk.com', 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ credential: 'fixture-owner', next: path }).toString(),
+  }), env, {});
+  assert.equal(session.status, 303);
+  const page = await worker.fetch(new Request(`https://mmdbkk.com${path}`, { headers: { Cookie: cookiePair(session) } }), env, {});
+  assert.equal(page.status, 200);
+  assert.match(page.headers.get('cache-control'), /no-store/);
+  assert.match(await page.text(), /name="raw_line_notes"/);
+  const api = await worker.fetch(new Request('https://mmdbkk.com/v1/admin/kenji/control/line-ofc/import', {
+    method: 'POST', headers: { Origin: 'https://mmdbkk.com', 'Content-Type': 'application/json' }, body: '{}',
+  }), env, {});
+  assert.equal(api.status, 401);
 });

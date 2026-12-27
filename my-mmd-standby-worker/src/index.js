@@ -153,6 +153,8 @@ function rewriteShell(html, liffId) {
   if (!output.includes("</body>") || !output.includes('id="actions"')) return "";
 
   output = output
+    // Standby already has a Points panel. Sending it to the browser handoff loops back here.
+    .replace(/if \(view === "points"\) \{\s*window\.location\.assign\(CANONICAL_POINTS_PATH\);\s*return;\s*\}/, "")
     .replaceAll(PRIMARY_LIFF_ID, liffId)
     .replace(/"liffId":"[^"]*"/, `"liffId":${JSON.stringify(liffId)}`)
     .replaceAll(CANONICAL_LIFF_API_PREFIX, BACKUP_LIFF_API_PREFIX)
@@ -204,6 +206,23 @@ async function forwardCanonical(request, env, { shell = false } = {}) {
   const liffId = configuredLiffId(env);
   if (shell && !liffId) {
     return serviceUnavailable("STANDBY_LIFF_NOT_CONFIGURED", "Backup member verification is not configured.");
+  }
+  if (shell && (request.method === "GET" || request.method === "HEAD")) {
+    const target = new URL(request.url);
+    if (target.hostname === "www.mmdbkk.com") {
+      target.protocol = "https:";
+      target.host = "mmdbkk.com";
+      target.pathname = "/member/liff-backup";
+      return new Response(null, {
+        status: 302,
+        headers: {
+          location: target.href,
+          "cache-control": "no-store",
+          "x-mmd-route-owner": WORKER_NAME,
+          "x-mmd-standby": "warm",
+        },
+      });
+    }
   }
   const upstreamUrl = canonicalUrl(request);
   if (!upstreamUrl) return json({ ok: false, error: { code: "STANDBY_ROUTE_NOT_FOUND" } }, 404);

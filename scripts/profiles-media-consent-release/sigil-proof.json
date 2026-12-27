@@ -1,0 +1,189 @@
+{
+  "schema": "mmd.profiles.media-consent.artifact-receipt.v1",
+  "source_merge": "1354f7967b57144cfef5f2eb33e74edb5435fd20",
+  "source_blobs": {
+    "sigil-booking-worker/src/model-image-policy-worker.js": "0e4e5247b157d95f0fc50f1401f0af8390c7b1f2",
+    "sigil-booking-worker/src/public-profiles-catalog.js": "279f5f23fc100d943c21ed9096238315fb0adb68",
+    "sigil-booking-worker/src/customer-discovery-policy.js": "088bf61d1e5ce661a8efa6dc1069f2817bd2abd8",
+    "shared/model-visibility.mjs": "f7dbca156b7f6848274213103038f56af8f62988"
+  },
+  "baseline": {
+    "version": "7fd55753-7711-4bd0-9125-ca563e9985a5",
+    "deployment": "59339d3a-c85c-4119-88b2-3aa3290ad37b",
+    "sha256": "2b96779d96f28a431db744863811d64298255b0fbd503bc3b040b432cb50cdda",
+    "bytes": 255476
+  },
+  "candidate": {
+    "sha256": "b1cf8191d78007e9c76f30307f451f470c714a08a3b39d58b5ec2549474f1482",
+    "bytes": 258435
+  },
+  "historical_source": {
+    "commit": "82561437067dc06b751956376ba265fa7322cd34",
+    "blob": "0dc5bb3af1f887472b7001bf3086874bd120c8d1",
+    "sha256": "d8c85eef64df21e5a261b65c4432160d8cb1613fef0ffb104915df0b5a9bb11e",
+    "compiled_function_body_sha256": "b49b9892e25cbe141f28643ea18cd34256ea5913c070f6b82efb5b295e475500",
+    "saved_function_with_newline_sha256": "ebd035196d6dee481ef3a0c13be8bdd3143d644cb39d784b80c3f4ddcbc09b0a",
+    "compiled_function_bytes_equal": true,
+    "bundle_aliases": {
+      "json": "json3",
+      "airtableList": "airtableList2",
+      "formulaText": "formulaText3",
+      "clean": "clean6"
+    }
+  },
+  "toolchain": {
+    "node": "v24.24.0",
+    "esbuild": "0.28.1",
+    "acorn": "8.19.0"
+  },
+  "approval_helper_ast_parity": {
+    "loadApprovedEligibility": {
+      "ast_equal": true,
+      "source_aliases": {
+        "clean": "clean8"
+      },
+      "normalized_ast_sha256": "4e87b2ff111a9e39d504caa8bca7cd281c5c48dd744129015c23302c4d75c337"
+    },
+    "projectApprovedPublicAudience": {
+      "ast_equal": true,
+      "source_aliases": {
+        "clean": "clean8"
+      },
+      "normalized_ast_sha256": "e00ff276761e465ce9d7e8c0a02695a91cc601129a87b7384b418fdde70c0f99"
+    },
+    "hasCompletePublicServiceMatrix": {
+      "ast_equal": true,
+      "source_aliases": {
+        "clean": "clean8"
+      },
+      "normalized_ast_sha256": "73dcc10348b121016b022b7554a36efdc429fe018e50c6f1e0cfa18f6ee92327"
+    },
+    "validPublicPromoConsent": {
+      "ast_equal": true,
+      "source_aliases": {
+        "clean": "clean8"
+      },
+      "normalized_ast_sha256": "349c9a0ac220ee85e84625414e34f321dc668457aefb8ddad2edd477f4ed1b64"
+    },
+    "normalizeRoleKeys": {
+      "ast_equal": true,
+      "source_aliases": {
+        "clean": "clean8"
+      },
+      "normalized_ast_sha256": "240f7ab8ede25bee55a930b3a1cefcab17d0e57ba76525f07d140d1a0cf86361"
+    },
+    "normalizeCustomerGenders": {
+      "ast_equal": true,
+      "source_aliases": {
+        "clean": "clean8"
+      },
+      "normalized_ast_sha256": "8d4d6ef25434d38d86acd2019c0a75fa8881d3ad08e9393e1126703d07ee37f7"
+    },
+    "customerGendersFromScope": {
+      "ast_equal": true,
+      "source_aliases": {
+        "clean": "clean8"
+      },
+      "normalized_ast_sha256": "3d3f5a40cf8cc2b87936e550cbd9fccb72825ff11b9c62044e147785898f5d23"
+    },
+    "choiceName": {
+      "ast_equal": true,
+      "source_aliases": {
+        "clean": "clean8"
+      },
+      "normalized_ast_sha256": "d0c26a44a6e3217ae0ea39a29a7dea9c557026805b8f68037c376bc5364b8108"
+    },
+    "choiceNames": {
+      "ast_equal": true,
+      "source_aliases": {
+        "clean": "clean8"
+      },
+      "normalized_ast_sha256": "6919820111cc6c40ce612855b3fb673eaa7a6227207c8944cf8dea2e08e849b2"
+    },
+    "checkboxTrue": {
+      "ast_equal": true,
+      "source_aliases": {
+        "clean": "clean8"
+      },
+      "normalized_ast_sha256": "36cd86c64e9e454d971b02bdfa8ecc909f2f381f7c059f513e267b0edcade4f0"
+    },
+    "jsonObject": {
+      "ast_equal": true,
+      "source_aliases": {
+        "clean": "clean8"
+      },
+      "normalized_ast_sha256": "ad9151bb639938dbc32e5e063d120d48bd25c76a2aa0aca3f64cb91301ca0a7a"
+    },
+    "normalizePublicAssetKeys": {
+      "ast_equal": true,
+      "source_aliases": {
+        "clean": "clean8",
+        "values": "values2"
+      },
+      "normalized_ast_sha256": "f15dcda15104d31f1a208f39ad175fa9b869bf1af6992ae1171e0501651ee1fb"
+    },
+    "validDateTime": {
+      "ast_equal": true,
+      "source_aliases": {
+        "clean": "clean8",
+        "text": "text2"
+      },
+      "normalized_ast_sha256": "55fa921839584ad9ef7d2052161f623ab1f48fed3059766c6f91386b7db5943b"
+    },
+    "publicSafeKey": {
+      "ast_equal": true,
+      "source_aliases": {
+        "clean": "clean8"
+      },
+      "normalized_ast_sha256": "ad516d65553c89604638be69e8a4db60fdb34fb4b1d1096447be23c32f0dc71c"
+    }
+  },
+  "approval_constant_ast_parity": {
+    "APPLICATION_FIELDS": {
+      "ast_equal": true,
+      "normalized_ast_sha256": "d15418363d0ad83c64becf116c6a323ab7075ea65f1e6817de53e570faa54451"
+    },
+    "MODEL_APPLICATIONS_TABLE_ID": {
+      "ast_equal": true,
+      "normalized_ast_sha256": "7635a0c086f7353253b6dede4a77ad8308fe555410d9ec7e223a69b116f8e739"
+    },
+    "PUBLIC_PROMO_CONSENT_VERSION": {
+      "ast_equal": true,
+      "normalized_ast_sha256": "9ed10da98effd2ff958bf2e7cfa950871653d479763b14df1dda974f0bd92b8c"
+    },
+    "PUBLIC_PROMO_CONSENT_SOURCES": {
+      "ast_equal": true,
+      "normalized_ast_sha256": "a10f415ba985848a6c49be979ef81c41cc8976207cc07aba98ea0f938c724525"
+    },
+    "IMAGE_EXTENSION": {
+      "ast_equal": true,
+      "normalized_ast_sha256": "506c8ded5a4845d8c0a158e3d1fc94f2d670054053cdffd2a9741d7ffd3ff41c"
+    }
+  },
+  "private_viewer": {
+    "source_blob": "088bf61d1e5ce661a8efa6dc1069f2817bd2abd8",
+    "normalized_ast_sha256": "799a95d9709c32b070a2fc4c6a03723f8ebe17f9c04ee42278dab912d9a77f20",
+    "ast_equal_except_private_function_name": true,
+    "constants_ast_equal": true,
+    "tier_constant_source_blob": "f7dbca156b7f6848274213103038f56af8f62988"
+  },
+  "adaptation": {
+    "changed_function_only": "servePublicModelMedia",
+    "preserved_live_identity_string_model_gate": true,
+    "single_verified_viewer_used_for_identity_and_tiers": true,
+    "uses_existing_mmdPublicAudience3583_canonical_policy": true,
+    "no_unshipped_travel_or_global_visibility_behavior_added": true,
+    "private_viewer_request_requirements": {
+      "tiers": true
+    },
+    "live_member_service_expanded_dispatch_requires_root_verification": true
+  },
+  "all_other_bytes_preserved": true,
+  "baseline_function_body_preserved_except_viewer_statement_and_guard": true,
+  "inverse_sha256": "2b96779d96f28a431db744863811d64298255b0fbd503bc3b040b432cb50cdda",
+  "configuration_changes": [],
+  "bindings_changes": [],
+  "routes_changes": [],
+  "migrations": [],
+  "remote_requests": false
+}

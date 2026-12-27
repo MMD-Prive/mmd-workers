@@ -7,6 +7,7 @@ on:
       - main
     paths:
       - "public-access-worker/**"
+      - "shared/job-board-entry-mode.mjs"
       - ".github/workflows/deploy-public-access-worker.yml"
       - ".github/workflows/public-access-production-smoke.yml"
 

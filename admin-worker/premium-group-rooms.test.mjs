@@ -33,17 +33,18 @@ test("premium room: expired VIP-class is never auto-candidate", () => {
   for (const cap of ["vip", "svip", "black_card"]) assert.deepEqual(ev("premium", [e(cap, "expired")]), { state: S.REVIEW, reason: R.VIP_CLASS_EXPIRED });
 });
 
-test("black room: VIP, Black Card and SVIP are ok; expired is per-person review; lower tiers candidate", () => {
-  for (const cap of ["vip", "black_card", "svip"]) assert.equal(ev("black", [e(cap, "active")]).state, S.OK);
-  assert.deepEqual(ev("black", [e("vip", "expired")]), { state: S.REVIEW, reason: R.VIP_CLASS_EXPIRED });
-  assert.deepEqual(ev("black", [e("private_premium", "active")]), { state: S.REMOVE_CANDIDATE, reason: R.TIER_BELOW_ROOM });
+test("black room: VIP and Black Card are eligible; SVIP without independent Black Room eligibility is reviewed", () => {
+  for (const cap of ["vip", "black_card"]) assert.equal(ev("black", [e(cap, "active")]).state, S.OK);
+  assert.equal(ev("black", [e("vip", "expired")]).state, S.REVIEW);
+  assert.equal(ev("black", [e("svip", "active")]).state, S.REVIEW);
+  assert.equal(ev("black", [e("private_premium", "active")]).state, S.REVIEW);
 });
 
-test("inner chamber: SVIP only; expired SVIP is review; VIP is below room", () => {
-  assert.equal(ev("inner", [e("svip", "active")]).state, S.OK);
+test("inner chamber: requires Owner-approved SVIP and keeps other cases in review", () => {
+  assert.equal(ev("inner", [e("svip", "active")]).state, S.REVIEW);
   assert.equal(ev("inner", [e("svip", "active", { source: "owner_grant" })]).state, S.OK);
-  assert.deepEqual(ev("inner", [e("svip", "expired")]), { state: S.REVIEW, reason: R.VIP_CLASS_EXPIRED });
-  assert.deepEqual(ev("inner", [e("vip", "active")]), { state: S.REMOVE_CANDIDATE, reason: R.TIER_BELOW_ROOM });
+  assert.equal(ev("inner", [e("svip", "expired")]).state, S.REVIEW);
+  assert.equal(ev("inner", [e("vip", "active")]).state, S.REVIEW);
 });
 
 test("owner grant / blocked / pending escalate instead of removing", () => {

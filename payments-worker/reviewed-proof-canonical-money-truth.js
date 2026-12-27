@@ -1,5 +1,8 @@
 import { awardBasePointsPhase1 } from "./points-phase1.js";
 import { formulaValue, httpError } from "./lib/payment-primitives.js";
+import { SIGNUP_AMOUNT } from "./membership-line-binding.js";
+import { acceptedPrices } from "../shared/membership-promotions.mjs";
+import { paymentPrices } from "./membership-promotions-read.js";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const RECOVERY_PRICES = Object.freeze({ standard: new Set([499, 799, 1000]), premium: new Set([999, 1999, 2500]) });
@@ -8,7 +11,7 @@ export function isEmailLessLineRenewalMoneyTruth(body = {}) {
   const stage = clean(body.payment_stage || body.stage || body.payment_type).toLowerCase();
   const memberEmail = clean(body.member_email || body.email).toLowerCase();
   const notes = clean(body.notes);
-  return stage === "membership" && !memberEmail && /(?:^|;\s*)recovered_member_id=[^;\s]+/i.test(notes);
+  return stage === "membership" && !memberEmail && Boolean(clean(body.line_bound_member_id)) || stage === "membership" && !memberEmail && /(?:^|;\s*)recovered_member_id=[^;\s]+/i.test(notes);
 }
 
 export async function commitEmailLessLineRenewalMoneyTruth(env = {}, body = {}) {
@@ -21,7 +24,8 @@ export async function commitEmailLessLineRenewalMoneyTruth(env = {}, body = {}) 
     const paymentRef = text(body.payment_ref || body.transaction_ref, 180);
     const amountThb = positiveAmount(body.amount_thb ?? body.amount);
     const packageCode = canonicalPackage(body.package_code || body.package);
-    const memberId = recoveredMemberId(body.notes);
+    const boundMemberId = text(body.line_bound_member_id, 120);
+    const memberId = boundMemberId || recoveredMemberId(body.notes);
 
     if (!paymentRef) throw httpError(400, "payment_ref_required");
     if (amountThb == null) throw httpError(400, "amount_thb_required");
@@ -29,7 +33,9 @@ export async function commitEmailLessLineRenewalMoneyTruth(env = {}, body = {}) 
     if (!memberId) throw httpError(409, "recovered_member_id_required");
 
     const expectedPrices = RECOVERY_PRICES[packageCode];
-    if (!expectedPrices || !expectedPrices.has(amountThb)) {
+    const prices = await paymentPrices(env);
+    if (!expectedPrices?.has(amountThb) && !acceptedPrices(prices, "renewal", packageCode).has(amountThb)
+      && !(boundMemberId && (SIGNUP_AMOUNT[packageCode] === amountThb || acceptedPrices(prices, "signup", packageCode).has(amountThb)))) {
       throw httpError(409, "recovery_package_amount_mismatch");
     }
 
@@ -49,6 +55,16 @@ export async function commitEmailLessLineRenewalMoneyTruth(env = {}, body = {}) 
       paid_at: body.paid_at,
       notes: body.notes,
     });
+
+    if (boundMemberId) {
+      // The order row already exists; keep its original notes and creation time.
+      if (!existing?.id) throw httpError(409, "line_binding_payment_not_found");
+      delete fields[env.AT_PAYMENTS__CREATED_AT || "Created At"];
+      const notesField = env.AT_PAYMENTS__NOTES || "Notes";
+      const original = clean(existing.fields?.Notes ?? existing.fields?.[notesField]);
+      if (original.includes(fields[notesField])) fields[notesField] = original;
+      else if (original) fields[notesField] = `${original}; ${fields[notesField]}`;
+    }
 
     const payment = existing?.id
       ? await airtableUpdate(env, paymentsTable(env), existing.id, fields)
@@ -187,15 +203,17 @@ function paymentDate(value) {
 
 function canonicalPaymentMethod(value) {
   const raw = clean(value).toLowerCase();
+  if (!raw) return "";
   if (raw.includes("prompt")) return "PromptPay";
   if (raw.includes("bank")) return "Bank Transfer";
-  if (raw.includes("credit")) return "Credit Card";
+  if (raw.includes("credit") || raw.includes("paypal") || raw.includes("card")) return "Credit Card";
   if (raw.includes("cash")) return "Cash";
   return "Other";
 }
 
 function canonicalPackage(value) {
   const raw = clean(value).toLowerCase();
+  if (raw === "mmd_member" || raw === "elite") return raw;
   if (raw.includes("premium")) return "premium";
   if (raw.includes("standard") || raw.includes("lite")) return "standard";
   return "";

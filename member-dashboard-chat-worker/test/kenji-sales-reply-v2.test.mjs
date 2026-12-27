@@ -1,12 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { APPROVED_ANSWERS } from "./fixtures/kenji-sales-v2-approved.mjs";
 import { SALES_CARD_IDS, SALES_ROUTES, SALES_REPLY_VERSION, SALES_REPLY_REVIEW_AT, currentSalesRoute, refineKenjiSalesIntent, publishedSalesCard } from "../src/kenji-sales-reply-v2-policy.mjs";
 import { SALES_REPLY_HASHES, validateSalesCard, resolveKenjiSalesReply, inspectKenjiSalesPublication } from "../src/kenji-sales-reply-v2-runtime.mjs";
 import { createLineSignature } from "../src/index.js";
 import { resolveKenjiSeedDecision, handleKenjiSeedLineRequest as seedLineRequest } from "../src/kenji-seed-line-runtime.mjs";
 import { handleKenjiSeedLineRequestWithRedeliveryRecovery as seedLineRequestWithRecovery } from "../src/kenji-line-redelivery-recovery.mjs";
+
+test("Reply Pack workflow validates PRs but only publishes on manual main dispatch", () => {
+  const workflow = readFileSync(new URL("../../.github/workflows/kenji-sales-v2-rollout.yml", import.meta.url), "utf8");
+  const triggers = /^on:\n([\s\S]*?)(?=^\S)/m.exec(workflow)?.[1];
+  assert.deepEqual([...triggers.matchAll(/^  ([\w_]+):/gm)].map(match => match[1]), ["pull_request", "workflow_dispatch"]);
+  const [validation, publication] = workflow.split(/^  publish:\n/m);
+  assert.match(validation, /kenji-sales-v2-publication\.mjs --validate/);
+  assert.doesNotMatch(validation, /kenji-sales-v2-publication\.mjs --publish/);
+  assert.match(publication, /^    if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/main'$/m);
+  assert.match(publication, /^    needs: validate$/m);
+  assert.match(publication, /kenji-sales-v2-publication\.mjs --publish/);
+});
 
 // The seed runtime requires a durable intake result before it may reply.
 const legacyWorker = { fetch: async (request) => {
@@ -181,12 +194,12 @@ test("missing and expired campaign cards never revive legacy benefits", async ()
 });
 
 // Integration tests mock every external fetch; no real LINE message is sent.
-async function mockedRuntime(run, { killed = false } = {}) {
+async function mockedRuntime(run, { killed = false, now = NOW } = {}) {
   const fetchBefore = globalThis.fetch;
   const nowBefore = Date.now;
   const calls = { line: [], writes: [], truth: 0 };
   const env = { ...ENV, AIRTABLE_API_KEY: "synthetic-token", AIRTABLE_BASE_ID: "synthetic-base", LINE_CHANNEL_SECRET: "synthetic-secret", LINE_CHANNEL_ACCESS_TOKEN: "synthetic-line-token", LINE_AUTO_REPLY_ENABLED: "true", LINE_KENJI_AI_ENABLED: "true", INTERNAL_TOKEN: "synthetic-internal", KENJI_LINE_CONTINUITY_ENABLED: "false", ADMIN_WORKER: { fetch: async () => Response.json({ ok: true, controls: { all_kenji_mutations: false, line_oa_auto_reply: killed, model_keyword_auto_reply: false } }) } };
-  Date.now = () => NOW;
+  Date.now = () => now;
   globalThis.fetch = async (input, init = {}) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
     if (url.hostname === "api.line.me") { calls.line.push(JSON.parse(init.body)); return Response.json({}); }
@@ -261,3 +274,23 @@ test("read-only publication smoke checks eight records without LINE or telemetry
   assert.equal(calls.line.length, 0);
   assert.equal(calls.writes.length, 0);
 }));
+
+const OCTOBER_NOW = Date.parse('2026-10-31T12:00:00+07:00');
+for (const [message, expected] of [['สมัคร CARE BACK', /1,199.*2,999.*66/s], ['CARE BACK สมาชิกปัจจุบัน', /1,199.*2,999.*66/s], ['CARE BACK หมดอายุไม่เกิน 90 วัน', /1,199.*2,999.*66/s]]) {
+  test(`October signed LINE delivers one approved group CTA: ${message}`, async () => mockedRuntime(async (env, calls) => {
+    const response = await handleKenjiSeedLineRequest(await signedRequest(env, event(message)), env);
+    assert.equal(response.status, 200);
+    assert.equal(calls.line.length, 1);
+    const answer = calls.line[0].messages[0].text;
+    assert.match(answer, /วันนี้วันสุดท้าย/);
+    assert.match(answer, expected);
+    assert.match(answer, /https:\/\//);
+    assert.doesNotMatch(answer, /150 Welcome|250 Welcome|365 วัน/);
+  }, { now: OCTOBER_NOW }));
+}
+for (const [name, good, killed, mode] of [['bad signature', false, false, 'active'], ['runtime kill', true, true, 'active'], ['standby', true, false, 'standby']]) {
+  test(`October copy respects ${name}`, async () => mockedRuntime(async (env, calls) => {
+    await handleKenjiSeedLineRequest(await signedRequest(env, event('สมัคร CARE BACK', { mode }), good), env);
+    assert.equal(calls.line.length, 0);
+  }, { now: OCTOBER_NOW, killed }));
+}

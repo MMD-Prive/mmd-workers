@@ -1,0 +1,29 @@
+name: HYPE protected room staging
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'telegram-worker/staging/protected-rooms.js'
+      - 'telegram-worker/src/protected-room-*.js'
+      - 'telegram-worker/test/protected-room-lifecycle.test.mjs'
+      - 'telegram-worker/wrangler.protected-staging.toml'
+      - '.github/workflows/hype-protected-room-staging.yml'
+permissions:
+  contents: read
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test telegram-worker/test/protected-room-lifecycle.test.mjs
+      - name: Verify live Staging SQLite Durable Object
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 4 --retry-all-errors --max-time 15 \
+            https://mmd-hype-protected-staging.malemodel-bkk.workers.dev/health > "$RUNNER_TEMP/hype-health.json"
+          jq -e '.environment == "staging" and .storage_ready == true' "$RUNNER_TEMP/hype-health.json"
+          jq '{test_rooms_configured,test_bot_configured,test_account_configured,isolated_authority_ready}' "$RUNNER_TEMP/hype-health.json"

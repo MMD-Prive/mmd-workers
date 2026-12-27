@@ -180,3 +180,70 @@ test("audit projection omits private LINE identity and customer text", async () 
   assert.match(audit, /"money_truth":"payments-worker"/);
   assert.equal(stored.private.line_user_id, "U-private-line-id");
 });
+
+test("an image the reader never answered for is re-read at once, then on a short interval", async () => {
+  const bucket = memoryR2();
+  const proofId = "line-pending-read";
+  await holdUncertainEvidence({ LINE_SLIP_EVIDENCE: bucket }, { ...heldInput(proofId), imageClass: "pending_extraction" }, { now: 1000 });
+  assert.equal((await state(bucket, proofId)).next_attempt_at_ms, 1000);
+  const seen = [];
+  const options = (now) => ({
+    now,
+    analyze: async (input) => { seen.push([input.holdReason, input.imageClass]); return { accepted: false, classification: { gate: "hold", reason: "extractor_unavailable_or_failed" } }; },
+    promote: async () => ({ captured: false }),
+  });
+  assert.equal((await reprocessHeldEvidence({ LINE_SLIP_EVIDENCE: bucket }, options(1000))).still_held, 1);
+  assert.deepEqual(seen, [["extractor_unavailable_or_failed", "pending_extraction"]]);
+  assert.equal((await state(bucket, proofId)).next_attempt_at_ms, 1000 + 5 * 60 * 1000);
+  assert.equal((await reprocessHeldEvidence({ LINE_SLIP_EVIDENCE: bucket }, options(2000))).processed, 0);
+});
+
+test("a completed read that finds no transfer discards the pending image", async () => {
+  const bucket = memoryR2();
+  const proofId = "line-pending-photo";
+  await holdUncertainEvidence({ LINE_SLIP_EVIDENCE: bucket }, { ...heldInput(proofId), imageClass: "pending_extraction" }, { now: 1000 });
+  let notices = 0;
+  const result = await reprocessHeldEvidence({ LINE_SLIP_EVIDENCE: bucket }, {
+    now: 1000,
+    analyze: async () => ({ accepted: false, classification: { gate: "hold", reason: "no_transaction_evidence_detected" } }),
+    promote: async () => { throw new Error("must_not_promote"); },
+    notifyReviewRequired: async () => { notices += 1; },
+  });
+  assert.equal(result.rejected, 1);
+  assert.equal(notices, 0);
+  assert.equal([...bucket.store.keys()].some((key) => key.includes("original")), false, "no image bytes are kept");
+  assert.equal([...bucket.store.keys()].some((key) => key.includes("held-evidence-review/")), false);
+});
+
+test("a pending image the reader still cannot answer for becomes a private review document, never a proof", async () => {
+  const bucket = memoryR2();
+  const proofId = "line-pending-stuck";
+  await holdUncertainEvidence({ LINE_SLIP_EVIDENCE: bucket }, { ...heldInput(proofId), imageClass: "pending_extraction" }, { now: 1000 });
+  let notices = 0;
+  const result = await reprocessHeldEvidence({ LINE_SLIP_EVIDENCE: bucket, LINE_HELD_EVIDENCE_MAX_ATTEMPTS: "1" }, {
+    now: 1000,
+    analyze: async () => ({ accepted: false, classification: { gate: "hold", reason: "extractor_unavailable_or_failed" } }),
+    promote: async () => { throw new Error("must_not_promote"); },
+    notifyReviewRequired: async () => { notices += 1; },
+  });
+  assert.equal(result.review_required, 1);
+  assert.equal(notices, 1);
+  assert.equal(bucket.store.has(heldObjectKey(proofId, "png", true)), true, "the original is kept for the operator");
+  assert.equal(bucket.store.has(heldObjectKey(proofId, "png")), false);
+  const review = JSON.parse(bucket.store.get(`line-ofc/held-evidence-review/${proofId}/state.json`).value);
+  assert.equal(review.image_class, "unclassified_document");
+  assert.equal(review.terminal_outcome, HELD_EVIDENCE_OUTCOME.REVIEW_REQUIRED);
+});
+
+test("a pending image showing only part of a transfer goes to review on the first completed read", async () => {
+  const bucket = memoryR2();
+  const proofId = "line-pending-partial";
+  await holdUncertainEvidence({ LINE_SLIP_EVIDENCE: bucket }, { ...heldInput(proofId), imageClass: "pending_extraction" }, { now: 1000 });
+  const result = await reprocessHeldEvidence({ LINE_SLIP_EVIDENCE: bucket }, {
+    now: 1000,
+    analyze: async () => ({ accepted: false, classification: { gate: "hold", reason: "insufficient_transaction_evidence" } }),
+    promote: async () => { throw new Error("must_not_promote"); },
+  });
+  assert.equal(result.review_required, 1);
+  assert.equal(bucket.store.has(heldObjectKey(proofId, "png", true)), true);
+});
