@@ -198,7 +198,10 @@
     }
     function choiceLabel(option) {
       if (option.choice === 'full') return 'ชำระเต็มจำนวน 100% · ' + price(option.amount_thb);
-      if (option.choice === 'deposit') return 'ชำระมัดจำ · ' + price(option.amount_thb);
+      if (option.choice === 'deposit') {
+        const percent = [30,50].find(p => option.amount_thb * 100 === offer.full_thb * p);
+        return 'ชำระมัดจำ' + (percent ? ' ' + percent + '%' : '') + ' · ' + price(option.amount_thb);
+      }
       return 'ชำระมัดจำ ' + option.percent + '% · ' + price(option.amount_thb);
     }
     function hideChoices() {
@@ -226,9 +229,7 @@
         button.hidden = !show;
       }
       choiceList.hidden = others === 0;
-      intro.textContent = offer.selected_choice === 'full'
-        ? 'เลือกชำระเต็มจำนวนแล้วครับ เปลี่ยนยอดได้จนกว่าจะส่งสลิป'
-        : 'เลือกยอดก่อนโอนได้ครับ เปลี่ยนยอดได้จนกว่าจะส่งสลิป';
+      intro.textContent = 'มัดจำขั้นต่ำตามที่ตกลงกับ MMD ' + price(offer.deposit_thb) + ' เลือกชำระมากกว่านี้ได้ก่อนส่งสลิปครับ';
     }
     function resetDestinations() {
       output.hidden = true; account = '';

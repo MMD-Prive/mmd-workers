@@ -324,3 +324,24 @@ test("submitted proof or verified money locks the selected amount", async () => 
     assert.equal(h.patches.length, 0);
   }
 });
+
+for (const [minimum, allowed] of [[2000,[2000,2500,5000]],[2500,[2500,5000]],[2501,[2501,5000]]]) {
+  test('Public agreed minimum '+minimum+' cannot be undercut or duplicated', async () => {
+    const h = await harness();
+    h.session.fields[F.amount] = 5000;
+    h.session.fields[F.lane] = 'public_model';
+    h.session.fields[F.note] = '[SIGIL Pricing v1] '+JSON.stringify({
+      deposit_policy:'curated_agreed_v1', net_price_thb:5000, deposit_due_thb:minimum,
+      balance_due_when:'before_start', balance_thb:5000-minimum
+    });
+    h.payment.fields[P.amount] = minimum;
+    const choose = choice => handleCustomerPaymentChoice(choiceRequest(h.token,choice),h.env);
+    const options = await (await choose('options')).json();
+    assert.deepEqual(options.options.map(o=>o.amount_thb),allowed);
+    assert.equal((await choose('deposit_30')).status,409);
+    if(minimum>=2500) assert.equal((await choose('deposit_50')).status,409);
+    assert.equal(h.patches.length,0);
+    assert.equal((await (await choose(minimum<2500?'deposit_50':'full')).json()).amount_due_thb,allowed[1]);
+    assert.equal((await (await choose('deposit')).json()).amount_due_thb,minimum);
+  });
+}

@@ -137,6 +137,15 @@ test('customer picks 30% / 50% / 100% deposit, can change back, and every amount
   assert.equal(btn('full').hidden,true);
   assert.equal(list.hidden,false);
 
+  // Switching back from full must restore the agreed deposit, not the last extra amount.
+  assert.equal(btn('deposit').hidden,false);
+  await btn('deposit').click();
+  assert.deepEqual(calls.at(-2),{t:token,expected_role:'customer',choice:'deposit'});
+  assert.match(h.qr.children[0].src,/1000[.]00[.]png$/);
+  assert.match(h.button.textContent,/ชำระมัดจำ · ฿1,000/);
+  assert.equal(btn('deposit').hidden,true);
+  for(const choice of ['deposit_30','deposit_50','full']) assert.equal(btn(choice).hidden,false);
+
   // A server view that disagrees with the chosen amount never shows a QR.
   await btn('deposit_30').click();
   skewAmount=true;

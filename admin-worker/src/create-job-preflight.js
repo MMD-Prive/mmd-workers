@@ -1,3 +1,4 @@
+import { publicMinimumError } from '../../shared/create-job-public-minimums.js';
 import { enforcePrivateCreateAccess } from './index.js';
 import { guardPrivateJobCreateWork } from './private-model-work-policy.js';
 import { isOwnerActor } from './owner-my-mmd-recovery-diagnostic.js';
@@ -156,6 +157,8 @@ export async function handleJobPreflight(request,env,actor) {
   if (!isOwnerActor(actor)) return json({ok:false,error:'owner_required'},403);
   const body = await request.json().catch(()=>null);
   if (!body) return json({ok:false,error:'invalid_body'},400);
+  const error=publicMinimumError(body);
+  if(error)return json({ok:false,error},422);
   try {jobCheckInput(body);} catch {return json({ok:false,error:'job_check_input_required'},400);}
   return json(await checkJobReadiness(env,body,{},actor));
 }
