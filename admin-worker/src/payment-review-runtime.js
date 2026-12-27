@@ -1,4 +1,17 @@
+import { calculateVerifiedSessionBalance } from "../../payments-worker/verified-session-balance.js";
+import { dispatchPaymentNotification, drainPaymentNotifications } from "../../shared/payment-notification-outbox.mjs";
+import { queuePurpose, receiptCents, slipLabels } from "../../shared/payment-proof-ops-summary.mjs";
+import { dispatchCareBackRenewal } from "./care-back-renewal-dispatch.mjs";
+import { enrichPaymentCustomerDisplay, paymentCustomerEvidence } from "./payment-review-customer-display.js";
+import { AIRTABLE_RECORD, RED_CARD_CHECKOUT_MARKER, RED_CARD_SESSION } from "../../shared/red-card-purchase-contract.mjs";
+import { previewProofSessionBinding, bindProofSession, bindingNote } from "./payment-proof-session-binding.js";
+import { paymentSessionProofs } from "./payment-session-proofs.js";
+import { paymentJobSlipSummary } from "./payment-job-slip-summary.js";
+import { internalEvidenceReference, slipTransferAt, transferTimestamp } from "./slip-transfer-evidence.js";
+import { correctPaymentEvidence } from "./payment-evidence-correction.js";
+import { extractSlip } from "./historical-slip-backfill-runtime.js";
 import { inferMembershipPayment, membershipInferenceLabel } from "../../shared/payment-intelligence.mjs";
+import { liffPaidPackage } from "../../shared/liff-signup-package.mjs";
 import {
   hasOperatorPaymentContext,
   mergeOperatorPaymentContext,
@@ -6,11 +19,12 @@ import {
   parseOperatorPaymentContext,
   resolveOperatorPaymentContext,
 } from "./payment-review-owner-context.js";
-import { dispatchApprovedJobLinks } from "./payment-approved-job-link-dispatch.js";
-import { enrichPaymentReviewContext } from "./payment-review-display-context.js";
+import { dispatchApprovedJobLinks, sendPendingSlipAlert } from "./payment-approved-job-link-dispatch.js";
+import { exactRows, enrichPaymentReviewContext } from "./payment-review-display-context.js";
 import { discoveryTables, enrichDiscoveryNames, recentPaymentJobs } from "./payment-review-discovery.js";
 import { paymentConfirmationFollowthrough } from "./payment-confirmation-followthrough.js";
 import { previewCustomerChange, resolveCustomerChange } from "./customer-change-resolution.js";
+import { inspectPaymentProof, paymentProofIdentity } from "../../shared/payment-proof-precheck.mjs";
 
 const QUEUE_PATH = "/v1/admin/payments/review-queue";
 const REVIEW_PATH = "/v1/admin/payments/review";
@@ -18,7 +32,7 @@ const EVIDENCE_PATH = "/v1/admin/payments/evidence";
 const ACCESS_LOG_TABLE = "System — Access Log";
 const PAYMENT_REVIEW_ACTION = "payment_review_decision";
 const PAYMENT_STAGES = new Set(["deposit", "final", "tips", "full", "membership", "shop"]);
-const REVIEWABLE_STATES = new Set(["pending", "review", "review_required", "needs_review", "unmatched", "new", "submitted"]);
+const REVIEWABLE_STATES = new Set(["pending", "pending_review", "under_review", "review", "review_required", "needs_review", "unmatched", "new", "submitted"]);
 const HISTORICAL_SCHEMA = "mmd_historical_slip_backfill_v1";
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const CANONICAL_PAYMENTS_TABLE_ID = "tblWGGJJOx5eBvBZJ";
@@ -95,6 +109,131 @@ async function getPaymentEvidence(request, env) {
   return new Response(request.method === "HEAD" ? null : object.body, { status: 200, headers });
 }
 
+// Read-only OCR retry of the original private image. This fills a review draft;
+// it does not patch evidence, certify the reading, settle money or notify anyone.
+async function previewSlipExtraction(env, actor, body, loadedProof = null) {
+  if (!["owner", "admin"].includes(actor.role)) throw httpError(403, "evidence_extraction_forbidden");
+  const proofId = safeText(body.proof_id, 120);
+  if (!proofId) throw httpError(400, "proof_id_required");
+  const proof = loadedProof || await loadProof(env, proofId);
+  if (!proof) throw httpError(404, "payment_proof_not_found");
+  const item = safeQueueItem(proof);
+  if (!item?.reviewable || item.historical_backfill) throw httpError(409, "payment_proof_not_reviewable");
+  const note = parseNote(proof.fields?.note);
+  const key = safeEvidenceKey(note.r2_key);
+  if (!key || !/^[a-f0-9]{64}$/.test(note.evidence_sha256 || "")) throw httpError(409, "payment_evidence_integrity_unavailable");
+  if (typeof env.LINE_SLIP_EVIDENCE?.get !== "function") throw httpError(503, "payment_evidence_storage_unavailable");
+  const object = await env.LINE_SLIP_EVIDENCE.get(key);
+  if (!object) throw httpError(404, "payment_evidence_not_found");
+  const mimeType = safeImageContentType(object.httpMetadata?.contentType || note.mime_type);
+  if (!mimeType) throw httpError(415, "payment_evidence_mime_unsupported");
+  const maxBytes = 10 * 1024 * 1024;
+  if (object.size > maxBytes) throw httpError(413, "payment_evidence_too_large");
+  const bytes = new Uint8Array(await new Response(object.body).arrayBuffer());
+  if (!bytes.length || bytes.length > maxBytes) throw httpError(413, "payment_evidence_size_invalid");
+  const digest = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map(x => x.toString(16).padStart(2, "0")).join("");
+  if (digest !== note.evidence_sha256) throw httpError(409, "payment_evidence_sha_mismatch");
+  const extraction = await extractSlip(env, { bytes, mimeType });
+  return { ok: true, action: "extract_evidence", proof_id: proofId, result: {
+    amount_thb: extraction.amount_thb, paid_at: extraction.paid_at, payment_ref: extraction.payment_ref,
+  }, extraction_error: extraction.extraction_error || "", money_truth_changed: false, evidence_changed: false };
+}
+
+// Web and automatic LINE receipts have their own delivery paths.
+export async function drainAdminSlipAlerts(env, now = Date.now()) {
+  const bucket = env.LINE_SLIP_EVIDENCE;
+  if (!bucket?.put || !bucket?.get || !bucket?.list || !env.TELEGRAM_CHAT_ID) return;
+  const lane = "admin-slip-received";
+  const deliver = async ({payload}) => {
+    const id = payload.proofId;
+    const request = new Request("https://admin.internal/v1/admin/payments/review-queue?include_context=1&proof_id=" + encodeURIComponent(id));
+    const data = await (await listReviewQueue(request, env, {role:"admin",id:"admin-slip-alert"})).json();
+    if (!data.ok) return {ok:false};
+    const [row] = data.items;
+    if (data.items.length !== 1 || row.proof_id !== id || row.status !== "pending" || row.session_binding?.duplicate_of_proof_id ||
+        row.context_issues?.some(code => /duplicate/.test(code))) return {ok:true,result:{skipped:true}};
+    return sendPendingSlipAlert(env, row, slipLabels[row.slip_category]);
+  };
+  await drainPaymentNotifications({bucket,lane,deliver,now,limit:5});
+  const since = new Date(now-30*60000).toISOString();
+  const proofs = await airtableList(env,paymentProofTable(env),{
+    filterByFormula: `AND({status}='pending',OR(LEFT({proof_id},11)='OWNER-LINE-',LEFT({proof_id},7)='upload_'),IS_AFTER(CREATED_TIME(),DATETIME_PARSE('${since}')))`,
+    maxRecords:100,sort:[{field:"created_at",direction:"desc"}]
+  });
+  for (const proof of proofs) {
+    const id=proof.fields?.proof_id;
+    const note=parseNote(proof.fields?.note);
+    if (note.telegram_delivered || proof.fields?.status!=="pending" || !(Date.parse(proof.createdTime)>now-30*60000)) continue;
+    if (!/^OWNER-LINE-\d{8}-[A-F0-9]{12}$/.test(id) && !(/^upload_[a-f0-9]{24}$/.test(id) && note.schema==="mmd_admin_slip_upload_v1")) continue;
+    await dispatchPaymentNotification({bucket,lane,eventKey:id,payload:{proofId:id},deliver,now});
+  }
+}
+
+// Direction is independent of settlement. Never infer a payout from a
+// customer's name, a group sender or a coincident amount and time.
+async function separatePayoutProofs(env, proofs) {
+  const separated = new Map();
+  if (!proofs.length) return separated;
+  const table = clean(env.AIRTABLE_TABLE_PAYOUT_EVIDENCE_ID || env.AIRTABLE_TABLE_PAYOUT_EVIDENCE) || "Payout Evidence";
+  const keys = new Map(), payoutGroups = new Map();
+  const add = (key, row) => {
+    if (!keys.has(key)) keys.set(key, new Map());
+    keys.get(key).set(row.id, row.fields);
+  };
+  let unavailable = false;
+  try {
+    const payouts = await airtableList(env, table, {
+      fields: ["notes", "amount", "model_name", "payout_datetime", "payout_status", "verification_status"],
+      filterByFormula: "OR(FIND('proof',LOWER({notes}&'')),FIND('sha256',LOWER({notes}&'')))",
+      maxRecords: 1000, requireComplete: true,
+    });
+    for (const row of payouts) {
+      const notes = String(row.fields?.notes || "");
+      for (const m of notes.matchAll(/\b(?:original proof_id|historical slip backfill proof_id|proof_id|second proof)(?:\s*[:=]\s*|\s+)([A-Za-z0-9_-]{1,120})(?![A-Za-z0-9_-])/gi))
+        add("id:" + m[1], row);
+      for (const m of notes.matchAll(/\bevidence SHA256\s*[:=]?\s*([a-f0-9]{64})\b/gi))
+        add("hash:" + m[1].toLowerCase(), row);
+    }
+  } catch {
+    unavailable = true;
+  }
+  for (const proof of proofs) {
+    const f = proof.fields || {}, note = parseNote(f.note);
+    const id = safeText(f.proof_id, 120);
+    const hash = safeText(note.evidence_sha256 || f.evidence_sha256 || f.image_sha256, 65).toLowerCase();
+    const hits = new Map([...(keys.get("id:" + id) || []), ...(keys.get("hash:" + hash) || [])]);
+    const group = note.source_type === "group" || note.source_context === "allowlisted_payment_group";
+    if (!unavailable && !hits.size && !group) continue;
+    const [entry] = hits.values();
+    const amount = positiveAmount(f.amount_thb ?? note.extraction?.amount_thb);
+    const payout = positiveAmount(entry?.amount);
+    const conflict = hits.size !== 1 || !payout || (amount && payout !== amount) ||
+      /cancel|reject|void|revers|refund/i.test([entry?.payout_status, entry?.verification_status].join(" ")) ||
+      linkedRecordIds(f.payment || f.Payment).length || linkedRecordIds(f.session || f.Session).length;
+    const payoutId = hits.keys().next().value;
+    if (!conflict && !payoutGroups.has(payoutId)) payoutGroups.set(payoutId, payoutGroups.size + 1);
+    separated.set(proof.id, {
+      payout_group: conflict ? null : payoutGroups.get(payoutId),
+      proof_id: id,
+      direction: unavailable ? "unavailable" : conflict ? "review" : "outgoing",
+      model_name: conflict ? "" : safeText(entry.model_name, 100),
+      amount_thb: conflict ? amount : payout,
+      occurred_at: conflict ? safeText(f.created_at || proof.createdTime, 40) : safeText(entry.payout_datetime, 40),
+      has_image: Boolean(safeEvidenceKey(note.r2_key)),
+    });
+  }
+  return separated;
+}
+
+async function requireReceiptProof(env, proofId) {
+  const proof = await loadProof(env, proofId);
+  if (!proof) return null;
+  const withheld = (await separatePayoutProofs(env, [proof])).get(proof.id);
+  if (withheld?.direction === "unavailable") throw httpError(503, "payment_direction_unavailable");
+  if (withheld) throw httpError(409, withheld.direction === "outgoing" ? "outgoing_payout_evidence" : "payment_direction_review_required");
+  return proof;
+}
+
 async function listReviewQueue(request, env, actor) {
   const url = new URL(request.url);
   if (url.searchParams.get("view") === "change_request") {
@@ -103,6 +242,14 @@ async function listReviewQueue(request, env, actor) {
   if (url.searchParams.get("view") === "confirmation") {
     return json(await followthrough(env, Object.fromEntries(url.searchParams)));
   }
+  if (url.searchParams.get("view") === "job_slip_summary") {
+    const summary = await paymentJobSlipSummary(url.searchParams.get("session_id") || "", {
+      page: (table, params) => airtablePage(env, table, params),
+      sessionsTable: discoveryTables(env).sessions, paymentsTable: paymentsTable(env), proofsTable: paymentProofTable(env), env, separate: proofs => separatePayoutProofs(env, proofs),
+    });
+    return json({ ok: true, summary });
+  }
+  if (url.searchParams.get("view") === "bind_session") return json(await previewProofSessionBinding(Object.fromEntries(url.searchParams), actor, proofBindingDependencies(env, actor)));
   const limit = Math.min(Math.max(Number(url.searchParams.get("limit")) || 30, 1), 100);
   const discovery = {
     list: (table, params) => airtableList(env, table, params),
@@ -110,11 +257,12 @@ async function listReviewQueue(request, env, actor) {
     tables: discoveryTables(env),
   };
   if (url.searchParams.get("view") === "recent_jobs") {
-    const jobs = await recentPaymentJobs({ ...discovery, paymentsTable: paymentsTable(env), proofsTable: paymentProofTable(env), limit });
+    const jobs = await recentPaymentJobs({ ...discovery, separate: proofs => separatePayoutProofs(env, proofs), paymentsTable: paymentsTable(env), proofsTable: paymentProofTable(env), limit });
     return json({ ok: true, authority: "payments-worker", source: "sessions", ordering: "created_at_desc", limit, items: [], jobs });
   }
   const proofId = safeText(url.searchParams.get("proof_id"), 120);
-  const records = await airtableList(env, paymentProofTable(env), {
+  const sessionId = url.searchParams.get("session_id") || "";
+  const records = sessionId ? await paymentSessionProofs(sessionId, { page: discovery.page, sessionsTable: discovery.tables.sessions, paymentsTable: paymentsTable(env), proofsTable: paymentProofTable(env) }) : await airtableList(env, paymentProofTable(env), {
     filterByFormula: proofId ? `AND(${reviewablePaymentProofFormula()},{proof_id}='${formulaValue(proofId)}')` : reviewablePaymentProofFormula(),
     maxRecords: Math.min(Math.max(limit * 4, limit), 100),
     sort: [{ field: "created_at", direction: "desc" }],
@@ -125,21 +273,39 @@ async function listReviewQueue(request, env, actor) {
     .filter((item) => item.reviewable)
     .filter((item) => !proofId || item.proof_id === proofId)
     .sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")))
-    .slice(0, limit);
+    .slice(0, sessionId ? records.length : limit);
 
+  const selected = new Set(items.map(item => item.proof_record_id));
+  const separated = await separatePayoutProofs(env, records.filter(row => selected.has(row.id)));
+  items = items.filter(item => !separated.has(item.proof_record_id));
   if (url.searchParams.get("include_context") === "1") {
+    const customerEvidence = new Map();
     items = await enrichPaymentReviewContext(items, records, {
+      collectCustomerEvidence(item, proof, payment) {
+        customerEvidence.set(item.proof_record_id, paymentCustomerEvidence(item, proof, payment));
+      },
       list: (table, params) => airtableList(env, table, params),
       paymentsTable: paymentsTable(env),
       sessionsTable: clean(env.AIRTABLE_TABLE_SESSIONS_ID || env.AIRTABLE_TABLE_SESSIONS || "tblC98mKWbzmPuNzX"),
     });
     items = await enrichDiscoveryNames(items, discovery);
+    items = await enrichPaymentCustomerDisplay(items, customerEvidence, {
+      list: discovery.list,
+      clientsTable: clientsTable(env),
+      membersTable: membersTable(env),
+      indexTable: discovery.tables.index,
+    });
   }
 
+  items = items.map(item => ({ ...item, slip_category: queuePurpose(item), pending_cents: receiptCents(item) }));
+  if (sessionId) items = items.map(item => ({ ...item, session_id: sessionId }));
   return json({
     ok: true,
+    session_id: sessionId || null,
+    scope: sessionId ? "session" : "recent",
     authority: "payments-worker",
     source: "payment_proofs",
+    separated_proofs: [...separated.values()],
     ordering: "created_at_desc",
     items,
     guardrails: {
@@ -156,16 +322,187 @@ async function listReviewQueue(request, env, actor) {
   });
 }
 
+async function saveEvidenceCorrection(request, env, actor, body, internalReference = null) {
+  return correctPaymentEvidence({ ...body, idempotency_key: request.headers.get("Idempotency-Key") || body.idempotency_key }, actor, {
+    internalReference,
+    load: id => requireReceiptProof(env, id), parseNote,
+    reviewable: proof => Boolean(safeQueueItem(proof)?.reviewable),
+    audit: entry => airtableCreate(env, accessLogTable(env), {
+      Action: "payment_evidence_correction", Target: "payment_proof", Result: "success", Reason: "correct_evidence",
+      "Event ID": `evidence_${entry.key}`, "Created At (ISO)": entry.corrected_at,
+      "Source Ref": `payment-evidence:${entry.key}`, Actor: actor.id,
+      "Before JSON": JSON.stringify({ proof_id: entry.proof_id, proof_record_id: entry.proof_record_id, ...entry.before }),
+      "After JSON": JSON.stringify({ ...entry, phase: "correction_prepared", settlement_performed: false }),
+    }),
+    patch: async (recordId, fields) => {
+      const response = await airtableFetch(env, new Request(`${airtableUrl(env, paymentProofTable(env))}/${encodeURIComponent(recordId)}`, {
+        method: "PATCH", headers: { Authorization: `Bearer ${clean(env.AIRTABLE_API_KEY)}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ fields, typecast: false }),
+      }));
+      if (!response.ok) throw httpError(503, "evidence_correction_write_unconfirmed");
+    },
+  });
+}
+
+function proofBindingDependencies(env, actor) {
+  return {
+    referenceUnused: async ref => {
+      const value = formulaValue(ref);
+      const rows = await airtableList(env, paymentsTable(env), {
+        filterByFormula: `OR({payment_ref}='${value}',{Payment Reference}='${value}')`, maxRecords: 1,
+      });
+      return rows.length === 0;
+    },
+    loadLinkedProofs: ids => exactRows((table,params) => airtableList(env,table,params), paymentProofTable(env), "RECORD_ID()", ids),
+    env, loadProof: id => requireReceiptProof(env, id), loadSession: id => findSessionBySessionId(env, id),
+    loadPayments: id => airtableList(env, paymentsTable(env), {filterByFormula: `{session_id}='${formulaValue(id)}'`, requireComplete: true}),
+    audit: entry => airtableCreate(env, accessLogTable(env), {
+      Action: "payment_proof_session_binding", Target: "payment_proof", Result: "success", Reason: "bind_session_only",
+      "Event ID": `proof_binding_${entry.key}`, "Created At (ISO)": entry.bound_at,
+      "Source Ref": `proof-binding:${entry.key}`, Actor: actor.id,
+      "After JSON": JSON.stringify(entry),
+    }),
+    patch: async (id, fields) => {
+      const response = await airtableFetch(env, new Request(`${airtableUrl(env, paymentProofTable(env))}/${encodeURIComponent(id)}`, {
+        method: "PATCH", headers: {Authorization: `Bearer ${clean(env.AIRTABLE_API_KEY)}`, "Content-Type": "application/json"},
+        body: JSON.stringify({fields, typecast: false}),
+      }));
+      if (!response.ok) throw httpError(503, "proof_binding_write_unconfirmed");
+    },
+  };
+}
+
+// The owner attests to actual receipt. Neither OCR nor a job suggestion can settle.
+async function ownerReviewPlan(env, actor, proof, item, selection) {
+  if (actor.role !== "owner") throw httpError(403, "owner_required");
+  if (!env.LINE_SLIP_EVIDENCE?.head || !env.LINE_SLIP_EVIDENCE?.put)
+    throw httpError(503, "owner_receipt_store_unavailable");
+  const receiptKey = "owner-receive/v1/" + await internalEvidenceReference("proof:" + item.proof_id);
+  if (await env.LINE_SLIP_EVIDENCE.head(receiptKey)) throw httpError(409, "owner_receipt_reconcile");
+  const amount = item.evidence_amount_thb;
+  if (!item.reviewable || item.historical_backfill || item.session_binding?.duplicate_of_proof_id ||
+      !item.evidence_preview_url || !(amount > 0) || !transferTimestamp(item.paid_at))
+    throw httpError(409, "owner_evidence_incomplete");
+  const check = await inspectPaymentProof(env, proof);
+  if (!check.complete || !["clear", "insufficient_evidence"].includes(check.status) || check.matches?.length)
+    throw httpError(409, "owner_duplicate_review");
+  const deps = proofBindingDependencies(env, actor);
+  let binding = null, customer, context = {}, remaining = null, target = null;
+  if (selection) {
+    if (!["deposit","final","full"].includes(selection.payment_stage) ||
+        item.pending_member_profile || item.match_flags?.linked_member_present || item.match_flags?.linked_renewal_present ||
+        (item.line_receipt_purpose && item.line_receipt_purpose !== selection.payment_stage) ||
+        (item.payment_stage && item.payment_stage !== selection.payment_stage) ||
+        (item.recorded_purpose && item.recorded_purpose !== selection.payment_stage))
+      throw httpError(409, "owner_selection_conflict");
+    context = parseOperatorPaymentContext({session_id: selection.session_id, payment_stage: selection.payment_stage});
+    binding = await previewProofSessionBinding({proof_id:item.proof_id,...context}, actor, deps);
+    customer = binding.client_name;
+    remaining = binding.remaining_amount_thb;
+  } else {
+    const url = new URL(QUEUE_PATH, "https://admin.invalid");
+    url.searchParams.set("proof_id", item.proof_id);
+    url.searchParams.set("include_context", "1");
+    const {items} = await (await listReviewQueue(new Request(url), env, actor)).json();
+    const row = items[0];
+    if (items.length !== 1 || row.proof_record_id !== proof.id || row.payment_ref !== item.payment_ref ||
+        row.customer_display_state !== "matched" || !row.can_approve || row.owner_attention_required ||
+        row.settlement_recovery || row.pending_member_profile || row.expected_amount_thb !== amount ||
+        row.evidence_amount_thb !== amount || row.slip_category === "unresolved")
+      throw httpError(409, "owner_context_incomplete");
+    customer = row.verified_customer_display;
+    target = [row.client_record_id,row.payment_stage,row.session_id,row.package_code,row.slip_category];
+    if (row.payment_stage !== "membership") {
+      const session = await deps.loadSession(row.session_id);
+      const f = session?.fields;
+      if (!f || !row.client_record_id || f.Client?.length !== 1 || f.Client[0] !== row.client_record_id)
+        throw httpError(409, "owner_client_mismatch");
+      remaining = calculateVerifiedSessionBalance({...session,fields:{...f,amount_thb:f.amount_thb ?? f["Total Amount"]}},
+        await deps.loadPayments(row.session_id),env).remaining_amount_thb;
+    }
+  }
+  const approval = await buildApprovalContext(env, proof, item, actor, context);
+  const stage = approval.payment_stage;
+  if (!customer || !["deposit","full","final","membership"].includes(stage) ||
+      (stage === "membership" ? remaining !== null : !(remaining >= amount) || (stage !== "deposit" && remaining !== amount)) ||
+      (binding && (approval.session_id !== binding.session_id || stage !== binding.payment_stage)))
+    throw httpError(409, "owner_amount_or_target_changed");
+  const data = JSON.stringify([actor.id,proof.id,proof.fields.note,item.paid_at,target,customer,approval,binding?.snapshot,remaining]);
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(data));
+  const snapshot = Array.from(new Uint8Array(bytes), b=>b.toString(16).padStart(2,"0")).join("");
+  return {approval,binding,summary:{snapshot,customer,amount,stage,remaining,session_id:approval.session_id,
+    package_code:approval.package_code,payment_ref:approval.payment_ref,paid_at:item.paid_at,
+    model:binding?.model_name, job_date:binding?.job_date, limited_check:check.status === "insufficient_evidence"}};
+}
+
+// The existing private evidence bucket coordinates separate Worker isolates.
+// A lost response is not evidence that settlement failed. Never expire or
+// release an uncertain operation automatically. Audit replay runs first.
+async function reserveOwnerReceipt(env, proof, approval, snapshot) {
+  const bucket = env.LINE_SLIP_EVIDENCE;
+  if (!bucket?.put) throw httpError(503, "owner_receipt_store_unavailable");
+  const identity = paymentProofIdentity(proof);
+  const keys = [["proof", proof.fields.proof_id], ["order", approval.payment_ref]];
+  if (identity.bankRef) keys.push(["bank", identity.bankRef]);
+  if (identity.hash) keys.push(["image", identity.hash]);
+  for (const [kind, value] of keys) {
+    const digest = await internalEvidenceReference(kind + ":" + value);
+    const result = await bucket.put("owner-receive/v1/" + digest, JSON.stringify({
+      snapshot, created_at: new Date().toISOString()
+    }), {onlyIf:{etagDoesNotMatch:"*"}, httpMetadata:{contentType:"application/json"}});
+    if (!result?.etag) throw httpError(409, "owner_receipt_reconcile");
+  }
+}
+
 async function commitReview(request, env, actor) {
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object" || Array.isArray(body)) throw httpError(400, "invalid_review_request");
+  if (body.action === "precheck_evidence") {
+    if (!["owner", "admin"].includes(actor.role)) throw httpError(403, "evidence_extraction_forbidden");
+    const proofId = safeText(body.proof_id, 120);
+    if (!/^[A-Za-z0-9_-]{1,120}$/.test(proofId)) throw httpError(400, "proof_id_required");
+    const proof = await requireReceiptProof(env, proofId);
+    if (!proof) throw httpError(404, "payment_proof_not_found");
+    let extraction = null, extractionError = "";
+    try { extraction = await previewSlipExtraction(env, actor, body, proof); }
+    catch (error) { extractionError = safeCode(error.message); }
+    const note = parseNote(proof.fields?.note);
+    const read = extraction?.result;
+    const inspect = read ? { ...proof, fields: { ...proof.fields, note: JSON.stringify({ ...note, extraction: {
+      ...note.extraction, bank_transaction_ref: read.payment_ref || note.extraction?.bank_transaction_ref,
+      amount_thb: read.amount_thb, paid_at: read.paid_at,
+    } }) } } : proof;
+    const { canonical, ...precheck } = await inspectPaymentProof(env, inspect);
+    const expected = Number(proof.fields?.amount_thb);
+    const mismatch = read?.amount_thb > 0 && expected > 0 && Math.abs(read.amount_thb - expected) > .009;
+    return json({ ok: true, action: "precheck_evidence", proof_id: proofId, precheck,
+      extraction: read || null, extraction_error: extractionError || extraction?.extraction_error || "",
+      amount_matches_record: read?.amount_thb > 0 && expected > 0 ? !mismatch : null,
+      money_truth_changed: false, evidence_changed: false });
+  }
+  if (body.action === "bind_session") return json(await bindProofSession({...body, idempotency_key: request.headers.get("Idempotency-Key") || body.idempotency_key}, actor, proofBindingDependencies(env, actor)));
+  if (body.action === "correct_evidence") return json(await saveEvidenceCorrection(request, env, actor, body));
+  if (body.action === "extract_evidence") return json(await previewSlipExtraction(env, actor, body));
   if (body.action === "retry_confirmation") return json(await followthrough(env, body, { retry: true, actor }));
   if (body.action === "resolve_customer_change") return json(await resolveCustomerChange(env, body, changeDependencies(env, actor)));
 
-  const decision = safeCode(body.decision);
+  const quick = body.action === "owner_receive";
+  if (quick || body.action === "owner_preview") {
+    if (actor.role !== "owner") throw httpError(403, "owner_required");
+    if (typeof body.proof_id !== "string" || !/^[A-Za-z0-9_-]{1,120}$/.test(body.proof_id)) throw httpError(400, "proof_id_required");
+    if (!quick) {
+      const proof = await requireReceiptProof(env, body.proof_id);
+      const row = proof && safeQueueItem(proof);
+      if (!row) throw httpError(409, "owner_context_incomplete");
+      const {summary} = await ownerReviewPlan(env, actor, proof, row, body.selection);
+      return json({ok:true, summary, money_truth_changed:false});
+    }
+    if (typeof body.snapshot !== "string" || !/^[a-f0-9]{64}$/.test(body.snapshot)) throw httpError(400, "owner_snapshot_required");
+  }
+  const decision = quick ? "approve" : safeCode(body.decision);
   const proofId = safeText(body.proof_id, 120);
-  const reason = safeText(body.admin_reason || body.review_reason || body.reason, 600);
-  const idempotencyKey = safeText(request.headers.get("Idempotency-Key") || body.idempotency_key, 180);
+  const reason = quick ? "Owner confirmed funds received · "+body.snapshot : safeText(body.admin_reason || body.review_reason || body.reason, 600);
+  const idempotencyKey = quick ? "owner_"+body.snapshot : safeText(request.headers.get("Idempotency-Key") || body.idempotency_key, 180);
   const operatorContext = parseOperatorPaymentContext(body);
   if (!new Set(["approve", "issue", "reject"]).has(decision)) throw httpError(400, "invalid_review_decision");
   if (!proofId) throw httpError(400, "proof_id_required");
@@ -185,11 +522,12 @@ async function commitReview(request, env, actor) {
     return json(previous, 200);
   }
 
-  const proof = await loadProof(env, proofId);
+  const proof = await requireReceiptProof(env, proofId);
   if (!proof) throw httpError(404, "payment_proof_not_found");
   const item = safeQueueItem(proof);
   if (!item || item.historical_backfill) throw httpError(409, "historical_proof_requires_historical_backfill_review");
   if (!item.reviewable) throw httpError(409, "payment_proof_not_reviewable");
+  if (decision === "approve" && bindingNote(proof.fields?.note).session_binding?.duplicate_of) throw httpError(409, "proof_already_received_duplicate_evidence");
 
   if (decision === "issue" || decision === "reject") {
     const audit = await writeAudit(env, {
@@ -213,9 +551,33 @@ async function commitReview(request, env, actor) {
     });
   }
 
-  const approval = await buildApprovalContext(env, proof, item, actor, operatorContext);
+  let approval;
+  if (quick) {
+    const plan = await ownerReviewPlan(env, actor, proof, item, body.selection);
+    if (plan.summary.snapshot !== body.snapshot) throw httpError(409, "owner_snapshot_changed");
+    approval = plan.approval;
+    await reserveOwnerReceipt(env, proof, approval, body.snapshot);
+    if (plan.binding) {
+      await bindProofSession({proof_id:proofId, session_id:approval.session_id, payment_stage:approval.payment_stage,
+        expected_snapshot:plan.binding.snapshot, idempotency_key:"bind_"+body.snapshot,
+        admin_reason:reason, evidence_checked:true}, actor, proofBindingDependencies(env, actor));
+    }
+  } else {
+    approval = await buildApprovalContext(env, proof, item, actor, operatorContext);
+  }
+  if (approval.complete_manual_evidence) {
+    await saveEvidenceCorrection(new Request(request.url, { method: "POST", headers: { "Idempotency-Key": await internalEvidenceReference(`review:${proofId}:${idempotencyKey}`) } }), env, actor, {
+      proof_id: proofId, payment_ref: "", amount_thb: approval.amount_thb,
+      paid_at: approval.manual_paid_at, evidence_checked: true,
+      admin_reason: reason.length >= 10 ? reason : `Owner reviewed original slip: ${reason}`,
+      expected: { payment_ref: "", amount_thb: approval.amount_thb, paid_at: slipTransferAt(proof.fields, parseNote(proof.fields?.note)) },
+    }, approval.payment_ref);
+  }
+  // The reviewer saw the "may be an earlier member" stop and chose to continue.
+  const knownCustomerChecked = body.known_customer_checked === true && approval.context_source === "liff_line_member_binding";
   const paymentsResponse = await sendReviewedProofToPayments(env, {
     ...approval,
+    ...(knownCustomerChecked ? { known_customer_checked: true } : {}),
     proof_id: proofId,
     evidence_record_id: proof.id,
     review_reason: reason,
@@ -232,7 +594,7 @@ async function commitReview(request, env, actor) {
     proof_id: proofId,
     proof_record_id: proof.id,
     idempotency_key: idempotencyKey,
-    reason,
+    reason: knownCustomerChecked ? `${reason} · known_customer_checked` : reason,
     result: "success",
     authority: "payments-worker",
     payment_ref: approval.payment_ref,
@@ -251,6 +613,7 @@ async function commitReview(request, env, actor) {
     error: safeCode(error?.message || error || "payment_review_audit_write_failed"),
   }));
 
+  const careBack = await dispatchCareBackRenewal(env.PREMIUM90_RENEWALS, approval, payload, audit);
   let jobLinkDispatch = { status: "not_applicable", dispatched: false };
   try {
     jobLinkDispatch = await dispatchApprovedJobLinks(env, {
@@ -271,6 +634,7 @@ async function commitReview(request, env, actor) {
     decision: "approve",
     proof_id: proofId,
     audit_event_id: audit.event_id || null,
+    ...careBack,
     audit_write_failed: audit.ok === false,
     manual_audit_required: audit.ok === false,
     authority: "payments-worker",
@@ -292,9 +656,16 @@ async function commitReview(request, env, actor) {
 
 async function buildApprovalContext(env, proof, item, actor, operatorContext = {}) {
   const fields = proof.fields || {};
-  const paymentRef = safeText(fields.payment_ref || fields.transaction_ref, 180);
+  let paymentRef = safeText(fields.payment_ref || fields.transaction_ref, 180);
   const amountThb = positiveAmount(fields.amount_thb ?? fields.amount ?? fields.total_thb);
-  if (!paymentRef) throw httpError(409, "payment_proof_reference_missing");
+  const completeManualEvidence = !paymentRef;
+  const manualPaidAt = transferTimestamp(slipTransferAt(fields, parseNote(fields.note)));
+  if (completeManualEvidence) {
+    if (!RECOVERY_APPROVER_ROLES.has(actor.role)) throw httpError(403, "evidence_correction_forbidden");
+    if (!manualPaidAt) throw httpError(409, "payment_proof_datetime_missing");
+    if (!operatorContext.payment_stage) throw httpError(409, "operator_context_payment_stage_required");
+    paymentRef = await internalEvidenceReference(item.proof_id);
+  }
   if (amountThb == null) throw httpError(409, "payment_proof_amount_missing");
 
   const linkedPayment = linkedRecordId(fields.payment || fields.Payment || fields["Payment"]);
@@ -303,6 +674,7 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
   if (!paymentRecord) paymentRecord = await findPaymentByRef(env, paymentRef);
 
   let paymentFields = paymentRecord?.fields || null;
+  if (completeManualEvidence && paymentFields) paymentRef = safeText(paymentFields.payment_ref || paymentFields["Payment Reference"], 180) || paymentRef;
   let contextSource = "canonical_payment";
   let renewalSessionId = "";
   let operatorContextAudit = hasOperatorPaymentContext(operatorContext) ? operatorPaymentContextForAudit(operatorContext) : null;
@@ -342,8 +714,55 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
   if (expectedAmount != null && Math.abs(expectedAmount - amountThb) > 0.009 && paymentStage !== "deposit") {
     throw httpError(409, "canonical_payment_amount_mismatch");
   }
-  const memberEmail = normalizeEmail(paymentFields.member_email || fields.member_email || item.member_email);
-  const packageCode = canonicalPackageCode(paymentFields.package_code || fields.package_code);
+  let memberEmail = normalizeEmail(paymentFields.member_email || paymentFields["Member Email"] || fields.member_email || item.member_email);
+  const packageCode = canonicalPackageCode(paymentFields.package_code || paymentFields["Package Code"] || fields.package_code);
+  let redCardMember = null;
+  let lineBinding = null;
+  const originalPayment = paymentRecord?.fields || {};
+  const originalLinks = linkedRecordIds(originalPayment.Member || originalPayment.member);
+  if (paymentStage === "membership" && packageCode === "red_card" && RED_CARD_SESSION.test(sessionId)
+    && (originalLinks.length || String(originalPayment.Notes || "").includes(RED_CARD_CHECKOUT_MARKER))) {
+    if (originalLinks.length !== 1 || !AIRTABLE_RECORD.test(originalLinks[0])) throw httpError(409, "red_card_order_member_link_invalid");
+    const row = await airtableGet(env, membersTable(env), originalLinks[0]);
+    const stableId = safeText(row.fields?.member_id, 120);
+    const canonicalEmail = memberEmailFromRedCardOrder(row.fields);
+    if (row.id !== originalLinks[0] || !stableId || !canonicalEmail) throw httpError(409, "canonical_member_context_missing");
+    if (memberEmail && memberEmail !== canonicalEmail) throw httpError(409, "canonical_member_email_mismatch");
+    redCardMember = { member_record_id: row.id, member_id: stableId };
+    memberEmail = canonicalEmail;
+  }
+  if (paymentStage === "membership" && !memberEmail && paymentRecord) {
+    const renewalIds = uniqueStrings(linkedRecordIds(fields["MMD — LIFF Renewal Sessions"]));
+    if (renewalIds.length > 1) throw httpError(409, "liff_renewal_context_ambiguous");
+    if (renewalIds.length === 1) {
+      const renewal = await airtableGet(env, liffRenewalTable(env), renewalIds[0]);
+      const rf = renewal.fields || {};
+      if (!sessionId || ![rf.renewal_session_id, rf.payment_intent_session_id].includes(sessionId)) throw httpError(409, "liff_renewal_session_mismatch");
+      if (RECOVERY_BLOCKED_STATES.has(safeCode(rf.renewal_flow_status))) throw httpError(409, "liff_renewal_context_not_approvable");
+      if (!packageCode || canonicalPackageCode(liffPaidPackage(rf)) !== packageCode) throw httpError(409, "liff_renewal_package_mismatch");
+      if (positiveAmount(rf.renewal_amount_thb) !== amountThb) throw httpError(409, "liff_renewal_amount_mismatch");
+      const lineUserId = canonicalLineUserId(rf.line_user_id);
+      if (!lineUserId) throw httpError(409, "canonical_member_context_missing");
+      const members = await airtableList(env, membersTable(env), {
+        filterByFormula: `{line_id}='${formulaValue(lineUserId)}'`, maxRecords: 3,
+      });
+      // A verified LINE signup has no Members row yet. payments-worker re-checks
+      // the session and creates it; it stays refused unless both flags are on.
+      const lineBindingOn = clean(env.MEMBERSHIP_LINE_BINDING_ENABLED).toLowerCase() === "true" && ["standard", "premium", "mmd_member", "elite"].includes(packageCode);
+      const firstSignup = lineBindingOn && members.length === 0 && safeCode(rf.liff_intent) === "signup"
+        && !linkedRecordIds(fields.member || fields.Member).length;
+      if (!firstSignup && members.length !== 1) throw httpError(409, members.length ? "canonical_member_context_ambiguous" : "canonical_member_context_missing");
+      const linkedMembers = uniqueStrings(linkedRecordIds(fields.member || fields.Member));
+      if (linkedMembers.some(id => id !== members[0]?.id)) throw httpError(409, "canonical_member_context_ambiguous");
+      const memberFields = members[0]?.fields || {};
+      memberEmail = normalizeEmail(memberFields["Contact Email"] || memberFields.email || memberFields.member_email);
+      renewalSessionId = safeText(rf.renewal_session_id, 180);
+      if (lineBindingOn && !memberEmail) {
+        lineBinding = { renewal_record_id: renewal.id };
+        contextSource = "liff_line_member_binding";
+      }
+    }
+  }
   if (["deposit", "final", "tips", "full"].includes(paymentStage) && !sessionId) {
     throw httpError(409, "canonical_session_context_missing");
   }
@@ -375,10 +794,12 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
     };
   }
 
-  if (paymentStage === "membership" && !memberEmail) throw httpError(409, "canonical_member_context_missing");
+  if (paymentStage === "membership" && !memberEmail && !lineBinding) throw httpError(409, "canonical_member_context_missing");
   if (paymentStage === "membership" && !packageCode) throw httpError(409, "canonical_package_context_missing");
 
   return {
+    complete_manual_evidence: completeManualEvidence,
+    manual_paid_at: manualPaidAt,
     source: "payment_review_console",
     decision: "approved",
     payment_ref: paymentRef,
@@ -386,8 +807,10 @@ async function buildApprovalContext(env, proof, item, actor, operatorContext = {
     payment_stage: paymentStage,
     session_id: sessionId || null,
     member_email: memberEmail || null,
+    ...(redCardMember || {}),
+    ...(lineBinding || {}),
     package_code: packageCode || null,
-    payment_method: safeText(paymentFields["Payment Method"] || paymentFields.payment_method || fields.payment_method || "promptpay", 80) || "promptpay",
+    payment_method: customerSelectedMethod(fields) || safeText(paymentFields["Payment Method"] || paymentFields.payment_method || fields.payment_method, 80) || "",
     context_source: contextSource,
     renewal_session_id: renewalSessionId || null,
     operator_context: operatorContextAudit,
@@ -496,6 +919,7 @@ async function resolveRecoveryMemberIdentity(env, proofFields, renewalFields) {
 
   const lineUserId = canonicalLineUserId(renewalFields.line_user_id) || manualRecoveryLineUserId(proofFields.note);
   if (!lineUserId) return null;
+
 
   const entitlementRows = await airtableList(env, entitlementsTable(env), {
     filterByFormula: `{line_user_id}='${formulaValue(lineUserId)}'`,
@@ -617,7 +1041,7 @@ function safeQueueItem(record) {
   const contextIssues = [];
   if (!previewUrl) contextIssues.push("evidence_preview_missing");
   if (amountThb == null) contextIssues.push("amount_not_extracted");
-  if (!paymentRef) contextIssues.push("payment_reference_missing");
+  if (!paymentRef && !transferTimestamp(slipTransferAt(fields, note))) contextIssues.push("transfer_datetime_missing");
   const linkedPaymentPresent = Boolean(linkedRecordId(fields.payment || fields.Payment || fields["Payment"]));
   const linkedSessionPresent = Boolean(linkedRecordId(fields.session || fields.Session || fields["Session"]));
   const linkedRenewalPresent = renewalIds.length === 1;
@@ -638,11 +1062,16 @@ function safeQueueItem(record) {
     evidence_amount_thb: amountThb,
     status: status || "pending",
     channel: safeCode(fields.channel || fields.source || ""),
-    paid_at: isoOrText(fields.paid_at || fields["Payment Date"]),
+    ...(note.schema === "mmd_admin_slip_upload_v1" && ["line_ofc", "cdm_paper"].includes(note.source_channel) ? { source_channel: note.source_channel } : {}),
+    paid_at: slipTransferAt(fields, note) || null,
+    bank_reference_optional: true,
+    reference_kind: note.manual_evidence_review?.reference_kind || null,
     created_at: isoOrText(fields.created_at || fields["Created At"] || fields.createdTime || record.createdTime),
-    session_id: safeText(fields.session_id, 180),
+    session_id: safeText(fields.session_id || (linkedRecordIds(fields.session).includes(note.session_binding?.session_record_id) ? note.session_binding?.session_id : ""), 180),
+    session_binding: note.session_binding ? {bound: true, duplicate_of_proof_id: note.session_binding.duplicate_of?.proof_id || null} : null,
     member_email: normalizeEmail(fields.member_email || fields.email),
-    payment_stage: safeCode(fields.payment_stage || fields.payment_type || paymentIntelligence?.inferred_stage || ""),
+    payment_stage: safeCode(fields.payment_stage || fields.payment_type || note.session_binding?.payment_stage || paymentIntelligence?.inferred_stage || ""),
+    line_receipt_purpose: fields.channel === "line_ofc" ? safeCode(note.line_receipt_purpose) : "",
     tracking_kind: paymentTrackingKind(paymentIntelligence),
     payment_intelligence: paymentIntelligence,
     inferred_label: paymentInferenceLabel(paymentIntelligence),
@@ -652,6 +1081,10 @@ function safeQueueItem(record) {
     identity_state: safeCode(paymentIntelligence?.identity_state || (linkedMemberPresent ? "canonical_member_linked" : "")),
     pending_member_profile: paymentIntelligence?.pending_member_profile === true,
     evidence_preview_url: previewUrl,
+    has_private_image: Boolean(internalEvidenceUrl(proofId, note)),
+    recorded_purpose: new Map([["สมัครสมาชิก","signup"],["ต่ออายุสมาชิก","renewal"],["จอง","deposit"],["จบงาน","final"],["ทิปส์","other"]]).get(fields["ประเภทหลักฐาน"]) || "",
+    ...(/^OWNER-LINE-\d{8}-[A-F0-9]{12}$/.test(proofId) && note.source_type === "owner_review" && /^line_[0-9a-f]{24}$/.test(note.source_ref) && /^[0-9a-f]{64}$/.test(note.evidence_sha256) && note.evidence_sha256.slice(0,12).toUpperCase() === proofId.slice(-12)
+      ? { held_reference: note.source_ref, review_hint: safeText(note.review_summary_th, 180) } : {}),
     evidence_type: /\.pdf$/i.test(note.r2_key || "") ? "pdf" : "image",
     source_context: sourceContext,
     extraction_method: extractionMethod || "not_run",
@@ -659,7 +1092,7 @@ function safeQueueItem(record) {
     extraction_error: extractionError,
     context_issues: contextIssues,
     review_lane: contextIssues.length ? "needs_enrichment" : "owner_review",
-    can_approve: contextIssues.length === 0,
+    can_approve: contextIssues.length === 0 && !note.session_binding?.duplicate_of,
     reviewable,
     historical_backfill: historical,
     operator_context_supported: true,
@@ -1065,6 +1498,13 @@ function isoOrText(value) {
   return Number.isFinite(parsed) ? new Date(parsed).toISOString() : raw;
 }
 
+const CUSTOMER_SELECTABLE_METHODS = new Set(["promptpay", "bank_transfer", "paypal_card"]);
+// Evidence the customer attached with the slip; the reviewer's approval is what makes it the record's method.
+export function customerSelectedMethod(fields) {
+  const value = String(parseNote(fields?.note).customer_selected_method || "").trim().toLowerCase();
+  return CUSTOMER_SELECTABLE_METHODS.has(value) ? value : "";
+}
+
 function parseNote(value) {
   const parsed = parseJson(value);
   if (Object.keys(parsed).length) return parsed;
@@ -1074,7 +1514,7 @@ function parseNote(value) {
   if (!/^schema=mmd_(?:web|shop)_payment_proof_v1(?:;|$)/.test(raw)) return {};
   const note = {};
   for (const part of raw.split(";")) {
-    const match = /^\s*(schema|r2_key|payment_lane|telegram_delivered)\s*=\s*([^;]+?)\s*$/.exec(part);
+    const match = /^\s*(schema|r2_key|payment_lane|telegram_delivered|customer_selected_method)\s*=\s*([^;]+?)\s*$/.exec(part);
     if (!match || Object.hasOwn(note, match[1])) continue;
     note[match[1]] = match[2];
   }
@@ -1133,3 +1573,10 @@ function httpError(status, message) {
   error.status = status;
   return error;
 }
+
+
+function memberEmailFromRedCardOrder(fields = {}) {
+  const candidates = [...new Set([fields["Contact Email"], fields.email].filter(Boolean).map(normalizeEmail))];
+  return candidates.length === 1 ? candidates[0] : "";
+}
+

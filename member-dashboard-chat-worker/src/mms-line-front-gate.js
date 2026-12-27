@@ -1,5 +1,8 @@
 import canonicalMemberWorker from "./my-mmd-bounded-status-front-gate.js";
 import runtimeWorker from "./mms-line-front-gate-runtime.js";
+import { proxyLovablePage, proxyLovableAsset } from "./my-mmd-lovable-app-front-gate.js";
+import { attachProductionNextLvReturn, nextLvLiffTarget, pinnedNextLvFetch, routeProductionNextLv } from "./my-mmd-production-next-lv.js";
+import { applyMyMmdRenewalPageResponse } from "../../member-pages-worker/src/liff-renewal-page-response.js";
 export * from "./mms-line-front-gate-runtime.js";
 
 const SESSION_COOKIE = "__Host-mmd_liff_session";
@@ -7,7 +10,7 @@ const STATUS_PATHS = new Set(["/member/api/liff/status", "/member/api/liff/statu
 const LIFF_SHELL_PATHS = new Set(["/member/liff", "/member/liff/"]);
 const LIFF_API_PREFIX = "/member/api/liff/";
 const CARE_BACK_LINK_ENDPOINT = "/member/api/care-back/link-wish";
-const DEFAULT_STATUS_RETURN_TARGET = "";
+const DEFAULT_STATUS_RETURN_TARGET = "/my-mmd/";
 const COUPON_STATUS_RETURN_TARGET = "/my-mmd/coupons";
 const RETURN_TARGET_BASE = "https://www.mmdbkk.com";
 const TMIB_ACT_PATH = /^\/tmib\/act-\d{3}$/;
@@ -128,9 +131,22 @@ export function statusReturnTarget(request) {
   try { url = new URL(request.url); } catch { return DEFAULT_STATUS_RETURN_TARGET; }
   const stateParams = liffStateSearchParams(url);
   const returnTo = String(url.searchParams.get("return_to") || stateParams.get("return_to") || "").trim();
-  if (!returnTo) return DEFAULT_STATUS_RETURN_TARGET;
+  // Album launches already have a dedicated verified return in the inner shell.
+  const view = String(url.searchParams.get("view") || stateParams.get("view") || "").trim().toLowerCase();
+  if (!returnTo && ["", "home", "overview", "my_mmd"].includes(view)) {
+    const selected = url.searchParams.getAll("session_id");
+    const carried = stateParams.getAll("session_id");
+    const id = selected[0] || carried[0];
+    if (selected.length || carried.length) {
+      if (selected.length > 1 || carried.length > 1 ||
+          (selected.length && carried.length && selected[0] !== carried[0]) ||
+          !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(id || "")) return "";
+      return "/my-mmd/?session_id=" + encodeURIComponent(id);
+    }
+  }
+  if (!returnTo) return new Set(["ems_albums", "gws_albums"]).has(view) ? "" : DEFAULT_STATUS_RETURN_TARGET;
   if (returnTo.toLowerCase() === "coupon") return COUPON_STATUS_RETURN_TARGET;
-  return safeStatusReturnTarget(returnTo) || DEFAULT_STATUS_RETURN_TARGET;
+  return safeStatusReturnTarget(returnTo);
 }
 
 export function isStatusLiffShellRequest(request) {
@@ -175,12 +191,15 @@ function safeNonce(html) {
 export function stabilizeStatusShell(html, request) {
   if (!isStatusLiffShellRequest(request)) return String(html || "");
   const target = statusReturnTarget(request);
-  if (!target) return String(html || "");
+  // The default destination already redirects back to this LIFF home. Let the
+  // shell finish its own authenticated profile render instead of bouncing out.
+  // Explicit allowlisted destinations still use the auth bridge below.
+  if (!target || target === DEFAULT_STATUS_RETURN_TARGET) return String(html || "");
   const targetJson = JSON.stringify(target);
   let output = String(html || "");
   output = output.replace(
     /(^|\n)[ \t]*const existingProfile = await readProfile\(\);[ \t]*\n[ \t]*if \(existingProfile\) return;/m,
-    "$1      // Explicit return_to uses LIFF as an auth-only bridge. Direct status stays in the LIFF dashboard.\n      const existingProfile = null;",
+    "$1      // Verified LINE uses LIFF as an auth-only bridge.\n      const existingProfile = null;",
   );
   output = output.replace(
     /(^|\n)[ \t]*if \(started && started\.member_resolved\) await readProfile\(\);/gm,
@@ -189,6 +208,21 @@ export function stabilizeStatusShell(html, request) {
   output = output.replace(
     /const target = ["']\/my-mmd\/["'];/g,
     `const target = ${targetJson};`,
+  );
+  // Current Digital Home shell: redirect only after its existing server checks
+  // accept the session/profile or LINE ID token. Keep the same host-only cookie.
+  const redirect = `window.location.replace(${targetJson});`;
+  output = output.replace(
+    '      preflightVerifiedSession = true;',
+    `      preflightVerifiedSession = true;\n      ${redirect}\n      return true;`,
+  );
+  output = output.replace(
+    '      renderProfile(payload.data || {}, response.headers.get("x-mmd-member-display-authority") || "", response.headers.get("x-mmd-brand-authority") || "");',
+    `      // mmd-liff-lovable-return-v1: authenticated profile, no entitlement inferred.\n      ${redirect}\n      return payload.data || {};`,
+  );
+  output = output.replace(
+    '    render(payload.data || {});\n    return payload.data || {};',
+    `    if (endpoint === CONFIG.startEndpoint) { ${redirect} return payload.data || {}; }\n    render(payload.data || {});\n    return payload.data || {};`,
   );
   return output;
 }
@@ -224,25 +258,41 @@ export function injectCareBackWishBridge(html, request) {
   return output;
 }
 
-async function rewriteLiffHtml(request, response) {
+async function rewriteLiffHtml(request, response, env) {
   if (!(response instanceof Response) || !response.ok || request.method === "HEAD") return response;
   let url;
   try { url = new URL(request.url); } catch { return response; }
   if (!LIFF_SHELL_PATHS.has(url.pathname.toLowerCase())) return response;
   if (!String(response.headers.get("content-type") || "").toLowerCase().includes("text/html")) return response;
+  // The upstream renderer can report its intermediate shell as incompatible.
+  // Retry once against the final shell; the decorator still checks every anchor
+  // and leaves genuinely incompatible or already-enhanced HTML alone.
+  if (response.headers.get("x-mmd-renewal-ui") === "shell-contract-mismatch") {
+    response = await applyMyMmdRenewalPageResponse(request, response);
+  }
   let html = await response.text();
-  html = stabilizeStatusShell(html, request);
+  const jobReturn = statusReturnTarget(request).startsWith("/my-mmd/?session_id=");
+  const nextTarget = jobReturn ? "" : nextLvLiffTarget(request, env, liffStateSearchParams(url));
+  const nextHtml = attachProductionNextLvReturn(html, nextTarget);
+  const nextAttached = nextHtml !== html;
+  html = nextAttached ? nextHtml : stabilizeStatusShell(html, request);
   html = injectCareBackWishBridge(html, request);
   const headers = new Headers(response.headers);
   for (const name of ["content-length", "content-encoding", "etag", "last-modified", "content-md5"]) headers.delete(name);
   headers.set("cache-control", "no-store, no-cache, must-revalidate, max-age=0");
   headers.set("x-mmd-liff-stability", "real-line-v1");
-  if (isStatusLiffShellRequest(request)) headers.set("x-mmd-liff-return-target", statusReturnTarget(request));
+  if (nextAttached) headers.set("x-mmd-liff-return-target", nextTarget);
+  else if (isStatusLiffShellRequest(request)) {
+    const target = statusReturnTarget(request);
+    if (target && target !== DEFAULT_STATUS_RETURN_TARGET) headers.set("x-mmd-liff-return-target", target);
+    else if (target === DEFAULT_STATUS_RETURN_TARGET) headers.delete("x-mmd-liff-return-target");
+  }
   return new Response(html, { status: response.status, statusText: response.statusText, headers });
 }
 
 export const MMD_LIFF_STABILITY_INTERNALS = Object.freeze({
   validWishToken,
+  rewriteLiffHtml,
   stabilizeStatusShell,
   injectCareBackWishBridge,
   guardAnonymousSessionClear,
@@ -254,9 +304,13 @@ export const MMD_LIFF_STABILITY_INTERNALS = Object.freeze({
 export default {
   ...runtimeWorker,
   async fetch(request, env = {}, ctx) {
+    const fetchNextLv = pinnedNextLvFetch(env);
+    const nextPage = routeProductionNextLv(request, env,
+      (page) => proxyLovablePage(page, fetchNextLv), (asset) => proxyLovableAsset(asset, fetchNextLv));
+    if (nextPage) return nextPage;
     const owner = isCanonicalLiffRequest(request) ? canonicalMemberWorker : runtimeWorker;
     let response = await owner.fetch(request, env, ctx);
     response = guardAnonymousSessionClear(request, response);
-    return rewriteLiffHtml(request, response);
+    return rewriteLiffHtml(request, response, env);
   },
 };

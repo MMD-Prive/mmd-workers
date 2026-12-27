@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { runInNewContext } from "node:vm";
 import {
   MODEL_IDENTITY_FIRST_POLICY,
   normalizeLinePictureUrl,
@@ -260,4 +261,68 @@ test("owner review HTML provides unified lane filters and explicit Drive materia
   assert.match(html, /button:focus-visible/);
   assert.match(html, /@media\(max-width:700px\).*white-space:normal/);
   assert.doesNotMatch(html, /notice\('เชื่อมไม่สำเร็จ: '\+\(e\.message/);
+});
+
+
+test("mobile result presentation hides opaque lookup keys and keeps escaped paths in closed details", async () => {
+  const html = await renderModelLineLinkPageWithAvatar().text();
+  const renderer = html.split("\n").filter(line => /^(const esc=|function (candidateHtml|candidateStatus|laneBadges)\()/.test(line)).join("\n");
+  const render = runInNewContext(renderer + "\ncandidateHtml");
+  const result = render({source:"drive", working_name:"Model ทดสอบ", model_lookup_key:"private:drive:opaque-key", drive_folder_id:"fixture-folder", folder_path:"Private / <Model> & Review", lanes:["private"]});
+  assert.doesNotMatch(result, /private:drive:opaque-key/);
+  assert.match(result, /class="meta candidate-status"/);
+  assert.match(result, /<details class="candidate-folder-details"><summary>รายละเอียดโฟลเดอร์<\/summary>/);
+  assert.doesNotMatch(result, /candidate-folder-details" open/);
+  assert.match(result, /Private \/ &lt;Model&gt; &amp; Review/);
+  assert.match(result, /data-action="materialize-model" data-folder-id="fixture-folder"/);
+  const withoutPath = render({source:"drive", drive_folder_id:"fixture-folder", model_lookup_key:"private:drive:opaque-key"});
+  assert.doesNotMatch(withoutPath.replace(/<[^>]*>/g, ""), /fixture-folder|private:drive:/);
+});
+
+test("compact results preserve existing bind, recovery, materialize and disabled action contracts", async () => {
+  const html = await renderModelLineLinkPageWithAvatar().text();
+  const renderer = html.split("\n").filter(line => /^(const esc=|function (candidateHtml|candidateStatus|laneBadges)\()/.test(line)).join("\n");
+  const render = runInNewContext(renderer + "\ncandidateHtml");
+  for (const [item, expected] of [
+    [{source:"airtable",active:true,status:"active",model_record_id:"recFixture",drive_folder_id:"folder",model_lookup_key:"EMs01"}, '<button type="button" data-action="bind-model" data-model-id="recFixture" >เชื่อม LINE</button>'],
+    [{source:"airtable",active:false,model_record_id:"recPending"}, '<button type="button" data-action="bind-model" data-model-id="recPending" disabled>ยังไม่พร้อม</button>'],
+    [{source:"drive",drive_folder_id:"folder"}, '<button class="action-drive" type="button" data-action="materialize-model" data-folder-id="folder">สร้าง Model + เชื่อม LINE</button>'],
+    [{source:"drive",drive_folder_id:"folder",can_recover_from_drive:true}, '<button class="action-drive" type="button" data-action="materialize-model" data-recovery="1" data-folder-id="folder">ตรวจ Drive + เชื่อม LINE</button>'],
+  ]) assert.ok(render(item).includes(expected));
+  assert.match(render({source:"airtable",model_lookup_key:"EMs01"}), /EMs01/);
+});
+
+
+test("folder tree starts collapsed on mobile and open on desktop without changing claim identity", async () => {
+  const html = await renderModelLineLinkPageWithAvatar().text();
+  const renderer = html.split("\n").filter(line => /^(const esc=|function (claimCard|laneTabs|originGroupLabel|compactDate|claimLabel)\()/.test(line)).join("\n");
+  const item = {claim_id:"fixture-claim",line_display_name:"Model ทดสอบ",selected_session_id:"sess_fixture"};
+  for (const mobile of [true, false]) {
+    const render = runInNewContext(renderer + "\nclaimCard", {matchMedia:()=>({matches:mobile}), avatar:()=>""});
+    const result = render(item);
+    assert.match(result, mobile ? /<details class="folder-tree-disclosure">/ : /<details class="folder-tree-disclosure" open>/);
+    assert.match(result, /<summary>ดูโฟลเดอร์ที่พบ<\/summary><div class="folder-tree"/);
+    assert.match(result, /data-claim="fixture-claim" data-session="sess_fixture"/);
+    assert.match(result, /<div class="results" aria-live="polite">/);
+    assert.match(result, /data-action="search-model"/);
+  }
+});
+
+
+test("main Drive exact candidate precedes near names and mirrored Airtable rows cannot reappear", async (t) => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const folder = (id, name) => ({drive_folder_id:id, folder_name:name, lane:"private", folder_path:"Private Models / " + name, folder_scope_key:"private:drive:"+id, drive_priority:"primary"});
+  globalThis.fetch = async () => Response.json({records:[
+    {id:"recMirrorFilm0001",fields:{working_name:"Film IT",drive_folder_id:"1MirrorFilmFolder123",can_work_private:true,status:"Active"}},
+    {id:"recReviewFilm0001",fields:{working_name:"Review Film IT",drive_folder_id:"1ReviewFilmFolder123",can_work_private:true,status:"Active"}},
+    {id:"recExactFilm00001",fields:{working_name:"Film IT",drive_folder_id:"1ExactFilmFolder123",can_work_private:true,status:"Active"}},
+  ]});
+  const env={AIRTABLE_API_KEY:"test",AIRTABLE_BASE_ID:"test",MODEL_DRIVE_DIRECTORY:{fetch:async()=>Response.json({ok:true,items:[folder("1NearFilmFolder123","Film IT New"),folder("1ExactFilmFolder123","Film IT")]})}};
+  const result=await listUnifiedModelLineCandidates(env,new URL("https://mmdbkk.com/v1/admin/models/activation-candidates?q=Film%20IT&lane=private"));
+  assert.deepEqual(result.items.map(x=>x.working_name),["Film IT","Film IT New"]);
+  assert.equal(result.items[0].model_record_id,"recExactFilm00001");
+  assert.equal(result.items[0].match_kind,"exact");
+  assert.equal(result.items[1].match_kind,"similar");
+  assert.ok(result.items.every(x=>x.drive_priority==="primary"));
 });

@@ -1,0 +1,60 @@
+name: Kenji 3322 Owner readback only
+on:
+  pull_request:
+    paths: ['.github/workflows/kenji-3322-owner-readback.yml', 'scripts/kenji-3322-owner-readback*', 'scripts/kenji-3322-upload-evidence.mjs', 'scripts/kenji-3322-upload-manifest.json']
+  workflow_dispatch:
+    inputs:
+      approved_sha:
+        type: string
+        required: true
+      approval_ref:
+        type: string
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: node --test scripts/kenji-3322-owner-readback.test.mjs
+  production-approval:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'mmdprive' && github.run_attempt == 1 && inputs.approved_sha == github.sha && inputs.approval_ref != ''
+    needs: contracts
+    uses: ./.github/workflows/admin-production-approval.yml
+    with:
+      approval_ref: ${{ inputs.approval_ref }}
+      approved_sha: ${{ inputs.approved_sha }}
+  readback:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.actor == 'mmdprive' && github.run_attempt == 1 && inputs.approved_sha == github.sha && inputs.approval_ref != ''
+    needs: [contracts, production-approval]
+    environment: mmd-production-mutation
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Read canonical MODEL kill switch with GET only
+        env:
+          AIRTABLE_API_KEY: ${{ secrets.AIRTABLE_API_KEY }}
+        run: node scripts/kenji-3322-owner-readback.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: kenji-3322-owner-readback-${{ github.run_id }}
+          path: ${{ runner.temp }}/kenji-3322-owner-readback.json
+          if-no-files-found: error
+          retention-days: 14

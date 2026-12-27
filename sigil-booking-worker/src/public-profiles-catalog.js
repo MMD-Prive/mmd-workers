@@ -4,6 +4,7 @@ const IMAGE_EXTENSION = /\.(?:avif|jpe?g|png|webp)$/i;
 const PREFERRED_IMAGE = /(?:^|[-_. ])(?:card|cover|hero|main|primary|profile|01)(?:[-_. ]|$)/i;
 const BLOCKED_SEGMENTS = new Set(["private", "evidence", "slips", "line-notes", "line_notes", "sigil", "internal"]);
 const PUBLIC_CATALOG_PATH = "/sigil/api/models/search/public-catalog";
+export const PUBLIC_AUDIENCE_POLICY = "approved_public_service_matrix_v1";
 const MODEL_APPLICATIONS_TABLE_ID = "tblwUa8ySWln8OfaJ";
 const MODEL_MEDIA_TABLE_ID = "tblrpQXhHnbTU9RhW";
 const MODELS_TABLE_ID = "tblI4B0bI446vp9GX";
@@ -18,6 +19,7 @@ const MODEL_MEDIA_FIELDS = Object.freeze({
 const PUBLIC_PROMO_CONSENT_VERSION = "mmd-public-promo-consent-v1-20260922";
 const PUBLIC_PROMO_CONSENT_SOURCES = new Set(["/apply/public-model", "mmd_model", "mmd_model_authenticated"]);
 const APPLICATION_FIELDS = Object.freeze({
+  canonicalModel: "fldBPLNmVfbfjsNeN",
   workingName: "fldY8Jf7H70Tn1S93",
   nickname: "fldUIqNSM6Z9dK8Tj",
   customerScope: "fldEkwim5KmCjA4rg",
@@ -48,6 +50,10 @@ export async function handlePublicProfilesCatalogRequest(request, env) {
   const method = request.method.toUpperCase();
   const cors = corsHeaders(request, env);
   if (method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+  if (env.LEGACY_PUBLIC_MEDIA_CLOSED === "true") {
+    cors.set("x-mmd-route-owner", "sigil-booking-worker");
+    return json({ ok: false, error: "legacy_catalog_retired", items: [] }, 410, cors, method);
+  }
   if (!env.MMD_MODEL_ASSETS || typeof env.MMD_MODEL_ASSETS.list !== "function") {
     return json({ ok: false, error: "public_model_catalog_unavailable", items: [] }, 503, cors, method);
   }
@@ -127,7 +133,8 @@ export function buildPublicCatalog(objects, { prefixes = [DEFAULT_CATALOG_PREFIX
     // A public folder is storage only. A card may exist only when the complete
     // service matrix has a role, audience, explicit booking route, profile
     // approval and an approved public-safe image.
-    if (!eligibility || !hasCompletePublicServiceMatrix(eligibility) || !validPublicPromoConsent(eligibility)) return null;
+    const audience = projectApprovedPublicAudience(eligibility);
+    if (!audience) return null;
     // A per-application allowlist is optional for backwards compatibility, but
     // when present it is authoritative. This lets MMD promote an exact reviewed
     // set inside a legacy model folder without exposing every historical asset.
@@ -137,21 +144,8 @@ export function buildPublicCatalog(objects, { prefixes = [DEFAULT_CATALOG_PREFIX
       : group.photos;
     const photos = approvedPhotos.slice(0, 6).map((photo) => photo.url);
     if (!photos.length) return null;
-    const acceptedCustomerGenders = normalizeCustomerGenders(eligibility.genders);
-    const approvedRoles = normalizeRoleKeys(eligibility.roles);
-    const promoRoles = normalizeRoleKeys(eligibility.promo_roles);
-    let publicRoles = approvedRoles.filter((role) => promoRoles.includes(role));
-    // Medical Professional is a regulated request-only lane.  Do not publish
-    // its role hint unless the credential is verified and the operational
-    // booking mode is explicitly brief_only.  A mixed-role profile may still
-    // appear for its separately approved non-medical roles.
-    if (publicRoles.includes("medical_professional") && (
-      clean(eligibility.credential_status).toLowerCase() !== "verified" ||
-      clean(eligibility.booking_mode).toLowerCase() !== "brief_only"
-    )) {
-      publicRoles = publicRoles.filter((role) => role !== "medical_professional");
-    }
-    if (!acceptedCustomerGenders.length || !publicRoles.length) return null;
+    const acceptedCustomerGenders = audience.accepted_customer_genders;
+    const publicRoles = audience.approved_roles;
     return {
       slug: group.slug,
       display_name: group.display_name,
@@ -171,24 +165,39 @@ export function buildPublicCatalog(objects, { prefixes = [DEFAULT_CATALOG_PREFIX
   }).filter(Boolean).sort((a, b) => a.display_name.localeCompare(b.display_name, "en"));
 }
 
-async function loadApprovedEligibility(env) {
+export async function loadApprovedEligibility(env, { byModelId = false, strict = false, signal } = {}) {
   const index = new Map();
-  if (!clean(env.AIRTABLE_API_KEY) || !clean(env.AIRTABLE_BASE_ID)) return index;
+  if (!clean(env.AIRTABLE_API_KEY) || !clean(env.AIRTABLE_BASE_ID)) {
+    if (strict) throw new Error("public_eligibility_unavailable");
+    return index;
+  }
   try {
     let offset = "";
     let seen = 0;
+    let pages = 0;
+    const visitedOffsets = new Set();
     do {
+      // Strict audience reads must be complete and bounded. Legacy callers keep
+      // their existing behavior; no partial inventory grants an audience match.
+      if (strict && (pages >= 5 || visitedOffsets.has(offset))) throw new Error("public_eligibility_incomplete");
+      pages += 1;
+      visitedOffsets.add(offset);
       const url = new URL(`https://api.airtable.com/v0/${encodeURIComponent(env.AIRTABLE_BASE_ID)}/${MODEL_APPLICATIONS_TABLE_ID}`);
       url.searchParams.set("pageSize", "100");
       url.searchParams.set("returnFieldsByFieldId", "true");
       url.searchParams.set("filterByFormula", "{application_type}='public_model'");
       url.searchParams.set("sort[0][field]", "submitted_at");
       url.searchParams.set("sort[0][direction]", "desc");
-      Object.values(APPLICATION_FIELDS).forEach((field) => url.searchParams.append("fields[]", field));
+      Object.entries(APPLICATION_FIELDS).forEach(([name, field]) => {
+        if (byModelId || name !== "canonicalModel") url.searchParams.append("fields[]", field);
+      });
       if (offset) url.searchParams.set("offset", offset);
-      const response = await fetch(url, { headers: { Authorization: `Bearer ${env.AIRTABLE_API_KEY}` } });
+      const response = await fetch(url, { headers: { Authorization: `Bearer ${env.AIRTABLE_API_KEY}` }, ...(signal ? { signal } : {}) });
       if (!response.ok) throw new Error(`airtable_${response.status}`);
       const data = await response.json();
+      if (strict && (!Array.isArray(data.records) || data.records.length > 100 || data.offset != null && typeof data.offset !== "string")) {
+        throw new Error("public_eligibility_invalid");
+      }
       const records = Array.isArray(data.records) ? data.records : [];
       seen += records.length;
       for (const record of records) {
@@ -197,51 +206,23 @@ async function loadApprovedEligibility(env) {
         const intakeStatus = choiceName(fields[APPLICATION_FIELDS.intakeStatus]).toLowerCase();
         if (reviewStatus !== "accepted" || intakeStatus !== "approved") continue;
         const name = clean(fields[APPLICATION_FIELDS.workingName] || fields[APPLICATION_FIELDS.nickname]);
-        const slug = slugify(name);
-        if (!slug || index.has(slug)) continue;
+        const links = fields[APPLICATION_FIELDS.canonicalModel];
+        const key = byModelId
+          ? (Array.isArray(links) && links.length === 1 && /^rec[a-zA-Z0-9]+$/.test(links[0]) ? links[0] : "")
+          : slugify(name);
+        if (!key || index.has(key)) continue;
 
-        const payload = jsonObject(fields[APPLICATION_FIELDS.payloadJson]);
-        const payloadConsent = payload.mmd_nonmember_profile_image_consent === true;
-        const storedStatus = choiceName(fields[APPLICATION_FIELDS.publicPromoConsentStatus]).toLowerCase();
-        const storedRoles = choiceNames(fields[APPLICATION_FIELDS.nonMemberPromoRoles]);
-        const storedConsentAt = clean(fields[APPLICATION_FIELDS.publicPromoConsentAt]);
-        const storedVersion = clean(fields[APPLICATION_FIELDS.publicPromoConsentVersion]);
-        const storedSource = clean(fields[APPLICATION_FIELDS.publicPromoConsentSource]);
-        const storedRevokedAt = clean(fields[APPLICATION_FIELDS.publicPromoConsentRevokedAt]);
-        const status = storedStatus || (payloadConsent ? "granted" : "not_granted");
-        const version = storedVersion || clean(payload.mmd_public_promo_consent_version);
-        const consentAt = storedConsentAt || (payloadConsent ? clean(fields[APPLICATION_FIELDS.submittedAt]) : "");
-        const source = storedSource || (payloadConsent ? "/apply/public-model" : "");
-        const promoRoles = storedRoles.length
-          ? storedRoles
-          : normalizeRoleKeys(payload.mmd_nonmember_promo_roles);
-        // Once reviewed/dedicated consent state exists, it is authoritative over
-        // historical application payload. Unchecking or revoking cannot be widened
-        // again by an older payload that once contained consent=true.
-        const imageConsent = storedStatus
-          ? storedStatus === "granted" && checkboxTrue(fields[APPLICATION_FIELDS.nonMemberImageConsent])
-          : payloadConsent;
-
-        index.set(slug, {
-          genders: customerGendersFromScope(fields[APPLICATION_FIELDS.customerScope]),
-          roles: choiceNames(fields[APPLICATION_FIELDS.approvedRoles]),
-          promo_roles: promoRoles,
-          booking_mode: choiceName(fields[APPLICATION_FIELDS.bookingMode]),
-          public_profile_approved: checkboxTrue(fields[APPLICATION_FIELDS.publicProfileApproved]),
-          public_image_approved: checkboxTrue(fields[APPLICATION_FIELDS.publicImageApproved]),
-          credential_status: choiceName(fields[APPLICATION_FIELDS.credentialStatus]),
-          nonmember_image_consent: imageConsent,
-          promo_consent_status: status,
-          promo_consent_at: consentAt,
-          promo_consent_version: version,
-          promo_consent_source: source,
-          promo_consent_revoked_at: storedRevokedAt,
-          public_asset_keys: normalizePublicAssetKeys(payload.public_asset_keys),
-        });
+        index.set(key, applicationEligibility(fields));
       }
       offset = clean(data.offset);
     } while (offset && seen < 500);
+    if (byModelId && offset) {
+      if (strict) throw new Error("public_eligibility_incomplete");
+      return new Map();
+    }
   } catch (error) {
+    if (strict) throw error;
+    if (byModelId) return new Map();
     console.warn(JSON.stringify({ worker: "sigil-booking-worker", route: PUBLIC_CATALOG_PATH, warning: "public_eligibility_unavailable", error: String(error?.message || error) }));
   }
   return index;
@@ -335,6 +316,35 @@ function hasCompletePublicServiceMatrix(value = {}) {
   if (!normalizeCustomerGenders(value.genders).length) return false;
   if (!normalizeRoleKeys(value.roles).length || !normalizeRoleKeys(value.promo_roles).length) return false;
   return ["direct", "curated", "brief_only"].includes(clean(value.booking_mode).toLowerCase());
+}
+
+// Shared publication policy for the retired catalogue and canonical Profiles.
+// The requested audience never substitutes for verified viewer authorization.
+export function projectApprovedPublicAudience(eligibility) {
+  if (!eligibility || !hasCompletePublicServiceMatrix(eligibility) || !validPublicPromoConsent(eligibility)) return null;
+  const genders = normalizeCustomerGenders(eligibility.genders);
+  const promoRoles = normalizeRoleKeys(eligibility.promo_roles);
+  let roles = normalizeRoleKeys(eligibility.roles).filter((role) => promoRoles.includes(role));
+  if (clean(eligibility.credential_status).toLowerCase() !== "verified" || clean(eligibility.booking_mode).toLowerCase() !== "brief_only") {
+    roles = roles.filter((role) => role !== "medical_professional");
+  }
+  if (!genders.length || !roles.length) return null;
+  return {
+    accepted_customer_genders: genders,
+    approved_roles: roles,
+    booking_mode: eligibility.booking_mode,
+    audience_visibility: "non_member_consented",
+  };
+}
+
+export function allowsWomenTravelPublication(eligibility, key) {
+  return Boolean(eligibility
+    && normalizeCustomerGenders(eligibility.genders).includes("female")
+    && hasCompletePublicServiceMatrix(eligibility)
+    && validPublicPromoConsent(eligibility)
+    && eligibility.roles.includes("everyday_companion")
+    && eligibility.promo_roles.includes("everyday_companion")
+    && eligibility.public_asset_keys.includes(clean(key)));
 }
 
 function validPublicPromoConsent(value = {}) {
@@ -451,4 +461,48 @@ function corsHeaders(request, env) {
 
 function json(payload, status, headers, method) {
   return new Response(method === "HEAD" ? null : JSON.stringify(payload), { status, headers });
+}
+
+
+
+// Admin previews the same website policy without granting consent or changing assets.
+export function applicationEligibility(fields) {
+  const payload = jsonObject(fields[APPLICATION_FIELDS.payloadJson]);
+  const payloadConsent = payload.mmd_nonmember_profile_image_consent === true;
+  const storedStatus = choiceName(fields[APPLICATION_FIELDS.publicPromoConsentStatus]).toLowerCase();
+  const storedRoles = choiceNames(fields[APPLICATION_FIELDS.nonMemberPromoRoles]);
+  const storedConsentAt = clean(fields[APPLICATION_FIELDS.publicPromoConsentAt]);
+  const storedVersion = clean(fields[APPLICATION_FIELDS.publicPromoConsentVersion]);
+  const storedSource = clean(fields[APPLICATION_FIELDS.publicPromoConsentSource]);
+  const storedRevokedAt = clean(fields[APPLICATION_FIELDS.publicPromoConsentRevokedAt]);
+  const status = storedStatus || (payloadConsent ? "granted" : "not_granted");
+  const version = storedVersion || clean(payload.mmd_public_promo_consent_version);
+  const consentAt = storedConsentAt || (payloadConsent ? clean(fields[APPLICATION_FIELDS.submittedAt]) : "");
+  const source = storedSource || (payloadConsent ? "/apply/public-model" : "");
+  const promoRoles = storedRoles.length
+    ? storedRoles
+    : normalizeRoleKeys(payload.mmd_nonmember_promo_roles);
+  // Once reviewed/dedicated consent state exists, it is authoritative over
+  // historical application payload. Unchecking or revoking cannot be widened
+  // again by an older payload that once contained consent=true.
+  const imageConsent = storedStatus
+    ? storedStatus === "granted" && checkboxTrue(fields[APPLICATION_FIELDS.nonMemberImageConsent])
+    : payloadConsent;
+
+  return {
+    genders: customerGendersFromScope(fields[APPLICATION_FIELDS.customerScope]),
+    roles: choiceNames(fields[APPLICATION_FIELDS.approvedRoles]),
+    promo_roles: promoRoles,
+    booking_mode: choiceName(fields[APPLICATION_FIELDS.bookingMode]),
+    public_profile_approved: checkboxTrue(fields[APPLICATION_FIELDS.publicProfileApproved]),
+    public_image_approved: checkboxTrue(fields[APPLICATION_FIELDS.publicImageApproved]),
+    credential_status: choiceName(fields[APPLICATION_FIELDS.credentialStatus]),
+    nonmember_image_consent: imageConsent,
+    promo_consent_status: status,
+    promo_consent_at: consentAt,
+    promo_consent_version: version,
+    promo_consent_source: source,
+    promo_consent_revoked_at: storedRevokedAt,
+    public_asset_keys: normalizePublicAssetKeys(payload.public_asset_keys),
+  };
 }

@@ -1,0 +1,716 @@
+name: Release member-pages-worker code only
+
+on:
+  workflow_dispatch:
+    inputs:
+      execution_mode:
+        description: 'Approval-only proof performs no Worker release; release requires separate production approval'
+        type: choice
+        required: true
+        default: approval_boundary_only
+        options:
+          - approval_boundary_only
+          - release
+          - recovery-artifact
+          - companion-artifact
+          - renewal-artifact
+          - renewal-activation
+          - promote-existing
+          - lv15-artifact
+          - nightline-artifact
+          - care-back-november
+          - care-back-november-resume
+          - my-mmd-home-delta
+          - private-liff-signup-delta
+          - my-status-3337
+          - cta-3359
+          - job-board-owner-request
+          - renewal-bonus
+          - drive-guard-3864
+      production_approved:
+        description: 'Owner authorization for the selected mode and exact SHA; not an environment approval receipt'
+        type: boolean
+        required: true
+        default: false
+      approval_ref:
+        description: 'Owner approval reference for this exact release'
+        type: string
+        required: true
+      approved_sha:
+        description: 'Full main SHA of approved release tooling; source or artifact delta is fixed by the selected reviewed mode'
+        type: string
+        required: true
+      expected_version:
+        description: 'Active member-pages-worker version UUID from fresh approved preflight'
+        type: string
+        required: false
+      expected_deployment:
+        description: 'Active deployment UUID from fresh approved preflight'
+        type: string
+        required: false
+      recovery_member_version:
+        description: 'Recovery pair: fresh active member-pages-worker version UUID'
+        type: string
+        required: false
+      recovery_member_deployment:
+        description: 'Recovery pair: fresh active member-pages-worker deployment UUID'
+        type: string
+        required: false
+      recovery_admin_version:
+        description: 'Recovery pair: fresh active admin-worker version UUID'
+        type: string
+        required: false
+      recovery_admin_deployment:
+        description: 'Recovery pair: fresh active admin-worker deployment UUID'
+        type: string
+        required: false
+      patch_manifest:
+        description: 'For care-back-november only: tracked exact function-pair manifest path'
+        type: string
+        required: false
+      expected_manifest_sha256:
+        description: 'For care-back-november only: exact reviewed manifest SHA-256'
+        type: string
+        required: false
+      expected_module_sha256:
+        description: 'For care-back-november only: fresh active main-module SHA-256'
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ${{ inputs.execution_mode == 'approval_boundary_only' && 'member-pages-approval-boundary-test' || 'deploy-member-pages-worker-production' }}
+  cancel-in-progress: false
+
+jobs:
+  production-approval:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha && (inputs.execution_mode == 'drive-guard-3864' || inputs.execution_mode == 'job-board-owner-request' || inputs.execution_mode == 'renewal-bonus' || inputs.execution_mode == 'cta-3359' || inputs.execution_mode == 'my-status-3337' || inputs.execution_mode == 'private-liff-signup-delta' || inputs.execution_mode == 'my-mmd-home-delta' || inputs.execution_mode == 'approval_boundary_only' || inputs.execution_mode == 'release' || inputs.execution_mode == 'recovery-artifact' || inputs.execution_mode == 'companion-artifact' || inputs.execution_mode == 'renewal-artifact' || inputs.execution_mode == 'promote-existing' || inputs.execution_mode == 'renewal-activation' || inputs.execution_mode == 'lv15-artifact' || inputs.execution_mode == 'nightline-artifact' || (inputs.execution_mode == 'care-back-november' || inputs.execution_mode == 'care-back-november-resume'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Verify existing production reviewer protection
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+        run: node scripts/member-pages-owner-approval.mjs --preflight
+
+  approval-boundary-only:
+    # This job can create GitHub environment approval history, never a Worker release.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha && inputs.execution_mode == 'approval_boundary_only'
+    needs: [production-approval]
+    environment: member-pages-code-only-owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Verify actual current-run owner approval without release credentials
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+        run: node scripts/member-pages-owner-approval.mjs
+
+  release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha && (inputs.execution_mode == 'release' || inputs.execution_mode == 'recovery-artifact' || inputs.execution_mode == 'companion-artifact' || inputs.execution_mode == 'renewal-artifact' || inputs.execution_mode == 'promote-existing' || inputs.execution_mode == 'renewal-activation') && (inputs.execution_mode == 'recovery-artifact' || (inputs.expected_version != '' && inputs.expected_deployment != '')) && (inputs.execution_mode != 'recovery-artifact' || (inputs.recovery_member_version != '' && inputs.recovery_member_deployment != '' && inputs.recovery_admin_version != '' && inputs.recovery_admin_deployment != ''))
+    needs: [production-approval]
+    environment: member-pages-code-only-owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: release-tools
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          path: release-tools
+          persist-credentials: false
+      - name: Check out exact reviewed MY MMD PR 2652 application source
+        if: inputs.execution_mode == 'release'
+        uses: actions/checkout@v5
+        with:
+          ref: 871d99cd9eb1c8d53e1d473160119030dca01d4c
+          fetch-depth: 0
+          path: release-source
+          persist-credentials: false
+      - name: Check out exact reviewed recovery source
+        if: inputs.execution_mode == 'recovery-artifact'
+        uses: actions/checkout@v5
+        with:
+          ref: d82c284fb48943c7c8a8cc5a970107f799186ee3
+          fetch-depth: 0
+          path: recovery-source
+          persist-credentials: false
+      - name: Install pinned recovery build tool
+        if: inputs.execution_mode == 'recovery-artifact'
+        run: npm install --prefix "$RUNNER_TEMP/recovery-build-tools" --ignore-scripts --no-audit --no-fund esbuild@0.27.3
+      - name: Fetch and verify exact active recovery baselines
+        if: inputs.execution_mode == 'recovery-artifact'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          MMD_RECOVERY_MEMBER_VERSION: ${{ inputs.recovery_member_version }}
+          MMD_RECOVERY_MEMBER_DEPLOYMENT: ${{ inputs.recovery_member_deployment }}
+          MMD_RECOVERY_ADMIN_VERSION: ${{ inputs.recovery_admin_version }}
+          MMD_RECOVERY_ADMIN_DEPLOYMENT: ${{ inputs.recovery_admin_deployment }}
+        run: node scripts/fetch-member-pages-recovery-baseline.mjs "$RUNNER_TEMP/recovery-artifacts"
+      - name: Build and hash reviewed recovery candidates
+        if: inputs.execution_mode == 'recovery-artifact'
+        env:
+          ESBUILD: ${{ runner.temp }}/recovery-build-tools/node_modules/.bin/esbuild
+        run: |
+          node scripts/build-member-pages-recovery-artifact.mjs member "$RUNNER_TEMP/recovery-artifacts/member-active.js" "$GITHUB_WORKSPACE/recovery-source" "$RUNNER_TEMP/recovery-artifacts/member-pages-worker-recovery-candidate.js" "$RUNNER_TEMP/recovery-artifacts/member-pages-recovery-artifact-manifest.json"
+          node scripts/build-member-pages-recovery-artifact.mjs admin "$RUNNER_TEMP/recovery-artifacts/admin-active.js" "$GITHUB_WORKSPACE/recovery-source" "$RUNNER_TEMP/recovery-artifacts/admin-worker-recovery-candidate.js" "$RUNNER_TEMP/recovery-artifacts/admin-recovery-artifact-manifest.json"
+      - name: Verify scoped recovery release runner without production writes
+        if: inputs.execution_mode == 'recovery-artifact'
+        run: |
+          node --test scripts/member-pages-recovery-artifact.test.mjs scripts/member-pages-recovery-artifact-release.test.mjs
+          node scripts/member-pages-recovery-frontend-compatibility.mjs ../recovery-source/webflow/sigil/member/login-existing-member-dialog.html ../recovery-source/webflow/sigil/member/existing-member-dialog.html
+          node scripts/member-pages-recovery-artifact-release.mjs --plan-only
+      - name: Execute approved paired recovery artifact release
+        if: inputs.execution_mode == 'recovery-artifact'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          MMD_RECOVERY_APPROVAL: approved
+          MMD_RECOVERY_APPROVAL_REF: ${{ inputs.approval_ref }}
+          MMD_RECOVERY_APPROVED_SHA: ${{ inputs.approved_sha }}
+          MMD_RECOVERY_MIGRATION_MODE: full-script-deploy-reviewed
+          MMD_RECOVERY_MEMBER_CANDIDATE: ${{ runner.temp }}/recovery-artifacts/member-pages-worker-recovery-candidate.js
+          MMD_RECOVERY_ADMIN_CANDIDATE: ${{ runner.temp }}/recovery-artifacts/admin-worker-recovery-candidate.js
+          MMD_RECOVERY_MEMBER_MANIFEST: ${{ runner.temp }}/recovery-artifacts/member-pages-recovery-artifact-manifest.json
+          MMD_RECOVERY_ADMIN_MANIFEST: ${{ runner.temp }}/recovery-artifacts/admin-recovery-artifact-manifest.json
+          MMD_RECOVERY_MEMBER_VERSION: ${{ inputs.recovery_member_version }}
+          MMD_RECOVERY_MEMBER_DEPLOYMENT: ${{ inputs.recovery_member_deployment }}
+          MMD_RECOVERY_ADMIN_VERSION: ${{ inputs.recovery_admin_version }}
+          MMD_RECOVERY_ADMIN_DEPLOYMENT: ${{ inputs.recovery_admin_deployment }}
+          MMD_RECOVERY_RECEIPT_PATH: ${{ runner.temp }}/member-pages-recovery-receipt.json
+        run: node scripts/member-pages-recovery-artifact-release.mjs --execute
+      - name: Upload sanitized recovery release receipt
+        if: always() && inputs.execution_mode == 'recovery-artifact'
+        uses: actions/upload-artifact@v4
+        with:
+          name: member-pages-recovery-${{ github.run_id }}
+          path: ${{ runner.temp }}/member-pages-recovery-receipt.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Check out original startup source for promotion-only recovery
+        if: inputs.execution_mode == 'promote-existing'
+        uses: actions/checkout@v5
+        with:
+          ref: fe5f9d98876b600421c5614efc049ffc890b8adb
+          fetch-depth: 0
+          path: release-source
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Verify code-only release contract
+        run: |
+          node --test scripts/member-pages-owner-approval.test.mjs scripts/member-pages-artifact-delta.test.mjs scripts/member-pages-code-only-release.test.mjs scripts/member-pages-uploaded-recovery.test.mjs scripts/member-pages-promotion-only-recovery.test.mjs scripts/member-pages-recovery-adapter.test.mjs scripts/member-pages-renewal-artifact.test.mjs scripts/member-pages-renewal-activation.test.mjs
+      - name: Verify MY MMD release source behavior
+        if: inputs.execution_mode == 'release'
+        run: |
+          node --test ../release-source/member-pages-worker/test/liff-member-shell.test.mjs ../release-source/member-pages-worker/test/liff-member-compact-v4.test.mjs ../release-source/member-pages-worker/test/liff-quick-membership.test.mjs ../release-source/member-pages-worker/test/member-history-preview.test.mjs ../release-source/member-pages-worker/test/points-display-source-guard.test.mjs ../release-source/member-pages-worker/test/kenji-line-member-truth.test.mjs ../release-source/member-pages-worker/test/liff-account-view.test.mjs ../release-source/member-pages-worker/test/liff-identity-foundation.test.mjs ../release-source/member-pages-worker/test/member-app-api.runtime.test.mjs
+          node --check ../release-source/member-pages-worker/src/liff-member-shell.js
+      - name: Verify original startup source behavior for recovery
+        if: inputs.execution_mode == 'promote-existing'
+        run: |
+          node --test ../release-source/member-pages-worker/test/liff-member-shell.test.mjs ../release-source/member-pages-worker/test/liff-member-compact-v4.test.mjs ../release-source/member-pages-worker/test/liff-quick-membership.test.mjs ../release-source/member-pages-worker/test/member-history-preview.test.mjs ../release-source/member-pages-worker/test/points-display-source-guard.test.mjs ../release-source/member-pages-worker/test/kenji-line-member-truth.test.mjs
+          node --check ../release-source/member-pages-worker/src/liff-member-shell.js
+      - name: Verify Companion behavior for artifact delta
+        if: inputs.execution_mode == 'companion-artifact'
+        run: node --test member-pages-worker/test/liff-member-shell.test.mjs member-pages-worker/test/liff-personal-main.test.mjs
+      - name: Verify Renewal recovery source behavior
+        if: inputs.execution_mode == 'renewal-artifact'
+        run: node --test member-pages-worker/test/liff-member-shell.test.mjs member-pages-worker/test/liff-identity-foundation.test.mjs member-pages-worker/test/liff-renewal-card.test.mjs member-pages-worker/test/renewal-offer.test.mjs shared/membership-promotion-policy.test.mjs
+      - name: Install pinned Wrangler bundler
+        if: inputs.execution_mode != 'companion-artifact' && inputs.execution_mode != 'renewal-artifact' && inputs.execution_mode != 'renewal-activation'
+        run: npm install --global wrangler@4.151.1 --no-audit --no-fund
+      - name: Upload and promote reviewed code with strict binding inheritance
+        if: inputs.execution_mode == 'release' || inputs.execution_mode == 'companion-artifact' || inputs.execution_mode == 'renewal-artifact'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          SOURCE_DIRECTORY: ${{ github.workspace }}/release-source
+          RELEASE_MODE: ${{ inputs.execution_mode }}
+          PRODUCTION_APPROVED: ${{ inputs.production_approved }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          EXPECTED_DEPLOYMENT: ${{ inputs.expected_deployment }}
+          CLOUDFLARE_ACCOUNT_ID: b176eda1172b741fd2e58904cc9d77c5
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: node scripts/member-pages-code-only-release.mjs --execute-approved
+      - name: Verify Renewal activation payment evidence regressions
+        if: inputs.execution_mode == 'renewal-activation'
+        run: node --test member-pages-worker/test/liff-renewal-eligibility.test.mjs member-pages-worker/test/liff-renewal-card.test.mjs member-pages-worker/test/renewal-offer.test.mjs payments-worker/renewal-payment-intent.test.mjs payments-worker/renewal-pending-readback.test.mjs
+      - name: Activate only the reviewed Renewal flag with unchanged code
+        if: inputs.execution_mode == 'renewal-activation'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          RELEASE_MODE: ${{ inputs.execution_mode }}
+          PRODUCTION_APPROVED: ${{ inputs.production_approved }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          EXPECTED_DEPLOYMENT: ${{ inputs.expected_deployment }}
+          CLOUDFLARE_ACCOUNT_ID: b176eda1172b741fd2e58904cc9d77c5
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/member-pages-renewal-activation.mjs --execute-approved
+      - name: Promote only the verified existing startup version
+        if: inputs.execution_mode == 'promote-existing'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          SOURCE_DIRECTORY: ${{ github.workspace }}/release-source
+          PRODUCTION_APPROVED: ${{ inputs.production_approved }}
+          RECOVERY_MODE: ${{ inputs.execution_mode }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          EXPECTED_DEPLOYMENT: ${{ inputs.expected_deployment }}
+          EXPECTED_UPLOADED_VERSION: eef80a0c-afb7-4abc-bd91-6b02f5440d02
+          CLOUDFLARE_ACCOUNT_ID: b176eda1172b741fd2e58904cc9d77c5
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: node scripts/member-pages-recovery-adapter.mjs --execute-approved
+      - name: Upload sanitized code-only release receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: member-pages-worker-code-only-${{ github.run_id }}
+          path: ${{ runner.temp }}/member-pages-code-only-receipt.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  lv15-release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha && inputs.execution_mode == 'lv15-artifact' && inputs.expected_version != '' && inputs.expected_deployment != ''
+    needs: [production-approval]
+    environment: member-pages-code-only-owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Verify LV15 artifact and existing member regressions
+        run: |
+          node --check scripts/member-pages-lv15-artifact.mjs
+          node --check scripts/verify-my-mmd-lv15-live.mjs
+          node --test scripts/member-pages-lv15-artifact.test.mjs scripts/member-pages-owner-approval.test.mjs member-pages-worker/test/liff-member-lv15-restore.test.mjs member-pages-worker/test/liff-member-compact-v4.test.mjs member-pages-worker/test/liff-member-shell.test.mjs member-pages-worker/test/liff-quick-membership.test.mjs member-pages-worker/test/points-display-source-guard.test.mjs
+      - name: Apply exact reversible LV15 delta to approved active artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          RELEASE_MODE: lv15-artifact
+          PRODUCTION_APPROVED: ${{ inputs.production_approved }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          EXPECTED_DEPLOYMENT: ${{ inputs.expected_deployment }}
+          CLOUDFLARE_ACCOUNT_ID: b176eda1172b741fd2e58904cc9d77c5
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/member-pages-lv15-artifact.mjs --execute-approved
+      - name: Verify live LIFF HTML without login or business writes
+        run: node scripts/verify-my-mmd-lv15-live.mjs --read-only
+      - name: Save sanitized LV15 release receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: member-pages-lv15-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/member-pages-lv15-receipt.json
+            ${{ runner.temp }}/member-pages-lv15-live-smoke.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  nightline-release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha && inputs.execution_mode == 'nightline-artifact' && inputs.expected_version != '' && inputs.expected_deployment != ''
+    needs: [production-approval]
+    environment: member-pages-code-only-owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Verify Nightline skin and owner gate
+        run: node --test scripts/member-pages-owner-approval.test.mjs
+      - name: Apply exact reversible Nightline delta to approved active artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          RELEASE_MODE: nightline-artifact
+          PRODUCTION_APPROVED: ${{ inputs.production_approved }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          EXPECTED_DEPLOYMENT: ${{ inputs.expected_deployment }}
+          CLOUDFLARE_ACCOUNT_ID: b176eda1172b741fd2e58904cc9d77c5
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node scripts/member-pages-nightline-artifact.mjs --execute-approved
+      - name: Save sanitized Nightline release receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: member-pages-nightline-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/member-pages-nightline-receipt.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  care-back-november-release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha && (inputs.execution_mode == 'care-back-november' || inputs.execution_mode == 'care-back-november-resume') && inputs.expected_version != '' && inputs.expected_deployment != '' && inputs.patch_manifest != '' && inputs.expected_manifest_sha256 != '' && inputs.expected_module_sha256 != ''
+    needs: [production-approval]
+    environment: member-pages-code-only-owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Verify exact artifact delta and existing owner approval contract
+        run: node --test scripts/care-back-november-policy-release.test.mjs scripts/care-back-november-memberpages-manifest.test.mjs scripts/member-pages-owner-approval.test.mjs shared/membership-promotion-policy.test.mjs
+      - name: Apply reviewed November policy to the fresh active artifact
+        env:
+          CARE_BACK_WORKER: member-pages-worker
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: b176eda1172b741fd2e58904cc9d77c5
+          PRODUCTION_APPROVED: ${{ inputs.production_approved }}
+          PRODUCTION_ENVIRONMENT_NAME: member-pages-code-only-owner
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          PATCH_MANIFEST: ${{ inputs.patch_manifest }}
+          EXPECTED_MANIFEST_SHA256: ${{ inputs.expected_manifest_sha256 }}
+          EXPECTED_MODULE_SHA256: ${{ inputs.expected_module_sha256 }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          EXPECTED_DEPLOYMENT: ${{ inputs.expected_deployment }}
+        run: node scripts/care-back-november-policy-release.mjs ${{ inputs.execution_mode == 'care-back-november-resume' && '--promote-reviewed-upload' || '--execute-approved' }}
+      - name: Save sanitized November artifact release receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: care-back-november-member-pages-${{ github.run_id }}
+          path: ${{ runner.temp }}/care-back-november-member-pages-worker-receipt.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  my-mmd-home-release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha && inputs.execution_mode == 'my-mmd-home-delta' && inputs.expected_version != '' && inputs.expected_deployment != '' && inputs.patch_manifest != '' && inputs.expected_manifest_sha256 != '' && inputs.expected_module_sha256 != ''
+    needs: [production-approval]
+    environment: member-pages-code-only-owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Verify exact artifact delta and existing owner approval contract
+        run: node --test scripts/my-mmd-home-delta-adapter.test.mjs scripts/my-mmd-home-delta-workflow.test.mjs scripts/care-back-november-policy-release.test.mjs scripts/member-pages-owner-approval.test.mjs
+      - name: Apply reviewed My MMD policy to the fresh active artifact
+        env:
+          APPROVED_SOURCE_SHA: 7f27d55817c47419265d7a2740ae89517f804f08
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: b176eda1172b741fd2e58904cc9d77c5
+          PRODUCTION_APPROVED: ${{ inputs.production_approved }}
+          PRODUCTION_ENVIRONMENT_NAME: member-pages-code-only-owner
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          PATCH_MANIFEST: ${{ inputs.patch_manifest }}
+          EXPECTED_MANIFEST_SHA256: ${{ inputs.expected_manifest_sha256 }}
+          EXPECTED_MODULE_SHA256: ${{ inputs.expected_module_sha256 }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          EXPECTED_DEPLOYMENT: ${{ inputs.expected_deployment }}
+        run: node scripts/my-mmd-home-delta-cli.mjs --execute-approved
+      - name: Save sanitized My MMD artifact release receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: my-mmd-home-${{ github.run_id }}
+          path: ${{ runner.temp }}/my-mmd-home-release-receipt.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  private-liff-signup-release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha && inputs.execution_mode == 'private-liff-signup-delta' && inputs.expected_version != '' && inputs.expected_deployment != '' && inputs.patch_manifest != '' && inputs.expected_manifest_sha256 != '' && inputs.expected_module_sha256 != ''
+    needs: [production-approval]
+    environment: member-pages-code-only-owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Verify exact artifact delta and existing owner approval contract
+        run: node --test scripts/my-mmd-home-delta-adapter.test.mjs scripts/my-mmd-home-delta-workflow.test.mjs scripts/care-back-november-policy-release.test.mjs scripts/member-pages-owner-approval.test.mjs
+      - name: Apply the reviewed Private LIFF signup pricing delta
+        env:
+          APPROVED_SOURCE_SHA: acb03e584b53bb8a8b2b4da21d7ad9dfe5ae5563
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: b176eda1172b741fd2e58904cc9d77c5
+          PRODUCTION_APPROVED: ${{ inputs.production_approved }}
+          PRODUCTION_ENVIRONMENT_NAME: member-pages-code-only-owner
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          PATCH_MANIFEST: ${{ inputs.patch_manifest }}
+          EXPECTED_MANIFEST_SHA256: ${{ inputs.expected_manifest_sha256 }}
+          EXPECTED_MODULE_SHA256: ${{ inputs.expected_module_sha256 }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          EXPECTED_DEPLOYMENT: ${{ inputs.expected_deployment }}
+        run: node scripts/my-mmd-home-delta-cli.mjs --execute-approved
+      - name: Save sanitized My MMD artifact release receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: private-liff-signup-${{ github.run_id }}
+          path: ${{ runner.temp }}/my-mmd-home-release-receipt.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  my-status-3337-release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha && inputs.execution_mode == 'my-status-3337'
+    needs: [production-approval]
+    environment: member-pages-code-only-owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Verify exact artifact delta and existing owner approval contract
+        run: node --test scripts/my-status-3337-release.test.mjs scripts/care-back-november-policy-release.test.mjs scripts/member-pages-owner-approval.test.mjs
+      - name: Upload the pinned My Status bootstrap delta
+        env:
+          APPROVED_SOURCE_SHA: ec3f135438bf6f9490e7d879a734f837317ea890
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: b176eda1172b741fd2e58904cc9d77c5
+          PRODUCTION_APPROVED: ${{ inputs.production_approved }}
+          PRODUCTION_ENVIRONMENT_NAME: member-pages-code-only-owner
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          PATCH_MANIFEST: scripts/liff-status-3337-manifest.json
+          EXPECTED_MANIFEST_SHA256: 42e7a04f4ff6a7051d404a6e6cf318b4a6d61728a5c053e27a1d19aeb30e2dc4
+          EXPECTED_MODULE_SHA256: e5f5230c58e15b609c5b2c7fbc4360127ef952962c0c18b14269287e39b263be
+          EXPECTED_VERSION: 7601dc6e-259b-458b-837d-091c4e2a931e
+          EXPECTED_DEPLOYMENT: 1a82fcac-7a0a-4c4f-85d4-e55485fa12c8
+        run: node scripts/my-status-3337-release.mjs --execute-approved
+      - name: Save sanitized My MMD artifact release receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: my-status-3337-${{ github.run_id }}
+          path: ${{ runner.temp }}/my-mmd-home-release-receipt.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  cta-3359-release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha && inputs.execution_mode == 'cta-3359'
+    needs: [production-approval]
+    environment: member-pages-code-only-owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Test reviewed CTA release
+        run: node --test scripts/cta-3359-release.test.mjs
+      - name: Apply the reviewed CTA delta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          PRODUCTION_APPROVED: ${{ inputs.production_approved }}
+          PRODUCTION_ENVIRONMENT_NAME: member-pages-code-only-owner
+        run: node scripts/cta-3359-release.mjs member-pages-worker
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cta-3359-member-pages-worker-${{ github.run_id }}
+          path: ${{ runner.temp }}/cta-3359-receipt.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  renewal-bonus-release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha && inputs.execution_mode == 'renewal-bonus'
+    needs: [production-approval]
+    environment: member-pages-code-only-owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Test the renewal bonus rule and the owner approval contract
+        run: node --test scripts/member-pages-renewal-bonus-release.test.mjs scripts/member-pages-owner-approval.test.mjs
+      - name: Make the renewal card show the expiry that approval grants
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: b176eda1172b741fd2e58904cc9d77c5
+          PRODUCTION_APPROVED: ${{ inputs.production_approved }}
+          PRODUCTION_ENVIRONMENT_NAME: member-pages-code-only-owner
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          EXPECTED_DEPLOYMENT: ${{ inputs.expected_deployment }}
+        run: node scripts/member-pages-renewal-bonus-release.mjs --execute-approved
+      - name: Save the sanitized renewal bonus receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: member-pages-renewal-bonus-${{ github.run_id }}
+          path: ${{ runner.temp }}/member-pages-renewal-bonus-receipt.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  job-board-owner-request-release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha && inputs.execution_mode == 'job-board-owner-request'
+    needs: [production-approval]
+    environment: member-pages-code-only-owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Test the exact owner request function delta and native owner approval
+        run: node --test scripts/member-pages-job-board-owner-request-release.test.mjs scripts/member-pages-owner-approval.test.mjs
+      - name: Verify the reviewed source function maps to the exact artifact handler
+        run: node scripts/member-pages-job-board-owner-request-release.mjs --test-handler
+      - name: Apply the approved owner request function to the pinned live artifact
+        env:
+          RELEASE_MODE: job-board-owner-request
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: b176eda1172b741fd2e58904cc9d77c5
+          PRODUCTION_APPROVED: ${{ inputs.production_approved }}
+          PRODUCTION_ENVIRONMENT_NAME: member-pages-code-only-owner
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          EXPECTED_VERSION: 430da318-25b4-4e31-acb6-3f1efd96b095
+          EXPECTED_DEPLOYMENT: 1a74333d-1eb8-4df7-a905-b6ae0d0e84cb
+        run: node scripts/member-pages-job-board-owner-request-release.mjs --execute-approved
+      - name: Save the sanitized owner request release receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: member-pages-job-board-owner-request-${{ github.run_id }}
+          path: ${{ runner.temp }}/member-pages-job-board-owner-request-receipt.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  drive-guard-3864-release:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha && inputs.execution_mode == 'drive-guard-3864' && inputs.expected_version == '3415ff3d-36e1-44a1-b382-20b5dcced1c8' && inputs.expected_deployment == 'fd75e034-98b9-4615-854a-47a56f442d9e'
+    needs: [production-approval]
+    environment: member-pages-code-only-owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Test exact entrypoint guard and approval contract
+        run: node --test scripts/member-pages-drive-guard-3864.test.mjs scripts/member-pages-owner-approval.test.mjs scripts/member-pages-renewal-bonus-release.test.mjs auth-worker/test/member-lifecycle-reconciliation.test.mjs
+      - name: Apply only the approved Drive guard to the active artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: b176eda1172b741fd2e58904cc9d77c5
+          PRODUCTION_APPROVED: ${{ inputs.production_approved }}
+          PRODUCTION_ENVIRONMENT_NAME: member-pages-code-only-owner
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          EXPECTED_DEPLOYMENT: ${{ inputs.expected_deployment }}
+        run: node scripts/member-pages-drive-guard-3864-release.mjs --execute-approved
+      - name: Save the sanitized Drive guard receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: member-pages-drive-guard-3864-${{ github.run_id }}
+          path: ${{ runner.temp }}/member-pages-drive-guard-3864-receipt.json
+          if-no-files-found: ignore
+          retention-days: 14

@@ -1,0 +1,162 @@
+diff --git a/src/admin-night.mjs b/src/admin-night.mjs
+new file mode 100644
+index 0000000..d071c44
+--- /dev/null
++++ b/src/admin-night.mjs
+@@ -0,0 +1,129 @@
++import { ADMIN_LOGIN_MMS_LOGO_DATA } from "./login3703.mjs";
++// Imported by the isolated Admin staging entry only. Never forward to a live service.
++const therapist = { therapist_id: "qa-3703", display_name: "QA · River", availability_status: "available", matching_enabled: false, can_open: false };
++const complete = { available: true, complete: true };
++const fixtures = new Map([
++  ["snapshot", { applications: [], therapists: [therapist], prebookings: [] }],
++  ["catalog", { zones: [{code:"qa",label:"QA Zone"}], skills: [{code:"qa",label:"QA Skill"}] }],
++  ["workspace", { therapists: [therapist], jobs: [] }],
++  ["jobs", { jobs: [] }],
++  ["ai-ops", { schema:"mms_ai_ops_read_v1", sources:{snapshot:complete,workspace:complete},
++    queue:{available_therapists:0,production_jobs:null}, actions:[], henna:{lanes:[]}, kenji:{} }]
++]);
++export async function readFixture(req, env, actorFor) {
++  const {pathname} = new URL(req.url);
++  if (req.method !== "GET" || !pathname.startsWith("/v1/admin/mms/")) return null;
++  const data = fixtures.get(pathname.slice("/v1/admin/mms/".length));
++  if (!data) return null;
++  const actor = await actorFor(req, env);
++  const headers = {"Cache-Control":"private, no-store","X-MMD-Staging-Source":"mms-qa-3703"};
++  if (!actor?.id || !["owner","mms_partner"].includes(actor.role)) return new Response(null,{status:403,headers});
++  return Response.json({ok:true,fixture:true,complete:true,checked_at:new Date().toISOString(),...data},{headers});
++}
++
++const night = `
++@layer adminNight {
++  :root {
++    color-scheme:dark!important;
++    --bg:#0e0e0f!important; --surface:#1c1c1f!important; --line:#514b40!important;
++    --muted:#c8c4bb!important; --text:#f6f1e8!important; --gold:#e7c584!important;
++    --orange:var(--gold)!important; --accent:var(--gold)!important;
++  }
++  body {font-family:system-ui,sans-serif}
++  body,main,.shell,.ac-workspace,.ac-main { background:#0e0e0f!important; color:#f6f1e8!important }
++  :is(article,section,aside,nav,header,footer,dialog,details,table,thead,tbody,tr,td,th,
++    [class*="card"],[class*="panel"],[class*="sidebar"],[class*="rail"],[class*="hero"],
++    [class*="sheet"],[class*="summary"],[class*="toolbar"],[class*="metric"],[class*="box"]) {
++    background-color:#1c1c1f!important; background-image:none!important;
++    color:#f6f1e8!important; border-color:#514b40!important; box-shadow:none!important;
++  }
++  :is(h1,h2,h3,h4,h5,h6,strong,label,p,small,span,summary,td,th) {
++    color:inherit!important; -webkit-text-fill-color:currentColor!important;
++  }
++  :is(small,.muted,.hint,.note,[class*="subtitle"]) {color:#c8c4bb!important}
++  :is(a, .eyebrow, .kicker, [class*="brand"]) {color:#ebcc91!important}
++  :is(button,.btn,[role="button"],[role="tab"],.pill,.badge,[class*="chip"]) {
++    color:#f4daa4!important; background:#292620!important; border-color:#8a7754!important;
++  }
++  :is(button.primary,.btn.primary,button[type="submit"],button:hover,[aria-current="page"],[aria-selected="true"],button.active) {
++    color:#17130d!important; background:#e7c584!important;
++  }
++  :is(input,select,textarea,option) {color:#faf5eb!important; background:#121214!important; border-color:#857960!important}
++  ::placeholder {color:#bcb6ab!important; opacity:1}
++  :focus-visible {outline:2px solid #ffdb92!important;outline-offset:3px}
++  :is([role="alert"],.error,.is-error) {color:#ffbab5!important;background:#382226!important}
++  :is(.mast,.runtime,.stat,.stats,.lv7-loading,.mms-command,.mms-command-input,.action-grid,
++    .ops-home,.empty,.desktop-nav,.mobile-nav,.section-head,.hero-copy,.global-notice,
++    [class^="ac-"]:not(svg,path,a,button,span),[class^="mms-ops"],[class^="ops-"]) {
++    background:#1c1c1f!important; color:#f6f1e8!important; border-color:#534d43!important;
++  }
++  :is(.stat,.runtime,.hero,.mast,.panel,.desktop-nav,.ac-main,.ac-header,.ac-sidebar) :is(div,p,span,b,strong,small,h1,h2,h3,h4) {
++    color:inherit!important;-webkit-text-fill-color:currentColor!important;
++  }
++  :is(.ac-button,.ac-nav-link,.ac-room-link,.desktop-tab,.tab,.btn) {
++    color:#ecd09a!important; background:#252322!important;border-color:#695b46!important;
++  }
++  :is(.ac-button-primary,.ac-nav-link[aria-current="page"],.desktop-tab.active,.tab.active) {
++    background:#e7c584!important;color:#16130e!important;
++  }
++  .stat strong,.stat b,.eyebrow,.section-kicker{color:#eac887!important}
++  #admin-console {
++    --ac-ink:#f6f1e8;--ac-muted:#cbc7be;--ac-line:#59544b;--ac-soft:#242426;
++    --ac-orange:#362f24;--ac-rust:#e7c584;--ac-focus:#ffdb92;
++  }
++  .ac-brand svg [fill="#20252B"],.ac-mobile-brand svg [fill="#20252B"] {fill:#f7e6c5}
++  .ac-brand svg [fill="#60666E"],.ac-mobile-brand svg [fill="#60666E"] {fill:#ded5c3}
++  #admin-console :is(.ac-staging-release__state,.ac-period-label,.ac-empty-icon,.ac-status-pill) {
++    background:#352d22!important;color:#f3d6a2!important;
++  }
++  #admin-console .ac-metric dt {color:#d8d3c9!important}
++  #admin-console :is(.ac-tool-icon,.ac-system-link,.ac-tool-link:hover,.ac-mobile-tools[open]>summary) {
++    background:#292620!important;color:#f4daa4!important;border-color:#695b46!important;
++  }
++  #admin-console .ac-icon {color:inherit!important}
++  #admin-console .ac-choice[aria-pressed=true] {border-color:#ebcc91!important;box-shadow:inset 0 0 0 1px #ebcc91!important}
++  #admin-console .ac-breadcrumb [aria-current] {background:transparent!important;color:#f6f1e8!important}
++  #admin-console .ac-metric dd {color:#f3d6a2!important}
++}`;
++const mms = `
++  .qa-notice {padding:8px 16px;text-align:center;background:#153c2b;color:white;font:600 14px/1.6 system-ui}
++  .mms-admin .mms-ai-brand img {object-fit:contain;border-radius:50%}
++`;
++const loginCss = `
++  .field .toggle{white-space:nowrap;min-width:68px;flex:none}
++  .lane[data-lane="partner"].is-active {background:#ecf6ef;color:#143e2c;border-color:#6db58c}
++  .lane[data-lane="partner"].is-active :is(strong,small,span){color:#143e2c}
++  .partner-panel .go {background:#1b6142;color:#fff;border:1px solid #70bc92}
++`;
++export async function applyNight(req, response) {
++  const path = new URL(req.url).pathname;
++  if (!/^\/internal\/(admin|ceo)(\/|$)/.test(path) || !/text\/html/i.test(response.headers.get("content-type")||"") || !response.body) return response;
++  const isMms = /^\/internal\/admin\/mms(?:\/|$)/.test(path);
++  if (isMms && path !== "/internal/admin/mms") return response;
++  const login = path === "/internal/admin/login" || path === "/internal/admin/login/session";
++  let html = await response.text();
++  const nonce = html.match(/<(?:script|style)\b[^>]*\bnonce=["']([a-zA-Z0-9+/_=-]+)["']/i)?.[1];
++  const css = isMms ? mms : login ? loginCss : night;
++  if (login) {
++    // The login renderer already owns its logo and palette.
++    html = html.replace(/<script data-sigil-brand="v1"[^>]*>[\s\S]*?<\/script>/i,"");
++  }
++  if (isMms) {
++    html = html.replace(/<img src="https:\/\/cdn\.prod\.website-files\.com\/[^"]+" alt="MMS Male Massage"/i,
++      '<img src="'+ADMIN_LOGIN_MMS_LOGO_DATA+'" alt="MMS Male Massage"');
++    // Do not request the Owner-only AI Ops script on the isolated MMS fixture.
++    html = html.replace(/<script src="\/v1\/admin\/ai-ops\/client\.js\?v=1"[^>]*><\/script>/i,"");
++    html = html.replace(/<body\b[^>]*>/i,'$&<div class="qa-notice">MMS · ข้อมูลจำลองสำหรับทดสอบเท่านั้น</div>');
++  } else {
++    const consoleLayout = html.includes('class="ac-page"');
++    html = html.replace(/<html\b[^>]*>/i, tag => tag.replace(/ data-(?:sigil-internal|sigil-ceo)-theme="[^"]*"/gi,"")
++        .replace(/>$/, ' data-sigil-internal-theme="night-2027">'))
++      .replace(/<style id="sigil-internal-silver-v1"[^>]*>[\s\S]*?<\/style>/gi, block => consoleLayout ? block : "");
++  }
++  const theme = isMms ? "mms-qa" : "night-2027";
++  html = html.replace(/<\/head>/i, '<style id="'+theme+'"'+(nonce?' nonce="'+nonce+'"':'')+'>'+css+'</style></head>');
++  const headers = new Headers(response.headers);
++  for (const key of ["content-length","content-encoding","etag"]) headers.delete(key);
++  if (!isMms) headers.set("X-Sigil-Internal-Theme","night-2027");
++  return new Response(html,{status:response.status,statusText:response.statusText,headers});
++}
+diff --git a/src/kenji-qa-staging.mjs b/src/kenji-qa-staging.mjs
+index 56d4336..fb1b86b 100644
+--- a/src/kenji-qa-staging.mjs
++++ b/src/kenji-qa-staging.mjs
+@@ -5,7 +5,13 @@ import {attachMembershipQa,handleMembershipQa,OA_QA_PATH} from "./admin-worker/s
+ const origin="https://mmd-admin-console-3143-staging.malemodel-bkk.workers.dev";
+ const page="/internal/admin/kenji";
+ const headers={"Cache-Control":"private, no-store","Referrer-Policy":"no-referrer","X-Robots-Tag":"noindex, nofollow","X-Content-Type-Options":"nosniff","X-Kenji-QA":"a90041f5 SEND_LOCKED"};
++import { applyNight, readFixture } from "./admin-night.mjs";
+ export default {async fetch(req,env,ctx){
++  if (new URL(req.url).origin !== origin) return existing.fetch(req,env,ctx);
++  const fixture = await readFixture(req,env,qaActor);
++  return fixture ?? applyNight(req,await existing.fetch(req,env,ctx));
++}};
++const existing = {async fetch(req,env,ctx){
+  const u=new URL(req.url);
+  if(u.pathname!==page&&u.pathname!==OA_QA_PATH)return prior.fetch(req,env,ctx);
+  if(u.origin!==origin)return new Response(null,{status:421,headers});
+diff --git a/src/login3703.mjs b/src/login3703.mjs
+index c6bc176..ec1114d 100644
+--- a/src/login3703.mjs
++++ b/src/login3703.mjs
+@@ -668,3 +668,4 @@ export {
+   MmsPartnerAuthStore,
+   renderApprovedAdminLogin
+ };
++export { ADMIN_LOGIN_MMS_LOGO_DATA };

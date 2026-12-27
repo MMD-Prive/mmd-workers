@@ -87,7 +87,7 @@ test("Models search still delegates query to the Worker and ignores stale respon
 test("single-owner layer is task-oriented and hides multi-admin review UI by default", () => {
   assert.match(friendly, /singleOwnerV4/);
   assert.match(friendly, /root\.dataset\.uxFriendly = "2"/);
-  for (const copy of ["สอน Kenji", "ลองถาม", "Model", "Knowledge", "History / Advanced", "สรุปก่อนใช้จริง", "ใช้จริง"]) {
+  for (const copy of ["สอนคำตอบ", "ทดสอบ LINE OA", "คำตอบที่บันทึก", "เพิ่มเติม", "ค้นคำตอบเดิม", "สรุปก่อนใช้จริง", "ใช้จริง"]) {
     assert.match(friendly, new RegExp(copy.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   }
   assert.match(friendly, /\.kux-review-board\{display:none!important\}/);
@@ -161,7 +161,7 @@ test("Internal Kenji Model keeps owner-reviewed real-name identity separate from
 });
 
 test("friendly preview is discovery-only and never calls a generative reply endpoint", () => {
-  assert.match(friendly, /ลองถามก่อนสอนซ้ำ/);
+  assert.match(friendly, /ค้นคำตอบเดิม/);
   assert.match(friendly, /function score/);
   assert.match(friendly, /customer_answer/);
   assert.match(friendly, /API \+ "\/retrieve"/);

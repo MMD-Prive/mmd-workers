@@ -1,0 +1,241 @@
+(node:23) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///workspace/scratch/c08b7adfe689/mmd-r5-original-connection/model-console-page-worker/src/index.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /workspace/scratch/c08b7adfe689/mmd-r5-original-connection/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ both production hosts keep the pinned hash across staging changes and staging failure (61.698383ms)
+✔ explicit rollback serves the approved prior bytes without calling staging (11.566003ms)
+✔ unrecognized release fails closed without consulting staging or accepting query overrides (1.88391ms)
+✔ legacy redirect retains host, canonical path and session query (0.747033ms)
+✔ non-page methods and other paths remain guarded (0.685752ms)
+✔ the recovered deployed Console is pinned exactly and keeps same-origin session and guarded action contracts (366.590247ms)
+✔ enabling Fold never changes either pinned Console release or its HEAD response (8.700194ms)
+✔ Fold pages and assets remain absent unless the environment flag is exactly the string true (5.67177ms)
+✔ the enabled known Fold routes return the private shell for GET and headers only for HEAD (13.559456ms)
+✔ enabled assets fail closed without their binding while unknown paths and APIs remain unowned (3.13654ms)
+✔ the enabled Fold routes preserve the original method guard and legacy redirect (10.585304ms)
+(node:24) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///workspace/scratch/c08b7adfe689/mmd-r5-original-connection/model-console-page-worker/src/r5-fold-browser.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /workspace/scratch/c08b7adfe689/mmd-r5-original-connection/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ the browser uses the existing API-scoped cookie and renders the original r5 Public assets (42.325407ms)
+✔ SĪGIL presentation requires the current backend job lane and ignores URL theme choices (4.498923ms)
+✔ a selected authorized job keeps the existing Console action URL, profile, and earnings navigation (15.346133ms)
+✔ job details and model names cannot insert HTML or additional scripts (3.543415ms)
+✔ only the known no-job response becomes an empty dashboard: session_not_found (3.140413ms)
+✔ only the known no-job response becomes an empty dashboard: active_session_not_found (1.692166ms)
+✔ current-job failure is never disguised as no jobs: route_not_found (1.437077ms)
+✔ current-job failure is never disguised as no jobs: current_session_review_required (2.144189ms)
+✔ current-job failure is never disguised as no jobs: schema_not_ready (0.926335ms)
+✔ current-job failure is never disguised as no jobs: session_lookup_unavailable (1.229537ms)
+✔ current-job failure is never disguised as no jobs: unauthorized (0.942332ms)
+✔ current-job failure is never disguised as no jobs: forbidden (0.749547ms)
+✔ profile access denial stops before reading any job: model_session_expired (0.821888ms)
+✔ profile access denial stops before reading any job: model_session_invalid (0.449666ms)
+✔ profile access denial stops before reading any job: model_not_linked (0.816209ms)
+✔ profile access denial stops before reading any job: identity_review_required (0.470807ms)
+✔ a malformed successful profile cannot be used as proof of model identity (0.637502ms)
+✔ profile.jobs and QA private grants cannot replace the authoritative current job (1.129598ms)
+✔ unresolved current-job data remains neutral: missing lane (0.898335ms)
+✔ unresolved current-job data remains neutral: unknown lane (1.079846ms)
+✔ unresolved current-job data remains neutral: money lane conflict (0.782302ms)
+✔ unresolved current-job data remains neutral: invalid action contract (1.076883ms)
+✔ unresolved current-job data remains neutral: unverified money string (1.536673ms)
+✔ unresolved current-job data remains neutral: negative payout (0.525026ms)
+✔ a backend mismatch cannot expose a different job after selecting a session (1.012724ms)
+✔ duplicate or invalid session selectors and unregistered paths do not make API requests (0.843577ms)
+✔ network failure and non-JSON responses show unavailable without model data (0.893974ms)
+✔ mounting restores the approved styles and opening script after inserting the rendered page (228.693144ms)
+✔ a mounted no-job dashboard keeps working profile and earnings links without sample job or income (41.419401ms)
+✔ leaving while the API is pending clears the page and cannot remount an authenticated snapshot (14.153813ms)
+✔ trusted shell routes keep staged navigation and assets together while using the real same-origin APIs (41.159691ms)
+✔ a staged dashboard restarts only its staged opening script and sends expired sessions to its login entry (90.769255ms)
+✔ presentation path overrides cannot send resources or login to another origin (36.291553ms)
+✔ a staged empty Home keeps all r5 navigation and shared brand assets on the correct routes without granting a lane (90.952938ms)
+✔ an empty selected job is not silently converted into the Home screen (1.479435ms)
+✔ saved profile details survive no-job, Public and SĪGIL Home without a second profile or write (170.405505ms)
+✔ missing profile fields never become sample measurements or a completed profile (0.895622ms)
+(node:30) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///workspace/scratch/c08b7adfe689/mmd-r5-original-connection/model-console-page-worker/src/r5-original-api.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /workspace/scratch/c08b7adfe689/mmd-r5-original-connection/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ incomplete or mistyped canonical profiles never unlock PATCH (447.005753ms)
+✔ legitimate null numbers and empty fields survive the original unwrap unchanged and enable a save (24.56384ms)
+✔ profile errors and partial save responses revoke readiness until another complete read (89.604065ms)
+✔ identity changes clear writes and pending results before the original cache can receive them (154.219339ms)
+✔ clear also rejects a late profile body even when the transport ignores abort (40.634182ms)
+✔ a stale profile read cannot revoke readiness established by a newer complete read (37.116599ms)
+✔ current jobs preserve backend Public and SĪGIL fields and honor the selected session (52.40363ms)
+✔ missing or mixed lane, action, state and pay contracts never reach the original normalizer (55.88853ms)
+✔ only known JSON no-job 404s satisfy the original empty-state catch (81.649929ms)
+✔ Wish, media, settings and other existing payloads and methods retain original behavior (34.643673ms)
+✔ failed, pending or empty history and media reads cannot normalize into missing data or zero earnings (45.681809ms)
+✔ all requests stay canonical and same-origin with the API cookie and no cache or redirects (0.753929ms)
+✔ the 15-second deadline covers stalled response headers and body, without reopening profile writes (3.953003ms)
+(node:31) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///workspace/scratch/c08b7adfe689/mmd-r5-original-connection/model-console-page-worker/src/r5-original-routes.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /workspace/scratch/c08b7adfe689/mmd-r5-original-connection/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ original component logic is retained; only ten resource paths and the QA bootstrap are adapted (15.696253ms)
+✔ original page routes are exact and Stage activation leaves the existing default closed (26.812667ms)
+✔ deployment and Verify destinations cannot be chosen by world/identity/API query parameters (202.510861ms)
+▶ the actual original Home renders the backend Public and SĪGIL worlds without changing components
+  ✔ curated (428.566503ms)
+  ✔ sigil (378.00669ms)
+✔ the actual original Home renders the backend Public and SĪGIL worlds without changing components (808.052224ms)
+✔ the original no-job Home keeps saved identity and its compact empty state, without a fabricated hero (126.578278ms)
+✔ original profile receives saved fields before editing and account snapshots clear on pagehide (246.287384ms)
+✔ original Stage Jobs retains nonempty history, distinct earned/paid amounts and the authorized Console link (96.577754ms)
+✔ review-pending profile never mounts a blank editable original profile (75.078311ms)
+(node:32) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///workspace/scratch/c08b7adfe689/mmd-r5-original-connection/model-console-page-worker/src/r5-assets-manifest.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /workspace/scratch/c08b7adfe689/mmd-r5-original-connection/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ every pinned original asset matches the approved r5 file byte for byte (160.354329ms)
+✔ Fold shell has no identity data or API authority and only known paths match (14.788526ms)
+✔ asset service allows only pinned assets and verifies bytes before serving (28.265737ms)
+✔ stage CSS uses the same original file but resolves resources within the stage route (10.776398ms)
+✔ original React stylesheet retains every visual rule while its fonts and wall resolve inside Stage (15.15412ms)
+(node:33) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///workspace/scratch/c08b7adfe689/mmd-r5-original-connection/model-dashboard-presentation-worker/src/model-account-recovery.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /workspace/scratch/c08b7adfe689/mmd-r5-original-connection/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ reset ownership requires the explicit flag and exact supported origin and UI path (16.036496ms)
+✔ reset requires POST, same-origin intent and the explicit restart header (7.313445ms)
+✔ reset expires only four existing host/path cookies without reading identity or calling a backend (24.421619ms)
+✔ recovery is byte-identical when off and fails closed for unsupported destinations or explicit job templates (13.198049ms)
+✔ the exported helpers remain self-contained when serialized for the pinned live bundle (17.645382ms)
+✔ successful verification leaves recovery hidden and preserves the original exchange and Fold path (242.262948ms)
+✔ normal verification remains usable when a legacy VM consumer omits the optional recovery nodes (55.639546ms)
+✔ review and failed verification expose account recovery while preserving the existing fallback and support CTA (198.760811ms)
+✔ switch waits for raw exchange settlement after its UI timeout before reset, logout and fresh LINE login (112.829991ms)
+✔ failed, malformed and nonfinal reset responses never log out or start a new LINE login (372.279524ms)
+✔ reset deadline covers stalled headers and JSON while late success cannot restart LINE (90.209491ms)
+✔ missing account-switch SDK methods stop before reset or relogin (100.13259ms)
+✔ native LINE recovery only opens the fixed external chooser and preserves the active account (38.364341ms)
+✔ account chooser GET waits for an explicit click before SDK initialization or any identity/reset request (62.474364ms)
+(node:39) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///workspace/scratch/c08b7adfe689/mmd-r5-original-connection/model-dashboard-presentation-worker/src/index.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /workspace/scratch/c08b7adfe689/mmd-r5-original-connection/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ r5 account-page guard allows only the six retained views on approved HTTPS origins (27.423226ms)
+✔ account-page routing requires the exact feature flag and is independent of navigation cookies (0.766301ms)
+✔ account-page guard rejects other origins, methods, path shapes and non-account destinations (0.413572ms)
+✔ account-page guard permits one existing lowercase language value and rejects all extra query keys (2.80334ms)
+✔ account-page guard serializes without dependencies for the pinned live patch (6.529962ms)
+✔ enabled account pages serve only the existing public shell without a UI cookie or server data access (1696.161563ms)
+✔ disabled and explicit account-page contexts retain the previous MiniApp or callback flow (26.459437ms)
+(node:45) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///workspace/scratch/c08b7adfe689/mmd-r5-original-connection/model-dashboard-presentation-worker/src/index.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /workspace/scratch/c08b7adfe689/mmd-r5-original-connection/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ r5 destination is default-off and cannot be enabled by browser query or cookie (20.207472ms)
+✔ generic LINE entry consumes SDK and canonical exchange before same-host Fold navigation (28.371932ms)
+✔ missing identity and failed, review-only, or malformed exchanges never reach Fold (11.534808ms)
+✔ Fold review responses retain the safe identity hold instead of a generic connection error (3.638482ms)
+✔ Fold exchange deadline covers stalled headers and JSON and ignores a late successful response (8.491459ms)
+✔ flagged root handles primary and secondary LINE callbacks before the Webflow branch (147.371101ms)
+✔ dashboard reverify reaches Fold after verification for direct and nested callbacks despite old boot hints (73.270366ms)
+✔ external entry uses the existing MiniApp handoff for the selected environment, without trusting a session hint (2.772955ms)
+✔ explicit account choice opens Verify directly and ignores only remembered navigation intent (2.820136ms)
+✔ browser session reset is flag-gated and uses strict same-origin POST only (3.430347ms)
+✔ explicit destinations, work, applications, Wish, PWA and nested Partner routes retain current bootstrap bytes (27.38142ms)
+✔ Partner callback still uses its own SDK flow without a Model exchange (1.784145ms)
+✔ renderer routing option cannot override an explicit confirmed-job destination (2.600734ms)
+(node:87) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///workspace/scratch/c08b7adfe689/mmd-r5-original-connection/model-dashboard-presentation-worker/src/model-account-recovery.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /workspace/scratch/c08b7adfe689/mmd-r5-original-connection/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ pinned live build is deterministic and applies exactly fifteen replacements (6.539807ms)
+✔ all bytes outside the declared edits, including the deployed Fold wrapper, are retained (0.518522ms)
+✔ unknown, modified, truncated and already patched baselines fail closed (19.616838ms)
+✔ default-off bootstrap and protected explicit contexts match the deployed module exactly (89.617763ms)
+✔ actual patched login and dashboard reverify callbacks execute SDK and exchange before Fold, matching source (499.480623ms)
+✔ patched account chooser is source-identical, ignores only remembered jobs, and waits for a user action (48.359554ms)
+✔ patched reset responds only at the enabled exact root and matches source without calling a backend (18.30546ms)
+✔ flag-off Webflow response and Partner callback remain deployed behavior (31.137397ms)
+✔ enabled retained account pages reuse the pinned live shell with only a synthetic navigation hint as reference (1217.11371ms)
+✔ account-page default-off and explicit contexts remain byte-identical to the saved live flow (279.158081ms)
+✔ artifact writer preserves baseline and refuses conflicting or in-place output (52.023118ms)
+(node:96) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///workspace/scratch/c08b7adfe689/mmd-r5-original-connection/model-r5-staging-worker/src/index.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /workspace/scratch/c08b7adfe689/mmd-r5-original-connection/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ staging stays closed without its exact server-side flag and canonical origin (22.39115ms)
+✔ only the dedicated staging documents are served and no backend is called or session issued (273.768756ms)
+✔ production routes, APIs and mutations remain closed outside explicit same-origin account restart (8.80369ms)
+✔ Fold uses only staged assets and login while the verified browser retains canonical API authority (6.717354ms)
+✔ retained account pages stay gated by Stage configuration and cannot consume identity or job query overrides (11.712039ms)
+✔ stage assets are hash-checked and fail closed before unapproved or corrupt bytes reach the browser (75.144502ms)
+✔ Verify consumes the Published MY MODEL SDK and canonical exchange before its fixed stage destination (22.69695ms)
+✔ direct stage retains the shared recovery script with only fixed stage URLs and its external-login gate (14.104981ms)
+✔ explicit account chooser shows the same Verify without exchanging or clearing Model identity on GET (10.783284ms)
+✔ explicit staging restart expires the browser Model session and old job hints without touching unrelated sessions (25.589095ms)
+✔ staging refuses a changed template when either insertion anchor is absent or duplicated (4.218668ms)
+✔ logged-out external entry starts LINE login with the exact stage redirect and stops before reading a token (5.607771ms)
+▶ stage restart selects the existing primary SDK after MINIAPP concat without changing identity or job cookies
+  ✔ source primary with r5 disabled (47.425298ms)
+  ✔ preserved live primary module (45.261349ms)
+✔ stage restart selects the existing primary SDK after MINIAPP concat without changing identity or job cookies (159.510823ms)
+✔ LINE in-client entry never starts explicit external login (9.744664ms)
+✔ missing SDK identity or login methods fail safely without a token exchange (12.950245ms)
+✔ Verify never redirects after missing identity, rejected/review-only exchanges or unavailable services (42.113122ms)
+(node:121) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///workspace/scratch/c08b7adfe689/mmd-r5-original-connection/model-dashboard-presentation-worker/src/model-profile-readiness.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /workspace/scratch/c08b7adfe689/mmd-r5-original-connection/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ retained profile controls are disabled in initial HTML before JavaScript executes (301.497312ms)
+✔ the self-contained adapter serializes into a pinned bundle and refuses unmatched templates (10.490657ms)
+✔ full retained HTML hydrates saved values before allowing edits using only existing GETs (182.429346ms)
+✔ profile 401 keeps blank controls locked and prevents writes (84.929534ms)
+✔ profile 403 keeps blank controls locked and prevents writes (78.850987ms)
+✔ profile 503 keeps blank controls locked and prevents writes (60.399498ms)
+✔ malformed successful profile not-ok cannot enable a blank save (66.838766ms)
+✔ malformed successful profile missing-model cannot enable a blank save (65.211258ms)
+✔ malformed successful profile legacy-id cannot enable a blank save (80.172338ms)
+✔ malformed successful profile id-only cannot enable a blank save (48.727898ms)
+▶ a missing or invalid editable field cannot turn a partial 200 into a blank save
+  ✔ missing height_cm (71.226796ms)
+  ✔ missing weight_kg (66.874481ms)
+  ✔ missing languages (45.231088ms)
+  ✔ missing skills_summary (60.965935ms)
+  ✔ missing experience_summary (68.747657ms)
+  ✔ missing available_now (50.630826ms)
+  ✔ missing availability_status (45.144805ms)
+  ✔ invalid height_cm 0 (76.810591ms)
+  ✔ invalid weight_kg 1 (76.510212ms)
+  ✔ invalid weight_kg 2 (52.406022ms)
+  ✔ invalid languages 3 (54.601306ms)
+  ✔ invalid languages 4 (48.17025ms)
+  ✔ invalid languages 5 (49.659795ms)
+  ✔ invalid skills_summary 6 (56.959511ms)
+  ✔ invalid experience_summary 7 (52.76222ms)
+  ✔ invalid available_now 8 (77.623122ms)
+  ✔ invalid availability_status 9 (63.051824ms)
+✔ a missing or invalid editable field cannot turn a partial 200 into a blank save (1024.82015ms)
+✔ an explicitly empty saved profile is valid when every editable field is present (61.62622ms)
+✔ slow profile reads keep fields locked until saved values arrive (57.783052ms)
+✔ the 15 second deadline includes JSON reading and late completion cannot unlock the form (55.23159ms)
+✔ a valid edit keeps the original PATCH payload, and a failed reread preserves values but blocks another write (58.867267ms)
+(node:141) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///workspace/scratch/c08b7adfe689/mmd-r5-original-connection/model-r5-staging-worker/src/retained-account-pages.js is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /workspace/scratch/c08b7adfe689/mmd-r5-original-connection/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+✔ all six retained artifacts carry the pinned production receipt and their exact per-view hashes (4.100468ms)
+✔ retained templates reproduce the actual saved live factory before any staging rewrite (64.151629ms)
+✔ retained routes are six exact apex paths with one optional trailing slash and bounded language only (246.931179ms)
+✔ public-shell rendering reads no headers, cookies, body or backend (3.602437ms)
+✔ profile, jobs and earnings retain their correct views, stage navigation and unchanged API/assets/Console/Rules (656.176794ms)
+✔ retained API client performs credentialed reads only and preserves the authenticated no-job state (97.48881ms)
+✔ unauthenticated retained pages return to staging Verify, never the old Mini App root (63.037508ms)
+✔ 403 identity-review failures retain the existing hold and never start a new login (220.080891ms)
+✔ retained Jobs renders a backend-confirmed job and preserves Console navigation (130.426639ms)
+✔ retained History displays non-empty approved records and distinct earned and paid totals (118.197018ms)
+✔ retained History shows an unavailable state rather than zero earnings when its API fails (41.202907ms)
+ℹ tests 182
+ℹ suites 0
+ℹ pass 182
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 5949.738087

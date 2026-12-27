@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { inspectRecoveryEvidence } from "../src/member-email-recovery.js";
+import { inspectRecoveryEvidence, resumeStatusRecovery } from "../src/member-email-recovery.js";
 
 const LINE_ID = `U${"a".repeat(32)}`;
 
@@ -230,4 +230,37 @@ test("a claimed old account with no exact evidence is review_required, never aut
   assert.equal(result.match_type, "not_found");
   assert.deepEqual(result.candidateMemberIds, []);
   assert.deepEqual(result.candidateClientIds, []);
+});
+
+test("an exact email cannot override another LINE owner on either linked record", async () => {
+  for (const [table, field] of [["Members", "line_id"], ["Clients", "line_user_id"]]) {
+    const env = envWith({ [table]: [{ id:"recFixtureABC1234", fields:{ [field]:"U"+"b".repeat(32) } }] });
+    const result = await inspectRecoveryEvidence(env, { lineUserId:LINE_ID, email:"prior@example.com" });
+    assert.equal(result.state, "review_required");
+    assert.equal(result.lineConflict, true);
+    assert.equal(result.confidence, 0);
+    assert.equal(result.match_type, "ambiguous");
+  }
+});
+
+test("Status22 never discloses another receipt or offers a duplicate form on inconclusive reads", async () => {
+  const request = new Request("https://mmdbkk.com/member/api/liff/start", { headers: { "x-mmd-status-view": "status22" } });
+  const session = { line_user_id: LINE_ID, liff_intent: "status", member_exists: false };
+  const data = { member_resolved: false, recovery_binding: "fixture", screen:{ actions:[{id:"recovery_evidence"}] } };
+  const fields = { line_user_id: LINE_ID, merge_request_id: "IMR-"+"1".repeat(20), source_path: "/member/api/liff/recovery", status:"pending_verification" };
+  const run = records => resumeStatusRecovery(request, envWith({"MMD — Identity Merge Requests":records}), session, data);
+  assert.equal(await run([]), data);
+  for (const records of [[{fields},{fields}], [{fields:{...fields,line_user_id:"U"+"b".repeat(32)}}], [{fields:{...fields,merge_request_id:"invalid"}}], [{}]]) {
+    const out = await run(records);
+    assert.deepEqual(out.identity_recovery, {state:"unavailable"});
+    assert.equal(out.recovery_binding, undefined);
+    assert.deepEqual(out.screen.actions, []);
+    assert.doesNotMatch(JSON.stringify(out), /IMR-/);
+  }
+  for (const status of ["pending_verification", "email_verified", "review_required", "approved", "applied"]) {
+    const out = await run([{fields:{...fields,status}}]);
+    assert.deepEqual(out.identity_recovery, {state:"review_required",merge_request_id:fields.merge_request_id});
+    assert.equal(out.member_resolved, false);
+    assert.ok(!JSON.stringify(out).includes(LINE_ID));
+  }
 });

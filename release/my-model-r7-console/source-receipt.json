@@ -1,0 +1,896 @@
+{
+  "schema_version": 1,
+  "file": "worker/candidate.html.txt",
+  "bytes": 190338,
+  "sha256": "8dc2cfebee4df5941a5500b75f6fc942892d46d9589facdc4dadf41f284ab1c9",
+  "production_console": {
+    "file": "model-console-page-worker/src/artifacts/candidate.html",
+    "bytes": 376276,
+    "sha256": "e7fb0ace722b8b4215617bbfc7fdc3a4523a81aa85976b90de6882c30356f493"
+  },
+  "source_lock": {
+    "file": "qa/lock.json",
+    "bytes": 6536,
+    "sha256": "9026b7bbad2c8589a2f53f6b73ca325a29dcc26a7dff883ac209a3b9b28d9773"
+  },
+  "labels": {
+    "source": "worker/dashboard-assets/console-r4.js",
+    "file": "r5/worker/assets/r5-console-labels.js",
+    "bytes": 2084,
+    "sha256": "6101012fee68e58ce0e8efb7a7ec68d51b537f27ac46281a8d726a55c7fbe684"
+  },
+  "css": {
+    "source": "worker/dashboard-assets/console-r4.css",
+    "file": "r5/worker/assets/r5-console.css",
+    "bytes": 9990,
+    "sha256": "c436c118ac0764a87718d69d63e8c548586f0b269d775cdba00986420c250908"
+  },
+  "controller_tail": {
+    "script_index": 12,
+    "starts_with": "function T(){",
+    "bytes": 23085,
+    "sha256": "8d38b7b8f37a47907aa74a57f9f8137aea0c7022134f9f7a24c777d983a9b8a2",
+    "identical_to_pinned_production": true
+  },
+  "task": "Import exact completed r5 Console source for R7 presentation continuity; no HTML runtime edits",
+  "import_base_commit": "7cc51b7b48fa91107627ed5d328e6106cf88492b",
+  "archive": {
+    "file": "MY-MODEL-Login-r5-Fold.zip",
+    "bytes": 23388999,
+    "sha256": "a1e08922268b723d54b5d70627819174843a836bf10af219f4e73c12ba0c7d0c",
+    "extracted_entries_rechecked": [
+      "worker/candidate.html.txt",
+      "worker/dashboard-assets/console-r4.js",
+      "worker/dashboard-assets/console-r4.css",
+      "qa/lock.json",
+      "worker/dashboard-assets/fold-ui.css"
+    ]
+  },
+  "source_context": {
+    "title": "MY MODEL · LV MAX COMPLETE · TarT r5 FINAL",
+    "current": "r5",
+    "scope": "local mock",
+    "hold": true,
+    "MODEL_API": false,
+    "deployed": false,
+    "note": "The supplied archive demonstrates source provenance; its local mock status is not live LINE or production acceptance."
+  },
+  "artifact": {
+    "file": "model-console-page-worker/src/artifacts/r5-console-original.js",
+    "html_export": "R5_CONSOLE_ORIGINAL_HTML",
+    "metadata_export": "R5_CONSOLE_SOURCE_RECEIPT",
+    "encoding": "UTF-8 HTML preserved as an ES-module string constant; no substitutions in the decoded HTML",
+    "module_bytes": 197571,
+    "module_sha256": "1ebc00959bb40c346c0f1a24f3a9b04d3f518303dfe4c408fb23cc508aff415d"
+  },
+  "script_comparison": {
+    "baseline_count": 37,
+    "original_count": 38,
+    "baseline_script_bodies_identical_at_same_index": 36,
+    "changed_baseline_script_indexes": [
+      12
+    ],
+    "added_script_indexes": [
+      37
+    ],
+    "note": "Script indexes are zero-based. External-script empty bodies also have a body hash; src identifies their resource. This byte comparison is not functional validation.",
+    "baseline": [
+      {
+        "index": 0,
+        "id": null,
+        "src": "https://ajax.googleapis.com/ajax/libs/webfont/1.6.26/webfont.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 1,
+        "id": null,
+        "src": null,
+        "body_bytes": 225,
+        "body_sha256": "2e2e7245ab5a0d91cb8afa59d769c5340b39f7f5a3c244bed8f99e34286581c1"
+      },
+      {
+        "index": 2,
+        "id": null,
+        "src": null,
+        "body_bytes": 181,
+        "body_sha256": "9a37601d1f5a5f2fba3b000694d4bf5e035c606d5485dd94e2997cbe2efe5c26"
+      },
+      {
+        "index": 3,
+        "id": "mmd-logo-world",
+        "src": null,
+        "body_bytes": 252,
+        "body_sha256": "ffe7f7852fe474ade1b21f1de1457187b67eb2a2b4b5cff5845647ef606114dd"
+      },
+      {
+        "index": 4,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6ab93a047184852676710a56%2Fmmdglobalworldv5-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 5,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6aa7a6b6b0c8d254419a7fcf%2Fdoublemomentlogofix-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 6,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6aa7a927b0c8d254419ae3fc%2Fdoublemomentlogosmall-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 7,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6aa7e3ecef99c6a0d85ca315%2Finternalpaymentopsv22loader-2.2.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 8,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6af1a228652981b67a097b60%2Fmmdposthoginternalguard20261109-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 9,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6ab89a94a1179fb021b6baa1%2Fmmdinternalreadablev1-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 10,
+        "id": "smcv3-payout-only-js",
+        "src": null,
+        "body_bytes": 14005,
+        "body_sha256": "6e121d75c1ee342b93c39d929356551f530827a33d28dbe913cbd4f6e0fbbe09"
+      },
+      {
+        "index": 11,
+        "id": null,
+        "src": null,
+        "body_bytes": 6045,
+        "body_sha256": "b4017c662b8f89af464d1ecfe21ee775850c8b85b2548d0e69c9a6600210a94f"
+      },
+      {
+        "index": 12,
+        "id": null,
+        "src": null,
+        "body_bytes": 238482,
+        "body_sha256": "d0bc7a4c21c03f7618b2a9e00544fb054a7f9d19c0dcacd0cc960cb0477f4386"
+      },
+      {
+        "index": 13,
+        "id": null,
+        "src": null,
+        "body_bytes": 2217,
+        "body_sha256": "879bab31b19de038be23836928d009f7286787de00e4084fc0ab2a56ecf4255c"
+      },
+      {
+        "index": 14,
+        "id": "my-model-lv15-install",
+        "src": null,
+        "body_bytes": 7450,
+        "body_sha256": "286f38dd67709f16b7515f9cc44f4ec7ea299b779e9f6dbe3219e1c436b9603f"
+      },
+      {
+        "index": 15,
+        "id": null,
+        "src": "https://d3e54v103j8qbb.cloudfront.net/js/jquery-3.5.1.min.dc5e7f18c8.js?site=68f879d546d2f4e2ab186e90",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 16,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/js/webflow.schunk.36b8fb49256177c8.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 17,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/js/webflow.schunk.3dbd1650ab8b663b.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 18,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/js/webflow.929e2b59.a0171d2a0b1d153c.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 19,
+        "id": null,
+        "src": "https://cdn.jsdelivr.net/gh/MMD-Prive/mmd-i18n@887c1346fa27c74798f06b5beff4f1401540a091/dist/webflow-i18n/global-loader.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 20,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6af1a229590e6bc5659a7fd8%2Fmmdposthogroutesinternalguard20261109-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 21,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6af1a229254ff4ff113a0763%2Fmmdposthogapiinternalguard20261109-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 22,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6afe8d40955073727f50bda2%2Fmymmdmembergateway20261119-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 23,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6afe8d407a6e801116be6278%2Fmymmdmemberapp20261119-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 24,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6afe8d417875249380e605c1%2Fmymmdmemberhero20261119-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 25,
+        "id": "mmd-model-console-rules-links-v1",
+        "src": null,
+        "body_bytes": 855,
+        "body_sha256": "b07fd3dce4014080e220cff8eca6e5694605169343ebd3abf2f2186e52ad3386"
+      },
+      {
+        "index": 26,
+        "id": "my-model-page-name",
+        "src": null,
+        "body_bytes": 214,
+        "body_sha256": "37e7417354e7c952ecb06b4c683501ee86a53694f32749f64a44ff375c85670a"
+      },
+      {
+        "index": 27,
+        "id": null,
+        "src": "https://smartarget.online/loader-webflow.js?type=int&amp;u=b80c6a988ddbb42f8f8b9d2fb233846d785ab0ce&amp;source=webflow_telegram",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 28,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6a9a60d8aec825ea8d5ac4fe%2Fcarebackv22proofguard-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 29,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6a9ab9863c6dc3c0746d88ff%2Fmmdmodelhomev3-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 30,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6a9ab9d4927016e6008e5152%2Fmmdmodelselfservicetabsv2-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 31,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6a9b28364d71ee689df97325%2Fmmsgpsvisibility-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 32,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6aa7d40584cc8049ba424fa9%2Fkenjiownerclarityv4-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 33,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6aa929a33a098e0a4eaa2517%2Fmmdpagepatchesloaderv422-4.2.2.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 34,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6ab8a87548ded8acd14b52b2%2Fmmd_internal_type_and_gold_v2-2.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 35,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6af01ba0bc81729e8dbcc161%2Fmmdmemberheaderreleasev1-1.0.2.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 36,
+        "id": null,
+        "src": "https://cdn.jsdelivr.net/gh/MMD-Prive/mmd-workers@af0f2a5c97fe8139e5095708cea8771a2ce60acd/webflow/sigil/confirm/model-confirm-flow-web-v3.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    ],
+    "original": [
+      {
+        "index": 0,
+        "id": null,
+        "src": "https://ajax.googleapis.com/ajax/libs/webfont/1.6.26/webfont.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 1,
+        "id": null,
+        "src": null,
+        "body_bytes": 225,
+        "body_sha256": "2e2e7245ab5a0d91cb8afa59d769c5340b39f7f5a3c244bed8f99e34286581c1"
+      },
+      {
+        "index": 2,
+        "id": null,
+        "src": null,
+        "body_bytes": 181,
+        "body_sha256": "9a37601d1f5a5f2fba3b000694d4bf5e035c606d5485dd94e2997cbe2efe5c26"
+      },
+      {
+        "index": 3,
+        "id": "mmd-logo-world",
+        "src": null,
+        "body_bytes": 252,
+        "body_sha256": "ffe7f7852fe474ade1b21f1de1457187b67eb2a2b4b5cff5845647ef606114dd"
+      },
+      {
+        "index": 4,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6ab93a047184852676710a56%2Fmmdglobalworldv5-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 5,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6aa7a6b6b0c8d254419a7fcf%2Fdoublemomentlogofix-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 6,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6aa7a927b0c8d254419ae3fc%2Fdoublemomentlogosmall-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 7,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6aa7e3ecef99c6a0d85ca315%2Finternalpaymentopsv22loader-2.2.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 8,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6af1a228652981b67a097b60%2Fmmdposthoginternalguard20261109-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 9,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6ab89a94a1179fb021b6baa1%2Fmmdinternalreadablev1-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 10,
+        "id": "smcv3-payout-only-js",
+        "src": null,
+        "body_bytes": 14005,
+        "body_sha256": "6e121d75c1ee342b93c39d929356551f530827a33d28dbe913cbd4f6e0fbbe09"
+      },
+      {
+        "index": 11,
+        "id": null,
+        "src": null,
+        "body_bytes": 6045,
+        "body_sha256": "b4017c662b8f89af464d1ecfe21ee775850c8b85b2548d0e69c9a6600210a94f"
+      },
+      {
+        "index": 12,
+        "id": null,
+        "src": null,
+        "body_bytes": 52372,
+        "body_sha256": "9a86555beac5258e91f30daeeb8241849c714c649b3058cf60638b69f5266363"
+      },
+      {
+        "index": 13,
+        "id": null,
+        "src": null,
+        "body_bytes": 2217,
+        "body_sha256": "879bab31b19de038be23836928d009f7286787de00e4084fc0ab2a56ecf4255c"
+      },
+      {
+        "index": 14,
+        "id": "my-model-lv15-install",
+        "src": null,
+        "body_bytes": 7450,
+        "body_sha256": "286f38dd67709f16b7515f9cc44f4ec7ea299b779e9f6dbe3219e1c436b9603f"
+      },
+      {
+        "index": 15,
+        "id": null,
+        "src": "https://d3e54v103j8qbb.cloudfront.net/js/jquery-3.5.1.min.dc5e7f18c8.js?site=68f879d546d2f4e2ab186e90",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 16,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/js/webflow.schunk.36b8fb49256177c8.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 17,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/js/webflow.schunk.3dbd1650ab8b663b.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 18,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90/js/webflow.929e2b59.a0171d2a0b1d153c.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 19,
+        "id": null,
+        "src": "https://cdn.jsdelivr.net/gh/MMD-Prive/mmd-i18n@887c1346fa27c74798f06b5beff4f1401540a091/dist/webflow-i18n/global-loader.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 20,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6af1a229590e6bc5659a7fd8%2Fmmdposthogroutesinternalguard20261109-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 21,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6af1a229254ff4ff113a0763%2Fmmdposthogapiinternalguard20261109-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 22,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6afe8d40955073727f50bda2%2Fmymmdmembergateway20261119-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 23,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6afe8d407a6e801116be6278%2Fmymmdmemberapp20261119-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 24,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6afe8d417875249380e605c1%2Fmymmdmemberhero20261119-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 25,
+        "id": "mmd-model-console-rules-links-v1",
+        "src": null,
+        "body_bytes": 855,
+        "body_sha256": "b07fd3dce4014080e220cff8eca6e5694605169343ebd3abf2f2186e52ad3386"
+      },
+      {
+        "index": 26,
+        "id": "my-model-page-name",
+        "src": null,
+        "body_bytes": 214,
+        "body_sha256": "37e7417354e7c952ecb06b4c683501ee86a53694f32749f64a44ff375c85670a"
+      },
+      {
+        "index": 27,
+        "id": null,
+        "src": "https://smartarget.online/loader-webflow.js?type=int&amp;u=b80c6a988ddbb42f8f8b9d2fb233846d785ab0ce&amp;source=webflow_telegram",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 28,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6a9a60d8aec825ea8d5ac4fe%2Fcarebackv22proofguard-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 29,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6a9ab9863c6dc3c0746d88ff%2Fmmdmodelhomev3-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 30,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6a9ab9d4927016e6008e5152%2Fmmdmodelselfservicetabsv2-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 31,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6a9b28364d71ee689df97325%2Fmmsgpsvisibility-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 32,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6aa7d40584cc8049ba424fa9%2Fkenjiownerclarityv4-1.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 33,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6aa929a33a098e0a4eaa2517%2Fmmdpagepatchesloaderv422-4.2.2.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 34,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6ab8a87548ded8acd14b52b2%2Fmmd_internal_type_and_gold_v2-2.0.0.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 35,
+        "id": null,
+        "src": "https://cdn.prod.website-files.com/68f879d546d2f4e2ab186e90%2F689e5ba67671442434f3ca35%2F6af01ba0bc81729e8dbcc161%2Fmmdmemberheaderreleasev1-1.0.2.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 36,
+        "id": null,
+        "src": "https://cdn.jsdelivr.net/gh/MMD-Prive/mmd-workers@af0f2a5c97fe8139e5095708cea8771a2ce60acd/webflow/sigil/confirm/model-confirm-flow-web-v3.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "index": 37,
+        "id": null,
+        "src": "/sigil/model/dashboard-assets/console-r4.js",
+        "body_bytes": 0,
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    ]
+  },
+  "style_comparison": {
+    "baseline_count": 15,
+    "original_count": 15,
+    "all_inline_style_bodies_identical_at_same_index": true,
+    "baseline": [
+      {
+        "index": 0,
+        "id": null,
+        "src": null,
+        "body_bytes": 19473,
+        "body_sha256": "273c0a49ff22783fb6b27570d077629491f6d8cc5444facb71ade087484e06a3"
+      },
+      {
+        "index": 1,
+        "id": "mmd-final-logo-canon-static-20260826",
+        "src": null,
+        "body_bytes": 4510,
+        "body_sha256": "8c46a7e4dafd6d37a92685c1826105ec6efdc58c339cdad4a348e0e5152d26a1"
+      },
+      {
+        "index": 2,
+        "id": "mmd-header-logo-scale-20260826",
+        "src": null,
+        "body_bytes": 4808,
+        "body_sha256": "c79d50997e95456e2af367864ce1440b0f714a98b7bcc392115e726f7725eab5"
+      },
+      {
+        "index": 3,
+        "id": "mmd-footer-logo-scale-20260827",
+        "src": null,
+        "body_bytes": 973,
+        "body_sha256": "340bf6a76362bec94d9b5ffdc1c00e933133a4938112c8c65781c6d1cd4325c0"
+      },
+      {
+        "index": 4,
+        "id": "mmd-global-type-contrast-20260827",
+        "src": null,
+        "body_bytes": 1059,
+        "body_sha256": "d77c6f70895fe73d56b8cab9ecd41486ee92ef13910cf73bb21c7f5d5a9c0f8c"
+      },
+      {
+        "index": 5,
+        "id": null,
+        "src": null,
+        "body_bytes": 10391,
+        "body_sha256": "d46c3646187a6c2f12c726c95cb970bb91fc922b3290359a596ae2b12022500e"
+      },
+      {
+        "index": 6,
+        "id": "model-console-midnight-bangkok-bg",
+        "src": null,
+        "body_bytes": 666,
+        "body_sha256": "4f222e7b91da0ea6cc5aff219bbabf7b5e1dbda9a3276767cb8e58e641b92f52"
+      },
+      {
+        "index": 7,
+        "id": "my-model-console-refresh-20261016",
+        "src": null,
+        "body_bytes": 2394,
+        "body_sha256": "c9c921c0bc45dad30c56b5269384c4e2b9222fe5c2f15c8d2d5eb84b0ce724cd"
+      },
+      {
+        "index": 8,
+        "id": "mmd-console-guided-design",
+        "src": null,
+        "body_bytes": 1081,
+        "body_sha256": "d900f813bde6f0955acde8c900ea636f205346b3c6e206c94deffb0e5fb81166"
+      },
+      {
+        "index": 9,
+        "id": "mmd-model-console-action-contrast-20261019",
+        "src": null,
+        "body_bytes": 104,
+        "body_sha256": "5161136d60a9cfb25065139e0934c817211112debaa58f6aa2a9c036be18288c"
+      },
+      {
+        "index": 10,
+        "id": null,
+        "src": null,
+        "body_bytes": 6215,
+        "body_sha256": "87dd4c1aa9498d82785b5035715bea8c839eb5a176ec0fb99dcc20cb5e1794ec"
+      },
+      {
+        "index": 11,
+        "id": "smcv3-payout-only-css",
+        "src": null,
+        "body_bytes": 3777,
+        "body_sha256": "aa85704314b7d20913642cb1a58a23f753e75b1822432bb4c81fb885d22c275a"
+      },
+      {
+        "index": 12,
+        "id": null,
+        "src": null,
+        "body_bytes": 267,
+        "body_sha256": "c2874166761406e5d987f7375b4b3311c47f6d27e59040ce64a38b61a880cdc4"
+      },
+      {
+        "index": 13,
+        "id": null,
+        "src": null,
+        "body_bytes": 7405,
+        "body_sha256": "b6544ba8e576d160801f31651a3e2a3594fb64f985b3cef53c81a354e435ae78"
+      },
+      {
+        "index": 14,
+        "id": "my-model-lv15-presentation",
+        "src": null,
+        "body_bytes": 26465,
+        "body_sha256": "59c41257b351ad2c20c48707aa8358f74b7673a318db0b6047fee0b0f2ca8038"
+      }
+    ],
+    "original": [
+      {
+        "index": 0,
+        "id": null,
+        "src": null,
+        "body_bytes": 19473,
+        "body_sha256": "273c0a49ff22783fb6b27570d077629491f6d8cc5444facb71ade087484e06a3"
+      },
+      {
+        "index": 1,
+        "id": "mmd-final-logo-canon-static-20260826",
+        "src": null,
+        "body_bytes": 4510,
+        "body_sha256": "8c46a7e4dafd6d37a92685c1826105ec6efdc58c339cdad4a348e0e5152d26a1"
+      },
+      {
+        "index": 2,
+        "id": "mmd-header-logo-scale-20260826",
+        "src": null,
+        "body_bytes": 4808,
+        "body_sha256": "c79d50997e95456e2af367864ce1440b0f714a98b7bcc392115e726f7725eab5"
+      },
+      {
+        "index": 3,
+        "id": "mmd-footer-logo-scale-20260827",
+        "src": null,
+        "body_bytes": 973,
+        "body_sha256": "340bf6a76362bec94d9b5ffdc1c00e933133a4938112c8c65781c6d1cd4325c0"
+      },
+      {
+        "index": 4,
+        "id": "mmd-global-type-contrast-20260827",
+        "src": null,
+        "body_bytes": 1059,
+        "body_sha256": "d77c6f70895fe73d56b8cab9ecd41486ee92ef13910cf73bb21c7f5d5a9c0f8c"
+      },
+      {
+        "index": 5,
+        "id": null,
+        "src": null,
+        "body_bytes": 10391,
+        "body_sha256": "d46c3646187a6c2f12c726c95cb970bb91fc922b3290359a596ae2b12022500e"
+      },
+      {
+        "index": 6,
+        "id": "model-console-midnight-bangkok-bg",
+        "src": null,
+        "body_bytes": 666,
+        "body_sha256": "4f222e7b91da0ea6cc5aff219bbabf7b5e1dbda9a3276767cb8e58e641b92f52"
+      },
+      {
+        "index": 7,
+        "id": "my-model-console-refresh-20261016",
+        "src": null,
+        "body_bytes": 2394,
+        "body_sha256": "c9c921c0bc45dad30c56b5269384c4e2b9222fe5c2f15c8d2d5eb84b0ce724cd"
+      },
+      {
+        "index": 8,
+        "id": "mmd-console-guided-design",
+        "src": null,
+        "body_bytes": 1081,
+        "body_sha256": "d900f813bde6f0955acde8c900ea636f205346b3c6e206c94deffb0e5fb81166"
+      },
+      {
+        "index": 9,
+        "id": "mmd-model-console-action-contrast-20261019",
+        "src": null,
+        "body_bytes": 104,
+        "body_sha256": "5161136d60a9cfb25065139e0934c817211112debaa58f6aa2a9c036be18288c"
+      },
+      {
+        "index": 10,
+        "id": null,
+        "src": null,
+        "body_bytes": 6215,
+        "body_sha256": "87dd4c1aa9498d82785b5035715bea8c839eb5a176ec0fb99dcc20cb5e1794ec"
+      },
+      {
+        "index": 11,
+        "id": "smcv3-payout-only-css",
+        "src": null,
+        "body_bytes": 3777,
+        "body_sha256": "aa85704314b7d20913642cb1a58a23f753e75b1822432bb4c81fb885d22c275a"
+      },
+      {
+        "index": 12,
+        "id": null,
+        "src": null,
+        "body_bytes": 267,
+        "body_sha256": "c2874166761406e5d987f7375b4b3311c47f6d27e59040ce64a38b61a880cdc4"
+      },
+      {
+        "index": 13,
+        "id": null,
+        "src": null,
+        "body_bytes": 7405,
+        "body_sha256": "b6544ba8e576d160801f31651a3e2a3594fb64f985b3cef53c81a354e435ae78"
+      },
+      {
+        "index": 14,
+        "id": "my-model-lv15-presentation",
+        "src": null,
+        "body_bytes": 26465,
+        "body_sha256": "59c41257b351ad2c20c48707aa8358f74b7673a318db0b6047fee0b0f2ca8038"
+      }
+    ]
+  },
+  "original_tail": {
+    "utf8": "<link rel=\"stylesheet\" href=\"/sigil/model/dashboard-assets/console-r4.css\"><script src=\"/sigil/model/dashboard-assets/console-r4.js\" defer></script></body></html>",
+    "bytes": 162,
+    "sha256": "d9989940c61a0b7b48934fa5c1cd606c49b112c79b3f17586491f457086bd9b8",
+    "note": "Exact final markup excluding the optional file-terminal newline. CSS is the same bytes as R7 r5-console.css; console-r4.js is retained as r5-console-labels.js. The importer does not rebase these URLs."
+  },
+  "preserved_runtime": {
+    "root": "#sigil-model-console-v3[data-smc]",
+    "read_endpoint": "/v1/model/session/current",
+    "action_endpoint": "/v1/model/session/action",
+    "payout_and_extension_script_index": 10,
+    "decline_script_index": 11,
+    "core_script_index": 12,
+    "notes": [
+      "Full loading, empty, error and work shell and forms are retained.",
+      "The existing controller tail from function T() through the script end is identical to the pinned production source.",
+      "No QA authentication worker, mock service, synthetic identity or action adapter is imported.",
+      "The source CSS intentionally targets the existing Console/LV15 DOM when data-fold-side is present."
+    ]
+  },
+  "limitations": [
+    "With no current session, clearTartCurrentJob() removes data-fold-side. Importing this HTML alone does not ensure the original empty Console stops showing the LV15 shell.",
+    "Skin selection is presentation only and must not grant Public or SĪGIL permissions or create session/payout data.",
+    "This import does not adapt staging paths, change routes, run operational actions or establish real-account acceptance."
+  ],
+  "verification": {
+    "archive_entries_exact": true,
+    "source_lock_matches_html_and_production": true,
+    "decoded_utf8_roundtrip_exact": true,
+    "r7_css_already_exact_and_unchanged": true,
+    "labels_source_exact": true,
+    "runtime_edits": 0,
+    "functional_tests_run": false,
+    "build_manifest_changed": false,
+    "commit_push_deploy_performed": false,
+    "serialized_module_syntax": "passed",
+    "labels_script_syntax": "passed",
+    "module_import_decoded_html_exact": true,
+    "module_import_labels_exact": true,
+    "receipt_json_valid": true,
+    "console_fold_css_source_exact": true,
+    "console_fold_css_dependencies_available": true,
+    "existing_r7_assets_unchanged_during_copy": true
+  },
+  "console_fold_css": {
+    "source": "worker/dashboard-assets/fold-ui.css",
+    "file": "r5/worker/assets/r5-console-fold.css",
+    "bytes": 8824,
+    "sha256": "9a80aac0881f9b8d9049bd69af857e18e240a1579fc1ba5958fc4928903217a3",
+    "archive_entry_exact": true,
+    "dependencies": [
+      {
+        "original_url": "/sigil/model/dashboard-assets/fold-brand-public.webp",
+        "file": "r5/worker/assets/fold-brand-public.webp",
+        "bytes": 6803,
+        "sha256": "e795d2e7b8ee5ccc071bd1ad32aed08ddde3c00e000d4c0188d5a91acc0dcfa5",
+        "available": true
+      },
+      {
+        "original_url": "/sigil/model/dashboard-assets/fold-brand-sigil.webp",
+        "file": "r5/worker/assets/fold-brand-sigil.webp",
+        "bytes": 56486,
+        "sha256": "3ce6639f37a2c233921230ec0e9d1310d2a91df147229b8f20d743a6cf11402a",
+        "available": true
+      }
+    ],
+    "imports": [],
+    "missing_dependencies": [],
+    "note": "Original Console fold-ui.css has different bytes from the locked R7 fold-ui.css, so it is retained under a separate asset name. Original absolute asset URLs require the existing presentation asset-prefix rebasing at serving time; the source CSS is unchanged."
+  }
+}

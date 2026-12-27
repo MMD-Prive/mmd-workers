@@ -1,3 +1,4 @@
+import { readModelSources } from './src/create-job-drive-discovery.js';
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -90,7 +91,7 @@ function recordFrom(url) {
   return decodeURIComponent(parts[3] || "");
 }
 
-function makeFetch({ lineUserId = "U-line-001", existingJob = false } = {}) {
+function makeFetch({ lineUserId = "U-line-001", existingJob = false, existingJobNote = "", sessionFields = {}, sessionPatchFails = false } = {}) {
   const calls = [];
   const fetch = async (input, init = {}) => {
     const url = urlString(input);
@@ -117,15 +118,16 @@ function makeFetch({ lineUserId = "U-line-001", existingJob = false } = {}) {
     }
 
     if (method === "GET" && table === ENV.AIRTABLE_TABLE_SESSIONS) {
-      return json({ records: [{ id: SESSION_RECORD_ID, fields: { session_id: "sess_001", job_id: "" } }] });
+      return json({ records: [{ id: SESSION_RECORD_ID, fields: { session_id: "sess_001", job_id: "", ...sessionFields } }] });
     }
     if (method === "PATCH" && table === ENV.AIRTABLE_TABLE_SESSIONS && recordId === SESSION_RECORD_ID) {
+      if (sessionPatchFails) return json({ error: "fixture_write_failed" }, 503);
       return json({ id: SESSION_RECORD_ID, fields: init.body ? JSON.parse(init.body).fields : {} });
     }
 
     if (method === "GET" && table === ENV.AIRTABLE_TABLE_JOBS) {
       if (existingJob) {
-        return json({ records: [{ id: JOB_RECORD_ID, fields: { session_id: "sess_001", job_id: "JOB-EXISTING" } }] });
+        return json({ records: [{ id: JOB_RECORD_ID, fields: { session_id: "sess_001", job_id: "JOB-EXISTING", "Internal Notes": existingJobNote } }] });
       }
       return json({ records: [] });
     }
@@ -145,6 +147,34 @@ test("recognizes only POST /v1/admin/job/create", () => {
   assert.equal(isCanonicalLinkedJobCreate("/v1/admin/job/create", "POST"), true);
   assert.equal(isCanonicalLinkedJobCreate("/v1/admin/job/create", "GET"), false);
   assert.equal(isCanonicalLinkedJobCreate("/v1/admin/job/draft", "POST"), false);
+});
+
+test("explicit Partner selection persists canonical Partner+Model linkage for the Dashboard",async()=>{
+  const original=globalThis.fetch, mock=makeFetch();const partnerId="recjegeHuesDmm7QP";
+  globalThis.fetch=async(input,init={})=>{
+    const url=urlString(input);
+    if(tableFrom(url)==="tblrmSsCZxJSCQR9n") return json({records:[{id:"recREFERRAL000001",fields:{Model:[MODEL_ID],Partner:[partnerId],"Ownership Status":"verified"}}]});
+    if(tableFrom(url)==="tbl1ksDlsTiiGEHWe") return json({id:partnerId,fields:{fldXb55aiAjNPOUWc:"partner_kendo",fldpJWfASq7PfkMgC:"Kendo",fldajmg66pf2ifGPu:"Active",fldwRzdtIoPbHKr7n:"recognized"}});
+    if(tableFrom(url)===ENV.AIRTABLE_TABLE_SESSIONS && recordFrom(url)===SESSION_RECORD_ID && (init.method || "GET")==="GET") return json({id:SESSION_RECORD_ID,fields:{}});
+    return mock.fetch(input,init);
+  };
+  try {
+    const body=linkedBody({model_source_choice:"partner",partner_attribution:{partner_record_id:partnerId,partner_name:"spoof",partner_type:"bridge"}});
+    body.partner_attribution.source_revision = (await readModelSources(ENV, MODEL_ID)).items[0].source_revision;
+    let capture=0;
+    const env={...ENV,PARTNERS_WORKER:{fetch:async()=>{capture++;return json({ok:true,partner_managed:true});}}};
+    const response=await handleCanonicalLinkedJobCreate(request(body),env,{}, {fetch:async req=>{const posted=await req.json();assert.equal(posted.partner_attribution.partner_name,"Kendo");return json({ok:true,session_id:"sess_001"});}});
+    const data=await response.json();assert.equal(data.linkage.partner_record_id,partnerId);assert.match(data.linkage.partner_dashboard_url,/\/partner\/dashboard\?session_id=sess_001$/);assert.equal(capture,1);
+    const patch=mock.calls.find(c=>c.method==="PATCH"&&c.body?.fields?.fld0jkscGAtyX7i2J);
+    const snapshot=JSON.parse(patch.body.fields.fldxyZ7S3tjF8chGR);assert.equal(snapshot.partner_record_id,partnerId);assert.equal(snapshot.model_record_id,MODEL_ID);
+  }finally{globalThis.fetch=original;}
+});
+test("explicit Direct choice cannot silently capture a Partner agreement",async()=>{
+  const original=globalThis.fetch,mock=makeFetch();globalThis.fetch=async(input,init={})=>{
+    if(tableFrom(urlString(input))===ENV.AIRTABLE_TABLE_SESSIONS&&recordFrom(urlString(input))===SESSION_RECORD_ID&&(init.method||"GET")==="GET") return json({id:SESSION_RECORD_ID,fields:{}});
+    return mock.fetch(input,init);
+  };
+  try {const env={...ENV,PARTNERS_WORKER:{fetch:async()=>{throw Error("Direct must not capture");}}};const response=await handleCanonicalLinkedJobCreate(request(linkedBody({model_source_choice:"direct"})),env,{}, {fetch:async()=>json({ok:true,session_id:"sess_001"})});const data=await response.json();assert.equal(data.linkage.model_source_choice,"direct");assert.equal(data.linkage.partner_record_id,null);assert.equal(data.linkage.partner_agreement,undefined);assert.equal(data.linkage.partner_dashboard_url,undefined);}finally{globalThis.fetch=original;}
 });
 
 test("allows typed Client and Model names without canonical IDs", async () => {
@@ -172,8 +202,10 @@ test("allows typed Client and Model names without canonical IDs", async () => {
     assert.equal(mock.calls.some((c) => c.method === "GET" && tableFrom(c.url) === ENV.AIRTABLE_TABLE_MODELS), false);
 
     const sessionPatches = mock.calls.filter((c) => c.method === "PATCH" && tableFrom(c.url) === ENV.AIRTABLE_TABLE_SESSIONS);
-    assert.equal(sessionPatches.length, 0);
+    assert.equal(sessionPatches.length, 1);
     const jobCreate = mock.calls.find((c) => c.method === "POST" && tableFrom(c.url) === ENV.AIRTABLE_TABLE_JOBS);
+    assert.deepEqual(sessionPatches[0].body.fields, { job_id: jobCreate.body.fields.job_id });
+    assert.match(data.linkage.job_id, /^[-\w]+$/);
     assert.equal(jobCreate.body.fields["Model (โมเดล)"], "Mira");
     assert.equal("Client (ลูกค้า)" in jobCreate.body.fields, false);
     assert.equal("Canonical Model" in jobCreate.body.fields, false);
@@ -313,6 +345,8 @@ test("updates existing Job by session_id instead of creating a duplicate", async
     assert.equal(response.status, 200);
     const data = await response.json();
     assert.equal(data.linkage.job_record_id, JOB_RECORD_ID);
+    const sessionPatch = mock.calls.find(c => c.method === "PATCH" && tableFrom(c.url) === ENV.AIRTABLE_TABLE_SESSIONS);
+    assert.equal(sessionPatch.body.fields.job_id, "JOB-EXISTING");
     assert.equal(mock.calls.filter((c) => c.method === "POST" && tableFrom(c.url) === ENV.AIRTABLE_TABLE_JOBS).length, 0);
     assert.equal(mock.calls.filter((c) => c.method === "PATCH" && tableFrom(c.url) === ENV.AIRTABLE_TABLE_JOBS).length, 1);
   } finally {
@@ -337,4 +371,93 @@ test('created job surfaces agreement reconciliation instead of claiming financia
     const response=await handleCanonicalLinkedJobCreate(request(linkedBody()),env,{}, {async fetch(){return json({ok:true,session_id:'sess_001'});}});
     const result=await response.json();assert.equal(result.linkage.session_linked,true);assert.equal(result.linkage.partner_agreement,'review_required');assert.equal(result.linkage.partner_warning,'historical_agreement_required');
   } finally {globalThis.fetch=originalFetch;}
+});
+
+test('persists the validated separate quote snapshot for new and existing canonical Jobs', async () => {
+  for (const existingJob of [false, true]) {
+    const originalFetch = globalThis.fetch; const mock = makeFetch({ existingJob }); globalThis.fetch = mock.fetch;
+    try {
+      const pricing = { version: 1, currency: 'THB', settlement_mode: 'direct', client_base_amount_thb: 14000,
+        model_base_payout_thb: 5000, addons: [{ option: 'mk', client_amount_thb: 1000, model_payout_thb: 500 }],
+        client_total_amount_thb: 15000, model_total_payout_thb: 5500 };
+      const response = await handleCanonicalLinkedJobCreate(request(linkedBody({
+        pay_model_thb: 5500, work: { job_visibility: 'private', service_options: ['mk'] },
+        private_access: { settlement_mode: 'direct' }, service_pricing: pricing,
+      })), ENV, {}, { fetch: async () => json({ ok: true, session_id: 'sess_001' }) });
+      assert.equal((await response.json()).linkage.job_linked, true);
+      const call = mock.calls.find(c => c.method === (existingJob ? 'PATCH' : 'POST') && tableFrom(c.url) === ENV.AIRTABLE_TABLE_JOBS);
+      const note = call.body.fields['Internal Notes'];
+      assert.deepEqual(JSON.parse(note.split('[MMD SERVICE PRICING v1] ')[1].split('\n')[0]), pricing);
+    } finally { globalThis.fetch = originalFetch; }
+  }
+});
+
+test('long service-priced Job notes preserve original partner snapshots on create and reconciliation', async () => {
+  const originalPartner = { source: 'sigil_jobs_operator_snapshot', recorded_at: '2026-10-01T00:00:00.000Z',
+    partner_attribution: { partner_name: 'Original Partner' }, model_payout_thb: 5500 };
+  const oldNote = 'Existing operator note '.repeat(300)+'\n[SIGIL Partner Snapshot v1]\n'+JSON.stringify(originalPartner);
+  for (const existingJob of [false, true]) {
+    const originalFetch = globalThis.fetch; const mock = makeFetch({ existingJob, existingJobNote: oldNote }); globalThis.fetch = mock.fetch;
+    try {
+      const pricing = { version: 1, currency: 'THB', settlement_mode: 'direct', client_base_amount_thb: 14000,
+        model_base_payout_thb: 5000, addons: [{ option: 'mk', client_amount_thb: 1000, model_payout_thb: 500 }],
+        client_total_amount_thb: 15000, model_total_payout_thb: 5500 };
+      const response = await handleCanonicalLinkedJobCreate(request(linkedBody({ note: 'Operator note '.repeat(400),
+        partner_attribution: { partner_name: 'Current Partner' }, pay_model_thb: 5500,
+        work: { job_visibility: 'private', service_options: ['mk'] }, private_access: { settlement_mode: 'direct' }, service_pricing: pricing,
+      })), ENV, {}, { fetch: async () => json({ ok: true, session_id: 'sess_001' }) });
+      assert.equal((await response.json()).linkage.job_linked, true);
+      const write = mock.calls.find(c => c.method === (existingJob ? 'PATCH' : 'POST') && tableFrom(c.url) === ENV.AIRTABLE_TABLE_JOBS);
+      const note = write.body.fields['Internal Notes']; assert.ok(note.length <= 3800);
+      const partner = JSON.parse(note.split('[SIGIL Partner Snapshot v1]\n')[1].split('\n')[0]);
+      assert.equal(partner.partner_attribution.partner_name, existingJob ? 'Original Partner' : 'Current Partner');
+      if (existingJob) assert.deepEqual(partner, originalPartner);
+      assert.deepEqual(JSON.parse(note.split('[MMD SERVICE PRICING v1] ')[1].split('\n')[0]), pricing);
+    } finally { globalThis.fetch = originalFetch; }
+  }
+});
+
+for (const [name, canonicalLine, sessionFields, expected] of [
+  ['canonical LINE owner is projected for MY MMD', 'U'+'1'.repeat(32), {}, 'copy'],
+  ['an existing matching LINE owner is preserved', 'U'+'1'.repeat(32), {line_user_id:'U'+'1'.repeat(32)}, 'preserve'],
+  ['a missing canonical LINE never trusts the request hint', '', {}, 'omit'],
+  ['a malformed canonical LINE is not copied', 'not-a-line-id', {}, 'omit'],
+  ['a foreign Session LINE owner stops reconciliation', 'U'+'1'.repeat(32), {line_user_id:'U'+'2'.repeat(32)}, 'conflict'],
+  ['a foreign Session Client stops reconciliation', 'U'+'1'.repeat(32), {Client:['recOTHER00000001']}, 'conflict'],
+  ['malformed Session Client links stop reconciliation', 'U'+'1'.repeat(32), {Client:'not-a-linked-record-array'}, 'conflict'],
+]) test(name, async () => {
+  const originalFetch=globalThis.fetch,mock=makeFetch({lineUserId:canonicalLine,sessionFields});
+  globalThis.fetch=mock.fetch;
+  try {
+    const body=linkedBody({line_identity:{line_user_id:canonicalLine||'U'+'9'.repeat(32)}});
+    const res=await handleCanonicalLinkedJobCreate(request(body),ENV,{}, {fetch:async()=>json({ok:true,session_id:'sess_001'})});
+    const result=await res.json(),patches=mock.calls.filter(c=>c.method==='PATCH'&&tableFrom(c.url)===ENV.AIRTABLE_TABLE_SESSIONS);
+    if(expected==='conflict'){
+      assert.equal(result.linkage.status,'review_required');
+      assert.equal(result.linkage.warning,'created_session_owner_conflict');
+      assert.equal(patches.length,0);
+      assert.equal(mock.calls.filter(c=>c.method==='POST'&&tableFrom(c.url)===ENV.AIRTABLE_TABLE_JOBS).length,0);
+    }else{
+      assert.equal(result.linkage.status,'linked');
+      assert.equal(patches[0].body.fields.line_user_id,expected==='copy'?canonicalLine:undefined);
+      assert.equal(patches[0].body.fields['Payment Status'],undefined);
+    }
+  }finally{globalThis.fetch=originalFetch;}
+});
+
+test("requires review when the Session write fails after creating the Job", async () => {
+  const originalFetch = globalThis.fetch;
+  const mock = makeFetch({ sessionPatchFails: true });
+  globalThis.fetch = mock.fetch;
+  try {
+    const response = await handleCanonicalLinkedJobCreate(
+      request(baseBody()), ENV, {}, { fetch: async () => json({ ok: true, session_id: "sess_001" }) },
+    );
+    const { linkage } = await response.json();
+    assert.equal(linkage.status, "review_required");
+    assert.equal(linkage.session_linked, false);
+    assert.equal(mock.calls.filter(c => c.method === "POST" && tableFrom(c.url) === ENV.AIRTABLE_TABLE_JOBS).length, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

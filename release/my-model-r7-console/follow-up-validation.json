@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "status": "FOLLOW_UP_TESTED_AWAITING_STAGE_RELEASE",
+  "tests": {
+    "scope": "Five affected Console, Fold, Stage Verify and retained-account integration suites",
+    "passed": 98,
+    "failed": 0,
+    "skipped": 0,
+    "new_regressions": [
+      "Canonical session selectors survive selected-job reads, mock action, retained Jobs and Verify",
+      "Important skin visibility honors the controller hidden attribute during loading, LINE failure and no-job states",
+      "Page exit destroys the actual work-view travel controller and aborts its reads"
+    ]
+  },
+  "staging_bundle": {
+    "bytes": 915572,
+    "sha256": "31688a39468d292ad1cac00ee325da69901093df326369822993bf2d849cb5dc",
+    "esbuild": "0.25.4"
+  },
+  "staging_rollback": {
+    "version_id": "b22b2a74-674b-42db-a3d0-23df4d12dd49",
+    "deployment_id": "d4eb3d9f-fd03-47b8-8282-1f26670bc79c"
+  },
+  "production_preserved": {
+    "model-dashboard-presentation-worker": "55cbd82c-e517-427d-8714-8aecf1c0fab2",
+    "model-console-page-worker": "d1b856e0-fe27-47c9-9746-039abac5fb40"
+  },
+  "actual_line_mobile": "NOT_YET_VERIFIED",
+  "browser_after_follow_up_release": "PENDING",
+  "business_writes": "NONE"
+}

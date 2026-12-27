@@ -1,3 +1,4 @@
+import { canRecoverLegacyDriveModel } from "./legacy-drive-model-recovery.js";
 import { bindVerifiedModelLineClaim } from "./model-line-link-review.js";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
@@ -28,12 +29,27 @@ export async function listUnifiedModelLineCandidates(env, url) {
     return { ok: false, error: "model_candidate_lookup_unavailable", status: Math.max(airtable.status || 503, drive.status || 503) };
   }
 
-  const airtableItems = airtable.ok ? airtable.items : [];
+  const approvedById = new Map((drive.ok ? drive.items : []).map(item => [item.drive_folder_id, item]));
+  const airtableItems = (airtable.ok ? airtable.items : []).map(item => {
+    const folder = approvedById.get(item.drive_folder_id);
+    return item.drive_recovery_eligible && folder && ['public', 'private', 'exclusive'].includes(normalizeLane(folder.lane))
+      ? { ...item, can_recover_from_drive: true } : item;
+  });
   const canonicalDriveIds = new Set(airtableItems.map((item) => item.drive_folder_id).filter(Boolean));
   const driveItems = drive.ok
     ? drive.items.filter((item) => item.drive_folder_id && !canonicalDriveIds.has(item.drive_folder_id))
     : [];
-  const items = [...airtableItems, ...driveItems].slice(0, 30);
+  // Keep canonical rows for the folders selected by the directory's main-first
+  // policy. Do not reintroduce mirrored or Review folders through Airtable.
+  const visibleCanonical = drive.ok && drive.items.length
+    ? airtableItems.filter(item => approvedById.has(item.drive_folder_id))
+    : airtableItems;
+  const items = [...visibleCanonical, ...driveItems]
+    .filter(item => !/^(?:review|media|archive|reference|approval|approved|pending|draft|assets?)\b/i.test(clean(item.working_name)))
+    .map(item => ({ ...item, ...searchPresentation(q, item, approvedById.get(item.drive_folder_id)) }))
+    .sort((a, b) => Number(a.match_kind !== 'exact') - Number(b.match_kind !== 'exact')
+      || Number(a.working_name !== q) - Number(b.working_name !== q))
+    .slice(0, 30);
 
   return {
     ok: true,
@@ -45,6 +61,13 @@ export async function listUnifiedModelLineCandidates(env, url) {
       drive: drive.ok,
     },
     warning: !drive.ok ? "drive_directory_unavailable" : (!airtable.ok ? "airtable_models_unavailable" : ""),
+  };
+}
+
+function searchPresentation(query, item, directoryItem) {
+  return {
+    match_kind: clean(item.working_name).toLocaleLowerCase() === clean(query).toLocaleLowerCase() ? 'exact' : 'similar',
+    drive_priority: directoryItem?.drive_priority || item.drive_priority || '',
   };
 }
 
@@ -67,6 +90,7 @@ export async function materializeApprovedDriveModel(env, driveFolderId, actor = 
     };
   }
   const folder = drive.item;
+  if (clean(folder.drive_folder_id, 180) !== safeFolderId) return { ok: false, status: 409, error: "drive_folder_identity_mismatch", record: null, materialized: false };
   const lane = normalizeLane(folder.lane);
   if (lane === "all") {
     return { ok: false, status: 409, error: "drive_folder_lane_unresolved", record: null, materialized: false };
@@ -118,6 +142,7 @@ export async function materializeDriveAndBindVerifiedModelLineClaim(request, env
     return json({ ok: false, error: drive.error || "drive_folder_not_approved" }, drive.status || 409);
   }
   const folder = drive.item;
+  if (clean(folder.drive_folder_id, 180) !== driveFolderId) return json({ ok: false, error: "drive_folder_identity_mismatch" }, 409);
   const lane = normalizeLane(folder.lane);
   if (lane === "all") return json({ ok: false, error: "drive_folder_lane_unresolved" }, 409);
 
@@ -147,7 +172,7 @@ export async function materializeDriveAndBindVerifiedModelLineClaim(request, env
       confirm: true,
     }),
   });
-  const response = await bindVerifiedModelLineClaim(bindRequest, env, actor);
+  const response = await bindVerifiedModelLineClaim(bindRequest, env, actor, { approvedDriveFolder: folder });
   if (!response.ok) return response;
 
   const payload = await response.clone().json().catch(() => ({}));
@@ -186,6 +211,7 @@ function safeCanonicalModel(record) {
     model_lookup_key: firstText(fields, ["model_lookup_key", "model_code", "Model Code", "unique_key"]),
     status,
     active: /^active$/i.test(status),
+    ...(canRecoverLegacyDriveModel(record) ? { drive_recovery_eligible: true } : {}),
     lane: primaryModelLane(fields, lanes),
     lanes,
     folder_name: firstText(fields, ["folder_name"]),
@@ -225,13 +251,23 @@ function primaryModelLane(fields = {}, lanes = []) {
   return lanes.length > 1 ? "both" : "";
 }
 
+export async function searchApprovedDriveModelCandidates(env, q, lane = 'all') {
+  return searchDriveDirectory(env, clean(q,120), normalizeLane(lane));
+}
+
 async function searchDriveDirectory(env, q, lane) {
   const url = new URL(DRIVE_SEARCH_PATH, "https://model-drive-directory.internal");
   url.searchParams.set("q", q);
   url.searchParams.set("lane", lane);
   const response = await driveDirectoryFetch(env, url, { method: "GET" });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok || data.ok === false) return { ok: false, status: response.status, error: clean(data.error, 120), items: [] };
+  if (!response.ok || data.ok === false) return {
+    ok: false,
+    status: response.status,
+    error: clean(data.error, 120),
+    reason_code: clean(data.reason_code, 80),
+    items: [],
+  };
   const items = Array.isArray(data.items) ? data.items.map(safeDriveCandidate).filter(Boolean) : [];
   return { ok: true, items };
 }
@@ -248,6 +284,19 @@ async function resolveDriveDirectory(env, driveFolderId) {
   return response.ok && data.ok !== false
     ? { ok: true, item: safeDriveCandidate(data.item) }
     : { ok: false, status: response.status, error: clean(data.error, 120) || "drive_folder_not_approved" };
+}
+
+// Revalidate an existing canonical model's exact folder against the approved
+// server-owned directory. This does not materialize models or mutate approvals.
+export async function resolveApprovedDrivePrivateWork(env, driveFolderId) {
+  const id = clean(driveFolderId, 180);
+  if (!/^[A-Za-z0-9_-]{10,180}$/.test(id)) return { ok: false, status: 409, error: "drive_folder_id_invalid" };
+  let result;
+  try { result = await resolveDriveDirectory(env, id); }
+  catch { return { ok: false, status: 503, error: "drive_directory_unavailable" }; }
+  if (!result.ok) return { ok: false, status: result.status >= 500 ? 503 : 409, error: result.error };
+  if (!result.item || result.item.drive_folder_id !== id) return { ok: false, status: 409, error: "drive_folder_identity_mismatch" };
+  return { ok: true, level: inferDrivePrivateServiceLevel(result.item), folder: result.item };
 }
 
 function safeDriveCandidate(item) {
@@ -269,6 +318,8 @@ function safeDriveCandidate(item) {
     drive_folder_url: safeHttpsUrl(item.drive_folder_url),
     folder_path: clean(item.folder_path, 1200),
     folder_scope_key: clean(item.folder_scope_key, 300),
+    drive_priority: item.drive_priority === 'primary' ? 'primary' : item.drive_priority === 'fallback' ? 'fallback' : '',
+    match_kind: item.match_kind === 'exact' ? 'exact' : 'similar',
   };
 }
 

@@ -1,3 +1,4 @@
+import { receiptPurpose } from "../../shared/payment-proof-ops-summary.mjs";
 // Read-only display projection. Never release confirmation URLs or change money.
 const text = (value) => String(value ?? "").trim().slice(0, 180);
 const quote = (value) => `'${text(value).replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
@@ -16,21 +17,67 @@ export async function exactRows(list, table, field, values) {
   return rows;
 }
 
-export async function enrichPaymentReviewContext(items, proofs, { list, paymentsTable, sessionsTable }) {
+// A saved proof link can precede the payment. It supplies display data only.
+function boundJobDisplay(blocked, proof, sessions) {
+  if (!blocked.session_binding?.bound || blocked.session_binding.duplicate_of_proof_id ||
+      !blocked.session_id || ids(proof.payment || proof.Payment).length ||
+      blocked.match_flags?.linked_renewal_present) return blocked;
+  let binding;
+  try { binding = JSON.parse(proof.note)?.session_binding; } catch { return blocked; }
+  const stage = blocked.payment_stage;
+  if (binding?.schema !== "proof_session_binding_v1" || binding.evidence_checked !== true ||
+      binding.duplicate_of || binding.session_id !== blocked.session_id ||
+      binding.payment_stage !== stage || !["deposit", "final", "full"].includes(stage)) return blocked;
+  const matches = sessions.filter(row => text(row.fields?.session_id) === binding.session_id);
+  if (matches.length !== 1) return blocked;
+  const {id, fields:s} = matches[0];
+  const sole = (values, target) => Boolean(target) && ids(values).length === 1 && ids(values)[0] === target;
+  if (id !== binding.session_record_id || !sole(proof.session || proof.Session, id) ||
+      !sole(proof.Client || proof.client, binding.client_record_id) ||
+      !sole(s.Client, binding.client_record_id) || blocked.client_record_id !== binding.client_record_id ||
+      !ids(s["MMD — Payment Proofs"]).includes(blocked.proof_record_id))
+    return block(blocked, "payment_context_mismatch");
+  if (["cancelled", "canceled", "rejected", "void"].includes(text(s["Session Status"] || s.status).toLowerCase()))
+    return block(blocked, "session_cancelled");
+  return {
+    ...blocked, receipt_job_linked: true, receipt_purpose: receiptPurpose(stage),
+    model_name: text(s.model_name), job_type: text(s.job_type), job_date: text(s.job_date),
+    start_time: text(s.start_time),
+  };
+}
+
+export async function enrichPaymentReviewContext(items, proofs, { list, paymentsTable, sessionsTable, collectCustomerEvidence }) {
   let payments, sessions;
   try {
     payments = await exactRows(list, paymentsTable, "Payment Reference", items.map(item => item.payment_ref));
-    sessions = await exactRows(list, sessionsTable, "session_id", payments.map(row => text(row.fields?.session_id)));
+    sessions = await exactRows(list, sessionsTable, "session_id", [
+      ...payments.map(row => text(row.fields?.session_id)),
+      ...items.filter(item => item.session_binding?.bound).map(item => item.session_id),
+    ]);
   } catch {
-    return items.map(item => block(item, "review_context_unavailable"));
+    return items.map(item => {
+      const blocked = block(item, "review_context_unavailable");
+      collectCustomerEvidence?.(blocked, proofs.find(row => row.id === item.proof_record_id)?.fields || {});
+      return blocked;
+    });
   }
   return items.map(item => {
     const matches = payments.filter(row => text(row.fields?.["Payment Reference"] || row.fields?.payment_ref) === item.payment_ref);
-    if (matches.length !== 1) return block(item, matches.length ? "canonical_payment_ambiguous" : "canonical_payment_context_missing");
+    if (matches.length !== 1) {
+      const proof = proofs.find(row => row.id === item.proof_record_id)?.fields || {};
+      const blocked = matches.length ? block(item, "canonical_payment_ambiguous")
+        : boundJobDisplay(block(item, "canonical_payment_context_missing"), proof, sessions);
+      collectCustomerEvidence?.(blocked, proof);
+      return blocked;
+    }
     const payment = matches[0], p = payment.fields || {};
     const proof = proofs.find(row => row.id === item.proof_record_id)?.fields || {};
     const linkedPayments = ids(proof.payment || proof.Payment);
-    if (linkedPayments.length > 1 || (linkedPayments.length === 1 && linkedPayments[0] !== payment.id)) return block(item, "payment_context_mismatch");
+    if (linkedPayments.length > 1 || (linkedPayments.length === 1 && linkedPayments[0] !== payment.id)) {
+      const blocked = block(item, "payment_context_mismatch");
+      collectCustomerEvidence?.(blocked, proof);
+      return blocked;
+    }
     const stage = text(p.payment_stage || p.payment_type).toLowerCase();
     const sessionId = text(p.session_id);
     const sessionMatches = sessions.filter(row => text(row.fields?.session_id) === sessionId);
@@ -84,6 +131,8 @@ export async function enrichPaymentReviewContext(items, proofs, { list, payments
       customer_aliases: [...new Set([item.customer_name, text(s.client_name)].filter(Boolean))],
       model_record_id: ids(s["Canonical Model"]).length === 1 ? ids(s["Canonical Model"])[0] : null,
       model_name: text(s.model_name),
+      receipt_purpose: receiptPurpose(stage, sessionId, p.Notes || p.notes || p.fldjsZIKoJPawlb2u),
+      receipt_job_linked: Boolean(session),
       job_type: text(s.job_type),
       job_date: text(s.job_date),
       start_time: text(s.start_time),
@@ -105,7 +154,9 @@ export async function enrichPaymentReviewContext(items, proofs, { list, payments
       package_code: text(p.package_code),
       context_loaded: true,
     };
-    return issues.reduce((row, issue) => block(row, issue), result);
+    const reviewed = issues.reduce((row, issue) => block(row, issue), result);
+    collectCustomerEvidence?.(reviewed, proof, p);
+    return reviewed;
   });
 }
 

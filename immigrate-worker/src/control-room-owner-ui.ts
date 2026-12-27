@@ -1,5 +1,6 @@
 import { renderOwnerControlRoomPage as renderLegacyOwnerControlRoomPage } from "./control-room-owner-ui-legacy";
-import { MMD_OPERATIONS_FLOW, MMD_OPERATIONS_STYLE } from "./control-room-mmd-flow";
+import { MMD_OPERATIONS_FLOW, MMD_OPERATIONS_SCRIPT, MMD_OPERATIONS_STYLE } from "./control-room-mmd-flow";
+import { ADMIN_WORKSPACE_PANEL, ADMIN_WORKSPACE_STYLE, ADMIN_WORKSPACE_SCRIPT } from "./admin-workspace-launcher";
 
 const encoder = new TextEncoder();
 const AI_OPS_SCRIPT = '<script src="/v1/admin/ai-ops/client.js?v=3" defer data-mmd-ai-ops-script="v3"></script>';
@@ -96,7 +97,7 @@ const OWNER_ACTIONS_STYLE = `<style data-mmd-owner-actions-style="v1">
 @media(min-width:760px){[data-mmd-owner-actions] .oaqgrid{grid-template-columns:minmax(220px,.9fr) minmax(280px,1.25fr)}}
 </style>`;
 
-const OWNER_ACTIONS_PANEL = `<section data-mmd-owner-actions="v1" aria-label="Owner actions">
+const OWNER_ACTIONS_PANEL = `<section id="owner-actions" data-mmd-owner-actions="v1" aria-label="Owner actions">
   <div class="oaqh"><div><div class="oaqk">OWNER ACTIONS · READ ONLY</div><h2>วันนี้ควรเคลียร์อะไร</h2><div class="oaqsub">AI สรุปสิ่งที่ต้องดู · เปอร์ตัดสินใจในหน้าต้นทาง · หน้านี้ไม่เปลี่ยนสถานะใด</div></div><span class="oaqstate" data-oaq-state data-state="loading">CHECKING</span></div>
   <div class="oaqcoverage" data-oaq-coverage aria-label="Source availability"></div><div class="oaqgrid"><div class="oaqlist" data-oaq-list><div class="oaqempty">กำลังอ่าน Owner Actions…</div></div><article class="oaqdetail" data-oaq-detail><div class="oaqlabel">DETAIL</div><h3>เลือกรายการเพื่อดูบริบท</h3><p>รายละเอียดจะบอกเหตุผล authority และขอบเขตการตัดสินใจ โดยไม่แสดงข้อมูลรายบุคคล</p></article></div>
   <div class="oaqfoot">Read-only · ไม่มีการส่งข้อความ · ไม่มีการอนุมัติหรือเปลี่ยน Business Truth</div>
@@ -108,7 +109,8 @@ const CONTROL_ROOM_CANON_SCRIPT = `<script data-mmd-control-room-canon-v3>(funct
 
 function canonicalizeOwnerControlRoom(html: string): string {
   return html
-    .replace('<div class="g4">', `${MMD_OPERATIONS_FLOW}<div class="g4">`)
+    .replace('<div class="g4">', `${ADMIN_WORKSPACE_PANEL}${MMD_OPERATIONS_FLOW}<div class="g4">`)
+    .replace('</head>', `${ADMIN_WORKSPACE_STYLE}</head>`)
     .replace('</head>', `${MMD_OPERATIONS_STYLE}${CONTROL_ROOM_V2_STYLE}${OWNER_ANALYTICS_STYLE}${OWNER_ACTIONS_STYLE}</head>`)
     .replace('<section class="view" data-view="today">', `<section class="view" data-view="today">${CONTROL_ROOM_V2_PANEL}${OWNER_ANALYTICS_PANEL}${OWNER_ACTIONS_PANEL}`)
     .replaceAll("/internal/admin/jobs/create-session", "/internal/admin/jobs/create-job")
@@ -117,7 +119,7 @@ function canonicalizeOwnerControlRoom(html: string): string {
     .replaceAll("เริ่ม session จาก canonical client", "เริ่ม Job จาก canonical client")
     .replaceAll("/internal/ceo/dashboard", "/internal/ceo")
     .replaceAll("MMD PRIVÉ · OWNER CONTROL ROOM · 05 SEP 2026", "MMD PRIVÉ · OWNER CONTROL ROOM · 07 SEP 2026")
-    .replace("</body>", `${CONTROL_ROOM_CANON_SCRIPT}${CONTROL_ROOM_V2_SCRIPT}${OWNER_ANALYTICS_SCRIPT}${OWNER_ACTIONS_SCRIPT}${AI_OPS_SCRIPT}${SAFETY_LOCATION_UI_SCRIPT}</body>`);
+    .replace("</body>", `${CONTROL_ROOM_CANON_SCRIPT}${CONTROL_ROOM_V2_SCRIPT}${OWNER_ANALYTICS_SCRIPT}${OWNER_ACTIONS_SCRIPT}${AI_OPS_SCRIPT}${SAFETY_LOCATION_UI_SCRIPT}${ADMIN_WORKSPACE_SCRIPT}${MMD_OPERATIONS_SCRIPT}</body>`);
 }
 
 export function renderOwnerControlRoomPage(): Response {

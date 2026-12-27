@@ -1,0 +1,21 @@
+(() => {
+  const app = document.getElementById("app");
+  if (!app) return;
+
+  function placeHeading() {
+    const query = new URL(location.href).searchParams;
+    if (query.get("world") !== "sigil" || !["schedule", "review"].includes(query.get("view"))) return;
+
+    const heading = app.querySelector("figure.kenji-step-scene + .page-head");
+    const figure = heading?.previousElementSibling;
+    const caption = figure?.querySelector(":scope > figcaption");
+    if (!heading?.querySelector("h1") || !caption) return;
+
+    figure.classList.add("sigil-booking-heading-hero");
+    caption.append(heading);
+  }
+
+  new MutationObserver(placeHeading).observe(app, { childList: true, subtree: true });
+  window.addEventListener("popstate", placeHeading);
+  placeHeading();
+})();

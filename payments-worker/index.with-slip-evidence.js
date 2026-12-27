@@ -1,7 +1,20 @@
+import { RED_CARD_CHECKOUT_MARKER, RED_CARD_SESSION } from "../shared/red-card-purchase-contract.mjs";
 import baseWorker from "./index.js";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const SLIP_EVIDENCE_PATH = "/v1/pay/slip/evidence";
+const canonicalProofRequests = new WeakSet();
+
+// In-process provenance, not a browser header. Unified intake calls this only
+// after customer-token validation and canonical Payment lookup have succeeded.
+export async function withCanonicalProofRequest(request, downstream) {
+  canonicalProofRequests.add(request);
+  try {
+    return await downstream(request);
+  } finally {
+    canonicalProofRequests.delete(request);
+  }
+}
 
 function toStr(value) {
   return value == null ? "" : String(value).trim();
@@ -194,6 +207,15 @@ async function writeEvidencePendingReview(env, payload) {
 
   const lookup = await findPaymentByPaymentRef(env, payload.payment_ref);
   const record = lookup.record;
+  const original = record?.fields || {};
+  const accountBoundRedCard = RED_CARD_SESSION.test(original.session_id || "") &&
+    String(original.Notes || "").split("; ").includes(RED_CARD_CHECKOUT_MARKER);
+  if (accountBoundRedCard) {
+    // The canonical unified intake writes the separate proof record. This
+    // legacy compatibility write would replace the checkout binding marker
+    // and can reset an already Paid order if a different slip is uploaded.
+    return { ok: true, skipped: true, reason: "account_bound_red_card_order_preserved", record_id: record.id };
+  }
   const fullFields = buildAirtableFields(env, payload, lookup, false);
   const minimalFields = buildAirtableFields(env, payload, lookup, true);
 
@@ -350,10 +372,12 @@ function methodNotAllowed(req, env) {
 async function handleSlipEvidence(req, env) {
   try {
     const payload = await readSlipEvidenceForm(req);
-    const airtable_write = await writeEvidencePendingReview(env, payload).catch((err) => ({
-      ok: false,
-      error: String(err?.message || err),
-    }));
+    const airtable_write = canonicalProofRequests.has(req)
+      ? { ok: true, skipped: true, reason: "canonical_unified_proof_only" }
+      : await writeEvidencePendingReview(env, payload).catch((err) => ({
+          ok: false,
+          error: String(err?.message || err),
+        }));
 
     const unifiedWrapped = req.headers.get("x-mmd-unified-slip-evidence") === "1";
     const telegram_notify = unifiedWrapped

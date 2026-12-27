@@ -11,12 +11,13 @@ const COMMITTED_LINE_DECISION = "link_existing_client";
 const COMMITTED_LINE_REVIEW_STATUS = "committed";
 
 import { consoleInboxCandidate } from "./member-history-recovery.js";
+import { enrichStoredMembershipPaymentHistory } from "./member-history-receipt-detail.js";
 
 export async function readClientBackedHistory(env = {}, lineUserId = "", now = new Date()) {
   return (await readClientBackedHistoryResult(env, lineUserId, now)).items;
 }
 
-export async function readClientBackedHistoryResult(env = {}, lineUserId = "", now = new Date(), { requireLinkedClient = false } = {}) {
+export async function readClientBackedHistoryResult(env = {}, lineUserId = "", now = new Date(), { requireLinkedClient = false, memberId = null } = {}) {
   const lineId = canonicalLineId(lineUserId);
   if (!lineId || !env.AIRTABLE_API_KEY || !env.AIRTABLE_BASE_ID) {
     return { state: "checking", source: "canonical_client_history", items: [], summary: emptyHistorySummary() };
@@ -51,13 +52,47 @@ export async function readClientBackedHistoryResult(env = {}, lineUserId = "", n
     const [sessionGroups, paymentGroups] = await Promise.all([Promise.all(sessionQueries), Promise.all(paymentQueries)]);
     const sessions = dedupeRecords(sessionGroups.flat()).filter((record) => !requireLinkedClient || linkedIds(record?.fields?.Client).includes(String(client.id)));
     const payments = dedupeRecords(paymentGroups.flat());
-    const items = lineOfcRows.length
+    const historyItems = lineOfcRows.length
       ? mergeHistoryItems(lineOfcItems, buildHistoryItems({ sessions: [], payments, now }))
       : buildHistoryItems({ sessions, payments, now });
+    const items = await enrichStoredMembershipPaymentHistory(historyItems, memberId, params =>
+      airtableList(env, env.AIRTABLE_TABLE_MEMBER_ENTITLEMENTS || "MMD — Member Entitlements", params));
     return { state: "resolved", source: lineOfcRows.length ? "line_ofc_history" : "canonical_client_history", clientId: String(client?.id || "") || null, items, summary: buildHistorySummary(items) };
   } catch (error) {
     console.warn({ event: "my_mmd_client_history_lookup_failed", failure_class: safeFailure(error) });
     return { state: "checking", source: "canonical_client_history", items: [], summary: emptyHistorySummary() };
+  }
+}
+
+// LINE chat receives only dates of completed Sessions with an exact Client link.
+export async function readVerifiedLineServiceDates(env, lineUserId, now = new Date(), expectedClientId) {
+  const unavailable = { status: "unavailable" };
+  try {
+    const client = await resolveCanonicalClientForLine(env, lineUserId);
+    if (!client?.id || (expectedClientId && client.id !== expectedClientId)) return unavailable;
+    const fields = client.fields || {};
+    const email = normalizeEmail(fields["Contact Email"] || fields.email);
+    const name = String(fields["Client Name"] || fields.nickname || "").trim();
+    const filters = [];
+    if (email) filters.push(`LOWER({email}&"")=${formulaString(email)}`);
+    if (name) filters.push(`ARRAYJOIN({Client})=${formulaString(name)}`);
+    if (!filters.length) return unavailable;
+    const table = String(env.AIRTABLE_TABLE_SESSIONS || SESSIONS_TABLE);
+    const sessions = await airtableList(env, table, {
+      filterByFormula: filters.length > 1 ? `OR(${filters.join(",")})` : filters[0],
+      maxRecords: HISTORY_MAX_RECORDS,
+    });
+    if (sessions.length >= HISTORY_MAX_RECORDS) return unavailable;
+    const verified = sessions.filter(record => {
+      const linked = linkedIds(record.fields?.Client);
+      return linked.length === 1 && linked[0] === String(client.id) &&
+        dateOnly(record.fields?.job_date || record.fields?.["Session Date"]);
+    });
+    const dates = buildHistoryItems({ sessions: verified, now })
+      .map(item => item.occurredAt).sort((a, b) => b.localeCompare(a));
+    return { status: "verified", dates: dates.slice(0, 3) };
+  } catch {
+    return unavailable;
   }
 }
 

@@ -1,0 +1,110 @@
+name: Release Admin Job Board entry options only
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/admin-job-board-entry-release*'
+      - '.github/workflows/deploy-admin-job-board-entry-code-only.yml'
+      - 'admin-worker/src/admin-login-hero-worker.js'
+      - 'admin-worker/src/job-board-owner-publish.js'
+      - 'admin-worker/src/job-board-candidate-review.js'
+      - 'admin-worker/src/job-board-telegram-bridge.js'
+      - 'admin-worker/src/telegram-identity-bind-authority.js'
+      - 'shared/job-board-entry-mode.mjs'
+  workflow_dispatch:
+    inputs:
+      production_approved:
+        description: 'Owner approval for Job Board entry options and Telegram verification; preserve live Curated and all configuration'
+        type: boolean
+        required: true
+        default: false
+      approval_ref:
+        description: 'Owner approval reference for this scoped release'
+        type: string
+        required: true
+      approved_sha:
+        description: 'Exact full current main SHA containing the reviewed six-module overlay'
+        type: string
+        required: true
+      expected_version:
+        description: 'Reviewed live Admin version 14b08081-801d-4d34-8204-91b0bdfec9dc'
+        type: string
+        required: true
+      expected_deployment:
+        description: 'Reviewed live Admin deployment e593e0db-cfce-4155-a374-0bcec3a6235d'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ${{ github.event_name == 'workflow_dispatch' && 'deploy-admin-worker-production' || format('job-board-entry-release-{0}', github.ref) }}
+  cancel-in-progress: false
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22.23.5'
+      - run: npm install --global wrangler@4.173.1 --no-audit --no-fund
+      - name: Validate isolated source and the actual compiled Admin ingress without credentials
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          node --test scripts/admin-job-board-entry-release.test.mjs scripts/admin-current-session-code-only.test.mjs scripts/admin-production-approval.test.mjs
+          node scripts/admin-job-board-entry-release.mjs --test-bundle
+
+  production-approval:
+    if: github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha
+    uses: ./.github/workflows/admin-production-approval.yml
+    with:
+      approval_ref: ${{ inputs.approval_ref }}
+      approved_sha: ${{ inputs.approved_sha }}
+      environment_name: mmd-production-mutation
+
+  release:
+    if: github.event_name == 'workflow_dispatch' && github.run_attempt == 1 && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approval_ref != '' && inputs.approved_sha == github.sha
+    needs: [production-approval, contracts]
+    environment: mmd-production-mutation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22.23.5'
+      - run: npm install --global wrangler@4.173.1 --no-audit --no-fund
+      - name: Release reviewed Job Board source over pinned live Admin with no config or business writes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRODUCTION_APPROVED: ${{ inputs.production_approved }}
+          PRODUCTION_ENVIRONMENT_NAME: mmd-production-mutation
+          APPROVAL_REF: ${{ inputs.approval_ref }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          EXPECTED_VERSION: ${{ inputs.expected_version }}
+          EXPECTED_DEPLOYMENT: ${{ inputs.expected_deployment }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ROUTES_API_TOKEN: ${{ secrets.CLOUDFLARE_ROUTES_API_TOKEN }}
+          WRANGLER_SEND_METRICS: 'false'
+        run: node scripts/admin-job-board-entry-release.mjs --execute-approved
+      - name: Save sanitized scoped release receipt
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: admin-job-board-entry-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/admin-job-board-entry-receipt.json
+          if-no-files-found: ignore
+          retention-days: 90

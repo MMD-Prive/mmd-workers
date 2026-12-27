@@ -1,0 +1,132 @@
+{
+  "evidence_type": "offline_saved_production_source_replay",
+  "baseline_worker": "model-dashboard-presentation-worker",
+  "baseline_version": "2da317d0-e3c3-40f4-b66f-44ce4aa8297f",
+  "baseline_source_sha256": "9c690fb52be4eb8f25d221402ff76c06b799a373f55119d2b89b516aa7cc017b",
+  "baseline_source_bytes": 422441,
+  "network_requests_performed": false,
+  "real_account_or_session_used": false,
+  "production_modified": false,
+  "request_path": "/sigil/model/dashboard",
+  "liff_state": "/r5-qa?flow=verify",
+  "cases": [
+    {
+      "name": "fresh_navigation",
+      "synthetic_cookie": null,
+      "should_serve_liff_primary_bootstrap": true,
+      "should_serve_webflow_dashboard": false,
+      "response_status": 200,
+      "x_mmd_model_entry": "liff-primary-preboot-v1",
+      "x_mmd_ui_source": null,
+      "sdk_init_present_in_worker_response": true,
+      "worker_response_has_stage_path": false,
+      "worker_response_has_legacy_generic_destination": true,
+      "sets_boot_hint_cookie": true,
+      "offline_stub_upstream_calls": 0
+    },
+    {
+      "name": "recent_boot_hint",
+      "synthetic_cookie": "mmd_liff_boot=1",
+      "should_serve_liff_primary_bootstrap": false,
+      "should_serve_webflow_dashboard": true,
+      "response_status": 200,
+      "x_mmd_model_entry": null,
+      "x_mmd_ui_source": "webflow-dashboard-proxy",
+      "sdk_init_present_in_worker_response": false,
+      "worker_response_has_stage_path": false,
+      "worker_response_has_legacy_generic_destination": false,
+      "sets_boot_hint_cookie": false,
+      "offline_stub_upstream_calls": 1
+    }
+  ],
+  "finding": "The preserved Production router chooses the Webflow dashboard proxy when the primary callback carries the recent mmd_liff_boot navigation hint. That response does not contain the Worker's LIFF bootstrap; the nested staging path cannot be restored by that bootstrap.",
+  "limitation": "The upstream Webflow document is deliberately stubbed. This proves the Worker's routing decision and bootstrap omission, not the contents of the live upstream page or the user's actual phone cookies. The user's screenshot establishes a legacy landing, but does not prove this was the exact causal branch.",
+  "public_sdk_source_observation": {
+    "evidence_type": "read_only_public_sdk_source_inspection",
+    "recorded_at_utc": "2026-12-14T09:16:00Z",
+    "source_url": "https://static.line-scdn.net/liff/edge/2/sdk.js",
+    "version": "2.32.1",
+    "source_sha256": "5091f443f56ce1400a8a3dfeea908e89c1e96fc703bb86aac0e494cc53c14178",
+    "source_bytes": 129979,
+    "public_endpoint_url": "https://mmdbkk.com/sigil/model/dashboard",
+    "public_permanent_link_pattern": "concat",
+    "concat_restoration": {
+      "input_liff_state": "/r5-qa?flow=verify",
+      "restored_url": "https://mmdbkk.com/sigil/model/dashboard/r5-qa?flow=verify",
+      "basis": "The SDK decodeState implementation combines the configured endpoint origin/path/query with the nested LIFF state path/query."
+    },
+    "primary_initialization": {
+      "awaits_state_restoration": true,
+      "different_restored_url_uses_location_replace": true,
+      "then_awaits_a_promise_with_no_resolver": true,
+      "consequence": "On the successful primary redirect branch, liff.init does not resolve in that document; the original Worker script cannot continue into its generic exchange/dashboard navigation. A failed or stalled navigation may still hit the existing bootstrap timeout."
+    },
+    "explicit_oauth_redirect_uri_limitation": "SDK login serializes an explicit redirect_uri, but that source fact does not establish that the authorization server returns directly to that subpath. Server-side callback normalization must be assessed from separately recorded live browser evidence.",
+    "cloud_browser_observation_included": false,
+    "real_line_login_proved": false,
+    "production_mutation_performed": false
+  },
+  "stage_only_conditions_under_review": {
+    "fixed_redirect_uri": "https://mmdbkk.com/sigil/model/dashboard/r5-qa?flow=verify",
+    "navigation_hint_expiry_header": "mmd_liff_boot=; Path=/; Max-Age=0; Secure; SameSite=Lax",
+    "expiry_scope": "Enabled staging Verify document GET/HEAD on exact canonical origin/path only.",
+    "other_cookies_unchanged": true,
+    "production_worker_unchanged": true,
+    "rationale": "The nested flow=verify and absent boot hint jointly select the existing primary bootstrap. The unchanged SDK then restores the stage path before the stage-owned exchange and Fold navigation.",
+    "acceptance_status": "Requires a real browser/LINE round trip; these observations do not mark staging or production acceptance as passed."
+  },
+  "stage_route_query_correction": {
+    "recorded_at": "2026-12-14T10:16:03.166103+00:00",
+    "before_http_status": 302,
+    "before_worker": "model-dashboard-presentation-worker",
+    "before_destination_origin": "https://miniapp.line.me",
+    "before_route_pattern": "mmdbkk.com/sigil/model/dashboard/r5-qa",
+    "after_route_pattern": "mmdbkk.com/sigil/model/dashboard/r5-qa*",
+    "after_http_checks": [
+      {
+        "name": "chooser",
+        "url": "https://mmdbkk.com/sigil/model/dashboard/r5-qa?account=change",
+        "status": 200,
+        "worker": "model-r5-staging-worker",
+        "environment": "staging",
+        "cache_control": "private, no-store",
+        "sha256": "b947dee82ee5c37f13df5e3917f0ba26b50d4c4f34aa59c79cf2e1e6ad4fb4f0",
+        "bytes": 25196,
+        "account_button_present": true,
+        "chooser_enabled": true
+      },
+      {
+        "name": "line_callback",
+        "url": "https://mmdbkk.com/sigil/model/dashboard/r5-qa?flow=verify",
+        "status": 200,
+        "worker": "model-r5-staging-worker",
+        "environment": "staging",
+        "cache_control": "private, no-store",
+        "sha256": "696711d8390d2396fe022c985b86dcc3aae02a40e13103dd573ba3cd6ba18329",
+        "bytes": 25024,
+        "account_button_present": true,
+        "chooser_enabled": false
+      }
+    ],
+    "all_other_routes_unchanged": true,
+    "official_reference": "https://developers.cloudflare.com/workers/configuration/routing/routes/#matching-behavior",
+    "finding": "Cloudflare matches the entire URL including its query. The exact Staging route did not match account=change or flow=verify; the trailing wildcard corrects these query-bearing Stage requests. The Stage handler rejects paths outside its approved roots."
+  },
+  "retained_child_navigation": {
+    "recorded_at": "2026-12-14T10:53:16Z",
+    "basis": [
+      "saved Production source inspection and replay",
+      "live authenticated browser before and after the Stage patch"
+    ],
+    "original_failure": "The legacy presentation handoff redirected /dashboard/profile to the generic Mini App root, losing the child view. The Model authentication cookie correctly remains scoped to /v1/model and is not a page navigation cookie.",
+    "income_target_correction": {
+      "before": "/sigil/model/dashboard/jobs#history",
+      "after": "/sigil/model/dashboard/more#history"
+    },
+    "production_candidate": "Feature-flagged exact allowlist of six existing static account shells. Existing client API authentication and 401/403 behavior preserved. No cookie widening or server-side API proxy.",
+    "stage_fix": "Render exact public shells captured from the pinned Production factory, rewriting only fixed page and reverify destinations to isolated Stage paths.",
+    "runtime_fix": "Map account links through the fixed Stage accountRoot and select More/history for earnings.",
+    "observed_result": "authenticated retained-page navigation passed; owner confirmation of displayed Model identity remains pending",
+    "production_modified": false
+  }
+}
