@@ -15,10 +15,11 @@ function harness() {
         payment_ref: "PAY-WEB-RENEW-1",
         session_id: "liff-session-1",
         payment_stage: "membership",
-        amount_thb: 799,
+        amount_thb: 1000,
+        paid_at: "2026-09-13T04:30:00.000Z",
         package_code: "standard",
-        "Payment Status": "pending",
-        "Verification Status": "pending",
+        "Payment Status": "paid",
+        "Verification Status": "verified",
       },
     }],
     proofs: [{
@@ -26,7 +27,7 @@ function harness() {
       fields: {
         proof_id: "webproof_123456",
         payment_ref: "PAY-WEB-RENEW-1",
-        status: "submitted",
+        status: "verified",
         note: "schema=mmd_web_payment_proof_v1",
       },
     }],
@@ -38,7 +39,7 @@ function harness() {
         line_user_id: LINE_ID,
         renewal_flow_status: "renewal_pending_payment",
         requested_package: "standard",
-        renewal_amount_thb: 799,
+        renewal_amount_thb: 1000,
       },
     }],
     members: [{
@@ -50,7 +51,7 @@ function harness() {
     }],
     packages: [{
       id: "recPackage123456",
-      fields: { code: "standard", is_active: true, require_approval: false },
+      fields: { code: "standard", is_active: true, require_approval: false, duration_days: 365, renew_price: 1000 },
     }],
     entitlements: [{
       id: "recEntitle123456",
@@ -105,9 +106,12 @@ function harness() {
           }
           return json({ records: found.slice(0, Number(url.searchParams.get("maxRecords") || 100)) }, 200);
         }
-        if (request.method === "POST") {
+        if (request.method === "PATCH" && !recordId) {
           const body = await request.json();
+          assert.deepEqual(body.performUpsert.fieldsToMergeOn, ['payment_ref']);
           const created = (body.records || []).map((item) => {
+            const found=rows.find(row=>row.fields.payment_ref===item.fields.payment_ref);
+            if(found){found.fields={...found.fields,...structuredClone(item.fields)};return found;}
             const row = { id: `recCreated${String(createCount++).padStart(8, "0")}`, fields: structuredClone(item.fields || {}) };
             rows.push(row);
             return row;
@@ -152,7 +156,7 @@ function json(value, status) {
   return new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
 }
 
-test("signed Standard renewal accepts slip money truth and materializes one entitlement", async () => {
+test("already verified Standard renewal materializes one entitlement", async () => {
   const h = harness();
   const response = await reconcileCanonicalWebRenewalProof(renewalRequest(), slipResponse(), h.env);
   const body = await response.json();
@@ -161,7 +165,7 @@ test("signed Standard renewal accepts slip money truth and materializes one enti
   assert.equal(body.verification_status, "verified");
   assert.equal(body.entitlement_materialized, true);
   assert.equal(body.manual_membership_review_required, false);
-  assert.equal(body.renewal_settlement.owner_policy, "membership_slip_simple_accept_v1");
+  assert.equal(body.renewal_settlement.owner_policy, "membership_verified_before_entitlement_v2");
   assert.equal(body.renewal_settlement.package_code, "standard");
 
   assert.equal(h.tables.payments[0].fields["Payment Status"], "paid");
@@ -173,7 +177,7 @@ test("signed Standard renewal accepts slip money truth and materializes one enti
   assert.equal(created.length, 1);
   assert.equal(created[0].fields.package_code, "standard");
   assert.equal(created[0].fields.member_id, MEMBER_ID);
-  assert.equal(created[0].fields.expire_at, "2027-12-31T00:00:00.000Z");
+  assert.equal(created[0].fields.expire_at, "2028-06-28T00:00:00.000Z");
 });
 
 test("amount/package conflict stays pending and never materializes", async () => {
@@ -185,7 +189,7 @@ test("amount/package conflict stays pending and never materializes", async () =>
   assert.equal(body.entitlement_materialized, false);
   assert.equal(body.manual_membership_review_required, true);
   assert.equal(body.renewal_settlement.reason, "renewal_payment_context_not_safe");
-  assert.equal(h.tables.payments[0].fields["Payment Status"], "pending");
+  assert.equal(h.tables.payments[0].fields["Payment Status"], "paid");
   assert.equal(h.tables.entitlements.filter((row) => String(row.fields?.source_ref || "").startsWith("payment:")).length, 0);
 });
 
@@ -199,3 +203,148 @@ test("same accepted payment is idempotent", async () => {
   assert.equal(body.renewal_settlement.duplicate, true);
   assert.equal(h.tables.entitlements.filter((row) => String(row.fields?.source_ref || "").startsWith("payment:")).length, 1);
 });
+
+test('concurrent verified web renewals keep one payment entitlement and one extension',async()=>{
+  const h=harness();
+  const responses=await Promise.all(Array.from({length:6},()=>reconcileCanonicalWebRenewalProof(renewalRequest(),slipResponse(),h.env)));
+  const bodies=await Promise.all(responses.map(r=>r.json()));
+  assert.ok(bodies.every(b=>b.entitlement_materialized===true));
+  const created=h.tables.entitlements.filter(row=>row.fields.payment_ref==='PAY-WEB-RENEW-1');
+  assert.equal(created.length,1); assert.equal(new Set(bodies.map(b=>b.membership_expire_at)).size,1);
+});
+test('retry repairs the renewal receipt after entitlement creation succeeded but session write failed',async()=>{
+  const h=harness(); const transport=h.env.AIRTABLE_HTTP.fetch;
+  let fail=true;
+  h.env.AIRTABLE_HTTP.fetch=async request=>{
+    if (fail && request.method==='PATCH' && new URL(request.url).pathname.endsWith('/renewals/recRenew12345678')) {
+      fail=false; return Response.json({error:'fixture unavailable'},{status:503});
+    }
+    return transport(request);
+  };
+  const first=await(await reconcileCanonicalWebRenewalProof(renewalRequest(),slipResponse(),h.env)).json();
+  assert.equal(first.entitlement_materialized,false);
+  assert.equal(h.tables.entitlements.length,2);
+  const expiry=h.tables.entitlements[1].fields.expire_at;
+  const second=await(await reconcileCanonicalWebRenewalProof(renewalRequest(),slipResponse(),h.env)).json();
+  assert.equal(second.entitlement_materialized,true);
+  assert.equal(second.renewal_settlement.duplicate,true);
+  assert.equal(second.membership_expire_at,expiry);
+  assert.equal(h.tables.entitlements.length,2);
+  assert.equal(h.tables.renewals[0].fields.renewal_flow_status,'materialized');
+});
+test('verified proof belonging to another payment cannot grant rights',async()=>{
+  const h=harness();h.tables.proofs[0].fields.payment_ref='OTHER';
+  const body=await(await reconcileCanonicalWebRenewalProof(renewalRequest(),slipResponse(),h.env)).json();
+  assert.equal(body.entitlement_materialized,false);assert.equal(h.tables.entitlements.length,1);
+});
+
+for (const [offset,allowed] of [[90*86400000,true],[90*86400000+1,false]]) test(`settlement at expired 90-day boundary +${offset-90*86400000}ms`,async()=>{
+  const h=harness();const paid=h.tables.payments[0].fields.paid_at;
+  h.tables.entitlements[0].fields.expire_at=new Date(Date.parse(paid)-offset).toISOString();
+  const body=await(await reconcileCanonicalWebRenewalProof(renewalRequest(),slipResponse(),h.env)).json();
+  assert.equal(body.entitlement_materialized,allowed);
+  if(!allowed)assert.equal(body.renewal_settlement.reason,'renewal_expired_over_90_days_review_required');
+});
+
+ test("legacy signed Standard 799 cannot grant a new entitlement", async()=>{
+  const h=harness();h.tables.payments[0].fields.amount_thb=799;h.tables.renewals[0].fields.renewal_amount_thb=799;
+  const body=await(await reconcileCanonicalWebRenewalProof(renewalRequest(),slipResponse(),h.env)).json();
+  assert.equal(body.entitlement_materialized,false);
+  assert.equal(h.tables.entitlements.length,1);
+ });
+
+for (const [label, mutate, reason] of [
+ ["missing paid date",h=>delete h.tables.payments[0].fields.paid_at,"canonical_payment_date_required"],
+ ["unknown prior expiry",h=>delete h.tables.entitlements[0].fields.expire_at,"canonical_expiry_required"],
+ ["exactly one year expired",h=>h.tables.entitlements[0].fields.expire_at="2025-09-13T04:30:00.000Z","renewal_expired_over_90_days_review_required"],
+ ["older than one year",h=>h.tables.entitlements[0].fields.expire_at="2024-09-13T04:30:00.000Z","renewal_expired_over_90_days_review_required"],
+ ["contradictory base term",h=>h.tables.packages[0].fields.duration_days=999,"membership_package_term_review_required"],
+ ["missing catalog",h=>h.tables.packages.length=0,"membership_package_unavailable"],
+ ["protected tier",h=>h.tables.members[0].fields["Membership Tier"]="Blackcard","protected_membership_manual_review_required"],
+]) test(`signed web ${label} cannot grant rights`,async()=>{
+ const h=harness();mutate(h);const body=await(await reconcileCanonicalWebRenewalProof(renewalRequest(),slipResponse(),h.env)).json();
+ assert.equal(body.entitlement_materialized,false);assert.equal(body.renewal_settlement.reason,reason);assert.equal(h.tables.entitlements.length,1);
+});
+for (const [paidAt,promoted] of [["2026-10-31T16:59:59.999Z",true],["2026-12-31T17:00:00.000Z",false]]) test(`signed Premium renewal Bangkok cutoff ${paidAt}`,async()=>{
+ const h=harness();Object.assign(h.tables.payments[0].fields,{amount_thb:2500,package_code:"premium",paid_at:paidAt});
+ Object.assign(h.tables.renewals[0].fields,{requested_package:"premium",renewal_amount_thb:2500});
+ Object.assign(h.tables.packages[0].fields,{code:"premium",duration_days:730,renew_price:2500});
+ Object.assign(h.tables.entitlements[0].fields,{package_code:"premium",capability:"private_premium",entitlement_level:"premium",expire_at:new Date(Date.parse(paidAt)-30*86400000).toISOString()});
+ const body=await(await reconcileCanonicalWebRenewalProof(renewalRequest(),slipResponse(),h.env)).json();assert.equal(body.entitlement_materialized,true);
+ // Owner 2026-10-12: Premium renewal buys 1 year; the promo adds 1 more year (2 total).
+ assert.equal(body.membership_expire_at,paidAt.replace("2026-",promoted?"2028-":"2027-"));
+ assert.equal(body.membership_term,promoted?"1_year_plus_1_year":"1_year");
+});
+test("signed replay preserves historical 799 rights with missing catalog and paid date",async()=>{
+ const h=harness();const recorded={id:"recPaidHistorical",fields:{entitlement_id:"pay_pay_web_renew_1_standard",member_id:MEMBER_ID,line_user_id:LINE_ID,payment_ref:"PAY-WEB-RENEW-1",package_code:"standard",capability:"private_standard",access_status:"active",expire_at:"2028-12-31T00:00:00Z",membership_expiry_rule:"old_paid_rule"}};
+ h.tables.entitlements.push(structuredClone(recorded));h.tables.packages.length=0;delete h.tables.payments[0].fields.paid_at;h.tables.payments[0].fields.amount_thb=799;h.tables.renewals[0].fields.renewal_amount_thb=799;
+ const body=await(await reconcileCanonicalWebRenewalProof(renewalRequest(),slipResponse(),h.env)).json();assert.equal(body.entitlement_materialized,true);assert.equal(body.renewal_settlement.duplicate,true);assert.deepEqual(h.tables.entitlements[1],recorded);assert.equal(h.tables.entitlements.length,2);
+});
+
+test("expired Standard uses fixed1000 plus180days on purchased base year",async()=>{
+ const h=harness();h.tables.entitlements[0].fields.expire_at="2026-09-01T00:00:00Z";h.tables.packages[0].fields.renew_price=799;
+ const body=await(await reconcileCanonicalWebRenewalProof(renewalRequest(),slipResponse(),h.env)).json();assert.equal(body.entitlement_materialized,true);assert.equal(body.membership_expire_at,"2028-03-11T04:30:00.000Z");assert.equal(body.membership_term,"1_year_plus_180_days");
+});
+
+for (const paymentState of ["pending", "rejected"]) {
+ test(`unverified ${paymentState} slip cannot change money, expiry or entitlement`, async () => {
+  const h=harness();h.tables.payments[0].fields["Payment Status"]=paymentState;h.tables.payments[0].fields["Verification Status"]="pending";h.tables.proofs[0].fields.status="submitted";
+  const before=JSON.stringify(h.tables);
+  const body=await(await reconcileCanonicalWebRenewalProof(renewalRequest(),slipResponse(),h.env)).json();
+  assert.equal(body.entitlement_materialized,false);assert.equal(body.payment_status,paymentState==="rejected"?"rejected":"pending_review");assert.equal(body.renewal_settlement.reason,"canonical_payment_verification_required");assert.equal(JSON.stringify(h.tables),before);
+ });
+}
+
+for (const [packageCode, amount, capability, duration] of [
+  ["standard", 1000, "private_standard", 365],
+  ["premium", 2500, "private_premium", 730],
+]) test("November signed web " + packageCode + " uses six calendar months and persists its term label", async () => {
+  const h = harness();
+  Object.assign(h.tables.payments[0].fields, { amount_thb: amount, package_code: packageCode, paid_at: "2026-11-01T03:00:00.000Z" });
+  Object.assign(h.tables.renewals[0].fields, { requested_package: packageCode, renewal_amount_thb: amount });
+  Object.assign(h.tables.packages[0].fields, { code: packageCode, duration_days: duration, renew_price: amount });
+  Object.assign(h.tables.entitlements[0].fields, { package_code: packageCode, capability, entitlement_level: packageCode, expire_at: "2027-08-30T17:15:00.000Z" });
+  const body = await (await reconcileCanonicalWebRenewalProof(renewalRequest(), slipResponse(), h.env)).json();
+  assert.equal(body.entitlement_materialized, true);
+  assert.equal(body.membership_expire_at, "2029-02-27T17:15:00.000Z");
+  assert.equal(body.membership_term, "1_year_plus_6_months");
+  const row = h.tables.entitlements.find(row => row.fields.payment_ref === "PAY-WEB-RENEW-1");
+  assert.equal(row.fields.start_at, "2027-08-30T17:15:00.000Z");
+  assert.equal(row.fields.membership_term, "1_year_plus_6_months");
+});
+
+for (const [paidAt, expiry] of [
+  ["2026-10-31T17:00:00.000Z", "2028-04-30T17:00:00.000Z"],
+  ["2026-12-31T16:59:59.999Z", "2028-06-28T16:59:59.999Z"],
+]) test("signed web paid-time November policy boundary " + paidAt + " grants the canonical bonus", async () => {
+  const h = harness();
+  h.tables.payments[0].fields.paid_at = paidAt;
+  h.tables.entitlements[0].fields.expire_at = new Date(Date.parse(paidAt) - 30 * 86400000).toISOString();
+  const body = await (await reconcileCanonicalWebRenewalProof(renewalRequest(), slipResponse(), h.env)).json();
+  assert.equal(body.entitlement_materialized, true);
+  assert.equal(body.membership_expire_at, expiry);
+  assert.equal(body.membership_term, paidAt.startsWith("2026-12") ? "1_year_plus_180_days" : "1_year_plus_6_months");
+});
+
+test("November signed renewal still rejects a payment one millisecond beyond the renewal-price window", async () => {
+  const h = harness();
+  const paidAt = "2026-11-01T03:00:00.000Z";
+  h.tables.payments[0].fields.paid_at = paidAt;
+  h.tables.entitlements[0].fields.expire_at = new Date(Date.parse(paidAt) - 90 * 86400000 - 1).toISOString();
+  const body = await (await reconcileCanonicalWebRenewalProof(renewalRequest(), slipResponse(), h.env)).json();
+  assert.equal(body.entitlement_materialized, false);
+  assert.equal(body.renewal_settlement.reason, "renewal_expired_over_90_days_review_required");
+  assert.equal(h.tables.entitlements.length, 1);
+});
+
+test("November pending proof never grants the advertised six-month benefit", async () => {
+  const h = harness();
+  h.tables.payments[0].fields.paid_at = "2026-11-01T03:00:00.000Z";
+  h.tables.proofs[0].fields.status = "pending";
+  const before = structuredClone(h.tables.entitlements);
+  const body = await (await reconcileCanonicalWebRenewalProof(renewalRequest(), slipResponse(), h.env)).json();
+  assert.equal(body.entitlement_materialized, false);
+  assert.deepEqual(h.tables.entitlements, before);
+});
+
+

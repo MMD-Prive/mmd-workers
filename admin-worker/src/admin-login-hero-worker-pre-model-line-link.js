@@ -1,9 +1,11 @@
 import coreWorker from "./admin-login-hero-worker-core.js";
 import dashboardWorker from "./dashboard-worker.js";
 import { handleAdminDashboardJobsRequest, isAdminDashboardJobsView } from "./admin-dashboard-jobs.js";
+import { handleAdminDashboardPaymentLinkRequest, isAdminDashboardPaymentLinkView } from "./admin-dashboard-payment-link.js";
+import { handleAdminJobVoidRequest, VOID_PATH } from "./admin-job-void.js";
 import { readCredentialBoundAdminActor } from "./credential-bound-admin-session.js";
 import { tryHandleEmailLessLineRenewalRecovery } from "./payment-review-line-recovery.js";
-import { tryHandleSigilPendingClientLink } from "./sigil-jobs-pending-client-link.js";
+import { isHeldReconcileRequest, tryHandleSigilPendingClientLink } from "./sigil-jobs-pending-client-link.js";
 import {
   augmentSigilJobCreateResponse,
   isSigilJobMembershipActionRequest,
@@ -111,6 +113,9 @@ export default {
     if (path === ADMIN_DASHBOARD_PATH) {
       return handleCredentialBoundDashboard(request, env, ctx);
     }
+    if (path === VOID_PATH) {
+      return handleCredentialBoundJobVoid(request, env);
+    }
     if (path === CLIENT_INTELLIGENCE_PATH) {
       return handleCredentialBoundClientIntelligence(request, env);
     }
@@ -124,10 +129,14 @@ export default {
     // verification remains the materialization boundary.
     let membershipActionContext = null;
     if (isSigilJobMembershipActionRequest(path, request.method)) {
-      const prepared = await prepareSigilJobCreateRequest(request, env);
-      if (prepared.response) return prepared.response;
-      request = prepared.request;
-      membershipActionContext = prepared;
+      const body = await request.clone().json().catch(() => null);
+      // Held reconciliation reads money from the Session and has no incoming quote.
+      if (!isHeldReconcileRequest(body || {})) {
+        const prepared = await prepareSigilJobCreateRequest(request, env);
+        if (prepared.response) return prepared.response;
+        request = prepared.request;
+        membershipActionContext = prepared;
+      }
     }
 
     // SIGIL Jobs may create an operationally held private job before a canonical
@@ -220,6 +229,11 @@ async function handleCredentialBoundDashboard(request, env, ctx) {
     return dashboardJson({ ok: false, error: "mms_partner_scope_forbidden" }, 403);
   }
 
+  if (isAdminDashboardPaymentLinkView(url)) {
+    if (method === "HEAD") return dashboardJson({ ok: false, error: "method_not_allowed" }, 405);
+    return handleAdminDashboardPaymentLinkRequest(request, env, actor);
+  }
+
   if (isAdminDashboardJobsView(url)) {
     const delegated = new Request(request, { method: "GET" });
     const response = await handleAdminDashboardJobsRequest(delegated, env, actor);
@@ -290,6 +304,16 @@ async function handleCredentialBoundClientIntelligence(request, env) {
   const responseHeaders = new Headers(response.headers);
   responseHeaders.delete("content-length");
   return new Response(null, { status: response.status, headers: responseHeaders });
+}
+
+async function handleCredentialBoundJobVoid(request, env) {
+  const url = new URL(request.url);
+  if (url.hostname !== "mmdbkk.com" && url.hostname !== "www.mmdbkk.com") {
+    return dashboardJson({ ok: false, error: "void_host_not_allowed" }, 403);
+  }
+  const actor = await readCredentialBoundAdminActor(request, env);
+  if (!actor) return dashboardJson({ ok: false, error: "unauthorized" }, 401);
+  return handleAdminJobVoidRequest(request, env, actor);
 }
 
 async function handleCredentialBoundClientIntelligenceAudit(request, env) {

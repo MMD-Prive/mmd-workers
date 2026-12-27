@@ -165,6 +165,27 @@ Rules:
 
 Current normalized values: `male`, `female`, `nonbinary`, `other`, `prefer_not_to_say`, `unknown`.
 
+## X / Preview lead handoff (25 October 2026)
+
+The social acquisition CTA links to `https://t.me/MMDPriveTH`, a public Preview surface with visitors of different genders. A passive channel viewer cannot receive a private HYPE DM. The Preview channel CTA and join welcome therefore offer only the HYPE deep link `https://t.me/mmdprivebot?start=route`.
+
+After a new human **private** `/start route`, HYPE offers signup and renewal links and asks for the visitor's gender before service intake. The visitor can choose not to specify. HYPE shares the first-contact LIFF link privately. The link contains an encrypted, short-lived source selection and carries no Telegram identifier. The public Preview channel still links to the bot.
+
+The first-contact form saves name, email and phone against the verified LINE identity before asking for Public or Private, model preferences and budget. It stores the source gender only when supplied and keeps both steps in the Console Inbox. Visitors who select female receive Public **Profiles** and **Booking** links when they finish. The profiles page footer uses `webflow/profiles/profiles-first-contact-audience.html` to apply the existing public audience filter. This selection does not grant member or Private access.
+
+A bare private `/start` keeps the general menu:
+
+- `สมัครสมาชิกใหม่` → `/pay/membership`
+- `ต่ออายุสมาชิก` → `/member/liff?intent=renew`
+- `ดูหนุ่ม ๆ · คุยต่อทาง LINE` → `https://lin.ee/xRqsALs` (or configured MMD LINE URL)
+- `กลับไป Telegram Preview` → `https://t.me/MMDPriveTH` (or configured Preview URL)
+
+Public join welcomes and private starts also display the approved CARE BACK membership announcement while `isPrivateCareBackAnnouncementVisible()` is true: Premium signup totals 2 years; Premium renewal buys 1 year plus 1 bonus year; Standard renewal buys 1 year plus 180 bonus days, subject to canonical eligibility. Announcement ends at 1 November 2026 00:00 Bangkok; signup/renewal links remain available after the announcement. No amounts, individual eligibility, or payment approval are asserted in the welcome.
+
+Public join welcomes introduce HYPE, show the current membership announcement, and invite a private conversation. The acquisition flow does not read personal operational status. Self-reported routing stays in first-contact intake. Existing Hall and Private visibility gates continue to govern their respective routes.
+
+The legacy `/start preview` campaign verification route remains intact for backward compatibility. Posting to Telegram, pinning messages, and production deployment require a separately approved operational action.
+
 ## Preview presence and welcome
 
 Preview is a HYPE-managed public-safe Telegram surface.

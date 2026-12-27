@@ -1,9 +1,12 @@
 import { readMemberAppSession } from "./member-app-api.js";
 import { readMemberHistoryRecoveryStatus } from "./member-history-recovery.js";
 import {
-  lifetimePointsFromPreload,
-  readMemberHistoryPreload,
-} from "./member-history-preload.js";
+  guardPointsDisplaySources,
+  pendingPointsForDisplay,
+  paymentRefsForPoints,
+  sessionIdsForHistoricalPoints,
+  isHistoricalPointsRecord,
+} from "./points-display-source-guard.js";
 
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const MEMBERS_TABLE = "tblgWc5VRon5o8Mhk";
@@ -38,58 +41,161 @@ export function isMyMmdLifetimePointsPath(requestOrUrl) {
   return ELIGIBLE_PATHS.has(url.pathname);
 }
 
+// Match the Payments writer's base_phase1 chain, including zero-point lots.
+// Read only after the payment, session, member and owner checks. Never rebuild
+// the carry from available points, which can expire or be redeemed.
+function verifiedCarry(records, verified) {
+  const base = row => normalizeToken(row.fields?.points_bucket?.name ?? row.fields?.points_bucket) === "base_phase1";
+  const rows = verified.filter(base);
+  if (!rows.length || records.filter(base).length !== rows.length) return null;
+  const chain = rows.map(({fields: f}) => ({
+    at: Date.parse(f.posted_at), prior: Number(f.prior_remainder_thb),
+    after: Number(f.remainder_after_thb), policy: f.rate_policy,
+  })).sort((a, b) => a.at - b.at);
+  let last = -Infinity, carry = 0;
+  for (const row of chain) {
+    if (row.policy !== "phase1_100_thb_1_pt_remainder" ||
+        !Number.isFinite(row.at) || row.at <= last || row.at > Date.now() ||
+        row.prior !== carry || !Number.isSafeInteger(row.after) ||
+        row.after < 0 || row.after >= 100) return null;
+    last = row.at;
+    carry = row.after;
+  }
+  return carry;
+}
+
 export async function prepareMyMmdLifetimePointsContext(request, env = {}) {
   if (!(request instanceof Request) || request.method !== "GET" || !isMyMmdLifetimePointsPath(request)) return null;
-  if (!env.AIRTABLE_API_KEY || !env.AIRTABLE_BASE_ID) return null;
-  const session = await readMemberAppSession(request, env);
-  if (!session?.memberId || !session?.lineUserId) return null;
-
   try {
-    try {
-      const preload = await readMemberHistoryPreload(env, session.lineUserId);
-      // The preload projection only contains a lifetime aggregate and cannot
-      // represent lot expiry. Read the ledger below so each entry is aged
-      // from its own posted/entered date.
-    } catch (error) {
-      console.warn({ event: "my_mmd_points_preload_lookup_failed", failure_class: safeFailure(error) });
-    }
+    const session = await readMemberAppSession(request, env);
+    return await readMyMmdVerifiedPointsContext(env, session && { ...session, strictIdentity: true });
+  } catch { return { state: "checking", pointsRecoveryPending: true }; }
+}
 
-    const recoveryStatus = await readMemberHistoryRecoveryStatus(env, session.lineUserId);
-    const recoveryState = normalizeToken(recoveryStatus?.state);
-    if (["checking", "in_progress", "review_required"].includes(recoveryState)) {
-      return { state: "checking", recoveryState, pointsRecoveryPending: true };
-    }
-    if (recoveryState === "blocked") {
-      return { state: "blocked", recoveryState, pointsRecoveryPending: false };
-    }
+// Server-internal only. Resolve the owner before reading either ledger.
+// History may be shown during review, but balances always require reconciliation.
+export async function resolveActivityOwner(env, session, allowPendingHistory = false) {
+  const unavailable = { state: "checking", recoveryState: "review_required", pointsRecoveryPending: true };
+  if (session?.memberExists === false || session?.readGraceOnly === true) return unavailable;
+  if (!env.AIRTABLE_API_KEY || !env.AIRTABLE_BASE_ID || !session?.memberId || !/^U[0-9a-f]{32}$/i.test(session?.lineUserId || "")) return unavailable;
+  // Allow a validated preload on a cache miss without writing during a status read.
+  const store = env.LIFF_IDENTITY_KV;
+  const readOnly = { ...env, LIFF_IDENTITY_KV: store?.get ? { get: store.get.bind(store) } : null };
+  const recoveryStatus = await readMemberHistoryRecoveryStatus(readOnly, session.lineUserId, {
+    readPreloadOnMiss: session.strictIdentity === true, memberId: session.memberId,
+  });
+  const recoveryState = normalizeToken(recoveryStatus?.state);
+  const pending = recoveryState !== "reconciled" && recoveryState !== "blocked";
+  if (pending && !allowPendingHistory) {
+    return { state: "checking", recoveryState, pointsRecoveryPending: true };
+  }
+  if (recoveryState === "blocked") {
+    return { state: "blocked", recoveryState, pointsRecoveryPending: false };
+  }
 
-    const member = await resolveMember(env, session.memberId);
-    if (!member) return null;
-    const formula = pointsFormula(member.memberId, member.email);
-    if (!formula) return null;
+  const member = await resolveMember(env, session.memberId, session.lineUserId);
+  if (!member) return unavailable;
+  const clients = await airtableList(env, env.AIRTABLE_TABLE_CLIENTS || "tblVv58TCbwh5j1fS", {
+    filterByFormula: `{line_user_id}=${formulaString(session.lineUserId)}`, maxRecords: 3,
+  });
+  if (clients.length !== 1 || clean(clients[0]?.fields?.line_user_id) !== session.lineUserId) {
+    return { ...unavailable, reason: clients.length > 1 ? "canonical_client_ambiguous" : "canonical_client_unresolved" };
+  }
+  const clientId = clean(clients[0]?.id);
+  if (!/^rec[A-Za-z0-9]+$/.test(clientId) || member.clientIds.length !== 1 || member.clientIds[0] !== clientId) {
+    return { ...unavailable, reason: "member_client_mismatch" };
+  }
+  return { state: "linked", clientId, member, pending, recoveryState };
+}
+
+// Internal callers must supply identity from the canonical resolver, never a
+// browser/query identity. Historical posted awards use their existing writer
+// contract; new payment-backed awards still require verified payment truth.
+export async function readMyMmdVerifiedPointsContext(env = {}, session = {}, onVerifiedOwner) {
+  const unavailable = { state: "checking", recoveryState: "review_required", pointsRecoveryPending: true };
+  try {
+    const owner = await resolveActivityOwner(env, session, Boolean(onVerifiedOwner));
+    if (owner.reason === "canonical_client_ambiguous") return { ...unavailable, reason: "canonical_client_unresolved" };
+    if (owner.state !== "linked") return owner;
+    const { member, clientId, pending, recoveryState } = owner;
+    const formula = pointsFormula(member.memberId);
+    if (!formula) return unavailable;
+    // Keep the verified client identifier internal.
+    if (onVerifiedOwner) onVerifiedOwner(clientId, pending, member);
+    if (pending) return { state: "checking", recoveryState, pointsRecoveryPending: true };
     const records = await airtableList(env, env.AIRTABLE_TABLE_POINTS_LEDGER || POINTS_LEDGER_TABLE, {
       filterByFormula: formula,
       maxRecords: MAX_RECORDS,
     });
+    if (records.some(row => typeof row?.fields?.member_id !== "string" || clean(row.fields.member_id) !== member.memberId || !matchesMemberEvidence(row.fields, member))) {
+      return { ...unavailable, reason: "ledger_owner_mismatch" };
+    }
+    const refs = paymentRefsForPoints(records);
+    const payments = [];
+    // Bound each formula and fail closed rather than falling back to profile
+    // points if canonical Payments cannot be read completely.
+    for (let offset = 0; offset < refs.length; offset += 40) {
+      const clauses = refs.slice(offset, offset + 40).map(ref => `{Payment Reference}=${formulaString(ref)}`);
+      payments.push(...await airtableList(env, env.AIRTABLE_TABLE_PAYMENTS || "tblWGGJJOx5eBvBZJ", {
+        filterByFormula: clauses.length === 1 ? clauses[0] : `OR(${clauses.join(",")})`, maxRecords: MAX_RECORDS,
+      }));
+    }
+    if (payments.some(row => !matchesMemberEvidence(row.fields, member))) return unavailable;
+    const sessionIds = sessionIdsForHistoricalPoints(records);
+    const sessions = [];
+    for (let offset = 0; offset < sessionIds.length; offset += 40) {
+      const clauses = sessionIds.slice(offset, offset + 40).map(id => `{session_id}=${formulaString(id)}`);
+      sessions.push(...await airtableList(env, env.AIRTABLE_TABLE_SESSIONS || "tblC98mKWbzmPuNzX", {
+        filterByFormula: clauses.length === 1 ? clauses[0] : `OR(${clauses.join(",")})`, maxRecords: MAX_RECORDS,
+      }));
+    }
+    if (sessions.some(row => !matchesMemberEvidence(row.fields, member))) return unavailable;
+    const guarded = guardPointsDisplaySources(records, payments, { clientId, sessions });
+    if (guarded.state !== "verified") return {
+      ...unavailable, sourceReviewRequired: true, historicalPoints: guarded.historicalPoints,
+    };
+    // Discounts require explicit canonical service classification as well as
+    // the payment/amount/session guard. Missing category is owner review.
+    const spendRows = guarded.verifiedRecords.filter(row => Number(row?.fields?.points) > 0);
+    const serviceSpendVerified = spendRows.every(row => {
+      // Historical Points acceptance must not certify current payment truth
+      // or newly unlock spend-based discounts/entitlements.
+      if (isHistoricalPointsRecord(row)) return false;
+      const matches = payments.filter(p => p?.fields?.["Payment Reference"] === row?.fields?.payment_ref);
+      return matches.length === 1 && row?.fields?.session_id && ["service", "service_payment"].includes(normalizeToken(matches[0].fields.payment_kind || matches[0].fields.payment_type));
+    });
+    const cutoff = Date.now() - POINTS_TTL_MS;
+    const serviceSpend365Thb = serviceSpendVerified ? spendRows.reduce((sum, row) => {
+      const f = row.fields;
+      return Date.parse(f.posted_at || f.created_at || row.createdTime) >= cutoff ? sum + Number(f.eligible_amount_thb ?? f.amount_thb) : sum;
+    }, 0) : null;
     return {
-      ...summarizeLifetimePoints(records),
-      recoveryState: normalizeToken(recoveryStatus?.state) || null,
+      ...summarizeLifetimePoints(guarded.verifiedRecords),
+      carryThb: verifiedCarry(records, guarded.verifiedRecords),
+      pendingBalance: pendingPointsForDisplay(records, payments, clientId),
+      historicalPoints: guarded.historicalPoints,
+      sourceVerified: true,
+      serviceSpendVerified,
+      serviceSpend365Thb,
+      recoveryState,
       pointsRecoveryPending: false,
     };
   } catch (error) {
     console.warn({ event: "my_mmd_lifetime_points_lookup_failed", failure_class: safeFailure(error) });
-    return null;
+    return unavailable;
   }
 }
 
 export async function applyMyMmdLifetimePointsResponse(request, response, context) {
-  if (!(response instanceof Response) || !context || !response.ok || !isMyMmdLifetimePointsPath(request)) return response;
+  if (!(response instanceof Response) || !response.ok || !isMyMmdLifetimePointsPath(request)) return response;
   const contentType = String(response.headers.get("content-type") || "").toLowerCase();
   if (!contentType.includes("application/json")) return response;
   const payload = await response.clone().json().catch(() => null);
   if (!payload || typeof payload !== "object") return response;
   const path = new URL(request.url).pathname;
-  const patched = patchLifetimePointsPayload(path, payload, context);
+  const safeContext = context?.sourceVerified === true || context?.pointsRecoveryPending || context?.state === "blocked"
+    ? context : { state: "checking", recoveryState: "review_required", pointsRecoveryPending: true };
+  const patched = patchLifetimePointsPayload(path, payload, safeContext);
   if (JSON.stringify(patched) === JSON.stringify(payload)) return response;
   const headers = new Headers(response.headers);
   headers.delete("content-length");
@@ -160,11 +266,16 @@ export function patchLifetimePointsPayload(path, payload, summary) {
     return patchPendingLifetimePointsPayload(path, payload);
   }
   if (normalizeToken(summary?.recoveryState) === "blocked" || summary?.state === "blocked") {
-    return patchBlockedLifetimePointsPayload(path, payload);
+    return patchBlockedLifetimePointsPayload(path, patchPendingLifetimePointsPayload(path, payload));
   }
 
   const safeSummary = {
     confirmedBalance: summary.confirmedBalance,
+    pendingBalance: summary.pendingBalance ?? null,
+    carryThb: summary.sourceVerified === true && Number.isSafeInteger(summary.carryThb) &&
+      summary.carryThb >= 0 && summary.carryThb < 100 ? summary.carryThb : null,
+    expiredBalance: summary.expiredPoints ?? null,
+    expiredPoints: summary.expiredPoints ?? null,
     earnedTotal: summary.earnedTotal,
     redeemedTotal: summary.redeemedTotal,
     currencyLabel: "MMD Points",
@@ -280,6 +391,10 @@ function patchPendingLifetimePointsPayload(path, payload) {
       summary: {
         ...(isObject(payload.summary) ? payload.summary : {}),
         confirmedBalance: null,
+        carryThb: null,
+        pendingBalance: null,
+        expiredBalance: null,
+        expiredPoints: null,
         earnedTotal: null,
         redeemedTotal: null,
       },
@@ -292,6 +407,10 @@ function patchPendingLifetimePointsPayload(path, payload) {
       points: {
         ...(isObject(payload.points) ? payload.points : {}),
         confirmedBalance: null,
+        carryThb: null,
+        pendingBalance: null,
+        expiredBalance: null,
+        expiredPoints: null,
         earnedTotal: null,
         redeemedTotal: null,
       },
@@ -347,6 +466,10 @@ function patchBlockedLifetimePointsPayload(path, payload) {
       points: {
         ...(isObject(payload.points) ? payload.points : {}),
         confirmedBalance: null,
+        carryThb: null,
+        pendingBalance: null,
+        expiredBalance: null,
+        expiredPoints: null,
         earnedTotal: null,
         redeemedTotal: null,
       },
@@ -361,6 +484,10 @@ function patchBlockedLifetimePointsPayload(path, payload) {
       summary: {
         ...(isObject(payload.summary) ? payload.summary : {}),
         confirmedBalance: null,
+        carryThb: null,
+        pendingBalance: null,
+        expiredBalance: null,
+        expiredPoints: null,
         earnedTotal: null,
         redeemedTotal: null,
       },
@@ -371,27 +498,38 @@ function patchBlockedLifetimePointsPayload(path, payload) {
   return payload;
 }
 
-async function resolveMember(env, memberId) {
+async function resolveMember(env, memberId, lineUserId) {
   const rows = await airtableList(env, env.AIRTABLE_TABLE_MEMBERS || MEMBERS_TABLE, {
     filterByFormula: `{member_id}=${formulaString(memberId)}`,
     maxRecords: 2,
   });
   if (rows.length !== 1) return null;
   const fields = rows[0].fields || {};
-  const canonicalMemberId = clean(fields.member_id || memberId);
-  if (!canonicalMemberId) return null;
+  const canonicalMemberId = typeof fields.member_id === "string" ? clean(fields.member_id) : "";
+  if (!canonicalMemberId || canonicalMemberId !== memberId) return null;
+  // A populated LINE identity must agree with the authenticated owner.
+  if (fields.line_id != null && (typeof fields.line_id !== "string" || clean(fields.line_id) !== lineUserId)) return null;
   return {
-    memberId: canonicalMemberId,
-    email: normalizeEmail(fields["Contact Email"] || fields.email),
+    memberId: canonicalMemberId, recordId: rows[0].id, lineUserId,
+    clientIds: Array.isArray(fields.Clients) ? fields.Clients.map(value => clean(value?.id || value)) : [],
   };
 }
 
-function pointsFormula(memberId, email) {
-  const clauses = [];
-  if (memberId) clauses.push(`{member_id}=${formulaString(memberId)}`);
-  if (email) clauses.push(`LOWER({member_email}&"")=${formulaString(email)}`);
-  if (!clauses.length) return "";
-  return clauses.length === 1 ? clauses[0] : `OR(${clauses.join(",")})`;
+// Airtable's Member link contains record IDs, not business member IDs.
+// Optional legacy fields can be absent, but must not contradict the session.
+export function matchesMemberEvidence(fields, member) {
+  if (!fields || !member?.memberId || !member.lineUserId) return false;
+  for (const [key, expected] of [["member_id", member.memberId], ["line_user_id", member.lineUserId]]) {
+    const value = fields[key];
+    if (value != null && (typeof value !== "string" || clean(value) !== expected)) return false;
+  }
+  if (fields.Member == null) return true;
+  return /^rec[A-Za-z0-9]{14}$/.test(member.recordId || "") &&
+    Array.isArray(fields.Member) && fields.Member.length === 1 && fields.Member[0] === member.recordId;
+}
+
+function pointsFormula(memberId) {
+  return memberId ? `{member_id}=${formulaString(memberId)}` : "";
 }
 
 async function airtableList(env, table, { filterByFormula = "", maxRecords = MAX_RECORDS } = {}) {
@@ -418,6 +556,7 @@ async function airtableList(env, table, { filterByFormula = "", maxRecords = MAX
       clearTimeout(timeout);
     }
   } while (offset && records.length < maxRecords);
+  if (offset) throw new Error("points_source_read_incomplete");
   return records;
 }
 
@@ -448,11 +587,6 @@ function parseDate(value) {
 
 function formulaString(value) {
   return `'${clean(value).replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
-}
-
-function normalizeEmail(value) {
-  const email = clean(value).toLowerCase();
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : "";
 }
 
 function normalizeToken(value) {

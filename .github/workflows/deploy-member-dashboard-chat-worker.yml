@@ -3,25 +3,15 @@ name: Deploy member-dashboard-chat-worker
 on:
   workflow_dispatch:
     inputs:
-      payment_center_pending_intent_approved:
-        description: "Consented LINE test account and pending membership intent explicitly approved"
+      production_approved:
+        description: "Explicit approval for this Worker release"
         type: boolean
-        required: false
+        required: true
         default: false
-      payment_center_test_plan:
-        description: "Approved test plan reference for authenticated Payment Center acceptance"
+      approved_sha:
+        description: "Exact reviewed main SHA"
         type: string
-        required: false
-  push:
-    branches:
-      - main
-    paths:
-      - "member-dashboard-chat-worker/**"
-      - "shared/verified-member-concierge.mjs"
-      - ".github/workflows/deploy-member-dashboard-chat-worker.yml"
-      - "shared/payment-intelligence.mjs"
-      - "shared/canonical-payment-evidence*"
-      - "shared/test/payment-memory-r2.mjs"
+        required: true
 
 concurrency:
   group: deploy-member-dashboard-chat-worker-production
@@ -32,7 +22,39 @@ permissions:
   issues: write
 
 jobs:
+  release-scope:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.production_approved == true && inputs.approved_sha == github.sha
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      deploy_required: ${{ steps.scope.outputs.deploy_required }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # Guide-only fixes are deployed separately with inherited live settings.
+      # Do not run the unrelated MMS deploy and route sync for this scope.
+      - id: guide_scope
+        if: github.event_name == 'push'
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+        run: node scripts/guide-notifier-release-scope.mjs
+      - id: scope
+        if: steps.guide_scope.outputs.guide_only != 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+        run: node scripts/kenji-pause-release-scope.mjs
+
   validate-and-deploy:
+    needs: release-scope
+    if: needs.release-scope.outputs.deploy_required == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -42,8 +64,6 @@ jobs:
       CLOUDFLARE_ZONE_ID: "2d62396174fa2ddadbbcd0e8cf0f3367"
       WORKER_NAME: "member-dashboard-chat-worker"
       NO_COLOR: "1"
-      AI_SERVICE_SMOKE_TOKEN: ${{ secrets.AI_SERVICE_SMOKE_TOKEN }}
-      MY_MMD_E2E_ID_TOKEN: ${{ secrets.MY_MMD_E2E_ID_TOKEN }}
 
     steps:
       - name: Check out repository
@@ -132,6 +152,7 @@ jobs:
           node --test scripts/member-dashboard-payment-acceptance-gate.test.mjs
           npm run test:payment-delivery
           node --check member-dashboard-chat-worker/src/index.js
+          node --test member-dashboard-chat-worker/test/album-v3-release.test.mjs
           node --check member-dashboard-chat-worker/src/my-mmd-orders-webflow-page.js
           node --check member-dashboard-chat-worker/src/front-gate-index.js
           node --check member-dashboard-chat-worker/src/mms-ai-knowledge-v4.js
@@ -143,15 +164,36 @@ jobs:
           node --experimental-global-webcrypto --test member-dashboard-chat-worker/test/kenji-live-concierge-runtime.test.mjs shared/verified-member-concierge.test.mjs
           node --test member-dashboard-chat-worker/test/line-membership-fallback.test.mjs
           node --test member-dashboard-chat-worker/test/model-availability-reminder.test.mjs
+          node --test member-dashboard-chat-worker/test/mms-therapist-deploy-routes.test.mjs
           node --test member-dashboard-chat-worker/test/mms-therapist-auth-front-gate.test.mjs
           node --test member-dashboard-chat-worker/test/internal-ai-service-binding-smoke.test.mjs
           node --test member-dashboard-chat-worker/test/eligible-recommendation-smoke-policy.test.mjs
           node --experimental-global-webcrypto --test member-pages-worker/private-teaser.test.mjs webflow/profiles/private-teaser-handoff.test.mjs
 
+      - name: Verify Kenji production model-off contract
+        id: kenji_contextual_shadow_smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Eq '^KENJI_LINE_CONTEXTUAL_SHADOW_ENABLED = "false"$' member-dashboard-chat-worker/wrangler.toml
+          grep -Eq '^LINE_AUTO_REPLY_ENABLED = "true"$' member-dashboard-chat-worker/wrangler.toml
+          grep -Eq '^LINE_KENJI_MODEL_ENABLED = "false"$' member-dashboard-chat-worker/wrangler.toml
+          grep -Eq '^LINE_KENJI_DETERMINISTIC_CONVERSATION_ENABLED = "true"$' member-dashboard-chat-worker/wrangler.toml
+          node --test scripts/kenji-model-off-workflow.test.mjs
+          node --test member-dashboard-chat-worker/test/kenji-membership-sales-conversation.test.mjs
+          node --test member-dashboard-chat-worker/test/kenji-line-contextual-understanding-shadow.test.mjs
+          node --test member-dashboard-chat-worker/test/line-webhook.test.mjs
+
+      - name: Validate guide notification contract
+        run: node --test member-dashboard-chat-worker/test/guide-owner-notifications.test.mjs
+
       - name: Validate Cloudflare version upload
         id: wrangler_dry_run
         working-directory: member-dashboard-chat-worker
-        run: npx --yes wrangler@4 versions upload --dry-run --keep-vars
+        run: |
+          npx --yes wrangler@4 versions upload --dry-run --keep-vars --outdir "$RUNNER_TEMP/guide-notifier-bundle"
+          node ../scripts/check-guide-notifier-bundle.mjs "$RUNNER_TEMP/guide-notifier-bundle/guide-notification-entry.js"
+          node ../scripts/check-mms-therapist-bundle.mjs "$RUNNER_TEMP/guide-notifier-bundle/guide-notification-entry.js"
 
       - name: Upload member-dashboard-chat-worker version
         id: upload
@@ -167,68 +209,13 @@ jobs:
             --message "GitHub Actions ${GITHUB_SHA}" \
             2>&1 | tee "$RUNNER_TEMP/member-dashboard-chat-worker-upload.log"
 
-      - name: Apply pending Durable Object migration with direct deploy
+      - name: Refuse direct deployment fallback
         id: migration_deploy
         if: steps.upload.outcome == 'failure'
-        shell: bash
-        working-directory: member-dashboard-chat-worker
         run: |
-          set -euo pipefail
-          upload_log="$RUNNER_TEMP/member-dashboard-chat-worker-upload.log"
-          if ! grep -Fq "pending Durable Object migration" "$upload_log"; then
-            echo "versions upload failed for a non-migration reason; refusing direct deploy" >&2
-            exit 1
-          fi
+          echo "Version upload failed; migration or upload recovery requires separate approval." >&2
+          exit 1
 
-          tmp_config="wrangler.migration-deploy.toml"
-          trap 'rm -f "$tmp_config"' EXIT
-          node <<'NODE'
-          const fs = require("node:fs");
-          const source = fs.readFileSync("wrangler.toml", "utf8").split(/\r?\n/);
-          const output = [];
-          let skip = false;
-          for (const line of source) {
-            const trimmed = line.trim();
-            if (trimmed === "[triggers]" || trimmed === "[[routes]]") {
-              skip = true;
-              continue;
-            }
-            if (skip && /^\[/.test(trimmed)) {
-              skip = false;
-              if (trimmed === "[triggers]" || trimmed === "[[routes]]") {
-                skip = true;
-                continue;
-              }
-            }
-            if (!skip) output.push(line);
-          }
-          fs.writeFileSync("wrangler.migration-deploy.toml", output.join("\n"));
-          NODE
-
-          if grep -Eq '^\[\[routes\]\]|^\[triggers\]' "$tmp_config"; then
-            echo "temporary migration config still contains production route/trigger blocks" >&2
-            exit 1
-          fi
-          grep -q '^main = "src/my-mms-customer-front-gate-entry.js"$' "$tmp_config"
-          grep -q '^\[\[durable_objects.bindings\]\]$' "$tmp_config"
-          grep -q '^\[\[migrations\]\]$' "$tmp_config"
-          grep -q '^\[\[services\]\]$' "$tmp_config"
-
-          tag="gha-migration-${GITHUB_SHA:0:12}"
-          npx --yes wrangler@4 deploy \
-            --config "$tmp_config" \
-            --keep-vars \
-            --tag "$tag" \
-            --message "GitHub Actions Durable Object migration ${GITHUB_SHA}" \
-            2>&1 | tee "$RUNNER_TEMP/member-dashboard-chat-worker-migration-deploy.log"
-
-          version_id="$(sed -n -E 's/.*(Current|Worker) Version ID:[[:space:]]*([0-9a-fA-F-]+).*/\2/p' "$RUNNER_TEMP/member-dashboard-chat-worker-migration-deploy.log" | tail -n 1)"
-          if [ -z "$version_id" ]; then
-            echo "Unable to parse Worker Version ID from direct migration deploy output" >&2
-            exit 2
-          fi
-          echo "MEMBER_DASHBOARD_CHAT_WORKER_VERSION_ID=$version_id" >> "$GITHUB_ENV"
-          echo "Resolved direct-deploy version $version_id"
       - name: Resolve uploaded version ID
         id: resolve_version
         if: steps.upload.outcome == 'success'
@@ -255,7 +242,11 @@ jobs:
           npx --yes wrangler@4 versions deploy "${MEMBER_DASHBOARD_CHAT_WORKER_VERSION_ID}@100%" -y \
             2>&1 | tee "$RUNNER_TEMP/member-dashboard-chat-worker-deploy.log"
 
-      - name: Sync MMS Therapist auth and AI smoke routes
+      - name: Ensure durable payment notification retry schedule
+        if: steps.deploy.outcome == 'success' || steps.migration_deploy.outcome == 'success'
+        run: node scripts/ensure-payment-notification-cron.mjs member-dashboard-chat-worker
+
+      - name: Verify existing MMS Therapist auth and AI smoke routes
         id: route_sync
         if: steps.deploy.outcome == 'success' || steps.migration_deploy.outcome == 'success'
         shell: bash
@@ -266,8 +257,22 @@ jobs:
           const zoneId = process.env.CLOUDFLARE_ZONE_ID;
           const worker = process.env.WORKER_NAME;
           const desired = [
+            "mmdbkk.com/male-massage/member*",
+            "www.mmdbkk.com/male-massage/member*",
+            "mmdbkk.com/api/mms/app/*",
+            "www.mmdbkk.com/api/mms/app/*",
             "mmdbkk.com/male-massage/therapists/api/auth/*",
             "www.mmdbkk.com/male-massage/therapists/api/auth/*",
+            "mmdbkk.com/male-massage/therapists*",
+            "mmdbkk.com/male-massage/therapists/login*",
+            "mmdbkk.com/male-massage/therapists/me*",
+            "mmdbkk.com/male-massage/therapists/app*",
+            "mmdbkk.com/male-massage/therapists/api/app/*",
+            "www.mmdbkk.com/male-massage/therapists*",
+            "www.mmdbkk.com/male-massage/therapists/login*",
+            "www.mmdbkk.com/male-massage/therapists/me*",
+            "www.mmdbkk.com/male-massage/therapists/app*",
+            "www.mmdbkk.com/male-massage/therapists/api/app/*",
             "mmdbkk.com/v1/internal/ai/service-binding-smoke",
             "www.mmdbkk.com/v1/internal/ai/service-binding-smoke",
             "mmdbkk.com/v1/member/payments*",
@@ -316,8 +321,7 @@ jobs:
           }
           for (const pattern of desired) {
             if (existing.some((route) => route.pattern === pattern && route.script === worker)) continue;
-            await cf(routePath, { method: "POST", body: JSON.stringify({ pattern, script: worker }) });
-            console.log(`created ${pattern} -> ${worker}`);
+            throw new Error(`missing required route ${pattern}; separate route approval required`);
           }
           const verified = await cf(routePath);
           const missing = desired.filter((pattern) => !verified.some((route) => route.pattern === pattern && route.script === worker));
@@ -325,19 +329,42 @@ jobs:
           console.log(`verified ${desired.length}/${desired.length} required worker routes`);
           NODE
 
+      - name: Verify native MY MMS anonymous membership boundaries
+        if: steps.route_sync.outcome == 'success'
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          const base = 'https://www.mmdbkk.com';
+          const page = await fetch(base + '/male-massage/member');
+          if (!page.ok || !(await page.text()).includes('เข้าสู่ระบบด้วย LINE')) throw new Error('MY MMS native membership page unavailable');
+          const config = await fetch(base + '/api/mms/app/membership/config');
+          const data = await config.json();
+          if (!config.ok || data.data?.liff_id !== '2011388357-ft2o17gf') throw new Error('Wrong MY MMS customer LIFF');
+          const me = await fetch(base + '/api/mms/app/membership/me');
+          if (me.status !== 401) throw new Error('Anonymous MY MMS membership is not closed');
+          const foreign = await fetch(base + '/api/mms/app/membership/line', {method:'POST',headers:{origin:'https://example.invalid','content-type':'application/json'},body:'{}'});
+          if (foreign.status !== 403) throw new Error('Foreign-origin MY MMS login was not rejected');
+          console.log('MY MMS native page/config and anonymous boundaries passed; no member account was created');
+          NODE
+
       - name: Smoke production LINE and MMS route ownership
         id: smoke
         if: steps.route_sync.outcome == 'success'
         shell: bash
         run: |
+          set -euo pipefail
+          trap 'echo "::error::Production route smoke failed at script line $LINENO" >&2' ERR
           kenji_headers="$RUNNER_TEMP/member-kenji.headers"
           kenji_body="$RUNNER_TEMP/member-kenji.html"
           kenji_code="$(curl --retry 6 --retry-delay 2 --retry-all-errors --silent --show-error \
             -D "$kenji_headers" -o "$kenji_body" -w "%{http_code}" \
             https://www.mmdbkk.com/member/kenji || true)"
           test "$kenji_code" = "200"
-          grep -qi '^x-mmd-kenji: member-app-v1' "$kenji_headers"
-          grep -q 'MY MMD CONCIERGE' "$kenji_body"
+          grep -qi '^x-mmd-kenji: member-app-next-lv' "$kenji_headers"
+          grep -q 'id="kenji-input"' "$kenji_body"
+          grep -q 'data-mode="promo"' "$kenji_body"
+          grep -q 'Kenji04%20Member%20NEXT%20LV%20Mobile%209x16.webp' "$kenji_body"
+          grep -q 'data:image/png;base64' "$kenji_body"
           if grep -Eq 'KENJI AI 2[.]0|YOUR NEXT STEP, QUIETLY HANDLED' "$kenji_body"; then
             echo "legacy Kenji AI 2.0 dialogue leaked into canonical /member/kenji" >&2
             exit 1
@@ -432,10 +459,22 @@ jobs:
           grep -qi '^x-mmd-presentation-owner: lovable' "$payment_center_headers"
 
           continue_headers="$RUNNER_TEMP/liff-continue-payment.headers"
-          continue_code="$(curl --retry 6 --retry-delay 2 --retry-all-errors --silent --show-error             -D "$continue_headers" -o /dev/null -w "%{http_code}"             'https://www.mmdbkk.com/member/liff?intent=continue_payment' || true)"
+          continue_body="$RUNNER_TEMP/liff-continue-payment.html"
+          continue_code="$(curl --retry 6 --retry-delay 2 --retry-all-errors --silent --show-error             -D "$continue_headers" -o "$continue_body" -w "%{http_code}"             'https://www.mmdbkk.com/member/liff?intent=continue_payment' || true)"
           test "$continue_code" = "200"
           grep -qi '^x-mmd-liff-return-target: /my-mmd/payments' "$continue_headers"
-          grep -qi '^x-mmd-liff-ui-mode: auth-bridge-only' "$continue_headers"
+          if grep -qi '^x-mmd-liff-ui-mode: auth-bridge-only' "$continue_headers"; then
+            grep -q 'mmd-status-bridge-veil' "$continue_body"
+          else
+            # The full Digital Home deliberately owns its own recovery UI.
+            grep -q 'id="customer-boot-progress"' "$continue_body"
+            grep -qi '^x-mmd-liff-return-bridge: my-mmd-payment-center-v1' "$continue_headers"
+            grep -q 'const target = "/my-mmd/payments";' "$continue_body"
+            if grep -Eq 'mmd-status-bridge-veil|mmd-status-hard-timeout-gate|mmd-status-single-surface-fix' "$continue_body"; then
+              echo "Legacy auth overlay leaked into the Digital Home return" >&2
+              exit 1
+            fi
+          fi
 
           auth_headers="$RUNNER_TEMP/mms-therapist-auth.headers"
           auth_body="$RUNNER_TEMP/mms-therapist-auth.json"
@@ -446,6 +485,37 @@ jobs:
           grep -qi '^x-mmd-route-owner: member-dashboard-chat-worker' "$auth_headers"
           grep -qi '^x-mmd-upstream-service: mms-worker' "$auth_headers"
           grep -qi '^cache-control: .*no-store' "$auth_headers"
+
+      - name: Verify native MY THERAPIST entrance and callbacks
+        id: therapist_ui_smoke
+        if: steps.route_sync.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for host in mmdbkk.com www.mmdbkk.com; do
+            for suffix in '' '/login' '/login?invite=smoke-not-a-real-invite' '?liff.state=%3Finvite%3Dsmoke-not-a-real-invite'; do
+              url="https://${host}/male-massage/therapists${suffix}"
+              code="$(curl --retry 4 --retry-delay 2 --retry-all-errors --silent --show-error -D "$RUNNER_TEMP/therapist-ui.headers" -o "$RUNNER_TEMP/therapist-ui.html" -w '%{http_code}' "$url")"
+              echo "MY THERAPIST entrance: $url HTTP $code"
+              test "$code" = '200'
+              grep -Fq 'data-mms-shell="native-workspace-v1"' "$RUNNER_TEMP/therapist-ui.html"
+              grep -Fq 'data-login="true"' "$RUNNER_TEMP/therapist-ui.html"
+              grep -Fq 'mms-therapist-invite-v1' "$RUNNER_TEMP/therapist-ui.html"
+              grep -qi '^x-mmd-ui-source: mms-native-workspace-v1' "$RUNNER_TEMP/therapist-ui.headers"
+              grep -qi '^cache-control: .*no-store' "$RUNNER_TEMP/therapist-ui.headers"
+            done
+            logo_url="https://${host}/male-massage/therapists/assets/male-massage-ai.4ed6770759e9.png"
+            logo_code="$(curl --retry 4 --retry-delay 2 --retry-all-errors --silent --show-error -D "$RUNNER_TEMP/therapist-logo.headers" -o "$RUNNER_TEMP/therapist-logo.png" -w '%{http_code}' "$logo_url")"
+            test "$logo_code" = '200'
+            grep -qi '^content-type: image/png' "$RUNNER_TEMP/therapist-logo.headers"
+            test "$(sha256sum "$RUNNER_TEMP/therapist-logo.png" | cut -d ' ' -f 1)" = '4ed6770759e92887e9c6c8eec7941ccb28fa58dd332fe44fea1e06511a9fb5b6'
+            code="$(curl --silent --show-error -D "$RUNNER_TEMP/therapist-access.headers" -o "$RUNNER_TEMP/therapist-access.json" -w '%{http_code}' "https://${host}/male-massage/therapists/api/app/access")"
+            test "$code" = '401'
+            node -e 'const fs=require("node:fs");const b=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+"/therapist-access.json","utf8"));if(b.ok!==false||b.error?.code!=="THERAPIST_SESSION_REQUIRED")process.exit(1)'
+            code="$(curl --silent --show-error -D "$RUNNER_TEMP/therapist-app.headers" -o /dev/null -w '%{http_code}' "https://${host}/male-massage/therapists/app")"
+            test "$code" = '302'
+            grep -Eq '^location: https://(www\.)?mmdbkk\.com/male-massage/therapists/login' "$RUNNER_TEMP/therapist-app.headers"
+          done
 
       - name: Smoke MY MMD Private Teaser Viewer route
         id: private_teaser_route_smoke
@@ -540,231 +610,6 @@ jobs:
           checked_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           gh issue comment 325 --repo "$GITHUB_REPOSITORY" --body "## ✅ Private Teaser Viewer V1 — LIVE ROUTE ACCEPTED\n\n- source_sha: \`${GITHUB_SHA}\`\n- checked_at: \`${checked_at}\`\n- www landing: \`/my-mmd/private-preview\` = 200\n- www player: \`/my-mmd/private-preview/view\` = 200\n- apex without session: 308 canonical redirect to www\n- apex with host-only session-cookie presence: 200 and host preserved\n- UI source: \`my-mmd-private-teaser-viewer-v1\`\n- presentation owner: \`mmd-workers\`\n- unauthenticated availability API: \`401 MEMBER_SESSION_REQUIRED\` on apex + www\n- cache/frame/CSP guards: verified\n- public/signed private-media locator exposure: none detected\n- acceptance side effects: no session minted, no grant created, no media consumed"
 
-      - name: Authenticated My MMD Payment Center acceptance
-        id: member_payments_authenticated
-        if: steps.route_sync.outcome == 'success'
-        shell: bash
-        env:
-          PAYMENT_CENTER_INTENT_APPROVED: ${{ github.event_name == 'workflow_dispatch' && inputs.payment_center_pending_intent_approved && 'true' || 'false' }}
-          PAYMENT_CENTER_TEST_PLAN: ${{ inputs.payment_center_test_plan || '' }}
-        run: |
-          set -euo pipefail
-          if [ -z "${MY_MMD_E2E_ID_TOKEN:-}" ] || [ "$PAYMENT_CENTER_INTENT_APPROVED" != "true" ] || [ -z "${PAYMENT_CENTER_TEST_PLAN//[[:space:]]/}" ]; then
-            echo 'status=BLOCKED_MISSING_CONSENT_OR_TOKEN' >> "$GITHUB_OUTPUT"
-            echo 'Payment Center acceptance: BLOCKED_MISSING_CONSENT_OR_TOKEN — a token, explicit pending-intent approval, and an approved test plan are required.' >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          echo "::add-mask::$MY_MMD_E2E_ID_TOKEN"
-          payment_center_status=RUNNING
-          payment_center_report() {
-            echo "status=$payment_center_status" >> "$GITHUB_OUTPUT"
-            echo "Payment Center acceptance: $payment_center_status" >> "$GITHUB_STEP_SUMMARY"
-          }
-          trap 'if [ "$payment_center_status" = RUNNING ]; then payment_center_status=FAILED; fi; payment_center_report' EXIT
-
-          jar="$RUNNER_TEMP/member-payments-live.cookies"
-          start_headers="$RUNNER_TEMP/member-payments-live-start.headers"
-          start_body="$RUNNER_TEMP/member-payments-live-start.json"
-          start_code="$(curl --retry 4 --retry-delay 2 --retry-all-errors -sS             -D "$start_headers" -c "$jar" -o "$start_body" -w "%{http_code}"             -X POST https://www.mmdbkk.com/member/api/liff/start             -H 'Origin: https://www.mmdbkk.com'             -H 'Accept: application/json'             -H 'Content-Type: application/json'             --data-binary "$(jq -nc --arg id_token "$MY_MMD_E2E_ID_TOKEN" '{id_token:$id_token,intent:"continue_payment",liff_intent:"continue_payment"}')")"
-          test "$start_code" = "200"
-          grep -qi '^x-mmd-route-owner: member-dashboard-chat-worker' "$start_headers"
-          grep -qi '^x-mmd-upstream-service: member-pages-worker' "$start_headers"
-          grep -q '__Host-mmd_liff_session' "$jar"
-          jq -e '.ok == true and (.data | type == "object")' "$start_body" >/dev/null
-
-          # Create/reuse a real backend-owned pending public Membership intent on the
-          # dedicated E2E account. This proves the signed handoff without fabricating
-          # payment truth or granting entitlement.
-          purchase_body="$RUNNER_TEMP/member-payments-live-purchase.json"
-          purchase_code="$(curl --retry 4 --retry-delay 2 --retry-all-errors -sS             -b "$jar" -c "$jar" -o "$purchase_body" -w "%{http_code}"             -X POST https://www.mmdbkk.com/member/api/liff/public-membership/purchase             -H 'Origin: https://www.mmdbkk.com'             -H 'Accept: application/json'             -H 'Content-Type: application/json'             --data-binary '{"package_code":"mmd_member"}')"
-          test "$purchase_code" = "200"
-          jq -e '.ok == true and .official_verification_required == true and .entitlement_granted == false and (.customer_payment_url | startswith("https://mmdbkk.com/pay/checkout?t="))' "$purchase_body" >/dev/null
-
-          auth_headers="$RUNNER_TEMP/member-payments-live.headers"
-          auth_body="$RUNNER_TEMP/member-payments-live.json"
-          auth_code="$(curl --retry 4 --retry-delay 2 --retry-all-errors -sS             -D "$auth_headers" -b "$jar" -c "$jar" -o "$auth_body" -w "%{http_code}"             -H 'Origin: https://www.mmdbkk.com'             https://www.mmdbkk.com/v1/member/payments)"
-          test "$auth_code" = "200"
-          grep -qi '^x-mmd-route-owner: member-dashboard-chat-worker' "$auth_headers"
-          grep -qi '^x-mmd-upstream-service: member-pages-worker' "$auth_headers"
-          grep -qi '^x-mmd-member-payments-bff: v1' "$auth_headers"
-          grep -qi '^x-mmd-payment-authority: payments-worker' "$auth_headers"
-
-          node - "$auth_body" <<'NODE'
-          const fs = require("node:fs");
-          const body = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
-          if (body?.ok !== true || body?.schema !== "mmd_member_payments_v1") throw new Error("unexpected Payment Center BFF schema");
-          if (body?.authority !== "member-pages-worker" || body?.money_authority !== "payments-worker") throw new Error("payment authority boundary mismatch");
-          if (body?.surface_role !== "status_history_navigation") throw new Error("unexpected Payment Center surface role");
-          if (!Array.isArray(body?.records)) throw new Error("payment records are not an array");
-          const forbidden = new Set(["line_user_id","lineUserId","airtable_record_id","record_id","admin_note","internal_note","bank_account","promptpay_destination","qr_payload","verification_actor"]);
-          const walk = (value, path = "$") => {
-            if (!value || typeof value !== "object") return;
-            if (Array.isArray(value)) return value.forEach((v, i) => walk(v, path + "[" + i + "]"));
-            for (const [key, child] of Object.entries(value)) {
-              if (forbidden.has(key)) throw new Error("customer-unsafe field leaked at " + path + "." + key);
-              walk(child, path + "." + key);
-            }
-          };
-          walk(body);
-          const current = body.records.find((record) => record && record.payment_ref);
-          if (!current) throw new Error("real pending payment intent missing from Payment Center");
-          if (current.official_status === "pending_review" && current.customer_payment_url) throw new Error("pending_review leaked a payment CTA");
-          const signed = new URL(current.customer_payment_url);
-          if (signed.origin !== "https://mmdbkk.com" || signed.pathname !== "/pay/checkout" || [...signed.searchParams.keys()].join(",") !== "t" || !signed.searchParams.get("t")) {
-            throw new Error("Payment Center did not preserve the exact canonical signed handoff");
-          }
-          console.log("PASS real-member Payment Center acceptance; records=" + body.records.length);
-          NODE
-
-          reject_body="$RUNNER_TEMP/member-payments-live-reject.json"
-          reject_code="$(curl -sS -b "$jar" -o "$reject_body" -w "%{http_code}"             -H 'Origin: https://www.mmdbkk.com'             'https://www.mmdbkk.com/v1/member/payments?payment_ref=browser-selected')"
-          test "$reject_code" = "400"
-          jq -e '.error.code == "BROWSER_PAYMENT_CONTEXT_REJECTED"' "$reject_body" >/dev/null
-          payment_center_status=PASSED
-
-      - name: Smoke internal AI service binding
-        id: ai_binding_smoke
-        if: always() && steps.route_sync.outcome == 'success' && env.AI_SERVICE_SMOKE_TOKEN != ''
-        shell: bash
-        run: |
-          response="$(curl --retry 6 --retry-delay 2 --retry-all-errors --fail-with-body --silent --show-error -X POST -H "Authorization: Bearer ${AI_SERVICE_SMOKE_TOKEN}" https://www.mmdbkk.com/v1/internal/ai/service-binding-smoke)"
-          node -e '
-            const body = JSON.parse(process.argv[1]);
-            if (body.ok !== true || body.read_only !== true || body.service !== "ai-worker" || body.contract !== "kenji_conversation_matrix_shadow_v1" || body.customer_side_effects !== false) {
-              throw new Error(`Unexpected AI service-binding smoke response: ${process.argv[1]}`);
-            }
-          ' "$response"
-
-      - name: Smoke Kenji Phase 2 contextual understanding shadow
-        id: kenji_contextual_shadow_smoke
-        if: always() && steps.route_sync.outcome == 'success' && env.AI_SERVICE_SMOKE_TOKEN != ''
-        shell: bash
-        run: |
-          set -euo pipefail
-          response_file="$RUNNER_TEMP/kenji-contextual-shadow-smoke.json"
-          response_code="$(curl --retry 2 --retry-delay 2 --retry-all-errors --silent --show-error \
-            -o "$response_file" -w "%{http_code}" \
-            -X POST \
-            -H "Authorization: Bearer ${AI_SERVICE_SMOKE_TOKEN}" \
-            -H "Content-Type: application/json" \
-            --data '{"mode":"contextual_understanding_shadow"}' \
-            https://www.mmdbkk.com/v1/internal/ai/service-binding-smoke)"
-          response="$(cat "$response_file")"
-          echo "Kenji contextual shadow smoke HTTP: ${response_code}"
-          echo "Kenji contextual shadow smoke body: ${response}"
-          node -e '
-            const httpStatus = Number(process.argv[2]);
-            const body = JSON.parse(process.argv[1]);
-            if (httpStatus !== 200) {
-              throw new Error(`Kenji contextual shadow smoke HTTP ${httpStatus}: ${process.argv[1]}`);
-            }
-            if (
-              body.ok !== true ||
-              body.mode !== "contextual_understanding_shadow" ||
-              body.schema !== "mmd.kenji_line_contextual_understanding.v1" ||
-              body.shadow_only !== true ||
-              body.customer_side_effects !== false ||
-              body.auto_send_allowed !== false ||
-              body.model_attempted !== true ||
-              body.model_success !== true ||
-              body.analysis_source !== "model" ||
-              !["comparison", "referential_followup"].includes(body.relation) ||
-              body.topic_relation !== "same_topic" ||
-              body.wants_similar !== true ||
-              body.price_direction !== "lower"
-            ) {
-              throw new Error(`Unexpected Kenji contextual shadow smoke response: ${process.argv[1]}`);
-            }
-            if ("answer" in body || "reply" in body || "customer_copy" in body) {
-              throw new Error("Contextual shadow smoke exposed customer-facing copy");
-            }
-          ' "$response" "$response_code"
-
-      - name: Smoke real canonical Kenji recommendation service binding
-        id: kenji_recommendation_shadow_smoke
-        if: always() && steps.route_sync.outcome == 'success'
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -n "${AI_SERVICE_SMOKE_TOKEN}"
-          response="$(curl --retry 6 --retry-delay 2 --retry-all-errors --fail-with-body --silent --show-error \
-            -X POST \
-            -H "Authorization: Bearer ${AI_SERVICE_SMOKE_TOKEN}" \
-            -H "Content-Type: application/json" \
-            --data '{"mode":"real_kenji_recommendation"}' \
-            https://www.mmdbkk.com/v1/internal/ai/service-binding-smoke)"
-          node -e '
-            const body = JSON.parse(process.argv[1]);
-            const receipt = body.recommendation_receipt || {};
-            const context = body.context_receipt || {};
-            const guard = body.guardrails || {};
-            if (
-              body.ok !== true ||
-              body.mode !== "real_kenji_recommendation" ||
-              body.read_only !== true ||
-              body.shadow_only !== true ||
-              body.caller !== "member-dashboard-chat-worker" ||
-              body.canonical_context_real !== true ||
-              body.customer_side_effects !== false ||
-              context.identity_state !== "known" ||
-              receipt.upstream_ok !== true ||
-              receipt.deployment_mode !== "shadow" ||
-              guard.auto_send_allowed !== false ||
-              guard.booking_confirmed !== false ||
-              guard.payment_confirmed !== false ||
-              guard.entitlement_mutated !== false ||
-              guard.source_rate_exposed !== false ||
-              guard.raw_notes_exposed !== false
-            ) {
-              throw new Error(`Unexpected real Kenji recommendation shadow smoke response: ${process.argv[1]}`);
-            }
-            console.log(JSON.stringify({
-              ok: body.ok,
-              mode: body.mode,
-              caller: body.caller,
-              context_receipt: context,
-              recommendation_receipt: receipt,
-              guardrails: guard,
-              customer_side_effects: body.customer_side_effects,
-            }, null, 2));
-          ' "$response"
-
-      - name: Smoke eligible-client Kenji recommendations
-        id: kenji_eligible_recommendation_shadow_smoke
-        if: always() && steps.kenji_recommendation_shadow_smoke.outcome == 'success'
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -n "${AI_SERVICE_SMOKE_TOKEN}"
-          response_file="$RUNNER_TEMP/kenji-eligible-shadow-smoke.json"
-          response_code="$(curl --retry 6 --retry-delay 2 --retry-all-errors --silent --show-error \
-            -o "$response_file" -w "%{http_code}" \
-            -X POST \
-            -H "Authorization: Bearer ${AI_SERVICE_SMOKE_TOKEN}" \
-            -H "Content-Type: application/json" \
-            --data '{"mode":"eligible_kenji_recommendation"}' \
-            https://www.mmdbkk.com/v1/internal/ai/service-binding-smoke)"
-          response="$(cat "$response_file")"
-          echo "Eligible Kenji smoke HTTP: ${response_code}"
-          echo "Eligible Kenji smoke body: ${response}"
-          node --input-type=module -e '
-            import { assertEligibleRecommendationSmoke } from "./member-dashboard-chat-worker/src/eligible-recommendation-smoke-policy.mjs";
-            const body = JSON.parse(process.argv[1]);
-            const httpStatus = Number(process.argv[2]);
-            const result = assertEligibleRecommendationSmoke(body, httpStatus);
-            if (result.classification === "review_only") {
-              console.warn("::warning::Eligible recommendation pipeline is healthy but current live data is review-only (for example missing/stale availability or another safe offer gate).");
-            }
-            console.log(JSON.stringify({
-              ...result,
-              mode: body.mode,
-              attempted_eligible_clients: body.attempted_eligible_clients,
-              diagnostics: body.diagnostics || null,
-              recommendation_receipt: body.recommendation_receipt || null,
-              customer_side_effects: body.customer_side_effects,
-            }, null, 2));
-          ' "$response" "$response_code"
-
       - name: Report deploy stage diagnosis
         if: always()
         shell: bash
@@ -781,12 +626,11 @@ jobs:
           DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
           ROUTE_SYNC_OUTCOME: ${{ steps.route_sync.outcome }}
           SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
+          THERAPIST_UI_SMOKE_OUTCOME: ${{ steps.therapist_ui_smoke.outcome }}
           PRIVATE_TEASER_ROUTE_SMOKE_OUTCOME: ${{ steps.private_teaser_route_smoke.outcome }}
           PAYMENT_CENTER_ACCEPTANCE_OUTCOME: ${{ steps.member_payments_authenticated.outcome }}
           PAYMENT_CENTER_ACCEPTANCE_STATUS: ${{ steps.member_payments_authenticated.outputs.status }}
           KENJI_CONTEXTUAL_SHADOW_SMOKE_OUTCOME: ${{ steps.kenji_contextual_shadow_smoke.outcome }}
-          KENJI_RECOMMENDATION_SHADOW_SMOKE_OUTCOME: ${{ steps.kenji_recommendation_shadow_smoke.outcome }}
-          KENJI_ELIGIBLE_RECOMMENDATION_SHADOW_SMOKE_OUTCOME: ${{ steps.kenji_eligible_recommendation_shadow_smoke.outcome }}
         run: |
           set -euo pipefail
           checked_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -796,6 +640,8 @@ jobs:
             stopped="cloudflare token verification"
           elif [ "$TESTS_OUTCOME" != "success" ]; then
             stopped="tests"
+          elif [ "$KENJI_CONTEXTUAL_SHADOW_SMOKE_OUTCOME" != "success" ]; then
+            stopped="Kenji production model-off contract"
           elif [ "$DRY_RUN_OUTCOME" != "success" ]; then
             stopped="versions dry-run"
           elif [ "$UPLOAD_OUTCOME" != "success" ] && [ "$MIGRATION_DEPLOY_OUTCOME" != "success" ]; then
@@ -810,12 +656,6 @@ jobs:
             stopped="production smoke"
           elif [ "$PRIVATE_TEASER_ROUTE_SMOKE_OUTCOME" != "success" ]; then
             stopped="MY MMD Private Teaser Viewer live route acceptance"
-          elif [ "$KENJI_CONTEXTUAL_SHADOW_SMOKE_OUTCOME" != "success" ]; then
-            stopped="Kenji Phase 2 contextual understanding shadow smoke"
-          elif [ "$KENJI_RECOMMENDATION_SHADOW_SMOKE_OUTCOME" != "success" ]; then
-            stopped="real Kenji recommendation shadow smoke"
-          elif [ "$KENJI_ELIGIBLE_RECOMMENDATION_SHADOW_SMOKE_OUTCOME" != "success" ]; then
-            stopped="eligible-client Kenji recommendation shadow smoke"
           else
             stopped="none — live verified"
           fi
@@ -858,9 +698,7 @@ jobs:
           - Private Teaser live route acceptance: \`${PRIVATE_TEASER_ROUTE_SMOKE_OUTCOME}\`
           - Payment Center authenticated acceptance step: \`${PAYMENT_CENTER_ACCEPTANCE_OUTCOME}\`
           - Payment Center authenticated acceptance status: \`${PAYMENT_CENTER_ACCEPTANCE_STATUS:-NOT_RUN}\`
-          - Kenji contextual shadow smoke: \`${KENJI_CONTEXTUAL_SHADOW_SMOKE_OUTCOME}\`
-          - Kenji canonical recommendation smoke: \`${KENJI_RECOMMENDATION_SHADOW_SMOKE_OUTCOME}\`
-          - Kenji eligible-client recommendation smoke: \`${KENJI_ELIGIBLE_RECOMMENDATION_SHADOW_SMOKE_OUTCOME}\`
+          - Kenji production model-off contract: \`${KENJI_CONTEXTUAL_SHADOW_SMOKE_OUTCOME}\`
           - **stopped_at: \`${stopped}\`**
 
           Cloudflare/Wrangler detail:
@@ -875,8 +713,18 @@ jobs:
         shell: bash
         env:
           SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
+          THERAPIST_UI_SMOKE_OUTCOME: ${{ steps.therapist_ui_smoke.outcome }}
           PRIVATE_TEASER_ROUTE_SMOKE_OUTCOME: ${{ steps.private_teaser_route_smoke.outcome }}
+          KENJI_MODEL_OFF_OUTCOME: ${{ steps.kenji_contextual_shadow_smoke.outcome }}
         run: |
+          if [ "$KENJI_MODEL_OFF_OUTCOME" != "success" ]; then
+            echo "Kenji production model-off contract did not pass" >&2
+            exit 1
+          fi
+          if [ "$THERAPIST_UI_SMOKE_OUTCOME" != "success" ]; then
+            echo "native MY THERAPIST entrance/callback smoke did not pass" >&2
+            exit 1
+          fi
           if [ "$SMOKE_OUTCOME" != "success" ]; then
             echo "member-dashboard-chat-worker production smoke did not pass" >&2
             exit 1
@@ -888,17 +736,17 @@ jobs:
       - name: Record verified deployment and route receipt
         if: >-
           ${{ !cancelled() &&
+              steps.kenji_contextual_shadow_smoke.outcome == 'success' &&
               ((steps.resolve_version.outcome == 'success' && steps.deploy.outcome == 'success') ||
                steps.migration_deploy.outcome == 'success') &&
               steps.route_sync.outcome == 'success' &&
               steps.smoke.outcome == 'success' &&
+              steps.therapist_ui_smoke.outcome == 'success' &&
               env.MEMBER_DASHBOARD_CHAT_WORKER_VERSION_ID != '' }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           KENJI_CONTEXTUAL_SHADOW_SMOKE_OUTCOME: ${{ steps.kenji_contextual_shadow_smoke.outcome }}
-          KENJI_RECOMMENDATION_SHADOW_SMOKE_OUTCOME: ${{ steps.kenji_recommendation_shadow_smoke.outcome }}
-          KENJI_ELIGIBLE_RECOMMENDATION_SHADOW_SMOKE_OUTCOME: ${{ steps.kenji_eligible_recommendation_shadow_smoke.outcome }}
         run: |
           set -euo pipefail
           deployed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -915,9 +763,8 @@ jobs:
           - MMS Therapist auth route: \`https://www.mmdbkk.com/male-massage/therapists/api/auth/*\`
           - verified scope: version deployment + MMD LINE/MMS route ownership smoke
           - required routes: verified by route_sync
-          - Kenji contextual shadow smoke: \`${KENJI_CONTEXTUAL_SHADOW_SMOKE_OUTCOME}\`
-          - Kenji canonical recommendation smoke: \`${KENJI_RECOMMENDATION_SHADOW_SMOKE_OUTCOME}\`
-          - Kenji eligible-client recommendation smoke: \`${KENJI_ELIGIBLE_RECOMMENDATION_SHADOW_SMOKE_OUTCOME}\`
-          - acceptance boundary: this receipt does not attest Kenji contextual/recommendation acceptance or Card 21829530 pilot/human E2E; see the deploy diagnosis for those outcomes
+          - Kenji production model-off contract: \`${KENJI_CONTEXTUAL_SHADOW_SMOKE_OUTCOME}\`
+          - acceptance boundary: this receipt does not attest provider-backed Kenji contextual/recommendation acceptance or Card 21829530 pilot/human E2E; model-backed production smoke is intentionally not run while the production flags are off
           EOF
           gh issue comment 325 --repo "$GITHUB_REPOSITORY" --body-file "$body_file"
+

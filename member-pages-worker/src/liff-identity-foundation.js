@@ -1,3 +1,7 @@
+import { resumeStatusRecovery } from "./member-email-recovery.js";
+import { signupPaymentLeaseIsClear } from "./liff-signup-payment-lease.js";
+import { hasNoPriorSignupIdentity } from "./member-app-api-runtime.js";
+import { serializeMemberWorlds } from "../../shared/member-worlds.mjs";
 import { getLiffGatewayStore, LiffGatewayStorageError } from "./liff-gateway-airtable.js";
 import { CareBackStoreError, getCareBackStore } from "./care-back-claim-store.js";
 import { assertBirthdayWishOwnership, BirthdayWishStorageError, getBirthdayWishStore } from "./care-back-birthday-wish-store.js";
@@ -5,19 +9,22 @@ import { PUBLIC_JSON_BODY_MAX_BYTES, readBoundedJsonObject } from "./bounded-jso
 import { createOrLoadBirthdayWishThroughCoordinator, getBirthdayWishCoordinatorState } from "./care-back-birthday-wish-coordinator.js";
 import { serializeCustomer360Profile } from "./customer-360-serializer.js";
 import legacyWorker from "./legacy-member-pages.js";
+import { MEMBERSHIP_WELCOME_COPY, classifyMembershipWelcomeIntent } from "../../shared/membership-welcome-copy.mjs";
 import { readMmsCustomerHistory } from "./mms-customer-history.js";
 import { fulfillmentStateFromOrder, publicMmdShopFulfillment, readMmdShopFulfillment } from "../../shared/mmd-shop-fulfillment.mjs";
 import { publicMmdShopReservation, readMmdShopReservation } from "../../shared/mmd-shop-stock-reservation.mjs";
-import { approvedLineChannelIds } from "./line-channel-audiences.js";
+import { verifyLineIdToken } from "./line-id-token-verification.js";
+import { createStartDiagnostics } from "./liff-start-diagnostics.js";
+import { withRequestReference } from "./liff-request-reference.js";
 
 const WORKER = "member-pages-worker";
 const VERSION = "20260828-care-back-benefits-wallet";
-const LINE_VERIFY_URL = "https://api.line.me/oauth2/v2.1/verify";
-const SESSION_TTL_SECONDS = 15 * 60;
+const SESSION_TTL_SECONDS = 30 * 60;
 const HALL_TOKEN_TTL_SECONDS = 5 * 60;
-const VERIFY_TIMEOUT_MS = 5000;
 const MEMBER_RESOLVER_TIMEOUT_MS = 12000;
 const SESSION_COOKIE = "__Host-mmd_liff_session";
+const REMEMBERED_LOGIN_COOKIE = "__Host-mmd_liff_remember";
+const REMEMBERED_LOGIN_TTL_SECONDS = 30 * 24 * 60 * 60;
 const MEMBER_RESOLVER_PATH = "/__internal/member-status/resolve";
 const MEMBER_PROFILE_RESOLVER_PATH = "/__internal/member-profile/read";
 const MEMBER_RESOLVER_PURPOSE = "liff_identity_resolution";
@@ -25,9 +32,10 @@ const MEMBER_PROFILE_RESOLVER_PURPOSE = "liff_member_profile_read";
 const MEMBER_RESOLVER_SECRET_HEADER = "x-mmd-member-resolver-secret";
 const PAYMENT_BINDING_STATUS = "contract_unavailable";
 const CANONICAL_MEMBER_ROUTE = "/sigil/member/membership";
-const MEMBERSHIP_SIGNUP_URL = "https://mmdbkk.com/sigil/member/membership?source=line&intent=signup";
-const MEMBERSHIP_RENEW_URL = "https://mmdbkk.com/sigil/member/membership?source=line&intent=renew";
-const MEMBER_DASHBOARD_URL = "https://mmdbkk.com/member/dashboard";
+const MEMBER_LIFF_ID = "2010862595-yT4DCEMc";
+const MEMBERSHIP_SIGNUP_URL = `https://miniapp.line.me/${MEMBER_LIFF_ID}/?intent=signup&view=signup`;
+const MEMBERSHIP_RENEW_URL = `https://miniapp.line.me/${MEMBER_LIFF_ID}/?intent=renew&view=package`;
+const MEMBER_DASHBOARD_URL = `https://miniapp.line.me/${MEMBER_LIFF_ID}/?intent=status&view=overview`;
 const MMD_SHOP_MEMBER_CONTEXT_PATH = "/__internal/mmd-shop/member-context";
 const MMD_SHOP_ORDERS_PATHS = new Set(["/member/api/shop/orders", "/member/api/shop/orders/"]);
 const SHOP_AIRTABLE_API = "https://api.airtable.com/v0";
@@ -60,6 +68,7 @@ const SHOP_ITEM_FIELDS = Object.freeze({
 
 const LEGACY_IDENTIFY_PATHS = new Set(["/member/api/liff/identify", "/member/api/liff/identify/"]);
 const START_PATHS = new Set(["/member/api/liff/start", "/member/api/liff/start/"]);
+const LOGOUT_PATHS = new Set(["/member/api/liff/logout", "/member/api/liff/logout/"]);
 const INTENT_PATHS = new Set(["/member/api/liff/intent", "/member/api/liff/intent/"]);
 const AUDIENCE_PATHS = new Set(["/member/api/liff/audience", "/member/api/liff/audience/"]);
 const PACKAGE_PATHS = new Set(["/member/api/liff/package", "/member/api/liff/package/"]);
@@ -171,8 +180,10 @@ export default {
           : json({ ok: false, error: { code: "ORIGIN_NOT_ALLOWED", message: "Same-origin request required." } }, 403);
       } else if (LEGACY_IDENTIFY_PATHS.has(path)) {
         response = json({ ok: false, error: { code: "LEGACY_LIFF_IDENTITY_DISABLED", message: "Use the server-verified LIFF identity flow." } }, 410);
+      } else if (LOGOUT_PATHS.has(path)) {
+        response = await handleLogout(request, env);
       } else if (START_PATHS.has(path)) {
-        response = await handleStart(request, env);
+        response = await withRequestReference(request, env, ctx, 'start', ref => handleStart(request, env, ctx, ref));
       } else if (INTENT_PATHS.has(path)) {
         response = await handleIntent(request, env);
       } else if (AUDIENCE_PATHS.has(path)) {
@@ -184,7 +195,7 @@ export default {
       } else if (STATUS_PATHS.has(path)) {
         response = await handleStatus(request, env);
       } else if (PROFILE_PATHS.has(path)) {
-        response = await handleMemberProfile(request, env);
+        response = await withRequestReference(request, env, ctx, 'profile', () => handleMemberProfile(request, env));
       } else if (MEMBERSHIP_ROUTE_PATHS.has(path)) {
         response = await handleMembershipRoute(request, env);
       } else if (CARE_BACK_CLAIM_PATHS.has(path)) {
@@ -541,7 +552,20 @@ function forwardMmsResponse(upstream, cookies = []) {
   return json(payload, status, { cookies });
 }
 
-export async function handleStart(request, env = {}) {
+export async function handleStart(request, env = {}, ctx, requestRef) {
+  const diagnostic = createStartDiagnostics({kv: env.LIFF_IDENTITY_KV, ctx, requestRef});
+  const aborted = () => diagnostic.disconnected();
+  request.signal.addEventListener('abort', aborted, {once:true});
+  if (request.signal.aborted) aborted();
+  try {
+    const response = await handleStartTimed(request, env, diagnostic);
+    diagnostic.complete(response.status);
+    return response;
+  } catch (error) { diagnostic.failed(); throw error; }
+  finally { request.signal.removeEventListener('abort', aborted); }
+}
+
+async function handleStartTimed(request, env, diagnostic) {
   if (request.method !== "POST") return methodNotAllowed("POST");
   const originFailure = requireSameOrigin(request, env);
   if (originFailure) return originFailure;
@@ -556,25 +580,26 @@ export async function handleStart(request, env = {}) {
   const idToken = singleIdToken(body);
   if (!idToken) return json({ ok: false, error: { code: "ID_TOKEN_REQUIRED", message: "id_token is required" } }, 400);
 
-  const verified = await verifyLineIdToken(idToken, env);
+  const verified = await diagnostic.step('verify_token', () => verifyLineIdToken(idToken, env));
   if (!verified.ok) return json({ ok: false, error: { code: verified.code, message: verified.message } }, verified.status);
 
   const identityKey = await keyedDigest(env, `identity:${verified.sub}`);
-  const memberState = await resolveMemberIdentity(env, verified.sub);
+  const memberState = await diagnostic.step('resolve_member', () => resolveMemberIdentity(env, verified.sub));
   if (!memberState.ok) {
     return json({ ok: false, error: { code: "MEMBER_RESOLUTION_FAILED", message: "Member identity could not be resolved safely." } }, 503);
   }
 
-  const pending = memberState.exists ? null : await getOrCreatePendingIdentity(env, identityKey);
+  const pending = memberState.exists ? null : await diagnostic.step('pending_identity', () => getOrCreatePendingIdentity(env, identityKey));
   const intent = normalizeIntent(body.intent);
   const liffIntent = normalizeLiffIntent(body.liff_intent ?? body.intent);
   const continuity = cleanContinuity(new URL(request.url).searchParams.get("t"));
-  const session = await issueSession(env, {
+  const session = await diagnostic.step('issue_session', () => issueSession(env, {
     line_user_id: verified.sub,
     verified_at: new Date().toISOString(),
     renewal_flow_status: "identity_linked",
     identity_key: identityKey,
     member_exists: memberState.exists,
+    ...(!memberState.exists && (memberState.review || (liffIntent === "signup" && memberState.signupBlocked)) ? { identity_recovery_state: "review_required" } : {}),
     member_id: memberState.member_id || null,
     member_profile: memberState.profile || null,
     pending_identity_id: pending?.pending_identity_id || null,
@@ -591,18 +616,34 @@ export async function handleStart(request, env = {}) {
     route_after_liff: null,
     next_screen_key: liffIntent === "unknown" ? "start_intent" : nextScreenForIntent(liffIntent, memberState.exists),
     continuity,
-  });
+    recovery_binding: intent === "signup" || liffIntent === "signup" || (liffIntent === "status" && !memberState.exists)
+      ? randomToken(24) : null,
+  }));
+  let remembered;
   try {
-    await persistGatewayStart(env, gatewayStore, session.session);
-    await saveSession(env, session.hash, session.session, SESSION_TTL_SECONDS);
+    await diagnostic.step('persist_gateway', () => persistGatewayStart(env, gatewayStore, session.session));
+    await diagnostic.step('save_session', () => saveSession(env, session.hash, session.session, SESSION_TTL_SECONDS));
+    remembered = await diagnostic.step('remembered_login', () => issueOrReuseRememberedLogin(request, env, session.session));
   } catch (error) {
     await env.LIFF_IDENTITY_KV.delete(`liff:session:${session.hash}`);
-    return gatewayStorageFailure(error);
+    return error instanceof RememberedLoginStorageError
+      ? unavailable("REMEMBERED_LOGIN_STORAGE_UNAVAILABLE")
+      : gatewayStorageFailure(error);
   }
 
-  return json({ ok: true, data: await safeSessionView(gatewayStore, session.session) }, 200, {
-    cookies: [sessionCookie(session.token, SESSION_TTL_SECONDS)],
-  });
+  const cookies = [sessionCookie(session.token, SESSION_TTL_SECONDS)];
+  if (remembered) cookies.push(rememberedLoginCookie(remembered.token, remembered.expires_at));
+  const view = await diagnostic.step('safe_view', () => safeSessionView(gatewayStore, session.session));
+  const data = await resumeStatusRecovery(request, env, session.session, view);
+  if (liffIntent === "signup") {
+    data.signup_checkout_allowed = await canStartSignupCheckout(env, session.session, { resolvedMember: memberState });
+  }
+  if (liffIntent === "status" && request.headers.get("x-mmd-home-check") === "start") {
+    // One LINE attempt, stable through short-session rotation. This is never a credential.
+    data.home_check = await keyedDigest(env, "home-check:" + session.session.session_id);
+    if (memberState.review && !memberState.exists) data.review_required = true;
+  }
+  return json({ ok: true, data }, 200, { cookies });
 }
 
 export async function handleIntent(request, env = {}) {
@@ -692,6 +733,11 @@ export async function handlePackage(request, env = {}) {
   if (!auth.ok) return auth.response;
   if (requiresMemberLookupForProtectedFlow(auth.session)) return saveMemberLookupRequired(env, gatewayStore, auth);
   if (isStatusOnlyFlow(auth.session)) return saveStatusFlowOnly(env, gatewayStore, auth);
+  const privateSignup = isPrivateSignupPackage(auth.session, requestedPackage);
+  if (privateSignup && !await canStartSignupCheckout(env, auth.session)) {
+    return saveRotatedError(env, auth, "SIGNUP_ACCOUNT_CHECK_REQUIRED", "Check your account status before making a signup payment.", 409);
+  }
+
   if (Object.prototype.hasOwnProperty.call(body, "promo_code")) {
     const promoCode = normalizePromoCode(body.promo_code);
     if (promoCode !== auth.session.promo_code) {
@@ -706,7 +752,7 @@ export async function handlePackage(request, env = {}) {
   }
   let packageRule;
   try {
-    packageRule = await gatewayStore.resolvePackage(requestedPackage);
+    packageRule = await gatewayStore.resolvePackage(requestedPackage, isPrivateSignupPackage(auth.session, requestedPackage) ? "signup" : "renew");
   } catch (error) {
     return gatewayStorageFailure(error);
   }
@@ -720,14 +766,18 @@ export async function handlePackage(request, env = {}) {
     auth.session.pricing_lane = packageRule.pricing_lane;
     auth.session.hype_decision_status = "decided";
     auth.session.selected_package = selectedPackageForSession(packageRule, auth.session);
-    auth.session.payment_intent_session_id = null;
-    auth.session.payment_binding_status = null;
+    if (!privateSignup) {
+      auth.session.payment_intent_session_id = null;
+      auth.session.payment_binding_status = null;
+    }
     auth.session.route_after_liff = "/member/payments";
     auth.session.next_screen_key = "payment_start";
   }
   try {
-    await persistGatewaySession(env, gatewayStore, auth.session);
-    await recordGatewayDecision(gatewayStore, auth.session);
+    if (!privateSignup) {
+      await persistGatewaySession(env, gatewayStore, auth.session);
+      await recordGatewayDecision(gatewayStore, auth.session);
+    }
     await commitRotatedSession(env, auth);
   } catch (error) {
     return gatewayStorageFailure(error);
@@ -760,12 +810,30 @@ export async function handlePaymentIntent(request, env = {}) {
     return saveRotatedError(env, auth, "PAYMENT_INTENT_NOT_READY", "Select an eligible package first.", 409);
   }
   try {
-    const currentPackage = await gatewayStore.resolvePackage(selected.package_code);
+    const currentPackage = await gatewayStore.resolvePackage(selected.package_code, isPrivateSignupPackage(auth.session, selected.package_code) ? "signup" : "renew");
     if (!currentPackage || !isPackageAllowedForSession(currentPackage, auth.session) || !isSelectedPackageCurrent(selected, currentPackage, auth.session)) {
       return saveRotatedError(env, auth, "PAYMENT_INTENT_STALE_PACKAGE", "Select an eligible package first.", 409);
     }
   } catch (error) {
     return gatewayStorageFailure(error);
+  }
+
+  if (isPrivateSignupPackage(auth.session, packageCode)) {
+    // Keep signup preflight read-only in the gateway. A stale rotation must
+    // never erase a pending payment written by another request.
+    try {
+      await commitRotatedSession(env, auth);
+    } catch (error) {
+      return gatewayStorageFailure(error);
+    }
+    const data = await safeSessionView(gatewayStore, {
+      ...auth.session, payment_binding_status: PAYMENT_BINDING_STATUS,
+      route_after_liff: null, next_screen_key: "payment_unavailable",
+    });
+    return json({
+      ok: false, data,
+      error: { code: "PAYMENT_TOKEN_CONTRACT_UNAVAILABLE", message: "Payment setup is not available yet." },
+    }, 503, { cookies: [sessionCookie(auth.newToken, SESSION_TTL_SECONDS)] });
   }
 
   // TODO(live enablement): bind an explicitly approved, non-granting
@@ -813,8 +881,20 @@ export async function handleMemberProfile(request, env = {}) {
   if (!hasFoundationBindings(env)) return unavailable("LIFF_IDENTITY_FOUNDATION_NOT_CONFIGURED");
   const auth = await authenticateAndRotate(request, env);
   if (!auth.ok) return auth.response;
-  if (!auth.session.member_exists || !auth.session.member_id || !auth.session.member_profile) {
-    await refreshStaleMemberSession(env, auth.session);
+  const homeCheck = request.headers.get("x-mmd-home-check");
+  if (homeCheck !== null && (!auth.session.session_id || auth.session.liff_intent !== "status"
+    || homeCheck !== await keyedDigest(env, "home-check:" + auth.session.session_id))) {
+    // Another tab may have signed in. Do not clear or replace its valid cookies.
+    return json({ ok: false, error: { code: "HOME_SESSION_CHANGED" } }, 401);
+  }
+  if (!auth.session.member_exists || !auth.session.member_id || !auth.session.member_profile?.membership_worlds && !auth.session.member_profile?.customer_360?.membership_worlds) {
+    const refresh = await refreshStaleMemberSession(env, auth.session, true);
+    if (homeCheck && ["member_identity_changed", "line_identity_missing", "member_not_found"].includes(refresh.reason) && auth.session.member_exists) {
+      return saveRotatedError(env, auth, "MEMBER_PROFILE_CHANGED", "Member verification changed.", 409);
+    }
+    if ((!auth.session.member_exists || homeCheck) && refresh.reason === "member_resolver_unavailable") {
+      return saveRotatedError(env, auth, "MEMBER_PROFILE_RESOLVER_UNAVAILABLE", "Member verification is temporarily unavailable.", 503);
+    }
   }
   if (!auth.session.member_exists || !auth.session.member_id || !auth.session.member_profile) {
     return saveRotatedError(env, auth, "MEMBER_PROFILE_NOT_FOUND", "No verified member profile is available for this LINE account.", 404);
@@ -824,7 +904,8 @@ export async function handleMemberProfile(request, env = {}) {
   } catch (error) {
     return gatewayStorageFailure(error);
   }
-  return json({ ok: true, data: safeMemberProfile(auth.session.member_profile) }, 200, {
+  const memberBinding = await keyedDigest(env, `member-binding:${auth.session.member_id}`);
+  return json({ ok: true, data: { ...safeMemberProfile(auth.session.member_profile), member_binding: memberBinding, ...(homeCheck ? { home_checked: true } : {}) } }, 200, {
     cookies: [sessionCookie(auth.newToken, SESSION_TTL_SECONDS)],
   });
 }
@@ -904,8 +985,8 @@ export async function handleMemberDashboard(request, env = {}) {
 
   const auth = await authenticateAndRotate(request, env);
   if (!auth.ok) return dashboardError("checking", 401);
-  if (!auth.session.member_exists || !auth.session.member_id || !auth.session.member_profile) {
-    await refreshStaleMemberSession(env, auth.session);
+  if (!auth.session.member_exists || !auth.session.member_id || !auth.session.member_profile?.membership_worlds && !auth.session.member_profile?.customer_360?.membership_worlds) {
+    await refreshStaleMemberSession(env, auth.session, true);
   }
   if (!auth.session.member_exists || !auth.session.member_id || !auth.session.member_profile) {
     try {
@@ -913,7 +994,11 @@ export async function handleMemberDashboard(request, env = {}) {
     } catch {
       return dashboardError("checking", 503);
     }
-    return json(buildCheckingDashboard(request, "member_checking"), 200, {
+    const pending = buildCheckingDashboard(request, "member_checking");
+    if (auth.session.identity_recovery_state === "review_required") {
+      pending.data.identity_recovery = { state: "review_required" };
+    }
+    return json(pending, 200, {
       cookies: [sessionCookie(auth.newToken, SESSION_TTL_SECONDS)],
     });
   }
@@ -924,7 +1009,9 @@ export async function handleMemberDashboard(request, env = {}) {
     return dashboardError("checking", 503);
   }
 
-  return json({ ok: true, data: buildMemberDashboardData(auth.session.member_profile, request) }, 200, {
+  const dashboard = buildMemberDashboardData(auth.session.member_profile, request);
+  dashboard.identity_recovery = { state: "linked" };
+  return json({ ok: true, data: dashboard }, 200, {
     cookies: [sessionCookie(auth.newToken, SESSION_TTL_SECONDS)],
   });
 }
@@ -995,6 +1082,7 @@ function buildMemberDashboardData(profile = {}, request) {
       tier,
       membership_status: membershipStatus,
       membership_expires_at: profile.membership_expires_at || null,
+      worlds: profileWorlds(profile),
     },
     points,
     history,
@@ -1016,10 +1104,18 @@ function dashboardDisplayName(value) {
   return normalizeCustomerText(value, 120) || "สมาชิก MMD";
 }
 
+function profileWorlds(profile = {}) {
+  const worlds = serializeMemberWorlds(profile.membership_worlds || profile.customer_360?.membership_worlds);
+  if (["blocked", "suspended", "revoked"].includes(profile.membership_status)) {
+    for (const key of ["public", "sigil"]) if (worlds[key].tier) worlds[key].state = "restricted";
+  }
+  return worlds;
+}
+
 function dashboardTier(profile = {}) {
   const value = String(profile.tier || "").trim();
   if (!value || /^svip$/i.test(value)) return checkingField("member_profile");
-  if (!["Member", "Standard", "Premium", "VIP", "Black Card"].includes(value)) return checkingField("member_profile");
+  if (!["Member", "MMD Member", "Elite", "Red Card", "Standard", "Premium", "VIP", "Black Card"].includes(value)) return checkingField("member_profile");
   return verifiedField(value, "member_profile_resolver");
 }
 
@@ -1390,39 +1486,51 @@ export async function handleHallToken(request, env = {}) {
   }
 }
 
-async function verifyLineIdToken(idToken, env) {
-  const channelIds = approvedLineChannelIds(env);
-  if (!channelIds.length) return { ok: false, status: 503, code: "LINE_CHANNEL_NOT_CONFIGURED", message: "LINE verification is not configured." };
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), Number(env.LIFF_VERIFY_TIMEOUT_MS || VERIFY_TIMEOUT_MS));
+export async function isLiffSignupSession(request, env) {
+  const auth = await authenticateSession(request, env);
+  return auth.ok && auth.session.liff_intent === "signup";
+}
+
+export async function readSignupCheckoutSession(request, env) {
+  const auth = await authenticateSession(request, env);
+  return auth.ok ? auth.session : null;
+}
+
+// All three signup payment entry points use the same server-owned decision.
+export async function canStartSignupCheckout(env, session, { resolvedMember, underLease = false } = {}) {
+  const subject = session?.line_user_id;
+  if (!/^U[a-f0-9]{32}$/i.test(subject || "") || session.liff_intent !== "signup"
+    || session.member_exists !== false || session.read_grace_only || session.superseded_at
+    || session.identity_recovery_state || session.payment_ref || session.payment_intent_session_id
+    || session.hype_decision_status === "manual_review" || session.hype_decision_status === "blocked") return false;
+
+  const gatewayStore = getLiffGatewayStore(env);
+  if (typeof gatewayStore?.resolveMembershipReview !== "function") return false;
   try {
-    const verifyUrl = env.LINE_ID_TOKEN_VERIFY_URL || LINE_VERIFY_URL;
-    // Audience selection is server-owned. The browser supplies only the opaque
-    // ID token; it cannot name, add, or reorder verification audiences.
-    for (const channelId of channelIds) {
-      const verifyInit = {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ id_token: idToken, client_id: channelId }),
-        signal: controller.signal,
-      };
-      const response = env.LINE_ID_TOKEN_VERIFIER?.fetch
-        ? await env.LINE_ID_TOKEN_VERIFIER.fetch(new Request(verifyUrl, verifyInit))
-        : await fetch(verifyUrl, verifyInit);
-      const payload = await response.json().catch(() => null);
-      if (!response.ok || !payload || typeof payload !== "object") continue;
-      const sub = String(payload.sub || "").trim();
-      const aud = String(payload.aud || "").trim();
-      const exp = Number(payload.exp || 0);
-      if (sub && aud === channelId && Number.isFinite(exp) && exp * 1000 > Date.now()) return { ok: true, sub };
-    }
-    return { ok: false, status: 401, code: "LINE_ID_TOKEN_INVALID", message: "LINE identity verification failed." };
-  } catch (error) {
-    if (error?.name === "AbortError") return { ok: false, status: 504, code: "LINE_VERIFY_TIMEOUT", message: "LINE identity verification timed out." };
-    return { ok: false, status: 502, code: "LINE_VERIFY_FAILED", message: "LINE identity verification failed." };
-  } finally {
-    clearTimeout(timeout);
+    const [profile, member, review, noPriorIdentity, leaseIsClear] = await Promise.all([
+      resolvedMember ?? resolveMemberIdentity(env, subject),
+      resolveExistingMember(env, subject, { forSignup: true }),
+      gatewayStore.resolveMembershipReview(subject, { forSignup: true }),
+      hasNoPriorSignupIdentity(env, subject),
+      underLease || signupPaymentLeaseIsClear(env, subject),
+    ]);
+    return Number(session.expires_at) > Date.now() && leaseIsClear
+      && profile.ok === true && profile.exists === false && profile.signupBlocked === false
+      && member.ok === true && member.exists === false
+      && review?.membership_review?.authoritative === true
+      && review.membership_review.exists === false && review.membership_review.state === "none"
+      && review.source_state === "none" && noPriorIdentity;
+  } catch {
+    return false;
   }
+}
+
+function resolverSignupBlocked(response, data) {
+  return Boolean(data.ambiguous || data.review_required || data.account_recovery || data.recovery_action
+    || data.identity_recovery || data.member_id || data.profile || data.resolution === "pending_identity"
+    || response.headers.has("x-mmd-line-identity-recovery")
+    || response.headers.get("x-mmd-identity-authority") === "member-link-review"
+    || response.headers.has("x-mmd-member-resolution-fallback"));
 }
 
 async function resolveMemberIdentity(env, lineUserId) {
@@ -1444,7 +1552,7 @@ async function resolveMemberIdentity(env, lineUserId) {
     }));
     const payload = await response.json().catch(() => null);
     const data = payload?.data && typeof payload.data === "object" ? payload.data : null;
-    if (!response.ok || payload?.ok === false || !data || typeof data.member_exists !== "boolean") {
+    if (!response.ok || payload?.ok !== true || !data || typeof data.member_exists !== "boolean") {
       console.warn({
         event: "member_profile_resolver_failure",
         stage: "member_profile_read",
@@ -1454,8 +1562,15 @@ async function resolveMemberIdentity(env, lineUserId) {
       });
       return { ok: false, exists: false };
     }
-    if (data.member_exists !== true) return { ok: true, exists: false, member_id: null, profile: null };
-    if (!data.member_id || !data.profile) {
+    if (data.member_exists !== true) {
+      const reason = response.headers.get("x-mmd-line-identity-recovery");
+      const review = response.headers.get("x-mmd-identity-authority") === "member-link-review"
+        && /^(?:owner_review_required|[a-z_]+_(?:conflict|ambiguous))$/.test(reason || "");
+      const signupBlocked = resolverSignupBlocked(response, data);
+      return { ok: true, exists: false, member_id: null, profile: null, review, signupBlocked };
+    }
+    if (typeof data.member_id !== "string" || !data.member_id.trim() || data.member_id.trim().length > 160 ||
+        !data.profile || typeof data.profile !== "object" || Array.isArray(data.profile)) {
       console.warn({
         event: "member_profile_resolver_failure",
         stage: "member_profile_read",
@@ -1484,8 +1599,8 @@ async function resolveMemberIdentity(env, lineUserId) {
     clearTimeout(timeout);
   }
 }
-async function refreshStaleMemberSession(env, session) {
-  if (!session || session.member_exists === true && session.member_id && session.member_profile) {
+async function refreshStaleMemberSession(env, session, includeWorlds = false) {
+  if (!session || session.member_exists === true && session.member_id && session.member_profile && (!includeWorlds || session.member_profile?.membership_worlds?.schema === "member_worlds_v1" || session.member_profile?.customer_360?.membership_worlds?.schema === "member_worlds_v1")) {
     return { refreshed: false, reason: "session_already_resolved" };
   }
   const lineUserId = String(session?.line_user_id || "").trim();
@@ -1494,10 +1609,24 @@ async function refreshStaleMemberSession(env, session) {
   const resolved = await resolveMemberIdentity(env, lineUserId);
   if (!resolved?.ok) return { refreshed: false, reason: "member_resolver_unavailable" };
   if (resolved.exists !== true || !resolved.member_id || !resolved.profile) {
+    if (!session.member_exists && resolved.review) session.identity_recovery_state = "review_required";
     return { refreshed: false, reason: "member_not_found" };
   }
 
+  if (session.member_exists === true && session.member_id && session.member_profile) {
+    if (session.member_id !== resolved.member_id) return { refreshed: false, reason: "member_identity_changed" };
+    // Schema migration only: never replace existing blocking, expiry or identity.
+    const worlds = resolved.profile.membership_worlds || resolved.profile.customer_360?.membership_worlds;
+    if (worlds?.schema !== "member_worlds_v1") return { refreshed: false, reason: "worlds_projection_unavailable" };
+    session.member_profile.membership_worlds = profileWorlds({ ...session.member_profile, membership_worlds: worlds });
+    return { refreshed: true, reason: "membership_worlds_projected" };
+  }
+
+  if (session.member_id && session.member_id !== resolved.member_id) {
+    return { refreshed: false, reason: "member_identity_changed" };
+  }
   session.member_exists = true;
+  delete session.identity_recovery_state;
   session.member_id = resolved.member_id;
   session.member_profile = resolved.profile;
   session.pending_identity_id = null;
@@ -1511,7 +1640,7 @@ async function refreshStaleMemberSession(env, session) {
   return { refreshed: true, reason: "member_recovered" };
 }
 
-async function resolveExistingMember(env, lineUserId) {
+async function resolveExistingMember(env, lineUserId, { forSignup = false } = {}) {
   const resolver = env.MEMBER_STATUS_RESOLVER;
   const resolverSecret = String(env.MEMBER_STATUS_RESOLVER_SECRET || "");
   if (!resolver?.fetch || resolverSecret.length < 32) return { ok: false, exists: false };
@@ -1531,6 +1660,8 @@ async function resolveExistingMember(env, lineUserId) {
     if (!response.ok || !payload || payload.ok === false) return { ok: false, exists: false };
     const data = payload.data && typeof payload.data === "object" ? payload.data : payload;
     if (typeof data.member_exists !== "boolean") return { ok: false, exists: false };
+    if (forSignup && (payload.ok !== true || data !== payload.data || Array.isArray(data)
+      || resolverSignupBlocked(response, data))) return { ok: false, exists: false };
     return { ok: true, exists: data.member_exists };
   } catch {
     return { ok: false, exists: false };
@@ -1584,11 +1715,15 @@ async function issueSession(env, data) {
 }
 
 async function authenticateAndRotate(request, env) {
-  // KV rotation is bounded and non-atomic. Keep the prior session until the
-  // replacement state is persisted so a dependency failure cannot strand it.
-  // Live-sensitive actions remain blocked until an atomic guard exists.
-  const auth = await authenticateSession(request, env);
-  if (!auth.ok) return auth;
+  // Short sessions rotate only while active. A separate atomic device credential
+  // can restore a fresh 30-minute session for up to 30 absolute days.
+  let auth = await authenticateSession(request, env);
+  if (!auth.ok) {
+    if (!cookieValue(request, REMEMBERED_LOGIN_COOKIE)) return auth;
+    const restored = await restoreRememberedLogin(request, env);
+    if (!restored.ok) return restored;
+    auth = { ok: true, session: restored.session, key: "" };
+  }
   const newToken = randomToken(32);
   const newHash = await keyedDigest(env, `session:${newToken}`);
   auth.session.rotation = Number(auth.session.rotation || 0) + 1;
@@ -1613,9 +1748,136 @@ async function saveSession(env, hash, session, ttl) {
   await env.LIFF_IDENTITY_KV.put(`liff:session:${hash}`, JSON.stringify(session), { expirationTtl: ttl });
 }
 
+class RememberedLoginStorageError extends Error {}
+
+async function rememberedLoginRecord(env, token, method, body) {
+  const namespace = env.LIFF_REMEMBERED_LOGIN_DEVICE;
+  if (!namespace?.idFromName || !namespace?.get) throw new RememberedLoginStorageError("remembered_login_binding_missing");
+  const hash = await keyedDigest(env, `remember:${token}`);
+  const stub = namespace.get(namespace.idFromName(hash));
+  let response;
+  try {
+    response = await stub.fetch(new Request("https://remembered-login.internal/credential", {
+      method,
+      headers: body ? { "content-type": "application/json" } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    }));
+  } catch {
+    throw new RememberedLoginStorageError("remembered_login_storage_failed");
+  }
+  if (response.status >= 500) throw new RememberedLoginStorageError("remembered_login_storage_failed");
+  return response.json().catch(() => null);
+}
+
+async function issueOrReuseRememberedLogin(request, env, session) {
+  const currentToken = cookieValue(request, REMEMBERED_LOGIN_COOKIE);
+  if (session.member_exists !== true) {
+    if (currentToken && env.LIFF_REMEMBERED_LOGIN_DEVICE?.idFromName) await rememberedLoginRecord(env, currentToken, "DELETE");
+    else if (currentToken) throw new RememberedLoginStorageError("remembered_login_binding_missing");
+    return null;
+  }
+  if (!env.LIFF_REMEMBERED_LOGIN_DEVICE?.idFromName || !env.LIFF_REMEMBERED_LOGIN_DEVICE?.get) {
+    if (currentToken) throw new RememberedLoginStorageError("remembered_login_binding_missing");
+    return null;
+  }
+  if (currentToken) {
+    const current = await rememberedLoginRecord(env, currentToken, "GET");
+    if (current?.ok && current.data?.line_user_id === session.line_user_id && Number(current.data.expires_at) > Date.now()) {
+      return { token: currentToken, expires_at: current.data.expires_at };
+    }
+    if (current?.ok) await rememberedLoginRecord(env, currentToken, "DELETE");
+  }
+  const token = randomToken(32);
+  const issued_at = Date.now();
+  const expires_at = issued_at + REMEMBERED_LOGIN_TTL_SECONDS * 1000;
+  const record = {
+    version: 1,
+    line_user_id: String(session.line_user_id || ""),
+    identity_key: String(session.identity_key || ""),
+    gateway_record_id: String(session.gateway_record_id || "").slice(0, 160),
+    issued_at,
+    expires_at,
+  };
+  const saved = await rememberedLoginRecord(env, token, "PUT", record);
+  if (!saved?.ok) throw new RememberedLoginStorageError("remembered_login_storage_failed");
+  return { token, expires_at };
+}
+
+async function restoreRememberedLogin(request, env) {
+  const token = cookieValue(request, REMEMBERED_LOGIN_COOKIE);
+  if (!token) return authFailure("LIFF_SESSION_INVALID", "LIFF session is invalid or expired.");
+  let saved;
+  try {
+    saved = await rememberedLoginRecord(env, token, "GET");
+  } catch {
+    return { ok: false, response: unavailable("REMEMBERED_LOGIN_STORAGE_UNAVAILABLE") };
+  }
+  const record = saved?.data;
+  if (!saved?.ok || !record || record.version !== 1 || Number(record.expires_at) <= Date.now()) {
+    return authFailure("LIFF_SESSION_INVALID", "LIFF session is invalid or expired.");
+  }
+  const member = await resolveMemberIdentity(env, record.line_user_id);
+  if (!member.ok) return { ok: false, response: unavailable("MEMBER_RESOLUTION_FAILED") };
+  if (!member.exists || !member.member_id || !member.profile) {
+    try { await rememberedLoginRecord(env, token, "DELETE"); } catch { /* Access still fails closed. */ }
+    return { ok: false, response: json({ ok: false, error: { code: "LIFF_SESSION_INVALID", message: "LIFF session is invalid or expired." } }, 401, { cookies: clearLoginCookies() }) };
+  }
+  const gatewayStore = getLiffGatewayStore(env);
+  if (!gatewayStore) return { ok: false, response: unavailable("LIFF_GATEWAY_STORAGE_NOT_CONFIGURED") };
+  const issued = await issueSession(env, {
+    line_user_id: record.line_user_id,
+    verified_at: new Date(Number(record.issued_at)).toISOString(),
+    renewal_flow_status: "identity_linked",
+    identity_key: record.identity_key,
+    member_exists: true,
+    member_id: member.member_id,
+    member_profile: member.profile,
+    pending_identity_id: null,
+    intent: "member_status",
+    liff_intent: "status",
+    source_channel: "line_liff",
+    language: "th",
+    hype_decision_status: "not_started",
+    hall_audience_context: "unknown",
+    model_visibility_mode: "hold_until_selected",
+    pricing_lane: "unknown",
+    promo_code: "",
+    promotion_campaign: "",
+    route_after_liff: null,
+    next_screen_key: "status_result",
+    continuity: null,
+    gateway_record_id: record.gateway_record_id || "",
+  });
+  try {
+    await persistGatewayStart(env, gatewayStore, issued.session);
+    await recordGatewayDecision(gatewayStore, issued.session);
+  } catch (error) {
+    return { ok: false, response: gatewayStorageFailure(error) };
+  }
+  return { ok: true, session: issued.session };
+}
+
+export async function handleLogout(request, env = {}) {
+  if (request.method !== "POST") return methodNotAllowed("POST");
+  const originFailure = requireSameOrigin(request, env);
+  if (originFailure) return originFailure;
+  const sessionToken = cookieValue(request, SESSION_COOKIE);
+  const rememberedToken = cookieValue(request, REMEMBERED_LOGIN_COOKIE);
+  try {
+    if (sessionToken && env.LIFF_IDENTITY_KV?.delete) {
+      const sessionHash = await keyedDigest(env, `session:${sessionToken}`);
+      await env.LIFF_IDENTITY_KV.delete(`liff:session:${sessionHash}`);
+    }
+    if (rememberedToken) await rememberedLoginRecord(env, rememberedToken, "DELETE");
+  } catch {
+    return unavailable("LIFF_LOGOUT_STORAGE_UNAVAILABLE");
+  }
+  return json({ ok: true }, 200, { cookies: clearLoginCookies() });
+}
+
 async function commitRotatedSession(env, auth) {
   await saveSession(env, auth.newHash, auth.session, SESSION_TTL_SECONDS);
-  await env.LIFF_IDENTITY_KV.delete(auth.key);
+  if (auth.key) await env.LIFF_IDENTITY_KV.delete(auth.key);
 }
 
 async function signHallRouteToken(env, payload) {
@@ -1744,7 +2006,7 @@ function fallbackScreen(key) {
   if (key === "signup_package") {
     return {
       key,
-      copy: "HYPE จะช่วยแนะนำแพ็กเกจที่เหมาะกับขั้นตอนนี้ครับ",
+      copy: MEMBERSHIP_WELCOME_COPY.signup,
       actions: [{ id: "select_package", label: "เลือกแพ็กเกจ", endpoint: "/member/api/liff/package", method: "POST" }],
     };
   }
@@ -1763,7 +2025,7 @@ function fallbackScreen(key) {
     };
   }
   if (key === "renew_member_lookup") {
-    return { key, copy: "HYPE จะตรวจสอบข้อมูลสมาชิกอย่างระมัดระวังก่อนพาไปต่อครับ", actions: [] };
+    return { key, copy: "ยังยืนยันข้อมูลสมาชิกจาก LINE นี้ไม่ได้ครับ กรุณาติดต่อเปอร์ให้ตรวจการผูกบัญชีก่อนชำระเงินหรือส่งสลิป", actions: [] };
   }
   if (key === "status_result") {
     return { key, copy: "HYPE กำลังดูแลเส้นทางตรวจสอบข้อมูลสมาชิกให้อย่างปลอดภัยครับ", actions: [] };
@@ -1791,7 +2053,7 @@ function fallbackScreen(key) {
   }
   return {
     key: "start_intent",
-    copy: "ยินดีต้อนรับสู่ MMD Privé\nHYPE จะช่วยพาคุณไปยังขั้นตอนที่เหมาะกับคุณที่สุดครับ",
+    copy: MEMBERSHIP_WELCOME_COPY.welcome,
     actions: [
       { id: "signup", label: "สมัครสมาชิกใหม่", endpoint: "/member/api/liff/intent", method: "POST" },
       { id: "renew", label: "ต่ออายุสมาชิก", endpoint: "/member/api/liff/intent", method: "POST" },
@@ -1905,7 +2167,7 @@ function samePackageContext(a, b) {
     && a.hype_decision_status === b.hype_decision_status;
 }
 
-function isSelectedPackageCurrent(selected, currentPackage, session) {
+export function isSelectedPackageCurrent(selected, currentPackage, session) {
   const context = selected?.context;
   return Boolean(context)
     && context.package_code === selected.package_code
@@ -2007,15 +2269,24 @@ async function safeSessionView(gatewayStore, session) {
     screen,
     route_after_liff: session.route_after_liff || null,
     ...(session.payment_binding_status ? { payment_binding_status: session.payment_binding_status } : {}),
+    ...(session.recovery_binding ? { recovery_binding: session.recovery_binding } : {}),
     expires_in: SESSION_TTL_SECONDS,
     grants: noGrants(),
   };
 }
 
 async function resolveScreen(gatewayStore, screenKey) {
+  // Keep the agreed welcome/signup copy and actions server-owned.
+  if (screenKey === "start_intent" || screenKey === "signup_package") return fallbackScreen(screenKey);
   try {
     const configured = await gatewayStore.loadScreen(screenKey);
-    if (configured) return configured;
+    if (configured) {
+      const customerText = [configured.copy, ...(configured.actions || []).flatMap(action => [action.id, action.label, action.endpoint])].join(" ");
+      if (classifyMembershipWelcomeIntent(customerText) === "public_package_unavailable") {
+        return { key: screenKey, copy: MEMBERSHIP_WELCOME_COPY.publicUnavailable, actions: [] };
+      }
+      return configured;
+    }
   } catch {
     // A missing copy record must never weaken routing or identity decisions.
   }
@@ -2038,8 +2309,12 @@ function rejectUnapprovedOrigin(request, env) {
 function isApprovedOrigin(request, env) {
   const origin = request.headers.get("origin") || "";
   if (APPROVED_ORIGINS.has(origin)) return true;
-  if (String(env?.CARE_BACK_STAGING_MODE || "") !== "synthetic") return false;
   const url = new URL(request.url);
+  if (env?.MY_MMD_QA_MEMBER_SESSION === "true" && env.LINE_LOGIN_CHANNEL_ID === "2012247942"
+      && !env.LINE_ID_TOKEN_VERIFIER && env.CARE_BACK_STAGING_MODE !== "synthetic"
+      && request.method === "POST" && url.pathname === "/member/api/liff/start"
+      && origin === "https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev" && url.origin === origin) return true;
+  if (String(env?.CARE_BACK_STAGING_MODE || "") !== "synthetic") return false;
   return url.hostname.endsWith(".workers.dev") && origin === url.origin;
 }
 
@@ -2052,8 +2327,13 @@ function withLiffCors(request, response, env) {
 }
 
 function sessionCookie(value, maxAge) { return hostCookie(SESSION_COOKIE, value, maxAge); }
+function rememberedLoginCookie(value, expiresAt) {
+  const maxAge = Math.max(0, Math.ceil((Number(expiresAt) - Date.now()) / 1000));
+  return hostCookie(REMEMBERED_LOGIN_COOKIE, value, maxAge);
+}
 function hostCookie(name, value, maxAge) { return `${name}=${value}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${maxAge}`; }
 function clearCookie(name) { return `${name}=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0`; }
+function clearLoginCookies() { return [clearCookie(SESSION_COOKIE), clearCookie(REMEMBERED_LOGIN_COOKIE)]; }
 function cookieValue(request, name) {
   const cookie = request.headers.get("cookie") || "";
   for (const part of cookie.split(";")) {
@@ -2083,7 +2363,7 @@ function normalizePaymentStage(value) { const stage = String(value || "").trim()
 function singleIdToken(body) { if (body.id_token && body.line_id_token) return ""; return exactToken(body.id_token || body.line_id_token); }
 function requiresAudience(intent) { return intent === "signup" || intent === "promo" || intent === "hall"; }
 function isVisibleHallMode(mode) { return mode === "show_female_profiles" || mode === "show_lgbt_profiles"; }
-function normalizeIntent(value) { const intent = String(value || "member_status").trim().toLowerCase(); return new Set(["member_status", "dashboard", "booking_request", "public_access", "hall"]).has(intent) ? intent : "member_status"; }
+function normalizeIntent(value) { const intent = String(value || "member_status").trim().toLowerCase(); return new Set(["member_status", "dashboard", "booking_request", "public_access", "hall", "signup"]).has(intent) ? intent : "member_status"; }
 function cleanContinuity(value) { const token = String(value || "").trim(); return token && token.length <= 2048 && /^[A-Za-z0-9._~-]+$/.test(token) ? token : null; }
 function exactToken(value) { const token = String(value || "").trim(); return token && token.length <= 8192 && /^[A-Za-z0-9._~-]+$/.test(token) ? token : ""; }
 function noGrants() { return { membership: false, points: false, payment_status: false, private_access: false }; }
@@ -2334,7 +2614,8 @@ async function saveRotatedError(env, auth, code, message, status) {
   } catch (error) {
     return gatewayStorageFailure(error);
   }
-  return json({ ok: false, error: { code, message } }, status, { cookies: [sessionCookie(auth.newToken, SESSION_TTL_SECONDS)] });
+  const review = code === "MEMBER_PROFILE_NOT_FOUND" && auth.session.identity_recovery_state === "review_required";
+  return json({ ok: false, error: { code, message, ...(review ? { review_required: true } : {}) } }, status, { cookies: [sessionCookie(auth.newToken, SESSION_TTL_SECONDS)] });
 }
 async function saveGatewayStateError(env, gatewayStore, auth, code, message, status) {
   try {
@@ -2368,7 +2649,7 @@ async function saveBirthdayWishError(env, auth, error) {
   return saveRotatedError(env, auth, code, "Birthday Wish is temporarily unavailable.", status);
 }
 function methodNotAllowed(methods) { return json({ ok: false, error: { code: "METHOD_NOT_ALLOWED", message: `${methods} required` } }, 405, { headers: { allow: methods } }); }
-function authFailure(code, message) { return { ok: false, response: json({ ok: false, error: { code, message } }, 401, { cookies: [clearCookie(SESSION_COOKIE)] }) }; }
+function authFailure(code, message) { return { ok: false, response: json({ ok: false, error: { code, message } }, 401, { cookies: clearLoginCookies() }) }; }
 function apiHeaders(methods = "POST,GET,OPTIONS") {
   return {
     "content-type": "application/json; charset=utf-8",

@@ -1,0 +1,552 @@
+{
+  "schema": "mmd.liff3552.payments-artifact-proof.v1",
+  "baseline_version": "c94fc08d-4f3a-4392-b28f-5c8e187034b5",
+  "baseline_deployment": "0dc922f6-42e2-4bfe-90b5-0c0f8b1ac1b3",
+  "module": "index.session-paid-projection-wrapper.js",
+  "baseline_sha256": "cb29e890608e679fc54c235e28230375a610484cd007629d8d22372ec9abb931",
+  "baseline_bytes": 905516,
+  "candidate_sha256": "05c5f0de01ab575fee8576767ed1d6e20c2955e8c5e151c0902f960a7040d243",
+  "candidate_bytes": 918057,
+  "inverse_sha256": "cb29e890608e679fc54c235e28230375a610484cd007629d8d22372ec9abb931",
+  "unchanged_outside_patches": true,
+  "patches": 12,
+  "dependencyProof": [
+    {
+      "file": "payments-worker/confirmation-details.js",
+      "sourceName": "findSession",
+      "liveName": "findSession2",
+      "source_blob": "2147afdbe93961a44d5ec9abf878d2e10ee4cfa2",
+      "ast_equal_after_compiler_renames": true,
+      "mapping": {
+        "baseId": [
+          "baseId2"
+        ],
+        "env": [
+          "env"
+        ],
+        "clean": [
+          "clean6"
+        ],
+        "tableId": [
+          "tableId"
+        ],
+        "apiKey": [
+          "apiKey"
+        ],
+        "httpError": [
+          "httpError"
+        ],
+        "formula": [
+          "formula5"
+        ],
+        "sessionId": [
+          "sessionId"
+        ],
+        "formulaValue": [
+          "formulaValue"
+        ],
+        "query": [
+          "query"
+        ],
+        "URLSearchParams": [
+          "URLSearchParams"
+        ],
+        "req": [
+          "req"
+        ],
+        "AIRTABLE_API": [
+          "AIRTABLE_API5"
+        ],
+        "encodeURIComponent": [
+          "encodeURIComponent"
+        ],
+        "Request": [
+          "Request"
+        ],
+        "response": [
+          "response"
+        ],
+        "fetch": [
+          "fetch"
+        ],
+        "data": [
+          "data"
+        ],
+        "records": [
+          "records2"
+        ],
+        "Array": [
+          "Array"
+        ],
+        "findSession": [
+          "findSession2"
+        ]
+      }
+    },
+    {
+      "file": "payments-worker/confirmation-details.js",
+      "sourceName": "findPayment",
+      "liveName": "findPayment2",
+      "source_blob": "2147afdbe93961a44d5ec9abf878d2e10ee4cfa2",
+      "ast_equal_after_compiler_renames": true,
+      "mapping": {
+        "ref": [
+          "ref"
+        ],
+        "paymentRef": [
+          "paymentRef"
+        ],
+        "text": [
+          "text6"
+        ],
+        "sid": [
+          "sid"
+        ],
+        "sessionId": [
+          "sessionId"
+        ],
+        "baseId": [
+          "baseId2"
+        ],
+        "env": [
+          "env"
+        ],
+        "clean": [
+          "clean6"
+        ],
+        "tableId": [
+          "tableId"
+        ],
+        "apiKey": [
+          "apiKey"
+        ],
+        "formula": [
+          "formula5"
+        ],
+        "formulaValue": [
+          "formulaValue"
+        ],
+        "query": [
+          "query"
+        ],
+        "URLSearchParams": [
+          "URLSearchParams"
+        ],
+        "req": [
+          "req"
+        ],
+        "AIRTABLE_API": [
+          "AIRTABLE_API5"
+        ],
+        "encodeURIComponent": [
+          "encodeURIComponent"
+        ],
+        "Request": [
+          "Request"
+        ],
+        "response": [
+          "response"
+        ],
+        "fetch": [
+          "fetch"
+        ],
+        "data": [
+          "data"
+        ],
+        "httpError": [
+          "httpError"
+        ],
+        "records": [
+          "records2"
+        ],
+        "Array": [
+          "Array"
+        ],
+        "record": [
+          "record2"
+        ],
+        "recordRef": [
+          "recordRef"
+        ],
+        "PAYMENT_FIELDS": [
+          "PAYMENT_FIELDS"
+        ],
+        "recordSessionId": [
+          "recordSessionId"
+        ],
+        "findPayment": [
+          "findPayment2"
+        ]
+      }
+    },
+    {
+      "file": "payments-worker/verified-session-balance.js",
+      "sourceName": "readVerifiedSessionBalance",
+      "liveName": "readVerifiedSessionBalance",
+      "source_blob": "3a2532b1a0b3e754d2a83b6a4f94dc3dbc1f66d5",
+      "ast_equal_after_compiler_renames": true,
+      "mapping": {
+        "fields": [
+          "fields2"
+        ],
+        "session": [
+          "session"
+        ],
+        "sessionId": [
+          "sessionId"
+        ],
+        "env": [
+          "env"
+        ],
+        "F": [
+          "F"
+        ],
+        "value": [
+          "value"
+        ],
+        "text": [
+          "text"
+        ],
+        "balanceError": [
+          "balanceError"
+        ],
+        "table": [
+          "table8"
+        ],
+        "url": [
+          "url"
+        ],
+        "encodeURIComponent": [
+          "encodeURIComponent"
+        ],
+        "URL": [
+          "URL"
+        ],
+        "escaped": [
+          "escaped"
+        ],
+        "rows": [
+          "rows4"
+        ],
+        "offsets": [
+          "offsets"
+        ],
+        "Set": [
+          "Set"
+        ],
+        "req": [
+          "req"
+        ],
+        "Request": [
+          "Request"
+        ],
+        "res": [
+          "res"
+        ],
+        "fetch": [
+          "fetch"
+        ],
+        "data": [
+          "data"
+        ],
+        "Array": [
+          "Array"
+        ],
+        "summary": [
+          "summary2"
+        ],
+        "calculateVerifiedSessionBalance": [
+          "calculateVerifiedSessionBalance"
+        ],
+        "onStage": [
+          "onStage"
+        ],
+        "sessionNeedsCreditRead": [
+          "sessionNeedsCreditRead"
+        ],
+        "identity": [
+          "identity"
+        ],
+        "sessionCreditIdentity": [
+          "sessionCreditIdentity"
+        ],
+        "f": [
+          "f"
+        ],
+        "record": [
+          "record2"
+        ],
+        "key": [
+          "key"
+        ],
+        "JSON": [
+          "JSON"
+        ],
+        "credit": [
+          "credit"
+        ],
+        "readSessionCreditBalance": [
+          "readSessionCreditBalance"
+        ],
+        "applied": [
+          "applied"
+        ],
+        "remainingCents": [
+          "remainingCents"
+        ],
+        "Math": [
+          "Math"
+        ],
+        "page": [
+          "page"
+        ],
+        "readVerifiedSessionBalance": [
+          "readVerifiedSessionBalance"
+        ]
+      }
+    },
+    {
+      "file": "payments-worker/verified-session-balance.js",
+      "sourceName": "customerBalanceProjection",
+      "liveName": "customerBalanceProjection",
+      "source_blob": "3a2532b1a0b3e754d2a83b6a4f94dc3dbc1f66d5",
+      "ast_equal_after_compiler_renames": true,
+      "mapping": {
+        "current": [
+          "current"
+        ],
+        "activeRecord": [
+          "activeRecord"
+        ],
+        "env": [
+          "env"
+        ],
+        "balancePayment": [
+          "balancePayment"
+        ],
+        "anchor": [
+          "anchor"
+        ],
+        "p": [
+          "p"
+        ],
+        "summary": [
+          "summary2"
+        ],
+        "balanceError": [
+          "balanceError"
+        ],
+        "String": [
+          "String"
+        ],
+        "finals": [
+          "finals"
+        ],
+        "finalRef": [
+          "finalRef"
+        ],
+        "final": [
+          "final"
+        ],
+        "VOID": [
+          "VOID"
+        ],
+        "text": [
+          "text"
+        ],
+        "cents": [
+          "cents2"
+        ],
+        "useFinal": [
+          "useFinal"
+        ],
+        "activeRef": [
+          "activeRef"
+        ],
+        "paymentRecord": [
+          "paymentRecord"
+        ],
+        "F": [
+          "F"
+        ],
+        "Boolean": [
+          "Boolean"
+        ],
+        "customerBalanceProjection": [
+          "customerBalanceProjection"
+        ]
+      }
+    },
+    {
+      "file": "payments-worker/double-moment-balance.js",
+      "sourceName": "sessionCreditIdentity",
+      "liveName": "sessionCreditIdentity",
+      "source_blob": "33380884a48429ef171f6f2f5a1f025e32c5f75d",
+      "ast_equal_after_compiler_renames": true,
+      "mapping": {
+        "f": [
+          "f"
+        ],
+        "session": [
+          "session"
+        ],
+        "read": [
+          "read2"
+        ],
+        "creditError": [
+          "creditError"
+        ],
+        "id": [
+          "id"
+        ],
+        "name": [
+          "name"
+        ],
+        "JSON": [
+          "JSON"
+        ],
+        "__name": [
+          "__name"
+        ],
+        "client": [
+          "client"
+        ],
+        "job": [
+          "job"
+        ],
+        "sid": [
+          "sid"
+        ],
+        "Array": [
+          "Array"
+        ],
+        "sessionCreditIdentity": [
+          "sessionCreditIdentity"
+        ]
+      }
+    },
+    {
+      "file": "payments-worker/index.js",
+      "sourceName": "verifyConfirmToken",
+      "liveName": "verifyConfirmToken",
+      "source_blob": "9f2a40156bd34c76068663bbc17f975a08625651",
+      "ast_equal_after_compiler_renames": true,
+      "mapping": {
+        "rawToken": [
+          "rawToken"
+        ],
+        "token": [
+          "token4"
+        ],
+        "toStr": [
+          "toStr"
+        ],
+        "parts": [
+          "parts"
+        ],
+        "Error": [
+          "Error"
+        ],
+        "payload": [
+          "payload"
+        ],
+        "base64UrlDecode": [
+          "base64UrlDecode"
+        ],
+        "JSON": [
+          "JSON"
+        ],
+        "signatureValid": [
+          "signatureValid"
+        ],
+        "env": [
+          "env"
+        ],
+        "getConfirmKey": [
+          "getConfirmKey"
+        ],
+        "verifyHmacSha256Hex": [
+          "verifyHmacSha256Hex"
+        ],
+        "options": [
+          "options"
+        ],
+        "validateConfirmClaims": [
+          "validateConfirmClaims"
+        ],
+        "storedRaw": [
+          "storedRaw"
+        ],
+        "tokenSig": [
+          "tokenSig"
+        ],
+        "getPayKv": [
+          "getPayKv"
+        ],
+        "stored": [
+          "stored"
+        ],
+        "field": [
+          "field9"
+        ],
+        "Date": [
+          "Date"
+        ],
+        "Math": [
+          "Math"
+        ],
+        "doubleMomentTestDeadline": [
+          "doubleMomentTestDeadline"
+        ],
+        "verifyConfirmToken": [
+          "verifyConfirmToken"
+        ]
+      }
+    },
+    {
+      "file": "payments-worker/unified-payment-proof.js",
+      "sourceName": "stablePaymentRef",
+      "liveName": "stablePaymentRef",
+      "source_blob": "3bbb793816b869a386a5622deccc67e8364edd61",
+      "ast_equal_after_compiler_renames": true,
+      "mapping": {
+        "session": [
+          "session"
+        ],
+        "sessionId": [
+          "sessionId"
+        ],
+        "clean": [
+          "clean5"
+        ],
+        "stage": [
+          "stage2"
+        ],
+        "paymentStage": [
+          "paymentStage"
+        ],
+        "code": [
+          "code5"
+        ],
+        "Error": [
+          "Error"
+        ],
+        "sha256Hex": [
+          "sha256Hex2"
+        ],
+        "stablePaymentRef": [
+          "stablePaymentRef"
+        ]
+      }
+    }
+  ],
+  "sourcePins": {
+    "payments-worker/owned-job-continue.js": "104fbd724b58484db784aaa4487d6c152e65907db20638ca8e02f1b3ac6226f6",
+    "payments-worker/confirmation-details.js": "dc87491cb59da97454ded9fb741d90a60e9e8999efc4fa3fd580a5d0cf1ce4d4",
+    "payments-worker/unified-payment-proof.js": "43adb9eabfdc076e6391c6ab0b9bd0b9bceec527aa37c75836616b6a9c0a5203",
+    "payments-worker/index.with-slip-evidence.js": "8a9802120503a79995d88ed40138619a143bc2b811541b7aae9b32bc8e4089f4"
+  },
+  "settings_changed": false,
+  "global_checkout_not_enabled": true,
+  "source_only_test_scoping": true
+}

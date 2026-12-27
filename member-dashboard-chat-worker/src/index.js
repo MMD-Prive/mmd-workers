@@ -1,3 +1,9 @@
+import { richMenuNavigation } from "./rich-menu-navigation-reply.mjs";
+import { hasKenjiProfilePriceText } from "../../shared/kenji-profile-price-text.mjs";
+import { restrictedReplyCategories } from './kenji-reply-category-gate.mjs';
+import { careBackOctoberReply } from './kenji-care-back-october.mjs';
+import { deliverTravelNotice } from '../../shared/model-travel-line.mjs';
+import { handleServiceBoundLineProfile } from './line-profile-service.mjs';
 import {
   isRenewalRoute,
   renderRenewalResponse,
@@ -7,6 +13,7 @@ import {
   handleKenjiConversationShadowReceipt,
   KenjiShadowReceipt,
 } from "./kenji-line-shadow-receipt.mjs";
+import { readOneUseCanary } from "./kenji-one-use-canary.mjs";
 import { generateKenjiModelReply, KENJI_TOTAL_DEADLINE_MS } from "./kenji-model-policy.js";
 import { runKenjiFolderHistoryAssessment } from "./kenji-folder-history-adapter.mjs";
 import { buildProtectedCapabilityReply, decideKenjiCapability, KENJI_CAPABILITIES } from "./kenji-capability-policy.js";
@@ -14,11 +21,19 @@ import { parseModelKnowledgeIdAllowlist, selectApprovedLineModelKnowledge } from
 import { fetchKenjiCanonicalPublishedKnowledge } from "./kenji-canonical-knowledge-runtime.mjs";
 import { resolveKenjiLineContinuity, writeKenjiLineMatrixTurn } from "./kenji-line-continuity-runtime.mjs";
 import { aggregateKenjiLineTurn, prepareKenjiLineWebhookBatch } from "./kenji-line-turn-aggregation.mjs";
+import { CHECKPTS_INTAKE, isCheckptsShortcut } from "./checkpts-command.mjs";
+import { KENJI_LINE_INTAKE_RECEIPTS, kenjiIntakeEventKey, trackKenjiLineIntake } from "./kenji-line-intake-receipt.mjs";
+import { readKenjiPerTakeover } from "./kenji-per-case.mjs";
 import { buildKenjiLineConversationHistory, recordDeliveredKenjiLineReply } from "./kenji-line-conversation-history.mjs";
 import { KENJI_CONTEXTUAL_SHADOW_INTERNALS } from "./kenji-line-contextual-understanding-shadow.mjs";
 // Canonical member-status voice policy (Per/HITO) is resolved before any generic LINE fallback.
 import { generateSafeReply, canonicalRichMenuIntent } from "../../shared/verified-member-concierge.mjs";
 import { resolveKenjiLiveMemberContext } from "./kenji-live-member-truth-adapter.mjs";
+import {
+  inferPrivateMembershipNavigation,
+  privateMembershipNavigationReply,
+  resolvePrivateMembershipFollowup,
+} from "./kenji-private-membership-navigation.mjs";
 import { INTERNAL_AI_SERVICE_BINDING_SMOKE, runInternalAiServiceBindingSmoke } from "./internal-ai-service-binding-smoke.mjs";
 import {
   CONTEXTUAL_UNDERSTANDING_SHADOW_SMOKE_MODE,
@@ -32,7 +47,9 @@ import {
 } from "./internal-kenji-recommendation-shadow-smoke.mjs";
 export { KenjiModelIdempotency, KenjiShadowReceipt };
 
+import { receiveMembershipNotice, NOTICE_RPC } from "../../shared/owner-membership-line.mjs";
 const LINE_PUSH_URL = "https://api.line.me/v2/bot/message/push";
+import { isEmsAlbumCommand, emsAlbumNavigationReply, emsAlbumQuickReply } from '../../shared/ems-album-navigation.mjs';
 const LINE_REPLY_URL = "https://api.line.me/v2/bot/message/reply";
 const LINE_PROFILE_BASE_URL = "https://api.line.me/v2/bot/profile";
 const LINE_RICH_MENU_LINK_URL = "https://api.line.me/v2/bot/user";
@@ -46,11 +63,14 @@ const MEMBER_LIFF_PREFIX = "/member/api/liff/";
 const MEMBER_SHOP_API_PREFIX = "/member/api/shop/";
 const MEMBER_LIFF_SHELL_PATHS = new Set(["/member/liff", "/member/liff/"]);
 const MEMBER_DASHBOARD_API_PATHS = new Set(["/api/member/dashboard", "/api/member/dashboard/"]);
-const MEMBER_PAYMENTS_API_PATHS = new Set(["/v1/member/payments", "/v1/member/payments/"]);
+const MEMBER_PAYMENTS_API_PATHS = new Set(["/v1/member/payments", "/v1/member/payments/", "/v1/member/payments/care-back-renewal"]);
 const MEMBER_LIFF_ID = "2010862595-yT4DCEMc";
-const MEMBER_SIGNUP_URL = "https://mmdbkk.com/pay/membership?source=line";
-const PRIVATE_MEMBER_SIGNUP_URL = "https://mmdbkk.com/sigil/member/membership?source=line&intent=signup";
-const MEMBER_RENEWAL_URL = "https://mmdbkk.com/sigil/member/membership?source=line&intent=renew";
+const MEMBER_SIGNUP_URL = `https://miniapp.line.me/${MEMBER_LIFF_ID}/?intent=signup&view=signup`;
+const PRIVATE_MEMBER_SIGNUP_URL = MEMBER_SIGNUP_URL;
+const MEMBER_RENEWAL_URL = `https://miniapp.line.me/${MEMBER_LIFF_ID}/?intent=renew&view=package`;
+const MEMBER_PAYMENT_URL = `https://miniapp.line.me/${MEMBER_LIFF_ID}/?intent=continue_payment`;
+const MEMBER_STATUS_URL = `https://miniapp.line.me/${MEMBER_LIFF_ID}/?intent=status&view=overview`;
+const MEMBER_POINTS_URL = `https://miniapp.line.me/${MEMBER_LIFF_ID}/?intent=status&view=points`;
 const LINE_RICH_MENU_SYNC_PATH = "/v1/internal/line/rich-menu/sync";
 const LINE_RICH_MENU_PUBLIC_WORLD_BASE_PATH = "/v1/internal/line/rich-menu/public-world";
 const LINE_RICH_MENU_DEFAULT_PATH = "/v1/internal/line/rich-menu/default";
@@ -63,6 +83,7 @@ const SERVICE_LINE_SHOP_SHIPPING_PATH = "/__internal/line/shop-shipping-notify";
 const SERVICE_LINE_REFUND_RECEIPT_PATH = "/__internal/line/refund-receipt-notify";
 const SERVICE_LINE_SHOP_SHIPPING_SMOKE_PATH = "/__internal/line/shop-shipping-notify/smoke";
 const SERVICE_LINE_MODEL_AVAILABILITY_REMINDER_PATH = "/__internal/line/model-availability-reminder";
+const SERVICE_LINE_MODEL_TELEGRAM_BIND_LINK_PATH = "/__internal/line/model-telegram-bind-link";
 const SERVICE_LINE_MODEL_AVAILABILITY_REMINDER_SMOKE_PATH = "/__internal/line/model-availability-reminder/smoke";
 const SERVICE_KENJI_CONVERSATION_SHADOW_RECEIPT_PATH = "/__internal/kenji/conversation-shadow-receipt";
 const DEFAULT_SYNC_TABLE = "MMD — Console Inbox";
@@ -135,9 +156,10 @@ function isEnabled(value) {
 }
 
 export function kenjiLineModelOnlyAllowsReply({ intent = "", modelIntent = {} } = {}) {
-  const canonicalIntent = asString(intent);
-  if (canonicalIntent === "model_lookup" || canonicalIntent === "model_access_verification") return true;
-  return Boolean(modelIntent?.campaign_trigger && asString(modelIntent?.query));
+  const canonicalIntent = String(intent || '').trim();
+  if (['promotion_overview', 'care_back_overview', 'care_back_dates', 'care_back_new_member', 'care_back_new_standard', 'care_back_new_premium', 'care_back_current_member', 'care_back_expired_member', 'care_back_membership_price'].includes(canonicalIntent)) return true;
+  if (canonicalIntent === 'model_lookup' || canonicalIntent === 'model_access_verification') return true;
+  return Boolean(modelIntent?.campaign_trigger && String(modelIntent?.query || '').trim());
 }
 
 function parseHashAllowlist(value) {
@@ -303,6 +325,7 @@ function compactLookup(value) {
   return normalizeLookup(value).replace(/\s+/g, "");
 }
 
+export const LINE_CARD_ORDINARY_SUBJECTS = Symbol("line-card-ordinary-subjects");
 const LINE_CARD_21829530_ID = "21829530";
 const LINE_CARD_21829530_TRIGGERS = Object.freeze({
   JASPER: { display_intent: "Jasper", action_type: "text" },
@@ -317,8 +340,9 @@ const CARD_MODEL_ENTRY_NAMES = new Set(Object.keys(LINE_CARD_21829530_TRIGGERS))
 
 export function resolveLineCardCampaignTrigger(text = "") {
   const rawTrigger = asString(text).normalize("NFKC").trim();
+  // Card Manager publishes BOOK EI verbatim; other spellings are not Card actions.
   const cardTrigger = Object.keys(LINE_CARD_21829530_TRIGGERS)
-    .find((key) => key.toLowerCase() === rawTrigger.toLowerCase());
+    .find((key) => key === "BOOK EI" ? rawTrigger === key : key.toLowerCase() === rawTrigger.toLowerCase());
   if (!cardTrigger) return null;
   const config = LINE_CARD_21829530_TRIGGERS[cardTrigger];
   return {
@@ -331,6 +355,28 @@ export function resolveLineCardCampaignTrigger(text = "") {
     model_resolution_status: "unresolved",
     canonical_model_id: null,
   };
+}
+
+// Reorder only text slots belonging to the same sender in a Card batch.
+export function orderLineCardBatchEvents(events) {
+  const slotsBySender = new Map();
+  const ordered = [...events];
+  for (const [index, event] of events.entries()) {
+    if (event?.type !== "message" || event.message?.type !== "text" ||
+        event.source?.type !== "user" || !asString(event.message.text).trim()) continue;
+    const userId = getLineUserId({ event });
+    if (!userId) continue;
+    if (!slotsBySender.has(userId)) slotsBySender.set(userId, []);
+    slotsBySender.get(userId).push(index);
+  }
+  for (const slots of slotsBySender.values()) {
+    const messages = slots.map((index) => events[index]);
+    if (!messages.some((event) => resolveLineCardCampaignTrigger(event.message.text)) ||
+        !messages.every((event) => Number.isFinite(event.timestamp) && event.timestamp > 0)) continue;
+    messages.sort((a, b) => a.timestamp - b.timestamp);
+    slots.forEach((index, position) => { ordered[index] = messages[position]; });
+  }
+  return ordered;
 }
 
 const RESERVED_MODEL_ENTRY_TRIGGERS = new Set(["HELLO", "HELP", "MMD", "LINE", "BOOK", "BOOKING", "PRICE", "RATE", "MEMBER", "PRIVATE", "PUBLIC", "VIP", "SVIP", "BLACKCARD"]);
@@ -421,6 +467,8 @@ function isPerContinuityRequest(text = "") {
 }
 
 export function inferLineIntent(text = "", event = {}) {
+  const navigation = richMenuNavigation(event);
+  if (navigation && (navigation.menu !== "private" || navigation.button > 0)) return "rich_menu_navigation";
   const normalized = normalizeLookup(text);
   if (!normalized) {
     if (event?.type === "follow") return "new_follow";
@@ -436,6 +484,7 @@ export function inferLineIntent(text = "", event = {}) {
   if (["จองบริการ", "เริ่มจอง", "booking"].includes(actionKeyword)) return "mmd_companion";
   if (["สมาชิกสิทธิ์ของฉัน", "สิทธิ์ของฉัน", "สถานะสมาชิกของฉัน"].includes(actionKeyword)) return "membership_status";
   if (["คุยกับเปอร์", "คุยกับper", "ถามเปอร์", "ติดต่อเปอร์"].includes(actionKeyword)) return "per_continuity";
+  if (["mmdmembership", "membership", "mmdmember", "สมาชิกmmd", "mmdสมาชิก"].includes(actionKeyword)) return "membership_menu";
   if (["ชำระเงิน", "payment", "paymentcenter", "ศูนย์ชำระเงิน"].includes(actionKeyword)) return "payment_center";
   if (["ส่งสลิป", "อัปโหลดสลิป", "uploadslip"].includes(actionKeyword)) return "payment_slip";
 
@@ -456,6 +505,14 @@ export function inferLineIntent(text = "", event = {}) {
   if (isPerContinuityRequest(text) && /(สลิป|โอน|จ่าย|ชำระ|payment|paid|slip)/i.test(normalized)) return "payment_slip";
   if (isPerContinuityRequest(text) && /(แต้ม|คะแนน|point|points)/i.test(normalized)) return "points";
   if (isPerContinuityRequest(text)) return "per_continuity";
+  if (/(?:ดารา|นักแสดง|วงการบันเทิง|celebrity|actor|entertainment).{0,28}(?:มี|ใคร|ดู|สนใจ|สมัคร|black\s*card|บัตรดำ)|(?:black\s*card|บัตรดำ).{0,28}(?:ดารา|นักแสดง|วงการบันเทิง|celebrity|actor)/i.test(normalized)) return "black_card_private_access";
+  if (/(?:comp\s*card|คอมพ์?การ์ด|คอมการ์ด).{0,24}(?:ดู|ขอดู|ตัวอย่าง|standard|สแตนดาร์ด)|(?:อยาก|ขอ).{0,12}(?:ดู|เห็น).{0,12}(?:model|นายแบบ|โปรไฟล์)/i.test(normalized)) return "standard_comp_card_preview";
+  if (/(?:เคยใช้บริการที่ไหน|เคยใช้ที่ไหน|ใช้บริการที่ไหนมาก่อน|ไม่เคยใช้บริการ|เคยใช้บริการ)/i.test(normalized)) return "membership_experience";
+  if (/(?:งบ|บัดเจต|บัทเจท|budget).{0,24}(?:ต่อครั้ง|ครั้งละ|บริการ)|(?:ครั้งละ|ต่อครั้ง).{0,18}(?:กี่บาท|เท่าไหร่|เท่าไร|งบ|budget)/i.test(normalized)) return "membership_budget";
+  const privateNavigation = inferPrivateMembershipNavigation(text);
+  if (privateNavigation) return privateNavigation;
+  if (/(?:standard|premium|สแตนดาร์ด|พรีเมียม|พรีเมี่ยม).{0,28}(?:ต่างกัน|ต่างจาก|เทียบ|เปรียบเทียบ|ข้อแตกต่าง|difference|compare)|(?:ต่างกัน|ต่างจาก|เทียบ|เปรียบเทียบ|ข้อแตกต่าง|difference|compare).{0,28}(?:standard|premium|สแตนดาร์ด|พรีเมียม|พรีเมี่ยม)/i.test(normalized)) return "membership_pricing";
+  if (/(?:สนใจ|อยากรู้|สอบถาม|อยากดู).{0,18}(?:สมาชิก|membership|standard|premium|private)/i.test(normalized)) return "membership_interest";
   var membershipAcquisitionHasBenefitQuestion = /(?:แต้ม|คะแนน|points?|care\s*back|แคร์|คูปอง|coupon|wish|อวยพร|สิทธิ์)/i.test(normalized);
   if (!membershipAcquisitionHasBenefitQuestion && /(?:สมัคร|join).{0,16}(?:private\s*membership|private|standard|premium|สแตนดาร์ด|พรีเมียม)/i.test(normalized)) return "private_membership_signup";
   if (!membershipAcquisitionHasBenefitQuestion && (/^(?:อยาก|ขอ)?\s*สมัครสมาชิก(?:ครับ|ค่ะ|นะ)?$/i.test(normalized) || /(?:สมัคร|join).{0,16}(?:public\s*membership|public|mmd\s*member|elite|red\s*card|เรด\s*การ์ด)/i.test(normalized))) return "membership_signup";
@@ -463,6 +520,14 @@ export function inferLineIntent(text = "", event = {}) {
   if (isKenjiLineCandidate(text)) return "talk_to_per_ai";
   const isCareBack = /(care\s*back|แคร์\s*แบ็ก|แคร์แบ็ก|6\s*years?|6th\s*anniversary|โปร(?:โมชัน|โมชั่น)?\s*6\s*ปี|phase\s*[12])/i.test(normalized);
   const isPersonalCareBackStatus = /(?:ผม|หนู|ฉัน|ของผม|ของหนู|ของฉัน).{0,16}(?:ได้|มี|เข้า|อยู่).{0,16}(?:180\s*วัน|90\s*วัน|150\s*(?:แต้ม|คะแนน|points?)|250\s*(?:แต้ม|คะแนน|points?)|350\s*(?:แต้ม|คะแนน|points?)|กี่วัน|กี่แต้ม|กี่คะแนน|เท่าไหร่|เท่าไร|กลุ่มไหน|สิทธิ์)|^(?:ผม|หนู|ฉัน)\s*(?:ได้|มี)\s*(?:อะไร|เท่าไหร่|เท่าไร)$|^(?:ของผม|ของหนู|ของฉัน).{0,12}(?:เข้าไหม|ได้ไหม|ได้หรือยัง|อยู่กลุ่มไหน)$/i.test(normalized);
+  // Personal balance/status questions use the verified member-truth reader.
+  // Keep earning rules, historical calculations, and payment-credit questions
+  // on their separate informational intents above.
+  if (
+    /^check\s+points(?:\s*[.!?])?$/i.test(normalized) ||
+    /^(?:(?:ขอ)?\s*)?(?:เช็ก|เช็ค|ดู|ตรวจสอบ|ตรวจ|สอบถาม)?\s*(?:(?:ยอด|จำนวน)\s*)?(?:แต้ม|คะแนน|points?)(?:\s*(?:ของ)?(?:ผม|ฉัน|หนู|เรา))?(?:\s*(?:ตอนนี้|ปัจจุบัน|ล่าสุด))?(?:\s*(?:มี|เหลือ|คงเหลือ|อยู่)?\s*(?:เท่าไหร่|เท่าไร|กี่แต้ม|กี่คะแนน|กี่\s*points?))?\s*(?:ครับ|ค่ะ|หน่อย)?$/i.test(normalized) ||
+    /^(?:แต้ม|คะแนน|points?)(?:ของ)?(?:ผม|ฉัน|หนู)?\s*(?:เข้า|เพิ่ม|มา)(?:แล้ว)?(?:หรือยัง|ไหม|หรือเปล่า)?(?:ครับ|ค่ะ)?$/i.test(normalized)
+  ) return "points_status";
   if (
     (isCareBack || isPersonalCareBackStatus) &&
     /(?:ผม|หนู|ฉัน|เรา|ของผม|ของหนู|ของฉัน).{0,20}(?:ได้อะไร|ได้ไหม|ได้กี่|สถานะ|สิทธิ์|เข้าเกณฑ์|กลุ่มไหน)|(?:เช็ก|ตรวจ|ดู).{0,16}(?:สิทธิ์|สถานะ|คะแนน|แต้ม).{0,24}(?:ผม|หนู|ฉัน|ให้หน่อย)|(?:ผม|หนู|ฉัน).{0,12}(?:อยู่กลุ่ม|เป็นกลุ่ม)/i.test(normalized)
@@ -490,8 +555,9 @@ export function inferLineIntent(text = "", event = {}) {
   if (/(?:เข้าเพจ|เปิดเพจ|เปิดหน้า|เข้า\s*page|open\s*page).{0,20}(?:คูปอง|coupon)|(?:wish|คำอวยพร).{0,20}(?:10(?:\s*%)?|คูปอง|coupon).{0,12}(?:ได้เลย|ได้ไหม|หรือยัง|เปิด)/i.test(normalized)) return "care_back_coupon_wish";
   if (/(?:\d[\d,\s]*\s*(?:บาท|thb).{0,16}(?:กี่แต้ม|กี่คะแนน|กี่\s*points?)|(?:กี่แต้ม|กี่คะแนน).{0,16}\d[\d,\s]*\s*(?:บาท|thb))/i.test(normalized)) return "care_back_historical_points";
   if (/^(?:ผม|ฉัน|หนู|เรา)?\s*(?:จ่าย|ชำระ|โอน)(?:เงิน)?\s*(?:แล้ว|เรียบร้อยแล้ว)(?:ครับ|ค่ะ|นะ)?$/i.test(normalized)) return "payment_status";
+  if (/^(?:อยากทราบ|ขอทราบ|ตรวจสอบ)\s*สถานะสมาชิก(?:ของ(?:ผม|ฉัน|หนู))?(?:ตอนนี้)?\s*(?:พิมพ์\s*(?:เช็ก|เช็ค)สิทธิ์)?\s*(?:ครับ|ค่ะ)?$/i.test(normalized)) return "membership_status";
   if (/^(?:สถานะ(?:สมาชิก)?(?:ของ)?ผม|สถานะ(?:สมาชิก)?(?:ของ)?ฉัน|สถานะ(?:สมาชิก)?(?:ของ)?หนู)(?:เป็นยังไง|เป็นอย่างไร|ตอนนี้)?(?:ครับ|ค่ะ)?$/i.test(normalized)) return "membership_status";
-  if (/^(?:แต้ม|คะแนน|points?)(?:ของ)?(?:ผม|ฉัน|หนู)?\s*(?:เข้า|เพิ่ม|มา)(?:แล้ว)?(?:หรือยัง|ไหม|หรือเปล่า)?(?:ครับ|ค่ะ)?$/i.test(normalized)) return "points_status";
+  if (/^(?:(?:ขอ)?\s*)?(?:เช็ก|เช็ค|ตรวจ(?:สอบ)?|ดู)\s*(?:(?:สถานะ)?\s*)?สิทธิ์(?:สมาชิก)?(?:ของ(?:ผม|ฉัน|หนู|เรา))?(?:ตอนนี้)?\s*(?:ครับ|ค่ะ|หน่อย)?$/i.test(normalized)) return "membership_status";
   if (/(สลิป|โอน|จ่าย|ชำระ|payment|paid|slip)/i.test(normalized)) return "payment_slip";
   if (/(?:after\s*care|aftercare|ดูแลหลัง(?:การ)?บริการ|หลัง(?:ใช้|รับ)บริการ|ให้คะแนน(?:บริการ|session|เซสชัน)|(?:feedback|ฟีดแบ็ก).{0,16}(?:บริการ|session|เซสชัน))/i.test(normalized)) return "aftercare";
   if (/(แต้ม|คะแนน|point|points)/i.test(normalized)) return "points";
@@ -504,6 +570,9 @@ export function inferLineIntent(text = "", event = {}) {
   if (/(relax spa|partner venue|ไม่มีสถานที่|ไม่มีที่|สถานที่พร้อมอุปกรณ์|ใช้ร้าน)/i.test(normalized)) return "partner_venue";
   if (/(private talent|specialist|freelancer|special skill|ทักษะพิเศษ|ล่าม|ภาษา|performance|creative|business presence)/i.test(normalized)) return "private_talent";
   if (/(dinner|dining|drinks|event|appearance|social|ทานข้าว|ดินเนอร์|ดื่ม|อีเวนต์|ออกงาน|จอง|book|booking|คิว|นัด|reserve)/i.test(normalized)) return "mmd_companion";
+  if (/(?:ราคา|price|เท่าไร|เท่าไหร่|กี่บาท).{0,18}(?:สมาชิก|membership|standard|premium|แพ็กเกจสมาชิก|แพคเกจสมาชิก)|(?:สมาชิก|membership|standard|premium|แพ็กเกจสมาชิก|แพคเกจสมาชิก).{0,18}(?:ราคา|price|เท่าไร|เท่าไหร่|กี่บาท)/i.test(normalized)) {
+    return "membership_pricing";
+  }
   if (/(สมัคร|member|สมาชิก|renew|ต่ออายุ|upgrade|อัปเกรด|อัพเกรด|standard|premium)/i.test(normalized)) return "membership";
   if (/(ราคา|price|rate|เรท|promotion|โปร|package|แพ็กเกจ|แพคเกจ|เท่าไร|เท่าไหร่)/i.test(normalized)) {
     return "pricing_review";
@@ -717,11 +786,16 @@ export async function requestKenjiRuntimeStatus(env = {}) {
     if (!response.ok) return closed;
     const payload = await response.json().catch(() => null);
     if (!payload || payload.ok !== true || !payload.controls || typeof payload.controls !== "object") return closed;
+    if (restrictedReplyCategories(env) && !["line_oa_auto_reply","all_kenji_mutations"]
+      .every(k=>typeof payload.controls[k] === "boolean")) return closed;
     return {
       ok: true,
       controls: {
         line_oa_auto_reply: payload.controls.line_oa_auto_reply === true,
-        model_keyword_auto_reply: payload.controls.model_keyword_auto_reply === true,
+        // An absent model control blocks AI, not independent deterministic commands.
+        model_keyword_auto_reply: restrictedReplyCategories(env)
+          ? payload.controls.model_keyword_auto_reply !== false
+          : payload.controls.model_keyword_auto_reply === true,
         all_kenji_mutations: payload.controls.all_kenji_mutations === true,
       },
     };
@@ -766,12 +840,10 @@ async function requestKenjiModelAccess(env = {}, lineUserId = "", query = "", ve
     if (payload?.status !== "match" || !payload?.model || typeof payload.model !== "object") return { status: "silent" };
     const modelCode = asString(payload.model.model_code).slice(0, 80);
     const workingName = asString(payload.model.working_name).slice(0, 120);
-    const rawSummary = asString(payload.model.summary).slice(0, 500);
     if (!/^[A-Za-z0-9][A-Za-z0-9_-]{1,31}$/.test(modelCode) || !isSafeKenjiModelCustomerText(workingName, 120)) return { status: "silent" };
-    const summary = isSafeKenjiModelCustomerText(rawSummary, 500) ? rawSummary : "";
     // LINE card clicks carry no verified work lane or booking terms. Never render a
     // price from this thin adapter, even if a compromised RPC includes one.
-    return { status: "match", model: { model_code: modelCode, working_name: workingName, summary } };
+    return { status: "match", model: { model_code: modelCode, working_name: workingName } };
   } catch (_) {
     return { status: "silent" };
   } finally {
@@ -781,7 +853,7 @@ async function requestKenjiModelAccess(env = {}, lineUserId = "", query = "", ve
 
 function isSafeKenjiModelCustomerText(value, max = 500) {
   const text = asString(value);
-  if (!text || text.length > max) return false;
+  if (!text || text.length > max || hasKenjiProfilePriceText(text)) return false;
   return !(
     /(?:\b0\d{8,9}\b|[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|https?:\/\/|line\s*(?:id|oa)|telegram|เบอร์(?:โทร)?|อีเมล|ไลน์ส่วนตัว)/i.test(text) ||
     /(?:availability|available|schedule|ตาราง(?:งาน|คิว)|ว่าง(?:วันนี้|คืนนี้|พรุ่งนี้|ไหม)?|เช็กคิว)/i.test(text) ||
@@ -792,9 +864,8 @@ function isSafeKenjiModelCustomerText(value, max = 500) {
 function buildKenjiModelAccessReply(model = {}) {
   const modelCode = asString(model.model_code);
   const workingName = asString(model.working_name);
-  const summary = asString(model.summary);
   if (!modelCode || !workingName) return "";
-  return `ข้อมูลที่เปิดเผยได้ของ ${workingName} (รหัส ${modelCode}) ครับ${summary ? `\n\n${summary}` : ""}`;
+  return `ข้อมูลที่เปิดเผยได้ของ ${workingName} (รหัส ${modelCode}) ครับ`;
 }
 
 function buildKenjiModelAccessDecision(access = {}, options = {}) {
@@ -938,12 +1009,24 @@ export function buildKenjiLineReply(event = {}, profile = {}, options = {}) {
   const text = getLineEventText(event);
   const inferredIntent = inferLineIntent(text, event);
   const continuityIntent = asString(options?.continuity?.effective_intent);
-  const intent = ["note_only", "line_event"].includes(inferredIntent) && continuityIntent
+  let intent = ["note_only", "line_event"].includes(inferredIntent) && continuityIntent
     ? continuityIntent
     : inferredIntent;
+  intent = resolvePrivateMembershipFollowup(text, intent, options?.continuity);
+  const careBackPublicCommon = careBackOctoberReply(intent, String(event?.message?.text || ''), Date.now());
+  if (careBackPublicCommon) return `${careBackPublicCommon.text}\n${careBackPublicCommon.label} → ${careBackPublicCommon.route}`;
+  const priorIntent = asString(options?.continuity?.matrix?.last_customer_intent).toLowerCase();
+  if (/^\s*\d[\d,]*(?:\s*(?:บาท|thb))?\s*(?:ครับ|ค่ะ|นะ)?\s*$/i.test(text) && [
+    "membership_interest", "membership_experience", "membership_budget", "membership_pricing",
+  ].includes(priorIntent)) {
+    intent = "membership_budget";
+  }
   const activeModel = contextualModelForTurn(text, intent, options);
   const name = asString(profile?.displayName).split(/\s+/).filter(Boolean)[0] || "";
-  const prefix = name ? `คุณ${name} ` : "";
+  const prefix = name ? `คุณ ${name} ` : "";
+
+  const privateNavigation = privateMembershipNavigationReply({ intent, text, memberContext: options.verifiedMemberContext });
+  if (privateNavigation) return `${prefix}${privateNavigation}`;
 
   if (event?.type === "follow") {
     return `ครับ ${prefix}พิมพ์เรื่องที่อยากให้ช่วยได้เลยครับ`;
@@ -1000,7 +1083,7 @@ export function buildKenjiLineReply(event = {}, profile = {}, options = {}) {
   }
 
   if (intent === "care_back_dates") {
-    return `${prefix}CARE BACK Phase 1 สิ้นสุดวันที่ 31 สิงหาคม 2026 และ Phase 2 เปิดวันที่ 1 กันยายน–31 ตุลาคม 2026 ครับ ทั้งสองช่วงใช้นโยบายสิทธิ์เดียวกัน และการเข้าร่วมในช่วงต่อเวลาไม่สร้างสิทธิ์ซ้ำครับ`;
+    return `${prefix}CARE BACK Phase 1 สิ้นสุดวันที่ 31 สิงหาคม 2026 และ Phase 2 เปิดวันที่ 1 กันยายน–31 ธันวาคม 2026 เวลา 23:59 น. ตามเวลาไทย ครับ ทั้งสองช่วงใช้นโยบายสิทธิ์เดียวกัน และการเข้าร่วมในช่วงต่อเวลาไม่สร้างสิทธิ์ซ้ำครับ`;
   }
 
   if (intent === "care_back_current_member") {
@@ -1046,14 +1129,40 @@ export function buildKenjiLineReply(event = {}, profile = {}, options = {}) {
     return `${prefix}ผมยังยืนยันจากข้อความนี้ไม่ได้ว่าคุณอยู่กลุ่มไหน ได้สิทธิ์ใด หรือมียอดเท่าไรครับ ต้องตรวจสถานะสมาชิก วันหมดอายุ ประวัติบริการ และรายการชำระที่ยืนยันแล้วของคุณก่อน`;
   }
 
+  if (intent === "black_card_private_access") {
+    return `${prefix}ทาง MMD มีผู้ให้บริการบางท่านที่ทำงานในวงการบันเทิงครับ แต่เปอร์ไม่เปิดเผยหรือบอกใบ้ว่าเป็นใครก่อนผ่านการตรวจสิทธิ์นะครับ ถ้าสนใจบริการแบบ Private สมัครเพื่อรับการพิจารณา Black Card ได้ โดยการสมัครไม่ได้รับประกันการอนุมัติหรือการเข้าถึงบุคคลใดครับ`;
+  }
+
+  if (intent === "standard_comp_card_preview") {
+    return `${prefix}ก่อนสมัคร เปอร์ให้ดูได้เฉพาะตัวอย่าง Comp Card แบบ Standard ที่อนุมัติให้เปิดเผยครับ ส่วนข้อมูลเพิ่มเติมทาง MMD จะเปิดตามสิทธิ์หลังสมัครและยืนยันตัวตน เพื่อดูแลความเป็นส่วนตัวของทุกฝ่ายครับ`;
+  }
+
+  if (intent === "membership_experience") {
+    return `${prefix}รับทราบครับ ปกติตั้งงบใช้บริการต่อครั้งไว้ประมาณเท่าไหร่ครับ เดี๋ยวเปอร์ช่วยดูตัวเลือกที่เหมาะให้`;
+  }
+
+  if (intent === "membership_budget") {
+    const budget = text.match(/\d[\d,]*/)?.[0] || "";
+    if (budget) return `${prefix}รับงบประมาณ ${budget} บาทต่อครั้งครับ เดี๋ยวเปอร์เริ่มจากตัวอย่าง Comp Card แบบ Standard ที่เปิดเผยได้ให้ดูก่อน ถ้าถูกใจค่อยไปขั้นสมัครและยืนยันตัวตนครับ`;
+    return `${prefix}ปกติตั้งงบต่อครั้งไว้ประมาณเท่าไหร่ครับ เดี๋ยวเปอร์ช่วยดูตัวเลือกที่เหมาะให้`;
+  }
+
+  if (intent === "membership_interest") {
+    return `${prefix}ได้ครับ ก่อนหน้านี้เคยใช้บริการลักษณะนี้ที่ไหนมาบ้าง หรือยังไม่เคยครับ`;
+  }
+
+  if (intent === "membership_pricing") {
+    return `${prefix}เดี๋ยวเปอร์ขอตรวจราคาเฉพาะคุณก่อนครับ\nดูแพ็กเกจ Private → https://www.mmdbkk.com/sigil/member/membership`;
+  }
+
   if (intent === "payment_center") {
-    return `${prefix}เปิด Payment Center เพื่อดูรายการที่ต้องชำระ รายการที่กำลังตรวจ และประวัติการชำระของบัญชีนี้ได้ครับ → https://mmdbkk.com/member/payments
+    return `${prefix}เปิด Payment Center เพื่อดูรายการที่ต้องชำระ รายการที่กำลังตรวจ และประวัติการชำระของบัญชีนี้ได้ครับ → ${MEMBER_PAYMENT_URL}
 
 ถ้ามีรายการเดิมอยู่แล้ว ให้ใช้รายการเดิมครับ ระบบจะไม่ถือว่าชำระสำเร็จจนกว่าสถานะทางการจะอัปเดต`;
   }
 
   if (intent === "payment_slip") {
-    return `${prefix}ไปต่อจากรายการชำระของคุณได้ที่นี่ครับ: https://mmdbkk.com/member/payments
+    return `${prefix}ไปต่อจากรายการชำระของคุณได้ที่นี่ครับ: ${MEMBER_PAYMENT_URL}
 
 ถ้ามีรายการเดิมหรือส่งหลักฐานไว้แล้ว ให้ใช้รายการเดิมและไม่ต้องส่งซ้ำครับ MMD จะตรวจยอด จับคู่รายการ และอัปเดตสถานะอย่างเป็นทางการก่อนครับ หลักฐานอย่างเดียวยังไม่ถือว่ายืนยันยอดหรืออนุมัติ request ครับ`;
   }
@@ -1063,11 +1172,11 @@ export function buildKenjiLineReply(event = {}, profile = {}, options = {}) {
   }
 
   if (intent === "membership_status") {
-    return "ผมยังยืนยันสถานะ ระดับสมาชิก หรือวันหมดอายุจากข้อความนี้ไม่ได้ครับ ข้อมูลส่วนตัวต้องตรวจผ่าน My MMD ที่ยืนยันตัวตนสำเร็จก่อนครับ";
+    return `ผมยังยืนยันสถานะ ระดับสมาชิก หรือวันหมดอายุจากข้อความนี้ไม่ได้ครับ ข้อมูลส่วนตัวต้องตรวจผ่าน My MMD ที่ยืนยันตัวตนสำเร็จก่อนครับ → ${MEMBER_STATUS_URL}`;
   }
 
   if (intent === "points_status") {
-    return "ผมยังยืนยันยอดแต้มและประวัติรายการจากข้อความนี้ไม่ได้ครับ ต้องตรวจจากข้อมูลสมาชิกที่ยืนยันตัวตนและ Points Ledger ทางการก่อนครับ";
+    return `ตอนนี้ยังอ่านยอดล่าสุดจากระบบไม่ได้ครับ เลยยังไม่ยืนยันตัวเลขให้ผิด เปิด My MMD > Points เพื่อตรวจสอบได้ที่นี่ครับ → ${MEMBER_POINTS_URL}`;
   }
 
   if (intent === "membership_signup") {
@@ -1087,7 +1196,7 @@ export function buildKenjiLineReply(event = {}, profile = {}, options = {}) {
   }
 
   if (intent === "vip" || intent === "svip" || intent === "black_card") {
-    return `${prefix}อยากดูข้อมูลทั่วไปของระดับสมาชิก หรือให้ตรวจสถานะส่วนตัวครับ`;
+    return `${prefix}ถ้าสนใจบริการแบบ Private สมัครเพื่อรับการพิจารณา Black Card ได้ครับ แต่ไม่ได้อนุมัติอัตโนมัติและไม่ได้รับประกันว่าจะเปิดดูหรือจองบุคคลใดได้ เปอร์ขอทราบก่อนว่าปกติใช้บริการแบบไหน และตั้งงบต่อครั้งไว้ประมาณเท่าไหร่ครับ`;
   }
 
   if (intent === "mms_wellness") {
@@ -1115,8 +1224,12 @@ export function buildKenjiLineReply(event = {}, profile = {}, options = {}) {
     return `${prefix}รับ MMD Companion request สำหรับ Private Social, Dining, Drinks, Event หรือ Appearance ได้ครับ ส่งวัน เวลา พื้นที่ และรูปแบบงานมาได้เลย แล้ว MMD จะตรวจความเหมาะสมและความพร้อมก่อนยืนยันครับ`;
   }
 
+  if (intent === "membership_menu") {
+    return `${prefix}MMD Membership เลือกเริ่มได้ตามนี้ครับ\n\n• สมัคร Public Membership (Member / Elite / Red Card) → ${MEMBER_SIGNUP_URL}\n• สมัคร Standard / Premium (Private Membership) → ${PRIVATE_MEMBER_SIGNUP_URL}\n• ต่ออายุสมาชิก → ${MEMBER_RENEWAL_URL}\n\nสถานะสมาชิกและการชำระเงินจะยืนยันหลัง MMD ตรวจสอบข้อมูลทางการแล้วครับ`;
+  }
+
   if (intent === "membership") {
-    return `รับเรื่องสมาชิกแล้วครับ ${prefix}จัดการ MY MMD ได้ที่ https://mmdbkk.com/sigil/member/membership ครับ หน้านี้ใช้สำหรับดูแพ็กเกจ สมัคร ต่ออายุ หรืออัปเกรดสมาชิกได้ โดยสถานะสมาชิกและการชำระเงินจะยืนยันหลัง MMD ตรวจสอบข้อมูลทางการแล้วครับ`;
+    return `รับเรื่องสมาชิกแล้วครับ ${prefix}จัดการ MY MMD ได้ที่ ${MEMBER_STATUS_URL} ครับ ใช้เส้นทางใน LINE นี้เพื่อดูสถานะ สมัคร หรือต่ออายุ โดยสถานะสมาชิกและการชำระเงินจะยืนยันหลัง MMD ตรวจสอบข้อมูลทางการแล้วครับ`;
   }
 
   if (intent === "pricing_review") {
@@ -1141,6 +1254,9 @@ export function buildKenjiLineReply(event = {}, profile = {}, options = {}) {
 
 export async function buildKenjiKnowledgeLineReply(event = {}, profile = {}, env = {}, options = {}) {
   const fallback = buildKenjiLineReply(event, profile, options);
+  const text = getLineEventText(event);
+  const intent = resolvePrivateMembershipFollowup(text, inferLineIntent(text, event), options?.continuity);
+  if (privateMembershipNavigationReply({ intent, text, memberContext: options.verifiedMemberContext })) return fallback;
   if (!isEnabled(env.LINE_KENJI_KNOWLEDGE_ENABLED)) return fallback;
   const answer = await getPublishedPerVoiceReply(env, inferLineIntent(getLineEventText(event), event));
   return answer || fallback;
@@ -1149,16 +1265,34 @@ export async function buildKenjiKnowledgeLineReply(event = {}, profile = {}, env
 export async function resolveKenjiLineReply(event = {}, profile = {}, env = {}, options = {}) {
   const eventText = getLineEventText(event);
   const resolvedModelIntent = options?.modelIntent?.matched === true ? options.modelIntent : resolveKenjiModelIntent(eventText);
+  if (resolvedModelIntent.campaign_trigger || options.campaignBrief === true) {
+    if (event?.type !== "message" || options.campaignLeadQueued !== true) return buildKenjiModelAccessDecision({ status: "silent" });
+    return {
+      text: options.campaignBrief === true ? buildLineCardBriefReply() : buildLineCardLeadReply(),
+      fallback: false,
+      reply_source: options.campaignBrief === true ? "line_card_campaign_brief" : "line_card_campaign_lead",
+      model_attempted: false,
+      model_success: false,
+      model_latency_ms: 0,
+      knowledge_hits: 0,
+      guard_blocked: false,
+      guard_reason: "",
+      ...(options.campaignBrief === true ? {} : { clear_model_context: true }),
+    };
+  }
+
+  if (isEmsAlbumCommand(eventText)) return emsAlbumNavigationReply();
   const inferredIntent = resolvedModelIntent.campaign_trigger ? "card_campaign_lead" : inferLineIntent(eventText, event);
   const postbackIntent = event?.type === "postback"
     ? canonicalRichMenuIntent({ data: event?.postback?.data })
     : "";
   const continuityIntent = asString(options?.continuity?.effective_intent);
-  const intent = postbackIntent || (
+  let intent = postbackIntent || (
     ["note_only", "line_event"].includes(inferredIntent) && continuityIntent
       ? continuityIntent
       : inferredIntent
   );
+  intent = resolvePrivateMembershipFollowup(eventText, intent, options?.continuity);
   const lineUserId = getLineUserId({ event });
   const liveMemberContext = await resolveKenjiLiveMemberContext(env, lineUserId, intent);
 
@@ -1230,40 +1364,6 @@ export async function resolveKenjiLineReply(event = {}, profile = {}, env = {}, 
     };
   }
 
-  if (intent === "card_campaign_lead" || options.campaignBrief === true) {
-    if (options.campaignLeadQueued !== true) return buildKenjiModelAccessDecision({ status: "silent" });
-    // LINE text actions can also be typed manually. Reveal only an approved
-    // profile whose model code exactly matches this campaign text.
-    if (options.campaignBrief !== true && options.modelAccessAllowed !== false &&
-        isEnabled(env.LINE_CARD_21829530_MODEL_INFO_ENABLED)) {
-      const trigger = resolvedModelIntent.campaign_trigger;
-      if (trigger && resolvedModelIntent.query) {
-        const access = await requestKenjiModelAccess(env, getLineUserId({ event }), resolvedModelIntent.query);
-        if (access.status === "restricted_category" &&
-            (trigger.card_trigger.toLowerCase().startsWith(access.category))) {
-          const decision = buildKenjiModelAccessDecision(access, { clearOnFailure: true });
-          if (decision.text) return { ...decision, reply_source: "line_card_model_access_restricted" };
-        }
-        if (access.status === "match" &&
-            asString(access.model?.model_code).toLowerCase() === trigger.card_trigger.toLowerCase()) {
-          const decision = buildKenjiModelAccessDecision(access);
-          if (decision.text) return { ...decision, reply_source: "line_card_model_info" };
-        }
-      }
-    }
-    return {
-      text: options.campaignBrief === true ? buildLineCardBriefReply() : buildLineCardLeadReply(),
-      fallback: false,
-      reply_source: options.campaignBrief === true ? "line_card_campaign_brief" : "line_card_campaign_lead",
-      model_attempted: false,
-      model_success: false,
-      model_latency_ms: 0,
-      knowledge_hits: 0,
-      guard_blocked: false,
-      guard_reason: "",
-      ...(options.campaignBrief === true ? {} : { clear_model_context: true }),
-    };
-  }
 
   const replyOptions = liveMemberContext ? { ...options, verifiedMemberContext: liveMemberContext } : options;
   const capabilityDecision = decideKenjiCapability({ text: eventText, intent });
@@ -1292,6 +1392,26 @@ export async function resolveKenjiLineReply(event = {}, profile = {}, env = {}, 
     return buildKenjiModelAccessDecision(access, { pendingStored: pending.ok === true && pending.stored === true, clearOnFailure: true });
   }
 
+  // Membership navigation uses the existing verified context, but grants no
+  // rights or offers. Keep it ahead of generic/Public sales knowledge.
+  const privateNavigation = capabilityDecision.capability !== KENJI_CAPABILITIES.PROTECTED_AUTHORITY &&
+    privateMembershipNavigationReply({ intent, text: eventText, memberContext: replyOptions.verifiedMemberContext });
+  if (privateNavigation) {
+    return {
+      text: privateNavigation,
+      fallback: false,
+      reply_source: "private_membership_navigation",
+      model_attempted: false,
+      model_success: false,
+      model_latency_ms: 0,
+      knowledge_hits: 0,
+      guard_blocked: false,
+      guard_reason: "",
+      handoff_required: false,
+      handoff_reason: "",
+    };
+  }
+
   const conciergeInput = replyOptions.verifiedMemberContext ? { ...replyOptions.verifiedMemberContext, intent: canonicalRichMenuIntent({ intent, data: event?.postback?.data }) } : null;
   const conciergeReply = conciergeInput ? generateSafeReply(conciergeInput) : null;
   if (conciergeReply?.silent === true && conciergeReply?.next_action === "manual_silent") {
@@ -1314,6 +1434,7 @@ export async function resolveKenjiLineReply(event = {}, profile = {}, env = {}, 
     : "";
   const generated = deterministicFirst ? deterministicReply : (cachedKnowledge || deterministicReply);
   if (generated) {
+    const perHandoffRequired = intent === "membership_pricing";
     return {
       text: generated,
       fallback: false,
@@ -1324,6 +1445,8 @@ export async function resolveKenjiLineReply(event = {}, profile = {}, env = {}, 
       knowledge_hits: (!deterministicFirst && cachedKnowledge) ? 1 : 0,
       guard_blocked: false,
       guard_reason: "",
+      handoff_required: perHandoffRequired,
+      handoff_reason: perHandoffRequired ? "membership_pricing:per_review" : "",
     };
   }
 
@@ -1400,9 +1523,28 @@ export async function resolveKenjiLineReply(event = {}, profile = {}, env = {}, 
     }
   }
 
-  // Silence is intentional. If there is no real answer, no necessary
-  // clarification, or the message requires Per/MMD review, acknowledge the
-  // webhook with HTTP 200 but never call LINE Reply or Push APIs.
+  // The deterministic conversation prompt is opt-in and applies only to
+  // unprotected safe conversation. Protected and handoff paths have already
+  // failed closed above and can never fall through to this sales prompt.
+  if (
+    isEnabled(env.LINE_KENJI_DETERMINISTIC_CONVERSATION_ENABLED) &&
+    capabilityDecision.capability === KENJI_CAPABILITIES.SAFE_CONVERSATION &&
+    eventText
+  ) {
+    return {
+      text: "สนใจสอบถามเรื่องสมาชิก ราคา หรือใช้บริการแบบไหนครับ บอกเปอร์ได้เลย เดี๋ยวช่วยดูทางที่เหมาะให้ครับ",
+      fallback: false,
+      reply_source: "deterministic_conversation",
+      model_attempted: false,
+      model_success: false,
+      model_latency_ms: 0,
+      knowledge_hits: 0,
+      guard_blocked: false,
+      guard_reason: "",
+    };
+  }
+  // When deterministic conversation is disabled, silence remains intentional:
+  // acknowledge the webhook with HTTP 200 without calling Reply or Push APIs.
   return {
     text: "",
     fallback: false,
@@ -1425,19 +1567,31 @@ export async function deliverLineText(env = {}, lineUserId, text, options = {}) 
   if (!token) return { ok: false, error: "line_token_missing" };
   if (!to) return { ok: false, error: "line_user_id_missing" };
   if (!safeText) return { ok: false, error: "line_text_missing" };
+  if (options.noticeKey && text !== safeText) return { ok: false, error: "copy_changed" };
 
   const response = await fetch(LINE_PUSH_URL, {
     method: "POST",
+    ...(options.noticeKey ? { redirect: "manual" } : {}),
     headers: {
+      ...(options.noticeKey ? { "X-Line-Retry-Key": options.noticeKey } : {}),
       authorization: `Bearer ${token}`,
       "content-type": "application/json",
     },
+    signal: options.signal,
     body: JSON.stringify({
       to,
       messages: [{ type: "text", text: safeText }],
     }),
   });
 
+  if (options.noticeKey) {
+    const body = response.status === 200 ? await response.json().catch(() => null) : null;
+    const sent = body?.sentMessages;
+    return {
+      ok: response.ok, status: response.status, requestId: response.headers.get("x-line-request-id"),
+      accepted: Array.isArray(sent) && sent.length === 1 && typeof sent[0]?.id === "string" && !!sent[0].id.trim(),
+    };
+  }
   if (!response.ok) {
     return { ok: false, error: "line_push_failed", status: response.status };
   }
@@ -1446,10 +1600,12 @@ export async function deliverLineText(env = {}, lineUserId, text, options = {}) 
 }
 
 export async function deliverLinePublicMenu(env = {}, lineUserId, options = {}) {
+  if (restrictedReplyCategories(env)) return {ok:false,suppressed:true,error:'reply_category_silent'};
   return deliverLineText(env, lineUserId, PUBLIC_MENU_TEXT, options);
 }
 
 async function sendLineReply(env = {}, replyToken, text, options = {}) {
+  if (restrictedReplyCategories(env)) return {ok:false,suppressed:true,error:'reply_category_silent'};
   const token = asString(env.LINE_CHANNEL_ACCESS_TOKEN);
   const safeText = sanitizeLineText(text);
   const reply = asString(replyToken);
@@ -1469,7 +1625,7 @@ async function sendLineReply(env = {}, replyToken, text, options = {}) {
       },
       body: JSON.stringify({
         replyToken: reply,
-        messages: [{ type: "text", text: safeText }],
+        messages: [{ type: "text", text: safeText, ...(options.ems_album_navigation ? {quickReply:emsAlbumQuickReply()} : {}) }],
       }),
     });
   } catch (_) {
@@ -1634,10 +1790,47 @@ async function findExistingLineEvent(env = {}, eventId = "", inboxId = "", optio
     return null;
   }
   const payload = await response.json().catch(() => ({}));
+  if (restrictedReplyCategories(env) && options.throwOnUnavailable && (!Array.isArray(payload?.records) || payload.offset ||
+      payload.records.some(row=>!row?.id))) throw new Error("invalid_inbox_lookup");
   return Array.isArray(payload?.records) ? payload.records[0] || null : null;
 }
 
-async function getLineOwnerTakeoverState(env = {}, lineUserId = "", continuity = {}, options = {}) {
+// The operational lanes can return before legacy intake. Read only an
+// already persisted, unambiguous receipt for the exact event; never backfill.
+export async function findConfirmedOperationalIntake(env, event) {
+  const key = kenjiIntakeEventKey(event);
+  const apiKey = asString(env.AIRTABLE_API_KEY);
+  const baseId = asString(env.AIRTABLE_BASE_ID);
+  const table = getAirtableTable(env);
+  if (!/^[A-Za-z0-9_-]{1,155}$/.test(key) || !apiKey || !baseId || !table) return null;
+  const url = new URL(`https://api.airtable.com/v0/${baseId}/${encodeURIComponent(table)}`);
+  url.searchParams.set("filterByFormula", `AND({source}="line",{line_id}="${key}")`);
+  url.searchParams.set("maxRecords", "2");
+  for (const field of ["source", "line_id", "inbox_id"]) url.searchParams.append("fields[]", field);
+  try {
+    const response = await fetch(url, {
+      headers: { authorization: `Bearer ${apiKey}` },
+      redirect: "manual",
+      signal: AbortSignal.timeout(1500),
+    });
+    if (!response.ok) return null;
+    const { records } = await response.json();
+    if (!Array.isArray(records) || records.length !== 1) return null;
+    const [row] = records;
+    return row?.id && row.fields?.line_id === key && row.fields?.source === "line"
+      ? { id: row.id, inbox_id: row.fields.inbox_id }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function getLineOwnerTakeoverState(env = {}, lineUserId = "", continuity = {}, options = {}) {
+  if (!options.skipPerCase) {
+    const perCase = await readKenjiPerTakeover(env, lineUserId);
+    if (perCase.ok !== true || perCase.taken === true) return { ok: perCase.ok === true, active: perCase.taken === true,
+      reason: perCase.taken === true ? "owner_takeover" : "per_case_unavailable", source: "telegram_per_case" };
+  }
   const apiKey = asString(env.AIRTABLE_API_KEY);
   const baseId = asString(env.AIRTABLE_BASE_ID);
   const inboxTable = getAirtableTable(env);
@@ -1686,20 +1879,24 @@ async function getLineOwnerTakeoverState(env = {}, lineUserId = "", continuity =
   try {
     const headers = { authorization: `Bearer ${apiKey}` };
     const [inboxResponse, controlsResponse] = await Promise.all([
-      fetch(inboxUrl.toString(), { method: "GET", headers }),
-      controlsUrl ? fetch(controlsUrl.toString(), { method: "GET", headers }) : Promise.resolve(null),
+      fetch(inboxUrl.toString(), { method: "GET", headers, signal: options.signal }),
+      controlsUrl ? fetch(controlsUrl.toString(), { method: "GET", headers, signal: options.signal }) : Promise.resolve(null),
     ]);
     if (!inboxResponse.ok || (controlsResponse && !controlsResponse.ok)) {
       return { ok: false, active: matrixHandoff, reason: "takeover_lookup_failed", source: matrixHandoff ? "matrix_handoff" : "lookup_failed" };
     }
 
     const inboxPayload = await inboxResponse.json().catch(() => ({}));
+    if (restrictedReplyCategories(env) && !Array.isArray(inboxPayload?.records)) return {ok:false};
     const inboxActive = Array.isArray(inboxPayload?.records) && inboxPayload.records.length > 0;
     if (inboxActive) return { ok: true, active: true, reason: "console_processing", source: "console_inbox" };
     if (matrixHandoff) return { ok: true, active: true, reason: "matrix_handoff", source: "conversation_matrix" };
 
     if (controlsResponse) {
       const controlsPayload = await controlsResponse.json().catch(() => ({}));
+      if (restrictedReplyCategories(env) && (!Array.isArray(controlsPayload?.records) ||
+          controlsPayload.records.some(row=>!["active","paused","released","resumed"].includes(asString(row?.fields?.control_status).toLowerCase()))))
+        return {ok:false};
       const latest = Array.isArray(controlsPayload?.records) ? controlsPayload.records[0] : null;
       const status = asString(latest?.fields?.control_status).toLowerCase();
       if (["active", "paused"].includes(status)) return { ok: true, active: true, reason: `control_${status}`, source: "conversation_control" };
@@ -1719,7 +1916,65 @@ async function sha256Hex(value) {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function claimKenjiModelEvent(env = {}, event = {}) {
+async function claimPricingHandoff(env, event) {
+  const eventId = getStableLineMessageId(event);
+  const lineUserId = getLineUserId({ event });
+  const timestamp = Number(event?.timestamp);
+  const age = Date.now() - timestamp;
+  // Claims live for 24h. The event window ends first, including clock-skew
+  // tolerance, so claim expiry cannot reopen an old signed event for replay.
+  if (!eventId || !lineUserId || !Number.isFinite(timestamp) || timestamp <= 0 || age < -60_000 || age >= 24 * 60 * 60 * 1000 - 60_000) {
+    return { ok: false, reason: "pricing_handoff_event_invalid" };
+  }
+  if (!env.KENJI_MODEL_DEDUPE?.idFromName || !env.KENJI_MODEL_DEDUPE?.get) {
+    return { ok: false, reason: "pricing_handoff_claim_unavailable" };
+  }
+  const controller = new AbortController();
+  let timer;
+  try {
+    const key = await sha256Hex(`pricing:${lineUserId}:${eventId}`);
+    const subject = await sha256Hex(lineUserId);
+    const stub = env.KENJI_MODEL_DEDUPE.get(env.KENJI_MODEL_DEDUPE.idFromName(`kenji-line-pricing-handoff-v1:${subject}`));
+    const request = async (body) => {
+      // Reuse the existing transactional claim API in an isolated object scope.
+      // This endpoint has no model calls or model quota side effects.
+      const response = await stub.fetch("https://kenji-model-dedupe.internal/campaign-lead/claim", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ key, ...body }),
+        signal: controller.signal,
+      });
+      const payload = await response.json();
+      if (!response.ok || payload?.ok !== true) throw new Error("pricing_claim_failed");
+      return payload;
+    };
+    return await Promise.race([
+      (async () => {
+        const claim = await request({ action: "claim" });
+        if (claim.claimed !== true) return { ok: false, reason: "pricing_handoff_duplicate_claim" };
+        // Commit BEFORE any Matrix/LINE side effect. Unknown write or delivery
+        // outcomes must never release the claim and repeat the customer action.
+        const committed = await request({ action: "commit", claim_token: claim.claim_token });
+        return committed.committed === true
+          ? { ok: true }
+          : { ok: false, reason: "pricing_handoff_claim_unconfirmed" };
+      })(),
+      new Promise((resolve) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          resolve({ ok: false, reason: "pricing_handoff_claim_timeout" });
+        }, 1000);
+      }),
+    ]);
+  } catch {
+    return { ok: false, reason: "pricing_handoff_claim_unavailable" };
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+  }
+}
+
+export async function claimKenjiModelEvent(env = {}, event = {}, {currentIntake} = {}) {
   if (event?.deliveryContext?.isRedelivery === true) return { eligible: false, deduped: true, reason: "line_redelivery" };
   const eventId = getStableLineMessageId(event);
   if (!eventId) return { eligible: false, deduped: false, reason: "stable_message_id_missing" };
@@ -1729,6 +1984,14 @@ async function claimKenjiModelEvent(env = {}, event = {}) {
   if (!cohort.valid) return { eligible: false, deduped: false, reason: "model_canary_config_malformed", canary_eligible: false, rate_limited: false };
   const userHash = await sha256Hex(lineUserId);
   if (!cohort.hashes.has(userHash)) return { eligible: false, deduped: false, reason: "model_canary_not_eligible", canary_eligible: false, rate_limited: false };
+
+  const canaryDeadline = readOneUseCanary(env);
+  if (canaryDeadline !== null && (!canaryDeadline || cohort.hashes.size !== 1 ||
+      !currentIntake || event?.source?.type !== "user" ||
+      !Number.isFinite(Number(event?.timestamp)) || Number(event.timestamp) < canaryDeadline - 300_000 ||
+      Number(event.timestamp) >= canaryDeadline)) {
+    return { eligible: false, deduped: false, reason: "model_one_use_canary_ineligible" };
+  }
 
   // Console Inbox eligibility is resolved before the atomic DO claim so an
   // event rejected before model eligibility does not consume model quota.
@@ -1740,7 +2003,14 @@ async function claimKenjiModelEvent(env = {}, event = {}) {
       signal: inboxController.signal,
       throwOnUnavailable: true,
     });
-    if (existing?.id) return { eligible: false, deduped: true, reason: "message_id_processed", canary_eligible: true, rate_limited: false };
+    if (currentIntake) {
+      // Seed records intake before choosing a reply. Only this request's newly
+      // persisted row may proceed to the existing atomic model claim.
+      if (currentIntake.deduped !== false || currentIntake.skipped ||
+          currentIntake.inbox_id !== `line_${eventId}` || !existing?.id || existing.id !== currentIntake.id) {
+        return { eligible: false, deduped: false, reason: "model_intake_not_confirmed" };
+      }
+    } else if (existing?.id) return { eligible: false, deduped: true, reason: "message_id_processed", canary_eligible: true, rate_limited: false };
   } catch (_) {
     return { eligible: false, deduped: false, reason: "line_inbox_dedupe_unavailable", canary_eligible: true, rate_limited: false };
   } finally {
@@ -1768,12 +2038,13 @@ async function claimKenjiModelEvent(env = {}, event = {}) {
     const request = env.KENJI_MODEL_DEDUPE.get(objectId).fetch("https://kenji-model-dedupe.internal/claim", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ key, quota_key: userHash, quota_limit: quotaLimit, quota_window: quotaWindow, quota_window_seconds: quotaWindowSeconds }),
+      body: JSON.stringify({ key, quota_key: userHash, quota_limit: quotaLimit, quota_window: quotaWindow, quota_window_seconds: quotaWindowSeconds, canary_deadline: canaryDeadline ?? undefined }),
       signal: dedupeController.signal,
     });
     const response = await Promise.race([request, timeout]);
-    dedupeController.abort("kenji_model_dedupe_complete");
+    // Aborting a fetch can invalidate the response stream in workerd.
     const result = await response.json().catch(() => ({}));
+    dedupeController.abort("kenji_model_dedupe_complete");
     if (!response.ok || result?.ok !== true) return { eligible: false, deduped: false, reason: "model_dedupe_unavailable", canary_eligible: true, rate_limited: false, quota_window: quotaWindowSeconds };
     if (result.claimed !== true) return { eligible: false, deduped: true, reason: "message_id_claimed", canary_eligible: true, rate_limited: false, quota_window: quotaWindowSeconds };
     if (result.quota_allowed !== true) return { eligible: false, deduped: false, reason: "model_quota_exceeded", canary_eligible: true, rate_limited: true, quota_window: quotaWindowSeconds };
@@ -1782,7 +2053,7 @@ async function claimKenjiModelEvent(env = {}, event = {}) {
     return { eligible: false, deduped: false, reason: error?.code === "MODEL_DEDUPE_TIMEOUT" ? "model_dedupe_timeout" : "model_dedupe_unavailable", canary_eligible: true, rate_limited: false, quota_window: quotaWindowSeconds };
   }
 
-  return { eligible: true, deduped: false, reason: "", canary_eligible: true, rate_limited: false, quota_window: quotaWindowSeconds };
+  return { eligible: true, deduped: false, reason: "", canary_eligible: true, rate_limited: false, quota_window: quotaWindowSeconds, canaryDeadline };
 }
 
 async function requestLineCardCampaignLeadClaim(env = {}, key = "", action = "claim", claimToken = "") {
@@ -1811,7 +2082,7 @@ async function claimLineCardCampaignLead(env = {}, event = {}, action = "claim",
   return requestLineCardCampaignLeadClaim(env, key, action, claimToken);
 }
 
-async function lineCardCampaignContext(env = {}, lineUserId = "", action = "get", context = null) {
+export async function lineCardCampaignContext(env = {}, lineUserId = "", action = "get", context = null) {
   if (!lineUserId) return { ok: false, found: false, reason: "campaign_context_user_missing" };
   if (!env.KENJI_MODEL_DEDUPE?.idFromName || !env.KENJI_MODEL_DEDUPE?.get) {
     return { ok: false, found: false, reason: "campaign_context_binding_missing" };
@@ -1827,15 +2098,20 @@ async function lineCardCampaignContext(env = {}, lineUserId = "", action = "get"
     const payload = await response.json().catch(() => ({}));
     if (!response.ok || payload?.ok !== true) return { ok: false, found: false, reason: "campaign_context_unavailable" };
     if ((action === "get" || action === "claim") && payload?.found === true) {
+      if (action === "claim" && context?.expected_lead_inbox_id &&
+          payload?.context?.lead_inbox_id !== context.expected_lead_inbox_id) {
+        if (payload.claimed === true) await lineCardCampaignContext(env, lineUserId, "release", { claim_token: payload.claim_token, expected_lead_inbox_id: payload?.context?.lead_inbox_id });
+        return { ok: true, found: false, reason: "campaign_context_wrong_lead" };
+      }
       const claimKey = asString(payload?.context?.lead_claim_key);
       const claimToken = asString(payload?.context?.lead_claim_token);
       if (!/^[a-f0-9]{64}$/.test(claimKey) || !claimToken) {
-        if (action === "claim" && payload?.claimed === true) await lineCardCampaignContext(env, lineUserId, "release", { claim_token: payload.claim_token });
+        if (action === "claim" && payload?.claimed === true) await lineCardCampaignContext(env, lineUserId, "release", { claim_token: payload.claim_token, expected_lead_inbox_id: payload?.context?.lead_inbox_id });
         return { ...payload, committed: false, reason: "campaign_context_link_missing" };
       }
       const claim = await requestLineCardCampaignLeadClaim(env, claimKey, "status", claimToken);
       if (action === "claim" && payload?.claimed === true && claim?.committed !== true) {
-        await lineCardCampaignContext(env, lineUserId, "release", { claim_token: payload.claim_token });
+        await lineCardCampaignContext(env, lineUserId, "release", { claim_token: payload.claim_token, expected_lead_inbox_id: payload?.context?.lead_inbox_id });
       }
       return {
         ...payload,
@@ -1846,6 +2122,60 @@ async function lineCardCampaignContext(env = {}, lineUserId = "", action = "get"
     return payload;
   } catch (_) {
     return { ok: false, found: false, reason: "campaign_context_unavailable" };
+  }
+}
+
+export async function pinLineCardLeadOrder(env, event, { action = "pin_order", receivedAt = Date.now() } = {}) {
+  const messageId = getStableLineMessageId(event);
+  if (!/^[A-Za-z0-9_-]{1,120}$/.test(messageId)) return undefined;
+  const timestamp = event.timestamp;
+  const order = await lineCardCampaignContext(env, getLineUserId({ event }), action, {
+    expected_lead_inbox_id: `line_${messageId}`,
+    occurred_at: Number.isFinite(timestamp) && timestamp > 0 ? timestamp : receivedAt,
+    redelivery: event.deliveryContext?.isRedelivery === true,
+  });
+  return order.observed === true ? order.lead_order : undefined;
+}
+
+export async function enqueueLineCardIngress(env, event, subjectHash, { expectedLeadMessageId, leadOrder } = {}) {
+  const eventId = asString(event?.message?.id);
+  const webhookEventId = asString(event?.webhookEventId || eventId);
+  if (!/^[A-Za-z0-9_-]{1,120}$/.test(eventId) || !/^[A-Za-z0-9_-]{1,120}$/.test(webhookEventId)) {
+    return { error: "campaign_event_id_missing" };
+  }
+  try {
+    const binding = env.KENJI_MODEL_DEDUPE;
+    const key = await sha256Hex(webhookEventId);
+    const messageKey = await sha256Hex(eventId);
+    const aliasStub = binding.get(binding.idFromName(`line-card-message-v1:${messageKey}`));
+    const aliasResponse = await aliasStub.fetch("https://kenji-model-dedupe.internal/campaign-lead/message-alias", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "bind", message_id: eventId, receipt_id: key, webhook_event_id: webhookEventId, subject_hash: subjectHash }),
+    });
+    const alias = await aliasResponse.json();
+    if (!aliasResponse.ok) return { error: "campaign_ingress_unavailable" };
+    if (alias.cancelled === true) return {};
+    if (expectedLeadMessageId === undefined) {
+      leadOrder ??= await pinLineCardLeadOrder(env, event);
+      if (!leadOrder) return { error: "campaign_lead_order_unavailable" };
+    }
+    const stub = binding.get(binding.idFromName(`line-card-ingress-v1:${key}`));
+    const response = await stub.fetch("https://kenji-model-dedupe.internal/campaign-lead/ingress", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "enqueue", event, receipt_id: key, expected_lead_message_id: expectedLeadMessageId, lead_order: leadOrder }),
+    });
+    const result = await response.json();
+    if (!response.ok || (result.accepted !== true && result.cancelled !== true)) return { error: "campaign_ingress_unavailable" };
+    if (result.accepted !== true) return {};
+    if (leadOrder && leadOrder.archive_only !== true && ["pending", "processing"].includes(result.status)) {
+      const accepted = await lineCardCampaignContext(env, getLineUserId({ event }), "accept_order", {
+        expected_lead_inbox_id: `line_${eventId}`,
+      });
+      if (!accepted.ok) return { error: "campaign_lead_order_unavailable" };
+    }
+    return { stub };
+  } catch (_) {
+    return { error: "campaign_ingress_unavailable" };
   }
 }
 
@@ -1889,22 +2219,26 @@ async function writeLineEventToConsoleInbox(env = {}, event = {}, profile = null
     return { skipped: true, reason: "airtable_env_missing", deduped: false };
   }
 
-  const existing = await findExistingLineEvent(env, eventId, inboxId, { signal: options.signal });
-  if (existing?.id) return { id: existing.id, deduped: true };
+  const strict = restrictedReplyCategories(env) && Boolean(env[KENJI_LINE_INTAKE_RECEIPTS]);
+  const existing = await findExistingLineEvent(env, eventId, inboxId, { signal: options.signal, throwOnUnavailable: strict });
+  if (existing?.id) return { id: existing.id, deduped: true, inbox_id: existing.fields?.inbox_id };
 
+  const record = buildConsoleInboxRecord(event, profile, intent, metadata);
   const response = await fetch(`https://api.airtable.com/v0/${baseId}/${encodeURIComponent(table)}`, {
     method: "POST",
     headers: {
       authorization: `Bearer ${apiKey}`,
       "content-type": "application/json",
     },
-    body: JSON.stringify(buildConsoleInboxRecord(event, profile, intent, metadata)),
+    body: JSON.stringify(record),
     signal: options.signal,
   });
 
   if (!response.ok) return { skipped: true, reason: "airtable_write_failed", status: response.status, deduped: false };
   const payload = await response.json().catch(() => ({}));
-  return { id: payload?.id || "", deduped: false };
+  if (strict && ["inbox_id","line_id","line_user_id"].some(k => !record.fields[k] || payload?.fields?.[k] !== record.fields[k]))
+    return { skipped: true, reason: "intake_identity_mismatch" };
+  return { id: payload?.id || "", deduped: false, inbox_id: payload?.id ? record.fields.inbox_id : undefined };
 }
 
 async function writeLineCardCampaignEventToConsoleInbox(env = {}, event = {}, metadata = null) {
@@ -2065,10 +2399,10 @@ export function createPublicWorldRichMenuDraft() {
     chatBarText: "MMD",
     areas: [
       { bounds: richMenuBounds(0, 0, 833, 843), action: { type: "message", text: "Hi Per" } },
-      { bounds: richMenuBounds(834, 0, 833, 843), action: { type: "uri", uri: mmdbkkMembershipUrl("public_membership") } },
+      { bounds: richMenuBounds(834, 0, 833, 843), action: { type: "uri", uri: memberLiffUrl("signup", "signup") } },
       { bounds: richMenuBounds(1667, 0, 833, 843), action: { type: "uri", uri: memberLiffUrl("status", "profile") } },
       { bounds: richMenuBounds(0, 843, 833, 843), action: { type: "uri", uri: mmdbkkMembershipUrl("booking_request", "&service=dinner_travel") } },
-      { bounds: richMenuBounds(834, 843, 833, 843), action: { type: "uri", uri: "https://mmdbkk.com/member/payments?source=line&entry_route=payment_status" } },
+      { bounds: richMenuBounds(834, 843, 833, 843), action: { type: "uri", uri: MEMBER_PAYMENT_URL } },
       { bounds: richMenuBounds(1667, 843, 833, 843), action: { type: "message", text: "Hi MMD" } },
     ],
   };
@@ -2085,7 +2419,7 @@ export function createPrivateMemberRichMenuDraft() {
     areas: [
       { bounds: richMenuBounds(0, 0, 833, 843), action: { type: "uri", uri: memberLiffUrl("status", "profile") } },
       { bounds: richMenuBounds(834, 0, 833, 843), action: { type: "uri", uri: memberLiffUrl("status", "points") } },
-      { bounds: richMenuBounds(1667, 0, 833, 843), action: { type: "uri", uri: memberLiffUrl("renew", "profile") } },
+      { bounds: richMenuBounds(1667, 0, 833, 843), action: { type: "uri", uri: MEMBER_RENEWAL_URL } },
       {
         bounds: richMenuBounds(0, 843, 833, 843),
         action: {
@@ -2094,7 +2428,7 @@ export function createPrivateMemberRichMenuDraft() {
           displayText: "Private Support",
         },
       },
-      { bounds: richMenuBounds(834, 843, 833, 843), action: { type: "uri", uri: "https://mmdbkk.com/member/payments?source=line&entry_route=payment_status" } },
+      { bounds: richMenuBounds(834, 843, 833, 843), action: { type: "uri", uri: MEMBER_PAYMENT_URL } },
       { bounds: richMenuBounds(1667, 843, 833, 843), action: { type: "message", text: "Hi MMD" } },
     ],
   };
@@ -2509,10 +2843,10 @@ async function handleServiceBoundRichMenuRoute(request, env, path) {
 function buildModelAvailabilityReminderMessage(displayName = "") {
   const name = asString(displayName).slice(0, 80);
   return [
-    "MMD MODEL · อัปเดตสถานะวันนี้",
+    "MY MODEL · อัปเดตสถานะวันนี้",
     name ? `${name} กรุณาอัปเดตสถานะที่สะดวกตอนนี้` : "กรุณาอัปเดตสถานะที่สะดวกตอนนี้",
     "",
-    "เปิด MMD MODEL > Availability แล้วเลือกสถานะปัจจุบัน เพื่อให้คิวที่ MMD เห็นตรงกับคุณ",
+    "เปิด MY MODEL > Availability แล้วเลือกสถานะปัจจุบัน เพื่อให้คิวที่ MMD เห็นตรงกับคุณ",
     "ถ้ายังไม่สะดวก ไม่ต้องเลือก “ว่าง” — ระบบจะรอการยืนยันจากคุณ",
     "",
     "https://www.mmdbkk.com/sigil/model/dashboard/availability",
@@ -2531,7 +2865,7 @@ async function handleServiceBoundModelAvailabilityReminderSmoke(request, env) {
     status: tokenPresent ? "ready" : "line_token_missing",
     line_push_sent: false,
     checks: {
-      contains_mmd_model: message.includes("MMD MODEL"),
+      contains_mmd_model: message.includes("MY MODEL"),
       contains_availability_path: message.includes("/sigil/model/dashboard/availability"),
       access_token_present: tokenPresent,
     },
@@ -2555,6 +2889,40 @@ async function handleServiceBoundModelAvailabilityReminder(request, env) {
     status: result.ok === true ? "sent" : (result.error || "line_push_failed"),
     transport: "member-dashboard-chat-worker",
   }, result.ok === true ? 200 : 502);
+}
+
+async function handleServiceBoundModelTelegramBindLink(request, env) {
+  if (!hasServiceBindingAuth(request, ["admin-worker"])) return json({ ok: false, error: "internal_auth_required" }, 401);
+  if (request.method !== "POST") return json({ ok: false, error: "method_not_allowed" }, 405);
+  const body = await readJson(request);
+  if (!body || typeof body !== "object" || Array.isArray(body)) return json({ ok: false, error: "invalid_json" }, 400);
+  const lineUserId = getLineUserId(body);
+  if (!lineUserId) return json({ ok: false, error: "line_user_id_required" }, 400);
+  let link;
+  try { link = new URL(asString(body.connect_url)); } catch { return json({ ok: false, error: "connect_url_invalid" }, 400); }
+  if (link.protocol !== "https:" || link.hostname !== "t.me") return json({ ok: false, error: "connect_url_invalid" }, 400);
+  const name = asString(body.display_name).slice(0, 80);
+  const message = [
+    "MY MODEL · เชื่อม Telegram",
+    name ? `${name} เชื่อม Telegram ไว้รับแจ้งงานได้เลย (ไม่บังคับ)` : "เชื่อม Telegram ไว้รับแจ้งงานได้เลย (ไม่บังคับ)",
+    "",
+    "แตะลิงก์แล้วกด Start ครั้งเดียวก็เสร็จ ลิงก์ใช้ได้ 15 นาที",
+    link.toString(),
+  ].join("\n");
+  // Bypass sanitizeLineText on purpose: it redacts "telegram"/"r2"/"kv" and would
+  // corrupt the bind URL. Text is fixed copy and the link is pinned to https://t.me.
+  const token = asString(env.LINE_CHANNEL_ACCESS_TOKEN);
+  if (!token) return json({ ok: false, status: "line_token_missing", transport: "member-dashboard-chat-worker" }, 502);
+  const pushed = await fetch(LINE_PUSH_URL, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ to: lineUserId, messages: [{ type: "text", text: message }] }),
+  });
+  return json({
+    ok: pushed.ok,
+    status: pushed.ok ? "sent" : "line_push_failed",
+    transport: "member-dashboard-chat-worker",
+  }, pushed.ok ? 200 : 502);
 }
 
 function buildMmdShopShippingMessage({ customerName = "", orderId = "", courier = "Courier", tracking = "" } = {}) {
@@ -2742,6 +3110,12 @@ async function handleServiceBoundRefundReceipt(request, env) {
     }, 502);
   }
 
+  // A server error/timeout can occur after LINE accepted the first push.
+  // Do not turn an unknown delivery into a second push via the image fallback.
+  if (!response.ok && (response.status >= 500 || response.status === 408)) {
+    return json({ok:false,error:"line_push_outcome_unknown",status:response.status,unknown:true,mode:imageEligible ? "image" : "secure_link"},502);
+  }
+
   if (!response.ok && imageEligible) {
     const fallbackText = buildRefundReceiptCustomerText({
       customerName,
@@ -2807,7 +3181,11 @@ async function handleServiceBoundRefundReceipt(request, env) {
   });
 }
 
-async function syncLineEventAfterReply(env, event, intent, autoReplyEnabled, kenjiEnabled, metadata = null) {
+function syncLineEventAfterReply(env, event, intent, autoReplyEnabled, kenjiEnabled, metadata = null) {
+  return trackKenjiLineIntake(env, event, persistLineIntake(env, event, intent, autoReplyEnabled, kenjiEnabled, metadata));
+}
+
+async function persistLineIntake(env, event, intent, autoReplyEnabled, kenjiEnabled, metadata) {
   const lineUserId = getLineUserId({ event });
   const shouldFetchProfile = Boolean(autoReplyEnabled && lineUserId && event?.source?.type === "user" && asString(env.LINE_CHANNEL_ACCESS_TOKEN));
   const profilePromise = shouldFetchProfile ? fetchLineProfile(env, lineUserId) : Promise.resolve(null);
@@ -2835,9 +3213,51 @@ async function handleLineWebhook(request, env, ctx = null, options = {}) {
     return json({ ok: false, error: "invalid_json" }, 400);
   }
 
-  const events = Array.isArray(body.events) ? body.events : [];
-  const preparedEvents = prepareKenjiLineWebhookBatch(events);
-  const runtimeStatus = await requestKenjiRuntimeStatus(env);
+  const payloadEvents = Array.isArray(body.events) ? body.events : [];
+  const events = orderLineCardBatchEvents(payloadEvents);
+  const campaignFlagsEnabled = isEnabled(env.LINE_CARD_21829530_LEAD_ENABLED) &&
+    isEnabled(env.LINE_CARD_21829530_NATIVE_AUTORESPONSE_CLEAR);
+  const campaignPilotCohort = parseHashAllowlist(env.LINE_CARD_21829530_PILOT_HASHES);
+  const pilotEligibility = new Map();
+  const isolatedEvents = new Set();
+  const batchCardBriefs = new Map();
+  const cardSubjects = new Map();
+  const redeliveredLeadOrders = new Map();
+  for (const event of events) {
+    if (event?.type !== "message" || event?.message?.type !== "text") continue;
+    const userId = event.source?.type === "user" ? getLineUserId({ event }) : "";
+    if (resolveLineCardCampaignTrigger(event.message.text)) {
+      isolatedEvents.add(event);
+      if (userId) {
+        const redelivery = event.deliveryContext?.isRedelivery === true;
+        if (redelivery && options.leadOrder === undefined && campaignFlagsEnabled && campaignPilotCohort.valid &&
+            campaignPilotCohort.hashes.has(await sha256Hex(userId))) {
+          redeliveredLeadOrders.set(event, await pinLineCardLeadOrder(env, event, { action: "observe", receivedAt: options.receivedAt }));
+        }
+        const order = options.leadOrder ?? redeliveredLeadOrders.get(event);
+        if (!redelivery || (order && order.archive_only !== true)) cardSubjects.set(userId, getStableLineMessageId(event));
+      }
+    } else if (userId && asString(event.message.text).trim() && cardSubjects.has(userId)) {
+      batchCardBriefs.set(event, cardSubjects.get(userId));
+      cardSubjects.delete(userId);
+      isolatedEvents.add(event);
+    }
+    // A pilot user may already have a pending brief from a previous webhook.
+    // Preserve each original event so the campaign claim sees the next text.
+    if (userId && campaignFlagsEnabled && campaignPilotCohort.valid) {
+      if (!pilotEligibility.has(userId)) {
+        pilotEligibility.set(userId, campaignPilotCohort.hashes.has(await sha256Hex(userId)));
+      }
+      if (pilotEligibility.get(userId)) isolatedEvents.add(event);
+    }
+    if (options.requireCampaignContext === true) isolatedEvents.add(event);
+  }
+  const preparedEvents = prepareKenjiLineWebhookBatch(events, isolatedEvents);
+  const commandIntake = env[CHECKPTS_INTAKE] === true;
+  const pointsOnlyIntake = commandIntake && events.length > 0 && events.every(isCheckptsShortcut);
+  // The signed Seed owner checks controls, identity and takeover before replying.
+  // This private intake branch can only persist an inbound event; it cannot reply.
+  const runtimeStatus = pointsOnlyIntake ? { ok: false, controls: {} } : await requestKenjiRuntimeStatus(env);
   const runtimeControls = runtimeStatus.controls || {};
   const runtimeAllKill = !runtimeStatus.ok || runtimeControls.all_kenji_mutations === true;
   const runtimeLineKill = runtimeAllKill || runtimeControls.line_oa_auto_reply === true;
@@ -2847,9 +3267,22 @@ async function handleLineWebhook(request, env, ctx = null, options = {}) {
   const lineBrainEnabled = isEnabled(env.KENJI_LINE_BRAIN_V1_ENABLED);
   const modelOnlyMode = isEnabled(env.KENJI_LINE_MODEL_ONLY_ENABLED);
   const saved = [];
+  const assignedBriefSubjects = new Set();
 
   for (const prepared of preparedEvents) {
     const rawEvent = prepared.raw_event || prepared.turn_event || {};
+    const isolated = isolatedEvents.has(rawEvent);
+    if (!isolated && commandIntake && isCheckptsShortcut(rawEvent)) {
+      const persist = syncLineEventAfterReply(env, rawEvent, "points_status", false, false, {
+        turn_aggregation: { source: "points_command", suppressed: false, aggregate_count: 1 },
+      }).catch(() => ({ skipped: true, reason: "airtable_sync_failed", deduped: false }));
+      const canDefer = typeof ctx?.waitUntil === "function";
+      if (canDefer) ctx.waitUntil(persist);
+      const record = canDefer ? { pending: true } : await persist;
+      saved.push({ ok: true, type: rawEvent.type, intent: "points_status", replied: false,
+        recorded: Boolean(record?.id), record_pending: Boolean(record?.pending), message_id: getLineEventId(rawEvent) });
+      continue;
+    }
     if (prepared.suppressed === true) {
       const rawText = getLineEventText(rawEvent);
       const rawIntent = inferLineIntent(rawText, rawEvent);
@@ -2877,11 +3310,13 @@ async function handleLineWebhook(request, env, ctx = null, options = {}) {
       continue;
     }
 
-    const aggregateResult = await aggregateKenjiLineTurn({
-      env,
-      event: prepared.turn_event || rawEvent,
-      batchCount: Number(prepared.aggregate_count) || 1,
-    });
+    const aggregateResult = isolated
+      ? { event: rawEvent, should_reply: true, count: 1, source: "campaign_isolated" }
+      : await aggregateKenjiLineTurn({
+          env,
+          event: prepared.turn_event || rawEvent,
+          batchCount: Number(prepared.aggregate_count) || 1,
+        });
     if (aggregateResult.should_reply !== true) {
       const rawText = getLineEventText(rawEvent);
       const rawIntent = inferLineIntent(rawText, rawEvent);
@@ -2940,7 +3375,7 @@ async function handleLineWebhook(request, env, ctx = null, options = {}) {
           storage_status: "disabled",
           available: false,
         };
-    const effectiveIntent = asString(continuity?.effective_intent) || inferredIntent;
+    const effectiveIntent = resolvePrivateMembershipFollowup(text, asString(continuity?.effective_intent) || inferredIntent, continuity);
     const ownerTakeover = lineBrainEnabled && lineUserId
       ? await getLineOwnerTakeoverState(env, lineUserId, continuity)
       : { ok: true, active: false, reason: "", source: lineBrainEnabled ? "not_applicable" : "line_brain_v1_disabled" };
@@ -2954,7 +3389,6 @@ async function handleLineWebhook(request, env, ctx = null, options = {}) {
     const campaignTrigger = modelIntent.campaign_trigger || null;
     const eventMode = asString(event?.mode).toLowerCase() || "unknown";
     const supplierRegistrationName = matchHimaiSupplierRegistration(text);
-    const isSupplierRegistration = supplierRegistrationName !== null;
     const canGenerateReply = Boolean(autoReplyEnabled && kenjiEnabled && !ownerReplyBlocked && eventMode !== "standby" && getReplyToken(event));
     const campaignCanReply = Boolean(
       kenjiEnabled && !runtimeLineKill && !ownerReplyBlocked && eventMode !== "standby" &&
@@ -2962,28 +3396,51 @@ async function handleLineWebhook(request, env, ctx = null, options = {}) {
       event?.type === "message" && event?.message?.type === "text" &&
       event?.source?.type === "user" && getReplyToken(event)
     );
-    const campaignFlagsEnabled = Boolean(
-      isEnabled(env.LINE_CARD_21829530_LEAD_ENABLED) &&
-      isEnabled(env.LINE_CARD_21829530_NATIVE_AUTORESPONSE_CLEAR)
-    );
-    const campaignPilotCohort = parseHashAllowlist(env.LINE_CARD_21829530_PILOT_HASHES);
-    const campaignPilotUserHash = campaignFlagsEnabled && campaignPilotCohort.valid && lineUserId
-      ? await sha256Hex(lineUserId)
-      : "";
-    const campaignPilotEligible = Boolean(campaignPilotUserHash && campaignPilotCohort.hashes.has(campaignPilotUserHash));
-    const campaignContextResult = !campaignTrigger && text && campaignCanReply && campaignFlagsEnabled && campaignPilotEligible
-      ? await lineCardCampaignContext(env, lineUserId, "claim")
+    const campaignPilotEligible = pilotEligibility.get(lineUserId) === true;
+    const needsCampaignContext = options.requireCampaignContext === true || batchCardBriefs.has(rawEvent);
+    if (campaignTrigger) assignedBriefSubjects.delete(lineUserId);
+    const mayClaimBrief = needsCampaignContext || (!assignedBriefSubjects.has(lineUserId) &&
+      !env[LINE_CARD_ORDINARY_SUBJECTS]?.has(lineUserId));
+    const expectedLeadMessageId = batchCardBriefs.get(rawEvent) ?? options.expectedLeadMessageId;
+    const expectedLeadValid = expectedLeadMessageId === undefined || /^[A-Za-z0-9_-]{1,120}$/.test(expectedLeadMessageId);
+    const briefMessageId = getStableLineMessageId(event);
+    const campaignContextResult = !campaignTrigger && mayClaimBrief && expectedLeadValid && text && campaignCanReply && campaignFlagsEnabled && campaignPilotEligible
+      ? await lineCardCampaignContext(env, lineUserId, "claim", {
+        ...(expectedLeadMessageId === undefined ? {} : { expected_lead_inbox_id: `line_${expectedLeadMessageId}` }),
+        ...(/^[A-Za-z0-9_-]{1,120}$/.test(briefMessageId) ? { brief_message_id: briefMessageId } : {}),
+      })
       : { ok: true, found: false };
+    const pendingLeadId = campaignContextResult.pending_lead_inbox_id ||
+      (campaignContextResult.committed === false && campaignContextResult.context?.lead_inbox_id);
+    if (options.requireCampaignContext === true && expectedLeadMessageId &&
+        pendingLeadId === `line_${expectedLeadMessageId}` && campaignContextResult.ok === true) {
+      saved.push({ ok: true, type: event.type, campaign_event: true, campaign_lead_reason: "campaign_brief_waiting_for_lead" });
+      continue;
+    }
+    if (options.requireCampaignContext !== true && pendingLeadId) {
+      const lead = /^line_([A-Za-z0-9_-]{1,120})$/.exec(pendingLeadId);
+      if (!lead) return json({ ok: false, error: "campaign_brief_reservation_unavailable" }, 503);
+      const queued = await enqueueLineCardIngress(env, event, await sha256Hex(lineUserId), { expectedLeadMessageId: lead[1] });
+      if (queued.error) return json({ ok: false, error: queued.error }, 503);
+      assignedBriefSubjects.add(lineUserId);
+      saved.push({ ok: true, type: event.type, campaign_event: true, replied: false });
+      continue;
+    }
     const campaignBrief = Boolean(campaignContextResult.found && campaignContextResult.context);
+    if (!campaignTrigger && lineUserId && (needsCampaignContext || campaignBrief || campaignContextResult.ok !== true)) {
+      assignedBriefSubjects.add(lineUserId);
+    }
     const campaignContextUnavailable = Boolean(
-      !campaignTrigger && text && campaignCanReply &&
-      ((options.requireCampaignContext === true && (!campaignFlagsEnabled || !campaignPilotEligible || campaignContextResult.found !== true)) ||
-        (campaignFlagsEnabled && campaignPilotEligible && (campaignContextResult.ok !== true || (campaignContextResult.found === true && (!campaignContextResult.context || campaignContextResult.committed !== true)))))
+      !campaignTrigger && text &&
+      ((needsCampaignContext && !campaignBrief) ||
+        (campaignCanReply && campaignFlagsEnabled && campaignPilotEligible &&
+          (campaignContextResult.ok !== true || (campaignContextResult.found === true && (!campaignContextResult.context || campaignContextResult.committed !== true)))))
     );
     const campaignItem = campaignTrigger || campaignContextResult.context || null;
     const campaignEvent = Boolean(campaignTrigger || campaignBrief || campaignContextUnavailable);
     const intent = campaignBrief ? "card_campaign_brief" : effectiveIntent;
     const modelOnlyAllowed = !modelOnlyMode || kenjiLineModelOnlyAllowsReply({ intent, modelIntent });
+    const campaignBriefRecovered = campaignBrief && campaignContextResult.brief_committed === true && !campaignContextUnavailable;
     const campaignLeadEnabled = Boolean(
       !ownerReplyBlocked &&
       !campaignContextUnavailable &&
@@ -2993,7 +3450,7 @@ async function handleLineWebhook(request, env, ctx = null, options = {}) {
       campaignPilotEligible &&
       (!campaignBrief || campaignContextResult.claimed === true)
     );
-    let campaignLeadQueued = false;
+    let campaignLeadQueued = campaignBriefRecovered;
     const campaignGateReason = !campaignEvent
       ? "not_campaign"
       : campaignContextUnavailable ? "campaign_context_unavailable"
@@ -3004,7 +3461,9 @@ async function handleLineWebhook(request, env, ctx = null, options = {}) {
       : campaignBrief && campaignContextResult.claimed !== true ? "campaign_context_already_claimed"
       : "campaign_lead_not_processed";
     let campaignLeadClaim = { ok: false, claimed: false, reason: campaignGateReason };
-    let campaignLeadRecord = campaignEvent ? { skipped: true, reason: campaignLeadClaim.reason, deduped: false } : null;
+    let campaignLeadRecord = campaignBriefRecovered
+      ? { reason: "campaign_brief_already_committed", deduped: true }
+      : campaignEvent ? { skipped: true, reason: campaignLeadClaim.reason, deduped: false } : null;
     if (campaignLeadEnabled) {
       const campaignTakeover = lineBrainEnabled
         ? ownerTakeover
@@ -3014,6 +3473,14 @@ async function handleLineWebhook(request, env, ctx = null, options = {}) {
         : campaignTakeover.active === true
           ? { ok: true, claimed: false, reason: "owner_takeover_active" }
           : await claimLineCardCampaignLead(env, event, "claim");
+      let leadOrder = options.leadOrder ?? redeliveredLeadOrders.get(rawEvent);
+      if (campaignLeadClaim.claimed === true && campaignTrigger && leadOrder === undefined) {
+        leadOrder = await pinLineCardLeadOrder(env, event, { action: "observe", receivedAt: options.receivedAt });
+        if (!leadOrder) {
+          await claimLineCardCampaignLead(env, event, "release", campaignLeadClaim.claim_token);
+          campaignLeadClaim = { claimed: false, reason: "campaign_lead_order_unavailable" };
+        }
+      }
       if (campaignLeadClaim.claimed === true) {
         try {
           campaignLeadRecord = await writeLineCardCampaignEventToConsoleInbox(
@@ -3038,6 +3505,7 @@ async function handleLineWebhook(request, env, ctx = null, options = {}) {
               lead_inbox_id: `line_${getStableLineMessageId(event)}`,
               lead_claim_key: campaignLeadClaim.claim_key,
               lead_claim_token: campaignLeadClaim.claim_token,
+              ...(leadOrder === undefined ? {} : { lead_order: leadOrder }),
             });
             if (contextStored?.stored !== true) {
               campaignLeadRecord = { ...campaignLeadRecord, skipped: true, reason: "campaign_context_store_failed" };
@@ -3051,7 +3519,7 @@ async function handleLineWebhook(request, env, ctx = null, options = {}) {
               }
             }
           } else if (campaignBrief) {
-            const contextCommitted = await lineCardCampaignContext(env, lineUserId, "commit", { claim_token: campaignContextResult.claim_token });
+            const contextCommitted = await lineCardCampaignContext(env, lineUserId, "commit", { claim_token: campaignContextResult.claim_token, expected_lead_inbox_id: campaignItem?.lead_inbox_id });
             if (contextCommitted?.committed === true) {
               const committed = await claimLineCardCampaignLead(env, event, "commit", campaignLeadClaim.claim_token);
               campaignLeadQueued = committed?.committed === true;
@@ -3075,8 +3543,9 @@ async function handleLineWebhook(request, env, ctx = null, options = {}) {
       }
     }
     if (campaignBrief && campaignContextResult.claimed === true && !campaignLeadQueued) {
-      await lineCardCampaignContext(env, lineUserId, "release", { claim_token: campaignContextResult.claim_token });
+      await lineCardCampaignContext(env, lineUserId, "release", { claim_token: campaignContextResult.claim_token, expected_lead_inbox_id: campaignItem?.lead_inbox_id });
     }
+    const isSupplierRegistration = !campaignEvent && supplierRegistrationName !== null;
     const canRegisterSupplier = Boolean(!modelOnlyMode && autoReplyEnabled && !ownerReplyBlocked && eventMode !== "standby" && getReplyToken(event));
     const capabilityDecision = decideKenjiCapability({ text, intent });
     const needsModelPreflight = Boolean(modelOnlyAllowed && !campaignEvent && !isSupplierRegistration && canGenerateReply && !runtimeModelKill && capabilityDecision.capability === KENJI_CAPABILITIES.SAFE_CONVERSATION && isEnabled(env.LINE_KENJI_MODEL_ENABLED));
@@ -3119,7 +3588,7 @@ async function handleLineWebhook(request, env, ctx = null, options = {}) {
               modelIntent,
             })
           : { text: "", fallback: false, reply_source: null, model_attempted: false, model_success: false, model_latency_ms: 0, knowledge_hits: 0, guard_blocked: false, guard_reason: "" });
-    const replyText = replyDecision.text;
+    let replyText = campaignBriefRecovered ? "" : replyDecision.text;
     const postDecisionTakeover = lineUserId && replyText
       ? (lineBrainEnabled
           ? await getLineOwnerTakeoverState(env, lineUserId, continuity)
@@ -3130,8 +3599,9 @@ async function handleLineWebhook(request, env, ctx = null, options = {}) {
     const takeoverClear = !lineUserId ||
       (postDecisionTakeover?.ok === true && postDecisionTakeover.active !== true) ||
       (postDecisionTakeover?.ok !== true && postDecisionTakeover?.reason === "takeover_lookup_unconfigured");
-    const shouldReply = Boolean(
+    let shouldReply = Boolean(
       modelOnlyAllowed &&
+      !campaignBriefRecovered &&
       (autoReplyEnabled || (campaignEvent && campaignCanReply)) &&
       eventMode !== "standby" &&
       replyText &&
@@ -3139,7 +3609,76 @@ async function handleLineWebhook(request, env, ctx = null, options = {}) {
       takeoverClear &&
       (!campaignEvent || options.suppressCampaignReply !== true)
     );
-    const replyResult = shouldReply ? await sendLineReply(env, getReplyToken(event), replyText, { trusted_event: true }) : null;
+    const requiresDurablePricingHandoff = intent === "membership_pricing" && replyDecision.handoff_required === true;
+    let pricingHandoffWrite = null;
+    let pricingMatrixSkipReason = "";
+    const pricingIdentityStatus = continuity?.available === true ? asString(continuity.identity_status) : "unavailable";
+    if (requiresDurablePricingHandoff && ["ambiguous", "unavailable"].includes(pricingIdentityStatus)) {
+      pricingMatrixSkipReason = "pricing_handoff_identity_unresolved";
+      shouldReply = false;
+      replyText = "";
+      replyDecision.text = "";
+      replyDecision.guard_blocked = true;
+      replyDecision.guard_reason = `pricing_handoff_identity_${pricingIdentityStatus}`;
+    }
+    if (requiresDurablePricingHandoff && shouldReply) {
+      const eventId = getLineEventId(rawEvent);
+      const alreadyPersistedEvent = Boolean(eventId && asString(continuity?.matrix?.last_event_id) === eventId);
+      if (event?.deliveryContext?.isRedelivery === true || alreadyPersistedEvent) {
+        pricingMatrixSkipReason = "pricing_handoff_duplicate_suppressed";
+        shouldReply = false;
+        replyText = "";
+        replyDecision.text = "";
+        replyDecision.guard_blocked = true;
+        replyDecision.guard_reason = event?.deliveryContext?.isRedelivery === true
+          ? "pricing_handoff_redelivery_suppressed"
+          : "pricing_handoff_duplicate_event_suppressed";
+      }
+    }
+    if (requiresDurablePricingHandoff && shouldReply) {
+      const claim = await claimPricingHandoff(env, rawEvent);
+      if (!claim.ok) {
+        pricingMatrixSkipReason = claim.reason;
+        shouldReply = false;
+        replyText = "";
+        replyDecision.text = "";
+        replyDecision.guard_blocked = true;
+        replyDecision.guard_reason = claim.reason;
+      } else if (!asString(continuity?.client_record_id)) {
+        // The existing Per consumer requires a canonical Client link. Offer a
+        // real identity step instead of creating an invisible/orphan handoff.
+        pricingMatrixSkipReason = "pricing_handoff_client_unlinked";
+        replyText = `ยังเชื่อมบัญชี MY MMD สำหรับส่งคำถามนี้ถึง Per ไม่ได้ครับ เปิด MY MMD เพื่อยืนยันตัวตนก่อน แล้วส่งคำถามเปรียบเทียบ Standard/Premium อีกครั้งในแชทนี้ได้ครับ\n${MEMBER_STATUS_URL}`;
+        replyDecision.text = replyText;
+        replyDecision.handoff_required = false;
+        replyDecision.handoff_reason = "";
+      }
+    }
+    if (requiresDurablePricingHandoff && shouldReply && !pricingMatrixSkipReason) {
+      pricingHandoffWrite = await writeKenjiLineMatrixTurn({
+        env,
+        continuity,
+        decision: { ...replyDecision, intent },
+        delivered: false,
+        attempted: false,
+        lastEventId: getLineEventId(rawEvent),
+        now: new Date().toISOString(),
+      }).catch(() => ({ skipped: true, reason: "matrix_write_failed" }));
+      if (!pricingHandoffWrite?.id) {
+        shouldReply = false;
+        replyText = "";
+        replyDecision.text = "";
+        replyDecision.guard_blocked = true;
+        replyDecision.guard_reason = "pricing_handoff_persist_failed";
+      } else {
+        continuity.matrix_record_id = pricingHandoffWrite.id;
+        continuity.matrix = pricingHandoffWrite.matrix;
+      }
+    }
+    if (requiresDurablePricingHandoff && !shouldReply && !pricingHandoffWrite && !pricingMatrixSkipReason) {
+      pricingMatrixSkipReason = "pricing_handoff_reply_suppressed";
+    }
+    const replyResult = shouldReply ? await sendLineReply(env, getReplyToken(event), replyText, { trusted_event: true, ems_album_navigation:replyDecision.reply_source==='ems_album_navigation_v1' }) : null;
     const outboundHistoryPromise = lineBrainEnabled && replyResult?.ok === true
       ? recordDeliveredKenjiLineReply({ env, event: rawEvent, replyText }).catch(() => ({ skipped: true, reason: "outbound_turn_runtime_error" }))
       : Promise.resolve({ skipped: true, reason: lineBrainEnabled ? "reply_not_delivered" : "line_brain_v1_disabled" });
@@ -3155,10 +3694,15 @@ async function handleLineWebhook(request, env, ctx = null, options = {}) {
         effective_intent: intent,
       },
     };
-    const afterReply = campaignEvent
+    const duplicatePricingEvent = ["pricing_handoff_duplicate_suppressed", "pricing_handoff_duplicate_claim"].includes(pricingMatrixSkipReason);
+    const afterReply = duplicatePricingEvent
+      ? Promise.resolve({ skipped: true, reason: pricingMatrixSkipReason, deduped: true })
+      : campaignEvent
       ? Promise.resolve(campaignLeadRecord || { skipped: true, reason: "campaign_lead_not_processed", deduped: false })
       : syncLineEventAfterReply(env, rawEvent, intent, autoReplyEnabled, kenjiEnabled, historyMetadata);
-    const historyAssessmentPromise = runKenjiFolderHistoryAssessment({ env, event: rawEvent }).catch(() => ({
+    const historyAssessmentPromise = duplicatePricingEvent
+      ? Promise.resolve({ skipped: true, reason: pricingMatrixSkipReason })
+      : runKenjiFolderHistoryAssessment({ env, event: rawEvent }).catch(() => ({
       enabled: false,
       eligible: false,
       persisted: false,
@@ -3170,8 +3714,22 @@ async function handleLineWebhook(request, env, ctx = null, options = {}) {
       handoff_required: replyDecision.handoff_required === true || ownerReplyBlocked,
       handoff_reason: asString(replyDecision.handoff_reason || (ownerReplyBlocked ? ownerTakeover.reason : "")),
     };
-    const matrixWritePromise = lineBrainEnabled
-      ? writeKenjiLineMatrixTurn({
+    const matrixWritePromise = pricingMatrixSkipReason
+      ? Promise.resolve({ skipped: true, reason: pricingMatrixSkipReason })
+      : pricingHandoffWrite
+        ? pricingHandoffWrite.id && replyResult?.ok !== true
+        ? writeKenjiLineMatrixTurn({
+            env,
+            continuity,
+            decision: matrixDecision,
+            delivered: false,
+            attempted: true,
+            lastEventId: getLineEventId(rawEvent),
+            now: new Date().toISOString(),
+          }).catch(() => ({ skipped: true, reason: "matrix_write_failed" }))
+          : Promise.resolve(pricingHandoffWrite)
+        : lineBrainEnabled
+          ? writeKenjiLineMatrixTurn({
           env,
           continuity,
           decision: matrixDecision,
@@ -3179,8 +3737,8 @@ async function handleLineWebhook(request, env, ctx = null, options = {}) {
           attempted: shouldReply,
           lastEventId: getLineEventId(rawEvent),
           now: new Date().toISOString(),
-        }).catch(() => ({ skipped: true, reason: "matrix_write_failed" }))
-      : Promise.resolve({ skipped: true, reason: "line_brain_v1_disabled" });
+          }).catch(() => ({ skipped: true, reason: "matrix_write_failed" }))
+          : Promise.resolve({ skipped: true, reason: "line_brain_v1_disabled" });
 
     const canDefer = typeof ctx?.waitUntil === "function";
     let record = campaignEvent ? await afterReply : { pending: canDefer, deduped: false };
@@ -3190,7 +3748,13 @@ async function handleLineWebhook(request, env, ctx = null, options = {}) {
       persisted: false,
       reason: canDefer ? "assessment_pending" : "assessment_not_run",
     };
-    let matrixWriteResult = { pending: canDefer, skipped: false, reason: canDefer ? "matrix_write_pending" : "" };
+    let matrixWriteResult = pricingMatrixSkipReason
+      ? { skipped: true, reason: pricingMatrixSkipReason }
+      : pricingHandoffWrite
+      ? pricingHandoffWrite.id && replyResult?.ok !== true && canDefer
+        ? { pending: true, skipped: false, reason: "matrix_write_pending" }
+        : pricingHandoffWrite
+      : { pending: canDefer, skipped: false, reason: canDefer ? "matrix_write_pending" : "" };
     if (canDefer) {
       const backgroundWork = Promise.all([
         ...(campaignEvent ? [] : [afterReply.catch(() => {
@@ -3284,6 +3848,7 @@ async function handleLineWebhook(request, env, ctx = null, options = {}) {
       intent,
       campaign_event: campaignEvent,
       campaign_lead_queued: campaignLeadQueued,
+      campaign_brief_recovered: campaignBriefRecovered,
       campaign_lead_reason: asString(campaignLeadRecord?.reason || campaignLeadClaim.reason).slice(0, 80),
       campaign_queue_status: Number.isInteger(campaignLeadRecord?.status) ? campaignLeadRecord.status : null,
       deduped: Boolean(record?.deduped),
@@ -3324,10 +3889,46 @@ async function handleLineWebhook(request, env, ctx = null, options = {}) {
     });
   }
 
-  return json({ ok: true, worker: WORKER_NAME, route: "line_webhook", events: events.length, saved });
+  // Seed pairs these receipts with the original payload, not processing order.
+  const receipts = new Map(events.map((event, index) => [event, saved[index]]));
+  return json({ ok: true, worker: WORKER_NAME, route: "line_webhook", events: events.length, saved: payloadEvents.map((event) => receipts.get(event)) });
 }
 
-export async function processDurableLineCardEvent(event, env = {}, receivedAt = Date.now()) {
+// A transient read failure leaves the pinned lead status unknown.
+async function isQueuedLineCardLeadPending(env, event, leadMessageId) {
+  try {
+    const binding = env.KENJI_MODEL_DEDUPE;
+    const [messageHash, subjectHash, briefReceiptId] = await Promise.all([
+      sha256Hex(leadMessageId),
+      sha256Hex(getLineUserId({ event })),
+      sha256Hex(asString(event.webhookEventId || event.message.id)),
+    ]);
+    const alias = binding.get(binding.idFromName(`line-card-message-v1:${messageHash}`));
+    const aliasResponse = await alias.fetch("https://kenji-model-dedupe.internal/campaign-lead/message-alias", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "lookup", message_id: leadMessageId, subject_hash: subjectHash }),
+    });
+    if (aliasResponse.status >= 500 || aliasResponse.status === 429) return null;
+    if (!aliasResponse.ok) return false;
+    const { receipt_id: receiptId, found } = await aliasResponse.json();
+    if (!found || !/^[a-f0-9]{64}$/.test(receiptId) || receiptId === briefReceiptId) return false;
+    const receipt = binding.get(binding.idFromName(`line-card-ingress-v1:${receiptId}`));
+    const response = await receipt.fetch("https://kenji-model-dedupe.internal/campaign-lead/ingress", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "status" }),
+    });
+    if (response.status >= 500 || response.status === 429) return null;
+    if (!response.ok) return false;
+    const status = await response.json();
+    return status.receipt_id === receiptId && ["pending", "processing"].includes(status.status);
+  } catch (_) {
+    return null;
+  }
+}
+
+export async function processDurableLineCardEvent(event, env = {}, receivedAt = Date.now(), expectedLeadMessageId, leadOrder) {
+  if (!resolveLineCardCampaignTrigger(event?.message?.text) && !/^[A-Za-z0-9_-]{1,120}$/.test(expectedLeadMessageId || "")) {
+    return { ok: false, reason: "campaign_brief_lead_not_pinned" };
+  }
   const timestamp = Number(event?.timestamp);
   const ageStart = Number.isFinite(timestamp) && timestamp > 0 ? Math.min(timestamp, receivedAt) : receivedAt;
   const suppressCampaignReply = Date.now() - ageStart >= 50_000;
@@ -3337,16 +3938,21 @@ export async function processDurableLineCardEvent(event, env = {}, receivedAt = 
     method: "POST",
     headers: { "content-type": "application/json", "x-line-signature": signature },
     body,
-  }), env, null, { suppressCampaignReply, requireCampaignContext: true });
+  }), env, null, { suppressCampaignReply, requireCampaignContext: true, expectedLeadMessageId, receivedAt, leadOrder });
   if (!response.ok) return { ok: false, reason: "campaign_processor_unavailable" };
   const result = await response.json().catch(() => ({}));
   const saved = result?.saved?.[0];
+  let reason = saved?.campaign_lead_reason || "campaign_not_queued";
+  if (reason === "campaign_brief_waiting_for_lead" &&
+      await isQueuedLineCardLeadPending(env, event, expectedLeadMessageId) === false) {
+    reason = "campaign_context_unavailable";
+  }
   return {
     ok: saved?.campaign_lead_queued === true,
-    reason: saved?.campaign_lead_reason || "campaign_not_queued",
+    reason,
     queue_status: saved?.campaign_queue_status || null,
     replied: saved?.replied === true,
-    reply_suppressed: suppressCampaignReply,
+    reply_suppressed: suppressCampaignReply || saved?.campaign_brief_recovered === true,
   };
 }
 
@@ -3385,7 +3991,7 @@ export async function processDurableLineCardUnsend(eventId, env = {}, subjectHas
   if (!env.KENJI_MODEL_DEDUPE?.idFromName || !env.KENJI_MODEL_DEDUPE?.get) return { ok: false, found: Boolean(existing?.id), redacted, reason: "campaign_context_binding_missing" };
   const contextStub = env.KENJI_MODEL_DEDUPE.get(env.KENJI_MODEL_DEDUPE.idFromName(`kenji-line-card-21829530-context-v1:${safeSubjectHash}`));
   const contextResponse = await contextStub.fetch("https://kenji-model-dedupe.internal/campaign-lead/context", {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "get" }),
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "get", context: { expected_lead_inbox_id: `line_${safeEventId}`, include_inactive: true } }),
   });
   const contextPayload = await contextResponse.json().catch(() => ({}));
   if (!contextResponse.ok || contextPayload?.ok !== true) return { ok: false, found: Boolean(existing?.id), redacted, reason: "campaign_context_unavailable" };
@@ -3393,7 +3999,7 @@ export async function processDurableLineCardUnsend(eventId, env = {}, subjectHas
   if (contextPayload?.found === true && contextPayload?.context?.lead_inbox_id === `line_${safeEventId}`) {
     const deleteResponse = await contextStub.fetch("https://kenji-model-dedupe.internal/campaign-lead/context", {
       method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ action: "delete", context: { lead_inbox_id: contextPayload.context.lead_inbox_id, context_token: contextPayload.context.context_token } }),
+      body: JSON.stringify({ action: "delete", context: { expected_lead_inbox_id: `line_${safeEventId}`, lead_inbox_id: contextPayload.context.lead_inbox_id, context_token: contextPayload.context.context_token } }),
     });
     const deleted = await deleteResponse.json().catch(() => ({}));
     if (!deleteResponse.ok || deleted?.deleted !== true) return { ok: false, found: Boolean(existing?.id), redacted, reason: "campaign_context_delete_failed" };
@@ -3405,6 +4011,12 @@ export async function processDurableLineCardUnsend(eventId, env = {}, subjectHas
 export default {
   async fetch(request, env = {}, ctx) {
     const url = new URL(request.url);
+    if (url.pathname === NOTICE_RPC) {
+      if (!hasServiceBindingAuth(request, ["admin-worker"]) || !hasBearerInternalAuth(request, env)) {
+        return json({ ok: false, error: "internal_auth_required" }, 401);
+      }
+      return receiveMembershipNotice(request, env, deliverLineText);
+    }
 
     if (isRenewalRoute(url.pathname)) {
       return renderRenewalResponse(request, env);
@@ -3415,7 +4027,15 @@ export default {
     }
 
     if (request.method === "GET" && url.pathname === "/health") {
-      return json({ ok: true, worker: WORKER_NAME });
+      // Read-only MMS admin projection. Public health and webhook processing
+      // retain their existing contract; use the existing internal auth checks.
+      const runtime = hasServiceBindingAuth(request, ['admin-worker']) && hasBearerInternalAuth(request, env)
+        ? { schema: 'mmd.kenji_runtime_flags.v1',
+            line_auto_reply_enabled: isEnabled(env.LINE_AUTO_REPLY_ENABLED),
+            model_reply_enabled: isEnabled(env.LINE_KENJI_MODEL_ENABLED),
+            shadow_enabled: isEnabled(env.KENJI_LINE_CONTEXTUAL_SHADOW_ENABLED) }
+        : null;
+      return json({ ok: true, worker: WORKER_NAME, ...(runtime ? { kenji_runtime: runtime } : {}) });
     }
 
     if (request.method === "GET" && LINE_WEBHOOK_PATHS.has(url.pathname)) {
@@ -3434,6 +4054,10 @@ export default {
       return handleServiceBoundModelAvailabilityReminderSmoke(request, env);
     }
 
+    if (url.pathname === SERVICE_LINE_MODEL_TELEGRAM_BIND_LINK_PATH) {
+      return handleServiceBoundModelTelegramBindLink(request, env);
+    }
+
     if (url.pathname === SERVICE_LINE_MODEL_AVAILABILITY_REMINDER_PATH) {
       return handleServiceBoundModelAvailabilityReminder(request, env);
     }
@@ -3448,6 +4072,20 @@ export default {
 
     if (url.pathname === SERVICE_LINE_SHOP_SHIPPING_PATH) {
       return handleServiceBoundShopShipping(request, env);
+    }
+
+    if (url.pathname === '/__internal/line/profile') {
+      if (!hasServiceBindingAuth(request, ['admin-worker']) || !hasBearerInternalAuth(request, env)) return json({ ok: false, error: 'internal_auth_required' }, 401);
+      return handleServiceBoundLineProfile(request, env);
+    }
+
+    if (url.pathname === '/__internal/line/model-travel-notify') {
+      if (!hasServiceBindingAuth(request, ['admin-worker']) || !hasBearerInternalAuth(request, env)) return json({ ok: false, error: 'internal_auth_required' }, 401);
+      if (request.method !== 'POST') return json({ ok: false, error: 'method_not_allowed' }, 405);
+      try {
+        const result = await deliverTravelNotice(env, await request.json());
+        return json(result, result.ok ? 200 : 502);
+      } catch (error) { return json({ ok: false, error: error.code || 'travel_line_unavailable' }, error.status || 503); }
     }
 
     if (

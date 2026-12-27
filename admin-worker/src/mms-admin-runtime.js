@@ -1,9 +1,15 @@
+import { renderMmsAdminShell } from './mms-admin-shell.js';
+import { MMS_LOGO_PATH, mmsLogoResponse } from './mms-internal-logo-asset.mjs';
 import coreWorker, { isAuthed } from "./index.js";
 import { hasValidAdminBrowserSession } from "./admin-browser-session.js";
 import { wireMmsApproveUi } from "./mms-admin-approve-ui.js";
 import { wireMmsAdminMobileBundle } from "./mms-admin-mobile-bundle.js";
 import { wireMmsJobsUi } from "./mms-admin-jobs-ui.js";
 import { renderMmsAdminPage } from "./mms-admin-page.js";
+import { wireMmsWorkspaceUi } from "./mms-admin-workspace-ui.js";
+import { readMmsAiOps } from "./mms-ai-ops-read.js";
+import { wireMmsAiOpsUi } from "./mms-ai-ops-ui.js";
+import { handleRelaxSpaAdmin, isRelaxSpaAdminRequest } from "./relax-spa-admin.js";
 import {
   appendMmsJobReceipt,
   buildMmsCanonicalJobPayload,
@@ -32,7 +38,7 @@ const MMS_JOB_LANES = new Set([
 
 export function isMmsAdminRequest(pathname = "") {
   const path = normalizePath(pathname);
-  return path === PAGE_PATH || path === API_PREFIX || path.startsWith(`${API_PREFIX}/`);
+  return path === MMS_LOGO_PATH || path === PAGE_PATH || isRelaxSpaAdminRequest(path) || path === API_PREFIX || path.startsWith(`${API_PREFIX}/`);
 }
 
 // Phase 4D: owner-action coverage consumes only aggregate, read-only state.
@@ -77,20 +83,33 @@ export async function handleMmsAdminRequest(request, env = {}) {
 
   const adminAuthenticated = (await isAuthed(request, env)) || (await hasValidAdminBrowserSession(request, env));
   if (!adminAuthenticated) {
-    if (path === PAGE_PATH && (method === "GET" || method === "HEAD")) {
-      return Response.redirect(`${url.origin}/internal/admin/login?next=${encodeURIComponent(PAGE_PATH)}`, 303);
+    if ((path === PAGE_PATH || path === '/internal/admin/mms/relax-spa') && (method === "GET" || method === "HEAD")) {
+      return Response.redirect(`${url.origin}/internal/admin/login?next=${encodeURIComponent(path)}`, 303);
     }
     return json({ ok: false, error: "unauthorized" }, 401);
   }
 
+  if (path === MMS_LOGO_PATH) {
+    if (method !== "GET" && method !== "HEAD") return methodNotAllowed(["GET", "HEAD"]);
+    return mmsLogoResponse(method);
+  }
+
+  if (isRelaxSpaAdminRequest(path)) return handleRelaxSpaAdmin(request, env);
+
   if (path === PAGE_PATH) {
     if (method !== "GET" && method !== "HEAD") return methodNotAllowed(["GET", "HEAD"]);
     const build = mmsAdminBuild(env);
-    const page = stampMmsAdminBuild(wireMmsJobsUi(wireMmsAdminMobileBundle(wireMmsApproveUi(renderMmsAdminPage()))), build);
+    const page = renderMmsAdminShell(stampMmsAdminBuild(wireMmsAiOpsUi(wireMmsWorkspaceUi(wireMmsJobsUi(wireMmsAdminMobileBundle(wireMmsApproveUi(renderMmsAdminPage()))))), build))
+      .replace('<div id="attentionList"', '<a class="btn primary" href="/internal/admin/mms/relax-spa">Relax Spa by 9 · แนะนำคนและส่วนแบ่ง</a><div id="attentionList"');
     const response = html(page);
     response.headers.set("x-mmd-admin-build", build);
     response.headers.set("x-mmd-admin-surface", "mms-admin");
     return method === "HEAD" ? new Response(null, { status: 200, headers: response.headers }) : response;
+  }
+
+  if (path === `${API_PREFIX}/ai-ops`) {
+    if (method !== "GET") return methodNotAllowed(["GET"]);
+    return json(await readMmsAiOps(env));
   }
 
   if (!env.MMS_WORKER || typeof env.MMS_WORKER.fetch !== "function") {
@@ -108,6 +127,14 @@ export async function handleMmsAdminRequest(request, env = {}) {
   }
   if (path === `${API_PREFIX}/jobs` && method === "GET") {
     return json(await listMmsCanonicalJobs(env));
+  }
+  if (path === `${API_PREFIX}/workspace` && method === "GET") {
+    return proxyJson(request, env, "/internal/mms/admin/workspace");
+  }
+  if (path === `${API_PREFIX}/test-jobs` && method === "POST") {
+    const origin = request.headers.get("origin");
+    if (origin && origin !== url.origin) return json({ ok: false, error: "origin_not_allowed" }, 403);
+    return proxyJson(request, env, "/internal/mms/admin/test-jobs");
   }
   if (path === `${API_PREFIX}/applications` && method === "POST") {
     return proxyJson(request, env, "/mms/api/applications", { origin: true });
@@ -486,7 +513,7 @@ function html(value) {
   return new Response(value, { status: 200, headers: {
     "content-type": "text/html; charset=utf-8",
     "cache-control": "private, no-store",
-    "content-security-policy": "default-src 'self'; img-src 'self' data: https://s3.amazonaws.com https://cdn.prod.website-files.com; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+    "content-security-policy": "default-src 'self'; img-src 'self' data: https://s3.amazonaws.com https://cdn.prod.website-files.com; font-src 'self' https://cdn.prod.website-files.com; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
     "referrer-policy": "no-referrer",
     "x-content-type-options": "nosniff",
     "x-frame-options": "DENY",

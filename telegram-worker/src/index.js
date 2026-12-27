@@ -1,7 +1,9 @@
+import { handleProtectedRoomJoin, queueProtectedRoomCheck } from "./protected-room-lifecycle.js";
 import { json, safeJson, HttpError } from "../lib/http.js";
 import { requireInternalToken } from "../lib/guard.js";
 import { sendTelegramMessage, telegramNotify, telegramTopics } from "../lib/telegram.js";
 import { escapeHtml } from "../lib/util.js";
+import { buildKenjiMemberReply, classifyKenjiMemberIntent, INTENTS } from "../../shared/kenji-member-concierge-core.mjs";
 import {
   HYPE_CONVERSATIONAL_UNDERSTANDING_VERSION,
   routeHypeConversationalUnderstandingV2,
@@ -14,14 +16,27 @@ import {
 } from "../../shared/recovery-outcome-taxonomy-v1.mjs";
 import { detectHypeTransactionStart, extractHypeTransactionFields, transactionMissingQuestion, transactionModeLabel } from "./hype-transaction-assistant.js";
 import { buildTelegramRouterHealth, HYPE_TELEGRAM_ROUTER_HEALTH_SCHEMA } from "./hype-telegram-router-health.js";
+import { COMPCARD_PHOTO_PATH, COMPCARD_TEXT_PATH, COMPCARD_DESTINATIONS_PATH, handleCompcardPhoto, handleCompcardText, handleCompcardDestinations } from "./compcard-photo.js";
+import { FIRST_CONTACT_LINE_URL, FIRST_CONTACT_PREVIEW_ISSUER, PREVIEW_GENDERS } from "../../shared/first-contact.mjs";
+import { handleJobBoardTelegramStart } from "./job-board-telegram-contact.js";
 
 const LOCK = "telegram-preview-hype-v20260621a-v1-alias";
 const PREVIEW_START = "preview";
+const PREVIEW_LEAD_ROUTING_START = "route";
+const MEMBERSHIP_CHAT_INTENTS = new Set([
+  INTENTS.MEMBERSHIP_PACKAGE,
+  INTENTS.MEMBERSHIP_SIGNUP,
+  INTENTS.MEMBERSHIP_DETAILS,
+  INTENTS.PUBLIC_PACKAGE_UNAVAILABLE,
+]);
 const DEFAULT_BOT_USERNAME = "mmdprivebot";
 const DEFAULT_PUBLIC_BASE_URL = "https://www.mmdbkk.com";
 const DEFAULT_PREVIEW_CHANNEL_URL = "https://t.me/MMDPriveTH";
 const TOPIC_SMOKE_CONFIRMATION = "SEND_REDACTED_TOPIC_SMOKE";
 const HYPE_PREVIEW_INTRO_CONFIRMATION = "INTRODUCE_HYPE_PREVIEW_V1";
+import { isPrivateCareBackAnnouncementVisible } from "../../shared/membership-promotion-policy.mjs";
+import { MEMBER_PRESENCE_PATHS, handleMemberPresence } from "./member-presence.js";
+import { observeStandardJoinRequest, observePremiumJoinRequest } from "./standard-join-observer.js";
 const HYPE_PREMIUM_ROOM_SYNC_CONFIRMATION = "SYNC_HYPE_PREMIUM_ROOM_V1";
 const TELEGRAM_CANONICAL_WEBHOOK_URL = "https://mmdbkk.com/telegram/webhook";
 const TELEGRAM_WEBHOOK_LOCK_CONFIRMATION = "ENSURE_CANONICAL_TELEGRAM_WEBHOOK_V1";
@@ -37,6 +52,7 @@ export default {
           ok: true,
           lock: LOCK,
           worker: "telegram",
+          job_board_telegram_contact: { schema: "mmd_job_board_telegram_contact_v1", ready: Boolean(String(env.TELEGRAM_WEBHOOK_SECRET_TOKEN || "").trim()) && typeof env.TELEGRAM_BIND_AUTHORITY?.fetch === "function" },
           preview_channel_configured: Boolean(clean(env.TELEGRAM_PREVIEW_CHANNEL_ID)),
           preview_bot_username: botUsername(env),
           capability_pack: CONCIERGE_CAPABILITY_PACK_VERSION,
@@ -47,6 +63,9 @@ export default {
             webhook: ["/telegram/webhook", "/v1/webhook"],
             internal_send: ["/telegram/internal/send", "/v1/internal/send", "/v1/send"],
             payments_proof_document: ["/telegram/internal/payments/proof-document"],
+            compcard_photo: [COMPCARD_PHOTO_PATH],
+            compcard_text: [COMPCARD_TEXT_PATH],
+            compcard_destinations: [COMPCARD_DESTINATIONS_PATH],
             complaint_notify: ["/telegram/internal/complaint", "/v1/internal/complaint"],
             preview_post: ["/telegram/preview/post", "/v1/preview/post"],
             topic_smoke: ["/telegram/internal/topics/smoke", "/v1/internal/topics/smoke"],
@@ -109,6 +128,7 @@ export default {
         requireInternalToken(req, env, {
           allowServiceSecrets: path === "/telegram/internal/send"
             ? [
+                "AUTH_SERVICE_ADMIN_TO_TELEGRAM",
                 "AUTH_SERVICE_BOOKING_TO_TELEGRAM",
                 "AUTH_SERVICE_EVENTS_TO_TELEGRAM",
                 "AUTH_SERVICE_STUDIO_TO_TELEGRAM",
@@ -124,8 +144,32 @@ export default {
         });
         const body = await safeJson(req);
         if (!body) return json({ ok: false, error: "invalid_json" }, 400);
+        if (body.kenji_per_case === true &&
+            (!env.KENJI_PER_CASE_WORKER?.fetch || !isKenjiPerAlertDestination(body.chat_id, body.message_thread_id, env))) {
+          return json({ ok: false, error: "kenji_per_case_unavailable" }, 503);
+        }
         const tg = await telegramNotify(body, env);
         return json({ ok: true, telegram: tg }, 200);
+      }
+
+      if (path === COMPCARD_PHOTO_PATH && req.method === "POST") {
+        return await handleCompcardPhoto(req, env);
+      }
+
+      if (path === COMPCARD_TEXT_PATH && req.method === "POST") {
+        return await handleCompcardText(req, env);
+      }
+
+      if (path === COMPCARD_DESTINATIONS_PATH && req.method === "GET") {
+        return await handleCompcardDestinations(req, env);
+      }
+
+      if (isPaymentsProofDocumentPath(path) && req.method === "PATCH") {
+        requireInternalToken(req, env, {
+          allowServiceSecrets: ["AUTH_SERVICE_PAYMENTS_TO_TELEGRAM"],
+        });
+        const result = await editPaymentsProofCaption(req, env);
+        return json(result, result.ok ? 200 : 502);
       }
 
       if (isPaymentsProofDocumentPath(path) && req.method === "POST") {
@@ -176,6 +220,13 @@ export default {
         }
         const result = await syncHypePremiumRoom(env, { force: body.force === true });
         return json(result, result.ok ? 200 : 502);
+      }
+
+      if (MEMBER_PRESENCE_PATHS.includes(path) && req.method === "POST") {
+        requireInternalToken(req, env, { allowServiceSecrets: ["AUTH_SERVICE_STUDIO_TO_TELEGRAM"] });
+        const body = await safeJson(req);
+        if (!body) return json({ ok: false, error: "invalid_json" }, 400);
+        return handleMemberPresence(body, env);
       }
 
       if (isComplaintInternalPath(path) && req.method === "POST") {
@@ -338,6 +389,35 @@ async function ensureCanonicalTelegramWebhook(env) {
     pending_update_count: Math.max(0, Number(infoResult.result?.pending_update_count) || 0),
     secret_token_enforced: true,
   };
+}
+
+async function editPaymentsProofCaption(req, env) {
+  const botToken = clean(env.TELEGRAM_BOT_TOKEN);
+  const body = await safeJson(req);
+  const chatId = clean(body?.chat_id);
+  const threadId = Number(body?.message_thread_id);
+  const messageId = Number(body?.message_id);
+  const caption = clean(body?.caption);
+  const membershipThread = Number(env.TG_THREAD_PAYMENTS_MEMBERSHIP || env.TG_THREAD_MEMBERSHIP || 20);
+  if (!botToken) return { ok: false, error: "telegram_bot_not_configured" };
+  if (!chatId || chatId !== clean(env.TELEGRAM_CHAT_ID) || threadId !== membershipThread) {
+    return { ok: false, error: "telegram_payment_destination_not_allowed" };
+  }
+  if (!Number.isSafeInteger(messageId) || messageId <= 0 || caption.length > 880 ||
+      !caption.endsWith("เงินเข้าแล้ว ✅")) {
+    return { ok: false, error: "invalid_payment_caption_edit" };
+  }
+  const response = await fetch(`https://api.telegram.org/bot${botToken}/editMessageCaption`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, message_id: messageId, caption }),
+    signal: AbortSignal.timeout(8000),
+  });
+  const data = await response.json().catch(() => null);
+  const alreadyEdited = response.status === 400 && /message is not modified/i.test(clean(data?.description));
+  return response.ok && data?.ok === true || alreadyEdited
+    ? { ok: true }
+    : { ok: false, error: "telegram_payment_caption_edit_failed" };
 }
 
 async function sendPaymentsProofDocument(req, env) {
@@ -642,8 +722,41 @@ function requireHypePreviewIntroToken(req, env) {
   }
 }
 
+function isKenjiPerAlertDestination(chatId, threadId, env) {
+  const chat = clean(env.TELEGRAM_CHAT_ID || env.TELEGRAM_OPS_CHAT_ID || env.HYPE_CHAT_ID);
+  const thread = clean(env.TG_THREAD_ALERTS || env.TELEGRAM_ALERTS_THREAD_ID);
+  return /^-\d+$/.test(chat) && /^\d+$/.test(thread) && clean(chatId) === chat && clean(threadId) === thread;
+}
+
+async function handleKenjiPerCaseCallback(callback, env) {
+  const match = /^kpc\|([ad])\|([0-9a-f]{24})\|([0-9a-f]{32})$/.exec(clean(callback.data));
+  let reply = "ใช้ปุ่มนี้จากห้องแจ้งเตือนของเปอร์เท่านั้นครับ";
+  if (match && isKenjiPerAlertDestination(callback.message?.chat?.id, callback.message?.message_thread_id, env)) {
+    const owner = await verifyHypeOwnerTelegram(callback.from?.id, env);
+    if (owner.ok && env.KENJI_PER_CASE_WORKER?.fetch) {
+      reply = "เคสนี้หมดอายุหรือยังบันทึกไม่ได้ครับ";
+      try {
+        const [, action, subject, token] = match;
+        const response = await env.KENJI_PER_CASE_WORKER.fetch(new Request(
+          "https://member-dashboard-chat-worker.local/__internal/kenji/per-case",
+          { method: "POST", headers: { "content-type": "application/json", "x-mmd-service-binding": "telegram-worker" },
+            body: JSON.stringify({ action, subject, token }), signal: AbortSignal.timeout(4000) },
+        ));
+        const result = await response.json();
+        if (response.ok && result?.ok === true) reply = result.state === "done" ? "ปิดเคสแล้วครับ" : "เปอร์รับเรื่องแล้วครับ";
+      } catch {}
+    }
+  }
+  await callTelegramApiForPreviewIntro("answerCallbackQuery", {
+    callback_query_id: clean(callback.id), text: reply, show_alert: true,
+  }, env).catch(() => null);
+  return { handled: true, flow: "kenji_per_case" };
+}
+
 async function handleTelegramWebhook(update, env) {
   const callback = update.callback_query || null;
+  if (callback && /^fcg\|/.test(clean(callback.data))) return handlePreviewGenderCallback(callback, env);
+  if (callback && /^kpc\|/.test(clean(callback.data))) return handleKenjiPerCaseCallback(callback, env);
   if (callback && /^pjc\|/i.test(clean(callback.data))) {
     return handlePartnerJobConfirmCallback(callback, env);
   }
@@ -654,9 +767,40 @@ async function handleTelegramWebhook(update, env) {
     return handleHypeRecoveryCandidateCallback(callback, env);
   }
 
-  const premiumJoinRequest = update.chat_join_request || null;
-  if (premiumJoinRequest) {
-    return handleHypePremiumJoinRequest(premiumJoinRequest, env);
+  const joinRequest = update.chat_join_request || null;
+  if (joinRequest) {
+    const protectedJoin = await handleProtectedRoomJoin(joinRequest, env);
+    if (protectedJoin) return protectedJoin;
+    // Standard is an owner-review intake only. Do not approve, decline or message anyone.
+    const standardId = clean(env.TELEGRAM_STANDARD_GROUP_ID);
+    if (standardId && clean(joinRequest.chat?.id) === standardId) {
+      return observeStandardJoinRequest(joinRequest, env);
+    }
+    // Premium already has a separate entitlement-gated join handler. Preserve its
+    // existing approvals and owner alerts; only mirror its outcome to private review staging.
+    const premiumResult = await handleHypePremiumJoinRequest(joinRequest, env);
+    const premiumId = clean(env.TELEGRAM_PREMIUM_GROUP_ID || "-1001668261779");
+    if (premiumId && clean(joinRequest.chat?.id) === premiumId) {
+      const outcome = premiumResult.join_request_state === "approved"
+        ? "approved_by_existing_handler"
+        : premiumResult.code_status === "telegram_approve_failed"
+          ? "approval_failed"
+          : "pending_owner_review";
+      let intake = null;
+      try {
+        intake = await observePremiumJoinRequest(joinRequest, env, { join_outcome: outcome });
+      } catch {
+        // Capture cannot override Telegram's existing Premium join decision.
+      }
+      return {
+        ...premiumResult,
+        owner_intake: {
+          captured: intake?.captured === true,
+          state: intake?.code_status || "capture_unavailable",
+        },
+      };
+    }
+    return premiumResult;
   }
 
   const message = update.message || update.edited_message || null;
@@ -665,11 +809,43 @@ async function handleTelegramWebhook(update, env) {
   const chatId = clean(message.chat?.id);
   if (!chatId) return { handled: false, reason: "missing_chat_id" };
 
+  const text = clean(message.text || message.caption || "");
+  const chatType = clean(message.chat?.type).toLowerCase();
+  if ((chatType === "group" || chatType === "supergroup") && isConfiguredPreviewDiscussion(message, env)) {
+    return handlePreviewDiscussionFaq(update, message, chatId, env);
+  }
+  if (
+    update.message
+    && (chatType === "group" || chatType === "supergroup")
+    && extractPreviewDiscussionQuestion(message, text, env)
+  ) {
+    return { handled: false, flow: "preview_discussion_ignored", reason: "discussion_group_not_configured" };
+  }
+
   const joinCleanup = await cleanupConfiguredGroupJoinMessage(message, env);
   if (joinCleanup) return joinCleanup;
 
-  const text = clean(message.text || message.caption || "");
   const startArg = parseStartArg(text);
+  if (update.message && chatType === "private" && message.from?.is_bot !== true
+    && startArg.toLowerCase() === PREVIEW_LEAD_ROUTING_START) {
+    const telegram = await sendTelegramMessage({
+      chat_id: chatId,
+      text: hypePreviewLeadRoutingText(true),
+      disable_web_page_preview: true,
+      reply_markup: hypePreviewGenderButtons(env),
+    }, env);
+    return { handled: true, flow: "hype_preview_lead_routing", telegram };
+  }
+  if (update.message && chatType === "private" && message.from?.is_bot !== true
+    && /^\/start(?:@\w+)?$/i.test(text)) {
+    const telegram = await sendTelegramMessage({
+      chat_id: chatId,
+      text: hypePreviewLeadRoutingText(),
+      disable_web_page_preview: true,
+      reply_markup: hypePreviewLeadRoutingButtons(env),
+    }, env);
+    return { handled: true, flow: "hype_preview_lead_routing", telegram };
+  }
   if (startArg.toLowerCase() === PREVIEW_START) {
     const telegram = await sendTelegramMessage({
       chat_id: chatId,
@@ -686,6 +862,9 @@ async function handleTelegramWebhook(update, env) {
     };
   }
 
+  if (/^jbt_[A-Za-z0-9_-]{43}$/.test(startArg)) {
+    return handleJobBoardTelegramStart({ update, message, chatId, startArg }, env, sendTelegramMessage);
+  }
   if (/^bind_[A-Za-z0-9_-]{20,60}$/.test(startArg)) {
     return handleTelegramIdentityBindStart({ message, chatId, startArg }, env);
   }
@@ -721,7 +900,16 @@ async function handleTelegramWebhook(update, env) {
     }, env);
   }
 
+  // Only the new public-information replies opt out of semantic domain routing.
+  // Explicit commands, owner transitions and transaction starts above stay first.
+  const membershipIntent = update.message && message.text
+    && message.chat?.type === "private" && message.from?.is_bot === false
+    && !text.startsWith("/")
+    ? classifyKenjiMemberIntent(text).intent : null;
   const conversationalRoute = routeHypeConversationalUnderstandingV2(text);
+  const membershipChatReply = MEMBERSHIP_CHAT_INTENTS.has(membershipIntent)
+    && (!conversationalRoute.routed || conversationalRoute.command === "membership"
+      || (membershipIntent === INTENTS.PUBLIC_PACKAGE_UNAVAILABLE && conversationalRoute.command === "payment"));
   if (conversationalRoute.ambiguous === true) {
     return handleHypeIntentClarification({ chatId, route: conversationalRoute }, env);
   }
@@ -731,7 +919,7 @@ async function handleTelegramWebhook(update, env) {
   ) {
     return handleHypeIntentClarification({ chatId, route: conversationalRoute }, env);
   }
-  if (conversationalRoute.routed === true && conversationalRoute.command) {
+  if (conversationalRoute.routed === true && conversationalRoute.command && !membershipChatReply) {
     return handleHypeOperatingCommand({
       message,
       chatId,
@@ -748,7 +936,7 @@ async function handleTelegramWebhook(update, env) {
 
   const sharedCapability = detectSharedConciergeCapability(text);
   const sharedCommand = sharedCapabilityToHypeCommand(sharedCapability, text);
-  if (sharedCommand) {
+  if (sharedCommand && (!membershipChatReply || sharedCommand !== "membership")) {
     return handleHypeOperatingCommand({
       message,
       chatId,
@@ -812,6 +1000,17 @@ async function handleTelegramWebhook(update, env) {
     }, env);
   }
 
+  // Pending transaction drafts and contextual follow-ups above retain ownership.
+  if (membershipChatReply) {
+    const telegram = await sendTelegramMessage({
+      chat_id: chatId,
+      text: escapeHtml(buildKenjiMemberReply(text)),
+      parse_mode: "HTML",
+      disable_web_page_preview: true,
+    }, env);
+    return { handled: true, flow: "membership_chat", intent: membershipIntent, telegram };
+  }
+
   if (
     conversationalRoute.social_intent
     && clean(message.chat?.type).toLowerCase() === "private"
@@ -839,6 +1038,93 @@ async function handleTelegramWebhook(update, env) {
   }
 
   return { handled: false, reason: "no_matching_command" };
+}
+
+function isConfiguredPreviewDiscussion(message, env) {
+  const configured = clean(env.TELEGRAM_PREVIEW_DISCUSSION_CHAT_ID || env.TELEGRAM_MMD_CHAT_GROUP_ID);
+  const channelId = clean(env.TELEGRAM_PREVIEW_CHANNEL_ID);
+  return clean(message?.chat?.type).toLowerCase() === "supergroup"
+    && /^-100\d{6,15}$/.test(configured)
+    && configured !== channelId
+    && clean(message?.chat?.id) === configured;
+}
+
+async function handlePreviewDiscussionFaq(update, message, chatId, env) {
+  if (
+    !update.message
+    || message.from?.is_bot !== false
+    || message.sender_chat
+    || message.is_automatic_forward === true
+    || message.forward_origin
+    || message.forward_from
+    || message.forward_from_chat
+  ) {
+    return { handled: false, flow: "preview_discussion_ignored", reason: "not_a_new_human_message" };
+  }
+
+  const text = clean(message.text || "");
+  const question = extractPreviewDiscussionQuestion(message, text, env);
+  if (!question || isProtectedPreviewFaqQuestion(question)) {
+    return { handled: false, flow: "preview_discussion_ignored", reason: "not_an_approved_faq" };
+  }
+
+  const faq = await sendMembershipFaqReply({ message, chatId, text: question, replyToMessage: true }, env);
+  return faq || { handled: false, flow: "preview_discussion_ignored", reason: "not_an_approved_faq" };
+}
+
+function extractPreviewDiscussionQuestion(message, text, env) {
+  const username = botUsername(env).replace(/^@/, "").toLowerCase();
+  if (!username || !text) return "";
+  const entities = Array.isArray(message.entities) ? message.entities : [];
+
+  const addressedCommand = entities.find((entity) => {
+    if (entity.type !== "bot_command" || entity.offset !== 0) return false;
+    const command = text.slice(entity.offset, entity.offset + entity.length);
+    return new RegExp(`^/(?:ask|faq|kenji)@${escapeRegex(username)}$`, "i").test(command);
+  });
+  if (addressedCommand) return text.slice(addressedCommand.length).trim();
+
+  const mention = entities.find((entity) => {
+    if (entity.type === "mention") {
+      const value = text.slice(entity.offset, entity.offset + entity.length);
+      return value.toLowerCase() === `@${username}`;
+    }
+    return entity.type === "text_mention"
+      && entity.user?.is_bot === true
+      && clean(entity.user?.username).toLowerCase() === username;
+  });
+  if (mention) {
+    return `${text.slice(0, mention.offset)} ${text.slice(mention.offset + mention.length)}`.trim();
+  }
+
+  const repliedToBot = message.reply_to_message?.from?.is_bot === true
+    && clean(message.reply_to_message.from.username).toLowerCase() === username;
+  return repliedToBot ? text : "";
+}
+
+function isProtectedPreviewFaqQuestion(text) {
+  return /(?:สถานะ|status|active|inactive|ต่ออายุ|renew(?:al)?|หมดอายุ|payment|paid|slip|สลิป|ชำระ|โอน|จอง|booking|\bbook\b|คิว|นัด|available|availability|อนุมัติ|approve|approved|ยืนยัน|confirm|verified|verification|eligible|eligibility|grant|granted|access|entitlement|สิทธิ์เข้า|ได้รับสิทธิ|ผ่านไหม|ผ่านหรือยัง|แต้ม|points|คะแนน|vip|svip|black\s*card)/i.test(text);
+}
+
+async function sendMembershipFaqReply({ message, chatId, text, replyToMessage = false }, env) {
+  const { intent } = classifyKenjiMemberIntent(text);
+  if (!MEMBERSHIP_CHAT_INTENTS.has(intent)) return null;
+
+  const payload = {
+    chat_id: chatId,
+    text: escapeHtml(buildKenjiMemberReply(text)),
+    parse_mode: "HTML",
+    disable_web_page_preview: true,
+  };
+  if (replyToMessage && Number.isInteger(message.message_id)) {
+    payload.reply_to_message_id = message.message_id;
+  }
+  const telegram = await sendTelegramMessage(payload, env);
+  return { handled: true, flow: "membership_chat", intent, telegram };
+}
+
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 async function handlePartnerJobConfirmCallback(callback, env) {
@@ -1923,6 +2209,9 @@ async function handleTelegramIdentityBindStart({ message, chatId, startArg }, en
   }
 
   const connected = status >= 200 && status < 300 && result?.ok === true && result?.telegram_connected === true;
+  if (connected && result.role === "client" && message.chat?.type === "private" && String(chatId) === telegramUserId) {
+    await queueProtectedRoomCheck(env, telegramUserId);
+  }
   const role = result?.role === "model" ? "Model" : "Member";
   const text = connected
     ? `เชื่อม Telegram กับ MMD เรียบร้อยแล้วครับ\n\nสถานะ: ${role} · Telegram Connected ✅\nLINE ยังคงเป็นตัวตนหลักของบัญชีนี้`
@@ -4259,33 +4548,18 @@ function formatBangkokDateTime(value) {
 
 function hypePreviewJoinWelcomeText() {
   return [
-    "👋 <b>ยินดีต้อนรับสู่ MMD Privé Preview ครับ</b>",
+    "👋 <b>ยินดีต้อนรับสู่ MMD Privé Preview</b>",
     "",
-    "ผม <b>HYPE</b> ผู้ช่วย Telegram ของ MMD",
-    "ถ้าอยากดูว่าผมช่วยอะไรได้บ้าง พิมพ์ <b>/commands</b> ได้เลยครับ",
+    "ผม <b>HYPE</b> ผู้ช่วยของ MMD ครับ",
+    "สนใจดูหนุ่ม ๆ หรืออยากรู้จัก MMD มากขึ้น ผมช่วยแนะนำได้ครับ",
     "",
-    "<b>ก่อนแนะนำ Model ผมจะไม่ดึงทุกคนมาให้ดูรวมกัน</b>",
-    "ผมใช้มุมมองที่คุณเลือกไว้ใน MMD เท่านั้น — สำหรับผู้หญิง หรือ LGBT+",
-    "ถ้ายังไม่เคยเลือก ระบบจะ hold ไว้ก่อนและให้คุณเลือกเองครับ",
-    "",
-    "ผมไม่เดาเพศหรือความสนใจจากชื่อ รูป LINE หรือ Telegram ของคุณ",
-    "เลือกมุมมองใน Hall ก่อน แล้วผมค่อยพาไปยังสิ่งที่ตรงกับคุณครับ",
-    "",
-    "ข้อมูลสมาชิก งาน การจอง หรือการชำระ ผมจะพาไปคุยในแชตส่วนตัวเพื่อไม่ให้ข้อมูลส่วนตัวขึ้นในกลุ่มครับ 🔒",
+    ...hypeMembershipPromotionLines(),
+    "กด <b>เริ่มกับ HYPE</b> เพื่อดูโปรสมัคร / ต่ออายุ และคุยกันส่วนตัวครับ 🔒",
   ].join("\n");
 }
 
 function hypePreviewWelcomeButtons(env) {
-  return {
-    inline_keyboard: [
-      [{ text: "เลือกมุมมองใน Hall", url: publicUrl(env, "/hall") }],
-      [{ text: "คุยกับ HYPE แบบส่วนตัว", url: `https://t.me/${encodeURIComponent(botUsername(env))}` }],
-      [
-        { text: "MY MMD", url: publicUrl(env, "/my-mmd/") },
-        { text: "CARE BACK Phase 2", url: publicUrl(env, "/promotion/6-years-care-back") },
-      ],
-    ],
-  };
+  return hypePreviewEntryButtons(env);
 }
 
 function hypePremiumRoomDescription() {
@@ -4806,10 +5080,11 @@ async function postPreviewChannelCta(body, env) {
 
   const text = clean(body.text) || [
     "MMD Privé · 6 YEARS CARE BACK — CARE BACK CONTINUES",
-    "Phase 2 เปิดถึง 30 กันยายน 2026 ครับ",
+    ...hypeMembershipPromotionLines(),
+    "Phase 2 เปิดถึง 31 ตุลาคม 2026 ครับ",
     "",
     "Phase 2 ใช้สิทธิ์ชุดเดียวกับช่วง Birthday เดิม ไม่ใช่สิทธิ์รอบสอง และไม่สร้าง claim / coupon / points bonus ซ้ำครับ",
-    "กดเช็กสิทธิ์ด้านล่าง → ยืนยันผ่าน LINE/LIFF → ให้ MMD ตรวจสถานะและประวัติที่เชื่อมได้ → ส่ง Birthday Wish ให้บันทึกสำเร็จ",
+    "กดเริ่มกับ HYPE ด้านล่างเพื่อเลือกช่องทางที่สนใจ ก่อนตรวจสิทธิ์ผ่าน LINE/LIFF และส่ง Birthday Wish ให้บันทึกสำเร็จ",
     "หลัง Wish saved จึงเปิดคูปองส่วนตัว “ส่วนลดสูงสุด 10%” ได้ 1 ครั้ง โดยอัตราจริงขึ้นกับระดับนายแบบ × รูปแบบงาน และสิทธิ์ที่ตรวจสอบได้ครับ",
     "คูปองต้องใช้ยืนยันการจองภายใน 2 เดือนหลัง activation และวันรับบริการอยู่ได้ไม่เกิน 90 วันนับจากวันที่จองเดิมครับ",
   ].join("\n");
@@ -4820,7 +5095,7 @@ async function postPreviewChannelCta(body, env) {
       dry_run: true,
       chat_id: chatId,
       text,
-      reply_markup: previewButtonMarkup(env),
+      reply_markup: hypePreviewEntryButtons(env),
     };
   }
 
@@ -4829,7 +5104,7 @@ async function postPreviewChannelCta(body, env) {
     text,
     parse_mode: "HTML",
     disable_web_page_preview: true,
-    reply_markup: previewButtonMarkup(env),
+    reply_markup: hypePreviewEntryButtons(env),
   }, env);
 
   return {
@@ -4868,19 +5143,20 @@ function previewButtonMarkup(env) {
   return {
     inline_keyboard: [
       [{
-        text: "🎁 CARE BACK Phase 2 · เช็กสิทธิ์",
+        text: "🎁 เช็กสิทธิ์ 6 YEARS CARE BACK",
         url: publicUrl(env, "/promotion/6-years-care-back"),
       }],
       [{
-        text: "MY MMD / Status",
+        text: "My Code / Status",
         url: publicUrl(env, "/member/dashboard"),
       }],
       [{
         text: "Preview Models",
         url: publicUrl(env, "/profiles"),
-      }, {
+      }],
+      [{
         text: "Apply / Renew Membership",
-        url: publicUrl(env, "/sigil/member/membership"),
+        url: publicUrl(env, "/pay/membership"),
       }],
       [{
         text: "Help / How It Works",
@@ -4892,6 +5168,95 @@ function previewButtonMarkup(env) {
       }],
     ],
   };
+}
+
+function hypePreviewEntryButtons(env) {
+  const name = encodeURIComponent(botUsername(env));
+  return {
+    inline_keyboard: [
+      [{ text: "เริ่มกับ HYPE · เลือกช่องทางที่สนใจ", url: `https://t.me/${name}?start=route` }],
+    ],
+  };
+}
+
+function hypeMembershipPromotionLines() {
+  if (!isPrivateCareBackAnnouncementVisible()) return [];
+  return [
+    "🎁 MMD CARE BACK · สมัคร / ต่ออายุสมาชิก",
+    "สมัคร Premium ใหม่ รับสมาชิก รวม 2 ปี",
+    "ต่ออายุ Premium 1 ปี รับเพิ่มฟรีอีก 1 ปี",
+    "ต่ออายุ Standard 1 ปี รับเพิ่มฟรีอีก 180 วัน",
+    "วันนี้ถึง 31 ต.ค. 2569 · ตามเงื่อนไขแพ็กเกจและสิทธิ์ของสมาชิก",
+    "",
+  ];
+}
+
+function hypePreviewLeadRoutingText(fromPreview = false) {
+  return [
+    "สวัสดีครับ ผม HYPE จาก MMD Privé 👋",
+    "",
+    ...hypeMembershipPromotionLines(),
+    "เลือกสมัครใหม่หรือต่ออายุด้านล่างได้เลยครับ",
+    fromPreview
+      ? "ถ้าต้องการดูนายแบบหรือสอบถามบริการ เลือกเพศของคุณเพื่อไปต่อทาง LINE ได้เลยครับ หรือเลือกไม่ระบุ"
+      : "สนใจดูหนุ่ม ๆ หรือสอบถามบริการ คุยต่อทาง LINE Official ของ MMD ได้ครับ",
+  ].join("\n");
+}
+
+function hypePreviewLeadRoutingButtons(env) {
+  const lineUrl = clean(env.MMD_LINE_OFC_URL) || "https://lin.ee/xRqsALs";
+  return {
+    inline_keyboard: [
+      [{ text: "สมัครสมาชิกใหม่", url: publicUrl(env, "/pay/membership") }],
+      [{ text: "ต่ออายุสมาชิก", url: publicUrl(env, "/member/liff?intent=renew") }],
+      [{ text: "ดูหนุ่ม ๆ · คุยต่อทาง LINE", url: lineUrl }],
+      [{ text: "กลับไป Telegram Preview", url: previewChannelUrl(env) }],
+    ],
+  };
+}
+
+function hypePreviewGenderButtons(env) {
+  const labels = ["ผู้หญิง", "ผู้ชาย", "นอนไบนารี", "อื่น ๆ", "ไม่ระบุ"];
+  const choices = PREVIEW_GENDERS.map((gender, index) => ({ text: labels[index], callback_data: `fcg|${gender}` }));
+  const menu = hypePreviewLeadRoutingButtons(env).inline_keyboard;
+  return { inline_keyboard: [choices.slice(0, 2), choices.slice(2), ...menu.filter((_, index) => index !== 2)] };
+}
+
+async function handlePreviewGenderCallback(callback, env) {
+  const gender = clean(callback.data).slice(4);
+  const chatId = clean(callback.message?.chat?.id);
+  const senderId = clean(callback.from?.id);
+  if (!clean(env.TELEGRAM_WEBHOOK_SECRET_TOKEN) || !PREVIEW_GENDERS.includes(gender)
+    || callback.message?.chat?.type !== "private" || callback.from?.is_bot === true
+    || !/^\d+$/.test(chatId) || chatId !== senderId || !clean(callback.id)) {
+    return { handled: false, flow: "hype_preview_gender_ignored" };
+  }
+  let handoff;
+  try {
+    const response = await env.MEMBER_FIRST_CONTACT?.fetch(new Request(FIRST_CONTACT_PREVIEW_ISSUER, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-mmd-service-binding": "telegram-worker" },
+      body: JSON.stringify({ gender }),
+      signal: AbortSignal.timeout(3000),
+    }));
+    const result = await response?.json();
+    if (response?.ok && result?.ok && /^[a-f0-9]{56,260}$/.test(result.handoff || "")) handoff = result.handoff;
+  } catch {}
+  await callTelegramApiForPreviewIntro("answerCallbackQuery", {
+    callback_query_id: clean(callback.id),
+    ...(handoff ? {} : { text: "เปิดลิงก์ต่อไม่สำเร็จ ลองเลือกอีกครั้งครับ", show_alert: true }),
+  }, env).catch(() => null);
+  if (!handoff) return { handled: true, flow: "hype_preview_handoff_unavailable" };
+
+  const url = new URL(FIRST_CONTACT_LINE_URL);
+  url.searchParams.set("handoff", handoff);
+  const telegram = await sendTelegramMessage({
+    chat_id: chatId,
+    text: "ฝากข้อมูลติดต่อกับ MMD เพื่อดูนายแบบหรือสอบถามบริการต่อได้เลยครับ",
+    disable_web_page_preview: true,
+    reply_markup: { inline_keyboard: [[{ text: "เริ่มต้นกับ MMD", url: url.href }]] },
+  }, env);
+  return { handled: true, flow: "hype_preview_first_contact", delivered: telegram?.ok === true };
 }
 
 function publicUrl(env, path) {

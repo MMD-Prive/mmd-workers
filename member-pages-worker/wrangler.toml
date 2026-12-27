@@ -1,16 +1,43 @@
 name = "member-pages-worker"
-main = "src/runtime-index.js"
+keep_vars = true
+main = "src/model-console-live-entrypoint.js"
 compatibility_date = "2026-06-20"
 workers_dev = true
 # Explicitly keep this implementation Worker service-only in production.
 # This also prevents stale mmdbkk.com routes from returning on future deploys.
 routes = []
 
+[[send_email]]
+name = "RECOVERY_EMAIL"
+allowed_sender_addresses = ["noreply@mmdbkk.com"]
+
+[triggers]
+# Daily 04:02 Bangkok (21:02 UTC), offset from :00 maintenance.
+# 04:02 Bangkok full rebuild plus a bounded queue-only drain every five
+# minutes. The second cron never re-enumerates Airtable identities.
+crons = ["2 21 * * *", "*/5 * * * *"]
+
+[[d1_databases]]
+binding = "MEMBER_REPLY_DB"
+database_name = "mmd-member-reply-snapshots"
+database_id = "bb7895c6-b2c9-4246-a1e5-2e98cf9599a8"
+
 [vars]
+# Preserve the observed production renewal-card setting.
+LIFF_RENEWAL_CARD_ENABLED = "true"
+# Requires LINE mobile acceptance before customer purchases.
+LIFF_PROMOTION_PURCHASE_ENABLED = "false"
+# Secret AUTH_SERVICE_MEMBER_TO_PAYMENTS is provisioned separately; never public.
 POSTHOG_PROJECT_TOKEN = "phc_vi3BckZetrC6yfCoopFGwuBKiKTxaujz7B4jadBYkuYK"
 LIFF_VERIFY_TIMEOUT_MS = "5000"
 LIFF_MEMBER_RESOLVER_TIMEOUT_MS = "12000"
 AIRTABLE_REQUEST_TIMEOUT_MS = "10000"
+# Empty by default. During scoped acceptance this may contain only approved
+# line_key hashes; it is never a list of raw LINE identities.
+MEMBER_REPLY_SNAPSHOT_DRAIN_ALLOWLIST = ""
+# Empty by default. Collect-only recovery is inactive unless explicitly
+# allowlisted with SHA-256/24 prefixes by an owner-reviewed release.
+HISTORY_RECOVERY_COLLECT_ALLOWLIST = ""
 AIRTABLE_BASE_ID = "appsV1ILPRfIjkaYg"
 AIRTABLE_TABLE_CONSOLE_INBOX = "MMD — Console Inbox"
 LINE_ID_TOKEN_VERIFY_URL = "https://api.line.me/oauth2/v2.1/verify"
@@ -35,6 +62,11 @@ AIRTABLE_TABLE_MODEL_PAYOUT_ADJUSTMENTS = "tbl2624vwyWkOeP0y"
 [[kv_namespaces]]
 binding = "LIFF_IDENTITY_KV"
 id = "12f4c4e7357d4019b5e0951be0b984f5"
+
+# Requires the private evidence Worker and its authoritative source bindings.
+[[services]]
+binding = "MY_STATUS_CARE_BACK_EVIDENCE"
+service = "my-status-care-back-evidence-worker"
 
 [[services]]
 binding = "MEMBER_STATUS_RESOLVER"
@@ -62,6 +94,14 @@ service = "sigil-booking-worker"
 name = "CARE_BACK_WISH_COORDINATOR"
 class_name = "CareBackBirthdayWishCoordinator"
 
+[[durable_objects.bindings]]
+name = "CUSTOMER_REQUEST_QUOTA"
+class_name = "CustomerRequestQuotaCoordinator"
+
+[[durable_objects.bindings]]
+name = "CUSTOMER_REQUEST_MUTATION"
+class_name = "CustomerRequestMutationCoordinator"
+
 [[migrations]]
 tag = "v1-care-back-birthday-wish"
 new_sqlite_classes = ["CareBackBirthdayWishCoordinator"]
@@ -74,9 +114,27 @@ bucket_name = "mmd-models"
 binding = "PRIVATE_MODEL_MEDIA"
 bucket_name = "mmd-private-model-media"
 
+# Only the named reader is exposed. No Job Board storage binding.
+[[services]]
+binding = "APPROVED_SHORTLIST"
+service = "my-mmd-shortlist-reader"
+entrypoint = "ApprovedShortlist"
+
+# SĪGIL NOW is an independent member-only editorial store. Never attach a
+# custom public domain or enable r2.dev access. Every cover is Worker-gated.
+[[r2_buckets]]
+binding = "SIGIL_NOW_PRIVATE_R2"
+bucket_name = "mmd-private-sigil-now"
+
 # Customer-submitted reference images are private intake evidence. They never
 # share the model-media buckets and are read only through the internal request
 # handoff after a verified member submits a request.
+# Approved application portraits remain in private storage. They are delivered
+# only by the member profile route after fresh canonical membership validation.
+[[r2_buckets]]
+binding = "PUBLIC_MODEL_UPLOADS_R2"
+bucket_name = "mmd-private-public-model-uploads"
+
 [[r2_buckets]]
 binding = "CUSTOMER_REQUEST_EVIDENCE"
 bucket_name = "mmd-customer-request-evidence"
@@ -85,9 +143,29 @@ bucket_name = "mmd-customer-request-evidence"
 name = "PRIVATE_PREVIEW_GATE"
 class_name = "PrivatePreviewGate"
 
+[[durable_objects.bindings]]
+name = "LIFF_REMEMBERED_LOGIN_DEVICE"
+class_name = "RememberedLoginDevice"
+
 [[migrations]]
 tag = "v2-private-preview-gate"
 new_sqlite_classes = ["PrivatePreviewGate"]
+
+# Migration for one Durable Object per remembered browser device.
+[[migrations]]
+tag = "v3-remembered-login-device"
+new_sqlite_classes = ["RememberedLoginDevice"]
+
+# Live moved directly from v3 to v5; do not invent an unapplied v4 migration.
+
+[[migrations]]
+tag = "v5-customer-request-mutation"
+new_sqlite_classes = ["CustomerRequestMutationCoordinator"]
+
+# Preserve the newly added quota class after the observed live v5 lineage.
+[[migrations]]
+tag = "v6-customer-request-quota"
+new_sqlite_classes = ["CustomerRequestQuotaCoordinator"]
 
 # Required before deployment:
 # - secret LINE_LOGIN_CHANNEL_ID (existing CARE BACK channel audience)
@@ -148,6 +226,7 @@ workers_dev = true
 preview_urls = true
 
 [env.staging.vars]
+QA_LINE_PROFILE_ENABLED = "true"
 CARE_BACK_STAGING_MODE = "synthetic"
 LIFF_VERIFY_TIMEOUT_MS = "5000"
 LIFF_MEMBER_RESOLVER_TIMEOUT_MS = "12000"
@@ -162,6 +241,11 @@ AIRTABLE_TABLE_CARE_BACK_BIRTHDAY_WISHES = "tblvMJjYXy29mgDLb"
 [[env.staging.kv_namespaces]]
 binding = "LIFF_IDENTITY_KV"
 id = "00000000000000000000000000000000"
+
+[[env.staging.services]]
+binding = "QA_APPROVED_PROFILE"
+service = "mmd-auth-worker-qa-real-member-reader"
+entrypoint = "ApprovedQaProfile"
 
 [[env.staging.services]]
 binding = "MEMBER_STATUS_RESOLVER"
@@ -184,12 +268,20 @@ tag = "v2-private-preview-gate-staging"
 new_sqlite_classes = ["PrivatePreviewGate"]
 
 [[env.staging.durable_objects.bindings]]
+name = "LIFF_REMEMBERED_LOGIN_DEVICE"
+class_name = "RememberedLoginDevice"
+
+[[env.staging.durable_objects.bindings]]
 name = "CARE_BACK_WISH_COORDINATOR"
 class_name = "CareBackBirthdayWishCoordinator"
 
 [[env.staging.migrations]]
 tag = "v1-care-back-birthday-wish-staging"
 new_sqlite_classes = ["CareBackBirthdayWishCoordinator"]
+
+[[env.staging.migrations]]
+tag = "v3-remembered-login-device-staging"
+new_sqlite_classes = ["RememberedLoginDevice"]
 
 [env.staging.observability]
 enabled = true

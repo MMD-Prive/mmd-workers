@@ -22,6 +22,10 @@ routes = [
 binding = "TELEGRAM_WORKER"
 service = "telegram-worker"
 
+[[services]]
+binding = "MMS_WORKER"
+service = "mms-worker"
+
 [[r2_buckets]]
 binding = "PARTNER_ASSETS"
 bucket_name = "mmd-sigil-partner-assets"
@@ -43,7 +47,7 @@ AIRTABLE_TABLE_PARTNER_ASSETS = "tblJs0KDI7RYp4ZrT"
 AIRTABLE_TABLE_MODEL_OFFER_RULES = "tblSbxUGTFqd2CgPy"
 AIRTABLE_TABLE_PARTNER_MODEL_CHANGES = "tbl8kxhjKzGU0xx4L"
 PARTNER_ASSETS_BUCKET_NAME = "mmd-sigil-partner-assets"
-ALLOWED_ORIGINS = "https://mmdbkk.com,https://www.mmdbkk.com,https://mmdprive.webflow.io,https://mmdprive.com,https://www.mmdprive.com,https://sigil-partner.lovable.app,https://id-preview--bc1401f7-c385-48ab-bf5f-41aafc03fa19.lovable.app"
+ALLOWED_ORIGINS = "https://mmdbkk.com,https://www.mmdbkk.com,https://mmdprive.webflow.io,https://mmdprive.com,https://www.mmdprive.com,https://sigil-partner-dashboard.pages.dev"
 REVIEW_URL = "/partner/review"
 TERMS_URL = "/partner/terms"
 DASHBOARD_URL = "/partner/dashboard"
@@ -56,3 +60,9 @@ TG_THREAD_CONFIRM = "61"
 [[services]]
 binding = "TELEGRAM_BIND_AUTHORITY"
 service = "admin-worker"
+
+# Partner-issued neutral model confirmation link (token signing lives in payments-worker).
+# Requires secret AUTH_SERVICE_PARTNERS_TO_PAYMENTS on both workers.
+[[services]]
+binding = "PAYMENTS_WORKER"
+service = "payments-worker"

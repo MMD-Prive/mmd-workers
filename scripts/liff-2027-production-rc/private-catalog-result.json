@@ -1,0 +1,39 @@
+{
+ "results": [
+  {
+   "case": "no cookie",
+   "status": 401,
+   "setCookie": null,
+   "body": "{\"ok\":false,\"error\":{\"code\":\"LIFF_SESSION_REQUIRED\"}}"
+  },
+  {
+   "case": "private signup",
+   "status": 200,
+   "setCookie": null,
+   "body": "{\"ok\":true,\"authority\":\"canonical_private_signup_catalog_v1\",\"packages\":[{\"package_code\":\"standard\",\"amount_thb\":1199,\"duration_days\":365},{\"package_code\":\"premium\",\"amount_thb\":2999,\"duration_days\":730}]}"
+  },
+  {
+   "case": "existing member",
+   "status": 403,
+   "setCookie": null,
+   "body": "{\"ok\":false,\"error\":{\"code\":\"PRIVATE_CATALOG_NOT_AVAILABLE\"}}"
+  },
+  {
+   "case": "renew intent",
+   "status": 403,
+   "setCookie": null,
+   "body": "{\"ok\":false,\"error\":{\"code\":\"PRIVATE_CATALOG_NOT_AVAILABLE\"}}"
+  },
+  {
+   "case": "unknown token",
+   "status": 401,
+   "setCookie": null,
+   "body": "{\"ok\":false,\"error\":{\"code\":\"LIFF_SESSION_REQUIRED\"}}"
+  }
+ ],
+ "airtable_reads": [
+  "GET /v0/appTEST/tblg2z8dENx75yHka"
+ ],
+ "session_rotation_after": 3,
+ "session_unchanged": true
+}

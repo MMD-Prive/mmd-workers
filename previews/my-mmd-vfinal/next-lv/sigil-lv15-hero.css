@@ -1,0 +1,39 @@
+#app[data-sigil-lv15] main {
+  background: radial-gradient(ellipse at 50% 0, #282116 0, transparent 32rem), #0b0a08;
+}
+#app[data-sigil-lv15] .sigil-lv15-art {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+}
+#app[data-sigil-lv15] .sigil-lv15-art img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+#app[data-sigil-lv15="home"] .next-private-hero {
+  height: auto;
+  isolation: isolate;
+  background: #0b0a08;
+  border-block: 1px solid #4e4330;
+}
+#app[data-sigil-lv15="home"] .next-private-hero::after {
+  background: linear-gradient(90deg, #0b0a08ef, #0b0a085c 42%, transparent 70%);
+  pointer-events: none;
+}
+#app[data-sigil-lv15="home"] .next-hero-copy { max-width: 44%; bottom: 14px; }
+#app[data-sigil-lv15="home"] .next-hero-copy h1 { font-size: 23px; margin-block: 4px; }
+#app[data-sigil-lv15] .sigil-lv15-frame {
+  overflow: hidden;
+  border: 1px solid #4e4330;
+  border-radius: 14px;
+  background: #15140f;
+}
+@media (max-width: 520px) {
+  #app[data-sigil-lv15] .sigil-lv15-art { aspect-ratio: 4 / 5; }
+  #app[data-sigil-lv15="home"] .next-private-hero::after {
+    background: linear-gradient(0deg, #0b0a08, #0b0a086b 22%, transparent 44%);
+  }
+  #app[data-sigil-lv15="home"] .next-hero-copy { max-width: none; }
+}

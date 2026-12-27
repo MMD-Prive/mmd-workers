@@ -1,5 +1,6 @@
+import { readTransferAmount, readTransferTime, readBankReference } from "./slip-text-fields.mjs";
 import { createHash, timingSafeEqual } from "node:crypto";
-import { copyFile, mkdir } from "node:fs/promises";
+import { copyFile, mkdtemp } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -107,12 +108,8 @@ function firstMatch(text, expressions) {
 export function normalizeOcrText(text, confidence = 0) {
   const raw = clean(text).replace(/\r/g, "");
   const result = emptyResult();
-  result.amount_thb = (() => {
-    const value = firstMatch(raw, [/(?:จำนวนเงิน|ยอดเงิน|amount)\s*[:：]?\s*(?:THB|฿)?\s*([\d,]+(?:\.\d{1,2})?)/i, /(?:THB|฿)\s*([\d,]+(?:\.\d{1,2})?)/i]);
-    const amount = Number(value.replace(/,/g, ""));
-    return Number.isFinite(amount) && amount > 0 ? amount : null;
-  })();
-  result.payment_ref = firstMatch(raw, [/(?:เลขที่รายการ|รหัสรายการ|transaction\s*(?:id|ref(?:erence)?)|reference)\s*[:：#]?\s*([A-Z0-9-]{6,64})/i]);
+  result.amount_thb = readTransferAmount(raw);
+  result.payment_ref = readBankReference(raw);
   result.payer_name = firstMatch(raw, [/(?:จาก|ผู้โอน|ชื่อผู้โอน|sender|from)\s*[:：]?\s*([^\n]{2,80})/i]);
   result.sender_bank = firstMatch(raw, [/(?:ธนาคารผู้โอน|sender\s*bank|from\s*bank)\s*[:：]?\s*([^\n]{2,60})/i]);
   result.receiver_bank = firstMatch(raw, [/(?:ธนาคารผู้รับ|receiver\s*bank|to\s*bank)\s*[:：]?\s*([^\n]{2,60})/i]);
@@ -126,7 +123,7 @@ export function normalizeOcrText(text, confidence = 0) {
   result.account_bank = firstMatch(raw, [
     /(?:ธนาคาร|bank)\s*[:：]?\s*([^\n]{2,60})/i,
   ]);
-  result.paid_at = firstMatch(raw, [/(20\d{2}[-/]\d{1,2}[-/]\d{1,2}[ T]\d{1,2}:\d{2}(?::\d{2})?)/]);
+  result.paid_at = readTransferTime(raw);
   result.provider = /พร้อมเพย์|promptpay/i.test(raw) ? "promptpay" : "bank_transfer";
   const useful = [result.payment_ref, result.amount_thb, result.paid_at, result.payer_name, result.account_number, result.account_name].filter(Boolean).length;
   result.confidence_score = useful ? clamp((Number(confidence) / 100) * Math.min(1, 0.55 + useful * 0.12)) : 0;
@@ -137,21 +134,120 @@ function languageFile(language) {
   return require.resolve(`@tesseract.js-data/${language}/4.0.0/${language}.traineddata.gz`);
 }
 
+let languagePath;
 async function localLanguagePath() {
-  const target = join(tmpdir(), "mmd-slip-extractor-tessdata");
-  await mkdir(target, { recursive: true });
-  await Promise.all(["tha", "eng"].map((language) => copyFile(languageFile(language), join(target, `${language}.traineddata.gz`))));
-  return target;
+  // Never overwrite a language file while another OCR worker is reading it.
+  // Each process owns one fully initialized directory of bundled language data.
+  languagePath ??= (async () => {
+    const target = await mkdtemp(join(tmpdir(), "mmd-slip-extractor-tessdata-"));
+    await Promise.all(["tha", "eng"].map((language) => copyFile(languageFile(language), join(target, `${language}.traineddata.gz`))));
+    return target;
+  })().catch(error => { languagePath = null; throw error; });
+  return languagePath;
+}
+
+async function newOcrWorker(workerFactory = createWorker) {
+  const langPath = await localLanguagePath();
+  return workerFactory(["tha", "eng"], 1, { langPath, cacheMethod: "none", logger: () => {} });
 }
 
 export async function extractOcr(bytes, workerFactory = createWorker) {
-  const langPath = await localLanguagePath();
-  const worker = await workerFactory(["tha", "eng"], 1, { langPath, cacheMethod: "none", logger: () => {} });
+  const worker = await newOcrWorker(workerFactory);
   try {
-    const { data = {} } = await worker.recognize(bytes);
-    return normalizeOcrText(data.text, data.confidence);
+    return await readSlip(worker, bytes);
   } finally {
     await worker.terminate();
+  }
+}
+
+// The long-running container keeps one initialized OCR engine. Loading the
+// Thai and English models dominates a cold read on a small instance, so the
+// engine is prepared at startup and reused; reads run one at a time so two
+// slips never compete for the same CPU share. Only the engine is kept: no
+// image, text or extracted field outlives its own request.
+const DEFAULT_PAGE_MODE = "6";
+let warmWorker = null;
+let warmQueue = Promise.resolve();
+
+async function discardWarmWorker() {
+  const pending = warmWorker;
+  warmWorker = null;
+  if (!pending) return;
+  try { await (await pending).terminate(); } catch { /* already gone */ }
+}
+
+export function warmOcr(workerFactory = createWorker) {
+  warmWorker ??= newOcrWorker(workerFactory).catch((error) => { warmWorker = null; throw error; });
+  return warmWorker;
+}
+
+export function extractOcrWarm(bytes, workerFactory = createWorker) {
+  const run = warmQueue.then(async () => {
+    const worker = await warmOcr(workerFactory);
+    try {
+      // A previous slip may have left a retry page mode behind.
+      if (typeof worker.setParameters === "function") await worker.setParameters({ tessedit_pageseg_mode: DEFAULT_PAGE_MODE });
+      return await readSlip(worker, bytes);
+    } catch (error) {
+      await discardWarmWorker();
+      throw error;
+    }
+  });
+  warmQueue = run.catch(() => {});
+  return run;
+}
+
+export async function stopWarmOcr() {
+  await warmQueue;
+  await discardWarmWorker();
+}
+
+async function readSlip(worker, bytes) {
+  {
+    const { data = {} } = await worker.recognize(bytes);
+    const primary = normalizeOcrText(data.text, data.confidence);
+    if (typeof worker.setParameters !== "function") return primary;
+    if (primary.amount_thb == null) {
+      // Bank slips have separate text blocks. The default single-block mode can
+      // read the digits but misread the adjacent currency and discard the amount.
+      // Retry the entire original image with automatic page segmentation once.
+      try {
+        await worker.setParameters({ tessedit_pageseg_mode: "3" });
+        const { data: retry = {} } = await worker.recognize(bytes);
+        const alternate = normalizeOcrText(retry.text, retry.confidence);
+        if (alternate.amount_thb == null ||
+            (primary.payment_ref && alternate.payment_ref && primary.payment_ref !== alternate.payment_ref) ||
+            (primary.paid_at && alternate.paid_at && primary.paid_at !== alternate.paid_at)) return primary;
+        return { ...primary, amount_thb: alternate.amount_thb,
+          paid_at: primary.paid_at || alternate.paid_at,
+          payment_ref: primary.payment_ref || alternate.payment_ref,
+          confidence_score: Math.min(primary.confidence_score, alternate.confidence_score) };
+      } catch {
+        return primary;
+      }
+    }
+    if (primary.paid_at) return primary;
+    // A small, patterned slip may lose its footer date in full-page OCR. Retry
+    // the lower evidence area once, retaining the original reading on failure.
+    try {
+      const image = sharp(bytes, { failOn: "error", limitInputPixels: 25_000_000 });
+      const metadata = await image.metadata();
+      if (!metadata.width || !metadata.height) return primary;
+      const top = Math.floor(metadata.height * 2 / 3);
+      const footer = await image.extract({ left: 0, top, width: metadata.width, height: metadata.height - top })
+        .resize({ width: Math.min(1600, metadata.width * 3) }).grayscale().normalize().png().toBuffer();
+      await worker.setParameters({ tessedit_pageseg_mode: "6" });
+      const { data: retry = {} } = await worker.recognize(footer);
+      const alternate = normalizeOcrText(retry.text, retry.confidence);
+      // A crop can fill a missing timestamp only when its amount corroborates
+      // the full image. Conflicting fields remain unresolved for review.
+      if (alternate.amount_thb !== primary.amount_thb || !alternate.paid_at ||
+          (primary.payment_ref && alternate.payment_ref && primary.payment_ref !== alternate.payment_ref)) return primary;
+      return { ...primary, paid_at: alternate.paid_at,
+        confidence_score: Math.min(primary.confidence_score, alternate.confidence_score) };
+    } catch {
+      return primary;
+    }
   }
 }
 

@@ -1,0 +1,88 @@
+{
+  "Models": {
+    "rec55555555555555": {
+      "id": "rec55555555555555",
+      "fields": {
+        "status": "active",
+        "working_name": "QA · Standard",
+        "drive_folder_id": "qa-standard-folder",
+        "booking_visibility": "private",
+        "sales_layer": "private",
+        "access_folder": "standard",
+        "client_visibility_status": "approved",
+        "visibility_review_status": "approved",
+        "approved_client_visibility": "standard"
+      }
+    },
+    "rec66666666666666": {
+      "id": "rec66666666666666",
+      "fields": {
+        "status": "active",
+        "working_name": "QA · Premium",
+        "drive_folder_id": "qa-premium-folder",
+        "booking_visibility": "private",
+        "sales_layer": "private",
+        "access_folder": "premium",
+        "client_visibility_status": "approved",
+        "visibility_review_status": "approved",
+        "approved_client_visibility": "standard"
+      }
+    }
+  },
+  "tblrpQXhHnbTU9RhW": {
+    "recA55555555555555": {
+      "id": "recA55555555555555",
+      "fields": {
+        "Model": [
+          "rec55555555555555"
+        ],
+        "media_type": "private_gallery",
+        "media_visibility": "private_candidate",
+        "review_status": "approved",
+        "private_safe": true,
+        "media_id": "media_qa-standard",
+        "file_type": "image/png",
+        "file_size_bytes": 4205,
+        "r2_bucket": "mmd-curated-flush-fixture-staging",
+        "private_original_key": "private-model-media/rec55555555555555/media_qa-standard.png",
+        "MMD — Model Review Requests": [
+          "recR55555555555555"
+        ]
+      }
+    },
+    "recA66666666666666": {
+      "id": "recA66666666666666",
+      "fields": {
+        "Model": [
+          "rec66666666666666"
+        ],
+        "media_type": "private_gallery",
+        "media_visibility": "private_candidate",
+        "review_status": "approved",
+        "private_safe": true,
+        "media_id": "media_qa-premium",
+        "file_type": "image/png",
+        "file_size_bytes": 4210,
+        "r2_bucket": "mmd-curated-flush-fixture-staging",
+        "private_original_key": "private-model-media/rec66666666666666/media_qa-premium.png",
+        "MMD — Model Review Requests": [
+          "recR66666666666666"
+        ]
+      }
+    }
+  },
+  "MMD — Model Review Requests": {
+    "recR55555555555555": {
+      "id": "recR55555555555555",
+      "fields": {
+        "payload_json": "{\"schema\": \"mmd.new_model_production.v1\", \"source\": {\"root_id\": \"qa-standard-root\", \"category\": \"standard\", \"ancestry\": [\"qa-standard-root\", \"qa-standard-folder\"], \"visibility\": \"review\", \"file_id\": \"qa-standard-photo\", \"version\": \"1\"}, \"sha256\": \"628cc6cf747538f310b11d35ed24a8161e67a4553b6ae15faa85be6d29686359\", \"intake_id\": \"12d85e6802302d7f1ee7eff2056b2c67197a3f3dbb6b253e879285fbe6530ccc\"}"
+      }
+    },
+    "recR66666666666666": {
+      "id": "recR66666666666666",
+      "fields": {
+        "payload_json": "{\"schema\": \"mmd.new_model_production.v1\", \"source\": {\"root_id\": \"qa-premium-root\", \"category\": \"premium\", \"ancestry\": [\"qa-premium-root\", \"qa-premium-folder\"], \"visibility\": \"review\", \"file_id\": \"qa-premium-photo\", \"version\": \"1\"}, \"sha256\": \"dd776efafa9a03690d56ecccc9061fbd9b51966ea7cf75063f005ca4ba0ba665\", \"intake_id\": \"7c61c83863d76e51a4f0e161e82226c1691aebd5fbcc1b7557ad73bb6c36a515\"}"
+      }
+    }
+  }
+}

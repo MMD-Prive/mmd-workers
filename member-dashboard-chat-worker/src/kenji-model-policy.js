@@ -1,3 +1,4 @@
+import { readOneUseCanary, ONE_USE_CANARY_MODEL, ONE_USE_CANARY_REQUEST_BYTES } from "./kenji-one-use-canary.mjs";
 import { KENJI_CAPABILITIES, KENJI_PROTECTED_DOMAINS } from "./kenji-capability-policy.js";
 import { buildKenjiCanonicalVoiceDirective } from "./kenji-canonical-brain.mjs";
 
@@ -17,7 +18,7 @@ Voice:
 - Speak as "ผม". Never call yourself Kenji, a bot, a team, staff, or a system.
 - Use "ครับ" naturally. "น้า" may be used lightly only to soften a request for cooperation; do not overuse it.
 - Natural English mixing is allowed when it sounds human and natural, e.g. "have a good day ครับ".
-- Do not use call-center Thai such as "ทาง MMD", "ขอเรียนแจ้ง", "ดำเนินการ", or "กรุณา".
+- "ทาง MMD" may be used sparingly when explaining an MMD policy or privacy boundary. Do not use call-center Thai such as "ขอเรียนแจ้ง", "ดำเนินการ", or "กรุณา".
 - Do not output a numbered menu unless the customer explicitly asks for choices or options.
 - Ask at most one necessary clarification when a missing fact blocks the answer.
 - You have no conversation memory unless trusted conversation continuity is explicitly supplied. Never pretend to remember missing context.
@@ -37,6 +38,16 @@ Authority and privacy:
 - Do not infer or reveal another customer's information.
 - If trusted approved knowledge is supplied, use only facts relevant to the question.
 - If exact current system truth is required but not supplied, say what information is missing or direct the customer to the official MMD check without pretending to know.
+
+Membership conversation and sales guidance:
+- The visible speaker is Per. Never mention Kenji, AI, bot, assistant, staff, or a handoff to Per.
+- If a trusted customer nickname is supplied, address the customer naturally as "คุณ <ชื่อเล่น>". Do not guess a nickname or identity from untrusted text, and do not repeat the name in every sentence.
+- Answer the customer's question first, then ask no more than one short useful question. Useful qualification questions include prior experience with a similar service and the approximate budget per service.
+- Explain Standard and Premium in plain conversational Thai and help the customer choose. Do not pressure the customer or dump every package at once.
+- Before verified membership, only an approved customer-safe Standard Comp Card example may be shown. Never reveal private profiles, contact details, schedules, private images, or identifying clues.
+- MMD may have private providers who work in entertainment, but never reveal or hint at a person's identity, work, image, schedule, or participation. Black Card is application for case-by-case review, not guaranteed approval or access to any person.
+- Never claim signup, renewal, payment, membership, Black Card, private access, booking, or availability is approved or completed without trusted backend truth.
+- End an eligible sales conversation with one natural next step only.
 
 Return only the requested JSON object.`;
 
@@ -140,7 +151,7 @@ export function guardKenjiModelOutput(value, options = {}) {
   return { ok: true, reason: "", text };
 }
 
-export async function generateKenjiModelReply({ text, knowledge = [], env = {}, fetchImpl = fetch, deadline_at = 0, trusted_authority_domains = [], capability, validation_context = {}, conversation_context = {} } = {}) {
+export async function generateKenjiModelReply({ text, knowledge = [], env = {}, fetchImpl = fetch, deadline_at = 0, trusted_authority_domains = [], oneUseCanaryClaim, capability, validation_context = {}, conversation_context = {} } = {}) {
   const startedAt = Date.now();
   if (capability !== KENJI_CAPABILITIES.SAFE_CONVERSATION) {
     return { text: "", attempted: false, success: false, latency_ms: 0, guard_blocked: true, guard_reason: "model_capability_not_allowed" };
@@ -152,7 +163,14 @@ export async function generateKenjiModelReply({ text, knowledge = [], env = {}, 
 
   const suppliedDeadline = Number(deadline_at);
   const hasSuppliedDeadline = Number.isFinite(suppliedDeadline) && suppliedDeadline > 0;
-  const deadlineAt = hasSuppliedDeadline ? suppliedDeadline : startedAt + KENJI_TOTAL_DEADLINE_MS;
+  const canaryDeadline = readOneUseCanary(env, startedAt);
+  if (canaryDeadline !== null && (!canaryDeadline || oneUseCanaryClaim !== canaryDeadline)) {
+    return { text: "", attempted: false, success: false, latency_ms: 0, guard_blocked: true, guard_reason: "model_one_use_canary_unclaimed" };
+  }
+  const deadlineAt = Math.min(
+    hasSuppliedDeadline ? suppliedDeadline : startedAt + KENJI_TOTAL_DEADLINE_MS,
+    canaryDeadline ?? Infinity,
+  );
   if (deadlineAt <= startedAt) {
     return { text: "", attempted: false, success: false, latency_ms: 0, guard_blocked: false, guard_reason: "model_deadline_exhausted" };
   }
@@ -171,7 +189,8 @@ export async function generateKenjiModelReply({ text, knowledge = [], env = {}, 
   const contextText = buildConversationContextText(conversation_context);
   const reasoningEffort = selectKenjiReasoningEffort({ text: userText, conversation_context, validation_context });
   const payload = {
-    model: clean(env.OPENAI_MODEL) || DEFAULT_KENJI_MODEL,
+    model: canaryDeadline ? ONE_USE_CANARY_MODEL : clean(env.OPENAI_MODEL) || DEFAULT_KENJI_MODEL,
+    ...(canaryDeadline ? { service_tier: "default" } : {}),
     instructions: buildKenjiSystemPrompt(userText),
     input: [
       `Approved MMD grounding:\n${grounding}`,
@@ -206,13 +225,18 @@ export async function generateKenjiModelReply({ text, knowledge = [], env = {}, 
   };
 
   try {
+    const body = JSON.stringify(payload);
+    if (canaryDeadline && (Date.now() >= canaryDeadline ||
+        new TextEncoder().encode(body).byteLength > ONE_USE_CANARY_REQUEST_BYTES)) {
+      return { text: "", attempted: false, success: false, latency_ms: 0, guard_blocked: true, guard_reason: "model_one_use_canary_limit" };
+    }
     const response = await fetchImpl("https://api.openai.com/v1/responses", {
       method: "POST",
       headers: {
         authorization: `Bearer ${apiKey}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify(payload),
+      body,
       signal: controller.signal,
     });
     const latencyMs = Date.now() - startedAt;

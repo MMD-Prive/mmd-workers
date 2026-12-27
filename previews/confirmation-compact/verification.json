@@ -1,0 +1,690 @@
+{
+  "code": "3262c566e792e36fc0c517eed929744e5c93b5c8",
+  "base": "377806d730fd229ce30d806906671cfba9a764c4",
+  "source": "Local Chrome, saved Draft skin, current PR runtimes, intercepted requests with synthetic data. External fonts and some legacy assets unavailable. No hosted changes.",
+  "tests": [
+    "✔ Member keeps the original pricing and consent controls, even after a second load",
+    "✔ Payment keeps the reason and balance visible, including after a language change",
+    "✔ Model keeps the map with job details and updates payout labels on runtime changes",
+    "✔ Unrelated pages stay untouched",
+    "✔ Model keeps each runtime net visible next to its rate and adjustment",
+    "✔ only a server-provided work lane selects Private artwork",
+    "✔ deposit click ACKs the current revision and navigates to checkout",
+    "✔ ACK failure prevents navigation",
+    "✔ already acknowledged can navigate without another ACK or duplicate listener",
+    "✔ balance retains the checkout target and omits unsupported language",
+    "✔ final retains the checkout target and omits unsupported language",
+    "✔ focus refresh swaps deposit for status when proof arrives",
+    "✔ verified exposes no payment or status target",
+    "✔ cancelled exposes no payment or status target",
+    "✔ expired exposes no payment or status target",
+    "✔ refunded exposes no payment or status target",
+    "✔ wrong role exposes no payment or status target",
+    "✔ pending revision exposes no payment or status target",
+    "✔ missing token exposes no payment or status target",
+    "✔ duplicate token exposes no payment or status target",
+    "✔ Curated 0-baht deposit confirms the job while the closing balance is deferred",
+    "✔ Curated 900-baht deposit confirms the job while the closing balance is deferred",
+    "✔ Member keeps a zero discount visible without a stale promo label or reason",
+    "✔ Member preserves percentage, reason and before price and never treats missing data as zero",
+    "✔ model-confirmation theme injects the original CSS unchanged",
+    "✔ payment-confirmation theme injects the original CSS unchanged",
+    "✔ runtime files match the reviewed script checksums",
+    "✔ theme scripts make no network calls",
+    "✔ Private deposit shows the same server balance as Member without Curated terms",
+    "✔ Public terms and pending collection retain their existing priority",
+    "✔ Missing or invalid balances and other payment stages do not produce a remaining row",
+    "✔ No discount appears in the visible summary in all three languages, including added travel",
+    "✔ Payment accepts pricing without billing, preserving positive discounts and unknown data"
+  ],
+  "cases": [
+    {
+      "scenario": "standard",
+      "lane": "private",
+      "page": "member",
+      "viewportWidth": 1440,
+      "cardLeftAndWidth": [
+        690.03125,
+        549.96875
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "balanceTHB": 7000,
+      "screenshot": "screenshots/no-discount-private-member-desktop.png",
+      "sha256": "4f3b30f49f350d46c54b855122fe3528a9f41ccb5fd1b8e67ff77e3084ea2187"
+    },
+    {
+      "scenario": "standard",
+      "lane": "private",
+      "page": "member",
+      "viewportWidth": 393,
+      "cardLeftAndWidth": [
+        16,
+        361
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "balanceTHB": 7000
+    },
+    {
+      "scenario": "standard",
+      "lane": "private",
+      "page": "member",
+      "viewportWidth": 390,
+      "cardLeftAndWidth": [
+        16,
+        358
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "balanceTHB": 7000,
+      "screenshot": "screenshots/no-discount-private-member-mobile.png",
+      "sha256": "298c04729949e7aec8c7ca0dd582f73ac68e364950d1a9895c08d0857bb19a71"
+    },
+    {
+      "scenario": "standard",
+      "lane": "private",
+      "page": "model",
+      "viewportWidth": 1440,
+      "cardLeftAndWidth": [
+        200,
+        549.859375
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "itemNets": [
+        "3,500 THB",
+        "2,500 THB"
+      ],
+      "screenshot": "screenshots/no-discount-private-model-desktop.png",
+      "sha256": "4b29b75c2fccf2db754046adb93458b235f2f826f645abb0ad043a5dc72e298c"
+    },
+    {
+      "scenario": "standard",
+      "lane": "private",
+      "page": "model",
+      "viewportWidth": 393,
+      "cardLeftAndWidth": [
+        16,
+        361
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "itemNets": [
+        "3,500 THB",
+        "2,500 THB"
+      ]
+    },
+    {
+      "scenario": "standard",
+      "lane": "private",
+      "page": "model",
+      "viewportWidth": 390,
+      "cardLeftAndWidth": [
+        16,
+        358
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "itemNets": [
+        "3,500 THB",
+        "2,500 THB"
+      ],
+      "screenshot": "screenshots/no-discount-private-model-mobile.png",
+      "sha256": "12f165770b292ee109c0cda6d96394812e9d93545e8ff78e3ec37fb59e9e34c6"
+    },
+    {
+      "scenario": "standard",
+      "lane": "private",
+      "page": "payment",
+      "viewportWidth": 1440,
+      "cardLeftAndWidth": [
+        200,
+        544.5
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "balanceTHB": 7000,
+      "noDiscountLocales": [
+        "th",
+        "en",
+        "zh"
+      ],
+      "screenshot": "screenshots/no-discount-private-payment-desktop.png",
+      "sha256": "371b1d83856ae246d1189e4078f4fe9fe51f52dfe2cd4eb29776c811295109c9"
+    },
+    {
+      "scenario": "standard",
+      "lane": "private",
+      "page": "payment",
+      "viewportWidth": 393,
+      "cardLeftAndWidth": [
+        16,
+        361
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "balanceTHB": 7000,
+      "noDiscountLocales": [
+        "th",
+        "en",
+        "zh"
+      ]
+    },
+    {
+      "scenario": "standard",
+      "lane": "private",
+      "page": "payment",
+      "viewportWidth": 390,
+      "cardLeftAndWidth": [
+        16,
+        358
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "balanceTHB": 7000,
+      "noDiscountLocales": [
+        "th",
+        "en",
+        "zh"
+      ],
+      "screenshot": "screenshots/no-discount-private-payment-mobile.png",
+      "sha256": "4db13e29fb89ea822f5208323e72c45aa39c7763c582bf589f701520da309fa3"
+    },
+    {
+      "scenario": "standard",
+      "lane": "public",
+      "page": "member",
+      "viewportWidth": 1440,
+      "cardLeftAndWidth": [
+        690.03125,
+        549.96875
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "balanceTHB": 8000,
+      "screenshot": "screenshots/no-discount-public-member-desktop.png",
+      "sha256": "9e7e6232d7c67127d9c645f931776b85e1c0e3f9333d9316434d9b2ddc186726"
+    },
+    {
+      "scenario": "standard",
+      "lane": "public",
+      "page": "member",
+      "viewportWidth": 393,
+      "cardLeftAndWidth": [
+        16,
+        361
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "balanceTHB": 8000
+    },
+    {
+      "scenario": "standard",
+      "lane": "public",
+      "page": "member",
+      "viewportWidth": 390,
+      "cardLeftAndWidth": [
+        16,
+        358
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "balanceTHB": 8000,
+      "screenshot": "screenshots/no-discount-public-member-mobile.png",
+      "sha256": "0634623db4ccdb75cf46494a82c24fe08d42dd2d8398e2ff2f813eb7dc6704df"
+    },
+    {
+      "scenario": "standard",
+      "lane": "public",
+      "page": "model",
+      "viewportWidth": 1440,
+      "cardLeftAndWidth": [
+        200,
+        549.859375
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "itemNets": [
+        "3,500 THB",
+        "2,500 THB"
+      ],
+      "screenshot": "screenshots/no-discount-public-model-desktop.png",
+      "sha256": "03de02d8ebea6313828c1a1295b8fea35f4ecbcc339c0ed9930efde554ce1575"
+    },
+    {
+      "scenario": "standard",
+      "lane": "public",
+      "page": "model",
+      "viewportWidth": 393,
+      "cardLeftAndWidth": [
+        16,
+        361
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "itemNets": [
+        "3,500 THB",
+        "2,500 THB"
+      ]
+    },
+    {
+      "scenario": "standard",
+      "lane": "public",
+      "page": "model",
+      "viewportWidth": 390,
+      "cardLeftAndWidth": [
+        16,
+        358
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "itemNets": [
+        "3,500 THB",
+        "2,500 THB"
+      ],
+      "screenshot": "screenshots/no-discount-public-model-mobile.png",
+      "sha256": "40aeca38819507be6995b706bb514ed18bfce2e28224cef58103a160c7e781fb"
+    },
+    {
+      "scenario": "standard",
+      "lane": "public",
+      "page": "payment",
+      "viewportWidth": 1440,
+      "cardLeftAndWidth": [
+        200,
+        544.5
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "balanceTHB": 8000,
+      "noDiscountLocales": [
+        "th",
+        "en",
+        "zh"
+      ],
+      "screenshot": "screenshots/no-discount-public-payment-desktop.png",
+      "sha256": "e2e38d9da013ed0455f5b5334cca00b37a469f02e426e86ebacf693199f4fc89"
+    },
+    {
+      "scenario": "standard",
+      "lane": "public",
+      "page": "payment",
+      "viewportWidth": 393,
+      "cardLeftAndWidth": [
+        16,
+        361
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "balanceTHB": 8000,
+      "noDiscountLocales": [
+        "th",
+        "en",
+        "zh"
+      ]
+    },
+    {
+      "scenario": "standard",
+      "lane": "public",
+      "page": "payment",
+      "viewportWidth": 390,
+      "cardLeftAndWidth": [
+        16,
+        358
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "balanceTHB": 8000,
+      "noDiscountLocales": [
+        "th",
+        "en",
+        "zh"
+      ],
+      "screenshot": "screenshots/no-discount-public-payment-mobile.png",
+      "sha256": "78afa8d02dc671902a1d56c867b79257a3c5ff9c44fcddaf0dc32691b9e4f1c4"
+    },
+    {
+      "scenario": "discount",
+      "lane": "private",
+      "page": "member",
+      "viewportWidth": 1440,
+      "cardLeftAndWidth": [
+        690.03125,
+        549.96875
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "balanceTHB": 5000,
+      "screenshot": "screenshots/private-member-desktop.png",
+      "sha256": "404b4fd11eff68876fc82173b99c2e629a46c58c854daeb4142c210d100d1063"
+    },
+    {
+      "scenario": "discount",
+      "lane": "private",
+      "page": "member",
+      "viewportWidth": 393,
+      "cardLeftAndWidth": [
+        16,
+        361
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "balanceTHB": 5000
+    },
+    {
+      "scenario": "discount",
+      "lane": "private",
+      "page": "member",
+      "viewportWidth": 390,
+      "cardLeftAndWidth": [
+        16,
+        358
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "balanceTHB": 5000,
+      "screenshot": "screenshots/private-member-mobile.png",
+      "sha256": "f0bb080dbb26eed51dbc19bfebdc7cf7c7996a4de9b6147ff55928acd33d9ec2"
+    },
+    {
+      "scenario": "discount",
+      "lane": "private",
+      "page": "model",
+      "viewportWidth": 1440,
+      "cardLeftAndWidth": [
+        200,
+        549.859375
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "itemNets": [
+        "5,500 THB"
+      ],
+      "screenshot": "screenshots/private-model-desktop.png",
+      "sha256": "03b4255b32898196b811c3bbf45bc01c4ae84d5fd32da67e1b9c6bec107b1525"
+    },
+    {
+      "scenario": "discount",
+      "lane": "private",
+      "page": "model",
+      "viewportWidth": 393,
+      "cardLeftAndWidth": [
+        16,
+        361
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "itemNets": [
+        "5,500 THB"
+      ]
+    },
+    {
+      "scenario": "discount",
+      "lane": "private",
+      "page": "model",
+      "viewportWidth": 390,
+      "cardLeftAndWidth": [
+        16,
+        358
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "itemNets": [
+        "5,500 THB"
+      ],
+      "screenshot": "screenshots/private-model-mobile.png",
+      "sha256": "5d1a645c6acfea8fd1544b927f0b18ce52bb4012ead83776b84ed5a8eadccda0"
+    },
+    {
+      "scenario": "discount",
+      "lane": "private",
+      "page": "payment",
+      "viewportWidth": 1440,
+      "cardLeftAndWidth": [
+        200,
+        544.5
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "balanceTHB": 5000,
+      "screenshot": "screenshots/private-payment-desktop.png",
+      "sha256": "9616448d8956a549b8a099899323e67a7b8fe11dddc6897e1d85bbae7cde9d26"
+    },
+    {
+      "scenario": "discount",
+      "lane": "private",
+      "page": "payment",
+      "viewportWidth": 393,
+      "cardLeftAndWidth": [
+        16,
+        361
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "balanceTHB": 5000
+    },
+    {
+      "scenario": "discount",
+      "lane": "private",
+      "page": "payment",
+      "viewportWidth": 390,
+      "cardLeftAndWidth": [
+        16,
+        358
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "balanceTHB": 5000,
+      "screenshot": "screenshots/private-payment-mobile.png",
+      "sha256": "1b7bd38e83eb75b26b4c3f4fc7260105056e7c23e700f2f7a6f71f3e052f4e50"
+    },
+    {
+      "scenario": "discount",
+      "lane": "public",
+      "page": "member",
+      "viewportWidth": 1440,
+      "cardLeftAndWidth": [
+        690.03125,
+        549.96875
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "balanceTHB": 6000,
+      "screenshot": "screenshots/public-member-desktop.png",
+      "sha256": "b6c432bea8333058569b27cefe471577e6e2b2ca782da05f7a19b4f3bde3fd62"
+    },
+    {
+      "scenario": "discount",
+      "lane": "public",
+      "page": "member",
+      "viewportWidth": 393,
+      "cardLeftAndWidth": [
+        16,
+        361
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "balanceTHB": 6000
+    },
+    {
+      "scenario": "discount",
+      "lane": "public",
+      "page": "member",
+      "viewportWidth": 390,
+      "cardLeftAndWidth": [
+        16,
+        358
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "balanceTHB": 6000,
+      "screenshot": "screenshots/public-member-mobile.png",
+      "sha256": "9d1a3b1fec1ea70b1b7e4d1b317def6677ec77417a87689b4d85f1d2c0ff7dcf"
+    },
+    {
+      "scenario": "discount",
+      "lane": "public",
+      "page": "model",
+      "viewportWidth": 1440,
+      "cardLeftAndWidth": [
+        200,
+        549.859375
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "itemNets": [
+        "5,500 THB"
+      ],
+      "screenshot": "screenshots/public-model-desktop.png",
+      "sha256": "113e66e0a8c925d8c21555e7a6651fc0ba6f9ed897a4ebf8c267a57a4103e44d"
+    },
+    {
+      "scenario": "discount",
+      "lane": "public",
+      "page": "model",
+      "viewportWidth": 393,
+      "cardLeftAndWidth": [
+        16,
+        361
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "itemNets": [
+        "5,500 THB"
+      ]
+    },
+    {
+      "scenario": "discount",
+      "lane": "public",
+      "page": "model",
+      "viewportWidth": 390,
+      "cardLeftAndWidth": [
+        16,
+        358
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "itemNets": [
+        "5,500 THB"
+      ],
+      "screenshot": "screenshots/public-model-mobile.png",
+      "sha256": "87b4fe7d26a2fd9ebf6e3dfe17b8e724995dade05a8c28f7e1a1106ed51dccce"
+    },
+    {
+      "scenario": "discount",
+      "lane": "public",
+      "page": "payment",
+      "viewportWidth": 1440,
+      "cardLeftAndWidth": [
+        200,
+        544.5
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "balanceTHB": 6000,
+      "screenshot": "screenshots/public-payment-desktop.png",
+      "sha256": "c9f78276d07654f7e7094e753d729f33cfc95d7614ac8d1ce44765aba9ef9150"
+    },
+    {
+      "scenario": "discount",
+      "lane": "public",
+      "page": "payment",
+      "viewportWidth": 393,
+      "cardLeftAndWidth": [
+        16,
+        361
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "balanceTHB": 6000
+    },
+    {
+      "scenario": "discount",
+      "lane": "public",
+      "page": "payment",
+      "viewportWidth": 390,
+      "cardLeftAndWidth": [
+        16,
+        358
+      ],
+      "foldsPassed": 2,
+      "runtimeCount": 1,
+      "compactCount": 1,
+      "pageErrors": 0,
+      "balanceTHB": 6000,
+      "screenshot": "screenshots/public-payment-mobile.png",
+      "sha256": "906feb67c6ef8feb10b118a97060261fee620791d44172a3ec30a843bce58281"
+    }
+  ]
+}

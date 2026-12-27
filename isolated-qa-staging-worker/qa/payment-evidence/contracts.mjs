@@ -1,0 +1,97 @@
+// Tests use only an in-memory store and synthetic account/session/receipt values.
+export async function runEvidenceContracts(api,admin){
+ const {CHECKS,recordPaymentEvidence,readPaymentEvidence,withPaymentEvidence,paymentEvidenceCheck,recordJobTrialEvidence,recordBlackCardEvidence}=api;
+ const origin="https://mmd-isolated-qa-staging.malemodel-bkk.workers.dev";
+ const data=new Map();
+ const env={QA_ENABLED:"true",QA_PAYMENT_EVIDENCE_ENABLED:"true",QA_LIFF_ID:"2012247942-w3oDpgpB",QA_LINE_CHANNEL_ID:"2012247942",QA_LINE_SUBJECT:"synthetic-primary",QA_PAYMENT_EVIDENCE_VERSION:{id:"599e4ae3-0a01-4b65-a037-1761e07b34ea"},QA_STORAGE:{
+   async put(key,value,opts){if(opts?.onlyIf?.etagDoesNotMatch!=="*")throw Error("must append");if(data.has(key))return null;data.set(key,value);return {key};},
+   async list({prefix,limit}){return {objects:[...data.keys()].filter(k=>k.startsWith(prefix)).sort().slice(0,limit).map(key=>({key,size:new TextEncoder().encode(data.get(key)).length}))};},
+   async get(key){return data.has(key)?{json:async()=>JSON.parse(data.get(key))}:null;}
+ }};
+ const results=[];
+ const check=(label,ok)=>{if(!ok)throw Error("FAIL "+label);results.push(label);};
+ const auth=async req=>req.headers.get("cookie")?.includes("__Host-mmd-qa=")?{subject:"synthetic-primary",accountKey:"never-store-account-key"}:null;
+ let reply,tick=Date.now();
+ const app=withPaymentEvidence({async fetch(){return reply;},async scheduled(){return "original";}},auth,{clock:()=>++tick});
+ const run=async(path,response,method="GET",headers={},over={})=>{
+  reply=response;
+  const req=new Request(path.startsWith("https://")?path:origin+path,{method,headers});
+  const tasks=[];
+  const out=await app.fetch(req,{...env,...over},{waitUntil(p){tasks.push(p);}});
+  check("response unchanged "+results.length,out===response);
+  await Promise.all(tasks);
+  return out;
+ };
+ const snapshot=()=>readPaymentEvidence(env);
+ const event=async id=>(await snapshot()).rows.find(x=>x.id===id).result;
+ const session="__Host-mmd-qa=11111111-1111-4111-8111-111111111111";
+ const signed={Cookie:session,Origin:origin};
+ const ref="QA-00000000-0000-4000-8000-000000000001";
+ const otherRef="QA-00000000-0000-4000-8000-000000000002";
+ check("20 known checkpoints, not invented 22-page manifest",CHECKS.length===20&&(await snapshot()).inventoryVerified===false);
+ check("empty evidence is pending", (await snapshot()).rows.every(x=>x.result===null));
+ check("production not observed",paymentEvidenceCheck(new Request("https://mmdbkk.com/member/liff?intent=signup&view=signup"))===null);
+ check("nested callback recognized",paymentEvidenceCheck(new Request(origin+"/member/liff?liff.state="+encodeURIComponent("/?intent=signup&view=signup&world=private")))==="signup-entry");
+ check("ambiguous intent ignored",paymentEvidenceCheck(new Request(origin+"/member/liff?intent=signup&intent=renew"))===null);
+ check("prototype key ignored",paymentEvidenceCheck(new Request(origin+"/member/liff?intent=constructor"))===null);
+ check("arbitrary path ignored",paymentEvidenceCheck(new Request(origin+"/qa/other"))===null);
+ check("unknown caller-supplied check denied",!await recordPaymentEvidence(env,{check:"invented",outcome:"pass",reason:"quote_ready"}));
+ await run("/member/liff?intent=signup&view=signup",new Response("<html>page</html>",{headers:{"content-type":"text/html"}}));
+ check("HTTP 200 page is observed, not pass",(await event("signup-entry")).outcome==="observed");
+ await run("/member/api/liff/start",Response.json({ok:true,private:"DO_NOT_STORE"},{headers:{"set-cookie":session+"; Path=/; HttpOnly; Secure"}}),"POST");
+ const login=await event("line-login");
+ check("verified login follows existing session read",login.login==="verified"&&login.account==="primary"&&login.outcome==="pass");
+ await run("/qa/sigil-member/session",new Response(null,{status:204,headers:{"set-cookie":"__Host-sigil_qa_liff=DO_NOT_STORE_SIGIL; Path=/; HttpOnly; Secure"}}),"POST");
+ check("separate SĪGIL verified session",(await event("sigil-login")).login==="verified");
+ const standard={package_code:"standard",amount_thb:1199,total_years:1,bonus_days:0,ref:null,review_required:false};
+ const premium={package_code:"premium",amount_thb:2999,total_years:2,bonus_days:0,ref:otherRef,review_required:false};
+ const quote=(s,p)=>Response.json({ok:true,simulation:true,production_write:false,plans:[s,p],id_token:"DO_NOT_STORE_TOKEN",client_name:"DO_NOT_STORE_NAME"});
+ await run("/qa/kenji-membership/signup/quote",quote({...standard,review_required:true},premium),"POST",signed);
+ const blocked=await event("signup-quote");
+ check("legacy receipt review is blocked even HTTP 200",blocked.outcome==="blocked"&&blocked.reason==="stale_receipt");
+ const start=()=>Response.json({ok:true,simulation:true,production_write:false,receipt:{...standard,ref},checkout_url:"https://example.invalid/?t=DO_NOT_STORE_SIGNED"});
+ await run("/qa/kenji-membership/signup/start",start(),"POST",signed);
+ await run("/qa/kenji-membership/signup/start",start(),"POST",signed);
+ const receipts=(await snapshot()).recentSignup;
+ check("retry observations persist separately",receipts.length===2&&receipts.every(r=>r.outcome==="pass"));
+ check("reference masked and comparable",receipts[0].refs[0]===receipts[1].refs[0]&&/^QA#[a-f0-9]{16}$/.test(receipts[0].refs[0]));
+ await run("/qa/renewal/current",Response.json({ok:false,step:"membership"},{status:503}),"POST",signed);
+ check("renewal upstream failure preserved",(await event("renewal-read")).outcome==="fail");
+ await run("/qa/renewal/current",Response.json({ok:true,state:"not_linked"}),"POST",signed);
+ check("unlinked renewal blocked",(await event("renewal-read")).reason==="not_linked");
+ await run("/qa/renewal/current",Response.json({ok:true,simulation:true,tier:"Premium",expiresAt:"2027-01-01",example:2500}),"POST",signed);
+ check("verified quote pass only on renewal contract",(await event("renewal-read")).reason==="renewal_ready");
+ const trial={slip:{job:"QA-C",ref:"QA-C-deposit",simulationOnly:true},row:{state:"review"}};
+ await recordJobTrialEvidence(env,trial,()=>++tick);
+ check("received simulated slip not confirmed",(await event("job-deposit")).outcome==="observed");
+ await recordJobTrialEvidence(env,{...trial,row:{state:"confirmed"}},()=>++tick);
+ check("validated confirmed synthetic receipt",(await event("job-deposit")).reason==="qa_job_confirmed");
+ check("non-QA job rejected",!await recordJobTrialEvidence(env,{slip:{job:"customer",ref:"real",simulationOnly:false}}));
+ await recordBlackCardEvidence(env,{active:false,ref:otherRef},false,()=>++tick);
+ check("Black Card pending distinct from paid",(await event("blackcard-status")).outcome==="blocked");
+ await recordBlackCardEvidence(env,{active:true,ref:otherRef},true,()=>++tick);
+ check("Companion saved is separate",(await event("blackcard-choice")).reason==="companion_saved");
+ const count=data.size;
+ await run("/qa/kenji-membership/signup/start",start(),"POST",signed,{QA_PAYMENT_EVIDENCE_ENABLED:"false"});
+ check("disabled capture cannot write",data.size===count);
+ await run("https://mmdbkk.com/member/liff?intent=signup",new Response("production"));
+ check("production request cannot write",data.size===count);
+ check("scheduled handler preserved",await app.scheduled()==="original");
+ const raw=[...data.values()].join("\n");
+ check("no raw references, token, signed URL, cookie, subject or account key",![ref,otherRef,"DO_NOT_STORE","11111111-1111-4111-8111-111111111111","synthetic-primary","never-store-account-key"].some(x=>raw.includes(x)));
+ check("explicit version metadata retained",login.workerVersion===env.QA_PAYMENT_EVIDENCE_VERSION.id);
+ const endpoint="https://mmdbkk.com/v1/admin/kenji/qa/line-oa?view=payment-evidence";
+ const bound={KENJI_PAYMENT_QA_EVIDENCE:{read:snapshot}};
+ check("owner endpoint denies anonymous",(await admin(new Request(endpoint),null,bound)).status===401);
+ check("owner endpoint denies staff",(await admin(new Request(endpoint),{id:"staff",role:"staff"},bound)).status===403);
+ check("owner endpoint denies writes",(await admin(new Request(endpoint,{method:"POST"}),{id:"owner",role:"owner"},bound)).status===405);
+ check("owner endpoint missing binding fails closed",(await admin(new Request(endpoint),{id:"owner",role:"owner"},{})).status===503);
+ check("owner endpoint denies other origins",(await admin(new Request(endpoint,{headers:{Origin:"https://external.invalid"}}),{id:"owner",role:"owner"},bound)).status===400);
+ const read=await admin(new Request(endpoint),{id:"owner",role:"owner"},bound);
+ const body=await read.json();
+ check("owner can read evidence only",read.status===200&&body.ok&&body.targetPages===22&&body.inventoryVerified===false&&body.paymentAuthority===false&&body.checkpointCount===20);
+ check("owner history retains same masked ref",body.recentSignup.length===2&&body.recentSignup[0].refs[0]===body.recentSignup[1].refs[0]);
+ const polluted={...body,source:"server_observation",rows:[]};
+ check("incomplete RPC response fails closed",(await admin(new Request(endpoint),{id:"owner",role:"owner"},{KENJI_PAYMENT_QA_EVIDENCE:{read:async()=>polluted}})).status===503);
+ return {passed:results.length,checks:results};
+}

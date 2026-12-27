@@ -1,0 +1,23 @@
+{
+  "worker": "mmd-isolated-qa-staging",
+  "version": "3da3435f-81b4-4188-a8c7-2f2f932fd2ad",
+  "scope": "local-only",
+  "lock": "SEND_LOCKED",
+  "model_enabled": false,
+  "release_ready": false,
+  "baseline": "f4688ef00590c9a3d8a5571e4cf1ea993bdfa9278463ac626cb9e9bb0cdbf652",
+  "reversed": "f4688ef00590c9a3d8a5571e4cf1ea993bdfa9278463ac626cb9e9bb0cdbf652",
+  "inherited": {
+    "kenji-cta-qa.mjs": "9959b46d53f6aff01fe229c854fae09e19ed59bb068f2cf271816a59c1dfb597",
+    "enrollment-access.mjs": "a055aaaa30391a22f5a560c0aefb1e0f76e4b7cb5dd791c5e1e364761a31474f",
+    "private-handoff/customer-identity.mjs": "bf450d5bf67855813ad1d44fd589d148a0782edb88df2ab93332b6dcd11e1365"
+  },
+  "marker": "  async fetch(r,e,c){const uRecent=new URL(r.url);",
+  "inset": "if (uRecent.pathname===\"/qa/kenji/membership\" || uRecent.pathname===\"/v1/admin/kenji/control/messages/membership/review\") {\n  const {handleOwnerEvidence}=await import(\"./staging-bridge.mjs\");\n  return handleOwnerEvidence(r,e);\n}",
+  "sha256": {
+    "entry3250.mjs": "082efdab32aa2fc358a64d60e7f6a6c8231d4f2bb92b869b147c05d49ed0e72d",
+    "staging-bridge.mjs": "77c7fa5f89f49c2c449e5bdf7ea128e625666cecf691ddda081a25dad44596bd",
+    "owner-qa-3532.mjs": "df2654ae861dc432906e8efab3864b40d733e637c699359ea65fc3b851233667",
+    "qa-reader-3532.mjs": "1fa90b20be99bd98a0117412a0186820a5de0158df7871040fefcb4fd786de02"
+  }
+}

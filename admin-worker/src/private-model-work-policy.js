@@ -1,5 +1,8 @@
+import { normalizePrivateWork, derivePrivateServiceLevel, privateWorkCapabilities, privateWorkAllowed } from "../../shared/private-model-work-capabilities.mjs";
+export { normalizePrivateWork, derivePrivateServiceLevel, privateWorkCapabilities, privateWorkAllowed } from "../../shared/private-model-work-capabilities.mjs";
 import {
   inferDrivePrivateServiceLevel,
+  resolveApprovedDrivePrivateWork,
   listUnifiedModelLineCandidates,
   materializeApprovedDriveModel,
 } from "./unified-model-drive-link.js";
@@ -11,63 +14,25 @@ const AIRTABLE_PAGE_PAUSE_MS = 210;
 
 export const PRIVATE_MODEL_WORK_POLICY_VERSION = "private-model-work-policy-v1";
 
-export function normalizePrivateWork(value) {
-  const v = normalizeToken(value);
-  if (v === "vip" || v.includes("vip")) return "vip";
-  if (v === "pn" || v === "np" || /(^|\s)(?:pn|np)($|\s)/.test(v)) return "pn";
-  return "";
-}
-
-export function derivePrivateServiceLevel(fields = {}, { allowPathFallback = false } = {}) {
-  const canonicalRaw = first(fields, ["private_service_level", "Private Service Level"]);
-  const canonical = normalizeToken(canonicalRaw);
-  if (canonical) {
-    if (canonical === "none") return { level: "none", source: "private_service_level" };
-    if (canonical.includes("vip")) return { level: "vip", source: "private_service_level" };
-    if (canonical === "pn" || canonical.startsWith("pn ")) return { level: "pn", source: "private_service_level" };
-  }
-
-  const formatRaw = first(fields, ["private_work_format", "Private Work Format", "work_format", "Work Format"]);
-  const format = normalizeToken(formatRaw);
-  if (format) {
-    if (format.includes("vip")) return { level: "vip", source: "private_work_format" };
-    if (format === "pn" || format.startsWith("pn ")) return { level: "pn", source: "private_work_format" };
-  }
-
-  const pnAbility = normalizeToken(first(fields, ["pn_ability", "PN Ability", "pn_compatible", "PN Compatible", "can_pn"]));
-  if (["yes", "true", "1", "approved", "allowed"].includes(pnAbility)) {
-    return { level: "pn", source: "pn_ability" };
-  }
-
-  if (allowPathFallback) {
-    const path = normalizeToken(first(fields, ["source_folder", "folder_path", "drive_path", "legacy_folder", "folder_scope_key"]));
-    if (path) {
-      if (path.includes("exclusive vip") || path.includes("vip models") || path.includes(" vip ") || path.startsWith("vip ")) {
-        return { level: "vip", source: "source_folder_migration_fallback" };
-      }
-      if (path.includes("exclusive pn") || path.includes("pn models") || path.includes(" pn ") || path.startsWith("pn ")) {
-        return { level: "pn", source: "source_folder_migration_fallback" };
-      }
-    }
-  }
-
-  return { level: "", source: "unclassified" };
-}
-
-export function privateWorkCapabilities(level) {
-  const v = normalizePrivateWork(level);
-  if (v === "vip") return ["vip", "pn"];
-  if (v === "pn") return ["pn"];
-  return [];
-}
-
-export function privateWorkAllowed(level, requestedWork) {
-  const requested = normalizePrivateWork(requestedWork);
-  const normalizedLevel = normalizePrivateWork(level);
-  if (!requested) return true;
-  if (requested === "vip") return normalizedLevel === "vip";
-  if (requested === "pn") return normalizedLevel === "vip" || normalizedLevel === "pn";
-  return false;
+export async function resolveCanonicalPrivateWork(record, env, { allowDirectoryLookup = true } = {}) {
+  const fields = record?.fields || {};
+  const derived = derivePrivateServiceLevel(fields, { allowPathFallback: false });
+  if (derived.level) return derived;
+  // Explicit canonical decisions (including case-by-case / Per-only / No) are
+  // never overwritten by a directory fallback or a browser selection.
+  if (first(fields, ["private_service_level", "Private Service Level", "private_work_format", "Private Work Format", "work_format", "Work Format"])) return derived;
+  const pn = normalizeToken(first(fields, ["pn_ability", "PN Ability", "pn_compatible", "PN Compatible", "can_pn"]));
+  if (pn && !["unknown", "unclassified"].includes(pn)) return derived;
+  if (!isActive(fields)) return derived;
+  const review = normalizeToken(first(fields, ["private_review_status", "Private Review Status"]));
+  if (["hidden", "rejected", "draft", "blocked"].includes(review)) return derived;
+  if (!allowDirectoryLookup) return derived;
+  const folderId = first(fields, ["drive_folder_id", "Drive Folder ID"]);
+  if (!folderId) return derived;
+  const approved = await resolveApprovedDrivePrivateWork(env, folderId);
+  if (!approved.ok) return { ...derived, lookup_status: approved.status };
+  if (!approved.level) return derived;
+  return { level: approved.level, source: "approved_drive_directory_recheck" };
 }
 
 export function isPrivateModelSearchRequest(request) {
@@ -105,7 +70,10 @@ export async function enforcePrivateModelSearchPolicy(request, response, env) {
       const modelId = clean(item?.model_id || item?.id);
       const record = recordsResult.records.get(modelId);
       if (!record) continue;
-      const derived = derivePrivateServiceLevel(record.fields || {}, { allowPathFallback: false });
+      const derived = await resolveCanonicalPrivateWork(record, env, {
+        allowDirectoryLookup: clean(url.searchParams.get("q") || url.searchParams.get("search")).length >= 2,
+      });
+      if (derived.lookup_status === 503) return policyError(503, "private_model_work_policy_unavailable", "ตรวจชนิดงานโมเดลไม่ได้ชั่วคราว กรุณาลองใหม่");
       if (!privateWorkAllowed(derived.level, requestedWork)) continue;
       kept.push({
         ...item,
@@ -190,9 +158,10 @@ export async function guardPrivateJobCreateWork(request, env) {
     return policyError(recordResult.status === 404 ? 409 : 503, "canonical_model_lookup_failed", "Unable to verify the selected canonical Model.");
   }
 
-  const derived = derivePrivateServiceLevel(recordResult.record.fields || {}, { allowPathFallback: false });
+  const derived = await resolveCanonicalPrivateWork(recordResult.record, env);
+  if (derived.lookup_status === 503) return policyError(503, "private_model_work_policy_unavailable", "ตรวจชนิดงานโมเดลจากแหล่งอนุมัติไม่ได้ชั่วคราว กรุณาลองใหม่");
   if (!derived.level) {
-    return policyError(409, "private_model_service_level_unclassified", "The selected Model does not have a canonical private service level yet.");
+    return policyError(409, "private_model_service_level_unclassified", "โมเดลนี้ยังไม่มีข้อมูลชนิดงาน PN/VIP ที่ยืนยันได้ กรุณาตรวจข้อมูลโมเดลก่อนสร้างงาน", { model_id: modelId, model_name: first(recordResult.record.fields || {}, ["working_name", "model_name"]), required_model_field: "private_service_level" });
   }
   if (!privateWorkAllowed(derived.level, requestedWork)) {
     return policyError(409, "private_model_work_not_allowed", requestedWork === "vip"
@@ -556,3 +525,4 @@ function clean(value) {
 function pause(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
+

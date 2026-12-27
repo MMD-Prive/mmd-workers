@@ -1,0 +1,69 @@
+name: Model Console Page Worker CI
+
+on:
+  pull_request:
+    paths:
+      - "model-console-page-worker/**"
+      - "model-r5-staging-worker/**"
+      - "shared/model-r5-job-board-navigation.mjs"
+      - "shared/model-work-lane.mjs"
+      - "model-dashboard-presentation-worker/src/model-liff-digital-shell.js"
+      - "model-dashboard-presentation-worker/src/model-account-recovery.js"
+      - "model-dashboard-presentation-worker/src/model-profile-readiness.js"
+      - "model-dashboard-presentation-worker/src/index.js"
+      - "model-dashboard-presentation-worker/model-account-recovery.test.mjs"
+      - "model-dashboard-presentation-worker/model-r5-account-pages.test.mjs"
+      - "model-dashboard-presentation-worker/model-r5-fold-entry.test.mjs"
+      - "r5/worker/**"
+      - "r5/original/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/model-console-page-worker-ci.yml"
+  push:
+    branches: [main]
+    paths:
+      - "model-console-page-worker/**"
+      - "model-r5-staging-worker/**"
+      - "shared/model-r5-job-board-navigation.mjs"
+      - "shared/model-work-lane.mjs"
+      - "model-dashboard-presentation-worker/src/model-liff-digital-shell.js"
+      - "model-dashboard-presentation-worker/src/model-account-recovery.js"
+      - "model-dashboard-presentation-worker/src/model-profile-readiness.js"
+      - "model-dashboard-presentation-worker/src/index.js"
+      - "model-dashboard-presentation-worker/model-account-recovery.test.mjs"
+      - "model-dashboard-presentation-worker/model-r5-account-pages.test.mjs"
+      - "model-dashboard-presentation-worker/model-r5-fold-entry.test.mjs"
+      - "r5/worker/**"
+      - "r5/original/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/model-console-page-worker-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  console-page-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install test dependencies
+        run: npm ci
+      - name: Reproduce original r5 deployment assets with the pinned compiler
+        run: |
+          npm install --prefix "$RUNNER_TEMP/r5-compiler" --ignore-scripts --no-audit --no-fund esbuild@0.25.4
+          MODEL_R5_ESBUILD="$RUNNER_TEMP/r5-compiler/node_modules/.bin/esbuild" node model-console-page-worker/scripts/build-r5-assets.mjs
+          git diff --exit-code -- model-console-page-worker/src/r5-assets-manifest.js
+      - name: Verify approved HTML artifact hashes
+        run: |
+          sha256sum -c - <<'SHA256'
+          e7fb0ace722b8b4215617bbfc7fdc3a4523a81aa85976b90de6882c30356f493  model-console-page-worker/src/artifacts/candidate.html
+          7dd6e42b4a4dcb292fb4830c8abd134b94ca356a8a9a3d4b5dba51128eae8965  model-console-page-worker/src/artifacts/rollback.html
+          SHA256
+      - name: Run Console page Worker and Fold integration tests
+        run: node --test model-console-page-worker/test/*.test.mjs model-r5-staging-worker/test/*.test.mjs model-dashboard-presentation-worker/model-r5-fold-entry.test.mjs model-dashboard-presentation-worker/model-account-recovery.test.mjs model-dashboard-presentation-worker/model-r5-account-pages.test.mjs

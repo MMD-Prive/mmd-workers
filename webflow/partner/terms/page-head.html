@@ -301,4 +301,30 @@
 #sigil-partner-terms-v6 .pt6-btn-light,#sigil-partner-terms-v6 .pt6-accept-btn:not(:disabled),#sigil-partner-terms-v6 .pt6-accept-btn:not(:disabled) *{color:#1c1811!important;-webkit-text-fill-color:#1c1811!important}
 #sigil-partner-terms-v6 .pt6-accept-btn:disabled,#sigil-partner-terms-v6 .pt6-accept-btn:disabled *{color:#d4cfc4!important;-webkit-text-fill-color:#d4cfc4!important}
 #sigil-partner-terms-v6 .pt6-btn-dark,#sigil-partner-terms-v6 .pt6-dashboard-link,#sigil-partner-terms-v6 .pt6-brand-name{color:var(--ivory)!important;-webkit-text-fill-color:var(--ivory)!important}
+
+#sigil-partner-terms-v6 .pt6-compare{position:relative;margin:28px 0;padding:24px 20px;border:1px solid var(--line);border-radius:8px;background:linear-gradient(145deg,rgba(212,177,124,.07),rgba(255,255,255,.015))}
+#sigil-partner-terms-v6 .pt6-compare-head h3{margin:6px 0 10px;color:var(--ivory);font-size:clamp(22px,3vw,30px);font-weight:500;line-height:1.3}
+#sigil-partner-terms-v6 .pt6-compare-head p{color:var(--copy);font-size:14px;line-height:1.75}
+#sigil-partner-terms-v6 .pt6-compare-head b{color:var(--gold-hi);font-weight:500;font-variant-numeric:tabular-nums}
+#sigil-partner-terms-v6 .pt6-compare-list{display:grid;margin-top:16px}
+#sigil-partner-terms-v6 .pt6-compare-row{border-top:1px solid var(--line)}
+#sigil-partner-terms-v6 .pt6-compare-row summary{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 14px;min-height:56px;padding:12px 0;list-style:none;cursor:pointer}
+#sigil-partner-terms-v6 .pt6-compare-row summary::-webkit-details-marker{display:none}
+#sigil-partner-terms-v6 .pt6-compare-row summary:focus-visible{outline:2px solid var(--gold-hi);outline-offset:2px}
+#sigil-partner-terms-v6 .pt6-compare-name{color:var(--ivory);font-size:16px;font-weight:500}
+#sigil-partner-terms-v6 .pt6-compare-name small{display:block;color:var(--muted);font-size:12px;font-weight:400}
+#sigil-partner-terms-v6 .pt6-compare-amt{color:var(--gold-hi);font-size:26px;font-weight:400;font-variant-numeric:tabular-nums;text-align:right}
+#sigil-partner-terms-v6 .pt6-compare-amt small{color:var(--muted);font-size:12px}
+#sigil-partner-terms-v6 .pt6-compare-bar{grid-column:1/-1;display:block;height:4px;border-radius:2px;background:rgba(222,193,148,.12);overflow:hidden}
+#sigil-partner-terms-v6 .pt6-compare-bar::before{content:"";display:block;height:100%;width:calc(var(--p)*3);max-width:100%;background:var(--gold-hi)}
+#sigil-partner-terms-v6 .pt6-compare-row>p{padding:0 0 16px;color:var(--copy);font-size:14px;line-height:1.8}
+#sigil-partner-terms-v6 .pt6-compare-foot{margin:6px 0 18px;padding-top:14px;border-top:1px solid var(--line);color:var(--muted);font-size:12px;line-height:1.8}
+@media (min-width:760px){
+  #sigil-partner-terms-v6 .pt6-compare{padding:32px 32px 28px}
+  #sigil-partner-terms-v6 .pt6-compare-list{grid-template-columns:repeat(3,minmax(0,1fr));gap:0 28px;margin-top:22px}
+  #sigil-partner-terms-v6 .pt6-compare-row{border-top:1px solid var(--line);align-self:start}
+  #sigil-partner-terms-v6 .pt6-compare-row summary{grid-template-columns:minmax(0,1fr);cursor:default;pointer-events:none;padding:16px 0 12px}
+  #sigil-partner-terms-v6 .pt6-compare-amt{text-align:left;font-size:32px}
+}
+@media (prefers-reduced-motion:no-preference){#sigil-partner-terms-v6 .pt6-compare-bar::before{transition:width .4s ease}}
 </style>

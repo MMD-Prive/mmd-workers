@@ -1,0 +1,18 @@
+{
+  "module": "model-console-live-entrypoint.js",
+  "operation": "replace_exactly_once",
+  "baseline_sha256": "5073933513e6ca671b8a64d9e2b94c59d9f5fd65c6e2f6bce32e5a3db158ea66",
+  "candidate_sha256": "145707f608cbc092428d5b99add55157c3334c4cd2f650d054214595fd1c7fed",
+  "before": "      const handler3522 = request.method === 'POST' && url2.hostname === 'member-pages-worker.internal' && url2.pathname === '/__internal/admin/my-mmd/customer-request-mutation' || path === '/v1/member/payments/care-back-renewal' || request.method === 'GET' && ['/member/api/liff/profile','/api/member/app/profile','/api/member/app/dashboard','/api/member/app/membership'].includes(path) ? (await import(\"./member-reads-3522.mjs\")).default : runtime_index_default2;",
+  "after": "      const handler3522 = (request.method === 'GET' && url2.pathname === '/__internal/booking/discovery-viewer' && url2.searchParams.size === 2 && url2.searchParams.get('context') === 'identity' && url2.searchParams.get('tiers') === '1') || request.method === 'POST' && url2.hostname === 'member-pages-worker.internal' && url2.pathname === '/__internal/admin/my-mmd/customer-request-mutation' || path === '/v1/member/payments/care-back-renewal' || request.method === 'GET' && ['/member/api/liff/profile','/api/member/app/profile','/api/member/app/dashboard','/api/member/app/membership'].includes(path) ? (await import(\"./member-reads-3522.mjs\")).default : runtime_index_default2;",
+  "before_sha256": "6f7672b23e46f6c236b78b062f4865ba39e8d9149645c35d917cc884b5524ed5",
+  "after_sha256": "2a847c2a791ed409f67c35d5456c0599e2f037b03cfd8d84822a851078c410f5",
+  "baseline_char_range": [
+    5482812,
+    5483277
+  ],
+  "candidate_char_range": [
+    5482812,
+    5483492
+  ]
+}

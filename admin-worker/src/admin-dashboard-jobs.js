@@ -3,10 +3,28 @@
 // Browser authentication is enforced by admin-login-hero-worker before this
 // handler is called. This module never accepts or issues service credentials.
 
+import { partnerJobLink, PARTNER_SOURCE_SNAPSHOT_FIELD } from "./partner-job-link.js";
+
 const AIRTABLE_API = "https://api.airtable.com/v0";
 const DEFAULT_SESSIONS_TABLE_ID = "tblC98mKWbzmPuNzX";
+const CANONICAL_MODEL_LINK_FIELD = "fldrXQAyOMPCvbOaY";
 const DEFAULT_PAGE_SIZE = 20;
 const MAX_PAGE_SIZE = 50;
+const MAX_QUERY_LENGTH = 160;
+// Finance/pricing columns read by field id (stable) in a second, narrow pass.
+export const JOB_FINANCE_FIELD_IDS = Object.freeze({
+  paymentRef: "fldojgjSQLaO0uQLX",
+  paymentStatus: "fldTY5lE6m0kQf72n",
+  sessionStatus: "fldmwuvOaiCFdzzRa",
+  amount: "fldhwC79ndbnEXSZz",
+  modelPayout: "fldlTO5aNfqUmlNWm",
+  noteA: "fldEcDkF7CH9VixWM",
+  noteB: "fldwl9Gs5tYlXG5ls",
+  customerAck: "fldJSS5GNN7quJwa8",
+  modelAck: "fldFgkHXivIAThfDz",
+});
+const PRICING_MARKER = "[MMD SERVICE PRICING v1]";
+const SIGIL_PRICING_MARKER = "[SIGIL Pricing v1]";
 
 export function isAdminDashboardJobsView(url) {
   return String(url?.searchParams?.get("view") || "").trim().toLowerCase() === "jobs";
@@ -21,6 +39,11 @@ export async function handleAdminDashboardJobsRequest(request, env, actor) {
   }
 
   const url = new URL(request.url);
+  const rawQuery = url.searchParams.get("q") || "";
+  const query = normalizeSearchText(rawQuery);
+  if (url.searchParams.getAll("q").length > 1 || rawQuery.length > MAX_QUERY_LENGTH || query.length > MAX_QUERY_LENGTH || /[\p{Cc}\p{Cf}]/u.test(rawQuery)) {
+    return jobsJson({ ok: false, error: "invalid_query" }, 400);
+  }
   const rawDate = String(url.searchParams.get("date") || url.searchParams.get("job_date") || "").trim();
   const jobDate = normalizeDateOnly(rawDate);
   if (rawDate && !jobDate) {
@@ -38,18 +61,33 @@ export async function handleAdminDashboardJobsRequest(request, env, actor) {
   }
 
   const page = positiveInt(url.searchParams.get("page"), 1);
+  const clientId = String(url.searchParams.get("client_id") || "").trim();
+  if (url.searchParams.has("client_id") && (url.searchParams.getAll("client_id").length !== 1 || !/^rec[A-Za-z0-9]{14,30}$/.test(clientId))) {
+    return jobsJson({ ok: false, error: "invalid_client_id" }, 400);
+  }
   const pageSize = clamp(positiveInt(url.searchParams.get("page_size"), DEFAULT_PAGE_SIZE), 1, MAX_PAGE_SIZE);
   const sessionsTable = env.AIRTABLE_TABLE_SESSIONS || DEFAULT_SESSIONS_TABLE_ID;
 
   try {
     const records = await airtableListAll(env, sessionsTable);
+    // Finance columns are additive: a failure here must never break the job list.
+    let extrasById = {};
+    try {
+      const extras = await airtableListAll(env, sessionsTable, [...Object.values(JOB_FINANCE_FIELD_IDS), PARTNER_SOURCE_SNAPSHOT_FIELD, CANONICAL_MODEL_LINK_FIELD]);
+      extrasById = Object.fromEntries(extras.map((record) => [record.id, record.fields || {}]));
+    } catch (_) {
+      extrasById = {};
+    }
     const result = buildJobsPage(records, {
+      extrasById,
       now: new Date(),
       page,
       pageSize,
       jobDate,
       sessionId,
       jobId,
+      clientId,
+      query,
     });
 
     const body = {
@@ -59,9 +97,11 @@ export async function handleAdminDashboardJobsRequest(request, env, actor) {
       view: "jobs",
       generated_at: new Date().toISOString(),
       filters: {
+        q: query || null,
         job_date: jobDate || null,
         session_id: sessionId || null,
         job_id: jobId || null,
+        client_id: clientId || null,
       },
       pagination: result.pagination,
       counts: result.counts,
@@ -89,12 +129,18 @@ export function buildJobsPage(records, options = {}) {
   const jobDate = normalizeDateOnly(options.jobDate || "");
   const sessionId = String(options.sessionId || "").trim();
   const jobId = String(options.jobId || "").trim();
-  const allItems = projectJobs(records, now);
+  const clientId = String(options.clientId || "").trim();
+  const query = normalizeSearchText(options.query || "");
+  const allItems = projectJobs(records, now, options.extrasById || {});
   const filtered = allItems.filter((item) => {
     const dateMatch = !jobDate || item.job_date === jobDate;
     const sessionMatch = !sessionId || item.id === sessionId || item.session_id === sessionId;
     const jobMatch = !jobId || item.job_id === jobId || item.id === jobId;
-    return dateMatch && sessionMatch && jobMatch;
+    // Search the complete projected set before pagination. These are names saved
+    // on the Job/Session, not a claim about a customer's current Per Rename.
+    const queryMatch = !query || [item.customer_name, item.model_name, item.job_id, item.session_id, item.id]
+      .some((value) => normalizeSearchText(value).includes(query));
+    return dateMatch && sessionMatch && jobMatch && (!clientId || item.client_id === clientId) && queryMatch;
   });
   const total = filtered.length;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -123,9 +169,11 @@ export function buildJobsPage(records, options = {}) {
   };
 }
 
-export function projectJobs(records, now = new Date()) {
+export function projectJobs(records, now = new Date(), extrasById = {}) {
   const items = (Array.isArray(records) ? records : []).map((record) => {
     const fields = record?.fields || {};
+    const clientId = canonicalClientId(fields);
+    const customerSessionId = String(fields.session_id || "").trim();
     const jobId = firstText(fields.job_id, fields.jobId, fields["Job ID"], fields["Job Ref"], fields.job_ref);
     const sessionId = firstText(fields.session_id, fields.sid, fields["Session ID"], fields.session_ref, jobId, record?.id);
     const model = firstText(
@@ -144,6 +192,9 @@ export function projectJobs(records, now = new Date()) {
     const jobDate = normalizeDateOnly(jobDateSource) || normalizeDateOnly(scheduleSource);
     const dateLabel = jobDateLabel(jobDate || jobDateSource || scheduleSource);
     const timeOnly = timeLabel(startTimeSource);
+    const endTimeOnly = timeLabel(firstText(fields.end_time, fields["End Time"]));
+    const modelLinks = extrasById?.[record?.id]?.[CANONICAL_MODEL_LINK_FIELD] ?? fields["Canonical Model"];
+    const modelRecordId = Array.isArray(modelLinks) && modelLinks.length === 1 && /^rec[A-Za-z0-9]{14,24}$/.test(String(modelLinks[0])) ? modelLinks[0] : null;
     const when = compactJoin([dateLabel, timeOnly], " · ") || "ยังไม่มีวันเวลา";
     const detailQuery = new URLSearchParams(jobId ? { job_id: jobId } : { session_id: sessionId }).toString();
 
@@ -151,7 +202,12 @@ export function projectJobs(records, now = new Date()) {
       id: sessionId,
       session_id: sessionId,
       job_id: jobId,
+      client_id: clientId || null,
+      customer_view_href: /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,159}$/.test(customerSessionId)
+        ? `/my-mmd/?session_id=${encodeURIComponent(customerSessionId)}` : null,
       model_name: model,
+      model_cover_href: modelRecordId ? `/v1/admin/booking-models/${modelRecordId}/drive-cover` : null,
+      end_time_only: endTimeOnly,
       customer_name: customer,
       title: `${model} · ${customer}`,
       text: compactJoin([
@@ -168,13 +224,95 @@ export function projectJobs(records, now = new Date()) {
       status: thaiStatus(rawStatus),
       progress: progressFromStatus(rawStatus),
       href: `/internal/admin/jobs/all?${detailQuery}`,
+      finance: projectFinance(extrasById?.[record?.id]),
+      partner: partnerJobLink(extrasById?.[record?.id]?.[PARTNER_SOURCE_SNAPSHOT_FIELD], sessionId),
     };
   });
 
   return sortJobs(items, now);
 }
 
-async function airtableListAll(env, tableName) {
+const money = (value) => {
+  if (typeof value !== "number" && typeof value !== "string") return null;
+  if (typeof value === "string" && !value.trim()) return null;
+  const n = typeof value === "number" ? value : Number(value.trim());
+  if (!Number.isFinite(n) || n < 0) return null;
+  const rounded = Math.round(n * 100) / 100;
+  return Number.isFinite(rounded) ? rounded : null;
+};
+const choiceName = (value) => String(value && typeof value === "object" ? value.name : value ?? "").trim().toLowerCase().slice(0, 40);
+
+function markerJson(text, marker) {
+  for (const line of String(text || "").split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith(marker)) continue;
+    try {
+      const parsed = JSON.parse(trimmed.slice(marker.length).trim());
+      return parsed && typeof parsed === "object" ? parsed : null;
+    } catch (_) {
+      return null;
+    }
+  }
+  return null;
+}
+
+/** Bounded, whitelisted discount / pre-discount history from the Session note. Never returns tokens or links. */
+export function parsePricingHistory(noteText) {
+  const p = markerJson(noteText, PRICING_MARKER);
+  if (!p || p.version !== 1) return null;
+  const d = p.discount && typeof p.discount === "object" ? p.discount : null;
+  return {
+    settlement_mode: p.settlement_mode === "platform" ? "platform" : p.settlement_mode === "direct" ? "direct" : null,
+    client_base_thb: money(p.client_base_amount_thb),
+    model_base_thb: money(p.model_base_payout_thb),
+    addons: (Array.isArray(p.addons) ? p.addons : []).slice(0, 6).map((a) => ({
+      option: String(a?.option || "").slice(0, 12),
+      client_thb: money(a?.client_amount_thb),
+      model_thb: money(a?.model_payout_thb),
+    })),
+    client_gross_thb: money(p.client_gross_amount_thb ?? p.client_total_amount_thb),
+    client_net_thb: money(p.client_total_amount_thb),
+    model_gross_thb: money(p.model_gross_payout_thb ?? p.model_total_payout_thb),
+    model_net_thb: money(p.model_total_payout_thb),
+    discount: d ? {
+      mode: d.mode === "promotion" ? "promotion" : "customer_request",
+      type: d.type === "percent" ? "percent" : "amount",
+      value: money(d.value),
+      amount_thb: money(d.amount_thb),
+      mmd_share_thb: money(d.mmd_share_thb),
+      model_share_thb: money(d.model_share_thb),
+      reason: typeof d.reason === "string" ? d.reason.slice(0, 200) : null,
+    } : null,
+  };
+}
+
+export function projectFinance(extra) {
+  if (!extra || typeof extra !== "object") return null;
+  const ids = JOB_FINANCE_FIELD_IDS;
+  const note = [extra[ids.noteA], extra[ids.noteB]].filter((v) => typeof v === "string").join("\n");
+  const pricing = parsePricingHistory(note);
+  const sigil = markerJson(note, SIGIL_PRICING_MARKER) || {};
+  return {
+    payment_ref: String(extra[ids.paymentRef] || "").slice(0, 120) || null,
+    payment_status: choiceName(extra[ids.paymentStatus]) || null,
+    session_status: choiceName(extra[ids.sessionStatus]) || null,
+    amount_thb: money(extra[ids.amount]) ?? pricing?.client_net_thb ?? null,
+    model_payout_thb: money(extra[ids.modelPayout]),
+    deposit_due_thb: money(sigil.deposit_due_thb),
+    deposit_received_thb: money(sigil.deposit_received_thb),
+    balance_thb: money(sigil.balance_thb),
+    customer_ack_at: isoOrNull(extra[ids.customerAck]),
+    model_ack_at: isoOrNull(extra[ids.modelAck]),
+    pricing,
+  };
+}
+
+function isoOrNull(v) {
+  const t = typeof v === "string" ? Date.parse(v) : NaN;
+  return Number.isFinite(t) ? new Date(t).toISOString() : null;
+}
+
+async function airtableListAll(env, tableName, byFieldIds = null) {
   if (!env.AIRTABLE_API_KEY || !env.AIRTABLE_BASE_ID || !tableName) {
     throw new Error("missing_airtable_env");
   }
@@ -185,6 +323,10 @@ async function airtableListAll(env, tableName) {
 
   do {
     const qs = new URLSearchParams({ pageSize: "100" });
+    if (byFieldIds) {
+      qs.set("returnFieldsByFieldId", "true");
+      for (const id of byFieldIds) qs.append("fields[]", id);
+    }
     if (offset) qs.set("offset", offset);
     const response = await fetch(
       `${AIRTABLE_API}/${env.AIRTABLE_BASE_ID}/${encodeURIComponent(tableName)}?${qs.toString()}`,
@@ -349,8 +491,23 @@ function lower(value) {
   return str(value).toLowerCase();
 }
 
+function normalizeSearchText(value) {
+  return String(value ?? "").normalize("NFKC").toLowerCase()
+    .replace(/\u00df/g, "ss").replace(/\u03c2/g, "\u03c3").trim();
+}
+
 function str(value) {
   return String(value == null ? "" : value).trim();
+}
+
+function canonicalClientId(fields) {
+  const linked = fields.Client;
+  if (Array.isArray(linked) && linked.length > 1) return "";
+  const candidates = [Array.isArray(linked) ? linked[0] : linked, fields.client_record_id, fields.client_id]
+    .filter((value) => value !== undefined && value !== null && value !== "");
+  if (!candidates.length || candidates.some((value) => typeof value !== "string" || !/^rec[A-Za-z0-9]{14,30}$/.test(value))) return "";
+  const unique = [...new Set(candidates)];
+  return unique.length === 1 ? unique[0] : "";
 }
 
 function isSafeLookupToken(value, max = 139) {

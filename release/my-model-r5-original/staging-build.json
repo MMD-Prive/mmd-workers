@@ -1,0 +1,17 @@
+{
+  "worker": "model-r5-staging-worker",
+  "source_bundle_sha256": "44204639cc041a2397706117442dc6e5993a21bd0cae441daf8b8e403058ac39",
+  "source_bundle_bytes": 696983,
+  "staging_previous_version": "54dfd253-3211-43ea-90f7-f07bd95d0837",
+  "production_unchanged": {
+    "model-dashboard-presentation-worker": "55cbd82c-e517-427d-8714-8aecf1c0fab2",
+    "model-console-page-worker": "d1b856e0-fe27-47c9-9746-039abac5fb40"
+  },
+  "tests": {
+    "passed": 182,
+    "failed": 0,
+    "skipped": 0
+  },
+  "native_line_verified": false,
+  "mobile_visual_verified": false
+}

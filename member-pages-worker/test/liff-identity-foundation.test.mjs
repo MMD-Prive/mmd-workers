@@ -1,8 +1,14 @@
+import { signupPaymentMutationFixture } from "./fixtures/signup-payment-mutation.mjs";
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
+import { register } from "node:module";
+import { getLiffGatewayStore } from "../src/liff-gateway-airtable.js";
 import { afterEach, describe, it } from "node:test";
 
 import worker, { createHallRouteToken, verifyHallRouteToken } from "../src/liff-identity-foundation.js";
+import { MEMBERSHIP_WELCOME_COPY } from "../../shared/membership-welcome-copy.mjs";
+import { RememberedLoginDevice } from "../src/liff-remembered-login-device.js";
+import { withStatusFirstMemberResolver } from "../src/liff-status-first-member-resolver.js";
 
 const realFetch = globalThis.fetch;
 const realLog = console.log;
@@ -23,6 +29,36 @@ class MemoryKv {
   }
   async put(key, value) { this.map.set(key, String(value)); }
   async delete(key) { this.map.delete(key); }
+}
+
+class MemoryRememberedLoginDeviceNamespace {
+  constructor() { this.objects = new Map(); }
+  idFromName(name) { return String(name); }
+  get(id) {
+    const key = String(id);
+    return {
+      fetch: async (request) => {
+        const method = request.method;
+        if (method === "PUT") {
+          this.objects.set(key, await request.json());
+          return Response.json({ ok: true });
+        }
+        if (method === "GET") {
+          const record = this.objects.get(key);
+          if (!record || Number(record.expires_at) <= Date.now()) {
+            this.objects.delete(key);
+            return Response.json({ ok: false }, { status: 404 });
+          }
+          return Response.json({ ok: true, data: record });
+        }
+        if (method === "DELETE") {
+          this.objects.delete(key);
+          return Response.json({ ok: true });
+        }
+        return Response.json({ ok: false }, { status: 405 });
+      },
+    };
+  }
 }
 
 class MemoryGatewayStore {
@@ -47,6 +83,14 @@ class MemoryGatewayStore {
     const nextId = `rec_liff_${this.records.length + 1}`;
     this.records.push({ ...record, record_id: nextId });
     return { record_id: nextId };
+  }
+
+  async recordSignupPaymentBridge(bridge) {
+    const record = this.records.find(row => row.record_id === bridge.recordId);
+    assert.equal(record.line_user_id, bridge.lineUserId);
+    assert.equal(record.session_id, bridge.liffSessionId);
+    record.renewal_flow_status = "renewal_pending_payment";
+    record.payment_intent_session_id = bridge.paymentSessionId;
   }
 
   async recordDecision(decision) { this.decisions.push({ ...decision }); }
@@ -144,8 +188,7 @@ function resolver(payload = { member_exists: false }, status = 200) {
         };
         return new Response(JSON.stringify({ ok: status < 400, data: {
           member_exists: payload.member_exists === true,
-          member_id: payload.mmd_member_id || "MMD-TEST",
-          profile: profilePayload,
+          ...(payload.member_exists === true ? { member_id: payload.mmd_member_id || "MMD-TEST", profile: profilePayload } : {}),
         } }), {
           status,
           headers: { "content-type": "application/json" },
@@ -182,8 +225,10 @@ function env(overrides = {}) {
     LIFF_SESSION_SECRET: "test-only-session-secret-not-production",
     MEMBER_STATUS_RESOLVER_SECRET: "test-only-member-status-resolver-secret-1234567890",
     LIFF_IDENTITY_KV: new MemoryKv(),
+    LIFF_REMEMBERED_LOGIN_DEVICE: new MemoryRememberedLoginDeviceNamespace(),
     MEMBER_STATUS_RESOLVER: resolver(),
     LIFF_GATEWAY_STORE: new MemoryGatewayStore(),
+    CUSTOMER_REQUEST_MUTATION: signupPaymentMutationFixture().binding,
     BIRTHDAY_WISH_STORE: birthdayStore,
     CARE_BACK_WISH_COORDINATOR: {
       async createOrLoad(input) { return birthdayStore.createOrLoadBirthdayWish(input); },
@@ -206,12 +251,14 @@ function lineVerify({ sub = "U123", aud = "2000000000", exp = Math.floor(Date.no
   };
 }
 
-async function request(path, { method = "POST", body, cookie, origin = "https://mmdbkk.com", contentType = "application/json" } = {}, runtime = env()) {
+async function request(path, { method = "POST", body, cookie, origin = "https://mmdbkk.com", contentType = "application/json", homeCheck, signupView } = {}, runtime = env(), target = worker) {
   const headers = {};
+  if (homeCheck !== undefined) headers["x-mmd-home-check"] = homeCheck;
+  if (signupView) headers["x-mmd-signup-view"] = signupView;
   if (origin) headers.origin = origin;
   if (body !== undefined && contentType) headers["content-type"] = contentType;
   if (cookie) headers.cookie = cookie;
-  const response = await worker.fetch(new Request(`https://mmdbkk.com${path}`, {
+  const response = await target.fetch(new Request(`https://mmdbkk.com${path}`, {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -271,6 +318,50 @@ async function keyedDigestForTest(secret, value) {
   const digest = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
+
+describe("remembered login Durable Object", () => {
+  it("stores a bounded credential, expires it, and revokes it atomically", async () => {
+    const map = new Map();
+    const storage = {
+      alarm_at: 0,
+      async put(key, value) { map.set(key, structuredClone(value)); },
+      async get(key) { return structuredClone(map.get(key)); },
+      async delete(key) { map.delete(key); },
+      async setAlarm(timestamp) { this.alarm_at = timestamp; },
+    };
+    const device = new RememberedLoginDevice({ storage });
+    const issuedAt = Date.now();
+    const record = {
+      version: 1,
+      line_user_id: `U${"b".repeat(32)}`,
+      identity_key: "c".repeat(64),
+      gateway_record_id: "rec12345678901234",
+      issued_at: issuedAt,
+      expires_at: issuedAt + 30 * 24 * 60 * 60 * 1000,
+    };
+
+    const saved = await device.fetch(new Request("https://device.internal/credential", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(record),
+    }));
+    assert.equal(saved.status, 200);
+    assert.equal(storage.alarm_at, record.expires_at);
+
+    const read = await device.fetch(new Request("https://device.internal/credential"));
+    assert.deepEqual((await read.json()).data, record);
+
+    await storage.put("credential", { ...record, expires_at: Date.now() - 1 });
+    const expired = await device.fetch(new Request("https://device.internal/credential"));
+    assert.equal(expired.status, 404);
+    assert.equal(await storage.get("credential"), undefined);
+
+    await storage.put("credential", record);
+    const revoked = await device.fetch(new Request("https://device.internal/credential", { method: "DELETE" }));
+    assert.equal(revoked.status, 200);
+    assert.equal(await storage.get("credential"), undefined);
+  });
+});
 
 describe("Phase 1 LIFF identity foundation security correction", () => {
   it("verifies CARE BACK, Dashboard and Backup tokens only against fixed server-owned audiences", async () => {
@@ -419,11 +510,107 @@ describe("Phase 1 LIFF identity foundation security correction", () => {
     assert.equal(memberResolver.calls.length, 1);
     assert.equal(memberResolver.calls[0]._path, "/__internal/member-profile/read");
   });
+  it("Home handoff keeps owner review through the status adapter and rechecks the same session", async () => {
+    lineVerify({ sub: "U" + "c".repeat(32) });
+    const startPath = "/member/api/liff/start";
+    const runtime = withStatusFirstMemberResolver(new Request("https://mmdbkk.com" + startPath, { method: "POST" }), env({
+      MEMBER_STATUS_RESOLVER: { async fetch(req) {
+        assert.equal(new URL(req.url).pathname, "/__internal/member-status/resolve");
+        return Response.json({ ok: true, data: { member_exists: false } }, { headers: {
+          "x-mmd-identity-authority": "member-link-review",
+          "x-mmd-line-identity-recovery": "owner_review_required",
+        } });
+      } },
+    }));
+    const started = await request(startPath, {
+      body: { id_token: "fixture", liff_intent: "status" }, homeCheck: "start",
+    }, runtime);
+    const { home_check: homeCheck, review_required, member_resolved } = started.payload.data;
+    assert.match(homeCheck, /^[a-f0-9]{64}$/);
+    assert.equal(member_resolved, false);
+    assert.equal(review_required, true);
+    assert.doesNotMatch(JSON.stringify(started.payload), /owner_review_required|U[c]{32}/);
+    const read = (previous) => request("/member/api/liff/profile", {
+      method: "GET", cookie: cookiePair(findCookie(previous.response, "__Host-mmd_liff_session")), homeCheck,
+    }, runtime);
+    runtime.MEMBER_STATUS_RESOLVER = resolver({ member_exists: false });
+    const waiting = await read(started);
+    assert.equal(waiting.response.status, 404);
+    assert.equal(waiting.payload.error.review_required, true);
+    assert.equal(waiting.payload.data, undefined);
+    runtime.MEMBER_STATUS_RESOLVER = resolver({ member_exists: true, mmd_member_id: "fixture" });
+    const ready = await read(waiting);
+    assert.equal(ready.response.status, 200);
+    assert.equal(ready.payload.data.home_checked, true);
+    assert.match(ready.payload.data.member_binding, /^[a-f0-9]{64}$/);
+    assert.equal(ready.payload.data.home_check, undefined);
+  });
+
+  it("Home handoff withholds a cached profile after a contradictory or unavailable refresh", async () => {
+    for (const [result, status, expected] of [
+      [{ member_exists: true, mmd_member_id: "second" }, 200, 409],
+      [{ member_exists: false }, 200, 409],
+      [{ member_exists: false }, 503, 503],
+    ]) {
+      const rt = env({ MEMBER_STATUS_RESOLVER: resolver({ member_exists: true, mmd_member_id: "first" }) });
+      lineVerify({ sub: "U" + "a".repeat(32) });
+      const start = await request("/member/api/liff/start", {
+        body: { id_token: "fixture", liff_intent: "status" }, homeCheck: "start",
+      }, rt);
+      rt.MEMBER_STATUS_RESOLVER = resolver(result, status);
+      const read = await request("/member/api/liff/profile", {
+        method: "GET", cookie: cookiePair(findCookie(start.response, "__Host-mmd_liff_session")),
+        homeCheck: start.payload.data.home_check,
+      }, rt);
+      assert.equal(read.response.status, expected);
+      assert.equal(read.payload.data, undefined);
+    }
+  });
+
+  it("Home handoff rejects unconfirmed or malformed member matches", async () => {
+    for (const [ok, member_id, profile] of [[undefined, "id", {}], [true, " ", {}], [true, "id", []], [true, "id", "invalid"]]) {
+      const runtime = env({ MEMBER_STATUS_RESOLVER: {
+        fetch: () => Response.json({ ok, data: { member_exists: true, member_id, profile } }),
+      } });
+      const result = await start(runtime, { id_token: "fixture", liff_intent: "status" });
+      assert.equal(result.response.status, 503);
+      assert.equal(result.payload.error.code, "MEMBER_RESOLUTION_FAILED");
+      assert.equal(result.response.headers.has("set-cookie"), false);
+    }
+  });
+
+  it("Home handoff refuses missing or switched sessions without signing the new account out", async () => {
+    const runtime = env({ MEMBER_STATUS_RESOLVER: resolver({ member_exists: true }) });
+    const signIn = async (letter) => {
+      lineVerify({ sub: "U" + letter.repeat(32) });
+      return request("/member/api/liff/start", {
+        body: { id_token: "fixture", liff_intent: "status" }, homeCheck: "start",
+      }, runtime);
+    };
+    const first = await signIn("a");
+    const second = await signIn("b");
+    const cookie = cookiePair(findCookie(second.response, "__Host-mmd_liff_session"));
+    const read = (cookie, homeCheck) => request("/member/api/liff/profile", { method: "GET", cookie, homeCheck }, runtime);
+    assert.equal((await read(undefined, first.payload.data.home_check)).response.status, 401);
+    for (const attempt of ["", first.payload.data.home_check]) {
+      const bad = await read(cookie, attempt);
+      assert.equal(bad.response.status, 401);
+      assert.equal(bad.payload.error.code, "HOME_SESSION_CHANGED");
+      assert.equal(bad.response.headers.has("set-cookie"), false);
+      assert.equal(bad.payload.data, undefined);
+    }
+    assert.equal((await read(cookie, second.payload.data.home_check)).payload.data.home_checked, true);
+    const ordinary = await start(runtime, { id_token: "fixture", liff_intent: "status" });
+    assert.equal(ordinary.payload.data.home_check, undefined);
+    assert.equal((await read(cookiePair(findCookie(ordinary.response, "__Host-mmd_liff_session")))).payload.data.home_checked, undefined);
+  });
+
   it("self-heals a stale pending LIFF session on profile read after canonical member evidence appears", async () => {
     const initialResolver = resolver({ member_exists: false });
     const runtime = env({ MEMBER_STATUS_RESOLVER: initialResolver });
     const started = await start(runtime, { id_token: "stale-pending-token", liff_intent: "status" });
     const staleCookie = cookiePair(findCookie(started.response, "__Host-mmd_liff_session"));
+    assert.match(started.payload.data.recovery_binding, /^[A-Za-z0-9._~-]{32,}$/);
 
     assert.equal(started.payload.data.member_resolved, false);
     assert.equal(started.payload.data.pending_identity, true);
@@ -457,7 +644,7 @@ describe("Phase 1 LIFF identity foundation security correction", () => {
     assert.equal(profile.payload.data.membership_status, "active");
     assert.equal(recoveredResolver.calls.length, 1);
     assert.equal(recoveredResolver.calls[0]._path, "/__internal/member-profile/read");
-    assertHostCookie(findCookie(profile.response, "__Host-mmd_liff_session"), "__Host-mmd_liff_session", 900);
+    assertHostCookie(findCookie(profile.response, "__Host-mmd_liff_session"), "__Host-mmd_liff_session", 1800);
   });
 
   it("self-heals a stale pending LIFF session on dashboard read without asking the member to restart LINE", async () => {
@@ -503,7 +690,7 @@ describe("Phase 1 LIFF identity foundation security correction", () => {
     assert.equal("liff_session_id" in payload.data, false);
     assert.equal(payload.data.next_screen_key, "start_intent");
     assert.deepEqual(payload.data.grants, { membership: false, points: false, payment_status: false, private_access: false });
-    assertHostCookie(cookie, "__Host-mmd_liff_session", 900);
+    assertHostCookie(cookie, "__Host-mmd_liff_session", 1800);
     assertNoSensitive(JSON.stringify(payload));
     assert.equal(payload.data.line_user_id, undefined);
     assert.equal(payload.data.renewal_flow_status, undefined);
@@ -555,7 +742,9 @@ describe("Phase 1 LIFF identity foundation security correction", () => {
     const profile = await request("/member/api/liff/profile", { method: "GET", cookie: startCookie }, runtime);
     const profileCookie = cookiePair(findCookie(profile.response, "__Host-mmd_liff_session"));
     assert.equal(profile.response.status, 200);
-    assert.deepEqual(profile.payload.data, {
+    assert.match(profile.payload.data.member_binding, /^[a-f0-9]{64}$/);
+    const { member_binding: _binding, ...visibleProfile } = profile.payload.data;
+    assert.deepEqual(visibleProfile, {
       display_name: "เปอร์",
       tier: "Premium",
       membership_status: "active",
@@ -943,18 +1132,42 @@ describe("Phase 1 LIFF identity foundation security correction", () => {
     assert.doesNotMatch(JSON.stringify(result.payload), /Uprivate-line-sub|private-id-token|private-signed-t/i);
   });
 
-  it("prefers a bounded mock flow-screen spec over the fallback copy", async () => {
+  it("uses the shared Per welcome and server-owned actions even with configured sales copy", async () => {
     const runtime = env();
     runtime.LIFF_GATEWAY_STORE.screens.set("start_intent", {
       key: "start_intent",
-      copy: "ข้อความจาก Flow Screens ครับ",
-      actions: [{ id: "signup", label: "สมัคร", endpoint: "/member/api/liff/intent", method: "POST" }],
+      copy: "ซื้อ Public Package ตอนนี้",
+      actions: [{ id: "public", label: "ซื้อ Public", endpoint: "/member/api/liff/package", method: "POST" }],
     });
     const result = await start(runtime);
 
     assert.equal(result.response.status, 200);
-    assert.equal(result.payload.data.screen.copy, "ข้อความจาก Flow Screens ครับ");
-    assert.deepEqual(result.payload.data.screen.actions, [{ id: "signup", label: "สมัคร", endpoint: "/member/api/liff/intent", method: "POST" }]);
+    assert.equal(result.payload.data.screen.copy, MEMBERSHIP_WELCOME_COPY.welcome);
+    assert.deepEqual(result.payload.data.screen.actions.map(action => action.id), ["signup", "renew", "status"]);
+    assert.doesNotMatch(JSON.stringify(result.payload.data.screen), /Public|Kenji|HYPE/);
+  });
+
+  it("suppresses Public sales copy or actions from configured HYPE audience screens", async () => {
+    for (const screen of [
+      { copy: "Membership Packcage Public", actions: [] },
+      { copy: "เลือกประเภทการใช้งาน", actions: [{ id: "buy", label: "ซื้อแพค Public", endpoint: "/member/api/liff/package", method: "POST" }] },
+    ]) {
+      const runtime = env();
+      runtime.LIFF_GATEWAY_STORE.screens.set("audience_select", { key: "audience_select", ...screen });
+      const result = await start(runtime, { id_token: "valid", liff_intent: "signup" });
+      assert.equal(result.response.status, 200);
+      assert.equal(result.payload.data.screen.copy, MEMBERSHIP_WELCOME_COPY.publicUnavailable);
+      assert.deepEqual(result.payload.data.screen.actions, []);
+      assert.deepEqual(result.payload.data.grants, { membership: false, points: false, payment_status: false, private_access: false });
+    }
+  });
+
+  it("preserves unrelated configured HYPE audience copy", async () => {
+    const runtime = env();
+    const screen = { key: "audience_select", copy: "เลือกประเภทการใช้งาน", actions: [] };
+    runtime.LIFF_GATEWAY_STORE.screens.set("audience_select", screen);
+    const result = await start(runtime, { id_token: "valid", liff_intent: "signup" });
+    assert.deepEqual(result.payload.data.screen, screen);
   });
 
   it("missing, invalid, expired, wrong-audience, missing-sub, non-2xx, malformed, and timeout LINE verification fail closed", async () => {
@@ -1148,6 +1361,49 @@ describe("Phase 1 LIFF identity foundation security correction", () => {
     assert.ok(mappingKeys.every((key) => records.every((record) => !key.includes(record.session_id))));
   });
 
+  it("remembers a verified member for 30 absolute days, restores a 30-minute session and revokes on logout", async () => {
+    const lineUserId = `U${"a".repeat(32)}`;
+    const memberResolver = resolver({ member_exists: true });
+    const runtime = env({ MEMBER_STATUS_RESOLVER: memberResolver });
+    lineVerify({ sub: lineUserId });
+    const started = await request("/member/api/liff/start", { body: { id_token: "valid-token", liff_intent: "status" } }, runtime);
+    assert.equal(started.response.status, 200);
+
+    const rememberCookie = cookiePair(findCookie(started.response, "__Host-mmd_liff_remember"));
+    const initialSessionCookie = cookiePair(findCookie(started.response, "__Host-mmd_liff_session"));
+    assert.ok(rememberCookie.startsWith("__Host-mmd_liff_remember="));
+    assertHostCookie(findCookie(started.response, "__Host-mmd_liff_remember"), "__Host-mmd_liff_remember", 30 * 24 * 60 * 60);
+    const rememberedRecord = [...runtime.LIFF_REMEMBERED_LOGIN_DEVICE.objects.values()][0];
+    assert.equal(rememberedRecord.line_user_id, lineUserId);
+    assert.equal(rememberedRecord.expires_at - rememberedRecord.issued_at, 30 * 24 * 60 * 60 * 1000);
+
+    const sessionKey = [...runtime.LIFF_IDENTITY_KV.map.keys()].find((key) => key.startsWith("liff:session:"));
+    const expiredSession = JSON.parse(runtime.LIFF_IDENTITY_KV.map.get(sessionKey));
+    expiredSession.expires_at = Date.now() - 1;
+    runtime.LIFF_IDENTITY_KV.map.set(sessionKey, JSON.stringify(expiredSession));
+
+    const resumed = await request("/member/api/liff/profile", { method: "GET", cookie: rememberCookie }, runtime);
+    assert.equal(resumed.response.status, 200);
+    assertHostCookie(findCookie(resumed.response, "__Host-mmd_liff_session"), "__Host-mmd_liff_session", 1800);
+    assert.equal(findCookie(resumed.response, "__Host-mmd_liff_remember"), "");
+    assert.equal([...runtime.LIFF_REMEMBERED_LOGIN_DEVICE.objects.values()][0].expires_at, rememberedRecord.expires_at);
+    assert.notEqual(cookiePair(findCookie(resumed.response, "__Host-mmd_liff_session")), initialSessionCookie);
+
+    const activeSessionCookie = cookiePair(findCookie(resumed.response, "__Host-mmd_liff_session"));
+    const loggedOut = await request("/member/api/liff/logout", {
+      method: "POST",
+      cookie: `${rememberCookie}; ${activeSessionCookie}`,
+      body: {},
+    }, runtime);
+    assert.equal(loggedOut.response.status, 200);
+    assert.match(findCookie(loggedOut.response, "__Host-mmd_liff_session"), /Max-Age=0/);
+    assert.match(findCookie(loggedOut.response, "__Host-mmd_liff_remember"), /Max-Age=0/);
+    assert.equal(runtime.LIFF_REMEMBERED_LOGIN_DEVICE.objects.size, 0);
+
+    const replay = await request("/member/api/liff/profile", { method: "GET", cookie: rememberCookie }, runtime);
+    assert.equal(replay.response.status, 401);
+  });
+
   it("status authenticates with cookie, rotates through Set-Cookie only, and retires a prior cookie on sequential reuse", async () => {
     const runtime = env();
     const started = await start(runtime);
@@ -1161,7 +1417,7 @@ describe("Phase 1 LIFF identity foundation security correction", () => {
     const rotatedCookie = findCookie(checked.response, "__Host-mmd_liff_session");
     assert.equal(checked.response.status, 200);
     assert.equal(checked.response.headers.get("access-control-allow-origin"), "https://mmdbkk.com");
-    assertHostCookie(rotatedCookie, "__Host-mmd_liff_session", 900);
+    assertHostCookie(rotatedCookie, "__Host-mmd_liff_session", 1800);
     assert.notEqual(cookiePair(rotatedCookie), cookiePair(startCookie));
     assertNoSensitive(JSON.stringify(checked.payload));
 
@@ -1199,7 +1455,7 @@ describe("Phase 1 LIFF identity foundation security correction", () => {
 
     assert.equal(approved.response.status, 200);
     assert.equal(approved.response.headers.get("access-control-allow-origin"), "https://www.mmdbkk.com");
-    assertHostCookie(findCookie(approved.response, "__Host-mmd_liff_session"), "__Host-mmd_liff_session", 900);
+    assertHostCookie(findCookie(approved.response, "__Host-mmd_liff_session"), "__Host-mmd_liff_session", 1800);
   });
 
   it("keeps the prior cookie usable when package storage fails after rotation", async () => {
@@ -1236,7 +1492,7 @@ describe("Phase 1 LIFF identity foundation security correction", () => {
     assert.equal(failed.payload.error.code, "LIFF_GATEWAY_STORAGE_UNAVAILABLE");
     assert.equal(findCookie(failed.response, "__Host-mmd_liff_session"), "");
     assert.equal(retried.response.status, 200);
-    assertHostCookie(findCookie(retried.response, "__Host-mmd_liff_session"), "__Host-mmd_liff_session", 900);
+    assertHostCookie(findCookie(retried.response, "__Host-mmd_liff_session"), "__Host-mmd_liff_session", 1800);
   });
 
   it("status uses only the verified LIFF session and never grants a dashboard route from a query claim", async () => {
@@ -1288,12 +1544,18 @@ describe("Phase 1 LIFF identity foundation security correction", () => {
   });
 
   it("lets a new private Premium signup select the canonical 2,999 package without a Hall audience", async () => {
-    const runtime = env();
+    const runtime = env({
+      AIRTABLE_BASE_ID: "fixture-base", AIRTABLE_API_KEY: "fixture-key",
+      AIRTABLE_HTTP: { fetch: async () => Response.json({ records: [] }) },
+    });
     runtime.LIFF_GATEWAY_STORE.packages.set("premium", {
       package_code: "premium", pricing_lane: "premium_2999", amount_thb: 2999,
       duration_days: 730, points_after_verification: 0, requires_manual_review: false,
     });
-    const started = await start(runtime, { id_token: "new-private-member", liff_intent: "signup" });
+    lineVerify({ sub: "U" + "1".repeat(32) });
+    const started = await request("/member/api/liff/start", { body: { id_token: "new-private-member", liff_intent: "signup" } }, runtime);
+    assert.equal(started.payload.data.signup_checkout_allowed, true);
+    assert.match(started.payload.data.recovery_binding, /^[A-Za-z0-9._~-]{32,}$/);
     const selected = await request("/member/api/liff/package", {
       cookie: cookiePair(findCookie(started.response, "__Host-mmd_liff_session")),
       body: { requested_package_code: "premium" },
@@ -1328,6 +1590,7 @@ describe("Phase 1 LIFF identity foundation security correction", () => {
 
   it("stores a bounded Hall audience decision without exposing its internal labels to the customer", async () => {
     const runtime = env();
+    runtime.LIFF_GATEWAY_STORE.screens.set("signup_package", { key: "signup_package", copy: "ซื้อ Public", actions: [] });
     runtime.LIFF_GATEWAY_STORE.inventory.add("female_view");
     const started = await start(runtime, { id_token: "valid", liff_intent: "signup" });
     const result = await request("/member/api/liff/audience", {
@@ -1338,6 +1601,8 @@ describe("Phase 1 LIFF identity foundation security correction", () => {
     assert.equal(result.response.status, 200);
     assert.equal(result.payload.data.next_screen_key, "signup_package");
     assert.equal(result.payload.data.screen.key, "signup_package");
+    assert.equal(result.payload.data.screen.copy, MEMBERSHIP_WELCOME_COPY.signup);
+    assert.deepEqual(result.payload.data.screen.actions.map(action => action.id), ["select_package"]);
     assert.equal(result.payload.data.route_after_liff, "/sigil/member/membership");
     assert.doesNotMatch(JSON.stringify(result.payload), /female_view|show_female_profiles|believe_member_2999/i);
     const stored = runtime.LIFF_GATEWAY_STORE.records[0];
@@ -1886,7 +2151,7 @@ describe("Phase 1 LIFF identity foundation security correction", () => {
     assert.equal(result.payload.error.code, "LIFF_ATOMIC_SESSION_GUARD_REQUIRED");
     assert.equal(result.payload.data.route_after_liff, null);
     assert.equal("redirect_to" in result.payload.data, false);
-    assertHostCookie(findCookie(result.response, "__Host-mmd_liff_session"), "__Host-mmd_liff_session", 900);
+    assertHostCookie(findCookie(result.response, "__Host-mmd_liff_session"), "__Host-mmd_liff_session", 1800);
     assert.doesNotMatch(JSON.stringify(result.payload), /Uprivate-line-sub|private-id-token|private-signed-t|female_view|show_female_profiles/i);
   });
 
@@ -2033,7 +2298,7 @@ describe("Phase 1 LIFF identity foundation security correction", () => {
         const result = await startAndRoute(runtime);
         assert.deepEqual(result.payload, {
           decision: "dashboard",
-          destination: "https://mmdbkk.com/member/dashboard",
+          destination: "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=status&view=overview",
           reason_code: `${status}_member`,
         });
         assert.equal(runtime.LIFF_GATEWAY_STORE.reviewCalls.length, 0);
@@ -2045,7 +2310,7 @@ describe("Phase 1 LIFF identity foundation security correction", () => {
       const result = await startAndRoute(runtime);
       assert.deepEqual(result.payload, {
         decision: "renew",
-        destination: "https://mmdbkk.com/sigil/member/membership?source=line&intent=renew",
+        destination: "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=renew&view=package",
         reason_code: "expired_member",
       });
       assert.equal(runtime.LIFF_GATEWAY_STORE.reviewCalls.length, 0);
@@ -2104,7 +2369,7 @@ describe("Phase 1 LIFF identity foundation security correction", () => {
         const result = await startAndRoute(runtime);
         assert.deepEqual(result.payload, {
           decision: "signup",
-          destination: "https://mmdbkk.com/sigil/member/membership?source=line&intent=signup",
+          destination: "https://miniapp.line.me/2010862595-yT4DCEMc/?intent=signup&view=signup",
           reason_code: "no_member_or_pending_review",
         }, sourceState);
       }
@@ -2205,4 +2470,182 @@ describe("Phase 1 LIFF identity foundation security correction", () => {
     assert.equal(dashboard.headers.get("x-mmd-page"), "member-dashboard");
     assert.match(await dashboard.text(), /MMD Privé \\| Member Dashboard/);
   });
+});
+
+it('one verified LINE session carries independent Public and SIGIL worlds through the profile and dashboard',async()=>{
+ const worlds={schema:'member_worlds_v1',public:{state:'active',tier:'Elite',expiresAt:'2027-10-01'},sigil:{state:'expired',tier:'Premium',expiresAt:'2026-01-01'}};
+ const runtime=env({MEMBER_STATUS_RESOLVER:resolver({member_exists:true,mmd_member_id:'MMD-DUAL-01',profile:{customer_360:{member:{member_id:'MMD-DUAL-01',display_name:'สมาชิกทดสอบ',tier:'Elite',membership_status:'active'},membership_worlds:worlds}}})});
+ const started=await start(runtime,{id_token:'valid-token',liff_intent:'status'});
+ const dashboard=await request('/api/member/dashboard',{method:'GET',cookie:cookiePair(findCookie(started.response,'__Host-mmd_liff_session'))},runtime);
+ assert.equal(dashboard.response.status,200);assert.deepEqual(dashboard.payload.data.member.worlds,worlds);assert.equal(dashboard.payload.data.member.tier.value,'Elite');
+});
+
+it('world schema migration preserves an existing blocked status even if the refreshed projection is active',async()=>{
+ const runtime=env({MEMBER_STATUS_RESOLVER:resolver({member_exists:true,mmd_member_id:'MMD-DUAL-02',profile:{display_name:'Member',tier:'Premium',membership_status:'blocked'}})});
+ const started=await start(runtime,{id_token:'valid-token',liff_intent:'status'});
+ runtime.MEMBER_STATUS_RESOLVER=resolver({member_exists:true,mmd_member_id:'MMD-DUAL-02',profile:{customer_360:{member:{display_name:'Member',tier:'Premium',membership_status:'active'},membership_worlds:{schema:'member_worlds_v1',public:{state:'none',tier:null,expiresAt:null},sigil:{state:'active',tier:'Premium',expiresAt:'2027-01-01'}}}}});
+ const dashboard=await request('/api/member/dashboard',{method:'GET',cookie:cookiePair(findCookie(started.response,'__Host-mmd_liff_session'))},runtime);
+ assert.equal(dashboard.payload.data.member.membership_status.value,'blocked');assert.equal(dashboard.payload.data.member.worlds.sigil.state,'restricted');
+});
+
+async function servingWorker() {
+  // Node 20's async loader API is also available in the repository-wide CI.
+  const fixture = "data:text/javascript," + encodeURIComponent("export class DurableObject {}; export class WorkerEntrypoint {}");
+  register("data:text/javascript," + encodeURIComponent(`
+    export function resolve(specifier, context, nextResolve) {
+      return specifier === "cloudflare:workers"
+        ? { url: ${JSON.stringify(fixture)}, shortCircuit: true }
+        : nextResolve(specifier, context);
+    }
+  `));
+  return (await import("../src/model-console-live-entrypoint.js")).default;
+}
+
+it("serving MY MMD binding selects and revalidates catalog signup prices for both tiers", async () => {
+  const live = await servingWorker();
+  for (const [code, price, renew_price, duration_days] of [["standard",1199,1000,365],["premium",2999,2500,730]]) {
+    lineVerify({ sub: "U" + "1".repeat(32) });
+    const mockLine = globalThis.fetch;
+    globalThis.fetch = async (url, init) => new URL(url).hostname === "api.airtable.com"
+      ? Response.json({ records: [{ fields: { code, tier: code, price, renew_price, duration_days, is_active: true } }] })
+      : mockLine(url, init);
+    const rt = env({
+      AIRTABLE_BASE_ID: "fixture-base", AIRTABLE_API_KEY: "fixture-key",
+      AIRTABLE_HTTP: { fetch: async () => Response.json({ records: [] }) },
+    });
+    const catalog = getLiffGatewayStore({ AIRTABLE_BASE_ID: "test-base", AIRTABLE_API_KEY: "test" });
+    const priceModes = [];
+    rt.LIFF_GATEWAY_STORE.resolvePackage = (name, mode) => { priceModes.push(mode); return catalog.resolvePackage(name, mode); };
+    let forwarded;
+    rt.PAYMENTS_WORKER = { async fetch(input) {
+      if (input.method === "GET") return new Response("", { status: 404 });
+      forwarded = await input.json();
+      return Response.json({ ok: true, amount: forwarded.amount, session_id: forwarded.session_id,
+        payment_ref: "pay_unit_signup", unified_payment_flow: "v1", customer_payment_url: "https://mmdbkk.com/sigil/pay?t=mock_token" });
+    } };
+    const begun = await request("/member/api/liff/start", { body: { id_token: "fixture", liff_intent: "signup" }, signupView: "signup22" }, rt, live);
+    assert.equal(begun.response.status, 200, JSON.stringify(begun.payload));
+    assert.equal(begun.payload.data.signup_checkout_allowed, true);
+    const chosen = await request("/member/api/liff/package", { cookie: cookiePair(findCookie(begun.response, "__Host-mmd_liff_session")),
+      body: { requested_package_code: code } }, rt, live);
+    assert.equal(chosen.response.status, 200, JSON.stringify(chosen.payload));
+    assert.equal(chosen.payload.data.payment_summary.amount_thb, price);
+    const paid = await request("/member/api/liff/payment-intent", { cookie: cookiePair(findCookie(chosen.response, "__Host-mmd_liff_session")),
+      body: { package_code: code, payment_stage: "membership" } }, rt, live);
+    assert.equal(paid.response.status, 200, JSON.stringify(paid.payload));
+    assert.equal(forwarded.amount, price);
+    assert.equal(paid.payload.data.payment_summary.amount_thb, price);
+    assert.equal(paid.payload.data.grants.membership, false);
+    assert.deepEqual(priceModes, ["signup", "signup", "signup"]);
+  }
+});
+
+it("staging entry displays verified Premium grace only for the authenticated profile", async () => {
+  const live = await servingWorker();
+  const memberId = "fixturePremium";
+  const member = { member_id: memberId, tier: "Premium", membership_status: "checking" };
+  const snapshot = {
+    schema_version: "my_mmd_entitlement_resolver_v1", source_status: "verified",
+    member_blocked: false, fail_closed: true,
+    capability_state: { active: [], grace: ["private_premium"] },
+    entitlements: [{ capability: "private_premium", lifecycle: "grace" }],
+  };
+  const runtime = env({ MEMBER_STATUS_RESOLVER: resolver({ member_exists: true, mmd_member_id: memberId,
+    profile: { ...member, customer_360: { member }, entitlement_snapshot: snapshot } }) });
+  lineVerify({ sub: "U" + "a".repeat(32) });
+  const started = await request("/member/api/liff/start", { body: { id_token: "fixture", liff_intent: "status" } }, runtime, live);
+  assert.equal(started.response.status, 200);
+  const cookie = cookiePair(findCookie(started.response, "__Host-mmd_liff_session"));
+  const read = () => request("/member/api/liff/profile", { method: "GET", cookie }, runtime, live);
+  snapshot.source_status = "unavailable";
+  const unresolved = await read();
+  assert.equal(unresolved.payload.data.membership_status, "checking");
+  snapshot.source_status = "verified";
+  const result = await read();
+  assert.equal(result.response.status, 200);
+  assert.equal(result.payload.data.membership_status, "grace");
+  assert.equal(result.payload.data.customer_360.member.membership_status, "grace");
+  assert.equal(result.payload.data.tier, "Premium");
+  assert.equal(result.payload.data.actual_access, unresolved.payload.data.actual_access);
+  assert.equal(result.response.headers.get("x-mmd-brand-authority"), "canonical_member_account_v1");
+  const anonymous = await request("/member/api/liff/profile", { method: "GET" }, runtime, live);
+  assert.equal(anonymous.response.status, 401);
+});
+
+async function pendingAppFixture() {
+  const rt = env();
+  lineVerify({ sub: "U" + "b".repeat(32) });
+  const started = await request("/member/api/liff/start", {
+    body: { id_token: "fixture-only", liff_intent: "status" },
+  }, rt);
+  assert.equal(started.payload.data.pending_identity, true);
+  let cookie = cookiePair(findCookie(started.response, "__Host-mmd_liff_session"));
+  const live = await servingWorker();
+  return { rt, async get(path) {
+    const result = await request(path, { method: "GET", cookie }, rt, live);
+    const next = findCookie(result.response, "__Host-mmd_liff_session");
+    if (next) cookie = cookiePair(next);
+    return result;
+  }};
+}
+
+it("V Final distinguishes unlinked LINE from a network error and rechecks the same member on the next read", async () => {
+  const { rt, get } = await pendingAppFixture();
+  rt.MEMBER_STATUS_RESOLVER = { async fetch() {
+    return Response.json({ok:true,data:{member_exists:false}}, {headers:{
+      "x-mmd-identity-authority":"member-link-review", "x-mmd-line-identity-recovery":"owner_review_required",
+    }});
+  }};
+  const pending = await get("/api/member/app/profile");
+  assert.equal(pending.response.status, 200);
+  assert.equal(pending.payload.match_state, "checking");
+  assert.equal(pending.payload.identity_recovery.state, "review_required");
+  assert.equal(pending.payload.memberRef, null);
+  assert.equal(pending.payload.active_through, null);
+  assert.equal(pending.payload.membership_tier, "unknown");
+  assert.equal(pending.payload.actual_access, "checking");
+  assert.doesNotMatch(JSON.stringify(pending.payload), /U[b]{32}|owner_review_required/);
+  assertHostCookie(findCookie(pending.response, "__Host-mmd_liff_session"), "__Host-mmd_liff_session", 1800);
+  const raw = await get("/member/api/liff/profile");
+  assert.equal(raw.response.status, 404);
+  assert.equal(raw.payload.error.code, "MEMBER_PROFILE_NOT_FOUND");
+  rt.MEMBER_STATUS_RESOLVER = resolver({member_exists:true, mmd_member_id:"fixture-only"});
+  const recovered = await get("/api/member/app/profile");
+  assert.equal(recovered.payload.match_state, "matched");
+  assert.match(recovered.payload.memberRef, /^[a-f0-9]{64}$/);
+  assert.equal(rt.MEMBER_STATUS_RESOLVER.calls[0].line_user_id, "U" + "b".repeat(32));
+});
+
+it("V Final keeps resolver outages distinct from an unlinked member", async () => {
+  const { rt, get } = await pendingAppFixture();
+  rt.MEMBER_STATUS_RESOLVER = resolver({member_exists:false}, 503);
+  const result = await get("/api/member/app/profile");
+  assert.equal(result.response.status, 503);
+  assert.equal(result.payload.error.code, "MEMBER_PROFILE_REFRESH_UNAVAILABLE");
+});
+
+for (const path of ["dashboard", "membership"]) {
+  it("V Final " + path + " uses the fresh verified match on the same read", async () => {
+    const { rt, get } = await pendingAppFixture();
+    rt.MEMBER_STATUS_RESOLVER = resolver({member_exists:true, mmd_member_id:"fixture-only"});
+    const result = await get("/api/member/app/" + path);
+    assert.equal(result.response.status, 200);
+    const membership = path === "dashboard" ? result.payload.membership : result.payload;
+    assert.equal(membership.identity_recovery.state, "linked");
+    assert.equal(membership.lifecycle, "active");
+  });
+}
+
+it("V Final refuses a different member on the same session and never projects their profile", async () => {
+  const { rt, get } = await pendingAppFixture();
+  rt.MEMBER_STATUS_RESOLVER = resolver({member_exists:true, mmd_member_id:"fixtureA"});
+  const original = await get("/api/member/app/profile");
+  assert.equal(original.payload.match_state, "matched");
+  rt.MEMBER_STATUS_RESOLVER = resolver({member_exists:true, mmd_member_id:"fixtureB",
+    profile:{display_name:"other-profile",tier:"Premium",membership_status:"active"}});
+  const conflict = await get("/api/member/app/profile");
+  assert.equal(conflict.response.status, 503);
+  assert.doesNotMatch(JSON.stringify(conflict.payload), /other-profile|fixtureB|Premium/);
+  rt.MEMBER_STATUS_RESOLVER = resolver({member_exists:true, mmd_member_id:"fixtureA"});
+  assert.equal((await get("/api/member/app/profile")).payload.memberRef, original.payload.memberRef);
 });
